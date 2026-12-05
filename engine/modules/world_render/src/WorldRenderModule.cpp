@@ -105,6 +105,11 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::Hdr>({.name = "Hdr"});
     r.Component<Render::Tonemapping>({.name = "Tonemapping"});
     r.Component<Render::Exposure>({.name = "Exposure"});
+    r.Component<Render::Msaa>({.name = "Msaa"});
+    r.Component<Render::Fxaa>({.name = "Fxaa"});
+    r.Component<Render::Bloom>({.name = "Bloom"});
+    r.Component<Render::DistanceFog>({.name = "DistanceFog"});
+    r.Component<Render::ColorGrading>({.name = "ColorGrading"});
     r.Component<Render::DirectionalLight>({.name = "DirectionalLight"});
     r.Component<Render::PointLight>({.name = "PointLight"});
     r.Component<Render::SpotLight>({.name = "SpotLight"});

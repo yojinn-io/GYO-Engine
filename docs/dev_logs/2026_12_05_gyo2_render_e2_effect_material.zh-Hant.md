@@ -42,3 +42,11 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e2-effect-material
 - 突變：`effects_mutations.json` 全部 23 個都被殺，其中這一批新加的 3 個在審查修正後又重跑一次，也都被殺。
 - 新案第一次跑失敗：拖尾的帶在只有一段時也是 6 個 index，`ParticleDraws` 把它一起算進去（4 個 draw，不是 2 個）。修的是測試的辨認方式，期待值不動。
 - L1：見 PR。
+
+## 使用者的決定與跟上 gyo2（#420 合併後）
+
+- 使用者經主會話（原話「#446 第 1 點選 A，合併 #446」）：審查第 1 點選 A，維持形狀，寫成限制。限制寫在宣告第 E.5.6 節「限制」與 RD-25。被拒材質記兩次、第 2／3 點由主會話記進〈後續小事〉，這一批不做；第 4 點是新契約，不改。
+- #420（渲染 D）合進 gyo2 後，#446 有衝突。照主會話指示，以一般 merge 跟上 `origin/gyo2`（`6fc7c6c76`），不 rebase、不強推。
+- 衝突只在 `render.zh-Hant.md` 的更新列：兩邊的條目都保留，這一批的放在最前面。
+- `WorldRenderModule.cpp` 自動合併，其中帶進了 gyo2 的程式，所以本機重跑相關測試、L1 重跑。
+- 本機（合併後）：建置過；CTest 中 render、effect、sdl_gpu 相關的 38 個全過（`cpu|shader|gpu`，不含 network）；新加的 3 個突變 3/3 被殺。L1：見 PR。

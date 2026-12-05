@@ -403,7 +403,7 @@ TEST_CASE("sdl_gpu frames: GPUSubmit draws each frame of a Product on the window
     O::Product& product = **built;
     const G::SDLGPUStatus* status = product.Buffer().Find<G::SDLGPUStatus>();
     REQUIRE(status != nullptr);
-    MESSAGE("GPU driver: " << status->DriverName());
+    MESSAGE("GPU driver: " << status->DriverName() << ", device: " << status->DeviceName());
     // The window shows up a few frames after it is made (the display maps it): frames until one is shown, at most 120,
     // pumping the OS events as a runner does.
     GYO::Plugins::SDLWindow::SDLWindowPump* pump = product.Buffer().Find<GYO::Plugins::SDLWindow::SDLWindowPump>();
@@ -421,6 +421,9 @@ TEST_CASE("sdl_gpu frames: GPUSubmit draws each frame of a Product on the window
     CHECK_MESSAGE(status->RefusedTextureAsks() == 0, "[gp-frames-asks] the texture ask was applied");
     CHECK_MESSAGE(status->SkippedDraws() == 0, "[gp-frames-draws] no draw skipped");
     CHECK_MESSAGE(!status->DriverName().empty(), "[gp-frames-driver] SDL names its driver");
+    // The device's name is the driver's to give (SDL_PROP_GPU_DEVICE_NAME_STRING may be absent: an empty name), so it is
+    // shown, not checked.
+    MESSAGE("[gp-frames-device] device: '" << status->DeviceName() << "'");
     // The claimed window's compositing (client-flicker declaration, section 5): the Metal driver's window is always
     // composited, any other driver's has no such switch.
     CHECK_MESSAGE(status->Compositing() == (status->DriverName() == "metal" ? G::WindowCompositing::Kept : G::WindowCompositing::NotApplicable),

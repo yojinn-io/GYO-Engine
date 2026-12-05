@@ -175,7 +175,7 @@ TEST_CASE("world: pickups: E at a gun on the ground picks it up into the first f
     CHECK(match.World().Get<PW::ItemIn>(gun)->holder == player);
     CHECK_MESSAGE(match.World().Get<PW::ItemIn>(gun)->slot == kPrimary, "[pu-local-pickup] into the primary slot");
     CHECK_MESSAGE(match.World().Get<PW::OnGround>(gun) == nullptr, "[pu-local-pickup] the same entity, no longer on the ground");
-    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == kPrimary, "[pu-local-pickup] empty-handed: it holds the gun");
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->target == kPrimary, "[pu-local-pickup] empty-handed: it changes to the gun");
     CHECK_MESSAGE(match.World().Get<PW::Interactable>(gun) == nullptr, "[pu-local-pickup] held: no longer reachable");
     CHECK(match.World().Get<P::Collider>(gun) == nullptr);
     CHECK(match.World().Get<PW::InteractionReach>(gun) == nullptr);
@@ -188,6 +188,9 @@ TEST_CASE("world: pickups: E at a gun on the ground picks it up into the first f
     REQUIRE(match.World().Get<PW::ItemIn>(box) != nullptr);
     CHECK_MESSAGE(match.World().Get<PW::ItemIn>(box)->slot == kPocket1, "[pu-local-pickup] into the first pocket");
     CHECK(CountOf(match.World(), box) == 60);
+    // The change done (the default weapon put away, the gun taken out: 0.1 s and 0.833 s).
+    match.Run(static_cast<int>(sim::TicksFor(1.0, static_cast<std::uint64_t>(kStep))));
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == kPrimary, "[pu-local-pickup] empty-handed: then it holds the gun");
     // An empty magazine and R: the reload takes the nails from the pocket.
     match.World().GetMut<PW::Magazine>(gun)->rounds = 0;
     match.Press(player, PW::kPressReload);
@@ -596,7 +599,7 @@ TEST_CASE("world: pickups: a Local World (the single player's survival) places t
     }
     REQUIRE_MESSAGE(world.Get<PW::ItemIn>(gun) != nullptr, "[pu-local-pickup] the Local World is the authority: E picks it up");
     CHECK(world.Get<PW::ItemIn>(gun)->holder == player);
-    CHECK(world.Get<PW::ActiveItem>(player)->slot == kPrimary);
+    CHECK(world.Get<PW::ActiveItem>(player)->target == kPrimary);
     CHECK_MESSAGE(world.Get<PW::PickupRecord>(player)->tick != 0U, "[pickup-record-local] the Local World writes the pickup's tick");
 }
 
@@ -779,9 +782,10 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     }
 }
 
-// The training map's AK (weapon-switch declaration 0.6): picked up empty-handed it is held (no put-away or take-out:
-// ActiveItem's change stays as it was); it fires, and reloads from the rifle rounds picked up next to it.
-TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is held, fires and reloads from the rifle rounds beside it") {
+// The training map's AK (weapon-switch declaration 0.6): picked up empty-handed it is changed to (the default weapon
+// put away, the AK taken out: v8-arch-gyo2-unarmed-pickup-sync-seconds); it fires, and reloads from the rifle rounds
+// picked up next to it.
+TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is changed to, fires and reloads from the rifle rounds beside it") {
     PickupMatch match;
     const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F});
     const K::EntityId ak = PointItem(match.World(), kRiflePoint);
@@ -790,7 +794,10 @@ TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is hel
     CHECK(match.World().Get<PW::Magazine>(ak)->rounds == 30);
     match.PickAt(player, ak);
     REQUIRE_MESSAGE(match.InSlot(player, 2) == ak, "[ws-pickup-ak] into the secondary slot");
-    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == (PW::ActiveItem{2, 2, 0, 0}), "[ws-pickup-ak] held at once");
+    const std::uint64_t picked = match.World().Get<PW::PickupRecord>(player)->tick;
+    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == (PW::ActiveItem{0, 2, picked, 0}), "[ws-pickup-ak] a change to it begins");
+    match.Run(static_cast<int>(sim::TicksFor(1.0, static_cast<std::uint64_t>(kStep))));
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == 2U, "[ws-pickup-ak] then held");
     const K::EntityId box = PointItem(match.World(), kRifleAmmoPoint);
     REQUIRE(box != 0);
     match.PickAt(player, box);
@@ -820,6 +827,41 @@ TEST_CASE("world: pickups: a weapon picked up while changing from the default we
     const PW::ActiveItem& after = *match.World().Get<PW::ActiveItem>(player);
     CHECK_MESSAGE(after.slot == 1U, "[ws-pickup-changing] the Nailer in hand");
     CHECK_MESSAGE(!after.Changing(), "[ws-pickup-changing]");
+}
+
+// v8-arch-gyo2-unarmed-pickup-sync-seconds (1): a weapon picked up empty-handed is a change like any other -- the
+// default weapon put away over its hide, the weapon taken out over its draw -- even while the default weapon is still
+// being taken out (a holster just done): its draw is cut short as a select cuts it, not skipped.
+TEST_CASE("world: pickups: a weapon picked up empty-handed is put in hand by a change: the default weapon's hide, then its draw") {
+    PickupMatch match;
+    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F});
+    // The default weapon still being taken out (as after a holster).
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem{0, 0, TickOf(match.World()), TickOf(match.World()) + 200};
+    const K::EntityId ak = PointItem(match.World(), kRiflePoint);
+    REQUIRE(ak != 0);
+    const PW::Magazine full = *match.World().Get<PW::Magazine>(ak);
+    match.PickAt(player, ak);
+    REQUIRE(match.InSlot(player, 2) == ak);
+    const std::uint64_t picked = match.World().Get<PW::PickupRecord>(player)->tick;
+    const PW::ActiveItem begun = *match.World().Get<PW::ActiveItem>(player);
+    CHECK_MESSAGE(begun.slot == 0U, "[ws-pickup-change] the default weapon in hand while it is put away");
+    CHECK_MESSAGE(begun.target == 2U, "[ws-pickup-change] a change to the AK");
+    CHECK_MESSAGE(begun.since == picked, "[ws-pickup-change] begun at the pickup's step");
+    // The fists' hide (0.1 s), then the AK's draw (0.6 s), each from the content.
+    const auto step = static_cast<std::uint64_t>(kStep);
+    const std::uint64_t ready = picked + sim::TicksFor(0.1, step) + sim::TicksFor(0.6, step);
+    match.Run(static_cast<int>(sim::TicksFor(0.1, step)) + 2);
+    const PW::ActiveItem drawing = *match.World().Get<PW::ActiveItem>(player);
+    CHECK_MESSAGE(drawing.slot == 2U, "[ws-pickup-change] the AK in hand after the fists' hide");
+    CHECK_MESSAGE(drawing.readyTick == ready, "[ws-pickup-change] taken out over its draw, not ready at once");
+    // Fire while it is taken out: nothing.
+    const Math::Vec3 floor{8.0F, 0.0F, 6.5F};
+    REQUIRE(TickOf(match.World()) + 8 < ready);
+    match.Step({{player, floor}}, PW::kPressFire);
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == full.rounds, "[ws-pickup-change] no shot before its draw ends");
+    while (TickOf(match.World()) <= ready) match.Run(1);
+    match.Step({{player, floor}}, PW::kPressFire);
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == full.rounds - 1, "[ws-pickup-change] it fires once drawn");
 }
 
 TEST_CASE("world: pickups: a pickup that moves something writes the step's tick in the actor's PickupRecord; a refused one does not") {

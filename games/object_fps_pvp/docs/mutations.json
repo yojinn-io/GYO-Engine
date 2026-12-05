@@ -6611,13 +6611,13 @@
   },
   {
    "id": "pu-no-active-on-pickup",
-   "what": "a weapon picked up empty-handed is not held",
+   "what": "a weapon picked up empty-handed is not changed to",
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "holding.Get() = ActiveItem::Holding(plan.slot);",
-   "replace": "holding.Get() = ActiveItem::Holding(0);",
+   "find": "                    holding->target = plan.slot;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: E at a gun*",
    "expect": "pu-local-pickup"
@@ -10044,16 +10044,16 @@
   },
   {
    "id": "pvp-k3-pickup-not-holding",
-   "what": "a weapon picked up empty-handed sets the slot only (target left 0)",
+   "what": "a weapon picked up empty-handed sets the slot, not the change's target",
    "guards": [
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "holding.Get() = ActiveItem::Holding(plan.slot);",
+   "find": "holding->target = plan.slot;",
    "replace": "holding->slot = plan.slot;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: pickups: the training map*",
-   "expect": "ws\\-pickup\\-ak"
+   "cases": "world: pickups: a weapon picked up empty-handed is put*",
+   "expect": "ws\\-pickup\\-change\\]"
   },
   {
    "id": "pvp-k3-held-change-never",
@@ -10288,6 +10288,84 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a cue with an empty clip"
+  },
+  {
+   "id": "pvp-pickup-held-at-once",
+   "what": "a weapon picked up empty-handed is in hand at once (no hide, no draw)",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "                    holding->target = plan.slot;\n                    holding->since = used->tick;\n",
+   "replace": "                    holding.Get() = ActiveItem::Holding(plan.slot);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a weapon picked up empty-handed is put*",
+   "expect": "ws\\-pickup\\-change\\]"
+  },
+  {
+   "id": "pvp-pickup-since-kept",
+   "what": "a pickup's change keeps the last change's tick (the default weapon's hide skipped)",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "                    holding->since = used->tick;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a weapon picked up empty-handed is put*",
+   "expect": "ws\\-pickup\\-change\\]"
+  },
+  {
+   "id": "pvp-shot-sync-unsent",
+   "what": "a shot's sound is played from its clip's start, its sync point not sent",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "shot.group, present::SyncFrames(shot, AU::kSampleRate));",
+   "replace": "shot.group);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a shot's sound is played from*",
+   "expect": "pvp\\-shot\\-sound\\-sync"
+  },
+  {
+   "id": "pvp-sync-frames-none",
+   "what": "a sync point is no frames into its clip",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    const double frames = std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond);",
+   "replace": "    const double frames = 0;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a sound's sync point*",
+   "expect": "sound\\-sync\\-frames"
+  },
+  {
+   "id": "pvp-sync-frames-truncated",
+   "what": "a sync point is truncated to a frame, not the nearest",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond)",
+   "replace": "std::floor(static_cast<double>(sound.syncSeconds) * framesPerSecond)",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a sound's sync point*",
+   "expect": "the nearest frame"
+  },
+  {
+   "id": "pvp-sync-required",
+   "what": "an event sound's sync point is required (none written: refused)",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        if (data::HasMember(entry, \"sync_seconds\")) {",
+   "replace": "        if (true) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a weapon's event names*",
+   "expect": "sync_seconds"
   },
   {
    "id": "pvp-orders-unresolved",

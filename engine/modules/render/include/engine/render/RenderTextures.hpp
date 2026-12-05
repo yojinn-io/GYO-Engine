@@ -147,6 +147,13 @@ struct RenderTargetDesc final {
     // Another number of layers is another target (made anew, with no picture).
     TargetShape shape = TargetShape::Plane;
     std::uint32_t layers = 1;
+    // The samples of each pixel: 1, 2, 4 or 8 (render-pipeline D declaration 2.3 point 3; SDL_GPUSampleCount). Above 1
+    // (multisampled, a plane): passes draw on it and a PassResolve averages it into a target of one sample; nothing
+    // samples it, a limit of today's backend rather than of the data (SDL_GPU makes such a texture with no sampler use,
+    // SDL_gpu.c:1265-1271; wgpu samples one). A 3D pass's depth takes as many as its colour target. A device that takes
+    // fewer draws it with the most it takes for every target format, so a colour target and its depth stay alike
+    // (counted by the backend).
+    std::uint32_t samples = 1;
 
     friend bool operator==(const RenderTargetDesc&, const RenderTargetDesc&) = default;
 };
@@ -239,7 +246,8 @@ public:
     // transparent black (a Depth target: cleared to 1). A pass samples it only after a pass of the same frame drew on
     // it, or the frame retains it after a frame drew on it at its size (WasDrawn; RenderCommands.hpp, RP-3). A fixed
     // size of zero width or height, following an id that is not a live target, a plane of other than one layer, or an
-    // array of no layers, more than kMaxTargetLayers or a format other than Depth, is a Programmer Error.
+    // array of no layers, more than kMaxTargetLayers or a format other than Depth, samples other than 1, 2, 4 or 8, or
+    // a multisampled array, is a Programmer Error.
     TextureId CreateTarget(RenderTargetDesc desc);
     // The main target's size this frame (the window's, as the source World's cameras computed with it; camera_render
     // sets it in the extract; a render World without cameras sets it itself): targets that follow it take it.

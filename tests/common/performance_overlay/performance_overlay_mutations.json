@@ -1,0 +1,266 @@
+{
+ "version": 1,
+ "description": "Declared mutants of performance_overlay, world_performance_overlay and performance_overlay_render (docs/architecture/target/v2/performance-overlay.zh-Hant.md, PO-1 to PO-5; v8-arch-gyo2-performance-overlay), and Object_PvP's switch. One per independently wrong decision (tests/common/mutation/README.md). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/performance_overlay/performance_overlay_mutations.json. Not added: the graph while hidden (hidden, there is no root, so nothing lays it out: the config check in PublishOverlayGraph is not a separate decision); the camera the graph is queued on (the cases have one camera); the colour (a mix whose share a mutant could change is pinned by [po-graph-colour] at its two ends only).",
+ "mutants": [
+  {
+   "id": "po-zero-counted",
+   "what": "PO-2: a frame interval of 0 (the first frame) goes into the history",
+   "guards": [
+    "performance-overlay PO-2"
+   ],
+   "file": "engine/modules/performance_overlay/src/FrameIntervals.cpp",
+   "find": "    if (nanoseconds <= 0) return;",
+   "replace": "    if (nanoseconds < 0) return;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: frame intervals*",
+   "expect": "\\[po-skip-zero\\]"
+  },
+  {
+   "id": "po-history-size",
+   "what": "PO-2: the history keeps another number of frames",
+   "guards": [
+    "performance-overlay PO-2"
+   ],
+   "file": "engine/modules/performance_overlay/include/engine/performance_overlay/FrameIntervals.hpp",
+   "find": "inline constexpr std::size_t kHistoryFrames = 120;",
+   "replace": "inline constexpr std::size_t kHistoryFrames = 60;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: frame intervals*",
+   "expect": "\\[po-history-size\\]"
+  },
+  {
+   "id": "po-order-not-top",
+   "what": "PO-3: the root is not over every other root",
+   "guards": [
+    "performance-overlay PO-3"
+   ],
+   "file": "engine/modules/performance_overlay/include/engine/performance_overlay/PerformanceOverlay.hpp",
+   "find": "inline constexpr std::int32_t kOverlayOrder = INT32_MAX - 32;",
+   "replace": "inline constexpr std::int32_t kOverlayOrder = 0;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: its root*",
+   "expect": "\\[po-order-top\\]"
+  },
+  {
+   "id": "po-takes-input",
+   "what": "PO-3: the root takes input",
+   "guards": [
+    "performance-overlay PO-3"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    root.acceptsInput = false;",
+   "replace": "    root.acceptsInput = true;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: its root*",
+   "expect": "\\[po-no-input\\]"
+  },
+  {
+   "id": "po-visible-ignored",
+   "what": "PO-1: the config's visible is not read: always shown",
+   "guards": [
+    "performance-overlay PO-1"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    if (!config->visible) {\n        for (const Kernel::EntityId id : shown) despawn.Entity(id);",
+   "replace": "    if (false) {\n        for (const Kernel::EntityId id : shown) despawn.Entity(id);",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: hidden*",
+   "expect": "\\[po-hide-root\\]"
+  },
+  {
+   "id": "po-hidden-not-measured",
+   "what": "PO-2: hidden, it stops measuring",
+   "guards": [
+    "performance-overlay PO-2"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "SystemResult MeasureFrame(Kernel::Res<WorldTime::RealTime> time, Kernel::ResMut<PerformanceOverlayHistory> history) {\n    history->intervals.Push(time->delta);",
+   "replace": "SystemResult MeasureFrame(Kernel::Res<WorldTime::RealTime> time, Kernel::Res<PerformanceOverlayConfig> config, Kernel::ResMut<PerformanceOverlayHistory> history) {\n    if (config->visible) history->intervals.Push(time->delta);",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: hidden*",
+   "expect": "\\[po-measure-hidden\\]"
+  },
+  {
+   "id": "po-options-ignored",
+   "what": "PO-1: PerformanceOverlayOptions::visible is not the start",
+   "guards": [
+    "performance-overlay PO-1"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "        PutIfAbsent(world, PerformanceOverlayConfig{.visible = settings->options.visible});",
+   "replace": "        PutIfAbsent(world, PerformanceOverlayConfig{.visible = true});",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: PerformanceOverlayOptions*",
+   "expect": "\\[po-options-visible\\]"
+  },
+  {
+   "id": "po-refresh-every-frame",
+   "what": "the numbers are written every frame, not every refresh interval",
+   "guards": [
+    "performance-overlay 2"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    if (since < config->refreshNanoseconds) {",
+   "replace": "    if (false) {",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: the numbers*",
+   "expect": "\\[po-refresh-wait\\]"
+  },
+  {
+   "id": "po-refresh-fixed",
+   "what": "the config's refresh interval is not read (100 ms always)",
+   "guards": [
+    "performance-overlay 2"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    if (since < config->refreshNanoseconds) {",
+   "replace": "    if (since < 100'000'000) {",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: the numbers*",
+   "expect": "\\[po-refresh-config\\]"
+  },
+  {
+   "id": "po-lines-dropped",
+   "what": "the author's lines are not shown",
+   "guards": [
+    "performance-overlay 2"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    const std::size_t count = std::min(given.lines.size(), kMaxLines);",
+   "replace": "    const std::size_t count = 0;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: the author's lines*",
+   "expect": "\\[po-lines\\]"
+  },
+  {
+   "id": "po-history-not-carried",
+   "what": "PO-2: a World that replaces another starts a new history",
+   "guards": [
+    "performance-overlay PO-2"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    setup.CarryOver<PerformanceOverlayHistory>(\"PerformanceOverlayHistory\");\n",
+   "replace": "",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: a World replaced*",
+   "expect": "\\[po-history-kept\\]"
+  },
+  {
+   "id": "po-config-not-carried",
+   "what": "PO-1: a World that replaces another starts from the options, not the author's switch",
+   "guards": [
+    "performance-overlay PO-1"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    setup.CarryOver<PerformanceOverlayConfig>(\"PerformanceOverlayConfig\");\n",
+   "replace": "",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: a World replaced*",
+   "expect": "\\[po-config-kept\\]"
+  },
+  {
+   "id": "po-font-failure-untold",
+   "what": "PO-5: a font refused or not loaded is not told",
+   "guards": [
+    "performance-overlay PO-5"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "        if (failure != nullptr && !fontFailure.Read().failure) fontFailure->failure = *failure;",
+   "replace": "        (void)failure;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: a font asset*",
+   "expect": "\\[po-font-failed\\]"
+  },
+  {
+   "id": "po-graph-bar-dropped",
+   "what": "the graph draws one bar fewer than the intervals",
+   "guards": [
+    "performance-overlay 2"
+   ],
+   "file": "engine/modules/performance_overlay_render/src/GraphPass.cpp",
+   "find": "    for (std::size_t i = 0; i < count; ++i) {",
+   "replace": "    for (std::size_t i = 1; i < count; ++i) {",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay_render*",
+   "expect": "\\[po-graph-bars\\]"
+  },
+  {
+   "id": "po-graph-height-linear",
+   "what": "the bars' height is not on the log2 scale",
+   "guards": [
+    "performance-overlay 2"
+   ],
+   "file": "engine/modules/performance_overlay_render/src/GraphPass.cpp",
+   "find": "    const double share = (std::log2(seconds) - std::log2(fastest)) / (std::log2(slowest) - std::log2(fastest));",
+   "replace": "    const double share = (seconds - fastest) / (slowest - fastest);",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay_render*",
+   "expect": "\\[po-graph-height\\]"
+  },
+  {
+   "id": "po-graph-scale-fixed",
+   "what": "the config's minFps is not the graph's slowest",
+   "guards": [
+    "performance-overlay 2"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    out.slowestSeconds = 1.0 / config->minFps;",
+   "replace": "    out.slowestSeconds = 1.0 / 30.0;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay_render*",
+   "expect": "\\[po-graph-scale\\]"
+  },
+  {
+   "id": "po-graph-under-ui",
+   "what": "PO-3: the graph is queued in a phase under the UI",
+   "guards": [
+    "performance-overlay PO-3"
+   ],
+   "file": "engine/modules/performance_overlay_render/src/PerformanceOverlayRenderModule.cpp",
+   "find": "            slots.byCamera[i][Render::CameraPhase::Overlay].push_back(std::move(*pass));",
+   "replace": "            slots.byCamera[i][Render::CameraPhase::Transparent].push_back(std::move(*pass));",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay_render*",
+   "expect": "\\[po-graph-over-ui\\]"
+  },
+  {
+   "id": "po-graph-before-ui",
+   "what": "PO-3: the graph is queued with no order against the UI's pass",
+   "guards": [
+    "performance-overlay PO-3"
+   ],
+   "file": "engine/modules/performance_overlay_render/src/PerformanceOverlayRenderModule.cpp",
+   "find": "    queueMount.after.push_back(UiRender::QueueUiPassesSystem{});\n",
+   "replace": "    queueMount.before.push_back(UiRender::QueueUiPassesSystem{});\n",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay_render*",
+   "expect": "\\[po-graph-over-ui\\]"
+  },
+  {
+   "id": "pvp-overlay-not-followed",
+   "what": "Object_PvP: the settings in force do not reach the overlay",
+   "guards": [
+    "performance-overlay 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (config.Read().visible != settings->performanceOverlay) config->visible = settings->performanceOverlay;",
+   "replace": "    (void)settings;\n    (void)config;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the sizes offered*",
+   "expect": "\\[pvp-settings-overlay\\]"
+  },
+  {
+   "id": "pvp-pause-overlay-not-saved",
+   "what": "Object_PvP: the pause's switch is not saved",
+   "guards": [
+    "performance-overlay 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (auto saved = SaveSettingsFile(*file, settings.Read()); !saved) {",
+   "replace": "        if (auto saved = SaveSettingsFile(SettingsFile{}, settings.Read()); !saved) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the pause's switch*",
+   "expect": "\\[pvp-pause-overlay-saved\\]"
+  }
+ ]
+}

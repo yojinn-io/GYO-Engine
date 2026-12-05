@@ -32,6 +32,7 @@
 #include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/image/PngLoader.hpp"
 #include "engine/asset/LoadContext.hpp"
+#include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Clip.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/audio/WavLoader.hpp"
@@ -445,11 +446,12 @@ struct AimedName final {
     std::optional<double> last;
 };
 
-// Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups).
+// Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups),
+// from clipOffset frames into its clip.
 void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::size_t group,
-               const present::SoundSettings& settings, const TM::TimePoint at) {
+               const present::SoundSettings& settings, const TM::TimePoint at, const std::uint32_t clipOffset = 0) {
     const present::StereoGains sent = present::Grouped(gains, group, settings);
-    static_cast<void>(submitter.Play(AU::PlayRequest{clip, at, sent.left, sent.right, false}));
+    static_cast<void>(submitter.Play(AU::PlayRequest{clip, at, sent.left, sent.right, false, clipOffset}));
 }
 
 // The Product's submitter (ConfigureClient).
@@ -616,7 +618,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
             }
         }
     }
-    a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
+    a.font = requests->Load<TX::FontData>(A::AssetId(std::string(kUiFont)));
     for (const std::optional<present::SoundSettings::Cue>& cue : screen->presentation->sound.cues) {
         // A shot cue has no clip of its own (its weapon's shot sound is requested above).
         if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
@@ -1320,12 +1322,13 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     if (s.submitter == nullptr) return {};
     const present::SoundSettings& settings = screen->presentation->sound;
     const TM::TimePoint at = TM::MonotonicClock::now();
-    const auto send = [&](const std::string& clipId, const present::StereoGains gains, const std::size_t group) {
+    const auto send = [&](const std::string& clipId, const present::StereoGains gains, const std::size_t group,
+                          const std::uint32_t clipOffset = 0) {
         const auto found = assets->clips.find(clipId);
         if (found == assets->clips.end()) return;
         const AU::Clip* clip = view->Get(found->second);
         if (clip == nullptr) return;
-        SendSound(*s.submitter, *clip, gains, group, settings, at);
+        SendSound(*s.submitter, *clip, gains, group, settings, at, clipOffset);
     };
     // A cue the settings do not have is not played: each way to play looks it up once, and goes on only with it.
     const auto cueOf = [&](const present::SoundCue cue) -> const std::optional<present::SoundSettings::Cue>& {
@@ -1361,7 +1364,8 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) { heardAt(cue, middle(body)); };
     // A shot sounds its weapon's shot sound (none: silent, the fists), at its gain times the shot cue's volume and
     // reach: the own at the centre (LocalShot), the others' where they are (RemoteShot). A shot cue the settings do not
-    // write is not heard, whatever the weapon's shot sound.
+    // write is not heard, whatever the weapon's shot sound. It starts at the shot, from its sync point on (what comes
+    // before in its clip is not heard).
     const auto shotHeard = [&](const K::EntityId id, const bool mine, const PW::PlayerBody& body) {
         const HeldView* held = helds.Get<HeldView>(id);
         const auto& viewmodels = screen->presentation->viewmodels;
@@ -1370,7 +1374,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         const auto& c = cueOf(mine ? present::SoundCue::LocalShot : present::SoundCue::RemoteShot);
         if (!c) return;
         const auto gains = mine ? std::optional{present::CentredGains(c->volume)} : heardGains(present::SoundCue::RemoteShot, middle(body));
-        if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group);
+        if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group, present::SyncFrames(shot, AU::kSampleRate));
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
@@ -1967,10 +1971,11 @@ K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, OverlayRoots roots
     PutOverlay(roots, *overlay, "loading", std::move(bindings));
     return {};
 }
-K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, OverlayRoots roots) {
+K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettings> settings, OverlayRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("title", overlay->title);
     bindings.Set("resume_label", std::string("続ける"));
+    bindings.Set("performance_overlay", PerformanceOverlayLabel(settings->performanceOverlay));
     bindings.Set("evacuate_label", overlay->evacuate);
     PutOverlay(roots, *overlay, "pause", std::move(bindings));
     return {};
@@ -2021,6 +2026,24 @@ void BackToGame(ClientControls& controls, GamePageRequest& page) {
 K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (action->action == "pvp.resume") BackToGame(controls.Get(), page.Get());
+    }
+    return {};
+}
+
+// The pause's switch of the performance overlay (pvp.pause_performance_overlay): the settings in force change at once and
+// are saved (a write that fails is in the game's log; the switch holds for this run). The settings page's switch
+// (pvp.performance_overlay) changes only what is chosen there, until it is applied.
+K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientSettings> settings, K::Res<SettingsFile> file,
+                                         K::Query<K::Write<Ui::UiBindings>> roots) {
+    for (const Ui::UiAction* action : actions.Read()) {
+        if (action->action != "pvp.pause_performance_overlay") continue;
+        settings->performanceOverlay = !settings.Read().performanceOverlay;
+        if (auto saved = SaveSettingsFile(*file, settings.Read()); !saved) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings were not saved: " + Base::Describe(saved.error()));
+        }
+        if (auto bindings = roots.GetMut<Ui::UiBindings>(action->root)) {
+            bindings->Set("performance_overlay", PerformanceOverlayLabel(settings.Read().performanceOverlay));
+        }
     }
     return {};
 }
@@ -3199,6 +3222,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
+    r.AddSystem<&SwitchPerformanceOverlay>(inPage("object_fps_pvp.SwitchPerformanceOverlay", SM::InState<GamePage, GamePage::Paused>()));
     r.Resource<MerchantShop>({.name = "object_fps_pvp.MerchantShop"});
     r.Resource<MerchantVisit>({.name = "object_fps_pvp.MerchantVisit"});
     r.AddSystem<&OpenTalk>(inPage("object_fps_pvp.OpenTalk", SM::InState<GamePage, GamePage::Playing>()));
@@ -3879,6 +3903,13 @@ void ConfigureClient(O::ProductSetup& setup) {
     setup.Buffer().Create<SoundPort>(std::move(submitter).value());
 }
 
+GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings) {
+    GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions options;
+    options.visible = settings.performanceOverlay;
+    options.font = std::string(kUiFont);
+    return options;
+}
+
 O::WorldDescription ClientSimWorld(ClientOptions options) {
     // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
     // the build reads it when the screen plays).
@@ -3933,7 +3964,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
     O::WorldDescription world;
     world.name = "Frame";
     world.units = {"entity_ids", "world_time", "transform", "world_asset", "camera", "input", "window", "window_camera",
-                   "world_render", "visibility", "world_ui"};
+                   "world_render", "visibility", "world_ui", "world_performance_overlay"};
     if (window) world.units.push_back("sdl_window");
     world.options.Set(kFrameIds);
     // Per-frame Systems only: the steps are the Sim World's.
@@ -3994,8 +4025,10 @@ O::WorldDescription ClientRenderWorld(const bool gpu) {
     O::WorldDescription world;
     world.name = "Render";
     world.extractFrom = "Frame";
-    // world_time and boot_logo: the engine's boot logo over the start (boot-logo declaration 4.5), on per-frame time.
-    world.units = {"entity_ids", "world_time", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render", "boot_logo"};
+    // world_time and boot_logo: the engine's boot logo over the start (boot-logo declaration 4.5), on per-frame time;
+    // performance_overlay_render: the performance overlay's graph (the Frame World's world_performance_overlay).
+    world.units = {"entity_ids", "world_time", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render", "boot_logo",
+                   "performance_overlay_render"};
     WT::WorldTimeOptions time;
     time.fixedStep = false;
     world.options.Set(std::move(time));

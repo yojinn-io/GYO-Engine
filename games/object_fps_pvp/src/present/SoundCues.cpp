@@ -138,7 +138,9 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
         EventSound sound;
         sound.clip = data::String(data::Member(entry, "sound_asset_id"), "sound_asset_id");
         if (sound.clip.empty()) throw std::runtime_error("an event names its clip");
-        sound.syncSeconds = Bounded(data::Member(entry, "sync_seconds"), 0, std::numeric_limits<float>::max(), "the sync is not negative");
+        if (data::HasMember(entry, "sync_seconds")) {
+            sound.syncSeconds = Bounded(data::Member(entry, "sync_seconds"), 0, std::numeric_limits<float>::max(), "the sync is not negative");
+        }
         sound.gain = Bounded(data::Member(entry, "gain"), 0, 4, "gains are in [0, 4]");
         sound.group = GroupNamed(entry, settings);
         return sound;
@@ -146,6 +148,12 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
         error = std::string("event sounds: ") + failure.what();
         return std::nullopt;
     }
+}
+
+std::uint32_t SyncFrames(const EventSound& sound, const std::uint32_t framesPerSecond) noexcept {
+    const double frames = std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond);
+    return frames >= static_cast<double>(std::numeric_limits<std::uint32_t>::max()) ? std::numeric_limits<std::uint32_t>::max()
+                                                                                     : static_cast<std::uint32_t>(frames);
 }
 
 std::vector<std::string> LeftOut(const SoundSettings& settings) {

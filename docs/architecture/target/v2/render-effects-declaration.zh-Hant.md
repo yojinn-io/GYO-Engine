@@ -388,6 +388,8 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 
 **判定**：`effect_render.module` 的 `[er-effect-material-own]`、`[er-mesh-material-not-effects]`、`[er-mesh-keeps-mesh-material]`；既有測試照過。**突變**：`effects_mutations.json` 加 3 個（門檻 3）：發射器不讀 `EffectMaterial3d`、拖尾不讀、沒有時的預設不是 straight alpha。
 
+**限制**（使用者 2026-12-05 經主會話：「#446 第 1 點選 A」，維持形狀）：一個實體只有一個 `EffectMaterial3d`，同一個實體的 `ParticleEmitter` 與 `Trail` 共用它。要不同的材質——包括自訂的 vertex 階段（作者給了，兩種效果都不補 Engine 的，粒子的四邊形會被拖尾的 vertex 階段處理，反之亦然）——就把其中一個效果放到子實體。純粹 Code Review 指出的「被拒的材質在發射器、拖尾各記一次」也是這個形狀的結果，由主會話記在〈後續小事〉。
+
 **不做**：`MeshMaterial3d` 的行為不動；效果材質的獨立內容格式（hanabi 式的「只放貼圖、shader 在效果資產」）不做——要時是 RC。
 
 ## E.6 E3 小宣告：forward decal（`v8-arch-gyo2-render-e3`）

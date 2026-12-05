@@ -242,7 +242,7 @@ void UiRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.AddSystem<&ExtractUi>(std::move(extract));
 
     Kernel::SystemOptions queue;
-    queue.name = "QueueUiPasses";
+    queue.name = std::string(QueueUiPassesSystem::kName);
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;
