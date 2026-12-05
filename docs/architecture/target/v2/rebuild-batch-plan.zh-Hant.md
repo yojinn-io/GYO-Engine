@@ -283,6 +283,7 @@ Engine 機制
 | `Sha256` 改成從位元組版 `Sha256Digest` 出 hex 後，net 的 `Handshake.cpp:95` 與 authority 的 `Registrations.cpp:79` 仍自己轉 hex（#339 沒動） | Gateway #339 | 下一個碰 net／authority 的批 |
 | **Engine：視窗模式的請求（窗口／全屏）**（`v8-arch-gyo2-settings-resolution-fullscreen`）：`window` 加請求、`sdl_window` 套用；全屏＝無邊框全屏（`v8-arch-gyo2-window-mode-vsync-start`）；VSync 要（`sdl_gpu` 的 present mode，補回 master 的）；不做螢幕／解析度查詢（使用者選固定尺寸） | 使用者 2026-11-25 | **已開卡**（#344）；**實機**：Mac 使用者已看過（2026-11-25「#344我已經在Mac上看過但是，windows還沒有」），Windows 未看 |
 | **AGENTS §1-5 的字面改清楚**（意思不變）：使用者同意的方向是「OS 的服務只放在 OS 層；圖形或音訊這類 Platform API，放在接它的 adapter 裡」。條文的具體寫法還沒給使用者看；動 §1 要先把文字拿給使用者看（AGENTS §2.6）。 | side chat 2026-12-05（`v8-arch-gyo2-client-flicker-fix-in-adapter`） | 風紀委員（規則守門人）下次整理規則時；文字先給使用者看 |
+| **Client：UI 框關掉後游標自動交回**（`v8-arch-gyo2-cursor-return-after-ui`）：遊戲記住「想鎖」，每幀推導實際狀態——有 UI 框時游標歸框，沒有框而且想鎖時就鎖回去。背包、暫停、商人共用這個寫法，「続ける」的特別處理拿掉。遊戲層的規則，不動 Engine。未確認：macOS 有焦點但沒點擊時能否直接重鎖。 | side chat 2026-12-05（使用者選 A） | 下一個碰 Client 游標的批次（背包 I4-data 或另開） |
 
 ## 渲染管線線（全部要做，待開卡）
 
