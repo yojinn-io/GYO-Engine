@@ -11,7 +11,7 @@
 
 1. **現在不能動工**，剩下兩件：
    - (a) PR #437（draft，`ClientWorld.cpp` 的 `SendSound`／`PlaySounds`）還沒合併；宣告第 9.1 節第 6 條要等它。過場的音效正好要改同一個函式（第 6.3 節）。
-   - (b) 整份的動工前核准（使用者本人在主會話說）。第 4.2 節的四題**都已定**（U1 A、U2 B'、U3 A、U4 A）；U4 的「改判定的檢證」（第 5.1 節）要主會話確認；第 4.2 節 U5 是 B' 帶出來的新題，要使用者定。
+   - (b) 整份的動工前核准（使用者本人在主會話說）。第 4.2 節的四題**都已定**（U1 A、U2 B'、U3 A、U4 A）；U4 的「改判定的檢證」（第 5.1 節）主會話已確認；第 4.2 節 U5 是 B' 帶出來的新題，要使用者定。
    - (c) **已判（主會話，2026-12-05）：不算停止條件，照草稿的讀法。** 依據：已核准的過場宣告第 8 節明寫產品批「只在門的後續之前加『等過場的長度』（第 6.9 節）」；第 9.1 節第 6 條擋的是「改全員開門的計數或換段流程」。U2 B' 要改的是 Match 寫出發狀態的方式（合作模式全員按門後，用同一個 tick 寫給所有人），使用者在 U2 已經定了。照同一個判斷，`CountDepartures` 多寫每個玩家的出發 tick **不算**改計數：計數與成立的條件那幾行不動（改的行列在第 6.4 節）。**本批的停止條件：實作時全員開門的計數本身不要動；發現非動不可就停下交主會話。**
    - (d) 估時：照查到的範圍與 B'，粗估 13～20 h（未量），超過宣告的 8～12 h；理由在第 6.4 節。
    - (e) **段別：已判上段（主會話，2026-12-05）。** 根據：U2 B' 動 wire（複製的玩家狀態），J3 動資料形式（scene 的 `deploy` 加 `shot`、進 digest）；照 `agents/navigator.md`〈上段と下段〉的「プロトコル、データ形式」。宣告第 9 節把本批列為下段，本批照上段處理；模型與檔位維持 Opus／high，審查者、驗證者不用小模型（第 6.5 節）。
@@ -252,7 +252,9 @@ Client Frame Main/Update       （新）開始過場     同上（「現在的 t
 - 每層只測自己的：Engine 的播放、Seek、Skip 已由 `tests/common/world_timeline/` 測過。
 - 突變照 D184：新的 `pvp-shot-*`，加上 find 落在 `CountDepartures`、`EndLeg`、`EndSoloLeg`、`SnapshotOf`、`PlaceCamera`、`StepInputOf`、`SendSound`、`TrackReadiness`、`ReadDeploy`、`PoseCharacters`、`AddCharacters` 的既有突變（例：`pvp-safe-deploy-one-enough`、`pvp-safe-deploy-no-end-round`、`pvp-safe-solo-leg-end-ignored`——最後這條的 `find` 是 `!sim->legEnded` 那一行，J6 改了要跟著更新）。
 
-### 5.1 改判定的檢證（U4 A；交主會話確認）
+### 5.1 改判定的檢證（U4 A；主會話已確認，2026-12-05）
+
+主會話確認五點可以：守的性質（全員按門後回對的地方、存檔不變）沒有變；放鬆的只有多人案「多久之內」的等待上限與單人案多一次跳過鍵；「不能晚離開」與「不跳過時單人也會到單人房」各由第 4 點寫的新判定守。實作後，兩案改前改後的 diff 與新判定的突變結果放進第 5 點的證據位置，主會話在合併前看。
 
 兩案：`ClientTests.cpp:6336`「client: safehouse: two players set off at the gate…」、`:6391`「client: safehouse: a single player sets off at the gate…」。
 
