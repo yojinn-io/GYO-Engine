@@ -7,5 +7,10 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Minimum macOS runtime version" FORCE)
 endif()
 project(GYO-Engine LANGUAGES C CXX)
+# Objective-C++ for the Apple-only adapter files (sdl_gpu's MetalLayer.mm). Enabled here: a language enabled in a
+# subdirectory leaves the generator without its rules elsewhere.
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
 
 include(build/cmake/GyoBuild.cmake)

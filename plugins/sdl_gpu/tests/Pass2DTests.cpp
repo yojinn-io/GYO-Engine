@@ -421,6 +421,10 @@ TEST_CASE("sdl_gpu frames: GPUSubmit draws each frame of a Product on the window
     CHECK_MESSAGE(status->RefusedTextureAsks() == 0, "[gp-frames-asks] the texture ask was applied");
     CHECK_MESSAGE(status->SkippedDraws() == 0, "[gp-frames-draws] no draw skipped");
     CHECK_MESSAGE(!status->DriverName().empty(), "[gp-frames-driver] SDL names its driver");
+    // The claimed window's compositing (client-flicker declaration, section 5): the Metal driver's window is always
+    // composited, any other driver's has no such switch.
+    CHECK_MESSAGE(status->Compositing() == (status->DriverName() == "metal" ? G::WindowCompositing::Kept : G::WindowCompositing::NotApplicable),
+                  "[gp-frames-compositing] " << G::ToString(status->Compositing()) << " on " << status->DriverName());
     CHECK_MESSAGE(status->TextureCount() == 1, "[gp-frames-texture] the texture asked for in the first frame has a GPU texture");
     // The passes' timing and the frames' GPU time through the status (render-pipeline declaration 15, T4): the last
     // frame's one pass; a frame seen done on the GPU, when one was by now (nothing waits for the GPU on the window, so
