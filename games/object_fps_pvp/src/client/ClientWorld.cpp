@@ -192,6 +192,9 @@ struct ClientControls final {
     // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
     // pointer Esc was pressed or the window lost its focus.
     bool pauseAsked = false;
+    // This frame's E while the game had the pointer (an interaction: the Match is sent it too), and its Esc.
+    bool interactPressed = false;
+    bool escapePressed = false;
     bool focused = true;  // the window had the focus last frame
     // The life the view was turned to (a new life faces its spawn's yaw).
     std::uint32_t facedLife = 0;
@@ -681,6 +684,8 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     const bool focusLost = c.focused && !frame.focused;
     c.focused = frame.focused;
     c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;
+    c.interactPressed = frame.interact && before && c.controls.Captured();
+    c.escapePressed = frame.escape;
     // The pointer: hidden and held while the game has it (window's Locked: relative motion).
     const bool captured = c.controls.Captured();
     if (request.Read().cursorVisible == captured || (request.Read().cursorGrab == W::CursorGrab::Locked) != captured) {
@@ -2009,11 +2014,14 @@ K::SystemResult PlayOnCapture(K::Res<ClientControls> controls, K::ResMut<GamePag
     if (controls->controls.Captured()) page->Request(GamePage::Playing);
     return {};
 }
+// Back to the game from a page over it: the game takes the pointer once the page's box is gone.
+void BackToGame(ClientControls& controls, GamePageRequest& page) {
+    controls.resume = true;
+    page.Request(GamePage::Playing);
+}
 K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action != "pvp.resume") continue;
-        controls->resume = true;
-        page->Request(GamePage::Playing);
+        if (action->action == "pvp.resume") BackToGame(controls.Get(), page.Get());
     }
     return {};
 }
@@ -2039,6 +2047,155 @@ K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions,
 // A write of the save that failed, in the game's log: what was being written and why it failed.
 void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
     Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the save was not written (" + std::string(what) + "): " + SaveText(failure));
+}
+
+// ---- A merchant's pages (merchant declaration 4.1; canvases "talk" and "shop"): E at a merchant opens its talk, the
+// talk's 取引する its shop, whose 戻る goes back to the talk; さようなら and Esc go back to the game, which takes the pointer
+// (as 続ける). The world goes on meanwhile (a single player's too: only the pause holds the Solo World). Neither page goes
+// through the Match: opening one, and a merchant's giving, change no decision data (D5 A). The talk writes nothing; the
+// shop writes the save's carried list (GiveOffer: all of an offer or none; the stash is never touched).
+
+// The merchants (the game screen's content).
+struct MerchantShop final {
+    static constexpr bool kInSummary = false;
+    std::shared_ptr<const MerchantContent> merchants;
+};
+
+// The merchant met (its id, as the scene's merchant names it), the offer picked in its shop and the shop's last result.
+struct MerchantVisit final {
+    static constexpr bool kInSummary = false;
+    std::string merchant;
+    std::size_t picked = 0;
+    std::string result;
+};
+
+// The merchant met (nullptr: its id is no installed merchant's, or no merchants were given).
+const Merchant* VisitedMerchant(const MerchantShop& shop, const MerchantVisit& visit) {
+    return shop.merchants ? shop.merchants->Find(visit.merchant) : nullptr;
+}
+
+// The shop's rows: each offer's words, the picked one marked.
+Ui::UiList OfferRows(const Merchant* merchant, const std::size_t picked) {
+    Ui::UiList list;
+    if (merchant == nullptr) return list;
+    for (std::size_t i = 0; i < merchant->offers.size(); ++i) {
+        Ui::UiListItem item;
+        item.fields["line"] = std::string(i == picked ? "▶ " : "　 ") + merchant->offers[i].name;
+        list.items.push_back(std::move(item));
+    }
+    return list;
+}
+
+// Where what was given went: each item, its count (a stack's) and the slots it went to.
+std::string GivenText(const PW::GameRules& rules, const MerchantOffer& offer, const GiveResult& given) {
+    std::string text;
+    for (std::size_t i = 0; i < offer.items.size() && i < given.given.size(); ++i) {
+        const PW::PickupContent& item = offer.items[i];
+        if (!text.empty()) text += "、";
+        text += rules.items[item.definition].id;
+        if (item.count != 0) text += " " + std::to_string(item.count);
+        text += " →";
+        for (std::size_t s = 0; s < given.given[i].slots.size(); ++s) text += (s == 0 ? " " : ", ") + given.given[i].slots[s];
+    }
+    return text;
+}
+
+// Playing: E at a merchant (the picture's focus) opens its talk.
+K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<InteractionPrompt> prompt, K::Query<K::Read<ShownFixture>> fixtures,
+                         K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
+    if (!controls->interactPressed || !prompt->target) return {};
+    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt->target);
+    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};
+    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};
+    page->Request(GamePage::Talk);
+    return {};
+}
+
+// GamePage.Enter.Talk: who speaks and what it says on meeting; a merchant the data does not have says so.
+K::SystemResult EnterTalk(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::Res<MerchantVisit> visit, OverlayRoots roots) {
+    Ui::UiBindings bindings;
+    const Merchant* merchant = VisitedMerchant(*shop, *visit);
+    bindings.Set("speaker", merchant != nullptr ? merchant->name : visit->merchant);
+    bindings.Set("words", merchant != nullptr ? merchant->greeting.text : "商人「" + visit->merchant + "」の資料がありません");
+    PutOverlay(roots, *overlay, "talk", std::move(bindings));
+    return {};
+}
+
+// Talk: 取引する opens the shop; さようなら and Esc go back to the game.
+K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
+    if (controls.Read().escapePressed) {
+        BackToGame(controls.Get(), page.Get());
+        return {};
+    }
+    for (const Ui::UiAction* action : actions.Read()) {
+        if (action->action == "pvp.trade") page->Request(GamePage::Shop);
+        if (action->action == "pvp.talk_end") BackToGame(controls.Get(), page.Get());
+    }
+    return {};
+}
+
+// GamePage.Enter.Shop: the merchant's name, its offers (the first picked) and no result yet.
+K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> shop, K::ResMut<MerchantVisit> visit, OverlayRoots roots) {
+    visit->picked = 0;
+    visit->result.clear();
+    const Merchant* merchant = VisitedMerchant(*shop, *visit);
+    Ui::UiBindings bindings;
+    bindings.Set("title", merchant != nullptr ? merchant->name : visit.Read().merchant);
+    bindings.Set("offers", OfferRows(merchant, 0));
+    bindings.Set("result", std::string(merchant != nullptr ? "" : "取引できるものはありません"));
+    PutOverlay(roots, *overlay, "shop", std::move(bindings));
+    return {};
+}
+
+// What 受け取る says: where the offer went; the merchant's no_room when it does not fit (nothing written); why the save
+// was not read or written.
+std::string OfferText(const PW::GameRules& rules, const Merchant& merchant, const MerchantOffer& offer,
+                      const Base::Result<GiveResult, SaveFailure>& given) {
+    if (!given) return SaveText(given.error());
+    if (given->refused) return merchant.noRoom.text;
+    return GivenText(rules, offer, *given);
+}
+
+// Shop: ▲ / ▼ pick an offer; 受け取る gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back
+// to the talk; Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
+// takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
+K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
+                            K::Res<PW::GameRules> rules, K::ResMut<MerchantVisit> visit, K::ResMut<ClientControls> controls,
+                            K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
+    if (controls.Read().escapePressed) {
+        BackToGame(controls.Get(), page.Get());
+        return {};
+    }
+    const Merchant* merchant = VisitedMerchant(*shop, *visit);
+    for (const Ui::UiAction* action : actions.Read()) {
+        const std::string& id = action->action;
+        MerchantVisit& v = visit.Get();
+        if (id == "pvp.shop_back") {
+            page->Request(GamePage::Talk);
+            continue;
+        }
+        if (merchant == nullptr) continue;
+        const std::size_t count = merchant->offers.size();
+        if (id == "pvp.offer_prev") {
+            v.picked = (v.picked + count - 1) % count;
+        } else if (id == "pvp.offer_next") {
+            v.picked = (v.picked + 1) % count;
+        } else if (id == "pvp.offer" && origin->takesCarried) {
+            v.result = "ここでは受け取れません";
+        } else if (id == "pvp.offer") {
+            const MerchantOffer& offer = merchant->offers[v.picked];
+            const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
+            if (!given) LogSaveFailure("a merchant's offer", given.error());
+            v.result = OfferText(*rules, *merchant, offer, given);
+        } else {
+            continue;
+        }
+        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) {
+            bindings->Set("offers", OfferRows(merchant, v.picked));
+            bindings->Set("result", v.result);
+        }
+    }
+    return {};
 }
 
 // A status with a note after it (an empty status: the note alone).
@@ -3015,7 +3172,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDoorView(setup);
     BuildGroundView(setup);
     BuildFixtureView(setup);
-    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {PromptDoorsSystem{}, PromptPickupsSystem{}, PromptDeploySystem{}}));
+    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {PromptDoorsSystem{}, PromptPickupsSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
@@ -3062,6 +3219,15 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&SwitchPerformanceOverlay>(inPage("object_fps_pvp.SwitchPerformanceOverlay", SM::InState<GamePage, GamePage::Paused>()));
+    r.Resource<MerchantShop>({.name = "object_fps_pvp.MerchantShop"});
+    r.Resource<MerchantVisit>({.name = "object_fps_pvp.MerchantVisit"});
+    r.AddSystem<&OpenTalk>(inPage("object_fps_pvp.OpenTalk", SM::InState<GamePage, GamePage::Playing>()));
+    r.AddSystem<&EnterTalk>(onPage("object_fps_pvp.EnterTalk", SM::EnterScheduleName(GamePage::Talk)));
+    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitTalk", SM::ExitScheduleName(GamePage::Talk)));
+    r.AddSystem<&TalkActions>(inPage("object_fps_pvp.TalkActions", SM::InState<GamePage, GamePage::Talk>()));
+    r.AddSystem<&EnterShop>(onPage("object_fps_pvp.EnterShop", SM::EnterScheduleName(GamePage::Shop)));
+    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
+    r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", SM::InState<GamePage, GamePage::Shop>()));
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}}));
@@ -3122,6 +3288,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(ClientHud{});
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
         world.SetResource(InteractionPrompt{});
+        world.SetResource(MerchantShop{options.content->merchants});
+        world.SetResource(MerchantVisit{});
         world.SetResource(ClientCharacters{});
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;

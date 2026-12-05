@@ -96,6 +96,7 @@
 // Frame World has no rollback: what it makes stays until it takes it away.
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
@@ -269,18 +270,21 @@ struct PresentationContent final {
 // write and the game can go without is in leftOut.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
-// The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at
-// once, or loaded by the start screen behind the boot logo (load runs once, on another thread).
+// The game's content, the presentation's and the merchants' (Merchants.hpp: the Client's alone), shared by every
+// World's build (boot-logo declaration 4.6): given at once, or loaded by the start screen behind the boot logo (load
+// runs once, on another thread).
 struct ClientContent final {
     std::shared_ptr<const world::GameContent> game;
     std::shared_ptr<const PresentationContent> presentation;
-    // What load gives: both, or the text of why they did not load (error not empty).
+    std::shared_ptr<const MerchantContent> merchants;
+    // What load gives: all three, or the text of why they did not load (error not empty).
     struct Loaded final {
         std::shared_ptr<const world::GameContent> game;
         std::shared_ptr<const PresentationContent> presentation;
+        std::shared_ptr<const MerchantContent> merchants;
         std::string error;
     };
-    // None: game and presentation are given.
+    // None: game, presentation and merchants are given.
     std::function<Loaded()> load;
 };
 

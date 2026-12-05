@@ -254,6 +254,7 @@ K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGen
     }
     state.content->game = std::move(loaded->game);
     state.content->presentation = std::move(loaded->presentation);
+    state.content->merchants = std::move(loaded->merchants);
     return {};
 }
 

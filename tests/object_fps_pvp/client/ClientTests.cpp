@@ -244,6 +244,14 @@ PW::ClientConfig ShippedClientConfig() {
     return *config;
 }
 
+// The shipped merchants (merchants/), their items checked against the game's.
+std::shared_ptr<const PC::MerchantContent> ShippedMerchants(const PW::GameContent& game) {
+    std::string error;
+    auto merchants = PC::LoadMerchants(PVP_CONTENT_ROOT, PW::ItemTables{game.weapons, game.items}, error);
+    REQUIRE_MESSAGE(merchants.has_value(), error);
+    return std::make_shared<const PC::MerchantContent>(std::move(*merchants));
+}
+
 struct Setup final {
     // The player's directory when the test gives none (a multiplayer game reads the save before it enters).
     TempDirectory ownDirectory;
@@ -309,6 +317,7 @@ struct Setup final {
         } else {
             given->game = content;
             given->presentation = this->presentation;
+            given->merchants = ShippedMerchants(*content);
         }
         this->content = given;
         PC::ClientOptions options{std::move(given), 0, 1, jobs};
@@ -2800,6 +2809,7 @@ struct GatedLoad {
             }
             loaded.game = ShippedContent();
             loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+            loaded.merchants = ShippedMerchants(*loaded.game);
             return loaded;
         };
     }
@@ -4943,7 +4953,8 @@ struct NetworkClient final {
         auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
         REQUIRE_MESSAGE(presentation.has_value(), error);
         PC::ClientOptions options{std::make_shared<PC::ClientContent>(PC::ClientContent{
-                                      ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)), {}}),
+                                      ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)),
+                                      ShippedMerchants(*ShippedContent()), {}}),
                                   0, 0, nullptr};
         O::ProductDescription description;
         description.name = "pvp-client";
@@ -6499,4 +6510,322 @@ TEST_CASE("client: safehouse: a single player sets off at the gate: back to its 
     CHECK_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", "[pvp-safe-client-solo-deploy] the same expedition chosen: " << setup.Binding("map"));
     setup.Frames(10);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
+// The merchant (merchant declaration 4.1, 4.3, 10.1): looking at it the prompt says E talks; E opens its talk, whose
+// 取引する opens its shop; 受け取る gives the picked offer to the save's carried list, all of it or (the merchant saying
+// so) none; 戻る goes back to the talk, さようなら and Esc to the game. The merchant stands at x 13.6 to 14.4, z 3.6 to
+// 4.4: a single player at x 12.6 looking along +X (the safehouse's spawn), a multiplayer one at z 2.6 looking along +Z
+// (its view as the Client starts), looks at it.
+namespace {
+
+const GYO::Engine::Math::Vec3 kSoloAtMerchant{12.6F, 0.0F, 4.0F};
+const GYO::Engine::Math::Vec3 kMultiAtMerchant{14.0F, 0.0F, 2.6F};
+const std::string kMerchantPrompt = "[E] 話しかける";
+
+std::string Canvas(Setup& setup) {
+    const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    return root != nullptr ? root->canvas : std::string();
+}
+
+// A save of the player's that carries nothing, with a stash and a record (a merchant touches neither).
+PC::PlayerSave EmptyHanded() {
+    PC::PlayerSave save;
+    save.stash = {{"nail_ammo", 0, 5}};
+    save.record = {3, 2};
+    return save;
+}
+
+// The single player's game on the safehouse, the game holding the pointer.
+void SoloSafehouse(Setup& setup) {
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlaySolo(setup);
+    Capture(setup);
+}
+
+// Esc pressed and let go (pressed again, it is a new press).
+void TapEscape(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+    setup.Frames(2);
+}
+
+// Presses Enter on the page's focused button once the page is shown.
+void PressOn(Setup& setup, const std::string_view canvas, const int tabs = 0) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, canvas); }, 400), canvas << ": " << Canvas(setup));
+    for (int i = 0; i < tabs; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+}
+
+} // namespace
+
+TEST_CASE("client: merchant: a single player talks to it and takes its offer; what does not fit is not given and the save not written") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EmptyHanded()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    // Away from the merchant (at the gate's side) the gate's prompt; at the merchant its own.
+    solo.GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する（0/1 人）"; }), "[mc-focus-prompt] the gate's: " << Prompt(setup));
+    solo.GetMut<PW::PlayerBody>(own)->feet = kSoloAtMerchant;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }), "[mc-focus-prompt] " << Prompt(setup));
+    // E elsewhere opens nothing: the player turned away (no prompt), E is the game's.
+    solo.GetMut<PW::PlayerBody>(own)->feet = {14.0F, 0.0F, 9.0F};
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup).empty(); }), "[mc-focus-prompt] turned away: " << Prompt(setup));
+    TapE(setup);
+    setup.Frames(3);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-talk-solo] E at nothing opens no page: " << Canvas(setup));
+    solo.GetMut<PW::PlayerBody>(own)->feet = kSoloAtMerchant;
+    REQUIRE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }));
+    const std::string before = FileText(path);
+
+    // E: the talk, the merchant's name and greeting; the world goes on; さようなら back to the game, its pointer.
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-talk-solo] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("speaker") == "商人", "[mc-talk-solo] " << setup.Binding("speaker"));
+    CHECK_MESSAGE(setup.Binding("words") == "手ぶらか。ネイラーなら持っていけ。", "[mc-talk-solo] " << setup.Binding("words"));
+    const std::uint64_t talkAt = TickOf(solo);
+    setup.Frames(10);
+    CHECK_MESSAGE(TickOf(solo) > talkAt, "[mc-talk-solo] the single player's game goes on at the talk");
+    PressOn(setup, "talk", 1);  // さようなら
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-talk-solo] さようなら: the game " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "[mc-talk-solo] the game takes the pointer");
+    // E again, Esc: the game.
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400));
+    TapEscape(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-talk-solo] Esc: the game " << Canvas(setup));
+    CHECK_MESSAGE(FileText(path) == before, "[mc-talk-solo] the talk writes nothing");
+
+    // E, 取引する: the shop, the offer listed and picked; the world goes on.
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+    TapE(setup);
+    PressOn(setup, "talk");  // 取引する
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400), "[mc-shop-solo] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("title") == "商人", "[mc-shop-solo]");
+    const std::uint64_t shopAt = TickOf(solo);
+    setup.Frames(10);
+    CHECK_MESSAGE(TickOf(solo) > shopAt, "[mc-shop-solo] the single player's game goes on at the shop");
+    CHECK_MESSAGE(FileText(path) == before, "[mc-shop-solo] opening the shop writes nothing");
+    // 受け取る: the save carries the offer; its stash and record as they were.
+    PressOn(setup, "shop");
+    auto given = PC::ReadSave(path);
+    REQUIRE(given.has_value());
+    const std::vector<PW::CarriedItem> carried{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
+    CHECK_MESSAGE(given->carried == carried, "[mc-shop-solo] the save carries the offer");
+    PC::PlayerSave rest = *given;
+    rest.carried.clear();
+    CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
+    CHECK_MESSAGE(setup.Binding("result") == "nailer_v2 → primary、nail_ammo 60 → pocket_1、nail_ammo 60 → pocket_2",
+                  "[mc-shop-solo] " << setup.Binding("result"));
+    // 受け取る again: primary is taken, nothing is given, the merchant says so; the file not written (it is laid out
+    // otherwise than WriteSave lays it out: written again, it would change).
+    const std::string once = FileText(path) + "\n  \n";
+    {
+        std::ofstream relaid(path, std::ios::binary);
+        relaid << once;
+    }
+    REQUIRE(PC::ReadSave(path).has_value());
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("result") == "持ちきれないな。整理してから、また来い。", "[mc-shop-solo] " << setup.Binding("result"));
+    CHECK_MESSAGE(FileText(path) == once, "[mc-shop-solo] what does not fit writes nothing");
+    // 戻る: the talk; Esc at the shop: the game.
+    PressOn(setup, "shop", 1);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-shop-solo] 戻る: the talk " << Canvas(setup));
+    PressOn(setup, "talk");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
+    TapEscape(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-shop-solo] Esc: the game " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "[mc-shop-solo] the game takes the pointer");
+    // E at the stash chest (a fixture in focus, not a merchant; x 13.4 to 14.6, z 10.1 to 10.9, 0.8 high: looked at
+    // from x 12.6, the view turned down) opens no talk.
+    solo.GetMut<PW::PlayerBody>(own)->feet = {12.6F, 0.0F, 10.5F};
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, 0.7F / 0.0025F}, {}});
+    const auto focus = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->target; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return focus() == PW::SceneEntity(401); }),
+                    "[mc-talk-solo] the stash chest in focus: " << (focus() ? *focus() : 0));
+    TapE(setup);
+    setup.Frames(3);
+    CHECK_MESSAGE(Canvas(setup) != "talk", "[mc-talk-solo] E at the stash chest opens no talk: " << Canvas(setup));
+}
+
+namespace {
+
+// The offers listed with the picked one marked (the shop's binding).
+std::vector<std::string> OfferLines(Setup& setup) {
+    std::vector<std::string> lines;
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    const auto* offers = bindings != nullptr ? bindings->Find("offers") : nullptr;
+    const auto* list = offers != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(offers) : nullptr;
+    if (list == nullptr) return lines;
+    for (const auto& item : list->items) {
+        const auto found = item.fields.find("line");
+        const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
+        lines.push_back(text != nullptr ? *text : std::string());
+    }
+    return lines;
+}
+
+// The single player at the merchant, its shop open (a save that carries nothing, a stash and a record).
+struct MerchantShopStage {
+    TempDirectory directory;
+    std::string path;
+    std::unique_ptr<Setup> setup;
+    explicit MerchantShopStage(std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                               std::shared_ptr<const PC::MerchantContent> merchants = nullptr) {
+        path = PC::SavePath(directory.Utf8());
+        REQUIRE(PC::WriteSave(path, EmptyHanded()).has_value());
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+        if (merchants) setup->content->merchants = std::move(merchants);
+        SoloSafehouse(*setup);
+        setup->Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet = kSoloAtMerchant;
+        REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kMerchantPrompt; }));
+        TapE(*setup);
+        PressOn(*setup, "talk");
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "shop"); }, 400), Canvas(*setup));
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: merchant: a save that does not read is not written; the shop says why") {
+    MerchantShopStage stage;
+    {
+        std::ofstream broken(stage.path, std::ios::binary);
+        broken << "{ not a save";
+    }
+    const std::string before = FileText(stage.path);
+    PressOn(*stage.setup, "shop");
+    CHECK_MESSAGE(FileText(stage.path) == before, "[mc-save-unreadable] not written");
+    CHECK_MESSAGE(!stage.setup->Binding("result").empty(), "[mc-save-unreadable] the result says why");
+    CHECK_MESSAGE(stage.setup->Binding("result").find("→") == std::string::npos, "[mc-save-unreadable] " << stage.setup->Binding("result"));
+}
+
+TEST_CASE("client: merchant: one the data does not have says so in its talk; its shop lists nothing and gives nothing") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EmptyHanded()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.content->merchants = std::make_shared<const PC::MerchantContent>();
+    SoloSafehouse(setup);
+    setup.Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Solo()))->feet = kSoloAtMerchant;
+    REQUIRE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }));
+    const std::string before = FileText(path);
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-shop-unknown-merchant] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("words").find("outfitter") != std::string::npos, "[mc-shop-unknown-merchant] " << setup.Binding("words"));
+    PressOn(setup, "talk");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
+    CHECK_MESSAGE(OfferLines(setup).empty(), "[mc-shop-unknown-merchant] nothing listed");
+    PressOn(setup, "shop");
+    CHECK_MESSAGE(FileText(path) == before, "[mc-shop-unknown-merchant] nothing given");
+}
+
+TEST_CASE("client: merchant: ▲ and ▼ pick the offer 受け取る gives, the picked one marked") {
+    std::string error;
+    const auto game = ShippedContent();
+    auto two = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
+                                 R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
+                                 R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]},)"
+                                 R"( {"id": "box", "name": "Box", "items": [{"item": "nail_ammo", "count": 60}]}]})",
+                                 PW::ItemTables{game->weapons, game->items}, error);
+    REQUIRE_MESSAGE(two.has_value(), error);
+    MerchantShopStage stage(game, std::make_shared<const PC::MerchantContent>(PC::MerchantContent{{std::move(*two)}}));
+    Setup& setup = *stage.setup;
+    const std::vector<std::string> first = OfferLines(setup);
+    REQUIRE_MESSAGE(first.size() == 2, "[mc-shop-offers]");
+    CHECK_MESSAGE((first[0].starts_with("▶") && !first[1].starts_with("▶")), "[mc-shop-offers] the first picked: " << first[0]);
+    PressOn(setup, "shop", 3);  // ▼ (the focus: 受け取る, 戻る, ▲, ▼)
+    const std::vector<std::string> second = OfferLines(setup);
+    REQUIRE(second.size() == 2);
+    CHECK_MESSAGE((!second[0].starts_with("▶") && second[1].starts_with("▶")), "[mc-shop-offers] ▼ picks the second: " << second[1]);
+    setup.Press(I::KeyCode::Tab);  // round to 受け取る
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    auto given = PC::ReadSave(stage.path);
+    REQUIRE(given.has_value());
+    const std::vector<PW::CarriedItem> box{{"nail_ammo", "pocket_1", 0, 60}};
+    CHECK_MESSAGE(given->carried == box, "[mc-shop-offers] the second offer given");
+    PressOn(setup, "shop", 2);  // ▲
+    const std::vector<std::string> back = OfferLines(setup);
+    REQUIRE(back.size() == 2);
+    CHECK_MESSAGE(back[0].starts_with("▶"), "[mc-shop-offers] ▲ picks the first again: " << back[0]);
+}
+
+TEST_CASE("client: merchant: where the stage takes the carried items (written back when the game ends), the merchant gives nothing") {
+    auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::StageContent& place : taking->rules.stages) {
+        if (place.id == "safehouse") place.layer.tables.entry.carried = true;
+    }
+    MerchantShopStage stage(taking);
+    const std::string before = FileText(stage.path);
+    PressOn(*stage.setup, "shop");
+    CHECK_MESSAGE(stage.setup->Binding("result") == "ここでは受け取れません", "[mc-shop-carried-stage] " << stage.setup->Binding("result"));
+    CHECK_MESSAGE(FileText(stage.path) == before, "[mc-shop-carried-stage] the save not written");
+}
+
+TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own save only; the Match decides nothing of it") {
+    TempDirectory directory;
+    PC::PlayerSave start = MultiSave();
+    start.carried.clear();
+    WriteStart(directory, start);
+    const std::string path = PC::SavePath(directory.Utf8());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    match.GetMut<PW::PlayerBody>(own)->feet = kMultiAtMerchant;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kMerchantPrompt; }), "[mc-shop-multi] " << Prompt(*setup));
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const auto held = [&] { return PW::CarriedOf(rules, match, match, match, own); };
+    const std::vector<PW::CarriedItem> heldBefore = held();
+    const K::EntityId gate = PW::SceneEntity(501);
+    REQUIRE(match.Resource<PW::Departures>() != nullptr);
+    const std::set<std::uint64_t> departedBefore = match.Resource<PW::Departures>()->users;
+    REQUIRE(match.Get<PW::DeployState>(gate) != nullptr);
+    const PW::DeployState deployBefore = *match.Get<PW::DeployState>(gate);
+    const auto saved = PC::ReadSave(path);
+    REQUIRE(saved.has_value());
+    TapE(*setup);
+    PressOn(*setup, "talk");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "shop"); }, 400), "[mc-shop-multi] " << Canvas(*setup));
+    PressOn(*setup, "shop");
+    const auto given = PC::ReadSave(path);
+    REQUIRE(given.has_value());
+    const std::vector<PW::CarriedItem> carried{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
+    CHECK_MESSAGE(given->carried == carried, "[mc-shop-multi] the save carries the offer");
+    PC::PlayerSave rest = *given;
+    rest.carried = saved->carried;
+    CHECK_MESSAGE(rest == *saved, "[mc-shop-multi] the rest of the save as it was");
+    setup->Frames(10);
+    CHECK_MESSAGE(held() == heldBefore, "[mc-shop-multi] the Match's player holds what it held");
+    CHECK_MESSAGE(match.Resource<PW::Departures>()->users == departedBefore, "[mc-shop-multi] E at the merchant sets nobody off");
+    CHECK_MESSAGE(*match.Get<PW::DeployState>(gate) == deployBefore, "[mc-shop-multi] the gate's count as it was");
+    TapEscape(*setup);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[mc-shop-multi] Esc: the game " << Canvas(*setup));
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[mc-shop-multi] the game goes on");
 }
