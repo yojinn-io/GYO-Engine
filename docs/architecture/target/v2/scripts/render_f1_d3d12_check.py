@@ -114,7 +114,9 @@ def test_executable(worktree):
 
 
 def judge_case(code, output):
-    passed = code == 0 and "Status: SUCCESS" in output
+    # A case name that matches nothing runs nothing and still succeeds: at least one case has to have run.
+    ran = re.search(r"test cases:\s*([0-9]+) \|", output)
+    passed = code == 0 and "Status: SUCCESS" in output and ran is not None and int(ran.group(1)) > 0
     errors = [line for line in output.splitlines() if D3D12_ERROR.search(line)]
     return passed, errors
 
@@ -178,7 +180,8 @@ def run_checks(args):
             restored = run(["cmake", "--build", BUILD, "--target", TARGET], cwd=worktree, log=out / "restore-build.log")[0]
             control += "; source restored, rebuild exit " + str(restored)
 
-    gpu_code, gpu_output = run(["ctest", "--test-dir", BUILD, "-L", "gpu", "--timeout", "300", "--output-on-failure"],
+    gpu_code, gpu_output = run(["ctest", "--test-dir", BUILD, "-L", "gpu", "-R", r"^sdl_gpu\.", "--timeout", "300",
+                                "--output-on-failure"],
                                cwd=worktree, env=env, timeout=3600, log=out / "gpu.log")
     gpu_line = next((line for line in gpu_output.splitlines() if "tests passed" in line), "no ctest summary")
 
@@ -190,6 +193,8 @@ def run_checks(args):
         validation = "partially enabled"
     elif "Validation layers not found" in joined:
         validation = "not found (only the pixels are judged; install Windows' optional feature Graphics Tools)"
+    elif sys.platform != "win32":
+        validation = "unknown (SDL prints the line for Direct3D 12 only)"
     verdict = all(passed and not errors for _, passed, errors, _ in results.values())
     summary = [f"verdict: {'PASS' if verdict else 'FAIL'}", f"driver asked: {driver}", f"validation layer: {validation}"]
     for name, (code, passed, errors, _) in results.items():
