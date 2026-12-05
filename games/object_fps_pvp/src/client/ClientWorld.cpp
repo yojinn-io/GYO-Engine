@@ -78,6 +78,7 @@
 #include "engine/world_time/WorldTimeModule.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <random>
 #include <cmath>
 #include <deque>
@@ -1132,21 +1133,24 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
             if (!same) transform.Get() = placement;
         });
         // The reload's sound: its sync point at the clip's magazine_in, once per reload (none without the event's sound).
-        // It starts its sync before the event; a frame after that (a reload that begins later, a late frame) starts it
-        // that far into its clip, as a shot's (ClipFrameAt).
+        // It starts its sync before the event: sent ahead when that is within the next step (the frames see the
+        // simulation a step at a time), or, when that has passed (a reload that begins later, a late frame), that far
+        // into its clip, as a shot's (StartOf).
         const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
         if (!viewmodel.reloadSound.clip.empty() && reloads != nullptr && input.reloadStart && input.reloadEnd &&
             held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
             const double span = *input.reloadEnd - *input.reloadStart;
             const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / reloads->front().Duration();
-            if (input.seconds >= eventAt - viewmodel.reloadSound.syncSeconds) {
+            const double stepSeconds = static_cast<double>(step) / 1e9;
+            if (const auto start = present::StartOf(viewmodel.reloadSound, input.seconds - eventAt, stepSeconds, AU::kSampleRate)) {
                 characters->reloadSounded = held->reloadEndTick;
                 const auto found = assets->clips.find(viewmodel.reloadSound.clip);
                 if (found != assets->clips.end()) {
                     if (const AU::Clip* reloadClip = view->Get(found->second)) {
                         SendSound(*sound->submitter, *reloadClip, present::CentredGains(viewmodel.reloadSound.gain), viewmodel.reloadSound.group,
-                                  screen->presentation->sound, TM::MonotonicClock::now(),
-                                  present::ClipFrameAt(viewmodel.reloadSound, input.seconds - eventAt, AU::kSampleRate));
+                                  screen->presentation->sound,
+                                  TM::MonotonicClock::now() + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(start->delaySeconds)),
+                                  start->clipFrame);
                     }
                 }
             }

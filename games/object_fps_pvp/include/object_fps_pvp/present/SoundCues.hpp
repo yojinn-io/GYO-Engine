@@ -91,9 +91,9 @@ struct SoundSettings final {
 // (viewmodel.event_sounds.json, version 2): its clip (an asset id of type
 // sound), its sync point (where in the clip the event is heard; 0 when none is
 // written: the clip's start), its gain and its group. Its sync point is heard
-// at its event: it starts that much before the event, and a play that starts
-// later (a shot's, at its shot; a reload's after that time) starts that far
-// into its clip (ClipFrameAt).
+// at its event: it starts that much before the event (StartOf), and a play
+// that starts later (a shot's, at its shot; a reload's seen after that time)
+// starts that far into its clip (ClipFrameAt).
 struct EventSound final {
     std::string clip;
     float syncSeconds{};
@@ -107,11 +107,25 @@ struct EventSound final {
 // the settings do not have.
 [[nodiscard]] std::optional<EventSound> ParseEventSound(const std::string& text, std::string_view event,
                                                        const SoundSettings& settings, std::string& error);
-// The frame of a sound's clip heard sinceEvent seconds after its event (its
+// The frame of a sound's clip heard secondsSinceEvent after its event (its
 // sync point at the event), at framesPerSecond (the nearest frame): where a
 // play that starts then begins. Before the clip's start (or not a number): 0;
 // past the largest frame: the largest.
-[[nodiscard]] std::uint32_t ClipFrameAt(const EventSound& sound, double sinceEvent, std::uint32_t framesPerSecond) noexcept;
+[[nodiscard]] std::uint32_t ClipFrameAt(const EventSound& sound, double secondsSinceEvent, std::uint32_t framesPerSecond) noexcept;
+// A play of an event's sound, as it is sent: delaySeconds from now, from
+// clipFrame of its clip.
+struct SoundStart final {
+    double delaySeconds{};
+    std::uint32_t clipFrame{};
+    friend bool operator==(const SoundStart&, const SoundStart&) = default;
+};
+// The play of an event's sound seen secondsSinceEvent after its event
+// (negative: before it), whose start (its sync before the event) is ahead by at
+// most lookaheadSeconds (the time until it is seen again): sent that much later
+// from its clip's start; one whose start has passed is sent now, that far into
+// its clip (ClipFrameAt). Further ahead: nullopt (not yet).
+[[nodiscard]] std::optional<SoundStart> StartOf(const EventSound& sound, double secondsSinceEvent, double lookaheadSeconds,
+                                                std::uint32_t framesPerSecond) noexcept;
 [[nodiscard]] const char* SoundCueName(SoundCue cue) noexcept;
 
 struct StereoGains final {

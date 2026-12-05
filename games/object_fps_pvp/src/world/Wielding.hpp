@@ -68,13 +68,13 @@ inline void StopReload(K::Query<K::Write<WeaponTiming>>& timings, const K::Entit
 }
 
 // A change of weapons begins at now toward slot to: the one way a change begins (a select, SwitchWeapons; a weapon
-// picked up empty-handed, PickUpItems). The weapon in hand (inHand; none: nothing) stops its reload; SwitchWeapons
-// puts it away and takes the new one out.
-inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::uint64_t now, const std::optional<Wielded>& inHand,
+// picked up empty-handed, PickUpItems). The weapon in hand stops its reload (inHand: what keeps its state, Wielded's
+// state; 0: none in hand); SwitchWeapons puts it away and takes the new one out.
+inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::uint64_t now, const K::EntityId inHand,
                         K::Query<K::Write<WeaponTiming>>& timings) {
     active.target = to;
     active.since = now;
-    if (inHand) StopReload(timings, inHand->state);
+    if (inHand != 0) StopReload(timings, inHand);
 }
 
 // The stacks a holder carries of a caliber, by slot (the character's order, never HeldItems' order): what a reload of

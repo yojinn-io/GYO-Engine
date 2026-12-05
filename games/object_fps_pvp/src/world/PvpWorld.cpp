@@ -576,7 +576,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
         const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;
         if (!active.Changing() && input.present != 0 && input.select != 0 && wanted != active.slot &&
             WeaponInSlot(*rules, held, items, id, wanted)) {
-            BeginChange(active, wanted, now, inHand, timings);
+            BeginChange(active, wanted, now, inHand ? inHand->state : 0, timings);
         }
         if (active.Changing()) {
             const auto hide = inHand ? std::optional<double>{inHand->rules.hideSeconds} : std::nullopt;

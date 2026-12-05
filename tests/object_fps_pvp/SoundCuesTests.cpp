@@ -437,9 +437,24 @@ TEST_CASE("PvP event sounds: a play that starts after or before its event starts
     const double sync = static_cast<double>(sound.syncSeconds);
     CHECK_MESSAGE(ClipFrameAt(sound, -sync, 48000) == 0U, "[sound-clip-frame-at] its sync before the event: the clip's start");
     CHECK_MESSAGE(ClipFrameAt(sound, -sync + 0.05, 48000) == 2400U, "[sound-clip-frame-at] 50 ms late: 50 ms into its clip");
-    CHECK_MESSAGE(ClipFrameAt(sound, 0.1, 48000) == static_cast<std::uint32_t>(std::lround((sync + 0.1) * 48000)),
-                  "[sound-clip-frame-at] after the event: past its sync point");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.1, 48000) == 20640U, "[sound-clip-frame-at] 0.1 s after the event: 0.43 s into its clip");
     CHECK_MESSAGE(ClipFrameAt(sound, -1.0, 48000) == 0U, "[sound-clip-frame-at] earlier than its start: its first frame");
+}
+
+// The play of an event's sound as it is sent: its start ahead within the lookahead is sent that much later from the
+// clip's start (no part cut off); a start already passed is sent now that far into its clip; one further ahead waits.
+TEST_CASE("PvP event sounds: a play is sent ahead to its start, or now into its clip once its start has passed") {
+    EventSound sound;
+    sound.syncSeconds = 0.25F;
+    constexpr double kStep = 0.015625;
+    CHECK_MESSAGE(!StartOf(sound, -0.5, kStep, 48000), "[sound-start-of] its start 0.25 s ahead: not yet");
+    const auto ahead = StartOf(sound, -0.26, kStep, 48000);
+    REQUIRE_MESSAGE(ahead, "[sound-start-of] its start 10 ms ahead, within the step");
+    CHECK_MESSAGE(ahead->delaySeconds == doctest::Approx(0.01), "[sound-start-of] sent that much later");
+    CHECK_MESSAGE(ahead->clipFrame == 0U, "[sound-start-of] from the clip's start");
+    CHECK_MESSAGE((StartOf(sound, -0.25, kStep, 48000) == SoundStart{0.0, 0}), "[sound-start-of] at its start: now, from the start");
+    CHECK_MESSAGE((StartOf(sound, -0.2, kStep, 48000) == SoundStart{0.0, 2400}), "[sound-start-of] 50 ms past its start: now, 50 ms in");
+    CHECK_MESSAGE((StartOf(sound, 0.0, kStep, 48000) == SoundStart{0.0, 12000}), "[sound-start-of] at the event: now, from its sync point");
 }
 
 TEST_CASE("PvP record watch: a larger tick sounds once; the first observation and an unchanged tick do not") {

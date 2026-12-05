@@ -158,7 +158,8 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
                 // begins as a select begins one (BeginChange) -- the default weapon is put away, then the new one taken out.
                 if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
                     ActiveItem begun = holding.Read();
-                    BeginChange(begun, plan.slot, used->tick, WeaponInSlot(*rules, held, items, used->actor, 0), timings);
+                    // The default weapon in hand keeps its state on the player.
+                    BeginChange(begun, plan.slot, used->tick, used->actor, timings);
                     holding.Get() = begun;
                 }
             }

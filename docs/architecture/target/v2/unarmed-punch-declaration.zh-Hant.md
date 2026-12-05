@@ -81,11 +81,11 @@
    - `SyncFrames` 改名 `ClipFrameAt`（第 2 點），下限夾到 0：負數或 NaN 轉成 `uint32` 原本是 undefined behavior。
    - 修訂 20 第 3 點對 `[pvp-shot-sound-sync]` 的描述照實際測試改寫（已起播的收 4801）。
    - 新的 Client 測試移到 punch 測試的說明註解前面；`SendSound` 的 `PlayRequest` 改成 designated initializer。
-2. **換彈聲的對齊模型（使用者 A）**：兩種聲音同一個模型。對齊點在事件那一刻被聽到，所以起播時刻是「事件 − 對齊點」；起播晚於這個時刻時（換彈開始得比它晚、frame 晚到），已過去的部分用 `clipOffset` 跳過，不再從頭播、讓對齊點落在事件之後。`present::ClipFrameAt(sound, sinceEvent, framesPerSecond)`：事件後 `sinceEvent` 秒聽到的 frame＝`round((sync + sinceEvent) × fps)`，下限 0、上限 `uint32` 最大值。開槍聲是 `sinceEvent = 0`（在開槍那一刻起播）；換彈聲是「這一 frame 的時刻 − 事件」（提前起播時是 −sync，等於 0）。別家：kira 把「何時播」和「從哪裡播」分成 `start_time`、`start_position`（#437 審查引 `kira/crates/kira/src/sound/static_sound/settings.rs:47-63`，未抽查）；這裡「何時播」照舊是送出的時刻，「從哪裡播」是 `clipOffset`。
+2. **換彈聲的對齊模型（使用者 A）**：兩種聲音同一個模型。對齊點在事件那一刻被聽到，所以起播時刻是「事件 − 對齊點」；起播晚於這個時刻時（換彈開始得比它晚、frame 晚到），已過去的部分用 `clipOffset` 跳過，不再從頭播、讓對齊點落在事件之後。`present::ClipFrameAt(sound, sinceEvent, framesPerSecond)`：事件後 `sinceEvent` 秒聽到的 frame＝`round((sync + sinceEvent) × fps)`，下限 0、上限 `uint32` 最大值。開槍聲是 `sinceEvent = 0`（在開槍那一刻起播）。換彈聲經 `present::StartOf(sound, 這一 frame 的時刻 − 事件, 一個 step, fps)`：起播時刻在下一個 step 之內就預排（`PlayRequest::at` 往後推那麼多、從頭播），已過去才用 `ClipFrameAt` 跳過；畫面一次看到一個 step 的模擬，不預排的話正常情況下每次都要切掉開頭 0～1 step（#447 純粹的 Code Review should 2）。別家：kira 把「何時播」和「從哪裡播」分成 `start_time`、`start_position`（#437 審查引 `kira/crates/kira/src/sound/static_sound/settings.rs:47-63`，未抽查）；這裡「何時播」照舊是送出的時刻，「從哪裡播」是 `clipOffset`。
 3. **主動收槍後撿槍（使用者 A）**：不改行為。「空手」只看 `slot == 0` 且沒在換，不記收槍是不是主動的；有槍、主動收成拳頭的玩家撿到槍也換過去。補一個測試把它固定下來（`[ws-pickup-after-holster]`）。
 4. **Client 的短暫取消（#437 純粹的 Code Review 8b，未確認）**：先量。新測試逐 frame 看自己的 Client 的 `ActiveItem`：撿起後開始換手、還沒拿上手之前，有沒有一個 frame 回到「沒在換、拳頭在手上」。量到確實會短暫取消就停下回報主會話，不自己修。
 5. **不做**：`PlaySounds` 抽純函式（主會話記進〈後續小事〉）；測試裡寫死的武器時間、`[sound-pickup-not-draw]` 改名（暫緩，照 #437 審查處置）。
-6. **測試與突變**：新測試 `[sound-clip-frame-at]`（單元：提前起播＝0、晚 50 ms＝2400、事件後＝對齊點之後、比起點還早＝0）、`[sound-sync-frames]` 加負數與 NaN、`[pvp-reload-sound-late]`（Client 端到端：換彈事件放在換彈開始、對齊點 0.2 s，播放從約第 9600 個 frame 起播，不是 0）、`[ws-pickup-after-holster]`、`[pu-local-pickup]` 的 Local World 斷言、`[pu-client-change-kept]`（第 4 點的量測）。突變照 D184：find 改寫的 8 個、新的 4 個。
+6. **測試與突變**：新測試 `[sound-clip-frame-at]`（單元：提前起播＝0、晚 50 ms＝2400、事件後＝對齊點之後、比起點還早＝0）、`[sound-sync-frames]` 加負數與 NaN、`[pvp-reload-sound-late]`（Client 端到端：換彈事件放在換彈開始、對齊點 0.2 s，播放從約第 9600 個 frame 起播，不是 0）、`[ws-pickup-after-holster]`、`[pu-local-pickup]` 的 Local World 斷言、`[pu-client-change-kept]`（第 4 點的量測）。`[sound-start-of]`（單元：起播時刻在 step 之內＝延後送、從頭播；剛好＝現在、從頭；已過 50 ms＝現在、2400；在事件＝現在、對齊點；更遠＝還不送）。突變照 D184：find 改寫的 8 個、新的 6 個。
 
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 

@@ -150,11 +150,19 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
     }
 }
 
-std::uint32_t ClipFrameAt(const EventSound& sound, const double sinceEvent, const std::uint32_t framesPerSecond) noexcept {
-    const double frames = std::round((static_cast<double>(sound.syncSeconds) + sinceEvent) * framesPerSecond);
+std::uint32_t ClipFrameAt(const EventSound& sound, const double secondsSinceEvent, const std::uint32_t framesPerSecond) noexcept {
+    const double frames = std::round((static_cast<double>(sound.syncSeconds) + secondsSinceEvent) * framesPerSecond);
     if (!(frames > 0.0)) return 0;
     return frames >= static_cast<double>(std::numeric_limits<std::uint32_t>::max()) ? std::numeric_limits<std::uint32_t>::max()
                                                                                      : static_cast<std::uint32_t>(frames);
+}
+
+std::optional<SoundStart> StartOf(const EventSound& sound, const double secondsSinceEvent, const double lookaheadSeconds,
+                                  const std::uint32_t framesPerSecond) noexcept {
+    const double untilStart = -static_cast<double>(sound.syncSeconds) - secondsSinceEvent;
+    if (untilStart > lookaheadSeconds) return std::nullopt;
+    if (untilStart > 0.0) return SoundStart{untilStart, 0};
+    return SoundStart{0.0, ClipFrameAt(sound, secondsSinceEvent, framesPerSecond)};
 }
 
 std::vector<std::string> LeftOut(const SoundSettings& settings) {
