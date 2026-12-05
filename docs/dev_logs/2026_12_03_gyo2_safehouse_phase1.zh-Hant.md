@@ -138,3 +138,28 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
   - `ShownFixture`（Frame World 的畫面副本）改成 `kInSummary = false`，拿掉空的 `HashValue`。
 - 補一個 S1 的漏洞：S1 改了 `MovePlayers` 的落下傷害那一行（加 `LandingHurts`）和單人的結算（抽出 `EndSoloGame`），既有突變 `pvp-landing-unhurt`、`pvp-world-damage-ignored`、`pvp-world-landing-default-gravity`、`pvp-train-solo-writes` 的 `find` 從那時起就對不上程式（合併基點與 gyo2 上都對得上），S1 的相關突變沒有把它們算進去。`find`／`replace` 改成現在的程式，各自守的性質不變；這次一起跑、全殺。
 - 驗證：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；相關突變 35 個（`pvp-safe-*` 20 個；兩邊都改過的檔案裡、任一邊新增或改過的 11 個；上面 4 個）35/35 killed。新 head 的 L1 待結果。
+
+## S4 倉庫頁（`v8-product-stash-ui`）
+
+分支 `claude/gyo2-safehouse-phase1-s4`（從 S1 #441 合併後的 `gyo2` `d42c9b0ef` 開，含 #411 商人）。宣告第 4 節（S4 的前提、自判、範圍、判定在動工時寫）。
+
+### 做了什麼
+
+- **搬動**（`client/Stash`）：`PutAway`（身上 → 倉庫：整件連狀態加到倉庫最後，用 `StashOf`，它從 `Save.cpp` 的內部函式公開出來）、`TakeOut`（倉庫 → 身上：照 `PlanPickup`，放得下多少搬多少，剩的留在倉庫；不認得、狀態不合 `PlanInstance`、沒格、沒空間 → 不搬、帶原因）；`PutAwayInSave`、`TakeOutOfSave` 讀一次、有搬才寫一次。
+- **共用**：商人 `GiveOffer` 的「存檔的身上 → `HeldEntry` → `PlanPickup` → 改副本」抽成 `CarriedPlacer`（S4-J4），商人與倉庫都用；`OpenTalk` 與 `OpenStash` 共用 `PressedAt`，兩種提示共用 `PromptAt`。
+- **Client**：提示「[E] 倉庫を開く」（`PromptStash`）、`OpenStash`、`GamePage::Stash`、canvas `stash`（兩個清單、各自 ▲／▼、「預ける」「取り出す」「戻る」、結果行；清單最多畫 5 列，選的那列在內）、`EnterStash`、`StashActions`（每次搬動後重讀存檔；收「身上」的一段說「ここでは使えません」、不搬）。
+- **測試支援**：`SaveFolder` 從 `MerchantTests.cpp` 搬到 `client/SaveFolder.hpp`，商人與倉庫的測試共用；client 測試的 `OfferLines` 改成呼叫通用的 `ListLines`。
+- **文件**：本宣告第 4 節、遊戲流程宣告修訂 16（`GamePage::Stash`）。
+
+### 和宣告不同的地方（實作時的判斷）
+
+- 宣告 4.1 的例子原寫「一疊 120 發」，出貨的釘子一疊是 60 發，寫宣告時就改正了。
+- `PlanPickup` 有空格時把剩下的整疊放進那一格、不看疊的上限；倉庫裡超過一疊上限的件由 `PlanInstance` 擋下（S4-J3 的「狀態不合」），不會在身上變成超過上限的一疊。
+- 既有突變的 `find` 搬移 8 個（宣告 4.6）；`mc-give-unseen-stacks` 不能照原樣搬（刪 `held_` 的建立在共用類別裡會越界），改成 `PlanPickup` 收到空的 `held`，意思相同。
+
+### 驗證（Mac Intel，`test` preset）
+
+- 新案例：`StashTests.cpp` 5 案（純函式）、client `client: stash: …` 5 案（單人開頁、搬動、▲▼、讀不了、收「身上」的一段、多人），全過；商人的 16 案照過。
+- 相關突變 56 個（`pvp-stash-*` 13 個；搬過位置的商人突變 8 個；`file` 是 `Merchants.cpp`、`CarriedPlacer.cpp`、`Stash.cpp`、`FixtureView.cpp`、`Save.cpp`，或 `ClientWorld.cpp` 裡守商人頁的既有突變）56/56 killed。
+- 全量建置無警告；CTest `-R object_fps_pvp`（含 network）19/19。
+- 寫測試時的一個錯：`CHECK_MESSAGE(a == std::vector<…>{x, y}, …)` 的逗號被巨集當成參數分隔，條件包上括號。

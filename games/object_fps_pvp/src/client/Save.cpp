@@ -224,6 +224,8 @@ Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const
     return save;
 }
 
+void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }
+
 namespace {
 
 // Which entries of entered were refused, by the refusals' index (an index outside entered names none): the one reading
@@ -236,8 +238,6 @@ std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, c
     }
     return out;
 }
-
-void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }
 
 void StashRefusedEntries(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
     for (std::size_t i = 0; i < entered.size(); ++i) {

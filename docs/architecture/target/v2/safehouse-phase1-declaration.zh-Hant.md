@@ -16,8 +16,8 @@
 |---|---|---|
 | **E1** `v8-product-expedition` | **已合併**（#421，`49de83e55`，使用者在主會話說「合併 #421」） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
 | **T** `v8-product-training-no-save` | **已合併**（#431，`30ea0eb96`，使用者在主會話說「合併 #418、#435、#431」） | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431）；CTest 19/19；相關突變處理後全殺；純粹 Code Review 已處理（第 2.8 節）；L1 三平台 success（run 47399191137）；跟上 gyo2 後重驗（突變 89 個全殺、L1 run 47424619134，dev_log） |
-| **S1** `v8-product-safehouse-base` | 完成；已跟上 gyo2（#438、#439），新 head 的 L1 待結果，綠了由主會話合併 | 分支 `claude/gyo2-safehouse-phase1-s1`（PR #441）；CTest 19/19；相關突變 32/32；L1 `f4e0c175f`（run 47455522803）三平台 success；跟上 gyo2 後 CTest 19/19、相關突變 35/35（dev_log「跟上 gyo2」）；既有測試改三處出貨內容的斷言（第 3.6 節，主會話已確認：HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`）；Goxel 圖未到，先用初稿 |
-| **S4** `-stash-ui` | 等 S1 | — |
+| **S1** `v8-product-safehouse-base` | **已合併**（#441，`3575639d1`，使用者在主會話說「合併 #438、#439、#440、#441」） | 分支 `claude/gyo2-safehouse-phase1-s1`（PR #441）；CTest 19/19；相關突變 32/32；L1 `f4e0c175f`（run 47455522803）三平台 success；跟上 gyo2（#438、#439）後 CTest 19/19、相關突變 35/35、L1 run 47480962137（dev_log「跟上 gyo2」）；既有測試改三處出貨內容的斷言（第 3.6 節，主會話已確認：HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`）；Goxel 圖未到，先用初稿 |
+| **S4** `v8-product-stash-ui` | 實作完成；純粹 Code Review 與 L1 待結果 | 分支 `claude/gyo2-safehouse-phase1-s4`（從 gyo2 `d42c9b0ef` 開，含 #411 商人）；相關突變 56/56；既有突變的 `find` 搬移見第 4.6 節 |
 
 ---
 
@@ -296,3 +296,80 @@ Fable 5.2／high，只給 git 範圍 `03de4c099..e06088e66`。12 條，沒有確
 | 10 | `EndSoloGame` 寫檔又組字串 | **不採用** | 延續既有的撤離結算（`Evacuate`），S1 只把它抽出來共用 |
 | 11 | 種類名風格、`ReadDeploy` 再包一層、`"SettleRounds"` 字面 | **不採用** | 種類名在出貨 scene 裡（改名要改資料）；其餘是既有寫法 |
 | 12 | 機制測試綁出貨內容；參數列長；缺三個分支 | **部分採用**：出發口的機制測試改用測試自己的 scene（一個出發口）；`SafehouseArena`、Local World 的建法各收成一處；補「不受傷也照樣掉出地圖死」「沒有友傷時落下照樣扣血」「一人已出發、另一人斷線 → 結束」。長參數列**不採用** | 參數列是既有的 harness 形狀，整理不屬 S1 |
+
+---
+
+## 4. S4 `v8-product-stash-ui`：倉庫頁
+
+### 4.1 遊戲的例子
+
+在安全屋看著倉庫箱，提示是「[E] 倉庫を開く」。按 E 打開倉庫頁：左邊是「身上」（每格放了什麼），右邊是「倉庫」。在身上選 Nailer 按「預ける」，Nailer 連同彈匣裡的 12 發進倉庫，`primary` 空出來；在倉庫選它按「取り出す」，它照撿東西的規則回到身上（`primary`）。倉庫裡一盒 90 發的釘子（一疊最多 60 發），身上已經有一盒 40 發、口袋還空一格：取出時先補到 60，再把 60 發放進空口袋，倉庫留 10 發；口袋都滿了，就只補那 20 發，倉庫留 70 發。每次搬動都馬上寫存檔，關掉遊戲重開還在。商人給的東西放不下時，玩家就是來這裡把東西搬進倉庫（#411 第 4.3 節）。
+
+### 4.2 前提與自判
+
+| # | 內容 | 出處 |
+|---|---|---|
+| S4-P1 | 倉庫是**介面**，不是 World 的容器：頁面直接改 Client 存檔的「身上」與「倉庫」，兩個方向都能搬 | #414 第 5.1 節 A（D4，使用者「這個應該是界面，可以存取物品。而不是單純的展示」） |
+| S4-P2 | 放得下嗎照 I1 的格與 I2 的 `PlanPickup`；每次搬動寫存檔；不碰 World 的 `ItemIn`、不經 Match | #414 第 7.3 節 S4 列 |
+| S4-P3 | 入口照商人：scene 的 `stash` 物件（S1）、焦點（`FocusInteraction`）、E；頁面是遊戲畫面的頁（`GamePage`，`state_machine`）；單人與多人同一段程式 | #411 第 4.1 節；S1-J4 |
+| S4-P4 | 收「身上」的一段（`GameOrigin::takesCarried`）不能改存檔的「身上」（結束時會寫回）：那裡照商人的寫法什麼都不搬、說明原因 | #411 第 4.1 節的 `ShopActions`（`ここでは受け取れません`） |
+| S4-P5 | I4-data（一件帶 `contents`）還沒合進 gyo2：存檔照平的寫 | #414 第 7.3 節 S4 列「I4-data 先合的話照樹形寫」 |
+
+| # | 自判（卡片；可推翻） | 理由 |
+|---|---|---|
+| **S4-J1** | **預ける**（身上 → 倉庫）：選的那一件連同狀態（彈匣、疊數）整件加到倉庫的最後，從身上拿掉；倉庫不併疊、沒有容量（格子等 I5）。不認得的件照樣能放進倉庫（不需要規則） | 存檔把一件移進倉庫的既有寫法是 `StashOf`（`Save.cpp`：加在最後、不併疊，進場被拒的件也這樣搬）；倉庫沒有格與上限，併疊沒有依據 |
+| **S4-J2** | **取り出す**（倉庫 → 身上）：照 `PlanPickup` 放（同種的疊先補、再放第一個空的格）；**放得下多少就搬多少**，放不下的留在倉庫那一件（疊數減少）；一點都放不下 → 不搬、不寫、說原因（`NoSlot`：沒有空的格；`NoRoom`：疊也滿了、格也滿了） | I2 撿地上的東西就是這樣（`GroundItems.cpp`：`left > 0` 時地上留剩下的）；商人的「全部放得進才給」（B3）是一筆交易多件東西、不能只給一半，倉庫一次只搬一件，剩下的還在倉庫、不會丟 |
+| **S4-J3** | 取出不認得的件（物品表沒有）或狀態不合物品（`ResolvePickupContent` 的檢查：例槍帶 `count`）→ 不搬、說原因 | 身上的一件要能變成 World 的物品；不合的放進「身上」，下次進收「身上」的一段時會被 `PlanCarried` 退回倉庫，不如現在不搬 |
+| **S4-J4** | 放進「身上」的步驟和商人共用：`GiveOffer` 的「存檔的身上 → `HeldEntry` → `PlanPickup` → 改副本」抽成一個共用的類別，商人與倉庫都用它；商人的行為不變（全部放得進才給） | 同一條規則一處寫（P11）；商人的測試照過就是證據 |
+| **S4-J5** | 頁面：canvas `stash`，兩個清單（身上、倉庫），各自 ▲／▼ 選、一個按鈕（「預ける」「取り出す」）；結果行；「戻る」與 Esc 回遊戲。清單比畫得下的多時，畫選的那一列附近的幾列 | 照商人交易頁的按鍵寫法（`fixed_step_list`＋▲／▼＋一個動作鍵）；滑鼠拖放等 I4-ui 的元件（#414 第 5.1 節「可以和 I4-ui 共用」），本批不等它 |
+| **S4-J6** | 頁面顯示的兩個清單每次都從存檔讀（打開時、每次搬動後）；存檔讀不了 → 清單空、結果行說原因、不寫 | 存檔是唯一的來源；商人頁同樣不覆蓋讀不了的檔（存檔批 6.1） |
+
+### 4.3 範圍與不碰
+
+**範圍**：
+
+- 純函式與存檔：`client/Stash`（`PutAway`、`TakeOut`、各自的 `…ToSave`：讀、算、有搬才寫一次）；放進身上的共用類別（S4-J4），`GiveOffer` 改用它。
+- Client：提示 `PromptStash`（「[E] 倉庫を開く」）、`OpenStash`（`Playing` 時焦點是倉庫箱按 E）、`GamePage::Stash`、canvas `stash`（`assets/object_fps_pvp/ui/pvp_game.json`）、頁內的 System。
+- 測試：純函式（`StashTests.cpp`）、Client（單人：開頁、預ける、取り出す、部分、放不下、讀不了、收「身上」的一段不搬、Esc；多人：只改自己的存檔）。
+- 文件：本節、遊戲流程宣告（遊戲畫面的頁加 `Stash`）、dev_log。
+
+**不碰**：World 的 `ItemIn` 與物品實體；Match、net、Gateway；Engine；商人的給法（只換成共用類別，行為不變）；存檔格式（欄位不變）；拖放（I4-ui）。
+
+### 4.4 判定、測試、突變
+
+測試標籤 `[st-…]`；突變 id `pvp-stash-…`。
+
+| 判定 | 測試 | 突變 |
+|---|---|---|
+| S4-a 預ける：那一件連狀態加到倉庫最後、從身上拿掉；其他件、紀錄、`entry` 不變；不認得的件也能放 | `client: stash: putting away …` | `pvp-stash-put-loses-state`、`pvp-stash-put-keeps-carried` |
+| S4-b 取り出す：照 `PlanPickup`（先補同種的疊、再放空格）；整件放得下 → 倉庫拿掉那一件 | `client: stash: taking out …` | `pvp-stash-take-ignores-stacks`、`pvp-stash-take-keeps-stashed` |
+| S4-c 部分：放得下多少搬多少，剩下的留在倉庫（疊數減少） | `client: stash: a stack partly taken out …` | `pvp-stash-take-drops-rest` |
+| S4-d 放不下、不認得、狀態不合 → 不搬、不寫（檔案逐位元組不變）、說原因 | `client: stash: what does not fit …` | `pvp-stash-take-no-room-taken`、`pvp-stash-take-unknown-taken` |
+| S4-e 存檔讀不了 → 不寫；寫入失敗照實回 | `client: stash: … to the save …` | （與商人共用的讀寫，由既有突變守） |
+| S4-f Client：看著倉庫箱提示「[E] 倉庫を開く」、E 開頁、兩個清單照存檔、按鈕搬動寫存檔、結果行、Esc 與戻る回遊戲；世界照常跑；別的東西按 E 不開倉庫頁 | `client: stash: a single player …` | `pvp-stash-prompt-missing`、`pvp-stash-opens-anywhere`、`pvp-stash-list-stale` |
+| S4-g 收「身上」的一段不搬、說原因 | `client: stash: where the stage takes the carried items …` | `pvp-stash-takes-carried-edits` |
+| S4-h 多人的安全屋：只改自己的存檔，Match 不知道 | `client: stash: in a multiplayer safehouse …` | （S4-f 的突變涵蓋） |
+| S4-i 商人照舊（共用類別之後） | 既有 `client: merchants: …` 全過 | 既有 `mc-*` 突變照殺 |
+
+### 4.5 停止條件
+
+- 為了通過要改既有測試的判定（不是輸入資料）→ 停。
+- 要改 Engine、Match、net、存檔格式，或要 Engine UI 沒有的元件 → 停。
+- I4-data（`contents`）在本批中合進 gyo2 → 停，報主會話（照樹形寫要重新估）。
+- 要用實機、或要使用者決定的事 → 停，報主會話。
+- 估時 10～14 h（#414）；超過 1.5 倍停下回報。
+
+### 4.6 既有突變的 `find` 跟著程式搬（不是改判定）
+
+既有測試的判定一條都沒改（商人的測試照原樣全過）。S4-J4 把商人放進「身上」的步驟抽成共用的 `CarriedPlacer`、`OpenTalk` 與 `OpenStash` 共用「這一幀按了 E、焦點是哪一種物件」（`PressedAt`）、兩種提示共用 `PromptAt`，所以下列既有突變的程式搬了位置；`find`／`replace` 改成搬過去的程式，突變的意思不變，全部照殺。
+
+| 突變 | 原本 | 現在 | 意思 |
+|---|---|---|---|
+| `mc-give-partial`、`mc-give-left-over`、`mc-give-once` | `GiveOffer` 裡的 `plan` | `GiveOffer` 裡的 `placed`（`CarriedPlacer::Place` 的結果） | 不變 |
+| `mc-give-unseen-stacks` | 刪掉建 `held` 的那一行 | `PlanPickup` 收到空的 `held`（刪那一行在共用類別裡會越界，不是同一個意思） | 「身上的疊與格看不到」不變 |
+| `mc-give-unknown-no-slot` | `GiveOffer` 的 `slotOf` | `CarriedPlacer::EntryOf` 的 `slot` | 不變 |
+| `mc-prompt-no-focus` | `PromptMerchants` 本體 | `PromptAt` | 不變（沒有焦點時寫提示） |
+| `mc-talk-no-focus`、`mc-talk-any-fixture` | `OpenTalk` 本體 | `OpenTalk` 的 `PressedAt` 之後、`PressedAt` 的種類判斷 | 不變 |
+
+另外：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 `find` 在 `origin/gyo2` 上就對不上（#445 留下的，已在批次表的後續小事），不在本批。
+

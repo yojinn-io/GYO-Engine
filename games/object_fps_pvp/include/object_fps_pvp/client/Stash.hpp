@@ -1,0 +1,52 @@
+#pragma once
+
+// The stash page's moves (safehouse phase 1 declaration section 4): an item between the save's carried list and its
+// stash, the player's own doing. Put away, a carried item goes whole, its state with it, to the end of the stash (the
+// stash has no slots and no stacks). Taken out, a stashed item goes into the carried list by the pickup's rule
+// (CarriedPlacer): what fits goes, the rest of a stack stays in the stash. Nothing else of the save changes.
+
+#include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
+
+#include "engine/base/Result.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace object_fps_pvp::client {
+
+// Why nothing moved: no item at that place of its list; the rules know no such item; its state is not one of the
+// item's (the reason in detail); no free slot of its kinds; no free slot and no stack of its kind with room.
+enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom };
+[[nodiscard]] const char* ToString(StashRefusalCode code) noexcept;
+struct StashRefusal final {
+    StashRefusalCode code = StashRefusalCode::NoEntry;
+    std::string detail;
+    friend bool operator==(const StashRefusal&, const StashRefusal&) = default;
+};
+
+// A move's result: the save after it (refused: as it was), the slots a taken-out item went to and how much of its
+// stack stayed in the stash.
+struct StashMove final {
+    std::optional<StashRefusal> refused;
+    PlayerSave save;
+    std::vector<std::string> slots;
+    std::uint32_t left = 0;
+};
+
+// The carried list's item at index put away into the stash.
+[[nodiscard]] StashMove PutAway(const PlayerSave& save, std::size_t index);
+
+// The stash's item at index taken out into the carried list, by the rules' items and the character's slots.
+[[nodiscard]] StashMove TakeOut(const world::GameRules& rules, const PlayerSave& save, std::size_t index);
+
+// The move done to the save at path: read, moved, and written once when something moved. Refused: not written. A save
+// that does not read is not written (its failure); a write that fails, its failure.
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::size_t index);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutOfSave(const std::string& path, const world::GameRules& rules,
+                                                                              std::size_t index);
+
+} // namespace object_fps_pvp::client
