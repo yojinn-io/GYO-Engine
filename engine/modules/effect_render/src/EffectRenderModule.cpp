@@ -30,6 +30,20 @@ namespace GYO::Engine::EffectRender {
 
 namespace {
 
+// The module's Systems, as order targets (only its own Systems order against them).
+struct ExtractEffectsSystem final {
+    static constexpr std::string_view kName = "ExtractEffects";
+};
+struct SimulateParticlesSystem final {
+    static constexpr std::string_view kName = "SimulateParticles";
+};
+struct SimulateTrailsSystem final {
+    static constexpr std::string_view kName = "SimulateTrails";
+};
+struct QueueEffectsSystem final {
+    static constexpr std::string_view kName = "QueueEffects";
+};
+
 using SystemResult = Base::Result<void, Kernel::KernelError>;
 
 const EffectRenderOptions& OptionsOf(const EffectRenderOptions* given) {
@@ -39,9 +53,11 @@ const EffectRenderOptions& OptionsOf(const EffectRenderOptions* given) {
 
 // Where effect_render tells the program what its effects are doing (the Product's EffectRenderStatus; null: none).
 struct EffectRenderStatusLink final {
+    // Not in the World summary: a pointer to the program's buffer.
+    static constexpr bool kInSummary = false;
+
     EffectRenderStatus* status = nullptr;
 };
-void HashValue(Kernel::Hasher&, const EffectRenderStatusLink&) {}
 
 // An effect's material: its entity's MeshMaterial3d (a material file's asset not loaded yet: nullopt, not drawn this
 // frame), else the built-in unlit one, white, straight alpha (as a Sprite's).
@@ -247,16 +263,15 @@ SystemResult QueueEffects(Kernel::Res<Render::ExtractedCameras> cameras, Kernel:
     return {};
 }
 
-// A System of name in schedule / stage, before the System named before if there is one.
-template <auto System>
-void AddSystemAt(Kernel::Registrar& r, const std::string_view name, const std::string_view schedule, const std::string_view stage,
-                 const std::optional<std::string_view> before) {
+// A System of Label's name in schedule / stage, before the order target before if there is one.
+template <auto System, class Label>
+void AddSystemAt(Kernel::Registrar& r, const std::string_view schedule, const std::string_view stage, const std::optional<Kernel::OrderTarget> before) {
     Kernel::SystemOptions options;
-    options.name = std::string(name);
+    options.name = std::string(Label::kName);
     Kernel::Mount mount;
     mount.schedule = std::string(schedule);
     mount.stage = std::string(stage);
-    if (before) mount.before.push_back(std::string(*before));
+    if (before) mount.before.push_back(*before);
     options.mounts.push_back(std::move(mount));
     r.AddSystem<System>(std::move(options));
 }
@@ -279,10 +294,10 @@ void EffectRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<EffectRenderStatusLink>({.name = "EffectRenderStatusLink"});
     EffectRenderStatus* status = setup.ProductBuffer().Find<EffectRenderStatus>();
 
-    AddSystemAt<&ExtractEffects>(r, "ExtractEffects", RenderWorld::kExtractSchedule, RenderWorld::kExtractSchedule, std::nullopt);
-    AddSystemAt<&SimulateParticles>(r, kSimulateParticles, options.schedule, options.stage, kQueueEffects);
-    AddSystemAt<&SimulateTrails>(r, kSimulateTrails, options.schedule, options.stage, kQueueEffects);
-    AddSystemAt<&QueueEffects>(r, kQueueEffects, options.schedule, options.stage, MeshRender::kQueue3dPasses);
+    AddSystemAt<&ExtractEffects, ExtractEffectsSystem>(r, RenderWorld::kExtractSchedule, RenderWorld::kExtractSchedule, std::nullopt);
+    AddSystemAt<&SimulateParticles, SimulateParticlesSystem>(r, options.schedule, options.stage, QueueEffectsSystem{});
+    AddSystemAt<&SimulateTrails, SimulateTrailsSystem>(r, options.schedule, options.stage, QueueEffectsSystem{});
+    AddSystemAt<&QueueEffects, QueueEffectsSystem>(r, options.schedule, options.stage, MeshRender::Queue3dPassesSystem{});
 
     setup.Prepare([status](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent<ExtractedEffects>(world);

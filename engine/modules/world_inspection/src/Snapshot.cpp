@@ -105,6 +105,22 @@ std::string_view ToText(const K::OrderSource source) {
     GYO_UNREACHABLE();
 }
 
+std::string_view ToText(const K::OrderRelation relation) {
+    switch (relation) {
+    case K::OrderRelation::Before: return "before";
+    case K::OrderRelation::After: return "after";
+    case K::OrderRelation::InSet: return "in";
+    }
+    GYO_UNREACHABLE();
+}
+
+// The fields every order record ends with: the relation, the target's name, and whether the target is a set label.
+void AddOrder(Logging::RecordBuilder& r, const K::OrderRelation relation, const std::string& target, const bool targetSet) {
+    r.Add("relation", ToText(relation));
+    r.Add("name", target);
+    r.Add("target_set", targetSet);
+}
+
 std::string_view ToText(const K::AccessKind kind) {
     switch (kind) {
     case K::AccessKind::Component: return "component";
@@ -340,18 +356,17 @@ void WriteSchedules(SnapshotWriter& out, const K::FrozenRegistry& types) {
             r.Add("name", options.name);
             r.Add("owner", info.owner);
         });
-        const auto order = [&](const std::string_view relation, const std::vector<std::string>& targets) {
-            for (const std::string& target : targets) {
+        const auto order = [&](const K::OrderRelation relation, const std::vector<K::OrderTarget>& targets) {
+            for (const K::OrderTarget& target : targets) {
                 out.Record("set_order", [&](Logging::RecordBuilder& r) {
                     r.Add("schedule", options.schedule);
                     r.Add("set", options.name);
-                    r.Add("relation", relation);
-                    r.Add("name", target);
+                    AddOrder(r, relation, target.Name(), target.IsSet());
                 });
             }
         };
-        order("before", options.before);
-        order("after", options.after);
+        order(K::OrderRelation::Before, options.before);
+        order(K::OrderRelation::After, options.after);
         for (const std::string& identity : info.conditions) {
             out.Record("set_condition", [&](Logging::RecordBuilder& r) {
                 r.Add("schedule", options.schedule);
@@ -371,23 +386,22 @@ void WriteMounts(SnapshotWriter& out, const K::SystemInfo& info) {
             r.Add("schedule", mount.schedule);
             r.Add("stage", mount.stage);
         });
-        const auto order = [&](const std::string_view relation, const std::vector<std::string>& targets) {
-            for (const std::string& target : targets) {
+        const auto order = [&](const K::OrderRelation relation, const std::vector<K::OrderTarget>& targets) {
+            for (const K::OrderTarget& target : targets) {
                 out.Record("mount_order", [&](Logging::RecordBuilder& r) {
                     r.Add("system", info.registrationSeq);
                     r.Add("mount", index);
-                    r.Add("relation", relation);
-                    r.Add("name", target);
+                    AddOrder(r, relation, target.Name(), target.IsSet());
                 });
             }
         };
-        order("before", mount.before);
-        order("after", mount.after);
-        for (const std::string& set : mount.sets) {
+        order(K::OrderRelation::Before, mount.before);
+        order(K::OrderRelation::After, mount.after);
+        for (const K::SetTarget& set : mount.sets) {
             out.Record("mount_set", [&](Logging::RecordBuilder& r) {
                 r.Add("system", info.registrationSeq);
                 r.Add("mount", index);
-                r.Add("set", set);
+                r.Add("set", set.Name());
             });
         }
         for (const K::ConditionRef& condition : mount.conditions) {
@@ -494,6 +508,17 @@ void WritePlans(SnapshotWriter& out, const K::FrozenRegistry& types, const Names
             r.Add("schedule", tie.schedule);
             r.Add("first", names.System(tie.first));
             r.Add("second", names.System(tie.second));
+        });
+    }
+    for (const K::UnresolvedOrder& order : types.UnresolvedOrders()) {
+        out.Record("unresolved_order", [&](Logging::RecordBuilder& r) {
+            r.Add("schedule", order.schedule);
+            if (order.subjectIsSet) {
+                r.Add("set", order.subject);
+            } else {
+                r.Add("system", names.System(order.subject));
+            }
+            AddOrder(r, order.relation, order.target, order.targetIsSet);
         });
     }
 }

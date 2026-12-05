@@ -39,7 +39,7 @@ void Run(R::EmitterParticles& particles, const R::ParticleEmitter& emitter, cons
 
 } // namespace
 
-TEST_CASE("render: a particle emitter's defaults are Godot's CPUParticles3D's, +Y up; its value hashes nothing") {
+TEST_CASE("render: a particle emitter's defaults are Godot's CPUParticles3D's, +Y up; it is not in the World summary") {
     const R::ParticleEmitter e;
     CHECK(e.emitting);
     CHECK(e.amount == 8);
@@ -56,14 +56,8 @@ TEST_CASE("render: a particle emitter's defaults are Godot's CPUParticles3D's, +
     CHECK(e.size == R::FloatRange{1.0F, 1.0F});
     CHECK(e.sizeEnd == 1.0F);
     CHECK(e.facing == R::ParticleFacing::Camera);
-    GYO::Kernel::Hasher a;
-    GYO::Kernel::Hasher b;
-    R::ParticleEmitter other;
-    other.amount = 99;
-    HashValue(a, e);
-    HashValue(b, other);
-    CHECK(a.Data().empty());
-    CHECK(b.Data().empty());
+    // An author's value, declared out of the summary (kernel DI-KS 27): no hash function, so no authority digest either.
+    static_assert(GYO::Kernel::ExcludedFromSummary<R::ParticleEmitter> && !GYO::Kernel::Hashable<R::ParticleEmitter>);
 }
 
 TEST_CASE("render: a one-shot emitter lasts its lifetime x (2 - explosiveness); slot i is born at i / amount x (1 - explosiveness)") {
@@ -371,7 +365,7 @@ M::Vec3 X(const float x) { return M::Vec3{x, 0.0F, 0.0F}; }
 
 } // namespace
 
-TEST_CASE("render: a trail's defaults: minVertexDistance Unity's, lifetime 0.5 s, width 0.1 m; widthEnd none is width; its value hashes nothing") {
+TEST_CASE("render: a trail's defaults: minVertexDistance Unity's, lifetime 0.5 s, width 0.1 m; widthEnd none is width; it is not in the World summary") {
     const R::Trail t;
     CHECK(t.emitting);
     CHECK(t.lifetime == 0.5F);
@@ -381,14 +375,8 @@ TEST_CASE("render: a trail's defaults: minVertexDistance Unity's, lifetime 0.5 s
     CHECK(t.color == R::Color8{255, 255, 255, 255});
     CHECK(R::TrailHalfWidth(0.0F, t) == 0.05F);
     CHECK(R::TrailHalfWidth(0.5F, t) == 0.05F);
-    GYO::Kernel::Hasher a;
-    GYO::Kernel::Hasher b;
-    R::Trail other;
-    other.width = 3.0F;
-    HashValue(a, t);
-    HashValue(b, other);
-    CHECK(a.Data().empty());
-    CHECK(b.Data().empty());
+    // An author's value, declared out of the summary (kernel DI-KS 27): no hash function, so no authority digest either.
+    static_assert(GYO::Kernel::ExcludedFromSummary<R::Trail> && !GYO::Kernel::Hashable<R::Trail>);
 }
 
 TEST_CASE("render: a trail records a point when its entity is minVertexDistance from the newest; points age and past the lifetime are dropped") {

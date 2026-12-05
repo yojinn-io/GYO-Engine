@@ -899,7 +899,7 @@
       "replace": "    CheckSystems(data);\n    if (!data.errors.empty()) return false;\n    BuildPlans(data);",
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
-      "expect": "report\\.Has\\(StartupCode::DE4\\)"
+      "expect": "report\\.Has\\(StartupCode::DE5\\)"
     },
     {
       "id": "rs-j24-de1-removed",
@@ -972,14 +972,14 @@
       "expect": "ErrorCount\\(.*StartupCode::DE6\\)"
     },
     {
-      "id": "rs-j24-de4-removed",
-      "what": "J-24: a missing before / after target is ignored (every name exists)",
+      "id": "c1-missing-target-resolved",
+      "what": "C1 (v8-arch-gyo2-typed-order-targets): a target the schedule does not have is taken as resolved (to no node), so the order is not listed",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "    bool Exists(const std::string& name) const {\n        if (systemByName_",
-      "replace": "    bool Exists(const std::string& name) const {\n        return true;\n        if (systemByName_",
+      "find": "        return std::nullopt;\n    }\n",
+      "replace": "        return std::vector<std::size_t>{};\n    }\n",
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
-      "expect": "ErrorCount\\(.*StartupCode::DE4\\)"
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
     },
     {
       "id": "rs-j47-late-members-dropped",
@@ -1169,8 +1169,8 @@
       "id": "rs-adv-set-order-dropped",
       "what": "a set's before / after is not applied to its members (Fable adversarial check, 2026-11-13) (v8-arch-gyo2-mutation-prune merged in ks-s9-set-order-dropped: the same find and replace, so their cases and assertions now run here; every listed message must appear)",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "            if (members == setMembers_.end()) continue;",
-      "replace": "            continue;",
+      "find": "            const std::vector<std::size_t>& members = setMembers_.at(set.options.name);",
+      "replace": "            const std::vector<std::size_t> members;",
       "expect": "(?=[\\s\\S]*setPlan)[\\s\\S]*J\\-23 declared: a set's after leaves no tie",
       "target": "gyo_kernel_tests",
       "cases": "J-21:*,J-23: a declared before*"
@@ -1289,12 +1289,12 @@
     },
     {
       "id": "rs-fix-b2-stop-after-declared-edges",
-      "what": "the analysis stops after the declared-order step found an error (D-5: D-E4 leaves out one edge and the analysis goes on). With D-E16 gone the later error is the cycle (D-E6)",
+      "what": "the analysis stops after the declared-order step found an error (D-5: a D-E5 order leaves out one edge and the analysis goes on). The later error is the cycle (D-E6)",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
       "find": "        DeclaredEdges();\n",
       "replace": "        DeclaredEdges();\n        if (failed_) return;\n",
       "target": "gyo_kernel_tests",
-      "cases": "J-24: a missing target and an order cycle*",
+      "cases": "J-24: an order against the stage order and an order cycle*",
       "expect": "\\[rs\\-b2\\-after\\-declared\\]",
       "guards": [
         "kernel DI-KS 4"
@@ -3981,8 +3981,8 @@
       "id": "ks-s10-summary-unchecked",
       "what": "S10: World::Summary does not check the thread (v8-arch-gyo2-kernel-subtract-structure, segment 1, declaration section 6)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        if (r == data_->kernelSettings) continue;\n        CheckThread(static_cast<ResourceId>(r));",
-      "replace": "        if (r == data_->kernelSettings) continue;",
+      "find": "    for (std::size_t r : resources) {\n        CheckThread(static_cast<ResourceId>(r));\n",
+      "replace": "    for (std::size_t r : resources) {\n",
       "target": "gyo_kernel_tests",
       "expect": "J\\-6 thread\\-bound: World::Summary on another thread did not assert",
       "cases": "J-6: a thread-bound resource touched*"
@@ -4061,8 +4061,8 @@
       "id": "ks-s2-ties-not-cleared",
       "what": "S2 rule 2: the ties of the last version are not cleared before the Plans are built again (v8-arch-gyo2-kernel-subtract-structure, segment 2, declaration section 6)",
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
-      "replace": "    data.plans.clear();\n    data.orders.clear();\n    CheckSystems(data);",
+      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.plans.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
       "target": "gyo_kernel_tests",
       "expect": "ties after the second round",
       "cases": "DI-KS 3: a second round*"
@@ -4071,8 +4071,8 @@
       "id": "ks-s2-orders-not-cleared",
       "what": "S2 rule 2: the order graphs of the last version are not cleared (the first one found is stale) (v8-arch-gyo2-kernel-subtract-structure, segment 2, declaration section 6)",
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
-      "replace": "    data.plans.clear();\n    data.ties.clear();\n    CheckSystems(data);",
+      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.plans.clear();\n    data.ties.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
       "target": "gyo_kernel_tests",
       "expect": "the order graph names a removed System",
       "cases": "DI-KS 26: RemoveSystem"
@@ -4081,8 +4081,8 @@
       "id": "ks-s2-plans-not-cleared",
       "what": "S2 rule 2: the Plans of the last version are not cleared before they are built again (v8-arch-gyo2-kernel-subtract-structure, segment 2, declaration section 6)",
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
-      "replace": "    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
+      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
       "target": "gyo_kernel_tests",
       "expect": "plans listed once",
       "cases": "DI-KS 3: a second round*"
@@ -4174,7 +4174,7 @@
       "find": "                if (system.removed) continue;\n                for (std::size_t m = 0;",
       "replace": "                for (std::size_t m = 0;",
       "target": "gyo_kernel_tests",
-      "expect": "D\\-E4 count after the removal",
+      "expect": "\\[ks\\-s2\\-tombstone\\-planned\\]",
       "cases": "DI-KS 26: removing a System another one orders against*"
     },
     {
@@ -5170,8 +5170,8 @@
       "id": "ks-s9-set-before-dropped",
       "what": "S9: a set's before is not applied (G-8 inspection) (v8-arch-gyo2-kernel-subtract-structure, fix pass 2)",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "            targets(set.options.before, true);\n            targets(set.options.after, false);",
-      "replace": "            targets(set.options.after, false);",
+      "find": "            OrderAgainst(members, subject, set.options.before, OrderRelation::Before);\n",
+      "replace": "",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 25: the order graph*",
       "expect": "set edge"
@@ -6060,8 +6060,8 @@
         "kernel DI-KS 25"
       ],
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "data.OwnerName(owner_), options.capacity, {}, {}});",
-      "replace": "data.OwnerName(owner_), 1024U, {}, {}});",
+      "find": "                                        .capacity = options.capacity,",
+      "replace": "                                        .capacity = 1024U,",
       "target": "gyo_kernel_tests",
       "cases": "J-36: the Registry lists*",
       "expect": "\\[msg\\-registry\\-capacity\\]"
@@ -6248,8 +6248,8 @@
         "kernel-summary-messages-declaration 第 9 節"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        h.U64(buffer->Size());\n        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);\n",
-      "replace": "        h.U64(buffer->nextSeq);\n        h.U64(buffer->Size());\n        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);\n",
+      "find": "        h.U64(buffer.Size());\n        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);\n",
+      "replace": "        h.U64(buffer.nextSeq);\n        h.U64(buffer.Size());\n        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);\n",
       "target": "gyo_kernel_tests",
       "cases": "J-36: the World summary holds no message cursor*",
       "expect": "\\[msg\\-summary\\-seq\\]"
@@ -6262,8 +6262,8 @@
         "kernel-summary-messages-declaration 第 9 節"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);\n",
-      "replace": "        for (std::size_t i = 0; i < buffer->Size(); ++i) {\n            h.U64(buffer->SeqAt(i));\n            buffer->HashAt(h, i);\n        }\n",
+      "find": "        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);\n",
+      "replace": "        for (std::size_t i = 0; i < buffer.Size(); ++i) {\n            h.U64(buffer.SeqAt(i));\n            buffer.HashAt(h, i);\n        }\n",
       "target": "gyo_kernel_tests",
       "cases": "J-36: the same held record*",
       "expect": "\\[msg\\-summary\\-record\\-seq\\]"
@@ -6276,8 +6276,8 @@
         "kernel-summary-messages-declaration 第 9 節"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);\n    }\n    return Fingerprint{kSummaryVersion",
-      "replace": "        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);\n    }\n    h.U64(cursors_.size());\n    for (const Detail::MessageCursor& cursor : cursors_) {\n        h.U64(cursor.message);\n        h.U64(cursor.system);\n        h.U64(cursor.mount);\n        h.U64(cursor.slot);\n        h.U64(cursor.read);\n    }\n    return Fingerprint{kSummaryVersion",
+      "find": "        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);\n    }\n    return Fingerprint{kSummaryVersion",
+      "replace": "        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);\n    }\n    h.U64(cursors_.size());\n    for (const Detail::MessageCursor& cursor : cursors_) {\n        h.U64(cursor.message);\n        h.U64(cursor.system);\n        h.U64(cursor.mount);\n        h.U64(cursor.slot);\n        h.U64(cursor.read);\n    }\n    return Fingerprint{kSummaryVersion",
       "target": "gyo_kernel_tests",
       "cases": "J-36: the World summary holds no message cursor*,J-36: where each cursor has read to*",
       "expect": "(?=[\\s\\S]*(?:\\[msg\\-summary\\-cursors\\]))[\\s\\S]*(?:\\[msg\\-summary\\-cursor\\-position\\])"
@@ -6824,19 +6824,20 @@
     },
     {
       "id": "msg-summary-version-not-bumped",
-      "what": "the World summary version stays 3 (README rule 2: one mutant per version constant; summary version 4 since v8-arch-gyo2-kernel-summary-messages). Only it catches the summary version (adversarial check K23, step 7; rewritten by v8-arch-gyo2-authority-rollback step 1 and v8-arch-gyo2-kernel-summary-messages)",
+      "what": "the World summary version stays 4 (README rule 2: one mutant per version constant; summary version 5 since v8-arch-gyo2-summary-exclude). Only it catches the summary version (adversarial check K23, step 7; rewritten by v8-arch-gyo2-authority-rollback step 1, v8-arch-gyo2-kernel-summary-messages and v8-arch-gyo2-summary-exclude)",
       "guards": [
         "kernel DI-KS 10",
         "time-events-declaration 4.4",
         "authority-rollback-declaration 3.2",
-        "kernel-summary-messages-declaration 第 9 節"
+        "kernel-summary-messages-declaration 第 9 節",
+        "v8-arch-gyo2-summary-exclude"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "constexpr std::uint32_t kSummaryVersion = 4;",
-      "replace": "constexpr std::uint32_t kSummaryVersion = 3;",
+      "find": "constexpr std::uint32_t kSummaryVersion = 5;",
+      "replace": "constexpr std::uint32_t kSummaryVersion = 4;",
       "target": "gyo_kernel_tests",
       "cases": "J-32: the sync point's result depends only on the records*",
-      "expect": "3:[0-9a-f]{64} == 4:31a810e4"
+      "expect": "4:[0-9a-f]{64} == 5:17953e8e"
     },
     {
       "id": "obs-host-direct-write-observed",
@@ -7165,8 +7166,8 @@
         "authority-rollback-declaration 3.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "            h.U64(column->KeyAt(i));\n            column->HashAt(h, i);",
-      "replace": "            h.U64(column->KeyAt(i));\n            h.Bytes(column->ValueBytesAt(i));",
+      "find": "            h.U64(column.KeyAt(i));\n            column.HashAt(h, i);",
+      "replace": "            h.U64(column.KeyAt(i));\n            h.Bytes(column.ValueBytesAt(i));",
       "target": "gyo_kernel_tests",
       "cases": "D-9 hash: in the World summary*",
       "expect": "\\[ks\\-hash\\-summary\\-padding\\]"
@@ -7562,7 +7563,7 @@
         "kernel DI-KS 27"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);\n",
+      "find": "        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);\n",
       "replace": "",
       "target": "gyo_kernel_tests",
       "cases": "J-36: the World summary hashes*",
@@ -7577,8 +7578,8 @@
         "kernel-summary-messages-declaration 第 5 節"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);\n",
-      "replace": "        for (std::size_t i = 0; i < buffer->Size() && i < 1; ++i) buffer->HashAt(h, i);\n",
+      "find": "        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);\n",
+      "replace": "        for (std::size_t i = 0; i < buffer.Size() && i < 1; ++i) buffer.HashAt(h, i);\n",
       "target": "gyo_kernel_tests",
       "cases": "J-36: the World summary hashes*",
       "expect": "\\[ks\\-summary\\-message\\-payload\\]"
@@ -8901,6 +8902,184 @@
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 25:*",
       "expect": "\\[rf-relationships\\] the kernel's ChildOf"
+    },
+    {
+      "id": "c1-unresolved-not-listed",
+      "what": "C1: an order with no target makes no edge but is not listed (FrozenRegistry::UnresolvedOrders stays empty)",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "        data_.unresolvedOrders.push_back(UnresolvedOrder{.schedule = s_.name,\n                                                         .subject = subject.name,\n                                                         .subjectIsSet = subject.isSet,\n                                                         .relation = relation,\n                                                         .target = target.Name(),\n                                                         .targetIsSet = target.IsSet()});\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
+    },
+    {
+      "id": "c1-empty-set-unknown",
+      "what": "C1 (E1): a declared set with no members is not a target, so an order to it is listed as unresolved",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "            if (const auto set = setMembers_.find(name); set != setMembers_.end()) return set->second;",
+      "replace": "            if (const auto set = setMembers_.find(name); set != setMembers_.end() && !set->second.empty()) return set->second;",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order to a declared set with no members"
+    },
+    {
+      "id": "c1-unresolved-not-cleared",
+      "what": "C1: a later round keeps the last round's unresolved orders and adds its own",
+      "file": "engine/ecs/kernel/src/Registry.cpp",
+      "find": "    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.orders.clear();\n    CheckSystems(data);",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 26:*",
+      "expect": "\\[ks\\-s2\\-tombstone\\-planned\\]"
+    },
+    {
+      "id": "c1-set-membership-unlisted",
+      "what": "C1: joining a set the schedule does not declare is not listed",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "                if (setMembers_.count(set.Name()) == 0) RecordUnresolved(subject, OrderRelation::InSet, set);\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
+    },
+    {
+      "id": "c1-undeclared-set-has-members",
+      "what": "C1: joining a set the schedule does not declare still makes a member, so an order to that name resolves to it",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "                if (const auto members = setMembers_.find(set.Name()); members != setMembers_.end()) {\n                    members->second.push_back(node);\n                }\n",
+      "replace": "                setMembers_[set.Name()].push_back(node);\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
+    },
+    {
+      "id": "c1-set-label-resolves-system",
+      "what": "C1 (review Q1): a set label resolves to a System of the same name when there is one, so an order to the set misses its other members",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "        if (target.IsSet()) {\n",
+      "replace": "        if (target.IsSet() && systemByName_.count(name) == 0) {\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "\\[ks\\-c1\\-set\\-label\\-not\\-system\\]"
+    },
+    {
+      "id": "c1-system-label-resolves-set",
+      "what": "C1 (review Q1): a System label resolves to a set of the same name when there is one",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "        if (target.IsSet()) {\n",
+      "replace": "        if (target.IsSet() || setMembers_.count(name) != 0) {\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "\\[ks\\-c1\\-system\\-label\\-not\\-set\\]"
+    },
+    {
+      "id": "c1-unresolved-subject-kind-lost",
+      "what": "C1 (review Q3): an unresolved order does not say its subject is a set",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": ".subjectIsSet = subject.isSet,",
+      "replace": ".subjectIsSet = false,",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "\\[ks\\-c1\\-unresolved\\-kinds\\]"
+    },
+    {
+      "id": "sx-excluded-column-hashed",
+      "what": "a component declared out of the summary is hashed (and, with no HashValue, is HashMissing)",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        if (data_->components[c].inSummary) columns.push_back(c);",
+      "replace": "        columns.push_back(c);",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: a type declared out of the summary leaves nothing*",
+      "expect": "\\[ks\\-sx\\-excluded\\-no\\-missing\\]"
+    },
+    {
+      "id": "sx-excluded-resource-hashed",
+      "what": "a resource declared out of the summary is hashed",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        if (data_->resources[r].inSummary) resources.push_back(r);",
+      "replace": "        if (r != data_->kernelSettings) resources.push_back(r);",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: a type declared out of the summary leaves nothing*",
+      "expect": "\\[ks\\-sx\\-excluded\\-no\\-missing\\]"
+    },
+    {
+      "id": "sx-excluded-message-hashed",
+      "what": "a message type declared out of the summary is hashed",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        if (data_->messages[m].inSummary) messages.push_back(m);",
+      "replace": "        messages.push_back(m);",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: held records of a message type declared out*",
+      "expect": "\\[ks\\-sx\\-message\\-no\\-missing\\]"
+    },
+    {
+      "id": "sx-excluded-counted",
+      "what": "the column count counts the columns left out of the summary",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "    h.U64(columns.size());",
+      "replace": "    h.U64(columns_.size());",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: a type declared out of the summary changes nothing*",
+      "expect": "\\[ks\\-sx\\-registered\\-no\\-trace\\]"
+    },
+    {
+      "id": "sx-undeclared-left-out",
+      "what": "a type that declares nothing and has no HashValue is left out (lightyear's skip, the option B not taken)",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/include/engine/kernel/Registry.hpp",
+      "find": "                         .inSummary = !ExcludedFromSummary<T>};",
+      "replace": "                         .inSummary = Hashable<T>};",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: a type declared out of the summary leaves nothing*",
+      "expect": "\\[ks\\-sx\\-undeclared\\-still\\-missing\\]"
+    },
+    {
+      "id": "sx-kernel-settings-in-summary",
+      "what": "KernelSettings is in the summary (the Registry says so)",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/src/Registry.cpp",
+      "find": "                                          .inSummary = settings.inSummary,",
+      "replace": "                                          .inSummary = true,",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: a type declared out of the summary leaves nothing*",
+      "expect": "\\[ks\\-sx\\-registry\\-lists\\] KernelSettings"
+    },
+    {
+      "id": "sx-relationship-target-in-summary",
+      "what": "a relationship's target stays in the summary when its source is declared out of it",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/include/engine/kernel/Relationship.hpp",
+      "find": "    static constexpr bool kInSummary = !ExcludedFromSummary<R>;",
+      "replace": "    static constexpr bool kInSummary = true;",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: a relationship whose source*",
+      "expect": "\\[ks\\-sx\\-relationship\\-follows\\] target"
     }
   ]
 }

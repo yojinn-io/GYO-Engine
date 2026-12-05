@@ -51,9 +51,9 @@ SystemResult WriteRenderTargetSizes(Kernel::Res<Render::RenderTargets> targets, 
 // The cameras whose TargetUpdate was Once at the end of the last frame: the render World extracted them as Once (its
 // extract reads the source as the source's frame left it).
 struct SeenOnce final {
+    static constexpr bool kInSummary = false;
     std::vector<Kernel::EntityId> cameras;
 };
-inline void HashValue(Kernel::Hasher&, const SeenOnce&) {}
 
 // At the end of the frame (Last): which cameras are Once now.
 SystemResult NoteOnceUpdates(Kernel::Query<Kernel::Read<Render::TargetUpdate>> updates, Kernel::ResMut<SeenOnce> seen) {
@@ -122,7 +122,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.before.push_back(std::string(Camera::kUpdateSet));
+    mount.before.push_back(Camera::UpdateSet{});
     write.mounts.push_back(std::move(mount));
     r.AddSystem<&WriteRenderTargetSizes>(std::move(write));
     Kernel::SystemOptions once;

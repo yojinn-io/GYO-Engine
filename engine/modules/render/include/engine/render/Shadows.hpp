@@ -18,7 +18,6 @@
 #include <span>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/render/Lights.hpp"
@@ -119,10 +118,10 @@ void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, TextureI
 // render_world's RenderTargetCache at the layers the frame needs, as Bevy's: no light keeps a layer from frame to
 // frame; none when no layer is needed) and this frame's plan of every camera (ExtractedCameras' order).
 struct ShadowMaps final {
+    static constexpr bool kInSummary = false;
     std::optional<TextureId> directional;
     std::vector<CameraShadows> cameras;
 };
-inline void HashValue(Kernel::Hasher&, const ShadowMaps&) {}
 
 // The layers a frame's plans need: the most any camera's takes (each camera's start at layer 0).
 [[nodiscard]] std::uint32_t ShadowLayersNeeded(std::span<const CameraShadows> cameras) noexcept;

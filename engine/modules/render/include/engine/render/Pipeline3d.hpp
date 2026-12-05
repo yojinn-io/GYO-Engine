@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec4.hpp"
@@ -61,6 +60,7 @@ struct Extracted3dItem final {
 // render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order, and the
 // materials they name, each value once (AddMaterial).
 struct Extracted3dItems final {
+    static constexpr bool kInSummary = false;
     std::vector<Extracted3dItem> items;
     std::vector<ExtractedMaterial> materials;
 };
@@ -92,6 +92,9 @@ struct Queued3dDraw final {
 // cameras' order (as CameraPasses::byCamera). A producer writes its camera's slot before mesh_render's Queue3dPasses,
 // which hands each slot to Queue3d and empties it.
 struct Queued3dDraws final {
+    // Not in the World summary: the frame's draws on their way to the pipeline, not simulation state.
+    static constexpr bool kInSummary = false;
+
     std::vector<std::vector<Queued3dDraw>> byCamera;
 };
 
@@ -185,6 +188,7 @@ struct ResolvedModel final {
 // bytes reach it (the one that passes it is made), the next ones wait for a later frame.
 class RenderModelMeshes final {
 public:
+    static constexpr bool kInSummary = false;
     explicit RenderModelMeshes(std::optional<std::uint64_t> bytesPerFrame = std::nullopt) : bytesPerFrame_(bytesPerFrame) {}
 
     // The retained mesh of this model mesh, made on meshes when there is none; its index count in indexCount. holder
@@ -219,10 +223,6 @@ private:
 
 // Whether a model mesh has something to draw: vertices, and indices of whole triangles.
 [[nodiscard]] bool HasGeometry(const Model::Mesh& mesh) noexcept;
-
-inline void HashValue(Kernel::Hasher&, const Extracted3dItems&) {}
-inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
-inline void HashValue(Kernel::Hasher&, const Queued3dDraws&) {}
 
 // A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none), uvs (zero when none) and
 // tangents (zero when none).

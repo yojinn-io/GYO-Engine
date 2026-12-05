@@ -175,7 +175,7 @@ void RegisterGroundItems(O::WorldSetup& setup) {
     // says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated schedule unless
     // it is skipped while resimulating; it is truly never resimulated (the Match does not roll back, a Client does not
     // run it), so it says so.
-    K::SystemOptions pick = FixedSystem("PickUpItems", std::string(O::DefaultSchedules::postUpdate), {kJudgeInteractions}, Networked(setup));
+    K::SystemOptions pick = FixedSystem("PickUpItems", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
     RB::RollbackEntry(setup).SkipDuringResimulation(pick);
     r.AddSystem<&PickUpItems>(std::move(pick));
 }

@@ -71,7 +71,7 @@
 **例子**（貫穿三批）：PvP 的 Client，子彈打到牆。遊戲在命中點生成一個實體，帶 `ParticleEmitter{oneShot, amount: 24, lifetime: 0.35 s, speed: 4～9 m/s, facing: Velocity}`＋`MeshMaterial3d{UnlitMaterial(spark_D, Linear, BlendMode::Add)}`（火花，E1）；子彈本身帶 `Trail{lifetime: 0.12 s, width: 0.03 m}`＋一張由亮到透明的漸層圖（曳光，E2）；牆上生成一個 `Mesh3d{ForwardDecalModel()}`＋`MeshMaterial3d{ForwardDecalMaterialOf(彈孔的 StandardMaterial)}`（彈孔，E3）。遊戲照 `OneShotDuration(發射器)` 算好時間刪掉火花的實體。每幀：渲染 World 抽發射器與拖尾、用來源的 `VirtualTime` 推進粒子與拖尾的點列（暫停時不動）；每個發射器每幀組一次實例（位置、大小、角度，和相機無關），每台看得到它的相機各一個 draw，火花面向該相機、沿速度拉長是材質的 vertex 階段（E0）在 GPU 上做的；曳光的點列每幀組一次，帶的寬度方向也由 vertex shader 照各相機展開；這些 draw 和牆、玻璃的混合 draw 一起由 `Queue3d` 依距離排。Match 只有發射器與拖尾的元件（如果它帶 `world_render`），沒有任何模擬。
 
 1. **新 Module `effect_render`**（同 `sprite_render`、`mesh_render`、`ui_render` 的命名；Bevy 生態是 bevy_hanabi 一個 crate）：渲染 World 的 Module，依賴 `render`、`render_world`、`camera_render`、`mesh_render`（第 3 點的 `Queued3dDraws` 由 `mesh_render` 登記與消耗）。來源 World 需要 `transform`、`world_render`、`world_time`（缺了是 setup 錯誤，同 `mesh_render` 的 R-E4 那一類；代號實作時照 `mesh_render` 的寫法定）。登記在 `config/modules.csv`，default=no。decal 不在這個 Module：它是 `Mesh3d`，走 `mesh_render`（E3）。
-2. **元件放 `render`、由 `world_render` 登記**（同 `Mesh3d`；總宣告第 4.1 節「來源側」）：`ParticleEmitter`（E1）、`Trail`（E2）在新的 `engine/modules/render/include/engine/render/Effects.hpp`。它們是作者的資料、`HashValue` 不寫任何東西（同 `Drawables.hpp` 末尾）。名字照 Godot／Bevy 生態的慣用詞，Product 的詞（彈孔、火花、曳光）不進 Engine。
+2. **元件放 `render`、由 `world_render` 登記**（同 `Mesh3d`；總宣告第 4.1 節「來源側」）：`ParticleEmitter`（E1）、`Trail`（E2）在新的 `engine/modules/render/include/engine/render/Effects.hpp`。它們是作者的資料、不進摘要（#439 起宣告 `kInSummary = false`，取代原本空的 `HashValue`）。名字照 Godot／Bevy 生態的慣用詞，Product 的詞（彈孔、火花、曳光）不進 Engine。
 3. **一台相機的 3D draw 只有一個排序者：`Queue3d`**（照 Bevy 的 `ViewSortedRenderPhases<Transparent3d>`：多個產生者往同一個 phase 加 item、一起排，`core_3d/mod.rs:382-437`、`material.rs:1213`）：
    - 新型別 `Queued3dDraw`（`render` 的 `Pipeline3d.hpp`）：一個**已經組好的** draw——`entity`（同距離時的順序）、`origin`（世界座標；距離照 `Queue3d` 現行規則算 view 空間的 z）、`ExtractedMaterial material`、`blend`、`depthTest`、`depthWrite`、`cull`、`mesh`／`indexCount`（retained 網格）或自己的 `vertices`／`indices`（`mesh {}`）、`instances`（`std::vector<Instance3D>`，順序就是畫的順序）。
    - 新 Resource `Queued3dDraws{byCamera}`（渲染 World；`mesh_render` 登記）：每台相機一格，照 `ExtractedCameras` 的順序（同 `CameraPasses::byCamera`）。產生者（`effect_render`）在 `Queue3dPasses` 之前寫自己那台相機的格子；`Queue3dPasses` 把那一格交給 `Queue3d`、用完清空。
@@ -240,7 +240,7 @@ C4 的 `Prepass` 值與它的退回、F2 的 `dither` 值與它的退回（各�
    - 每個發射器、每台看得到它的相機：一個 `Queued3dDraw`，**它的粒子是同一個 draw 的實例**（批次表 E1 的驗收「實例化成一個 draw」；同 Godot 的 multimesh）。實例陣列在相機之間共用同一份內容（各 pass 各抄一份：pass 是各自的資料）。
    - 實例的順序：材質是 `Alpha` 時照這台相機的 view z 遠到近（Godot 的 `DRAW_ORDER_VIEW_DEPTH`，但逐台相機，不只一台，`cpu_particles_3d.cpp:1293-1310`）——這是逐台相機唯一要重排的；其他（`Add`、`Opaque`）照槽的順序（加色與順序無關，省一次排序）。不給作者選順序的旋鈕（空殼刪掉；要時是 RC-E1-5）。
    - `origin`＝活著的粒子的包圍盒中心；包圍球（加上最大的大小）整個在視錐外時不排。沒有活著的粒子時不排。
-5. **Match 不帶**：Match 不帶 `effect_render`（它是渲染 World 的 Module），也就沒有 `ParticleStore`。來源 World 即使有 `ParticleEmitter`（帶 `world_render` 時），那也只是資料，沒有任何 System 讀它；`HashValue` 不寫。
+5. **Match 不帶**：Match 不帶 `effect_render`（它是渲染 World 的 Module），也就沒有 `ParticleStore`。來源 World 即使有 `ParticleEmitter`（帶 `world_render` 時），那也只是資料，沒有任何 System 讀它；不進摘要（`kInSummary = false`）。
 
 **偏離 Bevy（含生態）的地方、理由與膠水**：
 
@@ -262,7 +262,7 @@ C4 的 `Prepass` 值與它的退回、F2 的 `dither` 值與它的退回（各�
 - **P3**（cpu，`render.pipeline3d`）：`Queue3d` 收 `Queued3dDraw`——混合的照距離插進網格的混合 draw 之間（遠到近、同距離照實體）；不透明的進第一組；不測深度的進第三組；不和網格項目或彼此合批（即使材質與網格相同）；材質以內容併進 pass 的材質表、draw 指對；它的實例照給的順序；沒有 `Queued3dDraw` 時既有案原樣通過。
 - **P4**（cpu，新 ctest `effect_render.module`）：
   - 模擬：固定 dt 下活著的數目（`amount`、`lifetime`、`explosiveness`、`oneShot` 跑完歸零）；`emitting` 為 false 時不重生；`VirtualTime` 暫停時不變；`amount` 改變時從頭開始。
-  - 狀態的位置：**來源 World 沒有 `ParticleStore`、發射器的值在模擬前後相同**（「渲染 World 外沒有模擬狀態」）；`HashValue(ParticleEmitter)` 不寫；拿掉元件或刪掉實體的那一幀之後，`ParticleStore` 沒有它；來源被替換時整份清空。
+  - 狀態的位置：**來源 World 沒有 `ParticleStore`、發射器的值在模擬前後相同**（「渲染 World 外沒有模擬狀態」）；`ParticleEmitter` 不進摘要（`kInSummary = false`）；拿掉元件或刪掉實體的那一幀之後，`ParticleStore` 沒有它；來源被替換時整份清空。
   - 排隊：一個發射器、一台相機＝一個 `Queued3dDraw`、實例數＝活著的數目；實例的 `world` 照第 E.4.2 節第 4 點（第 4 欄＝位置、3×3＝角度×大小；`Velocity` 的第 2 欄沿速度、長度含拉長）；`Add` 的兩台相機（朝向不同）拿到逐位相同的實例、`Alpha` 的各自遠到近；材質沒有 vertex 階段時補上對的 billboard vertex（`Camera`／`Velocity`），作者給了 `vertexShader` 時不動；layers 沒交集的相機不排；整個在視錐外的不排；`EffectRenderStatus::ParticlesAlive`。
 - **P5**（gpu，`sdl_gpu.effects`，Lavapipe；第 5.1 節的驗收「加色混合的像素是和」）：
   - bytes 目標：底色 64、畫 src 128（alpha 255）→ 192；src alpha 128 → 64＋64；alpha 通道仍是底的值；200＋100 截在 255。

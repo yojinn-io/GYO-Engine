@@ -528,7 +528,7 @@ TEST_CASE("DI-KS 18: ExclusiveWorld::SpawnWithId spawns now; an id in the allott
 TEST_CASE("DI-KS 19: a spawn of the same id this level recorded is dropped as IdAlive at its own sync point") {
     auto rig = ImmediateRig([](Registrar& r) {
         Immediate(r);
-        r.AddSystem<&EarlySpawns90>(B("Early", "A", {"Driver"}));
+        r.AddSystem<&EarlySpawns90>(B("Early", "A", {OrderName<"Driver">{}}));
         r.AddSystem<&SpawnNinety>(B("Driver", "A"));
     });
     KERNEL_REQUIRE_RUN_OK(rig->Run());
@@ -595,7 +595,7 @@ TEST_CASE("DI-KS 9: what the hooks of an immediate change record is applied befo
         // Sync point A: Mode on 80, so its hook records Tag 80 into Tick's hook queue (applied at sync point B).
         r.AddSystem<&SeedMode80>(B("Seed", "A"));
         // Stage B: a record of this level before the Driver (applied at sync point B).
-        r.AddSystem<&EarlyTagsOne>(B("Early", "B", {"Driver"}));
+        r.AddSystem<&EarlyTagsOne>(B("Early", "B", {OrderName<"Driver">{}}));
         r.AddSystem<&InsertModeNow>(B("Driver", "B"));
     });
     rig->world().Insert(1, Hp{1});
@@ -795,7 +795,7 @@ TEST_CASE("DI-KS 21: the closure refusal interrupts the World at once; an immedi
 TEST_CASE("DI-KS 18: after an immediate change returns, a System of the same stage records as usual (the World is Running again)") {
     auto rig = ImmediateRig([](Registrar& r) {
         Immediate(r);
-        r.AddSystem<&InsertsModeDropsErr>(B("Driver", "A", {"Later"}));
+        r.AddSystem<&InsertsModeDropsErr>(B("Driver", "A", {OrderName<"Later">{}}));
         r.AddSystem<&LaterRecords>(B("Later", "A"));
     });
     rig->world().Insert(1, Pos{1});
@@ -819,7 +819,7 @@ TEST_CASE("DI-KS 19: after an immediate change, a hook of a later sync point rec
     auto rig = ImmediateRig([](Registrar& r) {
         Immediate(r);
         r.Hook<Mode, &ModeAddsTag>(HookTrigger::OnAdd, {.name = "ModeAddsTag"});
-        r.AddSystem<&InsertsModeDropsErr>(B("Driver", "A", {"Seed"}));
+        r.AddSystem<&InsertsModeDropsErr>(B("Driver", "A", {OrderName<"Seed">{}}));
         r.AddSystem<&SeedMode80>(B("Seed", "A"));
         r.AddSystem<&SeesTag80>(B("InB", "B"));
         r.AddSystem<&SeesTag80>(B("InC", "C"));
@@ -880,7 +880,7 @@ TEST_CASE("DI-KS 18: NoAllotter: the change is not made, the call goes on, and t
 TEST_CASE("DI-KS 18: the RejectedSpawn of an immediate SpawnWithId carries the System's Plan position as step and appliedAt") {
     auto rig = ImmediateRig([](Registrar& r) {
         Immediate(r);
-        r.AddSystem<&FirstStep>(B("First", "A", {"Driver"}));
+        r.AddSystem<&FirstStep>(B("First", "A", {OrderName<"Driver">{}}));
         r.AddSystem<&SpawnsOverLiveId>(B("Driver", "A"));
     });
     rig->world().Insert(1, Pos{1});
@@ -944,7 +944,7 @@ TEST_CASE("DI-KS 18: verification on: immediate changes and the hooks they run a
         // A hook round too, so the handle is used after the World's sync epoch moved (W-4).
         r.Hook<Mode, &ModeAddsTag>(HookTrigger::OnAdd, {.name = "ModeAddsTag"});
         r.AddSystem<&WriteThenChange>(B("Driver", "A"));
-        r.AddSystem<&HoldsPings>(B("HoldsPings", "A", {"Driver"}));
+        r.AddSystem<&HoldsPings>(B("HoldsPings", "A", {OrderName<"Driver">{}}));
     }, true);
     rig->world().Insert(1, Hp{1});
     const auto result = rig->Run();
@@ -978,11 +978,11 @@ TEST_CASE("DI-KS 18: verification on: a write the System does not declare, made 
 TEST_CASE("DI-KS 9: Commands::SetResource and RemoveResource are applied at the sync point's resource step, by (ResourceId, planPos, recSeq)") {
     auto rig = ImmediateRig([](Registrar& r) {
         Immediate(r);
-        r.AddSystem<&SetsFlagOne>(B("SetsFlagOne", "A", {"SetsFlagTwo"}));
+        r.AddSystem<&SetsFlagOne>(B("SetsFlagOne", "A", {OrderName<"SetsFlagTwo">{}}));
         r.AddSystem<&SetsFlagTwo>(B("SetsFlagTwo", "A"));
         r.AddSystem<&SetThenRemoveOut>(B("SetThenRemoveOut", "A"));
         r.AddSystem<&RemoveThenSetScore>(B("RemoveThenSetScore", "A"));
-        r.AddSystem<&ReadsFlagBefore>(B("ReadsFlagBefore", "A", {}, {"SetsFlagTwo"}));
+        r.AddSystem<&ReadsFlagBefore>(B("ReadsFlagBefore", "A", {}, {OrderName<"SetsFlagTwo">{}}));
         r.AddSystem<&ReadsFlagAfter>(B("ReadsFlagAfter", "B"));
     });
     rig->world().SetResource(Out{0});

@@ -19,7 +19,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/scalar/Constants.hpp"
@@ -62,6 +61,9 @@ enum class ParticleFacing : std::uint8_t {
 // World. Its material is its entity's MeshMaterial3d (none: the built-in unlit one, straight alpha); each particle is an
 // instance of one draw, its colour the instance's.
 struct ParticleEmitter final {
+    // Not in the World summary: an author's value, not part of the simulation's state.
+    static constexpr bool kInSummary = false;
+
     // false: no particle is born; the living ones run their course.
     bool emitting = true;
     // The slots: how many particles live at most. Another amount starts the emitter again.
@@ -101,9 +103,6 @@ struct ParticleEmitter final {
     // Velocity facing: the quad's length is its size x (1 + speed x velocityStretch).
     float velocityStretch = 0.0F;
 };
-
-// An author's value: not part of the simulation's state.
-inline void HashValue(Kernel::Hasher&, const ParticleEmitter&) {}
 
 // One slot's particle, in the world (Godot's local_coords false: moving the emitter does not carry it).
 struct Particle final {
@@ -191,6 +190,9 @@ void SortFarToNear(std::span<Instance3D> instances, const Math::Matrix4& viewFro
 // instance, the instance's colour its colour. Along the band the colour changes by the material's texture at u (0 at
 // the head, 1 at the tail): the vertices carry no colour.
 struct Trail final {
+    // Not in the World summary: an author's value, not part of the simulation's state.
+    static constexpr bool kInSummary = false;
+
     // false: no point is recorded, the band does not reach the entity and its line ends at the newest point; the points
     // recorded run their course. Turned on again, the trail starts a new line where the entity is, not joined to the
     // old one: an author turns it off for a frame the render World sees before a teleport or a respawn, so no long line
@@ -205,9 +207,6 @@ struct Trail final {
     std::optional<float> widthEnd;
     Color8 color{255, 255, 255, 255};
 };
-
-// An author's value: not part of the simulation's state.
-inline void HashValue(Kernel::Hasher&, const Trail&) {}
 
 // A point of a trail, in the world, and seconds since it was recorded; ends: the last point of a line (the trail was
 // turned off after it), no segment to a newer point.

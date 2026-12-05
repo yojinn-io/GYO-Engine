@@ -143,3 +143,21 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 - `effects_mutations.json` 20/20 killed。
 - scratchpad 的臨時檢查 5/5 killed：`rv-ortho-ignored-velocity`、`rv-ortho-ignored-trail`（精確比較改成永不正交）、`rv-perspective-forward-trail`、`rv-perspective-mirrored-velocity`、`rv-perspective-mirrored-trail`（透視分支 toCamera 反向，被兩個新的 cull Back 判定殺掉）。
 - L1（PR #440，dispatch run 47424900766，head `940e94128`）：linux-x64、windows-x64、macos-arm64 都 success，CI gate success。merge 後、審查修正前那一次（run 47421797877，`04d18115e`）因 head 換掉而取消。
+
+## 跟上 gyo2（#438、#439 合併後）
+
+主會話 2026-12-05：#440 與 gyo2 衝突（#439 是 Summary 的「不進摘要」宣告）；fetch 後一般 merge `origin/gyo2`，照 #439 的寫法解：Resource 不寫空的 `HashValue`，改成 `static constexpr bool kInSummary = false;`。
+
+- **衝突兩檔**（`EffectRenderModule.hpp`、`EffectRenderModule.cpp`），解法：
+  - `ExtractedEffects`、`TrailStore` 宣告 `kInSummary = false`（`ParticleStore` 用 #439 的），刪掉三個空的 `HashValue`。這是主會話在批次表〈後續小事〉記的「H1 補的三個空 `HashValue`，由 #418 和 #433 之中後合併的一方改」——C2 由 #439 落地，E2 的兩個在這次 merge 一起改。
+  - 排序目標照 #439 改成型別標籤：`kSimulateParticles`／`kSimulateTrails`／`kQueueEffects` 三個公開常數拿掉（#439 已拿掉前兩個的等價物；Repo 內沒有別的使用者），`.cpp` 的匿名 namespace 有 `ExtractEffectsSystem`、`SimulateParticlesSystem`、`SimulateTrailsSystem`、`QueueEffectsSystem`；`AddSystemAt<System, Label>` 從標籤取名字、`before` 收 `Kernel::OrderTarget`（`QueueEffectsSystem{}`、`MeshRender::Queue3dPassesSystem{}`）。
+- **自動合併但編不過的一處**：`Effects.hpp` 的 `Trail` 還用空的 `HashValue`（#439 已拿掉 `Hasher` 的 include）→ 照 `ParticleEmitter` 改成 `kInSummary = false`；`[fx-*]` 的 `Trail` 既定值一案照 #439 對 `ParticleEmitter` 的改法，把「hash 是空的」改成 `static_assert(ExcludedFromSummary<Trail> && !Hashable<Trail>)`（同一性質的編譯期寫法，不是放寬：沒有 hash 函式就不可能進 authority digest）。
+- **文件**：RD-25、宣告第 E.2 節第 2 點、E.4.2 第 5 點、E.4.3 的「`HashValue` 不寫」改成「不進摘要（`kInSummary = false`）」。
+
+**驗證**（本機 macOS arm64、Metal，merge 之後）：
+
+- ctest（`-L 'cpu|shader|gpu' -LE network`）310/310 過。
+- `effects_mutations.json` 20/20 killed（衝突處的 `Build` 改寫後，find 都還找得到）。
+- scratchpad 的臨時檢查：正交相機 5/5、E2 審查 3/3 killed。
+- L1：見 PR。
+
