@@ -17,7 +17,9 @@
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/ReachRules.hpp"
 #include "object_fps_pvp/sim/EntryRules.hpp"
+#include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
+#include "object_fps_pvp/sim/TeammateRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/kernel/Hash.hpp"
@@ -45,6 +47,8 @@ void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v);

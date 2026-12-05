@@ -266,3 +266,8 @@ struct SDLWindowBetweenFrames final {
 - 修訂 13（安全屋第一期 T `v8-product-training-no-save`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 2 節；使用者 Q-T1～Q-T3 A，HANDOFF `v8-arch-gyo2-safehouse-t-q1-q3`）：
   - 3.3／3.4：遠征的每一段帶場地（`stages/`：`training` 不收「身上」、`field` 收）。不收的場地，單人房不讀存檔、撤離不寫；多人不上繳、離開不寫。`result` 種類拿掉（推翻修訂 12 的「照 `result.write_back` 寫回」），「收了又還原」的路不再有。
   - 多人：「身上」在第一次上繳時從存檔讀（進畫面時只產生 `request`）。`MatchInfo` 加 `stageId`（`MatchInfoCodec` 9），Client 場地和 Match 不同時照 Match 的場地重建（和隊伍規則、arena 同一條路）。
+- 修訂 14（安全屋第一期 S1 `v8-product-safehouse-base`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 3 節 S1-J5、J6）：
+  - 一段除了撤離（單人）、離開（多人）之外，多一種結束：**出發口**（scene 的 `deploy`）。權威端（Match、Local World）數「連線中的玩家有幾人在出發口按了 E」，全員按了，這一段結束（`LegEnd`）。保留座位中的玩家不算、也不擋（連線斷了的人不拖住其他人）；按了不能取消。
+  - 多人：Match 對每個玩家寫 `EndRound`（`EndLeg`），照既有的結算（`SettleRounds` → `CarriedOut`）結束每個人的這一局；Client 收到後照既有的路回大廳（不收「身上」的場地什麼都不寫）。
+  - 單人：Local World 只記下「這一段結束了」，Client 的 `EndSoloLeg` 照撤離的結算（`EndSoloGame`，和 `Evacuate` 同一處）寫存檔，回單人房、照遠征選回，顯示「出発しました」。
+  - 第一期只有一段的遠征：結束＝`after_last: leave`。換到下一段是第二期。

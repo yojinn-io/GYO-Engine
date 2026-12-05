@@ -2616,7 +2616,7 @@
    "id": "pvp-landing-unhurt",
    "what": "a landing never hurts",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "find": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped) : 0;",
    "replace": "        const std::uint32_t damage = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
@@ -4430,8 +4430,8 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
+   "find": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped) : 0;",
+   "replace": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped) : 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-damage"
@@ -9175,8 +9175,8 @@
    "id": "pvp-world-landing-default-gravity",
    "what": "a World reads a landing's height under the default gravity, not the one the body fell with",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(18.0F, rules->tables.damage, *stepped);",
+   "find": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped) : 0;",
+   "replace": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(18.0F, rules->tables.damage, *stepped) : 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-final-movement\\] the landing under the world's gravity",
@@ -9451,8 +9451,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (!origin->takesCarried) {\n            request->next = ScreenChange{.screen = Screen::Menu",
-   "replace": "        if (false) {\n            request->next = ScreenChange{.screen = Screen::Menu",
+   "find": "    if (!origin.takesCarried) return what + \"（死亡 \"",
+   "replace": "    if (false) return what + \"（死亡 \"",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a single player*",
    "expect": "pvp-train-solo-writes"
@@ -10556,6 +10556,266 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: sound settings without groups*",
    "expect": "pvp-sound-groups-absent"
+  },
+  {
+   "id": "pvp-safe-harm-strict",
+   "what": "the harm rules take members they do not have",
+   "guards": [
+    "safehouse-phase1 declaration S1-a"
+   ],
+   "file": "games/object_fps_pvp/src/sim/HarmRules.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"players_take_damage\"}, \"the harm rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: harm and teammates: the rule files read*",
+   "expect": "pvp-safe-rules-read"
+  },
+  {
+   "id": "pvp-safe-harm-default-unhurt",
+   "what": "a stage that says no harm rules hurts nobody",
+   "guards": [
+    "safehouse-phase1 declaration S1-a"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/HarmRules.hpp",
+   "find": "    bool playersTakeDamage = true;",
+   "replace": "    bool playersTakeDamage = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: harm and teammates: unsaid*",
+   "expect": "pvp-safe-harm-default"
+  },
+  {
+   "id": "pvp-safe-teammates-default-off",
+   "what": "a team rule that says no teammate rules has no friendly fire",
+   "guards": [
+    "safehouse-phase1 declaration S1-a"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/TeammateRules.hpp",
+   "find": "    bool friendlyFire = true;",
+   "replace": "    bool friendlyFire = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: harm and teammates: unsaid*",
+   "expect": "pvp-safe-teammates-default"
+  },
+  {
+   "id": "pvp-safe-harm-not-in-digest",
+   "what": "whether the players are hurt is not in the rules digest",
+   "guards": [
+    "safehouse-phase1 declaration S1-a"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static_cast<std::uint8_t>(v.playersTakeDamage ? 1 : 0)); }",
+   "replace": "void HashValue(GYO::Kernel::Hasher&, const HarmRules&) {}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: harm and teammates: unsaid*",
+   "expect": "pvp-safe-harm-digest"
+  },
+  {
+   "id": "pvp-safe-teammates-not-in-digest",
+   "what": "friendly fire is not in the rules digest",
+   "guards": [
+    "safehouse-phase1 declaration S1-a"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v) { HashValue(h, static_cast<std::uint8_t>(v.friendlyFire ? 1 : 0)); }",
+   "replace": "void HashValue(GYO::Kernel::Hasher&, const TeammateRules&) {}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: harm and teammates: unsaid*",
+   "expect": "pvp-safe-teammates-digest"
+  },
+  {
+   "id": "pvp-safe-landing-hurts",
+   "what": "a landing hurts on a stage where nobody is hurt",
+   "guards": [
+    "safehouse-phase1 declaration S1-c"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "LandingHurts(rules->tables) ? sim::LandingDamage(",
+   "replace": "true ? sim::LandingDamage(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: safehouse: a stage where players take no damage*",
+   "expect": "pvp-safe-no-fall-damage"
+  },
+  {
+   "id": "pvp-safe-shot-hurts",
+   "what": "a shot hurts a player on a stage where nobody is hurt",
+   "guards": [
+    "safehouse-phase1 declaration S1-c"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "return tables.harm.playersTakeDamage && tables.teammates.friendlyFire;",
+   "replace": "return tables.teammates.friendlyFire;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: safehouse: a stage where players take no damage*",
+   "expect": "pvp-safe-no-shot-damage"
+  },
+  {
+   "id": "pvp-safe-friendly-fire-ignored",
+   "what": "a teammate's shot hurts without friendly fire",
+   "guards": [
+    "safehouse-phase1 declaration S1-d"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "return tables.harm.playersTakeDamage && tables.teammates.friendlyFire;",
+   "replace": "return tables.harm.playersTakeDamage;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: teammates: without friendly fire*",
+   "expect": "pvp-safe-no-friendly-fire"
+  },
+  {
+   "id": "pvp-safe-merchant-id-unread",
+   "what": "a merchant stand keeps another id than its data's",
+   "guards": [
+    "safehouse-phase1 declaration S1-e"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        MerchantStand stand{read.shape, data::String(data::Member(data, \"merchant\"), \"merchant\")};\n",
+   "replace": "        MerchantStand stand{read.shape, data::String(data::Member(data, \"merchant\"), \"merchant\")};\n        stand.merchant = \"m\";\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: scene: *",
+   "expect": "pvp-safe-fixture-"
+  },
+  {
+   "id": "pvp-safe-fixture-not-interactable",
+   "what": "a fixture is not Interactable: E does not use it",
+   "guards": [
+    "safehouse-phase1 declaration S1-e"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "                         world.Insert(entity, Interactable{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: scene: the safehouse's*",
+   "expect": "pvp-safe-fixture-put"
+  },
+  {
+   "id": "pvp-safe-fixture-color-in-digest",
+   "what": "a fixture's color is in the scene digest",
+   "guards": [
+    "safehouse-phase1 declaration S1-e"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "{v.at.x, v.at.y, v.at.z, v.yaw, v.size.x, v.size.y, v.size.z}",
+   "replace": "{v.at.x, v.at.y, v.at.z, v.yaw, v.size.x, v.size.y, v.size.z, v.color.x}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: scene: * are in the scene digest by their box*",
+   "expect": "pvp-safe-fixture-digest"
+  },
+  {
+   "id": "pvp-safe-deploy-counts-vacant",
+   "what": "a player in a vacant seat is counted at the gate",
+   "guards": [
+    "safehouse-phase1 declaration S1-f"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        if (seated->vacant.contains(owner.userId)) return;",
+   "replace": "        if (false) return;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: deploy: a player in a vacant seat*",
+   "expect": "pvp-safe-deploy-vacant"
+  },
+  {
+   "id": "pvp-safe-deploy-one-enough",
+   "what": "one player at the gate ends the leg",
+   "guards": [
+    "safehouse-phase1 declaration S1-f"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "needed > 0 && ready == needed",
+   "replace": "needed > 0 && ready > 0",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: deploy: one of two*",
+   "expect": "pvp-safe-deploy-all"
+  },
+  {
+   "id": "pvp-safe-deploy-toggles",
+   "what": "E at the gate again takes the setting off back",
+   "guards": [
+    "safehouse-phase1 declaration S1-f"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) departures->users.insert(owner->userId);",
+   "replace": "        if (owner != nullptr && departures.Read().users.contains(owner->userId)) {\n            departures->users.erase(owner->userId);\n        } else if (owner != nullptr) {\n            departures->users.insert(owner->userId);\n        }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: deploy: one of two*",
+   "expect": "pvp-safe-deploy-once"
+  },
+  {
+   "id": "pvp-safe-deploy-no-end-round",
+   "what": "the ended leg ends nobody's game",
+   "guards": [
+    "safehouse-phase1 declaration S1-f"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    for (const std::uint64_t user : users) ends.Send(EndRound{user});",
+   "replace": "    for (const std::uint64_t user : users) ends.Send(EndRound{user + 1000});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: deploy: one of two*",
+   "expect": "pvp-safe-deploy-ends"
+  },
+  {
+   "id": "pvp-safe-deploy-state-not-sent",
+   "what": "the gate's count is not sent to the Clients",
+   "guards": [
+    "safehouse-phase1 declaration S1-f"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        if (Networked(setup)) N::NetEntry(setup).Replicate<DeployState>",
+   "replace": "        if (false) N::NetEntry(setup).Replicate<DeployState>",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: deploy: one of two*",
+   "expect": "pvp-safe-deploy-sent"
+  },
+  {
+   "id": "pvp-safe-solo-leg-end-ignored",
+   "what": "a single player's ended leg does not end the game",
+   "guards": [
+    "safehouse-phase1 declaration S1-g"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (origin->screen != Screen::SoloGame || !sim->legEnded || request.Read().next) return {};",
+   "replace": "    if (origin->screen != Screen::SoloGame || true || request.Read().next) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: a single player*",
+   "expect": "pvp-safe-client-solo-deploy"
+  },
+  {
+   "id": "pvp-safe-prompt-no-count",
+   "what": "the gate's prompt does not say how many have set off",
+   "guards": [
+    "safehouse-phase1 declaration S1-g"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "found->fixture.deploy ? DeployPrompt(*found->fixture.deploy) : std::string()",
+   "replace": "found->fixture.deploy ? std::string(\"[E] 出発する\") : std::string()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: two players*",
+   "expect": "pvp-safe-prompt-count"
+  },
+  {
+   "id": "pvp-safe-fixtures-not-drawn",
+   "what": "the fixtures are not drawn",
+   "guards": [
+    "safehouse-phase1 declaration S1-g"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "            world.Insert(fixture.id, std::move(mesh));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: two players*",
+   "expect": "pvp-safe-fixtures-drawn"
+  },
+  {
+   "id": "pvp-safe-prompt-stale",
+   "what": "a gate's count the Match no longer sends stays prompted",
+   "guards": [
+    "safehouse-phase1 declaration S1-g (pure Code Review 6)"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "        world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;",
+   "replace": "        if (fixture.deploy) world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: two players*",
+   "expect": "pvp-safe-prompt-receiving"
   }
  ]
 }

@@ -70,8 +70,8 @@ struct CarriedOut final {
     friend bool operator==(const CarriedOut&, const CarriedOut&) = default;
 };
 
-// The game of the user's player ends now (save-loadout decision G1): written by the game's or the map's rules (nobody
-// in the shipped game yet: the tests write it); SettleRounds settles it at the Match.
+// The game of the user's player ends now (save-loadout decision G1): written by the game's or the map's rules (EndLeg,
+// once the leg ended: world/PvpWorld.hpp); SettleRounds settles it at the Match.
 struct EndRound final {
     static constexpr bool kInSummary = false;
     std::uint64_t userId = 0;

@@ -86,3 +86,55 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - L1 `52ab1b858`（run 47399191137）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。T 完成，等使用者在主會話說「合併」。
 - 跟上 gyo2（#418、#435 合併後）：一般 merge `origin/gyo2`（`dda0bc18e`）。衝突只有 `games/object_fps_pvp/docs/mutations.json`，照 id 三方合併：這條線刪 16、加 19、改 15，gyo2 加 72、改 21，沒有同一 id 兩邊都改或一邊刪一邊改；合併後 774 個，每個 `find` 在原始碼都唯一命中。
 - 合併後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；相關突變 89 個（這條線新增或改過的 34 個，加上 gyo2 新增或改過、`file` 落在兩邊都改過的原始檔的 55 個）全殺；L1 `dda0bc18e`（run 47424619134）三個 job 都是 success。
+
+## S1 安全屋基礎（`v8-product-safehouse-base`）
+
+分支 `claude/gyo2-safehouse-phase1-s1`（從 T 合併後的 `gyo2` `03de4c099` 開）。宣告第 3 節。
+
+### 做了什麼
+
+- **規則**：場地的選填種類 `harm{players_take_damage}`（`sim/HarmRules`）、隊伍規則的選填種類 `teammates{friendly_fire}`（`sim/TeammateRules`），兩個都進 `rulesDigest`（tag `rules/10`）；沒寫＝受傷、有友傷（現在的行為）。出貨的 `field`、`training` 明寫受傷，新場地 `safehouse` 不受傷、不收「身上」；`survival` 明寫有友傷。`MovePlayers` 的落下傷害、`JudgeShots` 射中玩家照它們（不受傷或沒有友傷時，射擊照樣碰到玩家、記在射手的 `ShotRecord`，傷害 0、不記 `HitRecord`）；掉出地圖照舊死亡。
+- **scene 的三種物件**（`world/Fixtures`）：`merchants`、`stash`、`deploy`，同一個形（立在地上的盒子、`Interactable`、碰撞體）、各自一個元件；`sceneDigest` 收盒子與商人 id，不收顏色。scene 格式文件第 3、6.1 節。
+- **全員出發**：權威端的 `CountDepartures`（`JudgeInteractions` 之後）數連線中的玩家有幾人在出發口按了 E（保留座位中的不算），寫在每個出發口的 `DeployState`（複製到 Client）；全員按了 → `LegEnd`。Match 的 `EndLeg` 對每個玩家寫 `EndRound`，走既有的 `SettleRounds`。單人：Client 的 `EndSoloLeg` 照撤離的結算（`EndSoloGame`，從 `Evacuate` 抽出來共用）回單人房。
+- **Client**：快照帶三種物件（`FixtureSnapshot`）與 `legEnded`；Frame World 畫成盒子（`client/FixtureView`），出發口的提示「[E] 出発する（r/n 人）」。
+- **資料**：arena `safehouse_team`（初稿，來源在主 checkout `build/art-source/object_fps_pvp/maps/safehouse_team.*`）、它的 scene（商人 301、倉庫箱 401、出發口 501）、遠征 `safehouse_team`（「セーフハウス」，清單最後）。
+- **文件**：scene 格式、遊戲流程宣告修訂 14、安全屋宣告第 3 節（含 3.6 改判定的檢證）。
+
+### 和宣告不同的地方（實作時的判斷）
+
+- `harm`、`teammates` 先照宣告做成必填，跑測試時 16 個 world 測試失敗（測試自己寫的隊伍規則與場地沒有這兩個種類）。改成選填、沒寫＝現在的行為（AGENTS §1.10「既定值方便」），宣告 S1-J2、J3 跟著改。
+- 遠征 id 由宣告的 `safehouse` 改成 `safehouse_team`：既有測試「出貨的遠征＝arena，id 相同」（E1-J1）照舊成立；名字照樣是「セーフハウス」。
+- 外牆由 3 m 加高到 6 m（S1-J8）。
+- 突變 `pvp-safe-deploy-not-once` 改名 `pvp-safe-deploy-toggles`：守的是「再按一次不取消」。
+- 既有測試改了三處出貨內容的斷言（場地 3 個、arena 7 張、遠征的場地），記在宣告 3.6。
+
+### 驗證（Mac Intel，`test` preset）
+
+- 相關突變（D184：新的 `pvp-safe-*` 19 個，加上 find 落在改動範圍的既有 4 個：`pvp-kill-height-ignored`、`sv-solo-carried-not-seen`、`ks-seat-rules-optional`、`ks-seat-required-solo`）：第一次 22/23。存活的 `pvp-safe-fixture-color-in-digest` 手動套用時測試會失敗；原因是目錄的 `cases` 帶逗號，doctest 的 `-tc` 把逗號當分隔符，一案也沒選到。`cases` 改成不帶逗號後單獨重跑 killed：23/23。
+- CTest `-R object_fps_pvp`（含 network）：19/19 通過；全量建置無警告。
+- 新案例：world `SafehouseTests.cpp` 14 案、client `client: safehouse*` 2 案，全過。
+- 主會話確認既有測試三處出貨內容的斷言不算改判定（HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`）。
+
+### 純粹 Code Review 之後
+
+- Fable 5.2／high（只給 git 範圍 `03de4c099..e06088e66`），12 條，沒有確定的 bug；處理表在宣告第 3.7 節。
+- 採用或部分採用：
+  - `LegEnd` 只留 `ended`，`EndLeg` 每一步對還在的玩家寫 `EndRound`。
+  - 傷害判斷抽成 `LandingHurts`、`ShotHurtsPlayers`，`JudgeShots` 的紀錄只寫一次。
+  - 三種物件加進 `GatherOccluders`。
+  - Match 不送時清掉出發口的人數（新突變 `pvp-safe-prompt-stale`）。
+  - 規則表加 `kNoEnd`。
+  - 出發口的機制測試改用測試自己的 scene，並補三個分支的測試。
+- 修正後：相關突變 32 個（`pvp-safe-*` 20 個，加上 find 落在這次改動範圍、或守遮擋的既有 12 個）32/32 killed；S1 測試 world 16 案、client 2 案全過。
+- L1 `f4e0c175f`（run 47455522803）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success（修正前 `e06088e66` 那一次已取消、不算）。S1 完成，等使用者在主會話說「合併」。
+
+### 跟上 gyo2（#438、#439）
+
+- #441 和 gyo2 衝突（主會話用 `git merge-tree` 先試出來）：#439 把排序目標換成型別標記（`K::OrderTarget` 只收帶 `kName` 的型別，不收字串），並用 `kInSummary = false` 取代空的 `HashValue`；#438 是游標規則。fetch 後一般 merge `origin/gyo2`（`3c82e6c8c`），不 rebase。
+- 衝突兩檔（`ClientWorld.cpp`、`PvpWorld.cpp`）照 #439 的寫法解；S1 自己的排序目標也一起換成型別標記：
+  - `EndLeg` 排在 `SettleRoundsSystem{}` 之前；`EndSoloLeg` 排在 `EvacuateSystem{}` 之後。
+  - `kPromptDeploy` 改成 `PromptDeploySystem`（`FixtureView.hpp`），`ShowHud` 排在它之後；`PromptDeploy` 排在 `PromptPickupsSystem{}` 之後。
+  - `CountDepartures` 排在 `JudgeInteractionsSystem{}` 之後。
+  - `ShownFixture`（Frame World 的畫面副本）改成 `kInSummary = false`，拿掉空的 `HashValue`。
+- 補一個 S1 的漏洞：S1 改了 `MovePlayers` 的落下傷害那一行（加 `LandingHurts`）和單人的結算（抽出 `EndSoloGame`），既有突變 `pvp-landing-unhurt`、`pvp-world-damage-ignored`、`pvp-world-landing-default-gravity`、`pvp-train-solo-writes` 的 `find` 從那時起就對不上程式（合併基點與 gyo2 上都對得上），S1 的相關突變沒有把它們算進去。`find`／`replace` 改成現在的程式，各自守的性質不變；這次一起跑、全殺。
+- 驗證：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；相關突變 35 個（`pvp-safe-*` 20 個；兩邊都改過的檔案裡、任一邊新增或改過的 11 個；上面 4 個）35/35 killed。新 head 的 L1 待結果。

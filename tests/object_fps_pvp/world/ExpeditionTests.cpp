@@ -141,19 +141,25 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
     }
 }
 
-TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in their order, then leave; the training ground's on the training stage") {
+TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in their order, then leave; the training ground's on the training stage, the safehouse's on the safehouse stage") {
     const PW::GameContent& content = *ShippedContent();
     const auto training = content.FindStage("training");
     const auto field = content.FindStage("field");
-    REQUIRE((training && field));
+    const auto safehouse = content.FindStage("safehouse");
+    REQUIRE((training && field && safehouse));
+    const auto stageOf = [&](const std::string& id) {
+        if (id == "pvp_training_v1") return *training;
+        return id == "safehouse_team" ? *safehouse : *field;
+    };
     REQUIRE_MESSAGE(content.expeditions.size() == content.arenas.size(), "[pvp-exp-shipped]");
     for (std::size_t i = 0; i < content.expeditions.size(); ++i) {
         const PW::ExpeditionContent& expedition = content.expeditions[i];
         CHECK_MESSAGE(expedition.id == content.arenas[i].id, "[pvp-exp-shipped] " << expedition.id);
         REQUIRE(expedition.legs.size() == 1);
         CHECK(expedition.legs[0].arena == i);
-        // The training ground does not touch the save; every other map is a field (map-is-map declaration 4).
-        CHECK_MESSAGE(expedition.legs[0].stage == (expedition.id == "pvp_training_v1" ? *training : *field), "[pvp-stage-shipped] " << expedition.id);
+        // The training ground does not touch the save, nor does the safehouse (safehouse phase 1 declaration S1-b); every
+        // other map is a field (map-is-map declaration 4).
+        CHECK_MESSAGE(expedition.legs[0].stage == stageOf(expedition.id), "[pvp-stage-shipped] " << expedition.id);
         CHECK(expedition.afterLast == PW::AfterLast::Leave);
         CHECK(content.FindExpedition(expedition.id) == std::optional<std::size_t>{i});
     }
