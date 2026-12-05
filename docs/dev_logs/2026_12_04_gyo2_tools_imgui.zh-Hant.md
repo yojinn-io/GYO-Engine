@@ -106,6 +106,7 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - #442 的 SDL patch 機制：本批沒碰 `plugins/sdl`。
 - 本機（Intel macOS）：建置通過；289 個測試中 285 個通過，4 個逾時（`-j6`）。當時機器 load average 約 350（多張卡同時建置）。`build.ci` 單獨重跑通過；`naming.guard` 直接跑 clean（45 秒，CPU 25%，ctest 上限 60 秒）；os 兩個見下一行。
 - `gyo_os_tests`、`os.wake_fallback`：放寬逾時重跑仍在 60 秒停下（測試本身設的上限），兩次都停在「OS wake signal loses no signal sent while the waiter checks its flag」。這是 gyo2 已記錄的 Mac 上的 os 測試會停住（`aca198710`、`0ee28a9ec`），很吃負載：合併前（12-04）load 80 時這一案 11 秒過。本批沒碰 os，交 L1 判斷。
+- L1（[run 47504740930](https://github.com/yojinn-io/GYO-Engine/actions/runs/47504740930)，merge `881256c52`）：**三平台綠、CI gate 綠**（第 1 次嘗試）。
 
 ### 突變（D184，審查修正後）
 
