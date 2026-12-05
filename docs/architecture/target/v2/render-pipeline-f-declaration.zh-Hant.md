@@ -199,7 +199,7 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 3. **`cvtt` 是放進 World 的 Plugin，單位只登記 `Ktx2Loader`**（照 `sdl_audio` 登記 `WavLoader`）：處理器只給帶它的單位的產品用（asset 第 10 節的 `UNIT`），而 `library_only` 的 Plugin 產品選不到；帶了處理器就部署 KTX2，所以讀 KTX2 的 loader 由同一個單位登記。cvtt 頁第 1 節、CV-3。
 4. **契約 v2 多一條**：建立了 `--keep` 又寫了 `--output-settings` 是失敗（不悄悄忽略）。asset 頁第 10 節。
 5. **`Ktx2Loader` 的預設大小上限 256 MiB**（PNG 是 64 MiB）：4096×4096 的 RGBA8 帶滿 mip 約 90 MiB。
-6. **新 DI 的號碼是 RD-24**，不是第 1.6 節寫的 RD-21：C 段預留了 RD-21～RD-23（C1 合併時用了 RD-21，C 段小宣告第 1 節第 7 點），取下一個沒人用的號，誰都不必改號。
+6. **新 DI 的號碼是 RD-27（暫定號）**，不是第 1.6 節寫的 RD-21：C 段預留了 RD-21～RD-23（C1 合併時用了 RD-21，C 段小宣告第 1 節第 7 點），取下一個沒人用的號。原本取 RD-24；2026-12-05 merge gyo2 時 D1 已用 RD-24（霧）、E 段用了 RD-25、RD-26，改取 RD-27。
 7. **BC5 要解碼時的「計一次」**：`RenderImages::Refused()`／`LastRefusal()`；被拒的圖在表裡記成沒有貼圖的一項，同一張圖（同一個 life、revision）之後的幀不再計，換了圖再判一次。格式的對應是純函式 `TextureFormatOf`（`Pipeline2d.hpp`）。
 8. **sampler 的 LOD 上限是 32**（Bevy `ImageSamplerDescriptor::lod_max_clamp`，`bevy_image/src/image.rs:902`），第 1.3 節第 8 點寫的「不限」照這個值。
 9. **既有判定的改動**（第 1.4 節的表以外）：處理器表的 version 從 1 改成 2，所以 `tests/common/assembly/test_asset_processing.py` 的「`version is not 1`」案改成「`version is not 2`」——別的 version 照樣拒收，沒有放寬面也沒有收緊面，只是跟著改值。P4 的錯誤訊息改成「without writing --output or creating --keep」，原案比對的字串仍然符合，期待值不動。

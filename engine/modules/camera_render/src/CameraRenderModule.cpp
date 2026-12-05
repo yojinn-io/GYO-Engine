@@ -12,8 +12,10 @@
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/render/Bloom.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
@@ -141,24 +143,56 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
     return {};
 }
 
-// After ExtractCameras: each drawing camera's curve, its exposure and its Hdr targets (render-pipeline declaration section 16,
-// revision 16.8; HdrTargets, RenderTargets.hpp): a Camera3d with Hdr draws on a picture of its own; every 3D camera on a
-// target a Hdr camera draws on this frame tests the one depth of that target. Made by the render World itself,
-// following their target's size; let go when no camera draws with them.
+// After ExtractCameras: each drawing camera's curve, its exposure, its grading, its fog, its bloom, its anti-aliasing and
+// its pictures (render-pipeline
+// declaration section 16, revision 16.8, and D declaration 2.3; CameraPictures, RenderTargets.hpp): a Camera3d with Hdr,
+// Msaa above Off or Fxaa draws on a picture of its own; every 3D camera on a target such a camera draws on this frame
+// with the same samples tests the one depth of that target and samples. Made by the render World itself, following
+// their target's size; let go when no camera draws with them. A bloom's mip chain likewise (BloomTargets), sized by its
+// viewport.
 SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hdr, Kernel::Extract<Kernel::Read<Render::Tonemapping>> tonemappings,
-                        Kernel::Extract<Kernel::Read<Render::Exposure>> exposures, Kernel::ResMut<Render::ExtractedCameras> cameras,
-                        Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::HdrTargets> targets) {
-    std::vector<Render::HdrCamera> withHdr;
+                                   Kernel::Extract<Kernel::Read<Render::Exposure>> exposures, Kernel::Extract<Kernel::Read<Render::Msaa>> msaas,
+                                   Kernel::Extract<Kernel::Read<Render::Fxaa>> fxaas, Kernel::Extract<Kernel::Read<Render::ColorGrading>> gradings,
+                                   Kernel::Extract<Kernel::Read<Render::DistanceFog>> fogs, Kernel::Extract<Kernel::Read<Render::Bloom>> bloomSettings,
+                                   Kernel::ResMut<Render::ExtractedCameras> cameras,
+                                   Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::CameraPictures> pictures,
+                                   Kernel::ResMut<Render::BloomTargets> blooms) {
+    std::vector<Render::CameraPictureNeed> needs;
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
         if (const Render::Tonemapping* t = tonemappings.Get(camera.entity)) camera.tonemapping = t->method;
         // The light its lit materials take (render-pipeline declaration 19.3 point 2).
         if (const Render::Exposure* e = exposures.Get(camera.entity)) camera.exposure = e->Scale();
-        if (camera.is3d && hdr.Contains(camera.entity)) withHdr.push_back(Render::HdrCamera{camera.entity, camera.target});
+        if (!camera.is3d) continue;
+        camera.hdr = hdr.Contains(camera.entity);
+        // Its grading and fog (render-pipeline D declaration 1.3 points 3 and 4), and its bloom with Hdr only (Bevy's
+        // With<Hdr>, bevy_post_process/src/bloom/settings.rs:229).
+        if (const Render::ColorGrading* g = gradings.Get(camera.entity)) camera.grading = Render::ViewColorGradingOf(*g);
+        if (const Render::DistanceFog* f = fogs.Get(camera.entity)) camera.fog = Render::ViewFogOf(*f);
+        if (const Render::Bloom* b = bloomSettings.Get(camera.entity); b != nullptr && camera.hdr) camera.bloom = *b;
+        if (const Render::Fxaa* f = fxaas.Get(camera.entity)) camera.fxaa = *f;
+        const Render::Msaa* m = msaas.Get(camera.entity);
+        const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1;
+        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value())) needs.push_back(*need);
     }
-    Render::SyncHdrTargets(withHdr, textures.Get(), targets.Get());
+    Render::SyncCameraPictures(needs, textures.Get(), pictures.Get());
+    // Each bloom's mip chain, by its viewport (render-pipeline D declaration 1.3 point 2).
+    std::vector<Render::BloomNeed> bloomNeeds;
+    for (const Render::ExtractedCamera& camera : cameras.Read().cameras) {
+        if (!camera.bloom) continue;
+        const Camera::Viewport& vp = camera.computed.viewport;
+        const Render::TargetSize viewport{static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
+        bloomNeeds.push_back(Render::BloomNeedOf(camera.entity, viewport, *camera.bloom));
+    }
+    Render::SyncBloomTargets(bloomNeeds, textures.Get(), blooms.Get());
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
-        camera.hdr = targets.Read().PictureOf(camera.entity);
-        if (camera.is3d) camera.depth = targets.Read().DepthOf(camera.target);
+        if (!camera.is3d) continue;
+        std::uint32_t samples = 1;
+        if (const Render::CameraPictures::Picture* p = pictures.Read().Of(camera.entity)) {
+            camera.picture = p->picture;
+            samples = p->need.samples;
+        }
+        camera.depth = pictures.Read().DepthOf(camera.target, samples);
+        if (const Render::BloomTargets::Chain* chain = blooms.Read().Of(camera.entity)) camera.bloomMips = chain->mips;
     }
     return {};
 }
@@ -182,7 +216,8 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Render::ExtractedCameras>({.name = "ExtractedCameras"});
     r.Resource<Render::CameraPasses>({.name = "CameraPasses"});
     r.Resource<Render::TargetTextures>({.name = "TargetTextures"});
-    r.Resource<Render::HdrTargets>({.name = "HdrTargets"});
+    r.Resource<Render::CameraPictures>({.name = "CameraPictures"});
+    r.Resource<Render::BloomTargets>({.name = "BloomTargets"});
     Kernel::SystemOptions targetsExtract;
     targetsExtract.name = "ExtractRenderTargets";
     Kernel::Mount targetsMount;
@@ -217,7 +252,8 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
         if (world.Resource<Render::ExtractedCameras>() == nullptr) world.SetResource(Render::ExtractedCameras{});
         if (world.Resource<Render::CameraPasses>() == nullptr) world.SetResource(Render::CameraPasses{});
         if (world.Resource<Render::TargetTextures>() == nullptr) world.SetResource(Render::TargetTextures{});
-        if (world.Resource<Render::HdrTargets>() == nullptr) world.SetResource(Render::HdrTargets{});
+        if (world.Resource<Render::CameraPictures>() == nullptr) world.SetResource(Render::CameraPictures{});
+        if (world.Resource<Render::BloomTargets>() == nullptr) world.SetResource(Render::BloomTargets{});
         return {};
     });
 }

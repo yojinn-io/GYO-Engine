@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of render pipeline batch F1 (docs/architecture/target/v2/render-pipeline-f-declaration.zh-Hant.md section 1.5): ImageData's formats and levels, GenerateMips, png settings version 2 and the ktx2 loader (image IM-2, IM-4); and the render side: the texture formats an image takes, the levels uploaded and sampled, BC5 normal maps (render RD-11, RD-24). The gx- and gl- ones need a GPU (label gpu: Lavapipe under the L1 environment, or Metal on a Mac). One per independently wrong decision (tests/common/mutation/README.md). Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/image/texture_mutations.json",
+ "description": "Declared mutants of render pipeline batch F1 (docs/architecture/target/v2/render-pipeline-f-declaration.zh-Hant.md section 1.5): ImageData's formats and levels, GenerateMips, png settings version 2 and the ktx2 loader (image IM-2, IM-4); and the render side: the texture formats an image takes, the levels uploaded and sampled, BC5 normal maps (render RD-11, RD-27). The gx- and gl- ones need a GPU (label gpu: Lavapipe under the L1 environment, or Metal on a Mac). One per independently wrong decision (tests/common/mutation/README.md). Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/image/texture_mutations.json",
  "mutants": [
   {
    "id": "tx-level-bytes-as-rgba8",
@@ -187,9 +187,9 @@
   },
   {
    "id": "tx-render-bc7-srgb-swapped",
-   "what": "RD-24: a BC7 picture decoded takes the Unorm texture, and one sampled as stored the sRGB one",
+   "what": "RD-27: a BC7 picture decoded takes the Unorm texture, and one sampled as stored the sRGB one",
    "guards": [
-    "render RD-24"
+    "render RD-27"
    ],
    "file": "engine/modules/render/src/Pipeline2d.cpp",
    "find": "    case Image::ImageFormat::Bc7: return decoded ? TextureFormat::Bc7RgbaUnormSrgb : TextureFormat::Bc7RgbaUnorm;",
@@ -200,9 +200,9 @@
   },
   {
    "id": "tx-render-bc5-decoded-drawn",
-   "what": "RD-24: a BC5 picture asked decoded is drawn as stored instead of refused",
+   "what": "RD-27: a BC5 picture asked decoded is drawn as stored instead of refused",
    "guards": [
-    "render RD-24"
+    "render RD-27"
    ],
    "file": "engine/modules/render/src/Pipeline2d.cpp",
    "find": "        if (decoded) return std::nullopt;\n",
@@ -226,9 +226,9 @@
   },
   {
    "id": "tx-render-level0-only",
-   "what": "RD-24: the backend uploads level 0 alone (the smaller levels hold nothing)",
+   "what": "RD-27: the backend uploads level 0 alone (the smaller levels hold nothing)",
    "guards": [
-    "render RD-24"
+    "render RD-27"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
    "find": "                for (std::uint32_t level = 0; level < desc.levels; ++level) {",
@@ -239,9 +239,9 @@
   },
   {
    "id": "tx-render-max-lod-unset",
-   "what": "RD-24: the sampler's max LOD left at 0 (only level 0 is ever taken)",
+   "what": "RD-27: the sampler's max LOD left at 0 (only level 0 is ever taken)",
    "guards": [
-    "render RD-24"
+    "render RD-27"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
    "find": "    info.max_lod = kNoLodClamp;\n",
@@ -252,9 +252,9 @@
   },
   {
    "id": "tx-render-mipmap-nearest",
-   "what": "RD-24: a Linear texture takes the nearest level (no trilinear)",
+   "what": "RD-27: a Linear texture takes the nearest level (no trilinear)",
    "guards": [
-    "render RD-24"
+    "render RD-27"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
    "find": "    info.mipmap_mode = filter == SDL_GPU_FILTER_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;",
@@ -265,9 +265,9 @@
   },
   {
    "id": "tx-render-normal-file-z",
-   "what": "RD-24: StandardMaterial takes the normal map's z from the file (a BC5 map's is 0, sampled as -1)",
+   "what": "RD-27: StandardMaterial takes the normal map's z from the file (a BC5 map's is 0, sampled as -1)",
    "guards": [
-    "render RD-24"
+    "render RD-27"
    ],
    "file": "engine/modules/render/shaders/StandardMaterial.hlsli",
    "find": "        Nt.z = sqrt(saturate(1.0f - dot(Nt.xy, Nt.xy)));",

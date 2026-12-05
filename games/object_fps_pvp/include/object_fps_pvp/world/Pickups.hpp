@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -34,6 +35,11 @@ struct PickupContent final {
     std::uint32_t count = 0;
     friend bool operator==(const PickupContent&, const PickupContent&) = default;
 };
+
+// An item and its state as content writes them ({item: its id, rounds: a weapon with a magazine names it (an empty one
+// 0), count: an item that stacks names it; neither names the other's, not even as 0}), checked by PlanInstance: a
+// point's content, a merchant's offered item. Throws std::runtime_error naming the member under `name`.
+[[nodiscard]] PickupContent ReadItemContent(const GYO::Engine::Json::ObjectView& what, const ItemTables& tables, std::string_view name);
 
 // When a point's item is gone, how long until it places the next one (none: it places one a match).
 struct PickupRespawn final {

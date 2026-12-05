@@ -22,6 +22,7 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/mesh_render/MeshRenderModule.hpp"
+#include "engine/model/ModelData.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Effects.hpp"
@@ -384,7 +385,7 @@ TEST_CASE("effect_render: two cameras: the same instances for Add, each far to n
     R::ParticleEmitter e = Burst(8);
     e.shape = R::ParticleBox{{3.0F, 3.0F, 3.0F}};
     game.Insert(3, e);
-    game.Insert(3, R::MeshMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add)), {}});
+    game.Insert(3, R::EffectMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add)), {}});
     Place(game, 3, {});
     game.Insert(4, e);
     Place(game, 4, {});
@@ -392,7 +393,7 @@ TEST_CASE("effect_render: two cameras: the same instances for Add, each far to n
     R::Material3d own = R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add);
     own.vertexShader = R::MaterialShader{{R::NamedShaderVariant{R::VertexKey(), "my_particles.vert"}}};
     game.Insert(5, Burst(2));
-    game.Insert(5, R::MeshMaterial3d{Held(own), {}});
+    game.Insert(5, R::EffectMaterial3d{Held(own), {}});
     Place(game, 5, {});
     Frames(*p);
     REQUIRE(seen.back().size() == 2);
@@ -461,7 +462,7 @@ TEST_CASE("effect_render: a material that cannot be drawn leaves the particles g
     // The built-in unlit shader with parameters by name: refused (render's ExtractMaterial), counted.
     R::Material3d refused = R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Alpha);
     refused.parameters = std::vector<R::NamedParameter>{{"glow", {1.0}}};
-    R::MeshMaterial3d given;
+    R::EffectMaterial3d given;
     given.material = Held(refused);
     game.Insert(2, Burst(3));
     game.Insert(2, given);
@@ -660,7 +661,7 @@ TEST_CASE("effect_render: a trail is one draw a camera, the same vertices for ea
     own.vertexShader = R::MaterialShader{{R::NamedShaderVariant{R::VertexKey(), "my_trail.vert"}}};
     const R::Trail authored = QuarterTrail({10, 20, 30, 255});
     game.Insert(4, authored);
-    game.Insert(4, R::MeshMaterial3d{Held(own), {}});
+    game.Insert(4, R::EffectMaterial3d{Held(own), {}});
     Place(game, 4, {0.0F, 1.0F, 0.0F});
     // Of another layer: no camera draws it.
     const R::Trail hidden = QuarterTrail({1, 2, 3, 255});
@@ -700,4 +701,65 @@ TEST_CASE("effect_render: a trail is one draw a camera, the same vertices for ea
     const auto* status = std::as_const(p->Buffer()).Find<ER::EffectRenderStatus>();
     REQUIRE(status != nullptr);
     CHECK(status->TrailPoints() == 6);
+}
+
+TEST_CASE("effect_render: an effect is drawn in its EffectMaterial3d, a mesh on the same entity in its MeshMaterial3d") {
+    auto p = Make();
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 1, 0, {0.0F, 0.0F, -10.0F});
+    // One triangle at the model's one node.
+    GYO::Engine::Model::ModelData model;
+    model.nodes.resize(1);
+    GYO::Engine::Model::Mesh triangle;
+    triangle.positions = {{0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, {1.0F, 1.0F, 0.0F}};
+    triangle.normals = {{0.0F, 0.0F, -1.0F}, {0.0F, 0.0F, -1.0F}, {0.0F, 0.0F, -1.0F}};
+    triangle.indices = {0, 1, 2};
+    model.meshes.push_back(triangle);
+    R::Mesh3d mesh;
+    mesh.model = std::make_shared<const GYO::Engine::Model::ModelData>(std::move(model));
+    // Entity 3 carries a mesh in an opaque material and a trail and an emitter in an added one.
+    const R::Trail both = QuarterTrail({10, 20, 30, 255});
+    game.Insert(3, mesh);
+    game.Insert(3, R::MeshMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Opaque)), {}});
+    game.Insert(3, both);
+    R::ParticleEmitter added = Burst(3);
+    added.color = added.colorEnd = {70, 80, 90, 255};
+    game.Insert(3, added);
+    game.Insert(3, R::EffectMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add)), {}});
+    Place(game, 3, {});
+    // Entity 4 has a MeshMaterial3d and no EffectMaterial3d: its effects take the built-in unlit one.
+    const R::Trail meshOnly = QuarterTrail({40, 50, 60, 255});
+    game.Insert(4, meshOnly);
+    R::ParticleEmitter plain = Burst(2);
+    plain.color = plain.colorEnd = {100, 110, 120, 255};
+    game.Insert(4, plain);
+    game.Insert(4, R::MeshMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add)), {}});
+    Place(game, 4, {0.0F, 2.0F, 0.0F});
+    Frames(*p);
+    Place(game, 3, {0.5F, 0.0F, 0.0F});
+    Place(game, 4, {0.5F, 2.0F, 0.0F});
+    Frames(*p);
+    REQUIRE(seen.back().size() == 1);
+    const R::Pass3D& pass = seen.back()[0];
+    std::vector<R::Draw3D> meshDraws;
+    for (const R::Draw3D& draw : pass.draws) {
+        if (draw.mesh != R::MeshId{}) meshDraws.push_back(draw);
+    }
+    REQUIRE(meshDraws.size() == 1);
+    CHECK_MESSAGE(meshDraws[0].blend == R::BlendMode::Opaque, "[er-mesh-keeps-mesh-material] the mesh is drawn in its MeshMaterial3d");
+    const std::vector<R::Draw3D> ownTrail = TrailDraws(0, both.color);
+    REQUIRE(ownTrail.size() == 1);
+    CHECK_MESSAGE(ownTrail[0].blend == R::BlendMode::Add, "[er-effect-material-own] the trail is drawn in its entity's EffectMaterial3d");
+    const std::vector<R::Draw3D> plainTrail = TrailDraws(0, meshOnly.color);
+    REQUIRE(plainTrail.size() == 1);
+    CHECK_MESSAGE(plainTrail[0].blend == R::BlendMode::Alpha, "[er-mesh-material-not-effects] a MeshMaterial3d is not an effect's material");
+    // Each emitter's draw by its particles' colour (a trail's band has six indices too).
+    const auto emitterDraw = [&](const R::Color8 color) {
+        std::vector<R::Draw3D> out = ParticleDraws(0);
+        std::erase_if(out, [&](const R::Draw3D& d) { return pass.instances[d.instanceOffset].color != color; });
+        REQUIRE(out.size() == 1);
+        return out[0];
+    };
+    CHECK_MESSAGE(emitterDraw(added.color).blend == R::BlendMode::Add, "[er-effect-material-own] the emitter is drawn in its entity's EffectMaterial3d");
+    CHECK_MESSAGE(emitterDraw(plain.color).blend == R::BlendMode::Alpha, "[er-mesh-material-not-effects] a MeshMaterial3d is not an emitter's material");
 }

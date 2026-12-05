@@ -23,8 +23,8 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "const PlacedText placed = PlaceText(context.text, *font.value(), element.textStyle.pointSize * context.fit.scale,",
-      "replace": "const PlacedText placed = PlaceText(context.text, *font.value(), element.textStyle.pointSize,",
+      "find": "element.textStyle.pointSize * context.fit.scale, utf8, align,",
+      "replace": "element.textStyle.pointSize, utf8, align,",
       "target": "gyo_ui_tests",
       "cases": "ui_layout:*",
       "expect": "\\[ui\\-text\\-scaled\\]"
@@ -63,7 +63,7 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "impl_->edit->cursor = caret.value();",
+      "find": "impl_->edit->cursor = impl_->CaretFromPointer(*hitElement, hit->boundsPixels, impl_->edit->text,\n                                                              input.pointerPixels, viewport, text);",
       "replace": "impl_->edit->cursor = impl_->edit->text.size();",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
@@ -321,19 +321,6 @@
       "expect": "\\[ui\\-default\\-camera\\]"
     },
     {
-      "id": "ui-failure-dropped",
-      "what": "a composition failure not kept in the root's state",
-      "guards": [
-        "UI-3"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "            state.failure = std::move(composed).error();",
-      "replace": "            (void)composed.error();",
-      "target": "gyo_ui_tests",
-      "cases": "ui_world:*",
-      "expect": "\\[ui\\-world\\-failure\\]"
-    },
-    {
       "id": "ui-paste-dropped",
       "what": "the shortcut V pastes nothing",
       "guards": [
@@ -353,8 +340,8 @@
         "ui 4.5"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "index = (index + 1U) % impl_->canvas->focusOrder.size();",
-      "replace": "index = Math::Min(index + 1U, impl_->canvas->focusOrder.size() - 1U);",
+      "find": "            index = (index + stride) % order.size();",
+      "replace": "            index = input.focusPreviousPressed ? (index + stride) % order.size() : Math::Min(index + 1U, order.size() - 1U);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-focus\\-wrap\\]"
@@ -393,8 +380,8 @@
         "UI-4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "if (current.value() != impl_->edit->startValue) {",
-      "replace": "if (false) {",
+      "find": "if (editing == nullptr || FieldValue(*impl_->document, bindings, *editing).value() != impl_->edit->startValue) {",
+      "replace": "if (editing == nullptr) {",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "an edit of a value that changed is not submitted"
@@ -478,6 +465,292 @@
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
       "expect": "\\[ui\\-world\\-accepts\\-input\\]"
+    },
+    {
+      "id": "ui-skip-ends-walk",
+      "what": "an element left out ends the walk: the siblings after it are not drawn",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                continue;",
+      "replace": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                return;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "ui_text_field: a field whose binding is gone"
+    },
+    {
+      "id": "ui-skip-untold",
+      "what": "an element left out is not told",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                continue;",
+      "replace": "                continue;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-no\\-preview\\-fallback\\]"
+    },
+    {
+      "id": "ui-skipped-still-focused",
+      "what": "the focus order comes to an element left out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "if (present(order[index]) != nullptr) {",
+      "replace": "if (true) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-skipped\\-no\\-focus\\]"
+    },
+    {
+      "id": "ui-skipped-edit-kept",
+      "what": "an edit goes on on a field left out for another binding (the edit looks the field up in the document, not in the layout)",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        editing = present(impl_->edit->element);",
+      "replace": "        editing = FindElement(impl_->canvas->children, impl_->edit->element);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field: an edit ends when its field is left out for another binding",
+      "expect": "\\[ui\\-skipped\\-edit\\-ends\\] left out for its colour"
+    },
+    {
+      "id": "ui-skip-negative-size-drawn",
+      "what": "an element of negative size is laid out and drawn, not left out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            if (design.width < 0.0F || design.height < 0.0F) {",
+      "replace": "            if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an element left out takes its children*",
+      "expect": "\\[ui\\-skip\\-negative\\-size\\]"
+    },
+    {
+      "id": "ui-skip-list-item-untold",
+      "what": "an element of a list's template left out is told without its item",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "{element.id, position.index, std::move(reads).error()}",
+      "replace": "{element.id, std::nullopt, std::move(reads).error()}",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an element of a list's template*",
+      "expect": "\\[ui\\-skip\\-list\\-item\\]"
+    },
+    {
+      "id": "ui-update-ignores-layout",
+      "what": "the update takes part with an element the layout left out (a child of an element left out)",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        return laidOut ? FindElement(impl_->canvas->children, id) : nullptr;",
+      "replace": "        return FindElement(impl_->canvas->children, id);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an element left out takes its children*",
+      "expect": "\\[ui\\-skipped\\-child\\-no\\-event\\]"
+    },
+    {
+      "id": "ui-world-skipped-unwritten",
+      "what": "world_ui does not write the elements left out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        state.skipped = std::move(frame.skipped);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_world:*",
+      "expect": "\\[ui\\-world\\-skipped\\]"
+    },
+    {
+      "id": "ui-focus-order-names-anything",
+      "what": "focus_order may name an element that is not interactive, or none at all",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M2"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "            if (std::find(elementState.interactive.begin(), elementState.interactive.end(), id) ==\n                elementState.interactive.end()) {",
+      "replace": "            if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-focus\\-order\\-names\\-interactive\\]"
+    },
+    {
+      "id": "ui-preview-required",
+      "what": "a binding without a preview is refused",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M3"
+      ],
+      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
+      "find": "if (const OptionalValue preview = Reader::Find(object, \"preview\")) {",
+      "replace": "if (const OptionalValue preview = reader.Required(object, \"preview\", path)) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: a binding without a preview*",
+      "expect": "\\[ui\\-preview\\-optional\\]"
+    },
+    {
+      "id": "ui-preview-absent-filled",
+      "what": "an editor's preview fills a binding without a preview with a value instead of leaving its elements out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M3"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);",
+      "replace": "        bindings.emplace(declaration.id, declaration.preview.value_or(UiBindingValue{1.0}));",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: a binding without a preview*",
+      "expect": "\\[ui\\-preview\\-absent\\-skipped\\]"
+    },
+    {
+      "id": "ui-preview-written-dropped",
+      "what": "the writer leaves out a preview that is there (here an enum's)",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M3"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "        if (binding.preview) {\n            writer.Key(\"preview\");",
+      "replace": "        if (binding.preview && binding.type != UiBindingType::Enum) {\n            writer.Key(\"preview\");",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: a binding without a preview*",
+      "expect": "\\[ui\\-preview\\-written\\-when\\-there\\] a preview there is written"
+    },
+    {
+      "id": "ui-rect-required",
+      "what": "an element without a rect is refused",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
+      "find": "if (const OptionalValue rect = Reader::Find(object, \"rect\"))",
+      "replace": "if (const OptionalValue rect = reader.Required(object, \"rect\", path))",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-reader\\-defaults\\]"
+    },
+    {
+      "id": "ui-rect-default-zero",
+      "what": "a rect not written is a point at the parent's corner, not the parent",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/include/engine/ui/UiDocument.hpp",
+      "find": "    Math::Vec2 anchorMax{1.0F, 1.0F};",
+      "replace": "    Math::Vec2 anchorMax{0.0F, 0.0F};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-rect\\-default\\-fills\\]"
+    },
+    {
+      "id": "ui-fill-unwritten-drawn",
+      "what": "a panel whose colour is not written is drawn white",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});",
+      "replace": "        drawList.commands.emplace_back(UiQuadDraw{pixels, reads.color.value_or(UiColor{}), clipPixels});",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-fill\\-unwritten\\-not\\-drawn\\]"
+    },
+    {
+      "id": "ui-text-color-default-black",
+      "what": "a text colour not written is black, not white",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        reads.textColor = color.value().value_or(kUnwrittenColor);\n",
+      "replace": "        reads.textColor = color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F});\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-text\\-color\\-default\\-white\\]"
+    },
+    {
+      "id": "ui-placeholder-default-opaque",
+      "what": "a placeholder colour not written is the text colour unfaded",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "                    color.alpha *= kPlaceholderAlpha;",
+      "replace": "                    color.alpha *= 1.0F;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-placeholder\\-color\\-default\\]"
+    },
+    {
+      "id": "ui-unwritten-written",
+      "what": "the writer writes a colour name not written as an empty name",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    if (name.empty()) return;\n    writer.Key(key);",
+      "replace": "    writer.Key(key);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-unwritten\\-not\\-written\\]"
+    },
+    {
+      "id": "ui-image-tint-default-black",
+      "what": "an image whose tint is not written is drawn black (its tint is not the identity)",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "color.value().value_or(kUnwrittenColor) : color.value();",
+      "replace": "color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}) : color.value();",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-image\\-tint\\-default\\-white\\]"
+    },
+    {
+      "id": "ui-color-name-empty-accepted",
+      "what": "a colour name written empty reads as not written",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
+      "find": "        if (!Failed() && name.empty()) Fail(UiFailureCode::MissingReference,",
+      "replace": "        if (false) Fail(UiFailureCode::MissingReference,",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-color\\-name\\-empty\\-refused\\]"
+    },
+    {
+      "id": "ui-state-color-no-fallback",
+      "what": "a focused background not written is not drawn, though written and read again it is the normal one",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "    const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;",
+      "replace": "    const std::string_view whenFocused = colors.focused;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a background state left empty*",
+      "expect": "\\[ui\\-state\\-color\\-falls\\-back\\]"
+    },
+    {
+      "id": "ui-focus-from-unlisted-skips-first",
+      "what": "from an element the focus order does not list, the next one skips the first (counted from index 0)",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M2"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "                            : input.focusPreviousPressed ? 0U\n                                                         : order.size() - 1U;",
+      "replace": "                            : 0U;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: from an element the focus order does not list*",
+      "expect": "\\[ui\\-focus\\-from\\-unlisted\\]"
     },
     {
       "id": "ui-text-in-summary",

@@ -67,6 +67,7 @@ PassWrites WritesOf(const RenderPass& pass) noexcept {
                           [](const Pass3D& p) { return PassWrites{true, p.target, p.depth}; },
                           [](const PassFullscreen& p) { return PassWrites{true, p.target, std::nullopt}; },
                           [](const PassDepth& p) { return PassWrites{false, std::nullopt, p.target}; },
+                          [](const PassResolve& p) { return PassWrites{true, p.target, std::nullopt}; },
                       },
                       pass);
 }
@@ -82,6 +83,7 @@ const char* PassKindName(const RenderPass& pass) noexcept {
                           [](const Pass3D&) { return "Pass3D"; },
                           [](const PassFullscreen&) { return "PassFullscreen"; },
                           [](const PassDepth&) { return "PassDepth"; },
+                          [](const PassResolve&) { return "PassResolve"; },
                       },
                       pass);
 }
@@ -102,6 +104,7 @@ std::vector<TextureId> ReadsOf(const RenderPass& pass) {
                    [&](const PassFullscreen& p) { reads = p.inputs; },
                    // A depth-only pass's draws have no texture.
                    [](const PassDepth&) {},
+                   [&](const PassResolve& p) { reads.push_back(p.source); },
                },
                pass);
     return reads;
@@ -149,6 +152,50 @@ std::optional<std::size_t> FirstDepthOfAnotherSize(const RenderCommands& command
         const std::optional<TargetSize> depth = textures.SizeOf(*pass->depth);
         const std::optional<TargetSize> colour = pass->target ? textures.SizeOf(*pass->target) : textures.MainSize();
         if (depth && colour && depth != colour) return i;
+    }
+    return std::nullopt;
+}
+
+namespace {
+
+// A live render target's samples; 1 for the main target (nullopt) and for what is not a live target.
+std::uint32_t SamplesOf(const RenderTextures& textures, const std::optional<TextureId>& target) noexcept {
+    if (!target) return 1;
+    const RenderTargetDesc* desc = textures.FindTarget(*target);
+    return desc != nullptr ? desc->samples : 1;
+}
+
+} // namespace
+
+std::optional<std::size_t> FirstMultisampledRead(const RenderCommands& commands, const RenderTextures& textures) {
+    for (std::size_t i = 0; i < commands.passes.size(); ++i) {
+        if (std::holds_alternative<PassResolve>(commands.passes[i])) continue;
+        for (const TextureId read : ReadsOf(commands.passes[i])) {
+            if (SamplesOf(textures, read) > 1) return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> FirstMismatchedResolve(const RenderCommands& commands, const RenderTextures& textures) {
+    for (std::size_t i = 0; i < commands.passes.size(); ++i) {
+        const auto* pass = std::get_if<PassResolve>(&commands.passes[i]);
+        if (pass == nullptr) continue;
+        const RenderTargetDesc* source = textures.FindTarget(pass->source);
+        const RenderTargetDesc* target = textures.FindTarget(pass->target);
+        if (source == nullptr || target == nullptr || source->samples == 1 || target->samples != 1 || source->format != target->format) return i;
+        const std::optional<TargetSize> from = textures.SizeOf(pass->source);
+        const std::optional<TargetSize> to = textures.SizeOf(pass->target);
+        if (from && to && from != to) return i;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::size_t> FirstDepthOfOtherSamples(const RenderCommands& commands, const RenderTextures& textures) {
+    for (std::size_t i = 0; i < commands.passes.size(); ++i) {
+        const auto* pass = std::get_if<Pass3D>(&commands.passes[i]);
+        if (pass == nullptr || !pass->depth) continue;
+        if (SamplesOf(textures, pass->depth) != SamplesOf(textures, pass->target)) return i;
     }
     return std::nullopt;
 }
@@ -235,6 +282,8 @@ TextureId RenderTextures::CreateTarget(const RenderTargetDesc desc) {
         GYO_ASSERT(desc.layers >= 1 && desc.layers <= kMaxTargetLayers && "an array target of no layers or more than kMaxTargetLayers");
         GYO_ASSERT(desc.format == RenderTargetFormat::Depth && "an array target of a format other than Depth");
     }
+    GYO_ASSERT((desc.samples == 1 || desc.samples == 2 || desc.samples == 4 || desc.samples == 8) && "a target of samples other than 1, 2, 4 or 8");
+    GYO_ASSERT((desc.samples == 1 || desc.shape == TargetShape::Plane) && "a multisampled array target");
     GYO_ASSERT(next_ != 0 && "every texture id has been given");
     const TextureId id{next_++};
     live_.emplace_back(id.value, desc);

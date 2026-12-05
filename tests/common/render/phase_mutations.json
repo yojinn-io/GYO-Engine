@@ -221,8 +221,8 @@
         "render RD-11"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "t.isDepth ? kDepthTargetUsage : kTargetUsage",
-      "replace": "kTargetUsage",
+      "find": "t.isDepth ? (multisampled ? SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : kDepthTargetUsage)",
+      "replace": "t.isDepth ? (multisampled ? SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : kTargetUsage)",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu phases: a depth-only*",
       "expect": "\\[gd\\-made\\]|For\\ depth\\ textures:\\ usage\\ cannot\\ contain"
@@ -533,8 +533,8 @@
         "render RD-12"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "            if (t.size != on.size) {",
-      "replace": "            if (false) {",
+      "find": "            if (t.size != on.size || t.samples != on.samples) {",
+      "replace": "            if (t.samples != on.samples) {",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu phases: a 3D pass on the main target*",
       "expect": "\\[gd\\-depth\\-size\\-skipped\\]"

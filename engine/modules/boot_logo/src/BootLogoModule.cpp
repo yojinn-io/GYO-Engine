@@ -79,36 +79,22 @@ SystemResult QueueBootLogo(Kernel::Res<WorldTime::RealTime> time, Kernel::Res<Bo
         }
         return {};
     }
-    const Image::ImageData& picture = *state.Picture();
-    if (!draw.Read().texture) {
-        draw->texture = textures->Create(Render::TextureDesc{picture.Width(), picture.Height(), Render::TextureFilter::Linear},
-                                         std::vector<std::uint8_t>(picture.Pixels().begin(), picture.Pixels().end()));
+    // No picture (the author's could not be read): the background alone.
+    const Image::ImageData* picture = state.Picture().get();
+    if (picture != nullptr && !draw.Read().texture) {
+        draw->texture = textures->Create(Render::TextureDesc{picture->Width(), picture->Height(), Render::TextureFilter::Linear},
+                                         std::vector<std::uint8_t>(picture->Pixels().begin(), picture->Pixels().end()));
     }
     const std::optional<Detail::TargetPixels>& pixels = target->pixels;
-    const std::optional<Math::Rect> rect =
-        pixels ? Detail::PictureRect(pixels->width, pixels->height, picture.Width(), picture.Height(), kHeightOfShortSide) : std::nullopt;
-    commands->passes.push_back(Detail::LogoPass(state.Background(), opacity, pixels, *draw.Read().texture, rect));
+    std::optional<Detail::PicturePlace> place;
+    if (picture != nullptr && pixels) {
+        if (const auto rect = Detail::PictureRect(pixels->width, pixels->height, picture->Width(), picture->Height(), kHeightOfShortSide)) {
+            place = Detail::PicturePlace{*draw.Read().texture, *rect};
+        }
+    }
+    commands->passes.push_back(Detail::LogoPass(state.Background(), opacity, pixels, place));
     return {};
 }
-
-// Why the picture is not there; its code is what Configure reports.
-enum class PictureFailureCode : std::uint8_t {
-    // BL-E1: the author's path is not a relative content path, or the product gives no content root.
-    BadPath = 1,
-    // BL-E2: the file cannot be read.
-    Unreadable,
-    // BL-E3: not a PNG the image Module decodes.
-    NotPng,
-};
-[[nodiscard]] constexpr const char* ToString(const PictureFailureCode code) noexcept {
-    switch (code) {
-    case PictureFailureCode::BadPath: return "BL-E1";
-    case PictureFailureCode::Unreadable: return "BL-E2";
-    case PictureFailureCode::NotPng: return "BL-E3";
-    }
-    return "Unknown";
-}
-using PictureFailure = Base::Error<PictureFailureCode>;
 
 constexpr std::string_view kEngineLogoName = "gyo_boot_logo.png";
 
@@ -123,9 +109,16 @@ Base::Result<Image::ImageData, PictureFailure> Decode(const std::span<const std:
     return std::move(*image);
 }
 
-// The engine's logo, or the author's PNG under the content root.
-Base::Result<Image::ImageData, PictureFailure> ReadPicture(const Orchestration::ProductSetup& setup, const BootLogoOptions& options) {
-    if (options.image.empty()) return Decode(Detail::EngineLogoPng(), kEngineLogoName, "the engine's boot logo");
+// The engine's logo, inside the program: it decodes (when it does not, the program is wrong, not the author's picture).
+Image::ImageData EngineLogo() {
+    auto image = Decode(Detail::EngineLogoPng(), kEngineLogoName, "the engine's boot logo");
+    GYO_ASSERT(image && "the engine's boot logo, built into the program, decodes");
+    return std::move(*image);
+}
+
+// The author's PNG under the content root.
+Base::Result<Image::ImageData, PictureFailure> ReadAuthorPicture(const Orchestration::ProductSetup& setup,
+                                                                 const BootLogoOptions& options) {
     const std::string what = "BootLogoOptions::image '" + options.image + "'";
     const auto* assets = setup.Options<WorldAsset::AssetOptions>();
     if (assets == nullptr || assets->contentRoot.empty()) {
@@ -160,15 +153,20 @@ void BootLogoModule::Configure(Orchestration::ProductSetup& setup) {
     const BootLogoOptions* given = setup.Options<BootLogoOptions>();
     const BootLogoOptions options = given != nullptr ? *given : BootLogoOptions{};
     std::shared_ptr<const Image::ImageData> picture;
-    if (options.enabled) {
-        auto read = ReadPicture(setup, options);
-        if (!read) {
-            setup.Report(ToString(read.error().code), read.error().message);
-            return;
+    std::optional<PictureFailure> failure;
+    if (options.enabled && options.image.empty()) {
+        picture = std::make_shared<const Image::ImageData>(EngineLogo());
+    } else if (options.enabled) {
+        auto read = ReadAuthorPicture(setup, options);
+        if (read) {
+            picture = std::make_shared<const Image::ImageData>(std::move(*read));
+        } else {
+            failure.emplace(std::move(read).error());
         }
-        picture = std::make_shared<const Image::ImageData>(std::move(*read));
     }
-    setup.Buffer().Create<Detail::BootLogoState>(std::move(picture), options.background, options.seconds, setup.Generation());
+    setup.Buffer().Create<BootLogoPicture>(std::move(failure));
+    setup.Buffer().Create<Detail::BootLogoState>(options.enabled, std::move(picture), options.background, options.seconds,
+                                                 setup.Generation());
 }
 
 void BootLogoModule::Build(Orchestration::WorldSetup& setup) {

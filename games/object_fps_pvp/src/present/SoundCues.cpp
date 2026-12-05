@@ -138,7 +138,9 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
         EventSound sound;
         sound.clip = data::String(data::Member(entry, "sound_asset_id"), "sound_asset_id");
         if (sound.clip.empty()) throw std::runtime_error("an event names its clip");
-        sound.syncSeconds = Bounded(data::Member(entry, "sync_seconds"), 0, std::numeric_limits<float>::max(), "the sync is not negative");
+        if (data::HasMember(entry, "sync_seconds")) {
+            sound.syncSeconds = Bounded(data::Member(entry, "sync_seconds"), 0, std::numeric_limits<float>::max(), "the sync is not negative");
+        }
         sound.gain = Bounded(data::Member(entry, "gain"), 0, 4, "gains are in [0, 4]");
         sound.group = GroupNamed(entry, settings);
         return sound;
@@ -146,6 +148,21 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
         error = std::string("event sounds: ") + failure.what();
         return std::nullopt;
     }
+}
+
+std::uint32_t ClipFrameAt(const EventSound& sound, const double secondsSinceEvent, const std::uint32_t framesPerSecond) noexcept {
+    const double frames = std::round((static_cast<double>(sound.syncSeconds) + secondsSinceEvent) * framesPerSecond);
+    if (!(frames > 0.0)) return 0;
+    return frames >= static_cast<double>(std::numeric_limits<std::uint32_t>::max()) ? std::numeric_limits<std::uint32_t>::max()
+                                                                                     : static_cast<std::uint32_t>(frames);
+}
+
+std::optional<SoundStart> StartOf(const EventSound& sound, const double secondsSinceEvent, const double lookaheadSeconds,
+                                  const std::uint32_t framesPerSecond) noexcept {
+    const double untilStart = -static_cast<double>(sound.syncSeconds) - secondsSinceEvent;
+    if (untilStart > lookaheadSeconds) return std::nullopt;
+    if (untilStart > 0.0) return SoundStart{untilStart, 0};
+    return SoundStart{0.0, ClipFrameAt(sound, secondsSinceEvent, framesPerSecond)};
 }
 
 std::vector<std::string> LeftOut(const SoundSettings& settings) {

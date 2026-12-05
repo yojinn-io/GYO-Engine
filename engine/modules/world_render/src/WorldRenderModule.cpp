@@ -92,6 +92,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::MeshMaterial3d>({.name = "MeshMaterial3d"});
     r.Component<Render::ParticleEmitter>({.name = "ParticleEmitter"});
     r.Component<Render::Trail>({.name = "Trail"});
+    r.Component<Render::EffectMaterial3d>({.name = "EffectMaterial3d"});
     r.Component<Render::SkinPose>({.name = "SkinPose"});
     r.Component<Render::Camera3dDepth>({.name = "Camera3dDepth"});
     r.Component<Render::RenderLayers>({.name = "RenderLayers"});
@@ -104,6 +105,11 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::Hdr>({.name = "Hdr"});
     r.Component<Render::Tonemapping>({.name = "Tonemapping"});
     r.Component<Render::Exposure>({.name = "Exposure"});
+    r.Component<Render::Msaa>({.name = "Msaa"});
+    r.Component<Render::Fxaa>({.name = "Fxaa"});
+    r.Component<Render::Bloom>({.name = "Bloom"});
+    r.Component<Render::DistanceFog>({.name = "DistanceFog"});
+    r.Component<Render::ColorGrading>({.name = "ColorGrading"});
     r.Component<Render::DirectionalLight>({.name = "DirectionalLight"});
     r.Component<Render::PointLight>({.name = "PointLight"});
     r.Component<Render::SpotLight>({.name = "SpotLight"});

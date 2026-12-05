@@ -89,7 +89,11 @@ struct SoundSettings final {
 
 // The sound one animation event plays, from a weapon's event sounds
 // (viewmodel.event_sounds.json, version 2): its clip (an asset id of type
-// sound), how much earlier than the event it starts, its gain and its group.
+// sound), its sync point (where in the clip the event is heard; 0 when none is
+// written: the clip's start), its gain and its group. Its sync point is heard
+// at its event: it starts that much before the event (StartOf), and a play
+// that starts later (a shot's, at its shot; a reload's seen after that time)
+// starts that far into its clip (ClipFrameAt).
 struct EventSound final {
     std::string clip;
     float syncSeconds{};
@@ -99,10 +103,29 @@ struct EventSound final {
 };
 // The sound of the event named in the event sounds' text; nullopt with error
 // when the text is not version 2, has no such event, its clip is empty, its
-// gain is not in [0, 4] or its sync negative, or it names a group the settings
-// do not have.
+// gain is not in [0, 4], its sync (optional) is negative, or it names a group
+// the settings do not have.
 [[nodiscard]] std::optional<EventSound> ParseEventSound(const std::string& text, std::string_view event,
                                                        const SoundSettings& settings, std::string& error);
+// The frame of a sound's clip heard secondsSinceEvent after its event (its
+// sync point at the event), at framesPerSecond (the nearest frame): where a
+// play that starts then begins. Before the clip's start (or not a number): 0;
+// past the largest frame: the largest.
+[[nodiscard]] std::uint32_t ClipFrameAt(const EventSound& sound, double secondsSinceEvent, std::uint32_t framesPerSecond) noexcept;
+// A play of an event's sound, as it is sent: delaySeconds from now, from
+// clipFrame of its clip.
+struct SoundStart final {
+    double delaySeconds{};
+    std::uint32_t clipFrame{};
+    friend bool operator==(const SoundStart&, const SoundStart&) = default;
+};
+// The play of an event's sound seen secondsSinceEvent after its event
+// (negative: before it), whose start (its sync before the event) is ahead by at
+// most lookaheadSeconds (the time until it is seen again): sent that much later
+// from its clip's start; one whose start has passed is sent now, that far into
+// its clip (ClipFrameAt). Further ahead: nullopt (not yet).
+[[nodiscard]] std::optional<SoundStart> StartOf(const EventSound& sound, double secondsSinceEvent, double lookaheadSeconds,
+                                                std::uint32_t framesPerSecond) noexcept;
 [[nodiscard]] const char* SoundCueName(SoundCue cue) noexcept;
 
 struct StereoGains final {
@@ -173,8 +196,7 @@ private:
 // A player's change of weapons as its picture shows it, while it holds a
 // weapon: the tick the change began and whether one is under way (putting the
 // weapon in hand away), and the tick the weapon in hand is ready (set when one
-// is taken out; a new life sets it back to 0, and a weapon picked up into an
-// empty hand leaves it).
+// is taken out; a new life sets it back to 0).
 struct WeaponChangeTicks final {
     std::uint64_t since = 0;
     bool changing = false;

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of boot_logo (docs/architecture/target/v2/boot-logo.zh-Hant.md, BL-1 to BL-6, revision 2, the 30 s longest wait; v8-arch-gyo2-boot-logo). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: BL-6 (the engine's picture inside the program: every default-picture test fails at build time without it); the target size read from the source in the extract schedule (every extracting test fails without a size, [bl-height]); the background alone before a size is known (the view's unit square: no wrong decision a mutant names that bl-default tests do not). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/boot_logo/boot_logo_mutations.json. Not added (revision 2): a mutant that lets a replaced World show the logo again (Join's Off check): the picture is dropped when the logo is done, so the mutant changes nothing a test can see (equivalent); [bl-once] stays as the test.",
+ "description": "Declared mutants of boot_logo (docs/architecture/target/v2/boot-logo.zh-Hant.md, BL-1 to BL-6, revision 2, the 30 s longest wait; v8-arch-gyo2-boot-logo). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: BL-6 (the engine's picture inside the program: every default-picture test fails at build time without it); the target size read from the source in the extract schedule (every extracting test fails without a size, [bl-height]); the background alone before a size is known (the view's unit square: no wrong decision a mutant names that bl-default tests do not). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/boot_logo/boot_logo_mutations.json. Revision 3 (v8-arch-gyo2-boot-logo-unreadable, BL-5 rewritten: an author's picture that cannot be read is told, not a startup error): bl-once-again is added; before it, Join's Off check had no mutant because the dropped picture also stopped a second showing (equivalent), and now that the logo shows without a picture it no longer does.",
  "mutants": [
   {
    "id": "bl-default-off",
@@ -101,8 +101,8 @@
     "boot-logo BL-1"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "    if (options.image.empty()) return Decode(",
-   "replace": "    if (true) return Decode(",
+   "find": "    if (options.enabled && options.image.empty()) {",
+   "replace": "    if (options.enabled) {",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: the author's picture*",
    "expect": "\\[bl-author-picture\\]"
@@ -312,11 +312,77 @@
     "boot-logo BL-4"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "setup.Buffer().Create<Detail::BootLogoState>(std::move(picture), options.background, options.seconds, setup.Generation());",
-   "replace": "setup.Buffer().Create<Detail::BootLogoState>(std::move(picture), options.background, options.seconds, setup.Generation()).Join();",
+   "find": "options.seconds,\n                                                 setup.Generation());",
+   "replace": "options.seconds,\n                                                 setup.Generation()).Join();",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: carried but in no World*",
    "expect": "\\[bl-unused-off\\]"
+  },
+  {
+   "id": "bl-unreadable-stops",
+   "what": "BL-5: an author's picture that cannot be read stops the Product (a startup error, as before revision 3)",
+   "guards": [
+    "boot-logo BL-5"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "find": "            failure.emplace(std::move(read).error());\n",
+   "replace": "            setup.Report(ToString(read.error().code), read.error().message);\n            return;\n",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: an author's picture that cannot be read*",
+   "expect": "\\[bl-unreadable-starts\\]"
+  },
+  {
+   "id": "bl-unreadable-untold",
+   "what": "BL-5: an author's picture that cannot be read is not told (BootLogoPicture has no failure)",
+   "guards": [
+    "boot-logo BL-5"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "find": "            failure.emplace(std::move(read).error());\n",
+   "replace": "",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: an author's picture that cannot be read*",
+   "expect": "\\[bl-e2\\]"
+  },
+  {
+   "id": "bl-unreadable-engine-picture",
+   "what": "BL-5: the engine's logo is drawn in place of the author's picture that cannot be read",
+   "guards": [
+    "boot-logo BL-5"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "find": "            failure.emplace(std::move(read).error());\n",
+   "replace": "            failure.emplace(std::move(read).error());\n            picture = std::make_shared<const Image::ImageData>(EngineLogo());\n",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: without the author's picture*",
+   "expect": "\\[bl-unreadable-no-engine-picture\\]"
+  },
+  {
+   "id": "bl-unreadable-off",
+   "what": "BL-5: without the author's picture the logo is off (no background, the gate not held, the game starts at once)",
+   "guards": [
+    "boot-logo BL-5",
+    "boot-logo BL-4"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
+   "find": "    if (phase_ != Phase::Off || !on_) return;",
+   "replace": "    if (phase_ != Phase::Off || picture_ == nullptr) return;",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: without the author's picture*",
+   "expect": "\\[bl-unreadable-background\\]"
+  },
+  {
+   "id": "bl-once-again",
+   "what": "BL-4: a World put in place of the one that drew the logo shows it again (Join's Off check)",
+   "guards": [
+    "boot-logo BL-4"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
+   "find": "    if (phase_ != Phase::Off || !on_) return;",
+   "replace": "    if (!on_) return;",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: it shows once per Product*",
+   "expect": "\\[bl-once\\]"
   }
  ]
 }

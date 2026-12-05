@@ -7,7 +7,7 @@
 //
 // - ExtractEffects, in render_world's extract schedule: this frame's ExtractedEffects from the source World's
 //   ParticleEmitters and Trails that have a GlobalTransform: each one's values, world (a trail: its position), layers and
-//   material (its entity's MeshMaterial3d, else the built-in unlit one with straight alpha), as this frame draws it; a
+//   material (its entity's EffectMaterial3d, else the built-in unlit one with straight alpha), as this frame draws it; a
 //   material without a vertex stage of its own takes the Engine's (ShaderAbi.hpp's particle vertex shader for the
 //   emitter's facing, the trail vertex shader). A material that cannot be drawn this frame (not loaded yet, refused)
 //   leaves the effect extracted and simulated, not drawn; what the materials got wrong goes to
@@ -53,7 +53,7 @@ struct EffectRenderOptions final {
 
 // An effect's material as this frame draws it: the material with the vertex stage it is drawn with (nullopt: not
 // drawable this frame), and its state.
-struct EffectMaterial final {
+struct ExtractedEffectMaterial final {
     std::optional<Render::ExtractedMaterial> extracted;
     Render::BlendMode blend = Render::BlendMode::Alpha;
     bool depthTest = true;
@@ -68,7 +68,7 @@ struct ExtractedEmitter final {
     // Its GlobalTransform.
     Math::Matrix4 world{};
     std::uint32_t layers = 1;
-    EffectMaterial material;
+    ExtractedEffectMaterial material;
 };
 
 // One source trail as this frame draws it.
@@ -78,7 +78,7 @@ struct ExtractedTrail final {
     // Its GlobalTransform's position.
     Math::Vec3 position{};
     std::uint32_t layers = 1;
-    EffectMaterial material;
+    ExtractedEffectMaterial material;
 };
 
 // effect_render's Resource in the render World: this frame's emitters and trails, each in source entity order, and the

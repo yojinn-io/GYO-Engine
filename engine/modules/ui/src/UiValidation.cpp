@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -215,10 +216,13 @@ struct ValidationContext final {
     return Invalid("unknown text source kind", path);
 }
 
+// A colour source not written is valid (its default, or not drawn).
 [[nodiscard]] UiResult<void> ValidateColorSource(
-    const UiColorSource& source,
+    const std::optional<UiColorSource>& written,
     const ValidationContext& context,
     const std::string& path) {
+    if (!written) return {};
+    const UiColorSource& source = *written;
     if (source.kind == UiColorSourceKind::Color) {
         if (!context.colors.contains(source.color)) {
             return Invalid("unknown color '" + source.color + "'", path, UiFailureCode::MissingReference);
@@ -246,11 +250,12 @@ struct ValidationContext final {
     return ValidateColorSource(style.color, context, path + "/text_color");
 }
 
+// An empty name is a colour not written; a name written must be in the document's colors.
 [[nodiscard]] UiResult<void> ValidateNamedColor(
     std::string_view color,
     const ValidationContext& context,
     const std::string& path) {
-    if (!context.colors.contains(color)) {
+    if (!color.empty() && !context.colors.contains(color)) {
         return Invalid("unknown color '" + std::string(color) + "'", path, UiFailureCode::MissingReference);
     }
     return {};
@@ -418,10 +423,8 @@ struct CanvasElementState final {
                 validation = ValidateNamedColor(color, context, elementPath + "/" + std::string(name));
                 if (!validation) return validation;
             }
-            if (!element.placeholder.empty() || !element.placeholderColor.empty()) {
-                validation = ValidateNamedColor(element.placeholderColor, context, elementPath + "/placeholder_color");
-                if (!validation) return validation;
-            }
+            validation = ValidateNamedColor(element.placeholderColor, context, elementPath + "/placeholder_color");
+            if (!validation) return validation;
             state.interactive.push_back(element.id);
             break;
         }
@@ -525,7 +528,7 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         if (!declarationIds.emplace(binding.id).second) {
             return Invalid("action and binding ids must be globally unique", path + "/id");
         }
-        if (!MatchesBinding(binding.preview, binding.type)) {
+        if (binding.preview && !MatchesBinding(*binding.preview, binding.type)) {
             return Invalid("preview does not match the declared binding type", path + "/preview", UiFailureCode::BindingTypeMismatch);
         }
         if (binding.type == UiBindingType::Enum) {
@@ -538,7 +541,7 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
                     return Invalid("enum values must be non-empty and unique", path + "/values");
                 }
             }
-            if (!values.contains(std::get<std::string>(binding.preview))) {
+            if (binding.preview && !values.contains(std::get<std::string>(*binding.preview))) {
                 return Invalid("enum preview must be one of values", path + "/preview");
             }
         }
@@ -546,16 +549,18 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
             if (binding.itemFields.empty()) {
                 return Invalid("list item_fields cannot be empty", path + "/item_fields");
             }
-            const UiList& list = std::get<UiList>(binding.preview);
-            for (std::size_t itemIndex = 0; itemIndex < list.items.size(); ++itemIndex) {
-                const UiListItem& item = list.items[itemIndex];
-                if (item.fields.size() != binding.itemFields.size()) {
-                    return Invalid("list preview item fields must exactly match item_fields", path + "/preview/" + std::to_string(itemIndex));
-                }
-                for (const auto& [name, type] : binding.itemFields) {
-                    const auto field = item.fields.find(name);
-                    if (field == item.fields.end() || !MatchesScalar(field->second, type)) {
-                        return Invalid("list preview field has the wrong type", path + "/preview/" + std::to_string(itemIndex) + "/" + name, UiFailureCode::BindingTypeMismatch);
+            if (binding.preview) {
+                const UiList& list = std::get<UiList>(*binding.preview);
+                for (std::size_t itemIndex = 0; itemIndex < list.items.size(); ++itemIndex) {
+                    const UiListItem& item = list.items[itemIndex];
+                    if (item.fields.size() != binding.itemFields.size()) {
+                        return Invalid("list preview item fields must exactly match item_fields", path + "/preview/" + std::to_string(itemIndex));
+                    }
+                    for (const auto& [name, type] : binding.itemFields) {
+                        const auto field = item.fields.find(name);
+                        if (field == item.fields.end() || !MatchesScalar(field->second, type)) {
+                            return Invalid("list preview field has the wrong type", path + "/preview/" + std::to_string(itemIndex) + "/" + name, UiFailureCode::BindingTypeMismatch);
+                        }
                     }
                 }
             }
@@ -587,18 +592,16 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
             canvas.children, context, elementState, nullptr, false, path + "/children");
         if (!elements) return elements;
 
+        // The elements it does not list are passed by the keyboard's navigation (the pointer still focuses them).
         std::unordered_set<std::string_view> focusIds;
         for (const std::string& id : canvas.focusOrder) {
             if (!focusIds.emplace(id).second) {
                 return Invalid("focus_order cannot contain duplicates", path + "/focus_order");
             }
-        }
-        if (focusIds.size() != elementState.interactive.size()) {
-            return Invalid("focus_order must contain every interactive element exactly once", path + "/focus_order");
-        }
-        for (const std::string& id : elementState.interactive) {
-            if (!focusIds.contains(id)) {
-                return Invalid("focus_order is missing interactive element '" + id + "'", path + "/focus_order");
+            if (std::find(elementState.interactive.begin(), elementState.interactive.end(), id) ==
+                elementState.interactive.end()) {
+                return Invalid("focus_order names '" + id + "', which is not an interactive element",
+                               path + "/focus_order");
             }
         }
         if (canvas.defaultFocus && !focusIds.contains(*canvas.defaultFocus)) {

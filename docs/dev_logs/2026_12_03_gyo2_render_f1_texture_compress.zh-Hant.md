@@ -49,6 +49,7 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
 - L1（審查的修正之後，head `8115ec0b8`，run 47370075178）：linux-x64、windows-x64 過；macos-arm64 第一次被取消（不是測試失敗），`gh run rerun --failed` 重跑後過。
 - 跟上 gyo2（2026-12-05，使用者「叫各卡 merge gyo2 解衝突」）：一般 merge `5c79da6cc`，merge commit `350ffc71a`。衝突 7 個檔，都是機械性的，兩邊都留：`RenderTextures.hpp`（gyo2 拿掉 `Hash.hpp` 改用 `kInSummary`，F1 加 image 的 include）、`Pipeline2d.hpp`、sdl_gpu 測試的 `CMakeLists.txt`、`ShaderTool.cpp` 的檔頭註解（E0 的說明＋契約 version 2 的 `--keep`）、`RenderTests.cpp` 的 include、渲染管線宣告的批次表、render 頁的更新行。RD 編號沒有撞號（E 段用 RD-25、RD-26）。本機 46 個相關 ctest 過；L1 run 47504497027 三平台過。
 - `render_mutations.json` 的 `gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told` 在 gyo2 `5c79da6cc` 上就對不上，不是本批造成的；沒有改。
+- 第二次跟上 gyo2（2026-12-05，主會話通知 #420 渲染 D1＋D2、#446 渲染 E2 合進 gyo2 後又衝突）：一般 merge `d42c9b0ef`。衝突 3 個檔，都是兩邊各加：`GPUDevice.cpp` 的 `MakeTexture`（D2 加 sample 數、F1 加層數，兩個參數都留，建圖的呼叫帶 `SDL_GPU_SAMPLECOUNT_1` 與 `desc.levels`）、sdl_gpu 測試的 `CMakeLists.txt`（D 段的 `AntiAliasTests`、`PostProcessTests` 與 F1 的 `TextureCompressTests` 都列，gpu 標籤的清單兩邊的測試都留）、render 頁（更新行把 F1 插在 E0 之後；第 3 節「格式」取 F1、「render target」取 D2 的 sample 數；DI 清單 D 段的 RD-22～RD-24 之後接 F1 的）。**DI 撞號**：D1 已用 RD-24（霧，暫定號），F1 的「壓縮與 mip 的貼圖」改取下一個空號 RD-27（暫定號；render 頁、F 段小宣告第 1.11 節第 6 點、`texture_mutations.json` 的 `guards`、`RenderTests.cpp` 的註解）。本頁上面寫的 RD-24 是當時的號，不改寫。gyo2 上另有 C 段預留的 RD-22（環境）、RD-23（prepass 與 SSAO）和 D 段的 RD-22（MSAA）、RD-23（bloom）同號，不是本批的事，轉主會話。各目錄的突變 find 在 merge 後都還對得上一次（上面 5 個除外）。
 
 ## 合併前審查（2026-12-05）
 

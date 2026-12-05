@@ -110,8 +110,7 @@ struct CharacterRig final {
 // part's permille (head, body, leg) not a whole number from 0 to 2^32 - 1, its default_weapon not a path inside the
 // content; the animation set not read
 // (sim::ParseAnimationSet), a role it does not know, a role but shoot and reload missing; a weapon's table giving a
-// role it does not know or one the character keeps (walk, jog, the jumps, death, the crouch), a weapon without a shoot
-// clip in its set or the character's, one with a magazine without a reload clip; a library the catalog does not name,
+// role it does not know or one the character keeps (walk, jog, the jumps, death, the crouch); a library the catalog does not name,
 // a clip or node the files name that the models do not have, a retarget refused).
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
                                                            std::string& error);

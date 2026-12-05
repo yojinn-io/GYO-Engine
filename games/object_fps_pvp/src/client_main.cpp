@@ -41,6 +41,7 @@
 #include "engine/os/Files.hpp"
 #include "engine/os/Machine.hpp"
 #include "engine/os/SocketAddress.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/os/Process.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/threads/WorkerPool.hpp"
@@ -57,6 +58,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -78,6 +80,7 @@ namespace WT = GYO::Engine::WorldTime;
 namespace I = GYO::Engine::Input;
 namespace PC = object_fps_pvp::client;
 namespace PW = object_fps_pvp::world;
+namespace PO = GYO::Engine::PerformanceOverlay;
 
 void Log(const GYO::Engine::Base::LogLevel level, const std::string& text) { GYO::Engine::Base::Log(level, GYO_GAME_ID, text); }
 
@@ -164,7 +167,7 @@ std::string HitAt(WatchedRoots& roots, WatchedBindings& bindings, const std::opt
         if (!layout) return;
         const GYO::Engine::Math::Vec2 point{cursor->x * state.scaleFactor - state.viewportPosition.x,
                                             cursor->y * state.scaleFactor - state.viewportPosition.y};
-        const auto* element = GYO::Engine::Ui::HitTestUiLayout(*layout, point, true);
+        const auto* element = GYO::Engine::Ui::HitTestUiLayout(layout->elements, point, true);
         if (element == nullptr) return;
         hits += (hits.empty() ? "" : ", ") + std::string("'") + element->id + "' of canvas '" + root.canvas + "'";
     });
@@ -431,6 +434,35 @@ int CheckDrawing(O::Product& product, const std::int64_t frames, const O::Runner
     return 0;
 }
 
+// A duration in milliseconds with two decimals, for the overlay's lines.
+std::string OverlayMilliseconds(const GYO::Engine::Time::Duration duration) {
+    const double ms = std::chrono::duration<double, std::milli>(duration).count();
+    char text[32];
+    std::snprintf(text, sizeof text, "%.2f ms", ms);
+    return text;
+}
+
+// The performance overlay's lines from sdl_gpu's status and the window: the GPU and its driver, the window's pixels and
+// the swapchain's present mode, the CPU time the last frame's passes took to record, and when the GPU was seen done
+// with a frame (an upper bound by the device's looks, not the GPU's time: SDLGPUStatus::LastFrameSeenDone).
+std::vector<std::string> OverlayLines(const GYO::Plugins::SDLGPU::SDLGPUStatus& gpu, const W::WindowState* window) {
+    std::vector<std::string> lines;
+    const std::string& device = gpu.DeviceName();
+    lines.push_back("GPU " + (device.empty() ? std::string("?") : device) + " (" + gpu.DriverName() + ")");
+    std::string present = std::string("present ") + GYO::Plugins::SDLGPU::ToString(gpu.ActivePresentMode());
+    if (window != nullptr && window->known) {
+        present = std::to_string(window->physicalSize.x) + "x" + std::to_string(window->physicalSize.y) + "  " + present;
+    }
+    lines.push_back(std::move(present));
+    if (const auto timing = gpu.LastFrameTiming()) {
+        GYO::Engine::Time::Duration cpu{0};
+        for (const auto& pass : timing->passes) cpu += pass.cpu;
+        lines.push_back("record " + OverlayMilliseconds(cpu) + " (" + std::to_string(timing->passes.size()) + " passes)");
+    }
+    if (const auto done = gpu.LastFrameSeenDone()) lines.push_back("GPU seen done <= " + OverlayMilliseconds(done->within));
+    return lines;
+}
+
 // The Client's Product from its first screen, until its window closes.
 int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_ptr<PC::ClientContent> content, const std::string& contentRoot,
                WA::WorkerPoolExecutor& executor, WA::WorkerPoolExecutor& compute, const bool verbose) {
@@ -443,6 +475,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     net.role = N::NetRole::Client;
     net.session = start.config.net;
     description.options.Set(net);
+    description.options.Set(PC::PerformanceOverlayFor(start.settings));
     description.options.Set(std::move(start));
     PC::ClientOptions options{std::move(content), 0, userId, &compute};
     O::WorldDescription frameWorld = PC::ClientFrameWorld(options);
@@ -457,6 +490,13 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
             const auto* drawn = w.Resource<PC::DrawnFrames>();
             if (drawn == nullptr || drawn->shown != now.shown || drawn->skipped != now.skipped || drawn->waiting != now.waiting || !drawn->known) {
                 w.SetResource(now);
+            }
+            // The performance overlay's lines of the GPU and the window, while the player's settings show it.
+            const auto* settings = w.Resource<PC::ClientSettings>();
+            if (settings != nullptr && settings->performanceOverlay) {
+                PO::PerformanceOverlayLines lines{OverlayLines(*gpu, w.Resource<W::WindowState>())};
+                const auto* shown = w.Resource<PO::PerformanceOverlayLines>();
+                if (shown == nullptr || shown->lines != lines.lines) w.SetResource(std::move(lines));
             }
             return {};
         });
@@ -558,7 +598,10 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         }
     }
     const auto* gpu = std::as_const(product->Buffer()).Find<GYO::Plugins::SDLGPU::SDLGPUStatus>();
-    if (gpu != nullptr && verbose) Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver");
+    if (gpu != nullptr && verbose) {
+        Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver, window compositing " +
+                                                   GYO::Plugins::SDLGPU::ToString(gpu->Compositing()));
+    }
     if (verbose) Log(GYO::Engine::Base::LogLevel::Info, "the window is open, " + SinceStart());
     std::optional<HeartbeatWatch> watch;
     if (verbose) watch.emplace(heartbeat);
@@ -687,8 +730,14 @@ int main(int argc, char** argv) {
             return loaded;
         }
         for (const std::string& left : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, left);
+        auto merchants = PC::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
+        if (!merchants) {
+            loaded.error = error;
+            return loaded;
+        }
         loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
         loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+        loaded.merchants = std::make_shared<const PC::MerchantContent>(std::move(*merchants));
         if (verbose) {
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
             Log(GYO::Engine::Base::LogLevel::Info, "the content loaded in " + std::to_string(ms) + " ms, " + SinceStart());

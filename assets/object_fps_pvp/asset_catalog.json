@@ -143,6 +143,8 @@
     {"id": "object_fps_pvp.items", "type": "text", "path": "items/items.json"},
     {"id": "object_fps_pvp.item.nailer_v2", "type": "text", "path": "items/nailer_v2/item.json"},
     {"id": "object_fps_pvp.item.nail_ammo", "type": "text", "path": "items/nail_ammo/item.json"},
+    {"id": "object_fps_pvp.merchants", "type": "text", "path": "merchants/merchants.json"},
+    {"id": "object_fps_pvp.merchant.outfitter", "type": "text", "path": "merchants/outfitter/merchant.json"},
     {"id": "object_fps_pvp.weapon.nailer_v2", "type": "text", "path": "weapons/nailer_v2/viewmodel/nailer_v2_viewmodel.json"},
     {"id": "object_fps_pvp.animset.nailer_v2.viewmodel", "type": "text", "path": "weapons/nailer_v2/viewmodel/viewmodel.animset.json"},
     {"id": "object_fps_pvp.anim_events.nailer_v2.viewmodel", "type": "text", "path": "weapons/nailer_v2/viewmodel/viewmodel.anim_events.json"},

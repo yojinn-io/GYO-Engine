@@ -1293,9 +1293,9 @@ TEST_CASE("render_extract: Hdr 3D cameras have a picture each and share their ta
     const R::ExtractedCamera* plain = ExtractedOf(*p, 3);
     const R::ExtractedCamera* flat = ExtractedOf(*p, 4);
     REQUIRE((world != nullptr && viewmodel != nullptr && plain != nullptr && flat != nullptr));
-    REQUIRE_MESSAGE((world->hdr.has_value() && viewmodel->hdr.has_value()), "[re-hdr-picture] a Hdr 3D camera has a picture");
-    CHECK_MESSAGE(*world->hdr != *viewmodel->hdr, "[re-hdr-picture-each] each Hdr camera its own");
-    const R::TextureId picture = *world->hdr;
+    REQUIRE_MESSAGE((world->picture.has_value() && viewmodel->picture.has_value()), "[re-hdr-picture] a Hdr 3D camera has a picture");
+    CHECK_MESSAGE(world->picture->colour != viewmodel->picture->colour, "[re-hdr-picture-each] each Hdr camera its own");
+    const R::TextureId picture = world->picture->colour;
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
     const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
     const R::RenderTargetDesc* desc = textures.FindTarget(picture);
@@ -1305,8 +1305,8 @@ TEST_CASE("render_extract: Hdr 3D cameras have a picture each and share their ta
     REQUIRE_MESSAGE(world->depth.has_value(), "[re-hdr-depth-shared] the target's depth");
     CHECK_MESSAGE((viewmodel->depth == world->depth && plain->depth == world->depth),
                   "[re-hdr-depth-shared] every 3D camera on the target tests the one depth, Hdr or not");
-    CHECK_MESSAGE(!plain->hdr.has_value(), "[re-hdr-without] a camera without Hdr has no picture");
-    CHECK_MESSAGE((!flat->hdr.has_value() && !flat->depth.has_value()), "[re-hdr-2d-ignored] Hdr on a 2D camera is not looked at");
+    CHECK_MESSAGE(!plain->picture.has_value(), "[re-hdr-without] a camera without Hdr has no picture");
+    CHECK_MESSAGE((!flat->hdr && !flat->picture.has_value() && !flat->depth.has_value()), "[re-hdr-2d-ignored] Hdr on a 2D camera is not looked at");
     CHECK_MESSAGE((world->tonemapping == R::Tonemapping::Method::AcesFitted && plain->tonemapping == R::Tonemapping{}.method),
                   "[re-hdr-tonemapping] each camera's Tonemapping, or the default");
     const std::vector<R::RenderPass>& all = seen.back().all;
@@ -1316,18 +1316,181 @@ TEST_CASE("render_extract: Hdr 3D cameras have a picture each and share their ta
             return p3 != nullptr && p3->target == target && p3->depth == world->depth;
         });
     };
-    CHECK_MESSAGE((drawsOn(picture) == 1 && drawsOn(*viewmodel->hdr) == 1 && TonemapsOf(all, picture, shaders) == 1 && TonemapsOf(all, *viewmodel->hdr, shaders) == 1),
+    CHECK_MESSAGE((drawsOn(picture) == 1 && drawsOn(viewmodel->picture->colour) == 1 && TonemapsOf(all, picture, shaders) == 1 && TonemapsOf(all, viewmodel->picture->colour, shaders) == 1),
                   "[re-hdr-composed] each Hdr camera's scene on its picture with the shared depth, tonemapped onto the target");
     CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[re-hdr-rp3] the pictures are drawn before they are sampled");
     Frames(*p);
-    CHECK_MESSAGE((ExtractedOf(*p, 1)->hdr == picture && Count(seen.back().asks, 3) == 0), "[re-hdr-kept] the same targets the next frame, none made");
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->picture && ExtractedOf(*p, 1)->picture->colour == picture && Count(seen.back().asks, 3) == 0), "[re-hdr-kept] the same targets the next frame, none made");
     const R::TextureId depth = *world->depth;
     game.Remove<R::Hdr>(1);
     game.Remove<R::Hdr>(2);
     Frames(*p);
-    CHECK_MESSAGE((!ExtractedOf(*p, 1)->hdr.has_value() && !ExtractedOf(*p, 3)->depth.has_value() && textures.FindTarget(picture) == nullptr &&
+    CHECK_MESSAGE((!ExtractedOf(*p, 1)->picture.has_value() && !ExtractedOf(*p, 3)->depth.has_value() && textures.FindTarget(picture) == nullptr &&
                    textures.FindTarget(depth) == nullptr && Released(seen.back().asks, picture)),
                   "[re-hdr-let-go] no Hdr camera on the target: its pictures and its depth are let go");
+}
+
+TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth is its target's of its samples; Off and 2D cameras keep none") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{16, 16}, 1.0F});
+    Camera3dAt(game, 1, 0);
+    game.Insert(1, R::Msaa{});
+    Camera3dAt(game, 2, 1);
+    game.Insert(2, R::Fxaa{R::Fxaa::Sensitivity::Low, R::Fxaa::Sensitivity::Extreme});
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Camera3dAt(game, 3, 2);
+    game.Insert(3, R::Hdr{});
+    game.Insert(3, R::Fxaa{});
+    game.Insert(3, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Camera3dAt(game, 4, 3);
+    game.Insert(4, R::Msaa{R::Msaa::Samples::Off});
+    game.Insert(4, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Camera2dAt(game, 5, 4);
+    game.Insert(5, R::Msaa{});
+    game.Insert(5, R::Fxaa{});
+    game.Insert(5, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Frames(*p);
+    const R::ExtractedCamera* msaa = ExtractedOf(*p, 1);
+    const R::ExtractedCamera* fxaa = ExtractedOf(*p, 2);
+    const R::ExtractedCamera* both = ExtractedOf(*p, 3);
+    const R::ExtractedCamera* off = ExtractedOf(*p, 4);
+    const R::ExtractedCamera* flat = ExtractedOf(*p, 5);
+    REQUIRE((msaa != nullptr && fxaa != nullptr && both != nullptr && off != nullptr && flat != nullptr));
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const auto desc = [&](const std::optional<R::TextureId> id) { return id ? textures.FindTarget(*id) : nullptr; };
+    const auto colour = [](const R::ExtractedCamera* c) { return c->picture ? std::optional<R::TextureId>{c->picture->colour} : std::nullopt; };
+    const auto multisampledOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->multisampled : std::nullopt; };
+    const auto tonemappedOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->tonemapped : std::nullopt; };
+    REQUIRE_MESSAGE((msaa->picture && multisampledOf(msaa) && !tonemappedOf(msaa) && !msaa->hdr), "[aa-extract-msaa] Msaa alone: a picture and a multisampled one");
+    CHECK_MESSAGE((desc(colour(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(colour(msaa))->samples == 1 &&
+                   desc(multisampledOf(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(multisampledOf(msaa))->samples == 4),
+                  "[aa-extract-msaa-formats] bytes without Hdr; the multisampled one of Msaa's samples");
+    REQUIRE_MESSAGE((fxaa->picture && !multisampledOf(fxaa) && fxaa->fxaa), "[aa-extract-fxaa] Fxaa alone: a picture, none multisampled");
+    CHECK_MESSAGE((fxaa->fxaa->edgeThreshold == R::Fxaa::Sensitivity::Low && fxaa->fxaa->edgeThresholdMin == R::Fxaa::Sensitivity::Extreme),
+                  "[aa-extract-fxaa-values] its thresholds as put");
+    REQUIRE_MESSAGE((both->picture && tonemappedOf(both) && both->hdr), "[aa-extract-hdr-fxaa] Hdr and Fxaa: a picture and a picture of bytes for FXAA");
+    CHECK_MESSAGE((desc(colour(both))->format == R::RenderTargetFormat::Rgba16Float && desc(tonemappedOf(both))->format == R::RenderTargetFormat::Rgba8Unorm),
+                  "[aa-extract-hdr-fxaa-formats] the linear picture, then bytes");
+    CHECK_MESSAGE((!off->picture && !multisampledOf(off)), "[aa-extract-off] Msaa Off is no picture");
+    CHECK_MESSAGE((!flat->picture && !flat->fxaa && !flat->depth), "[aa-extract-2d-ignored] Msaa and Fxaa on a 2D camera are not looked at");
+    REQUIRE((msaa->depth && fxaa->depth));
+    CHECK_MESSAGE((desc(msaa->depth)->samples == 4 && desc(fxaa->depth)->samples == 1 && *msaa->depth != *fxaa->depth),
+                  "[aa-extract-depth-samples] each depth of its cameras' samples: two samples, two depths on one target");
+    CHECK_MESSAGE((both->depth == fxaa->depth && off->depth == fxaa->depth), "[aa-extract-depth-shared] cameras of one samples share it, a picture or not");
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    CHECK_MESSAGE((!Unwritten(all, seen.back().retained, textures)), "[aa-extract-rp3] every picture drawn before it is read");
+    R::RenderCommands commands;
+    commands.passes = all;
+    CHECK_MESSAGE((!R::FirstMultisampledRead(commands, textures) && !R::FirstMismatchedResolve(commands, textures) &&
+                   !R::FirstDepthOfOtherSamples(commands, textures)),
+                  "[aa-extract-contracts] nothing samples the multisampled picture, the resolve fits, each scene's depth of its samples");
+    const R::TextureId multisampled = *multisampledOf(msaa);
+    const R::TextureId deep = *msaa->depth;
+    game.Insert(1, R::Msaa{R::Msaa::Samples::Sample2});
+    Frames(*p);
+    const R::ExtractedCamera* two = ExtractedOf(*p, 1);
+    CHECK_MESSAGE((multisampledOf(two) && desc(multisampledOf(two))->samples == 2 && textures.FindTarget(multisampled) == nullptr &&
+                   textures.FindTarget(deep) == nullptr && desc(two->depth)->samples == 2),
+                  "[aa-extract-samples-changed] other samples: the pictures and depth made again, the old let go");
+    game.Remove<R::Msaa>(1);
+    Frames(*p);
+    CHECK_MESSAGE((!ExtractedOf(*p, 1)->picture && ExtractedOf(*p, 1)->depth == ExtractedOf(*p, 2)->depth),
+                  "[aa-extract-msaa-removed] no Msaa: no picture, the depth of one sample");
+}
+
+TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the resolve, before the author's PostProcess and the tonemapping") {
+    O::WorldDescription render = Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"});
+    render.build = [](O::WorldSetup& s) {
+        Backend(s.Registrar());
+        K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
+        early.mounts[0].before = {GYO::Engine::MeshRender::Queue3dPassesSystem{}, GYO::Engine::SpriteRender::Queue2dPassesSystem{}};
+        s.Registrar().AddSystem<&QueueEarly>(std::move(early));
+    };
+    auto p = Make(std::move(render));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{64, 32}, 1.0F});
+    Camera3dAt(game, 1, 0);
+    game.Insert(1, R::Hdr{});
+    game.Insert(1, R::Msaa{});
+    R::Bloom bloom;
+    bloom.prefilter.threshold = 1.0F;
+    bloom.prefilter.thresholdSoftness = 0.5F;
+    game.Insert(1, bloom);
+    // Bloom without Hdr, and on a 2D camera: not extracted.
+    Camera3dAt(game, 2, 1);
+    game.Insert(2, R::Bloom{});
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Camera2dAt(game, 3, 2);
+    game.Insert(3, R::Hdr{});
+    game.Insert(3, R::Bloom{});
+    game.Insert(3, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Frames(*p);
+    const R::ExtractedCamera* world = ExtractedOf(*p, 1);
+    const R::ExtractedCamera* plain = ExtractedOf(*p, 2);
+    const R::ExtractedCamera* flat = ExtractedOf(*p, 3);
+    REQUIRE((world != nullptr && plain != nullptr && flat != nullptr));
+    REQUIRE_MESSAGE((world->bloom && world->picture && world->bloomMips.size() == 8), "[bloom-extract] a Hdr 3D camera's Bloom and its eight levels (512)");
+    CHECK_MESSAGE((world->bloom->prefilter.threshold == 1.0F && world->bloom->prefilter.thresholdSoftness == 0.5F), "[bloom-extract-values] its Bloom as put");
+    CHECK_MESSAGE((!plain->bloom && plain->bloomMips.empty()), "[bloom-extract-no-hdr] Bloom without Hdr is not extracted");
+    CHECK_MESSAGE((!flat->bloom && flat->bloomMips.empty()), "[bloom-extract-2d] Bloom on a 2D camera is not looked at");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    bool shaped = true;
+    for (std::size_t mip = 0; mip < world->bloomMips.size(); ++mip) {
+        const R::RenderTargetDesc* desc = textures.FindTarget(world->bloomMips[mip]);
+        const auto* size = desc != nullptr ? std::get_if<R::TargetSize>(&desc->size) : nullptr;
+        shaped = shaped && size != nullptr && desc->format == R::RenderTargetFormat::Rgba16Float && desc->filter == R::TextureFilter::Linear &&
+                 *size == R::TargetSize{1024U >> mip, 512U >> mip};
+    }
+    CHECK_MESSAGE(shaped, "[bloom-extract-chain] a fixed linear target per level: the 64 x 32 viewport scaled to 512 high, halved each level");
+
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    const auto nameOf = [&](const R::RenderPass& pass) {
+        const auto* f = std::get_if<R::PassFullscreen>(&pass);
+        const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+        return name != nullptr ? *name : std::string();
+    };
+    std::vector<std::size_t> blooms;
+    std::size_t resolve = all.size();
+    std::size_t post = all.size();
+    std::size_t tonemap = all.size();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const std::string name = nameOf(all[i]);
+        if (name == "bloom_downsample.frag" || name == "bloom_upsample.frag") blooms.push_back(i);
+        if (name == "post") post = i;
+        if (name == "tonemapping.frag" && std::get<R::PassFullscreen>(all[i]).inputs == std::vector<R::TextureId>{world->picture->colour}) tonemap = i;
+        if (const auto* r = std::get_if<R::PassResolve>(&all[i]); r != nullptr && r->target == world->picture->colour) resolve = i;
+    }
+    REQUIRE_MESSAGE(blooms.size() == 16, "[bloom-passes-count] eight downsamples, seven upsamples, the last onto the picture: the one camera's");
+    CHECK_MESSAGE((resolve < blooms.front() && blooms.back() < post && post < tonemap && blooms.back() - blooms.front() == 15),
+                  "[bloom-order] after the resolve, together, before the author's PostProcess pass and the tonemapping");
+    const auto& firstDown = std::get<R::PassFullscreen>(all[blooms.front()]);
+    const auto& last = std::get<R::PassFullscreen>(all[blooms.back()]);
+    CHECK_MESSAGE((firstDown.inputs == std::vector<R::TextureId>{world->picture->colour} && firstDown.target == world->bloomMips[0]),
+                  "[bloom-extract-first] the first downsample reads the resolved picture into level 0");
+    CHECK_MESSAGE((last.target == world->picture->colour && last.inputs == std::vector<R::TextureId>{world->bloomMips[0]} &&
+                   last.viewport == R::PixelRect{0, 0, 64, 32} && last.blend == R::BlendMode::Premultiplied),
+                  "[bloom-extract-last] the last upsample over the picture's viewport, premultiplied");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[bloom-rp3] every level drawn before it is read");
+
+    const std::vector<R::TextureId> mips = world->bloomMips;
+    Frames(*p);
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->bloomMips == mips && Count(seen.back().asks, 3) == 0), "[bloom-targets-kept] the same chain the next frame, none made");
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{64, 64}, 1.0F});
+    Frames(*p);
+    const R::ExtractedCamera* resized = ExtractedOf(*p, 1);
+    const R::RenderTargetDesc* level0 = resized->bloomMips.empty() ? nullptr : textures.FindTarget(resized->bloomMips[0]);
+    CHECK_MESSAGE((resized->bloomMips.size() == 8 && resized->bloomMips != mips && textures.FindTarget(mips[0]) == nullptr && Released(seen.back().asks, mips[7]) &&
+                   level0 != nullptr && std::get<R::TargetSize>(level0->size) == R::TargetSize{512, 512}),
+                  "[bloom-targets-resized] another viewport: the chain made again at its size, the old let go");
+    const std::vector<R::TextureId> square = resized->bloomMips;
+    game.Remove<R::Bloom>(1);
+    Frames(*p);
+    const std::vector<R::RenderPass>& after = seen.back().all;
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->bloomMips.empty() && textures.FindTarget(square[0]) == nullptr &&
+                   std::none_of(after.begin(), after.end(), [&](const R::RenderPass& pass) { return nameOf(pass).rfind("bloom", 0) == 0; })),
+                  "[bloom-targets-let-go] no Bloom: no chain, no bloom pass");
 }
 
 TEST_CASE("render_extract: a Hdr camera on a render target that does not update: drawn with a picture, then its target retained") {
@@ -1344,8 +1507,8 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     REQUIRE(found != nullptr);
     const R::TextureId screen = *found;
     const R::ExtractedCamera* camera = ExtractedOf(*p, 1);
-    REQUIRE_MESSAGE((camera != nullptr && camera->hdr.has_value()), "[re-hdr-update-first-drawn] a target with no picture is drawn, its camera with its picture");
-    const R::TextureId picture = *camera->hdr;
+    REQUIRE_MESSAGE((camera != nullptr && camera->picture.has_value()), "[re-hdr-update-first-drawn] a target with no picture is drawn, its camera with its picture");
+    const R::TextureId picture = camera->picture->colour;
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
     const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
     CHECK_MESSAGE((PassesOn(seen[0].all, screen) > 0 && TonemapsOf(seen[0].all, picture, shaders) == 1 && !Retains(seen[0], screen) &&
@@ -1359,7 +1522,7 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     source.Insert(1, R::TargetUpdate{R::TargetUpdate::Mode::Once});
     Frames(*p);
     const R::ExtractedCamera* again = ExtractedOf(*p, 1);
-    CHECK_MESSAGE((again != nullptr && again->hdr.has_value() && *again->hdr != picture && TonemapsOf(seen[2].all, *again->hdr, shaders) == 1 &&
+    CHECK_MESSAGE((again != nullptr && again->picture.has_value() && again->picture->colour != picture && TonemapsOf(seen[2].all, again->picture->colour, shaders) == 1 &&
                    !Unwritten(seen[2].all, seen[2].retained, textures)),
                   "[re-hdr-update-once-drawn] Once draws again, on a picture made again");
     Frames(*p);
