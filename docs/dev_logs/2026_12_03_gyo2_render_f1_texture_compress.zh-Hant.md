@@ -46,6 +46,9 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
 - **Metal（本機，F1-T10 的 L7）**：`ctest -L gpu` 17/17 過（driver `metal`）。`sdl_gpu.texture_compress` 4 案、29 個斷言全過：Apple Silicon 的 Metal 取樣 BC7、BC5、各層、trilinear 都照預期。`sdl_gpu.lighting` 的 BC5 案與 B4 的法線圖案都過。
 - 容器（g++-14）：C1 合併前那段的 L1 第一次（run 46929328124，head `319745d5c`）三平台失敗：`naming.guard` N1（`TextureTool.cpp` 在檔案範圍的 namespace 別名）與 Linux 的警告檢查（測試的 `-Wmissing-field-initializers`、`-Wrange-loop-construct`）。在本機與容器再現後修（`49c0cac9c`），第二次（run 47051702656）三平台過。render 側：`TextureDesc` 多了有預設值的 `levels`，g++-14 對省略有預設值的成員不警告（容器裡以小程式確認）。
 - L1（render 側之後，head `e920d6d85`，run 47326055238）：三平台過。Linux 的 gpu（Lavapipe）17/17，`sdl_gpu.texture_compress` 與 `sdl_gpu.lighting` 都過：Lavapipe 取樣 BC7、BC5 照預期，宣告第 1.8 節「Lavapipe 不支援 BC」的停止條件沒有發生。Linux 的 cpu 287/287 過，本機逾時的 os wake signal 測試在 CI 沒有逾時。
+- L1（審查的修正之後，head `8115ec0b8`，run 47370075178）：linux-x64、windows-x64 過；macos-arm64 第一次被取消（不是測試失敗），`gh run rerun --failed` 重跑後過。
+- 跟上 gyo2（2026-12-05，使用者「叫各卡 merge gyo2 解衝突」）：一般 merge `5c79da6cc`，merge commit `350ffc71a`。衝突 7 個檔，都是機械性的，兩邊都留：`RenderTextures.hpp`（gyo2 拿掉 `Hash.hpp` 改用 `kInSummary`，F1 加 image 的 include）、`Pipeline2d.hpp`、sdl_gpu 測試的 `CMakeLists.txt`、`ShaderTool.cpp` 的檔頭註解（E0 的說明＋契約 version 2 的 `--keep`）、`RenderTests.cpp` 的 include、渲染管線宣告的批次表、render 頁的更新行。RD 編號沒有撞號（E 段用 RD-25、RD-26）。本機 46 個相關 ctest 過；L1 run 47504497027 三平台過。
+- `render_mutations.json` 的 `gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told` 在 gyo2 `5c79da6cc` 上就對不上，不是本批造成的；沒有改。
 
 ## 合併前審查（2026-12-05）
 
