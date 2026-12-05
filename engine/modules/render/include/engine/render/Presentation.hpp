@@ -9,8 +9,6 @@
 
 #include <cstdint>
 
-#include "engine/kernel/Hash.hpp"
-
 namespace GYO::Engine::Render {
 
 // Bevy's PresentMode, its two values that fall back by themselves (bevy_render/src/view/window/mod.rs:882-911); a
@@ -33,12 +31,11 @@ enum class PresentMode : std::uint8_t {
 
 // The main target's (target 0: the window's) presentation; a new World's is the default.
 struct Presentation final {
+    // The render World is not decided state (as RenderCommands).
+    static constexpr bool kInSummary = false;
     PresentMode presentMode = PresentMode::AutoVsync;
 
     friend bool operator==(const Presentation&, const Presentation&) = default;
 };
-
-// The render World is not decided state (as RenderCommands).
-inline void HashValue(Kernel::Hasher&, const Presentation&) {}
 
 } // namespace GYO::Engine::Render

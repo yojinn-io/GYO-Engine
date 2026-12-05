@@ -167,7 +167,7 @@ O::RegisteredUnits Units() {
     return units;
 }
 
-K::SystemOptions In_(std::string name, std::string_view stage, std::vector<std::string> before = {}) {
+K::SystemOptions In_(std::string name, std::string_view stage, std::vector<K::OrderTarget> before = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -192,8 +192,8 @@ std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine
     // window_camera: the window's size reaches the camera as a backend's WindowResized would bring it (ui.lobby).
     game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui", "world_render"};
     game.build = [](O::WorldSetup& s) {
-        s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {std::string(In::kInputSet)}));
-        s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {std::string(W::kWindowSet)}));
+        s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {In::InputSet{}}));
+        s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {W::WindowSet{}}));
         s.Registrar().AddSystem<&RecordActions>(In_("TestRecordActions", O::DefaultSchedules::update));
     };
     d.worlds.push_back(std::move(game));
@@ -417,6 +417,20 @@ TEST_CASE("ui_world: a failure stays in the root's state; the World runs on and 
     game.Insert(root, Ui::UiBindings{{{"name", std::string("ok")}}});
     Frames(*p);
     CHECK(!StateOf(game, root).failure.has_value());
+}
+
+TEST_CASE("ui_world: a World with the UI, and its render World, each has a summary") {
+    auto p = Make(true);
+    K::World& game = GameOf(*p);
+    WindowOf(game, 200, 200, 2.0F);
+    CameraAt(game, 1);
+    Menu(game, 2);
+    Frames(*p);
+    for (const std::string name : {"Game", "Render"}) {
+        auto summary = p->World(name).GetWorld().Summary();
+        CHECK_MESSAGE(static_cast<bool>(summary),
+                      "[ui-world-summary] " << name << ": " << (summary ? std::string() : summary.error().detail));
+    }
 }
 
 TEST_CASE("ui_world: without a camera given, a root is laid out in the camera on target 0 with the largest order") {

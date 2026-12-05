@@ -20,8 +20,6 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-void HashValue(K::Hasher&, const ShownGroundItem&) {}
-
 namespace {
 
 // The own player (0: none).
@@ -106,12 +104,12 @@ void RegisterGroundViewTypes(O::WorldSetup& setup) { setup.Registrar().Component
 
 void BuildGroundView(O::WorldSetup& setup) {
     K::SystemOptions options;
-    options.name = kPromptPickups;
+    options.name = std::string(PromptPickupsSystem::kName);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
     // After the doors' prompt: the focus is one target, so at most one of them writes.
-    mount.after = {kPromptDoors};
+    mount.after = {PromptDoorsSystem{}};
     options.mounts.push_back(std::move(mount));
     setup.Registrar().AddSystem<&PromptPickups>(std::move(options));
 }

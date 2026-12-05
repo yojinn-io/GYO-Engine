@@ -228,9 +228,11 @@ TEST_CASE("DI-KS 15: the StartupCode values are the kernel's kept codes plus the
     std::sort(codes.begin(), codes.end());
     // Kept (integration declaration section 3.1, plus R-E7: a later round registered what only the first round
     // may; declaration v8-arch-gyo2-kernel-subtract-structure 3.2 rule 6, inside duty (12) "registration").
-    std::vector<std::string> expected{"D-E1", "D-E3", "D-E4", "D-E5", "D-E6", "D-E7", "D-E14", "D-E17", "D-E19", "D-E20",
+    std::vector<std::string> expected{"D-E1", "D-E3", "D-E5", "D-E6", "D-E7", "D-E14", "D-E17", "D-E19", "D-E20",
                                       "R-E2", "R-E4", "R-E5", "R-E7"};
-    // Nothing in transition. (The ingress check and the Derived order, D-E15 and D-E16, went to the authority and the
+    // Nothing in transition. (D-E4, an order target the schedule does not have, is no error since
+    // v8-arch-gyo2-typed-order-targets: targets are types and an unmatched order is listed, UnresolvedOrders. The
+    // ingress check and the Derived order, D-E15 and D-E16, went to the authority and the
     // rollback Modules with batch 4 step 6; the writer count and the zone rules, D-E2, D-E9, D-E11 and X-E1, with
     // batch 4 step 2, v8-arch-gyo2-authority-rollback. Startup and the plugin list, D-E21, R-E1, R-E3,
     // R-E6, left with batch 2, the orchestration layer; the clock and message domains, D-E12 and F-E1, left with

@@ -14,6 +14,7 @@
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
@@ -25,6 +26,7 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/audio/Mixer.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/math/scalar/Angle.hpp"
@@ -90,6 +92,8 @@ namespace {
 // content given): the boot logo's options, and the content's load (the start screen runs it; none: given).
 std::optional<BL::BootLogoOptions> setupBootLogo;
 std::function<PC::ClientContent::Loaded()> setupLoad;
+// A test's change to the presentation the Setup loads (none: as shipped).
+std::function<void(PC::PresentationContent&)> setupPresentation;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -123,6 +127,7 @@ bool ShowsPalette(const R::Mesh3d& mesh, const object_fps_pvp::data::ArenaMap& m
 
 // What the next frame's writer sends, as sdl_window would.
 struct Pending final {
+    static constexpr bool kInSummary = false;
     std::vector<I::KeyboardInput> keys;
     std::vector<I::MouseButtonInput> buttons;
     std::vector<I::CursorMoved> moves;
@@ -131,7 +136,6 @@ struct Pending final {
     std::vector<W::WindowResized> sizes;
     std::vector<I::TextCommitted> committed;
 };
-void HashValue(K::Hasher&, const Pending&) {}
 
 K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::KeyboardInput> keys,
                             K::MessageWriter<I::MouseButtonInput> buttons, K::MessageWriter<I::CursorMoved> moves,
@@ -187,6 +191,33 @@ PC::ScreenChange GameScreen() {
 template <class T>
 bool HasResource(const K::World& world) {
     return world.Types().ResourceIdOf<T>().has_value() && world.Resource<T>() != nullptr;
+}
+
+// Every order a Product's Worlds write that found no target ("World: subject before|after|in target", joined by "; "; Kernel
+// FrozenRegistry::UnresolvedOrders).
+std::string UnresolvedOrders(O::Product& product) {
+    std::string out;
+    for (const std::string_view name : {"Sim", "Solo", "Frame", "Render", "Game"}) {
+        if (!product.HasWorld(name)) continue;
+        for (const K::UnresolvedOrder& order : product.World(name).GetWorld().Types().UnresolvedOrders()) {
+            const char* relation = order.relation == K::OrderRelation::Before ? " before "
+                                   : order.relation == K::OrderRelation::After ? " after "
+                                                                               : " in ";
+            out += (out.empty() ? "" : "; ") + std::string(name) + ": " + order.subject + relation + order.target;
+        }
+    }
+    return out;
+}
+
+// Every World of a Product whose summary is an error ("World: detail", joined by "; "; Kernel World::Summary, DI-KS 27).
+std::string SummaryErrors(O::Product& product) {
+    std::string out;
+    for (const std::string_view name : {"Sim", "Solo", "Frame", "Render", "Game"}) {
+        if (!product.HasWorld(name)) continue;
+        auto summary = product.World(name).GetWorld().Summary();
+        if (!summary) out += (out.empty() ? "" : "; ") + std::string(name) + ": " + summary.error().detail;
+    }
+    return out;
 }
 
 struct TempDirectory final {
@@ -260,11 +291,15 @@ struct Setup final {
         if (!matchContent) matchContent = content;
         match = BuildMatch(matchContent, std::make_shared<HubLink>(std::vector<N::MemoryLink>{first.first, second.first}), SeatsOf(seats),
                            reader, matchArena, std::move(expectUsers), 60, matchTeamRules, {}, LoadoutForUsers(), matchOptions);
-        other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchTeamRules);
+        // The stage the Match plays, as the options give it.
+        PW::WorldOptions played;
+        if (matchOptions) matchOptions(played);
+        other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchTeamRules, {}, played.stage);
 
         std::string error;
         auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
+        if (setupPresentation) setupPresentation(*loaded);
         this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*loaded));
         auto given = std::make_shared<PC::ClientContent>();
         if (setupLoad) {
@@ -287,7 +322,7 @@ struct Setup final {
             K::Mount mount;
             mount.schedule = std::string(O::DefaultSchedules::frame);
             mount.stage = std::string(O::DefaultSchedules::preUpdate);
-            mount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            mount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(mount));
             r.AddSystem<&WriteEvents>(std::move(write));
             setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -496,6 +531,15 @@ TEST_CASE("client: it connects, shows the arena and the other player, takes the 
     REQUIRE(status.playing);
     CHECK_FALSE(status.captured);
     CHECK(status.mismatch.empty());
+    // Every order the Client's and the Match's Worlds write finds its target: a module in another schedule, a set
+    // nobody declared or a System that is not there shows up here, not as a startup error.
+    REQUIRE(setup.client->HasWorld("Frame"));
+    REQUIRE(setup.match->HasWorld("Game"));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.client).empty(), "[pvp-orders-resolved] the Client: " << UnresolvedOrders(*setup.client));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.match).empty(), "[pvp-orders-resolved] the Match: " << UnresolvedOrders(*setup.match));
+    // Every type with a value in those Worlds is in the summary with a hash function or declared out of it (DI-KS 27).
+    CHECK_MESSAGE(SummaryErrors(*setup.client).empty(), "[pvp-summary-ok] the Client: " << SummaryErrors(*setup.client));
+    CHECK_MESSAGE(SummaryErrors(*setup.match).empty(), "[pvp-summary-ok] the Match: " << SummaryErrors(*setup.match));
     // The picture: a 3D pass with the arena and the other player's stand-in body, then the HUD's 2D pass.
     CHECK_MESSAGE(lastPicture.passes3d >= 1, "the world camera draws a 3D pass");
     CHECK_MESSAGE(lastPicture.draws3d >= 2 + ShippedContent()->character->body->meshes.size(),
@@ -1097,8 +1141,9 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         const float apart = GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet -
                                                       setup.Client().Get<PW::PlayerBody>(own)->feet);
         const auto& cue = setup.presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::HitConfirmed)];
+        REQUIRE(cue);
         const bool near = arena == 0;
-        REQUIRE((near ? apart < cue.maximumDistance : apart > cue.maximumDistance));
+        REQUIRE((near ? apart < cue->maximumDistance : apart > cue->maximumDistance));
         const std::uint64_t before = SoundsSubmitted(*setup.client);
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
@@ -1118,6 +1163,51 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
             CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[pvp-hit-sound-near] the hit on a near target sounds");
         } else {
             CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-hit-sound-far] the hit on a far target is not heard");
+        }
+    }
+}
+
+// A cue the sound settings do not write is not played (sound-required declaration 3): the own shot (at the centre) and
+// the hit on a near target (where it lands) sound nothing, and the Client runs on; the hit marker still shows.
+TEST_CASE("client: a cue the sound settings do not write is not played, and the client runs on") {
+    for (const bool written : {true, false}) {
+        CAPTURE(written);
+        if (!written) {
+            setupPresentation = [](PC::PresentationContent& presentation) {
+                for (const auto cue : {object_fps_pvp::present::SoundCue::LocalShot, object_fps_pvp::present::SoundCue::HitConfirmed})
+                    presentation.sound.cues[static_cast<std::size_t>(cue)].reset();
+            };
+        }
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(60);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+        REQUIRE(own != 0);
+        REQUIRE(rival != 0);
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::PlayerCombat>(own)->lastShotTick = TickOf(match);
+        PW::ShotRecord record;
+        record.tick = TickOf(match);
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = sim::HitPart::Body;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        bool marked = false;
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            marked = marked || HitMarkerColor(setup.Client()).has_value();
+        }
+        CHECK_MESSAGE(marked, "[sound-unwritten-marker] the hit marker shows");
+        if (written) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 2, "[sound-unwritten-written] the shot and the hit sound: "
+                                                                            << SoundsSubmitted(*setup.client) - before);
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[sound-unwritten-silent] neither sounds: "
+                                                                        << SoundsSubmitted(*setup.client) - before);
         }
     }
 }
@@ -1238,19 +1328,20 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     setup.Frames(60);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
     // Every weapon's parts are there (PoseViewmodel shows the one held): by model asset, the meshes each weapon's models
-    // have (the arms' model is every weapon's).
+    // have (an arms' model may be several weapons').
     std::map<std::string, std::size_t> expected;
     std::map<std::string, const GYO::Engine::Model::ModelData*> models;
-    std::set<std::string> weaponModels;  // each weapon's own model (models[0]; the arms' is every weapon's)
-    std::string armsModel;
+    std::set<std::string> weaponModels;  // each weapon's own model (the first of two)
+    std::set<std::string> armsModels;    // the arms' (the last: a weapon of arms alone, the fists, has it only)
     for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
-        REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
+        if (viewmodel.models.empty()) continue;  // a weapon without a first-person model: nothing drawn
+        REQUIRE(viewmodel.models.size() <= 2);  // the weapon's and the arms', or the arms' alone
         for (const PC::ViewmodelModel& m : viewmodel.models) {
             expected[m.asset] += m.model->meshes.size();
             models[m.asset] = m.model.get();
         }
-        weaponModels.insert(viewmodel.models[0].asset);
-        armsModel = viewmodel.models[1].asset;
+        if (viewmodel.models.size() == 2) weaponModels.insert(viewmodel.models[0].asset);
+        armsModels.insert(viewmodel.models.back().asset);
     }
     std::map<std::string, std::size_t> parts;
     std::set<std::string> shownWeapons;
@@ -1279,7 +1370,7 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     }
     for (const auto& [asset, count] : expected) {
         CAPTURE(asset);
-        if (asset == armsModel) {
+        if (armsModels.contains(asset)) {
             CHECK_MESSAGE(parts[asset] == count, "[pvp-viewmodel-arms-drawn] arms parts: " << parts[asset]);
         } else {
             CHECK_MESSAGE(parts[asset] == count, "[ws-viewmodel-parts] " << parts[asset]);
@@ -1429,8 +1520,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
     }
     {
         // The Client's survival has other rules than the Match's: it cannot play it, and goes back with the reason.
-        auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->rules.common.tables.death.respawnSeconds += 1.0;
+        const auto other = OtherRules();
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
                         "[pvp-team-rules-left] a team rule with other rules is not played");
@@ -1721,13 +1811,96 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK(BodiesAt(setup.Client(), at) == 0);
 }
 
+// The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
+// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+void CopyPresentationFiles(const ContentFolder& folder) {
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    for (const char* sub : {"audio", "ui", "controls"}) {
+        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
+    }
+    std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
+}
+
+// A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
+// (sound-required declaration section 3); the product content leaves nothing out.
+TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
+    ContentFolder folder;
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    CopyPresentationFiles(folder);
+    std::string text = ContentFolder::ReadText(root / "audio" / "sfx.json");
+    const std::string landing = "\"landing\": {";
+    const auto begin = text.find(landing);
+    REQUIRE(begin != std::string::npos);
+    const auto end = text.find("},", begin);
+    REQUIRE(end != std::string::npos);
+    text.erase(begin, end + 2 - begin);
+    folder.Write("audio/sfx.json", text);
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    CHECK_FALSE(presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::Landing)]);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json does not write the cue landing (it is not played)",
+                  "[sound-abandoned-named] " << presentation->leftOut.front());
+}
+
+// Sound settings that write only their version have no groups: no sound with a group is played, the weapons' event
+// sounds included (the main session's ruling v8-arch-gyo2-sound-groups-absent; the weapons' side is the viewmodel's
+// load, unarmed-punch), and the Client starts with them.
+TEST_CASE("client: sound settings without groups sound none of the weapons' event sounds, and the client starts") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    folder.Write("audio/sfx.json", "{\"version\": 7}");
+    std::string error;
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sound-groups-absent] " << error);
+    CHECK_FALSE(presentation->sound.groups);
+    std::size_t sounded = 0;
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
+    }
+    // The shipped weapons do sound (two of them, the fists aside), so the check above is about the groups.
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : shipped->viewmodels) sounded += viewmodel.shotSound ? 1 : 0;
+    CHECK_MESSAGE(sounded == 2, "[pvp-sound-groups-absent] the shipped weapons' shots sound: " << sounded);
+    // The Client runs with them: the game reaches its first frames and plays without a sound.
+    setupPresentation = [&](PC::PresentationContent& loaded) { loaded = *presentation; };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Loaded();
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    setup.Frames(60);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
+}
+
 // Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
+// A weapon's clip of an event (the first of its row): the test needs the row.
+const PC::ViewmodelClip& ClipOf(const PC::ViewmodelDefinition& viewmodel, const std::string_view event) {
+    const std::vector<PC::ViewmodelClip>* clips = viewmodel.ClipsOf(event);
+    REQUIRE_MESSAGE(clips != nullptr, "no clip for " << event);
+    return clips->front();
+}
+// Every clip of a weapon's events.
+std::vector<const PC::ViewmodelClip*> EveryClip(const PC::ViewmodelDefinition& viewmodel) {
+    std::vector<const PC::ViewmodelClip*> every;
+    for (const auto& [event, clips] : viewmodel.clips) {
+        for (const PC::ViewmodelClip& clip : clips) every.push_back(&clip);
+    }
+    return every;
+}
+
 TEST_CASE("client: every weapon's first-person placement is its definition's rotation, with the anchor at the offset") {
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
     REQUIRE(!presentation->viewmodels.empty());
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        if (viewmodel.models.empty()) continue;  // nothing drawn, nothing placed
         CAPTURE(viewmodel.models.front().asset);
         const T::Transform placement = PC::ViewmodelPlacement(viewmodel);
         for (const Math::Vec3 axis : {Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}}) {
@@ -1737,25 +1910,31 @@ TEST_CASE("client: every weapon's first-person placement is its definition's rot
     }
 }
 
-// The weapon's model, the arms' and a clip file per role are read through the catalog; each clip moves both models,
-// and a node both models have is in the same place in both (the arms hold the weapon).
+// The weapon's model, the arms' and a clip file per role are read through the catalog; each clip moves every model, and
+// a node the weapon's and the arms' models both have is in the same place in both (the arms hold the weapon).
 TEST_CASE("client: the first-person arms follow the weapon's clip files, bound by name") {
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
     REQUIRE(!presentation->viewmodels.empty());
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+    if (viewmodel.models.empty()) continue;  // nothing drawn
     CAPTURE(viewmodel.models.front().asset);
-    REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
-    CHECK(viewmodel.idle.wrap == GYO::Engine::Model::Wrap::Loop);
-    const GYO::Engine::Model::ModelData& weapon = *viewmodel.models[0].model;
-    const GYO::Engine::Model::ModelData& arms = *viewmodel.models[1].model;
-    // The nodes the two models share, by name (none: a weapon whose parts hang from its own nodes).
+    const std::size_t count = viewmodel.models.size();
+    REQUIRE(count <= 2);  // the weapon's and the arms', or the arms' alone
+    CHECK(ClipOf(viewmodel, PC::kViewmodelIdle).wrap == GYO::Engine::Model::Wrap::Loop);
+    // The nodes the weapon's and the arms' models share, by name (none: a weapon whose parts hang from its own nodes, or
+    // the arms alone).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> shared;
-    for (std::uint32_t n = 0; n < weapon.nodes.size(); ++n) {
-        if (const auto other = arms.FindNode(weapon.nodes[n].name)) shared.emplace_back(n, *other);
+    if (count == 2) {
+        const GYO::Engine::Model::ModelData& weapon = *viewmodel.models[0].model;
+        const GYO::Engine::Model::ModelData& arms = *viewmodel.models[1].model;
+        for (std::uint32_t n = 0; n < weapon.nodes.size(); ++n) {
+            if (const auto other = arms.FindNode(weapon.nodes[n].name)) shared.emplace_back(n, *other);
+        }
     }
-    for (const PC::ViewmodelClip* clip : {&viewmodel.idle, &viewmodel.shoot, &viewmodel.reload, &viewmodel.draw, &viewmodel.hide}) {
+    REQUIRE_FALSE(viewmodel.clips.empty());
+    for (const PC::ViewmodelClip* clip : EveryClip(viewmodel)) {
         CAPTURE(clip->asset);
         REQUIRE(clip->source != nullptr);
         CHECK(clip->source->meshes.empty());  // a clip file: its skeleton and clip only
@@ -1766,16 +1945,15 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
             const float t = clip->Duration() * static_cast<float>(step) / 8.0F;
             std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
             GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
-            std::vector<Math::Matrix4> weaponNodes, armsNodes;
-            PC::PoseViewmodelModel(weapon, clip->bindings[0], sampled, weaponNodes);
-            PC::PoseViewmodelModel(arms, clip->bindings[1], sampled, armsNodes);
+            std::vector<std::vector<Math::Matrix4>> posedModels(count);
+            for (std::size_t i = 0; i < count; ++i) PC::PoseViewmodelModel(*viewmodel.models[i].model, clip->bindings[i], sampled, posedModels[i]);
             // Each bound node is where the clip file itself puts it (so the anchor, found in the clip file, is the
             // weapon's node too).
             std::vector<Math::Matrix4> own(clip->source->nodes.size());
             GYO::Engine::Model::ComputeModelSpace(clip->source->nodes, sampled, own);
             std::size_t off = 0;
-            for (std::size_t i = 0; i < 2; ++i) {
-                const std::vector<Math::Matrix4>& posed = i == 0 ? weaponNodes : armsNodes;
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::vector<Math::Matrix4>& posed = posedModels[i];
                 for (const auto& b : clip->bindings[i]) {
                     if (std::memcmp(&posed[b.target], &own[b.source], sizeof(Math::Matrix4)) != 0) ++off;
                 }
@@ -1783,11 +1961,11 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
             CHECK_MESSAGE(off == 0, "[pvp-viewmodel-as-clip] t " << t << ": " << off << " bound nodes away from the clip file's pose");
             std::size_t differ = 0;
             for (const auto& [w, a] : shared) {
-                if (std::memcmp(&weaponNodes[w], &armsNodes[a], sizeof(Math::Matrix4)) != 0) ++differ;
+                if (std::memcmp(&posedModels[0][w], &posedModels[1][a], sizeof(Math::Matrix4)) != 0) ++differ;
             }
             CHECK_MESSAGE(differ == 0, "[pvp-viewmodel-arms] t " << t << ": " << differ << " shared nodes apart");
-            std::vector<Math::Matrix4> both = weaponNodes;
-            both.insert(both.end(), armsNodes.begin(), armsNodes.end());
+            std::vector<Math::Matrix4> both;
+            for (const std::vector<Math::Matrix4>& posed : posedModels) both.insert(both.end(), posed.begin(), posed.end());
             if (step == 0) {
                 first = both;
             } else if (std::memcmp(both.data(), first.data(), both.size() * sizeof(Math::Matrix4)) != 0) {
@@ -1911,32 +2089,426 @@ TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched ove
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
+    std::size_t played = 0;
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        // The guns: each has Hide and Draw (the fists have neither, H1).
+        if (viewmodel.ClipsOf(PC::kViewmodelHide) == nullptr || viewmodel.ClipsOf(PC::kViewmodelDraw) == nullptr) continue;
+        ++played;
         CAPTURE(viewmodel.models.front().asset);
+        const PC::ViewmodelClip& hide = ClipOf(viewmodel, PC::kViewmodelHide);
+        const PC::ViewmodelClip& draw = ClipOf(viewmodel, PC::kViewmodelDraw);
         sim::AnimationInput input;
         input.lifeSeconds = 0.0;
         input.seconds = 10.25;
         input.hideStart = 10.0;
         input.hideEnd = 11.0;
-        auto [clip, seconds] = PC::ViewmodelClipAt(viewmodel, input);
-        CHECK_MESSAGE(clip == &viewmodel.hide, "[ws-clip-hide]");
-        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
+        PC::ViewmodelPick pick = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(pick.clip == &hide, "[ws-clip-hide]");
+        CHECK_MESSAGE(std::abs(pick.seconds - 0.25F * hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
+        CHECK_MESSAGE(pick.abandoned.empty(), "[pvp-viewmodel-abandoned] none");
         // Even mid-reload or right after a shot: the change comes first.
         input.reloadStart = 9.5;
         input.reloadEnd = 12.0;
         input.shotSeconds = 10.2;
-        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.hide, "[ws-clip-hide] before the reload and the shot");
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip == &hide, "[ws-clip-hide] before the reload and the shot");
         input = sim::AnimationInput{};
         input.seconds = 21.5;
         input.drawStart = 21.0;
         input.drawEnd = 23.0;
-        std::tie(clip, seconds) = PC::ViewmodelClipAt(viewmodel, input);
-        CHECK_MESSAGE(clip == &viewmodel.draw, "[ws-clip-draw]");
-        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.draw.Duration()) < 1e-5F, "[ws-clip-stretch] the draw over its span");
+        pick = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(pick.clip == &draw, "[ws-clip-draw]");
+        CHECK_MESSAGE(std::abs(pick.seconds - 0.25F * draw.Duration()) < 1e-5F, "[ws-clip-stretch] the draw over its span");
         // Taken out: the idle.
         input.seconds = 23.0;
-        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.idle, "[ws-clip-done]");
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip == &ClipOf(viewmodel, PC::kViewmodelIdle), "[ws-clip-done]");
     }
+    CHECK_MESSAGE(played >= 2U, "[ws-clip-hide] the guns");
+}
+
+// The first person's clips by event (unarmed-punch declaration 14.3, as Bevy's AnimationGraph): the data names an
+// event's clips, every row optional; the Client plays the event's clip, and one without a row is abandoned.
+namespace {
+// A clip file of one clip of the duration (picking reads its duration only).
+PC::ViewmodelClip TimedClip(const float duration) {
+    auto source = std::make_shared<GYO::Engine::Model::ModelData>();
+    GYO::Engine::Model::AnimationClip clip;
+    clip.name = "clip";
+    clip.duration = duration;
+    source->clips.push_back(clip);
+    PC::ViewmodelClip timed;
+    timed.asset = "test.clip";
+    timed.source = std::move(source);
+    return timed;
+}
+// Whether a pick passed over event for want of a row; the events it passed over, for a message.
+bool Abandons(const PC::ViewmodelPick& pick, const std::string_view event) {
+    return std::find(pick.abandoned.begin(), pick.abandoned.end(), event) != pick.abandoned.end();
+}
+std::string Joined(const PC::ViewmodelPick& pick) {
+    std::string text;
+    for (const std::string_view event : pick.abandoned) text += std::string{event} + " ";
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("client: the first person plays an event's clip; an event without one is abandoned and the next is played") {
+    PC::ViewmodelDefinition fists;  // Idle and two shots, as the fists' table
+    fists.clips["Idle"] = {TimedClip(2.0F)};
+    fists.clips["Shoot"] = {TimedClip(0.4F), TimedClip(0.45F)};
+    const PC::ViewmodelClip& idle = fists.clips["Idle"][0];
+    sim::AnimationInput input;
+    input.lifeSeconds = 0.0;
+    input.seconds = 10.0;
+    // At rest: the idle; the new life's Draw has no row (told).
+    PC::ViewmodelPick pick = PC::ViewmodelClipAt(fists, input);
+    CHECK_MESSAGE(pick.clip == &idle, "[pvp-viewmodel-event-idle]");
+    CHECK(pick.seconds == 10.0F);
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelDraw), "[pvp-viewmodel-abandoned] " << Joined(pick));
+    // Putting away, taking out, reloading: no rows; the idle plays on (the timing is the rules', not the clip's).
+    input.hideStart = 9.95;
+    input.hideEnd = 10.05;
+    pick = PC::ViewmodelClipAt(fists, input);
+    CHECK_MESSAGE(pick.clip == &idle, "[pvp-viewmodel-abandoned-next] the hide abandoned: the idle");
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelHide), "[pvp-viewmodel-abandoned] " << Joined(pick));
+    {
+        // A weapon with a Draw but no Hide, changed: while it is put away the coming Draw (its span still ahead) is not
+        // played; the idle is. Once the Draw's span begins, the Draw.
+        PC::ViewmodelDefinition drawOnly;
+        drawOnly.clips["Idle"] = {TimedClip(2.0F)};
+        drawOnly.clips["Draw"] = {TimedClip(0.5F)};
+        sim::AnimationInput change;
+        change.seconds = 10.0;
+        change.hideStart = 9.95;
+        change.hideEnd = 10.05;
+        change.drawStart = 10.05;
+        change.drawEnd = 10.15;
+        pick = PC::ViewmodelClipAt(drawOnly, change);
+        CHECK_MESSAGE(pick.clip == &drawOnly.clips["Idle"][0], "[pvp-viewmodel-span-ahead] a Draw whose span is ahead is not played");
+        CHECK_MESSAGE(Abandons(pick, PC::kViewmodelHide), "[pvp-viewmodel-span-ahead] " << Joined(pick));
+        change.seconds = 10.1;
+        pick = PC::ViewmodelClipAt(drawOnly, change);
+        CHECK_MESSAGE(pick.clip == &drawOnly.clips["Draw"][0], "[pvp-viewmodel-span-ahead] the Draw in its span");
+        CHECK(std::abs(pick.seconds - 0.25F) < 1e-4F);
+    }
+    input = sim::AnimationInput{};
+    input.seconds = 10.0;
+    input.drawStart = 9.95;
+    input.drawEnd = 10.05;
+    CHECK_MESSAGE(Abandons(PC::ViewmodelClipAt(fists, input), PC::kViewmodelDraw), "[pvp-viewmodel-abandoned]");
+    CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
+    input = sim::AnimationInput{};
+    input.seconds = 10.0;
+    input.reloadStart = 9.0;
+    input.reloadEnd = 11.0;
+    CHECK_MESSAGE(Abandons(PC::ViewmodelClipAt(fists, input), PC::kViewmodelReload), "[pvp-viewmodel-abandoned]");
+    CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
+    // A shot: the clip its shotClip picks (the third person's pick: shotClip modulo the clips), from its start.
+    input = sim::AnimationInput{};
+    input.seconds = 10.1;
+    input.shotSeconds = 10.0;
+    for (const std::uint32_t shotClip : {0U, 1U, 2U, 7U}) {
+        CAPTURE(shotClip);
+        input.shotClip = shotClip;
+        pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &fists.clips["Shoot"][shotClip % 2U], "[pvp-viewmodel-shot-pick]");
+        CHECK(std::abs(pick.seconds - 0.1F) < 1e-5F);
+        CHECK_MESSAGE(pick.abandoned.empty(), "[pvp-viewmodel-abandoned] none for a shot it has");
+    }
+    // Past the clip: the idle.
+    input.seconds = 10.5;
+    input.shotClip = 0;
+    CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
+    // A weapon with the idle alone: a shot is abandoned.
+    PC::ViewmodelDefinition still;
+    still.clips["Idle"] = {TimedClip(2.0F)};
+    input.seconds = 10.1;
+    pick = PC::ViewmodelClipAt(still, input);
+    CHECK_MESSAGE(pick.clip == &still.clips["Idle"][0], "[pvp-viewmodel-abandoned-next]");
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned] " << Joined(pick));
+    // No rows at all: nothing to sample.
+    const PC::ViewmodelDefinition none;
+    pick = PC::ViewmodelClipAt(none, input);
+    CHECK_MESSAGE(pick.clip == nullptr, "[pvp-viewmodel-event-none]");
+    // Every event passed over is in the pick, not the first alone: the shot, the new life's Draw and the idle.
+    for (const std::string_view event : {PC::kViewmodelShoot, PC::kViewmodelDraw, PC::kViewmodelIdle}) {
+        CHECK_MESSAGE(Abandons(pick, event), "[pvp-viewmodel-abandoned-every] " << event << " in " << Joined(pick));
+    }
+}
+
+// An event's playing time (viewmodel.animset.json's seconds): the clip is played over it, whatever its own length; a
+// span of the rules' (a change, a reload) stretches its clip over that span, its time or not.
+TEST_CASE("client: an event's playing time plays its clip over it; a span of the rules' plays over the span") {
+    PC::ViewmodelDefinition fists;  // as the fists' table: punches of 0.6 s and 0.8 s played over 0.5 s
+    fists.clips["Idle"] = {TimedClip(2.0F)};
+    fists.clips["Shoot"] = {TimedClip(0.6F), TimedClip(0.8F)};
+    for (PC::ViewmodelClip& punch : fists.clips["Shoot"]) punch.seconds = 0.5F;
+    const PC::ViewmodelClip& idle = fists.clips["Idle"][0];
+    sim::AnimationInput input;
+    input.lifeSeconds = 0.0;
+    input.shotSeconds = 10.0;
+    for (const std::uint32_t shotClip : {0U, 1U}) {
+        CAPTURE(shotClip);
+        input.shotClip = shotClip;
+        const PC::ViewmodelClip& punch = fists.clips["Shoot"][shotClip];
+        // Half way through the 0.5 s: half way through the clip.
+        input.seconds = 10.25;
+        PC::ViewmodelPick pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &punch, "[pvp-viewmodel-seconds-played]");
+        CHECK_MESSAGE(std::abs(pick.seconds - 0.5F * punch.Duration()) < 1e-4F, "[pvp-viewmodel-seconds-played] half way: " << pick.seconds);
+        // Just before the 0.5 s: near the clip's end; at it: the idle, though the clip itself is longer.
+        input.seconds = 10.49;
+        pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &punch, "[pvp-viewmodel-seconds-length] still the punch");
+        CHECK(std::abs(pick.seconds - 0.98F * punch.Duration()) < 1e-3F);
+        input.seconds = 10.5;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(fists, input).clip == &idle, "[pvp-viewmodel-seconds-length] over at 0.5 s");
+    }
+    // The idle's loop and the new life's Draw played over theirs.
+    PC::ViewmodelDefinition slow;
+    slow.clips["Idle"] = {TimedClip(2.0F)};
+    slow.clips["Idle"][0].seconds = 4.0F;
+    slow.clips["Draw"] = {TimedClip(0.5F)};
+    slow.clips["Draw"][0].seconds = 1.0F;
+    input = sim::AnimationInput{};
+    input.lifeSeconds = 10.0;
+    input.seconds = 10.75;
+    PC::ViewmodelPick pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Draw"][0], "[pvp-viewmodel-seconds-draw] still drawing past the clip's own 0.5 s");
+    CHECK(std::abs(pick.seconds - 0.375F) < 1e-4F);
+    input.seconds = 13.0;
+    pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Idle"][0], "[pvp-viewmodel-seconds-idle]");
+    CHECK_MESSAGE(std::abs(pick.seconds - 6.5F) < 1e-4F, "[pvp-viewmodel-seconds-idle] 13 s of a 4 s loop of a 2 s clip: " << pick.seconds);
+    // A change: the Draw over the rules' span, its own time not read.
+    input = sim::AnimationInput{};
+    input.seconds = 20.05;
+    input.drawStart = 20.0;
+    input.drawEnd = 20.1;
+    pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Draw"][0], "[pvp-viewmodel-seconds-span]");
+    CHECK_MESSAGE(std::abs(pick.seconds - 0.25F) < 1e-4F, "[pvp-viewmodel-seconds-span] half the span: half the clip: " << pick.seconds);
+}
+
+TEST_CASE("client: an abandoned event is told once for each weapon and event") {
+    PC::AbandonedEvents told;
+    CHECK_MESSAGE(told.Note(2, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned-told] the first time");
+    for (int frame = 0; frame < 50; ++frame) CHECK_FALSE_MESSAGE(told.Note(2, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned-once]");
+    CHECK_MESSAGE(told.Note(2, PC::kViewmodelDraw), "[pvp-viewmodel-abandoned-told] another event");
+    CHECK_MESSAGE(told.Note(1, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned-told] another weapon");
+}
+
+// The log lines naming the fists' dropped first-person events (any thread writes them).
+std::mutex fistsToldLock;
+std::vector<std::string> fistsTold;
+void KeepFistsTold(const GYO::Engine::Base::LogMessage& message) noexcept {
+    try {
+        if (message.text.find("fists/weapon.json has no clip for") == std::string_view::npos) return;
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        fistsTold.emplace_back(message.text);
+    } catch (...) {
+    }
+}
+
+TEST_CASE("client: the fists' first person: their arms drawn, Idle and the punches played; the Draw, without a row, dropped and told once; the punches keep their timing") {
+    {
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        fistsTold.clear();
+    }
+    const GYO::Engine::Base::LogHandler previous = GYO::Engine::Base::SetLogHandler(&KeepFistsTold);
+    struct Restore {
+        GYO::Engine::Base::LogHandler handler;
+        ~Restore() { GYO::Engine::Base::SetLogHandler(handler); }
+    } restore{previous};
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    const auto press = [&] {
+        for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+        }
+    };
+    press();  // takes the pointer
+    REQUIRE(PC::StatusOf(setup.Client()).captured);
+    // The Nailer (all five clips) in hand: nothing dropped. Then empty hands at the Match: the fists.
+    setup.Frames(30);
+    {
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        REQUIRE(fistsTold.empty());
+    }
+    *GameWorld(*setup.match).GetMut<PW::ActiveItem>(own) = PW::ActiveItem{0, 0, 0, 0};
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own).has_value());
+    REQUIRE_MESSAGE(PW::WieldedOf(setup.Sim(), own)->weapon == 2U, "the fists in hand at the Client");
+    // Punches: each reaches the Match; one within the cooldown (0.5 s, 32 steps) does not; one after it does.
+    K::World& match = GameWorld(*setup.match);
+    const std::uint32_t before = match.Get<PW::PlayerCombat>(own)->shots;
+    press();
+    setup.Frames(4);
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 1, "[pvp-fists-client-punch] the punch reaches the Match");
+    press();
+    setup.Frames(4);
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 1, "[pvp-fists-client-cooldown] none within the cooldown");
+    setup.Frames(40);
+    press();
+    setup.Frames(4);
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 2, "[pvp-fists-client-cooldown] one after it");
+    setup.Frames(40);
+    std::vector<std::string> told;
+    {
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        told = fistsTold;
+    }
+    CAPTURE(told.size());
+    // The Draw (the fists have no row for it; H1): told once over 120 frames.
+    CHECK_MESSAGE(std::count_if(told.begin(), told.end(), [](const std::string& line) { return line.find(" Draw:") != std::string::npos; }) == 1,
+                  "[pvp-viewmodel-abandoned-once] the fists' Draw");
+    // The punches and the idle have their rows: never dropped.
+    for (const char* event : {" Shoot:", " Idle:"}) {
+        CHECK_MESSAGE(std::none_of(told.begin(), told.end(), [&](const std::string& line) { return line.find(event) != std::string::npos; }),
+                      "[pvp-fists-fp-rows] the fists'" << event << " is played");
+    }
+    CHECK_MESSAGE(told.size() == std::set<std::string>(told.begin(), told.end()).size(), "[pvp-viewmodel-abandoned-once] no line twice");
+    // The fists' arms are on the viewmodel camera's layer, every part of them; no other weapon's first-person part is.
+    const PC::ViewmodelDefinition& fists = setup.presentation->viewmodels[2];
+    REQUIRE(fists.models.size() == 1U);
+    const std::string& fistsArms = fists.models[0].asset;
+    std::set<std::string> gunAssets;  // the guns' models and their arms'
+    for (std::size_t weapon = 0; weapon < 2; ++weapon) {
+        for (const PC::ViewmodelModel& model : setup.presentation->viewmodels[weapon].models) gunAssets.insert(model.asset);
+    }
+    REQUIRE_FALSE(gunAssets.contains(fistsArms));
+    std::size_t armsShown = 0;
+    std::size_t gunsShown = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        if (mesh == nullptr || layers == nullptr || layers->mask == 0U || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model == nullptr) continue;
+        if (model->Id().Text() == fistsArms) ++armsShown;
+        if (gunAssets.contains(model->Id().Text())) ++gunsShown;
+    }
+    CHECK_MESSAGE(armsShown == fists.models[0].model->meshes.size(), "[pvp-fists-fp-arms-drawn] " << armsShown);
+    CHECK_MESSAGE(gunsShown == 0U, "[ws-viewmodel-hidden] no gun's part with the fists: " << gunsShown);
+}
+
+TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip or several, and each event's playing time; version 1, a missing clip and a time not above 0 do not") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    // The shipped fists: their arms alone; the idle at its own speed and two punches played over 0.5 s; no Reload, Draw
+    // or Hide (H1), no reload sound.
+    REQUIRE(shipped->viewmodels.size() == 3U);
+    const PC::ViewmodelDefinition& fists = shipped->viewmodels[2];
+    CHECK_MESSAGE(fists.models.size() == 1U, "[pvp-fists-fp-rows] the arms alone");
+    REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelIdle) != nullptr, "[pvp-fists-fp-rows] the idle");
+    CHECK_MESSAGE(!fists.ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional] the idle at its own speed");
+    REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelShoot) != nullptr, "[pvp-fists-fp-rows] the punches");
+    CHECK_MESSAGE(fists.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-fists-fp-rows] two punches");
+    for (const PC::ViewmodelClip& punch : *fists.ClipsOf(PC::kViewmodelShoot)) {
+        CHECK_MESSAGE(punch.seconds == std::optional<float>{0.5F}, "[pvp-viewmodel-seconds-read] " << punch.asset);
+    }
+    for (const std::string_view event : {PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
+        CHECK_MESSAGE(fists.ClipsOf(event) == nullptr, "[pvp-fists-fp-rows] H1: " << event);
+    }
+    CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
+    CHECK_MESSAGE(!fists.shotSound.has_value(), "[pvp-fists-no-shot-sound] the fists' punches are silent");
+    // The guns: all five events, the reload's sound and the shot's.
+    for (std::size_t weapon = 0; weapon < 2; ++weapon) {
+        CAPTURE(weapon);
+        for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
+            CHECK_MESSAGE(shipped->viewmodels[weapon].ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
+        }
+        CHECK_FALSE(shipped->viewmodels[weapon].reloadSound.clip.empty());
+        REQUIRE_MESSAGE(shipped->viewmodels[weapon].shotSound.has_value(), "[pvp-gun-shot-sound]");
+        CHECK_MESSAGE(shipped->viewmodels[weapon].shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
+    }
+    // A copy of the content whose Nailer's table is rewritten.
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / ("gyo-pvp-viewmodel-table-" + std::to_string(std::random_device{}()));
+    std::filesystem::copy(PVP_CONTENT_ROOT, root, std::filesystem::copy_options::recursive);
+    struct Remove {
+        std::filesystem::path path;
+        ~Remove() {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } remove{root};
+    const auto table = [&](const std::string& text) {
+        std::ofstream out(root / "weapons" / "nailer_v2" / "viewmodel" / "viewmodel.animset.json", std::ios::binary);
+        out << text;
+    };
+    const std::string idle = R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle", "clip": "Armature|Idle"})";
+    const std::string shoot = R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.shoot", "clip": "Armature|Shoot"})";
+    // The idle and two shots (the same clip twice), and a row no event plays: read; no reload sound.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + R"(, "Shoot": [)" + shoot + ", " + shoot + R"(], "Slash": )" + shoot + "}}");
+    const auto two = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(two.has_value(), "[pvp-viewmodel-rows-optional] " << error);
+    const PC::ViewmodelDefinition& nailer = two->viewmodels[0];
+    CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-viewmodel-row-array]");
+    CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelReload) == nullptr, "[pvp-viewmodel-rows-optional]");
+    CHECK_MESSAGE(nailer.ClipsOf("Slash") != nullptr, "[pvp-viewmodel-row-kept] a row no event plays yet");
+    CHECK_MESSAGE(nailer.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
+    CHECK_MESSAGE(Math::Length(nailer.anchor - shipped->viewmodels[0].anchor) < 1e-6F, "[pvp-viewmodel-anchor] the Idle's start, as before");
+    // No Idle: anchored at the weapon model's rest pose.
+    table(R"({"version": 2, "clips": {"Shoot": )" + shoot + "}}");
+    const auto restless = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(restless.has_value(), "[pvp-viewmodel-rows-optional] " << error);
+    {
+        const PC::ViewmodelDefinition& weapon = restless->viewmodels[0];
+        const GYO::Engine::Model::ModelData& model = *weapon.models.front().model;
+        std::vector<GYO::Engine::Model::LocalTransform> local(model.nodes.size());
+        GYO::Engine::Model::RestPose(model.nodes, local);
+        std::vector<Math::Matrix4> nodes(local.size());
+        GYO::Engine::Model::ComputeModelSpace(model.nodes, local, nodes);
+        const auto node = model.FindNode("main_j");
+        REQUIRE(node.has_value());
+        const Math::Vec3 rest{nodes[*node].values[12], nodes[*node].values[13], nodes[*node].values[14]};
+        CHECK_MESSAGE(Math::Length(weapon.anchor - rest) < 1e-5F, "[pvp-viewmodel-anchor-rest]");
+    }
+    // Each event's playing time: every clip of its row has it; one for an event without a row is kept unread; a time not
+    // above 0, or not a number, is not read.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + R"(, "Shoot": [)" + shoot + ", " + shoot + R"(]}, "seconds": {"Shoot": 0.25, "Slash": 1}})");
+    const auto timed = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(timed.has_value(), "[pvp-viewmodel-seconds-read] " << error);
+    for (const PC::ViewmodelClip& shot : *timed->viewmodels[0].ClipsOf(PC::kViewmodelShoot)) {
+        CHECK_MESSAGE(shot.seconds == std::optional<float>{0.25F}, "[pvp-viewmodel-seconds-read]");
+    }
+    CHECK_MESSAGE(!timed->viewmodels[0].ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional]");
+    for (const std::string bad : {"0", "-0.5", "\"fast\""}) {
+        CAPTURE(bad);
+        table(R"({"version": 2, "clips": {"Shoot": )" + shoot + R"(}, "seconds": {"Shoot": )" + bad + "}}");
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-seconds-positive]");
+        CHECK_MESSAGE(error.find("seconds") != std::string::npos, error);
+    }
+    // A definition without a model and an empty table: read; nothing to draw, no anchor_node needed, no rows.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + "}}");
+    {
+        std::ofstream empty(root / "weapons" / "fists" / "viewmodel" / "viewmodel.animset.json", std::ios::binary);
+        empty << R"({"version": 2, "clips": {}})";
+        std::ofstream out(root / "weapons" / "fists" / "viewmodel" / "fists_viewmodel.json", std::ios::binary);
+        out << R"({"version": 1, "animation_set_asset_id": "object_fps_pvp.animset.fists.viewmodel", "offset_meters": [0, 0, 0],)"
+               R"( "rotation_degrees": [0, 0, 0], "scale": 1.0, "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
+               R"( "recoil": {"kick_degrees": 0.0, "recovery_per_second": 18.0}})";
+    }
+    const auto bare = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(bare.has_value(), "[pvp-viewmodel-no-model] " << error);
+    CHECK_MESSAGE(bare->viewmodels[2].models.empty(), "[pvp-viewmodel-no-model]");
+    CHECK_MESSAGE(bare->viewmodels[2].clips.empty(), "[pvp-viewmodel-empty-table]");
+    // Version 1, and a row whose clip the file lacks: not read.
+    table(R"({"version": 1, "clips": {"Idle": )" + idle + "}}");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-table-version]");
+    CHECK_MESSAGE(error.find("unsupported version") != std::string::npos, error);
+    table(R"({"version": 2, "clips": {"Idle": {"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle", "clip": "Armature|Nothing"}}})");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-clip-missing]");
+    CHECK_MESSAGE(error.find("no clip 'Armature|Nothing'") != std::string::npos, error);
 }
 
 // A first-person model of rigid parts on nodes (no skin): each part's node, or a node above it, is one the clips drive,
@@ -1950,7 +2522,7 @@ TEST_CASE("client: every first-person model without a skin hangs its parts from 
             const GYO::Engine::Model::ModelData& model = *viewmodel.models[i].model;
             if (!model.skins.empty() || model.meshes.empty()) continue;
             CAPTURE(viewmodel.models[i].asset);
-            for (const PC::ViewmodelClip* clip : {&viewmodel.idle, &viewmodel.shoot, &viewmodel.reload, &viewmodel.draw, &viewmodel.hide}) {
+            for (const PC::ViewmodelClip* clip : EveryClip(viewmodel)) {
                 CAPTURE(clip->asset);
                 std::set<std::uint32_t> bound;
                 for (const auto& b : clip->bindings[i]) bound.insert(b.target);
@@ -1971,7 +2543,7 @@ TEST_CASE("client: every first-person model without a skin hangs its parts from 
                 for (const auto& mesh : model.meshes) {
                     if (std::memcmp(&first[mesh.node], &last[mesh.node], sizeof(Math::Matrix4)) != 0) ++moved;
                 }
-                if (clip != &viewmodel.idle) CHECK_MESSAGE(moved > 0, "[ws-rigid-moves]");
+                if (clip != &ClipOf(viewmodel, PC::kViewmodelIdle)) CHECK_MESSAGE(moved > 0, "[ws-rigid-moves]");
             }
         }
     }
@@ -1999,23 +2571,30 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
     };
     const auto list = object_fps_pvp::sim::ParseWeaponList(read("weapons.json"), error);
     REQUIRE_MESSAGE(list.has_value(), error);
-    std::vector<object_fps_pvp::sim::WeaponGrip> files;
+    // Each weapon's world file's grip (none: a weapon without a world file, the fists: nothing in the hand).
+    std::vector<std::optional<object_fps_pvp::sim::WeaponGrip>> files;
     for (const std::string& path : *list) {
         const auto weapon = object_fps_pvp::sim::ParseWeapon(read(path), error);
         REQUIRE_MESSAGE(weapon.has_value(), path << ": " << error);
-        REQUIRE_MESSAGE(weapon->world.has_value(), "[ws-grip] " << path);
+        if (!weapon->world) {
+            files.emplace_back();
+            continue;
+        }
         const std::string world = path.substr(0, path.find_last_of('/') + 1) + *weapon->world;
         const auto held = object_fps_pvp::sim::ParseHeldWeapon(read(world), error);
         REQUIRE_MESSAGE(held.has_value(), world << ": " << error);
         files.push_back(held->grip);
     }
-    REQUIRE_MESSAGE(files.size() == presentation->viewmodels.size(), "[ws-grip] one world file for each weapon");
+    REQUIRE_MESSAGE(files.size() == presentation->viewmodels.size(), "[ws-grip] one entry for each weapon");
+    REQUIRE_MESSAGE(std::count_if(files.begin(), files.end(), [](const auto& grip) { return grip.has_value(); }) >= 2, "[ws-grip] the guns");
     for (std::size_t weapon = 0; weapon < files.size(); ++weapon) {
         const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels[weapon];
-        CAPTURE(viewmodel.models.front().asset);
+        CAPTURE(weapon);
+        CHECK_MESSAGE(viewmodel.held.has_value() == files[weapon].has_value(), "[ws-grip] held exactly when the weapon has a world file");
+        if (!files[weapon]) continue;
         REQUIRE_MESSAGE(viewmodel.held.has_value(), "[ws-grip]");
         CHECK_MESSAGE(object_fps_pvp::character::SocketNode(*rig, viewmodel.held->socket).has_value(), "[ws-grip-socket]");
-        const object_fps_pvp::sim::WeaponGrip& grip = files[weapon];
+        const object_fps_pvp::sim::WeaponGrip& grip = *files[weapon];
         const Math::Matrix4 expected =
             Math::ComposeTRS(grip.translation, Math::Quaternion{grip.rotation[0], grip.rotation[1], grip.rotation[2], grip.rotation[3]},
                              Math::Vec3{grip.scale, grip.scale, grip.scale});
@@ -2139,16 +2718,18 @@ std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, con
     return content;
 }
 
-// TwoExpeditions with coop after survival.
-std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
-
-// base with common rules that do not write a game's result back (the shipped ones do: result is the common rules' until
-// the stage rules decide it, map-is-map declaration 7).
-std::shared_ptr<const PW::GameContent> NoWriteBack(const PW::GameContent& base) {
-    auto content = std::make_shared<PW::GameContent>(base);
-    content->rules.common.tables.result.writeBack = false;
+// The shipped content with every expedition's leg on the field stage (the one that takes the carried items and writes
+// them back): the save's flow at the single player's room, whichever map is chosen.
+std::shared_ptr<const PW::GameContent> AllOnField() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::ExpeditionContent& expedition : content->expeditions) {
+        for (PW::ExpeditionContent::Leg& leg : expedition.legs) leg.stage = Field();
+    }
     return content;
 }
+
+// TwoExpeditions with coop after survival.
+std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
 } // namespace
 
@@ -2351,7 +2932,7 @@ namespace {
 
 TEST_CASE("client: single player: the room, a game without a server, the pause, the evacuation settles the save") {
     TempDirectory directory;
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     const auto noSocket = [&setup] { return !setup.client->Buffer().Find<N::NetService>()->UdpAddress().has_value(); };
     setup.Load();
     // The menu's first button: single player.
@@ -2493,7 +3074,7 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -2546,8 +3127,8 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .carried = EnteringSave().carried};
-    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, NoWriteBack(*ShippedContent()));
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+    Setup setup(1, 4, 0, game, directory.Utf8());
     // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
@@ -2568,34 +3149,33 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
                   "[sv-solo-stash-retried] " << FileText(path));
 }
 
-TEST_CASE("client: single player: rules that do not write back: the carried list stays, the record counts the game and its death") {
+TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .carried = EnteringSave().carried};
-    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, NoWriteBack(*ShippedContent()));
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // 開始: the first map, the training ground
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-train-solo-reads] " << setup.Screen().stage);
+    CHECK_MESSAGE(setup.Screen().carried.empty(), "[pvp-train-solo-reads] the room read nothing: empty-handed");
     PlaySolo(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
-    const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
-    REQUIRE(nailer != 0);
-    solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
-    // Killed once: it respawns with its items (the deaths are counted whatever the rules write back).
+    CHECK_MESSAGE(PW::ItemInSlot(solo, own, 1) == 0, "[pvp-train-solo-reads] nothing in hand");
     PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
     dead.hp = 0;
     dead.life = object_fps_pvp::sim::LifeState::Dead;
     dead.respawnTick = TickOf(solo) + 10;
     solo.Insert(own, dead);
     setup.Frames(16);
-    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
     EvacuateSolo(setup);
-    const auto save = PC::ReadSave(path);
-    REQUIRE(save.has_value());
-    // The list it entered with, less the refused entry (in the stash once: not back in the carried list).
-    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}), "[sv-solo-no-write-back] " << FileText(path));
-    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-no-write-back-stash] " << FileText(path));
-    CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record-no-write-back] " << save->record.games << " " << save->record.deaths);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-solo-writes] the save untouched: " << FileText(path));
 }
 
 TEST_CASE("client: single player: a save that does not read keeps the player in the room, unwritten; a game left midway writes nothing") {
@@ -2607,7 +3187,7 @@ TEST_CASE("client: single player: a save that does not read keeps the player in 
         std::ofstream out(path, std::ios::binary);
         out << broken;
     }
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -3540,7 +4120,49 @@ TEST_CASE("client: the loading screen waits for the Match's start; it is judged 
     CHECK_MESSAGE((shown && !other), "[pvp-loading-arena] when ready, the Match's arena is shown (and the first one no more)");
 }
 
-TEST_CASE("client: the pause comes when the window loses its focus, or the pointer is given back with Tab") {
+namespace {
+
+// The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
+GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
+    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
+    REQUIRE(layout.has_value());
+    for (const auto& element : layout.value()) {
+        if (element.id != id) continue;
+        const GYO::Engine::Math::Rect& b = element.boundsPixels;
+        return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+                (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+    }
+    FAIL("no element " << id);
+    return {};
+}
+
+// Whether the root shows the canvas, laid out.
+bool CanvasShown(Setup& setup, const std::string_view canvas) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    return state != nullptr && state->runtime && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
+}
+
+// A left click at a point of the window: the cursor moves there, the button goes down, then up.
+void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
+    setup.Next().moves.push_back(I::CursorMoved{at, {}});
+    setup.Frame();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = at;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+}
+
+} // namespace
+
+TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives the pointer back; its box keeps the pointer until 続ける") {
     Setup setup;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
     setup.Frames(3);  // the loading page leaves (a request, applied next frame)
@@ -3556,20 +4178,22 @@ TEST_CASE("client: the pause comes when the window loses its focus, or the point
     window->focused = false;
     setup.Frames(2);
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-focus] " << canvas());
-    // Back in focus, a click takes the pointer: the game again; Tab gives it back: the pause.
+    // Back in focus, the pause's box has the pointer: a click or Tab under it does not give the game the pointer.
     setup.Client().ResourceMut<W::WindowState>()->focused = true;
-    setup.Frame();
-    I::MouseButtonInput click;
-    click.button = I::MouseButton::Left;
-    click.state = I::ButtonState::Pressed;
-    click.position = {640.0F, 360.0F};
-    setup.Next().buttons.push_back(click);
-    setup.Frame();
-    click.state = I::ButtonState::Released;
-    setup.Next().buttons.push_back(click);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    ClickAt(setup, {20.0F, 20.0F});
     setup.Frames(2);
-    REQUIRE(PC::StatusOf(setup.Client()).captured);
-    REQUIRE(canvas() != "pause");
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] a click under the pause's box is the box's");
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup.Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] Tab under the pause's box is the box's");
+    CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-box-pointer] " << canvas());
+    // 続ける: the game again, and the pointer the game's once the box is gone; Tab gives it back: the pause.
+    ClickAt(setup, ElementCentre(setup, "resume"));
+    setup.Frames(2);
+    CHECK_MESSAGE(canvas().empty(), "[pvp-pause-resume] " << canvas());
+    REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-resume] 続ける gives the game the pointer");
     setup.Press(I::KeyCode::Tab);
     setup.Frames(2);
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-tab] " << canvas());
@@ -4269,7 +4893,7 @@ struct NetworkClient final {
             K::Mount mount;
             mount.schedule = std::string(O::DefaultSchedules::frame);
             mount.stage = std::string(O::DefaultSchedules::preUpdate);
-            mount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            mount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(mount));
             setup.Registrar().AddSystem<&WriteEvents>(std::move(write));
             setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -4403,7 +5027,11 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                     "the lobby read the record: " << client.Binding("record") << " / " << client.Binding("notice"));
     const std::string before = client.Binding("record");
     REQUIRE(RunUntil(client, loaded, 20));
-    for (int i = 0; i < 5; ++i) Press(client, I::KeyCode::Tab);
+    // The second map (the fifth button): a field, whose game writes the save (the first, the training ground, does not:
+    // safehouse phase 1 declaration, T); then create (the sixth).
+    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
+    Press(client, I::KeyCode::Enter);
+    Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Room; }, 20), client.Binding("status"));
     REQUIRE(RunUntil(client, loaded, 20));
@@ -4808,8 +5436,7 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory);
     const std::uint64_t request = setup->Screen().entry ? setup->Screen().entry->request : 0;
-    REQUIRE_MESSAGE(request != 0, "[sv-entry-request] the game took an entry from the save");
-    CHECK(setup->Screen().entry->items == MultiSave().carried);
+    REQUIRE_MESSAGE(request != 0, "[sv-entry-request] the game made an entry");
     // Before the check passes: no hand-in, so no player at the Match, and the save as it was.
     bool earlyPlayer = false;
     bool earlyEntry = false;
@@ -4823,6 +5450,8 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     CHECK_MESSAGE(!earlyPlayer, "[sv-hand-in-after-check] no player before the content check passed");
     CHECK_MESSAGE(!earlyEntry, "[sv-entry-before-hand-in] no entry before the content check passed");
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }), "[sv-receipt-written]");
+    // What was handed in is the save's carried list, read at the first hand-in (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(save.carried.empty(), "[sv-receipt-written] the carried list is the Match's now");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
@@ -4857,9 +5486,7 @@ TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the 
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     const std::string before = FileText(PC::SavePath(directory.Utf8()));
-    auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-    other->rules.common.tables.death.respawnSeconds += 1.0;
-    auto setup = MultiSetup(directory, 0, other, ShippedContent());
+    auto setup = MultiSetup(directory, 0, OtherRules(), ShippedContent());
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 2000));
     setup->Frames(60);
     CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[sv-mismatch-untouched] the save's bytes as they were");
@@ -4884,11 +5511,107 @@ TEST_CASE("client: multiplayer: the settlement written back: the carried list is
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[sv-outcome-deaths-once] leaving does not add them again");
 }
 
-TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry is kept; rules that do not write back") {
+TEST_CASE("client: multiplayer: a game whose Match plays another stage is built again on it, the entry kept") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The Client starts on the training stage (the first: --connect says none); the Match plays the field.
+    auto setup = MultiSetup(directory);
+    const std::uint64_t request = setup->Screen().entry->request;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().stage == "field"; }, 2000), "[pvp-stage-followed] " << setup->Screen().stage);
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == request, "[pvp-stage-followed] the same request");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[pvp-stage-followed] handed in on the Match's stage");
+}
+
+namespace {
+
+// The pause's way out (its focused button), then the leave's confirmation page.
+void AskLeave(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+}
+
+} // namespace
+
+TEST_CASE("client: training: a multiplayer game on the training stage reads and writes nothing of the save") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
+    setup->Frames(60);
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
+    CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
+    // A death, counted by the Client: nothing of it is written either.
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    // The menu's leave, confirmed: the Match lets the player go (not into a held seat), the save byte for byte as it was.
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[pvp-train-leave-tells-match] seated: the leave is confirmed");
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400));
+    setup->Frames(10);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[pvp-train-leave-tells-match] the Match let the player go");
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->vacant.empty(), "[pvp-train-leave-tells-match] no seat held");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: training: a multiplayer game on the training stage ended by the Match goes back to the lobby, writing nothing") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-train-outcome-leaves]");
+    CHECK_MESSAGE(setup->Screen().status.find("対戦が終わりました") != std::string::npos, "[pvp-train-outcome-leaves] " << setup->Screen().status);
+    setup->Frames(10);
+    // Left by the settlement: its death is not written either (WriteDeathsOnLeave).
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry is kept") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     // The Match plays coop, the Client starts on survival (the first): the game is built again on coop.
-    const auto content = NoWriteBack(*WithCoop(*ShippedContent(), false));
+    const auto content = WithCoop(*ShippedContent(), false);
     const auto coop = content->FindTeamRules("coop");
     REQUIRE(coop.has_value());
     auto setup = MultiSetup(directory, *coop, content, content);
@@ -4896,23 +5619,10 @@ TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry 
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().teamRules == "coop"; }, 2000), "the game built again on coop");
     REQUIRE(setup->Screen().entry.has_value());
     CHECK_MESSAGE(setup->Screen().entry->request == request, "[sv-rebuild-keeps-entry] the same request");
-    CHECK(setup->Screen().entry->items == MultiSave().carried);
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    // The list the first hand-in read from the save (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
     CHECK_MESSAGE(MatchItems(*setup) == 5, "[sv-rebuild-keeps-entry] one set of items at the Match");
-    // What comes out differs from what went in (rounds fired at the Match): written back, the save would take it.
-    K::World& match = GameWorld(*setup->match);
-    const K::EntityId weapon = PW::HeldWeapon(match, PlayerOf(match, 1));
-    REQUIRE(weapon != 0);
-    auto magazine = match.GetMut<PW::Magazine>(weapon);
-    REQUIRE(static_cast<bool>(magazine));
-    magazine->rounds = magazine->rounds == 1 ? 2 : 1;
-    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
-    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
-    const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[sv-outcome-no-write-back] the entered list less the refused entry");
-    const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
-    CHECK_MESSAGE(save.stash == stash, "[sv-outcome-no-write-back] the refused entry once, in the stash");
-    CHECK(!save.entry);
 }
 
 TEST_CASE("client: multiplayer: while the Match is slow the hand-in is sent again; one receipt is written and nothing is made twice") {
@@ -5054,25 +5764,6 @@ K::EntityId ControllerAtMatch(Setup& setup, const K::EntityId player) {
     return 0;
 }
 
-// The pause's way out (its focused button), then the leave's confirmation page.
-void AskLeave(Setup& setup) {
-    setup.Press(I::KeyCode::Escape);
-    setup.Frames(2);
-    for (int i = 0; i < 400; ++i) {
-        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
-        setup.Frames(1);
-    }
-    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
-    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
-    setup.Press(I::KeyCode::Enter);
-    setup.Frames(2);
-    for (int i = 0; i < 400; ++i) {
-        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
-        setup.Frames(1);
-    }
-}
 
 // A save with an entry of a game the player may still be in (the core PvP loadout already handed in when received).
 PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {
@@ -5257,6 +5948,34 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
     setup->Frames(10);
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
+}
+
+TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    // The game has the pointer (a click), then Escape gives it back with the pause.
+    ClickAt(*setup, {640.0F, 360.0F});
+    REQUIRE(PC::StatusOf(setup->Client()).captured);
+    setup->Press(I::KeyCode::Escape);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 400));
+    REQUIRE_FALSE(PC::StatusOf(setup->Client()).captured);
+    // この対戦を離れる clicked: the leave's confirmation, and the pointer still the player's to click its buttons.
+    ClickAt(*setup, ElementCentre(*setup, "evacuate"));
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "leave"); }, 400));
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] the button's click did not take the pointer");
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorVisible);
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::None);
+    // A click under the confirmation, off its buttons, is the box's too.
+    ClickAt(*setup, {20.0F, 20.0F});
+    setup->Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] a click under the leave's box");
+    // The pointer is free to press 離れる on the confirmation.
+    ClickAt(*setup, ElementCentre(*setup, "leave"));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ui-click-not-game] " << setup->Screen().status);
 }
 
 TEST_CASE("client: resume: the leave waits for the Match's answer: a LeaveMatch that does not get through at first gets through later") {
@@ -5501,4 +6220,207 @@ TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the
     REQUIRE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive);
     setup.Frames(120);
     CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
+}
+
+// A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
+// another player's, is silent; the other player's Nailer is heard.
+TEST_CASE("client: a punch is silent, the own and the other player's; the other player's Nailer shot is heard") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId rival = PlayerOf(match, 2);
+    REQUIRE(rival != 0);
+    // Both empty-handed at the Match: the fists.
+    *match.GetMut<PW::ActiveItem>(own) = PW::ActiveItem::Holding(0);
+    *match.GetMut<PW::ActiveItem>(rival) = PW::ActiveItem::Holding(0);
+    Capture(setup);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 2U);
+    // The own punch.
+    const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+    const std::uint64_t ownBefore = SoundsSubmitted(*setup.client);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == ownBefore, "[pvp-punch-silent] the own punch: " << SoundsSubmitted(*setup.client) - ownBefore);
+    // The other player punches over a second (two punches on its cooldown).
+    PW::PlayerInput fire;
+    fire.present = 1;
+    fire.yaw = match.Get<PW::PlayerBody>(rival)->yaw;
+    fire.Press(PW::kPressFire, true);
+    const std::uint32_t rivalShots = match.Get<PW::PlayerCombat>(rival)->shots;
+    const std::uint64_t remoteBefore = SoundsSubmitted(*setup.client);
+    setup.otherInput = fire;
+    setup.Frames(60);
+    setup.otherInput.reset();
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(rival)->shots > rivalShots);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == remoteBefore,
+                  "[pvp-remote-punch-silent] the other player's punches: " << SoundsSubmitted(*setup.client) - remoteBefore);
+    // Its Nailer in hand again: its shots are heard.
+    *match.GetMut<PW::ActiveItem>(rival) = PW::ActiveItem::Holding(1);
+    setup.Frames(60);
+    const std::uint64_t nailerBefore = SoundsSubmitted(*setup.client);
+    const std::uint32_t nailerShots = match.Get<PW::PlayerCombat>(rival)->shots;
+    setup.otherInput = fire;
+    setup.Frames(20);
+    setup.otherInput.reset();
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(rival)->shots > nailerShots);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) > nailerBefore, "[pvp-remote-shot-heard] the other player's Nailer");
+}
+
+// F held (unarmed-punch declaration 4.9.1): held to controls.json's seconds the Match holsters (the default weapon in
+// hand), and the Client hears the holster and the draw; held shorter, nothing.
+TEST_CASE("client: F held to its seconds holsters the Nailer at the Match, heard as a holster and a draw; F held shorter does nothing") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(*match.Get<PW::ActiveItem>(own) == PW::ActiveItem::Holding(1));
+    Capture(setup);
+    setup.Frames(30);
+    const double hold = setup.presentation->controls.holsterHoldSeconds;
+    const int frames = static_cast<int>(std::ceil(hold * 60.0));
+    // Held for half its seconds: nothing.
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Pressed));
+    setup.Frames(frames / 2);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Released));
+    setup.Frames(60);
+    CHECK_MESSAGE(*match.Get<PW::ActiveItem>(own) == PW::ActiveItem::Holding(1), "[ws-client-holster-short] held shorter: no change");
+    // Held past its seconds: the holster, heard once as a holster and once as a draw.
+    const std::uint64_t soundsBefore = SoundsSubmitted(*setup.client);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Pressed));
+    setup.Frames(frames + 10);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Released));
+    setup.Frames(90);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 0U, "[ws-client-holster] the default weapon in hand at the Match");
+    CHECK_MESSAGE(!match.Get<PW::ActiveItem>(own)->Changing(), "[ws-client-holster] the change done");
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 2,
+                  "[ws-client-holster-sound] the holster and the draw: " << SoundsSubmitted(*setup.client) - soundsBefore);
+}
+
+// The safehouse (safehouse phase 1 declaration S1-g): its merchant, stash chest and gate drawn as boxes; at the gate the
+// prompt says how many of the players there have set off; when all have, the leg ends: a multiplayer game goes back to
+// the lobby, a single player's to its room on the same expedition, and neither touches the save (the safehouse stage
+// takes nothing). The gate stands at x 16.7 to 16.9, z 6.3 to 7.7.
+namespace {
+
+std::size_t SafehouseStage() {
+    const auto stage = ShippedContent()->FindStage("safehouse");
+    REQUIRE(stage.has_value());
+    return *stage;
+}
+
+std::string Prompt(Setup& setup) { return setup.Client().Resource<PC::InteractionPrompt>()->text; }
+
+void TapE(Setup& setup) {
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    setup.Frame();
+}
+
+} // namespace
+
+TEST_CASE("client: safehouse: two players set off at the gate, the prompt counting them; then the game goes back to the lobby, the save as it was") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Shown();
+    Capture(*setup);
+    CHECK_MESSAGE(setup->Screen().stage == "safehouse", "[pvp-safe-client] " << setup->Screen().stage);
+    for (const std::uint32_t object : {301U, 401U, 501U}) {
+        CAPTURE(object);
+        CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Render::Mesh3d>(PW::SceneEntity(object)) != nullptr,
+                      "[pvp-safe-fixtures-drawn] each fixture is a box in the picture");
+    }
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    // The own player looks along +Z (its view as the Client starts) at the gate's end; the other along +X at its side.
+    match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
+    match.GetMut<PW::PlayerBody>(other)->feet = {15.8F, 0.0F, 7.0F};
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::numbers::pi_v<float> / 2;
+    setup->otherInput = look;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（0/2 人）"; }),
+                    "[pvp-safe-prompt-count] at the gate, nobody set off: " << Prompt(*setup));
+    // A gate the Match is not sending (net's NotReceiving at the Sim World) is not prompted.
+    const K::EntityId gate = PW::SceneEntity(501);
+    setup->Sim().Insert(gate, GYO::Engine::Net::NotReceiving{});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup).empty(); }), "[pvp-safe-prompt-receiving] not sent: no prompt");
+    REQUIRE(static_cast<bool>(setup->Sim().Remove<GYO::Engine::Net::NotReceiving>(gate)));
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（0/2 人）"; }));
+    TapE(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（1/2 人）"; }),
+                    "[pvp-safe-prompt-count] one of two: " << Prompt(*setup));
+    setup->Frames(30);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[pvp-safe-client-deploy] one of two: the game goes on");
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    setup->otherInput = press;
+    setup->Frame();
+    setup->otherInput = look;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400),
+                    "[pvp-safe-client-deploy] both set off: the game ends");
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+    setup->Frames(10);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: safehouse: a single player sets off at the gate: back to its room on the safehouse, the save as it was") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    // The map (the second button) round to the safehouse, then the start (the first: the focus goes round).
+    setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    CHECK(setup.Screen().stage == "safehouse");
+    PlaySolo(setup);
+    Capture(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    solo.GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する（0/1 人）"; }), "[pvp-safe-prompt-count] " << Prompt(setup));
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400),
+                    "[pvp-safe-client-solo-deploy] the single player set off: the game ends");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+    CHECK_MESSAGE(setup.Screen().status.find("出発しました") != std::string::npos, "[pvp-safe-client-solo-deploy] " << setup.Screen().status);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", "[pvp-safe-client-solo-deploy] the same expedition chosen: " << setup.Binding("map"));
+    setup.Frames(10);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
 }

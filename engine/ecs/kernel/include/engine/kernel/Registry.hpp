@@ -151,10 +151,13 @@ template <auto Fn, class V>
 struct Mount {
     std::string schedule{};
     std::string stage{};
-    // Names of Systems, sets or sync points of the same schedule.
-    std::vector<std::string> before{};
-    std::vector<std::string> after{};
-    std::vector<std::string> sets{};
+    // Systems, sets or sync points of the same schedule. A target the schedule
+    // does not have makes no edge (FrozenRegistry::UnresolvedOrders).
+    std::vector<OrderTarget> before{};
+    std::vector<OrderTarget> after{};
+    // Sets of the same schedule to join (set labels only); one the schedule does
+    // not declare makes no member (FrozenRegistry::UnresolvedOrders).
+    std::vector<SetTarget> sets{};
     std::vector<ConditionRef> conditions{};
 };
 
@@ -182,7 +185,28 @@ enum class StagePlace : std::uint8_t {
 
 namespace Detail {
 struct RegistryData;
-}
+
+// What a registration keeps of a type: its layout and whether World::Summary hashes its values. One place for
+// every registration, the kernel's own included, so the check below holds for all of them.
+struct TypeShape {
+    std::size_t size;
+    std::size_t align;
+    bool trivialRelocate;
+    // Whether World::Summary hashes the type's values (Hash.hpp, kInSummary).
+    bool inSummary;
+
+    template <class T>
+    static TypeShape Of() noexcept {
+        static_assert(!(ExcludedFromSummary<T> && Hashable<T>),
+                      "GYO_KERNEL_REJECT_SUMMARY_EXCLUDED_HASHED: a type that declares kInSummary = false has no "
+                      "HashValue: the World summary and the authority digest hash through the same function (DI-KS 27)");
+        return TypeShape{.size = sizeof(T),
+                         .align = alignof(T),
+                         .trivialRelocate = std::is_trivially_copyable_v<T>,
+                         .inSummary = !ExcludedFromSummary<T>};
+    }
+};
+} // namespace Detail
 
 // Who registers (the orchestration layer gives it; declaration 3.2): the kernel
 // only stores it, compares two for equality and prints the name. The first
@@ -399,16 +423,7 @@ private:
     friend class Registry;
     friend struct TypeKeyCollisionProbe;
 
-    struct Shape {
-        std::size_t size;
-        std::size_t align;
-        bool trivialRelocate;
-
-        template <class T>
-        static Shape Of() noexcept {
-            return Shape{sizeof(T), alignof(T), std::is_trivially_copyable_v<T>};
-        }
-    };
+    using Shape = Detail::TypeShape;
 
     Registrar(Detail::RegistryData& data, std::uint32_t owner) : data_(&data), owner_(owner) {}
 
@@ -461,6 +476,10 @@ struct SchedulerShuffleProbe {
 // One per World. Registered by the Registry before any owner (ResourceId 0).
 // hookRoundLimit is in no fingerprint; 0 is a GYO_ASSERT when a Run starts.
 struct KernelSettings {
+    // Not simulation data (LIM-6: in no digest): left out of World::Summary, so
+    // the summary does not depend on the verification switch.
+    static constexpr bool kInSummary = false;
+
     bool accessVerification = false;
     bool breakOnKernelError = false;
     std::uint32_t hookRoundLimit = 8;
@@ -520,6 +539,8 @@ struct ColumnInfo {
     std::size_t size;
     std::size_t align;
     bool trivialRelocate;
+    // Whether World::Summary hashes the column (false: the type declares kInSummary = false).
+    bool inSummary;
     std::string owner;
 };
 
@@ -528,6 +549,8 @@ struct ResourceInfo {
     std::size_t size;
     std::size_t align;
     bool threadBound;
+    // Whether World::Summary hashes the resource (false: the type declares kInSummary = false).
+    bool inSummary;
     std::string owner;
 };
 
@@ -563,6 +586,8 @@ struct MessageInfo {
     std::string name;
     std::string owner;
     std::uint32_t capacity = 1024;
+    // Whether World::Summary hashes the buffer (false: the type declares kInSummary = false).
+    bool inSummary = true;
     // Derived at every BuildPlans: every reader, by (registrationSeq, mount,
     // condition) order, then the observers in Registrar::Observer order (DI-KS 25).
     std::vector<MessageReaderInfo> readers;
@@ -686,6 +711,33 @@ struct OrderEdge {
     friend bool operator==(const OrderEdge&, const OrderEdge&) = default;
 };
 
+// What an unresolved order asked for (UnresolvedOrder::relation).
+enum class OrderRelation : std::uint8_t {
+    Before,
+    After,
+    // Joining a set the schedule does not declare (no Registrar::Set).
+    InSet,
+};
+
+// One order or set membership whose target the schedule does not have: the
+// Module that registers it was not loaded, or the target was removed
+// (RemoveSystem). It makes no edge and is no startup error; it is listed for
+// diagnosis only (FrozenRegistry::UnresolvedOrders). An order to a declared set
+// with no members is resolved: it makes no edge and is not listed.
+struct UnresolvedOrder {
+    std::string schedule;
+    // The System or set that declared the order.
+    std::string subject;
+    // The subject is a set (SetOptions), not a System.
+    bool subjectIsSet;
+    OrderRelation relation;
+    std::string target;
+    // The target is a set label's (always for InSet).
+    bool targetIsSet;
+
+    friend bool operator==(const UnresolvedOrder&, const UnresolvedOrder&) = default;
+};
+
 // One conflicting pair with no order path that the Scheduler ordered by
 // registration (spec D.2 step 10): listed at diagnostic level.
 // There is no ambiguity error (v8-arch-gyo2-no-ambiguity-detection): a Serial
@@ -744,6 +796,11 @@ public:
     // schedule. A rollback Module reads it (its Derived order check, R-7) instead
     // of resolving the order rules again.
     [[nodiscard]] std::span<const OrderEdge> OrderGraph(std::string_view schedule) const noexcept;
+    // Every order and set membership with no target in its schedule: schedule
+    // by schedule in registration order; within one, Systems in registrationSeq
+    // order, then sets in registration order. An author's test may require it
+    // to be empty.
+    [[nodiscard]] std::span<const UnresolvedOrder> UnresolvedOrders() const noexcept;
     // Members of a named set (spec S13), in registration order of the members.
     [[nodiscard]] std::vector<ComponentId> SetMembers(SetId set) const;
     [[nodiscard]] std::span<const EffectInfo> Effects() const noexcept;

@@ -29,12 +29,12 @@ constexpr std::string_view kRoomInvitation = "マップを選んで「開始」�
 // The room's own state: the team rule it plays (the solo one), the installed expeditions (never none), the map chosen
 // among them and the save a game is entered from.
 struct SoloRoomState final {
+    static constexpr bool kInSummary = false;
     TeamRulesChoice teamRules;
     std::vector<ExpeditionChoice> expeditions;
     std::size_t map = 0;
     std::string savePath;
 };
-void HashValue(K::Hasher&, const SoloRoomState&) {}
 
 std::string MapLine(const SoloRoomState& state) { return "マップ: " + state.expeditions[state.map].name; }
 
@@ -46,14 +46,19 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             room.map = (room.map + 1) % room.expeditions.size();
             if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("map", MapLine(room));
         } else if (action->action == "pvp.start") {
-            auto save = ReadSave(room.savePath);
-            if (!save) {
-                if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("status", SaveText(save.error()));
-                continue;
-            }
             const ExpeditionChoice& chosen = room.expeditions[room.map];
-            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id,
-                                        .carried = std::move(save->carried)};
+            // The save is read only for a stage that takes the carried items.
+            std::vector<world::CarriedItem> carried;
+            if (chosen.soloTakesCarried) {
+                auto save = ReadSave(room.savePath);
+                if (!save) {
+                    if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("status", SaveText(save.error()));
+                    continue;
+                }
+                carried = std::move(save->carried);
+            }
+            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id, .stage = chosen.stage,
+                                        .carried = std::move(carried)};
         } else if (action->action == "pvp.back") {
             request->next = ScreenChange{.screen = Screen::Menu};
         }

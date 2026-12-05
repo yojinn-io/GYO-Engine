@@ -6,8 +6,6 @@
 
 namespace object_fps_pvp::world {
 
-void HashValue(K::Hasher&, const CarriedAtEntry&) {}
-
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {
@@ -101,7 +99,7 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
         made.emplace_back(item.slot, item.item);
         plan.items.push_back(std::move(item));
     }
-    plan.active.slot = FirstWeaponSlot(rules, made);
+    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, made));
     return plan;
 }
 

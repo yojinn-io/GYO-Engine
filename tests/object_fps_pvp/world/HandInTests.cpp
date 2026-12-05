@@ -16,13 +16,13 @@ using namespace object_fps_pvp::test;
 
 // A test Client's hand-ins and leaves to send (written once each) and the Match's replies it got.
 struct HandInDriver final {
+    static constexpr bool kInSummary = false;
     std::vector<PW::HandInCarried> send;
     int leave = 0;
     std::vector<PW::CarriedReceived> receipts;
     std::vector<PW::CarriedOut> outs;
     int left = 0;
 };
-void HashValue(K::Hasher&, const HandInDriver&) {}
 
 K::SystemResult DriveHandIns(K::ResMut<HandInDriver> driver, K::MessageWriter<PW::HandInCarried> writer, K::MessageWriter<PW::LeaveMatch> leaves,
                              K::MessageReader<PW::CarriedReceived> receipts, K::MessageReader<PW::CarriedOut> outs,
@@ -224,6 +224,29 @@ TEST_CASE("world: hand-in: a connection is seated only in the frame its hand-in 
     CHECK_MESSAGE(session.FramesUntil([&] { return PW::OwnPlayer(session.Client(0)) == player; }, 60), "the Client controls the player made from its list");
 }
 
+TEST_CASE("world: training: on a stage that takes nothing a connection is seated at once, empty-handed, and a hand-in is not taken") {
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    // As the Match program: no list given; the stage takes none from the Clients.
+    HandInSession session(1, [stage = *training](PW::WorldOptions& options) {
+        options.stage = stage;
+        options.matchId = 3;
+    });
+    session.Connect(0, 1);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0); }));
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1; }, 90), "[pvp-train-match-seats] seated without a hand-in");
+    CHECK_MESSAGE(!Seated(session.Match()).waitForHandIn, "[pvp-train-match-seats] the stage takes nothing");
+    CHECK(Seated(session.Match()).waiting.empty());
+    CHECK_MESSAGE(Items(session.Match()) == 0, "[pvp-train-match-seats] empty-handed");
+    // A hand-in sent anyway: no entry, no receipt, nothing made.
+    session.HandIn(0, 61, {{"nail_ammo", "pocket_1", 0, 60}});
+    session.Frames(60);
+    CHECK_MESSAGE(session.Driver(0).receipts.empty(), "[pvp-train-hand-in-not-taken] no receipt");
+    CHECK_MESSAGE(Seated(session.Match()).entries.empty(), "[pvp-train-hand-in-not-taken] no entry");
+    CHECK_MESSAGE(Seated(session.Match()).pending.empty(), "[pvp-train-hand-in-not-taken] nothing kept");
+    CHECK(Items(session.Match()) == 0);
+}
+
 TEST_CASE("world: hand-in: a hand-in is kept for the Peer that sent it: of two waiting connections of one user, the sender is seated") {
     HandInSession session(2);
     // A user id no entity of the Match has: a hand-in kept by the user would be found by no waiting Peer.
@@ -368,18 +391,6 @@ TEST_CASE("world: hand-in: a settled request handed in again gets its CarriedOut
     session.Frames(30);
     CHECK_MESSAGE(PlayersOf(session.Match(), 1) == 0, "[sv-settled-not-seated]");
     CHECK(session.Driver(1).receipts.empty());
-}
-
-TEST_CASE("world: hand-in: without waitForHandIn a player is seated at once and the first hand-in becomes its entry, its list not used") {
-    HandInSession session(1, [](PW::WorldOptions& options) { options.matchId = 3; });
-    session.Connect(0, 1);
-    REQUIRE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1; }));
-    const std::size_t items = Items(session.Match());
-    session.HandIn(0, 61, {{"nail_ammo", "pocket_1", 0, 60}});
-    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 60));
-    CHECK_MESSAGE(!session.Driver(0).receipts.front().intact, "[sv-no-wait-entry] the player was not made from that list");
-    CHECK(Items(session.Match()) == items);
-    CHECK(Seated(session.Match()).entries.at(1).request == 61);
 }
 
 // ---- The seat kept (save-loadout declaration 17.2, 17.6; disconnect-keep-seat declaration 4.2-4.5, 4.9, 4.11)

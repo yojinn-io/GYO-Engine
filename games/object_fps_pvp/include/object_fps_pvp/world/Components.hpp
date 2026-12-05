@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::character {
@@ -73,6 +74,9 @@ struct PlayerCombat final {
     // The tick of the last shot this player fired (0: none yet) and the shots fired in all.
     std::uint64_t lastShotTick = 0;
     std::uint32_t shots = 0;
+    // The tick this player last pulled the trigger on an empty magazine (0: never; UseWeapons). The empty click's sound
+    // reads it, as the shot's reads lastShotTick.
+    std::uint64_t lastDryTick = 0;
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
 };
 
@@ -80,8 +84,11 @@ struct PlayerCombat final {
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
 // not replicated: put at both ends from the scene.
-struct Shootable final {};
-void HashValue(K::Hasher&, const Shootable&);
+struct Shootable final {
+    // In the World summary by being there: it has no field, so its hash writes nothing and the summary has which
+    // entities hold it.
+    friend void HashValue(K::Hasher&, const Shootable&) {}
+};
 
 // The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
 // core dealt the damage); kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
@@ -106,10 +113,19 @@ struct HitRecord final {
     friend bool operator==(const HitRecord&, const HitRecord&) = default;
 };
 
+// When a player last picked something up: the tick something moved from the ground to it (0: never). Written only by
+// the authority (PickUpItems, which a Client does not run); the pickup sound reads it, everyone's (a Client is not sent
+// the authority's Interacted).
+struct PickupRecord final {
+    std::uint64_t tick = 0;
+    friend bool operator==(const PickupRecord&, const PickupRecord&) = default;
+};
+
 // How a player's animation stands at the Match (its gait, its jump): what the hit shapes on its bones are placed
 // from (port inventory PV2). Not decision data and not replicated (port declaration PV6): only the Match keeps it,
 // stepped by AnimatePlayers; a Client keeps its own for the picture.
 struct PlayerMotion final {
+    static constexpr bool kInSummary = false;
     sim::Locomotion locomotion;
 };
 
@@ -153,10 +169,14 @@ inline constexpr PressKey kPressInteract = PressKey::Interact;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
 inline constexpr HoldKey kHoldFire = HoldKey::Fire;
+// PlayerInput::select asking for the default weapon (no slot is numbered so).
+inline constexpr std::uint8_t kSelectDefaultWeapon = 255;
 
 // One step of a player's input. present 0: no input this step (a player the Client does not control, or before
 // the first input reached the Match): the player neither moves nor turns.
 struct PlayerInput final {
+    // The net input's name (NetEntry::Input<PlayerInput>): its entry System is ApplyInput:PlayerInput.
+    static constexpr std::string_view kName = "PlayerInput";
     float forward = 0.0F;
     float right = 0.0F;
     float yaw = 0.0F;
@@ -164,8 +184,8 @@ struct PlayerInput final {
     std::uint8_t present = 0;
     std::uint8_t presses = 0;  // PressKey bits
     std::uint8_t holds = 0;    // HoldKey bits
-    // The equipment slot (from 1, ActiveItem's numbering) the player asks to change to this step; 0: none. Like a press
-    // it lasts one step (the held input clears it).
+    // The equipment slot (from 1, ActiveItem's numbering) the player asks to change to this step; 0: none;
+    // kSelectDefaultWeapon: the default weapon (ActiveItem 0). Like a press it lasts one step (the held input clears it).
     std::uint8_t select = 0;
     [[nodiscard]] bool Pressed(const PressKey key) const { return (presses & static_cast<std::uint8_t>(key)) != 0; }
     [[nodiscard]] bool Held(const HoldKey key) const { return (holds & static_cast<std::uint8_t>(key)) != 0; }
@@ -188,9 +208,9 @@ void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitRecord& v);
+void HashValue(K::Hasher& h, const PickupRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
 void HashValue(K::Hasher& h, const PlayerName& v);
-void HashValue(K::Hasher& h, const PlayerMotion& v);
 void HashValue(K::Hasher& h, const PlayerInput& v);
 
 // ---- Items (inventory-i1 declaration 3.3; integration declaration S3, S4, S6)
@@ -234,17 +254,22 @@ struct ItemIn final {
 // The items a holder holds, in no order the two ends share: which item is in which slot is ItemIn::slot's.
 using HeldItems = K::RelationshipTarget<ItemIn>;
 
-// The equipment slot whose item a player uses (0: none; PvpWorld.hpp HeldWeapon finds the weapon in it). Every player has it.
-// A change of weapons (weapon-switch declaration 4.2): from since, the weapon in slot is put away (its hideSeconds);
-// then slot becomes target, target 0, and the new weapon is taken out until readyTick. While target is not 0 or the
-// tick is before readyTick, the player neither fires nor reloads.
+// The equipment slot whose item a player uses (0: no slot, the player's default weapon, GameRules::defaultWeapon;
+// world/Wielding.hpp WieldedBy finds the weapon). Every player has it.
+// target is the slot the player wants: equal to slot, no change is under way. A change of weapons (weapon-switch
+// declaration 4.2) sets another target (0: the default weapon): from since, the weapon in slot is put away (its
+// hideSeconds); then slot becomes target and the new weapon is taken out until readyTick. While target is not slot or
+// the tick is before readyTick, the player neither fires nor reloads.
 struct ActiveItem final {
     std::uint32_t slot = 0;
-    std::uint32_t target = 0;      // the slot being changed to (0: no change under way)
+    std::uint32_t target = 0;      // the slot wanted (slot: no change under way)
     std::uint64_t since = 0;       // the tick the change began
     std::uint64_t readyTick = 0;   // the first tick the weapon in slot may be used (0: at once)
+    // Holding the weapon of slot, no change under way, usable at once.
+    [[nodiscard]] static ActiveItem Holding(const std::uint32_t slot) { return ActiveItem{slot, slot, 0, 0}; }
+    [[nodiscard]] bool Changing() const { return target != slot; }
     // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
-    [[nodiscard]] bool Ready(const std::uint64_t tick) const { return target == 0 && tick >= readyTick; }
+    [[nodiscard]] bool Ready(const std::uint64_t tick) const { return !Changing() && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
 
@@ -273,18 +298,21 @@ void HashValue(K::Hasher& h, const OnGround& v);
 // its character's body, the same at the Match and every Client (MatchInfo tells the Client which team rule and arena). The
 // simulation reads the body here; the character carries the pose and the hit shapes.
 struct GameRules final {
+    static constexpr bool kInSummary = false;
     sim::ArenaContent arena;
     // The composed rule tables (GameContent::RulesOf): a new rule kind is RuleTables', not a member here.
     RuleTables tables;
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    // The character's body, movement ability, base values and equipment slots (character->bodySize, movementAbility,
-    // stats, equipmentSlots: one source, copied with the rules). A player moves with FinalMovement.
+    // The character's body, movement ability, base values, equipment slots (character->bodySize, movementAbility,
+    // stats, equipmentSlots: one source, copied with the rules) and default weapon (GameContent::defaultWeapon, an
+    // index into weapons: what ActiveItem 0 holds, FinalWeaponRules). A player moves with FinalMovement.
     sim::BodySize body;
     sim::MovementAbility movementAbility;
     sim::CharacterStats stats;
     std::vector<sim::EquipmentSlot> slots;
+    std::uint32_t defaultWeapon = 0;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).
     std::uint64_t wallsDigest = 0;
     // The character's (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares
@@ -299,7 +327,6 @@ struct GameRules final {
 
 // The weapon and item tables of the rules (ItemTables.hpp).
 [[nodiscard]] inline ItemTables TablesOf(const GameRules& rules) { return ItemTables{rules.weapons, rules.items}; }
-void HashValue(K::Hasher&, const GameRules&);
 
 // Before the start the players wait where they stand and see only themselves; then the match is played (game-flow
 // declaration 3.5).
@@ -310,9 +337,12 @@ enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 // (11.7), its arena's own values and its scene (interact-door declaration 5.4), whether the match has started, and which
 // match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3).
 struct MatchInfo final {
+    static constexpr bool kInSummary = false;
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
     std::string teamRulesId;
+    // The stage the Match plays (its leg's: InstalledRules::stages).
+    std::string stageId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
@@ -324,13 +354,12 @@ struct MatchInfo final {
     std::uint64_t matchId = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
-void HashValue(K::Hasher&, const MatchInfo&);
 
 // A Client's own user id (the one it connected with): the player whose Owner has it is the one it controls.
 struct LocalUser final {
+    static constexpr bool kInSummary = false;
     std::uint64_t userId = 0;
 };
-void HashValue(K::Hasher&, const LocalUser&);
 
 // The entity of the arena's walls (Collider + Transform), put at both ends with this id, outside every allotter
 // range (WorldOptions::serverIds and clientIds), before the first step.

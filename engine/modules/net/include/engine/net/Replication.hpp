@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -31,6 +32,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -153,11 +155,14 @@ struct MessageEntry final : MessageEntryBase {
 // connection it came on, and that Peer's userId (P12: the product maps it to its player).
 template <class M>
 struct FromPeer final {
+    // FromPeer<M> follows M: in the World summary when M is, left out when M is.
+    static constexpr bool kInSummary = !Kernel::ExcludedFromSummary<M>;
+
     Kernel::EntityId peer = 0;
     std::uint64_t userId = 0;
     M message{};
 };
-template <class M>
+template <Kernel::Hashable M>
 void HashValue(Kernel::Hasher& h, const FromPeer<M>& v) {
     HashValue(h, v.peer);
     HashValue(h, v.userId);
@@ -217,6 +222,8 @@ struct NetRegistrations final {
     NetRegistry registry;
     // The server's value bytes per tick and Peer (0: no limit; NetEntry::ValueBytesPerTick).
     std::uint32_t valueBytesPerTick = 0;
+    // The server's spawn bytes per tick and Peer (0: no limit; NetEntry::SpawnBytesPerTick).
+    std::uint32_t spawnBytesPerTick = 0;
 };
 
 // A message the server collected this frame (CollectServerMessages<M>), sent by ReplicateOut after the structure.
@@ -226,6 +233,7 @@ struct OutgoingServerMessage final {
     std::vector<std::byte> bytes;
 };
 struct NetOutbox final {
+    static constexpr bool kInSummary = false;
     // Kept until a frame whose tick ReplicateOut has not sent yet takes them (B2: a frame without a fixed step sends
     // nothing, and its messages wait for the next tick).
     std::vector<OutgoingServerMessage> messages;
@@ -233,7 +241,6 @@ struct NetOutbox final {
     // without a step sends its own structure and values that frame, but no messages).
     std::optional<std::uint32_t> sentTick;
 };
-inline void HashValue(Kernel::Hasher&, const NetOutbox&) {}
 
 // A client message the server read (ReceiveClientMessages), kept until DeliverClientMessages hands it to the World in
 // the same frame: the Peer it came from, that Peer's userId and the payload.
@@ -243,6 +250,7 @@ struct IncomingClientMessage final {
     std::vector<std::byte> bytes;
 };
 struct NetInbox final {
+    static constexpr bool kInSummary = false;
     // By the client message's wire id.
     std::vector<std::vector<IncomingClientMessage>> byWire;
     // Handed to the World as FromPeer<M>.
@@ -250,7 +258,6 @@ struct NetInbox final {
     // Payloads M's codec could not read, by Peer: counted Malformed on the Peer by the next ReceiveClientMessages.
     std::map<Kernel::EntityId, std::uint64_t> undecoded;
 };
-inline void HashValue(Kernel::Hasher&, const NetInbox&) {}
 
 // Why a replication message or value was dropped (D-12): at the client (NetReplicaState), and at the server for what
 // a client sent (PeerLedger: Malformed, StaleEpoch, StaleGeneration).
@@ -293,6 +300,7 @@ struct PendingPart final {
     std::vector<std::uint16_t> resources{};
 };
 struct PeerLedger final {
+    static constexpr bool kInSummary = false;
     FlatMap<Kernel::EntityId, LedgerEntity> entities;
     // Value parts sent and not confirmed, by (tick << 16) | part.
     FlatMap<std::uint64_t, PendingPart> pending;
@@ -325,6 +333,12 @@ struct PeerLedger final {
     // How many of the server's removed Placed entities (NetPlacedRecord::gone) this client was sent the despawn of.
     std::size_t placedGoneSent = 0;
     std::uint32_t longestWait = 0;
+    // I4-net N2: the accumulated priority and the ticks in a row of each new entity waiting for the spawn budget (not
+    // in the maps: none waiting), the count of entities deferred so (one per entity and tick) and the longest wait.
+    FlatMap<Kernel::EntityId, std::uint64_t> spawnWaiting;
+    FlatMap<Kernel::EntityId, std::uint32_t> spawnWaitedTicks;
+    std::uint64_t spawnsDeferred = 0;
+    std::uint32_t longestSpawnWait = 0;
     // Relationship sources whose target is not at this client (net-relationship declaration 6.4, Q-A2): the entities
     // withheld whole and the (entity, wire) withheld alone last tick, ascending, and each count of the moments one
     // went from sent to withheld.
@@ -339,20 +353,20 @@ struct PeerLedger final {
     // What this client sent that the server dropped (confirmations, resyncs, inputs), by reason.
     std::array<std::uint64_t, kReplicaDropCount> drops{};
 };
-inline void HashValue(Kernel::Hasher&, const PeerLedger&) {}
 
 // At the server: its Placed entities of the last frame, and every one it removed since (in order): a client puts its
 // own copy in, so a Placed entity removed before its Peer was sent it is removed there by this record (interact-door
 // declaration 4.3).
 struct NetPlacedRecord final {
+    static constexpr bool kInSummary = false;
     std::vector<Kernel::EntityId> live;
     std::vector<Kernel::EntityId> gone;
 };
-inline void HashValue(Kernel::Hasher&, const NetPlacedRecord&) {}
 
 
 // The client's receiving side (a Resource of a client World).
 struct NetReplicaState final {
+    static constexpr bool kInSummary = false;
     std::optional<std::uint32_t> generation;
     // This client World's epoch: the NetService's count of client Worlds minus one (B1: it grows with every client
     // World of the Product and is never taken from a message).
@@ -453,7 +467,6 @@ struct NetReplicaState final {
     std::uint64_t replaces = 0;
     std::array<std::uint64_t, kReplicaDropCount> drops{};
 };
-inline void HashValue(Kernel::Hasher&, const NetReplicaState&) {}
 
 // A retained message on a client: the server's World was replaced (a new generation). Whether to replace the
 // client World is the product's call; when it does, the new World asks the server for everything again.
@@ -477,6 +490,7 @@ inline void HashValue(Kernel::Hasher& h, const NetLinkFailed& v) {
 // The World's way to the Product's NetService, the registrations and the World side of the connections (a
 // Resource the prepare function puts there: O-15).
 struct NetWorldLink final {
+    static constexpr bool kInSummary = false;
     NetService* service = nullptr;
     NetRole role = NetRole::Server;
     std::shared_ptr<const NetRegistry> registry;
@@ -497,13 +511,13 @@ struct NetWorldLink final {
     // id) go into its inbox; the others are written directly, as at K1. depth: the strategy's DefaultInputLength (the
     // official strategy's depth), for dropping a value older than the confirmed point by more (0: none dropped).
     bool rollsBack = false;
-    // Server: the value bytes per tick and Peer (step 5; 0: no limit).
+    // Server: the value bytes per tick and Peer (step 5; 0: no limit), and the spawn bytes (I4-net N2; 0: no limit).
     std::uint32_t valueBytesPerTick = 0;
+    std::uint32_t spawnBytesPerTick = 0;
     std::vector<bool> rollbackComponents;
     std::vector<bool> rollbackResources;
     std::uint32_t rollbackDepth = 0;
 };
-inline void HashValue(Kernel::Hasher&, const NetWorldLink&) {}
 
 // The time the player saw when it gave an input (C-IN2): a Match tick and the fraction towards the next one. The
 // fraction is one byte, as lightyear's Overstep goes on the wire (crates/core/core/src/time.rs:25-33, 90-104: a
@@ -538,6 +552,7 @@ struct InputCounts final {
 // controlled entity's T in step n. lightyear's InputBuffer (crates/inputs/inputs/src/input_buffer.rs) is the shape.
 template <class T>
 struct PeerInput final {
+    static constexpr bool kInSummary = false;
     struct Slot {
         T value{};
         ViewTime view;
@@ -554,32 +569,37 @@ struct PeerInput final {
     // The client's product: the input of tick (a Match tick) and the time the player saw.
     void Set(const std::uint32_t tick, T value, const ViewTime view = {}) { slots[tick] = Slot{std::move(value), view}; }
 };
-template <class T>
-inline void HashValue(Kernel::Hasher&, const PeerInput<T>&) {}
 static_assert(Kernel::Detail::kStorable<PeerInput<int>>, "PeerInput<T> is an ECS component: nothrow movable (W-8)");
 
 // What a Peer sees (C-VIS1, C-VIS2; step 5): on the Peer entity at the server, written by the product (its own rule
 // decides; a System that fills it each tick, as replicon's ClientVisibility is filled). Without it the Peer sees every
 // replicated entity and no private component. An entity the Peer stops seeing is removed at that client (only
 // WhileVisible: replicon's ScopeLifetime::WhileVisible); seen again, it is sent whole under the same id.
+// Each entity is in one of three states for the Peer: shown (Show), unsaid (neither), hidden (Hide); the later call
+// wins. An entity that follows its relationship targets reads only the hidden state (I4-net N1): shown does not make
+// it come before its holder (net-relationship Q-A1 (i)), hidden keeps it away in both modes.
 struct PeerVisibility final {
-    // false: only the entities of `entities` (ascending; Show and Hide keep it so).
+    static constexpr bool kInSummary = false;
+    // false: only the shown entities are seen; true: every entity not hidden.
     bool everything = true;
+    // The shown and the hidden entities, each ascending and never both holding one (Show and Hide keep them so).
     std::vector<Kernel::EntityId> entities;
+    std::vector<Kernel::EntityId> hidden;
     // The private components this Peer sees, (entity, type), in no order (C-VIS2: replicon's visibility scoped to
     // components).
     std::vector<std::pair<Kernel::EntityId, Kernel::TypeKey>> privateComponents;
 
     void Show(Kernel::EntityId entity) {
-        const auto at = std::lower_bound(entities.begin(), entities.end(), entity);
-        if (at == entities.end() || *at != entity) entities.insert(at, entity);
+        Insert(entities, entity);
+        Erase(hidden, entity);
     }
     void Hide(Kernel::EntityId entity) {
-        const auto at = std::lower_bound(entities.begin(), entities.end(), entity);
-        if (at != entities.end() && *at == entity) entities.erase(at);
+        Erase(entities, entity);
+        Insert(hidden, entity);
     }
+    [[nodiscard]] bool Hides(Kernel::EntityId entity) const { return std::binary_search(hidden.begin(), hidden.end(), entity); }
     [[nodiscard]] bool Sees(Kernel::EntityId entity) const {
-        return everything || std::binary_search(entities.begin(), entities.end(), entity);
+        return !Hides(entity) && (everything || std::binary_search(entities.begin(), entities.end(), entity));
     }
     template <class T>
     void ShowPrivate(Kernel::EntityId entity) {
@@ -593,8 +613,17 @@ struct PeerVisibility final {
         return std::find(privateComponents.begin(), privateComponents.end(), std::pair<Kernel::EntityId, Kernel::TypeKey>{entity, key}) !=
                privateComponents.end();
     }
+
+private:
+    static void Insert(std::vector<Kernel::EntityId>& ids, Kernel::EntityId entity) {
+        const auto at = std::lower_bound(ids.begin(), ids.end(), entity);
+        if (at == ids.end() || *at != entity) ids.insert(at, entity);
+    }
+    static void Erase(std::vector<Kernel::EntityId>& ids, Kernel::EntityId entity) {
+        const auto at = std::lower_bound(ids.begin(), ids.end(), entity);
+        if (at != ids.end() && *at == entity) ids.erase(at);
+    }
 };
-inline void HashValue(Kernel::Hasher&, const PeerVisibility&) {}
 
 // An entity each end puts in under the same id before the first step (a scene's object: interact-door declaration
 // 4; the id is the identity, both ends allot it the same way, P1). Put by the product at both ends; not decision data,
@@ -602,8 +631,9 @@ inline void HashValue(Kernel::Hasher&, const PeerVisibility&) {}
 // it, and every time again, the client's entity is attached (the whole set written on it), never spawned; a Peer that
 // stops seeing it does not lose it: it is hidden at that client by the entity's WhenHidden rule. Only a despawn at
 // the server removes it at the client (sent to every Peer that has it, seen or not).
-struct Placed final {};
-inline void HashValue(Kernel::Hasher&, const Placed&) {}
+struct Placed final {
+    static constexpr bool kInSummary = false;
+};
 
 // What a client does with a Placed entity its Peer stops seeing (the two defaults of P2). Detach: the replicated
 // components are taken off, the entity and its own components stay (replicon's WhileVisible, its scope the replicated
@@ -619,8 +649,9 @@ inline void HashValue(Kernel::Hasher& h, const WhenHidden& v) { HashValue(h, sta
 
 // At a client: this Placed entity receives nothing from the server now (not attached yet, or hidden). Put and taken
 // off by the net Module; a local component, not decision data, not rolled back.
-struct NotReceiving final {};
-inline void HashValue(Kernel::Hasher&, const NotReceiving&) {}
+struct NotReceiving final {
+    static constexpr bool kInSummary = false;
+};
 
 // How much an entity's values matter when a tick's values do not fit the Peer's budget (step 5; author's, on the
 // entity at the server; without it 1). Each tick an entity's changed values wait, its accumulated priority grows by
@@ -813,7 +844,37 @@ void MarkOneEnd(Orchestration::WorldSetup& setup, const std::string& system, con
 bool IsServer(Kernel::Res<NetWorldRole> role);
 bool IsClient(Kernel::Res<NetWorldRole> role);
 
+inline constexpr std::string_view kApplyInputPrefix = "ApplyInput:";
+inline constexpr std::string_view kPeerInputPrefix = "PeerInput:";
+
+// Prefix followed by T::kName, joined at compile time: an explicit name made from explicit names.
+template <const std::string_view& Prefix, class T>
+struct PrefixedName final {
+private:
+    static constexpr std::string_view kTail{T::kName};
+    static constexpr auto kChars = [] {
+        std::array<char, Prefix.size() + kTail.size()> chars{};
+        std::copy(Prefix.begin(), Prefix.end(), chars.begin());
+        std::copy(kTail.begin(), kTail.end(), chars.begin() + static_cast<std::ptrdiff_t>(Prefix.size()));
+        return chars;
+    }();
+
+public:
+    static constexpr std::string_view kName{kChars.data(), kChars.size()};
+};
+
 } // namespace Detail
+
+// An input type (NetEntry::Input<T>) names itself: T::kName is the input's name on the wire and in the fingerprints.
+template <class T>
+concept NamedInput = requires {
+    { T::kName } -> std::convertible_to<std::string_view>;
+};
+
+// The entry System of input T (NetEntry::Input<T>) as an order target: the System that writes the client's own
+// PeerInput<T> orders itself `before` it.
+template <NamedInput T>
+using ApplyInputSystem = Detail::PrefixedName<Detail::kApplyInputPrefix, T>;
 
 // D-13: the run conditions of logic that runs at one end. Register the same System at both ends with the condition,
 // so the consistency fingerprints stay the same; it does not run at the other end. Only in a World with a net role.
@@ -855,6 +916,11 @@ public:
     // The server's value bytes per tick and Peer (step 5; 0: no limit, the default). Over it, the values that do not
     // fit wait for a later tick by accumulated priority (NetPriority); a simulating client is told which (NotSent).
     void ValueBytesPerTick(std::uint32_t bytes) { table_->valueBytesPerTick = bytes; }
+    // The server's bytes per tick and Peer of the entities it starts sending (I4-net N2; 0: no limit, the default):
+    // the spawn operations of a structure update, each entity's whole. Over it, the new entities that do not fit wait
+    // for a later tick by accumulated priority (NetPriority), each with the new entities its relationships point at;
+    // they are not seen at that Peer until then. Attach, replace, change and removal are not counted.
+    void SpawnBytesPerTick(std::uint32_t bytes) { table_->spawnBytesPerTick = bytes; }
     // A relationship's source (Kernel::kRelationshipSource<T>) is replicated as any component; its target side is
     // not (the client's kernel keeps it from the sources). See the options for its visibility.
     template <class T>
@@ -1115,13 +1181,14 @@ public:
         }
     }
 
-    // An input (D-11): T is a component on the player's entity at both ends, written by the entry System
-    // ApplyInput:<name> in step n from the slot n of the Peer that controls the entity (PeerControls). The client's
+    // An input (D-11): T is a component on the player's entity at both ends, named by T::kName, written by the entry
+    // System ApplyInputSystem<T> (ApplyInput:<T::kName>) in step n from the slot n of the Peer that controls the entity (PeerControls). The client's
     // product puts its inputs into its own Peer's PeerInput<T> (LocalInput<T>); the client sends one message a tick
     // with the last `redundancy` slots, Unreliable; the server keeps each (Peer, tick) once. T is registered by the
     // author (with authority.Component<T>(name, {.input = true}) for a decision input).
-    template <class T>
-    void Input(std::string name, InputOptions<T> options = {}) {
+    template <NamedInput T>
+    void Input(InputOptions<T> options = {}) {
+        const std::string name(T::kName);
         GYO_ASSERT(options.codec.encode && options.codec.decode && "NetEntry::Input<T>: give T's codec (encode and decode)");
         auto shared = std::make_shared<InputOptions<T>>(std::move(options));
         auto entry = std::make_shared<InputEntry>();
@@ -1223,9 +1290,9 @@ public:
         };
         table_->registry.inputs.push_back(std::move(entry));
         if (!table_->role) return;
-        setup_->Registrar().Component<PeerInput<T>>({.name = "PeerInput:" + name});
+        setup_->Registrar().Component<PeerInput<T>>({.name = std::string(Detail::kPeerInputPrefix) + name});
         Kernel::SystemOptions apply;
-        apply.name = "ApplyInput:" + name;
+        apply.name = std::string(ApplyInputSystem<T>::kName);
         Kernel::Mount mount;
         mount.schedule = fixedSchedule_;
         mount.stage = std::string(Orchestration::DefaultSchedules::first);
@@ -1282,6 +1349,7 @@ struct ClockSyncSettings final {
     double highJitterMs = 10.0;
 };
 struct ClockSync final {
+    static constexpr bool kInSummary = false;
     ClockSyncSettings settings;
     bool synced = false;
     std::uint8_t consecutive = 0;
@@ -1306,7 +1374,6 @@ struct ClockSync final {
     std::uint32_t lastStampTick = 0;
     NetTime lastStampAt{0};
 };
-inline void HashValue(Kernel::Hasher&, const ClockSync&) {}
 
 namespace Detail {
 // The Systems NetModule registers for replication and inputs.

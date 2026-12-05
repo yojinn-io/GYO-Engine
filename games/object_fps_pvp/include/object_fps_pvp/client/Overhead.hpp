@@ -23,6 +23,7 @@ namespace object_fps_pvp::client {
 // the labels (ShowOverheads) knows no kind. Presentation only: not decision data, not replicated; it goes with its
 // entity.
 struct Overhead final {
+    static constexpr bool kInSummary = false;
     // Where the label stands this frame (world, with the clearance above the thing).
     GYO::Engine::Math::Vec3 anchor{};
     // Empty: no name.
@@ -31,14 +32,13 @@ struct Overhead final {
     std::optional<float> health;
     present::OverheadPolicy bar = present::OverheadPolicy::Engaged;
 };
-void HashValue(GYO::Kernel::Hasher&, const Overhead&);
 
 // Frame World: one piece of the label of target on the HUD's layer: its name (a Sprite) or its bar (a Shape2d).
 struct OverheadPart final {
+    static constexpr bool kInSummary = false;
     GYO::Kernel::EntityId target = 0;
     bool bar = false;
 };
-void HashValue(GYO::Kernel::Hasher&, const OverheadPart&);
 
 // What the Frame World draws that stands between the eye and a thing: the map's walls and the boxes of the scene's
 // objects as they are drawn (a door swung part of the way stands part of the way; a target as it stands). The labels
