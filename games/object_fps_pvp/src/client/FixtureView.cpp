@@ -21,7 +21,8 @@ namespace N = GYO::Engine::Net;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-std::string DeployPrompt(const world::DeployState& state) {
+std::string DeployPrompt(const world::DeployState& state, const bool together) {
+    if (!together) return "[E] 出発する";
     return "[E] 出発する（" + std::to_string(state.ready) + "/" + std::to_string(state.needed) + " 人）";
 }
 
@@ -33,11 +34,11 @@ R::Color8 FixtureColor(const PW::FixtureShape& shape) {
 }
 
 // Frame World, Main/Update, before ShowHud: when the focus is a deploy gate the Match is sending, what E would do.
-K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
+K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::GameRules> rules, K::ResMut<InteractionPrompt> prompt) {
     if (!prompt.Read().target) return {};
     const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
     if (found == nullptr || found->fixture.kind != FixtureKind::Deploy) return {};
-    const std::string text = found->fixture.deploy ? DeployPrompt(*found->fixture.deploy) : std::string();
+    const std::string text = found->fixture.deploy ? DeployPrompt(*found->fixture.deploy, rules->tables.departure.together) : std::string();
     if (prompt.Read().text != text) prompt->text = text;
     return {};
 }

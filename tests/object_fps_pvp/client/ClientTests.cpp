@@ -6393,6 +6393,29 @@ std::size_t SafehouseStage() {
 
 std::string Prompt(Setup& setup) { return setup.Client().Resource<PC::InteractionPrompt>()->text; }
 
+// The shipped content with the survival team rule's players setting off together (cutscene product-deploy-shot U6 A:
+// the shipped survival sets each player off alone; the S1 two-player case was written for together).
+std::shared_ptr<const PW::GameContent> TogetherContent() {
+    static const std::shared_ptr<const PW::GameContent> content = [] {
+        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        copy->rules.teamRules[Survival()].layer.tables.departure.together = true;
+        return std::shared_ptr<const PW::GameContent>(std::move(copy));
+    }();
+    return content;
+}
+
+// A multiplayer game on the safehouse of a content, its save as MultiSave() in directory: the own player (user 1) and
+// the other (user 2) placed at the gate as the S1 case places them.
+std::unique_ptr<Setup> SafehouseGame(const TempDirectory& directory, std::shared_ptr<const PW::GameContent> content) {
+    WriteStart(directory, MultiSave());
+    return std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content), 0, nullptr,
+                                   [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                       HandInMatch()(options);
+                                       options.stage = stage;
+                                   });
+}
+
 void TapE(Setup& setup) {
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
@@ -6404,15 +6427,9 @@ void TapE(Setup& setup) {
 
 TEST_CASE("client: safehouse: two players set off at the gate, the prompt counting them; then the game goes back to the lobby, the save as it was") {
     TempDirectory directory;
-    WriteStart(directory, MultiSave());
+    auto setup = SafehouseGame(directory, TogetherContent());
     const std::string path = PC::SavePath(directory.Utf8());
     const std::string before = FileText(path);
-    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
-                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
-                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
-                                             HandInMatch()(options);
-                                             options.stage = stage;
-                                         });
     setup->Shown();
     Capture(*setup);
     CHECK_MESSAGE(setup->Screen().stage == "safehouse", "[pvp-safe-client] " << setup->Screen().stage);
@@ -6457,6 +6474,36 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
 }
 
+TEST_CASE("client: safehouse: each: the player who uses the gate goes back to the lobby, the prompt without a count; the other plays on") {
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, ShippedContent());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
+    match.GetMut<PW::PlayerBody>(other)->feet = {15.8F, 0.0F, 7.0F};
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::numbers::pi_v<float> / 2;
+    setup->otherInput = look;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する"; }),
+                    "[pvp-depart-each-prompt] each: the prompt says no count: " << Prompt(*setup));
+    TapE(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400),
+                    "[pvp-depart-each-client] the one who used the gate: his game ends");
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+    setup->Frames(30);
+    CHECK_MESSAGE(match.Alive(other), "[pvp-depart-each-client] the other plays on at the Match");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->other), 2) != 0, "[pvp-depart-each-client] and at its Client");
+    CHECK(!match.Resource<PW::LegEnd>()->ended);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
 TEST_CASE("client: safehouse: a single player sets off at the gate: back to its room on the safehouse, the save as it was") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -6482,7 +6529,8 @@ TEST_CASE("client: safehouse: a single player sets off at the gate: back to its 
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
     solo.GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する（0/1 人）"; }), "[pvp-safe-prompt-count] " << Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する"; }),
+                    "[pvp-depart-each-prompt] the single player's survival sets off alone: no count " << Prompt(setup));
     TapE(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400),
                     "[pvp-safe-client-solo-deploy] the single player set off: the game ends");
@@ -6563,7 +6611,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     REQUIRE(own != 0);
     // Away from the merchant (at the gate's side) the gate's prompt; at the merchant its own.
     solo.GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する（0/1 人）"; }), "[mc-focus-prompt] the gate's: " << Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する"; }), "[mc-focus-prompt] the gate's: " << Prompt(setup));
     solo.GetMut<PW::PlayerBody>(own)->feet = kSoloAtMerchant;
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }), "[mc-focus-prompt] " << Prompt(setup));
     // E elsewhere opens nothing: the player turned away (no prompt), E is the game's.

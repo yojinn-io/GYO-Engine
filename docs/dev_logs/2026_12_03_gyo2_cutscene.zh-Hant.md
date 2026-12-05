@@ -171,6 +171,23 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **沒驗的**：同下面「驗證」一節的「沒驗的」；這一次沒有新增。Linux 實機沒有跑。
 - 輸出在主 checkout `build/evidence/v8-arch-gyo2-cutscene/`，檔名以 `merge-prep-0be5d4f23-` 開頭。
 
+## 產品批 product-deploy-shot：動工與第 1 步（2026-12-05）
+
+- **動工前**：S1（#441）、#437 合併後 merge `gyo2`。小宣告（`cutscene-product-deploy-shot-declaration.zh-Hant.md`）經修訂 1（U1 A、U2 B'、U3 A、U4 A）、修訂 2（U5 B：「生存」各顧各的）後，使用者在主會話說「#443 核准，U6～U8 都 A，改回 Opus」。卡片會話從這裡起是 Opus 5.5／high；實作者是 Opus／high 子 Agent，卡片會話核對後提交。
+- **第 0 步（宣告第 0 節 (h)）**：先把兩個推論寫成測試。
+  - 「兩人中一人結算、另一人照常玩」：現有的 `EndRound`／`SettleRounds` 就成立，程式不用改（`[pvp-depart-settle-one]`）。
+  - 已結算的 user 用新的請求再進同一個 Match：安全屋不收存檔物品，會照常入座；但 `Departures` 還記著他，`each` 下他會被算成已出發、也拿不到新紀錄。處理放在本批的 `CountDepartures`：只在 `each` 時，把玩家已不在的 user 從 `Departures` 拿掉（`[pvp-depart-each-again]`）。計數與成立條件、`SettleRounds`、入座、Match 的結束條件都沒動，`together`（S1）的行為不變，不算停止條件。
+- **第 1 步（出發規則與分流，不含過場）**：
+  - 規則種類 `departure`（`{version, together}`，沒指名＝`together`）；出貨 `rules/departure_each.json`，`survival.json` 指名它；rules digest 標記 `/10` → `/11`。
+  - `DepartureRecord{tick}`：放在 core（`Components.hpp`、`PvpWorld.cpp` 登記、`NoRollback`、複製），不是 J18 寫的由 `DeployKind` 登記——`EndLeg` 在 core 要讀它，core 不 include `Fixtures.hpp`；和 `LegEnd` 同一個分法。
+  - `CountDepartures`：`each` 在按下那一步只給按的人寫紀錄；`together` 在成立那一步給每個玩家（含保留座位）寫同一個 tick。它寫不回滾的決策資料，照 `GroundItems.cpp` 的先例加 `SkipDuringResimulation`（第一次 ctest 6 個 target 因 AU-E6 失敗後補上；宣告沒寫）。
+  - `EndLeg`：有紀錄的玩家、或 `LegEnd` 成立時的每個玩家，各送 `EndRound`。第 1 步沒有等待，tick 的比較留到第 2 步。
+  - 提示（U7 A）：`each` 時只顯示「[E] 出発する」。
+- **改判定**：第 5.2 節的 S1 多人案判定不改、輸入換成 `together` 的內容複本（world `[pvp-safe-deploy-*]`、client `[pvp-safe-prompt-count]`／`[pvp-safe-client-deploy]`）。宣告第 5.2 節沒列、但跟著 U5 B／U7 A 改的既有斷言三處：單人 client 案與商人案 `[mc-focus-prompt]` 的提示期待值（「[E] 出発する（0/1 人）」→「[E] 出発する」）、`RuleLayerTests` 的 team rule a、b 加指名 `departure_each`（「值相同 → digest 相同」的判定不變）。
+- **命名**：子 Agent 回報宣告用的 `pvp-shot-` 前綴和武器射擊既有的 18 個撞名；卡片會話把本批的標籤與突變 id 改成 `pvp-depart-`（宣告一併改）。
+- **規則對照**：`SkipDuringResimulation` 由 AU-E6 的檢查在第一次 ctest 抓到；`Departures` 不清的問題由宣告第 0 節 (h) 的「動工第一件先查」抓到；前綴撞名由實作者讀突變目錄時抓到。
+- **驗證**：見「驗證」一節的「產品批」。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -188,5 +205,6 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
   - **合併前的完整重跑**（D184，`c6c5ef867`，改動檔案上的全部既有突變）：model 36／36、audio 85／85、timeline 19／19、world_timeline 15／15；`config/modules.csv` 上的 6 條（authority、camera、entity_ids、orchestration、rollback、transform 各 1）5／6。沒殺的 `ei-not-default` 是 build_failed：`gyo2` 的 `net` 列預設帶上、又依賴 `entity_ids`，把 `entity_ids` 改成預設不帶時 configure 就失敗（`GyoUnitRegistry.cmake:192`）。本線沒動這兩列，這條突變在 `gyo2` 上已經過時，轉主會話。audio 的 `mutations-asan.json`、`mutations-tsan.json` 各 1 條要 sanitizer 建置，沒跑。
 - **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
 - **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；`2ebb4d579` 是 run 47071019609；重建後的 `cb32c3810` 是 run 47247429000；審查修正後的 head 另外 dispatch。
+- **產品批 第 1 步**（2026-12-05，`test` preset，macOS x86_64）：完整建置通過，`ctest -L "cpu|shader"` 294／294 通過（子 Agent 跑一次，改名後卡片會話重跑一次）。相關突變（新加的、find 在 `Fixtures.cpp`／`FixtureView.cpp`／`Rules.cpp`／`EndLeg` 的、殺它的測試輸入有改的）61／61 killed；改名後重跑本批新的 13 條，13／13。network 標籤的測試、L1 這一步沒跑（第 2 步完成後一起）。輸出在主 checkout `build/evidence/v8-arch-gyo2-cutscene-product-deploy-shot/`，檔名以 `step1-` 開頭。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

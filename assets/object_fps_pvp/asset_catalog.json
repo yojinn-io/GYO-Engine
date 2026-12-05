@@ -64,6 +64,7 @@
     {"id": "object_fps_pvp.harm_players", "type": "text", "path": "rules/harm_players.json"},
     {"id": "object_fps_pvp.harm_none", "type": "text", "path": "rules/harm_none.json"},
     {"id": "object_fps_pvp.teammates_friendly_fire", "type": "text", "path": "rules/teammates_friendly_fire.json"},
+    {"id": "object_fps_pvp.departure_each", "type": "text", "path": "rules/departure_each.json"},
     {"id": "object_fps_pvp.seat_rules", "type": "text", "path": "rules/seat_rules.json"},
     {"id": "object_fps_pvp.client_config", "type": "text", "path": "client/client.json"},
     {"id": "object_fps_pvp.match_config", "type": "text", "path": "match/match.json"},

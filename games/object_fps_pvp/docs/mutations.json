@@ -10811,8 +10811,8 @@
     "safehouse-phase1 declaration S1-f"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) departures->users.insert(owner->userId);",
-   "replace": "        if (owner != nullptr && departures.Read().users.contains(owner->userId)) {\n            departures->users.erase(owner->userId);\n        } else if (owner != nullptr) {\n            departures->users.insert(owner->userId);\n        }",
+   "find": "        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) {\n            departures->users.insert(owner->userId);",
+   "replace": "        if (owner != nullptr && departures.Read().users.contains(owner->userId)) {\n            departures->users.erase(owner->userId);\n        } else if (owner != nullptr) {\n            departures->users.insert(owner->userId);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: deploy: one of two*",
    "expect": "pvp-safe-deploy-once"
@@ -10863,7 +10863,7 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "found->fixture.deploy ? DeployPrompt(*found->fixture.deploy) : std::string()",
+   "find": "found->fixture.deploy ? DeployPrompt(*found->fixture.deploy, rules->tables.departure.together) : std::string()",
    "replace": "found->fixture.deploy ? std::string(\"[E] 出発する\") : std::string()",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
@@ -10894,6 +10894,175 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
    "expect": "pvp-safe-prompt-receiving"
+  },
+  {
+   "id": "pvp-depart-departure-strict",
+   "what": "the departure rules take members they do not have",
+   "guards": [
+    "cutscene product-deploy-shot declaration J21"
+   ],
+   "file": "games/object_fps_pvp/src/sim/DepartureRules.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"together\"}, \"the departure rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: the rule file reads strictly*",
+   "expect": "pvp-depart-departure-read"
+  },
+  {
+   "id": "pvp-depart-departure-default-each",
+   "what": "a team rule that says no departure rules sets each player off alone",
+   "guards": [
+    "cutscene product-deploy-shot declaration J21"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/DepartureRules.hpp",
+   "find": "    bool together = true;",
+   "replace": "    bool together = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: unsaid*",
+   "expect": "pvp-depart-departure-default"
+  },
+  {
+   "id": "pvp-depart-departure-not-in-digest",
+   "what": "whether the players set off together is not in the rules digest",
+   "guards": [
+    "cutscene product-deploy-shot declaration J21"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v) { HashValue(h, static_cast<std::uint8_t>(v.together ? 1 : 0)); }",
+   "replace": "void HashValue(GYO::Kernel::Hasher&, const DepartureRules&) {}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: unsaid*",
+   "expect": "pvp-depart-departure-digest"
+  },
+  {
+   "id": "pvp-depart-rule-ignored",
+   "what": "the gates read no departure rule: every team rule sets off together",
+   "guards": [
+    "cutscene product-deploy-shot declaration J22"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "    const bool together = rules->tables.departure.together;",
+   "replace": "    const bool together = true;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: each*",
+   "expect": "pvp-depart-each-"
+  },
+  {
+   "id": "pvp-depart-rule-always-each",
+   "what": "the gates read no departure rule: every team rule sets each player off alone",
+   "guards": [
+    "cutscene product-deploy-shot declaration J22, 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "    const bool together = rules->tables.departure.together;",
+   "replace": "    const bool together = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: deploy: one of two*",
+   "expect": "pvp-safe-deploy-count"
+  },
+  {
+   "id": "pvp-depart-together-on-press",
+   "what": "together: a player has set off the step he uses the gate, before every player has",
+   "guards": [
+    "cutscene product-deploy-shot declaration J22"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "            if (!together) records.Insert(used->actor, DepartureRecord{tick->value});",
+   "replace": "            records.Insert(used->actor, DepartureRecord{tick->value});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: together*",
+   "expect": "pvp-depart-together-wait"
+  },
+  {
+   "id": "pvp-depart-each-takes-all",
+   "what": "each: the player who uses the gate sets every player there off",
+   "guards": [
+    "cutscene product-deploy-shot declaration J22, J23"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "            if (!together) records.Insert(used->actor, DepartureRecord{tick->value});",
+   "replace": "            if (!together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{tick->value}); });",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: each*",
+   "expect": "pvp-depart-each-alone"
+  },
+  {
+   "id": "pvp-depart-each-shared-tick",
+   "what": "each: the players of a leg set off at one tick (the step rounded down to 4096), not each at his own",
+   "guards": [
+    "cutscene product-deploy-shot declaration J22"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "            if (!together) records.Insert(used->actor, DepartureRecord{tick->value});",
+   "replace": "            if (!together) records.Insert(used->actor, DepartureRecord{tick->value - tick->value % 4096});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: each: the player who used*",
+   "expect": "pvp-depart-each-(record|own-tick)"
+  },
+  {
+   "id": "pvp-depart-record-not-vacant",
+   "what": "together: a player in a vacant seat does not set off with the others",
+   "guards": [
+    "cutscene product-deploy-shot declaration J19"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{tick->value}); });",
+   "replace": "        if (together) players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) { if (!seated->vacant.contains(owner.userId)) records.Insert(id, DepartureRecord{tick->value}); });",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: a player in a vacant seat*",
+   "expect": "pvp-depart-record-vacant"
+  },
+  {
+   "id": "pvp-depart-each-vacant-taken",
+   "what": "each: the leg's end sets every player there off, one in a vacant seat too",
+   "guards": [
+    "cutscene product-deploy-shot declaration J24"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{tick->value}); });",
+   "replace": "        players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{tick->value}); });",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: a player in a vacant seat*",
+   "expect": "pvp-depart-each-vacant"
+  },
+  {
+   "id": "pvp-depart-each-again-ready",
+   "what": "each: a user who set off and was settled stays set off: coming again, he is counted as set off and never sets off",
+   "guards": [
+    "cutscene product-deploy-shot declaration 0 (h)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "            if (!there.contains(user)) departures->users.erase(user);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: each: a user settled*",
+   "expect": "pvp-depart-each-again"
+  },
+  {
+   "id": "pvp-depart-endleg-record-ignored",
+   "what": "the Match ends the game of nobody who has set off until the leg ends",
+   "guards": [
+    "cutscene product-deploy-shot declaration J4, J23"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (leg->ended || departed.Contains(id)) users.insert(owner.userId);",
+   "replace": "        if (leg->ended) users.insert(owner.userId);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: each: the one who uses*",
+   "expect": "pvp-depart-each-alone"
+  },
+  {
+   "id": "pvp-depart-each-prompt-counts",
+   "what": "each: the gate's prompt says how many have set off",
+   "guards": [
+    "cutscene product-deploy-shot declaration U7 A"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "    if (!together) return \"[E] 出発する\";\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: each*",
+   "expect": "pvp-depart-each-prompt"
   },
   {
    "id": "mc-give-partial",

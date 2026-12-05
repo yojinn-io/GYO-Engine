@@ -10,7 +10,9 @@
 //                                           set off (by user, kept until the leg ends); when every player there (a
 //                                           connected one: one in a vacant seat does not hold the others) has, the
 //                                           leg ends (LegEnd, world/PvpWorld.hpp). Each gate's DeployState says how
-//                                           many of how many.
+//                                           many of how many. Who gets a DepartureRecord (world/Components.hpp), and
+//                                           when, is the team rule's departure rule: each, the player that used the
+//                                           gate, then; together, every player there, when the leg ends.
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 

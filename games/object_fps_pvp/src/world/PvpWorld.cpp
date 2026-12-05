@@ -99,6 +99,7 @@ void HashValue(K::Hasher& h, const HitRecord& v) {
     HashValue(h, static_cast<std::uint8_t>(v.part));
 }
 void HashValue(K::Hasher& h, const PickupRecord& v) { HashValue(h, v.tick); }
+void HashValue(K::Hasher& h, const DepartureRecord& v) { HashValue(h, v.tick); }
 void HashValue(K::Hasher& h, const Owner& v) { HashValue(h, v.userId); }
 void HashValue(K::Hasher& h, const PlayerName& v) { HashValue(h, v.text); }
 void HashValue(K::Hasher& h, const PlayerInput& v) {
@@ -263,6 +264,10 @@ N::Codec<HitRecord> HitCodec() {
 N::Codec<PickupRecord> PickupCodec() {
     return {[](N::NetWriter& w, const PickupRecord& v) { w.Value(v.tick); }, [](N::NetReader& r, PickupRecord& v) { return r.Value(v.tick); },
             1};
+}
+N::Codec<DepartureRecord> DepartureCodec() {
+    return {[](N::NetWriter& w, const DepartureRecord& v) { w.Value(v.tick); },
+            [](N::NetReader& r, DepartureRecord& v) { return r.Value(v.tick); }, 1};
 }
 N::Codec<Owner> OwnerCodec() {
     return {[](N::NetWriter& w, const Owner& v) { w.Value(v.userId); }, [](N::NetReader& r, Owner& v) { return r.Value(v.userId); }, 1};
@@ -1332,15 +1337,17 @@ struct ItemStates final {
     }
 };
 
-// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6): once the leg has ended, the game of each
-// player there ends, an EndRound for each user in ascending id (one in a vacant seat too: SettleRounds makes it depart).
-// SettleRounds takes a player away in the step it settles it, so each step finds only those not settled yet: one seated
-// after the leg ended goes too. The first phase plays one leg: after it the players leave (the next leg is the second
-// phase's, E2).
-K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::MessageWriter<EndRound> ends) {
-    if (!leg->ended) return {};
+// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6; cutscene product-deploy-shot J4, J23): the
+// game of a player that has set off (DepartureRecord) ends, and once the leg has ended the game of every player there
+// does, an EndRound for each user in ascending id (one in a vacant seat too: SettleRounds makes it depart). SettleRounds
+// takes a player away in the step it settles it, so each step finds only those not settled yet: one seated after the leg
+// ended goes too. The first phase plays one leg: after it the players leave (the next leg is the second phase's, E2).
+K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Query<K::Read<DepartureRecord>> departed,
+                       K::MessageWriter<EndRound> ends) {
     std::set<std::uint64_t> users;
-    players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) { users.insert(owner.userId); });
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
+        if (leg->ended || departed.Contains(id)) users.insert(owner.userId);
+    });
     for (const std::uint64_t user : users) ends.Send(EndRound{user});
     return {};
 }
@@ -2025,6 +2032,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // When a player last picked something up (sound-fill declaration 2.2): written only by the authority's pickup, never
     // rolled back; after the others, as OnGround.
     authority.Component<PickupRecord>("PickupRecord", {.rollback = A::RollbackChoice::NoRollback});
+    // When a player set off (cutscene product-deploy-shot J18): written only by the authority's deploy gates, never
+    // rolled back; after the others, as PickupRecord.
+    authority.Component<DepartureRecord>("DepartureRecord", {.rollback = A::RollbackChoice::NoRollback});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
@@ -2074,6 +2084,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<Stack>("Stack", StackCodec(), {.privateComponent = true});
         net.Replicate<OnGround>("OnGround", OnGroundCodec());
         net.Replicate<PickupRecord>("PickupRecord", PickupCodec());
+        net.Replicate<DepartureRecord>("DepartureRecord", DepartureCodec());
         N::NetEntry::ResourceOptions<MatchInfo> info;
         info.codec = MatchInfoCodec();
         net.ReplicateResource<MatchInfo>("MatchInfo", std::move(info));

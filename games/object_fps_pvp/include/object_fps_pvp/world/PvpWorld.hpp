@@ -23,7 +23,8 @@
 //                                                made from (or the wait's time is over: the Match closes it)
 //                       ExpireVacantSeats        Match only: a vacant seat held for the seat rules' hold_seconds: its
 //                                                player departs, its user has left the match
-//                       EndLeg                   Match only: once the leg has ended (LegEnd), an EndRound for every
+//                       EndLeg                   Match only: an EndRound for every player that has set off
+//                                                (DepartureRecord), and once the leg has ended (LegEnd) for every
 //                                                player there (each step: one seated later too)
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant

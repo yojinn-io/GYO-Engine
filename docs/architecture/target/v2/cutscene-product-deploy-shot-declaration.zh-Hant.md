@@ -288,30 +288,30 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 
 ## 5. 判定、測試、突變（對照宣告第 10 節 `product-deploy-shot` 列）
 
-標籤 `[pvp-shot-…]`；突變 id `pvp-shot-…`。`cpu` 測試。下表的 `together` 案用 U6 A 的測試內容。
+標籤 `[pvp-depart-…]`；突變 id `pvp-depart-…`。`cpu` 測試。下表的 `together` 案用 U6 A 的測試內容。
 
 | 判定 | 本份的寫法 | 測試位置 | 突變（候選） |
 |---|---|---|---|
-| 全員開門後先播、播完才接後續 | `together`、scene 帶 `shot`：成立後滿長度之前玩家都還在；滿長度那一步照 S1 結算。沒有 `shot` 時和 S1 同一步 | `SafehouseTests.cpp` | `pvp-shot-endleg-no-wait`；`pvp-shot-wait-from-now` |
-| `together`：有人按了但還沒全員 → 不進過場、人照常能動 | 兩人只有一人按：沒有人有紀錄；那人照常能移動 | 同上；`ClientTests.cpp` | `pvp-shot-together-on-press`（`together` 卻在按下時寫） |
-| `together`：出發 tick 寫給每個玩家、同一個 tick | 最後一人按下那一步，每個玩家（含保留座位中的）都有紀錄，tick 相同 | `SafehouseTests.cpp` | `pvp-shot-record-not-vacant`；`pvp-shot-record-not-sent` |
-| （新）`each`：誰按誰走，別人不被帶走 | 兩人一人按：只有他有紀錄（tick＝按下那一步），另一人沒有、照常能動、`LegEnd` 不成立；滿長度後只有他被結算，另一人還在 | `SafehouseTests.cpp`（出貨的 `survival`） | `pvp-shot-each-takes-all`（`each` 卻寫給所有人／同 tick 寫給別人）；`pvp-shot-rule-ignored`（不讀規則，一律 `together`） |
-| （新）`each`：另一人之後再按 | 第二人按下時拿到他自己那一步的 tick，各自滿長度各自結算；最後 `LegEnd` 成立 | 同上 | `pvp-shot-each-shared-tick`（用第一人的 tick） |
-| （新）`each` 的保留座位（J24 (b)） | 一人斷線（保留座位）、另一人按：按的人照常出發；所有連著的人都出發後，保留座位的人立刻 `DepartVacant` | 同上 | 由 `pvp-safe-deploy-counts-vacant` 與新的 `pvp-shot-each-vacant-taken`（`each` 時保留座位也寫紀錄）守 |
-| （新）出發規則的讀法與預設 | `departure` 檔嚴格讀；沒有層指名時是 `together`；值進 rules digest | `SafehouseTests.cpp`（同 `[pvp-safe-rules-read]`、`:237-268` 的寫法） | `pvp-shot-departure-default-each`；`pvp-shot-departure-not-in-digest` |
+| 全員開門後先播、播完才接後續 | `together`、scene 帶 `shot`：成立後滿長度之前玩家都還在；滿長度那一步照 S1 結算。沒有 `shot` 時和 S1 同一步 | `SafehouseTests.cpp` | `pvp-depart-endleg-no-wait`；`pvp-depart-wait-from-now` |
+| `together`：有人按了但還沒全員 → 不進過場、人照常能動 | 兩人只有一人按：沒有人有紀錄；那人照常能移動 | 同上；`ClientTests.cpp` | `pvp-depart-together-on-press`（`together` 卻在按下時寫） |
+| `together`：出發 tick 寫給每個玩家、同一個 tick | 最後一人按下那一步，每個玩家（含保留座位中的）都有紀錄，tick 相同 | `SafehouseTests.cpp` | `pvp-depart-record-not-vacant`；`pvp-depart-record-not-sent` |
+| （新）`each`：誰按誰走，別人不被帶走 | 兩人一人按：只有他有紀錄（tick＝按下那一步），另一人沒有、照常能動、`LegEnd` 不成立；滿長度後只有他被結算，另一人還在 | `SafehouseTests.cpp`（出貨的 `survival`） | `pvp-depart-each-takes-all`（`each` 卻寫給所有人／同 tick 寫給別人）；`pvp-depart-rule-ignored`（不讀規則，一律 `together`） |
+| （新）`each`：另一人之後再按 | 第二人按下時拿到他自己那一步的 tick，各自滿長度各自結算；最後 `LegEnd` 成立 | 同上 | `pvp-depart-each-shared-tick`（用第一人的 tick） |
+| （新）`each` 的保留座位（J24 (b)） | 一人斷線（保留座位）、另一人按：按的人照常出發；所有連著的人都出發後，保留座位的人立刻 `DepartVacant` | 同上 | 由 `pvp-safe-deploy-counts-vacant` 與新的 `pvp-depart-each-vacant-taken`（`each` 時保留座位也寫紀錄）守 |
+| （新）出發規則的讀法與預設 | `departure` 檔嚴格讀；沒有層指名時是 `together`；值進 rules digest | `SafehouseTests.cpp`（同 `[pvp-safe-rules-read]`、`:237-268` 的寫法） | `pvp-depart-departure-default-each`；`pvp-depart-departure-not-in-digest` |
 | （新）出貨的 `survival` 是 `each` | 出貨內容的 `survival` 合成後 `together == false` | `SafehouseTests.cpp:270-` 那一案旁 | （資料，無突變） |
-| 多人時後續延後的長度＝timeline 的長度 | 等的 tick 數＝`TicksFor(duration)`；`shot` 與長度進 scene digest | `SafehouseTests.cpp` | `pvp-shot-duration-fixed`；`pvp-shot-not-in-digest` |
-| 過場中操作的 System 不跑（**改寫，J9**） | 過場中玩家不動、不按；單人跳過後恢復 | `ClientTests.cpp` | `pvp-shot-input-not-locked` |
-| 單人跳過後到同一個後續 | U1 的文件 `complete` 之前按跳過不接受；之後按 → 單人房 | 同上 | `pvp-shot-skip-before-ready`；`pvp-shot-solo-no-wait` |
-| `PlaceCamera` 不寫過場相機 | 過場相機的 `Transform`＝timeline 的值 | 同上 | `pvp-shot-place-all-cameras` |
-| 多人的對時 | Client 的播放頭＝Match 從自己的出發 tick 起經過的時間（容許一步） | 同上 | `pvp-shot-no-seek` |
-| 重連者 | 等待中重連：從自己的出發 tick 播，長度滿時照 S1 結算 | `SafehouseTests.cpp`（Match 端） | `pvp-shot-vacant-ended-at-once` |
-| 過場中畫自己 | 自己的角色被畫出、第一人稱相機不 active | `ClientTests.cpp` | `pvp-shot-own-body-hidden` |
-| 過場素材隨場景載入 | 讀取畫面等到 timeline 與片段的素材才結束 | 同上 | `pvp-shot-segments-not-waited` |
-| （新，U7 A）`each` 的提示 | `each` 時「[E] 出発する」，`together` 時帶人數 | `ClientTests.cpp` | `pvp-shot-each-prompt-counts` |
-| （新）`each` 的 client：先走的人回大廳、另一人留在遊戲 | 出貨內容兩人：一人按 → 他過場後回大廳；另一人仍在 `MultiGame` | `ClientTests.cpp` | 由 `pvp-shot-each-takes-all` 守 |
+| 多人時後續延後的長度＝timeline 的長度 | 等的 tick 數＝`TicksFor(duration)`；`shot` 與長度進 scene digest | `SafehouseTests.cpp` | `pvp-depart-duration-fixed`；`pvp-depart-not-in-digest` |
+| 過場中操作的 System 不跑（**改寫，J9**） | 過場中玩家不動、不按；單人跳過後恢復 | `ClientTests.cpp` | `pvp-depart-input-not-locked` |
+| 單人跳過後到同一個後續 | U1 的文件 `complete` 之前按跳過不接受；之後按 → 單人房 | 同上 | `pvp-depart-skip-before-ready`；`pvp-depart-solo-no-wait` |
+| `PlaceCamera` 不寫過場相機 | 過場相機的 `Transform`＝timeline 的值 | 同上 | `pvp-depart-place-all-cameras` |
+| 多人的對時 | Client 的播放頭＝Match 從自己的出發 tick 起經過的時間（容許一步） | 同上 | `pvp-depart-no-seek` |
+| 重連者 | 等待中重連：從自己的出發 tick 播，長度滿時照 S1 結算 | `SafehouseTests.cpp`（Match 端） | `pvp-depart-vacant-ended-at-once` |
+| 過場中畫自己 | 自己的角色被畫出、第一人稱相機不 active | `ClientTests.cpp` | `pvp-depart-own-body-hidden` |
+| 過場素材隨場景載入 | 讀取畫面等到 timeline 與片段的素材才結束 | 同上 | `pvp-depart-segments-not-waited` |
+| （新，U7 A）`each` 的提示 | `each` 時「[E] 出発する」，`together` 時帶人數 | `ClientTests.cpp` | `pvp-depart-each-prompt-counts` |
+| （新）`each` 的 client：先走的人回大廳、另一人留在遊戲 | 出貨內容兩人：一人按 → 他過場後回大廳；另一人仍在 `MultiGame` | `ClientTests.cpp` | 由 `pvp-depart-each-takes-all` 守 |
 
-- 突變照 D184：新的 `pvp-shot-*`，加上 find 落在 `CountDepartures`、`EndLeg`、`EndSoloLeg`、`SnapshotOf`、`PlaceCamera`、`StepInputOf`、`SendSound`、`TrackReadiness`、`ReadDeploy`、`PoseCharacters`、`AddCharacters`、`DeployPrompt`、`Rules.cpp` 的 `kRuleKinds` 的既有突變。`pvp-safe-deploy-one-enough`（`:182`）、`pvp-safe-deploy-toggles`（`:168`）、`pvp-safe-deploy-counts-vacant`（`:173`）的 `find` 所在行不變（J22 是在旁邊加行）；殺它們的測試在第 5.2 節換了輸入，要重跑。`pvp-safe-solo-leg-end-ignored` 的 `find` 隨 J6 改。
+- 突變照 D184：新的 `pvp-depart-*`，加上 find 落在 `CountDepartures`、`EndLeg`、`EndSoloLeg`、`SnapshotOf`、`PlaceCamera`、`StepInputOf`、`SendSound`、`TrackReadiness`、`ReadDeploy`、`PoseCharacters`、`AddCharacters`、`DeployPrompt`、`Rules.cpp` 的 `kRuleKinds` 的既有突變。`pvp-safe-deploy-one-enough`（`:182`）、`pvp-safe-deploy-toggles`（`:168`）、`pvp-safe-deploy-counts-vacant`（`:173`）的 `find` 所在行不變（J22 是在旁邊加行）；殺它們的測試在第 5.2 節換了輸入，要重跑。`pvp-safe-solo-leg-end-ignored` 的 `find` 隨 J6 改。
 
 ### 5.1 改判定的檢證：U4 A（主會話已確認）
 
@@ -320,7 +320,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 1. **守的性質**：全員在出發口按了之後，多人兩人都回大廳、單人回單人房，存檔不變；提示照人數；三種物件畫成盒子。
 2. **放鬆的面**：多人案的等待上限（`:6453` 的 400 幀）加到「過場長度＋餘裕」；單人案在過場中多一次跳過鍵。
 3. **收緊的面**：單人案也驗了「群組到齊之後跳過真的提早接後續」。
-4. **放鬆的性質由誰繼續守**：「離開不能晚於應有的時間」由新的 world 判定（等的 tick 數＝`TicksFor(duration)`、`pvp-shot-wait-from-now`）守；「不跳過時單人也會到單人房」由新的單人案守。
+4. **放鬆的性質由誰繼續守**：「離開不能晚於應有的時間」由新的 world 判定（等的 tick 數＝`TicksFor(duration)`、`pvp-depart-wait-from-now`）守；「不跳過時單人也會到單人房」由新的單人案守。
 5. **依據與證據位置**：U4 A（HANDOFF `v8-arch-gyo2-cutscene-product-u1-u4`）；證據放主 checkout `build/evidence/v8-arch-gyo2-cutscene-product-deploy-shot/`。
 
 ### 5.2 改判定的檢證：U5 B 帶來的（主會話已確認，2026-12-05）
@@ -332,7 +332,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 1. **守的性質**：`together` 規則下，一人按了不成立、再按不撤回、全員按了才全員結算；保留座位中的人不擋別人、段結束時跟著離開；離開對戰的人不算；Client 看到人數。
 2. **放鬆的面**：這幾案不再拿**出貨的** `survival` 跑——「出貨的生存在安全屋是全員一起」不再被它們守（U5 B 之後這本來就不是要守的性質）。
 3. **收緊的面**：無（斷言一條不少）。
-4. **放鬆的性質由誰繼續守**：出貨的 `survival` 走哪一種規則，由新的「出貨的 `survival` 是 `each`」判定守；`each` 的行為由新的 `each` 各案與 `pvp-shot-each-takes-all`、`pvp-shot-rule-ignored`、`pvp-shot-each-shared-tick` 守；`together` 的行為仍由這幾案守，且 `pvp-shot-rule-ignored` 的反向（一律 `each`）會被它們抓到。
+4. **放鬆的性質由誰繼續守**：出貨的 `survival` 走哪一種規則，由新的「出貨的 `survival` 是 `each`」判定守；`each` 的行為由新的 `each` 各案與 `pvp-depart-each-takes-all`、`pvp-depart-rule-ignored`、`pvp-depart-each-shared-tick` 守；`together` 的行為仍由這幾案守，且 `pvp-depart-rule-ignored` 的反向（一律 `each`）會被它們抓到。
 5. **依據與證據位置**：使用者 U5 B（主會話 2026-12-05 轉）；本修訂 J21～J24；先例 `WithFriendlyFire`（`SafehouseTests.cpp:100-104`，S1 已用「改內容複本的規則表」測規則）。實作後的證據同第 5.1 節的資料夾（輸入改動的 diff、新舊案的測試名、相關突變結果）。
 
 ---

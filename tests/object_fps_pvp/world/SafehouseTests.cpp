@@ -6,6 +6,7 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/sim/DepartureRules.hpp"
 #include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/TeammateRules.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
@@ -140,6 +141,17 @@ std::shared_ptr<const PW::GameContent> GateContent() {
 }
 constexpr Math::Vec3 kBeforeGate{8.0F, 0.0F, 7.0F};
 
+// GateContent with the survival team rule's players setting off together (cutscene product-deploy-shot U6 A): the
+// shipped survival sets each player off alone; the S1 cases of the gate were written for together.
+std::shared_ptr<const PW::GameContent> TogetherGateContent() {
+    static const std::shared_ptr<const PW::GameContent> content = [] {
+        auto copy = std::make_shared<PW::GameContent>(*GateContent());
+        copy->rules.teamRules[Survival()].layer.tables.departure.together = true;
+        return std::shared_ptr<const PW::GameContent>(std::move(copy));
+    }();
+    return content;
+}
+
 // A Local World of a content on the safehouse arena and stage, for user 9, its first frame run.
 struct SafehouseLocal {
     std::unique_ptr<O::Product> product;
@@ -177,12 +189,14 @@ const PW::DeployState& Count(K::World& world) {
 
 bool SameCount(const PW::DeployState& state, const int ready, const int needed) { return state.ready == ready && state.needed == needed; }
 
+// Two players before the gate of a content (the S1 cases: survival setting off together).
 struct GateSession {
-    Session session{2, 4, SafehouseArena(), GateContent(), {}, 60, std::nullopt, GateContent(), Survival(), {}, {}};
+    Session session;
     K::EntityId one = 0;
     K::EntityId two = 0;
 
-    GateSession() {
+    explicit GateSession(const std::shared_ptr<const PW::GameContent>& content = TogetherGateContent())
+        : session{2, 4, SafehouseArena(), content, {}, 60, std::nullopt, content, Survival(), {}, {}} {
         session.Frames(60);
         one = PlayerOf(session.Match(), 1);
         two = PlayerOf(session.Match(), 2);
@@ -199,6 +213,72 @@ struct GateSession {
         session.Frames(frames, {Look(kAlongX), Look(kAlongX)});
     }
     K::World& Match() { return session.Match(); }
+    // The connection that controls a player (0: none).
+    K::EntityId ControllerOf(const K::EntityId player) {
+        for (const auto& [peer, controlled] : Match().Resource<PW::SeatedPlayers>()->byPeer) {
+            if (controlled == player) return peer;
+        }
+        return 0;
+    }
+};
+
+// Who has set off, as the step after the gates' count sees it (Main/Update before EndLeg, which settles them): each
+// user's first DepartureRecord tick, and the tick each actor first used something.
+struct SeenDepartures final {
+    std::map<std::uint64_t, std::uint64_t> records;
+    std::map<K::EntityId, std::uint64_t> used;
+};
+struct EndLegSystem final {
+    static constexpr std::string_view kName = "EndLeg";
+};
+K::SystemResult SeeDepartures(K::Query<K::Read<PW::Owner>, K::Read<PW::DepartureRecord>> records, K::ResMut<SeenDepartures> seen) {
+    records.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::DepartureRecord& record) {
+        if (!seen.Read().records.contains(owner.userId)) seen->records[owner.userId] = record.tick;
+    });
+    return {};
+}
+K::SystemResult SeeUses(K::MessageReader<PW::Interacted> interacted, K::ResMut<SeenDepartures> seen) {
+    for (const PW::Interacted* used : interacted.Read()) {
+        if (!seen.Read().used.contains(used->actor)) seen->used[used->actor] = used->tick;
+    }
+    return {};
+}
+O::WorldDescription WithSeenDepartures(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<SeenDepartures>({.name = "test.SeenDepartures"});
+        setup.Registrar().AddSystem<&SeeUses>(PW::FixedSystem("test.SeeUses", std::string(O::DefaultSchedules::postUpdate), {PW::JudgeInteractionsSystem{}}));
+        K::SystemOptions see;
+        see.name = "test.SeeDepartures";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::update);
+        mount.before = {EndLegSystem{}};
+        see.mounts.push_back(std::move(mount));
+        setup.Registrar().AddSystem<&SeeDepartures>(std::move(see));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(SeenDepartures{});
+            return {};
+        });
+    };
+    return world;
+}
+
+// A lone Match of a content on the safehouse arena and stage, two players (no connection: EndLeg's EndRound settles
+// neither, so their records stay) before the gate looking at it, and what the step before EndLeg sees.
+struct GateMatch : PlayedMatch {
+    K::EntityId a = 0;
+    K::EntityId b = 0;
+    explicit GateMatch(std::shared_ptr<const PW::GameContent> content)
+        : PlayedMatch(std::move(content), Survival(), SafehouseArena(), &WithSeenDepartures, Stage("safehouse")) {
+        a = AddPlayer(kBeforeGate - Math::Vec3{0.0F, 0.0F, 0.4F}, kAlongX, {});
+        b = AddPlayer(kBeforeGate + Math::Vec3{0.0F, 0.0F, 0.4F}, kAlongX, {});
+        Release(a, kAlongX);
+        Release(b, kAlongX);
+        Run(10);
+    }
+    const SeenDepartures& Seen() { return *World().Resource<SeenDepartures>(); }
+    bool Ended() { return World().Resource<PW::LegEnd>()->ended; }
 };
 
 } // namespace
@@ -476,4 +556,183 @@ TEST_CASE("world: deploy: in a Local World the single player's E at the gate end
     CHECK_MESSAGE(SameCount(Count(world), 1, 1), "[pvp-safe-deploy-local] the Local World counts as the Match does");
     CHECK_MESSAGE(world.Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-local] the leg ends: the Client reads it");
     CHECK_MESSAGE(world.Alive(local.player), "the Local World ends nothing itself: its Client does");
+}
+
+// ---- The departure rule (cutscene product-deploy-shot J21-J24, U5 B): who sets off, and when.
+
+TEST_CASE("world: departure: the rule file reads strictly, saying what was wrong") {
+    std::string error;
+    const auto read = [&](const std::string& text) { return sim::ParseDepartureRules(text, error); };
+    REQUIRE_MESSAGE(read(R"({"version": 1, "together": false})").has_value(), error);
+    CHECK_FALSE(read(R"({"version": 1, "together": false})")->together);
+    CHECK(read(R"({"version": 1, "together": true})")->together);
+    const auto refused = [&](const std::string& text, const std::string& what) {
+        CHECK_FALSE_MESSAGE(read(text).has_value(), "[pvp-depart-departure-read] " << text);
+        CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-depart-departure-read] expected '" << what << "', read: " << error);
+    };
+    refused(R"({"version": 2, "together": true})", "version");
+    refused(R"({"version": 1})", "together");
+    refused(R"({"version": 1, "together": 1})", "together");
+    refused(R"({"version": 1, "together": true, "each": false})", "'each'");
+}
+
+TEST_CASE("world: departure: unsaid, the players set off together; the value is in the rules digest, not whether a layer said it") {
+    const auto played = [](const std::string& teamRules) {
+        RulesFolder folder;
+        folder.Write("rules/departure_together.json", R"({"version": 1, "together": true})");
+        folder.TeamRules({{"t.json", TeamRulesFileText("t", teamRules)}});
+        return WithTeamRules(folder)->RulesOf(PW::WorldEnd::Match, 0, 0);
+    };
+    const PW::PlayedRules unsaid = played("{}");
+    CHECK_MESSAGE(unsaid.tables.departure.together, "[pvp-depart-departure-default] a team rule that says no departure rules sets off together");
+    const PW::PlayedRules said = played(R"({"departure": "rules/departure_together.json"})");
+    CHECK(said.tables.departure == unsaid.tables.departure);
+    CHECK_MESSAGE(said.digest == unsaid.digest, "[pvp-depart-departure-default] the value makes the digest, not the layer that says it");
+    const PW::PlayedRules each = played(R"({"departure": "rules/departure_each.json"})");
+    CHECK_FALSE(each.tables.departure.together);
+    CHECK_MESSAGE(each.digest != unsaid.digest, "[pvp-depart-departure-digest] rulesDigest: whether the players set off together");
+}
+
+TEST_CASE("world: departure: the shipped survival sets each player off alone, at both ends") {
+    const PW::GameContent& content = *ShippedContent();
+    CHECK_MESSAGE(!Multi(content, Stage("safehouse")).tables.departure.together, "[pvp-depart-shipped-each] survival, multiplayer");
+    CHECK_MESSAGE(!content.RulesOf(PW::WorldEnd::Local, content.rules.solo, Stage("safehouse")).tables.departure.together,
+                  "[pvp-depart-shipped-each] survival, the single player");
+}
+
+TEST_CASE("world: departure: each: the player who used the gate has set off at that step, the other has not; the other's own step later") {
+    GateMatch gate(GateContent());
+    gate.Tap(gate.a, PW::kPressInteract, kAlongX);
+    REQUIRE(gate.Seen().used.contains(gate.a));
+    REQUIRE_MESSAGE(gate.Seen().records.contains(gate.a), "[pvp-depart-each-record] the one who used the gate has set off");
+    CHECK_MESSAGE(gate.Seen().records.at(gate.a) == gate.Seen().used.at(gate.a), "[pvp-depart-each-record] at the step he used it");
+    CHECK_MESSAGE(!gate.Seen().records.contains(gate.b), "[pvp-depart-each-alone] the other has not");
+    CHECK_MESSAGE(!gate.Ended(), "[pvp-depart-each-alone] the leg goes on");
+    CHECK(SameCount(Count(gate.World()), 1, 2));
+    gate.Run(20);
+    gate.Tap(gate.b, PW::kPressInteract, kAlongX);
+    REQUIRE(gate.Seen().used.contains(gate.b));
+    REQUIRE_MESSAGE(gate.Seen().records.contains(gate.b), "[pvp-depart-each-own-tick] the second one sets off too");
+    CHECK_MESSAGE(gate.Seen().records.at(gate.b) == gate.Seen().used.at(gate.b), "[pvp-depart-each-own-tick] at his own step");
+    CHECK(gate.Seen().records.at(gate.b) != gate.Seen().records.at(gate.a));
+    CHECK_MESSAGE(gate.Ended(), "[pvp-depart-each-own-tick] both have: the leg ends");
+}
+
+TEST_CASE("world: departure: together: nobody has set off until every player has used the gate; then every one, at the same step") {
+    GateMatch gate(TogetherGateContent());
+    gate.Tap(gate.a, PW::kPressInteract, kAlongX);
+    REQUIRE(gate.Seen().used.contains(gate.a));
+    CHECK_MESSAGE(gate.Seen().records.empty(), "[pvp-depart-together-wait] one of two: nobody has set off");
+    CHECK(!gate.Ended());
+    gate.Run(20);
+    gate.Tap(gate.b, PW::kPressInteract, kAlongX);
+    REQUIRE(gate.Ended());
+    REQUIRE_MESSAGE((gate.Seen().records.contains(gate.a) && gate.Seen().records.contains(gate.b)), "[pvp-depart-together-record] every player");
+    CHECK_MESSAGE(gate.Seen().records.at(gate.a) == gate.Seen().used.at(gate.b), "[pvp-depart-together-record] at the step the leg ended");
+    CHECK(gate.Seen().records.at(gate.b) == gate.Seen().used.at(gate.b));
+}
+
+TEST_CASE("world: departure: a player in a vacant seat: together, it sets off with the others; each, it does not, and departs when the leg ends") {
+    for (const bool together : {true, false}) {
+        CAPTURE(together);
+        GateMatch gate(together ? TogetherGateContent() : GateContent());
+        gate.World().ResourceMut<PW::SeatedPlayers>()->vacant[gate.b] = PW::VacantSeat{gate.b, TickOf(gate.World())};
+        gate.Run(2);
+        REQUIRE(SameCount(Count(gate.World()), 0, 1));
+        gate.Tap(gate.a, PW::kPressInteract, kAlongX);
+        REQUIRE_MESSAGE(gate.Ended(), "the connected one alone ends the leg");
+        CHECK(gate.Seen().records.contains(gate.a));
+        if (together) {
+            CHECK_MESSAGE(gate.Seen().records.contains(gate.b), "[pvp-depart-record-vacant] together: the one away sets off with the others");
+        } else {
+            CHECK_MESSAGE(!gate.Seen().records.contains(gate.b), "[pvp-depart-each-vacant] each: the one away has not set off");
+        }
+        CHECK_MESSAGE(!gate.World().Alive(gate.b), "[pvp-depart-each-vacant] the leg's end makes the one away depart (S1)");
+    }
+}
+
+TEST_CASE("world: departure: each: the one who uses the gate is settled, the other plays on; then the other, and the leg ends") {
+    GateSession gate(GateContent());
+    gate.Deploy(0, 10);
+    CHECK_MESSAGE(!gate.Match().Alive(gate.one), "[pvp-depart-each-alone] the one who used the gate is settled, gone");
+    CHECK_MESSAGE(gate.Match().Alive(gate.two), "[pvp-depart-each-alone] the other is not taken with him");
+    CHECK(gate.ControllerOf(gate.two) != 0);
+    CHECK(!gate.Match().Resource<PW::LegEnd>()->ended);
+    CHECK_MESSAGE(SameCount(Count(gate.Match()), 0, 1), "[pvp-depart-each-alone] the one gone is not counted");
+    CHECK(PlayerOf(gate.session.Client(1), 2) != 0);
+    gate.Deploy(1, 10);
+    CHECK_MESSAGE(!gate.Match().Alive(gate.two), "[pvp-depart-each-second] the other sets off in his turn");
+    CHECK(gate.Match().Resource<PW::LegEnd>()->ended);
+    CHECK(gate.Match().Resource<PW::SeatedPlayers>()->byPeer.empty());
+}
+
+// The first thing the declaration's step 0 (h) asks: one of two settled, the other plays on (EndRound is a user's).
+TEST_CASE("world: departure: one of two settled by its EndRound: the other, its connection's control and its items stay; it walks and uses the gate") {
+    SUBCASE("items and walking") {
+        Session session(2, 4);
+        session.Frames(60);
+        K::World& match = session.Match();
+        const K::EntityId one = PlayerOf(match, 1);
+        const K::EntityId two = PlayerOf(match, 2);
+        REQUIRE((one != 0 && two != 0));
+        const PW::HeldItems* held = match.Get<PW::HeldItems>(two);
+        REQUIRE_MESSAGE((held != nullptr && held->size() > 0), "the other holds items");
+        const std::vector<K::EntityId> items(held->begin(), held->end());
+        match.ResourceMut<EndRounds>()->users.push_back(1);
+        session.Frames(4);
+        REQUIRE_MESSAGE(!match.Alive(one), "[pvp-depart-settle-one] the settled one is gone");
+        CHECK_MESSAGE(match.Alive(two), "[pvp-depart-settle-one] the other stays");
+        bool controlled = false;
+        for (const auto& [peer, player] : match.Resource<PW::SeatedPlayers>()->byPeer) {
+            if (player == two) controlled = match.Get<N::PeerControls>(peer) != nullptr;
+        }
+        CHECK_MESSAGE(controlled, "[pvp-depart-settle-one] its connection still controls it");
+        REQUIRE(match.Get<PW::HeldItems>(two) != nullptr);
+        CHECK_MESSAGE(std::vector<K::EntityId>(match.Get<PW::HeldItems>(two)->begin(), match.Get<PW::HeldItems>(two)->end()) == items,
+                      "[pvp-depart-settle-one] its items stay");
+        for (const K::EntityId item : items) CHECK(match.Alive(item));
+        const Math::Vec3 before = match.Get<PW::PlayerBody>(two)->feet;
+        PW::PlayerInput walk;
+        walk.present = 1;
+        walk.yaw = match.Get<PW::PlayerBody>(two)->yaw;
+        walk.forward = 1.0F;
+        session.Frames(40, {std::nullopt, walk});
+        const Math::Vec3 after = match.Get<PW::PlayerBody>(two)->feet;
+        CHECK_MESSAGE(std::hypot(after.x - before.x, after.z - before.z) > 0.5F, "[pvp-depart-settle-one] it walks");
+    }
+    SUBCASE("the gate") {
+        GateSession gate;
+        gate.Match().ResourceMut<EndRounds>()->users.push_back(1);
+        gate.session.Frames(4, {Look(kAlongX), Look(kAlongX)});
+        REQUIRE(!gate.Match().Alive(gate.one));
+        REQUIRE(gate.Match().Alive(gate.two));
+        CHECK(gate.ControllerOf(gate.two) != 0);
+        CHECK(SameCount(Count(gate.Match()), 0, 1));
+        gate.Deploy(1, 10);
+        CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->ended, "[pvp-depart-settle-one] the other uses the gate: counted, the leg ends");
+    }
+}
+
+// The second (step 0 (h)): a user each set off and settled comes again with a new connection (the safehouse takes
+// nothing from the save: a user who comes again is seated as before). He has not set off: he counts as not ready and
+// sets off anew.
+TEST_CASE("world: departure: each: a user settled after setting off who comes again has not set off; he sets off anew") {
+    GateSession gate(GateContent());
+    gate.Deploy(0, 10);
+    REQUIRE(!gate.Match().Alive(gate.one));
+    gate.session.Close(0);
+    gate.session.Frames(10, {std::nullopt, Look(kAlongX)});
+    gate.session.clients[0] = BuildClient(GateContent(), std::make_shared<N::MemoryLink>(gate.session.links[0].second), 1,
+                                          [c = gate.session.clock] { return *c; }, SafehouseArena(), Survival());
+    for (int i = 0; i < 120 && PlayerOf(gate.Match(), 1) == 0; ++i) gate.session.Frame({Look(kAlongX), Look(kAlongX)});
+    const K::EntityId again = PlayerOf(gate.Match(), 1);
+    REQUIRE_MESSAGE(again != 0, "the user who came again is seated");
+    gate.Match().GetMut<PW::PlayerBody>(again)->feet = kBeforeGate - Math::Vec3{0.0F, 0.0F, 0.4F};
+    gate.session.Frames(30, {Look(kAlongX), Look(kAlongX)});
+    CHECK_MESSAGE(!gate.Match().Resource<PW::Departures>()->users.contains(1), "[pvp-depart-each-again] he has not set off");
+    CHECK_MESSAGE(SameCount(Count(gate.Match()), 0, 2), "[pvp-depart-each-again] he is counted as not set off");
+    CHECK(gate.Match().Alive(again));
+    gate.Deploy(0, 10);
+    CHECK_MESSAGE(!gate.Match().Alive(again), "[pvp-depart-each-again] he sets off anew");
+    CHECK(gate.Match().Alive(gate.two));
 }

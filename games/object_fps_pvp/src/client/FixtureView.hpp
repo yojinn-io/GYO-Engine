@@ -48,7 +48,8 @@ struct PromptMerchantsSystem final {
 };
 inline constexpr std::string_view kMerchantPrompt = "[E] 話しかける";
 
-// What the prompt says at a deploy gate: E sets off, and how many of the players there have.
-[[nodiscard]] std::string DeployPrompt(const world::DeployState& state);
+// What the prompt says at a deploy gate: E sets off, and, when the team rule's players set off together, how many of the
+// players there have (cutscene product-deploy-shot U7 A: each sets off alone, and the count would say to wait).
+[[nodiscard]] std::string DeployPrompt(const world::DeployState& state, bool together);
 
 } // namespace object_fps_pvp::client
