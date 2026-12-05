@@ -27,6 +27,19 @@ set(SDL_DISABLE_UNINSTALL ON CACHE BOOL "" FORCE)
 # a962f40bbba175e9716557a25d5d7965f134a3d3), checked against its SHA-256. The
 # patches are written against this version: moving it means applying them
 # again (or dropping one SDL fixed), per the table in sdl.zh-Hant.md.
+# FetchContent runs the patch step again only when its command changes, so the
+# command carries a digest of the patches: a tree fetched before a patch was
+# added or changed gets it on its next configure.
+file(GLOB gyo_sdl3_patches CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/patches/*.patch")
+list(SORT gyo_sdl3_patches)
+set(gyo_sdl3_patch_text "")
+foreach(patch IN LISTS gyo_sdl3_patches)
+    file(READ "${patch}" text)
+    string(APPEND gyo_sdl3_patch_text "${patch}\n${text}")
+endforeach()
+string(SHA256 gyo_sdl3_patch_digest "${gyo_sdl3_patch_text}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${gyo_sdl3_patches})
+
 FetchContent_Declare(SDL3
     URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.0/SDL3-3.4.0.tar.gz
     URL_HASH SHA256=082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8
@@ -35,6 +48,7 @@ FetchContent_Declare(SDL3
                   -DSOURCE_DIR=<SOURCE_DIR>
                   "-DPATCH_DIR=${CMAKE_CURRENT_LIST_DIR}/patches"
                   "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+                  "-DPATCH_DIGEST=${gyo_sdl3_patch_digest}"
                   -P "${CMAKE_CURRENT_LIST_DIR}/cmake/ApplyPatches.cmake"
 )
 FetchContent_MakeAvailable(SDL3)
