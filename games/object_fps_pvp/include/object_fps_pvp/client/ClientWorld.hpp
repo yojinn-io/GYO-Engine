@@ -29,7 +29,8 @@
 //                                    outcome, left)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
-//                                   grab; the view; the held keys; the presses)
+//                                   grab; a box over the game, a UI root that takes the input and is shown, has it; the view; the held
+//                                   keys; the presses)
 //   Main/Update      ShowArena      while the World generates: the arena's map from the asset store (the same one the
 //                                   Sim World reads), its regions' models made on the worker, then one Mesh3d per
 //                                   region with its box (the visibility Module culls it); MapLoad says how far
@@ -59,15 +60,20 @@
 //                                   (carried to the Match in the input, PlayerInput::ready)
 //                    ShowLoading    GamePage::Loading (client/Pages.hpp: the overlay's pages, Bevy's States): the loading
 //                                   screen's words and bar; Playing once ready and the match started
-//                    PauseOnRelease Playing -> Paused when the pointer is the player's; PlayOnCapture back (single
-//                                   player: the Solo World's time stops on the pause page, through the exchange)
-//                    Resume         pvp.resume: the game takes the pointer again (as a click does)
+//                    PauseOnRelease Playing -> Paused when the pointer is the player's (single player: the Solo
+//                                   World's time stops on the pause page, through the exchange); PlayOnCapture back
+//                                   when the pause's box is not shown and the game takes the pointer
+//                    Resume         pvp.resume: Playing again; the game takes the pointer once the pause's box is gone
+//                                   (as a click does)
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
 //                                   player's items when the mode writes the result back) into the save and goes to the
 //                                   menu; multiplayer, once the entry is in the save, asks the leave's confirmation
 //                                   (GamePage::Leaving), before it goes back to the lobby (the connection closes)
+//                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
+//                                   deploy gate) settles the game as Evacuate does and goes back to the room, on the
+//                                   same expedition (safehouse-phase1 declaration S1-J6)
 //   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
 //   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
 //                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
@@ -80,7 +86,7 @@
 //                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds (if any): the game is over
 //                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
 //                                   one more game, the entry received, in one write (a write that fails leaves)
-//                    WriteOutcome   the settlement (CarriedOut): written by the mode's result.write_back, the deaths
+//                    WriteOutcome   the settlement (CarriedOut): written when the stage took the carried items, the deaths
 //                                   added, the entry cleared, in one write; back to the lobby
 //   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
 //
@@ -88,6 +94,7 @@
 // Frame World has no rollback: what it makes stays until it takes it away.
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
@@ -108,9 +115,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <utility>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -124,7 +133,7 @@ struct ViewmodelModel final {
     std::shared_ptr<const GYO::Engine::Model::ModelData> model;
 };
 
-// One clip of the first-person weapon (a role of its animation set): the clip file it is in (a skeleton and the
+// One clip of the first-person weapon (of an event of its animation set): the clip file it is in (a skeleton and the
 // clip, sampled once), how it is sampled past its end, and which of that file's nodes drive the nodes of each model
 // (bound by name, as the character's clips are: BindViewmodelNodes).
 struct ViewmodelClip final {
@@ -134,19 +143,37 @@ struct ViewmodelClip final {
     GYO::Engine::Model::Wrap wrap = GYO::Engine::Model::Wrap::Clamp;
     // One list per model of ViewmodelDefinition::models, in its order: source node -> that model's node.
     std::vector<std::vector<GYO::Engine::Model::JointBinding>> bindings;
+    // Its event's playing time (viewmodel.animset.json's seconds; none: the clip's own duration), when the clip times
+    // its event (a shot, a new life's Draw, the idle's loop); over a span of the rules' it is stretched to that span.
+    std::optional<float> seconds;
 
     [[nodiscard]] float Duration() const { return source->clips[clip].duration; }
+    [[nodiscard]] float Length() const { return seconds.value_or(Duration()); }
+    // The clip's time after it has played for elapsed seconds.
+    [[nodiscard]] double At(const double elapsed) const { return seconds ? elapsed * Duration() / *seconds : elapsed; }
 };
 
+// The events the first person plays a clip for (unarmed-punch declaration 14.3): the weapon's rest (looped), a shot,
+// a reload, the taking out after a change of weapons (and at a new life) and the putting away before it.
+inline constexpr std::string_view kViewmodelIdle = "Idle";
+inline constexpr std::string_view kViewmodelShoot = "Shoot";
+inline constexpr std::string_view kViewmodelReload = "Reload";
+inline constexpr std::string_view kViewmodelDraw = "Draw";
+inline constexpr std::string_view kViewmodelHide = "Hide";
+
 // The first-person weapon (weapons/<weapon>/viewmodel/*.json, its models and clip files): where it sits before the
-// viewmodel camera, its clips, and the reload's sound on the clip's magazine_in event.
+// viewmodel camera, its clips by event, and the reload's sound on the clip's magazine_in event.
 struct ViewmodelDefinition final {
+    // Its weapon's path in the weapon table (weapons/weapons.json): what a log names.
+    std::string weapon;
     // The models the clips drive: the weapon's, then the arms' when the definition names them (arms_model_asset_id;
-    // else the weapon's model has them).
+    // else the weapon's model has them). None: the first person draws nothing.
     std::vector<ViewmodelModel> models;
-    // Draw is taken out after a change of weapons (and at a new life), Hide put away before it.
-    ViewmodelClip idle, shoot, reload, draw, hide;
-    GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start
+    // Each event's clips (viewmodel.animset.json's clips, as Bevy's AnimationGraph: the data names them, the game plays
+    // an event's): one, or several a shot picks from by sim::AnimationInput::shotClip. An event without a row plays
+    // nothing (an abandoned event).
+    std::map<std::string, std::vector<ViewmodelClip>, std::less<>> clips;
+    GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start (no Idle: at rest)
     GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
     GYO::Engine::Math::Quaternion rotation{};
     float verticalFov = 0.96F;
@@ -158,6 +185,7 @@ struct ViewmodelDefinition final {
     float recoilRecoveryPerSecond = 0.0F;
     float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
     present::EventSound reloadSound;                           // the sound of its magazine_in
+    std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
     // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
     // character's socket it hangs from and its grip there (character::GripMatrix).
     struct Held final {
@@ -166,6 +194,9 @@ struct ViewmodelDefinition final {
         GYO::Engine::Math::Matrix4 grip{};
     };
     std::optional<Held> held;
+
+    // An event's clips (null: no row for it).
+    [[nodiscard]] const std::vector<ViewmodelClip>* ClipsOf(std::string_view event) const;
 };
 
 // The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
@@ -185,19 +216,38 @@ void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<co
 // stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
 
-// The first-person weapon's clip and time for the own player: while it changes weapons, the weapon in hand's Hide and
-// then the new one's Draw, each over the change's span (as the reload, the clip stretched to the rules' time); else the
-// reload over its span, a shot, the draw of a new life, else the idle.
-[[nodiscard]] std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel,
-                                                                     const sim::AnimationInput& input);
+// The clip the first person samples, at seconds into it (none: nothing is sampled, the pose stays), and the events
+// passed over for want of a row, in the order they were looked at (empty: none).
+struct ViewmodelPick final {
+    const ViewmodelClip* clip = nullptr;
+    float seconds = 0.0F;
+    std::vector<std::string_view> abandoned;
+};
+
+// The first-person weapon's event and its clip for the own player: while it changes weapons, the weapon in hand's
+// Hide and then the new one's Draw, each over the change's span (as the reload, the clip stretched to the rules'
+// time); else the reload over its span, a shot (its clip by shotClip), the draw of a new life, else the idle. An
+// event the weapon has no clip for is abandoned: the next one is looked for (the timing stays the rules').
+[[nodiscard]] ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input);
+
+// The abandoned events told so far (unarmed-punch declaration 14.3, B): each weapon's each event is told once.
+class AbandonedEvents final {
+public:
+    // Whether this is the first time weapon's event is abandoned (then it is told; later ones are not).
+    [[nodiscard]] bool Note(std::uint32_t weapon, std::string_view event);
+
+private:
+    std::set<std::pair<std::uint32_t, std::string>> told_;
+};
 
 // The recoil seconds after a shot (ViewmodelDefinition's recoil), in radians.
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);
 
 // What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
-// settings and every weapon's first- and third-person definitions.
+// settings, the controls' settings and every weapon's first- and third-person definitions.
 struct PresentationContent final {
     present::SoundSettings sound;
+    present::ControlsSettings controls;
     present::HitFeedbackSettings hitFeedback;
     present::DoorPictureSettings doors;
     present::OverheadSettings overhead;
@@ -208,10 +258,11 @@ struct PresentationContent final {
     std::vector<std::string> leftOut;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json, and
-// for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel and world, relative to its
-// folder, through the catalog); nullopt with error naming the file. A presentation file that is not there, or a part
-// of one it does not have, is no error: what it gives does not show (PresentationContent::leftOut).
+// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
+// controls/controls.json, and for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel
+// and world, relative to its folder, through the catalog); nullopt with error naming the file. A presentation file
+// that is not there, or a part of one it does not have, is no error: what it gives does not show
+// (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at
@@ -263,6 +314,7 @@ inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kFrameIds{2'000'001, 3
 
 // What the Frame World knows of the Sim World, as of the last picture it applied (a Resource of the Frame World).
 struct ClientView final {
+    static constexpr bool kInSummary = false;
     std::uint64_t tick = 0;                         // the Sim World's step
     std::uint64_t stepNanoseconds = 0;              // its length
     std::optional<std::uint64_t> latestConfirmed;   // the newest step the Match confirmed (NetReplicaState)
@@ -275,6 +327,7 @@ struct ClientView final {
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
+    bool legEnded = false;                          // a Local World's: the leg has ended (world::LegEnd)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
@@ -287,7 +340,6 @@ struct ClientView final {
     std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)
     std::string endDetail;                          // ... and its detail (a refusal's text)
 };
-void HashValue(GYO::Kernel::Hasher&, const ClientView&);
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
 // World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
@@ -301,24 +353,24 @@ struct ShownDoor final {
     GYO::Kernel::EntityId picture = 0;
 };
 struct ClientDoors final {
+    static constexpr bool kInSummary = false;
     std::map<GYO::Kernel::EntityId, ShownDoor> doors{};
     present::DoorPictureSettings settings{};
 };
-void HashValue(GYO::Kernel::Hasher&, const ClientDoors&);
 
 // What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing to use). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
 struct InteractionFocus final {
+    static constexpr bool kInSummary = false;
     std::optional<GYO::Kernel::EntityId> target;
 };
-void HashValue(GYO::Kernel::Hasher&, const InteractionFocus&);
 
 // What the player can do with the focus, in their words (empty: nothing): the focus's kind writes it, the HUD shows it
 // (a Resource of the Frame World). Another target clears it.
 struct InteractionPrompt final {
+    static constexpr bool kInSummary = false;
     std::optional<GYO::Kernel::EntityId> target;
     std::string text;
 };
-void HashValue(GYO::Kernel::Hasher&, const InteractionPrompt&);
 
 // What the Client shows, for its program and its tests.
 struct ClientStatus final {
@@ -339,11 +391,11 @@ struct ClientStatus final {
 // frames from the drawing's status (sdl_gpu's SDLGPUStatus, through an exchange function), for the loading screen's
 // warm-up (game-flow declaration 3.5). Not known (a test without a device): the warm-up is not waited for.
 struct DrawnFrames final {
+    static constexpr bool kInSummary = false;
     bool known = false;
     std::uint64_t shown = 0;    // frames drawn and shown
     std::uint64_t skipped = 0;  // draws skipped (a texture, mesh or pipeline not there yet)
     std::uint64_t waiting = 0;  // meshes not made yet for the bytes a frame may make (mesh_render's MeshRenderStatus)
 };
-void HashValue(GYO::Kernel::Hasher&, const DrawnFrames&);
 
 } // namespace object_fps_pvp::client

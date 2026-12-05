@@ -343,6 +343,11 @@ void PrintResults(const std::string& label, K::World& world) {
             std::cout << at << user << " hit=" << hit->tick << "," << hit->hits << "," << Named(world, hit->attacker) << "," << int(hit->part)
                       << "\n";
         }
+        // The default weapon's timing, on the player (unarmed-punch declaration 9.5: the core PvP never fires it).
+        if (const PW::WeaponTiming* own = world.Get<PW::WeaponTiming>(id)) {
+            std::cout << "own " << label << " t=" << TickOf(world) << " u=" << user << " timing=" << own->nextShotTick << ","
+                      << own->reloadEndTick << "\n";
+        }
         if (client && user != local->userId) continue;
         const std::optional<Held> held = HeldOf(world, id);
         Loaded& loaded = LoadedByPlayer()[label + "/" + std::to_string(user)];
@@ -447,6 +452,7 @@ struct Lone {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
         const std::vector<PW::CarriedItem> loadout = Loadout();
         const PW::CarriedPlan plan = PW::PlanCarried(rules, id, loadout);
         Must(plan.refused.empty(), label + ": the loadout is refused");

@@ -9,8 +9,8 @@
     "render-pipeline-declaration 18.6 RD-19"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
-   "find": "{{\"GYO_TARGET_LINEAR\", \"1\"}}",
-   "replace": "{}",
+   "find": "    if (key.field == (value)) defines.emplace_back(#name, #defined);",
+   "replace": "    if (key.field == (value) && key.stage == kVertexStage) defines.emplace_back(#name, #defined);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu shader data:*",
    "expect": "\\[gs\\-counts\\]"
@@ -35,8 +35,8 @@
     "render-pipeline-declaration 18.6 RD-19"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
-   "find": "if (reflections.size() == 2 && reflections[0] != reflections[1]) {",
-   "replace": "if (false) {",
+   "find": "        if ((fragmentParameters && *fragmentParameters != reflection) || (sampled && *sampled != result.sampled)) {",
+   "replace": "        if (sampled && *sampled != result.sampled) {",
    "target": "gyo_shader_host_tools",
    "command": [
     "ctest",
@@ -96,8 +96,8 @@
     "render-pipeline-declaration 18.6 RD-19"
    ],
    "file": "engine/modules/render/src/ShaderLoader.cpp",
-   "find": "    if (const char* breach = AbiBreach(use, layout, variant, linear); breach != nullptr) {",
-   "replace": "    if (const char* breach = AbiBreach(use, layout, variant, linear); false && breach != nullptr) {",
+   "find": "    if (const char* breach = AbiBreach(use, layout, key, variant); breach != nullptr) {",
+   "replace": "    if (const char* breach = AbiBreach(use, layout, key, variant); false && breach != nullptr) {",
    "target": "gyo_render_tests",
    "cases": "render shader data:*",
    "expect": "\\[sd\\-abi\\-material\\-uniforms\\]"
@@ -109,7 +109,7 @@
     "render-pipeline-declaration 18.13 RD-19"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
-   "find": "        if (results.back().resources.num_samplers != reflections.back().textures.size()) {",
+   "find": "        if (result.resources.num_samplers != result.sampled.Samplers()) {",
    "replace": "        if (false) {",
    "target": "gyo_shader_host_tools",
    "command": [
@@ -146,8 +146,8 @@
     "render-pipeline-declaration 18.6 RD-19"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    entries_.push_back(Entry{std::string(), std::move(holder), space, true});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
-   "replace": "    entries_.push_back(Entry{std::string(), std::move(holder), space, true});\n    const auto id = static_cast<std::uint32_t>(entries_.size() > 3 ? entries_.size() - 1 : entries_.size());",
+   "find": "    entries_.push_back(Entry{std::string(), std::move(holder), variant, true});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
+   "replace": "    entries_.push_back(Entry{std::string(), std::move(holder), variant, true});\n    const auto id = static_cast<std::uint32_t>(entries_.size() > 3 ? entries_.size() - 1 : entries_.size());",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-loaded\\-not\\-reused\\]"
@@ -185,8 +185,8 @@
     "render-pipeline-declaration 18.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    if (resolved.data == nullptr) return std::nullopt;",
-   "replace": "    if (resolved.data == nullptr) return ShaderId{};",
+   "find": "        if (resolved.data == nullptr) return std::nullopt;",
+   "replace": "        if (resolved.data == nullptr) return std::vector<ExtractedShaderVariant>{};",
    "target": "gyo_render_tests",
    "cases": "render: ShaderIdOf*",
    "expect": "\\[rd\\-shader\\-id\\-of\\-waits\\]"
@@ -198,8 +198,8 @@
     "render-pipeline-declaration 18.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "        out.fromContent = true;\n",
-   "replace": "",
+   "find": "        if (game.data->use != ShaderUse::Material) return refuse(\"a material's shader is a full-screen shader\");\n        out.fromContent = true;\n",
+   "replace": "        if (game.data->use != ShaderUse::Material) return refuse(\"a material's shader is a full-screen shader\");\n",
    "target": "gyo_render_tests",
    "cases": "render_extract: a material file*",
    "expect": "\\[mt\\-game\\-shader\\-content\\]"

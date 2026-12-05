@@ -224,6 +224,7 @@ struct RegistryData {
     std::vector<NamedSetInfo> namedSetInfos;
     std::vector<RelationshipInfo> relationshipInfos;
     std::vector<ScheduleOrder> orders;
+    std::vector<UnresolvedOrder> unresolvedOrders;
     // The Worlds made from this Registry that are alive, those of them that
     // declare no dynamic insert, and those inside a WorldExecutor::Run (DI-KS
     // 26). The first two are changed by World's constructor and destructor,
@@ -255,7 +256,8 @@ struct RegistryData {
 }
 
 // Scheduler.cpp: builds every schedule's Plan into data.plans and its resolved
-// order into data.orders, reporting D-E4, D-E5, D-E6 into data.errors.
+// order into data.orders and its unresolved orders into data.unresolvedOrders,
+// reporting D-E5, D-E6 into data.errors.
 // Access sets must be resolved.
 void BuildPlans(RegistryData& data);
 

@@ -67,7 +67,7 @@ void Base(Registrar& r, bool allotter = false) {
     r.Schedule(tick);
 }
 
-SystemOptions In(std::string name, std::string stage, std::vector<std::string> after = {}) {
+SystemOptions In(std::string name, std::string stage, std::vector<OrderTarget> after = {}) {
     return Sys(std::move(name), {GYO::Test::Kernel::At("Tick", std::move(stage), {}, std::move(after))});
 }
 

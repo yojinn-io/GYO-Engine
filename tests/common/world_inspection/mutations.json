@@ -113,6 +113,34 @@
     "{exe:gyo_silent_probe_positive}"
    ],
    "expect": "world_inspection\\.silent: \\[quiet: WI-3"
+  },
+  {
+   "id": "wi-unresolved-order-dropped",
+   "what": "the unresolved orders are not written (no unresolved_order record)",
+   "guards": [
+    "world-inspection WI-6",
+    "v8-arch-gyo2-typed-order-targets"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "    for (const K::UnresolvedOrder& order : types.UnresolvedOrders()) {\n",
+   "replace": "    for (const K::UnresolvedOrder& order : std::span<const K::UnresolvedOrder>{}) {\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-6: an order with no target*",
+   "expect": "\\[wi\\-unresolved\\-order\\]"
+  },
+  {
+   "id": "wi-order-target-kind-dropped",
+   "what": "an order record does not say its target is a set label",
+   "guards": [
+    "world-inspection WI-6",
+    "v8-arch-gyo2-typed-order-targets"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "    r.Add(\"target_set\", targetSet);\n",
+   "replace": "    r.Add(\"target_set\", false);\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-6: a set*its order and its conditions*",
+   "expect": "\\[wi\\-target\\-set\\]"
   }
  ]
 }

@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "id": "safehouse_team",
+  "name": "セーフハウス",
+  "legs": [ { "arena": "safehouse_team", "stage": "safehouse" } ],
+  "after_last": "leave"
+}

@@ -82,9 +82,9 @@ K::SystemResult ReadGlobal(K::Query<K::Read<T::GlobalTransform>> globals) {
 
 // An author's kind: writes a float into the author's component.
 struct Rotor final {
+    static constexpr bool kInSummary = false;
     float speed = 0.0F;
 };
-inline void HashValue(K::Hasher&, const Rotor&) {}
 struct RotorSpeed final {
     static constexpr std::string_view kName = "rotor.speed";
     using Value = float;
@@ -126,7 +126,7 @@ public:
         r.AddSystem<&Record>(In("Record", "Main", "Last"));
         r.AddSystem<&CountChanged>(In("CountChanged", "Main", "Last"));
         K::SystemOptions read = In("ReadGlobal", "Main", "PostUpdate");
-        read.mounts[0].after = {std::string(T::kPropagateSet)};
+        read.mounts[0].after = {T::PropagateSet{}};
         r.AddSystem<&ReadGlobal>(read);
     }
 };

@@ -38,7 +38,7 @@ void WindowCameraModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.after.push_back(std::string(Window::kWindowSet));
+    mount.after.push_back(Window::WindowSet{});
     write.mounts.push_back(std::move(mount));
     setup.Registrar().AddSystem<&WriteWindowTargetSize>(std::move(write));
 }

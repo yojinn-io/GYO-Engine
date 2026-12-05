@@ -92,13 +92,13 @@ std::string SinceStart() {
 // --verbose: the connection and the own player as they change (the game screen's ClientView), the arena the game
 // plays (the Frame World's rules) and when its map is ready.
 struct VerboseWatch final {
+    static constexpr bool kInSummary = false;
     bool connected = false;
     bool playing = false;
     std::string arena;
     bool mapReady = false;
     std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
 };
-void HashValue(K::Hasher&, const VerboseWatch&) {}
 
 K::SystemResult WatchArena(K::Res<PW::GameRules> rules, K::Res<PW::MapLoad> map, K::Res<PC::ClientView> view, K::ResMut<VerboseWatch> seen) {
     if (rules->arena.id != seen.Read().arena) {
@@ -135,6 +135,7 @@ K::SystemResult WatchConnection(K::Res<PC::ClientView> view, K::ResMut<VerboseWa
 constexpr std::int64_t kSlowFrame = 100'000'000;
 
 struct FrameWatch final {
+    static constexpr bool kInSummary = false;
     std::string screen;
     bool game = false;
     // The roots seen with their runtime: the entity, the canvas and the document the runtime was made for.
@@ -145,7 +146,6 @@ struct FrameWatch final {
     };
     std::vector<Seen> laidOut;
 };
-void HashValue(K::Hasher&, const FrameWatch&) {}
 
 using WatchedRoots = K::Query<K::Read<GYO::Engine::Ui::UiRoot>, K::Read<GYO::Engine::Ui::UiRootState>>;
 using WatchedBindings = K::Query<K::Read<GYO::Engine::Ui::UiBindings>>;
@@ -253,9 +253,9 @@ struct Heartbeat final {
     }
 };
 struct HeartbeatRef final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<Heartbeat> beat;
 };
-void HashValue(K::Hasher&, const HeartbeatRef&) {}
 
 const char* PartName(const Heartbeat::Part part) {
     switch (part) {
@@ -285,7 +285,7 @@ void BeatOnExchangeIn(O::WorldSetup& setup, const std::shared_ptr<Heartbeat>& he
 
 // A Beat<At> system named name in the frame schedule's stage (before the systems named in before).
 template <Heartbeat::Part At>
-void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, std::vector<std::string> before) {
+void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, std::vector<K::OrderTarget> before) {
     K::SystemOptions beat;
     beat.name = std::move(name);
     K::Mount mount;
@@ -300,7 +300,7 @@ void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, st
 void BeatAroundDrawing(O::WorldSetup& setup, const std::shared_ptr<Heartbeat>& heartbeat) {
     K::Registrar& r = setup.Registrar();
     r.Resource<HeartbeatRef>({.name = "HeartbeatRef"});
-    AddBeat<Heartbeat::Part::Drawing>(r, "object_fps_pvp.Heartbeat.Drawing", GYO::Engine::RenderWorld::kSubmitStage, {"GPUSubmit"});
+    AddBeat<Heartbeat::Part::Drawing>(r, "object_fps_pvp.Heartbeat.Drawing", GYO::Engine::RenderWorld::kSubmitStage, {GYO::Plugins::SDLGPU::GPUSubmitSystem{}});
     AddBeat<Heartbeat::Part::BetweenFrames>(r, "object_fps_pvp.Heartbeat.BetweenFrames", GYO::Engine::RenderWorld::kCleanupStage, {});
     setup.Prepare([heartbeat](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(HeartbeatRef{heartbeat});
@@ -686,8 +686,8 @@ int main(int argc, char** argv) {
             loaded.error = error;
             return loaded;
         }
+        for (const std::string& left : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, left);
         loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
-        for (const std::string& line : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, line);
         loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
         if (verbose) {
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();

@@ -134,8 +134,9 @@ TEST_CASE("world: the shipped character reads its own set and one per weapon ove
             CHECK_MESSAGE(own.roles[i].size() == 1U, "[tp-own-set] every other role");
         }
     }
-    // The Nailer's and the AK's tables give the same six pistol roles: the same pool clips, read once.
-    for (std::size_t w = 1; w < rig.sets.size(); ++w) {
+    // The Nailer's and the AK's tables (the sets 1 and 2) give the same six pistol roles: the same pool clips, read once.
+    REQUIRE(rig.sets.size() == 4U);
+    for (std::size_t w = 1; w <= 2; ++w) {
         CAPTURE(w);
         for (const C::Clip role : {C::Clip::Idle, C::Clip::AimUp, C::Clip::AimNeutral, C::Clip::AimDown, C::Clip::Shoot, C::Clip::Reload}) {
             CHECK_MESSAGE(rig.sets[w].roles[At(role)].size() == 1U, "[tp-weapon-set] a role its table gives");
@@ -145,8 +146,20 @@ TEST_CASE("world: the shipped character reads its own set and one per weapon ove
             CHECK_MESSAGE(rig.sets[w].roles[At(role)].empty(), "[tp-weapon-set] a role its table does not give: the character's");
         }
     }
-    // The character's 15 roles and the 6 pistol clips: 21 clips, none twice.
-    CHECK_MESSAGE(rig.clips.size() == 21U, "[tp-pool-shared]");
+    // The fists' table (the set 3) gives the shot alone, two punches in the file's order; every other role is the
+    // character's.
+    const C::ClipSet& fists = rig.sets[3];
+    for (std::size_t i = 0; i < C::kClipCount; ++i) {
+        CAPTURE(i);
+        if (static_cast<C::Clip>(i) == C::Clip::Shoot) {
+            CHECK_MESSAGE(fists.roles[i].size() == 2U, "[tp-fists-set] the shot's two punches");
+        } else {
+            CHECK_MESSAGE(fists.roles[i].empty(), "[tp-fists-set] a role its table does not give: the character's");
+        }
+    }
+    CHECK_MESSAGE(fists.roles[At(C::Clip::Shoot)][0] != fists.roles[At(C::Clip::Shoot)][1], "[tp-fists-set] two clips, not one twice");
+    // The character's 15 roles, the 6 pistol clips and the 2 punches: 23 clips, none twice.
+    CHECK_MESSAGE(rig.clips.size() == 23U, "[tp-pool-shared]");
     std::set<std::uint32_t> named;
     for (const C::ClipSet& set : rig.sets) {
         for (const auto& role : set.roles) named.insert(role.begin(), role.end());
@@ -159,6 +172,7 @@ TEST_CASE("world: the shipped character reads its own set and one per weapon ove
     REQUIRE(rig.rules.setShotSeconds.size() == rig.sets.size());
     CHECK_MESSAGE(rig.rules.setShotSeconds[0] == rig.rules.shotSeconds, "[tp-shot-seconds] the character's set: the presentation's");
     CHECK_MESSAGE(rig.rules.setShotSeconds[1] == 0.1666667, "[tp-shot-seconds] the Nailer's table");
+    CHECK_MESSAGE(rig.rules.setShotSeconds[3] == 0.5, "[tp-shot-seconds] the fists' table, whichever punch");
 }
 
 TEST_CASE("world: the set in hand poses the upper body; the lowered pose and a shot without a clip; the legs stay the gait's") {

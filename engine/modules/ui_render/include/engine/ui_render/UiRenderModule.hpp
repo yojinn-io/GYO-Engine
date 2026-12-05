@@ -20,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -43,20 +42,19 @@ struct ExtractedUiRoot final {
 
 // ui_render's Resource: this frame's roots.
 struct ExtractedUiRoots final {
+    static constexpr bool kInSummary = false;
     std::vector<ExtractedUiRoot> roots;
 };
 
 // ui_render's Resource: the textures of the atlas pages, which UiText they are of (UiText::Id; another one, as after
 // the source World is replaced, lets them go and uploads the new atlas whole) and the revision last uploaded.
 struct UiAtlasTextures final {
+    static constexpr bool kInSummary = false;
     std::uint64_t atlas = 0;
     std::uint64_t revision = 0;
     std::vector<Render::TextureId> pages;
     std::vector<Render::TextureDesc> sizes;
 };
-
-inline void HashValue(Kernel::Hasher&, const ExtractedUiRoots&) {}
-inline void HashValue(Kernel::Hasher&, const UiAtlasTextures&) {}
 
 // Where QueueUiPasses runs (WorldDescription::options; none given: the default skeleton).
 struct UiRenderOptions final {

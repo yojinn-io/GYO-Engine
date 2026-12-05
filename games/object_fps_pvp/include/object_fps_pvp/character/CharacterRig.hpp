@@ -83,6 +83,10 @@ struct CharacterRig final {
     // Its base values (character.json's health) and its equipment slots, in order (character.json's equipment_slots).
     sim::CharacterStats stats;
     std::vector<sim::EquipmentSlot> equipmentSlots;
+    // The weapon it fights with when its hand holds no item (character.json's default_weapon: a weapon file, relative
+    // to weapons/ as the weapon table names it; the table resolves it, world::LoadGameContent). It is no item: no
+    // entity, no slot.
+    std::string defaultWeapon;
     // Every clip a set plays, each retargeted once (one per library clip, whatever sets share it).
     std::vector<Model::AnimationClip> clips;
     // The sets, by sim::ActionPose::holding: 0 the character's own, w + 1 the third-person table of weapon w (the weapon
@@ -100,10 +104,11 @@ struct CharacterRig final {
 };
 
 // Reads the character under root (the game's asset directory), with a set for each of the weapons (the weapon table,
-// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 4, its
+// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 5, its
 // body not read (sim::ParseBodySize), its movement not read (sim::ParseMovementAbility), its equipment slots not an array of objects with a name and a kind of 1 to 32
 // bytes, two slots of one name, its health's maximum_hp not a whole number of milli-points from 1 to 2^32 - 1, a
-// part's permille (head, body, leg) not a whole number from 0 to 2^32 - 1; the animation set not read
+// part's permille (head, body, leg) not a whole number from 0 to 2^32 - 1, its default_weapon not a path inside the
+// content; the animation set not read
 // (sim::ParseAnimationSet), a role it does not know, a role but shoot and reload missing; a weapon's table giving a
 // role it does not know or one the character keeps (walk, jog, the jumps, death, the crouch); a library the catalog does not name,
 // a clip or node the files name that the models do not have, a retarget refused).

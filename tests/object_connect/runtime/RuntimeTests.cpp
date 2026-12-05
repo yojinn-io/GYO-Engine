@@ -58,6 +58,7 @@ using OC::GameScreen;
 
 // What the next frame's writer sends, as sdl_window would from the OS's events.
 struct Pending {
+    static constexpr bool kInSummary = false;
     std::vector<I::KeyboardInput> keys;
     std::vector<I::MouseButtonInput> buttons;
     std::vector<I::CursorMoved> moves;
@@ -71,6 +72,7 @@ struct Pending {
 // What the game asked of the window, kept across frames; the last frame's picture as render_world held it at its
 // Submit stage (where sdl_gpu would draw it), before Cleanup empties it.
 struct Asked {
+    static constexpr bool kInSummary = false;
     std::vector<W::WarpCursor> warps;
     GYO::Engine::Render::RenderCommands picture;
     std::size_t texturesMade = 0;
@@ -110,9 +112,6 @@ K::SystemResult ReadRequests(K::MessageReader<W::WarpCursor> warps, K::ResMut<As
     return {};
 }
 
-void HashValue(K::Hasher&, const Pending&) {}
-void HashValue(K::Hasher&, const Asked&) {}
-
 class Game {
 public:
     // withMixer: a mixer in the Product's buffer where sdl_audio puts its own (no device: the test renders it).
@@ -136,7 +135,7 @@ public:
             K::Mount writeMount;
             writeMount.schedule = std::string(O::DefaultSchedules::frame);
             writeMount.stage = std::string(O::DefaultSchedules::preUpdate);
-            writeMount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            writeMount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(writeMount));
             r.AddSystem<&WriteEvents>(std::move(write));
             K::SystemOptions read;
@@ -317,6 +316,10 @@ TEST_CASE("runtime: the content loads while the World generates") {
     Game game;
     game.LoadContent();
     K::World& w = game.World();
+    // Every order the game's World writes finds its target (Kernel FrozenRegistry::UnresolvedOrders).
+    for (const K::UnresolvedOrder& order : w.Types().UnresolvedOrders()) {
+        FAIL_CHECK("[oc-orders-resolved] " << order.schedule << ": " << order.subject << " -> " << order.target);
+    }
     const OW::Catalog* catalog = w.Resource<OW::Catalog>();
     REQUIRE(catalog != nullptr);
     CHECK(catalog->puzzles.GetPuzzles().size() == 20);

@@ -12,7 +12,8 @@ namespace GYO::Plugins::SDLAudio {
 //      buffer (Find<Engine::Audio::Mixer>). A configuration outside the mixer's
 //      limits is a startup error (SA-E1);
 //   2. the sound loader: WavLoader, when the Product's buffer holds the asset
-//      loader registry (world_asset); a refusal is a startup error (SA-E2);
+//      loader registry (world_asset); a refusal is not a startup error: the
+//      AudioOutput says why (LoaderFailure);
 //   3. the device: opens the default playback device on the mixer and puts an
 //      AudioOutput in the Product's buffer, playing or saying why not (not a
 //      startup error: the Product runs without sound);

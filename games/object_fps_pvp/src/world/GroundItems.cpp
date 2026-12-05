@@ -152,7 +152,10 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
             commands.Insert(target, ItemIn{used->actor, plan.slot});
             if (timings.Get<WeaponTiming>(target) != nullptr) timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
             if (BaseWeaponRules(*rules, item) != nullptr) {
-                if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0) holding->slot = plan.slot;
+                // Empty-handed (the default weapon in hand, no change under way): the weapon picked up is in hand.
+                if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
+                    holding.Get() = ActiveItem::Holding(plan.slot);
+                }
             }
             taken.insert(target);
         } else if (plan.left == 0) {
@@ -172,7 +175,7 @@ void RegisterGroundItems(O::WorldSetup& setup) {
     // says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated schedule unless
     // it is skipped while resimulating; it is truly never resimulated (the Match does not roll back, a Client does not
     // run it), so it says so.
-    K::SystemOptions pick = FixedSystem("PickUpItems", std::string(O::DefaultSchedules::postUpdate), {kJudgeInteractions}, Networked(setup));
+    K::SystemOptions pick = FixedSystem("PickUpItems", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
     RB::RollbackEntry(setup).SkipDuringResimulation(pick);
     r.AddSystem<&PickUpItems>(std::move(pick));
 }

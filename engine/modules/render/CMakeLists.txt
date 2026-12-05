@@ -4,6 +4,7 @@
 # data and compiles the sources. A library, in no World (library_only in config/modules.csv).
 add_library(gyo_render STATIC
     src/Compose.cpp
+    src/Effects.cpp
     src/Lights.cpp
     src/Material.cpp
     src/MaterialLoader.cpp

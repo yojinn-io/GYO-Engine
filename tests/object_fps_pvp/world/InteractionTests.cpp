@@ -29,9 +29,9 @@ namespace T = GYO::Engine::Transform;
 
 // What the test's kind saw (the test's own bookkeeping).
 struct Taps final {
+    static constexpr bool kInSummary = false;
     std::vector<PW::Interacted> seen;
 };
-void HashValue(K::Hasher&, const Taps&) {}
 
 K::SystemResult CountTaps(K::MessageReader<PW::Interacted> interacted, K::ResMut<Taps> taps) {
     for (const PW::Interacted* one : interacted.Read()) taps->seen.push_back(*one);
@@ -43,7 +43,7 @@ O::WorldDescription WithTaps(O::WorldDescription world) {
     world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
         inner(setup);
         setup.Registrar().Resource<Taps>({.name = "Taps"});
-        setup.Registrar().AddSystem<&CountTaps>(PW::FixedSystem("CountTaps", std::string(O::DefaultSchedules::postUpdate), {PW::kJudgeInteractions}));
+        setup.Registrar().AddSystem<&CountTaps>(PW::FixedSystem("CountTaps", std::string(O::DefaultSchedules::postUpdate), {PW::JudgeInteractionsSystem{}}));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             world.SetResource(Taps{});
             return {};
