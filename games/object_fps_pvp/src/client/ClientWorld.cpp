@@ -78,6 +78,7 @@
 #include "engine/world_time/WorldTimeModule.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <random>
 #include <cmath>
 #include <deque>
@@ -451,7 +452,7 @@ struct AimedName final {
 void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::size_t group,
                const present::SoundSettings& settings, const TM::TimePoint at, const std::uint32_t clipOffset = 0) {
     const present::StereoGains sent = present::Grouped(gains, group, settings);
-    static_cast<void>(submitter.Play(AU::PlayRequest{clip, at, sent.left, sent.right, false, clipOffset}));
+    static_cast<void>(submitter.Play(AU::PlayRequest{.clip = clip, .at = at, .gainLeft = sent.left, .gainRight = sent.right, .clipOffset = clipOffset}));
 }
 
 // The Product's submitter (ConfigureClient).
@@ -1132,18 +1133,24 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
             if (!same) transform.Get() = placement;
         });
         // The reload's sound: its sync point at the clip's magazine_in, once per reload (none without the event's sound).
+        // It starts its sync before the event: sent ahead when that is within the next step (the frames see the
+        // simulation a step at a time), or, when that has passed (a reload that begins later, a late frame), that far
+        // into its clip, as a shot's (StartOf).
         const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
         if (!viewmodel.reloadSound.clip.empty() && reloads != nullptr && input.reloadStart && input.reloadEnd &&
             held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
             const double span = *input.reloadEnd - *input.reloadStart;
             const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / reloads->front().Duration();
-            if (input.seconds >= eventAt - viewmodel.reloadSound.syncSeconds) {
+            const double stepSeconds = static_cast<double>(step) / 1e9;
+            if (const auto start = present::StartOf(viewmodel.reloadSound, input.seconds - eventAt, stepSeconds, AU::kSampleRate)) {
                 characters->reloadSounded = held->reloadEndTick;
                 const auto found = assets->clips.find(viewmodel.reloadSound.clip);
                 if (found != assets->clips.end()) {
                     if (const AU::Clip* reloadClip = view->Get(found->second)) {
                         SendSound(*sound->submitter, *reloadClip, present::CentredGains(viewmodel.reloadSound.gain), viewmodel.reloadSound.group,
-                                  screen->presentation->sound, TM::MonotonicClock::now());
+                                  screen->presentation->sound,
+                                  TM::MonotonicClock::now() + std::chrono::duration_cast<TM::Duration>(std::chrono::duration<double>(start->delaySeconds)),
+                                  start->clipFrame);
                     }
                 }
             }
@@ -1374,7 +1381,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         const auto& c = cueOf(mine ? present::SoundCue::LocalShot : present::SoundCue::RemoteShot);
         if (!c) return;
         const auto gains = mine ? std::optional{present::CentredGains(c->volume)} : heardGains(present::SoundCue::RemoteShot, middle(body));
-        if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group, present::SyncFrames(shot, AU::kSampleRate));
+        if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group, present::ClipFrameAt(shot, 0.0, AU::kSampleRate));
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);

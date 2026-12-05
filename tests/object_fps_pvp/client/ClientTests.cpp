@@ -6311,8 +6311,36 @@ TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the
     CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
 }
 
-// A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
-// another player's, is silent; the other player's Nailer is heard.
+namespace {
+
+// Nothing renders the mixer in a test: take and play out what was sent so far (5 s).
+void DrainMixer(GYO::Engine::Audio::Mixer& mixer) {
+    std::vector<std::int16_t> drained(2U * GYO::Engine::Audio::kSampleRate * 5U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(drained.data(), drained.size()), GYO::Engine::Time::MonotonicClock::now());
+}
+
+// Where in its clip each play sent since the last render starts: one frame is rendered, which takes them; a play whose
+// time has passed starts at once (late) and has mixed this one frame, one not yet due waits (the schedule delay) where it
+// will start. A playhead counts from the clip's first frame. The plays are found by their handles: the submitter's index
+// plus one in the top 7 bits and its sequence below (Mixer.hpp, SoundHandle), as the Client keeps none.
+std::vector<std::uint32_t> PlayStarts(GYO::Engine::Audio::Mixer& mixer) {
+    namespace AU = GYO::Engine::Audio;
+    std::vector<std::int16_t> one(2U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(one.data(), one.size()), GYO::Engine::Time::MonotonicClock::now());
+    std::vector<std::uint32_t> starts;
+    const std::uint64_t submitted = mixer.Stats().submitted;
+    for (std::uint64_t submitter = 1; submitter <= 64; ++submitter) {
+        for (std::uint64_t sequence = 1; sequence <= submitted; ++sequence) {
+            const AU::Playhead head = mixer.PlayheadOf(AU::SoundHandle{(submitter << 57) | sequence});
+            if (head.status == AU::Playhead::Status::Scheduled) starts.push_back(head.clipFrame);
+            if (head.status == AU::Playhead::Status::Playing) starts.push_back(head.clipFrame - 1U);
+        }
+    }
+    return starts;
+}
+
+} // namespace
+
 // v8-arch-gyo2-shot-sound-sync-offset: a shot's sound starts at the shot from its sync point on -- the play skips the
 // frames of its clip before it (PlayRequest::clipOffset), seen at the Client's mixer as where the play starts.
 TEST_CASE("client: a shot's sound is played from its sync point on") {
@@ -6334,9 +6362,7 @@ TEST_CASE("client: a shot's sound is played from its sync point on") {
     auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
     REQUIRE(mixer != nullptr);
     namespace AU = GYO::Engine::Audio;
-    // Nothing renders the mixer in a test: take and play out what was sent so far (5 s).
-    std::vector<std::int16_t> drained(2U * AU::kSampleRate * 5U);
-    mixer->Render(GYO::Engine::Base::Span<std::int16_t>(drained.data(), drained.size()), GYO::Engine::Time::MonotonicClock::now());
+    DrainMixer(*mixer);
     const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
     I::MouseButtonInput click;
     click.button = I::MouseButton::Left;
@@ -6348,27 +6374,62 @@ TEST_CASE("client: a shot's sound is played from its sync point on") {
     }
     setup.Frames(30);
     REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
-    // One frame: the plays sent since are taken; a play whose time has passed starts at once (late) and has mixed this one
-    // frame, one not yet due waits (the schedule delay) where it will start. A playhead counts from the clip's first frame.
-    std::vector<std::int16_t> one(2U);
-    mixer->Render(GYO::Engine::Base::Span<std::int16_t>(one.data(), one.size()), GYO::Engine::Time::MonotonicClock::now());
-    // A handle is the submitter's index plus one in the top 7 bits and its sequence below (Mixer.hpp, SoundHandle).
-    std::vector<AU::Playhead> heads;
-    const std::uint64_t submitted = mixer->Stats().submitted;
-    for (std::uint64_t submitter = 1; submitter <= 64; ++submitter) {
-        for (std::uint64_t sequence = 1; sequence <= submitted; ++sequence) {
-            const AU::Playhead head = mixer->PlayheadOf(AU::SoundHandle{(submitter << 57) | sequence});
-            if (head.status != AU::Playhead::Status::NotPlaying) heads.push_back(head);
-        }
-    }
+    const std::vector<std::uint32_t> starts = PlayStarts(*mixer);
     const std::uint32_t expected = static_cast<std::uint32_t>(std::lround(kSync * AU::kSampleRate));
-    const bool fromSync = std::any_of(heads.begin(), heads.end(), [&](const AU::Playhead& head) {
-        return head.status == AU::Playhead::Status::Scheduled ? head.clipFrame == expected : head.clipFrame == expected + 1U;
-    });
-    CAPTURE(heads.size());
+    const bool fromSync = std::find(starts.begin(), starts.end(), expected) != starts.end();
+    CAPTURE(starts.size());
     CHECK_MESSAGE(fromSync, "[pvp-shot-sound-sync] a play starts " << expected << " frames into its clip");
 }
 
+// v8-arch-gyo2-unarmed-punch-review-fixes: a reload's sound is aligned as a shot's -- its sync point at its event; a
+// play that starts after its sync before the event (here the reload begins at its event, 0.2 s after that time) starts
+// that far into its clip, not from its start.
+TEST_CASE("client: a reload's sound that starts after its time starts that far into its clip") {
+    constexpr float kSync = 0.2F; // within the shipped reload clip
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            if (viewmodel.reloadSound.clip.empty()) continue;
+            viewmodel.magazineInSeconds = 0.0F; // the event at the reload's start
+            viewmodel.reloadSound.syncSeconds = kSync;
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    Capture(setup);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 0U); // the Nailer
+    const K::EntityId nailer = PW::HeldWeapon(match, own);
+    REQUIRE(nailer != 0);
+    // One round out (and nails carried), so R reloads.
+    REQUIRE(match.Get<PW::Magazine>(nailer)->rounds > 0U);
+    match.GetMut<PW::Magazine>(nailer)->rounds -= 1;
+    REQUIRE(PW::CarriedRounds(match, own, PW::WieldedOf(match, own)->rules.magazine->caliber) > 0U);
+    setup.Frames(10);
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    namespace AU = GYO::Engine::Audio;
+    DrainMixer(*mixer);
+    setup.Press(I::KeyCode::R);
+    setup.Next().keys.push_back(Key(I::KeyCode::R, I::ButtonState::Released));
+    setup.Frames(10);
+    REQUIRE_MESSAGE(match.Get<PW::WeaponTiming>(nailer)->reloadEndTick != 0U, "the reload began");
+    // The frame that first shows the reload is at or after its start: the play starts at least the sync into its clip
+    // (less a step's rounding of the reload's start), not at its first frame.
+    const std::vector<std::uint32_t> starts = PlayStarts(*mixer);
+    const auto lowest = static_cast<std::uint32_t>(std::lround((kSync - 0.05F) * AU::kSampleRate));
+    const auto highest = static_cast<std::uint32_t>(std::lround((kSync + 1.0F) * AU::kSampleRate));
+    const bool intoClip = std::any_of(starts.begin(), starts.end(), [&](const std::uint32_t at) { return at >= lowest && at <= highest; });
+    CAPTURE(starts.size());
+    for (const std::uint32_t at : starts) CAPTURE(at);
+    CHECK_MESSAGE(intoClip, "[pvp-reload-sound-late] a play starts between " << lowest << " and " << highest << " frames into its clip");
+}
+
+// A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
+// another player's, is silent; the other player's Nailer is heard.
 TEST_CASE("client: a punch is silent, the own and the other player's; the other player's Nailer shot is heard") {
     Setup setup;
     setup.Shown();
