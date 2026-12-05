@@ -21,7 +21,6 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,26 +40,25 @@ struct SceneData final {
     std::vector<std::string> timelines{};
 };
 
-// A timeline of the content (asset_catalog.json's entries of type "timeline"): its asset id and its length in seconds
-// (both ends read the same file: the length of what an object names is in its digest).
+// A timeline of the content: its asset id and its length in seconds (both ends read the same file: the length of what an
+// object names is in its digest).
 struct TimelineLength final {
     std::string id;
     float seconds = 0.0F;
 };
 
-// What a scene's objects may name: the weapon and item tables, and the content's timelines.
+// The length of a timeline of the content, by its asset id; nullopt with error saying why (the content has no timeline
+// of that id, or it does not read).
+using TimelineSeconds = std::function<std::optional<float>(std::string_view id, std::string& error)>;
+
+// What a scene's objects may name: the weapon and item tables, and the content's timelines (none given: no timeline).
 struct SceneTables final {
     ItemTables items;
-    std::span<const TimelineLength> timelines{};
-
-    // The timeline of this id, or nullptr.
-    [[nodiscard]] const TimelineLength* FindTimeline(const std::string_view id) const {
-        for (const TimelineLength& timeline : timelines) {
-            if (timeline.id == id) return &timeline;
-        }
-        return nullptr;
-    }
+    TimelineSeconds timelineSeconds{};
 };
+
+// The timelines of a list, for SceneTables (an id not in it: no timeline).
+[[nodiscard]] TimelineSeconds KnownTimelines(std::vector<TimelineLength> timelines);
 
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with error
 // naming what was wrong.

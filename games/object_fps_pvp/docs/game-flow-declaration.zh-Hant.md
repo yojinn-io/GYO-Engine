@@ -277,5 +277,6 @@ struct SDLWindowBetweenFrames final {
   - 3.7：遊戲畫面的頁面加 `GamePage::Talk`（交流頁）與 `Shop`（交易頁）。看著商人按 E → `Talk`；「取引する」→ `Shop`；交易頁的「戻る」→ `Talk`；「さようなら」與 Esc → `Playing`（遊戲重新拿指標，同「続ける」）。兩頁都不停單人的 `Solo` World（只有暫停停它）、不經 Match；交易頁寫的是 Client 存檔的「身上」。
 - 修訂 16（過場 `v8-arch-gyo2-cutscene` product-deploy-shot，[過場宣告](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J4～J9、J19、J21～J23）：
   - 修訂 14 的出發口：誰出發、何時出發照隊伍規則的出發規則（`departure`：`together` 全員按了才全員出發，`each` 誰按誰出發；出貨的 `survival` 是 `each`）。出發的玩家拿到出發紀錄（`DepartureRecord`：tick、出發口、過場長度）。
-  - 出發口的 scene 資料可指名過場（`shot`）。出發之後先播過場：多人 Match 等過場長度滿了才寫那個玩家的 `EndRound`（保留座位中的人一樣等；等待中重連的從出發 tick 接著播）；單人等過場播完（或跳過）才 `EndSoloLeg`。沒有過場時和修訂 14 同一步。
-  - 過場中操作不動玩家；Space 跳過，要回去的畫面的 UI 文件載好之前不接受。
+  - 出發口的 scene 資料可指名過場（`cutscene`）。出發之後先播過場：多人 Match 等過場長度滿了才寫那個玩家的 `EndRound`（保留座位中的人一樣等；等待中重連的從出發 tick 接著播）；單人等過場播完（或跳過）才 `EndSoloLeg`。沒有過場時和修訂 14 同一步。
+  - 過場中操作不動玩家；Space 跳過，要回去的畫面的 UI 文件與它依賴的資源都載好之前不接受（播到結尾後不再提示）。
+  - 出發時過場的 timeline 還沒載好就等它載完再播（從出發 tick 起算的位置）；載入失敗才當作沒有過場。出發時開著的商人交流頁、交易頁關閉，出發後不再打開。

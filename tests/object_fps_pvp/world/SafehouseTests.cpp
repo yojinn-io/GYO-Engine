@@ -116,9 +116,9 @@ std::string SceneOf(const std::string& kind, const std::string& data) {
     return R"({"version": 1, "id": "room", "objects": [{"id": 501, "set": ")" + kind + R"(", "data": )" + data + "}]}";
 }
 
-// Read against the shipped content's timelines (a gate's shot names one).
+// Read against the shipped content's timelines (a gate's cutscene names one).
 std::optional<PW::SceneContent> ReadScene(const std::string& text, std::string& error) {
-    return PW::ParseScene(text, ShippedContent()->kinds, PW::SceneTables{{}, ShippedContent()->timelines}, error);
+    return PW::ParseScene(text, ShippedContent()->kinds, PW::SceneTables{{}, PW::KnownTimelines(ShippedContent()->timelines)}, error);
 }
 
 std::uint64_t DigestOf(const std::string& text) {
@@ -143,17 +143,6 @@ std::shared_ptr<const PW::GameContent> GateContent() {
     return content;
 }
 constexpr Math::Vec3 kBeforeGate{8.0F, 0.0F, 7.0F};
-
-// GateContent with the survival team rule's players setting off together (cutscene product-deploy-shot U6 A): the
-// shipped survival sets each player off alone; the S1 cases of the gate were written for together.
-std::shared_ptr<const PW::GameContent> TogetherGateContent() {
-    static const std::shared_ptr<const PW::GameContent> content = [] {
-        auto copy = std::make_shared<PW::GameContent>(*GateContent());
-        copy->rules.teamRules[Survival()].layer.tables.departure.together = true;
-        return std::shared_ptr<const PW::GameContent>(std::move(copy));
-    }();
-    return content;
-}
 
 // A Local World of a content on the safehouse arena and stage, for user 9, its first frame run.
 struct SafehouseLocal {
@@ -198,7 +187,7 @@ struct GateSession {
     K::EntityId one = 0;
     K::EntityId two = 0;
 
-    explicit GateSession(const std::shared_ptr<const PW::GameContent>& content = TogetherGateContent())
+    explicit GateSession(const std::shared_ptr<const PW::GameContent>& content = Together(GateContent()))
         : session{2, 4, SafehouseArena(), content, {}, 60, std::nullopt, content, Survival(), {}, {}} {
         session.Frames(60);
         one = PlayerOf(session.Match(), 1);
@@ -231,9 +220,6 @@ struct SeenDepartures final {
     std::map<std::uint64_t, std::uint64_t> records;
     std::map<K::EntityId, std::uint64_t> used;
 };
-struct EndLegSystem final {
-    static constexpr std::string_view kName = "EndLeg";
-};
 K::SystemResult SeeDepartures(K::Query<K::Read<PW::Owner>, K::Read<PW::DepartureRecord>> records, K::ResMut<SeenDepartures> seen) {
     records.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::DepartureRecord& record) {
         if (!seen.Read().records.contains(owner.userId)) seen->records[owner.userId] = record.tick;
@@ -256,7 +242,7 @@ O::WorldDescription WithSeenDepartures(O::WorldDescription world) {
         K::Mount mount;
         mount.schedule = std::string(O::DefaultSchedules::frame);
         mount.stage = std::string(O::DefaultSchedules::update);
-        mount.before = {EndLegSystem{}};
+        mount.before = {PW::EndLegSystem{}};
         see.mounts.push_back(std::move(mount));
         setup.Registrar().AddSystem<&SeeDepartures>(std::move(see));
         setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -284,17 +270,17 @@ struct GateMatch : PlayedMatch {
     bool Ended() { return World().Resource<PW::LegEnd>()->ended; }
 };
 
-// ---- The departure's shot (cutscene product-deploy-shot J3, J4, J19): GateContent with a timeline of the given length
-// in the content's and the gate naming it, the departure rule's players together or each.
-constexpr const char* kTestShot = "test.timeline.shot";
+// ---- The departure's cutscene (cutscene product-deploy-shot J3, J4, J19): GateContent with a timeline of the given
+// length in the content's and the gate naming it, the departure rule's players together or each.
+constexpr const char* kTestCutscene = "test.timeline.cutscene";
 
-std::shared_ptr<const PW::GameContent> ShotContent(const float seconds, const bool together) {
+std::shared_ptr<const PW::GameContent> CutsceneContent(const float seconds, const bool together) {
     auto copy = std::make_shared<PW::GameContent>(*GateContent());
-    copy->timelines = {PW::TimelineLength{kTestShot, seconds}};
+    copy->timelines = {PW::TimelineLength{kTestCutscene, seconds}};
     std::string error;
-    auto scene = PW::ParseScene(SceneOf("deploy", R"({"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.6, 0.3], "shot": ")" +
-                                                      std::string(kTestShot) + "\"}"),
-                                copy->kinds, PW::SceneTables{{}, copy->timelines}, error);
+    auto scene = PW::ParseScene(SceneOf("deploy", R"({"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.6, 0.3], "cutscene": ")" +
+                                                      std::string(kTestCutscene) + "\"}"),
+                                copy->kinds, PW::SceneTables{{}, PW::KnownTimelines(copy->timelines)}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     copy->scenes[SafehouseArena()] = std::move(*scene);
     copy->rules.teamRules[Survival()].layer.tables.departure.together = together;
@@ -653,7 +639,7 @@ TEST_CASE("world: departure: each: the player who used the gate has set off at t
 }
 
 TEST_CASE("world: departure: together: nobody has set off until every player has used the gate; then every one, at the same step") {
-    GateMatch gate(TogetherGateContent());
+    GateMatch gate(Together(GateContent()));
     gate.Tap(gate.a, PW::kPressInteract, kAlongX);
     REQUIRE(gate.Seen().used.contains(gate.a));
     CHECK_MESSAGE(gate.Seen().records.empty(), "[pvp-depart-together-wait] one of two: nobody has set off");
@@ -669,7 +655,7 @@ TEST_CASE("world: departure: together: nobody has set off until every player has
 TEST_CASE("world: departure: a player in a vacant seat: together, it sets off with the others; each, it does not, and departs when the leg ends") {
     for (const bool together : {true, false}) {
         CAPTURE(together);
-        GateMatch gate(together ? TogetherGateContent() : GateContent());
+        GateMatch gate(together ? Together(GateContent()) : GateContent());
         gate.World().ResourceMut<PW::SeatedPlayers>()->vacant[gate.b] = PW::VacantSeat{gate.b, TickOf(gate.World())};
         gate.Run(2);
         REQUIRE(SameCount(Count(gate.World()), 0, 1));
@@ -771,33 +757,33 @@ TEST_CASE("world: departure: each: a user settled after setting off who comes ag
     CHECK(gate.Match().Alive(gate.two));
 }
 
-// ---- The departure's shot (cutscene product-deploy-shot J3, J4, J19): the Match waits for it.
+// ---- The departure's cutscene (cutscene product-deploy-cutscene J3, J4, J19): the Match waits for it.
 
-TEST_CASE("world: departure shot: a gate's shot names a timeline of the content, read strictly; its id and length are in the scene digest") {
+TEST_CASE("world: departure cutscene: a gate's cutscene names a timeline of the content, read strictly; its id and length are in the scene digest") {
     std::string error;
     const auto refused = [&](const std::string& text, const std::string& what) {
         CHECK_FALSE_MESSAGE(ReadScene(text, error).has_value(), "[pvp-depart-shot-read] " << text);
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-depart-shot-read] expected '" << what << "', read: " << error);
     };
-    const std::string shipped = R"(, "shot": "object_fps_pvp.timeline.safehouse_team_deploy")";
+    const std::string shipped = R"(, "cutscene": "object_fps_pvp.timeline.safehouse_team_deploy")";
     REQUIRE_MESSAGE(ReadScene(SceneOf("deploy", FixtureData(shipped)), error).has_value(), error);
-    refused(SceneOf("deploy", FixtureData(R"(, "shot": "object_fps_pvp.timeline.none")")), "shot names no timeline of the content");
-    refused(SceneOf("deploy", FixtureData(R"(, "shot": 1)")), "shot");
-    refused(SceneOf("stash", FixtureData(shipped)), "a stash chest takes no 'shot'");
+    refused(SceneOf("deploy", FixtureData(R"(, "cutscene": "object_fps_pvp.timeline.none")")), "cutscene: the content has no timeline");
+    refused(SceneOf("deploy", FixtureData(R"(, "cutscene": 1)")), "cutscene");
+    refused(SceneOf("stash", FixtureData(shipped)), "a stash chest takes no 'cutscene'");
     const std::uint64_t none = DigestOf(SceneOf("deploy", FixtureData()));
-    CHECK_MESSAGE(DigestOf(SceneOf("deploy", FixtureData(shipped))) != none, "[pvp-depart-shot-digest] the shot");
+    CHECK_MESSAGE(DigestOf(SceneOf("deploy", FixtureData(shipped))) != none, "[pvp-depart-shot-digest] the cutscene");
     const auto lasting = [](const float seconds) {
-        const std::vector<PW::TimelineLength> timelines{{kTestShot, seconds}};
+        const std::vector<PW::TimelineLength> timelines{{kTestCutscene, seconds}};
         std::string error;
-        const auto scene = PW::ParseScene(SceneOf("deploy", FixtureData(R"(, "shot": ")" + std::string(kTestShot) + "\"")),
-                                          ShippedContent()->kinds, PW::SceneTables{{}, timelines}, error);
+        const auto scene = PW::ParseScene(SceneOf("deploy", FixtureData(R"(, "cutscene": ")" + std::string(kTestCutscene) + "\"")),
+                                          ShippedContent()->kinds, PW::SceneTables{{}, PW::KnownTimelines(timelines)}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         return PW::SceneDigest(*scene);
     };
-    CHECK_MESSAGE(lasting(2.0F) != lasting(3.0F), "[pvp-depart-shot-digest] the shot's length");
+    CHECK_MESSAGE(lasting(2.0F) != lasting(3.0F), "[pvp-depart-shot-digest] the cutscene's length");
 }
 
-TEST_CASE("world: departure shot: the shipped gate names the shipped shot, its length the timeline's") {
+TEST_CASE("world: departure cutscene: the shipped gate names the shipped cutscene, its length the timeline's") {
     const auto timeline = std::find_if(ShippedContent()->timelines.begin(), ShippedContent()->timelines.end(),
                                        [](const PW::TimelineLength& t) { return t.id == "object_fps_pvp.timeline.safehouse_team_deploy"; });
     REQUIRE_MESSAGE(timeline != ShippedContent()->timelines.end(), "the content reads its timelines (the catalog's)");
@@ -805,13 +791,48 @@ TEST_CASE("world: departure shot: the shipped gate names the shipped shot, its l
     SafehouseLocal local(ShippedContent());
     const PW::DeployGate* gate = local.World().Get<PW::DeployGate>(kGate);
     REQUIRE(gate != nullptr);
-    CHECK(gate->shot == timeline->id);
-    CHECK(gate->shotSeconds == doctest::Approx(3.5F));
+    CHECK(gate->cutscene == timeline->id);
+    CHECK(gate->cutsceneSeconds == doctest::Approx(3.5F));
 }
 
-TEST_CASE("world: departure shot: together: every player stays for the shot's length after the leg ends, then is settled; each Client has its record") {
+// The content reads only the timelines its scenes name, each found in its catalogs as the asset store finds it
+// (content.json's): one no scene names is not read, a broken one too; an id that is not a timeline's is refused.
+TEST_CASE("world: departure cutscene: the content reads the timelines its scenes name, found in its catalogs; no other") {
+    ContentFolder folder;
+    const std::filesystem::path shipped(PVP_CONTENT_ROOT);
+    const std::string scene = ContentFolder::ReadText(shipped / "scenes" / "safehouse_team.json");
+    const std::string named = "object_fps_pvp.timeline.safehouse_team_deploy";
+    REQUIRE(scene.find(named) != std::string::npos);
+    folder.Arenas({{"safehouse_team.json", ContentFolder::ReadText(shipped / "maps" / "safehouse_team.json")}});
+    std::string catalog = ContentFolder::ReadText(shipped / "asset_catalog.json");
+    const std::size_t entries = catalog.find("\"assets\": [");
+    REQUIRE(entries != std::string::npos);
+    catalog.insert(entries + std::string("\"assets\": [").size(),
+                   R"({"id": "test.timeline.unnamed", "type": "timeline", "path": "timelines/unnamed.json"}, )");
+    folder.Write("asset_catalog.json", catalog);
+    folder.Write("timelines/unnamed.json", "not a timeline");
+    std::string error;
+    const auto content = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(content.has_value(), "[pvp-depart-cutscene-named-only] a timeline no scene names is not read: " << error);
+    REQUIRE(content->timelines.size() == 1);
+    CHECK(content->timelines[0].id == named);
+    CHECK(content->timelines[0].seconds == doctest::Approx(3.5F));
+    const auto naming = [&](const std::string& id) {
+        std::string text = scene;
+        text.replace(text.find(named), named.size(), id);
+        folder.Write("scenes/safehouse_team.json", text);
+        return PW::LoadGameContent(folder.root.string(), error);
+    };
+    CHECK_FALSE(naming("test.timeline.unnamed").has_value());
+    CHECK_MESSAGE(error.find("unnamed.json") != std::string::npos, "the one named is read: " << error);
+    CHECK_FALSE(naming("object_fps_pvp.audio.door_open").has_value());
+    CHECK_MESSAGE(error.find("the content has no timeline 'object_fps_pvp.audio.door_open'") != std::string::npos,
+                  "[pvp-depart-cutscene-named-type] an asset that is not a timeline: " << error);
+}
+
+TEST_CASE("world: departure cutscene: together: every player stays for the cutscene's length after the leg ends, then is settled; each Client has its record") {
     const float seconds = 2.0F;
-    GateSession gate(ShotContent(seconds, true));
+    GateSession gate(CutsceneContent(seconds, true));
     gate.Deploy(0, 4);
     gate.Deploy(1, 4);
     REQUIRE(gate.Match().Resource<PW::LegEnd>()->ended);
@@ -822,8 +843,8 @@ TEST_CASE("world: departure shot: together: every player stays for the shot's le
     const PW::DepartureRecord record = *first;
     CHECK(second->tick == record.tick);
     CHECK(record.gate == kGate);
-    CHECK_MESSAGE(record.shotTicks == wait, "[pvp-depart-shot-length] the wait is the shot's length in steps");
-    CHECK_MESSAGE((gate.Match().Alive(gate.one) && gate.Match().Alive(gate.two)), "[pvp-depart-shot-wait] nobody is settled while the shot plays");
+    CHECK_MESSAGE(record.cutsceneTicks == wait, "[pvp-depart-shot-length] the wait is the cutscene's length in steps");
+    CHECK_MESSAGE((gate.Match().Alive(gate.one) && gate.Match().Alive(gate.two)), "[pvp-depart-shot-wait] nobody is settled while the cutscene plays");
     gate.session.Frames(10, {Look(kAlongX), Look(kAlongX)});
     for (std::size_t i = 0; i < 2; ++i) {
         CAPTURE(i);
@@ -831,41 +852,41 @@ TEST_CASE("world: departure shot: together: every player stays for the shot's le
         const PW::DepartureRecord* seen = client.Get<PW::DepartureRecord>(PlayerOf(client, i + 1));
         REQUIRE_MESSAGE(seen != nullptr, "[pvp-depart-record-sent] the Client's own player has its record");
         CHECK(seen->tick == record.tick);
-        CHECK(seen->shotTicks == record.shotTicks);
+        CHECK(seen->cutsceneTicks == record.cutsceneTicks);
         CHECK(seen->gate == kGate);
     }
     const std::uint64_t gone = GoneAt(gate, gate.one, static_cast<int>(wait) * 2);
-    REQUIRE_MESSAGE(gone != 0, "[pvp-depart-shot-wait] settled once the shot has played");
-    CHECK_MESSAGE(gone - record.tick >= wait, "[pvp-depart-shot-wait] not before the shot's length from the departure");
+    REQUIRE_MESSAGE(gone != 0, "[pvp-depart-shot-wait] settled once the cutscene has played");
+    CHECK_MESSAGE(gone - record.tick >= wait, "[pvp-depart-shot-wait] not before the cutscene's length from the departure");
     CHECK_MESSAGE(gone - record.tick <= wait + 2, "[pvp-depart-shot-wait] at the step the length is full");
     CHECK_MESSAGE(!gate.Match().Alive(gate.two), "[pvp-depart-shot-wait] together: the other at the same step");
 }
 
-TEST_CASE("world: departure shot: each: the one who used the gate stays for his shot's length, then is settled; the other plays on") {
+TEST_CASE("world: departure cutscene: each: the one who used the gate stays for his cutscene's length, then is settled; the other plays on") {
     const float seconds = 2.0F;
-    GateSession gate(ShotContent(seconds, false));
+    GateSession gate(CutsceneContent(seconds, false));
     gate.Deploy(0, 4);
     const PW::DepartureRecord* first = gate.Match().Get<PW::DepartureRecord>(gate.one);
     REQUIRE_MESSAGE(first != nullptr, "[pvp-depart-shot-wait] the one who used the gate is there with his record");
     const PW::DepartureRecord record = *first;
-    CHECK_MESSAGE(record.shotTicks == TicksOf(gate.Match(), seconds), "[pvp-depart-shot-length] the wait is the shot's length in steps");
-    CHECK_MESSAGE(gate.Match().Alive(gate.one), "[pvp-depart-shot-wait] not settled while the shot plays");
+    CHECK_MESSAGE(record.cutsceneTicks == TicksOf(gate.Match(), seconds), "[pvp-depart-shot-length] the wait is the cutscene's length in steps");
+    CHECK_MESSAGE(gate.Match().Alive(gate.one), "[pvp-depart-shot-wait] not settled while the cutscene plays");
     CHECK(gate.Match().Get<PW::DepartureRecord>(gate.two) == nullptr);
-    const std::uint64_t gone = GoneAt(gate, gate.one, static_cast<int>(record.shotTicks) * 2);
-    REQUIRE_MESSAGE(gone != 0, "[pvp-depart-shot-wait] settled once his shot has played");
-    CHECK_MESSAGE(gone - record.tick >= record.shotTicks, "[pvp-depart-shot-wait] not before his shot's length");
-    CHECK_MESSAGE(gone - record.tick <= record.shotTicks + 2, "[pvp-depart-shot-wait] at the step it is full");
+    const std::uint64_t gone = GoneAt(gate, gate.one, static_cast<int>(record.cutsceneTicks) * 2);
+    REQUIRE_MESSAGE(gone != 0, "[pvp-depart-shot-wait] settled once his cutscene has played");
+    CHECK_MESSAGE(gone - record.tick >= record.cutsceneTicks, "[pvp-depart-shot-wait] not before his cutscene's length");
+    CHECK_MESSAGE(gone - record.tick <= record.cutsceneTicks + 2, "[pvp-depart-shot-wait] at the step it is full");
     CHECK_MESSAGE(gate.Match().Alive(gate.two), "[pvp-depart-each-alone] the other plays on");
     CHECK(!gate.Match().Resource<PW::LegEnd>()->ended);
 }
 
 // J19: together, the one in a vacant seat when the leg ends has set off with the others and waits as they do; come
 // again in the wait, he is settled at its end as the others; not come again, he departs then (S1).
-TEST_CASE("world: departure shot: together: one in a vacant seat waits the shot as the others; he may come again in it") {
+TEST_CASE("world: departure cutscene: together: one in a vacant seat waits the cutscene as the others; he may come again in it") {
     const float seconds = 6.0F;
     for (const bool again : {false, true}) {
         CAPTURE(again);
-        const auto content = ShotContent(seconds, true);
+        const auto content = CutsceneContent(seconds, true);
         GateSession gate(content);
         gate.session.Close(1);
         for (int i = 0; i < 60 && !gate.Match().Resource<PW::SeatedPlayers>()->vacant.contains(2); ++i) gate.session.Frame({Look(kAlongX)});
@@ -876,23 +897,23 @@ TEST_CASE("world: departure shot: together: one in a vacant seat waits the shot 
         REQUIRE_MESSAGE(away != nullptr, "[pvp-depart-vacant-wait] the one away has set off with the others and is there with his record");
         const PW::DepartureRecord record = *away;
         gate.session.Frames(10, {Look(kAlongX)});
-        CHECK_MESSAGE(gate.Match().Alive(gate.two), "[pvp-depart-vacant-wait] the one away is not ended at once: he waits the shot");
+        CHECK_MESSAGE(gate.Match().Alive(gate.two), "[pvp-depart-vacant-wait] the one away is not ended at once: he waits the cutscene");
         if (again) {
             gate.session.clients[1] = BuildClient(content, std::make_shared<N::MemoryLink>(gate.session.links[1].second), 2,
                                                   [c = gate.session.clock] { return *c; }, SafehouseArena(), Survival());
             for (int i = 0; i < 200 && gate.ControllerOf(gate.two) == 0; ++i) gate.session.Frame({Look(kAlongX), Look(kAlongX)});
-            REQUIRE_MESSAGE(gate.ControllerOf(gate.two) != 0, "he came again within the shot");
-            REQUIRE(TickOf(gate.Match()) - record.tick < record.shotTicks);
+            REQUIRE_MESSAGE(gate.ControllerOf(gate.two) != 0, "he came again within the cutscene");
+            REQUIRE(TickOf(gate.Match()) - record.tick < record.cutsceneTicks);
             gate.session.Frames(10, {Look(kAlongX), Look(kAlongX)});
             K::World& client = gate.session.Client(1);
             const PW::DepartureRecord* seen = client.Get<PW::DepartureRecord>(PlayerOf(client, 2));
             REQUIRE_MESSAGE(seen != nullptr, "[pvp-depart-vacant-wait] the one who came again has his record: his Client plays from it");
             CHECK(seen->tick == record.tick);
         }
-        const std::uint64_t gone = GoneAt(gate, gate.two, static_cast<int>(record.shotTicks) * 2);
+        const std::uint64_t gone = GoneAt(gate, gate.two, static_cast<int>(record.cutsceneTicks) * 2);
         REQUIRE(gone != 0);
-        CHECK_MESSAGE(gone - record.tick >= record.shotTicks, "[pvp-depart-vacant-wait] not before the shot's length");
-        CHECK(gone - record.tick <= record.shotTicks + 2);
+        CHECK_MESSAGE(gone - record.tick >= record.cutsceneTicks, "[pvp-depart-vacant-wait] not before the cutscene's length");
+        CHECK(gone - record.tick <= record.cutsceneTicks + 2);
         CHECK(!gate.Match().Resource<PW::SeatedPlayers>()->vacant.contains(2));
     }
 }

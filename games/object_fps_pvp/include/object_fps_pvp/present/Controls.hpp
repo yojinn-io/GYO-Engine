@@ -79,7 +79,7 @@ struct StepInput final {
     std::uint8_t select = 0;
     // Not the player's: the Frame World's readiness (the game loaded and drawn), carried with the controls.
     bool ready = false;
-    // Not the player's: the own player has set off (its departure's shot plays: cutscene product-deploy-shot J9); the
+    // Not the player's: the own player has set off (its departure's cutscene follows: cutscene product-deploy-shot J9); the
     // steps take no movement and no press from these controls.
     bool locked = false;
 

@@ -343,11 +343,11 @@ struct ClientView final {
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the tick it set off
-    // at, the gate it set off from and that gate's shot (its timeline's asset id; empty: none). None: not set off.
+    // at, the gate it set off from and that gate's cutscene (its timeline's asset id; empty: none). None: not set off.
     struct Departure final {
         std::uint64_t tick = 0;
         GYO::Kernel::EntityId gate = 0;
-        std::string shot;
+        std::string cutscene;
     };
     std::optional<Departure> departure;
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)

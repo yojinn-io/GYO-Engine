@@ -7,14 +7,15 @@
 // opening a page changes no decision data); a gate is the leg's way out (S1-J5):
 //
 //   FixedUpdate/PostUpdate CountDepartures  the authority, after JudgeInteractions: each player who used a gate has
-//                                           set off (by user, kept until the leg ends); when every player there (a
+//                                           set off (by user: while the leg lasts; each, only while his player is
+//                                           there, so coming again he sets off anew); when every player there (a
 //                                           connected one: one in a vacant seat does not hold the others) has, the
 //                                           leg ends (LegEnd, world/PvpWorld.hpp). Each gate's DeployState says how
 //                                           many of how many. Who gets a DepartureRecord (world/Components.hpp), and
 //                                           when, is the team rule's departure rule: each, the player that used the
 //                                           gate, then; together, every player there, when the leg ends. The record
-//                                           names the gate and its shot's length in steps (the Match ends the game
-//                                           after them; a Client plays the gate's shot).
+//                                           names the gate and its cutscene's length in steps (the Match ends the
+//                                           game after them; a Client plays the gate's cutscene).
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
@@ -58,12 +59,12 @@ struct StashChest final {
 };
 void HashValue(K::Hasher&, const StashChest&);
 
-// A deploy gate: its box, and the shot played when a player sets off from it (cutscene product-deploy-shot J3): its
+// A deploy gate: its box, and the cutscene played when a player sets off from it (cutscene product-deploy-shot J3): its
 // timeline's asset id and length in seconds (none: an empty id, 0). The leg's way out.
 struct DeployGate final {
     FixtureShape shape;
-    std::string shot{};
-    float shotSeconds = 0.0F;
+    std::string cutscene{};
+    float cutsceneSeconds = 0.0F;
 };
 void HashValue(K::Hasher&, const DeployGate&);
 

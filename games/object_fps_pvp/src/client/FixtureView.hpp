@@ -7,6 +7,7 @@
 // at a stash chest is its page's (S4).
 
 #include "client/ClientExchange.hpp"
+#include "object_fps_pvp/sim/DepartureRules.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -48,8 +49,9 @@ struct PromptMerchantsSystem final {
 };
 inline constexpr std::string_view kMerchantPrompt = "[E] 話しかける";
 
-// What the prompt says at a deploy gate: E sets off, and, when the team rule's players set off together, how many of the
-// players there have (cutscene product-deploy-shot U7 A: each sets off alone, and the count would say to wait).
-[[nodiscard]] std::string DeployPrompt(const world::DeployState& state, bool together);
+// What the prompt says at a deploy gate under the team rule's departure rules: E sets off, and, when the players set off
+// together, how many of the players there have (cutscene product-deploy-shot U7 A: each sets off alone, and the count
+// would say to wait).
+[[nodiscard]] std::string DeployPrompt(const world::DeployState& state, const sim::DepartureRules& departure);
 
 } // namespace object_fps_pvp::client

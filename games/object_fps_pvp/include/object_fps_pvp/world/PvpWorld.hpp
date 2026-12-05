@@ -122,7 +122,7 @@ struct GameContent final {
     std::uint64_t characterDigest = 0;
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    // The content's timelines and their lengths (what a scene's objects may name).
+    // The timelines the scenes' objects name, and their lengths (each read once, as a scene names it).
     std::vector<TimelineLength> timelines;
     std::shared_ptr<const character::CharacterRig> character;
     // The character's default weapon (its default_weapon resolved): an index into weapons.
@@ -373,6 +373,10 @@ struct LegEnd final {
     bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
+// EndLeg as an order target (the Match's Main/Update, before SettleRounds).
+struct EndLegSystem final {
+    static constexpr std::string_view kName = "EndLeg";
+};
 
 // Registers the game in the World (the table above). The World's description carries AuthorityOptions
 // {ServerAuthorityStrategy}, dynamicInsert = false, the id range and, at the networked ends, NetWorldOptions and, at a

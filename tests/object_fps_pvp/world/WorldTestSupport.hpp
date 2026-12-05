@@ -541,6 +541,14 @@ inline std::size_t Survival() {
     return *teamRules;
 }
 
+// A content with the survival team rule's players setting off together (cutscene product-deploy-shot U6 A: the shipped
+// survival sets each player off alone; the S1 cases of the gate were written for together).
+inline std::shared_ptr<const PW::GameContent> Together(const std::shared_ptr<const PW::GameContent>& content) {
+    auto copy = std::make_shared<PW::GameContent>(*content);
+    copy->rules.teamRules[Survival()].layer.tables.departure.together = true;
+    return copy;
+}
+
 // A content root of a test's own for the rule layers (world::LoadRules): the shipped rule tables and layers (rules/,
 // plays/, team_rules/, stages/), each of which the test may write again.
 struct RulesFolder {
@@ -675,7 +683,7 @@ struct ContentFolder {
         for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items", "timelines"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
-        std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
+        for (const char* file : {"content.json", "asset_catalog.json"}) std::filesystem::copy_file(shipped / file, root / file);
         Arenas({{"pvp_arena.json", ReadText(shipped / "maps" / "pvp_arena.json")}});
     }
     ~ContentFolder() {

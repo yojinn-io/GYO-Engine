@@ -21,8 +21,8 @@ namespace N = GYO::Engine::Net;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-std::string DeployPrompt(const world::DeployState& state, const bool together) {
-    if (!together) return "[E] 出発する";
+std::string DeployPrompt(const world::DeployState& state, const sim::DepartureRules& departure) {
+    if (!departure.together) return "[E] 出発する";
     return "[E] 出発する（" + std::to_string(state.ready) + "/" + std::to_string(state.needed) + " 人）";
 }
 
@@ -38,7 +38,7 @@ K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::G
     if (!prompt.Read().target) return {};
     const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
     if (found == nullptr || found->fixture.kind != FixtureKind::Deploy) return {};
-    const std::string text = found->fixture.deploy ? DeployPrompt(*found->fixture.deploy, rules->tables.departure.together) : std::string();
+    const std::string text = found->fixture.deploy ? DeployPrompt(*found->fixture.deploy, rules->tables.departure) : std::string();
     if (prompt.Read().text != text) prompt->text = text;
     return {};
 }

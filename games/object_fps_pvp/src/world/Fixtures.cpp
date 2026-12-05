@@ -1,7 +1,7 @@
 #include "object_fps_pvp/world/Fixtures.hpp"
 
 #include "data/JsonFields.hpp"
-#include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/sim/CombatRules.hpp"  // sim::TicksFor: the game's one rule from seconds to steps
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
@@ -43,8 +43,8 @@ void HashValue(K::Hasher& h, const MerchantStand& v) {
 void HashValue(K::Hasher& h, const StashChest& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const DeployGate& v) {
     HashValue(h, v.shape);
-    HashValue(h, v.shot);
-    HashValue(h, v.shotSeconds);
+    HashValue(h, v.cutscene);
+    HashValue(h, v.cutsceneSeconds);
 }
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
@@ -150,25 +150,26 @@ std::optional<SceneData> ReadStash(const Json::ObjectView& data, const SceneTabl
     });
 }
 
-// A deploy gate's data: the fixture's and an optional shot (a timeline of the content, by its asset id: its length is
+// A deploy gate's data: the fixture's and an optional cutscene (a timeline of the content, by its asset id: its length is
 // read with it, and both are in the digest). It counts nobody until the authority's first step.
 std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
     return Guarded(error, [&] {
-        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "shot"}, "a deploy gate");
+        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "cutscene"}, "a deploy gate");
         const FixtureData read = ReadFixture(data);
         DeployGate gate{read.shape};
-        if (data::HasMember(data, "shot")) {
-            gate.shot = data::String(data::Member(data, "shot"), "shot");
-            const TimelineLength* timeline = tables.FindTimeline(gate.shot);
-            if (timeline == nullptr) throw std::runtime_error("shot names no timeline of the content: '" + gate.shot + "'");
-            gate.shotSeconds = timeline->seconds;
+        if (data::HasMember(data, "cutscene")) {
+            gate.cutscene = data::String(data::Member(data, "cutscene"), "cutscene");
+            std::string why = "the content has no timeline '" + gate.cutscene + "'";
+            const std::optional<float> seconds = tables.timelineSeconds ? tables.timelineSeconds(gate.cutscene, why) : std::nullopt;
+            if (!seconds) throw std::runtime_error("cutscene: " + why);
+            gate.cutsceneSeconds = *seconds;
         }
-        SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/2", read, gate);
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/3", read, gate);
         scene.put = [put = std::move(scene.put)](K::World& world, const K::EntityId entity) {
             put(world, entity);
             world.Insert(entity, DeployState{});
         };
-        if (!gate.shot.empty()) scene.timelines.push_back(gate.shot);
+        if (!gate.cutscene.empty()) scene.timelines.push_back(gate.cutscene);
         return scene;
     });
 }
@@ -180,16 +181,16 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTab
 // Who is given a DepartureRecord, and when, is the team rule's departure rule (cutscene product-deploy-shot J22): each,
 // the player that used the gate, at that step; together, every player there (one in a vacant seat too), at the step the
 // leg ends, with the gate used last (none used in that step -- the last one waited for went away -- : the first gate).
-// The record's shotTicks: its gate's shot in this World's steps. Each: a user who set off and whose player is gone
+// The record's cutsceneTicks: its gate's cutscene in this World's steps. Each: a user who set off and whose player is gone
 // (settled) is no longer set off, so coming again he sets off anew (a player in a vacant seat is still there).
 K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Query<K::Read<DeployGate>, K::Write<DeployState>> gates,
                                 K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Res<SeatedPlayers> seated,
                                 K::ResMut<Departures> departures, K::ResMut<LegEnd> leg, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
                                 K::Res<WT::FixedTime> fixed, K::CommandsFor<K::Inserts<DepartureRecord>, K::Removes<>> records) {
     const auto step = static_cast<std::uint64_t>(fixed->accumulator.Step());
-    // No shot: no wait (TicksFor takes a step at least).
+    // No cutscene: no wait (TicksFor takes a step at least).
     const auto departure = [&](const K::EntityId gate) {
-        const float seconds = gates.Get<DeployGate>(gate)->shotSeconds;
+        const float seconds = gates.Get<DeployGate>(gate)->cutsceneSeconds;
         return DepartureRecord{tick->value, gate, seconds > 0.0F ? sim::TicksFor(seconds, step) : 0};
     };
     std::optional<K::EntityId> usedGate;
