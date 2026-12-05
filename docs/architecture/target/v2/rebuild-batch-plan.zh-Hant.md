@@ -289,6 +289,7 @@ Engine 機制
 | **`render_mutations.json` 有 5 個 find 對不上 gyo2 的程式**：`gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`（這 5 個突變等於沒在檢查）；不是 #419 的 merge 造成的 | 渲染 F 卡 2026-12-05（#419 merge gyo2 時發現） | 下一個碰 render 的批 |
 | **`tests/common/authority_scan/mutations.json` 引用的檔案路徑已不存在**（這組突變等於沒在檢查）；gyo2 既有，不是 #420 的 merge 造成的 | 渲染 D 卡 2026-12-05（#420 merge gyo2 時發現） | 下一個碰 authority 的批 |
 | **效果材質與網格材質的解析收成一份**：`EffectMaterial3d` 與其解析規則等於複製了 `MeshMaterial3d`／`MaterialOf`，`Effects.hpp` 因此多依賴 `Drawables.hpp`；收成共用型別＋單一解析函式要動 render 的 `MaterialOf`。順帶：effect_render 從 E1 起沒有測試走材質檔（`file`）那條路；同實體發射器＋拖尾時被拒材質記兩次 | #446 純粹 Code Review 第 2、3 點（2026-12-05，`-render-e2-review-1`） | 下一個碰 render 材質的批 |
+| **`PlaySounds` 抽成純函式**：把「這一幀送哪些 play」抽成回傳清單的純函式，Client 測試就不必依賴 `SoundHandle` 的編碼去掃播放頭；約 150 行的重構 | #437 純粹 Code Review（2026-12-05，`-unarmed-punch-review-a`） | 下一個碰 Client 聲音的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
