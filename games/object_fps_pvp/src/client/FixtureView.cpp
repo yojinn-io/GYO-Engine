@@ -91,8 +91,8 @@ void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot) {
             world.Insert(fixture.id, ShownFixture{fixture});
             continue;
         }
-        // A gate's count the Match does not send now stays as it was.
-        if (fixture.deploy) world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;
+        // A gate's count as the picture has it: none while the Match does not send it (no prompt then, as a door's).
+        world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;
     }
     std::vector<K::EntityId> gone;
     for (const K::EntityId id : world.Keys<ShownFixture>()) {

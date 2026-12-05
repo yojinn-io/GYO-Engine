@@ -113,3 +113,16 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 相關突變（D184：新的 `pvp-safe-*` 19 個，加上 find 落在改動範圍的既有 4 個：`pvp-kill-height-ignored`、`sv-solo-carried-not-seen`、`ks-seat-rules-optional`、`ks-seat-required-solo`）：第一次 22/23。存活的 `pvp-safe-fixture-color-in-digest` 手動套用時測試會失敗；原因是目錄的 `cases` 帶逗號，doctest 的 `-tc` 把逗號當分隔符，一案也沒選到。`cases` 改成不帶逗號後單獨重跑 killed：23/23。
 - CTest `-R object_fps_pvp`（含 network）：19/19 通過；全量建置無警告。
 - 新案例：world `SafehouseTests.cpp` 14 案、client `client: safehouse*` 2 案，全過。
+- 主會話確認既有測試三處出貨內容的斷言不算改判定（HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`）。
+
+### 純粹 Code Review 之後
+
+- Fable 5.2／high（只給 git 範圍 `03de4c099..e06088e66`），12 條，沒有確定的 bug；處理表在宣告第 3.7 節。
+- 採用或部分採用：
+  - `LegEnd` 只留 `ended`，`EndLeg` 每一步對還在的玩家寫 `EndRound`。
+  - 傷害判斷抽成 `LandingHurts`、`ShotHurtsPlayers`，`JudgeShots` 的紀錄只寫一次。
+  - 三種物件加進 `GatherOccluders`。
+  - Match 不送時清掉出發口的人數（新突變 `pvp-safe-prompt-stale`）。
+  - 規則表加 `kNoEnd`。
+  - 出發口的機制測試改用測試自己的 scene，並補三個分支的測試。
+- 修正後：相關突變 32 個（`pvp-safe-*` 20 個，加上 find 落在這次改動範圍、或守遮擋的既有 12 個）32/32 killed；S1 測試 world 16 案、client 2 案全過。

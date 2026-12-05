@@ -41,12 +41,6 @@ std::size_t Stage(const std::string& id) {
     return *stage;
 }
 
-std::size_t SafehouseArena() {
-    const auto arena = ShippedContent()->FindArena("safehouse_team");
-    REQUIRE(arena.has_value());
-    return *arena;
-}
-
 std::uint32_t MaximumHp() { return ShippedContent()->character->stats.maximumHp; }
 
 PW::PlayerInput Look(const float yaw, const float pitch = 0.0F) {
@@ -130,8 +124,50 @@ std::uint64_t DigestOf(const std::string& text) {
     return PW::SceneDigest(*scene);
 }
 
-// ---- The deploy gate (S1-f): two Clients on the safehouse arena, their players stood before the gate (it stands at
-// x 16.7 to 16.9, z 6.3 to 7.7) looking at it.
+// ---- The deploy gate (S1-f): the shipped content with the safehouse arena furnished by a scene of the test's own, one
+// gate (it stands at x 8.9 to 9.1, z 6.3 to 7.7, on the open floor), and players stood before it looking at it.
+
+std::shared_ptr<const PW::GameContent> GateContent() {
+    static const std::shared_ptr<const PW::GameContent> content = [] {
+        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        std::string error;
+        auto scene = ReadScene(SceneOf("deploy", R"({"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.6, 0.3]})"), error);
+        REQUIRE_MESSAGE(scene.has_value(), error);
+        copy->scenes[SafehouseArena()] = std::move(*scene);
+        return std::shared_ptr<const PW::GameContent>(std::move(copy));
+    }();
+    return content;
+}
+constexpr Math::Vec3 kBeforeGate{8.0F, 0.0F, 7.0F};
+
+// A Local World of a content on the safehouse arena and stage, for user 9, its first frame run.
+struct SafehouseLocal {
+    std::unique_ptr<O::Product> product;
+    K::EntityId player = 0;
+    explicit SafehouseLocal(std::shared_ptr<const PW::GameContent> content) {
+        O::ProductDescription description;
+        description.name = "pvp-solo";
+        ReadShippedMaps(description);
+        description.worlds.push_back(Stepped(PW::LocalWorld(
+            {.content = std::move(content), .arena = SafehouseArena(), .stage = Stage("safehouse"), .localUser = 9, .carried = {{9, {}}}})));
+        auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+        REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+        product = std::move(built).value();
+        Generate(*product);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+        player = PlayerOf(World(), 9);
+        REQUIRE(player != 0);
+    }
+    K::World& World() { return GameWorld(*product); }
+    // One frame with the player's input (ready: the Local World plays it), looking along yaw.
+    void Step(const float yaw, const bool interact = false) {
+        PW::PlayerInput input = Look(yaw);
+        input.Hold(PW::kHoldReady, true);
+        if (interact) input.Press(PW::kPressInteract, true);
+        World().Insert(player, input);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    }
+};
 
 const PW::DeployState& Count(K::World& world) {
     const PW::DeployState* state = world.Get<PW::DeployState>(kGate);
@@ -142,7 +178,7 @@ const PW::DeployState& Count(K::World& world) {
 bool SameCount(const PW::DeployState& state, const int ready, const int needed) { return state.ready == ready && state.needed == needed; }
 
 struct GateSession {
-    Session session{2, 4, SafehouseArena(), ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {}};
+    Session session{2, 4, SafehouseArena(), GateContent(), {}, 60, std::nullopt, GateContent(), Survival(), {}, {}};
     K::EntityId one = 0;
     K::EntityId two = 0;
 
@@ -151,8 +187,8 @@ struct GateSession {
         one = PlayerOf(session.Match(), 1);
         two = PlayerOf(session.Match(), 2);
         REQUIRE((one != 0 && two != 0));
-        session.Match().GetMut<PW::PlayerBody>(one)->feet = {15.8F, 0.0F, 6.6F};
-        session.Match().GetMut<PW::PlayerBody>(two)->feet = {15.8F, 0.0F, 7.4F};
+        session.Match().GetMut<PW::PlayerBody>(one)->feet = kBeforeGate - Math::Vec3{0.0F, 0.0F, 0.4F};
+        session.Match().GetMut<PW::PlayerBody>(two)->feet = kBeforeGate + Math::Vec3{0.0F, 0.0F, 0.4F};
         session.Frames(30, {Look(kAlongX), Look(kAlongX)});
     }
     // Client i presses E in one step; both look on for frames.
@@ -286,29 +322,24 @@ TEST_CASE("world: teammates: without friendly fire a player's shot takes no HP f
 }
 
 TEST_CASE("world: safehouse: a Local World on the safehouse stage: a fall takes no HP") {
-    O::ProductDescription description;
-    description.name = "pvp-solo";
-    ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld(
-        {.content = ShippedContent(), .arena = SafehouseArena(), .stage = Stage("safehouse"), .localUser = 9, .carried = {{9, {}}}})));
-    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
-    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
-    auto product = std::move(built).value();
-    Generate(*product);
-    K::World& world = GameWorld(*product);
-    REQUIRE(static_cast<bool>(product->RunFrame()));
-    const K::EntityId player = PlayerOf(world, 9);
-    REQUIRE(player != 0);
-    world.GetMut<PW::PlayerBody>(player)->feet = {9.0F, 10.0F, 4.0F};
-    world.GetMut<PW::PlayerBody>(player)->grounded = 0;
-    for (int i = 0; i < 64 * 3; ++i) {
-        PW::PlayerInput input = Look(0.0F);
-        input.Hold(PW::kHoldReady, true);
-        world.Insert(player, input);
-        REQUIRE(static_cast<bool>(product->RunFrame()));
-    }
-    REQUIRE(world.Get<PW::PlayerBody>(player)->grounded == 1);
-    CHECK_MESSAGE(world.Get<PW::PlayerCombat>(player)->hp == MaximumHp(), "[pvp-safe-no-fall-damage] the Local World reads the same stage");
+    SafehouseLocal local(ShippedContent());
+    local.World().GetMut<PW::PlayerBody>(local.player)->feet = {9.0F, 10.0F, 4.0F};
+    local.World().GetMut<PW::PlayerBody>(local.player)->grounded = 0;
+    for (int i = 0; i < 64 * 3; ++i) local.Step(0.0F);
+    REQUIRE(local.World().Get<PW::PlayerBody>(local.player)->grounded == 1);
+    CHECK_MESSAGE(local.World().Get<PW::PlayerCombat>(local.player)->hp == MaximumHp(), "[pvp-safe-no-fall-damage] the Local World reads the same stage");
+}
+
+TEST_CASE("world: safehouse: where nobody is hurt, a body below the kill height still dies (the map's outside)") {
+    PlayedMatch match(ShippedContent(), Survival(), SafehouseArena(), {}, Stage("safehouse"));
+    const K::EntityId id = match.AddPlayer({9.0F, -20.0F, 4.0F});
+    match.Steer(id, Look(0.0F));
+    match.Run(2);
+    CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(id)->life == sim::LifeState::Dead, "[pvp-safe-kill-height] the kill height is not a hurt");
+}
+
+TEST_CASE("world: teammates: without friendly fire a landing still hurts, where the stage hurts the players") {
+    CHECK_MESSAGE(AfterFall(WithFriendlyFire(false), Stage("field")) < MaximumHp(), "[pvp-safe-friendly-fire-shots-only] friendly fire is about shots");
 }
 
 // ---- S1-e: the scene kinds.
@@ -378,13 +409,13 @@ TEST_CASE("world: deploy: one of two players sets off: 1/2 at both ends and the 
         CAPTURE(i);
         CHECK_MESSAGE(SameCount(Count(gate.session.Client(i)), 1, 2), "[pvp-safe-deploy-sent] every Client sees the count");
     }
-    CHECK_MESSAGE(!gate.Match().Resource<PW::LegEnd>()->reached, "[pvp-safe-deploy-all] one is not every one");
+    CHECK_MESSAGE(!gate.Match().Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-all] one is not every one");
     CHECK(gate.Match().Alive(gate.one));
     CHECK(gate.Match().Alive(gate.two));
     gate.Deploy(0);
     CHECK_MESSAGE(SameCount(Count(gate.Match()), 1, 2), "[pvp-safe-deploy-once] E again does not take it back");
     gate.Deploy(1, 4);
-    CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->reached, "[pvp-safe-deploy-all] every player has set off: the leg ends");
+    CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-all] every player has set off: the leg ends");
     CHECK_MESSAGE(!gate.Match().Alive(gate.one), "[pvp-safe-deploy-ends] each player's game ends (EndRound): settled, gone");
     CHECK(!gate.Match().Alive(gate.two));
     CHECK(gate.Match().Resource<PW::SeatedPlayers>()->byPeer.empty());
@@ -401,11 +432,19 @@ TEST_CASE("world: deploy: a player in a vacant seat does not hold the others; on
         CHECK_MESSAGE(SameCount(Count(gate.Match()), 0, 1), "[pvp-safe-deploy-vacant] the away player is not counted");
         gate.session.Frame({Pressed(Look(kAlongX), PW::kPressInteract)});
         gate.session.Frames(10, {Look(kAlongX)});
-        CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->reached, "[pvp-safe-deploy-vacant] the connected one alone ends the leg");
+        CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-vacant] the connected one alone ends the leg");
         CHECK(!gate.Match().Alive(gate.one));
         CHECK_MESSAGE(!gate.Match().Alive(gate.two), "[pvp-safe-deploy-vacant] the away player's game ends too: it departs");
         // Its held seat given back; the connected one's stays its connection's until that ends.
         CHECK(gate.session.seats->Taken() == 1);
+    }
+    SUBCASE("one set off, the other goes away") {
+        GateSession gate;
+        gate.Deploy(0, 10);
+        REQUIRE(SameCount(Count(gate.Match()), 1, 2));
+        gate.session.Close(1);
+        for (int i = 0; i < 60 && !gate.Match().Resource<PW::LegEnd>()->ended; ++i) gate.session.Frame({Look(kAlongX)});
+        CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-vacant] the one away no longer holds the one who set off");
     }
     SUBCASE("left") {
         GateSession gate;
@@ -421,38 +460,20 @@ TEST_CASE("world: deploy: a player in a vacant seat does not hold the others; on
         REQUIRE(!gate.Match().Alive(gate.two));
         CHECK(SameCount(Count(gate.Match()), 0, 1));
         gate.Deploy(0, 10);
-        CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->reached, "[pvp-safe-deploy-left] one who left does not hold the leg");
+        CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-left] one who left does not hold the leg");
     }
 }
 
 TEST_CASE("world: deploy: in a Local World the single player's E at the gate ends the leg") {
-    O::ProductDescription description;
-    description.name = "pvp-solo";
-    ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld(
-        {.content = ShippedContent(), .arena = SafehouseArena(), .stage = Stage("safehouse"), .localUser = 9, .carried = {{9, {}}}})));
-    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
-    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
-    auto product = std::move(built).value();
-    Generate(*product);
-    K::World& world = GameWorld(*product);
-    REQUIRE(static_cast<bool>(product->RunFrame()));
-    const K::EntityId player = PlayerOf(world, 9);
-    REQUIRE(player != 0);
-    world.GetMut<PW::PlayerBody>(player)->feet = {15.8F, 0.0F, 7.0F};
-    const auto step = [&](const bool press) {
-        PW::PlayerInput input = Look(kAlongX);
-        input.Hold(PW::kHoldReady, true);
-        if (press) input.Press(PW::kPressInteract, true);
-        world.Insert(player, input);
-        REQUIRE(static_cast<bool>(product->RunFrame()));
-    };
-    for (int i = 0; i < 10; ++i) step(false);
+    SafehouseLocal local(GateContent());
+    K::World& world = local.World();
+    world.GetMut<PW::PlayerBody>(local.player)->feet = kBeforeGate;
+    for (int i = 0; i < 10; ++i) local.Step(kAlongX);
     CHECK(SameCount(Count(world), 0, 1));
-    CHECK(!world.Resource<PW::LegEnd>()->reached);
-    step(true);
-    for (int i = 0; i < 4; ++i) step(false);
+    CHECK(!world.Resource<PW::LegEnd>()->ended);
+    local.Step(kAlongX, true);
+    for (int i = 0; i < 4; ++i) local.Step(kAlongX);
     CHECK_MESSAGE(SameCount(Count(world), 1, 1), "[pvp-safe-deploy-local] the Local World counts as the Match does");
-    CHECK_MESSAGE(world.Resource<PW::LegEnd>()->reached, "[pvp-safe-deploy-local] the leg ends: the Client reads it");
-    CHECK_MESSAGE(world.Alive(player), "the Local World ends nothing itself: its Client does");
+    CHECK_MESSAGE(world.Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-local] the leg ends: the Client reads it");
+    CHECK_MESSAGE(world.Alive(local.player), "the Local World ends nothing itself: its Client does");
 }

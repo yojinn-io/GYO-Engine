@@ -6208,12 +6208,6 @@ TEST_CASE("client: F held to its seconds holsters the Nailer at the Match, heard
 // takes nothing). The gate stands at x 16.7 to 16.9, z 6.3 to 7.7.
 namespace {
 
-std::size_t SafehouseArena() {
-    const auto arena = ShippedContent()->FindArena("safehouse_team");
-    REQUIRE(arena.has_value());
-    return *arena;
-}
-
 std::size_t SafehouseStage() {
     const auto stage = ShippedContent()->FindStage("safehouse");
     REQUIRE(stage.has_value());
@@ -6263,6 +6257,12 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
     setup->otherInput = look;
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（0/2 人）"; }),
                     "[pvp-safe-prompt-count] at the gate, nobody set off: " << Prompt(*setup));
+    // A gate the Match is not sending (net's NotReceiving at the Sim World) is not prompted.
+    const K::EntityId gate = PW::SceneEntity(501);
+    setup->Sim().Insert(gate, GYO::Engine::Net::NotReceiving{});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup).empty(); }), "[pvp-safe-prompt-receiving] not sent: no prompt");
+    REQUIRE(static_cast<bool>(setup->Sim().Remove<GYO::Engine::Net::NotReceiving>(gate)));
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（0/2 人）"; }));
     TapE(*setup);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（1/2 人）"; }),
                     "[pvp-safe-prompt-count] one of two: " << Prompt(*setup));

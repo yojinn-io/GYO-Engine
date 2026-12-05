@@ -527,6 +527,13 @@ inline PW::GameRules MatchRules(const PW::GameContent& content, const std::size_
     return PW::GameRulesOf(content, MatchTables(content), arena);
 }
 
+// The shipped safehouse arena (an index into the shipped content's arenas).
+inline std::size_t SafehouseArena() {
+    const auto arena = ShippedContent()->FindArena("safehouse_team");
+    REQUIRE(arena.has_value());
+    return *arena;
+}
+
 // The shipped survival team rule (an index into the shipped content's teamRules).
 inline std::size_t Survival() {
     const auto teamRules = ShippedContent()->FindTeamRules("survival");

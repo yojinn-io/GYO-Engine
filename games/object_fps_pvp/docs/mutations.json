@@ -10537,7 +10537,7 @@
     "safehouse-phase1 declaration S1-c"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "rules->tables.harm.playersTakeDamage ? sim::LandingDamage(",
+   "find": "LandingHurts(rules->tables) ? sim::LandingDamage(",
    "replace": "true ? sim::LandingDamage(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: safehouse: a stage where players take no damage*",
@@ -10550,8 +10550,8 @@
     "safehouse-phase1 declaration S1-c"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (!rules->tables.harm.playersTakeDamage || !rules->tables.teammates.friendlyFire) {",
-   "replace": "            if (!rules->tables.teammates.friendlyFire) {",
+   "find": "return tables.harm.playersTakeDamage && tables.teammates.friendlyFire;",
+   "replace": "return tables.teammates.friendlyFire;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: safehouse: a stage where players take no damage*",
    "expect": "pvp-safe-no-shot-damage"
@@ -10563,8 +10563,8 @@
     "safehouse-phase1 declaration S1-d"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (!rules->tables.harm.playersTakeDamage || !rules->tables.teammates.friendlyFire) {",
-   "replace": "            if (!rules->tables.harm.playersTakeDamage) {",
+   "find": "return tables.harm.playersTakeDamage && tables.teammates.friendlyFire;",
+   "replace": "return tables.harm.playersTakeDamage;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: teammates: without friendly fire*",
    "expect": "pvp-safe-no-friendly-fire"
@@ -10711,6 +10711,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
    "expect": "pvp-safe-fixtures-drawn"
+  },
+  {
+   "id": "pvp-safe-prompt-stale",
+   "what": "a gate's count the Match no longer sends stays prompted",
+   "guards": [
+    "safehouse-phase1 declaration S1-g (pure Code Review 6)"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "        world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;",
+   "replace": "        if (fixture.deploy) world.GetMut<ShownFixture>(fixture.id)->fixture.deploy = fixture.deploy;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: safehouse: two players*",
+   "expect": "pvp-safe-prompt-receiving"
   }
  ]
 }

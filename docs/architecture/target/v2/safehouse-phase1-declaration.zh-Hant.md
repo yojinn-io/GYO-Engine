@@ -16,7 +16,7 @@
 |---|---|---|
 | **E1** `v8-product-expedition` | **已合併**（#421，`49de83e55`，使用者在主會話說「合併 #421」） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
 | **T** `v8-product-training-no-save` | **已合併**（#431，`30ea0eb96`，使用者在主會話說「合併 #418、#435、#431」） | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431）；CTest 19/19；相關突變處理後全殺；純粹 Code Review 已處理（第 2.8 節）；L1 三平台 success（run 47399191137）；跟上 gyo2 後重驗（突變 89 個全殺、L1 run 47424619134，dev_log） |
-| **S1** `v8-product-safehouse-base` | 實作完成，純粹 Code Review 與 L1 待做 | 分支 `claude/gyo2-safehouse-phase1-s1`；CTest 19/19；相關突變 23/23；既有測試改三處出貨內容的斷言（第 3.6 節，待主會話確認）；Goxel 圖未到，先用初稿 |
+| **S1** `v8-product-safehouse-base` | 純粹 Code Review 已處理（第 3.7 節），L1 待結果 | 分支 `claude/gyo2-safehouse-phase1-s1`（PR #441）；CTest 19/19；相關突變 32/32；既有測試改三處出貨內容的斷言（第 3.6 節，主會話已確認：HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`）；Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
 ---
@@ -259,17 +259,7 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `2bb004770..44ed3cea2`�
 | S1-d 沒有友傷：一名玩家射中另一名不扣血；有友傷照舊 | `world: teammates: without friendly fire…` | `pvp-safe-friendly-fire-ignored` |
 | S1-e 三種 scene 物件照格式讀（每種錯一案）、兩端同號放下（`Interactable`、碰撞體、種類元件）、進 `sceneDigest`（顏色不進） | `world: scene: merchants, stash and deploy…` | `pvp-safe-merchant-id-unread`、`pvp-safe-fixture-not-interactable`、`pvp-safe-fixture-color-in-digest` |
 | S1-f 全員出發：兩人只有一人按 → 沒結束、兩端都是 `1/2`；兩人都按 → 結束、兩人的這一局都結算（`SettleRounds`，玩家離開 Match；`CarriedOut` 到 Client 由 S1-g 的回大廳驗）；保留座位中的不擋（它的這一局也結束）；離開的不算；只增不減 | `world: deploy: …`（Match 數案、Local 一案） | `pvp-safe-deploy-counts-vacant`、`pvp-safe-deploy-one-enough`、`pvp-safe-deploy-toggles`（實作時由 `-not-once` 改名：守的是「再按一次不取消」）、`pvp-safe-deploy-no-end-round`、`pvp-safe-deploy-state-not-sent` |
-| S1-g Client：多人兩人都出發 → 都回大廳、存檔逐位元組不變；單人出發 → 回單人房、存檔不變；提示顯示人數；三種物件畫成盒子 | `client: safehouse: …` | `pvp-safe-solo-leg-end-ignored`、`pvp-safe-prompt-no-count`、`pvp-safe-fixtures-not-drawn` |
-
-### 3.6 改判定的檢證（既有測試的改動）
-
-三處都是「出貨的內容是什麼」的斷言（出貨資料多了一個場地、一張 arena、一個遠征），不是機制的判定；照 T 的 2.7 節同一種處理記下，交主會話確認。
-
-| 改了什麼 | 為什麼 | 守的性質與誰繼續守 |
-|---|---|---|
-| `RuleLayerTests` 出貨場地：2 個 → 3 個，第三個是 `safehouse`（`[pvp-stage-shipped]` 一案） | 出貨多了 `stages/safehouse.json` | 「第一個是 `training`（沒說時玩它）」「`field` 第二」不變；`safehouse` 的值由 S1-b 守 |
-| `ArenaTests` 出貨 arena：6 張 → 7 張，最後一張是 `safehouse_team.json`，`kiriyu_incident_250m.json` 仍在第 6 張 | 出貨多了 `maps/safehouse_team.json`（排最後） | 「每張都讀得進、有出生點與地圖」照舊逐張檢查 |
-| `ExpeditionTests` 出貨遠征：每段的場地除了「訓練圖 → `training`、其他 → `field`」，加上「`safehouse_team` → `safehouse`」 | 出貨多了安全屋的遠征 | 「遠征＝arena、id 相同、一段、順序相同、`leave`」不變（E1-J1；所以安全屋的遠征 id 用 `safehouse_team`）；安全屋的場地由 S1-b 守 |
+| S1-g Client：多人兩人都出發 → 都回大廳、存檔逐位元組不變；單人出發 → 回單人房、存檔不變；提示顯示人數；三種物件畫成盒子 | `client: safehouse: …` | `pvp-safe-solo-leg-end-ignored`、`pvp-safe-prompt-no-count`、`pvp-safe-fixtures-not-drawn`、`pvp-safe-prompt-stale`（審查 6 後加） |
 
 ### 3.5 停止條件
 
@@ -277,3 +267,32 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `2bb004770..44ed3cea2`�
 - 核心 PvP（`field`＋生存）的權威 digest 逐位元變了以外的行為改變（`rulesDigest` 因新種類而變是預期的；比對的值兩端一起變）→ 停。
 - 要用實機、或要使用者決定的事 → 停，報主會話。
 - 估時 12～16 h（#414）；超過 1.5 倍停下回報。
+
+### 3.6 改判定的檢證（既有測試的改動）
+
+三處都是「出貨的內容是什麼」的斷言（出貨資料多了一個場地、一張 arena、一個遠征），不是機制的判定；照 T 的 2.7 節同一種處理記下。主會話已確認不算改判定（HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`：原本守的性質都還在，新增的值由 S1-b 守）。
+
+| 改了什麼 | 為什麼 | 守的性質與誰繼續守 |
+|---|---|---|
+| `RuleLayerTests` 出貨場地：2 個 → 3 個，第三個是 `safehouse`（`[pvp-stage-shipped]` 一案） | 出貨多了 `stages/safehouse.json` | 「第一個是 `training`（沒說時玩它）」「`field` 第二」不變；`safehouse` 的值由 S1-b 守 |
+| `ArenaTests` 出貨 arena：6 張 → 7 張，最後一張是 `safehouse_team.json`，`kiriyu_incident_250m.json` 仍在第 6 張 | 出貨多了 `maps/safehouse_team.json`（排最後） | 「每張都讀得進、有出生點與地圖」照舊逐張檢查 |
+| `ExpeditionTests` 出貨遠征：每段的場地除了「訓練圖 → `training`、其他 → `field`」，加上「`safehouse_team` → `safehouse`」 | 出貨多了安全屋的遠征 | 「遠征＝arena、id 相同、一段、順序相同、`leave`」不變（E1-J1；所以安全屋的遠征 id 用 `safehouse_team`）；安全屋的場地由 S1-b 守 |
+
+### 3.7 純粹 Code Review 的處理
+
+Fable 5.2／high，只給 git 範圍 `03de4c099..e06088e66`。12 條，沒有確定的 bug。
+
+| # | 指出的 | 處理 | 理由 |
+|---|---|---|---|
+| 1 | 段結束後的政策兩端各寫一份、`after_last`／多段沒人讀；`LegEnd{reached, settled}` 兩個 bool 有不可能的狀態；段結束後才入座的人收不到 `EndRound` | **部分採用**：`LegEnd` 只留 `ended`；`EndLeg` 每一步對還在的玩家寫 `EndRound`（結算的人在那一步就離開，所以不重複；之後才入座的人也走）。這條「之後才入座」沒有專用測試。「段結束後做什麼」的共用決策與 `after_last` 的執行期讀者**不採用** | E1-P4 定第一期 `after_last` 只讀、只驗值，換段是 E2；在載入時拒絕多段會推翻 E1 的格式決定 |
+| 2 | `friendly_fire` 沒有隊伍概念、和 `harm` 對射擊效果重疊；`JudgeShots` 的紀錄寫兩次 | **部分採用**：判斷抽成 `LandingHurts`、`ShotHurtsPlayers` 兩個函式，傷害點只呼叫它們；`JudgeShots` 的紀錄只在尾端寫一次。名字不改 | 一場 Match 的玩家＝一個房間＝一隊（S1-J3）；名字照 #414 第 5.3 節，合作的隊伍規則到了才會有「隊」以外的玩家 |
+| 3 | 物件的種類有三份表示（scene 種類、三個元件、Client 的 enum），`Gather` 用 `if constexpr` 分支 | **不採用**（記下） | 共用的 `FixtureShape` 元件要由三個獨立的 scene 種類共同登記，現在 scene 種類表沒有共用的登記處（實作時碰過）；S3、S4 加上商人與倉庫箱的讀者時再一起看 |
+| 4 | 「立在地上的盒子」和靶子重複；物件不是 occluder | **部分採用**：`GatherOccluders` 加上三種物件（聲音與頭頂名字的遮擋和靶子一致）。和靶子共用的盒子型別**不採用** | 抽共用型別要動靶子的讀檔與 digest，超出 S1；記成後續 |
+| 5 | 提示用 `after` 名單串起來 | **不採用**（記下） | 既有的串法（門 → 撿取），S1 只接在尾端；改成 set 是 Client 提示整體的整理 |
+| 6 | Match 不送時，出發口的人數停在舊值 | **採用**：快照沒帶就清空，提示消失（和門一樣）；client 測試加一段、突變 `pvp-safe-prompt-stale` | — |
+| 7 | `DeployState` 在每個出發口各一份；沒有出發口的場景也註冊 System | **不採用** | 出發口是畫面上的東西，人數跟著它複製最直接；空跑的 System 只看一個空查詢 |
+| 8 | 商人 id、商人與倉庫箱沒有讀者 | **不採用** | 讀者是 S3（商人卡）與 S4；畫面與擋路是 S1 的範圍（S1-J4） |
+| 9 | 規則 parser 重複、`0` 沒有名字 | **部分採用**：加 `kNoEnd`（`damage`、`harm`、`teammates`）。parser 共用**不採用** | 各檔的錯誤訊息與型別各自；共用的收益小 |
+| 10 | `EndSoloGame` 寫檔又組字串 | **不採用** | 延續既有的撤離結算（`Evacuate`），S1 只把它抽出來共用 |
+| 11 | 種類名風格、`ReadDeploy` 再包一層、`"SettleRounds"` 字面 | **不採用** | 種類名在出貨 scene 裡（改名要改資料）；其餘是既有寫法 |
+| 12 | 機制測試綁出貨內容；參數列長；缺三個分支 | **部分採用**：出發口的機制測試改用測試自己的 scene（一個出發口）；`SafehouseArena`、Local World 的建法各收成一處；補「不受傷也照樣掉出地圖死」「沒有友傷時落下照樣扣血」「一人已出發、另一人斷線 → 結束」。長參數列**不採用** | 參數列是既有的 harness 形狀，整理不屬 S1 |

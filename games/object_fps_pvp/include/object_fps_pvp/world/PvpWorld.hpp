@@ -24,7 +24,7 @@
 //                       ExpireVacantSeats        Match only: a vacant seat held for the seat rules' hold_seconds: its
 //                                                player departs, its user has left the match
 //                       EndLeg                   Match only: once the leg has ended (LegEnd), an EndRound for every
-//                                                player
+//                                                player there (each step: one seated later too)
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
 //                                                seat departs, nothing sent)
@@ -363,12 +363,11 @@ struct LocalDeaths final {
 void HashValue(K::Hasher&, const LocalDeaths&);
 
 // Whether this leg of the expedition has ended (safehouse-phase1 declaration S1-J5, J6): written once by what ends it
-// (the deploy gates: world/Fixtures.hpp), at the authority (a Match or a Local World). The first phase plays one leg:
-// after it the players leave. At the Match, EndLeg ends every player's game (settled: it did); a Local World's product
-// reads reached (the single player's game ends).
+// (the deploy gates: world/Fixtures.hpp), at the authority (a Match or a Local World), never taken back. The first
+// phase plays one leg: after it the players leave. At the Match, EndLeg ends the game of every player there from then
+// on; a Local World's product reads it (the single player's game ends).
 struct LegEnd final {
-    bool reached = false;
-    bool settled = false;
+    bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
 

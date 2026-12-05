@@ -158,7 +158,7 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const ItemTabl
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: each Interacted whose target is a gate sets its
 // player's user off (once; kept while the leg lasts, through a vacant seat and back). The players counted are the
 // connected ones (a player in a vacant seat is not: its user is away and does not hold the others). Every gate says how
-// many of them have set off; when one at least is counted and all of them have, the leg ends (LegEnd::reached, once).
+// many of them have set off; when one at least is counted and all of them have, the leg ends (LegEnd, once).
 K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Query<K::Read<DeployGate>, K::Write<DeployState>> gates,
                                 K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Res<SeatedPlayers> seated,
                                 K::ResMut<Departures> departures, K::ResMut<LegEnd> leg) {
@@ -179,7 +179,7 @@ K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Quer
     gates.ForEach([&](K::EntityId, const DeployGate&, K::Mut<DeployState> shown) {
         if (!(shown.Read() == state)) shown.Get() = state;
     });
-    if (!leg.Read().reached && needed > 0 && ready == needed) leg->reached = true;
+    if (!leg.Read().ended && needed > 0 && ready == needed) leg->ended = true;
     return {};
 }
 

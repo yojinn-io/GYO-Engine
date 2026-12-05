@@ -22,6 +22,8 @@ namespace {
 inline constexpr std::uint8_t kSoloEnd = 1U << static_cast<unsigned>(PlayEnd::Solo);
 inline constexpr std::uint8_t kMultiEnd = 1U << static_cast<unsigned>(PlayEnd::Multi);
 inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
+// A kind no end requires (its default when no layer names it).
+inline constexpr std::uint8_t kNoEnd = 0;
 
 // What the rules digest says first: its format (a change to what it takes is a new tag).
 inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/10";
@@ -62,14 +64,14 @@ constexpr RuleKind Kind(const std::string_view name, const std::uint8_t required
 
 constexpr RuleKind kRuleKinds[] = {
     Kind<&RuleTables::movement, &sim::ParseMovementRules>("movement", kBothEnds),
-    Kind<&RuleTables::damage, &sim::ParseDamageRules>("damage", 0),
+    Kind<&RuleTables::damage, &sim::ParseDamageRules>("damage", kNoEnd),
     Kind<&RuleTables::death, &sim::ParseDeathRules>("death", kBothEnds),
     Kind<&RuleTables::interaction, &sim::ParseInteractionRules>("interaction", kBothEnds),
     Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>("ground_items", kBothEnds),
     Kind<&RuleTables::entry, &sim::ParseEntryRules>("entry", kBothEnds),
     Kind<&RuleTables::seat, &sim::ParseSeatRules>("seat", kMultiEnd),
-    Kind<&RuleTables::harm, &sim::ParseHarmRules>("harm", 0),
-    Kind<&RuleTables::teammates, &sim::ParseTeammateRules>("teammates", 0),
+    Kind<&RuleTables::harm, &sim::ParseHarmRules>("harm", kNoEnd),
+    Kind<&RuleTables::teammates, &sim::ParseTeammateRules>("teammates", kNoEnd),
 };
 inline constexpr std::size_t kKindCount = std::size(kRuleKinds);
 static_assert(kKindCount <= 32, "RuleLayer::kinds has a bit per kind");

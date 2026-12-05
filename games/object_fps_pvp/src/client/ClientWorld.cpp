@@ -1511,8 +1511,9 @@ K::SystemResult TagTargetOverheads(K::Res<ClientScreen> screen, K::Query<K::Read
 
 // Main/Update, after ShowDoors (this frame's swing): the boxes of the scene's objects as they are drawn, for what the
 // sounds and the labels ask stands between. A door's leaf where its picture has swung to (one whose picture is not
-// made yet is not drawn); a target where it stands.
-K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::TargetShape>> targets, K::ResMut<ClientOccluders> occluders) {
+// made yet is not drawn); a target and a fixture (a merchant, a stash chest, a deploy gate) where it stands.
+K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<ShownFixture>> fixtures,
+                                K::ResMut<ClientOccluders> occluders) {
     std::vector<OccluderBox> boxes;
     for (const auto& [id, door] : doors->doors) {
         if (door.picture == 0) continue;
@@ -1522,6 +1523,10 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
     targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) {
         const T::Transform pose = PW::TargetPose(shape);
         boxes.push_back(OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
+    });
+    fixtures.ForEach([&](const K::EntityId id, const ShownFixture& shown) {
+        const T::Transform pose = PW::FixturePose(shown.fixture.shape);
+        boxes.push_back(OccluderBox{PW::FixtureBox(shown.fixture.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     });
     occluders->boxes = std::move(boxes);
     return {};
@@ -2574,7 +2579,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* map = Find<PW::MapLoad>(world)) view.mapLoad = *map;
     if (const auto* deaths = Find<PW::LocalDeaths>(world)) view.deaths = deaths->count;
     // Only an authority's is ever reached (a Client's Sim World does not count departures: the Match settles it).
-    if (const auto* leg = Find<PW::LegEnd>(world)) view.legEnded = leg->reached;
+    if (const auto* leg = Find<PW::LegEnd>(world)) view.legEnded = leg->ended;
     if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);
     // The entries of this user's list the World's entry refused (the World keeps every user's).
     const auto* entry = Find<PW::CarriedAtEntry>(world);
