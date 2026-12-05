@@ -60,6 +60,12 @@ Owner：「任務卡」Client 畫面閃爍（含副螢幕）（主會話 2026-12
 - 使用者原話：「其實還有一些閃爍，但是目前是可以接受的，先這樣。如果後續有問題在說。」
 - 剩下的閃爍沒有量，原因未確認。合成模式已經不再切換，剩下的閃爍可能和遲到的幀（A）有關。之後要追查的話，先建逐幀的檢測。
 
+## L1
+
+- run 47498802239（head `5c1f3826c`）：linux-x64、windows-x64、macos-arm64 全過，CI gate 通過。
+- `sdl_gpu.metal_layer`：macOS（Apple 版，Cocoa 的隱藏視窗）、Linux 與 Windows（None 版）都通過；`sdl_gpu.frames`（含 `[gp-frames-compositing]`）在 Linux 的 Lavapipe 上通過。
+- 同一 head 先跑的 run 47498801586 被 concurrency 取消，它的 CI gate 顯示失敗（`The CI scope job finished as 'cancelled'`），不是測試失敗。
+
 ## 純粹 Code Review（Fable／high，範圍 `7ce384453..45a57c4ee` 的 11 個程式檔）
 
 沒有明顯的 bug。處理：
