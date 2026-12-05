@@ -100,7 +100,7 @@ K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K
 
 // A door's data: hinge, yaw, width, height, thickness, swing, open, color, and an optional reach (metres from the eye;
 // none: the interaction rules').
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     DoorShape shape;
     DoorState state;
     std::optional<InteractionReach> reach;

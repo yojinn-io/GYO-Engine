@@ -188,6 +188,21 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **規則對照**：`SkipDuringResimulation` 由 AU-E6 的檢查在第一次 ctest 抓到；`Departures` 不清的問題由宣告第 0 節 (h) 的「動工第一件先查」抓到；前綴撞名由實作者讀突變目錄時抓到。
 - **驗證**：見「驗證」一節的「產品批」。
 
+## 產品批 product-deploy-shot：第 2 步，過場本身（2026-12-05）
+
+- **做了的**：出發口的 scene 資料可指名過場（`shot`，標記 `deploy/2`，長度進 scene digest）；出貨過場 `timelines/safehouse_team_deploy.json`（3.5 s：相機拉遠、門滑開、音效）。Match 的 `EndLeg` 等 `tick − record.tick ≥ shotTicks` 才送那個玩家的 `EndRound`。Client 看到自己的 `DepartureRecord` 就從那個 tick 播、`Seek` 到現在；過場中鎖輸入（`StepInput::locked`）、畫自己的身體、關第一人稱武器；Space 跳過，要回去的畫面的 UI 文件載完之前不接受；單人播完或跳過才 `EndSoloLeg`。
+- **和宣告不同處**：
+  - `DepartureRecord` 是 `{tick, gate, shotTicks}`，不是 J18 的 `{tick}`：Match 的 `EndLeg` 讀不到 kind 的門，Client 也要靠門找過場。
+  - 沒有過場時 `shotTicks` 明寫 0：`sim::TicksFor(0)` 回 1，照用會讓 S1 晚一步。
+  - `together` 的紀錄用該步最後一個被按的門（該步沒人按時用第一個門）。
+  - scene 的讀取改收 `SceneTables{items, timelines}`（原 `ItemTables`），Doors、Targets、Pickups 的讀取跟著換型別；`SceneData::timelines` 讓 Frame 在場景載入時就要過場（J2）。
+  - 過場相機在過場開始時才加相機的 component：一開始就在的話，既有 client 測試會把它當成世界相機（第一次完整 ctest 的 `client.1`、`client.4` 失敗，改程式不改測試）。
+  - `kShotPlayer` 在 Prepare 建：`commands.Insert` 插到不存在的實體會被丟掉。
+  - quat 軌用 linear（Engine 不允許 quat 用 smooth）。
+- **U4 A（第 5.1 節）**：S1 兩案 client 測試只改輸入——多人的等待上限加上 `kShotFrames`，單人等過場開始、30 幀後按 Space；第 1 步的 `each` client 案的上限一併加長（不是 S1 案，只改輸入）。改前改後的 diff 在證據 `step2-test-input-changes.diff`。
+- **突變**：本步新加 13 條、更新 10 條既有突變的 `find`。`pvp-depart-endleg-no-wait`、`pvp-depart-vacant-ended-at-once` 第一次是 wrong_failure：結算提早時，沒有標籤的 REQUIRE 先失敗；那幾個 REQUIRE 守的是同一個「過場中還在」，補上標籤後受影響的 8 條 8／8 killed。`pvp-depart-segments-not-waited`（載入不等過場）存活後拿掉：讀取失敗的資產照遊戲流程宣告修訂 4 不擋載入（`AssetView.cpp:23-25`、`TrackReadiness`），壞的 timeline 檔在 `LoadGameContent` 就讀不過（`PvpWorld.cpp` `LoadTimelines`），拿掉等待只改時序；要殺得加「單一資產延遲」的測試支援（約 2～3 h），卡片會話判定不做——過場素材列進場景 Ready 群組（#416 核准頁第 7 件 7b）由設計審查看。
+- **規則對照**：既有的 client 測試抓到「一開始就在的過場相機」；突變的 wrong_failure 抓到沒有標籤的判定；載入等待看不到的缺口由突變存活揭露，沒有規則能在動工前抓到（宣告第 5 節把它列成可殺）。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -206,5 +221,6 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
 - **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；`2ebb4d579` 是 run 47071019609；重建後的 `cb32c3810` 是 run 47247429000；審查修正後的 head 另外 dispatch。
 - **產品批 第 1 步**（2026-12-05，`test` preset，macOS x86_64）：完整建置通過，`ctest -L "cpu|shader"` 294／294 通過（子 Agent 跑一次，改名後卡片會話重跑一次）。相關突變（新加的、find 在 `Fixtures.cpp`／`FixtureView.cpp`／`Rules.cpp`／`EndLeg` 的、殺它的測試輸入有改的）61／61 killed；改名後重跑本批新的 13 條，13／13。network 標籤的測試、L1 這一步沒跑（第 2 步完成後一起）。輸出在主 checkout `build/evidence/v8-arch-gyo2-cutscene-product-deploy-shot/`，檔名以 `step1-` 開頭。
+- **產品批 第 2 步**（2026-12-05，`test` preset，macOS x86_64）：完整建置 0 warning，`ctest -L "cpu|shader"` 294／294 通過（補標籤之後重跑整份）。相關突變 90 條：87 killed、2 wrong_failure（補標籤後受影響的 8 條 8／8）、1 存活後拿掉（見上）。network 標籤的測試、L1 待跑；過場沒有實機目視。輸出檔名以 `step2-` 開頭。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

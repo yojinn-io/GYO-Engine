@@ -307,7 +307,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 | 多人的對時 | Client 的播放頭＝Match 從自己的出發 tick 起經過的時間（容許一步） | 同上 | `pvp-depart-no-seek` |
 | 重連者 | 等待中重連：從自己的出發 tick 播，長度滿時照 S1 結算 | `SafehouseTests.cpp`（Match 端） | `pvp-depart-vacant-ended-at-once` |
 | 過場中畫自己 | 自己的角色被畫出、第一人稱相機不 active | `ClientTests.cpp` | `pvp-depart-own-body-hidden` |
-| 過場素材隨場景載入 | 讀取畫面等到 timeline 與片段的素材才結束 | 同上 | `pvp-depart-segments-not-waited` |
+| 過場素材隨場景載入 | 讀取畫面等到 timeline 與片段的素材才結束 | 同上 | （無：實作後拿掉 `pvp-depart-segments-not-waited`。讀取失敗的資產照遊戲流程宣告修訂 4 不擋載入（`ClientWorld.cpp` `TrackReadiness`、`AssetView.cpp:23-25`），出貨與測試的 timeline 又在場景載入時就先要了，拿掉 `add(timeline)` 只改時序，測試看不到；要殺得加「單一資產延遲」的測試支援，不做。由設計審查看） |
 | （新，U7 A）`each` 的提示 | `each` 時「[E] 出発する」，`together` 時帶人數 | `ClientTests.cpp` | `pvp-depart-each-prompt-counts` |
 | （新）`each` 的 client：先走的人回大廳、另一人留在遊戲 | 出貨內容兩人：一人按 → 他過場後回大廳；另一人仍在 `MultiGame` | `ClientTests.cpp` | 由 `pvp-depart-each-takes-all` 守 |
 

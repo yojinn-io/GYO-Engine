@@ -12,7 +12,9 @@
 //                                           leg ends (LegEnd, world/PvpWorld.hpp). Each gate's DeployState says how
 //                                           many of how many. Who gets a DepartureRecord (world/Components.hpp), and
 //                                           when, is the team rule's departure rule: each, the player that used the
-//                                           gate, then; together, every player there, when the leg ends.
+//                                           gate, then; together, every player there, when the leg ends. The record
+//                                           names the gate and its shot's length in steps (the Match ends the game
+//                                           after them; a Client plays the gate's shot).
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
@@ -56,9 +58,12 @@ struct StashChest final {
 };
 void HashValue(K::Hasher&, const StashChest&);
 
-// A deploy gate: its box. The leg's way out.
+// A deploy gate: its box, and the shot played when a player sets off from it (cutscene product-deploy-shot J3): its
+// timeline's asset id and length in seconds (none: an empty id, 0). The leg's way out.
 struct DeployGate final {
     FixtureShape shape;
+    std::string shot{};
+    float shotSeconds = 0.0F;
 };
 void HashValue(K::Hasher&, const DeployGate&);
 

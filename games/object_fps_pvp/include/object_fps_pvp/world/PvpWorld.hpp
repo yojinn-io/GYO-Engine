@@ -122,6 +122,8 @@ struct GameContent final {
     std::uint64_t characterDigest = 0;
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
+    // The content's timelines and their lengths (what a scene's objects may name).
+    std::vector<TimelineLength> timelines;
     std::shared_ptr<const character::CharacterRig> character;
     // The character's default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;

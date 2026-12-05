@@ -122,13 +122,13 @@ namespace {
 
 // A point's data: at, yaw, content {item, rounds (a weapon with a magazine), count (an item that stacks)}, and an
 // optional respawn {seconds}.
-std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const ItemTables& tables, std::string& error) {
+std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
     PickupPoint point;
     try {
         data::OnlyMembers(data, {"at", "yaw", "content", "respawn"}, "a pickup point");
         point.at = data::Vector3(data::Member(data, "at"), "at");
         point.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
-        point.content = ReadItemContent(data::AsObject(data::Member(data, "content"), "content"), tables, "content");
+        point.content = ReadItemContent(data::AsObject(data::Member(data, "content"), "content"), tables.items, "content");
         if (data::HasMember(data, "respawn")) {
             const auto respawn = data::AsObject(data::Member(data, "respawn"), "respawn");
             data::OnlyMembers(respawn, {"seconds"}, "respawn");

@@ -121,12 +121,16 @@ struct PickupRecord final {
     friend bool operator==(const PickupRecord&, const PickupRecord&) = default;
 };
 
-// When a player set off from the leg (cutscene product-deploy-shot J18, J22): the tick its departure was decided. None:
-// it has not. Written only by the authority's deploy gates (world/Fixtures.hpp), by the team rule's departure rule:
-// each, the step the player used a gate; together, every player there the step the leg ended. Decision data, never
-// rolled back, replicated: a Client reads its own player's. At the Match, EndLeg ends the game of a player that has it.
+// When a player set off from the leg (cutscene product-deploy-shot J18, J22): the tick its departure was decided, the
+// gate it set off from (a scene object's entity: the same id at every end) and the length of that gate's shot in
+// steps (0: none). None: it has not. Written only by the authority's deploy gates (world/Fixtures.hpp), by the team
+// rule's departure rule: each, the step the player used a gate; together, every player there the step the leg ended
+// (the gate used last). Decision data, never rolled back, replicated: a Client plays its own player's gate's shot from
+// the tick. At the Match, EndLeg ends the game of a player that has it shotTicks steps after the tick.
 struct DepartureRecord final {
     std::uint64_t tick = 0;
+    K::EntityId gate = 0;
+    std::uint64_t shotTicks = 0;
     friend bool operator==(const DepartureRecord&, const DepartureRecord&) = default;
 };
 

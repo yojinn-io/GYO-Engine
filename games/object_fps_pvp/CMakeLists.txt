@@ -16,7 +16,8 @@
 # replication and the rollback the Client predicts with.
 # client: the Client's World around the game's (include/object_fps_pvp/client/ClientWorld.hpp): the controls, the
 # first-person camera, the arena's model and the other players' stand-in bodies (render's 3D pipeline), the HUD
-# (its 2D layer), the sounds, and the World that draws (extracts from it).
+# (its 2D layer), the sounds, the shot a player's departure plays (world_timeline), and the World that draws (extracts
+# from it).
 # The client library also has the screens (include/object_fps_pvp/client/Screens.hpp: one Product, its Worlds replaced
 # when the screen changes, the window open throughout; docs/game-flow-declaration.zh-Hant.md): the menu, the lobby
 # and the room of the Gateway (its HTTP protocol v1: include/object_fps_pvp/client/Gateway.hpp; ui, world_ui,
@@ -73,7 +74,7 @@ target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     PUBLIC_LIBRARIES ${object_fps_pvp_character} GYO::Kernel GYO::Orchestration GYO::WorldTime GYO::Rollback
         GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
-    PRIVATE_LIBRARIES GYO::IO
+    PRIVATE_LIBRARIES GYO::IO GYO::Timeline
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
@@ -106,7 +107,7 @@ endif()
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
         GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine
-    PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender
+    PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline
     SOURCES
     src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
@@ -138,7 +139,7 @@ gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main
     SOURCES
     src/client_main.cpp)
 gyo_product_units(${object_fps_pvp_main} MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_ui ui_render
+    world_ui ui_render world_timeline
     PLUGINS sdl_window sdl_audio sdl_gpu)
 
 gyo_game_add_executable(match OUT_TARGET object_fps_pvp_match

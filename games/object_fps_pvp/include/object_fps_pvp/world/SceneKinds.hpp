@@ -21,7 +21,9 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -29,17 +31,40 @@ namespace object_fps_pvp::world {
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 
-// What a kind read from one object of a scene file: the digest of the values it read (into the scene digest) and what
-// it puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
-// world/Scene.hpp SceneEntity).
+// What a kind read from one object of a scene file: the digest of the values it read (into the scene digest), what it
+// puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
+// world/Scene.hpp SceneEntity), and the timelines it names (asset ids: a Client loads them with the game screen, as the
+// scene's assets; cutscene product-deploy-shot J2).
 struct SceneData final {
     std::uint64_t digest = 0;
     std::function<void(K::World&, K::EntityId)> put;
+    std::vector<std::string> timelines{};
 };
 
-// Reads one object of a scene file of the kind (its data, an object), against the weapon and item tables it may name.
-// nullopt with error naming what was wrong.
-using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const ItemTables& tables,
+// A timeline of the content (asset_catalog.json's entries of type "timeline"): its asset id and its length in seconds
+// (both ends read the same file: the length of what an object names is in its digest).
+struct TimelineLength final {
+    std::string id;
+    float seconds = 0.0F;
+};
+
+// What a scene's objects may name: the weapon and item tables, and the content's timelines.
+struct SceneTables final {
+    ItemTables items;
+    std::span<const TimelineLength> timelines{};
+
+    // The timeline of this id, or nullptr.
+    [[nodiscard]] const TimelineLength* FindTimeline(const std::string_view id) const {
+        for (const TimelineLength& timeline : timelines) {
+            if (timeline.id == id) return &timeline;
+        }
+        return nullptr;
+    }
+};
+
+// Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with error
+// naming what was wrong.
+using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
                                                           std::string& error)>;
 
 struct SceneKind final {
