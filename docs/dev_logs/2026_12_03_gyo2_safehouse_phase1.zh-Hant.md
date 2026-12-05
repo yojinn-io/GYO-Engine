@@ -176,4 +176,5 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 轉主會話（不在本批改）：F2 清單捲動是 Engine UI 清單元件的機制；F3 收「身上」的一段要不要在提示或開頁時就擋；F6 頁面拆檔；F8 內容更新後倉庫裡不合規則的件怎麼處理。
 - 新突變 3 個：`pvp-stash-moved-whole`、`pvp-stash-no-slot-said-no-room`、`sv-rewrite-if-writes-anyway`；跟著程式改 `find` 的 13 個（宣告 4.7 末）。
 - 修正後：相關突變 59 個（審查前的 56 個，加上新的 3 個；`Save.cpp`、`Stash.cpp`、`Merchants.cpp`、`CarriedPlacer.cpp` 的突變全在內）59/59 killed；倉庫 11 案、商人 16 案全過；全量建置無警告；CTest `-R object_fps_pvp`（含 network）19/19。
-- L1 `0af239a40`（run 47534199843）：windows-x64、macos-arm64 success；linux-x64 的測試全過，但「和基準比對編譯警告」失敗：GCC 對 `StashTests.cpp` 的指定初始化（`SaveEntry{.request = …, .where = …}`）報 `-Wmissing-field-initializers`（本機 Clang 不報；S4 初版就有）。改成和其他測試一樣依位置寫齊欄位，新 head 的 L1 待結果。
+- L1 `0af239a40`（run 47534199843）：windows-x64、macos-arm64 success；linux-x64 的測試全過，但「和基準比對編譯警告」失敗：GCC 對 `StashTests.cpp` 的指定初始化（`SaveEntry{.request = …, .where = …}`）報 `-Wmissing-field-initializers`（本機 Clang 不報；S4 初版就有）。改成和其他測試一樣依位置寫齊欄位。
+- L1 `2550710c4`（run 47540009233）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。S4 完成，等使用者在主會話說「合併」。
