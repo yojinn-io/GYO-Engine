@@ -2013,11 +2013,14 @@ K::SystemResult PlayOnCapture(K::Res<ClientControls> controls, K::ResMut<GamePag
     if (controls->controls.Captured()) page->Request(GamePage::Playing);
     return {};
 }
+// Back to the game from a page over it: the game takes the pointer once the page's box is gone.
+void BackToGame(ClientControls& controls, GamePageRequest& page) {
+    controls.resume = true;
+    page.Request(GamePage::Playing);
+}
 K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action != "pvp.resume") continue;
-        controls->resume = true;
-        page->Request(GamePage::Playing);
+        if (action->action == "pvp.resume") BackToGame(controls.Get(), page.Get());
     }
     return {};
 }
@@ -2033,11 +2036,10 @@ void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
 // through the Match: opening one, and a merchant's giving, change no decision data (D5 A). The talk writes nothing; the
 // shop writes the save's carried list (GiveOffer: all of an offer or none; the stash is never touched).
 
-// The merchants and the save the shop writes (the game screen's).
+// The merchants (the game screen's content).
 struct MerchantShop final {
     static constexpr bool kInSummary = false;
     std::shared_ptr<const MerchantContent> merchants;
-    std::string savePath;
 };
 
 // The merchant met (its id, as the scene's merchant names it), the offer picked in its shop and the shop's last result.
@@ -2100,15 +2102,12 @@ K::SystemResult EnterTalk(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     return {};
 }
 
-// A merchant's page going back to the game: the game takes the pointer once the page's box is gone.
-void BackToGame(ClientControls& controls, GamePageRequest& page) {
-    controls.resume = true;
-    page.Request(GamePage::Playing);
-}
-
 // Talk: 取引する opens the shop; さようなら and Esc go back to the game.
 K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls.Read().escapePressed) BackToGame(controls.Get(), page.Get());
+    if (controls.Read().escapePressed) {
+        BackToGame(controls.Get(), page.Get());
+        return {};
+    }
     for (const Ui::UiAction* action : actions.Read()) {
         if (action->action == "pvp.trade") page->Request(GamePage::Shop);
         if (action->action == "pvp.talk_end") BackToGame(controls.Get(), page.Get());
@@ -2129,13 +2128,25 @@ K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
     return {};
 }
 
-// Shop: ▲ / ▼ pick an offer; 受け取る gives the picked one (the save read, the offer given to its carried list, the
-// save written once; an offer that does not fit is not given and the merchant says so, the save not written); 戻る goes
-// back to the talk; Esc to the game.
-K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<PW::GameRules> rules,
-                            K::ResMut<MerchantVisit> visit, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page,
-                            K::Query<K::Write<Ui::UiBindings>> roots) {
-    if (controls.Read().escapePressed) BackToGame(controls.Get(), page.Get());
+// What 受け取る says: where the offer went; the merchant's no_room when it does not fit (nothing written); why the save
+// was not read or written.
+std::string OfferText(const PW::GameRules& rules, const Merchant& merchant, const MerchantOffer& offer,
+                      const Base::Result<GiveResult, SaveFailure>& given) {
+    if (!given) return SaveText(given.error());
+    if (given->refused) return merchant.noRoom.text;
+    return GivenText(rules, offer, *given);
+}
+
+// Shop: ▲ / ▼ pick an offer; 受け取る gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back
+// to the talk; Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
+// takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
+K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
+                            K::Res<PW::GameRules> rules, K::ResMut<MerchantVisit> visit, K::ResMut<ClientControls> controls,
+                            K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
+    if (controls.Read().escapePressed) {
+        BackToGame(controls.Get(), page.Get());
+        return {};
+    }
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
     for (const Ui::UiAction* action : actions.Read()) {
         const std::string& id = action->action;
@@ -2146,21 +2157,17 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
         }
         if (merchant == nullptr) continue;
         const std::size_t count = merchant->offers.size();
-        if (id == "pvp.offer_prev" || id == "pvp.offer_next") {
-            v.picked = (v.picked + (id == "pvp.offer_next" ? 1 : count - 1)) % count;
+        if (id == "pvp.offer_prev") {
+            v.picked = (v.picked + count - 1) % count;
+        } else if (id == "pvp.offer_next") {
+            v.picked = (v.picked + 1) % count;
+        } else if (id == "pvp.offer" && origin->takesCarried) {
+            v.result = "ここでは受け取れません";
         } else if (id == "pvp.offer") {
             const MerchantOffer& offer = merchant->offers[v.picked];
-            auto save = ReadSave(shop->savePath);
-            if (!save) {
-                v.result = SaveText(save.error());
-            } else if (const GiveResult given = GiveOffer(*rules, save->carried, offer); given.refused) {
-                v.result = merchant->noRoom.text;
-            } else {
-                save->carried = given.carried;
-                const auto written = WriteSave(shop->savePath, *save);
-                if (!written) LogSaveFailure("a merchant's offer", written.error());
-                v.result = written ? GivenText(*rules, offer, given) : SaveText(written.error());
-            }
+            const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
+            if (!given) LogSaveFailure("a merchant's offer", given.error());
+            v.result = OfferText(*rules, *merchant, offer, given);
         } else {
             continue;
         }
@@ -3261,7 +3268,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(ClientHud{});
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
         world.SetResource(InteractionPrompt{});
-        world.SetResource(MerchantShop{options.content->merchants, origin.savePath});
+        world.SetResource(MerchantShop{options.content->merchants});
         world.SetResource(MerchantVisit{});
         world.SetResource(ClientCharacters{});
         ClientSound sound;

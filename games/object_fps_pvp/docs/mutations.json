@@ -10836,12 +10836,12 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                v.result = merchant->noRoom.text;\n",
-   "replace": "                v.result = merchant->noRoom.text;\n                save->stash.push_back(StashedItem{rules->items[offer.items.front().definition].id, 0, 0});\n                (void)WriteSave(shop->savePath, *save);\n",
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    if (given.refused) return given;\n",
+   "replace": "    if (given.refused) {\n        save->stash.push_back(StashedItem{rules.items[offer.items.front().definition].id, 0, 0});\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: a single player*",
-   "expect": "mc-shop-solo"
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
   },
   {
    "id": "mc-give-left-over",
@@ -10862,12 +10862,12 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                v.result = merchant->noRoom.text;\n",
-   "replace": "                v.result = merchant->noRoom.text;\n                (void)WriteSave(shop->savePath, *save);\n",
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    if (given.refused) return given;\n",
+   "replace": "    if (given.refused) {\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: a single player*",
-   "expect": "mc-shop-solo"
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
   },
   {
    "id": "mc-give-unseen-stacks",
@@ -10889,8 +10889,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "        return PW::HeldEntry{static_cast<GYO::Kernel::EntityId>(at + 1), slotOf(item.slot), PW::Item{definition.value_or(unknown)},",
-   "replace": "        return PW::HeldEntry{static_cast<GYO::Kernel::EntityId>(at + 1), definition ? slotOf(item.slot) : 0U, PW::Item{definition.value_or(unknown)},",
+   "find": "                             .slot = slotOf(item.slot),",
+   "replace": "                             .slot = definition ? slotOf(item.slot) : 0U,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: what the save carries that the game does not know*",
    "expect": "mc-give-unknown"
@@ -10901,12 +10901,12 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            if (!save) {\n                v.result = SaveText(save.error());\n",
-   "replace": "            if (!save) {\n                (void)WriteSave(shop->savePath, PlayerSave{});\n                v.result = SaveText(save.error());\n",
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    if (!save) return Base::Err(std::move(save).error());\n    GiveResult given",
+   "replace": "    if (!save) {\n        (void)WriteSave(path, PlayerSave{});\n        return Base::Err(std::move(save).error());\n    }\n    GiveResult given",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: one the data does not have*",
-   "expect": "mc-save-unreadable"
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
   },
   {
    "id": "mc-give-once",
@@ -10979,12 +10979,12 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                save->carried = given.carried;\n",
-   "replace": "                save->carried = given.carried;\n                save->record = {};\n",
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    save->carried = given.carried;\n",
+   "replace": "    save->carried = given.carried;\n    save->record = {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: merchant: a single player*",
-   "expect": "mc-shop-solo"
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
   },
   {
    "id": "mc-talk-no-focus",
@@ -11071,11 +11071,50 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (controls.Read().escapePressed) BackToGame(controls.Get(), page.Get());\n    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n    for",
-   "replace": "    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n    for",
+   "find": "    if (controls.Read().escapePressed) {\n        BackToGame(controls.Get(), page.Get());\n        return {};\n    }\n    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
+   "replace": "    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-shop-solo"
+  },
+  {
+   "id": "mc-shop-offer-picked-ignored",
+   "what": "受け取る gives the first offer whichever is picked",
+   "guards": [
+    "merchant declaration 4.1, 10.2 (design review 1)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            const MerchantOffer& offer = merchant->offers[v.picked];",
+   "replace": "            const MerchantOffer& offer = merchant->offers[0];",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: ▲ and ▼ pick*",
+   "expect": "mc-shop-offers"
+  },
+  {
+   "id": "mc-talk-any-fixture",
+   "what": "E at any fixture in focus opens the talk",
+   "guards": [
+    "merchant declaration 4.1, 10.2 (design review 7)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};\n    visit.Get() = MerchantVisit",
+   "replace": "    if (found == nullptr) return {};\n    visit.Get() = MerchantVisit",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player*",
+   "expect": "mc-talk-solo"
+  },
+  {
+   "id": "mc-shop-carried-stage-given",
+   "what": "a merchant gives where the stage takes the carried items (the game end then overwrites them)",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2 (design review 4, pure Code Review 1)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        } else if (id == \"pvp.offer\" && origin->takesCarried) {\n            v.result = \"ここでは受け取れません\";\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: where the stage takes*",
+   "expect": "mc-shop-carried-stage"
   }
  ]
 }

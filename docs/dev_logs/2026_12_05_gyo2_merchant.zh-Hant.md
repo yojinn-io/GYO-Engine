@@ -37,12 +37,20 @@ Owner：「任務卡」商人（主會話開）。分支 `claude/gyo2-merchant`�
 
 ## 新的守衛
 
-- `tests/object_fps_pvp/client/MerchantTests.cpp`：`[mc-load-shipped]`、`[mc-load-errors]`、`[mc-scene-merchants]`、`[mc-give-empty]`、`[mc-give-repeat]`、`[mc-give-merge]`、`[mc-give-slot-kind]`、`[mc-give-no-room]`、`[mc-give-unknown]`。
-- ClientTests：`[mc-focus-prompt]`、`[mc-talk-solo]`、`[mc-shop-solo]`（單人安全屋）、`[mc-save-unreadable]`、`[mc-shop-unknown-merchant]`、`[mc-shop-multi]`（記憶體連線的 Match，標籤 `cpu`）。
-- 突變 20 條（`mc-`，`games/object_fps_pvp/docs/mutations.json`）。
+- `tests/object_fps_pvp/client/MerchantTests.cpp`：`[mc-load-shipped]`、`[mc-load-errors]`、`[mc-scene-merchants]`、`[mc-give-empty]`、`[mc-give-repeat]`、`[mc-give-merge]`、`[mc-give-slot-kind]`、`[mc-give-no-room]`、`[mc-give-unknown]`、`[mc-give-to-save]`（審查後）。
+- ClientTests：`[mc-focus-prompt]`、`[mc-talk-solo]`、`[mc-shop-solo]`（單人安全屋）、`[mc-save-unreadable]`、`[mc-shop-unknown-merchant]`、`[mc-shop-offers]`、`[mc-shop-carried-stage]`（後兩個審查後）、`[mc-shop-multi]`（記憶體連線的 Match，標籤 `cpu`）。
+- 突變 23 條（`mc-`，`games/object_fps_pvp/docs/mutations.json`；審查後加 3 條）。
+
+## 審查
+
+- 設計審查（Opus／high，給宣告、AGENTS 與 commit 範圍）：沒有 blocker；3 條 should（▲▼ 換選沒有測試、`[mc-shop-multi]` 比第 10.1 節弱、`[mc-load-errors]` 少幾種錯誤）與幾條 nit。
+- 純淨 Code Review（Fable／high，只給範圍）：沒有 blocker；重點是收「身上」的場地與商人的兩組寫入者、`ShopActions` 一個 System 做太多、重複的讀檔與常數。
+- 處理與沒採的，見宣告第 13 節第 8 點。收「身上」的場地不給，是卡片判斷、要使用者確認。
 
 ## 判定的結果
 
-- 本機 macOS x86_64（Apple clang，preset `test`）：完整建置，本專案的程式 0 個警告（另有 4 個 `ld: warning: ignoring duplicate libraries`，是第三方 dxc 的連結，和本批無關）；`ctest -L 'cpu|shader'` 293／293。gcc-14、MSVC 交給 L1。
-- 相關突變（D184）：26／26 killed。選法：新的 `mc-` 20 條、`find` 改過的 `pu-point-content-unchecked`，加上 `find` 落在改動行（前後 3 行）內的既有 5 條（`pvp-pause-*` 4 條、`pvp-splash-not-filled`）。第一次跑時 `mc-load-*` 6 條是 `wrong_failure`：測試有失敗，但 doctest 的 `CAPTURE` 把 `const char*` 的標籤印成 `1`，輸出裡沒有 `mc-load-errors`；標籤改成 `std::string` 後 6／6 killed（測試的判定不變，只改標籤的印法）。
+- 本機 macOS x86_64（Apple clang，preset `test`）：完整建置，本專案的程式 0 個警告（另有 4 個 `ld: warning: ignoring duplicate libraries`，是第三方 dxc 的連結，和本批無關）；`ctest -L 'cpu|shader'` 293／293（審查修正後再跑一次也是 293／293；之後只改了 `[mc-talk-solo]` 的倉庫箱一段，該案例單獨重跑通過）。gcc-14、MSVC 交給 L1。
+- 相關突變（D184）：29／29 killed（審查修正後的範圍）。選法：`mc-` 23 條、`find` 改過的 `pu-point-content-unchecked`，加上 `find` 落在本批改動行（前後 3 行）內的既有 5 條（`pvp-pause-*` 4 條、`pvp-splash-not-filled`）。經過：
+  - 第一次（20＋6 條）`mc-load-*` 6 條是 `wrong_failure`：測試有失敗，但 doctest 的 `CAPTURE` 把 `const char*` 的標籤印成 `1`，輸出裡沒有 `mc-load-errors`；標籤改成 `std::string` 後 killed（判定不變，只改標籤的印法）。
+  - 審查後 `mc-talk-any-fixture` 第一次存活：倉庫箱只有 0.8 m 高，平視時不在焦點裡，「看著倉庫箱按 E」其實沒有看著它；測試先要求焦點是倉庫箱（往下看 0.7 rad）後 killed。
 - L1：待跑（本記錄之後補）。

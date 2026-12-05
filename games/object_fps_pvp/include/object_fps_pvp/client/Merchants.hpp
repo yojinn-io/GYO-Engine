@@ -15,6 +15,7 @@
 // A line's id is the dialogue's (ink's line:<id> tag): a script that later says the line keeps it. An offered item is
 // written as a pickup point's content (world::ReadItemContent): one instance each, its state checked by PlanInstance.
 
+#include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
@@ -99,5 +100,11 @@ struct GiveResult final {
 // character's) and takes no stack; one whose slot the character does not have takes none. The list's entries stay as
 // they are but for the stacks added to.
 [[nodiscard]] GiveResult GiveOffer(const world::GameRules& rules, std::span<const world::CarriedItem> carried, const MerchantOffer& offer);
+
+// The offer given to the save at path: the save read, its carried list given the offer (GiveOffer) and the save written
+// once when it was given, the rest of it as it was. Refused: the file is not written. A save that does not read is
+// not written (its failure); a write that fails, its failure.
+[[nodiscard]] GYO::Engine::Base::Result<GiveResult, SaveFailure> GiveOfferToSave(const std::string& path, const world::GameRules& rules,
+                                                                                const MerchantOffer& offer);
 
 } // namespace object_fps_pvp::client

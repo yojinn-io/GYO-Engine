@@ -6,6 +6,7 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/client/Merchants.hpp"
+#include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -111,6 +112,14 @@ TEST_CASE("client: merchants: the shipped merchant reads: one offer of three ite
 TEST_CASE("client: merchants: a file that may not be read is not, its error naming the file and where in it") {
     MerchantFolder folder;
     SUBCASE("no list") { folder.Load("merchants.json"); }
+    SUBCASE("a merchant file the list names is not there") {
+        folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json"]})");
+        folder.Load("a/merchant.json");
+    }
+    SUBCASE("the list of another version") {
+        folder.Write("merchants.json", R"({"version": 2, "merchants": ["a/merchant.json"]})");
+        folder.Load("version");
+    }
     SUBCASE("the list names no merchant") {
         folder.Write("merchants.json", R"({"version": 1, "merchants": []})");
         folder.Load("merchants.json");
@@ -155,6 +164,20 @@ TEST_CASE("client: merchants: a file that may not be read is not, its error nami
                            R"([{"id": "kit", "name": "Kit", "items": []}])"),
               "offers[0].items is empty", "[mc-load-errors] an offer of nothing");
         fails(MerchantText(""), "id", "[mc-load-errors] an empty id");
+        fails(MerchantText(std::string(PW::kMaxMerchantIdBytes + 1, 'm')), "id is not 1 to", "[mc-load-errors] an id too long for a scene to name");
+        fails("{ not json", "a/merchant.json", "[mc-load-errors] not JSON");
+        fails(R"({"version": 2, "id": "a", "name": "A", "greeting": {"line": "a.g", "text": "g"}, "no_room": {"line": "a.n", "text": "n"},)"
+              R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]}]})",
+              "version", "[mc-load-errors] another version");
+        fails(R"({"version": 1, "id": "a", "name": "A", "greeting": {"line": "a.g", "text": "g"},)"
+              R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]}]})",
+              "no_room", "[mc-load-errors] no no_room");
+        fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})", R"({"id": "kit"})"),
+              "offers is not an array", "[mc-load-errors] offers not a list");
+        fails(MerchantText("outfitter", R"("hello")"), "greeting", "[mc-load-errors] a greeting that is not an object");
+        fails(MerchantText("outfitter", R"({"line": "a.greeting", "text": "hello"})", R"({"line": "a.no_room", "text": "no room"})",
+                           R"([{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": "twelve"}]}])"),
+              "offers[0].items[0].rounds", "[mc-load-errors] rounds that are not a number, named where");
     }
     SUBCASE("two merchants of one id") {
         folder.Write("merchants.json", R"({"version": 1, "merchants": ["a/merchant.json", "b/merchant.json"]})");
@@ -309,4 +332,67 @@ TEST_CASE("client: merchants: what the save carries that the game does not know 
     const std::vector<PW::CarriedItem> expected{carried[0], carried[1], Carried("nailer_v2", "primary", 12), Carried("nail_ammo", "pocket_2", 0, 60),
                                                 Carried("nail_ammo", "pocket_3", 0, 60)};
     CHECK_MESSAGE(given.carried == expected, "[mc-give-unknown]");
+}
+
+// The save a merchant writes (GiveOfferToSave): only its carried list changes, once, when the offer is given; an offer
+// that does not fit and a save that does not read leave the file as it was.
+namespace {
+
+struct SaveFolder final {
+    std::filesystem::path root;
+    SaveFolder() {
+        std::random_device random;
+        root = std::filesystem::temp_directory_path() / ("gyo_pvp_merchant_save_" + std::to_string(random()) + "_" + std::to_string(random()));
+        std::filesystem::create_directories(root);
+    }
+    ~SaveFolder() {
+        std::error_code ignored;
+        std::filesystem::remove_all(root, ignored);
+    }
+    SaveFolder(const SaveFolder&) = delete;
+    SaveFolder& operator=(const SaveFolder&) = delete;
+    [[nodiscard]] std::string Path() const { return PC::SavePath(root.string()); }
+    [[nodiscard]] std::string Bytes() const {
+        std::ifstream in(Path(), std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    void Put(const std::string& bytes) const {
+        std::ofstream out(Path(), std::ios::binary);
+        out << bytes;
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: merchants: an offer given to the save changes its carried list only; what does not fit, or a save that does not read, is not written") {
+    const PC::MerchantContent merchants = ShippedMerchantContent();
+    const PW::GameRules rules = ShippedRules();
+    const PC::MerchantOffer& kit = NailerKit(merchants);
+    SaveFolder folder;
+    PC::PlayerSave start;
+    start.stash = {{"nail_ammo", 0, 5}};
+    start.record = {3, 2};
+    REQUIRE(PC::WriteSave(folder.Path(), start).has_value());
+
+    const auto first = PC::GiveOfferToSave(folder.Path(), rules, kit);
+    REQUIRE_MESSAGE(first.has_value(), "[mc-give-to-save]");
+    REQUIRE_MESSAGE(!first->refused, "[mc-give-to-save]");
+    auto read = PC::ReadSave(folder.Path());
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE(read->carried == first->carried, "[mc-give-to-save] the carried list given");
+    PC::PlayerSave rest = *read;
+    rest.carried.clear();
+    CHECK_MESSAGE(rest == start, "[mc-give-to-save] the stash, the record and the entry as they were");
+
+    // Laid out otherwise than WriteSave lays it out: written again, it would change.
+    const std::string relaid = folder.Bytes() + "\n  \n";
+    folder.Put(relaid);
+    const auto second = PC::GiveOfferToSave(folder.Path(), rules, kit);
+    REQUIRE_MESSAGE(second.has_value(), "[mc-give-to-save]");
+    CHECK_MESSAGE(second->refused.has_value(), "[mc-give-to-save] primary taken: not given");
+    CHECK_MESSAGE(folder.Bytes() == relaid, "[mc-give-to-save] what does not fit is not written");
+
+    folder.Put("{ not a save");
+    CHECK_FALSE_MESSAGE(PC::GiveOfferToSave(folder.Path(), rules, kit).has_value(), "[mc-give-to-save] a save that does not read");
+    CHECK_MESSAGE(folder.Bytes() == "{ not a save", "[mc-give-to-save] a save that does not read is not written");
 }

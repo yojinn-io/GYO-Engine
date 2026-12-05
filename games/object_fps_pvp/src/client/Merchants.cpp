@@ -2,9 +2,10 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
+#include "world/ContentText.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
-#include "engine/io/helpers/ReadAllText.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -18,12 +19,10 @@ namespace PW = object_fps_pvp::world;
 
 namespace {
 
-// An id of the merchants' data: 1 to kMaxContentIdBytes bytes.
-std::string ReadId(const Json::ObjectView& object, const std::string_view key, const std::string& what) {
+// An id of the merchants' data: 1 to limit bytes (a merchant's: as a scene's merchant names it, world::kMaxMerchantIdBytes).
+std::string ReadId(const Json::ObjectView& object, const std::string_view key, const std::string& what, const std::size_t limit) {
     std::string id = data::String(data::Member(object, key), what);
-    if (id.empty() || id.size() > sim::kMaxContentIdBytes) {
-        throw std::runtime_error(what + " is not 1 to " + std::to_string(sim::kMaxContentIdBytes) + " bytes");
-    }
+    if (id.empty() || id.size() > limit) throw std::runtime_error(what + " is not 1 to " + std::to_string(limit) + " bytes");
     return id;
 }
 
@@ -45,7 +44,7 @@ MerchantOffer ReadOffer(const Json::Value& value, const PW::ItemTables& tables, 
     const auto object = data::AsObject(value, at);
     data::OnlyMembers(object, {"id", "name", "items"}, at);
     MerchantOffer offer;
-    offer.id = ReadId(object, "id", at + ".id");
+    offer.id = ReadId(object, "id", at + ".id", sim::kMaxContentIdBytes);
     offer.name = ReadWords(object, "name", at + ".name");
     const auto items = data::Member(object, "items").AsArray();
     if (!items) throw std::runtime_error(at + ".items is not an array");
@@ -55,20 +54,6 @@ MerchantOffer ReadOffer(const Json::Value& value, const PW::ItemTables& tables, 
     }
     if (offer.items.empty()) throw std::runtime_error(at + ".items is empty");
     return offer;
-}
-
-std::optional<std::string> ReadFile(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error) {
-    auto uri = GYO::Engine::IO::FS::NativeFileUri(path);
-    if (!uri) {
-        error = path + ": " + Base::Describe(uri.error());
-        return std::nullopt;
-    }
-    auto text = GYO::Engine::IO::Helpers::ReadAllTextUtf8(fs, *uri);
-    if (!text) {
-        error = path + ": " + Base::Describe(text.error());
-        return std::nullopt;
-    }
-    return std::move(*text);
 }
 
 } // namespace
@@ -86,7 +71,7 @@ std::optional<Merchant> ParseMerchant(const std::string_view text, const PW::Ite
         data::OnlyMembers(json, {"version", "id", "name", "greeting", "no_room", "offers"}, "the merchant");
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
         Merchant merchant;
-        merchant.id = ReadId(json, "id", "id");
+        merchant.id = ReadId(json, "id", "id", PW::kMaxMerchantIdBytes);
         merchant.name = ReadWords(json, "name", "name");
         merchant.greeting = ReadLine(json, "greeting");
         merchant.noRoom = ReadLine(json, "no_room");
@@ -111,7 +96,7 @@ std::optional<MerchantContent> LoadMerchants(const std::string& root, const PW::
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
     const std::string folder = root + "/merchants/";
-    auto listText = ReadFile(fs, folder + "merchants.json", error);
+    auto listText = PW::ReadContentText(fs, folder + "merchants.json", error);
     if (!listText) return std::nullopt;
     std::vector<std::string> list;
     try {
@@ -130,7 +115,7 @@ std::optional<MerchantContent> LoadMerchants(const std::string& root, const PW::
     MerchantContent content;
     for (const std::string& name : list) {
         const std::string path = folder + name;
-        auto text = ReadFile(fs, path, error);
+        auto text = PW::ReadContentText(fs, path, error);
         if (!text) return std::nullopt;
         auto merchant = ParseMerchant(*text, tables, error);
         if (!merchant) {
@@ -160,8 +145,10 @@ GiveResult GiveOffer(const PW::GameRules& rules, const std::span<const PW::Carri
         const PW::CarriedItem& item = result.carried[at];
         const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
         const bool stacks = definition && rules.items[*definition].stack.has_value();
-        return PW::HeldEntry{static_cast<GYO::Kernel::EntityId>(at + 1), slotOf(item.slot), PW::Item{definition.value_or(unknown)},
-                             stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt};
+        return PW::HeldEntry{.id = static_cast<GYO::Kernel::EntityId>(at + 1),
+                             .slot = slotOf(item.slot),
+                             .item = PW::Item{definition.value_or(unknown)},
+                             .count = stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt};
     };
     std::vector<PW::HeldEntry> held;
     for (std::size_t at = 0; at < result.carried.size(); ++at) held.push_back(entryOf(at));
@@ -190,6 +177,17 @@ GiveResult GiveOffer(const PW::GameRules& rules, const std::span<const PW::Carri
         result.given.push_back(std::move(given));
     }
     return result;
+}
+
+Base::Result<GiveResult, SaveFailure> GiveOfferToSave(const std::string& path, const PW::GameRules& rules, const MerchantOffer& offer) {
+    auto save = ReadSave(path);
+    if (!save) return Base::Err(std::move(save).error());
+    GiveResult given = GiveOffer(rules, save->carried, offer);
+    if (given.refused) return given;
+    save->carried = given.carried;
+    auto written = WriteSave(path, *save);
+    if (!written) return Base::Err(std::move(written).error());
+    return given;
 }
 
 } // namespace object_fps_pvp::client

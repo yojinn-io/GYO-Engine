@@ -533,7 +533,15 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 4. **物品的讀法**：交易的每件和擺放點的 `content` 同形，把 `ReadPickupPoint` 裡讀 `content` 的那段抽成 `world::ReadItemContent`（`world/Pickups.hpp`），兩邊共用；擺放點的錯誤訊息不變。突變 `pu-point-content-unchecked` 的 `find` 跟著改字面（意思不變）。`PlanPickup`、`PlanInstance`、`FindInteraction` 的行為沒有改。
 5. **頁面**：gyo2 的 `GamePage` 已有 `Leaving`，本批加在後面：`{ Loading, Playing, Paused, Leaving, Talk, Shop }`。
 6. **測試的放法**：`[mc-give-*]` 是 `GiveOffer` 的純函式測試（`tests/object_fps_pvp/client/MerchantTests.cpp`）。存檔那一層（倉庫、戰績、`entry` 不變；放不下時位元組不變；讀不了的存檔不寫）在 ClientTests 的 `[mc-shop-solo]`、`[mc-save-unreadable]` 驗：放不下的檢查先把存檔改成 `WriteSave` 以外的排版，重寫就會變。`[mc-shop-multi]` 用記憶體連線（標籤 `cpu`，L1 跑）；Setup 的另一個 Client 沒有存檔目錄，「另一個 Client 的存檔不變」改驗「Match 上自己的玩家身上不變」。
-7. **突變**：20 條（第 10.2 節的表逐條一條；「給東西時改了 `record`」由 `[mc-shop-solo]` 殺，不是 `[mc-give-empty]`：`GiveOffer` 不碰存檔的其他部分）。
+7. **突變**：第 10.2 節的表逐條一條（20 條），審查後加 3 條（下面第 8 點），共 23 條。「給東西時改了 `record`」由存檔那一層的測試殺，不是 `[mc-give-empty]`：`GiveOffer` 不碰存檔的其他部分。
+8. **審查之後（設計審查 Opus／high、純淨 Code Review Fable／high；兩份都沒有 blocker）**：
+   - **卡片判斷（要使用者確認）**：場地收「身上」（`GameOrigin::takesCarried`，例 `field`）時，這局結束會用整局的結果覆寫存檔的「身上」，商人在那裡給的東西會無聲消失（兩份審查都指出）。改成：那種場地的交易頁「受け取る」不給、結果行寫「ここでは受け取れません」、不寫存檔。現在出貨的商人只在安全屋（不收「身上」），行為不變；正式地圖裡的交易照 RC-MC2 經 Match。測試 `[mc-shop-carried-stage]`、突變 `mc-shop-carried-stage-given`。
+   - 交易的那一段抽成 `GiveOfferToSave`（`client/Merchants.hpp`：讀存檔 → `GiveOffer` → 給了才寫一次），交易頁只把結果轉成字；存檔那一層的不寫、只改「身上」由純函式測試 `[mc-give-to-save]` 直接驗。`RewriteSave` 的註解「每次寫存檔都走它」改成寫明商人的例外。
+   - Esc 和按鈕同一幀到時，Esc 優先（`TalkActions`、`ShopActions` 處理 Esc 後就返回）；`Resume` 和商人頁共用 `BackToGame`。
+   - 商人的 `id` 上限改用 scene 那一端的 `world::kMaxMerchantIdBytes`（同一個值的兩端用同一個常數）；讀檔改用既有的 `world::ReadContentText`。
+   - `ReadItemContent` 的 `rounds`／`count` 型別錯時，訊息帶位置（`offers[0].items[0].rounds`；擺放點的訊息從 `rounds …` 變成 `content.rounds …`，既有測試只比子字串、不受影響）。
+   - 測試加強：兩個交易時 ▲▼ 換選、拿的是選中的那個（`[mc-shop-offers]`、突變 `mc-shop-offer-picked-ignored`）；看著倉庫箱按 E 不開交流頁（`[mc-talk-solo]`、突變 `mc-talk-any-fixture`）；多人時 Match 的 `Departures` 與出發口的 `DeployState` 不變（`[mc-shop-multi]`）；`[mc-load-errors]` 補清單裡的檔不在、不是 JSON、別的版本、缺 `no_room`、`offers` 不是陣列、`greeting` 不是物件、`id` 過長、`rounds` 型別錯；邊界的情境各自一個測試案例（讀不了的存檔、資料裡沒有的商人、兩個交易、收「身上」的場地）。
+   - **沒採的（列給之後）**：`PlanPickup` 的輸入改成不借用 `EntityId`（第 9.1 節：本批不改 `PlanPickup`）；`PickupContent` 改名並搬到物品那一邊；`ClientWorld.cpp`、`ClientTests.cpp` 過大、商人頁拆成自己的檔（要把 overlay 的共用函式移出匿名 namespace，屬於另一次整理）；`RewriteSave` 的回呼能表示「不寫」；資料裡沒有的商人照第 4.1 節照開交流頁（已核准的設計）；台詞的 line id 與交易的 `id` 現在沒有讀者（第 4.2 節：line id 是對話的、交易 `id` 是資料的鍵）；畫面文字與後備文字寫在程式裡、結果行顯示物品 `id`（既有的寫法）；機制測試用出貨資料（第 10.1 節照出貨的商人寫）。
 
 ---
 

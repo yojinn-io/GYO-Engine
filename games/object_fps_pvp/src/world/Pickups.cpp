@@ -98,7 +98,7 @@ PickupContent ReadItemContent(const Json::ObjectView& what, const ItemTables& ta
     content.definition = *definition;
     const auto whole = [&](const char* key) -> std::uint32_t {
         if (!data::HasMember(what, key)) return 0;
-        const std::uint64_t value = data::Unsigned(data::Member(what, key), key);
+        const std::uint64_t value = data::Unsigned(data::Member(what, key), at + "." + key);
         if (value > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(at + "." + key + " is too large");
         return static_cast<std::uint32_t>(value);
     };
