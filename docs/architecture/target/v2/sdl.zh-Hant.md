@@ -65,6 +65,7 @@ plugins/<名>/
 | 補丁 | 缺陷 | 移除條件 |
 |---|---|---|
 | `gyo-cocoa-ime-composing-keydown` | macOS：組字中，輸入法處理一個鍵卻沒改組字時，SDL 照樣送出按下（日文輸入法的第一個 Return 只確定候選字），程式中途收到 Return。補丁讓組字中按下的鍵不送給程式，除非輸入法把它當命令轉出（`doCommandBySelector:`），同 winit。由來：master `f775acb2`（`v8-tool-ui-editor-ime-enter`） | SDL 上游修好；或升版後補丁上不去（先在新版重現缺陷，再移植補丁） |
+| `gyo-cocoa-fullscreen-fail-state` | macOS：進入全螢幕空間被拒時（例如同時有兩個程式要進全螢幕），SDL 沒有清掉「轉換中」的狀態，之後視窗大小的改變都不送 `PIXEL_SIZE_CHANGED`。畫面被拉伸到視窗實際的大小，UI 的命中版面卻停在舊的大小，點擊座標偏移。補丁在 `windowDidFailToEnterFullScreen` 清掉轉換狀態。由來：上游 `1a9801a16`（release-3.4.14 起），GYO2 `v8-arch-gyo2-sdl-fullscreen-fail`（dev_log `2026_12_05_gyo2_client_cursor_ui`） | 升到 3.4.14 以上（上游已含，補丁拿掉） |
 
 ### 升版
 
@@ -128,7 +129,7 @@ plugins/<名>/
 **`Configure` 做的事**（照這個順序）：
 
 1. **混音器**：產品給了 `AudioOutputMixer`（`ProductDescription::options`，一個 `shared_ptr<Mixer>`）就播產品的、不建；否則照 `AudioOutputOptions::mixer` 建一個，`Create<Mixer>` 放進 Product 的共用處，其他單位與 World 的 build 用 `Find<Mixer>()` 找（總宣告第 7 節的 (i)，(ii) 當覆寫）。設定超出混音器的限界是啟動錯誤 `SA-E1`（產品寫錯設定，不是機器的狀況）。
-2. **音效 loader**：共用處有 asset 的 `AssetLoaderRegistry`（產品帶 `world_asset`）時登記 `WavLoader`（audio 頁第 1 節「SDL 那一批有建混音器的登記單位時，改由它登記」，使用者 2026-11-23 核准）。同一個 loader 再登記不變，所以產品自己也登記無妨；被拒是啟動錯誤 `SA-E2`。沒有 asset 的產品不登記、不報錯。
+2. **音效 loader**：共用處有 asset 的 `AssetLoaderRegistry`（產品帶 `world_asset`）時登記 `WavLoader`（audio 頁第 1 節「SDL 那一批有建混音器的登記單位時，改由它登記」，使用者 2026-11-23 核准）。同一個 loader 再登記不變，所以產品自己也登記無妨。**被拒不是啟動錯誤**（2026-12-04 起，`v8-arch-gyo2-sound-required`，取代原本的 `SA-E2`）：例如作者先登記了自己的 `("sound", "wav")` loader，那個格式的聲音由作者的 loader 讀，`AudioOutput::LoaderFailure()` 說為什麼沒登記上（`LoaderRegistrationFailure`，碼與訊息），Product 照常起來；要不要提示、要不要結束由作者讀了決定。Bevy 重複登記 loader 也只警告（`bevy_asset/src/server/loaders.rs:64-67`）。沒有 asset 的產品不登記、不報錯，`LoaderFailure()` 是 null。
 3. **裝置**：開預設的播放裝置（`AudioOutputOptions::deviceSampleFrames` 是給 SDL 的 block 大小提示，0＝平台的預設），把 `AudioOutput` 放進共用處。**開不了不是啟動錯誤**：`AudioOutput::Failure()` 說為什麼（`AudioOutputFailure`，N25 的 E2：這個輸出沒做成，其他都健康；碼 `SubsystemUnavailable`、`DeviceUnavailable`、`DeviceNotStarted`，detail 是 SDL 的訊息），產品照跑、提交口照收（計數、不出聲）。「告訴外面發生了什麼、不替外面決定」：要不要提示玩家、要不要結束，是作者讀了決定。Bevy 同形：開不了裝置只警告、`AudioOutput.stream` 是 `None`，遊戲照跑（`bevy_audio/src/audio_output.rs:16-31`）。
 4. **停**：`OnDestroy` 停裝置。O-15：回呼在所有 World 之後、共用處之前跑，所以裝置先停，`sdl_audio` 建的混音器（共用處）與產品給的混音器（選項，活到共用處之後）都比最後一次回呼活得久（audio DI 7）。
 

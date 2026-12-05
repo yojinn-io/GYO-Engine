@@ -121,6 +121,20 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
 - 檢證後改 `SwitchTests`：那一案 1／1 通過；`pvp-ws-select-two-slots`、`pvp-ws-digest-switch` 2／2 被殺。
 - 完整的突變重跑照 D184 在 PR 線合併前背景跑。
 
+## merge `gyo2`（2026-12-05，主會話轉使用者「叫各卡 merge gyo2 解衝突」）
+
+- 先處理 #413（`claude/gyo2-inventory-i4-545dab`，只有 docs）：merge `origin/gyo2`（`5c79da6cc`），merge commit `821b92a4a`。衝突只在 `inventory-integration-declaration.zh-Hant.md` 的 S4～S9 列：`gyo2` 加的是揮拳批（#397）的字（S5 的 `default_weapon`、S6 的「0＝持有者角色的預設武器」、`FinalWeaponRules` 的註），本線加的是 I4 的字，兩邊都留。
+- 再把 #413 merge 進本線（連帶 `gyo2`）。衝突五檔，都是機械性的：
+  - `Carried.cpp`：`gyo2`（#439 摘要排除）拿掉空的 `HashValue(CarriedAtEntry)`、改用 `kInSummary`；本線加 `CarriedCount`。兩邊都留。`PlanCarried` 的 `ActiveItem`：`gyo2`（揮拳批 K3′）改成 `ActiveItem::Holding(...)`，本線改成只看角色自己的格（`held`），合成 `ActiveItem::Holding(FirstWeaponSlot(rules, held))`。
+  - `Save.cpp`：`gyo2`（T，#431）拿掉 `writeBack`（結算一律寫回帶出的清單）。本線的 `split.kept` 只用在「不寫回」那一支，跟著拿掉；沒收到收據時被拒件照前序編號進倉庫不變。
+  - `RuleLayerTests.cpp`：註解兩邊都留。
+  - `mutations.json`：照突變的 id 三方合併（base、本線、`gyo2`）。`gyo2` 刪掉的 16 條（`writeBack` 與 `result` 相關，含本線改過 find 的 `sv-settle-no-write-back-restores-refused`、`sv-settle-no-write-back-empty`）照刪；兩邊都改的 `pvp-active-fixed-first` 合成新的 find；`gyo2` 新加的 `pvp-k3-entry-not-holding` 的 find 改指合併後的那一行。共 820 條，每條 find 唯一。
+  - 物品統合宣告：同上（揮拳批的字和本線的修訂 16 都留）。
+- 合併後編譯不過的一處：`SaveTests` 的被拒件案例呼叫了舊的 `SettleMultiGame(…, writeBack, …)`、`SettleSoloGame(…, writeBack, …)`。改成 T 之後的形：沒收到收據的結算，被拒的內容照前序編號進倉庫、「身上」是帶出的那棵樹（`[pvp-i4d-refused-index-flat] the settlement`）。原本測的「不寫回時身上＝進場的樹減被拒的內容」那個形態 T 已經拿掉，這不是放寬本批的判定。
+- 合併後的測試（本機 macOS x86_64；機器負載高，ctest 的 300 秒逾時擋下 world 與 client.4，改成直接跑執行檔）：world 226／226、client 109／109、logic 148／148（2 案 skipped）。
+- 合併碰到的突變：`pvp-active-fixed-first`、`pvp-k3-entry-not-holding`、`pvp-i4d-plan-active-nested`、`pvp-i4d-refused-index-flat`、`sv-settle-stashes-entered`、`sv-receipt-refused-not-stashed`，6／6 被殺。
+- 停止條件 4（宣告第 8.1 節）：`gyo2` 這段沒有商人或安全屋 S4 的「身上」改動（#441 只有倉庫箱的 fixture），不觸發。
+
 ## L1
 
 - dispatch run `47386441583`（head `c317f0a99`）：檢證後的修正推上去時被取消（同一個 concurrency group）。

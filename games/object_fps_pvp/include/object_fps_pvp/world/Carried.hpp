@@ -56,10 +56,10 @@ struct CarriedRefusal final {
 // The lists by user (a Resource; empty: every player enters with nothing; a list is taken out when its user's player
 // is made from it), and the entries refused so far (appended then). Not decision data: the items it makes are.
 struct CarriedAtEntry final {
+    static constexpr bool kInSummary = false;
     std::map<std::uint64_t, std::vector<CarriedItem>> byUser;
     std::vector<CarriedRefusal> refused;
 };
-void HashValue(K::Hasher&, const CarriedAtEntry&);
 
 // One item a list makes: its Item, its holder (parent: the place in the plan of the container it goes in, before it;
 // nullopt: the player), its slot (in its holder's list), whether it is a weapon (WeaponTiming), its Magazine (a weapon

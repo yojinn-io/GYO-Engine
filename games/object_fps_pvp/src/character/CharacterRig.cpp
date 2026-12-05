@@ -268,7 +268,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         const std::string characterText = ReadText(fs, dir + "character.json");
         const auto characterDocument = data::ParseDocument(characterText);
         const auto character = data::AsObject(characterDocument.Root(), "character.json");
-        if (data::Integer(data::Member(character, "version"), "version") != 4) throw std::runtime_error("character.json: unsupported version");
+        if (data::Integer(data::Member(character, "version"), "version") != 5) throw std::runtime_error("character.json: unsupported version");
         auto bodySize = sim::ParseBodySize(characterText, error);
         if (!bodySize) throw std::runtime_error("character.json: " + error);
         rig.bodySize = *bodySize;
@@ -277,6 +277,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         rig.movementAbility = *movementAbility;
         rig.equipmentSlots = sim::ReadEquipmentSlots(data::Member(character, "equipment_slots"), "character.json: equipment_slots");
         rig.stats = ReadHealth(data::AsObject(data::Member(character, "health"), "character.json: health"));
+        rig.defaultWeapon = data::ContentPath(data::Member(character, "default_weapon"), "character.json: default_weapon");
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
         auto body = std::make_shared<Model::ModelData>(LoadFbx(fs, root, catalog, rig.bodyAssetId));
         const auto binding = data::AsObject(data::Member(character, "animation_binding"), "animation_binding");

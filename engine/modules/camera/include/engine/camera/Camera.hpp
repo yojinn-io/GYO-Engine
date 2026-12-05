@@ -113,11 +113,17 @@ using Projection = std::variant<PerspectiveProjection, OrthographicProjection>;
 
 // Markers: their initial values give Camera and the Projection of a 2D (orthographic, Default2d) or a 3D
 // (perspective) camera. Put one of them, not both.
-struct Camera2d final {};
-struct Camera3d final {};
+struct Camera2d final {
+    static constexpr bool kInSummary = false;
+};
+struct Camera3d final {
+    static constexpr bool kInSummary = false;
+};
 
 // Derived, written only by the camera Module (CM-3).
 struct ComputedCamera final {
+    // Not in the World summary: derived (CM-3, CM-7).
+    static constexpr bool kInSummary = false;
     // The target size is known and the viewport size is not zero.
     bool valid = false;
     Math::Vec2i targetPhysicalSize{};
@@ -134,6 +140,7 @@ struct ComputedCamera final {
 // render pipelines' passes take clipFromWorld, the 3D pipeline's distances viewFromWorld. ComputedCamera stays the
 // projection and the target alone (as Bevy's Camera::computed).
 struct CameraView final {
+    static constexpr bool kInSummary = false;
     // The camera is valid (ComputedCamera::valid) and its view point has an inverse.
     bool valid = false;
     Math::Matrix4 viewFromWorld{};
@@ -156,6 +163,9 @@ struct TargetSize final {
 // projections and nothing else (CM-5). Written by authors, tests and, later, the glue batch W decides on.
 class CameraTargetSizes final {
 public:
+    // Not in the World summary: a copy of the window's size, which differs between machines; not state two runs must
+    // agree on (as net's Peer and AssetView; CM-5).
+    static constexpr bool kInSummary = false;
     void Set(CameraTarget target, TargetSize size);
     void Remove(CameraTarget target);
     [[nodiscard]] const TargetSize* Find(CameraTarget target) const;
@@ -253,13 +263,5 @@ inline void HashValue(Kernel::Hasher& h, const Letterbox& v) {
     Kernel::HashValue(h, v.width);
     Kernel::HashValue(h, v.height);
 }
-inline void HashValue(Kernel::Hasher&, const Camera2d&) {}
-inline void HashValue(Kernel::Hasher&, const Camera3d&) {}
-// Hashes nothing: derived (CM-3, CM-7).
-inline void HashValue(Kernel::Hasher&, const ComputedCamera&) {}
-inline void HashValue(Kernel::Hasher&, const CameraView&) {}
-// Hashes nothing: a copy of the window's size, which differs between machines; not state two runs must agree on
-// (as net's Peer and AssetView; CM-5).
-inline void HashValue(Kernel::Hasher&, const CameraTargetSizes&) {}
 
 } // namespace GYO::Engine::Camera

@@ -413,14 +413,14 @@ TEST_CASE("sdl_window: a key pushed before a frame is in input's state that fram
     Push(Key(SDL_GetWindowID(WindowOf(*p)), SDL_SCANCODE_W, true));
     Frame(*p);
     CHECK_MESSAGE(Res<I::ButtonInput<I::KeyCode>>(*p).JustPressed(I::KeyCode::W),
-                  "[sw-order-same-frame] the press is in the state of the same frame (before kInputSet)");
+                  "[sw-order-same-frame] the press is in the state of the same frame (before InputSet)");
     SDL_Event resized = WindowEvent(SDL_GetWindowID(WindowOf(*p)), SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED);
     resized.window.data1 = 640;
     resized.window.data2 = 480;
     Push(resized);
     Frame(*p);
     CHECK_MESSAGE((Res<W::WindowState>(*p).physicalSize == GYO::Engine::Math::Vec2i{640, 480}),
-                  "[sw-order-window-same-frame] the size is in window's state the same frame (before kWindowSet)");
+                  "[sw-order-window-same-frame] the size is in window's state the same frame (before WindowSet)");
 }
 
 TEST_CASE("sdl_window: dropped events reach input, which releases what was held") {

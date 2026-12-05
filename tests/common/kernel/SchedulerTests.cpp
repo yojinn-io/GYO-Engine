@@ -6,8 +6,10 @@
 #include "RegistryFingerprint.hpp"
 
 #include <array>
+#include <concepts>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -45,7 +47,7 @@ SystemResult ReadPos(Query<Read<TestPos>>) { return Ok(); }
 SystemResult SpawnPos(Spawn<Bundle<TestPos>>) { return Ok(); }
 SystemResult ExtractPos(Extract<Read<TestPos>>) { return Ok(); }
 
-std::vector<Mount> Sim(std::vector<std::string> before = {}, std::vector<std::string> after = {}) {
+std::vector<Mount> Sim(std::vector<OrderTarget> before = {}, std::vector<OrderTarget> after = {}) {
     return {At("FixedUpdate", "Simulate", std::move(before), std::move(after))};
 }
 
@@ -68,9 +70,9 @@ void MixedRegistry(Registrar& r) {
     SharedData(r);
     r.Schedule(UpdateSchedule());
     r.Schedule(FixedSchedule());
-    r.AddSystem<&WriteA>(Sys("StepA", Sim({"StepB"})));
+    r.AddSystem<&WriteA>(Sys("StepA", Sim({OrderName<"StepB">{}})));
     r.AddSystem<&FilterA>(Sys("StepB", Sim()));
-    r.AddSystem<&ReadAB>(Sys("CheckAB", Sim({}, {"StepB"})));
+    r.AddSystem<&ReadAB>(Sys("CheckAB", Sim({}, {OrderName<"StepB">{}})));
     r.AddSystem<&ReadA>(Sys("ShowA", {At("FixedUpdate", "Present")}));
     r.AddSystem<&WriteMarker>(Sys("MarkLate", {At("Update", "First")}));
     r.AddSystem<&ReadMarker>(Sys("ShowMark", {At("Update", "First")}));
@@ -93,9 +95,9 @@ void DeferredRegistry(Registrar& r) {
     ScheduleOptions fixed = FixedSchedule();
     fixed.syncPoints = {{"AfterInsert", "Simulate"}};
     r.Schedule(fixed);
-    r.AddSystem<&InsertA>(Sys("InsertA", Sim({"AfterInsert", "InsertA2"})));
-    r.AddSystem<&InsertA2>(Sys("InsertA2", Sim({"AfterInsert"})));
-    r.AddSystem<&ReadA>(Sys("SeeInserted", Sim({}, {"AfterInsert"})));
+    r.AddSystem<&InsertA>(Sys("InsertA", Sim({OrderName<"AfterInsert">{}, OrderName<"InsertA2">{}})));
+    r.AddSystem<&InsertA2>(Sys("InsertA2", Sim({OrderName<"AfterInsert">{}})));
+    r.AddSystem<&ReadA>(Sys("SeeInserted", Sim({}, {OrderName<"AfterInsert">{}})));
     r.AddSystem<&SpawnPos>(Sys("SpawnPos", {At("FixedUpdate", "Present")}));
 }
 
@@ -105,7 +107,7 @@ void EventRegistry(Registrar& r) {
     SharedData(r);
     r.Schedule(UpdateSchedule());
     r.Schedule(FixedSchedule());
-    r.AddSystem<&SendEvent>(Sys("SendFirst", Sim({"SendSecond"})));
+    r.AddSystem<&SendEvent>(Sys("SendFirst", Sim({OrderName<"SendSecond">{}})));
     r.AddSystem<&SendEvent2>(Sys("SendSecond", Sim()));
     const auto reader = [](MessageReader<TestEvent>) -> SystemResult { return {}; };
     r.AddSystem<decltype(reader)>(Sys("ReadEvents", {At("FixedUpdate", "Present")}));
@@ -122,14 +124,16 @@ struct Golden {
 // registries; the same on every L1 platform (declaration judgement 4). The
 // fingerprints are the kernel tests' own (RegistryFingerprint.hpp); the values
 // were re-taken when they left the kernel (v8-arch-gyo2-registry-fingerprint):
-// the judgement is unchanged.
+// the judgement is unchanged. The registry values were re-taken again when the
+// fingerprint began to record whether an order's target is a set label
+// (v8-arch-gyo2-typed-order-targets); the Plan values did not change.
 constexpr std::array<Golden, 3> kGoldens{{
     {"mixed", &MixedRegistry, "1a3e1145d7c8a650624c6947240a87a9f61b13f0a165b30c2e05ed06a2c4ceed",
-     "453483a4ddff8323fa957f7d4f84c9d1d0ec5a5ffaa79ae94c6fa437890246b9"},
+     "7438192915b3ac69166ebf6a287e9a25608200306aa162a1f69ec8080f329b53"},
     {"deferred", &DeferredRegistry, "d9a03867ccc6955fa8ccee0c91d9588a4048a0c8edf58d34bbce9bab0f1ca082",
-     "1d69dea37aec11d90a0bf2a7dff613cbb78bb0bdf3b5bf348aeb37cdb339390f"},
+     "06e1bf8807d794837d5af7432ca4dea15a503b23e0c8dfbc74ede70f7bd242ea"},
     {"events", &EventRegistry, "482b82493bb865fbee38384c166b1f41230cb928fe4ab46429b450e8fd3f8186",
-     "7451334cf7ea7cfb749ecbe687ff1db1bbf960873c1ba1547afdb330d97348ed"},
+     "6590efc2593ba1ee2bb18fadfa3d68dd68382573ff6465dd4904fad6ff3d244d"},
 }};
 
 Built BuildGolden(const Golden& golden, std::uint32_t shuffle = 0) {
@@ -192,7 +196,7 @@ TEST_CASE("J-21: every conflict edge has a fixed order in the Plan") {
         r.AddSystem<&WriteMarker>(Sys("W1", {At("Update", "First")}));
         r.AddSystem<&ReadMarker>(Sys("R1", {At("Update", "First")}));
         const auto w2 = [](Query<Write<TestMarker>>) -> SystemResult { return {}; };
-        r.AddSystem<decltype(w2)>(Sys("W2", {At("Update", "First", {"W1"})}));
+        r.AddSystem<decltype(w2)>(Sys("W2", {At("Update", "First", {OrderName<"W1">{}})}));
         const auto r2 = [](Query<Read<TestMarker>>) -> SystemResult { return {}; };
         r.AddSystem<decltype(r2)>(Sys("R2", {At("Update", "First")}));
     });
@@ -252,13 +256,13 @@ TEST_CASE("J-22: adding before or after orders the cases and leaves no tie") {
     // Each declared order is against registration order, so a tie edge in its place would show in the Plan.
     Built immediate = WithShared([](Registrar& r) {
         r.AddSystem<&ReadA>(Sys("ReadA", Sim()));
-        r.AddSystem<&WriteA>(Sys("WriteA", Sim({"ReadA"})));
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim({OrderName<"ReadA">{}})));
     });
     KERNEL_REQUIRE_OK(immediate);
     CHECK_MESSAGE(Ties(immediate).empty(), "J-22 declared: a before leaves no tie");
     CHECK(SystemSteps(*immediate.registry->Frozen().PlanOf("FixedUpdate")) == std::vector<std::string>{"WriteA", "ReadA"});
     Built deferred = WithShared([](Registrar& r) {
-        r.AddSystem<&InsertA>(Sys("InsertA", Sim({}, {"InsertA2"})));
+        r.AddSystem<&InsertA>(Sys("InsertA", Sim({}, {OrderName<"InsertA2">{}})));
         r.AddSystem<&InsertA2>(Sys("InsertA2", Sim()));
     });
     KERNEL_REQUIRE_OK(deferred);
@@ -267,7 +271,7 @@ TEST_CASE("J-22: adding before or after orders the cases and leaves no tie") {
           std::vector<std::string>{"InsertA2", "InsertA"});
     Built events = WithShared([](Registrar& r) {
         r.AddSystem<&SendEvent>(Sys("SendEvent", Sim()));
-        r.AddSystem<&SendEvent2>(Sys("SendEvent2", Sim({"SendEvent"})));
+        r.AddSystem<&SendEvent2>(Sys("SendEvent2", Sim({OrderName<"SendEvent">{}})));
     });
     KERNEL_REQUIRE_OK(events);
     CHECK_MESSAGE(Ties(events).empty(), "J-22 declared: an event writers' before leaves no tie");
@@ -358,8 +362,8 @@ ScheduleOptions OrderStep() {
 }
 
 // A System with no zone (zone B by default), mounted once.
-SystemOptions OrderIn(std::string name, std::string schedule, std::string stage, std::vector<std::string> before = {},
-                      std::vector<std::string> after = {}, std::vector<std::string> sets = {}) {
+SystemOptions OrderIn(std::string name, std::string schedule, std::string stage, std::vector<OrderTarget> before = {},
+                      std::vector<OrderTarget> after = {}, std::vector<SetTarget> sets = {}) {
     SystemOptions o;
     o.name = std::move(name);
     Mount m = At(std::move(schedule), std::move(stage), std::move(before), std::move(after));
@@ -385,14 +389,14 @@ TEST_CASE("J-23: a declared before, after or set order leaves no tie and sets th
     // Every declared order is against registration order, so a tie in its place would show in the Plan.
     Built before = OrderGame([](Registrar& r) {
         r.AddSystem<&WriteFirst>(OrderIn("WriteFirst", "Tick", "Simulate"));
-        r.AddSystem<&WriteSecond>(OrderIn("WriteSecond", "Tick", "Simulate", {"WriteFirst"}));
+        r.AddSystem<&WriteSecond>(OrderIn("WriteSecond", "Tick", "Simulate", {OrderName<"WriteFirst">{}}));
     });
     KERNEL_REQUIRE_OK(before);
     CHECK_MESSAGE(Ties(before).empty(), "J-23 declared: a before leaves no tie");
     CHECK(SystemSteps(*before.registry->Frozen().PlanOf("Tick")) == std::vector<std::string>{"WriteSecond", "WriteFirst"});
 
     Built after = OrderGame([](Registrar& r) {
-        r.AddSystem<&WriteFirst>(OrderIn("WriteFirst", "Tick", "Simulate", {}, {"WriteSecond"}));
+        r.AddSystem<&WriteFirst>(OrderIn("WriteFirst", "Tick", "Simulate", {}, {OrderName<"WriteSecond">{}}));
         r.AddSystem<&WriteSecond>(OrderIn("WriteSecond", "Tick", "Simulate"));
     });
     KERNEL_REQUIRE_OK(after);
@@ -400,8 +404,8 @@ TEST_CASE("J-23: a declared before, after or set order leaves no tie and sets th
     CHECK(SystemSteps(*after.registry->Frozen().PlanOf("Tick")) == std::vector<std::string>{"WriteSecond", "WriteFirst"});
 
     Built set = OrderGame([](Registrar& r) {
-        r.Set({.name = "Late", .schedule = "Tick", .after = {"WriteSecond"}});
-        r.AddSystem<&WriteFirst>(OrderIn("WriteFirst", "Tick", "Simulate", {}, {}, {"Late"}));
+        r.Set({.name = "Late", .schedule = "Tick", .after = {OrderName<"WriteSecond">{}}});
+        r.AddSystem<&WriteFirst>(OrderIn("WriteFirst", "Tick", "Simulate", {}, {}, {SetName<"Late">{}}));
         r.AddSystem<&WriteSecond>(OrderIn("WriteSecond", "Tick", "Simulate"));
     });
     KERNEL_REQUIRE_OK(set);
@@ -490,11 +494,11 @@ using Registration = void (*)(Registrar&);
 
 // Five (c) Systems; in the ordered set every conflicting pair has a declared order.
 constexpr std::array<Registration, 5> kOrdered{{
-    [](Registrar& r) { r.AddSystem<&WriteA>(Sys("P0", Sim({"P1", "P3"}))); },
-    [](Registrar& r) { r.AddSystem<&FilterA>(Sys("P1", Sim({"P2"}))); },
+    [](Registrar& r) { r.AddSystem<&WriteA>(Sys("P0", Sim({OrderName<"P1">{}, OrderName<"P3">{}}))); },
+    [](Registrar& r) { r.AddSystem<&FilterA>(Sys("P1", Sim({OrderName<"P2">{}}))); },
     [](Registrar& r) { r.AddSystem<&ReadB>(Sys("P2", Sim())); },
-    [](Registrar& r) { r.AddSystem<&WriteC>(Sys("P3", Sim({"P4"}))); },
-    [](Registrar& r) { r.AddSystem<&ReadAB>(Sys("P4", Sim({}, {"P1"}))); },
+    [](Registrar& r) { r.AddSystem<&WriteC>(Sys("P3", Sim({OrderName<"P4">{}}))); },
+    [](Registrar& r) { r.AddSystem<&ReadAB>(Sys("P4", Sim({}, {OrderName<"P1">{}}))); },
 }};
 
 Built Permuted(const std::array<Registration, 5>& systems, const std::array<int, 5>& order) {
@@ -550,19 +554,107 @@ TEST_CASE("J-24: D-E3 (Spawn without an allotter)") {
     CHECK(GYO::Test::Kernel::ErrorCount(spawn, StartupCode::DE3) == 1);
 }
 
-TEST_CASE("J-24: D-E4 (missing target), D-E5 (against stage order), D-E6 (cycle)") {
-    Built target = WithShared([](Registrar& r) { r.AddSystem<&WriteA>(Sys("WriteA", Sim({"Gone"}))); });
-    REQUIRE(GYO::Test::Kernel::ErrorCount(target, StartupCode::DE4) == 1);
-    CHECK(target.result.error().errors.front().subjects == std::vector<std::string>{"WriteA", "Gone"});
+// v8-arch-gyo2-typed-order-targets: a target the schedule does not have (its Module was not loaded, or it was
+// removed) makes no edge and no startup error; FrozenRegistry::UnresolvedOrders lists the order, a System's set
+// memberships first, then its before and after, then the sets' own orders.
+// Only a label makes an order target: a name written as text does not compile, nor does a label whose name is not a
+// constant.
+struct RuntimeNamed final {
+    static inline std::string kName = "RuntimeNamed";
+};
+static_assert(OrderLabel<OrderName<"Constant">>);
+static_assert(!OrderLabel<RuntimeNamed>);
+static_assert(!std::constructible_from<OrderTarget, std::string>);
+static_assert(!std::constructible_from<OrderTarget, const char*>);
+static_assert(!std::constructible_from<OrderTarget, std::string_view>);
+
+TEST_CASE("J-24: an order whose target the schedule does not have makes no edge and is listed, not an error") {
+    Built built = WithShared([](Registrar& r) {
+        r.Set({.name = "Declared", .schedule = "FixedUpdate", .before = {OrderName<"SetGone">{}}});
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim({OrderName<"Gone">{}})));
+        r.AddSystem<&ReadA>(Sys("ReadA", Sim({}, {OrderName<"WriteA">{}, OrderName<"AlsoGone">{}})));
+        Mount member = Sim().front();
+        member.sets = {SetName<"Undeclared">{}, SetName<"Declared">{}};
+        r.AddSystem<&ReadB>(Sys("ReadB", {member}));
+        // Joining an undeclared set makes no member: an order to it is unresolved as well.
+        r.AddSystem<&WriteC>(Sys("WriteC", Sim({}, {SetName<"Undeclared">{}})));
+    });
+    REQUIRE_MESSAGE(static_cast<bool>(built.result), Describe(built));
+    CHECK(Unresolved(built) == std::vector<std::string>{"FixedUpdate: WriteA before Gone", "FixedUpdate: ReadA after AlsoGone",
+                                                        "FixedUpdate: ReadB in Undeclared",
+                                                        "FixedUpdate: WriteC after Undeclared",
+                                                        "FixedUpdate: Declared before SetGone"});
+    // The target that is there still orders; the undeclared set orders nothing.
+    const auto edges = built.registry->Frozen().OrderGraph("FixedUpdate");
+    CHECK(std::find(edges.begin(), edges.end(), OrderEdge{"WriteA", "ReadA", OrderSource::Declared}) != edges.end());
+    CHECK(std::find(edges.begin(), edges.end(), OrderEdge{"ReadB", "WriteC", OrderSource::Declared}) == edges.end());
+    // Each entry says whether its subject and its target are sets.
+    const auto listed = built.registry->Frozen().UnresolvedOrders();
+    const auto entry = [](std::string subject, bool subjectIsSet, OrderRelation relation, std::string target,
+                          bool targetIsSet) {
+        return UnresolvedOrder{.schedule = "FixedUpdate",
+                               .subject = std::move(subject),
+                               .subjectIsSet = subjectIsSet,
+                               .relation = relation,
+                               .target = std::move(target),
+                               .targetIsSet = targetIsSet};
+    };
+    const std::vector<UnresolvedOrder> expected{entry("WriteA", false, OrderRelation::Before, "Gone", false),
+                                                entry("ReadA", false, OrderRelation::After, "AlsoGone", false),
+                                                entry("ReadB", false, OrderRelation::InSet, "Undeclared", true),
+                                                entry("WriteC", false, OrderRelation::After, "Undeclared", true),
+                                                entry("Declared", true, OrderRelation::Before, "SetGone", false)};
+    const bool same = std::vector<UnresolvedOrder>(listed.begin(), listed.end()) == expected;
+    CHECK_MESSAGE(same, "[ks-c1-unresolved-kinds] each entry, with whether its subject and its target are sets");
+}
+
+// E1 of the same batch: a declared set is a target even with no members; it resolves to no node.
+TEST_CASE("J-24: an order to a declared set with no members makes no edge and is not listed") {
+    Built built = WithShared([](Registrar& r) {
+        r.Set({.name = "Empty", .schedule = "FixedUpdate"});
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim({SetName<"Empty">{}})));
+        r.AddSystem<&ReadB>(Sys("ReadB", Sim({}, {SetName<"Empty">{}})));
+    });
+    REQUIRE_MESSAGE(static_cast<bool>(built.result), Describe(built));
+    CHECK(Unresolved(built).empty());
+    for (const OrderEdge& edge : built.registry->Frozen().OrderGraph("FixedUpdate")) {
+        CHECK_MESSAGE(edge.source != OrderSource::Declared, edge.first << " > " << edge.second);
+    }
+}
+
+// A set label is the set's and any other label a System's: a set and a System of one name are two targets.
+TEST_CASE("J-24: an order to a set label is to the set's members, not to a System of the same name") {
+    Built built = WithShared([](Registrar& r) {
+        r.Set({.name = "Twin", .schedule = "FixedUpdate"});
+        Mount member = Sim().front();
+        member.sets = {SetName<"Twin">{}};
+        r.AddSystem<&WriteA>(Sys("Member", {member}));
+        r.AddSystem<&ReadA>(Sys("Twin", Sim()));
+        r.AddSystem<&ReadB>(Sys("AfterSet", Sim({}, {SetName<"Twin">{}})));
+        r.AddSystem<&WriteC>(Sys("AfterSystem", Sim({}, {OrderName<"Twin">{}})));
+    });
+    REQUIRE_MESSAGE(static_cast<bool>(built.result), Describe(built));
+    CHECK(Unresolved(built).empty());
+    const auto edges = built.registry->Frozen().OrderGraph("FixedUpdate");
+    const auto has = [&](const char* first, const char* second) {
+        return std::find(edges.begin(), edges.end(), OrderEdge{first, second, OrderSource::Declared}) != edges.end();
+    };
+    CHECK_MESSAGE(has("Member", "AfterSet"), "[ks-c1-set-label-members] after the set: after its member");
+    CHECK_MESSAGE(!has("Twin", "AfterSet"), "[ks-c1-set-label-not-system] after the set: not after the System named like it");
+    CHECK_MESSAGE(has("Twin", "AfterSystem"), "after the System: after it");
+    CHECK_MESSAGE(!has("Member", "AfterSystem"), "[ks-c1-system-label-not-set] after the System: not after the set's member");
+}
+
+TEST_CASE("J-24: D-E5 (against stage order), D-E6 (cycle)") {
     Built stage = WithShared([](Registrar& r) {
         r.AddSystem<&WriteA>(Sys("Early", Sim()));
-        r.AddSystem<&ReadA>(Sys("Late", {At("FixedUpdate", "Present", {"Early"})}));
+        r.AddSystem<&ReadA>(Sys("Late", {At("FixedUpdate", "Present", {OrderName<"Early">{}})}));
     });
     CHECK(GYO::Test::Kernel::ErrorCount(stage, StartupCode::DE5) == 1);
     Built cycle = WithShared([](Registrar& r) {
-        r.AddSystem<&WriteA>(Sys("One", Sim({"Two"})));
-        r.AddSystem<&ReadA>(Sys("Two", Sim({"Three"})));
-        r.AddSystem<&ReadB>(Sys("Three", Sim({"One"})));
+        r.AddSystem<&WriteA>(Sys("One", Sim({OrderName<"Two">{}})));
+        r.AddSystem<&ReadA>(Sys("Two", Sim({OrderName<"Three">{}})));
+        r.AddSystem<&ReadB>(Sys("Three", Sim({OrderName<"One">{}})));
     });
     REQUIRE(GYO::Test::Kernel::ErrorCount(cycle, StartupCode::DE6) == 1);
     CHECK(cycle.result.error().errors.front().subjects.size() == 3);
@@ -593,8 +685,9 @@ TEST_CASE("J-24: D-E14 (extract source not frozen or not set)") {
 
 TEST_CASE("J-24: several errors of different codes come back in one report") {
     Built built = WithShared([](Registrar& r) {
-        r.AddSystem<&WriteA>(Sys("WriteA", Sim({"Gone"})));
-        r.AddSystem<&ReadA>(Sys("ReadA", Sim()));
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim()));
+        // D-E5, found by the Plans step after the checks that find the others.
+        r.AddSystem<&ReadA>(Sys("ReadA", {At("FixedUpdate", "Present", {OrderName<"WriteA">{}})}));
         r.AddSystem<&SpawnPos>(Sys("SpawnPos", Sim()));
         r.AddSystem<&ReadMarker>(Sys("Twice", {At("Update", "First"), At("Update", "Second")}));
         // D-E7 (S-8): the Diagnostics effect written by hand (the zone rule S-6 used here left in step 2).
@@ -606,10 +699,10 @@ TEST_CASE("J-24: several errors of different codes come back in one report") {
     REQUIRE_FALSE(static_cast<bool>(built.result));
     const StartupReport& report = built.result.error();
     CHECK(report.Has(StartupCode::DE3));
-    CHECK(report.Has(StartupCode::DE4));
+    CHECK(report.Has(StartupCode::DE5));
     CHECK(report.Has(StartupCode::DE7));
     CHECK(report.Has(StartupCode::DE19));
     CHECK(report.errors.size() >= 4);
-    CHECK(report.detail.find("D-E4") != std::string::npos);
+    CHECK(report.detail.find("D-E5") != std::string::npos);
 }
 

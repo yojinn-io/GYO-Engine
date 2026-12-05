@@ -129,6 +129,7 @@ struct GatewayCallRecord final {
 
 class GatewayClient final {
 public:
+    static constexpr bool kInSummary = false;
     // gateway: its address; signIn: this player's (no device id: unavailable says why, and every call then ends at once
     // with "no_device"); timeout: how long a call may go without its answer.
     GatewayClient(GYO::Engine::OS::SocketAddress gateway, GatewaySignIn signIn, std::string unavailable = {},
@@ -183,6 +184,5 @@ private:
     std::optional<Going> current_;
     std::vector<GatewayCallRecord> calls_;
 };
-inline void HashValue(GYO::Kernel::Hasher&, const GatewayClient&) {}
 
 } // namespace object_fps_pvp::client

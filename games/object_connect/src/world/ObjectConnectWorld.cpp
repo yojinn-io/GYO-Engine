@@ -287,7 +287,17 @@ K::SystemResult TickSolvedTimer(K::Res<WT::ActiveTime> time, K::Res<ScreenState>
     return {};
 }
 
-K::SystemOptions InUpdate(std::string name, std::vector<std::string> after,
+struct StepMenuSystem final {
+    static constexpr std::string_view kName = "object_connect.StepMenu";
+};
+struct ApplyMenuCommandSystem final {
+    static constexpr std::string_view kName = "object_connect.ApplyMenuCommand";
+};
+struct SimulateBoardSystem final {
+    static constexpr std::string_view kName = "object_connect.SimulateBoard";
+};
+
+K::SystemOptions InUpdate(std::string name, std::vector<K::OrderTarget> after,
                           const std::vector<K::ConditionRef>& conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
@@ -321,11 +331,11 @@ void BuildWorld(O::WorldSetup& setup, WorldOptions options) {
     r.Message<LineHoldEnded>({.name = "object_connect.LineHoldEnded"});
     r.Message<MusicRestarted>({.name = "object_connect.MusicRestarted"});
     r.Message<QuitChosen>({.name = "object_connect.QuitChosen"});
-    r.AddSystem<&CancelDragOnLeave>(InUpdate("object_connect.CancelDragOnLeave", {}, when));
-    r.AddSystem<&StepMenu>(InUpdate("object_connect.StepMenu", {"object_connect.CancelDragOnLeave"}, when));
-    r.AddSystem<&ApplyMenuCommand>(InUpdate("object_connect.ApplyMenuCommand", {"object_connect.StepMenu"}, when));
-    r.AddSystem<&SimulateBoard>(InUpdate("object_connect.SimulateBoard", {"object_connect.ApplyMenuCommand"}, when));
-    r.AddSystem<&TickSolvedTimer>(InUpdate("object_connect.TickSolvedTimer", {"object_connect.SimulateBoard"}, when));
+    r.AddSystem<&CancelDragOnLeave>(InUpdate(std::string(CancelDragOnLeaveSystem::kName), {}, when));
+    r.AddSystem<&StepMenu>(InUpdate(std::string(StepMenuSystem::kName), {CancelDragOnLeaveSystem{}}, when));
+    r.AddSystem<&ApplyMenuCommand>(InUpdate(std::string(ApplyMenuCommandSystem::kName), {StepMenuSystem{}}, when));
+    r.AddSystem<&SimulateBoard>(InUpdate(std::string(SimulateBoardSystem::kName), {ApplyMenuCommandSystem{}}, when));
+    r.AddSystem<&TickSolvedTimer>(InUpdate(std::string(TickSolvedTimerSystem::kName), {SimulateBoardSystem{}}, when));
     setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(Catalog{});
         world.SetResource(Playfield{});

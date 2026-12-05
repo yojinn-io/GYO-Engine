@@ -57,6 +57,7 @@ struct LoneMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
         Equip(World(), id, nextItem);
         return id;
     }
@@ -468,7 +469,7 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         session.Frames(90);
         const PW::MatchInfo& info = *session.Match().Resource<PW::MatchInfo>();
         CHECK(info.teamRulesId == "survival");
-        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0).digest);
+        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0, 0).digest);
         CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamRulesId == "survival");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
@@ -483,9 +484,7 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         CHECK(mismatch.matchArena == "pvp_training_v1");
     }
     {
-        auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->rules.common.tables.death.respawnSeconds += 1.0;
-        Session session(1, 4, 0, other);
+        Session session(1, 4, 0, OtherRules());
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
         CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-team-rules-mismatch] rules digest: " << mismatch.reason);

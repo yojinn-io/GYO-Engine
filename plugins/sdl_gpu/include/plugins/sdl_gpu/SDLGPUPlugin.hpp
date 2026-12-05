@@ -30,6 +30,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/orchestration/Plugin.hpp"
@@ -39,6 +40,12 @@
 namespace GYO::Plugins::SDLGPU {
 
 class Service;
+
+// GPUSubmit (the Render World's submit stage) as an order target: a System of that stage that must see the frame
+// before it is submitted orders itself `before` it.
+struct GPUSubmitSystem final {
+    static constexpr std::string_view kName = "GPUSubmit";
+};
 
 // The present mode the window's swapchain has (SDL_GPUPresentMode in GYO's words), picked from render's Presentation
 // (render's PresentMode falls back along a chain; window-mode-vsync declaration, section 4.3).

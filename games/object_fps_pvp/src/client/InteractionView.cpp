@@ -28,10 +28,6 @@ namespace WT = GYO::Engine::WorldTime;
 namespace PW = object_fps_pvp::world;
 namespace sim = object_fps_pvp::sim;
 
-void HashValue(K::Hasher&, const ClientDoors&) {}
-void HashValue(K::Hasher&, const InteractionPrompt&) {}
-void HashValue(K::Hasher&, const InteractionFocus&) {}
-
 namespace {
 
 // Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule.
@@ -93,7 +89,7 @@ K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::ResMut<InteractionProm
     return {};
 }
 
-K::SystemOptions InFrameUpdate(std::string name, std::vector<std::string> after = {}) {
+K::SystemOptions InFrameUpdate(std::string name, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
@@ -144,8 +140,8 @@ void RegisterDoorViewTypes(O::WorldSetup& setup) {
 }
 
 void BuildDoorView(O::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate("object_fps_pvp.ShowDoors"));
-    setup.Registrar().AddSystem<&PromptDoors>(InFrameUpdate(kPromptDoors));
+    setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate(std::string(ShowDoorsSystem::kName)));
+    setup.Registrar().AddSystem<&PromptDoors>(InFrameUpdate(std::string(PromptDoorsSystem::kName)));
 }
 
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {

@@ -32,6 +32,9 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace {
 
@@ -141,7 +144,7 @@ K::SystemResult CoinRemovedHook(K::HookCtx ctx) {
 
 // ---- Registration (the product's own build)
 
-K::SystemOptions At(std::string name, std::string_view schedule, std::string_view stage, std::vector<std::string> after = {}) {
+K::SystemOptions At(std::string name, std::string_view schedule, std::string_view stage, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -163,7 +166,7 @@ void Register(O::WorldSetup& s) {
     r.Message<ScoreGained>({.name = "ScoreGained"});
     // Segment 1's Walk, now one unit a fixed step.
     r.AddSystem<&Walker::Walk>(At("Walk", D::fixed, D::update));
-    r.AddSystem<&Gain>(At("Gain", D::fixed, D::update, {"Walk"}));
+    r.AddSystem<&Gain>(At("Gain", D::fixed, D::update, {OrderName<"Walk">{}}));
     r.AddSystem<&CountGained>(At("CountGained", D::frame, D::update));
     r.AddSystem<&WatchDiscarded>(At("WatchDiscarded", D::frame, D::update));
     r.AddSystem<&PickUp>(At("PickUp", D::frame, D::update));

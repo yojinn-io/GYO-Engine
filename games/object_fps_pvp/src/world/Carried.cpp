@@ -6,8 +6,6 @@
 
 namespace object_fps_pvp::world {
 
-void HashValue(K::Hasher&, const CarriedAtEntry&) {}
-
 std::size_t CarriedCount(const std::span<const CarriedItem> list) {
     std::size_t count = 0;
     for (const CarriedItem& entry : list) count += 1 + CarriedCount(entry.contents);
@@ -133,7 +131,7 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
     for (const PlannedItem& item : plan.items) {
         if (!item.parent) held.emplace_back(item.slot, item.item);
     }
-    plan.active.slot = FirstWeaponSlot(rules, held);
+    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, held));
     return plan;
 }
 

@@ -54,7 +54,7 @@ ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, cons
     for (const ExpeditionChoice& choice : expeditions) {
         if (choice.id == expedition) return choice;
     }
-    return ExpeditionChoice{std::string(expedition), std::string(expedition), {}};
+    return ExpeditionChoice{.id = std::string(expedition), .name = std::string(expedition)};
 }
 
 std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {
