@@ -2,6 +2,7 @@
 # frame intervals, the options, the Resources world_performance_overlay and performance_overlay_render share).
 add_library(gyo_performance_overlay STATIC
     src/FrameIntervals.cpp
+    src/FrameLevel.cpp
 )
 add_library(GYO::PerformanceOverlay ALIAS gyo_performance_overlay)
 
