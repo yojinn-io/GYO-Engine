@@ -127,6 +127,9 @@ public:
     [[nodiscard]] std::uint64_t UnmappedPasses() const;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const;
+    // Whether the window server always composites the window (macOS: its Metal layer is not opaque, so a fullscreen
+    // window is never switched to direct-to-display when a frame comes late); false where there is no such switch.
+    [[nodiscard]] bool AlwaysComposited() const;
     // The swapchain's present mode now (Vsync until render's Presentation asks for another).
     [[nodiscard]] SwapchainPresentMode ActivePresentMode() const;
     // Times the swapchain's present mode was set (each waits for the GPU): once per change of Presentation, never per

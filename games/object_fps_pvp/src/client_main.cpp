@@ -558,7 +558,10 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         }
     }
     const auto* gpu = std::as_const(product->Buffer()).Find<GYO::Plugins::SDLGPU::SDLGPUStatus>();
-    if (gpu != nullptr && verbose) Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver");
+    if (gpu != nullptr && verbose) {
+        Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver" +
+                                                   (gpu->AlwaysComposited() ? ", always composited" : ""));
+    }
     if (verbose) Log(GYO::Engine::Base::LogLevel::Info, "the window is open, " + SinceStart());
     std::optional<HeartbeatWatch> watch;
     if (verbose) watch.emplace(heartbeat);
