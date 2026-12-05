@@ -332,7 +332,7 @@ K::SystemResult PresentMenus(K::Res<world::ScreenState> screen, K::Res<world::Sc
     return {};
 }
 
-K::SystemOptions InUpdate(std::string name, std::vector<std::string> before, std::vector<std::string> after,
+K::SystemOptions InUpdate(std::string name, std::vector<K::OrderTarget> before, std::vector<K::OrderTarget> after,
                           std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
@@ -359,10 +359,10 @@ void BuildRuntime(O::WorldSetup& setup) {
     r.Resource<MenuPagesState>({.name = "object_connect.MenuPages"});
     r.Resource<CursorAppearance>({.name = "object_connect.CursorAppearance"});
     r.AddSystem<&LoadGameData>(InUpdate("object_connect.LoadGameData", {}, {}, {O::WhileGenerating()}));
-    r.AddSystem<&ReadPlayerInput>(InUpdate("object_connect.ReadPlayerInput", {"object_connect.CancelDragOnLeave"},
+    r.AddSystem<&ReadPlayerInput>(InUpdate("object_connect.ReadPlayerInput", {world::CancelDragOnLeaveSystem{}},
                                            {}, {O::AfterGenerating()}));
     r.AddSystem<&PresentMenus>(
-        InUpdate("object_connect.PresentMenus", {}, {"object_connect.TickSolvedTimer"}, {O::AfterGenerating()}));
+        InUpdate(std::string(PresentMenusSystem::kName), {}, {world::TickSolvedTimerSystem{}}, {O::AfterGenerating()}));
     setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(GameContent{});
         world.SetResource(UiText{});

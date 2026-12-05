@@ -5,6 +5,7 @@
 #include <span>
 
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/scalar/Keyframes.hpp"
 #include "engine/model/ModelData.hpp"
 
 // Skeletal animation, layer 1 (model.zh-Hant.md section 4; Design Invariant
@@ -25,15 +26,12 @@
 
 namespace GYO::Engine::Model {
 
-// What a time outside [0, duration] means.
-enum class Wrap : std::uint8_t {
-    // Holds the ends: before 0 is the pose at 0, after the duration the pose
-    // at the duration.
-    Clamp = 1,
-    // Repeats: the time modulo the duration (negative times count back from
-    // the end). A clip of duration 0 is always at 0.
-    Loop = 2,
-};
+// What a time outside [0, duration] means: Clamp holds the ends (before 0 is
+// the pose at 0, after the duration the pose at the duration); Loop repeats
+// (the time modulo the duration, negative times counting back from the end; a
+// clip of duration 0 is always at 0). The same wrap the timeline Module's
+// tracks use (engine/math/scalar/Keyframes.hpp).
+using Wrap = Math::TimeWrap;
 
 // Every node at its rest pose.
 void RestPose(std::span<const Node> nodes, std::span<LocalTransform> out);
@@ -82,7 +80,8 @@ void ApplyAdditive(std::span<const LocalTransform> base, std::span<const LocalTr
 // start those on 0 and the one leaving it the end's); an interval of a whole
 // duration or more crosses each instant once, from where it starts. from ==
 // to, or a clip of duration 0, crosses nothing. out must hold times.size()
-// indices.
+// indices. The rule is Math::CrossedInstants's, shared with the timeline
+// Module's markers.
 [[nodiscard]] std::size_t CrossedEvents(std::span<const float> times, float from, float to, float duration, Wrap wrap,
                           std::span<std::uint32_t> out);
 

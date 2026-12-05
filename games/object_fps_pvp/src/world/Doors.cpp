@@ -154,7 +154,7 @@ SceneKind DoorsKind() {
         if (Networked(setup)) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
         r.AddSystem<&PoseDoors>(
             FixedSystem("PoseDoors", std::string(O::DefaultSchedules::first)));
-        r.AddSystem<&OperateDoors>(FixedSystem("OperateDoors", std::string(O::DefaultSchedules::postUpdate), {kJudgeInteractions}, Networked(setup)));
+        r.AddSystem<&OperateDoors>(FixedSystem("OperateDoors", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup)));
     };
     kind.readScene = &ReadDoor;
     return kind;

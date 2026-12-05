@@ -12,10 +12,10 @@
 #include "engine/render/ShaderData.hpp"
 
 // The shader loader (render-pipeline declaration 18.3 point 3, Design Invariant RD-19): type "shader", format "shader"
-// (version 1) — render's shader file (its layout is in ShaderData.hpp), which a backend's processor writes from a
+// (the file's version kVersion) — render's shader file (its layout is in ShaderData.hpp), which a backend's processor writes from a
 // catalog entry's HLSL at build time (sdl_gpu's shader tool). It reads the file and checks each variant against the
-// ABI of its use (ShaderAbi.hpp's MaterialMisfit, FullscreenMisfit): a variant that declares what its use does not take
-// is not loaded, nor are two variants that lay out their parameters or textures differently. No settings (the processing settings stay with the source entry). A product that draws with game shaders
+// ABI of its use and stage (ShaderAbi.hpp's MaterialMisfit, MaterialVertexMisfit, FullscreenMisfit): a variant that
+// declares what its use does not take is not loaded. No settings (the processing settings stay with the source entry). A product that draws with game shaders
 // registers it with AssetLoaderRegistry::Register<ShaderLoader>().
 
 namespace GYO::Engine::Render {
@@ -28,9 +28,9 @@ enum class ShaderLoaderCode : std::uint8_t {
     UnknownVersion = 2,
     // The file ends inside a part.
     Truncated = 3,
-    // A value out of its range (the use, the variants, a parameter's type, a code's format, a parameter past the
-    // parameters' size), two variants that lay out their parameters or textures differently, or bytes after the last
-    // part.
+    // A value out of its range (the use, the variant count, a variant key's field, a parameter's type, a code's
+    // format, a parameter past the parameters' size), variants out of key order or a key twice, or bytes after the
+    // last part.
     BadValue = 4,
     // A variant declares what its use's ABI does not take (ShaderAbi.hpp).
     AbiMismatch = 5,
@@ -64,7 +64,7 @@ public:
     static constexpr std::array<std::string_view, 1> kFormats{"shader"};
     // The file's size; a product may override it.
     static constexpr std::size_t kDefaultMaxBytes = std::size_t{64} * 1024u * 1024u;
-    static constexpr std::uint32_t kVersion = 3;
+    static constexpr std::uint32_t kVersion = 4;
 
     // None, or the empty object; anything else is BadSettings.
     [[nodiscard]] Base::Result<Settings, Asset::LoaderFailure<Code>> ParseSettings(std::optional<std::string_view> settingsJson) const;

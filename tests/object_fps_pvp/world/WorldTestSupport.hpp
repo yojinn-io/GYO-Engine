@@ -205,27 +205,26 @@ inline void Equip(K::World& world, const K::EntityId player, K::EntityId& nextIt
     PW::PutCarried(world, player, plan, nextItem);
 }
 
-// The magazine and the timing of the weapon a player holds.
+// The magazine and the timing of the weapon a player holds (its default weapon's timing is on the player).
 inline const PW::Magazine& HeldMagazine(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    REQUIRE(item != 0);
-    REQUIRE(world.Get<PW::Magazine>(item) != nullptr);
-    return *world.Get<PW::Magazine>(item);
+    const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+    REQUIRE(wielded.has_value());
+    REQUIRE(world.Get<PW::Magazine>(wielded->state) != nullptr);
+    return *world.Get<PW::Magazine>(wielded->state);
 }
 inline const PW::WeaponTiming& HeldTiming(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    REQUIRE(item != 0);
-    REQUIRE(world.Get<PW::WeaponTiming>(item) != nullptr);
-    return *world.Get<PW::WeaponTiming>(item);
+    const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+    REQUIRE(wielded.has_value());
+    REQUIRE(world.Get<PW::WeaponTiming>(wielded->state) != nullptr);
+    return *world.Get<PW::WeaponTiming>(wielded->state);
 }
 
-// The final rules of the weapon in a player's hand (none: it holds none), as both ends make them.
+// The final rules of the weapon in a player's hand (its default weapon when ActiveItem is 0; none: it holds none), as
+// both ends make them.
 inline std::optional<object_fps_pvp::sim::WeaponRules> InHand(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    if (item == 0) return std::nullopt;
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    const PW::StatView view{rules, [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
-    return PW::FinalWeaponRules(view, item, player);
+    const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+    if (!wielded) return std::nullopt;
+    return wielded->rules;
 }
 
 // What the body's pose reads of the weapon in a player's hand, from what world has of it: its clip set (HoldingOf) and
@@ -236,9 +235,7 @@ struct HeldPose final {
 };
 inline HeldPose HeldPoseOf(K::World& world, const K::EntityId player) {
     HeldPose held;
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    if (item != 0) held.holding = PW::HoldingOf(rules.items[world.Get<PW::Item>(item)->definition].weapon);
+    if (const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player)) held.holding = PW::HoldingOf(wielded->weapon);
     if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, InHand(world, player));
     return held;
 }
@@ -253,8 +250,8 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick, static_cast<std::uint64_t>(kStep),
-                             change, holding);
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+                             static_cast<std::uint64_t>(kStep), change, holding);
     std::vector<Math::Matrix4> modelSpace;
     C::PoseBody(rig, motion->locomotion, input, modelSpace);
     return C::PlaceHitShapes(rig, modelSpace, body.feet, body.yaw);
@@ -269,13 +266,99 @@ inline Math::Vec3 HeadOf(const std::vector<object_fps_pvp::character::HitShape>&
     return {};
 }
 
-// A Match Product on a link (an unused memory link end when alone). carried: what each user enters with.
+// The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once.
+struct EndRounds final {
+    static constexpr bool kInSummary = false;
+    std::vector<std::uint64_t> users;
+};
+
+inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWriter<PW::EndRound> writer) {
+    if (ends.Read().users.empty()) return {};
+    for (const std::uint64_t user : ends.Read().users) writer.Send(PW::EndRound{user});
+    ends->users.clear();
+    return {};
+}
+
+// The LeaveMatch messages a test writes at a Match as if its connections sent them (a Resource of a test's Match):
+// WriteLeaves writes each once, as net's FromPeer (the Peer and its user), without the network.
+struct Leaves final {
+    static constexpr bool kInSummary = false;
+    std::vector<N::FromPeer<PW::LeaveMatch>> sent;
+};
+
+inline K::SystemResult WriteLeaves(K::ResMut<Leaves> leaves, K::MessageWriter<N::FromPeer<PW::LeaveMatch>> writer) {
+    if (leaves.Read().sent.empty()) return {};
+    for (const N::FromPeer<PW::LeaveMatch>& leave : leaves.Read().sent) writer.Send(leave);
+    leaves->sent.clear();
+    return {};
+}
+
+// A Match description with the test's EndRounds and Leaves (in Main/PreUpdate: SettleRounds and LeaveOnRequest read
+// them in the same frame).
+inline O::WorldDescription WithEndRounds(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<EndRounds>({.name = "test.EndRounds"});
+        setup.Registrar().Resource<Leaves>({.name = "test.Leaves"});
+        const auto mount = [] {
+            K::Mount pre;
+            pre.schedule = std::string(O::DefaultSchedules::frame);
+            pre.stage = std::string(O::DefaultSchedules::preUpdate);
+            return pre;
+        };
+        K::SystemOptions write;
+        write.name = "test.WriteEndRounds";
+        write.mounts.push_back(mount());
+        setup.Registrar().AddSystem<&WriteEndRounds>(std::move(write));
+        K::SystemOptions leave;
+        leave.name = "test.WriteLeaves";
+        leave.mounts.push_back(mount());
+        setup.Registrar().AddSystem<&WriteLeaves>(std::move(leave));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(EndRounds{});
+            w.SetResource(Leaves{});
+            return {};
+        });
+    };
+    return world;
+}
+
+// The shipped field stage (an index into the shipped content's stages): the one that takes the carried items.
+inline std::size_t Field() {
+    const auto stage = ShippedContent()->FindStage("field");
+    REQUIRE(stage.has_value());
+    return *stage;
+}
+
+// The shipped content with other rules than the shipped (a second more to come back after a death, on every stage: the
+// death rules are each stage's): a Client of it cannot play with a Match of the shipped.
+inline std::shared_ptr<PW::GameContent> OtherRules() {
+    auto other = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
+    return other;
+}
+
+// A Match that seats a connection once its hand-in came (as the Match program on the field stage), waiting seconds for
+// it, with its id.
+inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds = 15.0, const std::uint64_t matchId = 0x51aa07c3e2b94f10ULL) {
+    return [seconds, matchId](PW::WorldOptions& options) {
+        options.stage = Field();
+        options.handInTimeoutSeconds = seconds;
+        options.matchId = matchId;
+        options.carried.clear();
+    };
+}
+
+// A Match Product on a link (an unused memory link end when alone). carried: what each user enters with. adjust: the
+// test's change of the World's options (HandInMatch); wrap: the test's own World around the Match's. The Match carries
+// EndRounds.
 inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                               std::shared_ptr<PW::Seats> seats, std::function<N::NetTime()> clock,
                                               const std::size_t arena = 0, std::vector<std::uint64_t> expectUsers = {},
                                               const std::uint32_t startDeadlineSeconds = 60, const std::size_t teamRules = 0,
                                               std::map<std::uint64_t, std::string> playerNames = {},
                                               std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
+                                              const std::function<void(PW::WorldOptions&)>& adjust = {},
                                               const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}) {
     O::ProductDescription description;
     description.name = "pvp-match";
@@ -287,11 +370,13 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     net.admission = PW::SeatAdmission(seats);
     description.options.Set(net);
     ReadShippedMaps(description);
-    O::WorldDescription world = PW::MatchWorld({.content = std::move(content), .arena = arena, .teamRules = teamRules, .seats = seats,
-                                                .expectUsers = std::move(expectUsers), .startDeadlineSeconds = startDeadlineSeconds,
-                                                .playerNames = std::move(playerNames), .carried = std::move(carried)});
+    PW::WorldOptions options{.content = std::move(content), .arena = arena, .teamRules = teamRules, .seats = seats,
+                             .expectUsers = std::move(expectUsers), .startDeadlineSeconds = startDeadlineSeconds,
+                             .playerNames = std::move(playerNames), .carried = std::move(carried)};
+    if (adjust) adjust(options);
+    O::WorldDescription world = PW::MatchWorld(std::move(options));
     if (wrap) world = wrap(std::move(world));
-    description.worlds.push_back(Stepped(std::move(world)));
+    description.worlds.push_back(WithEndRounds(Stepped(std::move(world))));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -299,9 +384,12 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     return product;
 }
 
+// adjust: the test's own additions to the client World (its Systems around the game's); stage: the stage it plays (an
+// index into the content's stages: the Match's).
 inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                                const std::uint64_t userId, std::function<N::NetTime()> clock,
-                                               const std::size_t arena = 0, const std::size_t teamRules = 0) {
+                                               const std::size_t arena = 0, const std::size_t teamRules = 0,
+                                               const std::function<void(O::WorldDescription&)>& adjust = {}, const std::size_t stage = 0) {
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
@@ -310,12 +398,14 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     net.clock = std::move(clock);
     description.options.Set(net);
     ReadShippedMaps(description);
-    O::WorldDescription world = Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .teamRules = teamRules, .localUser = userId}));
+    O::WorldDescription world =
+        Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .teamRules = teamRules, .stage = stage, .localUser = userId}));
     // Whom it connects to (net-connect-target: a client World's NetConnectTarget, put by its prepare function).
     world.prepare.push_back([target = N::NetConnectTarget{N::MemoryLink::EndpointA(), userId, {}}](K::World& w) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(target);
         return {};
     });
+    if (adjust) adjust(world);
     description.worlds.push_back(std::move(world));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
@@ -338,6 +428,26 @@ inline K::EntityId PlayerOf(K::World& world, const std::uint64_t userId) {
 }
 
 inline N::NetTime Ms(const std::int64_t ms) { return std::chrono::milliseconds(ms); }
+
+// The shipped content with the multiplayer end's seat rules holding a seat for seconds (the tests' own value; nullopt:
+// until the game ends, as shipped; both ends built from this content compose the same rules and digest).
+inline std::shared_ptr<const PW::GameContent> HoldContent(const std::optional<double> seconds) {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    content->rules.ends[static_cast<std::size_t>(PW::PlayEnd::Multi)].tables.seat.holdSeconds = seconds;
+    return content;
+}
+
+// The items of a World that nobody holds and that do not lie on the ground (disconnect-keep-seat declaration 4.9): a
+// path that removes a holder leaves none.
+inline std::vector<K::EntityId> OrphanItems(K::World& world) {
+    std::vector<K::EntityId> orphans;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<PW::Item>(id) != nullptr && world.Get<PW::ItemIn>(id) == nullptr && world.Get<PW::OnGround>(id) == nullptr) {
+            orphans.push_back(id);
+        }
+    }
+    return orphans;
+}
 
 // A Match and clientCount Clients over memory links (a fixed delay of two Advance calls each way), one frame each a
 // step.
@@ -377,10 +487,18 @@ struct Session {
     }
     K::World& Match() { return GameWorld(*match); }
     K::World& Client(const std::size_t i) { return GameWorld(*clients[i]); }
+    // Client i closes (as a program whose window closes): the Match sees the connection end at once; its frames run
+    // without it.
+    void Close(const std::size_t i) {
+        auto* service = clients[i]->Buffer().Find<N::NetService>();
+        service->Close();
+        service->Flush(service->Now(), N::Stamp{});
+        clients[i].reset();
+    }
     // One frame everywhere; inputs[i] (when given) is client i's input for its next step.
     void Frame(const std::vector<std::optional<PW::PlayerInput>>& inputs = {}) {
         for (std::size_t i = 0; i < clients.size(); ++i) {
-            if (i < inputs.size() && inputs[i]) {
+            if (clients[i] && i < inputs.size() && inputs[i]) {
                 if (auto* local = N::LocalInput<PW::PlayerInput>(Client(i))) {
                     const auto target = static_cast<std::uint32_t>(TickOf(Client(i)) + 1);
                     local->Set(target, *inputs[i], N::ViewTime{target, 0});
@@ -388,7 +506,9 @@ struct Session {
             }
         }
         REQUIRE(static_cast<bool>(match->RunFrame()));
-        for (auto& client : clients) REQUIRE(static_cast<bool>(client->RunFrame()));
+        for (auto& client : clients) {
+            if (client) REQUIRE(static_cast<bool>(client->RunFrame()));
+        }
         for (auto& link : links) link.first.Advance();
         *clock += Ms(16);
     }
@@ -398,13 +518,20 @@ struct Session {
 };
 
 // The rule tables a Match plays with a team rule of a content (GameContent::RulesOf at the multiplayer end).
-inline PW::RuleTables MatchTables(const PW::GameContent& content, const std::size_t teamRules = 0) {
-    return content.RulesOf(PW::WorldEnd::Match, teamRules).tables;
+inline PW::RuleTables MatchTables(const PW::GameContent& content, const std::size_t teamRules = 0, const std::size_t stage = 0) {
+    return content.RulesOf(PW::WorldEnd::Match, teamRules, stage).tables;
 }
 
 // What a Match plays on an arena of a content with its first team rule.
 inline PW::GameRules MatchRules(const PW::GameContent& content, const std::size_t arena = 0) {
     return PW::GameRulesOf(content, MatchTables(content), arena);
+}
+
+// The shipped safehouse arena (an index into the shipped content's arenas).
+inline std::size_t SafehouseArena() {
+    const auto arena = ShippedContent()->FindArena("safehouse_team");
+    REQUIRE(arena.has_value());
+    return *arena;
 }
 
 // The shipped survival team rule (an index into the shipped content's teamRules).
@@ -415,14 +542,14 @@ inline std::size_t Survival() {
 }
 
 // A content root of a test's own for the rule layers (world::LoadRules): the shipped rule tables and layers (rules/,
-// plays/, team_rules/), each of which the test may write again.
+// plays/, team_rules/, stages/), each of which the test may write again.
 struct RulesFolder {
     std::filesystem::path root;
     RulesFolder() {
         std::random_device random;
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_rules_" + std::to_string(random()));
         std::filesystem::create_directories(root);
-        for (const char* folder : {"rules", "plays", "team_rules"}) {
+        for (const char* folder : {"rules", "plays", "team_rules", "stages"}) {
             std::filesystem::copy(std::filesystem::path(PVP_CONTENT_ROOT) / folder, root / folder, std::filesystem::copy_options::recursive);
         }
     }
@@ -445,6 +572,15 @@ struct RulesFolder {
         }
         Write("team_rules/team_rules.json", list + "]}");
     }
+    // stages/stages.json listing the files, each a stage written as given.
+    void Stages(const std::vector<std::pair<std::string, std::string>>& files) const {
+        std::string list = R"({"version": 1, "stages": [)";
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            list += (i == 0 ? "\"" : ", \"") + files[i].first + "\"";
+            Write("stages/" + files[i].first, files[i].second);
+        }
+        Write("stages/stages.json", list + "]}");
+    }
 };
 
 // A layer's rule files (kind, file), in order.
@@ -453,9 +589,11 @@ using RuleFileList = std::vector<std::pair<std::string, std::string>>;
 // The shipped common layer's rule files (rules/rules.json's rules).
 inline const RuleFileList kShippedRuleFiles = {{"movement", "rules/movement_rules.json"},
                                                {"damage", "rules/damage_rules.json"},
-                                               {"death", "rules/death_rules.json"},
                                                {"interaction", "rules/interaction_rules.json"},
                                                {"ground_items", "rules/ground_item_rules.json"}};
+
+// The shipped field stage's rule files (stages/field.json's rules): the kinds a stage owns.
+inline const RuleFileList kShippedStageFiles = {{"death", "rules/death_rules.json"}, {"entry", "rules/entry_carried.json"}};
 
 // Rule files as a layer's "rules" object.
 inline std::string RuleFilesJson(const RuleFileList& files) {
@@ -471,6 +609,20 @@ inline std::string CommonWithout(const std::string& kind) {
         if (file.first != kind) files.push_back(file);
     }
     return RuleFilesJson(files);
+}
+
+// The shipped field stage's rules object without one kind.
+inline std::string StageWithout(const std::string& kind) {
+    RuleFileList files;
+    for (const auto& file : kShippedStageFiles) {
+        if (file.first != kind) files.push_back(file);
+    }
+    return RuleFilesJson(files);
+}
+
+// A stage file's text.
+inline std::string StageText(const std::string& id, const std::string& rules) {
+    return R"({"version": 1, "id": ")" + id + R"(", "rules": )" + rules + "}";
 }
 
 // A rule layer's text (rules/rules.json, plays/solo.json, plays/multi.json): its rule files.
@@ -510,8 +662,8 @@ inline std::shared_ptr<PW::GameContent> WithReachTeamRules(const std::string& fi
 }
 
 // A content root of a test's own: the shipped character (its files and models), the shipped rules and team rules, the
-// arenas it writes (none of their maps: LoadGameContent does not read them) and an expedition of one leg for each, as the
-// shipped ones (each arena that reads, by its id).
+// arenas it writes (none of their maps: LoadGameContent does not read them) and an expedition of one leg for each on the
+// training stage (each arena that reads, by its id).
 struct ContentFolder {
     std::filesystem::path root;
     ContentFolder() {
@@ -520,7 +672,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "scenes", "weapons", "items"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "team_rules", "stages", "scenes", "weapons", "items"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
@@ -556,8 +708,8 @@ struct ContentFolder {
             if (!arena) continue;
             expeditions += (first ? "\"" : ", \"") + arena->id + ".json\"";
             first = false;
-            Write("expeditions/" + arena->id + ".json", R"({"version": 2, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
-                                                            R"(", "legs": [{"arena": ")" + arena->id + R"("}], "after_last": "leave"})");
+            Write("expeditions/" + arena->id + ".json", R"({"version": 3, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
+                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "stage": "training"}], "after_last": "leave"})");
         }
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
@@ -592,11 +744,13 @@ struct PlayedMatch {
     K::EntityId next = 5'000'001;
     K::EntityId nextItem = 6'000'001;
 
-    // wrap: the test's own registrations around the Match's World (as world/MatchSaves.hpp's WithMatchSaves).
+    // wrap: the test's own registrations around the Match's World; stage: the stage it plays (an index into the
+    // content's stages).
     PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t teamRules, const std::size_t arena = 0,
-                const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}) {
+                const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}, const std::size_t stage = 0) {
+        const auto onStage = [stage](PW::WorldOptions& options) { options.stage = stage; };
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, arena, {}, 60, teamRules, {}, LoadoutForUsers(), wrap);
+                             [c = clock] { return *c; }, arena, {}, 60, teamRules, {}, LoadoutForUsers(), onStage, wrap);
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }
@@ -613,9 +767,11 @@ struct PlayedMatch {
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
         World().Insert(id, PW::HitRecord{});
+        World().Insert(id, PW::PickupRecord{});
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
         Equip(World(), id, nextItem, list);
         return id;
     }

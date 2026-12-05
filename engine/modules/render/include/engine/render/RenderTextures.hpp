@@ -26,7 +26,6 @@
 #include <vector>
 
 #include "engine/image/ImageData.hpp"
-#include "engine/kernel/Hash.hpp"
 
 namespace GYO::Engine::Render {
 
@@ -246,6 +245,7 @@ struct RenderCommands;
 // (refused) is not in it, and is asked for again the next frame.
 class RenderFrameReceipt final {
 public:
+    static constexpr bool kInSummary = false;
     // A pass of this frame drew on the target (as colour or as depth) and the frame was handed to the GPU.
     void RecordDrawn(TextureId target);
     // The target's texture is now this size (made at it); a later size of the same frame replaces it.
@@ -260,12 +260,11 @@ private:
     std::vector<TextureTargetSize> applied_;
 };
 
-inline void HashValue(Kernel::Hasher&, const RenderFrameReceipt&) {}
-
 // render_world's Resource. The asks of a frame stay until render_world clears them after the frame was drawn (its
 // Cleanup stage); a backend reads them in order before it draws. Ids are never given twice.
 class RenderTextures final {
 public:
+    static constexpr bool kInSummary = false;
     // A new texture with these pixels (all its levels). A zero width or height, levels not 1 to TextureMaxLevels, or
     // pixels of another size than TextureBytes, is a Programmer Error.
     TextureId Create(TextureDesc desc, std::vector<std::uint8_t> pixels);
@@ -349,7 +348,5 @@ private:
     std::optional<TargetSize> main_;
     std::vector<TextureOp> pending_;
 };
-
-inline void HashValue(Kernel::Hasher&, const RenderTextures&) {}
 
 } // namespace GYO::Engine::Render

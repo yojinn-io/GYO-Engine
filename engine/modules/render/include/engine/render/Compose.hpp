@@ -22,7 +22,6 @@
 #include <span>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
@@ -70,13 +69,12 @@ private:
 // render's Resource in the render World (camera_render): one slot per extracted camera (ExtractedCameras' order, made
 // when the cameras are extracted) and the passes of views that are no camera's; ComposePasses empties them.
 struct CameraPasses final {
+    static constexpr bool kInSummary = false;
     // Passes before every camera: the views that are no camera's (Bevy's RootNonCameraView: a point or spot light's
     // shadow map).
     std::vector<RenderPass> beforeCameras;
     std::vector<CameraPhases> byCamera;
 };
-
-inline void HashValue(Kernel::Hasher&, const CameraPasses&) {}
 
 // Appends the frame's passes to out (and the cameras' retained targets to out.retained): beforeCameras, then camera by
 // camera in order. A camera's clear goes first (as

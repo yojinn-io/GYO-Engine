@@ -117,7 +117,7 @@ TEST_CASE("kernel trace: a Run is one span, each System that runs one span insid
     auto rig = MakeRig([](Registrar& r) {
         Data(r);
         r.AddSystem<&Quiet>(B("First", "A"));
-        r.AddSystem<&Quiet>(B("Second", "B", {}, {"First"}));
+        r.AddSystem<&Quiet>(B("Second", "B", {}, {OrderName<"First">{}}));
     }, false, "Match");
     Recording recording;
     KERNEL_REQUIRE_RUN_OK(rig->Run());

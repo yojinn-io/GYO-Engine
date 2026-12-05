@@ -12,6 +12,9 @@
 #include "engine/kernel/Kernel.hpp"
 
 #include <random>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace {
 
@@ -40,7 +43,7 @@ void RegisterSyntheticSimulation(GYO::Engine::Orchestration::WorldSetup& setup) 
     Mount first;
     first.schedule = "FixedUpdate";
     first.stage = "Update";
-    first.before = {"CheckSynthetic"};
+    first.before = {OrderName<"CheckSynthetic">{}};
     setup.Registrar().AddSystem<&AdvanceSynthetic>({.name = "AdvanceSynthetic", .mounts = {first}});
     Mount second;
     second.schedule = "FixedUpdate";

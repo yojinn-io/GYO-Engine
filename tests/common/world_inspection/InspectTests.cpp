@@ -22,6 +22,10 @@
 #include "engine/logging/Write.hpp"
 
 #include "WorldInspectionTestSupport.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
+using GYO::Test::SetName;
 
 using namespace GYO::Test::WorldInspection;
 
@@ -128,18 +132,19 @@ void RegisterSim(K::Registrar& r) {
     r.Effect("IO:test");
     r.Relationship<DockedTo>();
     // Two sets of one name in two schedules (a set's name is unique in its schedule only).
-    r.Set({.name = "Late", .schedule = "Step", .after = {"Bump"}}, {K::Condition<&Always>("Always")});
-    r.Set({.name = "Late", .schedule = "Other"});
+    r.Set({.name = "Late", .schedule = "Step", .after = {OrderName<"Bump">{}}}, {K::Condition<&Always>("Always")});
+    r.Set({.name = "Late", .schedule = "Other", .before = {SetName<"NeverDeclared">{}}});
 
     K::SystemOptions bump = In("Bump", "Step", "A");
     bump.effects = {"IO:test"};
     r.AddSystem<&Bump>(bump);
     K::SystemOptions send = In("SendPing", "Step", "A");
-    send.mounts[0].after = {"Bump"};
-    send.mounts[0].before = {"Mid"};
+    // NotLoaded: a target no Module registered (an unresolved order).
+    send.mounts[0].after = {OrderName<"Bump">{}, OrderName<"NotLoaded">{}};
+    send.mounts[0].before = {OrderName<"Mid">{}};
     r.AddSystem<&SendPing>(send);
     K::SystemOptions read = In("ReadPing", "Step", "B");
-    read.mounts[0].sets = {"Late"};
+    read.mounts[0].sets = {SetName<"Late">{}};
     read.mounts[0].conditions = {K::Condition<&Always>("Always")};
     r.AddSystem<&ReadPing>(read);
     r.AddSystem<&SpawnSeed>(In("SpawnSeed", "Step", "B"));
@@ -149,7 +154,7 @@ void RegisterSim(K::Registrar& r) {
     REQUIRE(r.RemoveSystem("Gone"));
     r.AddSystem<&Replacement>(In("Gone", "Step", "B"));
     K::SystemOptions idle = In("Idle", "Other", "S");
-    idle.mounts[0].sets = {"Late"};
+    idle.mounts[0].sets = {SetName<"Late">{}, SetName<"NotDeclared">{}};
     r.AddSystem<&Idle>(idle);
     r.Hook<Mass, &OnMassAdded>(K::HookTrigger::OnAdd, {.name = "OnMassAdded"});
     r.Observer<Rang, &OnRang>({.name = "OnRang"});
@@ -298,6 +303,7 @@ TEST_CASE("contract: WI-6: each section of the registry snapshot is wired to its
     CHECK(s.Section("initial_value").size() == types.InitialValues().size());
     CHECK(s.Section("plan").size() == types.Plans().size());
     CHECK(s.Section("tie_break").size() == types.TieBreaks().size());
+    CHECK_MESSAGE(s.Section("unresolved_order").size() == types.UnresolvedOrders().size(), "[wi-unresolved-order]");
     REQUIRE(s.Section("allotter").size() == 1);
     CHECK(Text(*s.Section("allotter")[0], "resource") == "SeqAllotter");
     REQUIRE(s.Section("named_set_member").size() == 1);
@@ -358,6 +364,30 @@ TEST_CASE("contract: WI-6: a System is referred to by its registration sequence;
     CHECK(declared);
 }
 
+TEST_CASE("contract: WI-6: an order with no target is an unresolved_order: who (a System by seq, a set by name), what it asked") {
+    Logged logged;
+    auto product = Make(Scenario(true));
+    const Snapshot s = Of(Snapshots(logged), "Sim").at(0);
+    const K::FrozenRegistry& types = product->World("Sim").GetWorld().Types();
+    const auto unresolved = s.Section("unresolved_order");
+    REQUIRE_MESSAGE(unresolved.size() == 3, "[wi-unresolved-order]");
+    CHECK(Text(*unresolved[0], "schedule") == "Step");
+    CHECK(Uint(*unresolved[0], "system") == types.SystemNamed("SendPing")->registrationSeq);
+    CHECK(Text(*unresolved[0], "relation") == "after");
+    CHECK(Text(*unresolved[0], "name") == "NotLoaded");
+    CHECK_FALSE(Bool(*unresolved[0], "target_set"));
+    CHECK(Text(*unresolved[1], "schedule") == "Other");
+    CHECK(Uint(*unresolved[1], "system") == types.SystemNamed("Idle")->registrationSeq);
+    CHECK(Text(*unresolved[1], "relation") == "in");
+    CHECK(Text(*unresolved[1], "name") == "NotDeclared");
+    CHECK(Bool(*unresolved[1], "target_set"));
+    CHECK(Text(*unresolved[2], "schedule") == "Other");
+    CHECK_MESSAGE(Text(*unresolved[2], "set") == "Late", "[wi-unresolved-set-subject] a set's order names the set");
+    CHECK(Text(*unresolved[2], "relation") == "before");
+    CHECK(Text(*unresolved[2], "name") == "NeverDeclared");
+    CHECK(Bool(*unresolved[2], "target_set"));
+}
+
 TEST_CASE("contract: WI-6: a set, its order and its conditions carry their schedule (a set name is unique per schedule)") {
     Logged logged;
     auto product = Make(Scenario(true));
@@ -366,10 +396,15 @@ TEST_CASE("contract: WI-6: a set, its order and its conditions carry their sched
     for (const L::StoredRecord* set : s.Section("set")) sets.insert(Text(*set, "schedule") + "/" + Text(*set, "name"));
     CHECK(sets == std::multiset<std::string>{"Other/Late", "Step/Late"});
     const auto orders = s.Section("set_order");
-    REQUIRE(orders.size() == 1);
+    REQUIRE(orders.size() == 2);
     CHECK(Text(*orders[0], "schedule") == "Step");
     CHECK(Text(*orders[0], "relation") == "after");
     CHECK(Text(*orders[0], "name") == "Bump");
+    CHECK_FALSE(Bool(*orders[0], "target_set"));
+    CHECK(Text(*orders[1], "schedule") == "Other");
+    CHECK(Text(*orders[1], "relation") == "before");
+    CHECK(Text(*orders[1], "name") == "NeverDeclared");
+    CHECK_MESSAGE(Bool(*orders[1], "target_set"), "[wi-target-set] an order to a set label says so");
     const auto conditions = s.Section("set_condition");
     REQUIRE(conditions.size() == 1);
     CHECK(Text(*conditions[0], "schedule") == "Step");

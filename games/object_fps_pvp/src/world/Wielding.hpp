@@ -41,22 +41,17 @@ StatView ViewOf(const GameRules& rules, Items& items) {
     return StatView{rules, [&items](const K::EntityId id) { return items.template Get<Item>(id); }};
 }
 
-// The weapon a player holds and the rules it acts with: the item in its ActiveItem's slot, when that is a weapon (its
-// final rules: FinalWeaponRules decides), and its index in the weapon table.
-struct Wielded final {
-    K::EntityId item = 0;
-    sim::WeaponRules rules;
-    std::uint32_t weapon = 0;
-};
-// The weapon in one of a holder's slots and its final rules (none: the slot is empty or holds no weapon).
+// The weapon in one of a holder's slots and its final rules (FinalStats.hpp Wielded): slot 0 is no slot, the holder's
+// default weapon; another slot, the item in it when that is a weapon (none: the slot is empty or holds no weapon).
 template <class Held, class Items>
 std::optional<Wielded> WeaponInSlot(const GameRules& rules, Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
+    if (slot == 0) return Wielded{0, holder, *FinalWeaponRules(ViewOf(rules, items), 0, holder), rules.defaultWeapon};
     const K::EntityId item = SlotItem(held, items, holder, slot);
     if (item == 0) return std::nullopt;
     auto final = FinalWeaponRules(ViewOf(rules, items), item, holder);
     if (!final) return std::nullopt;
     // A weapon's final rules come from its base rules: its definition names a weapon of the table.
-    return Wielded{item, std::move(*final), *rules.items[items.template Get<Item>(item)->definition].weapon};
+    return Wielded{item, item, std::move(*final), *rules.items[items.template Get<Item>(item)->definition].weapon};
 }
 
 template <class Active, class Held, class Items>

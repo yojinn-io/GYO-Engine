@@ -6,6 +6,7 @@
 //   World    units (fixed: the description)               build, by the screen
 //   "Solo"   the game's Local World, no net (own thread)   SoloGame: the game, its player at a random spawn; else empty
 //   "Sim"    the game's client World and net (own thread)  MultiGame: the game and its NetConnectTarget; else empty
+//                                                          (ResumeMatch too: each of its attempts is a MultiGame)
 //   "Frame"  window, input, cameras, world_ui, sdl_window  each screen its own (the menu, the lobby, the game)
 //   "Render" extracts from "Frame", ui_render, sdl_gpu      never replaced
 //
@@ -16,7 +17,10 @@
 
 #include "engine/kernel/Kernel.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/Config.hpp"
 
 #include "engine/net/NetService.hpp"
 #include "engine/os/SocketAddress.hpp"
@@ -26,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
@@ -39,7 +44,44 @@ enum class Screen : std::uint8_t {
     Lobby,      // multiplayer: the Gateway's rooms (create one, or join one)
     Room,       // multiplayer: a room's members get ready; its owner starts it
     MultiGame,  // a game connected to a Match
+    // A game the player may still be in, being joined again (disconnect-keep-seat declaration 4.7): "再接続中…"
+    // until an attempt (a MultiGame) takes the player over, the game is judged ended, or the player gives it up.
+    ResumeMatch,
 };
+
+// A multiplayer game's entry (save-loadout declaration 6.3 point 1): its request (drawn once, kept for the game), the
+// list it hands in (the save's carried list when the game was entered) and whether the Match's receipt was taken into
+// the save. Only in memory: a Client that crashes loses it, as it loses what it carried.
+struct EntryCarried final {
+    static constexpr bool kInSummary = false;
+    std::uint64_t request = 0;
+    std::vector<world::CarriedItem> items;
+    bool receipt = false;
+    friend bool operator==(const EntryCarried&, const EntryCarried&) = default;
+};
+
+// A ResumeMatch under way (disconnect-keep-seat declaration 4.7), carried by its screens (the "再接続中…" screen and
+// each attempt, a MultiGame): the save's entry it joins again (the ResumeMatch screen reads it), how long it has run
+// (nanoseconds; each screen adds its own: its give-up is the entry's hold_seconds from the start), when its last attempt
+// began and how many were made, whether it began when the Client started (then an ended game goes on to
+// ClientStart::afterSplash; else to the lobby), and the connection the game had when it began in the game (its Match,
+// the entry's address; none at the start: the entry's address is read).
+struct ResumeState final {
+    SaveEntry entry{};
+    std::int64_t spent = 0;
+    std::optional<std::int64_t> lastAttempt{};
+    std::uint64_t attempts = 0;
+    bool atStart = false;
+    std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
+};
+
+// What an attempt's connection that ended says of the game (disconnect-keep-seat declaration 4.7's table): it is
+// over for this Client (refused by the Match -- it left, or the match is full, or a refusal without a code this build
+// knows --, or a Client that can never join it: the net's protocol, fingerprint, step or ids differ; closed by the
+// Match), or it may still be joined (the token, the challenge, no answer yet). A refusal is read by the code in its
+// detail (match::DecodeAdmissionRefusal), never by its text.
+enum class ResumeVerdict : std::uint8_t { Ended, Retry };
+[[nodiscard]] ResumeVerdict JudgeAttemptEnd(GYO::Engine::Net::DisconnectReason reason, std::string_view detail) noexcept;
 
 // A screen to go to and what it needs.
 struct ScreenChange final {
@@ -59,17 +101,35 @@ struct ScreenChange final {
     // SoloRoom, SoloGame, MultiGame: the expedition the room chose (its map), by id; the single player's room comes
     // back to it.
     std::string expedition{};
+    // SoloGame, MultiGame: the stage played, by its id (the leg's); empty, or one this Client does not have: the first
+    // installed one (a Match then says which it plays).
+    std::string stage{};
+    // SoloGame: what the player enters carrying (the save's carried list, read by the single player's room when the
+    // stage takes it; none otherwise).
+    std::vector<world::CarriedItem> carried{};
+    // MultiGame: its entry. Given by a game built again for the same Match (another team rule or arena: LeaveOnEnd) and
+    // by ResumeMatch (the entry it joins again); none: entering the screen makes a new one (EnterGame), whose carried
+    // list the first hand-in reads from the save (HandIn).
+    // ResumeMatch: the game's entry when it came from the game (none: the save's, at the start).
+    std::optional<EntryCarried> entry{};
+    // MultiGame, ResumeMatch: the deaths the game counted so far (a game joined again goes on counting), and the respawn
+    // tick of the last one counted (world::CountDeath: the same death is not counted again).
+    std::uint64_t deaths = 0;
+    std::uint64_t deathSeen = 0;
+    // ResumeMatch, and a MultiGame that is its attempt.
+    std::optional<ResumeState> resume{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
 struct ScreenRequest final {
+    static constexpr bool kInSummary = false;
     std::optional<ScreenChange> next;
 };
-inline void HashValue(GYO::Kernel::Hasher&, const ScreenRequest&) {}
 
 // What the program reads after the runner returns, carried from screen to screen (a Resource of the Frame World,
 // CarryOver).
 struct FrameNotes final {
+    static constexpr bool kInSummary = false;
     std::int64_t framesLeft = -1;  // > 0: the frames before the window closes itself (--frames); -1: never
     bool shown = false;            // a screen's document was laid out
     std::string failure{};           // why a screen's document was not shown (empty: no failure seen)
@@ -78,7 +138,6 @@ struct FrameNotes final {
     std::string map{};               // why the game's map did not load
     std::string content{};           // why the content did not load (the start screen closes the window)
 };
-inline void HashValue(GYO::Kernel::Hasher&, const FrameNotes&) {}
 
 // The screen now, the Product's one (O-15). Written only between frames, by ChangeScreen.
 class ScreenDirector final {
@@ -108,21 +167,23 @@ struct ClientStart final {
     // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, or --connect's
     // game).
     ScreenChange afterSplash;
+    // The content's client/client.json (world/Config.hpp; the program reads it before it starts).
+    world::ClientConfig config;
 };
 
 
 // An address as --connect and a room's connect give it: an IPv4 address and a port (A.B.C.D:P, port 1 to 65535).
 [[nodiscard]] std::optional<GYO::Engine::OS::SocketAddress> ParseMatchAddress(std::string_view text);
 
-// The settings in force (a Resource of every Frame World, carried from screen to screen; ClientStart's first).
-inline void HashValue(GYO::Kernel::Hasher&, const ClientSettings&) {}
-
 // What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
-// reads and the arena of its first leg, by id.
+// reads, the arena and the stage of its first leg, by id, and whether the single player's game on it takes the carried
+// items from the save (the solo rules' entry on that stage: the single player's room reads the save only then).
 struct ExpeditionChoice final {
-    std::string id;
-    std::string name;
-    std::string arena;
+    std::string id{};
+    std::string name{};
+    std::string arena{};
+    std::string stage{};
+    bool soloTakesCarried = false;
 };
 
 // A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.
@@ -146,8 +207,8 @@ struct RoomChoices final {
 [[nodiscard]] std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, std::string_view id);
 // A room's map (an expedition's id): the installed expedition's name; one this Client does not have, its id.
 [[nodiscard]] std::string ExpeditionName(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
-// A room's map: the installed expedition (one this Client does not have: its id for its name and no arena -- the Match
-// says what it plays).
+// A room's map: the installed expedition (one this Client does not have: its id for its name, no arena and no stage --
+// the Match says what it plays).
 [[nodiscard]] ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
@@ -157,8 +218,8 @@ struct RoomChoices final {
 [[nodiscard]] bool SimPlays(Screen screen) noexcept;
 [[nodiscard]] bool SoloPlays(Screen screen) noexcept;
 
-// The single player's save in the player's directory (empty directory: none).
-[[nodiscard]] std::string SoloSavePath(const std::string& dataDirectory);
+// The player's save (Save.hpp) in the player's directory (empty directory: none).
+[[nodiscard]] std::string SavePath(const std::string& dataDirectory);
 
 // The runner's part: whether the Frame World asks for another screen.
 [[nodiscard]] bool ScreenChangeWanted(O::Product& product);

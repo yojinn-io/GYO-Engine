@@ -22,8 +22,21 @@ struct StatView final {
     std::function<const Item*(K::EntityId)> item;
 };
 
-// The rules a weapon (an item entity) acts with in its holder's hands; nullopt when the entity is not a weapon.
+// The rules a weapon (an item entity) acts with in its holder's hands; nullopt when the entity is not a weapon. Weapon
+// 0: the holder's default weapon (GameRules::defaultWeapon), which is no item.
 [[nodiscard]] std::optional<sim::WeaponRules> FinalWeaponRules(const StatView& view, K::EntityId weapon, K::EntityId holder);
+
+// The weapon a holder acts with (world/Wielding.hpp finds it) and the rules it acts with (FinalWeaponRules).
+struct Wielded final {
+    // The item in hand (0: the holder's default weapon, which is no item).
+    K::EntityId item = 0;
+    // What keeps the weapon's state (WeaponTiming, and Magazine when it has one): the item, or for the default weapon
+    // the holder itself.
+    K::EntityId state = 0;
+    sim::WeaponRules rules;
+    // Its index in the weapon table.
+    std::uint32_t weapon = 0;
+};
 
 // The values a character (a player entity) acts with.
 [[nodiscard]] sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId character);

@@ -14,11 +14,23 @@
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/rollback/RollbackStrategy.hpp"
+#include "engine/rollback/Runtime.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
 
 namespace GYO::Engine::Net {
 namespace {
+
+// The net Module's own Systems that its other Systems order against.
+struct ReceiveNetSystem final {
+    static constexpr std::string_view kName = "ReceiveNet";
+};
+struct SendNetSystem final {
+    static constexpr std::string_view kName = "SendNet";
+};
+struct SendInputsSystem final {
+    static constexpr std::string_view kName = "SendInputs";
+};
 
 using Detail::SystemResult;
 
@@ -167,8 +179,9 @@ void NetModule::Configure(Orchestration::ProductSetup& setup) {
     const NetProductOptions* given = setup.Options<NetProductOptions>();
     if (given == nullptr) return; // G-1: no settings, nothing made, no socket opened
     NetProductOptions options = *given;
-    // The transport's channels are the net Module's own: replication's reliable messages, then its values.
-    options.session.transport.channels = {{ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0}};
+    // The transport's channels are the net Module's own: replication's reliable messages, its values, then the
+    // product's client messages (their own reliable channel, below the replication's).
+    options.session.transport.channels = {{ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0}, {ChannelKind::OrderedReliable, 0}};
     std::shared_ptr<Link> link = options.link;
     // A server listens from the start; a client's socket opens with its first NetConnectTarget (net-connect-target
     // 4.5: a Product whose client Worlds never name a server never opens one).
@@ -206,8 +219,8 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
     r.Message<NetLinkFailed>({.name = "NetLinkFailed"});
     // A client World's connection (D-8): put by the product's prepare function or a replacement's extra.
     r.Resource<NetConnectTarget>({.name = "NetConnectTarget"});
-    r.AddSystem<&ReceiveNet>(Detail::MountedAt("ReceiveNet", Orchestration::DefaultSchedules::first));
-    Kernel::SystemOptions send = Detail::MountedAt("SendNet", Orchestration::DefaultSchedules::last);
+    r.AddSystem<&ReceiveNet>(Detail::MountedAt(std::string(ReceiveNetSystem::kName), Orchestration::DefaultSchedules::first));
+    Kernel::SystemOptions send = Detail::MountedAt(std::string(SendNetSystem::kName), Orchestration::DefaultSchedules::last);
     if (role->idRange) {
         r.AddSystem<&SendNetGivenRange>(std::move(send));
     } else {
@@ -219,30 +232,35 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
     if (role->role == NetRole::Server) {
         r.Resource<NetOutbox>({.name = "NetOutbox"});
         r.Resource<NetPlacedRecord>({.name = "NetPlacedRecord"});
+        r.Resource<NetInbox>({.name = "NetInbox"});
         Kernel::SystemOptions out = Detail::MountedAt("ReplicateOut", Orchestration::DefaultSchedules::last);
-        out.mounts.front().before.push_back("SendNet");
+        out.mounts.front().before.push_back(SendNetSystem{});
         r.AddSystem<&Detail::ReplicateOut>(std::move(out));
         Detail::MarkOneEnd(setup, "ReplicateOut", "the net Module reads the server's World for its clients");
         Kernel::SystemOptions inputs = Detail::MountedAt("ReceiveInputs", Orchestration::DefaultSchedules::first);
-        inputs.mounts.front().after.push_back("ReceiveNet");
+        inputs.mounts.front().after.push_back(ReceiveNetSystem{});
         r.AddSystem<&Detail::ReceiveInputs>(std::move(inputs));
         Detail::MarkOneEnd(setup, "ReceiveInputs", "the net Module fills the Peers' input buffers at the server");
+        Kernel::SystemOptions clientMessages = Detail::MountedAt("ReceiveClientMessages", Orchestration::DefaultSchedules::first);
+        clientMessages.mounts.front().after.push_back(ReceiveNetSystem{});
+        r.AddSystem<&Detail::ReceiveClientMessages>(std::move(clientMessages));
+        Detail::MarkOneEnd(setup, "ReceiveClientMessages", "the net Module reads the clients' messages at the server");
     } else {
         r.Resource<NetReplicaState>({.name = "NetReplicaState"});
         r.Message<ServerWorldReplaced>({.name = "ServerWorldReplaced"});
         Kernel::SystemOptions apply = Detail::MountedAt("ApplyReplication", Orchestration::DefaultSchedules::first);
-        apply.mounts.front().after.push_back("ReceiveNet");
+        apply.mounts.front().after.push_back(ReceiveNetSystem{});
         r.AddSystem<&Detail::ApplyReplication>(std::move(apply));
         r.AddSystem<&Detail::NotifyReplica>(Detail::MountedAt("NotifyReplica", Orchestration::DefaultSchedules::preUpdate));
         // The clock sync (D-9): a Tick writer of the time Module's list (WT-5), at the client only.
         r.Resource<ClockSync>({.name = "ClockSync"});
         Kernel::SystemOptions clock = Detail::MountedAt("SyncClock", Orchestration::DefaultSchedules::last);
-        clock.mounts.front().before.push_back("SendInputs");
+        clock.mounts.front().before.push_back(SendInputsSystem{});
         r.AddSystem<&Detail::SyncClock>(std::move(clock));
         WorldTime::WorldTimeModule::AddTickWriter(setup, "SyncClock");
         Detail::MarkOneEnd(setup, "SyncClock", "the net Module's clock sync moves the client's Tick toward the Match's");
-        Kernel::SystemOptions inputs = Detail::MountedAt("SendInputs", Orchestration::DefaultSchedules::last);
-        inputs.mounts.front().before.push_back("SendNet");
+        Kernel::SystemOptions inputs = Detail::MountedAt(std::string(SendInputsSystem::kName), Orchestration::DefaultSchedules::last);
+        inputs.mounts.front().before.push_back(SendNetSystem{});
         r.AddSystem<&Detail::SendInputs>(std::move(inputs));
         Detail::MarkOneEnd(setup, "SendInputs", "the net Module sends the client's inputs");
         // It writes the replicated components (decision data at K2) at the client only.
@@ -255,7 +273,7 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
             // sync point.
             Kernel::SystemOptions keep = Detail::MountedAt("KeepPeerInBeing", k3->decideStage);
             if (!k3->frameSchedule.empty()) keep.mounts.front().schedule = k3->frameSchedule;
-            keep.mounts.front().before.push_back("RunRollback");
+            keep.mounts.front().before.push_back(Rollback::RunRollbackSystem{});
             r.AddSystem<&KeepPeerInBeing>(std::move(keep));
             Detail::MarkOneEnd(setup, "KeepPeerInBeing", "the net Module keeps the client's own Peer out of its rollbacks");
         }
@@ -279,6 +297,7 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         link.idRange = givenRange;
         link.registry = std::make_shared<const NetRegistry>(table.registry);
         link.valueBytesPerTick = table.valueBytesPerTick;
+        link.spawnBytesPerTick = table.spawnBytesPerTick;
         if (rollbackStrategy) {
             link.rollsBack = true;
             link.rollbackDepth = rollbackStrategy->DefaultInputLength();
@@ -302,6 +321,7 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
                 service->BeginServerWorld();
                 world.SetResource(NetOutbox{});
                 world.SetResource(NetPlacedRecord{});
+                world.SetResource(NetInbox{});
             } else {
                 NetReplicaState state;
                 // B1, R2: the epoch grows with every client World of the Product. A new connection carries it in its

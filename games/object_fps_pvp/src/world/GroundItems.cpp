@@ -118,10 +118,12 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
 // target is an item on the ground is picked up by PlanPickup. Taking an item off the ground (OnGround off, its ItemIn
 // in) is one batch of commands; the stacks' counts are written at once, so a later actor in the step sees what an
 // earlier one left. An item an earlier actor took whole is not there for a later one (the commands apply after the
-// System). A weapon picked up empty-handed (ActiveItem 0) is held.
+// System). A weapon picked up empty-handed (ActiveItem 0) is held. When something moved to the actor, its PickupRecord
+// takes the step's tick (the pickup sound's; sound-fill declaration 2.2).
 K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
                             PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks,
-                            K::Query<K::Write<WeaponTiming>> timings, K::Query<K::Write<ActiveItem>> active, K::Res<GameRules> rules,
+                            K::Query<K::Write<WeaponTiming>> timings, K::Query<K::Write<ActiveItem>> active,
+                            K::Query<K::Write<PickupRecord>> records, K::Res<GameRules> rules,
                             K::Despawn despawn,
                             K::CommandsFor<K::Inserts<ItemIn>, K::Removes<OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>
                                 commands) {
@@ -141,13 +143,19 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
             merged += added;
         }
         if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;
+        if (merged != 0 || plan.slot != 0) {
+            if (auto record = records.GetMut<PickupRecord>(used->actor); record && record.Read().tick != used->tick) record->tick = used->tick;
+        }
         if (plan.slot != 0) {
             commands.Remove<OnGround>(target);
             TakeGroundDerived(commands, target);
             commands.Insert(target, ItemIn{used->actor, plan.slot});
             if (timings.Get<WeaponTiming>(target) != nullptr) timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
             if (BaseWeaponRules(*rules, item) != nullptr) {
-                if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0) holding->slot = plan.slot;
+                // Empty-handed (the default weapon in hand, no change under way): the weapon picked up is in hand.
+                if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
+                    holding.Get() = ActiveItem::Holding(plan.slot);
+                }
             }
             taken.insert(target);
         } else if (plan.left == 0) {
@@ -167,7 +175,7 @@ void RegisterGroundItems(O::WorldSetup& setup) {
     // says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated schedule unless
     // it is skipped while resimulating; it is truly never resimulated (the Match does not roll back, a Client does not
     // run it), so it says so.
-    K::SystemOptions pick = FixedSystem("PickUpItems", std::string(O::DefaultSchedules::postUpdate), {kJudgeInteractions}, Networked(setup));
+    K::SystemOptions pick = FixedSystem("PickUpItems", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
     RB::RollbackEntry(setup).SkipDuringResimulation(pick);
     r.AddSystem<&PickUpItems>(std::move(pick));
 }

@@ -36,6 +36,7 @@ struct Command final {
     std::uint32_t entry = 0;     // Play only: the table entry holding the clip
     std::uint32_t rampFrames = 0; // SetGain only
     bool loop = false;           // Play only
+    std::uint32_t clipOffset = 0; // Play only
 };
 static_assert(std::is_trivially_copyable_v<Command>);
 
@@ -257,7 +258,7 @@ SoundHandle Submitter::Play(const PlayRequest& request) {
     slot_->held[entry] = request.clip;
     const std::uint64_t handle = slot_->handlePrefix | (slot_->lastSequence + 1);
     if (!Enqueue(Command{CommandKind::Play, request.at, request.gainLeft, request.gainRight, request.clip.View(),
-                         handle, entry, 0, request.loop})) {
+                         handle, entry, 0, request.loop, request.clipOffset})) {
         slot_->held[entry] = Clip{};
         slot_->freeEntries.push_back(entry);
         slot_->droppedQueueFull.fetch_add(1, std::memory_order_relaxed);
@@ -430,7 +431,8 @@ void Mixer::Render(const Base::Span<std::int16_t> interleavedOut, const Time::Ti
                 const std::uint64_t lease = Detail::LeaseMark(i + 1, command.entry);
                 const Detail::StartOutcome outcome = state.voices.ScheduleChecked(
                     Detail::ScheduledPlay{command.view, blockStart + offset + state.delayFrames, command.gainLeft,
-                                          command.gainRight, command.handle, lease, command.loop});
+                                          command.gainRight, command.handle, lease, command.loop,
+                                          command.clipOffset});
                 if (outcome == Detail::StartOutcome::NoVoice) HandBack(state, lease);
                 return;
             }

@@ -85,13 +85,13 @@ inline void Data(Registrar& r, bool allotter = false) {
     r.Schedule(TickSchedule());
 }
 
-inline SystemOptions B(std::string name, std::string stage, std::vector<std::string> before = {},
-                       std::vector<std::string> after = {}) {
+inline SystemOptions B(std::string name, std::string stage, std::vector<OrderTarget> before = {},
+                       std::vector<OrderTarget> after = {}) {
     return Sys(std::move(name), {At("Tick", std::move(stage), std::move(before), std::move(after))});
 }
 
-inline SystemOptions C(std::string name, std::string stage, std::vector<std::string> before = {},
-                       std::vector<std::string> after = {}) {
+inline SystemOptions C(std::string name, std::string stage, std::vector<OrderTarget> before = {},
+                       std::vector<OrderTarget> after = {}) {
     return Sys(std::move(name), {At("Tick", std::move(stage), std::move(before), std::move(after))});
 }
 

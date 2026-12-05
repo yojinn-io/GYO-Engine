@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "engine/camera/Camera.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -65,6 +64,7 @@ struct ExtractedCamera final {
 // render's Resource in the render World (camera_render): the active, valid cameras of this frame, by order, then by
 // source entity (Bevy sorts by order and target, bevy_render/src/camera.rs:836; the entity makes ties certain).
 struct ExtractedCameras final {
+    static constexpr bool kInSummary = false;
     std::vector<ExtractedCamera> cameras;
     // The render targets none of whose cameras draws this frame, with a picture: ComposePasses retains them
     // (RenderCommands::retained; render-pipeline declaration 14.11).
@@ -87,6 +87,7 @@ struct Extracted2dItem final {
 // render's Resource in the render World (sprite_render): this frame's 2D items, in source entity order (sprites
 // first, then shapes; the order a pass draws them in is decided by z, Queue2d).
 struct Extracted2dItems final {
+    static constexpr bool kInSummary = false;
     std::vector<Extracted2dItem> items;
 };
 
@@ -128,6 +129,7 @@ struct ResolvedImage final {
 // drawable showed it.
 class RenderImages final {
 public:
+    static constexpr bool kInSummary = false;
     // The texture of image for this frame, made from its pixels (all its levels, in its format; TextureFormatOf) when
     // there is none (asked on textures); the white texture for no picture. Null image data (an asset not loaded, a null
     // pointer): nullopt, the drawable is skipped. A picture that cannot be sampled as the key asks (TextureFormatOf):
@@ -154,10 +156,6 @@ private:
     std::size_t refused_ = 0;
     std::string lastRefusal_;
 };
-
-inline void HashValue(Kernel::Hasher&, const ExtractedCameras&) {}
-inline void HashValue(Kernel::Hasher&, const Extracted2dItems&) {}
-inline void HashValue(Kernel::Hasher&, const RenderImages&) {}
 
 // The vertices and indices of a sprite of this size (world units), uv over region (0..1 of the picture), as two
 // triangles.

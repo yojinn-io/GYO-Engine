@@ -8,12 +8,14 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -26,23 +28,25 @@ struct CarriedItem final {
     friend bool operator==(const CarriedItem&, const CarriedItem&) = default;
 };
 
-// An entry of a list that was not made: whose, which, and why. The rest of the list is made; what to do about it is not
-// the World's (the errors say what happened, the caller decides).
+// An entry of a list that was not made: whose, which (its item and slot, and its place in the list: index 0 is the
+// first entry), and why. The rest of the list is made; what to do about it is not the World's (the errors say what
+// happened, the caller decides).
 struct CarriedRefusal final {
     std::uint64_t userId = 0;
     std::string item;
     std::string slot;
     std::string reason;
+    std::uint32_t index = 0;
     friend bool operator==(const CarriedRefusal&, const CarriedRefusal&) = default;
 };
 
 // The lists by user (a Resource; empty: every player enters with nothing; a list is taken out when its user's player
 // is made from it), and the entries refused so far (appended then). Not decision data: the items it makes are.
 struct CarriedAtEntry final {
+    static constexpr bool kInSummary = false;
     std::map<std::uint64_t, std::vector<CarriedItem>> byUser;
     std::vector<CarriedRefusal> refused;
 };
-void HashValue(K::Hasher&, const CarriedAtEntry&);
 
 // One item a list makes: its Item, its slot, whether it is a weapon (WeaponTiming), its Magazine (a weapon with a
 // magazine) and its Stack (a stackable item).
@@ -116,5 +120,35 @@ void PutCarried(K::World& world, K::EntityId holder, const CarriedPlan& plan, K:
 // The entry's list of a user, taken out of the lists (it is used once) and planned; its refusals appended to the
 // lists' (CarriedAtEntry::refused). nullopt: the user has no list.
 [[nodiscard]] std::optional<CarriedPlan> TakeCarried(const GameRules& rules, CarriedAtEntry& carried, std::uint64_t userId);
+
+// What a holder carries, as a list of the entry's kind (integration declaration S7; what a save keeps and a settlement
+// gives back): each held item with an ItemIn as its definition's id, its slot's name, its Magazine's rounds and its
+// Stack's count (0 when it has none), in the slots' order (the character's, never HeldItems' order). Read through any
+// source with Get<T>(entity) -> const T*: held gives HeldItems, items gives Item and ItemIn, states gives Magazine and
+// Stack (a System's Queries, or a World).
+template <class Held, class Items, class States>
+[[nodiscard]] std::vector<CarriedItem> CarriedOf(const GameRules& rules, const Held& held, const Items& items, const States& states,
+                                                 const K::EntityId holder) {
+    std::vector<std::pair<std::uint32_t, CarriedItem>> found;
+    if (const HeldItems* list = held.template Get<HeldItems>(holder)) {
+        for (const K::EntityId id : *list) {
+            const Item* item = items.template Get<Item>(id);
+            const ItemIn* in = items.template Get<ItemIn>(id);
+            if (item == nullptr || in == nullptr) continue;
+            CarriedItem entry{rules.items[item->definition].id, rules.slots[in->slot - 1].name, 0, 0};
+            if (const Magazine* magazine = states.template Get<Magazine>(id)) entry.rounds = magazine->rounds;
+            if (const Stack* stack = states.template Get<Stack>(id)) entry.count = stack->count;
+            found.emplace_back(in->slot, std::move(entry));
+        }
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<CarriedItem> carried;
+    carried.reserve(found.size());
+    for (auto& [slot, entry] : found) carried.push_back(std::move(entry));
+    return carried;
+}
+
+// A player's CarriedOf in a World, by the World's GameRules (none: nothing).
+[[nodiscard]] std::vector<CarriedItem> CarriedOf(K::World& world, K::EntityId player);
 
 } // namespace object_fps_pvp::world

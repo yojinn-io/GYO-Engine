@@ -1,8 +1,9 @@
 {
   "schema": "gyo.event_sounds",
-  "version": 1,
+  "version": 2,
   "animation_events_asset_id": "object_fps_pvp.anim_events.patchwood_ak.viewmodel",
   "events": {
-    "magazine_in": { "sound_asset_id": "object_fps_pvp.audio.gun_reload", "sync_seconds": 0.33, "gain": 0.8 }
+    "magazine_in": { "sound_asset_id": "object_fps_pvp.audio.gun_reload", "sync_seconds": 0.33, "gain": 0.8, "group": "effects" },
+    "shoot": { "sound_asset_id": "object_fps_pvp.audio.gun_shoot", "sync_seconds": 0.0, "gain": 1.0, "group": "effects" }
   }
 }
