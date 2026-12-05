@@ -60,7 +60,7 @@
   },
   {
    "id": "cv-whole-blocks-unchecked",
-   "what": "a compressed level 0 that is not whole 4 by 4 blocks is encoded with padding instead of refused",
+   "what": "a compressed level 0 that is not whole 4 by 4 blocks is encoded with padding instead of refused (since image IM-2 the padded image is a Programmer Error, so the tool aborts in ImageData instead of returning an error)",
    "guards": [
     "cvtt CV-2",
     "render-pipeline-f-declaration 判定 F1-T5"
@@ -70,7 +70,7 @@
    "replace": "    if (false) {",
    "target": "gyo_cvtt_tests",
    "cases": "cvtt.texture: refuses*",
-   "expect": "NotWholeBlocks|has_value"
+   "expect": "NotWholeBlocks|has_value|GYO_ASSERT failed: format == ImageFormat::Rgba8 \\|\\| \\(width % 4 == 0"
   }
  ]
 }
