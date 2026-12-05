@@ -342,7 +342,14 @@ struct ClientView final {
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
-    bool legEnded = false;                          // a Local World's: the leg has ended (world::LegEnd)
+    // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the tick it set off
+    // at, the gate it set off from and that gate's cutscene (its timeline's asset id; empty: none). None: not set off.
+    struct Departure final {
+        std::uint64_t tick = 0;
+        GYO::Kernel::EntityId gate = 0;
+        std::string cutscene;
+    };
+    std::optional<Departure> departure;
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)

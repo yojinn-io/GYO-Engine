@@ -18,7 +18,7 @@ constexpr const char* kKindMember = "set";
 
 } // namespace
 
-std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<SceneKind>& kinds, const ItemTables& tables,
+std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<SceneKind>& kinds, const SceneTables& tables,
                                        std::string& error) {
     error.clear();
     std::string where;

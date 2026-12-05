@@ -121,6 +121,19 @@ struct PickupRecord final {
     friend bool operator==(const PickupRecord&, const PickupRecord&) = default;
 };
 
+// When a player set off from the leg (cutscene product-deploy-shot J18, J22): the tick its departure was decided, the
+// gate it set off from (a scene object's entity: the same id at every end) and the length of that gate's cutscene in
+// steps (0: none). None: it has not. Written only by the authority's deploy gates (world/Fixtures.hpp), by the team
+// rule's departure rule: each, the step the player used a gate; together, every player there the step the leg ended
+// (the gate used last). Decision data, never rolled back, replicated: a Client plays its own player's gate's cutscene
+// from the tick. At the Match, EndLeg ends the game of a player that has it cutsceneTicks steps after the tick.
+struct DepartureRecord final {
+    std::uint64_t tick = 0;
+    K::EntityId gate = 0;
+    std::uint64_t cutsceneTicks = 0;
+    friend bool operator==(const DepartureRecord&, const DepartureRecord&) = default;
+};
+
 // How a player's animation stands at the Match (its gait, its jump): what the hit shapes on its bones are placed
 // from (port inventory PV2). Not decision data and not replicated (port declaration PV6): only the Match keeps it,
 // stepped by AnimatePlayers; a Client keeps its own for the picture.
@@ -209,6 +222,7 @@ void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitRecord& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
+void HashValue(K::Hasher& h, const DepartureRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
 void HashValue(K::Hasher& h, const PlayerName& v);
 void HashValue(K::Hasher& h, const PlayerInput& v);

@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/Fixtures.hpp"
 
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/sim/CombatRules.hpp"  // sim::TicksFor: the game's one rule from seconds to steps
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
@@ -12,6 +13,8 @@
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
 #include "engine/physics_3d/Collider.hpp"
+#include "engine/rollback/Registrations.hpp"
+#include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -26,7 +29,9 @@ namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 namespace N = GYO::Engine::Net;
 namespace P = GYO::Engine::Physics3d;
+namespace RB = GYO::Engine::Rollback;
 namespace T = GYO::Engine::Transform;
+namespace WT = GYO::Engine::WorldTime;
 
 void HashValue(K::Hasher& h, const FixtureShape& v) {
     for (const float value : {v.at.x, v.at.y, v.at.z, v.yaw, v.size.x, v.size.y, v.size.z}) HashValue(h, value);
@@ -36,7 +41,11 @@ void HashValue(K::Hasher& h, const MerchantStand& v) {
     HashValue(h, v.merchant);
 }
 void HashValue(K::Hasher& h, const StashChest& v) { HashValue(h, v.shape); }
-void HashValue(K::Hasher& h, const DeployGate& v) { HashValue(h, v.shape); }
+void HashValue(K::Hasher& h, const DeployGate& v) {
+    HashValue(h, v.shape);
+    HashValue(h, v.cutscene);
+    HashValue(h, v.cutsceneSeconds);
+}
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
     HashValue(h, v.needed);
@@ -120,7 +129,7 @@ std::optional<SceneData> Guarded(std::string& error, Read&& read) {
 }
 
 // A merchant's data: the fixture's and merchant (its id, 1 to kMaxMerchantIdBytes bytes).
-std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "merchant"}, "a merchant");
         const FixtureData read = ReadFixture(data);
@@ -133,7 +142,7 @@ std::optional<SceneData> ReadMerchant(const Json::ObjectView& data, const ItemTa
 }
 
 // A stash chest's data: the fixture's.
-std::optional<SceneData> ReadStash(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+std::optional<SceneData> ReadStash(const Json::ObjectView& data, const SceneTables&, std::string& error) {
     return Guarded(error, [&] {
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "a stash chest");
         const FixtureData read = ReadFixture(data);
@@ -141,16 +150,26 @@ std::optional<SceneData> ReadStash(const Json::ObjectView& data, const ItemTable
     });
 }
 
-// A deploy gate's data: the fixture's. It counts nobody until the authority's first step.
-std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+// A deploy gate's data: the fixture's and an optional cutscene (a timeline of the content, by its asset id: its length is
+// read with it, and both are in the digest). It counts nobody until the authority's first step.
+std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
     return Guarded(error, [&] {
-        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "a deploy gate");
+        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "cutscene"}, "a deploy gate");
         const FixtureData read = ReadFixture(data);
-        SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/1", read, DeployGate{read.shape});
+        DeployGate gate{read.shape};
+        if (data::HasMember(data, "cutscene")) {
+            gate.cutscene = data::String(data::Member(data, "cutscene"), "cutscene");
+            std::string why = "the content has no timeline '" + gate.cutscene + "'";
+            const std::optional<float> seconds = tables.timelineSeconds ? tables.timelineSeconds(gate.cutscene, why) : std::nullopt;
+            if (!seconds) throw std::runtime_error("cutscene: " + why);
+            gate.cutsceneSeconds = *seconds;
+        }
+        SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/3", read, gate);
         scene.put = [put = std::move(scene.put)](K::World& world, const K::EntityId entity) {
             put(world, entity);
             world.Insert(entity, DeployState{});
         };
+        if (!gate.cutscene.empty()) scene.timelines.push_back(gate.cutscene);
         return scene;
     });
 }
@@ -159,13 +178,38 @@ std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const ItemTabl
 // player's user off (once; kept while the leg lasts, through a vacant seat and back). The players counted are the
 // connected ones (a player in a vacant seat is not: its user is away and does not hold the others). Every gate says how
 // many of them have set off; when one at least is counted and all of them have, the leg ends (LegEnd, once).
+// Who is given a DepartureRecord, and when, is the team rule's departure rule (cutscene product-deploy-shot J22): each,
+// the player that used the gate, at that step; together, every player there (one in a vacant seat too), at the step the
+// leg ends, with the gate used last (none used in that step -- the last one waited for went away -- : the first gate).
+// The record's cutsceneTicks: its gate's cutscene in this World's steps. Each: a user who set off and whose player is gone
+// (settled) is no longer set off, so coming again he sets off anew (a player in a vacant seat is still there).
 K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Query<K::Read<DeployGate>, K::Write<DeployState>> gates,
                                 K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Res<SeatedPlayers> seated,
-                                K::ResMut<Departures> departures, K::ResMut<LegEnd> leg) {
+                                K::ResMut<Departures> departures, K::ResMut<LegEnd> leg, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
+                                K::Res<WT::FixedTime> fixed, K::CommandsFor<K::Inserts<DepartureRecord>, K::Removes<>> records) {
+    const auto step = static_cast<std::uint64_t>(fixed->accumulator.Step());
+    // No cutscene: no wait (TicksFor takes a step at least).
+    const auto departure = [&](const K::EntityId gate) {
+        const float seconds = gates.Get<DeployGate>(gate)->cutsceneSeconds;
+        return DepartureRecord{tick->value, gate, seconds > 0.0F ? sim::TicksFor(seconds, step) : 0};
+    };
+    std::optional<K::EntityId> usedGate;
+    const bool together = rules->tables.departure.together;
+    if (!together) {
+        std::set<std::uint64_t> there;
+        players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) { there.insert(owner.userId); });
+        for (const std::uint64_t user : std::set(departures.Read().users)) {
+            if (!there.contains(user)) departures->users.erase(user);
+        }
+    }
     for (const Interacted* used : interacted.Read()) {
         if (!gates.Contains(used->target)) continue;
+        usedGate = used->target;
         const Owner* owner = players.Get<Owner>(used->actor);
-        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) departures->users.insert(owner->userId);
+        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) {
+            departures->users.insert(owner->userId);
+            if (!together) records.Insert(used->actor, departure(used->target));
+        }
     }
     std::size_t needed = 0;
     std::size_t ready = 0;
@@ -179,7 +223,11 @@ K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Quer
     gates.ForEach([&](K::EntityId, const DeployGate&, K::Mut<DeployState> shown) {
         if (!(shown.Read() == state)) shown.Get() = state;
     });
-    if (!leg.Read().ended && needed > 0 && ready == needed) leg->ended = true;
+    if (!leg.Read().ended && needed > 0 && ready == needed) {
+        leg->ended = true;
+        const K::EntityId gate = usedGate.value_or(gates.Entities().front());
+        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, departure(gate)); });
+    }
     return {};
 }
 
@@ -214,8 +262,12 @@ SceneKind DeployKind() {
         r.Resource<Departures>({.name = "Departures"});
         A::AuthorityEntry(setup).Component<DeployState>("DeployState");
         if (Networked(setup)) N::NetEntry(setup).Replicate<DeployState>("DeployState", DeployStateCodec());
-        r.AddSystem<&CountDepartures>(
-            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup)));
+        // It writes DepartureRecord, decision data that does not roll back: like the pickup (world/GroundItems.cpp) it is
+        // truly never resimulated (the Match does not roll back, a Client does not run it), and says so for AU-E6.
+        K::SystemOptions count =
+            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
+        RB::RollbackEntry(setup).SkipDuringResimulation(count);
+        r.AddSystem<&CountDepartures>(std::move(count));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             world.SetResource(Departures{});
             return {};

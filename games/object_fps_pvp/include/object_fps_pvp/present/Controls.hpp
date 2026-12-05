@@ -79,6 +79,9 @@ struct StepInput final {
     std::uint8_t select = 0;
     // Not the player's: the Frame World's readiness (the game loaded and drawn), carried with the controls.
     bool ready = false;
+    // Not the player's: the own player has set off (its departure's cutscene follows: cutscene product-deploy-shot J9); the
+    // steps take no movement and no press from these controls.
+    bool locked = false;
 
     // The presses (jump, fire, reload, interact, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the

@@ -8,6 +8,7 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/Cutscene.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
@@ -24,6 +25,7 @@
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/LoadContext.hpp"
+#include "engine/audio/Clip.hpp"
 #include "engine/model/FbxLoader.hpp"
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
@@ -47,6 +49,8 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/threads/WorkerPool.hpp"
+#include "engine/timeline/Timeline.hpp"
+#include "engine/world_timeline/TimelinePlayer.hpp"
 #include "engine/time/MonotonicClock.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/window/Window.hpp"
@@ -63,6 +67,7 @@
 #include <map>
 #include <span>
 #include <iterator>
+#include <latch>
 #include <limits>
 #include <mutex>
 #include <numbers>
@@ -98,6 +103,8 @@ std::optional<BL::BootLogoOptions> setupBootLogo;
 std::function<PC::ClientContent::Loaded()> setupLoad;
 // A test's change to the presentation the Setup loads (none: as shipped).
 std::function<void(PC::PresentationContent&)> setupPresentation;
+// Where the Setup's assets are read from (none: the shipped content root).
+std::optional<std::string> setupContentRoot;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -397,7 +404,7 @@ struct Setup final {
             PC::ConfigureClient(setup);
         };
         WA::AssetOptions assets;
-        assets.contentRoot = PVP_CONTENT_ROOT;
+        assets.contentRoot = setupContentRoot.value_or(PVP_CONTENT_ROOT);
         assets.executor = executor.get();
         description.options.Set(assets);
         auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
@@ -593,7 +600,7 @@ TEST_CASE("client: it connects, shows the arena and the other player, takes the 
     const PW::PlayerBody before = *setup.Client().Get<PW::PlayerBody>(own);
     bool cameraAtEye = false;
     for (const K::EntityId id : setup.Client().Entities()) {
-        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr || !setup.Client().Get<GYO::Engine::Camera::Camera>(id)->active) continue;
         const auto* t = setup.Client().Get<T::Transform>(id);
         cameraAtEye = t != nullptr && t->translation.x == before.feet.x && t->translation.z == before.feet.z &&
                       t->translation.y == doctest::Approx(before.feet.y + 1.6F);
@@ -617,7 +624,9 @@ TEST_CASE("client: it connects, shows the arena and the other player, takes the 
     // The mouse turns the view: the camera turns, and the player at the Match turns with it.
     const auto cameraRotation = [&setup] {
         for (const K::EntityId id : setup.Client().Entities()) {
-            if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr) return setup.Client().Get<T::Transform>(id)->rotation;
+            if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && setup.Client().Get<GYO::Engine::Camera::Camera>(id)->active) {
+                return setup.Client().Get<T::Transform>(id)->rotation;
+            }
         }
         return GYO::Engine::Math::Quaternion{};
     };
@@ -1826,14 +1835,13 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK(BodiesAt(setup.Client(), at) == 0);
 }
 
-// The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
-// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+// The rest of what the presentation reads, beside what a ContentFolder has (the weapons and the content's index among
+// it): the sound settings and the shipped sounds' folder, the interface's files and the controls.
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
     for (const char* sub : {"audio", "ui", "controls"}) {
         std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
     }
-    std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
 }
 
 // A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
@@ -2789,7 +2797,7 @@ TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, 
     // The camera's right axis tips out of the horizontal only when it rolls.
     const auto cameraRoll = [&setup] {
         for (const K::EntityId id : setup.Client().Entities()) {
-            if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
+            if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr || !setup.Client().Get<GYO::Engine::Camera::Camera>(id)->active) continue;
             return std::abs(GYO::Engine::Math::Rotate(setup.Client().Get<T::Transform>(id)->rotation, {1.0F, 0.0F, 0.0F}).y);
         }
         return 0.0F;
@@ -4699,7 +4707,7 @@ std::optional<GYO::Engine::Math::Vec2> Expected(K::World& world, const GYO::Engi
     for (const K::EntityId id : world.Entities()) {
         const auto* camera = world.Get<C::Camera>(id);
         if (camera == nullptr) continue;
-        if (world.Get<C::Camera3d>(id) != nullptr && camera->order == 0) eye = id;
+        if (world.Get<C::Camera3d>(id) != nullptr && camera->order == 0 && camera->active) eye = id;
         if (world.Get<C::Camera2d>(id) != nullptr) flat = id;
     }
     REQUIRE(eye != 0);
@@ -4714,7 +4722,7 @@ std::optional<GYO::Engine::Math::Vec2> Expected(K::World& world, const GYO::Engi
 GYO::Engine::Math::Vec3 GroundForward(K::World& world) {
     for (const K::EntityId id : world.Entities()) {
         const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
-        if (camera == nullptr || camera->order != 0 || world.Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
+        if (camera == nullptr || camera->order != 0 || !camera->active || world.Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
         GYO::Engine::Math::Vec3 forward = GYO::Engine::Math::Rotate(world.Get<T::Transform>(id)->rotation, {0.0F, 0.0F, 1.0F});
         forward.y = 0.0F;
         return forward * (1.0F / GYO::Engine::Math::Length(forward));
@@ -5029,7 +5037,7 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
     GYO::Engine::Math::Vec3 eye{};
     for (const K::EntityId id : client.Entities()) {
         const auto* camera = client.Get<C::Camera>(id);
-        if (camera != nullptr && camera->order == 0 && client.Get<C::Camera3d>(id) != nullptr) {
+        if (camera != nullptr && camera->order == 0 && camera->active && client.Get<C::Camera3d>(id) != nullptr) {
             const auto& m = client.Get<T::GlobalTransform>(id)->matrix.values;
             eye = {m[12], m[13], m[14]};
         }
@@ -6664,6 +6672,18 @@ std::size_t SafehouseStage() {
 
 std::string Prompt(Setup& setup) { return setup.Client().Resource<PC::InteractionPrompt>()->text; }
 
+// A multiplayer game on the safehouse of a content, its save as MultiSave() in directory: the own player (user 1) and
+// the other (user 2) placed at the gate as the S1 case places them.
+std::unique_ptr<Setup> SafehouseGame(const TempDirectory& directory, std::shared_ptr<const PW::GameContent> content) {
+    WriteStart(directory, MultiSave());
+    return std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content), 0, nullptr,
+                                   [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                       HandInMatch()(options);
+                                       options.stage = stage;
+                                   });
+}
+
 void TapE(Setup& setup) {
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
@@ -6671,19 +6691,191 @@ void TapE(Setup& setup) {
     setup.Frame();
 }
 
+// ---- The departure's cutscene (cutscene product-deploy-shot).
+namespace WTL = GYO::Engine::WorldTimeline;
+
+// The shipped gate's cutscene (3.5 s) in frames of a step each, with room for the Match's settling after it.
+constexpr int kShippedCutsceneFrames = 240;
+
+// A cutscene of the test's own (kTestCutscene): kTestCutsceneSeconds long, its camera moving from kTestCameraFrom to
+// kTestCameraTo, a sound over its second half; and the frames it lasts, a step a frame.
+constexpr const char* kTestCutscene = "test.timeline.cutscene";
+constexpr float kTestCutsceneSeconds = 2.0F;
+constexpr int kTestCutsceneFrames = 120;
+const GYO::Engine::Math::Vec3 kTestCameraFrom{10.0F, 3.0F, 2.0F};
+const GYO::Engine::Math::Vec3 kTestCameraTo{11.0F, 2.5F, 3.0F};
+
+std::string TestCutsceneText(const std::string& camera, const std::string& gate, const std::string& sound) {
+    const auto vec = [](const GYO::Engine::Math::Vec3 v) {
+        std::ostringstream text;
+        text << "[" << v.x << ", " << v.y << ", " << v.z << "]";
+        return text.str();
+    };
+    std::ostringstream text;
+    text << R"({"schema": "gyo.timeline", "version": 1, "duration": )" << kTestCutsceneSeconds << R"(, "wrap": "clamp", "tracks": [)"
+         << R"({"kind": "transform.translation", "binding": ")" << camera << R"(", "type": "vec3", "keys": [{"t": 0.0, "value": )"
+         << vec(kTestCameraFrom) << R"(, "interp": "linear"}, {"t": )" << kTestCutsceneSeconds << R"(, "value": )" << vec(kTestCameraTo) << "}]}, "
+         << R"({"kind": ")" << sound << R"(", "binding": ")" << gate << R"(", "segments": [{"start": 1.0, "end": 2.0, "asset": "object_fps_pvp.audio.door_open", "payload": "effects"}]}]})";
+    return text.str();
+}
+
+// A content root of the test's own, the shipped one with kTestCutscene in its catalog (as given: none, the test's
+// cutscene; else that text), the Client's assets read from it while this lives; and the shipped content with the
+// safehouse's gate naming it (the departure rule's players together or each; prefilled: the scene says it names it, so
+// the Client asks for it with the game's assets, else only once the player has set off).
+struct TestCutscene final {
+    TempDirectory root;
+    std::shared_ptr<const PW::GameContent> game;
+    explicit TestCutscene(const bool together = false, const bool prefilled = true, const std::optional<std::string>& timeline = std::nullopt) {
+        const std::filesystem::path shipped(PVP_CONTENT_ROOT);
+        std::filesystem::copy(shipped, root.path, std::filesystem::copy_options::recursive);
+        Catalog(R"({"id": ")" + std::string(kTestCutscene) + R"(", "type": "timeline", "path": "timelines/test_cutscene.json"})");
+        Write("timelines/test_cutscene.json",
+              timeline.value_or(TestCutsceneText(std::string(PC::kCutsceneCameraBinding), std::string(PC::kCutsceneGateBinding),
+                                                 std::string(PC::kCutsceneSoundTrack))));
+        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        copy->timelines = {PW::TimelineLength{kTestCutscene, kTestCutsceneSeconds}};
+        std::string scene = FileText((shipped / "scenes" / "safehouse_team.json").string());
+        const std::string named = "object_fps_pvp.timeline.safehouse_team_deploy";
+        REQUIRE(scene.find(named) != std::string::npos);
+        scene.replace(scene.find(named), named.size(), kTestCutscene);
+        std::string error;
+        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, PW::KnownTimelines(copy->timelines)}, error);
+        REQUIRE_MESSAGE(read.has_value(), error);
+        if (!prefilled) {
+            for (PW::SceneObject& object : read->objects) object.data.timelines.clear();
+        }
+        copy->scenes[SafehouseArena()] = std::move(*read);
+        copy->rules.teamRules[Survival()].layer.tables.departure.together = together;
+        game = std::move(copy);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestCutscene() { setupContentRoot.reset(); }
+    TestCutscene(const TestCutscene&) = delete;
+    TestCutscene& operator=(const TestCutscene&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
+// The player of the own departure's cutscene in the Frame World (0: none plays).
+K::EntityId CutscenePlayer(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<WTL::TimelinePlayer>(id) != nullptr) return id;
+    }
+    return 0;
+}
+const WTL::TimelinePlayer* PlayingCutscene(K::World& world) {
+    const K::EntityId id = CutscenePlayer(world);
+    return id != 0 ? world.Get<WTL::TimelinePlayer>(id) : nullptr;
+}
+std::optional<PC::Cutscene> CutsceneNow(K::World& world) { return world.Resource<PC::CutsceneState>()->Current(); }
+bool SkipOffered(K::World& world) { return world.Resource<PC::CutsceneSkip>()->offered; }
+// The entity the cutscene binds a name to (0: none).
+K::EntityId Bound(K::World& world, const std::string_view name) {
+    const K::EntityId id = CutscenePlayer(world);
+    const auto* bindings = id != 0 ? world.Get<WTL::TimelineBindings>(id) : nullptr;
+    return bindings != nullptr ? bindings->Find(name).value_or(0) : 0;
+}
+bool CameraActive(K::World& world, const K::EntityId camera) {
+    const auto* c = world.Get<GYO::Engine::Camera::Camera>(camera);
+    return c != nullptr && c->active;
+}
+// The cameras on that draw the world (3D): before a departure, the own player's eye's.
+std::vector<K::EntityId> ActiveWorldCameras(K::World& world) {
+    std::vector<K::EntityId> cameras;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && CameraActive(world, id)) cameras.push_back(id);
+    }
+    return cameras;
+}
+
+// Space once (pressed one frame, released the next).
+void TapSpace(Setup& setup) {
+    setup.Next().keys.push_back(Key(I::KeyCode::Space));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::Space, I::ButtonState::Released));
+    setup.Frame();
+}
+
+// Space until the own cutscene has ended (skipped) or the game has gone, at most tries times: the frames it took (-1: not).
+int SkipCutscene(Setup& setup, const int tries = 60) {
+    for (int i = 0; i < tries; ++i) {
+        const WTL::TimelinePlayer* playing = PlayingCutscene(setup.Client());
+        if (playing == nullptr || playing->playhead.finished) return 2 * i;
+        TapSpace(setup);
+    }
+    return -1;
+}
+
+// The test's asset threads kept busy until Release (or it goes): what the Client asks for meanwhile does not load. Each
+// of the pool's threads takes one job that waits; the hold is there once every one has started.
+struct HeldAssetThreads {
+    std::shared_ptr<std::latch> entered;
+    std::shared_ptr<std::latch> released = std::make_shared<std::latch>(1);
+    bool held = true;
+    explicit HeldAssetThreads(Setup& setup) {
+        const std::size_t threads = setup.pool->ThreadCount();
+        entered = std::make_shared<std::latch>(static_cast<std::ptrdiff_t>(threads));
+        for (std::size_t i = 0; i < threads; ++i) {
+            REQUIRE(setup.pool->Submit([entered = entered, released = released] {
+                entered->count_down();
+                released->wait();
+            }));
+        }
+        entered->wait();
+    }
+    void Release() {
+        if (!held) return;
+        held = false;
+        released->count_down();
+    }
+    ~HeldAssetThreads() { Release(); }
+    HeldAssetThreads(const HeldAssetThreads&) = delete;
+    HeldAssetThreads& operator=(const HeldAssetThreads&) = delete;
+};
+
+// A single player's game on the safehouse of the Setup's content, the game holding the pointer, the own player stood
+// at the gate's side looking at it (along +X) and its prompt shown: the own player.
+K::EntityId SoloAtGate(Setup& setup) {
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlaySolo(setup);
+    Capture(setup);
+    const K::EntityId own = PW::OwnPlayer(setup.Solo());
+    REQUIRE(own != 0);
+    setup.Solo().GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
+    REQUIRE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する"; }));
+    return own;
+}
+
 } // namespace
 
 TEST_CASE("client: safehouse: two players set off at the gate, the prompt counting them; then the game goes back to the lobby, the save as it was") {
     TempDirectory directory;
-    WriteStart(directory, MultiSave());
+    auto setup = SafehouseGame(directory, Together(ShippedContent()));
     const std::string path = PC::SavePath(directory.Utf8());
     const std::string before = FileText(path);
-    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
-                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
-                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
-                                             HandInMatch()(options);
-                                             options.stage = stage;
-                                         });
     setup->Shown();
     Capture(*setup);
     CHECK_MESSAGE(setup->Screen().stage == "safehouse", "[pvp-safe-client] " << setup->Screen().stage);
@@ -6721,10 +6913,40 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
     setup->otherInput = press;
     setup->Frame();
     setup->otherInput = look;
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400),
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400 + kShippedCutsceneFrames),
                     "[pvp-safe-client-deploy] both set off: the game ends");
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     setup->Frames(10);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: safehouse: each: the player who uses the gate goes back to the lobby, the prompt without a count; the other plays on") {
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, ShippedContent());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
+    match.GetMut<PW::PlayerBody>(other)->feet = {15.8F, 0.0F, 7.0F};
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::numbers::pi_v<float> / 2;
+    setup->otherInput = look;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する"; }),
+                    "[pvp-depart-each-prompt] each: the prompt says no count: " << Prompt(*setup));
+    TapE(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400 + kShippedCutsceneFrames),
+                    "[pvp-depart-each-client] the one who used the gate: his game ends");
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+    setup->Frames(30);
+    CHECK_MESSAGE(match.Alive(other), "[pvp-depart-each-client] the other plays on at the Match");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->other), 2) != 0, "[pvp-depart-each-client] and at its Client");
+    CHECK(!match.Resource<PW::LegEnd>()->ended);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
 }
 
@@ -6753,8 +6975,13 @@ TEST_CASE("client: safehouse: a single player sets off at the gate: back to its 
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
     solo.GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する（0/1 人）"; }), "[pvp-safe-prompt-count] " << Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する"; }),
+                    "[pvp-depart-each-prompt] the single player's survival sets off alone: no count " << Prompt(setup));
     TapE(setup);
+    // The gate's cutscene plays (cutscene product-deploy-shot U4 A): the player skips it.
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }));
+    setup.Frames(30);
+    static_cast<void>(SkipCutscene(setup));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400),
                     "[pvp-safe-client-solo-deploy] the single player set off: the game ends");
     CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -6763,6 +6990,261 @@ TEST_CASE("client: safehouse: a single player sets off at the gate: back to its 
     CHECK_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", "[pvp-safe-client-solo-deploy] the same expedition chosen: " << setup.Binding("map"));
     setup.Frames(10);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
+// The departure's cutscene (cutscene product-deploy-shot J5-J10, J20), on a timeline of the test's own: a single player
+// sets off at the gate. While it plays the controls do nothing and the game waits for it; Space is not taken before
+// the room's document is there (U1 A), then it skips the cutscene and the game ends at once.
+TEST_CASE("client: departure cutscene: a single player: the controls locked and the game kept while it plays; Space skips it once the room's document is there") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    const K::EntityId own = SoloAtGate(setup);
+    K::World& solo = setup.Solo();
+    HeldAssetThreads held(setup);
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60), "[pvp-depart-shot-plays] the gate's cutscene plays");
+    int played = 0;
+    CHECK(CameraActive(setup.Client(), Bound(setup.Client(), PC::kCutsceneCameraBinding)));
+    // W held: the player does not move.
+    const GYO::Engine::Math::Vec3 at = solo.Get<PW::PlayerBody>(own)->feet;
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    setup.Frames(30);
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Frame();
+    played += 31;
+    CHECK_MESSAGE(GYO::Engine::Math::Length(solo.Get<PW::PlayerBody>(own)->feet - at) < 0.01F, "[pvp-depart-shot-locked] W moves nothing while it plays");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-solo-wait] the game waits for the cutscene");
+    // Space while the room's document cannot load: not offered, not taken.
+    CHECK_MESSAGE(!SkipOffered(setup.Client()), "[pvp-depart-skip-ready] no skip offered before the document the game goes back to");
+    TapSpace(setup);
+    TapSpace(setup);
+    played += 4;
+    REQUIRE(PlayingCutscene(setup.Client()) != nullptr);
+    CHECK_MESSAGE(!PlayingCutscene(setup.Client())->playhead.finished, "[pvp-depart-skip-ready] no skip before the document the game goes back to");
+    CHECK(setup.Screen().screen == PC::Screen::SoloGame);
+    held.Release();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return SkipOffered(setup.Client()); }, 60), "[pvp-depart-skip-ready] offered once the document is there");
+    const int skipping = SkipCutscene(setup);
+    REQUIRE_MESSAGE(skipping >= 0, "[pvp-depart-solo-skip] Space skips the cutscene once the document is there");
+    played += skipping;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 10),
+                    "[pvp-depart-solo-skip] skipped: the game ends at once");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+    CHECK_MESSAGE(played < kTestCutsceneFrames, "[pvp-depart-solo-skip] before the cutscene's end: " << played << " frames");
+}
+
+// The single player who does not skip (declaration 5.1 point 4): the game waits for the cutscene to its end, then ends.
+TEST_CASE("client: departure cutscene: a single player who does not skip is back in the room once the cutscene has played") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    int frames = 0;
+    while (frames < 2 * kTestCutsceneFrames && setup.Screen().screen == PC::Screen::SoloGame) {
+        setup.Frame();
+        ++frames;
+    }
+    CHECK_MESSAGE(frames >= kTestCutsceneFrames - 10, "[pvp-depart-solo-wait] not before the cutscene's end: " << frames << " frames");
+    CHECK_MESSAGE(frames <= kTestCutsceneFrames + 20, "[pvp-depart-solo-end] by the cutscene's end and a little: " << frames << " frames");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+}
+
+// A cutscene whose timeline does not load (J16): the departure goes on as without one: nothing plays, the cameras at
+// the eye stay, the single player's game ends.
+TEST_CASE("client: departure cutscene: its timeline failed to load: none plays and the game ends as without one") {
+    TestCutscene cutscene(false, true, "not a timeline");
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    const std::vector<K::EntityId> eyes = ActiveWorldCameras(setup.Client());
+    REQUIRE(!eyes.empty());
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame || CutsceneNow(setup.Client()) == PC::Cutscene::Without; }, 60),
+                    "[pvp-depart-failed-without] set off: without a cutscene");
+    if (setup.Screen().screen == PC::Screen::SoloGame) {
+        CHECK(PlayingCutscene(setup.Client()) == nullptr);
+        CHECK_MESSAGE(ActiveWorldCameras(setup.Client()) == eyes, "[pvp-depart-failed-without] the cameras at the eye stay on");
+    }
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }, 30), "[pvp-depart-failed-without] the game ends");
+}
+
+// The shipped gate's cutscene (cutscene product-deploy-shot item 1 of the review): the gate stands on its floor (its y
+// the gate's) and only slides along +Z while it plays.
+TEST_CASE("client: departure cutscene: the shipped gate slides along +Z on its floor while its cutscene plays") {
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    static_cast<void>(SoloAtGate(setup));
+    const K::EntityId gate = PW::SceneEntity(501);
+    REQUIRE(setup.Solo().Get<PW::DeployGate>(gate) != nullptr);
+    const GYO::Engine::Math::Vec3 stands = setup.Solo().Get<PW::DeployGate>(gate)->shape.at;
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    REQUIRE(Bound(setup.Client(), PC::kCutsceneGateBinding) == gate);
+    float last = stands.z;
+    int seen = 0;
+    while (seen < kShippedCutsceneFrames && setup.Screen().screen == PC::Screen::SoloGame) {
+        const auto* placed = setup.Client().Get<T::Transform>(gate);
+        REQUIRE(placed != nullptr);
+        CHECK_MESSAGE(placed->translation.y == doctest::Approx(stands.y), "[pvp-depart-gate-floor] on its floor: " << placed->translation.y);
+        CHECK_MESSAGE(placed->translation.x == doctest::Approx(stands.x), "[pvp-depart-gate-floor] not across: " << placed->translation.x);
+        CHECK_MESSAGE(placed->translation.z >= last - 1e-4F, "[pvp-depart-gate-floor] along +Z only: " << placed->translation.z << " after " << last);
+        last = placed->translation.z;
+        setup.Frame();
+        ++seen;
+    }
+    CHECK_MESSAGE(last > stands.z + 0.5F, "[pvp-depart-gate-floor] it slid: " << last);
+}
+
+// The departure's cutscene (cutscene product-deploy-shot J2, J5, J7, J8, J20), multiplayer with a latency (eight frames
+// each way), on a timeline of the test's own: its timeline and sound are there when the game shows; it starts where the
+// Match's time is since the departure (not at its start); the own body is drawn and only the cutscene's camera is on;
+// Space is not taken before the lobby's document is there; skipped, the skip is no longer offered and the camera stays
+// at the cutscene's end until the Match settles the player.
+TEST_CASE("client: departure cutscene: multiplayer: it starts where the Match's time is since the departure; skipped, its camera stays at its end until the game ends") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 8,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, cutscene.game, 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Shown();
+    Capture(*setup);
+    {
+        const auto& requests = *setup->Client().Resource<WA::AssetRequests>();
+        const auto& assets = *setup->Client().Resource<WA::AssetView>();
+        const auto timeline = requests.Load<GYO::Engine::Timeline::Timeline>(GYO::Engine::Asset::AssetId(kTestCutscene));
+        const auto clip = requests.Load<GYO::Engine::Audio::Clip>(GYO::Engine::Asset::AssetId("object_fps_pvp.audio.door_open"));
+        CHECK_MESSAGE(assets.Get(timeline) != nullptr, "[pvp-depart-shot-loaded] the cutscene's timeline is there when the game shows");
+        CHECK_MESSAGE(assets.Get(clip) != nullptr, "[pvp-depart-shot-loaded] and the sound its segment plays");
+    }
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    // Looking along +X (its view as this Client starts) at the gate's side.
+    match.GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する"; }));
+    const std::vector<K::EntityId> eyes = ActiveWorldCameras(setup->Client());
+    REQUIRE(!eyes.empty());
+    HeldAssetThreads held(*setup);
+    TapE(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120), "[pvp-depart-shot-plays] the gate's cutscene plays");
+    const PC::ClientView& view = *setup->Client().Resource<PC::ClientView>();
+    REQUIRE((view.departure.has_value() && view.synced && view.stepNanoseconds != 0));
+    const double step = static_cast<double>(view.stepNanoseconds) / 1e9;
+    const double since = (view.remoteTick - static_cast<double>(view.departure->tick)) * step;
+    REQUIRE_MESSAGE(since > 3 * step, "the departure is seen late (the latency): " << since);
+    CHECK_MESSAGE(std::abs(PlayingCutscene(setup->Client())->playhead.time - since) <= 2 * step,
+                  "[pvp-depart-shot-seek] the cutscene starts where the Match's time is since the departure: "
+                      << PlayingCutscene(setup->Client())->playhead.time << " for " << since);
+    const K::EntityId camera = Bound(setup->Client(), PC::kCutsceneCameraBinding);
+    REQUIRE(camera != 0);
+    CHECK_MESSAGE(ActiveWorldCameras(setup->Client()) == std::vector<K::EntityId>{camera},
+                  "[pvp-depart-eyes-off] only the cutscene's camera draws the world");
+    for (const K::EntityId eye : eyes) CHECK_MESSAGE(!CameraActive(setup->Client(), eye), "[pvp-depart-own-body] the cameras at the eye are off");
+    const K::EntityId shown = PlayerOf(setup->Client(), 1);
+    REQUIRE(shown != 0);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return BodiesAt(setup->Client(), setup->Client().Get<PW::PlayerBody>(shown)->feet) > 0; }, 30),
+                  "[pvp-depart-own-body] the own body is drawn while the cutscene plays");
+    // Space while the lobby's document cannot load: not taken.
+    TapSpace(*setup);
+    TapSpace(*setup);
+    CHECK_MESSAGE(!PlayingCutscene(setup->Client())->playhead.finished, "[pvp-depart-skip-ready] no skip before the document the game goes back to");
+    held.Release();
+    REQUIRE_MESSAGE(SkipCutscene(*setup) >= 0, "Space skips the cutscene once the lobby's document is there");
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "the Match has not settled the player: the cutscene's length is not full");
+    setup->Frames(5);
+    CHECK_MESSAGE(!SkipOffered(setup->Client()), "[pvp-depart-skip-closed] at its end the skip is no longer offered");
+    CHECK(CutsceneNow(setup->Client()) == PC::Cutscene::Ended);
+    const auto* placed = setup->Client().Get<T::Transform>(camera);
+    REQUIRE(placed != nullptr);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(placed->translation - kTestCameraTo) < 0.01F,
+                  "[pvp-depart-shot-camera] skipped: the cutscene's camera stays at its end, nothing else places it");
+    CHECK(CameraActive(setup->Client(), camera));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, kTestCutsceneFrames + 100),
+                    "the Match settles the player once the cutscene's length is full: the game ends");
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+}
+
+// The skip is offered only once the document of the screen the game goes back to is there with all it depends on
+// (U1 A): the lobby's document read but its font not (a font of the test's that does not load), it is not.
+TEST_CASE("client: departure cutscene: the skip is not offered while what the lobby's document depends on is not there") {
+    TestCutscene cutscene;
+    cutscene.Catalog(R"({"id": "test.font.broken", "type": "font", "path": "fonts/test_broken.ttf"})");
+    cutscene.Write("fonts/test_broken.ttf", "not a font");
+    std::string lobby = FileText((cutscene.root.path / "ui" / "pvp_lobby.json").string());
+    const std::string font = "\"ui\": \"object_fps_pvp.font.ui\"";
+    REQUIRE(lobby.find(font) != std::string::npos);
+    lobby.replace(lobby.find(font), font.size(), "\"ui\": \"test.font.broken\"");
+    cutscene.Write("ui/pvp_lobby.json", lobby);
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する"; }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120));
+    const auto& requests = *setup->Client().Resource<WA::AssetRequests>();
+    const auto& assets = *setup->Client().Resource<WA::AssetView>();
+    const auto document = requests.Load<GYO::Engine::Ui::UiAsset>(GYO::Engine::Asset::AssetId("object_fps_pvp.ui.lobby"));
+    bool documentThere = false;
+    bool offered = false;
+    while (setup->Screen().screen == PC::Screen::MultiGame && PlayingCutscene(setup->Client()) != nullptr &&
+           !PlayingCutscene(setup->Client())->playhead.finished) {
+        const WA::AssetReadiness ready = assets.Ready(std::vector<WA::UntypedHandle>{document});
+        documentThere = documentThere || (ready.allFinished && ready.dependenciesFinished && !ready.complete);
+        offered = offered || SkipOffered(setup->Client());
+        setup->Frame();
+    }
+    REQUIRE_MESSAGE(documentThere, "the lobby's document finished loading, a font it depends on failed");
+    CHECK_MESSAGE(!offered, "[pvp-depart-skip-complete] the skip is not offered while what it depends on is not there");
+}
+
+// A timeline that finishes loading after the departure has come (a Client whose scene's timelines were not asked for
+// beforehand, its asset threads busy as it sets off): it waits for it, then plays it from where the Match's time is
+// since the departure (J16 is only a timeline that failed).
+TEST_CASE("client: departure cutscene: its timeline loading late: it waits, then plays from where the Match's time is since the departure") {
+    TestCutscene cutscene(false, false);
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する"; }));
+    HeldAssetThreads held(*setup);
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return CutsceneNow(setup->Client()) != PC::Cutscene::None; }, 60));
+    setup->Frames(30);
+    CHECK_MESSAGE(CutsceneNow(setup->Client()) == PC::Cutscene::Waiting, "[pvp-depart-late-waits] set off, its timeline not there: it waits");
+    CHECK(PlayingCutscene(setup->Client()) == nullptr);
+    held.Release();
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 60), "[pvp-depart-late-waits] then it plays");
+    const PC::ClientView& view = *setup->Client().Resource<PC::ClientView>();
+    REQUIRE((view.departure.has_value() && view.stepNanoseconds != 0));
+    const double step = static_cast<double>(view.stepNanoseconds) / 1e9;
+    const double now = view.synced ? view.remoteTick : static_cast<double>(view.tick);
+    const double since = (now - static_cast<double>(view.departure->tick)) * step;
+    REQUIRE_MESSAGE(since > 20 * step, "it came late: " << since);
+    CHECK_MESSAGE(std::abs(PlayingCutscene(setup->Client())->playhead.time - since) <= 2 * step,
+                  "[pvp-depart-late-seek] from where the Match's time is since the departure: " << PlayingCutscene(setup->Client())->playhead.time
+                                                                                                  << " for " << since);
 }
 
 // The merchant (merchant declaration 4.1, 4.3, 10.1): looking at it the prompt says E talks; E opens its talk, whose
@@ -6834,7 +7316,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     REQUIRE(own != 0);
     // Away from the merchant (at the gate's side) the gate's prompt; at the merchant its own.
     solo.GetMut<PW::PlayerBody>(own)->feet = {15.8F, 0.0F, 7.0F};
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する（0/1 人）"; }), "[mc-focus-prompt] the gate's: " << Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 出発する"; }), "[mc-focus-prompt] the gate's: " << Prompt(setup));
     solo.GetMut<PW::PlayerBody>(own)->feet = kSoloAtMerchant;
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }), "[mc-focus-prompt] " << Prompt(setup));
     // E elsewhere opens nothing: the player turned away (no prompt), E is the game's.
@@ -7081,4 +7563,47 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     TapEscape(*setup);
     CHECK_MESSAGE(Canvas(*setup).empty(), "[mc-shop-multi] Esc: the game " << Canvas(*setup));
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[mc-shop-multi] the game goes on");
+}
+
+// The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate
+// and gone to the merchant before the other uses it. The departure closes the talk, and E at the merchant opens none
+// after it (a departure is not taken back).
+TEST_CASE("client: departure cutscene: the merchant's talk open as the own player sets off closes; E at the merchant then opens none") {
+    TestCutscene cutscene(true);
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
+    match.GetMut<PW::PlayerBody>(other)->feet = {15.8F, 0.0F, 7.0F};
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::numbers::pi_v<float> / 2;
+    setup->otherInput = look;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（0/2 人）"; }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（1/2 人）"; }));
+    match.GetMut<PW::PlayerBody>(own)->feet = kMultiAtMerchant;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kMerchantPrompt; }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "talk"); }, 400));
+    REQUIRE(CutsceneNow(setup->Client()) == PC::Cutscene::None);
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    setup->otherInput = press;
+    setup->Frame();
+    setup->otherInput = look;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CutsceneNow(setup->Client()) != PC::Cutscene::None; }, 120), "both have used the gate: set off");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5), "[pvp-depart-pages-close] the talk closes as it sets off: " << Canvas(*setup));
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::InteractionPrompt>()->target == std::optional<K::EntityId>{PW::SceneEntity(301)},
+                    "the merchant is still looked at");
+    // The game holding the pointer again (E is the game's only then).
+    Capture(*setup);
+    TapE(*setup);
+    setup->Frames(5);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-depart-no-talk] E at the merchant opens nothing once set off: " << Canvas(*setup));
 }

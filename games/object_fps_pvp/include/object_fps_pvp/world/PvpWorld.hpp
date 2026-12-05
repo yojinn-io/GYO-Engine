@@ -23,7 +23,8 @@
 //                                                made from (or the wait's time is over: the Match closes it)
 //                       ExpireVacantSeats        Match only: a vacant seat held for the seat rules' hold_seconds: its
 //                                                player departs, its user has left the match
-//                       EndLeg                   Match only: once the leg has ended (LegEnd), an EndRound for every
+//                       EndLeg                   Match only: an EndRound for every player that has set off
+//                                                (DepartureRecord), and once the leg has ended (LegEnd) for every
 //                                                player there (each step: one seated later too)
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
@@ -121,6 +122,8 @@ struct GameContent final {
     std::uint64_t characterDigest = 0;
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
+    // The timelines the scenes' objects name, and their lengths (each read once, as a scene names it).
+    std::vector<TimelineLength> timelines;
     std::shared_ptr<const character::CharacterRig> character;
     // The character's default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;
@@ -370,6 +373,10 @@ struct LegEnd final {
     bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
+// EndLeg as an order target (the Match's Main/Update, before SettleRounds).
+struct EndLegSystem final {
+    static constexpr std::string_view kName = "EndLeg";
+};
 
 // Registers the game in the World (the table above). The World's description carries AuthorityOptions
 // {ServerAuthorityStrategy}, dynamicInsert = false, the id range and, at the networked ends, NetWorldOptions and, at a

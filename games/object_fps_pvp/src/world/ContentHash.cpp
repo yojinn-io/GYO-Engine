@@ -91,6 +91,8 @@ void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static
 
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v) { HashValue(h, static_cast<std::uint8_t>(v.friendlyFire ? 1 : 0)); }
 
+void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v) { HashValue(h, static_cast<std::uint8_t>(v.together ? 1 : 0)); }
+
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));
     if (v.holdSeconds) HashValue(h, *v.holdSeconds);
