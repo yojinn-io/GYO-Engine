@@ -3,13 +3,15 @@
 // What the Client shows of a safehouse's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture
 // carries them (FixtureSnapshot); the Frame World puts each on the entity of the same id as a box of its colour where
 // the scene stands it, and PromptDeploy says what E would do when the focus is a deploy gate (how many of the players
-// there have set off). What E does at a merchant or a stash chest is their pages' (S3, S4).
+// there have set off), and PromptMerchants what it does at a merchant (its talk: the merchant's pages, S3). What E does
+// at a stash chest is its page's (S4).
 
 #include "client/ClientExchange.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -38,6 +40,13 @@ void BuildFixtureView(O::WorldSetup& setup);
 struct PromptDeploySystem final {
     static constexpr std::string_view kName = "object_fps_pvp.PromptDeploy";
 };
+
+// PromptMerchants as an order target (ShowHud runs after it): at a merchant, E opens its talk (the game screen's
+// GamePage::Talk, ClientWorld.cpp OpenTalk).
+struct PromptMerchantsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptMerchants";
+};
+inline constexpr std::string_view kMerchantPrompt = "[E] 話しかける";
 
 // What the prompt says at a deploy gate: E sets off, and how many of the players there have.
 [[nodiscard]] std::string DeployPrompt(const world::DeployState& state);

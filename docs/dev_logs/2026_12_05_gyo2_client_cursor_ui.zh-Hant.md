@@ -1,4 +1,4 @@
-# 2026-12-05 Client 的游標與 UI：框出現時放開游標（修確認框鎖住游標）；全螢幕被拒的視窗只調查
+# 2026-12-05 Client 的游標與 UI：框出現時放開游標（修確認框鎖住游標）；全螢幕被拒的視窗的點擊座標偏移（修）
 
 Owner：「任務卡」Client 游標與 UI（主會話 2026-12-05 開）。分支 `claude/gyo2-client-cursor-ui`（開向 `gyo2`，draft）。作者 Opus 5.5／high。
 
@@ -48,7 +48,7 @@ Owner：「任務卡」Client 游標與 UI（主會話 2026-12-05 開）。分�
   - HANDOFF 的 `v8-arch-gyo2-ui-input-set` 還寫「判 A」（設計 S2）：HANDOFF 由主會話記，轉給主會話。
 - `ui.zh-Hant.md` 第 4.6 節不改（A 拿掉後沒有 Engine 的變更）。
 
-## 缺陷 2：兩個 Client 都以全螢幕啟動，被拒的那個視窗（只調查，不修）
+## 缺陷 2：兩個 Client 都以全螢幕啟動，被拒的那個視窗（全螢幕不修；點擊座標偏移修，`v8-arch-gyo2-sdl-fullscreen-fail`）
 
 - 使用者 12-05：「同時開2個全屏，不一定要修好，你只需要確認，不是嚴重問題就可以了」「缺陷 2 是mac系統機制問題，不用去關。但是得注意的是鼠標點不到按鈕。我記得master裡面沒有這個情況」。
 - 實機（使用者同意「可以，讓它自己開兩個 Client」；profile akprobe、akprobe2，約 15 秒；log 在主 checkout `build/evidence/gyo2-client-cursor-ui/two-clients-20261205-043020/`）：
@@ -63,13 +63,27 @@ Owner：「任務卡」Client 游標與 UI（主會話 2026-12-05 開）。分�
   - 只出現在 03:24 那次的 b。b 按了三次「適用」，都沒有任何全螢幕／視窗的變化（卡住的狀態），之後在 x≈1390 一路往下點都沒點中（`build/evidence/gyo2-pvp-game-flow/20261205-032436/client-b.log`）。同一段時間也有點中的（1069,464 的 window_mode、1133,314 的 resolution）。
   - 單一 Client（040956、041412），以及兩個 Client 但沒卡住的那次（041228），命中都正確。
   - 使用者：「master確實沒有設定，但是master的畫面是可以隨意縮放的」。master 沒有全螢幕，SDL 不會卡在轉換中；每次縮放都有 RESIZED，命中和畫面都跟著它。
-  - 推論（讀碼，實機未確認）：
+  - 推論（讀碼，當時實機未確認；後來的重現見下面「座標偏移」，第 3 點是錯的）：
     - macOS 開始進入全螢幕時，SDL 的 `windowWillEnterFullScreen` 把視窗樣式加上 `NSWindowStyleMaskResizable`（`SDL_cocoawindow.m:1408-1413`）。進入失敗、SDL 卡在轉換中，這個樣式也留著。所以 `resizable=false` 的 Client 這時也能被拖動改大小（使用者說「退出全屏後，就可以被拖動」）。
     - 卡在轉換中時，`windowDidResize` 直接 return（`:1228-1231`），不送 RESIZED。`WindowState` 和用它算的 UI 命中版面都停在舊的大小。
     - 但畫面（Metal 的 drawable）跟著實際的視窗大小變，所以畫出來的位置和命中用的版面對不上。
   - 對得上 03:24 的 b：三次「適用」都沒生效（卡住），之後在 x≈1390 一路點不中。
   - 要確認得再做一次有人操作的重現：兩個 Client，在卡住的那個拖動改大小後點按鈕，同時記錄 `WindowState` 的大小和 swapchain 的大小。
-  - 這只發生在 SDL 卡住的狀態。不過底下有一個機制層的問題：畫面大小（swapchain）和 UI／相機的大小（`WindowState`）各自有來源，兩者不一致時沒有任何東西把它們對齊。
+  - ~~這只發生在 SDL 卡住的狀態。不過底下有一個機制層的問題：畫面大小（swapchain）和 UI／相機的大小（`WindowState`）各自有來源，兩者不一致時沒有任何東西把它們對齊。~~（更正：兩者來自同一個事件，見下面「座標偏移」。）
+- 座標偏移（修，12-05 下午，分支 `claude/gyo2-sdl-fullscreen-fail`）：
+  - 使用者：「缺陷 2 不用管全屏，但是，點不到按鈕，這個得處理吧。」實機重現時更正：「不是點不中按鈕，而是出現座標偏移，我現在點的是一個虛空的按鈕」。
+  - 原因（讀 SDL 3.4.0 原始碼，實機的 log 對得上）：
+    - Metal 畫面的 `drawableSize`（`SDL_cocoametalview.m:34-50`）和我們的 `WindowState`（`WindowBackend.cpp` 的 `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED`）都只在 `PIXEL_SIZE_CHANGED` 時更新，兩者一致。
+    - Metal view 跟著視窗自動縮放（`autoresizingMask`，`:89`），畫面被拉伸或縮小到視窗實際的大小；游標座標也是實際視窗的。
+    - SDL 卡在全螢幕轉換中時，`windowDidResize` 直接 return（`SDL_cocoawindow.m:1227-1230`），不送事件。命中用的版面停在舊的大小，看到的按鈕和命中的位置對不上。
+    - 卡住的起點：全螢幕被拒時，3.4.0 的 `windowDidFailToEnterFullScreen` 只清待處理的操作，不清 `inFullscreenTransition`。上游 `1a9801a16`「cocoa: Clear state on failure to enter fullscreen」（2026-07-15，release-3.4.14 起有；用 gh 讀各版原始碼確認，3.4.12 沒有）修了這個，commit 說明：進入失敗時不一定會有離開的事件。
+  - 修正：移植上游 `1a9801a16`，成為 GYO 的 SDL 補丁 `plugins/sdl/patches/gyo-cocoa-fullscreen-fail-state.patch`（使用者選「移植成 patch」，不升版到 3.4.22）。configure 的補丁標記檢查加上它（`plugins/sdl/CMakeLists.txt`）。`sdl.zh-Hant.md` 的補丁表加一列。
+  - 實機重現（使用者同意「可以，我來拖」；臨時偵測 log 記 `WindowResized`、swapchain 大小、按下時的 `WindowState` 與游標座標，不 commit；log 在主 checkout `build/evidence/gyo2-client-cursor-ui/`）：
+    - 修正前（`click-miss-before-20261205-132541/`）：akprobe 進全螢幕，akprobe2 被拒、從頭到尾沒有 fullscreen。使用者拖動 akprobe2，57 次 `WindowResized` 全是 5120×2880（螢幕大小），swapchain 也一直是 5120×2880。在畫面上什麼都沒有的地方（1406,746）按下，命中的是舊版面上的「settings」。
+    - 修正後（`click-miss-after-20261205-133059/`）：akprobe2 被拒後立刻收到 5120×2756（扣掉標題列），拖動時大小跟著變（3666×2320、4286×2134 等），swapchain 也跟著變。使用者：「好了，座標對上了」（目測；這次的 log 沒有記到按下）。
+    - 修正前的第 1 次（`click-miss-before-20261205-132333/`）兩個都進了全螢幕，沒重現。重現時 `settings.json` 暫時改成 `borderless`（兩個都以全螢幕啟動才會被拒），結束後改回 `windowed`。
+  - 沒有自動測試：SDL 的 macOS 全螢幕轉換在 CI 上做不到。補丁有沒有上，由 configure 的標記檢查守（同既有的 IME 補丁）。
+  - 沒處理的：被拒的視窗裡，adapter 的 `fullscreenPending` 仍停在 1（SDL 的旗標從來不是全螢幕，不送 LEAVE），之後的「適用」改大小仍被暫存。這和座標無關；要處理得另外決定（上午試過拿掉 `fullscreenPending`，設計審查指出會造成回歸，已撤回）。
 - 這次跑的時候，akprobe 的視窗收到了不是我送的點擊（設定 → 返回 → 單人 → 開始），應該是使用者在操作。
 
 ## 突變

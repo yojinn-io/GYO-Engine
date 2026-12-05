@@ -144,6 +144,16 @@ add_library(gyo_sdl_gpu STATIC
 )
 add_library(GYO::SDLGPU ALIAS gyo_sdl_gpu)
 
+# The window's Metal layer (client-flicker declaration, section 4): AppKit and Core Animation on Apple platforms, nothing
+# elsewhere. The platform picks the file here, so no source branches on it.
+if(APPLE)
+    target_sources(gyo_sdl_gpu PRIVATE src/adapters/sdl/MetalLayer.mm)
+    set_source_files_properties(src/adapters/sdl/MetalLayer.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(gyo_sdl_gpu PRIVATE "-framework AppKit" "-framework QuartzCore")
+else()
+    target_sources(gyo_sdl_gpu PRIVATE src/adapters/sdl/MetalLayerNone.cpp)
+endif()
+
 target_include_directories(gyo_sdl_gpu
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src

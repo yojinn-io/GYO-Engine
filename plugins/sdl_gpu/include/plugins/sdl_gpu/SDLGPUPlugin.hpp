@@ -66,6 +66,26 @@ enum class SwapchainPresentMode : std::uint8_t {
     return "Unknown";
 }
 
+// Whether the window server always composites the window. On macOS a fullscreen window whose Metal layer is opaque is
+// switched between direct-to-display and composited when a frame comes late, which is seen as flicker on a scaled
+// display; sdl_gpu marks the layer not opaque when it claims the window (client-flicker declaration, section 4).
+enum class WindowCompositing : std::uint8_t {
+    // No such switch where SDL makes no Metal layer (other platforms), or no window.
+    NotApplicable = 1,
+    // The window's Metal layer is not opaque: always composited.
+    Kept,
+    // A platform with the switch, but no Metal layer was found on the window: it may still be switched.
+    LayerNotFound,
+};
+[[nodiscard]] constexpr const char* ToString(const WindowCompositing compositing) noexcept {
+    switch (compositing) {
+    case WindowCompositing::NotApplicable: return "NotApplicable";
+    case WindowCompositing::Kept: return "Kept";
+    case WindowCompositing::LayerNotFound: return "LayerNotFound";
+    }
+    return "Unknown";
+}
+
 // One pass of the last frame the device recorded (render-pipeline declaration 15.3). name: its debug group's name in
 // a capture tool (RenderDoc, Xcode, PIX): its place in RenderCommands::passes, its kind and its target (PassLabel,
 // src/PassLabels.hpp); the kind and the target are also in RenderCommands at that place. recorded: a render pass was
@@ -127,6 +147,8 @@ public:
     [[nodiscard]] std::uint64_t UnmappedPasses() const;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const;
+    // What was done when the window was claimed so that the window server always composites it (WindowCompositing).
+    [[nodiscard]] WindowCompositing Compositing() const;
     // The swapchain's present mode now (Vsync until render's Presentation asks for another).
     [[nodiscard]] SwapchainPresentMode ActivePresentMode() const;
     // Times the swapchain's present mode was set (each waits for the GPU): once per change of Presentation, never per

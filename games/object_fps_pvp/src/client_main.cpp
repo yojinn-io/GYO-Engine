@@ -558,7 +558,10 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         }
     }
     const auto* gpu = std::as_const(product->Buffer()).Find<GYO::Plugins::SDLGPU::SDLGPUStatus>();
-    if (gpu != nullptr && verbose) Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver");
+    if (gpu != nullptr && verbose) {
+        Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver, window compositing " +
+                                                   GYO::Plugins::SDLGPU::ToString(gpu->Compositing()));
+    }
     if (verbose) Log(GYO::Engine::Base::LogLevel::Info, "the window is open, " + SinceStart());
     std::optional<HeartbeatWatch> watch;
     if (verbose) watch.emplace(heartbeat);
@@ -687,8 +690,14 @@ int main(int argc, char** argv) {
             return loaded;
         }
         for (const std::string& left : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, left);
+        auto merchants = PC::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
+        if (!merchants) {
+            loaded.error = error;
+            return loaded;
+        }
         loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
         loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+        loaded.merchants = std::make_shared<const PC::MerchantContent>(std::move(*merchants));
         if (verbose) {
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
             Log(GYO::Engine::Base::LogLevel::Info, "the content loaded in " + std::to_string(ms) + " ms, " + SinceStart());
