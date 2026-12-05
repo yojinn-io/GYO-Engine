@@ -1,5 +1,6 @@
-# effect_render (docs/architecture/target/v2/render-effects-declaration.zh-Hant.md, E.2 and E.4; Bevy's ecosystem has
-# bevy_hanabi): simulates the source World's particle emitters in the render World and queues them as 3D draws.
+# effect_render (docs/architecture/target/v2/render-effects-declaration.zh-Hant.md, E.2, E.4 and E.5; Bevy's ecosystem
+# has bevy_hanabi): simulates the source World's particle emitters and trails in the render World and queues them as 3D
+# draws.
 add_library(gyo_effect_render STATIC
     src/EffectRenderModule.cpp
 )

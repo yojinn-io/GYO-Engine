@@ -1,9 +1,10 @@
-// render's particle functions (render-effects declaration E.4.2 points 2 to 4, E.4.3 P1): an emitter's defaults, its
-// slots' phases, a particle's step, an emitter's rounds and its instances, without a World. Tags "[fx-...]" are the
-// mutants' expectations.
+// render's effect functions (render-effects declaration E.4.2 points 2 to 4, E.4.3 P1; E.5.2, E.5.3 T1): an emitter's
+// defaults, its slots' phases, a particle's step, an emitter's rounds and its instances; a trail's points, its line and
+// its vertices; without a World. Tags "[fx-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -338,4 +339,164 @@ TEST_CASE("render: the particle quad is the XY plane, centred, 1 across, its nor
     CHECK(Same(v[2].uv, M::Vec2{1.0F, 1.0F}));
     for (const R::Vertex3D& vertex : v) CHECK(Same(vertex.normal, M::Vec3{0.0F, 0.0F, -1.0F}));
     for (const R::Vertex3D& vertex : v) CHECK(Same(vertex.tangent, M::Vec4{1.0F, 0.0F, 0.0F, 1.0F}));
+}
+
+// ---- Trails (render-effects declaration E.5.2, E.5.3 T1).
+
+namespace {
+
+// A trail that lives half a second and records a point each quarter metre.
+R::Trail QuarterTrail() {
+    R::Trail t;
+    t.lifetime = 0.5F;
+    t.minVertexDistance = 0.25F;
+    return t;
+}
+
+bool SamePoints(const std::vector<R::TrailPoint>& points, const std::vector<R::TrailPoint>& expected) {
+    if (points.size() != expected.size()) return false;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (!Same(points[i].position, expected[i].position) || points[i].age != expected[i].age) return false;
+    }
+    return true;
+}
+
+M::Vec3 X(const float x) { return M::Vec3{x, 0.0F, 0.0F}; }
+
+} // namespace
+
+TEST_CASE("render: a trail's defaults: minVertexDistance Unity's, lifetime 0.5 s, width 0.1 m; widthEnd none is width; it is not in the World summary") {
+    const R::Trail t;
+    CHECK(t.emitting);
+    CHECK(t.lifetime == 0.5F);
+    CHECK(t.minVertexDistance == 0.1F);
+    CHECK(t.width == 0.1F);
+    CHECK_FALSE(t.widthEnd.has_value());
+    CHECK(t.color == R::Color8{255, 255, 255, 255});
+    CHECK(R::TrailHalfWidth(0.0F, t) == 0.05F);
+    CHECK(R::TrailHalfWidth(0.5F, t) == 0.05F);
+    // An author's value, declared out of the summary (kernel DI-KS 27): no hash function, so no authority digest either.
+    static_assert(GYO::Kernel::ExcludedFromSummary<R::Trail> && !GYO::Kernel::Hashable<R::Trail>);
+}
+
+TEST_CASE("render: a trail records a point when its entity is minVertexDistance from the newest; points age and past the lifetime are dropped") {
+    const R::Trail t = QuarterTrail();
+    std::vector<R::TrailPoint> points;
+    R::AdvanceTrail(points, t, X(0.0F), 0.125F);
+    CHECK(SamePoints(points, {{X(0.0F), 0.0F}}));
+    R::AdvanceTrail(points, t, X(0.125F), 0.125F);
+    CHECK_MESSAGE(SamePoints(points, {{X(0.0F), 0.125F}}), "[fx-trail-min-distance] a point an eighth of a metre on is not recorded");
+    R::AdvanceTrail(points, t, X(0.25F), 0.125F);
+    CHECK(SamePoints(points, {{X(0.0F), 0.25F}, {X(0.25F), 0.0F}}));
+    R::AdvanceTrail(points, t, X(0.375F), 0.125F);
+    R::AdvanceTrail(points, t, X(0.5F), 0.125F);
+    CHECK(SamePoints(points, {{X(0.0F), 0.5F}, {X(0.25F), 0.25F}, {X(0.5F), 0.0F}}));
+    // The first point is 0.625 s old: past the lifetime.
+    R::AdvanceTrail(points, t, X(0.625F), 0.125F);
+    CHECK_MESSAGE(SamePoints(points, {{X(0.25F), 0.375F}, {X(0.5F), 0.125F}}), "[fx-trail-aged-out] a point past the lifetime is dropped");
+    // A step of 0 (paused) changes nothing, wherever the entity is.
+    const std::vector<R::TrailPoint> held = points;
+    R::AdvanceTrail(points, t, X(5.0F), 0.0F);
+    CHECK(SamePoints(points, held));
+}
+
+TEST_CASE("render: a trail not emitting records nothing; its points run out") {
+    R::Trail t = QuarterTrail();
+    std::vector<R::TrailPoint> points;
+    R::AdvanceTrail(points, t, X(0.0F), 0.125F);
+    R::AdvanceTrail(points, t, X(0.25F), 0.125F);
+    REQUIRE(points.size() == 2);
+    t.emitting = false;
+    R::AdvanceTrail(points, t, X(10.0F), 0.125F);
+    CHECK(SamePoints(points, {{X(0.0F), 0.25F}, {X(0.25F), 0.125F}}));
+    // The newer point is 0.5 s old after 3 more steps (not past the lifetime), 0.625 s after 4.
+    for (int i = 0; i < 3; ++i) R::AdvanceTrail(points, t, X(10.0F), 0.125F);
+    CHECK(points.size() == 1);
+    R::AdvanceTrail(points, t, X(10.0F), 0.125F);
+    CHECK(points.empty());
+}
+
+TEST_CASE("render: a trail's line is head first: the entity this frame while emitting (not twice at the newest point), then the points newest first") {
+    R::Trail t = QuarterTrail();
+    const std::vector<R::TrailPoint> points{{X(0.25F), 0.375F}, {X(0.5F), 0.125F}};
+    CHECK_MESSAGE(SamePoints(R::TrailLine(points, t, X(0.625F)), {{X(0.625F), 0.0F}, {X(0.5F), 0.125F}, {X(0.25F), 0.375F}}),
+                  "[fx-trail-head] the line reaches the entity this frame");
+    CHECK(SamePoints(R::TrailLine(points, t, X(0.5F)), {{X(0.5F), 0.125F}, {X(0.25F), 0.375F}}));
+    t.emitting = false;
+    CHECK(SamePoints(R::TrailLine(points, t, X(0.625F)), {{X(0.5F), 0.125F}, {X(0.25F), 0.375F}}));
+    CHECK(R::TrailLine({}, t, X(1.0F)).empty());
+}
+
+TEST_CASE("render: a trail's vertices: two a point at the point, its direction and half width by age, uv by age and side; two triangles a segment") {
+    R::Trail t = QuarterTrail();
+    t.width = 0.5F;
+    t.widthEnd = 0.25F;
+    // Head at the origin, a corner at (1, 0, 0), the tail at (1, 1, 0).
+    const std::vector<R::TrailPoint> line{{X(0.0F), 0.0F}, {X(1.0F), 0.25F}, {M::Vec3{1.0F, 1.0F, 0.0F}, 0.5F}};
+    const R::TrailMesh mesh = R::TrailVertices(line, t);
+    REQUIRE(mesh.vertices.size() == 6);
+    const float diagonal = 0.70710677F;
+    const M::Vec3 directions[] = {X(1.0F), M::Vec3{diagonal, diagonal, 0.0F}, M::Vec3{0.0F, 1.0F, 0.0F}};
+    const float halves[] = {0.25F, 0.1875F, 0.125F};
+    const float us[] = {0.0F, 0.5F, 1.0F};
+    for (std::size_t k = 0; k < 3; ++k) {
+        for (std::size_t side = 0; side < 2; ++side) {
+            const R::Vertex3D& v = mesh.vertices[k * 2 + side];
+            CHECK(Same(v.position, line[k].position));
+            CHECK(Same(v.normal, M::Vec3{}));
+            CHECK(Same(v.uv, M::Vec2{us[k], static_cast<float>(side)}));
+            CHECK(Near(M::Vec3{v.tangent.x, v.tangent.y, v.tangent.z}, directions[k]));
+            CHECK_MESSAGE(v.tangent.w == halves[k], "[fx-trail-half-width] point " << k << ": " << v.tangent.w);
+        }
+    }
+    CHECK(mesh.indices == std::vector<std::uint32_t>{0, 2, 3, 0, 3, 1, 2, 4, 5, 2, 5, 3});
+    CHECK(Same(mesh.centre, M::Vec3{0.5F, 0.5F, 0.0F}));
+    CHECK(Near(mesh.radius, diagonal + 0.25F));
+    // widthEnd none: the width all along.
+    t.widthEnd.reset();
+    for (const R::Vertex3D& v : R::TrailVertices(line, t).vertices) CHECK(v.tangent.w == 0.25F);
+}
+
+TEST_CASE("render: a trail of fewer than two points has no vertices; a point without a direction takes the nearest along its line") {
+    const R::Trail t = QuarterTrail();
+    CHECK(R::TrailVertices({}, t).vertices.empty());
+    const std::vector<R::TrailPoint> one{{X(0.0F), 0.0F}};
+    CHECK(R::TrailVertices(one, t).indices.empty());
+    const auto directionOf = [](const R::TrailMesh& mesh, const std::size_t point) {
+        const M::Vec4 tangent = mesh.vertices[point * 2].tangent;
+        return M::Vec3{tangent.x, tangent.y, tangent.z};
+    };
+    // Two points at one place: the head takes the next segment's direction.
+    const std::vector<R::TrailPoint> still{{X(0.0F), 0.0F}, {X(0.0F), 0.125F}, {X(1.0F), 0.25F}};
+    const R::TrailMesh a = R::TrailVertices(still, t);
+    REQUIRE(a.vertices.size() == 6);
+    CHECK(Same(directionOf(a, 0), X(1.0F)));
+    CHECK(Same(directionOf(a, 1), X(1.0F)));
+    // A fold back: the turning point takes the segment towards the tail.
+    const std::vector<R::TrailPoint> fold{{X(0.0F), 0.0F}, {X(1.0F), 0.125F}, {X(0.0F), 0.25F}};
+    CHECK(Same(directionOf(R::TrailVertices(fold, t), 1), X(-1.0F)));
+}
+
+TEST_CASE("render: a trail turned off ends its line at the newest point; turned on again, a new line starts there, not joined") {
+    R::Trail t = QuarterTrail();
+    std::vector<R::TrailPoint> points;
+    R::AdvanceTrail(points, t, X(0.0F), 0.125F);
+    R::AdvanceTrail(points, t, X(0.25F), 0.125F);
+    t.emitting = false;
+    // Paused too: turning it off ends the line.
+    R::AdvanceTrail(points, t, X(5.0F), 0.0F);
+    REQUIRE(points.size() == 2);
+    CHECK(points.back().ends);
+    CHECK_FALSE(points.front().ends);
+    t.emitting = true;
+    // Still paused, turned on: no point yet, and the line does not reach the entity from the ended one.
+    CHECK(R::TrailLine(points, t, X(5.0F)).size() == 2);
+    R::AdvanceTrail(points, t, X(5.0F), 0.125F);
+    R::AdvanceTrail(points, t, X(5.25F), 0.125F);
+    REQUIRE(points.size() == 4);
+    const std::vector<R::TrailPoint> line = R::TrailLine(points, t, X(5.25F));
+    REQUIRE(line.size() == 4);
+    // 5.25 -> 5 is a segment, 5 -> 0.25 is not (0.25 ends the old line), 0.25 -> 0 is.
+    const std::vector<std::uint32_t> twoLines{0, 2, 3, 0, 3, 1, 4, 6, 7, 4, 7, 5};
+    CHECK_MESSAGE(R::TrailVertices(line, t).indices == twoLines, "[fx-trail-restart] no segment joins the new line to the old one");
 }

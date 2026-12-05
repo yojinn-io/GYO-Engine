@@ -71,7 +71,7 @@
 **例子**（貫穿三批）：PvP 的 Client，子彈打到牆。遊戲在命中點生成一個實體，帶 `ParticleEmitter{oneShot, amount: 24, lifetime: 0.35 s, speed: 4～9 m/s, facing: Velocity}`＋`MeshMaterial3d{UnlitMaterial(spark_D, Linear, BlendMode::Add)}`（火花，E1）；子彈本身帶 `Trail{lifetime: 0.12 s, width: 0.03 m}`＋一張由亮到透明的漸層圖（曳光，E2）；牆上生成一個 `Mesh3d{ForwardDecalModel()}`＋`MeshMaterial3d{ForwardDecalMaterialOf(彈孔的 StandardMaterial)}`（彈孔，E3）。遊戲照 `OneShotDuration(發射器)` 算好時間刪掉火花的實體。每幀：渲染 World 抽發射器與拖尾、用來源的 `VirtualTime` 推進粒子與拖尾的點列（暫停時不動）；每個發射器每幀組一次實例（位置、大小、角度，和相機無關），每台看得到它的相機各一個 draw，火花面向該相機、沿速度拉長是材質的 vertex 階段（E0）在 GPU 上做的；曳光的點列每幀組一次，帶的寬度方向也由 vertex shader 照各相機展開；這些 draw 和牆、玻璃的混合 draw 一起由 `Queue3d` 依距離排。Match 只有發射器與拖尾的元件（如果它帶 `world_render`），沒有任何模擬。
 
 1. **新 Module `effect_render`**（同 `sprite_render`、`mesh_render`、`ui_render` 的命名；Bevy 生態是 bevy_hanabi 一個 crate）：渲染 World 的 Module，依賴 `render`、`render_world`、`camera_render`、`mesh_render`（第 3 點的 `Queued3dDraws` 由 `mesh_render` 登記與消耗）。來源 World 需要 `transform`、`world_render`、`world_time`（缺了是 setup 錯誤，同 `mesh_render` 的 R-E4 那一類；代號實作時照 `mesh_render` 的寫法定）。登記在 `config/modules.csv`，default=no。decal 不在這個 Module：它是 `Mesh3d`，走 `mesh_render`（E3）。
-2. **元件放 `render`、由 `world_render` 登記**（同 `Mesh3d`；總宣告第 4.1 節「來源側」）：`ParticleEmitter`（E1）、`Trail`（E2）在新的 `engine/modules/render/include/engine/render/Effects.hpp`。它們是作者的資料、`HashValue` 不寫任何東西（同 `Drawables.hpp` 末尾）。名字照 Godot／Bevy 生態的慣用詞，Product 的詞（彈孔、火花、曳光）不進 Engine。
+2. **元件放 `render`、由 `world_render` 登記**（同 `Mesh3d`；總宣告第 4.1 節「來源側」）：`ParticleEmitter`（E1）、`Trail`（E2）在新的 `engine/modules/render/include/engine/render/Effects.hpp`。它們是作者的資料、不進摘要（#439 起宣告 `kInSummary = false`，取代原本空的 `HashValue`）。名字照 Godot／Bevy 生態的慣用詞，Product 的詞（彈孔、火花、曳光）不進 Engine。
 3. **一台相機的 3D draw 只有一個排序者：`Queue3d`**（照 Bevy 的 `ViewSortedRenderPhases<Transparent3d>`：多個產生者往同一個 phase 加 item、一起排，`core_3d/mod.rs:382-437`、`material.rs:1213`）：
    - 新型別 `Queued3dDraw`（`render` 的 `Pipeline3d.hpp`）：一個**已經組好的** draw——`entity`（同距離時的順序）、`origin`（世界座標；距離照 `Queue3d` 現行規則算 view 空間的 z）、`ExtractedMaterial material`、`blend`、`depthTest`、`depthWrite`、`cull`、`mesh`／`indexCount`（retained 網格）或自己的 `vertices`／`indices`（`mesh {}`）、`instances`（`std::vector<Instance3D>`，順序就是畫的順序）。
    - 新 Resource `Queued3dDraws{byCamera}`（渲染 World；`mesh_render` 登記）：每台相機一格，照 `ExtractedCameras` 的順序（同 `CameraPasses::byCamera`）。產生者（`effect_render`）在 `Queue3dPasses` 之前寫自己那台相機的格子；`Queue3dPasses` 把那一格交給 `Queue3d`、用完清空。
@@ -234,13 +234,13 @@ C4 的 `Prepass` 值與它的退回、F2 的 `dither` 值與它的退回（各�
 4. **實例與排隊**（`effect_render` 的 `QueueEffects`，在 `mesh_render` 的 `Queue3dPasses` 之前，以 `Mount::before` 指名）：
    - **實例和相機無關、每幀每個發射器組一次**（Q-E1-1 B）：一顆活著的粒子一個 `Instance3D`。**實例格式不改**（`Instance3D` 的位元組與 location 照舊，C1 的 `flags`、F2 的 `fade` 照它們的批加，值 0）；粒子只用到 `world` 與 `color`，`world` 的讀法由 billboard vertex shader 定（ABI 寫在 `ShaderAbi.hpp` 的內建 shader 那一段）：
      - `facing = Camera`：`world` 的第 4 欄＝粒子的世界位置；左上 3×3＝`Rz(角度) × S(大小)`（在「面向相機的座標」裡）。`particle_billboard.vert` 算 `位置 + B × (3×3 × 頂點)`，B＝`worldFromView` 三軸各自 normalize——同 Godot 的 `mat_world`（`material.cpp:1292-1301`）。
-     - `facing = Velocity`：第 4 欄同上；第 2 欄＝速度方向 × 長度（大小 ×（1＋速率 × `velocityStretch`）），第 1 欄的長度＝寬度（大小）。`particle_velocity.vert` 取 Y＝normalize(第 2 欄)、X＝normalize(cross(Y, 相機位置 − 粒子位置)) × 寬度；速度是 0 或沿著視線（cross 的長度近 0）時退回 `Camera` 的算法。
+     - `facing = Velocity`：第 4 欄同上；第 2 欄＝速度方向 × 長度（大小 ×（1＋速率 × `velocityStretch`）），第 1 欄的長度＝寬度（大小）。`particle_velocity.vert` 取 Y＝normalize(第 2 欄)、X＝normalize(cross(相機位置 − 粒子位置, Y)) × 寬度（正面朝相機）；速度是 0 或沿著視線（cross 的長度近 0）時退回 `Camera` 的算法。（2026-12-05 主會話判，HANDOFF `v8-arch-gyo2-render-e-ortho-facing`：「相機位置 − 粒子位置」是透視相機的；正交相機改用相機的反前方（每一點的視線都是它）。實作與判定的改動記在 E2 的 dev_log。）
      - **為什麼不加實例欄位**：使用者原話是「實例只帶位置、大小、角度」，三樣都放得進現在的 `world`（位置＝第 4 欄、大小＝軸長、角度＝3×3 的旋轉）；Godot 也是實例照樣帶一個變換、角度另放 `INSTANCE_CUSTOM.x`（`:1297-1300`）、大小取軸長（`:1305-1313`）。gyo2 沒有每實例的自訂欄位，角度進 3×3，就不必在 C1（location 9）、F2（`fade`）之外再排一個 location。
    - **IN-1 不改**：鍵的欄位不變；一個發射器本來就是一個 `Queued3dDraw`、不和別的合批（第 E.2 節第 3 點），它的材質（補了 billboard vertex 的）以值進 pass 的材質表——vertex 不同就是不同的材質（E0 第 3、7 點）。
    - 每個發射器、每台看得到它的相機：一個 `Queued3dDraw`，**它的粒子是同一個 draw 的實例**（批次表 E1 的驗收「實例化成一個 draw」；同 Godot 的 multimesh）。實例陣列在相機之間共用同一份內容（各 pass 各抄一份：pass 是各自的資料）。
    - 實例的順序：材質是 `Alpha` 時照這台相機的 view z 遠到近（Godot 的 `DRAW_ORDER_VIEW_DEPTH`，但逐台相機，不只一台，`cpu_particles_3d.cpp:1293-1310`）——這是逐台相機唯一要重排的；其他（`Add`、`Opaque`）照槽的順序（加色與順序無關，省一次排序）。不給作者選順序的旋鈕（空殼刪掉；要時是 RC-E1-5）。
    - `origin`＝活著的粒子的包圍盒中心；包圍球（加上最大的大小）整個在視錐外時不排。沒有活著的粒子時不排。
-5. **Match 不帶**：Match 不帶 `effect_render`（它是渲染 World 的 Module），也就沒有 `ParticleStore`。來源 World 即使有 `ParticleEmitter`（帶 `world_render` 時），那也只是資料，沒有任何 System 讀它；`HashValue` 不寫。
+5. **Match 不帶**：Match 不帶 `effect_render`（它是渲染 World 的 Module），也就沒有 `ParticleStore`。來源 World 即使有 `ParticleEmitter`（帶 `world_render` 時），那也只是資料，沒有任何 System 讀它；不進摘要（`kInSummary = false`）。
 
 **偏離 Bevy（含生態）的地方、理由與膠水**：
 
@@ -262,7 +262,7 @@ C4 的 `Prepass` 值與它的退回、F2 的 `dither` 值與它的退回（各�
 - **P3**（cpu，`render.pipeline3d`）：`Queue3d` 收 `Queued3dDraw`——混合的照距離插進網格的混合 draw 之間（遠到近、同距離照實體）；不透明的進第一組；不測深度的進第三組；不和網格項目或彼此合批（即使材質與網格相同）；材質以內容併進 pass 的材質表、draw 指對；它的實例照給的順序；沒有 `Queued3dDraw` 時既有案原樣通過。
 - **P4**（cpu，新 ctest `effect_render.module`）：
   - 模擬：固定 dt 下活著的數目（`amount`、`lifetime`、`explosiveness`、`oneShot` 跑完歸零）；`emitting` 為 false 時不重生；`VirtualTime` 暫停時不變；`amount` 改變時從頭開始。
-  - 狀態的位置：**來源 World 沒有 `ParticleStore`、發射器的值在模擬前後相同**（「渲染 World 外沒有模擬狀態」）；`HashValue(ParticleEmitter)` 不寫；拿掉元件或刪掉實體的那一幀之後，`ParticleStore` 沒有它；來源被替換時整份清空。
+  - 狀態的位置：**來源 World 沒有 `ParticleStore`、發射器的值在模擬前後相同**（「渲染 World 外沒有模擬狀態」）；`ParticleEmitter` 不進摘要（`kInSummary = false`）；拿掉元件或刪掉實體的那一幀之後，`ParticleStore` 沒有它；來源被替換時整份清空。
   - 排隊：一個發射器、一台相機＝一個 `Queued3dDraw`、實例數＝活著的數目；實例的 `world` 照第 E.4.2 節第 4 點（第 4 欄＝位置、3×3＝角度×大小；`Velocity` 的第 2 欄沿速度、長度含拉長）；`Add` 的兩台相機（朝向不同）拿到逐位相同的實例、`Alpha` 的各自遠到近；材質沒有 vertex 階段時補上對的 billboard vertex（`Camera`／`Velocity`），作者給了 `vertexShader` 時不動；layers 沒交集的相機不排；整個在視錐外的不排；`EffectRenderStatus::ParticlesAlive`。
 - **P5**（gpu，`sdl_gpu.effects`，Lavapipe；第 5.1 節的驗收「加色混合的像素是和」）：
   - bytes 目標：底色 64、畫 src 128（alpha 255）→ 192；src alpha 128 → 64＋64；alpha 通道仍是底的值；200＋100 截在 255。
@@ -338,7 +338,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 2. **點列**（`effect_render` 的 `SimulateTrails`；`TrailStore` 以來源實體為鍵）：每幀取實體 `GlobalTransform` 的位置；離最後一個記下的點 ≥ `minVertexDistance` 時記一點（帶時間）；頭端永遠接到這一幀的位置（帶不會落後實體）；比 `lifetime` 舊的點丟掉。時間同 E1（來源的 `VirtualTime`；暫停時不記、不老化）。`emitting` 為 false 時不記新點、舊點照常老化（瞬移、重生前由作者關掉，就不會拉出一條長線）。
 3. **中心點列在 CPU、展開在 vertex shader**（Q-E1-1 B：拖尾也改成 vertex shader，不再逐台相機在 CPU 組）：
    - CPU（`QueueEffects`，每幀每條拖尾一次、和相機無關）：點 k 兩個頂點，**位置都是中心點**；`tangent.xyz`＝點 k 的方向（相鄰兩段的平均，頭尾取那一段）、`tangent.w`＝寬度(年齡) / 2；uv：u＝年齡 / `lifetime`（頭 0、尾 1）、v＝0／1（左／右）；`normal` 不用。少於兩點不畫。
-   - GPU（Engine 的 `trail.vert`，材質沒有 vertex 階段時由 `effect_render` 補上，同 E1）：側向＝normalize(cross(方向, 相機位置 − 點)) × `tangent.w` × (v × 2 − 1)；cross 的長度近 0（沿著視線看）時改用 `worldFromView` 的右軸。輸出的 `worldNormal` 朝相機、`worldTangent` 沿方向（u 增加的方向）。
+   - GPU（Engine 的 `trail.vert`，材質沒有 vertex 階段時由 `effect_render` 補上，同 E1）：側向＝normalize(cross(方向, 相機位置 − 點)) × `tangent.w` × (v × 2 − 1)；cross 的長度近 0（沿著視線看）時改用 `worldFromView` 的右軸。（2026-12-05 主會話判：「相機位置 − 點」是透視相機的；正交相機改用相機的反前方，同第 E.4.2 節的 `Velocity`。）輸出的 `worldNormal` 朝相機、`worldTangent` 沿方向（u 增加的方向）。
    - 和原本「CPU 逐相機組」的差別：沿視線的那一點原本沿用前一點的側向，vertex shader 看不到前一點，改用相機的右軸（卡片判；帶在那一點會轉向相機的橫向，沿視線看時本來就只看得到一點寬）。
 4. **顏色怎麼沿著帶變**：`Vertex3D` 沒有顏色（B4 的 48 bytes：位置、法線、uv、tangent），**不加**。整條帶的色調是實例色（`Trail::color`），沿帶的漸層與淡出由材質的貼圖照 u 給（作者的漸層圖，頭亮尾透明）；寬度由幾何給。這樣不改頂點格式、不改 ABI（E2 維持下段）。
 5. **排隊**：每個拖尾、每台看得到它的相機一個 `Queued3dDraw`：pass 自己的頂點（`mesh {}`；內容在相機之間相同，各 pass 各抄一份）、一個實例（`world` 是單位矩陣、`color` 是 `Trail::color`）；`origin`＝點列的包圍盒中心；視錐與 layers 同 E1。
@@ -361,7 +361,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 ### E.5.4 測試與突變
 
 - **測試**：`EffectsTests.cpp`（T1）、`effect_render` 的測試（T2）、`plugins/sdl_gpu/tests/EffectsTests.cpp`（T3）。
-- **突變**：`effects_mutations.json` 加。改的條文：RD-18（補：拖尾的點列），1 條，**門檻 5**。預定的 5 個：`trail.vert` 的側向不看相機（固定世界軸）；半寬不照年齡插值；舊點不丟；`minVertexDistance` 不看（每幀都記）；頭端不接到這一幀的位置。
+- **突變**：`effects_mutations.json` 加。改的條文：RD-18（補：拖尾的點列），1 條，**門檻 5**。（實作時 RD-18 記作 RD-25，見第 E.4.6 節的註記。）預定的 5 個：`trail.vert` 的側向不看相機（固定世界軸）；半寬不照年齡插值；舊點不丟；`minVertexDistance` 不看（每幀都記）；頭端不接到這一幀的位置。
 
 ### E.5.5 RC、停止條件、不做
 

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the effects (render-effects declaration E1, E.4.5; RD-25, RD-26 and render page section 2's Add as E.4.6 writes them, provisional numbers): Add's blend state and the material file's \"add\", Queue3d's queued draws, the particles' time, rounds, phases and seeds, the particle vertex stages and effect_render's queueing. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); threshold 15. The ones in GPUDevice.cpp and the particle vertex shaders need a GPU (label gpu).",
+ "description": "Declared mutants of the effects (render-effects declaration E1, E.4.5, threshold 15; E2, E.5.4, threshold 5; RD-25, RD-26 and render page section 2's Add as E.4.6 writes them, provisional numbers): Add's blend state and the material file's \"add\", Queue3d's queued draws, the particles' time, rounds, phases and seeds, the particle vertex stages and effect_render's queueing; the trails' points, their band's width and the trail vertex stage. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ones in GPUDevice.cpp and the vertex shaders need a GPU (label gpu).",
  "mutants": [
   {
    "id": "ef-add-alpha-godot",
@@ -160,13 +160,13 @@
   },
   {
    "id": "ef-velocity-forward",
-   "what": "E.4.2 point 4: the Velocity facing's across axis is taken from the camera's forward axis, not its position",
+   "what": "E.4.2 point 4 (and E.5.2 point 3: the trails share ToCamera): for a perspective camera the Velocity facing's across axis is taken from the camera's forward axis, not its position",
    "guards": [
     "render-effects-declaration E.4.6 RD-26"
    ],
-   "file": "engine/modules/render/shaders/particle_velocity.vert.hlsl",
-   "find": "const float3 toCamera = worldFromView[3].xyz - input.world3.xyz;",
-   "replace": "const float3 toCamera = -CameraForward() + 0.0f * input.world3.xyz;",
+   "file": "engine/modules/render/shaders/CameraFacing.hlsli",
+   "find": "    return CameraIsOrthographic() ? -CameraForward() : worldFromView[3].xyz - at;\n",
+   "replace": "    return -CameraForward() + 0.0f * at;\n",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu effects: a particle along its velocity*",
    "expect": "\\[ge\\-velocity\\-camera\\-position\\]"
@@ -191,11 +191,76 @@
     "render-effects-declaration E.4.6 RD-25"
    ],
    "file": "engine/modules/effect_render/src/EffectRenderModule.cpp",
-   "find": "            if (e.blend == Render::BlendMode::Alpha) Render::SortFarToNear(draw.instances, camera.view.viewFromWorld);\n",
+   "find": "            if (e.material.blend == Render::BlendMode::Alpha) Render::SortFarToNear(draw.instances, cameras->cameras[i].view.viewFromWorld);\n",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "effect_render: two cameras*",
    "expect": "\\[er\\-alpha\\-sorted\\]"
+  },
+  {
+   "id": "ef-trail-side-world-axis",
+   "what": "E.5.2 point 3: the trail vertex stage's side is a fixed world axis (up), not across the line to the pass's camera",
+   "guards": [
+    "render-effects-declaration E.5.2 RD-25"
+   ],
+   "file": "engine/modules/render/shaders/CameraFacing.hlsli",
+   "find": "    float3 side = CameraRight();\n    float3 normal = -CameraForward();\n    if (UnitCross(direction, toCamera, side))\n",
+   "replace": "    float3 side = float3(0.0f, 1.0f, 0.0f);\n    float3 normal = -CameraForward();\n    if (false)\n",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu effects: the same trail vertices on two cameras*",
+   "expect": "\\[ge\\-trail\\-view\\]"
+  },
+  {
+   "id": "ef-trail-width-not-by-age",
+   "what": "E.5.2 point 3: the band's half width stays the head's (width / 2), not going to widthEnd / 2 by the point's age",
+   "guards": [
+    "render-effects-declaration E.5.2 RD-25"
+   ],
+   "file": "engine/modules/render/src/Effects.cpp",
+   "find": "const float t = TrailFraction(age, trail);",
+   "replace": "const float t = 0.0F * age;",
+   "target": "gyo_render_tests",
+   "cases": "render: a trail's vertices*",
+   "expect": "\\[fx\\-trail\\-half\\-width\\]"
+  },
+  {
+   "id": "ef-trail-points-kept",
+   "what": "E.5.2 point 2: a trail's points past the lifetime are kept",
+   "guards": [
+    "render-effects-declaration E.5.2 RD-25"
+   ],
+   "file": "engine/modules/render/src/Effects.cpp",
+   "find": "    std::erase_if(points, [&](const TrailPoint& point) { return point.age > trail.lifetime; });\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: a trail records a point*",
+   "expect": "\\[fx\\-trail\\-aged\\-out\\]"
+  },
+  {
+   "id": "ef-trail-every-frame",
+   "what": "E.5.2 point 2: a point is recorded every step, minVertexDistance not looked at",
+   "guards": [
+    "render-effects-declaration E.5.2 RD-25"
+   ],
+   "file": "engine/modules/render/src/Effects.cpp",
+   "find": "Math::Distance(points.back().position, position) >= trail.minVertexDistance",
+   "replace": "Math::Distance(points.back().position, position) >= 0.0F",
+   "target": "gyo_render_tests",
+   "cases": "render: a trail records a point*",
+   "expect": "\\[fx\\-trail\\-min\\-distance\\]"
+  },
+  {
+   "id": "ef-trail-head-lags",
+   "what": "E.5.2 point 2: the band ends at the newest point, not reaching the entity this frame",
+   "guards": [
+    "render-effects-declaration E.5.2 RD-25"
+   ],
+   "file": "engine/modules/render/src/Effects.cpp",
+   "find": "    if (trail.emitting && joins) line.push_back(TrailPoint{position, 0.0F});\n",
+   "replace": "    static_cast<void>(joins);\n",
+   "target": "gyo_render_tests",
+   "cases": "render: a trail's line is head first*",
+   "expect": "\\[fx\\-trail\\-head\\]"
   }
  ]
 }

@@ -1,4 +1,4 @@
-// effect_render in a Product of two Worlds (render-effects declaration E.4.3 P4): "Game" with world_time, transform,
+// effect_render in a Product of two Worlds (render-effects declaration E.4.3 P4, E.5.3 T2): "Game" with world_time, transform,
 // camera, world_asset and world_render, each frame 1/16 s (four fixed steps: no time discarded by the step limit); "Render" with extractFrom "Game" and render_world,
 // camera_render, mesh_render, effect_render. A recorder System in the Submit stage stands where sdl_gpu's GPUSubmit
 // stands. Tags "[er-...]" are the mutants' expectations.
@@ -479,4 +479,225 @@ TEST_CASE("effect_render: a material that cannot be drawn leaves the particles g
     const auto summed = RenderOf(*p).Summary();
     CHECK_MESSAGE(static_cast<bool>(summed), "[er-render-world-sums] every Resource of the render World hashes (as nothing): "
                                                  << (summed ? std::string() : summed.error().detail));
+}
+
+// ---- Trails (render-effects declaration E.5.2, E.5.3 T2): frames of 1/16 s.
+
+namespace {
+
+// A trail that lives half a second and records a point each quarter metre, in a colour of its own.
+R::Trail QuarterTrail(const R::Color8 color = {200, 100, 50, 255}) {
+    R::Trail t;
+    t.lifetime = 0.5F;
+    t.minVertexDistance = 0.25F;
+    t.color = color;
+    return t;
+}
+
+const ER::TrailStore& Trails(O::Product& p) {
+    const auto* store = RenderOf(p).Resource<ER::TrailStore>();
+    REQUIRE(store != nullptr);
+    return *store;
+}
+
+std::size_t PointsOf(O::Product& p, const std::uint64_t entity) {
+    const auto found = Trails(p).byEntity.find(entity);
+    return found != Trails(p).byEntity.end() ? found->second.size() : 0;
+}
+
+// The last frame's draws at pass index whose one instance has colour (a trail's band).
+std::vector<R::Draw3D> TrailDraws(const std::size_t pass, const R::Color8 color) {
+    std::vector<R::Draw3D> out;
+    REQUIRE(!seen.empty());
+    REQUIRE(pass < seen.back().size());
+    const R::Pass3D& p = seen.back()[pass];
+    for (const R::Draw3D& draw : p.draws) {
+        if (draw.mesh == R::MeshId{} && draw.instanceCount == 1 && p.instances[draw.instanceOffset].color == color) out.push_back(draw);
+    }
+    return out;
+}
+
+// A draw's own vertices (its indices name 0 to the largest).
+std::vector<R::Vertex3D> VerticesOf(const R::Pass3D& pass, const R::Draw3D& draw) {
+    std::uint32_t largest = 0;
+    for (std::uint32_t i = 0; i < draw.indexCount; ++i) largest = std::max(largest, pass.indices[draw.indexOffset + i]);
+    return {pass.vertices.begin() + draw.vertexOffset, pass.vertices.begin() + draw.vertexOffset + largest + 1};
+}
+
+bool HasVertexAt(const std::vector<R::Vertex3D>& vertices, const M::Vec3 at) {
+    return std::any_of(vertices.begin(), vertices.end(), [&](const R::Vertex3D& v) { return Same(v.position, at); });
+}
+
+} // namespace
+
+TEST_CASE("effect_render: a trail records its entity's way: a point each minVertexDistance, the band's head on the entity; old points dropped; paused, held") {
+    auto p = Make();
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 1, 0, {0.0F, 0.0F, -10.0F});
+    const R::Trail t = QuarterTrail();
+    game.Insert(2, t);
+    Place(game, 2, {});
+    Frames(*p);
+    CHECK(PointsOf(*p, 2) == 1);
+    CHECK(TrailDraws(0, t.color).empty());
+    Place(game, 2, {0.125F, 0.0F, 0.0F});
+    Frames(*p);
+    CHECK_MESSAGE(PointsOf(*p, 2) == 1, "[er-trail-min-distance] an eighth of a metre records no point: " << PointsOf(*p, 2));
+    std::vector<R::Draw3D> draws = TrailDraws(0, t.color);
+    REQUIRE(draws.size() == 1);
+    CHECK_MESSAGE(HasVertexAt(VerticesOf(seen.back()[0], draws[0]), {0.125F, 0.0F, 0.0F}), "[er-trail-head] the band reaches the entity this frame");
+    Place(game, 2, {0.25F, 0.0F, 0.0F});
+    Frames(*p);
+    CHECK(PointsOf(*p, 2) == 2);
+    // Standing still: the first point (frame 1) is past the lifetime 9 frames after it was recorded (0.5625 s, frame 10).
+    Frames(*p, 6);
+    CHECK(PointsOf(*p, 2) == 2);
+    Frames(*p);
+    CHECK_MESSAGE(PointsOf(*p, 2) == 1, "[er-trail-aged-out] a point past the lifetime is dropped: " << PointsOf(*p, 2));
+    const auto* status = std::as_const(p->Buffer()).Find<ER::EffectRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK(status->TrailPoints() == 1);
+    const std::vector<R::TrailPoint> before = Trails(*p).byEntity.at(2);
+    game.ResourceMut<WT::TimeControl>()->paused = 1;
+    Place(game, 2, {3.0F, 0.0F, 0.0F});
+    Frames(*p, 4);
+    const std::vector<R::TrailPoint>& held = Trails(*p).byEntity.at(2);
+    REQUIRE(held.size() == before.size());
+    CHECK_MESSAGE((Same(held[0].position, before[0].position) && held[0].age == before[0].age), "[er-trail-paused] a paused source's trail holds");
+    // Its band still reaches the entity (moved while paused).
+    const std::vector<R::Draw3D> pausedDraws = TrailDraws(0, t.color);
+    REQUIRE(pausedDraws.size() == 1);
+    CHECK_MESSAGE(HasVertexAt(VerticesOf(seen.back()[0], pausedDraws[0]), {3.0F, 0.0F, 0.0F}), "[er-trail-head] paused, the band reaches the entity");
+}
+
+TEST_CASE("effect_render: a trail turned off for a frame across a teleport draws no line from the old place to the new") {
+    auto p = Make();
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 1, 0, {0.0F, 0.0F, -10.0F});
+    R::Trail t = QuarterTrail();
+    game.Insert(2, t);
+    Place(game, 2, {});
+    Frames(*p);
+    Place(game, 2, {0.5F, 0.0F, 0.0F});
+    Frames(*p);
+    // Off for one frame, moved 4 m on, on again; then on half a metre more.
+    t.emitting = false;
+    game.Insert(2, t);
+    Place(game, 2, {4.5F, 0.0F, 0.0F});
+    Frames(*p);
+    t.emitting = true;
+    game.Insert(2, t);
+    Frames(*p);
+    Place(game, 2, {5.0F, 0.0F, 0.0F});
+    Frames(*p);
+    const std::vector<R::Draw3D> draws = TrailDraws(0, t.color);
+    REQUIRE(draws.size() == 1);
+    const R::Pass3D& pass = seen.back()[0];
+    const std::vector<R::Vertex3D> vertices = VerticesOf(pass, draws[0]);
+    // A triangle with a vertex at the old place (x 0.5 or less) and one at the new (x 4.5 or more) would cross the gap.
+    bool crosses = false;
+    for (std::uint32_t i = 0; i + 2 < draws[0].indexCount; i += 3) {
+        bool old = false;
+        bool fresh = false;
+        for (std::uint32_t j = 0; j < 3; ++j) {
+            const float x = vertices[pass.indices[draws[0].indexOffset + i + j]].position.x;
+            old = old || x <= 0.5F;
+            fresh = fresh || x >= 4.5F;
+        }
+        crosses = crosses || (old && fresh);
+    }
+    CHECK_MESSAGE(!crosses, "[er-trail-restart] no triangle joins the old line to the new one");
+    CHECK(HasVertexAt(vertices, {5.0F, 0.0F, 0.0F}));
+    CHECK(HasVertexAt(vertices, {0.5F, 0.0F, 0.0F}));
+}
+
+TEST_CASE("effect_render: a trail not emitting records nothing and does not reach its entity; its points run out; a gone trail's are dropped") {
+    auto p = Make();
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 1, 0, {0.0F, 0.0F, -10.0F});
+    R::Trail t = QuarterTrail();
+    game.Insert(2, t);
+    Place(game, 2, {});
+    Frames(*p);
+    Place(game, 2, {0.25F, 0.0F, 0.0F});
+    Frames(*p);
+    Place(game, 2, {0.5F, 0.0F, 0.0F});
+    Frames(*p);
+    REQUIRE(PointsOf(*p, 2) == 3);
+    t.emitting = false;
+    game.Insert(2, t);
+    Place(game, 2, {5.0F, 0.0F, 0.0F});
+    Frames(*p);
+    CHECK(PointsOf(*p, 2) == 3);
+    const std::vector<R::Draw3D> draws = TrailDraws(0, t.color);
+    REQUIRE(draws.size() == 1);
+    CHECK_MESSAGE(!HasVertexAt(VerticesOf(seen.back()[0], draws[0]), {5.0F, 0.0F, 0.0F}),
+                  "[er-trail-not-emitting] a trail not emitting draws no line to where its entity went");
+    Frames(*p, 8);
+    CHECK(PointsOf(*p, 2) == 0);
+    CHECK(TrailDraws(0, t.color).empty());
+    CHECK_MESSAGE(!game.Types().ResourceIdOf<ER::TrailStore>().has_value(), "[er-no-source-state] the source World has no trail store");
+    game.Insert(3, QuarterTrail());
+    Place(game, 3, {});
+    Frames(*p);
+    REQUIRE(Trails(*p).byEntity.count(3) == 1);
+    game.Despawn(3);
+    game.Remove<R::Trail>(2);
+    Frames(*p);
+    CHECK_MESSAGE(Trails(*p).byEntity.empty(), "[er-trail-gone-dropped] a trail not extracted this frame loses its points");
+}
+
+TEST_CASE("effect_render: a trail is one draw a camera, the same vertices for each; the Engine's trail vertex stage, an author's kept") {
+    auto p = Make();
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 1, 0, {0.0F, 0.0F, -10.0F});
+    Camera3dAt(game, 2, 1, {10.0F, 0.0F, 0.0F}, M::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, -1.5707964F));
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    const R::Trail engine = QuarterTrail({200, 100, 50, 255});
+    game.Insert(3, engine);
+    Place(game, 3, {});
+    R::Material3d own = R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add);
+    own.vertexShader = R::MaterialShader{{R::NamedShaderVariant{R::VertexKey(), "my_trail.vert"}}};
+    const R::Trail authored = QuarterTrail({10, 20, 30, 255});
+    game.Insert(4, authored);
+    game.Insert(4, R::MeshMaterial3d{Held(own), {}});
+    Place(game, 4, {0.0F, 1.0F, 0.0F});
+    // Of another layer: no camera draws it.
+    const R::Trail hidden = QuarterTrail({1, 2, 3, 255});
+    game.Insert(5, hidden);
+    game.Insert(5, R::RenderLayers{2});
+    Place(game, 5, {});
+    Frames(*p);
+    // Half a metre on: a second point each, the band from the first to the entity.
+    Place(game, 3, {0.5F, 0.0F, 0.0F});
+    Place(game, 4, {0.5F, 1.0F, 0.0F});
+    Place(game, 5, {0.5F, 0.0F, 0.0F});
+    Frames(*p);
+    REQUIRE(seen.back().size() == 2);
+    const R::Pass3D& front = seen.back()[0];
+    const R::Pass3D& side = seen.back()[1];
+    const std::vector<R::Draw3D> frontDraws = TrailDraws(0, engine.color);
+    const std::vector<R::Draw3D> sideDraws = TrailDraws(1, engine.color);
+    REQUIRE_MESSAGE((frontDraws.size() == 1 && sideDraws.size() == 1), "[er-trail-one-draw] one draw a camera");
+    const std::vector<R::Vertex3D> a = VerticesOf(front, frontDraws[0]);
+    const std::vector<R::Vertex3D> b = VerticesOf(side, sideDraws[0]);
+    REQUIRE(a.size() == 4);
+    REQUIRE(a.size() == b.size());
+    CHECK_MESSAGE(std::memcmp(a.data(), b.data(), a.size() * sizeof(R::Vertex3D)) == 0, "[er-trail-same-vertices] the same vertices for every camera");
+    const R::ShaderId trailVertex = RenderOf(*p).ResourceMut<R::RenderShaders>()->Named(R::ShaderAbi::ShaderName(R::ShaderAbi::kTrailVertexSource));
+    CHECK_MESSAGE(VertexOf(front, frontDraws[0]) == trailVertex, "[er-trail-vertex] a material without a vertex stage takes the trail's");
+    const std::vector<R::Draw3D> owned = TrailDraws(0, authored.color);
+    REQUIRE(owned.size() == 1);
+    CHECK_MESSAGE(VertexOf(front, owned[0]) == RenderOf(*p).ResourceMut<R::RenderShaders>()->Named("my_trail.vert"),
+                  "[er-trail-author-vertex-kept] the author's vertex stage stays");
+    CHECK(owned[0].blend == R::BlendMode::Add);
+    const R::Instance3D& instance = front.instances[frontDraws[0].instanceOffset];
+    const M::Matrix4 identity{};
+    CHECK(std::memcmp(&instance.world, &identity, sizeof(M::Matrix4)) == 0);
+    CHECK(frontDraws[0].blend == R::BlendMode::Alpha);
+    CHECK_FALSE(frontDraws[0].depthWrite);
+    CHECK_MESSAGE(TrailDraws(0, hidden.color).empty(), "[er-trail-layers] a camera of other layers has no draw of it");
+    const auto* status = std::as_const(p->Buffer()).Find<ER::EffectRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK(status->TrailPoints() == 6);
 }
