@@ -6,8 +6,6 @@
 
 namespace object_fps_pvp::world {
 
-void HashValue(K::Hasher&, const CarriedAtEntry&) {}
-
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {

@@ -81,9 +81,9 @@ void Log(const GYO::Engine::Base::LogLevel level, const std::string& text) { GYO
 
 // --verbose: who joins and leaves, and every death (one line each).
 struct Seen final {
+    static constexpr bool kInSummary = false;
     std::uint64_t lastKill = 0;
 };
-void HashValue(K::Hasher&, const Seen&) {}
 
 K::SystemResult LogMatch(K::MessageReader<N::PeerConnected> connected, K::MessageReader<N::PeerDisconnected> disconnected,
                          K::Query<K::Read<PW::Owner>, K::Read<PW::HitRecord>, K::Read<PW::PlayerCombat>> players,

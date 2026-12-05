@@ -41,7 +41,13 @@ void BuildDoorView(O::WorldSetup& setup);
 // heard (its cue appended); a door no longer in the picture goes.
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues);
 
-// The name PromptDoors is mounted with (ShowHud runs after it).
-inline constexpr const char* kPromptDoors = "object_fps_pvp.PromptDoors";
+// PromptDoors as an order target (ShowHud runs after it).
+struct PromptDoorsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptDoors";
+};
+// ShowDoors as an order target (the occluders are gathered after it).
+struct ShowDoorsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ShowDoors";
+};
 
 } // namespace object_fps_pvp::client

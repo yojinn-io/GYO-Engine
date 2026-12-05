@@ -53,12 +53,12 @@ enum class Screen : std::uint8_t {
 // list it hands in (the save's carried list when the game was entered) and whether the Match's receipt was taken into
 // the save. Only in memory: a Client that crashes loses it, as it loses what it carried.
 struct EntryCarried final {
+    static constexpr bool kInSummary = false;
     std::uint64_t request = 0;
     std::vector<world::CarriedItem> items;
     bool receipt = false;
     friend bool operator==(const EntryCarried&, const EntryCarried&) = default;
 };
-inline void HashValue(GYO::Kernel::Hasher&, const EntryCarried&) {}
 
 // A ResumeMatch under way (disconnect-keep-seat declaration 4.7), carried by its screens (the "再接続中…" screen and
 // each attempt, a MultiGame): the save's entry it joins again (the ResumeMatch screen reads it), how long it has run
@@ -122,13 +122,14 @@ struct ScreenChange final {
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
 struct ScreenRequest final {
+    static constexpr bool kInSummary = false;
     std::optional<ScreenChange> next;
 };
-inline void HashValue(GYO::Kernel::Hasher&, const ScreenRequest&) {}
 
 // What the program reads after the runner returns, carried from screen to screen (a Resource of the Frame World,
 // CarryOver).
 struct FrameNotes final {
+    static constexpr bool kInSummary = false;
     std::int64_t framesLeft = -1;  // > 0: the frames before the window closes itself (--frames); -1: never
     bool shown = false;            // a screen's document was laid out
     std::string failure{};           // why a screen's document was not shown (empty: no failure seen)
@@ -137,7 +138,6 @@ struct FrameNotes final {
     std::string map{};               // why the game's map did not load
     std::string content{};           // why the content did not load (the start screen closes the window)
 };
-inline void HashValue(GYO::Kernel::Hasher&, const FrameNotes&) {}
 
 // The screen now, the Product's one (O-15). Written only between frames, by ChangeScreen.
 class ScreenDirector final {
@@ -174,9 +174,6 @@ struct ClientStart final {
 
 // An address as --connect and a room's connect give it: an IPv4 address and a port (A.B.C.D:P, port 1 to 65535).
 [[nodiscard]] std::optional<GYO::Engine::OS::SocketAddress> ParseMatchAddress(std::string_view text);
-
-// The settings in force (a Resource of every Frame World, carried from screen to screen; ClientStart's first).
-inline void HashValue(GYO::Kernel::Hasher&, const ClientSettings&) {}
 
 // What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
 // reads, the arena and the stage of its first leg, by id, and whether the single player's game on it takes the carried

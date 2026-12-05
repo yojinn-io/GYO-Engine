@@ -29,6 +29,14 @@ namespace GYO::Engine::EffectRender {
 
 namespace {
 
+// The module's Systems, as order targets (only its own Systems order against them).
+struct SimulateParticlesSystem final {
+    static constexpr std::string_view kName = "SimulateParticles";
+};
+struct QueueEffectsSystem final {
+    static constexpr std::string_view kName = "QueueEffects";
+};
+
 using SystemResult = Base::Result<void, Kernel::KernelError>;
 
 const EffectRenderOptions& OptionsOf(const EffectRenderOptions* given) {
@@ -38,9 +46,11 @@ const EffectRenderOptions& OptionsOf(const EffectRenderOptions* given) {
 
 // Where QueueEffects tells the program how many particles live (the Product's EffectRenderStatus; null: none).
 struct EffectRenderStatusLink final {
+    // Not in the World summary: a pointer to the program's buffer.
+    static constexpr bool kInSummary = false;
+
     EffectRenderStatus* status = nullptr;
 };
-void HashValue(Kernel::Hasher&, const EffectRenderStatusLink&) {}
 
 // An emitter's material: its entity's MeshMaterial3d (a material file's asset not loaded yet: nullopt, not drawn this
 // frame), else the built-in unlit one, white, straight alpha (as a Sprite's).
@@ -201,20 +211,20 @@ void EffectRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.AddSystem<&ExtractEffects>(std::move(extract));
 
     Kernel::SystemOptions simulate;
-    simulate.name = std::string(kSimulateParticles);
+    simulate.name = std::string(SimulateParticlesSystem::kName);
     Kernel::Mount simulateMount;
     simulateMount.schedule = options.schedule;
     simulateMount.stage = options.stage;
-    simulateMount.before.push_back(std::string(kQueueEffects));
+    simulateMount.before.push_back(QueueEffectsSystem{});
     simulate.mounts.push_back(std::move(simulateMount));
     r.AddSystem<&SimulateParticles>(std::move(simulate));
 
     Kernel::SystemOptions queue;
-    queue.name = std::string(kQueueEffects);
+    queue.name = std::string(QueueEffectsSystem::kName);
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;
-    queueMount.before.push_back(std::string(MeshRender::kQueue3dPasses));
+    queueMount.before.push_back(MeshRender::Queue3dPassesSystem{});
     queue.mounts.push_back(std::move(queueMount));
     r.AddSystem<&QueueEffects>(std::move(queue));
 

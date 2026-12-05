@@ -27,10 +27,15 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
+struct RoomActionsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.RoomActions";
+};
+
 constexpr std::int64_t kPollEvery = 750'000'000;
 constexpr std::string_view kRoomInvitation = "全員が準備したら、部屋主が開始します";
 
 struct RoomState final {
+    static constexpr bool kInSummary = false;
     std::uint64_t id = 0;
     std::optional<Room> room;
     // The readiness the player asked for, until the Gateway answered every ready call (a read of the room asked before
@@ -47,7 +52,6 @@ struct RoomState final {
     std::optional<std::string> said;
     std::string problem;
 };
-void HashValue(K::Hasher&, const RoomState&) {}
 
 bool ReadyOf(const RoomState& state, const std::uint64_t self) {
     if (state.asked) return *state.asked;
@@ -184,8 +188,8 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
 void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context) {
     K::Registrar& r = setup.Registrar();
     r.Resource<RoomState>({.name = "object_fps_pvp.RoomState"});
-    r.AddSystem<&RoomActions>(InScreenUpdate("object_fps_pvp.RoomActions"));
-    r.AddSystem<&RoomGateway>(InScreenUpdate("object_fps_pvp.RoomGateway", {"object_fps_pvp.RoomActions"}));
+    r.AddSystem<&RoomActions>(InScreenUpdate(std::string(RoomActionsSystem::kName)));
+    r.AddSystem<&RoomGateway>(InScreenUpdate("object_fps_pvp.RoomGateway", {RoomActionsSystem{}}));
     setup.Prepare([change, context](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         RoomState state;
         state.id = change.room;

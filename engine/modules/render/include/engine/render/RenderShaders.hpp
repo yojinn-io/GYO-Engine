@@ -20,7 +20,6 @@
 #include <utility>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/ShaderData.hpp"
 
@@ -60,6 +59,7 @@ private:
 
 class RenderShaders final {
 public:
+    static constexpr bool kInSummary = false;
     // The id of this name, given the first time it is asked for. An empty name is no shader: ShaderId{}.
     ShaderId Named(std::string_view name);
     // The id of key's shader's variant of this key (variant), given the first time it is asked for since
@@ -93,7 +93,5 @@ private:
     std::map<std::string, std::uint32_t, std::less<>> named_;
     std::map<std::pair<ShaderKey, ShaderVariantKey>, std::uint32_t> loaded_;
 };
-
-inline void HashValue(Kernel::Hasher&, const RenderShaders&) {}
 
 } // namespace GYO::Engine::Render

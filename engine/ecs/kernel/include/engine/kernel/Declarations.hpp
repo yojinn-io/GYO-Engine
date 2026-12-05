@@ -1,8 +1,12 @@
 #pragma once
 
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <vector>
 
 // The explicit half of a declaration (spec B.2): what an owner states when it
@@ -59,13 +63,71 @@ struct ObserverOptions {
     std::string name;
 };
 
+// A type that stands for a System, set or sync point wherever it is an order
+// target or a set to join: a class with a constant kName, the name it is
+// registered under. As in Bevy (SystemSet labels are types) a misspelt target
+// does not compile; unlike Bevy the name is an explicit constant, never one the
+// compiler makes from the type, because the Registry records it.
+template <class L>
+concept OrderLabel = requires {
+    { L::kName } -> std::convertible_to<std::string_view>;
+    // A constant: its length is known at compile time.
+    typename std::integral_constant<std::size_t, std::string_view(L::kName).size()>;
+};
+
+// A set's label derives from SetLabel. Only a set label names a set to join
+// (Mount::sets), and an order to a set label is to the set's members, never to
+// a System or sync point of the same name. Any other label stands for a System
+// or a sync point. (Bevy: a System's own set can be neither joined nor
+// configured, bevy_ecs schedule/config.rs.)
+struct SetLabel {};
+
+template <class L>
+concept SetLabelType = OrderLabel<L> && std::derived_from<L, SetLabel>;
+
+// A set to join (Mount::sets) as a value: the name of the set label it was made
+// from, and only from one.
+class SetTarget {
+public:
+    template <SetLabelType L>
+    SetTarget(L) : name_(L::kName) {}
+
+    [[nodiscard]] const std::string& Name() const noexcept { return name_; }
+
+    friend bool operator==(const SetTarget&, const SetTarget&) = default;
+
+private:
+    std::string name_;
+};
+
+// One order target as a value: the name of the OrderLabel it was made from, and
+// only from one (`.after = {Camera::UpdateSet{}}`) or from a SetTarget, and
+// whether that label is a set's.
+class OrderTarget {
+public:
+    template <OrderLabel L>
+    OrderTarget(L) : name_(L::kName), set_(SetLabelType<L>) {}
+    // A set to join is also a target to order against.
+    OrderTarget(const SetTarget& set) : name_(set.Name()), set_(true) {}
+
+    [[nodiscard]] const std::string& Name() const noexcept { return name_; }
+    // A set label's: it resolves to the set's members only.
+    [[nodiscard]] bool IsSet() const noexcept { return set_; }
+
+    friend bool operator==(const OrderTarget&, const OrderTarget&) = default;
+
+private:
+    std::string name_;
+    bool set_;
+};
+
 // A named group of a schedule's Systems (spec C.1 sets): order edges and run
 // conditions given once for every member.
 struct SetOptions {
     std::string name{};
     std::string schedule{};
-    std::vector<std::string> before{};
-    std::vector<std::string> after{};
+    std::vector<OrderTarget> before{};
+    std::vector<OrderTarget> after{};
 };
 
 enum class ExecutorKind : std::uint8_t {
@@ -75,7 +137,8 @@ enum class ExecutorKind : std::uint8_t {
 };
 
 // A sync point declared inside a stage (spec D.1 syncPoints). Systems refer to
-// it by name in before / after; every stage also ends with one.
+// it in before / after through an OrderLabel of its name; every stage also ends
+// with one.
 struct SyncPointOptions {
     std::string name;
     std::string stage;

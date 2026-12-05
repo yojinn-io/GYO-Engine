@@ -229,8 +229,6 @@ std::optional<StageFile> ParseStage(const std::string_view text, std::string& er
     }
 }
 
-void HashValue(K::Hasher&, const ActiveRules&) {}
-
 std::optional<InstalledRules> LoadRules(const std::string& root, std::string& error) {
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;

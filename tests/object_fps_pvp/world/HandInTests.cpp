@@ -16,13 +16,13 @@ using namespace object_fps_pvp::test;
 
 // A test Client's hand-ins and leaves to send (written once each) and the Match's replies it got.
 struct HandInDriver final {
+    static constexpr bool kInSummary = false;
     std::vector<PW::HandInCarried> send;
     int leave = 0;
     std::vector<PW::CarriedReceived> receipts;
     std::vector<PW::CarriedOut> outs;
     int left = 0;
 };
-void HashValue(K::Hasher&, const HandInDriver&) {}
 
 K::SystemResult DriveHandIns(K::ResMut<HandInDriver> driver, K::MessageWriter<PW::HandInCarried> writer, K::MessageWriter<PW::LeaveMatch> leaves,
                              K::MessageReader<PW::CarriedReceived> receipts, K::MessageReader<PW::CarriedOut> outs,

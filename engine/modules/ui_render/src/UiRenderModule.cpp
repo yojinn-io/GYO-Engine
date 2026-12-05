@@ -246,7 +246,7 @@ void UiRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;
-    queueMount.before.push_back(std::string(CameraRender::kComposeCameraPasses));
+    queueMount.before.push_back(CameraRender::ComposeCameraPassesSystem{});
     queue.mounts.push_back(std::move(queueMount));
     r.AddSystem<&QueueUiPasses>(std::move(queue));
 

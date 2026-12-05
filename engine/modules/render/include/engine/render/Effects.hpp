@@ -14,7 +14,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/scalar/Constants.hpp"
@@ -57,6 +56,9 @@ enum class ParticleFacing : std::uint8_t {
 // World. Its material is its entity's MeshMaterial3d (none: the built-in unlit one, straight alpha); each particle is an
 // instance of one draw, its colour the instance's.
 struct ParticleEmitter final {
+    // Not in the World summary: an author's value, not part of the simulation's state.
+    static constexpr bool kInSummary = false;
+
     // false: no particle is born; the living ones run their course.
     bool emitting = true;
     // The slots: how many particles live at most. Another amount starts the emitter again.
@@ -96,9 +98,6 @@ struct ParticleEmitter final {
     // Velocity facing: the quad's length is its size x (1 + speed x velocityStretch).
     float velocityStretch = 0.0F;
 };
-
-// An author's value: not part of the simulation's state.
-inline void HashValue(Kernel::Hasher&, const ParticleEmitter&) {}
 
 // One slot's particle, in the world (Godot's local_coords false: moving the emitter does not carry it).
 struct Particle final {

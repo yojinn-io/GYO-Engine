@@ -23,7 +23,7 @@ cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_trace_links
 
 # Judgement 7 (measured only): run by hand, Release; not a ctest.
 add_executable(gyo_trace_budget TraceBudget.cpp)
-target_link_libraries(gyo_trace_budget PRIVATE GYO::Trace GYO::Logging GYO::Orchestration GYO::Time)
+target_link_libraries(gyo_trace_budget PRIVATE GYO::Trace GYO::Logging GYO::Orchestration GYO::Time gyo_test_support)
 if(MSVC)
     target_compile_options(gyo_trace_budget PRIVATE /W4 /permissive-)
     target_compile_definitions(gyo_trace_budget PRIVATE NOMINMAX)

@@ -32,7 +32,6 @@
 #include <utility>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -42,9 +41,6 @@
 #include "engine/render/RenderCommands.hpp"
 
 namespace GYO::Engine::EffectRender {
-
-inline constexpr std::string_view kSimulateParticles = "SimulateParticles";
-inline constexpr std::string_view kQueueEffects = "QueueEffects";
 
 // Where SimulateParticles and QueueEffects run (WorldDescription::options; none given: the default skeleton). The
 // stage must be mesh_render's (QueueEffects runs before its Queue3dPasses).
@@ -71,6 +67,9 @@ struct ExtractedEmitter final {
 // effect_render's Resource in the render World: this frame's emitters in source entity order, and the source's step in
 // seconds (its VirtualTime::delta; 0 while it is paused).
 struct ExtractedEmitters final {
+    // Not in the World summary: a render World Resource (no authority reads it; RD-25), as render's own.
+    static constexpr bool kInSummary = false;
+
     float delta = 0.0F;
     std::vector<ExtractedEmitter> emitters;
 };
@@ -78,13 +77,12 @@ struct ExtractedEmitters final {
 // effect_render's Resource in the render World: each source emitter's particles, by its entity; how many times the
 // source had been replaced when they were made (Orchestration::ExtractSourceSwaps::count).
 struct ParticleStore final {
+    // Not in the World summary: a render World Resource (no authority reads it; RD-25), as render's own.
+    static constexpr bool kInSummary = false;
+
     std::map<std::uint64_t, Render::EmitterParticles> byEntity;
     std::uint64_t swaps = 0;
 };
-
-// Render World Resources: never hashed (no authority reads them; RD-25), as render's own.
-inline void HashValue(Kernel::Hasher&, const ExtractedEmitters&) {}
-inline void HashValue(Kernel::Hasher&, const ParticleStore&) {}
 
 // What the render World's effects are doing, for the program (in the Product's buffer, as MeshRenderStatus): told,
 // never prescribed. Written by the last frame's QueueEffects.

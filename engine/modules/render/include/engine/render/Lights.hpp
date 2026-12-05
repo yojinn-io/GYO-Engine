@@ -17,7 +17,6 @@
 #include <utility>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -30,6 +29,7 @@ struct ExtractedCamera;
 // bevy_light/src/directional_light.rs:73). With shadowMapsEnabled it casts shadows (C declaration 2.3; Design
 // Invariant RD-21): cascaded shadow maps, cut as its entity's CascadeShadowConfig says (none: the default one).
 struct DirectionalLight final {
+    static constexpr bool kInSummary = false;
     Color8 color{255, 255, 255, 255};
     // Lux; Bevy's default, AMBIENT_DAYLIGHT (directional_light.rs:151).
     float illuminance = 10'000.0F;
@@ -68,6 +68,7 @@ struct CascadeShadowConfigBuilder final {
 // cascade.rs:99-123, made the config's own: the shader picks a cascade by growing bounds).
 class CascadeShadowConfig final {
 public:
+    static constexpr bool kInSummary = false;
     // The default builder's (CascadeShadowConfigOf).
     CascadeShadowConfig();
     CascadeShadowConfig(std::vector<float> cascadeBounds, float overlap, float minimum);
@@ -91,19 +92,25 @@ private:
 // up to the next one (as Bevy's, :208-214: a whole cascade diameter over it is a texel a float holds exactly); none:
 // the default.
 struct DirectionalLightShadowMap final {
+    static constexpr bool kInSummary = false;
     std::uint32_t size = 2048;
 };
 // The size a shadow map of this size is made at: the next power of two, at least 1.
 [[nodiscard]] std::uint32_t ShadowMapSizeOf(std::uint32_t size) noexcept;
 
 // On a mesh: it casts no shadow (Bevy's NotShadowCaster, bevy_light/src/lib.rs:264).
-struct NotShadowCaster final {};
+struct NotShadowCaster final {
+    static constexpr bool kInSummary = false;
+};
 // On a mesh: no shadow falls on it (Bevy's NotShadowReceiver, lib.rs:272).
-struct NotShadowReceiver final {};
+struct NotShadowReceiver final {
+    static constexpr bool kInSummary = false;
+};
 
 // On a 3D camera: how its lit materials filter the shadows (Bevy's ShadowFilteringMethod, lib.rs:291-318; its Temporal,
 // which needs TAA to settle, comes with TAA: RC-C1-1). The values are LightingLimits.h's.
 struct ShadowFilteringMethod final {
+    static constexpr bool kInSummary = false;
     enum class Method : std::uint8_t {
         // One comparison sample, the GPU's 2x2 filter (Bevy's Hardware2x2).
         Hardware2x2 = GYO_SHADOW_FILTER_HARDWARE_2X2,
@@ -115,6 +122,7 @@ struct ShadowFilteringMethod final {
 
 // Light from a point, every way (Bevy's PointLight, bevy_light/src/point_light.rs:49).
 struct PointLight final {
+    static constexpr bool kInSummary = false;
     Color8 color{255, 255, 255, 255};
     // Lumens (luminous power); Bevy's default, VERY_LARGE_CINEMA_LIGHT (point_light.rs:133).
     float intensity = 1'000'000.0F;
@@ -125,6 +133,7 @@ struct PointLight final {
 // Light from a point along its forward, in a cone (Bevy's SpotLight, bevy_light/src/spot_light.rs:34): full inside
 // innerAngle, none outside outerAngle, between them falling off (angles from the axis, in radians).
 struct SpotLight final {
+    static constexpr bool kInSummary = false;
     Color8 color{255, 255, 255, 255};
     // Lumens, as a point light's.
     float intensity = 1'000'000.0F;
@@ -136,6 +145,7 @@ struct SpotLight final {
 // The source World's light from everywhere (Bevy's GlobalAmbientLight resource, bevy_light/src/ambient_light.rs:62):
 // the ambient light of a 3D camera without an AmbientLight.
 struct GlobalAmbientLight final {
+    static constexpr bool kInSummary = false;
     Color8 color{255, 255, 255, 255};
     // cd/m^2 once multiplied with color (Bevy's default 80, ambient_light.rs:86).
     float brightness = 80.0F;
@@ -144,20 +154,10 @@ struct GlobalAmbientLight final {
 // On a 3D camera: its ambient light, in place of the GlobalAmbientLight (Bevy's AmbientLight component,
 // ambient_light.rs:12).
 struct AmbientLight final {
+    static constexpr bool kInSummary = false;
     Color8 color{255, 255, 255, 255};
     float brightness = 80.0F;
 };
-
-inline void HashValue(Kernel::Hasher&, const DirectionalLight&) {}
-inline void HashValue(Kernel::Hasher&, const CascadeShadowConfig&) {}
-inline void HashValue(Kernel::Hasher&, const DirectionalLightShadowMap&) {}
-inline void HashValue(Kernel::Hasher&, const NotShadowCaster&) {}
-inline void HashValue(Kernel::Hasher&, const NotShadowReceiver&) {}
-inline void HashValue(Kernel::Hasher&, const ShadowFilteringMethod&) {}
-inline void HashValue(Kernel::Hasher&, const PointLight&) {}
-inline void HashValue(Kernel::Hasher&, const SpotLight&) {}
-inline void HashValue(Kernel::Hasher&, const GlobalAmbientLight&) {}
-inline void HashValue(Kernel::Hasher&, const AmbientLight&) {}
 
 // A directional light's shadow as the render World extracts it: its biases (DirectionalLight's) and its cascades'
 // config (its entity's CascadeShadowConfig, or the default).
@@ -211,6 +211,7 @@ struct CameraShadowFiltering final {
 // render's Resource in the render World (mesh_render): this frame's lights, in source entity order (directional,
 // then point, then spot lights), the GlobalAmbientLight's light and the cameras' own.
 struct ExtractedLights final {
+    static constexpr bool kInSummary = false;
     std::vector<ExtractedLight> lights;
     Math::Vec3 globalAmbient{};
     std::vector<CameraAmbient> cameras;
@@ -219,7 +220,6 @@ struct ExtractedLights final {
     std::uint32_t shadowMapSize = 2048;
     std::vector<CameraShadowFiltering> filtering;
 };
-inline void HashValue(Kernel::Hasher&, const ExtractedLights&) {}
 
 // A light of an entity whose GlobalTransform is world, as the render World extracts it; a directional light's cascades
 // are config's (null: the default CascadeShadowConfig).

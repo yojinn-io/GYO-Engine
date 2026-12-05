@@ -26,7 +26,6 @@
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
 #include "engine/image/ImageData.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
@@ -50,6 +49,7 @@ using ImageRef = std::variant<std::monostate, Asset::Handle<Image::ImageData>, s
 // Which cameras draw an entity: a camera draws it when their masks share a bit. No RenderLayers: layer 0 (mask 1),
 // as Bevy's default. 32 layers (Bevy's is unbounded); a HUD is a second camera on another layer.
 struct RenderLayers final {
+    static constexpr bool kInSummary = false;
     std::uint32_t mask = 1;
 };
 
@@ -57,6 +57,7 @@ struct RenderLayers final {
 // picture's size in pixels (1 x 1 for no picture); anchor (-0.5 to 0.5 on each axis, 0 the centre, as Bevy's Anchor)
 // is the point at the entity's position.
 struct Sprite final {
+    static constexpr bool kInSummary = false;
     ImageRef image;
     // Multiplies the picture's colours (straight alpha).
     Color8 color{255, 255, 255, 255};
@@ -81,6 +82,7 @@ enum class Topology : std::uint8_t {
 // are in the entity's local units (GlobalTransform places them); uv picks the picture (white: none). No indices: the
 // vertices in their order.
 struct Shape2d final {
+    static constexpr bool kInSummary = false;
     std::vector<Vertex2D> vertices;
     std::vector<std::uint32_t> indices;
     Topology topology = Topology::TriangleList;
@@ -91,6 +93,7 @@ struct Shape2d final {
 
 // What a camera clears its target to before it draws (Bevy's ClearColorConfig on Camera). No component: Default.
 struct ClearColorConfig final {
+    static constexpr bool kInSummary = false;
     enum class Mode : std::uint8_t {
         // The source World's ClearColor.
         Default = 1,
@@ -111,6 +114,7 @@ struct ClearColorConfig final {
 // draw too. A target with no picture (made, or its size changed, and not drawn on since) is drawn by its cameras. A
 // camera on the main target always draws (the window's picture is not kept from frame to frame).
 struct TargetUpdate final {
+    static constexpr bool kInSummary = false;
     enum class Mode : std::uint8_t {
         // Every frame (Godot's UPDATE_ALWAYS).
         Always = 1,
@@ -127,12 +131,15 @@ struct TargetUpdate final {
 // (a Rgba16Float render target of the render World's), which its tonemapping pass, after its PostProcess phase, puts
 // through a curve, encodes to sRGB bytes and puts on its target (Bevy's Hdr, bevy_camera/src/components.rs:91; opt-in).
 // Not looked at on a camera that is not a Camera3d: the 2D passes blend bytes (RP-4). Render-pipeline declaration 16.
-struct Hdr final {};
+struct Hdr final {
+    static constexpr bool kInSummary = false;
+};
 
 // How a Hdr camera's tonemapping pass maps its picture's light into 0 to 1 before it encodes it (Bevy's Tonemapping,
 // bevy_render/src/view/mod.rs:291; the curves of bevy_core_pipeline/src/tonemapping.wesl that need no lookup table). No
 // component: the default method. The values are TonemappingMethods.h's (the shader's too).
 struct Tonemapping final {
+    static constexpr bool kInSummary = false;
     enum class Method : std::uint8_t {
         // No curve: the light clamped to 0 to 1 (Bevy's None, the pass bypassed).
         None = GYO_TONEMAP_NONE,
@@ -161,6 +168,7 @@ struct Tonemapping final {
 // materials' colours nor the tonemapping pass. No component: the default. A larger ev100 is a darker picture: +1 halves
 // it.
 struct Exposure final {
+    static constexpr bool kInSummary = false;
     // Bevy's EV100_BLENDER (camera.rs:267): calibrated to Blender's default exposure.
     float ev100 = 9.7F;
 
@@ -171,6 +179,7 @@ struct Exposure final {
 // The source World's default clear colour (Bevy's ClearColor; opaque black here, where Bevy's is a dark grey: the
 // letterbox bars of a fixed-resolution game are black).
 struct ClearColor final {
+    static constexpr bool kInSummary = false;
     Color8 color{0, 0, 0, 255};
 };
 
@@ -221,6 +230,7 @@ using ModelRef = std::variant<Asset::Handle<Model::ModelData>, std::shared_ptr<c
 // loaded); model, mesh and color are used either way. The model's own material is data the author reads
 // (model.zh-Hant.md: Material).
 struct Mesh3d final {
+    static constexpr bool kInSummary = false;
     ModelRef model;
     // An index of ModelData::meshes; past the end: nothing is drawn.
     std::uint32_t mesh = 0;
@@ -335,6 +345,7 @@ namespace GYO::Engine::Render {
 // parameter is). Neither: the Mesh3d's own unlit material. (Two members rather than a std::variant: GCC warns falsely
 // on moving such a variant inside a component's storage, and the warning gate counts it; v8-arch-gyo2-ci-warnings-maybe-uninit.)
 struct MeshMaterial3d final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<const Material3d> material{};
     Asset::Handle<Material3d> file{};
 };
@@ -343,6 +354,7 @@ struct MeshMaterial3d final {
 // a viewmodel camera draws over the world); false: it keeps the depth the cameras before it on the target left (a
 // second camera that draws into the same scene). No component: cleared.
 struct Camera3dDepth final {
+    static constexpr bool kInSummary = false;
     bool clear = true;
 };
 
@@ -350,6 +362,7 @@ struct Camera3dDepth final {
 // sampled; the game keeps the animation, as the user's layer 2 decision leaves it, v8-arch-gyo2-skeletal-animation-
 // layers). Sizes other than the model's node count: the rest pose is used.
 struct SkinPose final {
+    static constexpr bool kInSummary = false;
     std::vector<Math::Matrix4> nodes;
 };
 
@@ -364,11 +377,14 @@ struct SkinPose final {
 // The entity's bounds in its own space (Bevy's Aabb): the frustum test puts its eight corners through the entity's
 // GlobalTransform and tests the box around them.
 struct Aabb final {
+    static constexpr bool kInSummary = false;
     Math::Aabb local{};
 };
 
 // The entity is not tested against the frustum (it still is against its VisibilityRange).
-struct NoFrustumCulling final {};
+struct NoFrustumCulling final {
+    static constexpr bool kInSummary = false;
+};
 
 // A half-open range of distances [start, end) (Bevy's Range<f32>).
 struct DistanceRange final {
@@ -381,6 +397,7 @@ struct DistanceRange final {
 // Bevy fades one level of detail into the next; that needs a shader (the render pipeline line), so both levels are
 // drawn there for now: zero-width margins switch at once.
 struct VisibilityRange final {
+    static constexpr bool kInSummary = false;
     DistanceRange startMargin{};
     DistanceRange endMargin{};
     bool useAabb = false;
@@ -389,27 +406,10 @@ struct VisibilityRange final {
 // On a camera, written by CheckVisibility: the entities with an Aabb or a VisibilityRange this camera does not see, in
 // ascending EntityId. A camera without it (no visibility Module, or not checked yet) culls nothing.
 struct CulledEntities final {
+    static constexpr bool kInSummary = false;
     std::vector<std::uint64_t> entities;
 
     friend bool operator==(const CulledEntities&, const CulledEntities&) = default;
 };
-
-inline void HashValue(Kernel::Hasher&, const Aabb&) {}
-inline void HashValue(Kernel::Hasher&, const NoFrustumCulling&) {}
-inline void HashValue(Kernel::Hasher&, const VisibilityRange&) {}
-inline void HashValue(Kernel::Hasher&, const CulledEntities&) {}
-inline void HashValue(Kernel::Hasher&, const RenderLayers&) {}
-inline void HashValue(Kernel::Hasher&, const Mesh3d&) {}
-inline void HashValue(Kernel::Hasher&, const MeshMaterial3d&) {}
-inline void HashValue(Kernel::Hasher&, const SkinPose&) {}
-inline void HashValue(Kernel::Hasher&, const Camera3dDepth&) {}
-inline void HashValue(Kernel::Hasher&, const Sprite&) {}
-inline void HashValue(Kernel::Hasher&, const Shape2d&) {}
-inline void HashValue(Kernel::Hasher&, const ClearColorConfig&) {}
-inline void HashValue(Kernel::Hasher&, const TargetUpdate&) {}
-inline void HashValue(Kernel::Hasher&, const Hdr&) {}
-inline void HashValue(Kernel::Hasher&, const Tonemapping&) {}
-inline void HashValue(Kernel::Hasher&, const Exposure&) {}
-inline void HashValue(Kernel::Hasher&, const ClearColor&) {}
 
 } // namespace GYO::Engine::Render

@@ -33,6 +33,9 @@ inline constexpr std::array<GYO::Engine::Math::Vec2i, 4> kResolutions = {
 // WindowSettings::size take logical ones: WindowSizeFor); in BorderlessFullscreen it is the size the window takes when
 // it is a window again.
 struct ClientSettings final {
+    // The settings in force (a Resource of every Frame World, carried from screen to screen; ClientStart's first): not
+    // in the World summary.
+    static constexpr bool kInSummary = false;
     GYO::Engine::Math::Vec2i resolution = kResolutions[0];
     GYO::Engine::Window::WindowMode window = GYO::Engine::Window::WindowMode::Windowed;
     bool vsync = true;

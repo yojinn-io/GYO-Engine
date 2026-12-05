@@ -33,7 +33,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
@@ -459,6 +458,9 @@ struct PassWrites final {
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).
 struct RenderCommands final {
+    // The render World is not decided state: nothing of it goes into a consistency fingerprint (as sdl_window's
+    // handle).
+    static constexpr bool kInSummary = false;
     std::vector<RenderPass> passes;
     // Render targets whose picture of the last frame stands for this frame's (render-pipeline declaration 14.11, "明示
     // 沿用"): nothing draws on them, and for what the passes sample they count as written this frame (RP-3) when they
@@ -466,9 +468,6 @@ struct RenderCommands final {
     // frame; an author's System may retain a target it draws itself. Emptied with the passes.
     std::vector<TextureId> retained;
 };
-
-// The render World is not decided state: nothing of it goes into a consistency fingerprint (as sdl_window's handle).
-inline void HashValue(Kernel::Hasher&, const RenderCommands&) {}
 
 // RP-3 (render-pipeline declaration 14.3 point 5 and 14.11): "讀的 target 必須這一幀寫過或明示沿用，兩者皆非就斷言" —
 // the first pass that samples a render target of textures when no earlier pass of the frame drew on it and it is not
