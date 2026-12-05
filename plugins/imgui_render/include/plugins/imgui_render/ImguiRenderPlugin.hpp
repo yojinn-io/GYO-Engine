@@ -23,7 +23,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Plugin.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -32,14 +31,16 @@
 
 namespace GYO::Plugins::ImguiRender {
 
-// imgui_render's Resource: this frame's draw data, as extracted.
+// imgui_render's Resource: this frame's draw data, as extracted. Not in the World summary (render state).
 struct ExtractedImgui final {
+    static constexpr bool kInSummary = false;
     Imgui::ImguiFrame frame;
 };
 
 // imgui_render's Resource: the TextureId each of Dear ImGui's textures got, the revision it holds, and which context
-// they are of.
+// they are of. Not in the World summary (render state).
 struct ImguiTextures final {
+    static constexpr bool kInSummary = false;
     struct Made final {
         std::uint64_t key = 0;
         Engine::Render::TextureId texture{};
@@ -53,9 +54,6 @@ struct ImguiTextures final {
     // The texture made for a key; nullopt: none.
     [[nodiscard]] std::optional<Engine::Render::TextureId> Find(std::uint64_t key) const noexcept;
 };
-
-inline void HashValue(Kernel::Hasher&, const ExtractedImgui&) {}
-inline void HashValue(Kernel::Hasher&, const ImguiTextures&) {}
 
 // Where QueueImgui runs (WorldDescription::options; none given: the default skeleton).
 struct ImguiRenderOptions final {

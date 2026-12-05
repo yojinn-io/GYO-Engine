@@ -47,6 +47,17 @@ public:
         U32(texts.size());
         for (const std::string& text : texts) Str(text);
     }
+    void Targets(const std::vector<OrderTarget>& targets) {
+        U32(targets.size());
+        for (const OrderTarget& target : targets) {
+            Str(target.Name());
+            Flag(target.IsSet());
+        }
+    }
+    void Sets(const std::vector<SetTarget>& sets) {
+        U32(sets.size());
+        for (const SetTarget& set : sets) Str(set.Name());
+    }
     template <class T>
     void Ids(const std::vector<T>& ids) {
         U32(ids.size());
@@ -86,9 +97,9 @@ inline void Access(Bytes& out, const AccessSet& access) {
 inline void MountBytes(Bytes& out, const Mount& mount) {
     out.Str(mount.schedule);
     out.Str(mount.stage);
-    out.Strings(mount.before);
-    out.Strings(mount.after);
-    out.Strings(mount.sets);
+    out.Targets(mount.before);
+    out.Targets(mount.after);
+    out.Sets(mount.sets);
     out.U32(mount.conditions.size());
     for (const ConditionRef& condition : mount.conditions) out.Str(condition.Identity());
 }
@@ -171,8 +182,8 @@ inline void LimitBytes(Bytes& out, const std::optional<std::uint32_t>& limit) {
     for (const SetInfo& set : registry.Sets()) {
         out.Str(set.options.name);
         out.Str(set.options.schedule);
-        out.Strings(set.options.before);
-        out.Strings(set.options.after);
+        out.Targets(set.options.before);
+        out.Targets(set.options.after);
         out.Strings(set.conditions);
         out.Str(set.owner);
     }

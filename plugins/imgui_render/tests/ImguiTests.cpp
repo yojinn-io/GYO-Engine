@@ -215,7 +215,7 @@ O::RegisteredUnits Units() {
     return units;
 }
 
-K::SystemOptions At(std::string name, std::string_view stage, std::vector<std::string> before = {}) {
+K::SystemOptions At(std::string name, std::string_view stage, std::vector<K::OrderTarget> before = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -245,8 +245,8 @@ std::unique_ptr<O::Product> Make(const WI::WorldImguiOptions* imgui = nullptr) {
     document.units = {"entity_ids", "world_time", "transform", "camera", "input", "window", "window_camera", "world_render", "world_imgui"};
     if (imgui != nullptr) document.options.Set(*imgui);
     document.build = [](O::WorldSetup& s) {
-        s.Registrar().AddSystem<&WriteInput>(At("TestWriteInput", O::DefaultSchedules::preUpdate, {std::string(In::kInputSet)}));
-        s.Registrar().AddSystem<&WriteWindow>(At("TestWriteWindow", O::DefaultSchedules::preUpdate, {std::string(W::kWindowSet)}));
+        s.Registrar().AddSystem<&WriteInput>(At("TestWriteInput", O::DefaultSchedules::preUpdate, {In::InputSet{}}));
+        s.Registrar().AddSystem<&WriteWindow>(At("TestWriteWindow", O::DefaultSchedules::preUpdate, {W::WindowSet{}}));
         s.Registrar().AddSystem<&RunWidget>(At("TestWidget", O::DefaultSchedules::update));
         s.Registrar().AddSystem<&AfterEnd>(At("TestAfterEnd", O::DefaultSchedules::last));
     };

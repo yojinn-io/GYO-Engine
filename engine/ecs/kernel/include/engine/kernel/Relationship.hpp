@@ -173,10 +173,14 @@ class RelationshipTarget : public Detail::SourceList {
 
 public:
     using Source = R;
+    // In the World summary exactly when its source is (Hash.hpp): a relationship is not half in it.
+    static constexpr bool kInSummary = !ExcludedFromSummary<R>;
 };
 
-// The count, then each source in order (the order is part of the World summary).
+// The count, then each source in order (the order is part of the World summary). None when the source is left out
+// of the summary: a type left out has no hash function.
 template <class R>
+    requires(!ExcludedFromSummary<R>)
 void HashValue(Hasher& h, const RelationshipTarget<R>& value) {
     h.U64(value.size());
     for (const auto child : value) HashValue(h, child);

@@ -1,0 +1,480 @@
+{
+ "version": 1,
+ "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl- world_timeline, tm- timeline_model), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave). Memory::hadTimeline (a timeline that came or went with the same reference and revision: an asset's new life) has none: the tests have no asset whose life ends. The registration of a System that writes tracks has none either: AddTrackWriter adds the System and registers its kind in one call, and a writer sets its tracks' issues itself.",
+ "mutants": [
+  {
+   "id": "wtl-after-propagate",
+   "what": "The timeline's set is not ordered before the transform propagation (it runs after it by registration)",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": ".before = {Transform::PropagateSet{}, Camera::UpdateSet{}}});",
+   "replace": ".before = {Camera::UpdateSet{}}});",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*before this frame's propagation*",
+   "expect": "\\[wtl-before-propagate\\]"
+  },
+  {
+   "id": "wtl-active-reads-real",
+   "what": "The active clock reads real time, so a paused game does not stop the timeline",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "player.clock == TimelineClock::Real ? real->delta : active->delta",
+   "replace": "real->delta",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*the active clock stops*",
+   "expect": "\\[wtl-active-pauses\\]"
+  },
+  {
+   "id": "wtl-finished-every-frame",
+   "what": "TimelineFinished is sent on every frame the playhead stays finished",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (step.finished) out.finished.Send(TimelineFinished{id});\n}",
+   "replace": "    if (step.finished || true) out.finished.Send(TimelineFinished{id});\n}",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*markers and finished are sent once*",
+   "expect": "\\[wtl-finished-once\\]"
+  },
+  {
+   "id": "wtl-runs-while-paused",
+   "what": "Segments keep playing while the playhead is paused",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            running = clockRunning && !player.playhead.paused && player.playhead.speed != 0.0F;",
+   "replace": "            running = clockRunning && player.playhead.speed != 0.0F;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a segment enters*",
+   "expect": "segments\\.size\\(\\) == 2"
+  },
+  {
+   "id": "wtl-jump-no-leave",
+   "what": "A jump does not make the playing segments leave, so one jumped within is not entered again from its new place",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            if (ApplyJump(id, player, *timeline, crossed, out) && !restart) restart = TimelineSegmentCause::Jump;",
+   "replace": "            static_cast<void>(ApplyJump(id, player, *timeline, crossed, out));",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a segment enters*",
+   "expect": "segments\\.size\\(\\) == 5"
+  },
+  {
+   "id": "wtl-enter-clip-time",
+   "what": "A segment entered reports clip time 0 instead of where it is",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "Timeline::ClipTime(segment, time)});",
+   "replace": "0.0F});",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a segment enters*",
+   "expect": "\\[wtl-segment-clip-time\\]"
+  },
+  {
+   "id": "wtl-unknown-kind-silent",
+   "what": "A track whose kind nobody registered leaves no issue",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (shape == nullptr) return TimelineIssueCode::UnknownKind;\n",
+   "replace": "    if (shape == nullptr) return std::nullopt;\n",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-unknown-kind\\]"
+  },
+  {
+   "id": "wtl-no-binding-silent",
+   "what": "A track whose binding is missing leaves no issue",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
+   "find": "bound ? write(player, track, *body, *bound) : std::optional<TimelineIssueCode>(TimelineIssueCode::NoBinding);",
+   "replace": "bound ? write(player, track, *body, *bound) : std::optional<TimelineIssueCode>();",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-no-binding\\]"
+  },
+  {
+   "id": "wtl-reload-resets-time",
+   "what": "Another value of the timeline starts it from 0",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        player.playhead.time = Timeline::Place(*timeline, player.playhead.time);",
+   "replace": "        player.playhead.time = 0.0F;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*another value of the timeline keeps the time*",
+   "expect": "\\[wtl-reload-keeps-time\\]"
+  },
+  {
+   "id": "wtl-jump-ignored",
+   "what": "A requested seek or skip is never made",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (!player.jump) return false;",
+   "replace": "    if (true) return false;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a seek and a skip*",
+   "expect": "markers\\.size\\(\\) == 1"
+  },
+  {
+   "id": "wtl-loop-no-restart",
+   "what": "A loop's turn is not reported, so a segment that plays across it keeps its old clip time",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            if (!restart && step.wrapped) restart = TimelineSegmentCause::Loop;\n",
+   "replace": "",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a loop that goes round*",
+   "expect": "\\[wtl-loop-restart\\]"
+  },
+  {
+   "id": "wtl-wrong-type-written",
+   "what": "A track of another shape than its kind is registered for is not reported (it is skipped silently)",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (*shape != Timeline::ShapeOf(track)) return TimelineIssueCode::WrongType;\n",
+   "replace": "",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-wrong-type\\]"
+  },
+  {
+   "id": "tm-no-parent-chain",
+   "what": "The node's local pose is written instead of its pose in model space",
+   "guards": [
+    "timeline 第 4.1 節",
+    "cutscene-declaration 判定 model-node-track"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "    for (std::uint32_t parent = nodes[node].parent; parent != Model::kNoParent; parent = nodes[parent].parent) {",
+   "replace": "    for (std::uint32_t parent = Model::kNoParent; parent != Model::kNoParent; parent = nodes[parent].parent) {",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "written\\.translation\\.y == doctest::Approx"
+  },
+  {
+   "id": "tm-clip-time-ignores-offset",
+   "what": "The clip is sampled at the timeline's time, not the segment's clip time",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "Timeline::ClipTime(segment, choice.at),",
+   "replace": "choice.at,",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "ours\\.y == doctest::Approx"
+  },
+  {
+   "id": "tm-missing-clip-silent",
+   "what": "A clip or node the model does not have leaves no issue",
+   "guards": [
+    "timeline 第 4.1 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "            if (!clip || !node) return TimelineIssueCode::NoSource;",
+   "replace": "            if (!clip || !node) return std::nullopt;",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "issues\\.size\\(\\) == 2"
+  },
+  {
+   "id": "tm-end-not-held",
+   "what": "After the last segment has ended the Transform is left where the last frame inside it put it (not held at the segment's end)",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "        if (segment.end <= t && (ended.segment == nullptr || ended.segment->end <= segment.end)) {",
+   "replace": "        if (false) {",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "\\[tm-end-held\\]"
+  },
+  {
+   "id": "tm-node-ignored",
+   "what": "The segment's payload is ignored and the binding's name is looked up as the node",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "model->FindNode(segment.payload.empty() ? track.binding : segment.payload)",
+   "replace": "model->FindNode(track.binding)",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "issues\\.size\\(\\) == 2"
+  },
+  {
+   "id": "tm-failed-model-silent",
+   "what": "A model that failed to load is reported as still loading (Waiting), not NoSource",
+   "guards": [
+    "timeline 第 4.1 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "                return assets->State(handle) == Asset::AssetState::Failed ? TimelineIssueCode::NoSource\n                                                                           : TimelineIssueCode::Waiting;",
+   "replace": "                return TimelineIssueCode::Waiting;",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "\\[tm-failed-model-issue\\]|issues\\[1\\]\\.code"
+  },
+  {
+   "id": "wtl-direct-write-not-jump",
+   "what": "A time the author wrote is not treated as a jump: the segments playing do not start over from the new clip time",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "                if (!restart) restart = TimelineSegmentCause::Jump;\n            }\n            if (ApplyJump",
+   "replace": "            }\n            if (ApplyJump",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*writing playhead.time directly*",
+   "expect": "segments\\.size\\(\\) == 3"
+  },
+  {
+   "id": "wtl-rebind-not-seen",
+   "what": "A change of TimelineBindings is not a change the tracks are written for, so a player that let go never writes a new binding",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "Conclude(status, player, timeline, *kinds, running, moved || rebound.Contains(id), replaced);",
+   "replace": "Conclude(status, player, timeline, *kinds, running, moved, replaced);",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a binding moved to another entity*",
+   "expect": "\\[wtl-rebound\\]"
+  },
+  {
+   "id": "wtl-speed-zero-runs",
+   "what": "A playhead at speed 0 counts as running, so whilePaused does not apply to it",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            running = clockRunning && !player.playhead.paused && player.playhead.speed != 0.0F;",
+   "replace": "            running = clockRunning && !player.playhead.paused;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*at speed 0 follows whilePaused*",
+   "expect": "\\[wtl-speed-zero\\]"
+  },
+  {
+   "id": "wtl-pause-not-held",
+   "what": "A paused player never holds its entities (whilePaused ignored)",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/TimelinePlayer.hpp",
+   "find": "    case TimelineActivity::Paused: return changed || whilePaused == TimelineHolding::Hold;",
+   "replace": "    case TimelineActivity::Paused: return changed || (whilePaused == TimelineHolding::Hold && false);",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*while paused the player keeps the entity*",
+   "expect": "\\[wtl-pause-hold\\]"
+  },
+  {
+   "id": "wtl-end-as-paused",
+   "what": "A finished player holds whenever whilePaused holds (Hold by default), whatever afterEnd says",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/TimelinePlayer.hpp",
+   "find": "    case TimelineActivity::Ended: return changed || afterEnd == TimelineHolding::Hold;",
+   "replace": "    case TimelineActivity::Ended: return changed || afterEnd == TimelineHolding::Hold || whilePaused == TimelineHolding::Hold;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*after the end the player lets the entity go*",
+   "expect": "\\[wtl-end-release\\]|\\[wtl-skip-release\\]"
+  },
+  {
+   "id": "wtl-end-not-held",
+   "what": "A finished player never holds its entities (afterEnd ignored)",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/TimelinePlayer.hpp",
+   "find": "    case TimelineActivity::Ended: return changed || afterEnd == TimelineHolding::Hold;",
+   "replace": "    case TimelineActivity::Ended: return changed || (afterEnd == TimelineHolding::Hold && false);",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*after the end the player lets the entity go*",
+   "expect": "\\[wtl-end-hold\\]"
+  },
+  {
+   "id": "wtl-still-marked-changed",
+   "what": "The player and its status are written back every frame, so a still player is marked changed",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (status != statusMut.Read()) statusMut.Get() = std::move(status);",
+   "replace": "        statusMut.Get() = std::move(status);",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a still player that let go marks nothing changed*",
+   "expect": "\\[wtl-still-unchanged\\]"
+  },
+  {
+   "id": "tm-waiting-counted-written",
+   "what": "A model still loading leaves no issue (it counts as written), so nothing shows why a player that let go wrote nothing",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "                                                                           : TimelineIssueCode::Waiting;",
+   "replace": "                                                                           : std::optional<TimelineIssueCode>();",
+   "target": "gyo_timeline_model_tests",
+   "cases": "*loads after the timeline was skipped*",
+   "expect": "\\[tm-waiting-issue\\]|\\[tm-late-model\\]"
+  },
+  {
+   "id": "wtl-end-as-playing",
+   "what": "A playhead that finished but whose clock still runs counts as playing, so a finished timeline never lets go",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/TimelinePlayer.hpp",
+   "find": "    if (finished) return TimelineActivity::Ended;",
+   "replace": "    if (finished && !running) return TimelineActivity::Ended;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*after the end the player lets the entity go*",
+   "expect": "\\[wtl-end-release\\]"
+  },
+  {
+   "id": "wtl-playing-only-on-change",
+   "what": "A playing timeline writes only on frames its playhead moved (not every frame, as Bevy does)",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/TimelinePlayer.hpp",
+   "find": "    case TimelineActivity::Playing: return true;",
+   "replace": "    case TimelineActivity::Playing: return changed;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*while it plays the tracks are written every frame*",
+   "expect": "\\[wtl-playing-writes\\]"
+  },
+  {
+   "id": "wtl-arrival-not-written",
+   "what": "The frame the playhead arrives is not a change, so a releasing player never writes where it stopped",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            moved = restart.has_value() || player.playhead.time != before;",
+   "replace": "            moved = restart.has_value();",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*after the end the player lets the entity go*",
+   "expect": "X\\(w\\) == 2\\.0F"
+  },
+  {
+   "id": "wtl-issues-cleared-when-released",
+   "what": "The issues are cleared on a frame nothing is written, so a player that let go shows nothing of what was missing",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (!status.writing) return;\n",
+   "replace": "    if (!status.writing) {\n        status.issues.clear();\n        return;\n    }\n",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*what arrives after the end*",
+   "expect": "\\[wtl-no-target-shown\\]|\\[wtl-issue-kept\\]"
+  },
+  {
+   "id": "wtl-segments-under-curve-kind-silent",
+   "what": "Segments under a registered curve kind leave no issue (no System writes them, silently)",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (*shape != Timeline::ShapeOf(track)) return TimelineIssueCode::WrongType;",
+   "replace": "    if (Timeline::ShapeOf(track).curve && *shape != Timeline::ShapeOf(track)) return TimelineIssueCode::WrongType;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-segments-under-curve-kind\\]"
+  },
+  {
+   "id": "wtl-other-body-unbound-reported",
+   "what": "A track of another body than the kind's gets a second issue (NoBinding) from the kind's System",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
+   "find": "            if (body == nullptr) continue;\n",
+   "replace": "            if (body == nullptr) {\n                if (table == nullptr || !table->Find(track.binding)) {\n                    status.Get().issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::NoBinding});\n                }\n                continue;\n            }\n",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-one-issue-a-track\\]"
+  },
+  {
+   "id": "wtl-still-player-marked",
+   "what": "The player is written back every frame, so a still player is marked changed",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (player != playerMut.Read()) playerMut.Get() = std::move(player);",
+   "replace": "        playerMut.Get() = std::move(player);",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a still player that let go marks nothing changed*",
+   "expect": "\\[wtl-still-unchanged\\] a still player was marked changed"
+  },
+  {
+   "id": "wtl-unknown-segment-kind-silent",
+   "what": "Segments of a kind nobody registered leave no issue (only curves are checked), so a misspelt segment kind shows nothing",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (shape == nullptr) return TimelineIssueCode::UnknownKind;\n",
+   "replace": "    if (shape == nullptr) {\n        return Timeline::ShapeOf(track).curve ? std::optional<TimelineIssueCode>(TimelineIssueCode::UnknownKind) : std::nullopt;\n    }\n",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-unknown-segment-kind\\]"
+  },
+  {
+   "id": "wtl-issues-restarted-every-write",
+   "what": "The issues start over on every frame the tracks are written, so an issue that stays marks the status of a holding player changed every frame",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (replaced) status.issues.clear();",
+   "replace": "    if (replaced || status.writing) status.issues.clear();",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*an issue that stays does not mark the status*",
+   "expect": "\\[wtl-hold-with-issue\\] the same issue marked the status changed"
+  }
+ ]
+}

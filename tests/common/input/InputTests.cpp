@@ -118,7 +118,7 @@ O::RegisteredUnits Units() {
     return units;
 }
 
-K::SystemOptions Before(std::string name, std::string set) {
+K::SystemOptions Before(std::string name, K::OrderTarget set) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -137,8 +137,8 @@ std::unique_ptr<O::Product> Make(O::OptionBag productOptions = {}) {
     O::WorldDescription w;
     w.name = "Main";
     w.build = [](O::WorldSetup& setup) {
-        setup.Registrar().AddSystem<&WriteInput>(Before("TestWriteInput", std::string(I::kInputSet)));
-        setup.Registrar().AddSystem<&WriteWindow>(Before("TestWriteWindow", std::string(W::kWindowSet)));
+        setup.Registrar().AddSystem<&WriteInput>(Before("TestWriteInput", I::InputSet{}));
+        setup.Registrar().AddSystem<&WriteWindow>(Before("TestWriteWindow", W::WindowSet{}));
     };
     d.worlds.push_back(std::move(w));
     auto built = O::Product::Build(std::move(d), Units());

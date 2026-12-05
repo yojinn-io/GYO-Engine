@@ -33,7 +33,7 @@ inline constexpr K::EntityId kScreenRoot = 3'000'031;
 [[nodiscard]] ScreenChange EnterGame(ScreenChange change, Screen from, const std::string& dataDirectory);
 
 // A System in Main/Update (after the given Systems).
-[[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after = {}, std::vector<K::ConditionRef> conditions = {});
+[[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after = {}, std::vector<K::ConditionRef> conditions = {});
 
 // A 2D camera on the window for a screen's documents (kScreenCamera).
 void PlaceScreenCamera(K::World& world);

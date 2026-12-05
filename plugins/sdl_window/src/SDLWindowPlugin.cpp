@@ -218,13 +218,13 @@ SystemResult ApplyWindowRequests(Kernel::Res<SDLWindowHandle> handle, Kernel::Re
     return {};
 }
 
-Kernel::SystemOptions Writer(std::string name, const SDLWindowWorldOptions& options, std::string_view beforeSet) {
+Kernel::SystemOptions Writer(std::string name, const SDLWindowWorldOptions& options, Kernel::OrderTarget beforeSet) {
     Kernel::SystemOptions system;
     system.name = std::move(name);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.writeStage;
-    mount.before.push_back(std::string(beforeSet));
+    mount.before.push_back(std::move(beforeSet));
     system.mounts.push_back(std::move(mount));
     return system;
 }
@@ -462,8 +462,8 @@ void SDLWindowPlugin::Build(O::WorldSetup& setup) {
     const SDLWindowWorldOptions& options = WorldOptionsOf(setup.Options<SDLWindowWorldOptions>());
     Kernel::Registrar& r = setup.Registrar();
     r.Resource<SDLWindowHandle>({.name = "SDLWindowHandle", .threadBound = true});
-    r.AddSystem<&WriteInputMessages>(Writer("SDLWindowWriteInput", options, In::kInputSet));
-    r.AddSystem<&WriteWindowMessages>(Writer("SDLWindowWriteWindow", options, Win::kWindowSet));
+    r.AddSystem<&WriteInputMessages>(Writer("SDLWindowWriteInput", options, In::InputSet{}));
+    r.AddSystem<&WriteWindowMessages>(Writer("SDLWindowWriteWindow", options, Win::WindowSet{}));
     Kernel::SystemOptions apply;
     apply.name = "SDLWindowApplyRequests";
     Kernel::Mount mount;

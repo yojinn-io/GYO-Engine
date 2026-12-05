@@ -109,9 +109,9 @@ struct PlayerSave final {
 // the caller gives this user's).
 void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
 
-// A single player's game settled (save-loadout declaration 6.2, 6.7): one more game, its deaths added, and, when the
-// mode writes the result back, the carried list is what the player has now (else it stays).
-void SettleSoloGame(PlayerSave& save, bool writeBack, std::span<const world::CarriedItem> now, std::uint64_t deaths);
+// A single player's game settled (save-loadout declaration 6.2, 6.7): one more game, its deaths added, and the carried
+// list is what the player has now. Only a game that took the carried items is settled (sim::EntryRules).
+void SettleSoloGame(PlayerSave& save, std::span<const world::CarriedItem> now, std::uint64_t deaths);
 
 // The Match's first receipt of a multiplayer entry (save-loadout declaration 6.3 point 4, 6.7): the carried list is
 // in the Match now (empty here), the entries of entered it refused (RefusedEntry::index; one outside entered is no
@@ -123,10 +123,9 @@ void TakeReceipt(PlayerSave& save, std::uint64_t request, std::span<const world:
 // A multiplayer game the Match settled (CarriedOut; save-loadout declaration 6.5, 6.7, 17.3), in one write: when the
 // receipt was not taken (it was lost) its step first (the refused entries to the stash, one more game) and the carried
 // list -- the entered list then -- is replaced below, not stashed; when it was, a carried list that is not empty (two
-// Clients on one directory) goes to the stash, not lost. Then the carried list is what the player carried out
-// (writeBack), or the entered list without the refused entries (the mode does not write the game back: it changes
-// nothing); the game's deaths are added; the entry is cleared.
-void SettleMultiGame(PlayerSave& save, bool receiptTaken, bool writeBack, std::span<const world::CarriedItem> entered,
+// Clients on one directory) goes to the stash, not lost. Then the carried list is what the player carried out; the
+// game's deaths are added; the entry is cleared.
+void SettleMultiGame(PlayerSave& save, bool receiptTaken, std::span<const world::CarriedItem> entered,
                      std::span<const world::RefusedEntry> refused, std::span<const world::CarriedItem> carriedOut, std::uint64_t deaths);
 
 // A multiplayer game given up for good (the menu's leave, or ResumeMatch judging the game ended or the player cancelling

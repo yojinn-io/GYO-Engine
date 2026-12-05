@@ -97,6 +97,16 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - 第二次 L1（[run 47358501060](https://github.com/yojinn-io/GYO-Engine/actions/runs/47358501060)，`161eebd58`）：windows-x64、macos-arm64 綠；linux-x64 的測試全過，只有警告基準比對報一個新的 GCC `-Wclass-memaccess`（`memcpy` 到 `Vertex2D`：成員有預設值，GCC 不當它 trivial；可以 trivially copy，已有 `static_assert`）。照 GCC 的做法把目的端轉成 `void*`。
 - 第三次 L1（[run 47368754702](https://github.com/yojinn-io/GYO-Engine/actions/runs/47368754702)，`28cf4cfc1`）：**三平台綠、CI gate 綠**（第 3 次嘗試）。第 1 次嘗試 windows-x64 綠；macos-arm64 沒分到 runner（「not acquired by Runner … even after multiple attempts」，一步都沒跑）、linux-x64 卡在「Provision the pinned toolchain」到 2 小時上限被取消。只重跑失敗的 job：第 2 次 linux-x64 綠、macos-arm64 又沒分到 runner；第 3 次 macos-arm64 綠。兩次取消都是 runner 與下載，不是程式。
 
+### 合併 gyo2（`5c79da6cc`，2026-12-05，主會話轉使用者「叫各卡 merge gyo2 解衝突」）
+
+- 衝突兩處，都是機械性的：`Window.hpp`（gyo2 把空的 `HashValue` 換成型別上的 `kInSummary = false`：取 gyo2 那邊，保留本批的 `<vector>`，本批新增的 `ShowFileDialog`、`FileDialogResult` 補上同樣的宣告）；`sdl_mutations.json`（兩邊新增的突變都留，19 個、id 不重複）。
+- 沒衝突但要跟 gyo2 新機制對齊的（照 gyo2 對其他 Plugin 的改法，沒有要選邊的設計判斷）：
+  - 「不進 Summary」（`8e108ed49`）：本批 6 個空的 `HashValue`（`ImguiFrame`、`ImguiTextureSet`、`ImguiCamera`、`ImguiContextOwner`、`ExtractedImgui`、`ImguiTextures`）改成 `kInSummary = false`，拿掉用不到的 `Hash.hpp`。
+  - 排序目標改成型別標籤（`9afd11663`）：`kImguiBegin`／`kImguiEnd` → `ImguiBeginSystem`／`ImguiEndSystem`（同 `ComposeCameraPassesSystem`）；排序用 `In::InputSet{}`、`Win::WindowSet{}`、`ComposeCameraPassesSystem{}`；測試的 `At` 收 `OrderTarget`。
+- #442 的 SDL patch 機制：本批沒碰 `plugins/sdl`。
+- 本機（Intel macOS）：建置通過；289 個測試中 285 個通過，4 個逾時（`-j6`）。當時機器 load average 約 350（多張卡同時建置）。`build.ci` 單獨重跑通過；`naming.guard` 直接跑 clean（45 秒，CPU 25%，ctest 上限 60 秒）；os 兩個見下一行。
+- `gyo_os_tests`、`os.wake_fallback`：放寬逾時重跑仍在 60 秒停下（測試本身設的上限），兩次都停在「OS wake signal loses no signal sent while the waiter checks its flag」。這是 gyo2 已記錄的 Mac 上的 os 測試會停住（`aca198710`、`0ee28a9ec`），很吃負載：合併前（12-04）load 80 時這一案 11 秒過。本批沒碰 os，交 L1 判斷。
+
 ### 突變（D184，審查修正後）
 
 - 改過的程式與測試的突變全部重跑：`imgui_mutations.json` 原有的 22 個（10 個照新的程式改了 find）＋新增 10 個（時間、數字鍵盤、跨型別的順序、`WindowFocused`、IN-4、游標「變了才寫」、`None` 藏游標、組字的位置、只送改動的區域、同 order 取大的）：**32/32 killed**。對話框 `tools-dialog-*` 3 個＋新增 `tools-dialog-filter-unjoined`：**4/4 killed**。證據：主 checkout 的 `build/evidence/gyo2-tools-imgui/review-fix/`。第一次跑對話框時 `--only` 用逗號串起來，比對不到，結果 0/0；照執行器的寫法（空白分隔）重跑。

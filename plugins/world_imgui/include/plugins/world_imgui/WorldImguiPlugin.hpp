@@ -4,8 +4,8 @@
 // the tool's document lives in (source side). It owns this World's ImGui context, feeds it input's and window's data,
 // and copies its draw data out at the end of the frame for imgui_render to draw (P4: no picture comes back here).
 //
-// - ImguiBegin (WorldImguiOptions::schedule / beginStage, Main / PreUpdate, after input's kInputSet and window's
-//   kWindowSet): makes the context
+// - ImguiBegin (WorldImguiOptions::schedule / beginStage, Main / PreUpdate, after input's InputSet and window's
+//   WindowSet): makes the context
 //   current, feeds Dear ImGui this frame's input Messages in the order they happened (keys: letters and digits by the
 //   layout's character, the rest by their place, as Dear ImGui's SDL3 backend does; modifiers; mouse buttons, place
 //   and wheel; committed text; focus), the display size (the camera's viewport in logical pixels), the clipboard and
@@ -33,7 +33,6 @@
 #include <string>
 #include <string_view>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/orchestration/Plugin.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -42,9 +41,13 @@
 
 namespace GYO::Plugins::WorldImgui {
 
-// The names of the two Systems, for a tool that orders its own around them.
-inline constexpr std::string_view kImguiBegin = "ImguiBegin";
-inline constexpr std::string_view kImguiEnd = "ImguiEnd";
+// The two Systems as order targets, for a tool that orders its own around them.
+struct ImguiBeginSystem final {
+    static constexpr std::string_view kName = "ImguiBegin";
+};
+struct ImguiEndSystem final {
+    static constexpr std::string_view kName = "ImguiEnd";
+};
 
 // WorldDescription::options; none given: these.
 struct WorldImguiOptions final {
@@ -64,12 +67,12 @@ struct WorldImguiOptions final {
     std::string settingsApplication;
 };
 
-// The camera the UI is drawn over (world_imgui's Resource): nullopt, the default camera (above).
+// The camera the UI is drawn over (world_imgui's Resource): nullopt, the default camera (above). Not in the World
+// summary (the tool's view, not the document).
 struct ImguiCamera final {
+    static constexpr bool kInSummary = false;
     std::optional<Kernel::EntityId> camera;
 };
-
-inline void HashValue(Kernel::Hasher&, const ImguiCamera&) {}
 
 class WorldImguiPlugin final : public Engine::Orchestration::Plugin {
 public:

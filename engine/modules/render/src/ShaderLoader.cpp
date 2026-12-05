@@ -13,8 +13,6 @@ namespace {
 using Failure = Asset::LoaderFailure<ShaderLoaderCode>;
 
 constexpr std::string_view kMagic = "GYOSHADR";
-constexpr std::uint8_t kEncodedBit = 1;
-constexpr std::uint8_t kLinearBit = 2;
 
 // Reads the file's parts in order; the first part that does not fit stops it (Truncated).
 class Reader final {
@@ -71,14 +69,42 @@ Base::Err<Failure> Truncated(const Asset::LoadContext& context, const std::strin
     return Fail(ShaderLoaderCode::Truncated, "the shader file ends inside a part", context, part);
 }
 
-// The ABI rule a variant breaks, or nullptr (ShaderAbi.hpp's MaterialMisfit and FullscreenMisfit, the rules a backend
-// checks each draw by): a material's textures and a full-screen pass's inputs are the shader's samplers (and the view's
-// textures it reads, ResourcesOf), its parameters the cbuffer's lanes.
-const char* AbiBreach(const ShaderUse use, const ShaderLayout& layout, const ShaderVariantData& variant, const bool linear) {
+// The ABI rule a variant breaks, or nullptr (ShaderAbi.hpp's MaterialMisfit, MaterialVertexMisfit and FullscreenMisfit,
+// the rules a backend checks each draw by): a material's textures and a full-screen pass's inputs are the shader's
+// samplers (and the view's textures it reads, ResourcesOf), its parameters the cbuffer's lanes; a full-screen shader
+// has its main fragment stage alone.
+const char* AbiBreach(const ShaderUse use, const ShaderLayout& layout, const ShaderVariantKey key, const ShaderVariantData& variant) {
     const std::size_t parameterBytes = ShaderAbi::ParameterLanes(layout.parameterBytes);
-    const ShaderResourceCounts resources = ResourcesOf(layout, variant);
-    return use == ShaderUse::Material ? ShaderAbi::MaterialMisfit(resources, layout.textures.size(), parameterBytes, linear)
-                                      : ShaderAbi::FullscreenMisfit(resources, layout.textures.size(), parameterBytes);
+    const ShaderResourceCounts resources = ResourcesOf(layout, key.stage, variant);
+    if (use == ShaderUse::Fullscreen) {
+        if (key != FragmentKey(key.colourSpace)) return "a full-screen shader has its main fragment stage alone";
+        return ShaderAbi::FullscreenMisfit(resources, layout.textures.size(), parameterBytes);
+    }
+    if (key.stage == ShaderStage::Vertex) return ShaderAbi::MaterialVertexMisfit(resources, parameterBytes);
+    return ShaderAbi::MaterialMisfit(resources, layout.textures.size(), parameterBytes, key.colourSpace == ColourSpace::Linear);
+}
+
+// A variant's key: each field one of its axis's values (ShaderData.hpp), and Encoded where the colour space is not
+// the variant's (a stage other than Fragment, a pass other than Main).
+Base::Result<ShaderVariantKey, Failure> ReadKey(Reader& in, const Asset::LoadContext& context) {
+    std::uint8_t stage = 0;
+    std::uint8_t pass = 0;
+    std::uint8_t space = 0;
+    std::uint8_t dither = 0;
+    if (!in.U8(stage) || !in.U8(pass) || !in.U8(space) || !in.U8(dither)) return Truncated(context, "a variant's key");
+    const auto bad = [&context](const char* what) { return Fail(ShaderLoaderCode::BadValue, what, context, "a variant's key"); };
+    if (stage != static_cast<std::uint8_t>(ShaderStage::Vertex) && stage != static_cast<std::uint8_t>(ShaderStage::Fragment)) {
+        return bad("the stage is not one of ShaderStage");
+    }
+    if (pass != static_cast<std::uint8_t>(ShaderPass::Main)) return bad("the pass is not one of ShaderPass");
+    if (space != static_cast<std::uint8_t>(ColourSpace::Encoded) && space != static_cast<std::uint8_t>(ColourSpace::Linear)) {
+        return bad("the colour space is not one of ColourSpace");
+    }
+    // Dither is F2's to turn on: this Engine reads no dithered variant.
+    if (dither != 0) return bad("the dither is not one this Engine reads");
+    const ShaderVariantKey key{static_cast<ShaderStage>(stage), static_cast<ShaderPass>(pass), static_cast<ColourSpace>(space), false};
+    if (key.stage != ShaderStage::Fragment && key.colourSpace != ColourSpace::Encoded) return bad("a colour space on a variant that has none");
+    return key;
 }
 
 // The shader's parameters and textures, every variant's.
@@ -112,9 +138,10 @@ Base::Result<ShaderLayout, Failure> ReadLayout(Reader& in, const Asset::LoadCont
     return layout;
 }
 
-Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderUse use, const ShaderLayout& layout, const bool linear,
+Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderUse use, const ShaderLayout& layout, const ShaderVariantKey key,
                                                      const Asset::LoadContext& context) {
-    const std::string name = linear ? "the linear variant" : "the encoded variant";
+    const std::string name = std::string("the variant ") + (key.stage == ShaderStage::Vertex ? "vertex" : "fragment") +
+                             (key.stage == ShaderStage::Fragment ? (key.colourSpace == ColourSpace::Linear ? " linear" : " encoded") : "");
     ShaderVariantData variant;
     std::uint32_t count = 0;
     if (!in.U32(variant.storageTextures) || !in.U32(variant.storageBuffers) || !in.U32(variant.uniformBuffers) || !in.U32(count)) {
@@ -131,7 +158,7 @@ Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderUse
         code.format = static_cast<ShaderCodeFormat>(format);
         variant.code.push_back(std::move(code));
     }
-    if (const char* breach = AbiBreach(use, layout, variant, linear); breach != nullptr) {
+    if (const char* breach = AbiBreach(use, layout, key, variant); breach != nullptr) {
         return Fail(ShaderLoaderCode::AbiMismatch, "a variant does not follow its use's ABI (ShaderAbi.hpp)", context, name + ": " + breach);
     }
     return variant;
@@ -160,31 +187,29 @@ Base::Result<ShaderData, Asset::LoaderFailure<ShaderLoaderCode>> ShaderLoader::L
     }
     std::uint32_t version = 0;
     std::uint8_t use = 0;
-    std::uint8_t variants = 0;
-    std::uint16_t reserved = 0;
+    std::uint8_t reserved = 0;
+    std::uint16_t count = 0;
     if (!in.U32(version)) return Truncated(context, "the version");
     if (version != kVersion) return Fail(ShaderLoaderCode::UnknownVersion, "a shader file version this loader does not read", context, std::to_string(version));
-    if (!in.U8(use) || !in.U8(variants) || !in.U16(reserved)) return Truncated(context, "the header");
+    if (!in.U8(use) || !in.U8(reserved) || !in.U16(count)) return Truncated(context, "the header");
     if (use != static_cast<std::uint8_t>(ShaderUse::Material) && use != static_cast<std::uint8_t>(ShaderUse::Fullscreen)) {
         return Fail(ShaderLoaderCode::BadValue, "the use is not one of ShaderUse", context, std::to_string(use));
     }
-    if (variants == 0 || (variants & ~(kEncodedBit | kLinearBit)) != 0 || reserved != 0) {
-        return Fail(ShaderLoaderCode::BadValue, "the variants are not a non-empty set of encoded and linear", context, std::to_string(variants));
-    }
+    if (count == 0 || reserved != 0) return Fail(ShaderLoaderCode::BadValue, "the header has no variant, or its reserved byte is not 0", context, std::to_string(count));
     ShaderData data;
     data.use = static_cast<ShaderUse>(use);
     auto layout = ReadLayout(in, context);
     if (!layout) return Base::Err(std::move(layout.error()));
     data.layout = std::move(*layout);
-    if ((variants & kEncodedBit) != 0) {
-        auto variant = ReadVariant(in, data.use, data.layout, false, context);
+    for (std::uint16_t i = 0; i < count; ++i) {
+        auto key = ReadKey(in, context);
+        if (!key) return Base::Err(std::move(key.error()));
+        if (!data.variants.empty() && !(data.variants.back().key < *key)) {
+            return Fail(ShaderLoaderCode::BadValue, "the variants are not in ascending key order, or a key is there twice", context, "a variant's key");
+        }
+        auto variant = ReadVariant(in, data.use, data.layout, *key, context);
         if (!variant) return Base::Err(std::move(variant.error()));
-        data.encoded = std::move(*variant);
-    }
-    if ((variants & kLinearBit) != 0) {
-        auto variant = ReadVariant(in, data.use, data.layout, true, context);
-        if (!variant) return Base::Err(std::move(variant.error()));
-        data.linear = std::move(*variant);
+        data.variants.push_back(ShaderVariantEntry{*key, std::move(*variant)});
     }
     if (!in.AtEnd()) return Fail(ShaderLoaderCode::BadValue, "bytes after the last variant", context, "the end");
     return data;

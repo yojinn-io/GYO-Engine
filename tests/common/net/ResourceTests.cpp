@@ -71,6 +71,7 @@ struct Clock {
 
 // What the client saw: the enters and exits of Sky that ran, and per frame Sky before and after its apply.
 struct SkyLog {
+    static constexpr bool kInSummary = false;
     std::vector<std::string> transitions;
     struct FrameSeen {
         std::optional<Sky> beforeApply;
@@ -82,7 +83,6 @@ struct SkyLog {
     std::uint64_t scoreChanged = 0;
     std::vector<Score> scoresSeenChanged;
 };
-inline void HashValue(K::Hasher&, const SkyLog&) {}
 
 template <Sky V, bool Enter>
 K::SystemResult NoteSky(K::ResMut<SkyLog> log) {

@@ -28,6 +28,17 @@
 // naming it when a value of it is in the World (the user's decision (d),
 // 2026-11-20). A missing function is the author's to catch, by a test.
 //
+// A type that is not simulation state (a handle, a cache, a test's script)
+// says so on the type instead, with a constant (as a type gives its name,
+// kName, or its relationship, kRelationship):
+//
+//     struct ClientAssets { static constexpr bool kInSummary = false; ... };
+//
+// World::Summary leaves such a type out altogether. It has no HashValue: the
+// authority Module's digest hashes through the same function, and a type kept
+// in step there is simulation state, so a type left out of the summary that has
+// a hash function is a contradiction, rejected when it is registered.
+//
 // Every write goes into the Hasher's bytes in a fixed width and byte order, so
 // the bytes, and the SHA-256 the caller takes over them, are the same on every
 // platform.
@@ -87,6 +98,13 @@ inline void HashValue(Hasher& h, double value) { h.U64(std::bit_cast<std::uint64
 // Whether T has a hash function the kernel can find.
 template <class T>
 concept Hashable = requires(Hasher& h, const T& value) { HashValue(h, value); };
+
+// Whether T declares that World::Summary leaves it out (kInSummary = false above).
+template <class T>
+concept ExcludedFromSummary = requires {
+    { T::kInSummary } -> std::convertible_to<bool>;
+    requires !T::kInSummary;
+};
 
 template <class T>
     requires std::is_trivially_copyable_v<T>

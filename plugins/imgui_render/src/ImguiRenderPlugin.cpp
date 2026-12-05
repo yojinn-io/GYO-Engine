@@ -200,7 +200,7 @@ void ImguiRenderPlugin::Build(Engine::Orchestration::WorldSetup& setup) {
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;
-    queueMount.before.push_back(std::string(Engine::CameraRender::kComposeCameraPasses));
+    queueMount.before.push_back(Engine::CameraRender::ComposeCameraPassesSystem{});
     queue.mounts.push_back(std::move(queueMount));
     r.AddSystem<&QueueImgui>(std::move(queue));
 

@@ -92,14 +92,14 @@ private:
     std::string lastRefusal_;
 };
 
-// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Hashes nothing: it points at
+// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Not in the World summary: it points at
 // a service outside the World (as world_asset's AssetRequests). The two flags: the World has not had its first
 // round yet, so its writers first write the present state (SDL-7 exception (2)).
 struct SDLWindowHandle final {
+    static constexpr bool kInSummary = false;
     Service* service = nullptr;
     bool inputSnapshotPending = true;
     bool windowSnapshotPending = true;
 };
-inline void HashValue(Kernel::Hasher&, const SDLWindowHandle&) {}
 
 } // namespace GYO::Plugins::SDLWindow

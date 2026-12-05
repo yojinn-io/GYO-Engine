@@ -52,6 +52,12 @@ struct PlayRequest final {
     // followed by a loop is two plays: the loop's `at` is the intro's start plus
     // the intro's length, rounded up to the nanosecond.
     bool loop = false;
+    // Frames of the clip skipped at the start: the first frame heard is this
+    // one (a sound resumed or joined part way through). A looping play skips
+    // them on its first pass only and plays every later pass from frame 0. An
+    // offset at or past the clip's end plays nothing: the play ends where it
+    // would start (a looping one too) and is counted like any other play.
+    std::uint32_t clipOffset = 0;
 };
 
 // One play sent through one submitter, never reused for the mixer's life: the
@@ -67,8 +73,10 @@ struct SoundHandle final {
 
 // Where one sound is, for display only, never for decisions (Design Invariant
 // 4): as of the end of the last Render, so up to one block old, and ahead of
-// what is heard by the output's latency. A looping sound's clipFrame counts the
-// current pass: it goes back to 0 each time the clip starts again.
+// what is heard by the output's latency. clipFrame counts from the clip's first
+// frame, so a play with a clipOffset starts at that offset. A looping sound's
+// clipFrame counts the current pass: it goes back to 0 each time the clip
+// starts again.
 struct Playhead final {
     // NotPlaying: not taken by the audio thread yet, ended, stopped or dropped.
     // Scheduled: holds a voice but has not started. Playing: clipFrame frames

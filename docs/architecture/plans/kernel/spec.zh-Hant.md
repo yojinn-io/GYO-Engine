@@ -481,7 +481,7 @@ ScheduleGraph（每個 schedule 一張）
 | 1 | System 任一掛點的 schedule 或 stage 不在這個 Runtime 的 ScheduleDef 中 | 啟動錯誤 D-E1 |
 | 2 | 獨占違反：對每個 Exclusive 欄或 Resource，數這個 World 上所有非 Startup schedule 的寫者（B.3，含 bundle）> 1；digestSet 中有 Shared 欄（S-12） | D-E2 |
 | 3 | 缺 Resource：`Res`／`ResMut`／`Spawn` 讀的 Resource 未登記，或 Startup 結束時仍未初始化且 Host 未宣告「啟動時插入」。不做 Optional 參數（M 節） | D-E3 |
-| 4 | before／after 目標不存在 | D-E4。不靜默忽略：被引用的 System 所屬 plugin 被刪時，引用者必須顯式改（AGENTS §7 的明示依存） |
+| 4 | before／after 目標不存在 | D-E4。不靜默忽略：被引用的 System 所屬 plugin 被刪時，引用者必須顯式改（AGENTS §7 的明示依存）〔`v8-arch-gyo2-typed-order-targets` 推翻：目標改成型別標籤，拼錯是編譯錯誤；目標這一次不在＝那條先後不存在，列進 `FrozenRegistry::UnresolvedOrders`，不是錯誤；D-E4 拿掉。草稿，合併前核准定稿〕 |
 | 5 | 建順序 DAG：stage 序的邊、before／after、set 展開、同步點節點（stage 內的 System 都在它之前；具名同步點以 before／after 連接）。逆 stage 序的 before／after | D-E5 |
 | 6 | 順序圖成環 | D-E6，回報環上的節點名 |
 | 7 | 區規則 Z1～Z8（G.1；Z5 的靜態可判部分）、S-6～S-9、S-13、事件跨 domain 或在非 clock schedule 讀寫（F-9） | D-E7 |
@@ -549,7 +549,7 @@ ScheduleGraph（每個 schedule 一張）
 
 1. 歧義的範圍涵蓋延後寫與事件寫（三份一致；提案 1 寫得最明）。
 2. 具名同步點（提案 1、2）對「只在 stage 邊界、要多一個就拆 stage」（提案 3 X2）：採前者。理由：mechanism §3.4 寫「schedule 可以多宣告」；兩者表達力相同，具名同步點在 ScheduleDef 中可檢查，不需要為一個同步點發明 stage 名。
-3. D-E4（before／after 目標不存在）與「錯誤全部收集後一次回報」採提案 2。
+3. D-E4（before／after 目標不存在）與「錯誤全部收集後一次回報」採提案 2。〔D-E4 隨 `v8-arch-gyo2-typed-order-targets` 拿掉，見決定表第 4 列〕
 
 ---
 

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "safehouse",
+  "rules": {
+    "death": "rules/death_rules.json",
+    "harm": "rules/harm_none.json",
+    "entry": "rules/entry_empty.json"
+  }
+}

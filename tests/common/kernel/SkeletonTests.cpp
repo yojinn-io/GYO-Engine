@@ -18,6 +18,7 @@
 
 using namespace GYO::Kernel;
 using GYO::Test::TestRangeAllotter;
+using GYO::Test::OrderName;
 using GYO::Test::Kernel::At;
 using GYO::Test::Kernel::Built;
 using GYO::Test::Kernel::Describe;
@@ -53,8 +54,8 @@ ScheduleOptions GameTick() {
     return s;
 }
 
-SystemOptions In(std::string name, std::string stage, std::vector<std::string> before = {},
-                 std::vector<std::string> after = {}) {
+SystemOptions In(std::string name, std::string stage, std::vector<OrderTarget> before = {},
+                 std::vector<OrderTarget> after = {}) {
     SystemOptions o;
     o.name = std::move(name);
     o.mounts = {At("Tick", std::move(stage), std::move(before), std::move(after))};
@@ -151,11 +152,11 @@ void Game(Registrar& r) {
     GameData(r);
     r.AddSystem<&Spawner>(In("Spawner", "Input"));
     // Registered out of order on purpose: before / after decide, not the list.
-    r.AddSystem<&ApplyHits>(In("ApplyHits", "Simulate", {}, {"HurtBelowFloor"}));
-    r.AddSystem<&HurtBelowFloor>(In("HurtBelowFloor", "Simulate", {}, {"Move"}));
+    r.AddSystem<&ApplyHits>(In("ApplyHits", "Simulate", {}, {OrderName<"HurtBelowFloor">{}}));
+    r.AddSystem<&HurtBelowFloor>(In("HurtBelowFloor", "Simulate", {}, {OrderName<"Move">{}}));
     r.AddSystem<&Move>(In("Move", "Simulate"));
-    r.AddSystem<&ApplyGravity>(In("ApplyGravity", "Simulate", {"Move"}));
-    SystemOptions counter = In("CountUnpaused", "Simulate", {}, {"ApplyHits"});
+    r.AddSystem<&ApplyGravity>(In("ApplyGravity", "Simulate", {OrderName<"Move">{}}));
+    SystemOptions counter = In("CountUnpaused", "Simulate", {}, {OrderName<"ApplyHits">{}});
     counter.mounts[0].conditions.push_back(Condition<&NotPaused>("NotPaused"));
     r.AddSystem<&CountUnpaused>(counter);
     r.AddSystem<&Reap>(In("Reap", "Cleanup"));

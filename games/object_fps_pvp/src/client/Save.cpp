@@ -263,10 +263,10 @@ void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> en
     save.carried = UnrefusedOf(entered, out);
 }
 
-void SettleSoloGame(PlayerSave& save, const bool writeBack, const std::span<const world::CarriedItem> now, const std::uint64_t deaths) {
+void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> now, const std::uint64_t deaths) {
     ++save.record.games;
     save.record.deaths += deaths;
-    if (writeBack) save.carried.assign(now.begin(), now.end());
+    save.carried.assign(now.begin(), now.end());
 }
 
 void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
@@ -277,7 +277,7 @@ void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<
     if (save.entry && save.entry->request == request) save.entry->received = true;
 }
 
-void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const bool writeBack, const std::span<const world::CarriedItem> entered,
+void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
                      const std::span<const world::RefusedEntry> refused, const std::span<const world::CarriedItem> carriedOut,
                      const std::uint64_t deaths) {
     const std::vector<bool> out = RefusedOf(entered, refused);
@@ -287,12 +287,7 @@ void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const bool write
     } else {
         for (const world::CarriedItem& item : save.carried) StashOf(save, item);
     }
-    save.carried.clear();
-    if (writeBack) {
-        save.carried.assign(carriedOut.begin(), carriedOut.end());
-    } else {
-        save.carried = UnrefusedOf(entered, out);
-    }
+    save.carried.assign(carriedOut.begin(), carriedOut.end());
     save.record.deaths += deaths;
     save.entry.reset();
 }

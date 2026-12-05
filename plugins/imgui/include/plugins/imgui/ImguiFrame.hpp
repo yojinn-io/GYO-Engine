@@ -14,6 +14,9 @@
 // kImguiTargetBit set. The two never meet. 0 is Dear ImGui's ImTextureID_Invalid.
 //
 // Coordinates are Dear ImGui's: logical pixels of the camera's viewport, origin at its top-left corner, y down.
+//
+// World summary: neither is in it (kInSummary = false). They are what the OS and Dear ImGui did, different on every
+// machine (as input's Messages).
 
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +24,6 @@
 #include <vector>
 
 #include "engine/camera/Camera.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -81,6 +83,7 @@ inline constexpr std::size_t kImguiChangesKept = 64;
 
 // world_imgui's Resource in the source World: Dear ImGui's textures that live. A texture Dear ImGui let go is not here.
 struct ImguiTextureSet final {
+    static constexpr bool kInSummary = false;
     // Which context made them (a new context, as after the World is replaced, has its own textures: the render side
     // lets the old ones go).
     std::uint64_t context = 0;
@@ -89,6 +92,7 @@ struct ImguiTextureSet final {
 
 // world_imgui's Resource in the source World: this frame's draw data.
 struct ImguiFrame final {
+    static constexpr bool kInSummary = false;
     // The source camera entity the UI is drawn over (ImguiCamera's, or the default); nullopt: none, nothing is drawn.
     std::optional<std::uint64_t> camera;
     // Dear ImGui's display this frame (its coordinates): the camera viewport's logical size when the UI was laid out.
@@ -98,9 +102,5 @@ struct ImguiFrame final {
     std::vector<std::uint32_t> indices;
     std::vector<ImguiDraw> draws;
 };
-
-// What the OS and Dear ImGui did this frame, different on every machine: hashed as nothing (as input's Messages).
-inline void HashValue(Kernel::Hasher&, const ImguiFrame&) {}
-inline void HashValue(Kernel::Hasher&, const ImguiTextureSet&) {}
 
 } // namespace GYO::Plugins::Imgui

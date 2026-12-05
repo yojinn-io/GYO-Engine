@@ -104,6 +104,8 @@ std::uint64_t NextContextId() {
 // world_imgui's Resource: this World's Dear ImGui context, destroyed with it.
 class ImguiContextOwner final {
 public:
+    static constexpr bool kInSummary = false;
+
     explicit ImguiContextOwner(const WorldImguiOptions& options) : state_(std::make_unique<ContextState>()) {
         state_->id = NextContextId();
         ImGuiContext* previous = ImGui::GetCurrentContext();
@@ -179,8 +181,6 @@ private:
     ImGuiContext* context_ = nullptr;
     std::unique_ptr<ContextState> state_;
 };
-
-void HashValue(Kernel::Hasher&, const ImguiContextOwner&) {}
 
 // ---- ImguiBegin
 
@@ -693,7 +693,7 @@ SystemResult ImguiEnd(Kernel::ResMut<ImguiContextOwner> owner, Kernel::Res<In::T
 }
 
 Kernel::SystemOptions MountedAt(std::string name, const std::string& schedule, const std::string& stage,
-                                std::vector<std::string> after) {
+                                std::vector<Kernel::OrderTarget> after) {
     Kernel::SystemOptions system;
     system.name = std::move(name);
     Kernel::Mount mount;
@@ -715,9 +715,9 @@ void WorldImguiPlugin::Build(Engine::Orchestration::WorldSetup& setup) {
     r.Resource<Img::ImguiFrame>({.name = "ImguiFrame"});
     r.Resource<Img::ImguiTextureSet>({.name = "ImguiTextureSet"});
     // After input's and window's sets: this frame's input, focus, clipboard and window are in.
-    r.AddSystem<&ImguiBegin>(MountedAt(std::string(kImguiBegin), options.schedule, options.beginStage,
-                                       {std::string(In::kInputSet), std::string(Win::kWindowSet)}));
-    r.AddSystem<&ImguiEnd>(MountedAt(std::string(kImguiEnd), options.schedule, options.endStage, {}));
+    r.AddSystem<&ImguiBegin>(MountedAt(std::string(ImguiBeginSystem::kName), options.schedule, options.beginStage,
+                                       {In::InputSet{}, Win::WindowSet{}}));
+    r.AddSystem<&ImguiEnd>(MountedAt(std::string(ImguiEndSystem::kName), options.schedule, options.endStage, {}));
     setup.Prepare([options](Kernel::World& world) -> Engine::Base::Result<void, Engine::Orchestration::OrchestrationError> {
         world.SetResource(ImguiContextOwner(options));
         if (world.Resource<ImguiCamera>() == nullptr) world.SetResource(ImguiCamera{});

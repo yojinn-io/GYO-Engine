@@ -1,5 +1,6 @@
-// The game's rules in layers (world/Rules.hpp; map-is-map declaration 2.3): the common rules (rules/rules.json), the
-// end's (plays/solo.json, plays/multi.json) and the team rule's (team_rules/), composed with each kind in one layer; the
+// The game's rules in layers (world/Rules.hpp; map-is-map declaration 2.3, 4): the common rules (rules/rules.json), the
+// end's (plays/solo.json, plays/multi.json), the team rule's (team_rules/) and the stage's (stages/: safehouse phase 1
+// declaration, T), composed with each kind in one layer; the
 // shipped survival, what the layers may not say, and the rules digest. A Client whose team rule is not the Match's:
 // WorldTests.cpp (its Session). The character's and the arena's digests: ContentTests.cpp.
 #include <doctest/doctest.h>
@@ -23,8 +24,8 @@ namespace {
 std::shared_ptr<PW::GameContent> Load(const RulesFolder& folder, std::string& error) { return TryWithTeamRules(folder, error); }
 
 // What a Match plays with a team rule, and what the single player plays.
-PW::PlayedRules Multi(const PW::GameContent& content, const std::size_t teamRules) { return content.RulesOf(PW::WorldEnd::Match, teamRules); }
-PW::PlayedRules Solo(const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Local, 0); }
+PW::PlayedRules Multi(const PW::GameContent& content, const std::size_t teamRules) { return content.RulesOf(PW::WorldEnd::Match, teamRules, 0); }
+PW::PlayedRules Solo(const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Local, 0, 0); }
 
 } // namespace
 
@@ -60,8 +61,8 @@ TEST_CASE("world: the single player's team rule is the solo one, wherever team_r
     CHECK(content->rules.teamRules[0].id == "coop");
     CHECK_MESSAGE(content->rules.solo == 1, "[pvp-rules-solo-team-rules] the solo team rule, not the first: " << content->rules.solo);
     // A Local World plays it whatever the room's: the single player does not choose.
-    CHECK_MESSAGE(content->RulesOf(PW::WorldEnd::Local, 0).teamRules == 1, "[pvp-rules-solo-team-rules] the single player plays the solo one");
-    CHECK(content->RulesOf(PW::WorldEnd::Match, 0).teamRules == 0);
+    CHECK_MESSAGE(content->RulesOf(PW::WorldEnd::Local, 0, 0).teamRules == 1, "[pvp-rules-solo-team-rules] the single player plays the solo one");
+    CHECK(content->RulesOf(PW::WorldEnd::Match, 0, 0).teamRules == 0);
 }
 
 TEST_CASE("world: team rules read; one with other rules has another digest, the same values the same one") {
@@ -102,8 +103,8 @@ TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's o
     {
         // The common layer and the multiplayer end.
         RulesFolder folder;
-        folder.Write("plays/multi.json", LayerText(R"({"death": "rules/death_rules.json"})"));
-        refused(folder, "plays/multi.json: the rule kind 'death' is also ");
+        folder.Write("plays/multi.json", LayerText(R"({"interaction": "rules/interaction_rules.json", "seat": "rules/seat_rules.json"})"));
+        refused(folder, "plays/multi.json: the rule kind 'interaction' is also ");
     }
     {
         // The single player's end and a team rule (the multiplayer end composes without the solo end's file).
@@ -150,16 +151,18 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         folder.Write("rules/interaction.json", tables.interaction);
         folder.Write("rules/ground_items.json", tables.groundItems);
         std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "interaction": "rules/interaction.json",)"
-                            R"( "ground_items": "rules/ground_items.json", "result": "rules/result_write_back.json")";
+                            R"( "ground_items": "rules/ground_items.json")";
         if (damage) {
             folder.Write("rules/damage.json", *damage);
             rules += R"(, "damage": "rules/damage.json")";
         }
         folder.Write("rules/rules.json", LayerText(rules + "}"));
+        // One stage of its own naming the entry only: the death rules are the common layer's here.
+        folder.Stages({{"s.json", StageText("s", R"({"entry": "rules/entry_carried.json"})")}});
         std::string error;
         const auto installed = PW::LoadRules(folder.root.string(), error);
         REQUIRE_MESSAGE(installed.has_value(), error);
-        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0), tables.weapons, tables.items);
+        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items);
     };
     const auto with = [](std::string text, const std::string& from, const std::string& to) {
         text.replace(text.find(from), from.size(), to);
@@ -200,6 +203,20 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine->reloadSeconds += 0.1; }) != base, "[pvp-rules-digest-weapon] reload seconds");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine->caliber = "rivet"; }) != base, "[pvp-rules-digest-weapon] caliber");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine.reset(); }) != base, "[pvp-rules-digest-magazine] whether it has a magazine");
+    // The default weapon's (the fists, a weapon without a magazine) values each too.
+    const auto fists = [&](const auto& change) {
+        Tables tables = shipped;
+        change(tables.weapons.at(content.defaultWeapon).rules);
+        return digestOf(shippedMovement, shippedDamage, tables);
+    };
+    REQUIRE(!shipped.weapons.at(content.defaultWeapon).rules.magazine.has_value());
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.shotDamage += 1000; }) != base, "[pvp-rules-digest-fists] shot damage");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.maximumShotDamage += 1000; }) != base, "[pvp-rules-digest-fists] maximum shot damage");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.shotRange += 0.1F; }) != base, "[pvp-rules-digest-fists] reach");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.cooldownSeconds += 0.01; }) != base, "[pvp-rules-digest-fists] cooldown");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.hideSeconds += 0.01; }) != base, "[pvp-rules-digest-fists] hide seconds");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.drawSeconds += 0.01; }) != base, "[pvp-rules-digest-fists] draw seconds");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.automatic = !w.automatic; }) != base, "[pvp-rules-digest-fists] automatic");
     {
         Tables two = shipped;
         two.weapons.push_back(two.weapons.front());
@@ -215,12 +232,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
-    // The shipped survival is these tables.
+    // The shipped survival on the shipped field is these tables (which layer names a kind does not change the digest).
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);
     REQUIRE_MESSAGE(movement.has_value(), error);
     CHECK(Multi(content, 0).tables.movement == *movement);
-    CHECK(Multi(content, 0).digest == base);
+    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, Field()).digest == base);
 }
 
 TEST_CASE("world: rules without damage rules play with none; damage rules are read from their file") {
@@ -252,9 +269,13 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
     using F = const RulesFolder&;
     refused([](F f) { f.TeamRules({{"a.json", TeamRulesFileText("a", R"({"weapons": "rules/movement_rules.json"})")}}); }, "team_rules/a.json: the game knows no rule kind 'weapons'");
     refused([](F f) { f.Write("plays/solo.json", LayerText(R"({"seats": "rules/movement_rules.json"})")); }, "plays/solo.json: the game knows no rule kind 'seats'");
-    for (const char* kind : {"movement", "death", "interaction", "ground_items", "result"}) {
+    for (const char* kind : {"movement", "interaction", "ground_items"}) {
         refused([&](F f) { f.Write("rules/rules.json", LayerText(CommonWithout(kind))); },
                 std::string("no layer names ") + kind + " rules");
+    }
+    // The kinds the shipped stages own: a stage without one, at the end that requires it.
+    for (const char* kind : {"death", "entry"}) {
+        refused([&](F f) { f.Stages({{"field.json", StageText("field", StageWithout(kind))}}); }, std::string("no layer names ") + kind + " rules");
     }
     // Each composition a World can play is checked: movement at the multiplayer end only leaves the single player's
     // without it.
@@ -277,65 +298,137 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
     refused([](F f) { f.Write("plays/multi.json", R"({"version": 2, "rules": {}})"); }, "plays/multi.json: unsupported version");
 }
 
-// ---- The result rules (save-loadout declaration 6.5; map-is-map declaration 7: the common rules' until the stage rules
-// decide it): whether a game's result is written back into the save.
+// ---- The stages (safehouse phase 1 declaration, T; map-is-map declaration 4): what changes from one place to another,
+// an expedition's leg names its stage.
 
-TEST_CASE("world: result: the shipped common rules write the result back, at both ends") {
+TEST_CASE("world: stages: a list and its files read; the shipped ones are training first, then field, then the safehouse") {
+    std::string error;
+    const auto list = PW::ParseStageList(R"({"version": 1, "stages": ["a.json", "b.json"]})", error);
+    REQUIRE_MESSAGE(list.has_value(), error);
+    CHECK(*list == std::vector<std::string>{"a.json", "b.json"});
+    const auto file = PW::ParseStage(R"({"version": 1, "id": "safe", "rules": {"entry": "rules/entry_empty.json"}})", error);
+    REQUIRE_MESSAGE(file.has_value(), error);
+    CHECK(file->id == "safe");
+    const PW::RuleFiles expected{{"entry", "rules/entry_empty.json"}};
+    CHECK_MESSAGE(file->rules == expected, "[pvp-stage-read]");
     const PW::GameContent& content = *ShippedContent();
-    CHECK_MESSAGE(Multi(content, 0).tables.result.writeBack, "[sv-result-shipped] the multiplayer end");
-    CHECK_MESSAGE(Solo(content).tables.result.writeBack, "[sv-result-shipped] the single player's end");
+    REQUIRE(content.rules.stages.size() == 3);
+    CHECK_MESSAGE(content.rules.stages[0].id == "training", "[pvp-stage-shipped] the first is the one played when none is said");
+    CHECK(content.rules.stages[1].id == "field");
+    CHECK(content.FindStage("field") == std::optional<std::size_t>{1});
+    CHECK(content.rules.stages[2].id == "safehouse");
+    CHECK_FALSE(content.FindStage("no_such_stage").has_value());
+    // The same death rules on both: 3 s and back (map-is-map declaration 4: the field is the behaviour before stages).
+    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, 0).tables.death.respawnSeconds == 3.0);
+    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, 1).tables.death.respawnSeconds == 3.0);
 }
 
-TEST_CASE("world: result: rules without result rules do not load; a result table read strictly names its file and key") {
+TEST_CASE("world: stages: a list or a stage file that says what the game does not take does not load, saying what") {
+    const auto listRefused = [](const std::string& text, const std::string& expected) {
+        std::string error;
+        CHECK_FALSE_MESSAGE(PW::ParseStageList(text, error).has_value(), "refused: " << expected);
+        CHECK_MESSAGE(error.find(expected) != std::string::npos, "[pvp-stage-read] " << error);
+    };
+    listRefused(R"({"version": 2, "stages": ["a.json"]})", "unsupported version");
+    listRefused(R"({"version": 1, "stages": "a.json"})", "stages is not an array");
+    listRefused(R"({"version": 1, "stages": ["../a.json"]})", "not a plain file name");
+    listRefused(R"({"version": 1, "stages": []})", "names no stage");
+    const auto refused = [](const std::string& text, const std::string& expected) {
+        std::string error;
+        CHECK_FALSE_MESSAGE(PW::ParseStage(text, error).has_value(), "refused: " << expected);
+        CHECK_MESSAGE(error.find(expected) != std::string::npos, "[pvp-stage-read] " << error);
+    };
+    refused(R"({"version": 2, "id": "a", "rules": {}})", "unsupported version");
+    refused(R"({"version": 1, "rules": {}})", "missing member id");
+    refused(R"({"version": 1, "id": "", "rules": {}})", "id is 1 to 64 characters");
+    refused(R"({"version": 1, "id": "a"})", "missing member rules");
+    refused(R"({"version": 1, "id": "a", "name": "N", "rules": {}})", "name");
+    refused(R"({"version": 1, "id": "a", "rules": {"entry": "../rules/entry_empty.json"}})", "not a path inside the content");
+}
+
+TEST_CASE("world: stages: every composition with every stage is checked: a kind in a stage and another layer, a stage without a required kind, two stages of one id") {
+    const auto refused = [](const auto& write, const std::string& expected) {
+        RulesFolder folder;
+        write(folder);
+        std::string error;
+        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[pvp-stage-compose] refused: " << expected);
+        CHECK_MESSAGE(error.find(expected) != std::string::npos, "[pvp-stage-compose] " << error);
+    };
+    using F = const RulesFolder&;
+    // A stage and the common layer both name movement.
+    refused([](F f) { f.Write("stages/field.json", StageText("field", StageWithout("").insert(1, R"("movement": "rules/movement_rules.json", )"))); },
+            "stages/field.json: the rule kind 'movement' is also ");
+    // A team rule and a stage both name death: checked with every stage (the second one here).
+    refused([](F f) {
+        f.TeamRules({{"a.json", TeamRulesFileText("a", R"({"death": "rules/death_rules.json"})")}});
+        f.Stages({{"one.json", StageText("one", R"({"entry": "rules/entry_empty.json"})")}, {"two.json", StageText("two", StageWithout(""))}});
+    }, "stages/two.json: the rule kind 'death' is also ");
+    refused([](F f) { f.Stages({{"a.json", StageText("a", StageWithout("entry"))}}); }, "no layer names entry rules");
+    refused([](F f) { f.Stages({{"a.json", StageText("same", StageWithout(""))}, {"b.json", StageText("same", StageWithout(""))}}); },
+            "stages/b.json: another installed stage has the id 'same'");
+    refused([](F f) { f.Write("stages/stages.json", R"({"version": 1, "stages": ["missing.json"]})"); }, "missing.json");
+    refused([](F f) { f.Stages({{"a.json", StageText("a", R"({"weapons": "rules/movement_rules.json"})")}}); }, "stages/a.json: the game knows no rule kind 'weapons'");
+}
+
+// ---- The entry rules (safehouse phase 1 declaration, T; Q-T2 A): whether a game takes the carried items from the
+// save, and so writes back what the player has when it ends. A stage's (stages/): the training ground takes nothing.
+
+TEST_CASE("world: entry: the shipped field takes the carried items and the training stage does not, at both ends") {
+    const PW::GameContent& content = *ShippedContent();
+    const auto training = content.FindStage("training");
+    REQUIRE(training.has_value());
+    CHECK_MESSAGE(content.RulesOf(PW::WorldEnd::Match, 0, Field()).tables.entry.carried, "[pvp-stage-entry-shipped] the field, multiplayer");
+    CHECK_MESSAGE(content.RulesOf(PW::WorldEnd::Local, 0, Field()).tables.entry.carried, "[pvp-stage-entry-shipped] the field, single player");
+    CHECK_FALSE_MESSAGE(content.RulesOf(PW::WorldEnd::Match, 0, *training).tables.entry.carried, "[pvp-stage-entry-shipped] the training stage, multiplayer");
+    CHECK_FALSE_MESSAGE(content.RulesOf(PW::WorldEnd::Local, 0, *training).tables.entry.carried, "[pvp-stage-entry-shipped] the training stage, single player");
+}
+
+TEST_CASE("world: entry: an entry table read strictly names its file and key") {
     const auto refused = [](const std::string& table, const std::vector<std::string>& expected) {
         RulesFolder folder;
-        folder.Write("rules/result.json", table);
-        folder.Write("rules/rules.json", LayerText(CommonWithout("result").replace(1, 0, R"("result": "rules/result.json", )")));
+        folder.Write("rules/entry.json", table);
+        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_rules.json", "entry": "rules/entry.json"})")}});
         std::string error;
-        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[sv-result-refused] " << table);
-        for (const std::string& part : expected) CHECK_MESSAGE(error.find(part) != std::string::npos, "[sv-result-refused] " << error);
+        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[pvp-stage-entry-refused] " << table);
+        for (const std::string& part : expected) CHECK_MESSAGE(error.find(part) != std::string::npos, "[pvp-stage-entry-refused] " << error);
     };
-    {
+    refused(R"({"version": 2, "carried": true})", {"rules/entry.json", "version"});
+    refused(R"({"version": 1})", {"rules/entry.json", "carried"});
+    refused(R"({"version": 1, "carried": "true"})", {"rules/entry.json", "carried"});
+    refused(R"({"version": 1, "carried": true, "write_back": true})", {"rules/entry.json", "write_back"});
+    for (const bool carried : {true, false}) {
         RulesFolder folder;
-        folder.Write("rules/rules.json", LayerText(CommonWithout("result")));
-        std::string error;
-        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[sv-result-refused] no result rules");
-        CHECK_MESSAGE(error.find("no layer names result rules") != std::string::npos, "[sv-result-refused] " << error);
-    }
-    refused(R"({"version": 2, "write_back": true})", {"rules/result.json", "version"});
-    refused(R"({"version": 1})", {"rules/result.json", "write_back"});
-    refused(R"({"version": 1, "write_back": "true"})", {"rules/result.json", "write_back"});
-    refused(R"({"version": 1, "write_back": true, "end_on_evacuate": true})", {"rules/result.json", "end_on_evacuate"});
-    for (const bool writeBack : {true, false}) {
-        RulesFolder folder;
-        folder.Write("rules/result.json", std::string(R"({"version": 1, "write_back": )") + (writeBack ? "true" : "false") + "}");
-        folder.Write("rules/rules.json", LayerText(CommonWithout("result").replace(1, 0, R"("result": "rules/result.json", )")));
+        folder.Write("rules/entry.json", std::string(R"({"version": 1, "carried": )") + (carried ? "true" : "false") + "}");
+        folder.Stages({{"s.json", StageText("s", R"({"death": "rules/death_rules.json", "entry": "rules/entry.json"})")}});
         std::string error;
         const auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
-        CHECK_MESSAGE(Multi(*content, 0).tables.result.writeBack == writeBack, "[sv-result-read] " << writeBack);
-        CHECK_MESSAGE(Solo(*content).tables.result.writeBack == writeBack, "[sv-result-read] " << writeBack);
+        CHECK_MESSAGE(Multi(*content, 0).tables.entry.carried == carried, "[pvp-stage-entry-read] " << carried);
+        CHECK_MESSAGE(Solo(*content).tables.entry.carried == carried, "[pvp-stage-entry-read] " << carried);
     }
 }
 
-TEST_CASE("world: result: write_back is in the rules digest; a Client whose rules write back otherwise than the Match's is a rules mismatch") {
-    const auto contentWith = [](const bool writeBack) {
+TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage that takes otherwise than the Match's is a rules mismatch") {
+    const auto contentWith = [](const bool carried) {
         RulesFolder folder;
-        folder.Write("rules/result.json", std::string(R"({"version": 1, "write_back": )") + (writeBack ? "true" : "false") + "}");
-        folder.Write("rules/rules.json", LayerText(CommonWithout("result").replace(1, 0, R"("result": "rules/result.json", )")));
+        folder.Write("rules/entry.json", std::string(R"({"version": 1, "carried": )") + (carried ? "true" : "false") + "}");
+        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_rules.json", "entry": "rules/entry.json"})"));
         std::string error;
         auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
         return content;
     };
-    const auto back = contentWith(true);
-    const auto kept = contentWith(false);
-    CHECK(Multi(*back, 0).digest == Multi(*ShippedContent(), 0).digest);
-    CHECK_MESSAGE(Multi(*kept, 0).digest != Multi(*back, 0).digest, "[sv-result-digest]");
-    Session session(1, 4, 0, kept);
+    const auto shipped = contentWith(false);
+    const auto other = contentWith(true);
+    const auto training = [](const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Match, 0, *content.FindStage("training")); };
+    CHECK(training(*shipped).digest == training(*ShippedContent()).digest);
+    CHECK_MESSAGE(training(*other).digest != training(*shipped).digest, "[pvp-stage-entry-digest]");
+    // Match and Client play the first stage (none said): the training stage.
+    REQUIRE(ShippedContent()->FindStage("training") == std::optional<std::size_t>{0});
+    Session session(1, 4, 0, other);
     session.Frames(90);
     const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-    CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[sv-result-mismatch] " << mismatch.reason);
+    CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-stage-entry-mismatch] " << mismatch.reason);
 }
 
 // ---- The seat rules (disconnect-keep-seat declaration 4.3; map-is-map declaration 7): how long the Match keeps a seat

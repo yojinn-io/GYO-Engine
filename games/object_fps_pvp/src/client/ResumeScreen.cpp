@@ -39,6 +39,10 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
+struct ResumeActionsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ResumeActions";
+};
+
 // The cancel's confirmation, on its own root while it is asked (the waiting's root is taken away meanwhile).
 constexpr K::EntityId kCancelRoot = 3'000'033;
 
@@ -51,6 +55,7 @@ std::int64_t Nanoseconds(const double seconds) { return static_cast<std::int64_t
 // entry is gone or another game's: the screen goes on without writing), and why the entry can never be joined (where it
 // says the game is cannot be read: the game is over).
 struct ResumeFlow final {
+    static constexpr bool kInSummary = false;
     ResumeState state;
     EntryCarried carried;
     std::uint64_t deaths = 0;
@@ -67,7 +72,6 @@ struct ResumeFlow final {
     std::optional<std::string> broken;
     A::Handle<Ui::UiAsset> document;
 };
-void HashValue(K::Hasher&, const ResumeFlow&) {}
 
 std::string StatusOf(const ResumeFlow& flow) {
     std::string status = "対戦に戻ろうとしています（" + std::to_string(flow.state.attempts) + " 回目）";
@@ -236,8 +240,8 @@ ScreenChange EndResume(const std::string& savePath, const std::uint64_t request,
 void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory) {
     K::Registrar& r = setup.Registrar();
     r.Resource<ResumeFlow>({.name = "object_fps_pvp.ResumeFlow"});
-    r.AddSystem<&ResumeActions>(InScreenUpdate("object_fps_pvp.ResumeActions"));
-    r.AddSystem<&ResumeAttempts>(InScreenUpdate("object_fps_pvp.ResumeAttempts", {"object_fps_pvp.ResumeActions"}));
+    r.AddSystem<&ResumeActions>(InScreenUpdate(std::string(ResumeActionsSystem::kName)));
+    r.AddSystem<&ResumeAttempts>(InScreenUpdate("object_fps_pvp.ResumeAttempts", {ResumeActionsSystem{}}));
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
     setup.Prepare([change, dataDirectory, start = *start](K::World& w) -> Base::Result<void, O::OrchestrationError> {

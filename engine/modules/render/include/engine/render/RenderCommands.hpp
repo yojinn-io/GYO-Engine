@@ -23,6 +23,7 @@
 // bytes as they are, like Dear ImGui and SDL_Renderer do (render.zh-Hant.md section 2, "colour"). A texture whose
 // format is Rgba8UnormSrgb is read decoded to linear (RenderTextures.hpp); the 2D pipelines make none.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -32,7 +33,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
@@ -40,6 +40,7 @@
 #include "engine/math/linear/Vec4.hpp"
 #include "engine/render/LightingLimits.h"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/ShaderData.hpp"
 #include "engine/render/TonemappingMethods.h"
 
 namespace GYO::Engine::Render {
@@ -73,12 +74,19 @@ enum class BlendMode : std::uint8_t {
     Alpha = 1,
     // The source replaces the target, alpha included (Bevy's AlphaMode2D::Opaque).
     Opaque,
+    // Light added: colour = src * src.a + dst; alpha = dst.a (render-effects declaration E.4.2 point 1; Bevy's
+    // AlphaMode::Add result, pbr_functions.wesl:936-950, made by the blend state as Godot's BLEND_MODE_ADD,
+    // material_storage.cpp:670-678, whatever the shader writes in alpha). On a Hdr camera's picture (linear light) it is
+    // light added; on a target of bytes it adds the encoded values, and either stops at what the target holds (255 on
+    // bytes). Every kind of pass takes it.
+    Add,
 };
 
 [[nodiscard]] constexpr const char* ToString(const BlendMode mode) noexcept {
     switch (mode) {
     case BlendMode::Alpha: return "Alpha";
     case BlendMode::Opaque: return "Opaque";
+    case BlendMode::Add: return "Add";
     }
     return "Unknown";
 }
@@ -201,16 +209,26 @@ struct ShaderId final {
     friend bool operator==(const ShaderId&, const ShaderId&) = default;
 };
 
+// A variant of a material's shaders as a frame names it: its key and its id (RenderShaders).
+struct ExtractedShaderVariant final {
+    ShaderVariantKey key;
+    ShaderId id;
+
+    friend bool operator==(const ExtractedShaderVariant&, const ExtractedShaderVariant&) = default;
+};
+
 // A material as a 3D pass draws it (render-pipeline declaration 17, Design Invariant RD-16; the source side is
 // Drawables.hpp's Material3d): this frame's values, which the backend binds for each draw that names it and keeps
-// nothing of (no GPU object). The fragment shader is picked by the target's ColourSpace: encoded on a target of
-// bytes, linear on one of linear light, each ShaderId{} when the material has none of that kind (a draw of it on such
-// a target draws nothing, counted by the backend). The ABI of both is ShaderAbi.hpp's material one: the textures at
-// sampler slots 0, 1, ... in this order, the parameters (float4 lanes, a multiple of 16 bytes; empty: none) at fragment
-// uniform slot 0.
+// nothing of (no GPU object). Its shaders are a table of variants (E declaration E.3.3 point 3: its vertex stage, when
+// it has its own, and a fragment stage for each target colour space it draws on), from which ResolveVariant picks what
+// a pass wants (ShaderIdFor): no fragment variant for a target's colour space, and a draw of it on such
+// a target draws nothing (counted by the backend); no vertex variant, and it draws with the Engine's. The ABI is
+// ShaderAbi.hpp's material one: the textures at fragment sampler slots 0, 1, ... in this order, the parameters (float4
+// lanes, a multiple of 16 bytes; empty: none) at fragment uniform slot 0 (and at vertex uniform slot 1 for a vertex
+// stage that declares them).
 struct ExtractedMaterial final {
-    ShaderId encoded;
-    ShaderId linear;
+    // In ascending key order, no key twice, no ShaderId{} (SetShader).
+    std::vector<ExtractedShaderVariant> shaders;
     std::vector<std::uint8_t> parameters;
     std::vector<TextureId> textures;
     // The material came from content (a material file, render-pipeline declaration 18.3 point 4): its misfits with its
@@ -218,10 +236,35 @@ struct ExtractedMaterial final {
     // materials are one, from content when any of them is (AddMaterial).
     bool fromContent = false;
 
+    // Two materials that differ in their vertex stage alone are two materials (IN-1: a batch is one material).
     friend bool operator==(const ExtractedMaterial& a, const ExtractedMaterial& b) {
-        return a.encoded == b.encoded && a.linear == b.linear && a.parameters == b.parameters && a.textures == b.textures;
+        return a.shaders == b.shaders && a.parameters == b.parameters && a.textures == b.textures;
     }
 };
+
+// Sets the id of a material's variant of this key, keeping its table in key order (ShaderId{}: takes the variant out).
+inline void SetShader(ExtractedMaterial& material, const ShaderVariantKey key, const ShaderId id) {
+    const auto at = std::lower_bound(material.shaders.begin(), material.shaders.end(), key,
+                                     [](const ExtractedShaderVariant& v, const ShaderVariantKey k) { return v.key < k; });
+    const bool present = at != material.shaders.end() && at->key == key;
+    if (id == ShaderId{}) {
+        if (present) material.shaders.erase(at);
+    } else if (present) {
+        at->id = id;
+    } else {
+        material.shaders.insert(at, ExtractedShaderVariant{key, id});
+    }
+}
+
+// The id of the material's variant ResolveVariant picks for wanted; ShaderId{} when it picks none (a vertex stage: the
+// Engine's; a fragment stage: the draw draws nothing).
+[[nodiscard]] inline ShaderId ShaderIdFor(const ExtractedMaterial& material, const ShaderVariantKey wanted) {
+    const auto find = [&material](const ShaderVariantKey key) {
+        return std::find_if(material.shaders.begin(), material.shaders.end(), [key](const ExtractedShaderVariant& v) { return v.key == key; });
+    };
+    const std::optional<ShaderVariantKey> picked = ResolveVariantBy(wanted, [&](const ShaderVariantKey key) { return find(key) != material.shaders.end(); });
+    return picked ? find(*picked)->id : ShaderId{};
+}
 
 // One draw of a 3D pass: a MeshDraw drawn with a material of its pass (Pass3D::materials), each instance's colour
 // handed to the material's shader, put on the target by blend.
@@ -237,6 +280,14 @@ struct MeshGeometry {
     std::optional<PixelRect> viewport;
     // World to clip space (math.md: depth 0 at near, 1 at far; y up).
     Math::Matrix4 clipFromWorld{};
+    // View to world space (a camera's GlobalTransform: its axes and position), and the position distances to it choose
+    // a level of detail by (a camera's position), for a material's vertex stage (ShaderAbi.hpp's Mesh3DViewUniform; E
+    // declaration E.3.3 point 5).
+    Math::Matrix4 worldFromView{};
+    Math::Vec3 lodPosition{};
+    // The visibility ranges a material's vertex stage may read (Bevy's layout: x, y the start's two ends, z, w the
+    // end's), at vertex storage buffer slot 0 (ShaderAbi.hpp's kMeshVisibilityRangesSlot). F2 fills them.
+    std::vector<Math::Vec4> visibilityRanges;
     // Geometry made for this frame only (a mesh skinned on the CPU, a shape that changes), named by draws with mesh {}.
     std::vector<Vertex3D> vertices;
     std::vector<std::uint32_t> indices;
@@ -407,6 +458,9 @@ struct PassWrites final {
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).
 struct RenderCommands final {
+    // The render World is not decided state: nothing of it goes into a consistency fingerprint (as sdl_window's
+    // handle).
+    static constexpr bool kInSummary = false;
     std::vector<RenderPass> passes;
     // Render targets whose picture of the last frame stands for this frame's (render-pipeline declaration 14.11, "明示
     // 沿用"): nothing draws on them, and for what the passes sample they count as written this frame (RP-3) when they
@@ -414,9 +468,6 @@ struct RenderCommands final {
     // frame; an author's System may retain a target it draws itself. Emptied with the passes.
     std::vector<TextureId> retained;
 };
-
-// The render World is not decided state: nothing of it goes into a consistency fingerprint (as sdl_window's handle).
-inline void HashValue(Kernel::Hasher&, const RenderCommands&) {}
 
 // RP-3 (render-pipeline declaration 14.3 point 5 and 14.11): "讀的 target 必須這一幀寫過或明示沿用，兩者皆非就斷言" —
 // the first pass that samples a render target of textures when no earlier pass of the frame drew on it and it is not
