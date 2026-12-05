@@ -4080,7 +4080,49 @@ TEST_CASE("client: the loading screen waits for the Match's start; it is judged 
     CHECK_MESSAGE((shown && !other), "[pvp-loading-arena] when ready, the Match's arena is shown (and the first one no more)");
 }
 
-TEST_CASE("client: the pause comes when the window loses its focus, or the pointer is given back with Tab") {
+namespace {
+
+// The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
+GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
+    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
+    REQUIRE(layout.has_value());
+    for (const auto& element : layout.value()) {
+        if (element.id != id) continue;
+        const GYO::Engine::Math::Rect& b = element.boundsPixels;
+        return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+                (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+    }
+    FAIL("no element " << id);
+    return {};
+}
+
+// Whether the root shows the canvas, laid out.
+bool CanvasShown(Setup& setup, const std::string_view canvas) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    return state != nullptr && state->runtime && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
+}
+
+// A left click at a point of the window: the cursor moves there, the button goes down, then up.
+void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
+    setup.Next().moves.push_back(I::CursorMoved{at, {}});
+    setup.Frame();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = at;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+}
+
+} // namespace
+
+TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives the pointer back; its box keeps the pointer until 続ける") {
     Setup setup;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
     setup.Frames(3);  // the loading page leaves (a request, applied next frame)
@@ -4096,20 +4138,22 @@ TEST_CASE("client: the pause comes when the window loses its focus, or the point
     window->focused = false;
     setup.Frames(2);
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-focus] " << canvas());
-    // Back in focus, a click takes the pointer: the game again; Tab gives it back: the pause.
+    // Back in focus, the pause's box has the pointer: a click or Tab under it does not give the game the pointer.
     setup.Client().ResourceMut<W::WindowState>()->focused = true;
-    setup.Frame();
-    I::MouseButtonInput click;
-    click.button = I::MouseButton::Left;
-    click.state = I::ButtonState::Pressed;
-    click.position = {640.0F, 360.0F};
-    setup.Next().buttons.push_back(click);
-    setup.Frame();
-    click.state = I::ButtonState::Released;
-    setup.Next().buttons.push_back(click);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    ClickAt(setup, {20.0F, 20.0F});
     setup.Frames(2);
-    REQUIRE(PC::StatusOf(setup.Client()).captured);
-    REQUIRE(canvas() != "pause");
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] a click under the pause's box is the box's");
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup.Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] Tab under the pause's box is the box's");
+    CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-box-pointer] " << canvas());
+    // 続ける: the game again, and the pointer the game's once the box is gone; Tab gives it back: the pause.
+    ClickAt(setup, ElementCentre(setup, "resume"));
+    setup.Frames(2);
+    CHECK_MESSAGE(canvas().empty(), "[pvp-pause-resume] " << canvas());
+    REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-resume] 続ける gives the game the pointer");
     setup.Press(I::KeyCode::Tab);
     setup.Frames(2);
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-tab] " << canvas());
@@ -5864,6 +5908,34 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
     setup->Frames(10);
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
+}
+
+TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    // The game has the pointer (a click), then Escape gives it back with the pause.
+    ClickAt(*setup, {640.0F, 360.0F});
+    REQUIRE(PC::StatusOf(setup->Client()).captured);
+    setup->Press(I::KeyCode::Escape);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 400));
+    REQUIRE_FALSE(PC::StatusOf(setup->Client()).captured);
+    // この対戦を離れる clicked: the leave's confirmation, and the pointer still the player's to click its buttons.
+    ClickAt(*setup, ElementCentre(*setup, "evacuate"));
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "leave"); }, 400));
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] the button's click did not take the pointer");
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorVisible);
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::None);
+    // A click under the confirmation, off its buttons, is the box's too.
+    ClickAt(*setup, {20.0F, 20.0F});
+    setup->Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] a click under the leave's box");
+    // The pointer is free to press 離れる on the confirmation.
+    ClickAt(*setup, ElementCentre(*setup, "leave"));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ui-click-not-game] " << setup->Screen().status);
 }
 
 TEST_CASE("client: resume: the leave waits for the Match's answer: a LeaveMatch that does not get through at first gets through later") {

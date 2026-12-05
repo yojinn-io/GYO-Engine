@@ -186,8 +186,10 @@ void HashValue(K::Hasher&, const ClientAssets&) {}
 
 struct ClientControls final {
     present::Controls controls;
-    // The next frame takes the pointer, as a click does (the pause's pvp.resume).
+    // The pause's 続ける: the game takes the pointer in the first frame without a box.
     bool resume = false;
+    // A box over the game had the pointer this frame (ReadControls).
+    bool uiHasPointer = false;
     // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
     // pointer Esc was pressed or the window lost its focus.
     bool pauseAsked = false;
@@ -627,9 +629,9 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 // of this frame run after it.
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
-                             K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<GamePageState> page,
-                             K::Res<WT::RealTime> real,
+                             K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
+                             K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
     // A new life of the own player (joined or respawned) faces its spawn.
@@ -641,20 +643,25 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
             c.facedLife = combat.lives;
         }
     });
-    // While the loading screen (or the leave's) is up the pointer stays the player's: a click or Tab is for the screen
-    // (its 中止; the leave's buttons).
-    const GamePage shown = page->Current().value_or(GamePage::Loading);
-    const bool loading = shown == GamePage::Loading || shown == GamePage::Leaving;
+    // A box over the game (a UI root of this World that takes the input and is shown: the loading screen, the pause,
+    // the leave's confirmation) has the pointer, whichever way it came up: its clicks and Tab are its own. Derived
+    // every frame from the roots. A root whose document is not shown (loading, or failed) is no box: the game keeps
+    // its clicks (PlayOnCapture).
+    bool boxShown = false;
+    boxes.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& shown) {
+        boxShown = boxShown || (root.acceptsInput && shown.runtime.has_value() && !shown.failure);
+    });
+    c.uiHasPointer = boxShown;
     present::ControlsFrame frame;
     frame.seconds = static_cast<double>(real->elapsed) / 1e9;
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
-    frame.tab = !loading && keys->JustPressed(I::KeyCode::Tab);
+    frame.uiHasPointer = boxShown;
+    frame.tab = keys->JustPressed(I::KeyCode::Tab);
     frame.escape = keys->JustPressed(I::KeyCode::Escape);
-    // The pause's resume takes the pointer as a click would, unless the click that pressed it already took it (then a
-    // second click would be a shot).
-    const bool resume = std::exchange(c.resume, false) && !c.controls.Captured();
-    frame.click = !loading && (mouse->JustPressed(I::MouseButton::Left) || resume);
+    // 続ける takes the pointer once its box is gone.
+    frame.take = !boxShown && std::exchange(c.resume, false);
+    frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
@@ -1262,7 +1269,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
         if (combat->life == sim::LifeState::Dead) {
             status = "倒されました。まもなく復活します";
-        } else if (!controls->controls.Captured()) {
+        } else if (!controls->controls.Captured() && !controls->uiHasPointer) {
             status = "クリックで操作開始（Tab／Esc で解除）";
         }
         ammoText = AmmoText(held);
@@ -1988,7 +1995,9 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
 
 // Playing -> Paused when the pointer is given back (Tab, Esc, the focus lost) or Esc is pressed: a change, not a pointer
 // the game never had (a game that begins shows itself; its first click takes the pointer, ReadControls). Paused ->
-// Playing when the game takes it again (a click, Tab, 続ける).
+// Playing by 続ける (Resume): the pause's box has the pointer, a click or Tab under it is the box's (ReadControls); the
+// game takes the pointer once the box is gone. PlayOnCapture: a pause whose box is not shown (its document failed) is
+// left as the game takes the pointer.
 K::SystemResult PauseOnRelease(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     if (controls->pauseAsked) page->Request(GamePage::Paused);
     return {};
@@ -1997,11 +2006,11 @@ K::SystemResult PlayOnCapture(K::Res<ClientControls> controls, K::ResMut<GamePag
     if (controls->controls.Captured()) page->Request(GamePage::Playing);
     return {};
 }
-
-// pvp.resume: the game takes the pointer again (ReadControls, next frame, as for a click).
-K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls) {
+K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action == "pvp.resume") controls->resume = true;
+        if (action->action != "pvp.resume") continue;
+        controls->resume = true;
+        page->Request(GamePage::Playing);
     }
     return {};
 }

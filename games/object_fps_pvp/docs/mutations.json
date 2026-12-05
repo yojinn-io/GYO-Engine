@@ -152,11 +152,76 @@
     "port-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/present/Controls.cpp",
-   "find": "if (!frame.focused) {",
-   "replace": "if (false) {",
+   "find": "if (!frame.focused || frame.uiHasPointer) {",
+   "replace": "if (frame.uiHasPointer) {",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP controls: Tab takes*",
    "expect": "Tab takes and gives back"
+  },
+  {
+   "id": "pvp-ui-pointer-kept",
+   "what": "a dialog over the game leaves the pointer with the game",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "if (!frame.focused || frame.uiHasPointer) {",
+   "replace": "if (!frame.focused) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a screen whose UI takes the input*",
+   "expect": "controls\\-ui\\-pointer"
+  },
+  {
+   "id": "pvp-box-pointer-unset",
+   "what": "a box over the game does not take the pointer from it",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "frame.uiHasPointer = boxShown;",
+   "replace": "frame.uiHasPointer = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the pause comes when the window loses its focus*",
+   "expect": "pvp\\-pause\\-box\\-pointer"
+  },
+  {
+   "id": "pvp-resume-pointer-dropped",
+   "what": "続ける does not give the game the pointer",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "replace": "frame.take = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the pause comes when the window loses its focus*",
+   "expect": "pvp\\-pause\\-resume"
+  },
+  {
+   "id": "pvp-resume-under-box",
+   "what": "続ける is spent while its box is still up",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "replace": "frame.take = std::exchange(c.resume, false);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the pause comes when the window loses its focus*",
+   "expect": "pvp\\-pause\\-resume"
+  },
+  {
+   "id": "pvp-take-ignored",
+   "what": "the controls' take does not give the game the pointer",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "} else if (frame.take && !captured_) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: take gives the game the pointer*",
+   "expect": "controls\\-take"
   },
   {
    "id": "pvp-cursor-not-locked",
@@ -10114,8 +10179,8 @@
     "unarmed-punch-declaration 4.9.1"
    ],
    "file": "games/object_fps_pvp/src/present/Controls.cpp",
-   "find": "    if (!frame.focused) {\n        Release();\n    } else if (frame.escape) {",
-   "replace": "    if (holster && !captured_) pending_.holster = true;\n    if (!frame.focused) {\n        Release();\n    } else if (frame.escape) {",
+   "find": "    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n    } else if (frame.escape) {",
+   "replace": "    if (holster && !captured_) pending_.holster = true;\n    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n    } else if (frame.escape) {",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP controls: the holster key held is nothing*",
    "expect": "pvp\\-holster\\-captured"

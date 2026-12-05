@@ -64,6 +64,51 @@ TEST_CASE("PvP controls: Tab takes and gives back the pointer; Escape and losing
     CHECK_FALSE(controls.Captured());
 }
 
+TEST_CASE("PvP controls: a screen whose UI takes the input gives the pointer back, and its clicks and Tab do not take it") {
+    Controls controls{Settings()};
+    ControlsFrame click = Focused();
+    click.click = true;
+    controls.Apply(click);
+    REQUIRE(controls.Captured());
+    const float yaw = controls.Yaw();
+    // The dialog comes up while the game has the pointer: given back in that frame, the view not turned, no shot.
+    ControlsFrame dialog = Focused();
+    dialog.uiHasPointer = true;
+    dialog.click = true;
+    dialog.fireHeld = true;
+    dialog.motion = {200.0F, 0.0F};
+    controls.Apply(dialog);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] the dialog has the pointer");
+    CHECK_MESSAGE(controls.Yaw() == yaw, "[controls-ui-pointer] the view did not turn under the dialog");
+    CHECK_FALSE(controls.Take().fire);
+    // While it is up, a click or Tab is the dialog's.
+    controls.Apply(dialog);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] a click under the dialog");
+    ControlsFrame tab = Focused();
+    tab.uiHasPointer = true;
+    tab.tab = true;
+    controls.Apply(tab);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] Tab under the dialog");
+    // Gone: a click takes the pointer again.
+    controls.Apply(click);
+    CHECK(controls.Captured());
+}
+
+TEST_CASE("PvP controls: take gives the game the pointer wherever the cursor is, and is no shot; not under a dialog") {
+    Controls controls{Settings()};
+    ControlsFrame take = Focused();
+    take.take = true;
+    take.insideWindow = false;
+    take.uiHasPointer = true;
+    controls.Apply(take);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take] a dialog's pointer is not taken");
+    take.uiHasPointer = false;
+    take.click = true;
+    controls.Apply(take);
+    CHECK_MESSAGE(controls.Captured(), "[controls-take] taken with the cursor outside the window");
+    CHECK_FALSE_MESSAGE(controls.Take().fire, "[controls-take] the take is not a shot");
+}
+
 TEST_CASE("PvP controls: keys move and the mouse turns only while captured") {
     Controls controls{Settings()};
     controls.Face(1.0F, 0.0F);
