@@ -71,4 +71,4 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 
 - 本機 macOS x86_64：全量建置（警告只有既有的 ld 重複程式庫）；`ctest -L 'cpu|shader' -LE network` 293/293。
 - 所有突變目錄的 `find` 都對得上。相關突變 21/21 killed：`find` 在兩邊都改過的檔案裡的 ui 9 個、boot_logo 11 個，加 gyo2 的 `ui-text-in-summary`。
-- L1：推送後手動 dispatch。
+- L1（`18cef0b14`，run 47509303338，手動 dispatch）：linux-x64、windows-x64、macos-arm64 全部 success。
