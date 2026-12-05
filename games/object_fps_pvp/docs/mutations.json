@@ -343,7 +343,7 @@
   {
    "id": "pvp-hit-direction-not-drawn",
    "what": "the arc toward the attacker is never drawn",
-   "find": "        arc.Get() = HitDirection(screen->presentation->hitFeedback.direction, feedback.directionRadians, feedback.directionAlpha);",
+   "find": "        arc.Get() = settings ? HitDirection(*settings, feedback.directionRadians, feedback.directionAlpha) : R::Shape2d{};",
    "replace": "        arc.Get() = R::Shape2d{};",
    "expect": "pvp-hit-direction",
    "guards": [
@@ -356,8 +356,8 @@
   {
    "id": "pvp-hit-hp-not-red",
    "what": "the HP stays white after a hit",
-   "find": "feedback.hpHighlighted ? R::Color8{byte(red[0]), byte(red[1]), byte(red[2]), 255} :",
-   "replace": "false ? R::Color8{byte(red[0]), byte(red[1]), byte(red[2]), 255} :",
+   "find": "feedback.hpHighlighted && highlight\n",
+   "replace": "false && highlight\n",
    "expect": "the HP turns red",
    "guards": [
     "port-declaration 4 (segment 2)"
@@ -2773,7 +2773,7 @@
    "id": "pvp-marker-not-drawn",
    "what": "the HUD never draws the hit marker",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        marker.Get() = HitMarkerShape(screen->presentation->hitFeedback.hitMarker, h.marker.Sample(now, screen->presentation->hitFeedback));",
+   "find": "        marker.Get() = markerSettings ? HitMarkerShape(*markerSettings, h.marker.Sample(now, *markerSettings)) : R::Shape2d{};",
    "replace": "        marker.Get() = R::Shape2d{};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that hits*",
@@ -2786,7 +2786,7 @@
    "id": "pvp-marker-never-fades",
    "what": "the hit marker stays once shown",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    return {Fade(nowSeconds - startSeconds_, settings.hitMarker.seconds), head_, false};",
+   "find": "    return {Fade(nowSeconds - startSeconds_, marker.seconds), head_, false};",
    "replace": "    return {1.0F, head_, false};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that hits*",
@@ -3966,8 +3966,8 @@
     "overhead-ui-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "if (policy == OverheadPolicy::Always || *health <= settings.lowHealth) return 1.0F;",
-   "replace": "return 1.0F;",
+   "find": "    if (policy == OverheadPolicy::Always) return 1.0F;",
+   "replace": "    return 1.0F;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "A health bar shows*",
    "expect": "pvp-overhead-engaged-unhit"
@@ -3979,8 +3979,8 @@
     "overhead-ui-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "policy == OverheadPolicy::Always || *health <= settings.lowHealth",
-   "replace": "policy == OverheadPolicy::Always",
+   "find": "    if (*health <= engaged->lowHealth) return 1.0F;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "A health bar shows*",
    "expect": "pvp-overhead-low"
@@ -3992,7 +3992,7 @@
     "overhead-ui-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "    if (since <= settings.holdSeconds) return 1.0F;\n",
+   "find": "    if (since <= engaged->holdSeconds) return 1.0F;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "A health bar shows*",
@@ -4005,7 +4005,7 @@
     "overhead-ui-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "    return static_cast<float>(1.0 - fading / settings.fadeSeconds);",
+   "find": "    return static_cast<float>(1.0 - fading / engaged->fadeSeconds);",
    "replace": "    return 1.0F;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "A health bar shows*",
@@ -4122,8 +4122,8 @@
     "overhead-ui-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        const bool visible = found->second.at && cached.image && found->second.nameAlpha > 0.0F;",
-   "replace": "        const bool visible = cached.image && found->second.nameAlpha > 0.0F;",
+   "find": "        const bool visible = s.name && found->second.at && cached.image && found->second.nameAlpha > 0.0F;",
+   "replace": "        const bool visible = s.name && cached.image && found->second.nameAlpha > 0.0F;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: turned away*",
    "expect": "pvp-overhead-hidden-behind"
@@ -5135,8 +5135,8 @@
     "interact-door-declaration 8, 9.5"
    ],
    "file": "games/object_fps_pvp/src/present/DoorPicture.cpp",
-   "find": "    const auto step = static_cast<float>(std::max(0.0, seconds) / settings.swingSeconds);",
-   "replace": "    const auto step = static_cast<float>(2.0 * std::max(0.0, seconds) / settings.swingSeconds);",
+   "find": "    const auto step = static_cast<float>(std::max(0.0, seconds) / *settings.swingSeconds);",
+   "replace": "    const auto step = static_cast<float>(2.0 * std::max(0.0, seconds) / *settings.swingSeconds);",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP door picture*",
    "expect": "pvp-door-swing-pace"
@@ -5148,7 +5148,7 @@
     "interact-door-declaration 8, 9.5"
    ],
    "file": "games/object_fps_pvp/src/present/DoorPicture.cpp",
-   "find": "settings.swingSeconds < 0.0F || ",
+   "find": "seconds < 0.0F || ",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP door picture*",
@@ -6174,8 +6174,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);",
-   "replace": "        if (!label.label.empty()) one.nameAlpha = 1.0F;",
+   "find": "            if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, *s.name);",
+   "replace": "            if (!label.label.empty()) one.nameAlpha = 1.0F;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a name shows only while*",
    "expect": "pvp-overhead-unaimed-hides"
@@ -6200,7 +6200,7 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "    if (since <= settings.aimLingerSeconds) return 1.0F;",
+   "find": "    if (since <= name.aimLingerSeconds) return 1.0F;",
    "replace": "    if (since <= 0.0) return 1.0F;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "A name shows while*",
@@ -6213,7 +6213,7 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "    if (fading >= settings.aimFadeSeconds) return 0.0F;\n    return static_cast<float>(1.0 - fading / settings.aimFadeSeconds);",
+   "find": "    if (fading >= name.aimFadeSeconds) return 0.0F;\n    return static_cast<float>(1.0 - fading / name.aimFadeSeconds);",
    "replace": "    (void)fading;\n    return 1.0F;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "A name shows while*",
@@ -6226,8 +6226,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "    return std::max(settings.scaleFullMetres / distanceMetres, settings.scaleMinimum);",
-   "replace": "    return settings.scaleFullMetres / distanceMetres;",
+   "find": "    return std::max(name.scaleFullMetres / distanceMetres, name.scaleMinimum);",
+   "replace": "    return name.scaleFullMetres / distanceMetres;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "A name is smaller with distance*",
    "expect": "pvp-overhead-name-scale-floor"
@@ -6252,8 +6252,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "        settings.scaleMinimum = Fraction(scale, \"min_scale\", false);",
-   "replace": "        settings.scaleMinimum = static_cast<float>(data::Number(data::Member(scale, \"min_scale\"), \"min_scale\"));",
+   "find": "            n.scaleMinimum = Fraction(scale, \"min_scale\", false);",
+   "replace": "            n.scaleMinimum = static_cast<float>(data::Number(data::Member(scale, \"min_scale\"), \"min_scale\"));",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Overhead settings come from*",
    "expect": "pvp-overhead-settings"
@@ -6317,8 +6317,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (!found->second.at || !label.health || found->second.barAlpha <= 0.0F) {",
-   "replace": "        if (!found->second.at || !label.health || found->second.nameAlpha <= 0.0F) {",
+   "find": "        if (!s.bar || !found->second.at || !label.health || found->second.barAlpha <= 0.0F) {",
+   "replace": "        if (!s.bar || !found->second.at || !label.health || found->second.nameAlpha <= 0.0F) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a target's name shows only when aimed*",
    "expect": "pvp-overhead-target-bar-unaimed"
@@ -6369,8 +6369,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (!active_ || kill_ || shotTick != markedTick_) return;",
-   "replace": "    if (!active_ || kill_) return;",
+   "find": "    if (!active_ || kill_ || shotTick != markedTick_ || !marker.kill) return;",
+   "replace": "    if (!active_ || kill_ || !marker.kill) return;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker: a kill confirmed*",
    "expect": "pvp-kill-marker-old-shot"
@@ -6382,7 +6382,7 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (!(nowSeconds - startSeconds_ < settings.hitMarker.seconds)) return;\n",
+   "find": "    if (!(nowSeconds - startSeconds_ < marker.seconds)) return;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker: a kill confirmed*",
@@ -6395,8 +6395,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (kill_) return {Fade(nowSeconds - startSeconds_, settings.hitMarker.kill.seconds), head_, true};",
-   "replace": "    if (kill_) return {Fade(nowSeconds - startSeconds_, settings.hitMarker.seconds), head_, true};",
+   "find": "marker.kill->seconds), head_, true};",
+   "replace": "marker.seconds), head_, true};",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker: a kill confirmed*",
    "expect": "pvp-kill-marker-seconds"
@@ -6408,8 +6408,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const auto& rgb = sample.kill ? marker.kill.color : sample.head ? marker.headColor : marker.color;",
-   "replace": "    const auto& rgb = sample.head ? marker.headColor : sample.kill ? marker.kill.color : marker.color;",
+   "find": "    const auto& rgb = sample.kill && marker.kill ? marker.kill->color : sample.head ? marker.headColor : marker.color;",
+   "replace": "    const auto& rgb = sample.head ? marker.headColor : sample.kill && marker.kill ? marker.kill->color : marker.color;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that kills*",
    "expect": "pvp-kill-marker-client"
@@ -6421,7 +6421,7 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        h.marker.ConfirmKill(h.marked->tick, now, screen->presentation->hitFeedback);\n",
+   "find": "        h.marker.ConfirmKill(h.marked->tick, now, *markerSettings);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that kills*",
@@ -6434,8 +6434,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "        settings.hitMarker.kill.color = Color(data::Member(kill, \"color\"));",
-   "replace": "        settings.hitMarker.kill.color = settings.hitMarker.color;",
+   "find": "                m.kill = HitFeedbackSettings::HitMarker::Kill{Color(data::Member(*kill, \"color\")), ",
+   "replace": "                m.kill = HitFeedbackSettings::HitMarker::Kill{m.color, ",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit feedback settings: the kill*",
    "expect": "pvp-kill-settings"
@@ -6460,8 +6460,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                             targets.Get<PW::TargetState>(h.marked->target))) {",
-   "replace": "                             nullptr)) {",
+   "find": "                 targets.Get<PW::TargetState>(h.marked->target))) {",
+   "replace": "                 nullptr)) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a nameless target in front*",
    "expect": "pvp-kill-target-client"
@@ -8538,32 +8538,6 @@
    "expect": "is the character's"
   },
   {
-   "id": "pvp-tp-shoot-not-required",
-   "what": "a weapon with no shoot clip in its table or the character's set loads",
-   "guards": [
-    "tp-holding-declaration 3.2"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    if (!plays(Clip::Shoot)) throw",
-   "replace": "    if (false) throw",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "no shoot clip"
-  },
-  {
-   "id": "pvp-tp-reload-not-required",
-   "what": "a weapon with a magazine and no reload clip loads",
-   "guards": [
-    "tp-holding-declaration 3.2"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    if (weapon.rules.magazine && !plays(Clip::Reload)) {",
-   "replace": "    if (false) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "no reload clip"
-  },
-  {
    "id": "pvp-tp-pool-key-clip-only",
    "what": "the pool keys a clip by its name alone (another library's clip of that name is the first's)",
    "guards": [
@@ -9339,6 +9313,149 @@
    "guards": [
     "movement-split-declaration 6.4"
    ]
+  },
+  {
+   "id": "pvp-presentation-file-untold",
+   "what": "a presentation file not there is left out without a word",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            content.leftOut.push_back(path + \" is not there (\" + gives + \" are left out)\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a presentation file not there*",
+   "expect": "pvp-presentation-omitted\\]"
+  },
+  {
+   "id": "pvp-presentation-written-untold",
+   "what": "what a presentation file there does not write is left out without a word",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        for (const std::string& line : leftOut(into)) content.leftOut.push_back(path + \" does not write \" + line);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a presentation file not there*",
+   "expect": "pvp-presentation-omitted\\]"
+  },
+  {
+   "id": "pvp-hit-feedback-section-untold",
+   "what": "a hit-feedback section left out is not told",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
+   "find": "    if (!settings.flash) lines.emplace_back(\"the flash section (the hit flash does not show)\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Hit feedback settings: a section left out*",
+   "expect": "pvp-hit-feedback-omitted\\]"
+  },
+  {
+   "id": "pvp-overhead-part-untold",
+   "what": "an overhead part left out is not told",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "    if (!settings.engaged) lines.emplace_back(\"the engaged section (a health bar shows only where it always does)\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings: a part left out*",
+   "expect": "pvp-overhead-omitted\\]"
+  },
+  {
+   "id": "pvp-overhead-clearance-optional",
+   "what": "a name or a bar written without the head clearance is accepted",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "            if (!clearance) throw std::runtime_error(\"head_clearance_metres is needed with a name or a bar\");\n",
+   "replace": "            if (!clearance) clearance = 0.0F;\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings: the head clearance places*",
+   "expect": "pvp\\-overhead\\-clearance\\-needed\\]"
+  },
+  {
+   "id": "pvp-door-swing-untold",
+   "what": "no swing_seconds is not told",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/present/DoorPicture.cpp",
+   "find": "    if (!settings.swingSeconds) lines.emplace_back(\"the swing_seconds member (a door's picture does not swing)\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP door picture: no swing_seconds*",
+   "expect": "pvp-door-swing-omitted\\]"
+  },
+  {
+   "id": "pvp-grip-socket-model-asked",
+   "what": "a weapon whose grip socket the character lacks is still asked for and drawn (at the origin)",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        a.heldWeapons.push_back(socket ? requests->",
+   "replace": "        a.heldWeapons.push_back(viewmodel.held ? requests->",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a grip on a socket the character lacks*",
+   "expect": "pvp-grip-socket-optional\\]"
+  },
+  {
+   "id": "pvp-tp-no-shot-clip-not-idle",
+   "what": "a shot without a clip plays the hit's motion, not the idle's",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); break;",
+   "replace": "    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); if (motion == nullptr) motion = &clipFor(Clip::Hit); break;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "tp-table-no-action-clip\\]"
+  },
+  {
+   "id": "pvp-tp-no-reload-clip-not-idle",
+   "what": "a reload without a clip plays the hit's motion, not the idle's",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); break;",
+   "replace": "    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); if (motion == nullptr) motion = &clipFor(Clip::Hit); break;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "tp-table-no-action-clip\\]"
+  },
+  {
+   "id": "pvp-overhead-clearance-alone-labels",
+   "what": "the head clearance written alone makes a label (every player and target tagged, nothing ever shown)",
+   "guards": [
+    "required-assets-fix-declaration 4.1 G6"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "        if (readName || readBar) {\n",
+   "replace": "        if (clearance || readName || readBar) {\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings: the head clearance places*",
+   "expect": "\\[pvp-overhead-clearance-alone-no-label\\]"
+  },
+  {
+   "id": "pvp-overhead-needed-before-unknown",
+   "what": "the cross-member check runs before the unknown-member check: a misspelt key is reported as the missing clearance",
+   "guards": [
+    "required-assets-fix-declaration 4.1 G6"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"head_clearance_metres\", \"name\", \"bar\", \"engaged\"}, \"the settings\");\n        OverheadSettings settings;\n",
+   "replace": "        OverheadSettings settings;\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings: the head clearance places*",
+   "expect": "\\[pvp-overhead-unknown-before-needed\\]"
   },
   {
    "id": "pvp-stage-entry-optional",
@@ -10492,11 +10609,25 @@
     "sound-required-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        for (const std::string& left : present::LeftOut(content.sound)) content.leftOut.push_back(",
-   "replace": "        for (const std::string& left : std::vector<std::string>{}) content.leftOut.push_back(",
+   "find": "        load(\"audio/sfx.json\", \"the sounds\", present::ParseSoundSettings, leftOut, content.sound);\n",
+   "replace": "        load(\"audio/sfx.json\", \"the sounds\", present::ParseSoundSettings, [](const present::SoundSettings&) { return std::vector<std::string>{}; }, content.sound);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the presentation reads without*",
    "expect": "leftOut.size\\(\\) == 1"
+  },
+  {
+   "id": "pvp-sfx-absent-required",
+   "what": "audio/sfx.json not there stops the presentation's load again (the weapons' content cannot go without it)",
+   "guards": [
+    "required-assets-fix-declaration 4.1 G5",
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        load(\"audio/sfx.json\", \"the sounds\", present::ParseSoundSettings, leftOut, content.sound);\n",
+   "replace": "        if (!ReadIfThere(fs, root + \"/audio/sfx.json\")) throw std::runtime_error(root + \"/audio/sfx.json is not there\");\n        load(\"audio/sfx.json\", \"the sounds\", present::ParseSoundSettings, leftOut, content.sound);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: no sound settings while there are weapons*",
+   "expect": "pvp-sfx-absent-weapons\\]"
   },
   {
    "id": "pvp-sound-only-version-refused",

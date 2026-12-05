@@ -998,7 +998,7 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
     REQUIRE(own != 0);
     REQUIRE(rival != 0);
     CHECK_FALSE(HitMarkerColor(setup.Client()).has_value());
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto judged = [&](const sim::HitPart part) {
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
@@ -1044,7 +1044,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
     REQUIRE(own != 0);
     REQUIRE(rival != 0);
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
     // The Match judged an own shot on the rival at its tick (die: the rival's death by the own hit at that tick).
     const auto judged = [&](const sim::HitPart part) {
@@ -1078,12 +1078,12 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         }
         return false;
     };
-    const auto isKill = [&](const R::Color8& c) { return c.r == byte(marker.kill.color[0]) && c.g == byte(marker.kill.color[1]) && c.b == byte(marker.kill.color[2]); };
+    const auto isKill = [&](const R::Color8& c) { return c.r == byte(marker.kill->color[0]) && c.g == byte(marker.kill->color[1]) && c.b == byte(marker.kill->color[2]); };
     // A kill on the head: the kill's colour (over the head's).
     die(judged(sim::HitPart::Head));
     CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-client] a killing shot shows the kill's colour");
     // Gone after the kill's seconds; the rival back to life (the Match's respawn).
-    setup.Frames(static_cast<int>(marker.kill.seconds * 64) + 4);
+    setup.Frames(static_cast<int>(marker.kill->seconds * 64) + 4);
     CHECK(!HitMarkerColor(setup.Client()).has_value());
     {
         K::World& match = GameWorld(*setup.match);
@@ -1110,7 +1110,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     die(tick);
     CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-late-state] the death that came after the shot");
     // Rapid fire: a newer shot (a miss) came before the death of the marked one: still the kill's.
-    setup.Frames(static_cast<int>(marker.kill.seconds * 64) + 4);
+    setup.Frames(static_cast<int>(marker.kill->seconds * 64) + 4);
     {
         K::World& match = GameWorld(*setup.match);
         auto* combat = match.GetMut<PW::PlayerCombat>(rival);
@@ -1893,6 +1893,68 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
 }
 
+// audio/sfx.json not there while the content has weapons (required-assets-fix declaration G5, with the sound-required
+// ruling v8-arch-gyo2-sound-groups-absent): the presentation loads and names the file once, the weapons load without
+// their sounds, and the game plays: a click fires at the Match, and the shot sounds nothing. With the file there, the
+// same shot sounds (so the silence is the file's).
+TEST_CASE("client: no sound settings while there are weapons: the game plays, a shot fires silently, the file is told") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "audio" / "sfx.json");
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sfx-absent-weapons] " << error);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json is not there (the sounds are left out)",
+                  "[pvp-sfx-absent-weapons] " << presentation->leftOut.front());
+    CHECK_FALSE(presentation->sound.groups);
+    REQUIRE_FALSE(presentation->viewmodels.empty());
+    CHECK_MESSAGE(presentation->viewmodels.size() == shipped->viewmodels.size(), "[pvp-sfx-absent-weapons] every weapon loads");
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sfx-absent-weapons] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sfx-absent-weapons] no shot sound");
+    }
+    for (const bool there : {true, false}) {
+        CAPTURE(there);
+        setupPresentation = [&](PC::PresentationContent& loaded) { loaded = there ? *shipped : *presentation; };
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(120);
+        REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "[pvp-sfx-absent-weapons] the game plays");
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        // The loading screen gone: a click before it is the screen's, not the game's.
+        setup.Shown();
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        const auto press = [&](const I::ButtonState state) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+        };
+        press(I::ButtonState::Pressed);  // takes the pointer
+        press(I::ButtonState::Released);
+        REQUIRE(PC::StatusOf(setup.Client()).captured);
+        setup.Frames(4);
+        const std::uint32_t shots = GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots;
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        press(I::ButtonState::Pressed);  // fires
+        press(I::ButtonState::Released);
+        setup.Frames(20);
+        CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == shots + 1, "[pvp-sfx-absent-weapons] the shot reached the Match");
+        if (there) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) > before, "[pvp-sfx-absent-weapons] with the file the shot sounds");
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sfx-absent-weapons] without it nothing is sounded: "
+                                                                         << SoundsSubmitted(*setup.client) - before);
+        }
+    }
+}
+
 // Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
 // A weapon's clip of an event (the first of its row): the test needs the row.
 const PC::ViewmodelClip& ClipOf(const PC::ViewmodelDefinition& viewmodel, const std::string_view event) {
@@ -2617,6 +2679,78 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
         for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(viewmodel.held->grip.values[i] - expected.values[i]));
         CHECK_MESSAGE(largest < 1e-6F, "[ws-grip-composed] " << largest);
     }
+}
+
+// A presentation file not there is no error: what it gives does not show, and the load names it once (leftOut); the
+// files there are read as before.
+TEST_CASE("client: a presentation file not there: the presentation loads, its effects are left out and told") {
+    TempDirectory copy;
+    std::filesystem::copy(PVP_CONTENT_ROOT, copy.path, std::filesystem::copy_options::recursive);
+    std::filesystem::remove(copy.path / "ui" / "doors.json");
+    std::filesystem::remove(copy.path / "ui" / "hit_feedback.json");
+    // A file there that writes none of its parts: each part it does not write is told.
+    {
+        std::ofstream bare(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
+        bare << R"({"version": 2})";
+    }
+    std::string error;
+    const auto presentation = PC::LoadPresentation(copy.Utf8(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-presentation-file-optional] " << error);
+    CHECK_FALSE(presentation->doors.swingSeconds.has_value());
+    CHECK_FALSE(presentation->hitFeedback.flash.has_value());
+    CHECK_FALSE(presentation->hitFeedback.hitMarker.has_value());
+    CHECK_FALSE(presentation->overhead.label.has_value());
+    CHECK_MESSAGE((presentation->sound.groups && !presentation->sound.groups->empty()), "[pvp-presentation-file-there-read] a file there is read as before");
+    const auto told = [&](const std::string& file) {
+        std::size_t times = 0;
+        for (const std::string& line : presentation->leftOut) times += line.find(file) != std::string::npos ? 1 : 0;
+        return times;
+    };
+    CHECK_MESSAGE(told("ui/doors.json") == 1, "[pvp-presentation-omitted] told once");
+    CHECK_MESSAGE(told("ui/hit_feedback.json") == 1, "[pvp-presentation-omitted] told once");
+    CHECK_MESSAGE(told("ui/overhead.json") == 3, "[pvp-presentation-omitted] each part it does not write");
+    CHECK_MESSAGE(presentation->leftOut.size() == 5, "[pvp-presentation-omitted] only what is left out");
+    // There but not right is still an error, naming the file.
+    {
+        std::ofstream broken(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
+        broken << R"({"version": 1})";
+    }
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(copy.Utf8(), error).has_value(), "[pvp-presentation-file-there-read]");
+    CHECK(error.find("overhead") != std::string::npos);
+}
+
+// A weapon whose grip names a socket the character does not have: that weapon is not drawn in another player's hand,
+// and the game goes on (the hit shapes do not use the grip).
+TEST_CASE("client: a grip on a socket the character lacks: the weapon is not in the other player's hand, the game goes on") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            if (viewmodel.held) viewmodel.held->socket = "no_such_socket";
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Loaded();
+    setup.Frames(120);
+    const PC::ClientStatus status = PC::StatusOf(setup.Client());
+    CHECK_MESSAGE(status.playing, "[pvp-grip-socket-optional] the game goes on");
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == ShippedContent()->character->body->meshes.size(),
+                  "the other player's body is drawn");
+    // The third-person models of the weapons, from the content the Client plays.
+    std::set<std::string> heldModels;
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        if (viewmodel.held) heldModels.insert(viewmodel.held->model);
+    }
+    REQUIRE_FALSE(heldModels.empty());
+    std::size_t held = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;  // not the first-person parts
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model != nullptr && heldModels.count(model->Id().Text()) != 0) ++held;
+    }
+    CHECK_MESSAGE(held == 0, "[pvp-grip-socket-optional] not drawn in its hand: " << held);
 }
 
 TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, the HP in red, the camera shaken") {
@@ -4733,7 +4867,7 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         while (TickOf(match) < until) {
             setup.Frame();
             seen.push_back({TickOf(match), client.Get<PC::Overhead>(rival)->anchor -
-                                               Math::Vec3{0.0F, setup.presentation->overhead.headClearanceMetres, 0.0F}});
+                                               Math::Vec3{0.0F, setup.presentation->overhead.label->headClearanceMetres, 0.0F}});
         }
     };
     const std::uint64_t draw = sim::TicksFor(InHand(match, rival)->drawSeconds, static_cast<std::uint64_t>(kStep));
@@ -4873,7 +5007,7 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
     setup.Frames(2);
     REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
     CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aim-linger] just after the crosshair left");
-    setup.Frames(static_cast<int>((s.aimLingerSeconds + s.aimFadeSeconds) * 64) + 4);
+    setup.Frames(static_cast<int>((s.label->name->aimLingerSeconds + s.label->name->aimFadeSeconds) * 64) + 4);
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-unaimed-hides] seen, but not aimed at: no name");
     CHECK(client.Get<PC::Overhead>(rival) != nullptr);
     // Back on it: shown again.
@@ -4901,8 +5035,8 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
         }
     }
     const float distance = GYO::Engine::Math::Distance(eye, client.Get<PC::Overhead>(rival)->anchor);
-    REQUIRE(distance > s.scaleFullMetres);
-    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, s)),
+    REQUIRE(distance > s.label->name->scaleFullMetres);
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, *s.label->name)),
                   "[pvp-overhead-name-scale-far] " << distance << " m");
     CHECK(client.Get<T::Transform>(parts.name)->scale.x < 1.0F);
 }
@@ -4914,7 +5048,7 @@ TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour"
     setup.Shown();
     Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
     GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->hp = 1;
     setup.Frames(5);
@@ -4930,7 +5064,7 @@ TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour"
     for (int i = 0; i < 60 && !kill; ++i) {
         setup.Frame();
         const auto color = HitMarkerColor(setup.Client());
-        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
+        kill = color && color->r == byte(marker.kill->color[0]) && color->g == byte(marker.kill->color[1]) && color->b == byte(marker.kill->color[2]);
     }
     REQUIRE_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Dead, "the Match judged the shot to kill");
     CHECK_MESSAGE(kill, "[pvp-kill-marker-judged] the kill's colour");
@@ -5331,9 +5465,9 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     const auto& s = setup.presentation->overhead;
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE(width.has_value());
-    CHECK_MESSAGE(*width == doctest::Approx(s.barWidthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
+    CHECK_MESSAGE(*width == doctest::Approx(s.label->bar->widthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
     // After its hold and its fade: gone.
-    setup.Frames(static_cast<int>((s.holdSeconds + s.fadeSeconds) * 64.0) + 16);
+    setup.Frames(static_cast<int>((s.engaged->holdSeconds + s.engaged->fadeSeconds) * 64.0) + 16);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-fade] the bar went");
     // Hit again; the Match stops sending its state (net's NotReceiving at the Sim World): only what has no state, no bar.
     Judged(setup, kSmallTarget, 25'000);
@@ -5362,7 +5496,7 @@ TEST_CASE("client: overhead: an always target shows its name and its bar before 
     CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-target-always] its name");
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE_MESSAGE(width.has_value(), "[pvp-overhead-target-always] its bar, full");
-    CHECK(*width == doctest::Approx(setup.presentation->overhead.barWidthPixels).epsilon(0.01));
+    CHECK(*width == doctest::Approx(setup.presentation->overhead.label->bar->widthPixels).epsilon(0.01));
     // Broken (the Match's state): drawn darker.
     const R::Color8 whole = client.Get<R::Mesh3d>(kBigTarget)->color;
     GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->hp = 0;
@@ -5413,7 +5547,7 @@ TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an 
     REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-aim-blocked] the target in front holds the crosshair");
     // The own shot breaks target 101: the kill's colour.
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
     K::World& match = GameWorld(*setup.match);
     const std::uint32_t whole = match.Get<PW::TargetState>(kSmallTarget)->hp;
@@ -5423,7 +5557,7 @@ TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an 
     for (int i = 0; i < 20 && !kill; ++i) {
         setup.Frame();
         const auto color = HitMarkerColor(client);
-        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
+        kill = color && color->r == byte(marker.kill->color[0]) && color->g == byte(marker.kill->color[1]) && color->b == byte(marker.kill->color[2]);
     }
     CHECK_MESSAGE(kill, "[pvp-kill-target-client] a broken target is a kill");
 }

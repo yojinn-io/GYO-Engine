@@ -259,15 +259,16 @@ struct PresentationContent final {
     present::OverheadSettings overhead;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
     std::vector<ViewmodelDefinition> viewmodels;
-    // What the content leaves out, whose effects are not shown: one line each (the file and what), for the caller to
-    // tell once.
+    // What the files do not write and so does not show, one line each naming the file (a file not there, a part a
+    // file does not have: the settings' LeftOut); the one who loads tells them.
     std::vector<std::string> leftOut;
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
 // controls/controls.json, and for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel
-// and world, relative to its folder, through the catalog); nullopt with error naming the file. What a file does not
-// write and the game can go without is in leftOut.
+// and world, relative to its folder, through the catalog); nullopt with error naming the file. A presentation file
+// that is not there, or a part of one it does not have, is no error: what it gives does not show
+// (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content, the presentation's and the merchants' (Merchants.hpp: the Client's alone), shared by every
