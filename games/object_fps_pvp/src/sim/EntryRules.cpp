@@ -1,4 +1,4 @@
-#include "object_fps_pvp/sim/ResultRules.hpp"
+#include "object_fps_pvp/sim/EntryRules.hpp"
 
 #include "data/JsonFields.hpp"
 
@@ -6,15 +6,15 @@
 
 namespace object_fps_pvp::sim {
 
-std::optional<ResultRules> ParseResultRules(const std::string_view text, std::string& error) {
+std::optional<EntryRules> ParseEntryRules(const std::string_view text, std::string& error) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the result rules");
+        const auto json = data::AsObject(document.Root(), "the entry rules");
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        data::OnlyMembers(json, {"version", "write_back"}, "the result rules");
-        ResultRules rules;
-        rules.writeBack = data::Boolean(data::Member(json, "write_back"), "write_back");
+        data::OnlyMembers(json, {"version", "carried"}, "the entry rules");
+        EntryRules rules;
+        rules.carried = data::Boolean(data::Member(json, "carried"), "carried");
         return rules;
     } catch (const std::exception& exception) {
         error = exception.what();

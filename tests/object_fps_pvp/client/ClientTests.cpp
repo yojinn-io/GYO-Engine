@@ -91,6 +91,8 @@ namespace {
 // content given): the boot logo's options, and the content's load (the start screen runs it; none: given).
 std::optional<BL::BootLogoOptions> setupBootLogo;
 std::function<PC::ClientContent::Loaded()> setupLoad;
+// A test's change to the presentation the Setup loads (none: as shipped).
+std::function<void(PC::PresentationContent&)> setupPresentation;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -293,6 +295,7 @@ struct Setup final {
         std::string error;
         auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
+        if (setupPresentation) setupPresentation(*loaded);
         this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*loaded));
         auto given = std::make_shared<PC::ClientContent>();
         if (setupLoad) {
@@ -1134,8 +1137,9 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         const float apart = GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet -
                                                       setup.Client().Get<PW::PlayerBody>(own)->feet);
         const auto& cue = setup.presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::HitConfirmed)];
+        REQUIRE(cue);
         const bool near = arena == 0;
-        REQUIRE((near ? apart < cue.maximumDistance : apart > cue.maximumDistance));
+        REQUIRE((near ? apart < cue->maximumDistance : apart > cue->maximumDistance));
         const std::uint64_t before = SoundsSubmitted(*setup.client);
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
@@ -1155,6 +1159,51 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
             CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[pvp-hit-sound-near] the hit on a near target sounds");
         } else {
             CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-hit-sound-far] the hit on a far target is not heard");
+        }
+    }
+}
+
+// A cue the sound settings do not write is not played (sound-required declaration 3): the own shot (at the centre) and
+// the hit on a near target (where it lands) sound nothing, and the Client runs on; the hit marker still shows.
+TEST_CASE("client: a cue the sound settings do not write is not played, and the client runs on") {
+    for (const bool written : {true, false}) {
+        CAPTURE(written);
+        if (!written) {
+            setupPresentation = [](PC::PresentationContent& presentation) {
+                for (const auto cue : {object_fps_pvp::present::SoundCue::LocalShot, object_fps_pvp::present::SoundCue::HitConfirmed})
+                    presentation.sound.cues[static_cast<std::size_t>(cue)].reset();
+            };
+        }
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(60);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+        REQUIRE(own != 0);
+        REQUIRE(rival != 0);
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::PlayerCombat>(own)->lastShotTick = TickOf(match);
+        PW::ShotRecord record;
+        record.tick = TickOf(match);
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = sim::HitPart::Body;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        bool marked = false;
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            marked = marked || HitMarkerColor(setup.Client()).has_value();
+        }
+        CHECK_MESSAGE(marked, "[sound-unwritten-marker] the hit marker shows");
+        if (written) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 2, "[sound-unwritten-written] the shot and the hit sound: "
+                                                                            << SoundsSubmitted(*setup.client) - before);
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[sound-unwritten-silent] neither sounds: "
+                                                                        << SoundsSubmitted(*setup.client) - before);
         }
     }
 }
@@ -1467,8 +1516,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
     }
     {
         // The Client's survival has other rules than the Match's: it cannot play it, and goes back with the reason.
-        auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->rules.common.tables.death.respawnSeconds += 1.0;
+        const auto other = OtherRules();
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
                         "[pvp-team-rules-left] a team rule with other rules is not played");
@@ -1757,6 +1805,73 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup.match), 2) == 0, "the Match took the player off without waiting for the timeout");
     CHECK_MESSAGE(PlayerOf(setup.Client(), 2) == 0, "[pvp-frame-mirror] the Frame World's copy went with the Sim World's player");
     CHECK(BodiesAt(setup.Client(), at) == 0);
+}
+
+// The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
+// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+void CopyPresentationFiles(const ContentFolder& folder) {
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    for (const char* sub : {"audio", "ui", "controls"}) {
+        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
+    }
+    std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
+}
+
+// A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
+// (sound-required declaration section 3); the product content leaves nothing out.
+TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
+    ContentFolder folder;
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    CopyPresentationFiles(folder);
+    std::string text = ContentFolder::ReadText(root / "audio" / "sfx.json");
+    const std::string landing = "\"landing\": {";
+    const auto begin = text.find(landing);
+    REQUIRE(begin != std::string::npos);
+    const auto end = text.find("},", begin);
+    REQUIRE(end != std::string::npos);
+    text.erase(begin, end + 2 - begin);
+    folder.Write("audio/sfx.json", text);
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    CHECK_FALSE(presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::Landing)]);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json does not write the cue landing (it is not played)",
+                  "[sound-abandoned-named] " << presentation->leftOut.front());
+}
+
+// Sound settings that write only their version have no groups: no sound with a group is played, the weapons' event
+// sounds included (the main session's ruling v8-arch-gyo2-sound-groups-absent; the weapons' side is the viewmodel's
+// load, unarmed-punch), and the Client starts with them.
+TEST_CASE("client: sound settings without groups sound none of the weapons' event sounds, and the client starts") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    folder.Write("audio/sfx.json", "{\"version\": 7}");
+    std::string error;
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sound-groups-absent] " << error);
+    CHECK_FALSE(presentation->sound.groups);
+    std::size_t sounded = 0;
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
+    }
+    // The shipped weapons do sound (two of them, the fists aside), so the check above is about the groups.
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : shipped->viewmodels) sounded += viewmodel.shotSound ? 1 : 0;
+    CHECK_MESSAGE(sounded == 2, "[pvp-sound-groups-absent] the shipped weapons' shots sound: " << sounded);
+    // The Client runs with them: the game reaches its first frames and plays without a sound.
+    setupPresentation = [&](PC::PresentationContent& loaded) { loaded = *presentation; };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Loaded();
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    setup.Frames(60);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
 }
 
 // Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
@@ -2599,16 +2714,18 @@ std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, con
     return content;
 }
 
-// TwoExpeditions with coop after survival.
-std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
-
-// base with common rules that do not write a game's result back (the shipped ones do: result is the common rules' until
-// the stage rules decide it, map-is-map declaration 7).
-std::shared_ptr<const PW::GameContent> NoWriteBack(const PW::GameContent& base) {
-    auto content = std::make_shared<PW::GameContent>(base);
-    content->rules.common.tables.result.writeBack = false;
+// The shipped content with every expedition's leg on the field stage (the one that takes the carried items and writes
+// them back): the save's flow at the single player's room, whichever map is chosen.
+std::shared_ptr<const PW::GameContent> AllOnField() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::ExpeditionContent& expedition : content->expeditions) {
+        for (PW::ExpeditionContent::Leg& leg : expedition.legs) leg.stage = Field();
+    }
     return content;
 }
+
+// TwoExpeditions with coop after survival.
+std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
 } // namespace
 
@@ -2811,7 +2928,7 @@ namespace {
 
 TEST_CASE("client: single player: the room, a game without a server, the pause, the evacuation settles the save") {
     TempDirectory directory;
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     const auto noSocket = [&setup] { return !setup.client->Buffer().Find<N::NetService>()->UdpAddress().has_value(); };
     setup.Load();
     // The menu's first button: single player.
@@ -2953,7 +3070,7 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -3006,8 +3123,8 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .carried = EnteringSave().carried};
-    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, NoWriteBack(*ShippedContent()));
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+    Setup setup(1, 4, 0, game, directory.Utf8());
     // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
@@ -3028,34 +3145,33 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
                   "[sv-solo-stash-retried] " << FileText(path));
 }
 
-TEST_CASE("client: single player: rules that do not write back: the carried list stays, the record counts the game and its death") {
+TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .carried = EnteringSave().carried};
-    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, NoWriteBack(*ShippedContent()));
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // 開始: the first map, the training ground
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-train-solo-reads] " << setup.Screen().stage);
+    CHECK_MESSAGE(setup.Screen().carried.empty(), "[pvp-train-solo-reads] the room read nothing: empty-handed");
     PlaySolo(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
-    const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
-    REQUIRE(nailer != 0);
-    solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
-    // Killed once: it respawns with its items (the deaths are counted whatever the rules write back).
+    CHECK_MESSAGE(PW::ItemInSlot(solo, own, 1) == 0, "[pvp-train-solo-reads] nothing in hand");
     PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
     dead.hp = 0;
     dead.life = object_fps_pvp::sim::LifeState::Dead;
     dead.respawnTick = TickOf(solo) + 10;
     solo.Insert(own, dead);
     setup.Frames(16);
-    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
     EvacuateSolo(setup);
-    const auto save = PC::ReadSave(path);
-    REQUIRE(save.has_value());
-    // The list it entered with, less the refused entry (in the stash once: not back in the carried list).
-    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}), "[sv-solo-no-write-back] " << FileText(path));
-    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-no-write-back-stash] " << FileText(path));
-    CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record-no-write-back] " << save->record.games << " " << save->record.deaths);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-solo-writes] the save untouched: " << FileText(path));
 }
 
 TEST_CASE("client: single player: a save that does not read keeps the player in the room, unwritten; a game left midway writes nothing") {
@@ -3067,7 +3183,7 @@ TEST_CASE("client: single player: a save that does not read keeps the player in 
         std::ofstream out(path, std::ios::binary);
         out << broken;
     }
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -4863,7 +4979,11 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                     "the lobby read the record: " << client.Binding("record") << " / " << client.Binding("notice"));
     const std::string before = client.Binding("record");
     REQUIRE(RunUntil(client, loaded, 20));
-    for (int i = 0; i < 5; ++i) Press(client, I::KeyCode::Tab);
+    // The second map (the fifth button): a field, whose game writes the save (the first, the training ground, does not:
+    // safehouse phase 1 declaration, T); then create (the sixth).
+    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
+    Press(client, I::KeyCode::Enter);
+    Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Room; }, 20), client.Binding("status"));
     REQUIRE(RunUntil(client, loaded, 20));
@@ -5268,8 +5388,7 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory);
     const std::uint64_t request = setup->Screen().entry ? setup->Screen().entry->request : 0;
-    REQUIRE_MESSAGE(request != 0, "[sv-entry-request] the game took an entry from the save");
-    CHECK(setup->Screen().entry->items == MultiSave().carried);
+    REQUIRE_MESSAGE(request != 0, "[sv-entry-request] the game made an entry");
     // Before the check passes: no hand-in, so no player at the Match, and the save as it was.
     bool earlyPlayer = false;
     bool earlyEntry = false;
@@ -5283,6 +5402,8 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     CHECK_MESSAGE(!earlyPlayer, "[sv-hand-in-after-check] no player before the content check passed");
     CHECK_MESSAGE(!earlyEntry, "[sv-entry-before-hand-in] no entry before the content check passed");
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }), "[sv-receipt-written]");
+    // What was handed in is the save's carried list, read at the first hand-in (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(save.carried.empty(), "[sv-receipt-written] the carried list is the Match's now");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
@@ -5317,9 +5438,7 @@ TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the 
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     const std::string before = FileText(PC::SavePath(directory.Utf8()));
-    auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-    other->rules.common.tables.death.respawnSeconds += 1.0;
-    auto setup = MultiSetup(directory, 0, other, ShippedContent());
+    auto setup = MultiSetup(directory, 0, OtherRules(), ShippedContent());
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 2000));
     setup->Frames(60);
     CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[sv-mismatch-untouched] the save's bytes as they were");
@@ -5344,11 +5463,107 @@ TEST_CASE("client: multiplayer: the settlement written back: the carried list is
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[sv-outcome-deaths-once] leaving does not add them again");
 }
 
-TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry is kept; rules that do not write back") {
+TEST_CASE("client: multiplayer: a game whose Match plays another stage is built again on it, the entry kept") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The Client starts on the training stage (the first: --connect says none); the Match plays the field.
+    auto setup = MultiSetup(directory);
+    const std::uint64_t request = setup->Screen().entry->request;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().stage == "field"; }, 2000), "[pvp-stage-followed] " << setup->Screen().stage);
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == request, "[pvp-stage-followed] the same request");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[pvp-stage-followed] handed in on the Match's stage");
+}
+
+namespace {
+
+// The pause's way out (its focused button), then the leave's confirmation page.
+void AskLeave(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+}
+
+} // namespace
+
+TEST_CASE("client: training: a multiplayer game on the training stage reads and writes nothing of the save") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
+    setup->Frames(60);
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
+    CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
+    // A death, counted by the Client: nothing of it is written either.
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    // The menu's leave, confirmed: the Match lets the player go (not into a held seat), the save byte for byte as it was.
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[pvp-train-leave-tells-match] seated: the leave is confirmed");
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400));
+    setup->Frames(10);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[pvp-train-leave-tells-match] the Match let the player go");
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->vacant.empty(), "[pvp-train-leave-tells-match] no seat held");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: training: a multiplayer game on the training stage ended by the Match goes back to the lobby, writing nothing") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-train-outcome-leaves]");
+    CHECK_MESSAGE(setup->Screen().status.find("対戦が終わりました") != std::string::npos, "[pvp-train-outcome-leaves] " << setup->Screen().status);
+    setup->Frames(10);
+    // Left by the settlement: its death is not written either (WriteDeathsOnLeave).
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry is kept") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     // The Match plays coop, the Client starts on survival (the first): the game is built again on coop.
-    const auto content = NoWriteBack(*WithCoop(*ShippedContent(), false));
+    const auto content = WithCoop(*ShippedContent(), false);
     const auto coop = content->FindTeamRules("coop");
     REQUIRE(coop.has_value());
     auto setup = MultiSetup(directory, *coop, content, content);
@@ -5356,23 +5571,10 @@ TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry 
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().teamRules == "coop"; }, 2000), "the game built again on coop");
     REQUIRE(setup->Screen().entry.has_value());
     CHECK_MESSAGE(setup->Screen().entry->request == request, "[sv-rebuild-keeps-entry] the same request");
-    CHECK(setup->Screen().entry->items == MultiSave().carried);
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    // The list the first hand-in read from the save (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
     CHECK_MESSAGE(MatchItems(*setup) == 5, "[sv-rebuild-keeps-entry] one set of items at the Match");
-    // What comes out differs from what went in (rounds fired at the Match): written back, the save would take it.
-    K::World& match = GameWorld(*setup->match);
-    const K::EntityId weapon = PW::HeldWeapon(match, PlayerOf(match, 1));
-    REQUIRE(weapon != 0);
-    auto magazine = match.GetMut<PW::Magazine>(weapon);
-    REQUIRE(static_cast<bool>(magazine));
-    magazine->rounds = magazine->rounds == 1 ? 2 : 1;
-    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
-    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
-    const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[sv-outcome-no-write-back] the entered list less the refused entry");
-    const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
-    CHECK_MESSAGE(save.stash == stash, "[sv-outcome-no-write-back] the refused entry once, in the stash");
-    CHECK(!save.entry);
 }
 
 TEST_CASE("client: multiplayer: while the Match is slow the hand-in is sent again; one receipt is written and nothing is made twice") {
@@ -5514,25 +5716,6 @@ K::EntityId ControllerAtMatch(Setup& setup, const K::EntityId player) {
     return 0;
 }
 
-// The pause's way out (its focused button), then the leave's confirmation page.
-void AskLeave(Setup& setup) {
-    setup.Press(I::KeyCode::Escape);
-    setup.Frames(2);
-    for (int i = 0; i < 400; ++i) {
-        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
-        setup.Frames(1);
-    }
-    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
-    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
-    setup.Press(I::KeyCode::Enter);
-    setup.Frames(2);
-    for (int i = 0; i < 400; ++i) {
-        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
-        setup.Frames(1);
-    }
-}
 
 // A save with an entry of a game the player may still be in (the core PvP loadout already handed in when received).
 PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {

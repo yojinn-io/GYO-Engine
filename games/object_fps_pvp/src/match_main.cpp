@@ -4,7 +4,7 @@
 //   gyo_object_fps_pvp                       listens on port 40000, plays the first installed expedition
 //   gyo_object_fps_pvp --port P              listens on port P
 //   gyo_object_fps_pvp --expedition ID       plays the installed expedition whose id is ID (the room's map): its
-//                                            first leg's arena
+//                                            first leg's arena, on the leg's stage
 //   gyo_object_fps_pvp --team-rules ID             the room's team rule: the installed team rule whose id is ID (default:
 //                                            the first in team_rules/team_rules.json)
 //   gyo_object_fps_pvp --ticks N             stops after N fixed steps (the tests)
@@ -15,8 +15,8 @@
 //                                            outside 1 to 8, the machine's hardware threads between 2 and 8)
 //
 // The content's match/match.json (world/Config.hpp) gives the Match's own seconds: how long a connection waits for its
-// hand-in, and its connections' thresholds (net's SessionSettings). A Client is seated once its hand-in is there
-// (save-loadout declaration 6.3). The Match's id (MatchInfo::matchId) is --match-id's, else one drawn at random, logged.
+// hand-in, and its connections' thresholds (net's SessionSettings). On a stage that takes the carried items a Client is
+// seated once its hand-in is there (save-loadout declaration 6.3); on another, at once with nothing. The Match's id (MatchInfo::matchId) is --match-id's, else one drawn at random, logged.
 //
 // Started by the matches service (gateway declaration D5, D6):
 //   --match-id ID --admission-key-stdin      admits only a Client whose admission token this Match's key signed for
@@ -301,7 +301,8 @@ int main(int argc, char** argv) {
         teamRules = *found;
     }
     // The expedition's first leg (the next legs: the safehouse research's second phase).
-    const std::size_t arena = shared->expeditions[expedition].legs.front().arena;
+    const PW::ExpeditionContent::Leg& leg = shared->expeditions[expedition].legs.front();
+    const std::size_t arena = leg.arena;
 
     // The map is read while the World generates: the asset store reads its files on one thread, the walls are built on
     // another (Bevy keeps IoTaskPool and AsyncComputeTaskPool apart: bevy_tasks/src/usages.rs).
@@ -328,9 +329,9 @@ int main(int argc, char** argv) {
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);
     net.session = config->net;
     description.options.Set(net);
-    O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .teamRules = teamRules, .seats = seats, .expectUsers = expectUsers,
+    O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .teamRules = teamRules, .stage = leg.stage, .seats = seats, .expectUsers = expectUsers,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
-                                                .jobs = &compute, .waitForHandIn = true,
+                                                .jobs = &compute,
                                                 .handInTimeoutSeconds = config->handInTimeoutSeconds, .matchId = id});
     if (verbose) {
         world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
@@ -365,8 +366,8 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "no timer to pace the frames: " + GYO::Engine::Base::Describe(waiter.error()));
         return 1;
     }
-    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->rules.teamRules[teamRules].id + ", the first leg of " +
-                                               shared->expeditions[expedition].id + ") on UDP port " + std::to_string(port));
+    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->rules.teamRules[teamRules].id + ", stage " +
+                                               shared->rules.stages[leg.stage].id + ", the first leg of " + shared->expeditions[expedition].id + ") on UDP port " + std::to_string(port));
     const auto started = GYO::Engine::Time::MonotonicClock::now();
     bool mapReady = false;
     // A frame every 4 ms: the time Module runs the fixed steps the real time has made due.

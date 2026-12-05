@@ -80,7 +80,7 @@
 //                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds (if any): the game is over
 //                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
 //                                   one more game, the entry received, in one write (a write that fails leaves)
-//                    WriteOutcome   the settlement (CarriedOut): written by the mode's result.write_back, the deaths
+//                    WriteOutcome   the settlement (CarriedOut): written when the stage took the carried items, the deaths
 //                                   added, the entry cleared, in one write; back to the lobby
 //   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
 //
@@ -247,11 +247,15 @@ struct PresentationContent final {
     present::OverheadSettings overhead;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
     std::vector<ViewmodelDefinition> viewmodels;
+    // What the content leaves out, whose effects are not shown: one line each (the file and what), for the caller to
+    // tell once.
+    std::vector<std::string> leftOut;
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
 // controls/controls.json, and for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel
-// and world, relative to its folder, through the catalog); nullopt with error naming the file.
+// and world, relative to its folder, through the catalog); nullopt with error naming the file. What a file does not
+// write and the game can go without is in leftOut.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at

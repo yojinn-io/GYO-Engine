@@ -1,7 +1,8 @@
 #pragma once
 
-// The game's rules, in three layers (map-is-map declaration section 2): one executable, and the data decides which rule
-// tables a match plays with. What an arena's scene places is the arena's, not the rules' (section 3).
+// The game's rules, in four layers (map-is-map declaration section 2, and its stage rules, section 4): one executable,
+// and the data decides which rule tables a match plays with. What an arena's scene places is the arena's, not the
+// rules' (section 3).
 //
 //   rules/rules.json             version 1: { rules: { kind: file } }   the common rules: the same wherever a match
 //                                is played
@@ -11,15 +12,21 @@
 //                                lobby's default
 //   team_rules/<id>.json         version 1: { id, name, solo, rules: { kind: file } }   what a room chooses (how the
 //                                players stand to each other); solo: the single player's (exactly one is)
+//   stages/stages.json           version 1: the stage files, plain names next to it, in order; the first is the one a
+//                                game plays when it is told no other
+//   stages/<id>.json             version 1: { id, rules: { kind: file } }   what changes from one place to another (a
+//                                training ground, a field): an expedition's leg names its stage (world/Expeditions.hpp)
 //
-// A match plays the common rules, its end's (which end a World is: not chosen) and its team rule's. A rule kind is in
+// A match plays the common rules, its end's (which end a World is: not chosen), its team rule's and its leg's stage's.
+// A rule kind is in
 // one layer only: two layers naming one kind is content that does not load (nothing overrides anything: which layer
 // owns a kind is seen at a glance). Each layer is read on its own and the layers are composed when a World is built
 // (ComposeRules). The kinds the game knows (RuleKinds in Rules.cpp), each a file under the content root, and the ends
 // that require them: movement (sim/MovementRules.hpp, both: the world's gravity and hold_jump; a character's speeds
 // and jump are its own, character.json's movement), damage (sim/DamageRules.hpp, neither; none: a landing
-// never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both), result
-// (sim/ResultRules.hpp, both: whether a game's result is written back into the save) and seat (sim/SeatRules.hpp, the
+// never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both), entry
+// (sim/EntryRules.hpp, both: whether a game takes the player's carried items from the save, and so writes back what the
+// player has when it ends) and seat (sim/SeatRules.hpp, the
 // multiplayer end: how long the Match keeps a seat whose connection ended). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
@@ -27,10 +34,10 @@
 
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/ReachRules.hpp"
-#include "object_fps_pvp/sim/ResultRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
@@ -69,6 +76,18 @@ struct TeamRulesFile final {
 // Reads a team rule file. nullopt with error: as ParseRuleLayer, or an id not of 1 to 64 characters (as an arena's).
 [[nodiscard]] std::optional<TeamRulesFile> ParseTeamRules(std::string_view text, std::string& error);
 
+// What a stage file says.
+struct StageFile final {
+    std::string id;
+    RuleFiles rules;
+};
+
+// Reads stages/stages.json. nullopt with error: not version 1, not a list of plain file names, or empty.
+[[nodiscard]] std::optional<std::vector<std::string>> ParseStageList(std::string_view text, std::string& error);
+
+// Reads a stage file. nullopt with error: as ParseRuleLayer, or an id not of 1 to 64 characters (as an arena's).
+[[nodiscard]] std::optional<StageFile> ParseStage(std::string_view text, std::string& error);
+
 // The rule tables a match plays with: one of each kind (RuleKinds in Rules.cpp). A new kind is a member here and a row
 // in that table, nothing else.
 struct RuleTables final {
@@ -77,7 +96,7 @@ struct RuleTables final {
     sim::DeathRules death;
     sim::InteractionRules interaction;
     sim::GroundItemRules groundItems;
-    sim::ResultRules result;
+    sim::EntryRules entry;
     sim::SeatRules seat;
 };
 
@@ -101,6 +120,12 @@ struct TeamRulesContent final {
     RuleLayer layer;
 };
 
+// One installed stage: its id and its layer.
+struct StageContent final {
+    std::string id;
+    RuleLayer layer;
+};
+
 // The installed rules, each layer read on its own (map-is-map declaration 1.3: the composition is worked out apart).
 struct InstalledRules final {
     RuleLayer common;
@@ -111,28 +136,33 @@ struct InstalledRules final {
     // The single player's team rule (an index into teamRules): the one whose file says solo, the only one the solo end is
     // played with.
     std::size_t solo = 0;
+    // In stages/stages.json's order.
+    std::vector<StageContent> stages;
 };
 
-// The team rule this World plays (WorldOptions::teamRules) and the digest of its rules: put before the first frame, never
-// written after. Not decision data, and not GameRules (LoadArena writes that while the World generates). A Client
-// compares it with the Match's (FollowMatchContent).
+// The team rule and the stage this World plays (WorldOptions::teamRules, stage) and the digest of its rules: put before
+// the first frame, never written after. Not decision data, and not GameRules (LoadArena writes that while the World
+// generates). A Client compares it with the Match's (FollowMatchContent).
 struct ActiveRules final {
     static constexpr bool kInSummary = false;
     std::string teamRulesId;
+    std::string stageId;
     std::uint64_t rulesDigest = 0;
 };
 
-// Reads the installed rules under root (the game's asset directory): the common rules, both ends, team_rules/team_rules.json and
-// the team rule files it lists. Every composition a World can play (each team rule with the multiplayer end, the solo
-// team rule with the solo end) is checked here, so that ComposeRules cannot fail. nullopt with error naming the file
-// and what was wrong: a file that does not read or parse, a rule kind the game does not know, one kind in two layers
-// of a composition (naming both), a composition without a kind its end requires, two team rules of one id, or not
-// exactly one solo team rule.
+// Reads the installed rules under root (the game's asset directory): the common rules, both ends,
+// team_rules/team_rules.json and the team rule files it lists, stages/stages.json and the stage files it lists. Every
+// composition a World can play (each team rule with the multiplayer end, the solo team rule with the solo end, each
+// with every stage) is checked here, so that ComposeRules cannot fail. nullopt with error naming the file and what was
+// wrong: a file that does not read or parse, a rule kind the game does not know, one kind in two layers of a
+// composition (naming both), a composition without a kind its end requires, two team rules or two stages of one id, or
+// not exactly one solo team rule.
 [[nodiscard]] std::optional<InstalledRules> LoadRules(const std::string& root, std::string& error);
 
-// The rule tables of the common rules, the end's and the team rule's (an index into rules.teamRules): each kind from the
-// one layer that names it. At the solo end, the team rule is the solo one (rules.solo); another is the program's error.
-[[nodiscard]] RuleTables ComposeRules(const InstalledRules& rules, PlayEnd end, std::size_t teamRules);
+// The rule tables of the common rules, the end's, the team rule's (an index into rules.teamRules) and the stage's (an
+// index into rules.stages): each kind from the one layer that names it. At the solo end, the team rule is the solo one
+// (rules.solo); another is the program's error.
+[[nodiscard]] RuleTables ComposeRules(const InstalledRules& rules, PlayEnd end, std::size_t teamRules, std::size_t stage);
 
 // The rules digest (MatchInfo::rulesDigest): each kind's values through the Kernel's Hasher, never the files' bytes (a
 // line ending, a space or the order of an object's members does not change it), in RuleKinds' order; then the weapons

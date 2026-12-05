@@ -20,8 +20,9 @@
 //   cascades, takes the frame's shadow array from render_world's RenderTargetCache (render's ShadowMaps) and puts one
 //   depth-only pass per cascade in the camera's Prepass (C declaration 2.3 point 5).
 // - Queue3dPasses, in MeshRenderOptions::schedule / stage (Main / Update): puts each extracted 3D camera's Queue3d
-//   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass);
-//   camera_render composes them.
+//   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass), the
+//   draws other Modules made for the camera (render's Queued3dDraws, written before it; effect_render's) sorted among
+//   its own, and empties Queued3dDraws; camera_render composes them.
 //
 // The source World needs transform, camera, world_render and world_asset (else R-E4).
 
@@ -40,7 +41,7 @@
 
 namespace GYO::Engine::MeshRender {
 
-// The System that queues the 3D passes, as an order target: a System that puts a pass before the pipelines' runs
+// The System that queues the 3D passes, as an order target: a Module that writes Queued3dDraws mounts its System
 // before it.
 struct Queue3dPassesSystem final {
     static constexpr std::string_view kName = "Queue3dPasses";

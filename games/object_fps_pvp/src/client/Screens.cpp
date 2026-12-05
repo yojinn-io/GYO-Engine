@@ -325,17 +325,12 @@ ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string
         }
     }
     if (change.screen != Screen::MultiGame || change.entry) return change;
-    auto save = ReadSave(SavePath(dataDirectory));
-    if (!save) {
-        std::string status = "対戦に入れません: " + SaveText(save.error());
-        if (from == Screen::Room && change.room != 0) return ScreenChange{.screen = Screen::Room, .status = std::move(status), .room = change.room};
-        if (from == Screen::Room || from == Screen::Lobby) return ScreenChange{.screen = Screen::Lobby, .status = std::move(status)};
-        return ScreenChange{.screen = Screen::Menu, .status = std::move(status)};
-    }
+    // A new entry: its request now; what it carries is read from the save at the first hand-in (HandIn), and only on a
+    // stage that takes the carried items.
     std::random_device device;
     std::uint64_t request = 0;
     while (request == 0) request = std::uint64_t{device()} << 32 | device();
-    change.entry = EntryCarried{request, std::move(save->carried), false};
+    change.entry = EntryCarried{request, {}, false};
     return change;
 }
 

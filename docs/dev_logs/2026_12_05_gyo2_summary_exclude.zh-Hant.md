@@ -104,6 +104,27 @@ J-32 的 World 沒有排除的型別：把新程式的版本號暫時改回 4，
 - `01a540ce3`（審查對應後）：run 47457176483，linux-x64、windows-x64、macos-arm64 全綠。
 - C1 的最後一版 `7810f8de6`：run 47435142117 全綠。
 
+## merge gyo2（主會話 2026-12-05 要求：#418、#435、#431 合進 gyo2 後 #439 標 CONFLICTING）
+
+fetch 後 merge `origin/gyo2`（`8ed5bf9c9`），一般推送，不 rebase。
+
+- 衝突四檔：
+  - `MeshRenderModule.hpp`：gyo2 改了 `kQueue3dPasses` 的註解，本批把它換成標籤 `Queue3dPassesSystem`。留標籤，用 gyo2 的新註解。
+  - `Pipeline3d.hpp`：gyo2 加了三個空的 `HashValue`（`Extracted3dItems`、`RenderModelMeshes`、`Queued3dDraws`）。拿掉；前兩個本批已宣告，`Queued3dDraws`（gyo2 新加的型別）補宣告。
+  - `Rules.cpp`：留 gyo2 新加的 `ParseStageList`、`ParseStage`，拿掉空的 `HashValue(ActiveRules)`（本批已宣告）。
+  - object_fps_pvp 的 `mutations.json`：兩邊都在尾端追加。兩邊都留（本批的在前），id 不重複，格式不變。
+- 沒有衝突、但要跟著本批改的（gyo2 新加的 effect_render，#418）：
+  - 4 個空的 `HashValue` 換成宣告：`ExtractedEmitters`、`ParticleStore`（渲染 World 的 Resource）、`EffectRenderStatusLink`（指向程式的緩衝）、`ParticleEmitter`（作者的值）。
+  - 排序目標改成標籤：`MeshRender::Queue3dPassesSystem{}`，與模組自己的 `SimulateParticlesSystem`、`QueueEffectsSystem`（只在模組內排序，放 `.cpp` 的匿名 namespace，同 C1 的作法）。
+  - 兩個標頭不再用 `Hash.hpp`，拿掉 include。
+- 改判定：`EffectsTests`「render: a particle emitter's defaults are Godot's CPUParticles3D's, +Y up; its value hashes nothing」改名為「… it is not in the World summary」。
+  - 原本斷言兩個不同的值雜湊都是空的；現在 `ParticleEmitter` 宣告不進摘要、沒有雜湊函式，改成 `static_assert(ExcludedFromSummary && !Hashable)`。
+  - 守的性質（作者的值不影響摘要與權威的 digest）由 DI-KS 27 的 `[ks-sx-registered-no-trace]`、`[ks-sx-values-no-trace]` 守。
+  - 沒有突變指向這個案例。
+- 合併後掃過全樹：空的 `HashValue` 只剩三個標記與 Kernel 測試的 `Mark`；所有 catalog 的 `find` 在 origin/gyo2 或本批出現一次的，現在都正好一次。
+- 本機：完整建置、0 個警告；`ctest -L 'cpu|shader' -LE network` 293／293（gyo2 多一個）。
+- 突變 5／5 killed：衝突檔與手改檔的改動行前後 3 行內沒有突變；跑了本批放進衝突 catalog 的 `pvp-held-view-in-summary`、`pvp-orders-unresolved`，與 effect_render 改過的檔裡的 `ef-own-time`、`ef-author-vertex-replaced`、`ef-alpha-unsorted`。
+
 ## 後續（不在本批）
 
 - object_connect 的遊戲 World 有 6 個 Resource 沒有雜湊函式也沒宣告（`Catalog`、`Playfield`、`FrameInput`、`MenuSelection`、`Session`、`RunResults`），那個 World 的 `Summary` 回 `HashMissing`（base 就是這樣）：照 (d) 由 object_connect 的作者決定寫雜湊還是宣告，之後加 `[oc-summary-ok]`。

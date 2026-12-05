@@ -42,3 +42,47 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 修正後：CTest `-R object_fps_pvp`（含 network）18/18；`world: expeditions*` 6 案、`client: expeditions*` 3 案全過。
 - 突變重跑：`pvp-exp-*` 21 個＋既有 12 個（多了 `pvp-arena-not-again`：它的 find 隨 `ScreenChange::arena` 改名而變）**33/33 killed**。`pvp-exp-mode-skipped` 變異後是單人房／大廳索引空清單而崩潰（SIGSEGV），expect 也收「test case CRASHED」。
 - L1：`d321de24d`（workflow_dispatch，run 46932316427）`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success（審查修正前 `d3c28b408` 那一次已取消、不算）。
+
+## T 訓練圖不碰存檔（`v8-product-training-no-save`）
+
+分支 `claude/gyo2-safehouse-phase1-t`（PR #431，從 E1 合併後的 `gyo2` 開）。宣告第 2 節。
+
+### 前提的變化
+
+- 開工後 #422 Q2 B 合併：「換一個地方就不同」的規則由遠征段帶（場地規則層）。T 照它把段改成 `{arena, stage}`，訓練圖＝`training` 場地。
+- 實作中發現三點交使用者：Q-T1（Client 怎麼知道場地）、Q-T2（`result` 與 `entry` 分不分）、Q-T3（多人何時讀「身上」）。2026-12-04 使用者在主會話：「Q-T1、Q-T2、Q-T3 都選 A」（HANDOFF `v8-arch-gyo2-safehouse-t-q1-q3`），寫進宣告第 2.3 節。
+- #413 修訂 3 Q3′ 要把死亡放進場地規則：T 先定形狀（`death` 種類從共通層移到場地層，格式不變），#413 之後在 `DeathRules` 加成員、訓練場地指自己的檔。
+
+### 做了什麼
+
+- **場地規則層**（`world/Rules.hpp/.cpp`）：`stages/stages.json`＋`stages/<id>.json` `{version, id, rules}`；`InstalledRules::stages`；`ComposeRules(rules, end, teamRules, stage)`；讀檔時對每一種組合（隊伍規則×場地×端）檢查一個種類只在一層、必填都有。隊伍規則與場地共用 `ReadId`。digest tag `rules/9`。
+- **種類**：新增 `entry{carried}`（`sim/EntryRules`，兩端必填）；`death` 移到場地；`result` 種類、`sim/ResultRules`、`rules/result_*.json` 刪除（Q-T2）。
+- **遠征**：版本 3，段 `{arena, stage}`；`ResolveExpedition` 檢查場地已安裝。`pvp_training_v1` 的段是 `training`，其他五個是 `field`。
+- **Match**：`WorldOptions::waitForHandIn` 拿掉，改由這一段的 `entry.carried` 決定是否等上繳；`--expedition` 的第一段帶場地，啟動 log 多寫場地。`MatchInfo::stageId`（Codec 9）、`ActiveRules::stageId`、`MismatchKind::Stage`（Q-T1）。
+- **Client**：`ScreenChange::stage`、`ClientOptions::stage`、`ExpeditionChoice::{stage, soloTakesCarried}`、`GameOrigin::takesCarried`（取代 `writeBack`）。不收的場地：單人房不讀存檔、撤離不寫、不上繳、離開不寫死亡數與結果。多人的「身上」在第一次上繳時讀（Q-T3；`EnterGame` 只產生 `request`）。場地不同時照 Match 的場地重建，`entry` 留著。`SettleSoloGame`／`SettleMultiGame` 的寫回參數與還原分支拿掉。
+- **文件**：遊戲流程宣告修訂 13；安全屋宣告第 2.3～2.7 節。
+
+### 和宣告不同的地方（實作時的判斷）
+
+- 第一次跑相關突變時有 5 個舊突變（`sv-result-not-in-digest`、`sv-result-rules-not-given`、`sv-settle-no-write-back-restores-refused`、`sv-settle-no-write-back-no-record`、`sv-solo-record-only-written-back`）survived 或 build_failed：它們守的是 Q-T2 拿掉的路，實作時漏刪。刪除，記進宣告第 2.7 節（共 16 個）。
+- `pvp-train-client-hands-in` 第一次是 wrong_failure：Client 在訓練圖上繳時，Match 不收也不記待收，原有的判定（Match 的待收清單空、Match 上的物品 0）看不到；失敗出在後面的「離開畫面」。加一條直接觀測「Client 沒讀身上的清單」（`EntryCarried::items` 空，`[pvp-train-client-no-hand-in]`）後 killed。
+
+### 驗證（Mac Intel，`test` preset）
+
+- 相關突變（D184：新的 15 個＋find 在改動範圍或殺它的測試被改的既有突變）：第一次 104 個，98 killed、5 個是該刪的舊突變（上一節）、1 個 wrong_failure；處理後該突變單獨重跑 killed。
+- CTest `-R object_fps_pvp`（含 network）：19/19 通過（cpu 11、go 2、gpu 2、network 4）。
+- 新案例：world `world: stages*` 3 案、`world: entry*` 3 案、`world: training*` 1 案、`world: expeditions*` 改寫；client `client: training*` 2 案、場地重建 1 案，全過。
+- 合併 `origin/gyo2`（`2bb004770`，帶進 #415、#416、#427 等）後：建置無警告；CTest `-R object_fps_pvp` 19/19；gyo2 新加、落在 T 也改過的 `PvpWorld.cpp` 的 9 個突變（空擊、撿取）9/9 killed。
+- L1：`44ed3cea2`（run 47367767141）linux-x64、windows-x64 success；macos-arm64 是 runner 一直排不到而取消（GitHub 容量不足），不算。審查修正後重新 dispatch。
+
+### 純粹 Code Review 之後
+
+- Fable／high（只給 git 範圍 `2bb004770..44ed3cea2`），12 條；處理表在宣告第 2.8 節。
+- 採用：1a（訓練圖多人入座後離開要通知 Match：改走離開頁、不寫存檔、送 `LeaveMatch`）、1b（不收的場地上 Match 結束玩家時 Client 回大廳）、10（不收的場地 Match 不收也不回上繳，刪掉 #404 的「不等上繳時把上繳當 entry」分支）、9（`OtherRules()`）、11（designated initializer）、5 的一部分（拿掉沒人設的 `ClientOptions::stage`；digest 測試改用 `FindStage`）。
+- 第 2 條先試審查的第一案（World 在不收的場地忽略 `WorldOptions::carried`、預設場地改成 field）：world 31 案、client 42 案失敗，因為這些測試的通用夾具是「Match 立刻入座、清單由程式給」，任何出貨場地都給不出。撤回，改採第二案：規則的意思收窄成「這個場地從存檔拿身上的東西」，程式給的清單不歸它管；說明改寫，訓練圖的 world 測試改成照 Match 程式不給清單。
+- 修正中的突變：相關 35 個第一次 33 killed。`pvp-train-leave-writes`（離開時寫死亡數）與新的 `pvp-train-leave-writes-save` 存活：訓練圖測試在 Client 開始遊玩前就殺死玩家，Client 沒記到死亡、寫進去的是 0，存檔位元組不變。改成等 `playing` 之後才殺（和既有測試同一寫法），結算那案也死一次；並拿掉訓練圖結算分支多設的 `settled`（`request.next` 已經擋住重複；`settled` 讓 `WriteDeathsOnLeave` 跳過、遮住「不收的場地不寫」的判斷）。處理後全殺。
+- 修正後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；`client: training*` 3 案、`world: training*` 1 案全過。
+- L1 `bfbda0a3e`（run 47389517003）：windows-x64、macos-arm64 success；linux-x64 在警告比較失敗：GCC 對 `ExpeditionChoice` 的 designated initializer 省略的成員報 `-Wmissing-field-initializers`（clang 不報）。照 `ScreenChange` 的寫法給成員加 `{}`。
+- L1 `52ab1b858`（run 47399191137）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。T 完成，等使用者在主會話說「合併」。
+- 跟上 gyo2（#418、#435 合併後）：一般 merge `origin/gyo2`（`dda0bc18e`）。衝突只有 `games/object_fps_pvp/docs/mutations.json`，照 id 三方合併：這條線刪 16、加 19、改 15，gyo2 加 72、改 21，沒有同一 id 兩邊都改或一邊刪一邊改；合併後 774 個，每個 `find` 在原始碼都唯一命中。
+- 合併後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；相關突變 89 個（這條線新增或改過的 34 個，加上 gyo2 新增或改過、`file` 落在兩邊都改過的原始檔的 55 個）全殺；L1 `dda0bc18e`（run 47424619134）三個 job 都是 success。

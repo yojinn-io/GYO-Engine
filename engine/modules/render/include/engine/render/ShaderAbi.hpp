@@ -94,16 +94,28 @@ inline constexpr std::uint32_t kMesh3DColorOffset = offsetof(Instance3D, color);
 inline constexpr std::uint32_t kMesh3DFlagsOffset = offsetof(Instance3D, flags);
 static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DInstanceStride == 72);
 
-// Vertex uniform slot 0: the pass's clipFromWorld, Matrix4's 16 floats in order (the HLSL side declares row_major
-// float4x4 and computes mul(mul(float4(p, 1), world), clipFromWorld), engine/core/math's Matrix4.hpp).
+// Vertex uniform slot 0: the pass's view (MeshGeometry), each Matrix4's 16 floats in order (the HLSL side declares
+// row_major float4x4 and computes mul(mul(float4(p, 1), world), clipFromWorld), engine/core/math's Matrix4.hpp): world
+// to clip space, view to world space (the camera's axes and position, a billboard's; Bevy's
+// ViewUniform::world_from_view, bevy_render/src/view/mod.rs:712) and the position distances to it choose a level of
+// detail by (xyz; w 0; Bevy's lod_view_world_position, :763). E declaration E.3.3 point 5; a shader that declares the
+// first member alone reads the same first 64 bytes.
 inline constexpr std::uint32_t kMesh3DViewUniformSlot = 0;
 struct Mesh3DViewUniform final {
-    float values[16];
+    float clipFromWorld[16];
+    float worldFromView[16];
+    float lodPosition[4];
 };
-static_assert(sizeof(Mesh3DViewUniform) == 64);
-[[nodiscard]] inline Mesh3DViewUniform ToUniform(const Math::Matrix4& clipFromWorld) noexcept {
+static_assert(sizeof(Mesh3DViewUniform) == 144);
+[[nodiscard]] inline Mesh3DViewUniform ToUniform(const MeshGeometry& view) noexcept {
     Mesh3DViewUniform u{};
-    for (std::size_t i = 0; i < 16; ++i) u.values[i] = clipFromWorld.values[i];
+    for (std::size_t i = 0; i < 16; ++i) {
+        u.clipFromWorld[i] = view.clipFromWorld.values[i];
+        u.worldFromView[i] = view.worldFromView.values[i];
+    }
+    u.lodPosition[0] = view.lodPosition.x;
+    u.lodPosition[1] = view.lodPosition.y;
+    u.lodPosition[2] = view.lodPosition.z;
     return u;
 }
 
@@ -221,6 +233,46 @@ inline constexpr std::uint32_t kMaxCascadesPerLight = GYO_MAX_CASCADES_PER_LIGHT
     }
     return nullptr;
 }
+
+// ---- A material's vertex stage (E declaration E.3.3 point 5; RD-4, RD-16): its own in place of mesh3d.vert, when its
+// shader has a Vertex variant (or its Material3d::vertexShader). It takes Mesh3DVertex and gives the whole
+// Mesh3DVarying, so any vertex stage goes with any fragment stage. It reads the view at vertex uniform slot
+// kMesh3DViewUniformSlot; the material's parameters, when it declares them, at vertex uniform slot
+// kMaterialVertexParametersSlot (b1, space1: the same bytes as the fragment stage's, Mesh3D.hlsli's
+// GYO_MATERIAL_PARAMETERS_REGISTER); the pass's visibility ranges, when it declares them, at vertex storage buffer slot
+// kMeshVisibilityRangesSlot (t0, space0: MeshGeometry::visibilityRanges, a fallback of one zero range when the pass has
+// none; F2 fills them). It samples no texture (RC-E0-1).
+inline constexpr std::uint32_t kMaterialVertexParametersSlot = 1;
+inline constexpr std::uint32_t kMeshVisibilityRangesSlot = 0;
+// Why a vertex shader declaring these counts does not fit a material of this many parameter bytes; nullptr when it
+// fits. The one rule a game shader's vertex variant is checked by when it loads (ShaderLoader) and a backend checks each
+// draw by, as MaterialMisfit.
+[[nodiscard]] constexpr const char* MaterialVertexMisfit(const ShaderResourceCounts& shader, const std::size_t parameterBytes) noexcept {
+    if (shader.samplers != 0 || shader.storageTextures != 0 || shader.viewTextures != 0) {
+        return "the vertex shader samples textures or declares storage textures (a material's vertex stage reads none)";
+    }
+    if (shader.storageBuffers > 1) return "the vertex shader declares storage buffers other than the visibility ranges";
+    if (shader.uniformBuffers != 1 && !(shader.uniformBuffers == 2 && parameterBytes != 0)) {
+        return "the vertex shader declares uniforms other than the view's and the parameters' (when the material has some)";
+    }
+    return nullptr;
+}
+
+// ---- The particles' vertex stages (render-effects declaration E.4.2 point 4, Q-E1-1 B): built-in material vertex stages
+// that effect_render gives a particle emitter's material without one of its own. Each reads an instance (Instance3D) as
+// effect_render's ParticleInstance writes it, the same for every camera, turns it to the pass's camera by the view's
+// worldFromView, then hands it to the Engine's (Mesh3D.hlsli's Mesh3DVaryingOf): any material's fragment stage goes with
+// them. No parameters, no visibility ranges.
+// - particle_billboard.vert (ParticleFacing::Camera; Godot's BILLBOARD_PARTICLES, scene/resources/material.cpp:1292-1301):
+//   the instance world's fourth column is the particle's position; its 3x3 (its angle's turn round z times its size) is
+//   given in the camera's axes (x right, y up, z forward: worldFromView's rows 0 to 2, each of unit length).
+// - particle_velocity.vert (ParticleFacing::Velocity; Godot's PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY with a billboard): the
+//   fourth column as above; the second column is the quad's y axis (along the velocity, its length); the first column's
+//   length is its width. x = normalize(cross(camera position - position, y)) x width, z = normalize(cross(x, y)) x
+//   width (the Camera facing's axes when the velocity is across the line of sight); a velocity of zero or along the line
+//   of sight: the Camera facing at the width.
+inline constexpr std::string_view kParticleBillboardVertexSource = "particle_billboard.vert.hlsl";
+inline constexpr std::string_view kParticleVelocityVertexSource = "particle_velocity.vert.hlsl";
 
 // float4 lanes, as the HLSL structs (StructuredBuffer elements: 16-byte lanes on every backend). A matrix is its four
 // columns (Matrix4's storage order, four float4s): the HLSL side multiplies by them as columns, so no backend's
@@ -379,9 +431,11 @@ inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
 }
 
 // ---- A game's shader (render-pipeline declaration 18; ShaderData.hpp has its file's layout). One source compiled once
-// for each variant: the linear one with kLinearVariantDefine defined as 1. Its parameters are the one cbuffer at b0,
-// space3 other than the Engine's linear colour uniform (LinearColour.hlsli's cbuffer kLinearColourBlock).
-inline constexpr std::string_view kLinearVariantDefine = "GYO_TARGET_LINEAR";
+// for each variant, with the defines of its key (ShaderVariantDefines.h's table, the one list the shader tool compiles
+// them by: GYO_TARGET_LINEAR defined as 1 in a linear one, GYO_STAGE_VERTEX in a vertex one); a fragment variant's entry
+// point is "main", a vertex variant's kVertexEntryPoint. Its parameters are the one cbuffer at b0, space3 (b1, space1 in
+// its vertex stage) other than the Engine's linear colour uniform (LinearColour.hlsli's cbuffer kLinearColourBlock).
+inline constexpr std::string_view kVertexEntryPoint = "VertexMain";
 inline constexpr std::string_view kLinearColourBlock = "LinearColour";
 
 // ---- The 2D and 3D passes on a linear target (ColourSpace::Linear, RenderTextures.hpp; render-pipeline declaration
