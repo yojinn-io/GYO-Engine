@@ -108,6 +108,17 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - `gyo_os_tests`、`os.wake_fallback`：放寬逾時重跑仍在 60 秒停下（測試本身設的上限），兩次都停在「OS wake signal loses no signal sent while the waiter checks its flag」。這是 gyo2 已記錄的 Mac 上的 os 測試會停住（`aca198710`、`0ee28a9ec`），很吃負載：合併前（12-04）load 80 時這一案 11 秒過。本批沒碰 os，交 L1 判斷。
 - L1（[run 47504740930](https://github.com/yojinn-io/GYO-Engine/actions/runs/47504740930)，merge `881256c52`）：**三平台綠、CI gate 綠**（第 1 次嘗試）。
 
+### 再合併 gyo2（`d42c9b0ef`，2026-12-05，主會話通知 #434 又衝突）
+
+- merge `867bfac4c`。衝突只有 `sdl_mutations.json` 的 description 一行：本批 `tools-dialog-*` 與 gyo2 `sdlg-ml-*`（client flicker）的說明都留；突變 23 個、id 不重複。兩邊都改過的檔只有這一個，沒有設計判斷。
+- 本機（Intel macOS）：建置通過；不含 `gpu` 的測試只有 `gyo_os_tests`、`os.wake_fallback` 逾時（load average 118）。wake signal 的 9 個案例單獨跑全過（load 74），同上一次合併的說明。
+
+### Windows 實機用的程式（T0 完成條件的例外）
+
+- T0 不登記工具，原本沒有能在實機上打字的程式。照 `examples/window_mode` 的形（範例＋`--frames N` 的 ctest，label `gpu`＋實機腳本）加 `examples/imgui_text_input`：一個工具形的 Product（文件 World＋`world_imgui`＋`sdl_window`，渲染 World＋`imgui_render`＋`sdl_gpu`），兩個單行文字框（第二個在下面，看候選窗跟不跟）與一個多行文字框；第一格在開始時就有游標。組字、確定的文字與 `TextInputRequest` 的變化都寫進 log，附碼點（U+XXXX，主控台的字碼頁不同也看得出到了什麼）。
+- `acceptance_windows.ps1`：沒有 `cl.exe` 時用 vswhere 找 vcvars64 帶進環境；`ci-windows` preset 只建這個 target；先自動（`--frames 120`）再互動；log 與 `machine-*.txt`（commit、輸入法清單、DPI）放 `build\evidence\gyo2-tools-imgui-ime\`。**這支腳本沒有在 Windows 上跑過**（這台是 Mac）。
+- 這台 Mac 跑過自動那輪（Metal，主 checkout `build/evidence/gyo2-tools-imgui-ime/macos-auto.log`）：exit 0、120 幀畫出；第 4 幀 `text input on, area (35, 157) size (1, 18)`（第一格的游標，邏輯像素）。
+
 ### 突變（D184，審查修正後）
 
 - 改過的程式與測試的突變全部重跑：`imgui_mutations.json` 原有的 22 個（10 個照新的程式改了 find）＋新增 10 個（時間、數字鍵盤、跨型別的順序、`WindowFocused`、IN-4、游標「變了才寫」、`None` 藏游標、組字的位置、只送改動的區域、同 order 取大的）：**32/32 killed**。對話框 `tools-dialog-*` 3 個＋新增 `tools-dialog-filter-unjoined`：**4/4 killed**。證據：主 checkout 的 `build/evidence/gyo2-tools-imgui/review-fix/`。第一次跑對話框時 `--only` 用逗號串起來，比對不到，結果 0/0；照執行器的寫法（空白分隔）重跑。
@@ -121,5 +132,5 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 ## 還沒做
 
-- Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排）。
+- Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排；程式與腳本在 `examples/imgui_text_input/`）。
 - 清 `GyoComponents`（停止條件，交主會話）。
