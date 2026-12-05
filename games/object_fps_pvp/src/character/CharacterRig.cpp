@@ -1,6 +1,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 
 #include "data/JsonFields.hpp"
+#include "sim/EquipmentSlotsJson.hpp"
 
 #include "engine/asset/LoadContext.hpp"
 #include "engine/base/Assert.hpp"
@@ -233,26 +234,6 @@ void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
     }
 }
 
-// character.json's equipment_slots: { name, kind } each, the names distinct.
-std::vector<sim::EquipmentSlot> ReadEquipmentSlots(const Json::Value& value) {
-    const auto array = value.AsArray();
-    if (!array) throw std::runtime_error("character.json: equipment_slots is not an array");
-    std::vector<sim::EquipmentSlot> slots;
-    for (const auto item : array.value()) {
-        const auto slot = data::AsObject(item, "character.json: an equipment slot");
-        sim::EquipmentSlot read{data::String(data::Member(slot, "name"), "an equipment slot's name"),
-                                data::String(data::Member(slot, "kind"), "an equipment slot's kind")};
-        for (const std::string* text : {&read.name, &read.kind}) {
-            if (text->empty() || text->size() > sim::kMaxSlotBytes) throw std::runtime_error("character.json: an equipment slot's name or kind is not 1 to 32 bytes");
-        }
-        for (const sim::EquipmentSlot& other : slots) {
-            if (other.name == read.name) throw std::runtime_error("character.json: two equipment slots are named '" + read.name + "'");
-        }
-        slots.push_back(std::move(read));
-    }
-    return slots;
-}
-
 // A whole number from least to 2^32 - 1 (of milli-points: written in points, times scale).
 std::uint32_t WholeOf(const Json::Value& value, const double scale, const double least, const std::string_view what) {
     const double number = data::Number(value, what) * scale;
@@ -294,7 +275,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         auto movementAbility = sim::ParseMovementAbility(characterText, error);
         if (!movementAbility) throw std::runtime_error("character.json: " + error);
         rig.movementAbility = *movementAbility;
-        rig.equipmentSlots = ReadEquipmentSlots(data::Member(character, "equipment_slots"));
+        rig.equipmentSlots = sim::ReadEquipmentSlots(data::Member(character, "equipment_slots"), "character.json: equipment_slots");
         rig.stats = ReadHealth(data::AsObject(data::Member(character, "health"), "character.json: health"));
         rig.defaultWeapon = data::ContentPath(data::Member(character, "default_weapon"), "character.json: default_weapon");
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");

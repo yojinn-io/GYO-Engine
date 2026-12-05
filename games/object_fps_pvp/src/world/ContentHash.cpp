@@ -75,6 +75,8 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.stack.value_or(0));
     HashValue(h, static_cast<std::uint8_t>(v.ammoCaliber.has_value() ? 1 : 0));
     HashValue(h, v.ammoCaliber.value_or(std::string()));
+    HashValue(h, static_cast<std::uint64_t>(v.container.size()));
+    for (const EquipmentSlot& slot : v.container) HashValue(h, slot);
     // Its box on the ground (who reaches it); the colour is the picture's.
     for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
 }

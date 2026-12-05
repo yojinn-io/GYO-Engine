@@ -168,6 +168,7 @@
     {"id": "object_fps_pvp.model.animation.fists.viewmodel.punch_right", "type": "model", "path": "weapons/fists/viewmodel/animations/Punch_Attack_Right.fbx", "settings": {"meshes": false, "textures": false}},
     {"id": "object_fps_pvp.item.patchwood_ak", "type": "text", "path": "items/patchwood_ak/item.json"},
     {"id": "object_fps_pvp.item.rifle_ammo", "type": "text", "path": "items/rifle_ammo/item.json"},
+    {"id": "object_fps_pvp.item.pack_basic", "type": "text", "path": "items/pack_basic/item.json"},
     {"id": "object_fps_pvp.weapon.patchwood_ak", "type": "text", "path": "weapons/patchwood_ak/viewmodel/patchwood_ak_viewmodel.json"},
     {"id": "object_fps_pvp.animset.patchwood_ak.viewmodel", "type": "text", "path": "weapons/patchwood_ak/viewmodel/viewmodel.animset.json"},
     {"id": "object_fps_pvp.anim_events.patchwood_ak.viewmodel", "type": "text", "path": "weapons/patchwood_ak/viewmodel/viewmodel.anim_events.json"},
