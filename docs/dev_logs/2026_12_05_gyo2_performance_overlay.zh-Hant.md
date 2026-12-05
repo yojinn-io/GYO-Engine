@@ -30,7 +30,7 @@ Owner：「任務卡」效能 HUD Module（架構師開的卡）。分支 `claud
 
 ## 檢驗（macOS x64，本機）
 
-- `ctest -L "cpu|gpu"`：310/310 通過（cpu 293、gpu 17；merge `gyo2` 之前）。
+- `ctest -L "cpu|gpu"`：310/310 通過（cpu 293、gpu 17）；merge `gyo2`（#441、#442 之後的 `b7a101e21`）之後再跑一次，310/310 通過。
 - 新測試：`performance_overlay.module` 9 案 126 斷言；Object_PvP 的設定頁 3 案與暫停畫面的開關 1 案（`[pvp-settings-overlay…]`、`[pvp-pause-overlay…]`）；`sdl_gpu.frames` 的 `[gp-frames-device]`（這台 Mac：`metal`、`AMD Radeon Pro 5500M`）。
 - 第一次跑設定頁的測試：換畫面之後立刻檢查 `PerformanceOverlayConfig` 失敗。新的 World 的 `Prepare` 用選項的起始值，`FollowPerformanceOverlay` 在第一幀的 `PreUpdate` 才同步（HUD 的根在 `Update` 才產生，畫面上不會閃一幀）。測試改成跑一幀再檢查。
 - 突變（D184：這一批的，全是新的）：`performance_overlay_mutations.json` 15/15 killed。第一次 11/15：
