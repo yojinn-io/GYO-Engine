@@ -20,9 +20,9 @@
 #include <variant>
 #include <vector>
 
+#include "engine/asset/Handle.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
-#include "engine/asset/Handle.hpp"
 #include "engine/math/scalar/Constants.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"

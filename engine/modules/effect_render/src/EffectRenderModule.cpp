@@ -89,8 +89,8 @@ struct MaterialTables final {
 
 // An effect's material as this frame draws it; one without a vertex stage of its own takes vertexShader (the Engine's
 // for the effect).
-ExtractedEffectMaterial ExtractEffectMaterial(const Render::EffectMaterial3d* given, const WorldAsset::AssetView* view, const std::string_view vertexShader,
-                                     const MaterialTables& tables) {
+ExtractedEffectMaterial ExtractEffectMaterial(const Render::EffectMaterial3d* given, const WorldAsset::AssetView* view,
+                                              const std::string_view vertexShader, const MaterialTables& tables) {
     ExtractedEffectMaterial out;
     bool fromContent = false;
     const std::optional<Render::Material3d> material = SourceMaterial(given, view, fromContent);

@@ -722,13 +722,17 @@ TEST_CASE("effect_render: an effect is drawn in its EffectMaterial3d, a mesh on 
     game.Insert(3, mesh);
     game.Insert(3, R::MeshMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Opaque)), {}});
     game.Insert(3, both);
-    game.Insert(3, Burst(3));
+    R::ParticleEmitter added = Burst(3);
+    added.color = added.colorEnd = {70, 80, 90, 255};
+    game.Insert(3, added);
     game.Insert(3, R::EffectMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add)), {}});
     Place(game, 3, {});
     // Entity 4 has a MeshMaterial3d and no EffectMaterial3d: its effects take the built-in unlit one.
     const R::Trail meshOnly = QuarterTrail({40, 50, 60, 255});
     game.Insert(4, meshOnly);
-    game.Insert(4, Burst(2));
+    R::ParticleEmitter plain = Burst(2);
+    plain.color = plain.colorEnd = {100, 110, 120, 255};
+    game.Insert(4, plain);
     game.Insert(4, R::MeshMaterial3d{Held(R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Add)), {}});
     Place(game, 4, {0.0F, 2.0F, 0.0F});
     Frames(*p);
@@ -749,12 +753,13 @@ TEST_CASE("effect_render: an effect is drawn in its EffectMaterial3d, a mesh on 
     const std::vector<R::Draw3D> plainTrail = TrailDraws(0, meshOnly.color);
     REQUIRE(plainTrail.size() == 1);
     CHECK_MESSAGE(plainTrail[0].blend == R::BlendMode::Alpha, "[er-mesh-material-not-effects] a MeshMaterial3d is not an effect's material");
-    // The trails' bands have six indices too: the emitters' draws are the ones of more than one instance.
-    std::vector<R::Draw3D> particles = ParticleDraws(0);
-    std::erase_if(particles, [](const R::Draw3D& d) { return d.instanceCount == 1; });
-    REQUIRE(particles.size() == 2);
-    for (const R::Draw3D& draw : particles) {
-        CHECK_MESSAGE(draw.blend == (draw.instanceCount == 3 ? R::BlendMode::Add : R::BlendMode::Alpha),
-                      "[er-effect-material-own] each emitter in its EffectMaterial3d, else the built-in unlit one: " << draw.instanceCount);
-    }
+    // Each emitter's draw by its particles' colour (a trail's band has six indices too).
+    const auto emitterDraw = [&](const R::Color8 color) {
+        std::vector<R::Draw3D> out = ParticleDraws(0);
+        std::erase_if(out, [&](const R::Draw3D& d) { return pass.instances[d.instanceOffset].color != color; });
+        REQUIRE(out.size() == 1);
+        return out[0];
+    };
+    CHECK_MESSAGE(emitterDraw(added.color).blend == R::BlendMode::Add, "[er-effect-material-own] the emitter is drawn in its entity's EffectMaterial3d");
+    CHECK_MESSAGE(emitterDraw(plain.color).blend == R::BlendMode::Alpha, "[er-mesh-material-not-effects] a MeshMaterial3d is not an emitter's material");
 }
