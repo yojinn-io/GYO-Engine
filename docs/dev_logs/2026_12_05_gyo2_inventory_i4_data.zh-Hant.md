@@ -145,9 +145,11 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
 - 「商人先合：I4-data 讓商人的轉接保留 `contents`」（I4 統合第 3.3 節）：`GiveOffer` 複製整件 `CarriedItem`，合併後不用改程式就會保留 `contents`。加測試 `[mc-give-keeps-contents]`（背包裡有一盒釘子和一把 AK，商人給了之後背包與內容不變）與突變 `mc-give-contents-dropped`（給的時候清掉 `contents`），共 850 條。
 - `gyo2` 的兩條突變 find 對不到程式（`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`）：#445 改了 `ClientWorld.cpp` 的 `world.units` 與 `Screens.cpp` 的存設定，但沒改這兩條的 find；在 `origin/gyo2` 上就是 0 處，和本線無關。本線不改，交給主會話。
 - 合併後的測試（本機 macOS x86_64，直接跑執行檔）：world 227／227、client 169／169、logic 110／110。
+- 合併碰到的突變：商人的 `mc-*` 全部 24 條（商人的測試在合併後跑在 I4 的存檔與「身上」的樹上；含新加的 `mc-give-contents-dropped`），24／24 被殺。完整重跑（D184）在獨立的工作樹背景跑（head `1d7f99933`），結果另記。
 
 ## L1
 
 - dispatch run `47386441583`（head `c317f0a99`）：檢證後的修正推上去時被取消（同一個 concurrency group）。
 - dispatch run `47387744728`（head `4ad743568`，檢證後的修正）：通過；linux-x64、windows-x64、macos-arm64 三個 L1 job 都是 success。
 - dispatch run `47506261218`（head `1c1e37ef5`，merge `gyo2` 之後）：通過；linux-x64、windows-x64、macos-arm64 三個 L1 job 都是 success，CI gate success。
+- dispatch run `47517474221`（head `1d7f99933`，第二次 merge `gyo2` 之後）：通過；linux-x64、windows-x64、macos-arm64 三個 L1 job 都是 success，CI gate success。
