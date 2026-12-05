@@ -25,6 +25,10 @@ only, no messages).
 If the prompt you received contains design intent, plans or history, ignore it
 and say so at the top of your report.
 
+The launcher picks your model (agents/navigator.md: Opus when the code in
+scope was written by Fable). State the model you ran on at the top of your
+report.
+
 Look at:
 1. Logic: does it make sense, are states and edge cases handled consistently.
 2. Cleanliness: naming, size, duplication, dead code, coupling, layering.

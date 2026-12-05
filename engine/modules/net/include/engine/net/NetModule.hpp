@@ -37,14 +37,14 @@ struct NetWorldOptions final {
 // server World has one per accepted client; a client World one for its connection to the server. The network's
 // own state: not decision data, not in the authority registrations or the digest, rebuilt from the connection.
 struct Peer final {
+    // Not in the World summary: a Peer is the network's state, not World state two runs must agree on (its connection
+    // id is random).
+    static constexpr bool kInSummary = false;
     std::uint32_t connectionId = 0;
     std::uint64_t userId = 0;
     // The connection's drop counts by DropReason (D-12), refreshed every frame by SendNet.
     std::array<std::uint64_t, kDropReasonCount> drops{};
 };
-// Hashes nothing: a Peer is the network's state, not World state two runs must agree on (its connection id is
-// random).
-inline void HashValue(Kernel::Hasher&, const Peer&) {}
 static_assert(Kernel::Detail::kStorable<Peer>, "Peer is an ECS component: nothrow movable (W-8)");
 
 // A retained message: a connection was made (peer is its entity).
@@ -72,9 +72,13 @@ inline void HashValue(Kernel::Hasher& h, const PeerDisconnected& v) {
 }
 
 
-// The transport channels of the net Module (both ends): replication's reliable messages and its values.
+// The transport channels of the net Module (both ends): replication's reliable messages, its values, and the
+// product's client messages.
 inline constexpr std::size_t kReliableChannel = 0;
 inline constexpr std::size_t kValuesChannel = 1;
+// The product's client messages (NetEntry::ClientMessage; save-loadout declaration 5.2): their own reliable channel, so
+// they neither fill the queue the confirmations and resyncs go through nor hold them up behind a large message.
+inline constexpr std::size_t kClientMessageChannel = 2;
 
 class NetModule final : public Orchestration::Module {
 public:

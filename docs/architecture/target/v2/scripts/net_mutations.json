@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message. The replication of relationships (docs/architecture/target/v2/net-relationship-declaration.zh-Hant.md, section 8.2; ids nr-).",
+ "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message. The replication of relationships (docs/architecture/target/v2/net-relationship-declaration.zh-Hant.md, section 8.2; ids nr-). The client's messages (save-loadout declaration 5.2): ids nc-. The hidden state of PeerVisibility and the spawn budget (docs/architecture/target/v2/i4-net-declaration.zh-Hant.md, section 8.3; ids nr-hide-, nr-show-, ns-).",
  "mutants": [
   {
    "id": "nt-ackbits-31",
@@ -447,10 +447,11 @@
    "what": "a structure update leaves out the wire ids of the removed components but keeps their count, so the client misreads the rest of it. Only it catches a field left out of the structure encoding",
    "guards": [
     "net-module-declaration D-5",
-    "net-module-declaration 判定 G-5"
+    "net-module-declaration 判定 G-5",
+    "i4-net-declaration 8.3 (retargeted to WriteEntityOp)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                for (std::uint16_t wire = 0; wire < 64; ++wire) {\n                    if ((removed >> wire) & 1u) opWriter.Value(wire);\n                }\n",
+   "find": "    for (std::uint16_t wire = 0; wire < 64; ++wire) {\n        if ((removed >> wire) & 1u) ops.Value(wire);\n    }\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "replication: G-5*",
@@ -909,8 +910,8 @@
     "net 9"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (generation != service->Generation()) {\n",
-   "replace": "            if (false) {\n",
+   "find": "!reader.Value(epoch)) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                continue;\n            }\n            if (generation != service->Generation()) {\n",
+   "replace": "!reader.Value(epoch)) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                continue;\n            }\n            if (false) {\n",
    "target": "gyo_net_tests",
    "cases": "replication:*",
    "expect": "small\\ thing\\ 2:\\ an\\ input\\ message\\ of\\ another\\ generation\\ is\\ dropped\\ and\\ counted"
@@ -1119,10 +1120,11 @@
    "guards": [
     "net-module-declaration C-VIS1",
     "net 14",
-    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)",
+    "i4-net-declaration 8.3 (retargeted to the three states)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            visible_[i] = follows_[i] || Sees(taken.id);",
+   "find": "            visible_[i] = follows_[i] ? !Hides(taken.id) : Sees(taken.id);",
    "replace": "            visible_[i] = true;",
    "target": "gyo_net_tests",
    "cases": "visibility:*",
@@ -2098,8 +2100,416 @@
    "find": "        state.waitingRelationships.erase({entity, wire});\n    }\n    return WriteSource",
    "replace": "    }\n    return WriteSource",
    "target": "gyo_net_tests",
-   "cases": "relationship: items are never*K3*",
-   "expect": "\\[nr\\-conservation\\] K3"
+   "cases": "*older value that waits for a holder coming in*",
+   "expect": "\\[nr\\-k3\\-older\\-waiting\\-dropped\\]"
+  },
+  {
+   "id": "nc-collect-not-sent",
+   "what": "the client does not hand a client message to its connection",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "        SendClientMessage(*link, state.Get(), entry->wire, bytes);\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "client message: what a client writes*",
+   "expect": "\\[nc\\-arrives\\]"
+  },
+  {
+   "id": "nc-wrong-channel",
+   "what": "the client sends its messages on the replication's reliable channel",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (up.connection->Send(kClientMessageChannel, body)) {",
+   "replace": "    if (up.connection->Send(kReliableChannel, body)) {",
+   "target": "gyo_net_tests",
+   "cases": "client message: what a client writes*",
+   "expect": "\\[nc\\-arrives\\]"
+  },
+  {
+   "id": "nc-deliver-not-written",
+   "what": "the server does not write FromPeer<M> into its World",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "            writer.Send(std::move(received));\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "client message: what a client writes*",
+   "expect": "\\[nc\\-arrives\\]"
+  },
+  {
+   "id": "nc-peer-not-given",
+   "what": "FromPeer carries no Peer entity",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "FromPeer<M> received{message.peer, message.userId, M{}};",
+   "replace": "FromPeer<M> received{0, message.userId, M{}};",
+   "target": "gyo_net_tests",
+   "cases": "client message: what a client writes*",
+   "expect": "\\[nc\\-arrives\\] with the Peer"
+  },
+  {
+   "id": "nc-user-not-given",
+   "what": "FromPeer carries no userId",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "FromPeer<M> received{message.peer, message.userId, M{}};",
+   "replace": "FromPeer<M> received{message.peer, 0, M{}};",
+   "target": "gyo_net_tests",
+   "cases": "client message: what a client writes*",
+   "expect": "\\[nc\\-arrives\\] with that Peer"
+  },
+  {
+   "id": "nc-unsent-not-counted",
+   "what": "a message written with no connection is not counted",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        ++state.clientMessagesUnsent;\n        return;",
+   "replace": "        return;",
+   "target": "gyo_net_tests",
+   "cases": "client message: one written with no connection*",
+   "expect": "\\[nc\\-unsent\\] counted"
+  },
+  {
+   "id": "nc-rejected-not-counted",
+   "what": "a message the connection refuses is not counted",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    } else {\n        ++state.clientMessagesRejected;\n    }",
+   "replace": "    } else {\n    }",
+   "target": "gyo_net_tests",
+   "cases": "client message: one the connection refuses*",
+   "expect": "\\[nc\\-rejected\\]"
+  },
+  {
+   "id": "nc-hash-without-client",
+   "what": "the protocol hash does not take the client messages",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    for (const auto& entry : clientMessages) text += \"cm:\" + entry->name + \":\" + std::to_string(entry->version) + \";\";\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "client message: the protocol hash*",
+   "expect": "\\[nc\\-hash\\] a client message changes"
+  },
+  {
+   "id": "nc-hash-same-prefix",
+   "what": "client and server messages hash with one prefix",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "text += \"cm:\" + entry->name",
+   "replace": "text += \"m:\" + entry->name",
+   "target": "gyo_net_tests",
+   "cases": "client message: the protocol hash*",
+   "expect": "\\[nc\\-hash\\] a client and a server message"
+  },
+  {
+   "id": "nc-envelope-malformed-not-counted",
+   "what": "a client message the server cannot read is not counted",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n",
+   "replace": "                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {\n",
+   "target": "gyo_net_tests",
+   "cases": "client message: what the server cannot read*",
+   "expect": "\\[nc\\-dropped\\] unreadable"
+  },
+  {
+   "id": "nc-kind-unchecked",
+   "what": "the server takes another kind on the client messages' channel",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "kind != static_cast<std::uint8_t>(Kind::ClientMessage) || ",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "client message: what the server cannot read*",
+   "expect": "\\[nc\\-dropped\\] unreadable"
+  },
+  {
+   "id": "nc-undecoded-not-noted",
+   "what": "a payload M's codec cannot read is not noted",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "            ++inbox->undecoded[message.peer];\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "client message: what the server cannot read*",
+   "expect": "\\[nc\\-dropped\\] unreadable"
+  },
+  {
+   "id": "nc-undecoded-not-counted",
+   "what": "the noted undecodable payloads are not counted on the Peer",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)] += found->second;\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "client message: what the server cannot read*",
+   "expect": "\\[nc\\-dropped\\] unreadable"
+  },
+  {
+   "id": "nc-stale-generation-taken",
+   "what": "a client message of another server World is taken",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            if (generation != service->Generation()) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                continue;\n            }\n            if (messageEpoch",
+   "replace": "            if (messageEpoch",
+   "target": "gyo_net_tests",
+   "cases": "client message: what the server cannot read*",
+   "expect": "\\[nc\\-dropped\\] another server World"
+  },
+  {
+   "id": "nc-stale-epoch-taken",
+   "what": "a client message of another client epoch is taken",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            if (messageEpoch != epoch) {",
+   "replace": "            if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "client message: what the server cannot read*",
+   "expect": "\\[nc\\-dropped\\] another client epoch"
+  },
+  {
+   "id": "nc-types-mixed",
+   "what": "a client message is delivered under every registered type",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "    taken.swap(inbox->byWire[entry->wire]);",
+   "replace": "    for (auto& bucket : inbox->byWire) for (auto& one : bucket) taken.push_back(one);",
+   "target": "gyo_net_tests",
+   "cases": "client message: two message types*",
+   "expect": "\\[nc\\-two\\-types\\]"
+  },
+  {
+   "id": "nr-hide-follower-ignored",
+   "what": "a follower ignores the hidden state of its Peer (the entry point before N1). Only it catches N1 for a follower",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14",
+    "net 15"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            visible_[i] = follows_[i] ? !Hides(taken.id) : Sees(taken.id);",
+   "replace": "            visible_[i] = follows_[i] || Sees(taken.id);",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a follower the author hides*",
+   "expect": "\\[nr\\-hide\\-follower\\]\\ the\\ hidden\\ follower"
+  },
+  {
+   "id": "nr-hide-everything-ignored",
+   "what": "with everything seen, Hide has no effect (the hidden list is read only in the whitelist mode). Only it catches Hide in the everything mode",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14",
+    "net 15"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "        return !Hides(entity) && (everything || std::binary_search(entities.begin(), entities.end(), entity));",
+   "replace": "        return everything || (!Hides(entity) && std::binary_search(entities.begin(), entities.end(), entity));",
+   "target": "gyo_net_tests",
+   "cases": "visibility: an entity hidden while every entity is seen*",
+   "expect": "\\[nt\\-vis\\-hide\\-everything\\]"
+  },
+  {
+   "id": "nr-hide-keeps-shown",
+   "what": "Hide leaves the entity in the shown list: taken out of the hidden list it is shown again, not unsaid. Only it catches the one state per entity",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14",
+    "net 15"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "    void Hide(Kernel::EntityId entity) {\n        Erase(entities, entity);\n",
+   "replace": "    void Hide(Kernel::EntityId entity) {\n",
+   "target": "gyo_net_tests",
+   "cases": "visibility: Show and Hide of one entity*",
+   "expect": "\\[nt\\-vis\\-last\\-call\\-wins\\]\\ the\\ hidden\\ entity\\ is\\ not\\ also\\ shown"
+  },
+  {
+   "id": "nr-show-keeps-hidden",
+   "what": "Show leaves the entity in the hidden list: hidden then shown, it stays hidden. Only it catches \"the later call wins\" for Show",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14",
+    "net 15"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "        Insert(entities, entity);\n        Erase(hidden, entity);",
+   "replace": "        Insert(entities, entity);",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a follower the author hides*",
+   "expect": "\\[nr\\-hide\\-follower\\]\\ shown\\ again"
+  },
+  {
+   "id": "ns-cap-ignored",
+   "what": "the spawn budget is never applied (every new entity spawned the tick it is seen). Only it catches the cap",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (total <= budget) return selection;",
+   "replace": "    if (true) return selection;",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: over the budget*",
+   "expect": "\\[ns\\-cap\\]\\ a\\ tick's\\ spawns\\ fit\\ the\\ budget"
+  },
+  {
+   "id": "ns-first-not-sent",
+   "what": "over the spawn budget the first is not always sent: an entity larger than the budget never spawns. Only it catches \"the first always goes\"",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (first || used + size <= budget) {",
+   "replace": "        if (used + size <= budget) {",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a budget smaller than one entity*",
+   "expect": "\\[ns\\-first\\-always\\]"
+  },
+  {
+   "id": "ns-priority-not-accumulated",
+   "what": "a waiting new entity's priority does not grow, so lighter ones starve while heavier ones keep coming. Only it catches the accumulator",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        selection.waiting[id] = spawn.score;\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a heavier new entity*",
+   "expect": "\\[ns\\-priority\\]\\ the\\ lighter\\ ones\\ go\\ too"
+  },
+  {
+   "id": "ns-weight-ignored",
+   "what": "the author's NetPriority::weight is ignored for spawns. Only it catches the weight in the spawn score",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        (void)world.Read<NetPriority>(spawn.taken->id, [&](const NetPriority& p) { weight = p.weight; });",
+   "replace": "        static_cast<void>(0);",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a heavier new entity*",
+   "expect": "\\[ns\\-priority\\]\\ the\\ heavier\\ goes\\ first"
+  },
+  {
+   "id": "ns-target-order-ignored",
+   "what": "a new entity is taken without the new entities its relationships point at: its holder comes a tick later and, meanwhile, the items chosen are withheld (follow off) or not seen. Only it catches the targets taken with their source",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            newTargets(*one->taken, ~std::uint64_t{0}, [&](Spawn& target) { stack.push_back(&target); });",
+   "replace": "            static_cast<void>(0);",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a holder goes with*",
+   "expect": "\\[ns\\-holder\\-first\\]\\ (the\\ budget\\ goes\\ to\\ what\\ can\\ be\\ sent|nothing\\ withheld)"
+  },
+  {
+   "id": "ns-second-view-skipped",
+   "what": "the second view still sees the spawns that wait, so they are spawned anyway. Only it catches the deferred entities taken out of the view",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            if (std::binary_search(deferred.begin(), deferred.end(), taken.id)) visible_[i] = false;\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: over the budget*",
+   "expect": "\\[ns\\-cap\\]\\ a\\ tick's\\ spawns\\ fit\\ the\\ budget"
+  },
+  {
+   "id": "ns-moved-into-new-capped",
+   "what": "a new entity an entity at the client points at waits for the budget: the item moved into it is removed at the client. Only it catches Q3 A",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    for (const Snapshot::Entity* taken : atClient) newTargets(*taken, holding, [&](Spawn& target) { group(target); });",
+   "replace": "    static_cast<void>(holding);",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a new entity an entity at the client*",
+   "expect": "\\[ns\\-moved\\-into\\-new\\]"
+  },
+  {
+   "id": "ns-waiting-not-cleared",
+   "what": "the ledger keeps the accumulated priority of spawns that no longer wait (merged, not replaced). Only it catches the clearing",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            ledger.spawnWaiting = std::move(spawnSelection->waiting);",
+   "replace": "            for (const auto& [id, score] : spawnSelection->waiting) ledger.spawnWaiting[id] = score;",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a new entity removed or hidden*",
+   "expect": "\\[ns\\-gone\\-while\\-waiting\\]\\ nothing\\ waits"
+  },
+  {
+   "id": "ns-exception-roots-ledger-only",
+   "what": "only the entities in the ledger are roots of the exception: a Placed entity attached or replaced this tick that follows a new holder waits for it, and is hidden or removed at the client. Only it catches the Placed and replace roots (design review B1)",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    for (const Snapshot::Entity* taken : atClient) newTargets(*taken, holding, [&](Spawn& target) { group(target); });",
+   "replace": "    for (const Snapshot::Entity* taken : atClient) {\n        if (ledger.entities.find(taken->id) != ledger.entities.end()) newTargets(*taken, holding, [&](Spawn& target) { group(target); });\n    }",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a new holder a Placed entity follows*",
+   "expect": "\\[ns\\-placed\\-source\\]"
+  },
+  {
+   "id": "ns-exception-all-links",
+   "what": "the exception takes every link of an entity at the client, also those that withhold only their own component. Only it catches the exception kept to following and WithholdEntity",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    std::uint64_t holding = sources.follow;",
+   "replace": "    std::uint64_t holding = ~std::uint64_t{0};",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a new target an entity at the client keeps*",
+   "expect": "\\[ns\\-exception\\-holding\\-only\\]"
   }
  ]
 }

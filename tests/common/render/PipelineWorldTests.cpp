@@ -29,6 +29,7 @@
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderTargetCache.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/sprite_render/SpriteRenderModule.hpp"
@@ -56,6 +57,9 @@
 #include <thread>
 #include <chrono>
 #include <iterator>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace C = GYO::Engine::Camera;
 namespace I = GYO::Engine::Image;
@@ -173,7 +177,7 @@ void Backend(K::Registrar& r) {
     r.AddSystem<&Record>(In("TestRecord", "Main", RW::kSubmitStage));
     GYO::Test::AddAllDoneBackend(r, "Main");
     K::SystemOptions fail = In("TestFailFrames", "Main", RW::kSubmitStage);
-    fail.mounts[0].after = {std::string(GYO::Test::kAllDoneBackend)};
+    fail.mounts[0].after = {GYO::Test::AllDoneBackendSystem{}};
     r.AddSystem<&FailFrames>(std::move(fail));
 }
 
@@ -733,7 +737,7 @@ TEST_CASE("render_extract: a pass queued before the pipelines' Systems is compos
     render.build = [](O::WorldSetup& s) {
         Backend(s.Registrar());
         K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
-        early.mounts[0].before = {"Queue3dPasses", "Queue2dPasses"};
+        early.mounts[0].before = {GYO::Engine::MeshRender::Queue3dPassesSystem{}, GYO::Engine::SpriteRender::Queue2dPassesSystem{}};
         s.Registrar().AddSystem<&QueueEarly>(std::move(early));
     };
     auto p = Make(std::move(render));
@@ -929,15 +933,15 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
     }
     game.Insert(2, cxx(shader, {{"tint", {0.5, 0.25, 1, 1}}}));
     game.Insert(3, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.panel"))});
-    game.Insert(4, cxx(R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"}, {{"tint", {1, 1, 1, 1}}}));
+    game.Insert(4, cxx(R::MaterialShaderOf("mesh3d.frag", "mesh3d_linear.frag"), {{"tint", {1, 1, 1, 1}}}));
     game.Insert(5, cxx(shader, {{"glow", {1}}}));
     auto builtin = std::make_shared<R::Material3d>();
-    builtin->shader = R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"};
+    builtin->shader = R::MaterialShaderOf("mesh3d.frag", "mesh3d_linear.frag");
     game.Insert(6, R::MeshMaterial3d{std::shared_ptr<const R::Material3d>(std::move(builtin))});
     game.Insert(7, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.plain"))});
     auto fullscreen = std::make_shared<R::ShaderData>();
     fullscreen->use = R::ShaderUse::Fullscreen;
-    fullscreen->encoded = R::ShaderVariantData{};
+    RenderTest::AddVariant(*fullscreen, R::FragmentKey(R::ColourSpace::Encoded));
     game.Insert(8, cxx(std::shared_ptr<const R::ShaderData>(std::move(fullscreen)), {}));
     const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
     const auto itemOf = [&](const std::uint32_t id) -> const R::Extracted3dItem* {
@@ -956,7 +960,9 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
     CHECK_MESSAGE(file->material == value->material, "[mt-file-one-material] one value, one material, whatever it came from");
     const R::ExtractedMaterial& material = extracted.materials[file->material];
     const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
-    CHECK_MESSAGE((shaders.DataOf(material.encoded).has_value() && shaders.NameOf(material.encoded) == nullptr && material.linear == R::ShaderId{}),
+    const R::ShaderId encoded = R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded));
+    CHECK_MESSAGE((shaders.DataOf(encoded).has_value() && shaders.NameOf(encoded) == nullptr &&
+                   R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Linear)) == R::ShaderId{}),
                   "[mt-file-loaded-shader] the game shader's variant by RenderShaders::Loaded; no linear variant: none");
     float tint[4]{};
     REQUIRE(material.parameters.size() == 16);
@@ -1014,7 +1020,7 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
     covered.cull = R::CullMode::Back;
     covered.depthTest = false;
     auto material = std::make_shared<R::Material3d>();
-    material->shader = R::MaterialShader{"panel.frag", "panel_linear.frag"};
+    material->shader = R::MaterialShaderOf("panel.frag", "panel_linear.frag");
     material->parameters = std::vector<std::uint8_t>(16, 7);
     material->textures = {R::MaterialTexture{wood, R::TextureFilter::Linear}};
     material->blend = R::BlendMode::Alpha;
@@ -1044,14 +1050,16 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
     REQUIRE((two != nullptr && three != nullptr && itemOf(5) != nullptr));
     CHECK_MESSAGE(itemOf(4) == nullptr, "[mt-texture-waits] a material whose texture is not there is not drawn this frame");
     const R::ExtractedMaterial& unlit = extracted.materials[two->material];
-    CHECK_MESSAGE((named(unlit.encoded, "mesh3d.frag") && named(unlit.linear, "mesh3d_linear.frag") && unlit.parameters.empty() &&
+    const auto encodedOf = [](const R::ExtractedMaterial& m) { return R::ShaderIdFor(m, R::FragmentKey(R::ColourSpace::Encoded)); };
+    const auto linearOf = [](const R::ExtractedMaterial& m) { return R::ShaderIdFor(m, R::FragmentKey(R::ColourSpace::Linear)); };
+    CHECK_MESSAGE((named(encodedOf(unlit), "mesh3d.frag") && named(linearOf(unlit), "mesh3d_linear.frag") && unlit.parameters.empty() &&
                    unlit.textures.size() == 1 && unlit.textures[0] != R::TextureId{}),
                   "[mt-unlit-default] no MeshMaterial3d: the unlit material of the Mesh3d's image");
     CHECK_MESSAGE((two->blend == R::BlendMode::Alpha && two->cull == R::CullMode::Back && two->depthTest && !two->depthWrite),
                   "[mt-unlit-state] its blend, depth and cull the Mesh3d's (blended: no depth written)");
     CHECK_MESSAGE(itemOf(5)->material == two->material, "[mt-material-value] two meshes of one image and state: one material");
     const R::ExtractedMaterial& panel = extracted.materials[three->material];
-    CHECK_MESSAGE((named(panel.encoded, "panel.frag") && named(panel.linear, "panel_linear.frag") && panel.parameters == std::get<std::vector<std::uint8_t>>(material->parameters) &&
+    CHECK_MESSAGE((named(encodedOf(panel), "panel.frag") && named(linearOf(panel), "panel_linear.frag") && panel.parameters == std::get<std::vector<std::uint8_t>>(material->parameters) &&
                    panel.textures == unlit.textures),
                   "[mt-material-used] a MeshMaterial3d: its shaders, parameters and textures");
     CHECK_MESSAGE((three->blend == R::BlendMode::Alpha && three->depthTest && three->depthWrite && three->cull == R::CullMode::None),
@@ -1427,6 +1435,110 @@ TEST_CASE("render_extract: a 3D camera's pass holds the source's lights of its l
     CHECK_MESSAGE(status->LightsDropped() == 2, "[re-lights-dropped] the two left out are counted for the program");
 }
 
+TEST_CASE("render_extract: a shadowed sun draws its cascades in the camera's Prepass before its scene; its casters; receivers and bounds extracted") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    game.Insert(2, R::ShadowFilteringMethod{R::ShadowFilteringMethod::Method::Hardware2x2});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    game.Insert(3, R::NotShadowReceiver{});
+    game.Insert(3, R::Aabb{GYO::Engine::Math::Aabb{{0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}}});
+    game.Insert(5, mesh);
+    Place(game, 5, 0.5F, 0.0F, 0.0F);
+    game.Insert(5, R::NotShadowCaster{});
+    R::DirectionalLight sun;
+    sun.shadowMapsEnabled = true;
+    game.Insert(4, sun);
+    R::CascadeShadowConfigBuilder two;
+    two.numCascades = 2;
+    game.Insert(4, R::CascadeShadowConfigOf(two));
+    Place(game, 4, 0.0F, 10.0F, 0.0F);
+    game.SetResource(R::DirectionalLightShadowMap{1000});
+    Frames(*p);
+    std::vector<const R::PassDepth*> shadows;
+    std::size_t sceneAt = 0;
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (const auto* depth = std::get_if<R::PassDepth>(&all[i])) shadows.push_back(depth);
+        if (std::holds_alternative<R::Pass3D>(all[i])) sceneAt = i;
+    }
+    REQUIRE_MESSAGE(shadows.size() == 2, "[re-shadow-passes] one depth-only pass per cascade of its CascadeShadowConfig");
+    CHECK_MESSAGE((shadows[0]->layer == 0 && shadows[1]->layer == 1 && shadows[0]->target == shadows[1]->target && sceneAt > 1),
+                  "[re-shadow-prepass] layers 0 and 1 of one array, before the scene");
+    CHECK_MESSAGE((shadows[0]->draws.size() == 1 && shadows[0]->instances.size() == 1), "[re-shadow-casters] the caster drawn, the NotShadowCaster not");
+    const R::Pass3D* scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    REQUIRE(scene->lighting.directional.size() == 1);
+    CHECK_MESSAGE((scene->lighting.shadows == shadows[0]->target && scene->lighting.directional[0].shadow &&
+                   scene->lighting.directional[0].shadow->cascades.size() == 2 && scene->lighting.directional[0].shadow->firstLayer == 0),
+                  "[re-shadow-view] the scene's view has the array and the sun's two cascades");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    CHECK_MESSAGE((status != nullptr && status->ShadowCascadesDropped() == 0), "[re-shadow-none-dropped] every cascade cut: none counted for the program");
+    CHECK_MESSAGE(scene->lighting.shadowFiltering == GYO_SHADOW_FILTER_HARDWARE_2X2, "[re-shadow-filter] its camera's ShadowFilteringMethod");
+    bool flagged = false;
+    for (const R::Instance3D& instance : scene->instances) flagged = flagged || instance.flags == R::kInstanceNotShadowReceiver;
+    CHECK_MESSAGE(flagged, "[re-shadow-receiver] the NotShadowReceiver's instance flagged");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderTargetDesc* array = textures.FindTarget(shadows[0]->target);
+    CHECK_MESSAGE((array != nullptr && std::get<R::TargetSize>(array->size) == R::TargetSize{1024, 1024} && array->layers == 2),
+                  "[re-shadow-map-size] the DirectionalLightShadowMap's size, up to a power of two");
+    const auto& items = p->World("Render").GetWorld().Resource<R::Extracted3dItems>()->items;
+    REQUIRE(items.size() == 2);
+    CHECK_MESSAGE((items[0].worldBounds.has_value() && items[0].worldBounds->maximum.x == 1.0F && !items[1].worldBounds.has_value()),
+                  "[re-shadow-bounds] its Aabb through its GlobalTransform; none without one");
+}
+
+TEST_CASE("render_extract: two cameras share the shadow array: each draws its cascades in its own Prepass; then its scene reads them") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    Camera3dAt(game, 8, 1);
+    game.Insert(8, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    R::DirectionalLight sun;
+    sun.shadowMapsEnabled = true;
+    game.Insert(4, sun);
+    R::CascadeShadowConfigBuilder two;
+    two.numCascades = 2;
+    game.Insert(4, R::CascadeShadowConfigOf(two));
+    Place(game, 4, 0.0F, 10.0F, 0.0F);
+    Frames(*p);
+    // The passes in order: 'D' a cascade's depth-only pass (its layer), 'S' a scene.
+    std::string order;
+    std::vector<std::uint32_t> layers;
+    std::vector<R::TextureId> arrays;
+    for (const R::RenderPass& pass : seen.back().all) {
+        if (const auto* depth = std::get_if<R::PassDepth>(&pass)) {
+            order += 'D';
+            layers.push_back(depth->layer);
+            arrays.push_back(depth->target);
+        } else if (const auto* scene = std::get_if<R::Pass3D>(&pass)) {
+            order += 'S';
+            if (scene->lighting.shadows) arrays.push_back(*scene->lighting.shadows);
+        }
+    }
+    CHECK_MESSAGE(order == "DDSDDS", "[re-shadow-cameras] each camera's two cascades, then its scene, camera by camera");
+    CHECK_MESSAGE((layers == std::vector<std::uint32_t>{0, 1, 0, 1}), "[re-shadow-cameras-layers] each camera from layer 0");
+    CHECK_MESSAGE((arrays.size() == 6 && std::all_of(arrays.begin(), arrays.end(), [&](const R::TextureId id) { return id == arrays.front(); })),
+                  "[re-shadow-cameras-array] one array for both, each scene reading it");
+    // No frame takes it once the sun's shadows are off: render_world's RenderTargetCache lets it go kCachedTargetFrames
+    // frames later.
+    const R::TextureId array = arrays.front();
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    sun.shadowMapsEnabled = false;
+    game.Insert(4, sun);
+    Frames(*p);
+    CHECK_MESSAGE(textures.FindTarget(array) != nullptr, "[re-shadow-array-kept] kept the frame after");
+    Frames(*p, static_cast<int>(R::kCachedTargetFrames));
+    CHECK_MESSAGE(textures.FindTarget(array) == nullptr, "[re-shadow-array-released] let go when no frame takes it");
+}
+
 TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);
@@ -1652,17 +1764,18 @@ TEST_CASE("render_extract: a reloaded material file gives the same MeshMaterial3
     FramesUntil(*p, [&] { return material() != nullptr; }, "the material drawn");
     REQUIRE(material()->parameters.size() == 16);
     CHECK(tint0() == 0.5F);
-    const R::ShaderId shader = material()->encoded;
+    const auto encodedOf = [&]() { return R::ShaderIdFor(*material(), R::FragmentKey(R::ColourSpace::Encoded)); };
+    const R::ShaderId shader = encodedOf();
 
     ReplaceContentFile(content, "materials/panel.json",
                        std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.75, 0.25, 1, 1]}})"));
     FramesUntil(*p, [&] { return material() != nullptr && tint0() == 0.75F; }, "[re-reload-material] the reloaded parameters");
-    CHECK_MESSAGE(material()->encoded == shader, "[re-reload-material] new parameters; the shader it names did not change: the same id");
+    CHECK_MESSAGE(encodedOf() == shader, "[re-reload-material] new parameters; the shader it names did not change: the same id");
 
     ReplaceContentFile(content, "shaders/panel.shader", shaderBytes);
-    FramesUntil(*p, [&] { return material() != nullptr && material()->encoded != shader; }, "[re-reload-shader] the reloaded shader's id");
+    FramesUntil(*p, [&] { return material() != nullptr && encodedOf() != shader; }, "[re-reload-shader] the reloaded shader's id");
     const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
-    CHECK_MESSAGE(shaders.DataOf(material()->encoded).has_value(), "[re-reload-shader] the reloaded shader: a new id that stands for it");
+    CHECK_MESSAGE(shaders.DataOf(encodedOf()).has_value(), "[re-reload-shader] the reloaded shader: a new id that stands for it");
     Frames(*p);
     CHECK_MESSAGE(!shaders.DataOf(shader).has_value(), "[re-reload-shader-released] the old value's id stands for nothing after a frame");
 }

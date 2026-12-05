@@ -1,0 +1,141 @@
+#pragma once
+
+// The player's save (save-loadout declaration 6.1, 17.3): one file of the Client's in the player's directory
+// (Screens.hpp SavePath), the single player's and the multiplayer's alike. What the player carries into a game, what it
+// keeps outside (the stash), its record, and the game it entered that may still hold its items (the entry).
+//
+//   {
+//     "version": 1,
+//     "carried": [ { "item": "nailer_v2", "slot": "primary", "rounds": 12 }, { "item": "nail_ammo", "slot": "pocket_1", "count": 120 } ],
+//     "stash":   [ { "item": "nail_ammo", "count": 30 } ],
+//     "record":  { "games": 3, "deaths": 5 },
+//     "entry":   { "request": "<hex>", "match": "<hex>", "user": "<hex>", "where": { "room": 7, "gateway": "<address>" },
+//                  "hold_seconds": 3, "received": false }
+//   }
+//
+// carried: entries of the entry's kind (world::CarriedItem; their order means nothing, the slot places each). stash: an
+// item's id and its state, no slot. rounds and count are written only when not 0 (absent: 0). record: required.
+// entry: optional; where is a Gateway's room ({room, gateway}) or a Match's address ({address}); hold_seconds is written
+// when the seat rules had it (absent: the seat is kept until the game ends). Whether an item's id
+// or a slot is known is not the save's question: the entry's plan asks it (world::PlanCarried), and the save keeps what
+// it was given.
+
+#include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/CarriedWire.hpp"
+
+#include "engine/base/Result.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace object_fps_pvp::client {
+
+inline constexpr std::uint64_t kSaveVersion = 1;
+
+// Why the save could not be read or written.
+enum class SaveFailureCode : std::uint8_t {
+    NoDirectory = 1,  // the player has no directory (ClientStart::dataDirectory)
+    ReadFailed,       // the file is there and could not be read (the IO error's text in the detail)
+    BadSave,          // the file is not a save of this version (what was wrong in the detail)
+    WriteFailed,      // the file could not be written
+};
+[[nodiscard]] const char* ToString(SaveFailureCode code) noexcept;
+using SaveFailure = GYO::Engine::Base::Error<SaveFailureCode>;
+
+// An item in the stash: its definition's id and its state (a weapon's rounds, a stack's count; 0 for none).
+struct StashedItem final {
+    std::string item;
+    std::uint32_t rounds = 0;
+    std::uint32_t count = 0;
+    friend bool operator==(const StashedItem&, const StashedItem&) = default;
+};
+
+// The games the player entered and the deaths it had in them.
+struct PlayerRecord final {
+    std::uint64_t games = 0;
+    std::uint64_t deaths = 0;
+    friend bool operator==(const PlayerRecord&, const PlayerRecord&) = default;
+};
+
+// Where an entry's game is: a room of a Gateway (its address), or a Match reached by its address.
+struct EntryRoom final {
+    std::uint64_t room = 0;
+    std::string gateway;
+    friend bool operator==(const EntryRoom&, const EntryRoom&) = default;
+};
+struct EntryAddress final {
+    std::string address;
+    friend bool operator==(const EntryAddress&, const EntryAddress&) = default;
+};
+
+// A multiplayer game the player entered (save-loadout declaration 17.3): the entry's request, the Match and the user it
+// entered as, where that game is, how long the Match keeps a seat (its seat rules', when it entered; nullopt: until the
+// game ends) and whether the Match's receipt was written.
+struct SaveEntry final {
+    std::uint64_t request = 0;
+    std::uint64_t match = 0;
+    std::uint64_t user = 0;
+    std::variant<EntryRoom, EntryAddress> where;
+    std::optional<double> holdSeconds;
+    bool received = false;
+    friend bool operator==(const SaveEntry&, const SaveEntry&) = default;
+};
+
+struct PlayerSave final {
+    std::vector<world::CarriedItem> carried;
+    std::vector<StashedItem> stash;
+    PlayerRecord record;
+    std::optional<SaveEntry> entry;
+    friend bool operator==(const PlayerSave&, const PlayerSave&) = default;
+};
+
+// The save at path; the empty save when the file is not there (a new player).
+[[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> ReadSave(const std::string& path);
+// Writes the whole save as the file at path (in one step: WriteLocalText).
+[[nodiscard]] GYO::Engine::Base::Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& save);
+// The save at path read, changed and written whole: every write of the save goes this way, so what change does not
+// touch stays as it is. A save that does not read is not written. The save as written.
+[[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path,
+                                                                             const std::function<void(PlayerSave&)>& change);
+
+// The entries of the list a player entered with that the entry refused (CarriedRefusal::index into entered; one outside
+// entered is no entry), moved from the carried list to the stash with their state: the carried list becomes entered
+// without them. None refused: the save is as it was. The refusals are the player's own (the World keeps every user's:
+// the caller gives this user's).
+void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
+
+// A single player's game settled (save-loadout declaration 6.2, 6.7): one more game, its deaths added, and the carried
+// list is what the player has now. Only a game that took the carried items is settled (sim::EntryRules).
+void SettleSoloGame(PlayerSave& save, std::span<const world::CarriedItem> now, std::uint64_t deaths);
+
+// The Match's first receipt of a multiplayer entry (save-loadout declaration 6.3 point 4, 6.7): the carried list is
+// in the Match now (empty here), the entries of entered it refused (RefusedEntry::index; one outside entered is no
+// entry) go to the stash with their state, one more game, and the entry's receipt is written (when the save's entry is
+// this request's).
+void TakeReceipt(PlayerSave& save, std::uint64_t request, std::span<const world::CarriedItem> entered,
+                 std::span<const world::RefusedEntry> refused);
+
+// A multiplayer game the Match settled (CarriedOut; save-loadout declaration 6.5, 6.7, 17.3), in one write: when the
+// receipt was not taken (it was lost) its step first (the refused entries to the stash, one more game) and the carried
+// list -- the entered list then -- is replaced below, not stashed; when it was, a carried list that is not empty (two
+// Clients on one directory) goes to the stash, not lost. Then the carried list is what the player carried out; the
+// game's deaths are added; the entry is cleared.
+void SettleMultiGame(PlayerSave& save, bool receiptTaken, std::span<const world::CarriedItem> entered,
+                     std::span<const world::RefusedEntry> refused, std::span<const world::CarriedItem> carriedOut, std::uint64_t deaths);
+
+// A multiplayer game given up for good (the menu's leave, or ResumeMatch judging the game ended or the player cancelling
+// it; disconnect-keep-seat declaration 4.7, 4.11), in one write. When the save's entry is this request's it is cleared,
+// and the record changes only when its receipt was written (the game was counted and the carried list went to the
+// Match): the deaths the game counted and this leaving's one more. Not received: the record does not change. An entry
+// of another request stays as it is, and the game's deaths are added.
+void AbandonEntry(PlayerSave& save, std::uint64_t request, std::uint64_t deaths);
+
+// The player's words for a failure.
+[[nodiscard]] std::string SaveText(const SaveFailure& failure);
+
+} // namespace object_fps_pvp::client

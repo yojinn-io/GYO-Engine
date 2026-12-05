@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
+#include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec4.hpp"
 #include "engine/model/ModelData.hpp"
@@ -36,7 +36,7 @@ struct Extracted3dItem final {
     // Local to world: the entity's GlobalTransform times the mesh's node (no skin), or the GlobalTransform alone (a
     // skinned mesh's vertices are in model space already).
     Math::Matrix4 world{};
-    std::uint32_t layers = 1;
+    std::uint32_t layers = RenderLayers{}.mask;
     // An index of Extracted3dItems::materials.
     std::uint32_t material = 0;
     Color8 color{255, 255, 255, 255};
@@ -44,6 +44,12 @@ struct Extracted3dItem final {
     bool depthTest = true;
     bool depthWrite = true;
     CullMode cull = CullMode::None;
+    // Its shadows (C declaration 2.3 point 2): whether it casts one (no NotShadowCaster) and whether one falls on it
+    // (no NotShadowReceiver), and its bounds in the world (its Aabb's eight corners through its GlobalTransform, the box
+    // around them; nullopt: no Aabb, unbounded: every cascade draws it).
+    bool castsShadows = true;
+    bool receivesShadows = true;
+    std::optional<Math::Aabb> worldBounds;
     // A retained mesh (no skin) and its index count, or MeshId{} with this frame's vertices and indices (skinned).
     MeshId mesh{};
     std::uint32_t indexCount = 0;
@@ -54,8 +60,42 @@ struct Extracted3dItem final {
 // render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order, and the
 // materials they name, each value once (AddMaterial).
 struct Extracted3dItems final {
+    static constexpr bool kInSummary = false;
     std::vector<Extracted3dItem> items;
     std::vector<ExtractedMaterial> materials;
+};
+
+// One draw another Module made for one camera, made already (render-effects declaration E.2 point 3, RD-26; a phase
+// item of Bevy's ViewSortedRenderPhases<Transparent3d>, bevy_core_pipeline/src/core_3d/mod.rs:382-437, that several
+// producers add to): Queue3d sorts it among the camera's mesh items by its group and distance and draws it as it is,
+// joined with nothing. Its material goes into the pass's materials by its value (AddMaterial).
+struct Queued3dDraw final {
+    // The source entity (ties of distance go by it).
+    std::uint64_t entity = 0;
+    // Where it stands in the world: its distance is the view-space z of it.
+    Math::Vec3 origin{};
+    ExtractedMaterial material;
+    BlendMode blend = BlendMode::Opaque;
+    bool depthTest = true;
+    bool depthWrite = true;
+    CullMode cull = CullMode::None;
+    // A retained mesh and its index count, or MeshId{} with its own vertices and indices.
+    MeshId mesh{};
+    std::uint32_t indexCount = 0;
+    std::vector<Vertex3D> vertices;
+    std::vector<std::uint32_t> indices;
+    // Its instances, drawn in this order.
+    std::vector<Instance3D> instances;
+};
+
+// render's Resource in the render World (mesh_render): each extracted camera's Queued3dDraws this frame, by the
+// cameras' order (as CameraPasses::byCamera). A producer writes its camera's slot before mesh_render's Queue3dPasses,
+// which hands each slot to Queue3d and empties it.
+struct Queued3dDraws final {
+    // Not in the World summary: the frame's draws on their way to the pipeline, not simulation state.
+    static constexpr bool kInSummary = false;
+
+    std::vector<std::vector<Queued3dDraw>> byCamera;
 };
 
 // What a frame's materials got wrong in their data (render-pipeline declaration 18.3 points 6 and 7): told, never
@@ -75,15 +115,21 @@ struct MaterialReport final {
 [[nodiscard]] std::optional<Material3d> MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* given, const WorldAsset::AssetView* view,
                                                    bool& fromContent);
 
-// A material's shader's id for a target of this colour space (the one way a ShaderRef becomes an id): a built-in one's
-// name through RenderShaders::Named; a game shader's variant through RenderShaders::Loaded, keyed by its asset's id and
-// life (AssetView::Life for a reference) or the address the author holds it at. nullopt: a game shader not loaded yet
-// in view; ShaderId{}: no shader of that kind. A full-screen pass whose author holds a ShaderRef takes its id here too.
-[[nodiscard]] std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders, ColourSpace space);
+// A material's shader's variants' ids (the one way a ShaderRef becomes ids), in ascending key order: a built-in one's
+// names through RenderShaders::Named (an empty name: none of that variant); each of a game shader's variants through
+// RenderShaders::Loaded, keyed by its asset's id and life (AssetView::Life for a reference) or the address the author
+// holds it at. nullopt: a game shader not loaded yet in view.
+[[nodiscard]] std::optional<std::vector<ExtractedShaderVariant>> ShaderIdsOf(const ShaderRef& shader, const WorldAsset::AssetView* view,
+                                                                            RenderShaders& shaders);
+// The id of one variant of a shader (ShaderIdsOf's of that key); ShaderId{}: the shader has none of that kind. A
+// full-screen pass whose author holds a ShaderRef takes its id here too.
+[[nodiscard]] std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders,
+                                                 ShaderVariantKey key);
 
 // A material as this frame draws it: each texture's picture through images (as a drawable's, ResolveImage; one not
-// ready yet: nullopt, the mesh is not drawn this frame), its shader's ids through ShaderIdOf (a game shader not loaded
-// yet: nullopt; one not for materials: refused), its named parameters laid out as the game shader's reflection says
+// ready yet: nullopt, the mesh is not drawn this frame), its shaders' ids through ShaderIdsOf, the vertex variants of
+// its vertexShader standing for its shader's (a game shader not loaded yet: nullopt; one not for materials, or a
+// vertexShader of no vertex variant: refused), its named parameters laid out as the game shader's reflection says
 // (PackParameters). A material of a game shader is from content (ExtractedMaterial::fromContent). view: as
 // ResolveImage's.
 [[nodiscard]] std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, const WorldAsset::AssetView* view,
@@ -142,6 +188,7 @@ struct ResolvedModel final {
 // bytes reach it (the one that passes it is made), the next ones wait for a later frame.
 class RenderModelMeshes final {
 public:
+    static constexpr bool kInSummary = false;
     explicit RenderModelMeshes(std::optional<std::uint64_t> bytesPerFrame = std::nullopt) : bytesPerFrame_(bytesPerFrame) {}
 
     // The retained mesh of this model mesh, made on meshes when there is none; its index count in indexCount. holder
@@ -177,9 +224,6 @@ private:
 // Whether a model mesh has something to draw: vertices, and indices of whole triangles.
 [[nodiscard]] bool HasGeometry(const Model::Mesh& mesh) noexcept;
 
-inline void HashValue(Kernel::Hasher&, const Extracted3dItems&) {}
-inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
-
 // A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none), uvs (zero when none) and
 // tangents (zero when none).
 [[nodiscard]] std::vector<Vertex3D> MeshVertices(const Model::Mesh& mesh);
@@ -213,13 +257,17 @@ inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 // to near (Bevy's Transparent3d), then those not depth-tested far to near (overlays
 // in the world); ties by source entity. Distance: the view-space z of the item's origin. Items that draw the same
 // retained mesh with the same material (its value), blend, depth and cull are instances of one draw, each with its
-// world and colour (automatic batching, big-map declaration section 16, Design Invariant IN-1): the opaque ones
+// world, colour and flags (kInstanceNotShadowReceiver when it receives no shadow) (automatic batching, big-map
+// declaration section 16, Design Invariant IN-1): the opaque ones
 // wherever they stand (a draw where its nearest instance stands, its instances near to far), the others only when they
 // are neighbours in that order. An item with geometry of its own (skinned) is a draw of its own. materials: the ones
-// the items name (Extracted3dItems::materials); the pass holds those its draws name, each once, in the order they are
-// first named. Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the camera is not valid or not a
-// 3D camera.
+// the items name (Extracted3dItems::materials, each value once); the pass holds those its draws name, each once, in the
+// order they are first named. queued: the draws other Modules made for this camera (Queued3dDraws), each sorted into
+// the same groups by its blend and depth test and its origin's distance (ties: by entity, a mesh item before a queued
+// draw), a draw of its own with its instances in their order, its material put in by its value (AddMaterial); none:
+// the pass is as without them. Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the camera is
+// not valid or not a 3D camera.
 [[nodiscard]] std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, std::span<const Extracted3dItem> items,
-                                            std::span<const ExtractedMaterial> materials);
+                                            std::span<const ExtractedMaterial> materials, std::span<const Queued3dDraw> queued);
 
 } // namespace GYO::Engine::Render

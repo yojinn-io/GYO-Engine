@@ -8,6 +8,10 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
+
+#include "engine/physics_3d/Queries.hpp"
 
 #include <algorithm>
 #include <map>
@@ -104,7 +108,170 @@ std::map<K::EntityId, PW::ItemIn> Places(K::World& world, const K::EntityId play
     return places;
 }
 
+bool Meets(const Math::Ray& ray, const object_fps_pvp::character::HitShape& shape, const float radius) {
+    namespace P = GYO::Engine::Physics3d;
+    return P::CastRay(P::Shape{P::Capsule{shape.a, shape.b, radius}}, P::Pose{}, ray, 100.0F).has_value();
+}
+
+// The input of a player in world that looks along a ray through the head of the first shapes (shrunk by margin) and
+// clear of every one of the second (grown by margin) and of the first's other shapes: searched over the head's face on a
+// grid of 2 * steps + 1 points a side.
+std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId shooter,
+                                          const std::vector<std::vector<object_fps_pvp::character::HitShape>>& hit,
+                                          const std::vector<std::vector<object_fps_pvp::character::HitShape>>& clear,
+                                          const float margin = 0.01F, const int steps = 8) {
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    PW::PlayerBody body = *world.Get<PW::PlayerBody>(shooter);
+    const Math::Vec3 eye = PW::ViewRay(rules, body).origin;
+    const object_fps_pvp::character::HitShape& head = hit.front().front();
+    const Math::Vec3 forward = Math::Normalize(head.a - eye);
+    const Math::Vec3 side = Math::Normalize(Math::Cross(forward, Math::Vec3{0, 1, 0}));
+    const Math::Vec3 up = Math::Cross(side, forward);
+    const auto grid = static_cast<float>(steps);
+    for (int i = -steps; i <= steps; ++i) {
+        for (int j = -steps; j <= steps; ++j) {
+            const Math::Vec3 to = head.a + side * (head.radius * static_cast<float>(i) / grid) + up * (head.radius * static_cast<float>(j) / grid) - eye;
+            PW::PlayerInput input = Input(std::atan2(to.x, to.z));
+            input.pitch = -std::atan2(to.y, std::sqrt(to.x * to.x + to.z * to.z));
+            body.yaw = input.yaw;
+            body.pitch = input.pitch;
+            const Math::Ray ray = PW::ViewRay(rules, body);
+            bool good = true;
+            for (const auto& shapes : hit) {
+                good = good && shapes.front().part == sim::HitPart::Head && Meets(ray, shapes.front(), shapes.front().radius - margin);
+                for (std::size_t s = 1; s < shapes.size(); ++s) good = good && !Meets(ray, shapes[s], shapes[s].radius + margin);
+            }
+            for (const auto& shapes : clear) {
+                for (const auto& shape : shapes) good = good && !Meets(ray, shape, shape.radius + margin);
+            }
+            if (good) return input;
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace
+
+TEST_CASE("world: the Match judges a shot on the pose of the set in the target's hand: the Nailer's head, where the empty hand has none") {
+    // Two Matches alike but for the target's hands: the Nailer and the AK, or nothing.
+    SwitchMatch armed;
+    SwitchMatch empty;
+    const K::EntityId shooter = armed.AddPlayer({5, 0, 3}, 0.0F, Both());
+    const K::EntityId target = armed.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, Both());
+    REQUIRE(empty.AddPlayer({5, 0, 3}, 0.0F, Both()) == shooter);
+    REQUIRE(empty.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, List{}) == target);
+    armed.Run(8);
+    empty.Run(8);
+    REQUIRE(armed.Now() == empty.Now());
+    REQUIRE(PW::HeldWeapon(empty.World(), target) == 0U);
+    // The shapes the Match places this step or the next (the step the shot is judged at), with the Nailer's set
+    // and with the character's own.
+    std::vector<std::vector<object_fps_pvp::character::HitShape>> nailer, own;
+    for (const std::uint64_t tick : {armed.Now(), armed.Now() + 1}) {
+        nailer.push_back(ShapesOf(armed.World(), target, tick, PW::HoldingOf(0U)));
+        own.push_back(ShapesOf(empty.World(), target, tick, PW::HoldingOf(std::nullopt)));
+    }
+    const std::optional<PW::PlayerInput> aim = AimBetween(armed.World(), shooter, nailer, own);
+    REQUIRE_MESSAGE(aim.has_value(), "[tp-judge-set] a ray through the Nailer's head clear of the empty hand's shapes");
+    PW::PlayerInput fire = *aim;
+    fire.Press(PW::kPressFire, true);
+    for (SwitchMatch* match : {&armed, &empty}) {
+        match->Steer(shooter, fire);
+        match->Run(1);
+        match->Steer(shooter, *aim);
+    }
+    REQUIRE(armed.Combat(shooter).shots == 1U);
+    REQUIRE(empty.Combat(shooter).shots == 1U);
+    const PW::ShotRecord& onArmed = *armed.World().Get<PW::ShotRecord>(shooter);
+    CHECK_MESSAGE(onArmed.kind == sim::ShotHitKind::Player, "[tp-judge-set] the Nailer's head is met");
+    CHECK_MESSAGE(onArmed.part == sim::HitPart::Head, "[tp-judge-set]");
+    CHECK_MESSAGE(empty.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
+                  "[tp-judge-set] the empty hand's pose has nothing there");
+}
+
+TEST_CASE("world: the Match judges a shot on the pose of a player punching: its head where the punch's clip has put it") {
+    // Two Matches alike but for the target's punch (empty-handed: its fists), thrown at nobody (3 m: past their reach).
+    SwitchMatch punching;
+    SwitchMatch standing;
+    const K::EntityId shooter = punching.AddPlayer({5, 0, 3}, 0.0F, Both());
+    const K::EntityId target = punching.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, List{});
+    REQUIRE(standing.AddPlayer({5, 0, 3}, 0.0F, Both()) == shooter);
+    REQUIRE(standing.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, List{}) == target);
+    punching.Run(8);
+    standing.Run(8);
+    punching.Steer(target, Pressing(PW::kPressFire, std::numbers::pi_v<float>));
+    punching.Run(1);
+    punching.Steer(target, Input(std::numbers::pi_v<float>));
+    standing.Run(1);
+    REQUIRE(punching.Combat(target).shots == 1U);
+    REQUIRE(standing.Combat(target).shots == 0U);
+    REQUIRE(punching.Combat(shooter).hp == standing.Combat(shooter).hp);
+    const PW::GameRules& rules = *punching.World().Resource<PW::GameRules>();
+    const std::uint32_t fists = PW::HoldingOf(rules.defaultWeapon);
+    // Within the punch's span: the first step whose head a ray meets clear of the standing pose's shapes.
+    std::optional<PW::PlayerInput> aim;
+    for (int step = 0; step < 24 && !aim; ++step) {
+        REQUIRE(punching.Now() == standing.Now());
+        std::vector<std::vector<object_fps_pvp::character::HitShape>> punch, stand;
+        for (const std::uint64_t tick : {punching.Now(), punching.Now() + 1}) {
+            punch.push_back(ShapesOf(punching.World(), target, tick, fists));
+            stand.push_back(ShapesOf(standing.World(), target, tick, fists));
+        }
+        aim = AimBetween(punching.World(), shooter, punch, stand);
+        if (!aim) {
+            punching.Run(1);
+            standing.Run(1);
+        }
+    }
+    REQUIRE_MESSAGE(aim.has_value(), "[pvp-punch-pose-judged] a ray through the punching head clear of the standing pose");
+    PW::PlayerInput fire = *aim;
+    fire.Press(PW::kPressFire, true);
+    for (SwitchMatch* match : {&punching, &standing}) {
+        match->Steer(shooter, fire);
+        match->Run(1);
+        match->Steer(shooter, *aim);
+    }
+    REQUIRE(punching.Combat(shooter).shots == 1U);
+    REQUIRE(standing.Combat(shooter).shots == 1U);
+    const PW::ShotRecord& onPunching = *punching.World().Get<PW::ShotRecord>(shooter);
+    CHECK_MESSAGE(onPunching.kind == sim::ShotHitKind::Player, "[pvp-punch-pose-judged] the punching head is met");
+    CHECK_MESSAGE(onPunching.part == sim::HitPart::Head, "[pvp-punch-pose-judged]");
+    CHECK_MESSAGE(standing.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
+                  "[pvp-punch-pose-judged] the standing pose has nothing there");
+}
+
+TEST_CASE("world: the Match judges a shot on the lowered pose of a player putting its weapon away") {
+    SwitchMatch match;
+    const K::EntityId shooter = match.AddPlayer({5, 0, 3}, 0.0F, Both());
+    const K::EntityId target = match.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, Both());
+    match.Run(8);
+    const std::uint64_t hide = Ticks(RulesOf("nailer_v2").hideSeconds);
+    match.Steer(target, Selecting(2, std::numbers::pi_v<float>));
+    match.Run(1);
+    const std::uint64_t since = match.Now();
+    REQUIRE(match.Active(target).target == 2U);
+    match.Steer(target, Input(std::numbers::pi_v<float>));
+    // Near the end of putting the Nailer away: the upper body most of the way to the lowered pose.
+    match.RunTo(since + hide - 3);
+    const PW::HeldChange change = PW::HeldChangeOf(match.Active(target), InHand(match.World(), target));
+    std::vector<std::vector<object_fps_pvp::character::HitShape>> lowered, steady;
+    for (const std::uint64_t tick : {match.Now(), match.Now() + 1}) {
+        lowered.push_back(ShapesOf(match.World(), target, tick, PW::HoldingOf(0U), change));
+        steady.push_back(ShapesOf(match.World(), target, tick, PW::HoldingOf(0U)));
+    }
+    // The head goes about 2 cm (the pistol's aim and the idle stand alike): a finer search, closer margins.
+    INFO("heads apart " << Math::Length(lowered[0][0].a - steady[0][0].a));
+    const std::optional<PW::PlayerInput> aim = AimBetween(match.World(), shooter, lowered, steady, 0.003F, 32);
+    REQUIRE_MESSAGE(aim.has_value(), "[tp-judge-change] a ray through the lowered head clear of the steady Nailer's shapes");
+    PW::PlayerInput fire = *aim;
+    fire.Press(PW::kPressFire, true);
+    match.Steer(shooter, fire);
+    match.Run(1);
+    REQUIRE(match.Combat(shooter).shots == 1U);
+    const PW::ShotRecord& record = *match.World().Get<PW::ShotRecord>(shooter);
+    CHECK_MESSAGE(record.kind == sim::ShotHitKind::Player, "[tp-judge-change] the lowered head is met");
+    CHECK_MESSAGE(record.part == sim::HitPart::Head, "[tp-judge-change]");
+}
 
 TEST_CASE("world: the shipped AK is an automatic weapon of its own rounds, with its put-away and take-out seconds") {
     const sim::WeaponRules nailer = RulesOf("nailer_v2");
@@ -147,7 +314,7 @@ TEST_CASE("world: a change of weapons puts the one in hand away, then takes the 
     match.Run(1);
     // Put away at began + hide: the AK in hand, taken out until its draw seconds have passed.
     REQUIRE(match.Now() == began + hide);
-    CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{2, 0, began, began + hide + draw}), "[ws-put-away]");
+    CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{2, 2, began, began + hide + draw}), "[ws-put-away]");
     CHECK_MESSAGE(PW::HeldWeapon(match.World(), a) == match.InSlot(a, 2), "[ws-put-away] the weapon in hand is slot 2's");
     match.Steer(a, Pressing(PW::kPressFire));
     match.RunTo(began + hide + draw - 1);
@@ -199,7 +366,7 @@ TEST_CASE("world: a respawn puts the first weapon slot in hand, the change under
     match.Kill(a);
     match.Run(8);
     REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
-    CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{1, 0, 0, 0}), "[ws-respawn-first]");
+    CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{1, 1, 0, 0}), "[ws-respawn-first]");
     // Under way: dead while putting the Nailer away.
     match.Steer(a, Selecting(2));
     match.Run(1);
@@ -208,7 +375,23 @@ TEST_CASE("world: a respawn puts the first weapon slot in hand, the change under
     match.Kill(a);
     match.Run(8);
     REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
-    CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{1, 0, 0, 0}), "[ws-respawn-first] the change forgotten");
+    CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{1, 1, 0, 0}), "[ws-respawn-first] the change forgotten");
+}
+
+TEST_CASE("world: a change whose slot no longer holds a weapon when the one in hand is put away ends where it began") {
+    SwitchMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, Both());
+    match.Steer(a, Selecting(2));
+    match.Run(1);
+    const std::uint64_t began = match.Now();
+    REQUIRE(match.Active(a).target == 2U);
+    match.Steer(a, Input());
+    match.World().Despawn(match.InSlot(a, 2));
+    match.RunTo(began + Ticks(RulesOf("nailer_v2").hideSeconds));
+    CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{1, 1, began, 0}), "[ws-target-gone] the Nailer still in hand, no change under way");
+    match.Steer(a, Pressing(PW::kPressFire));
+    match.Run(1);
+    CHECK_MESSAGE(match.Combat(a).shots == 1U, "[ws-target-gone] ready again");
 }
 
 TEST_CASE("world: a select of the slot in hand, an empty slot, a slot of no weapon or one the character lacks changes nothing") {
@@ -219,27 +402,115 @@ TEST_CASE("world: a select of the slot in hand, an empty slot, a slot of no weap
     const K::EntityId none = match.AddPlayer({3, 0, 3}, 0.0F, {{"nail_ammo", "pocket_1", 0, 60}});
     // The other's weapon in hand, AK, so the select of slot 2 meets the change rules too.
     const K::EntityId two = match.AddPlayer({7, 0, 3}, 0.0F, Both());
-    REQUIRE(match.Active(one) == (PW::ActiveItem{1, 0, 0, 0}));
+    REQUIRE(match.Active(one) == (PW::ActiveItem{1, 1, 0, 0}));
     REQUIRE(match.Active(none) == (PW::ActiveItem{0, 0, 0, 0}));
-    for (const std::uint8_t slot : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}, std::uint8_t{7}, std::uint8_t{255}}) {
+    for (const std::uint8_t slot : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}, std::uint8_t{7}}) {
         CAPTURE(static_cast<int>(slot));
         match.Steer(one, Selecting(slot));
         match.Steer(none, Selecting(slot));
         match.Run(2);
-        CHECK_MESSAGE(match.Active(one) == (PW::ActiveItem{1, 0, 0, 0}), "[ws-one-weapon] one weapon: no change");
+        CHECK_MESSAGE(match.Active(one) == (PW::ActiveItem{1, 1, 0, 0}), "[ws-one-weapon] one weapon: no change");
         CHECK_MESSAGE(match.Active(none) == (PW::ActiveItem{0, 0, 0, 0}), "[ws-empty-hand] no weapon: no change");
     }
+    // The default weapon already in hand: its select changes nothing either.
+    match.Steer(none, Selecting(PW::kSelectDefaultWeapon));
+    match.Run(2);
+    CHECK_MESSAGE(match.Active(none) == (PW::ActiveItem{0, 0, 0, 0}), "[ws-holster-in-hand] the default weapon in hand: no change");
     // Two weapons: the slot in hand, the pockets, past the character's slots.
-    for (const std::uint8_t slot : {std::uint8_t{1}, std::uint8_t{3}, std::uint8_t{4}, std::uint8_t{5}, std::uint8_t{7}, std::uint8_t{255}}) {
+    for (const std::uint8_t slot : {std::uint8_t{1}, std::uint8_t{3}, std::uint8_t{4}, std::uint8_t{5}, std::uint8_t{7}}) {
         CAPTURE(static_cast<int>(slot));
         match.Steer(two, Selecting(slot));
         match.Run(2);
-        CHECK_MESSAGE(match.Active(two) == (PW::ActiveItem{1, 0, 0, 0}), "[ws-ignore]");
+        CHECK_MESSAGE(match.Active(two) == (PW::ActiveItem{1, 1, 0, 0}), "[ws-ignore]");
     }
-    // The empty-handed player neither fires nor reloads.
+    // The empty-handed player fires its default weapon (the fists, no rounds) and does not reload: the nails stay.
     match.Steer(none, Pressing(PW::kPressFire));
     match.Run(3);
-    CHECK_MESSAGE(match.Combat(none).shots == 0U, "[ws-empty-hand]");
+    CHECK_MESSAGE(match.Combat(none).shots == 1U, "[ws-empty-hand] the default weapon fires");
+    CHECK_MESSAGE(match.Active(none) == (PW::ActiveItem{0, 0, 0, 0}), "[ws-empty-hand]");
+    CHECK_MESSAGE(match.StackIn(none, 3) == std::optional<std::uint32_t>{60}, "[ws-empty-hand] no rounds taken");
+}
+
+namespace {
+
+// The default weapon's rules (the fists, GameRules::defaultWeapon).
+sim::WeaponRules DefaultRules() {
+    const PW::GameContent& content = *ShippedContent();
+    return content.weapons.at(content.defaultWeapon).rules;
+}
+
+} // namespace
+
+TEST_CASE("world: the holster puts the weapon in hand away, then takes the default weapon out; no shot meanwhile, then it punches") {
+    // One weapon and two (P5): the rules read the slot in hand, not how many weapons there are.
+    for (const auto& [name, list] : std::vector<std::pair<std::string, List>>{
+             {"one", {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}}}, {"two", Both()}}) {
+        CAPTURE(name);
+        SwitchMatch match;
+        const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, list);
+        REQUIRE_MESSAGE(match.Active(a) == PW::ActiveItem::Holding(1), "[ws-entry-holding] the first weapon in hand, no change under way");
+        const std::uint64_t hide = Ticks(RulesOf("nailer_v2").hideSeconds);
+        const std::uint64_t draw = Ticks(DefaultRules().drawSeconds);
+        match.Steer(a, Selecting(PW::kSelectDefaultWeapon));
+        match.Run(1);
+        const std::uint64_t began = match.Now();
+        CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{1, 0, began, 0}), "[ws-holster-start] the Nailer in hand, going to the default weapon");
+        CHECK_MESSAGE(!match.Active(a).Ready(match.Now()), "[ws-holster-start] not ready while changing");
+        const HeldPose hiding = HeldPoseOf(match.World(), a);
+        CHECK_MESSAGE(hiding.change.changing, "[ws-holster-changing] changing to slot 0 is changing");
+        const sim::AnimationInput posed = PW::AnimationInputOf(*match.World().Get<PW::Owner>(a), *match.World().Get<PW::PlayerBody>(a),
+                                                               match.Combat(a), *match.World().Get<PW::HitRecord>(a), {}, match.Now(),
+                                                               static_cast<std::uint64_t>(kStep), hiding.change, hiding.holding);
+        CHECK_MESSAGE(posed.hideStart.has_value(), "[ws-holster-changing] the clips put the Nailer away");
+        // Putting the Nailer away: no shot.
+        match.Steer(a, Pressing(PW::kPressFire));
+        match.RunTo(began + hide - 1);
+        CHECK_MESSAGE(match.Combat(a).shots == 0U, "[ws-holster-hide-no-fire]");
+        CHECK(match.Active(a).slot == 1U);
+        match.Run(1);
+        CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{0, 0, began, began + hide + draw}), "[ws-holster-put-away] the default weapon in hand");
+        // Taking the fists out: no punch; then one, on the fists' rules, with no round taken.
+        match.RunTo(began + hide + draw - 1);
+        CHECK_MESSAGE(match.Combat(a).shots == 0U, "[ws-holster-draw-no-fire]");
+        match.Run(1);
+        CHECK_MESSAGE(match.Combat(a).shots == 1U, "[ws-holster-punch] ready at its tick");
+        CHECK_MESSAGE(match.RoundsIn(a, 1) == 12U, "[ws-holster-punch] the Nailer's magazine untouched");
+        // Back to the Nailer: the fists put away over their own hide seconds.
+        match.Steer(a, Selecting(1));
+        match.Run(1);
+        const std::uint64_t back = match.Now();
+        match.Steer(a, Input());
+        match.RunTo(back + Ticks(DefaultRules().hideSeconds) - 1);
+        CHECK_MESSAGE(match.Active(a).slot == 0U, "[ws-holster-back] the fists put away over their hide seconds");
+        match.Run(1);
+        CHECK_MESSAGE(match.Active(a) == (PW::ActiveItem{1, 1, back, match.Now() + Ticks(RulesOf("nailer_v2").drawSeconds)}),
+                      "[ws-holster-back] the Nailer taken out");
+    }
+}
+
+TEST_CASE("world: the holster stops the reload of the weapon in hand; a respawn puts the first weapon in hand again") {
+    SwitchMatch match;
+    List list = Both();
+    list[0].rounds = 5;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, list);
+    match.Steer(a, Pressing(PW::kPressReload));
+    match.Run(1);
+    const K::EntityId nailer = match.InSlot(a, 1);
+    const std::uint64_t reloadEnd = match.World().Get<PW::WeaponTiming>(nailer)->reloadEndTick;
+    REQUIRE(reloadEnd != 0U);
+    match.Steer(a, Selecting(PW::kSelectDefaultWeapon));
+    match.Run(1);
+    CHECK_MESSAGE(match.World().Get<PW::WeaponTiming>(nailer)->reloadEndTick == 0U, "[ws-holster-stops-reload]");
+    match.Steer(a, Input());
+    match.RunTo(reloadEnd + 4);
+    CHECK_MESSAGE(match.RoundsIn(a, 1) == 5U, "[ws-holster-stops-reload] nothing loaded");
+    CHECK_MESSAGE(match.StackIn(a, 3) == std::optional<std::uint32_t>{60}, "[ws-holster-stops-reload] no nail taken");
+    REQUIRE(match.Active(a).slot == 0U);
+    // Holstered, then dead: the respawn is not where it was left.
+    match.Kill(a);
+    match.Run(8);
+    REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
+    CHECK_MESSAGE(match.Active(a) == PW::ActiveItem::Holding(1), "[ws-holster-respawn] the first weapon again");
 }
 
 TEST_CASE("world: a select while the weapon in hand is put away changes nothing; one while the next is taken out changes again") {
@@ -327,7 +598,7 @@ TEST_CASE("world: three weapons: each slot that holds one can be changed to; the
         match.Steer(a, Input());
         match.RunTo(match.Now() + Ticks(1.5));
         CHECK_MESSAGE(match.Active(a).slot == slot, "[ws-any-count]");
-        CHECK(match.Active(a).target == 0U);
+        CHECK(match.Active(a).target == slot);
     }
 }
 
@@ -387,4 +658,48 @@ TEST_CASE("world: a Client predicts its own change of weapons and the AK's shots
     CHECK_MESSAGE(other.Get<PW::ActiveItem>(one)->slot == 2U, "[ws-public-active]");
     CHECK_MESSAGE(PW::HeldWeapon(other, one) == ak, "[ws-public-active] the other Client sees the AK in hand");
     CHECK_MESSAGE(other.Get<PW::Magazine>(ak) == nullptr, "[ws-private-magazine]");
+}
+
+TEST_CASE("world: the other Client poses a player changing weapons on the Match's inputs: its set and its change, each phase") {
+    std::map<std::uint64_t, List> carried;
+    for (std::uint64_t user = 1; user <= 2; ++user) carried[user] = Both();
+    Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried);
+    session.Frames(90);
+    K::World& match = session.Match();
+    K::World& other = session.Client(1);
+    const K::EntityId one = PlayerOf(match, 1);
+    REQUIRE(one != 0);
+    const float yaw = match.Get<PW::PlayerBody>(one)->yaw;
+    const std::uint64_t hide = Ticks(RulesOf("nailer_v2").hideSeconds);
+    const std::uint64_t draw = Ticks(RulesOf("patchwood_ak").drawSeconds);
+    // What the body's pose reads of the weapon in hand (its set and the change's moments), each end from its own
+    // state: the same. The pose the other Client shows from them: ClientTests' [tp-client-lowered].
+    const auto same = [&](const std::string& phase) {
+        CAPTURE(phase);
+        const HeldPose atMatch = HeldPoseOf(match, one);
+        const HeldPose atOther = HeldPoseOf(other, one);
+        CHECK_MESSAGE(atOther.holding == atMatch.holding, "[tp-ends-same] the set");
+        CHECK_MESSAGE(atOther.change == atMatch.change, "[tp-ends-same] the change of weapons");
+        return atMatch;
+    };
+    const HeldPose before = same("before");
+    CHECK(before.holding == 1U);
+    CHECK(!before.change.changing);
+    session.Frame({Selecting(2, yaw)});
+    // The Match takes the select a few steps later (the input's way there): the change begins on its tick.
+    for (int frame = 0; frame < 30 && !match.Get<PW::ActiveItem>(one)->Changing(); ++frame) session.Frame({Input(yaw)});
+    REQUIRE(match.Get<PW::ActiveItem>(one)->target == 2U);
+    const std::uint64_t began = match.Get<PW::ActiveItem>(one)->since;
+    // Halfway through putting the Nailer away, halfway through taking the AK out, and once it is out.
+    session.Frames(static_cast<int>(began + hide / 2 - TickOf(match)), {Input(yaw)});
+    const HeldPose hiding = same("putting away");
+    CHECK_MESSAGE(hiding.holding == 1U, "[tp-ends-same] the Nailer's set while it is put away");
+    CHECK(hiding.change.changing);
+    session.Frames(static_cast<int>(began + hide + draw / 2 - TickOf(match)), {Input(yaw)});
+    const HeldPose drawing = same("taking out");
+    CHECK_MESSAGE(drawing.holding == 2U, "[tp-ends-same] the AK's set while it is taken out");
+    CHECK(drawing.change.readyTick == began + hide + draw);
+    session.Frames(static_cast<int>(draw), {Input(yaw)});
+    const HeldPose after = same("after");
+    CHECK(after.holding == 2U);
 }

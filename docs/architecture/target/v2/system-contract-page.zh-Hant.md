@@ -66,7 +66,7 @@ r.AddSystem<&ApplyHits>({.name = "ApplyHits", .mounts = {At("Tick", "Simulate", 
 
 - **名字**。
 - **掛在哪裡**：哪個 schedule 的哪個 stage。schedule 與 stage 的名字全由產品自己給。
-- **先後**（可選）：`before`、`after` 寫別的 System 的名字。
+- **先後**（可選）：`before`、`after` 寫別的 System、set 或 sync point 的**標籤型別**（帶名字常數 `kName` 的型別，例 `.after = {Camera::UpdateSet{}}`），不寫字串；拼錯是編譯錯誤。當作目標的 System 登記時用同一個常數當名字（`std::string(UpdateCamerasSystem::kName)`）。標籤分兩種：set 的標籤繼承 `Kernel::SetLabel`，只有它能寫進 `sets`（加入 set），排在它前後就是排在 set 的每個成員前後；其他標籤指 System 或 sync point。同名的 set 和 System 是兩個目標，不互相代替（Bevy 也分：System 自己的 type set 不能 `in_set`，`bevy_ecs/src/schedule/config.rs:615-618`）。目標這一次不在 schedule 裡（它的 Module 沒載入、或被拿掉）時，這條先後不存在、不是錯誤，列在 `FrozenRegistry::UnresolvedOrders`；作者的測試可以讀它、斷言它是空的。〔`v8-arch-gyo2-typed-order-targets`，草稿，合併前核准定稿〕
 - **run 條件**（可選）：一個回傳 `bool`、只讀不寫的函式。
 - **外部副作用**（可選）。
 - Resource 可以標 **`threadBound`**（綁執行緒）：值放進去的那條執行緒以外碰它就是斷言（第 5 節）。
@@ -431,7 +431,7 @@ SystemResult LoadSave(ExclusiveWorld<> world) {
 - **什麼時候看得到**：之後一輪登記的東西，`BuildPlans` 成功之前外面看不到（`FrozenRegistry` 與 World 都還是舊的）。成功時版本號加一；用這份 Registry 建的 World 下一次被用到時自己接上，所以建好之後、下一次 `Run` 之前，World API 就能用新的元件與 Resource。舊的 System 保留 `Changed` 的基準與 `Local`。
 - **失敗**：建 Plan 失敗或呼叫 `DiscardRegistrations()`，那一輪整個丟掉，Registry 與 World 留在上一個版本，那一輪發出的 id 作廢、下一輪接著上一版發。
 - **之後一輪准什麼**：新的元件、Resource、事件、具名集合、schedule、stage、System 的集合、effect、System，`RemoveSystem`，在既有的 schedule 上掛新 System。不准（R-E7，那一輪丟掉、World 照跑）：對已有的元件加 hook 或初始值宣告、對已有的具名集合加成員、配發器、`DigestSet`、`RequireExplicitZones`。
-- **拿掉 System**：`r.RemoveSystem("名字")`，下一次 `BuildPlans` 生效；不在表裡回 false。`FrozenRegistry::Systems()` 照樣列出它（`removed` 為真）；同一個名字可以再登記；還有別的 System 的 before／after 指著它時建 Plan 失敗（D-E4）。
+- **拿掉 System**：`r.RemoveSystem("名字")`，下一次 `BuildPlans` 生效；不在表裡回 false。`FrozenRegistry::Systems()` 照樣列出它（`removed` 為真）；同一個名字可以再登記；還有別的 System 的 before／after 指著它時，那條先後不存在、列進 `FrozenRegistry::UnresolvedOrders`（〔`v8-arch-gyo2-typed-order-targets`，草稿〕原為建 Plan 失敗 D-E4）。
 - **World 准不准**：`WorldExecutor(registry, "名字", WorldOptions{.dynamicInsert = false})`。只要有一個這樣的 World 活著，那份 Registry 的 `Register` 就回 `DynamicInsertRefused`、什麼都不改（同一份 Registry 上准的 World 也一起被擋）。要不要記警告由呼叫的人決定（Kernel 只回傳錯誤）。准的時候不保證兩端的指紋一致。
 - **不能做的**（斷言）：在 `Register` 的回呼裡再呼叫 `Register`／`BuildPlans`／`DiscardRegistrations`；有登記待建時建 World；用這份 Registry 建的 World 在 `WorldExecutor::Run` 裡時呼叫那三個：它的 System、hook、初始值函式、它跑的別的 World 都算（別的 Registry 可以）。同一份 Registry 的登記與它的 World 的建立、銷毀、執行，要在同一條執行緒上做或由呼叫的人排好（Kernel 看不到，[共用規則頁](../../../cross-component-rules.md) CCR-5）。
 - **讀登記表**：`FrozenRegistry` 另外交出 `Version()`、`Hooks()`、`InitialValues()`、`Schedules()`、`Sets()`、`OrderGraph(schedule)`（解析後的順序，System 對 System，每條標來源：stage、宣告、同步點、平手）、`SystemInfo::effects`。`FrozenRegistry` 物件一直有效，它交出的清單在版本號變了之後要重新讀（CCR-4）。

@@ -520,10 +520,10 @@ TEST_CASE("replication: a replaced client World resyncs: the server takes its co
 namespace {
 
 struct SentMessages {
+    static constexpr bool kInSummary = false;
     std::uint64_t frames = 0;
     std::uint64_t sent = 0;
 };
-inline void HashValue(K::Hasher&, const SentMessages&) {}
 
 // At the server, Main/Update: one DoorOpened a frame for 40 frames once a client is connected.
 K::SystemResult SendEveryFrame(K::Res<N::NetWorldLink> link, K::ResMut<SentMessages> log, K::MessageWriter<DoorOpened> opened) {

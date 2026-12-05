@@ -1,11 +1,12 @@
 #pragma once
 
 // The values the rules act with (inventory-i1 declaration 2.5; integration declaration S10): each owner keeps base
-// values -- a weapon its rules (weapon.json), a character its health (character.json), the rules their tables (world/Rules.hpp) -- and
+// values -- a weapon its rules (weapon.json), a character its health and movement ability (character.json), the rules their tables (world/Rules.hpp) -- and
 // whatever acts on them reads the final value here: the base value, and later what modifies it (a modifier is a
 // component on an item, found by these functions; none yet, so the base value is the final one). Final values are
 // not kept: they are computed when used.
 
+#include "object_fps_pvp/sim/Movement.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
@@ -21,11 +22,28 @@ struct StatView final {
     std::function<const Item*(K::EntityId)> item;
 };
 
-// The rules a weapon (an item entity) acts with in its holder's hands; nullopt when the entity is not a weapon.
+// The rules a weapon (an item entity) acts with in its holder's hands; nullopt when the entity is not a weapon. Weapon
+// 0: the holder's default weapon (GameRules::defaultWeapon), which is no item.
 [[nodiscard]] std::optional<sim::WeaponRules> FinalWeaponRules(const StatView& view, K::EntityId weapon, K::EntityId holder);
+
+// The weapon a holder acts with (world/Wielding.hpp finds it) and the rules it acts with (FinalWeaponRules).
+struct Wielded final {
+    // The item in hand (0: the holder's default weapon, which is no item).
+    K::EntityId item = 0;
+    // What keeps the weapon's state (WeaponTiming, and Magazine when it has one): the item, or for the default weapon
+    // the holder itself.
+    K::EntityId state = 0;
+    sim::WeaponRules rules;
+    // Its index in the weapon table.
+    std::uint32_t weapon = 0;
+};
 
 // The values a character (a player entity) acts with.
 [[nodiscard]] sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId character);
+
+// What a character (a player entity) moves with: its movement ability under the world's movement rules
+// (sim::MovementOf; movement-split declaration 3.1).
+[[nodiscard]] sim::Movement FinalMovement(const StatView& view, K::EntityId character);
 
 // The weapon table's rules an item definition names (nullptr: the item is not a weapon). The base values: rules act
 // with FinalWeaponRules.

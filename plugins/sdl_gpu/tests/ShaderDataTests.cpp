@@ -7,10 +7,13 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
+#include <ostream>
 #include <string>
 #include <vector>
 
 #include "engine/asset/LoadContext.hpp"
+#include "engine/render/ShaderAbi.hpp"
 #include "engine/render/ShaderLoader.hpp"
 
 #include "TestShaders.hpp"
@@ -19,8 +22,12 @@ namespace GYO::Plugins::SDLGPU {
 
 namespace G = GYO::Plugins::SDLGPU;
 namespace R = GYO::Engine::Render;
+namespace Abi = GYO::Engine::Render::ShaderAbi;
 
 namespace {
+
+constexpr R::ShaderVariantKey kEncoded = R::FragmentKey(R::ColourSpace::Encoded);
+constexpr R::ShaderVariantKey kLinear = R::FragmentKey(R::ColourSpace::Linear);
 
 bool HasCode(const R::ShaderVariantData& variant) {
     if (variant.code.empty()) return false;
@@ -37,25 +44,71 @@ TEST_CASE("sdl_gpu shader data: a material's two variants come with their parame
     const std::shared_ptr<const R::ShaderData> tint = G::TestShaderData("test_material_tint", &why);
     REQUIRE_MESSAGE(tint.get() != nullptr, why);
     CHECK_MESSAGE(tint->use == R::ShaderUse::Material, "[gs-use] the settings' use");
-    REQUIRE_MESSAGE((tint->encoded && tint->linear), "[gs-variants] both variants the settings ask for");
+    REQUIRE_MESSAGE((tint->VariantFor(kEncoded) && tint->VariantFor(kLinear)), "[gs-variants] both variants the settings ask for");
     const std::vector<R::ShaderParameter> parameters{{"tint", 0, R::ShaderParameterType::Float4}};
     CHECK_MESSAGE((tint->layout.parameters == parameters && tint->layout.parameterBytes == 16), "[gs-parameters] the cbuffer's member, offset, type and size");
     CHECK_MESSAGE(tint->layout.textures == std::vector<std::string>{"meshTexture"}, "[gs-textures] the texture's name");
-    for (const R::ShaderVariantData* variant : {&*tint->encoded, &*tint->linear}) CHECK_MESSAGE(HasCode(*variant), "[gs-code] code in this build's formats");
-    CHECK_MESSAGE((tint->ResourcesFor(R::ColourSpace::Encoded) == R::ShaderResourceCounts{1, 0, 0, 1} &&
-                   tint->ResourcesFor(R::ColourSpace::Linear) == R::ShaderResourceCounts{1, 0, 0, 2}),
+    for (const R::ShaderVariantData* variant : {tint->VariantFor(kEncoded), tint->VariantFor(kLinear)}) CHECK_MESSAGE(HasCode(*variant), "[gs-code] code in this build's formats");
+    CHECK_MESSAGE((tint->ResourcesFor(kEncoded) == R::ShaderResourceCounts{1, 0, 0, 1} &&
+                   tint->ResourcesFor(kLinear) == R::ShaderResourceCounts{1, 0, 0, 2}),
                   "[gs-counts] the linear variant declares the linear colour uniform besides the parameters'");
     const std::shared_ptr<const R::ShaderData> two = G::TestShaderData("test_material_two", &why);
     REQUIRE_MESSAGE(two.get() != nullptr, why);
     CHECK_MESSAGE((two->layout.textures == std::vector<std::string>{"meshTexture", "secondTexture"} && two->layout.parameters.empty() && two->layout.parameterBytes == 0),
                   "[gs-textures] two textures in sampler order, no parameters");
+    const std::shared_ptr<const R::ShaderData> view = G::TestShaderData("test_material_view", &why);
+    REQUIRE_MESSAGE(view.get() != nullptr, why);
+    const std::uint32_t read = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture);
+    CHECK_MESSAGE((view->layout.textures == std::vector<std::string>{"meshTexture"} && view->layout.viewTextures == read &&
+                   view->ResourcesFor(kEncoded) == R::ShaderResourceCounts{3, 0, 1, 0, read}),
+                  "[gs-view-textures] its own texture, then the view's two it reads (their set; a sampler each), and the view's buffer");
+}
+
+TEST_CASE("sdl_gpu shader data: a material of a vertex and a fragment stage comes with a vertex variant, its entry point and counts") {
+    // test_material_vertex.hlsl: settings stages vertex and fragment; one cbuffer both stages read, the visibility ranges
+    // its vertex stage reads (render-effects declaration E0, M3).
+    std::string why;
+    const std::shared_ptr<const R::ShaderData> moved = G::TestShaderData("test_material_vertex", &why);
+    REQUIRE_MESSAGE(moved.get() != nullptr, why);
+    const R::ShaderVariantData* vertex = moved->VariantFor(R::VertexKey());
+    REQUIRE_MESSAGE((vertex != nullptr && moved->VariantFor(kEncoded) && moved->VariantFor(kLinear)),
+                    "[e0-gs-variants] its vertex variant besides the two fragment ones");
+    REQUIRE_MESSAGE(moved->variants.size() == 3, "[e0-gs-variants] three variants, no more");
+    CHECK_MESSAGE((moved->variants[0].key == R::VertexKey() && moved->variants[1].key == kEncoded && moved->variants[2].key == kLinear),
+                  "[e0-gs-order] in key order: the vertex stage's first");
+    CHECK_MESSAGE(HasCode(*vertex), "[e0-gs-code] the vertex variant's code in this build's formats");
+    bool entries = !vertex->code.empty();
+    for (const R::ShaderCode& code : vertex->code) entries = entries && code.entryPoint.find(Abi::kVertexEntryPoint) != std::string::npos;
+    CHECK_MESSAGE(entries, "[e0-gs-entry] each format's entry point is the vertex stage's (" << Abi::kVertexEntryPoint << ")");
+    const std::vector<R::ShaderParameter> parameters{{"offset", 0, R::ShaderParameterType::Float4}, {"weights", 16, R::ShaderParameterType::Float4}};
+    CHECK_MESSAGE((moved->layout.parameters == parameters && moved->layout.parameterBytes == 32 &&
+                   moved->layout.textures == std::vector<std::string>{"meshTexture"}),
+                  "[e0-gs-layout] one layout: the cbuffer both stages read, the fragment stage's texture");
+    const std::optional<R::ShaderResourceCounts> counts = moved->ResourcesFor(R::VertexKey());
+    REQUIRE(counts.has_value());
+    CHECK_MESSAGE((*counts == R::ShaderResourceCounts{0, 0, 1, 2}), "[e0-gs-counts] no sampler, the range table, the view's and the parameters' uniforms");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(*counts, moved->layout.parameterBytes) == nullptr, "[e0-gs-fits] what render's vertex ABI takes");
+    CHECK_MESSAGE((moved->ResourcesFor(kEncoded) == R::ShaderResourceCounts{1, 0, 0, 1}), "[e0-gs-counts] its fragment stage as a material's");
+}
+
+TEST_CASE("sdl_gpu shader data: a shader that reads one of the view's textures has that slot's bit, slot by slot") {
+    // test_view_slot_<s>.hlsl reads slot s alone, by its name (ViewTextures.h's list): the tool's names and slots are
+    // render's.
+    for (std::uint32_t slot = 0; slot < Abi::kViewTextures; ++slot) {
+        std::string why;
+        const std::shared_ptr<const R::ShaderData> shader = G::TestShaderData("test_view_slot_" + std::to_string(slot), &why);
+        REQUIRE_MESSAGE(shader.get() != nullptr, why);
+        CHECK_MESSAGE((shader->layout.textures.empty() && shader->layout.viewTextures == Abi::ViewTextureBit(slot) &&
+                       shader->ResourcesFor(kEncoded) == R::ShaderResourceCounts{1, 0, 0, 0, Abi::ViewTextureBit(slot)}),
+                      "[gs-view-slot] slot " << slot << " (" << Abi::kViewTextureNames[slot] << ") read alone: its bit, one sampler");
+    }
 }
 
 TEST_CASE("sdl_gpu shader data: each parameter's offset and type are the cbuffer's, as HLSL packs it") {
     std::string why;
     const std::shared_ptr<const R::ShaderData> allTypes = G::TestShaderData("test_layout", &why);
     REQUIRE_MESSAGE(allTypes.get() != nullptr, why);
-    REQUIRE(allTypes->encoded);
+    REQUIRE(allTypes->VariantFor(kEncoded));
     const std::vector<R::ShaderParameter>& parameters = allTypes->layout.parameters;
     REQUIRE_MESSAGE(parameters.size() == 13, "[gs-layout] every member reflected");
     const std::vector<R::ShaderParameter> first{{"colour", 0, R::ShaderParameterType::Float4},
@@ -81,9 +134,9 @@ TEST_CASE("sdl_gpu shader data: a full-screen shader comes with the variant its 
     std::string why;
     const std::shared_ptr<const R::ShaderData> shift = G::TestShaderData("test_shift", &why);
     REQUIRE_MESSAGE(shift.get() != nullptr, why);
-    CHECK_MESSAGE((shift->use == R::ShaderUse::Fullscreen && shift->encoded && !shift->linear), "[gs-variants] the encoded variant only");
+    CHECK_MESSAGE((shift->use == R::ShaderUse::Fullscreen && shift->VariantFor(kEncoded) && !shift->VariantFor(kLinear)), "[gs-variants] the encoded variant only");
     CHECK_MESSAGE((shift->layout.parameters == std::vector<R::ShaderParameter>{{"offset", 0, R::ShaderParameterType::Float4}} &&
-                   shift->layout.textures == std::vector<std::string>{"source"} && shift->ResourcesFor(R::ColourSpace::Encoded) == R::ShaderResourceCounts{1, 0, 0, 1}),
+                   shift->layout.textures == std::vector<std::string>{"source"} && shift->ResourcesFor(kEncoded) == R::ShaderResourceCounts{1, 0, 0, 1}),
                   "[gs-parameters] its parameters, input and counts");
 }
 

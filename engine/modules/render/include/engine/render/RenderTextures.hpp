@@ -22,8 +22,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
-
 namespace GYO::Engine::Render {
 
 // A texture's id. TextureId{} (0) is the white texture, always there, never made or let go: a draw with it shows its
@@ -124,6 +122,20 @@ struct FollowTarget final {
     friend bool operator==(const FollowTarget&, const FollowTarget&) = default;
 };
 
+// How a render target's pictures are laid out (C declaration 1.2 point 2; Design Invariant RD-2).
+enum class TargetShape : std::uint8_t {
+    // One picture.
+    Plane = 1,
+    // Layers of the same size and format: a depth-only pass draws on one of them (PassDepth::layer), a shader samples
+    // them as one array (the directional lights' cascades, Bevy's directional_shadow_textures, a Depth32Float 2D array,
+    // bevy_pbr/src/render/light.rs:1524-1567).
+    Array,
+};
+
+// The layers a render target holds at most: what every GPU API SDL_GPU runs on gives a 2D array (Vulkan's
+// maxImageArrayLayers is at least 256; Bevy takes the device's own limit, light.rs:1229-1234).
+inline constexpr std::uint32_t kMaxTargetLayers = 256;
+
 // A render target: a texture passes draw into and later draws sample.
 struct RenderTargetDesc final {
     // Its size: fixed, or another target's.
@@ -131,6 +143,10 @@ struct RenderTargetDesc final {
     RenderTargetFormat format = RenderTargetFormat::Rgba8Unorm;
     // How a draw that samples a colour target reads between its pixels (a Depth target: always the nearest).
     TextureFilter filter = TextureFilter::Linear;
+    // Plane: one picture (layers 1). Array: layers pictures, 1 to kMaxTargetLayers; only a Depth target is an array.
+    // Another number of layers is another target (made anew, with no picture).
+    TargetShape shape = TargetShape::Plane;
+    std::uint32_t layers = 1;
 
     friend bool operator==(const RenderTargetDesc&, const RenderTargetDesc&) = default;
 };
@@ -187,6 +203,7 @@ struct RenderCommands;
 // (refused) is not in it, and is asked for again the next frame.
 class RenderFrameReceipt final {
 public:
+    static constexpr bool kInSummary = false;
     // A pass of this frame drew on the target (as colour or as depth) and the frame was handed to the GPU.
     void RecordDrawn(TextureId target);
     // The target's texture is now this size (made at it); a later size of the same frame replaces it.
@@ -201,12 +218,11 @@ private:
     std::vector<TextureTargetSize> applied_;
 };
 
-inline void HashValue(Kernel::Hasher&, const RenderFrameReceipt&) {}
-
 // render_world's Resource. The asks of a frame stay until render_world clears them after the frame was drawn (its
 // Cleanup stage); a backend reads them in order before it draws. Ids are never given twice.
 class RenderTextures final {
 public:
+    static constexpr bool kInSummary = false;
     // A new texture with these pixels. A zero width or height, or pixels of another size, is a Programmer Error.
     TextureId Create(TextureDesc desc, std::vector<std::uint8_t> pixels);
     // Replaces a region of a texture. An id that is not live (never made, or let go), a region not inside the
@@ -222,7 +238,8 @@ public:
     // until the backend draws on it (RenderFrameReceipt, EndFrame): the first pass that draws on it then starts from
     // transparent black (a Depth target: cleared to 1). A pass samples it only after a pass of the same frame drew on
     // it, or the frame retains it after a frame drew on it at its size (WasDrawn; RenderCommands.hpp, RP-3). A fixed
-    // size of zero width or height, or following an id that is not a live target, is a Programmer Error.
+    // size of zero width or height, following an id that is not a live target, a plane of other than one layer, or an
+    // array of no layers, more than kMaxTargetLayers or a format other than Depth, is a Programmer Error.
     TextureId CreateTarget(RenderTargetDesc desc);
     // The main target's size this frame (the window's, as the source World's cameras computed with it; camera_render
     // sets it in the extract; a render World without cameras sets it itself): targets that follow it take it.
@@ -287,7 +304,5 @@ private:
     std::optional<TargetSize> main_;
     std::vector<TextureOp> pending_;
 };
-
-inline void HashValue(Kernel::Hasher&, const RenderTextures&) {}
 
 } // namespace GYO::Engine::Render

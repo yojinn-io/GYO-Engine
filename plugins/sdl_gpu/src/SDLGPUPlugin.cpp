@@ -110,14 +110,14 @@ namespace {
 
 using SystemResult = Engine::Base::Result<void, Kernel::KernelError>;
 
-// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Hashes nothing: it points at
+// The World's handle (registered by Build; bound to the thread that puts it, DI-KS 14). Not in the World summary: it points at
 // a service outside the World (as sdl_window's handle).
 struct SDLGPUHandle final {
+    static constexpr bool kInSummary = false;
     Service* service = nullptr;
     // Which World this is, for the texture and mesh tables (Service::Submit).
     std::uint64_t world = 0;
 };
-inline void HashValue(Kernel::Hasher&, const SDLGPUHandle&) {}
 
 // render_world's Submit stage: the frame's presentation, asks and passes to the window. Reads the render World, writes
 // only the frame's receipt (SDL-5).
@@ -190,7 +190,7 @@ void SDLGPUPlugin::Build(O::WorldSetup& setup) {
     Kernel::Registrar& r = setup.Registrar();
     r.Resource<SDLGPUHandle>({.name = "SDLGPUHandle", .threadBound = true});
     Kernel::SystemOptions submit;
-    submit.name = "GPUSubmit";
+    submit.name = std::string(GPUSubmitSystem::kName);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = std::string(RW::kSubmitStage);

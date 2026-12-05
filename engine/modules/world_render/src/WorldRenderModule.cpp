@@ -13,6 +13,7 @@
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Effects.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/RenderTargets.hpp"
 
@@ -50,9 +51,9 @@ SystemResult WriteRenderTargetSizes(Kernel::Res<Render::RenderTargets> targets, 
 // The cameras whose TargetUpdate was Once at the end of the last frame: the render World extracted them as Once (its
 // extract reads the source as the source's frame left it).
 struct SeenOnce final {
+    static constexpr bool kInSummary = false;
     std::vector<Kernel::EntityId> cameras;
 };
-inline void HashValue(Kernel::Hasher&, const SeenOnce&) {}
 
 // At the end of the frame (Last): which cameras are Once now.
 SystemResult NoteOnceUpdates(Kernel::Query<Kernel::Read<Render::TargetUpdate>> updates, Kernel::ResMut<SeenOnce> seen) {
@@ -89,6 +90,8 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::Shape2d>({.name = "Shape2d"});
     r.Component<Render::Mesh3d>({.name = "Mesh3d"});
     r.Component<Render::MeshMaterial3d>({.name = "MeshMaterial3d"});
+    r.Component<Render::ParticleEmitter>({.name = "ParticleEmitter"});
+    r.Component<Render::Trail>({.name = "Trail"});
     r.Component<Render::SkinPose>({.name = "SkinPose"});
     r.Component<Render::Camera3dDepth>({.name = "Camera3dDepth"});
     r.Component<Render::RenderLayers>({.name = "RenderLayers"});
@@ -105,6 +108,11 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::PointLight>({.name = "PointLight"});
     r.Component<Render::SpotLight>({.name = "SpotLight"});
     r.Component<Render::AmbientLight>({.name = "AmbientLight"});
+    r.Component<Render::CascadeShadowConfig>({.name = "CascadeShadowConfig"});
+    r.Component<Render::NotShadowCaster>({.name = "NotShadowCaster"});
+    r.Component<Render::NotShadowReceiver>({.name = "NotShadowReceiver"});
+    r.Component<Render::ShadowFilteringMethod>({.name = "ShadowFilteringMethod"});
+    r.Resource<Render::DirectionalLightShadowMap>({.name = "DirectionalLightShadowMap"});
     r.Resource<Render::ClearColor>({.name = "ClearColor"});
     r.Resource<Render::GlobalAmbientLight>({.name = "GlobalAmbientLight"});
     r.Resource<Render::RenderTargets>({.name = "RenderTargets"});
@@ -114,7 +122,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.before.push_back(std::string(Camera::kUpdateSet));
+    mount.before.push_back(Camera::UpdateSet{});
     write.mounts.push_back(std::move(mount));
     r.AddSystem<&WriteRenderTargetSizes>(std::move(write));
     Kernel::SystemOptions once;

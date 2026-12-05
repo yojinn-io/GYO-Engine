@@ -89,12 +89,12 @@ inline void HashValue(K::Hasher& h, const GameRules& v) {
 
 // What the client saw: server messages and whether their door existed when they arrived; Changed<Position>.
 struct ClientLog {
+    static constexpr bool kInSummary = false;
     std::uint64_t messages = 0;
     std::uint64_t messagesBeforeEntity = 0;
     std::uint64_t positionsChanged = 0;
     std::uint32_t replacedGeneration = 0;
 };
-inline void HashValue(K::Hasher&, const ClientLog&) {}
 
 inline bool Playing(const GameRules& rules, const W::Tick& tick) { return tick.value >= 1 && tick.value <= rules.lastTick; }
 

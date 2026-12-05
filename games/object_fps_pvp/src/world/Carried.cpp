@@ -6,8 +6,6 @@
 
 namespace object_fps_pvp::world {
 
-void HashValue(K::Hasher&, const CarriedAtEntry&) {}
-
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {
@@ -61,8 +59,11 @@ std::optional<ItemInstance> PlanInstance(const ItemTables& tables, const std::ui
 CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
     CarriedPlan plan;
     std::vector<std::pair<std::uint32_t, Item>> made;
-    for (const CarriedItem& entry : list) {
-        const auto refuse = [&](std::string reason) { plan.refused.push_back(CarriedRefusal{userId, entry.item, entry.slot, std::move(reason)}); };
+    for (std::size_t at = 0; at < list.size(); ++at) {
+        const CarriedItem& entry = list[at];
+        const auto refuse = [&](std::string reason) {
+            plan.refused.push_back(CarriedRefusal{userId, entry.item, entry.slot, std::move(reason), static_cast<std::uint32_t>(at)});
+        };
         const std::optional<std::uint32_t> found = FindItem(rules, entry.item);
         if (!found) {
             refuse("no item has this id");
@@ -98,7 +99,7 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
         made.emplace_back(item.slot, item.item);
         plan.items.push_back(std::move(item));
     }
-    plan.active.slot = FirstWeaponSlot(rules, made);
+    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, made));
     return plan;
 }
 
@@ -114,6 +115,12 @@ void PutCarried(K::World& world, const K::EntityId holder, const CarriedPlan& pl
         [&](const K::EntityId id, auto component) { world.Insert(id, std::move(component)); });
     static_cast<void>(made);  // inserting at given ids does not fail
     world.Insert(holder, plan.active);
+}
+
+std::vector<CarriedItem> CarriedOf(K::World& world, const K::EntityId player) {
+    const GameRules* rules = world.Resource<GameRules>();
+    if (rules == nullptr) return {};
+    return CarriedOf(*rules, world, world, world, player);
 }
 
 std::optional<CarriedPlan> TakeCarried(const GameRules& rules, CarriedAtEntry& carried, const std::uint64_t userId) {

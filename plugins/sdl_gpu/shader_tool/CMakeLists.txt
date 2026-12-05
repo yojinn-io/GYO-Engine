@@ -39,6 +39,9 @@ add_executable(gyo_sdl_gpu_shader_tool ../src/adapters/sdl/ShaderTool.cpp)
 include("${CMAKE_CURRENT_LIST_DIR}/../../../engine/core/os/cmake/GyoProcessCodePage.cmake")
 gyo_os_process_code_page(gyo_sdl_gpu_shader_tool)
 target_link_libraries(gyo_sdl_gpu_shader_tool PRIVATE gyo_host_shadercross gyo_host_yyjson SDL3::SDL3-static)
+# render's ViewTextures.h, the list of the view's textures render's ABI and shaders expand too: a plain C header, the
+# only thing of render this tool reads.
+target_include_directories(gyo_sdl_gpu_shader_tool PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../engine/modules/render/include")
 target_compile_features(gyo_sdl_gpu_shader_tool PRIVATE cxx_std_20)
 if(MSVC)
     # /Zc:preprocessor matches the rest of GYO (build/cmake/GyoBuild.cmake), which this project does not inherit.
@@ -79,13 +82,14 @@ if(BUILD_TESTING AND GYO_RENDER_SHADER_DIR)
         COMMAND gyo_sdl_gpu_shader_tool --output "${work}/unknown.cpp" --include "${GYO_RENDER_SHADER_DIR}" --formats glsl
                 --shader pass2d.vert vertex "${GYO_RENDER_SHADER_DIR}/pass2d.vert.hlsl")
     # The processing mode (a game's shader, render-pipeline declaration 18.3 point 2 and 18.13): one source to both
-    # variants; two variants of different parameters, a texture read past a gap in the bindings, a texture read without
-    # its sampler, and settings it does not know, refused.
+    # variants, one that reads two of the view's textures, and one that declares them all and reads one; two variants of
+    # different parameters, parameters in one variant alone, parameters in the vertex stage alone, a texture read past a
+    # gap in the bindings, a texture read without its sampler, and settings it does not know, refused.
     set(tests "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-    foreach(case material variants_differ texture_gap samplers_differ unknown_key)
+    foreach(case material view_textures variants_differ parameters_one_variant vertex_parameters_alone texture_gap samplers_differ view_unread unknown_key)
         set(source "${tests}/process_${case}.hlsl")
         set(settings "${tests}/process_${case}.settings.json")
-        if(case MATCHES "^(variants_differ|texture_gap|samplers_differ)$")
+        if(case MATCHES "^(view_textures|variants_differ|parameters_one_variant|texture_gap|samplers_differ|view_unread)$")
             set(settings "${tests}/process_material.settings.json")
         elseif(case STREQUAL "unknown_key")
             set(source "${tests}/process_material.hlsl")
@@ -97,10 +101,16 @@ if(BUILD_TESTING AND GYO_RENDER_SHADER_DIR)
     endforeach()
     set_tests_properties(sdl_gpu.shader_tool.compiles sdl_gpu.shader_tool.rejects sdl_gpu.shader_tool.unknown_format
                          sdl_gpu.shader_tool.process_material sdl_gpu.shader_tool.process_variants_differ sdl_gpu.shader_tool.process_texture_gap
+                         sdl_gpu.shader_tool.process_parameters_one_variant sdl_gpu.shader_tool.process_vertex_parameters_alone
                          sdl_gpu.shader_tool.process_samplers_differ sdl_gpu.shader_tool.process_unknown_key
+                         sdl_gpu.shader_tool.process_view_textures sdl_gpu.shader_tool.process_view_unread
         PROPERTIES LABELS "shader" TIMEOUT 300)
     set_tests_properties(sdl_gpu.shader_tool.process_variants_differ PROPERTIES
         PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_variants_differ\\.hlsl: the encoded and linear variants lay out their parameters")
+    set_tests_properties(sdl_gpu.shader_tool.process_parameters_one_variant PROPERTIES
+        PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_parameters_one_variant\\.hlsl: the encoded and linear variants lay out their parameters")
+    set_tests_properties(sdl_gpu.shader_tool.process_vertex_parameters_alone PROPERTIES
+        PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_vertex_parameters_alone\\.hlsl: the vertex and fragment stages lay out their parameters differently")
     set_tests_properties(sdl_gpu.shader_tool.process_texture_gap PROPERTIES
         PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_texture_gap\\.hlsl.*: texture albedo at t1, space2 but sampler slot 0")
     set_tests_properties(sdl_gpu.shader_tool.process_samplers_differ PROPERTIES

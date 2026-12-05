@@ -48,13 +48,15 @@ Engine 機制
 │  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
-│  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· 已核准；實作照宣告第 10 節（等 #404 的部分等 #404）
-├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ 已核准（Engine 批先做，產品批等 S1）
+│  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
+├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批等 S1
+├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 未定
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
 ├─ 大地圖剩的：S5 km² 量測（使用者 11-26 擱著）、S7 代理網格（狀態未確認）
-└─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+└─ TARDIS 式的門要的渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target；研究 #429 T0，等 C1、E0）··· 擱著：使用者 12-04「單純研究卡，我還不確定如何用」，Q1～Q5 不催（`-portals-research-held`）
 ```
 
 | 項目 | 卡／PR | 狀態 | 依據 |
@@ -65,6 +67,7 @@ Engine 機制
 | 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），已核准（`-approve-415-420`） | 同上；F2 和大地圖 S7 的交界 |
 | I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），已核准（`-approve-415-420`）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
 | 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），已核准（`-approve-415-420`） | 研究 #373、`-skill-cutscene-research-held` |
+| loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`） | — | 未開卡；範圍兩層（過場 → 片段素材；場景／關卡 → 過場 timeline）；合併前由產品自己把過場素材列進下一個場景的 Ready 群組；原估約 8 個測試、6～8 條突變（只算第一層，第二層待該批估） | `-cutscene-7b-loader-deps`、`-cutscene-assets-follow-scene`；Bevy `bevy_asset/src/loader.rs:672`、`:735`、`bevy_asset/src/server/mod.rs:1160-1171` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
 | Match 換 World 驗證 | — | 未排 | #414 安全屋研究 D2、S0 |
@@ -131,6 +134,9 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| 角色屬性的欄位表收成一處：讀取、白名單、雜湊等五處各列一次同一組欄位，漏一處沒有訊號；頂層成員拼錯被靜默當成預設；`BodySize` 一起處理 | #425 移動屬性分兩邊（dev_log，2026-12-04） | 下一個動角色資料的批 |
+| `GameRules` 裡的角色複本（`body`、`movementAbility`、`stats`、`slots`）改成每實體（遊戲層，不是 Engine 機制） | #425（dev_log） | 多角色那批 |
+| 移動屬性宣告 3.2 補一列「快節奏模式」怎麼做 | #425（dev_log） | 有快節奏模式需求時 |
 | 9 個本來就壞的突變退役或重寫（`ks-k6-calls-off`、`ks-k6-every-file-exempt`、`ks-k8-skips-executor-files` 找的 `executor_file` 已在 #254 拿掉；`os-g8-link`、`os-g13`、`os-g14`、`ti-x1`、`ti-x2`、`th-x1` 的 find 在基準就已過時） | Engine 分層（#257）的 dev_log | **已完成**：Kernel 3 個由 #265 處理（2 退役、`ks-k6-calls-off` 改寫）、os 6 個由 #260 改寫；機械清理卡（`v8-arch-gyo2-mech-cleanup`）實跑確認 |
 | 日誌測試把 `logging-test-files/` 寫進工作目錄，改寫到建置目錄 | Engine 分層時誤 commit 98 MB | **已完成**：trace 批 db83c6ef（`GYO_LOGGING_TEST_BINARY_DIR`）；機械清理卡（`v8-arch-gyo2-mech-cleanup`）從 repo 根跑測試後確認根目錄沒有殘留 |
 | Windows 上非 Install 的執行緒走到 `std::terminate` 時沒有致命紀錄（日誌 S1） | 日誌批合併前核准頁 | 另開 |
@@ -185,7 +191,7 @@ Engine 機制
 | **已定（2026-11-23，`v8-arch-gyo2-skeletal-animation-layers`：第 1 層含混合放 model、第 2 層播放器先不做由遊戲照 tick 推導；2026-11-26 #363 再比較後推薦維持）：骨骼動畫的三層**——1 資料與取樣（骨架、片段、時刻 t 的姿勢純函式）→ model 函式庫；2 播放（每個實體播哪個片段、播到哪裡，照 World 時間前進取樣 Pose）→ 登記單位 `animation`／`AnimationModule`，PvP 進模擬所以要能進回滾、取樣照 tick，碰時間／回滾／權威，是基盤；3 蒙皮顯示 → render，經 Extract 拿 Pose。hitbox、切片段、混合規則是遊戲規則 | 主會話 2026-11-23 提（同上） | 同上 |
 | **已定：留著**（`v8-arch-gyo2-decisions-2026-11-24-morning`）：`tests/common/model/contract/skinned_bar.fbx`（#313 合進 gyo2）帶著本機絕對路徑（含使用者名稱，Blender 寫進貼圖的路徑）；#317 已改成從 `/tmp/gyo_model_contract/` 匯出、重產的檔沒有，但舊內容仍在 gyo2 的 git 歷史（b6196726 之前）。不 rebase、不強推的前提下只能留著 | model #317 | 不處理 |
 | 動畫事件（PvP 盤點 4.6 放在第 1 層，model #313 範圍沒做）：model 的純函式「區間內穿過了哪些時刻（含跨 loop）」＋它的資料；PvP 的事件在 `viewmodel.anim_events.json`（例：`Armature|Reload` 1.887 s 的 `magazine_in`），JSON 的讀法與事件→聲音是遊戲的 | model #313（`model.zh-Hant.md` 第 5 節、dev_log 後續；使用者「沒做的，可以轉給主會話。」） | PvP 移植接 viewmodel 動畫時 |
-| **K 已取消、改移植 master 的 tools**（`v8-arch-gyo2-k-cancelled-port-master-tools`；以下兩點移到 tools 移植）：ImGui 預設 16 位元索引，`RenderCommands` 用 32 位元，K 要定 `ImDrawIdx` 怎麼接；R2a 沒排 extract schedule，第一個讀來源 World 的子批（K 或 R2b）排 | R2a #315 | 子批 K（開卡時寫進 brief；R2b 已排 extract schedule，#319） |
+| **K 已取消、改移植 master 的 tools**（`v8-arch-gyo2-k-cancelled-port-master-tools`；以下兩點移到 tools 移植）：ImGui 預設 16 位元索引，`RenderCommands` 用 32 位元，K 要定 `ImDrawIdx` 怎麼接；R2a 沒排 extract schedule，第一個讀來源 World 的子批（K 或 R2b）排 | R2a #315 | 子批 K 已取消；`ImDrawIdx` 由工具移植 #428 的 L-1 處理（宣告修訂 1）；extract schedule 已由 R2b 排（#319） |
 | R2b 讀 `ImageData` 照 `image.zh-Hant.md` 第 2 節：RGBA8、straight alpha、第 0 列在最上面、不翻轉、rowPitch＝寬×4、色彩空間是標籤；上下方向在 R2b 的 UV 轉換單一邊界處理（master 坑 17）。另：X1 定的 2D 排序是 z 大在前 | I #301、X1 #298 | 子批 R2b（開卡時寫進 brief） |
 | 角色控制器（#311，照 avian MoveAndSlide）的已知缺陷 S1：`BoxSet` 相鄰同高方塊的接縫，`CapsuleY(0.5,0.5)` 走過最大抬高 8.8 mm、水平速度慢約 10%（相鄰頂邊給 11° 的接觸平面）；PvP 體素地圖接縫多。主會話判（卡片建議）：修在 Engine，照 parry 複合形狀 `FIX_INTERNAL_EDGES`（`src/shape/compound.rs:30-40`），`BoxSet` 加作者可選的旗標。比過：(a) 工具烘焙時合併共面方塊／(b) Engine 旗標←選／(c) 作者在 onHit 忽略近地面平面 | 3D 物理卡 #311（owner 頁第 3 節、dev_log `2026_11_23_gyo2_physics_3d_move_and_slide`） | 3D 物理卡第三個 PR（疊在 #311 上） |
 | `BoxSet` 的 `FixInternalEdges` 預設改 ON（主會話判，2026-11-23）：照 parry／avian 的 Voxels 形狀（無開關、永遠用鄰居分類避開內部邊，parry `src/shape/voxels/voxels.rs:14-28`），`BoxSet` 用途就是體素地圖，Compound 預設 OFF 的理由大多不成立；§1-10「既定値は便利に」；OFF 時 PvP 忘了開 S1 會靜靜回來。比過：OFF（照 Compound）／ON←選。代價：建立時一次 O(n log n)＋每方塊每面一格記憶體。§12 的「照 parry 定」是卡片自己寫的，改預設不是放寬判定 | 3D 物理 #312 | — |
@@ -233,7 +239,7 @@ Engine 機制
 | 批次表 asset 列的依賴（生成世界、JSON）與單位兩個；SDL 那批範圍記「image Module（stb adapter）」 | asset 宣告第 15 節第 1 項 | 已轉 SDL 宣告卡 |
 | v2 之前的 target 文件（`runtime-composition` §3a 與 DI 3、`target/README.md` K.3 表 A3、A4）建立在已拿掉的前提上；舊頁 `assets.zh-Hant.md` 與 `rebuild-1111-decisions-status` 對 11-11 方向 2 已推翻的狀態要更新 | asset 宣告第 15 節第 2、7 項 | 主會話的文件整理（併「v2 之前的 target 文件」那件） |
 | 打包時附第三方授權告示加 stb_image | asset 宣告第 15 節第 3 項 | 併「打包時附第三方授權告示」 |
-| catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）搬回時照新的契約（格式歸 asset） | asset 宣告第 15 節第 5 項 | 搬產品時 |
+| catalog 工具（audio_editor、model_viewer 寫——model_viewer 也寫事件檔登記，舊寫法「只讀」不準；ui_editor 讀）搬回時照新的契約（格式歸 asset；#428 Q4＝A 只插入那一行、新增或更新） | asset 宣告第 15 節第 5 項 | 搬產品時 |
 | io 裡還有沒人用、但不在重審宣告清單裡的介面：`IOFwd.hpp`、`IFileSystem::Name()`、`FileInfo` 的 ctime／atime／permissions、`NormalizeOptions` 的旗標；`OS::Files::DefaultCaseSensitivePaths` 留不留未定（threads／io dev_log「後續」） | threads／io 卡（#277） | 下一次動 io 的批照同一判準（該不該存在）處理 |
 | `gyo_os_tests`／`os.wake_fallback` 在本機負載下偶爾逾時：**原因已切分**（os 逾時卡 PR #289，`v8-arch-gyo2-os-test-timeout-cause`）——屬「測試」：`WakeSignalTests.cpp`「loses no signal」的 signaller 自旋 4096 次後 yield，負載下每次讓出 CPU 最多約 10 ms，案例時間≈進 Block 的回合數×反應延遲（16363×1.695 ms≈27.7 s，實測 27.9 s）；觸發條件屬「環境」（機器的 CPU 負載）；「實作」沒有證據（WakeSignal 喚醒延遲負載下約 10 µs）。60 秒本身沒重現；負載下這個案例的檢出力變弱（進 Block 的回合 2.5～19% → 26～88%）。**範圍の限界**：網路卡那一次 `os.wake_fallback` 失敗的輸出沒存到，分不出失敗或逾時 | os 逾時卡 | #289 只加觀測（使用者選 (d)），2026-11-23 已合併（3dd3c272；使用者「你把需要合併的，按順序合併掉。」）；改退避的 (e) 另開卡（`local_3ef794a9`，PR #293）：**2026-11-23 使用者撤回退避的修改，只拿掉 Note**，PR #293 已合併（558d41bf；使用者「L1 過了就合併」）（`v8-arch-gyo2-os-wake-test-backoff-withdrawn`；CI 與 Linux 上沒有這個問題，只在 Intel Mac 本機滿載時出現） |
 | `target/v2/README.md` 的 dev_log 清單：每合一個 PR，其他開著的 PR 就在這裡撞一次 | 2026-11-23 合併順序 | 待使用者決定要不要改寫法 |
@@ -251,6 +257,10 @@ Engine 機制
 | Object_Connect 拖線時不切 `CursorGrab::Locked`：視窗貼螢幕邊時推不過那個邊；要把 `PointerWrap` 改成相對量追蹤（產品內的改動） | Object_Connect 卡 2026-11-24（#318、#321 的已知限制） | **使用者實機試過**（2026-11-24「這個我已經試過了。沒多大問題。」）；**已合併**：#329 f332b234（Engine 選項）＋#328 034ab13f（鎖游標＋fast_float 註解）；Windows 實機速度未量 |
 | JSON Module 加排版輸出（pretty print）：`gyo.ui` 經 JSON Module 寫出變成一行，Editor 回來前要有排版輸出，否則檔案 diff 沒法看（`v8-arch-gyo2-sdl-u-three-judgments` 2） | U #322 | **已開卡**（`v8-arch-gyo2-big-map-and-json-pretty-start`） |
 | `TextComposition.cursor` 改成位元組、由 `sdl_window` 的 adapter 換算（同 winit；`v8-arch-gyo2-sdl-u-three-judgments` 3） | U #322 設計審查 S2 | **已處理**：#326 bec63ca5 |
+| `MeshGeometry` 累積 view 狀態、`worldFromView` 反兩次（#418 E0 審查 B6＝F2；要改 camera，E0 不碰）；另 A2「深度 pass 不用材質的 vertex」（宣告 E.3.9、RC-E0-3）交 C4 留意 | 渲染 E 卡 2026-12-05（設計審查＋純粹 Code Review，報告在主 checkout `build/evidence/v8-arch-gyo2-render-e0/`） | B6：下一次動 camera／`MeshGeometry` 的批（候選 D 卡的相機畫面一般化之後）；A2：C4 實作時 |
+| RC-D1-2 霧的散射照陰影衰減（D1 沒做；條件是 C1 方向光陰影，已隨 #417 合併） | 渲染 D 卡 2026-12-05（D1 回報） | 主會話排：D 卡在 D3 之後做（同一條 D 線、同一批檔） |
+| #418 E1 審查轉來的後續：(1) M7 的死角——`emitting` 關掉超過一個 lifetime 再打開，one-shot 不會發射，記進 RC-E1-7 的觸發條件；(2) 重構候選 M1（`bool queued` 分兩種輸入）、M4 其餘（blend／深度／cull 的 data clump）；(3) 未確認：正交相機下 `Velocity` 的方向（宣告只寫了透視相機）；(4) H1 補的三個空 `HashValue`（`Queued3dDraws`、`ExtractedEmitters`、`ParticleStore`）在 #433 C2 落地後改成「不進摘要」的型別宣告（`-433-c1-c2-shape`），後合併的一方改 | 渲染 E 卡 2026-12-05（E1 設計審查＋純粹 Code Review，報告在主 checkout `build/evidence/v8-arch-gyo2-render-e1/`） | (1)(3) RC-E1-7 動工時；(2) 下一次動 effect_render 的批；(4) #418／#433 誰後合併 |
+| #439（#433 C1）審查轉來的後續：(1) 標籤當登記的唯一來源（`r.Set<L>()`、System 名字從標籤來，去掉 60 處 `std::string(X::kName)`；登記形狀的改動）；(2) 標籤帶值，讓執行期組名的 System（`Timeline:<name>`、`RollbackRecord:<name>`、`Log<name>`）能當排序目標 | #433 卡 2026-12-05（`-433-c1-review-q`） | (1) 下一次動 Kernel 登記形狀的批；(2) 第一個指向它們的排序出現時 |
 | **已定：移植做完再開**（`v8-arch-gyo2-big-map-after-ports`）**大地圖線**（`v8-arch-gyo2-pvp-playtest-2026-11-24` 3）：master big-map（1 km²、cell 0.5 m、`gyo.voxel_map`＋`gyo.voxel_region`）做到格式、分塊工具、broadphase，scene v1 與 pa-measure 沒做；gyo2 只有單檔 v1、無剔除、無地圖編輯器；約 200 m 見方內現狀可行（未量）。開線要照 gyo2 重對層的歸屬（工具與遊戲只用資料形式交接） | PvP 卡 2026-11-24 | 兩個移植做完後 |
 | **已合併 (B) 准許換來源**（`v8-arch-gyo2-sdl-r1b-merged`，#334 d9555e62；宣告 `sdl-extract-replace-declaration.zh-Hant.md` 修訂 1，分支 `claude/gyo2-sdl-r1b-extract-replace-8886f8` 6ff83c7b）。更正總宣告 6.1-4：只有 (B) 要改 Kernel 條文（DI-KS 13、26、37、D-E14；新增 DI-KS 38、RC 29），(A) 只改編排層 O-8、O-12 | R1b 卡 2026-11-25 | 已合併 |
 | PvP：連線目標、userId、token 在 `NetProductOptions`（建 Product 時定）、前台 World 一準備好就握手；要「每次換前台時才給目標、大廳不連線」要由遊戲或 net 定（R1b 的用法：前台 World＋渲染 World，runner `ReplaceWorld("front", {extra})`） | R1b 卡 2026-11-25 | **主會話判 (1)**（`v8-arch-gyo2-net-connect-target-per-world`）：PvP 卡另開 net PR；PvP 改成換前台 World 要等 R1b 與它都合 |
@@ -261,12 +271,12 @@ Engine 機制
 | **遊戲流程框架（主菜單）卡**（`v8-arch-gyo2-next-game-flow-not-harness`；使用者 2026-11-25「照建議，第 4 段完成再開流程框架卡」）：主菜單 World → 單人（房間 World → 遊戲 World，不帶連線目標）／多人（Gateway 大廳 → 房間 → 遊戲 World 開始時帶 `NetConnectTarget`）／設置（使用者資料目錄）／退出；換場景用 R1b 換前台 World（不關窗）＋#332；多人一支等 Gateway 的 #337、#339、#340 合併後接（原「大廳不關窗」與 Gateway 宣告 D9／第 5 段「Client 的流程」一併歸這張卡；Gateway 卡 2026-11-25 確認不做第 5 段，交接說明 `games/object_fps_pvp/docs/gateway-client-handoff.zh-Hant.md`（在 #340）：外部協議 v1 的端點與錯誤碼、connect 的拿法與 token 壽命、可用的部件、Match 端行為、本機怎麼跑、還沒做的；Client 講 HTTP 用 #339 的 `StreamSocket`＋`http`）；商人、任務、合作／生存只留位置與資料流；**設置**（`v8-arch-gyo2-settings-resolution-fullscreen`）：解析度固定四個 1280×720／1600×900／1920×1080／2560×1440（送 `ResizeWindow`，比例交 `KeepAspect`）、全屏（無邊框）／窗口兩個選項與 VSync 開關（等 Engine 的視窗模式與 present mode）、設定存使用者資料目錄、啟動時讀回套用；**加：loading 進度條**（使用者 2026-11-25「另外還要有loading進度條」；「加載資源、讀檔」那一步要顯示；主會話查：`world_asset` 的 `AssetView::State(handle)` 已給每個 Handle 的 `AssetState`（Queued／Loading／Loaded／Failed），遊戲數自己要載的 Handle 就能算進度，同 Bevy 的 `LoadState`＋生態的 iyes_progress；沒有「連同依賴」的整體狀態與位元組級進度，要不要補由卡判，補 Engine 先寫前提）；**loading 要擋住畫面**（使用者 2026-11-25「我是說加載、預熱階段，沒有loading擋住就什麼都看到了。例如黑底，加載順序，其他玩家的位置什麼的。」）：加載與預熱期間 loading 畫面蓋住遊戲 World，直到「就緒」才露出——就緒至少含資產載完、pipeline／shader 預熱（第一次用到時編譯造成的卡頓）、網路的初始狀態到齊（其他玩家位置確定）、第一幀畫完；主會話補一點：「其他玩家的位置」若只靠畫面擋，Client 仍收到了資料，公平性要靠 Match 在開始前不複製別人的位置（net 的相關性）——**使用者「嗯，這個需要」：要做**，納入流程框架卡 | 使用者 2026-11-25 | **已合併**（#346、#347、#349、#351、#353，2026-11-26 `v8-arch-gyo2-flow-bigmap-merged`）；剩使用者實機驗收兩個 Client 經 Gateway 對戰 |
 | 遊戲優化＝大地圖（bigMap）＋渲染管線（光照、shader、粒子等）（`v8-arch-gyo2-game-optimization-scope`） | 使用者 2026-11-25 | 待開卡（主會話提案：兩條線各先寫宣告） |
 | **渲染管線線：全部要做**（`v8-arch-gyo2-render-pipeline-scope`）：清單原樣見下面〈渲染管線線〉一節 | 使用者 2026-11-25 | 已記；開卡時機待使用者定 |
-| **移植 master 的 tools**（`v8-arch-gyo2-k-cancelled-port-master-tools`；使用者 2026-11-25「先記著排在後面」）：`tools/audio_editor`、`model_viewer`、`ui_editor`、`voxel_map_editor`；ImGui 照 SDL 宣告 Q3＝(b) 接在 Engine 的 `input`／`window`／`render`（不帶 master 的 `ToolFrameworkImGui`＋`RenderBackendSDL`），`ImDrawIdx` 16／32 位元在這裡定；主會話提案的段落：ImGui 接法 → `voxel_map_editor` → 其他三個。大地圖線的地圖來源已定 (d1)＋(c)＋(d2)（`v8-arch-gyo2-big-map-source`），不依賴這條；(d1) 先移植的烘焙命令 build-map、import-boxes，在搬整個編輯器時直接沿用 | 使用者 2026-11-25 | **排在後面**（具體位置未定；大地圖卡宣告時把依賴列出來） |
+| **移植 master 的 tools**（`v8-arch-gyo2-k-cancelled-port-master-tools`；使用者 2026-11-25「先記著排在後面」）：`tools/audio_editor`、`model_viewer`、`ui_editor`、`voxel_map_editor`；ImGui 照 SDL 宣告 Q3＝(b) 接在 Engine 的 `input`／`window`／`render`（不帶 master 的 `ToolFrameworkImGui`＋`RenderBackendSDL`），`ImDrawIdx` 16／32 位元在這裡定；主會話提案的段落：ImGui 接法 → `voxel_map_editor` → 其他三個。大地圖線的地圖來源已定 (d1)＋(c)＋(d2)（`v8-arch-gyo2-big-map-source`），不依賴這條；(d1) 先移植的烘焙命令 build-map、import-boxes，在搬整個編輯器時直接沿用 | 使用者 2026-11-25 | 已開卡：工具移植 `local_b805c545`／#428（12-04 使用者「現在需要用工具」）；Q1～Q4 已定 A，敵對式檢查後修訂 1，等動工前核准 |
 | **要做**：同一 userId 帶有效 token 重連時頂掉舊連線（`v8-arch-gyo2-direct-connect-and-kick-old`；現在 Match 的 admission「這個 userId 沒有連線中」要等舊連線 `timeoutAfter` 10 秒） | 使用者 2026-11-25 | Gateway 卡做在 #340（第 4 段）；先查 net 的 `ServerHost`／lightyear netcode 再判要不要動 net |
 | 資安（Client↔Gateway 加 TLS、網路宣告 Q7 加密與認證、PV19 rate limit 與防偽造）：使用者「現在不用考慮資安」 | 使用者 2026-11-25 | 上線前再議 |
 | Gateway 的 UDP 中繼（master 的結構）：使用者「先直連」，部署時要藏 Match 位址、在入口擋攻擊時再加（Q2 留了路） | 使用者 2026-11-25 | 之後再議 |
 | `DatagramAddress` 改名（約 25 個檔；TCP 的 `StreamSocket` 也流用它，名字只說了 datagram；會碰 net 的 `NetService`）——Gateway #339 設計審查 S5 交主會話，改名要排前面、同時立規則 | Gateway #339 | **已開卡**（使用者 2026-11-25「DatagramAddress 改名的卡先開」；`local_344c0611`，Opus／medium） |
-| **待使用者定**：`voxel_map_editor`（CLI：build-map、verify-map、inspect、inspect-map、import-boxes、import-gox、synthesize，#342 632437a6）要不要登記進 `config/tools.csv`——`build/cmake/GyoToolRegistry.cmake:242-245` 要求有登記工具時每個平台都選到一個 release 工具（`tests/common/cmake/ToolRegistryTests.cmake:111-113` 的 no_release 鎖住），gyo2 現在沒有 release 工具，登記就讓 CI 失敗。(a) 改規則：只有登記了 release 工具時才要求每個平台都有（卡建議）／(b) 把 voxel_map_editor 設成 release 可打包／(c) 先不登記、工具不進 CI | 大地圖卡 2026-11-25 | 使用者明早定 |
+| **已定（2026-11-26，(a)；`v8-arch-gyo2-decisions-2026-11-26-night` (3)「改規則：有 release 工具時才要求每個平台都有」，#354 合併時 `voxel_map_editor` 已登記進 CI，`v8-arch-gyo2-flow-bigmap-merged`）**：`voxel_map_editor`（CLI：build-map、verify-map、inspect、inspect-map、import-boxes、import-gox、synthesize，#342 632437a6）要不要登記進 `config/tools.csv`——`build/cmake/GyoToolRegistry.cmake:242-245` 要求有登記工具時每個平台都選到一個 release 工具（`tests/common/cmake/ToolRegistryTests.cmake:111-113` 的 no_release 鎖住），gyo2 現在沒有 release 工具，登記就讓 CI 失敗。(a) 改規則：只有登記了 release 工具時才要求每個平台都有（卡建議）／(b) 把 voxel_map_editor 設成 release 可打包／(c) 先不登記、工具不進 CI | 大地圖卡 2026-11-25 | 已定、已做（#354） |
 | clip-from-world 在三處各自計算（大地圖 #342 S1／S2 設計審查 S-4）：收斂要改 camera 推導值的條文 | 大地圖 #342 | 下一個動 camera／render 的批（渲染管線線可一起看） |
 | `Mesh3d` 只吃 `Handle<ModelData>`，遊戲不能交「一個 region 一個網格」（大地圖審查 S-6）：照 `ImageRef` 的先例讓 `Mesh3d` 也接作者持有的網格，估 +3～5 h | 大地圖 #342 | 大地圖 S4 |
 | net 的觀察（Gateway #340 審查 N9）：`ServerHost::Respond` 先結束同一 endpoint 的舊連線再問 admission，帶過期 token 從同一 endpoint 重連會先斷掉自己還活著的連線 | Gateway #340 | **已開小卡**（`v8-arch-gyo2-big-map-s4-parallel`） |

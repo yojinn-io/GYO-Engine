@@ -21,6 +21,9 @@ namespace GYO::Engine::Ui {
 
 class UiText final {
 public:
+    // Not in the World summary: fonts, an atlas and a cache, not simulation state.
+    static constexpr bool kInSummary = false;
+
     // Glyphs are drawn at their own size: a page per 1024 x 1024 pixels by default.
     explicit UiText(Text::AtlasOptions atlas = {});
 

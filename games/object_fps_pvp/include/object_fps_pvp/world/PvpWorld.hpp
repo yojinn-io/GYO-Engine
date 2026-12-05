@@ -6,12 +6,28 @@
 //   FixedUpdate/First   ApplyInput:PlayerInput   (net) each Peer's input of the step into its player's PlayerInput
 //   FixedUpdate/Update  MovePlayers              both ends: stance, jump, fall, MoveAndSlide against the walls
 //                       UseWeapons               both ends: the held weapon's reload (rounds taken from the player's
-//                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick)
+//                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
+//                                                the empty click's tick)
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time
-//   Main/Update         SeatPlayers              Match only: a player for each Peer that connects (with the items it
-//                                                carries: world/Carried.hpp), gone when it goes
+//   Main/Update         LeaveOnRequest           Match only: each Client's LeaveMatch: its player departs (its items,
+//                                                then itself), its user has left the match, LeftMatch goes back
+//                       TakeHandIns              Match only: each Client's hand-in (world/CarriedWire.hpp): kept for
+//                                                its connection's seat, or answered (the user's player taken over, or
+//                                                given up; the settlement again; the connection closed)
+//                       SeatPlayers              Match only: a player for each Peer that connects (with the items it
+//                                                carries: world/Carried.hpp); when it goes, its player waits in a
+//                                                vacant seat (SeatedPlayers::vacant); with waitForHandIn
+//                       SeatHandedIn             the connection waits until its hand-in is there, which its player is
+//                                                made from (or the wait's time is over: the Match closes it)
+//                       ExpireVacantSeats        Match only: a vacant seat held for the seat rules' hold_seconds: its
+//                                                player departs, its user has left the match
+//                       EndLeg                   Match only: once the leg has ended (LegEnd), an EndRound for every
+//                                                player there (each step: one seated later too)
+//                       SettleRounds             Match only: each EndRound: the player's items to its Client
+//                                                (CarriedOut), then the player and its items are gone (one in a vacant
+//                                                seat departs, nothing sent)
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
 //                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
@@ -37,10 +53,13 @@
 // without input in a step (a player the Client does not control) neither moves nor turns.
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/world/ArenaLoad.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Expeditions.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -59,6 +78,7 @@
 #include <mutex>
 #include <optional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,10 +91,12 @@ namespace N = GYO::Engine::Net;
 // Which end a World is.
 enum class WorldEnd : std::uint8_t { Match, Client, Local };
 
-// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teamRules), the rule tables
-// composed for the World's end with it, and their digest (RulesDigest).
+// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teamRules), the stage (an
+// index into InstalledRules::stages), the rule tables composed for the World's end with them, and their digest
+// (RulesDigest).
 struct PlayedRules final {
     std::size_t teamRules = 0;
+    std::size_t stage = 0;
     RuleTables tables;
     std::uint64_t digest = 0;
 };
@@ -100,6 +122,8 @@ struct GameContent final {
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
     std::shared_ptr<const character::CharacterRig> character;
+    // The character's default weapon (its default_weapon resolved): an index into weapons.
+    std::uint32_t defaultWeapon = 0;
 
     [[nodiscard]] const sim::ArenaContent* Find(const std::string& id) const;
     // The index of the installed arena with this id.
@@ -108,35 +132,41 @@ struct GameContent final {
     [[nodiscard]] std::optional<std::size_t> FindTeamRules(std::string_view id) const;
     // The index of the installed expedition with this id.
     [[nodiscard]] std::optional<std::size_t> FindExpedition(std::string_view id) const;
-    // The rules a World of this end plays. The Match and a Client: the room's team rule (an index into rules.teamRules), with
-    // the multiplayer end's; a Local World: the solo team rule (rules.solo), with the solo end's -- the room's is not
-    // read (the single player does not choose).
-    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeamRules) const;
+    // The index of the installed stage with this id.
+    [[nodiscard]] std::optional<std::size_t> FindStage(std::string_view id) const;
+    // The rules a World of this end plays on a stage (an index into rules.stages: the leg's). The Match and a Client: the
+    // room's team rule (an index into rules.teamRules), with the multiplayer end's; a Local World: the solo team rule
+    // (rules.solo), with the solo end's -- the room's is not read (the single player does not choose).
+    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeamRules, std::size_t stage) const;
 };
 
 // Whether the walls stand between two points: they cut the straight segment from a to b. A sound's occlusion asks it
 // (the Client hears a cue behind the map at a lower gain; present/SoundCues.hpp HeardGains).
 [[nodiscard]] bool Blocked(const GYO::Engine::Physics3d::BoxSet& walls, const Math::Vec3& a, const Math::Vec3& b);
 
-// What differs from the Match's (FollowMatchContent compares in this order): another team rule, the same team rule
-// with other rules (the rules digest), another character (the character digest), another arena, the same arena with
-// other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the scene digest:
-// its scene's objects), the same arena with other walls (the walls digest). TeamRules and Arena are another match this
-// Client may have; the others are other content.
-enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Rules, Character, Arena, ArenaData, Scene, Walls };
+// What differs from the Match's (FollowMatchContent compares in this order): another team rule, another stage, the same
+// team rule and stage with other rules (the rules digest), another character (the character digest), another arena, the
+// same arena with other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the
+// scene digest: its scene's objects), the same arena with other walls (the walls digest). TeamRules, Stage and Arena are
+// another match this Client may have; the others are other content.
+enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Stage, Rules, Character, Arena, ArenaData, Scene, Walls };
 
 // Why this Client cannot play the Match's match (kind None: it can). Set by FollowMatchContent; it only says what
-// differs, the program decides (it may build its game again on matchTeamRules and matchArena when it has them -- kind TeamRules
-// or Arena -- or leave).
+// differs, the program decides (it may build its game again on matchTeamRules, matchStage and matchArena when it has
+// them -- kind TeamRules, Stage or Arena -- or leave).
 struct ContentMismatch final {
+    static constexpr bool kInSummary = false;
     MismatchKind kind = MismatchKind::None;
     // In the player's words: what differs, with both ends' values.
     std::string reason;
-    // The arena and the team rule the Match plays.
+    // The arena, the team rule and the stage the Match plays.
     std::string matchArena;
     std::string matchTeamRules;
+    std::string matchStage;
+    // Every part was compared (the walls too, once this World built its own) and none differs: the content check has
+    // passed (a Client hands its items in only then: save-loadout declaration 6.3).
+    bool same = false;
 };
-void HashValue(K::Hasher&, const ContentMismatch&);
 
 // What a World plays on this arena with these rule tables (GameContent::RulesOf; both networked ends: GameRules is the
 // same at the Match and every Client); its walls digest is put once its map is built (LoadArena).
@@ -161,45 +191,97 @@ void ConfigureGame(O::ProductSetup& setup);
 // while their connection is still open (from any endpoint: the Client crashed and came back, or reconnected) is let
 // in, and the newer connection replaces the older one (SeatPlayers: the user's decision of 2026-11-25,
 // v8-arch-gyo2-direct-connect-and-kick-old). The seat is counted per connection, so the old connection's release does
-// not free the new one's seat. The admission runs in the World's net System, and the Match's main loop reads Taken
-// (the World may run on its own thread, so the state is behind a lock).
+// not free the new one's seat. A seat whose connection ended is held while its player waits for its user (Hold, at
+// most one per user; disconnect-keep-seat declaration 4.2), so a user's seat is taken while it has an open connection
+// or a held seat. A user who left the match (Leave: the hold ran out, the user left, or gave the player up) is refused
+// (LeftMatch). The admission runs in the World's net System, and the Match's main loop reads Taken (the World
+// may run on its own thread, so the state is behind a lock).
 class Seats final {
 public:
     explicit Seats(std::uint32_t capacity = 4) : capacity_(capacity) {}
 
-    // nullopt: seated; else why not ("the match is full").
-    [[nodiscard]] std::optional<std::string> Take(std::uint64_t userId);
+    // nullopt: seated; else why not (LeftMatch, MatchFull).
+    [[nodiscard]] std::optional<match::AdmissionRefusal> Take(std::uint64_t userId);
     void Release(std::uint64_t userId);
-    // The users seated.
+    // The user's seat is held (its connection ended, its player waits), or no longer.
+    void Hold(std::uint64_t userId);
+    void Unhold(std::uint64_t userId);
+    // The user left the match: a connection of theirs is refused from now on.
+    void Leave(std::uint64_t userId);
+    [[nodiscard]] bool Left(std::uint64_t userId) const;
+    // The users seated: with an open connection or a held seat.
     [[nodiscard]] std::uint32_t Taken() const;
 
 private:
+    // Taken, under the lock.
+    [[nodiscard]] std::uint32_t Count() const;
+
     std::uint32_t capacity_;
     mutable std::mutex mutex_;
     // Each seated user's open connections.
     std::map<std::uint64_t, std::uint32_t> connections_;
+    std::set<std::uint64_t> held_;
+    std::set<std::uint64_t> left_;
+};
+
+// A user's entry into this match (save-loadout declaration 6.3): the request it handed in, the entries of its list the
+// entry refused, and the player made from that list (entryPlayer; it may be gone since).
+struct HandInEntry final {
+    std::uint64_t request = 0;
+    std::vector<RefusedEntry> refused;
+    K::EntityId player = 0;
+};
+
+// A seat whose connection ended (disconnect-keep-seat declaration 4.2): its player, which stays in the World with its
+// input cleared, and the tick it was left at.
+struct VacantSeat final {
+    K::EntityId player = 0;
+    std::uint64_t sinceTick = 0;
+};
+
+// A hand-in kept for its connection's seat: whose, its request and its list.
+struct PendingHandIn final {
+    std::uint64_t userId = 0;
+    std::uint64_t request = 0;
+    std::vector<CarriedItem> items;
 };
 
 // Match: which player each connection (its Peer entity) controls. A newer connection of the same user takes the
-// player over from the older one; a connection that ends removes only the player it still controls.
+// player over from the older one; a connection that ends leaves only the player it still controls. And the hand-in
+// (save-loadout declaration 6.3): whether a connection is seated only once its hand-in came (the stage's entry rules take
+// the carried items) and how long it waits for it (WorldOptions::handInTimeoutSeconds), then its state (kept until the Match ends: they are the
+// protocol's receipts, not the players' items): the connections waiting for their hand-in (since which tick), the
+// hand-ins not used yet (by the Peer that sent them, never by user: two connections of one user do not overwrite each
+// other), each user's entry, and the settlements made (by user and request: what was sent, to send it again). And the
+// vacant seats (disconnect-keep-seat declaration 4.2), by user: a player nobody controls, kept for the seat rules'
+// hold_seconds (ExpireVacantSeats), taken over by a connection of its user (with waitForHandIn, once its hand-in names
+// the player's entry: TakeHandIns).
 struct SeatedPlayers final {
+    static constexpr bool kInSummary = false;
     std::map<K::EntityId, K::EntityId> byPeer;
+    std::map<std::uint64_t, VacantSeat> vacant;
+    bool waitForHandIn = false;
+    double handInTimeoutSeconds = 0.0;
+    std::map<K::EntityId, std::uint64_t> waiting;
+    std::map<K::EntityId, PendingHandIn> pending;
+    std::map<std::uint64_t, HandInEntry> entries;
+    std::map<std::uint64_t, std::map<std::uint64_t, CarriedOut>> settled;
 };
-void HashValue(K::Hasher&, const SeatedPlayers&);
 
 struct MatchSeats final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<Seats> seats;
 };
-void HashValue(K::Hasher&, const MatchSeats&);
 
 // The Match: the names of the room's members by user (WorldOptions::playerNames), which NamePlayers gives their
 // players. Not decision data.
 struct PlayerNames final {
+    static constexpr bool kInSummary = false;
     std::map<std::uint64_t, std::string> byUser;
 };
-void HashValue(K::Hasher&, const PlayerNames&);
 
-// The Match's admission without a key (a Match started by hand, --connect, the tests): the seats only.
+// The Match's admission without a key (a Match started by hand, --connect, the tests): the seats only. A refusal is
+// Refused with its code and name as the detail (match::EncodeAdmissionRefusal).
 [[nodiscard]] N::ServerHost::Admission SeatAdmission(std::shared_ptr<Seats> seats);
 
 // What a Match the matches service started checks first (gateway declaration D5): its own key and id, and the wall
@@ -210,8 +292,9 @@ struct AdmissionCheck final {
     std::function<std::int64_t()> nowUnixSeconds;
 };
 
-// The token (match/AdmissionToken.hpp: Refused with the failed field as the detail), then the seats. Security is not
-// in this line (the user, 2026-11-25: "現在不用考慮資安"): no TLS, no rate limit.
+// The token (match/AdmissionToken.hpp), then the seats; a refusal is Refused with its code and name as the detail
+// (match::EncodeAdmissionRefusal). Security is not in this line (the user, 2026-11-25: "現在不用考慮資安"): no TLS, no
+// rate limit.
 [[nodiscard]] N::ServerHost::Admission MatchAdmission(std::shared_ptr<Seats> seats, AdmissionCheck check);
 
 // The allotter ranges: the Match's entities and every Client's own (render, sound) ones; kArenaEntity is outside both.
@@ -225,6 +308,8 @@ struct WorldOptions final {
     // The Match and a Client: the team rule the room chose (an index into content->rules.teamRules). A Local World plays the
     // solo team rule and does not read it (GameContent::RulesOf).
     std::size_t teamRules = 0;
+    // The stage the World plays (an index into content->rules.stages: its leg's).
+    std::size_t stage = 0;
     // A Client: its user id (NetProductOptions::userId). The Match: 0.
     std::uint64_t localUser = 0;
     // The Match: its seats (Seats); a Client: none.
@@ -240,9 +325,15 @@ struct WorldOptions final {
     // Where the map's walls are built (the Product's worker; not owned, it outlives the World). None: in the System,
     // on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
-    // The Match and Local: what each user enters carrying (CarriedAtEntry; the save batch fills it, none: every player
-    // enters with nothing).
+    // The Match and Local: what each user enters carrying, as the program gives it (CarriedAtEntry; none: every player
+    // enters with nothing). Not the save's: a Client hands those in at the Match (on a stage whose entry rules take them).
     std::map<std::uint64_t, std::vector<CarriedItem>> carried{};
+    // The Match: how long a connection waits for its hand-in before the Match closes it, when the stage's entry rules
+    // take the carried items (TakeHandIns; otherwise a connection is seated at once with nothing): match.json's
+    // hand_in.timeout_seconds (the program gives it; no value of its own here).
+    double handInTimeoutSeconds = 0.0;
+    // The Match: its id (MatchInfo::matchId).
+    std::uint64_t matchId = 0;
 };
 
 
@@ -271,6 +362,15 @@ struct LocalDeaths final {
 };
 void HashValue(K::Hasher&, const LocalDeaths&);
 
+// Whether this leg of the expedition has ended (safehouse-phase1 declaration S1-J5, J6): written once by what ends it
+// (the deploy gates: world/Fixtures.hpp), at the authority (a Match or a Local World), never taken back. The first
+// phase plays one leg: after it the players leave. At the Match, EndLeg ends the game of every player there from then
+// on; a Local World's product reads it (the single player's game ends).
+struct LegEnd final {
+    bool ended = false;
+};
+void HashValue(K::Hasher&, const LegEnd&);
+
 // Registers the game in the World (the table above). The World's description carries AuthorityOptions
 // {ServerAuthorityStrategy}, dynamicInsert = false, the id range and, at the networked ends, NetWorldOptions and, at a
 // Client, RollbackOptions{StateRollbackStrategy} (MatchWorld, ClientWorld and LocalWorld do that).
@@ -288,11 +388,10 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
-// The change of weapons a player is making, for the first person's clips (ActiveItem): the weapon in hand put away
-// from since over hideSeconds (its final hide seconds) while target is not 0; the weapon in hand taken out until
-// readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+// The change of weapons a player is making, for its clips (ActiveItem): while changing, the weapon in hand put away from since over hideSeconds (its final hide seconds); the weapon in hand taken
+// out until readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
 struct HeldChange final {
-    std::uint32_t target = 0;
+    bool changing = false;
     std::uint64_t since = 0;
     double hideSeconds = 0.0;
     std::uint64_t readyTick = 0;
@@ -300,17 +399,35 @@ struct HeldChange final {
     friend bool operator==(const HeldChange&, const HeldChange&) = default;
 };
 
+// The change of weapons of a player's ActiveItem, with the final rules of the weapon in its hand (none: it holds none;
+// putting away and taking out then take no time). The Match and a Client both make it this way.
+[[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand);
+
+// The clip set of the weapon in hand (sim::AnimationInput::holding): 0 none (the character's own), else the weapon
+// table's index + 1.
+[[nodiscard]] std::uint32_t HoldingOf(std::optional<std::uint32_t> weapon);
+
+// Which of its set's shot clips a player's last shot plays (sim::AnimationInput::shotClip; unarmed-punch declaration
+// 4.6): a hash of its user and its shots so far. Both are replicated and a step simulated again restores the shots, so
+// the Match and every Client pick the same clip, which places the hit shapes. It picks a clip, never a value of the shot.
+[[nodiscard]] std::uint32_t ShotClipOf(const Owner& owner, const PlayerCombat& combat);
+
 // What one player is doing for its animation, from its state at tick (seconds are the World's steps of
-// stepNanoseconds). change: its change of weapons (the first person's clips read it; the body's do not).
-[[nodiscard]] sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
-                                                   const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds,
-                                                   const HeldChange& change = {});
+// stepNanoseconds). change: its change of weapons (HeldChangeOf; the first person's clips and the body's lowered pose
+// read it); holding: the clip set of the weapon in its hand (HoldingOf); its shot's clip from its owner (ShotClipOf).
+[[nodiscard]] sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body, const PlayerCombat& combat,
+                                                   const HitRecord& hits, const HeldReload& reload, std::uint64_t tick,
+                                                   std::uint64_t stepNanoseconds, const HeldChange& change, std::uint32_t holding);
 
 // The item in a holder's slot (0: none): the held item whose ItemIn names the slot (never HeldItems' order, which the
 // two ends do not share).
 [[nodiscard]] K::EntityId ItemInSlot(K::World& world, K::EntityId holder, std::uint32_t slot);
 
-// The weapon a player holds: the item in its ActiveItem's slot, when that is a weapon (0: none).
+// The weapon a player holds and its final rules (world/Wielding.hpp WieldedBy): the item in its ActiveItem's slot when
+// that is a weapon, or its default weapon when ActiveItem is 0 (none: the slot holds no weapon).
+[[nodiscard]] std::optional<Wielded> WieldedOf(K::World& world, K::EntityId player);
+
+// The item a player holds as its weapon (WieldedOf's item; 0: none, or its default weapon, which is no item).
 [[nodiscard]] K::EntityId HeldWeapon(K::World& world, K::EntityId player);
 
 // The rounds a player carries of a caliber: the counts of its stacks of that ammunition (what a reload takes from).

@@ -8,11 +8,12 @@ using namespace object_fps_pvp::test;
 
 namespace {
 
-std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9) {
+std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {}) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = 0, .localUser = user, .spawn = spawn})));
+    description.worlds.push_back(
+        Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = 0, .localUser = user, .spawn = spawn, .carried = {{user, std::move(carried)}}})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -80,4 +81,34 @@ TEST_CASE("world: a Local World is its own authority: its dead player respawns, 
     CHECK_MESSAGE(now.life == object_fps_pvp::sim::LifeState::Alive, "[pvp-local-respawns] RespawnPlayers runs in a Local World");
     CHECK(now.lives == 2);
     CHECK_MESSAGE(world.Resource<PW::LocalDeaths>()->count == 1, "[pvp-local-deaths] the death is counted once");
+}
+
+TEST_CASE("world: a Local World's player enters with its list; CarriedOf gives it back in the slots' order, not the list's") {
+    // The list in another order than the slots', with one entry the entry refuses (save-loadout declaration 6.2).
+    const std::vector<PW::CarriedItem> list = {
+        {"nail_ammo", "pocket_3", 0, 25}, {"ghost", "secondary", 0, 0}, {"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_1", 0, 60}};
+    auto product = BuildLocal(0, 9, list);
+    K::World& world = GameWorld(*product);
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(player != 0);
+    const K::EntityId nailer = PW::ItemInSlot(world, player, 1);
+    REQUIRE_MESSAGE(nailer != 0, "[sv-local-entry] the Nailer in its slot");
+    CHECK_MESSAGE(world.Get<PW::Magazine>(nailer)->rounds == 7U, "[sv-local-entry] its magazine");
+    CHECK_MESSAGE(world.Get<PW::Stack>(PW::ItemInSlot(world, player, 5))->count == 25U, "[sv-local-entry] the stack in pocket_3");
+    CHECK(world.Get<PW::Stack>(PW::ItemInSlot(world, player, 3))->count == 60U);
+    const PW::CarriedAtEntry& entry = *world.Resource<PW::CarriedAtEntry>();
+    REQUIRE_MESSAGE(entry.refused.size() == 1, "[sv-local-refused]");
+    CHECK_MESSAGE(entry.refused[0].index == 1U, "[sv-local-refused] its place in the list");
+    CHECK_MESSAGE(entry.byUser.empty(), "[sv-local-entry] the list is used once");
+    // The held items' list is in the list's order; CarriedOf is in the slots' order, with each one's state as it is now.
+    world.GetMut<PW::Magazine>(nailer)->rounds = 3;
+    const std::vector<PW::CarriedItem> carried = PW::CarriedOf(world, player);
+    CHECK_MESSAGE(carried == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 3, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_3", 0, 25}}),
+                  "[sv-carried-of] in the slots' order");
+    const PW::HeldItems* held = world.Get<PW::HeldItems>(player);
+    REQUIRE(held != nullptr);
+    REQUIRE(held->size() == 3);
+    CHECK_MESSAGE(world.Get<PW::ItemIn>(*held->begin())->slot != 1U, "the held items' own order is not the slots' (the test sees the difference)");
+    CHECK(PW::CarriedOf(world, 0).empty());
 }

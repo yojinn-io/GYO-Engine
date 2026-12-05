@@ -6,7 +6,7 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
-#include "object_fps_pvp/client/SoloSave.hpp"
+#include "object_fps_pvp/client/Save.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -27,8 +27,13 @@ namespace K = GYO::Kernel;
 inline constexpr K::EntityId kScreenCamera = 3'000'030;
 inline constexpr K::EntityId kScreenRoot = 3'000'031;
 
+// The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
+// without an entry takes one from the save (its carried list, under a new request); a save that does not read keeps the
+// player out: back to the room or the lobby it came from (the menu otherwise), with why. Any other change as it is.
+[[nodiscard]] ScreenChange EnterGame(ScreenChange change, Screen from, const std::string& dataDirectory);
+
 // A System in Main/Update (after the given Systems).
-[[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after = {}, std::vector<K::ConditionRef> conditions = {});
+[[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after = {}, std::vector<K::ConditionRef> conditions = {});
 
 // A 2D camera on the window for a screen's documents (kScreenCamera).
 void PlaceScreenCamera(K::World& world);
@@ -62,6 +67,23 @@ struct GatewayContext final {
 };
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
 void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
+
+// ResumeMatch's screen (disconnect-keep-seat declaration 4.7; assets/object_fps_pvp/ui/pvp_resume.json): "再接続中…",
+// an attempt at once and every client.json's reconnect.retry_seconds (a Gateway's room: its session at the entry's
+// Gateway and a new connect from the room; a Match's address: that address), each a MultiGame as the entry's user with
+// the entry's request; the game judged ended (the room answers it is gone, its connect is not this user's), given up
+// (the entry's hold_seconds from the flow's start, when it has them) or cancelled by the player (キャンセル, confirmed once): EndResume.
+void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory);
+
+// Where a ResumeMatch goes once its game is over for this Client: the screen the Client would have started in (the menu,
+// or --connect's game) when the flow began at the start (afterStart: ClientStart::afterSplash), else the lobby; status:
+// why.
+[[nodiscard]] ScreenChange AfterResume(bool atStart, const ScreenChange& afterStart, std::string status);
+// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, the save's entry is
+// cleared and the leaving counted in one write (AbandonEntry: request, the game's deaths); then AfterResume with why (and
+// the write's failure when it failed: the entry stays then, and the next start joins again).
+[[nodiscard]] ScreenChange EndResume(const std::string& savePath, std::uint64_t request, std::uint64_t deaths, bool atStart,
+                                     const ScreenChange& afterStart, std::string why);
 
 // The device id file in the player's directory.
 [[nodiscard]] std::string DeviceIdPath(const std::string& dataDirectory);

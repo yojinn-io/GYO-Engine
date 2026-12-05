@@ -15,14 +15,18 @@
 
 #include "client/Pages.hpp"
 
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
+
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 #include <variant>
 
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
+namespace N = GYO::Engine::Net;
 namespace PW = object_fps_pvp::world;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
@@ -63,9 +67,9 @@ K::SystemResult WatchDocument(K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootSt
 // The scale factor the window's logical size was last given at (the program opens it at the settings' size as if the
 // scale were 1). Carried from screen to screen: the window is one.
 struct WindowFit final {
+    static constexpr bool kInSummary = false;
     float scale = 1.0F;
 };
-void HashValue(K::Hasher&, const WindowFit&) {}
 
 // The settings' resolution is in physical pixels: once the window says its scale factor (and whenever it changes: a
 // screen of another scale), it is asked for the logical size that shows them.
@@ -86,17 +90,17 @@ constexpr K::EntityId kSettingsRoot = 3'000'032;
 
 // The menu's document (held for the screen, so a page's root finds it loaded) and the menu's first status line.
 struct MenuDocument final {
+    static constexpr bool kInSummary = false;
     A::Handle<Ui::UiAsset> document;
     std::string status;
 };
-void HashValue(K::Hasher&, const MenuDocument&) {}
 
 // The settings page's own state: what the player is choosing (applied with 適用), and the file.
 struct SettingsEdit final {
+    static constexpr bool kInSummary = false;
     ClientSettings edited;
     std::string path;
 };
-void HashValue(K::Hasher&, const SettingsEdit&) {}
 
 void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     const bool borderless = settings.window == W::WindowMode::BorderlessFullscreen;
@@ -218,11 +222,11 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
 // faded), the next screen. Input is not read here, so a key pressed under the logo reaches no menu.
 
 struct SplashState final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<ClientContent> content;
     PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
     ScreenChange next;
 };
-void HashValue(K::Hasher&, const SplashState&) {}
 
 // While generating: holds generation until the content is in; content that did not load closes the window.
 K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGeneration> generation, K::ResMut<FrameNotes> notes,
@@ -266,8 +270,68 @@ K::SystemOptions OnPage(std::string name, std::string schedule) {
 bool SimPlays(const Screen screen) noexcept { return screen == Screen::MultiGame; }
 bool SoloPlays(const Screen screen) noexcept { return screen == Screen::SoloGame; }
 
-std::string SoloSavePath(const std::string& dataDirectory) {
-    return dataDirectory.empty() ? std::string() : dataDirectory + "/solo-save.json";
+std::string SavePath(const std::string& dataDirectory) {
+    return dataDirectory.empty() ? std::string() : dataDirectory + "/save.json";
+}
+
+namespace {
+
+// What the Match's admission refusing an attempt says of the game (disconnect-keep-seat declaration 4.7's table, by the
+// refusal's code: match::DecodeAdmissionRefusal). The token's refusals are not the game's end: a Gateway that could not
+// ask for a new token gave the old one (stale, or not this user's or this Match's), and a later attempt asks again.
+// Left the match and full are: the seat is gone. A refusal without a code this build knows is judged the game's end
+// too, as every refusal but the token's: the token's are the only ones known to pass, and trying an unknown one again
+// would only keep the player waiting for the same end (the flow's give-up, EndAttempt, after hold_seconds).
+ResumeVerdict JudgeRefusal(const std::optional<match::AdmissionRefusal> refusal) noexcept {
+    if (!refusal) return ResumeVerdict::Ended;
+    switch (*refusal) {
+    case match::AdmissionRefusal::Length:
+    case match::AdmissionRefusal::Version:
+    case match::AdmissionRefusal::Signature:
+    case match::AdmissionRefusal::Match:
+    case match::AdmissionRefusal::User:
+    case match::AdmissionRefusal::Expired: return ResumeVerdict::Retry;
+    case match::AdmissionRefusal::LeftMatch:
+    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;
+    }
+    return ResumeVerdict::Ended;
+}
+
+} // namespace
+
+ResumeVerdict JudgeAttemptEnd(const N::DisconnectReason reason, const std::string_view detail) noexcept {
+    switch (reason) {
+    case N::DisconnectReason::Refused: return JudgeRefusal(match::DecodeAdmissionRefusal(detail));
+    case N::DisconnectReason::ProtocolMismatch:
+    case N::DisconnectReason::StepLengthMismatch:
+    case N::DisconnectReason::IdRangeOverlap:
+    case N::DisconnectReason::FingerprintMismatch:
+    case N::DisconnectReason::ClosedByRemote: return ResumeVerdict::Ended;
+    case N::DisconnectReason::Closed:
+    case N::DisconnectReason::Timeout:
+    case N::DisconnectReason::ChallengeFailed:
+    case N::DisconnectReason::HandshakeTimeout: return ResumeVerdict::Retry;
+    }
+    return ResumeVerdict::Retry;
+}
+
+ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string& dataDirectory) {
+    // The Client starts (the start screen goes on) with a game it may still be in: ResumeMatch first, before the menu
+    // and before --connect's game (disconnect-keep-seat declaration 4.7, entrance 2). A save that does not read is
+    // said where it is read next.
+    if (from == Screen::Splash) {
+        if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {
+            return ScreenChange{.screen = Screen::ResumeMatch, .resume = ResumeState{.entry = *save->entry, .atStart = true}};
+        }
+    }
+    if (change.screen != Screen::MultiGame || change.entry) return change;
+    // A new entry: its request now; what it carries is read from the save at the first hand-in (HandIn), and only on a
+    // stage that takes the carried items.
+    std::random_device device;
+    std::uint64_t request = 0;
+    while (request == 0) request = std::uint64_t{device()} << 32 | device();
+    change.entry = EntryCarried{request, {}, false};
+    return change;
 }
 
 bool ScreenChangeWanted(O::Product& product) {
@@ -282,7 +346,8 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     if (request == nullptr || !request->next) return {};
     const bool simBefore = SimPlays(director->Current().screen);
     const bool soloBefore = SoloPlays(director->Current().screen);
-    ScreenChange next = std::move(*request->next);
+    const auto* start = std::as_const(product.Buffer()).Find<ClientStart>();
+    ScreenChange next = EnterGame(std::move(*request->next), director->Current().screen, start != nullptr ? start->dataDirectory : std::string());
     request->next.reset();
     const bool simAfter = SimPlays(next.screen);
     const bool soloAfter = SoloPlays(next.screen);
@@ -298,7 +363,7 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     return product.ReplaceWorld("Frame", {});
 }
 
-K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after, std::vector<K::ConditionRef> conditions) {
+K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after, std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;

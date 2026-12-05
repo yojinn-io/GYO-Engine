@@ -163,6 +163,7 @@ struct UiTextInput final {
 
 // One frame of neutral input (master's UiInputFrame). Pixels are those of the area the UI is laid out in.
 struct UiInput final {
+    static constexpr bool kInSummary = false;
     // While a text field is being edited, activate submits it and cancel discards the edit.
     std::vector<UiTextInput> text;
     bool focusPreviousPressed{};

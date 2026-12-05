@@ -3,5 +3,7 @@
   "id": "survival",
   "name": "生存",
   "solo": true,
-  "rules": {}
+  "rules": {
+    "teammates": "rules/teammates_friendly_fire.json"
+  }
 }

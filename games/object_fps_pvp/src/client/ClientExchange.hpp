@@ -5,8 +5,10 @@
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
@@ -19,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -37,13 +40,16 @@ namespace PW = object_fps_pvp::world;
 // caliber (none: unknown here -- another player's are private -- or no magazine), and when its reload ends (0: none;
 // everyone's is seen).
 struct HeldView final {
+    // Not in the World summary: the Frame World's copy of the picture, not simulation state.
+    static constexpr bool kInSummary = false;
+
     struct MagazineView final {
         std::uint32_t capacity = 0;
         double reloadSeconds = 0.0;
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
-    std::string item;  // its item definition's id (the HUD names the weapon by it)
+    std::string item;  // its item definition's id (the HUD names the weapon by it; empty: the default weapon, no item)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
@@ -62,6 +68,7 @@ struct PlayerSnapshot final {
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitRecord> hits;
     std::optional<PW::ShotRecord> shot;
+    std::optional<PW::PickupRecord> pickup;
     std::optional<PW::PlayerName> name;
 };
 // A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per scene kind of the
@@ -91,12 +98,23 @@ struct GroundItemSnapshot final {
     std::optional<std::uint32_t> count;
     bool fits = false;
 };
+// A fixture of the scene as the Sim World has it (a merchant, a stash chest or a deploy gate; safehouse-phase1
+// declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends it (none: not now).
+enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy };
+struct FixtureSnapshot final {
+    K::EntityId id = 0;
+    FixtureKind kind = FixtureKind::Stash;
+    PW::FixtureShape shape;
+    std::string merchant;
+    std::optional<PW::DeployState> deploy;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
+    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest and deploy gate, by ascending id
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
@@ -150,6 +168,26 @@ public:
         into = merged;
     }
 
+    // The hand-in the Frame World asks the Sim World to send (save-loadout declaration 6.3: the save is the Frame
+    // World's, the messages the Sim World's): the message and how many sends were asked so far (the Frame World's out
+    // sets them; the Sim World's in takes them when the count is newer than taken, and sends once for it).
+    void AskHandIn(world::HandInCarried message, const std::uint64_t sends) {
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        if (sends == handInSends_) return;
+        handIn_ = std::move(message);
+        handInSends_ = sends;
+    }
+    [[nodiscard]] std::optional<std::pair<world::HandInCarried, std::uint64_t>> TakeHandIn(const std::uint64_t taken) {
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        if (handInSends_ == taken) return std::nullopt;
+        return std::pair{handIn_, handInSends_};
+    }
+
+    // The leave the Frame World asks the Sim World to send (disconnect-keep-seat declaration 4.11: the save is written
+    // first, the LeaveMatch the Sim World's): how many sends were asked so far, as the hand-in's.
+    void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
+    [[nodiscard]] std::uint64_t LeaveSends() const noexcept { return leaveSends_.load(std::memory_order_relaxed); }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
@@ -161,11 +199,17 @@ public:
             const std::lock_guard<std::mutex> lock(snapshotLock_);
             snapshot_.reset();
         }
-        const std::lock_guard<std::mutex> lock(controlsLock_);
-        controls_ = {};
-        viewTick_.reset();
-        haveControls_ = false;
-        paused_.store(false, std::memory_order_relaxed);
+        {
+            const std::lock_guard<std::mutex> lock(controlsLock_);
+            controls_ = {};
+            viewTick_.reset();
+            haveControls_ = false;
+            paused_.store(false, std::memory_order_relaxed);
+        }
+        leaveSends_.store(0, std::memory_order_relaxed);
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        handIn_ = {};
+        handInSends_ = 0;
     }
 
 private:
@@ -177,6 +221,10 @@ private:
     std::optional<double> viewTick_;
     bool haveControls_ = false;
     std::atomic<bool> paused_{false};
+    std::mutex handInLock_;
+    world::HandInCarried handIn_;
+    std::uint64_t handInSends_ = 0;
+    std::atomic<std::uint64_t> leaveSends_{0};
 };
 
 } // namespace object_fps_pvp::client

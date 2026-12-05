@@ -1,5 +1,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 
+#include "engine/base/Assert.hpp"
+
 namespace object_fps_pvp::world {
 
 const sim::WeaponRules* BaseWeaponRules(const ItemTables& tables, const Item& item) {
@@ -12,6 +14,11 @@ const sim::WeaponRules* BaseWeaponRules(const ItemTables& tables, const Item& it
 const sim::WeaponRules* BaseWeaponRules(const GameRules& rules, const Item& item) { return BaseWeaponRules(TablesOf(rules), item); }
 
 std::optional<sim::WeaponRules> FinalWeaponRules(const StatView& view, const K::EntityId weapon, K::EntityId) {
+    if (weapon == 0) {
+        // The character's file named it (LoadCharacterRig): an index into the table.
+        GYO_ASSERT(view.rules.defaultWeapon < view.rules.weapons.size());
+        return view.rules.weapons[view.rules.defaultWeapon].rules;
+    }
     const Item* item = view.item(weapon);
     if (item == nullptr) return std::nullopt;
     const sim::WeaponRules* base = BaseWeaponRules(view.rules, *item);
@@ -20,5 +27,7 @@ std::optional<sim::WeaponRules> FinalWeaponRules(const StatView& view, const K::
 }
 
 sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId) { return view.rules.stats; }
+
+sim::Movement FinalMovement(const StatView& view, K::EntityId) { return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement); }
 
 } // namespace object_fps_pvp::world

@@ -23,6 +23,7 @@
 // bytes as they are, like Dear ImGui and SDL_Renderer do (render.zh-Hant.md section 2, "colour"). A texture whose
 // format is Rgba8UnormSrgb is read decoded to linear (RenderTextures.hpp); the 2D pipelines make none.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -32,13 +33,14 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/linear/Vec4.hpp"
+#include "engine/render/LightingLimits.h"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/ShaderData.hpp"
 #include "engine/render/TonemappingMethods.h"
 
 namespace GYO::Engine::Render {
@@ -72,12 +74,19 @@ enum class BlendMode : std::uint8_t {
     Alpha = 1,
     // The source replaces the target, alpha included (Bevy's AlphaMode2D::Opaque).
     Opaque,
+    // Light added: colour = src * src.a + dst; alpha = dst.a (render-effects declaration E.4.2 point 1; Bevy's
+    // AlphaMode::Add result, pbr_functions.wesl:936-950, made by the blend state as Godot's BLEND_MODE_ADD,
+    // material_storage.cpp:670-678, whatever the shader writes in alpha). On a Hdr camera's picture (linear light) it is
+    // light added; on a target of bytes it adds the encoded values, and either stops at what the target holds (255 on
+    // bytes). Every kind of pass takes it.
+    Add,
 };
 
 [[nodiscard]] constexpr const char* ToString(const BlendMode mode) noexcept {
     switch (mode) {
     case BlendMode::Alpha: return "Alpha";
     case BlendMode::Opaque: return "Opaque";
+    case BlendMode::Add: return "Add";
     }
     return "Unknown";
 }
@@ -156,16 +165,23 @@ enum class CullMode : std::uint8_t {
     Back,
 };
 
-// One instance of a 3D draw: where it is and its colour (big-map declaration section 16; Bevy's MeshUniform,
-// bevy_pbr/src/render/mesh.rs:532, whose world_from_local and bindless material slot are these two). Its byte layout
-// is the 3D pass's instance input (ShaderAbi.hpp): world at 0 (Matrix4's 16 floats in order), colour at 64; 68 bytes.
+// Instance3D::flags' bits (LightingLimits.h, the one list both sides take): the mesh receives no shadow
+// (NotShadowReceiver, Lights.hpp).
+inline constexpr std::uint32_t kInstanceNotShadowReceiver = GYO_INSTANCE_NOT_SHADOW_RECEIVER;
+
+// One instance of a 3D draw: where it is, its colour and its flags (big-map declaration section 16; Bevy's MeshUniform,
+// bevy_pbr/src/render/mesh.rs:532, whose world_from_local, bindless material slot and flags are these three). Its byte
+// layout is the 3D pass's instance input (ShaderAbi.hpp): world at 0 (Matrix4's 16 floats in order), colour at 64,
+// flags at 68; 72 bytes. Instances of one draw may differ in all three (IN-1's key has none of them).
 struct Instance3D final {
     // Local to world.
     Math::Matrix4 world{};
     // Multiplies the texture's colours (bytes as stored, alpha straight, as the 2D pass).
     Color8 color{255, 255, 255, 255};
+    // kInstance* bits; 0: none.
+    std::uint32_t flags = 0;
 };
-static_assert(sizeof(Instance3D) == 68 && alignof(Instance3D) == 4);
+static_assert(sizeof(Instance3D) == 72 && alignof(Instance3D) == 4 && offsetof(Instance3D, flags) == 68);
 static_assert(std::is_trivially_copyable_v<Instance3D> && std::is_standard_layout_v<Instance3D>);
 
 // One draw of meshes (a 3D pass's or a depth-only pass's): instanceCount instances from instanceOffset of the pass's
@@ -193,16 +209,26 @@ struct ShaderId final {
     friend bool operator==(const ShaderId&, const ShaderId&) = default;
 };
 
+// A variant of a material's shaders as a frame names it: its key and its id (RenderShaders).
+struct ExtractedShaderVariant final {
+    ShaderVariantKey key;
+    ShaderId id;
+
+    friend bool operator==(const ExtractedShaderVariant&, const ExtractedShaderVariant&) = default;
+};
+
 // A material as a 3D pass draws it (render-pipeline declaration 17, Design Invariant RD-16; the source side is
 // Drawables.hpp's Material3d): this frame's values, which the backend binds for each draw that names it and keeps
-// nothing of (no GPU object). The fragment shader is picked by the target's ColourSpace: encoded on a target of
-// bytes, linear on one of linear light, each ShaderId{} when the material has none of that kind (a draw of it on such
-// a target draws nothing, counted by the backend). The ABI of both is ShaderAbi.hpp's material one: the textures at
-// sampler slots 0, 1, ... in this order, the parameters (float4 lanes, a multiple of 16 bytes; empty: none) at fragment
-// uniform slot 0.
+// nothing of (no GPU object). Its shaders are a table of variants (E declaration E.3.3 point 3: its vertex stage, when
+// it has its own, and a fragment stage for each target colour space it draws on), from which ResolveVariant picks what
+// a pass wants (ShaderIdFor): no fragment variant for a target's colour space, and a draw of it on such
+// a target draws nothing (counted by the backend); no vertex variant, and it draws with the Engine's. The ABI is
+// ShaderAbi.hpp's material one: the textures at fragment sampler slots 0, 1, ... in this order, the parameters (float4
+// lanes, a multiple of 16 bytes; empty: none) at fragment uniform slot 0 (and at vertex uniform slot 1 for a vertex
+// stage that declares them).
 struct ExtractedMaterial final {
-    ShaderId encoded;
-    ShaderId linear;
+    // In ascending key order, no key twice, no ShaderId{} (SetShader).
+    std::vector<ExtractedShaderVariant> shaders;
     std::vector<std::uint8_t> parameters;
     std::vector<TextureId> textures;
     // The material came from content (a material file, render-pipeline declaration 18.3 point 4): its misfits with its
@@ -210,10 +236,35 @@ struct ExtractedMaterial final {
     // materials are one, from content when any of them is (AddMaterial).
     bool fromContent = false;
 
+    // Two materials that differ in their vertex stage alone are two materials (IN-1: a batch is one material).
     friend bool operator==(const ExtractedMaterial& a, const ExtractedMaterial& b) {
-        return a.encoded == b.encoded && a.linear == b.linear && a.parameters == b.parameters && a.textures == b.textures;
+        return a.shaders == b.shaders && a.parameters == b.parameters && a.textures == b.textures;
     }
 };
+
+// Sets the id of a material's variant of this key, keeping its table in key order (ShaderId{}: takes the variant out).
+inline void SetShader(ExtractedMaterial& material, const ShaderVariantKey key, const ShaderId id) {
+    const auto at = std::lower_bound(material.shaders.begin(), material.shaders.end(), key,
+                                     [](const ExtractedShaderVariant& v, const ShaderVariantKey k) { return v.key < k; });
+    const bool present = at != material.shaders.end() && at->key == key;
+    if (id == ShaderId{}) {
+        if (present) material.shaders.erase(at);
+    } else if (present) {
+        at->id = id;
+    } else {
+        material.shaders.insert(at, ExtractedShaderVariant{key, id});
+    }
+}
+
+// The id of the material's variant ResolveVariant picks for wanted; ShaderId{} when it picks none (a vertex stage: the
+// Engine's; a fragment stage: the draw draws nothing).
+[[nodiscard]] inline ShaderId ShaderIdFor(const ExtractedMaterial& material, const ShaderVariantKey wanted) {
+    const auto find = [&material](const ShaderVariantKey key) {
+        return std::find_if(material.shaders.begin(), material.shaders.end(), [key](const ExtractedShaderVariant& v) { return v.key == key; });
+    };
+    const std::optional<ShaderVariantKey> picked = ResolveVariantBy(wanted, [&](const ShaderVariantKey key) { return find(key) != material.shaders.end(); });
+    return picked ? find(*picked)->id : ShaderId{};
+}
 
 // One draw of a 3D pass: a MeshDraw drawn with a material of its pass (Pass3D::materials), each instance's colour
 // handed to the material's shader, put on the target by blend.
@@ -229,6 +280,14 @@ struct MeshGeometry {
     std::optional<PixelRect> viewport;
     // World to clip space (math.md: depth 0 at near, 1 at far; y up).
     Math::Matrix4 clipFromWorld{};
+    // View to world space (a camera's GlobalTransform: its axes and position), and the position distances to it choose
+    // a level of detail by (a camera's position), for a material's vertex stage (ShaderAbi.hpp's Mesh3DViewUniform; E
+    // declaration E.3.3 point 5).
+    Math::Matrix4 worldFromView{};
+    Math::Vec3 lodPosition{};
+    // The visibility ranges a material's vertex stage may read (Bevy's layout: x, y the start's two ends, z, w the
+    // end's), at vertex storage buffer slot 0 (ShaderAbi.hpp's kMeshVisibilityRangesSlot). F2 fills them.
+    std::vector<Math::Vec4> visibilityRanges;
     // Geometry made for this frame only (a mesh skinned on the CPU, a shape that changes), named by draws with mesh {}.
     std::vector<Vertex3D> vertices;
     std::vector<std::uint32_t> indices;
@@ -236,11 +295,34 @@ struct MeshGeometry {
     std::vector<Instance3D> instances;
 };
 
+// One cascade of a directional light's shadow (Bevy's GpuDirectionalCascade, bevy_pbr/src/render/light.rs:203): world to
+// the cascade's clip space (an orthographic projection along the light, depth 0 nearest the light, 1 farthest), the
+// world size of one texel of its layer, and the view-space distance its part of the camera's frustum ends at.
+struct ViewCascade final {
+    Math::Matrix4 clipFromWorld{};
+    float texelSize = 0.0F;
+    float farBound = 0.0F;
+};
+
+// A directional light's shadow in one view (C declaration 2.3 point 6): its cascades (at most kMaxCascadesPerLight,
+// ShaderAbi.hpp), the layer of the view's shadow array the first one is drawn on (the next ones on the layers after
+// it), its biases (the depth bias in world units towards the light, the normal bias in texels of the cascade, already
+// times sqrt 2 as Bevy's, light.rs:867) and the part of a cascade blended with the next one.
+struct ViewDirectionalShadow final {
+    std::vector<ViewCascade> cascades;
+    std::uint32_t firstLayer = 0;
+    float depthBias = 0.0F;
+    float normalBias = 0.0F;
+    float overlapProportion = 0.0F;
+};
+
 // A directional light as a view's lighting holds it (Bevy's GpuDirectionalLight, bevy_pbr/src/render/light.rs:210):
-// the unit direction towards the light, and its colour (linear) times its illuminance (lux).
+// the unit direction towards the light, its colour (linear) times its illuminance (lux), and its shadow in this view
+// (nullopt: none).
 struct ViewDirectionalLight final {
     Math::Vec3 towardLight{};
     Math::Vec3 colour{};
+    std::optional<ViewDirectionalShadow> shadow;
 };
 
 // A point or spot light as a view's lighting holds it (Bevy's GpuClusteredLight): where it is, its colour (linear)
@@ -264,6 +346,12 @@ struct ViewPointLight final {
 // ones, then the point lights and the spot lights (points first). The values are the ones a shader takes as they are.
 // Its defaults are the backend's identity (no exposure scaling, no curve, no light); a camera's values are render's
 // ViewLightingOf (Lights.hpp), which Queue3d's pass starts with.
+//
+// The shadows (C declaration 2.3 point 6): the camera's view-space depth of a world position, dot(viewDepth, (p, 1))
+// (viewFromWorld's third row, as Bevy's view_z, which picks a cascade), how the shadows are filtered (the camera's
+// ShadowFilteringMethod's value, LightingLimits.h), and the view's shadow array (a Depth array target the passes before
+// this one drew its directional lights' cascades on this frame; nullopt: none, the backend's fallback of one layer
+// cleared to far).
 struct ViewLighting final {
     Math::Vec3 cameraPosition{};
     float exposure = 1.0F;
@@ -271,6 +359,9 @@ struct ViewLighting final {
     std::uint8_t tonemapping = GYO_TONEMAP_NONE;
     std::vector<ViewDirectionalLight> directional;
     std::vector<ViewPointLight> points;
+    Math::Vec4 viewDepth{0.0F, 0.0F, 1.0F, 0.0F};
+    std::uint8_t shadowFiltering = GYO_SHADOW_FILTER_GAUSSIAN;
+    std::optional<TextureId> shadows;
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera
@@ -320,11 +411,18 @@ struct PassFullscreen final {
     BlendMode blend = BlendMode::Opaque;
 };
 
-// A depth-only pass (render-pipeline declaration section 14; Bevy's prepass and the point and spot lights' shadow
-// passes): meshes drawn into a depth target, no colour. A later pass tests against it (Pass3D::depth) or samples it.
+// A depth-only pass (render-pipeline declaration section 14; Bevy's prepass and the lights' shadow passes): meshes drawn
+// into a depth target, no colour. A later pass tests against it (Pass3D::depth) or samples it. Depths past near and far
+// are clamped to them, not clipped, in every mesh pass (the backend's pipelines: SDL_GPU's enable_depth_clip false,
+// and D3D12 clamps whatever it is told, SDL_gpu.h:1826-1829): so what stands between a light and a cascade's box still
+// casts its shadow, at the box's near face (Bevy asks for unclipped depth for its directional shadows alone,
+// bevy_pbr/src/render/mesh.rs:3118, light.rs:2377-2381).
 struct PassDepth final : MeshGeometry {
     // The depth target it writes: a render target of format Depth.
     TextureId target;
+    // The layer of target it writes (an Array target's; 0 for a plane). Drawing on any layer is drawing on the target
+    // (WritesOf, RP-3). A layer past the target's is a Programmer Error.
+    std::uint32_t layer = 0;
     // false: the depth the target has (a target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
     std::vector<MeshDraw> draws;
@@ -355,11 +453,14 @@ struct PassWrites final {
 [[nodiscard]] const char* PassKindName(const RenderPass& pass) noexcept;
 
 // What a pass samples, in the order it names them: its draws' textures (a 3D draw's: every texture of its material;
-// the white texture left out) or a full-screen pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
+// the white texture left out; then a 3D pass's view textures, its lighting's shadows) or a full-screen pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
 [[nodiscard]] std::vector<TextureId> ReadsOf(const RenderPass& pass);
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).
 struct RenderCommands final {
+    // The render World is not decided state: nothing of it goes into a consistency fingerprint (as sdl_window's
+    // handle).
+    static constexpr bool kInSummary = false;
     std::vector<RenderPass> passes;
     // Render targets whose picture of the last frame stands for this frame's (render-pipeline declaration 14.11, "明示
     // 沿用"): nothing draws on them, and for what the passes sample they count as written this frame (RP-3) when they
@@ -367,9 +468,6 @@ struct RenderCommands final {
     // frame; an author's System may retain a target it draws itself. Emptied with the passes.
     std::vector<TextureId> retained;
 };
-
-// The render World is not decided state: nothing of it goes into a consistency fingerprint (as sdl_window's handle).
-inline void HashValue(Kernel::Hasher&, const RenderCommands&) {}
 
 // RP-3 (render-pipeline declaration 14.3 point 5 and 14.11): "讀的 target 必須這一幀寫過或明示沿用，兩者皆非就斷言" —
 // the first pass that samples a render target of textures when no earlier pass of the frame drew on it and it is not
