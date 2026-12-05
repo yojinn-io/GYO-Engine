@@ -41,6 +41,8 @@ namespace R = GYO::Engine::Render;
 namespace {
 
 constexpr R::TargetSize kSize{8, 8};
+constexpr R::ShaderVariantKey kEncoded = R::FragmentKey(R::ColourSpace::Encoded);
+constexpr R::ShaderVariantKey kLinear = R::FragmentKey(R::ColourSpace::Linear);
 constexpr R::Color8 kBlue{0, 0, 255, 255};
 constexpr R::Color8 kWhite{255, 255, 255, 255};
 
@@ -147,8 +149,8 @@ R::Draw3D& Quad(R::Pass3D& pass, const float x0, const float y0, const float x1,
 // The tint material (test_material_tint and its linear variant): texture times the instance's colour times tint.
 R::ExtractedMaterial Tint(const R::TextureId texture, const std::array<float, 4> tint) {
     R::ExtractedMaterial material;
-    material.encoded = TestShader("test_material_tint", R::ColourSpace::Encoded);
-    material.linear = TestShader("test_material_tint", R::ColourSpace::Linear);
+    R::SetShader(material, kEncoded, TestShader("test_material_tint", kEncoded));
+    R::SetShader(material, kLinear, TestShader("test_material_tint", kLinear));
     material.fromContent = true;  // a game shader's material, as render's ExtractMaterial marks it
     material.textures = {texture};
     material.parameters.resize(sizeof(tint));
@@ -159,10 +161,24 @@ R::ExtractedMaterial Tint(const R::TextureId texture, const std::array<float, 4>
 // The two-texture material (test_material_two and its linear variant): the first plus half the second.
 R::ExtractedMaterial Two(const R::TextureId first, const R::TextureId second) {
     R::ExtractedMaterial material;
-    material.encoded = TestShader("test_material_two", R::ColourSpace::Encoded);
-    material.linear = TestShader("test_material_two", R::ColourSpace::Linear);
+    R::SetShader(material, kEncoded, TestShader("test_material_two", kEncoded));
+    R::SetShader(material, kLinear, TestShader("test_material_two", kLinear));
     material.fromContent = true;
     material.textures = {first, second};
+    return material;
+}
+
+// The material of the tests' shader with a vertex stage (test_material_vertex, render-effects declaration E0): its
+// vertices moved by offset (local units) plus the camera's right axis times weights[0], the pass's level-of-detail
+// position times weights[1] and its first visibility range times weights[2]; its colour its texture times the instance's.
+R::ExtractedMaterial Moved(const std::array<float, 3> offset, const std::array<float, 3> weights) {
+    R::ExtractedMaterial material;
+    for (const R::ShaderVariantKey key : {R::VertexKey(), kEncoded, kLinear}) R::SetShader(material, key, TestShader("test_material_vertex", key));
+    material.fromContent = true;
+    material.textures = {R::TextureId{}};
+    const std::array<float, 8> parameters{offset[0], offset[1], offset[2], 1.0F, weights[0], weights[1], weights[2], 0.0F};
+    material.parameters.resize(sizeof(parameters));
+    std::memcpy(material.parameters.data(), parameters.data(), sizeof(parameters));
     return material;
 }
 
@@ -198,7 +214,7 @@ TEST_CASE("sdl_gpu shaders: the tests' material shaders and the unlit one use wh
         std::string why;
         const std::shared_ptr<const R::ShaderData> data = G::TestShaderData(e.name, &why);
         REQUIRE_MESSAGE(data.get() != nullptr, "[gm-abi-carried] " << e.name << ": " << why);
-        const std::optional<R::ShaderResourceCounts> resources = data->ResourcesFor(e.linear ? R::ColourSpace::Linear : R::ColourSpace::Encoded);
+        const std::optional<R::ShaderResourceCounts> resources = data->ResourcesFor(R::FragmentKey(e.linear ? R::ColourSpace::Linear : R::ColourSpace::Encoded));
         REQUIRE_MESSAGE(resources.has_value(), "[gm-abi-carried] " << e.name << (e.linear ? " has a linear variant" : " has an encoded variant"));
         check(e, *resources);
     }
@@ -217,7 +233,7 @@ TEST_CASE("sdl_gpu material: a game material that reads two of the view's textur
     // Its shader reads the view's shadows and ambient occlusion (shaders/test_material_view.hlsl, the user's Q3 C); the
     // pass has neither, so the backend binds the two fallbacks: lit and not occluded.
     R::ExtractedMaterial view;
-    view.encoded = TestShader("test_material_view");
+    R::SetShader(view, kEncoded, TestShader("test_material_view"));
     view.fromContent = true;
     view.textures = {R::TextureId{}};
     pass.materials = {view};
@@ -303,7 +319,7 @@ TEST_CASE("sdl_gpu material: a material with no shader of the target's colour sp
     MaterialCase c;
     const R::TextureId picture = c.HdrPicture();
     R::ExtractedMaterial bytesOnly = Tint(R::TextureId{}, {1.0F, 1.0F, 1.0F, 1.0F});
-    bytesOnly.linear = R::ShaderId{};
+    R::SetShader(bytesOnly, kLinear, R::ShaderId{});
     R::RenderCommands hdr;
     hdr.passes.push_back(On(picture, kBlue));
     R::Pass3D scene = Scene(picture);
@@ -315,7 +331,7 @@ TEST_CASE("sdl_gpu material: a material with no shader of the target's colour sp
     const Picture p = c.Frame(hdr);
     CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.Near(0, 0, 8, 8, kBlue)), "[gm-no-variant-counted] no linear variant: not drawn, counted once");
     R::ExtractedMaterial unknown = bytesOnly;
-    unknown.encoded = TestShaderNames().Named("test_material_none.frag");
+    R::SetShader(unknown, kEncoded, TestShaderNames().Named("test_material_none.frag"));
     R::RenderCommands direct;
     direct.passes.push_back(On(std::nullopt, kBlue));
     R::Pass3D straight = Scene();
@@ -376,13 +392,16 @@ TEST_CASE("sdl_gpu game shader: a game shader without code this device takes dra
     std::vector<R::ShaderCodeFormat> others;
     for (const R::ShaderCodeFormat format : {R::ShaderCodeFormat::Spirv, R::ShaderCodeFormat::Dxil, R::ShaderCodeFormat::Metallib}) {
         bool compiled = false;
-        for (const R::ShaderCode& code : tint->encoded->code) compiled = compiled || code.format == format;
+        for (const R::ShaderCode& code : tint->VariantFor(kEncoded)->code) compiled = compiled || code.format == format;
         if (!compiled) others.push_back(format);
     }
     REQUIRE(!others.empty());
-    for (R::ShaderCode& code : foreign->encoded->code) code.format = others.front();
+    for (R::ShaderVariantEntry& variant : foreign->variants) {
+        if (variant.key != kEncoded) continue;
+        for (R::ShaderCode& code : variant.data.code) code.format = others.front();
+    }
     R::ExtractedMaterial material = Tint(R::TextureId{}, {1.0F, 1.0F, 1.0F, 1.0F});
-    material.encoded = TestShaderNames().Loaded(foreign, R::ColourSpace::Encoded);
+    R::SetShader(material, kEncoded, TestShaderNames().Loaded(foreign, kEncoded));
     R::RenderCommands commands;
     commands.passes.push_back(On(std::nullopt, kBlue));
     R::Pass3D scene = Scene();
@@ -401,8 +420,8 @@ TEST_CASE("sdl_gpu game shader: what RenderShaders lets go of, the device lets g
     Device().ForgetShaders();
     R::RenderShaders table;
     R::ExtractedMaterial material = Tint(R::TextureId{}, {0.0F, 1.0F, 0.0F, 1.0F});
-    material.encoded = table.Loaded(TestShaderData("test_material_tint"), R::ColourSpace::Encoded);
-    material.linear = R::ShaderId{};
+    R::SetShader(material, kEncoded, table.Loaded(TestShaderData("test_material_tint"), kEncoded));
+    R::SetShader(material, kLinear, R::ShaderId{});
     const auto commandsOf = [&] {
         R::RenderCommands commands;
         commands.passes.push_back(On(std::nullopt, kBlue));
@@ -424,15 +443,15 @@ TEST_CASE("sdl_gpu game shader: what RenderShaders lets go of, the device lets g
     const Picture drawn = frame(commandsOf());
     CHECK_MESSAGE((drawn.Near(0, 0, 8, 8, kGreen) && Device().LoadedShaderCount() == 1), "[gg-loaded-made] the game shader drawn and kept by the device");
     table.EndFrame();  // asked this frame: kept
-    CHECK_MESSAGE(table.DataOf(material.encoded).has_value(), "[gg-asked-kept] a shader asked for this frame stays");
+    CHECK_MESSAGE(table.DataOf(R::ShaderIdFor(material, kEncoded)).has_value(), "[gg-asked-kept] a shader asked for this frame stays");
     table.EndFrame();  // not asked since: let go
-    CHECK_MESSAGE(!table.DataOf(material.encoded), "[gg-unasked-released] a shader no one asked for is let go: its id stands for nothing");
+    CHECK_MESSAGE(!table.DataOf(R::ShaderIdFor(material, kEncoded)), "[gg-unasked-released] a shader no one asked for is let go: its id stands for nothing");
     static_cast<void>(frame(R::RenderCommands{}));
     CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-released-forgotten] the device let go of it at its next frame");
-    const R::ShaderId first = material.encoded;
-    material.encoded = table.Loaded(TestShaderData("test_material_tint"), R::ColourSpace::Encoded);
+    const R::ShaderId first = R::ShaderIdFor(material, kEncoded);
+    R::SetShader(material, kEncoded, table.Loaded(TestShaderData("test_material_tint"), kEncoded));
     const Picture redrawn = frame(commandsOf());
-    CHECK_MESSAGE((material.encoded != first && redrawn.Near(0, 0, 8, 8, kGreen)), "[gg-loaded-again] asked again after it was let go: a new id, drawn again");
+    CHECK_MESSAGE((R::ShaderIdFor(material, kEncoded) != first && redrawn.Near(0, 0, 8, 8, kGreen)), "[gg-loaded-again] asked again after it was let go: a new id, drawn again");
     Device().ForgetShaders();
     CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-forget-shaders] another World draws: every loaded shader let go");
 }
@@ -447,10 +466,10 @@ TEST_CASE("sdl_gpu game shader: a reloaded shader (one asset, a new revision) dr
     const std::shared_ptr<const R::ShaderData> after = TestShaderData("test_material_swap");
     REQUIRE((before != nullptr && after != nullptr));
     R::ExtractedMaterial material = Tint(R::TextureId{}, {0.0F, 1.0F, 0.0F, 1.0F});
-    material.linear = R::ShaderId{};
+    R::SetShader(material, kLinear, R::ShaderId{});
     const auto loaded = [&](const std::uint64_t revision, const R::ShaderData& data) {
         return table.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 1, .revision = revision}, &data, nullptr,
-                            R::ColourSpace::Encoded);
+                            kEncoded);
     };
     const auto frame = [&] {
         R::RenderCommands commands;
@@ -468,15 +487,15 @@ TEST_CASE("sdl_gpu game shader: a reloaded shader (one asset, a new revision) dr
     };
     constexpr R::Color8 kGreen{0, 255, 0, 255};
     constexpr R::Color8 kMagenta{255, 0, 255, 255};
-    material.encoded = loaded(1, *before);
+    R::SetShader(material, kEncoded, loaded(1, *before));
     const Picture first = frame();
     const std::size_t pipelines = Device().PipelineCount();
     CHECK_MESSAGE((first.Near(0, 0, 8, 8, kGreen) && Device().LoadedShaderCount() == 1), "[gr-before] the shader before the reload drawn");
     table.EndFrame();
-    const R::ShaderId old = material.encoded;
-    material.encoded = loaded(2, *after);
+    const R::ShaderId old = R::ShaderIdFor(material, kEncoded);
+    R::SetShader(material, kEncoded, loaded(2, *after));
     const Picture reloaded = frame();
-    CHECK_MESSAGE((material.encoded != old && reloaded.Near(0, 0, 8, 8, kMagenta)),
+    CHECK_MESSAGE((R::ShaderIdFor(material, kEncoded) != old && reloaded.Near(0, 0, 8, 8, kMagenta)),
                   "[gr-after] the reloaded shader's own pixels, under a new id");
     table.EndFrame();  // the old id was not asked this frame: let go
     CHECK(!table.DataOf(old));
@@ -484,6 +503,106 @@ TEST_CASE("sdl_gpu game shader: a reloaded shader (one asset, a new revision) dr
     CHECK_MESSAGE((Device().LoadedShaderCount() == 1 && Device().PipelineCount() == pipelines),
                   "[gr-released] the device let go of the old shader and its pipeline at its next frame");
     Device().ForgetShaders();
+}
+
+// A material's own vertex stage (render-effects declaration E0, M5; tags "[e0-gm-...]"). Picture rows: world y 0..4 is
+// rows 4..8.
+TEST_CASE("sdl_gpu material: a material's own vertex stage moves its vertices by its parameters") {
+    MaterialCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D pass = Scene();
+    pass.materials = {Moved({4.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F})};
+    Quad(pass, 0, 0, 4, 8, 0, kWhite);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[e0-gm-vertex-drawn] " << p.tally.lastRefusal);
+    CHECK_MESSAGE((p.Near(4, 0, 8, 8, kWhite) && p.Near(0, 0, 4, 8, kBlue)), "[e0-gm-vertex-offset] the quad x 0..4 drawn at x 4..8: its vertex stage, its parameters");
+}
+
+TEST_CASE("sdl_gpu material: a material's vertex stage reads the pass's view to world") {
+    MaterialCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D pass = Scene();
+    // A camera turned a quarter round z: its right axis is the world's +y.
+    pass.worldFromView = M::MakeRotationZ(1.5707963F);
+    pass.materials = {Moved({0.0F, 0.0F, 0.0F}, {4.0F, 0.0F, 0.0F})};
+    Quad(pass, 0, 0, 8, 4, 0, kWhite);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[e0-gm-vertex-drawn] " << p.tally.lastRefusal);
+    CHECK_MESSAGE((p.Near(0, 0, 8, 4, kWhite) && p.Near(0, 4, 8, 8, kBlue)), "[e0-gm-world-from-view] moved 4 along the camera's right axis (world +y)");
+}
+
+TEST_CASE("sdl_gpu material: a material's vertex stage reads the pass's level-of-detail position and visibility ranges; with none, one zero range") {
+    MaterialCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D pass = Scene();
+    pass.lodPosition = M::Vec3{4.0F, 0.0F, 0.0F};
+    pass.visibilityRanges = {M::Vec4{0.0F, 4.0F, 0.0F, 0.0F}};
+    // Both quads at x 0..4, y 0..4: one moved by the level-of-detail position, the other by the first range.
+    pass.materials = {Moved({0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}), Moved({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F})};
+    Quad(pass, 0, 0, 4, 4, 0, kWhite);
+    Quad(pass, 0, 0, 4, 4, 1, kWhite);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[e0-gm-vertex-drawn] " << p.tally.lastRefusal);
+    CHECK_MESSAGE(p.Near(4, 4, 8, 8, kWhite), "[e0-gm-lod-position] moved by the pass's level-of-detail position (x 4)");
+    CHECK_MESSAGE(p.Near(0, 0, 4, 4, kWhite), "[e0-gm-ranges] moved by the pass's first visibility range (y 4)");
+    CHECK_MESSAGE((p.Near(0, 4, 4, 8, kBlue) && p.Near(4, 0, 8, 4, kBlue)), "[e0-gm-ranges] nothing left where they were, nothing elsewhere");
+
+    // A pass without ranges: the range table is one zero range, the draw is drawn where it is.
+    R::RenderCommands none;
+    none.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D bare = Scene();
+    bare.materials = {Moved({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F})};
+    Quad(bare, 0, 0, 4, 4, 0, kWhite);
+    none.passes.push_back(std::move(bare));
+    const Picture q = c.Frame(none);
+    REQUIRE_MESSAGE(q.tally.skippedDraws == 0, "[e0-gm-ranges-fallback] drawn without ranges: " << q.tally.lastRefusal);
+    CHECK_MESSAGE((q.Near(0, 4, 4, 8, kWhite) && q.Near(0, 0, 8, 4, kBlue)), "[e0-gm-ranges-fallback] not moved: the range is zero");
+}
+
+TEST_CASE("sdl_gpu material: a material's vertex stage named for a built-in one draws; one the device does not carry draws nothing, counted") {
+    namespace Abi = GYO::Engine::Render::ShaderAbi;
+    MaterialCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D pass = Scene();
+    R::ExtractedMaterial named = UnlitOf(R::TextureId{});
+    R::SetShader(named, R::VertexKey(), TestShaderNames().Named(Abi::ShaderName(Abi::kMesh3DVertexSource)));
+    R::ExtractedMaterial unknown = UnlitOf(R::TextureId{});
+    R::SetShader(unknown, R::VertexKey(), TestShaderNames().Named("no_such_vertex.vert"));
+    pass.materials = {named, unknown};
+    Quad(pass, 0, 0, 4, 8, 0, kWhite);
+    Quad(pass, 4, 0, 8, 8, 1, kWhite);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    CHECK_MESSAGE(p.Near(0, 0, 4, 8, kWhite), "[e0-gm-vertex-named] the Engine's vertex stage by its name: drawn as without one");
+    CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.Near(4, 0, 8, 8, kBlue)), "[e0-gm-vertex-unknown] a vertex stage the device does not carry: nothing, counted");
+}
+
+TEST_CASE("sdl_gpu material: a material's vertex stage is part of its pipeline: one fragment stage with two vertex stages draws each") {
+    namespace Abi = GYO::Engine::Render::ShaderAbi;
+    MaterialCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D pass = Scene();
+    // Both of test_material_vertex's fragment stage and parameters (moved 4 along x): the first with its own vertex stage,
+    // the second with the Engine's, which does not move it.
+    R::ExtractedMaterial own = Moved({4.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F});
+    R::ExtractedMaterial engines = own;
+    R::SetShader(engines, R::VertexKey(), TestShaderNames().Named(Abi::ShaderName(Abi::kMesh3DVertexSource)));
+    pass.materials = {own, engines};
+    Quad(pass, 0, 0, 4, 4, 0, kWhite);
+    Quad(pass, 0, 4, 4, 8, 1, kWhite);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[e0-gm-vertex-drawn] " << p.tally.lastRefusal);
+    CHECK_MESSAGE((p.Near(4, 4, 8, 8, kWhite) && p.Near(0, 0, 4, 4, kWhite)), "[e0-gm-vertex-pipeline] each with its own vertex stage: the first moved, the second not");
+    CHECK_MESSAGE((p.Near(0, 4, 4, 8, kBlue) && p.Near(4, 0, 8, 4, kBlue)), "[e0-gm-vertex-pipeline] nothing where the other's vertex stage would have put it");
 }
 
 } // namespace GYO::Plugins::SDLGPU

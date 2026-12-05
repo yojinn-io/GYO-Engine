@@ -363,8 +363,8 @@
     "camera CM-5"
    ],
    "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
-   "find": "    mount.before.push_back(std::string(Camera::kUpdateSet));\n",
-   "replace": "    mount.after.push_back(std::string(Camera::kUpdateSet));\n",
+   "find": "    mount.before.push_back(Camera::UpdateSet{});\n",
+   "replace": "    mount.after.push_back(Camera::UpdateSet{});\n",
    "target": "gyo_render_tests",
    "cases": "render_extract: a camera on a source render target*",
    "expect": "\\[wr\\-target\\-same\\-frame\\]"

@@ -172,9 +172,7 @@ R::Draw3D& Quad(R::Pass3D& pass, const float x0, const float y0, const float x1,
 R::ExtractedMaterial Standard(const R::StandardMaterial& material, const std::array<R::TextureId, 4>& textures = {}) {
     const R::Material3d made = R::StandardMaterialOf(material);
     R::ExtractedMaterial out;
-    const auto& names = std::get<R::MaterialShader>(made.shader);
-    out.encoded = TestShaderNames().Named(names.encoded);
-    out.linear = TestShaderNames().Named(names.linear);
+    out.shaders = *R::ShaderIdsOf(made.shader, nullptr, TestShaderNames());
     out.parameters = std::get<std::vector<std::uint8_t>>(made.parameters);
     out.textures.assign(textures.begin(), textures.begin() + static_cast<std::ptrdiff_t>(made.textures.size()));
     return out;

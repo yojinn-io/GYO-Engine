@@ -139,7 +139,7 @@ set_tests_properties(kernel.symbols_selftest PROPERTIES LABELS "cpu" TIMEOUT 60)
 # Systems. Not a ctest: shared-runner timings are noise; run it by hand in
 # Release and keep its output under build/evidence/.
 add_executable(gyo_kernel_finish_record FinishRecord.cpp)
-target_link_libraries(gyo_kernel_finish_record PRIVATE GYO::Kernel)
+target_link_libraries(gyo_kernel_finish_record PRIVATE GYO::Kernel gyo_test_support)
 if(MSVC)
     target_compile_options(gyo_kernel_finish_record PRIVATE /bigobj)
 endif()
@@ -280,6 +280,13 @@ gyo_kernel_compile_fail_samples(kernel.relationship_compile_fail RelationshipSam
     REL_INITIAL_VALUE_ITEM_IN:GYO_KERNEL_REJECT_RELATIONSHIP_SOURCE_INITIAL_VALUE
     REL_NOT_SOURCE_RELATIONSHIP:GYO_KERNEL_REJECT_RELATIONSHIP_DECLARATION
     REL_NOT_SOURCE_TARGET:GYO_KERNEL_REJECT_RELATIONSHIP_DECLARATION)
+# The World summary's declaration (DI-KS 27; v8-arch-gyo2-summary-exclude): a type declared out of the summary that
+# has a hash function, one variant per registration.
+gyo_kernel_compile_fail_samples(kernel.summary_compile_fail SummarySample.cpp ""
+    SX_COMPONENT:GYO_KERNEL_REJECT_SUMMARY_EXCLUDED_HASHED
+    SX_RESOURCE:GYO_KERNEL_REJECT_SUMMARY_EXCLUDED_HASHED
+    SX_MESSAGE:GYO_KERNEL_REJECT_SUMMARY_EXCLUDED_HASHED
+    SX_RELATIONSHIP:GYO_KERNEL_REJECT_SUMMARY_EXCLUDED_HASHED)
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 # Delta-1 of the migration plan: the kernel is a leaf directly above GYO::Base;

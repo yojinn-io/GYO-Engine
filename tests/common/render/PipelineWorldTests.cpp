@@ -57,6 +57,9 @@
 #include <thread>
 #include <chrono>
 #include <iterator>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace C = GYO::Engine::Camera;
 namespace I = GYO::Engine::Image;
@@ -174,7 +177,7 @@ void Backend(K::Registrar& r) {
     r.AddSystem<&Record>(In("TestRecord", "Main", RW::kSubmitStage));
     GYO::Test::AddAllDoneBackend(r, "Main");
     K::SystemOptions fail = In("TestFailFrames", "Main", RW::kSubmitStage);
-    fail.mounts[0].after = {std::string(GYO::Test::kAllDoneBackend)};
+    fail.mounts[0].after = {GYO::Test::AllDoneBackendSystem{}};
     r.AddSystem<&FailFrames>(std::move(fail));
 }
 
@@ -734,7 +737,7 @@ TEST_CASE("render_extract: a pass queued before the pipelines' Systems is compos
     render.build = [](O::WorldSetup& s) {
         Backend(s.Registrar());
         K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
-        early.mounts[0].before = {"Queue3dPasses", "Queue2dPasses"};
+        early.mounts[0].before = {GYO::Engine::MeshRender::Queue3dPassesSystem{}, GYO::Engine::SpriteRender::Queue2dPassesSystem{}};
         s.Registrar().AddSystem<&QueueEarly>(std::move(early));
     };
     auto p = Make(std::move(render));
@@ -930,15 +933,15 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
     }
     game.Insert(2, cxx(shader, {{"tint", {0.5, 0.25, 1, 1}}}));
     game.Insert(3, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.panel"))});
-    game.Insert(4, cxx(R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"}, {{"tint", {1, 1, 1, 1}}}));
+    game.Insert(4, cxx(R::MaterialShaderOf("mesh3d.frag", "mesh3d_linear.frag"), {{"tint", {1, 1, 1, 1}}}));
     game.Insert(5, cxx(shader, {{"glow", {1}}}));
     auto builtin = std::make_shared<R::Material3d>();
-    builtin->shader = R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"};
+    builtin->shader = R::MaterialShaderOf("mesh3d.frag", "mesh3d_linear.frag");
     game.Insert(6, R::MeshMaterial3d{std::shared_ptr<const R::Material3d>(std::move(builtin))});
     game.Insert(7, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.plain"))});
     auto fullscreen = std::make_shared<R::ShaderData>();
     fullscreen->use = R::ShaderUse::Fullscreen;
-    fullscreen->encoded = R::ShaderVariantData{};
+    RenderTest::AddVariant(*fullscreen, R::FragmentKey(R::ColourSpace::Encoded));
     game.Insert(8, cxx(std::shared_ptr<const R::ShaderData>(std::move(fullscreen)), {}));
     const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
     const auto itemOf = [&](const std::uint32_t id) -> const R::Extracted3dItem* {
@@ -957,7 +960,9 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
     CHECK_MESSAGE(file->material == value->material, "[mt-file-one-material] one value, one material, whatever it came from");
     const R::ExtractedMaterial& material = extracted.materials[file->material];
     const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
-    CHECK_MESSAGE((shaders.DataOf(material.encoded).has_value() && shaders.NameOf(material.encoded) == nullptr && material.linear == R::ShaderId{}),
+    const R::ShaderId encoded = R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded));
+    CHECK_MESSAGE((shaders.DataOf(encoded).has_value() && shaders.NameOf(encoded) == nullptr &&
+                   R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Linear)) == R::ShaderId{}),
                   "[mt-file-loaded-shader] the game shader's variant by RenderShaders::Loaded; no linear variant: none");
     float tint[4]{};
     REQUIRE(material.parameters.size() == 16);
@@ -1015,7 +1020,7 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
     covered.cull = R::CullMode::Back;
     covered.depthTest = false;
     auto material = std::make_shared<R::Material3d>();
-    material->shader = R::MaterialShader{"panel.frag", "panel_linear.frag"};
+    material->shader = R::MaterialShaderOf("panel.frag", "panel_linear.frag");
     material->parameters = std::vector<std::uint8_t>(16, 7);
     material->textures = {R::MaterialTexture{wood, R::TextureFilter::Linear}};
     material->blend = R::BlendMode::Alpha;
@@ -1045,14 +1050,16 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
     REQUIRE((two != nullptr && three != nullptr && itemOf(5) != nullptr));
     CHECK_MESSAGE(itemOf(4) == nullptr, "[mt-texture-waits] a material whose texture is not there is not drawn this frame");
     const R::ExtractedMaterial& unlit = extracted.materials[two->material];
-    CHECK_MESSAGE((named(unlit.encoded, "mesh3d.frag") && named(unlit.linear, "mesh3d_linear.frag") && unlit.parameters.empty() &&
+    const auto encodedOf = [](const R::ExtractedMaterial& m) { return R::ShaderIdFor(m, R::FragmentKey(R::ColourSpace::Encoded)); };
+    const auto linearOf = [](const R::ExtractedMaterial& m) { return R::ShaderIdFor(m, R::FragmentKey(R::ColourSpace::Linear)); };
+    CHECK_MESSAGE((named(encodedOf(unlit), "mesh3d.frag") && named(linearOf(unlit), "mesh3d_linear.frag") && unlit.parameters.empty() &&
                    unlit.textures.size() == 1 && unlit.textures[0] != R::TextureId{}),
                   "[mt-unlit-default] no MeshMaterial3d: the unlit material of the Mesh3d's image");
     CHECK_MESSAGE((two->blend == R::BlendMode::Alpha && two->cull == R::CullMode::Back && two->depthTest && !two->depthWrite),
                   "[mt-unlit-state] its blend, depth and cull the Mesh3d's (blended: no depth written)");
     CHECK_MESSAGE(itemOf(5)->material == two->material, "[mt-material-value] two meshes of one image and state: one material");
     const R::ExtractedMaterial& panel = extracted.materials[three->material];
-    CHECK_MESSAGE((named(panel.encoded, "panel.frag") && named(panel.linear, "panel_linear.frag") && panel.parameters == std::get<std::vector<std::uint8_t>>(material->parameters) &&
+    CHECK_MESSAGE((named(encodedOf(panel), "panel.frag") && named(linearOf(panel), "panel_linear.frag") && panel.parameters == std::get<std::vector<std::uint8_t>>(material->parameters) &&
                    panel.textures == unlit.textures),
                   "[mt-material-used] a MeshMaterial3d: its shaders, parameters and textures");
     CHECK_MESSAGE((three->blend == R::BlendMode::Alpha && three->depthTest && three->depthWrite && three->cull == R::CullMode::None),
@@ -1397,7 +1404,7 @@ TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the re
     render.build = [](O::WorldSetup& s) {
         Backend(s.Registrar());
         K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
-        early.mounts[0].before = {"Queue3dPasses", "Queue2dPasses"};
+        early.mounts[0].before = {GYO::Engine::MeshRender::Queue3dPassesSystem{}, GYO::Engine::SpriteRender::Queue2dPassesSystem{}};
         s.Registrar().AddSystem<&QueueEarly>(std::move(early));
     };
     auto p = Make(std::move(render));
@@ -1920,17 +1927,18 @@ TEST_CASE("render_extract: a reloaded material file gives the same MeshMaterial3
     FramesUntil(*p, [&] { return material() != nullptr; }, "the material drawn");
     REQUIRE(material()->parameters.size() == 16);
     CHECK(tint0() == 0.5F);
-    const R::ShaderId shader = material()->encoded;
+    const auto encodedOf = [&]() { return R::ShaderIdFor(*material(), R::FragmentKey(R::ColourSpace::Encoded)); };
+    const R::ShaderId shader = encodedOf();
 
     ReplaceContentFile(content, "materials/panel.json",
                        std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.75, 0.25, 1, 1]}})"));
     FramesUntil(*p, [&] { return material() != nullptr && tint0() == 0.75F; }, "[re-reload-material] the reloaded parameters");
-    CHECK_MESSAGE(material()->encoded == shader, "[re-reload-material] new parameters; the shader it names did not change: the same id");
+    CHECK_MESSAGE(encodedOf() == shader, "[re-reload-material] new parameters; the shader it names did not change: the same id");
 
     ReplaceContentFile(content, "shaders/panel.shader", shaderBytes);
-    FramesUntil(*p, [&] { return material() != nullptr && material()->encoded != shader; }, "[re-reload-shader] the reloaded shader's id");
+    FramesUntil(*p, [&] { return material() != nullptr && encodedOf() != shader; }, "[re-reload-shader] the reloaded shader's id");
     const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
-    CHECK_MESSAGE(shaders.DataOf(material()->encoded).has_value(), "[re-reload-shader] the reloaded shader: a new id that stands for it");
+    CHECK_MESSAGE(shaders.DataOf(encodedOf()).has_value(), "[re-reload-shader] the reloaded shader: a new id that stands for it");
     Frames(*p);
     CHECK_MESSAGE(!shaders.DataOf(shader).has_value(), "[re-reload-shader-released] the old value's id stands for nothing after a frame");
 }

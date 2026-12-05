@@ -370,7 +370,7 @@
     "render-pipeline-declaration 19.6 RD-4",
     "render-pipeline-declaration 判定 L6"
    ],
-   "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
    "find": "    const float3 normal = (c12 * input.normal.x + cross(c2, c0) * input.normal.y + cross(c0, c1) * input.normal.z) * mirror;",
    "replace": "    const float3 normal = c0 * input.normal.x + c1 * input.normal.y + c2 * input.normal.z;",
    "target": "gyo_sdl_gpu_tests",

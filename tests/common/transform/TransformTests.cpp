@@ -24,6 +24,9 @@
 #include "engine/transform/Transform.hpp"
 #include "engine/transform/TransformModule.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace K = GYO::Kernel;
 namespace M = GYO::Engine::Math;
@@ -76,7 +79,7 @@ O::RegisteredUnits Units(bool time = false, std::function<void(O::WorldSetup&)> 
     return units;
 }
 
-K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<std::string> after = {}) {
+K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -151,10 +154,10 @@ void BuildSpawn(O::WorldSetup& s) { s.Registrar().AddSystem<&SpawnOnce>(At("Spaw
 
 // ---- Writing Transform (T-2, T-3).
 struct MoveTo {
+    static constexpr bool kInSummary = false;
     float x = 0.0F;
     bool on = false;
 };
-inline void HashValue(K::Hasher&, const MoveTo&) {}
 std::vector<std::string>& Log() {
     static std::vector<std::string> log;
     return log;
@@ -180,7 +183,7 @@ void BuildMove(O::WorldSetup& s) {
     K::Registrar& r = s.Registrar();
     r.Resource<MoveTo>({.name = "MoveTo"});
     r.AddSystem<&Move>(At("Move", "Main", "Update"));
-    r.AddSystem<&ReadBefore>(At("ReadBefore", "Main", "Update", {"Move"}));
+    r.AddSystem<&ReadBefore>(At("ReadBefore", "Main", "Update", {OrderName<"Move">{}}));
     r.AddSystem<&CountChanged>(At("CountChanged", "Main", "Last"));
     s.Prepare([](K::World& world) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(MoveTo{});
@@ -190,9 +193,9 @@ void BuildMove(O::WorldSetup& s) {
 
 // ---- ExclusiveWorld::Restore (T-5, T-6): a script of one action per frame.
 struct Script {
+    static constexpr bool kInSummary = false;
     int step = 0;
 };
-inline void HashValue(K::Hasher&, const Script&) {}
 struct Recorded {
     std::vector<K::EntityId> alive;
     std::vector<std::pair<K::EntityId, T::Transform>> poses;
@@ -319,14 +322,14 @@ K::SystemResult ReadAfterPropagate(K::Query<K::Read<T::GlobalTransform>> globals
     return {};
 }
 void ProbeAfterPropagate(O::WorldSetup& s) {
-    K::SystemOptions o = At("ReadAfterPropagate", "Main", "PostUpdate", {std::string(T::kPropagateSet)});
+    K::SystemOptions o = At("ReadAfterPropagate", "Main", "PostUpdate", {T::PropagateSet{}});
     s.Registrar().AddSystem<&ReadAfterPropagate>(o);
 }
 } // namespace
 
 TEST_CASE("transform: a System ordered after TransformPropagate in PostUpdate reads this frame's GlobalTransform") {
     Log().clear();
-    // A startup error (the set has no member: D-E4) fails here with the same tag.
+    // With the System out of the set, the order to the empty set makes no edge and the read below fails.
     auto p = Make(&BuildMove, {}, false, &ProbeAfterPropagate, "[tf-propagate-set] ");
     PutPose(*p, 1, Pose(1.0F));
     Frames(*p);
@@ -564,9 +567,9 @@ K::SystemResult SpawnChildOnce(K::Spawn<K::Bundle<T::Transform, K::ChildOf>> spa
 
 // Moves entity MoveWhich::id when MoveTo is on (H-2).
 struct MoveWhich {
+    static constexpr bool kInSummary = false;
     K::EntityId id = 1;
 };
-inline void HashValue(K::Hasher&, const MoveWhich&) {}
 K::SystemResult MoveOne(K::Query<K::Write<T::Transform>> poses, K::ResMut<MoveTo> move, K::Res<MoveWhich> which) {
     if (!move->on) return {};
     move->on = false;
@@ -587,14 +590,15 @@ void BuildMoveRoot(O::WorldSetup& s) {
 }
 
 // An entity with no Transform (H-5).
-struct Marker {};
-inline void HashValue(K::Hasher&, const Marker&) {}
+struct Marker {
+    static constexpr bool kInSummary = false;
+};
 
 // Detaches entity 2 through a System's deferred record (H-4).
 struct Detach {
+    static constexpr bool kInSummary = false;
     bool on = false;
 };
-inline void HashValue(K::Hasher&, const Detach&) {}
 K::SystemResult DetachTwo(K::CommandsFor<K::Inserts<>, K::Removes<K::ChildOf>> commands, K::ResMut<Detach> detach) {
     if (!detach->on) return {};
     detach->on = false;

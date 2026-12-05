@@ -40,6 +40,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace {
 
@@ -79,9 +82,9 @@ struct HitFlash {
 void HashValue(K::Hasher& h, const HitFlash& v) { HashValue(h, v.frames); }
 // The World's input script (the test's, indexed by tick) and the footstep count (a side effect).
 struct Script {
+    static constexpr bool kInSummary = false;
     std::array<Command, 16> steps{};
 };
-void HashValue(K::Hasher&, const Script&) {}
 struct Footsteps {
     int played = 0;
 };
@@ -171,7 +174,7 @@ void Register(O::WorldSetup& s, const Variant& v) {
     if (v.hitFlash) s.Registrar().Component<HitFlash>({.name = v.hitFlashName});
     s.Registrar().AddSystem<&Move>(In("Move", "FixedUpdate", "Update"));
     K::SystemOptions damage = In("Damage", "FixedUpdate", "Update");
-    damage.mounts[0].after = {"Move"};
+    damage.mounts[0].after = {OrderName<"Move">{}};
     s.Registrar().AddSystem<&Damage>(damage);
     s.Registrar().AddSystem<&Reap>(In("Reap", "FixedUpdate", "PostUpdate"));
     K::SystemOptions footstep = In("Footstep", "FixedUpdate", "PostUpdate");

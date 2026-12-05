@@ -193,6 +193,7 @@ v8-arch-gyo2-render-pipeline
 │   ├── D2 render-msaa-fxaa       MSAA（含 resolve）、FXAA
 │   └── D3 render-taa             motion vector prepass、jitter、歷史（RC-RD 5）
 ├── E 效果
+│   ├── E0 render-material-shader 材質的 vertex 階段、variant 表（容得下 C4、F2 的軸）
 │   ├── E1 render-particles       發射器（來源）＋CPU 模擬（渲染 World）＋實例化、加色混合
 │   ├── E2 render-trails          拖尾（面向相機的帶）
 │   └── E3 render-decals          ForwardDecal
@@ -222,9 +223,10 @@ v8-arch-gyo2-render-pipeline
 | D1 render-bloom-fog-grading | 上段（公開介面） | Opus／high、Opus／high、Opus | A4 | cpu：bloom 的 mip 鏈大小、霧與 grading 的純函式。gpu：一個很亮的像素擴散到鄰近；遠處的像素混向霧色 | 14～20 h |
 | D2 render-msaa-fxaa | 上段（公開介面；target 的 sample 數） | Opus／high、Opus／high、Opus | A4 | gpu：斜邊的像素在 MSAA 下是中間值、resolve 後的 target 可取樣；FXAA 讓斜邊變平滑（像素對照） | 12～18 h |
 | D3 render-taa | 上段（RC-RD 5：相機在渲染 World 的跨幀狀態；Extract 的對應） | Opus／high、Opus／high、Opus（四個衝突點的設計可提 xhigh，要同意） | C4、D2 | cpu：jitter 序列固定；鏡頭切換時歷史重設；來源替換時歷史丟掉。gpu：靜止場景數幀後收斂到 MSAA 參考 | 20～30 h |
-| E1 render-particles | 上段（公開介面：發射器；`BlendMode::Add`） | Opus／high、Opus／high、Opus | B1、A4 | cpu：發射數、壽命、渲染 World 外沒有模擬狀態（Match 不帶）。gpu：加色混合的像素是和；實例化成一個 draw | 18～26 h |
-| E2 render-trails | 下段（用 E1 與 `Pass3D` 自己的頂點；只加一個元件）＊加新的 pass 種類時改上段 | Opus／high、Opus／high、Opus | E1 | cpu：點列 → 面向相機的帶（寬度、朝向）。gpu：線段沿途的像素 | 8～12 h |
-| E3 render-decals | 上段（公開介面） | Opus／high、Opus／high、Opus | B4、C4 | gpu：牆上的 decal 只改盒子內、表面上的像素；邊緣照深度淡出 | 12～18 h |
+| E0 render-material-shader（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.3 節；2026-12-03 主會話新增） | 上段（公開介面：`Material3d` 的 vertex 階段；資料形式：`ShaderData` version 3；ABI） | Opus／high、Opus／high、Opus | B1、B2、B4、C1 | cpu：variant 的查法與退回、`ShaderData` version 3 的讀、vertex 階段的接受規則。gpu：材質的 vertex shader 改變像素的位置；沒有 vertex 階段的畫面不變 | 11～15 h |
+| E1 render-particles（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.4 節） | 上段（公開介面：發射器；`BlendMode::Add`） | Opus／high、Opus／high、Opus | E0、B1、A4 | cpu：發射數、壽命、渲染 World 外沒有模擬狀態（Match 不帶）。gpu：加色混合的像素是和；實例化成一個 draw | 18～26 h |
+| E2 render-trails（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.5 節） | 下段（用 E1 與 `Pass3D` 自己的頂點；只加一個元件）＊加新的 pass 種類時改上段 | Opus／high、Opus／high、Opus | E1 | cpu：點列 → 面向相機的帶（寬度、朝向）。gpu：線段沿途的像素 | 8～12 h |
+| E3 render-decals（小宣告：[效果頁](render-effects-declaration.zh-Hant.md)第 E.6 節） | 上段（公開介面） | Opus／high、Opus／high、Opus | B4、C4 | gpu：牆上的 decal 只改盒子內、表面上的像素；邊緣照深度淡出 | 12～18 h |
 | F1 render-texture-compress | 上段（資料形式：壓縮貼圖的契約；工具的輸出） | Opus／high、Opus／high、Opus | A1 | 工具：PNG → KTX2 的 mip 數、格式、尺寸不是 4 的倍數時失敗。cpu：loader 讀出 mip 與格式。gpu：取樣值和參考解碼的差在容許內；縮小時取到對的 mip；不支援的格式走明確的退路（Lavapipe 不支援 BC 時，這條要另寫怎麼在 CI 驗） | 16～24 h |
 | F2 render-lod-fade | 上段（`VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變） | Opus／high、Opus／high、Opus | B1 | gpu：margin 中間兩個 LOD 各占的像素比例接近漸變係數 | 8～12 h |
 

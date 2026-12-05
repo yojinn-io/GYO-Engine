@@ -24,6 +24,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 using namespace GYO::Test::Rollback;
 
@@ -142,9 +145,9 @@ void BuildFeed(O::WorldSetup& s, bool feedFirst) {
     K::SystemOptions feed = In("Feed", "Main", "PreUpdate");
     if (strategy) {
         if (feedFirst) {
-            feed.mounts[0].before = {"RunRollback"};
+            feed.mounts[0].before = {GYO::Engine::Rollback::RunRollbackSystem{}};
         } else {
-            feed.mounts[0].after = {"RunRollback"};
+            feed.mounts[0].after = {GYO::Engine::Rollback::RunRollbackSystem{}};
         }
         s.Registrar().AddSystem<&KeepNotes>(In("KeepNotes", "Main", "Update"));
     }
@@ -196,7 +199,7 @@ void BuildScore(O::WorldSetup& s) {
     s.Registrar().Component<Score>({.name = "Score"});
     R::RollbackEntry(s).Component<Score>();
     K::SystemOptions accumulate = In("Accumulate", "FixedUpdate", "Update");
-    accumulate.mounts[0].after = {"Advance"};
+    accumulate.mounts[0].after = {OrderName<"Advance">{}};
     s.Registrar().AddSystem<&Accumulate>(accumulate);
 }
 void BuildStrip(O::WorldSetup& s) {
@@ -555,12 +558,12 @@ TEST_CASE("rollback strategy: R-2 with an author's relationship: items moved whi
 // ---- R-1: an interface implemented from scratch (no code of the official strategy) goes through the same socket.
 
 struct ScratchStore {
+    static constexpr bool kInSummary = false;
     std::map<std::uint64_t, std::vector<std::pair<K::EntityId, Health>>> health;
     std::map<std::uint64_t, std::vector<K::EntityId>> alive;
     std::map<std::uint64_t, Command> inputs;
     std::uint64_t decided = 0;
 };
-void HashValue(K::Hasher&, const ScratchStore&) {}
 
 class ScratchStrategy final : public R::RollbackStrategy {
 public:
@@ -1173,9 +1176,9 @@ void BuildSteerFeed(O::WorldSetup& s, bool feedFirst) {
     const R::RollbackOptions* options = s.Options<R::RollbackOptions>();
     if (options != nullptr && options->strategy != nullptr) {
         if (feedFirst) {
-            feed.mounts[0].before = {"RunRollback"};
+            feed.mounts[0].before = {GYO::Engine::Rollback::RunRollbackSystem{}};
         } else {
-            feed.mounts[0].after = {"RunRollback"};
+            feed.mounts[0].after = {GYO::Engine::Rollback::RunRollbackSystem{}};
         }
     }
     rollback.SkipDuringResimulation(feed);

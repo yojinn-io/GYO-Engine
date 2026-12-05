@@ -35,7 +35,7 @@ std::optional<ExpeditionFile> ParseExpedition(const std::string_view text, std::
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the expedition");
         data::OnlyMembers(json, {"version", "id", "name", "legs", "after_last"}, "the expedition");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported expedition version");
+        if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported expedition version");
         ExpeditionFile expedition;
         expedition.id = data::String(data::Member(json, "id"), "id");
         if (expedition.id.empty() || expedition.id.size() > sim::kMaxContentIdBytes) throw std::runtime_error("id is 1 to 64 characters");
@@ -44,9 +44,10 @@ std::optional<ExpeditionFile> ParseExpedition(const std::string_view text, std::
         if (!legs) throw std::runtime_error("legs is not an array");
         for (const auto item : legs.value()) {
             const auto leg = data::AsObject(item, "a leg");
-            data::OnlyMembers(leg, {"arena"}, "a leg");
-            ExpeditionFile::Leg read{data::String(data::Member(leg, "arena"), "a leg's arena")};
+            data::OnlyMembers(leg, {"arena", "stage"}, "a leg");
+            ExpeditionFile::Leg read{data::String(data::Member(leg, "arena"), "a leg's arena"), data::String(data::Member(leg, "stage"), "a leg's stage")};
             if (read.arena.empty()) throw std::runtime_error("leg " + std::to_string(expedition.legs.size()) + " names no arena");
+            if (read.stage.empty()) throw std::runtime_error("leg " + std::to_string(expedition.legs.size()) + " names no stage");
             expedition.legs.push_back(std::move(read));
         }
         if (expedition.legs.empty()) throw std::runtime_error("legs is empty");
@@ -58,7 +59,8 @@ std::optional<ExpeditionFile> ParseExpedition(const std::string_view text, std::
     }
 }
 
-std::optional<ExpeditionContent> ResolveExpedition(const ExpeditionFile& file, const std::vector<sim::ArenaContent>& arenas, std::string& error) {
+std::optional<ExpeditionContent> ResolveExpedition(const ExpeditionFile& file, const std::vector<sim::ArenaContent>& arenas,
+                                                   const std::vector<StageContent>& stages, std::string& error) {
     error.clear();
     ExpeditionContent expedition{file.id, file.name, {}, file.afterLast};
     for (std::size_t i = 0; i < file.legs.size(); ++i) {
@@ -68,13 +70,18 @@ std::optional<ExpeditionContent> ResolveExpedition(const ExpeditionFile& file, c
             error = "leg " + std::to_string(i) + ": no installed arena has the id '" + leg.arena + "'";
             return std::nullopt;
         }
-        expedition.legs.push_back(ExpeditionContent::Leg{static_cast<std::size_t>(arena - arenas.begin())});
+        const auto stage = std::find_if(stages.begin(), stages.end(), [&](const StageContent& s) { return s.id == leg.stage; });
+        if (stage == stages.end()) {
+            error = "leg " + std::to_string(i) + ": no installed stage has the id '" + leg.stage + "'";
+            return std::nullopt;
+        }
+        expedition.legs.push_back(ExpeditionContent::Leg{static_cast<std::size_t>(arena - arenas.begin()), static_cast<std::size_t>(stage - stages.begin())});
     }
     return expedition;
 }
 
 std::optional<std::vector<ExpeditionContent>> LoadExpeditions(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
-                                                              std::string& error) {
+                                                              const std::vector<StageContent>& stages, std::string& error) {
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
     const std::string folder = root + "/expeditions/";
@@ -96,7 +103,7 @@ std::optional<std::vector<ExpeditionContent>> LoadExpeditions(const std::string&
         if (!text) return std::nullopt;
         auto file = ParseExpedition(*text, error);
         if (!file) return fail(error);
-        auto expedition = ResolveExpedition(*file, arenas, error);
+        auto expedition = ResolveExpedition(*file, arenas, stages, error);
         if (!expedition) return fail(error);
         if (std::any_of(expeditions.begin(), expeditions.end(), [&](const ExpeditionContent& e) { return e.id == expedition->id; })) {
             return fail("another installed expedition has the id '" + expedition->id + "'");

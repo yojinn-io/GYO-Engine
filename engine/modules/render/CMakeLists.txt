@@ -5,6 +5,7 @@
 add_library(gyo_render STATIC
     src/Bloom.cpp
     src/Compose.cpp
+    src/Effects.cpp
     src/Lights.cpp
     src/Material.cpp
     src/MaterialLoader.cpp

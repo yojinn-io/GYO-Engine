@@ -28,6 +28,11 @@ struct ControlsFrame final {
     double seconds = 0.0;
     bool focused = false;
     bool insideWindow = false;
+    // A screen whose UI takes the input is up (a dialog over the game): the game does not have the pointer, whichever
+    // way the screen came up; its clicks and Tab are the UI's.
+    bool uiHasPointer = false;
+    // The game takes the pointer (the pause's 続ける): as the click that takes it, wherever the cursor is.
+    bool take = false;
     // Pressed this frame.
     bool tab = false;
     bool escape = false;

@@ -16,6 +16,7 @@
 #include "Receipts.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
@@ -317,7 +318,7 @@ TEST_CASE("render: the built-in unlit material: its two shaders, no parameters, 
     const std::shared_ptr<const GYO::Engine::Image::ImageData> picture = std::make_shared<const GYO::Engine::Image::ImageData>();
     const R::Material3d unlit = R::UnlitMaterial(picture, R::TextureFilter::Nearest, R::BlendMode::Alpha, false, true, R::CullMode::Back);
     const auto* names = std::get_if<R::MaterialShader>(&unlit.shader);
-    CHECK_MESSAGE((names != nullptr && names->encoded == "mesh3d.frag" && names->linear == "mesh3d_linear.frag"),
+    CHECK_MESSAGE((names != nullptr && names->variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "mesh3d.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "mesh3d_linear.frag"}}),
                   "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light");
     const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&unlit.parameters);
     CHECK_MESSAGE((bytes != nullptr && bytes->empty()), "[rd-unlit-no-parameters] none");
@@ -693,4 +694,94 @@ TEST_CASE("render: a multisampled target is only drawn on and resolved; a resolv
                   "[aa-depth-samples-same] a depth of its colour target's samples");
     CHECK_MESSAGE(R::FirstDepthOfOtherSamples(commands({R::RenderPass{plain}, R::RenderPass{other}}), textures) == std::optional<std::size_t>{1},
                   "[aa-depth-samples] a depth of other samples is found");
+}
+
+// ---- A material's shaders (E declaration E.3.4, M1): the variant table, its one fallback rule and the vertex stage.
+// Tags "[e0-...]" are the mutants' expectations (material_shader_mutations.json).
+
+TEST_CASE("render: variant keys are ordered field by field; ResolveVariant picks the variant wanted, and none stands for another") {
+    const R::ShaderVariantKey vertex = R::VertexKey();
+    const R::ShaderVariantKey encoded = R::FragmentKey(R::ColourSpace::Encoded);
+    const R::ShaderVariantKey linear = R::FragmentKey(R::ColourSpace::Linear);
+    CHECK_MESSAGE((vertex < encoded && encoded < linear && encoded == R::FragmentKey(R::ColourSpace::Encoded) && !(vertex == encoded)),
+                  "[e0-key-order] the vertex stage first, then the fragment stage's colour spaces");
+    CHECK_MESSAGE((vertex.stage == R::ShaderStage::Vertex && vertex.pass == R::ShaderPass::Main && vertex.colourSpace == R::ColourSpace::Encoded && !vertex.dither),
+                  "[e0-key-vertex] the main pass's vertex stage, no colour space of its own");
+    const std::vector<R::ShaderVariantKey> both{vertex, encoded, linear};
+    CHECK_MESSAGE((R::ResolveVariant(both, vertex) == vertex && R::ResolveVariant(both, linear) == linear),
+                  "[e0-resolve-exact] the variant wanted, when the shader has it");
+    const std::vector<R::ShaderVariantKey> bytesOnly{encoded};
+    CHECK_MESSAGE(!R::ResolveVariant(bytesOnly, linear).has_value(), "[e0-resolve-no-space] no variant of the colour space: none (not the other's)");
+    CHECK_MESSAGE(!R::ResolveVariant(bytesOnly, vertex).has_value(), "[e0-resolve-no-stage] no vertex variant: none (not a fragment one)");
+    const std::vector<R::ShaderVariantKey> vertexOnly{vertex};
+    CHECK_MESSAGE(!R::ResolveVariant(vertexOnly, encoded).has_value(), "[e0-resolve-no-stage] no fragment variant: none (not the vertex one)");
+}
+
+TEST_CASE("render: MaterialShaderOf names the fragment stage's two colour spaces; an empty name is none") {
+    const R::MaterialShader both = R::MaterialShaderOf("a.frag", "a_linear.frag");
+    CHECK_MESSAGE((both.variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "a.frag"},
+                                                                       {R::FragmentKey(R::ColourSpace::Linear), "a_linear.frag"}}),
+                  "[e0-shader-of] encoded, then linear");
+    CHECK_MESSAGE((R::MaterialShaderOf("a.frag", "").variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "a.frag"}}),
+                  "[e0-shader-of-empty] no linear name: no linear variant");
+}
+
+TEST_CASE("render: a material's vertex stage takes the view's uniform, the parameters' when it has some, and the ranges; no texture") {
+    namespace Abi = R::ShaderAbi;
+    const auto counts = [](const std::uint32_t samplers, const std::uint32_t storageTextures, const std::uint32_t storageBuffers, const std::uint32_t uniforms) {
+        return R::ShaderResourceCounts{samplers, storageTextures, storageBuffers, uniforms};
+    };
+    CHECK_MESSAGE((Abi::MaterialVertexMisfit(counts(0, 0, 0, 1), 0) == nullptr && Abi::MaterialVertexMisfit(counts(0, 0, 1, 1), 0) == nullptr &&
+                   Abi::MaterialVertexMisfit(counts(0, 0, 0, 2), 16) == nullptr && Abi::MaterialVertexMisfit(counts(0, 0, 1, 2), 16) == nullptr),
+                  "[e0-vertex-fits] the view's uniform, the parameters' (with parameters), the ranges or not");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(1, 0, 0, 1), 0) != nullptr, "[e0-vertex-sampler] a sampler (RC-E0-1)");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(0, 1, 0, 1), 0) != nullptr, "[e0-vertex-storage-texture] a storage texture");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(0, 0, 2, 1), 0) != nullptr, "[e0-vertex-storage-buffers] two storage buffers");
+    CHECK_MESSAGE((Abi::MaterialVertexMisfit(counts(0, 0, 0, 0), 0) != nullptr && Abi::MaterialVertexMisfit(counts(0, 0, 0, 3), 16) != nullptr),
+                  "[e0-vertex-uniforms] no view uniform, or a third uniform");
+    CHECK_MESSAGE(Abi::MaterialVertexMisfit(counts(0, 0, 0, 2), 0) != nullptr, "[e0-vertex-no-parameters] the parameters' uniform for a material of none");
+    CHECK_MESSAGE((sizeof(Abi::Mesh3DViewUniform) == 144 && Abi::kMaterialVertexParametersSlot == 1 && Abi::kMeshVisibilityRangesSlot == 0),
+                  "[e0-vertex-abi] the view 144 bytes, the parameters at uniform slot 1, the ranges at storage slot 0");
+}
+
+TEST_CASE("render: a material's vertexShader stands for its shader's vertex stage; two materials of another vertex stage are two") {
+    R::RenderTextures textures;
+    R::RenderImages images;
+    R::RenderShaders shaders;
+    R::MaterialReport report;
+    R::Material3d material;
+    R::MaterialShader own = R::MaterialShaderOf("a.frag", "a_linear.frag");
+    own.variants.insert(own.variants.begin(), R::NamedShaderVariant{R::VertexKey(), "a.vert"});
+    material.shader = own;
+    material.parameters = std::vector<std::uint8_t>{};
+    const std::optional<R::ExtractedMaterial> plain = R::ExtractMaterial(material, nullptr, images, textures, shaders, report);
+    REQUIRE(plain.has_value());
+    const auto nameOf = [&](const R::ExtractedMaterial& m, const R::ShaderVariantKey key) {
+        const std::string* name = shaders.NameOf(R::ShaderIdFor(m, key));
+        return name != nullptr ? *name : std::string();
+    };
+    CHECK_MESSAGE((nameOf(*plain, R::VertexKey()) == "a.vert" && nameOf(*plain, R::FragmentKey(R::ColourSpace::Linear)) == "a_linear.frag"),
+                  "[e0-extract-table] the shader's vertex and fragment variants, each by its key");
+    R::MaterialShader billboard;
+    billboard.variants = {R::NamedShaderVariant{R::VertexKey(), "b.vert"}};
+    material.vertexShader = billboard;
+    const std::optional<R::ExtractedMaterial> given = R::ExtractMaterial(material, nullptr, images, textures, shaders, report);
+    REQUIRE(given.has_value());
+    CHECK_MESSAGE((nameOf(*given, R::VertexKey()) == "b.vert" && nameOf(*given, R::FragmentKey(R::ColourSpace::Encoded)) == "a.frag"),
+                  "[e0-vertex-shader-overrides] the vertexShader's vertex stage, the shader's fragment stage");
+    CHECK_MESSAGE(!(*given == *plain), "[e0-material-vertex-differs] another vertex stage: another material");
+    std::vector<R::ExtractedMaterial> pass;
+    CHECK_MESSAGE((R::AddMaterial(pass, *plain) == 0 && R::AddMaterial(pass, *given) == 1 && R::AddMaterial(pass, *plain) == 0),
+                  "[e0-material-vertex-differs] two entries in a pass's materials, each found again");
+    material.vertexShader = R::MaterialShaderOf("c.frag", "");
+    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value() && report.materialsRefused == 1),
+                  "[e0-vertex-shader-none] a vertexShader of no vertex variant: refused, told");
+    R::ExtractedMaterial set;
+    R::SetShader(set, R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{3});
+    R::SetShader(set, R::VertexKey(), R::ShaderId{1});
+    R::SetShader(set, R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{4});
+    CHECK_MESSAGE((set.shaders == std::vector<R::ExtractedShaderVariant>{{R::VertexKey(), R::ShaderId{1}}, {R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{4}}}),
+                  "[e0-set-shader] in key order, a key once");
+    R::SetShader(set, R::VertexKey(), R::ShaderId{});
+    CHECK_MESSAGE((set.shaders.size() == 1 && R::ShaderIdFor(set, R::VertexKey()) == R::ShaderId{}), "[e0-set-shader] ShaderId{} takes the variant out");
 }

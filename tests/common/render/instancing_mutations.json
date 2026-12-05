@@ -10,8 +10,8 @@
     "render IN-1"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "            if (made) firstOf.push_back(e.index);\n            batchOf[k] = bin->second;",
-   "replace": "            firstOf.push_back(e.index);\n            batchOf[k] = firstOf.size() - 1;",
+   "find": "            if (made) firstOf.push_back(k);\n            batchOf[k] = bin->second;",
+   "replace": "            firstOf.push_back(k);\n            batchOf[k] = firstOf.size() - 1;",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: opaque items*",
    "expect": "\\[in\\-one\\-draw\\]"
@@ -123,8 +123,8 @@
     "render IN-1"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "        if (item.mesh == MeshId{}) {\n            batchOf[k] = firstOf.size();\n            firstOf.push_back(e.index);\n            continue;\n        }\n",
-   "replace": "",
+   "find": "        if (e.queued || items[e.index].mesh == MeshId{}) {\n",
+   "replace": "        if (e.queued) {\n",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: culled items*",
    "expect": "\\[in\\-own\\-apart\\]"
@@ -137,8 +137,8 @@
     "render IN-2"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "    for (std::size_t k = 0; k < order.size(); ++k) {\n        const Extracted3dItem& item = items[order[k].index];\n        pass.instances[",
-   "replace": "    for (std::size_t k = order.size(); k-- > 0;) {\n        const Extracted3dItem& item = items[order[k].index];\n        pass.instances[",
+   "find": "    for (std::size_t k = 0; k < order.size(); ++k) {\n        std::uint32_t& at = cursor[batchOf[k]];",
+   "replace": "    for (std::size_t k = order.size(); k-- > 0;) {\n        std::uint32_t& at = cursor[batchOf[k]];",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: opaque items*",
    "expect": "\\[in\\-bin\\-near\\-first\\]"

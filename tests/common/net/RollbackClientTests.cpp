@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "GameTestSupport.hpp"
@@ -24,6 +25,9 @@
 #include "engine/rollback/Inbox.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/rollback/StateRollbackStrategy.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace N = GYO::Engine::Net;
 namespace R = GYO::Engine::Rollback;
@@ -50,6 +54,7 @@ inline void HashValue(K::Hasher& h, const Speed& v) {
     HashValue(h, v.dy);
 }
 struct Push {
+    static constexpr std::string_view kName = "Push";
     std::int32_t dx = 0;
     friend bool operator==(const Push&, const Push&) = default;
 };
@@ -239,7 +244,7 @@ K::SystemResult ReshapeAtServer(K::ExclusiveWorld<> world) {
     return {};
 }
 
-K::SystemOptions FixedAt(std::string name, std::string stage, std::vector<std::string> after, bool onServer) {
+K::SystemOptions FixedAt(std::string name, std::string stage, std::vector<K::OrderTarget> after, bool onServer) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
@@ -268,15 +273,15 @@ void RegisterSample(O::WorldSetup& s, const std::int64_t framesPerStep, const st
     waveOptions.codec = {[](N::NetWriter& w, const Wave& v) { w.Value(v.count); }, [](N::NetReader& r, Wave& v) { return r.Value(v.count); }, 1};
     net.ReplicateResource<Wave>("Wave", std::move(waveOptions));
     net.ValueBytesPerTick(valueBudget);
-    net.Input<Push>("Push", PushOptions());
+    net.Input<Push>(PushOptions());
     R::RollbackEntry(s).StepSchedule();
     r.AddSystem<&Steer>(FixedAt("Steer", "Update", {}, false));
-    r.AddSystem<&MoveBodies>(FixedAt("MoveBodies", "Update", {"Steer"}, false));
+    r.AddSystem<&MoveBodies>(FixedAt("MoveBodies", "Update", {OrderName<"Steer">{}}, false));
     r.AddSystem<&SpawnCrates>(FixedAt("SpawnCrates", "PostUpdate", {}, true));
-    r.AddSystem<&RemoveFirstCrate>(FixedAt("RemoveFirstCrate", "PostUpdate", {"SpawnCrates"}, true));
-    if (reshape) r.AddSystem<&ReshapeAtServer>(FixedAt("ReshapeAtServer", "PostUpdate", {"RemoveFirstCrate"}, true));
+    r.AddSystem<&RemoveFirstCrate>(FixedAt("RemoveFirstCrate", "PostUpdate", {OrderName<"SpawnCrates">{}}, true));
+    if (reshape) r.AddSystem<&ReshapeAtServer>(FixedAt("ReshapeAtServer", "PostUpdate", {OrderName<"RemoveFirstCrate">{}}, true));
     const PlacedCase placing = Placing();
-    if (placing.on) r.AddSystem<&HidePlaced>(FixedAt("HidePlaced", "PostUpdate", {"RemoveFirstCrate"}, true));
+    if (placing.on) r.AddSystem<&HidePlaced>(FixedAt("HidePlaced", "PostUpdate", {OrderName<"RemoveFirstCrate">{}}, true));
     s.Prepare([framesPerStep, placing](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(W::TimeSampling{15'625'000 * framesPerStep, W::SamplingMode::ManualDelta});
         world.Insert(kPlayer, Body{0, 0});

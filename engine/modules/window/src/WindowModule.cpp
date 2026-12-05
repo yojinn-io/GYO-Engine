@@ -72,13 +72,13 @@ void WindowModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<WindowState>({.name = "WindowState"});
     r.Resource<Clipboard>({.name = "Clipboard"});
     r.Resource<WindowRequest>({.name = "WindowRequest"});
-    r.Set({.name = std::string(kWindowSet), .schedule = options.schedule});
+    r.Set({.name = std::string(WindowSet::kName), .schedule = options.schedule});
     Kernel::SystemOptions update;
     update.name = "UpdateWindowState";
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets.push_back(std::string(kWindowSet));
+    mount.sets.push_back(WindowSet{});
     update.mounts.push_back(std::move(mount));
     r.AddSystem<&UpdateWindowState>(std::move(update));
     // A new World knows nothing of the window (a value carried over, O-7, stays); its backend writes the present

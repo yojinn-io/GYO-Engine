@@ -16,6 +16,7 @@
 #include "engine/kernel/Registry.hpp"
 #include "engine/orchestration/Setup.hpp"
 
+#include <string_view>
 #include <vector>
 
 namespace object_connect::world {
@@ -29,6 +30,15 @@ struct WorldOptions final {
 };
 
 void BuildWorld(GYO::Engine::Orchestration::WorldSetup& setup, WorldOptions options = {});
+
+// BuildWorld's Systems that the runtime orders against: the pointer is read before the drag is cancelled, the menus
+// are shown after the solved timer.
+struct CancelDragOnLeaveSystem final {
+    static constexpr std::string_view kName = "object_connect.CancelDragOnLeave";
+};
+struct TickSolvedTimerSystem final {
+    static constexpr std::string_view kName = "object_connect.TickSolvedTimer";
+};
 
 // The level being played has a next level (the Solved menu's "next stage").
 [[nodiscard]] bool HasNextPuzzle(const Catalog& catalog, const Session& session) noexcept;

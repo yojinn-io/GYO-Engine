@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -25,7 +26,6 @@
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
 #include "engine/image/ImageData.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
@@ -49,6 +49,7 @@ using ImageRef = std::variant<std::monostate, Asset::Handle<Image::ImageData>, s
 // Which cameras draw an entity: a camera draws it when their masks share a bit. No RenderLayers: layer 0 (mask 1),
 // as Bevy's default. 32 layers (Bevy's is unbounded); a HUD is a second camera on another layer.
 struct RenderLayers final {
+    static constexpr bool kInSummary = false;
     std::uint32_t mask = 1;
 };
 
@@ -56,6 +57,7 @@ struct RenderLayers final {
 // picture's size in pixels (1 x 1 for no picture); anchor (-0.5 to 0.5 on each axis, 0 the centre, as Bevy's Anchor)
 // is the point at the entity's position.
 struct Sprite final {
+    static constexpr bool kInSummary = false;
     ImageRef image;
     // Multiplies the picture's colours (straight alpha).
     Color8 color{255, 255, 255, 255};
@@ -80,6 +82,7 @@ enum class Topology : std::uint8_t {
 // are in the entity's local units (GlobalTransform places them); uv picks the picture (white: none). No indices: the
 // vertices in their order.
 struct Shape2d final {
+    static constexpr bool kInSummary = false;
     std::vector<Vertex2D> vertices;
     std::vector<std::uint32_t> indices;
     Topology topology = Topology::TriangleList;
@@ -90,6 +93,7 @@ struct Shape2d final {
 
 // What a camera clears its target to before it draws (Bevy's ClearColorConfig on Camera). No component: Default.
 struct ClearColorConfig final {
+    static constexpr bool kInSummary = false;
     enum class Mode : std::uint8_t {
         // The source World's ClearColor.
         Default = 1,
@@ -110,6 +114,7 @@ struct ClearColorConfig final {
 // draw too. A target with no picture (made, or its size changed, and not drawn on since) is drawn by its cameras. A
 // camera on the main target always draws (the window's picture is not kept from frame to frame).
 struct TargetUpdate final {
+    static constexpr bool kInSummary = false;
     enum class Mode : std::uint8_t {
         // Every frame (Godot's UPDATE_ALWAYS).
         Always = 1,
@@ -126,12 +131,15 @@ struct TargetUpdate final {
 // (a Rgba16Float render target of the render World's), which its tonemapping pass, after its PostProcess phase, puts
 // through a curve, encodes to sRGB bytes and puts on its target (Bevy's Hdr, bevy_camera/src/components.rs:91; opt-in).
 // Not looked at on a camera that is not a Camera3d: the 2D passes blend bytes (RP-4). Render-pipeline declaration 16.
-struct Hdr final {};
+struct Hdr final {
+    static constexpr bool kInSummary = false;
+};
 
 // How a Hdr camera's tonemapping pass maps its picture's light into 0 to 1 before it encodes it (Bevy's Tonemapping,
 // bevy_render/src/view/mod.rs:291; the curves of bevy_core_pipeline/src/tonemapping.wesl that need no lookup table). No
 // component: the default method. The values are TonemappingMethods.h's (the shader's too).
 struct Tonemapping final {
+    static constexpr bool kInSummary = false;
     enum class Method : std::uint8_t {
         // No curve: the light clamped to 0 to 1 (Bevy's None, the pass bypassed).
         None = GYO_TONEMAP_NONE,
@@ -163,6 +171,7 @@ struct Tonemapping final {
 // materials' colours nor the tonemapping pass. No component: the default. A larger ev100 is a darker picture: +1 halves
 // it.
 struct Exposure final {
+    static constexpr bool kInSummary = false;
     // Bevy's EV100_BLENDER (camera.rs:267): calibrated to Blender's default exposure.
     float ev100 = 9.7F;
 
@@ -176,6 +185,7 @@ struct Exposure final {
 // Godot's msaa_3d, servers/rendering/rendering_server.cpp:3767; Bevy's cameras carry Sample4 unless told otherwise).
 // Not looked at on a camera that is not a Camera3d: the 2D passes blend bytes (RP-4).
 struct Msaa final {
+    static constexpr bool kInSummary = false;
     enum class Samples : std::uint8_t {
         Off = 1,
         Sample2 = 2,
@@ -190,6 +200,7 @@ struct Msaa final {
 // bevy_anti_alias/src/fxaa/mod.rs:58-82; NVIDIA's FXAA 3.11 by Timothy Lottes), on its sRGB bytes: after a Hdr
 // camera's tonemapping. Present is on (Bevy's enabled is not kept). Not looked at on a camera that is not a Camera3d.
 struct Fxaa final {
+    static constexpr bool kInSummary = false;
     // How much local contrast an edge needs (Bevy's Sensitivity, mod.rs:31-46).
     enum class Sensitivity : std::uint8_t {
         Low = 1,
@@ -211,6 +222,7 @@ struct Fxaa final {
 // which are made larger again and added back, each step as Bevy's (render-pipeline D declaration 1.3 point 2). Not looked
 // at on a camera without Hdr (Bevy's require(Hdr)) nor on one that is not a Camera3d.
 struct Bloom final {
+    static constexpr bool kInSummary = false;
     // How the glow is put back over the picture (Bevy's BloomCompositeMode, settings.rs:218-221).
     enum class CompositeMode : std::uint8_t {
         // Blended in: the picture takes less of itself where it takes more glow (src·c + dst·(1 − c)).
@@ -244,6 +256,7 @@ struct Bloom final {
 // before the curve (render-pipeline D declaration 1.3 point 3); B1's UnlitMaterial and a Mesh3d without a material do
 // not (Q-D1-1 A). The background (the clear colour) is not fogged: as in Bevy, the author clears to the fog's colour.
 struct DistanceFog final {
+    static constexpr bool kInSummary = false;
     // Distances from start to end, the fog's alpha 0 to 1 (Bevy's FogFalloff::Linear).
     struct Linear final {
         float start = 0.0F;
@@ -277,6 +290,7 @@ struct DistanceFog final {
 // shader of a lit material on a camera without Hdr (as its curve); a curve of None grades nothing (Bevy's None runs no
 // tonemapping). render's ViewColorGradingOf (Lights.hpp) makes what the shaders take.
 struct ColorGrading final {
+    static constexpr bool kInSummary = false;
     // What applies to every pixel (Bevy's ColorGradingGlobal).
     struct Global final {
         // Stops: the light times 2^exposure.
@@ -312,6 +326,7 @@ struct ColorGrading final {
 // The source World's default clear colour (Bevy's ClearColor; opaque black here, where Bevy's is a dark grey: the
 // letterbox bars of a fixed-resolution game are black).
 struct ClearColor final {
+    static constexpr bool kInSummary = false;
     Color8 color{0, 0, 0, 255};
 };
 
@@ -362,6 +377,7 @@ using ModelRef = std::variant<Asset::Handle<Model::ModelData>, std::shared_ptr<c
 // loaded); model, mesh and color are used either way. The model's own material is data the author reads
 // (model.zh-Hant.md: Material).
 struct Mesh3d final {
+    static constexpr bool kInSummary = false;
     ModelRef model;
     // An index of ModelData::meshes; past the end: nothing is drawn.
     std::uint32_t mesh = 0;
@@ -380,19 +396,31 @@ struct Mesh3d final {
     TextureFilter filter = TextureFilter::Linear;
 };
 
-// The fragment shaders of a built-in material, by the names a backend carries them under (RenderShaders.hpp): the one
-// drawn on a target of bytes, and the one drawn on a target of linear light (a Hdr camera's picture; ColourSpace). An
-// empty name: the material has no shader of that kind, and draws nothing on such a target (the backend counts it).
-// Shaders are compiled offline, so a variant is a shader of its own, picked by the target's colour space (Bevy
-// specializes at run time with shader defs, bevy_pbr/src/render/mesh.rs:3100-3147).
-struct MaterialShader final {
-    std::string encoded;
-    std::string linear;
+// A variant of a built-in material's shaders: its key and the name a backend carries it under (RenderShaders.hpp).
+struct NamedShaderVariant final {
+    ShaderVariantKey key;
+    std::string name;
+
+    friend bool operator==(const NamedShaderVariant&, const NamedShaderVariant&) = default;
 };
+
+// A built-in material's shaders by name (E declaration E.3.3 point 3): a table of variants, as a game shader's
+// (ShaderData), each a shader of its own (shaders are compiled offline; Bevy specializes at run time with shader defs,
+// bevy_pbr/src/render/mesh.rs:3100-3147). A material with no fragment variant for a target's colour space draws nothing
+// on such a target (the backend counts it); one with no vertex variant draws with the Engine's (mesh3d.vert).
+struct MaterialShader final {
+    std::vector<NamedShaderVariant> variants;
+
+    friend bool operator==(const MaterialShader&, const MaterialShader&) = default;
+};
+
+// The fragment shaders drawn on a target of bytes (encoded) and on a target of linear light (a Hdr camera's picture;
+// ColourSpace), by name; an empty name: none of that kind.
+[[nodiscard]] MaterialShader MaterialShaderOf(std::string_view encoded, std::string_view linear);
 
 // A material's shader (Bevy's ShaderRef, bevy_shader/src/shader.rs:357): a built-in one by its names, or a game's
 // shader (ShaderData, render-pipeline declaration 18) — an asset (drawn once it is loaded), one another asset refers
-// to (a material file's), or one the author holds; its variant of the target's colour space is drawn.
+// to (a material file's), or one the author holds; the variant a pass wants is drawn (ResolveVariant).
 using ShaderRef = std::variant<MaterialShader, Asset::Handle<ShaderData>, Asset::AssetRef<ShaderData>, std::shared_ptr<const ShaderData>>;
 
 // One of a material's parameters by its name (render-pipeline declaration 18.3 point 6): its values, as many as its
@@ -420,13 +448,18 @@ struct MaterialTexture final {
 };
 
 // A material for meshes (render-pipeline declaration 17, Design Invariant RD-16; the data layer of Godot's
-// ShaderMaterial, servers/rendering/rendering_server.h:183-188): a fragment shader, its parameters and textures, and
-// how it goes on the target. The shader takes the 3D pass's Mesh3DVarying (uv and the instance's colour), the
+// ShaderMaterial, servers/rendering/rendering_server.h:183-188): its shaders, their parameters and textures, and how it
+// goes on the target. The fragment stage takes the 3D pass's Mesh3DVarying (uv and the instance's colour), the
 // textures at sampler slots 0, 1, ... in this order and the parameters at fragment uniform slot 0; its linear variant
-// takes the Engine's LinearColourUniform at the slot after them (ShaderAbi.hpp). A built-in material is a function that
-// makes one (UnlitMaterial; Godot's BaseMaterial3D makes its shader and parameters the same way).
+// takes the Engine's LinearColourUniform at the slot after them; a vertex stage of its own takes Mesh3DVertex and gives
+// the whole Mesh3DVarying (ShaderAbi.hpp). A built-in material is a function that makes one (UnlitMaterial; Godot's
+// BaseMaterial3D makes its shader and parameters the same way).
 struct Material3d final {
     ShaderRef shader;
+    // A vertex stage given apart (Bevy's Material::vertex_shader, bevy_pbr/src/material.rs:151): its shader's vertex
+    // variants stand for shader's own (it has at least one: a material whose vertexShader has none is refused). None: the
+    // vertex variants of shader, and the Engine's when it has none.
+    std::optional<ShaderRef> vertexShader;
     MaterialParameters parameters;
     std::vector<MaterialTexture> textures;
     BlendMode blend = BlendMode::Opaque;
@@ -459,6 +492,7 @@ namespace GYO::Engine::Render {
 // parameter is). Neither: the Mesh3d's own unlit material. (Two members rather than a std::variant: GCC warns falsely
 // on moving such a variant inside a component's storage, and the warning gate counts it; v8-arch-gyo2-ci-warnings-maybe-uninit.)
 struct MeshMaterial3d final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<const Material3d> material{};
     Asset::Handle<Material3d> file{};
 };
@@ -467,6 +501,7 @@ struct MeshMaterial3d final {
 // a viewmodel camera draws over the world); false: it keeps the depth the cameras before it on the target left (a
 // second camera that draws into the same scene). No component: cleared.
 struct Camera3dDepth final {
+    static constexpr bool kInSummary = false;
     bool clear = true;
 };
 
@@ -474,6 +509,7 @@ struct Camera3dDepth final {
 // sampled; the game keeps the animation, as the user's layer 2 decision leaves it, v8-arch-gyo2-skeletal-animation-
 // layers). Sizes other than the model's node count: the rest pose is used.
 struct SkinPose final {
+    static constexpr bool kInSummary = false;
     std::vector<Math::Matrix4> nodes;
 };
 
@@ -488,11 +524,14 @@ struct SkinPose final {
 // The entity's bounds in its own space (Bevy's Aabb): the frustum test puts its eight corners through the entity's
 // GlobalTransform and tests the box around them.
 struct Aabb final {
+    static constexpr bool kInSummary = false;
     Math::Aabb local{};
 };
 
 // The entity is not tested against the frustum (it still is against its VisibilityRange).
-struct NoFrustumCulling final {};
+struct NoFrustumCulling final {
+    static constexpr bool kInSummary = false;
+};
 
 // A half-open range of distances [start, end) (Bevy's Range<f32>).
 struct DistanceRange final {
@@ -505,6 +544,7 @@ struct DistanceRange final {
 // Bevy fades one level of detail into the next; that needs a shader (the render pipeline line), so both levels are
 // drawn there for now: zero-width margins switch at once.
 struct VisibilityRange final {
+    static constexpr bool kInSummary = false;
     DistanceRange startMargin{};
     DistanceRange endMargin{};
     bool useAabb = false;
@@ -513,27 +553,10 @@ struct VisibilityRange final {
 // On a camera, written by CheckVisibility: the entities with an Aabb or a VisibilityRange this camera does not see, in
 // ascending EntityId. A camera without it (no visibility Module, or not checked yet) culls nothing.
 struct CulledEntities final {
+    static constexpr bool kInSummary = false;
     std::vector<std::uint64_t> entities;
 
     friend bool operator==(const CulledEntities&, const CulledEntities&) = default;
 };
-
-inline void HashValue(Kernel::Hasher&, const Aabb&) {}
-inline void HashValue(Kernel::Hasher&, const NoFrustumCulling&) {}
-inline void HashValue(Kernel::Hasher&, const VisibilityRange&) {}
-inline void HashValue(Kernel::Hasher&, const CulledEntities&) {}
-inline void HashValue(Kernel::Hasher&, const RenderLayers&) {}
-inline void HashValue(Kernel::Hasher&, const Mesh3d&) {}
-inline void HashValue(Kernel::Hasher&, const MeshMaterial3d&) {}
-inline void HashValue(Kernel::Hasher&, const SkinPose&) {}
-inline void HashValue(Kernel::Hasher&, const Camera3dDepth&) {}
-inline void HashValue(Kernel::Hasher&, const Sprite&) {}
-inline void HashValue(Kernel::Hasher&, const Shape2d&) {}
-inline void HashValue(Kernel::Hasher&, const ClearColorConfig&) {}
-inline void HashValue(Kernel::Hasher&, const TargetUpdate&) {}
-inline void HashValue(Kernel::Hasher&, const Hdr&) {}
-inline void HashValue(Kernel::Hasher&, const Tonemapping&) {}
-inline void HashValue(Kernel::Hasher&, const Exposure&) {}
-inline void HashValue(Kernel::Hasher&, const ClearColor&) {}
 
 } // namespace GYO::Engine::Render

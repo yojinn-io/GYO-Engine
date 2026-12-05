@@ -460,7 +460,7 @@ K::SystemResult ReadAfterUpdate(K::Query<K::Read<C::ComputedCamera>> cameras) {
 }
 void ProbeAfterUpdate(O::WorldSetup& s) {
     K::SystemOptions o = In("ReadAfterUpdate", "Main", "PostUpdate");
-    o.mounts[0].after = {std::string(C::kUpdateSet)};
+    o.mounts[0].after = {C::UpdateSet{}};
     s.Registrar().AddSystem<&ReadAfterUpdate>(o);
 }
 void PutCamera(K::World& w) {
@@ -475,7 +475,7 @@ void PutCamera(K::World& w) {
 
 TEST_CASE("camera: a System ordered after CameraUpdate in PostUpdate reads this frame's ComputedCamera") {
     Reads().clear();
-    // A startup error (the set has no member: D-E4) fails here with the same tag.
+    // With the System out of the set, the order to the empty set makes no edge and the read below fails.
     auto p = Make([](O::WorldSetup&) {}, &ProbeAfterUpdate, "[cm-update-set] ");
     PutCamera(WorldOf(*p));
     Frames(*p);

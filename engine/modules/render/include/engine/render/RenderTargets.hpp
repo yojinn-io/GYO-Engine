@@ -27,7 +27,6 @@
 #include <vector>
 
 #include "engine/camera/Camera.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/RenderTextures.hpp"
 
 namespace GYO::Engine::Render {
@@ -43,6 +42,9 @@ struct SourceTargetDesc final {
 
 class RenderTargets final {
 public:
+    // The author's data for the render World to draw, not decided state (as the drawables, Drawables.hpp): the camera's
+    // CameraTarget is hashed as the camera's setting, the table that gives it is not.
+    static constexpr bool kInSummary = false;
     RenderTargets();
 
     // A new target with this description; its id is what a camera's CameraTarget names. A fixed size of zero width or
@@ -66,10 +68,6 @@ private:
     std::vector<std::pair<std::uint32_t, SourceTargetDesc>> live_;
 };
 
-// The author's data for the render World to draw, not decided state (as the drawables, Drawables.hpp): the camera's
-// CameraTarget is hashed as the camera's setting, the table that gives it is not.
-inline void HashValue(Kernel::Hasher&, const RenderTargets&) {}
-
 // The size camera's CameraTargetSizes should hold for a target: a fixed size with scale factor 1 (Bevy's
 // ImageRenderTarget::scale_factor default), or the followed target's size and scale factor in sizes; nullopt when
 // that one has no size (the window's is not known yet).
@@ -77,6 +75,7 @@ inline void HashValue(Kernel::Hasher&, const RenderTargets&) {}
 
 // The render World's targets made for the source's.
 struct TargetTextures final {
+    static constexpr bool kInSummary = false;
     struct Entry {
         // The source's id (CameraTarget::id) and the render target made for it.
         std::uint32_t source = 0;
@@ -90,8 +89,6 @@ struct TargetTextures final {
     // The texture made for the source's target, or nullptr (also for the main target).
     [[nodiscard]] const TextureId* Find(Camera::CameraTarget source) const noexcept;
 };
-
-inline void HashValue(Kernel::Hasher&, const TargetTextures&) {}
 
 // Brings mapped in step with the source's targets (null: the source has none). Another table than the last (a replaced
 // source World) lets go of every target made for the old one: its ids, given again from 1, are other targets. A target
@@ -147,6 +144,7 @@ struct CameraPicture final {
 //   ViewDepthTexture keyed by (target, msaa) (bevy_core_pipeline/src/core_3d/mod.rs:699-700), so a viewmodel camera
 //   that keeps the depth (Camera3dDepth{false}) keeps the world camera's when the two take the same samples.
 struct CameraPictures final {
+    static constexpr bool kInSummary = false;
     struct Picture {
         CameraPictureNeed need;
         CameraPicture picture;
@@ -163,8 +161,6 @@ struct CameraPictures final {
     [[nodiscard]] const Picture* Of(std::uint64_t camera) const noexcept;
     [[nodiscard]] std::optional<TextureId> DepthOf(const std::optional<TextureId>& output, std::uint32_t samples) const noexcept;
 };
-
-inline void HashValue(Kernel::Hasher&, const CameraPictures&) {}
 
 // Keeps the targets of each of needs (made the first time, kept while the camera draws on the same target with the same
 // need) and a depth for each camera target and samples they draw with, and lets go of the others: a camera that does

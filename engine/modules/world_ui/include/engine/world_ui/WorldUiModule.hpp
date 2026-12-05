@@ -2,21 +2,21 @@
 
 // world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui, in the World the UI lives
 // in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the Message
-// UiAction and the Resources UiInput and UiText, declares the public set kUiSet and mounts, in it:
+// UiAction and the Resources UiInput and UiText, declares the public set UiSet and mounts, in it:
 //
-// - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's kInputSet): input's Messages and
+// - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's InputSet): input's Messages and
 //   state -> UiInput, the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
 //   edit keys, Ctrl or Command + A / V). Not mounted with UiOptions::defaultInputMapping off: the author writes
 //   UiInput (AGENTS §1.10: a convenient default that does not bind the author).
 // - UpdateUi (same stage, after MapUiInput): each root's runtime, its input in its camera's viewport, its actions as
 //   UiAction (Bevy's UiSystems::Focus runs in PreUpdate too, so an author's Update reads this frame's actions).
-// - ComposeUi (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's kUpdateSet): fonts into
+// - ComposeUi (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's UpdateSet): fonts into
 //   UiText, each root's draw list (glyphs drawn into the atlas, as Bevy's text_system does in the main world), the
 //   pictures requested, input's TextInputRequest while a field is edited.
 //
 // UiInput's pointer is in logical pixels of the window (as input's CursorPosition); UpdateUi turns it into each root's
 // viewport pixels. Its writer overwrites it whole every frame (its "pressed" flags are this frame's; UpdateUi does not
-// clear them): an author who turns the default mapping off writes it in PreUpdate, before kUiSet. It goes to every
+// clear them): an author who turns the default mapping off writes it in PreUpdate, before UiSet. It goes to every
 // root that accepts input; roots do not occlude each other (routing between roots is the author's, ui.zh-Hant.md 3).
 // A failure of a root goes into its UiRootState; no System returns an error for it (E2: that root, not the World,
 // O-11).
@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -43,7 +44,9 @@ struct UiOptions final {
 };
 
 // The public set (Bevy's UiSystems): in both schedules.
-inline constexpr std::string_view kUiSet = "UiSystems";
+struct UiSet final : Kernel::SetLabel {
+    static constexpr std::string_view kName = "UiSystems";
+};
 
 class WorldUiModule final : public Orchestration::Module {
 public:

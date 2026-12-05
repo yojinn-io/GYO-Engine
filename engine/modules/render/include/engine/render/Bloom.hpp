@@ -11,7 +11,6 @@
 #include <span>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -50,6 +49,7 @@ struct BloomNeed final {
 // per level, Rgba16Float, read between its texels linearly (Bevy's Rg11b10Ufloat is not taken: RC-D1-1). Each level is
 // written whole by its downsample every frame before anything reads it, so no picture is carried over (RP-3).
 struct BloomTargets final {
+    static constexpr bool kInSummary = false;
     struct Chain {
         BloomNeed need;
         // Level 0 first.
@@ -60,8 +60,6 @@ struct BloomTargets final {
     // The camera's chain, or nullptr (no Bloom drawing this frame).
     [[nodiscard]] const Chain* Of(std::uint64_t camera) const noexcept;
 };
-
-inline void HashValue(Kernel::Hasher&, const BloomTargets&) {}
 
 // Keeps the chain of each of needs (made the first time, kept while the camera draws with the same need) and lets go of
 // the others: a camera that does not draw with Bloom this frame, or draws with another viewport size or levels, has a
