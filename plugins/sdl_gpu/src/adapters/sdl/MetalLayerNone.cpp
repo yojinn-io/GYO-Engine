@@ -3,6 +3,6 @@
 
 namespace GYO::Plugins::SDLGPU {
 
-bool KeepComposited(SDL_Window* /*window*/) { return false; }
+WindowCompositing KeepComposited(SDL_Window* /*window*/) { return WindowCompositing::NotApplicable; }
 
 } // namespace GYO::Plugins::SDLGPU

@@ -11,9 +11,13 @@
 namespace {
 
 using GYO::Plugins::SDLGPU::KeepComposited;
+using GYO::Plugins::SDLGPU::WindowCompositing;
 
 struct Video {
-    Video() { REQUIRE_MESSAGE(SDL_InitSubSystem(SDL_INIT_VIDEO), SDL_GetError()); }
+    Video() {
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "cocoa");
+        REQUIRE_MESSAGE(SDL_InitSubSystem(SDL_INIT_VIDEO), SDL_GetError());
+    }
     ~Video() { SDL_QuitSubSystem(SDL_INIT_VIDEO); }
     Video(const Video&) = delete;
     Video& operator=(const Video&) = delete;
@@ -32,7 +36,7 @@ TEST_CASE("sdl_gpu metal layer: the Metal view SDL made on a window is always co
     REQUIRE(hasLayer);
     REQUIRE_MESSAGE(layer.opaque, "[ml-opaque-before] SDL makes the layer of an opaque window opaque");
 
-    CHECK_MESSAGE(KeepComposited(window), "[ml-marked] the Metal view's layer is found and marked");
+    CHECK_MESSAGE(KeepComposited(window) == WindowCompositing::Kept, "[ml-marked] the Metal view's layer is found and marked");
     CHECK_MESSAGE(!layer.opaque, "[ml-not-opaque] the window server composites a layer that is not opaque");
 
     SDL_Metal_DestroyView(view);
@@ -43,6 +47,6 @@ TEST_CASE("sdl_gpu metal layer: a window without a Metal view has nothing to mar
     Video video;
     SDL_Window* window = SDL_CreateWindow("sdl_gpu metal layer", 64, 64, SDL_WINDOW_HIDDEN);
     REQUIRE_MESSAGE(window != nullptr, SDL_GetError());
-    CHECK_MESSAGE(!KeepComposited(window), "[ml-no-view] no Metal view, no layer marked");
+    CHECK_MESSAGE(KeepComposited(window) == WindowCompositing::LayerNotFound, "[ml-no-view] no Metal view: told, no layer marked");
     SDL_DestroyWindow(window);
 }

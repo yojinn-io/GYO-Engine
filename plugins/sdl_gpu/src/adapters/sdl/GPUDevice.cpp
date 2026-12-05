@@ -359,8 +359,8 @@ struct GPUDevice::State {
     SDL_Window* window = nullptr;
     bool videoStarted = false;
     std::string driver;
-    // KeepComposited marked the window's Metal layer (macOS): the window server never switches it to direct-to-display.
-    bool alwaysComposited = false;
+    // What KeepComposited did to the window's Metal layer when the window was claimed.
+    WindowCompositing compositing = WindowCompositing::NotApplicable;
     // SDL claims the window with VSYNC (SDL_ClaimWindowForGPUDevice).
     SwapchainPresentMode presentMode = SwapchainPresentMode::Vsync;
     SDL_GPUShader* vertex = nullptr;
@@ -2123,7 +2123,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
             return Err(DeviceFailure::Make(DeviceFailureCode::ClaimFailed, SDLError("SDL_ClaimWindowForGPUDevice")));
         }
         state->window = sdlWindow;
-        state->alwaysComposited = KeepComposited(sdlWindow);
+        state->compositing = KeepComposited(sdlWindow);
     }
     std::string error;
     for (const BuiltIn& builtIn : builtIns) {
@@ -2374,7 +2374,7 @@ std::size_t GPUDevice::TextureCount() const noexcept {
 std::size_t GPUDevice::MeshCount() const noexcept { return state_->meshes.size(); }
 
 const std::string& GPUDevice::DriverName() const noexcept { return state_->driver; }
-bool GPUDevice::AlwaysComposited() const noexcept { return state_->alwaysComposited; }
+WindowCompositing GPUDevice::Compositing() const noexcept { return state_->compositing; }
 
 std::optional<std::string_view> GPUDevice::ViewFallbackRefused(const std::uint32_t slot) const noexcept {
     const ViewFallback& fallback = state_->ViewFallbackOf(slot);
