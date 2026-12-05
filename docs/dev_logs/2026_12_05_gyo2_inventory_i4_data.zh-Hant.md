@@ -146,6 +146,11 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
 - `gyo2` 的兩條突變 find 對不到程式（`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`）：#445 改了 `ClientWorld.cpp` 的 `world.units` 與 `Screens.cpp` 的存設定，但沒改這兩條的 find；在 `origin/gyo2` 上就是 0 處，和本線無關。本線不改，交給主會話。
 - 合併後的測試（本機 macOS x86_64，直接跑執行檔）：world 227／227、client 169／169、logic 110／110。
 - 合併碰到的突變：商人的 `mc-*` 全部 24 條（商人的測試在合併後跑在 I4 的存檔與「身上」的樹上；含新加的 `mc-give-contents-dropped`），24／24 被殺。完整重跑（D184）在獨立的工作樹背景跑（head `1d7f99933`），結果另記。
+- 完整重跑（D184，獨立的工作樹，head `1d7f99933`，850 條）：845／850 被殺。沒殺的 5 條都不是本線造成的：
+  - `pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`：stale（find 對不到程式，上面那條；在 `gyo2` 上就是這樣）。
+  - `pvp-gw-kick-old-removes-player` survived、`pvp-gw-kick-same-endpoint-respawns` wrong_failure：在純 `origin/gyo2`（`d389fd504`）上單獨跑也一樣（survived、wrong_failure），本線沒改它們守的程式與測試。
+  - `pvp-loading-ignores-waiting` survived：完整重跑時機器負載高；在本線 head 上單獨重跑兩次都被殺，`gyo2` 上也被殺。本線沒改 `ClientWorld.cpp` 與那個測試，算不穩定，不是本線造成的。
+  - 證據：`build/evidence/gyo2-inventory-i4-data/mutations/mutations-full-1d7f99933.log`、`-full-baseline-gyo2-d389fd504.log`、`-loading-rerun.log`、`-merge-2.log`。
 
 ## L1
 
