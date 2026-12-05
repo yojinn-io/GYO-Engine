@@ -1,10 +1,13 @@
 # 效能 HUD Module 的事前宣告（`v8-arch-gyo2-performance-overlay`）
 
 日期：2026-12-05。「任務卡」效能 HUD Module（架構師開的卡）。作者 Opus 5.5／high。
-狀態：**草稿，等使用者核准**。核准、使用者說「開始」之後才動工。
+狀態：**修訂 1，等使用者核准**。核准、使用者說「開始」之後才動工。
+修訂 1（2026-12-05）：開關從啟動參數改到 Client 的設定頁，執行中隨時切換（第 4.5 節；使用者原話在下面）。
 
 **使用者原話**（2026-12-05，在「任務卡」Client 畫面閃爍；閃爍卡照四樣格式轉給主會話）：
 「另外，你的這個右上角的性能測試很不錯，請做成一個Module，可以在客戶端的啟動中做一個開關。是否顯示，這個交給主會話，開一張任務卡。」
+
+修訂 1 的原話（2026-12-05，看過草稿之後，在這張卡）：「我希望把，這個開關放在設定的資料框裡。可以隨時啟動和關閉。以便未來我自己做測試時發現問題。」
 
 **使用者看到的東西**：Apple 的 Metal Performance HUD，不是 GYO 畫的。閃爍卡用環境變數 `MTL_HUD_ENABLED=1` 啟動 Client，沒改程式（出處：主 checkout 的 `build/evidence/gyo2-client-flicker/20261205-141258/client-hud.log`，`[libMTLHud]` 那幾行）。它顯示 GPU 名稱、FPS、frame interval 的曲線、present delay、解析度。只有 macOS／Metal 有；Windows（D3D12／Vulkan）、Linux（Vulkan）沒有同樣的東西。
 
@@ -12,15 +15,15 @@
 
 | 代號 | 白話 |
 |---|---|
-| `v8-arch-gyo2-performance-overlay` | 這一批：Engine 加一個選用的 Module `performance_overlay`，在畫面右上角畫 FPS、幀間隔與它的曲線，三個平台都一樣；Client 用啟動參數 `--performance-overlay` 打開，預設關 |
-| P1 | 量測＋文字：幀間隔的歷史、FPS、平均與最長的幀間隔、作者給的幾行字；Client 的開關與 GPU 那幾行 |
+| `v8-arch-gyo2-performance-overlay` | 這一批：Engine 加一個選用的 Module `performance_overlay`，在畫面右上角畫 FPS、幀間隔與它的曲線，三個平台都一樣；Client 的設定頁有一個開關，執行中隨時開關、存進設定檔，預設關 |
+| P1 | 量測＋文字＋執行中的顯示開關：幀間隔的歷史、FPS、平均與最長的幀間隔、作者給的幾行字；Client 的設定頁開關與 GPU 那幾行 |
 | P2 | 曲線：最近 120 幀的幀間隔畫成長條 |
 
 ## 1. 要解決的問題（遊戲的例子）
 
 使用者在 Windows 上玩 Object_PvP，覺得畫面一頓一頓的。現在要看「是不是掉幀、掉多少」，只有兩條路：開 `--verbose` 看 log 裡的 `slow frame: 108.5 ms`（只記超過 100 ms 的幀，`games/object_fps_pvp/src/client_main.cpp:135`、`:185`），或在 Mac 上開 Metal HUD。Windows 和 Linux 上沒有畫面上的即時數字。
 
-這一批之後：Client 加上 `--performance-overlay` 啟動，三個平台的右上角都有一塊半透明的框：第一行 `60.0 FPS  16.7 ms  max 33.4 ms`，下面是最近 120 幀的長條（一條一幀，越高越慢），再下面是 Client 自己加的幾行（`metal · Vsync · 1920×1080`、錄製 CPU 時間、GPU 看到做完的時刻）。換一款用 GYO 做的解謎遊戲，作者只要把 Module 列進 units、給一個字型，就有同樣的框，不必寫量測與畫圖的程式。
+這一批之後：在主菜單的「設定」把「パフォーマンス表示」切成オン、按「適用」，馬上（不用重開）三個平台的右上角都有一塊半透明的框：第一行 `60.0 FPS  16.7 ms  max 33.4 ms`，下面是最近 120 幀的長條（一條一幀，越高越慢），再下面是 Client 自己加的幾行（`metal · Vsync · 1920×1080`、錄製 CPU 時間、GPU 看到做完的時刻）。再切回オフ就消失；設定存進 `settings.json`，下次啟動照舊。HUD 關著的時候也一直在量，所以一打開，前面 120 幀的曲線就在。換一款用 GYO 做的解謎遊戲，作者只要把 Module 列進 units、給一個字型，就有同樣的框，不必寫量測與畫圖的程式。
 
 ## 2. 前提：Engine 要解決，還是作者能處理
 
@@ -36,7 +39,7 @@
 - **不放 Kernel**：Kernel 的職責是 ECS。
 - **不放 `sdl_gpu`／`sdl_window`**：Plugin 是 SDL 的 adapter（§1.4），不帶 Engine 的畫面元素。
 - **Engine 不讀 Plugin**（§1.3）：Module 不 include `SDLGPUStatus`。GPU 那幾行由遊戲層（Client）的接線抄進 Module 的 `PerformanceOverlayLines`（第 4.2 節）。這和 Bevy 的分法同方向：`bevy_render` 把自己的計時寫進 `bevy_diagnostic` 的 store，overlay 只讀 store（`crates/bevy_render/src/diagnostic/mod.rs:64-70`、`:127-136`）。差別是 GYO 這邊寫的人是遊戲層，不是 Plugin（第 5.3 節）。
-- **遊戲層（Object_PvP 的 Client）**：啟動參數、把 Module 列進 units、給字型、抄 GPU 那幾行。
+- **遊戲層（Object_PvP 的 Client）**：設定頁的開關與設定檔的欄位、把 Module 列進 units、給字型、抄 GPU 那幾行。
 
 ## 4. 設計
 
@@ -80,16 +83,25 @@
 - 高度與顏色照 Bevy 的 frame time graph：目標 60 FPS、最低 30 FPS（`fps_overlay.rs:163-170`），縱軸用 log2（`frame_time_graph/mod.rs:65-75`），比目標快是綠、比最低慢是紅、中間是黃。這三個是常數。
 - 位置：主目標的右上角，固定的實際像素大小；字的框接在它下面。兩者一個在 render pass、一個在 UI 的 viewport，邊界可能差幾個像素，這一批不追。
 
-### 4.5 開關：Client 的啟動參數，預設關
+### 4.5 開關：Client 的設定頁，執行中隨時切換，預設關
 
-- **放哪裡**：啟動參數 `--performance-overlay`，和 `--verbose` 同一類（`client_main.cpp:655`；開頭的用法說明也加一行）。
-- **為什麼不放設定檔**：`settings.json` 是玩家的設定（`games/object_fps_pvp/include/object_fps_pvp/client/Settings.hpp:1-9`、`:35-47`），有版本號、有設定畫面；加欄位會改資料格式。這個 HUD 是開發與查問題用的，不是玩家選項。Godot 也是兩條都有（`--print-fps`，`main/main.cpp:1950-1951`；專案設定 `debug/settings/stdout/print_fps`，`:2263`），GYO 現在只需要啟動參數。
-- **預設關**：玩家平常不需要看到。Godot 的 `print_fps` 預設 false（`main.cpp:2263`）。
-- **Engine 這邊的開關**：`PerformanceOverlayOptions`（`ProductDescription::options`）：
-  - `bool enabled = true`：Module 被列進 units 就顯示，照 Bevy（`fps_overlay.rs:130`）；`false` 時什麼都不註冊、不讀字型、不量。
+**Engine 這邊**（照 Bevy 的 `FpsOverlayConfig`：Plugin 給起始值，執行中改 Resource 就切換，`fps_overlay.rs:54-57`、`:87`、`:96-98`、`:283-311`）：
+- `PerformanceOverlayConfig`（來源 World 的 Resource）：`bool visible`。作者在任何時候改它，下一幀生效。
+- `PerformanceOverlayOptions`（`ProductDescription::options`）：
+  - `bool visible = true`：每個來源 World 的 `PerformanceOverlayConfig` 的起始值。照 Bevy 的預設 true（`fps_overlay.rs:130`）：把 Module 列進 units 的作者，預設就是想看到它。
   - `std::string font`：見 4.3。
-  - 只有這兩個欄位。Client 一律把 Module 列進 units，`enabled` 由啟動參數決定。
-- 執行中切換（例如按鍵）不做（第 7 節）。
+  - 只有這兩個欄位。
+- **關著的時候**：量測照跑（每幀放一個數進歷史），字不更新、UI 根切到一個空的 canvas（ui 換 canvas 就生效，`UiRoot.hpp` 的 `canvas`）、曲線的 pass 不排。所以打開的那一刻，前面的歷史已經在，看得到「打開之前那幾秒」。
+- Frame World 換掉時，新的 World 的 `visible` 回到起始值；要一直保持的作者（Client）自己在每個 World 寫一次（下一點）。
+
+**Client 這邊**：
+- **設定頁**：主菜單的「設定」多一列「パフォーマンス表示: オン／オフ」，和 VSync 同一種做法：按一下切換、按「適用」生效並存檔（`games/object_fps_pvp/src/client/Screens.cpp:105-111`、`:175-218`；文件 `assets/object_fps_pvp/ui/pvp_menu.json` 的 `settings` canvas 加一個按鈕、一個 binding、一個 action `pvp.performance_overlay`）。
+- **設定檔**：`ClientSettings` 多一個 `bool performanceOverlay = false`（`Settings.hpp:35-47`）；`settings.json` 多一個**可省略**的鍵 `"performanceOverlay"`，沒有就是 false。版本號維持 1：舊的檔案照樣讀（沒有這個鍵＝關），舊的 Client 讀新的檔案也只是不看這個鍵（`DecodeSettings` 只讀它認得的鍵，`Settings.cpp:44-72`）。和可省略的 `name` 同一種處理。
+- **接線**：Frame World 一個 System，`ClientSettings::performanceOverlay` 和 `PerformanceOverlayConfig::visible` 不同時就寫過去（每個畫面的 World 一建好、以及「適用」之後的那一幀）。`ClientSettings` 本來就跟著換畫面走（`Settings.hpp:36-38`），所以換畫面後開關照舊。
+- **預設關**：玩家平常不需要看到；Godot 的 `print_fps` 預設也是 false（`main/main.cpp:2263`）。
+- **不加啟動參數**：使用者要的是設定頁的開關；一個開關兩個入口，要再定兩邊誰優先，這一批不做。
+
+**「隨時」的範圍**（第 9 節第 3 點）：現在的設定頁只從主菜單進得去；遊戲中按 Esc 的暫停畫面只有「再開」「撤退」（`assets/object_fps_pvp/ui/pvp_game.json` 的 `pause` canvas）。所以只做設定頁的話，遊戲中要切換得先離開遊戲。建議在暫停畫面也放同一個開關（寫同一個 `ClientSettings`、同樣存檔），遊戲中按 Esc 就能切。
 
 ## 5. 別家對照
 
@@ -127,7 +139,7 @@
 | 沒有內建字型 | Bevy 的 `bevy_text` 有 `default_font`；GYO 的 Engine 不帶字型（授權與大小） | 作者在 options 給一個路徑，1 行。沒給就是啟動錯誤 |
 | 曲線用 render World 的 2D pass，不用 UI material shader | GYO 的 ui 沒有自訂 material；字和曲線分在兩個 World，位置各算各的 | `boot_logo` 那樣的一個 stage＋一個純函式產生 `Pass2D`，估 150 行 |
 | FPS 用 120 幀的簡單平均，不用 EMA | 數字跳得比 Bevy 多一點 | 0 |
-| 執行中不能切換 | Bevy 改 Resource 就能開關 | 0（不做） |
+| 開關在遊戲的設定頁、存進設定檔 | Bevy 只有 Resource，怎麼開由遊戲決定；這一點和 Bevy 一樣，設定頁是 Client 的事 | Client：設定頁一列、設定檔一個鍵、一個接線 System，約 60 行（含 UI 文件） |
 
 ### 5.4 Metal HUD 要不要包一層
 
@@ -144,26 +156,25 @@
 |---|---|---|
 | PO-T1 | 歷史：放進 0 不算；放滿 120 之後丟最舊的；平均、FPS、最長三個數字照歷史算 | cpu |
 | PO-T2 | 接上：在一個帶 `world_time`＋`world_ui` 的 World 跑幾幀（手動推進 `RealTime`），UI 根存在、`order == kOverlayOrder`、`acceptsInput == false`；過了 100 ms 之後 binding 的數字等於 PO-T1 的算法 | cpu |
-| PO-T3 | 開關：`enabled = false` 時，沒有 UI 根、沒有 System、不讀字型、歷史不動 | cpu |
+| PO-T3 | 執行中的開關：`visible` 從 true 改 false 的下一幀，UI 根在空的 canvas、沒有曲線的 pass、歷史照樣增加；再改回 true，下一幀字與曲線回來，曲線含關著時量的幀。`PerformanceOverlayOptions::visible = false` 時，World 一開始就是關的 | cpu |
 | PO-T4 | 作者的行：`PerformanceOverlayLines` 的內容進到 List binding；超過 8 行只取前 8 行 | cpu |
 | PO-T5 | 跨過換 World：來源 World 換掉之後，新的 World 接著同一段歷史 | cpu |
 | PO-T6 | 曲線（P2）：純函式從歷史產生的 `Pass2D`，條數＝歷史的幀數、高度照 log2 的比例單調、三種顏色的分界 | cpu |
-| PO-T7 | 啟動錯誤：開著卻沒給字型、字型讀不到，`Product::Build` 回錯誤，錯誤碼分得出是哪一種 | cpu |
-| PO-T8 | Client 的參數：`--performance-overlay` 讓 `enabled` 為 true；沒給時為 false（把參數解析抽成可測的函式） | cpu |
+| PO-T7 | 啟動錯誤：帶著 Module 卻沒給字型、字型讀不到，`Product::Build` 回錯誤，錯誤碼分得出是哪一種（關著也要字型：執行中隨時會打開） | cpu |
+| PO-T8 | Client 的開關：(a) 設定檔：沒有 `performanceOverlay` 的舊檔讀成 false，寫出再讀回值不變；(b) 設定頁的 `pvp.performance_overlay` 切換編輯中的值、`pvp.apply` 之後 `ClientSettings` 改變；(c) 接線：`ClientSettings::performanceOverlay` 改了之後，`PerformanceOverlayConfig::visible` 跟著改；(d) 暫停畫面的開關（第 9 節第 3 點選 B 時）同 (b) | cpu |
 
 - `SDLGPUStatus::DeviceName()`：在既有的 `sdl_gpu` gpu 測試裡多一個檢查「有裝置時不是空字串」（gpu 標籤，Linux 的 L1 用 Lavapipe 跑）。
-- 突變：`tests/common/performance_overlay/mutations.json`，只放和上面判定對應的（忽略 `enabled`、不跳過 0、容量錯、`order` 不是最上層、`acceptsInput` 為 true、作者的行沒接上、曲線條數錯）。照 D184，這一批只跑這些。
+- 突變：`tests/common/performance_overlay/mutations.json`，只放和上面判定對應的（忽略 `visible`、關著時不量、不跳過 0、容量錯、`order` 不是最上層、`acceptsInput` 為 true、作者的行沒接上、曲線條數錯）。照 D184，這一批只跑這些。
 - 不加防誤用的守衛（AGENTS §3）。
 
 ## 7. 範圍外
 
 - 包 Metal HUD（5.4，建議不包；使用者要的話另開一批，先做一個 `setenv` 有沒有效的探測）。
 - present delay、GPU 實際時間、每個 pass 的 GPU 時間：SDL 3.4 量不到（RC-RP5）。
-- 執行中切換（按鍵開關）、拖曳、收合（Bevy 的 `DiagnosticsOverlay` 有）。
+- 按鍵（熱鍵）切換、啟動參數；拖曳、收合（Bevy 的 `DiagnosticsOverlay` 有）。
 - 一般化的 diagnostics store（5.3 第一列）。
 - 記憶體、draw call 數、實體數等其他 monitor（Godot 的 `Performance` 有）。
 - 把 HUD 的數字寫進 log 或檔案（`--verbose` 已經有 slow frame）。
-- 改 `settings.json` 或設定畫面。
 - 改 `--verbose` 的 heartbeat、slow frame，以及閃爍卡的偵測程式。
 - 字和曲線的位置對齊到像素。
 - Object_Connect 或其他產品接上這個 Module（之後要用時，列進 units、給字型就好）。
@@ -174,7 +185,7 @@
 
 ```
 v8-arch-gyo2-performance-overlay
-├─ P1  Opus／high｜量測＋文字＋Client 的開關＋DeviceName（PO-T1〜T5、T7、T8）
+├─ P1  Opus／high｜量測＋文字＋執行中的開關＋Client 的設定頁與設定檔＋DeviceName（PO-T1〜T5、T7、T8）
 ├─ P2  Opus／high｜曲線的 2D pass（PO-T6）
 ├─ R   Fable／high｜純粹 Code Review（只給範圍：P1〜P2 的 git 範圍）
 └─ L1  三平台綠，dev_log 與這一批同一個變更提交
@@ -193,5 +204,9 @@ v8-arch-gyo2-performance-overlay
 
 1. **方向**：自己畫跨平台的 overlay（A），Metal HUD 不包（5.4）。比過的另外兩種：只包 Metal HUD（只有 macOS 有，Windows、Linux 沒有）；兩種並存（多一份 macOS 才有的 Objective-C，換來的東西不改程式也拿得到）。建議 A。
 2. **曲線（P2）放不放在這一批**：放的話約多 150 行與一個 render World 的 stage；不放的話這一批只有字，最長幀間隔的數字看得到卡頓，但看不到「哪幾幀、隔多久一次」。建議放（使用者看到的 HUD 最有用的就是這條曲線）。
+3. **遊戲中怎麼切換**（修訂 1 加的）：
+   - A：只放主菜單的設定頁。遊戲中要切換得先離開遊戲。
+   - B：設定頁＋遊戲中按 Esc 的暫停畫面也放同一個開關。多改 `pvp_game.json` 的 `pause` canvas 與暫停畫面的 action 處理，約 30 行。
+   - 建議 B：使用者說「隨時」、而且是為了自己測試時發現問題，問題多半在遊戲中出現。
 
-開關放啟動參數、預設關、Module 名字與欄位，這些照第 4.5 節與 AGENTS 的規則由卡片判，不另外問。
+開關的資料形式（`settings.json` 可省略的鍵、版本號不變）、預設關、Module 名字與欄位，這些照第 4.5 節與 AGENTS 的規則由卡片判，不另外問。
