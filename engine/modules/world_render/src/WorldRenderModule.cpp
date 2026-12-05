@@ -92,6 +92,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::MeshMaterial3d>({.name = "MeshMaterial3d"});
     r.Component<Render::ParticleEmitter>({.name = "ParticleEmitter"});
     r.Component<Render::Trail>({.name = "Trail"});
+    r.Component<Render::EffectMaterial3d>({.name = "EffectMaterial3d"});
     r.Component<Render::SkinPose>({.name = "SkinPose"});
     r.Component<Render::Camera3dDepth>({.name = "Camera3dDepth"});
     r.Component<Render::RenderLayers>({.name = "RenderLayers"});

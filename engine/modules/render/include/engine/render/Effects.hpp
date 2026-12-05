@@ -14,17 +14,31 @@
 // (ShaderAbi.hpp's trail vertex shader).
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <variant>
 #include <vector>
 
+#include "engine/asset/Handle.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/scalar/Constants.hpp"
+#include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"
 
 namespace GYO::Engine::Render {
+
+// On an entity with a ParticleEmitter or a Trail: the material its effects are drawn with (bevy_hanabi's EffectMaterial,
+// src/lib.rs:733-741: an effect's own component on the effect's entity), apart from the MeshMaterial3d its Mesh3d is
+// drawn with, so one entity may carry a mesh and an effect each in its own material. As MeshMaterial3d: a material
+// file's asset when file names one (drawn once it is loaded), else the value the author holds. Neither: the built-in
+// unlit one, white, straight alpha.
+struct EffectMaterial3d final {
+    static constexpr bool kInSummary = false;
+    std::shared_ptr<const Material3d> material{};
+    Asset::Handle<Material3d> file{};
+};
 
 // A value picked between min and max for each particle (Godot's parameter min and max).
 struct FloatRange final {
@@ -58,8 +72,8 @@ enum class ParticleFacing : std::uint8_t {
 };
 
 // A source entity's particle emitter (Godot's CPUParticles3D, its defaults): what effect_render simulates in the render
-// World. Its material is its entity's MeshMaterial3d (none: the built-in unlit one, straight alpha); each particle is an
-// instance of one draw, its colour the instance's.
+// World. Its material is its entity's EffectMaterial3d (none: the built-in unlit one, straight alpha); each particle is
+// an instance of one draw, its colour the instance's.
 struct ParticleEmitter final {
     // Not in the World summary: an author's value, not part of the simulation's state.
     static constexpr bool kInSummary = false;
@@ -186,7 +200,7 @@ void SortFarToNear(std::span<Instance3D> instances, const Math::Matrix4& viewFro
 
 // A source entity's trail (a subset of Unity's TrailRenderer: its minVertexDistance's default is Unity's, the lifetime
 // and width are gyo2's): what effect_render records in the render World from the entity's GlobalTransform. Its
-// material is its entity's MeshMaterial3d (none: the built-in unlit one, straight alpha); the band is one draw of one
+// material is its entity's EffectMaterial3d (none: the built-in unlit one, straight alpha); the band is one draw of one
 // instance, the instance's colour its colour. Along the band the colour changes by the material's texture at u (0 at
 // the head, 1 at the tail): the vertices carry no colour.
 struct Trail final {
