@@ -126,3 +126,4 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
   - 規則表加 `kNoEnd`。
   - 出發口的機制測試改用測試自己的 scene，並補三個分支的測試。
 - 修正後：相關突變 32 個（`pvp-safe-*` 20 個，加上 find 落在這次改動範圍、或守遮擋的既有 12 個）32/32 killed；S1 測試 world 16 案、client 2 案全過。
+- L1 `f4e0c175f`（run 47455522803）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success（修正前 `e06088e66` 那一次已取消、不算）。S1 完成，等使用者在主會話說「合併」。
