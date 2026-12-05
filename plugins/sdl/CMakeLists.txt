@@ -43,7 +43,9 @@ FetchContent_MakeAvailable(SDL3)
 # building it unpatched would bring the fixed defects back silently.
 file(STRINGS "${sdl3_SOURCE_DIR}/src/video/cocoa/SDL_cocoakeyboard.m" gyo_sdl3_patched
     REGEX "gyo-cocoa-ime-composing-keydown" LIMIT_COUNT 1)
-if(NOT gyo_sdl3_patched)
+file(STRINGS "${sdl3_SOURCE_DIR}/src/video/cocoa/SDL_cocoawindow.m" gyo_sdl3_fullscreen_patched
+    REGEX "gyo-cocoa-fullscreen-fail-state" LIMIT_COUNT 1)
+if(NOT gyo_sdl3_patched OR NOT gyo_sdl3_fullscreen_patched)
     message(FATAL_ERROR
         "The SDL source at ${sdl3_SOURCE_DIR} lacks GYO's patches; apply "
         "${CMAKE_CURRENT_LIST_DIR}/patches/*.patch to it (docs/architecture/target/v2/sdl.zh-Hant.md, SDL patches).")
