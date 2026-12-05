@@ -89,8 +89,9 @@ add_test(NAME sdl_gpu.lighting COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu li
 add_test(NAME sdl_gpu.shadow COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu shadow:*")
 # A game's shaders (render-pipeline declaration 18): the data's errors counted, the shaders let go of with RenderShaders.
 add_test(NAME sdl_gpu.game_shader COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu game shader:*")
-# Effects (render-effects declaration E.4): BlendMode::Add in each kind of pass, on bytes and on a Hdr picture, and
-# render's particle vertex stages turning a particle draw's instances to the pass's camera.
+# Effects (render-effects declaration E.4, E.5): BlendMode::Add in each kind of pass, on bytes and on a Hdr picture,
+# render's particle vertex stages turning a particle draw's instances to the pass's camera, and its trail vertex stage
+# turning a trail's band to it.
 add_test(NAME sdl_gpu.effects COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu effects:*")
 # render's ShaderLoader reads what sdl_gpu's shader processor writes (no GPU, label cpu).
 add_test(NAME sdl_gpu.shader_data COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu shader data:*")

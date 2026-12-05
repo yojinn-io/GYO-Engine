@@ -102,3 +102,7 @@ linux-x64、windows-x64、macos-arm64 全 success，CI gate success。
 - 測試：標籤 cpu／shader／gpu（network 以外）310/310 過；新案 `effect_render.module` 8 案、`render.data` 的 `[fx-born-*]`、`sdl_gpu.effects` 的 `[ge-*-front]` 都過。既有的期待值沒改。
 - 審查後加的 6 個判定，各注入一次它守的錯誤確認會失敗（scratchpad 的臨時目錄，不進 repo：`effects_mutations.json` 已到門檻 15，第 E.4.8 節「突變超過 15 個 → 停下」，所以不加進目錄）：拿掉 `Queued3dDraws` 的 `HashValue`、丟掉材質報告、畫不了就不抽取、新生粒子走整步、`Velocity` 的 cross 反過來、billboard 的右軸反過來，6/6 失敗在對應的標籤上。
 - 突變：`effects_mutations.json` 15/15（`EffectRenderModule.cpp` 改了，整份重跑）；find 在 `mesh_render` 的 `re-alpha-writes-depth`、`mh-*` 4 個、`mt-material-state-ignored`、`re-phase-mesh-post` 全 killed。
+
+## L1（第二次 dispatch：run 47399451195，head `0eb9cd615`，審查修完後）
+
+linux-x64、windows-x64、macos-arm64 全 success，CI gate success。主會話核對過（PR head `0eb9cd615`、MERGEABLE），交使用者決定合不合併；這一段照主會話的同意，隨 E2 的 commit 記下（記在 #418 的 head 上會讓 head 變成沒跑過 L1 的 commit）。
