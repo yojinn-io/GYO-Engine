@@ -7235,6 +7235,23 @@ TEST_CASE("client: stash: a save that does not read: the lists empty, the page s
     CHECK_MESSAGE(ListLines(*stage.setup, "carried").empty(), "[st-page-unreadable] " << ListLines(*stage.setup, "carried").size());
 }
 
+TEST_CASE("client: stash: a save changed while the page is open: the move is the file's, and what it says and shows is what moved") {
+    StashPageStage stage(StashStart());
+    Setup& setup = *stage.setup;
+    REQUIRE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×30"});
+    // Written behind the page: pocket_1 holds 40, the other pockets are full, the stash's box is 55.
+    PC::PlayerSave behind = StashStart();
+    behind.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 40}, {"nail_ammo", "pocket_2", 0, 60},
+                      {"nail_ammo", "pocket_3", 0, 60}, {"nail_ammo", "pocket_4", 0, 60}};
+    behind.stash = {{"nail_ammo", 0, 55}};
+    REQUIRE(PC::WriteSave(stage.path, behind).has_value());
+    // 取り出す: 20 of the file's 55 fit, 35 stay.
+    PressOn(setup, "stash", 1);
+    CHECK_MESSAGE(setup.Binding("result") == "nail_ammo ×20 → pocket_1（倉庫に 35 残り）", "[st-page-behind] " << setup.Binding("result"));
+    CHECK_MESSAGE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×35"}, "[st-page-behind] the stash the move left");
+    CHECK_MESSAGE(ListLines(setup, "carried").size() == 5, "[st-page-behind] the carried list the move left");
+}
+
 TEST_CASE("client: stash: where the stage takes the carried items (written back when the game ends), the stash page moves nothing") {
     auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
     for (PW::StageContent& place : taking->rules.stages) {

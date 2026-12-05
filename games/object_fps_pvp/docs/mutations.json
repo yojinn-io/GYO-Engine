@@ -6785,8 +6785,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    PlayerSave save = std::move(*read);\n    change(save);",
-   "replace": "    PlayerSave save;\n    save.record = read->record;\n    change(save);",
+   "find": "    PlayerSave save = std::move(*read);\n    if (!change(save)) return save;",
+   "replace": "    PlayerSave save;\n    save.record = read->record;\n    if (!change(save)) return save;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a save that does not read is not written over*",
    "expect": "sv-rewrite-keeps"
@@ -7240,8 +7240,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    } else {\n        for (const world::CarriedItem& item : save.carried) StashOf(save, item);\n    }",
-   "replace": "    }\n    for (const world::CarriedItem& item : save.carried) StashOf(save, item);",
+   "find": "    } else {\n        for (const world::CarriedItem& item : save.carried) AddToStash(save, item);\n    }",
+   "replace": "    }\n    for (const world::CarriedItem& item : save.carried) AddToStash(save, item);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settlement whose receipt was not taken*",
    "expect": "sv-settle-without-receipt"
@@ -11046,8 +11046,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    if (given.refused) return given;\n",
-   "replace": "    if (given.refused) {\n        save->stash.push_back(StashedItem{rules.items[offer.items.front().definition].id, 0, 0});\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
+   "find": "        if (given.refused) return false;\n",
+   "replace": "        if (given.refused) {\n            save.stash.push_back(StashedItem{rules.items[offer.items.front().definition].id, 0, 0});\n            return true;\n        }\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11072,8 +11072,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    if (given.refused) return given;\n",
-   "replace": "    if (given.refused) {\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
+   "find": "        if (given.refused) return false;\n",
+   "replace": "        if (given.refused) return true;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11110,9 +11110,9 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    if (!save) return Base::Err(std::move(save).error());\n    GiveResult given",
-   "replace": "    if (!save) {\n        (void)WriteSave(path, PlayerSave{});\n        return Base::Err(std::move(save).error());\n    }\n    GiveResult given",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (!read) return Base::Err(std::move(read).error());\n    PlayerSave save",
+   "replace": "    if (!read) {\n        (void)WriteSave(path, PlayerSave{});\n        return Base::Err(std::move(read).error());\n    }\n    PlayerSave save",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11189,8 +11189,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    save->carried = given.carried;\n",
-   "replace": "    save->carried = given.carried;\n    save->record = {};\n",
+   "find": "        save.carried = given.carried;\n",
+   "replace": "        save.carried = given.carried;\n        save.record = {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11410,8 +11410,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }",
-   "replace": "void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, 0, 0}); }",
+   "find": "void AddToStash(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }",
+   "replace": "void AddToStash(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, 0, 0}); }",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: putting away*",
    "expect": "st-put"
@@ -11462,8 +11462,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    if (placed.refused) {\n        return Refused(",
-   "replace": "    if (false) {\n        return Refused(",
+   "find": "    if (placed.refused) return Refused(save, RefusalOf(*placed.refused), stashed);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: what does not fit*",
    "expect": "st-take-refused"
@@ -11475,7 +11475,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) return Refused(save, StashRefusalCode::BadState, reason);\n",
+   "find": "    if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) {\n        return Refused(save, StashRefusalCode::BadState, stashed, std::move(reason));\n    }\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: what does not fit*",
@@ -11488,8 +11488,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    if (!definition) return Refused(save, StashRefusalCode::UnknownItem, stashed.item);",
-   "replace": "    if (!definition) return Refused(save, StashRefusalCode::NoEntry);",
+   "find": "    if (!definition) return Refused(save, StashRefusalCode::UnknownItem, stashed);",
+   "replace": "    if (!definition) return Refused(save, StashRefusalCode::NoEntry, stashed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: what does not fit*",
    "expect": "st-take-refused"
@@ -11501,7 +11501,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    if (moved.refused) return moved;\n",
+   "find": "        if (moved.refused) return false;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a move to the save*",
@@ -11535,13 +11535,13 @@
   },
   {
    "id": "pvp-stash-list-stale",
-   "what": "the page's lists are not read again after a move",
+   "what": "the page's lists are not the save a move left",
    "guards": [
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            ReadStashVisit(origin->savePath, v);\n            v.result = result;\n",
-   "replace": "            v.result = result;\n",
+   "find": "                ShowStashOf(moved->save, v);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
@@ -11566,11 +11566,50 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (id == \"pvp.carried_prev\") {",
-   "replace": "        if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\" || id == \"pvp.stashed_prev\" || id == \"pvp.stashed_next\") {\n        } else if (id == \"pvp.carried_prev\") {",
+   "find": "        if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\") {",
+   "replace": "        if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\" || id == \"pvp.stashed_prev\" || id == \"pvp.stashed_next\") {\n        } else if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\") {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: ▲ and ▼*",
    "expect": "st-page-pick"
+  },
+  {
+   "id": "pvp-stash-moved-whole",
+   "what": "a stack partly taken out is said to have gone whole",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    move.item = StashedItem{stashed.item, stashed.rounds, stashed.count - placed.left};",
+   "replace": "    move.item = stashed;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a stack partly*",
+   "expect": "st-take-partial"
+  },
+  {
+   "id": "pvp-stash-no-slot-said-no-room",
+   "what": "no free slot of its kinds is said as no room",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    case PW::PickupRefusal::NoSlot: return StashRefusalCode::NoSlot;",
+   "replace": "    case PW::PickupRefusal::NoSlot: return StashRefusalCode::NoRoom;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: what does not fit*",
+   "expect": "st-take-refused"
+  },
+  {
+   "id": "sv-rewrite-if-writes-anyway",
+   "what": "a change that says nothing changed is written all the same",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (!change(save)) return save;\n",
+   "replace": "    change(save);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a move to the save*",
+   "expect": "st-save"
   }
  ]
 }

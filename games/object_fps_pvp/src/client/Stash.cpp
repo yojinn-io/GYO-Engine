@@ -3,6 +3,7 @@
 #include "object_fps_pvp/client/CarriedPlacer.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 
+#include <functional>
 #include <utility>
 
 namespace object_fps_pvp::client {
@@ -23,21 +24,31 @@ const char* ToString(const StashRefusalCode code) noexcept {
 
 namespace {
 
-StashMove Refused(const PlayerSave& save, const StashRefusalCode code, std::string detail = {}) {
+StashMove Refused(const PlayerSave& save, const StashRefusalCode code, StashedItem item = {}, std::string detail = {}) {
     StashMove move;
     move.refused = StashRefusal{code, std::move(detail)};
     move.save = save;
+    move.item = std::move(item);
     return move;
 }
 
+StashRefusalCode RefusalOf(const PW::PickupRefusal refusal) {
+    switch (refusal) {
+    case PW::PickupRefusal::NoSlot: return StashRefusalCode::NoSlot;
+    case PW::PickupRefusal::NoRoom: return StashRefusalCode::NoRoom;
+    }
+    return StashRefusalCode::NoRoom;
+}
+
 // The move done to the save at path: written once when it was not refused.
-template <class Move>
-Base::Result<StashMove, SaveFailure> MoveInSave(const std::string& path, const Move& move) {
-    auto save = ReadSave(path);
-    if (!save) return Base::Err(std::move(save).error());
-    StashMove moved = move(*save);
-    if (moved.refused) return moved;
-    auto written = WriteSave(path, moved.save);
+Base::Result<StashMove, SaveFailure> MoveInSave(const std::string& path, const std::function<StashMove(const PlayerSave&)>& move) {
+    StashMove moved;
+    auto written = RewriteSaveIf(path, [&](PlayerSave& save) {
+        moved = move(save);
+        if (moved.refused) return false;
+        save = moved.save;
+        return true;
+    });
     if (!written) return Base::Err(std::move(written).error());
     return moved;
 }
@@ -48,8 +59,9 @@ StashMove PutAway(const PlayerSave& save, const std::size_t index) {
     if (index >= save.carried.size()) return Refused(save, StashRefusalCode::NoEntry);
     StashMove move;
     move.save = save;
-    StashOf(move.save, save.carried[index]);
+    AddToStash(move.save, save.carried[index]);
     move.save.carried.erase(move.save.carried.begin() + static_cast<std::ptrdiff_t>(index));
+    move.item = move.save.stash.back();
     return move;
 }
 
@@ -57,17 +69,18 @@ StashMove TakeOut(const PW::GameRules& rules, const PlayerSave& save, const std:
     if (index >= save.stash.size()) return Refused(save, StashRefusalCode::NoEntry);
     const StashedItem& stashed = save.stash[index];
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, stashed.item);
-    if (!definition) return Refused(save, StashRefusalCode::UnknownItem, stashed.item);
+    if (!definition) return Refused(save, StashRefusalCode::UnknownItem, stashed);
     std::string reason;
-    if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) return Refused(save, StashRefusalCode::BadState, reason);
+    if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) {
+        return Refused(save, StashRefusalCode::BadState, stashed, std::move(reason));
+    }
     CarriedPlacer placer(rules, save.carried);
     PlacedItem placed = placer.Place(PW::PickupContent{*definition, stashed.rounds, stashed.count});
-    if (placed.refused) {
-        return Refused(save, *placed.refused == PW::PickupRefusal::NoSlot ? StashRefusalCode::NoSlot : StashRefusalCode::NoRoom);
-    }
+    if (placed.refused) return Refused(save, RefusalOf(*placed.refused), stashed);
     StashMove move;
     move.save = save;
     move.save.carried = placer.Carried();
+    move.item = StashedItem{stashed.item, stashed.rounds, stashed.count - placed.left};
     if (placed.left == 0) {
         move.save.stash.erase(move.save.stash.begin() + static_cast<std::ptrdiff_t>(index));
     } else {

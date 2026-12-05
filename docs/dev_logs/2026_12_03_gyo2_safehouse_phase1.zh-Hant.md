@@ -163,3 +163,16 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 相關突變 56 個（`pvp-stash-*` 13 個；搬過位置的商人突變 8 個；`file` 是 `Merchants.cpp`、`CarriedPlacer.cpp`、`Stash.cpp`、`FixtureView.cpp`、`Save.cpp`，或 `ClientWorld.cpp` 裡守商人頁的既有突變）56/56 killed。
 - 全量建置無警告；CTest `-R object_fps_pvp`（含 network）19/19。
 - 寫測試時的一個錯：`CHECK_MESSAGE(a == std::vector<…>{x, y}, …)` 的逗號被巨集當成參數分隔，條件包上括號。
+
+### 純粹 Code Review 之後
+
+- Fable 5.2／high（只給 git 範圍 `d42c9b0ef..54ece6807`），12 條，正常流程沒有確定的 bug；處理表在宣告第 4.7 節。
+- 採用或部分採用：
+  - F1：結果訊息與清單只從那次搬動的結果來（`StashMove::item`、頁面直接用 `moved->save`），不再用頁面的快取；頁面開著時存檔被改掉，舊程式的 `count - left` 會下溢。client 測試加 `[st-page-behind]`。
+  - F4：讀 → 改 → 有變才寫收成 `RewriteSaveIf`，`RewriteSave`、商人、倉庫都走它。
+  - F7：`PickupRefusal` 的對應改成 `switch`。
+  - F10：`StashOf` → `AddToStash`。
+  - F11：▲▼ 的 `step` 改傳方向。
+- 轉主會話（不在本批改）：F2 清單捲動是 Engine UI 清單元件的機制；F3 收「身上」的一段要不要在提示或開頁時就擋；F6 頁面拆檔；F8 內容更新後倉庫裡不合規則的件怎麼處理。
+- 新突變 3 個：`pvp-stash-moved-whole`、`pvp-stash-no-slot-said-no-room`、`sv-rewrite-if-writes-anyway`；跟著程式改 `find` 的 13 個（宣告 4.7 末）。
+- 修正後：相關突變 59 個（審查前的 56 個，加上新的 3 個；`Save.cpp`、`Stash.cpp`、`Merchants.cpp`、`CarriedPlacer.cpp` 的突變全在內）59/59 killed；倉庫 11 案、商人 16 案全過；全量建置無警告；CTest `-R object_fps_pvp`（含 network）19/19。新 head 的 L1 待結果。

@@ -214,17 +214,24 @@ Base::Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerS
     return {};
 }
 
-Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const std::function<void(PlayerSave&)>& change) {
+Base::Result<PlayerSave, SaveFailure> RewriteSaveIf(const std::string& path, const std::function<bool(PlayerSave&)>& change) {
     auto read = ReadSave(path);
     if (!read) return Base::Err(std::move(read).error());
     PlayerSave save = std::move(*read);
-    change(save);
+    if (!change(save)) return save;
     auto written = WriteSave(path, save);
     if (!written) return Base::Err(std::move(written).error());
     return save;
 }
 
-void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }
+Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const std::function<void(PlayerSave&)>& change) {
+    return RewriteSaveIf(path, [&change](PlayerSave& save) {
+        change(save);
+        return true;
+    });
+}
+
+void AddToStash(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }
 
 namespace {
 
@@ -241,7 +248,7 @@ std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, c
 
 void StashRefusedEntries(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
     for (std::size_t i = 0; i < entered.size(); ++i) {
-        if (out[i]) StashOf(save, entered[i]);
+        if (out[i]) AddToStash(save, entered[i]);
     }
 }
 
@@ -285,7 +292,7 @@ void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const std::span<
         StashRefusedEntries(save, entered, out);
         ++save.record.games;
     } else {
-        for (const world::CarriedItem& item : save.carried) StashOf(save, item);
+        for (const world::CarriedItem& item : save.carried) AddToStash(save, item);
     }
     save.carried.assign(carriedOut.begin(), carriedOut.end());
     save.record.deaths += deaths;

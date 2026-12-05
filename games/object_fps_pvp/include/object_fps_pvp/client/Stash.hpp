@@ -28,11 +28,13 @@ struct StashRefusal final {
     friend bool operator==(const StashRefusal&, const StashRefusal&) = default;
 };
 
-// A move's result: the save after it (refused: as it was), the slots a taken-out item went to and how much of its
-// stack stayed in the stash.
+// A move's result: the save after it (refused: as it was); the item it is about, as the save had it (moved: what moved,
+// a taken-out stack the part that went; no item at that place: none); the slots a taken-out item went to and how much
+// of its stack stayed in the stash.
 struct StashMove final {
     std::optional<StashRefusal> refused;
     PlayerSave save;
+    StashedItem item;
     std::vector<std::string> slots;
     std::uint32_t left = 0;
 };

@@ -99,9 +99,11 @@ struct PlayerSave final {
 // Writes the whole save as the file at path (in one step: WriteLocalText).
 [[nodiscard]] GYO::Engine::Base::Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& save);
 // The save at path read, changed and written whole, so what change does not touch stays as it is: every write of the
-// save goes this way but a merchant's (GiveOfferToSave, client/Merchants.hpp) and the stash page's (client/Stash.hpp),
-// which read and write the same way and do not write when nothing is given or moved. A save that does not read is not
-// written. The save as written.
+// save goes this way. A change that says nothing changed (false) is not written. A save that does not read is not
+// written. The save after it (not written: as it was read).
+[[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSaveIf(const std::string& path,
+                                                                               const std::function<bool(PlayerSave&)>& change);
+// RewriteSave with a change that always writes.
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path,
                                                                              const std::function<void(PlayerSave&)>& change);
 
@@ -113,7 +115,7 @@ void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered,
 
 // A carried item added to the end of the stash, its state with it (the stash has no slot and no stack); the carried
 // list is the caller's to change.
-void StashOf(PlayerSave& save, const world::CarriedItem& item);
+void AddToStash(PlayerSave& save, const world::CarriedItem& item);
 
 // A single player's game settled (save-loadout declaration 6.2, 6.7): one more game, its deaths added, and the carried
 // list is what the player has now. Only a game that took the carried items is settled (sim::EntryRules).

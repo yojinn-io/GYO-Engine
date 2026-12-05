@@ -2251,7 +2251,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
 }
 
 // ---- The stash page (safehouse phase 1 declaration section 4; canvas "stash"): E at a stash chest opens it. Its two
-// lists are the save's carried list and its stash, read again after every move; ▲ / ▼ pick in each, 預ける puts the
+// lists are the save's carried list and its stash (after a move, the save it left); ▲ / ▼ pick in each, 預ける puts the
 // picked carried item away, 取り出す takes the picked stashed one out (what fits: client/Stash.hpp); 戻る and Esc go back
 // to the game. Like a merchant's pages it goes through no Match and the world goes on; a stage that takes the carried
 // items (written back when the game ends) moves nothing.
@@ -2287,15 +2287,19 @@ Ui::UiList StashRows(const std::vector<std::string>& lines, const std::size_t pi
     return list;
 }
 
-// The save read again into the page (one that does not read: empty lists, the result saying why), each pick kept in
-// its list.
-void ReadStashVisit(const std::string& path, StashVisit& visit) {
-    auto save = ReadSave(path);
-    if (!save) visit.result = SaveText(save.error());
-    visit.save = save ? std::move(*save) : PlayerSave{};
+// The page's lists made the save's, each pick kept in its list.
+void ShowStashOf(PlayerSave save, StashVisit& visit) {
+    visit.save = std::move(save);
     const auto keep = [](std::size_t& picked, const std::size_t size) { picked = size == 0 ? 0 : std::min(picked, size - 1); };
     keep(visit.carried, visit.save.carried.size());
     keep(visit.stashed, visit.save.stash.size());
+}
+
+// The save read into the page; one that does not read: empty lists, and what it says.
+std::string ReadStashVisit(const std::string& path, StashVisit& visit) {
+    auto save = ReadSave(path);
+    ShowStashOf(save ? std::move(*save) : PlayerSave{}, visit);
+    return save ? std::string{} : SaveText(save.error());
 }
 
 // The page's bindings: its lists and the result.
@@ -2309,7 +2313,7 @@ void BindStash(Ui::UiBindings& bindings, const StashVisit& visit) {
     bindings.Set("result", visit.result);
 }
 
-// What a refused move says.
+// What a refused move of item says.
 std::string StashRefusalText(const StashRefusal& refusal, const std::string& item) {
     switch (refusal.code) {
     case StashRefusalCode::NoEntry: return "選んだ物がありません";
@@ -2321,16 +2325,14 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
     return "動かせません";
 }
 
-// What a move says: where the item went (a taken-out stack: how much, and how much stayed); why nothing moved; why the
-// save was not read or written.
-std::string StashMoveText(const Base::Result<StashMove, SaveFailure>& moved, const std::string& item, const std::uint32_t rounds,
-                          const std::uint32_t count, const bool out) {
-    if (!moved) return SaveText(moved.error());
-    if (moved->refused) return StashRefusalText(*moved->refused, item);
-    if (!out) return ItemText(item, rounds, count) + " → 倉庫";
-    std::string text = ItemText(item, rounds, count - moved->left) + " →";
-    for (std::size_t s = 0; s < moved->slots.size(); ++s) text += (s == 0 ? " " : ", ") + moved->slots[s];
-    if (moved->left != 0) text += "（倉庫に " + std::to_string(moved->left) + " 残り）";
+// What a move says: where the item went (a taken-out stack: how much, and how much stayed), or why nothing moved.
+std::string StashMoveText(const StashMove& moved, const bool out) {
+    if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item);
+    const std::string item = ItemText(moved.item.item, moved.item.rounds, moved.item.count);
+    if (!out) return item + " → 倉庫";
+    std::string text = item + " →";
+    for (std::size_t s = 0; s < moved.slots.size(); ++s) text += (s == 0 ? " " : ", ") + moved.slots[s];
+    if (moved.left != 0) text += "（倉庫に " + std::to_string(moved.left) + " 残り）";
     return text;
 }
 
@@ -2344,7 +2346,7 @@ K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<InteractionPro
 // GamePage.Enter.Stash: the save's lists, their first rows picked, no result yet.
 K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::ResMut<StashVisit> visit, OverlayRoots roots) {
     visit.Get() = StashVisit{};
-    ReadStashVisit(origin->savePath, visit.Get());
+    visit->result = ReadStashVisit(origin->savePath, visit.Get());
     Ui::UiBindings bindings;
     BindStash(bindings, visit.Read());
     PutOverlay(roots, *overlay, "stash", std::move(bindings));
@@ -2352,7 +2354,7 @@ K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> o
 }
 
 // Stash: ▲ / ▼ pick in a list; 預ける and 取り出す move the picked item (each move one read and, when it moved, one
-// write); 戻る and Esc go back to the game.
+// write) and the lists become the save the move left; 戻る and Esc go back to the game.
 K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
                              K::ResMut<StashVisit> visit, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page,
                              K::Query<K::Write<Ui::UiBindings>> roots) {
@@ -2363,38 +2365,32 @@ K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<Game
     for (const Ui::UiAction* action : actions.Read()) {
         const std::string& id = action->action;
         StashVisit& v = visit.Get();
-        const auto step = [](std::size_t& picked, const std::size_t size, const std::size_t by) {
-            if (size != 0) picked = (picked + by) % size;
+        // One row on (forward) or back, around the list's end.
+        const auto step = [](std::size_t& picked, const std::size_t size, const bool forward) {
+            if (size != 0) picked = forward ? (picked + 1) % size : (picked + size - 1) % size;
         };
         if (id == "pvp.stash_back") {
             BackToGame(controls.Get(), page.Get());
             continue;
         }
-        if (id == "pvp.carried_prev") {
-            step(v.carried, v.save.carried.size(), v.save.carried.size() - 1);
-        } else if (id == "pvp.carried_next") {
-            step(v.carried, v.save.carried.size(), 1);
-        } else if (id == "pvp.stashed_prev") {
-            step(v.stashed, v.save.stash.size(), v.save.stash.size() - 1);
-        } else if (id == "pvp.stashed_next") {
-            step(v.stashed, v.save.stash.size(), 1);
+        if (id == "pvp.carried_prev" || id == "pvp.carried_next") {
+            step(v.carried, v.save.carried.size(), id == "pvp.carried_next");
+        } else if (id == "pvp.stashed_prev" || id == "pvp.stashed_next") {
+            step(v.stashed, v.save.stash.size(), id == "pvp.stashed_next");
         } else if ((id == "pvp.put_away" || id == "pvp.take_out") && origin->takesCarried) {
             v.result = "ここでは使えません";
         } else if (id == "pvp.put_away" || id == "pvp.take_out") {
             const bool out = id == "pvp.take_out";
-            StashedItem item;
-            if (!out && v.carried < v.save.carried.size()) {
-                const PW::CarriedItem& carried = v.save.carried[v.carried];
-                item = StashedItem{carried.item, carried.rounds, carried.count};
-            } else if (out && v.stashed < v.save.stash.size()) {
-                item = v.save.stash[v.stashed];
-            }
             const auto moved = out ? TakeOutOfSave(origin->savePath, *rules, v.stashed) : PutAwayInSave(origin->savePath, v.carried);
-            if (!moved) LogSaveFailure("a stash move", moved.error());
-            v.result = StashMoveText(moved, item.item, item.rounds, item.count, out);
-            const std::string result = v.result;
-            ReadStashVisit(origin->savePath, v);
-            v.result = result;
+            if (moved) {
+                v.result = StashMoveText(*moved, out);
+                ShowStashOf(moved->save, v);
+            } else {
+                // Not read or not written: the lists as the file is now, the result why.
+                LogSaveFailure("a stash move", moved.error());
+                ReadStashVisit(origin->savePath, v);
+                v.result = SaveText(moved.error());
+            }
         } else {
             continue;
         }

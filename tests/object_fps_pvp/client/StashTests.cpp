@@ -46,6 +46,8 @@ void CheckRefused(const PC::StashMove& move, const PC::PlayerSave& save, const P
     CHECK_MESSAGE(move.refused->code == code, "[st-take-refused] " << what << ": " << PC::ToString(move.refused->code));
     CHECK_MESSAGE(move.save == save, "[st-take-refused] " << what << ": the save as it was");
     CHECK_MESSAGE(move.slots.empty(), "[st-take-refused] " << what);
+    const PC::StashedItem item = save.stash.empty() ? PC::StashedItem{} : save.stash[0];
+    CHECK_MESSAGE(move.item == item, "[st-take-refused] " << what << ": the item as the save has it, " << move.item.item);
 }
 
 } // namespace
@@ -56,11 +58,13 @@ TEST_CASE("client: stash: putting away moves the carried item whole, its state w
     REQUIRE_MESSAGE(!weapon.refused, "[st-put]");
     PC::PlayerSave expected = SaveOf({Carried("nail_ammo", "pocket_1", 0, 40)}, {{"nail_ammo", 0, 5}, {"nailer_v2", 7, 0}});
     CHECK_MESSAGE(weapon.save == expected, "[st-put] the Nailer and its 7 rounds to the stash's end; the record and the entry as they were");
+    CHECK_MESSAGE((weapon.item == PC::StashedItem{"nailer_v2", 7, 0}), "[st-put] what moved");
     // A box joins no stack of the stash: the stash has none.
     const PC::StashMove box = PC::PutAway(weapon.save, 0);
     REQUIRE_MESSAGE(!box.refused, "[st-put]");
     expected = SaveOf({}, {{"nail_ammo", 0, 5}, {"nailer_v2", 7, 0}, {"nail_ammo", 0, 40}});
     CHECK_MESSAGE(box.save == expected, "[st-put] the box after the others, its count with it");
+    CHECK_MESSAGE((box.item == PC::StashedItem{"nail_ammo", 0, 40}), "[st-put] what moved");
     // An item the game does not know is put away as any (no rule is asked).
     const PC::StashMove unknown = PC::PutAway(SaveOf({Carried("mystery", "pocket_9", 2, 3)}, {}), 0);
     REQUIRE_MESSAGE(!unknown.refused, "[st-put] an unknown item");
@@ -70,6 +74,7 @@ TEST_CASE("client: stash: putting away moves the carried item whole, its state w
     REQUIRE_MESSAGE(none.refused.has_value(), "[st-put] no item there");
     CHECK_MESSAGE(none.refused->code == PC::StashRefusalCode::NoEntry, "[st-put]");
     CHECK_MESSAGE(none.save == save, "[st-put] no item there: the save as it was");
+    CHECK_MESSAGE(none.item == PC::StashedItem{}, "[st-put] no item there: none");
 }
 
 TEST_CASE("client: stash: taking out places the item by the pickup's rule; taken whole, it leaves the stash") {
@@ -80,12 +85,14 @@ TEST_CASE("client: stash: taking out places the item by the pickup's rule; taken
     CHECK_MESSAGE(weapon.save == SaveOf({Carried("nailer_v2", "primary", 7)}, {{"nail_ammo", 0, 5}}), "[st-take] the Nailer in primary, out of the stash");
     CHECK_MESSAGE(weapon.slots == std::vector<std::string>{"primary"}, "[st-take]");
     CHECK_MESSAGE(weapon.left == 0, "[st-take]");
+    CHECK_MESSAGE((weapon.item == PC::StashedItem{"nailer_v2", 7, 0}), "[st-take] what moved");
     // A box fills the carried stack first, the rest to the next free pocket.
     const PC::StashMove box = PC::TakeOut(rules, SaveOf({Carried("nail_ammo", "pocket_1", 0, 40)}, {{"nail_ammo", 0, 30}}), 0);
     REQUIRE_MESSAGE(!box.refused, "[st-take-merge]");
     CHECK_MESSAGE(box.save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 60), Carried("nail_ammo", "pocket_2", 0, 10)}, {}),
                   "[st-take-merge] 20 to pocket_1's stack, 10 to pocket_2");
     CHECK_MESSAGE((box.slots == std::vector<std::string>{"pocket_1", "pocket_2"}), "[st-take-merge]");
+    CHECK_MESSAGE((box.item == PC::StashedItem{"nail_ammo", 0, 30}), "[st-take-merge] what moved");
 }
 
 TEST_CASE("client: stash: a stack partly taken out: what fits goes, the rest stays in the stash") {
@@ -97,6 +104,7 @@ TEST_CASE("client: stash: a stack partly taken out: what fits goes, the rest sta
     CHECK_MESSAGE(move.save == SaveOf(carried, {{"nailer_v2", 3, 0}, {"nail_ammo", 0, 30}}), "[st-take-partial] 20 to pocket_1, 30 stay in the stash");
     CHECK_MESSAGE(move.slots == std::vector<std::string>{"pocket_1"}, "[st-take-partial]");
     CHECK_MESSAGE(move.left == 30, "[st-take-partial]");
+    CHECK_MESSAGE((move.item == PC::StashedItem{"nail_ammo", 0, 20}), "[st-take-partial] what moved: the part that went");
 }
 
 TEST_CASE("client: stash: what does not fit, an item the game does not know or a state not its item's is not taken out") {
