@@ -42,6 +42,15 @@ K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::ResMut<In
     return {};
 }
 
+// Frame World, Main/Update, before ShowHud: when the focus is a merchant, what E does (opens its talk: OpenTalk).
+K::SystemResult PromptMerchants(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
+    if (!prompt.Read().target) return {};
+    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
+    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};
+    if (prompt.Read().text != kMerchantPrompt) prompt->text = std::string(kMerchantPrompt);
+    return {};
+}
+
 template <typename Own>
 void Gather(K::World& world, const FixtureKind kind, const bool net, std::vector<FixtureSnapshot>& fixtures) {
     if (!world.Types().ComponentIdOf<Own>()) return;
@@ -109,8 +118,12 @@ void BuildFixtureView(O::WorldSetup& setup) {
     mount.stage = std::string(O::DefaultSchedules::update);
     // After the other kinds' prompts: the focus is one target, so at most one of them writes.
     mount.after = {PromptPickupsSystem{}};
-    options.mounts.push_back(std::move(mount));
+    options.mounts.push_back(mount);
     setup.Registrar().AddSystem<&PromptDeploy>(std::move(options));
+    K::SystemOptions merchants;
+    merchants.name = std::string(PromptMerchantsSystem::kName);
+    merchants.mounts.push_back(mount);
+    setup.Registrar().AddSystem<&PromptMerchants>(std::move(merchants));
 }
 
 } // namespace object_fps_pvp::client

@@ -13,10 +13,11 @@
 // camera's target is the pass target its CameraTarget maps to (the main target stays the main target); a camera whose
 // CameraTarget has no render target (let go after the camera was computed) is not extracted: nothing to draw on.
 //
-// The cameras' settings (render-pipeline declaration sections 16 and 19): ExtractCameraSettings, after it, gives each
-// extracted camera its Tonemapping's curve and its Exposure's scale, each 3D camera with Hdr a picture of its own and every 3D camera on a target such a camera draws
-// on the one depth of that target (render's HdrTargets, made by the render World itself); ComposeCameraPasses puts that
-// camera's tonemapping pass after its PostProcess phase.
+// The cameras' settings (render-pipeline declaration sections 16 and 19, D declaration 2.3): ExtractCameraSettings, after
+// it, gives each extracted camera its Tonemapping's curve and its Exposure's scale, each 3D camera with Hdr, Msaa above
+// Off or Fxaa a picture of its own, and every 3D camera on a target such a camera draws on with the same samples the one
+// depth of that target and samples (render's CameraPictures, made by the render World itself); ComposeCameraPasses puts
+// that camera's resolve after its Transparent phase and its output pass after its PostProcess phase.
 //
 // The pipelines (sprite_render, mesh_render, ui_render) put each camera's passes in a phase of its slot of render's
 // CameraPasses (its slots made by ExtractCameras), and the passes of views that are no camera's in its beforeCameras;

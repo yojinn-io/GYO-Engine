@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/orchestration/Module.hpp"
@@ -54,6 +55,11 @@ struct UiAtlasTextures final {
     std::uint64_t revision = 0;
     std::vector<Render::TextureId> pages;
     std::vector<Render::TextureDesc> sizes;
+};
+
+// QueueUiPasses, for a System of another unit to order itself against.
+struct QueueUiPassesSystem final {
+    static constexpr std::string_view kName = "QueueUiPasses";
 };
 
 // Where QueueUiPasses runs (WorldDescription::options; none given: the default skeleton).

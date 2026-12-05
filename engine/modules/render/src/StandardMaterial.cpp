@@ -34,6 +34,7 @@ Material3d StandardMaterialOf(const StandardMaterial& material) {
     p.flags[0] = std::holds_alternative<std::monostate>(material.normalMapTexture) ? 0.0F : 1.0F;
     p.flags[1] = material.flipNormalMapY ? 1.0F : 0.0F;
     p.flags[2] = material.cull == CullMode::None ? 1.0F : 0.0F;
+    p.flags[3] = material.fogEnabled ? 1.0F : 0.0F;
     std::vector<std::uint8_t> parameters(sizeof(p));
     std::memcpy(parameters.data(), &p, sizeof(p));
     out.parameters = std::move(parameters);

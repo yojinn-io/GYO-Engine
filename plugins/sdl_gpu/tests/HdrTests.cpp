@@ -30,6 +30,8 @@
 #include "GPUDevice.hpp"
 #include "TestShaders.hpp"
 #include "TonemappingReference.hpp"
+#include "ColorGradingReference.hpp"
+#include "engine/render/Lights.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
@@ -60,10 +62,10 @@ struct Picture {
         const std::size_t i = (static_cast<std::size_t>(y) * image.size.width + x) * 4;
         return R::Color8{image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
     }
-    // Every pixel of [x0, x1) x [y0, y1) within one byte of colour in each channel.
+    // Every pixel of [x0, x1) x [y0, y1) within within bytes (one by default) of colour in each channel.
     [[nodiscard]] bool Near(const std::uint32_t x0, const std::uint32_t y0, const std::uint32_t x1, const std::uint32_t y1,
-                            const R::Color8 colour) const {
-        const auto off = [](const std::uint8_t a, const std::uint8_t b) { return std::abs(static_cast<int>(a) - static_cast<int>(b)) > 1; };
+                            const R::Color8 colour, const int within = 1) const {
+        const auto off = [within](const std::uint8_t a, const std::uint8_t b) { return std::abs(static_cast<int>(a) - static_cast<int>(b)) > within; };
         for (std::uint32_t y = y0; y < y1; ++y) {
             for (std::uint32_t x = x0; x < x1; ++x) {
                 const R::Color8 c = At(x, y);
@@ -171,7 +173,7 @@ TEST_CASE("sdl_gpu hdr: light past 1 on a Rgba16Float picture comes out of each 
         for (const std::array<float, 4>& light : kLight) {
             R::RenderCommands commands;
             commands.passes.push_back(Light(picture, light));
-            commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, curve.method, R::BlendMode::Opaque));
+            commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, curve.method, R::ViewColorGrading{}, R::BlendMode::Opaque));
             const Picture p = c.Frame(commands);
             const R::Color8 expected = GYO::Test::Tonemapping::TonemapToBytes(curve.method, {light[0], light[1], light[2]}, light[3]);
             CHECK_MESSAGE(p.tally.skippedDraws == 0, std::string(curve.tag) << " drawn: " << p.tally.lastRefusal);
@@ -190,7 +192,7 @@ TEST_CASE("sdl_gpu hdr: the tonemapping pass reads the picture at its own pixels
     commands.passes.push_back(std::move(into));
     commands.passes.push_back(On(std::nullopt, R::Color8{0, 255, 0, 255}));
     // Over the right half: pixel x shows the picture's x (stretched over the viewport, x 6 would show the picture's 5).
-    commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, R::PixelRect{4, 0, 4, 8}, Method::None, R::BlendMode::Opaque));
+    commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, R::PixelRect{4, 0, 4, 8}, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
     const Picture p = c.Frame(commands);
     CHECK_MESSAGE(p.Near(0, 0, 4, 8, R::Color8{0, 255, 0, 255}), "[gh-viewport-only] outside its viewport the target is as it was");
     CHECK_MESSAGE((p.Near(4, 0, 6, 8, R::Color8{255, 0, 0, 255}) && p.Near(6, 0, 8, 8, R::Color8{0, 0, 255, 255})),
@@ -213,7 +215,7 @@ TEST_CASE("sdl_gpu hdr: the unlit 3D pass and a clear on a picture, through no c
     R::RenderCommands hdr;
     hdr.passes.push_back(On(picture, kClear));
     hdr.passes.push_back(Scene(picture, kColour));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
     const Picture through = c.Frame(hdr);
     CHECK_MESSAGE(through.tally.skippedDraws == 0, "[gh-unlit-drawn] " << through.tally.lastRefusal);
     CHECK_MESSAGE(through.Near(0, 0, 4, 8, kColour), "[gh-unlit-linear] the unlit colour stands on the picture for its light");
@@ -230,7 +232,7 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
     R::Pass2D into = On(picture, R::Color8{0, 0, 0, 255});
     Quad2D(into, Rect{0, 0, 8, 8}, kColour);
     flat.passes.push_back(std::move(into));
-    flat.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+    flat.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
     const Picture p = c.Frame(flat);
     CHECK_MESSAGE(p.Near(0, 0, 8, 8, kColour), "[gh-2d-linear] a 2D pass's colour stands on the picture for its light");
     // The same bytes in an sRGB texture (sampled as linear light) and in a bytes texture, each times white in a 2D pass
@@ -245,7 +247,7 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
         R::RenderCommands solid;
         solid.passes.push_back(On(picture, R::Color8{0, 0, 0, 255}));
         solid.passes.push_back(Scene(picture, R::Color8{255, 255, 255, 255}, texture));
-        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
         const Picture q = c.Frame(solid);
         CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
         CHECK_MESSAGE(q.Near(0, 0, 4, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
@@ -256,7 +258,7 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
         R::Pass2D sampled = On(picture, R::Color8{0, 0, 0, 255});
         Quad2D(sampled, Rect{0, 0, 8, 8}, R::Color8{255, 255, 255, 255}, texture);
         solid.passes.push_back(std::move(sampled));
-        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
         const Picture q = c.Frame(solid);
         CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
         CHECK_MESSAGE(q.Near(0, 0, 8, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
@@ -274,7 +276,8 @@ R::ExtractedCamera ComposedCamera(const std::int32_t order, const GYO::Engine::C
     camera.computed.valid = true;
     camera.computed.viewport = viewport;
     camera.clear = clear;
-    camera.hdr = hdr;
+    if (hdr) camera.picture = R::CameraPicture{*hdr, std::nullopt, std::nullopt};
+    camera.hdr = hdr.has_value();
     camera.is3d = is3d;
     camera.is2d = !is3d;
     camera.tonemapping = Method::None;
@@ -336,6 +339,67 @@ TEST_CASE("sdl_gpu hdr: composed, a Hdr camera keeps what other cameras drew whe
         const Picture p = c.Frame(commands);
         CHECK_MESSAGE((p.Near(0, 0, 4, 8, kRed) && p.Near(4, 0, 8, 8, kGreen)),
                       "[gh-blend-over] a Hdr camera without a colour draws over the background, which stays where it draws nothing");
+    }
+}
+
+
+TEST_CASE("sdl_gpu hdr: the tonemapping pass grades as Bevy's ColorGrading before and after the curve, the CPU's bytes within two") {
+    namespace CG = GYO::Test::ColorGrading;
+    struct GradingCase {
+        const char* tag;
+        Method method;
+        std::array<float, 4> light;
+        R::ColorGrading grading;
+    };
+    std::vector<GradingCase> cases;
+    {
+        R::ColorGrading g{};
+        g.global.exposure = 1.0F;
+        cases.push_back({"[gg-exposure] the exposure before Reinhard", Method::Reinhard, {0.6F, 0.3F, 0.1F, 1.0F}, g});
+    }
+    {
+        R::ColorGrading g{};
+        g.global.temperature = 0.1F;
+        g.global.tint = -0.05F;
+        cases.push_back({"[gg-white-balance] the white balance's matrix, Linear", Method::Linear, {0.5F, 0.4F, 0.3F, 1.0F}, g});
+    }
+    {
+        R::ColorGrading g{};
+        g.midtones.gamma = 2.0F;
+        g.shadows.gain = 1.5F;
+        g.highlights.lift = 0.1F;
+        cases.push_back({"[gg-sections-mid] a midtone takes the midtones' gamma", Method::Linear, {0.45F, 0.4F, 0.5F, 1.0F}, g});
+        cases.push_back({"[gg-sections-shadow] a shadow the shadows' gain", Method::Linear, {0.05F, 0.04F, 0.06F, 1.0F}, g});
+        cases.push_back({"[gg-sections-margin] in the margin, the sections' values blended", Method::Linear, {0.2F, 0.2F, 0.2F, 1.0F}, g});
+        g.global.midtonesRange = {0.0F, 0.1F};
+        cases.push_back({"[gg-sections-range] the midtones' range moved down: the same level a highlight", Method::Linear, {0.45F, 0.4F, 0.5F, 1.0F}, g});
+    }
+    {
+        R::ColorGrading g{};
+        g.global.hue = 1.0F;
+        cases.push_back({"[gg-hue] the hue turned", Method::Linear, {0.6F, 0.2F, 0.1F, 1.0F}, g});
+    }
+    {
+        R::ColorGrading g{};
+        g.global.postSaturation = 0.3F;
+        cases.push_back({"[gg-post-saturation] the saturation after AcesFitted", Method::AcesFitted, {2.0F, 0.5F, 0.1F, 1.0F}, g});
+    }
+    {
+        R::ColorGrading g{};
+        g.global.exposure = 2.0F;
+        g.global.postSaturation = 0.0F;
+        cases.push_back({"[gg-none] None grades nothing", Method::None, {0.6F, 0.3F, 0.1F, 1.0F}, g});
+    }
+    HdrCase c;
+    const R::TextureId picture = c.HdrPicture();
+    for (const GradingCase& g : cases) {
+        R::RenderCommands commands;
+        commands.passes.push_back(Light(picture, g.light));
+        commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, g.method, R::ViewColorGradingOf(g.grading), R::BlendMode::Opaque));
+        const Picture p = c.Frame(commands);
+        REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+        const R::Color8 expected = CG::GradeToBytes(g.method, {g.light[0], g.light[1], g.light[2]}, g.grading);
+        CHECK_MESSAGE(p.Near(0, 0, 8, 8, expected, 2), std::string(g.tag));
     }
 }
 
