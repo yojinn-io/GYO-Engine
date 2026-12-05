@@ -9,7 +9,7 @@ add_executable(gyo_net_tests TestMain.cpp HeaderTests.cpp ConnectionTests.cpp Tr
     BandwidthTests.cpp RelationshipReplicationTests.cpp ClientMessageTests.cpp)
 # GYO::StateMachine: the "statesync:" cases join the state machine and the net Module as a product does (neither
 # Module depends on the other).
-target_link_libraries(gyo_net_tests PRIVATE GYO::Net GYO::StateMachine doctest::doctest)
+target_link_libraries(gyo_net_tests PRIVATE GYO::Net GYO::StateMachine gyo_test_support doctest::doctest)
 if(MSVC)
     # /bigobj: RelationshipReplicationTests.cpp exceeds MSVC's default section limit (C1128).
     target_compile_options(gyo_net_tests PRIVATE /W4 /permissive- /bigobj)

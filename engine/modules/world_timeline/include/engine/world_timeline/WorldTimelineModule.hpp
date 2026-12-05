@@ -5,8 +5,8 @@
 // It registers TimelinePlayer, TimelineBindings, TimelineStatus (TimelinePlayer
 // brings it), the Messages TimelineMarker, TimelineFinished and
 // TimelineSegment and the Resource TimelineKinds, declares the public set
-// kTimelineSet (TimelineOptions::schedule / stage, Main / PostUpdate, before
-// transform's kPropagateSet and camera's kUpdateSet, as Bevy's
+// TimelineSet (TimelineOptions::schedule / stage, Main / PostUpdate, before
+// transform's PropagateSet and camera's UpdateSet, as Bevy's
 // advance_animations and animate_targets run before TransformSystems::Propagate,
 // bevy_animation lib.rs:1316-1335) and mounts in it:
 //
@@ -48,6 +48,7 @@
 #include <variant>
 #include <vector>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -65,9 +66,13 @@ struct TimelineOptions final {
 };
 
 // The public set (Bevy's Animation system set), in TimelineOptions::schedule.
-inline constexpr std::string_view kTimelineSet = "TimelineSystems";
+struct TimelineSet final : Kernel::SetLabel {
+    static constexpr std::string_view kName = "TimelineSystems";
+};
 // The System every kind's System runs after.
-inline constexpr std::string_view kAdvanceSystem = "AdvanceTimelines";
+struct AdvanceTimelinesSystem final {
+    static constexpr std::string_view kName = "AdvanceTimelines";
+};
 
 // The kinds whose tracks someone reads in this World: name and the shape of
 // those tracks. A kind's System (RegisterTimelineKind), a System that samples
@@ -75,6 +80,7 @@ inline constexpr std::string_view kAdvanceSystem = "AdvanceTimelines";
 // all register theirs (RegisterTrackReader); a track of a kind nobody
 // registered, or of another shape than registered, is an issue.
 struct TimelineKinds final {
+    static constexpr bool kInSummary = false;
     std::vector<std::pair<std::string, Timeline::TrackShape>> kinds;
 
     [[nodiscard]] const Timeline::TrackShape* Find(const std::string_view name) const {
@@ -84,7 +90,6 @@ struct TimelineKinds final {
         return nullptr;
     }
 };
-inline void HashValue(Kernel::Hasher&, const TimelineKinds&) {}
 
 // A kind: what curves of one kind name write (Bevy's BlendableProperty,
 // bevy_animation animation_curves.rs:190-203, whose fields are written by the
@@ -151,7 +156,7 @@ void WriteTracks(Kernel::Query<Kernel::Read<TimelinePlayer>, Kernel::Write<Timel
 namespace Detail {
 
 // The mount of a System that writes tracks: named "Timeline:" + name, in
-// kTimelineSet after kAdvanceSystem, in TimelineOptions' schedule and stage.
+// TimelineSet after AdvanceTimelinesSystem, in TimelineOptions' schedule and stage.
 [[nodiscard]] Kernel::SystemOptions WriterOptions(const Orchestration::WorldSetup& setup, std::string_view name);
 
 // Adds the kind to TimelineKinds when the World is prepared.
@@ -188,7 +193,7 @@ void RegisterTrackReader(Orchestration::WorldSetup& setup, const std::string_vie
 
 // Adds a System that writes the tracks of the kind name whose body is a Body
 // (it calls WriteTracks<Body> with that name) to the World being built:
-// mounted in kTimelineSet after AdvanceTimelines, in TimelineOptions' schedule
+// mounted in TimelineSet after AdvanceTimelines, in TimelineOptions' schedule
 // and stage, named "Timeline:" + name, and registered as the kind's reader.
 // What a kind's System takes (RegisterTimelineKind), and a System of the
 // author's that samples segments itself (timeline_model's "model.node").

@@ -130,9 +130,9 @@ Scripted& Current() {
 
 // The OnAdd and OnRemove of TestItemIn and ChildOf in one World.
 struct HookLog {
+    static constexpr bool kInSummary = false;
     std::uint64_t itemAdded = 0, itemRemoved = 0, childAdded = 0, childRemoved = 0;
 };
-void HashValue(K::Hasher&, const HookLog&) {}
 K::SystemResult ItemAdded(K::HookCtx, K::ResMut<HookLog> log) {
     ++log->itemAdded;
     return {};

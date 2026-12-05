@@ -178,7 +178,7 @@ K::SystemResult NoteWeather(K::Res<SM::StateMachine<Weather>>) {
 }
 
 inline K::SystemOptions At(std::string name, std::string schedule, std::string stage,
-                           std::vector<K::ConditionRef> conditions = {}, std::vector<std::string> sets = {}) {
+                           std::vector<K::ConditionRef> conditions = {}, std::vector<K::SetTarget> sets = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;

@@ -88,9 +88,7 @@ bool Matches(const Picture& p, const std::uint32_t x0, const std::uint32_t x1, W
 R::ExtractedMaterial Ground() {
     const R::Material3d made = R::StandardMaterialOf(R::StandardMaterial{});
     R::ExtractedMaterial out;
-    const auto& names = std::get<R::MaterialShader>(made.shader);
-    out.encoded = TestShaderNames().Named(names.encoded);
-    out.linear = TestShaderNames().Named(names.linear);
+    out.shaders = *R::ShaderIdsOf(made.shader, nullptr, TestShaderNames());
     out.parameters = std::get<std::vector<std::uint8_t>>(made.parameters);
     out.textures.assign(made.textures.size(), R::TextureId{});
     return out;

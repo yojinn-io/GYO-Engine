@@ -53,7 +53,9 @@ T::Transform TargetPose(const TargetShape& shape) {
 
 namespace {
 
-constexpr const char* kDamageTargets = "DamageTargets";
+struct DamageTargetsSystem final {
+    static constexpr std::string_view kName = "DamageTargets";
+};
 
 N::Codec<TargetState> TargetStateCodec() {
     return {[](N::NetWriter& w, const TargetState& v) {
@@ -159,8 +161,8 @@ SceneKind TargetsKind() {
         r.Component<TargetShape>({.name = "TargetShape"});
         A::AuthorityEntry(setup).Component<TargetState>("TargetState");
         if (Networked(setup)) N::NetEntry(setup).Replicate<TargetState>("TargetState", TargetStateCodec());
-        r.AddSystem<&DamageTargets>(FixedSystem(kDamageTargets, std::string(O::DefaultSchedules::postUpdate), {kJudgeShots}, Networked(setup)));
-        r.AddSystem<&ResetTargets>(FixedSystem("ResetTargets", std::string(O::DefaultSchedules::postUpdate), {kDamageTargets}, Networked(setup)));
+        r.AddSystem<&DamageTargets>(FixedSystem(std::string(DamageTargetsSystem::kName), std::string(O::DefaultSchedules::postUpdate), {JudgeShotsSystem{}}, Networked(setup)));
+        r.AddSystem<&ResetTargets>(FixedSystem("ResetTargets", std::string(O::DefaultSchedules::postUpdate), {DamageTargetsSystem{}}, Networked(setup)));
     };
     kind.readScene = &ReadTarget;
     return kind;

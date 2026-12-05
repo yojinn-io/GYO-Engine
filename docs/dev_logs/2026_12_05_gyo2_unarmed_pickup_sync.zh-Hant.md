@@ -23,7 +23,7 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 - `present::SyncFrames(sound, framesPerSecond)`：對齊點前的 frame 數（取最近的 frame；超過 `uint32` 取最大值，混音器把「偏移超過 clip」當成不出聲）。
 - Client：`SendSound` 多一個 `clipOffset`；開槍聲送 `SyncFrames(shot, AU::kSampleRate)`，在開槍那一刻起播、前段跳過。換彈聲不變（提前 `syncSeconds` 起播）。
 - 出貨的 Nailer、AK 的 `shoot` 拿掉 `"sync_seconds": 0.0`；`magazine_in` 的 0.33 不動。
-- 測試的 `Setup` 多一個參數 `editPresentation`（載入後、交給 Client 前改呈現內容），給端到端的對齊點測試用。
+- 端到端的對齊點測試用測試的 `setupPresentation`（載入後、交給 Client 前改呈現內容）。本分支原本給 `Setup` 加了同樣作用的參數 `editPresentation`；merge gyo2（#435 帶來 `setupPresentation`）時拿掉，改用 gyo2 的。
 
 ## 測試
 
@@ -57,3 +57,14 @@ Linux 容器（`docker --context gyo-linux`，`gyo-unarmed-punch`，`ci-linux` �
 
 1. A/B（宣告第 9.5 節）沒有重跑：宣告修訂 20 第 4 點寫了理由（腳本不撿槍、不讀事件聲音）；這是讀程式的判斷。
 2. `[pvp-shot-sound-sync]` 用 `SoundHandle` 的公開編碼（`Mixer.hpp`：送出者的序號加一放在最高 7 bit、下面是序列）逐一查播放頭，因為 Client 不保留送出的 handle。編碼改了這個測試要跟著改。
+
+## merge gyo2（`5c79da6cc`，主會話轉使用者的話「叫各卡 merge gyo2 解衝突」）
+
+衝突四個檔，都是機械性的（兩邊都留、名字對齊），沒有設計判斷：
+
+- `ClientWorld.cpp` 開槍聲：gyo2（#435）改成先查 shot cue（`cueOf`，沒寫就不出聲、音量讀 cue 的），本分支加了 `clipOffset`。兩邊都留：用 gyo2 的寫法，`send` 多帶 `SyncFrames(shot, AU::kSampleRate)`；註解兩句都留。
+- `SoundCues.cpp`：gyo2 加的 `LeftOut` 和本分支加的 `SyncFrames` 在同一個位置，兩個函式都留。
+- `ClientTests.cpp`：gyo2 加了全域的 `setupPresentation`（作用和本分支的 `Setup` 參數 `editPresentation` 相同）。拿掉本分支的參數，`[pvp-shot-sound-sync]` 改用 `setupPresentation`（設定後建 `Setup`，再清掉，和 gyo2 的用法相同）。
+- `mutations.json`：兩邊都在結尾加了突變，兩邊都留（807 個、id 不重複、每個 find 都找得到）。
+
+merge 後本機的建置、測試、突變**沒有跑**：Linux 主機連不上（`docker --context gyo-linux` 的 ssh：`connect to host 192.168.3.20 port 22: Host is down`）。用三平台 L1 驗證；本機的 cpu／network 測試與 14 個突變等主機恢復後補跑。

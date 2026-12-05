@@ -15,7 +15,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 ```
 
 - 登記檔一列：`library_only=no`、`default=yes`、`depends=transform`。不依賴 `window`、`input`、render。
-- 標頭：`Camera.hpp`（元件、投影、`ComputedCamera`、`CameraTargetSizes`、`Compute`、三個換算函式、雜湊）、`CameraModule.hpp`（登記單位、`CameraOptions`、公開的 set 名 `kUpdateSet`）。
+- 標頭：`Camera.hpp`（元件、投影、`ComputedCamera`、`CameraTargetSizes`、`Compute`、三個換算函式、雜湊）、`CameraModule.hpp`（登記單位、`CameraOptions`、公開的 set 名 `UpdateSet`）。
 
 ## 2. 用法與後果
 

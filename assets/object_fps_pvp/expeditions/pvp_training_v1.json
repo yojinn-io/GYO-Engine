@@ -1,7 +1,7 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "pvp_training_v1",
   "name": "pvp_training_v1",
-  "legs": [ { "arena": "pvp_training_v1" } ],
+  "legs": [ { "arena": "pvp_training_v1", "stage": "training" } ],
   "after_last": "leave"
 }

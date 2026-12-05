@@ -67,9 +67,9 @@ K::SystemResult WatchDocument(K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootSt
 // The scale factor the window's logical size was last given at (the program opens it at the settings' size as if the
 // scale were 1). Carried from screen to screen: the window is one.
 struct WindowFit final {
+    static constexpr bool kInSummary = false;
     float scale = 1.0F;
 };
-void HashValue(K::Hasher&, const WindowFit&) {}
 
 // The settings' resolution is in physical pixels: once the window says its scale factor (and whenever it changes: a
 // screen of another scale), it is asked for the logical size that shows them.
@@ -90,17 +90,17 @@ constexpr K::EntityId kSettingsRoot = 3'000'032;
 
 // The menu's document (held for the screen, so a page's root finds it loaded) and the menu's first status line.
 struct MenuDocument final {
+    static constexpr bool kInSummary = false;
     A::Handle<Ui::UiAsset> document;
     std::string status;
 };
-void HashValue(K::Hasher&, const MenuDocument&) {}
 
 // The settings page's own state: what the player is choosing (applied with 適用), and the file.
 struct SettingsEdit final {
+    static constexpr bool kInSummary = false;
     ClientSettings edited;
     std::string path;
 };
-void HashValue(K::Hasher&, const SettingsEdit&) {}
 
 void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     const bool borderless = settings.window == W::WindowMode::BorderlessFullscreen;
@@ -222,11 +222,11 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
 // faded), the next screen. Input is not read here, so a key pressed under the logo reaches no menu.
 
 struct SplashState final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<ClientContent> content;
     PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
     ScreenChange next;
 };
-void HashValue(K::Hasher&, const SplashState&) {}
 
 // While generating: holds generation until the content is in; content that did not load closes the window.
 K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGeneration> generation, K::ResMut<FrameNotes> notes,
@@ -325,17 +325,12 @@ ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string
         }
     }
     if (change.screen != Screen::MultiGame || change.entry) return change;
-    auto save = ReadSave(SavePath(dataDirectory));
-    if (!save) {
-        std::string status = "対戦に入れません: " + SaveText(save.error());
-        if (from == Screen::Room && change.room != 0) return ScreenChange{.screen = Screen::Room, .status = std::move(status), .room = change.room};
-        if (from == Screen::Room || from == Screen::Lobby) return ScreenChange{.screen = Screen::Lobby, .status = std::move(status)};
-        return ScreenChange{.screen = Screen::Menu, .status = std::move(status)};
-    }
+    // A new entry: its request now; what it carries is read from the save at the first hand-in (HandIn), and only on a
+    // stage that takes the carried items.
     std::random_device device;
     std::uint64_t request = 0;
     while (request == 0) request = std::uint64_t{device()} << 32 | device();
-    change.entry = EntryCarried{request, std::move(save->carried), false};
+    change.entry = EntryCarried{request, {}, false};
     return change;
 }
 
@@ -368,7 +363,7 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     return product.ReplaceWorld("Frame", {});
 }
 
-K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after, std::vector<K::ConditionRef> conditions) {
+K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after, std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;

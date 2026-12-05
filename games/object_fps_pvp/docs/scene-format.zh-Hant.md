@@ -30,7 +30,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `id` | scene 的名字，1～64 bytes | 缺、空、超過 64 |
 | `objects` | 物件的陣列，照檔內順序放進 World | 不是陣列 |
 | `objects[].id` | 物件的**穩定身分**：正整數 1～99 999，scene 內唯一 | 0、超過範圍、和另一個物件相同 |
-| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
+| `objects[].set` | 物件的種類（scene 的種類 `SceneKind` 的名字：`doors`、`targets`、`pickups`、`merchants`、`stash`、`deploy`）。欄位名沿用 `set`，意思是「物件的種類」（map-is-map 宣告 3.2：改名要重寫出貨 scene 與測試，卡片判不改） | 遊戲沒有這一種 |
 | `objects[].data` | 那一種物件自己的資料（物件），由種類的 `readScene` 解析 | 不是物件、或種類的 reader 說的 |
 
 - 錯誤訊息寫出是第幾個物件、它的 `id`、哪一欄：例 `object 2 (id 7): kind 'doors': width is not positive`。
@@ -44,6 +44,7 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
   - 門（`doors`）從 1 起。
   - 靶子（`targets`，頭頂 UI 卡 #372）從 101 起。
   - 擺放點（`pickups`，I2 宣告 `inventory-i2-declaration.zh-Hant.md` 第 4.1 節）從 201 起。
+  - 安全屋的商人（`merchants`）從 301 起、倉庫箱（`stash`）從 401 起、出發口（`deploy`）從 501 起（安全屋第一期宣告 S1-J4）。
   - 之後由工具負責分配。
 
 ## 4. 比對（兩端是否讀同一份）
@@ -61,7 +62,25 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 
 - version 1：本頁。
 - 改格式（加必填欄位、改意思）時版本加一，舊版本讀取失敗（Client 與 Match 從同一個 commit 建，沒有舊檔要讀）。
-- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`）。
+- 各種類 `data` 的欄位由那一種定，寫在那一種的說明（門：宣告 5.1「門的 `data`」；靶子 `targets`：頭頂 UI 宣告 3.5，欄位名照 11.2 第 1 列的 `reset_seconds`；商人、倉庫箱、出發口：下面第 6.1 節）。
+
+### 6.1 商人、倉庫箱、出發口的 `data`
+
+[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 3 節 S1-J4。三種同一個形：一個立在地上的盒子，視線碰得到（`Interactable`、碰撞體）。
+
+| 欄位 | 種類 | 意思 | 讀不進的情形 |
+|---|---|---|---|
+| `at` | 三種 | 盒子底面中心 `[x, y, z]`（公尺） | 缺、不是三個有限數 |
+| `yaw` | 三種 | 繞 +Y 轉的角度（和 `PlayerBody` 的 yaw 同義） | 缺、不是有限數 |
+| `size` | 三種 | 寬、高、深 `[x, y, z]`（公尺） | 缺、有一個不是正數 |
+| `color` | 三種 | 畫面的顏色 `[r, g, b]`，各 0～1；**不進** `sceneDigest`（只是畫面，和門的顏色一樣） | 缺、有一個不在 0～1 |
+| `reach` | 三種，可省略 | 從眼睛起算能用到它的距離（公尺）；省略＝規則的 `interaction.reach` | 不是正數 |
+| `merchant` | 只有 `merchants` | 哪一位商人（商人資料的 id，1～64 bytes）；scene 不檢查它存不存在，由 Client 的商人頁讀 | 缺、空、超過 64 bytes |
+
+- 每一種只收自己的欄位，多的欄位讀取失敗（例 `a stash chest takes no 'merchant'`）。
+- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、有寫時的 `reach`。
+- 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。
+
 
 ## 7. 工具
 

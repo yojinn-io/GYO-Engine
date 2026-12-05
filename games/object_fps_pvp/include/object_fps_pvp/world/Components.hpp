@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::character {
@@ -83,8 +84,11 @@ struct PlayerCombat final {
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
 // not replicated: put at both ends from the scene.
-struct Shootable final {};
-void HashValue(K::Hasher&, const Shootable&);
+struct Shootable final {
+    // In the World summary by being there: it has no field, so its hash writes nothing and the summary has which
+    // entities hold it.
+    friend void HashValue(K::Hasher&, const Shootable&) {}
+};
 
 // The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
 // core dealt the damage); kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
@@ -121,6 +125,7 @@ struct PickupRecord final {
 // from (port inventory PV2). Not decision data and not replicated (port declaration PV6): only the Match keeps it,
 // stepped by AnimatePlayers; a Client keeps its own for the picture.
 struct PlayerMotion final {
+    static constexpr bool kInSummary = false;
     sim::Locomotion locomotion;
 };
 
@@ -170,6 +175,8 @@ inline constexpr std::uint8_t kSelectDefaultWeapon = 255;
 // One step of a player's input. present 0: no input this step (a player the Client does not control, or before
 // the first input reached the Match): the player neither moves nor turns.
 struct PlayerInput final {
+    // The net input's name (NetEntry::Input<PlayerInput>): its entry System is ApplyInput:PlayerInput.
+    static constexpr std::string_view kName = "PlayerInput";
     float forward = 0.0F;
     float right = 0.0F;
     float yaw = 0.0F;
@@ -204,7 +211,6 @@ void HashValue(K::Hasher& h, const HitRecord& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
 void HashValue(K::Hasher& h, const PlayerName& v);
-void HashValue(K::Hasher& h, const PlayerMotion& v);
 void HashValue(K::Hasher& h, const PlayerInput& v);
 
 // ---- Items (inventory-i1 declaration 3.3; integration declaration S3, S4, S6)
@@ -292,6 +298,7 @@ void HashValue(K::Hasher& h, const OnGround& v);
 // its character's body, the same at the Match and every Client (MatchInfo tells the Client which team rule and arena). The
 // simulation reads the body here; the character carries the pose and the hit shapes.
 struct GameRules final {
+    static constexpr bool kInSummary = false;
     sim::ArenaContent arena;
     // The composed rule tables (GameContent::RulesOf): a new rule kind is RuleTables', not a member here.
     RuleTables tables;
@@ -320,7 +327,6 @@ struct GameRules final {
 
 // The weapon and item tables of the rules (ItemTables.hpp).
 [[nodiscard]] inline ItemTables TablesOf(const GameRules& rules) { return ItemTables{rules.weapons, rules.items}; }
-void HashValue(K::Hasher&, const GameRules&);
 
 // Before the start the players wait where they stand and see only themselves; then the match is played (game-flow
 // declaration 3.5).
@@ -331,9 +337,12 @@ enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 // (11.7), its arena's own values and its scene (interact-door declaration 5.4), whether the match has started, and which
 // match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3).
 struct MatchInfo final {
+    static constexpr bool kInSummary = false;
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
     std::string teamRulesId;
+    // The stage the Match plays (its leg's: InstalledRules::stages).
+    std::string stageId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
@@ -345,13 +354,12 @@ struct MatchInfo final {
     std::uint64_t matchId = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
-void HashValue(K::Hasher&, const MatchInfo&);
 
 // A Client's own user id (the one it connected with): the player whose Owner has it is the one it controls.
 struct LocalUser final {
+    static constexpr bool kInSummary = false;
     std::uint64_t userId = 0;
 };
-void HashValue(K::Hasher&, const LocalUser&);
 
 // The entity of the arena's walls (Collider + Transform), put at both ends with this id, outside every allotter
 // range (WorldOptions::serverIds and clientIds), before the first step.

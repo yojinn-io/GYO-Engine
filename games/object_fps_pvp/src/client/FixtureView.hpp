@@ -1,0 +1,45 @@
+#pragma once
+
+// What the Client shows of a safehouse's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture
+// carries them (FixtureSnapshot); the Frame World puts each on the entity of the same id as a box of its colour where
+// the scene stands it, and PromptDeploy says what E would do when the focus is a deploy gate (how many of the players
+// there have set off). What E does at a merchant or a stash chest is their pages' (S3, S4).
+
+#include "client/ClientExchange.hpp"
+
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+
+#include <string_view>
+#include <vector>
+
+namespace object_fps_pvp::client {
+
+// Frame World: a fixture as shown (what its picture says of it).
+struct ShownFixture final {
+    // Not in the World summary: the Frame World's copy of the picture, not simulation state.
+    static constexpr bool kInSummary = false;
+
+    FixtureSnapshot fixture;
+};
+
+// Of the Sim (or Solo) World, for its picture: every merchant, stash chest and deploy gate, by ascending id; a gate's
+// count only while the Match sends it (a World with net is told what it is not sending: net's NotReceiving).
+[[nodiscard]] std::vector<FixtureSnapshot> FixturesOf(K::World& world);
+
+// Frame World, the exchange in: each fixture of the picture on the entity of its id; one no longer in it goes.
+void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot);
+
+// Frame World: the types (in every screen, with the other Frame types) and the prompt's System (the game screen).
+void RegisterFixtureViewTypes(O::WorldSetup& setup);
+void BuildFixtureView(O::WorldSetup& setup);
+
+// PromptDeploy as an order target (ShowHud runs after it).
+struct PromptDeploySystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptDeploy";
+};
+
+// What the prompt says at a deploy gate: E sets off, and how many of the players there have.
+[[nodiscard]] std::string DeployPrompt(const world::DeployState& state);
+
+} // namespace object_fps_pvp::client

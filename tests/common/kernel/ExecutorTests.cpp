@@ -407,7 +407,7 @@ TEST_CASE("J-26: the Serial call sequence is the Plan's System steps without tho
         Data(r);
         r.AddSystem<&LogThird>(B("Third", "C"));
         r.AddSystem<&LogSecond>(B("Second", "B"));
-        SystemOptions skipped = B("Skipped", "B", {}, {"Second"});
+        SystemOptions skipped = B("Skipped", "B", {}, {OrderName<"Second">{}});
         skipped.mounts[0].conditions.push_back(Condition<&Never>("Never"));
         r.AddSystem<&LogSkipped>(std::move(skipped));
         r.AddSystem<&LogFirst>(B("First", "A"));
@@ -455,9 +455,9 @@ TEST_CASE("J-29: a run condition sees the step before it, is evaluated every run
         r.AddSystem<&Guarded>(std::move(guarded));
         r.Set({.name = "Counted", .schedule = "Tick"}, {Condition<&CountedCondition>("CountedCondition")});
         SystemOptions one = B("MemberOne", "C");
-        one.mounts[0].sets = {"Counted"};
+        one.mounts[0].sets = {SetName<"Counted">{}};
         SystemOptions two = B("MemberTwo", "C");
-        two.mounts[0].sets = {"Counted"};
+        two.mounts[0].sets = {SetName<"Counted">{}};
         r.AddSystem<&MemberOne>(std::move(one));
         r.AddSystem<&MemberTwo>(std::move(two));
     });
@@ -512,7 +512,7 @@ std::vector<ChangeStamp> StampsOfTwoRuns() {
         skipped.mounts[0].conditions.push_back(Condition<&NeverRuns>("NeverRuns"));
         r.AddSystem<&SkippedWriter>(std::move(skipped));
         r.AddSystem<&WriteTagOne>(B("WriteTagOne", "B"));
-        r.AddSystem<&ReadTagTwo>(B("ReadTagTwo", "B", {}, {"WriteTagOne"}));
+        r.AddSystem<&ReadTagTwo>(B("ReadTagTwo", "B", {}, {OrderName<"WriteTagOne">{}}));
     });
     World& world = rig->world();
     world.SetResource(Flag{0});
@@ -1302,13 +1302,13 @@ SystemResult P4(Query<Read<Ca>, Read<Cc>> q) {
 }
 
 using Registration = void (*)(Registrar&);
-std::vector<Mount> Sim(std::vector<std::string> before = {}, std::vector<std::string> after = {}) {
+std::vector<Mount> Sim(std::vector<OrderTarget> before = {}, std::vector<OrderTarget> after = {}) {
     return {At("Tick", "A", std::move(before), std::move(after))};
 }
 constexpr std::array<Registration, 5> kSystems{{
-    [](Registrar& r) { r.AddSystem<&P0>(Sys("P0", Sim({"P1", "P4"}))); },
-    [](Registrar& r) { r.AddSystem<&P1>(Sys("P1", Sim({"P2"}))); },
-    [](Registrar& r) { r.AddSystem<&P2>(Sys("P2", Sim({"P3", "P4"}))); },
+    [](Registrar& r) { r.AddSystem<&P0>(Sys("P0", Sim({OrderName<"P1">{}, OrderName<"P4">{}}))); },
+    [](Registrar& r) { r.AddSystem<&P1>(Sys("P1", Sim({OrderName<"P2">{}}))); },
+    [](Registrar& r) { r.AddSystem<&P2>(Sys("P2", Sim({OrderName<"P3">{}, OrderName<"P4">{}}))); },
     [](Registrar& r) { r.AddSystem<&P3>(Sys("P3", Sim())); },
     [](Registrar& r) { r.AddSystem<&P4>(Sys("P4", Sim())); },
 }};

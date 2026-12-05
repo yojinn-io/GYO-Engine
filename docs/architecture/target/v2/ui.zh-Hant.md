@@ -139,7 +139,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 | `UiText` | Resource | 第 4.4 節 |
 | `UiOptions` | `WorldDescription::options` | 各 System 的 schedule／stage、`defaultInputMapping`（預設 true） |
 
-System（都在公開的 set `kUiSet`）：
+System（都在公開的 set `UiSet`）：
 
 1. `MapUiInput`（`PreUpdate`，`after` `input` 的 set）：把 `KeyboardInput`、`TextCommitted`、`TextComposition` 依時刻合併（兩種 `Message` 的先後不保證，用事件的 `time` 排），加上 `ButtonInput<MouseButton>`、`CursorPosition`，寫成 `UiInput`。預設的鍵：Tab／Shift+Tab＝焦點後／前，↑↓＝焦點前／後，←→＝調整（slider），Enter／小鍵盤 Enter＝確定，Escape＝取消；編輯中：Backspace、Delete、←→、Home、End、Ctrl 或 ⌘＋A＝全選、Ctrl 或 ⌘＋V＝貼上 `window` 的剪貼簿（含 OS 的按鍵重複）。作者可以關掉它、自己寫 `UiInput`（AGENTS §1.10：預設方便、不綁作者）。
 2. `UpdateUi`（`PreUpdate`，`after` `MapUiInput`）：每個 `UiRoot`：文件讀好了就初始化 runtime、啟用畫布；用相機的視區跑 `Update`，動作寫成 `UiAction`。
@@ -237,10 +237,10 @@ blocker 0、should 5、nit 8。報告在主 checkout `build/evidence/gyo2-sdl-u/
 1. **產品的 Module 列**：客戶端的來源 World 帶 `world_ui`（它要的 `input`、`window`、`camera`、`world_asset` 與 `transform`、`window_camera` 都是 `default=yes`；明列 `units` 的產品要寫出來——漏了 `window_camera` 時相機一直拿不到目標大小，UI 安靜地不畫，`UiRootState::camera` 是空的），渲染 World 帶 `ui_render`（和 `render_world`、`camera_render` 一起；R2b 的形）。來源 World 也要有 `world_render`（`camera_render` 抽相機的清除設定）。
 2. **loader**：`AssetLoaderRegistry::Register<Ui::UiDocumentLoader>()`、`Register<Text::FontLoader>()`。catalog 裡 `pvp_lobby.json` 的型別寫 `"ui"`、字型 `object_fps_pvp.font.ui` 的型別寫 `"font"`；文件讀好、引用的字型也讀好之後才畫（字型由 `world_ui` 從素材加進 `UiText`）。
 3. **掛上去**：生一個實體，`UiRoot{document = AssetRequests::Load<Ui::UiAsset>(id), canvas = "lobby"}`、`UiBindings{address, room, status, hint}`。相機不必指定（目標 0 上 `(order, entity)` 最大的那台；3D 場景＋HUD 時可以用 `UiRoot::camera` 指 HUD 的相機）。大廳關掉＝拿掉實體或換掉 `canvas`。
-4. **動作**：在 `Update`（或 `after` `WorldUi::kUiSet`）讀 `MessageReader<Ui::UiAction>`，照 `action` 分派（`pvp.submit_address` 的 payload 是字串，`pvp.refresh` 等沒有 payload）；處理完改寫 `UiBindings`（例：送出後把新的位址寫回 `address`；binding 被改時，編輯中的文字會被丟棄，UI-4）。
+4. **動作**：在 `Update`（或 `after` `WorldUi::UiSet`）讀 `MessageReader<Ui::UiAction>`，照 `action` 分派（`pvp.submit_address` 的 payload 是字串，`pvp.refresh` 等沒有 payload）；處理完改寫 `UiBindings`（例：送出後把新的位址寫回 `address`；binding 被改時，編輯中的文字會被丟棄，UI-4）。
 5. **位址的字元過濾**（master 的 `Pvp/AddressText`）：放進 `UiRoot::filter`（`std::function<std::string(element, text)>`），只對確定的文字（打字、貼上、組字確定）作用。
 6. **輸入法**：`world_ui` 在文字框編輯時寫 `TextInputRequest`（開、候選窗的矩形，視窗的邏輯像素），編輯結束時寫一次關；`sdl_window` 下一幀套用。同一個 World 還有 ImGui 時，照 IN-4 由作者排先後（`world_ui` 只在自己的意思改變時寫）。
-7. **鍵的對應**：預設的 `MapUiInput` 就是大廳要的（Tab／Shift+Tab、Enter、Escape、編輯鍵、Ctrl 或 ⌘＋A／V）。要換手把或別的鍵：`UiOptions::defaultInputMapping = false`，自己寫 `Ui::UiInput` 這個 Resource——每幀整個覆寫，在 `PreUpdate`、`before` `WorldUi::kUiSet`；指標是視窗的邏輯像素。
+7. **鍵的對應**：預設的 `MapUiInput` 就是大廳要的（Tab／Shift+Tab、Enter、Escape、編輯鍵、Ctrl 或 ⌘＋A／V）。要換手把或別的鍵：`UiOptions::defaultInputMapping = false`，自己寫 `Ui::UiInput` 這個 Resource——每幀整個覆寫，在 `PreUpdate`、`before` `WorldUi::UiSet`；指標是視窗的邏輯像素。
 9. **圖片元素**：文件是素材時，圖片已由 loader 宣告成引用；`world_ui` 再以 id 經 `AssetRequests` 要一次 Handle（`ui_render` 用 Handle 找貼圖，和 `sprite_render` 同一條路），作者持有的文件也一樣自動要。字型則不同：作者持有的文件要自己 `UiText::AddFont`（字型要進 `UiText`，不是 Handle）。
 8. **錯誤**：缺 binding、文件驗證不過等，寫在 `UiRootState::failure`（那一份文件不畫，World 照跑）；要顯示或記 log 由產品讀它。
 
