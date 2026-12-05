@@ -181,7 +181,7 @@ pure-code-reviewer，Fable 5.2／high，只給 git 範圍 `c695e4a38..c0afadc79`
 - 第一次建置失敗：`CHECK_MESSAGE(StartOf(...) == SoundStart{0.0, 0}, ...)` 的大括號裡的逗號被巨集當成參數分隔。加括號後建置通過。失敗那一次的 ctest 跑的是舊的執行檔，不算。
 - 建置通過；cpu 20/20、network 4/4 通過。
 - 突變 16/16 killed。
-- 三平台 L1：見 PR。
+- 三平台 L1：run 47520546941（`77132a7e8`）linux-x64、windows-x64、macos-arm64 都 success，CI gate success。
 
 ## 和宣告不同的地方
 
