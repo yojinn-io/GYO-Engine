@@ -167,7 +167,7 @@ std::string HitAt(WatchedRoots& roots, WatchedBindings& bindings, const std::opt
         if (!layout) return;
         const GYO::Engine::Math::Vec2 point{cursor->x * state.scaleFactor - state.viewportPosition.x,
                                             cursor->y * state.scaleFactor - state.viewportPosition.y};
-        const auto* element = GYO::Engine::Ui::HitTestUiLayout(*layout, point, true);
+        const auto* element = GYO::Engine::Ui::HitTestUiLayout(layout->elements, point, true);
         if (element == nullptr) return;
         hits += (hits.empty() ? "" : ", ") + std::string("'") + element->id + "' of canvas '" + root.canvas + "'";
     });

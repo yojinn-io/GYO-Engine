@@ -4279,7 +4279,7 @@ GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
     auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
     REQUIRE(layout.has_value());
-    for (const auto& element : layout.value()) {
+    for (const auto& element : layout->elements) {
         if (element.id != id) continue;
         const GYO::Engine::Math::Rect& b = element.boundsPixels;
         return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,

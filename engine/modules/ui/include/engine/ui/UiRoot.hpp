@@ -103,9 +103,11 @@ struct UiRootState final {
         }
         return nullptr;
     }
-    // What went wrong this frame (a missing binding, a document that did not validate); the root is not drawn while
-    // it is set (E2: this root, not the World).
+    // What went wrong with the whole root this frame (a document that did not validate, a viewport not usable); the
+    // root is not drawn while it is set (E2: this root, not the World).
     std::optional<UiFailure> failure;
+    // The elements left out of this frame (UiFrame::skipped); the rest is drawn.
+    std::vector<UiSkippedElement> skipped;
 };
 
 // An action of a root's document (a button pressed, a slider moved, a text field submitted, the canvas cancelled),

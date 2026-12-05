@@ -96,7 +96,21 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 - 照 master（`engine/ui/include/engine/ui/UiDocument.hpp`、`UiDocumentCodec.cpp`、`UiValidation.cpp`、`UiSerialization.cpp`）：`schema`＝`"gyo.ui"`，`version` 1 或 2（v2 加 `text_field` 與字串 payload）；元素八種（container、panel、image、text、button、horizontal_slider、fixed_step_list、text_field）；顏色 `#RRGGBBAA`（sRGB）；文字來源 literal／binding／item_field／compose／select；顏色來源 color／select；binding 六種型別；`design_canvas` 的 `scale_mode` 只有 `fit`。
 - **讀**經 JSON Module 的 `Parse`（RFC 8259 嚴格：BOM、註解、重複鍵、數字溢位都拒）。master 用 nlohmann 時這些多半也拒或未定義；**版本不升**（卡片照 L17 判：合法的 v1／v2 文件讀出的值不變；只有本來就不合規的文件從「未定義」變成「拒」）。JSON 宣告第 452 行要求「各契約回到 gyo2 時寫明經 JSON Module 讀的行為、版本升不升，交使用者」——寫在這裡，回報主會話（第 10 節）。
 - **寫**經 `Json::Writer`，排版 `Layout{.indent = 2}`：欄位順序固定、顏色大寫 `#RRGGBBAA`、兩格縮排、結尾一個換行——master（nlohmann `dump(2)`）的排版。master 寫的檔案寫回時，排版不變，改動在 diff 裡只出現在改到的行；唯一的差別是指數的寫法（master `1e+300`、`2.5e-07`，現在 `1e300`、`2.5e-7`，J-5 的數字文字），一般的 UI 檔沒有指數，`document_v1` 寫回逐位元組相同（`v8-arch-gyo2-json-pretty`；之前 JSON Module 只有緊湊一種，寫出的是一行）。排版不屬資料契約，版本維持 2。
-- 驗證照 master 的規則（id 唯一、引用存在、binding 型別、`focus_order` 只列可互動元素等），錯誤帶 JSON Pointer。
+- 驗證照 master 的規則（id 唯一、引用存在、binding 型別、`focus_order` 只列可互動元素等），錯誤帶 JSON Pointer。兩處比 master 寬（#433 寫死必填的修正 M2、M3；只放寬讀的一方，版本不升，合法的 v1／v2 文件結果相同、三個 golden 不動）：
+  - `focus_order` 不必列出每個可互動元素。沒列的元素：鍵盤導覽跳過它，滑鼠照常能讓它取得焦點、按它。焦點在沒列的元素上（或沒有焦點）時，下一個是 `focus_order` 的第一個、上一個是最後一個（Bevy 的 `TabIndex` 選用，`bevy_input_focus/src/tab_navigation.rs:55-66`；不像 Godot 自動補順序）。列的 id 仍必須是可互動元素、不准重複，`default_focus` 仍必須在裡面；這個鍵本身仍必填（可以是空陣列）。
+  - binding 的 `preview` 可以不寫（`UiBindingDeclaration::preview` 是 `std::optional`）。有寫的照舊檢查型別、enum 值域、清單欄位；writer 有才寫。`ComposePreview`／`EvaluatePreviewLayout` 遇到沒有 preview 的 binding，用到它的元素照單一元素的失敗略過、列進 `skipped`。執行期（`Compose`、`Update`）本來就不讀 preview。
+  - 純呈現的欄位可以不寫，reader 給預設值（#433 寫死必填的修正 B5，M4 的 B；writer 照舊全寫有的值，沒寫的不寫回，版本不升、三個 golden 不動）：
+
+    | 欄位 | 不寫時 | 根據 |
+    |---|---|---|
+    | `rect` 與它的五個欄位 | `anchor_min` (0, 0)、`anchor_max` (1, 1)、`pivot` (0.5, 0.5)、`position` (0, 0)、`size_delta` (0, 0)：填滿父元素（Godot 的 Full Rect）；寫了一部分時，其餘用這些值 | uGUI 新建是錨點置中＋100×100（要一個沒有根據的魔數），Godot `Control` 是左上角＋0×0（畫出來看不到） |
+    | 填色類：panel `color`、`background`（整個物件，或其中的 `normal`）、slider 的 `track_color`／`fill_color`／`thumb_color` | 不畫那一層 | Bevy `BackgroundColor` 預設 `NONE`（`bevy_ui/src/ui_node.rs:2563-2572`） |
+    | image `tint` | 白：照貼圖原樣畫（tint 是乘上去的） | Bevy `ImageNode::color` 預設白（`bevy_ui/src/widget/image.rs:47-59`） |
+    | `background` 的 `focused`／`pressed` | 前一個狀態（`focused` ← `normal`，`pressed` ← `focused`）。reader 照這個補；程式組出的文件留空時，執行期也照這個取，所以畫出來和寫出去再讀回來一樣 | 原本的規則（master） |
+    | `text_color` | 白 (1, 1, 1, 1) | Bevy `TextColor` 預設白（`bevy_text/src/text.rs:1492-1497`） |
+    | `placeholder_color` | 這個 text_field 的文字顏色，alpha × 0.6 | Godot LineEdit 的 `font_placeholder_color` 是 `font_color` 同色、alpha 0.6（`scene/theme/default_theme.cpp:101`、`:107`、`:425`） |
+
+    照舊必填：根層級 `fonts`、`default_font`、`colors`，canvas 的 `backdrop_color`。寫了的照舊檢查（顏色名字必須在 `colors` 裡；寫了空字串拒絕：空字串是記憶體裡「沒寫」的表示，不是名字）。
 - 錯誤型別 `UiFailure`（N25：E2，這一份文件沒讀成，其他都健康），欄位 `code`、`message`、`detail`、`source`、`jsonPointer`。
 
 ### 4.2 Loader
@@ -123,8 +137,8 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 照 master 的 `UiRuntime`（Design Invariants 4～7 的行為）：
 
 - `Initialize(document)`（先驗證）、`ActivateCanvas(id)`、`SetTextFilter(fn)`。
-- `Update(input, bindings, viewport, text)` → 這一幀的動作；`Compose(bindings, viewport, text)` → 繪製清單；`EvaluateLayout` 給工具與測試。
-- 錯誤（缺 binding、型別不符、引用不存在）回 `UiFailure`，不斷言（E2）。
+- `Update(input, bindings, viewport, text)` → 這一幀的動作；`Compose(bindings, viewport, text)` → 繪製清單；`EvaluateLayout` → 版面與被略過的元素（`UiLayout`），給工具與測試。
+- 錯誤回 `UiFailure`，不斷言（E2）。單一元素的尺寸算出負值，或它讀的 binding 沒給、型別不符：`Compose` 照樣成功，那個元素（連同子元素）列進 `UiFrame::skipped`；`EvaluateLayout` 同樣列進 `UiLayout::skipped`；`Update` 只讓版面裡有的元素參與命中、焦點、事件、編輯（三者走同一個走訪，略過的是同一批）。整份的失敗（視區不能用、背景色不在）才回 `Err`。
 - `UiInput`（中性的一幀輸入，master 的 `UiInputFrame`）：焦點前／後、調整前／後、確定、取消、文字編輯（插入、組字、退格、刪除、左右、Home／End、全選）、指標（在不在、位置、主鍵按下／按住／放開）。
 
 ### 4.6 `world_ui`
@@ -144,7 +158,9 @@ System（都在公開的 set `UiSet`）：
 1. `MapUiInput`（`PreUpdate`，`after` `input` 的 set）：把 `KeyboardInput`、`TextCommitted`、`TextComposition` 依時刻合併（兩種 `Message` 的先後不保證，用事件的 `time` 排），加上 `ButtonInput<MouseButton>`、`CursorPosition`，寫成 `UiInput`。預設的鍵：Tab／Shift+Tab＝焦點後／前，↑↓＝焦點前／後，←→＝調整（slider），Enter／小鍵盤 Enter＝確定，Escape＝取消；編輯中：Backspace、Delete、←→、Home、End、Ctrl 或 ⌘＋A＝全選、Ctrl 或 ⌘＋V＝貼上 `window` 的剪貼簿（含 OS 的按鍵重複）。作者可以關掉它、自己寫 `UiInput`（AGENTS §1.10：預設方便、不綁作者）。
 2. `UpdateUi`（`PreUpdate`，`after` `MapUiInput`）：每個 `UiRoot`：文件讀好了就初始化 runtime、啟用畫布；用相機的視區跑 `Update`，動作寫成 `UiAction`。
 3. `ComposeUi`（`PostUpdate`）：字型加進 `UiText`、`Compose` 出繪製清單（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
-4. 錯誤：寫進 `UiRootState`、那一份文件這一幀不畫；**System 不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件沒做成」，E2）。
+4. 錯誤：分兩種，**System 都不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件或這個元素沒做成」，E2）。
+   - 整份的失敗（文件驗證不過、畫布不在、視區不能用、背景色不在）：寫進 `UiRootState::failure`，那一份文件這一幀不畫。
+   - 單一元素的失敗（它讀的 binding 沒給或型別不符、清單項目缺欄位、尺寸算出負值）：只略過那個元素與它的清單項目、子元素，寫進 `UiFrame::skipped`／`UiRootState::skipped`（元素 id、清單位置、`UiFailure`），其餘照畫。被略過的元素這一幀不參與命中、焦點（Tab 跳過它）、事件；正在編輯的欄位被略過時，編輯結束（同 binding 被改，UI-4）。和缺字型、缺圖只略過那一個元素（4.4 節）同一個標準。
 
 `TextInputRequest` 兩個寫者（`world_ui`、ImGui）：照 IN-4，後跑的贏、作者排。`world_ui` 只在自己的意思改變時寫，不每幀蓋掉。
 
@@ -242,7 +258,7 @@ blocker 0、should 5、nit 8。報告在主 checkout `build/evidence/gyo2-sdl-u/
 6. **輸入法**：`world_ui` 在文字框編輯時寫 `TextInputRequest`（開、候選窗的矩形，視窗的邏輯像素），編輯結束時寫一次關；`sdl_window` 下一幀套用。同一個 World 還有 ImGui 時，照 IN-4 由作者排先後（`world_ui` 只在自己的意思改變時寫）。
 7. **鍵的對應**：預設的 `MapUiInput` 就是大廳要的（Tab／Shift+Tab、Enter、Escape、編輯鍵、Ctrl 或 ⌘＋A／V）。要換手把或別的鍵：`UiOptions::defaultInputMapping = false`，自己寫 `Ui::UiInput` 這個 Resource——每幀整個覆寫，在 `PreUpdate`、`before` `WorldUi::UiSet`；指標是視窗的邏輯像素。
 9. **圖片元素**：文件是素材時，圖片已由 loader 宣告成引用；`world_ui` 再以 id 經 `AssetRequests` 要一次 Handle（`ui_render` 用 Handle 找貼圖，和 `sprite_render` 同一條路），作者持有的文件也一樣自動要。字型則不同：作者持有的文件要自己 `UiText::AddFont`（字型要進 `UiText`，不是 Handle）。
-8. **錯誤**：缺 binding、文件驗證不過等，寫在 `UiRootState::failure`（那一份文件不畫，World 照跑）；要顯示或記 log 由產品讀它。
+8. **錯誤**：文件驗證不過等整份的失敗寫在 `UiRootState::failure`（那一份文件不畫，World 照跑）；缺 binding 等單一元素的失敗寫在 `UiRootState::skipped`（只略過那個元素，其餘照畫）。要顯示或記 log 由產品讀它們。
 
 ## 10. 回報主會話
 

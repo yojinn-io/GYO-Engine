@@ -122,14 +122,14 @@ TEST_CASE("ui_contract: every document-level validation rule has a reverse case"
         {"no list item fields", [](UiDocument& d) { d.bindings[2].itemFields.clear(); }, kInvalid,
          "/bindings/2/item_fields"},
         {"list preview item with a field too many",
-         [](UiDocument& d) { std::get<UiList>(d.bindings[2].preview).items[1].fields["extra"] = true; }, kInvalid,
+         [](UiDocument& d) { std::get<UiList>(*d.bindings[2].preview).items[1].fields["extra"] = true; }, kInvalid,
          "/bindings/2/preview/1"},
         {"list preview field of another type",
-         [](UiDocument& d) { std::get<UiList>(d.bindings[2].preview).items[1].fields["kills"] = 5.0; }, kMismatch,
+         [](UiDocument& d) { std::get<UiList>(*d.bindings[2].preview).items[1].fields["kills"] = 5.0; }, kMismatch,
          "/bindings/2/preview/1/kills"},
         {"list preview field renamed",
          [](UiDocument& d) {
-             auto& fields = std::get<UiList>(d.bindings[2].preview).items[0].fields;
+             auto& fields = std::get<UiList>(*d.bindings[2].preview).items[0].fields;
              fields.erase("name");
              fields["label"] = std::string("A");
          },
@@ -145,8 +145,6 @@ TEST_CASE("ui_contract: every document-level validation rule has a reverse case"
         {"duplicate in focus order", [](UiDocument& d) { d.canvases[0].focusOrder.push_back("button_two"); },
          kInvalid, "/canvases/0/focus_order"},
         {"focus order names a non-interactive element", [](UiDocument& d) { d.canvases[0].focusOrder[2] = "outcome"; },
-         kInvalid, "/canvases/0/focus_order"},
-        {"focus order misses an interactive element", [](UiDocument& d) { d.canvases[0].focusOrder.pop_back(); },
          kInvalid, "/canvases/0/focus_order"},
         {"default focus outside the focus order", [](UiDocument& d) { d.canvases[0].defaultFocus = "outcome"; },
          kInvalid, "/canvases/0/default_focus"},
@@ -255,7 +253,7 @@ TEST_CASE("ui_contract: every element validation rule has a reverse case") {
          kInvalid, "/canvases/0/children/4/text/cases"},
         {"selected colour unknown",
          [](UiDocument& d) {
-             UiColorSource& color = Child(d, 4).textStyle.color;
+             UiColorSource& color = *Child(d, 4).textStyle.color;
              color.kind = UiColorSourceKind::Select;
              color.selectionBinding = "outcome";
              color.cases = {{"lose", "nope"}, {"win", "white"}};
@@ -361,8 +359,6 @@ TEST_CASE("ui_contract: every text_field validation rule has a reverse case") {
          kMissing, "/canvases/0/children/0/background/focused"},
         {"text_field placeholder colour unknown", [](UiDocument& d) { Child(d, 0).placeholderColor = "nope"; },
          kMissing, "/canvases/0/children/0/placeholder_color"},
-        {"text_field placeholder colour missing", [](UiDocument& d) { Child(d, 0).placeholderColor = ""; },
-         kMissing, "/canvases/0/children/0/placeholder_color"},
     });
 
     // In a list template, as the other interactive elements (version 2, so the version rule does not fire first).
@@ -459,11 +455,6 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
          "/canvases/0/children/0/type"},
         {"element key of another type", R"("id": "button_two",)", R"("id": "button_two", "binding": "gamma",)",
          kInvalid, "/canvases/0/children/1/binding"},
-        {"element without rect", R"("id": "button_two",
-          "rect": {
-            "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0],
-            "position": [65, 5], "size_delta": [30, 20]
-          },)", R"("id": "button_two",)", kInvalid, "/canvases/0/children/1/rect"},
         {"rect key unknown", R"("position": [65, 5])", R"("pivit": [0, 0], "position": [65, 5])", kInvalid,
          "/canvases/0/children/1/rect/pivit"},
         {"text source with two kinds", R"({ "literal": "TWO" })", R"({ "literal": "TWO", "binding": "gamma" })",
@@ -485,13 +476,6 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
               "action": "one")", R"("horizontal_align": "center",
               "vertical_align": "middle",
               "action": "one")", kInvalid, "/canvases/0/children/0/children/0/vertical_align"},
-        {"button without background", R"("action": "two",
-          "background": { "normal": "normal", "focused": "focused", "pressed": "pressed" })", R"("action": "two")",
-         kInvalid, "/canvases/0/children/1/background"},
-        {"background without normal", R"("action": "two",
-          "background": { "normal": "normal", "focused": "focused", "pressed": "pressed" })",
-         R"("action": "two",
-          "background": { "focused": "focused" })", kInvalid, "/canvases/0/children/1/background/normal"},
         {"slider minimum not a number", R"("minimum": 0.75)", R"("minimum": "low")", kInvalid,
          "/canvases/0/children/2/minimum"},
         {"decimals above 9", R"("decimals": 2)", R"("decimals": 10)", kInvalid,
@@ -526,8 +510,6 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
     CheckTextRules("golden_v2.json", {
         {"placeholder colour without placeholder", R"("placeholder": "host:port",)", "", kInvalid,
          "/canvases/0/children/0/placeholder_color"},
-        {"placeholder without colour", R"(,
-          "placeholder_color": "gray")", "", kInvalid, "/canvases/0/children/0/placeholder_color"},
         {"max_length below 1", R"("max_length": 8)", R"("max_length": 0)", kInvalid,
          "/canvases/0/children/0/max_length"},
         {"max_length missing", R"("max_length": 8,)", "", kInvalid, "/canvases/0/children/0/max_length"},
