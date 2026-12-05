@@ -1,9 +1,9 @@
 #include "engine/world_performance_overlay/WorldPerformanceOverlayModule.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
-#include <cstdlib>
+#include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
@@ -11,18 +11,20 @@
 #include <vector>
 
 #include "OverlayDocument.hpp"
-#include "engine/asset/ContentPath.hpp"
-#include "engine/asset/ReadWholeFile.hpp"
+#include "engine/asset/AssetId.hpp"
+#include "engine/asset/AssetLoadFailure.hpp"
+#include "engine/asset/Handle.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/text/FontData.hpp"
-#include "engine/text/FontLoader.hpp"
 #include "engine/ui/UiRoot.hpp"
+#include "engine/ui/UiRuntime.hpp"
 #include "engine/ui/UiText.hpp"
-#include "engine/world_asset/WorldAssetModule.hpp"
+#include "engine/world_asset/AssetRequests.hpp"
+#include "engine/world_asset/AssetView.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 namespace GYO::Engine::WorldPerformanceOverlay {
@@ -34,53 +36,50 @@ using namespace PerformanceOverlay;
 using Kernel::SystemResult;
 using Orchestration::DefaultSchedules;
 
-// The Product's part: the font, the document and the frame intervals, which a World replaced goes on with. A font that
-// could not be read is the startup error of each World the unit joins (Finish), not of the Product: an executable carries
-// every unit it links, listed by a World or not.
-struct OverlayState final {
-    struct FontProblem final {
-        std::string code;
-        std::string message;
-    };
-    std::optional<Text::FontData> font;
-    std::optional<FontProblem> problem;
+// The Product's part, read only after Configure: the options and the document every World shows.
+struct OverlaySettings final {
+    PerformanceOverlayOptions options;
     std::shared_ptr<const Ui::UiDocument> document;
-    bool visible = true;
-    FrameIntervals intervals;
 };
 
-// This World's part: its root (none until spawned) and the real time since the numbers were last written.
-struct OverlayDraw final {
+// This World's part: the document, the font asked for (none until first shown) and the real time since the numbers
+// were last written.
+struct OverlayStatus final {
     static constexpr bool kInSummary = false;
-    OverlayState* state = nullptr;
-    std::optional<Kernel::EntityId> root;
+    std::shared_ptr<const Ui::UiDocument> document;
+    std::string fontId;
+    std::optional<Asset::Handle<Text::FontData>> font;
     std::int64_t sinceWritten = 0;
-    // The numbers were written since the root was last shown.
-    bool written = false;
 };
 
-struct SpawnOverlaySystem final {
-    static constexpr std::string_view kName = "SpawnPerformanceOverlay";
+struct MeasureFrameSystem final {
+    static constexpr std::string_view kName = "MeasurePerformanceOverlayFrame";
 };
-struct UpdateOverlaySystem final {
-    static constexpr std::string_view kName = "UpdatePerformanceOverlay";
+struct WriteNumbersSystem final {
+    static constexpr std::string_view kName = "WritePerformanceOverlayNumbers";
 };
+
+using OverlayRoots = Kernel::Query<Kernel::With<PerformanceOverlayRoot>, Kernel::Write<Ui::UiBindings>>;
+using OverlaySpawn = Kernel::Spawn<Kernel::Bundle<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings, PerformanceOverlayRoot>>;
+
+constexpr double kNanosecondsPerMillisecond = 1'000'000.0;
 
 // One decimal place.
 std::string Tenths(const double value) {
-    const long tenths = std::lround(value * 10.0);
-    return std::to_string(tenths / 10) + "." + std::to_string(std::labs(tenths % 10));
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f", value);
+    return text;
 }
 
 std::string Summary(const FrameIntervals& intervals) {
     if (intervals.Size() == 0) return "-- FPS";
-    return Tenths(intervals.FramesPerSecond()) + " FPS  " + Tenths(intervals.MeanMilliseconds()) + " ms  max " +
-           Tenths(intervals.MaxMilliseconds()) + " ms";
+    return Tenths(intervals.FramesPerSecond()) + " FPS  " + Tenths(intervals.MeanNanoseconds() / kNanosecondsPerMillisecond) +
+           " ms  max " + Tenths(static_cast<double>(intervals.MaxNanoseconds()) / kNanosecondsPerMillisecond) + " ms";
 }
 
 Ui::UiList Lines(const PerformanceOverlayLines& given) {
     Ui::UiList list;
-    const std::size_t count = std::min(given.lines.size(), kLines);
+    const std::size_t count = std::min(given.lines.size(), kMaxLines);
     for (std::size_t i = 0; i < count; ++i) {
         Ui::UiListItem item;
         item.fields.emplace(std::string(Detail::kLineField), given.lines[i]);
@@ -89,8 +88,6 @@ Ui::UiList Lines(const PerformanceOverlayLines& given) {
     return list;
 }
 
-std::string CanvasOf(const bool visible) { return std::string(visible ? Detail::kShownCanvas : Detail::kHiddenCanvas); }
-
 Ui::UiBindings Bindings(const FrameIntervals& intervals, const PerformanceOverlayLines& lines) {
     Ui::UiBindings bindings;
     bindings.Set(std::string(Detail::kSummaryBinding), Summary(intervals));
@@ -98,117 +95,90 @@ Ui::UiBindings Bindings(const FrameIntervals& intervals, const PerformanceOverla
     return bindings;
 }
 
-// The font into the World's UiText, then the root (once; it appears after this stage's sync point).
-SystemResult SpawnOverlay(Kernel::Res<PerformanceOverlayConfig> config, Kernel::Res<PerformanceOverlayLines> lines,
-                          Kernel::ResMut<OverlayDraw> draw, Kernel::ResMut<Ui::UiText> text,
-                          Kernel::Spawn<Kernel::Bundle<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>> spawn) {
-    OverlayState& state = *draw.Read().state;
+// The frame's interval into the history, shown or not.
+SystemResult MeasureFrame(Kernel::Res<WorldTime::RealTime> time, Kernel::ResMut<PerformanceOverlayHistory> history) {
+    history->intervals.Push(time->delta);
+    return {};
+}
+
+// Shown: the font asked for, then, once it is loaded, the root (it appears after this stage's sync point) with the
+// numbers as they are. Hidden: no root. A font that was refused or did not load: PerformanceOverlayFontFailure, and
+// no root. A font text cannot add: the root's failure (FontUnusable, as world_ui's).
+SystemResult ShowOverlay(Kernel::Res<PerformanceOverlayConfig> config, Kernel::Res<PerformanceOverlayHistory> history,
+                         Kernel::Res<PerformanceOverlayLines> lines, Kernel::Res<WorldAsset::AssetView> assets,
+                         Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::ResMut<OverlayStatus> status,
+                         Kernel::ResMut<PerformanceOverlayFontFailure> fontFailure, Kernel::ResMut<Ui::UiText> text, OverlayRoots roots,
+                         OverlaySpawn spawn, Kernel::Despawn despawn) {
+    const std::vector<Kernel::EntityId> shown = roots.Entities();
+    if (!config->visible) {
+        for (const Kernel::EntityId id : shown) despawn.Entity(id);
+        return {};
+    }
+    if (!shown.empty()) return {};
+    if (!status.Read().font) status->font = requests->Load<Text::FontData>(Asset::AssetId(status.Read().fontId));
+    const Text::FontData* font = assets->Get(*status.Read().font);
+    if (font == nullptr) {
+        const Asset::AssetLoadFailure* failure = assets->Failure(*status.Read().font);
+        if (failure != nullptr && !fontFailure.Read().failure) fontFailure->failure = *failure;
+        return {};
+    }
+    if (fontFailure.Read().failure) fontFailure->failure.reset();
+    Ui::UiRootState state;
     if (!text.Read().HasFont(Detail::kFontId)) {
-        // The font's bytes were checked when it was read (FontData::FromBytes): only memory can fail here.
-        if (auto added = text->AddFont(std::string(Detail::kFontId), *state.font); !added) {
-            GYO_ASSERT(false && "performance_overlay: a checked font could not be added");
+        if (auto added = text->AddFont(std::string(Detail::kFontId), *font); !added) {
+            state.failure = Ui::UiFailure(Ui::UiFailureCode::FontUnusable, "font '" + status.Read().fontId + "' could not be added",
+                                          {}, {}, Base::CauseDetail(added.error()));
         }
     }
-    if (draw.Read().root) return {};
     Ui::UiRoot root;
-    root.document = state.document;
-    root.canvas = CanvasOf(config->visible);
+    root.document = status.Read().document;
+    root.canvas = std::string(Detail::kCanvas);
     root.order = kOverlayOrder;
     root.acceptsInput = false;
-    auto id = spawn.New(std::move(root), Ui::UiRootState{}, Bindings(state.intervals, *lines));
+    auto id = spawn.New(std::move(root), std::move(state), Bindings(history->intervals, *lines), PerformanceOverlayRoot{});
     if (!id) return Base::Err(std::move(id.error()));
-    draw->root = *id;
-    draw->written = config->visible;
+    status->sinceWritten = 0;
     return {};
 }
 
-// The frame's interval into the history; the root's canvas as the config says; while shown, the numbers every
-// kRefreshNanoseconds (and at once when it is shown again).
-SystemResult UpdateOverlay(Kernel::Res<WorldTime::RealTime> time, Kernel::Res<PerformanceOverlayConfig> config,
-                           Kernel::Res<PerformanceOverlayLines> lines, Kernel::ResMut<OverlayDraw> draw,
-                           Kernel::Query<Kernel::Write<Ui::UiRoot>, Kernel::Write<Ui::UiBindings>> roots) {
-    OverlayState& state = *draw.Read().state;
-    state.intervals.Push(time->delta);
-    if (!draw.Read().root) return {};
-    const Kernel::EntityId id = *draw.Read().root;
-    const std::string canvas = CanvasOf(config->visible);
-    if (auto root = roots.GetMut<Ui::UiRoot>(id); root && root.Read().canvas != canvas) root->canvas = canvas;
-    if (!config->visible) {
-        if (draw.Read().written) draw->written = false;
+// While shown, the numbers every PerformanceOverlayConfig::refreshNanoseconds of real time.
+SystemResult WriteOverlayNumbers(Kernel::Res<WorldTime::RealTime> time, Kernel::Res<PerformanceOverlayConfig> config,
+                                 Kernel::Res<PerformanceOverlayHistory> history, Kernel::Res<PerformanceOverlayLines> lines,
+                                 Kernel::ResMut<OverlayStatus> status, OverlayRoots roots) {
+    if (!config->visible) return {};
+    const std::int64_t since = status.Read().sinceWritten + time->delta;
+    if (since < config->refreshNanoseconds) {
+        status->sinceWritten = since;
         return {};
     }
-    const std::int64_t since = draw.Read().sinceWritten + time->delta;
-    if (draw.Read().written && since < kRefreshNanoseconds) {
-        draw->sinceWritten = since;
-        return {};
-    }
-    if (auto bindings = roots.GetMut<Ui::UiBindings>(id)) *bindings = Bindings(state.intervals, *lines);
-    draw->sinceWritten = 0;
-    draw->written = true;
+    roots.ForEach([&](Kernel::EntityId, Kernel::Mut<Ui::UiBindings> bindings) { *bindings = Bindings(history->intervals, *lines); });
+    status->sinceWritten = 0;
     return {};
 }
 
-// What performance_overlay_render draws: shown while the config shows it and the root is laid out on a camera.
-SystemResult PublishOverlayGraph(Kernel::Res<PerformanceOverlayConfig> config, Kernel::Res<OverlayDraw> draw,
-                                 Kernel::Query<Kernel::Read<Ui::UiRootState>> roots, Kernel::ResMut<PerformanceOverlayGraph> graph) {
-    const Ui::UiRootState* state = draw->root ? roots.Get<Ui::UiRootState>(*draw->root) : nullptr;
-    const bool shown = config->visible && state != nullptr && state->camera.has_value() && !state->failure.has_value();
+// What performance_overlay_render draws: shown while the root is laid out on a camera.
+SystemResult PublishOverlayGraph(Kernel::Res<PerformanceOverlayConfig> config, Kernel::Res<PerformanceOverlayHistory> history,
+                                 Kernel::Query<Kernel::With<PerformanceOverlayRoot>, Kernel::Read<Ui::UiRootState>> roots,
+                                 Kernel::ResMut<PerformanceOverlayGraph> graph) {
+    const Ui::UiRootState* state = nullptr;
+    for (const Kernel::EntityId id : roots.Entities()) state = roots.Get<Ui::UiRootState>(id);
+    const bool shown = config->visible && state != nullptr && state->camera.has_value() && !state->failure.has_value() &&
+                       state->viewport.width > 0.0F && state->viewport.height > 0.0F;
     if (!shown) {
         if (graph.Read().shown) graph->shown = false;
         return {};
     }
+    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(Detail::DesignSize(), state->viewport);
     PerformanceOverlayGraph& out = *graph;
     out.shown = true;
-    out.viewportPosition = state->viewportPosition;
-    out.viewport = state->viewport;
-    out.designSize = Detail::DesignSize();
+    out.camera = *state->camera;
+    out.view = Math::Rect{-fit.offset.x / fit.scale, -fit.offset.y / fit.scale, state->viewport.width / fit.scale,
+                          state->viewport.height / fit.scale};
     out.area = Detail::GraphArea();
-    out.intervals = draw->state->intervals;
+    out.fastestSeconds = 1.0 / (config->targetFps * 1.2);
+    out.slowestSeconds = 1.0 / config->minFps;
+    out.intervals = history->intervals;
     return {};
-}
-
-// Why the font is not there; its code is what Configure reports.
-enum class FontFailureCode : std::uint8_t {
-    // PO-E1: no font given, not a relative content path, or the product gives no content root.
-    BadPath = 1,
-    // PO-E2: the file cannot be read.
-    Unreadable,
-    // PO-E3: not a font the text Module takes.
-    NotFont,
-};
-[[nodiscard]] constexpr const char* ToString(const FontFailureCode code) noexcept {
-    switch (code) {
-    case FontFailureCode::BadPath: return "PO-E1";
-    case FontFailureCode::Unreadable: return "PO-E2";
-    case FontFailureCode::NotFont: return "PO-E3";
-    }
-    return "Unknown";
-}
-using FontFailure = Base::Error<FontFailureCode>;
-
-Base::Result<Text::FontData, FontFailure> ReadFont(const Orchestration::ProductSetup& setup, const PerformanceOverlayOptions& options) {
-    const std::string what = "PerformanceOverlayOptions::font '" + options.font + "'";
-    if (options.font.empty()) {
-        return Base::Err(FontFailure::Make(FontFailureCode::BadPath, "PerformanceOverlayOptions::font is not given (the engine has no font)"));
-    }
-    const auto* assets = setup.Options<WorldAsset::AssetOptions>();
-    if (assets == nullptr || assets->contentRoot.empty()) {
-        return Base::Err(FontFailure::Make(FontFailureCode::BadPath,
-                                           what + ": the product gives no content root (world_asset's AssetOptions::contentRoot)"));
-    }
-    if (!Asset::IsRelativeContentPath(options.font)) {
-        return Base::Err(FontFailure::Make(FontFailureCode::BadPath, what + " is not a relative content path"));
-    }
-    const std::string path = Asset::JoinContentRoot(assets->contentRoot, options.font);
-    auto bytes = Asset::ReadWholeFile(path, Text::FontLoader::kDefaultMaxBytes);
-    if (!bytes) {
-        return Base::Err(FontFailure::Make(FontFailureCode::Unreadable, what + " cannot be read (" + path + "): " + Base::Describe(bytes.error())));
-    }
-    auto font = Text::FontData::FromBytes(std::move(*bytes));
-    if (!font) {
-        return Base::Err(FontFailure::Make(FontFailureCode::NotFont, what + " is not a font it can draw: " + Base::Describe(font.error())));
-    }
-    return std::move(*font);
 }
 
 Kernel::SystemOptions At(std::string name, std::string_view stage) {
@@ -221,48 +191,52 @@ Kernel::SystemOptions At(std::string name, std::string_view stage) {
     return options;
 }
 
+template <class T>
+void PutIfAbsent(Kernel::World& world, T value) {
+    if (world.Resource<T>() == nullptr) world.SetResource(std::move(value));
+}
+
 } // namespace
 
 void WorldPerformanceOverlayModule::Configure(Orchestration::ProductSetup& setup) {
     const PerformanceOverlayOptions* given = setup.Options<PerformanceOverlayOptions>();
-    const PerformanceOverlayOptions options = given != nullptr ? *given : PerformanceOverlayOptions{};
     auto document = Detail::MakeOverlayDocument();
     GYO_ASSERT(document.has_value() && "world_performance_overlay's own document is a valid gyo.ui document");
-    OverlayState state{std::nullopt, std::nullopt, std::move(*document), options.visible, {}};
-    if (auto font = ReadFont(setup, options)) {
-        state.font = std::move(*font);
-    } else {
-        state.problem = OverlayState::FontProblem{ToString(font.error().code), font.error().message};
-    }
-    setup.Buffer().Create<OverlayState>(std::move(state));
+    setup.Buffer().Create<OverlaySettings>(OverlaySettings{.options = given != nullptr ? *given : PerformanceOverlayOptions{},
+                                                           .document = std::move(*document)});
 }
 
 void WorldPerformanceOverlayModule::Build(Orchestration::WorldSetup& setup) {
-    auto* state = setup.ProductBuffer().Find<OverlayState>();
-    GYO_ASSERT(state != nullptr && "world_performance_overlay's Configure makes its state before any World is built");
-    if (state->problem) return;  // reported by Finish
+    const auto* settings = std::as_const(setup.ProductBuffer()).Find<OverlaySettings>();
+    GYO_ASSERT(settings != nullptr && "world_performance_overlay's Configure makes its settings before any World is built");
     Kernel::Registrar& r = setup.Registrar();
+    r.Component<PerformanceOverlayRoot>({.name = "PerformanceOverlayRoot"});
     r.Resource<PerformanceOverlayConfig>({.name = "PerformanceOverlayConfig"});
     r.Resource<PerformanceOverlayLines>({.name = "PerformanceOverlayLines"});
+    r.Resource<PerformanceOverlayHistory>({.name = "PerformanceOverlayHistory"});
     r.Resource<PerformanceOverlayGraph>({.name = "PerformanceOverlayGraph"});
-    r.Resource<OverlayDraw>({.name = "PerformanceOverlayDraw"});
-    r.AddSystem<&SpawnOverlay>(At(std::string(SpawnOverlaySystem::kName), DefaultSchedules::update));
-    Kernel::SystemOptions update = At(std::string(UpdateOverlaySystem::kName), DefaultSchedules::update);
-    update.mounts.front().after.push_back(SpawnOverlaySystem{});
-    r.AddSystem<&UpdateOverlay>(std::move(update));
+    r.Resource<PerformanceOverlayFontFailure>({.name = "PerformanceOverlayFontFailure"});
+    r.Resource<OverlayStatus>({.name = "PerformanceOverlayStatus"});
+    setup.CarryOver<PerformanceOverlayConfig>("PerformanceOverlayConfig");
+    setup.CarryOver<PerformanceOverlayHistory>("PerformanceOverlayHistory");
+    r.AddSystem<&MeasureFrame>(At(std::string(MeasureFrameSystem::kName), DefaultSchedules::update));
+    // The numbers before the root: a root shown this frame has them as they are, and the time since starts after it.
+    Kernel::SystemOptions write = At(std::string(WriteNumbersSystem::kName), DefaultSchedules::update);
+    write.mounts.front().after.push_back(MeasureFrameSystem{});
+    r.AddSystem<&WriteOverlayNumbers>(std::move(write));
+    Kernel::SystemOptions show = At("ShowPerformanceOverlay", DefaultSchedules::update);
+    show.mounts.front().after.push_back(WriteNumbersSystem{});
+    r.AddSystem<&ShowOverlay>(std::move(show));
     r.AddSystem<&PublishOverlayGraph>(At("PublishPerformanceOverlayGraph", DefaultSchedules::last));
-    setup.Prepare([state](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
-        world.SetResource(PerformanceOverlayConfig{state->visible});
+    setup.Prepare([settings](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
+        PutIfAbsent(world, PerformanceOverlayConfig{.visible = settings->options.visible});
+        PutIfAbsent(world, PerformanceOverlayHistory{});
         world.SetResource(PerformanceOverlayLines{});
         world.SetResource(PerformanceOverlayGraph{});
-        world.SetResource(OverlayDraw{state, std::nullopt, 0, false});
+        world.SetResource(PerformanceOverlayFontFailure{});
+        world.SetResource(OverlayStatus{.document = settings->document, .fontId = settings->options.font});
         return {};
     });
-}
-
-void WorldPerformanceOverlayModule::Finish(const Kernel::FrozenRegistry& /*registry*/, Orchestration::WorldFinish& context) {
-    const auto* state = context.ProductBuffer().Find<OverlayState>();
-    if (state != nullptr && state->problem) context.Report(state->problem->code, state->problem->message);
 }
 
 } // namespace GYO::Engine::WorldPerformanceOverlay

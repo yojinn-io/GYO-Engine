@@ -301,10 +301,10 @@ struct ClientOptions final {
 // gyo.ui documents), and a submitter of sdl_audio's mixer when there is one (none: the Client is silent).
 void ConfigureClient(O::ProductSetup& setup);
 
+// The font asset of the game's UI (asset_catalog.json).
+inline constexpr std::string_view kUiFont = "object_fps_pvp.font.ui";
 // The engine's performance overlay (world_performance_overlay, in the Frame World; its graph: performance_overlay_render, in
-// the Render World): the product option a Client program gives, shown as the player's settings say, in the UI's font (a
-// content path).
-inline constexpr std::string_view kOverlayFont = "fonts/BIZUDPGothic-Regular.ttf";
+// the Render World): the product option a Client program gives, shown as the player's settings say, in the UI's font.
 [[nodiscard]] GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings);
 
 // The Frame World's own entities (the stand-in bodies): outside the Match's and the Sim World's ranges, whose

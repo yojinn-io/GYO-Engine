@@ -4,32 +4,32 @@
 #include <cmath>
 #include <cstdint>
 
-#include "engine/performance_overlay_render/PerformanceOverlayRenderModule.hpp"
-#include "engine/ui/UiRuntime.hpp"
+#include "engine/render/Compose.hpp"
 
 namespace GYO::Engine::PerformanceOverlayRender::Detail {
 
 namespace {
+
+using PerformanceOverlay::kHistoryFrames;
+using PerformanceOverlay::kLeastBarHeight;
 
 constexpr Render::Color8 kBand{0, 0, 0, 128};
 constexpr Render::Color8 kFast{0, 255, 0, 255};
 constexpr Render::Color8 kSlow{255, 0, 0, 255};
 constexpr double kNanosecondsPerSecond = 1'000'000'000.0;
 
-std::uint32_t Pixels(const float value) { return static_cast<std::uint32_t>(std::max(0L, std::lround(value))); }
-
 std::uint8_t Mix(const std::uint8_t from, const std::uint8_t to, const double t) {
     return static_cast<std::uint8_t>(std::lround(static_cast<double>(from) + (static_cast<double>(to) - static_cast<double>(from)) * t));
 }
 
-// Bevy's frame_time_graph.wesl: the height on a log2 scale between the fastest and the slowest, the colour
-// mix(green, red, dt / dt_max).
-double HeightShare(const double seconds) {
-    const double share = (std::log2(seconds) - std::log2(kGraphFastest)) / (std::log2(kGraphSlowest) - std::log2(kGraphFastest));
+// As Bevy's frame_time_graph.wesl: the height on a log2 scale between the fastest and the slowest, clamped; the colour
+// mix(green, red, dt / dt_max), a linear share of the slowest (so a frame at the target is already half red there too).
+double HeightShare(const double seconds, const double fastest, const double slowest) {
+    const double share = (std::log2(seconds) - std::log2(fastest)) / (std::log2(slowest) - std::log2(fastest));
     return std::clamp(share, 0.0, 1.0);
 }
-Render::Color8 ColourOf(const double seconds) {
-    const double t = std::clamp(seconds / kGraphSlowest, 0.0, 1.0);
+Render::Color8 ColourOf(const double seconds, const double slowest) {
+    const double t = std::clamp(seconds / slowest, 0.0, 1.0);
     return {Mix(kFast.r, kSlow.r, t), Mix(kFast.g, kSlow.g, t), Mix(kFast.b, kSlow.b, t), 255};
 }
 
@@ -44,28 +44,29 @@ void AddRect(Render::Pass2D& pass, const Math::Rect& r, const Render::Color8 col
 
 } // namespace
 
-std::optional<Render::Pass2D> GraphPass(const PerformanceOverlay::PerformanceOverlayGraph& graph) {
-    if (!graph.shown || graph.viewport.width <= 0.0F || graph.viewport.height <= 0.0F || graph.designSize.x <= 0.0F ||
-        graph.designSize.y <= 0.0F) {
+std::optional<Render::Pass2D> GraphPass(const PerformanceOverlay::PerformanceOverlayGraph& graph, const Render::ExtractedCamera& camera) {
+    const Camera::Viewport& viewport = camera.computed.viewport;
+    if (!graph.shown || viewport.size.x <= 0 || viewport.size.y <= 0 || !(graph.view.width > 0.0F) || !(graph.view.height > 0.0F) ||
+        !(graph.fastestSeconds > 0.0) || !(graph.slowestSeconds > graph.fastestSeconds)) {
         return std::nullopt;
     }
-    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(graph.designSize, graph.viewport);
     Render::Pass2D pass;
-    pass.target = std::nullopt;  // the main target
-    pass.viewport = Render::PixelRect{Pixels(graph.viewportPosition.x), Pixels(graph.viewportPosition.y), Pixels(graph.viewport.width),
-                                      Pixels(graph.viewport.height)};
-    pass.view = Math::Rect{-fit.offset.x / fit.scale, -fit.offset.y / fit.scale, graph.viewport.width / fit.scale,
-                           graph.viewport.height / fit.scale};
+    pass.target = Render::PhaseTarget(camera, Render::CameraPhase::Overlay);
+    pass.viewport = Render::PixelRect{static_cast<std::uint32_t>(std::max(0, viewport.position.x)),
+                                      static_cast<std::uint32_t>(std::max(0, viewport.position.y)),
+                                      static_cast<std::uint32_t>(viewport.size.x), static_cast<std::uint32_t>(viewport.size.y)};
+    pass.view = graph.view;
     const Math::Rect& area = graph.area;
     AddRect(pass, area, kBand);
     const std::size_t count = graph.intervals.Size();
-    const float barWidth = area.width / static_cast<float>(PerformanceOverlay::kHistoryFrames);
+    const float barWidth = area.width / static_cast<float>(kHistoryFrames);
     for (std::size_t i = 0; i < count; ++i) {
         const double seconds = static_cast<double>(graph.intervals.At(i)) / kNanosecondsPerSecond;
-        const float height = std::max(kLeastBarHeight, static_cast<float>(HeightShare(seconds)) * area.height);
+        const double share = HeightShare(seconds, graph.fastestSeconds, graph.slowestSeconds);
+        const float height = std::max(kLeastBarHeight, static_cast<float>(share) * area.height);
         // The newest on the right.
         const float x = area.x + area.width - static_cast<float>(count - i) * barWidth;
-        AddRect(pass, Math::Rect{x, area.y + area.height - height, barWidth, height}, ColourOf(seconds));
+        AddRect(pass, Math::Rect{x, area.y + area.height - height, barWidth, height}, ColourOf(seconds, graph.slowestSeconds));
     }
     Render::Draw2D draw;
     draw.texture = Render::TextureId{};

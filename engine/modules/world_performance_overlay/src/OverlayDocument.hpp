@@ -1,8 +1,8 @@
 #pragma once
 
 // The document world_performance_overlay shows: built from its own gyo.ui text, in the 1280 x 720 design canvas every root
-// of ui fits (Ui::FitDesignCanvas). Canvas "shown": a box in the top-right corner, the numbers ("summary"), an empty
-// band for performance_overlay_render's graph (GraphArea) and the author's lines ("lines"); canvas "hidden": nothing.
+// of ui fits (Ui::FitDesignCanvas). One canvas: a box anchored to the top-right corner with the numbers ("summary"), an
+// empty band for performance_overlay_render's graph (GraphArea) and the author's lines ("lines").
 
 #include <memory>
 #include <string_view>
@@ -16,8 +16,7 @@ namespace GYO::Engine::WorldPerformanceOverlay::Detail {
 
 // The font's id in the document (UiText::AddFont).
 inline constexpr std::string_view kFontId = "gyo.performance_overlay.font";
-inline constexpr std::string_view kShownCanvas = "shown";
-inline constexpr std::string_view kHiddenCanvas = "hidden";
+inline constexpr std::string_view kCanvas = "overlay";
 inline constexpr std::string_view kSummaryBinding = "summary";
 inline constexpr std::string_view kLinesBinding = "lines";
 inline constexpr std::string_view kLineField = "line";

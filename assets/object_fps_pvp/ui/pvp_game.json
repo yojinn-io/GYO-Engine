@@ -33,7 +33,7 @@
       "payload": "none"
     },
     {
-      "id": "pvp.performance_overlay",
+      "id": "pvp.pause_performance_overlay",
       "payload": "none"
     },
     {
@@ -418,7 +418,7 @@
           },
           "horizontal_align": "center",
           "vertical_align": "center",
-          "action": "pvp.performance_overlay",
+          "action": "pvp.pause_performance_overlay",
           "background": {
             "normal": "button",
             "focused": "focused",

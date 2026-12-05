@@ -213,15 +213,19 @@ v8-arch-gyo2-performance-overlay
 
 ## 10. 實作時的調整（2026-12-05，核准後）
 
-都不改第 9 節的三個決定，也不改公開的行為；照 AGENTS 由卡片判，記在這裡供合併前核准。
+都不改第 9 節的三個決定；照 AGENTS 由卡片判，記在這裡供合併前核准。最後五列是純粹 Code Review（Fable／high）之後改的，其中字型那一列改了公開的介面（選項的 `font` 從 content path 改成 asset id、字型的錯誤不再是啟動錯誤）。
 
 | 宣告寫的 | 實作 | 理由 |
 |---|---|---|
 | 一個 Module 進兩種 World（4.1） | 三個單位：程式庫 `performance_overlay`（共用的型別）、`world_performance_overlay`（UI 的 World）、`performance_overlay_render`（畫圖的 World） | 照 `ui`／`world_ui`／`ui_render` 的形狀：一個 Module 的依賴只有一份，合在一起會逼 UI 的 World 也帶 `render`、`render_world`；畫圖端又不能依賴進 World 的 World 端（O-E3：進 World 的依賴要在同一個 World，第一次跑測試時撞到），所以共用的型別放程式庫。產品列兩個名字 |
 | 幀間隔在 `Last` 讀（4.2） | 在 `Update` 讀（顯示也在那裡更新）；給 render 的資料在 `Last` 寫 | 量測與寫字同一個 System，數字和歷史同一幀；`Last` 只抄出去 |
 | 三種顏色的分界（4.4、PO-T6） | 綠到紅的線性混合，比例＝幀間隔／最低 FPS 的幀間隔 | 照 Bevy shader 的實際寫法（`frame_time_graph.wesl` 的 `mix(green, red, dt / dt_max)`）；宣告寫的「中間是黃」是混合的中段 |
-| 曲線在主目標右上角、固定實際像素，框接在下面（4.4） | 曲線畫在框裡（數字那行的下面），用 UI 根的 viewport 與設計畫布的座標 | 用 ui 的 `FitDesignCanvas` 算同一個縮放，字和曲線的位置一起縮，宣告擔心的「差幾個像素」不會發生 |
+| 曲線在主目標右上角、固定實際像素，框接在下面（4.4） | 曲線畫在框裡（數字那行的下面），排進 UI 根所在 camera 的 `Overlay` phase、`ui_render` 的 pass 之後；view 是設計畫布的座標（World 端用 `FitDesignCanvas` 算好） | 字和曲線的位置一起縮，宣告擔心的「差幾個像素」不會發生。第一版自己在 `kSubmitStage` 前插 stage、畫到主目標；審查第 1 條指出它繞過 camera 的合成（target、viewport、與 `boot_logo` 的先後沒有人宣告），改走 `ui_render` 同一條路（`CameraPasses`） |
 | 長條的寬度與高度（4.4） | 寬度固定（框寬／120，最新的在右邊），最短 1 個設計單位 | 歷史沒滿時長條從右邊長出來，不會變寬；比目標快的幀也看得到 |
-| 啟動錯誤「錯誤碼分得出是哪一種」（PO-T7）；宣告寫在 `Configure` 回報 | PO-E1（沒給、不是相對路徑、沒有 content root）、PO-E2（讀不到）、PO-E3（不是字型）；`Configure` 只記下，列了它的 World 在 `Finish` 回報 | 碼同 `boot_logo` 的 BL-E1～BL-E3。執行檔登記的單位每個都跑 `Configure`，同一個測試執行檔的 Match Product 沒給字型就起不來（Client 測試第一次跑時撞到）；沒有 World 列它時不要求字型（`[po-unlisted]`） |
+| 啟動錯誤「錯誤碼分得出是哪一種」（PO-T7）；字型是 content path，`Configure` 讀檔 | 字型是 catalog 的 asset id，經 `world_asset` 載入（同作者的 UI 文件）；被拒絕（id 不在 catalog）或載入失敗時，`AssetLoadFailure` 寫進 `PerformanceOverlayFontFailure`，不顯示 root；沒有啟動錯誤、沒有 PO-E 碼 | 審查第 3 條：同一個字型檔不載兩次（Client 給的就是 UI 的字型）、不在 asset pipeline 外另讀檔、沒列它的 Product 也不讀檔；Bevy `FpsOverlayConfig::text_config` 也是 `Handle<Font>`。代價：字型的錯誤在執行中才知道。Handle 在 Module 手上，id 被拒絕時別人看不到（不進 `AssetView::Failures`），所以要一個公開的 Resource；Engine 的 Module 不寫 log。第一版（`Configure` 讀檔、`Finish` 回報 PO-E1～E3）撤掉 |
 | 暫停畫面的開關「同 (b)」（PO-T8 (d)） | 按一下立刻生效並存檔（沒有「適用」） | 暫停畫面沒有「適用」鍵；存不了記 log，這次執行照樣切換 |
 | 設定檔的路徑在設定頁自己的狀態 | 每個畫面的 Frame World 都有 `SettingsFile`（設定頁與暫停畫面共用） | 兩個地方都要存；不各自從 `ClientStart` 抄 |
+| 歷史跨過 World 的替換（PO-2） | 歷史（`PerformanceOverlayHistory`）與開關（`PerformanceOverlayConfig`）都是 World 的 Resource，`WorldSetup::CarryOver` 帶到新的 World | 審查第 2 條：第一版把歷史放在 Product buffer、每個 World 存一個可寫的指標，寫入對 ECS 看不到；`CarryOver` 就是為這個需求存在的（遊戲的 `FrameNotes`、`WindowFit`）。開關也帶過去：作者在執行中關掉，換畫面後仍是關的（之前會回到選項的起始值） |
+| root 用 `order` 認（PO-3） | root 帶 marker component `PerformanceOverlayRoot`；隱藏時 despawn root，顯示時重生（重生時立刻寫數字） | 審查第 5、9 條：作者與測試走訪 `UiRoot` 時用 marker 篩，不靠 `order` 的值；空的 `hidden` canvas、`written` 旗標都拿掉 |
+| 曲線的比例、刷新間隔是常數 | `PerformanceOverlayConfig` 加 `refreshNanoseconds`（100 ms）、`targetFps`（60）、`minFps`（30），預設不變 | 審查第 4 條；照 Bevy `FpsOverlayConfig`（`refresh_interval`、`frame_time_graph_config { target_fps, min_fps }`，`bevy_dev_tools/src/fps_overlay.rs:110-160`）。位置、字級、顏色不開放：Bevy 的位置也是固定的（同檔 `:195-200`），有人點名再加 |
+| `DeviceName()` 的測試檢查「不是空字串」（第 7 節） | `[gp-frames-device]` 只印出名稱，不檢查 | 審查第 13 條：SDL 說這個屬性驅動可以不給（`GPUDevice` 以 `nullptr` 為預設取），空字串是合法的值；檢查它等於把環境的性質當成契約 |

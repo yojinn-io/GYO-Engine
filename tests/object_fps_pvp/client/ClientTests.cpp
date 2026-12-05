@@ -461,12 +461,11 @@ struct Setup final {
     }
     [[nodiscard]] const PC::ScreenChange& Screen() { return client->Buffer().Find<PC::ScreenDirector>()->Current(); }
     [[nodiscard]] const PC::FrameNotes& Notes() { return *Client().Resource<PC::FrameNotes>(); }
-    // The screen's document root (its UiRoot, its state, its bindings), or 0.
-    // The screen's root (the engine's performance overlay has a root of its own, at its order).
+    // The screen's document root (its UiRoot, its state, its bindings), or 0; not the engine's performance overlay's
+    // (marked PerformanceOverlayRoot).
     K::EntityId Root() {
         for (const K::EntityId id : Client().Entities()) {
-            const auto* root = Client().Get<GYO::Engine::Ui::UiRoot>(id);
-            if (root != nullptr && root->order != PO::kOverlayOrder) return id;
+            if (Client().Get<GYO::Engine::Ui::UiRoot>(id) != nullptr && Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) return id;
         }
         return 0;
     }
@@ -4206,11 +4205,11 @@ TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives
 
 namespace {
 
-// The engine's performance overlay's root in the Frame World (at its own order), or null.
+// The engine's performance overlay's root in the Frame World (marked PerformanceOverlayRoot), or null.
 const GYO::Engine::Ui::UiRoot* OverlayRootOf(Setup& setup, const GYO::Engine::Ui::UiRootState** state) {
     for (const K::EntityId id : setup.Client().Entities()) {
         const auto* root = setup.Client().Get<GYO::Engine::Ui::UiRoot>(id);
-        if (root == nullptr || root->order != PO::kOverlayOrder) continue;
+        if (root == nullptr || setup.Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) continue;
         *state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(id);
         return root;
     }
@@ -4227,9 +4226,7 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     setup.Frames(3);
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
     const GYO::Engine::Ui::UiRootState* state = nullptr;
-    const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
-    REQUIRE_MESSAGE(overlay != nullptr, "[pvp-overlay-root] the Frame World has the overlay's root");
-    CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
+    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-overlay-default-hidden] no overlay root");
     auto* window = setup.Client().ResourceMut<W::WindowState>();
     window->known = true;
     window->physicalSize = {1280, 720};
@@ -4247,16 +4244,18 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     const PC::LoadedSettings saved = PC::LoadSettings(path);
     CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
     // Its root shows the numbers in the game's font.
-    REQUIRE(FramesUntil(setup, [&] {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
         const GYO::Engine::Ui::UiRootState* now = nullptr;
         const auto* root = OverlayRootOf(setup, &now);
-        return root != nullptr && root->canvas == "shown" && now != nullptr && now->runtime.has_value();
-    }, 400));
-    overlay = OverlayRootOf(setup, &state);
+        return root != nullptr && now != nullptr && now->runtime.has_value();
+    }, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
+    const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
+    CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
     CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
     ClickAt(setup, ElementCentre(setup, "performance_overlay"));
     setup.Frames(2);
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
+    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-pause-overlay-hidden] no overlay root");
     CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
 }
 
@@ -4362,7 +4361,6 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     setup.Frame();
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-carried]");
-    setup.Frames(1);  // the new screen's first frame: FollowPerformanceOverlay (PreUpdate) before the overlay's root (Update)
     CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-carried] the next screen shows it too");
 }
 

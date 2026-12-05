@@ -613,7 +613,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
             }
         }
     }
-    a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
+    a.font = requests->Load<TX::FontData>(A::AssetId(std::string(kUiFont)));
     for (const std::optional<present::SoundSettings::Cue>& cue : screen->presentation->sound.cues) {
         // A shot cue has no clip of its own (its weapon's shot sound is requested above).
         if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
@@ -2018,17 +2018,16 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientC
     return {};
 }
 
-// The pause's switch of the performance overlay (pvp.performance_overlay): the settings in force change at once and are
-// saved (a write that fails is in the game's log; the switch holds for this run).
+// The pause's switch of the performance overlay (pvp.pause_performance_overlay): the settings in force change at once and
+// are saved (a write that fails is in the game's log; the switch holds for this run). The settings page's switch
+// (pvp.performance_overlay) changes only what is chosen there, until it is applied.
 K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientSettings> settings, K::Res<SettingsFile> file,
                                          K::Query<K::Write<Ui::UiBindings>> roots) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action != "pvp.performance_overlay") continue;
+        if (action->action != "pvp.pause_performance_overlay") continue;
         settings->performanceOverlay = !settings.Read().performanceOverlay;
-        if (!file->path.empty()) {
-            if (auto saved = SaveSettings(file->path, settings.Read()); !saved) {
-                Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings were not saved: " + Base::Describe(saved.error()));
-            }
+        if (auto saved = SaveSettingsFile(*file, settings.Read()); !saved) {
+            Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings were not saved: " + Base::Describe(saved.error()));
         }
         if (auto bindings = roots.GetMut<Ui::UiBindings>(action->root)) {
             bindings->Set("performance_overlay", PerformanceOverlayLabel(settings.Read().performanceOverlay));
@@ -3735,7 +3734,7 @@ void ConfigureClient(O::ProductSetup& setup) {
 GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings) {
     GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions options;
     options.visible = settings.performanceOverlay;
-    options.font = std::string(kOverlayFont);
+    options.font = std::string(kUiFont);
     return options;
 }
 

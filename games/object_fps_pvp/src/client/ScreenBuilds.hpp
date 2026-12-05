@@ -38,6 +38,10 @@ struct SettingsFile final {
     std::string path;
 };
 
+// Writes the settings to the file (SaveSettings): true when written, false when the file has no path (nothing to do).
+[[nodiscard]] GYO::Engine::Base::Result<bool, GYO::Engine::IO::IOError> SaveSettingsFile(const SettingsFile& file,
+                                                                                         const ClientSettings& settings);
+
 // The player's words for the performance overlay's switch (the settings page's and the pause's).
 [[nodiscard]] std::string PerformanceOverlayLabel(bool shown);
 

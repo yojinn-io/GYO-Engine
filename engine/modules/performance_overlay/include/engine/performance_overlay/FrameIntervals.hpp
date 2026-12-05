@@ -23,13 +23,11 @@ public:
     // The index-th interval kept, oldest first (index < Size()).
     [[nodiscard]] std::int64_t At(std::size_t index) const noexcept;
 
-    // Over the intervals kept; 0 when none is kept.
-    [[nodiscard]] double MeanMilliseconds() const noexcept;
-    [[nodiscard]] double MaxMilliseconds() const noexcept;
-    // Frames per second at the mean interval.
+    // Over the intervals kept, in nanoseconds; 0 when none is kept.
+    [[nodiscard]] double MeanNanoseconds() const noexcept;
+    [[nodiscard]] std::int64_t MaxNanoseconds() const noexcept;
+    // Frames per second at the mean interval; 0 when none is kept.
     [[nodiscard]] double FramesPerSecond() const noexcept;
-
-    friend bool operator==(const FrameIntervals& a, const FrameIntervals& b) noexcept;
 
 private:
     std::array<std::int64_t, kHistoryFrames> values_{};

@@ -434,8 +434,8 @@ int CheckDrawing(O::Product& product, const std::int64_t frames, const O::Runner
     return 0;
 }
 
-// Milliseconds with two decimals.
-std::string Milliseconds(const GYO::Engine::Time::Duration duration) {
+// A duration in milliseconds with two decimals, for the overlay's lines.
+std::string OverlayMilliseconds(const GYO::Engine::Time::Duration duration) {
     const double ms = std::chrono::duration<double, std::milli>(duration).count();
     char text[32];
     std::snprintf(text, sizeof text, "%.2f ms", ms);
@@ -457,9 +457,9 @@ std::vector<std::string> OverlayLines(const GYO::Plugins::SDLGPU::SDLGPUStatus& 
     if (const auto timing = gpu.LastFrameTiming()) {
         GYO::Engine::Time::Duration cpu{0};
         for (const auto& pass : timing->passes) cpu += pass.cpu;
-        lines.push_back("record " + Milliseconds(cpu) + " (" + std::to_string(timing->passes.size()) + " passes)");
+        lines.push_back("record " + OverlayMilliseconds(cpu) + " (" + std::to_string(timing->passes.size()) + " passes)");
     }
-    if (const auto done = gpu.LastFrameSeenDone()) lines.push_back("GPU seen done <= " + Milliseconds(done->within));
+    if (const auto done = gpu.LastFrameSeenDone()) lines.push_back("GPU seen done <= " + OverlayMilliseconds(done->within));
     return lines;
 }
 

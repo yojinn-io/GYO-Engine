@@ -211,12 +211,10 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             mode.Send(W::SetWindowMode{edited.window});
             *settings = edited;
             std::string status = "適用しました";
-            if (file->path.empty()) {
-                status += "（保存先がないため、保存していません）";
-            } else if (auto saved = SaveSettings(file->path, edited); !saved) {
+            if (auto saved = SaveSettingsFile(*file, edited); !saved) {
                 status += "。保存できません: " + Base::Describe(saved.error());
             } else {
-                status += "。保存しました";
+                status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";
             }
             bindings->Set("settings_status", status);
         } else {
@@ -372,6 +370,12 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
         if (auto replaced = product.ReplaceWorld("Sim", {}); !replaced) return Base::Err(std::move(replaced).error());
     }
     return product.ReplaceWorld("Frame", {});
+}
+
+Base::Result<bool, GYO::Engine::IO::IOError> SaveSettingsFile(const SettingsFile& file, const ClientSettings& settings) {
+    if (file.path.empty()) return false;
+    if (auto saved = SaveSettings(file.path, settings); !saved) return Base::Err(std::move(saved.error()));
+    return true;
 }
 
 std::string PerformanceOverlayLabel(const bool shown) { return shown ? "パフォーマンス表示: オン" : "パフォーマンス表示: オフ"; }
