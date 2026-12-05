@@ -50,6 +50,18 @@ ResolvedImage ResolveImage(const ImageRef& image, const TextureFilter filter, co
     return out;
 }
 
+std::optional<TextureFormat> TextureFormatOf(const Image::ImageFormat image, const TextureFormat sampled) noexcept {
+    const bool decoded = SampledAsLinear(sampled);
+    switch (image) {
+    case Image::ImageFormat::Rgba8: return decoded ? TextureFormat::Rgba8UnormSrgb : TextureFormat::Rgba8Unorm;
+    case Image::ImageFormat::Bc7: return decoded ? TextureFormat::Bc7RgbaUnormSrgb : TextureFormat::Bc7RgbaUnorm;
+    case Image::ImageFormat::Bc5:
+        if (decoded) return std::nullopt;
+        return TextureFormat::Bc5RgUnorm;
+    }
+    return std::nullopt;
+}
+
 std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::ImageData* data,
                                            std::shared_ptr<const Image::ImageData> holder, RenderTextures& textures,
                                            Math::Vec2& size) {
@@ -66,18 +78,26 @@ std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::Ima
         if (!key.asset.empty()) {
             for (auto it = entries_.begin(); it != entries_.end();) {
                 if (it->first.asset == key.asset && (it->first.life != key.life || it->first.revision != key.revision)) {
-                    textures.Release(it->second.texture);
+                    if (it->second.texture) textures.Release(*it->second.texture);
                     it = entries_.erase(it);
                 } else {
                     ++it;
                 }
             }
         }
-        const std::span<const std::uint8_t> pixels = data->Pixels();
-        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, key.format},
-                                             std::vector<std::uint8_t>(pixels.begin(), pixels.end()));
-        Entry entry{id, Math::Vec2{static_cast<float>(data->Width()), static_cast<float>(data->Height())}, std::move(holder), false};
-        found = entries_.emplace(key, std::move(entry)).first;
+        const Math::Vec2 pictureSize{static_cast<float>(data->Width()), static_cast<float>(data->Height())};
+        const std::optional<TextureFormat> format = TextureFormatOf(data->Format(), key.format);
+        std::optional<TextureId> id;
+        if (format) {
+            const std::span<const std::uint8_t> bytes = data->Bytes();
+            id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, *format, data->LevelCount()},
+                                 std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
+        } else {
+            ++refused_;
+            lastRefusal_ = "a BC5 picture (a normal map's two channels) sampled decoded as colour: " +
+                           (key.asset.empty() ? std::string("an image the author holds") : key.asset);
+        }
+        found = entries_.emplace(key, Entry{id, pictureSize, std::move(holder), false}).first;
     }
     found->second.used = true;
     size = found->second.size;
@@ -88,7 +108,7 @@ void RenderImages::EndFrame(RenderTextures& textures) {
     for (auto it = entries_.begin(); it != entries_.end();) {
         Entry& entry = it->second;
         if (it->first.held != nullptr && !entry.used) {
-            textures.Release(entry.texture);
+            if (entry.texture) textures.Release(*entry.texture);
             it = entries_.erase(it);
             continue;
         }

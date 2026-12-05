@@ -16,6 +16,7 @@
 #include "Receipts.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
@@ -186,6 +187,102 @@ TEST_CASE("render: wrong texture asks are Programmer Errors") {
     const R::TextureId edge = textures.Create(R::TextureDesc{4, 4}, Pixels(4, 4));
     textures.Update(edge, R::TextureRegion{3, 3, 1, 1}, Pixels(1, 1));
     CHECK_MESSAGE(textures.Pending().size() == 4, "[rd-tex-edge-region] a region on the far edges is accepted");
+}
+
+// ---- Compressed textures and levels (render-pipeline F declaration 1.3 points 7 and 8, F1-T7; RD-11, RD-27)
+
+TEST_CASE("render: a texture's bytes are each level's by its format, level 0 first, each level half the last") {
+    CHECK_MESSAGE(R::TextureLevelBytes(R::TextureFormat::Rgba8UnormSrgb, 3, 2) == 24, "[rd-level-rgba8] 4 bytes a pixel");
+    CHECK_MESSAGE(R::TextureLevelBytes(R::TextureFormat::Bc7RgbaUnorm, 8, 4) == 32, "[rd-level-blocks] 16 bytes a 4 x 4 block");
+    CHECK_MESSAGE((R::TextureLevelBytes(R::TextureFormat::Bc5RgUnorm, 5, 3) == 32 && R::TextureLevelBytes(R::TextureFormat::Bc7RgbaUnormSrgb, 1, 1) == 16),
+                  "[rd-level-part-block] an edge's part block is a whole one");
+    CHECK_MESSAGE((R::TextureMaxLevels(8, 4) == 4 && R::TextureMaxLevels(1, 1) == 1 && R::TextureMaxLevels(5, 3) == 3),
+                  "[rd-level-max] down to 1 x 1");
+    // 8 x 4, 4 x 2, 2 x 1, 1 x 1: 32 + 16 + 16 + 16.
+    CHECK_MESSAGE((R::TextureBytes(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 4}) == 80),
+                  "[rd-level-sum] every level's bytes");
+    CHECK_MESSAGE((R::TextureBytes(R::TextureDesc{4, 2, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 3}) == 32 + 8 + 4),
+                  "[rd-level-sum-rgba8] each level half the last, at least 1");
+    CHECK_MESSAGE(R::TextureDesc{}.levels == 1, "[rd-level-default] one level by default");
+
+    R::RenderTextures textures;
+    const R::TextureDesc mipped{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnormSrgb, 4};
+    const R::TextureId id = textures.Create(mipped, std::vector<std::uint8_t>(80, 3));
+    const auto* made = std::get_if<R::TextureCreate>(&textures.Pending()[0]);
+    REQUIRE(made != nullptr);
+    CHECK_MESSAGE((made->id == id && made->desc == mipped && made->pixels.size() == 80), "[rd-level-ask] the make ask carries the levels and all their bytes");
+}
+
+TEST_CASE("render: a texture of levels or of blocks asked wrongly is a Programmer Error; only one level of Rgba8 is updated") {
+    R::RenderTextures textures;
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 4}, std::vector<std::uint8_t>(32)));
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 0}, {}));
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 5}, std::vector<std::uint8_t>(172)));
+    // A compressed texture's level 0 is whole blocks: 6 by 8 is 2 by 2 blocks of 16 bytes, the size adds up.
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{6, 8, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm}, std::vector<std::uint8_t>(64)));
+    const R::TextureId blocks = textures.Create(R::TextureDesc{4, 4, R::TextureFilter::Linear, R::TextureFormat::Bc5RgUnorm}, std::vector<std::uint8_t>(16));
+    GYO_CHECK_ASSERTS(textures.Update(blocks, R::TextureRegion{0, 0, 1, 1}, Pixels(1, 1)));
+    const R::TextureId levels = textures.Create(R::TextureDesc{2, 1, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 2}, Pixels(3, 1));
+    GYO_CHECK_ASSERTS(textures.Update(levels, R::TextureRegion{0, 0, 1, 1}, Pixels(1, 1)));
+    const R::TextureId colour = textures.Create(R::TextureDesc{2, 1, R::TextureFilter::Linear, R::TextureFormat::Rgba8UnormSrgb}, Pixels(2, 1));
+    textures.Update(colour, R::TextureRegion{0, 0, 1, 1}, Pixels(1, 1));
+    CHECK_MESSAGE(std::holds_alternative<R::TextureUpdate>(textures.Pending().back()), "[rd-update-rgba8] one level of Rgba8UnormSrgb is updated");
+}
+
+TEST_CASE("render: BC7 sRGB samples as linear light, BC7 and BC5 as stored") {
+    CHECK_MESSAGE(R::SampledAsLinear(R::TextureFormat::Bc7RgbaUnormSrgb), "[rd-linear-bc7-srgb] BC7 sRGB is decoded");
+    CHECK_MESSAGE((!R::SampledAsLinear(R::TextureFormat::Bc7RgbaUnorm) && !R::SampledAsLinear(R::TextureFormat::Bc5RgUnorm)),
+                  "[rd-linear-bc-stored] the others as stored");
+}
+
+TEST_CASE("render: an image's texture takes the image's format and levels as sampled; a BC5 picture decoded is refused, counted once") {
+    namespace I = GYO::Engine::Image;
+    using Format = R::TextureFormat;
+    const auto image = [](const I::ImageFormat format, const I::ColorSpace space) {
+        // 8 x 4, every level: Rgba8 128 + 32 + 8 + 4 bytes, a block format 32 + 16 + 16 + 16.
+        const std::size_t bytes = format == I::ImageFormat::Rgba8 ? 172 : 80;
+        return std::make_shared<const I::ImageData>(8, 4, space, format, 4, std::vector<std::uint8_t>(bytes, 5));
+    };
+    struct Case {
+        I::ImageFormat stored;
+        Format sampled;
+        std::optional<Format> texture;
+        const char* tag;
+    };
+    const Case cases[] = {
+        {I::ImageFormat::Rgba8, Format::Rgba8Unorm, Format::Rgba8Unorm, "[rd-image-rgba8-stored]"},
+        {I::ImageFormat::Rgba8, Format::Rgba8UnormSrgb, Format::Rgba8UnormSrgb, "[rd-image-rgba8-decoded]"},
+        {I::ImageFormat::Bc7, Format::Rgba8Unorm, Format::Bc7RgbaUnorm, "[rd-image-bc7-stored]"},
+        {I::ImageFormat::Bc7, Format::Rgba8UnormSrgb, Format::Bc7RgbaUnormSrgb, "[rd-image-bc7-decoded]"},
+        {I::ImageFormat::Bc5, Format::Rgba8Unorm, Format::Bc5RgUnorm, "[rd-image-bc5-stored]"},
+        {I::ImageFormat::Bc5, Format::Rgba8UnormSrgb, std::nullopt, "[rd-image-bc5-decoded]"},
+    };
+    for (const Case& c : cases) {
+        const std::string tag = c.tag;
+        CAPTURE(tag);
+        CHECK_MESSAGE(R::TextureFormatOf(c.stored, c.sampled) == c.texture, tag);
+        R::RenderTextures textures;
+        R::RenderImages images;
+        const auto picture = image(c.stored, c.stored == I::ImageFormat::Bc5 ? I::ColorSpace::Linear : I::ColorSpace::Srgb);
+        R::ResolvedImage resolved = R::ResolveImage(R::ImageRef{picture}, R::TextureFilter::Linear, nullptr);
+        resolved.key.format = c.sampled;
+        Vec2 size{};
+        const std::optional<R::TextureId> id = images.Use(resolved.key, resolved.data, resolved.holder, textures, size);
+        if (!c.texture) {
+            CHECK_MESSAGE((!id.has_value() && textures.Pending().empty() && images.Refused() == 1 && !images.LastRefusal().empty()),
+                          "[rd-image-refused] not drawn, no texture asked, counted");
+            CHECK_MESSAGE((!images.Use(resolved.key, resolved.data, resolved.holder, textures, size).has_value() && images.Refused() == 1),
+                          "[rd-image-refused-once] counted once, not each frame");
+            continue;
+        }
+        REQUIRE(id.has_value());
+        const auto* made = std::get_if<R::TextureCreate>(&textures.Pending()[0]);
+        REQUIRE(made != nullptr);
+        CHECK_MESSAGE(made->desc.format == *c.texture, tag);
+        CHECK_MESSAGE((made->desc.levels == 4 && made->pixels.size() == picture->Bytes().size()),
+                      "[rd-image-levels] the texture has the image's levels and all their bytes");
+        CHECK_MESSAGE(images.Refused() == 0, "[rd-image-not-refused]");
+    }
 }
 
 // ---- Render targets and formats (render-pipeline declaration section 13, A1)
