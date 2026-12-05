@@ -105,3 +105,4 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 - 順手更正：本線兩個突變的 `guards` 寫成「4.2 G6」，G5～G8 在宣告的 4.1（4.2 是 object_connect），改成 4.1。
 
 上面「未跑／未確認」裡「`sfx.json` 不在＋有武器」那一條，由這個案例補上。
+- 本機：`object_fps_pvp` 的 ctest 11 個分片全過。L1（`41a642787`，run 47515262757，手動 dispatch）：linux-x64、windows-x64、macos-arm64 全部 success。
