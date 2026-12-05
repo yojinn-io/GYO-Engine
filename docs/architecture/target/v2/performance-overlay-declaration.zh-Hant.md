@@ -1,7 +1,7 @@
 # 效能 HUD Module 的事前宣告（`v8-arch-gyo2-performance-overlay`）
 
 日期：2026-12-05。「任務卡」效能 HUD Module（架構師開的卡）。作者 Opus 5.5／high。
-狀態：**修訂 1，等使用者核准**。核准、使用者說「開始」之後才動工。
+狀態：**修訂 1，已核准**（使用者 2026-12-05：「選 B，核准，開始」＝第 9 節第 1 點 A、第 2 點放、第 3 點 B）。實作時的調整見第 10 節；Module 的頁面是 [performance-overlay.zh-Hant.md](performance-overlay.zh-Hant.md)。
 修訂 1（2026-12-05）：開關從啟動參數改到 Client 的設定頁，執行中隨時切換（第 4.5 節；使用者原話在下面）。
 
 **使用者原話**（2026-12-05，在「任務卡」Client 畫面閃爍；閃爍卡照四樣格式轉給主會話）：
@@ -210,3 +210,18 @@ v8-arch-gyo2-performance-overlay
    - 建議 B：使用者說「隨時」、而且是為了自己測試時發現問題，問題多半在遊戲中出現。
 
 開關的資料形式（`settings.json` 可省略的鍵、版本號不變）、預設關、Module 名字與欄位，這些照第 4.5 節與 AGENTS 的規則由卡片判，不另外問。
+
+## 10. 實作時的調整（2026-12-05，核准後）
+
+都不改第 9 節的三個決定，也不改公開的行為；照 AGENTS 由卡片判，記在這裡供合併前核准。
+
+| 宣告寫的 | 實作 | 理由 |
+|---|---|---|
+| 一個 Module 進兩種 World（4.1） | 三個單位：程式庫 `performance_overlay`（共用的型別）、`world_performance_overlay`（UI 的 World）、`performance_overlay_render`（畫圖的 World） | 照 `ui`／`world_ui`／`ui_render` 的形狀：一個 Module 的依賴只有一份，合在一起會逼 UI 的 World 也帶 `render`、`render_world`；畫圖端又不能依賴進 World 的 World 端（O-E3：進 World 的依賴要在同一個 World，第一次跑測試時撞到），所以共用的型別放程式庫。產品列兩個名字 |
+| 幀間隔在 `Last` 讀（4.2） | 在 `Update` 讀（顯示也在那裡更新）；給 render 的資料在 `Last` 寫 | 量測與寫字同一個 System，數字和歷史同一幀；`Last` 只抄出去 |
+| 三種顏色的分界（4.4、PO-T6） | 綠到紅的線性混合，比例＝幀間隔／最低 FPS 的幀間隔 | 照 Bevy shader 的實際寫法（`frame_time_graph.wesl` 的 `mix(green, red, dt / dt_max)`）；宣告寫的「中間是黃」是混合的中段 |
+| 曲線在主目標右上角、固定實際像素，框接在下面（4.4） | 曲線畫在框裡（數字那行的下面），用 UI 根的 viewport 與設計畫布的座標 | 用 ui 的 `FitDesignCanvas` 算同一個縮放，字和曲線的位置一起縮，宣告擔心的「差幾個像素」不會發生 |
+| 長條的寬度與高度（4.4） | 寬度固定（框寬／120，最新的在右邊），最短 1 個設計單位 | 歷史沒滿時長條從右邊長出來，不會變寬；比目標快的幀也看得到 |
+| 啟動錯誤「錯誤碼分得出是哪一種」（PO-T7）；宣告寫在 `Configure` 回報 | PO-E1（沒給、不是相對路徑、沒有 content root）、PO-E2（讀不到）、PO-E3（不是字型）；`Configure` 只記下，列了它的 World 在 `Finish` 回報 | 碼同 `boot_logo` 的 BL-E1～BL-E3。執行檔登記的單位每個都跑 `Configure`，同一個測試執行檔的 Match Product 沒給字型就起不來（Client 測試第一次跑時撞到）；沒有 World 列它時不要求字型（`[po-unlisted]`） |
+| 暫停畫面的開關「同 (b)」（PO-T8 (d)） | 按一下立刻生效並存檔（沒有「適用」） | 暫停畫面沒有「適用」鍵；存不了記 log，這次執行照樣切換 |
+| 設定檔的路徑在設定頁自己的狀態 | 每個畫面的 Frame World 都有 `SettingsFile`（設定頁與暫停畫面共用） | 兩個地方都要存；不各自從 `ClientStart` 抄 |

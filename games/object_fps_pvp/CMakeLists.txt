@@ -101,7 +101,7 @@ endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
-        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine
+        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::PerformanceOverlay
     PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender
     SOURCES
     src/client/BoxModel.cpp
@@ -128,7 +128,7 @@ gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main
     SOURCES
     src/client_main.cpp)
 gyo_product_units(${object_fps_pvp_main} MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_ui ui_render
+    world_ui ui_render world_performance_overlay performance_overlay_render
     PLUGINS sdl_window sdl_audio sdl_gpu)
 
 gyo_game_add_executable(match OUT_TARGET object_fps_pvp_match

@@ -1,0 +1,64 @@
+# Engine 的效能 HUD（`engine/modules/performance_overlay`、`world_performance_overlay`、`performance_overlay_render`）
+
+更新：2026-12-05（新頁，`v8-arch-gyo2-performance-overlay`）。由來：[事前宣告](performance-overlay-declaration.zh-Hant.md)修訂 1（使用者 2026-12-05 動工前核准「選 B，核准，開始」）。**Design Invariants 的最終文字在合併前核准定**。
+
+Owner：架構。程式：`engine/modules/performance_overlay/`（程式庫，`GYO::Engine::PerformanceOverlay`，target `GYO::PerformanceOverlay`：資料型別）、`engine/modules/world_performance_overlay/`（`GYO::Engine::WorldPerformanceOverlay`，target `GYO::WorldPerformanceOverlay`，登記單位 `WorldPerformanceOverlayModule`）、`engine/modules/performance_overlay_render/`（`GYO::Engine::PerformanceOverlayRender`，target `GYO::PerformanceOverlayRender`，登記單位 `PerformanceOverlayRenderModule`）。行為測試：`tests/common/performance_overlay/`（ctest `performance_overlay.module`）、Object_PvP 的設定頁與暫停畫面（`tests/object_fps_pvp/client/ClientTests.cpp`「client: settings: …」「the pause's switch …」）。
+
+## 一個例子
+
+使用者在 Windows 上玩 Object_PvP，覺得畫面一頓一頓的。遊戲中按 Esc，暫停畫面的「パフォーマンス表示: オフ」按一下變成オン：畫面右上角馬上出現一塊半透明的框，第一行 `58.9 FPS  17.0 ms  max 41.6 ms`，下面是最近 120 幀的長條（一條一幀，越高越慢，越慢越紅），再下面是 Client 加的幾行（GPU 名稱與驅動、視窗像素與 present mode、錄製的 CPU 時間、GPU 看到做完的時刻）。HUD 關著時也一直在量，所以打開的那一刻，前面兩秒的長條就在。設定存進 `settings.json`，下次啟動照舊；主菜單的「設定」也有同一個開關（按「適用」生效）。換一款用 GYO 做的解謎遊戲，作者只要把 `world_performance_overlay`、`performance_overlay_render` 列進 units、給一個字型，就有同樣的框。
+
+## 1. 位置與依賴
+
+```text
+GYO::Ui ◄── GYO::PerformanceOverlay（程式庫）
+GYO::PerformanceOverlay、GYO::Ui、GYO::WorldUi、GYO::WorldTime、GYO::WorldAsset、GYO::Text、GYO::Asset ◄── GYO::WorldPerformanceOverlay
+GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld ◄── GYO::PerformanceOverlayRender
+```
+
+- 照 `ui`（程式庫）／`world_ui`／`ui_render` 的形狀：`performance_overlay` 是程式庫（`library_only=yes`），放兩端共用的型別（`FrameIntervals`、選項、`PerformanceOverlayConfig`、`PerformanceOverlayLines`、`PerformanceOverlayGraph`、常數）。編排層規定「進 World 的依賴要在同一個 World」（O-E3），所以畫圖端不能依賴 World 端，只能依賴程式庫。
+- `world_performance_overlay`、`performance_overlay_render` 是 `library_only=no`、`default=no`：Product 不列就不帶（同 `world_ui`、`ui_render`）。
+- `world_performance_overlay` 進 UI 所在的 World（帶 `world_ui` 與 `world_time` 的 World；Client 的 Frame World）：量幀間隔、顯示字。
+- `performance_overlay_render` 進畫圖的 World（帶 `render_world` 的 World；Client 的 Render World）：畫曲線。它的 World 有 `extractFrom` 時，在 extract schedule 從來源 World 抄 `PerformanceOverlayGraph`；沒有時，同一個 World 也要帶 `world_performance_overlay`（它自己寫那個 Resource）。
+- 不碰 Kernel、`sdl_window`、`sdl_gpu`。GPU 的數字由遊戲層抄進 `PerformanceOverlayLines`（§1.3：Engine 不讀 Plugin）。
+
+## 2. 用法與後果
+
+- **選項 `PerformanceOverlayOptions`**（產品選項，`world_performance_overlay` 的 `Configure` 讀）：`visible`（預設 true：列了 Module 的作者，預設就是想看到；照 Bevy `FpsOverlayConfig::enabled`）、`font`（`world_asset` 的 `contentRoot` 下的相對路徑；Engine 沒有內建字型）。
+- **執行中的開關 `PerformanceOverlayConfig::visible`**（UI 的 World 的 Resource）：作者任何時候改，下一幀生效。World 被換掉時，新的 World 從選項的 `visible` 開始；要一直保持的作者自己在每個 World 寫一次（Client 就是這樣，第 4 節）。
+- **作者的行 `PerformanceOverlayLines`**：作者寫什麼就顯示什麼（前 `kLines` = 8 行）。Module 不解讀內容。
+- **量測**：每幀在 frame schedule 的 `Update` 把 `RealTime::delta` 放進最近 `kHistoryFrames`（120）幀的歷史；0 不放（第一幀）。歷史在 Product 的共用處，所以換畫面、World 被換掉之後接著量。關著時也量。
+- **數字**：從同一段歷史算平均幀間隔、FPS（＝1000／平均 ms）、最長的幀間隔；每 `kRefreshNanoseconds`（100 ms，真實時間）寫一次 binding。剛打開時立刻寫一次。
+- **字**：一個 UI 根，文件是 Module 在程式裡建的（不需要 catalog），`order = kOverlayOrder`（`INT32_MAX - 32`，照 Bevy 的 `FPS_OVERLAY_ZINDEX`）、`acceptsInput = false`（不吃滑鼠與鍵盤）。設計畫布 1280×720（Fit），框在右上角。關著時根切到空的 canvas。
+- **曲線**：`performance_overlay_render` 在 `kSubmitStage` 前插 `kPerformanceOverlayStage`，排一個 `Pass2D`：viewport 是 UI 根的 viewport，view 是設計畫布的座標（照 ui 的 `FitDesignCanvas`），所以曲線和框的位置一起縮放。半透明黑底，一條長條一幀（最新的在右邊），高度在 `kGraphFastest`（1/72 秒）到 `kGraphSlowest`（1/30 秒）之間取 log2 比例，顏色從綠到紅照 `幀間隔／kGraphSlowest` 線性混合（Bevy `frame_time_graph.wesl` 的 `mix(green, red, dt / dt_max)`）。最短也畫 `kLeastBarHeight`（1 個設計單位），看得到每一幀。全部一個 draw（白色貼圖）。
+- **字型讀不到**：列了 `world_performance_overlay` 的 World 的啟動錯誤（`Configure` 只讀、記下問題，`Finish` 回報），`Product::Build` 失敗。執行檔登記的單位每個都跑 `Configure`，沒有 World 列它的 Product（例：同一個執行檔的 Match）不給字型也不算錯（`[po-unlisted]`）。PO-E1：沒給、不是相對的 content path、或產品沒給 content root。PO-E2：檔案讀不到。PO-E3：不是 text Module 畫得了的字型。關著也要字型（執行中隨時會打開）。
+
+## 3. Design Invariants
+
+- **PO-1 預設與作者的選擇。** 不列就不存在；列了預設顯示，作者用選項或執行中的 Resource 關掉。沒有強制顯示或禁止顯示的守衛。
+- **PO-2 一直在量。** 關著也量；歷史跨過 World 的替換。打開時看得到打開之前的幀。
+- **PO-3 疊在最上層、不搶輸入。** 字的根在同一台相機上 `order` 最大的一級（留 32 給作者），不收輸入；曲線的 pass 插在 `kSubmitStage` 之前（產品自己在兩者之間再插 stage 時，它的 pass 會在曲線之後）。
+- **PO-4 只說數字，不判斷。** Module 不判斷「卡不卡」，不記 log，不改幀的節奏。
+- **PO-5 讀不到是錯誤。** 列了它的 World，字型讀不到是啟動錯誤（PO-E1～PO-E3），說明發生了什麼，不換別的字型。沒有 World 列它時不要求字型。
+
+守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`）、Object_PvP 的設定頁與暫停畫面（`[pvp-settings-overlay…]`、`[pvp-pause-overlay…]`）、`sdl_gpu` 的 `[gp-frames-device]`。
+
+## 4. Object_PvP 的接法
+
+- Frame World 列 `world_performance_overlay`，Render World 列 `performance_overlay_render`；產品選項 `PerformanceOverlayFor(settings)`：`visible` 照玩家的設定，字型是 UI 的 `fonts/BIZUDPGothic-Regular.ttf`。
+- **設定**：`ClientSettings::performanceOverlay`（預設 false），`settings.json` 的可省略鍵 `"performanceOverlay"`（沒有＝false；版本號不變）。
+- **兩個開關**：主菜單的「設定」頁（按「適用」生效並存檔，同 VSync）；遊戲中按 Esc 的暫停畫面（按一下立刻生效並存檔；存不了記 log，這次執行照樣切換）。
+- **接線**：每個畫面的 Frame World 一個 `PreUpdate` 的 System（`FollowPerformanceOverlay`），`ClientSettings::performanceOverlay` 和 `PerformanceOverlayConfig::visible` 不同時寫過去。
+- **GPU 的行**（`client_main.cpp`，只在設定打開時）：Frame World 的 `ExchangeIn` 讀 `SDLGPUStatus`，寫 GPU 名稱與驅動（`DeviceName()`、`DriverName()`）、視窗像素與 present mode、上一幀各 pass 錄製的 CPU 時間加總、`LastFrameSeenDone()` 的 `within`（寫成「GPU seen done <=」：是 device 看到做完的上限，不是 GPU 的時間）。
+
+## 5. 範圍的界限
+
+- 量不到：present delay、GPU 實際花的時間（SDL 3.4 沒有 timestamp query）。macOS 上要看這些，用 Metal HUD（`MTL_HUD_ENABLED=1`），GYO 不包它（照 Bevy `fps_overlay.rs:46-52`）。
+- 不做（有人點名再加）：熱鍵、啟動參數、拖曳與收合、一般化的 diagnostics store、記憶體與 draw call 等其他 monitor、把數字寫進 log。
+- 一個 Product 只有一個 World 帶 `world_performance_overlay`。兩個都帶時，同一段歷史每幀放兩次。現在沒有這種產品。
+- 字和曲線都照設計畫布縮放；視窗很小時字也很小，不另外處理。
+
+## 6. Replacement Criteria
+
+- 出現第二個讀幀間隔的人（log、別的 overlay）：把量測拆成自己的 Module（一般化的 diagnostics store），這個 Module 只讀。
+- 有產品要 GPU 的實際時間：等 SDL 有 timestamp query，或改由 `sdl_gpu` 自己寫進量測的 store。

@@ -32,6 +32,15 @@ inline constexpr K::EntityId kScreenRoot = 3'000'031;
 // player out: back to the room or the lobby it came from (the menu otherwise), with why. Any other change as it is.
 [[nodiscard]] ScreenChange EnterGame(ScreenChange change, Screen from, const std::string& dataDirectory);
 
+// Where the player's settings are saved (ClientStart::settingsPath; empty: nowhere). A Resource of every Frame World.
+struct SettingsFile final {
+    static constexpr bool kInSummary = false;
+    std::string path;
+};
+
+// The player's words for the performance overlay's switch (the settings page's and the pause's).
+[[nodiscard]] std::string PerformanceOverlayLabel(bool shown);
+
 // A System in Main/Update (after the given Systems).
 [[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after = {}, std::vector<K::ConditionRef> conditions = {});
 
@@ -42,8 +51,10 @@ void PlaceScreenCamera(K::World& world);
 void PlaceScreenDocument(K::World& world, std::string_view documentId, std::string_view canvas, GYO::Engine::Ui::UiBindings bindings,
                         GYO::Engine::Ui::UiTextFilter filter);
 
-// Every screen's part: ScreenRequest, FrameNotes and the GatewayClient (both carried to the next screen), the frame
-// budget (closes the window when it runs out) and the watch of the screen's document (FrameNotes::shown, failure).
+// Every screen's part: ScreenRequest, FrameNotes and the GatewayClient (both carried to the next screen), SettingsFile,
+// the frame budget (closes the window when it runs out), the watch of the screen's document (FrameNotes::shown,
+// failure) and the performance overlay as the settings in force have it (performance_overlay's
+// PerformanceOverlayConfig).
 // In the start screen the budget counts only once generation has ended (its frames under the boot logo are not the
 // screens a --frames run checks).
 void BuildScreenCommon(O::WorldSetup& setup);

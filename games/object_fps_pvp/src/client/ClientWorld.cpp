@@ -1956,10 +1956,11 @@ K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, OverlayRoots roots
     PutOverlay(roots, *overlay, "loading", std::move(bindings));
     return {};
 }
-K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, OverlayRoots roots) {
+K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettings> settings, OverlayRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("title", overlay->title);
     bindings.Set("resume_label", std::string("続ける"));
+    bindings.Set("performance_overlay", PerformanceOverlayLabel(settings->performanceOverlay));
     bindings.Set("evacuate_label", overlay->evacuate);
     PutOverlay(roots, *overlay, "pause", std::move(bindings));
     return {};
@@ -2007,6 +2008,25 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientC
         if (action->action != "pvp.resume") continue;
         controls->resume = true;
         page->Request(GamePage::Playing);
+    }
+    return {};
+}
+
+// The pause's switch of the performance overlay (pvp.performance_overlay): the settings in force change at once and are
+// saved (a write that fails is in the game's log; the switch holds for this run).
+K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientSettings> settings, K::Res<SettingsFile> file,
+                                         K::Query<K::Write<Ui::UiBindings>> roots) {
+    for (const Ui::UiAction* action : actions.Read()) {
+        if (action->action != "pvp.performance_overlay") continue;
+        settings->performanceOverlay = !settings.Read().performanceOverlay;
+        if (!file->path.empty()) {
+            if (auto saved = SaveSettings(file->path, settings.Read()); !saved) {
+                Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the settings were not saved: " + Base::Describe(saved.error()));
+            }
+        }
+        if (auto bindings = roots.GetMut<Ui::UiBindings>(action->root)) {
+            bindings->Set("performance_overlay", PerformanceOverlayLabel(settings.Read().performanceOverlay));
+        }
     }
     return {};
 }
@@ -3021,6 +3041,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
+    r.AddSystem<&SwitchPerformanceOverlay>(inPage("object_fps_pvp.SwitchPerformanceOverlay", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});
@@ -3689,6 +3710,13 @@ void ConfigureClient(O::ProductSetup& setup) {
     setup.Buffer().Create<SoundPort>(std::move(submitter).value());
 }
 
+GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings) {
+    GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions options;
+    options.visible = settings.performanceOverlay;
+    options.font = std::string(kOverlayFont);
+    return options;
+}
+
 O::WorldDescription ClientSimWorld(ClientOptions options) {
     // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
     // the build reads it when the screen plays).
@@ -3743,7 +3771,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
     O::WorldDescription world;
     world.name = "Frame";
     world.units = {"entity_ids", "world_time", "transform", "world_asset", "camera", "input", "window", "window_camera",
-                   "world_render", "visibility", "world_ui"};
+                   "world_render", "visibility", "world_ui", "world_performance_overlay"};
     if (window) world.units.push_back("sdl_window");
     world.options.Set(kFrameIds);
     // Per-frame Systems only: the steps are the Sim World's.
@@ -3804,8 +3832,10 @@ O::WorldDescription ClientRenderWorld(const bool gpu) {
     O::WorldDescription world;
     world.name = "Render";
     world.extractFrom = "Frame";
-    // world_time and boot_logo: the engine's boot logo over the start (boot-logo declaration 4.5), on per-frame time.
-    world.units = {"entity_ids", "world_time", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render", "boot_logo"};
+    // world_time and boot_logo: the engine's boot logo over the start (boot-logo declaration 4.5), on per-frame time;
+    // performance_overlay_render: the performance overlay's graph (the Frame World's world_performance_overlay).
+    world.units = {"entity_ids", "world_time", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render", "boot_logo",
+                   "performance_overlay_render"};
     WT::WorldTimeOptions time;
     time.fixedStep = false;
     world.options.Set(std::move(time));

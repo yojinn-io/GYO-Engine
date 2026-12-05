@@ -97,6 +97,7 @@ public:
     std::uint64_t refusedPresentModes_ = 0;
     std::string lastFailure_;
     std::string driver_;
+    std::string deviceName_;
 
 private:
     std::unique_ptr<GPUDevice> device_;
@@ -149,6 +150,7 @@ std::uint64_t SDLGPUStatus::RefusedMeshAsks() const { return service_->refusedMe
 std::uint64_t SDLGPUStatus::SkippedDraws() const { return service_->skippedDraws_; }
 std::uint64_t SDLGPUStatus::UnmappedPasses() const { return service_->unmappedPasses_; }
 const std::string& SDLGPUStatus::DriverName() const { return service_->driver_; }
+const std::string& SDLGPUStatus::DeviceName() const { return service_->deviceName_; }
 SwapchainPresentMode SDLGPUStatus::ActivePresentMode() const { return service_->ActivePresentMode(); }
 std::uint64_t SDLGPUStatus::PresentModeSets() const { return service_->presentModeSets_; }
 std::uint64_t SDLGPUStatus::RefusedPresentModes() const { return service_->refusedPresentModes_; }
@@ -176,8 +178,10 @@ void SDLGPUPlugin::Configure(O::ProductSetup& setup) {
         return;
     }
     const std::string driver = (*device)->DriverName();
+    const std::string deviceName = (*device)->DeviceName();
     service_ = std::make_unique<Service>(std::move(*device));
     service_->driver_ = driver;
+    service_->deviceName_ = deviceName;
     Service& service = *service_;
     setup.Buffer().Create<SDLGPUStatus>(service);
     // After every World (O-15), before sdl_window's OnDestroy (registered earlier, so run later): the device lets the

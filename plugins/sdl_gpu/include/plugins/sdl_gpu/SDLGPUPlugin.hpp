@@ -127,6 +127,9 @@ public:
     [[nodiscard]] std::uint64_t UnmappedPasses() const;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const;
+    // The GPU's name as its driver says it ("Apple M2", "NVIDIA GeForce RTX 4070", "llvmpipe ..."): no fixed form, to
+    // print; empty when the driver does not say it.
+    [[nodiscard]] const std::string& DeviceName() const;
     // The swapchain's present mode now (Vsync until render's Presentation asks for another).
     [[nodiscard]] SwapchainPresentMode ActivePresentMode() const;
     // Times the swapchain's present mode was set (each waits for the GPU): once per change of Presentation, never per

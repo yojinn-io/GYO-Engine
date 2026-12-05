@@ -26,6 +26,7 @@
 #include "engine/model/FbxLoader.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/math/scalar/Angle.hpp"
@@ -84,6 +85,7 @@ namespace WA = GYO::Engine::WorldAsset;
 namespace sim = object_fps_pvp::sim;
 
 namespace BL = GYO::Engine::BootLogo;
+namespace PO = GYO::Engine::PerformanceOverlay;
 
 namespace {
 
@@ -364,6 +366,7 @@ struct Setup final {
         // The connection's thresholds are client.json's, as the program sets them.
         net.session = start.config.net;
         description.options.Set(net);
+        description.options.Set(PC::PerformanceOverlayFor(start.settings));
         description.options.Set(std::move(start));
         BL::BootLogoOptions logo;
         logo.enabled = false;
@@ -455,9 +458,11 @@ struct Setup final {
     [[nodiscard]] const PC::ScreenChange& Screen() { return client->Buffer().Find<PC::ScreenDirector>()->Current(); }
     [[nodiscard]] const PC::FrameNotes& Notes() { return *Client().Resource<PC::FrameNotes>(); }
     // The screen's document root (its UiRoot, its state, its bindings), or 0.
+    // The screen's root (the engine's performance overlay has a root of its own, at its order).
     K::EntityId Root() {
         for (const K::EntityId id : Client().Entities()) {
-            if (Client().Get<GYO::Engine::Ui::UiRoot>(id) != nullptr) return id;
+            const auto* root = Client().Get<GYO::Engine::Ui::UiRoot>(id);
+            if (root != nullptr && root->order != PO::kOverlayOrder) return id;
         }
         return 0;
     }
@@ -4195,6 +4200,62 @@ TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-tab] " << canvas());
 }
 
+namespace {
+
+// The engine's performance overlay's root in the Frame World (at its own order), or null.
+const GYO::Engine::Ui::UiRoot* OverlayRootOf(Setup& setup, const GYO::Engine::Ui::UiRootState** state) {
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* root = setup.Client().Get<GYO::Engine::Ui::UiRoot>(id);
+        if (root == nullptr || root->order != PO::kOverlayOrder) continue;
+        *state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(id);
+        return root;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("client: the pause's switch shows or hides the engine's performance overlay at once, and saves the settings") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
+    REQUIRE_MESSAGE(overlay != nullptr, "[pvp-overlay-root] the Frame World has the overlay's root");
+    CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->physicalSize = {1280, 720};
+    window->focused = false;  // the pause
+    setup.Frames(2);
+    setup.Client().ResourceMut<W::WindowState>()->focused = true;
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay, "[pvp-pause-overlay] the settings in force change");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown at once");
+    CHECK_MESSAGE(setup.Binding("performance_overlay") == "パフォーマンス表示: オン", "[pvp-pause-overlay-label] " << setup.Binding("performance_overlay"));
+    CHECK_MESSAGE(CanvasShown(setup, "pause"), "[pvp-pause-overlay-stays] the pause stays");
+    const PC::LoadedSettings saved = PC::LoadSettings(path);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
+    // Its root shows the numbers in the game's font.
+    REQUIRE(FramesUntil(setup, [&] {
+        const GYO::Engine::Ui::UiRootState* now = nullptr;
+        const auto* root = OverlayRootOf(setup, &now);
+        return root != nullptr && root->canvas == "shown" && now != nullptr && now->runtime.has_value();
+    }, 400));
+    overlay = OverlayRootOf(setup, &state);
+    CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
+    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
+    setup.Frames(2);
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
+    CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
+}
+
 TEST_CASE("client: without its own player from the Match the loading screen does not end") {
     Setup setup;
     setup.holdMatch = true;  // nothing comes from the Match
@@ -4219,9 +4280,17 @@ K::SystemResult KeepResizes(K::MessageReader<W::ResizeWindow> sent, K::MessageRe
 TEST_CASE("client: settings: the sizes offered in turn, applied to the window and saved; the next start reads them") {
     std::string error;
     PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::BorderlessFullscreen, false};
+    chosen.performanceOverlay = true;
     const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
     CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-roundtrip]");
+    const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
+    REQUIRE_MESSAGE(old.has_value(), error);
+    CHECK_MESSAGE(!old->performanceOverlay, "[pvp-settings-overlay-old] a file without it: hidden");
+    CHECK_FALSE_MESSAGE(
+        PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"performanceOverlay\":1}", error)
+            .has_value(),
+        "[pvp-settings-overlay-type] not a boolean: not read");
     CHECK_FALSE_MESSAGE(PC::DecodeSettings("{\"version\":1,\"resolution\":[1000,700],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value(),
                         "[pvp-settings-fixed-sizes] a size not offered is not read");
     CHECK_FALSE(PC::DecodeSettings("{\"version\":2,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value());
@@ -4232,7 +4301,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     const PC::LoadedSettings bad = PC::LoadSettings(path);
     CHECK_MESSAGE((bad.settings == PC::ClientSettings{} && !bad.problem.empty()), "[pvp-settings-bad-file] the defaults, and why");
 
-    // The menu's settings: next size twice, borderless, VSync off, apply.
+    // The menu's settings: next size twice, borderless, VSync off, the performance overlay shown, apply.
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     PC::ClientStart* start = setup.client->Buffer().Find<PC::ClientStart>();
     REQUIRE(start != nullptr);
@@ -4267,6 +4336,11 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // VSync off
     setup.Press(I::KeyCode::Tab);
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
+    setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-resize] the window is asked for the new size once");
@@ -4276,6 +4350,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Frames(1);  // the Render World's Extract copies VSync
     CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
                   "[pvp-settings-vsync] VSync off reaches render's Presentation");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay] applied: the overlay is shown");
     CHECK_MESSAGE(setup.Binding("settings_status").find("保存しました") != std::string::npos, setup.Binding("settings_status"));
     const PC::LoadedSettings saved = PC::LoadSettings(path);
     CHECK_MESSAGE((saved.problem.empty() && saved.settings == chosen), "[pvp-settings-saved] " << saved.problem);
@@ -4283,6 +4358,8 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     setup.Frame();
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-carried]");
+    setup.Frames(1);  // the new screen's first frame: FollowPerformanceOverlay (PreUpdate) before the overlay's root (Update)
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-carried] the next screen shows it too");
 }
 
 TEST_CASE("client: settings: the start's settings are the first screen's; what is not applied is dropped when the page is left") {
@@ -4300,7 +4377,7 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
     CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 戻る
     setup.Load();
     setup.Press(I::KeyCode::Tab);
@@ -4345,7 +4422,7 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
-    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     resized.clear();
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
@@ -4876,6 +4953,7 @@ struct NetworkClient final {
         start.dataDirectory = directory.Utf8();
         start.config = ShippedClientConfig();
         start.gateway = gateway;
+        description.options.Set(PC::PerformanceOverlayFor(start.settings));
         description.options.Set(start);
         BL::BootLogoOptions logo;
         logo.enabled = false;

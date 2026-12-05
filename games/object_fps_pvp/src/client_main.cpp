@@ -41,6 +41,7 @@
 #include "engine/os/Files.hpp"
 #include "engine/os/Machine.hpp"
 #include "engine/os/SocketAddress.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/os/Process.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/threads/WorkerPool.hpp"
@@ -57,6 +58,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -78,6 +80,7 @@ namespace WT = GYO::Engine::WorldTime;
 namespace I = GYO::Engine::Input;
 namespace PC = object_fps_pvp::client;
 namespace PW = object_fps_pvp::world;
+namespace PO = GYO::Engine::PerformanceOverlay;
 
 void Log(const GYO::Engine::Base::LogLevel level, const std::string& text) { GYO::Engine::Base::Log(level, GYO_GAME_ID, text); }
 
@@ -431,6 +434,35 @@ int CheckDrawing(O::Product& product, const std::int64_t frames, const O::Runner
     return 0;
 }
 
+// Milliseconds with two decimals.
+std::string Milliseconds(const GYO::Engine::Time::Duration duration) {
+    const double ms = std::chrono::duration<double, std::milli>(duration).count();
+    char text[32];
+    std::snprintf(text, sizeof text, "%.2f ms", ms);
+    return text;
+}
+
+// The performance overlay's lines from sdl_gpu's status and the window: the GPU and its driver, the window's pixels and
+// the swapchain's present mode, the CPU time the last frame's passes took to record, and when the GPU was seen done
+// with a frame (an upper bound by the device's looks, not the GPU's time: SDLGPUStatus::LastFrameSeenDone).
+std::vector<std::string> OverlayLines(const GYO::Plugins::SDLGPU::SDLGPUStatus& gpu, const W::WindowState* window) {
+    std::vector<std::string> lines;
+    const std::string& device = gpu.DeviceName();
+    lines.push_back("GPU " + (device.empty() ? std::string("?") : device) + " (" + gpu.DriverName() + ")");
+    std::string present = std::string("present ") + GYO::Plugins::SDLGPU::ToString(gpu.ActivePresentMode());
+    if (window != nullptr && window->known) {
+        present = std::to_string(window->physicalSize.x) + "x" + std::to_string(window->physicalSize.y) + "  " + present;
+    }
+    lines.push_back(std::move(present));
+    if (const auto timing = gpu.LastFrameTiming()) {
+        GYO::Engine::Time::Duration cpu{0};
+        for (const auto& pass : timing->passes) cpu += pass.cpu;
+        lines.push_back("record " + Milliseconds(cpu) + " (" + std::to_string(timing->passes.size()) + " passes)");
+    }
+    if (const auto done = gpu.LastFrameSeenDone()) lines.push_back("GPU seen done <= " + Milliseconds(done->within));
+    return lines;
+}
+
 // The Client's Product from its first screen, until its window closes.
 int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_ptr<PC::ClientContent> content, const std::string& contentRoot,
                WA::WorkerPoolExecutor& executor, WA::WorkerPoolExecutor& compute, const bool verbose) {
@@ -443,6 +475,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     net.role = N::NetRole::Client;
     net.session = start.config.net;
     description.options.Set(net);
+    description.options.Set(PC::PerformanceOverlayFor(start.settings));
     description.options.Set(std::move(start));
     PC::ClientOptions options{std::move(content), 0, userId, &compute};
     O::WorldDescription frameWorld = PC::ClientFrameWorld(options);
@@ -457,6 +490,13 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
             const auto* drawn = w.Resource<PC::DrawnFrames>();
             if (drawn == nullptr || drawn->shown != now.shown || drawn->skipped != now.skipped || drawn->waiting != now.waiting || !drawn->known) {
                 w.SetResource(now);
+            }
+            // The performance overlay's lines of the GPU and the window, while the player's settings show it.
+            const auto* settings = w.Resource<PC::ClientSettings>();
+            if (settings != nullptr && settings->performanceOverlay) {
+                PO::PerformanceOverlayLines lines{OverlayLines(*gpu, w.Resource<W::WindowState>())};
+                const auto* shown = w.Resource<PO::PerformanceOverlayLines>();
+                if (shown == nullptr || shown->lines != lines.lines) w.SetResource(std::move(lines));
             }
             return {};
         });
