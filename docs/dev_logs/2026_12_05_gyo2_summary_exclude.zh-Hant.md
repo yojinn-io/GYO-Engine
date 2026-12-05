@@ -99,6 +99,11 @@ J-32 的 World 沒有排除的型別：把新程式的版本號暫時改回 4，
   - `sx-relationship-target-in-summary` 第一次是 `build_failed`：編譯失敗樣本的對照組裡有一行 `static_assert` 斷言關係的目標跟著來源，Kernel 標頭是 configure 的依賴，突變讓 configure 停下。那一行拿掉（同一件事由執行期的 `[ks-sx-relationship-follows]` 守），重跑 killed。
   - 改過檔案的 catalog 逐條確認 `find` 在現在的檔案裡正好出現一次。
 
+## L1
+
+- `01a540ce3`（審查對應後）：run 47457176483，linux-x64、windows-x64、macos-arm64 全綠。
+- C1 的最後一版 `7810f8de6`：run 47435142117 全綠。
+
 ## 後續（不在本批）
 
 - object_connect 的遊戲 World 有 6 個 Resource 沒有雜湊函式也沒宣告（`Catalog`、`Playfield`、`FrameInput`、`MenuSelection`、`Session`、`RunResults`），那個 World 的 `Summary` 回 `HashMissing`（base 就是這樣）：照 (d) 由 object_connect 的作者決定寫雜湊還是宣告，之後加 `[oc-summary-ok]`。
