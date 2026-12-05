@@ -68,7 +68,7 @@
 
 ## E.2 段內共通的設計（卡片判）
 
-**例子**（貫穿三批）：PvP 的 Client，子彈打到牆。遊戲在命中點生成一個實體，帶 `ParticleEmitter{oneShot, amount: 24, lifetime: 0.35 s, speed: 4～9 m/s, facing: Velocity}`＋`MeshMaterial3d{UnlitMaterial(spark_D, Linear, BlendMode::Add)}`（火花，E1）；子彈本身帶 `Trail{lifetime: 0.12 s, width: 0.03 m}`＋一張由亮到透明的漸層圖（曳光，E2）；牆上生成一個 `Mesh3d{ForwardDecalModel()}`＋`MeshMaterial3d{ForwardDecalMaterialOf(彈孔的 StandardMaterial)}`（彈孔，E3）。遊戲照 `OneShotDuration(發射器)` 算好時間刪掉火花的實體。每幀：渲染 World 抽發射器與拖尾、用來源的 `VirtualTime` 推進粒子與拖尾的點列（暫停時不動）；每個發射器每幀組一次實例（位置、大小、角度，和相機無關），每台看得到它的相機各一個 draw，火花面向該相機、沿速度拉長是材質的 vertex 階段（E0）在 GPU 上做的；曳光的點列每幀組一次，帶的寬度方向也由 vertex shader 照各相機展開；這些 draw 和牆、玻璃的混合 draw 一起由 `Queue3d` 依距離排。Match 只有發射器與拖尾的元件（如果它帶 `world_render`），沒有任何模擬。
+**例子**（貫穿三批）：PvP 的 Client，子彈打到牆。遊戲在命中點生成一個實體，帶 `ParticleEmitter{oneShot, amount: 24, lifetime: 0.35 s, speed: 4～9 m/s, facing: Velocity}`＋`EffectMaterial3d{UnlitMaterial(spark_D, Linear, BlendMode::Add)}`（火花，E1；材質元件是 E2 後續改的，第 E.5.6 節）；子彈本身帶 `Trail{lifetime: 0.12 s, width: 0.03 m}`＋一張由亮到透明的漸層圖（曳光，E2）；牆上生成一個 `Mesh3d{ForwardDecalModel()}`＋`MeshMaterial3d{ForwardDecalMaterialOf(彈孔的 StandardMaterial)}`（彈孔，E3）。遊戲照 `OneShotDuration(發射器)` 算好時間刪掉火花的實體。每幀：渲染 World 抽發射器與拖尾、用來源的 `VirtualTime` 推進粒子與拖尾的點列（暫停時不動）；每個發射器每幀組一次實例（位置、大小、角度，和相機無關），每台看得到它的相機各一個 draw，火花面向該相機、沿速度拉長是材質的 vertex 階段（E0）在 GPU 上做的；曳光的點列每幀組一次，帶的寬度方向也由 vertex shader 照各相機展開；這些 draw 和牆、玻璃的混合 draw 一起由 `Queue3d` 依距離排。Match 只有發射器與拖尾的元件（如果它帶 `world_render`），沒有任何模擬。
 
 1. **新 Module `effect_render`**（同 `sprite_render`、`mesh_render`、`ui_render` 的命名；Bevy 生態是 bevy_hanabi 一個 crate）：渲染 World 的 Module，依賴 `render`、`render_world`、`camera_render`、`mesh_render`（第 3 點的 `Queued3dDraws` 由 `mesh_render` 登記與消耗）。來源 World 需要 `transform`、`world_render`、`world_time`（缺了是 setup 錯誤，同 `mesh_render` 的 R-E4 那一類；代號實作時照 `mesh_render` 的寫法定）。登記在 `config/modules.csv`，default=no。decal 不在這個 Module：它是 `Mesh3d`，走 `mesh_render`（E3）。
 2. **元件放 `render`、由 `world_render` 登記**（同 `Mesh3d`；總宣告第 4.1 節「來源側」）：`ParticleEmitter`（E1）、`Trail`（E2）在新的 `engine/modules/render/include/engine/render/Effects.hpp`。它們是作者的資料、不進摘要（#439 起宣告 `kInSummary = false`，取代原本空的 `HashValue`）。名字照 Godot／Bevy 生態的慣用詞，Product 的詞（彈孔、火花、曳光）不進 Engine。
@@ -221,7 +221,7 @@ C4 的 `Prepass` 值與它的退回、F2 的 `dither` 值與它的退回（各�
    - 形狀：`ParticleShape`＝`Point`／`Sphere{radius}`／`Box{halfExtents}`（Godot 還有球面、環、點列：不放空殼）。生在發射器 `GlobalTransform` 的位置與旋轉之下（形狀跟著轉）。
    - 運動：`direction`（(0, 1, 0)，發射器的局部座標）、`spread`（π/4 rad）、`speed`（`FloatRange{min, max}`，0～0）、`gravity`（(0, −9.8, 0)，世界座標）、`damping`（`FloatRange`，0）、`angle`／`angularVelocity`（`FloatRange`，0；繞面向相機的軸轉）。
    - 外觀：`size`（`FloatRange`，1 m）、`sizeEnd`（1；壽命結束時乘的倍數，中間線性）、`color`／`colorEnd`（`Color8` 白；照 bytes 線性插值，同 Godot 預設在 sRGB 空間插值〔知〕）、`facing`（`Camera`＝面向相機；`Velocity`＝Y 軸沿速度、繞它轉向相機，同 Godot 的 `PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY`＋billboard）、`velocityStretch`（0；`Velocity` 時長度乘 1＋速率×它，Unity 的 stretched billboard〔知〕）。
-   - **材質**：同一個實體的 `MeshMaterial3d`（B1 的元件，「這個實體的 3D 東西用什麼材質」；材質檔或作者持有的值都可以，抽取走 `ExtractMaterial`）。沒有時是 `UnlitMaterial({}, Linear, BlendMode::Alpha)`（白色、straight alpha；同 `Sprite` 的預設混合）。要加色就給 `BlendMode::Add` 的材質。實例色＝粒子這一刻的顏色（`Instance3D::color`），內建 unlit 乘上它（B1：顏色是實例的）；HDR 的亮火花用 `StandardMaterialOf({unlit, baseColor > 1})`，不另做粒子材質。
+   - **材質**：同一個實體的 `MeshMaterial3d`（B1 的元件，「這個實體的 3D 東西用什麼材質」；材質檔或作者持有的值都可以，抽取走 `ExtractMaterial`）。**E2 後續改成同一個實體的 `EffectMaterial3d`**（效果自己的材質元件，`MeshMaterial3d` 只給網格；第 E.5.6 節）；以下的預設與實例色不變。沒有時是 `UnlitMaterial({}, Linear, BlendMode::Alpha)`（白色、straight alpha；同 `Sprite` 的預設混合）。要加色就給 `BlendMode::Add` 的材質。實例色＝粒子這一刻的顏色（`Instance3D::color`），內建 unlit 乘上它（B1：顏色是實例的）；HDR 的亮火花用 `StandardMaterialOf({unlit, baseColor > 1})`，不另做粒子材質。
    - **材質的 vertex 階段**：`effect_render` 排隊時，材質沒有 vertex 階段（`vertexShader` 沒給、`shader` 裡也沒有 `Vertex`）就補上 Engine 的 billboard vertex（`facing` 是 `Camera`：`particle_billboard.vert`；`Velocity`：`particle_velocity.vert`；E0 的 `vertexShader`）；作者給了就照用（作者自己的 billboard、或不面向相機的粒子）。Godot 要作者自己把材質設成 `BILLBOARD_PARTICLES`，忘了設粒子就不面向相機〔知〕；hanabi 由 effect 自己帶 render shader〔知〕——gyo2 照 hanabi 預設補上、照 Godot 讓作者換。
    - **網格**：Engine 的單位四邊形（XY 平面、中心在原點、邊長 1、法線朝 −Z、uv 左上 (0, 0)、帶 tangent），每個 draw 以 pass 自己的頂點給（4 個頂點、6 個索引）。網格粒子（碎片）是 RC-E1-3。
    - **純函式**（`render`，沒有 World 也能跑、能測）：`OneShotDuration(emitter)`＝`lifetime × (2 − explosiveness)`（最後一顆在 `lifetime × (1 − explosiveness)` 生、最多活 `lifetime`）——遊戲用它排刪除的時間（渲染 World 不寫回，所以沒有 Godot 的 `finished` 訊號）；`SpawnPhase(i, amount, explosiveness)`；`StepParticle(particle, emitter, dt)`。
@@ -334,7 +334,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 
 ### E.5.2 設計（卡片判）
 
-1. **`Trail`**（`Effects.hpp`；跟著一個實體的拖尾，Unity 的 `TrailRenderer`〔知〕；Godot 與 hanabi 的拖尾是粒子的，見偏離表）：`emitting`（true）、`lifetime`（0.5 s）、`minVertexDistance`（0.1 m，同 Unity 的預設〔知〕）、`width`（0.1 m）、`widthEnd`（壽命結束時的寬度；預設同 `width`）、`color`（`Color8` 白；整條帶的實例色）。材質同 E1：同一個實體的 `MeshMaterial3d`，沒有時是白色 straight alpha 的 unlit。
+1. **`Trail`**（`Effects.hpp`；跟著一個實體的拖尾，Unity 的 `TrailRenderer`〔知〕；Godot 與 hanabi 的拖尾是粒子的，見偏離表）：`emitting`（true）、`lifetime`（0.5 s）、`minVertexDistance`（0.1 m，同 Unity 的預設〔知〕）、`width`（0.1 m）、`widthEnd`（壽命結束時的寬度；預設同 `width`）、`color`（`Color8` 白；整條帶的實例色）。材質同 E1：同一個實體的 `MeshMaterial3d`，沒有時是白色 straight alpha 的 unlit（E2 後續改成 `EffectMaterial3d`，第 E.5.6 節）。
 2. **點列**（`effect_render` 的 `SimulateTrails`；`TrailStore` 以來源實體為鍵）：每幀取實體 `GlobalTransform` 的位置；離最後一個記下的點 ≥ `minVertexDistance` 時記一點（帶時間）；頭端永遠接到這一幀的位置（帶不會落後實體）；比 `lifetime` 舊的點丟掉。時間同 E1（來源的 `VirtualTime`；暫停時不記、不老化）。`emitting` 為 false 時不記新點、舊點照常老化（瞬移、重生前由作者關掉，就不會拉出一條長線）。
 3. **中心點列在 CPU、展開在 vertex shader**（Q-E1-1 B：拖尾也改成 vertex shader，不再逐台相機在 CPU 組）：
    - CPU（`QueueEffects`，每幀每條拖尾一次、和相機無關）：點 k 兩個頂點，**位置都是中心點**；`tangent.xyz`＝點 k 的方向（相鄰兩段的平均，頭尾取那一段）、`tangent.w`＝寬度(年齡) / 2；uv：u＝年齡 / `lifetime`（頭 0、尾 1）、v＝0／1（左／右）；`normal` 不用。少於兩點不畫。
@@ -370,6 +370,27 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 - **RC-E2-3**：實體刪掉後要讓拖尾自己淡完（Unity 的 autodestruct〔知〕）→ `TrailStore` 在實體消失後保留到最後一點老化完。
 - 停止條件：要加 pass 種類、改 `Vertex3D`、ABI 或 E0 的 variant 表才做得出來 → 停下回報（那會把 E2 變成上段，照批次表的＊）；其他同第 E.4.8 節；時間超過 18 h（12 h 的 1.5 倍）停下。
 - 不做：粒子的拖尾、管狀拖尾（Godot 的 `TubeTrailMesh`）、2D 的拖尾（2D 用 `Shape2d`）。
+
+### E.5.6 E2 後續：效果自己的材質（`v8-arch-gyo2-render-e2-effect-material`）
+
+由來：E2 審查留下「拖尾、粒子讀同一個實體的 `MeshMaterial3d`，同一個實體要網格和效果兩種畫法就得拆子實體」。使用者 2026-12-05 在 side chat 定 **A：效果自己持有材質，照 hanabi 的形狀**（HANDOFF `v8-arch-gyo2-effect-material-ownership`）；本卡擬的形狀（下面 1～6）由使用者經主會話核准（2026-12-05，原話「核准」）。上段（公開介面：效果的材質元件）。Opus／high；純粹 Code Review Fable／high。前置：E2（#440）。
+
+**對照**：hanabi 的 `EffectMaterial` 是效果專用的元件、和 `ParticleEffect` 掛在同一個實體上（`bevy_hanabi/src/lib.rs:733-741`，`738b353`）〔源〕；但它只放貼圖（依 slot 綁定），shader 在效果的模組、混合在 `EffectAsset::alpha_mode`（`src/asset.rs:116`）〔源〕。gyo2 取它的形狀（獨立元件、同一個實體），內容沿用 `Material3d`（shader、參數、貼圖、混合／深度／cull），不另做一套效果材質。
+
+1. **`EffectMaterial3d`**（`Effects.hpp`，和 `ParticleEmitter`、`Trail` 同處）：欄位同 `MeshMaterial3d`——`material`（作者持有的 `Material3d`）、`file`（材質檔的 asset；給了就用它，還沒載入＝這一幀不畫）；不進摘要（`kInSummary = false`）；`world_render` 登記。
+2. **`ExtractEffects` 改讀 `EffectMaterial3d`**，不再讀 `MeshMaterial3d`；沒有時照舊是內建 unlit（白、straight alpha）。粒子與拖尾都一樣；vertex 階段的補法（第 E.4.2、E.5.2 節）不變。
+3. **`MeshMaterial3d` 只給網格**：同一個實體可以同時有 `Mesh3d`＋`MeshMaterial3d` 與 `Trail`／`ParticleEmitter`＋`EffectMaterial3d`，各畫各的；不必再拆子實體。
+4. **改名**：`effect_render` 裡抽出後的材質（原 `EffectMaterial`）改名 `ExtractedEffectMaterial`，和 `ExtractedEmitter`、`ExtractedTrail`、`ExtractedMaterial` 一致，也不和 hanabi 的 `EffectMaterial` 混。
+5. **測試**：`effect_render` 測試裡效果用的 `MeshMaterial3d` 改成 `EffectMaterial3d`；新增一案——(a) 同一個實體有 `Mesh3d`＋`MeshMaterial3d`（不透明）與拖尾、發射器＋`EffectMaterial3d`（`Add`）：網格照網格的、效果照效果的；(b) 只有 `MeshMaterial3d` 的實體上的拖尾與發射器畫內建 unlit（`Alpha`）。
+6. **文件**：RD-25、本頁第 E.2、E.4.2、E.5.2 節的「材質＝同一個實體的 `MeshMaterial3d`」改寫。HANDOFF 的決定列由主會話記。
+
+**既有判定的改動（改判定的檢證；五點）**：`effect_render` 的四案（兩台相機的 `Add`／作者的 vertex 階段、畫不了的材質、拖尾的作者 vertex 階段）只把輸入的元件從 `MeshMaterial3d` 換成 `EffectMaterial3d`，期待值不動。(1) 守的性質：效果照作者給的材質畫、作者的 vertex 階段保留、畫不了的材質照常模擬並告知。(2) 緩的面：無（期待值、標籤不變）。(3) 緊的面：新案加上「網格的材質不影響效果」。(4) 換掉的「讀 `MeshMaterial3d`」本身就是這一批改的契約，由新案 (b) 與突變 `em-none-built-in-unlit` 反向守住。(5) 證據：本機 CTest 與突變結果，記在 dev_log。
+
+**判定**：`effect_render.module` 的 `[er-effect-material-own]`、`[er-mesh-material-not-effects]`、`[er-mesh-keeps-mesh-material]`；既有測試照過。**突變**：`effects_mutations.json` 加 3 個（門檻 3）：發射器不讀 `EffectMaterial3d`、拖尾不讀、沒有時的預設不是 straight alpha。
+
+**限制**（使用者 2026-12-05 經主會話：「#446 第 1 點選 A」，維持形狀）：一個實體只有一個 `EffectMaterial3d`，同一個實體的 `ParticleEmitter` 與 `Trail` 共用它。要不同的材質——包括自訂的 vertex 階段（作者給了，兩種效果都不補 Engine 的，粒子的四邊形會被拖尾的 vertex 階段處理，反之亦然）——就把其中一個效果放到子實體。純粹 Code Review 指出的「被拒的材質在發射器、拖尾各記一次」也是這個形狀的結果，由主會話記在〈後續小事〉。
+
+**不做**：`MeshMaterial3d` 的行為不動；效果材質的獨立內容格式（hanabi 式的「只放貼圖、shader 在效果資產」）不做——要時是 RC。
 
 ## E.6 E3 小宣告：forward decal（`v8-arch-gyo2-render-e3`）
 

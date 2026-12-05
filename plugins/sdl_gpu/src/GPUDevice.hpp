@@ -96,6 +96,10 @@ struct FrameTally final {
     // Passes whose target has no picture here: neither 0 (the window, or Capture's picture) nor a render target of the
     // asks, or a render target SDL refused.
     std::uint64_t unmappedPasses = 0;
+    // Render targets made with fewer samples than asked (RenderTargetDesc::samples): the device takes fewer for the
+    // format (SDL_GPUTextureSupportsSampleCount), so it is drawn with the most it takes below them; a 3D pass whose depth
+    // then has other samples than its colour skips its draws (counted in skippedDraws).
+    std::uint64_t fewerSamples = 0;
     // SDL's text for the last refusal of this frame (a texture, a mesh, a pipeline, a depth texture); empty when none.
     std::string lastRefusal;
 };
@@ -155,6 +159,9 @@ public:
     [[nodiscard]] std::optional<std::string_view> ViewFallbackRefused(std::uint32_t slot) const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
+    // The device's name as its driver says it (SDL_PROP_GPU_DEVICE_NAME_STRING: no fixed form, to print); empty when the
+    // driver does not say it.
+    [[nodiscard]] const std::string& DeviceName() const noexcept;
     // What KeepComposited did to the window when it was claimed (NotApplicable without a window).
     [[nodiscard]] WindowCompositing Compositing() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time

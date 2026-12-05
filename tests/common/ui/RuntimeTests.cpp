@@ -12,6 +12,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <tuple>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -23,6 +24,7 @@
 namespace GYO::Test::Ui {
 using namespace GYO::Engine::Ui;
 namespace Math = GYO::Engine::Math;
+using GYO::Test::UiSupport::Replace;
 namespace {
 
 constexpr std::string_view kDocument = R"json({
@@ -202,6 +204,12 @@ UiText& Text() {
     };
 }
 
+[[nodiscard]] UiInput Activate() {
+    UiInput input;
+    input.activatePressed = true;
+    return input;
+}
+
 [[nodiscard]] UiRuntime Runtime() {
     UiRuntime runtime;
     REQUIRE(runtime.Initialize(Document()));
@@ -251,7 +259,7 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     REQUIRE(frame);
     std::vector<std::size_t> rows;
     std::size_t outcome = 0;
-    for (const UiEvaluatedElement& element : layout.value()) {
+    for (const UiEvaluatedElement& element : layout.value().elements) {
         if (element.id == "room_row") rows.push_back(GlyphsIn(frame.value().drawList, element.boundsPixels));
         if (element.id == "outcome") outcome = GlyphsIn(frame.value().drawList, element.boundsPixels);
     }
@@ -263,7 +271,7 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     auto losing = runtime.Compose(lose, viewport, text);
     REQUIRE(losing);
     // The outcome's box also holds part of button_one's centred text; "LOSE" is one glyph more than "WIN".
-    for (const UiEvaluatedElement& element : layout.value()) {
+    for (const UiEvaluatedElement& element : layout.value().elements) {
         if (element.id == "outcome") {
             CHECK_MESSAGE(GlyphsIn(losing.value().drawList, element.boundsPixels) == outcome + 1, "[ui-select-text]");
         }
@@ -339,12 +347,12 @@ TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and
     REQUIRE(layout);
 
     const UiEvaluatedElement* outside = HitTestUiLayout(
-        layout.value(),
+        layout.value().elements,
         {55.0F, 40.0F},
         true);
     CHECK(outside == nullptr);
     const UiEvaluatedElement* inside = HitTestUiLayout(
-        layout.value(),
+        layout.value().elements,
         {65.0F, 40.0F},
         true);
     REQUIRE(inside != nullptr);
@@ -352,7 +360,7 @@ TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and
     CHECK(inside->clipPixels.x == doctest::Approx(60.0F));
 
     std::size_t rowInstances = 0;
-    for (const UiEvaluatedElement& element : layout.value()) {
+    for (const UiEvaluatedElement& element : layout.value().elements) {
         if (element.id == "room_row") {
             REQUIRE(element.listItemIndex.has_value());
             CHECK(*element.listItemIndex == rowInstances);
@@ -406,9 +414,272 @@ TEST_CASE("ui_runtime: UiRuntime gives cancel priority and never falls back to p
     REQUIRE(events.value().size() == 1);
     CHECK_MESSAGE(events.value()[0].action == "back", "[ui-cancel-first]");
 
+    // No binding supplied: the elements that read one are left out (never drawn from their previews), told.
     auto missing = runtime.Compose({}, {100.0F, 100.0F}, Text());
-    REQUIRE_FALSE(missing);
-    CHECK_MESSAGE(missing.error().code == UiFailureCode::MissingBinding, "[ui-no-preview-fallback]");
+    REQUIRE(missing);
+    auto whole = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
+    REQUIRE(whole);
+    CHECK(whole.value().skipped.empty());
+    std::vector<std::string> ids;
+    for (const UiSkippedElement& skipped : missing.value().skipped) {
+        ids.push_back(skipped.id);
+        CHECK_MESSAGE(skipped.failure.code == UiFailureCode::MissingBinding, "[ui-no-preview-fallback] " << skipped.id);
+        CHECK_FALSE(skipped.listItemIndex.has_value());
+    }
+    CHECK_MESSAGE((ids == std::vector<std::string>{"gamma_slider", "room_list", "outcome"}), "[ui-no-preview-fallback]");
+    // Without fonts the list's rows and the outcome draw no glyphs: what is missing is the slider's background, track,
+    // fill and thumb.
+    CHECK_MESSAGE(missing.value().drawList.commands.size() + 4 == whole.value().drawList.commands.size(),
+                  "[ui-no-preview-fallback] what they would draw is not drawn");
+}
+
+// An element of negative size is left out with its children by the layout, the composition and the update alike:
+// a child that is not drawn takes no focus and fires no action.
+TEST_CASE("ui_runtime: an element left out takes its children with it, in the layout, the frame and the update") {
+    // The parent's width comes to 100 - 120 = -20 design units.
+    const std::string text = Replace(std::string(kDocument), R"("position": [0, 0], "size_delta": [-20, -20])",
+                                                           R"("position": [0, 0], "size_delta": [-120, -20])");
+    UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+    const UiViewport viewport{100.0F, 100.0F};
+    auto layout = runtime.EvaluateLayout(Bindings(), viewport);
+    REQUIRE(layout);
+    REQUIRE_MESSAGE(layout.value().skipped.size() == 1, "[ui-skip-negative-size]");
+    CHECK(layout.value().skipped.front().id == "stretch_parent");
+    CHECK(layout.value().skipped.front().failure.code == UiFailureCode::RuntimeState);
+    for (const UiEvaluatedElement& element : layout.value().elements) {
+        CHECK_MESSAGE(element.id != "stretch_parent", "[ui-skip-negative-size]");
+        CHECK_MESSAGE(element.id != "button_one", "[ui-skip-takes-children]");
+    }
+    auto frame = runtime.Compose(Bindings(), viewport, Text());
+    REQUIRE(frame);
+    REQUIRE(frame.value().skipped.size() == 1);
+    CHECK(frame.value().skipped.front().id == "stretch_parent");
+
+    // button_one has the focus from default_focus; it is not drawn, so activate fires nothing.
+    REQUIRE(runtime.InteractionState().focusedElement == "button_one");
+    auto activated = runtime.Update(Activate(), Bindings(), viewport, Text());
+    REQUIRE(activated);
+    CHECK_MESSAGE(activated.value().empty(), "[ui-skipped-child-no-event]");
+    // The focus goes round the elements drawn only: two, the slider, two again.
+    UiInput next;
+    next.focusNextPressed = true;
+    std::vector<std::string> visited;
+    for (int step = 0; step < 3; ++step) {
+        REQUIRE(runtime.Update(next, Bindings(), viewport, Text()));
+        visited.push_back(runtime.InteractionState().focusedElement);
+    }
+    CHECK_MESSAGE((visited == std::vector<std::string>{"button_two", "gamma_slider", "button_two"}),
+                  "[ui-skipped-child-no-focus]");
+}
+
+// An element of a list's template left out (here for a binding it reads besides the item's fields) is told once per
+// item, with the item.
+TEST_CASE("ui_runtime: an element of a list's template left out is told with its item") {
+    const std::string text = Replace(
+        std::string(kDocument), R"("text_color": { "color": "gray" })",
+        R"("text_color": { "select": { "binding": "outcome", "cases": { "lose": "white", "win": "gray" } } })");
+    UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+    UiBindingTable bindings = Bindings();
+    bindings.erase("outcome");
+    auto layout = runtime.EvaluateLayout(bindings, {100.0F, 100.0F});
+    REQUIRE(layout);
+    std::vector<std::pair<std::string, std::optional<std::size_t>>> skipped;
+    for (const UiSkippedElement& element : layout.value().skipped) skipped.emplace_back(element.id, element.listItemIndex);
+    const std::vector<std::pair<std::string, std::optional<std::size_t>>> expected{
+        {"room_row", 0U}, {"room_row", 1U}, {"outcome", std::nullopt}};
+    CHECK_MESSAGE(skipped == expected, "[ui-skip-list-item]");
+    bool listLaidOut = false;
+    for (const UiEvaluatedElement& element : layout.value().elements) listLaidOut = listLaidOut || element.id == "room_list";
+    CHECK_MESSAGE(listLaidOut, "[ui-skip-list-item] the list itself is laid out");
+}
+
+// The presentation members a document may leave out (gyo.ui reader defaults): a rect fills its parent, a fill not
+// written is not drawn, an image's tint and a text colour not written are white, a placeholder colour not written is the field's text
+// colour at 0.6 of its alpha. The writer does not write back what was not written.
+constexpr std::string_view kSparseDocument = R"json({
+  "schema": "gyo.ui",
+  "version": 2,
+  "design_canvas": { "size": [100, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF", "gray": "#808080FF", "normal": "#202020FF" },
+  "actions": [
+    { "id": "go", "payload": "none" },
+    { "id": "set_gamma", "payload": "number" },
+    { "id": "submit", "payload": "string" }
+  ],
+  "bindings": [
+    { "id": "gamma", "type": "number", "preview": 1.0 },
+    { "id": "address", "type": "string", "preview": "" }
+  ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": [],
+      "children": [
+        { "type": "panel", "id": "plain" },
+        { "type": "image", "id": "picture", "texture_asset": "tex" },
+        { "type": "text", "id": "title", "text": { "literal": "AB" } },
+        { "type": "button", "id": "go_button", "rect": { "size_delta": [-80, -80] }, "text": { "literal": "" }, "action": "go" },
+        {
+          "type": "horizontal_slider", "id": "gamma_slider", "text": { "literal": "" }, "action": "set_gamma",
+          "binding": "gamma", "minimum": 0.5, "maximum": 1.5, "step": 0.1,
+          "value_format": { "decimals": 0, "show_plus": false }
+        },
+        {
+          "type": "text_field", "id": "field", "text_color": { "color": "gray" }, "action": "submit",
+          "background": { "normal": "normal" }, "binding": "address", "max_length": 8, "placeholder": "ab"
+        }
+      ]
+    }
+  ]
+})json";
+
+TEST_CASE("ui_runtime: a document that leaves presentation members out reads with their defaults") {
+    auto parsed = UiDocumentCodec::Parse(kSparseDocument, "sparse");
+    REQUIRE_MESSAGE(parsed, "[ui-reader-defaults] " << (parsed ? std::string() : parsed.error().message + " at " +
+                                                                                    parsed.error().jsonPointer));
+    const UiDocument& document = parsed.value();
+    const std::vector<UiElement>& children = document.canvases[0].children;
+    const UiRectTransform& rect = children[2].rect;
+    CHECK_MESSAGE((rect.anchorMin.x == 0.0F && rect.anchorMin.y == 0.0F && rect.anchorMax.x == 1.0F &&
+                   rect.anchorMax.y == 1.0F && rect.pivot.x == 0.5F && rect.pivot.y == 0.5F && rect.position.x == 0.0F &&
+                   rect.position.y == 0.0F && rect.sizeDelta.x == 0.0F && rect.sizeDelta.y == 0.0F),
+                  "[ui-rect-default-fills]");
+    // A rect written in part keeps the defaults for the rest.
+    CHECK_MESSAGE((children[3].rect.sizeDelta.x == -80.0F && children[3].rect.anchorMax.x == 1.0F &&
+                   children[3].rect.pivot.y == 0.5F),
+                  "[ui-rect-default-fills] in part");
+    CHECK_FALSE(children[0].color.has_value());
+    CHECK_FALSE(children[2].textStyle.color.has_value());
+    CHECK(children[3].background.normal.empty());
+    CHECK(children[5].placeholderColor.empty());
+
+    UiRuntime runtime;
+    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
+    REQUIRE(runtime.ActivateCanvas("main"));
+    const UiBindingTable bindings{{"gamma", 1.0}, {"address", std::string()}};
+    UiText text = GYO::Test::UiSupport::TextWithFont();
+    auto frame = runtime.Compose(bindings, {100.0F, 100.0F}, text);
+    REQUIRE(frame);
+    REQUIRE(frame.value().skipped.empty());
+    // The backdrop and the field's background; the panel, the button's and the slider's fills are not written, so not
+    // drawn.
+    CHECK_MESSAGE(GYO::Test::UiSupport::All<UiQuadDraw>(frame.value().drawList).size() == 2,
+                  "[ui-fill-unwritten-not-drawn]");
+    // The image is drawn as its texture is: its tint, not written, is white.
+    const std::vector<UiImageDraw> images = GYO::Test::UiSupport::All<UiImageDraw>(frame.value().drawList);
+    REQUIRE_MESSAGE(images.size() == 1, "[ui-image-tint-default-white] the image is drawn");
+    CHECK_MESSAGE((images[0].tint == UiColor{1.0F, 1.0F, 1.0F, 1.0F}), "[ui-image-tint-default-white]");
+    // The title and the slider's value ("1") are white; the field's placeholder is the field's gray at 0.6 of its alpha.
+    UiColor placeholder = document.colors.at("gray");
+    placeholder.alpha *= 0.6F;
+    std::size_t white = 0;
+    std::size_t faded = 0;
+    for (const UiGlyphDraw& glyph : GYO::Test::UiSupport::All<UiGlyphDraw>(frame.value().drawList)) {
+        if (glyph.color == UiColor{1.0F, 1.0F, 1.0F, 1.0F}) ++white;
+        if (glyph.color == placeholder) ++faded;
+    }
+    CHECK_MESSAGE(white == 3, "[ui-text-color-default-white] " << white);
+    CHECK_MESSAGE(faded == 2, "[ui-placeholder-color-default] " << faded);
+
+    // Written back: what was not written is not written; the rect is written whole.
+    auto serialized = UiDocumentCodec::Serialize(document);
+    REQUIRE(serialized);
+    // (The document's colors have no white: a white written back would name a colour it does not have.)
+    for (const char* key : {"white", "\"tint\"", "\"track_color\"", "\"placeholder_color\"", "\"normal\": \"\""}) {
+        CHECK_MESSAGE(serialized.value().find(key) == std::string::npos, "[ui-unwritten-not-written] " << key);
+    }
+    auto again = UiDocumentCodec::Parse(serialized.value(), "again");
+    REQUIRE_MESSAGE(again, "[ui-unwritten-not-written] " << (again ? std::string() : again.error().message));
+    CHECK_FALSE(again.value().canvases[0].children[0].color.has_value());
+    CHECK_FALSE(again.value().canvases[0].children[2].textStyle.color.has_value());
+    CHECK(again.value().canvases[0].children[3].rect.sizeDelta.x == -80.0F);
+    CHECK(UiDocumentCodec::Serialize(again.value()).value() == serialized.value());
+
+    // Written, still checked: a fill that names a colour the document does not have is refused.
+    const std::string named = Replace(std::string(kSparseDocument), R"({ "type": "panel", "id": "plain" })",
+                                      R"({ "type": "panel", "id": "plain", "color": { "color": "nope" } })");
+    auto refused = UiDocumentCodec::Parse(named, "named");
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().code == UiFailureCode::MissingReference);
+    CHECK(refused.error().jsonPointer == "/canvases/0/children/0/color");
+    // A colour name written empty is refused: the empty name is the model's "not written", not a name.
+    for (const auto& [from, to, pointer] :
+         {std::tuple{R"("background": { "normal": "normal" })", R"("background": { "normal": "" })",
+                     "/canvases/0/children/5/background/normal"},
+          std::tuple{R"("action": "set_gamma",)", R"("action": "set_gamma", "thumb_color": "",)",
+                     "/canvases/0/children/4/thumb_color"},
+          std::tuple{R"("placeholder": "ab")", R"("placeholder": "ab", "placeholder_color": "")",
+                     "/canvases/0/children/5/placeholder_color"}}) {
+        auto empty = UiDocumentCodec::Parse(Replace(std::string(kSparseDocument), from, to), "empty");
+        CHECK_MESSAGE(!empty, "[ui-color-name-empty-refused] " << pointer);
+        if (!empty) CHECK((empty.error().code == UiFailureCode::MissingReference && empty.error().jsonPointer == pointer));
+    }
+}
+
+TEST_CASE("ui_runtime: a background state left empty is the state before it, drawn and written alike") {
+    auto parsed = UiDocumentCodec::Parse(kDocument, "states");
+    REQUIRE(parsed);
+    UiDocument built = parsed.value();
+    // Built by a program: button_one (the default focus) has its normal colour only.
+    UiElement& one = built.canvases[0].children[0].children[0];
+    REQUIRE(one.id == "button_one");
+    one.background.focused.clear();
+    one.background.pressed.clear();
+    const UiColor normal = built.colors.at("normal");
+    const auto normalFills = [&](const UiDocument& document) {
+        UiRuntime runtime;
+        REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
+        REQUIRE(runtime.ActivateCanvas("screen"));
+        auto frame = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
+        REQUIRE(frame);
+        std::size_t count = 0;
+        for (const UiQuadDraw& quad : GYO::Test::UiSupport::All<UiQuadDraw>(frame.value().drawList)) {
+            count += quad.color == normal ? 1U : 0U;
+        }
+        return count;
+    };
+    // The same button with its focused and pressed colours written as its normal one.
+    UiDocument written = built;
+    written.canvases[0].children[0].children[0].background.focused = "normal";
+    written.canvases[0].children[0].children[0].background.pressed = "normal";
+    const std::size_t expected = normalFills(written);
+    // button_one has the focus: not written, its focused colour is its normal one.
+    CHECK_MESSAGE(normalFills(built) == expected, "[ui-state-color-falls-back] focused, not written: the normal colour");
+    auto serialized = UiDocumentCodec::Serialize(built);
+    REQUIRE(serialized);
+    auto again = UiDocumentCodec::Parse(serialized.value(), "again");
+    REQUIRE(again);
+    CHECK_MESSAGE(normalFills(again.value()) == expected, "[ui-state-color-falls-back] written and read again, drawn alike");
+}
+
+TEST_CASE("ui_runtime: from an element the focus order does not list, the next is the first and the previous the last") {
+    const std::string text = Replace(std::string(kDocument), R"("focus_order": ["button_one", "button_two", "gamma_slider"])",
+                                     R"("focus_order": ["button_one", "gamma_slider"])");
+    for (const bool forward : {true, false}) {
+        CAPTURE(forward);
+        UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+        // The pointer focuses button_two, which the order does not list.
+        UiInput press{};
+        press.pointerAvailable = true;
+        press.pointerPrimaryPressed = true;
+        press.pointerPixels = {80.0F, 15.0F};
+        REQUIRE(runtime.Update(press, Bindings(), {100.0F, 100.0F}, Text()));
+        REQUIRE(runtime.InteractionState().focusedElement == "button_two");
+        UiInput release{};
+        release.pointerAvailable = true;
+        release.pointerPrimaryReleased = true;
+        release.pointerPixels = press.pointerPixels;
+        REQUIRE(runtime.Update(release, Bindings(), {100.0F, 100.0F}, Text()));
+        UiInput step{};
+        step.focusNextPressed = forward;
+        step.focusPreviousPressed = !forward;
+        REQUIRE(runtime.Update(step, Bindings(), {100.0F, 100.0F}, Text()));
+        CHECK_MESSAGE(runtime.InteractionState().focusedElement == (forward ? "button_one" : "gamma_slider"),
+                      "[ui-focus-from-unlisted] " << runtime.InteractionState().focusedElement);
+    }
 }
 
 TEST_CASE("ui_runtime: HitTestUiLayout uses half-open bounds and clip rectangles") {
@@ -523,10 +794,11 @@ void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engi
     UiRuntime runtime = GYO::Test::UiSupport::Runtime(document, canvas);
     auto layout = runtime.EvaluatePreviewLayout(viewport);
     REQUIRE(layout);
-    REQUIRE(layout.value().size() == layoutRows.size());
+    CHECK(layout.value().skipped.empty());
+    REQUIRE(layout.value().elements.size() == layoutRows.size());
     for (std::size_t i = 0; i < layoutRows.size(); ++i) {
         CAPTURE(i);
-        const UiEvaluatedElement& actual = layout.value()[i];
+        const UiEvaluatedElement& actual = layout.value().elements[i];
         CHECK(actual.id == layoutRows[i].id);
         CHECK(actual.drawOrder == layoutRows[i].drawOrder);
         CHECK(actual.listItemIndex.value_or(LG::kNoItem) == layoutRows[i].listItemIndex);

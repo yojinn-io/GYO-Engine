@@ -6,6 +6,7 @@
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/camera/Camera.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/window/Window.hpp"
@@ -30,6 +31,7 @@ namespace N = GYO::Engine::Net;
 namespace PW = object_fps_pvp::world;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
+namespace PO = GYO::Engine::PerformanceOverlay;
 namespace T = GYO::Engine::Transform;
 namespace Ui = GYO::Engine::Ui;
 namespace W = GYO::Engine::Window;
@@ -41,6 +43,12 @@ namespace {
 // --frames: the window closes itself when the budget runs out (every screen counts on: FrameNotes is carried).
 K::SystemResult CountFrames(K::ResMut<FrameNotes> notes, K::ResMut<W::WindowRequest> request) {
     if (notes.Read().framesLeft > 0 && --notes->framesLeft == 0) request->close = true;
+    return {};
+}
+
+// The settings in force show or hide the engine's performance overlay (written only when they differ).
+K::SystemResult FollowPerformanceOverlay(K::Res<ClientSettings> settings, K::ResMut<PO::PerformanceOverlayConfig> config) {
+    if (config.Read().visible != settings->performanceOverlay) config->visible = settings->performanceOverlay;
     return {};
 }
 
@@ -95,11 +103,10 @@ struct MenuDocument final {
     std::string status;
 };
 
-// The settings page's own state: what the player is choosing (applied with 適用), and the file.
+// The settings page's own state: what the player is choosing (applied with 適用).
 struct SettingsEdit final {
     static constexpr bool kInSummary = false;
     ClientSettings edited;
-    std::string path;
 };
 
 void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
@@ -108,6 +115,7 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     bindings.Set("resolution", "解像度: " + ResolutionText(settings.resolution) + (borderless ? "（ウィンドウ時）" : ""));
     bindings.Set("window_mode", std::string(borderless ? "画面: 全画面（枠なし）" : "画面: ウィンドウ"));
     bindings.Set("vsync", std::string(settings.vsync ? "VSync: オン" : "VSync: オフ"));
+    bindings.Set("performance_overlay", PerformanceOverlayLabel(settings.performanceOverlay));
 }
 
 Ui::UiRoot PageRoot(const MenuDocument& menu, std::string canvas) {
@@ -172,11 +180,12 @@ K::SystemResult MenuActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<Sc
     return {};
 }
 
-// The settings page: pvp.resolution / pvp.window_mode / pvp.vsync change what is chosen; pvp.apply puts it in force
-// (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode; VSync: the Render World's Presentation, CopyPresentation) and
+// The settings page: pvp.resolution / pvp.window_mode / pvp.vsync / pvp.performance_overlay change what is chosen;
+// pvp.apply puts it in force (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode;
+// VSync: the Render World's Presentation, CopyPresentation; the performance overlay: FollowPerformanceOverlay) and
 // saves it; pvp.settings_back goes back to the menu page.
 K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<SettingsEdit> edit, K::ResMut<ClientSettings> settings,
-                                K::Query<K::Write<Ui::UiBindings>> roots, K::MessageWriter<W::ResizeWindow> resize,
+                                K::Res<SettingsFile> file, K::Query<K::Write<Ui::UiBindings>> roots, K::MessageWriter<W::ResizeWindow> resize,
                                 K::MessageWriter<W::SetWindowMode> mode, K::Res<WindowFit> fit, K::ResMut<MenuPageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
         auto bindings = roots.GetMut<Ui::UiBindings>(action->root);
@@ -193,6 +202,8 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             edited.window = edited.window == W::WindowMode::Windowed ? W::WindowMode::BorderlessFullscreen : W::WindowMode::Windowed;
         } else if (id == "pvp.vsync") {
             edited.vsync = !edited.vsync;
+        } else if (id == "pvp.performance_overlay") {
+            edited.performanceOverlay = !edited.performanceOverlay;
         } else if (id == "pvp.apply") {
             // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in
             // logical pixels at the window's scale factor.
@@ -200,12 +211,10 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             mode.Send(W::SetWindowMode{edited.window});
             *settings = edited;
             std::string status = "適用しました";
-            if (edit.Read().path.empty()) {
-                status += "（保存先がないため、保存していません）";
-            } else if (auto saved = SaveSettings(edit.Read().path, edited); !saved) {
+            if (auto saved = SaveSettingsFile(*file, edited); !saved) {
                 status += "。保存できません: " + Base::Describe(saved.error());
             } else {
-                status += "。保存しました";
+                status += *saved ? "。保存しました" : "（保存先がないため、保存していません）";
             }
             bindings->Set("settings_status", status);
         } else {
@@ -364,6 +373,14 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     return product.ReplaceWorld("Frame", {});
 }
 
+Base::Result<bool, GYO::Engine::IO::IOError> SaveSettingsFile(const SettingsFile& file, const ClientSettings& settings) {
+    if (file.path.empty()) return false;
+    if (auto saved = SaveSettings(file.path, settings); !saved) return Base::Err(std::move(saved.error()));
+    return true;
+}
+
+std::string PerformanceOverlayLabel(const bool shown) { return shown ? "パフォーマンス表示: オン" : "パフォーマンス表示: オフ"; }
+
 K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after, std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
@@ -416,6 +433,7 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     setup.CarryOver<GatewayClient>("object_fps_pvp.GatewayClient");
     r.Resource<WindowFit>({.name = "object_fps_pvp.WindowFit"});
     setup.CarryOver<WindowFit>("object_fps_pvp.WindowFit");
+    r.Resource<SettingsFile>({.name = "object_fps_pvp.SettingsFile"});
     // The start screen's frames under the boot logo (while it generates) are not the screens a --frames run checks.
     std::vector<K::ConditionRef> counted;
     if (screen == Screen::Splash) counted.push_back(O::AfterGenerating());
@@ -428,6 +446,14 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     last.stage = std::string(O::DefaultSchedules::last);
     watch.mounts.push_back(std::move(last));
     r.AddSystem<&WatchDocument>(std::move(watch));
+    // Before the overlay's Update: a switch applied in a frame shows from the next.
+    K::SystemOptions follow;
+    follow.name = "object_fps_pvp.FollowPerformanceOverlay";
+    K::Mount before;
+    before.schedule = std::string(O::DefaultSchedules::frame);
+    before.stage = std::string(O::DefaultSchedules::preUpdate);
+    follow.mounts.push_back(std::move(before));
+    r.AddSystem<&FollowPerformanceOverlay>(std::move(follow));
     // The first World's notes start from the product's budget; a replaced World's come carried (O-7: a prepare
     // function that puts a default does not overwrite a value already there).
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
@@ -438,6 +464,7 @@ void BuildScreenCommon(O::WorldSetup& setup) {
         if (w.Resource<FrameNotes>() == nullptr) w.SetResource(FrameNotes{start.frames, false, {}, {}, {}});
         if (w.Resource<ClientSettings>() == nullptr) w.SetResource(start.settings);
         if (w.Resource<WindowFit>() == nullptr) w.SetResource(WindowFit{});
+        w.SetResource(SettingsFile{start.settingsPath});
         PlaceGatewayClient(w, start, gatewayNeeded);
         return {};
     });
@@ -474,8 +501,8 @@ void BuildMenu(O::WorldSetup& setup, const ScreenChange& change) {
     r.AddSystem<&SettingsActions>(std::move(settings));
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
-    setup.Prepare([status = change.status, path = start->settingsPath](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-        w.SetResource(SettingsEdit{*w.Resource<ClientSettings>(), path});
+    setup.Prepare([status = change.status](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        w.SetResource(SettingsEdit{*w.Resource<ClientSettings>()});
         w.SetResource(MenuDocument{w.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.menu")), status});
         PlaceScreenCamera(w);
         // The pages' roots: the entities are there from the start (a page's enter puts the root's components on them).

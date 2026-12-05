@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace object_fps_pvp::present {
 
@@ -18,48 +19,69 @@ namespace object_fps_pvp::present {
 // its health at or below the low mark; after the last hit it holds, then fades.
 enum class OverheadPolicy : std::uint8_t { Always, Engaged };
 
+// Each part is the file's member of its name; a part the file does not have does not show: no name: no names; no bar:
+// no bars (neither: no label at all); no engaged: a bar shows only for OverheadPolicy::Always.
 struct OverheadSettings final {
-    // Metres above the thing's anchor (a player's head, the top of a target) the label stands at.
-    float headClearanceMetres{};
-    float textPixels{};
-    std::array<float, 3> nameColor{};
-    // After the crosshair leaves a thing its name stays aimLingerSeconds, then fades over aimFadeSeconds.
-    double aimLingerSeconds{};
-    double aimFadeSeconds{};
-    // A name is at its full size within scaleFullMetres, and smaller beyond as a thing in the world would be
-    // (scaleFullMetres / distance), never below scaleMinimum.
-    float scaleFullMetres{};
-    float scaleMinimum{};
+    struct Name final {
+        float textPixels{};
+        std::array<float, 3> color{};
+        // After the crosshair leaves a thing its name stays aimLingerSeconds, then fades over aimFadeSeconds.
+        double aimLingerSeconds{};
+        double aimFadeSeconds{};
+        // A name is at its full size within scaleFullMetres, and smaller beyond as a thing in the world would be
+        // (scaleFullMetres / distance), never below scaleMinimum.
+        float scaleFullMetres{};
+        float scaleMinimum{};
+    };
     // The bar under the name: its size, the gap between the name and the bar, its back, its fill and its fill at or
-    // below lowHealth.
-    float barWidthPixels{}, barHeightPixels{}, gapPixels{};
-    std::array<float, 3> backColor{};
-    float backAlpha{};
-    std::array<float, 3> fillColor{};
-    std::array<float, 3> lowColor{};
-    // A fraction of the whole health in (0, 1).
-    float lowHealth{};
-    double holdSeconds{};
-    double fadeSeconds{};
+    // below Engaged::lowHealth.
+    struct Bar final {
+        float widthPixels{}, heightPixels{}, gapPixels{};
+        std::array<float, 3> backColor{};
+        float backAlpha{};
+        std::array<float, 3> fillColor{};
+        std::array<float, 3> lowColor{};
+    };
+    // The label over a thing: there when the file has a name or a bar (ParseOverheadSettings makes it with at least
+    // one of them), placed headClearanceMetres above the thing's anchor (a player's head, the top of a target).
+    struct Label final {
+        float headClearanceMetres{};
+        std::optional<Name> name;
+        std::optional<Bar> bar;
+    };
+    std::optional<Label> label;
+    struct Engaged final {
+        // A fraction of the whole health in (0, 1).
+        float lowHealth{};
+        double holdSeconds{};
+        double fadeSeconds{};
+    };
+    std::optional<Engaged> engaged;
 };
 
-// Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise.
+// Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise. A part it does not have is
+// left out; a part it has is read whole, and a member it does not know is an error. head_clearance_metres is needed
+// with a name or a bar (it places them); without either it places nothing and is not read into the settings.
 [[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error);
+
+// What the settings do not write, one line each: the part and what so does not show.
+[[nodiscard]] std::vector<std::string> LeftOut(const OverheadSettings& settings);
 
 // The fraction of a health bar for milli-points of a whole (both in milli-points): the whole points a player reads
 // (sim::DisplayPoints), so a thing with any health left never shows an empty bar. 0 when whole is 0.
 [[nodiscard]] float HealthFraction(std::uint32_t milliPoints, std::uint32_t wholeMilliPoints) noexcept;
 
-// The alpha of a health bar this frame. health: the bar's fraction (none: no bar). lastOwnHit: when the own player last
-// hit the thing (none: never), on the clock of now.
+// The alpha of a health bar this frame, with the settings' bar part. health: the bar's fraction (none: no bar).
+// lastOwnHit: when the own player last hit the thing (none: never), on the clock of now. engaged: the settings' engaged
+// part (none: an Engaged bar does not show).
 [[nodiscard]] float OverheadBarAlpha(OverheadPolicy policy, std::optional<float> health, std::optional<double> lastOwnHit,
-                                     double nowSeconds, const OverheadSettings& settings) noexcept;
+                                     double nowSeconds, const std::optional<OverheadSettings::Engaged>& engaged) noexcept;
 
 // The alpha of a name this frame. lastAimed: when the crosshair last rested on its thing (none: not since it was
 // last let go of), on the clock of now.
-[[nodiscard]] float AimedNameAlpha(std::optional<double> lastAimed, double nowSeconds, const OverheadSettings& settings) noexcept;
+[[nodiscard]] float AimedNameAlpha(std::optional<double> lastAimed, double nowSeconds, const OverheadSettings::Name& name) noexcept;
 
 // The scale of a name whose thing is distanceMetres from the eye.
-[[nodiscard]] float NameScale(float distanceMetres, const OverheadSettings& settings) noexcept;
+[[nodiscard]] float NameScale(float distanceMetres, const OverheadSettings::Name& name) noexcept;
 
 } // namespace object_fps_pvp::present

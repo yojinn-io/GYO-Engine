@@ -65,13 +65,17 @@ struct UiBindingDeclaration final {
     UiBindingType type{UiBindingType::String};
     std::vector<std::string> enumValues;
     std::map<std::string, UiScalarType, std::less<>> itemFields;
-    UiBindingValue preview{std::string{}};
+    // A sample value for an editor's preview (ComposePreview, EvaluatePreviewLayout); none: the elements that read
+    // the binding are left out of the preview. The run time (Compose, Update) never reads it.
+    std::optional<UiBindingValue> preview;
 };
 
+// A document that does not write a rect, or some of its members, gets these: the element fills its parent (Godot's
+// Full Rect).
 struct UiRectTransform final {
-    Math::Vec2 anchorMin{};
-    Math::Vec2 anchorMax{};
-    Math::Vec2 pivot{};
+    Math::Vec2 anchorMin{0.0F, 0.0F};
+    Math::Vec2 anchorMax{1.0F, 1.0F};
+    Math::Vec2 pivot{0.5F, 0.5F};
     Math::Vec2 position{};
     Math::Vec2 sizeDelta{};
 };
@@ -124,11 +128,15 @@ struct UiColorSource final {
 struct UiTextStyle final {
     std::string font;
     float pointSize{16.0F};
-    UiColorSource color;
+    // None: white.
+    std::optional<UiColorSource> color;
     UiHorizontalAlign horizontalAlign{UiHorizontalAlign::Left};
     UiVerticalAlign verticalAlign{UiVerticalAlign::Top};
 };
 
+// A colour named by an element (these, a slider's track, fill and thumb, a placeholder's) is a name in the document's
+// colors; an empty name: not written. A fill not written is not drawn; a placeholder's colour not written is its text
+// colour at 0.6 of its alpha.
 struct UiButtonColors final {
     std::string normal;
     std::string focused;
@@ -154,8 +162,8 @@ struct UiElement final {
     UiRectTransform rect;
     std::vector<UiElement> children;
 
-    // panel
-    UiColorSource color;
+    // panel (its colour), image (its tint); none: not drawn
+    std::optional<UiColorSource> color;
 
     // image
     std::string textureAsset;

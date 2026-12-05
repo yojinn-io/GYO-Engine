@@ -28,6 +28,12 @@ constexpr float kUnderlineThickness = 0.06F;
 constexpr float kCaretWidth = 0.08F;
 // How opaque a selection's shade is, times the text's alpha.
 constexpr float kSelectionAlpha = 0.35F;
+// A placeholder whose colour is not written is its field's text colour at this much of its alpha (Godot's LineEdit:
+// font_placeholder_color is font_color at 0.6 alpha, scene/theme/default_theme.cpp).
+constexpr float kPlaceholderAlpha = 0.6F;
+// A text's colour and an image's tint when not written: white (an image's tint multiplies its texture, so white
+// draws the texture as it is; Unity's Graphic.color and Bevy's ImageNode::color are white by default).
+constexpr UiColor kUnwrittenColor{1.0F, 1.0F, 1.0F, 1.0F};
 // A text field's text is inset from its left and right edges by this much of its width (master's).
 constexpr float kFieldInset = 0.04F;
 
@@ -351,13 +357,10 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
     return color->second;
 }
 
-[[nodiscard]] UiResult<UiColor> NamedColor(
-    const UiDocument& document,
-    std::string_view id) {
+// Validate guarantees every colour an element names exists.
+[[nodiscard]] UiColor NamedColor(const UiDocument& document, std::string_view id) {
     const auto color = document.colors.find(std::string(id));
-    if (color == document.colors.end()) {
-        return Base::Err(RuntimeError(UiFailureCode::MissingReference, "unknown color '" + std::string(id) + "'"));
-    }
+    GYO_ASSERT(color != document.colors.end());
     return color->second;
 }
 
@@ -403,6 +406,80 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
     return nullptr;
 }
 
+// What an element reads from the bindings and its list item, resolved: its colour (Panel, Image), its text and the
+// text's colour (Text, Button, HorizontalSlider; a TextField's text colour), its value (HorizontalSlider,
+// FixedStepList, TextField). Resolved once in the walk and handed to the visit, which takes them as they are.
+struct ElementReads final {
+    // A panel's colour (none: not written, not drawn) or an image's tint (kUnwrittenColor when not written).
+    std::optional<UiColor> color;
+    std::string text;
+    UiColor textColor = kUnwrittenColor;
+    const UiBindingValue* value{};
+};
+
+// The first read that does not resolve is why the element is left out of the frame.
+[[nodiscard]] UiResult<ElementReads> ResolveElementReads(
+    const UiElement& element,
+    const UiListItem* item,
+    const UiDocument& document,
+    const UiBindingTable& bindings) {
+    ElementReads reads;
+    // None when the colour is not written.
+    const auto resolveColor = [&](const std::optional<UiColorSource>& source) -> UiResult<std::optional<UiColor>> {
+        if (!source) return std::optional<UiColor>{};
+        auto color = EvaluateColor(*source, document, bindings);
+        if (!color) return Base::Err(std::move(color).error());
+        return std::optional<UiColor>(color.value());
+    };
+    const auto resolveTextColor = [&]() -> UiResult<void> {
+        auto color = resolveColor(element.textStyle.color);
+        if (!color) return Base::Err(std::move(color).error());
+        reads.textColor = color.value().value_or(kUnwrittenColor);
+        return {};
+    };
+    const auto resolveText = [&]() -> UiResult<void> {
+        auto text = EvaluateText(element.text, document, bindings, item);
+        if (!text) return Base::Err(std::move(text).error());
+        reads.text = std::move(text).value();
+        return resolveTextColor();
+    };
+    const auto resolveValue = [&]() -> UiResult<void> {
+        auto value = ResolveBinding(document, bindings, element.binding);
+        if (!value) return Base::Err(std::move(value).error());
+        reads.value = value.value();
+        return {};
+    };
+    UiResult<void> resolved;
+    switch (element.type) {
+    case UiElementType::Container:
+        break;
+    case UiElementType::Panel:
+    case UiElementType::Image: {
+        auto color = resolveColor(element.color);
+        if (!color) return Base::Err(std::move(color).error());
+        reads.color = element.type == UiElementType::Image ? color.value().value_or(kUnwrittenColor) : color.value();
+        break;
+    }
+    case UiElementType::Text:
+    case UiElementType::Button:
+        resolved = resolveText();
+        break;
+    case UiElementType::HorizontalSlider:
+        resolved = resolveText();
+        if (resolved) resolved = resolveValue();
+        break;
+    case UiElementType::FixedStepList:
+        resolved = resolveValue();
+        break;
+    case UiElementType::TextField:
+        resolved = resolveTextColor();
+        if (resolved) resolved = resolveValue();
+        break;
+    }
+    if (!resolved) return Base::Err(std::move(resolved).error());
+    return reads;
+}
+
 // The list item an element is evaluated in: the item for text and the index
 // for the evaluated layout. Both are empty outside fixed-step list templates.
 struct ListPosition final {
@@ -411,46 +488,66 @@ struct ListPosition final {
 };
 
 // The single layout walk shared by evaluation and composition: each element is
-// resolved against its parent, visited, then its list items (fixed-step lists
-// only) and its children follow in document order.
+// resolved against its parent, its reads resolved, visited, then its list items
+// (fixed-step lists only) and its children follow in document order. An element
+// of negative size, or whose reads do not resolve, is left out with its list
+// items and children, told in skipped; its siblings go on. Both walks leave out
+// the same elements, so what is drawn is what takes part in hits, focus and
+// events.
 template <class Visit>
-[[nodiscard]] UiResult<void> WalkElements(
-    const std::vector<UiElement>& elements,
-    Math::Rect parent,
-    Math::Rect parentClip,
-    ListPosition position,
-    const UiDocument& document,
-    const UiBindingTable& bindings,
-    Visit& visit) {
-    for (const UiElement& element : elements) {
-        const Math::Rect design = ResolveDesignRect(element.rect, parent);
-        const Math::Rect clip = Math::Intersection(parentClip, design);
-        auto visited = visit(element, design, clip, position);
-        if (!visited) return visited;
-        if (element.type == UiElementType::FixedStepList) {
-            auto listValue = ResolveBinding(document, bindings, element.binding);
-            if (!listValue) return Base::Err(std::move(listValue).error());
-            const UiList& list = std::get<UiList>(*listValue.value());
-            const std::size_t count = Math::Min(element.maxItems, list.items.size());
-            for (std::size_t index = 0; index < count; ++index) {
-                Math::Rect itemRect = design;
-                itemRect.x += element.itemStep.x * static_cast<float>(index);
-                itemRect.y += element.itemStep.y * static_cast<float>(index);
-                auto items = WalkElements(
-                    element.itemTemplate,
-                    itemRect,
-                    Math::Intersection(clip, itemRect),
-                    ListPosition{&list.items[index], index},
-                    document,
-                    bindings,
-                    visit);
-                if (!items) return items;
+struct ElementWalk final {
+    const UiDocument& document;
+    const UiBindingTable& bindings;
+    Visit& visit;
+    std::vector<UiSkippedElement>& skipped;
+
+    void operator()(const std::vector<UiElement>& elements, Math::Rect parent, Math::Rect parentClip,
+                    ListPosition position) const {
+        for (const UiElement& element : elements) {
+            const Math::Rect design = ResolveDesignRect(element.rect, parent);
+            const Math::Rect clip = Math::Intersection(parentClip, design);
+            if (design.width < 0.0F || design.height < 0.0F) {
+                skipped.push_back({element.id, position.index,
+                                   RuntimeError(UiFailureCode::RuntimeState,
+                                                "element '" + element.id + "' resolved to a negative size")});
+                continue;
             }
+            auto reads = ResolveElementReads(element, position.item, document, bindings);
+            if (!reads) {
+                skipped.push_back({element.id, position.index, std::move(reads).error()});
+                continue;
+            }
+            visit(element, design, clip, position, reads.value());
+            if (element.type == UiElementType::FixedStepList) {
+                const UiList& list = std::get<UiList>(*reads.value().value);
+                const std::size_t count = Math::Min(element.maxItems, list.items.size());
+                for (std::size_t index = 0; index < count; ++index) {
+                    Math::Rect itemRect = design;
+                    itemRect.x += element.itemStep.x * static_cast<float>(index);
+                    itemRect.y += element.itemStep.y * static_cast<float>(index);
+                    (*this)(element.itemTemplate, itemRect, Math::Intersection(clip, itemRect),
+                            ListPosition{&list.items[index], index});
+                }
+            }
+            (*this)(element.children, design, clip, position);
         }
-        auto children = WalkElements(element.children, design, clip, position, document, bindings, visit);
-        if (!children) return children;
     }
-    return {};
+};
+
+// Each binding at its preview value (an editor's preview).
+[[nodiscard]] UiBindingTable PreviewBindings(const UiDocument& document) {
+    UiBindingTable bindings;
+    for (const UiBindingDeclaration& declaration : document.bindings) {
+        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);
+    }
+    return bindings;
+}
+
+template <class Visit>
+void WalkCanvas(const UiDocument& document, const UiCanvas& canvas, const UiBindingTable& bindings, Visit& visit,
+                std::vector<UiSkippedElement>& skipped) {
+    const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
+    ElementWalk<Visit>{document, bindings, visit, skipped}(canvas.children, root, root, {});
 }
 
 [[nodiscard]] double QuantizeSlider(const UiElement& slider, double value) noexcept {
@@ -602,7 +699,6 @@ void ApplyTextInput(TextEdit& edit, const UiTextInput& input, const UiElement& f
 
 struct ComposeContext final {
     const UiDocument& document;
-    const UiBindingTable& bindings;
     const UiInteractionState& interaction;
     std::string_view pressedElement;
     UiCanvasFit fit;
@@ -611,41 +707,25 @@ struct ComposeContext final {
     const TextEdit* edit{};
 };
 
-// The font asset id an element's text uses.
-[[nodiscard]] UiResult<const std::string*> FontAssetOf(const UiElement& element, const UiDocument& document) {
+// The font asset id an element's text uses. Validate guarantees the alias exists.
+[[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document) {
     const std::string& alias = element.textStyle.font.empty() ? document.defaultFont : element.textStyle.font;
     const auto font = document.fonts.find(alias);
-    if (font == document.fonts.end()) {
-        return Base::Err(RuntimeError(UiFailureCode::MissingReference, "unknown font alias '" + alias + "'"));
-    }
-    return &font->second;
+    GYO_ASSERT(font != document.fonts.end());
+    return font->second;
 }
 
-[[nodiscard]] UiResult<void> AppendText(
-    const UiElement& element,
-    Math::Rect designRect,
-    const UiListItem* item,
-    Math::Rect clipPixels,
-    ComposeContext& context,
-    std::optional<UiHorizontalAlign> alignmentOverride = std::nullopt,
-    std::optional<std::string> textOverride = std::nullopt,
-    std::optional<Math::Rect> pixelBoundsOverride = std::nullopt) {
-    auto text = textOverride
-        ? UiResult<std::string>(std::move(*textOverride))
-        : EvaluateText(element.text, context.document, context.bindings, item);
-    if (!text) return Base::Err(std::move(text).error());
-    auto color = EvaluateColor(element.textStyle.color, context.document, context.bindings);
-    if (!color) return Base::Err(std::move(color).error());
-    auto font = FontAssetOf(element, context.document);
-    if (!font) return Base::Err(std::move(font).error());
-    if (text.value().empty()) return {};
-    const PlacedText placed = PlaceText(context.text, *font.value(), element.textStyle.pointSize * context.fit.scale,
-                                        text.value(), alignmentOverride.value_or(element.textStyle.horizontalAlign),
-                                        element.textStyle.verticalAlign,
-                                        pixelBoundsOverride.value_or(ToPixels(designRect, context.fit)));
-    if (placed.layout == nullptr) return {};
-    AppendGlyphs(context.text, placed, color.value(), clipPixels, context.frame.drawList);
-    return {};
+// utf8 in element's font and size, aligned in pixelBounds; an empty text, or one whose font is not in text, draws
+// nothing.
+void AppendText(const UiElement& element, const std::string_view utf8, const UiColor color,
+                const UiHorizontalAlign align, const Math::Rect pixelBounds, const Math::Rect clipPixels,
+                ComposeContext& context) {
+    if (utf8.empty()) return;
+    const PlacedText placed = PlaceText(context.text, FontAssetOf(element, context.document),
+                                        element.textStyle.pointSize * context.fit.scale, utf8, align,
+                                        element.textStyle.verticalAlign, pixelBounds);
+    if (placed.layout == nullptr) return;
+    AppendGlyphs(context.text, placed, color, clipPixels, context.frame.drawList);
 }
 
 // A text field's editing marks over its text: the selection, the composition's underline and the caret. Offsets are
@@ -685,70 +765,55 @@ void AppendEditMarks(const PlacedText& placed, const TextEdit& edit, const std::
     context.frame.editArea = UiEditArea{field, placed.origin.x + caret.x - field.x};
 }
 
-// Composition of one element; WalkElements supplies its list items and children.
-[[nodiscard]] UiResult<void> ComposeElement(
-    const UiElement& element,
-    Math::Rect design,
-    Math::Rect designClip,
-    const UiListItem* item,
-    ComposeContext& context) {
+// A quad of the colour named; a name not written draws nothing.
+void AppendFill(const UiDocument& document, UiDrawList& drawList, const Math::Rect rect, const std::string_view name,
+                const Math::Rect clip) {
+    if (name.empty()) return;
+    drawList.commands.emplace_back(UiQuadDraw{rect, NamedColor(document, name), clip});
+}
+
+// The background colour of a pressable element in its state. A state not written is the one before it (pressed:
+// focused; focused: normal), as the reader fills them, so a document drawn and the same document written and read
+// again draw alike.
+[[nodiscard]] std::string_view StateColor(const UiElement& element, const bool pressed, const bool focused) noexcept {
+    const UiButtonColors& colors = element.background;
+    const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;
+    if (pressed) return colors.pressed.empty() ? whenFocused : colors.pressed;
+    if (focused) return whenFocused;
+    return colors.normal;
+}
+
+// Composition of one element from what it reads; ElementWalk supplies its list items and children.
+void ComposeElement(const UiElement& element, const Math::Rect design, const Math::Rect designClip,
+                    const ElementReads& reads, ComposeContext& context) {
     const Math::Rect pixels = ToPixels(design, context.fit);
     const Math::Rect clipPixels = ToPixels(designClip, context.fit);
-    if (pixels.width < 0.0F || pixels.height < 0.0F) {
-        return Base::Err(RuntimeError(
-            UiFailureCode::RuntimeState,
-            "element '" + element.id + "' resolved to a negative size"));
-    }
+    UiDrawList& drawList = context.frame.drawList;
+    const bool pressed =
+        context.interaction.capturedElement == element.id || context.pressedElement == element.id;
+    const bool focused = context.interaction.focusedElement == element.id;
 
     switch (element.type) {
     case UiElementType::Container:
+    case UiElementType::FixedStepList:
+        // The walk composes a list's items.
         break;
-    case UiElementType::Panel: {
-        auto color = EvaluateColor(element.color, context.document, context.bindings);
-        if (!color) return Base::Err(std::move(color).error());
-        context.frame.drawList.commands.emplace_back(UiQuadDraw{pixels, color.value(), clipPixels});
+    case UiElementType::Panel:
+        if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});
         break;
-    }
-    case UiElementType::Image: {
-        auto tint = EvaluateColor(element.color, context.document, context.bindings);
-        if (!tint) return Base::Err(std::move(tint).error());
-        context.frame.drawList.commands.emplace_back(UiImageDraw{
-            pixels, element.sourceUv, element.textureAsset, tint.value(), clipPixels});
+    case UiElementType::Image:
+        drawList.commands.emplace_back(UiImageDraw{pixels, element.sourceUv, element.textureAsset, *reads.color, clipPixels});
         break;
-    }
-    case UiElementType::Text: {
-        auto appended = AppendText(element, design, item, clipPixels, context);
-        if (!appended) return appended;
+    case UiElementType::Text:
+        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels, clipPixels, context);
         break;
-    }
-    case UiElementType::Button: {
-        std::string_view colorId = element.background.normal;
-        if (context.interaction.capturedElement == element.id || context.pressedElement == element.id) {
-            colorId = element.background.pressed;
-        } else if (context.interaction.focusedElement == element.id) {
-            colorId = element.background.focused;
-        }
-        auto background = NamedColor(context.document, colorId);
-        if (!background) return Base::Err(std::move(background).error());
-        context.frame.drawList.commands.emplace_back(UiQuadDraw{pixels, background.value(), clipPixels});
-        auto appended = AppendText(element, design, item, clipPixels, context);
-        if (!appended) return appended;
+    case UiElementType::Button:
+        AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
+        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels, clipPixels, context);
         break;
-    }
     case UiElementType::HorizontalSlider: {
-        std::string_view colorId = element.background.normal;
-        if (context.interaction.capturedElement == element.id || context.pressedElement == element.id) {
-            colorId = element.background.pressed;
-        } else if (context.interaction.focusedElement == element.id) {
-            colorId = element.background.focused;
-        }
-        auto background = NamedColor(context.document, colorId);
-        if (!background) return Base::Err(std::move(background).error());
-        context.frame.drawList.commands.emplace_back(UiQuadDraw{pixels, background.value(), clipPixels});
-
-        auto value = SliderValue(context.document, context.bindings, element);
-        if (!value) return Base::Err(std::move(value).error());
-        const double clamped = Math::Clamp(value.value(), element.minimum, element.maximum);
+        AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
+        const double clamped = Math::Clamp(std::get<double>(*reads.value), element.minimum, element.maximum);
         const float ratio = static_cast<float>((clamped - element.minimum) / (element.maximum - element.minimum));
         const Math::Rect textBounds{
             pixels.x + pixels.width * 0.04F,
@@ -756,94 +821,60 @@ void AppendEditMarks(const PlacedText& placed, const TextEdit& edit, const std::
             pixels.width * 0.92F,
             pixels.height * 0.48F,
         };
-        auto label = AppendText(element, design, item, clipPixels, context, UiHorizontalAlign::Left, std::nullopt, textBounds);
-        if (!label) return label;
-        auto valueText = AppendText(
-            element,
-            design,
-            item,
-            clipPixels,
-            context,
-            UiHorizontalAlign::Right,
-            FormatScalar(UiScalarValue{clamped}, element.valueFormat),
-            textBounds);
-        if (!valueText) return valueText;
-
-        auto trackColor = NamedColor(context.document, element.trackColor);
-        if (!trackColor) return Base::Err(std::move(trackColor).error());
-        auto fillColor = NamedColor(context.document, element.fillColor);
-        if (!fillColor) return Base::Err(std::move(fillColor).error());
-        auto thumbColor = NamedColor(context.document, element.thumbColor);
-        if (!thumbColor) return Base::Err(std::move(thumbColor).error());
+        AppendText(element, reads.text, reads.textColor, UiHorizontalAlign::Left, textBounds, clipPixels, context);
+        AppendText(element, FormatScalar(UiScalarValue{clamped}, element.valueFormat), reads.textColor,
+                   UiHorizontalAlign::Right, textBounds, clipPixels, context);
         const Math::Rect track{
             pixels.x + pixels.width * 0.04F,
             pixels.y + pixels.height * 0.72F,
             pixels.width * 0.92F,
             Math::Max(2.0F, pixels.height * 0.10F),
         };
-        context.frame.drawList.commands.emplace_back(UiQuadDraw{track, trackColor.value(), clipPixels});
-        context.frame.drawList.commands.emplace_back(UiQuadDraw{
-            {track.x, track.y, track.width * ratio, track.height}, fillColor.value(), clipPixels});
+        AppendFill(context.document, drawList, track, element.trackColor, clipPixels);
+        AppendFill(context.document, drawList, {track.x, track.y, track.width * ratio, track.height}, element.fillColor,
+                   clipPixels);
         const float thumbWidth = Math::Max(6.0F, pixels.height * 0.14F);
-        context.frame.drawList.commands.emplace_back(UiQuadDraw{
-            {track.x + track.width * ratio - thumbWidth * 0.5F,
-             track.y - track.height,
-             thumbWidth,
-             track.height * 3.0F},
-            thumbColor.value(),
-            clipPixels});
+        AppendFill(context.document, drawList,
+                   {track.x + track.width * ratio - thumbWidth * 0.5F, track.y - track.height, thumbWidth,
+                    track.height * 3.0F},
+                   element.thumbColor, clipPixels);
         break;
     }
-    case UiElementType::FixedStepList:
-        // The walk composes the list items.
-        break;
     case UiElementType::TextField: {
         const bool editing = context.edit != nullptr && context.edit->element == element.id;
-        std::string_view colorId = element.background.normal;
-        if (editing || context.pressedElement == element.id) {
-            colorId = element.background.pressed;
-        } else if (context.interaction.focusedElement == element.id) {
-            colorId = element.background.focused;
-        }
-        auto background = NamedColor(context.document, colorId);
-        if (!background) return Base::Err(std::move(background).error());
-        context.frame.drawList.commands.emplace_back(UiQuadDraw{pixels, background.value(), clipPixels});
-
-        auto textColor = EvaluateColor(element.textStyle.color, context.document, context.bindings);
-        if (!textColor) return Base::Err(std::move(textColor).error());
-        UiColor color = textColor.value();
+        AppendFill(context.document, drawList, pixels,
+                   StateColor(element, editing || context.pressedElement == element.id, focused), clipPixels);
+        UiColor color = reads.textColor;
         std::string shown;
         if (editing) {
             const TextEdit& edit = *context.edit;
             shown = edit.text;
             shown.insert(edit.cursor, edit.composition);
         } else {
-            auto value = FieldValue(context.document, context.bindings, element);
-            if (!value) return Base::Err(std::move(value).error());
-            shown = std::move(value).value();
+            shown = std::get<std::string>(*reads.value);
             if (shown.empty() && !element.placeholder.empty()) {
                 shown = element.placeholder;
-                auto placeholderColor = NamedColor(context.document, element.placeholderColor);
-                if (!placeholderColor) return Base::Err(std::move(placeholderColor).error());
-                color = placeholderColor.value();
+                if (element.placeholderColor.empty()) {
+                    color.alpha *= kPlaceholderAlpha;
+                } else {
+                    color = NamedColor(context.document, element.placeholderColor);
+                }
             }
         }
-        auto font = FontAssetOf(element, context.document);
-        if (!font) return Base::Err(std::move(font).error());
         // The text is inset like the slider's label and clipped to the field: a field does not scroll, so it is
         // sized for its max_length.
         const Math::Rect fieldClip = Math::Intersection(clipPixels, pixels);
         const float sizePx = element.textStyle.pointSize * context.fit.scale;
         // An empty field being edited is laid out too: its caret is a line high.
-        const PlacedText placed = PlaceText(context.text, *font.value(), sizePx, shown, element.textStyle.horizontalAlign,
-                                            element.textStyle.verticalAlign, FieldTextBounds(pixels));
+        const PlacedText placed = PlaceText(context.text, FontAssetOf(element, context.document), sizePx, shown,
+                                            element.textStyle.horizontalAlign, element.textStyle.verticalAlign,
+                                            FieldTextBounds(pixels));
         if (placed.layout == nullptr) break;
-        if (!shown.empty()) AppendGlyphs(context.text, placed, color, fieldClip, context.frame.drawList);
+        if (!shown.empty()) AppendGlyphs(context.text, placed, color, fieldClip, drawList);
         if (editing) AppendEditMarks(placed, *context.edit, shown.size(), sizePx, color, fieldClip, pixels, context);
         break;
     }
     }
-    return {};
 }
 
 } // namespace
@@ -969,7 +1000,7 @@ struct UiRuntime::Impl final {
         if (input.pointerAvailable) lastPointerPixels = input.pointerPixels;
     }
 
-    [[nodiscard]] UiResult<std::vector<UiEvaluatedElement>> EvaluateInternal(
+    [[nodiscard]] UiResult<UiLayout> EvaluateInternal(
         const UiBindingTable& bindings,
         UiViewport viewport) const {
         // Evaluating before ActivateCanvas is API misuse.
@@ -979,18 +1010,12 @@ struct UiRuntime::Impl final {
                 UiFailureCode::RuntimeState,
                 "UI viewport must be finite and positive"));
         }
-        const Math::Rect root{
-            0.0F,
-            0.0F,
-            document->designCanvas.size.x,
-            document->designCanvas.size.y,
-        };
-        std::vector<UiEvaluatedElement> result;
+        UiLayout result;
         std::size_t drawOrder = 0;
         const UiCanvasFit fit = MakeFit(*document, viewport);
-        auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip,
-                            ListPosition position) -> UiResult<void> {
-            result.push_back({
+        auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
+                            const ElementReads&) {
+            result.elements.push_back({
                 element.id,
                 element.type,
                 ToPixels(design, fit),
@@ -1001,24 +1026,18 @@ struct UiRuntime::Impl final {
                     element.type == UiElementType::TextField,
                 position.index,
             });
-            return {};
         };
-        auto evaluated = WalkElements(canvas->children, root, root, {}, *document, bindings, evaluate);
-        if (!evaluated) {
-            return Base::Err(std::move(evaluated).error());
-        }
+        WalkCanvas(*document, *canvas, bindings, evaluate, result.skipped);
         return result;
     }
 
     // Where a press at pointPixels puts the caret in field (whose bounds are pixels) showing utf8: the grapheme
     // boundary nearest to it; the end when the font is not in text.
-    [[nodiscard]] UiResult<std::size_t> CaretFromPointer(const UiElement& field, const Math::Rect pixels,
-                                                         const std::string& utf8, const Math::Vec2 pointPixels,
-                                                         UiViewport viewport, UiText& text) const {
-        auto font = FontAssetOf(field, *document);
-        if (!font) return Base::Err(std::move(font).error());
+    [[nodiscard]] std::size_t CaretFromPointer(const UiElement& field, const Math::Rect pixels,
+                                               const std::string& utf8, const Math::Vec2 pointPixels,
+                                               UiViewport viewport, UiText& text) const {
         const float sizePx = field.textStyle.pointSize * MakeFit(*document, viewport).scale;
-        const PlacedText placed = PlaceText(text, *font.value(), sizePx, utf8, field.textStyle.horizontalAlign,
+        const PlacedText placed = PlaceText(text, FontAssetOf(field, *document), sizePx, utf8, field.textStyle.horizontalAlign,
                                             field.textStyle.verticalAlign, FieldTextBounds(pixels));
         if (placed.layout == nullptr) return utf8.size();
         const Text::Caret caret =
@@ -1043,15 +1062,11 @@ struct UiRuntime::Impl final {
         const Math::Rect viewportRect{0.0F, 0.0F, viewport.width, viewport.height};
         result.drawList.commands.emplace_back(UiQuadDraw{viewportRect, backdrop->second, viewportRect});
         ComposeContext context{
-            *document, bindings, interaction, pressedElement, MakeFit(*document, viewport), result, text,
+            *document, interaction, pressedElement, MakeFit(*document, viewport), result, text,
             edit ? &*edit : nullptr};
-        const Math::Rect root{0.0F, 0.0F, document->designCanvas.size.x, document->designCanvas.size.y};
-        auto compose = [&context](const UiElement& element, Math::Rect design, Math::Rect clip,
-                                  ListPosition position) {
-            return ComposeElement(element, design, clip, position.item, context);
-        };
-        auto composed = WalkElements(canvas->children, root, root, {}, *document, bindings, compose);
-        if (!composed) return Base::Err(std::move(composed).error());
+        auto compose = [&context](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition,
+                                  const ElementReads& reads) { ComposeElement(element, design, clip, reads, context); };
+        WalkCanvas(*document, *canvas, bindings, compose, result.skipped);
         return result;
     }
 };
@@ -1117,9 +1132,18 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
     UiText& text) {
     // Updating before ActivateCanvas is API misuse.
     GYO_ASSERT(impl_->document && impl_->canvas != nullptr);
-    if (!IsValidViewport(viewport)) {
-        return Base::Err(RuntimeError(UiFailureCode::RuntimeState, "UI viewport must be finite and positive"));
+    // This frame's layout first: only the elements it lays out (those Compose draws) take part in hits, focus,
+    // events and editing.
+    auto evaluated = impl_->EvaluateInternal(bindings, viewport);
+    if (!evaluated) {
+        return Base::Err(std::move(evaluated).error());
     }
+    const std::vector<UiEvaluatedElement>& layouts = evaluated.value().elements;
+    const auto present = [&](std::string_view id) -> const UiElement* {
+        const bool laidOut = std::any_of(layouts.begin(), layouts.end(),
+                                         [id](const UiEvaluatedElement& layout) { return layout.id == id; });
+        return laidOut ? FindElement(impl_->canvas->children, id) : nullptr;
+    };
     impl_->pressedElement.clear();
     std::vector<UiActionEvent> events;
     const bool pointerMoved = input.pointerAvailable &&
@@ -1127,20 +1151,17 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
         (input.pointerPixels.x != impl_->lastPointerPixels.x ||
          input.pointerPixels.y != impl_->lastPointerPixels.y);
 
-    // The text field being edited (Design Invariant 4): a change of its binding
-    // discards the edit; cancel discards it; the text inputs apply in order;
-    // activate submits it as the field's string action.
+    // The text field being edited (Design Invariant 4): left out of this
+    // frame, or a change of its binding, discards the edit; cancel discards
+    // it; the text inputs apply in order; activate submits it as the field's
+    // string action.
     // An activate that arrives with a discarded edit does not start another.
     bool editDiscarded = false;
-    const UiElement* editing = impl_->edit ? FindElement(impl_->canvas->children, impl_->edit->element) : nullptr;
-    if (impl_->edit && editing == nullptr) {
-        impl_->EndEdit();
-        editDiscarded = true;
-    }
-    if (editing != nullptr) {
-        auto current = FieldValue(*impl_->document, bindings, *editing);
-        if (!current) return Base::Err(std::move(current).error());
-        if (current.value() != impl_->edit->startValue) {
+    const UiElement* editing = nullptr;
+    if (impl_->edit) {
+        editing = present(impl_->edit->element);
+        // A field laid out has its value resolved.
+        if (editing == nullptr || FieldValue(*impl_->document, bindings, *editing).value() != impl_->edit->startValue) {
             impl_->EndEdit();
             editing = nullptr;
             editDiscarded = true;
@@ -1175,11 +1196,6 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
         return events;
     }
 
-    auto evaluated = impl_->EvaluateInternal(bindings, viewport);
-    if (!evaluated) {
-        return Base::Err(std::move(evaluated).error());
-    }
-    const std::vector<UiEvaluatedElement>& layouts = evaluated.value();
     const UiEvaluatedElement* hit = input.pointerAvailable
         ? HitTestUiLayout(layouts, input.pointerPixels, true)
         : nullptr;
@@ -1207,10 +1223,8 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
             }
             // The press puts the caret where it is (master put it at the end); not while the input method composes.
             if (impl_->edit->composition.empty()) {
-                auto caret = impl_->CaretFromPointer(*hitElement, hit->boundsPixels, impl_->edit->text,
-                                                     input.pointerPixels, viewport, text);
-                if (!caret) return Base::Err(std::move(caret).error());
-                impl_->edit->cursor = caret.value();
+                impl_->edit->cursor = impl_->CaretFromPointer(*hitElement, hit->boundsPixels, impl_->edit->text,
+                                                              input.pointerPixels, viewport, text);
                 impl_->edit->selectAll = false;
             }
         } else {
@@ -1258,21 +1272,26 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
             impl_->canvas->focusOrder.begin(),
             impl_->canvas->focusOrder.end(),
             impl_->interaction.focusedElement);
-        std::size_t index = focused == impl_->canvas->focusOrder.end()
-            ? 0U
-            : static_cast<std::size_t>(focused - impl_->canvas->focusOrder.begin());
-        if (input.focusPreviousPressed) {
-            index = (index + impl_->canvas->focusOrder.size() - 1U) % impl_->canvas->focusOrder.size();
-        } else {
-            index = (index + 1U) % impl_->canvas->focusOrder.size();
+        const std::vector<std::string>& order = impl_->canvas->focusOrder;
+        const std::size_t stride = input.focusPreviousPressed ? order.size() - 1U : 1U;
+        // The next (previous) one laid out; the focus stays when none is. From an element the order does not list
+        // (focused by the pointer) or none, the next is the first and the previous the last.
+        std::size_t index = focused != order.end() ? static_cast<std::size_t>(focused - order.begin())
+                            : input.focusPreviousPressed ? 0U
+                                                         : order.size() - 1U;
+        for (std::size_t step = 0; step < order.size(); ++step) {
+            index = (index + stride) % order.size();
+            if (present(order[index]) != nullptr) {
+                impl_->interaction.focusedElement = order[index];
+                break;
+            }
         }
-        impl_->interaction.focusedElement = impl_->canvas->focusOrder[index];
     }
     if (impl_->edit && impl_->interaction.focusedElement != impl_->edit->element) {
         impl_->EndEdit();
     }
 
-    const UiElement* focused = FindElement(impl_->canvas->children, impl_->interaction.focusedElement);
+    const UiElement* focused = present(impl_->interaction.focusedElement);
     if (focused != nullptr && focused->type == UiElementType::HorizontalSlider &&
         input.adjustPreviousPressed != input.adjustNextPressed) {
         auto current = SliderValue(*impl_->document, bindings, *focused);
@@ -1308,28 +1327,17 @@ UiResult<UiFrame> UiRuntime::Compose(
 UiResult<UiFrame> UiRuntime::ComposePreview(UiViewport viewport, UiText& text) const {
     // Previewing before Initialize is API misuse.
     GYO_ASSERT(impl_->document != nullptr);
-    UiBindingTable bindings;
-    for (const UiBindingDeclaration& declaration : impl_->document->bindings) {
-        bindings.emplace(declaration.id, declaration.preview);
-    }
-    return impl_->ComposeInternal(bindings, viewport, text);
+    return impl_->ComposeInternal(PreviewBindings(*impl_->document), viewport, text);
 }
 
-UiResult<std::vector<UiEvaluatedElement>> UiRuntime::EvaluateLayout(
-    const UiBindingTable& bindings,
-    UiViewport viewport) const {
+UiResult<UiLayout> UiRuntime::EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport) const {
     return impl_->EvaluateInternal(bindings, viewport);
 }
 
-UiResult<std::vector<UiEvaluatedElement>> UiRuntime::EvaluatePreviewLayout(
-    UiViewport viewport) const {
+UiResult<UiLayout> UiRuntime::EvaluatePreviewLayout(UiViewport viewport) const {
     // Previewing before Initialize is API misuse.
     GYO_ASSERT(impl_->document != nullptr);
-    UiBindingTable bindings;
-    for (const UiBindingDeclaration& declaration : impl_->document->bindings) {
-        bindings.emplace(declaration.id, declaration.preview);
-    }
-    return impl_->EvaluateInternal(bindings, viewport);
+    return impl_->EvaluateInternal(PreviewBindings(*impl_->document), viewport);
 }
 
 const UiInteractionState& UiRuntime::InteractionState() const noexcept {

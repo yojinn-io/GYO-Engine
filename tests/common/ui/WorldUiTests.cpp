@@ -400,21 +400,62 @@ TEST_CASE("ui_world: edit keys, select-all and paste reach the field being edite
                                                                               << std::get<std::string>(LastAction()->payload));
 }
 
-TEST_CASE("ui_world: a failure stays in the root's state; the World runs on and the root is not drawn") {
+// An element's failure leaves that element out, told in the state; the rest of the root is drawn and works.
+TEST_CASE("ui_world: an element whose binding is missing is left out and told; the rest is drawn and works") {
     auto p = Make(true);
     K::World& game = GameOf(*p);
     WindowOf(game, 200, 200, 2.0F);
     CameraAt(game, 1);
     const K::EntityId root = Menu(game, 2);
+    Frames(*p, 2);
+    const std::size_t whole = StateOf(game, root).drawList.commands.size();
+    REQUIRE(whole > 0);
+    REQUIRE(StateOf(game, root).skipped.empty());
     game.Remove<Ui::UiBindings>(root);
+    Frames(*p, 2);
+    {
+        const Ui::UiRootState& state = StateOf(game, root);
+        CHECK_MESSAGE(!state.failure.has_value(), "[ui-world-failure] an element's failure is not the root's");
+        REQUIRE_MESSAGE(state.skipped.size() == 1, "[ui-world-skipped]");
+        CHECK(state.skipped.front().id == "field");
+        CHECK(state.skipped.front().failure.code == Ui::UiFailureCode::MissingBinding);
+        CHECK_MESSAGE(!state.drawList.commands.empty(), "[ui-world-failure-not-drawn] the buttons are drawn");
+        CHECK_MESSAGE(state.drawList.commands.size() + 1 == whole,
+                      "[ui-world-failure-not-drawn] the field (an empty one: its background only) is not");
+    }
+    // The field takes no part in the focus: from two, Tab goes round to one.
+    Key(In::KeyCode::Tab);
+    Frames(*p);
+    REQUIRE(StateOf(game, root).runtime->InteractionState().focusedElement == "two");
+    Key(In::KeyCode::Tab);
+    Frames(*p);
+    CHECK_MESSAGE(StateOf(game, root).runtime->InteractionState().focusedElement == "one", "[ui-skipped-no-focus]");
+    game.Insert(root, Ui::UiBindings{{{"name", std::string()}}});
+    Frames(*p);
+    CHECK(StateOf(game, root).skipped.empty());
+    CHECK(StateOf(game, root).drawList.commands.size() == whole);
+}
+
+// A failure of the whole root (here a canvas the document does not have) stays in its state; the World runs on and
+// the root is not drawn.
+TEST_CASE("ui_world: a failure of the whole root stays in the root's state; the World runs on and the root is not drawn") {
+    auto p = Make(true);
+    K::World& game = GameOf(*p);
+    WindowOf(game, 200, 200, 2.0F);
+    CameraAt(game, 1);
+    const K::EntityId root = Menu(game, 2);
+    Ui::UiRoot elsewhere = *game.Get<Ui::UiRoot>(root);
+    elsewhere.canvas = "nowhere";
+    game.Insert(root, elsewhere);
     Frames(*p, 2);
     const Ui::UiRootState& state = StateOf(game, root);
     REQUIRE_MESSAGE(state.failure.has_value(), "[ui-world-failure]");
-    CHECK(state.failure->code == Ui::UiFailureCode::MissingBinding);
+    CHECK(state.failure->code == Ui::UiFailureCode::MissingReference);
     CHECK(state.drawList.commands.empty());
     REQUIRE(!drawn.empty());
     CHECK_MESSAGE(drawn.back().passes.size() == 1, "[ui-world-failure-not-drawn] only the camera's clear");
-    game.Insert(root, Ui::UiBindings{{{"name", std::string("ok")}}});
+    elsewhere.canvas = "main";
+    game.Insert(root, elsewhere);
     Frames(*p);
     CHECK(!StateOf(game, root).failure.has_value());
 }

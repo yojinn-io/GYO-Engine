@@ -414,14 +414,47 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
 
 TEST_CASE("PvP event sounds: a sound's sync point is the frames of its clip before it, to the nearest frame") {
     EventSound sound;
-    CHECK_MESSAGE(SyncFrames(sound, 48000) == 0U, "[sound-sync-frames] none: the clip's start");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 0U, "[sound-sync-frames] none: the clip's start");
     sound.syncSeconds = 0.25F;
-    CHECK_MESSAGE(SyncFrames(sound, 48000) == 12000U, "[sound-sync-frames]");
-    CHECK_MESSAGE(SyncFrames(sound, 44100) == 11025U, "[sound-sync-frames] at the rate given");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 12000U, "[sound-sync-frames]");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 44100) == 11025U, "[sound-sync-frames] at the rate given");
     sound.syncSeconds = 10.6F / 48000.0F; // 10.6 frames
-    CHECK_MESSAGE(SyncFrames(sound, 48000) == 11U, "[sound-sync-frames] the nearest frame");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 11U, "[sound-sync-frames] the nearest frame");
     sound.syncSeconds = 1e9F;
-    CHECK_MESSAGE(SyncFrames(sound, 48000) == std::numeric_limits<std::uint32_t>::max(), "[sound-sync-frames] past any clip: the largest");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == std::numeric_limits<std::uint32_t>::max(), "[sound-sync-frames] past any clip: the largest");
+    // Before the clip's start, or not a number (a sync the parser refuses, set by hand): its first frame.
+    sound.syncSeconds = -0.5F;
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 0U, "[sound-sync-frames] before the clip: its first frame");
+    sound.syncSeconds = std::numeric_limits<float>::quiet_NaN();
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 0U, "[sound-sync-frames] not a number: its first frame");
+}
+
+// v8-arch-gyo2-unarmed-punch-review-fixes: one model for a shot's and a reload's sound -- the sync point is heard at the
+// event; a play that starts at another time starts where its clip is then.
+TEST_CASE("PvP event sounds: a play that starts after or before its event starts that far from its sync point") {
+    EventSound sound;
+    sound.syncSeconds = 0.33F;
+    const double sync = static_cast<double>(sound.syncSeconds);
+    CHECK_MESSAGE(ClipFrameAt(sound, -sync, 48000) == 0U, "[sound-clip-frame-at] its sync before the event: the clip's start");
+    CHECK_MESSAGE(ClipFrameAt(sound, -sync + 0.05, 48000) == 2400U, "[sound-clip-frame-at] 50 ms late: 50 ms into its clip");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.1, 48000) == 20640U, "[sound-clip-frame-at] 0.1 s after the event: 0.43 s into its clip");
+    CHECK_MESSAGE(ClipFrameAt(sound, -1.0, 48000) == 0U, "[sound-clip-frame-at] earlier than its start: its first frame");
+}
+
+// The play of an event's sound as it is sent: its start ahead within the lookahead is sent that much later from the
+// clip's start (no part cut off); a start already passed is sent now that far into its clip; one further ahead waits.
+TEST_CASE("PvP event sounds: a play is sent ahead to its start, or now into its clip once its start has passed") {
+    EventSound sound;
+    sound.syncSeconds = 0.25F;
+    constexpr double kStep = 0.015625;
+    CHECK_MESSAGE(!StartOf(sound, -0.5, kStep, 48000), "[sound-start-of] its start 0.25 s ahead: not yet");
+    const auto ahead = StartOf(sound, -0.26, kStep, 48000);
+    REQUIRE_MESSAGE(ahead, "[sound-start-of] its start 10 ms ahead, within the step");
+    CHECK_MESSAGE(ahead->delaySeconds == doctest::Approx(0.01), "[sound-start-of] sent that much later");
+    CHECK_MESSAGE(ahead->clipFrame == 0U, "[sound-start-of] from the clip's start");
+    CHECK_MESSAGE((StartOf(sound, -0.25, kStep, 48000) == SoundStart{0.0, 0}), "[sound-start-of] at its start: now, from the start");
+    CHECK_MESSAGE((StartOf(sound, -0.2, kStep, 48000) == SoundStart{0.0, 2400}), "[sound-start-of] 50 ms past its start: now, 50 ms in");
+    CHECK_MESSAGE((StartOf(sound, 0.0, kStep, 48000) == SoundStart{0.0, 12000}), "[sound-start-of] at the event: now, from its sync point");
 }
 
 TEST_CASE("PvP record watch: a larger tick sounds once; the first observation and an unchanged tick do not") {

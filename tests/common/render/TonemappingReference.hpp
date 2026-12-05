@@ -82,7 +82,7 @@ inline std::uint8_t ToByte(const float unit) noexcept { return static_cast<std::
 using Method = Engine::Render::Tonemapping::Method;
 
 // The method's curve on linear light, after Bevy's tone_mapping (tonemapping.wesl:373-428) with no colour grading:
-// negative channels are taken as 0 first. Not clamped.
+// negative channels are taken as 0 first. Not clamped. Linear and None: no curve (ColorGradingReference.hpp grades).
 inline Engine::Math::Vec3 Tonemap(const Method method, const Engine::Math::Vec3 linear) noexcept {
     const Engine::Math::Vec3 c = Engine::Math::Max(linear, Engine::Math::Vec3{});
     switch (method) {
@@ -92,6 +92,7 @@ inline Engine::Math::Vec3 Tonemap(const Method method, const Engine::Math::Vec3 
     case Method::AcesFitted: return detail::AcesFitted(c);
     case Method::SomewhatBoringDisplayTransform: return detail::SomewhatBoringDisplayTransform(c);
     case Method::KhronosPbrNeutral: return detail::KhronosPbrNeutral(c);
+    case Method::Linear: return c;
     }
     return c;
 }

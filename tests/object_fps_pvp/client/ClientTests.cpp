@@ -29,6 +29,7 @@
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/math/scalar/Angle.hpp"
@@ -90,6 +91,7 @@ namespace WA = GYO::Engine::WorldAsset;
 namespace sim = object_fps_pvp::sim;
 
 namespace BL = GYO::Engine::BootLogo;
+namespace PO = GYO::Engine::PerformanceOverlay;
 
 namespace {
 
@@ -382,6 +384,7 @@ struct Setup final {
         // The connection's thresholds are client.json's, as the program sets them.
         net.session = start.config.net;
         description.options.Set(net);
+        description.options.Set(PC::PerformanceOverlayFor(start.settings));
         description.options.Set(std::move(start));
         BL::BootLogoOptions logo;
         logo.enabled = false;
@@ -472,10 +475,11 @@ struct Setup final {
     }
     [[nodiscard]] const PC::ScreenChange& Screen() { return client->Buffer().Find<PC::ScreenDirector>()->Current(); }
     [[nodiscard]] const PC::FrameNotes& Notes() { return *Client().Resource<PC::FrameNotes>(); }
-    // The screen's document root (its UiRoot, its state, its bindings), or 0.
+    // The screen's document root (its UiRoot, its state, its bindings), or 0; not the engine's performance overlay's
+    // (marked PerformanceOverlayRoot).
     K::EntityId Root() {
         for (const K::EntityId id : Client().Entities()) {
-            if (Client().Get<GYO::Engine::Ui::UiRoot>(id) != nullptr) return id;
+            if (Client().Get<GYO::Engine::Ui::UiRoot>(id) != nullptr && Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) return id;
         }
         return 0;
     }
@@ -997,7 +1001,7 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
     REQUIRE(own != 0);
     REQUIRE(rival != 0);
     CHECK_FALSE(HitMarkerColor(setup.Client()).has_value());
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto judged = [&](const sim::HitPart part) {
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
@@ -1043,7 +1047,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
     REQUIRE(own != 0);
     REQUIRE(rival != 0);
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
     // The Match judged an own shot on the rival at its tick (die: the rival's death by the own hit at that tick).
     const auto judged = [&](const sim::HitPart part) {
@@ -1077,12 +1081,12 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         }
         return false;
     };
-    const auto isKill = [&](const R::Color8& c) { return c.r == byte(marker.kill.color[0]) && c.g == byte(marker.kill.color[1]) && c.b == byte(marker.kill.color[2]); };
+    const auto isKill = [&](const R::Color8& c) { return c.r == byte(marker.kill->color[0]) && c.g == byte(marker.kill->color[1]) && c.b == byte(marker.kill->color[2]); };
     // A kill on the head: the kill's colour (over the head's).
     die(judged(sim::HitPart::Head));
     CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-client] a killing shot shows the kill's colour");
     // Gone after the kill's seconds; the rival back to life (the Match's respawn).
-    setup.Frames(static_cast<int>(marker.kill.seconds * 64) + 4);
+    setup.Frames(static_cast<int>(marker.kill->seconds * 64) + 4);
     CHECK(!HitMarkerColor(setup.Client()).has_value());
     {
         K::World& match = GameWorld(*setup.match);
@@ -1109,7 +1113,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     die(tick);
     CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-late-state] the death that came after the shot");
     // Rapid fire: a newer shot (a miss) came before the death of the marked one: still the kill's.
-    setup.Frames(static_cast<int>(marker.kill.seconds * 64) + 4);
+    setup.Frames(static_cast<int>(marker.kill->seconds * 64) + 4);
     {
         K::World& match = GameWorld(*setup.match);
         auto* combat = match.GetMut<PW::PlayerCombat>(rival);
@@ -1892,6 +1896,68 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
 }
 
+// audio/sfx.json not there while the content has weapons (required-assets-fix declaration G5, with the sound-required
+// ruling v8-arch-gyo2-sound-groups-absent): the presentation loads and names the file once, the weapons load without
+// their sounds, and the game plays: a click fires at the Match, and the shot sounds nothing. With the file there, the
+// same shot sounds (so the silence is the file's).
+TEST_CASE("client: no sound settings while there are weapons: the game plays, a shot fires silently, the file is told") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "audio" / "sfx.json");
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sfx-absent-weapons] " << error);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json is not there (the sounds are left out)",
+                  "[pvp-sfx-absent-weapons] " << presentation->leftOut.front());
+    CHECK_FALSE(presentation->sound.groups);
+    REQUIRE_FALSE(presentation->viewmodels.empty());
+    CHECK_MESSAGE(presentation->viewmodels.size() == shipped->viewmodels.size(), "[pvp-sfx-absent-weapons] every weapon loads");
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sfx-absent-weapons] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sfx-absent-weapons] no shot sound");
+    }
+    for (const bool there : {true, false}) {
+        CAPTURE(there);
+        setupPresentation = [&](PC::PresentationContent& loaded) { loaded = there ? *shipped : *presentation; };
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(120);
+        REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "[pvp-sfx-absent-weapons] the game plays");
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        // The loading screen gone: a click before it is the screen's, not the game's.
+        setup.Shown();
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        const auto press = [&](const I::ButtonState state) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+        };
+        press(I::ButtonState::Pressed);  // takes the pointer
+        press(I::ButtonState::Released);
+        REQUIRE(PC::StatusOf(setup.Client()).captured);
+        setup.Frames(4);
+        const std::uint32_t shots = GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots;
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        press(I::ButtonState::Pressed);  // fires
+        press(I::ButtonState::Released);
+        setup.Frames(20);
+        CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == shots + 1, "[pvp-sfx-absent-weapons] the shot reached the Match");
+        if (there) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) > before, "[pvp-sfx-absent-weapons] with the file the shot sounds");
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sfx-absent-weapons] without it nothing is sounded: "
+                                                                         << SoundsSubmitted(*setup.client) - before);
+        }
+    }
+}
+
 // Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
 // A weapon's clip of an event (the first of its row): the test needs the row.
 const PC::ViewmodelClip& ClipOf(const PC::ViewmodelDefinition& viewmodel, const std::string_view event) {
@@ -2616,6 +2682,78 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
         for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(viewmodel.held->grip.values[i] - expected.values[i]));
         CHECK_MESSAGE(largest < 1e-6F, "[ws-grip-composed] " << largest);
     }
+}
+
+// A presentation file not there is no error: what it gives does not show, and the load names it once (leftOut); the
+// files there are read as before.
+TEST_CASE("client: a presentation file not there: the presentation loads, its effects are left out and told") {
+    TempDirectory copy;
+    std::filesystem::copy(PVP_CONTENT_ROOT, copy.path, std::filesystem::copy_options::recursive);
+    std::filesystem::remove(copy.path / "ui" / "doors.json");
+    std::filesystem::remove(copy.path / "ui" / "hit_feedback.json");
+    // A file there that writes none of its parts: each part it does not write is told.
+    {
+        std::ofstream bare(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
+        bare << R"({"version": 2})";
+    }
+    std::string error;
+    const auto presentation = PC::LoadPresentation(copy.Utf8(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-presentation-file-optional] " << error);
+    CHECK_FALSE(presentation->doors.swingSeconds.has_value());
+    CHECK_FALSE(presentation->hitFeedback.flash.has_value());
+    CHECK_FALSE(presentation->hitFeedback.hitMarker.has_value());
+    CHECK_FALSE(presentation->overhead.label.has_value());
+    CHECK_MESSAGE((presentation->sound.groups && !presentation->sound.groups->empty()), "[pvp-presentation-file-there-read] a file there is read as before");
+    const auto told = [&](const std::string& file) {
+        std::size_t times = 0;
+        for (const std::string& line : presentation->leftOut) times += line.find(file) != std::string::npos ? 1 : 0;
+        return times;
+    };
+    CHECK_MESSAGE(told("ui/doors.json") == 1, "[pvp-presentation-omitted] told once");
+    CHECK_MESSAGE(told("ui/hit_feedback.json") == 1, "[pvp-presentation-omitted] told once");
+    CHECK_MESSAGE(told("ui/overhead.json") == 3, "[pvp-presentation-omitted] each part it does not write");
+    CHECK_MESSAGE(presentation->leftOut.size() == 5, "[pvp-presentation-omitted] only what is left out");
+    // There but not right is still an error, naming the file.
+    {
+        std::ofstream broken(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
+        broken << R"({"version": 1})";
+    }
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(copy.Utf8(), error).has_value(), "[pvp-presentation-file-there-read]");
+    CHECK(error.find("overhead") != std::string::npos);
+}
+
+// A weapon whose grip names a socket the character does not have: that weapon is not drawn in another player's hand,
+// and the game goes on (the hit shapes do not use the grip).
+TEST_CASE("client: a grip on a socket the character lacks: the weapon is not in the other player's hand, the game goes on") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            if (viewmodel.held) viewmodel.held->socket = "no_such_socket";
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Loaded();
+    setup.Frames(120);
+    const PC::ClientStatus status = PC::StatusOf(setup.Client());
+    CHECK_MESSAGE(status.playing, "[pvp-grip-socket-optional] the game goes on");
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == ShippedContent()->character->body->meshes.size(),
+                  "the other player's body is drawn");
+    // The third-person models of the weapons, from the content the Client plays.
+    std::set<std::string> heldModels;
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        if (viewmodel.held) heldModels.insert(viewmodel.held->model);
+    }
+    REQUIRE_FALSE(heldModels.empty());
+    std::size_t held = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;  // not the first-person parts
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model != nullptr && heldModels.count(model->Id().Text()) != 0) ++held;
+    }
+    CHECK_MESSAGE(held == 0, "[pvp-grip-socket-optional] not drawn in its hand: " << held);
 }
 
 TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, the HP in red, the camera shaken") {
@@ -4144,7 +4282,7 @@ GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
     auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
     REQUIRE(layout.has_value());
-    for (const auto& element : layout.value()) {
+    for (const auto& element : layout->elements) {
         if (element.id != id) continue;
         const GYO::Engine::Math::Rect& b = element.boundsPixels;
         return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
@@ -4214,6 +4352,62 @@ TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-tab] " << canvas());
 }
 
+namespace {
+
+// The engine's performance overlay's root in the Frame World (marked PerformanceOverlayRoot), or null.
+const GYO::Engine::Ui::UiRoot* OverlayRootOf(Setup& setup, const GYO::Engine::Ui::UiRootState** state) {
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* root = setup.Client().Get<GYO::Engine::Ui::UiRoot>(id);
+        if (root == nullptr || setup.Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) continue;
+        *state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(id);
+        return root;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("client: the pause's switch shows or hides the engine's performance overlay at once, and saves the settings") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-overlay-default-hidden] no overlay root");
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->physicalSize = {1280, 720};
+    window->focused = false;  // the pause
+    setup.Frames(2);
+    setup.Client().ResourceMut<W::WindowState>()->focused = true;
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay, "[pvp-pause-overlay] the settings in force change");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown at once");
+    CHECK_MESSAGE(setup.Binding("performance_overlay") == "パフォーマンス表示: オン", "[pvp-pause-overlay-label] " << setup.Binding("performance_overlay"));
+    CHECK_MESSAGE(CanvasShown(setup, "pause"), "[pvp-pause-overlay-stays] the pause stays");
+    const PC::LoadedSettings saved = PC::LoadSettings(path);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
+    // Its root shows the numbers in the game's font.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+        const GYO::Engine::Ui::UiRootState* now = nullptr;
+        const auto* root = OverlayRootOf(setup, &now);
+        return root != nullptr && now != nullptr && now->runtime.has_value();
+    }, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
+    const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
+    CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
+    CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
+    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
+    setup.Frames(2);
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
+    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-pause-overlay-hidden] no overlay root");
+    CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
+}
+
 TEST_CASE("client: without its own player from the Match the loading screen does not end") {
     Setup setup;
     setup.holdMatch = true;  // nothing comes from the Match
@@ -4238,9 +4432,17 @@ K::SystemResult KeepResizes(K::MessageReader<W::ResizeWindow> sent, K::MessageRe
 TEST_CASE("client: settings: the sizes offered in turn, applied to the window and saved; the next start reads them") {
     std::string error;
     PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::BorderlessFullscreen, false};
+    chosen.performanceOverlay = true;
     const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
     REQUIRE_MESSAGE(decoded.has_value(), error);
     CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-roundtrip]");
+    const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
+    REQUIRE_MESSAGE(old.has_value(), error);
+    CHECK_MESSAGE(!old->performanceOverlay, "[pvp-settings-overlay-old] a file without it: hidden");
+    CHECK_FALSE_MESSAGE(
+        PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"performanceOverlay\":1}", error)
+            .has_value(),
+        "[pvp-settings-overlay-type] not a boolean: not read");
     CHECK_FALSE_MESSAGE(PC::DecodeSettings("{\"version\":1,\"resolution\":[1000,700],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value(),
                         "[pvp-settings-fixed-sizes] a size not offered is not read");
     CHECK_FALSE(PC::DecodeSettings("{\"version\":2,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value());
@@ -4251,7 +4453,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     const PC::LoadedSettings bad = PC::LoadSettings(path);
     CHECK_MESSAGE((bad.settings == PC::ClientSettings{} && !bad.problem.empty()), "[pvp-settings-bad-file] the defaults, and why");
 
-    // The menu's settings: next size twice, borderless, VSync off, apply.
+    // The menu's settings: next size twice, borderless, VSync off, the performance overlay shown, apply.
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     PC::ClientStart* start = setup.client->Buffer().Find<PC::ClientStart>();
     REQUIRE(start != nullptr);
@@ -4286,6 +4488,11 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // VSync off
     setup.Press(I::KeyCode::Tab);
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
+    setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
     REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-resize] the window is asked for the new size once");
@@ -4295,6 +4502,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Frames(1);  // the Render World's Extract copies VSync
     CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
                   "[pvp-settings-vsync] VSync off reaches render's Presentation");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay] applied: the overlay is shown");
     CHECK_MESSAGE(setup.Binding("settings_status").find("保存しました") != std::string::npos, setup.Binding("settings_status"));
     const PC::LoadedSettings saved = PC::LoadSettings(path);
     CHECK_MESSAGE((saved.problem.empty() && saved.settings == chosen), "[pvp-settings-saved] " << saved.problem);
@@ -4302,6 +4510,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
     setup.Frame();
     CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-carried]");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-carried] the next screen shows it too");
 }
 
 TEST_CASE("client: settings: the start's settings are the first screen's; what is not applied is dropped when the page is left") {
@@ -4319,7 +4528,7 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
     CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 戻る
     setup.Load();
     setup.Press(I::KeyCode::Tab);
@@ -4364,7 +4573,7 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
-    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     resized.clear();
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
@@ -4661,7 +4870,7 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         while (TickOf(match) < until) {
             setup.Frame();
             seen.push_back({TickOf(match), client.Get<PC::Overhead>(rival)->anchor -
-                                               Math::Vec3{0.0F, setup.presentation->overhead.headClearanceMetres, 0.0F}});
+                                               Math::Vec3{0.0F, setup.presentation->overhead.label->headClearanceMetres, 0.0F}});
         }
     };
     const std::uint64_t draw = sim::TicksFor(InHand(match, rival)->drawSeconds, static_cast<std::uint64_t>(kStep));
@@ -4801,7 +5010,7 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
     setup.Frames(2);
     REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
     CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aim-linger] just after the crosshair left");
-    setup.Frames(static_cast<int>((s.aimLingerSeconds + s.aimFadeSeconds) * 64) + 4);
+    setup.Frames(static_cast<int>((s.label->name->aimLingerSeconds + s.label->name->aimFadeSeconds) * 64) + 4);
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-unaimed-hides] seen, but not aimed at: no name");
     CHECK(client.Get<PC::Overhead>(rival) != nullptr);
     // Back on it: shown again.
@@ -4829,8 +5038,8 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
         }
     }
     const float distance = GYO::Engine::Math::Distance(eye, client.Get<PC::Overhead>(rival)->anchor);
-    REQUIRE(distance > s.scaleFullMetres);
-    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, s)),
+    REQUIRE(distance > s.label->name->scaleFullMetres);
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, *s.label->name)),
                   "[pvp-overhead-name-scale-far] " << distance << " m");
     CHECK(client.Get<T::Transform>(parts.name)->scale.x < 1.0F);
 }
@@ -4842,7 +5051,7 @@ TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour"
     setup.Shown();
     Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
     GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->hp = 1;
     setup.Frames(5);
@@ -4858,7 +5067,7 @@ TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour"
     for (int i = 0; i < 60 && !kill; ++i) {
         setup.Frame();
         const auto color = HitMarkerColor(setup.Client());
-        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
+        kill = color && color->r == byte(marker.kill->color[0]) && color->g == byte(marker.kill->color[1]) && color->b == byte(marker.kill->color[2]);
     }
     REQUIRE_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Dead, "the Match judged the shot to kill");
     CHECK_MESSAGE(kill, "[pvp-kill-marker-judged] the kill's colour");
@@ -4896,6 +5105,7 @@ struct NetworkClient final {
         start.dataDirectory = directory.Utf8();
         start.config = ShippedClientConfig();
         start.gateway = gateway;
+        description.options.Set(PC::PerformanceOverlayFor(start.settings));
         description.options.Set(start);
         BL::BootLogoOptions logo;
         logo.enabled = false;
@@ -5258,9 +5468,9 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     const auto& s = setup.presentation->overhead;
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE(width.has_value());
-    CHECK_MESSAGE(*width == doctest::Approx(s.barWidthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
+    CHECK_MESSAGE(*width == doctest::Approx(s.label->bar->widthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
     // After its hold and its fade: gone.
-    setup.Frames(static_cast<int>((s.holdSeconds + s.fadeSeconds) * 64.0) + 16);
+    setup.Frames(static_cast<int>((s.engaged->holdSeconds + s.engaged->fadeSeconds) * 64.0) + 16);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-fade] the bar went");
     // Hit again; the Match stops sending its state (net's NotReceiving at the Sim World): only what has no state, no bar.
     Judged(setup, kSmallTarget, 25'000);
@@ -5289,7 +5499,7 @@ TEST_CASE("client: overhead: an always target shows its name and its bar before 
     CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-target-always] its name");
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE_MESSAGE(width.has_value(), "[pvp-overhead-target-always] its bar, full");
-    CHECK(*width == doctest::Approx(setup.presentation->overhead.barWidthPixels).epsilon(0.01));
+    CHECK(*width == doctest::Approx(setup.presentation->overhead.label->bar->widthPixels).epsilon(0.01));
     // Broken (the Match's state): drawn darker.
     const R::Color8 whole = client.Get<R::Mesh3d>(kBigTarget)->color;
     GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->hp = 0;
@@ -5340,7 +5550,7 @@ TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an 
     REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-aim-blocked] the target in front holds the crosshair");
     // The own shot breaks target 101: the kill's colour.
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
     K::World& match = GameWorld(*setup.match);
     const std::uint32_t whole = match.Get<PW::TargetState>(kSmallTarget)->hp;
@@ -5350,7 +5560,7 @@ TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an 
     for (int i = 0; i < 20 && !kill; ++i) {
         setup.Frame();
         const auto color = HitMarkerColor(client);
-        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
+        kill = color && color->r == byte(marker.kill->color[0]) && color->g == byte(marker.kill->color[1]) && color->b == byte(marker.kill->color[2]);
     }
     CHECK_MESSAGE(kill, "[pvp-kill-target-client] a broken target is a kill");
 }
@@ -6238,8 +6448,36 @@ TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the
     CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
 }
 
-// A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
-// another player's, is silent; the other player's Nailer is heard.
+namespace {
+
+// Nothing renders the mixer in a test: take and play out what was sent so far (5 s).
+void DrainMixer(GYO::Engine::Audio::Mixer& mixer) {
+    std::vector<std::int16_t> drained(2U * GYO::Engine::Audio::kSampleRate * 5U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(drained.data(), drained.size()), GYO::Engine::Time::MonotonicClock::now());
+}
+
+// Where in its clip each play sent since the last render starts: one frame is rendered, which takes them; a play whose
+// time has passed starts at once (late) and has mixed this one frame, one not yet due waits (the schedule delay) where it
+// will start. A playhead counts from the clip's first frame. The plays are found by their handles: the submitter's index
+// plus one in the top 7 bits and its sequence below (Mixer.hpp, SoundHandle), as the Client keeps none.
+std::vector<std::uint32_t> PlayStarts(GYO::Engine::Audio::Mixer& mixer) {
+    namespace AU = GYO::Engine::Audio;
+    std::vector<std::int16_t> one(2U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(one.data(), one.size()), GYO::Engine::Time::MonotonicClock::now());
+    std::vector<std::uint32_t> starts;
+    const std::uint64_t submitted = mixer.Stats().submitted;
+    for (std::uint64_t submitter = 1; submitter <= 64; ++submitter) {
+        for (std::uint64_t sequence = 1; sequence <= submitted; ++sequence) {
+            const AU::Playhead head = mixer.PlayheadOf(AU::SoundHandle{(submitter << 57) | sequence});
+            if (head.status == AU::Playhead::Status::Scheduled) starts.push_back(head.clipFrame);
+            if (head.status == AU::Playhead::Status::Playing) starts.push_back(head.clipFrame - 1U);
+        }
+    }
+    return starts;
+}
+
+} // namespace
+
 // v8-arch-gyo2-shot-sound-sync-offset: a shot's sound starts at the shot from its sync point on -- the play skips the
 // frames of its clip before it (PlayRequest::clipOffset), seen at the Client's mixer as where the play starts.
 TEST_CASE("client: a shot's sound is played from its sync point on") {
@@ -6261,9 +6499,7 @@ TEST_CASE("client: a shot's sound is played from its sync point on") {
     auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
     REQUIRE(mixer != nullptr);
     namespace AU = GYO::Engine::Audio;
-    // Nothing renders the mixer in a test: take and play out what was sent so far (5 s).
-    std::vector<std::int16_t> drained(2U * AU::kSampleRate * 5U);
-    mixer->Render(GYO::Engine::Base::Span<std::int16_t>(drained.data(), drained.size()), GYO::Engine::Time::MonotonicClock::now());
+    DrainMixer(*mixer);
     const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
     I::MouseButtonInput click;
     click.button = I::MouseButton::Left;
@@ -6275,27 +6511,62 @@ TEST_CASE("client: a shot's sound is played from its sync point on") {
     }
     setup.Frames(30);
     REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
-    // One frame: the plays sent since are taken; a play whose time has passed starts at once (late) and has mixed this one
-    // frame, one not yet due waits (the schedule delay) where it will start. A playhead counts from the clip's first frame.
-    std::vector<std::int16_t> one(2U);
-    mixer->Render(GYO::Engine::Base::Span<std::int16_t>(one.data(), one.size()), GYO::Engine::Time::MonotonicClock::now());
-    // A handle is the submitter's index plus one in the top 7 bits and its sequence below (Mixer.hpp, SoundHandle).
-    std::vector<AU::Playhead> heads;
-    const std::uint64_t submitted = mixer->Stats().submitted;
-    for (std::uint64_t submitter = 1; submitter <= 64; ++submitter) {
-        for (std::uint64_t sequence = 1; sequence <= submitted; ++sequence) {
-            const AU::Playhead head = mixer->PlayheadOf(AU::SoundHandle{(submitter << 57) | sequence});
-            if (head.status != AU::Playhead::Status::NotPlaying) heads.push_back(head);
-        }
-    }
+    const std::vector<std::uint32_t> starts = PlayStarts(*mixer);
     const std::uint32_t expected = static_cast<std::uint32_t>(std::lround(kSync * AU::kSampleRate));
-    const bool fromSync = std::any_of(heads.begin(), heads.end(), [&](const AU::Playhead& head) {
-        return head.status == AU::Playhead::Status::Scheduled ? head.clipFrame == expected : head.clipFrame == expected + 1U;
-    });
-    CAPTURE(heads.size());
+    const bool fromSync = std::find(starts.begin(), starts.end(), expected) != starts.end();
+    CAPTURE(starts.size());
     CHECK_MESSAGE(fromSync, "[pvp-shot-sound-sync] a play starts " << expected << " frames into its clip");
 }
 
+// v8-arch-gyo2-unarmed-punch-review-fixes: a reload's sound is aligned as a shot's -- its sync point at its event; a
+// play that starts after its sync before the event (here the reload begins at its event, 0.2 s after that time) starts
+// that far into its clip, not from its start.
+TEST_CASE("client: a reload's sound that starts after its time starts that far into its clip") {
+    constexpr float kSync = 0.2F; // within the shipped reload clip
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            if (viewmodel.reloadSound.clip.empty()) continue;
+            viewmodel.magazineInSeconds = 0.0F; // the event at the reload's start
+            viewmodel.reloadSound.syncSeconds = kSync;
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    Capture(setup);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 0U); // the Nailer
+    const K::EntityId nailer = PW::HeldWeapon(match, own);
+    REQUIRE(nailer != 0);
+    // One round out (and nails carried), so R reloads.
+    REQUIRE(match.Get<PW::Magazine>(nailer)->rounds > 0U);
+    match.GetMut<PW::Magazine>(nailer)->rounds -= 1;
+    REQUIRE(PW::CarriedRounds(match, own, PW::WieldedOf(match, own)->rules.magazine->caliber) > 0U);
+    setup.Frames(10);
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    namespace AU = GYO::Engine::Audio;
+    DrainMixer(*mixer);
+    setup.Press(I::KeyCode::R);
+    setup.Next().keys.push_back(Key(I::KeyCode::R, I::ButtonState::Released));
+    setup.Frames(10);
+    REQUIRE_MESSAGE(match.Get<PW::WeaponTiming>(nailer)->reloadEndTick != 0U, "the reload began");
+    // The frame that first shows the reload is at or after its start: the play starts at least the sync into its clip
+    // (less a step's rounding of the reload's start), not at its first frame.
+    const std::vector<std::uint32_t> starts = PlayStarts(*mixer);
+    const auto lowest = static_cast<std::uint32_t>(std::lround((kSync - 0.05F) * AU::kSampleRate));
+    const auto highest = static_cast<std::uint32_t>(std::lround((kSync + 1.0F) * AU::kSampleRate));
+    const bool intoClip = std::any_of(starts.begin(), starts.end(), [&](const std::uint32_t at) { return at >= lowest && at <= highest; });
+    CAPTURE(starts.size());
+    for (const std::uint32_t at : starts) CAPTURE(at);
+    CHECK_MESSAGE(intoClip, "[pvp-reload-sound-late] a play starts between " << lowest << " and " << highest << " frames into its clip");
+}
+
+// A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
+// another player's, is silent; the other player's Nailer is heard.
 TEST_CASE("client: a punch is silent, the own and the other player's; the other player's Nailer shot is heard") {
     Setup setup;
     setup.Shown();

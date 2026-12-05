@@ -6,7 +6,7 @@
 #     (label cpu): the checks the backend makes on a frame's data before it draws (RP-3), no GPU. sdl_gpu.framedraws
 #     (label cpu): the adapter's account of a frame's drawings until it is handed to the GPU. sdl_gpu.shader_data (label
 #     cpu): render's ShaderLoader reads what sdl_gpu's shader processor writes.
-#   sdl_gpu.pass2d, sdl_gpu.pass3d, sdl_gpu.targets, sdl_gpu.phases, sdl_gpu.hdr, sdl_gpu.material, sdl_gpu.lighting,
+#   sdl_gpu.pass2d, sdl_gpu.pass3d, sdl_gpu.targets, sdl_gpu.phases, sdl_gpu.hdr, sdl_gpu.fog, sdl_gpu.bloom, sdl_gpu.material, sdl_gpu.lighting,
 #     sdl_gpu.shadow, sdl_gpu.game_shader, sdl_gpu.effects, sdl_gpu.frames (label
 #     gpu): the 2D, 3D (with materials), full-screen and depth-only passes (and render targets) drawn on a GPU and read back,
 #     pixel by pixel, with SDL's GPU validation on; frames on a shown window (at least one must reach it), the present mode set from render's Presentation, World replacement. sdl_gpu.budget (label gpu) prints the frame
@@ -47,7 +47,7 @@ _gyo_content_processor_table(sdl_gpu_test "" gyo_shader_required_table gyo_shade
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json" CONTENT "${gyo_shader_content_table}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json" CONTENT "${gyo_shader_required_table}\n")
 add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
-               HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp ShaderDataTests.cpp EffectsTests.cpp)
+               HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp ShaderDataTests.cpp AntiAliasTests.cpp PostProcessTests.cpp EffectsTests.cpp)
 add_dependencies(gyo_sdl_gpu_tests gyo_sdl_gpu_test_shaders)
 target_compile_definitions(gyo_sdl_gpu_tests PRIVATE "GYO_SDL_GPU_TEST_SHADER_DIR=\"${gyo_test_shader_dir}\"")
 # The tests' CPU references of the tonemapping curves (sdl_gpu.hdr) and of the PBR lighting (sdl_gpu.lighting) are
@@ -78,6 +78,14 @@ add_test(NAME sdl_gpu.targets COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu tar
 add_test(NAME sdl_gpu.phases COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu phases:*")
 # A Hdr camera's picture and its tonemapping pass (render-pipeline declaration section 16).
 add_test(NAME sdl_gpu.hdr COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu hdr:*")
+# MSAA and FXAA (render-pipeline D declaration 2.4, D2-5 and D2-6): a multisampled picture resolved and copied, sampled;
+# FXAA against its CPU reference (FxaaReference.hpp).
+add_test(NAME sdl_gpu.msaa COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu msaa:*")
+add_test(NAME sdl_gpu.fxaa COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu fxaa:*")
+# The distance fog and the bloom (render-pipeline D declaration 1.4, D1-4 and D1-5): each pixel against the CPU
+# references (FogReference.hpp, BloomReference.hpp).
+add_test(NAME sdl_gpu.fog COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu fog:*")
+add_test(NAME sdl_gpu.bloom COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu bloom:*")
 # Materials: a 3D draw's shader, parameters and textures, and its variant on a linear target (render-pipeline
 # declaration section 17).
 add_test(NAME sdl_gpu.material COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu material:*")
@@ -106,7 +114,7 @@ add_test(NAME sdl_gpu.framedraws COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu 
 add_test(NAME sdl_gpu.unwritten COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu unwritten:*" --no-skip)
 # Prints the declared frame-time budget's measurement (render.zh-Hant.md section 2); judges nothing.
 add_test(NAME sdl_gpu.budget COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu budget:*" -s)
-set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.game_shader sdl_gpu.effects sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
+set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.msaa sdl_gpu.fxaa sdl_gpu.fog sdl_gpu.bloom sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.game_shader sdl_gpu.effects sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.contracts sdl_gpu.framedraws sdl_gpu.shader_data PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.unwritten PROPERTIES LABELS "cpu" TIMEOUT 60 PASS_REGULAR_EXPRESSION "\\[gt-unwritten-asserted\\]")

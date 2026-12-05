@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the effects (render-effects declaration E1, E.4.5, threshold 15; E2, E.5.4, threshold 5; RD-25, RD-26 and render page section 2's Add as E.4.6 writes them, provisional numbers): Add's blend state and the material file's \"add\", Queue3d's queued draws, the particles' time, rounds, phases and seeds, the particle vertex stages and effect_render's queueing; the trails' points, their band's width and the trail vertex stage. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ones in GPUDevice.cpp and the vertex shaders need a GPU (label gpu).",
+ "description": "Declared mutants of the effects (render-effects declaration E1, E.4.5, threshold 15; E2, E.5.4, threshold 5; E2's effect material, E.5.6, threshold 3; RD-25, RD-26 and render page section 2's Add as E.4.6 writes them, provisional numbers): Add's blend state and the material file's \"add\", Queue3d's queued draws, the particles' time, rounds, phases and seeds, the particle vertex stages and effect_render's queueing; the trails' points, their band's width and the trail vertex stage. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ones in GPUDevice.cpp and the vertex shaders need a GPU (label gpu).",
  "mutants": [
   {
    "id": "ef-add-alpha-godot",
@@ -261,6 +261,45 @@
    "target": "gyo_render_tests",
    "cases": "render: a trail's line is head first*",
    "expect": "\\[fx\\-trail\\-head\\]"
+  },
+  {
+   "id": "em-emitter-reads-own",
+   "what": "RD-25 (E.5.6): an emitter is drawn in its entity's EffectMaterial3d, not the built-in unlit one",
+   "guards": [
+    "render-effects-declaration E.5.6 point 2"
+   ],
+   "file": "engine/modules/effect_render/src/EffectRenderModule.cpp",
+   "find": "e.material = ExtractEffectMaterial(materials.Get(id), view,",
+   "replace": "e.material = ExtractEffectMaterial(nullptr, view,",
+   "target": "gyo_render_tests",
+   "cases": "effect_render: an effect is drawn in its EffectMaterial3d*",
+   "expect": "\\[er\\-effect\\-material\\-own\\]"
+  },
+  {
+   "id": "em-trail-reads-own",
+   "what": "RD-25 (E.5.6): a trail is drawn in its entity's EffectMaterial3d, not the built-in unlit one",
+   "guards": [
+    "render-effects-declaration E.5.6 point 2"
+   ],
+   "file": "engine/modules/effect_render/src/EffectRenderModule.cpp",
+   "find": "t.material = ExtractEffectMaterial(materials.Get(id), view,",
+   "replace": "t.material = ExtractEffectMaterial(nullptr, view,",
+   "target": "gyo_render_tests",
+   "cases": "effect_render: an effect is drawn in its EffectMaterial3d*",
+   "expect": "\\[er\\-effect\\-material\\-own\\]"
+  },
+  {
+   "id": "em-none-built-in-unlit",
+   "what": "RD-25 (E.5.6): an effect without an EffectMaterial3d takes the built-in unlit one with straight alpha (a MeshMaterial3d on its entity is the mesh's)",
+   "guards": [
+    "render-effects-declaration E.5.6 points 2 and 3"
+   ],
+   "file": "engine/modules/effect_render/src/EffectRenderModule.cpp",
+   "find": "return Render::UnlitMaterial({}, Render::TextureFilter::Linear, Render::BlendMode::Alpha);",
+   "replace": "return Render::UnlitMaterial({}, Render::TextureFilter::Linear, Render::BlendMode::Add);",
+   "target": "gyo_render_tests",
+   "cases": "effect_render: an effect is drawn in its EffectMaterial3d*",
+   "expect": "\\[er\\-mesh\\-material\\-not\\-effects\\]"
   }
  ]
 }

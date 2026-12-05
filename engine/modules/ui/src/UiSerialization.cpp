@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -130,6 +131,20 @@ void WriteColorSource(Json::Writer& writer, const UiColorSource& source) {
     writer.EndObject();
 }
 
+// A colour not written is not written back (the reader gives its default).
+void WriteColorIfWritten(Json::Writer& writer, const std::string_view key, const std::optional<UiColorSource>& source) {
+    if (!source) return;
+    writer.Key(key);
+    WriteColorSource(writer, *source);
+}
+
+// An empty colour name is a colour not written: writing it back would name a colour the document does not have.
+void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const std::string& name) {
+    if (name.empty()) return;
+    writer.Key(key);
+    writer.String(name);
+}
+
 [[nodiscard]] std::string_view HorizontalAlignName(const UiHorizontalAlign value) noexcept {
     switch (value) {
     case UiHorizontalAlign::Left: return "left";
@@ -201,8 +216,7 @@ void WriteTextStyle(Json::Writer& writer, const UiElement& element) {
     }
     writer.Key("point_size");
     writer.Double(static_cast<double>(element.textStyle.pointSize));
-    writer.Key("text_color");
-    WriteColorSource(writer, element.textStyle.color);
+    WriteColorIfWritten(writer, "text_color", element.textStyle.color);
     writer.Key("horizontal_align");
     writer.String(HorizontalAlignName(element.textStyle.horizontalAlign));
     writer.Key("vertical_align");
@@ -215,22 +229,20 @@ void WriteTextVisual(Json::Writer& writer, const UiElement& element) {
     WriteTextStyle(writer, element);
 }
 
-void WriteButtonColors(Json::Writer& writer, const UiButtonColors& colors) {
+void WriteBackgroundIfWritten(Json::Writer& writer, const UiButtonColors& colors) {
+    if (colors.normal.empty() && colors.focused.empty() && colors.pressed.empty()) return;
+    writer.Key("background");
     writer.BeginObject();
-    writer.Key("normal");
-    writer.String(colors.normal);
-    writer.Key("focused");
-    writer.String(colors.focused);
-    writer.Key("pressed");
-    writer.String(colors.pressed);
+    WriteNameIfWritten(writer, "normal", colors.normal);
+    WriteNameIfWritten(writer, "focused", colors.focused);
+    WriteNameIfWritten(writer, "pressed", colors.pressed);
     writer.EndObject();
 }
 
 void WriteActionAndBackground(Json::Writer& writer, const UiElement& element) {
     writer.Key("action");
     writer.String(element.action);
-    writer.Key("background");
-    WriteButtonColors(writer, element.background);
+    WriteBackgroundIfWritten(writer, element.background);
 }
 
 void WriteElements(Json::Writer& writer, const std::vector<UiElement>& elements);
@@ -248,8 +260,7 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
     case UiElementType::Container:
         break;
     case UiElementType::Panel:
-        writer.Key("color");
-        WriteColorSource(writer, element.color);
+        WriteColorIfWritten(writer, "color", element.color);
         break;
     case UiElementType::Image:
         writer.Key("texture_asset");
@@ -261,8 +272,7 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         writer.Double(static_cast<double>(element.sourceUv.width));
         writer.Double(static_cast<double>(element.sourceUv.height));
         writer.EndArray();
-        writer.Key("tint");
-        WriteColorSource(writer, element.color);
+        WriteColorIfWritten(writer, "tint", element.color);
         break;
     case UiElementType::Text:
         WriteTextVisual(writer, element);
@@ -284,12 +294,9 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         writer.Double(element.step);
         writer.Key("value_format");
         WriteNumberFormat(writer, element.valueFormat);
-        writer.Key("track_color");
-        writer.String(element.trackColor);
-        writer.Key("fill_color");
-        writer.String(element.fillColor);
-        writer.Key("thumb_color");
-        writer.String(element.thumbColor);
+        WriteNameIfWritten(writer, "track_color", element.trackColor);
+        WriteNameIfWritten(writer, "fill_color", element.fillColor);
+        WriteNameIfWritten(writer, "thumb_color", element.thumbColor);
         break;
     case UiElementType::TextField:
         WriteTextStyle(writer, element);
@@ -301,8 +308,7 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         if (!element.placeholder.empty()) {
             writer.Key("placeholder");
             writer.String(element.placeholder);
-            writer.Key("placeholder_color");
-            writer.String(element.placeholderColor);
+            WriteNameIfWritten(writer, "placeholder_color", element.placeholderColor);
         }
         break;
     case UiElementType::FixedStepList:
@@ -428,8 +434,10 @@ void WriteDocument(Json::Writer& writer, const UiDocument& document) {
             }
             writer.EndObject();
         }
-        writer.Key("preview");
-        WritePreview(writer, binding.preview);
+        if (binding.preview) {
+            writer.Key("preview");
+            WritePreview(writer, *binding.preview);
+        }
         writer.EndObject();
     }
     writer.EndArray();

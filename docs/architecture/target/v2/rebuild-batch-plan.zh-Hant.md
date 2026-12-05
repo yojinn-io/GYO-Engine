@@ -286,6 +286,15 @@ Engine 機制
 | **Client：UI 框關掉後游標自動交回**（`v8-arch-gyo2-cursor-return-after-ui`）：遊戲記住「想鎖」，每幀推導實際狀態——有 UI 框時游標歸框，沒有框而且想鎖時就鎖回去。背包、暫停、商人共用這個寫法，「続ける」的特別處理拿掉。遊戲層的規則，不動 Engine。未確認：macOS 有焦點但沒點擊時能否直接重鎖。 | side chat 2026-12-05（使用者選 A） | 下一個碰 Client 游標的批次（背包 I4-data 或另開） |
 | **效能 HUD：曲線的層級**（PO-3）：#445 的曲線是 camera `Overlay` phase 的 pass，永遠在最上面；作者把 UI 根放在 `kOverlayOrder` 之上時字會被蓋、曲線不會。Bevy 的曲線是 UI node，`FPS_OVERLAY_ZINDEX = i32::MAX - 32` 讓作者疊得過整個 overlay（`bevy_dev_tools/src/fps_overlay.rs:34-37`） | 主會話 2026-12-05（`v8-arch-gyo2-performance-overlay-approve-final`） | 有作者需要疊過 HUD 時 |
 | **效能 HUD 與 `boot_logo` 的共用抽取**：`SystemOptions` 掛 schedule 的建構、`Pass2D` 加 quad 兩處重複；抽成共用函式會動到 `Orchestration` 與 `render` 的介面 | #445 純粹 Code Review 第 6 條（HUD 卡轉交） | 下一個碰 `Orchestration`／`render` 介面的批 |
+| **`render_mutations.json` 有 5 個 find 對不上 gyo2 的程式**：`gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`（這 5 個突變等於沒在檢查）；不是 #419 的 merge 造成的 | 渲染 F 卡 2026-12-05（#419 merge gyo2 時發現） | 下一個碰 render 的批 |
+| **`tests/common/authority_scan/mutations.json` 引用的檔案路徑已不存在**（這組突變等於沒在檢查）；gyo2 既有，不是 #420 的 merge 造成的 | 渲染 D 卡 2026-12-05（#420 merge gyo2 時發現） | 下一個碰 authority 的批 |
+| **效果材質與網格材質的解析收成一份**：`EffectMaterial3d` 與其解析規則等於複製了 `MeshMaterial3d`／`MaterialOf`，`Effects.hpp` 因此多依賴 `Drawables.hpp`；收成共用型別＋單一解析函式要動 render 的 `MaterialOf`。順帶：effect_render 從 E1 起沒有測試走材質檔（`file`）那條路；同實體發射器＋拖尾時被拒材質記兩次 | #446 純粹 Code Review 第 2、3 點（2026-12-05，`-render-e2-review-1`） | 下一個碰 render 材質的批 |
+| **`PlaySounds` 抽成純函式**：把「這一幀送哪些 play」抽成回傳清單的純函式，Client 測試就不必依賴 `SoundHandle` 的編碼去掃播放頭；約 150 行的重構 | #437 純粹 Code Review（2026-12-05，`-unarmed-punch-review-a`） | 下一個碰 Client 聲音的批 |
+| **`games/object_fps_pvp/docs/mutations.json` 有 2 個 find 對不上 gyo2 的程式**：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`（#445 改了程式沒更新 find，`origin/gyo2` 上 0 處命中；這 2 個突變等於沒在檢查，完整重跑時會報錯） | I4 卡 2026-12-05（#432 merge gyo2 時發現） | 下一個碰 object_fps_pvp 大廳／設定的批 |
+| **遠端開槍聲晚到時要不要跳過已過去的部分**（#447 純粹 Code Review should 5）：換彈聲已改成「起播時刻已過就跳過、在下一 step 內就預排從頭播」；遠端開槍聲仍是看到就從對齊點起播。改它是新的行為決定（開槍聲短、開頭的瞬態是主要資訊，跳過可能整聲消失） | 空手揮拳卡 2026-12-05（#447） | 和 `PlaySounds` 抽純函式同一批，交使用者決定 |
+| **「是不是武器」兩處用不同規則**：撿槍用 `BaseWeaponRules`、選槍用 `FinalWeaponRules`（#447 審查 should 1b）；gyo2 既有，目前等價，加武器修正值後會分歧 | 空手揮拳卡 2026-12-05（#447） | 第一個加武器修正值的批 |
+| **`sfx.json` 整段沒寫 `groups` 時，同一件事在 log 出現多次**：`LeftOut` 印一行「groups 沒寫」，`LoadViewmodel`（`ClientWorld.cpp` 的 `eventSound`）又對每把武器的每個帶群組的聲音各印一條 Warning（目前 4 條）。要不要只留 `LeftOut` 那一行（或把被略過的聲音併進那一行）；`-sound-groups-absent` A 寫的是「跳過那個聲音、記一次」 | 音效補齊卡 2026-12-05（#435，交主會話未記，12-05 補記） | 和 `PlaySounds` 抽純函式同一批 |
+| **寫死必填審查的 (c) 類 15 處與 G10 還沒處理**：(c)＝「該不該必填」不確定、要等資訊；G10＝第三人稱片段不是純呈現（Match 用它擺 hitbox、算進 content digest），不能直接遺棄，要作者定回退規則。(a)、(b) 已由 #397、#433、#435、#436、#439 和 I4 處理；三題 E2、E3、M4 已定（`-approve-433-rev2-420-d3`）。清單在審查報告（主 checkout `build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`） | 審查卡 2026-12-04（`-hardcoded-required-review-result`、`-required-review-routing`）；12-05 封存時補記 | 對應功能有新資訊時逐項判；G10 在下一個碰第三人稱片段／hitbox 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
