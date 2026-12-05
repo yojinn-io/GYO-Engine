@@ -10,8 +10,8 @@
     "cutscene-declaration 判定 world-timeline"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": ".before = {std::string(Transform::kPropagateSet), std::string(Camera::kUpdateSet)}});",
-   "replace": ".before = {std::string(Camera::kUpdateSet)}});",
+   "find": ".before = {Transform::PropagateSet{}, Camera::UpdateSet{}}});",
+   "replace": ".before = {Camera::UpdateSet{}}});",
    "target": "gyo_world_timeline_tests",
    "cases": "*before this frame's propagation*",
    "expect": "\\[wtl-before-propagate\\]"

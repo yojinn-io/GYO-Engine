@@ -377,7 +377,7 @@ TEST_CASE("J-59: a Commands::Trigger runs the observers at the sync point's last
         Events(r);
         r.Observer<DoorOpened, &LogDoorAndWorld>({.name = "log-door"});
         r.AddSystem<&TriggerTwoAndSet>(B("TriggerTwoAndSet", "A"));
-        r.AddSystem<&TriggerThird>(B("TriggerThird", "A", {}, {"TriggerTwoAndSet"}));
+        r.AddSystem<&TriggerThird>(B("TriggerThird", "A", {}, {OrderName<"TriggerTwoAndSet">{}}));
     });
     rig->world().SetResource(Flag{0});
     rig->world().Insert(1, Mode{0});
@@ -564,7 +564,7 @@ TEST_CASE("J-59: ExclusiveWorld::Trigger applies the observers' records before i
         r.Observer<DoorOpened, &ModeOnDoor>({.name = "mode-on-door"});
         r.Observer<Add<Mode>, &ObserveModeAddedQuiet>({.name = "obs+Mode"});
         r.AddSystem<&RecordTagOnEight>(B("RecordTagOnEight", "A"));
-        r.AddSystem<&OpenDoorOnEight>(B("OpenDoorOnEight", "A", {}, {"RecordTagOnEight"}));
+        r.AddSystem<&OpenDoorOnEight>(B("OpenDoorOnEight", "A", {}, {OrderName<"RecordTagOnEight">{}}));
     });
     rig->world().Insert(8, Pos{0});
     const std::uint64_t epoch = rig->world().SyncEpoch();
@@ -776,9 +776,9 @@ TEST_CASE("J-59: an observer is a message reader with a cursor of its own: it re
         Events(r);
         r.Observer<DoorOpened, &ReadPingsOnDoor>({.name = "read-pings"});
         // Registered first: System 0 mount 0 is a reader of Ping too, whose cursor is not the observer's.
-        r.AddSystem<&ReadPings>(B("ReadPings", "A", {}, {"WritePing"}));
+        r.AddSystem<&ReadPings>(B("ReadPings", "A", {}, {OrderName<"WritePing">{}}));
         r.AddSystem<&WritePing>(B("WritePing", "A"));
-        r.AddSystem<&TriggerDoorOnOddRuns>(B("TriggerDoorOnOddRuns", "A", {}, {"WritePing"}));
+        r.AddSystem<&TriggerDoorOnOddRuns>(B("TriggerDoorOnOddRuns", "A", {}, {OrderName<"WritePing">{}}));
     });
     for (int run = 0; run < 3; ++run) KERNEL_REQUIRE_RUN_OK(rig->Run());
     // The observer: Run 1 reads Ping 1; it does not run in Run 2; Run 3 reads 2 and 3 (its cursor waited and
@@ -896,7 +896,7 @@ TEST_CASE("J-59: removing a System (L5) keeps the cursor of the observer with th
         SystemOptions slow = B("Slow", "B");
         slow.mounts[0].conditions = {Condition<&FlagSet>("FlagSet")};
         r.AddSystem<&ReadPings>(std::move(slow));
-        r.AddSystem<&TriggerDoorFromRunTwo>(B("TriggerDoorFromRunTwo", "A", {}, {"WritePing"}));
+        r.AddSystem<&TriggerDoorFromRunTwo>(B("TriggerDoorFromRunTwo", "A", {}, {OrderName<"WritePing">{}}));
     });
     rig->world().SetResource(Flag{1});
     KERNEL_REQUIRE_RUN_OK(rig->Run());  // Ping 1: Slow reads it; the observer has not run

@@ -8,8 +8,6 @@ namespace A = GYO::Engine::Asset;
 namespace VM = GYO::Engine::VoxelMap;
 namespace WA = GYO::Engine::WorldAsset;
 
-void HashValue(K::Hasher&, const MapLoad&) {}
-
 namespace {
 
 std::string Describe(const std::vector<WA::AssetReadyFailure>& failures) {

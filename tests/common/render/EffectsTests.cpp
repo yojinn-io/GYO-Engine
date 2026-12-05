@@ -38,7 +38,7 @@ void Run(R::EmitterParticles& particles, const R::ParticleEmitter& emitter, cons
 
 } // namespace
 
-TEST_CASE("render: a particle emitter's defaults are Godot's CPUParticles3D's, +Y up; its value hashes nothing") {
+TEST_CASE("render: a particle emitter's defaults are Godot's CPUParticles3D's, +Y up; it is not in the World summary") {
     const R::ParticleEmitter e;
     CHECK(e.emitting);
     CHECK(e.amount == 8);
@@ -55,14 +55,8 @@ TEST_CASE("render: a particle emitter's defaults are Godot's CPUParticles3D's, +
     CHECK(e.size == R::FloatRange{1.0F, 1.0F});
     CHECK(e.sizeEnd == 1.0F);
     CHECK(e.facing == R::ParticleFacing::Camera);
-    GYO::Kernel::Hasher a;
-    GYO::Kernel::Hasher b;
-    R::ParticleEmitter other;
-    other.amount = 99;
-    HashValue(a, e);
-    HashValue(b, other);
-    CHECK(a.Data().empty());
-    CHECK(b.Data().empty());
+    // An author's value, declared out of the summary (kernel DI-KS 27): no hash function, so no authority digest either.
+    static_assert(GYO::Kernel::ExcludedFromSummary<R::ParticleEmitter> && !GYO::Kernel::Hashable<R::ParticleEmitter>);
 }
 
 TEST_CASE("render: a one-shot emitter lasts its lifetime x (2 - explosiveness); slot i is born at i / amount x (1 - explosiveness)") {

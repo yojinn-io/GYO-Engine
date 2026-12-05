@@ -152,11 +152,76 @@
     "port-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/present/Controls.cpp",
-   "find": "if (!frame.focused) {",
-   "replace": "if (false) {",
+   "find": "if (!frame.focused || frame.uiHasPointer) {",
+   "replace": "if (frame.uiHasPointer) {",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP controls: Tab takes*",
    "expect": "Tab takes and gives back"
+  },
+  {
+   "id": "pvp-ui-pointer-kept",
+   "what": "a dialog over the game leaves the pointer with the game",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "if (!frame.focused || frame.uiHasPointer) {",
+   "replace": "if (!frame.focused) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a screen whose UI takes the input*",
+   "expect": "controls\\-ui\\-pointer"
+  },
+  {
+   "id": "pvp-box-pointer-unset",
+   "what": "a box over the game does not take the pointer from it",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "frame.uiHasPointer = boxShown;",
+   "replace": "frame.uiHasPointer = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the pause comes when the window loses its focus*",
+   "expect": "pvp\\-pause\\-box\\-pointer"
+  },
+  {
+   "id": "pvp-resume-pointer-dropped",
+   "what": "続ける does not give the game the pointer",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "replace": "frame.take = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the pause comes when the window loses its focus*",
+   "expect": "pvp\\-pause\\-resume"
+  },
+  {
+   "id": "pvp-resume-under-box",
+   "what": "続ける is spent while its box is still up",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "replace": "frame.take = std::exchange(c.resume, false);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the pause comes when the window loses its focus*",
+   "expect": "pvp\\-pause\\-resume"
+  },
+  {
+   "id": "pvp-take-ignored",
+   "what": "the controls' take does not give the game the pointer",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "} else if (frame.take && !captured_) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: take gives the game the pointer*",
+   "expect": "controls\\-take"
   },
   {
    "id": "pvp-cursor-not-locked",
@@ -2551,7 +2616,7 @@
    "id": "pvp-landing-unhurt",
    "what": "a landing never hurts",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "find": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped) : 0;",
    "replace": "        const std::uint32_t damage = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
@@ -4365,8 +4430,8 @@
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
+   "find": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped) : 0;",
+   "replace": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped) : 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-damage"
@@ -6096,8 +6161,8 @@
     "v8-arch-gyo2-i1-client-test-gaps"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
-   "replace": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
+   "find": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {UseWeaponsSystem{}}, networked));",
+   "replace": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {UseWeaponsSystem{}}, false));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client keeps the stack*",
    "expect": "pvp\\-client\\-keeps\\-empty\\-stack"
@@ -7423,8 +7488,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        leave.mounts.front().before = {\"TakeHandIns\", \"SeatPlayers\", \"SettleRounds\"};",
-   "replace": "        leave.mounts.front().after = {\"SeatPlayers\"};",
+   "find": "        leave.mounts.front().before = {TakeHandInsSystem{}, SeatPlayersSystem{}, SettleRoundsSystem{}};",
+   "replace": "        leave.mounts.front().after = {SeatPlayersSystem{}};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: leave: a LeaveMatch in the frame its connection ends*",
    "expect": "ks-leave-after-seat"
@@ -9110,8 +9175,8 @@
    "id": "pvp-world-landing-default-gravity",
    "what": "a World reads a landing's height under the default gravity, not the one the body fell with",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(18.0F, rules->tables.damage, *stepped);",
+   "find": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped) : 0;",
+   "replace": "        const std::uint32_t damage = LandingHurts(rules->tables) ? sim::LandingDamage(18.0F, rules->tables.damage, *stepped) : 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-final-movement\\] the landing under the world's gravity",
@@ -9386,8 +9451,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (!origin->takesCarried) {\n            request->next = ScreenChange{.screen = Screen::Menu",
-   "replace": "        if (false) {\n            request->next = ScreenChange{.screen = Screen::Menu",
+   "find": "    if (!origin.takesCarried) return what + \"（死亡 \"",
+   "replace": "    if (false) return what + \"（死亡 \"",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a single player*",
    "expect": "pvp-train-solo-writes"
@@ -10114,8 +10179,8 @@
     "unarmed-punch-declaration 4.9.1"
    ],
    "file": "games/object_fps_pvp/src/present/Controls.cpp",
-   "find": "    if (!frame.focused) {\n        Release();\n    } else if (frame.escape) {",
-   "replace": "    if (holster && !captured_) pending_.holster = true;\n    if (!frame.focused) {\n        Release();\n    } else if (frame.escape) {",
+   "find": "    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n    } else if (frame.escape) {",
+   "replace": "    if (holster && !captured_) pending_.holster = true;\n    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n    } else if (frame.escape) {",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP controls: the holster key held is nothing*",
    "expect": "pvp\\-holster\\-captured"
@@ -10223,6 +10288,33 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a cue with an empty clip"
+  },
+  {
+   "id": "pvp-orders-unresolved",
+   "what": "the window Module does not declare WindowSet: the Client's orders against it (and its own Systems' membership) find no target, and nothing but the unresolved-order list says so",
+   "guards": [
+    "v8-arch-gyo2-typed-order-targets"
+   ],
+   "file": "engine/modules/window/src/WindowModule.cpp",
+   "find": "    r.Set({.name = std::string(WindowSet::kName), .schedule = options.schedule});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: it connects*",
+   "expect": "\\[pvp-orders-resolved\\]"
+  },
+  {
+   "id": "pvp-held-view-in-summary",
+   "what": "HeldView (the Frame World's copy of the picture) is not declared out of the World summary and has no hash function: the Client's Frame World has no summary",
+   "guards": [
+    "kernel DI-KS 27",
+    "v8-arch-gyo2-summary-exclude"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientExchange.hpp",
+   "find": "    // Not in the World summary: the Frame World's copy of the picture, not simulation state.\n    static constexpr bool kInSummary = false;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: it connects*",
+   "expect": "\\[pvp\\-summary\\-ok\\]"
   },
   {
    "id": "pvp-sound-unwritten-cue-refused",

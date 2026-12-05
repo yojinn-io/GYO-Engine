@@ -28,7 +28,9 @@ using SystemResult = Base::Result<void, Kernel::KernelError>;
 
 // Before ExtractCameras: a render target of the render World for each of the source's (render-pipeline declaration
 // section 13; Bevy's prepare_assets makes the GpuImage of a target image keyed by its id, render_asset.rs:393).
-constexpr std::string_view kExtractCameras = "ExtractCameras";
+struct ExtractCamerasSystem final {
+    static constexpr std::string_view kName = "ExtractCameras";
+};
 constexpr std::string_view kExtractCameraSettings = "ExtractCameraSettings";
 
 SystemResult ExtractRenderTargets(Kernel::ExtractRes<Render::RenderTargets> source, Kernel::ExtractRes<Camera::CameraTargetSizes> sizes,
@@ -186,11 +188,11 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount targetsMount;
     targetsMount.schedule = std::string(RenderWorld::kExtractSchedule);
     targetsMount.stage = std::string(RenderWorld::kExtractSchedule);
-    targetsMount.before.push_back(std::string(kExtractCameras));
+    targetsMount.before.push_back(ExtractCamerasSystem{});
     targetsExtract.mounts.push_back(std::move(targetsMount));
     r.AddSystem<&ExtractRenderTargets>(std::move(targetsExtract));
     Kernel::SystemOptions extract;
-    extract.name = std::string(kExtractCameras);
+    extract.name = std::string(ExtractCamerasSystem::kName);
     Kernel::Mount mount;
     mount.schedule = std::string(RenderWorld::kExtractSchedule);
     mount.stage = std::string(RenderWorld::kExtractSchedule);
@@ -201,11 +203,11 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount hdrMount;
     hdrMount.schedule = std::string(RenderWorld::kExtractSchedule);
     hdrMount.stage = std::string(RenderWorld::kExtractSchedule);
-    hdrMount.after.push_back(std::string(kExtractCameras));
+    hdrMount.after.push_back(ExtractCamerasSystem{});
     hdrExtract.mounts.push_back(std::move(hdrMount));
     r.AddSystem<&ExtractCameraSettings>(std::move(hdrExtract));
     Kernel::SystemOptions compose;
-    compose.name = std::string(kComposeCameraPasses);
+    compose.name = std::string(ComposeCameraPassesSystem::kName);
     Kernel::Mount composeMount;
     composeMount.schedule = options.schedule;
     composeMount.stage = options.composeStage;

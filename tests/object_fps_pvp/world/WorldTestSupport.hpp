@@ -268,9 +268,9 @@ inline Math::Vec3 HeadOf(const std::vector<object_fps_pvp::character::HitShape>&
 
 // The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once.
 struct EndRounds final {
+    static constexpr bool kInSummary = false;
     std::vector<std::uint64_t> users;
 };
-inline void HashValue(K::Hasher&, const EndRounds&) {}
 
 inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWriter<PW::EndRound> writer) {
     if (ends.Read().users.empty()) return {};
@@ -282,9 +282,9 @@ inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWrite
 // The LeaveMatch messages a test writes at a Match as if its connections sent them (a Resource of a test's Match):
 // WriteLeaves writes each once, as net's FromPeer (the Peer and its user), without the network.
 struct Leaves final {
+    static constexpr bool kInSummary = false;
     std::vector<N::FromPeer<PW::LeaveMatch>> sent;
 };
-inline void HashValue(K::Hasher&, const Leaves&) {}
 
 inline K::SystemResult WriteLeaves(K::ResMut<Leaves> leaves, K::MessageWriter<N::FromPeer<PW::LeaveMatch>> writer) {
     if (leaves.Read().sent.empty()) return {};

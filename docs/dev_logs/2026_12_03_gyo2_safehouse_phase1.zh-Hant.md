@@ -127,3 +127,14 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
   - 出發口的機制測試改用測試自己的 scene，並補三個分支的測試。
 - 修正後：相關突變 32 個（`pvp-safe-*` 20 個，加上 find 落在這次改動範圍、或守遮擋的既有 12 個）32/32 killed；S1 測試 world 16 案、client 2 案全過。
 - L1 `f4e0c175f`（run 47455522803）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success（修正前 `e06088e66` 那一次已取消、不算）。S1 完成，等使用者在主會話說「合併」。
+
+### 跟上 gyo2（#438、#439）
+
+- #441 和 gyo2 衝突（主會話用 `git merge-tree` 先試出來）：#439 把排序目標換成型別標記（`K::OrderTarget` 只收帶 `kName` 的型別，不收字串），並用 `kInSummary = false` 取代空的 `HashValue`；#438 是游標規則。fetch 後一般 merge `origin/gyo2`（`3c82e6c8c`），不 rebase。
+- 衝突兩檔（`ClientWorld.cpp`、`PvpWorld.cpp`）照 #439 的寫法解；S1 自己的排序目標也一起換成型別標記：
+  - `EndLeg` 排在 `SettleRoundsSystem{}` 之前；`EndSoloLeg` 排在 `EvacuateSystem{}` 之後。
+  - `kPromptDeploy` 改成 `PromptDeploySystem`（`FixtureView.hpp`），`ShowHud` 排在它之後；`PromptDeploy` 排在 `PromptPickupsSystem{}` 之後。
+  - `CountDepartures` 排在 `JudgeInteractionsSystem{}` 之後。
+  - `ShownFixture`（Frame World 的畫面副本）改成 `kInSummary = false`，拿掉空的 `HashValue`。
+- 補一個 S1 的漏洞：S1 改了 `MovePlayers` 的落下傷害那一行（加 `LandingHurts`）和單人的結算（抽出 `EndSoloGame`），既有突變 `pvp-landing-unhurt`、`pvp-world-damage-ignored`、`pvp-world-landing-default-gravity`、`pvp-train-solo-writes` 的 `find` 從那時起就對不上程式（合併基點與 gyo2 上都對得上），S1 的相關突變沒有把它們算進去。`find`／`replace` 改成現在的程式，各自守的性質不變；這次一起跑、全殺。
+- 驗證：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；相關突變 35 個（`pvp-safe-*` 20 個；兩邊都改過的檔案裡、任一邊新增或改過的 11 個；上面 4 個）35/35 killed。新 head 的 L1 待結果。

@@ -215,7 +215,7 @@ SceneKind DeployKind() {
         A::AuthorityEntry(setup).Component<DeployState>("DeployState");
         if (Networked(setup)) N::NetEntry(setup).Replicate<DeployState>("DeployState", DeployStateCodec());
         r.AddSystem<&CountDepartures>(
-            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {kJudgeInteractions}, Networked(setup)));
+            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup)));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             world.SetResource(Departures{});
             return {};

@@ -10,15 +10,18 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
 
 // Frame World: a fixture as shown (what its picture says of it).
 struct ShownFixture final {
+    // Not in the World summary: the Frame World's copy of the picture, not simulation state.
+    static constexpr bool kInSummary = false;
+
     FixtureSnapshot fixture;
 };
-void HashValue(K::Hasher&, const ShownFixture&);
 
 // Of the Sim (or Solo) World, for its picture: every merchant, stash chest and deploy gate, by ascending id; a gate's
 // count only while the Match sends it (a World with net is told what it is not sending: net's NotReceiving).
@@ -31,8 +34,10 @@ void ApplyFixtures(K::World& world, const WorldSnapshot& snapshot);
 void RegisterFixtureViewTypes(O::WorldSetup& setup);
 void BuildFixtureView(O::WorldSetup& setup);
 
-// The name PromptDeploy is mounted with (ShowHud runs after it).
-inline constexpr const char* kPromptDeploy = "object_fps_pvp.PromptDeploy";
+// PromptDeploy as an order target (ShowHud runs after it).
+struct PromptDeploySystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptDeploy";
+};
 
 // What the prompt says at a deploy gate: E sets off, and how many of the players there have.
 [[nodiscard]] std::string DeployPrompt(const world::DeployState& state);

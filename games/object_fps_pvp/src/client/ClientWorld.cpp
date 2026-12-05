@@ -114,9 +114,6 @@ namespace WT = GYO::Engine::WorldTime;
 namespace PW = object_fps_pvp::world;
 namespace VM = GYO::Engine::VoxelMap;
 
-void HashValue(K::Hasher&, const ClientView&) {}
-void HashValue(K::Hasher&, const DrawnFrames&) {}
-
 namespace {
 
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
@@ -170,6 +167,7 @@ constexpr float kVerticalFov = 1.2F;  // about 69 degrees
 
 // The pictures and sounds the Client asks the asset store for, and what it has made of them.
 struct ClientAssets final {
+    static constexpr bool kInSummary = false;
     bool requested = false;
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> arenaModels;  // by arena index
     A::Handle<GYO::Engine::Model::ModelData> body;       // the character (Player_V20)
@@ -183,12 +181,14 @@ struct ClientAssets final {
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
 };
-void HashValue(K::Hasher&, const ClientAssets&) {}
 
 struct ClientControls final {
+    static constexpr bool kInSummary = false;
     present::Controls controls;
-    // The next frame takes the pointer, as a click does (the pause's pvp.resume).
+    // The pause's 続ける: the game takes the pointer in the first frame without a box.
     bool resume = false;
+    // A box over the game had the pointer this frame (ReadControls).
+    bool uiHasPointer = false;
     // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
     // pointer Esc was pressed or the window lost its focus.
     bool pauseAsked = false;
@@ -197,13 +197,12 @@ struct ClientControls final {
     std::uint32_t facedLife = 0;
     K::EntityId facedPlayer = 0;
 };
-void HashValue(K::Hasher&, const ClientControls&) {}
 
 // Whether the cameras were given their layers back (RevealUnderCover).
 struct CoverState final {
+    static constexpr bool kInSummary = false;
     bool revealed = false;
 };
-void HashValue(K::Hasher&, const CoverState&) {}
 
 // The world camera's clear colour once the game shows (black before).
 const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120, 150, 180, 255}};
@@ -211,6 +210,7 @@ const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120,
 // The loading of the game screen (game-flow declaration 3.5). The steps are judged again every frame until ready, so
 // a later change (a new model to load) undoes the steps after it; the progress never goes back.
 struct GameReadiness final {
+    static constexpr bool kInSummary = false;
     double progress = 0.0;
     bool covered = false;                   // the overlay is shown: the game may be drawn under it
     bool assets = false;                    // the game's assets finished, and both Worlds' maps
@@ -222,7 +222,6 @@ struct GameReadiness final {
     std::optional<std::uint64_t> lastFrom;  // shown when the rest was done: the next shown frame is the first
     bool ready = false;
 };
-void HashValue(K::Hasher&, const GameReadiness&) {}
 
 // The Sim World: the controls the Frame World sent, until a step takes them (WriteStepInput).
 //
@@ -233,6 +232,7 @@ void HashValue(K::Hasher&, const GameReadiness&) {}
 // kStaleMinimum, so one long frame does not stop the player midway. An interval past the limit was a stop, not the
 // Frame World's pace, and is not counted. The time is the Sim World's RealTime.
 struct SimControls final {
+    static constexpr bool kInSummary = false;
     present::StepInput pending;
     std::optional<double> viewTick;              // the time the frame showed (ViewTime); none: the confirmed tick
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
@@ -251,14 +251,12 @@ WT::Nanoseconds StaleLimit(const SimControls& state) {
     return std::max(kStaleMinimum, kStaleIntervals * longest);
 }
 
-void HashValue(K::Hasher&, const SimControls&) {}
-
 // The Frame World: the players it shows (the Sim World's, by their ids) and the last picture applied.
 struct FrameMirror final {
+    static constexpr bool kInSummary = false;
     std::set<K::EntityId> players;
     std::uint64_t seen = 0;
 };
-void HashValue(K::Hasher&, const FrameMirror&) {}
 
 // The Frame World: the other players as the Match confirmed them, each state at its tick (PV17; port declaration,
 // segment 6). The players' copies are written from here every frame at the timeline's tick (InterpolateRemotes);
@@ -277,13 +275,13 @@ struct RemoteHistory final {
     std::optional<std::uint64_t> goneAt;       // the confirmed tick it left the Sim World at
 };
 struct RemoteView final {
+    static constexpr bool kInSummary = false;
     present::InterpolationTimeline timeline;
     std::map<K::EntityId, RemoteHistory> players;
     bool fresh = false;                        // a picture came since the last frame
     WT::Nanoseconds pictureAt = 0;             // the frame's time when the last one came
     std::optional<WT::Nanoseconds> lastFrameAt;
 };
-void HashValue(K::Hasher&, const RemoteView&) {}
 
 const present::TimelineSettings kTimeline{};
 
@@ -305,22 +303,23 @@ RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fr
 // an index into GameRules::weapons).
 inline constexpr std::uint32_t kHeld = 0xFFFF'FFFFU;
 struct CharacterPart final {
+    static constexpr bool kInSummary = false;
     K::EntityId player = 0;
     std::uint32_t mesh = 0;
     std::uint32_t weapon = 0;
 };
-void HashValue(K::Hasher&, const CharacterPart&) {}
 
 // One mesh of a first-person model: its weapon (an index into PresentationContent::viewmodels) and its model (an index
 // into that ViewmodelDefinition::models).
 struct ViewmodelPart final {
+    static constexpr bool kInSummary = false;
     std::uint32_t weapon = 0;
     std::uint32_t model = 0;
 };
-void HashValue(K::Hasher&, const ViewmodelPart&) {}
 
 // Each shown player's animation (the Client's own: port declaration PV6), and the first-person weapon's state.
 struct ClientCharacters final {
+    static constexpr bool kInSummary = false;
     std::map<K::EntityId, sim::Locomotion> locomotion;
     // The reload whose sound has played (its end tick), so it plays once.
     std::uint64_t reloadSounded = 0;
@@ -336,15 +335,15 @@ struct ClientCharacters final {
     // This frame's hit shapes of every shown player, as drawn (PoseCharacters): what the crosshair rests on.
     std::vector<AimShape> shapes;
 };
-void HashValue(K::Hasher&, const ClientCharacters&) {}
 
 struct ClientScreen final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<const PresentationContent> presentation;
 };
-void HashValue(K::Hasher&, const ClientScreen&) {}
 
 // The Frame World's map while it becomes the arena's picture (ShowArena's state).
 struct ArenaPictureLoading final {
+    static constexpr bool kInSummary = false;
     // The map's asset id (ArenaContent::map).
     std::string map{};
     A::AssetExecutor* jobs = nullptr;
@@ -354,7 +353,6 @@ struct ArenaPictureLoading final {
     std::vector<std::optional<std::optional<data::RegionPicture>>> made{};
     std::shared_ptr<const IM::ImageData> palette{};
 };
-void HashValue(K::Hasher&, const ArenaPictureLoading&) {}
 
 // The HUD's texts: one picture each, made again only when the text changes.
 struct HudText final {
@@ -362,6 +360,7 @@ struct HudText final {
     std::shared_ptr<const IM::ImageData> image;
 };
 struct ClientHud final {
+    static constexpr bool kInSummary = false;
     TX::TextContext text;
     std::optional<TX::FontId> font;
     TX::GlyphAtlas atlas{TX::AtlasOptions{}};
@@ -374,23 +373,23 @@ struct ClientHud final {
     present::HitMarker marker;
     std::optional<PW::ShotRecord> marked;
 };
-void HashValue(K::Hasher&, const ClientHud&) {}
 
 // How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match): in the
 // player's words, and net's reason and detail (what ResumeMatch judges by).
 struct ClientSessionEnd final {
+    static constexpr bool kInSummary = false;
     bool ended = false;
     std::string reason;
     std::optional<N::DisconnectReason> cause;
     std::string detail;
 };
-void HashValue(K::Hasher&, const ClientSessionEnd&) {}
 
 // The Sim World's part of the hand-in (save-loadout declaration 6.3) and of the leave (disconnect-keep-seat declaration
 // 4.11): what the Frame World asked it to send (the message and the count of sends asked, through the exchange), the
 // count it has sent, and the Match's newest receipt and settlement on this connection, and whether it let the player
 // leave (the Frame World reads them in the picture: ClientView).
 struct SimHandIn final {
+    static constexpr bool kInSummary = false;
     std::optional<PW::HandInCarried> asked;
     std::uint64_t askedSends = 0;
     std::uint64_t sent = 0;
@@ -400,10 +399,10 @@ struct SimHandIn final {
     std::uint64_t leaveSent = 0;
     bool left = false;
 };
-void HashValue(K::Hasher&, const SimHandIn&) {}
 
 // What the sounds have already played for.
 struct ClientSound final {
+    static constexpr bool kInSummary = false;
     AU::Submitter* submitter = nullptr;
     std::map<K::EntityId, std::uint64_t> shotsHeard;  // per player: the last shot tick played
     std::uint64_t confirmedHeard = 0;                 // the own ShotRecord tick played
@@ -415,34 +414,33 @@ struct ClientSound final {
     // Sounds at a place, from the last picture (a door's state that changed): played, or dropped without a device.
     std::vector<PlacedCue> cues;
 };
-void HashValue(K::Hasher&, const ClientSound&) {}
 
 // What the Frame World draws that stands between the own player and another thing (client::Occluders; overhead-ui
 // declaration 4.3, O9 (a)): the walls of the arena the Sim (or Solo) World plays, from its picture (none before they
 // are built), and this frame's boxes of the scene's objects as they are drawn (GatherOccluders). The other things'
 // sounds are lowered behind them and the labels over the heads do not show.
 struct ClientOccluders final {
+    static constexpr bool kInSummary = false;
     std::optional<GYO::Engine::Physics3d::BoxSet> walls;
     std::vector<OccluderBox> boxes;
     [[nodiscard]] Occluders View() const { return Occluders{walls ? &*walls : nullptr, boxes}; }
 };
-void HashValue(K::Hasher&, const ClientOccluders&) {}
 
 // The own shots' hits as the labels over the heads see them (the own ShotRecord, by its tick): when the own player last
 // hit each thing (ActiveTime seconds). The first record seen (a join, a scene) is not a hit.
 struct OwnHits final {
+    static constexpr bool kInSummary = false;
     std::optional<std::uint64_t> seen;
     std::map<K::EntityId, double> last;
 };
-void HashValue(K::Hasher&, const OwnHits&) {}
 
 // The labels' names as the crosshair shows them: the one thing with a label it last rested on, and when (ActiveTime
 // seconds; it is still resting there while that is now). One at a time: aiming at another lets the last one go.
 struct AimedName final {
+    static constexpr bool kInSummary = false;
     K::EntityId target = 0;
     std::optional<double> last;
 };
-void HashValue(K::Hasher&, const AimedName&) {}
 
 // Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups).
 void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::size_t group,
@@ -628,9 +626,9 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 // of this frame run after it.
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
-                             K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<GamePageState> page,
-                             K::Res<WT::RealTime> real,
+                             K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
+                             K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
     // A new life of the own player (joined or respawned) faces its spawn.
@@ -642,20 +640,25 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
             c.facedLife = combat.lives;
         }
     });
-    // While the loading screen (or the leave's) is up the pointer stays the player's: a click or Tab is for the screen
-    // (its 中止; the leave's buttons).
-    const GamePage shown = page->Current().value_or(GamePage::Loading);
-    const bool loading = shown == GamePage::Loading || shown == GamePage::Leaving;
+    // A box over the game (a UI root of this World that takes the input and is shown: the loading screen, the pause,
+    // the leave's confirmation) has the pointer, whichever way it came up: its clicks and Tab are its own. Derived
+    // every frame from the roots. A root whose document is not shown (loading, or failed) is no box: the game keeps
+    // its clicks (PlayOnCapture).
+    bool boxShown = false;
+    boxes.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& shown) {
+        boxShown = boxShown || (root.acceptsInput && shown.runtime.has_value() && !shown.failure);
+    });
+    c.uiHasPointer = boxShown;
     present::ControlsFrame frame;
     frame.seconds = static_cast<double>(real->elapsed) / 1e9;
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
-    frame.tab = !loading && keys->JustPressed(I::KeyCode::Tab);
+    frame.uiHasPointer = boxShown;
+    frame.tab = keys->JustPressed(I::KeyCode::Tab);
     frame.escape = keys->JustPressed(I::KeyCode::Escape);
-    // The pause's resume takes the pointer as a click would, unless the click that pressed it already took it (then a
-    // second click would be a shot).
-    const bool resume = std::exchange(c.resume, false) && !c.controls.Captured();
-    frame.click = !loading && (mouse->JustPressed(I::MouseButton::Left) || resume);
+    // 続ける takes the pointer once its box is gone.
+    frame.take = !boxShown && std::exchange(c.resume, false);
+    frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
@@ -1263,7 +1266,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
         if (combat->life == sim::LifeState::Dead) {
             status = "倒されました。まもなく復活します";
-        } else if (!controls->controls.Captured()) {
+        } else if (!controls->controls.Captured() && !controls->uiHasPointer) {
             status = "クリックで操作開始（Tab／Esc で解除）";
         }
         ammoText = AmmoText(held);
@@ -1757,6 +1760,7 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
 // ResumeMatch whose attempt the game is (none: a game entered), and where the Client would have started
 // (ClientStart::afterSplash: a ResumeMatch begun at the start goes on there).
 struct GameOrigin final {
+    static constexpr bool kInSummary = false;
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
@@ -1774,30 +1778,29 @@ struct GameOrigin final {
     std::optional<ResumeState> resume;
     ScreenChange afterStart;
 };
-void HashValue(K::Hasher&, const GameOrigin&) {}
 
 // The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
 // carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
 // it refused are in the save's stash, and why their write failed (empty: it did not).
 struct SoloEntry final {
+    static constexpr bool kInSummary = false;
     std::vector<PW::CarriedItem> entered{};
     bool seen = false;
     bool stashed = false;
     std::string problem{};
 };
-void HashValue(K::Hasher&, const SoloEntry&) {}
 
 // The menu's leave of a multiplayer game (disconnect-keep-seat declaration 4.11): whether it began (the save written),
 // when its first and last LeaveMatch were asked (RealTime) and how many, and why the save could not be written (the
 // player stays in the game then).
 struct LeaveState final {
+    static constexpr bool kInSummary = false;
     bool started = false;
     WT::Nanoseconds firstSent = 0;
     WT::Nanoseconds lastSent = 0;
     std::uint64_t sends = 0;
     std::string problem;
 };
-void HashValue(K::Hasher&, const LeaveState&) {}
 
 // The share of the bar each step reaches, and how many frames the warm-up waits at most for draws to stop being
 // skipped (a texture or a pipeline that cannot be made would hold it for ever).
@@ -1926,11 +1929,11 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
 // The overlay's document, held for the screen (each page's root finds it loaded), the pause's title and the words of its
 // way out (single player: the evacuation; multiplayer: the leave).
 struct OverlayDocument final {
+    static constexpr bool kInSummary = false;
     A::Handle<Ui::UiAsset> document;
     std::string title;
     std::string evacuate;
 };
-void HashValue(K::Hasher&, const OverlayDocument&) {}
 
 using OverlayRoots = K::CommandsFor<K::Inserts<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>, K::Removes<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>>;
 
@@ -1994,7 +1997,9 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
 
 // Playing -> Paused when the pointer is given back (Tab, Esc, the focus lost) or Esc is pressed: a change, not a pointer
 // the game never had (a game that begins shows itself; its first click takes the pointer, ReadControls). Paused ->
-// Playing when the game takes it again (a click, Tab, 続ける).
+// Playing by 続ける (Resume): the pause's box has the pointer, a click or Tab under it is the box's (ReadControls); the
+// game takes the pointer once the box is gone. PlayOnCapture: a pause whose box is not shown (its document failed) is
+// left as the game takes the pointer.
 K::SystemResult PauseOnRelease(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     if (controls->pauseAsked) page->Request(GamePage::Paused);
     return {};
@@ -2003,11 +2008,11 @@ K::SystemResult PlayOnCapture(K::Res<ClientControls> controls, K::ResMut<GamePag
     if (controls->controls.Captured()) page->Request(GamePage::Playing);
     return {};
 }
-
-// pvp.resume: the game takes the pointer again (ReadControls, next frame, as for a click).
-K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls) {
+K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action == "pvp.resume") controls->resume = true;
+        if (action->action != "pvp.resume") continue;
+        controls->resume = true;
+        page->Request(GamePage::Playing);
     }
     return {};
 }
@@ -2052,6 +2057,7 @@ K::SystemResult StashRefusedEntries(K::Res<GameOrigin> origin, K::Res<ClientView
 // for each), whether this connection's receipt came (no more sends), and whether the game was settled or its deaths
 // written (once).
 struct HandInState final {
+    static constexpr bool kInSummary = false;
     bool sent = false;
     WT::Nanoseconds firstSent = 0;
     WT::Nanoseconds lastSent = 0;
@@ -2060,15 +2066,14 @@ struct HandInState final {
     bool settled = false;
     bool deathsWritten = false;
 };
-void HashValue(K::Hasher&, const HandInState&) {}
 
 // Multiplayer: the own player's deaths in this game (world::CountDeath on its copy, as a Local World counts its
 // player's).
 struct MultiDeaths final {
+    static constexpr bool kInSummary = false;
     std::uint64_t count = 0;
     std::uint64_t respawnSeen = 0;
 };
-void HashValue(K::Hasher&, const MultiDeaths&) {}
 
 WT::Nanoseconds SecondsOf(const double seconds) { return static_cast<WT::Nanoseconds>(seconds * 1e9); }
 
@@ -2461,7 +2466,54 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
     return {};
 }
 
-K::SystemOptions InUpdate(std::string name, std::vector<std::string> after = {}) {
+// The client World's Systems that others order against.
+struct ShowHudSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ShowHud";
+};
+struct PoseCharactersSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PoseCharacters";
+};
+struct RequestAssetsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.RequestAssets";
+};
+struct PlaceCameraSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PlaceCamera";
+};
+struct PoseViewmodelSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PoseViewmodel";
+};
+struct GatherOccludersSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.GatherOccluders";
+};
+struct AddCharactersSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.AddCharacters";
+};
+struct AimNamesSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.AimNames";
+};
+struct ShowArenaSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ShowArena";
+};
+struct TrackReadinessSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.TrackReadiness";
+};
+struct StashRefusedEntriesSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.StashRefusedEntries";
+};
+struct EvacuateSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.Evacuate";
+};
+struct CountOwnDeathsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.CountOwnDeaths";
+};
+struct WriteReceiptSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.WriteReceipt";
+};
+struct HandInSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.HandIn";
+};
+
+K::SystemOptions InUpdate(std::string name, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
@@ -2774,7 +2826,7 @@ void BuildSim(O::WorldSetup& setup) {
     K::Mount writeMount;
     writeMount.schedule = std::string(O::DefaultSchedules::fixed);
     writeMount.stage = std::string(O::DefaultSchedules::first);
-    writeMount.before = {"ApplyInput:PlayerInput"};
+    writeMount.before = {N::ApplyInputSystem<world::PlayerInput>{}};
     write.mounts.push_back(std::move(writeMount));
     RB::RollbackEntry(setup).SkipDuringResimulation(write);
     r.AddSystem<&WriteStepInput>(std::move(write));
@@ -2917,13 +2969,13 @@ PW::WorldEnd PlayingEndOf(const ScreenChange& change) noexcept {
 
 void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenChange& change, const std::string& dataDirectory) {
     K::Registrar& r = setup.Registrar();
-    r.AddSystem<&RequestAssets>(InUpdate("object_fps_pvp.RequestAssets"));
+    r.AddSystem<&RequestAssets>(InUpdate(std::string(RequestAssetsSystem::kName)));
     K::SystemOptions read;
     read.name = "object_fps_pvp.ReadControls";
     K::Mount readMount;
     readMount.schedule = std::string(O::DefaultSchedules::frame);
     readMount.stage = std::string(O::DefaultSchedules::preUpdate);
-    readMount.after = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+    readMount.after = {I::InputSet{}, W::WindowSet{}};
     read.mounts.push_back(std::move(readMount));
     r.AddSystem<&ReadControls>(std::move(read));
     K::SystemOptions interpolate;
@@ -2931,42 +2983,42 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     Mount(interpolate, O::DefaultSchedules::frame, O::DefaultSchedules::preUpdate);
     r.AddSystem<&InterpolateRemotes>(std::move(interpolate));
     {
-        K::SystemOptions show = InUpdate("object_fps_pvp.ShowArena");
+        K::SystemOptions show = InUpdate(std::string(ShowArenaSystem::kName));
         show.mounts.front().conditions.push_back(O::WhileGenerating());
         r.AddSystem<&ShowArena>(std::move(show));
     }
     r.Resource<ArenaPictureLoading>({.name = "object_fps_pvp.ArenaPictureLoading"});
-    r.AddSystem<&PlaceCamera>(InUpdate("object_fps_pvp.PlaceCamera", {"object_fps_pvp.ShowHud"}));
-    r.AddSystem<&PoseCharacters>(InUpdate("object_fps_pvp.PoseCharacters"));
-    r.AddSystem<&AddCharacters>(InUpdate("object_fps_pvp.AddCharacters", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.RequestAssets"}));
-    r.AddSystem<&PoseViewmodel>(InUpdate("object_fps_pvp.PoseViewmodel", {"object_fps_pvp.PlaceCamera"}));
-    r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {"object_fps_pvp.PoseViewmodel", "object_fps_pvp.RequestAssets"}));
+    r.AddSystem<&PlaceCamera>(InUpdate(std::string(PlaceCameraSystem::kName), {ShowHudSystem{}}));
+    r.AddSystem<&PoseCharacters>(InUpdate(std::string(PoseCharactersSystem::kName)));
+    r.AddSystem<&AddCharacters>(InUpdate(std::string(AddCharactersSystem::kName), {PoseCharactersSystem{}, RequestAssetsSystem{}}));
+    r.AddSystem<&PoseViewmodel>(InUpdate(std::string(PoseViewmodelSystem::kName), {PlaceCameraSystem{}}));
+    r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {PoseViewmodelSystem{}, RequestAssetsSystem{}}));
     BuildDoorView(setup);
     BuildGroundView(setup);
     BuildFixtureView(setup);
-    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors, kPromptPickups, kPromptDeploy}));
-    r.AddSystem<&GatherOccluders>(InUpdate("object_fps_pvp.GatherOccluders", {"object_fps_pvp.ShowDoors"}));
-    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {"object_fps_pvp.GatherOccluders"}));
+    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {PromptDoorsSystem{}, PromptPickupsSystem{}, PromptDeploySystem{}}));
+    r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
+    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
-    r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.AddCharacters"}));
+    r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {PoseCharactersSystem{}, AddCharactersSystem{}}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
     // After this frame's cameras (the camera Module's update, the transforms' propagation); the names after the aim.
-    const auto afterCameras = [](std::string name, std::vector<std::string> after) {
+    const auto afterCameras = [](std::string name, std::vector<K::OrderTarget> after) {
         K::SystemOptions options;
         options.name = std::move(name);
         K::Mount mount;
         mount.schedule = std::string(O::DefaultSchedules::frame);
         mount.stage = std::string(O::DefaultSchedules::postUpdate);
-        mount.after = {std::string(C::kUpdateSet), std::string(T::kPropagateSet)};
+        mount.after = {C::UpdateSet{}, T::PropagateSet{}};
         mount.after.insert(mount.after.end(), after.begin(), after.end());
         options.mounts.push_back(std::move(mount));
         return options;
     };
-    r.AddSystem<&AimNames>(afterCameras("object_fps_pvp.AimNames", {}));
-    r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {"object_fps_pvp.AimNames"}));
+    r.AddSystem<&AimNames>(afterCameras(std::string(AimNamesSystem::kName), {}));
+    r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {AimNamesSystem{}}));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
-    r.AddSystem<&TrackReadiness>(InUpdate("object_fps_pvp.TrackReadiness", {"object_fps_pvp.RequestAssets", "object_fps_pvp.ShowArena"}));
-    r.AddSystem<&RevealUnderCover>(InUpdate("object_fps_pvp.RevealUnderCover", {"object_fps_pvp.TrackReadiness"}));
+    r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}}));
+    r.AddSystem<&RevealUnderCover>(InUpdate("object_fps_pvp.RevealUnderCover", {TrackReadinessSystem{}}));
     r.Resource<OverlayDocument>({.name = "object_fps_pvp.OverlayDocument"});
     SM::RegisterStateMachine<GamePage>(setup);
     const auto onPage = [](std::string name, std::string schedule) {
@@ -2975,7 +3027,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         Mount(options, schedule, SM::kEnterExitStage);
         return options;
     };
-    const auto inPage = [](std::string name, K::ConditionRef page, std::vector<std::string> after = {}) {
+    const auto inPage = [](std::string name, K::ConditionRef page, std::vector<K::OrderTarget> after = {}) {
         K::SystemOptions options = InUpdate(std::move(name), std::move(after));
         options.mounts.front().conditions.push_back(std::move(page));
         return options;
@@ -2986,23 +3038,23 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitPaused", SM::ExitScheduleName(GamePage::Paused)));
     r.AddSystem<&EnterLeaving>(onPage("object_fps_pvp.EnterLeaving", SM::EnterScheduleName(GamePage::Leaving)));
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLeaving", SM::ExitScheduleName(GamePage::Leaving)));
-    r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {"object_fps_pvp.TrackReadiness"}));
+    r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {TrackReadinessSystem{}}));
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
-    r.AddSystem<&StashRefusedEntries>(InUpdate("object_fps_pvp.StashRefusedEntries"));
-    r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate", {"object_fps_pvp.StashRefusedEntries"}));
-    r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {"object_fps_pvp.Evacuate"}));
+    r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
+    r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
+    r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}}));
     r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});
     r.Resource<HandInState>({.name = "object_fps_pvp.HandInState"});
     r.Resource<MultiDeaths>({.name = "object_fps_pvp.MultiDeaths"});
     r.Resource<LeaveState>({.name = "object_fps_pvp.LeaveState"});
-    r.AddSystem<&LeaveByMenu>(InUpdate("object_fps_pvp.LeaveByMenu", {"object_fps_pvp.Evacuate", "object_fps_pvp.CountOwnDeaths"}));
-    r.AddSystem<&CountOwnDeaths>(InUpdate("object_fps_pvp.CountOwnDeaths"));
-    r.AddSystem<&GiveUpAttempt>(InUpdate("object_fps_pvp.GiveUpAttempt", {"object_fps_pvp.WriteReceipt"}));
-    r.AddSystem<&HandIn>(InUpdate("object_fps_pvp.HandIn"));
-    r.AddSystem<&WriteReceipt>(InUpdate("object_fps_pvp.WriteReceipt", {"object_fps_pvp.HandIn"}));
-    r.AddSystem<&WriteOutcome>(InUpdate("object_fps_pvp.WriteOutcome", {"object_fps_pvp.WriteReceipt", "object_fps_pvp.CountOwnDeaths"}));
+    r.AddSystem<&LeaveByMenu>(InUpdate("object_fps_pvp.LeaveByMenu", {EvacuateSystem{}, CountOwnDeathsSystem{}}));
+    r.AddSystem<&CountOwnDeaths>(InUpdate(std::string(CountOwnDeathsSystem::kName)));
+    r.AddSystem<&GiveUpAttempt>(InUpdate("object_fps_pvp.GiveUpAttempt", {WriteReceiptSystem{}}));
+    r.AddSystem<&HandIn>(InUpdate(std::string(HandInSystem::kName)));
+    r.AddSystem<&WriteReceipt>(InUpdate(std::string(WriteReceiptSystem::kName), {HandInSystem{}}));
+    r.AddSystem<&WriteOutcome>(InUpdate("object_fps_pvp.WriteOutcome", {WriteReceiptSystem{}, CountOwnDeathsSystem{}}));
     {
         K::SystemOptions deaths;
         deaths.name = "object_fps_pvp.WriteDeathsOnLeave";

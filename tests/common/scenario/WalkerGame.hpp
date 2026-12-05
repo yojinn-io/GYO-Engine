@@ -21,8 +21,11 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "OrderName.hpp"
 
 namespace Walker {
+
+using GYO::Test::OrderName;
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
@@ -218,8 +221,8 @@ inline K::ScheduleOptions Schedule(std::string name) {
     s.stages = {"S"};
     return s;
 }
-inline K::SystemOptions In(std::string name, std::string schedule, std::vector<std::string> before = {},
-                           std::vector<std::string> after = {}) {
+inline K::SystemOptions In(std::string name, std::string schedule, std::vector<K::OrderTarget> before = {},
+                           std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -252,14 +255,14 @@ inline void Register(O::WorldSetup& s) {
     r.AddSystem<&PlacePlayer>(In("PlacePlayer", "PlacePlayer"));
     r.AddSystem<&LoadSave>(In("LoadSave", "Load"));
     r.AddSystem<&Walk>(In("Walk", "Play"));
-    r.AddSystem<&CountScore>(In("CountScore", "Play", {}, {"Walk"}));
-    r.AddSystem<&Peek>(In("Peek", "Play", {}, {"CountScore"}));
-    r.AddSystem<&OptionsMenu>(In("OptionsMenu", "Play", {}, {"CountScore"}));
+    r.AddSystem<&CountScore>(In("CountScore", "Play", {}, {OrderName<"Walk">{}}));
+    r.AddSystem<&Peek>(In("Peek", "Play", {}, {OrderName<"CountScore">{}}));
+    r.AddSystem<&OptionsMenu>(In("OptionsMenu", "Play", {}, {OrderName<"CountScore">{}}));
     // The key bindings outlive a World replacement (section 3.12; carry-over-mechanism).
     s.CarryOver<KeyBindings>("KeyBindings");
 }
 
-inline void InsertAccelerate(K::Registrar& r) { r.AddSystem<&Accelerate>(In("Accelerate", "Play", {"Walk"})); }
+inline void InsertAccelerate(K::Registrar& r) { r.AddSystem<&Accelerate>(In("Accelerate", "Play", {OrderName<"Walk">{}})); }
 
 // The description's prepare: defaults that never overwrite what is there (a
 // carried value), the allotter range [1, last], the life marker.

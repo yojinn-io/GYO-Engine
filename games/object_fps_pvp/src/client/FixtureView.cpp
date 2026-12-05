@@ -21,8 +21,6 @@ namespace N = GYO::Engine::Net;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-void HashValue(K::Hasher&, const ShownFixture&) {}
-
 std::string DeployPrompt(const world::DeployState& state) {
     return "[E] 出発する（" + std::to_string(state.ready) + "/" + std::to_string(state.needed) + " 人）";
 }
@@ -105,12 +103,12 @@ void RegisterFixtureViewTypes(O::WorldSetup& setup) { setup.Registrar().Componen
 
 void BuildFixtureView(O::WorldSetup& setup) {
     K::SystemOptions options;
-    options.name = kPromptDeploy;
+    options.name = std::string(PromptDeploySystem::kName);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
     // After the other kinds' prompts: the focus is one target, so at most one of them writes.
-    mount.after = {kPromptPickups};
+    mount.after = {PromptPickupsSystem{}};
     options.mounts.push_back(std::move(mount));
     setup.Registrar().AddSystem<&PromptDeploy>(std::move(options));
 }

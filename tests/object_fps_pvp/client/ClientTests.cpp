@@ -127,6 +127,7 @@ bool ShowsPalette(const R::Mesh3d& mesh, const object_fps_pvp::data::ArenaMap& m
 
 // What the next frame's writer sends, as sdl_window would.
 struct Pending final {
+    static constexpr bool kInSummary = false;
     std::vector<I::KeyboardInput> keys;
     std::vector<I::MouseButtonInput> buttons;
     std::vector<I::CursorMoved> moves;
@@ -135,7 +136,6 @@ struct Pending final {
     std::vector<W::WindowResized> sizes;
     std::vector<I::TextCommitted> committed;
 };
-void HashValue(K::Hasher&, const Pending&) {}
 
 K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::KeyboardInput> keys,
                             K::MessageWriter<I::MouseButtonInput> buttons, K::MessageWriter<I::CursorMoved> moves,
@@ -191,6 +191,33 @@ PC::ScreenChange GameScreen() {
 template <class T>
 bool HasResource(const K::World& world) {
     return world.Types().ResourceIdOf<T>().has_value() && world.Resource<T>() != nullptr;
+}
+
+// Every order a Product's Worlds write that found no target ("World: subject before|after|in target", joined by "; "; Kernel
+// FrozenRegistry::UnresolvedOrders).
+std::string UnresolvedOrders(O::Product& product) {
+    std::string out;
+    for (const std::string_view name : {"Sim", "Solo", "Frame", "Render", "Game"}) {
+        if (!product.HasWorld(name)) continue;
+        for (const K::UnresolvedOrder& order : product.World(name).GetWorld().Types().UnresolvedOrders()) {
+            const char* relation = order.relation == K::OrderRelation::Before ? " before "
+                                   : order.relation == K::OrderRelation::After ? " after "
+                                                                               : " in ";
+            out += (out.empty() ? "" : "; ") + std::string(name) + ": " + order.subject + relation + order.target;
+        }
+    }
+    return out;
+}
+
+// Every World of a Product whose summary is an error ("World: detail", joined by "; "; Kernel World::Summary, DI-KS 27).
+std::string SummaryErrors(O::Product& product) {
+    std::string out;
+    for (const std::string_view name : {"Sim", "Solo", "Frame", "Render", "Game"}) {
+        if (!product.HasWorld(name)) continue;
+        auto summary = product.World(name).GetWorld().Summary();
+        if (!summary) out += (out.empty() ? "" : "; ") + std::string(name) + ": " + summary.error().detail;
+    }
+    return out;
 }
 
 struct TempDirectory final {
@@ -295,7 +322,7 @@ struct Setup final {
             K::Mount mount;
             mount.schedule = std::string(O::DefaultSchedules::frame);
             mount.stage = std::string(O::DefaultSchedules::preUpdate);
-            mount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            mount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(mount));
             r.AddSystem<&WriteEvents>(std::move(write));
             setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -504,6 +531,15 @@ TEST_CASE("client: it connects, shows the arena and the other player, takes the 
     REQUIRE(status.playing);
     CHECK_FALSE(status.captured);
     CHECK(status.mismatch.empty());
+    // Every order the Client's and the Match's Worlds write finds its target: a module in another schedule, a set
+    // nobody declared or a System that is not there shows up here, not as a startup error.
+    REQUIRE(setup.client->HasWorld("Frame"));
+    REQUIRE(setup.match->HasWorld("Game"));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.client).empty(), "[pvp-orders-resolved] the Client: " << UnresolvedOrders(*setup.client));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.match).empty(), "[pvp-orders-resolved] the Match: " << UnresolvedOrders(*setup.match));
+    // Every type with a value in those Worlds is in the summary with a hash function or declared out of it (DI-KS 27).
+    CHECK_MESSAGE(SummaryErrors(*setup.client).empty(), "[pvp-summary-ok] the Client: " << SummaryErrors(*setup.client));
+    CHECK_MESSAGE(SummaryErrors(*setup.match).empty(), "[pvp-summary-ok] the Match: " << SummaryErrors(*setup.match));
     // The picture: a 3D pass with the arena and the other player's stand-in body, then the HUD's 2D pass.
     CHECK_MESSAGE(lastPicture.passes3d >= 1, "the world camera draws a 3D pass");
     CHECK_MESSAGE(lastPicture.draws3d >= 2 + ShippedContent()->character->body->meshes.size(),
@@ -4084,7 +4120,49 @@ TEST_CASE("client: the loading screen waits for the Match's start; it is judged 
     CHECK_MESSAGE((shown && !other), "[pvp-loading-arena] when ready, the Match's arena is shown (and the first one no more)");
 }
 
-TEST_CASE("client: the pause comes when the window loses its focus, or the pointer is given back with Tab") {
+namespace {
+
+// The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
+GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
+    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
+    REQUIRE(layout.has_value());
+    for (const auto& element : layout.value()) {
+        if (element.id != id) continue;
+        const GYO::Engine::Math::Rect& b = element.boundsPixels;
+        return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+                (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+    }
+    FAIL("no element " << id);
+    return {};
+}
+
+// Whether the root shows the canvas, laid out.
+bool CanvasShown(Setup& setup, const std::string_view canvas) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    return state != nullptr && state->runtime && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
+}
+
+// A left click at a point of the window: the cursor moves there, the button goes down, then up.
+void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
+    setup.Next().moves.push_back(I::CursorMoved{at, {}});
+    setup.Frame();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = at;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+}
+
+} // namespace
+
+TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives the pointer back; its box keeps the pointer until 続ける") {
     Setup setup;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
     setup.Frames(3);  // the loading page leaves (a request, applied next frame)
@@ -4100,20 +4178,22 @@ TEST_CASE("client: the pause comes when the window loses its focus, or the point
     window->focused = false;
     setup.Frames(2);
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-focus] " << canvas());
-    // Back in focus, a click takes the pointer: the game again; Tab gives it back: the pause.
+    // Back in focus, the pause's box has the pointer: a click or Tab under it does not give the game the pointer.
     setup.Client().ResourceMut<W::WindowState>()->focused = true;
-    setup.Frame();
-    I::MouseButtonInput click;
-    click.button = I::MouseButton::Left;
-    click.state = I::ButtonState::Pressed;
-    click.position = {640.0F, 360.0F};
-    setup.Next().buttons.push_back(click);
-    setup.Frame();
-    click.state = I::ButtonState::Released;
-    setup.Next().buttons.push_back(click);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    ClickAt(setup, {20.0F, 20.0F});
     setup.Frames(2);
-    REQUIRE(PC::StatusOf(setup.Client()).captured);
-    REQUIRE(canvas() != "pause");
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] a click under the pause's box is the box's");
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup.Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] Tab under the pause's box is the box's");
+    CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-box-pointer] " << canvas());
+    // 続ける: the game again, and the pointer the game's once the box is gone; Tab gives it back: the pause.
+    ClickAt(setup, ElementCentre(setup, "resume"));
+    setup.Frames(2);
+    CHECK_MESSAGE(canvas().empty(), "[pvp-pause-resume] " << canvas());
+    REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-resume] 続ける gives the game the pointer");
     setup.Press(I::KeyCode::Tab);
     setup.Frames(2);
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-tab] " << canvas());
@@ -4813,7 +4893,7 @@ struct NetworkClient final {
             K::Mount mount;
             mount.schedule = std::string(O::DefaultSchedules::frame);
             mount.stage = std::string(O::DefaultSchedules::preUpdate);
-            mount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            mount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(mount));
             setup.Registrar().AddSystem<&WriteEvents>(std::move(write));
             setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -5868,6 +5948,34 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
     setup->Frames(10);
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
+}
+
+TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    // The game has the pointer (a click), then Escape gives it back with the pause.
+    ClickAt(*setup, {640.0F, 360.0F});
+    REQUIRE(PC::StatusOf(setup->Client()).captured);
+    setup->Press(I::KeyCode::Escape);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 400));
+    REQUIRE_FALSE(PC::StatusOf(setup->Client()).captured);
+    // この対戦を離れる clicked: the leave's confirmation, and the pointer still the player's to click its buttons.
+    ClickAt(*setup, ElementCentre(*setup, "evacuate"));
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "leave"); }, 400));
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] the button's click did not take the pointer");
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorVisible);
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::None);
+    // A click under the confirmation, off its buttons, is the box's too.
+    ClickAt(*setup, {20.0F, 20.0F});
+    setup->Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] a click under the leave's box");
+    // The pointer is free to press 離れる on the confirmation.
+    ClickAt(*setup, ElementCentre(*setup, "leave"));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ui-click-not-game] " << setup->Screen().status);
 }
 
 TEST_CASE("client: resume: the leave waits for the Match's answer: a LeaveMatch that does not get through at first gets through later") {

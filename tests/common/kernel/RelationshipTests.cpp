@@ -22,6 +22,7 @@
 
 using namespace GYO::Kernel;
 using GYO::Test::TestRangeAllotter;
+using GYO::Test::OrderName;
 using GYO::Test::Kernel::At;
 using GYO::Test::Kernel::Describe;
 using GYO::Test::Kernel::Finish;
@@ -98,7 +99,7 @@ ScheduleOptions Tick() {
     return s;
 }
 
-SystemOptions In(std::string name, std::string stage, std::vector<std::string> after = {}) {
+SystemOptions In(std::string name, std::string stage, std::vector<OrderTarget> after = {}) {
     return Sys(std::move(name), {At("Tick", std::move(stage), {}, std::move(after))});
 }
 
@@ -109,7 +110,7 @@ void Data(Registrar& r) {
     r.Resource<TickCount>({.name = "TickCount"});
     r.Schedule(Tick());
     r.AddSystem<&DriveEarly>(In("DriveEarly", "A"));
-    r.AddSystem<&DriveSecond>(In("DriveSecond", "A", {"DriveEarly"}));
+    r.AddSystem<&DriveSecond>(In("DriveSecond", "A", {OrderName<"DriveEarly">{}}));
     r.AddSystem<&DriveExclusive>(In("DriveExclusive", "B"));
     r.AddSystem<&DriveLate>(In("DriveLate", "C"));
 }
@@ -1227,7 +1228,7 @@ void Krg(Registrar& r) {
     r.Hook<Targeting, &LockRemoved>(HookTrigger::OnRemove, {.name = "LockRemoved"});
     r.Hook<SeatedIn, &SeatRemoved>(HookTrigger::OnRemove, {.name = "SeatRemoved"});
     r.Hook<SeatedIn, &SeatAdded>(HookTrigger::OnAdd, {.name = "SeatAdded"});
-    r.AddSystem<&DriveItemSpawns>(In("DriveItemSpawns", "A", {"DriveSecond"}));
+    r.AddSystem<&DriveItemSpawns>(In("DriveItemSpawns", "A", {OrderName<"DriveSecond">{}}));
 }
 
 std::unique_ptr<Rig> StartKrg(std::function<void(Registrar&)> more = {}) {

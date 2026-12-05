@@ -106,10 +106,10 @@ namespace {
 
 // At the server: each PeerConnected answered with a DoorOpened to everybody ("someone joined"), noted with the frame.
 struct Joins {
+    static constexpr bool kInSummary = false;
     std::uint64_t frame = 0;
     std::vector<std::pair<std::uint64_t, std::uint64_t>> list; // (frame, user id)
 };
-inline void HashValue(K::Hasher&, const Joins&) {}
 
 K::SystemResult AnnounceJoins(K::MessageReader<N::PeerConnected> joined, K::ResMut<Joins> log, K::MessageWriter<DoorOpened> opened) {
     ++log->frame;

@@ -332,8 +332,8 @@ Kernel::SystemOptions WriterOptions(const Orchestration::WorldSetup& setup, cons
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets.push_back(std::string(kTimelineSet));
-    mount.after.push_back(std::string(kAdvanceSystem));
+    mount.sets.push_back(TimelineSet{});
+    mount.after.push_back(AdvanceTimelinesSystem{});
     system.mounts.push_back(std::move(mount));
     return system;
 }
@@ -360,15 +360,15 @@ void WorldTimelineModule::Build(Orchestration::WorldSetup& setup) {
     r.Message<TimelineFinished>({.name = "TimelineFinished"});
     r.Message<TimelineSegment>({.name = "TimelineSegment"});
     r.Resource<TimelineKinds>({.name = "TimelineKinds"});
-    r.Set({.name = std::string(kTimelineSet),
+    r.Set({.name = std::string(TimelineSet::kName),
            .schedule = options.schedule,
-           .before = {std::string(Transform::kPropagateSet), std::string(Camera::kUpdateSet)}});
+           .before = {Transform::PropagateSet{}, Camera::UpdateSet{}}});
     Kernel::SystemOptions advance;
-    advance.name = std::string(kAdvanceSystem);
+    advance.name = std::string(AdvanceTimelinesSystem::kName);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets.push_back(std::string(kTimelineSet));
+    mount.sets.push_back(TimelineSet{});
     advance.mounts.push_back(std::move(mount));
     r.AddSystem<&AdvanceTimelines>(std::move(advance));
     setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {

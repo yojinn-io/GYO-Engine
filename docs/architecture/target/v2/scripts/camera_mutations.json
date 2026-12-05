@@ -204,26 +204,26 @@
   },
   {
    "id": "cm-hash-computed-nonempty",
-   "what": "ComputedCamera's hash writes valid: a derived value changes the summary",
+   "what": "ComputedCamera is in the summary and its hash writes valid: a derived value changes the summary",
    "guards": [
     "camera CM-3"
    ],
    "file": "engine/modules/camera/include/engine/camera/Camera.hpp",
-   "find": "inline void HashValue(Kernel::Hasher&, const ComputedCamera&) {}",
-   "replace": "inline void HashValue(Kernel::Hasher& h, const ComputedCamera& v) { Kernel::HashValue(h, v.valid); }",
+   "find": "struct ComputedCamera final {\n    // Not in the World summary: derived (CM-3, CM-7).\n    static constexpr bool kInSummary = false;\n",
+   "replace": "struct ComputedCamera final {\n    friend void HashValue(Kernel::Hasher& h, const ComputedCamera& v) { Kernel::HashValue(h, v.valid); }\n",
    "target": "gyo_camera_tests",
    "cases": "camera: the summary hashes*",
    "expect": "\\[cm\\-hash\\-computed\\-empty\\]"
   },
   {
    "id": "cm-hash-target-sizes-nonempty",
-   "what": "CameraTargetSizes' hash writes whether target 0 has a size: a machine's window size changes the summary",
+   "what": "CameraTargetSizes is in the summary and its hash writes whether target 0 has a size: a machine's window size changes the summary",
    "guards": [
     "camera CM-5"
    ],
    "file": "engine/modules/camera/include/engine/camera/Camera.hpp",
-   "find": "inline void HashValue(Kernel::Hasher&, const CameraTargetSizes&) {}",
-   "replace": "inline void HashValue(Kernel::Hasher& h, const CameraTargetSizes& v) { Kernel::HashValue(h, v.Find(CameraTarget{}) != nullptr); }",
+   "find": "    // agree on (as net's Peer and AssetView; CM-5).\n    static constexpr bool kInSummary = false;\n",
+   "replace": "    // agree on (as net's Peer and AssetView; CM-5).\n    friend void HashValue(Kernel::Hasher& h, const CameraTargetSizes& v) { Kernel::HashValue(h, v.Find(CameraTarget{}) != nullptr); }\n",
    "target": "gyo_camera_tests",
    "cases": "camera: the summary hashes*",
    "expect": "\\[cm\\-hash\\-target\\-sizes\\-empty\\]"
@@ -272,12 +272,12 @@
   },
   {
    "id": "cm-update-set-missing",
-   "what": "Neither UpdateCameras nor UpdateCameraViews is put in the public set CameraUpdate: a System ordered after the set runs before the update. The set is then empty and the kernel reports the reader's order as D-E4 at startup; the case tags that failure too (since A1 both camera Systems are in the set, and one alone left out is still ordered before the set's readers through the other, so the mutant takes both out)",
+   "what": "Neither UpdateCameras nor UpdateCameraViews is put in the public set CameraUpdate: a System ordered after the set runs before the update. The set is then empty and an order to it makes no edge (v8-arch-gyo2-typed-order-targets; it was D-E4 at startup), so the reader runs before the update (since A1 both camera Systems are in the set, and one alone left out is still ordered before the set's readers through the other, so the mutant takes both out)",
    "guards": [
     "camera CM-1"
    ],
    "file": "engine/modules/camera/src/CameraModule.cpp",
-   "find": "    mount.sets.push_back(std::string(kUpdateSet));\n    update.mounts.push_back(std::move(mount));\n    r.AddSystem<&UpdateCameras>(std::move(update));\n    // In the same set, after UpdateCameras and after the propagation: CameraOptions names transform's schedule and\n    // stage (as visibility's options do; an order across stages is the skeleton's).\n    Kernel::SystemOptions views;\n    views.name = \"UpdateCameraViews\";\n    Kernel::Mount viewMount;\n    viewMount.schedule = options.schedule;\n    viewMount.stage = options.stage;\n    viewMount.sets.push_back(std::string(kUpdateSet));\n",
+   "find": "    mount.sets.push_back(UpdateSet{});\n    update.mounts.push_back(std::move(mount));\n    r.AddSystem<&UpdateCameras>(std::move(update));\n    // In the same set, after UpdateCameras and after the propagation: CameraOptions names transform's schedule and\n    // stage (as visibility's options do; an order across stages is the skeleton's).\n    Kernel::SystemOptions views;\n    views.name = \"UpdateCameraViews\";\n    Kernel::Mount viewMount;\n    viewMount.schedule = options.schedule;\n    viewMount.stage = options.stage;\n    viewMount.sets.push_back(UpdateSet{});\n",
    "replace": "    update.mounts.push_back(std::move(mount));\n    r.AddSystem<&UpdateCameras>(std::move(update));\n    // In the same set, after UpdateCameras and after the propagation: CameraOptions names transform's schedule and\n    // stage (as visibility's options do; an order across stages is the skeleton's).\n    Kernel::SystemOptions views;\n    views.name = \"UpdateCameraViews\";\n    Kernel::Mount viewMount;\n    viewMount.schedule = options.schedule;\n    viewMount.stage = options.stage;\n",
    "target": "gyo_camera_tests",
    "cases": "camera: a System ordered after CameraUpdate*",

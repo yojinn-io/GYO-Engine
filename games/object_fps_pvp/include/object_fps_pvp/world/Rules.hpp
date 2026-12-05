@@ -149,11 +149,11 @@ struct InstalledRules final {
 // the first frame, never written after. Not decision data, and not GameRules (LoadArena writes that while the World
 // generates). A Client compares it with the Match's (FollowMatchContent).
 struct ActiveRules final {
+    static constexpr bool kInSummary = false;
     std::string teamRulesId;
     std::string stageId;
     std::uint64_t rulesDigest = 0;
 };
-void HashValue(GYO::Kernel::Hasher&, const ActiveRules&);
 
 // Reads the installed rules under root (the game's asset directory): the common rules, both ends,
 // team_rules/team_rules.json and the team rule files it lists, stages/stages.json and the stage files it lists. Every

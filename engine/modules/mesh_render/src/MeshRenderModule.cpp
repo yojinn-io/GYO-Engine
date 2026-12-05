@@ -67,9 +67,9 @@ void TakeWhenMade(const Render::ResolvedModel& resolved, const Model::ModelData&
 
 // Where the extract tells the program how many meshes wait (the Product's MeshRenderStatus; null: none).
 struct MeshRenderStatusLink final {
+    static constexpr bool kInSummary = false;
     MeshRenderStatus* status = nullptr;
 };
-void HashValue(Kernel::Hasher&, const MeshRenderStatusLink&) {}
 
 SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
                              Kernel::Extract<Kernel::Read<Render::MeshMaterial3d>> meshMaterials,
@@ -281,12 +281,12 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount shadowsMount;
     shadowsMount.schedule = options.schedule;
     shadowsMount.stage = options.stage;
-    shadowsMount.before.push_back(std::string(kQueue3dPasses));
+    shadowsMount.before.push_back(Queue3dPassesSystem{});
     shadows.mounts.push_back(std::move(shadowsMount));
     r.AddSystem<&QueueShadowPasses>(std::move(shadows));
 
     Kernel::SystemOptions queue;
-    queue.name = std::string(kQueue3dPasses);
+    queue.name = std::string(Queue3dPassesSystem::kName);
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;

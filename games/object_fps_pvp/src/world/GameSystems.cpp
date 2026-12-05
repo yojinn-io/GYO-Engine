@@ -10,7 +10,7 @@ namespace N = GYO::Engine::Net;
 
 bool Networked(const O::WorldSetup& setup) { return setup.Options<N::NetWorldOptions>() != nullptr; }
 
-K::SystemOptions FixedSystem(std::string name, std::string stage, std::vector<std::string> after, const bool onServer) {
+K::SystemOptions FixedSystem(std::string name, std::string stage, std::vector<K::OrderTarget> after, const bool onServer) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
