@@ -295,6 +295,8 @@ Engine 機制
 | **「是不是武器」兩處用不同規則**：撿槍用 `BaseWeaponRules`、選槍用 `FinalWeaponRules`（#447 審查 should 1b）；gyo2 既有，目前等價，加武器修正值後會分歧 | 空手揮拳卡 2026-12-05（#447） | 第一個加武器修正值的批 |
 | **`sfx.json` 整段沒寫 `groups` 時，同一件事在 log 出現多次**：`LeftOut` 印一行「groups 沒寫」，`LoadViewmodel`（`ClientWorld.cpp` 的 `eventSound`）又對每把武器的每個帶群組的聲音各印一條 Warning（目前 4 條）。要不要只留 `LeftOut` 那一行（或把被略過的聲音併進那一行）；`-sound-groups-absent` A 寫的是「跳過那個聲音、記一次」 | 音效補齊卡 2026-12-05（#435，交主會話未記，12-05 補記） | 和 `PlaySounds` 抽純函式同一批 |
 | **寫死必填審查的 (c) 類 15 處與 G10 還沒處理**：(c)＝「該不該必填」不確定、要等資訊；G10＝第三人稱片段不是純呈現（Match 用它擺 hitbox、算進 content digest），不能直接遺棄，要作者定回退規則。(a)、(b) 已由 #397、#433、#435、#436、#439 和 I4 處理；三題 E2、E3、M4 已定（`-approve-433-rev2-420-d3`）。清單在審查報告（主 checkout `build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`） | 審查卡 2026-12-04（`-hardcoded-required-review-result`、`-required-review-routing`）；12-05 封存時補記 | 對應功能有新資訊時逐項判；G10 在下一個碰第三人稱片段／hitbox 的批 |
+| **3 個 render 突變在 macOS 本機是 wrong_failure**：`ga-pipeline-key-no-samples`（D2）、`rv-array-plane-bound`、`rv-array-as-plane-texture`（C 段）——Metal 的 API 驗證層先 abort，輸出沒有 expect 要的 Lavapipe 標籤；在 Linux（Lavapipe）上應照常。要嘛 expect 同時接受兩種平台的失敗訊息，要嘛標明只在 Lavapipe 跑。未在 gyo2 上單獨重跑確認 | 渲染 F 卡 2026-12-06（#419 D184，log 在主 checkout `build/evidence/render-f1-d184-f87c82cb6/`） | 下一個碰 render 突變清單的批（D3 或 C 段後續） |
+| **render 的 DI 編號撞號**：C 段預留的 RD-22、RD-23 和已合併 D 段的 RD-22（MSAA）、RD-23（bloom）同號；F1 的「壓縮與 mip 的貼圖」因 RD-24 被 D1（霧）用掉改為 RD-27（主會話 12-06 認可）。C 段落地時改用下一個空號 | 渲染 F 卡 2026-12-06（#419） | C 段下一批落地時 |
 
 ## 渲染管線線（全部要做，待開卡）
 
