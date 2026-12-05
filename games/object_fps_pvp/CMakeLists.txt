@@ -127,6 +127,10 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Settings.cpp
     src/client/SoloScreen.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+# ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.
+if(MSVC)
+    target_compile_options(${object_fps_pvp_client} PRIVATE /bigobj)
+endif()
 
 gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main
     LIBRARIES ${object_fps_pvp_client} GYO::OS GYO::Threads GYO::MeshRender
