@@ -32,6 +32,7 @@
 #include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/image/PngLoader.hpp"
 #include "engine/asset/LoadContext.hpp"
+#include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Clip.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/audio/WavLoader.hpp"
@@ -445,11 +446,12 @@ struct AimedName final {
     std::optional<double> last;
 };
 
-// Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups).
+// Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups),
+// from clipOffset frames into its clip.
 void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::size_t group,
-               const present::SoundSettings& settings, const TM::TimePoint at) {
+               const present::SoundSettings& settings, const TM::TimePoint at, const std::uint32_t clipOffset = 0) {
     const present::StereoGains sent = present::Grouped(gains, group, settings);
-    static_cast<void>(submitter.Play(AU::PlayRequest{clip, at, sent.left, sent.right, false}));
+    static_cast<void>(submitter.Play(AU::PlayRequest{clip, at, sent.left, sent.right, false, clipOffset}));
 }
 
 // The Product's submitter (ConfigureClient).
@@ -1320,12 +1322,13 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     if (s.submitter == nullptr) return {};
     const present::SoundSettings& settings = screen->presentation->sound;
     const TM::TimePoint at = TM::MonotonicClock::now();
-    const auto send = [&](const std::string& clipId, const present::StereoGains gains, const std::size_t group) {
+    const auto send = [&](const std::string& clipId, const present::StereoGains gains, const std::size_t group,
+                          const std::uint32_t clipOffset = 0) {
         const auto found = assets->clips.find(clipId);
         if (found == assets->clips.end()) return;
         const AU::Clip* clip = view->Get(found->second);
         if (clip == nullptr) return;
-        SendSound(*s.submitter, *clip, gains, group, settings, at);
+        SendSound(*s.submitter, *clip, gains, group, settings, at, clipOffset);
     };
     // A cue the settings do not have is not played: each way to play looks it up once, and goes on only with it.
     const auto cueOf = [&](const present::SoundCue cue) -> const std::optional<present::SoundSettings::Cue>& {
@@ -1361,7 +1364,8 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) { heardAt(cue, middle(body)); };
     // A shot sounds its weapon's shot sound (none: silent, the fists), at its gain times the shot cue's volume and
     // reach: the own at the centre (LocalShot), the others' where they are (RemoteShot). A shot cue the settings do not
-    // write is not heard, whatever the weapon's shot sound.
+    // write is not heard, whatever the weapon's shot sound. It starts at the shot, from its sync point on (what comes
+    // before in its clip is not heard).
     const auto shotHeard = [&](const K::EntityId id, const bool mine, const PW::PlayerBody& body) {
         const HeldView* held = helds.Get<HeldView>(id);
         const auto& viewmodels = screen->presentation->viewmodels;
@@ -1370,7 +1374,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         const auto& c = cueOf(mine ? present::SoundCue::LocalShot : present::SoundCue::RemoteShot);
         if (!c) return;
         const auto gains = mine ? std::optional{present::CentredGains(c->volume)} : heardGains(present::SoundCue::RemoteShot, middle(body));
-        if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group);
+        if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group, present::SyncFrames(shot, AU::kSampleRate));
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
