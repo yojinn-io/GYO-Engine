@@ -28,6 +28,7 @@ Owner：「任務卡」效能 HUD Module（架構師開的卡）。分支 `claud
 - Client 測試的 `Setup::Root()` 找「第一個 UI 根」；Frame World 多了 HUD 自己的根，改成跳過 `order == kOverlayOrder` 的根。審查之後改用 marker（第 5 條）。
 - 審查之後的第一次測試：隱藏再打開時，數字在 root 出現的那一幀寫了，同一幀又把那一幀的間隔算進「距上次寫」，50 ms 後就再寫（`[po-refresh-wait]`）。改成先寫數字、再產生 root（root 出現時從 0 計時）。
 - 同一次：不在 catalog 的 id 不會進 `AssetView::Failures`（請求被拒絕，失敗只在 Handle 上），而 `UiRootState::failure` 每幀被 `world_ui` 清掉，寫在 root 上也留不住。改成公開的 `PerformanceOverlayFontFailure`。
+- 審查之後的第一次 L1：linux-x64 的測試全過，「警告與 baseline 比較」失敗：GCC 的 `-Wmissing-field-initializers`（`OverlayStatus` 的具名初始化沒寫 `font`，而它沒有預設初值）。給 `font` 加 `{}`。
 
 ## 審查
 

@@ -48,7 +48,7 @@ struct OverlayStatus final {
     static constexpr bool kInSummary = false;
     std::shared_ptr<const Ui::UiDocument> document;
     std::string fontId;
-    std::optional<Asset::Handle<Text::FontData>> font;
+    std::optional<Asset::Handle<Text::FontData>> font{};
     std::int64_t sinceWritten = 0;
 };
 
