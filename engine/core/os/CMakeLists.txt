@@ -33,9 +33,6 @@ if(WIN32)
     # Winsock 2 (DatagramSocket, StreamSocket): a Windows system library, as Design Invariant 3
     # allows (net Module declaration D-1, v8-arch-gyo2-net-module).
     target_link_libraries(gyo_os PRIVATE ws2_32)
-    # GetProcessMemoryInfo (Process::ResidentMemoryBytes): psapi, a Windows system library, as Design Invariant 3
-    # allows (v8-arch-gyo2-performance-overlay-restyle). On Windows 7 and later it forwards to kernel32.
-    target_link_libraries(gyo_os PRIVATE psapi)
     # A Win32 name without its W or A suffix resolves to the wide entry point,
     # so the ANSI one is never reached by accident (Design Invariants 5 and 11;
     # R6 sees only names that end in A).

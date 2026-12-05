@@ -19,7 +19,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-// After windows.h: psapi.h needs its types.
+// After windows.h: psapi.h needs its types. GetProcessMemoryInfo is kernel32's K32GetProcessMemoryInfo (PSAPI_VERSION 2,
+// Windows 7 on), so no psapi library is linked.
 #include <psapi.h>
 
 namespace GYO::Engine::OS::Process {

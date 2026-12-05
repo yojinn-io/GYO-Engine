@@ -146,7 +146,7 @@ O::PrepareFn TimeAndCamera(const WT::Nanoseconds frame) {
 }
 
 struct Setup {
-    std::optional<PO::PerformanceOverlayOptions> options = PO::PerformanceOverlayOptions{.visible = true, .font = kFont};
+    std::optional<PO::PerformanceOverlayOptions> options = PO::PerformanceOverlayOptions{.visible = true, .font = kFont, .document = {}};
     WT::Nanoseconds frame = 25 * kMs;
     // The Worlds list the overlay's units (false: the Product carries them, no World lists them).
     bool listed = true;
