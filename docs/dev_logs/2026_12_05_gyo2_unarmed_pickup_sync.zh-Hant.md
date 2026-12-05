@@ -33,7 +33,7 @@ Linux 容器（`docker --context gyo-linux`，`gyo-unarmed-punch`，`ci-linux` �
 - `ctest -L network -R object_fps_pvp`：4/4 通過（本機才跑的 network 標籤）。
 - 新測試：`[ws-pickup-change]`（`PickupTests.cpp`）；`[sound-sync-optional]`、`[sound-sync-frames]`、拒絕輸入「開槍聲的對齊點是負的」（`SoundCuesTests.cpp`）；`[pvp-shot-sound-sync]`（`ClientTests.cpp` `client: a shot's sound is played from its sync point on`）。
 - `[pvp-shot-sound-sync]` 第一次寫只收排程中（`Scheduled`）的播放，失敗（`starts.size() := 0`）：開槍聲在開槍後 30 幀才 Render，送出時刻已過，混音器讓它在區塊開頭晚到起播（`Playing`，已混一個 frame）。改成兩種都收：排程中的看 `clipFrame == 對齊點`、已起播的看 `clipFrame == 對齊點 + 1`。測試的寫法改了，判定的對象不變（播放從第幾個 frame 起）。
-- 三平台 L1：未跑（推送後 dispatch）。
+- 三平台 L1：見文末「merge gyo2」一節（run 47501402881，三平台 success）。
 
 ## 改判定的檢證
 
@@ -67,4 +67,8 @@ Linux 容器（`docker --context gyo-linux`，`gyo-unarmed-punch`，`ci-linux` �
 - `ClientTests.cpp`：gyo2 加了全域的 `setupPresentation`（作用和本分支的 `Setup` 參數 `editPresentation` 相同）。拿掉本分支的參數，`[pvp-shot-sound-sync]` 改用 `setupPresentation`（設定後建 `Setup`，再清掉，和 gyo2 的用法相同）。
 - `mutations.json`：兩邊都在結尾加了突變，兩邊都留（807 個、id 不重複、每個 find 都找得到）。
 
-merge 後本機的建置、測試、突變**沒有跑**：Linux 主機連不上（`docker --context gyo-linux` 的 ssh：`connect to host 192.168.3.20 port 22: Host is down`）。用三平台 L1 驗證；本機的 cpu／network 測試與 14 個突變等主機恢復後補跑。
+merge 的當下本機的建置、測試、突變沒有跑：Linux 主機連不上（`docker --context gyo-linux` 的 ssh：`connect to host 192.168.3.20 port 22: Host is down`）。主機開機後補跑（容器 `gyo-unarmed-punch` 重新啟動，同一個建置目錄）：
+
+- 建置通過；`ctest -L cpu -R "^(object_fps_pvp|asset)|build.assembly"` 20/20、`ctest -L network -R object_fps_pvp` 4/4 通過。
+- 突變 14/14 killed（和 merge 前同一組）。
+- 三平台 L1：run 47501402881（head `5434a3a64`）linux-x64、windows-x64、macos-arm64 都 success。merge 前 dispatch 的 run 47397199962（head `3f704e079`）的結果沒有讀，由這一次取代。
