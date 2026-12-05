@@ -131,9 +131,20 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
   - `mutations.json`：照突變的 id 三方合併（base、本線、`gyo2`）。`gyo2` 刪掉的 16 條（`writeBack` 與 `result` 相關，含本線改過 find 的 `sv-settle-no-write-back-restores-refused`、`sv-settle-no-write-back-empty`）照刪；兩邊都改的 `pvp-active-fixed-first` 合成新的 find；`gyo2` 新加的 `pvp-k3-entry-not-holding` 的 find 改指合併後的那一行。共 820 條，每條 find 唯一。
   - 物品統合宣告：同上（揮拳批的字和本線的修訂 16 都留）。
 - 合併後編譯不過的一處：`SaveTests` 的被拒件案例呼叫了舊的 `SettleMultiGame(…, writeBack, …)`、`SettleSoloGame(…, writeBack, …)`。改成 T 之後的形：沒收到收據的結算，被拒的內容照前序編號進倉庫、「身上」是帶出的那棵樹（`[pvp-i4d-refused-index-flat] the settlement`）。原本測的「不寫回時身上＝進場的樹減被拒的內容」那個形態 T 已經拿掉，這不是放寬本批的判定。
-- 合併後的測試（本機 macOS x86_64；機器負載高，ctest 的 300 秒逾時擋下 world 與 client.4，改成直接跑執行檔）：world 226／226、client 109／109、logic 148／148（2 案 skipped）。
+- 合併後的測試（本機 macOS x86_64；機器負載高，ctest 的 300 秒逾時擋下 world 與 client.4，改成直接跑執行檔）：world 226／226、client 148／148（2 案 skipped）、logic 109／109（第二次 merge 時發現原本把 client 和 logic 的數字寫反，已更正）。
 - 合併碰到的突變：`pvp-active-fixed-first`、`pvp-k3-entry-not-holding`、`pvp-i4d-plan-active-nested`、`pvp-i4d-refused-index-flat`、`sv-settle-stashes-entered`、`sv-receipt-refused-not-stashed`，6／6 被殺。
 - 停止條件 4（宣告第 8.1 節）：`gyo2` 這段沒有商人或安全屋 S4 的「身上」改動（#441 只有倉庫箱的 fixture），不觸發。
+
+## 第二次 merge `gyo2`（2026-12-05，主會話轉交；`gyo2` 又合了 #411 商人、#437、#445、#420、#444）
+
+- #413：merge `origin/gyo2`（`6fc7c6c76`），merge commit `f78323cb5`。衝突只在物品統合宣告：(1) 修訂紀錄兩邊都加了「修訂 14」。商人的先合，而且商人的 dev_log 已經引用它，所以保留商人的修訂 14，I4 的兩次改號成修訂 15、16，另加修訂 17 記這次的解法；(2) S9 那一列以商人的版本為準（安全屋的 NPC、直接寫存檔、不碰倉庫、不經 Match），I4 只在後面加「改「身上」時保留已有件的 `contents`，`PlanPickup` 的輸入是「身上」的樹」；原本 I4 那一列「之後擴充」裡的「倉庫」照商人拿掉。
+- 主會話轉交的商人那一件：I4 統合宣告修訂 6（commit `9eca573a5`）。S9′ 加上商人不經 Match、不生成物品實體，以及在收「身上」的場地（`GameOrigin::takesCarried`）不給、不寫存檔（商人宣告第 13 節第 8 點）；第 2.3 節 S9 一列、第 3.3 節商人一列、第 9 節照「商人先合」改。對照商人宣告與 `Merchants.cpp`：商人用 `PlanPickup`、全部放得進才寫、不碰倉庫，和 S9′ 一致，沒有要選邊的地方（宣告第 8.1 節停止條件 3 不觸發）。
+- 再把 #413 merge 進本線。衝突兩檔：
+  - `CMakeLists.txt`：Client 函式庫的連結清單，本線加 `GYO::SaveVersion`、`gyo2`（#445）加 `GYO::PerformanceOverlay`，兩個都留。商人那批給 Client 加的 MSVC `/bigobj` 自動合併進來，本線給 world 的 `/bigobj` 也在。
+  - `mutations.json`：照 id 三方合併。`gyo2` 加 29 條、改 3 條（`pu-no-active-on-pickup`、`pu-point-content-unchecked`、`pvp-k3-pickup-not-holding`），本線加 19 條、改 12 條，沒有兩邊都改的；共 849 條。
+- 「商人先合：I4-data 讓商人的轉接保留 `contents`」（I4 統合第 3.3 節）：`GiveOffer` 複製整件 `CarriedItem`，合併後不用改程式就會保留 `contents`。加測試 `[mc-give-keeps-contents]`（背包裡有一盒釘子和一把 AK，商人給了之後背包與內容不變）與突變 `mc-give-contents-dropped`（給的時候清掉 `contents`），共 850 條。
+- `gyo2` 的兩條突變 find 對不到程式（`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`）：#445 改了 `ClientWorld.cpp` 的 `world.units` 與 `Screens.cpp` 的存設定，但沒改這兩條的 find；在 `origin/gyo2` 上就是 0 處，和本線無關。本線不改，交給主會話。
+- 合併後的測試（本機 macOS x86_64，直接跑執行檔）：world 227／227、client 169／169、logic 110／110。
 
 ## L1
 

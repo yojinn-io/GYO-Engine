@@ -11208,6 +11208,19 @@
    "expect": "mc-give-merge"
   },
   {
+   "id": "mc-give-contents-dropped",
+   "what": "a merchant's give drops what the carried items hold inside them",
+   "guards": [
+    "I4 integration S9′ (keep contents), merchant declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    result.carried.assign(carried.begin(), carried.end());\n",
+   "replace": "    result.carried.assign(carried.begin(), carried.end());\n    for (PW::CarriedItem& kept : result.carried) kept.contents.clear();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an item the save carries keeps*",
+   "expect": "mc-give-keeps-contents"
+  },
+  {
    "id": "mc-give-unknown-no-slot",
    "what": "an entry whose item the rules do not know takes no slot",
    "guards": [
