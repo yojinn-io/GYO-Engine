@@ -73,7 +73,7 @@
 - [logging-merge-approval.zh-Hant.md](logging-merge-approval.zh-Hant.md)：`v8-arch-gyo2-logging` 的合併前核准頁。
 - [trace-declaration.zh-Hant.md](trace-declaration.zh-Hant.md)：`v8-arch-gyo2-trace` 的事前宣告（修訂 1，使用者 2026-11-21 動工前核准「照建議，全部核准」）。
 - [cutscene-merge-approval.zh-Hant.md](cutscene-merge-approval.zh-Hant.md)：`v8-arch-gyo2-cutscene` Engine 五批的合併前核准頁（和宣告的偏差、DI 的最終文字、設計審查與驗證；等使用者核准）。
-- [cutscene-product-deploy-shot-declaration.zh-Hant.md](cutscene-product-deploy-shot-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 產品批 `product-deploy-shot`（安全屋出發的過場）的小宣告草稿——S1 合併後的接線點、動工前要定的事（修訂 1：U1 A、U2 B'、U3 A、U4 A 已定；修訂 2：U5 B 已定——「生存」各顧各的，出發規則成為隊伍規則的規則種類 `departure`，新題 U6～U8 待定、第 5.2 節的改判定待確認）；#437 已合併，整份還沒核准。
+- [cutscene-product-deploy-shot-declaration.zh-Hant.md](cutscene-product-deploy-shot-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 產品批 `product-deploy-shot`（安全屋出發的過場）的小宣告——S1 合併後的接線點、出發規則（U5 B：「生存」各顧各的，`departure` 規則種類）；U1～U8 已定，2026-12-05 動工前核准。
 - [cutscene-declaration.zh-Hant.md](cutscene-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 的事前宣告（修訂 2，九題已定；使用者 2026-12-02 動工前核准「#415 #416 #417 #418 #419 #420 核准」）。
 - [world-inspection-declaration.zh-Hant.md](world-inspection-declaration.zh-Hant.md)：`v8-arch-gyo2-maintenance-channel-module` 的事前宣告（修訂 1，使用者 2026-12-01 動工前核准「#407 核准」）。
 - [trace-merge-approval.zh-Hant.md](trace-merge-approval.zh-Hant.md)：`v8-arch-gyo2-trace` 的合併前核准頁。

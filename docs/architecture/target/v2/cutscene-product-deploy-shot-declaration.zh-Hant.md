@@ -1,6 +1,7 @@
-# 小宣告（草稿）：安全屋出發的過場——產品批 `product-deploy-shot`（`v8-arch-gyo2-cutscene`）
+# 小宣告：安全屋出發的過場——產品批 `product-deploy-shot`（`v8-arch-gyo2-cutscene`）
 
-**這是草稿**：作者 Opus 5.5／high 子 Agent（偵察），2026-12-05。**整份還沒有核准**；宣告段沒有跑任何建置或測試，只讀了程式與 git。
+**動工前核准（2026-12-05）**：使用者在主會話說「#443 核准，U6～U8 都 A，改回 Opus」（主會話轉）。核准的是整份（含修訂 2）；U6 A、U7 A、U8 A；估時 18～28 h 一併認；第 5.2 節主會話確認。卡片會話改回 Opus 5.5／high。
+作者：Opus 5.5／high 子 Agent（偵察），2026-12-05。宣告段沒有跑任何建置或測試，只讀了程式與 git。
 **修訂 2**（2026-12-05）：使用者把 U5 定成 B（這一批就讓「生存」各顧各的；主會話轉來的原話在第 4.2 節 U5）。這份修訂就是第 0 節 (c) 與總宣告第 9.1 節第 6 條要求的「另寫的宣告」：S1 的出發計數改成依隊伍規則分流（第 4.1 節 J21～J24），由此新出三題待決（U6～U8）與一段新的改判定（第 5.2 節，未確認）。另照合併後的 `gyo2`（本機 `240d0d4eb`，含 #411 商人、#444、#437）重對了行號；UI 文件 id 沒變（第 1.4 節）；#437 已合併（`60007b475`），不再卡動工（第 1.7 節）。
 **修訂 1**（2026-12-05）：使用者定 U1 A、U2 B'、U3 A、U4 A（side chat「btw: 有什麼需要我決定的嗎?一個個來」轉來；HANDOFF `v8-arch-gyo2-cutscene-product-u1-u4`，`6f4fac1db`）。主會話判第 0 節 (c)（不算停止條件）與 (e)（上段）。修訂 0：初稿（`eeeecaf3d`）。
 讀的是本機 `240d0d4eb`（`gyo2` 合併進本分支，含 #437 的 `60007b475`）。`Fixtures.cpp`、`PvpWorld.cpp`、`PvpWorld.hpp`、`Components.hpp`、`Rules.*`、`SafehouseTests.cpp` 從 `17629318f` 起沒變；`ClientWorld.cpp`、`ClientWorld.hpp`、`FixtureView.cpp`、`Screens.cpp`、`GroundItems.cpp`、`ClientTests.cpp` 有變，行號已對到 `240d0d4eb`。
@@ -10,14 +11,14 @@
 
 ## 0. 結論先講
 
-1. **現在不能動工**，剩下的是 (b)、(d) 與 (g)：
+1. **已核准動工**（2026-12-05）。各項的處理：
    - (a) PR #437 **已合併**（`60007b475`）；宣告第 9.1 節第 6 條等的寫者已經沒有了。`SendSound` 已帶 `clipOffset`（第 1.7 節）。
-   - (b) 整份的動工前核准（使用者本人在主會話說）。已定：U1 A、U2 B'、U3 A、U4 A、**U5 B**。U4 的改判定（第 5.1 節）主會話已確認；**第 5.2 節（U5 B 帶來的改判定）是新的、還沒確認**。
+   - (b) 整份的動工前核准：**已核准**（使用者，2026-12-05）。已定：U1 A、U2 B'、U3 A、U4 A、U5 B、U6 A、U7 A、U8 A。第 5.1 節、第 5.2 節主會話都已確認。
    - (c) 主會話已判（2026-12-05）：`EndLeg` 加等待不算停止條件（已核准的過場宣告第 8 節：產品批「只在門的後續之前加『等過場的長度』」）。U5 B 經使用者決定後，「改出發計數」在本修訂的範圍內；計數以外的 S1 行為與 Match 的換段流程仍是停止條件。**本批的停止條件：實作時要動第 6.4 節列為「不動」的計數行，或要動 Match 的換段流程 → 停，交主會話。**
-   - (d) **新的待決三題**（第 4.2 節）：U6 `together` 的出發規則用什麼資料測（會不會多一個使用者看得到的模式）；U7 各顧各的時出發口的提示；U8 各顧各的時別人看到什麼。三題都只牽涉使用者看得到的行為，**都不碰停止條件**。
+   - (d) 修訂 2 新出的三題：**都已定 A**（第 4.2 節）。
    - (e) 段別：主會話已判上段（U2 B' 動 wire、J3 與 J21 動資料形式；`agents/navigator.md`〈上段と下段〉），Opus／high（第 6.5 節）。
-   - (f) 估時：粗估 18～28 h（未量），超過總宣告 8～12 h 上限的 1.5 倍（第 6.4 節），要隨核准一起認。
-   - (g) `ClientWorld.cpp` 的其他寫者：#437 之後還有 #445（open）、#433（draft）碰 `ClientWorld.cpp` 與 `ClientTests.cpp`，#432（draft）碰 `PvpWorld.cpp`（第 6.3 節）。動工的先後交主會話排。
+   - (f) 估時：粗估 18～28 h（未量），超過總宣告 8～12 h 上限的 1.5 倍（第 6.4 節）；隨核准一起認了。
+   - (g) `ClientWorld.cpp` 的其他寫者：#445、#433／#436 碰 `ClientWorld.cpp`／`ClientTests.cpp`，#432 碰 `PvpWorld.cpp`（第 6.3 節）。主會話：誰先合，後面的照常 merge `gyo2` 解（不 rebase、不強推）。
    - (h) 動工第一件要查的（第 7 節第 2、4 點，`each` 之後會實際發生）：「兩人中一人結算、另一人照常玩」先寫成 world 測試確認；已結算的 user 用新的請求能不能再進同一個 Match、`Departures` 還記著他時會怎樣。任一件要動計數以外的 S1 行為或 Match 的流程 → 停，交主會話。
 2. **U5 B 的形狀**（J21～J24）：出發規則是新的規則種類 `departure`（`{ "version": 1, "together": bool }`），由隊伍規則的 `rules` 指名，和 `teammates` 同一個做法；沒指名時是 `together`（S1 的行為）。出貨的 `survival.json` 指名 `rules/departure_each.json`（`together: false`）。`CountDepartures` 的計數與成立條件不動，只多一個分歧：`each` 在按下的那一刻只給按的人寫 `DepartureRecord`；`together` 照 B' 在成立那一步給每個人寫同一個 tick。
 3. **第 4 點（過場後這個人去哪）查到的**：現在的流程本來就能逐人離開——`EndRound` 是「這個 user 的這一局結束」，`SettleRounds` 逐則結算一個 user、Match 照跑（第 1.9 節的呼叫鏈）。B' 的 `EndLeg` 已是逐人等待，`each` 不用再改 Match 的換段流程。**這是讀程式的推論，請主會話確認它在第 0 節 (c) 的判斷之內**（依據在第 6.4 節）。
@@ -248,7 +249,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 - 理由（使用者）：規則本身簡單，現在加不虧；等上面疊了功能再改更麻煩。
 - 別家：第 4.3 節（修訂 2 在本機源碼實查）。
 
-#### U6 `together` 用什麼資料測（新，使用者看得到的差異：會不會多一個模式）
+#### U6 `together` 用什麼資料測——**已定 A**（「U6～U8 都 A」，2026-12-05）
 
 - 讀到的：U5 B 之後出貨唯一的隊伍規則 `survival` 走 `each`，`together`（B' 的行為）沒有出貨資料在用。大廳的「ルール」在所有裝好的隊伍規則之間切換（`game-flow-declaration.zh-Hant.md:113`），所以多裝一份就多一個玩家看得到的模式。
 - **A**：只在測試裡用 `together`：測試的內容複本把 `rules.teamRules[Survival()].layer.tables.departure.together` 設成 `true`（同 `WithFriendlyFire` 的做法，`SafehouseTests.cpp:100-104`）。出貨內容與大廳不變。要改的：測試的一個輔助函式。
@@ -256,7 +257,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 - **C**：測試用暫存的內容資料夾裡一份 `together` 的隊伍規則檔（同 `SafehouseTests.cpp:239-245` 的 `folder.TeamRules(...)`）。只適合讀檔與預設值的案；走完整局要建整份內容，比 A 重。
 - **推薦 A**（讀檔與預設值另用 C 的寫法測）。根據：U5 B 定的是 `survival`，沒說要多一個模式；B 讓玩家看到一個只差出發口的模式。`together` 的程式路徑在 A 下照樣被走到（同一個 `CountDepartures`）。合作模式要做時再加 B，那時只是資料。
 
-#### U7 各顧各的時，出發口的提示（新，使用者看得到）
+#### U7 各顧各的時，出發口的提示——**已定 A**（同上）
 
 - 讀到的：提示現在是「[E] 出発する（ready/needed 人）」（`FixtureView.cpp:24-26`）。`each` 時人數暗示要等別人，和規則不合。Frame 有 `GameRules`（第 1.8 節），提示可以讀規則。
 - **A**：`each` 時只顯示「[E] 出発する」，不顯示人數；`together` 照舊。要改：`DeployPrompt`／`PromptDeploy` 讀規則（約 5 行）＋一個 client 判定。
@@ -264,7 +265,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 - **C**：`each` 時顯示「已出發 n 人」之類的另一種文字（要新文案）。
 - **推薦 A**。根據：數字在 `each` 下沒有意義；A 改動最小、不加新文案。
 
-#### U8 各顧各的時，別人看到出發的人怎樣（新，使用者看得到）
+#### U8 各顧各的時，別人看到出發的人怎樣——**已定 A**（同上）
 
 - 讀到的：過場只在出發的人的 Client 播（J23）。Match 端他的身體留在門前直到結算（`each` 時約一個過場長度），然後消失（`SettleRounds` 的 `Depart`，複製端跟著消失）。門的打開只在他的畫面（J1）。`DepartureRecord` 會複製給所有 Client，別人的 Client 讀得到。
 - **A**：不做特別處理：別人看到他站在門前，過場長度後消失（和現在有人離開對戰時消失一樣）。
@@ -287,7 +288,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 
 ## 5. 判定、測試、突變（對照宣告第 10 節 `product-deploy-shot` 列）
 
-標籤 `[pvp-shot-…]`；突變 id `pvp-shot-…`。`cpu` 測試。下表的 `together` 案用 U6 推薦 A 的測試內容；若 U6 選 B，改用出貨的合作規則。
+標籤 `[pvp-shot-…]`；突變 id `pvp-shot-…`。`cpu` 測試。下表的 `together` 案用 U6 A 的測試內容。
 
 | 判定 | 本份的寫法 | 測試位置 | 突變（候選） |
 |---|---|---|---|
@@ -307,7 +308,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 | 重連者 | 等待中重連：從自己的出發 tick 播，長度滿時照 S1 結算 | `SafehouseTests.cpp`（Match 端） | `pvp-shot-vacant-ended-at-once` |
 | 過場中畫自己 | 自己的角色被畫出、第一人稱相機不 active | `ClientTests.cpp` | `pvp-shot-own-body-hidden` |
 | 過場素材隨場景載入 | 讀取畫面等到 timeline 與片段的素材才結束 | 同上 | `pvp-shot-segments-not-waited` |
-| （新，U7 A 時）`each` 的提示 | `each` 時「[E] 出発する」，`together` 時帶人數 | `ClientTests.cpp` | `pvp-shot-each-prompt-counts` |
+| （新，U7 A）`each` 的提示 | `each` 時「[E] 出発する」，`together` 時帶人數 | `ClientTests.cpp` | `pvp-shot-each-prompt-counts` |
 | （新）`each` 的 client：先走的人回大廳、另一人留在遊戲 | 出貨內容兩人：一人按 → 他過場後回大廳；另一人仍在 `MultiGame` | `ClientTests.cpp` | 由 `pvp-shot-each-takes-all` 守 |
 
 - 突變照 D184：新的 `pvp-shot-*`，加上 find 落在 `CountDepartures`、`EndLeg`、`EndSoloLeg`、`SnapshotOf`、`PlaceCamera`、`StepInputOf`、`SendSound`、`TrackReadiness`、`ReadDeploy`、`PoseCharacters`、`AddCharacters`、`DeployPrompt`、`Rules.cpp` 的 `kRuleKinds` 的既有突變。`pvp-safe-deploy-one-enough`（`:182`）、`pvp-safe-deploy-toggles`（`:168`）、`pvp-safe-deploy-counts-vacant`（`:173`）的 `find` 所在行不變（J22 是在旁邊加行）；殺它們的測試在第 5.2 節換了輸入，要重跑。`pvp-safe-solo-leg-end-ignored` 的 `find` 隨 J6 改。
@@ -322,7 +323,7 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 4. **放鬆的性質由誰繼續守**：「離開不能晚於應有的時間」由新的 world 判定（等的 tick 數＝`TicksFor(duration)`、`pvp-shot-wait-from-now`）守；「不跳過時單人也會到單人房」由新的單人案守。
 5. **依據與證據位置**：U4 A（HANDOFF `v8-arch-gyo2-cutscene-product-u1-u4`）；證據放主 checkout `build/evidence/v8-arch-gyo2-cutscene-product-deploy-shot/`。
 
-### 5.2 改判定的檢證：U5 B 帶來的（**新的、還沒確認**；主會話先前確認的 5.1 只涵蓋 U4 A）
+### 5.2 改判定的檢證：U5 B 帶來的（主會話已確認，2026-12-05）
 
 對象：S1 用 `survival` 的多人案——world `SafehouseTests.cpp:403-422`（`[pvp-safe-deploy-count]`、`-sent`、`-all`、`-once`、`-ends`）與 `:424-465`（`[pvp-safe-deploy-vacant]`、`-left`），都經 `GateSession`（`:180-202`，`Survival()`）；client `ClientTests.cpp:6405-6458`（`[pvp-safe-prompt-count]`、`[pvp-safe-client-deploy]`）。U5 B 之後 `survival` 走 `each`，例如 `:413` 斷言「一人按了兩人都還在」、`:6447` 斷言「一人按了遊戲照常」在 `each` 下不成立（`GateContent` 沒有 `shot`，長度 0，按的人當步就結算）。單人的 `:467-479` 與 `:6460` 不受影響（一人時兩種規則結果相同）。
 
