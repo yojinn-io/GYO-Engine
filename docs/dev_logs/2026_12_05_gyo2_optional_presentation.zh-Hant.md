@@ -85,7 +85,7 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 
 - 本機 macOS x86_64：全量建置（警告只有既有的 ld 重複程式庫）；`ctest -L 'cpu|shader' -LE network` 293/293。
 - 相關突變 20/20 killed：衝突與自動合併碰到的 `LoadPresentation` 的 3 個，與 `CharacterRig.cpp`（本線的 tp 缺 clip 照 idle、gyo2 的拳頭組）的 17 個。object_connect 的 `RuntimeWorld.cpp` 沒有突變目錄。
-- L1：推送後手動 dispatch。
+- L1（`803da79ac`，run 47507064984，手動 dispatch）：linux-x64、windows-x64、macos-arm64 全部 success。
 
 ### 交給主會話
 
