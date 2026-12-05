@@ -6616,7 +6616,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "                    holding->target = plan.slot;\n",
+   "find": "                    holding.Get() = begun;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: E at a gun*",
@@ -8101,8 +8101,8 @@
    "guards": [
     "weapon-switch-declaration 4.2"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (inHand) StopReload(timings, inHand->state);\n",
+   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
+   "find": "    if (inHand) StopReload(timings, inHand->state);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons stops*",
@@ -10049,8 +10049,8 @@
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "holding->target = plan.slot;",
-   "replace": "holding->slot = plan.slot;",
+   "find": "                    holding.Get() = begun;\n",
+   "replace": "                    holding->slot = plan.slot;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a weapon picked up empty-handed is put*",
    "expect": "ws\\-pickup\\-change\\]"
@@ -10296,7 +10296,7 @@
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "                    holding->target = plan.slot;\n                    holding->since = used->tick;\n",
+   "find": "                    ActiveItem begun = holding.Read();\n                    BeginChange(begun, plan.slot, used->tick, WeaponInSlot(*rules, held, items, used->actor, 0), timings);\n                    holding.Get() = begun;\n",
    "replace": "                    holding.Get() = ActiveItem::Holding(plan.slot);\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a weapon picked up empty-handed is put*",
@@ -10309,8 +10309,8 @@
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "                    holding->since = used->tick;\n",
-   "replace": "",
+   "find": "BeginChange(begun, plan.slot, used->tick,",
+   "replace": "BeginChange(begun, plan.slot, begun.since,",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a weapon picked up empty-handed is put*",
    "expect": "ws\\-pickup\\-change\\]"
@@ -10322,7 +10322,7 @@
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "shot.group, present::SyncFrames(shot, AU::kSampleRate));",
+   "find": "shot.group, present::ClipFrameAt(shot, 0.0, AU::kSampleRate));",
    "replace": "shot.group);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a shot's sound is played from*",
@@ -10335,7 +10335,7 @@
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    const double frames = std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond);",
+   "find": "    const double frames = std::round((static_cast<double>(sound.syncSeconds) + sinceEvent) * framesPerSecond);",
    "replace": "    const double frames = 0;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP event sounds: a sound's sync point*",
@@ -10348,8 +10348,8 @@
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond)",
-   "replace": "std::floor(static_cast<double>(sound.syncSeconds) * framesPerSecond)",
+   "find": "std::round((static_cast<double>(sound.syncSeconds) + sinceEvent) * framesPerSecond)",
+   "replace": "std::floor((static_cast<double>(sound.syncSeconds) + sinceEvent) * framesPerSecond)",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP event sounds: a sound's sync point*",
    "expect": "the nearest frame"
@@ -11193,6 +11193,58 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: where the stage takes*",
    "expect": "mc-shop-carried-stage"
+  },
+  {
+   "id": "pvp-pickup-holstered-kept",
+   "what": "a player that put its weapon away by choice keeps the default weapon when it picks one up (the user's B, not A)",
+   "guards": [
+    "unarmed-punch-declaration revision 21 (v8-arch-gyo2-unarmed-punch-review-fixes) 3 (v8-arch-gyo2-unarmed-punch-review-fixes, the user's A)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "holding && holding.Read().slot == 0 && !holding.Read().Changing()",
+   "replace": "holding && holding.Read().slot == 0 && !holding.Read().Changing() && held.Get<HeldItems>(used->actor) == nullptr",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a player that put its weapon away*",
+   "expect": "ws\\-pickup\\-after\\-holster"
+  },
+  {
+   "id": "pvp-clip-frame-no-floor",
+   "what": "a sync before the clip's start (or not a number) is cast as it is (undefined), not its first frame",
+   "guards": [
+    "unarmed-punch-declaration revision 21 (v8-arch-gyo2-unarmed-punch-review-fixes) 1 (pure Code Review 6)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (!(frames > 0.0)) return 0;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a sound's sync point*",
+   "expect": "before the clip"
+  },
+  {
+   "id": "pvp-clip-frame-since-ignored",
+   "what": "where a play starts in its clip ignores when it starts (the sync point alone)",
+   "guards": [
+    "unarmed-punch-declaration revision 21 (v8-arch-gyo2-unarmed-punch-review-fixes) 2 (the user's A: one model)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "(static_cast<double>(sound.syncSeconds) + sinceEvent)",
+   "replace": "static_cast<double>(sound.syncSeconds)",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a play that starts*",
+   "expect": "sound\\-clip\\-frame\\-at"
+  },
+  {
+   "id": "pvp-reload-sound-from-start",
+   "what": "a reload's sound that starts after its time starts at its clip's start (its sync point after the event)",
+   "guards": [
+    "unarmed-punch-declaration revision 21 (v8-arch-gyo2-unarmed-punch-review-fixes) 2 (the user's A: one model)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                                  screen->presentation->sound, TM::MonotonicClock::now(),\n                                  present::ClipFrameAt(viewmodel.reloadSound, input.seconds - eventAt, AU::kSampleRate));",
+   "replace": "                                  screen->presentation->sound, TM::MonotonicClock::now());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a reload's sound that starts after*",
+   "expect": "pvp\\-reload\\-sound\\-late"
   }
  ]
 }

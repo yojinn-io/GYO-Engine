@@ -150,8 +150,9 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
     }
 }
 
-std::uint32_t SyncFrames(const EventSound& sound, const std::uint32_t framesPerSecond) noexcept {
-    const double frames = std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond);
+std::uint32_t ClipFrameAt(const EventSound& sound, const double sinceEvent, const std::uint32_t framesPerSecond) noexcept {
+    const double frames = std::round((static_cast<double>(sound.syncSeconds) + sinceEvent) * framesPerSecond);
+    if (!(frames > 0.0)) return 0;
     return frames >= static_cast<double>(std::numeric_limits<std::uint32_t>::max()) ? std::numeric_limits<std::uint32_t>::max()
                                                                                      : static_cast<std::uint32_t>(frames);
 }

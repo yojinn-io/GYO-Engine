@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "world/Wielding.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
@@ -154,10 +155,11 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
             if (timings.Get<WeaponTiming>(target) != nullptr) timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
             if (BaseWeaponRules(*rules, item) != nullptr) {
                 // Empty-handed (the default weapon in hand, no change under way): a change to the weapon picked up
-                // begins, as SwitchWeapons begins one -- the default weapon is put away, then the new one taken out.
+                // begins as a select begins one (BeginChange) -- the default weapon is put away, then the new one taken out.
                 if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
-                    holding->target = plan.slot;
-                    holding->since = used->tick;
+                    ActiveItem begun = holding.Read();
+                    BeginChange(begun, plan.slot, used->tick, WeaponInSlot(*rules, held, items, used->actor, 0), timings);
+                    holding.Get() = begun;
                 }
             }
             taken.insert(target);
