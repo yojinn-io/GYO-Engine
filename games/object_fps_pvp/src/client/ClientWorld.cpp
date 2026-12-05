@@ -9,6 +9,7 @@
 #include "object_fps_pvp/client/HitMarks.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
@@ -2144,12 +2145,19 @@ std::string GivenText(const PW::GameRules& rules, const MerchantOffer& offer, co
     return text;
 }
 
+// The fixture of the kind E was pressed at this frame (the picture's focus), or nullptr.
+const ShownFixture* PressedAt(const ClientControls& controls, const InteractionPrompt& prompt, K::Query<K::Read<ShownFixture>>& fixtures,
+                              const FixtureKind kind) {
+    if (!controls.interactPressed || !prompt.target) return nullptr;
+    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt.target);
+    return found != nullptr && found->fixture.kind == kind ? found : nullptr;
+}
+
 // Playing: E at a merchant (the picture's focus) opens its talk.
 K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<InteractionPrompt> prompt, K::Query<K::Read<ShownFixture>> fixtures,
                          K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
-    if (!controls->interactPressed || !prompt->target) return {};
-    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt->target);
-    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};
+    const ShownFixture* found = PressedAt(*controls, *prompt, fixtures, FixtureKind::Merchant);
+    if (found == nullptr) return {};
     visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};
     page->Request(GamePage::Talk);
     return {};
@@ -2238,6 +2246,155 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             bindings->Set("offers", OfferRows(merchant, v.picked));
             bindings->Set("result", v.result);
         }
+    }
+    return {};
+}
+
+// ---- The stash page (safehouse phase 1 declaration section 4; canvas "stash"): E at a stash chest opens it. Its two
+// lists are the save's carried list and its stash (after a move, the save it left); ▲ / ▼ pick in each, 預ける puts the
+// picked carried item away, 取り出す takes the picked stashed one out (what fits: client/Stash.hpp); 戻る and Esc go back
+// to the game. Like a merchant's pages it goes through no Match and the world goes on; a stage that takes the carried
+// items (written back when the game ends) moves nothing.
+
+// The rows each list of the page shows (the canvas's max_items): the picked row and the ones before it.
+constexpr std::size_t kStashRows = 5;
+
+// The page's lists as last read, the rows picked in them and the last move's result.
+struct StashVisit final {
+    static constexpr bool kInSummary = false;
+    PlayerSave save;
+    std::size_t carried = 0;
+    std::size_t stashed = 0;
+    std::string result;
+};
+
+// An item as a row says it: its id, a stack's count, a weapon's rounds.
+std::string ItemText(const std::string& item, const std::uint32_t rounds, const std::uint32_t count) {
+    if (count != 0) return item + " ×" + std::to_string(count);
+    if (rounds != 0) return item + "（" + std::to_string(rounds) + "）";
+    return item;
+}
+
+// A list's rows: at most kStashRows of them, the picked one among them and marked.
+Ui::UiList StashRows(const std::vector<std::string>& lines, const std::size_t picked) {
+    Ui::UiList list;
+    const std::size_t first = picked >= kStashRows ? picked - kStashRows + 1 : 0;
+    for (std::size_t i = first; i < lines.size() && i < first + kStashRows; ++i) {
+        Ui::UiListItem item;
+        item.fields["line"] = std::string(i == picked ? "▶ " : "　 ") + lines[i];
+        list.items.push_back(std::move(item));
+    }
+    return list;
+}
+
+// The page's lists made the save's, each pick kept in its list.
+void ShowStashOf(PlayerSave save, StashVisit& visit) {
+    visit.save = std::move(save);
+    const auto keep = [](std::size_t& picked, const std::size_t size) { picked = size == 0 ? 0 : std::min(picked, size - 1); };
+    keep(visit.carried, visit.save.carried.size());
+    keep(visit.stashed, visit.save.stash.size());
+}
+
+// The save read into the page; one that does not read: empty lists, and what it says.
+std::string ReadStashVisit(const std::string& path, StashVisit& visit) {
+    auto save = ReadSave(path);
+    ShowStashOf(save ? std::move(*save) : PlayerSave{}, visit);
+    return save ? std::string{} : SaveText(save.error());
+}
+
+// The page's bindings: its lists and the result.
+void BindStash(Ui::UiBindings& bindings, const StashVisit& visit) {
+    std::vector<std::string> carried;
+    for (const PW::CarriedItem& item : visit.save.carried) carried.push_back(item.slot + ": " + ItemText(item.item, item.rounds, item.count));
+    std::vector<std::string> stashed;
+    for (const StashedItem& item : visit.save.stash) stashed.push_back(ItemText(item.item, item.rounds, item.count));
+    bindings.Set("carried", StashRows(carried, visit.carried));
+    bindings.Set("stash", StashRows(stashed, visit.stashed));
+    bindings.Set("result", visit.result);
+}
+
+// What a refused move of item says.
+std::string StashRefusalText(const StashRefusal& refusal, const std::string& item) {
+    switch (refusal.code) {
+    case StashRefusalCode::NoEntry: return "選んだ物がありません";
+    case StashRefusalCode::UnknownItem: return "「" + item + "」はこのゲームの物ではありません";
+    case StashRefusalCode::BadState: return "「" + item + "」の状態が合いません（" + refusal.detail + "）";
+    case StashRefusalCode::NoSlot: return "空いている枠がありません";
+    case StashRefusalCode::NoRoom: return "入る場所がありません";
+    }
+    return "動かせません";
+}
+
+// What a move says: where the item went (a taken-out stack: how much, and how much stayed), or why nothing moved.
+std::string StashMoveText(const StashMove& moved, const bool out) {
+    if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item);
+    const std::string item = ItemText(moved.item.item, moved.item.rounds, moved.item.count);
+    if (!out) return item + " → 倉庫";
+    std::string text = item + " →";
+    for (std::size_t s = 0; s < moved.slots.size(); ++s) text += (s == 0 ? " " : ", ") + moved.slots[s];
+    if (moved.left != 0) text += "（倉庫に " + std::to_string(moved.left) + " 残り）";
+    return text;
+}
+
+// Playing: E at a stash chest (the picture's focus) opens the stash page.
+K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<InteractionPrompt> prompt, K::Query<K::Read<ShownFixture>> fixtures,
+                          K::ResMut<GamePageRequest> page) {
+    if (PressedAt(*controls, *prompt, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);
+    return {};
+}
+
+// GamePage.Enter.Stash: the save's lists, their first rows picked, no result yet.
+K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::ResMut<StashVisit> visit, OverlayRoots roots) {
+    visit.Get() = StashVisit{};
+    visit->result = ReadStashVisit(origin->savePath, visit.Get());
+    Ui::UiBindings bindings;
+    BindStash(bindings, visit.Read());
+    PutOverlay(roots, *overlay, "stash", std::move(bindings));
+    return {};
+}
+
+// Stash: ▲ / ▼ pick in a list; 預ける and 取り出す move the picked item (each move one read and, when it moved, one
+// write) and the lists become the save the move left; 戻る and Esc go back to the game.
+K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
+                             K::ResMut<StashVisit> visit, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page,
+                             K::Query<K::Write<Ui::UiBindings>> roots) {
+    if (controls.Read().escapePressed) {
+        BackToGame(controls.Get(), page.Get());
+        return {};
+    }
+    for (const Ui::UiAction* action : actions.Read()) {
+        const std::string& id = action->action;
+        StashVisit& v = visit.Get();
+        // One row on (forward) or back, around the list's end.
+        const auto step = [](std::size_t& picked, const std::size_t size, const bool forward) {
+            if (size != 0) picked = forward ? (picked + 1) % size : (picked + size - 1) % size;
+        };
+        if (id == "pvp.stash_back") {
+            BackToGame(controls.Get(), page.Get());
+            continue;
+        }
+        if (id == "pvp.carried_prev" || id == "pvp.carried_next") {
+            step(v.carried, v.save.carried.size(), id == "pvp.carried_next");
+        } else if (id == "pvp.stashed_prev" || id == "pvp.stashed_next") {
+            step(v.stashed, v.save.stash.size(), id == "pvp.stashed_next");
+        } else if ((id == "pvp.put_away" || id == "pvp.take_out") && origin->takesCarried) {
+            v.result = "ここでは使えません";
+        } else if (id == "pvp.put_away" || id == "pvp.take_out") {
+            const bool out = id == "pvp.take_out";
+            const auto moved = out ? TakeOutOfSave(origin->savePath, *rules, v.stashed) : PutAwayInSave(origin->savePath, v.carried);
+            if (moved) {
+                v.result = StashMoveText(*moved, out);
+                ShowStashOf(moved->save, v);
+            } else {
+                // Not read or not written: the lists as the file is now, the result why.
+                LogSaveFailure("a stash move", moved.error());
+                ReadStashVisit(origin->savePath, v);
+                v.result = SaveText(moved.error());
+            }
+        } else {
+            continue;
+        }
+        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) BindStash(bindings.Get(), v);
     }
     return {};
 }
@@ -3216,7 +3373,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDoorView(setup);
     BuildGroundView(setup);
     BuildFixtureView(setup);
-    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {PromptDoorsSystem{}, PromptPickupsSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}}));
+    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {PromptDoorsSystem{}, PromptPickupsSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
@@ -3272,6 +3429,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&EnterShop>(onPage("object_fps_pvp.EnterShop", SM::EnterScheduleName(GamePage::Shop)));
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", SM::InState<GamePage, GamePage::Shop>()));
+    r.Resource<StashVisit>({.name = "object_fps_pvp.StashVisit"});
+    r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", SM::InState<GamePage, GamePage::Playing>()));
+    r.AddSystem<&EnterStash>(onPage("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
+    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
+    r.AddSystem<&StashActions>(inPage("object_fps_pvp.StashActions", SM::InState<GamePage, GamePage::Stash>()));
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}}));
@@ -3334,6 +3496,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(InteractionPrompt{});
         world.SetResource(MerchantShop{options.content->merchants});
         world.SetResource(MerchantVisit{});
+        world.SetResource(StashVisit{});
         world.SetResource(ClientCharacters{});
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;
