@@ -35,20 +35,20 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - **執行中的設定 `PerformanceOverlayConfig`**（UI 的 World 的 Resource）：`visible`、`refreshNanoseconds`（數字多久寫一次，預設 100 ms）、`targetFps`（60）、`minFps`（30）；作者任何時候改，下一幀生效。World 被換掉時帶到新的 World（`CarryOver`）；新的 World 沒有帶來的值時，`visible` 從選項開始。照 Bevy `FpsOverlayConfig`（`enabled`、`refresh_interval`、`frame_time_graph_config`）。
 - **作者的行 `PerformanceOverlayLines`**：`PerformanceOverlayLine{label, value}` 的清單，全部交給文件（顯示幾行由文件的 `max_items` 決定）。`value` 空：標籤佔整行。Module 不解讀內容。
 - **量測**：每幀在 frame schedule 的 `Update` 把 `RealTime::delta` 放進 `PerformanceOverlayHistory`（最近 `kHistoryFrames` = 120 幀）；0 不放（第一幀）。關著時也量。World 被換掉時帶到新的 World（`CarryOver`）。
-- **數字**：從同一段歷史算平均幀間隔、FPS（＝每秒的奈秒數／平均）、最長的幀間隔；記憶體是 OS 層給的行程實體記憶體（`MiB`，讀不到寫 `n/a`）。每 `refreshNanoseconds`（真實時間）寫一次 binding；root 出現時立刻寫一次。
-- **好、普通、差**（`FrameLevelOf`）：一個幀間隔 `dt` 秒，`dt ≤ kTargetSlack／targetFps`（`kTargetSlack` = 1.05，吸收 VSync 的抖動與 59.94 Hz 的螢幕）是好，`dt > 1／minFps` 是差，其他是普通。FPS 與平均用平均幀間隔判，最長用最長的判。
+- **數字**：從同一段歷史算平均幀間隔、FPS（＝每秒的奈秒數／平均）、最長的幀間隔；記憶體是 OS 層給的行程實體記憶體（`MiB`，讀不到寫 `n/a`；是 resident／working set，不是 macOS 活動監視器顯示的 footprint，數字會不同）。寫數字的 System 自己向 OS 層要記憶體，格式化的函數不碰 OS。每 `refreshNanoseconds`（真實時間）寫一次 binding；root 出現時立刻寫一次。數字的格式（小數一位）、單位（`ms`、`MiB`）、還沒量到時的 `--` 由 Module 決定。
+- **好、普通、差**（`FrameLevelOf`）：一個幀間隔 `dt` 秒，`dt ≤ kTargetSlack／targetFps`（`kTargetSlack` = 1.05，吸收 VSync 的抖動與 59.94 Hz 的螢幕）是好，`dt > 1／minFps` 是差，其他是普通。平均用平均幀間隔判（FPS 由平均算出，所以 FPS 的顏色也看 `frame_level`），最長用最長的判。三級是對 Bevy（綠到紅連續混色，`frame_time_graph.wesl:13-20`）與 Godot（綠黃紅三點漸層，門檻固定 0〜30 ms，`node_3d_editor_viewport.cpp:3779-3800`）的**偏離**：連續的顏色看不出哪一幀有問題（#445 的問題 3），三級照 Metal HUD「正常就不顯眼」；顏色放在資料裡，取自 Godot 的 theme 與 Bevy 那條 `TODO use customizable gradient`。
 - **字**：打開時，先向 `world_asset` 要字型（預設文件）或文件（作者的）；載入之後產生一個 UI 根，帶 marker `PerformanceOverlayRoot`，canvas `overlay`，`order = kOverlayOrder`（`INT32_MAX - 32`，照 Bevy 的 `FPS_OVERLAY_ZINDEX`）、`acceptsInput = false`（不吃滑鼠與鍵盤）。關掉時移除這個根，再打開時重新產生。作者走訪 `UiRoot` 時，用 marker 認出它。
-- **曲線**：`world_performance_overlay` 在 `Last` 寫 `PerformanceOverlayGraph`：UI 根的 camera、文件裡 `graph` 元素排好之後的矩形（`UiRuntime::EvaluateLayout` 的 `boundsPixels`，camera viewport 的像素）、比例、目標、四種顏色、歷史。`performance_overlay_render` 在 `ui_render` 的 `QueueUiPasses` 之後、`camera_render` 的 `ComposeCameraPasses` 之前，把一個 `Pass2D` 排進那台 camera 的 `Overlay` phase（view 是 viewport 的像素）：一條長條一幀（最新的在右邊），高度在 `1／(targetFps × 1.2)` 到 `1／minFps` 秒之間取 log2 比例（Bevy `frame_time_graph.wesl`），顏色照分級取文件的 `graph_good`／`graph_warn`／`graph_bad`；最後一條橫線畫在 `1／targetFps` 的高度，顏色 `graph_target`（Metal HUD 的目標線）。最短也畫 `kLeastBarHeight`（1 像素），看得到每一幀。全部一個 draw（白色貼圖）。文件的顏色是線性的，和 `ui_render` 一樣轉成 sRGB 再畫，所以同一個顏色名字，曲線和字一樣亮。
-- **asset 出問題**：字型或文件的 id 不在 catalog（請求被拒絕）或載入失敗時，`PerformanceOverlayFailure::asset` 是那個 `AssetLoadFailure`（Handle 在 Module 手上，別人看不到被拒絕的請求），不產生根、不畫曲線，照樣量。字型載入了、text Module 卻加不進去時，是根的失敗（`FontUnusable`，同 `world_ui`）。沒有啟動錯誤：都是 asset，執行中才載入。
+- **曲線**：`world_performance_overlay` 在 `Last` 寫 `PerformanceOverlayGraph`：UI 根的 camera、`world_ui` 排版用的那份文件（`UiRuntime::Document()`，作者的文件重新載入時跟著換）裡 `graph` 元素排好之後的矩形（`UiRuntime::EvaluateLayout` 的 `boundsPixels`，camera viewport 的像素）、比例、目標、四種顏色、歷史。`performance_overlay_render` 在 `ui_render` 的 `QueueUiPasses` 之後、`camera_render` 的 `ComposeCameraPasses` 之前，把一個 `Pass2D` 排進那台 camera 的 `Overlay` phase（view 是 viewport 的像素）：一條長條一幀（最新的在右邊），高度在 `1／(targetFps × 1.2)` 到 `1／minFps` 秒之間取 log2 比例（Bevy `frame_time_graph.wesl`），顏色照分級取文件的 `graph_good`／`graph_warn`／`graph_bad`；最後一條橫線畫在 `1／targetFps` 的高度，顏色 `graph_target`（Metal HUD 的目標線）。最短也畫 `kLeastBarHeight`（1 像素），看得到每一幀；目標線 `kTargetLineThickness`（1 像素）。全部一個 draw（白色貼圖）。文件的顏色是線性的，用 `ui_render` 的 `ToColor8` 轉成 sRGB 再畫，所以同一個顏色名字，曲線和字一樣亮。長條與目標線的幾何由 Module 決定。曲線不受 `graph` 所在容器的裁切（它不是 UI 元素）。
+- **asset 出問題**：字型或文件的 id 不在 catalog（請求被拒絕）或載入失敗時，`PerformanceOverlayFailure::asset` 是那個 `AssetLoadFailure`（Handle 在 Module 手上，別人看不到被拒絕的請求），不產生根、不畫曲線，照樣量；之後載入了（檔案改好重新載入），根出現時清掉。字型載入了、text Module 卻加不進去時，是根的失敗（`FontUnusable`，同 `world_ui`）。沒有啟動錯誤：都是 asset，執行中才載入。
 
 **Module 和文件之間的約定**（資料契約；名字是 `PerformanceOverlay.hpp` 的常數）：
 
 | 約定 | 內容 | 文件沒有時 |
 |---|---|---|
 | canvas | `overlay`（`kCanvas`） | 根的 failure（`world_ui` 報） |
-| binding（Module 寫） | `fps`、`frame`、`max`、`memory`（string）；`fps_level`、`frame_level`、`max_level`（enum：`good`／`warn`／`bad`）；`lines`（list，欄位 `label`、`value`） | 不寫：文件沒宣告的 binding，Module 就不寫 |
+| binding（Module 寫） | `fps`、`frame`、`max`、`memory`（string）；`frame_level`、`max_level`（enum：`good`／`warn`／`bad`）；`lines`（list，欄位 `label`、`value`） | 全部都寫，文件讀它宣告的那些（`world_ui` 只查文件引用的 binding）。`lines` 的每一項只放文件替它宣告的欄位（`world_ui` 要項目的欄位和宣告完全一樣）。型別與 enum 的值必須照這一欄；不符時，`world_ui` 略過讀它的元素（`UiRootState::skipped`） |
 | 曲線的位置 | id 為 `graph` 的元素（`kGraphElement`，不在清單的 template 裡） | 不畫曲線，也不要求曲線的顏色 |
-| 曲線的顏色 | `colors` 裡的 `graph_good`、`graph_warn`、`graph_bad`、`graph_target`（`kGraphColours`） | 有 `graph` 卻少了顏色：`PerformanceOverlayFailure::missingColours` 列出少了哪些，不畫曲線（不拿寫死的顏色頂替），其他照樣顯示 |
+| 曲線的顏色 | `colors` 裡的 `graph_good`、`graph_warn`、`graph_bad`、`graph_target`（`kGraphColours`） | 有 `graph` 卻少了顏色：根排好版之後，`PerformanceOverlayFailure::missingColours` 列出少了哪些，不畫曲線（不拿寫死的顏色頂替），其他照樣顯示；關掉時清空 |
 
 數值上色用 gyo.ui 的 `text_color` 的 `select`（依 `*_level` 選顏色）。預設文件的面板跟著行數變高：每一行（包括 `lines` 的每一項）自己畫一條同色的底。預設文件在建置時嵌進程式（CMake 讀檔產生 `.cpp`），不需要 catalog。
 
@@ -59,7 +59,7 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - **PO-3 疊在最上層、不搶輸入。** 字的根在同一台相機上 `order` 最大的一級（留 32 給作者），不收輸入；曲線在那台 camera 的 `Overlay` phase、UI 的 pass 之後。作者放在 `kOverlayOrder` 之上的根，字會蓋過 HUD 的字，曲線仍在最上面（曲線不是 UI 元素）。
 - **PO-4 只說數字與分級，不判斷。** Module 把數字照作者的門檻分成好、普通、差交給文件；不判斷「卡不卡」，不記 log，不改幀的節奏。
 - **PO-5 asset 出問題要說出來。** 字型或文件被拒絕或載入失敗時，`PerformanceOverlayFailure` 說是哪個 id、為什麼，不換別的字型或文件；文件少了曲線的顏色時，說少了哪些。
-- **PO-6 外觀是資料。** 版面、顏色、字級、位置都在 gyo.ui 文件裡，程式裡沒有外觀的值；作者可以整份換掉。Module 只認第 2 節的約定。
+- **PO-6 外觀是資料。** 版面、顏色、字級、位置、標籤的文字都在 gyo.ui 文件裡，作者可以整份換掉；Module 只認第 2 節的約定。數字的格式與單位、長條與目標線的幾何由 Module 決定（同 Bevy `fps_overlay.rs:266`、Godot `node_3d_editor_viewport.cpp:3781`）。（**最終文字待合併前核准**；另一個寫法見第 6 節第 4 點。）
 
 守衛：`performance_overlay.module`（`tests/common/performance_overlay/PerformanceOverlayTests.cpp`，標籤 `[po-…]`、`[rs-…]`）、Object_PvP 的設定頁與暫停畫面（`[pvp-settings-overlay…]`、`[pvp-pause-overlay…]`）。突變：`tests/common/performance_overlay/performance_overlay_mutations.json`。
 
@@ -84,4 +84,5 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 
 - 出現第二個讀幀間隔或記憶體的人（log、別的 overlay）：把量測拆成自己的 Module（一般化的 diagnostics store），這個 Module 只讀。
 - 有產品要 GPU 的實際時間：等 SDL 有 timestamp query，或改由 `sdl_gpu` 自己寫進量測的 store。
-- 有作者要讓 UI 疊在曲線上面：曲線改成 gyo.ui 的元素型別（要改 `ui` 的格式）。
+- 有作者要讓 UI 疊在曲線上面，或要曲線受容器裁切：曲線改成 gyo.ui 的元素型別（要改 `ui` 的格式）；那時 `PublishOverlayGraph` 每幀多排一次版面的成本也一起拿掉。
+- 有作者要改數字的格式（小數位、單位、在地化）：數字改成 number binding（gyo.ui 的 `format` 與 `compose`），格式交給文件；「還沒量到」要另外用一個 binding 表示。

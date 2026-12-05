@@ -86,7 +86,7 @@ Base::Result<std::uint64_t, OSError> ResidentMemoryBytes() {
     counters.cb = sizeof counters;
     if (!::GetProcessMemoryInfo(::GetCurrentProcess(), &counters, sizeof counters)) {
         const DWORD error = ::GetLastError();
-        return Base::Err(FromWin32(OSErrorCode::Unsupported, error, "cannot read the resident memory"));
+        return Base::Err(FromWin32(OSErrorCode::IOFailed, error, "cannot read the resident memory"));
     }
     return static_cast<std::uint64_t>(counters.WorkingSetSize);
 }

@@ -64,7 +64,8 @@ constexpr K::EntityId kCamera = 1;
 // The test content's font assets (CMakeLists.txt): a font, and a file that is not one.
 constexpr const char* kFont = "test.performance_overlay.font";
 constexpr const char* kNotFont = "test.performance_overlay.not_font";
-// The author's documents (content/*.ui.json): the frame rate and the graph moved; no graph; no graph_bad; not one.
+// The author's documents (content/*.ui.json): the frame rate, lines of a label only and the graph moved; no graph; no
+// graph_bad; not one.
 constexpr const char* kDocument = "test.performance_overlay.document";
 constexpr const char* kNoGraph = "test.performance_overlay.no_graph";
 constexpr const char* kNoBad = "test.performance_overlay.no_bad";
@@ -332,7 +333,7 @@ TEST_CASE("performance_overlay: its root is over every other, takes no input and
     CHECK_MESSAGE(root.canvas == "overlay", "[rs-canvas] " << root.canvas);
     // 25 ms is slower than the target (1 / 60 s with its slack) and faster than the slowest (1 / 30 s): warn.
     CHECK_MESSAGE(Numbers(Game(*p)) == "40.0 | 25.0 ms | 25.0 ms", "[po-numbers] " << Numbers(Game(*p)));
-    for (const char* level : {"fps_level", "frame_level", "max_level"}) {
+    for (const char* level : {"frame_level", "max_level"}) {
         CHECK_MESSAGE(Text(Game(*p), level) == "warn", "[rs-level] " << level << " " << Text(Game(*p), level));
     }
     // What the OS gives, in MiB (the platform's own figure is the OS tests').
@@ -360,7 +361,7 @@ TEST_CASE("performance_overlay: the engine's document keeps the contract: the ca
         REQUIRE_MESSAGE(binding != document.bindings.end(), "[rs-doc-bindings] " << id);
         CHECK(binding->type == Ui::UiBindingType::String);
     }
-    for (const char* id : {"fps_level", "frame_level", "max_level"}) {
+    for (const char* id : {"frame_level", "max_level"}) {
         const auto binding = declared(id);
         REQUIRE_MESSAGE(binding != document.bindings.end(), "[rs-doc-bindings] " << id);
         CHECK(binding->type == Ui::UiBindingType::Enum);
@@ -386,7 +387,7 @@ TEST_CASE("performance_overlay: a frame is good at the target with its slack, ba
     CHECK(std::string(PO::FrameLevelName(PO::FrameLevel::Warn)) == "warn");
     CHECK(std::string(PO::FrameLevelName(PO::FrameLevel::Bad)) == "bad");
 
-    // Five 10 ms frames and one of 40 ms: the mean (15 ms) is good, the max bad; fps goes with the mean.
+    // Five 10 ms frames and one of 40 ms: the mean (15 ms) is good, the max bad; the frame rate goes with the mean.
     Setup setup;
     setup.frame = 10 * kMs;
     auto p = Make(setup);
@@ -396,7 +397,6 @@ TEST_CASE("performance_overlay: a frame is good at the target with its slack, ba
     SetFrame(Game(*p), 40 * kMs);
     Frames(*p);
     CHECK_MESSAGE(Numbers(Game(*p)) == "66.7 | 15.0 ms | 40.0 ms", "[po-numbers] " << Numbers(Game(*p)));
-    CHECK_MESSAGE(Text(Game(*p), "fps_level") == "good", "[rs-level-mean] " << Text(Game(*p), "fps_level"));
     CHECK_MESSAGE(Text(Game(*p), "frame_level") == "good", "[rs-level-mean] " << Text(Game(*p), "frame_level"));
     CHECK_MESSAGE(Text(Game(*p), "max_level") == "bad", "[rs-level-max] " << Text(Game(*p), "max_level"));
     // The author's target: at 100 fps 15 ms is no longer good.
@@ -543,23 +543,43 @@ TEST_CASE("performance_overlay_render: one bar per interval over the document's 
     REQUIRE(GraphPass() != nullptr);
     CHECK_MESSAGE(Bars(*GraphPass()).back().height < band * 0.9F, "[po-graph-scale] " << Bars(*GraphPass()).back().height);
     CHECK_MESSAGE(Same(Bars(*GraphPass()).back().colour, kWarn), "[rs-graph-colour] the config's slowest");
+    // The author's target: at 20 fps, 40 ms is good and the line is at 1 / 20 s on the scale from 1 / 24 s to 1 / 10 s.
+    Config(Game(*p)).targetFps = 20.0;
+    Frames(*p);
+    REQUIRE(GraphPass() != nullptr);
+    const PO::PerformanceOverlayGraph& slower = *Game(*p).Resource<PO::PerformanceOverlayGraph>();
+    CHECK_MESSAGE(Same(Bars(*GraphPass()).back().colour, kGood), "[rs-graph-target-config] 40 ms against 20 fps");
+    const Bar moved = Quads(*GraphPass()).back();
+    const double movedShare = std::log2(24.0 / 20.0) / std::log2(24.0 / 10.0);
+    CHECK_MESSAGE(moved.top + moved.height / 2.0F == doctest::Approx(slower.area.y + slower.area.height - movedShare * slower.area.height),
+                  "[rs-graph-target-config] " << moved.top);
 }
 
-TEST_CASE("performance_overlay: the author's document in place of the engine's: its bindings only, its graph, its colours") {
+TEST_CASE("performance_overlay: the author's document in place of the engine's: its fonts, its lines' fields, its graph, its colours") {
+    // No font: the author's document names its own, and world_ui loads it.
     Setup setup;
     setup.options->document = kDocument;
+    setup.options->font.clear();
     auto p = Make(setup);
+    PO::PerformanceOverlayLines given;
+    given.lines = {{"GPU", "name"}, {"Window", "size"}};
+    Game(*p).SetResource(given);
     Frames(*p, 4);
-    REQUIRE_MESSAGE(OverlayRoots(Game(*p)).size() == 1, "[rs-author-root]");
+    REQUIRE_MESSAGE(OverlayRoots(Game(*p)).size() == 1, "[rs-author-root] shown with no font of the engine's document");
     CHECK_MESSAGE(std::holds_alternative<A::Handle<Ui::UiAsset>>(RootOf(Game(*p)).document), "[rs-author-doc] the author's asset is shown");
-    CHECK_MESSAGE(Text(Game(*p), "fps") == "40.0", "[rs-author-bindings] " << Text(Game(*p), "fps"));
-    // The document declares fps only: no other binding is written (world_ui would refuse an undeclared one).
-    for (const char* id : {"frame", "max", "memory", "fps_level", "lines"}) {
-        CHECK_MESSAGE(Binding(Game(*p), id) == nullptr, "[rs-author-bindings] " << id << " written");
-    }
+    CHECK_MESSAGE(Text(Game(*p), "fps") == "40.0", "[rs-author-doc] " << Text(Game(*p), "fps"));
+    // Its lines' items declare a label only: each item has the label and no other field, as world_ui takes it.
+    const Ui::UiBindingValue* lines = Binding(Game(*p), "lines");
+    REQUIRE(lines != nullptr);
+    const Ui::UiList& items = std::get<Ui::UiList>(*lines);
+    REQUIRE(items.items.size() == 2);
+    CHECK_MESSAGE(items.items[0].fields.size() == 1, "[rs-author-lines] " << items.items[0].fields.size());
+    CHECK(std::get<std::string>(items.items[0].fields.at("label")) == "GPU");
     const Ui::UiRootState* state = Game(*p).Get<Ui::UiRootState>(OverlayRoot(Game(*p)));
     REQUIRE(state != nullptr);
-    CHECK_MESSAGE(!state->failure.has_value(), "[rs-author-bindings] " << (state->failure ? state->failure->message : std::string()));
+    CHECK_MESSAGE(!state->failure.has_value(), "[rs-author-lines] " << (state->failure ? state->failure->message : std::string()));
+    CHECK_MESSAGE(state->skipped.empty(), "[rs-author-lines] the lines are laid out: " << state->skipped.size() << " left out");
+    CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayFailure>()->asset.has_value(), "[rs-author-root] no font asked for");
     // Its "graph" at (100, 200), 300 x 50 design units of 1280 x 720, at 1.25 pixels a unit.
     const PO::PerformanceOverlayGraph& graph = *Game(*p).Resource<PO::PerformanceOverlayGraph>();
     REQUIRE_MESSAGE(graph.shown, "[rs-author-graph]");
@@ -594,6 +614,10 @@ TEST_CASE("performance_overlay: an author's document without a graph shows no gr
                   "[rs-missing-colour] graph_bad told");
     CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayGraph>()->shown, "[rs-missing-colour] no graph");
     CHECK_MESSAGE(GraphPass() == nullptr, "[rs-missing-colour] no graph");
+    // Hidden, nothing is shown that lacks a colour.
+    Config(Game(*p)).visible = false;
+    Frames(*p, 2);
+    CHECK_MESSAGE(Game(*p).Resource<PO::PerformanceOverlayFailure>()->missingColours.empty(), "[rs-missing-colour-cleared] while hidden");
 }
 
 TEST_CASE("performance_overlay: a font or document asset refused or that does not load is told, which and why, and nothing is shown") {

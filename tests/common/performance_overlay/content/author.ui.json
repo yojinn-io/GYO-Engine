@@ -25,6 +25,13 @@
   {
    "id": "fps",
    "type": "string"
+  },
+  {
+   "id": "lines",
+   "type": "list<object>",
+   "item_fields": {
+    "label": "string"
+   }
   }
  ],
  "canvases": [
@@ -94,6 +101,73 @@
      "color": {
       "color": "none"
      }
+    },
+    {
+     "type": "fixed_step_list",
+     "id": "lines",
+     "rect": {
+      "anchor_min": [
+       0,
+       0
+      ],
+      "anchor_max": [
+       0,
+       0
+      ],
+      "pivot": [
+       0,
+       0
+      ],
+      "position": [
+       100,
+       300
+      ],
+      "size_delta": [
+       300,
+       60
+      ]
+     },
+     "binding": "lines",
+     "max_items": 4,
+     "item_step": [
+      0,
+      15
+     ],
+     "template": [
+      {
+       "type": "text",
+       "id": "line_label",
+       "rect": {
+        "anchor_min": [
+         0,
+         0
+        ],
+        "anchor_max": [
+         1,
+         0
+        ],
+        "pivot": [
+         0,
+         0
+        ],
+        "position": [
+         0,
+         0
+        ],
+        "size_delta": [
+         0,
+         15
+        ]
+       },
+       "text": {
+        "item_field": "label"
+       },
+       "point_size": 12,
+       "text_color": {
+        "color": "text"
+       }
+      }
+     ]
     }
    ]
   }

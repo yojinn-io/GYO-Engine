@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of performance_overlay, world_performance_overlay and performance_overlay_render (docs/architecture/target/v2/performance-overlay.zh-Hant.md, PO-1 to PO-5; v8-arch-gyo2-performance-overlay; the restyle's RS-T1 to RS-T6, docs/architecture/target/v2/performance-overlay-restyle-declaration.zh-Hant.md), and Object_PvP's switch. One per independently wrong decision (tests/common/mutation/README.md). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/performance_overlay/performance_overlay_mutations.json. Not added: the graph while hidden (hidden, there is no root, so nothing lays it out: the config check in PublishOverlayGraph is not a separate decision); the camera the graph is queued on (the cases have one camera); the fps level (it is the frame's: the same mean); the memory's own figure (the OS tests').",
+ "description": "Declared mutants of performance_overlay, world_performance_overlay and performance_overlay_render (docs/architecture/target/v2/performance-overlay.zh-Hant.md, PO-1 to PO-5; v8-arch-gyo2-performance-overlay; the restyle's RS-T1 to RS-T6, docs/architecture/target/v2/performance-overlay-restyle-declaration.zh-Hant.md), and Object_PvP's switch. One per independently wrong decision (tests/common/mutation/README.md). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/performance_overlay/performance_overlay_mutations.json. Not added: the graph while hidden (hidden, there is no root, so nothing lays it out: the config check in PublishOverlayGraph is not a separate decision); the camera the graph is queued on (the cases have one camera); the memory's own figure (the OS tests'); a failure told before an asset loads after all (world_asset gives no reload a test can drive here).",
  "mutants": [
   {
    "id": "po-zero-counted",
@@ -61,8 +61,8 @@
     "performance-overlay PO-1"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "    if (!config->visible) {\n        for (const Kernel::EntityId id : shown) despawn.Entity(id);",
-   "replace": "    if (false) {\n        for (const Kernel::EntityId id : shown) despawn.Entity(id);",
+   "find": "    if (!config->visible) {\n        for (const Kernel::EntityId id : present) despawn.Entity(id);",
+   "replace": "    if (false) {\n        for (const Kernel::EntityId id : present) despawn.Entity(id);",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: hidden*",
    "expect": "\\[po-hide-root\\]"
@@ -126,8 +126,8 @@
     "performance-overlay 2"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "        for (const PerformanceOverlayLine& line : lines.lines) {",
-   "replace": "        for (const PerformanceOverlayLine& line : std::vector<PerformanceOverlayLine>{}) {",
+   "find": "    for (const PerformanceOverlayLine& line : measured.lines.lines) {",
+   "replace": "    for (const PerformanceOverlayLine& line : std::vector<PerformanceOverlayLine>{}) {",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: the author's lines*",
    "expect": "\\[po-lines\\]"
@@ -256,7 +256,7 @@
     "performance-overlay PO-5"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "            Tell(failure, assets->Failure(*status.Read().font));",
+   "find": "            TellAssetFailure(failure, assets->Failure(*status.Read().fontHandle));",
    "replace": "            (void)0;",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: a font or document asset*",
@@ -269,7 +269,7 @@
     "performance-overlay PO-5"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "            Tell(failure, assets->Failure(*status.Read().document));",
+   "find": "            TellAssetFailure(failure, assets->Failure(handle));",
    "replace": "            (void)0;",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: a font or document asset*",
@@ -308,8 +308,8 @@
     "performance-overlay-restyle RS-T2"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "    set(kMaxBinding + level, [&] { return std::string(Level(max, config)); });",
-   "replace": "    set(kMaxBinding + level, [&] { return std::string(Level(mean, config)); });",
+   "find": "    bindings.Set(kMaxLevelBinding, std::string(LevelName(max, measured.config)));",
+   "replace": "    bindings.Set(kMaxLevelBinding, std::string(LevelName(mean, measured.config)));",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: a frame is good*",
    "expect": "\\[rs-level-max\\]"
@@ -334,24 +334,11 @@
     "performance-overlay-restyle RS-T1"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "    return bytes ? Tenths(static_cast<double>(*bytes) / kBytesPerMebibyte, \" MiB\") : std::string(\"n/a\");",
-   "replace": "    return bytes ? std::string(\"n/a\") : std::string(\"n/a\");",
+   "find": "    bindings.Set(kMemoryBinding, measured.memory ? Tenths(static_cast<double>(*measured.memory) / kBytesPerMebibyte, \" MiB\")",
+   "replace": "    bindings.Set(kMemoryBinding, measured.memory ? std::string(\"n/a\")",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: its root*",
    "expect": "\\[rs-memory\\]"
-  },
-  {
-   "id": "rs-undeclared-written",
-   "what": "a binding the document does not declare is written",
-   "guards": [
-    "performance-overlay-restyle RS-T4"
-   ],
-   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "        if (declared.contains(id)) bindings.Set(id, make());",
-   "replace": "        bindings.Set(id, make());",
-   "target": "gyo_performance_overlay_tests",
-   "cases": "performance_overlay: the author's document in place*",
-   "expect": "\\[rs-author-bindings\\]"
   },
   {
    "id": "rs-author-document-ignored",
@@ -360,7 +347,7 @@
     "performance-overlay-restyle RS-T4"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "    if (!now.options.document.empty()) {",
+   "find": "    if (!options.document.empty()) {",
    "replace": "    if (false) {",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: the author's document in place*",
@@ -386,8 +373,8 @@
     "performance-overlay-restyle RS-T6"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "        !Detail::HasElement(*status->shown, kGraphElement)) {",
-   "replace": "        false) {",
+   "find": "    if (!Detail::HasElement(document, kGraphElement)) {\n        tellMissing({});\n        return hide();\n    }\n",
+   "replace": "",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: an author's document without*",
    "expect": "\\[rs-no-graph\\]"
@@ -399,7 +386,7 @@
     "performance-overlay-restyle RS-T6"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "    if (!missing.empty()) return hide();\n",
+   "find": "    if (!whole) return hide();\n",
    "replace": "",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: an author's document without*",
@@ -412,7 +399,7 @@
     "performance-overlay-restyle RS-T6"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "    if (failure.Read().missingColours != missing) failure->missingColours = missing;\n",
+   "find": "    tellMissing(std::move(colours.missing));\n",
    "replace": "",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: an author's document without*",
@@ -438,8 +425,8 @@
     "performance-overlay-restyle RS-T5"
    ],
    "file": "engine/modules/performance_overlay_render/src/GraphPass.cpp",
-   "find": "    return {Channel(Math::EncodeSrgb(colour.x)), Channel(Math::EncodeSrgb(colour.y)), Channel(Math::EncodeSrgb(colour.z)), Channel(colour.w)};",
-   "replace": "    return {Channel(colour.x), Channel(colour.y), Channel(colour.z), Channel(colour.w)};",
+   "find": "Render::Color8 Colour8(const Math::Vec4& colour) { return UiRender::ToColor8(Ui::UiColor{colour.x, colour.y, colour.z, colour.w}); }",
+   "replace": "Render::Color8 Colour8(const Math::Vec4& colour) {\n    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };\n    return {byte(colour.x), byte(colour.y), byte(colour.z), byte(colour.w)};\n}",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay_render*",
    "expect": "\\[rs-graph-colour\\]"
@@ -456,6 +443,58 @@
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay_render*",
    "expect": "\\[rs-graph-target\\]"
+  },
+  {
+   "id": "rs-line-fields-undeclared",
+   "what": "the lines' items carry a field the document does not declare for them (world_ui leaves the list out)",
+   "guards": [
+    "performance-overlay-restyle RS-T4"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "        if (fields.contains(kValueField)) item.fields.emplace(kValueField, line.value);",
+   "replace": "        item.fields.emplace(kValueField, line.value);",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: the author's document in place*",
+   "expect": "\\[rs-author-lines\\]"
+  },
+  {
+   "id": "rs-author-font-asked",
+   "what": "the author's document waits for the engine document's font too",
+   "guards": [
+    "performance-overlay-restyle RS-T4"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "        if (assets->Get(handle) == nullptr) {",
+   "replace": "        if (!status.Read().fontHandle) status->fontHandle = requests->Load<Text::FontData>(Asset::AssetId(options.font));\n        if (assets->Get(handle) == nullptr || assets->Get(*status.Read().fontHandle) == nullptr) {",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: the author's document in place*",
+   "expect": "\\[rs-author-root\\]"
+  },
+  {
+   "id": "rs-graph-target-fixed",
+   "what": "the config's targetFps is not the graph's target (1 / 60 s always)",
+   "guards": [
+    "performance-overlay-restyle RS-T5"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    out.targetSeconds = 1.0 / config->targetFps;",
+   "replace": "    out.targetSeconds = 1.0 / 60.0;",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay_render*",
+   "expect": "\\[rs-graph-target-config\\]"
+  },
+  {
+   "id": "rs-missing-colour-kept",
+   "what": "the colours a document lacked stay told while it is hidden",
+   "guards": [
+    "performance-overlay-restyle RS-T6"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
+   "find": "    if (!config->visible || state == nullptr || !state->runtime) {\n        tellMissing({});\n        return hide();\n    }",
+   "replace": "    if (!config->visible || state == nullptr || !state->runtime) {\n        return hide();\n    }",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: an author's document without*",
+   "expect": "\\[rs-missing-colour-cleared\\]"
   }
  ]
 }

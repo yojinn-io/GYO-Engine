@@ -33,7 +33,7 @@ public:
     Base::Result<std::string, OSError> NativeExecutablePath() const override {
         return Base::Err(OSError::Make(OSErrorCode::Unsupported, "not used on Windows"));
     }
-    Base::Result<std::uint64_t, OSError> ResidentBytes() const override {
+    Base::Result<std::uint64_t, OSError> ResidentMemoryBytes() const override {
         return Base::Err(OSError::Make(OSErrorCode::Unsupported, "not used on Windows"));
     }
 

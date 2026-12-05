@@ -218,7 +218,8 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
   - `ResidentMemoryBytes` is the bytes of the process now resident in physical memory: `task_info`
     (`MACH_TASK_BASIC_INFO`, `resident_size`) on macOS, the second field of `/proc/self/statm` times the page size on
     Linux, `GetProcessMemoryInfo`'s `WorkingSetSize` on Windows (psapi, a system library). The same fact Bevy's
-    process memory diagnostic shows (sysinfo's `Process::memory`). A refused query is `Unsupported`.
+    process memory diagnostic shows (sysinfo's `Process::memory`); not the footprint Activity Monitor and Xcode show on
+    macOS (`phys_footprint`), so the figures differ. A failed query is `IOFailed` with the native error where there is one.
   - `ToLocalTime` converts the whole seconds of a `system_clock` time point (`to_time_t`) with `localtime_r` or
     `localtime_s`, in the time zone the C runtime last read; it does not call `tzset`. It returns the calendar
     fields (month 1–12) and the offset from UTC in seconds, computed from those fields, so a caller printing the

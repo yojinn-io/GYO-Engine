@@ -259,3 +259,9 @@ v8-arch-gyo2-performance-overlay-restyle
 **突變**（第 6 節列的是計畫時的名字，實際的名字以 `performance_overlay_mutations.json` 為準）：改了 `po-lines-dropped`、`po-font-failure-untold`；新增 `rs-document-failure-untold`、`rs-level-no-slack`、`rs-level-bad-at-slowest`、`rs-level-max-by-mean`、`rs-level-target-fixed`、`rs-memory-unread`、`rs-undeclared-written`、`rs-author-document-ignored`、`rs-graph-element-ignored`、`rs-no-graph-asks-colours`、`rs-missing-colour-drawn`、`rs-missing-colour-untold`、`rs-graph-one-colour`、`rs-graph-colour-linear`、`rs-target-line-misplaced`。第 6 節的 `rs-graph-colour-fallback`（少了顏色時用寫死的顏色）沒有加：程式裡沒有寫死的顏色可以退回去，少了顏色就不畫，由 `rs-missing-colour-drawn` 守。
 
 **macOS 截圖後的調整**（`06-restyle-macos-window-gpu-overlap.jpg`）：`GPU` 那一行的數值（`AMD Radeon Pro 5500M (metal)`）太長，靠右對齊時蓋到左邊的標籤。改成照 Metal HUD 的裝置那一行：GPU 名稱當標籤、數值留空，獨佔一行（約定本來就允許數值空時標籤佔整行）。只改 Object_PvP 的 `OverlayLines`，不改 Module 和預設文件。
+
+**審查之後的調整**（設計審查 Opus／high、純粹 Code Review Fable／high；逐條在 dev_log）：
+- 第 4.3 節約定表的「文件沒宣告的 binding 不寫」改掉：`world_ui` 只查文件引用的 binding，多寫的不影響，所以頂層的 binding 全部都寫。真正會讓清單失敗的是 `lines` 每一項的欄位（`world_ui` 要和宣告完全一樣），所以改成只放文件替 `lines` 宣告的欄位。
+- 拿掉 `fps_level`：它和 `frame_level` 都由平均幀間隔判，永遠一樣。預設文件的 FPS 改看 `frame_level`。
+- 文件只有一個來源：曲線讀 `world_ui` 排版用的那份（`UiRuntime::Document()`），作者的文件重新載入時跟著換。
+- PO-6 的寫法縮小（數字的格式與單位、長條的幾何由 Module 決定）；最終文字等合併前核准。

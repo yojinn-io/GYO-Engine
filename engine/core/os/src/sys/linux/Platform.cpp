@@ -60,12 +60,12 @@ public:
         }
     }
 
-    Base::Result<std::uint64_t, OSError> ResidentBytes() const override {
+    Base::Result<std::uint64_t, OSError> ResidentMemoryBytes() const override {
         // /proc/self/statm: the sizes in pages; the second is the resident one.
         std::FILE* statm = std::fopen("/proc/self/statm", "r");
         if (statm == nullptr) {
             const int error = errno;
-            return Base::Err(MakeOSError(OSErrorCode::Unsupported, "cannot read the resident memory",
+            return Base::Err(MakeOSError(OSErrorCode::IOFailed, "cannot read the resident memory: /proc/self/statm",
                 {NativeErrorDomain::Errno, error}));
         }
         unsigned long long size = 0;
@@ -74,7 +74,7 @@ public:
         std::fclose(statm);
         const long page = ::sysconf(_SC_PAGESIZE);
         if (read != 2 || page <= 0) {
-            return Base::Err(OSError::Make(OSErrorCode::Unsupported, "cannot read the resident memory: /proc/self/statm"));
+            return Base::Err(OSError::Make(OSErrorCode::IOFailed, "cannot read the resident memory: /proc/self/statm is not two sizes"));
         }
         return static_cast<std::uint64_t>(resident) * static_cast<std::uint64_t>(page);
     }

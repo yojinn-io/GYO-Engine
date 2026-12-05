@@ -8,13 +8,12 @@
   "actions": [],
   "bindings": [
     {"id": "fps", "type": "string", "preview": "60.0"},
-    {"id": "fps_level", "type": "enum", "values": ["good", "warn", "bad"], "preview": "good"},
     {"id": "frame", "type": "string", "preview": "16.7 ms"},
     {"id": "frame_level", "type": "enum", "values": ["good", "warn", "bad"], "preview": "good"},
     {"id": "max", "type": "string", "preview": "33.4 ms"},
     {"id": "max_level", "type": "enum", "values": ["good", "warn", "bad"], "preview": "warn"},
     {"id": "memory", "type": "string", "preview": "134.5 MiB"},
-    {"id": "lines", "type": "list<object>", "item_fields": {"label": "string", "value": "string"}, "preview": [{"label": "GPU", "value": "AMD Radeon Pro 5500M (metal)"}, {"label": "Window", "value": "1920x1080 Vsync"}]}
+    {"id": "lines", "type": "list<object>", "item_fields": {"label": "string", "value": "string"}, "preview": [{"label": "GPU name (driver)", "value": ""}, {"label": "Window", "value": "1920x1080 Vsync"}]}
   ],
   "canvases": [
     {
@@ -29,7 +28,7 @@
           "children": [
             {"type": "panel", "id": "fps_row", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [240, 15]}, "color": {"color": "row"}},
             {"type": "text", "id": "fps_label", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [228, 15]}, "text": {"literal": "FPS"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
-            {"type": "text", "id": "fps_value", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [228, 15]}, "text": {"binding": "fps"}, "point_size": 12, "text_color": {"select": {"binding": "fps_level", "cases": {"good": "value_good", "warn": "value_warn", "bad": "value_bad"}}}, "horizontal_align": "right", "vertical_align": "center"},
+            {"type": "text", "id": "fps_value", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [228, 15]}, "text": {"binding": "fps"}, "point_size": 12, "text_color": {"select": {"binding": "frame_level", "cases": {"good": "value_good", "warn": "value_warn", "bad": "value_bad"}}}, "horizontal_align": "right", "vertical_align": "center"},
             {"type": "panel", "id": "frame_row", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 15], "size_delta": [240, 15]}, "color": {"color": "row"}},
             {"type": "text", "id": "frame_label", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 15], "size_delta": [228, 15]}, "text": {"literal": "Frame"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
             {"type": "text", "id": "frame_value", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 15], "size_delta": [228, 15]}, "text": {"binding": "frame"}, "point_size": 12, "text_color": {"select": {"binding": "frame_level", "cases": {"good": "value_good", "warn": "value_warn", "bad": "value_bad"}}}, "horizontal_align": "right", "vertical_align": "center"},

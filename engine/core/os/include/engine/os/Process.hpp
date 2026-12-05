@@ -29,8 +29,9 @@ namespace GYO::Engine::OS::Process {
 // resident size on macOS (task_info MACH_TASK_BASIC_INFO), the resident pages
 // of /proc/self/statm on Linux, the working set on Windows
 // (GetProcessMemoryInfo). As Bevy's process memory diagnostic reads it
-// (sysinfo's Process::memory). Unsupported when the platform refuses the
-// query.
+// (sysinfo's Process::memory). Not the footprint Activity Monitor and Xcode
+// show on macOS (phys_footprint), so the figures differ. IOFailed when the
+// platform's query fails.
 [[nodiscard]] Base::Result<std::uint64_t, OSError> ResidentMemoryBytes();
 
 // The ANSI code page the process runs with (GetACP): UTF-8 (65001) where the

@@ -53,13 +53,13 @@ public:
         return std::string(resolved.get());
     }
 
-    Base::Result<std::uint64_t, OSError> ResidentBytes() const override {
+    Base::Result<std::uint64_t, OSError> ResidentMemoryBytes() const override {
         mach_task_basic_info_data_t info{};
         mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
         const kern_return_t result =
             ::task_info(::mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count);
         if (result != KERN_SUCCESS) {
-            return Base::Err(OSError::Make(OSErrorCode::Unsupported,
+            return Base::Err(OSError::Make(OSErrorCode::IOFailed,
                 "cannot read the resident memory (task_info " + std::to_string(result) + ")"));
         }
         return static_cast<std::uint64_t>(info.resident_size);

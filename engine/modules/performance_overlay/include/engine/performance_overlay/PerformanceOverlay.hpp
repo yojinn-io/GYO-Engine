@@ -39,7 +39,8 @@ struct PerformanceOverlayConfig final {
     // How often the numbers are written, in nanoseconds of real time (Bevy's default 100 ms).
     std::int64_t refreshNanoseconds = 100'000'000;
     // What a frame is measured against (FrameLevelOf) and the graph's scale (Bevy's FrameTimeGraphConfig): a frame at
-    // targetFps * 1.2 or faster has the least bar, one at minFps or slower the whole height; between, a log2 scale.
+    // targetFps * kFastestOverTarget or faster has the least bar, one at minFps or slower the whole height; between, a
+    // log2 scale.
     double targetFps = 60.0;
     double minFps = 30.0;
 };
@@ -51,9 +52,11 @@ enum class FrameLevel : std::uint8_t { Good, Warn, Bad };
 // A frame up to this share slower than 1 / targetFps is still good: a VSync'd interval wanders around the target, and
 // a 59.94 Hz display never quite reaches 60.
 inline constexpr double kTargetSlack = 1.05;
+// The graph's fastest frame rate against the target (Bevy's frame_time_graph: target_fps * 1.2).
+inline constexpr double kFastestOverTarget = 1.2;
 
 [[nodiscard]] FrameLevel FrameLevelOf(double seconds, double targetSeconds, double slowestSeconds) noexcept;
-// "good", "warn", "bad": the values of the document's *_level enum bindings.
+// "good", "warn", "bad": the values of the document's level enum bindings (kFrameLevelBinding, kMaxLevelBinding).
 [[nodiscard]] const char* FrameLevelName(FrameLevel level) noexcept;
 
 // One line the author adds (the GPU's, the window's): a label and its value; an empty value leaves the line to the
@@ -118,24 +121,32 @@ struct PerformanceOverlayGraph final {
 };
 
 // The contract between world_performance_overlay and a document (docs/architecture/target/v2/performance-overlay.zh-Hant.md,
-// section 2): the canvas shown, the bindings written (one the document does not declare is not written), the element
-// the graph is drawn over and the colours it is drawn in.
+// section 2): the canvas shown, the bindings written (every one; a document reads those it declares), the element the
+// graph is drawn over and the colours it is drawn in.
 inline constexpr const char* kCanvas = "overlay";
 inline constexpr const char* kFpsBinding = "fps";
 inline constexpr const char* kFrameBinding = "frame";
 inline constexpr const char* kMaxBinding = "max";
 inline constexpr const char* kMemoryBinding = "memory";
-// fps_level, frame_level, max_level: enums of FrameLevelName's values.
-inline constexpr const char* kLevelSuffix = "_level";
+// Enums of FrameLevelName's values: the mean frame's (the frame rate's too) and the slowest frame's.
+inline constexpr const char* kFrameLevelBinding = "frame_level";
+inline constexpr const char* kMaxLevelBinding = "max_level";
+// A list whose items have the fields of these the document declares for it.
 inline constexpr const char* kLinesBinding = "lines";
 inline constexpr const char* kLabelField = "label";
 inline constexpr const char* kValueField = "value";
 inline constexpr const char* kGraphElement = "graph";
-inline constexpr const char* kGraphColours[] = {"graph_good", "graph_warn", "graph_bad", "graph_target"};
+inline constexpr const char* kGraphGoodColour = "graph_good";
+inline constexpr const char* kGraphWarnColour = "graph_warn";
+inline constexpr const char* kGraphBadColour = "graph_bad";
+inline constexpr const char* kGraphTargetColour = "graph_target";
+inline constexpr const char* kGraphColours[] = {kGraphGoodColour, kGraphWarnColour, kGraphBadColour, kGraphTargetColour};
 
 // Over every root of the author's on its camera, with room left above it (Bevy's FPS_OVERLAY_ZINDEX = i32::MAX - 32).
 inline constexpr std::int32_t kOverlayOrder = INT32_MAX - 32;
 // The least height of a bar, in pixels: a frame faster than the scale's fastest is still seen.
 inline constexpr float kLeastBarHeight = 1.0F;
+// The target line's thickness, in pixels.
+inline constexpr float kTargetLineThickness = 1.0F;
 
 } // namespace GYO::Engine::PerformanceOverlay

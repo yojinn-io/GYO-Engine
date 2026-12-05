@@ -5,8 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "engine/math/scalar/ColorSpace.hpp"
 #include "engine/render/Compose.hpp"
+#include "engine/ui/UiTypes.hpp"
+#include "engine/ui_render/UiPass.hpp"
 
 namespace GYO::Engine::PerformanceOverlayRender::Detail {
 
@@ -14,16 +15,11 @@ namespace {
 
 using PerformanceOverlay::FrameLevel;
 using PerformanceOverlay::kLeastBarHeight;
+using PerformanceOverlay::kTargetLineThickness;
 
 constexpr double kNanosecondsPerSecond = 1'000'000'000.0;
-// The target line's thickness, in pixels.
-constexpr float kTargetLine = 1.0F;
-
-std::uint8_t Channel(const float value) { return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F)); }
-// As ui_render gives a gyo.ui colour (linear) to a 2D pass: sRGB-encoded, so a graph colour is the text's of the same name.
-Render::Color8 Colour8(const Math::Vec4& colour) {
-    return {Channel(Math::EncodeSrgb(colour.x)), Channel(Math::EncodeSrgb(colour.y)), Channel(Math::EncodeSrgb(colour.z)), Channel(colour.w)};
-}
+// A gyo.ui colour (linear) as ui_render gives it to a 2D pass, so a graph colour is the text's of the same name.
+Render::Color8 Colour8(const Math::Vec4& colour) { return UiRender::ToColor8(Ui::UiColor{colour.x, colour.y, colour.z, colour.w}); }
 
 // As Bevy's frame_time_graph.wesl: the height on a log2 scale between the fastest and the slowest, clamped.
 double HeightShare(const double seconds, const double fastest, const double slowest) {
@@ -78,7 +74,7 @@ std::optional<Render::Pass2D> GraphPass(const PerformanceOverlay::PerformanceOve
     }
     // The target over the bars, across the whole area (Metal HUD's line at the frame interval it is paced to).
     const float target = static_cast<float>(HeightShare(graph.targetSeconds, graph.fastestSeconds, graph.slowestSeconds)) * area.height;
-    AddRect(pass, Math::Rect{area.x, area.y + area.height - target - kTargetLine / 2.0F, area.width, kTargetLine},
+    AddRect(pass, Math::Rect{area.x, area.y + area.height - target - kTargetLineThickness / 2.0F, area.width, kTargetLineThickness},
             Colour8(graph.colours.target));
     Render::Draw2D draw;
     draw.texture = Render::TextureId{};
