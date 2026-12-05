@@ -52,6 +52,10 @@
       "payload": "none"
     },
     {
+      "id": "pvp.performance_overlay",
+      "payload": "none"
+    },
+    {
       "id": "pvp.apply",
       "payload": "none"
     },
@@ -80,6 +84,11 @@
       "id": "vsync",
       "type": "string",
       "preview": "VSync: オン"
+    },
+    {
+      "id": "performance_overlay",
+      "type": "string",
+      "preview": "パフォーマンス表示: オフ"
     },
     {
       "id": "settings_status",
@@ -371,6 +380,7 @@
         "resolution",
         "window_mode",
         "vsync",
+        "performance_overlay",
         "apply",
         "settings_back"
       ],
@@ -457,7 +467,7 @@
             ],
             "position": [
               440,
-              184
+              176
             ],
             "size_delta": [
               400,
@@ -498,7 +508,7 @@
             ],
             "position": [
               440,
-              256
+              240
             ],
             "size_delta": [
               400,
@@ -539,7 +549,7 @@
             ],
             "position": [
               440,
-              328
+              304
             ],
             "size_delta": [
               400,
@@ -564,6 +574,47 @@
         },
         {
           "type": "button",
+          "id": "performance_overlay",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              440,
+              368
+            ],
+            "size_delta": [
+              400,
+              56
+            ]
+          },
+          "text": {
+            "binding": "performance_overlay"
+          },
+          "point_size": 21,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.performance_overlay",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
+        },
+        {
+          "type": "button",
           "id": "apply",
           "rect": {
             "anchor_min": [
@@ -580,7 +631,7 @@
             ],
             "position": [
               440,
-              420
+              448
             ],
             "size_delta": [
               400,
@@ -621,7 +672,7 @@
             ],
             "position": [
               440,
-              492
+              512
             ],
             "size_delta": [
               400,
@@ -662,7 +713,7 @@
             ],
             "position": [
               400,
-              570
+              584
             ],
             "size_delta": [
               480,

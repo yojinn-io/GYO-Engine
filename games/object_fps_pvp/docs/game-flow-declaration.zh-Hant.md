@@ -103,7 +103,7 @@ struct SDLWindowBetweenFrames final {
 - 交換：`Solo` 用和 `Sim` 一樣的 `ClientExchange`（畫面的那一半不分單人多人）。
 - ~~撤離：遊戲中 Esc 開暫停的 canvas（繼續、撤離）。撤離＝`SceneRequest{Menu}`＋這一局的結算（離開過的局數＋1、這局的死亡數）寫本機存檔 `<使用者資料目錄>/<profile>/solo-save.json`，格式照 `match/PlayerSave.hpp`（同一份存檔格式，同一個 parse／serialize）。單人房間顯示讀到的存檔（「讀檔」）。~~
 - 撤離（修訂 12，存檔批第 2 步 `fe0012c0`；[存檔批宣告](../../../docs/architecture/target/v2/save-loadout-declaration.zh-Hant.md)第 6.1、6.2、6.7 節）：存檔是 `<資料目錄>/save.json`（`Screens.cpp:271` `SavePath`；單機與聯機同一份；格式 `client/Save.hpp`：`carried` 身上、`stash` 倉庫、`record{games, deaths}` 戰績，聯機另有 `entry`）。舊的 `solo-save.json` 不讀、不搬，戰績從 0 開始（使用者知情接受，`-save-loadout-e`）。進場（單人房間按開始）先讀檔（修訂 13：只在這張圖的場地收「身上」時讀；訓練圖不讀），讀不了就留在單人房間並顯示原因；讀到的「身上」交給 Local World 生成，進場被拒的件寫一次移到倉庫。暫停畫面的「撤退する」（`pvp.evacuate`，`ClientWorld.cpp` 的 `Evacuate`）＝這一局結束：一次寫入——局數 +1、死亡數加上這局的、規則的 `result.write_back`（修訂 12：共通規則 `rules/rules.json`，場地規則建立後移到場地規則）為真時「身上」換成現在身上的物品，為假時不動（出貨的是真；原本為假的 `sandbox` 隨修訂 11 拿掉）——然後回主菜單並顯示寫了沒有（修訂 13：`result` 拿掉，改成場地的 `entry.carried`：收了才寫回、不收就什麼都不寫，連局數與死亡數也不寫）。中途關掉、當機不寫。單人房間顯示讀到的戰績。
-- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、商人與任務的「準備中」、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。~~模式固定「生存」（只顯示）~~（修訂 8）~~模式用已安裝模式清單（`modes/modes.json`）的第一個（只顯示它的名字）~~（修訂 11）規則固定是 `solo: true` 的隊伍規則，只顯示（「ルール: 生存」）、不能切換；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map, mode}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。（修訂 10）「地圖」是**遠征**（`expeditions/`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 1 節 E1）：清單列~~模式能玩的~~（修訂 11）全部已安裝的遠征~~（`GameContent::Offers`）~~、顯示遠征的名字；「開始」→ `ScreenChange{SoloGame, map＝第一段的 arena, ~~mode＝第一段的模式（`room` 段是房間的模式）,~~ expedition}`（修訂 11：不帶規則，Local World 自己玩 `solo: true` 的隊伍規則）；「中止」回單人房間時照 `expedition` 選回。
+- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、~~商人與~~任務的「準備中」（修訂 15：商人在安全屋，`v8-arch-gyo2-merchant`）、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。~~模式固定「生存」（只顯示）~~（修訂 8）~~模式用已安裝模式清單（`modes/modes.json`）的第一個（只顯示它的名字）~~（修訂 11）規則固定是 `solo: true` 的隊伍規則，只顯示（「ルール: 生存」）、不能切換；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map, mode}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。（修訂 10）「地圖」是**遠征**（`expeditions/`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 1 節 E1）：清單列~~模式能玩的~~（修訂 11）全部已安裝的遠征~~（`GameContent::Offers`）~~、顯示遠征的名字；「開始」→ `ScreenChange{SoloGame, map＝第一段的 arena, ~~mode＝第一段的模式（`room` 段是房間的模式）,~~ expedition}`（修訂 11：不帶規則，Local World 自己玩 `solo: true` 的隊伍規則）；「中止」回單人房間時照 `expedition` 選回。
 
 ### 3.4 多人：Client 接 Gateway
 
@@ -157,6 +157,7 @@ struct SDLWindowBetweenFrames final {
 | 啟動畫面 → 主菜單；主菜單 → 單人房間、大廳；單人房間 → 遊戲、主菜單；大廳 ↔ 房間；房間 → 遊戲；遊戲 → 主菜單（單人撤退、中止）、大廳（多人撤退、中止、連線結束）；大廳 → 主菜單 | 場景（換 World） |
 | 主菜單 ↔ 設定（`MenuPage::Main`／`Settings`） | 頁面 |
 | 遊戲的 loading → 遊戲 ↔ 暫停（`GamePage::Loading`／`Playing`／`Paused`） | 頁面 |
+| 遊戲 → 商人的交流 ↔ 交易 → 遊戲（`GamePage::Talk`／`Shop`；修訂 15） | 頁面 |
 
 - UI 的按鈕（`world_ui` 的 `UiAction`）直接對到「寫一個 `SceneRequest`」或「送一個頁面的 `Request`」：在它所在的頁面的 System 裡（`InState` 擋住別頁），中間不經總開關。不是按鈕的轉換（loading 就緒且開始、指標被拿走或還給玩家）也是那一頁的 System 送一個 `Request`。
 - 一個頁面的請求在下一幀的套用點生效（state_machine 的 apply stage，`Main/PreUpdate` 之後，同 Bevy 的 `StateTransition`）；換場景在兩幀之間。
@@ -271,3 +272,6 @@ struct SDLWindowBetweenFrames final {
   - 多人：Match 對每個玩家寫 `EndRound`（`EndLeg`），照既有的結算（`SettleRounds` → `CarriedOut`）結束每個人的這一局；Client 收到後照既有的路回大廳（不收「身上」的場地什麼都不寫）。
   - 單人：Local World 只記下「這一段結束了」，Client 的 `EndSoloLeg` 照撤離的結算（`EndSoloGame`，和 `Evacuate` 同一處）寫存檔，回單人房、照遠征選回，顯示「出発しました」。
   - 第一期只有一段的遠征：結束＝`after_last: leave`。換到下一段是第二期。
+- 修訂 15（商人 `v8-arch-gyo2-merchant`，[商人宣告](../../../docs/architecture/target/v2/merchant-declaration.zh-Hant.md)第 4.1 節；使用者核准修訂 3，HANDOFF `v8-arch-gyo2-1204-approve-411-427`）：
+  - 3.3：房間畫面（`room`、`solo_room`）拿掉商人的「準備中」面板；商人在安全屋的 scene 裡（`merchants` 組），任務的面板不動。
+  - 3.7：遊戲畫面的頁面加 `GamePage::Talk`（交流頁）與 `Shop`（交易頁）。看著商人按 E → `Talk`；「取引する」→ `Shop`；交易頁的「戻る」→ `Talk`；「さようなら」與 Esc → `Playing`（遊戲重新拿指標，同「続ける」）。兩頁都不停單人的 `Solo` World（只有暫停停它）、不經 Match；交易頁寫的是 Client 存檔的「身上」。

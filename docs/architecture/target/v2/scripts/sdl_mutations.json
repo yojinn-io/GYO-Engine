@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver).",
+ "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver). Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu).",
  "mutants": [
   {
    "id": "sdlp-selection-no-closure",
@@ -347,6 +347,79 @@
     "--test-case=*refuses is told*"
    ],
    "expect": "sa-loader-refusal-told"
+  },
+  {
+   "id": "sdlg-ml-opaque-kept",
+   "what": "KeepComposited finds the Metal layer but leaves it opaque",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/MetalLayer.mm",
+   "find": "    view.layer.opaque = NO;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu metal layer:*"
+   ],
+   "expect": "ml-not-opaque"
+  },
+  {
+   "id": "sdlg-ml-always-true",
+   "what": "KeepComposited says the layer was kept when the window has no Metal view",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/MetalLayer.mm",
+   "find": "class]]) return WindowCompositing::LayerNotFound;",
+   "replace": "class]]) return WindowCompositing::Kept;",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu metal layer:*"
+   ],
+   "expect": "ml-no-view"
+  },
+  {
+   "id": "sdlg-ml-content-view",
+   "what": "KeepComposited looks at the content view's own layer instead of SDL's Metal view",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/MetalLayer.mm",
+   "find": "NSView* view = [nsWindow.contentView viewWithTag:static_cast<NSInteger>(tag)];",
+   "replace": "NSView* view = nsWindow.contentView;",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu metal layer:*"
+   ],
+   "expect": "ml-marked"
+  },
+  {
+   "id": "sdlg-ml-not-wired",
+   "what": "GPUDevice does not call KeepComposited when it claims the window",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        state->compositing = KeepComposited(sdlWindow);\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "gp-frames-compositing"
   }
  ]
 }

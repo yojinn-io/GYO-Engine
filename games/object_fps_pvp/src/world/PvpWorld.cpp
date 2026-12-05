@@ -492,12 +492,6 @@ std::optional<std::uint32_t> WeaponIndexOf(const std::optional<Wielded>& wielded
 
 // ---- The Systems of the fixed step
 
-// A weapon's reload in progress is dropped (its magazine and the carried rounds untouched).
-void StopReload(K::Query<K::Write<WeaponTiming>>& timings, const K::EntityId weapon) {
-    auto timing = timings.GetMut<WeaponTiming>(weapon);
-    if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
-}
-
 // The tick a change of weapons that began at since puts the weapon in hand away: its hideSeconds later (none in hand:
 // at once). SwitchWeapons acts on it and the first person's clips are timed by it.
 std::uint64_t PutAwayTick(const std::uint64_t since, const std::optional<double> hideSeconds, const std::uint64_t stepNanos) {
@@ -582,9 +576,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
         const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;
         if (!active.Changing() && input.present != 0 && input.select != 0 && wanted != active.slot &&
             WeaponInSlot(*rules, held, items, id, wanted)) {
-            active.target = wanted;
-            active.since = now;
-            if (inHand) StopReload(timings, inHand->state);
+            BeginChange(active, wanted, now, inHand ? inHand->state : 0, timings);
         }
         if (active.Changing()) {
             const auto hide = inHand ? std::optional<double>{inHand->rules.hideSeconds} : std::nullopt;

@@ -377,6 +377,10 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
     CHECK(sound->syncSeconds == doctest::Approx(0.33));
     CHECK(sound->gain == doctest::Approx(0.8));
     CHECK(sound->group == *FindGroup(settings, "effects"));
+    // The sync point is optional (v8-arch-gyo2-shot-sound-sync-offset): none written is the clip's start.
+    const auto unsynced = ParseEventSound(Changed("\"sync_seconds\": 0.33, ", "", EventSoundsText()), "magazine_in", settings, error);
+    REQUIRE_MESSAGE(unsynced, error);
+    CHECK_MESSAGE(unsynced->syncSeconds == 0.0F, "[sound-sync-optional]");
     for (const auto& [what, text, event] : std::vector<std::tuple<std::string, std::string, std::string>>{
              {"version 1", Changed("\"version\": 2", "\"version\": 1", EventSoundsText()), "magazine_in"},
              {"no group", Changed("\"gain\": 0.8, \"group\": \"effects\"", "\"gain\": 0.8", EventSoundsText()), "magazine_in"},
@@ -385,12 +389,17 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
              {"no clip", Changed("\"object_fps_pvp.audio.gun_reload\"", "\"\"", EventSoundsText()), "magazine_in"},
              {"a gain above 4", Changed("\"gain\": 0.8", "\"gain\": 4.5", EventSoundsText()), "magazine_in"},
              {"a negative sync", Changed("\"sync_seconds\": 0.33", "\"sync_seconds\": -0.1", EventSoundsText()), "magazine_in"},
+             {"a shot's negative sync",
+              Changed("\"object_fps_pvp.audio.gun_shoot\", \"gain\"", "\"object_fps_pvp.audio.gun_shoot\", \"sync_seconds\": -0.1, \"gain\"",
+                      EventSoundsText()),
+              "shoot"},
              {"another event", EventSoundsText(), "magazine_out"}}) {
         CAPTURE(what);
         CHECK_FALSE(ParseEventSound(text, event, settings, error));
         CHECK_FALSE(error.empty());
     }
-    // The shot sound is the weapon's too (unarmed-punch declaration 4.8): the Nailer's and the AK's, as shipped.
+    // The shot sound is the weapon's too (unarmed-punch declaration 4.8): the Nailer's and the AK's, as shipped (no sync
+    // point: from the clip's start).
     for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
         CAPTURE(weapon);
         const auto shot = ParseEventSound(FileText(std::string(PVP_CONTENT_ROOT) + "/weapons/" + weapon + "/viewmodel/viewmodel.event_sounds.json"),
@@ -401,6 +410,51 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
         CHECK(shot->gain == doctest::Approx(1));
         CHECK(shot->group == *FindGroup(settings, "effects"));
     }
+}
+
+TEST_CASE("PvP event sounds: a sound's sync point is the frames of its clip before it, to the nearest frame") {
+    EventSound sound;
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 0U, "[sound-sync-frames] none: the clip's start");
+    sound.syncSeconds = 0.25F;
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 12000U, "[sound-sync-frames]");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 44100) == 11025U, "[sound-sync-frames] at the rate given");
+    sound.syncSeconds = 10.6F / 48000.0F; // 10.6 frames
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 11U, "[sound-sync-frames] the nearest frame");
+    sound.syncSeconds = 1e9F;
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == std::numeric_limits<std::uint32_t>::max(), "[sound-sync-frames] past any clip: the largest");
+    // Before the clip's start, or not a number (a sync the parser refuses, set by hand): its first frame.
+    sound.syncSeconds = -0.5F;
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 0U, "[sound-sync-frames] before the clip: its first frame");
+    sound.syncSeconds = std::numeric_limits<float>::quiet_NaN();
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.0, 48000) == 0U, "[sound-sync-frames] not a number: its first frame");
+}
+
+// v8-arch-gyo2-unarmed-punch-review-fixes: one model for a shot's and a reload's sound -- the sync point is heard at the
+// event; a play that starts at another time starts where its clip is then.
+TEST_CASE("PvP event sounds: a play that starts after or before its event starts that far from its sync point") {
+    EventSound sound;
+    sound.syncSeconds = 0.33F;
+    const double sync = static_cast<double>(sound.syncSeconds);
+    CHECK_MESSAGE(ClipFrameAt(sound, -sync, 48000) == 0U, "[sound-clip-frame-at] its sync before the event: the clip's start");
+    CHECK_MESSAGE(ClipFrameAt(sound, -sync + 0.05, 48000) == 2400U, "[sound-clip-frame-at] 50 ms late: 50 ms into its clip");
+    CHECK_MESSAGE(ClipFrameAt(sound, 0.1, 48000) == 20640U, "[sound-clip-frame-at] 0.1 s after the event: 0.43 s into its clip");
+    CHECK_MESSAGE(ClipFrameAt(sound, -1.0, 48000) == 0U, "[sound-clip-frame-at] earlier than its start: its first frame");
+}
+
+// The play of an event's sound as it is sent: its start ahead within the lookahead is sent that much later from the
+// clip's start (no part cut off); a start already passed is sent now that far into its clip; one further ahead waits.
+TEST_CASE("PvP event sounds: a play is sent ahead to its start, or now into its clip once its start has passed") {
+    EventSound sound;
+    sound.syncSeconds = 0.25F;
+    constexpr double kStep = 0.015625;
+    CHECK_MESSAGE(!StartOf(sound, -0.5, kStep, 48000), "[sound-start-of] its start 0.25 s ahead: not yet");
+    const auto ahead = StartOf(sound, -0.26, kStep, 48000);
+    REQUIRE_MESSAGE(ahead, "[sound-start-of] its start 10 ms ahead, within the step");
+    CHECK_MESSAGE(ahead->delaySeconds == doctest::Approx(0.01), "[sound-start-of] sent that much later");
+    CHECK_MESSAGE(ahead->clipFrame == 0U, "[sound-start-of] from the clip's start");
+    CHECK_MESSAGE((StartOf(sound, -0.25, kStep, 48000) == SoundStart{0.0, 0}), "[sound-start-of] at its start: now, from the start");
+    CHECK_MESSAGE((StartOf(sound, -0.2, kStep, 48000) == SoundStart{0.0, 2400}), "[sound-start-of] 50 ms past its start: now, 50 ms in");
+    CHECK_MESSAGE((StartOf(sound, 0.0, kStep, 48000) == SoundStart{0.0, 12000}), "[sound-start-of] at the event: now, from its sync point");
 }
 
 TEST_CASE("PvP record watch: a larger tick sounds once; the first observation and an unchanged tick do not") {
@@ -461,7 +515,8 @@ TEST_CASE("PvP player sounds: put away when a change begins with a weapon in han
     CHECK(Has(watch.Observe(Holding(Ticks{300, false, 330})), SoundCue::WeaponDraw));
     // Holding nothing: nothing to put away, and what was seen stands.
     CHECK(watch.Observe(PlayerSoundState{}).none());
-    // A weapon picked up into the empty hand: in hand with ActiveItem's ticks as they were -- not a draw.
+    // In hand again with ActiveItem's ticks as they were -- not a draw. (A weapon picked up empty-handed came so until
+    // v8-arch-gyo2-unarmed-pickup-sync-seconds; now it is a change, heard as one.)
     CHECK_MESSAGE(watch.Observe(Holding(Ticks{300, false, 330})).none(), "[sound-pickup-not-draw]");
 }
 

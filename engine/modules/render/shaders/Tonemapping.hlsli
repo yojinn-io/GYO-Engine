@@ -7,6 +7,10 @@
 
 // Tonemapping::Method's values: one list for both sides (the path is from this directory, the include directory).
 #include "../include/engine/render/TonemappingMethods.h"
+#include "ColorGrading.hlsli"
+
+#define GYO_TONEMAP_PI 3.14159265358979f
+#define GYO_TONEMAP_FRAC_PI_3 1.04719755119660f
 
 // Rec. 709 luminance (tonemapping.wesl:236-238).
 float TonemappingLuminance(float3 c)
@@ -77,8 +81,8 @@ float3 TonemapKhronosPbrNeutral(float3 c)
     return lerp(colour, float3(newPeak, newPeak, newPeak), g);
 }
 
-// The method's curve on linear light, negative channels taken as 0 first (Bevy's tone_mapping with no colour
-// grading, tonemapping.wesl:373-428). Not clamped.
+// The method's curve on linear light, negative channels taken as 0 first (the curve part of Bevy's tone_mapping,
+// tonemapping.wesl:404-421; ToneMapping below grades around it). Linear and None: no curve. Not clamped.
 float3 Tonemap(uint method, float3 linearLight)
 {
     const float3 c = max(linearLight, 0.0f);
@@ -94,9 +98,128 @@ float3 Tonemap(uint method, float3 linearLight)
         return TonemapSomewhatBoringDisplayTransform(c);
     case GYO_TONEMAP_KHRONOS_PBR_NEUTRAL:
         return TonemapKhronosPbrNeutral(c);
+    case GYO_TONEMAP_LINEAR:
     case GYO_TONEMAP_NONE:
     default:
         return c;
     }
+}
+
+// bevy_render/src/maths.wesl:139-141.
+float3 Powsafe(float3 c, float power)
+{
+    return pow(abs(c), power) * sign(c);
+}
+
+// bevy_render/src/color_operations.wesl:409-432: hue in [0, 2pi), saturation and value in [0, 1]. A grey's hue is 0
+// (Bevy's divides 0 by 0 there).
+float3 RgbToHsv(float3 rgb)
+{
+    const float xMax = max(rgb.r, max(rgb.g, rgb.b));
+    const float xMin = min(rgb.r, min(rgb.g, rgb.b));
+    const float c = xMax - xMin;
+    float3 swizzle = float3(rgb.rg, 4.0f);
+    if (xMax == rgb.r)
+    {
+        swizzle = float3(rgb.gb, 0.0f);
+    }
+    else if (xMax == rgb.g)
+    {
+        swizzle = float3(rgb.br, 2.0f);
+    }
+    const float h = c > 0.0f ? GYO_TONEMAP_FRAC_PI_3 * frac(((swizzle.x - swizzle.y) / c + swizzle.z) / 6.0f) * 6.0f : 0.0f;
+    const float s = xMax > 0.0f ? c / xMax : 0.0f;
+    return float3(h, s, xMax);
+}
+
+// color_operations.wesl:397-401 (WGSL's % on floats is HLSL's fmod).
+float3 HsvToRgb(float3 hsv)
+{
+    const float3 k = fmod(float3(5.0f, 3.0f, 1.0f) + hsv.x / GYO_TONEMAP_FRAC_PI_3, 6.0f);
+    return hsv.z - hsv.z * hsv.y * max(float3(0.0f, 0.0f, 0.0f), min(k, min(4.0f - k, float3(1.0f, 1.0f, 1.0f))));
+}
+
+// tonemapping.wesl:155-158.
+float3 TonemappingSaturation(float3 colour, float amount)
+{
+    const float luma = TonemappingLuminance(colour);
+    return lerp(float3(luma, luma, luma), colour, amount);
+}
+
+// tonemapping.wesl:313-371: the shadows', midtones' and highlights' grading by the colour's level (the mean of its
+// channels), blended over a margin of 0.1 about the midtones' range; then the exposure.
+float3 SectionalColorGrading(float3 colour, GpuColorGrading grading)
+{
+    const float margin = 0.1f;
+    const float marginDiv = 0.5f / margin;
+    const float level = (colour.r + colour.g + colour.b) / 3.0f;
+    const float2 range = grading.midtonesRange.xy;
+    float3 levels = float3(0.0f, 0.0f, 0.0f);
+    if (level < range.x - margin)
+    {
+        levels.x = 1.0f;
+    }
+    else if (level < range.x + margin)
+    {
+        levels.y = (level - range.x) * marginDiv + 0.5f;
+        levels.z = 1.0f - levels.y;
+    }
+    else if (level < range.y - margin)
+    {
+        levels.y = 1.0f;
+    }
+    else if (level < range.y + margin)
+    {
+        levels.z = (level - range.y) * marginDiv + 0.5f;
+        levels.y = 1.0f - levels.z;
+    }
+    else
+    {
+        levels.z = 1.0f;
+    }
+    const float contrast = dot(levels, grading.contrast.xyz);
+    const float saturation = dot(levels, grading.saturation.xyz);
+    const float gamma = dot(levels, grading.gamma.xyz);
+    const float gain = dot(levels, grading.gain.xyz);
+    const float lift = dot(levels, grading.lift.xyz);
+    const float luma = TonemappingLuminance(colour);
+    colour = luma + saturation * (colour - luma);
+    colour = 0.5f + (colour - 0.5f) * contrast;
+    colour = Powsafe(colour * gain + lift, 1.0f / gamma);
+    colour = colour * exp2(grading.exposureHueSaturationParts.x);
+    return max(colour, 0.0f);
+}
+
+// The camera's tonemapping on linear light (Bevy's tone_mapping, tonemapping.wesl:373-428): negative channels taken as
+// 0; the hue rotated, the white balance, the sections (or only the exposure), each when it runs; the curve; the
+// saturation after it. None grades nothing (Bevy's None runs no tonemapping). Not clamped.
+float3 ToneMapping(uint method, float3 linearLight, GpuColorGrading grading)
+{
+    float3 c = max(linearLight, 0.0f);
+    if (method == GYO_TONEMAP_NONE)
+    {
+        return c;
+    }
+    const uint parts = (uint)grading.exposureHueSaturationParts.w;
+    if ((parts & 1u) != 0u)
+    {
+        float3 hsv = RgbToHsv(c);
+        hsv.x = fmod(hsv.x + grading.exposureHueSaturationParts.y, 2.0f * GYO_TONEMAP_PI);
+        c = HsvToRgb(hsv);
+    }
+    if ((parts & 2u) != 0u)
+    {
+        c = max(float3(dot(grading.balance[0].xyz, c), dot(grading.balance[1].xyz, c), dot(grading.balance[2].xyz, c)), 0.0f);
+    }
+    if ((parts & 4u) != 0u)
+    {
+        c = SectionalColorGrading(c, grading);
+    }
+    else
+    {
+        c = c * exp2(grading.exposureHueSaturationParts.x);
+    }
+    c = Tonemap(method, c);
+    return TonemappingSaturation(c, grading.exposureHueSaturationParts.z);
 }
 #endif

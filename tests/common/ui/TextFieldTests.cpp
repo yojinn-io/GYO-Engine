@@ -86,12 +86,7 @@ UiText& Text() {
     return text;
 }
 
-[[nodiscard]] std::string Replace(std::string text, std::string_view from, std::string_view to) {
-    const std::size_t at = text.find(from);
-    REQUIRE(at != std::string::npos);
-    text.replace(at, from.size(), to);
-    return text;
-}
+using GYO::Test::UiSupport::Replace;
 
 [[nodiscard]] UiRuntime Runtime() {
     auto parsed = UiDocumentCodec::Parse(kTextFieldDocument, "text-field-test");
@@ -214,8 +209,9 @@ TEST_CASE("ui_text_field: gyo.ui rejects a text field outside its contract") {
     CHECK_MESSAGE(rejected(Replace(document, "\"max_length\": 8", "\"max_length\": 8, \"text\": { \"literal\": \"x\" }")) ==
                       UiFailureCode::ValidationFailed,
                   "a text field shows its binding, not a text source");
-    CHECK(rejected(Replace(document, "\"focus_order\": [\"address_field\", \"go_button\"]",
-                           "\"focus_order\": [\"go_button\"]")) == UiFailureCode::ValidationFailed);
+    CHECK_MESSAGE(!rejected(Replace(document, "\"focus_order\": [\"address_field\", \"go_button\"]",
+                                    "\"focus_order\": [\"go_button\"]")).has_value(),
+                  "[ui-focus-order-partial] a field left out of the focus order is pressed with the pointer only");
 }
 
 TEST_CASE("ui_text_field: A text field edits a copy of its binding and submits it as a string action") {
@@ -360,6 +356,77 @@ TEST_CASE("ui_text_field: A text field shows its binding, or its placeholder whe
         shade = shade || q.color.alpha == doctest::Approx(0.35F);
     }
     CHECK_MESSAGE(shade, "[ui-selection-shade]");
+}
+
+// A field whose binding is not supplied is left out (UiFrame::skipped): the edit on it ends, a press on it does nothing,
+// the focus passes it, and the button beside it still works.
+TEST_CASE("ui_text_field: a field whose binding is gone is left out: no edit, no hit, no focus; the rest works") {
+    UiRuntime runtime = Runtime();
+    REQUIRE(runtime.Update(Activate(), Bindings("ab"), kViewport, Text()));
+    REQUIRE(runtime.InteractionState().editingElement == "address_field");
+    const UiBindingTable none;
+    auto updated = runtime.Update(UiInput{}, none, kViewport, Text());
+    REQUIRE_MESSAGE(updated, "[ui-skipped-edit-ends] an element's binding gone is no failure of the update");
+    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-skipped-edit-ends]");
+
+    auto frame = runtime.Compose(none, kViewport, Text());
+    REQUIRE(frame);
+    REQUIRE(frame.value().skipped.size() == 1);
+    CHECK(frame.value().skipped.front().id == "address_field");
+    CHECK(frame.value().skipped.front().failure.code == UiFailureCode::MissingBinding);
+    CHECK(FieldGlyphs(frame.value()).empty());
+    CHECK_FALSE(GYO::Test::UiSupport::All<UiGlyphDraw>(frame.value().drawList).empty());
+
+    UiInput press;
+    press.pointerAvailable = true;
+    press.pointerPrimaryPressed = true;
+    press.pointerPixels = {40.0F, 10.0F};
+    REQUIRE(runtime.Update(press, none, kViewport, Text()));
+    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-skipped-no-hit]");
+
+    UiInput next;
+    next.focusNextPressed = true;
+    REQUIRE(runtime.Update(next, none, kViewport, Text()));
+    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "go_button", "[ui-skipped-no-focus]");
+    REQUIRE(runtime.Update(next, none, kViewport, Text()));
+    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "go_button", "[ui-skipped-no-focus] it does not come round to the field");
+    auto pressed = runtime.Update(Activate(), none, kViewport, Text());
+    REQUIRE(pressed);
+    REQUIRE(pressed.value().size() == 1);
+    CHECK(pressed.value().front().action == "go");
+}
+
+
+// A field left out for what it reads besides its value (here its text colour's selection binding): the edit on it ends
+// too, so no text goes into a field that is not drawn.
+TEST_CASE("ui_text_field: an edit ends when its field is left out for another binding") {
+    std::string text = Replace(std::string(kTextFieldDocument), R"({ "id": "address", "type": "string", "preview": "" })",
+                               R"({ "id": "address", "type": "string", "preview": "" }, { "id": "lit", "type": "boolean", "preview": true })");
+    text = Replace(text, R"("text_color": { "color": "white" },
+          "action": "submit_address")",
+                   R"("text_color": { "select": { "binding": "lit", "cases": { "true": "white", "false": "gray" } } },
+          "action": "submit_address")");
+    auto parsed = UiDocumentCodec::Parse(text, "text-field-lit");
+    REQUIRE_MESSAGE(parsed, parsed.error().message);
+    UiRuntime runtime;
+    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(std::move(parsed).value())));
+    REQUIRE(runtime.ActivateCanvas("main"));
+    UiBindingTable both = Bindings("ab");
+    both.emplace("lit", UiBindingValue{true});
+    REQUIRE(runtime.Update(Activate(), both, kViewport, Text()));
+    REQUIRE(runtime.InteractionState().editingElement == "address_field");
+    REQUIRE(runtime.Update(UiInput{}, Bindings("ab"), kViewport, Text()));
+    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-skipped-edit-ends] left out for its colour");
+
+    // In the frame it is left out, what is typed and an activate do not reach it: nothing is submitted.
+    REQUIRE(runtime.Update(Activate(), both, kViewport, Text()));
+    REQUIRE(runtime.InteractionState().editingElement == "address_field");
+    UiInput typedAndActivated = Typed({Insert("c")});
+    typedAndActivated.activatePressed = true;
+    auto submitted = runtime.Update(typedAndActivated, Bindings("ab"), kViewport, Text());
+    REQUIRE(submitted);
+    CHECK_MESSAGE(submitted.value().empty(), "[ui-skipped-edit-no-submit]");
+    CHECK(runtime.InteractionState().editingElement.empty());
 }
 
 } // namespace GYO::Test::Ui

@@ -313,6 +313,62 @@ struct GpuDirectionalLight final {
     GpuCascade cascades[kMaxCascadesPerLight];
 };
 static_assert(sizeof(GpuDirectionalLight) == 64 + 80 * kMaxCascadesPerLight);
+// A camera's colour grading (ViewColorGrading; HLSL ColorGrading.hlsli's GpuColorGrading): the white balance's rows
+// (w 0), the sections' values (x shadows, y midtones, z highlights; w 0), then x the exposure, y the hue, z the
+// saturation after the curve, w the parts that run (kColorGrading*, as a float), and x, y the midtones' range.
+struct GpuColorGrading final {
+    float balance[3][4];
+    float saturation[4];
+    float contrast[4];
+    float gamma[4];
+    float gain[4];
+    float lift[4];
+    float exposureHueSaturationParts[4];
+    float midtonesRange[4];
+};
+static_assert(sizeof(GpuColorGrading) == 160);
+[[nodiscard]] inline GpuColorGrading ToGpu(const ViewColorGrading& grading) noexcept {
+    GpuColorGrading out{};
+    for (int i = 0; i < 3; ++i) {
+        out.balance[i][0] = grading.balance[i].x;
+        out.balance[i][1] = grading.balance[i].y;
+        out.balance[i][2] = grading.balance[i].z;
+    }
+    const auto lanes = [](float (&lane)[4], const Math::Vec3& v) {
+        lane[0] = v.x;
+        lane[1] = v.y;
+        lane[2] = v.z;
+    };
+    lanes(out.saturation, grading.saturation);
+    lanes(out.contrast, grading.contrast);
+    lanes(out.gamma, grading.gamma);
+    lanes(out.gain, grading.gain);
+    lanes(out.lift, grading.lift);
+    out.exposureHueSaturationParts[0] = grading.exposure;
+    out.exposureHueSaturationParts[1] = grading.hue;
+    out.exposureHueSaturationParts[2] = grading.postSaturation;
+    out.exposureHueSaturationParts[3] = static_cast<float>(grading.parts);
+    out.midtonesRange[0] = grading.midtonesRange.x;
+    out.midtonesRange[1] = grading.midtonesRange.y;
+    return out;
+}
+// A camera's fog (ViewFog; HLSL Fog.hlsli's GpuFog): its colour and the colour towards the directional lights (linear,
+// w the strength), the falloff's be (w the directional colour's exponent) and bi, and x its falloff (kFog*).
+struct GpuFog final {
+    float colour[4];
+    float directionalLightColour[4];
+    float beExponent[4];
+    float bi[4];
+    std::uint32_t falloff[4];
+};
+static_assert(sizeof(GpuFog) == 80);
+[[nodiscard]] inline GpuFog ToGpu(const ViewFog& fog) noexcept {
+    return GpuFog{{fog.colour.x, fog.colour.y, fog.colour.z, fog.colour.w},
+                  {fog.directionalLightColour.x, fog.directionalLightColour.y, fog.directionalLightColour.z, fog.directionalLightColour.w},
+                  {fog.be.x, fog.be.y, fog.be.z, fog.directionalLightExponent},
+                  {fog.bi.x, fog.bi.y, fog.bi.z, 0.0F},
+                  {fog.falloff, 0, 0, 0}};
+}
 struct GpuView final {
     // x, y, z the camera's position, w its exposure.
     float cameraPositionExposure[4];
@@ -323,8 +379,11 @@ struct GpuView final {
     // The camera's view-space depth of a world position p: dot(viewDepth, (p, 1)).
     float viewDepth[4];
     GpuDirectionalLight directional[kMaxDirectionalLights];
+    // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
+    GpuFog fog;
+    GpuColorGrading grading;
 };
-static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights);
+static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading));
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -378,6 +437,8 @@ static_assert(sizeof(GpuPointLight) == 64);
             g.cascades[c].texelSizeFarBound[1] = shadow.cascades[c].farBound;
         }
     }
+    out.fog = ToGpu(lighting.fog);
+    out.grading = ToGpu(lighting.grading);
     return out;
 }
 [[nodiscard]] inline GpuPointLight ToGpu(const ViewPointLight& light) noexcept {
@@ -391,7 +452,7 @@ static_assert(sizeof(GpuPointLight) == 64);
 // its fragment shaders, lit (encoded: tonemapped and encoded in the shader, linear: linear light for the tonemapping
 // pass) and unlit (StandardMaterial::unlit), its four textures in this order at sampler slots 0 to 3, its parameters
 // at fragment uniform slot 0. Lit, it samples the view's shadows (t4, GYO_VIEW_SHADOWS) and reads both lighting buffers (t5, t6);
-// unlit, none, and its base colour texture alone. None declares LinearColourUniform: its textures' formats say how they sample.
+// unlit, its base colour texture alone and the view's buffer (t1; the camera's fog, D declaration 1.3 point 3). None declares LinearColourUniform: its textures' formats say how they sample.
 inline constexpr std::string_view kStandardFragmentSource = "standard.frag.hlsl";
 inline constexpr std::string_view kStandardLinearFragmentSource = "standard_linear.frag.hlsl";
 inline constexpr std::string_view kStandardUnlitFragmentSource = "standard_unlit.frag.hlsl";
@@ -409,7 +470,7 @@ struct StandardMaterialParameters final {
     // x the perceptual roughness, y the metallic, z the reflectance; w 0.
     float surface[4];
     // x 1 with a normal map, y 1 to flip its green (DirectX's), z 1 when both faces are lit as the front (no
-    // culling: the back face's normal turned round); w 0.
+    // culling: the back face's normal turned round), w 1 when the camera's fog is mixed in (fogEnabled).
     float flags[4];
 };
 static_assert(sizeof(StandardMaterialParameters) == 64);
@@ -480,17 +541,75 @@ static_assert(sizeof(LinearColourUniform) == 16);
 
 // ---- The tonemapping pass (render-pipeline declaration section 16; Compose.hpp's TonemappingPass): a full-screen
 // fragment shader of the Engine's own. Its one input is a Hdr camera's picture, read at the pass's own pixel (the
-// picture is as large as the target); its parameters one float4, lane 0 the method's value (TonemappingMethods.h, the
-// one list both sides take), lanes 1 to 3 zero. It writes the curve's result, clamped and sRGB-encoded, and the
-// picture's alpha.
+// picture is as large as the target); its parameters a float4, lane 0 the method's value (TonemappingMethods.h, the
+// one list both sides take), lanes 1 to 3 zero, then the camera's colour grading (GpuColorGrading; D declaration 1.3
+// point 4). It writes the graded curve's result, clamped and sRGB-encoded, and the picture's alpha.
 inline constexpr std::string_view kTonemappingFragmentSource = "tonemapping.frag.hlsl";
 inline constexpr std::uint32_t kTonemappingInputs = 1;
 struct TonemappingParameters final {
     float lanes[4];
+    GpuColorGrading grading;
 };
-static_assert(sizeof(TonemappingParameters) == 16);
-[[nodiscard]] constexpr TonemappingParameters ToParameters(const std::uint8_t method) noexcept {
-    return TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}};
+static_assert(sizeof(TonemappingParameters) == 16 + sizeof(GpuColorGrading));
+[[nodiscard]] inline TonemappingParameters ToParameters(const std::uint8_t method, const ViewColorGrading& grading) noexcept {
+    return TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}, ToGpu(grading)};
 }
+
+// ---- The copy pass (render-pipeline D declaration 2.3 point 2; Compose.hpp's CopyPass): a full-screen fragment shader of
+// the Engine's own, the output pass of a camera whose picture is bytes and has no FXAA (Msaa alone; Bevy's upscaling
+// blit). Its one input is the camera's picture, read at the pass's own pixel (the picture is as large as the target), its
+// texel written as it is; no parameters.
+inline constexpr std::string_view kCopyFragmentSource = "copy.frag.hlsl";
+inline constexpr std::uint32_t kCopyInputs = 1;
+
+// ---- The FXAA pass (render-pipeline D declaration 2.3 point 4; Compose.hpp's FxaaPass): a full-screen fragment shader of
+// the Engine's own (NVIDIA's FXAA 3.11 as Bevy's fxaa.wesl has it). Its one input is a picture of bytes as large as the
+// target, read between its texels linearly; its parameters one float4: lane 0 the edge threshold, lane 1 the edge
+// threshold minimum (Bevy's EDGE_THRESHOLD_MAX and EDGE_THRESHOLD_MIN, bevy_anti_alias/src/fxaa/fxaa.wesl:15-44), lanes 2
+// and 3 zero. It writes the anti-aliased colour and the picture's alpha at the pixel.
+inline constexpr std::string_view kFxaaFragmentSource = "fxaa.frag.hlsl";
+inline constexpr std::uint32_t kFxaaInputs = 1;
+struct FxaaParameters final {
+    float lanes[4];
+};
+static_assert(sizeof(FxaaParameters) == 16);
+// Fxaa::Sensitivity's values (1 Low to 5 Extreme) to the thresholds of fxaa.wesl; 0 for a value outside them.
+[[nodiscard]] constexpr float FxaaEdgeThreshold(const std::uint8_t sensitivity) noexcept {
+    constexpr float kThresholds[] = {0.250F, 0.166F, 0.125F, 0.063F, 0.031F};
+    return sensitivity >= 1 && sensitivity <= 5 ? kThresholds[sensitivity - 1] : 0.0F;
+}
+[[nodiscard]] constexpr float FxaaEdgeThresholdMin(const std::uint8_t sensitivity) noexcept {
+    constexpr float kThresholds[] = {0.0833F, 0.0625F, 0.0312F, 0.0156F, 0.0078F};
+    return sensitivity >= 1 && sensitivity <= 5 ? kThresholds[sensitivity - 1] : 0.0F;
+}
+[[nodiscard]] constexpr FxaaParameters ToFxaaParameters(const std::uint8_t edgeThreshold, const std::uint8_t edgeThresholdMin) noexcept {
+    return FxaaParameters{{FxaaEdgeThreshold(edgeThreshold), FxaaEdgeThresholdMin(edgeThresholdMin), 0.0F, 0.0F}};
+}
+
+// ---- The bloom passes (render-pipeline D declaration 1.3 point 2; Bloom.hpp's BloomPasses): two full-screen fragment
+// shaders of the Engine's own, Bevy's bloom.wesl (bevy_post_process/src/bloom, at 6a911653f) with its shader defs as
+// parameters. Each has one input, read between its texels linearly and clamped at its edges (the backend's sampler, as
+// Bevy's bloom sampler): the downsample's the camera's picture (its first pass) or the level above; the upsample's the
+// level below. Both take BloomParameters. The downsample writes Bevy's 13-tap filter of its input and alpha 1; the
+// upsample writes Bevy's 3x3 tent of its input times the blend factor, and the alpha its parameters give.
+inline constexpr std::string_view kBloomDownsampleFragmentSource = "bloom_downsample.frag.hlsl";
+inline constexpr std::uint32_t kBloomDownsampleInputs = 1;
+inline constexpr std::string_view kBloomUpsampleFragmentSource = "bloom_upsample.frag.hlsl";
+inline constexpr std::uint32_t kBloomUpsampleInputs = 1;
+struct BloomParameters final {
+    // Bevy's threshold_precomputations (settings.rs:236-247): the threshold, the threshold less its knee, twice the knee,
+    // 0.25 / (knee + 0.00001); the knee the threshold times its softness clamped to 0..1.
+    float threshold[4];
+    // Where the downsample reads, as x, y, width, height in its input's uv: the first downsample the camera's viewport
+    // over its target (Bevy's viewport, settings.rs:251-254); else 0, 0, 1, 1.
+    float viewport[4];
+    // x, y: Bloom::scale (the taps' spacing in the input's texels); z: the upsample's blend factor; w: the alpha the
+    // upsample writes (the factor for EnergyConserving, 0 for Additive).
+    float scaleBlend[4];
+    // x: 1 for the first downsample (Bevy's FIRST_DOWNSAMPLE: Karis's average, the clamp); y: 1 when it takes the
+    // threshold (USE_THRESHOLD: a threshold above 0, downsampling_pipeline.rs:156); z, w: 0.
+    float flags[4];
+};
+static_assert(sizeof(BloomParameters) == 64);
 
 } // namespace GYO::Engine::Render::ShaderAbi

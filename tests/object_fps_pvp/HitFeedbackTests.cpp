@@ -41,16 +41,16 @@ constexpr Vec3 EastAttacker{9, 0, 5};
 
 TEST_CASE("Hit feedback settings come from the product file and reject invalid values") {
     const auto settings = ProductSettings();
-    CHECK(settings.flash.peakAlpha == doctest::Approx(0.35));
-    CHECK(settings.flash.seconds == doctest::Approx(0.3));
-    CHECK(settings.hpHighlight.seconds == doctest::Approx(0.6));
-    CHECK(settings.direction.seconds == doctest::Approx(1.0));
-    CHECK(settings.direction.dots == 7);
-    CHECK(settings.shake.pitchRadians == doctest::Approx(std::numbers::pi / 180));
-    CHECK(settings.shake.seconds == doctest::Approx(0.25));
-    CHECK(settings.hitMarker.seconds == doctest::Approx(0.25));
-    CHECK(settings.hitMarker.gapPixels == doctest::Approx(6));
-    CHECK(settings.hitMarker.color != settings.hitMarker.headColor);
+    CHECK(settings.flash->peakAlpha == doctest::Approx(0.35));
+    CHECK(settings.flash->seconds == doctest::Approx(0.3));
+    CHECK(settings.hpHighlight->seconds == doctest::Approx(0.6));
+    CHECK(settings.direction->seconds == doctest::Approx(1.0));
+    CHECK(settings.direction->dots == 7);
+    CHECK(settings.shake->pitchRadians == doctest::Approx(std::numbers::pi / 180));
+    CHECK(settings.shake->seconds == doctest::Approx(0.25));
+    CHECK(settings.hitMarker->seconds == doctest::Approx(0.25));
+    CHECK(settings.hitMarker->gapPixels == doctest::Approx(6));
+    CHECK(settings.hitMarker->color != settings.hitMarker->headColor);
     const auto text = ProductSettingsText();
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
              {"\"version\": 3", "\"version\": 2"}, {"\"peak_alpha\": 0.35", "\"peak_alpha\": 0"},
@@ -77,8 +77,8 @@ TEST_CASE("Hit feedback starts once per new hit and never replays old or late sn
     CHECK(feedback.Sample(10.0, 0, settings).flashAlpha == 0);
     // A new hit starts the effect at its observation time.
     feedback.Observe(Own(3), LifeState::Alive, Self, EastAttacker, 11.0);
-    CHECK(feedback.Sample(11.0, 0, settings).flashAlpha == doctest::Approx(settings.flash.peakAlpha));
-    CHECK(feedback.Sample(11.15, 0, settings).flashAlpha == doctest::Approx(settings.flash.peakAlpha / 2));
+    CHECK(feedback.Sample(11.0, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha));
+    CHECK(feedback.Sample(11.15, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha / 2));
     CHECK(feedback.Sample(11.31, 0, settings).flashAlpha == 0);
     // A duplicate or late snapshot with the same or an older count does not restart it.
     feedback.Observe(Own(3), LifeState::Alive, Self, EastAttacker, 11.2);
@@ -86,7 +86,7 @@ TEST_CASE("Hit feedback starts once per new hit and never replays old or late sn
     CHECK(feedback.Sample(11.31, 0, settings).flashAlpha == 0);
     // Several hits at once start one effect.
     feedback.Observe(Own(6), LifeState::Alive, Self, EastAttacker, 12.0);
-    CHECK(feedback.Sample(12.0, 0, settings).flashAlpha == doctest::Approx(settings.flash.peakAlpha));
+    CHECK(feedback.Sample(12.0, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha));
     CHECK(feedback.Sample(12.5, 0, settings).hpHighlighted);
     CHECK_FALSE(feedback.Sample(12.61, 0, settings).hpHighlighted);
 }
@@ -222,7 +222,7 @@ TEST_CASE("Hit feedback settings reject a missing number") {
 }
 
 TEST_CASE("Hit marker: a newer own shot that hit a player shows it, the head in its colour; the first record seen never") {
-    const HitFeedbackSettings settings = ProductSettings();
+    const HitFeedbackSettings::HitMarker settings = *ProductSettings().hitMarker;
     HitMarker marker;
     // The first record seen (before this Client looked), a hit: not shown.
     marker.Observe(10, true, false, 1.0);
@@ -234,8 +234,8 @@ TEST_CASE("Hit marker: a newer own shot that hit a player shows it, the head in 
     marker.Observe(14, true, false, 3.0);
     CHECK(marker.Sample(3.0, settings).alpha == doctest::Approx(1.0F));
     CHECK_FALSE(marker.Sample(3.0, settings).head);
-    CHECK(marker.Sample(3.0 + settings.hitMarker.seconds / 2, settings).alpha == doctest::Approx(0.5F));
-    CHECK(marker.Sample(3.0 + settings.hitMarker.seconds, settings).alpha == 0.0F);
+    CHECK(marker.Sample(3.0 + settings.seconds / 2, settings).alpha == doctest::Approx(0.5F));
+    CHECK(marker.Sample(3.0 + settings.seconds, settings).alpha == 0.0F);
     // The same record again (a later state of it) does not start it again.
     marker.Observe(14, true, false, 4.0);
     CHECK(marker.Sample(4.0, settings).alpha == 0.0F);
@@ -250,9 +250,9 @@ TEST_CASE("Hit marker: a newer own shot that hit a player shows it, the head in 
 }
 
 TEST_CASE("Hit marker: a kill confirmed while its shot's marker shows turns it into the kill's, for the kill's seconds") {
-    const HitFeedbackSettings settings = ProductSettings();
-    const double marker = settings.hitMarker.seconds;
-    const double kill = settings.hitMarker.kill.seconds;
+    const HitFeedbackSettings::HitMarker settings = *ProductSettings().hitMarker;
+    const double marker = settings.seconds;
+    const double kill = settings.kill->seconds;
     HitMarker m;
     m.Observe(10, false, false, 0.0);  // the first record seen
     CHECK_MESSAGE(m.Observe(14, true, false, 1.0), "[pvp-kill-marker-marked] a newer hit is the marked shot");
@@ -292,9 +292,9 @@ TEST_CASE("Hit marker: a kill confirmed while its shot's marker shows turns it i
 
 TEST_CASE("Hit feedback settings: the kill's colour and seconds") {
     const HitFeedbackSettings settings = ProductSettings();
-    CHECK(settings.hitMarker.kill.seconds == doctest::Approx(0.6));
-    CHECK(settings.hitMarker.kill.color != settings.hitMarker.color);
-    CHECK(settings.hitMarker.kill.color != settings.hitMarker.headColor);
+    CHECK(settings.hitMarker->kill->seconds == doctest::Approx(0.6));
+    CHECK(settings.hitMarker->kill->color != settings.hitMarker->color);
+    CHECK(settings.hitMarker->kill->color != settings.hitMarker->headColor);
     const auto text = ProductSettingsText();
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
              {"\"kill\"", "\"killed\""},
@@ -310,4 +310,58 @@ TEST_CASE("Hit feedback settings: the kill's colour and seconds") {
         CHECK_MESSAGE(!ParseHitFeedbackSettings(changed, error), "[pvp-kill-settings]");
         CHECK_FALSE(error.empty());
     }
+}
+
+// A section the file does not have is an effect that does not show, told once (required-assets-fix declaration 4.1
+// G6); a section it has is read whole, and a member it does not know is still an error.
+TEST_CASE("Hit feedback settings: a section left out does not show and is told; a section kept is read whole") {
+    const auto text = ProductSettingsText();
+    std::string error;
+    const auto shipped = ParseHitFeedbackSettings(text, error);
+    REQUIRE_MESSAGE(shipped, error);
+    CHECK_MESSAGE(LeftOut(*shipped).empty(), "[pvp-hit-feedback-omitted] the shipped file has every section");
+
+    auto changed = text;
+    const auto flashAt = changed.find("  \"flash\"");
+    REQUIRE(flashAt != std::string::npos);
+    changed.erase(flashAt, changed.find('\n', flashAt) + 1 - flashAt);
+    const std::string kill = ",\n                  \"kill\": { \"color\": [1.0, 0.15, 0.1], \"seconds\": 0.6 }";
+    const auto killAt = changed.find(kill);
+    REQUIRE(killAt != std::string::npos);
+    changed.erase(killAt, kill.size());
+    const auto settings = ParseHitFeedbackSettings(changed, error);
+    REQUIRE_MESSAGE(settings, error);
+    CHECK_FALSE_MESSAGE(settings->flash, "[pvp-hit-feedback-section-optional]");
+    REQUIRE(settings->hitMarker);
+    CHECK_FALSE_MESSAGE(settings->hitMarker->kill, "[pvp-hit-feedback-section-optional]");
+    CHECK(settings->hpHighlight);
+    const std::vector<std::string> leftOut = LeftOut(*settings);
+    REQUIRE_MESSAGE(leftOut.size() == 2, "[pvp-hit-feedback-omitted] each section left out is told once");
+    CHECK(leftOut[0].find("the flash section") != std::string::npos);
+    CHECK(leftOut[1].find("the hit_marker.kill section") != std::string::npos);
+
+    // No flash: a hit shows none, the rest still plays.
+    LocalHitFeedback feedback;
+    feedback.Observe(Own(0), LifeState::Alive, Self, std::nullopt, 10.0);
+    feedback.Observe(Own(1), LifeState::Alive, Self, EastAttacker, 11.0);
+    const HitFeedbackSample sample = feedback.Sample(11.1, 0, *settings);
+    CHECK_MESSAGE(sample.flashAlpha == 0.0F, "[pvp-hit-feedback-section-optional] no flash section: no flash");
+    CHECK(sample.hpHighlighted);
+    // No kill section: a kill leaves the marker as it is.
+    HitMarker marker;
+    marker.Observe(1, false, false, 1.0);
+    REQUIRE(marker.Observe(2, true, false, 2.0));
+    marker.ConfirmKill(2, 2.1, *settings->hitMarker);
+    CHECK_FALSE_MESSAGE(marker.Sample(2.1, *settings->hitMarker).kill, "[pvp-hit-feedback-section-optional] no kill section: no kill marker");
+    CHECK(marker.Sample(2.1, *settings->hitMarker).alpha > 0.0F);
+
+    // A member it does not know is an error, as a section it has but half.
+    auto unknown = text;
+    unknown.replace(unknown.find("\"peak_alpha\""), std::string("\"peak_alpha\"").size(), "\"peak\"");
+    CHECK_FALSE(ParseHitFeedbackSettings(unknown, error));
+    CHECK(error.find("peak_alpha") != std::string::npos);
+    auto extra = text;
+    extra.insert(extra.find("\"flash\""), "\"glow\": {}, ");
+    CHECK_FALSE_MESSAGE(ParseHitFeedbackSettings(extra, error), "[pvp-hit-feedback-unknown-member]");
+    CHECK(error.find("glow") != std::string::npos);
 }

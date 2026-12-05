@@ -284,6 +284,15 @@ Engine 機制
 | **Engine：視窗模式的請求（窗口／全屏）**（`v8-arch-gyo2-settings-resolution-fullscreen`）：`window` 加請求、`sdl_window` 套用；全屏＝無邊框全屏（`v8-arch-gyo2-window-mode-vsync-start`）；VSync 要（`sdl_gpu` 的 present mode，補回 master 的）；不做螢幕／解析度查詢（使用者選固定尺寸） | 使用者 2026-11-25 | **已開卡**（#344）；**實機**：Mac 使用者已看過（2026-11-25「#344我已經在Mac上看過但是，windows還沒有」），Windows 未看 |
 | **AGENTS §1-5 的字面改清楚**（意思不變）：使用者同意的方向是「OS 的服務只放在 OS 層；圖形或音訊這類 Platform API，放在接它的 adapter 裡」。條文的具體寫法還沒給使用者看；動 §1 要先把文字拿給使用者看（AGENTS §2.6）。 | side chat 2026-12-05（`v8-arch-gyo2-client-flicker-fix-in-adapter`） | 風紀委員（規則守門人）下次整理規則時；文字先給使用者看 |
 | **Client：UI 框關掉後游標自動交回**（`v8-arch-gyo2-cursor-return-after-ui`）：遊戲記住「想鎖」，每幀推導實際狀態——有 UI 框時游標歸框，沒有框而且想鎖時就鎖回去。背包、暫停、商人共用這個寫法，「続ける」的特別處理拿掉。遊戲層的規則，不動 Engine。未確認：macOS 有焦點但沒點擊時能否直接重鎖。 | side chat 2026-12-05（使用者選 A） | 下一個碰 Client 游標的批次（背包 I4-data 或另開） |
+| **效能 HUD：曲線的層級**（PO-3）：#445 的曲線是 camera `Overlay` phase 的 pass，永遠在最上面；作者把 UI 根放在 `kOverlayOrder` 之上時字會被蓋、曲線不會。Bevy 的曲線是 UI node，`FPS_OVERLAY_ZINDEX = i32::MAX - 32` 讓作者疊得過整個 overlay（`bevy_dev_tools/src/fps_overlay.rs:34-37`） | 主會話 2026-12-05（`v8-arch-gyo2-performance-overlay-approve-final`） | 有作者需要疊過 HUD 時 |
+| **效能 HUD 與 `boot_logo` 的共用抽取**：`SystemOptions` 掛 schedule 的建構、`Pass2D` 加 quad 兩處重複；抽成共用函式會動到 `Orchestration` 與 `render` 的介面 | #445 純粹 Code Review 第 6 條（HUD 卡轉交） | 下一個碰 `Orchestration`／`render` 介面的批 |
+| **`render_mutations.json` 有 5 個 find 對不上 gyo2 的程式**：`gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`（這 5 個突變等於沒在檢查）；不是 #419 的 merge 造成的 | 渲染 F 卡 2026-12-05（#419 merge gyo2 時發現） | 下一個碰 render 的批 |
+| **`tests/common/authority_scan/mutations.json` 引用的檔案路徑已不存在**（這組突變等於沒在檢查）；gyo2 既有，不是 #420 的 merge 造成的 | 渲染 D 卡 2026-12-05（#420 merge gyo2 時發現） | 下一個碰 authority 的批 |
+| **效果材質與網格材質的解析收成一份**：`EffectMaterial3d` 與其解析規則等於複製了 `MeshMaterial3d`／`MaterialOf`，`Effects.hpp` 因此多依賴 `Drawables.hpp`；收成共用型別＋單一解析函式要動 render 的 `MaterialOf`。順帶：effect_render 從 E1 起沒有測試走材質檔（`file`）那條路；同實體發射器＋拖尾時被拒材質記兩次 | #446 純粹 Code Review 第 2、3 點（2026-12-05，`-render-e2-review-1`） | 下一個碰 render 材質的批 |
+| **`PlaySounds` 抽成純函式**：把「這一幀送哪些 play」抽成回傳清單的純函式，Client 測試就不必依賴 `SoundHandle` 的編碼去掃播放頭；約 150 行的重構 | #437 純粹 Code Review（2026-12-05，`-unarmed-punch-review-a`） | 下一個碰 Client 聲音的批 |
+| **`games/object_fps_pvp/docs/mutations.json` 有 2 個 find 對不上 gyo2 的程式**：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`（#445 改了程式沒更新 find，`origin/gyo2` 上 0 處命中；這 2 個突變等於沒在檢查，完整重跑時會報錯） | I4 卡 2026-12-05（#432 merge gyo2 時發現） | 下一個碰 object_fps_pvp 大廳／設定的批 |
+| **遠端開槍聲晚到時要不要跳過已過去的部分**（#447 純粹 Code Review should 5）：換彈聲已改成「起播時刻已過就跳過、在下一 step 內就預排從頭播」；遠端開槍聲仍是看到就從對齊點起播。改它是新的行為決定（開槍聲短、開頭的瞬態是主要資訊，跳過可能整聲消失） | 空手揮拳卡 2026-12-05（#447） | 和 `PlaySounds` 抽純函式同一批，交使用者決定 |
+| **「是不是武器」兩處用不同規則**：撿槍用 `BaseWeaponRules`、選槍用 `FinalWeaponRules`（#447 審查 should 1b）；gyo2 既有，目前等價，加武器修正值後會分歧 | 空手揮拳卡 2026-12-05（#447） | 第一個加武器修正值的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 

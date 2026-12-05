@@ -163,8 +163,8 @@ private:
 };
 
 // A weapon's set: its table's roles (none: every role the character's). Throws for a role it does not know or may not
-// give, no shoot clip in it or the character's, or a magazine without a reload clip.
-ClipSet WeaponSet(ClipPool& pool, const ClipSet& character, const sim::WeaponDefinition& weapon) {
+// give. A shot or a reload neither it nor the character's set has a clip for plays the idle's motion (Pose).
+ClipSet WeaponSet(ClipPool& pool, const sim::WeaponDefinition& weapon) {
     const std::string where = "weapons/" + weapon.path + ": ";
     ClipSet set;
     if (weapon.thirdPerson) {
@@ -180,11 +180,6 @@ ClipSet WeaponSet(ClipPool& pool, const ClipSet& character, const sim::WeaponDef
                 throw std::runtime_error(where + "third_person: the role '" + role.role + "': " + e.what());
             }
         }
-    }
-    const auto plays = [&](const Clip role) { return !set.roles[At(role)].empty() || !character.roles[At(role)].empty(); };
-    if (!plays(Clip::Shoot)) throw std::runtime_error(where + "no shoot clip in its third_person or the character's set");
-    if (weapon.rules.magazine && !plays(Clip::Reload)) {
-        throw std::runtime_error(where + "it has a magazine, but no reload clip in its third_person or the character's set");
     }
     return set;
 }
@@ -335,7 +330,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         rig.sets.push_back(std::move(own));
         rig.rules.setShotSeconds.push_back(rig.rules.shotSeconds);
         for (const sim::WeaponDefinition& weapon : weapons) {
-            rig.sets.push_back(WeaponSet(pool, rig.sets.front(), weapon));
+            rig.sets.push_back(WeaponSet(pool, weapon));
             rig.rules.setShotSeconds.push_back(weapon.thirdPerson && weapon.thirdPerson->shotSeconds ? *weapon.thirdPerson->shotSeconds
                                                                                                      : rig.rules.shotSeconds);
         }
