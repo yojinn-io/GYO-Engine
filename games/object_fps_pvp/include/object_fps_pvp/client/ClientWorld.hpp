@@ -65,6 +65,8 @@
 //                                   when the pause's box is not shown and the game takes the pointer
 //                    Resume         pvp.resume: Playing again; the game takes the pointer once the pause's box is gone
 //                                   (as a click does)
+//                    SwitchPerformanceOverlay pvp.performance_overlay on the pause: the settings in force show or
+//                                   hide the engine's performance overlay at once, and are saved
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
@@ -103,6 +105,8 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
+#include "object_fps_pvp/client/Settings.hpp"
+
 #include "engine/image/ImageData.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/model/Animation.hpp"
@@ -111,6 +115,7 @@
 #include "engine/net/Handshake.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 
 #include <functional>
 #include <map>
@@ -299,6 +304,12 @@ struct ClientOptions final {
 // none: the menu), the game's loaders join the asset store (the map's, world::ConfigureGame; fbx, png, fonts, sounds,
 // gyo.ui documents), and a submitter of sdl_audio's mixer when there is one (none: the Client is silent).
 void ConfigureClient(O::ProductSetup& setup);
+
+// The font asset of the game's UI (asset_catalog.json).
+inline constexpr std::string_view kUiFont = "object_fps_pvp.font.ui";
+// The engine's performance overlay (world_performance_overlay, in the Frame World; its graph: performance_overlay_render, in
+// the Render World): the product option a Client program gives, shown as the player's settings say, in the UI's font.
+[[nodiscard]] GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings);
 
 // The Frame World's own entities (the stand-in bodies): outside the Match's and the Sim World's ranges, whose
 // players it copies by their ids.

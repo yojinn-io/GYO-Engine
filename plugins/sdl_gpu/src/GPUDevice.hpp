@@ -155,6 +155,9 @@ public:
     [[nodiscard]] std::optional<std::string_view> ViewFallbackRefused(std::uint32_t slot) const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
+    // The device's name as its driver says it (SDL_PROP_GPU_DEVICE_NAME_STRING: no fixed form, to print); empty when the
+    // driver does not say it.
+    [[nodiscard]] const std::string& DeviceName() const noexcept;
     // What KeepComposited did to the window when it was claimed (NotApplicable without a window).
     [[nodiscard]] WindowCompositing Compositing() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time

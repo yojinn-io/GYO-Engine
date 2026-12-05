@@ -33,6 +33,10 @@
       "payload": "none"
     },
     {
+      "id": "pvp.pause_performance_overlay",
+      "payload": "none"
+    },
+    {
       "id": "pvp.evacuate",
       "payload": "none"
     },
@@ -97,6 +101,11 @@
       "id": "resume_label",
       "type": "string",
       "preview": "続ける"
+    },
+    {
+      "id": "performance_overlay",
+      "type": "string",
+      "preview": "パフォーマンス表示: オフ"
     },
     {
       "id": "evacuate_label",
@@ -317,7 +326,8 @@
       "default_focus": "evacuate",
       "focus_order": [
         "evacuate",
-        "resume"
+        "resume",
+        "performance_overlay"
       ],
       "children": [
         {
@@ -338,11 +348,11 @@
             ],
             "position": [
               440,
-              220
+              190
             ],
             "size_delta": [
               400,
-              280
+              340
             ]
           },
           "color": {
@@ -367,7 +377,7 @@
             ],
             "position": [
               460,
-              244
+              210
             ],
             "size_delta": [
               360,
@@ -401,11 +411,11 @@
               0
             ],
             "position": [
-              510,
-              320
+              480,
+              280
             ],
             "size_delta": [
-              260,
+              320,
               56
             ]
           },
@@ -419,6 +429,47 @@
           "horizontal_align": "center",
           "vertical_align": "center",
           "action": "pvp.resume",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
+        },
+        {
+          "type": "button",
+          "id": "performance_overlay",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              480,
+              352
+            ],
+            "size_delta": [
+              320,
+              56
+            ]
+          },
+          "text": {
+            "binding": "performance_overlay"
+          },
+          "point_size": 22,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.pause_performance_overlay",
           "background": {
             "normal": "button",
             "focused": "focused",
@@ -442,11 +493,11 @@
               0
             ],
             "position": [
-              510,
-              400
+              480,
+              424
             ],
             "size_delta": [
-              260,
+              320,
               56
             ]
           },

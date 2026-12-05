@@ -359,6 +359,7 @@ struct GPUDevice::State {
     SDL_Window* window = nullptr;
     bool videoStarted = false;
     std::string driver;
+    std::string deviceName;
     // What KeepComposited did to the window's Metal layer when the window was claimed.
     WindowCompositing compositing = WindowCompositing::NotApplicable;
     // SDL claims the window with VSYNC (SDL_ClaimWindowForGPUDevice).
@@ -2117,6 +2118,10 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     state->device = SDL_CreateGPUDevice(formats, debug, nullptr);
     if (state->device == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::DeviceFailed, SDLError("SDL_CreateGPUDevice")));
     state->driver = SDL_GetGPUDeviceDriver(state->device);
+    // SDL_gpu.h:2448: every property is optional; a driver that does not say the name leaves it empty.
+    if (const char* name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(state->device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr)) {
+        state->deviceName = name;
+    }
     if (window != nullptr) {
         auto* sdlWindow = reinterpret_cast<SDL_Window*>(window);
         if (!SDL_ClaimWindowForGPUDevice(state->device, sdlWindow)) {
@@ -2374,6 +2379,7 @@ std::size_t GPUDevice::TextureCount() const noexcept {
 std::size_t GPUDevice::MeshCount() const noexcept { return state_->meshes.size(); }
 
 const std::string& GPUDevice::DriverName() const noexcept { return state_->driver; }
+const std::string& GPUDevice::DeviceName() const noexcept { return state_->deviceName; }
 WindowCompositing GPUDevice::Compositing() const noexcept { return state_->compositing; }
 
 std::optional<std::string_view> GPUDevice::ViewFallbackRefused(const std::uint32_t slot) const noexcept {

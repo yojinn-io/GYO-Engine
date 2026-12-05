@@ -36,6 +36,8 @@ std::string EncodeSettings(const ClientSettings& settings) {
         writer.Key("name");
         writer.String(*settings.name);
     }
+    writer.Key("performanceOverlay");
+    writer.Bool(settings.performanceOverlay);
     writer.EndObject();
     (void)writer.Finish();
     return out;
@@ -64,6 +66,12 @@ std::optional<ClientSettings> DecodeSettings(const std::string& text, std::strin
         if (!vsync) throw std::runtime_error("vsync is not true or false");
         settings.vsync = *vsync;
         if (data::HasMember(root, "name")) settings.name = data::String(data::Member(root, "name"), "name");
+        // Absent in a file an earlier Client wrote: not shown.
+        if (data::HasMember(root, "performanceOverlay")) {
+            const auto overlay = data::Member(root, "performanceOverlay").AsBool();
+            if (!overlay) throw std::runtime_error("performanceOverlay is not true or false");
+            settings.performanceOverlay = *overlay;
+        }
         return settings;
     } catch (const std::runtime_error& failure) {
         error = failure.what();
