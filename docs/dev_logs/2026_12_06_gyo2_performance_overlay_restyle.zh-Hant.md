@@ -36,6 +36,7 @@ Owner：「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的�
 - 審查後重跑：`gyo_performance_overlay_tests` 13 個案例、`gyo_os_tests`（`*process*`）9 個、Client（`*overlay*,*settings*`）9 個，全過。
 - L1 第 1 次（run 47539619694，`c41aaf269`）：macos-arm64 通過；windows-x64 在 configure 失敗（`tests/common/os/CMakeLists.txt` 的連結期待：`gyo_os` 多了 `psapi`）；linux-x64 測試全過，但編譯警告比對多 1 個（`PerformanceOverlayTests.cpp:149` 的 `-Wmissing-field-initializers`，`document` 沒寫）。
   - 處置：拿掉 `psapi` 的連結，不改期待。Windows 7 起 `psapi.h` 把 `GetProcessMemoryInfo` 換成 kernel32 的 `K32GetProcessMemoryInfo`（`PSAPI_VERSION` 2），不需要多連一個系統函式庫；測試的指定初始化補上 `.document = {}`。
+- L1 第 2 次（run 47544763919，`da2bdd56f`）：linux-x64、macos-arm64、windows-x64 全部通過，CI gate 通過。
 
 ## 截圖
 
