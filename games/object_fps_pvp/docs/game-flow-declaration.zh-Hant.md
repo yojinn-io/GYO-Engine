@@ -279,7 +279,7 @@ struct SDLWindowBetweenFrames final {
 - 修訂 16（安全屋第一期 S4 `v8-product-stash-ui`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 4 節）：
   - 3.7：遊戲畫面的頁面加 `GamePage::Stash`（倉庫頁）。看著倉庫箱按 E → `Stash`；「戻る」與 Esc → `Playing`（遊戲重新拿指標，同「続ける」）。不停單人的 `Solo` World、不經 Match；每次「預ける」「取り出す」讀、改、寫 Client 存檔的「身上」與「倉庫」一次（沒有搬動就不寫）；收「身上」的一段不搬。
 - 修訂 17（`v8-product-pointer-on-enter`，使用者 2026-12-06 的決定，HANDOFF `v8-arch-gyo2-pointer-on-enter`）：
-  - 3.3／3.7：進場時（loading 的框消失）遊戲自動拿指標，不再等第一下點擊；修訂 6 的「第一下點擊拿指標」作廢。做法：進 `GamePage::Playing`（Enter schedule 的 `EnterPlaying`）就是「遊戲要拿指標」，`ReadControls` 在沒有框的第一幀交給 `Controls` 的 `take`——和「続ける」、商人與倉庫頁回遊戲同一條路（`BackToGame` 拿掉，各處只請求 `Playing`）。符合 `v8-arch-gyo2-cursor-frame-rule` 的「框消失，指標就回到遊戲」。
-  - 拿指標不是射擊（進場時按著左鍵也一樣），也不觸發暫停（暫停判「這一幀要暫停」：指標被交還、Esc、失去焦點，修訂 6）。
+  - 3.3／3.7：進場時（loading 的框消失）遊戲自動拿指標，不再等第一下點擊；修訂 6 的「第一下點擊拿指標」作廢。做法：進 `GamePage::Playing`（Enter schedule 的 `EnterPlaying`）就是「遊戲要拿指標」（`present::Controls::RequestPointer`），`Controls` 在第一個有焦點、沒有框的幀拿——和「続ける」、商人與倉庫頁回遊戲同一條路（`BackToGame` 拿掉，各處只請求 `Playing`）。符合 `v8-arch-gyo2-cursor-frame-rule` 的「框消失，指標就回到遊戲」。
+  - 拿指標不是射擊（進場時按著左鍵也一樣），也不觸發暫停（暫停判「這一幀要暫停」：指標被交還、Esc、失去焦點，修訂 6）。進場那一幀就要暫停（Esc、失去焦點）時，暫停取消還沒拿的請求（`CancelPointerRequest`），否則指標會在暫停的框出來前被拿走、暫停與遊戲來回切換（審查時發現）。Esc 也取消請求。
   - 視窗沒有焦點時（同一台機器的第二個 Client）不拿，等視窗拿到焦點的那一幀才拿：讓視窗到前面的那一下點擊，SDL 預設不交給程式（Windows 讀源碼確認，macOS 是推論），所以不必再點第二下，也不會變成射擊。
   - HUD 的「クリックで操作開始（Tab／Esc で解除）」拿掉。Tab、Esc、失去焦點，以及沒有框時點擊畫面拿指標（暫停的框沒顯示時的退路，`PlayOnCapture`）照舊（Tab 之後由 I4-ui 改成開關背包，`v8-arch-gyo2-i4-ui-tab-cursor-drag`）。
