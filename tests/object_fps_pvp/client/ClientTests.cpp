@@ -6920,11 +6920,11 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
 
 namespace {
 
-// The offers listed with the picked one marked (the shop's binding).
-std::vector<std::string> OfferLines(Setup& setup) {
+// The rows of a page's list binding as shown, the picked one marked.
+std::vector<std::string> ListLines(Setup& setup, const std::string& name) {
     std::vector<std::string> lines;
     const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-    const auto* offers = bindings != nullptr ? bindings->Find("offers") : nullptr;
+    const auto* offers = bindings != nullptr ? bindings->Find(name) : nullptr;
     const auto* list = offers != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(offers) : nullptr;
     if (list == nullptr) return lines;
     for (const auto& item : list->items) {
@@ -6934,6 +6934,9 @@ std::vector<std::string> OfferLines(Setup& setup) {
     }
     return lines;
 }
+
+// The offers listed with the picked one marked (the shop's binding).
+std::vector<std::string> OfferLines(Setup& setup) { return ListLines(setup, "offers"); }
 
 // The single player at the merchant, its shop open (a save that carries nothing, a stash and a record).
 struct MerchantShopStage {
@@ -7082,3 +7085,226 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     CHECK_MESSAGE(Canvas(*setup).empty(), "[mc-shop-multi] Esc: the game " << Canvas(*setup));
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[mc-shop-multi] the game goes on");
 }
+
+// The stash page (safehouse phase 1 declaration section 4): looking at the stash chest the prompt says E opens it; E
+// opens the page, its lists the save's carried list and stash; 預ける and 取り出す move the picked item, each move written;
+// 戻る and Esc go back to the game. The stash chest stands at x 13.4 to 14.6, z 10.1 to 10.9, 0.8 high: a single player at
+// x 12.6 looking along +X, the view turned down, looks at it.
+namespace {
+
+const GYO::Engine::Math::Vec3 kSoloAtStash{12.6F, 0.0F, 10.5F};
+const std::string kStashPrompt = "[E] 倉庫を開く";
+
+// The view turned down (by the mouse) until the stash chest is in focus.
+void LookAtStash(Setup& setup) {
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, 0.7F / 0.0025F}, {}});
+    const auto focus = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->target; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return focus() == PW::SceneEntity(401); }), "the stash chest in focus: " << (focus() ? *focus() : 0));
+}
+
+// A save carrying the Nailer and a box, stashing a box, with a record (a move changes neither the record nor the entry).
+PC::PlayerSave StashStart() {
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 40}};
+    save.stash = {{"nail_ammo", 0, 30}};
+    save.record = {3, 2};
+    return save;
+}
+
+// The single player at the stash chest on the safehouse, the save as given, the page open.
+struct StashPageStage {
+    TempDirectory directory;
+    std::string path;
+    std::unique_ptr<Setup> setup;
+    explicit StashPageStage(const PC::PlayerSave& save, std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
+        path = PC::SavePath(directory.Utf8());
+        REQUIRE(PC::WriteSave(path, save).has_value());
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+        SoloSafehouse(*setup);
+        setup->Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet = kSoloAtStash;
+        LookAtStash(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kStashPrompt; }), "[st-prompt] " << Prompt(*setup));
+        TapE(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "stash"); }, 400), Canvas(*setup));
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: stash: a single player opens it at the stash chest, puts away and takes out; each move written, the rest of the save as it was") {
+    StashPageStage stage(StashStart());
+    Setup& setup = *stage.setup;
+    K::World& solo = setup.Solo();
+    // The page: the save's lists, the first rows picked; the world goes on.
+    CHECK_MESSAGE((ListLines(setup, "carried") == std::vector<std::string>{"▶ primary: nailer_v2（12）", "　 pocket_1: nail_ammo ×40"}),
+                  "[st-page-open] " << ListLines(setup, "carried").size());
+    CHECK_MESSAGE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×30"}, "[st-page-open]");
+    const std::uint64_t openAt = TickOf(solo);
+    setup.Frames(10);
+    CHECK_MESSAGE(TickOf(solo) > openAt, "[st-page-open] the single player's game goes on at the stash page");
+    CHECK_MESSAGE(PC::ReadSave(stage.path).value() == StashStart(), "[st-page-open] opening the page writes nothing");
+
+    // 預ける (the page's first focus): the Nailer to the stash.
+    PressOn(setup, "stash");
+    PC::PlayerSave expected = StashStart();
+    expected.carried = {{"nail_ammo", "pocket_1", 0, 40}};
+    expected.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
+    CHECK_MESSAGE(PC::ReadSave(stage.path).value() == expected, "[st-page-move] put away, written; the record as it was");
+    CHECK_MESSAGE(setup.Binding("result") == "nailer_v2（12） → 倉庫", "[st-page-move] " << setup.Binding("result"));
+    CHECK_MESSAGE(ListLines(setup, "carried") == std::vector<std::string>{"▶ pocket_1: nail_ammo ×40"}, "[st-page-move] the lists read again");
+    CHECK_MESSAGE((ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×30", "　 nailer_v2（12）"}), "[st-page-move]");
+
+    // 取り出す: the box fills pocket_1, the rest to pocket_2.
+    PressOn(setup, "stash", 1);
+    expected.carried = {{"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 10}};
+    expected.stash = {{"nailer_v2", 12, 0}};
+    CHECK_MESSAGE(PC::ReadSave(stage.path).value() == expected, "[st-page-move] taken out, written");
+    CHECK_MESSAGE(setup.Binding("result") == "nail_ammo ×30 → pocket_1, pocket_2", "[st-page-move] " << setup.Binding("result"));
+    // ▼ on the stash wraps to its only row; 取り出す again: the Nailer back in primary, the stash empty.
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    expected.carried.push_back({"nailer_v2", "primary", 12, 0});
+    expected.stash.clear();
+    CHECK_MESSAGE(PC::ReadSave(stage.path).value() == expected, "[st-page-move] the Nailer taken out");
+    CHECK_MESSAGE(setup.Binding("result") == "nailer_v2（12） → primary", "[st-page-move] " << setup.Binding("result"));
+    CHECK_MESSAGE(ListLines(setup, "stash").empty(), "[st-page-move] the stash empty");
+
+    // 取り出す with nothing in the stash: nothing moves, the file not written (laid out otherwise than WriteSave lays it
+    // out: written again, it would change).
+    const std::string relaid = FileText(stage.path) + "\n  \n";
+    {
+        std::ofstream out(stage.path, std::ios::binary);
+        out << relaid;
+    }
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("result") == "選んだ物がありません", "[st-page-refused] " << setup.Binding("result"));
+    CHECK_MESSAGE(FileText(stage.path) == relaid, "[st-page-refused] what moves nothing writes nothing");
+
+    // 戻る: the game, its pointer; E again, Esc: the game.
+    PressOn(setup, "stash", 1);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[st-page-close] 戻る: the game " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "[st-page-close] the game takes the pointer");
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "stash"); }, 400));
+    TapEscape(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[st-page-close] Esc: the game " << Canvas(setup));
+    // E at the merchant opens its talk, not the stash page; E at nothing opens nothing.
+    solo.GetMut<PW::PlayerBody>(PW::OwnPlayer(solo))->feet = {14.0F, 0.0F, 6.0F};
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup).empty(); }), "[st-page-open] turned away: " << Prompt(setup));
+    TapE(setup);
+    setup.Frames(3);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[st-page-open] E at nothing opens no page: " << Canvas(setup));
+}
+
+TEST_CASE("client: stash: ▲ and ▼ pick the row each list moves, the picked one marked; a long list shows the rows up to the picked one") {
+    PC::PlayerSave save = StashStart();
+    save.stash = {{"nail_ammo", 0, 1}, {"nail_ammo", 0, 2}, {"nail_ammo", 0, 3}, {"nail_ammo", 0, 4}, {"nail_ammo", 0, 5}, {"nail_ammo", 0, 6}};
+    StashPageStage stage(save);
+    Setup& setup = *stage.setup;
+    CHECK_MESSAGE(ListLines(setup, "stash").size() == 5, "[st-page-pick] five rows shown");
+    // Tab order: 預ける, 取り出す, 戻る, carried ▲, carried ▼, stash ▲, stash ▼. stash ▲ from the first row: the last.
+    PressOn(setup, "stash", 5);
+    CHECK_MESSAGE((ListLines(setup, "stash") == std::vector<std::string>{"　 nail_ammo ×2", "　 nail_ammo ×3", "　 nail_ammo ×4", "　 nail_ammo ×5", "▶ nail_ammo ×6"}),
+                  "[st-page-pick] the last picked, the rows before it shown");
+    // carried ▼: pocket_1's box picked.
+    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);  // stash ▲ → carried ▼ (around the order)
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE((ListLines(setup, "carried") == std::vector<std::string>{"　 primary: nailer_v2（12）", "▶ pocket_1: nail_ammo ×40"}), "[st-page-pick]");
+    // 預ける moves the picked one; 取り出す the picked one (the stash's last).
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);  // carried ▼ → 預ける
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    auto read = PC::ReadSave(stage.path);
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE((read->carried == std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 12, 0}}), "[st-page-pick] the picked box put away");
+    CHECK_MESSAGE((read->stash.back() == PC::StashedItem{"nail_ammo", 0, 40}), "[st-page-pick]");
+}
+
+TEST_CASE("client: stash: a save that does not read: the lists empty, the page says why; nothing is written") {
+    StashPageStage stage(StashStart());
+    {
+        std::ofstream broken(stage.path, std::ios::binary);
+        broken << "{ not a save";
+    }
+    PressOn(*stage.setup, "stash");
+    CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[st-page-unreadable] not written");
+    CHECK_MESSAGE(!stage.setup->Binding("result").empty(), "[st-page-unreadable] the result says why");
+    CHECK_MESSAGE(ListLines(*stage.setup, "carried").empty(), "[st-page-unreadable] " << ListLines(*stage.setup, "carried").size());
+}
+
+TEST_CASE("client: stash: a save changed while the page is open: the move is the file's, and what it says and shows is what moved") {
+    StashPageStage stage(StashStart());
+    Setup& setup = *stage.setup;
+    REQUIRE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×30"});
+    // Written behind the page: pocket_1 holds 40, the other pockets are full, the stash's box is 55.
+    PC::PlayerSave behind = StashStart();
+    behind.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 40}, {"nail_ammo", "pocket_2", 0, 60},
+                      {"nail_ammo", "pocket_3", 0, 60}, {"nail_ammo", "pocket_4", 0, 60}};
+    behind.stash = {{"nail_ammo", 0, 55}};
+    REQUIRE(PC::WriteSave(stage.path, behind).has_value());
+    // 取り出す: 20 of the file's 55 fit, 35 stay.
+    PressOn(setup, "stash", 1);
+    CHECK_MESSAGE(setup.Binding("result") == "nail_ammo ×20 → pocket_1（倉庫に 35 残り）", "[st-page-behind] " << setup.Binding("result"));
+    CHECK_MESSAGE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×35"}, "[st-page-behind] the stash the move left");
+    CHECK_MESSAGE(ListLines(setup, "carried").size() == 5, "[st-page-behind] the carried list the move left");
+}
+
+TEST_CASE("client: stash: where the stage takes the carried items (written back when the game ends), the stash page moves nothing") {
+    auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::StageContent& place : taking->rules.stages) {
+        if (place.id == "safehouse") place.layer.tables.entry.carried = true;
+    }
+    StashPageStage stage(StashStart(), taking);
+    const std::string before = FileText(stage.path);
+    PressOn(*stage.setup, "stash");
+    PressOn(*stage.setup, "stash", 1);
+    CHECK_MESSAGE(stage.setup->Binding("result") == "ここでは使えません", "[st-page-carried-stage] " << stage.setup->Binding("result"));
+    CHECK_MESSAGE(FileText(stage.path) == before, "[st-page-carried-stage] the save not written");
+}
+
+TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save's items only; the Match decides nothing of it") {
+    TempDirectory directory;
+    PC::PlayerSave start = MultiSave();
+    start.carried = StashStart().carried;
+    start.stash = StashStart().stash;
+    WriteStart(directory, start);
+    const std::string path = PC::SavePath(directory.Utf8());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    // Looking along +Z (the view as the Client starts) from z 9.3, the view turned down.
+    match.GetMut<PW::PlayerBody>(own)->feet = {14.0F, 0.0F, 9.3F};
+    LookAtStash(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kStashPrompt; }), "[st-page-multi] " << Prompt(*setup));
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const auto held = [&] { return PW::CarriedOf(rules, match, match, match, own); };
+    const std::vector<PW::CarriedItem> heldBefore = held();
+    const auto saved = PC::ReadSave(path);
+    REQUIRE(saved.has_value());
+    TapE(*setup);
+    PressOn(*setup, "stash");
+    const auto moved = PC::ReadSave(path);
+    REQUIRE(moved.has_value());
+    CHECK_MESSAGE((moved->carried == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 40}}), "[st-page-multi] the Nailer put away");
+    PC::PlayerSave rest = *moved;
+    rest.carried = saved->carried;
+    rest.stash = saved->stash;
+    CHECK_MESSAGE(rest == *saved, "[st-page-multi] the rest of the save as it was");
+    setup->Frames(10);
+    CHECK_MESSAGE(held() == heldBefore, "[st-page-multi] the Match's player holds what it held");
+    TapEscape(*setup);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[st-page-multi] Esc: the game " << Canvas(*setup));
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[st-page-multi] the game goes on");
+}
+

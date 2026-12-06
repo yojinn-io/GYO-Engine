@@ -250,14 +250,25 @@ Base::Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerS
     return {};
 }
 
-Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const std::function<void(PlayerSave&)>& change) {
+Base::Result<PlayerSave, SaveFailure> RewriteSaveIf(const std::string& path, const std::function<bool(PlayerSave&)>& change) {
     auto read = ReadSave(path);
     if (!read) return Base::Err(std::move(read).error());
     PlayerSave save = std::move(*read);
-    change(save);
+    if (!change(save)) return save;
     auto written = WriteSave(path, save);
     if (!written) return Base::Err(std::move(written).error());
     return save;
+}
+
+Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const std::function<void(PlayerSave&)>& change) {
+    return RewriteSaveIf(path, [&change](PlayerSave& save) {
+        change(save);
+        return true;
+    });
+}
+
+void AddToStash(PlayerSave& save, const world::CarriedItem& item) {
+    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});
 }
 
 namespace {
@@ -273,8 +284,6 @@ std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, c
     }
     return isRefused;
 }
-
-void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents}); }
 
 // entered split by its refusals: what is kept (each kept container with what is kept of its contents) and the refused
 // items (each whole, with what is inside it), in pre-order.
@@ -310,7 +319,7 @@ SplitItems SplitRefused(const std::span<const world::CarriedItem> entered, const
 }
 
 void StashAll(PlayerSave& save, const std::span<const world::CarriedItem> items) {
-    for (const world::CarriedItem& item : items) StashOf(save, item);
+    for (const world::CarriedItem& item : items) AddToStash(save, item);
 }
 
 } // namespace

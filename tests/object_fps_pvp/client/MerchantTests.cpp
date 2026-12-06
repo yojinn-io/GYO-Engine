@@ -3,6 +3,7 @@
 // or not at all, by the pickup's rule.
 #include <doctest/doctest.h>
 
+#include "SaveFolder.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/client/Merchants.hpp"
@@ -347,33 +348,6 @@ TEST_CASE("client: merchants: an item the save carries keeps what is inside it w
 
 // The save a merchant writes (GiveOfferToSave): only its carried list changes, once, when the offer is given; an offer
 // that does not fit and a save that does not read leave the file as it was.
-namespace {
-
-struct SaveFolder final {
-    std::filesystem::path root;
-    SaveFolder() {
-        std::random_device random;
-        root = std::filesystem::temp_directory_path() / ("gyo_pvp_merchant_save_" + std::to_string(random()) + "_" + std::to_string(random()));
-        std::filesystem::create_directories(root);
-    }
-    ~SaveFolder() {
-        std::error_code ignored;
-        std::filesystem::remove_all(root, ignored);
-    }
-    SaveFolder(const SaveFolder&) = delete;
-    SaveFolder& operator=(const SaveFolder&) = delete;
-    [[nodiscard]] std::string Path() const { return PC::SavePath(root.string()); }
-    [[nodiscard]] std::string Bytes() const {
-        std::ifstream in(Path(), std::ios::binary);
-        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    }
-    void Put(const std::string& bytes) const {
-        std::ofstream out(Path(), std::ios::binary);
-        out << bytes;
-    }
-};
-
-} // namespace
 
 TEST_CASE("client: merchants: an offer given to the save changes its carried list only; what does not fit, or a save that does not read, is not written") {
     const PC::MerchantContent merchants = ShippedMerchantContent();
