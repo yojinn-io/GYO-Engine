@@ -229,10 +229,9 @@ void WriteTextStyle(Json::Writer& writer, const UiElement& element) {
     writer.String(HorizontalAlignName(element.textStyle.horizontalAlign));
     writer.Key("vertical_align");
     writer.String(VerticalAlignName(element.textStyle.verticalAlign));
-    // Clip is not written back, so a document of version 1 or 2 is written as it was read.
-    if (element.textStyle.overflow != UiTextOverflow::Clip) {
+    if (element.textStyle.overflow) {
         writer.Key("text_overflow");
-        writer.String(TextOverflowName(element.textStyle.overflow));
+        writer.String(TextOverflowName(*element.textStyle.overflow));
     }
 }
 

@@ -390,7 +390,9 @@ TEST_CASE("performance_overlay: a line wider than the box is cut to fit it and e
     for (const Ui::UiGlyphDraw& glyph : glyphs) right = std::max(right, glyph.rect.x + glyph.rect.width);
     // A glyph drawn past the box would be cut by the clip: the line is cut before it instead (a pixel of rounding).
     CHECK_MESSAGE(right <= bounds->x + bounds->width + 1.0F, "[po-line-ellipsis] " << right << " > " << bounds->x + bounds->width);
-    // The test font has no U+2026: the ellipsis is three full stops, the line's last three glyphs.
+    // The test font has no U+2026: the ellipsis is three full stops, the line's last three glyphs (the line has no
+    // three letters alike in a row).
+    std::sort(glyphs.begin(), glyphs.end(), [](const auto& a, const auto& b) { return a.rect.x < b.rect.x; });
     const auto same = [](const Ui::UiGlyphDraw& a, const Ui::UiGlyphDraw& b) {
         return a.page == b.page && a.atlasX == b.atlasX && a.atlasY == b.atlasY;
     };

@@ -1,10 +1,9 @@
-#include "UiTextOverflow.hpp"
+#include "UiTextEllipsis.hpp"
 
 #include <algorithm>
-#include <cstdint>
 #include <vector>
 
-#include "engine/text/TextLayout.hpp"
+#include "engine/text/Caret.hpp"
 
 namespace GYO::Engine::Ui::Detail {
 
@@ -14,15 +13,17 @@ namespace {
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
 constexpr std::string_view kFullStops = "...";
 
-struct Ellipsis final {
+struct ChosenEllipsis final {
     std::string_view utf8;
     float width = 0.0F;
 };
 
-// The first of U+2026 and "..." whose every glyph the font has (none is .notdef); none of them: an empty ellipsis.
-[[nodiscard]] Ellipsis ChooseEllipsis(UiText& text, const std::string_view fontId, const float sizePx) {
+// The first of U+2026 and "..." the font has every glyph of; none of them: an empty ellipsis. A character the font
+// does not have is shaped as glyph 0, which is .notdef in every TrueType and OpenType font.
+[[nodiscard]] ChosenEllipsis ChooseEllipsis(UiText& text, const std::string_view fontId, const float sizePx,
+                                            const Text::HorizontalAlign align) {
     for (const std::string_view candidate : {kEllipsis, kFullStops}) {
-        const Text::TextLayout* layout = text.Layout(fontId, sizePx, candidate);
+        const Text::TextLayout* layout = text.Layout(fontId, sizePx, candidate, align);
         if (layout == nullptr || layout->glyphs.empty()) continue;
         const bool present = std::all_of(layout->glyphs.begin(), layout->glyphs.end(),
                                          [](const Text::PositionedGlyph& glyph) { return glyph.glyph != 0; });
@@ -39,41 +40,36 @@ struct Ellipsis final {
     return glyph < line.glyphEnd ? layout.glyphs[glyph].byteBegin : line.byteEnd;
 }
 
-// The last grapheme boundary inside the line's text whose pen position, from the line's start, is at most room; the
-// line's start when there is none.
+// The last grapheme boundary inside the line's text whose caret, from the line's start, is at most room; the line's
+// start when there is none.
 [[nodiscard]] std::uint32_t LastFit(const Text::TextLayout& layout, const Text::LayoutLine& line,
                                     const std::uint32_t contentEnd, const float room) {
     const std::vector<std::uint32_t>& boundaries = layout.graphemeBoundaries;
     std::uint32_t fit = line.byteBegin;
-    std::uint32_t glyph = line.glyphBegin;
     for (auto at = std::upper_bound(boundaries.begin(), boundaries.end(), line.byteBegin);
          at != boundaries.end() && *at < contentEnd; ++at) {
-        while (glyph < line.glyphEnd && layout.glyphs[glyph].byteBegin < *at) ++glyph;
-        if (glyph == line.glyphEnd) break;
-        if (layout.glyphs[glyph].penX - line.x > room) break;
+        if (Text::CaretAt(layout, Text::Caret{*at}).x - line.x > room) break;
         fit = *at;
     }
     return fit;
 }
 
-// The grapheme boundary before offset, not before the line's start.
-[[nodiscard]] std::uint32_t PreviousBoundary(const Text::TextLayout& layout, const Text::LayoutLine& line,
-                                             const std::uint32_t offset) {
-    const std::vector<std::uint32_t>& boundaries = layout.graphemeBoundaries;
-    const auto at = std::lower_bound(boundaries.begin(), boundaries.end(), offset);
-    if (at == boundaries.begin()) return line.byteBegin;
-    return std::max(line.byteBegin, *(at - 1));
-}
-
 } // namespace
 
+std::uint32_t SnapToGrapheme(const Text::TextLayout& layout, const std::size_t offset) noexcept {
+    const auto& boundaries = layout.graphemeBoundaries;
+    const auto after = std::upper_bound(boundaries.begin(), boundaries.end(), static_cast<std::uint32_t>(offset));
+    return after == boundaries.begin() ? 0U : *(after - 1);
+}
+
 std::optional<std::string> EllipsizeLines(UiText& text, const std::string_view fontId, const float sizePx,
-                                          const std::string_view utf8, const float maxWidth) {
-    const Text::TextLayout* layout = text.Layout(fontId, sizePx, utf8);
+                                          const std::string_view utf8, const Text::HorizontalAlign align,
+                                          const float maxWidth) {
+    const Text::TextLayout* layout = text.Layout(fontId, sizePx, utf8, align);
     if (layout == nullptr || layout->width <= maxWidth) return std::nullopt;
-    // Copied: the Layout calls below may add to the cache the pointer is into.
-    const Text::TextLayout whole = *layout;
-    const Ellipsis ellipsis = ChooseEllipsis(text, fontId, sizePx);
+    // The layouts UiText gives stay valid until its EndFrame, so the ones laid out below leave this one as it is.
+    const Text::TextLayout& whole = *layout;
+    const ChosenEllipsis ellipsis = ChooseEllipsis(text, fontId, sizePx, align);
     std::string result;
     result.reserve(utf8.size() + ellipsis.utf8.size() * whole.lines.size());
     std::string piece;
@@ -89,9 +85,9 @@ std::optional<std::string> EllipsizeLines(UiText& text, const std::string_view f
         for (;;) {
             piece.assign(utf8.substr(line.byteBegin, fit - line.byteBegin));
             piece.append(ellipsis.utf8);
-            const Text::TextLayout* cut = text.Layout(fontId, sizePx, piece);
+            const Text::TextLayout* cut = text.Layout(fontId, sizePx, piece, align);
             if (cut == nullptr || cut->width <= maxWidth || fit == line.byteBegin) break;
-            fit = PreviousBoundary(whole, line, fit);
+            fit = std::max(line.byteBegin, SnapToGrapheme(whole, fit - 1));
         }
         result.append(piece);
         result.append(utf8.substr(contentEnd, line.byteEnd - contentEnd));

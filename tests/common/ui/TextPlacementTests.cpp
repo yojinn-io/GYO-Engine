@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -219,6 +221,8 @@ constexpr std::string_view kOverflowDocument = R"json({
        "text": {"literal": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}, "point_size": 6, "horizontal_align": "right", "text_overflow": "ellipsis"},
       {"type": "text", "id": "lines", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [50, 10], "size_delta": [40, 30]},
        "text": {"literal": "ABCDEFGHIJKLMNOPQRSTUVWXYZ\nAB"}, "point_size": 6, "text_overflow": "ellipsis"},
+      {"type": "text", "id": "dot", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [50, 42], "size_delta": [40, 8]},
+       "text": {"literal": "."}, "point_size": 6},
       {"type": "container", "id": "narrow", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 40], "size_delta": [20, 8]},
        "children": [
         {"type": "text", "id": "wide", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [40, 8]},
@@ -241,16 +245,22 @@ bool SameGlyph(const Ui::UiGlyphDraw& a, const Ui::UiGlyphDraw& b) {
     return a.page == b.page && a.atlasX == b.atlasX && a.atlasY == b.atlasY;
 }
 
-// The glyphs left to right; true when the last three are one glyph (the test font has no U+2026, so the ellipsis is
-// three full stops).
-bool EndsWithFullStops(std::vector<Ui::UiGlyphDraw> glyphs) {
+std::vector<Ui::UiGlyphDraw> LeftToRight(std::vector<Ui::UiGlyphDraw> glyphs) {
     std::sort(glyphs.begin(), glyphs.end(), [](const auto& a, const auto& b) { return a.rect.x < b.rect.x; });
-    const std::size_t n = glyphs.size();
-    return n >= 3 && SameGlyph(glyphs[n - 1], glyphs[n - 2]) && SameGlyph(glyphs[n - 2], glyphs[n - 3]);
+    return glyphs;
 }
 
-// The glyphs of the element whose box this is (its glyphs are clipped to it), those past it included.
-std::vector<Ui::UiGlyphDraw> GlyphsOf(const Ui::UiDrawList& list, const GYO::Engine::Math::Rect box) {
+// True when the glyphs, left to right, end with three of fullStop (the test font has no U+2026, so the ellipsis is
+// three full stops).
+bool EndsWithFullStops(const std::vector<Ui::UiGlyphDraw>& glyphs, const Ui::UiGlyphDraw& fullStop) {
+    const std::vector<Ui::UiGlyphDraw> sorted = LeftToRight(glyphs);
+    const std::size_t n = sorted.size();
+    return n >= 3 && SameGlyph(sorted[n - 1], fullStop) && SameGlyph(sorted[n - 2], fullStop) &&
+           SameGlyph(sorted[n - 3], fullStop);
+}
+
+// The glyphs clipped to this box: those of the element whose box it is, those past it included.
+std::vector<Ui::UiGlyphDraw> GlyphsClippedTo(const Ui::UiDrawList& list, const GYO::Engine::Math::Rect box) {
     std::vector<Ui::UiGlyphDraw> out;
     for (const Ui::UiGlyphDraw& g : All<Ui::UiGlyphDraw>(list)) {
         if (g.clip.x == box.x && g.clip.y == box.y && g.clip.width == box.width && g.clip.height == box.height) {
@@ -268,31 +278,33 @@ TEST_CASE("ui_layout: text_overflow ellipsis cuts a line wider than its box to f
     auto frame = runtime.Compose({}, kViewport, text);
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
+    const std::vector<Ui::UiGlyphDraw> dot = GlyphsClippedTo(list, Box(50, 42));
+    REQUIRE(dot.size() == 1);
 
     // Cut before the box's right edge (a pixel of rounding), and no more than needed: what is left of the box is
     // narrower than an em, so another letter would not have fitted with the ellipsis.
     for (const auto& [id, box] : {std::pair{"cut", Box(0, 0)}, std::pair{"go", Box(0, 30)}}) {
         INFO(id);
-        const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsOf(list, box);
+        const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsClippedTo(list, box);
         REQUIRE(glyphs.size() > 3);
         CHECK(glyphs.size() < 26 + 3);
         const float right = RightEdge(glyphs);
         CHECK_MESSAGE(right <= box.x + box.width + 1.0F, "[ui-overflow-fits] " << right);
         CHECK_MESSAGE(box.x + box.width - right < 12.0F, "[ui-overflow-fits-most] " << right);
-        CHECK_MESSAGE(EndsWithFullStops(glyphs), "[ui-overflow-ellipsis]");
+        CHECK_MESSAGE(EndsWithFullStops(glyphs, dot[0]), "[ui-overflow-ellipsis]");
     }
 
     // Cut to the element's own width, not to the narrower clip of its container (which still hides what is past it).
-    const std::vector<Ui::UiGlyphDraw> wide = GlyphsOf(list, {0.0F, 80.0F, 40.0F, 16.0F});
+    const std::vector<Ui::UiGlyphDraw> wide = GlyphsClippedTo(list, {0.0F, 80.0F, 40.0F, 16.0F});
     CHECK_MESSAGE(RightEdge(wide) > 68.0F, "[ui-overflow-own-width] " << RightEdge(wide));
     CHECK(RightEdge(wide) <= 81.0F);
 
     // A line that fits is kept as it is.
-    const std::vector<Ui::UiGlyphDraw> kept = GlyphsOf(list, Box(0, 10));
+    const std::vector<Ui::UiGlyphDraw> kept = GlyphsClippedTo(list, Box(0, 10));
     CHECK_MESSAGE(kept.size() == 2, "[ui-overflow-kept] " << kept.size());
 
     // Clip (not written) lays the whole line out; its glyphs go past the box, where the clip cuts them.
-    const std::vector<Ui::UiGlyphDraw> clipped = GlyphsOf(list, Box(0, 20));
+    const std::vector<Ui::UiGlyphDraw> clipped = GlyphsClippedTo(list, Box(0, 20));
     CHECK_MESSAGE(clipped.size() == 26, "[ui-overflow-clip] " << clipped.size());
     CHECK_MESSAGE(RightEdge(clipped) > Box(0, 20).x + Box(0, 20).width + 1.0F, "[ui-overflow-clip]");
 }
@@ -303,25 +315,27 @@ TEST_CASE("ui_layout: text_overflow ellipsis keeps the alignment and cuts each l
     auto frame = runtime.Compose({}, kViewport, text);
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
+    const std::vector<Ui::UiGlyphDraw> dot = GlyphsClippedTo(list, Box(50, 42));
+    REQUIRE(dot.size() == 1);
 
     // Aligned right: the ellipsis ends at the box's right edge.
     const GYO::Engine::Math::Rect box = Box(50, 0);
-    const std::vector<Ui::UiGlyphDraw> right = GlyphsOf(list, box);
+    const std::vector<Ui::UiGlyphDraw> right = GlyphsClippedTo(list, box);
     REQUIRE(right.size() > 3);
     CHECK_MESSAGE(RightEdge(right) <= box.x + box.width + 1.0F, "[ui-overflow-fits] " << RightEdge(right));
     CHECK_MESSAGE(RightEdge(right) >= box.x + box.width - 4.0F, "[ui-overflow-aligned] " << RightEdge(right));
-    CHECK(EndsWithFullStops(right));
+    CHECK(EndsWithFullStops(right, dot[0]));
 
     // Two lines: the first is cut, the second ("AB") kept, still on a line of its own.
-    std::vector<Ui::UiGlyphDraw> lines = GlyphsOf(list, {100.0F, 20.0F, 80.0F, 60.0F});
+    std::vector<Ui::UiGlyphDraw> lines = GlyphsClippedTo(list, {100.0F, 20.0F, 80.0F, 60.0F});
     REQUIRE(lines.size() > 5);
     std::sort(lines.begin(), lines.end(), [](const auto& a, const auto& b) { return a.rect.y + a.rect.height < b.rect.y + b.rect.height; });
     const std::vector<Ui::UiGlyphDraw> second(lines.end() - 2, lines.end());
     const std::vector<Ui::UiGlyphDraw> first(lines.begin(), lines.end() - 2);
     CHECK_MESSAGE(second.front().rect.y > first.front().rect.y + 8.0F, "[ui-overflow-lines] the second line is below");
     CHECK_MESSAGE(RightEdge(first) <= 180.0F + 1.0F, "[ui-overflow-lines] " << RightEdge(first));
-    CHECK_MESSAGE(EndsWithFullStops(first), "[ui-overflow-lines]");
-    const std::vector<Ui::UiGlyphDraw> ab = GlyphsOf(list, Box(0, 10));
+    CHECK_MESSAGE(EndsWithFullStops(first, dot[0]), "[ui-overflow-lines]");
+    const std::vector<Ui::UiGlyphDraw> ab = GlyphsClippedTo(list, Box(0, 10));
     REQUIRE(ab.size() == 2);
     CHECK_MESSAGE((SameGlyph(second[0], ab[0]) || SameGlyph(second[0], ab[1])), "[ui-overflow-lines] the second line is AB");
 }
@@ -336,7 +350,7 @@ TEST_CASE("ui_layout: text_overflow ellipsis in a font without U+2026 or a full 
     REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));
     auto frame = runtime.Compose({}, kViewport, text);
     REQUIRE(frame);
-    const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsOf(frame.value().drawList, Box(0, 0));
+    const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsClippedTo(frame.value().drawList, Box(0, 0));
     CHECK_MESSAGE(glyphs.size() == 6, "[ui-overflow-no-ellipsis] " << glyphs.size());
     CHECK(RightEdge(glyphs) <= Box(0, 0).x + Box(0, 0).width + 1.0F);
 }
@@ -362,8 +376,60 @@ TEST_CASE("ui_layout: text_overflow ellipsis lays the cut line out again and cut
     REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_LATIN_FONT)));
     auto frame = runtime.Compose({}, {200.0F, 50.0F}, text);
     REQUIRE(frame);
-    const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsOf(frame.value().drawList, {0.0F, 0.0F, 89.0F, 40.0F});
+    const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsClippedTo(frame.value().drawList, {0.0F, 0.0F, 89.0F, 40.0F});
     CHECK_MESSAGE(glyphs.size() == 5, "[ui-overflow-shaped-again] " << glyphs.size());
     CHECK_MESSAGE(RightEdge(glyphs) <= 89.0F + 1.0F, "[ui-overflow-shaped-again] " << RightEdge(glyphs));
-    CHECK(EndsWithFullStops(glyphs));
+    const std::vector<Ui::UiGlyphDraw> sorted = LeftToRight(glyphs);
+    REQUIRE(sorted.size() == 5);
+    CHECK(EndsWithFullStops(sorted, sorted[4]));
+    CHECK_FALSE(SameGlyph(sorted[1], sorted[4]));
+}
+
+TEST_CASE("ui_layout: a horizontal slider's value is shown whole and its label is ellipsized beside it") {
+    // The slider's text line is 184 pixels wide; its label, the alphabet three times, is wider than that.
+    constexpr std::string_view kSlider = R"json({
+      "schema": "gyo.ui", "version": 3,
+      "design_canvas": {"size": [100, 50], "scale_mode": "fit"},
+      "fonts": {"ui": "test.font"}, "default_font": "ui",
+      "colors": {"bg": "#00000000", "n": "#202020FF"},
+      "actions": [{"id": "set", "payload": "number"}],
+      "bindings": [{"id": "level", "type": "number", "preview": 1.0}],
+      "canvases": [{"id": "main", "backdrop_color": "bg", "focus_order": [], "children": [
+        {"type": "horizontal_slider", "id": "level", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [100, 20]},
+         "text": {"literal": "LABEL"}, "point_size": 6, "text_overflow": "ellipsis",
+         "action": "set", "background": {"normal": "n"}, "binding": "level",
+         "minimum": 0, "maximum": 100, "step": 1, "value_format": {"decimals": 2, "show_plus": false},
+         "track_color": "n", "fill_color": "n", "thumb_color": "n"},
+        {"type": "text", "id": "dot", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 30], "size_delta": [40, 8]},
+         "text": {"literal": "."}, "point_size": 6}
+      ]}]
+    })json";
+    const Ui::UiBindingTable bindings{{"level", 42.0}};
+    const GYO::Engine::Math::Rect slider{0.0F, 0.0F, 200.0F, 40.0F};
+    const auto glyphsWith = [&](const std::string_view label, Ui::UiText& text) {
+        const std::string document = GYO::Test::UiSupport::Replace(std::string(kSlider), "LABEL", label);
+        Ui::UiRuntime runtime = Runtime(document, "main");
+        auto frame = runtime.Compose(bindings, kViewport, text);
+        REQUIRE(frame);
+        return std::pair{LeftToRight(GlyphsClippedTo(frame.value().drawList, slider)),
+                         GlyphsClippedTo(frame.value().drawList, Box(0, 30))};
+    };
+    Ui::UiText text = TextWithFont();
+    const auto [value, dot] = glyphsWith("", text);
+    REQUIRE(value.size() == 5); // "42.00"
+    REQUIRE(dot.size() == 1);
+    const auto [both, unused] = glyphsWith("ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ", text);
+    REQUIRE(both.size() > value.size() + 3);
+
+    // The value, last on the line, is drawn whole where it is drawn alone.
+    const std::vector<Ui::UiGlyphDraw> shownValue(both.end() - static_cast<std::ptrdiff_t>(value.size()), both.end());
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        CHECK_MESSAGE(SameGlyph(shownValue[i], value[i]), "[ui-overflow-slider-value] " << i);
+        CHECK_MESSAGE(shownValue[i].rect.x == value[i].rect.x, "[ui-overflow-slider-value] " << i);
+    }
+    // The label is cut before the value starts and ends with the ellipsis.
+    const std::vector<Ui::UiGlyphDraw> label(both.begin(), both.end() - static_cast<std::ptrdiff_t>(value.size()));
+    CHECK(label.size() < 78);
+    CHECK_MESSAGE(RightEdge(label) <= value.front().rect.x + 1.0F, "[ui-overflow-slider-label] " << RightEdge(label));
+    CHECK_MESSAGE(EndsWithFullStops(label, dot[0]), "[ui-overflow-slider-label]");
 }

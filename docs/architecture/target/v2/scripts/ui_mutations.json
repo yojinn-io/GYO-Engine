@@ -772,7 +772,7 @@
       "guards": [
         "ui-text-overflow-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiTextOverflow.cpp",
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
       "find": "            piece.append(ellipsis.utf8);\n",
       "replace": "",
       "target": "gyo_ui_tests",
@@ -785,9 +785,9 @@
       "guards": [
         "ui-text-overflow-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiTextOverflow.cpp",
-      "find": "if (layout.glyphs[glyph].penX - line.x > room) break;",
-      "replace": "if (layout.glyphs[glyph].penX - line.x > room * 0.5F) break;",
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
+      "find": "if (Text::CaretAt(layout, Text::Caret{*at}).x - line.x > room) break;",
+      "replace": "if (Text::CaretAt(layout, Text::Caret{*at}).x - line.x > room * 0.5F) break;",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-fits\\-most\\]"
@@ -798,7 +798,7 @@
       "guards": [
         "ui-text-overflow-declaration 3.4"
       ],
-      "file": "engine/modules/ui/src/UiTextOverflow.cpp",
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
       "find": "if (cut == nullptr || cut->width <= maxWidth || fit == line.byteBegin) break;",
       "replace": "break;",
       "target": "gyo_ui_tests",
@@ -811,7 +811,7 @@
       "guards": [
         "ui-text-overflow-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiTextOverflow.cpp",
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
       "find": "for (const std::string_view candidate : {kEllipsis, kFullStops}) {",
       "replace": "for (const std::string_view candidate : {kEllipsis}) {",
       "target": "gyo_ui_tests",
@@ -824,7 +824,7 @@
       "guards": [
         "ui-text-overflow-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiTextOverflow.cpp",
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
       "find": "return glyph.glyph != 0;",
       "replace": "return glyph.glyph != 0 || true;",
       "target": "gyo_ui_tests",
@@ -837,7 +837,7 @@
       "guards": [
         "ui-text-overflow-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiTextOverflow.cpp",
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
       "find": "    if (!line.hardBreak) return line.byteEnd;\n",
       "replace": "    return line.byteEnd;\n",
       "target": "gyo_ui_tests",
@@ -851,8 +851,8 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "Detail::EllipsizeLines(context.text, font, sizePx, utf8, pixelBounds.width);",
-      "replace": "Detail::EllipsizeLines(context.text, font, sizePx, utf8, Math::Intersection(pixelBounds, clipPixels).width);",
+      "find": "ToTextAlign(align), *fitWidth);",
+      "replace": "ToTextAlign(align), Math::Intersection(pixelBounds, clipPixels).width);",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-own\\-width\\]"
@@ -863,9 +863,9 @@
       "guards": [
         "ui-text-overflow-declaration 3.3"
       ],
-      "file": "engine/modules/ui/include/engine/ui/UiDocument.hpp",
-      "find": "UiTextOverflow overflow{UiTextOverflow::Clip};",
-      "replace": "UiTextOverflow overflow{UiTextOverflow::Ellipsis};",
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "switch (element.textStyle.overflow.value_or(UiTextOverflow::Clip)) {",
+      "replace": "switch (element.textStyle.overflow.value_or(UiTextOverflow::Ellipsis)) {",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-clip\\]"
@@ -877,24 +877,24 @@
         "ui-text-overflow-declaration 3.3"
       ],
       "file": "engine/modules/ui/src/UiValidation.cpp",
-      "find": "if (style.overflow != UiTextOverflow::Clip && context.document.version < 3) {",
-      "replace": "if (style.overflow != UiTextOverflow::Clip && context.document.version < 2) {",
+      "find": "if (style.overflow && context.document.version < 3) {",
+      "replace": "if (style.overflow && context.document.version < 2) {",
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract: version 3 reads*",
       "expect": "\\[ui\\-overflow\\-version\\]"
     },
     {
-      "id": "ui-overflow-clip-written",
-      "what": "clip is written back, so a version 1 or 2 document is not written as it was read",
+      "id": "ui-overflow-unwritten-written",
+      "what": "text_overflow not written is written back as clip, so a document is not written as it was read",
       "guards": [
         "ui-text-overflow-declaration 3.3"
       ],
       "file": "engine/modules/ui/src/UiSerialization.cpp",
-      "find": "    if (element.textStyle.overflow != UiTextOverflow::Clip) {\n        writer.Key(\"text_overflow\");",
-      "replace": "    if (true) {\n        writer.Key(\"text_overflow\");",
+      "find": "    if (element.textStyle.overflow) {\n        writer.Key(\"text_overflow\");\n        writer.String(TextOverflowName(*element.textStyle.overflow));",
+      "replace": "    if (true) {\n        writer.Key(\"text_overflow\");\n        writer.String(TextOverflowName(element.textStyle.overflow.value_or(UiTextOverflow::Clip)));",
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract: version 3 reads*",
-      "expect": "\\[ui\\-overflow\\-clip\\-unwritten\\]"
+      "expect": "\\[ui\\-overflow\\-unwritten\\]"
     },
     {
       "id": "ui-overflow-unknown-accepted",
@@ -916,11 +916,50 @@
         "ui-text-overflow-declaration 3.2"
       ],
       "file": "engine/modules/ui/src/UiValidation.cpp",
-      "find": "            if (element.textStyle.overflow != UiTextOverflow::Clip) {\n                return Invalid(\"text_field does not take text_overflow\"",
+      "find": "            if (element.textStyle.overflow) {\n                return Invalid(\"text_field does not take text_overflow\"",
       "replace": "            if (false) {\n                return Invalid(\"text_field does not take text_overflow\"",
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract: every text_field validation rule*",
       "expect": "rule: text_field with text_overflow"
+    },
+    {
+      "id": "ui-overflow-clip-accepted-old",
+      "what": "text_overflow written as clip is accepted in a version 1 or 2 document (the key, not its value, needs version 3)",
+      "guards": [
+        "ui-text-overflow-declaration 3.3"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (style.overflow && context.document.version < 3) {",
+      "replace": "if (style.overflow == UiTextOverflow::Ellipsis && context.document.version < 3) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: version 3 reads*",
+      "expect": "\\[ui\\-overflow\\-version\\]"
+    },
+    {
+      "id": "ui-overflow-written-dropped",
+      "what": "text_overflow is not written, so a document that has it is not written as it was read",
+      "guards": [
+        "ui-text-overflow-declaration 3.3"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    if (element.textStyle.overflow) {\n        writer.Key(\"text_overflow\");",
+      "replace": "    if (false) {\n        writer.Key(\"text_overflow\");",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: version 3 reads*",
+      "expect": "\\[ui\\-overflow\\-written\\]"
+    },
+    {
+      "id": "ui-overflow-slider-label-whole-width",
+      "what": "a slider's label is fitted to the whole line, so it runs under its value",
+      "guards": [
+        "ui-text-overflow-declaration 3.1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "FitWidth(element, Math::Max(0.0F, textBounds.width - valueWidth))",
+      "replace": "FitWidth(element, textBounds.width)",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: a horizontal slider*",
+      "expect": "\\[ui\\-overflow\\-slider\\-label\\]"
     }
   ]
 }

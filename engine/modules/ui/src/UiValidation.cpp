@@ -247,7 +247,7 @@ struct ValidationContext final {
     if (!style.font.empty() && !context.fonts.contains(style.font)) {
         return Invalid("unknown font alias '" + style.font + "'", path + "/font", UiFailureCode::MissingReference);
     }
-    if (style.overflow != UiTextOverflow::Clip && context.document.version < 3) {
+    if (style.overflow && context.document.version < 3) {
         return Invalid("text_overflow needs gyo.ui version 3", path + "/text_overflow", UiFailureCode::UnsupportedVersion);
     }
     return ValidateColorSource(style.color, context, path + "/text_color");
@@ -417,7 +417,7 @@ struct CanvasElementState final {
             if (element.maxLength == 0) {
                 return Invalid("text_field requires max_length > 0", elementPath + "/max_length");
             }
-            if (element.textStyle.overflow != UiTextOverflow::Clip) {
+            if (element.textStyle.overflow) {
                 return Invalid("text_field does not take text_overflow", elementPath + "/text_overflow");
             }
             auto validation = ValidateTextStyle(element.textStyle, context, elementPath);

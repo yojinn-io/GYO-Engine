@@ -132,8 +132,9 @@ struct UiTextStyle final {
     std::optional<UiColorSource> color;
     UiHorizontalAlign horizontalAlign{UiHorizontalAlign::Left};
     UiVerticalAlign verticalAlign{UiVerticalAlign::Top};
-    // A text field's text does not take it (the field shows its caret and composition instead).
-    UiTextOverflow overflow{UiTextOverflow::Clip};
+    // None: not written, which is clip. A text field's text does not take it (the field shows its caret and
+    // composition instead).
+    std::optional<UiTextOverflow> overflow;
 };
 
 // A colour named by an element (these, a slider's track, fill and thumb, a placeholder's) is a name in the document's

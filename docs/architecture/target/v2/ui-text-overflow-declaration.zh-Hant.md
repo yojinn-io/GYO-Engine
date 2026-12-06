@@ -1,6 +1,6 @@
 # 事前宣告：gyo.ui 文字超出元素寬時的處理（`v8-arch-gyo2-ui-text-overrun`）
 
-更新：2026-12-06（修訂 1：實作時的差異，第 9 節）。Owner：架構（GYO2 主會話開的任務卡）。**狀態：使用者 2026-12-06 動工前核准（主會話轉達，原話「核准」；範圍只做 `clip`＋`ellipsis`、效能 overlay 這一批改用省略號），實作中**。
+更新：2026-12-07（修訂 2：審查後的差異，第 9 節第 3、6 項）。Owner：架構（GYO2 主會話開的任務卡）。**狀態：使用者 2026-12-06 動工前核准（主會話轉達，原話「核准」；範圍只做 `clip`＋`ellipsis`、效能 overlay 這一批改用省略號），實作中**。
 屬上段（動到 `gyo.ui` 文件格式＝資料契約），所以先交宣告、核准後才實作。
 
 上層決定：HANDOFF `v8-arch-gyo2-hud-gpu-line-split`（#449 做選項 A「驅動另起一行」；選項 C「gyo.ui 加過長文字的處理」另開這張卡）。
@@ -130,6 +130,7 @@ PR 到 `gyo2`（標題 `feat(ui): …（v8-arch-gyo2-ui-text-overrun）`）、L1
 
 1. **兩條既有測試的輸入跟著版本改**（判定本身不變，不是放寬）：`UiContractTests.cpp`「an unsupported schema or version is rejected」原本拿 `"version": 3` 當不支援的例子，改成 `4`，並加「3 讀得進」；`UiValidationRuleTests.cpp`「version above 2」改名「version above the newest」、值改 `kUiSchemaVersion + 1`。兩條守的都是「比最新版高就拒」，最新版從 2 變 3 是這一批核准的事。第 5 節第 4 項寫「期望值一條都不改」：期望（`UnsupportedVersion`、指到 `/version`）沒改，改的是輸入。
 2. **既有突變 `ui-text-not-scaled` 的 `find` 改寫**：`AppendText` 先算 `sizePx` 再交給截斷與 `PlaceText`，原本的 `find` 對不到了。改寫成同一個改動（字級不乘 fit 倍率）在新位置；守的性質、`expect` 不變（突變 README「尋ねずに行い、事後に報告するもの」）。
-3. **slider 的數值也照 `text_overflow`**：slider 的標籤與數值都經 `AppendText`、用同一個文字樣式，數值超出時一樣截（第 3.1 節只寫了標籤）。
+3. **slider 的數值不截，標籤讓出數值的寬**（修訂 2，審查 N3／純淨審查 #2）：修訂 1 讓數值也照 `text_overflow`，標籤和數值卻共用同一個框量寬——標籤截到框寬仍會壓在靠右的數值下面。改成：數值整段顯示（它是 slider 的狀態，截掉就看不出值），標籤的可用寬＝框寬－數值寬（第 3.1 節「`horizontal_slider` 的標籤」照原文）。測試 `[ui-overflow-slider-value]`／`[ui-overflow-slider-label]`，突變 `ui-overflow-slider-label-whole-width`。
 4. **`text_field` 程式組出的文件設了 `text_overflow`**：鍵清單已經不收，但程式組出的 `UiDocument` 可以設，writer 會寫出 reader 拒絕的鍵；驗證加一條「`text_field does not take text_overflow`」（`ValidationFailed`，指到該欄位），讓「驗證過的文件寫出去讀得回來」成立。
 5. **含 `…` 的測試字型還沒加**：本機沒有 fontTools（產生測試字型用的開發工具），要下載得先問使用者。`…` 這條路徑（字型有 U+2026 時用它、不用 `...`）目前沒有測試與突變；`...` 與「只截」兩條退路有。
+6. **「寫了就算」：`text_overflow` 存成 `std::optional`**（修訂 2，設計審查 B1／純淨審查 #5、#6）：第 3.3 節原寫 C++ 欄位是預設 `Clip` 的列舉、writer「不是 `clip` 時才寫」。這樣 v1／v2 文件寫了 `"text_overflow": "clip"` 會讀進來（版本擋的是值、不是鍵），而且寫回時這個鍵消失。改成 `std::optional<UiTextOverflow> overflow`（和同一個 struct 的 `color` 一樣：沒寫＝空），版本擋「寫了這個鍵」，writer 照讀到的寫回；畫的時候空＝`clip`。第 3.3 節的其餘（版本 3、不寫＝`clip`、golden 不動、不認得的值被拒）不變。新增突變 `ui-overflow-clip-accepted-old`、`ui-overflow-written-dropped`；`ui-overflow-clip-written` 改成 `ui-overflow-unwritten-written`（沒寫的不被寫成 `clip`）。

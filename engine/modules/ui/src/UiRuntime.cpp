@@ -19,7 +19,7 @@
 #include "engine/math/scalar/Scalar.hpp"
 #include "engine/text/Caret.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
-#include "UiTextOverflow.hpp"
+#include "UiTextEllipsis.hpp"
 
 namespace GYO::Engine::Ui {
 namespace {
@@ -78,14 +78,6 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
         };
         drawList.commands.emplace_back(UiGlyphDraw{rect, placement.page, placement.rect.x, placement.rect.y, color, clip});
     }
-}
-
-// The largest grapheme boundary of the layout at or before offset (Text::CaretAt takes grapheme boundaries only;
-// the text field edits by code point).
-[[nodiscard]] std::uint32_t SnapToGrapheme(const Text::TextLayout& layout, const std::size_t offset) noexcept {
-    const auto& boundaries = layout.graphemeBoundaries;
-    const auto after = std::upper_bound(boundaries.begin(), boundaries.end(), static_cast<std::uint32_t>(offset));
-    return after == boundaries.begin() ? 0U : *(after - 1);
 }
 
 // The bounds a text field's text is laid out in: inset like master's.
@@ -716,22 +708,25 @@ struct ComposeContext final {
     return font->second;
 }
 
-// utf8 in element's font and size, its lines wider than pixelBounds handled as the element's text_overflow says,
-// aligned in pixelBounds; an empty text, or one whose font is not in text, draws nothing.
+// The width an element's text lines are fitted to: none for clip (the default), width for ellipsis.
+[[nodiscard]] std::optional<float> FitWidth(const UiElement& element, const float width) noexcept {
+    switch (element.textStyle.overflow.value_or(UiTextOverflow::Clip)) {
+    case UiTextOverflow::Clip: return std::nullopt;
+    case UiTextOverflow::Ellipsis: return width;
+    }
+    return std::nullopt;
+}
+
+// utf8 in element's font and size, aligned in pixelBounds, its lines wider than fitWidth ellipsized (none: left as
+// they are, clipped by clipPixels); an empty text, or one whose font is not in text, draws nothing.
 void AppendText(const UiElement& element, const std::string_view utf8, const UiColor color,
-                const UiHorizontalAlign align, const Math::Rect pixelBounds, const Math::Rect clipPixels,
-                ComposeContext& context) {
+                const UiHorizontalAlign align, const Math::Rect pixelBounds, const std::optional<float> fitWidth,
+                const Math::Rect clipPixels, ComposeContext& context) {
     if (utf8.empty()) return;
     const std::string& font = FontAssetOf(element, context.document);
     const float sizePx = element.textStyle.pointSize * context.fit.scale;
     std::optional<std::string> fitted;
-    switch (element.textStyle.overflow) {
-    case UiTextOverflow::Clip:
-        break;
-    case UiTextOverflow::Ellipsis:
-        fitted = Detail::EllipsizeLines(context.text, font, sizePx, utf8, pixelBounds.width);
-        break;
-    }
+    if (fitWidth) fitted = Detail::EllipsizeLines(context.text, font, sizePx, utf8, ToTextAlign(align), *fitWidth);
     const PlacedText placed = PlaceText(context.text, font, sizePx, fitted ? std::string_view(*fitted) : utf8, align,
                                         element.textStyle.verticalAlign, pixelBounds);
     if (placed.layout == nullptr) return;
@@ -746,7 +741,7 @@ void AppendEditMarks(const PlacedText& placed, const TextEdit& edit, const std::
     UiDrawList& drawList = context.frame.drawList;
     std::vector<Text::Rect> rects;
     if (edit.selectAll && shownSize > 0) {
-        Text::RangeRects(layout, 0, SnapToGrapheme(layout, shownSize), rects);
+        Text::RangeRects(layout, 0, Detail::SnapToGrapheme(layout, shownSize), rects);
         UiColor shade = color;
         shade.alpha *= kSelectionAlpha;
         for (const Text::Rect& r : rects) {
@@ -754,8 +749,8 @@ void AppendEditMarks(const PlacedText& placed, const TextEdit& edit, const std::
         }
     }
     const float thickness = Math::Max(1.0F, std::round(sizePx * kUnderlineThickness));
-    const std::uint32_t compositionBegin = SnapToGrapheme(layout, edit.cursor);
-    const std::uint32_t compositionEnd = SnapToGrapheme(layout, edit.cursor + edit.composition.size());
+    const std::uint32_t compositionBegin = Detail::SnapToGrapheme(layout, edit.cursor);
+    const std::uint32_t compositionEnd = Detail::SnapToGrapheme(layout, edit.cursor + edit.composition.size());
     if (compositionEnd > compositionBegin) {
         rects.clear();
         Text::RangeRects(layout, compositionBegin, compositionEnd, rects);
@@ -768,7 +763,7 @@ void AppendEditMarks(const PlacedText& placed, const TextEdit& edit, const std::
     const std::size_t cursor = edit.compositionCursorByte < 0
         ? edit.cursor + edit.composition.size()
         : edit.cursor + Math::Min(static_cast<std::size_t>(edit.compositionCursorByte), edit.composition.size());
-    const Text::CaretRect caret = Text::CaretAt(layout, Text::Caret{SnapToGrapheme(layout, cursor)});
+    const Text::CaretRect caret = Text::CaretAt(layout, Text::Caret{Detail::SnapToGrapheme(layout, cursor)});
     const float width = Math::Max(1.0F, std::round(sizePx * kCaretWidth));
     drawList.commands.emplace_back(UiQuadDraw{
         {placed.origin.x + caret.x, placed.origin.y + caret.top, width, caret.height}, color, clip});
@@ -815,11 +810,13 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
         drawList.commands.emplace_back(UiImageDraw{pixels, element.sourceUv, element.textureAsset, *reads.color, clipPixels});
         break;
     case UiElementType::Text:
-        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels, clipPixels, context);
+        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels,
+                   FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::Button:
         AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
-        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels, clipPixels, context);
+        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels,
+                   FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::HorizontalSlider: {
         AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
@@ -831,9 +828,16 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
             pixels.width * 0.92F,
             pixels.height * 0.48F,
         };
-        AppendText(element, reads.text, reads.textColor, UiHorizontalAlign::Left, textBounds, clipPixels, context);
-        AppendText(element, FormatScalar(UiScalarValue{clamped}, element.valueFormat), reads.textColor,
-                   UiHorizontalAlign::Right, textBounds, clipPixels, context);
+        // The value is shown whole; the label fits in what is left of the line beside it.
+        const std::string value = FormatScalar(UiScalarValue{clamped}, element.valueFormat);
+        const Text::TextLayout* valueLayout =
+            context.text.Layout(FontAssetOf(element, context.document), element.textStyle.pointSize * context.fit.scale,
+                                value, Text::HorizontalAlign::Right);
+        const float valueWidth = valueLayout == nullptr ? 0.0F : valueLayout->width;
+        AppendText(element, reads.text, reads.textColor, UiHorizontalAlign::Left, textBounds,
+                   FitWidth(element, Math::Max(0.0F, textBounds.width - valueWidth)), clipPixels, context);
+        AppendText(element, value, reads.textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
+                   context);
         const Math::Rect track{
             pixels.x + pixels.width * 0.04F,
             pixels.y + pixels.height * 0.72F,
