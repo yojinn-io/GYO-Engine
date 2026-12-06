@@ -188,9 +188,6 @@ struct ClientAssets final {
 struct ClientControls final {
     static constexpr bool kInSummary = false;
     present::Controls controls;
-    // The game page was entered (the loading screen gone, 続ける, back from a page over the game): the game takes the
-    // pointer in the first frame without a box while the window has the focus.
-    bool resume = false;
     // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
     // pointer Esc was pressed or the window lost its focus.
     bool pauseAsked = false;
@@ -666,9 +663,6 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.uiHasPointer = boxShown;
     frame.tab = keys->JustPressed(I::KeyCode::Tab);
     frame.escape = keys->JustPressed(I::KeyCode::Escape);
-    // Entering the game page takes the pointer once the box is gone, and waits for the focus: a window behind another
-    // cannot hold the pointer, and the click that brings it to the front is the platform's, not the game's.
-    frame.take = !boxShown && frame.focused && std::exchange(c.resume, false);
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
@@ -2043,18 +2037,23 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     return {};
 }
 
-// GamePage.Enter.Playing: the game takes the pointer once no box is over it (ReadControls), whichever way the page was
-// entered: the loading screen gone, 続ける, back from the merchant or the stash.
+// GamePage.Enter.Playing: the game asks for the pointer, whichever way the page was entered (the loading screen gone,
+// 続ける, back from the merchant or the stash); the controls take it in the first frame with the focus and no box over
+// the game (ReadControls): a window behind another holds no pointer, and the click that brings it to the front is the
+// platform's, not the game's.
 // Playing -> Paused when the pointer is given back (Tab, Esc, the focus lost) or Esc is pressed: a change, not a pointer
-// the game does not have yet (taking it is no pause). Paused -> Playing by 続ける (Resume): the pause's box has the
-// pointer, a click or Tab under it is the box's (ReadControls). PlayOnCapture: a pause whose box is not shown (its
-// document failed) is left as the game takes the pointer.
+// the game does not have yet (taking it is no pause). The pause drops a request not yet taken (asked in the frame the
+// page was entered, it would take the pointer under the pause's box before the box shows). Paused -> Playing by 続ける
+// (Resume): the pause's box has the pointer, a click or Tab under it is the box's (ReadControls). PlayOnCapture: a pause
+// whose box is not shown (its document failed) is left as the game takes the pointer.
 K::SystemResult EnterPlaying(K::ResMut<ClientControls> controls) {
-    controls->resume = true;
+    controls->controls.RequestPointer();
     return {};
 }
-K::SystemResult PauseOnRelease(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls->pauseAsked) page->Request(GamePage::Paused);
+K::SystemResult PauseOnRelease(K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
+    if (!controls.Read().pauseAsked) return {};
+    controls->controls.CancelPointerRequest();
+    page->Request(GamePage::Paused);
     return {};
 }
 K::SystemResult PlayOnCapture(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
@@ -4232,6 +4231,11 @@ ClientStatus StatusOf(K::World& world) {
         status.endReason = view->endReason;
     }
     if (const auto* controls = world.Resource<ClientControls>()) status.captured = controls->controls.Captured();
+    if (world.Types().ResourceIdOf<ClientHud>()) {
+        if (const auto* hud = world.Resource<ClientHud>()) {
+            if (const auto text = hud->texts.find(kStatusText); text != hud->texts.end()) status.hudStatus = text->second.text;
+        }
+    }
     if (world.Types().ResourceIdOf<GameReadiness>()) {
         if (const auto* readiness = world.Resource<GameReadiness>()) {
             status.ready = readiness->ready;

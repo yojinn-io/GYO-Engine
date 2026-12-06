@@ -395,6 +395,7 @@ struct ClientStatus final {
     bool started = false;   // the match has started (the loading screen is gone)
     bool playing = false;  // its own player is there
     bool captured = false; // it has the pointer
+    std::string hudStatus; // the HUD's status line (empty: none shown)
     std::string mismatch;  // the content mismatch, if any
     bool ended = false;    // the connection ended (refused, timed out, closed by the Match)
     std::string endReason; // why, in the player's words

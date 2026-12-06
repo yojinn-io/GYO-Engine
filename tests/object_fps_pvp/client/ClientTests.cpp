@@ -440,7 +440,8 @@ struct Setup final {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         REQUIRE_MESSAGE(shown(), "the game shows (loaded, drawn and started)");
-        Frames(2);
+        for (int i = 0; i < 20 && !PC::StatusOf(Client()).captured; ++i) Frame();
+        REQUIRE_MESSAGE(PC::StatusOf(Client()).captured, "the game took the pointer as the loading screen went");
     }
     void Frame() {
         const bool step = frame++ % framesPerStep == 0;
@@ -680,7 +681,6 @@ TEST_CASE("client: E reaches the Match as one interaction press (four frames a s
     REQUIRE(PC::StatusOf(setup.Client()).playing);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     setup.Shown();
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     setup.Frames(8);
     // E down in the second frame of a step, up two frames later; the Match's steps that carry the press are counted.
     std::set<std::uint64_t> pressedAt;
@@ -719,7 +719,6 @@ TEST_CASE("client: J5 while the main thread stops, the lent Sim World steps on, 
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
     setup.Shown();
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     // W and Space held from here on: every step's input walks forward (and, with the shipped hold_jump, asks to jump)
     // while the controls are fresh.
     setup.Next().keys.push_back(Key(I::KeyCode::W));
@@ -852,7 +851,6 @@ TEST_CASE("client: with the Sim World lent, a click among several frames between
     I::MouseButtonInput click;
     click.button = I::MouseButton::Left;
     click.position = {640.0F, 360.0F};
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     setup.Frames(20);
     const std::uint32_t shotsBefore = GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots;
     O::WorldLease lease = std::move(setup.client->Lend("Sim")).value();
@@ -1203,7 +1201,6 @@ TEST_CASE("client: holding Space jumps again on every landing; letting go stops"
     REQUIRE(MatchTables(*ShippedContent()).movement.holdJump);
     // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
     setup.Shown();
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
     const auto takeoffs = [&](const int frames) {
@@ -1396,7 +1393,6 @@ TEST_CASE("client: a shot kicks the first-person weapon up and it comes back") {
         setup.Next().buttons.push_back(click);
         setup.Frame();
     };
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     setup.Frames(4);
     press(I::ButtonState::Pressed);  // fires
     press(I::ButtonState::Released);
@@ -1515,7 +1511,6 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
 TEST_CASE("client: a door looked at within reach is prompted; E opens it, its picture swings and it is heard; shut again, too") {
     Setup setup;
     setup.Shown();
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     constexpr K::EntityId door = PW::SceneEntity(1);
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
@@ -1584,7 +1579,6 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
 TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting when it would not; E picks it up") {
     Setup setup;
     setup.Shown();
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
@@ -1877,7 +1871,6 @@ TEST_CASE("client: no sound settings while there are weapons: the game plays, a 
             setup.Next().buttons.push_back(click);
             setup.Frame();
         };
-        REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
         setup.Frames(4);
         const std::uint32_t shots = GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots;
         const std::uint64_t before = SoundsSubmitted(*setup.client);
@@ -2350,7 +2343,6 @@ TEST_CASE("client: the fists' first person: their arms drawn, Idle and the punch
             setup.Frame();
         }
     };
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     // The Nailer (all five clips) in hand: nothing dropped. Then empty hands at the Match: the fists.
     setup.Frames(30);
     {
@@ -3114,7 +3106,8 @@ void PlaySolo(Setup& setup) {
     }
     REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "the own player reached the Frame World");
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started; }));
-    setup.Frames(3);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }, 20),
+                    "the game took the pointer as the loading screen went");
 }
 
 // The pause page's 撤退する (its focused button), as the player evacuates.
@@ -4250,7 +4243,7 @@ TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives
         return root != nullptr ? root->canvas : std::string();
     };
     REQUIRE(canvas().empty());
-    // The window loses its focus before the game took the pointer: the pause.
+    // The window loses its focus while the game has the pointer: the pause.
     auto* window = setup.Client().ResourceMut<W::WindowState>();
     window->known = true;
     window->physicalSize = {1280, 720};
@@ -4278,16 +4271,22 @@ TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-tab] " << canvas());
 }
 
+namespace {
+
+// The loading page's root is up.
+bool LoadingShown(Setup& setup) {
+    const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    return root != nullptr && root->canvas == "loading";
+}
+
+} // namespace
+
 TEST_CASE("client: the game takes the pointer as the loading screen goes, without a click: no shot, no pause") {
     Setup setup;
     setup.Loaded();
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    const auto loadingThere = [&setup] {
-        const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
-        return root != nullptr && root->canvas == "loading";
-    };
-    REQUIRE(loadingThere());
+    REQUIRE(LoadingShown(setup));
     // The left button goes down under the loading screen and stays down: the box's, never the game's trigger.
     const GYO::Engine::Math::Vec2 corner{20.0F, 20.0F};
     setup.Next().moves.push_back(I::CursorMoved{corner, {}});
@@ -4300,12 +4299,11 @@ TEST_CASE("client: the game takes the pointer as the loading screen goes, withou
     setup.Frame();
     // The loading screen's frames: the pointer is not the game's.
     bool heldWhileLoading = false;
-    for (int i = 0; i < 2000 && loadingThere(); ++i) {
-        heldWhileLoading = heldWhileLoading || PC::StatusOf(setup.Client()).captured;
-        setup.Frame();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    REQUIRE_MESSAGE(!loadingThere(), "the loading screen went");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        heldWhileLoading = heldWhileLoading || PC::StatusOf(setup.Client()).captured;
+                        return !LoadingShown(setup);
+                    }, 2000),
+                    "the loading screen went");
     CHECK_FALSE_MESSAGE(heldWhileLoading, "[pvp-enter-takes] the loading screen keeps the pointer");
     // The first frame that starts without the box takes it, as 続ける does; no click.
     setup.Frame();
@@ -4329,13 +4327,12 @@ TEST_CASE("client: a window without the focus when the loading screen goes takes
     window->known = true;
     window->physicalSize = {1280, 720};
     window->focused = false;
-    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
-    setup.Frames(5);  // the loading page leaves (a request, applied next frame)
-    REQUIRE_MESSAGE(setup.Root() == 0, "the loading screen went");
+    REQUIRE(FramesUntil(setup, [&] { return !LoadingShown(setup); }, 2000));
+    setup.Frames(5);
     CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-enter-unfocused-waits] a window without the focus holds no pointer");
     CHECK_MESSAGE(setup.Root() == 0, "[pvp-enter-unfocused-waits] no pause");
-    // Without the pointer the HUD shows HP and ammo only: no hint to click (the status line is empty).
-    CHECK_MESSAGE(TextPictures(setup.Client()) == 2, "[pvp-enter-no-hint] " << TextPictures(setup.Client()));
+    // Without the pointer the HUD asks for nothing (no hint to click).
+    CHECK_MESSAGE(PC::StatusOf(setup.Client()).hudStatus.empty(), "[pvp-enter-no-hint] " << PC::StatusOf(setup.Client()).hudStatus);
     // The window comes to the front: the game takes the pointer, no click needed (the platform keeps the click that
     // brings a window to the front).
     setup.Client().ResourceMut<W::WindowState>()->focused = true;
@@ -4344,6 +4341,40 @@ TEST_CASE("client: a window without the focus when the loading screen goes takes
     setup.Frames(40);
     CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == 0, "[pvp-enter-focus-takes] no shot");
     CHECK_MESSAGE(setup.Root() == 0, "[pvp-enter-focus-takes] no pause");
+}
+
+TEST_CASE("client: Esc or the focus lost in the frame the game is entered: the pause, and it stays; the pointer the player's") {
+    for (const bool escape : {true, false}) {
+        CAPTURE(escape);
+        Setup setup;
+        setup.Loaded();
+        // The frame the loading screen asks for the game (ready and started): the next one enters it.
+        REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready && PC::StatusOf(setup.Client()).started; }, 2000));
+        REQUIRE(LoadingShown(setup));
+        if (escape) {
+            setup.Next().keys.push_back(Key(I::KeyCode::Escape));
+        } else {
+            auto* window = setup.Client().ResourceMut<W::WindowState>();
+            window->known = true;
+            window->physicalSize = {1280, 720};
+            window->focused = false;
+        }
+        setup.Frame();
+        REQUIRE_FALSE_MESSAGE(LoadingShown(setup), "the game page was entered in this frame");
+        if (escape) setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        // Once the pause is up it stays, and the pointer stays the player's.
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400), "[pvp-enter-pause-stays] the pause came");
+        setup.Client().ResourceMut<W::WindowState>()->focused = true;  // back in front, under the pause
+        bool left = false;
+        bool taken = false;
+        for (int i = 0; i < 30; ++i) {
+            setup.Frame();
+            left = left || !CanvasShown(setup, "pause");
+            taken = taken || PC::StatusOf(setup.Client()).captured;
+        }
+        CHECK_FALSE_MESSAGE(left, "[pvp-enter-pause-stays] the pause went away");
+        CHECK_FALSE_MESSAGE(taken, "[pvp-enter-pause-stays] the game took the pointer under the pause");
+    }
 }
 
 namespace {
@@ -4720,10 +4751,6 @@ GYO::Engine::Math::Vec3 GroundForward(K::World& world) {
     return {};
 }
 
-// The own player has the pointer (the game took it as the loading screen went), so the mouse turns the view.
-void Capture(Setup& setup) {
-    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
-}
 
 // The other player stood a few metres before the own player's eye (at the Match: the Clients follow it).
 K::EntityId RivalBefore(Setup& setup, const float metres) {
@@ -4743,7 +4770,6 @@ K::EntityId RivalBefore(Setup& setup, const float metres) {
 TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {
     Setup setup;
     setup.Shown();
-    Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     K::World& client = setup.Client();
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
@@ -4801,7 +4827,6 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
     constexpr float kLowered = 0.003F;
     Setup setup;
     setup.Shown();
-    Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     K::World& client = setup.Client();
     K::World& match = GameWorld(*setup.match);
@@ -4926,7 +4951,6 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
 TEST_CASE("client: overhead: the other player hit many times still has no health bar") {
     Setup setup;
     setup.Shown();
-    Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     for (int shot = 0; shot < 3; ++shot) {
@@ -4952,7 +4976,6 @@ TEST_CASE("client: overhead: turned away the name hides; the other player gone, 
     // Seat rules that keep no seat (the shipped ones keep it until the game ends).
     Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, HoldContent(0.0));
     setup.Shown();
-    Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     K::World& client = setup.Client();
     const LabelParts parts = PartsOf(client, rival);
@@ -4982,7 +5005,6 @@ TEST_CASE("client: overhead: turned away the name hides; the other player gone, 
 TEST_CASE("client: overhead: a name shows only while the crosshair rests on its player, lingers, then fades; smaller far away") {
     Setup setup;
     setup.Shown();
-    Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     K::World& client = setup.Client();
     const auto& s = setup.presentation->overhead;
@@ -5034,7 +5056,6 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
 TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour") {
     Setup setup;
     setup.Shown();
-    Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     const auto& marker = *setup.presentation->hitFeedback.hitMarker;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
@@ -6389,7 +6410,6 @@ TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the
     PW::PutCarried(match, own, plan, nextItem);
     *match.GetMut<PW::ActiveItem>(own) = before;  // the Nailer stays in hand
     setup.Frames(30);
-    REQUIRE(PC::StatusOf(setup.Client()).captured);  // taken as the loading screen went
     setup.Press(I::KeyCode::Digit2);
     setup.Next().keys.push_back(Key(I::KeyCode::Digit2, I::ButtonState::Released));
     setup.Frames(120);
@@ -6469,7 +6489,6 @@ TEST_CASE("client: a shot's sound is played from its sync point on") {
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
     K::World& match = GameWorld(*setup.match);
-    Capture(setup);
     setup.Frames(120);
     REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 0U); // the Nailer
     auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
@@ -6512,7 +6531,6 @@ TEST_CASE("client: a reload's sound that starts after its time starts that far i
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
     K::World& match = GameWorld(*setup.match);
-    Capture(setup);
     setup.Frames(120);
     REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 0U); // the Nailer
     const K::EntityId nailer = PW::HeldWeapon(match, own);
@@ -6554,7 +6572,6 @@ TEST_CASE("client: a punch is silent, the own and the other player's; the other 
     // Both empty-handed at the Match: the fists.
     *match.GetMut<PW::ActiveItem>(own) = PW::ActiveItem::Holding(0);
     *match.GetMut<PW::ActiveItem>(rival) = PW::ActiveItem::Holding(0);
-    Capture(setup);
     setup.Frames(120);
     REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 2U);
     // The own punch.
@@ -6607,7 +6624,6 @@ TEST_CASE("client: F held to its seconds holsters the Nailer at the Match, heard
     REQUIRE(own != 0);
     K::World& match = GameWorld(*setup.match);
     REQUIRE(*match.Get<PW::ActiveItem>(own) == PW::ActiveItem::Holding(1));
-    Capture(setup);
     setup.Frames(30);
     const double hold = setup.presentation->controls.holsterHoldSeconds;
     const int frames = static_cast<int>(std::ceil(hold * 60.0));
@@ -6664,7 +6680,6 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
                                              options.stage = stage;
                                          });
     setup->Shown();
-    Capture(*setup);
     CHECK_MESSAGE(setup->Screen().stage == "safehouse", "[pvp-safe-client] " << setup->Screen().stage);
     for (const std::uint32_t object : {301U, 401U, 501U}) {
         CAPTURE(object);
@@ -6727,7 +6742,6 @@ TEST_CASE("client: safehouse: a single player sets off at the gate: back to its 
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     CHECK(setup.Screen().stage == "safehouse");
     PlaySolo(setup);
-    Capture(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
@@ -6782,7 +6796,6 @@ void SoloSafehouse(Setup& setup) {
     setup.Press(I::KeyCode::Enter);
     REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
     PlaySolo(setup);
-    Capture(setup);
 }
 
 // Esc pressed and let go (pressed again, it is a new press).
@@ -7029,7 +7042,6 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
                                              options.stage = stage;
                                          });
     setup->Shown();
-    Capture(*setup);
     K::World& match = GameWorld(*setup->match);
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     REQUIRE(own != 0);
@@ -7258,7 +7270,6 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
                                              options.stage = stage;
                                          });
     setup->Shown();
-    Capture(*setup);
     K::World& match = GameWorld(*setup->match);
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     REQUIRE(own != 0);
