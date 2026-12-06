@@ -1,9 +1,10 @@
 #pragma once
 
 // The stash page's moves (safehouse phase 1 declaration section 4): an item between the save's carried list and its
-// stash, the player's own doing. Put away, a carried item goes whole, its state with it, to the end of the stash (the
-// stash has no slots and no stacks). Taken out, a stashed item goes into the carried list by the pickup's rule
-// (CarriedPlacer): what fits goes, the rest of a stack stays in the stash. Nothing else of the save changes.
+// stash, the player's own doing. Put away, a carried item goes whole, its state and what is inside it with it, to the
+// end of the stash (the stash has no slots and no stacks). Taken out, a stashed item goes into the carried list by the
+// pickup's rule (CarriedPlacer), a container with what is inside it (not checked here: the entry checks it): what fits
+// goes, the rest of a stack stays in the stash. Nothing else of the save changes.
 
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
@@ -19,7 +20,8 @@
 namespace object_fps_pvp::client {
 
 // Why nothing moved: no item at that place of its list; the rules know no such item; its state is not one of the
-// item's (the reason in detail); no free slot of its kinds; no free slot and no stack of its kind with room.
+// item's, or it holds items but is no container (the reason in detail); no free slot of its kinds; no free slot and no
+// stack of its kind with room.
 enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom };
 [[nodiscard]] const char* ToString(StashRefusalCode code) noexcept;
 struct StashRefusal final {

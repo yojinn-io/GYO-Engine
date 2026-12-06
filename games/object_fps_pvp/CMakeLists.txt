@@ -48,6 +48,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
+    src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
     src/sim/Movement.cpp
     src/sim/MovementAbility.cpp
@@ -104,7 +105,7 @@ endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
-        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::PerformanceOverlay
+        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay
     PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender
     SOURCES
     src/client/BoxModel.cpp

@@ -74,13 +74,16 @@ StashMove TakeOut(const PW::GameRules& rules, const PlayerSave& save, const std:
     if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) {
         return Refused(save, StashRefusalCode::BadState, stashed, std::move(reason));
     }
+    if (!stashed.contents.empty() && rules.items[*definition].container.empty()) {
+        return Refused(save, StashRefusalCode::BadState, stashed, "contents for an item that is not a container");
+    }
     CarriedPlacer placer(rules, save.carried);
-    PlacedItem placed = placer.Place(PW::PickupContent{*definition, stashed.rounds, stashed.count});
+    PlacedItem placed = placer.Place(PW::PickupContent{*definition, stashed.rounds, stashed.count}, stashed.contents);
     if (placed.refused) return Refused(save, RefusalOf(*placed.refused), stashed);
     StashMove move;
     move.save = save;
     move.save.carried = placer.Carried();
-    move.item = StashedItem{stashed.item, stashed.rounds, stashed.count - placed.left};
+    move.item = StashedItem{stashed.item, stashed.rounds, stashed.count - placed.left, stashed.contents};
     if (placed.left == 0) {
         move.save.stash.erase(move.save.stash.begin() + static_cast<std::ptrdiff_t>(index));
     } else {

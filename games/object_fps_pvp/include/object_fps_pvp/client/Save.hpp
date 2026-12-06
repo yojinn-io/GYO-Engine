@@ -5,16 +5,20 @@
 // keeps outside (the stash), its record, and the game it entered that may still hold its items (the entry).
 //
 //   {
-//     "version": 1,
-//     "carried": [ { "item": "nailer_v2", "slot": "primary", "rounds": 12 }, { "item": "nail_ammo", "slot": "pocket_1", "count": 120 } ],
-//     "stash":   [ { "item": "nail_ammo", "count": 30 } ],
+//     "version": 2,
+//     "carried": [ { "item": "nailer_v2", "slot": "primary", "rounds": 12 }, { "item": "nail_ammo", "slot": "pocket_1", "count": 120 },
+//                  { "item": "pack_basic", "slot": "backpack", "contents": [ { "item": "nail_ammo", "slot": "pack_1", "count": 60 } ] } ],
+//     "stash":   [ { "item": "nail_ammo", "count": 30 }, { "item": "pack_basic", "contents": [ ... ] } ],
 //     "record":  { "games": 3, "deaths": 5 },
 //     "entry":   { "request": "<hex>", "match": "<hex>", "user": "<hex>", "where": { "room": 7, "gateway": "<address>" },
 //                  "hold_seconds": 3, "received": false }
 //   }
 //
-// carried: entries of the entry's kind (world::CarriedItem; their order means nothing, the slot places each). stash: an
-// item's id and its state, no slot. rounds and count are written only when not 0 (absent: 0). record: required.
+// carried: entries of the entry's kind (world::CarriedItem; their order means nothing, the slot places each), a tree:
+// contents, the items inside a container, each with its slot in the container (inventory-i4-data declaration 4.9), at
+// most world::kMaxCarriedDepth deep. stash: an item's id and its state, no slot, and its contents as carried's. rounds,
+// count and contents are written only when not 0 or empty (absent: 0, empty). record: required. Version 1 is version 2
+// without contents (read as it is; a version 1 save with contents is not one).
 // entry: optional; where is a Gateway's room ({room, gateway}) or a Match's address ({address}); hold_seconds is written
 // when the seat rules had it (absent: the seat is kept until the game ends). Whether an item's id
 // or a slot is known is not the save's question: the entry's plan asks it (world::PlanCarried), and the save keeps what
@@ -24,6 +28,7 @@
 #include "object_fps_pvp/world/CarriedWire.hpp"
 
 #include "engine/base/Result.hpp"
+#include "engine/save_version/SaveVersion.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -35,7 +40,8 @@
 
 namespace object_fps_pvp::client {
 
-inline constexpr std::uint64_t kSaveVersion = 1;
+// The version written (2), and the oldest read (1).
+inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 1};
 
 // Why the save could not be read or written.
 enum class SaveFailureCode : std::uint8_t {
@@ -47,11 +53,13 @@ enum class SaveFailureCode : std::uint8_t {
 [[nodiscard]] const char* ToString(SaveFailureCode code) noexcept;
 using SaveFailure = GYO::Engine::Base::Error<SaveFailureCode>;
 
-// An item in the stash: its definition's id and its state (a weapon's rounds, a stack's count; 0 for none).
+// An item in the stash: its definition's id, its state (a weapon's rounds, a stack's count; 0 for none) and, for a
+// container, the items inside it (each in its slot of the container).
 struct StashedItem final {
     std::string item;
     std::uint32_t rounds = 0;
     std::uint32_t count = 0;
+    std::vector<world::CarriedItem> contents{};
     friend bool operator==(const StashedItem&, const StashedItem&) = default;
 };
 
@@ -107,14 +115,15 @@ struct PlayerSave final {
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path,
                                                                              const std::function<void(PlayerSave&)>& change);
 
-// The entries of the list a player entered with that the entry refused (CarriedRefusal::index into entered; one outside
-// entered is no entry), moved from the carried list to the stash with their state: the carried list becomes entered
-// without them. None refused: the save is as it was. The refusals are the player's own (the World keeps every user's:
+// The entries of the list a player entered with that the entry refused (CarriedRefusal::index, a place in entered in
+// pre-order; one outside entered is no entry), moved from the carried list to the stash's top with their state and what
+// is inside them: the carried list becomes entered without them (a container whose entry was refused goes whole; one
+// whose content was refused stays, without it). None refused: the save is as it was. The refusals are the player's own (the World keeps every user's:
 // the caller gives this user's).
 void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
 
-// A carried item added to the end of the stash, its state with it (the stash has no slot and no stack); the carried
-// list is the caller's to change.
+// A carried item added to the end of the stash, its state and what is inside it with it (the stash's top has no slot
+// and no stack); the carried list is the caller's to change.
 void AddToStash(PlayerSave& save, const world::CarriedItem& item);
 
 // A single player's game settled (save-loadout declaration 6.2, 6.7): one more game, its deaths added, and the carried
@@ -122,8 +131,8 @@ void AddToStash(PlayerSave& save, const world::CarriedItem& item);
 void SettleSoloGame(PlayerSave& save, std::span<const world::CarriedItem> now, std::uint64_t deaths);
 
 // The Match's first receipt of a multiplayer entry (save-loadout declaration 6.3 point 4, 6.7): the carried list is
-// in the Match now (empty here), the entries of entered it refused (RefusedEntry::index; one outside entered is no
-// entry) go to the stash with their state, one more game, and the entry's receipt is written (when the save's entry is
+// in the Match now (empty here), the entries of entered it refused (RefusedEntry::index, in pre-order as StashRefused;
+// one outside entered is no entry) go to the stash with their state and what is inside them, one more game, and the entry's receipt is written (when the save's entry is
 // this request's).
 void TakeReceipt(PlayerSave& save, std::uint64_t request, std::span<const world::CarriedItem> entered,
                  std::span<const world::RefusedEntry> refused);

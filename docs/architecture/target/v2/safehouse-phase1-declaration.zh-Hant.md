@@ -17,7 +17,7 @@
 | **E1** `v8-product-expedition` | **已合併**（#421，`49de83e55`，使用者在主會話說「合併 #421」） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
 | **T** `v8-product-training-no-save` | **已合併**（#431，`30ea0eb96`，使用者在主會話說「合併 #418、#435、#431」） | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431）；CTest 19/19；相關突變處理後全殺；純粹 Code Review 已處理（第 2.8 節）；L1 三平台 success（run 47399191137）；跟上 gyo2 後重驗（突變 89 個全殺、L1 run 47424619134，dev_log） |
 | **S1** `v8-product-safehouse-base` | **已合併**（#441，`3575639d1`，使用者在主會話說「合併 #438、#439、#440、#441」） | 分支 `claude/gyo2-safehouse-phase1-s1`（PR #441）；CTest 19/19；相關突變 32/32；L1 `f4e0c175f`（run 47455522803）三平台 success；跟上 gyo2（#438、#439）後 CTest 19/19、相關突變 35/35、L1 run 47480962137（dev_log「跟上 gyo2」）；既有測試改三處出貨內容的斷言（第 3.6 節，主會話已確認：HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`）；Goxel 圖未到，先用初稿 |
-| **S4** `v8-product-stash-ui` | 完成，等使用者在主會話說「合併」 | 分支 `claude/gyo2-safehouse-phase1-s4`（PR #448，從 gyo2 `d42c9b0ef` 開，含 #411 商人）；審查後相關突變 59/59、CTest 19/19；L1 `2550710c4`（run 47540009233）三平台 success；既有突變的 `find` 搬移見第 4.6、4.7 節；F2、F3、F6、F8 轉主會話 |
+| **S4** `v8-product-stash-ui` | 使用者已說「合併」（2026-12-06）；先跟上 gyo2（#432，第 4.8 節），L1 待結果 | 分支 `claude/gyo2-safehouse-phase1-s4`（PR #448，從 gyo2 `d42c9b0ef` 開，含 #411 商人）；審查後相關突變 59/59、CTest 19/19；L1 `2550710c4`（run 47540009233）三平台 success；既有突變的 `find` 搬移見第 4.6、4.7 節；F2、F3、F6、F8 轉主會話 |
 
 ---
 
@@ -393,4 +393,16 @@ Fable 5.2／high，只給 git 範圍 `d42c9b0ef..54ece6807`。12 條，正常流
 | F12 | 測試按 Tab 次數找按鈕；座標與靈敏度是字面值；頁面測試沒用 `SaveFolder`；單元測試用出貨內容 | **不採用** | 和同檔既有的頁面測試一致（`TempDirectory` 73 處、商人頁也按 Tab）；改成依元素聚焦要加測試輔助，屬整體整理 |
 
 審查後跟著改的突變 `find`（意思不變）：`sv-save-rewrite-drops-rest`、`mc-shop-refused-to-stash`、`mc-shop-refused-written`、`mc-shop-record-cleared`（改到 `RewriteSaveIf` 的 `change` 裡）；`mc-shop-unreadable-written`（讀不了不寫的那一行搬到 `Save.cpp` 的 `RewriteSaveIf`）；`sv-settle-stashes-entered`、`pvp-stash-put-loses-state`（`AddToStash`）；`pvp-stash-take-no-room-taken`、`pvp-stash-take-bad-state-taken`、`pvp-stash-take-unknown-unsaid`、`pvp-stash-refused-written`、`pvp-stash-list-stale`、`pvp-stash-pick-ignored`（跟著 F1、F7、F11 的程式）。
+
+### 4.8 跟上 gyo2（#432 I4-data：存檔第 2 版、「身上」是樹）
+
+使用者 2026-12-06 對 #448 說了「合併」；合併前先把剛合進 gyo2 的 #432（`4323a55ce`）merge 進來（主會話交代）。#432 讓「身上」與倉庫的每一件都可以帶 `contents`（容器裡的件），規則是「照樹寫、整件不拆」（I4-data 宣告 4.5、4.9：被拒的容器連內容整件進倉庫、不拆）。和 S4 的「整件連同狀態搬」（S4-J1）一致，沒有矛盾，照下面寫：
+
+| 代號 | 自判 | 依據 |
+|---|---|---|
+| **S4-J7** | 預ける：容器連內容整件加到倉庫最後（`AddToStash` 帶 `contents`，和 #432 的 `StashOf` 同一個寫法；`StashOf` 已在第 4.7 節改名）。取り出す：容器連內容整件放進它佔的格（`CarriedPlacer::Place` 收那件的內容，只放進新佔的格）；內容不在這裡逐件檢查，下次進場由 `PlanCarried` 照 I4-data 的規則處理（被拒的整件回倉庫） | I4-data 宣告 4.5「不拆」、4.9「整件（含 `contents`）」；倉庫頁拆內容就要決定裡面的件去哪，那是 I4-ui 的拖放 |
+| **S4-J8** | 不是容器的件卻帶內容 → 取り出す拒絕（`BadState`，原因「contents for an item that is not a container」） | `PlanCarried` 對同一種件也拒絕（`Carried.cpp`）；疊的件會被併進別的疊，內容會掉 |
+| **S4-J9** | 「身上」已有的容器在取出別的件時連內容照原樣留下（`CarriedPlacer` 複製整棵樹，只改疊的數量、在最後加一件） | 商人 `mc-give-keeps-contents`（#432）同一條：商人與倉庫共用 `CarriedPlacer` |
+
+衝突兩檔：`Save.cpp`（#432 的 `SplitRefused`／`StashAll` 照收，`StashAll` 改呼叫 `AddToStash`）、`mutations.json`（`sv-settle-stashes-entered` 收 #432 的 `StashAll` 寫法）。`mc-give-contents-dropped`（#432）的 `find` 在 #432 的 `GiveOffer` 裡複製「身上」那一行；本線由 `CarriedPlacer` 的建構子複製，改指那裡，意思不變。`pvp-stash-put-loses-state`、`pvp-stash-moved-whole` 的 `find` 跟著帶 `contents` 的寫法。新測試 `client: stash: a container moves …`（`[st-contents]`）與「a box holding items」一案；新突變 `pvp-stash-put-drops-contents`、`pvp-stash-take-drops-contents`、`pvp-stash-placer-drops-contents`、`pvp-stash-take-contents-unchecked`。
 

@@ -34,9 +34,9 @@ class CarriedPlacer final {
 public:
     CarriedPlacer(const world::GameRules& rules, std::span<const world::CarriedItem> carried);
 
-    // Places what of the item fits (its definition is one of the rules' items, its state one PlanInstance makes).
-    // Refused: the list is as it was.
-    PlacedItem Place(const world::PickupContent& item);
+    // Places what of the item fits (its definition is one of the rules' items, its state one PlanInstance makes), what
+    // is inside it (a container's) going with it into the slot it takes. Refused: the list is as it was.
+    PlacedItem Place(const world::PickupContent& item, std::span<const world::CarriedItem> contents = {});
 
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 

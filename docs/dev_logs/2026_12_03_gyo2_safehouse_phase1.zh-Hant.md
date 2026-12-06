@@ -178,3 +178,16 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 修正後：相關突變 59 個（審查前的 56 個，加上新的 3 個；`Save.cpp`、`Stash.cpp`、`Merchants.cpp`、`CarriedPlacer.cpp` 的突變全在內）59/59 killed；倉庫 11 案、商人 16 案全過；全量建置無警告；CTest `-R object_fps_pvp`（含 network）19/19。
 - L1 `0af239a40`（run 47534199843）：windows-x64、macos-arm64 success；linux-x64 的測試全過，但「和基準比對編譯警告」失敗：GCC 對 `StashTests.cpp` 的指定初始化（`SaveEntry{.request = …, .where = …}`）報 `-Wmissing-field-initializers`（本機 Clang 不報；S4 初版就有）。改成和其他測試一樣依位置寫齊欄位。
 - L1 `2550710c4`（run 47540009233）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。S4 完成，等使用者在主會話說「合併」。
+
+### 跟上 gyo2（#432 I4-data）
+
+- 使用者 2026-12-06 對 #448 說了「合併」；主會話交代合併前先把剛合進 gyo2 的 #432（存檔第 2 版、「身上」是樹，`4323a55ce`）merge 進來。fetch 後一般 merge `origin/gyo2`，不 rebase。
+- 衝突兩檔：`Save.cpp`（收 #432 的 `SplitRefused`／`StashAll`，`StashAll` 改呼叫本線的 `AddToStash`，它帶上 `contents`，等於 #432 的 `StashOf`）、`mutations.json`（`sv-settle-stashes-entered` 收 #432 的寫法）。
+- 倉庫頁照樹寫（宣告 4.8 的 S4-J7～J9）：
+  - 預ける：容器連內容整件進倉庫。
+  - 取り出す：`CarriedPlacer::Place` 多收那件的內容，放進新佔的格；內容不在這裡檢查，下次進場由 `PlanCarried` 處理。
+  - 不是容器卻帶內容 → `BadState`（和 `PlanCarried` 一致）。
+  - 「身上」已有的容器取出別的件時照原樣留下。
+- 兩邊的規則沒有矛盾（I4-data 4.5、4.9「整件、不拆」和 S4-J1「整件連同狀態」一致），沒有停。
+- 改指 `find`：`mc-give-contents-dropped`（#432 的，複製「身上」那一行在本線的 `CarriedPlacer` 建構子）、`pvp-stash-put-loses-state`、`pvp-stash-moved-whole`。新突變 4 個（`pvp-stash-put-drops-contents`、`-take-drops-contents`、`-placer-drops-contents`、`-take-contents-unchecked`），新測試 `[st-contents]` 與「a box holding items」。
+- 驗證：全量建置無警告；`ctest -L "cpu|shader"` 295 個中 293 過，`gyo_os_tests`、`os.wake_fallback` 在 `-j6` 下逾時（60 s），單獨重跑兩個都過（約 0.5 s），和本次改動的檔案無關；相關突變（D184：新的、`find` 在 `Save.cpp`／`Stash.cpp`／`CarriedPlacer.cpp`／`Merchants.cpp`、殺它們的倉庫測試改過的）56/56 killed。新 head 的 L1 待結果。

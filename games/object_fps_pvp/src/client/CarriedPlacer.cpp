@@ -25,7 +25,7 @@ PW::HeldEntry CarriedPlacer::EntryOf(const std::size_t at) const {
                          .count = stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt};
 }
 
-PlacedItem CarriedPlacer::Place(const PW::PickupContent& item) {
+PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<const PW::CarriedItem> contents) {
     const bool stacks = rules_.items[item.definition].stack.has_value();
     const PW::PickupPlan plan = PW::PlanPickup(rules_, held_, PW::Item{item.definition}, stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt);
     PlacedItem placed;
@@ -43,7 +43,8 @@ PlacedItem CarriedPlacer::Place(const PW::PickupContent& item) {
     }
     if (plan.slot != 0) {
         const std::string& slot = rules_.slots[plan.slot - 1].name;
-        carried_.push_back(PW::CarriedItem{rules_.items[item.definition].id, slot, item.rounds, stacks ? item.count - merged : 0});
+        carried_.push_back(PW::CarriedItem{rules_.items[item.definition].id, slot, item.rounds, stacks ? item.count - merged : 0,
+                                           std::vector<PW::CarriedItem>(contents.begin(), contents.end())});
         held_.push_back(EntryOf(carried_.size() - 1));
         placed.slots.push_back(slot);
     }

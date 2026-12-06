@@ -120,8 +120,33 @@ TEST_CASE("client: stash: what does not fit, an item the game does not know or a
     CheckRefused(PC::TakeOut(rules, overStack, 0), overStack, PC::StashRefusalCode::BadState, "more than a stack");
     const PC::PlayerSave countedWeapon = SaveOf({}, {{"nailer_v2", 12, 4}});
     CheckRefused(PC::TakeOut(rules, countedWeapon, 0), countedWeapon, PC::StashRefusalCode::BadState, "a weapon with a count");
+    const PC::PlayerSave holdingBox = SaveOf({}, {{"nail_ammo", 0, 10, {Carried("nail_ammo", "pack_1", 0, 5)}}});
+    CheckRefused(PC::TakeOut(rules, holdingBox, 0), holdingBox, PC::StashRefusalCode::BadState, "a box holding items");
     const PC::PlayerSave empty = SaveOf({}, {});
     CheckRefused(PC::TakeOut(rules, empty, 0), empty, PC::StashRefusalCode::NoEntry, "no item there");
+}
+
+TEST_CASE("client: stash: a container moves with what is inside it, both ways; a carried container keeps it when another item is taken out") {
+    const PW::GameRules rules = ShippedRules();
+    PW::CarriedItem pack = Carried("pack_basic", "backpack");
+    pack.contents = {Carried("nail_ammo", "pack_1", 0, 30), Carried("patchwood_ak", "pack_2", 30)};
+    const PC::StashedItem stashedPack{"pack_basic", 0, 0, pack.contents};
+
+    const PC::StashMove put = PC::PutAway(SaveOf({pack}, {}), 0);
+    REQUIRE_MESSAGE(!put.refused, "[st-contents]");
+    CHECK_MESSAGE(put.save == SaveOf({}, {stashedPack}), "[st-contents] put away: the backpack and what is inside it to the stash");
+    CHECK_MESSAGE(put.item == stashedPack, "[st-contents] what moved");
+
+    const PC::StashMove taken = PC::TakeOut(rules, SaveOf({}, {stashedPack}), 0);
+    REQUIRE_MESSAGE(!taken.refused, "[st-contents] " << (taken.refused ? taken.refused->detail : ""));
+    CHECK_MESSAGE(taken.save == SaveOf({pack}, {}), "[st-contents] taken out: the backpack in its slot, what is inside it with it");
+    CHECK_MESSAGE(taken.slots == std::vector<std::string>{"backpack"}, "[st-contents]");
+    CHECK_MESSAGE(taken.item == stashedPack, "[st-contents] what moved");
+
+    const PC::StashMove box = PC::TakeOut(rules, SaveOf({pack}, {{"nail_ammo", 0, 10}}), 0);
+    REQUIRE_MESSAGE(!box.refused, "[st-contents]");
+    REQUIRE(box.save.carried.size() == 2U);
+    CHECK_MESSAGE(box.save.carried[0] == pack, "[st-contents] the carried backpack and what is inside it as they were");
 }
 
 TEST_CASE("client: stash: a move to the save writes it once and nothing else of it; what moves nothing, or a save that does not read, is not written") {

@@ -87,23 +87,44 @@ SaveEntry ReadEntry(const J::ObjectView& json) {
     return entry;
 }
 
+// The save's version that brought contents (an earlier save's items hold nothing).
+constexpr std::uint64_t kContainersSince = 2;
+
+// The items inside a container (contents; absent: none), each as carried's, the container at depth (the top 1).
+std::vector<world::CarriedItem> ReadContents(const J::ObjectView& item, std::uint64_t version, std::uint32_t depth);
+
+// An item of carried (or inside a container) at depth.
+world::CarriedItem ReadCarried(const J::Value& value, const std::uint64_t version, const std::uint32_t depth) {
+    const J::ObjectView item = data::AsObject(value, "an item of carried");
+    return world::CarriedItem{data::String(data::Member(item, "item"), "carried's item"), data::String(data::Member(item, "slot"), "carried's slot"),
+                              Count(item, "rounds"), Count(item, "count"), ReadContents(item, version, depth)};
+}
+
+std::vector<world::CarriedItem> ReadContents(const J::ObjectView& item, const std::uint64_t version, const std::uint32_t depth) {
+    std::vector<world::CarriedItem> contents;
+    if (!data::HasMember(item, "contents")) return contents;
+    if (version < kContainersSince) throw std::runtime_error("contents in a version 1 save: containers came with version 2");
+    const J::ArrayView list = List(item, "contents");
+    if (list.Size() > 0 && depth >= world::kMaxCarriedDepth) throw std::runtime_error("the items go deeper than " + std::to_string(world::kMaxCarriedDepth));
+    for (const auto value : list) contents.push_back(ReadCarried(value, version, depth + 1));
+    return contents;
+}
+
 PlayerSave DecodeSave(const std::string_view text) {
     const J::Document document = data::ParseDocument(text);
     const J::ObjectView root = data::AsObject(document.Root(), "the save");
     const std::uint64_t version = data::Unsigned(data::Member(root, "version"), "version");
-    if (version != kSaveVersion) {
-        throw std::runtime_error("the save's version is " + std::to_string(version) + ", this Client reads " + std::to_string(kSaveVersion));
+    if (version > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error("the save's version is " + std::to_string(version) + ", not a version");
+    if (auto taken = kSaveVersion.Check(static_cast<std::uint32_t>(version)); !taken) {
+        // Policy's own words: which end (too old, too new) and the versions taken.
+        throw std::runtime_error("the save's version is " + std::to_string(version) + " (" + taken.error().reporterCode + "; " + taken.error().detail + ")");
     }
     PlayerSave save;
-    for (const auto value : List(root, "carried")) {
-        const J::ObjectView item = data::AsObject(value, "an item of carried");
-        save.carried.push_back(world::CarriedItem{data::String(data::Member(item, "item"), "carried's item"),
-                                                  data::String(data::Member(item, "slot"), "carried's slot"), Count(item, "rounds"),
-                                                  Count(item, "count")});
-    }
+    for (const auto value : List(root, "carried")) save.carried.push_back(ReadCarried(value, version, 1));
     for (const auto value : List(root, "stash")) {
         const J::ObjectView item = data::AsObject(value, "an item of stash");
-        save.stash.push_back(StashedItem{data::String(data::Member(item, "item"), "stash's item"), Count(item, "rounds"), Count(item, "count")});
+        save.stash.push_back(StashedItem{data::String(data::Member(item, "item"), "stash's item"), Count(item, "rounds"), Count(item, "count"),
+                                         ReadContents(item, version, 1)});
     }
     const J::ObjectView record = data::AsObject(data::Member(root, "record"), "record");
     save.record.games = data::Unsigned(data::Member(record, "games"), "record.games");
@@ -123,23 +144,37 @@ void WriteState(J::Writer& writer, const std::uint32_t rounds, const std::uint32
     }
 }
 
+void WriteCarried(J::Writer& writer, const world::CarriedItem& item);
+
+// The items inside a container, when there are any.
+void WriteContents(J::Writer& writer, const std::vector<world::CarriedItem>& contents) {
+    if (contents.empty()) return;
+    writer.Key("contents");
+    writer.BeginArray();
+    for (const world::CarriedItem& item : contents) WriteCarried(writer, item);
+    writer.EndArray();
+}
+
+void WriteCarried(J::Writer& writer, const world::CarriedItem& item) {
+    writer.BeginObject();
+    writer.Key("item");
+    writer.String(item.item);
+    writer.Key("slot");
+    writer.String(item.slot);
+    WriteState(writer, item.rounds, item.count);
+    WriteContents(writer, item.contents);
+    writer.EndObject();
+}
+
 std::string EncodeSave(const PlayerSave& save) {
     std::string out;
     J::Writer writer(out);
     writer.BeginObject();
     writer.Key("version");
-    writer.Uint(kSaveVersion);
+    writer.Uint(kSaveVersion.Current());
     writer.Key("carried");
     writer.BeginArray();
-    for (const world::CarriedItem& item : save.carried) {
-        writer.BeginObject();
-        writer.Key("item");
-        writer.String(item.item);
-        writer.Key("slot");
-        writer.String(item.slot);
-        WriteState(writer, item.rounds, item.count);
-        writer.EndObject();
-    }
+    for (const world::CarriedItem& item : save.carried) WriteCarried(writer, item);
     writer.EndArray();
     writer.Key("stash");
     writer.BeginArray();
@@ -148,6 +183,7 @@ std::string EncodeSave(const PlayerSave& save) {
         writer.Key("item");
         writer.String(item.item);
         WriteState(writer, item.rounds, item.count);
+        WriteContents(writer, item.contents);
         writer.EndObject();
     }
     writer.EndArray();
@@ -231,43 +267,69 @@ Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const
     });
 }
 
-void AddToStash(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }
+void AddToStash(PlayerSave& save, const world::CarriedItem& item) {
+    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});
+}
 
 namespace {
 
-// Which entries of entered were refused, by the refusals' index (an index outside entered names none): the one reading
-// of a refusal for the World's refusals (world::CarriedRefusal, single player) and the wire's (world::RefusedEntry).
+// Which items of entered were refused, by their place in pre-order (world::CarriedRefusal::index; an index outside
+// entered names none): the one reading of a refusal for the World's refusals (world::CarriedRefusal, single player) and
+// the wire's (world::RefusedEntry).
 template <class Refusal>
 std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, const std::span<const Refusal> refused) {
-    std::vector<bool> out(entered.size(), false);
+    std::vector<bool> isRefused(world::CarriedCount(entered), false);
     for (const Refusal& refusal : refused) {
-        if (refusal.index < entered.size()) out[refusal.index] = true;
+        if (refusal.index < isRefused.size()) isRefused[refusal.index] = true;
     }
-    return out;
+    return isRefused;
 }
 
-void StashRefusedEntries(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
-    for (std::size_t i = 0; i < entered.size(); ++i) {
-        if (out[i]) AddToStash(save, entered[i]);
-    }
-}
-
-// The entries of entered that were not refused.
-std::vector<world::CarriedItem> UnrefusedOf(const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
+// entered split by its refusals: what is kept (each kept container with what is kept of its contents) and the refused
+// items (each whole, with what is inside it), in pre-order.
+struct SplitItems final {
     std::vector<world::CarriedItem> kept;
-    for (std::size_t i = 0; i < entered.size(); ++i) {
-        if (!out[i]) kept.push_back(entered[i]);
+    std::vector<world::CarriedItem> refused;
+};
+
+// Walks entered in pre-order from at (advanced past it): a refused item goes to split.refused whole; each kept
+// container keeps what is kept of its contents.
+std::vector<world::CarriedItem> KeptOf(const std::span<const world::CarriedItem> entered, const std::vector<bool>& isRefused, std::size_t& at,
+                                       std::vector<world::CarriedItem>& refused) {
+    std::vector<world::CarriedItem> kept;
+    for (const world::CarriedItem& item : entered) {
+        if (isRefused[at]) {
+            refused.push_back(item);
+            at += world::CarriedCount(std::span(&item, 1));
+            continue;
+        }
+        at += 1;
+        world::CarriedItem keep{item.item, item.slot, item.rounds, item.count, {}};
+        keep.contents = KeptOf(item.contents, isRefused, at, refused);
+        kept.push_back(std::move(keep));
     }
     return kept;
+}
+
+SplitItems SplitRefused(const std::span<const world::CarriedItem> entered, const std::vector<bool>& isRefused) {
+    SplitItems split;
+    std::size_t at = 0;
+    split.kept = KeptOf(entered, isRefused, at, split.refused);
+    return split;
+}
+
+void StashAll(PlayerSave& save, const std::span<const world::CarriedItem> items) {
+    for (const world::CarriedItem& item : items) AddToStash(save, item);
 }
 
 } // namespace
 
 void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::span<const world::CarriedRefusal> refused) {
-    const std::vector<bool> out = RefusedOf(entered, refused);
-    if (std::find(out.begin(), out.end(), true) == out.end()) return;
-    StashRefusedEntries(save, entered, out);
-    save.carried = UnrefusedOf(entered, out);
+    const std::vector<bool> isRefused = RefusedOf(entered, refused);
+    if (std::find(isRefused.begin(), isRefused.end(), true) == isRefused.end()) return;
+    SplitItems split = SplitRefused(entered, isRefused);
+    StashAll(save, split.refused);
+    save.carried = std::move(split.kept);
 }
 
 void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> now, const std::uint64_t deaths) {
@@ -278,7 +340,7 @@ void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> 
 
 void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
                  const std::span<const world::RefusedEntry> refused) {
-    StashRefusedEntries(save, entered, RefusedOf(entered, refused));
+    StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
     save.carried.clear();
     ++save.record.games;
     if (save.entry && save.entry->request == request) save.entry->received = true;
@@ -287,12 +349,11 @@ void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<
 void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const std::span<const world::CarriedItem> entered,
                      const std::span<const world::RefusedEntry> refused, const std::span<const world::CarriedItem> carriedOut,
                      const std::uint64_t deaths) {
-    const std::vector<bool> out = RefusedOf(entered, refused);
     if (!receiptTaken) {
-        StashRefusedEntries(save, entered, out);
+        StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);
         ++save.record.games;
     } else {
-        for (const world::CarriedItem& item : save.carried) AddToStash(save, item);
+        StashAll(save, save.carried);
     }
     save.carried.assign(carriedOut.begin(), carriedOut.end());
     save.record.deaths += deaths;
