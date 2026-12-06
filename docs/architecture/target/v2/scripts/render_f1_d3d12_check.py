@@ -40,8 +40,9 @@ WORKTREE_NAME = "gyo-render-f1-d3d12"
 BUILD = Path("build/target/_build/test")
 TARGET = "gyo_sdl_gpu_tests"
 DEVICE_FILE = Path("plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp")
-REACH_LINE = "        const std::uint64_t need = std::max(frame.total, frame.reach);\n"
-NO_REACH_LINE = "        const std::uint64_t need = frame.total;\n"
+# Without their line ending: a checkout on Windows may have CRLF (Git for Windows' core.autocrlf).
+REACH_LINE = b"        const std::uint64_t need = std::max(frame.total, frame.reach);"
+NO_REACH_LINE = b"        const std::uint64_t need = frame.total;"
 CASES = {
     "main": "sdl_gpu texture compress:*",
     "bc5": "sdl_gpu lighting: a BC5 normal map*",
@@ -113,6 +114,14 @@ def test_executable(worktree):
     return found[0]
 
 
+def without_reach(source):
+    """source (bytes) with the reach line replaced, keeping its line ending; None unless the line is there once."""
+    for ending in (b"\r\n", b"\n"):
+        if source.count(REACH_LINE + ending) == 1:
+            return source.replace(REACH_LINE + ending, NO_REACH_LINE + ending)
+    return None
+
+
 def judge_case(code, output):
     # A case name that matches nothing runs nothing and still succeeds: at least one case has to have run.
     ran = re.search(r"test cases:\s*([0-9]+) \|", output)
@@ -159,11 +168,12 @@ def run_checks(args):
     path = worktree / DEVICE_FILE
     original = path.read_bytes()
     control = "not run"
-    if original.count(REACH_LINE.encode()) != 1:
+    patched = without_reach(original)
+    if patched is None:
         control = "not run: the reach line is not in the source once"
     else:
         try:
-            path.write_bytes(original.replace(REACH_LINE.encode(), NO_REACH_LINE.encode()))
+            path.write_bytes(patched)
             code, _ = run(["cmake", "--build", BUILD, "--target", TARGET], cwd=worktree, log=out / "control-build.log")
             if code != 0:
                 control = f"not run: the build without the reach failed (exit {code})"
