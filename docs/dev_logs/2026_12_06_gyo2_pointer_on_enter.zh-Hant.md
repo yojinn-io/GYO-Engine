@@ -96,4 +96,4 @@ Owner：「任務卡」Client 指標（GYO2 主會話 2026-12-06 開）。分支
 - b45b37446：run 47657983537，三平台 success。
 - 8e8d93554：run 47667053670，三平台編譯失敗。CI 編的是 PR 和 gyo2 的合併結果；gyo2 合進來的 #451（靶的命中表示）新測試呼叫了本卡刪掉的 `Capture()`（`ClientTests.cpp`，MSVC C3861）。本機只編了自己的分支，所以沒看到。
 - 處理：把 origin/gyo2 merge 進本分支（不 rebase），那個測試的 `Capture(setup);` 照其他測試一樣刪掉（`setup.Shown()` 已保證拿到指標）。本機 client 190／190、logic 118／118 通過；gyo2 帶進來的三個突變（`pvp-target-broken-stays-shootable`、`pvp-target-broken-marker-client`、`pvp-target-reset-not-shootable`）3／3 殺掉。
-- 合併後的 L1：（推送後補）
+- 697bff409（合併 gyo2 後）：run 47673124076，三平台 success、CI gate success。
