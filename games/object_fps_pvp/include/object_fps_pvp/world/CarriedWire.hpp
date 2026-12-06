@@ -13,8 +13,9 @@
 //
 // The replies carry the Peer they go to (peer), which is not on the wire: a ServerMessage's recipient sees only the
 // message. Item ids and slot names go on the wire as text (a refused entry may name an id the Match's tables lack), at
-// most sim::kMaxItemIdBytes and sim::kMaxSlotBytes; a list holds at most 65535 entries. These are the wire's limits,
-// not the game's numbers.
+// most sim::kMaxItemIdBytes and sim::kMaxSlotBytes; a list is a tree (each item with what is inside it), at most
+// kMaxCarriedDepth deep and kMaxCarriedItems items in all, and a list of refusals holds at most 65535. These are the
+// wire's limits, not the game's numbers.
 
 #include "object_fps_pvp/world/Carried.hpp"
 
@@ -41,7 +42,8 @@ struct HandInCarried final {
     friend bool operator==(const HandInCarried&, const HandInCarried&) = default;
 };
 
-// An entry of a handed-in list the Match did not make: its place in the list (0: the first) and why.
+// An entry of a handed-in list the Match did not make: its place in the tree, in pre-order (0: the first; each item
+// before what is inside it), and why.
 struct RefusedEntry final {
     std::uint32_t index = 0;
     std::string reason;

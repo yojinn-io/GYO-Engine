@@ -5,6 +5,8 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 
+#include "../world/CarriedTestSupport.hpp"
+
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -65,7 +67,7 @@ TEST_CASE("client: save: what is written reads back -- carried, stash, record; a
     CHECK_MESSAGE(*read == save, "[sv-roundtrip]");
     CHECK_MESSAGE(!read->entry.has_value(), "[sv-roundtrip] no entry: none written");
     const std::string text = directory.Text();
-    CHECK_MESSAGE(text.find("\"version\":1") != std::string::npos, "[sv-version-written] " << text);
+    CHECK_MESSAGE(text.find("\"version\":2") != std::string::npos, "[sv-version-written] " << text);
     CHECK_MESSAGE(text.find(":0") == std::string::npos, "[sv-zero-not-written] " << text);
     // The stash's entries are the only ones without a slot: two slots, the carried list's own three.
     const auto slots = [&] {
@@ -97,7 +99,8 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
         CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[sv-bad-save] " << read.error().detail);
         CHECK_MESSAGE(PC::SaveText(read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(read.error()));
     };
-    refused(std::string(R"({"version": 2, "carried": [], "stash": [], )") + kRecord + "}", "version is 2");
+    refused(std::string(R"({"version": 3, "carried": [], "stash": [], )") + kRecord + "}", "version is 3 (save-version-too-new; taken: 1 to 2)");
+    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 2)");
     refused(R"({"version": 1, "carried": [)", "not JSON");
     refused(std::string(R"({"version": 1, "carried": [{"item": "nailer_v2"}], "stash": [], )") + kRecord + "}", "slot");
     refused(std::string(R"({"version": 1, "carried": [{"slot": "primary"}], "stash": [], )") + kRecord + "}", "item");
@@ -291,4 +294,122 @@ TEST_CASE("client: save: a settlement after the receipt finds a carried list (tw
     CHECK(save.carried.empty());
     REQUIRE(!save.stash.empty());
     CHECK_MESSAGE(save.stash.back() == (PC::StashedItem{"nail_ammo", 0, 5}), "[sv-settle-keeps-carried]");
+}
+
+// ---- What a player carries is a tree (inventory-i4-data declaration 4.9)
+
+namespace {
+
+using object_fps_pvp::test::Entry;
+
+// A chain of containers depth levels deep (the top 1) as save text.
+std::string ChainText(const std::uint32_t depth) {
+    std::string text = R"({"item": "nail_ammo", "slot": "pack_1", "count": 1})";
+    for (std::uint32_t level = 1; level < depth; ++level) text = R"({"item": "pack_basic", "slot": "pack_1", "contents": [)" + text + "]}";
+    return text;
+}
+
+// A backpack (0) holding nails (1) and a pouch (2) with nails (3); the Nailer (4) after it.
+std::vector<PW::CarriedItem> PackedEntered() {
+    return {Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})}),
+            Entry("nailer_v2", "primary", 12, 0)};
+}
+
+} // namespace
+
+TEST_CASE("client: save: version 2 keeps what is inside each item, carried and stashed; contents are written only when there are any") {
+    SaveDirectory directory;
+    PC::PlayerSave save;
+    save.carried = PackedEntered();
+    save.stash = {PC::StashedItem{"pack_basic", 0, 0, {Entry("nail_ammo", "pack_1", 0, 30)}}, PC::StashedItem{"nail_ammo", 0, 7}};
+    save.record = {1, 0};
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    const auto read = PC::ReadSave(directory.Save());
+    REQUIRE_MESSAGE(read.has_value(), (read ? std::string() : read.error().detail));
+    CHECK_MESSAGE(*read == save, "[pvp-i4d-save-round-trip]");
+    const std::string text = directory.Text();
+    const auto occurrences = [&](const std::string& what) {
+        std::size_t n = 0;
+        for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
+        return n;
+    };
+    CHECK_MESSAGE(occurrences("\"contents\"") == 3U, "[pvp-i4d-save-contents-written] the two containers carried and the one stashed: " << text);
+    // Inside a stashed container each item has its slot; the stash's own items still have none.
+    CHECK_MESSAGE(occurrences("\"slot\"") == 5U + 1U, "[pvp-i4d-save-stash-slot] " << text);
+}
+
+TEST_CASE("client: save: a version 1 save reads as version 2 without contents; one with contents, or deeper than 8, does not read") {
+    SaveDirectory directory;
+    directory.Write(std::string(R"({"version": 1, "carried": [{"item": "nailer_v2", "slot": "primary", "rounds": 12}], "stash": [{"item": "nail_ammo", "count": 3}], )") +
+                    kRecord + "}");
+    const auto old = PC::ReadSave(directory.Save());
+    REQUIRE_MESSAGE(old.has_value(), "[pvp-i4d-save-v1] " << (old ? std::string() : old.error().detail));
+    CHECK(old->carried == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 12, 0}}));
+    CHECK(old->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 3}}));
+    // Written again, it is version 2.
+    REQUIRE(PC::WriteSave(directory.Save(), *old).has_value());
+    CHECK(directory.Text().find("\"version\":2") != std::string::npos);
+    const auto refused = [&](const std::string& text, const std::string& why) {
+        CAPTURE(text);
+        directory.Write(text);
+        const auto read = PC::ReadSave(directory.Save());
+        REQUIRE_FALSE_MESSAGE(read.has_value(), "[pvp-i4d-save-refused] " << why);
+        CHECK(read.error().code == PC::SaveFailureCode::BadSave);
+        CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[pvp-i4d-save-refused] " << read.error().detail);
+    };
+    refused(std::string(R"({"version": 1, "carried": [{"item": "pack_basic", "slot": "backpack", "contents": []}], "stash": [], )") + kRecord + "}",
+            "contents in a version 1 save");
+    refused(std::string(R"({"version": 1, "carried": [], "stash": [{"item": "pack_basic", "contents": []}], )") + kRecord + "}", "contents in a version 1 save");
+    refused(std::string(R"({"version": 2, "carried": [{"item": "pack_basic", "slot": "backpack", "contents": {}}], "stash": [], )") + kRecord + "}",
+            "contents is not an array");
+    refused(std::string(R"({"version": 2, "carried": [{"item": "pack_basic", "slot": "backpack", "contents": [{"item": "nail_ammo"}]}], "stash": [], )") + kRecord + "}",
+            "slot");
+    refused(std::string(R"({"version": 2, "carried": [)") + ChainText(9) + R"(], "stash": [], )" + kRecord + "}", "deeper than 8");
+    refused(std::string(R"({"version": 2, "carried": [], "stash": [{"item": "pack_basic", "contents": [)") + ChainText(8) + R"(]}], )" + kRecord + "}",
+            "deeper than 8");
+    directory.Write(std::string(R"({"version": 2, "carried": [)") + ChainText(8) + R"(], "stash": [], )" + kRecord + "}");
+    const auto deepest = PC::ReadSave(directory.Save());
+    REQUIRE_MESSAGE(deepest.has_value(), "[pvp-i4d-save-depth] 8 deep reads: " << (deepest ? std::string() : deepest.error().detail));
+    CHECK(object_fps_pvp::test::Depth(deepest->carried) == 8U);
+}
+
+TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order number; a refused content leaves its container in carried") {
+    // The backpack refused (0): it goes whole, with all inside it; the Nailer stays.
+    PC::PlayerSave save;
+    save.carried = PackedEntered();
+    PC::StashRefused(save, PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "pack_basic", "backpack", "no", 0}});
+    CHECK_MESSAGE(save.carried == (std::vector<PW::CarriedItem>{Entry("nailer_v2", "primary", 12, 0)}), "[pvp-i4d-refused-parent]");
+    REQUIRE(save.stash.size() == 1);
+    CHECK_MESSAGE(save.stash[0] == (PC::StashedItem{"pack_basic", 0, 0, PackedEntered()[0].contents}), "[pvp-i4d-refused-parent] whole, not split");
+    // The nails in the pouch refused (3): they go to the stash's top; the backpack and the pouch stay, without them.
+    PC::PlayerSave inner;
+    inner.carried = PackedEntered();
+    PC::StashRefused(inner, PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "nail_ammo", "pouch_1", "no", 3}});
+    const std::vector<PW::CarriedItem> kept = {
+        Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0)}), Entry("nailer_v2", "primary", 12, 0)};
+    CHECK_MESSAGE(inner.carried == kept, "[pvp-i4d-refused-child]");
+    CHECK_MESSAGE(inner.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-child] alone, at the stash's top");
+    // The Nailer (4) by its pre-order number, not its place at the top (1).
+    PC::PlayerSave last;
+    last.carried = PackedEntered();
+    PC::StashRefused(last, PackedEntered(), std::vector<PW::CarriedRefusal>{{9, "nailer_v2", "primary", "no", 4}});
+    CHECK_MESSAGE(last.carried == (std::vector<PW::CarriedItem>{PackedEntered()[0]}), "[pvp-i4d-refused-index-flat]");
+    CHECK(last.stash == (std::vector<PC::StashedItem>{{"nailer_v2", 12, 0}}));
+    // The Match's receipt and settlement read the numbers the same way.
+    PC::PlayerSave multi;
+    multi.carried = PackedEntered();
+    PC::TakeReceipt(multi, 7, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}});
+    CHECK(multi.carried.empty());
+    CHECK_MESSAGE(multi.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the receipt");
+    // A settlement whose receipt was lost: the refused content goes to the stash by the same number; the carried list
+    // is the tree carried out.
+    PC::PlayerSave settled;
+    settled.carried = PackedEntered();
+    PC::SettleMultiGame(settled, false, PackedEntered(), std::vector<PW::RefusedEntry>{{3, "no"}}, kept, 0);
+    CHECK_MESSAGE(settled.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}}), "[pvp-i4d-refused-index-flat] the settlement");
+    CHECK(settled.carried == kept);
+    // A single player's game keeps the tree as it came out.
+    PC::PlayerSave solo;
+    PC::SettleSoloGame(solo, PackedEntered(), 0);
+    CHECK_MESSAGE(solo.carried == PackedEntered(), "[pvp-i4d-solo-write-back]");
 }
