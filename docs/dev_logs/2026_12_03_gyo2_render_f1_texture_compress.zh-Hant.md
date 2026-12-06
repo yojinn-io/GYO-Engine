@@ -61,6 +61,11 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
     - include 它的 `standard.frag` 在 D3D12 上建得起來：lighting 11 案過 10 案，包括 F1 的 BC5 案；失敗的那一案是 Hdr picture。
     - 失敗的共同點：每一案都畫進相機的 picture（中間畫面）或 Hdr（Rgba16Float）的 picture，以及其上的 pass。不畫進 picture 的（pass2d、pass3d、targets、phases、shadow、game_shader、texture_compress）都過。
     - 讀程式排除了兩個常見的 D3D12 限定原因：全畫面 pass 的輸入與輸出結構兩邊相同；blend 的 alpha factor 沒有用 `*_COLOR`。原因要驗證層的訊息才能確定，沒有再查（時間盒）。這是 A4、B1、D、E 的路徑從沒在 D3D12 跑過，轉主會話另開卡。
+- **Windows（D3D12）對照組**（2026-12-06，Windows 上的 D3D12 會話跑、主會話轉）：`D:\gyo-f1\wt` 切到 `2a903f8f0`，用含 `539ba1aee` 的腳本；exe 經那個會話自寫的 Win32 debugger 啟動（Python ctypes 接 OutputDebugString），因為 SDL 經 `ID3D12InfoQueue1` 的轉送在這台沒生效（原因未確認）。
+  - 拿掉讀取餘量時 main 與 bc5 都過；驗證層的訊息和有餘量時完全一樣（每案 #538 `ClearDepthStencilView` 的資源狀態錯誤 5 次，加一則 clear value 的 WARNING），**沒有越界讀取的報告**。GPU-based validation 沒開，所以這只是「沒看到」，不證明「沒有越界」。讀取餘量照舊留著（依據是 SDL 原始碼的讀法，`SDL_gpu_d3d12.c:5992-5998`）。
+  - 有了 debugger 的輸出之後，有餘量的那一次也有 `D3D12 ERROR`（#538）。所以腳本的第 3 條判定如果真的收得到訊息，在這台會判 FAIL；原因是 `sdl_gpu` 清深度時的資源狀態，不是 F1 的上傳。轉 D3D12 卡。
+  - 證據在使用者的 Windows 機器 `D:\gyo-f1\render-f1-d3d12-20261206-231528`，副本在 Windows 會話工作樹的 `build\evidence\pr419-control`，本機沒有。
+  - 8 個 gpu 失敗的原因已在實機確認：#660，VS 與 PS 的 signature 裡 `SV_Position` 的暫存器不一致（`fullscreen.vert` 對 `copy`、`tonemapping`、`fxaa`），和上面「不是 F1 造成的」判讀一致。上面寫「全畫面 pass 的輸入與輸出結構兩邊相同」只排除了結構不同，沒有排除編譯後暫存器的配置不同，那一條判斷不完整。由 D3D12 卡（Windows 主導）修。
 
 ## 合併前審查（2026-12-05）
 
