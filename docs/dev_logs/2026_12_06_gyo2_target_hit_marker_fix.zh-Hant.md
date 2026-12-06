@@ -47,6 +47,20 @@ Owner：「任務卡」靶子命中提示（GYO2 主會話 2026-12-06 開）。�
 - 順帶：`JudgeShots` 對 `Shootable` 的 2 個（`pvp-target-every-wall-named`、`pvp-target-shootable-unnamed`）。
 - 目錄裡 `file` 是這次改到的檔案的 16 筆，find 都還恰好找到一次。
 
+## 純粹的 Code Review
+
+`pure-code-reviewer`（Fable／high，報告自述 Fable 5.2），範圍 `adb177f54..dc3090b0e`，只給範圍。沒有阻擋合併的項目。
+
+| 項 | 內容 | 處置 |
+|---|---|---|
+| 1（中） | Client 端的 `Shootable` 是場景給的、永遠在，和權威端「現在接受射擊」的意思不同；Client 現在沒有程式讀它 | 不在這張卡改（修法 A 的範圍外，牽涉場景建構兩端共用）；轉主會話 |
+| 2（中） | `brokenTick` 與 `Shootable` 是同一個事實兩份，靠每步對齊；經別的路徑改 `TargetState` 時晚一步 | 遊戲內 `TargetState` 只經 `DamageTargets → ResetTargets` 改，同一步對齊；把恢復那一刻也釘住：`[pvp-target-reset-shootable]` 改成「狀態恢復的那一幀就有 `Shootable`」（原本多跑 2 幀才查） |
+| 3（低～中） | `ShotRecord::target == 0` 多一種意思（擋下的是暫時不接受射擊的 `Shootable`）；之後每種 `Shootable` 都要各寫一份對齊 | 現在不動；轉主會話，第二種 `Shootable`（怪物、箱子）出現時再看要不要抽成共用機制 |
+| 4（低） | 測試：打壞靶子的迴圈重複、`400`／`Run(2)` 盲等、`2.85` 寫兩次、Client 測試到不了的防禦分支 | 改：`TargetMatch::Break`、恢復 tick 用 `sim::TicksFor` 算、`kToNearFace`、直接解參考。點擊的 helper（檔內既有的債）不在這次抽 |
+| 5（低） | `ResetTargets` 的巢狀 `if` | 攤平成兩個條件。`was` 的命名是既有程式，不動 |
+
+審查修正後：世界層 11/11、Client 層 21/21（`review-world.txt`、`review-client.txt`）；突變的 find 跟著改（`pvp-target-broken-stays-shootable`、`pvp-target-broken-marker-client`、`pvp-target-reset-not-shootable`），同樣 8 個重跑 8/8 killed（`mutations-review.txt`）；`ctest -L "cpu|shader"` 295/295（`ctest-review.txt`）。
+
 ## 和指示不同的地方
 
 1. 卡片說「既有的 `a hit on a Shootable shows no hit marker` 等也要過」：repo 裡沒有這個名字的測試。最接近的是 `client: overhead: a target's bar shows once the own shot hits it, by its health, with the hit marker, and fades`（`[pvp-overhead-target-marker]`），通過。

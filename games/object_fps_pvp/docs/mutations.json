@@ -5392,7 +5392,7 @@
     "v8-product-target-hit-marker-fix (HANDOFF v8-arch-gyo2-target-hit-marker-fix, the user's A)"
    ],
    "file": "games/object_fps_pvp/src/world/Targets.cpp",
-   "find": "            else commands.Remove<Shootable>(id);\n",
+   "find": "        if (!whole && answers) commands.Remove<Shootable>(id);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: targets: a broken target*",
@@ -5405,7 +5405,7 @@
     "v8-product-target-hit-marker-fix (HANDOFF v8-arch-gyo2-target-hit-marker-fix, the user's A)"
    ],
    "file": "games/object_fps_pvp/src/world/Targets.cpp",
-   "find": "            else commands.Remove<Shootable>(id);\n",
+   "find": "        if (!whole && answers) commands.Remove<Shootable>(id);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: an own shot at a broken target*",
@@ -5418,8 +5418,8 @@
     "v8-product-target-hit-marker-fix (HANDOFF v8-arch-gyo2-target-hit-marker-fix, the user's A)"
    ],
    "file": "games/object_fps_pvp/src/world/Targets.cpp",
-   "find": "if (whole) commands.Insert(id, Shootable{});",
-   "replace": "if (whole) {}",
+   "find": "if (whole && !answers) commands.Insert(id, Shootable{});",
+   "replace": "if (whole && !answers) {}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: targets: a broken target*",
    "expect": "pvp-target-reset-shootable"

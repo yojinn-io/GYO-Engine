@@ -5597,7 +5597,8 @@ TEST_CASE("client: overhead: an own shot at a broken target shows no hit marker;
     // Broken at the Match.
     match.GetMut<PW::TargetState>(kSmallTarget)->hp = 0;
     REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget)->brokenTick != 0; }));
-    setup.Frames(setup.presentation->hitFeedback.hitMarker ? static_cast<int>(setup.presentation->hitFeedback.hitMarker->seconds * 64) + 4 : 4);
+    // The marker of any earlier hit faded (64 frames a second here).
+    setup.Frames(static_cast<int>(setup.presentation->hitFeedback.hitMarker->seconds * 64) + 4);
     REQUIRE_FALSE(HitMarkerColor(client).has_value());
     CHECK_MESSAGE(!fire(), "[pvp-target-broken-no-marker] a shot at a broken target shows no hit marker");
     CHECK(match.Get<PW::ShotRecord>(own)->target == 0);

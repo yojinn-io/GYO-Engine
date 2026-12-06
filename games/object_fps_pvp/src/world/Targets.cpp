@@ -99,10 +99,9 @@ K::SystemResult ResetTargets(K::Query<K::Write<TargetState>, K::Read<TargetShape
             state.Get() = TargetState{shape.health, 0};
         }
         const bool whole = state.Read().brokenTick == 0;
-        if (whole != shootable.Contains(id)) {
-            if (whole) commands.Insert(id, Shootable{});
-            else commands.Remove<Shootable>(id);
-        }
+        const bool answers = shootable.Contains(id);
+        if (whole && !answers) commands.Insert(id, Shootable{});
+        if (!whole && answers) commands.Remove<Shootable>(id);
     });
     return {};
 }
