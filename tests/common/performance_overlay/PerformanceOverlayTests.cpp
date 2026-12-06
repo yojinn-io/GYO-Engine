@@ -4,6 +4,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cmath>
 #include <cstdint>
@@ -356,6 +357,45 @@ TEST_CASE("performance_overlay: the author's lines go under the numbers, the fir
     REQUIRE_MESSAGE(lines.size() == 8, "[po-lines] " << lines.size());
     CHECK(lines.front() == "line 0");
     CHECK(lines.back() == "line 7");
+}
+
+TEST_CASE("performance_overlay: a line wider than the box is cut to fit it and ends with an ellipsis") {
+    auto p = Make();
+    PO::PerformanceOverlayLines given;
+    given.lines.push_back("NVIDIA GeForce RTX 4070 Laptop GPU with a name far too long for the overlay's box");
+    Game(*p).SetResource(given);
+    Frames(*p, 5);
+    K::World& w = Game(*p);
+    const K::EntityId root = OverlayRoot(w);
+    const Ui::UiRootState* state = w.Get<Ui::UiRootState>(root);
+    REQUIRE(state != nullptr);
+    REQUIRE(state->runtime.has_value());
+    auto layout = state->runtime->EvaluateLayout(w.Get<Ui::UiBindings>(root)->Table(), state->viewport);
+    REQUIRE(static_cast<bool>(layout));
+    std::optional<GYO::Engine::Math::Rect> bounds;
+    for (const Ui::UiEvaluatedElement& element : layout->elements) {
+        if (element.id == "line" && element.listItemIndex == std::size_t{0}) bounds = element.boundsPixels;
+    }
+    REQUIRE(bounds.has_value());
+    // The glyphs of the line: those whose middle is in its row.
+    std::vector<Ui::UiGlyphDraw> glyphs;
+    for (const Ui::UiDrawCommand& command : state->drawList.commands) {
+        const auto* glyph = std::get_if<Ui::UiGlyphDraw>(&command);
+        if (glyph == nullptr) continue;
+        const float middle = glyph->rect.y + glyph->rect.height * 0.5F;
+        if (middle >= bounds->y && middle < bounds->y + bounds->height) glyphs.push_back(*glyph);
+    }
+    REQUIRE(glyphs.size() > 3);
+    float right = 0.0F;
+    for (const Ui::UiGlyphDraw& glyph : glyphs) right = std::max(right, glyph.rect.x + glyph.rect.width);
+    // A glyph drawn past the box would be cut by the clip: the line is cut before it instead (a pixel of rounding).
+    CHECK_MESSAGE(right <= bounds->x + bounds->width + 1.0F, "[po-line-ellipsis] " << right << " > " << bounds->x + bounds->width);
+    // The test font has no U+2026: the ellipsis is three full stops, the line's last three glyphs.
+    const auto same = [](const Ui::UiGlyphDraw& a, const Ui::UiGlyphDraw& b) {
+        return a.page == b.page && a.atlasX == b.atlasX && a.atlasY == b.atlasY;
+    };
+    const std::size_t n = glyphs.size();
+    CHECK_MESSAGE((same(glyphs[n - 1], glyphs[n - 2]) && same(glyphs[n - 2], glyphs[n - 3])), "[po-line-ellipsis] no ellipsis");
 }
 
 TEST_CASE("performance_overlay: a World replaced goes on with the same frame intervals and the same config") {

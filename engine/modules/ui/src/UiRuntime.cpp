@@ -19,6 +19,7 @@
 #include "engine/math/scalar/Scalar.hpp"
 #include "engine/text/Caret.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
+#include "UiTextOverflow.hpp"
 
 namespace GYO::Engine::Ui {
 namespace {
@@ -715,14 +716,23 @@ struct ComposeContext final {
     return font->second;
 }
 
-// utf8 in element's font and size, aligned in pixelBounds; an empty text, or one whose font is not in text, draws
-// nothing.
+// utf8 in element's font and size, its lines wider than pixelBounds handled as the element's text_overflow says,
+// aligned in pixelBounds; an empty text, or one whose font is not in text, draws nothing.
 void AppendText(const UiElement& element, const std::string_view utf8, const UiColor color,
                 const UiHorizontalAlign align, const Math::Rect pixelBounds, const Math::Rect clipPixels,
                 ComposeContext& context) {
     if (utf8.empty()) return;
-    const PlacedText placed = PlaceText(context.text, FontAssetOf(element, context.document),
-                                        element.textStyle.pointSize * context.fit.scale, utf8, align,
+    const std::string& font = FontAssetOf(element, context.document);
+    const float sizePx = element.textStyle.pointSize * context.fit.scale;
+    std::optional<std::string> fitted;
+    switch (element.textStyle.overflow) {
+    case UiTextOverflow::Clip:
+        break;
+    case UiTextOverflow::Ellipsis:
+        fitted = Detail::EllipsizeLines(context.text, font, sizePx, utf8, pixelBounds.width);
+        break;
+    }
+    const PlacedText placed = PlaceText(context.text, font, sizePx, fitted ? std::string_view(*fitted) : utf8, align,
                                         element.textStyle.verticalAlign, pixelBounds);
     if (placed.layout == nullptr) return;
     AppendGlyphs(context.text, placed, color, clipPixels, context.frame.drawList);

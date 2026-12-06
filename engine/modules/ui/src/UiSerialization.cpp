@@ -145,6 +145,14 @@ void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const 
     writer.String(name);
 }
 
+[[nodiscard]] std::string_view TextOverflowName(const UiTextOverflow value) noexcept {
+    switch (value) {
+    case UiTextOverflow::Clip: return "clip";
+    case UiTextOverflow::Ellipsis: return "ellipsis";
+    }
+    return "clip";
+}
+
 [[nodiscard]] std::string_view HorizontalAlignName(const UiHorizontalAlign value) noexcept {
     switch (value) {
     case UiHorizontalAlign::Left: return "left";
@@ -221,6 +229,11 @@ void WriteTextStyle(Json::Writer& writer, const UiElement& element) {
     writer.String(HorizontalAlignName(element.textStyle.horizontalAlign));
     writer.Key("vertical_align");
     writer.String(VerticalAlignName(element.textStyle.verticalAlign));
+    // Clip is not written back, so a document of version 1 or 2 is written as it was read.
+    if (element.textStyle.overflow != UiTextOverflow::Clip) {
+        writer.Key("text_overflow");
+        writer.String(TextOverflowName(element.textStyle.overflow));
+    }
 }
 
 void WriteTextVisual(Json::Writer& writer, const UiElement& element) {

@@ -1,6 +1,6 @@
 # 事前宣告：gyo.ui 文字超出元素寬時的處理（`v8-arch-gyo2-ui-text-overrun`）
 
-更新：2026-12-06。Owner：架構（GYO2 主會話開的任務卡）。**狀態：等使用者核准（動工前）**。
+更新：2026-12-06（修訂 1：實作時的差異，第 9 節）。Owner：架構（GYO2 主會話開的任務卡）。**狀態：使用者 2026-12-06 動工前核准（主會話轉達，原話「核准」；範圍只做 `clip`＋`ellipsis`、效能 overlay 這一批改用省略號），實作中**。
 屬上段（動到 `gyo.ui` 文件格式＝資料契約），所以先交宣告、核准後才實作。
 
 上層決定：HANDOFF `v8-arch-gyo2-hud-gpu-line-split`（#449 做選項 A「驅動另起一行」；選項 C「gyo.ui 加過長文字的處理」另開這張卡）。
@@ -125,3 +125,11 @@ PR 到 `gyo2`（標題 `feat(ui): …（v8-arch-gyo2-ui-text-overrun）`）、L1
 2. **效能 overlay 這一批順便改成 `ellipsis`**（卡片建議）？或留給之後。
 
 卡片自己判的（不是使用者的話，可以推翻）：版本升到 3；欄位名 `text_overflow`（CSS、Unity UITK、Unreal 都叫 overflow；Godot 叫 overrun）；預設 `clip`；省略號 `…` 與退路；不取 Godot 的 6 字下限；在 ui 層做、不改 text Module。
+
+## 9. 實作時和本宣告的差異（修訂 1）
+
+1. **兩條既有測試的輸入跟著版本改**（判定本身不變，不是放寬）：`UiContractTests.cpp`「an unsupported schema or version is rejected」原本拿 `"version": 3` 當不支援的例子，改成 `4`，並加「3 讀得進」；`UiValidationRuleTests.cpp`「version above 2」改名「version above the newest」、值改 `kUiSchemaVersion + 1`。兩條守的都是「比最新版高就拒」，最新版從 2 變 3 是這一批核准的事。第 5 節第 4 項寫「期望值一條都不改」：期望（`UnsupportedVersion`、指到 `/version`）沒改，改的是輸入。
+2. **既有突變 `ui-text-not-scaled` 的 `find` 改寫**：`AppendText` 先算 `sizePx` 再交給截斷與 `PlaceText`，原本的 `find` 對不到了。改寫成同一個改動（字級不乘 fit 倍率）在新位置；守的性質、`expect` 不變（突變 README「尋ねずに行い、事後に報告するもの」）。
+3. **slider 的數值也照 `text_overflow`**：slider 的標籤與數值都經 `AppendText`、用同一個文字樣式，數值超出時一樣截（第 3.1 節只寫了標籤）。
+4. **`text_field` 程式組出的文件設了 `text_overflow`**：鍵清單已經不收，但程式組出的 `UiDocument` 可以設，writer 會寫出 reader 拒絕的鍵；驗證加一條「`text_field does not take text_overflow`」（`ValidationFailed`，指到該欄位），讓「驗證過的文件寫出去讀得回來」成立。
+5. **含 `…` 的測試字型還沒加**：本機沒有 fontTools（產生測試字型用的開發工具），要下載得先問使用者。`…` 這條路徑（字型有 U+2026 時用它、不用 `...`）目前沒有測試與突變；`...` 與「只截」兩條退路有。

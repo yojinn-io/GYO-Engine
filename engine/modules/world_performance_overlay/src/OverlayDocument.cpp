@@ -45,7 +45,7 @@ std::string Json() {
                             ", " + N(kMargin) + R"(], "size_delta": [)" + N(kBoxWidth) + ", " + N(kBoxHeight) + "]}";
     const std::string line = R"({"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [0, )" +
                              N(kLineHeight) + "]}";
-    return R"({"schema": "gyo.ui", "version": 1,
+    return R"({"schema": "gyo.ui", "version": 3,
  "design_canvas": {"size": [)" + N(kDesignWidth) + ", " + N(kDesignHeight) + R"(], "scale_mode": "fit"},
  "fonts": {"overlay": ")" + std::string(kFontId) + R"("}, "default_font": "overlay",
  "colors": {"none": "#00000000", "box": "#000000A8", "text": "#FFFFFFFF", "muted": "#C8D2DCFF"},
@@ -60,12 +60,13 @@ std::string Json() {
    {"type": "panel", "id": "box", "rect": )" + box + R"(, "color": {"color": "box"}, "children": [
     {"type": "text", "id": "summary", "rect": )" + InBox(kPadding, kSummaryY, kInnerWidth, kSummaryHeight) +
            R"(, "text": {"binding": ")" + std::string(kSummaryBinding) + R"("}, "point_size": )" + N(kSummaryPoints) +
-           R"(, "text_color": {"color": "text"}, "vertical_align": "center"},
+           R"(, "text_color": {"color": "text"}, "vertical_align": "center", "text_overflow": "ellipsis"},
     {"type": "fixed_step_list", "id": "lines", "rect": )" + InBox(kPadding, kLinesY, kInnerWidth, kLinesHeight) +
            R"(, "binding": ")" + std::string(kLinesBinding) + R"(", "max_items": )" + N(static_cast<int>(kMaxLines)) +
            R"(, "item_step": [0, )" + N(kLineStep) + R"(], "template": [
      {"type": "text", "id": "line", "rect": )" + line + R"(, "text": {"item_field": ")" + std::string(kLineField) +
-           R"("}, "point_size": )" + N(kLinePoints) + R"(, "text_color": {"color": "muted"}, "vertical_align": "center"}
+           R"("}, "point_size": )" + N(kLinePoints) + R"(, "text_color": {"color": "muted"}, "vertical_align": "center",
+      "text_overflow": "ellipsis"}
     ]}
    ]}
   ]}

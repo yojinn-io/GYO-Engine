@@ -9,6 +9,7 @@ add_library(gyo_ui STATIC
     src/UiRuntime.cpp
     src/UiSerialization.cpp
     src/UiText.cpp
+    src/UiTextOverflow.cpp
     src/UiValidation.cpp
 )
 add_library(GYO::Ui ALIAS gyo_ui)

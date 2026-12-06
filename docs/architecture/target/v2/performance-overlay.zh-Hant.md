@@ -1,6 +1,6 @@
 # Engine 的效能 HUD（`engine/modules/performance_overlay`、`world_performance_overlay`、`performance_overlay_render`）
 
-更新：2026-12-05（新頁，`v8-arch-gyo2-performance-overlay`；同日純粹 Code Review 之後改了字型、曲線的排法、跨 World 的保存，宣告第 10 節）。由來：[事前宣告](performance-overlay-declaration.zh-Hant.md)修訂 1（使用者 2026-12-05 動工前核准「選 B，核准，開始」）。**Design Invariants 的最終文字在合併前核准定**。
+更新：2026-12-06（過長的行改用省略號，`v8-arch-gyo2-ui-text-overrun`）；2026-12-05（新頁，`v8-arch-gyo2-performance-overlay`；同日純粹 Code Review 之後改了字型、曲線的排法、跨 World 的保存，宣告第 10 節）。由來：[事前宣告](performance-overlay-declaration.zh-Hant.md)修訂 1（使用者 2026-12-05 動工前核准「選 B，核准，開始」）。**Design Invariants 的最終文字在合併前核准定**。
 
 Owner：架構。程式：`engine/modules/performance_overlay/`（程式庫，`GYO::Engine::PerformanceOverlay`，target `GYO::PerformanceOverlay`：資料型別）、`engine/modules/world_performance_overlay/`（`GYO::Engine::WorldPerformanceOverlay`，target `GYO::WorldPerformanceOverlay`，登記單位 `WorldPerformanceOverlayModule`）、`engine/modules/performance_overlay_render/`（`GYO::Engine::PerformanceOverlayRender`，target `GYO::PerformanceOverlayRender`，登記單位 `PerformanceOverlayRenderModule`）。行為測試：`tests/common/performance_overlay/`（ctest `performance_overlay.module`）、Object_PvP 的設定頁與暫停畫面（`tests/object_fps_pvp/client/ClientTests.cpp`「client: settings: …」「the pause's switch …」）。
 
@@ -27,7 +27,7 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 
 - **選項 `PerformanceOverlayOptions`**（產品選項，`world_performance_overlay` 的 `Configure` 讀）：`visible`（預設 true：列了 Module 的作者，預設就是想看到；照 Bevy `FpsOverlayConfig::enabled`）、`font`（`world_asset` 的 catalog 裡字型 asset 的 id；Engine 沒有內建字型；照 Bevy `FpsOverlayConfig::text_config` 的 `Handle<Font>`）。作者要先登記字型的 loader（`Text::FontLoader`），同作者自己的 UI。
 - **執行中的設定 `PerformanceOverlayConfig`**（UI 的 World 的 Resource）：`visible`、`refreshNanoseconds`（數字多久寫一次，預設 100 ms）、`targetFps`（60）、`minFps`（30）；作者任何時候改，下一幀生效。World 被換掉時帶到新的 World（`CarryOver`）；新的 World 沒有帶來的值時，`visible` 從選項開始。照 Bevy `FpsOverlayConfig`（`enabled`、`refresh_interval`、`frame_time_graph_config`）。
-- **作者的行 `PerformanceOverlayLines`**：作者寫什麼就顯示什麼（前 `kMaxLines` = 8 行）。Module 不解讀內容。
+- **作者的行 `PerformanceOverlayLines`**：作者寫什麼就顯示什麼（前 `kMaxLines` = 8 行）。Module 不解讀內容。比框寬的行（以及第一行的數字）照 `gyo.ui` 的 `text_overflow: ellipsis` 截到放得下、行尾加省略號（Module 的文件用 version 3；`v8-arch-gyo2-ui-text-overrun`，起因是 Windows 實機上 GPU 名稱過長、行尾被裁在字的中間）。
 - **量測**：每幀在 frame schedule 的 `Update` 把 `RealTime::delta` 放進 `PerformanceOverlayHistory`（最近 `kHistoryFrames` = 120 幀）；0 不放（第一幀）。關著時也量。World 被換掉時帶到新的 World（`CarryOver`）。
 - **數字**：從同一段歷史算平均幀間隔、FPS（＝每秒的奈秒數／平均）、最長的幀間隔；每 `refreshNanoseconds`（真實時間）寫一次 binding。root 出現時立刻寫一次。
 - **字**：打開時，先向 `world_asset` 要字型；載入之後產生一個 UI 根，帶 marker `PerformanceOverlayRoot`，文件是 Module 在程式裡建的（不需要 catalog），`order = kOverlayOrder`（`INT32_MAX - 32`，照 Bevy 的 `FPS_OVERLAY_ZINDEX`）、`acceptsInput = false`（不吃滑鼠與鍵盤）。設計畫布 1280×720（Fit），框錨在右上角。關掉時移除這個根，再打開時重新產生。作者走訪 `UiRoot` 時，用 marker 認出它。

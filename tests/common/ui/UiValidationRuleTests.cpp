@@ -91,7 +91,7 @@ TEST_CASE("ui_contract: every document-level validation rule has a reverse case"
     constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
     CheckRules("document_v1.json", {
         {"version below 1", [](UiDocument& d) { d.version = 0; }, kVersion, "/version"},
-        {"version above 2", [](UiDocument& d) { d.version = 3; }, kVersion, "/version"},
+        {"version above the newest", [](UiDocument& d) { d.version = kUiSchemaVersion + 1; }, kVersion, "/version"},
         {"design size not positive", [](UiDocument& d) { d.designCanvas.size.y = 0.0F; }, kInvalid,
          "/design_canvas/size"},
         {"design size not finite", [=](UiDocument& d) { d.designCanvas.size.x = kNaN; }, kInvalid,
@@ -168,6 +168,9 @@ TEST_CASE("ui_contract: every element validation rule has a reverse case") {
          "/canvases/0/children/4/rect"},
         {"pivot outside [0,1]", [](UiDocument& d) { Child(d, 1).rect.pivot.x = -0.1F; }, kInvalid,
          "/canvases/0/children/1/rect/pivot"},
+        {"text_overflow below version 3",
+         [](UiDocument& d) { Child(d, 4).textStyle.overflow = UiTextOverflow::Ellipsis; }, kVersion,
+         "/canvases/0/children/4/text_overflow"},
         {"children are validated with their path",
          [](UiDocument& d) { Child(d, 0).children[0].action = "nope"; }, kMissing,
          "/canvases/0/children/0/children/0/action"},
@@ -359,6 +362,12 @@ TEST_CASE("ui_contract: every text_field validation rule has a reverse case") {
          kMissing, "/canvases/0/children/0/background/focused"},
         {"text_field placeholder colour unknown", [](UiDocument& d) { Child(d, 0).placeholderColor = "nope"; },
          kMissing, "/canvases/0/children/0/placeholder_color"},
+        {"text_field with text_overflow",
+         [](UiDocument& d) {
+             d.version = 3;
+             Child(d, 0).textStyle.overflow = UiTextOverflow::Ellipsis;
+         },
+         kInvalid, "/canvases/0/children/0/text_overflow"},
     });
 
     // In a list template, as the other interactive elements (version 2, so the version rule does not fire first).
@@ -476,6 +485,8 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
               "action": "one")", R"("horizontal_align": "center",
               "vertical_align": "middle",
               "action": "one")", kInvalid, "/canvases/0/children/0/children/0/vertical_align"},
+        {"text overflow unknown", R"("point_size": 7,)", R"("point_size": 7, "text_overflow": "fade",)", kInvalid,
+         "/canvases/0/children/3/template/0/text_overflow"},
         {"slider minimum not a number", R"("minimum": 0.75)", R"("minimum": "low")", kInvalid,
          "/canvases/0/children/2/minimum"},
         {"decimals above 9", R"("decimals": 2)", R"("decimals": 10)", kInvalid,
@@ -513,6 +524,8 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
         {"max_length below 1", R"("max_length": 8)", R"("max_length": 0)", kInvalid,
          "/canvases/0/children/0/max_length"},
         {"max_length missing", R"("max_length": 8,)", "", kInvalid, "/canvases/0/children/0/max_length"},
+        {"text_field with text_overflow", R"("max_length": 8)", R"("max_length": 8, "text_overflow": "ellipsis")",
+         kInvalid, "/canvases/0/children/0/text_overflow"},
         {"text_field with a text source", R"("max_length": 8)", R"("max_length": 8, "text": { "literal": "x" })",
          kInvalid, "/canvases/0/children/0/text"},
         {"text_field without binding", R"("binding": "address",

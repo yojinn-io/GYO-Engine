@@ -261,6 +261,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the pause's switch*",
    "expect": "\\[pvp-pause-overlay-saved\\]"
+  },
+  {
+   "id": "po-line-clipped",
+   "what": "the overlay's lines are clipped, not cut with an ellipsis (the GPU name the user saw cut mid-letter)",
+   "guards": [
+    "ui-text-overflow-declaration 4"
+   ],
+   "file": "engine/modules/world_performance_overlay/src/OverlayDocument.cpp",
+   "find": "\"vertical_align\": \"center\",\n      \"text_overflow\": \"ellipsis\"}",
+   "replace": "\"vertical_align\": \"center\"}",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: a line wider than the box*",
+   "expect": "\\[po\\-line\\-ellipsis\\]"
   }
  ]
 }
