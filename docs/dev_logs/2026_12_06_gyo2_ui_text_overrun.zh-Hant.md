@@ -66,7 +66,7 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 - 本機（macOS arm64，preset core）：ctest `ui.*`、`performance_overlay.*`、`text.*` 10/10 過；`gyo_ui_tests` 53 案、`gyo_ui_contract_tests` 29 案、`gyo_performance_overlay_tests` 10 案全過。
 - 突變（審查修正後重跑本批全部）：`ui-overflow-*` 15＋`ui-text-not-scaled` 16/16 killed，`po-line-clipped` 1/1 killed。紀錄在主 checkout 的 `build/evidence/v8-arch-gyo2-ui-text-overrun/mutations-after-review.log`。審查前的一輪中，`ui-overflow-version-unchecked` 曾是 wrong_failure（`REQUIRE_FALSE` 在帶標籤的檢查之前就中止），改成 `REQUIRE_FALSE_MESSAGE` 帶標籤後 killed。
 - 跟上 gyo2 後：ctest `ui.*`、`performance_overlay.*`、`text.*` 10/10 過；`po-line-clipped` 重跑 1/1 killed（`mutations-after-merge.log`）。ui 與 text 的程式在 gyo2 這段沒有變動，`ui-overflow-*` 不重跑。
-- L1：見 PR。
+- L1（PR #454，head `99f2393a1`，Cross-platform CI run 47669556026）：linux-x64、windows-x64、macos-arm64 三平台 success，CI gate success。
 
 ## `…` 的測試字型
 
