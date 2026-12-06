@@ -23,6 +23,7 @@
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 
 #include "gyo/GameConfig.hpp"
@@ -442,14 +443,12 @@ std::string OverlayMilliseconds(const GYO::Engine::Time::Duration duration) {
     return text;
 }
 
-// The performance overlay's lines from sdl_gpu's status and the window: the GPU and its driver (a line of its own, as
-// Metal HUD's device line: a name is too long to share a line with a label), the window's pixels and
-// the swapchain's present mode, the CPU time the last frame's passes took to record, and when the GPU was seen done
-// with a frame (an upper bound by the device's looks, not the GPU's time: SDLGPUStatus::LastFrameSeenDone).
+// The performance overlay's lines from sdl_gpu's status and the window: the GPU's name and its driver (GpuLines), the
+// window's pixels and the swapchain's present mode, the CPU time the last frame's passes took to record, and when the
+// GPU was seen done with a frame (an upper bound by the device's looks, not the GPU's time:
+// SDLGPUStatus::LastFrameSeenDone).
 std::vector<PO::PerformanceOverlayLine> OverlayLines(const GYO::Plugins::SDLGPU::SDLGPUStatus& gpu, const W::WindowState* window) {
-    std::vector<PO::PerformanceOverlayLine> lines;
-    const std::string& device = gpu.DeviceName();
-    lines.push_back({(device.empty() ? std::string("?") : device) + " (" + gpu.DriverName() + ")", std::string()});
+    std::vector<PO::PerformanceOverlayLine> lines = PC::GpuLines(gpu.DeviceName(), gpu.DriverName());
     std::string present = GYO::Plugins::SDLGPU::ToString(gpu.ActivePresentMode());
     if (window != nullptr && window->known) {
         present = std::to_string(window->physicalSize.x) + "x" + std::to_string(window->physicalSize.y) + " " + present;

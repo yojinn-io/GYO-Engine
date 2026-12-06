@@ -260,6 +260,8 @@ v8-arch-gyo2-performance-overlay-restyle
 
 **macOS 截圖後的調整**（`06-restyle-macos-window-gpu-overlap.jpg`）：`GPU` 那一行的數值（`AMD Radeon Pro 5500M (metal)`）太長，靠右對齊時蓋到左邊的標籤。改成照 Metal HUD 的裝置那一行：GPU 名稱當標籤、數值留空，獨佔一行（約定本來就允許數值空時標籤佔整行）。只改 Object_PvP 的 `OverlayLines`，不改 Module 和預設文件。
 
+**Windows 實機之後的調整**（2026-12-06，使用者在主會話：「只有一個問題就是如果GPU 名字太長，那個（顯示模式）會被截掉。」修法使用者回「沒問題，照你建議」）：GPU 名稱和驅動同一行時，名稱比一行長（預設文件文字區 228）就把結尾的 `(驅動)` 裁掉；gyo.ui 沒有處理過長文字的方式，直接裁切。改成驅動另起一行（`Driver`／`direct3d12`），GPU 名稱獨佔一行，照 Godot `editor/editor_node.cpp:6243-6264` 把驅動和顯卡名稱分開。兩行由 client 程式庫的 `GpuLines`（`games/object_fps_pvp/src/client/OverlayLines.cpp`）組，`client_main.cpp` 的 `OverlayLines` 呼叫它，所以測得到。名稱本身太長時尾巴仍然會被裁；gyo.ui 的文字溢出處理（省略號，Godot `TextServer::OverrunBehavior`）另開一張卡，不在這一批（停止條件：不改 `ui`）。預設文件的 preview 跟著改成兩行。
+
 **審查之後的調整**（設計審查 Opus／high、純粹 Code Review Fable／high；逐條在 dev_log）：
 - 第 4.3 節約定表的「文件沒宣告的 binding 不寫」改掉：`world_ui` 只查文件引用的 binding，多寫的不影響，所以頂層的 binding 全部都寫。真正會讓清單失敗的是 `lines` 每一項的欄位（`world_ui` 要和宣告完全一樣），所以改成只放文件替 `lines` 宣告的欄位。
 - 拿掉 `fps_level`：它和 `frame_level` 都由平均幀間隔判，永遠一樣。預設文件的 FPS 改看 `frame_level`。

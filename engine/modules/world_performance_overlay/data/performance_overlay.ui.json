@@ -13,7 +13,7 @@
     {"id": "max", "type": "string", "preview": "33.4 ms"},
     {"id": "max_level", "type": "enum", "values": ["good", "warn", "bad"], "preview": "warn"},
     {"id": "memory", "type": "string", "preview": "134.5 MiB"},
-    {"id": "lines", "type": "list<object>", "item_fields": {"label": "string", "value": "string"}, "preview": [{"label": "GPU name (driver)", "value": ""}, {"label": "Window", "value": "1920x1080 Vsync"}]}
+    {"id": "lines", "type": "list<object>", "item_fields": {"label": "string", "value": "string"}, "preview": [{"label": "GPU name", "value": ""}, {"label": "Driver", "value": "metal"}, {"label": "Window", "value": "1920x1080 Vsync"}]}
   ],
   "canvases": [
     {

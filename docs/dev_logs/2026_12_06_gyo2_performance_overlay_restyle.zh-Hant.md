@@ -48,6 +48,15 @@ Owner：「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的�
 - L1 第 3 次（run 47602051125，`d0993ea95`）：linux-x64、macos-arm64、windows-x64 全部通過，CI gate 通過。
 - Windows 截圖用的封裝（使用者選 B）：package-trial run 47606404732（`d0993ea95`，workflow_dispatch）全部成功；artifact `gyo-package-object_fps_pvp-windows-x64`（約 40 MB，2026-12-20 到期）。截圖由主會話併進 Windows 檢查單交給使用者。
 
+### Windows 實機：GPU 名稱太長時驅動被裁掉（2026-12-06）
+
+- 使用者在 Windows 實機（演示分支 `claude/gyo2-demo-1207`，package trial run 47634368645）：「沒有問題，而是 frame 很穩定。」「只有一個問題就是如果GPU 名字太長，那個（顯示模式）會被截掉。」memory 有沒有顯示 MiB 數字，使用者沒說，未確認。
+- 重現：Module 測試放一行 `NVIDIA GeForce RTX 4070 Laptop GPU (direct3d12)`，`UiRootState::drawList` 裡 80 個字有 10 個超出那一行的框（正好是 `(direct3d12)`）。原因：名稱與驅動組成同一行（`client_main.cpp`），預設文件一行文字區 228，gyo.ui 沒有換行、縮小或省略號，超出就裁（`UiRuntime.cpp:508,528`）。
+- 比較過的修法：A 驅動另起一行（Godot `editor/editor_node.cpp:6243-6264` 也把驅動和顯卡名稱分開）；B 驅動放前面；C gyo.ui 加文字溢出處理（Godot `servers/text/text_server.h:124-138`；Unity TextMeshPro、Unreal UMG 也有，本機沒有源碼，未對照；MangoHud、RTSS 沒查）；D 加寬（只移門檻）。推薦 A 在這個 PR、C 另開卡；使用者回「沒問題，照你建議」。
+- 先寫測試：client 測試 `[ol-gpu-driver-line]`、`[ol-gpu-unnamed]`（`GpuLines` 不存在，編譯失敗）→ 新增 `GpuLines`（client 程式庫的 `OverlayLines.{hpp,cpp}`），`client_main.cpp` 改用它。名稱是空字串時照舊寫 `?`。
+- Module 層重現用的測試（長行沒有字被裁）沒有留：名稱太長被裁是 gyo.ui 的限制（C 的卡），這次修的是遊戲端，守在 client 測試。
+- 結果：client（`*GPU lines*,*overlay*,*settings*`）10 個案例全過。突變（D184）：新增 `ol-driver-in-name-line`（驅動併回名稱那一行），1／1 killed。
+
 ## 截圖
 
 主 checkout 的 `build/evidence/gyo2-performance-overlay-restyle/`：

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of performance_overlay, world_performance_overlay and performance_overlay_render (docs/architecture/target/v2/performance-overlay.zh-Hant.md, PO-1 to PO-5; v8-arch-gyo2-performance-overlay; the restyle's RS-T1 to RS-T6, docs/architecture/target/v2/performance-overlay-restyle-declaration.zh-Hant.md), and Object_PvP's switch. One per independently wrong decision (tests/common/mutation/README.md). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/performance_overlay/performance_overlay_mutations.json. Not added: the OS's error told (the query does not fail on the platforms tested, and no test hook stands in for the OS); the graph while hidden (hidden, there is no root, so nothing lays it out: the config check in PublishOverlayGraph is not a separate decision); the camera the graph is queued on (the cases have one camera); the memory's own figure (the OS tests'); a failure told before an asset loads after all (world_asset gives no reload a test can drive here).",
+ "description": "Declared mutants of performance_overlay, world_performance_overlay and performance_overlay_render (docs/architecture/target/v2/performance-overlay.zh-Hant.md, PO-1 to PO-5; v8-arch-gyo2-performance-overlay; the restyle's RS-T1 to RS-T6, docs/architecture/target/v2/performance-overlay-restyle-declaration.zh-Hant.md), and Object_PvP's switch and GPU lines. One per independently wrong decision (tests/common/mutation/README.md). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/performance_overlay/performance_overlay_mutations.json. Not added: the OS's error told (the query does not fail on the platforms tested, and no test hook stands in for the OS); the graph while hidden (hidden, there is no root, so nothing lays it out: the config check in PublishOverlayGraph is not a separate decision); the camera the graph is queued on (the cases have one camera); the memory's own figure (the OS tests'); a failure told before an asset loads after all (world_asset gives no reload a test can drive here).",
  "mutants": [
   {
    "id": "po-zero-counted",
@@ -521,6 +521,19 @@
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay: its root is over every other*",
    "expect": "\\[rs-memory-ok\\]"
+  },
+  {
+   "id": "ol-driver-in-name-line",
+   "what": "the driver goes back into the GPU's name line, where a long name cuts it",
+   "guards": [
+    "performance-overlay-restyle: Windows check, the driver cut (2026-12-06)"
+   ],
+   "file": "games/object_fps_pvp/src/client/OverlayLines.cpp",
+   "find": "    return {{device.empty() ? std::string(\"?\") : std::string(device), std::string()}, {\"Driver\", std::string(driver)}};\n",
+   "replace": "    return {{(device.empty() ? std::string(\"?\") : std::string(device)) + \" (\" + std::string(driver) + \")\", std::string()}};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the performance overlay's GPU lines*",
+   "expect": "\\[ol-gpu-driver-line\\]"
   }
  ]
 }

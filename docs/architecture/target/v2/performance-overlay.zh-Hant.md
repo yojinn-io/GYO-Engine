@@ -69,7 +69,7 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 - **設定**：`ClientSettings::performanceOverlay`（預設 false），`settings.json` 的可省略鍵 `"performanceOverlay"`（沒有＝false；版本號不變）。
 - **兩個開關**：主菜單的「設定」頁（action `pvp.performance_overlay`：改選的值，按「適用」生效並存檔，同 VSync）；遊戲中按 Esc 的暫停畫面（action `pvp.pause_performance_overlay`：按一下立刻生效並存檔；存不了記 log，這次執行照樣切換）。兩處都用 `SaveSettingsFile`（沒有路徑時不存）。
 - **接線**：每個畫面的 Frame World 一個 `PreUpdate` 的 System（`FollowPerformanceOverlay`），`ClientSettings::performanceOverlay` 和 `PerformanceOverlayConfig::visible` 不同時寫過去（玩家的設定是唯一的來源；`PerformanceOverlayConfig` 本身也帶過畫面的切換）。
-- **GPU 的行**（`client_main.cpp` 的 `OverlayLines`，只在設定打開時）：Frame World 的 `ExchangeIn` 讀 `SDLGPUStatus`，寫成「標籤＋數值」：GPU 名稱與驅動（`DeviceName()`、`DriverName()`；名稱太長，獨佔一行、數值空，照 Metal HUD 的裝置那一行）、`Window`／視窗像素與 present mode、`Record`／上一幀各 pass 錄製的 CPU 時間加總、`GPU done <=`／`LastFrameSeenDone()` 的 `within`（是 device 看到做完的上限，不是 GPU 的時間）。
+- **GPU 的行**（`client_main.cpp` 的 `OverlayLines`，只在設定打開時）：Frame World 的 `ExchangeIn` 讀 `SDLGPUStatus`，寫成「標籤＋數值」：GPU 名稱（`DeviceName()`；名稱太長，獨佔一行、數值空，照 Metal HUD 的裝置那一行）與 `Driver`／驅動（`DriverName()`，另起一行，照 Godot 系統資訊把驅動和顯卡名稱分開；名稱比一行長時尾巴會被裁掉，驅動照樣看得到；這兩行由 client 程式庫的 `GpuLines` 組）、`Window`／視窗像素與 present mode、`Record`／上一幀各 pass 錄製的 CPU 時間加總、`GPU done <=`／`LastFrameSeenDone()` 的 `within`（是 device 看到做完的上限，不是 GPU 的時間）。
 
 ## 5. 範圍的界限
 
