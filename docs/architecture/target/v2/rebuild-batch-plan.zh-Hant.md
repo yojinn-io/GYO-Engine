@@ -299,6 +299,8 @@ Engine 機制
 | **2 個 gateway kick 突變在 gyo2 上沒被正確殺掉**：`pvp-gw-kick-old-removes-player`（測試沒抓到）、`pvp-gw-kick-same-endpoint-respawns`（失敗在不對的地方，wrong_failure）；在純 `origin/gyo2`（`d389fd504`）上單獨跑結果一樣，不是 #432 造成的。另 `pvp-loading-ignores-waiting` 在高負載的完整重跑中沒被殺、單獨重跑兩次都被殺，判斷是結果不穩定（未查原因） | I4 卡 2026-12-06（#432 D184，log 在主 checkout `build/evidence/gyo2-inventory-i4-data/mutations/`） | 下一個碰 object_fps_pvp gateway／kick 或載入等待的批 |
 | **render 的 DI 編號撞號**：C 段預留的 RD-22、RD-23 和已合併 D 段的 RD-22（MSAA）、RD-23（bloom）同號；F1 的「壓縮與 mip 的貼圖」因 RD-24 被 D1（霧）用掉改為 RD-27（主會話 12-06 認可）。C 段落地時改用下一個空號 | 渲染 F 卡 2026-12-06（#419） | C 段下一批落地時 |
 | **拳頭沒有 Draw／Hide 片段時，log 出警告**：切到或收起拳頭時找不到 `Draw`／`Hide` 片段就出警告。改成沒有片段就直接切換、不出警告 | 使用者 2026-12-06（`v8-arch-gyo2-anim-wait-and-i4-move` 7-1） | 使用者的移動動畫包到了之後，和動畫 4 件同一張卡 |
+| **Client 端的 `Shootable` 一直是場景給的值**：#451 起權威端的 `Shootable` 跟著靶子壞掉／恢復增減，Client 端沒有複製它，意思不同。Client 目前沒有程式讀它，所以不出錯；以後 Client 要讀「現在能不能被射中」時，要改讀複製的狀態（`TargetState`）或讓 `Shootable` 跟著複製 | #451 純淨審查第 1 項（2026-12-06，卡片交主會話） | Client 第一次需要讀 `Shootable` 的批 |
+| **`ShotRecord::target == 0` 多了一種意思**：「被暫時不能被射中的東西擋下」（#451 的壞掉靶子）。出現第二種可射擊的東西（怪物、可破壞的箱子）時，決定「能不能被射中跟著狀態走」要不要抽成共用機制，而不是每種各自增減 `Shootable` | #451 純淨審查第 2 項（2026-12-06） | 怪物線 M 系列或第二種可射擊物的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
