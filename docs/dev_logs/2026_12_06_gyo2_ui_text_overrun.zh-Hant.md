@@ -13,7 +13,7 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 - **文件格式**：`gyo.ui` version 3；`text`、`button`、`horizontal_slider` 的文字樣式加 `text_overflow`（`clip`／`ellipsis`，不寫時畫成 `clip`）。v1／v2 寫了這個鍵 → `UnsupportedVersion`；不認得的值 → `ValidationFailed`；`text_field` 不收。C++ 是 `UiTextStyle::overflow`（`std::optional<UiTextOverflow>`），writer 照讀到的寫回。
 - **截斷**（`engine/modules/ui/src/UiTextEllipsis.{hpp,cpp}`）：每行各自看；比元素自己的框寬時，以字素為單位從行尾往前退（量法用 `Text::CaretAt`），直到「前段＋省略號」放得進；省略號 `…` → `...` → 不加（`.notdef` 判定）；前段＋省略號重新排一次再量，仍寬就再退一個字素。用元素自己的對齊排（和畫的時候是同一個排字快取的鍵）。
 - **runtime**（`UiRuntime.cpp`）：`FitWidth` 依 `text_overflow` 給要截的寬；`text`、`button` 用元素框寬；`horizontal_slider` 只截標籤，數值整段顯示，標籤的可用寬＝框寬－數值寬。`SnapToGrapheme` 移到 `UiTextEllipsis.hpp`，文字框和截斷共用。
-- **效能 overlay**：`OverlayDocument.cpp` 升 version 3，摘要列與行的範本加 `"text_overflow": "ellipsis"`。
+- **效能 overlay**：預設文件 `engine/modules/world_performance_overlay/data/performance_overlay.ui.json` 升 version 3，行的範本 `line_label`、`line_value` 加 `"text_overflow": "ellipsis"`。（本分支起自 #449 合併前的 gyo2，原本改的是舊的 `OverlayDocument.cpp`；跟上 gyo2 時 #449 已把外觀搬進這份 gyo.ui 文件，改動在新文件上重做，見「跟上 gyo2」。）
 
 ## 卡片判（偏離宣告的地方）
 
@@ -25,6 +25,15 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 4. `text_field` 程式組出的文件設了 `text_overflow` → 驗證拒絕。
 5. 含 `…` 的測試字型還沒加（要下載 fontTools，已問；見「未完」）。
 6. `std::optional`：寫了就算（v1／v2 寫了 `clip` 也拒），writer 照讀到的寫回（宣告 3.3 原寫「不是 `clip` 時才寫」）。
+
+## 跟上 gyo2
+
+- `git merge origin/gyo2`（`cd539042f`，不 rebase）。#449（效能 HUD 改版）在這期間合進 gyo2，三個檔衝突：
+  - `OverlayDocument.cpp`：取 gyo2 的（外觀已搬到 `data/performance_overlay.ui.json`），省略號改在那份文件上加。
+  - `performance-overlay.zh-Hant.md`：取 gyo2 的條文，再補「行的兩個文字元素用 `ellipsis`」與下面的限制。
+  - `performance_overlay_mutations.json`：兩邊都留；`po-line-clipped` 的 `file`／`find` 改指新文件的 `line_label`。
+- overlay 的新案跟著行的新型別改：行是 `{label, value}`，GPU 名稱放 `label`、`value` 空（同 `object_fps_pvp` 的 `OverlayLines.cpp`），元素是 `line_label`。
+- **限制**（記在 performance-overlay 頁）：`line_label`、`line_value` 是同一行的兩個元素，各自量整行的框寬；兩者都長時仍會重疊。slider 那樣「標籤讓出數值的寬」在一個元素內做得到，跨兩個元素要版面的概念（兄弟元素互讓寬度），不在這一批。
 
 ## 審查
 
@@ -56,6 +65,7 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 - 修正前先重現：overlay 的新案在改 `OverlayDocument.cpp` 前失敗（行右緣 1799 > 框右緣 1581，沒有省略號），改完通過。
 - 本機（macOS arm64，preset core）：ctest `ui.*`、`performance_overlay.*`、`text.*` 10/10 過；`gyo_ui_tests` 53 案、`gyo_ui_contract_tests` 29 案、`gyo_performance_overlay_tests` 10 案全過。
 - 突變（審查修正後重跑本批全部）：`ui-overflow-*` 15＋`ui-text-not-scaled` 16/16 killed，`po-line-clipped` 1/1 killed。紀錄在主 checkout 的 `build/evidence/v8-arch-gyo2-ui-text-overrun/mutations-after-review.log`。審查前的一輪中，`ui-overflow-version-unchecked` 曾是 wrong_failure（`REQUIRE_FALSE` 在帶標籤的檢查之前就中止），改成 `REQUIRE_FALSE_MESSAGE` 帶標籤後 killed。
+- 跟上 gyo2 後：ctest `ui.*`、`performance_overlay.*`、`text.*` 10/10 過；`po-line-clipped` 重跑 1/1 killed（`mutations-after-merge.log`）。ui 與 text 的程式在 gyo2 這段沒有變動，`ui-overflow-*` 不重跑。
 - L1：見 PR。
 
 ## 未完

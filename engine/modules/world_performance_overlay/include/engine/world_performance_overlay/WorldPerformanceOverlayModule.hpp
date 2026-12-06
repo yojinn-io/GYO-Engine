@@ -5,14 +5,18 @@
 // (PerformanceOverlay.hpp); its graph is drawn by performance_overlay_render in the World that draws.
 //
 // Each frame, in the frame schedule's Update stage, it adds RealTime::delta to PerformanceOverlayHistory, shown or not.
-// While PerformanceOverlayConfig::visible it shows one UI root of its own (marked PerformanceOverlayRoot: a document it
-// holds, the author's font asset, order kOverlayOrder, no input) once the font is loaded, and writes the numbers every
-// PerformanceOverlayConfig::refreshNanoseconds of real time; hidden, the root is despawned. In the Last stage it writes
-// PerformanceOverlayGraph: the history and where the root's design canvas lies on its camera. PerformanceOverlayConfig
-// and PerformanceOverlayHistory are carried to the World that replaces this one (WorldSetup::CarryOver).
+// While PerformanceOverlayConfig::visible it shows one UI root of its own (marked PerformanceOverlayRoot, order
+// kOverlayOrder, no input) once its document is ready, and every PerformanceOverlayConfig::refreshNanoseconds of real
+// time writes the bindings the document declares (the contract in PerformanceOverlay.hpp: the numbers, their levels,
+// the process's resident memory, the author's lines); hidden, the root is despawned. In the Last stage it writes
+// PerformanceOverlayGraph: the history and where the document's "graph" element is laid out on the root's camera.
+// PerformanceOverlayConfig and PerformanceOverlayHistory are carried to the World that replaces this one
+// (WorldSetup::CarryOver).
 //
-// The engine has no font: the author gives a font asset's id (PerformanceOverlayOptions::font), loaded through
-// world_asset as any asset; one refused or that fails to load is in PerformanceOverlayFontFailure, and no root is shown.
+// The look is the document's. The engine's own (data/performance_overlay.ui.json, carried in the program) is drawn in
+// the font asset the author names (PerformanceOverlayOptions::font: the engine has no font); the author's
+// (PerformanceOverlayOptions::document, a "ui" asset) replaces it whole, with its own fonts. A font or a document
+// refused or that fails to load is in PerformanceOverlayFailure, and no root is shown.
 
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/Setup.hpp"

@@ -19,6 +19,9 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+// After windows.h: psapi.h needs its types. GetProcessMemoryInfo is kernel32's K32GetProcessMemoryInfo (PSAPI_VERSION 2,
+// Windows 7 on), so no psapi library is linked.
+#include <psapi.h>
 
 namespace GYO::Engine::OS::Process {
 
@@ -77,6 +80,16 @@ Base::Result<std::chrono::nanoseconds, OSError> ProcessCpuTime() {
         return Base::Err(FromWin32(OSErrorCode::Unsupported, error, "cannot read the process CPU time"));
     }
     return FromFileTime(kernel) + FromFileTime(user);
+}
+
+Base::Result<std::uint64_t, OSError> ResidentMemoryBytes() {
+    PROCESS_MEMORY_COUNTERS counters{};
+    counters.cb = sizeof counters;
+    if (!::GetProcessMemoryInfo(::GetCurrentProcess(), &counters, sizeof counters)) {
+        const DWORD error = ::GetLastError();
+        return Base::Err(FromWin32(OSErrorCode::IOFailed, error, "cannot read the resident memory"));
+    }
+    return static_cast<std::uint64_t>(counters.WorkingSetSize);
 }
 
 Base::Result<std::chrono::nanoseconds, OSError> CurrentThreadCpuTime() {
