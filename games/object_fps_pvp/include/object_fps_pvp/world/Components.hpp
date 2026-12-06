@@ -83,7 +83,8 @@ struct PlayerCombat final {
 // A collider a shot answers for (a target, later a monster or a crate): when it is the first thing a shot meets,
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
-// not replicated: put at both ends from the scene.
+// not replicated: put at both ends from the scene; the authority's set takes it away while its thing answers for no
+// shot (a broken target) and puts it back after.
 struct Shootable final {
     // In the World summary by being there: it has no field, so its hash writes nothing and the summary has which
     // entities hold it.
