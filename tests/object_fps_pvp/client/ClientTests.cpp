@@ -5562,6 +5562,52 @@ TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an 
     CHECK_MESSAGE(kill, "[pvp-kill-target-client] a broken target is a kill");
 }
 
+// The playtest of 2026-12-06: an own shot at a broken target showed the hit marker. Fired by the own click and judged by
+// the Match (JudgeShots): a broken target shows none; whole again, it does.
+TEST_CASE("client: overhead: an own shot at a broken target shows no hit marker; whole again, it does") {
+    Setup setup;
+    setup.Shown();
+    K::World& client = setup.Client();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    StandBefore(setup, {2.5F, 0.0F, 16.0F}, 3.0F);
+    Capture(setup);
+    setup.Frames(30);
+    // A click fires; the marker is watched while the Match's judgement reaches the Client.
+    const auto fire = [&] {
+        const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        bool marked = false;
+        for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+            marked = marked || HitMarkerColor(client).has_value();
+        }
+        for (int i = 0; i < 30; ++i) {
+            setup.Frame();
+            marked = marked || HitMarkerColor(client).has_value();
+        }
+        REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
+        return marked;
+    };
+    // Broken at the Match.
+    match.GetMut<PW::TargetState>(kSmallTarget)->hp = 0;
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget)->brokenTick != 0; }));
+    setup.Frames(setup.presentation->hitFeedback.hitMarker ? static_cast<int>(setup.presentation->hitFeedback.hitMarker->seconds * 64) + 4 : 4);
+    REQUIRE_FALSE(HitMarkerColor(client).has_value());
+    CHECK_MESSAGE(!fire(), "[pvp-target-broken-no-marker] a shot at a broken target shows no hit marker");
+    CHECK(match.Get<PW::ShotRecord>(own)->target == 0);
+    // Whole again after its reset time: a shot at it shows the marker.
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget)->brokenTick == 0; }, 600));
+    setup.Frames(30);
+    CHECK_MESSAGE(fire(), "[pvp-target-reset-marker] whole again: a shot at it shows the hit marker");
+    CHECK(match.Get<PW::ShotRecord>(own)->target == kSmallTarget);
+}
+
 TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; the door's picture swung open shows it") {
     Setup setup;
     setup.Shown();

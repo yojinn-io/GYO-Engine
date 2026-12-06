@@ -5386,6 +5386,45 @@
    "expect": "pvp-target-reset"
   },
   {
+   "id": "pvp-target-broken-stays-shootable",
+   "what": "a broken target stays Shootable",
+   "guards": [
+    "v8-product-target-hit-marker-fix (HANDOFF v8-arch-gyo2-target-hit-marker-fix, the user's A)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "            else commands.Remove<Shootable>(id);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a broken target*",
+   "expect": "pvp-target-broken-not-shootable"
+  },
+  {
+   "id": "pvp-target-broken-marker-client",
+   "what": "a broken target stays Shootable: the Client marks a shot at it",
+   "guards": [
+    "v8-product-target-hit-marker-fix (HANDOFF v8-arch-gyo2-target-hit-marker-fix, the user's A)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "            else commands.Remove<Shootable>(id);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: an own shot at a broken target*",
+   "expect": "pvp-target-broken-no-marker"
+  },
+  {
+   "id": "pvp-target-reset-not-shootable",
+   "what": "a target whole again is not Shootable",
+   "guards": [
+    "v8-product-target-hit-marker-fix (HANDOFF v8-arch-gyo2-target-hit-marker-fix, the user's A)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "if (whole) commands.Insert(id, Shootable{});",
+   "replace": "if (whole) {}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a broken target*",
+   "expect": "pvp-target-reset-shootable"
+  },
+  {
    "id": "pvp-target-health-unchecked",
    "what": "a target of 0 points is read",
    "guards": [

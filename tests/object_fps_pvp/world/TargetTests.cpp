@@ -155,9 +155,10 @@ TEST_CASE("world: targets: at nothing left a target breaks, takes no more, and i
     CHECK(shots == static_cast<int>((whole + match.BodyHit(whole) - 1) / match.BodyHit(whole)));
     const std::uint64_t broke = match.State().brokenTick;
     CHECK_MESSAGE(broke != 0, "[pvp-target-break] at 0 it breaks");
-    // Broken: a shot still names it (it met it), it takes nothing and stays broken from the same tick.
+    // Broken: a shot is stopped by it but names nothing (it is not Shootable while broken), it takes nothing and stays
+    // broken from the same tick.
     match.Tap(shooter, PW::kPressFire);
-    CHECK(match.Shot(shooter).target == kTarget);
+    CHECK(match.Shot(shooter).target == 0);
     CHECK_MESSAGE(match.State().hp == 0, "[pvp-target-broken-takes-none]");
     CHECK(match.State().brokenTick == broke);
     // Whole again 3 s (in the World's steps) after it broke, not before.
@@ -173,6 +174,41 @@ TEST_CASE("world: targets: at nothing left a target breaks, takes no more, and i
     }
     match.Run(4);
     CHECK_MESSAGE(match.State() == (PW::TargetState{whole, 0}), "[pvp-target-reset] whole again");
+}
+
+// The playtest of 2026-12-06: a shot at a broken target showed the hit marker (the Client marks what a shot names).
+// While broken, a target is not Shootable: a shot is still stopped by it, but names nothing; whole again, it is.
+TEST_CASE("world: targets: a broken target stops a shot but is not named until it is whole again") {
+    TargetMatch match;
+    const K::EntityId shooter = match.AddPlayer(kBefore);
+    // A rival just behind it: the broken target still stands between.
+    const K::EntityId rival = match.AddPlayer({2.5F, 0.0F, 17.0F}, std::numbers::pi_v<float>);
+    match.Run(2);
+    const std::uint32_t whole = match.State().hp;
+    int shots = 0;
+    while (match.State().brokenTick == 0 && shots < 12) {
+        match.Tap(shooter, PW::kPressFire);
+        ++shots;
+    }
+    REQUIRE(match.State().brokenTick != 0);
+    // The shot that broke it named it (the kill's marker reads it).
+    CHECK_MESSAGE(match.Shot(shooter).target == kTarget, "[pvp-target-breaking-shot-named] the breaking shot names it");
+    CHECK_MESSAGE(match.World().Get<PW::Shootable>(kTarget) == nullptr, "[pvp-target-broken-not-shootable] broken: not Shootable");
+    CHECK_MESSAGE(match.World().Get<P::Collider>(kTarget) != nullptr, "[pvp-target-broken-collider] its collider stays");
+    match.Tap(shooter, PW::kPressFire);
+    const PW::ShotRecord& broken = match.Shot(shooter);
+    CHECK(broken.kind == sim::ShotHitKind::World);
+    CHECK_MESSAGE(broken.target == 0, "[pvp-target-broken-not-named] a shot at a broken target names nothing");
+    CHECK_MESSAGE(broken.distance == doctest::Approx(2.85F).epsilon(1e-3), "[pvp-target-broken-stops] it still stops the shot");
+    CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->character->stats.maximumHp, "the rival behind is not hit");
+    // Whole again after its reset time: Shootable, named and hit again.
+    for (int i = 0; i < 400 && match.State().brokenTick != 0; ++i) match.Run(1);
+    REQUIRE(match.State() == (PW::TargetState{whole, 0}));
+    match.Run(2);
+    CHECK_MESSAGE(match.World().Get<PW::Shootable>(kTarget) != nullptr, "[pvp-target-reset-shootable] whole again: Shootable");
+    match.Tap(shooter, PW::kPressFire);
+    CHECK_MESSAGE(match.Shot(shooter).target == kTarget, "[pvp-target-reset-named] whole again: a shot names it");
+    CHECK(match.State().hp == whole - match.BodyHit(whole));
 }
 
 TEST_CASE("world: targets: two shots at one target in one step take twice, in the shooters' order") {

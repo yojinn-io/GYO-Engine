@@ -84,17 +84,24 @@ K::SystemResult DamageTargets(K::Query<K::Read<ShotRecord>> shots, K::Query<K::W
 }
 
 // The authority, FixedUpdate/PostUpdate after DamageTargets: a target with nothing left breaks at this step; a broken
-// one is whole again once its reset time has passed.
-K::SystemResult ResetTargets(K::Query<K::Write<TargetState>, K::Read<TargetShape>> targets, K::Res<WT::Tick> tick,
+// one is whole again once its reset time has passed. A shot answers for a whole target only: broken, it is not
+// Shootable (its collider stays: it still stops shots and bodies, and the shot names nothing); whole, it is again.
+K::SystemResult ResetTargets(K::Query<K::Write<TargetState>, K::Read<TargetShape>> targets, K::Query<K::Read<Shootable>> shootable,
+                             K::CommandsFor<K::Inserts<Shootable>, K::Removes<Shootable>> commands, K::Res<WT::Tick> tick,
                              K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = static_cast<std::uint64_t>(time->delta);
-    targets.ForEach([&](K::EntityId, K::Mut<TargetState> state, const TargetShape& shape) {
+    targets.ForEach([&](const K::EntityId id, K::Mut<TargetState> state, const TargetShape& shape) {
         const TargetState& was = state.Read();
         if (was.brokenTick == 0) {
             if (was.hp == 0) state->brokenTick = now;
         } else if (now >= was.brokenTick + sim::TicksFor(shape.resetSeconds, step)) {
             state.Get() = TargetState{shape.health, 0};
+        }
+        const bool whole = state.Read().brokenTick == 0;
+        if (whole != shootable.Contains(id)) {
+            if (whole) commands.Insert(id, Shootable{});
+            else commands.Remove<Shootable>(id);
         }
     });
     return {};
