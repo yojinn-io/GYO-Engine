@@ -746,8 +746,10 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
     input.select = step.holster ? PW::kSelectDefaultWeapon : step.select;
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
-    // Readiness is not the player's input: stale controls keep it.
+    // Readiness is not the player's input: stale controls keep it, and so do locked ones (the readiness to go on is
+    // said only once set off).
     input.Hold(PW::kHoldReady, state.pending.ready);
+    input.Hold(PW::kHoldReadyToGo, state.pending.readyToGo);
     return input;
 }
 
@@ -2001,6 +2003,12 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
     return {};
 }
 
+// The loading screen's words once the own player has set off and its cutscene is over: what comes next loading, then
+// the others waited for (together: the Match lets everyone go at once).
+std::string DepartureText(const DepartureLoad& departure) {
+    return departure.readyToGo ? "ほかのプレイヤーを待っています…" : "データを読み込んでいます…";
+}
+
 // ---- The game screen's pages (client/Pages.hpp, GamePage; assets/object_fps_pvp/ui/pvp_game.json): Loading (canvas
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
 // while the pointer is the player's. Entering a page puts its root on kOverlay (the HUD camera's), leaving takes it.
@@ -2058,20 +2066,25 @@ K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<LeaveState>
     return {};
 }
 
-// Loading: the loading screen's words and bar; the game, once ready and started.
+// Loading: the loading screen's words and bar; the game, once ready and started. Once the own player has set off and
+// its cutscene is over (cutscene product-deploy-shot revision 3, section 8.5: the default progress bar after a skip),
+// the words and the bar are the departure's, and the page stays until the game ends.
 K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin,
-                            K::Query<K::Write<Ui::UiBindings>> roots, K::ResMut<GamePageRequest> page) {
-    if (readiness->ready && sim->started) {
+                            K::Res<CutsceneState> cutscene, K::Res<DepartureLoad> departure, K::Query<K::Write<Ui::UiBindings>> roots,
+                            K::ResMut<GamePageRequest> page) {
+    const bool departing = CutsceneIsOver(*cutscene);
+    if (!departing && readiness->ready && sim->started) {
         page->Request(GamePage::Playing);
         return {};
     }
     auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay);
     if (!bindings) return {};
-    const std::string text = LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
+    const std::string text = departing ? DepartureText(*departure) : LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
+    const double share = departing ? departure->progress : readiness->progress;
     const auto* shown = bindings->Find("loading");
     if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set("loading", text);
     const auto* progress = bindings->Find("progress");
-    if (progress == nullptr || std::get<double>(*progress) != readiness->progress) bindings->Set("progress", readiness->progress);
+    if (progress == nullptr || std::get<double>(*progress) != share) bindings->Set("progress", share);
     return {};
 }
 
@@ -2571,9 +2584,9 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
     return {};
 }
 
-// The single player has set off (at a deploy gate; safehouse-phase1 declaration S1-J6, cutscene product-deploy-shot J6):
-// once its cutscene is over (played or skipped to its end; none to play: at once; run on CutsceneOver), the game ends
-// (EndSoloGame) and the player is back in the room it came from. The first phase plays one leg: the next leg is the
+// The single player has set off (at a deploy gate; safehouse-phase1 declaration S1-J6, cutscene product-deploy-shot J6,
+// revision 3): once it is ready to go on (the room's document loaded and its cutscene over -- played, skipped or none;
+// run on DepartureReady), the game ends (EndSoloGame) and the player is back in the room it came from. The first phase plays one leg: the next leg is the
 // second phase's (E2).
 K::SystemResult EndSoloLeg(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::SoloGame || !sim->departure || request.Read().next) return {};
@@ -3037,12 +3050,12 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     if (const auto* map = Find<PW::MapLoad>(world)) view.mapLoad = *map;
     if (const auto* deaths = Find<PW::LocalDeaths>(world)) view.deaths = deaths->count;
-    // The own player's departure, as its record says (the Match's, replicated; a Solo World's own): when, from which
-    // gate, and the gate's shot (the scene's, read at both ends).
+    // The own player's departure, as its record says (the Match's, replicated; a Solo World's own): from which gate,
+    // and the gate's cutscene (the scene's, put at both ends).
     if (view.ownPlayer != 0) {
         if (const auto* record = world.Get<PW::DepartureRecord>(view.ownPlayer)) {
-            const auto* gate = world.Get<PW::DeployGate>(record->gate);
-            view.departure = ClientView::Departure{record->tick, record->gate, gate != nullptr ? gate->cutscene : std::string{}};
+            const auto* cutscene = world.Get<PW::DeployCutscene>(record->gate);
+            view.departure = ClientView::Departure{record->gate, cutscene != nullptr ? cutscene->timeline : std::string{}};
         }
     }
     if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);
@@ -3474,15 +3487,20 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", SM::InState<GamePage, GamePage::Shop>()));
     r.Resource<StashVisit>({.name = "object_fps_pvp.StashVisit"});
-    r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", SM::InState<GamePage, GamePage::Playing>()));
+    {
+        // Not once the own player has set off (its departure closes the stash's page too: DepartureView).
+        K::SystemOptions open = inPage("object_fps_pvp.OpenStash", SM::InState<GamePage, GamePage::Playing>());
+        open.mounts.front().conditions.push_back(SM::InState<Cutscene, Cutscene::None>());
+        r.AddSystem<&OpenStash>(std::move(open));
+    }
     r.AddSystem<&EnterStash>(onPage("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
     r.AddSystem<&StashActions>(inPage("object_fps_pvp.StashActions", SM::InState<GamePage, GamePage::Stash>()));
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     {
-        K::SystemOptions end = InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}});
-        end.mounts.front().conditions.push_back(CutsceneOver());
+        K::SystemOptions end = InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}});
+        end.mounts.front().conditions.push_back(DepartureReady());
         r.AddSystem<&EndSoloLeg>(std::move(end));
     }
     r.AddSystem<&CoverHudForCutscene>(onPage("object_fps_pvp.CoverHudForCutscene", SM::EnterScheduleName(Cutscene::Playing)));
@@ -3659,8 +3677,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         present::StepInput step = controls.controls.Take();
         const GameReadiness& readiness = *world.Resource<GameReadiness>();
         step.ready = readiness.ready;
-        // Locked once the own player has set off (cutscene product-deploy-shot J9: its departure in the picture).
+        // Locked once the own player has set off (cutscene product-deploy-shot J9: its departure in the picture); ready to
+        // go on once what comes next has loaded and its cutscene is over (revision 3, section 8.5).
         step.locked = world.Resource<ClientView>()->departure.has_value();
+        step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:

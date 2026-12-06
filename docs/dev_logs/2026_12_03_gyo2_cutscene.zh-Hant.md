@@ -224,6 +224,23 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **既有測試的改動**：多了一台平時不啟用的過場相機，6 處既有測試找相機時加「`active`」條件；判定不變，只改查找。
 - **規則對照**：門的位置、`.complete`、timeline 晚到、單人不跳過、商人頁，都是審查先抓到的，既有測試與突變都沒抓到（舊的 `skip-before-ready` 分不出 `.complete` 與 `.allFinished`）。`content.json` 多複製一份由 `client.3` 抓到；商人案少了抓指標，由突變 `pvp-depart-talk-after-departure` 存活揭露。
 
+## 產品批 product-deploy-shot：修訂 3，過場與 loading 原則（2026-12-06）
+
+- **決定**：R1 B（`DepartureRecord` 是唯一的事實，HANDOFF `v8-arch-gyo2-cutscene-r1-b`）；R2 改成原則（`v8-arch-gyo2-cutscene-loading-principle`）——過場是體驗、可插可拔；loading 是流程；所有過場都能跳、載好才能跳、跳了顯示預設進度條；權威端只在同步點等 Client 回報「好了」，不知道過場長度。推翻 J4（Match 等滿過場長度）。GameFlow 文件 `games/object_fps_pvp/docs/game-flow.zh-Hant.md`。修訂 3 與 V1 A、V2 A、V3 A 使用者核准（`v8-arch-gyo2-cutscene-rev3-approve`）；V4 B 交 E2。
+- **Engine**：不用改。換 World、`AssetView::Ready`、`TimelinePlayer::Skip`、輸入的 hold 位元都已有；預設進度條與「等全員好了」是產品的事。
+- **做了的（範圍 A）**：
+  - `DepartureRecord{gate}`：拿掉 tick 與過場長度；過場 id 移到 `DeployCutscene`，不進 digest，scene 標記回 `deploy/1`；Match 不再讀 timeline（`ContentTimelines`、`GameContent::timelines`、world 函式庫的 `GYO::Timeline` 拿掉，scene 讀取回到 `ItemTables`）。
+  - `CountDepartures`：`each` 只寫紀錄、`ready` 看紀錄，拿掉清理段；`together` 照舊。
+  - 「好了」：hold 位元 `kHoldReadyToGo`，經 `StepInput::readyToGo` 送，鎖輸入時也照送。Client 的「好了」＝下一處的群組載完（`allFinished && dependenciesFinished`）∧ 過場 `Ended`／`Without`；過場結束到離開前顯示 Loading 頁。
+  - `EndLeg` 是同步點：保留座位中的人或送了「好了」的人可以走；`together` 要全員都好了。同步點之後照 S1-J6（多人回大廳、單人回單人房），進戰場由 E2 補。
+  - 晚到或重連的人從頭播（拿掉 `Seek`）。出發時倉庫頁（S4）也關，過場中不能再開。
+- **和宣告不同處**：第 5.1 節第 2 點的多人上限寫成 `210（出貨過場 3.5 s）+ 30（下一處載入）+ 400（固定餘裕）= 640` 幀；用出貨的 timeline，因為這兩案本來就用出貨內容（主會話的條件字面是「測試專用 timeline」）；載入 30 幀與餘裕 400 沒量。`together` 的 client 案裡，另一個玩家由測試給輸入，一開始就帶 `kHoldReadyToGo`（同第 8.8 節的 world 案，判定不改）。
+- **規則對照**：
+  - 測試名含逗號，doctest 的 `-tc` 把逗號當分隔，一案都沒跑，突變 `pvp-depart-record-not-sent` 假存活——實作者從突變結果追出來，沒有規則事先擋。
+  - `pvp-loading-no-wait-start` 的 `find` 失效——逐條計數的腳本抓到。
+  - `ContentFolder` 退回 `gyo2` 時漏了 `content.json`——完整 ctest 的 `client.3` 抓到。
+  - 4 條 `ready-*` 的 wrong_failure——突變執行器抓到（沒帶標籤的 REQUIRE 先失敗）。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -244,5 +261,6 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **產品批 第 1 步**（2026-12-05，`test` preset，macOS x86_64）：完整建置通過，`ctest -L "cpu|shader"` 294／294 通過（子 Agent 跑一次，改名後卡片會話重跑一次）。相關突變（新加的、find 在 `Fixtures.cpp`／`FixtureView.cpp`／`Rules.cpp`／`EndLeg` 的、殺它的測試輸入有改的）61／61 killed；改名後重跑本批新的 13 條，13／13。network 標籤的測試、L1 這一步沒跑（第 2 步完成後一起）。輸出在主 checkout `build/evidence/v8-arch-gyo2-cutscene-product-deploy-shot/`，檔名以 `step1-` 開頭。
 - **產品批 第 2 步**（2026-12-05，`test` preset，macOS x86_64）：完整建置 0 warning，`ctest -L "cpu|shader"` 294／294 通過（補標籤之後重跑整份）。相關突變 90 條：87 killed、2 wrong_failure（補標籤後受影響的 8 條 8／8）、1 存活後拿掉（見上）。network 標籤的測試、L1 待跑；過場沒有實機目視。輸出檔名以 `step2-` 開頭。
 - **產品批 審查修正**（2026-12-06，`test` preset，macOS x86_64）：建置 0 warning，`ctest -L "cpu|shader"` 295／295 通過；相關突變 74 條第一次 72 killed（1 存活：商人案少抓指標，補上；1 wrong_failure：手動套用確認以正確標籤失敗，原因未確認），兩條重跑 2／2 killed；過場的 8 個 client 案連跑 5 次都通過。完整突變重跑、L1 待合併前。輸出檔名以 `step3-` 開頭。
+- **產品批 修訂 3**（2026-12-06，`test` preset，macOS x86_64）：建置無新警告，`ctest -L "cpu|shader"` 295／295 通過（中間一次 294／295 見上）。相關突變 53 條，第一輪 48 killed，修正後 5／5、受影響的 12 條再跑 12／12，最後全殺；目錄 922 → 926 條。輸出檔名以 `step4-` 開頭。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

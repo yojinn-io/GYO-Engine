@@ -10,15 +10,19 @@
 //                StartCutscene      Waiting: its timeline loaded, Playing; failed, Without (J16)
 //                RunCutscene        Playing: the single player's pause stops it (J11); Space skips it while the skip is
 //                                   offered (CutsceneSkip, J7); at its end, Ended
+//                TrackDeparture     Ended or Without: the game's page is the loading screen (the default progress bar);
+//                                   DepartureLoad: how far what comes next has loaded, and once it has, ready to go on
 //   Main/PostUpdate SoundCutscene   the sounds of its segments as the timeline enters and leaves them (J12)
-//   Exit None                       the merchant's pages close (a departure is not taken back); the document of the
-//                                   screen the game goes back to is asked for (U1 A)
-//   Enter Playing                   the timeline starts on the cutscene's player where the authority's time is since
-//                                   the departure (U2 B'); its camera is turned on, the cameras at the eye off (J8)
+//   Exit None                       the merchant's and the stash's pages close (a departure is not taken back); the
+//                                   document of the screen the game goes back to is asked for (U1 A)
+//   Enter Playing                   the timeline starts on the cutscene's player from its start, for every Client the
+//                                   same (revision 3, V2 A: a late one too); its camera is turned on, the cameras at the
+//                                   eye off (J8)
 //
 // The game's own part (ClientWorld.cpp): the controls are locked once set off (J9: the departure in the picture), the HUD goes while the cutscene shows
-// (Playing, Ended: J10, the HUD camera's layers), the own body is drawn then (J20), a single player's game ends once it is
-// over (CutsceneOver).
+// (Playing, Ended: J10, the HUD camera's layers), the own body is drawn then (J20), the loading screen shows the
+// departure's words and bar (ShowLoading), the readiness to go on is carried to the Match in the input (ExchangeOut), a
+// single player's game ends once it is ready to go on (DepartureReady).
 
 #include "client/ClientExchange.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
@@ -87,8 +91,11 @@ void RegisterDepartureViewTypes(O::WorldSetup& setup);
 void BuildDepartureView(O::WorldSetup& setup);
 void PrepareDepartureView(K::World& world, CutsceneSetup setup, const std::vector<std::string>& timelines);
 
-// The cutscene is over: Ended or Without (a run condition).
+// The cutscene is over: Ended or Without (a run condition; CutsceneIsOver for a System that reads the state).
 [[nodiscard]] K::ConditionRef CutsceneOver();
+[[nodiscard]] bool CutsceneIsOver(const CutsceneState& state);
+// The Client is ready to go on (DepartureLoad::readyToGo; a run condition).
+[[nodiscard]] K::ConditionRef DepartureReady();
 // The cutscene shows (Playing or Ended): the HUD is not drawn, the own body is.
 [[nodiscard]] bool CutsceneShows(const CutsceneState& state);
 
@@ -99,6 +106,10 @@ struct RequestCutscenesSystem final {
 // RunCutscene as an order target (ShowHud runs after it: CutsceneSkip).
 struct RunCutsceneSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.RunCutscene";
+};
+// TrackDeparture as an order target (EndSoloLeg runs after it: DepartureLoad).
+struct TrackDepartureSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.TrackDeparture";
 };
 
 } // namespace object_fps_pvp::client

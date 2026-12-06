@@ -217,6 +217,6 @@ TEST_CASE("world: interaction: the interaction and ground item rules' reaches an
                R"("height": 2, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0, 0, 0])" +
                reach + "}}]}";
     };
-    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
-    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::SceneKinds(), PW::SceneTables{}, error).has_value(), "[pvp-interact-read-reach] a door's");
+    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value(), "[pvp-interact-read-reach] a door's");
 }

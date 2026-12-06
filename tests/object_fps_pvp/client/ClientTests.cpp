@@ -1835,13 +1835,14 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK(BodiesAt(setup.Client(), at) == 0);
 }
 
-// The rest of what the presentation reads, beside what a ContentFolder has (the weapons and the content's index among
-// it): the sound settings and the shipped sounds' folder, the interface's files and the controls.
+// The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
+// and the shipped sounds' folder, the interface's files, the controls and the content's index.
 void CopyPresentationFiles(const ContentFolder& folder) {
     const std::filesystem::path root(PVP_CONTENT_ROOT);
     for (const char* sub : {"audio", "ui", "controls"}) {
         std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
     }
+    std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
 }
 
 // A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
@@ -6694,8 +6695,21 @@ void TapE(Setup& setup) {
 // ---- The departure's cutscene (cutscene product-deploy-shot).
 namespace WTL = GYO::Engine::WorldTimeline;
 
-// The shipped gate's cutscene (3.5 s) in frames of a step each, with room for the Match's settling after it.
-constexpr int kShippedCutsceneFrames = 240;
+// The shipped gate's cutscene (3.5 s) in frames of a step each; and the frames a multiplayer departure takes at most
+// (declaration 5.1 point 2, revision 3: a bound in frames, not "until ready"): that cutscene played whole, what comes
+// next loading after it, and a fixed margin for the readiness to reach the Match, its settling and the screen's change.
+constexpr int kShippedCutsceneFrames = 210;
+constexpr int kNextLoadFrames = 30;
+constexpr int kDepartureMargin = 400;
+constexpr int kShippedDepartureFrames = kShippedCutsceneFrames + kNextLoadFrames + kDepartureMargin;
+
+// Whether a player's input holds the readiness to go on (world::kHoldReadyToGo): in its Client's Sim World, the input
+// of the step that Client sends (the Match settles the player in the step it sees it, so its own copy goes with him).
+bool ReadyInInput(K::World& world, const K::EntityId player) {
+    const auto* input = world.Get<PW::PlayerInput>(player);
+    return input != nullptr && input->Held(PW::kHoldReadyToGo);
+}
+bool ReadyToGo(K::World& client) { return client.Resource<PC::DepartureLoad>()->readyToGo; }
 
 // A cutscene of the test's own (kTestCutscene): kTestCutsceneSeconds long, its camera moving from kTestCameraFrom to
 // kTestCameraTo, a sound over its second half; and the frames it lasts, a step a frame.
@@ -6734,13 +6748,12 @@ struct TestCutscene final {
               timeline.value_or(TestCutsceneText(std::string(PC::kCutsceneCameraBinding), std::string(PC::kCutsceneGateBinding),
                                                  std::string(PC::kCutsceneSoundTrack))));
         auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
-        copy->timelines = {PW::TimelineLength{kTestCutscene, kTestCutsceneSeconds}};
         std::string scene = FileText((shipped / "scenes" / "safehouse_team.json").string());
         const std::string named = "object_fps_pvp.timeline.safehouse_team_deploy";
         REQUIRE(scene.find(named) != std::string::npos);
         scene.replace(scene.find(named), named.size(), kTestCutscene);
         std::string error;
-        auto read = PW::ParseScene(scene, copy->kinds, PW::SceneTables{PW::ItemTables{copy->weapons, copy->items}, PW::KnownTimelines(copy->timelines)}, error);
+        auto read = PW::ParseScene(scene, copy->kinds, PW::ItemTables{copy->weapons, copy->items}, error);
         REQUIRE_MESSAGE(read.has_value(), error);
         if (!prefilled) {
             for (PW::SceneObject& object : read->objects) object.data.timelines.clear();
@@ -6891,9 +6904,12 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
     // The own player looks along +Z (its view as the Client starts) at the gate's end; the other along +X at its side.
     match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
     match.GetMut<PW::PlayerBody>(other)->feet = {15.8F, 0.0F, 7.0F};
+    // The other player is the test's input, no game screen of its own: it says it is ready to go on from the start (as
+    // the world cases, declaration section 8.8); the own Client says so once its cutscene is over and the lobby loaded.
     PW::PlayerInput look;
     look.present = 1;
     look.yaw = std::numbers::pi_v<float> / 2;
+    look.Hold(PW::kHoldReadyToGo, true);
     setup->otherInput = look;
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（0/2 人）"; }),
                     "[pvp-safe-prompt-count] at the gate, nobody set off: " << Prompt(*setup));
@@ -6913,7 +6929,7 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
     setup->otherInput = press;
     setup->Frame();
     setup->otherInput = look;
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400 + kShippedCutsceneFrames),
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, kShippedDepartureFrames),
                     "[pvp-safe-client-deploy] both set off: the game ends");
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     setup->Frames(10);
@@ -6940,7 +6956,7 @@ TEST_CASE("client: safehouse: each: the player who uses the gate goes back to th
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する"; }),
                     "[pvp-depart-each-prompt] each: the prompt says no count: " << Prompt(*setup));
     TapE(*setup);
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400 + kShippedCutsceneFrames),
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, kShippedDepartureFrames),
                     "[pvp-depart-each-client] the one who used the gate: his game ends");
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
     setup->Frames(30);
@@ -7026,7 +7042,10 @@ TEST_CASE("client: departure cutscene: a single player: the controls locked and 
     CHECK_MESSAGE(!PlayingCutscene(setup.Client())->playhead.finished, "[pvp-depart-skip-ready] no skip before the document the game goes back to");
     CHECK(setup.Screen().screen == PC::Screen::SoloGame);
     held.Release();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return SkipOffered(setup.Client()); }, 60), "[pvp-depart-skip-ready] offered once the document is there");
+    const bool offered = FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame || SkipOffered(setup.Client()); }, 60);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame && !ReadyToGo(setup.Client())),
+                  "[pvp-depart-ready-when] the room's document there, the cutscene playing: not ready to go on, the game goes on");
+    REQUIRE_MESSAGE((offered && setup.Screen().screen == PC::Screen::SoloGame), "[pvp-depart-skip-ready] offered once the document is there");
     const int skipping = SkipCutscene(setup);
     REQUIRE_MESSAGE(skipping >= 0, "[pvp-depart-solo-skip] Space skips the cutscene once the document is there");
     played += skipping;
@@ -7036,7 +7055,8 @@ TEST_CASE("client: departure cutscene: a single player: the controls locked and 
     CHECK_MESSAGE(played < kTestCutsceneFrames, "[pvp-depart-solo-skip] before the cutscene's end: " << played << " frames");
 }
 
-// The single player who does not skip (declaration 5.1 point 4): the game waits for the cutscene to its end, then ends.
+// The single player who does not skip (declaration 5.1 point 4): the game waits for the cutscene to its end (the room's
+// document loaded meanwhile: ready to go on then, revision 3), then ends.
 TEST_CASE("client: departure cutscene: a single player who does not skip is back in the room once the cutscene has played") {
     TestCutscene cutscene;
     TempDirectory directory;
@@ -7055,8 +7075,39 @@ TEST_CASE("client: departure cutscene: a single player who does not skip is back
     CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
 }
 
+// Revision 3 (section 8.5): ready to go on once the cutscene is over and what comes next has loaded, neither alone. Played
+// to its end with the room's document held back: the loading screen covers the game (the default bar, not back to the
+// game) and the game waits; the document there, the game ends.
+TEST_CASE("client: departure cutscene: a single player: played to its end, the room's document not there: the loading screen shows and the game waits") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    HeldAssetThreads held(setup);
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        return setup.Screen().screen != PC::Screen::SoloGame || CutsceneNow(setup.Client()) == PC::Cutscene::Ended;
+                    }, kTestCutsceneFrames + 20),
+                    "the cutscene played to its end");
+    bool covered = true;
+    for (int i = 0; i < 20 && setup.Screen().screen == PC::Screen::SoloGame; ++i) {
+        setup.Frame();
+        covered = covered && setup.Screen().screen == PC::Screen::SoloGame && CanvasShown(setup, "loading");
+    }
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-ready-when] the cutscene over, the room's document not there: the game waits");
+    CHECK(!ReadyToGo(setup.Client()));
+    CHECK_MESSAGE(covered, "[pvp-depart-progress-shown] from the cutscene's end the loading screen covers the game, every frame");
+    CHECK_MESSAGE(setup.Binding("loading") == "データを読み込んでいます…", "[pvp-depart-progress-shown] " << setup.Binding("loading"));
+    held.Release();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 60),
+                    "[pvp-depart-ready-when] the document there: ready, the game ends");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+}
+
 // A cutscene whose timeline does not load (J16): the departure goes on as without one: nothing plays, the cameras at
-// the eye stay, the single player's game ends.
+// the eye stay, the single player's game ends once what comes next has loaded.
 TEST_CASE("client: departure cutscene: its timeline failed to load: none plays and the game ends as without one") {
     TestCutscene cutscene(false, true, "not a timeline");
     TempDirectory directory;
@@ -7065,14 +7116,18 @@ TEST_CASE("client: departure cutscene: its timeline failed to load: none plays a
     static_cast<void>(SoloAtGate(setup));
     const std::vector<K::EntityId> eyes = ActiveWorldCameras(setup.Client());
     REQUIRE(!eyes.empty());
+    // The room's document held back: without a cutscene the game waits for it as with one (revision 3, section 8.5).
+    HeldAssetThreads held(setup);
     TapE(setup);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame || CutsceneNow(setup.Client()) == PC::Cutscene::Without; }, 60),
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CutsceneNow(setup.Client()) == PC::Cutscene::Without; }, 60),
                     "[pvp-depart-failed-without] set off: without a cutscene");
-    if (setup.Screen().screen == PC::Screen::SoloGame) {
-        CHECK(PlayingCutscene(setup.Client()) == nullptr);
-        CHECK_MESSAGE(ActiveWorldCameras(setup.Client()) == eyes, "[pvp-depart-failed-without] the cameras at the eye stay on");
-    }
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }, 30), "[pvp-depart-failed-without] the game ends");
+    CHECK(PlayingCutscene(setup.Client()) == nullptr);
+    CHECK_MESSAGE(ActiveWorldCameras(setup.Client()) == eyes, "[pvp-depart-failed-without] the cameras at the eye stay on");
+    setup.Frames(30);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-without-waits-load] no cutscene, the room's document not there: the game waits");
+    CHECK_MESSAGE(CanvasShown(setup, "loading"), "[pvp-depart-without-waits-load] the loading screen covers it");
+    held.Release();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }, 60), "[pvp-depart-failed-without] the game ends");
 }
 
 // The shipped gate's cutscene (cutscene product-deploy-shot item 1 of the review): the gate stands on its floor (its y
@@ -7104,11 +7159,12 @@ TEST_CASE("client: departure cutscene: the shipped gate slides along +Z on its f
 }
 
 // The departure's cutscene (cutscene product-deploy-shot J2, J5, J7, J8, J20), multiplayer with a latency (eight frames
-// each way), on a timeline of the test's own: its timeline and sound are there when the game shows; it starts where the
-// Match's time is since the departure (not at its start); the own body is drawn and only the cutscene's camera is on;
-// Space is not taken before the lobby's document is there; skipped, the skip is no longer offered and the camera stays
-// at the cutscene's end until the Match settles the player.
-TEST_CASE("client: departure cutscene: multiplayer: it starts where the Match's time is since the departure; skipped, its camera stays at its end until the game ends") {
+// each way), on a timeline of the test's own: its timeline and sound are there when the game shows; seen after the
+// latency it still plays from its start (revision 3, V2 A); the own body is drawn and only the cutscene's camera is on;
+// Space is not taken before the lobby's document is there; the readiness to go on is not sent while it plays; skipped,
+// the skip is no longer offered, the readiness is sent and the camera stays at the cutscene's end until the Match
+// settles the player.
+TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its start; skipped, ready to go on, its camera stays at its end until the game ends") {
     TestCutscene cutscene;
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -7142,11 +7198,8 @@ TEST_CASE("client: departure cutscene: multiplayer: it starts where the Match's 
     const PC::ClientView& view = *setup->Client().Resource<PC::ClientView>();
     REQUIRE((view.departure.has_value() && view.synced && view.stepNanoseconds != 0));
     const double step = static_cast<double>(view.stepNanoseconds) / 1e9;
-    const double since = (view.remoteTick - static_cast<double>(view.departure->tick)) * step;
-    REQUIRE_MESSAGE(since > 3 * step, "the departure is seen late (the latency): " << since);
-    CHECK_MESSAGE(std::abs(PlayingCutscene(setup->Client())->playhead.time - since) <= 2 * step,
-                  "[pvp-depart-shot-seek] the cutscene starts where the Match's time is since the departure: "
-                      << PlayingCutscene(setup->Client())->playhead.time << " for " << since);
+    CHECK_MESSAGE(PlayingCutscene(setup->Client())->playhead.time <= 2 * step,
+                  "[pvp-depart-late-from-start] seen after the latency, it plays from its start: " << PlayingCutscene(setup->Client())->playhead.time);
     const K::EntityId camera = Bound(setup->Client(), PC::kCutsceneCameraBinding);
     REQUIRE(camera != 0);
     CHECK_MESSAGE(ActiveWorldCameras(setup->Client()) == std::vector<K::EntityId>{camera},
@@ -7160,9 +7213,13 @@ TEST_CASE("client: departure cutscene: multiplayer: it starts where the Match's 
     TapSpace(*setup);
     TapSpace(*setup);
     CHECK_MESSAGE(!PlayingCutscene(setup->Client())->playhead.finished, "[pvp-depart-skip-ready] no skip before the document the game goes back to");
+    CHECK_MESSAGE(!ReadyInInput(setup->Sim(), own), "[pvp-depart-ready-sent] not ready while it plays and the lobby's document is not there");
     held.Release();
+    REQUIRE(FramesUntil(*setup, [&] { return SkipOffered(setup->Client()); }, 60));
+    setup->Frames(20);
+    CHECK_MESSAGE(!ReadyInInput(setup->Sim(), own), "[pvp-depart-ready-sent] the lobby's document there, the cutscene playing: not ready");
     REQUIRE_MESSAGE(SkipCutscene(*setup) >= 0, "Space skips the cutscene once the lobby's document is there");
-    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "the Match has not settled the player: the cutscene's length is not full");
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "the Match has not settled the player: its readiness comes after the latency");
     setup->Frames(5);
     CHECK_MESSAGE(!SkipOffered(setup->Client()), "[pvp-depart-skip-closed] at its end the skip is no longer offered");
     CHECK(CutsceneNow(setup->Client()) == PC::Cutscene::Ended);
@@ -7171,8 +7228,13 @@ TEST_CASE("client: departure cutscene: multiplayer: it starts where the Match's 
     CHECK_MESSAGE(GYO::Engine::Math::Length(placed->translation - kTestCameraTo) < 0.01F,
                   "[pvp-depart-shot-camera] skipped: the cutscene's camera stays at its end, nothing else places it");
     CHECK(CameraActive(setup->Client(), camera));
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, kTestCutsceneFrames + 100),
-                    "the Match settles the player once the cutscene's length is full: the game ends");
+    bool sent = false;
+    const bool ended = FramesUntil(*setup, [&] {
+        sent = sent || ReadyInInput(setup->Sim(), own);
+        return setup->Screen().screen != PC::Screen::MultiGame;
+    }, kTestCutsceneFrames + 100);
+    CHECK_MESSAGE(sent, "[pvp-depart-ready-sent] skipped with the lobby's document there: ready, sent in the input");
+    REQUIRE_MESSAGE(ended, "the Match settles the player once his readiness reaches it: the game ends");
     CHECK(setup->Screen().screen == PC::Screen::Lobby);
 }
 
@@ -7215,9 +7277,9 @@ TEST_CASE("client: departure cutscene: the skip is not offered while what the lo
 }
 
 // A timeline that finishes loading after the departure has come (a Client whose scene's timelines were not asked for
-// beforehand, its asset threads busy as it sets off): it waits for it, then plays it from where the Match's time is
-// since the departure (J16 is only a timeline that failed).
-TEST_CASE("client: departure cutscene: its timeline loading late: it waits, then plays from where the Match's time is since the departure") {
+// beforehand, its asset threads busy as it sets off): it waits for it, then plays it from its start (J16 is only a
+// timeline that failed; revision 3, V2 A).
+TEST_CASE("client: departure cutscene: its timeline loading late: it waits, then plays from its start") {
     TestCutscene cutscene(false, false);
     TempDirectory directory;
     auto setup = SafehouseGame(directory, cutscene.game);
@@ -7239,12 +7301,8 @@ TEST_CASE("client: departure cutscene: its timeline loading late: it waits, then
     const PC::ClientView& view = *setup->Client().Resource<PC::ClientView>();
     REQUIRE((view.departure.has_value() && view.stepNanoseconds != 0));
     const double step = static_cast<double>(view.stepNanoseconds) / 1e9;
-    const double now = view.synced ? view.remoteTick : static_cast<double>(view.tick);
-    const double since = (now - static_cast<double>(view.departure->tick)) * step;
-    REQUIRE_MESSAGE(since > 20 * step, "it came late: " << since);
-    CHECK_MESSAGE(std::abs(PlayingCutscene(setup->Client())->playhead.time - since) <= 2 * step,
-                  "[pvp-depart-late-seek] from where the Match's time is since the departure: " << PlayingCutscene(setup->Client())->playhead.time
-                                                                                                  << " for " << since);
+    CHECK_MESSAGE(PlayingCutscene(setup->Client())->playhead.time <= 2 * step,
+                  "[pvp-depart-late-from-start] come late, it plays from its start: " << PlayingCutscene(setup->Client())->playhead.time);
 }
 
 // The merchant (merchant declaration 4.1, 4.3, 10.1): looking at it the prompt says E talks; E opens its talk, whose
@@ -7656,6 +7714,49 @@ struct StashPageStage {
 };
 
 } // namespace
+
+// The stash page as the merchant's (the departure closes it, E then opens none): together, the own player set off at
+// the gate (one of two), its stash page open at the chest; the other uses the gate. The multiplayer view starts along
+// +Z: from z 9.3, the view turned down, it looks at the chest.
+TEST_CASE("client: departure cutscene: the stash page open as the own player sets off closes; E at the stash chest then opens none") {
+    TestCutscene cutscene(true);
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    Capture(*setup);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    match.GetMut<PW::PlayerBody>(own)->feet = {16.8F, 0.0F, 5.5F};
+    match.GetMut<PW::PlayerBody>(other)->feet = {15.8F, 0.0F, 7.0F};
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::numbers::pi_v<float> / 2;
+    setup->otherInput = look;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（0/2 人）"; }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == "[E] 出発する（1/2 人）"; }));
+    match.GetMut<PW::PlayerBody>(own)->feet = {14.0F, 0.0F, 9.3F};
+    LookAtStash(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kStashPrompt; }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "stash"); }, 400));
+    REQUIRE(CutsceneNow(setup->Client()) == PC::Cutscene::None);
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    setup->otherInput = press;
+    setup->Frame();
+    setup->otherInput = look;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CutsceneNow(setup->Client()) != PC::Cutscene::None; }, 120), "both have used the gate: set off");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5), "[pvp-depart-stash-closes] the stash page closes as it sets off: " << Canvas(*setup));
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::InteractionPrompt>()->target == std::optional<K::EntityId>{PW::SceneEntity(401)},
+                    "the stash chest is still looked at");
+    Capture(*setup);
+    TapE(*setup);
+    setup->Frames(5);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-depart-no-stash] E at the stash chest opens nothing once set off: " << Canvas(*setup));
+}
 
 TEST_CASE("client: stash: a single player opens it at the stash chest, puts away and takes out; each move written, the rest of the save as it was") {
     StashPageStage stage(StashStart());

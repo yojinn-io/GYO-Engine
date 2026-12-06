@@ -88,13 +88,13 @@ K::SystemResult SeeDeparture(K::Res<ClientView> sim, K::ResMut<CutsceneRequest> 
 }
 
 // Exit None: what is asked for once (its gate's timeline: the scene's, so already asked for; the document of the screen
-// the game goes back to), and the merchant's pages close.
+// the game goes back to), and the merchant's and the stash's pages close.
 K::SystemResult SetOffNow(K::Res<ClientView> sim, K::Res<CutsceneSetup> setup, K::Res<WA::AssetRequests> requests,
                           K::Res<GamePageState> page, K::ResMut<GamePageRequest> pages, K::ResMut<CutsceneRun> run) {
     run->next = requests->Load<Ui::UiAsset>(A::AssetId(setup->next));
     if (sim->departure && !sim->departure->cutscene.empty()) run->timeline = requests->Load<TL::Timeline>(A::AssetId(sim->departure->cutscene));
     const std::optional<GamePage> current = page->Current();
-    if (current == GamePage::Talk || current == GamePage::Shop) pages->Request(GamePage::Playing);
+    if (current == GamePage::Talk || current == GamePage::Shop || current == GamePage::Stash) pages->Request(GamePage::Playing);
     return {};
 }
 
@@ -127,24 +127,15 @@ void PutCutsceneCamera(K::World& world, const CutsceneSetup& setup) {
     world.Insert(kCutsceneCamera, C::Letterbox{});
 }
 
-// Enter Playing: the timeline on the cutscene's player, where the authority's time is since the departure (multiplayer:
-// the Match's tick as the clock sync estimates it; single player: the Solo World's step), at its end when that is past it
-// (U2 B': one way for every Client, a late one too); the gate and the camera bound; the camera on and the cameras at the
-// eye off (J8).
+// Enter Playing: the timeline on the cutscene's player from its start (revision 3, V2 A: the authority does not time a
+// cutscene, so a late Client plays it whole too, and may skip it as any other); the gate and the camera bound; the camera
+// on and the cameras at the eye off (J8).
 K::SystemResult BeginCutscene(K::Res<ClientView> sim, K::Res<WA::AssetView> view, K::Res<CutsceneRun> run, K::Query<K::Read<EyeCamera>> eyes,
                               K::Query<K::Write<C::Camera>> cameras,
                               K::CommandsFor<K::Inserts<WTL::TimelinePlayer, WTL::TimelineBindings>, K::Removes<>> commands) {
-    const TL::Timeline* timeline = view->Get(run->timeline);
-    if (timeline == nullptr || !sim->departure) return {};
+    if (view->Get(run->timeline) == nullptr || !sim->departure) return {};
     WTL::TimelinePlayer player;
     player.timeline = run->timeline;
-    const double now = sim->synced ? sim->remoteTick : static_cast<double>(sim->tick);
-    const double since = std::max(0.0, now - static_cast<double>(sim->departure->tick)) * static_cast<double>(sim->stepNanoseconds) / 1e9;
-    if (since < static_cast<double>(timeline->Duration())) {
-        player.Seek(static_cast<float>(since), TL::Crossing::Silent);
-    } else {
-        player.Skip();
-    }
     WTL::TimelineBindings bindings;
     bindings.Set(std::string(kCutsceneCameraBinding), kCutsceneCamera);
     bindings.Set(std::string(kCutsceneGateBinding), sim->departure->gate);
@@ -210,10 +201,21 @@ K::SystemResult SoundCutscene(K::MessageReader<WTL::TimelineSegment> entered, K:
     return {};
 }
 
-bool IsOver(K::Res<CutsceneState> state) {
-    const std::optional<Cutscene> current = state->Current();
-    return current == Cutscene::Ended || current == Cutscene::Without;
+// Ended or Without: the default progress bar over the game (the loading screen; the page closed by none but the game's
+// end), and how far what comes next has loaded. Ready to go on once it has finished, with its dependencies (a failure
+// does not hold the game, as the game's own loading: TrackReadiness).
+K::SystemResult TrackDeparture(K::Res<WA::AssetView> view, K::Res<CutsceneRun> run, K::Res<GamePageState> page,
+                               K::ResMut<GamePageRequest> pages, K::ResMut<DepartureLoad> load) {
+    if (page->Current() == GamePage::Playing) pages->Request(GamePage::Loading);
+    const WA::AssetReadiness next = view->Ready(std::vector<WA::UntypedHandle>{run->next});
+    const DepartureLoad now{static_cast<double>(next.loaded + next.failed), next.allFinished && next.dependenciesFinished};
+    if (load.Read().progress != now.progress || load.Read().readyToGo != now.readyToGo) load.Get() = now;
+    return {};
 }
+
+bool IsOver(K::Res<CutsceneState> state) { return CutsceneIsOver(*state); }
+
+bool IsReadyToGo(K::Res<DepartureLoad> load) { return load->readyToGo; }
 
 } // namespace
 
@@ -231,6 +233,13 @@ bool CutsceneShows(const CutsceneState& state) {
 
 K::ConditionRef CutsceneOver() { return K::Condition<&IsOver>("object_fps_pvp.CutsceneOver"); }
 
+bool CutsceneIsOver(const CutsceneState& state) {
+    const std::optional<Cutscene> current = state.Current();
+    return current == Cutscene::Ended || current == Cutscene::Without;
+}
+
+K::ConditionRef DepartureReady() { return K::Condition<&IsReadyToGo>("object_fps_pvp.DepartureReady"); }
+
 void RegisterDepartureViewTypes(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Component<EyeCamera>({.name = "object_fps_pvp.EyeCamera"});
@@ -238,6 +247,7 @@ void RegisterDepartureViewTypes(O::WorldSetup& setup) {
     r.Resource<CutsceneSetup>({.name = "object_fps_pvp.CutsceneSetup"});
     r.Resource<CutsceneRun>({.name = "object_fps_pvp.CutsceneRun"});
     r.Resource<CutsceneSkip>({.name = "object_fps_pvp.CutsceneSkip"});
+    r.Resource<DepartureLoad>({.name = "object_fps_pvp.DepartureLoad"});
 }
 
 void BuildDepartureView(O::WorldSetup& setup) {
@@ -249,6 +259,7 @@ void BuildDepartureView(O::WorldSetup& setup) {
     r.AddSystem<&SeeDeparture>(InUpdate("object_fps_pvp.SeeDeparture", {SM::InState<Cutscene, Cutscene::None>()}));
     r.AddSystem<&StartCutscene>(InUpdate("object_fps_pvp.StartCutscene", {SM::InState<Cutscene, Cutscene::Waiting>()}));
     r.AddSystem<&RunCutscene>(InUpdate(RunCutsceneSystem::kName, {SM::InState<Cutscene, Cutscene::Playing>()}));
+    r.AddSystem<&TrackDeparture>(InUpdate(TrackDepartureSystem::kName, {CutsceneOver()}));
     r.AddSystem<&SetOffNow>(OnState("object_fps_pvp.SetOff", SM::ExitScheduleName(Cutscene::None)));
     r.AddSystem<&BeginCutscene>(OnState("object_fps_pvp.BeginCutscene", SM::EnterScheduleName(Cutscene::Playing)));
     // After the timelines advance (their segments' messages).
@@ -266,6 +277,7 @@ void PrepareDepartureView(K::World& world, CutsceneSetup setup, const std::vecto
     world.SetResource(std::move(setup));
     world.SetResource(CutsceneRun{});
     world.SetResource(CutsceneSkip{});
+    world.SetResource(DepartureLoad{});
     world.Insert(kCutscenePlayer, WTL::TimelineBindings{});
 }
 

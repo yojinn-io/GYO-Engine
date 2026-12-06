@@ -342,10 +342,9 @@ struct ClientView final {
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
-    // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the tick it set off
-    // at, the gate it set off from and that gate's cutscene (its timeline's asset id; empty: none). None: not set off.
+    // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the gate it set off
+    // from and that gate's cutscene (its timeline's asset id, world::DeployCutscene; empty: none). None: not set off.
     struct Departure final {
-        std::uint64_t tick = 0;
         GYO::Kernel::EntityId gate = 0;
         std::string cutscene;
     };

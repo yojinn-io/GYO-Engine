@@ -75,7 +75,7 @@ target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     PUBLIC_LIBRARIES ${object_fps_pvp_character} GYO::Kernel GYO::Orchestration GYO::WorldTime GYO::Rollback
         GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
-    PRIVATE_LIBRARIES GYO::IO GYO::Timeline
+    PRIVATE_LIBRARIES GYO::IO
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp

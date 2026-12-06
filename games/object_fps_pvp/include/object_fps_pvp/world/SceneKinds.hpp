@@ -22,7 +22,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -40,29 +39,9 @@ struct SceneData final {
     std::vector<std::string> timelines{};
 };
 
-// A timeline of the content: its asset id and its length in seconds (both ends read the same file: the length of what an
-// object names is in its digest).
-struct TimelineLength final {
-    std::string id;
-    float seconds = 0.0F;
-};
-
-// The length of a timeline of the content, by its asset id; nullopt with error saying why (the content has no timeline
-// of that id, or it does not read).
-using TimelineSeconds = std::function<std::optional<float>(std::string_view id, std::string& error)>;
-
-// What a scene's objects may name: the weapon and item tables, and the content's timelines (none given: no timeline).
-struct SceneTables final {
-    ItemTables items;
-    TimelineSeconds timelineSeconds{};
-};
-
-// The timelines of a list, for SceneTables (an id not in it: no timeline).
-[[nodiscard]] TimelineSeconds KnownTimelines(std::vector<TimelineLength> timelines);
-
-// Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with error
-// naming what was wrong.
-using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const SceneTables& tables,
+// Reads one object of a scene file of the kind (its data, an object), against the weapon and item tables it may name.
+// nullopt with error naming what was wrong.
+using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const ItemTables& tables,
                                                           std::string& error)>;
 
 struct SceneKind final {

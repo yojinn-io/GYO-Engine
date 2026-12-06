@@ -410,7 +410,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
 
 TEST_CASE("world: pickups: a pickup point's data is checked") {
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
-    const PW::SceneTables content{PW::TablesOf(rules)};
+    const PW::ItemTables content = PW::TablesOf(rules);
     const auto scene = [](const std::string& data) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 201, "set": "pickups", "data": )" + data + "}]}";
     };

@@ -162,9 +162,9 @@ TEST_CASE("world: doors: a door's data is checked") {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, )" + fields +
                R"(, "open": false, "color": [0.5, 0.5, 0.5]}}]})";
     };
-    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
+    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(door(fields), PW::SceneKinds(), PW::SceneTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(door(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-door-read] expected '" << what << "', read: " << error);
     };
     refused(R"("width": 0, "height": 2, "thickness": 0.1, "swing": 1.5)", "width");
@@ -173,7 +173,7 @@ TEST_CASE("world: doors: a door's data is checked") {
     refused(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5, "lock": 1)", "a door takes no 'lock'");
     // The color is the picture's: two ends whose doors differ only in it are furnished alike; the geometry is not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::SceneTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         return PW::SceneDigest(*scene);
     };

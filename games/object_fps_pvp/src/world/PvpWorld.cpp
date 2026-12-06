@@ -3,7 +3,6 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
-#include "data/JsonFields.hpp"
 #include "world/ContentText.hpp"
 #include "world/Wielding.hpp"
 
@@ -15,8 +14,6 @@
 #include "object_fps_pvp/data/ArenaMap.hpp"
 
 #include "engine/asset/AssetStore.hpp"
-#include "engine/asset/Catalog.hpp"
-#include "engine/asset/ContentPath.hpp"
 #include "engine/authority/AuthorityStrategy.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Fnv1a.hpp"
@@ -38,8 +35,6 @@
 #include "engine/rollback/Registrations.hpp"
 #include "engine/rollback/RollbackStrategy.hpp"
 #include "engine/rollback/StateRollbackStrategy.hpp"
-#include "engine/timeline/TimelineCodec.hpp"
-#include "engine/timeline/TimelineLoader.hpp"
 #include "engine/time/MonotonicClock.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/voxel_map/VoxelMapLoaders.hpp"
@@ -106,11 +101,7 @@ void HashValue(K::Hasher& h, const HitRecord& v) {
     HashValue(h, static_cast<std::uint8_t>(v.part));
 }
 void HashValue(K::Hasher& h, const PickupRecord& v) { HashValue(h, v.tick); }
-void HashValue(K::Hasher& h, const DepartureRecord& v) {
-    HashValue(h, v.tick);
-    HashValue(h, v.gate);
-    HashValue(h, v.cutsceneTicks);
-}
+void HashValue(K::Hasher& h, const DepartureRecord& v) { HashValue(h, v.gate); }
 void HashValue(K::Hasher& h, const Owner& v) { HashValue(h, v.userId); }
 void HashValue(K::Hasher& h, const PlayerName& v) { HashValue(h, v.text); }
 void HashValue(K::Hasher& h, const PlayerInput& v) {
@@ -277,12 +268,8 @@ N::Codec<PickupRecord> PickupCodec() {
             1};
 }
 N::Codec<DepartureRecord> DepartureCodec() {
-    return {[](N::NetWriter& w, const DepartureRecord& v) {
-                w.Value(v.tick);
-                w.Value(v.gate);
-                w.Value(v.cutsceneTicks);
-            },
-            [](N::NetReader& r, DepartureRecord& v) { return r.Value(v.tick) && r.Value(v.gate) && r.Value(v.cutsceneTicks); }, 1};
+    return {[](N::NetWriter& w, const DepartureRecord& v) { w.Value(v.gate); }, [](N::NetReader& r, DepartureRecord& v) { return r.Value(v.gate); },
+            1};
 }
 N::Codec<Owner> OwnerCodec() {
     return {[](N::NetWriter& w, const Owner& v) { w.Value(v.userId); }, [](N::NetReader& r, Owner& v) { return r.Value(v.userId); }, 1};
@@ -1354,19 +1341,37 @@ struct ItemStates final {
     }
 };
 
-// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6; cutscene product-deploy-shot J4, J19, J23):
-// the game of a player that has set off (DepartureRecord) ends once its gate's cutscene has played (cutsceneTicks steps
-// after it set off, counted at the Match: its Client plays the cutscene over that time), and once the leg has ended the game of
-// every player there without a record does at once, an EndRound for each user in ascending id (one in a vacant seat
-// too: SettleRounds makes it depart). SettleRounds takes a player away in the step it settles it, so each step finds
-// only those not settled yet: one seated after the leg ended goes too. The first phase plays one leg: after it the
-// players leave (the next leg is the second phase's, E2).
-K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<WT::Tick> tick, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players,
-                       K::Query<K::Read<DepartureRecord>> departed, K::MessageWriter<EndRound> ends) {
+// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6; cutscene product-deploy-shot revision 3,
+// sections 8.4 and 8.5): the sync point after a departure. A player that has set off (DepartureRecord) goes once it is
+// ready to go -- its Client holds kHoldReadyToGo: what comes next has loaded and its cutscene is over; the Match never
+// learns how long a cutscene is -- or once it is in a vacant seat (only the connected are waited for, as the gates count
+// only them). Each: every such player goes on its own. Together: they go in one step, once every one of them is ready.
+// Once the leg has ended, a player there without a record (seated after the leg ended) goes at once. Going is an
+// EndRound for its user, in ascending id (one in a vacant seat too: SettleRounds makes it depart). SettleRounds takes a
+// player away in the step it settles it, so each step finds only those not settled yet. The first phase plays one leg:
+// after it the players leave (the next leg is the second phase's, E2).
+K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<SeatedPlayers> seated,
+                       K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Query<K::Read<DepartureRecord>> departed,
+                       K::Query<K::Read<PlayerInput>> inputs, K::MessageWriter<EndRound> ends) {
+    const auto goes = [&](const K::EntityId id, const Owner& owner) {
+        if (seated->vacant.contains(owner.userId)) return true;
+        const PlayerInput* input = inputs.Get<PlayerInput>(id);
+        return input != nullptr && input->Held(kHoldReadyToGo);
+    };
+    const bool together = rules->tables.departure.together;
+    // The players that have set off, and of them those that go.
+    std::size_t setOff = 0;
+    std::size_t going = 0;
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
+        if (!departed.Contains(id)) return;
+        ++setOff;
+        if (goes(id, owner)) ++going;
+    });
+    const bool everyone = going == setOff;
     std::set<std::uint64_t> users;
     players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
-        if (const DepartureRecord* record = departed.Get<DepartureRecord>(id)) {
-            if (tick->value - record->tick >= record->cutsceneTicks) users.insert(owner.userId);
+        if (departed.Contains(id)) {
+            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);
         } else if (leg->ended) {
             users.insert(owner.userId);
         }
@@ -1716,57 +1721,6 @@ bool LoadWeapons(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& r
     return true;
 }
 
-// The content's timelines that its scenes name (cutscene product-deploy-shot J3), for the scenes' reading: each found in
-// the catalogs as the asset store finds it (asset::ReadContent: content.json and its catalogs, read at the first one
-// named), read once as the store's loader reads it (gyo.timeline: Timeline::ParseTimeline) and its length kept in
-// GameContent::timelines. A timeline no scene names is not read. The Match reads them too: it waits for a cutscene's
-// length.
-class ContentTimelines final {
-public:
-    ContentTimelines(GYO::Engine::IO::FS::NativeFileSystem& fs, std::string root, std::vector<TimelineLength>& read)
-        : fs_(fs), root_(std::move(root)), read_(read) {}
-
-    [[nodiscard]] std::optional<float> Seconds(const std::string_view id, std::string& error) {
-        for (const TimelineLength& timeline : read_) {
-            if (timeline.id == id) return timeline.seconds;
-        }
-        if (!content_) {
-            auto content = GYO::Engine::Asset::ReadContent(root_);
-            if (!content) {
-                error = root_ + ": " + GYO::Engine::Base::Describe(content.error());
-                return std::nullopt;
-            }
-            content_ = std::move(*content);
-        }
-        const GYO::Engine::Asset::CatalogEntry* entry = nullptr;
-        for (const GYO::Engine::Asset::Catalog& catalog : content_->catalogs) {
-            for (const GYO::Engine::Asset::CatalogEntry& candidate : catalog.assets) {
-                if (candidate.id.Text() == id) entry = &candidate;
-            }
-        }
-        if (entry == nullptr || entry->type != GYO::Engine::Asset::AssetTypeName<GYO::Engine::Timeline::Timeline>::value) {
-            error = "the content has no timeline '" + std::string(id) + "'";
-            return std::nullopt;
-        }
-        const std::string path = GYO::Engine::Asset::JoinContentRoot(root_, entry->path);
-        auto text = ReadContentText(fs_, path, error);
-        if (!text) return std::nullopt;
-        auto timeline = GYO::Engine::Timeline::ParseTimeline(*text);
-        if (!timeline) {
-            error = path + ": " + GYO::Engine::Base::Describe(timeline.error());
-            return std::nullopt;
-        }
-        read_.push_back(TimelineLength{std::string(id), timeline->Duration()});
-        return timeline->Duration();
-    }
-
-private:
-    GYO::Engine::IO::FS::NativeFileSystem& fs_;
-    std::string root_;
-    std::vector<TimelineLength>& read_;
-    std::optional<GYO::Engine::Asset::Content> content_;
-};
-
 // The item table (items/items.json) and every file it lists; each item's weapon resolved to its index in the weapon
 // table, its slots checked against the character's and the containers'. False with error naming the file and what was wrong.
 bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const character::CharacterRig& character,
@@ -1945,10 +1899,8 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     content.characterDigest = CharacterDigest(*content.character);
     if (!LoadItems(fs, root, *content.character, content, error)) return std::nullopt;
     // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the weapons and the items
-    // are read; a timeline its objects name is read when one names it.
-    ContentTimelines timelines(fs, root, content.timelines);
-    const SceneTables tables{ItemTables{content.weapons, content.items},
-                             [&timelines](const std::string_view id, std::string& why) { return timelines.Seconds(id, why); }};
+    // its objects may name are read.
+    const ItemTables tables{content.weapons, content.items};
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {

@@ -1773,8 +1773,8 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (readiness->ready && sim->started) {",
-   "replace": "    if (readiness->ready) {",
+   "find": "    if (!departing && readiness->ready && sim->started) {",
+   "replace": "    if (!departing && readiness->ready) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen waits*",
    "expect": "pvp-loading-waits-start"
@@ -11098,8 +11098,8 @@
     "cutscene product-deploy-shot declaration J22"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "            if (!together) records.Insert(used->actor, departure(used->target));",
-   "replace": "            records.Insert(used->actor, departure(used->target));",
+   "find": "        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) {\n            departures->users.insert(owner->userId);\n        }\n",
+   "replace": "        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) {\n            departures->users.insert(owner->userId);\n            records.Insert(used->actor, DepartureRecord{used->target});\n        }\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: together*",
    "expect": "pvp-depart-together-wait"
@@ -11111,24 +11111,11 @@
     "cutscene product-deploy-shot declaration J22, J23"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "            if (!together) records.Insert(used->actor, departure(used->target));",
-   "replace": "            if (!together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, departure(used->target)); });",
+   "find": "                records.Insert(used->actor, DepartureRecord{used->target});\n",
+   "replace": "                players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{used->target}); });\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: each*",
    "expect": "pvp-depart-each-alone"
-  },
-  {
-   "id": "pvp-depart-each-shared-tick",
-   "what": "each: the players of a leg set off at one tick (the step rounded down to 4096), not each at his own",
-   "guards": [
-    "cutscene product-deploy-shot declaration J22"
-   ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "            if (!together) records.Insert(used->actor, departure(used->target));",
-   "replace": "            if (!together) { DepartureRecord record = departure(used->target); record.tick -= record.tick % 4096; records.Insert(used->actor, record); }",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure: each: the player who used*",
-   "expect": "pvp-depart-each-(record|own-tick)"
   },
   {
    "id": "pvp-depart-record-not-vacant",
@@ -11137,8 +11124,8 @@
     "cutscene product-deploy-shot declaration J19"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, departure(gate)); });",
-   "replace": "        if (together) players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) { if (!seated->vacant.contains(owner.userId)) records.Insert(id, departure(gate)); });",
+   "find": "        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{gate}); });",
+   "replace": "        if (together) players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) { if (!seated->vacant.contains(owner.userId)) records.Insert(id, DepartureRecord{gate}); });",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: a player in a vacant seat*",
    "expect": "pvp-depart-record-vacant"
@@ -11150,24 +11137,11 @@
     "cutscene product-deploy-shot declaration J24"
    ],
    "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, departure(gate)); });",
-   "replace": "        players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, departure(gate)); });",
+   "find": "        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{gate}); });",
+   "replace": "        players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{gate}); });",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: a player in a vacant seat*",
    "expect": "pvp-depart-each-vacant"
-  },
-  {
-   "id": "pvp-depart-each-again-ready",
-   "what": "each: a user who set off and was settled stays set off: coming again, he is counted as set off and never sets off",
-   "guards": [
-    "cutscene product-deploy-shot declaration 0 (h)"
-   ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "            if (!there.contains(user)) departures->users.erase(user);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure: each: a user settled*",
-   "expect": "pvp-depart-each-again"
   },
   {
    "id": "pvp-depart-endleg-record-ignored",
@@ -11176,8 +11150,8 @@
     "cutscene product-deploy-shot declaration J4, J23"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (tick->value - record->tick >= record->cutsceneTicks) users.insert(owner.userId);",
-   "replace": "            if (leg->ended && tick->value - record->tick >= record->cutsceneTicks) users.insert(owner.userId);",
+   "find": "            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);",
+   "replace": "            if (leg->ended && (together ? everyone : goes(id, owner))) users.insert(owner.userId);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: each: the one who uses*",
    "expect": "pvp-depart-each-alone"
@@ -11755,69 +11729,18 @@
    "expect": "mc-shop-carried-stage"
   },
   {
-   "id": "pvp-depart-endleg-no-wait",
-   "what": "the Match ends the game of a player who has set off at once, not after his cutscene",
+   "id": "pvp-depart-endleg-no-ready",
+   "what": "the Match ends the game of a player who has set off at once, not once his Client says it is ready to go on",
    "guards": [
-    "cutscene product-deploy-shot declaration J4"
+    "cutscene product-deploy-shot declaration revision 3, section 8.5",
+    "revision 3, section 5.1 point 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (tick->value - record->tick >= record->cutsceneTicks) users.insert(owner.userId);",
-   "replace": "            if (true) users.insert(owner.userId);",
+   "find": "        return input != nullptr && input->Held(kHoldReadyToGo);",
+   "replace": "        return input != nullptr;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure cutscene: *",
-   "expect": "pvp-depart-shot-wait"
-  },
-  {
-   "id": "pvp-depart-wait-from-now",
-   "what": "the cutscene's wait is not counted from the departure's tick (from the World's first step)",
-   "guards": [
-    "cutscene product-deploy-shot declaration J4"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (tick->value - record->tick >= record->cutsceneTicks) users.insert(owner.userId);",
-   "replace": "            if (tick->value >= record->cutsceneTicks) users.insert(owner.userId);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure cutscene: *",
-   "expect": "pvp-depart-shot-wait"
-  },
-  {
-   "id": "pvp-depart-duration-fixed",
-   "what": "the wait is a fixed length (the shipped cutscene's), not the gate's cutscene's",
-   "guards": [
-    "cutscene product-deploy-shot declaration J3, J4"
-   ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "        return DepartureRecord{tick->value, gate, seconds > 0.0F ? sim::TicksFor(seconds, step) : 0};",
-   "replace": "        return DepartureRecord{tick->value, gate, seconds > 0.0F ? sim::TicksFor(3.5, step) : 0};",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure cutscene: *",
-   "expect": "pvp-depart-shot-length"
-  },
-  {
-   "id": "pvp-depart-not-in-digest",
-   "what": "a gate's cutscene and its length are not in the scene digest",
-   "guards": [
-    "cutscene product-deploy-shot declaration J3"
-   ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "    HashValue(h, v.cutscene);\n    HashValue(h, v.cutsceneSeconds);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure cutscene: a gate*",
-   "expect": "pvp-depart-shot-digest"
-  },
-  {
-   "id": "pvp-depart-cutscene-any-asset",
-   "what": "a gate's cutscene may name an asset that is not a timeline",
-   "guards": [
-    "cutscene product-deploy-shot declaration J3"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "if (entry == nullptr || entry->type != GYO::Engine::Asset::AssetTypeName<GYO::Engine::Timeline::Timeline>::value) {",
-   "replace": "if (entry == nullptr) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure cutscene: the content reads the timelines*",
-   "expect": "pvp-depart-cutscene-named-type"
+   "cases": "world: departure: each: one who has set off goes once*",
+   "expect": "pvp-depart-ready-wait"
   },
   {
    "id": "pvp-depart-record-not-sent",
@@ -11829,21 +11752,8 @@
    "find": "        net.Replicate<DepartureRecord>(\"DepartureRecord\", DepartureCodec());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure cutscene: together: every*",
+   "cases": "world: departure: together in a session*",
    "expect": "pvp-depart-record-sent"
-  },
-  {
-   "id": "pvp-depart-vacant-ended-at-once",
-   "what": "together: one in a vacant seat when the leg ends departs at once, not after the cutscene",
-   "guards": [
-    "cutscene product-deploy-shot declaration J19"
-   ],
-   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
-   "find": "        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, departure(gate)); });",
-   "replace": "        if (together) players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) { DepartureRecord record = departure(gate); if (seated->vacant.contains(owner.userId)) record.cutsceneTicks = 0; records.Insert(id, record); });",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: departure cutscene: together: one in a vacant*",
-   "expect": "pvp-depart-vacant-wait"
   },
   {
    "id": "pvp-depart-input-not-locked",
@@ -11969,8 +11879,8 @@
     "cutscene product-deploy-shot declaration J9"
    ],
    "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
-   "find": "    if (current == GamePage::Talk || current == GamePage::Shop) pages->Request(GamePage::Playing);",
-   "replace": "    if (current == GamePage::Shop) pages->Request(GamePage::Playing);",
+   "find": "    if (current == GamePage::Talk || current == GamePage::Shop || current == GamePage::Stash) pages->Request(GamePage::Playing);",
+   "replace": "    if (current == GamePage::Shop || current == GamePage::Stash) pages->Request(GamePage::Playing);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the merchant's talk*",
    "expect": "pvp-depart-pages-close"
@@ -11982,8 +11892,8 @@
     "cutscene product-deploy-shot declaration J9"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        open.mounts.front().conditions.push_back(SM::InState<Cutscene, Cutscene::None>());\n",
-   "replace": "",
+   "find": "        K::SystemOptions open = inPage(\"object_fps_pvp.OpenTalk\", SM::InState<GamePage, GamePage::Playing>());\n        open.mounts.front().conditions.push_back(SM::InState<Cutscene, Cutscene::None>());\n",
+   "replace": "        K::SystemOptions open = inPage(\"object_fps_pvp.OpenTalk\", SM::InState<GamePage, GamePage::Playing>());\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the merchant's talk*",
    "expect": "pvp-depart-no-talk"
@@ -12003,12 +11913,13 @@
   },
   {
    "id": "pvp-depart-solo-no-wait",
-   "what": "a single player's game ends as it sets off, not once the cutscene is over",
+   "what": "a single player's game ends as it sets off, not once it is ready to go on (the cutscene over, the room loaded)",
    "guards": [
-    "cutscene product-deploy-shot declaration J6"
+    "cutscene product-deploy-shot declaration J6",
+    "cutscene product-deploy-shot declaration revision 3, section 8.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        end.mounts.front().conditions.push_back(CutsceneOver());\n",
+   "find": "        end.mounts.front().conditions.push_back(DepartureReady());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: a single player*",
@@ -12028,19 +11939,6 @@
    "expect": "pvp-depart-shot-camera"
   },
   {
-   "id": "pvp-depart-no-seek",
-   "what": "the cutscene starts at its start, not where the authority's time is since the departure",
-   "guards": [
-    "cutscene product-deploy-shot declaration J5, U2 B'"
-   ],
-   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
-   "find": "        player.Seek(static_cast<float>(since), TL::Crossing::Silent);",
-   "replace": "        static_cast<void>(since);",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: departure cutscene: multiplayer*",
-   "expect": "pvp-depart-shot-seek"
-  },
-  {
    "id": "pvp-depart-own-body-hidden",
    "what": "the own body is not drawn while the cutscene plays",
    "guards": [
@@ -12052,6 +11950,169 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: multiplayer*",
    "expect": "pvp-depart-own-body"
+  },
+  {
+   "id": "pvp-depart-together-first-ready",
+   "what": "together: every player who has set off goes once the first of them is ready to go on",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    const bool everyone = going == setOff;",
+   "replace": "    const bool everyone = going > 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: together: once the leg has ended*",
+   "expect": "pvp-depart-together-ready"
+  },
+  {
+   "id": "pvp-depart-vacant-holds",
+   "what": "a player who has set off and is in a vacant seat is waited for (his readiness never comes)",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5",
+    "revision 3, V3 A"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (seated->vacant.contains(owner.userId)) return true;",
+   "replace": "        if (seated->vacant.contains(owner.userId)) return false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: one set off in a vacant seat*",
+   "expect": "pvp-depart-vacant-not-held"
+  },
+  {
+   "id": "pvp-depart-each-in-departures",
+   "what": "each: who has set off is kept by user (Departures): a user settled who comes again stays set off and never sets off anew",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5",
+    "revision 3, section 8.4 (R1 B)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "            if (owner != nullptr && !departed.Contains(used->actor) && setOff.insert(used->actor).second) {",
+   "replace": "            if (owner != nullptr && departures->users.insert(owner->userId).second && setOff.insert(used->actor).second) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure: each: a user settled*",
+   "expect": "pvp-depart-each-again"
+  },
+  {
+   "id": "pvp-depart-cutscene-in-digest",
+   "what": "a gate's cutscene is in the scene digest (the authority would refuse a Client that only plays another one)",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5",
+    "revision 3, section 8.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Fixtures.cpp",
+   "find": "        if (cutscene) scene.timelines.push_back(cutscene->timeline);\n",
+   "replace": "        if (cutscene) scene.timelines.push_back(cutscene->timeline);\n        if (cutscene) scene.digest += cutscene->timeline.size();\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: departure cutscene: a gate's*",
+   "expect": "pvp-depart-cutscene-not-digest"
+  },
+  {
+   "id": "pvp-depart-ready-not-sent",
+   "what": "the Client never says it is ready to go on: the Match never ends its game",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5",
+    "revision 3, V1 A"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: multiplayer*",
+   "expect": "pvp-depart-ready-sent"
+  },
+  {
+   "id": "pvp-depart-ready-cleared-when-locked",
+   "what": "the readiness to go on is cleared with the locked controls (once set off): never sent",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5",
+    "revision 3, V1 A"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    input.Hold(PW::kHoldReadyToGo, state.pending.readyToGo);",
+   "replace": "    input.Hold(PW::kHoldReadyToGo, step.readyToGo && !step.locked);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: multiplayer*",
+   "expect": "pvp-depart-ready-sent"
+  },
+  {
+   "id": "pvp-depart-ready-ignores-load",
+   "what": "the Client is ready to go on once its cutscene is over, what comes next loaded or not",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "const DepartureLoad now{static_cast<double>(next.loaded + next.failed), next.allFinished && next.dependenciesFinished};",
+   "replace": "const DepartureLoad now{static_cast<double>(next.loaded + next.failed), true};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: a single player: played to its end*",
+   "expect": "pvp-depart-ready-when"
+  },
+  {
+   "id": "pvp-depart-ready-ignores-cutscene",
+   "what": "the Client's readiness to go on (and the loading screen) comes while its cutscene still plays",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    r.AddSystem<&TrackDeparture>(InUpdate(TrackDepartureSystem::kName, {CutsceneOver()}));",
+   "replace": "    r.AddSystem<&TrackDeparture>(InUpdate(TrackDepartureSystem::kName, {SM::NotInState<Cutscene, Cutscene::None>()}));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: a single player: the controls locked*",
+   "expect": "pvp-depart-ready-when"
+  },
+  {
+   "id": "pvp-depart-loading-page-skipped",
+   "what": "after the cutscene the game shows as it is, no loading screen over it",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    if (page->Current() == GamePage::Playing) pages->Request(GamePage::Loading);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: a single player: played to its end*",
+   "expect": "pvp-depart-progress-shown"
+  },
+  {
+   "id": "pvp-depart-loading-back-to-playing",
+   "what": "the loading screen after the cutscene goes back to the game while the Client is not ready to go on",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (!departing && readiness->ready && sim->started) {",
+   "replace": "    if (readiness->ready && sim->started) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: a single player: played to its end*",
+   "expect": "pvp-depart-progress-shown"
+  },
+  {
+   "id": "pvp-depart-stash-stays",
+   "what": "the stash page stays open as the own player sets off",
+   "guards": [
+    "cutscene product-deploy-shot declaration revision 3, section 8.5",
+    "revision 3 consistency: the stash as the merchant's pages"
+   ],
+   "file": "games/object_fps_pvp/src/client/DepartureView.cpp",
+   "find": "    if (current == GamePage::Talk || current == GamePage::Shop || current == GamePage::Stash) pages->Request(GamePage::Playing);",
+   "replace": "    if (current == GamePage::Talk || current == GamePage::Shop) pages->Request(GamePage::Playing);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: the stash page*",
+   "expect": "pvp-depart-stash-closes"
+  },
+  {
+   "id": "pvp-depart-stash-after-departure",
+   "what": "E at the stash chest opens its page after the own player has set off",
+   "guards": [
+    "cutscene product-deploy-shot declaration J9",
+    "revision 3 consistency: the stash as the merchant's pages"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        K::SystemOptions open = inPage(\"object_fps_pvp.OpenStash\", SM::InState<GamePage, GamePage::Playing>());\n        open.mounts.front().conditions.push_back(SM::InState<Cutscene, Cutscene::None>());\n",
+   "replace": "        K::SystemOptions open = inPage(\"object_fps_pvp.OpenStash\", SM::InState<GamePage, GamePage::Playing>());\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure cutscene: the stash page*",
+   "expect": "pvp-depart-no-stash"
   },
   {
    "id": "pvp-pickup-holstered-kept",
