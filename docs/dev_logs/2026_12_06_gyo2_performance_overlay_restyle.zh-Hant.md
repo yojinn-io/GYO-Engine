@@ -56,6 +56,7 @@ Owner：「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的�
 - 先寫測試：client 測試 `[ol-gpu-driver-line]`、`[ol-gpu-unnamed]`（`GpuLines` 不存在，編譯失敗）→ 新增 `GpuLines`（client 程式庫的 `OverlayLines.{hpp,cpp}`），`client_main.cpp` 改用它。名稱是空字串時照舊寫 `?`。
 - Module 層重現用的測試（長行沒有字被裁）沒有留：名稱太長被裁是 gyo.ui 的限制（C 的卡），這次修的是遊戲端，守在 client 測試。
 - 結果：client（`*GPU lines*,*overlay*,*settings*`）10 個案例全過。突變（D184）：新增 `ol-driver-in-name-line`（驅動併回名稱那一行），1／1 killed。
+- L1 第 4 次（run 47644073774，`6e14749d8`）：linux-x64、macos-arm64、windows-x64 全部通過，CI gate 通過。
 
 ## 截圖
 
