@@ -339,8 +339,8 @@
    "find": "request->cursorGrab = captured ? W::CursorGrab::Locked : W::CursorGrab::None;",
    "replace": "request->cursorGrab = W::CursorGrab::None;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client:*",
-   "expect": "takes the pointer with a click"
+   "cases": "client: the game takes the pointer as the loading screen goes*",
+   "expect": "pvp\\-enter\\-locks"
   },
   {
    "id": "pvp-bone-part-ignored",
@@ -2187,7 +2187,7 @@
   },
   {
    "id": "pvp-pause-esc-ignored",
-   "what": "Esc does not pause a game whose pointer was never taken",
+   "what": "Esc does not pause a game whose pointer is not taken yet (Esc in the frame the game is entered)",
    "guards": [
     "game-flow-declaration 3.3 (revision 6: the pause)"
    ],
@@ -2195,12 +2195,12 @@
    "find": "    c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;\n",
    "replace": "    c.pauseAsked = (before && !c.controls.Captured()) || focusLost;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: the room? a game without a server*",
-   "expect": "pvp-pause-shown"
+   "cases": "client: Esc or the focus lost in the frame the game is entered*",
+   "expect": "pvp\\-enter\\-pause\\-stays"
   },
   {
    "id": "pvp-pause-focus-ignored",
-   "what": "losing the focus before the pointer was taken does not pause",
+   "what": "losing the focus before the pointer was taken does not pause (in the frame the game is entered)",
    "guards": [
     "game-flow-declaration 3.3, 3.5, 3.6 (revision 6: the design review)"
    ],
@@ -2208,8 +2208,8 @@
    "find": "    c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;\n",
    "replace": "    c.pauseAsked = (before && !c.controls.Captured()) || frame.escape;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the pause comes*",
-   "expect": "pvp-pause-focus"
+   "cases": "client: Esc or the focus lost in the frame the game is entered*",
+   "expect": "pvp\\-enter\\-pause\\-stays"
   },
   {
    "id": "pvp-pause-tab-ignored",

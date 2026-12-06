@@ -131,14 +131,14 @@ TEST_CASE("PvP controls: a request for the pointer ends with Escape, with its ca
     controls.CancelPointerRequest();
     controls.Apply(Focused());
     CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-cancel] a cancelled request is not taken");
-    // Asked while the game has the pointer: spent, not taken again after the pointer is given back.
+    // Asked while the game has the pointer: spent, not taken again after Tab gives the pointer back.
     ControlsFrame tab = Focused();
     tab.tab = true;
     controls.Apply(tab);
     REQUIRE(controls.Captured());
     controls.RequestPointer();
     controls.Apply(Focused());
-    controls.Apply(escape);
+    controls.Apply(tab);
     REQUIRE_FALSE(controls.Captured());
     controls.Apply(Focused());
     CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-spent] the pointer held, the request is spent");

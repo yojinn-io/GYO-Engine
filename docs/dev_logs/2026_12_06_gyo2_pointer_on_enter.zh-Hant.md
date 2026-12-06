@@ -56,7 +56,16 @@ Owner：「任務卡」Client 指標（GYO2 主會話 2026-12-06 開）。分支
 
 ## 突變（D184）
 
-（跑完後補）
+本機（Intel Mac，`run_mutations.py --only`；證據 `build/evidence/pointer-on-enter/mutations.txt`、`mutations-rerun.txt`）。範圍：新的、find 在改動範圍的、殺它的 TEST_CASE 被改到的（含用 `Shown()`／`PlaySolo()` 的，因為這兩個 helper 改了），共 108 個。
+
+- 第一次：104／108 killed。沒殺掉的 4 個：
+  - `pvp-take-not-spent`：單元 Test 用 Esc 交還指標，而 Esc 本來就取消要求，分不出來 → 改用 Tab 交還（`[controls-take-spent]`）。
+  - `pvp-cursor-not-locked`（wrong_failure）：expect 是改名前的 TEST_CASE 名稱「takes the pointer with a click」→ 改指向 `[pvp-enter-locks]`。
+  - `pvp-pause-esc-ignored`、`pvp-pause-focus-ignored`：殺它們的 TEST_CASE 現在在 Esc／失焦前已拿到指標，只剩「指標被交還」那一項就夠（設計審查預測的）→ 改指向新的 `client: Esc or the focus lost in the frame the game is entered …`（`[pvp-enter-pause-stays]`），那一幀只有 Esc／失焦這兩項能要求暫停。
+- 修正後重跑這 4 個與相關的 6 個：10／10 killed。
+- 新增 8 個：`pvp-enter-take-dropped`、`pvp-enter-take-unfocused`、`pvp-enter-hint-shown`、`pvp-enter-pause-keeps-request`（進場那一幀的暫停不取消要求＝審查指出的來回切換）、`pvp-take-waits-unfocused-logic`、`pvp-take-escape-kept`、`pvp-take-cancel-ignored`、`pvp-take-not-spent`。
+- 改 find／指向的 9 個：`pvp-resume-pointer-dropped`、`pvp-resume-under-box`（`!boxShown` 已不存在，改成單元層「框下不拿」）、`mc-shop-escape-kept`、`pvp-page-loading-stays`（find 變得不唯一）、`pvp-pause-not-shown`、`pvp-take-ignored`、`pvp-cursor-not-locked`、`pvp-pause-esc-ignored`、`pvp-pause-focus-ignored`。
+- 改到的檔案（`ClientWorld.cpp`、`Controls.cpp`、`Controls.hpp`）的 find 都恰好命中一次；`pvp-lobby-ui-not-drawn` 例外（見後續）。
 
 ## 審查
 
