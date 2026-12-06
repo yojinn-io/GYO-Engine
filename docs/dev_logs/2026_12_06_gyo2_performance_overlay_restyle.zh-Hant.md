@@ -45,6 +45,8 @@ Owner：「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的�
 - 改：`ReadMemory` 讀 OS 層並寫 failure，`ShowOverlay` 與 `WriteOverlayNumbers` 都經過它。`performance_overlay` 公開連結 `GYO::OS`。
 - 結果：`gyo_performance_overlay_tests` 14 個案例全過；Client（`*overlay*,*settings*`）9 個全過。
 - 突變（D184，只跑相關的）：新增 `rs-memory-failure-kept`、`rs-memory-failure-on-read`，加上 `find` 在改動範圍的 `rs-memory-unread`：3／3 killed。錯誤那一邊（OS 讀不到）在測試的三個平台都不會發生，不加替代 OS 的測試接口，所以沒有突變守它（寫在突變檔的說明）。
+- L1 第 3 次（run 47602051125，`d0993ea95`）：linux-x64、macos-arm64、windows-x64 全部通過，CI gate 通過。
+- Windows 截圖用的封裝（使用者選 B）：package-trial run 47606404732（`d0993ea95`，workflow_dispatch）全部成功；artifact `gyo-package-object_fps_pvp-windows-x64`（約 40 MB，2026-12-20 到期）。截圖由主會話併進 Windows 檢查單交給使用者。
 
 ## 截圖
 
