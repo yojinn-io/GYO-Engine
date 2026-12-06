@@ -191,7 +191,7 @@
     "ui-box pointer (2026-12-05)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "find": "frame.take = !boxShown && frame.focused && std::exchange(c.resume, false);",
    "replace": "frame.take = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the pause comes when the window loses its focus*",
@@ -204,11 +204,50 @@
     "ui-box pointer (2026-12-05)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
-   "replace": "frame.take = std::exchange(c.resume, false);",
+   "find": "frame.take = !boxShown && frame.focused && std::exchange(c.resume, false);",
+   "replace": "frame.take = frame.focused && std::exchange(c.resume, false);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the pause comes when the window loses its focus*",
    "expect": "pvp\\-pause\\-resume"
+  },
+  {
+   "id": "pvp-enter-take-dropped",
+   "what": "entering the game page does not take the pointer: the loading screen gone, the game waits for a click",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    controls->resume = true;\n",
+   "replace": "    (void)controls;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the game takes the pointer as the loading screen goes*",
+   "expect": "pvp\\-enter\\-takes"
+  },
+  {
+   "id": "pvp-enter-take-unfocused",
+   "what": "the pointer is taken while the window has no focus: spent, and not taken when the focus comes",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "frame.take = !boxShown && frame.focused && std::exchange(c.resume, false);",
+   "replace": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a window without the focus when the loading screen goes*",
+   "expect": "pvp\\-enter\\-focus\\-takes"
+  },
+  {
+   "id": "pvp-enter-hint-shown",
+   "what": "the HUD asks for a click while the game has no pointer",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            status = \"倒されました。まもなく復活します\";\n        }\n",
+   "replace": "            status = \"倒されました。まもなく復活します\";\n        } else if (!controls->controls.Captured()) {\n            status = \"クリックで操作開始\";\n        }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a window without the focus when the loading screen goes*",
+   "expect": "pvp\\-enter\\-no\\-hint"
   },
   {
    "id": "pvp-take-ignored",
@@ -1903,8 +1942,8 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        page->Request(GamePage::Playing);\n        return {};",
-   "replace": "        return {};",
+   "find": "    if (readiness->ready && sim->started) {\n        page->Request(GamePage::Playing);\n        return {};",
+   "replace": "    if (readiness->ready && sim->started) {\n        return {};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen covers*",
    "expect": "pvp-loading-gone"
@@ -11540,7 +11579,7 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (controls.Read().escapePressed) {\n        BackToGame(controls.Get(), page.Get());\n        return {};\n    }\n    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
+   "find": "    if (controls->escapePressed) {\n        page->Request(GamePage::Playing);\n        return {};\n    }\n    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
    "replace": "    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
