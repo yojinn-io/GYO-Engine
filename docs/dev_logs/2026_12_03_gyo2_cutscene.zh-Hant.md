@@ -241,6 +241,37 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
   - `ContentFolder` 退回 `gyo2` 時漏了 `content.json`——完整 ctest 的 `client.3` 抓到。
   - 4 條 `ready-*` 的 wrong_failure——突變執行器抓到（沒帶標籤的 REQUIRE 先失敗）。
 
+## 產品批 product-deploy-shot：修訂 3 的審查修正（2026-12-06～07）
+
+- **審查**：修訂 3（`3c9e1ee0e`）之後再跑設計審查（Opus／high）與純淨 Code Review（Fable／high）。實作者 Opus／high，卡片會話核對。
+- **主會話的條件（第 5.1 節）**：多人上限不再寫死 210。上限＝從 Client 載入的 timeline 讀長度換成幀（`GateCutsceneFrames`）＋下一處載入 30 幀＋餘裕 12 幀；另加緊界「好了之後 ≤ 6 幀離開」。實測（無延遲、出貨的門過場，連跑 3 次一樣）：過場 224 幀；從出發到結算 together 233、each 231；好了到離開 4。餘裕 12＝實測超出過場的 9 幀＋3；載入 30 幀是給較慢的資產執行緒留的，CI 上沒量。證據 `step5-departure-frames.txt`。
+- **修了的**：
+  1. 出發後的 Loading 頁沒有「中止」：新 canvas `departing`（設計 S1）。要不要留出口屬 B3。
+  2. 等遊戲顯示（`ready && started`）才開始播；重連或 Match 還沒開始時停在 `Starting`（設計 S2）。
+  3. `each` 各走各的：A 好了先走、B 留下（設計 S4）。
+  4. 鎖輸入（stale）時照送「好了」（設計 S5）。
+  5. 過場讀取失敗時記一行 Warning（設計 S6，對照 Bevy `crates/bevy_asset/src/server/mod.rs:508`）。
+  6. 進度照 `TrackReadiness` 的算法；`each` 的等待文字改「出発しています…」；`value_or` 移進 `together` 分支（設計 nit）。
+  7. 衍生資源 `DeparturePhase`，每幀由 `DeriveDeparturePhase` 算出，各 System 只讀它（純淨 #2，對照 Bevy `ComputedStates`，`crates/bevy_state/src/state/computed_states.rs:68`；Engine 沒有，放在產品端）。出發時要關的頁收成 `ClosesOnDeparture` 一處。
+  8. 畫面自己提供要預載的文件：`LobbyDocument()`、`RoomDocument()`、`SoloRoomDocument()`（純淨 #4）。
+  9. 改名（純淨 #8）：`Departure…` 指整個出發，`Cutscene…` 只指影片。`client/Cutscene.hpp` → `client/Departure.hpp`；狀態 `Cutscene{None, Waiting, Playing, Ended, Without}` → `Departure{Staying, Starting, InCutscene, AfterCutscene, NoCutscene}`；`CutsceneSetup` 拆成 `DepartureViewSetup` 與 `CutscenePlayback`；`SetOffNow` → `SetOff`。宣告與本檔前面各節的舊名照當時寫的留著。
+  10. 共用的掛載輔助收進 `SystemMounts.hpp`，entity id 與 layer 收進 `FrameEntities.hpp`；跳過鍵與提示文字同一來源（純淨 #7、#9、#10）。
+  11. 測試整理：具名常數、具名參數、輔助函式合一、相機判定統一。
+- **和指示不同處**：
+  - sound track 的 binding 改綁 `cutscene_camera`，沒刪：Engine 要求每條 track 都有 binding（`engine/modules/timeline/src/Timeline.cpp:91`）。門的絕對座標保留：Engine 沒有相對 track。兩者都不改 Engine。
+  - 突變 `pvp-depart-skip-after-end` 是等價的：`RunCutscene` 的「播到結尾不給跳」與離開 `InCutscene` 時的 `CloseSkip` 都會收掉跳過，拿掉哪一個都觀察不到。兩處職責不同（前者是「播完就不給」，後者是「離開狀態就收」），都留，這條突變退掉（目錄 932 → 931）。同理新加的 `pvp-depart-skip-left-open`（拿掉 `CloseSkip`）也存活，實作者沒登記。
+  - `pvp-depart-solo-no-wait` 改成「過場結束就走、不等載完」；原本「不等過場」由 `pvp-depart-ready-ignores-cutscene` 守。
+- **不修的**：
+  - 純淨 #1「Match 也擋輸入」：防誤用，AGENTS §3 不加，J9 已核准；同步點的等待上限、已出發的人能不能被打屬 B3／E2，安全屋是 `harm_none`，現在走不到。
+  - 純淨 #3 `together` 改 enum：規則現在只有兩種。
+  - 純淨 #6 `SceneData::timelines` 的泛化；純淨 #11／設計 N2 World 換掉時停音效；`Setup` 改 options struct、`TestCutscene` 的字串手術；設計 nit 7 `wrap: loop` 的讀取失敗。
+  - `BeginCutscene` 的保護分支沒有測試：要在進 `InCutscene` 那一幀讓 timeline 或紀錄消失，正常流程走不到。
+- **留作後續**：`InteractionView.cpp` 的 `InFrameUpdate`、`Screens.cpp` 的 `InScreenUpdate`／`OnPage` 與 `SystemMounts.hpp` 重複；4 條既有突變的 `cases` 含逗號，可能一案都沒跑（`pvp-gw-seat-kept`、`pvp-gw-admission-token-ignored`、`pvp-gw-seat-newer-refused`、`pvp-character-digest-no-movement`），沒查。
+- **規則對照**：
+  - `cases` 含逗號：`pvp-depart-ready-dropped-stale` 第一次假存活，重跑突變時才抓到，沒有守衛事先擋（第二次）。
+  - 等價突變：突變執行抓到。
+  - S2 的新案第一次失敗（測試裡另一個 Client 沒有畫面、永遠不 ready）：ctest 抓到。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -262,5 +293,6 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **產品批 第 2 步**（2026-12-05，`test` preset，macOS x86_64）：完整建置 0 warning，`ctest -L "cpu|shader"` 294／294 通過（補標籤之後重跑整份）。相關突變 90 條：87 killed、2 wrong_failure（補標籤後受影響的 8 條 8／8）、1 存活後拿掉（見上）。network 標籤的測試、L1 待跑；過場沒有實機目視。輸出檔名以 `step2-` 開頭。
 - **產品批 審查修正**（2026-12-06，`test` preset，macOS x86_64）：建置 0 warning，`ctest -L "cpu|shader"` 295／295 通過；相關突變 74 條第一次 72 killed（1 存活：商人案少抓指標，補上；1 wrong_failure：手動套用確認以正確標籤失敗，原因未確認），兩條重跑 2／2 killed；過場的 8 個 client 案連跑 5 次都通過。完整突變重跑、L1 待合併前。輸出檔名以 `step3-` 開頭。
 - **產品批 修訂 3**（2026-12-06，`test` preset，macOS x86_64）：建置無新警告，`ctest -L "cpu|shader"` 295／295 通過（中間一次 294／295 見上）。相關突變 53 條，第一輪 48 killed，修正後 5／5、受影響的 12 條再跑 12／12，最後全殺；目錄 922 → 926 條。輸出檔名以 `step4-` 開頭。
+- **產品批 修訂 3 審查修正**（2026-12-07，`test` preset，macOS x86_64）：建置 0 warning，`ctest -L "cpu|shader"` 第一次 294／295（S2 新案，見上），修正後 295／295。相關突變 61 條（新的、改過的、find 在改動處的、殺它的案例改過的），第一輪 57 killed，修正後重跑 2／2，最後 59／61，沒殺的 2 條都是等價、都退掉（`pvp-depart-skip-left-open` 是這一輪新加的，`pvp-depart-skip-after-end` 見上）。修訂 3 的 head `3c9e1ee0e`：L1 run 47626236752 三平台 success；完整突變重跑 437／439（沒殺的 `pvp-gw-kick-*` 兩條在 `gyo2` 上本來就這樣）。輸出檔名以 `step5-`、`full-` 開頭。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

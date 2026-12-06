@@ -146,15 +146,19 @@ std::shared_ptr<const PW::GameContent> GateContent() {
 }
 constexpr Math::Vec3 kBeforeGate{8.0F, 0.0F, 7.0F};
 
-// The input of a player before the gate: looking at it, pressing E or not, and ready to go on or not. The cases not
-// about the sync point (cutscene product-deploy-shot revision 3, section 8.8) are ready from the start, so the step
-// they assert is the one the departure alone decides.
-PW::PlayerInput Gaze(const bool interact = false, const bool ready = true) {
+// Whether a player's input says it is ready to go on (world::kHoldReadyToGo).
+enum class Ready : std::uint8_t { No, Yes };
+
+// The input of a player before the gate: looking at it, ready to go on or not. The cases not about the sync point
+// (cutscene product-deploy-shot revision 3, section 8.8) are ready from the start, so the step they assert is the one
+// the departure alone decides.
+PW::PlayerInput Gaze(const Ready ready = Ready::Yes) {
     PW::PlayerInput input = Look(kAlongX);
-    input.Hold(PW::kHoldReadyToGo, ready);
-    if (interact) input.Press(PW::kPressInteract, true);
+    input.Hold(PW::kHoldReadyToGo, ready == Ready::Yes);
     return input;
 }
+// ... and pressing E (using the gate).
+PW::PlayerInput GazeUsing(const Ready ready = Ready::Yes) { return Pressed(Gaze(ready), PW::kPressInteract); }
 
 // A Local World of a content on the safehouse arena and stage, for user 9, its first frame run.
 struct SafehouseLocal {
@@ -210,11 +214,11 @@ struct GateSession {
         session.Frames(30, {Gaze(), Gaze()});
     }
     // Client i presses E in one step; both look on for frames, ready to go on or not.
-    void Deploy(const std::size_t i, const int frames = 40, const bool ready = true) {
-        std::vector<std::optional<PW::PlayerInput>> inputs{Gaze(false, ready), Gaze(false, ready)};
-        inputs[i] = Gaze(true, ready);
+    void Deploy(const std::size_t i, const int frames = 40, const Ready ready = Ready::Yes) {
+        std::vector<std::optional<PW::PlayerInput>> inputs{Gaze(ready), Gaze(ready)};
+        inputs[i] = GazeUsing(ready);
         session.Frame(inputs);
-        session.Frames(frames, {Gaze(false, ready), Gaze(false, ready)});
+        session.Frames(frames, {Gaze(ready), Gaze(ready)});
     }
     K::World& Match() { return session.Match(); }
     // The connection that controls a player (0: none).
@@ -255,7 +259,8 @@ O::WorldDescription WithSeenDepartures(O::WorldDescription world) {
     world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
         inner(setup);
         setup.Registrar().Resource<SeenDepartures>({.name = "test.SeenDepartures"});
-        setup.Registrar().AddSystem<&SeeUses>(PW::FixedSystem("test.SeeUses", std::string(O::DefaultSchedules::postUpdate), {PW::JudgeInteractionsSystem{}}));
+        setup.Registrar().AddSystem<&SeeUses>(
+            PW::FixedSystem("test.SeeUses", std::string(O::DefaultSchedules::postUpdate), {PW::JudgeInteractionsSystem{}}));
         K::SystemOptions see;
         see.name = "test.SeeDepartures";
         K::Mount mount;
@@ -295,10 +300,10 @@ struct GateMatch : PlayedMatch {
         Run(10);
     }
     // The player looks at the gate, ready to go on or not, from the next step.
-    void Stand(const K::EntityId id, const bool ready = true) { Steer(id, Gaze(false, ready)); }
+    void Stand(const K::EntityId id, const Ready ready = Ready::Yes) { Steer(id, Gaze(ready)); }
     // The player presses E for one step's frames, then looks on a little, ready or not all along.
-    void Use(const K::EntityId id, const bool ready = true) {
-        Steer(id, Gaze(true, ready));
+    void Use(const K::EntityId id, const Ready ready = Ready::Yes) {
+        Steer(id, GazeUsing(ready));
         Run(4);
         Stand(id, ready);
         Run(8);
@@ -536,7 +541,7 @@ TEST_CASE("world: deploy: a player in a vacant seat does not hold the others; on
         REQUIRE(gate.Match().Alive(gate.two));
         gate.session.Frames(4, {Gaze()});
         CHECK_MESSAGE(SameCount(Count(gate.Match()), 0, 1), "[pvp-safe-deploy-vacant] the away player is not counted");
-        gate.session.Frame({Gaze(true)});
+        gate.session.Frame({GazeUsing()});
         gate.session.Frames(10, {Gaze()});
         CHECK_MESSAGE(gate.Match().Resource<PW::LegEnd>()->ended, "[pvp-safe-deploy-vacant] the connected one alone ends the leg");
         CHECK(!gate.Match().Alive(gate.one));
@@ -638,9 +643,9 @@ TEST_CASE("world: departure: each: the player who used the gate has set off from
     gate.Run(20);
     gate.Use(gate.b);
     REQUIRE(gate.Seen().used.contains(gate.b));
-    REQUIRE_MESSAGE(gate.Seen().records.contains(gate.b), "[pvp-depart-each-own-tick] the second one sets off too");
-    CHECK_MESSAGE(gate.Seen().records.at(gate.b) == gate.Seen().used.at(gate.b), "[pvp-depart-each-own-tick] from the gate he used");
-    CHECK_MESSAGE(gate.Ended(), "[pvp-depart-each-own-tick] both have: the leg ends");
+    REQUIRE_MESSAGE(gate.Seen().records.contains(gate.b), "[pvp-depart-each-later-record] the second one sets off too");
+    CHECK_MESSAGE(gate.Seen().records.at(gate.b) == gate.Seen().used.at(gate.b), "[pvp-depart-each-later-record] from the gate he used");
+    CHECK_MESSAGE(gate.Ended(), "[pvp-depart-each-later-record] both have: the leg ends");
 }
 
 TEST_CASE("world: departure: together: nobody has set off until every player has used the gate; then every one, from the gate used last") {
@@ -796,7 +801,7 @@ TEST_CASE("world: departure cutscene: the shipped safehouse's gate names the shi
 
 TEST_CASE("world: departure: each: one who has set off goes once he is ready to go on, at that step; not before") {
     GateMatch gate(GateContent());
-    gate.Use(gate.a, false);
+    gate.Use(gate.a, Ready::No);
     REQUIRE(gate.Seen().records.contains(gate.a));
     gate.Run(30);
     CHECK_MESSAGE(!gate.Seen().ended.contains(gate.a), "[pvp-depart-ready-wait] set off, not ready: his game goes on");
@@ -806,11 +811,24 @@ TEST_CASE("world: departure: each: one who has set off goes once he is ready to 
     CHECK_MESSAGE(!gate.Seen().ended.contains(gate.b), "[pvp-depart-each-alone] the other, ready but not set off, plays on");
 }
 
+// Each waits for no one but the player himself: of two set off, the one ready goes, the other stays until he is.
+TEST_CASE("world: departure: each: of two set off, the one ready goes at that step; the other, not ready, stays") {
+    GateMatch gate(GateContent());
+    gate.Use(gate.a, Ready::No);
+    gate.Use(gate.b, Ready::No);
+    REQUIRE((gate.Seen().records.contains(gate.a) && gate.Seen().records.contains(gate.b)));
+    REQUIRE(gate.Seen().ended.empty());
+    gate.Stand(gate.a);
+    gate.Run(1);
+    CHECK_MESSAGE(gate.Seen().ended.contains(gate.a), "[pvp-depart-each-own-ready] the one ready goes at that step");
+    CHECK_MESSAGE(!gate.Seen().ended.contains(gate.b), "[pvp-depart-each-own-ready] the other, not ready, stays");
+}
+
 TEST_CASE("world: departure: together: once the leg has ended nobody goes until every one is ready; then every one, at that step") {
     GateMatch gate(Together(GateContent()));
-    gate.Use(gate.a, false);
+    gate.Use(gate.a, Ready::No);
     gate.Run(4);
-    gate.Use(gate.b, false);
+    gate.Use(gate.b, Ready::No);
     REQUIRE(gate.Ended());
     REQUIRE((gate.Seen().records.contains(gate.a) && gate.Seen().records.contains(gate.b)));
     gate.Run(10);
@@ -820,7 +838,8 @@ TEST_CASE("world: departure: together: once the leg has ended nobody goes until 
     CHECK_MESSAGE(gate.Seen().ended.empty(), "[pvp-depart-together-ready] one of two ready: nobody goes");
     gate.Stand(gate.b);
     gate.Run(1);
-    CHECK_MESSAGE((gate.Seen().ended.contains(gate.a) && gate.Seen().ended.contains(gate.b)), "[pvp-depart-together-ready] both, at the step the last is ready");
+    CHECK_MESSAGE((gate.Seen().ended.contains(gate.a) && gate.Seen().ended.contains(gate.b)),
+                  "[pvp-depart-together-ready] both, at the step the last is ready");
 }
 
 // V3 A: the sync point waits for the connected only.
@@ -829,7 +848,7 @@ TEST_CASE("world: departure: one set off in a vacant seat is not waited for: tog
         GateMatch gate(Together(GateContent()));
         gate.World().ResourceMut<PW::SeatedPlayers>()->vacant[gate.b] = PW::VacantSeat{gate.b, TickOf(gate.World())};
         gate.Run(2);
-        gate.Use(gate.a, false);
+        gate.Use(gate.a, Ready::No);
         REQUIRE(gate.Ended());
         REQUIRE(gate.Seen().records.contains(gate.b));
         gate.Run(10);
@@ -841,7 +860,7 @@ TEST_CASE("world: departure: one set off in a vacant seat is not waited for: tog
     }
     SUBCASE("each") {
         GateMatch gate(GateContent());
-        gate.Use(gate.a, false);
+        gate.Use(gate.a, Ready::No);
         REQUIRE(gate.Seen().records.contains(gate.a));
         gate.Run(10);
         REQUIRE(!gate.Seen().ended.contains(gate.a));
@@ -854,8 +873,8 @@ TEST_CASE("world: departure: one set off in a vacant seat is not waited for: tog
 
 TEST_CASE("world: departure: together in a session: each Client's own player has its record naming the gate; they go once both are ready") {
     GateSession gate;
-    gate.Deploy(0, 4, false);
-    gate.Deploy(1, 10, false);
+    gate.Deploy(0, 4, Ready::No);
+    gate.Deploy(1, 10, Ready::No);
     REQUIRE(gate.Match().Resource<PW::LegEnd>()->ended);
     CHECK_MESSAGE((gate.Match().Alive(gate.one) && gate.Match().Alive(gate.two)), "[pvp-depart-ready-wait] nobody goes before he is ready");
     for (std::size_t i = 0; i < 2; ++i) {
@@ -865,7 +884,7 @@ TEST_CASE("world: departure: together in a session: each Client's own player has
         REQUIRE_MESSAGE(seen != nullptr, "[pvp-depart-record-sent] the Client's own player has its record");
         CHECK(seen->gate == kGate);
     }
-    gate.session.Frames(20, {Gaze(), Gaze(false, false)});
+    gate.session.Frames(20, {Gaze(), Gaze(Ready::No)});
     CHECK_MESSAGE((gate.Match().Alive(gate.one) && gate.Match().Alive(gate.two)), "[pvp-depart-together-ready] one of two ready: nobody goes");
     gate.session.Frames(10, {Gaze(), Gaze()});
     CHECK_MESSAGE((!gate.Match().Alive(gate.one) && !gate.Match().Alive(gate.two)), "[pvp-depart-together-ready] both ready: both settled");
@@ -874,7 +893,7 @@ TEST_CASE("world: departure: together in a session: each Client's own player has
 
 TEST_CASE("world: departure: each in a session: the one who used the gate is settled once he is ready; the other plays on") {
     GateSession gate(GateContent());
-    gate.Deploy(0, 20, false);
+    gate.Deploy(0, 20, Ready::No);
     REQUIRE(gate.Match().Get<PW::DepartureRecord>(gate.one) != nullptr);
     CHECK_MESSAGE(gate.Match().Alive(gate.one), "[pvp-depart-ready-wait] not settled before he is ready");
     K::World& client = gate.session.Client(0);
@@ -882,7 +901,7 @@ TEST_CASE("world: departure: each in a session: the one who used the gate is set
     REQUIRE_MESSAGE(seen != nullptr, "[pvp-depart-record-sent] his Client has his record");
     CHECK(seen->gate == kGate);
     CHECK(gate.Match().Get<PW::DepartureRecord>(gate.two) == nullptr);
-    gate.session.Frames(10, {Gaze(), Gaze(false, false)});
+    gate.session.Frames(10, {Gaze(), Gaze(Ready::No)});
     CHECK_MESSAGE(!gate.Match().Alive(gate.one), "[pvp-depart-ready-wait] ready: settled");
     CHECK_MESSAGE(gate.Match().Alive(gate.two), "[pvp-depart-each-alone] the other plays on");
     CHECK(!gate.Match().Resource<PW::LegEnd>()->ended);
@@ -894,13 +913,14 @@ TEST_CASE("world: departure: in a session one set off who goes away does not hol
     SUBCASE("together") {
         GateSession gate;
         gate.session.Close(1);
-        for (int i = 0; i < 60 && !gate.Match().Resource<PW::SeatedPlayers>()->vacant.contains(2); ++i) gate.session.Frame({Gaze(false, false)});
+        for (int i = 0; i < 60 && !gate.Match().Resource<PW::SeatedPlayers>()->vacant.contains(2); ++i) gate.session.Frame({Gaze(Ready::No)});
         REQUIRE(gate.Match().Resource<PW::SeatedPlayers>()->vacant.contains(2));
-        gate.Deploy(0, 4, false);
+        gate.Deploy(0, 4, Ready::No);
         REQUIRE(gate.Match().Resource<PW::LegEnd>()->ended);
         REQUIRE_MESSAGE(gate.Match().Get<PW::DepartureRecord>(gate.two) != nullptr, "the one away has set off with the others");
-        gate.session.Frames(10, {Gaze(false, false)});
-        CHECK_MESSAGE((gate.Match().Alive(gate.one) && gate.Match().Alive(gate.two)), "[pvp-depart-vacant-not-held] he goes with the others, not before");
+        gate.session.Frames(10, {Gaze(Ready::No)});
+        CHECK_MESSAGE((gate.Match().Alive(gate.one) && gate.Match().Alive(gate.two)),
+                      "[pvp-depart-vacant-not-held] he goes with the others, not before");
         gate.session.Frames(10, {Gaze()});
         CHECK_MESSAGE(!gate.Match().Alive(gate.one), "[pvp-depart-vacant-not-held] the connected one ready: settled");
         CHECK_MESSAGE(!gate.Match().Alive(gate.two), "[pvp-depart-vacant-not-held] the one away departs with him");
@@ -908,12 +928,12 @@ TEST_CASE("world: departure: in a session one set off who goes away does not hol
     }
     SUBCASE("each") {
         GateSession gate(GateContent());
-        gate.Deploy(0, 10, false);
+        gate.Deploy(0, 10, Ready::No);
         REQUIRE(gate.Match().Get<PW::DepartureRecord>(gate.one) != nullptr);
         REQUIRE(gate.Match().Alive(gate.one));
         gate.session.Close(0);
         // His seat is vacated and he departs in one step (the step the seat is vacated is the one EndLeg sees it).
-        for (int i = 0; i < 60 && gate.Match().Alive(gate.one); ++i) gate.session.Frame({std::nullopt, Gaze(false, false)});
+        for (int i = 0; i < 60 && gate.Match().Alive(gate.one); ++i) gate.session.Frame({std::nullopt, Gaze(Ready::No)});
         CHECK_MESSAGE(!gate.Match().Alive(gate.one), "[pvp-depart-vacant-not-held] set off and away: he departs, not waited for");
         CHECK(!gate.Match().Resource<PW::SeatedPlayers>()->vacant.contains(1));
         CHECK_MESSAGE(gate.Match().Alive(gate.two), "[pvp-depart-each-alone] the other plays on");

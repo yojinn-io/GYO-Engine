@@ -210,8 +210,10 @@ K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Quer
     });
     if (!leg.Read().ended && needed > 0 && ready == needed) {
         leg->ended = true;
-        const K::EntityId gate = usedGate.value_or(gates.Entities().front());
-        if (together) players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{gate}); });
+        if (together) {
+            const K::EntityId gate = usedGate ? *usedGate : gates.Entities().front();
+            players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{gate}); });
+        }
     }
     return {};
 }

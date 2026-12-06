@@ -30,7 +30,7 @@
     },
     {
       "kind": "sound",
-      "binding": "gate",
+      "binding": "cutscene_camera",
       "segments": [ { "start": 1.0, "end": 2.5, "asset": "object_fps_pvp.audio.door_open", "payload": "effects" } ]
     }
   ]

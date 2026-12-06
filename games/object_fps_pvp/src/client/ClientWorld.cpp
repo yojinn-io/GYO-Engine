@@ -3,6 +3,7 @@
 #include "client/ClientExchange.hpp"
 #include "client/DepartureView.hpp"
 #include "client/FixtureView.hpp"
+#include "client/FrameEntities.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
 #include "client/TargetView.hpp"
@@ -14,6 +15,7 @@
 #include "client/Pages.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SoundOut.hpp"
+#include "client/SystemMounts.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
@@ -140,38 +142,10 @@ std::string MismatchText(const PW::ContentMismatch& mismatch) {
     return {};
 }
 
-// ---- The Client's own entities: fixed ids outside both allotter ranges (world::kMatchIds, world::kClientIds), put
-// in by the prepare function before the first step; the stand-in bodies come from the Client's allotter.
-constexpr K::EntityId kCamera = 3'000'010;
-constexpr K::EntityId kHudCamera = 3'000'011;
-constexpr K::EntityId kCrosshair = 3'000'013;
-constexpr K::EntityId kFlash = 3'000'014;
-constexpr K::EntityId kHpText = 3'000'015;
-constexpr K::EntityId kAmmoText = 3'000'016;
-constexpr K::EntityId kStatusText = 3'000'017;
-constexpr K::EntityId kHitDirection = 3'000'019;
-constexpr K::EntityId kOverlay = 3'000'020;
-constexpr K::EntityId kHitMarker = 3'000'021;
-constexpr K::EntityId kPromptText = 3'000'022;
-// 3'000'023 and 3'000'024: the departure's cutscene's camera and player (client/DepartureView.hpp).
-constexpr K::EntityId kSkipText = 3'000'025;
-
-// The 2D layer: 1280 x 720 units, the origin at the centre, y up; drawn by the HUD camera only.
+// The 2D layer: 1280 x 720 units, the origin at the centre, y up; drawn by the HUD camera only. The Client's own
+// entities and the layers: FrameEntities.hpp.
 constexpr float kHudWidth = 1280.0F;
 constexpr float kHudHeight = 720.0F;
-constexpr std::uint32_t kHudLayer = 2;
-// The first-person weapon: a layer of its own, drawn by the viewmodel camera only (render page section 8.1).
-constexpr std::uint32_t kViewLayer = 1;
-constexpr K::EntityId kViewCamera = 3'000'018;
-// The world: drawn by the world camera, and by a cutscene's.
-constexpr std::uint32_t kWorldLayer = 0;
-// What the HUD camera draws while the own player's departure's cutscene shows instead of the game's HUD (its skip).
-constexpr std::uint32_t kCutsceneHudLayer = 3;
-
-// The documents of the screens a game goes back to when its player sets off (cutscene product-deploy-shot U1 A: a
-// cutscene's skip waits for it): the lobby's (multiplayer) and the single player's room's.
-constexpr std::string_view kLobbyDocument = "object_fps_pvp.ui.lobby";
-constexpr std::string_view kRoomDocument = "object_fps_pvp.ui.room";
 
 // The world camera (master's: near 0.05, far 150) and its field of view.
 constexpr float kNear = 0.05F;
@@ -649,7 +623,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
-                             K::ResMut<ClientControls> state, K::ResMut<W::WindowRequest> request) {
+                             K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
     // A new life of the own player (joined or respawned) faces its spawn.
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
@@ -680,6 +654,8 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.take = !boxShown && std::exchange(c.resume, false);
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
+    // The departure's cutscene's skip (taken only while it is offered: RunCutscene).
+    if (const bool asked = keys->JustPressed(kCutsceneSkipKey.key); skip.Read().asked != asked) skip->asked = asked;
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
     frame.interact = keys->JustPressed(I::KeyCode::E);
@@ -945,7 +921,7 @@ PW::HeldReload ReloadOf(const HeldView* held) {
 // Every other living player's body parts follow its pose (the own player's too while its departure's cutscene shows:
 // the cutscene sees it, cutscene product-deploy-shot J20); the parts of a player gone or dead... stay for the death (the death
 // clip plays), and go with the player.
-K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<CutsceneState> cutscene,
+K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<DeparturePhase> departure,
                                K::Res<RemoteView> remote,
                                K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
@@ -966,7 +942,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     std::set<K::EntityId> living;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
-        if (owner.userId == user->userId && !CutsceneShows(*cutscene)) return;
+        if (owner.userId == user->userId && !departure->cutsceneShows) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
         // The weapon in its hand: its change of weapons and its clip set, as the Match poses it (none: the character's
         // own set, no change).
@@ -1027,7 +1003,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
 // The parts of every other player (and of the own player while its departure's cutscene shows): one entity per body mesh
 // once the body is loaded, and one per mesh of the weapon in its hand once that is loaded (each made once per player; a
 // weapon that fails: the body without it).
-K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<CutsceneState> cutscene, K::Res<ClientAssets> assets,
+K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<DeparturePhase> departure, K::Res<ClientAssets> assets,
                               K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests,
                               K::Query<K::Read<PW::Owner>> players, K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts,
                               K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, CharacterPart>> spawnBody,
@@ -1041,7 +1017,7 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
     std::set<K::EntityId> withBody, withHeld;
     parts.ForEach([&](K::EntityId, const CharacterPart& part) { (part.mesh == kHeld ? withHeld : withBody).insert(part.player); });
     for (const K::EntityId player : players.Entities()) {
-        if (players.Get<PW::Owner>(player)->userId == user->userId && !CutsceneShows(*cutscene)) continue;
+        if (players.Get<PW::Owner>(player)->userId == user->userId && !departure->cutsceneShows) continue;
         for (std::uint32_t m = 0; withBody.count(player) == 0 && m < body->meshes.size(); ++m) {
             auto spawned = spawnBody.New(MeshOf(assets->body, *body, m, *requests), T::Transform{}, T::GlobalTransform{}, R::SkinPose{},
                                          CharacterPart{player, m});
@@ -1333,7 +1309,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     setText(kStatusText, status, 28.0F);
     // What the player looks at can be used: only while playing (no status in the way).
     setText(kPromptText, body != nullptr && status.empty() ? prompt->text : std::string(), 28.0F);
-    setText(kSkipText, skip->offered ? std::string(kSkipPrompt) : std::string(), 28.0F);
+    setText(kSkipText, skip->offered ? CutsceneSkipPrompt() : std::string(), 28.0F);
     // A fresh hit turns the HP red for a while.
     if (auto sprite = sprites.GetMut<R::Sprite>(kHpText); sprite && h.texts[kHpText].image) {
         const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
@@ -1962,28 +1938,29 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
 }
 
 // What the HUD camera draws once the game shows: the game's HUD, or while the own player's departure's cutscene shows
-// (Playing, Ended) the cutscene's own (its skip) instead: the game's HUD, its labels over the heads too, goes as one
-// (cutscene product-deploy-shot J10).
-std::uint32_t HudLayers(const CutsceneState& cutscene) { return 1U << (CutsceneShows(cutscene) ? kCutsceneHudLayer : kHudLayer); }
+// the cutscene's own (its skip) instead: the game's HUD, its labels over the heads too, goes as one (cutscene
+// product-deploy-shot J10).
+std::uint32_t HudLayers(const DeparturePhase& departure) { return 1U << (departure.cutsceneShows ? kCutsceneHudLayer : kHudLayer); }
 
 // Nothing of the game is drawn before the overlay covers it (its document loads first): the cameras see no layer and
 // the world camera clears to black; then they see theirs.
-K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<CutsceneState> cutscene,
+K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Res<DeparturePhase> departure,
                                  K::Query<K::Write<R::RenderLayers>, K::Write<R::ClearColorConfig>> cameras, K::ResMut<CoverState> cover) {
     if (cover.Read().revealed || !readiness->covered) return {};
     cover->revealed = true;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCamera)) layers->mask = 1U << kWorldLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kCutsceneCamera)) layers->mask = 1U << kWorldLayer;
     if (auto layers = cameras.GetMut<R::RenderLayers>(kViewCamera)) layers->mask = 1U << kViewLayer;
-    if (auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera)) layers->mask = HudLayers(*cutscene);
+    if (auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera)) layers->mask = HudLayers(*departure);
     if (auto clear = cameras.GetMut<R::ClearColorConfig>(kCamera)) *clear = kSky;
     return {};
 }
 
-// Cutscene.Enter.Playing: the HUD camera draws the cutscene's own layer (shown already; not yet: RevealUnderCover will).
-K::SystemResult CoverHudForCutscene(K::Res<CoverState> cover, K::Res<CutsceneState> cutscene, K::Query<K::Write<R::RenderLayers>> cameras) {
+// Once revealed, the HUD camera draws what the departure's phase says (before: nothing; RevealUnderCover gives it).
+K::SystemResult CoverHudForCutscene(K::Res<CoverState> cover, K::Res<DeparturePhase> departure, K::Query<K::Write<R::RenderLayers>> cameras) {
     if (!cover->revealed) return {};
-    if (auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera)) layers->mask = HudLayers(*cutscene);
+    auto layers = cameras.GetMut<R::RenderLayers>(kHudCamera);
+    if (layers && layers.Read().mask != HudLayers(*departure)) layers->mask = HudLayers(*departure);
     return {};
 }
 
@@ -2004,10 +1981,19 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
 }
 
 // The loading screen's words once the own player has set off and its cutscene is over: what comes next loading, then
-// the others waited for (together: the Match lets everyone go at once).
-std::string DepartureText(const DepartureLoad& departure) {
-    return departure.readyToGo ? "ほかのプレイヤーを待っています…" : "データを読み込んでいます…";
+// the others waited for when the players go together (the Match lets every one go at once), else its own going.
+std::string DepartureText(const DepartureLoad& departure, const bool together) {
+    if (!departure.readyToGo) return "データを読み込んでいます…";
+    return together ? "ほかのプレイヤーを待っています…" : "出発しています…";
 }
+
+// The game shows: loaded, drawn, and the match started (the loading screen gives way to it).
+bool GameShows(const GameReadiness& readiness, const ClientView& sim) { return readiness.ready && sim.started; }
+bool GameShowsNow(K::Res<GameReadiness> readiness, K::Res<ClientView> sim) { return GameShows(*readiness, *sim); }
+
+// The loading screen's canvas: the game's ("loading", its 中止 the player's way out), or once the own player has set off
+// and its cutscene is over, the departure's ("departing": no way out, the departure is not taken back).
+std::string_view LoadingCanvas(const DeparturePhase& departure) { return departure.over ? "departing" : "loading"; }
 
 // ---- The game screen's pages (client/Pages.hpp, GamePage; assets/object_fps_pvp/ui/pvp_game.json): Loading (canvas
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
@@ -2041,12 +2027,16 @@ K::SystemResult TakeOverlay(OverlayRoots roots) {
     return {};
 }
 
-// GamePage.Enter.Loading / Enter.Paused (each Exit is TakeOverlay; Playing has no overlay).
-K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, OverlayRoots roots) {
+// The loading screen's words and bar as it is put.
+Ui::UiBindings LoadingBindings() {
     Ui::UiBindings bindings;
     bindings.Set("loading", std::string("データを読み込んでいます…"));
     bindings.Set("progress", 0.0);
-    PutOverlay(roots, *overlay, "loading", std::move(bindings));
+    return bindings;
+}
+// GamePage.Enter.Loading / Enter.Paused (each Exit is TakeOverlay; Playing has no overlay).
+K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, K::Res<DeparturePhase> departure, OverlayRoots roots) {
+    PutOverlay(roots, *overlay, std::string(LoadingCanvas(*departure)), LoadingBindings());
     return {};
 }
 K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, K::Res<ClientSettings> settings, OverlayRoots roots) {
@@ -2066,20 +2056,28 @@ K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<LeaveState>
     return {};
 }
 
-// Loading: the loading screen's words and bar; the game, once ready and started. Once the own player has set off and
-// its cutscene is over (cutscene product-deploy-shot revision 3, section 8.5: the default progress bar after a skip),
-// the words and the bar are the departure's, and the page stays until the game ends.
+// Loading: the loading screen's words and bar; the game, once it shows. Once the own player has set off and its cutscene
+// is over (cutscene product-deploy-shot revision 3, section 8.5: the default progress bar after a skip), the canvas, the
+// words and the bar are the departure's, and the page stays until the game ends.
 K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin,
-                            K::Res<CutsceneState> cutscene, K::Res<DepartureLoad> departure, K::Query<K::Write<Ui::UiBindings>> roots,
-                            K::ResMut<GamePageRequest> page) {
-    const bool departing = CutsceneIsOver(*cutscene);
-    if (!departing && readiness->ready && sim->started) {
+                            K::Res<PW::GameRules> rules, K::Res<DeparturePhase> phase, K::Res<DepartureLoad> departure,
+                            K::Res<OverlayDocument> overlay, K::Query<K::Read<Ui::UiRoot>> pages, K::Query<K::Write<Ui::UiBindings>> roots,
+                            OverlayRoots put, K::ResMut<GamePageRequest> page) {
+    const bool departing = phase->over;
+    if (!departing && GameShows(*readiness, *sim)) {
         page->Request(GamePage::Playing);
+        return {};
+    }
+    // Set off and over while the page was already the loading screen (a Client that came back with no cutscene to
+    // play): the departure's canvas instead.
+    if (const Ui::UiRoot* root = pages.Get<Ui::UiRoot>(kOverlay); root != nullptr && root->canvas != LoadingCanvas(*phase)) {
+        PutOverlay(put, *overlay, std::string(LoadingCanvas(*phase)), LoadingBindings());
         return {};
     }
     auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay);
     if (!bindings) return {};
-    const std::string text = departing ? DepartureText(*departure) : LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
+    const std::string text = departing ? DepartureText(*departure, rules->tables.departure.together)
+                                       : LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
     const double share = departing ? departure->progress : readiness->progress;
     const auto* shown = bindings->Find("loading");
     if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set("loading", text);
@@ -2585,11 +2583,11 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
 }
 
 // The single player has set off (at a deploy gate; safehouse-phase1 declaration S1-J6, cutscene product-deploy-shot J6,
-// revision 3): once it is ready to go on (the room's document loaded and its cutscene over -- played, skipped or none;
-// run on DepartureReady), the game ends (EndSoloGame) and the player is back in the room it came from. The first phase plays one leg: the next leg is the
-// second phase's (E2).
+// revision 3) and is ready to go on (run on DepartureReady: the room's document loaded and its cutscene over -- played,
+// skipped or none): the game ends (EndSoloGame) and the player is back in the room it came from. The first phase plays
+// one leg: the next leg is the second phase's (E2).
 K::SystemResult EndSoloLeg(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry, K::ResMut<ScreenRequest> request) {
-    if (origin->screen != Screen::SoloGame || !sim->departure || request.Read().next) return {};
+    if (origin->screen != Screen::SoloGame || request.Read().next) return {};
     request->next = ScreenChange{.screen = Screen::SoloRoom, .status = EndSoloGame(*origin, *entry, *sim, "出発しました"), .expedition = origin->expedition};
     return {};
 }
@@ -2917,6 +2915,9 @@ struct ShowArenaSystem final {
 struct TrackReadinessSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.TrackReadiness";
 };
+struct RevealUnderCoverSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.RevealUnderCover";
+};
 struct StashRefusedEntriesSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.StashRefusedEntries";
 };
@@ -2932,24 +2933,6 @@ struct WriteReceiptSystem final {
 struct HandInSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.HandIn";
 };
-
-K::SystemOptions InUpdate(std::string name, std::vector<K::OrderTarget> after = {}) {
-    K::SystemOptions options;
-    options.name = std::move(name);
-    K::Mount mount;
-    mount.schedule = std::string(O::DefaultSchedules::frame);
-    mount.stage = std::string(O::DefaultSchedules::update);
-    mount.after = std::move(after);
-    options.mounts.push_back(std::move(mount));
-    return options;
-}
-
-void Mount(K::SystemOptions& options, const std::string_view schedule, const std::string_view stage) {
-    K::Mount mount;
-    mount.schedule = std::string(schedule);
-    mount.stage = std::string(stage);
-    options.mounts.push_back(std::move(mount));
-}
 
 // ---- The Sim World's exchange: in takes the controls, out puts the picture.
 void TakeControls(ClientExchange& exchange, K::World& world) {
@@ -3057,8 +3040,8 @@ WorldSnapshot SnapshotOf(K::World& world) {
             const auto* cutscene = world.Get<PW::DeployCutscene>(record->gate);
             view.departure = ClientView::Departure{record->gate, cutscene != nullptr ? cutscene->timeline : std::string{}};
         }
+        view.carried = PW::CarriedOf(world, view.ownPlayer);
     }
-    if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);
     // The entries of this user's list the World's entry refused (the World keeps every user's).
     const auto* entry = Find<PW::CarriedAtEntry>(world);
     const auto* user = Find<PW::LocalUser>(world);
@@ -3336,6 +3319,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<PW::PickupRecord>({.name = "PickupRecord"});
     r.Component<PW::PlayerName>({.name = "PlayerName"});
     r.Component<HeldView>({.name = "object_fps_pvp.HeldView"});
+    r.Component<EyeCamera>({.name = "object_fps_pvp.EyeCamera"});
     // The scene's targets, as copies (TargetView).
     r.Component<PW::TargetShape>({.name = "TargetShape"});
     r.Component<PW::TargetState>({.name = "TargetState"});
@@ -3423,7 +3407,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildDoorView(setup);
     BuildGroundView(setup);
     BuildFixtureView(setup);
-    BuildDepartureView(setup);
+    BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName),
                                    {PromptDoorsSystem{}, PromptPickupsSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}, RunCutsceneSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
@@ -3447,63 +3431,44 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {AimNamesSystem{}}));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
     r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}, RequestCutscenesSystem{}}));
-    r.AddSystem<&RevealUnderCover>(InUpdate("object_fps_pvp.RevealUnderCover", {TrackReadinessSystem{}}));
+    r.AddSystem<&RevealUnderCover>(InUpdate(std::string(RevealUnderCoverSystem::kName), {TrackReadinessSystem{}}));
     r.Resource<OverlayDocument>({.name = "object_fps_pvp.OverlayDocument"});
     SM::RegisterStateMachine<GamePage>(setup);
-    const auto onPage = [](std::string name, std::string schedule) {
-        K::SystemOptions options;
-        options.name = std::move(name);
-        Mount(options, schedule, SM::kEnterExitStage);
-        return options;
+    // A System on a page: in Main/Update while the page is shown (and on other conditions), after the given Systems.
+    const auto inPage = [](std::string name, std::vector<K::ConditionRef> conditions, std::vector<K::OrderTarget> after = {}) {
+        return InUpdate(std::move(name), std::move(after), std::move(conditions));
     };
-    const auto inPage = [](std::string name, K::ConditionRef page, std::vector<K::OrderTarget> after = {}) {
-        K::SystemOptions options = InUpdate(std::move(name), std::move(after));
-        options.mounts.front().conditions.push_back(std::move(page));
-        return options;
-    };
-    r.AddSystem<&EnterLoading>(onPage("object_fps_pvp.EnterLoading", SM::EnterScheduleName(GamePage::Loading)));
-    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLoading", SM::ExitScheduleName(GamePage::Loading)));
-    r.AddSystem<&EnterPaused>(onPage("object_fps_pvp.EnterPaused", SM::EnterScheduleName(GamePage::Paused)));
-    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitPaused", SM::ExitScheduleName(GamePage::Paused)));
-    r.AddSystem<&EnterLeaving>(onPage("object_fps_pvp.EnterLeaving", SM::EnterScheduleName(GamePage::Leaving)));
-    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLeaving", SM::ExitScheduleName(GamePage::Leaving)));
-    r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {TrackReadinessSystem{}}));
-    r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
-    r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
-    r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
-    r.AddSystem<&SwitchPerformanceOverlay>(inPage("object_fps_pvp.SwitchPerformanceOverlay", SM::InState<GamePage, GamePage::Paused>()));
+    r.AddSystem<&EnterLoading>(OnState("object_fps_pvp.EnterLoading", SM::EnterScheduleName(GamePage::Loading)));
+    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitLoading", SM::ExitScheduleName(GamePage::Loading)));
+    r.AddSystem<&EnterPaused>(OnState("object_fps_pvp.EnterPaused", SM::EnterScheduleName(GamePage::Paused)));
+    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitPaused", SM::ExitScheduleName(GamePage::Paused)));
+    r.AddSystem<&EnterLeaving>(OnState("object_fps_pvp.EnterLeaving", SM::EnterScheduleName(GamePage::Leaving)));
+    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitLeaving", SM::ExitScheduleName(GamePage::Leaving)));
+    r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", {SM::InState<GamePage, GamePage::Loading>()}, {TrackReadinessSystem{}}));
+    r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", {SM::InState<GamePage, GamePage::Playing>()}));
+    r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", {SM::InState<GamePage, GamePage::Paused>()}));
+    r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", {SM::InState<GamePage, GamePage::Paused>()}));
+    r.AddSystem<&SwitchPerformanceOverlay>(inPage("object_fps_pvp.SwitchPerformanceOverlay", {SM::InState<GamePage, GamePage::Paused>()}));
     r.Resource<MerchantShop>({.name = "object_fps_pvp.MerchantShop"});
     r.Resource<MerchantVisit>({.name = "object_fps_pvp.MerchantVisit"});
-    {
-        // Not once the own player has set off (its departure closes the merchant's pages: DepartureView).
-        K::SystemOptions open = inPage("object_fps_pvp.OpenTalk", SM::InState<GamePage, GamePage::Playing>());
-        open.mounts.front().conditions.push_back(SM::InState<Cutscene, Cutscene::None>());
-        r.AddSystem<&OpenTalk>(std::move(open));
-    }
-    r.AddSystem<&EnterTalk>(onPage("object_fps_pvp.EnterTalk", SM::EnterScheduleName(GamePage::Talk)));
-    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitTalk", SM::ExitScheduleName(GamePage::Talk)));
-    r.AddSystem<&TalkActions>(inPage("object_fps_pvp.TalkActions", SM::InState<GamePage, GamePage::Talk>()));
-    r.AddSystem<&EnterShop>(onPage("object_fps_pvp.EnterShop", SM::EnterScheduleName(GamePage::Shop)));
-    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
-    r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", SM::InState<GamePage, GamePage::Shop>()));
+    // Not once the own player has set off (its departure closes the merchant's pages: DeparturePhase).
+    r.AddSystem<&OpenTalk>(inPage("object_fps_pvp.OpenTalk", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    r.AddSystem<&EnterTalk>(OnState("object_fps_pvp.EnterTalk", SM::EnterScheduleName(GamePage::Talk)));
+    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitTalk", SM::ExitScheduleName(GamePage::Talk)));
+    r.AddSystem<&TalkActions>(inPage("object_fps_pvp.TalkActions", {SM::InState<GamePage, GamePage::Talk>()}));
+    r.AddSystem<&EnterShop>(OnState("object_fps_pvp.EnterShop", SM::EnterScheduleName(GamePage::Shop)));
+    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
+    r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     r.Resource<StashVisit>({.name = "object_fps_pvp.StashVisit"});
-    {
-        // Not once the own player has set off (its departure closes the stash's page too: DepartureView).
-        K::SystemOptions open = inPage("object_fps_pvp.OpenStash", SM::InState<GamePage, GamePage::Playing>());
-        open.mounts.front().conditions.push_back(SM::InState<Cutscene, Cutscene::None>());
-        r.AddSystem<&OpenStash>(std::move(open));
-    }
-    r.AddSystem<&EnterStash>(onPage("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
-    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
-    r.AddSystem<&StashActions>(inPage("object_fps_pvp.StashActions", SM::InState<GamePage, GamePage::Stash>()));
+    // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
+    r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    r.AddSystem<&EnterStash>(OnState("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
+    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
+    r.AddSystem<&StashActions>(inPage("object_fps_pvp.StashActions", {SM::InState<GamePage, GamePage::Stash>()}));
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
-    {
-        K::SystemOptions end = InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}});
-        end.mounts.front().conditions.push_back(DepartureReady());
-        r.AddSystem<&EndSoloLeg>(std::move(end));
-    }
-    r.AddSystem<&CoverHudForCutscene>(onPage("object_fps_pvp.CoverHudForCutscene", SM::EnterScheduleName(Cutscene::Playing)));
+    r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));
+    r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
     r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});
     r.Resource<HandInState>({.name = "object_fps_pvp.HandInState"});
     r.Resource<MultiDeaths>({.name = "object_fps_pvp.MultiDeaths"});
@@ -3611,14 +3576,13 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             }
         }
         const bool solo = origin.screen == Screen::SoloGame;
-        PrepareDepartureView(world,
-                             CutsceneSetup{.next = std::string(solo ? kRoomDocument : kLobbyDocument),
-                                           .stopsOnPause = solo,
-                                           .projection = C::Projection{perspective},
-                                           .clear = kSky,
-                                           .submitter = port != nullptr ? &port->submitter : nullptr,
-                                           .presentation = options.content->presentation},
-                             cutscenes);
+        PrepareDepartureView(world, DepartureViewSetup{.projection = C::Projection{perspective},
+                                                       .clear = kSky,
+                                                       .playback = {.stopsOnPause = solo,
+                                                                    .submitter = port != nullptr ? &port->submitter : nullptr,
+                                                                    .presentation = options.content->presentation},
+                                                       .nextDocument = std::string(solo ? SoloRoomDocument() : LobbyDocument()),
+                                                       .timelines = std::move(cutscenes)});
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
         flat.scalingMode = C::ScalingFixed{kHudWidth, kHudHeight};
@@ -3677,9 +3641,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         present::StepInput step = controls.controls.Take();
         const GameReadiness& readiness = *world.Resource<GameReadiness>();
         step.ready = readiness.ready;
-        // Locked once the own player has set off (cutscene product-deploy-shot J9: its departure in the picture); ready to
-        // go on once what comes next has loaded and its cutscene is over (revision 3, section 8.5).
-        step.locked = world.Resource<ClientView>()->departure.has_value();
+        // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
+        // has loaded and its cutscene is over (revision 3, section 8.5).
+        step.locked = world.Resource<DeparturePhase>()->setOff;
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);

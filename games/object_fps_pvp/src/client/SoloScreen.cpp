@@ -74,6 +74,8 @@ std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& read) {
 
 } // namespace
 
+std::string_view SoloRoomDocument() noexcept { return "object_fps_pvp.ui.room"; }
+
 void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SoloRoomState>({.name = "object_fps_pvp.SoloRoomState"});
@@ -96,7 +98,7 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
         bindings.Set("record", RecordText(ReadSave(state.savePath)));
         bindings.Set("status", status.empty() ? std::string(kRoomInvitation) : status);
         w.SetResource(state);
-        PlaceScreenDocument(w, "object_fps_pvp.ui.room", "solo_room", std::move(bindings), {});
+        PlaceScreenDocument(w, SoloRoomDocument(), "solo_room", std::move(bindings), {});
         return {};
     });
 }

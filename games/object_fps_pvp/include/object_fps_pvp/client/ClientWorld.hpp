@@ -327,6 +327,12 @@ inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kFrameIds{2'000'001, 3
 [[nodiscard]] O::WorldDescription ClientFrameWorld(ClientOptions options, bool window = true);
 [[nodiscard]] O::WorldDescription ClientRenderWorld(bool gpu = true);
 
+// A camera at the own player's eye (a Component of the game screen's Frame World: the world camera and the viewmodel
+// camera): the Client's view places them; the departure's cutscene turns them off while it shows.
+struct EyeCamera final {
+    static constexpr bool kInSummary = false;
+};
+
 // What the Frame World knows of the Sim World, as of the last picture it applied (a Resource of the Frame World).
 struct ClientView final {
     static constexpr bool kInSummary = false;
