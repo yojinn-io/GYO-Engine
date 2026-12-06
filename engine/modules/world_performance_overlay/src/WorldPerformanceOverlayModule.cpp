@@ -130,6 +130,17 @@ SystemResult MeasureFrame(Kernel::Res<WorldTime::RealTime> time, Kernel::ResMut<
     return {};
 }
 
+// The process's memory as the OS tells it now, its error told (and a failure told before cleared once it reads).
+Base::Result<std::uint64_t, OS::OSError> ReadMemory(Kernel::ResMut<PerformanceOverlayFailure>& failure) {
+    auto memory = OS::Process::ResidentMemoryBytes();
+    if (memory) {
+        if (failure.Read().memory) failure->memory.reset();
+    } else {
+        failure->memory = memory.error();
+    }
+    return memory;
+}
+
 void TellAssetFailure(Kernel::ResMut<PerformanceOverlayFailure>& failure, const Asset::AssetLoadFailure* told) {
     if (told != nullptr && !failure.Read().asset) failure->asset = *told;
 }
@@ -178,7 +189,7 @@ SystemResult ShowOverlay(Kernel::Res<OverlaySettings> settings, Kernel::Res<Perf
     }
     // Loaded now: a failure told before (a file put right and loaded again) is no longer so.
     if (failure.Read().asset) failure->asset.reset();
-    const auto memory = OS::Process::ResidentMemoryBytes();
+    const auto memory = ReadMemory(failure);
     Ui::UiBindings bindings = Bindings(*DocumentNow(*settings, status.Read(), *assets), {history->intervals, *config, *lines, memory});
     root.canvas = kCanvas;
     root.order = kOverlayOrder;
@@ -193,7 +204,8 @@ SystemResult ShowOverlay(Kernel::Res<OverlaySettings> settings, Kernel::Res<Perf
 SystemResult WriteOverlayNumbers(Kernel::Res<OverlaySettings> settings, Kernel::Res<WorldTime::RealTime> time,
                                  Kernel::Res<PerformanceOverlayConfig> config, Kernel::Res<PerformanceOverlayHistory> history,
                                  Kernel::Res<PerformanceOverlayLines> lines, Kernel::Res<WorldAsset::AssetView> assets,
-                                 Kernel::ResMut<OverlayStatus> status, OverlayRoots roots) {
+                                 Kernel::ResMut<OverlayStatus> status, Kernel::ResMut<PerformanceOverlayFailure> failure,
+                                 OverlayRoots roots) {
     if (!config->visible) return {};
     const std::int64_t since = status.Read().sinceWritten + time->delta;
     if (since < config->refreshNanoseconds) {
@@ -203,7 +215,7 @@ SystemResult WriteOverlayNumbers(Kernel::Res<OverlaySettings> settings, Kernel::
     status->sinceWritten = 0;
     const std::shared_ptr<const Ui::UiDocument> document = DocumentNow(*settings, status.Read(), *assets);
     if (!document) return {};
-    const auto memory = OS::Process::ResidentMemoryBytes();
+    const auto memory = ReadMemory(failure);
     roots.ForEach([&](Kernel::EntityId, Kernel::Mut<Ui::UiBindings> bindings) {
         *bindings = Bindings(*document, {history->intervals, *config, *lines, memory});
     });

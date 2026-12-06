@@ -241,7 +241,7 @@ v8-arch-gyo2-performance-overlay-restyle
 **第 9 節的決定**：1 選 B（記憶體放進來）；2 照第 4 節做。實作中使用者補了兩句：「首先，如果我們的os層支撐不了就加OS的功能。」「第二，這個HUD是一個Module別忘了。」
 
 **記憶體**（第 4.2 節）：
-- OS 層新增 `OS::Process::ResidentMemoryBytes()`（`engine/core/os/include/engine/os/Process.hpp`），回傳行程現在佔用的實體記憶體（bytes），失敗回 `OSError`。macOS 用 `task_info(MACH_TASK_BASIC_INFO)` 的 `resident_size`，Linux 讀 `/proc/self/statm` 的第二欄乘上頁大小，Windows 用 `GetProcessMemoryInfo` 的 `WorkingSetSize`（連結 `psapi`）。照 Bevy 的做法：`bevy_diagnostic` 的 `system_information_diagnostics_plugin.rs:149-163` 用 sysinfo 的 `Process::memory()`，sysinfo 在這三個平台讀的也是同樣的來源。
+- OS 層新增 `OS::Process::ResidentMemoryBytes()`（`engine/core/os/include/engine/os/Process.hpp`），回傳行程現在佔用的實體記憶體（bytes），失敗回 `OSError`。macOS 用 `task_info(MACH_TASK_BASIC_INFO)` 的 `resident_size`，Linux 讀 `/proc/self/statm` 的第二欄乘上頁大小，Windows 用 `GetProcessMemoryInfo` 的 `WorkingSetSize`（Windows 7 起是 kernel32 的 `K32GetProcessMemoryInfo`，不另外連結 `psapi`，見第 10 節）。照 Bevy 的做法：`bevy_diagnostic` 的 `system_information_diagnostics_plugin.rs:149-163` 用 sysinfo 的 `Process::memory()`，sysinfo 在這三個平台讀的也是同樣的來源。
 - Module 讀 OS 層，再把數字寫進 `memory` binding（`134.5 MiB`；讀不到寫 `n/a`）。HUD 仍然是一個 Module：遊戲不用做任何事。
 - 測試：`tests/common/os/ProcessTests.cpp` 碰 64 MiB 的記憶體，確認數字至少增加一半。
 
@@ -264,4 +264,8 @@ v8-arch-gyo2-performance-overlay-restyle
 - 第 4.3 節約定表的「文件沒宣告的 binding 不寫」改掉：`world_ui` 只查文件引用的 binding，多寫的不影響，所以頂層的 binding 全部都寫。真正會讓清單失敗的是 `lines` 每一項的欄位（`world_ui` 要和宣告完全一樣），所以改成只放文件替 `lines` 宣告的欄位。
 - 拿掉 `fps_level`：它和 `frame_level` 都由平均幀間隔判，永遠一樣。預設文件的 FPS 改看 `frame_level`。
 - 文件只有一個來源：曲線讀 `world_ui` 排版用的那份（`UiRuntime::Document()`），作者的文件重新載入時跟著換。
-- PO-6 的寫法縮小（數字的格式與單位、長條的幾何由 Module 決定）；最終文字等合併前核准。
+- PO-6 的寫法縮小（數字的格式與單位、長條的幾何由 Module 決定）。2026-12-06 使用者核准照這個寫法定稿（HANDOFF `v8-arch-gyo2-perf-hud-restyle-q3-q5`）。
+
+**L1 第 1 次之後**：Windows 不連結 `psapi`（`tests/common/os/CMakeLists.txt` 的連結期待只允許列出的系統函式庫；`GetProcessMemoryInfo` 由 kernel32 提供）。
+
+**讀記憶體失敗**（2026-12-06 使用者決定，HANDOFF `v8-arch-gyo2-perf-hud-restyle-q3-q5`；這是第 4.4 節沒列的公開型別變更，停止條件由這個決定核准）：`PerformanceOverlayFailure` 加 `std::optional<OS::OSError> memory`。讀不到時放 OS 層的錯誤，畫面寫 `n/a`，其他照樣顯示、不中斷；下次讀到就清掉。`performance_overlay` 程式庫因此公開連結 `GYO::OS`（只用 `OSError` 型別）。測試：讀到時沒有失敗（`[rs-memory-ok]`）、之前的失敗在讀到後清掉（`[rs-memory-cleared]`）；突變 `rs-memory-failure-kept`、`rs-memory-failure-on-read`。OS 在測試的三個平台都讀得到，錯誤那一邊沒有測試：要測就得加替代 OS 的測試接口，不加。

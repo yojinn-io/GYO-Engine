@@ -15,6 +15,7 @@
 #include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Vec4.hpp"
+#include "engine/os/OSError.hpp"
 #include "engine/performance_overlay/FrameIntervals.hpp"
 
 namespace GYO::Engine::PerformanceOverlay {
@@ -83,12 +84,16 @@ struct PerformanceOverlayHistory final {
 // Why it shows less than it was asked to. Its font or its document asset was refused or did not load (the Handle's
 // failure, as AssetView::Failure gives it; world_performance_overlay holds the Handle, so no one else sees a refused
 // request): nothing is shown. Or the document has a "graph" element but not every colour the graph is drawn in
-// (kGraphColours): the rest is shown, the graph is not. Neither: it shows all, or is still loading. The author reads it.
+// (kGraphColours): the rest is shown, the graph is not. Or the OS could not tell the process's memory
+// (OS::Process::ResidentMemoryBytes): the memory reads "n/a", the rest is shown. None: it shows all, or is still
+// loading. The author reads it and chooses what to do; the overlay goes on.
 struct PerformanceOverlayFailure final {
     static constexpr bool kInSummary = false;
     std::optional<Asset::AssetLoadFailure> asset;
     // The colours the document lacks, by name.
     std::vector<std::string> missingColours;
+    // The OS's error of the last read of the memory; none once a read succeeds.
+    std::optional<OS::OSError> memory;
 };
 
 // On the overlay's root entity (its UiRoot): what tells it from the author's roots.

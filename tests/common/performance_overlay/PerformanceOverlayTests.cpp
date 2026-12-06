@@ -25,6 +25,7 @@
 #include "engine/input/InputModule.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/os/OSError.hpp"
 #include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/performance_overlay_render/PerformanceOverlayRenderModule.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -46,6 +47,7 @@
 namespace A = GYO::Engine::Asset;
 namespace C = GYO::Engine::Camera;
 namespace K = GYO::Kernel;
+namespace OS = GYO::Engine::OS;
 namespace O = GYO::Engine::Orchestration;
 namespace PO = GYO::Engine::PerformanceOverlay;
 namespace POR = GYO::Engine::PerformanceOverlayRender;
@@ -340,6 +342,7 @@ TEST_CASE("performance_overlay: its root is over every other, takes no input and
     const std::string memory = Text(Game(*p), "memory");
     CHECK_MESSAGE(memory.size() > 4, "[rs-memory] " << memory);
     CHECK_MESSAGE(memory.ends_with(" MiB"), "[rs-memory] " << memory);
+    CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayFailure>()->memory.has_value(), "[rs-memory-ok] read: no failure");
     const Ui::UiRootState* state = Game(*p).Get<Ui::UiRootState>(OverlayRoot(Game(*p)));
     REQUIRE(state != nullptr);
     CHECK_MESSAGE(!state->failure.has_value(), "the document lays out: " << (state->failure ? state->failure->message : std::string()));
@@ -425,6 +428,19 @@ TEST_CASE("performance_overlay: the numbers are written every refresh interval o
     Config(Game(*p)).refreshNanoseconds = 50 * kMs;
     Frames(*p);
     CHECK_MESSAGE(Numbers(Game(*p)) != refreshed, "[po-refresh-config] the config's interval");
+}
+
+// The OS reads the memory on every platform tested; a failure told before (a query that failed and works again) is no
+// longer so once it is read.
+TEST_CASE("performance_overlay: a memory failure told before is gone once the memory is read again") {
+    auto p = Make();
+    Frames(*p, 2);
+    Game(*p).ResourceMut<PO::PerformanceOverlayFailure>()->memory =
+        OS::OSError::Make(OS::OSErrorCode::IOFailed, "the process's memory could not be read");
+    // 25 ms frames: the next refresh (100 ms) reads it again.
+    Frames(*p, 5);
+    CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayFailure>()->memory.has_value(), "[rs-memory-cleared]");
+    CHECK(Text(Game(*p), "memory").ends_with(" MiB"));
 }
 
 TEST_CASE("performance_overlay: hidden, it has no root and no graph is drawn, but it goes on measuring") {

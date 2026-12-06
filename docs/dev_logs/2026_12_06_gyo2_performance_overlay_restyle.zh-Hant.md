@@ -38,6 +38,14 @@ Owner：「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的�
   - 處置：拿掉 `psapi` 的連結，不改期待。Windows 7 起 `psapi.h` 把 `GetProcessMemoryInfo` 換成 kernel32 的 `K32GetProcessMemoryInfo`（`PSAPI_VERSION` 2），不需要多連一個系統函式庫；測試的指定初始化補上 `.document = {}`。
 - L1 第 2 次（run 47544763919，`da2bdd56f`）：linux-x64、macos-arm64、windows-x64 全部通過，CI gate 通過。
 
+### 讀記憶體失敗帶出來（2026-12-06）
+
+- 使用者決定（主會話轉來，HANDOFF `v8-arch-gyo2-perf-hud-restyle-q3-q5`）：`PerformanceOverlayFailure` 帶出 OS 層的 `OSError`，畫面照樣 `n/a`。使用者在卡片問「要不要中斷」，我建議不中斷：錯誤只說發生了什麼；Bevy 的 `system_information_diagnostics_plugin.rs` 也不中斷（行程記憶體讀不到 `:163` 用 0，系統資訊 `:256-284` 寫 `"not available"`，平台不支援 `:313` 警告一次）。
+- 先寫測試：`[rs-memory-ok]`（讀到時沒有失敗）、`[rs-memory-cleared]`（之前的失敗在讀到後清掉）。改程式前編譯失敗（`PerformanceOverlayFailure` 沒有 `memory`）。新測試第一次寫成 2 幀（50 ms）沒到更新間隔（100 ms），改成 5 幀；判定沒改。
+- 改：`ReadMemory` 讀 OS 層並寫 failure，`ShowOverlay` 與 `WriteOverlayNumbers` 都經過它。`performance_overlay` 公開連結 `GYO::OS`。
+- 結果：`gyo_performance_overlay_tests` 14 個案例全過；Client（`*overlay*,*settings*`）9 個全過。
+- 突變（D184，只跑相關的）：新增 `rs-memory-failure-kept`、`rs-memory-failure-on-read`，加上 `find` 在改動範圍的 `rs-memory-unread`：3／3 killed。錯誤那一邊（OS 讀不到）在測試的三個平台都不會發生，不加替代 OS 的測試接口，所以沒有突變守它（寫在突變檔的說明）。
+
 ## 截圖
 
 主 checkout 的 `build/evidence/gyo2-performance-overlay-restyle/`：
