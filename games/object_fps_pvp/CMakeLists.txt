@@ -50,6 +50,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/DamageRules.cpp
     src/sim/DeathRules.cpp
     src/sim/DepartureRules.cpp
+    src/sim/EquipmentSlotsJson.cpp
     src/sim/ItemDefinition.cpp
     src/sim/Movement.cpp
     src/sim/MovementAbility.cpp
@@ -106,7 +107,7 @@ endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
-        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::PerformanceOverlay
+        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay
     PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender GYO::Timeline GYO::WorldTimeline
     SOURCES
     src/client/BoxModel.cpp
@@ -121,7 +122,9 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
+    src/client/CarriedPlacer.cpp
     src/client/Merchants.cpp
+    src/client/Stash.cpp
     src/client/Overhead.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp

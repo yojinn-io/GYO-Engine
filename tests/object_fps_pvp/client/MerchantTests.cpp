@@ -3,6 +3,7 @@
 // or not at all, by the pickup's rule.
 #include <doctest/doctest.h>
 
+#include "SaveFolder.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/client/Merchants.hpp"
@@ -334,35 +335,19 @@ TEST_CASE("client: merchants: what the save carries that the game does not know 
     CHECK_MESSAGE(given.carried == expected, "[mc-give-unknown]");
 }
 
+TEST_CASE("client: merchants: an item the save carries keeps what is inside it when an offer is given") {
+    const PC::MerchantContent merchants = ShippedMerchantContent();
+    PW::CarriedItem pack = Carried("pack_basic", "backpack");
+    pack.contents = {Carried("nail_ammo", "pack_1", 0, 30), Carried("patchwood_ak", "pack_2", 30)};
+    const std::vector<PW::CarriedItem> carried{pack};
+    const PC::GiveResult given = PC::GiveOffer(ShippedRules(), carried, NailerKit(merchants));
+    REQUIRE_MESSAGE(!given.refused, "[mc-give-keeps-contents]");
+    REQUIRE(given.carried.size() == 4U);
+    CHECK_MESSAGE(given.carried[0] == pack, "[mc-give-keeps-contents] the backpack and its contents as they were");
+}
+
 // The save a merchant writes (GiveOfferToSave): only its carried list changes, once, when the offer is given; an offer
 // that does not fit and a save that does not read leave the file as it was.
-namespace {
-
-struct SaveFolder final {
-    std::filesystem::path root;
-    SaveFolder() {
-        std::random_device random;
-        root = std::filesystem::temp_directory_path() / ("gyo_pvp_merchant_save_" + std::to_string(random()) + "_" + std::to_string(random()));
-        std::filesystem::create_directories(root);
-    }
-    ~SaveFolder() {
-        std::error_code ignored;
-        std::filesystem::remove_all(root, ignored);
-    }
-    SaveFolder(const SaveFolder&) = delete;
-    SaveFolder& operator=(const SaveFolder&) = delete;
-    [[nodiscard]] std::string Path() const { return PC::SavePath(root.string()); }
-    [[nodiscard]] std::string Bytes() const {
-        std::ifstream in(Path(), std::ios::binary);
-        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    }
-    void Put(const std::string& bytes) const {
-        std::ofstream out(Path(), std::ios::binary);
-        out << bytes;
-    }
-};
-
-} // namespace
 
 TEST_CASE("client: merchants: an offer given to the save changes its carried list only; what does not fit, or a save that does not read, is not written") {
     const PC::MerchantContent merchants = ShippedMerchantContent();

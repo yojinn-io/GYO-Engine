@@ -82,7 +82,7 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 # Submit stage), a Match and a second Client over memory links, the content through the asset Module, the input
 # and window Messages written by a test System.
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
-add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp
+add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/MerchantTests.cpp client/StashTests.cpp
     client/OverheadTests.cpp client/SaveTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).

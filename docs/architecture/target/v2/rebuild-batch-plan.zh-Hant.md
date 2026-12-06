@@ -298,6 +298,7 @@ Engine 機制
 | **3 個 render 突變在 macOS 本機是 wrong_failure**：`ga-pipeline-key-no-samples`（D2）、`rv-array-plane-bound`、`rv-array-as-plane-texture`（C 段）——Metal 的 API 驗證層先 abort，輸出沒有 expect 要的 Lavapipe 標籤；在 Linux（Lavapipe）上應照常。要嘛 expect 同時接受兩種平台的失敗訊息，要嘛標明只在 Lavapipe 跑。未在 gyo2 上單獨重跑確認 | 渲染 F 卡 2026-12-06（#419 D184，log 在主 checkout `build/evidence/render-f1-d184-f87c82cb6/`） | 下一個碰 render 突變清單的批（D3 或 C 段後續） |
 | **2 個 gateway kick 突變在 gyo2 上沒被正確殺掉**：`pvp-gw-kick-old-removes-player`（測試沒抓到）、`pvp-gw-kick-same-endpoint-respawns`（失敗在不對的地方，wrong_failure）；在純 `origin/gyo2`（`d389fd504`）上單獨跑結果一樣，不是 #432 造成的。另 `pvp-loading-ignores-waiting` 在高負載的完整重跑中沒被殺、單獨重跑兩次都被殺，判斷是結果不穩定（未查原因） | I4 卡 2026-12-06（#432 D184，log 在主 checkout `build/evidence/gyo2-inventory-i4-data/mutations/`） | 下一個碰 object_fps_pvp gateway／kick 或載入等待的批 |
 | **render 的 DI 編號撞號**：C 段預留的 RD-22、RD-23 和已合併 D 段的 RD-22（MSAA）、RD-23（bloom）同號；F1 的「壓縮與 mip 的貼圖」因 RD-24 被 D1（霧）用掉改為 RD-27（主會話 12-06 認可）。C 段落地時改用下一個空號 | 渲染 F 卡 2026-12-06（#419） | C 段下一批落地時 |
+| **拳頭沒有 Draw／Hide 片段時，log 出警告**：切到或收起拳頭時找不到 `Draw`／`Hide` 片段就出警告。改成沒有片段就直接切換、不出警告 | 使用者 2026-12-06（`v8-arch-gyo2-anim-wait-and-i4-move` 7-1） | 使用者的移動動畫包到了之後，和動畫 4 件同一張卡 |
 
 ## 渲染管線線（全部要做，待開卡）
 

@@ -43,12 +43,24 @@ K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::G
     return {};
 }
 
+// When the focus is a fixture of the kind, the prompt says text (what E does there).
+void PromptAt(K::Query<K::Read<ShownFixture>>& shown, K::ResMut<InteractionPrompt>& prompt, const FixtureKind kind, const std::string_view text) {
+    if (!prompt.Read().target) return;
+    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
+    if (found == nullptr || found->fixture.kind != kind) return;
+    if (prompt.Read().text != text) prompt->text = std::string(text);
+}
+
 // Frame World, Main/Update, before ShowHud: when the focus is a merchant, what E does (opens its talk: OpenTalk).
 K::SystemResult PromptMerchants(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
-    if (!prompt.Read().target) return {};
-    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
-    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};
-    if (prompt.Read().text != kMerchantPrompt) prompt->text = std::string(kMerchantPrompt);
+    PromptAt(shown, prompt, FixtureKind::Merchant, kMerchantPrompt);
+    return {};
+}
+
+// Frame World, Main/Update, before ShowHud: when the focus is a stash chest, what E does (opens the stash page:
+// OpenStash).
+K::SystemResult PromptStash(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
+    PromptAt(shown, prompt, FixtureKind::Stash, kStashPrompt);
     return {};
 }
 
@@ -125,6 +137,10 @@ void BuildFixtureView(O::WorldSetup& setup) {
     merchants.name = std::string(PromptMerchantsSystem::kName);
     merchants.mounts.push_back(mount);
     setup.Registrar().AddSystem<&PromptMerchants>(std::move(merchants));
+    K::SystemOptions stash;
+    stash.name = std::string(PromptStashSystem::kName);
+    stash.mounts.push_back(mount);
+    setup.Registrar().AddSystem<&PromptStash>(std::move(stash));
 }
 
 } // namespace object_fps_pvp::client

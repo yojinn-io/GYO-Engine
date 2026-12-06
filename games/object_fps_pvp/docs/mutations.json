@@ -5717,7 +5717,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (found == content.weapons.end()) return fail(\"its weapon '\" + *item->weaponPath + \"' is not in weapons/weapons.json\");\n            item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());",
+   "find": "            if (found == content.weapons.end()) return fail(path, \"its weapon '\" + *item->weaponPath + \"' is not in weapons/weapons.json\");\n            item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());",
    "replace": "            item->weapon = found == content.weapons.end() ? 0u : static_cast<std::uint32_t>(found - content.weapons.begin());",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: content whose item names*",
@@ -5730,8 +5730,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                return fail(\"the character has no equipment slot of the kind '\" + kind + \"'\");",
-   "replace": "                continue;",
+   "find": "            if (kinds.contains(kind)) continue;",
+   "replace": "            continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: content whose item names*",
    "expect": "pvp\\-content\\-item\\-slot\\-kind"
@@ -5835,7 +5835,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, made));",
+   "find": "    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, held));",
    "replace": "    plan.active = ActiveItem::Holding(1);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the entry's plan: an empty list*",
@@ -5848,7 +5848,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "        if (std::any_of(plan.items.begin(), plan.items.end(), [&](const PlannedItem& item) { return item.slot == index; })) {",
+   "find": "        if (taken[index - 1]) {",
    "replace": "        if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the entry's plan refuses*",
@@ -6733,8 +6733,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    if (version != kSaveVersion) {",
-   "replace": "    if (false) {",
+   "find": "    if (auto taken = kSaveVersion.Check(static_cast<std::uint32_t>(version)); !taken) {",
+   "replace": "    if (auto taken = kSaveVersion.Check(static_cast<std::uint32_t>(version)); false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: no file is the empty save*",
    "expect": "sv-bad-save"
@@ -6785,8 +6785,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    PlayerSave save = std::move(*read);\n    change(save);",
-   "replace": "    PlayerSave save;\n    save.record = read->record;\n    change(save);",
+   "find": "    PlayerSave save = std::move(*read);\n    if (!change(save)) return save;",
+   "replace": "    PlayerSave save;\n    save.record = read->record;\n    if (!change(save)) return save;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a save that does not read is not written over*",
    "expect": "sv-rewrite-keeps"
@@ -6811,8 +6811,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    StashRefusedEntries(save, entered, out);\n    save.carried = UnrefusedOf(entered, out);",
-   "replace": "    save.carried = UnrefusedOf(entered, out);",
+   "find": "    StashAll(save, split.refused);\n    save.carried = std::move(split.kept);",
+   "replace": "    save.carried = std::move(split.kept);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the single player's refused entries*",
    "expect": "sv-refused-stashed"
@@ -6902,7 +6902,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "std::move(reason), static_cast<std::uint32_t>(at)});",
+   "find": "std::move(reason), at});",
    "replace": "std::move(reason), 0});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Local World's player enters with its list*",
@@ -7214,7 +7214,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    StashRefusedEntries(save, entered, RefusedOf(entered, refused));\n    save.carried.clear();",
+   "find": "    StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);\n    save.carried.clear();",
    "replace": "    save.carried.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the receipt empties*",
@@ -7240,8 +7240,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    } else {\n        for (const world::CarriedItem& item : save.carried) StashOf(save, item);\n    }",
-   "replace": "    }\n    for (const world::CarriedItem& item : save.carried) StashOf(save, item);",
+   "find": "    } else {\n        StashAll(save, save.carried);\n    }",
+   "replace": "    }\n    StashAll(save, save.carried);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settlement whose receipt was not taken*",
    "expect": "sv-settle-without-receipt"
@@ -7348,7 +7348,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (const HeldItems* list = held.Get<HeldItems>(player)) {\n        for (const K::EntityId item : *list) despawn.Entity(item);\n    }\n    despawn.Entity(player);",
+   "find": "    DespawnHeld(player, held, despawn);\n    despawn.Entity(player);",
    "replace": "    despawn.Entity(player);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: a seat held for hold_seconds*",
@@ -7953,8 +7953,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "        if (refusal.index < entered.size()) out[refusal.index] = true;",
-   "replace": "        out.at(refusal.index) = true;",
+   "find": "        if (refusal.index < isRefused.size()) isRefused[refusal.index] = true;",
+   "replace": "        isRefused.at(refusal.index) = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a single player's refusal outside*",
    "expect": "refusal outside the entered list"
@@ -10153,8 +10153,8 @@
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, made));",
-   "replace": "    plan.active.slot = FirstWeaponSlot(rules, made);",
+   "find": "    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, held));",
+   "replace": "    plan.active.slot = FirstWeaponSlot(rules, held);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the holster puts*",
    "expect": "ws\\-entry\\-holding"
@@ -11196,14 +11196,261 @@
    "expect": "pvp-depart-each-prompt"
   },
   {
+   "id": "pvp-i4d-container-empty-ok",
+   "what": "an empty container is read (a container with no slot)",
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "            if (item.container.empty()) throw std::runtime_error(\"container names no slot\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing an item file may not say*",
+   "expect": "pvp\\-item\\-refused",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-container-with-stack",
+   "what": "a stack is read as a container too",
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "            if (item.stack) throw std::runtime_error(\"container with stack: a stack holds nothing\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing an item file may not say*",
+   "expect": "pvp\\-item\\-refused",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-ground-color-default",
+   "what": "an item without a colour is drawn black, not mid grey",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/ItemDefinition.hpp",
+   "find": "    GYO::Engine::Math::Vec3 color{0.5F, 0.5F, 0.5F};",
+   "replace": "    GYO::Engine::Math::Vec3 color{};",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing an item file may not say*",
+   "expect": "pvp\\-item\\-ground\\-color\\-default",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-container-kind-unchecked",
+   "what": "an item whose kind only a container has does not load (the containers' slots not asked)",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        for (const sim::EquipmentSlot& slot : item.container) kinds.insert(slot.kind);",
+   "replace": "        static_cast<void>(item);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: content whose item names*",
+   "expect": "pvp\\-content\\-item\\-container\\-kind",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-hash-no-container",
+   "what": "the rules digest does not follow an item's container",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    for (const EquipmentSlot& slot : v.container) HashValue(h, slot);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows each rule value*",
+   "expect": "pvp\\-rules\\-digest\\-item\\-container",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-plan-slot-from-character",
+   "what": "an item inside a container is placed by the character's slots",
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "        PlanLevel(rules, userId, entry.contents, self, definition->container, \"container\", plan, next);",
+   "replace": "        PlanLevel(rules, userId, entry.contents, self, rules.slots, \"container\", plan, next);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan walks the tree*",
+   "expect": "pvp\\-i4d\\-plan\\-tree",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-plan-keep-children",
+   "what": "what a refused container holds is made all the same (in the container's holder)",
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "            refuse(\"the item does not go in a slot of kind '\" + slot->kind + \"'\");\n            continue;",
+   "replace": "            refuse(\"the item does not go in a slot of kind '\" + slot->kind + \"'\");\n            PlanLevel(rules, userId, entry.contents, parent, definition->container, \"container\", plan, next);\n            continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan refuses inside a container*",
+   "expect": "pvp\\-i4d\\-plan\\-keep\\-children",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-plan-not-container-unchecked",
+   "what": "contents on an item that is not a container are made",
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "        if (!entry.contents.empty() && definition->container.empty()) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan refuses inside a container*",
+   "expect": "pvp\\-i4d\\-plan\\-refused",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-refused-index",
+   "what": "a refused container's number does not count what it held: the next item's number is off",
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "            next += static_cast<std::uint32_t>(CarriedCount(entry.contents));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan refuses inside a container*",
+   "expect": "pvp\\-i4d\\-refused\\-index",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-plan-active-nested",
+   "what": "a weapon inside a container is the active one",
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "        if (!item.parent) held.emplace_back(item.slot, item.item);",
+   "replace": "        held.emplace_back(item.slot, item.item);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan walks the tree*",
+   "expect": "pvp\\-i4d\\-plan\\-active\\-nested",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-carriedof-flat",
+   "what": "CarriedOf gives what the player holds, not what is inside its containers",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Carried.hpp",
+   "find": "                entry.contents = CarriedIn(rules, held, items, states, id, definition.container, depth + 1);",
+   "replace": "                static_cast<void>(id);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a tree's items are made*",
+   "expect": "pvp\\-i4d\\-carriedof\\-tree",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-depart-flat",
+   "what": "a departing player's containers go, what they hold stays without a holder",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            DespawnHeld(item, held, despawn);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a tree handed in*",
+   "expect": "pvp\\-i4d\\-conservation",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-wire-no-depth",
+   "what": "the wire reads a tree deeper than 8",
+   "file": "games/object_fps_pvp/src/world/CarriedWire.cpp",
+   "find": "    if (read > kMaxCarriedItems || (count > 0 && depth > kMaxCarriedDepth)) return false;",
+   "replace": "    if (read > kMaxCarriedItems) return false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the codecs carry a tree*",
+   "expect": "pvp\\-i4d\\-wire\\-no\\-depth",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-wire-no-count",
+   "what": "the wire reads more than 65535 items in all",
+   "file": "games/object_fps_pvp/src/world/CarriedWire.cpp",
+   "find": "    if (read > kMaxCarriedItems || (count > 0 && depth > kMaxCarriedDepth)) return false;",
+   "replace": "    if (count > 0 && depth > kMaxCarriedDepth) return false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the codecs carry a tree*",
+   "expect": "pvp\\-i4d\\-wire\\-count",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-save-v1-refused",
+   "what": "a version 1 save is not read",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Save.hpp",
+   "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 1};",
+   "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 2};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a version 1 save reads*",
+   "expect": "pvp\\-i4d\\-save\\-v1",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-save-no-depth",
+   "what": "a save deeper than 8 is read",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (list.Size() > 0 && depth >= world::kMaxCarriedDepth) throw std::runtime_error(\"the items go deeper than \" + std::to_string(world::kMaxCarriedDepth));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a version 1 save reads*",
+   "expect": "pvp\\-i4d\\-save\\-refused",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-refused-index-flat",
+   "what": "a refusal's number is read as a place at the top, not in pre-order",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        keep.contents = KeptOf(item.contents, isRefused, at, refused);",
+   "replace": "        keep.contents = item.contents;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a refused item goes*",
+   "expect": "pvp\\-i4d\\-refused\\-index\\-flat",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-plan-next-copied",
+   "what": "the numbering after a kept container does not count what it holds: a later refusal names the wrong item",
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "        PlanLevel(rules, userId, entry.contents, self, definition->container, \"container\", plan, next);",
+   "replace": "        std::uint32_t inner = next;\n        PlanLevel(rules, userId, entry.contents, self, definition->container, \"container\", plan, inner);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan refuses inside a container*",
+   "expect": "pvp\\-i4d\\-refused\\-index",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
+   "id": "pvp-i4d-wire-cut-flat",
+   "what": "the wire's cut counts an item without what is inside it: the items after a full container are written past the cut",
+   "file": "games/object_fps_pvp/src/world/CarriedWire.cpp",
+   "find": "    for (std::size_t start = 0; count < items.size() && start < budget; ++count) start += 1 + CarriedCount(items[count].contents);",
+   "replace": "    for (std::size_t start = 0; count < items.size() && start < budget; ++count) start += 1;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the codecs carry a tree*",
+   "expect": "pvp\\-i4d\\-wire\\-count",
+   "guards": [
+    "inventory-i4-data-declaration 7.3"
+   ]
+  },
+  {
    "id": "mc-give-partial",
    "what": "an offer that does not fit gives the items before the one that does not",
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "            return GiveResult{GiveRefusal{index, plan.refused}, {}, {}};",
-   "replace": "            return GiveResult{GiveRefusal{index, plan.refused}, result.carried, result.given};",
+   "find": "        if (placed.refused || placed.left != 0) return GiveResult{GiveRefusal{index, placed.refused}, {}, {}};",
+   "replace": "        if (placed.refused || placed.left != 0) return GiveResult{GiveRefusal{index, placed.refused}, placer.Carried(), result.given};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer that does not fit*",
    "expect": "mc-give-no-room"
@@ -11215,8 +11462,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    if (given.refused) return given;\n",
-   "replace": "    if (given.refused) {\n        save->stash.push_back(StashedItem{rules.items[offer.items.front().definition].id, 0, 0});\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
+   "find": "        if (given.refused) return false;\n",
+   "replace": "        if (given.refused) {\n            save.stash.push_back(StashedItem{rules.items[offer.items.front().definition].id, 0, 0});\n            return true;\n        }\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11228,8 +11475,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "        if (plan.refused || plan.left != 0) {",
-   "replace": "        if (plan.refused) {",
+   "find": "        if (placed.refused || placed.left != 0) return GiveResult{GiveRefusal{index, placed.refused}, {}, {}};",
+   "replace": "        if (placed.refused) return GiveResult{GiveRefusal{index, placed.refused}, {}, {}};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer that does not fit*",
    "expect": "mc-give-no-room"
@@ -11241,8 +11488,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    if (given.refused) return given;\n",
-   "replace": "    if (given.refused) {\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
+   "find": "        if (given.refused) return false;\n",
+   "replace": "        if (given.refused) return true;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11253,12 +11500,25 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    for (std::size_t at = 0; at < result.carried.size(); ++at) held.push_back(entryOf(at));\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
+   "find": "PW::PlanPickup(rules_, held_, PW::Item{item.definition}",
+   "replace": "PW::PlanPickup(rules_, std::span<const PW::HeldEntry>{}, PW::Item{item.definition}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a box fills the stacks*",
    "expect": "mc-give-merge"
+  },
+  {
+   "id": "mc-give-contents-dropped",
+   "what": "a merchant's give drops what the carried items hold inside them",
+   "guards": [
+    "I4 integration S9′ (keep contents), merchant declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
+   "find": "    : rules_(rules), carried_(carried.begin(), carried.end()) {\n",
+   "replace": "    : rules_(rules), carried_(carried.begin(), carried.end()) {\n    for (PW::CarriedItem& kept : carried_) kept.contents.clear();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an item the save carries keeps*",
+   "expect": "mc-give-keeps-contents"
   },
   {
    "id": "mc-give-unknown-no-slot",
@@ -11266,9 +11526,9 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "                             .slot = slotOf(item.slot),",
-   "replace": "                             .slot = definition ? slotOf(item.slot) : 0U,",
+   "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
+   "find": "                         .slot = slot,",
+   "replace": "                         .slot = definition ? slot : 0U,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: what the save carries that the game does not know*",
    "expect": "mc-give-unknown"
@@ -11279,9 +11539,9 @@
    "guards": [
     "merchant declaration 4.3 (B3), 10.2"
    ],
-   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    if (!save) return Base::Err(std::move(save).error());\n    GiveResult given",
-   "replace": "    if (!save) {\n        (void)WriteSave(path, PlayerSave{});\n        return Base::Err(std::move(save).error());\n    }\n    GiveResult given",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (!read) return Base::Err(std::move(read).error());\n    PlayerSave save",
+   "replace": "    if (!read) {\n        (void)WriteSave(path, PlayerSave{});\n        return Base::Err(std::move(read).error());\n    }\n    PlayerSave save",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11293,8 +11553,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    GiveResult result;\n    result.carried.assign(carried.begin(), carried.end());\n",
-   "replace": "    GiveResult result;\n    for (const PW::CarriedItem& had : carried) {\n        if (had.item == rules.items[offer.items.back().definition].id) return GiveResult{GiveRefusal{0, std::nullopt}, {}, {}};\n    }\n    result.carried.assign(carried.begin(), carried.end());\n",
+   "find": "    CarriedPlacer placer(rules, carried);\n    GiveResult result;\n",
+   "replace": "    for (const PW::CarriedItem& had : carried) {\n        if (had.item == rules.items[offer.items.back().definition].id) return GiveResult{GiveRefusal{0, std::nullopt}, {}, {}};\n    }\n    CarriedPlacer placer(rules, carried);\n    GiveResult result;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: asked again*",
    "expect": "mc-give-repeat"
@@ -11358,8 +11618,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/Merchants.cpp",
-   "find": "    save->carried = given.carried;\n",
-   "replace": "    save->carried = given.carried;\n    save->record = {};\n",
+   "find": "        save.carried = given.carried;\n",
+   "replace": "        save.carried = given.carried;\n        save.record = {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: an offer given to the save*",
    "expect": "mc-give-to-save"
@@ -11371,8 +11631,8 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (!controls->interactPressed || !prompt->target) return {};\n    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt->target);",
-   "replace": "    if (!controls->interactPressed) return {};\n    if (!prompt->target) {\n        page->Request(GamePage::Talk);\n        return {};\n    }\n    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt->target);",
+   "find": "    const ShownFixture* found = PressedAt(*controls, *prompt, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) return {};\n",
+   "replace": "    const ShownFixture* found = PressedAt(*controls, *prompt, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) {\n        if (controls->interactPressed) page->Request(GamePage::Talk);\n        return {};\n    }\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -11436,8 +11696,8 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    if (!prompt.Read().target) return {};\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};",
-   "replace": "    if (!prompt.Read().target) {\n        prompt->text = std::string(kMerchantPrompt);\n        return {};\n    }\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};",
+   "find": "    if (!prompt.Read().target) return;\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
+   "replace": "    if (!prompt.Read().target) {\n        prompt->text = std::string(text);\n        return;\n    }\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-focus-prompt"
@@ -11475,8 +11735,8 @@
     "merchant declaration 4.1, 10.2 (design review 7)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};\n    visit.Get() = MerchantVisit",
-   "replace": "    if (found == nullptr) return {};\n    visit.Get() = MerchantVisit",
+   "find": "    return found != nullptr && found->fixture.kind == kind ? found : nullptr;\n",
+   "replace": "    return found;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -11870,6 +12130,270 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP event sounds: a play is sent ahead*",
    "expect": "sound\\-start\\-of"
+  },
+  {
+   "id": "pvp-stash-put-loses-state",
+   "what": "a carried item put away loses its state (its rounds and count)",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});",
+   "replace": "    save.stash.push_back(StashedItem{item.item, 0, 0, item.contents});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: putting away*",
+   "expect": "st-put"
+  },
+  {
+   "id": "pvp-stash-put-keeps-carried",
+   "what": "a carried item put away stays carried too",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    move.save.carried.erase(move.save.carried.begin() + static_cast<std::ptrdiff_t>(index));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: putting away*",
+   "expect": "st-put"
+  },
+  {
+   "id": "pvp-stash-take-keeps-stashed",
+   "what": "a stashed item taken out whole stays in the stash too",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "        move.save.stash.erase(move.save.stash.begin() + static_cast<std::ptrdiff_t>(index));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: taking out*",
+   "expect": "st-take"
+  },
+  {
+   "id": "pvp-stash-take-drops-rest",
+   "what": "the rest of a stack partly taken out is dropped, not left in the stash",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "        move.save.stash[index].count = placed.left;\n",
+   "replace": "        move.save.stash.erase(move.save.stash.begin() + static_cast<std::ptrdiff_t>(index));\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a stack partly taken out*",
+   "expect": "st-take-partial"
+  },
+  {
+   "id": "pvp-stash-take-no-room-taken",
+   "what": "what does not fit is taken out of the stash anyway (and lost)",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    if (placed.refused) return Refused(save, RefusalOf(*placed.refused), stashed);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: what does not fit*",
+   "expect": "st-take-refused"
+  },
+  {
+   "id": "pvp-stash-take-bad-state-taken",
+   "what": "a stashed item whose state is not its item's (a stack over its size) is taken out",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) {\n        return Refused(save, StashRefusalCode::BadState, stashed, std::move(reason));\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: what does not fit*",
+   "expect": "st-take-refused"
+  },
+  {
+   "id": "pvp-stash-take-unknown-unsaid",
+   "what": "an item the game does not know is refused as no item there",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    if (!definition) return Refused(save, StashRefusalCode::UnknownItem, stashed);",
+   "replace": "    if (!definition) return Refused(save, StashRefusalCode::NoEntry, stashed);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: what does not fit*",
+   "expect": "st-take-refused"
+  },
+  {
+   "id": "pvp-stash-refused-written",
+   "what": "a move that moves nothing writes the save",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "        if (moved.refused) return false;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a move to the save*",
+   "expect": "st-save"
+  },
+  {
+   "id": "pvp-stash-prompt-missing",
+   "what": "the stash chest in focus, the prompt says nothing",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "    PromptAt(shown, prompt, FixtureKind::Stash, kStashPrompt);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player*",
+   "expect": "st-prompt"
+  },
+  {
+   "id": "pvp-stash-opens-anywhere",
+   "what": "E opens the stash page wherever the player looks",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (PressedAt(*controls, *prompt, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);",
+   "replace": "    if (controls->interactPressed) page->Request(GamePage::Stash);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player*",
+   "expect": "st-page-open"
+  },
+  {
+   "id": "pvp-stash-list-stale",
+   "what": "the page's lists are not the save a move left",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                ShowStashOf(moved->save, v);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player*",
+   "expect": "st-page-move"
+  },
+  {
+   "id": "pvp-stash-takes-carried-edits",
+   "what": "where the stage takes the carried items, the stash page moves them",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        } else if ((id == \"pvp.put_away\" || id == \"pvp.take_out\") && origin->takesCarried) {",
+   "replace": "        } else if ((id == \"pvp.put_away\" || id == \"pvp.take_out\") && false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: where the stage takes*",
+   "expect": "st-page-carried-stage"
+  },
+  {
+   "id": "pvp-stash-pick-ignored",
+   "what": "▲ / ▼ do not move the pick: the first row is always the one moved",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\") {",
+   "replace": "        if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\" || id == \"pvp.stashed_prev\" || id == \"pvp.stashed_next\") {\n        } else if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\") {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: ▲ and ▼*",
+   "expect": "st-page-pick"
+  },
+  {
+   "id": "pvp-stash-moved-whole",
+   "what": "a stack partly taken out is said to have gone whole",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    move.item = StashedItem{stashed.item, stashed.rounds, stashed.count - placed.left, stashed.contents};",
+   "replace": "    move.item = stashed;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a stack partly*",
+   "expect": "st-take-partial"
+  },
+  {
+   "id": "pvp-stash-no-slot-said-no-room",
+   "what": "no free slot of its kinds is said as no room",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    case PW::PickupRefusal::NoSlot: return StashRefusalCode::NoSlot;",
+   "replace": "    case PW::PickupRefusal::NoSlot: return StashRefusalCode::NoRoom;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: what does not fit*",
+   "expect": "st-take-refused"
+  },
+  {
+   "id": "pvp-stash-put-drops-contents",
+   "what": "a container put away loses what is inside it",
+   "guards": [
+    "safehouse-phase1-declaration 4.8",
+    "inventory-i4-data-declaration 4.5, 4.9"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, item.contents});",
+   "replace": "    save.stash.push_back(StashedItem{item.item, item.rounds, item.count, {}});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a container moves*",
+   "expect": "st-contents"
+  },
+  {
+   "id": "pvp-stash-take-drops-contents",
+   "what": "a container taken out loses what is inside it",
+   "guards": [
+    "safehouse-phase1-declaration 4.8",
+    "inventory-i4-data-declaration 4.5, 4.9"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    PlacedItem placed = placer.Place(PW::PickupContent{*definition, stashed.rounds, stashed.count}, stashed.contents);",
+   "replace": "    PlacedItem placed = placer.Place(PW::PickupContent{*definition, stashed.rounds, stashed.count});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a container moves*",
+   "expect": "st-contents"
+  },
+  {
+   "id": "pvp-stash-placer-drops-contents",
+   "what": "the slot a container takes gets it without what is inside it",
+   "guards": [
+    "safehouse-phase1-declaration 4.8",
+    "inventory-i4-data-declaration 4.5, 4.9"
+   ],
+   "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
+   "find": "                                           std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
+   "replace": "                                           {}});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a container moves*",
+   "expect": "st-contents"
+  },
+  {
+   "id": "pvp-stash-take-contents-unchecked",
+   "what": "an item that is no container is taken out holding items",
+   "guards": [
+    "safehouse-phase1-declaration 4.8",
+    "inventory-i4-data-declaration 4.5, 4.9"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    if (!stashed.contents.empty() && rules.items[*definition].container.empty()) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: what does not fit*",
+   "expect": "st-take-refused"
+  },
+  {
+   "id": "sv-rewrite-if-writes-anyway",
+   "what": "a change that says nothing changed is written all the same",
+   "guards": [
+    "safehouse-phase1-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (!change(save)) return save;\n",
+   "replace": "    change(save);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a move to the save*",
+   "expect": "st-save"
   }
  ]
 }

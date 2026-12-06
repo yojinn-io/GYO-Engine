@@ -158,6 +158,7 @@ struct SDLWindowBetweenFrames final {
 | 主菜單 ↔ 設定（`MenuPage::Main`／`Settings`） | 頁面 |
 | 遊戲的 loading → 遊戲 ↔ 暫停（`GamePage::Loading`／`Playing`／`Paused`） | 頁面 |
 | 遊戲 → 商人的交流 ↔ 交易 → 遊戲（`GamePage::Talk`／`Shop`；修訂 15） | 頁面 |
+| 遊戲 ↔ 倉庫頁（`GamePage::Stash`；修訂 16） | 頁面 |
 
 - UI 的按鈕（`world_ui` 的 `UiAction`）直接對到「寫一個 `SceneRequest`」或「送一個頁面的 `Request`」：在它所在的頁面的 System 裡（`InState` 擋住別頁），中間不經總開關。不是按鈕的轉換（loading 就緒且開始、指標被拿走或還給玩家）也是那一頁的 System 送一個 `Request`。
 - 一個頁面的請求在下一幀的套用點生效（state_machine 的 apply stage，`Main/PreUpdate` 之後，同 Bevy 的 `StateTransition`）；換場景在兩幀之間。
@@ -275,7 +276,9 @@ struct SDLWindowBetweenFrames final {
 - 修訂 15（商人 `v8-arch-gyo2-merchant`，[商人宣告](../../../docs/architecture/target/v2/merchant-declaration.zh-Hant.md)第 4.1 節；使用者核准修訂 3，HANDOFF `v8-arch-gyo2-1204-approve-411-427`）：
   - 3.3：房間畫面（`room`、`solo_room`）拿掉商人的「準備中」面板；商人在安全屋的 scene 裡（`merchants` 組），任務的面板不動。
   - 3.7：遊戲畫面的頁面加 `GamePage::Talk`（交流頁）與 `Shop`（交易頁）。看著商人按 E → `Talk`；「取引する」→ `Shop`；交易頁的「戻る」→ `Talk`；「さようなら」與 Esc → `Playing`（遊戲重新拿指標，同「続ける」）。兩頁都不停單人的 `Solo` World（只有暫停停它）、不經 Match；交易頁寫的是 Client 存檔的「身上」。
-- 修訂 16（過場 `v8-arch-gyo2-cutscene` product-deploy-shot，[過場宣告](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J4～J9、J19、J21～J23）：
+- 修訂 16（安全屋第一期 S4 `v8-product-stash-ui`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 4 節）：
+  - 3.7：遊戲畫面的頁面加 `GamePage::Stash`（倉庫頁）。看著倉庫箱按 E → `Stash`；「戻る」與 Esc → `Playing`（遊戲重新拿指標，同「続ける」）。不停單人的 `Solo` World、不經 Match；每次「預ける」「取り出す」讀、改、寫 Client 存檔的「身上」與「倉庫」一次（沒有搬動就不寫）；收「身上」的一段不搬。
+- 修訂 17（過場 `v8-arch-gyo2-cutscene` product-deploy-shot，[過場宣告](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J4～J9、J19、J21～J23）：
   - 修訂 14 的出發口：誰出發、何時出發照隊伍規則的出發規則（`departure`：`together` 全員按了才全員出發，`each` 誰按誰出發；出貨的 `survival` 是 `each`）。出發的玩家拿到出發紀錄（`DepartureRecord`：tick、出發口、過場長度）。
   - 出發口的 scene 資料可指名過場（`cutscene`）。出發之後先播過場：多人 Match 等過場長度滿了才寫那個玩家的 `EndRound`（保留座位中的人一樣等；等待中重連的從出發 tick 接著播）；單人等過場播完（或跳過）才 `EndSoloLeg`。沒有過場時和修訂 14 同一步。
   - 過場中操作不動玩家；Space 跳過，要回去的畫面的 UI 文件與它依賴的資源都載好之前不接受（播到結尾後不再提示）。

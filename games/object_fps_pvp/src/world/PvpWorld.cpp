@@ -50,7 +50,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -939,14 +941,24 @@ std::vector<RefusedEntry> ReceiptRefusals(const CarriedPlan& plan) {
     return refused;
 }
 
-// A player departs (disconnect-keep-seat declaration 4.4; the user's decision Q4 A): the items it holds are removed,
-// then the player, in the System that decides it (ItemIn stays Detach: what becomes of the items is this one place).
-// The paths that share it: the hold ran out (ExpireVacantSeats), the user left (LeaveOnRequest), the user gave the
-// player up (the hand-in's table), the user was away when its game was settled (SettleRounds).
-void Depart(const K::EntityId player, const HeldQuery& held, K::Despawn& despawn) {
-    if (const HeldItems* list = held.Get<HeldItems>(player)) {
-        for (const K::EntityId item : *list) despawn.Entity(item);
+// Removes the items holder holds, each container's own first (deepest first): no item is left without an ItemIn while
+// it is not on the ground (inventory-i4-data declaration 4.8).
+void DespawnHeld(const K::EntityId holder, const HeldQuery& held, K::Despawn& despawn) {
+    if (const HeldItems* list = held.Get<HeldItems>(holder)) {
+        for (const K::EntityId item : *list) {
+            DespawnHeld(item, held, despawn);
+            despawn.Entity(item);
+        }
     }
+}
+
+// A player departs (disconnect-keep-seat declaration 4.4; the user's decision Q4 A): the items it holds are removed,
+// with what is inside them, then the player, in the System that decides it (ItemIn stays Detach: what becomes of the
+// items is this one place). The paths that share it: the hold ran out (ExpireVacantSeats), the user left
+// (LeaveOnRequest), the user gave the player up (the hand-in's table), the user was away when its game was settled
+// (SettleRounds).
+void Depart(const K::EntityId player, const HeldQuery& held, K::Despawn& despawn) {
+    DespawnHeld(player, held, despawn);
     despawn.Entity(player);
 }
 
@@ -1756,7 +1768,7 @@ private:
 };
 
 // The item table (items/items.json) and every file it lists; each item's weapon resolved to its index in the weapon
-// table, its slots checked against the character's. False with error naming the file and what was wrong.
+// table, its slots checked against the character's and the containers'. False with error naming the file and what was wrong.
 bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const character::CharacterRig& character,
                GameContent& content, std::string& error) {
     const std::string items = root + "/items/";
@@ -1767,31 +1779,38 @@ bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& roo
         error = items + "items.json: " + error;
         return false;
     }
+    const auto fail = [&](const std::string& path, const std::string& why) {
+        error = items + path + ": " + why;
+        return false;
+    };
     for (const std::string& path : *itemPaths) {
-        const auto fail = [&](const std::string& why) {
-            error = items + path + ": " + why;
-            return false;
-        };
         auto text = ReadContentText(fs, items + path, error);
         if (!text) return false;
         auto item = sim::ParseItem(*text, error);
-        if (!item) return fail(error);
+        if (!item) return fail(path, error);
         for (const sim::ItemDefinition& other : content.items) {
-            if (other.id == item->id) return fail("another item has the id '" + item->id + "'");
+            if (other.id == item->id) return fail(path, "another item has the id '" + item->id + "'");
         }
         if (item->weaponPath) {
             const auto found = std::find_if(content.weapons.begin(), content.weapons.end(),
                                             [&](const sim::WeaponDefinition& weapon) { return weapon.path == *item->weaponPath; });
-            if (found == content.weapons.end()) return fail("its weapon '" + *item->weaponPath + "' is not in weapons/weapons.json");
+            if (found == content.weapons.end()) return fail(path, "its weapon '" + *item->weaponPath + "' is not in weapons/weapons.json");
             item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());
         }
-        for (const std::string& kind : item->slots) {
-            if (std::none_of(character.equipmentSlots.begin(), character.equipmentSlots.end(),
-                             [&](const sim::EquipmentSlot& slot) { return slot.kind == kind; })) {
-                return fail("the character has no equipment slot of the kind '" + kind + "'");
-            }
-        }
         content.items.push_back(std::move(*item));
+    }
+    // Each kind an item names has a slot to go in: the character's, or one inside any item (inventory-i4-data
+    // declaration 4.1). After the whole table: a container may come after the items that go in it.
+    std::set<std::string> kinds;
+    for (const sim::EquipmentSlot& slot : character.equipmentSlots) kinds.insert(slot.kind);
+    for (const sim::ItemDefinition& item : content.items) {
+        for (const sim::EquipmentSlot& slot : item.container) kinds.insert(slot.kind);
+    }
+    for (std::size_t index = 0; index < content.items.size(); ++index) {
+        for (const std::string& kind : content.items[index].slots) {
+            if (kinds.contains(kind)) continue;
+            return fail((*itemPaths)[index], "the character has no equipment slot of the kind '" + kind + "', nor does any item's container");
+        }
     }
     return true;
 }
