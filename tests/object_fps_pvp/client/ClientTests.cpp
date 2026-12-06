@@ -5582,7 +5582,6 @@ TEST_CASE("client: overhead: an own shot at a broken target shows no hit marker;
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
     StandBefore(setup, {2.5F, 0.0F, 16.0F}, 3.0F);
-    Capture(setup);
     setup.Frames(30);
     // A click fires; the marker is watched while the Match's judgement reaches the Client.
     const auto fire = [&] {
