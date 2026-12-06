@@ -2,6 +2,7 @@
 
 **動工前核准（2026-12-05）**：使用者在主會話說「#443 核准，U6～U8 都 A，改回 Opus」（主會話轉）。核准的是整份（含修訂 2）；U6 A、U7 A、U8 A；估時 18～28 h 一併認；第 5.2 節主會話確認。卡片會話改回 Opus 5.5／high。
 作者：Opus 5.5／high 子 Agent（偵察），2026-12-05。宣告段沒有跑任何建置或測試，只讀了程式與 git。
+**修訂 3**（2026-12-06，**待核准**）：照使用者 12-06 的三個決定改寫（HANDOFF `v8-arch-gyo2-cutscene-r1-b`、`v8-arch-gyo2-cutscene-loading-principle`、`v8-arch-gyo2-game-flow-doc`，`HANDOFF.md:842-844`）。新增第 8 節「過場與 loading 原則」：推翻與失效的清單（J4、`cutsceneTicks`、scene digest 的過場長度、U2 B' 的出發 tick 等）、Engine 機制的有無、R1 B 紀錄留什麼、A（#443 做的）與 B（另開批）、新的待決 V1～V4、停止條件與改判定的檢證。讀的是本機 `a78d31263`（含 #443 第 1～3 步與審查修正 `68c32bb2e`）。第 1～7 節是修訂 2 的內容，與第 8 節衝突處以第 8 節為準；第 0、2、4.1、5、6.4 節加了指向第 8 節的說明。本修訂只寫宣告，沒有改程式與測試、沒有跑建置或測試。
 **修訂 2**（2026-12-05）：使用者把 U5 定成 B（這一批就讓「生存」各顧各的；主會話轉來的原話在第 4.2 節 U5）。這份修訂就是第 0 節 (c) 與總宣告第 9.1 節第 6 條要求的「另寫的宣告」：S1 的出發計數改成依隊伍規則分流（第 4.1 節 J21～J24），由此新出三題待決（U6～U8）與一段新的改判定（第 5.2 節，未確認）。另照合併後的 `gyo2`（本機 `240d0d4eb`，含 #411 商人、#444、#437）重對了行號；UI 文件 id 沒變（第 1.4 節）；#437 已合併（`60007b475`），不再卡動工（第 1.7 節）。
 **修訂 1**（2026-12-05）：使用者定 U1 A、U2 B'、U3 A、U4 A（side chat「btw: 有什麼需要我決定的嗎?一個個來」轉來；HANDOFF `v8-arch-gyo2-cutscene-product-u1-u4`，`6f4fac1db`）。主會話判第 0 節 (c)（不算停止條件）與 (e)（上段）。修訂 0：初稿（`eeeecaf3d`）。
 讀的是本機 `240d0d4eb`（`gyo2` 合併進本分支，含 #437 的 `60007b475`）。`Fixtures.cpp`、`PvpWorld.cpp`、`PvpWorld.hpp`、`Components.hpp`、`Rules.*`、`SafehouseTests.cpp` 從 `17629318f` 起沒變；`ClientWorld.cpp`、`ClientWorld.hpp`、`FixtureView.cpp`、`Screens.cpp`、`GroundItems.cpp`、`ClientTests.cpp` 有變，行號已對到 `240d0d4eb`。
@@ -11,6 +12,12 @@
 
 ## 0. 結論先講
 
+0. **修訂 3（2026-12-06）之後，卡住後續動工的是**：
+   - 使用者核准修訂 3（第 8 節整節）；
+   - 新的待決 **V1～V3**（第 8.7 節：「好了」的 wire 形狀、U2 B' 的出發 tick、有紀錄的人掉線）。V4（過場與 World 替換的位置）交 E2，不卡 #443；
+   - 主會話確認兩段改判定的檢證：第 8.8 節（新）與第 5.1 節第 4 點的改寫（第 8.6 節末）。
+   Engine 不用改（第 8.3 節）。戰場的換段不存在，#443 的同步點之後暫接 S1-J6 現有的去處（多人結算回大廳、單人回單人房），由 E2 換成「進戰場」（第 8.5、8.9 節）。
+   下面第 1～4 點是修訂 2 的結論；其中「等過場長度」「出發 tick」相關的部分由第 8 節取代。
 1. **已核准動工**（2026-12-05）。各項的處理：
    - (a) PR #437 **已合併**（`60007b475`）；宣告第 9.1 節第 6 條等的寫者已經沒有了。`SendSound` 已帶 `clipOffset`（第 1.7 節）。
    - (b) 整份的動工前核准：**已核准**（使用者，2026-12-05）。已定：U1 A、U2 B'、U3 A、U4 A、U5 B、U6 A、U7 A、U8 A。第 5.1 節、第 5.2 節主會話都已確認。
@@ -128,6 +135,8 @@ Client NoteCarriedReplies → WriteOutcome → LeaveGame → 大廳             
 
 ## 2. 前提表
 
+修訂 3：「多人的後續時間由 Match 決定」「Match 照 timeline 的長度延後後續」「大家同時看＝tick＋`Seek`」三列失效，`EndLeg` 那一列換成「等好了」；新的前提與失效的對照見第 8.2 節。
+
 | 前提 | 誰定的 | 掛在它上面的決定 |
 |---|---|---|
 | 過場只插在「開門」與後續之間，不定義後續 | 宣告第 3.1 節、第 6.9 節 | J5、J6、J23 |
@@ -193,6 +202,8 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 ## 4. 動工前要定的
 
 ### 4.1 卡片照源碼與命名規範自己判的（隨動工前核准一併核准）
+
+修訂 3：J4 推翻；J3（長度）、J5（`Seek`）、J6（條件）、J18（欄位）、J19、J22、J23、J24 (a) 改寫，見第 8.2 節。另外，J3 寫的 `shot`、J8 寫的 `kShotCamera` 等名字是修訂 2 的字面，第 1～3 步實作時已改成 `cutscene`、`kCutsceneCamera` 等（第 8.6 節列的是現在的名字）。
 
 | # | 題目 | 判斷 | 依據 |
 |---|---|---|---|
@@ -290,6 +301,8 @@ Client Frame  （新）開始過場       第一次看到出發 tick：播；See
 
 標籤 `[pvp-depart-…]`；突變 id `pvp-depart-…`。`cpu` 測試。下表的 `together` 案用 U6 A 的測試內容。
 
+修訂 3：下表中與「等過場長度」「出發 tick」「Match 讀 timeline」有關的列，由第 8.6 節的增刪表取代；第 5.1 節第 4 點的改寫與新的第 8.8 節也在那裡。
+
 | 判定 | 本份的寫法 | 測試位置 | 突變（候選） |
 |---|---|---|---|
 | 全員開門後先播、播完才接後續 | `together`、scene 帶 `shot`：成立後滿長度之前玩家都還在；滿長度那一步照 S1 結算。沒有 `shot` 時和 S1 同一步 | `SafehouseTests.cpp` | `pvp-depart-endleg-no-wait`；`pvp-depart-wait-from-now` |
@@ -363,6 +376,8 @@ Engine（全部）；`LegEnd` 的型別；`SettleRounds`、`WriteOutcome`、`Lea
 
 ### 6.4 停止條件：碰到了沒有
 
+修訂 3：哪些條件還成立、哪些失效，以第 8.9 節的表為準。
+
 | 條件 | 狀態 | 位置 |
 |---|---|---|
 | 要改 Engine 介面 | **沒有碰到** | 第 1.6 節 |
@@ -399,3 +414,337 @@ Engine（全部）；`LegEnd` 的型別；`SettleRounds`、`WriteOutcome`、`Lea
 11. 重連時 Client 那一側看到自己出發 tick 的時機。
 12. 別家：第 4.3 節的目錄與關鍵字之外沒查；Source 的 `trigger_changelevel`、Unity Timeline、Unreal Sequencer 本機沒有。
 13. #445、#433、#432 只看了改到的檔名（第 6.3 節），沒讀它們改的位置和本批有沒有重疊。
+
+---
+
+## 8. 過場與 loading 原則（修訂 3，2026-12-06）
+
+依據是 HANDOFF 的三列（`docs/architecture/target/v2/HANDOFF.md:842-844`），以原文為準：
+- `v8-arch-gyo2-cutscene-r1-b`
+- `v8-arch-gyo2-cutscene-loading-principle`
+- `v8-arch-gyo2-game-flow-doc`
+
+GameFlow 文件由主會話起草中（未提交），本節只引用 HANDOFF 的原文，不引用草稿。讀的是本機 `a78d31263`。
+
+### 8.1 要遵守的（照 HANDOFF 原文的要點）
+
+- **原則**（`-cutscene-loading-principle`）：
+  1. 過場是體驗，可插可拔，不影響流程；loading 是流程，必須走。
+  2. 所有過場都能跳。門檻照 U1 A，載好了才能跳；跳了就顯示預設進度條。
+  3. 跳過的行為是作者寫的程式，不是設定選項。
+  4. 有沒有過場由資料決定，不寫死。
+  5. 玩家「好了」＝ loading 完成 ∧（過場播完 ∨ 已跳過）。權威端只在同步點等 Client 回報「好了」，不知道過場長度。
+- **推翻**（同一列）：
+  - J4；
+  - `DepartureRecord` 與 scene digest 裡的過場長度；
+  - 改成 Client 回報「好了」（多一則 wire）。
+- **R1 B**（`-cutscene-r1-b`）：
+  - `DepartureRecord` 是唯一的事實；
+  - `each` 只寫紀錄、不進 `Departures`，拿掉 `CountDepartures` 的清理段；
+  - `together` 的行為不變；
+  - 紀錄留不留、留什麼，由本修訂判（第 8.4 節）。
+- **流程**（`-game-flow-doc`）：
+  - 循環＝安全屋 → 進場 → 戰場 → 撤離 → 安全屋；
+  - 四條節點（進場・合作、進場・生存、撤離・生存、撤離・合作）是例子，不做成 workflow；
+  - 範圍：#443 做哪些、另開批做哪些，由主會話與過場卡排。本節的 A／B 是過場卡的提案。
+
+### 8.2 推翻與失效的清單
+
+| 項目 | 原來 | 修訂 3 | 依據 |
+|---|---|---|---|
+| J4 | Match 逐人等滿 `TicksFor(過場長度)` 才送 `EndRound` | **推翻**：`EndLeg` 等的是「好了」（第 8.5 節） | 使用者 |
+| `DepartureRecord::cutsceneTicks` | 紀錄帶過場長度 | **拿掉** | 使用者 |
+| scene digest 的過場長度 | `DeployGate` 帶 `cutsceneSeconds`，進 digest，標記 `deploy/3` | **拿掉**；過場 id 也移出 digest，見本表下一列 | 使用者（長度）；卡片判（id） |
+| 過場 id 在 digest 裡 | `HashValue(DeployGate)` 收 `cutscene`（`Fixtures.cpp:44-48`） | 移到新的 component `DeployCutscene{timeline}`，由 deploy 種類的 `put` 放（兩端都放，不複製）；`DeployGate` 回到 `{shape}`，digest 標記回到 `gyo2` 的 `deploy/1`（`origin/gyo2` 的 `Fixtures.cpp:149`），digest 和合併前相同 | 同一處的既有規則「digest 收 box、不收 color」（`Fixtures.cpp:100-102`）：呈現不進 digest。過場是體驗（原則 1），權威端不用它 |
+| J3（Match 讀 timeline 的長度） | `ContentTimelines`（`PvpWorld.cpp:1707-`）、`KnownTimelines`、`TimelineSeconds`、`TimelineLength`（`SceneKinds.hpp:45-61`）、`GameContent::timelines`（`PvpWorld.hpp:125-126`）；名字不是 timeline 的 id 在讀內容時報錯 | **失效、整組拿掉**：Match 不再讀 timeline。過場 id 錯了，在 Client 是載入失敗，照 J16 不播 | 原則 1、5；沒有讀者 |
+| U2 B' 的「出發 tick 複製＋Client `Seek`」 | 晚到、重連的 Client 從出發 tick 起算的位置播（J5） | **失效（待決 V2）**：建議拿掉 tick、從頭播 | 原則 5：權威端不替過場計時；「過場長度每人相同」 |
+| U2 B' 的「合作：全員按了才一起進」 | `together` 在成立那一步給每個人寫紀錄 | **保留** | R1 B「`together` 的行為不變」 |
+| J5 | 開始時 `Seek` | 隨 V2：從頭播，「開始之後鎖住」保留 | — |
+| J6 | `EndSoloLeg` 跑在 `CutsceneOver()` 上（`ClientWorld.cpp:3322-3324`） | 改跑在「好了」上：沒有過場時也要等下一處載好 | 原則 1、5 |
+| J18 | `DepartureRecord{tick, gate, cutsceneTicks}` | `DepartureRecord{gate}`（第 8.4 節） | R1 B＋V2 |
+| J19、J24 (a) | 有紀錄而掉線：重連從紀錄播，長度滿了沒回來就 `DepartVacant` | 沒有長度，「滿了」不存在。**待決 V3** | 原則 5 |
+| J22 | `each` 也記進 `Departures`，每步清掉已不在的 user（`Fixtures.cpp:198-204`；HANDOFF 寫 `:197-203`，同一段） | `each` 只寫紀錄；`ready` 的計數：`together` 看 `Departures`，`each` 看紀錄；清理段拿掉 | R1 B |
+| J23 | A「滿長度後」被結算 | A「好了之後」被結算 | 原則 5 |
+| U8 A | 別人看到他在門前站一個過場長度後消失 | 做法不變；消失的時刻變成「他好了之後」，跳過時可以更早，載入慢時會更晚 | 隨原則 5 |
+| 前提表（第 2 節）三列 | 宣告第 6.9 節「多人的後續時間由 Match 決定」；「Match 照 timeline 的長度延後後續」；Q3 A「tick＋`Seek`」 | 失效 | 原則 5 |
+| 已核准的過場宣告 | 「產品批只在門的後續之前加『等過場的長度』」（`cutscene-declaration.zh-Hant.md:332`、第 8 節） | 由原則取代：後續之前等的是 Client 的「好了」 | 使用者 |
+| 第 0 節 (c) | 「`EndLeg` 加等待不算停止條件」 | 換成「`EndLeg` 等好了」。屬於使用者的決定，不另列 | 使用者 |
+
+### 8.3 Engine 機制：有的、缺的
+
+| 要的 | 有沒有 | 位置 | 歸屬 | 別家 |
+|---|---|---|---|---|
+| (a1) 過場和下一處的載入同時跑（同一個 World） | **有** | asset 非同步載入，timeline 照幀播。#443 現狀：`SetOffNow` 要下一處（`DepartureView.cpp:94`），`RunCutscene` 看它（`:171`） | — | Bevy：同一個 World 的 `States`，轉場是作者的 System |
+| (a2) 換 World 時，先載好的素材不重讀 | **有，有測試** | Product 一份 asset store（`engine/modules/asset/include/engine/asset/AssetStore.hpp:26-35`：一個 id 一筆、再要求時共用）；`BuildNewFirst` 先建新 World 再丟舊的。測試：`tests/common/world_asset/ScenarioTests.cpp:174-193`（`[aw-before-swap-loaded]`、`[aw-build-new-first-no-read]`）。Client 換畫面就是 `BuildNewFirst`（`games/object_fps_pvp/src/client/Screens.cpp:347-375`） | Engine | Godot `load_threaded_request` 先載（`godot/core/io/resource_loader.cpp:700`） |
+| (a3) 新 World 生成（loading）中照常跑幀，可以播 timeline | **有** | `engine/orchestration/include/engine/orchestration/WorldGeneration.hpp:3-8`（生成中 frame list 照跑；`WhileGenerating`、`AfterGenerating`） | Engine | — |
+| (a4) 進度的資料 | **有** | `AssetView::Ready` 回已載、失敗、是否都完成、依賴是否完成（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:165-167`） | Engine | Bevy `RecursiveDependencyLoadState`（`bevy/crates/bevy_asset/src/server/mod.rs:2184`）、`is_loaded_with_dependencies`（`:1163`）；Godot `load_threaded_get_status` 回進度（`resource_loader.cpp:887`） |
+| (a5) 預設進度條的畫面 | Engine 沒有，**也不該有** | 產品的 loading 頁：`GamePage::Loading`（`games/object_fps_pvp/src/client/Pages.hpp:23`）、`GameReadiness`（`ClientWorld.cpp:233-246`）、`TrackReadiness`（`:1876-`）、`LoadingText`（`:1988-2001`）、`ShowLoading`（`:2061-2074`） | 產品 | Bevy 的 loading screen 是範例程式，自己定 `LoadingState`（`bevy/examples/showcase/loading_screen.rs:1-12`、`:35`）；Godot 只給進度，畫面是作者的 |
+| (a6) 「下一個場景」的群組遞迴含它的過場素材 | **Engine 缺**：loader-deps，未開卡 | 批次表〈機制層總覽〉（`rebuild-batch-plan.zh-Hant.md:53`、`:62`）；合併前由產品自己列，是已核准的過渡，不算繞過 | Engine（asset loader） | Bevy `LoadContext::load`＋`is_loaded_with_dependencies` |
+| (a7) 一段過場跨過 World 替換繼續播 | #443 用不到（#443 沒有跨 World 的換段） | 現有做法兩種：舊 World 播＋預載（a2）；新 World 生成中播（a3）。「疊在另一個 World 上畫的常駐呈現 World」Engine 沒有：會畫的 World 只有 `render_world` 那一個（`engine/modules/boot_logo/include/engine/boot_logo/` 標頭開頭的說明） | 交 E2（V4） | Bevy 只有一個 World，用 `States` 與 scene 的生成、移除，沒有這個問題；Godot 的 `change_scene_to_file` 一次只有一個目前場景（`scene/main/scene_tree.cpp:1719`，#414 第 344 行引用） |
+| (b1) Client → 權威端回報 | **有兩種** | `NetEntry::Input<T>`：每 tick 一則，帶最近 5 格（`engine/modules/net/include/engine/net/Replication.hpp:1183-1190`、`:688-689`），產品已用 hold 位元回報「載完了」（`kHoldReady`：`games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp:170-183`，寫入 `ClientWorld.cpp:749`）。`NetEntry::ClientMessage<M>`：可靠有序、不綁 tick（`Replication.hpp:1156-1180`；產品先例 `HandInCarried`、`LeaveMatch`，`games/object_fps_pvp/src/world/CarriedWire.cpp:130-135`）。單人沒有 net：Local World 的輸入走 `WriteLocalInput`（`ClientWorld.cpp:777`） | Engine | lightyear 的 input 冗餘（`crates/inputs/inputs/src/config.rs:16-19`，`Replication.hpp:688` 引用）；bevy_replicon `add_client_message`（`bevy_replicon/src/lib.rs:288-302`） |
+| (b2) 權威端「等全員好了」 | 產品規則，**不缺** | 先例 `StartMatch`：等每個預期的玩家 `kHoldReady`（`PvpWorld.cpp:1420-1446`） | 產品 | Unity `NetworkStreamInGame` 的註解：關掉自動時由遊戲邏輯自己加（例如用 RPC 讓雙方同意都準備好了）（`com.unity.netcode/Runtime/Connection/NetworkStreamConnectionComponent.cs:82-91`）；lightyear lobby 由應用的 `handle_start_game` 處理（`lightyear/examples/lobby/src/server.rs:227-`）；lightyear p2p `Lobby` 只給「誰在」（`crates/connection/p2p/src/lobby.rs:261-264`）；bevy_replicon 只給連線狀態 `ClientState`（`lib.rs:54`） |
+| (c) 跳過 | **有** | `TimelinePlayer::Skip()`（`engine/modules/world_timeline/include/engine/world_timeline/TimelinePlayer.hpp:117`）；門檻 `Ready({next}).complete`（`DepartureView.cpp:171`）；Engine 不擋 `Skip()`（7a B） | Engine＋產品 | 第 4.2 節 U1 |
+
+**結論**：
+- #443 的 A 不缺 Engine 機制，不改 Engine。
+- Engine 缺的只有 loader-deps：已列在機制總覽，有核准的過渡。
+- E2 若選常駐呈現 World（V4 C），才是新的 Engine 缺口。
+- 沒查：Unity Netcode 範例裡 `GoInGame` RPC 的實作檔（本機只在測試工具 `Tests/Runtime/Utils/NetCodeScenarioUtils.cs:79` 看到呼叫）。
+
+### 8.4 R1 B：紀錄留什麼
+
+**判：`DepartureRecord{gate}`，名字不變，codec 版本 1 不變。**
+
+| 欄位 | 修訂 3 之後的讀者 | 判 |
+|---|---|---|
+| 有沒有紀錄 | Match 的 `EndLeg`（誰出發了）；`each` 的計數（R1 B）；Client 的 `SeeDeparture` | 留（component 本身） |
+| `gate` | Client：找那個門的過場 id（`SnapshotOf`，`ClientWorld.cpp:2888`），把門實體綁進 timeline（`kCutsceneGateBinding`，`DepartureView.cpp`）。`together` 時是最後被按的門，Client 推不出來 | **留** |
+| `tick` | 只剩 `BeginCutscene` 的 `Seek`（`DepartureView.cpp:141-146`） | **拿掉**（照 V2 A；V2 選 B 時留） |
+| `cutsceneTicks` | 無 | **拿掉**（使用者） |
+
+- **名字**：`*Record` 這一組（`PickupRecord`、`ShotRecord`、`HitRecord`）共同的是「只由權威端寫、`NoRollback`、複製的事實」，紀錄沒有 tick 仍屬於這一組，所以不改名。J18 寫的「帶 `tick`」那半句不再成立。
+- **codec 版本**：`origin/gyo2` 還沒有 `DepartureRecord`（`git grep` 零命中），沒有已發出的舊格式，codec 版本照 1。
+- **`CountDepartures`**：
+  - `each` 按下時只插紀錄，不記進 `Departures`；
+  - `ready` 的計數，`together` 看 `Departures`，`each` 看紀錄；
+  - 清理段（`Fixtures.cpp:198-204`）拿掉。結算之後玩家實體不在了，紀錄跟著不在；同一 user 再入座是新的實體、沒有紀錄。修訂 2 第 7 節第 4 點在 `each` 下因此不成立，`together` 下照舊（段只成立一次）；
+  - `WT::FixedTime` 參數與換算長度的 lambda 拿掉（`Fixtures.cpp:189-195`）；
+  - 要算誰（`:216-219`）、`DeployState`、成立條件與 `LegEnd`（`:226-230`）不動。
+
+### 8.5 A：#443 做的（進場段的機制；同步點之後暫接 S1-J6）
+
+戰場的換段不存在（第 8.9 節的表）。#443 做到：
+- 原則的機制：「好了」的計算與回報、權威端的同步點、跳過與預設進度條、載好才能跳；
+- 安全屋 → 進場這一段的過場與「好了」。
+
+同步點之後的去處暫接 S1-J6 現有的路：多人 `EndRound` → 結算 → 大廳，單人 → 單人房。由 E2 換成「進戰場」。
+
+```text
+（Match 或 Local World）CountDepartures
+   each     ：按的人插 DepartureRecord{gate}（不記進 Departures）
+   together ：照舊記 Departures；成立那一步給每個玩家（含保留座位中的）插 DepartureRecord{最後被按的門}
+（複製 DepartureRecord → Client）
+Client Frame  SeeDeparture → 鎖輸入；過場（Waiting/Playing，從頭播）∥ 載入下一處（next 的群組，U1 A 照舊）
+              跳過：Playing 中、next 的群組 complete 之後才接受（照舊）
+              好了 ＝ next 的群組 complete ∧ 過場 Ended 或 Without
+              過場結束（播完、跳過、沒有過場）到離開之前：GamePage::Loading（預設進度條；
+                進度＝next 的群組的份額；字：載入中「データを読み込んでいます…」，好了之後「ほかのプレイヤーを待っています…」，都是 LoadingText 既有的字）
+              多人：好了 → exchange → Sim 的 StepInputOf 寫 hold 位元（V1 A）
+              單人：EndSoloLeg 跑在「好了」上 → 單人房（S1-J6）
+Match  EndLeg（Main/Update）
+   each     ：有紀錄 ∧（好了 ∨ 保留座位中）→ 他的 EndRound
+   together ：LegEnd.ended 起，有紀錄而連著的人全都好了 → 每個玩家的 EndRound（保留座位中的一起，SettleRounds 讓他 DepartVacant）
+   LegEnd.ended 而沒有紀錄（段結束後才入座的）→ 立刻（照舊）
+       SettleRounds → CarriedOut → WriteOutcome → 大廳（S1-J6，暫接）
+```
+
+- **保留座位的處理**（V3 A 的做法）：同步點只等連著的人，和 S1「保留座位不擋別人」（`Fixtures.cpp:216-219`）同一條規則。
+  - `each`：有紀錄的人掉線就不再等他，立刻 `EndRound` → `DepartVacant`；
+  - `together`：其他連著的人都好了時一起走。
+- **名字**（卡片判）：
+  - hold 位元 `HoldKey::ReadyToGo`／`kHoldReadyToGo`，`Components.hpp:170-183` 那一組；
+  - Frame → Sim 的欄位 `StepInput::readyToGo`，與 `ready`、`locked` 同一組（`games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp:79-84`）。
+  - 和 `kHoldReady` 一樣，「不是玩家的輸入」：`stale` 與 `locked` 不清它（`ClientWorld.cpp:723-749` 的做法）。
+
+| 代號 | 項目 | 改的檔 | 判定與測試 | 突變（新／改） | 停止條件 |
+|---|---|---|---|---|---|
+| A1 | 世界端的事實與同步點 | `games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp`（`DepartureRecord`、`HoldKey`）、`world/Fixtures.hpp`、`src/world/Fixtures.cpp`（`DeployGate`、`DeployCutscene`、`ReadDeploy`、`CountDepartures`、登記）、`src/world/PvpWorld.cpp`（`EndLeg`、`HashValue`、`DepartureCodec`、拿掉 `ContentTimelines`）、`world/PvpWorld.hpp`、`world/SceneKinds.hpp`、`src/world/SceneKinds.cpp` | world：`each` 好了之前不結算、好了那一步結算（`[pvp-depart-ready-wait]`）；`together` 一人好了不走、全員好了同一步全員結算（`[pvp-depart-together-ready]`）；有紀錄的保留座位不擋、同步點過時離開（`[pvp-depart-vacant-not-held]`）；`each` 以紀錄計數、結算後再入座重新出發（`[pvp-depart-each-again]` 改寫）；過場 id 不進 digest（`[pvp-depart-cutscene-not-digest]`）；門的過場 id 兩端都在（`[pvp-depart-cutscene-placed]`） | `pvp-depart-endleg-no-ready`（不看好了）；`pvp-depart-together-first-ready`（第一個好了就全員走）；`pvp-depart-vacant-holds`（保留座位也等）；`pvp-depart-each-in-departures`（`each` 也記 `Departures`，取代 `pvp-depart-each-again-ready`）；`pvp-depart-cutscene-in-digest` | Engine 要改；`CountDepartures` 要動 R1 B 以外的行；`SettleRounds`、`WriteOutcome`、`match_main.cpp` 要改；同步點要加時限 |
+| A2 | 「好了」的 wire（V1 A） | `present/Controls.hpp`（`StepInput::readyToGo`）、`src/client/ClientWorld.cpp`（`StepInputOf`、`ExchangeOut` 的 `:3494-` 那一處） | 好了只在 next 的群組 complete ∧ 過場結束後才送（`[pvp-depart-ready-sent]`）；鎖住、`stale` 時照送 | `pvp-depart-ready-not-sent`；`pvp-depart-ready-cleared-when-locked` | V1 選 B 時改成 `ClientMessage`，檔換成 `CarriedWire.*`，停止條件同 |
+| A3 | Client：好了、預設進度條、單人 | `src/client/DepartureView.cpp`、`DepartureView.hpp`、`include/object_fps_pvp/client/Cutscene.hpp`、`src/client/ClientWorld.cpp`（`ShowLoading`、`LoadingText`、`EndSoloLeg` 的條件、`SnapshotOf`）、`include/object_fps_pvp/client/ClientWorld.hpp`（`ClientView::Departure` 拿掉 `tick`） | 好了＝群組 complete ∧ 過場結束（`[pvp-depart-ready-when]`，兩個條件各缺一個都不好）；過場結束後到離開前是 Loading 頁、不回 Playing（`[pvp-depart-progress-shown]`）；沒有過場時也等群組（`[pvp-depart-without-waits-load]`）；晚到的 Client 從頭播（`[pvp-depart-late-from-start]`）；單人：好了才回單人房（既有 `[pvp-depart-solo-end]` 改條件） | `pvp-depart-ready-ignores-load`；`pvp-depart-ready-ignores-cutscene`；`pvp-depart-loading-page-skipped`；`pvp-depart-solo-never-ends`、`pvp-depart-solo-no-wait` 的 `find` 改到新條件 | 既有 match 開始的 loading（遊戲流程 3.5）的判定要變 → 停 |
+| A4 | 測試、突變、文件 | `tests/object_fps_pvp/world/SafehouseTests.cpp`、`tests/object_fps_pvp/client/ClientTests.cpp`、`games/object_fps_pvp/docs/mutations.json`、`scene-format.zh-Hant.md`（`cutscene` 不進 digest、id 錯了是 Client 不播）、`game-flow-declaration.zh-Hant.md:273`、`:280`（等過場長度改成等好了）、dev_log | 第 8.6 節的增刪；第 8.8 節的改判定 | 照 D184 跑相關的 | 估時超過 1.5 倍 → 停 |
+
+- **段別**：上段。根據（`agents/navigator.md`〈上段と下段〉）：
+  - 動 wire：hold 位元或新訊息，`DepartureRecord` 的 codec；
+  - 動資料形式：scene 的 `deploy`、digest；
+  - 推翻已核准的 J4。
+- **模型／檔位**：實作者、審查者、驗證者都是 Opus／high（navigator：上段不用小模型；gearbox：實作與 review 是 high）。純淨 Code Review 由主會話照 navigator 排，Fable／high。
+- **估時（未量）**：A1 3～5 h、A2 1～1.5 h、A3 3～5 h、A4 3～4 h，合計約 **10～16 h**。另計，不含已做完的第 1～3 步。
+
+### 8.6 第 1～3 步的程式、測試、突變：留、改、拿掉
+
+**程式**
+
+| 東西 | 位置 | 判 |
+|---|---|---|
+| `EndLeg` 等長度 | `PvpWorld.cpp:1352-1364` | **改**：等好了（第 8.5 節） |
+| `DepartureRecord::cutsceneTicks`、`tick` | `Components.hpp:124-135`；`PvpWorld.cpp:108-112`、`:276-283` | **拿掉**（tick 隨 V2） |
+| `DeployGate::cutsceneSeconds`；`cutscene` 欄位 | `Fixtures.hpp:64-68`；`Fixtures.cpp:44-48` | `cutsceneSeconds` **拿掉**；`cutscene` **移到** `DeployCutscene`；digest 標記 `deploy/3` → `deploy/1` |
+| `ReadDeploy` 讀長度 | `Fixtures.cpp:156-176` | **改**：只讀 id、照舊放進 `scene.timelines` |
+| `ContentTimelines`、`KnownTimelines`、`TimelineSeconds`、`TimelineLength`、`SceneTables::timelineSeconds`、`GameContent::timelines` | `PvpWorld.cpp:1707-`、`:1930`；`SceneKinds.hpp:45-61`；`SceneKinds.cpp:17-`；`PvpWorld.hpp:125-126` | **拿掉** |
+| `CountDepartures` 的清理段、長度換算 | `Fixtures.cpp:189-204` | **拿掉**（R1 B） |
+| 出發規則 `departure`（each／together）、提示 | `DepartureRules.*`、`Rules.*`、`FixtureView.cpp` | **留** |
+| `Cutscene` 狀態機（None、Waiting、Playing、Ended、Without） | `include/object_fps_pvp/client/Cutscene.hpp` | **留**；好了由 Ended／Without＋群組算，不加狀態 |
+| `RequestCutscenes`、`SeeDeparture`、`SetOffNow`、`StartCutscene`、`SoundCutscene`、`PutCutsceneCamera` | `DepartureView.cpp:65-130`、`:181-` | **留** |
+| `BeginCutscene` 的 `Seek` 與「已過長度就 `Skip()`」 | `DepartureView.cpp:141-146` | **拿掉**（V2 A）：從頭播 |
+| 跳過的門檻（U1 A）、Space、單人暫停（J11） | `DepartureView.cpp:165-176` | **留** |
+| `ExchangeOut` 的 `step.locked`、`StepInputOf` 的鎖 | `ClientWorld.cpp:3500`、`:723-735` | **留**；旁邊加 `readyToGo` |
+| `EndSoloLeg` | `ClientWorld.cpp:2417-2425`，登記 `:3322-3324` | **改**條件：`CutsceneOver()` → 好了 |
+| HUD 換層、過場中畫自己、相機 | `ClientWorld.cpp:966`、`:1041`、`:1964` | **留** |
+| 過場素材隨場景載入（J2） | `TrackReadiness`（`ClientWorld.cpp:1876-`） | **留** |
+| `ClientView::Departure::tick` | `ClientWorld.hpp:345-352`；`SnapshotOf` `ClientWorld.cpp:2888` | **拿掉**（隨 V2） |
+
+**world 測試**（`SafehouseTests.cpp`）
+
+| 東西 | 判 |
+|---|---|
+| `[pvp-depart-shot-digest]`（`:774`、`:783`） | **改**：同一扇門有沒有過場，digest 相同（新標籤 `[pvp-depart-cutscene-not-digest]`） |
+| `[pvp-depart-cutscene-named-type]`（`:830`） | **拿掉** |
+| `[pvp-depart-shot-length]`（`:846`、`:872`） | **拿掉** |
+| `[pvp-depart-shot-wait]`（`:875-878`） | **換成** `[pvp-depart-ready-wait]` |
+| `[pvp-depart-vacant-wait]`（`:906-916`） | **換成** `[pvp-depart-vacant-not-held]` |
+| `each` 的 `[pvp-depart-each-own-tick]`（`:635-638`） | **改**：拿掉 tick 的比較；留「第二人也出發、兩人都出發後段成立」 |
+| `[pvp-depart-each-record]`（`:627-628`） | **改**：比 `gate`，不比 tick |
+| `[pvp-depart-each-again]`（`:752-756`） | **改**：不再看 `Departures`，改看「沒有紀錄、不算已出發」 |
+| 其他 `each`／`together`／規則的案 | **留**；輸入加「好了」（第 8.8 節） |
+
+**client 測試**（`ClientTests.cpp`）
+
+| 東西 | 判 |
+|---|---|
+| 對時案 `[pvp-depart-shot-seek]`（`:7141-7148`） | **換成** `[pvp-depart-late-from-start]` |
+| 單人的 `[pvp-depart-solo-wait]`、`[pvp-depart-solo-end]`（`:7019-7054`） | **改**條件：等的是好了（過場結束且下一處載好）；不跳過時的幀數上下限照舊 |
+| 跳過、相機、鎖、畫自己、商人頁、門的位置等案 | **留** |
+
+**突變**（`games/object_fps_pvp/docs/mutations.json`）
+
+| 判 | 突變 |
+|---|---|
+| **拿掉** | `pvp-depart-wait-from-now`、`pvp-depart-duration-fixed`、`pvp-depart-not-in-digest`、`pvp-depart-cutscene-any-asset`、`pvp-depart-each-shared-tick`、`pvp-depart-vacant-ended-at-once`、`pvp-depart-each-again-ready`（`find` 在清理段）、`pvp-depart-no-seek` |
+| **改 `find`／`expect`** | `pvp-depart-endleg-no-wait` → 成為 `pvp-depart-endleg-no-ready`；`pvp-depart-endleg-record-ignored`（`find` 在 `EndLeg` 的長度條件）；`pvp-depart-solo-never-ends`、`pvp-depart-solo-no-wait`（新條件） |
+| **新增** | 第 8.5 節表內各列 |
+| **留** | 其餘 `pvp-depart-*`、`pvp-safe-deploy-*` |
+
+**第 5.1 節（U4 A）的影響**：
+- 第 2 點：多人案的等待上限，改成「過場播完或跳過＋下一處載完＋餘裕」。
+- 第 4 點：「離開不能晚於應有的時間」原本由 `TicksFor(duration)` 與 `pvp-depart-wait-from-now` 守，兩者都拿掉。改由 `[pvp-depart-ready-wait]`（好了那一步結算）與 `pvp-depart-endleg-no-ready` 守。
+- 這兩點改寫要主會話再確認。
+
+**第 5.2 節（U5 B）的影響**：判定照舊；`together` 的內容複本照舊。S1 的世界案的輸入要多「好了」，見第 8.8 節。
+
+### 8.7 新的待決
+
+#### V1 「好了」走哪一種 wire（卡 #443）
+
+- **A**：`PlayerInput` 多一個 hold 位元 `ReadyToGo`，同 `kHoldReady` 的做法。
+  - 每 tick 都帶，重連後自動再送；
+  - Match 與 Local World 用同一條路；
+  - hold 位元的那一個位元組不變，codec 不變；
+  - 是「既有訊息的一個新意思」，不是新的一則。
+- **B**：新的 `ClientMessage<ReadyToGo>`，同 `HandInCarried`、`LeaveMatch`。
+  - 可靠有序的新一則；
+  - 只在連著時送，重連後要產品自己再送；
+  - 單人沒有 net，要另一條路。
+- **C**：重用 `kHoldReady`。不採：同一個位元會有「遊戲載完了」與「下一處載完、過場結束」兩個意思。
+- **推薦 A**。根據：
+  - 「好了」是持續的狀態，不是一次的事件；
+  - 同步點要的是「現在誰好了」，hold 位元每 tick 都說一次，重連與保留座位不必另寫；
+  - 產品已有同一種做法（`StartMatch` 讀 `kHoldReady`）。
+  - 使用者原話是「多一則 wire」；A 的形狀是在既有訊息上加一個位元，**和字面不同，所以列出來請使用者定**。
+
+#### V2 U2 B' 的出發 tick（推翻使用者的 U2 B' 的一半）
+
+- **A**：拿掉 tick，晚到、重連的 Client 從頭播，可以在載好後跳過。
+- **B**：留 tick，照舊從出發 tick 起算的位置播。
+- **推薦 A**。根據：
+  - B' 的 tick 是為了「Match 替過場計時，Client 對上 Match」。原則 5 拿掉了這件事，對時就沒有對象；
+  - 「過場長度每人相同」：晚到的人從中段播，看到的就短了；
+  - 要不要省略，由玩家用跳過自己決定（原則 2）。
+- 玩家看得到的差別：重連或晚到的人會從頭看。
+
+#### V3 有紀錄的人掉線（取代 J19、J24 (a)）
+
+- **A**：同步點只等連著的人。
+  - `each`：掉線就立刻 `EndRound` → `DepartVacant`；
+  - `together`：其他人都好了時一起走。
+- **B**：等他回來，不設上限。
+- **C**：等到一個秒數上限。
+- **推薦 A**。根據：
+  - 和 S1「保留座位不擋別人」同一條規則；
+  - 和 GameFlow 進場・合作的「按 E 之後掉線＝踢」一致；
+  - 出貨的座位規則把座位留到這一局結束（`SeatRules.hpp:9-15`），Match 看 `seats->Taken()` 決定何時結束（`match_main.cpp:400-407`），B 會讓只剩保留座位的 Match 不結束；
+  - C 要新的規則值，而時限是合作分支（B3）要定的。
+- 玩家看得到的差別：`each` 時，出發後掉線的人不能再回來接著過場。
+- 合作的「按 E 之後掉線＝立即踢」「沒好就等他回來」等完整分支在 B3。
+
+#### V4 過場和 World 替換的位置（交 E2，不卡 #443）
+
+- **A**：在舊 World 播，同時預載下一段的素材（a2）。
+  - 過場可以綁舊 World 的實體（門）；
+  - 新 World 的生成（地圖、暖機）在過場之後，那段只有進度條；
+  - 下一段開始時還要一次 `StartMatch` 的同步。
+- **B**：在新 World 生成中播（a3）。
+  - 過場蓋住整個 loading；
+  - 下一段的 `StartMatch`（`kHoldReady`＝載完 ∧ 過場結束）就是「★全員好了」，只有一個同步點；
+  - 過場不能綁舊 World 的實體，要自帶內容。
+- **C**：常駐的呈現 World 疊在上面畫。Engine 沒有，是新機制（Module 或 `render_world`）。
+- **推薦 B，由 E2 定**。根據：
+  - 原則 5 的 loading 包含新 World 的生成，只有 B 讓過場和它重疊；
+  - B 用既有機制，同步點和遊戲流程 3.5 的 `Waiting` 合一（#414 第 544 行：3.5 的開始條件照舊用在每一段的 `Waiting`）。
+- 對 #443 的影響：V1 的位元在 #443 服務「去處在 Match 之外」的路（現在的結算）；E2 若選 B，進場那條改由 `kHoldReady` 承擔，由 E2 判 `ReadyToGo` 留在哪些路上。
+
+### 8.8 改判定的檢證：S1 的世界案的輸入加「好了」（新，未確認）
+
+對象：
+- `SafehouseTests.cpp` 中經 `GateSession` 的 S1 案（`[pvp-safe-deploy-*]`、`[pvp-safe-deploy-vacant]`、`-left`）；
+- 修訂 2 的 `each`、`together` 各案。
+
+改成同步點之後，「全員按了 → 結算」多了「好了」的條件。這幾案的判定不改；輸入改成每個玩家一開始就帶 `ReadyToGo`，所以斷言的那一步與修訂 2 相同。
+
+1. **守的性質**：`together` 一人按了不成立、全員按了才結算；`each` 誰按誰走；保留座位不擋別人；離開對戰的人不算。
+2. **放鬆的面**：這幾案的玩家一開始就好了，「好了之前不結算」不由它們守。
+3. **收緊的面**：無。
+4. **放鬆的性質由誰繼續守**：
+   - 新的 `[pvp-depart-ready-wait]`、`[pvp-depart-together-ready]`、`[pvp-depart-vacant-not-held]`；
+   - 突變 `pvp-depart-endleg-no-ready`、`pvp-depart-together-first-ready`、`pvp-depart-vacant-holds`。
+5. **依據與證據位置**：
+   - HANDOFF `v8-arch-gyo2-cutscene-loading-principle`；
+   - 證據在主 checkout 的 `build/evidence/v8-arch-gyo2-cutscene-product-deploy-shot/`：輸入改動的 diff、新舊案的測試名、相關突變結果。
+
+### 8.9 停止條件（修訂 3 之後）與戰場的換段
+
+| 條件 | 狀態 |
+|---|---|
+| 要改 Engine 介面 | **沒有碰到**（第 8.3 節） |
+| U2 B' 的「出發 tick 複製」 | **失效**（待決 V2）。「合作全員按了才一起進」照舊 |
+| J4（等過場長度） | **失效**（使用者） |
+| 計數的行（修訂 2 第 6.4 節「不動」的行） | R1 B 動 `each` 的 `ready` 計數與清理段，屬於使用者的決定。其餘（要算誰、`needed`、成立條件、`LegEnd`）照舊不動，**要動 → 停** |
+| Match 的換段流程 | **不動**；同步點之後照 S1-J6。要動 `match_main.cpp`、`ReplaceWorld`、`SettleRounds`、`WriteOutcome` → 停 |
+| 動 wire | **動**：`DepartureRecord` 的 codec 變小（`origin/gyo2` 沒有舊格式）；V1 的位元或新訊息 |
+| 既有測試的判定要變 | 第 5.1 節第 2、4 點改寫；第 8.8 節（新）；都待主會話確認 |
+| 同步點要加時限 | V3 A 不加。**實作時發現有等不完的情形 → 停** |
+| 估時 | A 約 10～16 h（未量），超過 1.5 倍（24 h）→ 停 |
+| `ClientWorld.cpp` 的其他寫者 | 實作前重查 open PR（第 6.3 節的清單是 12-05 的） |
+
+**戰場的換段（從安全屋這一段換到戰場）：不存在。**
+
+- **Match 端**：沒有。
+  - `match_main.cpp` 的主迴圈只跑一個 World；
+  - 安全屋遠征是一段、`after_last: leave`（`safehouse-phase1-declaration.zh-Hant.md:233` S1-J6、`:89` S3）。
+  - #414 修訂 5 已定 D2＝A1：同一個 Match 程序在兩幀之間 `ReplaceWorld`（`research/safehouse-prep-phase-research.zh-Hant.md:145`）。換 World 的 Engine 機制已有：net 的世代、連線保留，`:97-98`、`:336-338`。
+  - 缺的是產品這一層：`ExpeditionProgress`、「這一段結束」的 Resource、主迴圈換段（`:419`）。
+- **Client 端**：Client 跟著換 World 用同一條連線，已有（`:98`、`:153`）；跟隨 `ServerWorldReplaced`、loading 與 `Waiting` 是 E2 的（`:510`）。
+- **由誰補**：S0（`v8-product-safehouse-spike`，換兩次 World 的驗證，`:509`）→ E2（`-expedition-legs`，`:510`）。都在第二期，和正式地圖、#412 一起排（`:445`、`rebuild-batch-plan.zh-Hant.md:120-123`）。
+- **批次表的落差**：批次表〈機制層總覽〉寫「Match 換 World 的驗證……未排：#414 D2 未定」（`rebuild-batch-plan.zh-Hant.md:55`、`:73`），和 #414 修訂 5「D2 定案」不一致。本卡不改批次表，交主會話。
+
+### 8.10 B：另開批做的
+
+| 代號 | 項目 | 依賴 | 歸哪一批（提案） | 段別 | 模型／檔位 | 粗估（未量） |
+|---|---|---|---|---|---|---|
+| B1 | 撤離口接過場：撤離口的資料可指名過場（沒有也可以，原則 4）；同一套「好了」；撤離・生存「自己好了就回」 | 撤離點（S2）、正式地圖 | S2 | 上段（流程） | Opus／high | 4～6 h |
+| B2 | 上繳／下發存檔的時機：進場「按 E → 上繳」；撤離・生存「按 E → 立刻寫結算」；撤離・合作「全員撤離 → 結算、下發」 | #404 的存檔、S2、E2、S5 | S2（多人）＋S5（單人） | 上段（存檔時點、協議） | Opus／high | 6～10 h |
+| B3 | 合作的等待分支：按 E 之後掉線＝立即踢；★全員按 E 時隊友掉線（全員好了就踢、沒好就等他回來）、隊友還在準備時顯示「等待隊友」並不能操作；撤離・合作的隊友死亡不用等、只剩自己可撤離、掉線判死亡、隊友在探索就等 | 合作模式出貨（U6 A 現在只在測試）、S2 | 合作模式那一批（未開） | 上段（流程、網路） | Opus／high | 6～10 h |
+| B4 | 進場的去處改成戰場：同步點之後從 S1-J6 改成換段；V4；Client 跟隨 `ServerWorldReplaced`；`ReadyToGo` 和下一段 `StartMatch` 的關係 | S0、E1、S1、正式地圖 | E2 | 上段（Match 流程、網路） | Opus／high | E2 原估 4～6 h 之外再加 2～4 h |
+| B5 | A 中依賴換段的部分：「生存」各自進戰場時，Match 同時有兩段的玩家（修訂 2 第 7 節第 5 點） | E2 | E2 | 上段 | Opus／high | 含在 B4 |
+
+- B 的各項在各自的批寫宣告與判定；本節只記範圍與依賴。
+- B4、B5 與 #414 的 A1（全隊同一個 Match 換 World）有張力：生存各自進場時，同一個 Match 要同時有兩段的玩家。E2 設計時要先定。
+
+### 8.11 修訂 3 沒查到、沒驗的
+
+1. 沒跑任何建置、測試、突變；第 8 節全是讀程式與文件。
+2. hold 位元在 `stale`、`locked` 下照送：照 `kHoldReady` 的寫法推論（`ClientWorld.cpp:723-749`），沒驗。
+3. `EndLeg` 在 Main/Update 讀 `PlayerInput`：讀到的是最後一個套用的 step 的輸入，推論和 `StartMatch`（FixedUpdate）一樣可用，沒驗；必要時移到 FixedUpdate，屬於實作細節。
+4. Loading 頁在 `Ended` 之後蓋住過場相機的畫面：`GameReadiness::covered` 是不透明的覆蓋（`ClientWorld.cpp:236`），推論可用，沒在畫面上看。
+5. Unity Netcode 的 `GoInGame` RPC 本體沒找到（只看到測試工具的呼叫）；Unreal、Source 的換關本機沒有。
+6. 晚到 Client 從頭播時，過場的音效（J12）是否從頭起播：照 `SoundCutscene` 的寫法推論會，沒驗。
+7. 批次表與 #414 的 D2 狀態不一致（第 8.9 節）：只比了文字，沒查 HANDOFF 的決定列。
