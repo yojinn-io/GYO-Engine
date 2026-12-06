@@ -317,3 +317,17 @@ TEST_CASE("OS process local time refuses a time point the C runtime cannot conve
     CHECK(local.error().detail.rfind("errno=", 0) == 0);
 }
 #endif
+
+TEST_CASE("OS process resident memory is some bytes and grows with memory the process touches") {
+    const auto before = Process::ResidentMemoryBytes();
+    REQUIRE_MESSAGE(before, (before ? std::string{} : GYO::Engine::Base::Describe(before.error())));
+    CHECK(*before > 0u);
+    // 64 MiB written page by page are resident while they are held (no platform pages them out that soon).
+    constexpr std::size_t kTouched = std::size_t{64} * 1024u * 1024u;
+    std::vector<unsigned char> touched(kTouched);
+    for (std::size_t i = 0; i < touched.size(); i += 4096) touched[i] = static_cast<unsigned char>(i);
+    const auto after = Process::ResidentMemoryBytes();
+    REQUIRE(after);
+    CHECK_MESSAGE(*after >= *before + kTouched / 2, "before " << *before << ", after " << *after);
+    CHECK(touched[4096] == static_cast<unsigned char>(4096));
+}

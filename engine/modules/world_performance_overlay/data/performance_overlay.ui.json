@@ -1,0 +1,61 @@
+{
+  "schema": "gyo.ui",
+  "version": 1,
+  "design_canvas": {"size": [1280, 720], "scale_mode": "fit"},
+  "fonts": {"overlay": "gyo.performance_overlay.font"},
+  "default_font": "overlay",
+  "colors": {"none": "#00000000", "row": "#000000C0", "label": "#FFFFFFFF", "value_good": "#FFFFFFFF", "value_warn": "#FF9F0AFF", "value_bad": "#FF453AFF", "graph_band": "#FFFFFF14", "graph_good": "#4C8DFFFF", "graph_warn": "#FF9F0AFF", "graph_bad": "#FF453AFF", "graph_target": "#FFFFFF80"},
+  "actions": [],
+  "bindings": [
+    {"id": "fps", "type": "string", "preview": "60.0"},
+    {"id": "frame", "type": "string", "preview": "16.7 ms"},
+    {"id": "frame_level", "type": "enum", "values": ["good", "warn", "bad"], "preview": "good"},
+    {"id": "max", "type": "string", "preview": "33.4 ms"},
+    {"id": "max_level", "type": "enum", "values": ["good", "warn", "bad"], "preview": "warn"},
+    {"id": "memory", "type": "string", "preview": "134.5 MiB"},
+    {"id": "lines", "type": "list<object>", "item_fields": {"label": "string", "value": "string"}, "preview": [{"label": "GPU name (driver)", "value": ""}, {"label": "Window", "value": "1920x1080 Vsync"}]}
+  ],
+  "canvases": [
+    {
+      "id": "overlay",
+      "backdrop_color": "none",
+      "focus_order": [],
+      "children": [
+        {
+          "type": "container",
+          "id": "box",
+          "rect": {"anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [-8, 8], "size_delta": [240, 226]},
+          "children": [
+            {"type": "panel", "id": "fps_row", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [240, 15]}, "color": {"color": "row"}},
+            {"type": "text", "id": "fps_label", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [228, 15]}, "text": {"literal": "FPS"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
+            {"type": "text", "id": "fps_value", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [228, 15]}, "text": {"binding": "fps"}, "point_size": 12, "text_color": {"select": {"binding": "frame_level", "cases": {"good": "value_good", "warn": "value_warn", "bad": "value_bad"}}}, "horizontal_align": "right", "vertical_align": "center"},
+            {"type": "panel", "id": "frame_row", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 15], "size_delta": [240, 15]}, "color": {"color": "row"}},
+            {"type": "text", "id": "frame_label", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 15], "size_delta": [228, 15]}, "text": {"literal": "Frame"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
+            {"type": "text", "id": "frame_value", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 15], "size_delta": [228, 15]}, "text": {"binding": "frame"}, "point_size": 12, "text_color": {"select": {"binding": "frame_level", "cases": {"good": "value_good", "warn": "value_warn", "bad": "value_bad"}}}, "horizontal_align": "right", "vertical_align": "center"},
+            {"type": "panel", "id": "max_row", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 30], "size_delta": [240, 15]}, "color": {"color": "row"}},
+            {"type": "text", "id": "max_label", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 30], "size_delta": [228, 15]}, "text": {"literal": "Max"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
+            {"type": "text", "id": "max_value", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 30], "size_delta": [228, 15]}, "text": {"binding": "max"}, "point_size": 12, "text_color": {"select": {"binding": "max_level", "cases": {"good": "value_good", "warn": "value_warn", "bad": "value_bad"}}}, "horizontal_align": "right", "vertical_align": "center"},
+            {"type": "panel", "id": "memory_row", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 45], "size_delta": [240, 15]}, "color": {"color": "row"}},
+            {"type": "text", "id": "memory_label", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 45], "size_delta": [228, 15]}, "text": {"literal": "Memory"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
+            {"type": "text", "id": "memory_value", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 45], "size_delta": [228, 15]}, "text": {"binding": "memory"}, "point_size": 12, "text_color": {"color": "value_good"}, "horizontal_align": "right", "vertical_align": "center"},
+            {"type": "panel", "id": "graph_row", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 60], "size_delta": [240, 46]}, "color": {"color": "row"}},
+            {"type": "panel", "id": "graph", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [6, 63], "size_delta": [228, 40]}, "color": {"color": "graph_band"}},
+            {
+              "type": "fixed_step_list",
+              "id": "lines",
+              "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 106], "size_delta": [240, 120]},
+              "binding": "lines",
+              "max_items": 8,
+              "item_step": [0, 15],
+              "template": [
+                {"type": "panel", "id": "line_row", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [0, 15]}, "color": {"color": "row"}},
+                {"type": "text", "id": "line_label", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [-12, 15]}, "text": {"item_field": "label"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
+                {"type": "text", "id": "line_value", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [-12, 15]}, "text": {"item_field": "value"}, "point_size": 12, "text_color": {"color": "value_good"}, "horizontal_align": "right", "vertical_align": "center"}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
