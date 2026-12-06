@@ -66,4 +66,4 @@ Owner：「任務卡」靶子命中提示（GYO2 主會話 2026-12-06 開）。�
 1. 卡片說「既有的 `a hit on a Shootable shows no hit marker` 等也要過」：repo 裡沒有這個名字的測試。最接近的是 `client: overhead: a target's bar shows once the own shot hits it, by its health, with the hit marker, and fades`（`[pvp-overhead-target-marker]`），通過。
 ## L1
 
-dispatch 後補上。
+run 47621963565（dispatch，head `87bb803ac`，審查修正後）：linux-x64、windows-x64、macos-arm64 三平台 success，CI gate success。第一次的 run 47620916956（`dc3090b0e`）因審查修正而取消。
