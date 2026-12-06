@@ -12,6 +12,7 @@
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
@@ -7308,3 +7309,13 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
     CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[st-page-multi] the game goes on");
 }
 
+// A name longer than the overlay's row is cut at the row's end (gyo.ui has no overflow): the driver has its own line,
+// so it is seen whatever the name.
+TEST_CASE("client: the performance overlay's GPU lines: the name alone, the driver a line of its own") {
+    const std::vector<PO::PerformanceOverlayLine> lines = PC::GpuLines("NVIDIA GeForce RTX 4070 Laptop GPU", "direct3d12");
+    const std::vector<PO::PerformanceOverlayLine> expected{{"NVIDIA GeForce RTX 4070 Laptop GPU", ""}, {"Driver", "direct3d12"}};
+    CHECK_MESSAGE(lines == expected, "[ol-gpu-driver-line] " << lines.size());
+    const std::vector<PO::PerformanceOverlayLine> unnamed = PC::GpuLines("", "vulkan");
+    REQUIRE(unnamed.size() == 2);
+    CHECK_MESSAGE(unnamed[0].label == "?", "[ol-gpu-unnamed] " << unnamed[0].label);
+}
