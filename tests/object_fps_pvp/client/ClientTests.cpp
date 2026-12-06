@@ -6864,7 +6864,7 @@ std::string TestCutsceneText() {
 struct TestCutsceneOptions final {
     bool together = false;
     bool sceneNamesIt = true;
-    std::optional<std::string> timeline;
+    std::optional<std::string> timeline = std::nullopt;
 };
 
 // A content root of the test's own, the shipped one with kTestCutscene in its catalog, the Client's assets read from it
