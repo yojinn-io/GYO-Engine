@@ -24,6 +24,7 @@ target_compile_definitions(gyo_ui_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMA
     GYO_UI_TEST_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/BIZUDPGothic-Subset.ttf"
     GYO_UI_TEST_KANA_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestKana.otf"
     GYO_UI_TEST_LATIN_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestLatin.ttf"
+    GYO_UI_TEST_ELLIPSIS_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestEllipsis.ttf"
     GYO_UI_TEST_LOBBY="${GYO_REPOSITORY_ROOT}/tests/common/ui/contract/pvp_lobby.json"
     GYO_UI_TEST_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract")
 if(MSVC)

@@ -819,6 +819,19 @@
       "expect": "\\[ui\\-overflow\\-ellipsis\\]"
     },
     {
+      "id": "ui-overflow-full-stops-first",
+      "what": "three full stops are used though the font has U+2026",
+      "guards": [
+        "ui-text-overflow-declaration 3.1"
+      ],
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
+      "find": "for (const std::string_view candidate : {kEllipsis, kFullStops}) {",
+      "replace": "for (const std::string_view candidate : {kFullStops, kEllipsis}) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: text_overflow*",
+      "expect": "\\[ui\\-overflow\\-u2026\\]"
+    },
+    {
       "id": "ui-overflow-notdef-accepted",
       "what": "an ellipsis the font does not have (.notdef) is used",
       "guards": [

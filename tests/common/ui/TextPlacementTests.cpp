@@ -340,6 +340,28 @@ TEST_CASE("ui_layout: text_overflow ellipsis keeps the alignment and cuts each l
     CHECK_MESSAGE((SameGlyph(second[0], ab[0]) || SameGlyph(second[0], ab[1])), "[ui-overflow-lines] the second line is AB");
 }
 
+TEST_CASE("ui_layout: text_overflow ellipsis is U+2026 when the font has it, not three full stops") {
+    // GyoTextTestEllipsis: ASCII 512 units wide (6 pixels here), U+2026 1024 (12 pixels). The reference text "dot"
+    // shows U+2026 instead of a full stop.
+    const std::string document = GYO::Test::UiSupport::Replace(
+        std::string(kOverflowDocument), R"("text": {"literal": "."})", "\"text\": {\"literal\": \"\xE2\x80\xA6\"}");
+    Ui::UiRuntime runtime = Runtime(document, "main");
+    Ui::UiText text;
+    REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_ELLIPSIS_FONT)));
+    auto frame = runtime.Compose({}, kViewport, text);
+    REQUIRE(frame);
+    const Ui::UiDrawList& list = frame.value().drawList;
+    const std::vector<Ui::UiGlyphDraw> ellipsis = GlyphsClippedTo(list, Box(50, 42));
+    REQUIRE(ellipsis.size() == 1);
+
+    // 80 pixels: 11 letters (66) and the ellipsis (12) fit, 12 letters do not.
+    const std::vector<Ui::UiGlyphDraw> glyphs = LeftToRight(GlyphsClippedTo(list, Box(0, 0)));
+    CHECK_MESSAGE(glyphs.size() == 12, "[ui-overflow-u2026] " << glyphs.size());
+    REQUIRE_FALSE(glyphs.empty());
+    CHECK_MESSAGE(SameGlyph(glyphs.back(), ellipsis[0]), "[ui-overflow-u2026] the line ends with U+2026");
+    CHECK(RightEdge(glyphs) <= Box(0, 0).x + Box(0, 0).width + 1.0F);
+}
+
 TEST_CASE("ui_layout: text_overflow ellipsis in a font without U+2026 or a full stop only cuts") {
     // GyoTextTestKana: kana only, each 1024 units wide (12 pixels here); 6 fit in 80 pixels, the 7th does not.
     const std::string document = GYO::Test::UiSupport::Replace(

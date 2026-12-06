@@ -23,7 +23,7 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 2. 既有突變 `ui-text-not-scaled` 的 `find` 改寫（同一個改動、新位置）。
 3. slider：數值不截、標籤讓出數值的寬（修訂 1 原本讓數值也截，審查後改）。
 4. `text_field` 程式組出的文件設了 `text_overflow` → 驗證拒絕。
-5. 含 `…` 的測試字型還沒加（要下載 fontTools，已問；見「未完」）。
+5. 含 `…` 的測試字型另外產一個 `GyoTextTestEllipsis.ttf`（見「`…` 的測試字型」）。
 6. `std::optional`：寫了就算（v1／v2 寫了 `clip` 也拒），writer 照讀到的寫回（宣告 3.3 原寫「不是 `clip` 時才寫」）。
 
 ## 跟上 gyo2
@@ -47,7 +47,7 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 | 設計審查 N2 | 字素邊界的量法自己算 `penX`；`PreviousBoundary` 和 `SnapToGrapheme` 重複 | 改：用 `Text::CaretAt`，`SnapToGrapheme` 共用 |
 | 設計審查 N3／純淨審查 #2 | slider 標籤和數值共用框，截過的標籤仍壓在數值下 | 改：數值不截、標籤可用寬＝框寬－數值寬（宣告第 9 節第 3 項） |
 | 設計審查 N4 | ui 文件 4.1 的段落放錯位置 | 改 |
-| 設計審查 N5 | `…` 那條路徑沒有測試 | 未完（字型，見下） |
+| 設計審查 N5 | `…` 那條路徑沒有測試 | 改：新測試字型＋`[ui-overflow-u2026]`＋突變 `ui-overflow-full-stops-first`（見下） |
 | 純淨審查 #1 | 截斷放在 ui，不在 text Module | 不改：搬進 text 要改 text Module 的公開介面，是宣告的停止條件；宣告第 3.4 節寫了何時搬 |
 | 純淨審查 #3 | 省略號的字元與退路寫死 | 不改：自訂省略號字元在核准範圍外（宣告第 3.2 節）；只截不加照 Godot |
 | 純淨審查 #4 | 沒有 memoization | 不改：沒量到需要 |
@@ -57,8 +57,8 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 
 ## 測試與突變
 
-- 新案：`ui_layout` 5 案（截斷、對齊與每行、無 `…` 也無 `.` 的字型、字距重排、slider），`ui_contract` 1 案（版本 3 的讀、驗證、寫回，含 v2＋`clip`），驗證規則 3 條、讀取規則 1 條，`performance_overlay` 1 案。
-- 突變：`ui_mutations.json` 的 `ui-overflow-*` 15 條＋改寫 `ui-text-not-scaled`；`performance_overlay_mutations.json` 的 `po-line-clipped` 1 條。數量的理由：宣告第 3 節每一條行為一條（截斷 6、寬與對齊 2、文件格式 6、slider 1），沒有逐欄的細項。
+- 新案：`ui_layout` 6 案（截斷、對齊與每行、有 `…` 的字型、無 `…` 也無 `.` 的字型、字距重排、slider），`ui_contract` 1 案（版本 3 的讀、驗證、寫回，含 v2＋`clip`），驗證規則 3 條、讀取規則 1 條，`performance_overlay` 1 案。
+- 突變：`ui_mutations.json` 的 `ui-overflow-*` 16 條＋改寫 `ui-text-not-scaled`；`performance_overlay_mutations.json` 的 `po-line-clipped` 1 條。數量的理由：宣告第 3 節每一條行為一條（截斷 7、寬與對齊 2、文件格式 6、slider 1），沒有逐欄的細項。
 
 ## 驗證
 
@@ -68,6 +68,10 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a8
 - 跟上 gyo2 後：ctest `ui.*`、`performance_overlay.*`、`text.*` 10/10 過；`po-line-clipped` 重跑 1/1 killed（`mutations-after-merge.log`）。ui 與 text 的程式在 gyo2 這段沒有變動，`ui-overflow-*` 不重跑。
 - L1：見 PR。
 
-## 未完
+## `…` 的測試字型
 
-- 含 U+2026 的測試字型（宣告第 9 節第 5 項）：三個選項（A 下載 fontTools 產生；B 從本機 Bevy 複製 FiraMono（OFL）；C 留缺口）已問主會話，等回答。選 A 或 B 時加測試與突變 `ui-overflow-full-stops-first`。
+- 使用者 2026-12-07 選 A（主會話轉達，原話「照建議」）；下載在本卡會話由使用者直接同意（「可以下載」）。
+- 下載 `fonttools-4.68.0-py3-none-any.whl`（PyPI 官方，SHA-256 `d76f8fdc…3104` 和 PyPI 公布的相同），只裝在卡片暫存區的 venv，不進 repo。
+- 先用原本的腳本重產：`GyoTextTestLatin.ttf`、`GyoTextTestKana.otf`、`GyoTextTestPair.ttc` 和 repo 的逐位元組相同。
+- `generate_test_fonts.py` 加 `build_ellipsis`：`GyoTextTestEllipsis.ttf`（ASCII 每字 512、U+2026 1024 寬、沒有 feature）；連產兩次相同；既有三個字型仍逐位元組不變。`README.md` 的表加 SHA-256 `6c386844…5140`。
+- 測試「ui_layout: text_overflow ellipsis is U+2026 when the font has it…」：80 像素的框放 11 個字＋`…`（66＋12），最後一個字形是 `…`（`[ui-overflow-u2026]`）。突變 `ui-overflow-full-stops-first`（候選順序對調）、和同一段的 `fallback-dropped`、`notdef-accepted` 重跑 3/3 killed（`mutations-u2026.log`）；ctest `ui.*`、`performance_overlay.*`、`text.*` 10/10 過。
