@@ -2,12 +2,21 @@
 
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
+#include "sim/EquipmentSlotsJson.hpp"
+
 #include "data/JsonFields.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace object_fps_pvp::sim {
+
+namespace {
+
+// The item.json version that brought container (an earlier item holds nothing).
+constexpr std::int64_t kContainersSince = 3;
+
+} // namespace
 
 std::optional<std::vector<std::string>> ParseItemList(const std::string_view text, std::string& error) {
     error.clear();
@@ -36,7 +45,8 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the item");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        const std::int64_t version = data::Integer(data::Member(json, "version"), "version");
+        if (version != 2 && version != 3) throw std::runtime_error("unsupported version");
         ItemDefinition item;
         item.id = data::String(data::Member(json, "id"), "id");
         if (item.id.empty() || item.id.size() > kMaxItemIdBytes) throw std::runtime_error("id is 1 to 64 bytes");
@@ -62,13 +72,19 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
         }
         if (item.ammoCaliber && !item.stack) throw std::runtime_error("ammo without stack: ammunition stacks");
         if (item.weaponPath && item.stack) throw std::runtime_error("weapon with stack: a weapon does not stack");
+        if (data::HasMember(json, "container")) {
+            if (version < kContainersSince) throw std::runtime_error("container in version 2: containers came with version 3");
+            item.container = ReadEquipmentSlots(data::Member(json, "container"), "container");
+            if (item.container.empty()) throw std::runtime_error("container names no slot");
+            if (item.stack) throw std::runtime_error("container with stack: a stack holds nothing");
+        }
         const auto ground = data::AsObject(data::Member(json, "ground"), "ground");
         data::OnlyMembers(ground, {"size", "color"}, "ground");
         item.ground.size = data::Vector3(data::Member(ground, "size"), "ground.size");
         if (!(item.ground.size.x > 0.0F && item.ground.size.y > 0.0F && item.ground.size.z > 0.0F)) {
             throw std::runtime_error("ground.size is not three positive numbers");
         }
-        item.ground.color = data::Vector3(data::Member(ground, "color"), "ground.color");
+        if (data::HasMember(ground, "color")) item.ground.color = data::Vector3(data::Member(ground, "color"), "ground.color");
         for (const float channel : {item.ground.color.x, item.ground.color.y, item.ground.color.z}) {
             if (!(channel >= 0.0F && channel <= 1.0F)) throw std::runtime_error("a ground.color channel is not 0 to 1");
         }

@@ -578,6 +578,7 @@ TEST_CASE("world: an automatic weapon fires on its cooldown while Fire is held; 
 TEST_CASE("world: three weapons: each slot that holds one can be changed to; the rules know no count of weapons") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
+    const std::size_t shipped = rig->equipmentSlots.size();
     rig->equipmentSlots.push_back({"sidearm", "sidearm"});
     content->character = rig;
     sim::ItemDefinition pistol = content->items.front();
@@ -589,7 +590,7 @@ TEST_CASE("world: three weapons: each slot that holds one can be changed to; the
     list.push_back({"pistol", "sidearm", 12, 0});
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, list);
     const std::uint32_t sidearm = static_cast<std::uint32_t>(rig->equipmentSlots.size());
-    REQUIRE(sidearm == 7U);
+    REQUIRE(sidearm == shipped + 1);  // after the shipped slots
     REQUIRE(match.InSlot(a, sidearm) != 0);
     for (const std::uint32_t slot : {sidearm, 2U, 1U}) {
         CAPTURE(slot);
