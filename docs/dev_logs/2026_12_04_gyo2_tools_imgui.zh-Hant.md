@@ -116,7 +116,7 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 ### Windows 實機用的程式（T0 完成條件的例外）
 
 - T0 不登記工具，原本沒有能在實機上打字的程式。照 `examples/window_mode` 的形（範例＋`--frames N` 的 ctest，label `gpu`＋實機腳本）加 `examples/imgui_text_input`：一個工具形的 Product（文件 World＋`world_imgui`＋`sdl_window`，渲染 World＋`imgui_render`＋`sdl_gpu`），兩個單行文字框（第二個在下面，看候選窗跟不跟）與一個多行文字框；第一格在開始時就有游標。組字、確定的文字與 `TextInputRequest` 的變化都寫進 log，附碼點（U+XXXX，主控台的字碼頁不同也看得出到了什麼）。
-- `acceptance_windows.ps1`：沒有 `cl.exe` 時用 vswhere 找 vcvars64 帶進環境；`ci-windows` preset 只建這個 target；先自動（`--frames 120`）再互動；log 與 `machine-*.txt`（commit、輸入法清單、DPI）放 `build\evidence\gyo2-tools-imgui-ime\`。**這支腳本沒有在 Windows 上跑過**（這台是 Mac）。
+- `acceptance_windows.ps1`：沒有 `cl.exe` 時用 vswhere 找 vcvars64 帶進環境；只建這個 target（12-06 從 `ci-windows` 改成 `dev` preset＋`GYO_BUILD_EXAMPLES=ON`、`GYO_GAMES=` 空、`GYO_PLUGINS=ALL`，建置目錄 `ime-check`：`ci-windows` 會帶進遊戲，要 Go 與遊戲內容；這台 Mac 用同樣的設定從頭 configure＋建置通過，shader 工具 DXC 一起建，共約 1500 步）；先自動（`--frames 120`）再互動；log 與 `machine-*.txt`（commit、輸入法清單、DPI）放 `build\evidence\gyo2-tools-imgui-ime\`。**這支腳本沒有在 Windows 上跑過**（這台是 Mac）。
 - 這台 Mac 跑過自動那輪（Metal，主 checkout `build/evidence/gyo2-tools-imgui-ime/macos-auto.log`）：exit 0、120 幀畫出；第 4 幀 `text input on, area (35, 157) size (1, 18)`（第一格的游標，邏輯像素）。
 - L1（[run 47528484272](https://github.com/yojinn-io/GYO-Engine/actions/runs/47528484272)，`df8d994ca`，含 merge `867bfac4c`）：**三平台綠、CI gate 綠**（第 1 次嘗試）；linux-x64 的 `imgui_text_input.example`（gpu，Lavapipe）通過，windows-x64 用 MSVC 建過這個範例。
 

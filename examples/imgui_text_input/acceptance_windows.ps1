@@ -1,8 +1,9 @@
 # The one machine check of tools line T0 on Windows (tools-port declaration, section 6.1: "Windows real machine
-# presses the input method once"). Builds the example with the ci-windows preset inside Visual Studio's x64
-# environment, runs the automatic pass, then the interactive one; both logs go to build\evidence\gyo2-tools-imgui-ime\
-# of this checkout. Needs no network once the checkout is at the branch (the configure fetches the pinned third-party
-# sources on its first run only).
+# presses the input method once"). Builds the example alone inside Visual Studio's x64 environment (the dev preset
+# without games, every Plugin, examples on: no Go and no game content needed), runs the automatic pass, then the
+# interactive one; the logs go to build\evidence\gyo2-tools-imgui-ime\ of this checkout. The first configure fetches
+# the pinned third-party sources (network); later runs need none. Needs Visual Studio with "Desktop development with
+# C++" (its CMake and Ninja are on the x64 environment's PATH).
 #   powershell -ExecutionPolicy Bypass -File examples\imgui_text_input\acceptance_windows.ps1          both passes
 #   powershell -ExecutionPolicy Bypass -File examples\imgui_text_input\acceptance_windows.ps1 -Auto    automatic only
 param([switch]$Auto)
@@ -38,9 +39,10 @@ Get-Content $machine
 
 Push-Location $root
 try {
-    $build = Join-Path $root 'build\target\_build\ci-windows'
+    $build = Join-Path $root 'build\target\_build\ime-check'
     if (-not (Test-Path (Join-Path $build 'CMakeCache.txt'))) {
-        cmake --preset ci-windows
+        cmake --preset dev -B $build -DGYO_BUILD_EXAMPLES=ON -DGYO_GAMES= -DGYO_PLUGINS=ALL -DGYO_FILE_WATCH=OFF `
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
         if ($LASTEXITCODE -ne 0) { throw "configure failed ($LASTEXITCODE)" }
     }
     cmake --build $build --target gyo_example_imgui_text_input
