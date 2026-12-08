@@ -245,7 +245,7 @@ TEST_CASE("PvP animation: a change of weapons lowers the upper body while the on
     CHECK_MESSAGE(ProfileValuesOf(state, input, rules).lowered == doctest::Approx(0.25), "[pvp-lowered-dead]");
 }
 
-TEST_CASE("PvP animation: a shot plays for its set's span") {
+TEST_CASE("PvP animation: a shot plays for the span of what it holds") {
     AnimationRules rules = Rules();
     rules.shotSeconds = 0.2;
     rules.setShotSeconds = {0.2, 0.5};

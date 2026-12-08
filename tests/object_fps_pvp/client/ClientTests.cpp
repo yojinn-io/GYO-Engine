@@ -4857,7 +4857,7 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         }
         return at;
     };
-    // The Match's head at step t, posed with a state (cached: each is asked for many times); own: the character's own set.
+    // The Match's head at step t, posed with a state (cached: each is asked for many times); own: holding no weapon.
     std::map<std::tuple<std::uint64_t, std::size_t, bool>, Math::Vec3> heads;
     const auto headAt = [&](const std::uint64_t t, const std::size_t state, const bool own = false) {
         const auto key = std::make_tuple(t, state, own);
@@ -4867,7 +4867,7 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         return heads[key] = HeadOf(ShapesOf(match, rival, t, own ? 0U : held.holding, held.change));
     };
     // How far a head is from the Match's between the steps one either side of t - lag, each step's pose carried on in
-    // its state (stateOf: a step's state; own: the character's own set instead of the weapon's).
+    // its state (stateOf: a step's state; own: holding no weapon instead of the weapon).
     const auto apart = [&](const Math::Vec3 shown, const std::uint64_t t, const std::uint64_t lag, const auto& stateOf, const bool own = false) {
         float nearest = std::numeric_limits<float>::max();
         for (std::uint64_t at = t - lag - 1; at < t - lag + 1; ++at) {

@@ -1,9 +1,7 @@
 #pragma once
 
-// The clips a set of the character's animation gives its roles, as the files name them (pure data: no model types):
-// the character's own set (sim/PlayerAnimation.hpp ParseAnimationSet) and a weapon's third-person table
-// (sim/WeaponRules.hpp). Which roles there are, and which a weapon may give, is the character's
-// (character/CharacterRig.hpp).
+// The clips a set of animation gives its roles, as the files name them (pure data: no model types): the character's own
+// set (sim/PlayerAnimation.hpp ParseAnimationSet) and the first person's. Which roles there are is the reader's.
 
 #include <optional>
 #include <string>
@@ -23,12 +21,4 @@ struct RoleClips final {
     std::vector<ClipRef> clips;
     friend bool operator==(const RoleClips&, const RoleClips&) = default;
 };
-// A weapon's third-person table (weapon.json's third_person): the roles it plays with clips of its own, and the span of
-// its shot's upper-body action (none: the presentation's shot_seconds).
-struct ThirdPersonTable final {
-    std::vector<RoleClips> roles;
-    std::optional<double> shotSeconds;
-    friend bool operator==(const ThirdPersonTable&, const ThirdPersonTable&) = default;
-};
-
 } // namespace object_fps_pvp::sim

@@ -31,8 +31,8 @@ struct AnimationRules final {
     double transitionSeconds = 0.1;
     double maxFrameDeltaSeconds = 0.1;
     double shotSeconds = 1.0 / 6.0;
-    // The shot's span of each clip set (CharacterRig::sets, by AnimationInput::holding): a weapon's own (its table's
-    // shot_seconds) or shotSeconds. AnimationInput::holding is an index into it.
+    // The shot's span by what a player holds (AnimationInput::holding): a weapon's own (its third_person shot_seconds)
+    // or shotSeconds. AnimationInput::holding is an index into it.
     std::vector<double> setShotSeconds;
     double jumpStartSeconds = 0.1;
     double jumpLandSeconds = 0.1;
@@ -112,9 +112,9 @@ struct AnimationInput final {
     std::optional<double> drawEnd;
     std::optional<double> hitSeconds;
     HitPart hitPart = HitPart::None;
-    // The clip set the body plays (CharacterRig::sets): 0 the character's own, w + 1 the table of weapon w.
+    // What the player holds: 0 no weapon, w + 1 weapon w (its equipment and weapon values in the profile).
     std::uint32_t holding = 0;
-    // Which of the set's shot clips a shot plays (taken modulo their count).
+    // Which of the shot rule's clips a shot plays (taken modulo their count).
     std::uint32_t shotClip = 0;
 };
 
@@ -155,7 +155,7 @@ struct ActionPose final {
     double upperProgress = 0;
     // The aim: -1 fully up, 0 neutral, 1 fully down.
     float aim = 0;
-    // The clip set (AnimationInput::holding), how far the upper body has gone to the lowered pose of a change of
+    // What the player holds (AnimationInput::holding), how far the upper body has gone to the lowered pose of a change of
     // weapons (0 not at all, 1 fully), and the shot clip (AnimationInput::shotClip).
     std::uint32_t holding = 0;
     float lowered = 0;

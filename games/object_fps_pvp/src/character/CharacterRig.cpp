@@ -33,11 +33,6 @@ constexpr std::array<std::string_view, kClipCount> kClipNames{
     "idle", "walk", "jog", "shoot", "reload", "jump_start", "jump_loop", "jump_land", "death",
     "aim_up", "aim_neutral", "aim_down", "hit", "hit_head", "crouch_idle", "crouch_move", "lowered"};
 
-// The roles a weapon's table may give: what the hands do. The gait, the jumps, the crouch and the death stay the
-// character's (the gait's clips set the cycle distances every player's Locomotion carries; the death owns the body).
-constexpr std::array kWeaponRoles{Clip::Idle, Clip::AimUp, Clip::AimNeutral, Clip::AimDown, Clip::Lowered,
-                                  Clip::Shoot, Clip::Reload, Clip::Hit, Clip::HitHead};
-
 std::size_t At(const Clip role) { return static_cast<std::size_t>(role); }
 
 std::optional<Clip> RoleNamed(const std::string_view name) {
@@ -114,9 +109,9 @@ std::string CatalogText(IO::FS::NativeFileSystem& fs, const std::string& root, c
     return ReadText(fs, root + "/" + found->second.path);
 }
 
-// The clips the sets and the profile name, each retargeted onto the body once: each library read once and bound to the
-// body by node name with the character's animation_binding (its ignored source nodes, its unanimated nodes and its
-// translation scale).
+// The clips the character's set and the profile name, each retargeted onto the body once: each library read once and
+// bound to the body by node name with the character's animation_binding (its ignored source nodes, its unanimated nodes
+// and its translation scale).
 class ClipPool final {
 public:
     ClipPool(IO::FS::NativeFileSystem& fs, const std::string& root, const std::map<std::string, CatalogEntry>& catalog,
@@ -182,126 +177,11 @@ private:
     std::map<std::pair<std::string, std::string>, std::uint32_t> indices_;
 };
 
-// A weapon's set: its table's roles (none: every role the character's). Throws for a role it does not know or may not
-// give. A shot or a reload neither it nor the character's set has a clip for plays the idle's motion (Pose).
-ClipSet WeaponSet(ClipPool& pool, const sim::WeaponDefinition& weapon) {
-    const std::string where = "weapons/" + weapon.path + ": ";
-    ClipSet set;
-    if (weapon.thirdPerson) {
-        for (const sim::RoleClips& role : weapon.thirdPerson->roles) {
-            const std::optional<Clip> found = RoleNamed(role.role);
-            if (!found) throw std::runtime_error(where + "third_person: no role '" + role.role + "'");
-            if (std::find(kWeaponRoles.begin(), kWeaponRoles.end(), *found) == kWeaponRoles.end()) {
-                throw std::runtime_error(where + "third_person: the role '" + role.role + "' is the character's");
-            }
-            try {
-                set.roles[At(*found)] = pool.Indices(role.clips);
-            } catch (const std::exception& e) {
-                throw std::runtime_error(where + "third_person: the role '" + role.role + "': " + e.what());
-            }
-        }
-    }
-    return set;
-}
-
-// The rules of a profile, as a weapon's table becomes them.
-Animation::ClipName NameOf(const sim::ClipRef& ref) { return {ref.model, ref.clip}; }
-
-Animation::TimeSpec Clocked(const Animation::TimeMode mode, std::string clock, const std::optional<Math::TimeWrap> wrap = std::nullopt) {
-    Animation::TimeSpec time;
-    time.mode = mode;
-    time.clock = std::move(clock);
-    time.wrap = wrap;
-    return time;
-}
-
-Animation::TimeSpec FirstFrame() {
-    Animation::TimeSpec time;
-    time.mode = Animation::TimeMode::Still;
-    return time;
-}
-
-Animation::SourceSpec ClipSource(const sim::ClipRef& clip, Animation::TimeSpec time) {
-    Animation::SourceSpec source;
-    source.clips = {NameOf(clip)};
-    source.time = std::move(time);
-    return source;
-}
-
-// A rule of a layer; additive ones move from their clip's first frame.
-Animation::RuleSpec RuleOf(std::string id, std::string layer, std::vector<std::pair<std::string, std::vector<std::string>>> when,
-                           const std::int32_t priority, Animation::SourceSpec source, const bool additive) {
-    Animation::RuleSpec rule;
-    rule.id = std::move(id);
-    rule.layer = std::move(layer);
-    rule.when = std::move(when);
-    rule.priority = priority;
-    rule.source = std::move(source);
-    if (additive) rule.reference = Animation::ReferenceSpec{Animation::ReferenceKind::SameClipAt, 0.0F, {}};
-    return rule;
-}
-
-// pvp-profile's bridge (animation-profile declaration 6.1; pvp-hold takes it away): a weapon's third-person table as rules
-// of the character's profile, which Compile scopes to the weapon. Each role the table gives plays where the profile's
-// own rule of that role does, the first of its clips (a shot's: the one the variant picks); an aim the table gives in
-// part takes the character's clips for the rest, as RoleClip falls back role by role. own is the character's set as
-// its file gives it.
-Animation::RulesDocument TableRules(const sim::ThirdPersonTable& table, const std::vector<sim::RoleClips>& own) {
-    const auto clipsOf = [](const std::vector<sim::RoleClips>& roles, const std::string_view role) -> const std::vector<sim::ClipRef>* {
-        for (const sim::RoleClips& r : roles) {
-            if (r.role == role) return &r.clips;
-        }
-        return nullptr;
-    };
-    const auto given = [&](const std::string_view role) { return clipsOf(table.roles, role); };
-    const auto aimClip = [&](const std::string_view role) -> const sim::ClipRef& {
-        const std::vector<sim::ClipRef>* clips = given(role);
-        if (clips == nullptr) clips = clipsOf(own, role);
-        if (clips == nullptr) throw std::runtime_error("animations.animset.json: the role '" + std::string(role) + "' is missing");
-        return clips->front();
-    };
-    const auto lifeLoop = [] { return Clocked(Animation::TimeMode::Seconds, "life", Math::TimeWrap::Loop); };
-    const auto progress = [](std::string clock) { return Clocked(Animation::TimeMode::Progress, std::move(clock)); };
-    Animation::RulesDocument rules;
-    if (const auto* idle = given("idle")) {
-        rules.rules.push_back(RuleOf("base.idle", "base", {}, 0, ClipSource(idle->front(), lifeLoop()), false));
-        rules.rules.push_back(RuleOf("action.idle", "action", {}, 0, ClipSource(idle->front(), lifeLoop()), true));
-    }
-    if (given("aim_up") != nullptr || given("aim_neutral") != nullptr || given("aim_down") != nullptr) {
-        Animation::SourceSpec aim;
-        aim.kind = Animation::SourceKind::Blend1D;
-        aim.param = "aim";
-        aim.points = {{-1.0F, NameOf(aimClip("aim_up"))}, {0.0F, NameOf(aimClip("aim_neutral"))}, {1.0F, NameOf(aimClip("aim_down"))}};
-        aim.time = FirstFrame();
-        rules.rules.push_back(RuleOf("aim", "aim", {}, 0, std::move(aim), false));
-    }
-    if (const auto* lowered = given("lowered")) {
-        rules.rules.push_back(RuleOf("lowered", "lowered", {}, 0, ClipSource(lowered->front(), FirstFrame()), false));
-    }
-    if (const auto* shoot = given("shoot")) {
-        Animation::SourceSpec shots;
-        shots.kind = Animation::SourceKind::Variants;
-        shots.variant = "shot";
-        for (const sim::ClipRef& clip : *shoot) shots.clips.push_back(NameOf(clip));
-        shots.time = progress("shot");
-        rules.rules.push_back(RuleOf("action.shoot", "action", {{"firing", {"yes"}}}, 10, std::move(shots), true));
-    }
-    if (const auto* reload = given("reload")) {
-        rules.rules.push_back(RuleOf("action.reload", "action", {{"reloading", {"yes"}}}, 20, ClipSource(reload->front(), progress("reload")), true));
-    }
-    if (const auto* hit = given("hit")) {
-        rules.rules.push_back(RuleOf("action.hit_body", "action", {{"hit", {"body"}}}, 30, ClipSource(hit->front(), progress("hit")), true));
-    }
-    if (const auto* hit = given("hit_head")) {
-        rules.rules.push_back(RuleOf("action.hit_head", "action", {{"hit", {"head"}}}, 30, ClipSource(hit->front(), progress("hit")), true));
-    }
-    return rules;
-}
-
 // Where the game's values go in the profile (ProfileSlots). Throws for a name the profile lacks, and for a dimension,
 // parameter, clock or variant the game does not give (the profile needs a value for each, every step).
-// weaponValues: the weapon dimension's value by holding.
-ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const std::vector<std::string>& weaponValues) {
+// equipment and weapon: those dimensions' values by holding.
+ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const std::vector<std::string>& equipment,
+                       const std::vector<std::string>& weapon) {
     const auto missing = [](const std::string_view what, const std::string_view name) {
         return std::runtime_error("animation_profile.json: no " + std::string(what) + " '" + std::string(name) + "'");
     };
@@ -334,7 +214,8 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const std::vec
     slots.hit = dimension("hit", {"none", "body", "head"});
     slots.reloading = dimension("reloading", {"no", "yes"});
     slots.firing = dimension("firing", {"no", "yes"});
-    slots.weapon = dimension("weapon", weaponValues);
+    slots.equipment = dimension("equipment", equipment);
+    slots.weapon = dimension("weapon", weapon);
     slots.move = param("move");
     slots.run = param("run");
     slots.aim = param("aim");
@@ -358,7 +239,7 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const std::vec
                                      std::to_string(gives));
         }
     };
-    given("dimensions", profile.dimensions.size(), 7);
+    given("dimensions", profile.dimensions.size(), 8);
     given("params", profile.params.size(), 4);
     given("clocks", profile.clocks.size(), 9);
     given("variants", profile.variants.size(), 1);
@@ -467,19 +348,19 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         };
         std::vector<std::string> ignored = names("ignored_source_nodes", "an ignored node");
         std::vector<std::string> unanimated = names("unanimated_nodes", "an unanimated node");
-        // animations.animset.json: the character's set; then each weapon's.
+        // animations.animset.json: the character's set (its gait's clips set the cycle distances).
         auto roles = sim::ParseAnimationSet(ReadText(fs, dir + "animations.animset.json"), error);
         if (!roles) throw std::runtime_error("animations.animset.json: " + error);
         ClipPool pool(fs, root, catalog, *body, settings, std::move(ignored), std::move(unanimated), rig.clips);
-        ClipSet own;
+        std::array<std::vector<std::uint32_t>, kClipCount> own;
         for (const sim::RoleClips& role : *roles) {
             const std::optional<Clip> found = RoleNamed(role.role);
             if (!found) throw std::runtime_error("animations.animset.json: no role '" + role.role + "'");
-            own.roles[At(*found)] = pool.Indices(role.clips);
+            own[At(*found)] = pool.Indices(role.clips);
         }
         for (std::size_t i = 0; i < kClipCount; ++i) {
             const auto role = static_cast<Clip>(i);
-            if (role != Clip::Shoot && role != Clip::Reload && own.roles[i].empty()) {
+            if (role != Clip::Shoot && role != Clip::Reload && own[i].empty()) {
                 throw std::runtime_error("animations.animset.json: the role '" + std::string(kClipNames[i]) + "' is missing");
             }
         }
@@ -487,39 +368,70 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         auto presentation = sim::ParsePresentation(ReadText(fs, dir + "presentation.json"), error);
         if (!presentation) throw std::runtime_error("presentation.json: " + error);
         rig.presentation = *presentation;
-        rig.rules = sim::MakeAnimationRules(*presentation, rig.clips[own.roles[At(Clip::Walk)].front()].duration,
-                                            rig.clips[own.roles[At(Clip::Jog)].front()].duration);
-        // The sets, each with its shot's span: the character's (the presentation's span), then each weapon's (its
-        // table's span, else the presentation's).
-        rig.sets.reserve(weapons.size() + 1);
+        rig.rules = sim::MakeAnimationRules(*presentation, rig.clips[own[At(Clip::Walk)].front()].duration,
+                                            rig.clips[own[At(Clip::Jog)].front()].duration);
+        // The shot's span by what a player holds (sim::AnimationInput::holding: 0 no weapon, w + 1 weapon w): a weapon's
+        // third_person's, else the presentation's.
         rig.rules.setShotSeconds.reserve(weapons.size() + 1);
-        rig.sets.push_back(std::move(own));
         rig.rules.setShotSeconds.push_back(rig.rules.shotSeconds);
         for (const sim::WeaponDefinition& weapon : weapons) {
-            rig.sets.push_back(WeaponSet(pool, weapon));
             rig.rules.setShotSeconds.push_back(weapon.thirdPerson && weapon.thirdPerson->shotSeconds ? *weapon.thirdPerson->shotSeconds
                                                                                                      : rig.rules.shotSeconds);
         }
-        // The animation profile, with each weapon's table as rules of its own (scoped to the weapon), bound to the
-        // body, the pool and the masks.
+        // The animation profile, with each weapon's own rules joined for it alone (scoped to its hold and to the
+        // weapon: more specific than the hold's rules), bound to the body, the pool and the masks. By holding: the
+        // equipment is none without a weapon or a weapon's third_person, else its hold; the weapon none unless it has
+        // rules of its own.
         auto profile = Animation::ParseProfile(CatalogText(fs, root, catalog, data::String(data::Member(character, "animation_profile_asset_id"),
                                                                                              "animation_profile_asset_id")));
         if (!profile) throw std::runtime_error("animation_profile.json: " + Base::Describe(profile.error()));
-        std::vector<Animation::RulesDocument> tables;
-        tables.reserve(weapons.size());
-        std::vector<std::string> weaponValues{"none"};
-        for (const sim::WeaponDefinition& weapon : weapons) {
-            tables.push_back(weapon.thirdPerson ? TableRules(*weapon.thirdPerson, *roles) : Animation::RulesDocument{});
-            weaponValues.push_back(tables.back().rules.empty() ? "none" : weapon.path);
-        }
+        std::vector<Animation::RulesDocument> owned(weapons.size());
         std::vector<Animation::Fragment> fragments;
+        std::vector<std::string> equipmentValues{"none"};
+        std::vector<std::string> weaponValues{"none"};
         for (std::size_t w = 0; w < weapons.size(); ++w) {
-            if (!tables[w].rules.empty()) fragments.push_back({&tables[w], {{"weapon", weapons[w].path}}, weapons[w].path + "/"});
+            const sim::WeaponDefinition& weapon = weapons[w];
+            equipmentValues.push_back(weapon.thirdPerson ? weapon.thirdPerson->hold : "none");
+            const bool ownRules = weapon.thirdPerson && weapon.thirdPerson->rules;
+            weaponValues.push_back(ownRules ? weapon.path : "none");
+            if (!ownRules) continue;
+            const std::string where = "weapons/" + weapon.path + ": third_person rules '" + *weapon.thirdPerson->rules + "': ";
+            std::string text;
+            try {
+                text = CatalogText(fs, root, catalog, *weapon.thirdPerson->rules);
+            } catch (const std::exception& e) {
+                throw std::runtime_error(where + e.what());
+            }
+            auto read = Animation::ParseRules(text);
+            if (!read) throw std::runtime_error(where + Base::Describe(read.error()));
+            owned[w] = std::move(*read);
+            // Its clips in the pool now, before the profile joins them: a library or a clip the models do not have is
+            // named with the weapon.
+            try {
+                const auto pooled = [&pool](const Animation::ClipName& name) { pool.Index(sim::ClipRef{name.library, name.clip}); };
+                for (const Animation::RuleSpec& rule : owned[w].rules) {
+                    for (const Animation::ClipName& name : rule.source.clips) pooled(name);
+                    for (const Animation::BlendPoint& point : rule.source.points) pooled(point.clip);
+                    if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) pooled(rule.reference->clip);
+                }
+            } catch (const std::exception& e) {
+                throw std::runtime_error(where + e.what());
+            }
+            fragments.push_back({&owned[w], {{"equipment", weapon.thirdPerson->hold}, {"weapon", weapon.path}}, weapon.path + "/"});
         }
         auto compiled = Animation::Compile(*profile, fragments);
         if (!compiled) throw std::runtime_error("animation_profile.json: " + Base::Describe(compiled.error()));
         rig.profile = std::move(*compiled);
-        rig.slots = FindSlots(rig.profile, weaponValues);
+        // Each hold a value of the profile's equipment (its own, or one a weapon's rules add).
+        if (const auto equipment = Animation::FindDimension(rig.profile, "equipment")) {
+            for (const sim::WeaponDefinition& weapon : weapons) {
+                if (weapon.thirdPerson && !Animation::FindValue(rig.profile, *equipment, weapon.thirdPerson->hold)) {
+                    throw std::runtime_error("weapons/" + weapon.path + ": third_person hold '" + weapon.thirdPerson->hold +
+                                             "' is no equipment of animation_profile.json");
+                }
+            }
+        }
+        rig.slots = FindSlots(rig.profile, equipmentValues, weaponValues);
         auto masks = AnimationModel::ParseBoneMasks(
             CatalogText(fs, root, catalog, data::String(data::Member(character, "bone_masks_asset_id"), "bone_masks_asset_id")));
         if (!masks) throw std::runtime_error("bone_masks.json: " + Base::Describe(masks.error()));
@@ -534,12 +446,6 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
             rig.clips);
         if (!bound) throw std::runtime_error("animation_profile.json: " + Base::Describe(bound.error()));
         rig.binding = std::move(*bound);
-        const std::uint32_t upperRoot = NodeOf(*body, presentation->upperBodyRoot, "upper_body_root");
-        rig.upperMask.assign(body->nodes.size(), 0);
-        for (std::size_t i = 0; i < body->nodes.size(); ++i) {
-            const std::uint32_t parent = body->nodes[i].parent;
-            rig.upperMask[i] = i == upperRoot || (parent != Model::kNoParent && rig.upperMask[parent] != 0) ? 1 : 0;
-        }
         for (const auto& [socket, node] : presentation->sockets) {
             rig.sockets.emplace_back(socket, NodeOf(*body, node, "socket '" + socket + "' node"));
         }
@@ -584,99 +490,6 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
     }
 }
 
-const Model::AnimationClip* RoleClip(const CharacterRig& rig, const std::uint32_t holding, const Clip role, const std::uint32_t pick) {
-    GYO_ASSERT(holding < rig.sets.size());
-    const std::vector<std::uint32_t>* clips = &rig.sets[holding].roles[At(role)];
-    if (clips->empty()) clips = &rig.sets.front().roles[At(role)];
-    if (clips->empty()) return nullptr;
-    return &rig.clips[(*clips)[pick % clips->size()]];
-}
-
-void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, const sim::ActionPose& actions, const bool crouched,
-                 const double idleSeconds, std::vector<Model::LocalTransform>& out) {
-    const auto& nodes = rig.body->nodes;
-    const std::size_t count = nodes.size();
-    out.resize(count);
-    // The set's clip for each role (a weapon's set gives only the hands' roles: the rest are the character's): one every
-    // set has, and one a set may lack (shoot, reload).
-    const auto clipFor = [&rig, &actions](const Clip c) -> const Model::AnimationClip& { return *RoleClip(rig, actions.holding, c); };
-    const auto clipIfAny = [&rig, &actions](const Clip c, const std::uint32_t pick = 0) { return RoleClip(rig, actions.holding, c, pick); };
-    const auto sample = [&](const Model::AnimationClip& clip, const double seconds, const Model::Wrap wrap, std::vector<Model::LocalTransform>& pose) {
-        pose.resize(count);
-        Model::SampleClip(nodes, clip, static_cast<float>(seconds), wrap, pose);
-    };
-    const auto progress = [](const Model::AnimationClip& clip, const double p) { return std::clamp(p, 0.0, 1.0) * clip.duration; };
-    std::vector<Model::LocalTransform> lower(count), upper(count), scratch(count), other(count);
-    if (actions.lower == sim::LowerClip::Death) {
-        // The death owns the whole body.
-        sample(clipFor(Clip::Death), actions.lowerSeconds, Model::Wrap::Clamp, out);
-        return;
-    }
-    // The lower body: the gait (its phase is the cycles walked), eased in from standing; or a jump phase.
-    const double phase = locomotion.cycles - std::floor(locomotion.cycles);
-    switch (actions.lower) {
-    case sim::LowerClip::JumpStart: sample(clipFor(Clip::JumpStart), progress(clipFor(Clip::JumpStart), actions.lowerSeconds), Model::Wrap::Clamp, lower); break;
-    case sim::LowerClip::JumpLoop: sample(clipFor(Clip::JumpLoop), actions.lowerSeconds, Model::Wrap::Loop, lower); break;
-    case sim::LowerClip::JumpLand: sample(clipFor(Clip::JumpLand), progress(clipFor(Clip::JumpLand), actions.lowerSeconds), Model::Wrap::Clamp, lower); break;
-    default:
-        if (crouched) {
-            sample(clipFor(Clip::CrouchIdle), idleSeconds, Model::Wrap::Loop, lower);
-            sample(clipFor(Clip::CrouchMove), phase * clipFor(Clip::CrouchMove).duration, Model::Wrap::Loop, other);
-        } else {
-            sample(clipFor(Clip::Idle), idleSeconds, Model::Wrap::Loop, lower);
-            sample(clipFor(Clip::Walk), phase * clipFor(Clip::Walk).duration, Model::Wrap::Loop, scratch);
-            sample(clipFor(Clip::Jog), phase * clipFor(Clip::Jog).duration, Model::Wrap::Loop, other);
-            Model::Blend(scratch, other, static_cast<float>(locomotion.jogWeight), other);
-        }
-        Model::Blend(lower, other, static_cast<float>(locomotion.moveWeight), lower);
-        break;
-    }
-    // The upper body: the aim between neutral and up or down, toward the lowered pose while a weapon is put away or
-    // taken out, plus the motion of the action (or of the idle) since its first frame, in each node's own space
-    // (master's AddMotion, PlayerPose.cpp:44-52, 570-588: the aim stays while the action plays, so the head keeps
-    // following the pitch during a shot).
-    sample(clipFor(Clip::AimNeutral), 0.0, Model::Wrap::Clamp, upper);
-    if (actions.aim != 0.0F) {
-        sample(clipFor(actions.aim < 0 ? Clip::AimUp : Clip::AimDown), 0.0, Model::Wrap::Clamp, scratch);
-        Model::Blend(upper, scratch, std::abs(actions.aim), upper);
-    }
-    if (actions.lowered > 0.0F) {
-        sample(clipFor(Clip::Lowered), 0.0, Model::Wrap::Clamp, scratch);
-        Model::Blend(upper, scratch, actions.lowered, upper);
-    }
-    // The action's clip (a shot or a reload the set has no clip for plays the idle's motion).
-    const Model::AnimationClip* motion = nullptr;
-    switch (actions.upper) {
-    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); break;
-    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); break;
-    case sim::UpperClip::Hit: motion = &clipFor(Clip::Hit); break;
-    case sim::UpperClip::HitHead: motion = &clipFor(Clip::HitHead); break;
-    case sim::UpperClip::Aim: break;
-    }
-    double motionSeconds = idleSeconds;
-    Model::Wrap motionWrap = Model::Wrap::Loop;
-    if (motion != nullptr) {
-        motionSeconds = progress(*motion, actions.upperProgress);
-        motionWrap = Model::Wrap::Clamp;
-    } else {
-        motion = &clipFor(Clip::Idle);
-    }
-    sample(*motion, motionSeconds, motionWrap, other);
-    sample(*motion, 0.0, Model::Wrap::Clamp, scratch);
-    for (std::size_t i = 0; i < count; ++i) {
-        if (rig.upperMask[i] == 0) {
-            out[i] = lower[i];
-            continue;
-        }
-        const Model::LocalTransform& base = upper[i];
-        const Math::Quaternion delta =
-            Math::Multiply(Math::Inverse(Math::NormalizeOrIdentity(scratch[i].rotation)), Math::NormalizeOrIdentity(other[i].rotation));
-        out[i].translation = base.translation + (other[i].translation - scratch[i].translation);
-        out[i].rotation = Math::NormalizeOrIdentity(Math::Multiply(Math::NormalizeOrIdentity(base.rotation), delta));
-        out[i].scale = base.scale;
-    }
-}
-
 BodyPoser MakeBodyPoser(const CharacterRig& rig) {
     BodyPoser poser;
     poser.values.resize(rig.profile.dimensions.size());
@@ -703,6 +516,7 @@ const Animation::PlaybackPlan& ResolveBody(const CharacterRig& rig, const sim::L
     put(slots.hit, static_cast<std::size_t>(v.hit));
     put(slots.reloading, v.reloading ? 1 : 0);
     put(slots.firing, v.firing ? 1 : 0);
+    put(slots.equipment, v.holding);
     put(slots.weapon, v.holding);
     const auto param = [&poser](const Animation::ParamId id, const float value) { poser.params[static_cast<std::size_t>(id)] = value; };
     param(slots.move, v.move);

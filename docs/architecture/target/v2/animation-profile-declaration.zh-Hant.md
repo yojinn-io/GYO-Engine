@@ -366,7 +366,7 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 | `characters/player/animation_profile.json`、`bone_masks.json`（新） | M3 | 重現現況的 Profile 與遮罩檔；catalog 登記型別 `animation_profile`、`bone_masks` |
 | `characters/player/presentation.json` | M5 | 拿掉 `upper_body_root`（改由遮罩檔表達）；version 1 → 2 |
 | `characters/player/animations.animset.json` | M5 | 刪除（內容在 M3 已搬進 Profile）；catalog 拿掉 |
-| `weapons/*/weapon.json` | M4 | `third_person` 換成 `{ "hold": "<equipment 的值>", "rules": "<gyo.animation_rules 的 asset id，可省>", "shot_seconds": … }` |
+| `weapons/*/weapon.json` | M4 | `third_person` 換成 `{ "hold": "<equipment 的值>", "rules": "<gyo.animation_rules 的 asset id，可省>", "shot_seconds": … }`；version 1 → 2（第 11 節） |
 
 ## 4. 確定性
 
@@ -393,7 +393,7 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 
 ### 4.3 content digest
 
-- `CharacterDigest`（`ContentHash.cpp:214` 起）的版本字串 `gyo.object_fps_pvp.character/6` → `/7`（M3）。
+- `CharacterDigest`（`ContentHash.cpp:214` 起）的版本字串 `gyo.object_fps_pvp.character/6` → `/7`（M3）。〔M4：→ `/8`，多收 `equipment` 維度依 holding 的值。〕
 - 收：`CanonicalBytes(compiled)`（合成片段之後）、每個遮罩的逐骨權重、片段池的每支片段（照現在的 `HashClip`）、`Bind` 的片段序號。拿掉 `sets`、`upperMask`（M5 前在 M3 就不再收，因為 M3 起它們不再決定姿勢）。
 - 兩端的 Profile、片段、遮罩任一不同，digest 就不同，連不上（研究 R5）。
 
@@ -427,7 +427,7 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 | M2b | `animation-model` | 新 Module `animation_model`：遮罩檔的讀檔與載入器、`Bind`、`Evaluate`、`CheckCoverage`；文件同上 | 自造骨架（8 個節點：root、pelvis、兩腿、spine、頭、兩手）與自造片段：第 9 節場景 1、2、3、4、5、7 的姿勢端；淡入淡出時新舊規則的遮罩**部分重疊**與**不重疊**兩種情形，逐骨頭驗第 2.6 節的四種 W；只動旋轉的片段不改位移（逐屬性）；量一次「每個姿勢的取樣數與時間」寫進 dev_log（研究 R3） |
 | M3 | `pvp-profile` | 遊戲：`player` 的 Profile 與遮罩檔（重現現況：`base`、`gait`、`aim`、`lowered`、`action` 五層，見第 7 節）；武器的 `third_person` 表**在載入時轉成記憶體裡的片段**（暫時的轉換，M4 刪）；`ClipPool` 呼叫 `CheckCoverage`、`unanimated_nodes`；遊戲狀態 → `ResolveInput` 的函式（取代 `ResolveActions` 的判斷，`lowered`、`aim`、進度的算法不變）；`PvpWorld`、`ClientWorld` 改呼叫 `Resolve`＋`Evaluate`；淡出狀態存進 `PlayerMotion` 與角色表；digest `/7`；量 Q5 的差 | 基準比較：片段與時刻完全相同；位置、旋轉、命中形狀在 Q5 容許誤差內，實測的最大差寫進 dev_log 與本宣告（改判定，第 8 節）；既有的 Match 判命中情境測試不改判定照過；姿勢的時間 ≤ 現行的 2 倍（同一台機器） |
 | M4 | `pvp-hold` | `weapon.json` 的 `third_person` → `hold`＋可省的 `rules` 片段；Profile 加 `equipment` 維度（`unarmed`／`pistol`／`rifle`），手槍、步槍、空手的規則搬進角色的 Profile；刪 M3 的暫時轉換。出貨資料：射釘槍 `pistol`、AK `rifle`（`rifle` 的規則暫指 `Pistol_*` 片段，行為和今天相同，步槍素材到了只改資料）、拳頭 `unarmed`（兩種拳是 `unarmed` 的開槍規則） | 基準比較同 M3（結構完全相同）；第 9 節場景 8 的遊戲端：只用資料加一個新的 `equipment` 值和一把寫 `"hold"` 的武器 fixture，程式不變；`weapon.json` 讀檔測試照第 8 節改 |
-| M5 | `pvp-anim-cleanup` | 拿掉 `Clip`、`LowerClip`、`UpperClip`、`kClipNames`、`kWeaponRoles`、`ClipSet`、`upperMask`、`ResolveActions`、`ComposeBody`、`RoleClip`、`ParseAnimationSet`、`animations.animset.json`、`presentation.json` 的 `upper_body_root`；文件（`docs/object_fps_pvp/` 的動畫與資產說明、`model.zh-Hant.md` 的現況） | `git grep` 不再有上列名字（文件的歷史紀錄除外）；基準比較與全部測試照過；L1 三平台綠 |
+| M5 | `pvp-anim-cleanup` | 拿掉 `Clip`、`LowerClip`、`UpperClip`、`kClipNames`、`ResolveActions`、`ParseAnimationSet`、`animations.animset.json`、`presentation.json` 的 `upper_body_root`；文件（`docs/object_fps_pvp/` 的動畫與資產說明、`model.zh-Hant.md` 的現況） | `git grep` 不再有上列名字（文件的歷史紀錄除外）；基準比較與全部測試照過；L1 三平台綠 |
 
 - **基準留著**：M5 之後基準測試保留，當「現有動畫沒有非預期的回歸」的長期判定。之後有意改動作（新素材、P1 開淡入），照「改判定的檢證」重產基準。
 - **新功能**（完整的 Rifle_Walk、Rifle_ADS_Walk、外骨骼）：機制在 M2a、M2b 就有，遊戲實景等素材，屆時只加資料（第 9 節）。
@@ -527,7 +527,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | 往垂手混（`:425-428`） | `lowered` 層 `UpperBody` override、權重 `lowered`：`still 0` 的 `lowered` |
 | 動作相對第一幀的增量（`:429-458`） | `action` 層 `UpperBody` additive，`reference: {same_clip_at: 0}`：預設規則 `idle`（`seconds`、`life`、loop）；`{firing: yes}` 10、`{reloading: yes}` 20、`{hit: body}` 30、`{hit: head}` 30（`hit` 一個維度，值互斥，不會平手） |
 | `upperMask`＝`upper_body_root` 以下（`:318-323`） | 遮罩檔 `UpperBody: {include: ["spine_01"]}` |
-| 武器的組只換手的 role，缺的退回角色組（`RoleClip`，`:368-374`） | M3：轉換出的片段規則帶 `weapon: <id>`，比角色的規則具體；M4：改成 `equipment` 的規則＋可省的片段 |
+| 武器的組只換手的 role，缺的退回角色組（`RoleClip`，`:368-374`） | M3：轉換出的片段規則帶 `weapon: <id>`，比角色的規則具體；M4：改成 `equipment` 的規則＋可省的片段〔M4 實作：維度 `equipment`（開放，`none`／`unarmed`／`pistol`／`rifle`）；手上沒有武器（空格、非武器的物品）是 `none`，不併進 `unarmed`，所以下一條的 8 筆不變。`pistol`、`rifle` 各寫 `base`、`aim`、`action` 的 idle、開槍、換彈，條件只寫 `equipment`（和 M3 的 `weapon: <id>` 同具體度）；`unarmed` 只寫開槍（兩種拳，variant `shot`）。武器自己的 `rules` 片段的 scope 是 `{equipment: <hold>, weapon: <路徑>}`：比持握的規則多一個維度，且只屬於這把；`weapon` 維度因此保留〕 |
 
 - **結構相同的前提**：現行在「換彈＋開槍同時、組沒有換彈片段」時播 idle 的增量；Profile 會改播開槍。出貨資料裡有開槍片段的組都有換彈片段，或不會換彈（拳頭）。M0 第一版的矩陣其實收了「拳頭×換彈」（`reload_over_shot/fists` 兩筆就是這種情形，M0 審查第 2 點）；拳頭沒有彈匣、不會換彈（`PvpWorld.cpp` `UseWeapons`），換武器會停掉被收起那把的換彈（`Wielding.hpp` `BeginChange`／`StopReload`），比賽裡到不了，所以矩陣改成只收到得了的組合（拳頭不配含換彈的 4 個情境，164 筆）。M3 若在基準裡看到它就是第 6.4 節第 3 條。
 - **角色組在開槍、換彈時播 idle 的增量**（角色組沒有這兩個 role）：Profile 的開槍、換彈規則只寫在有片段的組（M3 是轉換出的 `weapon: <id>` 規則），角色組沒有規則命中，落到 `action` 層的預設 `idle`，和現行相同。M4 若把「手上沒有物品」和拳頭都歸成同一個 `equipment` 值，要另外確認這 8 筆（M0 審查第 2 點）。
@@ -550,10 +550,12 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | `tests/object_fps_pvp/world/HoldingTests.cpp:41`、`world/WorldTests.cpp:568`、`:592`、`client/ClientTests.cpp:4917`（用 `ComposeBody`、`RoleClip`、`Clip::`） | M3 | 改成走 `Resolve`＋`Evaluate`；`:568` 的「16 個片段」改成數片段池〔M3 檢證者：HEAD 已沒有「16 個片段」的判定，這一項不適用〕 | 守的性質（持握換組、角色讀得進來、形狀數、頭的高度、蹲下頭變低）不變 |
 | `world/ContentTests.cpp:16-62`（`[tp-digest-sets]` 等） | M3 | 改的對象從 `rig.sets` 換成 Profile、遮罩權重、片段序號 | 「內容變、digest 就變」仍守，範圍多了 Profile 與遮罩 |
 | `InventoryRulesTests.cpp:87-246`、`:540`（`third_person` 的讀檔） | M4 | 改成 `hold`、`rules`、`shot_seconds` 的讀檔與拒絕 | 「武器檔壞了讀不起來」照守；「拳頭有兩種拳」改由 Profile 的 `unarmed` 開槍規則與基準守 |
+| `world/AnimationBaselineTests.cpp` 的「舊路徑對基準」、記憶體裡新舊直接比、量姿勢的時間 | M4（原定 M5） | 刪除；寫基準的測試案改用 Profile 的生產端 | 舊路徑（`ComposeBody`、`RoleClip`、組）讀的是武器的 `third_person.clips`，M4 拿掉後沒有資料可讀，所以舊路徑在 M4 刪。「現有動畫沒有非預期的回歸」由「新路徑對基準」照守；新舊直接比與時間是 M3 的量測，數值留在第 8 節上面兩列與 M3 dev_log |
+| `world/HoldingTests.cpp` 的組（`[tp-sets-count]`、`[tp-weapon-set]`、`[tp-fists-set]`、`[tp-table-*]`、`[tp-animset-own-shot]`、`[pvp-profile-aim-fallback]`） | M4 | 改成持握（`[pvp-equipment-*]`、第 9 節場景 8 的遊戲端） | 守的：每把怎麼拿（`hold` 對到 `equipment` 的值）、一個片段池、開槍的跨度、沒有開槍片段時播 idle 的動作量、拳頭的兩種拳（`[pvp-profile-variant]`）。「武器表不能給角色的 role」隨表消失：持握的規則都在角色的 Profile，武器自己的規則經 scope 只加在自己身上（`[pvp-equipment-own-rules]`） |
 
 - 每項的守的性質、緩的面、緊的面、其他判定是否繼續守、證據位置，寫進該批的 dev_log；檢證者 Opus／high 照實際資料確認。
 - P1 選 A 時（第 10 節），開淡入是**有意的行為改變**。基準每筆是單一時刻、沒有前一刻的淡出狀態，開淡入**不改基準**（M0 審查第 1 點附帶）；過渡的行為由第 9 節的測試守，命中形狀只在過渡的時間窗內改變，A/B 量出來寫進 dev_log。
-- **M3 的基準比較**：基準的選擇那一半由 `TodaySamples`（測試裡、照 `ComposeBody` 寫的生產端）產生；M3 加一個由 Plan 產生同形樣本的生產端，M3 期間兩個都對同一個檔比，M5 刪掉 `TodaySamples`。縮放沒有存進檔案（1 MB 上限）；Q5 緩的那一面（additive 加上縮放的差）在 M3 期間新舊兩條路都在時，於記憶體裡直接比（M0 審查第 7 點）。
+- **M3 的基準比較**：基準的選擇那一半由 `TodaySamples`（測試裡、照 `ComposeBody` 寫的生產端）產生；M3 加一個由 Plan 產生同形樣本的生產端，M3 期間兩個都對同一個檔比，M4 刪掉 `TodaySamples`（原定 M5，理由見上表 M4 列）。縮放沒有存進檔案（1 MB 上限）；Q5 緩的那一面（additive 加上縮放的差）在 M3 期間新舊兩條路都在時，於記憶體裡直接比（M0 審查第 7 點）。M4 起舊路徑沒有了，改成檢查每個節點的局部縮放和 rest 的差在 1e-5 內（出貨的片段不縮放；M4 量到最差 1.46e-6）。
 
 ## 9. 驗收：需求第 8 節的 9 個場景
 
@@ -601,6 +603,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 - Q5 的實際差：推算很小（現行與 `ApplyAdditive` 的位移與旋轉數學相同，差在縮放與正規化的順序），M3 量。〔M3 實測：在 M0 的平台容許誤差內，沒有放寬，第 8 節。〕
 - UAL1、`boxing_guard` 對 `Player_V20` 的 unmatched 清單（研究 R7）：沒有實際跑過，M3 第一步列。
 - 姿勢的時間：現行一次約 12 次取樣（研究 R3 引用盤點的 0.44 ms），新的五層約 9～11 次取樣再加 additive 的參考；M2b、M3 量。〔M3 實測（Intel Mac）：每個姿勢 `ComposeBody` 36.5～38.1 µs、Profile 34.4～35.2 µs，比值 0.92～0.97。〕
+- weapon.json 的版本：第 3.4 節沒有寫升版；M4 照其他改格式的檔（`character.json` 5 → 6、`presentation.json` 1 → 2）升 1 → 2，舊格式讀到時回 `unsupported version`。
 - 重生時要不要重設淡出狀態（M3 審查 should-4）：照 Bevy，重生的姿勢會從死亡姿勢淡入，淡入期間的命中形狀也跟著；M5 開淡入時決定。Client 的淡出狀態接線測試也在 M5 開淡入前補。
 - `Resolve` 不配置能不能用測試直接確認（GYO 有沒有配置計數的測試工具）：M2a 查，沒有就寫明改用什麼確認。
 - 逐屬性（修訂 1）對現有素材的影響：retarget 後的片段，若某個骨頭只有旋轉的關鍵影格，那個骨頭的位移會露出下面的層，而不是今天的靜止值。推測差很小（不平移的骨頭，各片段的位移都接近靜止值），M3 的基準比較會量出來；超過 Q5 的上限就是第 6.4 節第 4 條。〔M3 實測：沒有超過，見上一條。〕

@@ -48,20 +48,22 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                       }
                   }) != base,
                   "characterDigest: the clips");
-    // What picks the clips (the profile with the weapons' rules), where they are in the pool, the masks, and the weapon a
-    // player's holding means.
+    // What picks the clips (the profile with the weapons' rules), where they are in the pool, the masks, and the equipment and
+    // the weapon a player's holding means.
     CHECK_MESSAGE(changed([](auto& rig) { rig.profile.rules.front().priority += 1; }) != base, "[tp-digest-sets] characterDigest: a rule");
     CHECK_MESSAGE(changed([](auto& rig) { rig.profile.rules.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the rules' count");
     CHECK_MESSAGE(changed([](auto& rig) { std::swap(rig.binding.clips[0], rig.binding.clips[1]); }) != base,
                   "[tp-digest-sets] characterDigest: a clip's place in the pool");
     CHECK_MESSAGE(changed([](auto& rig) { rig.binding.masks[0][0] = 0.5F; }) != base, "[tp-digest-masks] characterDigest: a mask's weight");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.slots.weapon.values[1] = rig.slots.weapon.values[0]; }) != base,
-                  "[tp-digest-sets] characterDigest: the weapon a holding means");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a set's shot span");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.slots.equipment.values[1] = rig.slots.equipment.values[0]; }) != base,
+                  "[tp-digest-sets] characterDigest: the equipment a holding means");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.slots.weapon.values.pop_back(); }) != base,
+                  "[tp-digest-sets] characterDigest: the weapon each holding means");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a holding's shot span");
     // The default weapon and the fists' table (the set 3: HoldingOf the fists, the weapon table's third).
     CHECK_MESSAGE(changed([](auto& rig) { rig.defaultWeapon = "patchwood_ak/weapon.json"; }) != base,
                   "[pvp-default-weapon-digest] characterDigest: the default weapon");
-    const auto fistsShot = GYO::Engine::Animation::FindRule(shipped.profile, "fists/weapon.json/action.shoot");
+    const auto fistsShot = GYO::Engine::Animation::FindRule(shipped.profile, "action.unarmed_shoot");
     REQUIRE(fistsShot.has_value());
     REQUIRE(shipped.profile.rules[*fistsShot].source.clips.size() == 2U);
     CHECK_MESSAGE(changed([&](auto& rig) {

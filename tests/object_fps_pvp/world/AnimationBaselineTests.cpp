@@ -1,12 +1,10 @@
 // The third person's poses as they are before the animation profile line (animation-profile declaration, batch M0
-// anim-baseline): a matrix of situations x clip sets x moments against the recorded file data/animation_baseline.json.
+// anim-baseline): a matrix of situations x holdings x moments against the recorded file data/animation_baseline.json.
 // Each case keeps the clips it samples (part, clip, time, wrap, weight, added or mixed), every node's model-space
-// position and rotation, and the seven hit shapes in the world. Two producers are held to it (declaration section 8):
-// ComposeBody's (TodaySamples, the pose ComposeBody makes), whose samples must match one for one and whose poses within
-// kPositionTolerance and kAngleTolerance (the float differences between platforms); and the animation profile's
-// (PlanSamples from the playback plan, the pose ResolveBody and PoseBody make), whose samples must be the same ones and
-// whose poses within the same tolerances (Q5, declaration section 8: the profile's poses differ from ComposeBody's by
-// less than the file's rounding, so the platforms' tolerances hold them too).
+// position and rotation, and the seven hit shapes in the world. ComposeBody recorded it; the animation profile is held
+// to it (declaration section 8: PlanSamples from the playback plan, the pose ResolveBody and PoseBody make): the same
+// samples, and the poses within kPositionTolerance and kAngleTolerance (the float differences between platforms; Q5:
+// the profile's poses differ from ComposeBody's by less than the file's rounding, so they hold them too).
 //
 // The file is written by the skipped case "world: write the third person's pose baseline", run on its own with
 // -tc="world: write the third person's pose baseline" --no-skip: a deliberate change of the poses rewrites it, under
@@ -24,7 +22,6 @@
 #include "engine/math/linear/Quaternion.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -53,12 +50,11 @@ constexpr double kSampleTolerance = 1e-5;
 // In world units (metres) and radians.
 constexpr double kPositionTolerance = 0.05e-3;
 constexpr double kAngleTolerance = 0.01 * 3.14159265358979323846 / 180.0;
-// A local scale (no unit): its float noise. ApplyAdditive moves the scale by the motion's, which ComposeBody kept from
-// the aim; the shipped clips do not scale, so only noise is left. Times a bone of up to half a metre: under
-// kPositionTolerance.
+// A local scale (no unit): its float noise. The file keeps no scale; the shipped clips do not scale, so every node keeps
+// its rest's but for noise. Times a bone of up to half a metre: under kPositionTolerance.
 constexpr double kScaleTolerance = 1e-5;
-
-// The sets by sim::ActionPose::holding: the character's own, then the weapon table's order (weapons/weapons.json).
+// What a player holds, by sim::AnimationInput::holding (the case names keep the sets' names they were recorded with):
+// no weapon, then the weapon table's order (weapons/weapons.json).
 constexpr const char* kSetNames[] = {"character", "nailer_v2", "patchwood_ak", "fists"};
 
 struct Case {
@@ -264,67 +260,8 @@ Math::Quaternion RotationOf(const Math::Matrix4& matrix) {
     return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), static_cast<float>(w)};
 }
 
-// The samples ComposeBody (CharacterRig.cpp) mixes for a case today, in its order: the producer of the selection half
-// of the baseline. It restates ComposeBody's choices (the pose half is observed, from PoseBody); a later producer from
-// the playback plan is compared against the same file. The weights are those of ComposeBody's nested blends (floats,
-// as it takes them): idle (1 - move), walk move (1 - jog), jog move jog; the aim's neutral (1 - |aim|) (1 - lowered),
-// up or down |aim| (1 - lowered), lowered lowered.
-std::vector<Sample> TodaySamples(const C::CharacterRig& rig, const Case& c) {
-    const sim::ActionPose actions = sim::ResolveActions(c.locomotion, c.input, rig.rules);
-    const double idleSeconds = c.input.seconds - c.input.lifeSeconds;
-    const double phase = c.locomotion.cycles - std::floor(c.locomotion.cycles);
-    const auto clip = [&](const C::Clip role, const std::uint32_t pick = 0) { return C::RoleClip(rig, actions.holding, role, pick); };
-    const auto progress = [](const Model::AnimationClip& played, const double p) { return std::clamp(p, 0.0, 1.0) * played.duration; };
-    std::vector<Sample> samples;
-    const auto add = [&](const char* part, const Model::AnimationClip& played, const double seconds, const bool loop, const double weight) {
-        if (weight > 0.0) samples.push_back({part, played.name, seconds, loop ? "loop" : "clamp", weight, false, 0.0});
-    };
-    if (actions.lower == sim::LowerClip::Death) {
-        add("body", *clip(C::Clip::Death), actions.lowerSeconds, false, 1.0);
-        return samples;
-    }
-    switch (actions.lower) {
-    case sim::LowerClip::JumpStart: add("lower", *clip(C::Clip::JumpStart), progress(*clip(C::Clip::JumpStart), actions.lowerSeconds), false, 1.0); break;
-    case sim::LowerClip::JumpLoop: add("lower", *clip(C::Clip::JumpLoop), actions.lowerSeconds, true, 1.0); break;
-    case sim::LowerClip::JumpLand: add("lower", *clip(C::Clip::JumpLand), progress(*clip(C::Clip::JumpLand), actions.lowerSeconds), false, 1.0); break;
-    default: {
-        const double move = static_cast<float>(c.locomotion.moveWeight);
-        const double jog = static_cast<float>(c.locomotion.jogWeight);
-        if (c.input.crouched) {
-            add("lower", *clip(C::Clip::CrouchIdle), idleSeconds, true, 1.0 - move);
-            add("lower", *clip(C::Clip::CrouchMove), phase * clip(C::Clip::CrouchMove)->duration, true, move);
-        } else {
-            add("lower", *clip(C::Clip::Idle), idleSeconds, true, 1.0 - move);
-            add("lower", *clip(C::Clip::Walk), phase * clip(C::Clip::Walk)->duration, true, move * (1.0 - jog));
-            add("lower", *clip(C::Clip::Jog), phase * clip(C::Clip::Jog)->duration, true, move * jog);
-        }
-        break;
-    }
-    }
-    const double aim = std::abs(static_cast<double>(actions.aim));
-    const double lowered = actions.lowered;
-    add("upper", *clip(C::Clip::AimNeutral), 0.0, false, (1.0 - aim) * (1.0 - lowered));
-    if (actions.aim != 0.0F) add("upper", *clip(actions.aim < 0 ? C::Clip::AimUp : C::Clip::AimDown), 0.0, false, aim * (1.0 - lowered));
-    add("upper", *clip(C::Clip::Lowered), 0.0, false, lowered);
-    // The action's motion since its first frame (a shot or a reload the set has no clip for: the idle's).
-    const Model::AnimationClip* motion = nullptr;
-    switch (actions.upper) {
-    case sim::UpperClip::Shoot: motion = clip(C::Clip::Shoot, actions.shotClip); break;
-    case sim::UpperClip::Reload: motion = clip(C::Clip::Reload); break;
-    case sim::UpperClip::Hit: motion = clip(C::Clip::Hit); break;
-    case sim::UpperClip::HitHead: motion = clip(C::Clip::HitHead); break;
-    case sim::UpperClip::Aim: break;
-    }
-    if (motion != nullptr) {
-        samples.push_back({"upper", motion->name, progress(*motion, actions.upperProgress), "clamp", 1.0, true, 0.0});
-    } else {
-        samples.push_back({"upper", clip(C::Clip::Idle)->name, idleSeconds, "loop", 1.0, true, 0.0});
-    }
-    return samples;
-}
-
-// The samples the profile's playback plan mixes for a case, in TodaySamples' shape: the producer of the selection half
-// from the plan (declaration section 8). Each sample's weight is what it contributes to the region it poses -- the
+// The samples the profile's playback plan mixes for a case, in the shape ComposeBody's were recorded in: the selection
+// half of the baseline (declaration section 8). Each sample's weight is what it contributes to the region it poses -- the
 // body below the upper body's mask and the upper body --, after the layers above it: an override layer's entries mix
 // toward their values by the layer's weight, so they take that share from what the layers below give there. A sample of
 // a layer without a mask is the lower body's (it is the whole body's while no layer takes the upper body from it:
@@ -391,24 +328,14 @@ std::vector<Sample> PlanSamples(const C::CharacterRig& rig, const Anim::Playback
     return samples;
 }
 
-// A case's samples and pose as ComposeBody makes them, or as the profile does (ResolveBody, PoseBody).
-enum class Producer { Composed, Profile };
-
-Record Pose(const C::CharacterRig& rig, const Case& c, const Producer producer) {
+// A case's samples and pose as the profile makes them (ResolveBody, PoseBody).
+Record Pose(const C::CharacterRig& rig, const Case& c) {
     Record record;
     std::vector<Math::Matrix4> modelSpace;
-    if (producer == Producer::Composed) {
-        record.samples = TodaySamples(rig, c);
-        std::vector<Model::LocalTransform> local;
-        C::ComposeBody(rig, c.locomotion, sim::ResolveActions(c.locomotion, c.input, rig.rules), c.input.crouched,
-                       c.input.seconds - c.input.lifeSeconds, local);
-        C::ModelSpace(rig, local, modelSpace);
-    } else {
-        C::BodyPoser poser = C::MakeBodyPoser(rig);
-        Anim::LayerFades fades;
-        record.samples = PlanSamples(rig, C::ResolveBody(rig, c.locomotion, c.input, fades, poser));
-        C::PoseBody(rig, poser, modelSpace);
-    }
+    C::BodyPoser poser = C::MakeBodyPoser(rig);
+    Anim::LayerFades fades;
+    record.samples = PlanSamples(rig, C::ResolveBody(rig, c.locomotion, c.input, fades, poser));
+    C::PoseBody(rig, poser, modelSpace);
     for (const Math::Matrix4& m : modelSpace) {
         record.positions.insert(record.positions.end(), {m.values[12], m.values[13], m.values[14]});
         const Math::Quaternion q = RotationOf(m);
@@ -443,7 +370,7 @@ std::string Write(const C::CharacterRig& rig, const std::vector<Case>& cases) {
     std::ostringstream out;
     out << "{\n  \"version\": " << kBaselineVersion << ",\n  \"nodes\": " << rig.body->nodes.size() << ",\n  \"cases\": [\n";
     for (std::size_t i = 0; i < cases.size(); ++i) {
-        const Record r = Pose(rig, cases[i], Producer::Composed);
+        const Record r = Pose(rig, cases[i]);
         out << "    {\"name\": " << Quoted(cases[i].name) << ",\n     \"samples\": [";
         for (std::size_t k = 0; k < r.samples.size(); ++k) {
             const Sample& m = r.samples[k];
@@ -512,20 +439,12 @@ double Angle(const double* a, const double* b) {
 
 TEST_CASE("world: write the third person's pose baseline" * doctest::skip()) {
     const C::CharacterRig& rig = *ShippedContent()->character;
-    REQUIRE(rig.sets.size() == std::size(kSetNames));
+    REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
     std::ofstream(kBaselinePath, std::ios::binary) << Write(rig, Cases());
     MESSAGE("wrote " << std::string(kBaselinePath));
 }
 
 namespace {
-
-// How a producer is held to the baseline: its samples one for one in their order, or as the same set (the plan's
-// order of a blend's two clips is not ComposeBody's); its poses within the given tolerances.
-struct Holding {
-    bool sameOrder = true;
-    double position = kPositionTolerance;
-    double angle = kAngleTolerance;
-};
 
 // The same samples, in an order of their own (part, clip, added or mixed, time).
 std::vector<Sample> Sorted(std::vector<Sample> samples) {
@@ -538,7 +457,9 @@ std::vector<Sample> Sorted(std::vector<Sample> samples) {
     return samples;
 }
 
-void CheckAgainstBaseline(const C::CharacterRig& rig, const Producer producer, const Holding& holding) {
+// The profile held to the baseline: its samples as the same set (the plan's order of a blend's two clips is not
+// ComposeBody's), its poses within the tolerances.
+void CheckAgainstBaseline(const C::CharacterRig& rig) {
     const std::vector<Case> cases = Cases();
 
     const auto text = ReadText(kBaselinePath);
@@ -561,7 +482,7 @@ void CheckAgainstBaseline(const C::CharacterRig& rig, const Producer producer, c
         REQUIRE(object.has_value());
         INFO(c.name);
         REQUIRE(AsText(Field(*object, "name")) == c.name);
-        const Record now = Pose(rig, c, producer);
+        const Record now = Pose(rig, c);
 
         // The samples: one for one.
         const auto samples = Field(*object, "samples").AsArray();
@@ -576,8 +497,8 @@ void CheckAgainstBaseline(const C::CharacterRig& rig, const Producer producer, c
                             AsText(Field(*sample, "wrap")), AsNumber(Field(*sample, "weight")), reference.has_value(),
                             reference ? AsNumber(*reference) : 0.0});
         }
-        const std::vector<Sample> made = holding.sameOrder ? now.samples : Sorted(now.samples);
-        if (!holding.sameOrder) file = Sorted(std::move(file));
+        const std::vector<Sample> made = Sorted(now.samples);
+        file = Sorted(std::move(file));
         for (std::size_t k = 0; k < file.size(); ++k) {
             const Sample& m = made[k];
             const Sample& f = file[k];
@@ -603,16 +524,16 @@ void CheckAgainstBaseline(const C::CharacterRig& rig, const Producer producer, c
                          dz = positions[n * 3 + 2] - now.positions[n * 3 + 2];
             const double distance = std::sqrt(dx * dx + dy * dy + dz * dz) * rig.scale;
             worstPosition = std::max(worstPosition, distance);
-            CHECK_MESSAGE(distance <= holding.position, "node " << rig.body->nodes[n].name << " moved " << distance);
+            CHECK_MESSAGE(distance <= kPositionTolerance, "node " << rig.body->nodes[n].name << " moved " << distance);
             const double angle = Angle(&rotations[n * 4], &now.rotations[n * 4]);
             worstAngle = std::max(worstAngle, angle);
-            CHECK_MESSAGE(angle <= holding.angle, "node " << rig.body->nodes[n].name << " turned " << angle);
+            CHECK_MESSAGE(angle <= kAngleTolerance, "node " << rig.body->nodes[n].name << " turned " << angle);
         }
         for (std::size_t s = 0; s < shapes.size() / 3; ++s) {
             const double dx = shapes[s * 3] - now.shapes[s * 3], dy = shapes[s * 3 + 1] - now.shapes[s * 3 + 1], dz = shapes[s * 3 + 2] - now.shapes[s * 3 + 2];
             const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
             worstShape = std::max(worstShape, distance);
-            CHECK_MESSAGE(distance <= holding.position, "hit shape point " << s << " moved " << distance);
+            CHECK_MESSAGE(distance <= kPositionTolerance, "hit shape point " << s << " moved " << distance);
         }
     }
     MESSAGE("worst: node " << worstPosition << " m, " << worstAngle << " rad; hit shape " << worstShape << " m");
@@ -620,89 +541,33 @@ void CheckAgainstBaseline(const C::CharacterRig& rig, const Producer producer, c
 
 } // namespace
 
-TEST_CASE("world: the third person's poses match the baseline recorded before the animation profile line (anim-baseline)") {
-    const C::CharacterRig& rig = *ShippedContent()->character;
-    REQUIRE(rig.sets.size() == std::size(kSetNames));
-    CheckAgainstBaseline(rig, Producer::Composed, Holding{});
-}
-
 TEST_CASE("world: the animation profile plays the baseline's clips at its times, its poses within the platforms' tolerances (pvp-profile)") {
     const C::CharacterRig& rig = *ShippedContent()->character;
-    REQUIRE(rig.slots.weapon.values.size() == std::size(kSetNames));
-    CheckAgainstBaseline(rig, Producer::Profile, Holding{false, kPositionTolerance, kAngleTolerance});
+    REQUIRE(rig.slots.equipment.values.size() == std::size(kSetNames));
+    CheckAgainstBaseline(rig);
 }
 
-TEST_CASE("world: the profile's local poses against ComposeBody's, scale included (pvp-profile, Q5's slack measured in memory)") {
-    // What the file does not keep (declaration section 8): the scale, which ApplyAdditive moves by the motion's and
-    // ComposeBody keeps from the aim. Measured in each node's own space.
+TEST_CASE("world: the animation profile keeps every node's local scale at its rest's (pvp-profile)") {
+    // What the file does not keep (declaration section 8): the scale, which an additive layer moves by its motion's.
     const C::CharacterRig& rig = *ShippedContent()->character;
-    double worstTranslation = 0, worstAngle = 0, worstScale = 0;
-    std::string worstScaleAt;
+    double worst = 0;
+    std::string worstAt;
     for (const Case& c : Cases()) {
-        std::vector<Model::LocalTransform> composed;
-        C::ComposeBody(rig, c.locomotion, sim::ResolveActions(c.locomotion, c.input, rig.rules), c.input.crouched,
-                       c.input.seconds - c.input.lifeSeconds, composed);
         C::BodyPoser poser = C::MakeBodyPoser(rig);
         Anim::LayerFades fades;
         C::ResolveBody(rig, c.locomotion, c.input, fades, poser);
         std::vector<Math::Matrix4> unused;
         C::PoseBody(rig, poser, unused);
-        for (std::size_t n = 0; n < composed.size(); ++n) {
-            const Model::LocalTransform& a = composed[n];
-            const Model::LocalTransform& b = poser.local[n];
-            worstTranslation = std::max(worstTranslation, static_cast<double>(Math::Length(a.translation - b.translation)) * rig.scale);
-            const double qa[4] = {a.rotation.x, a.rotation.y, a.rotation.z, a.rotation.w};
-            const double qb[4] = {b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w};
-            worstAngle = std::max(worstAngle, Angle(qa, qb));
-            const double scale = Math::Length(a.scale - b.scale);
-            if (scale > worstScale) {
-                worstScale = scale;
-                worstScaleAt = c.name + " " + rig.body->nodes[n].name;
+        for (std::size_t n = 0; n < poser.local.size(); ++n) {
+            const double moved = Math::Length(poser.local[n].scale - rig.body->nodes[n].rest.scale);
+            if (moved > worst) {
+                worst = moved;
+                worstAt = c.name + " " + rig.body->nodes[n].name;
             }
         }
     }
-    MESSAGE("local worst: translation " << worstTranslation << " m, rotation " << worstAngle << " rad, scale " << worstScale << " at "
-                                        << worstScaleAt);
-    CHECK(worstTranslation <= kPositionTolerance);
-    CHECK(worstAngle <= kAngleTolerance);
-    CHECK_MESSAGE(worstScale <= kScaleTolerance, "the additive blend moves the scale by the motion's: " << worstScale << " at " << worstScaleAt);
-}
-
-TEST_CASE("world: measure a pose's time, ComposeBody's against the profile's (pvp-profile)" * doctest::skip()) {
-    // Run on its own with --no-skip (declaration 6.1 M3: the profile's pose at most twice ComposeBody's, on one machine).
-    // Each producer poses every case of the matrix, rounds times over; the profile's with one poser for all, as a
-    // Client keeps one.
-    const C::CharacterRig& rig = *ShippedContent()->character;
-    const std::vector<Case> cases = Cases();
-    constexpr int kRounds = 20;
-    std::vector<Math::Matrix4> modelSpace;
-    using Clock = std::chrono::steady_clock;
-    const auto composed = [&] {
-        for (const Case& c : cases) {
-            std::vector<Model::LocalTransform> local;
-            C::ComposeBody(rig, c.locomotion, sim::ResolveActions(c.locomotion, c.input, rig.rules), c.input.crouched,
-                           c.input.seconds - c.input.lifeSeconds, local);
-            C::ModelSpace(rig, local, modelSpace);
-        }
-    };
-    C::BodyPoser poser = C::MakeBodyPoser(rig);
-    std::vector<Anim::LayerFades> fades(cases.size());
-    const auto profiled = [&] {
-        for (std::size_t i = 0; i < cases.size(); ++i) {
-            C::ResolveBody(rig, cases[i].locomotion, cases[i].input, fades[i], poser);
-            C::PoseBody(rig, poser, modelSpace);
-        }
-    };
-    const auto timed = [&](const auto& run) {
-        run();  // warm
-        const Clock::time_point start = Clock::now();
-        for (int r = 0; r < kRounds; ++r) run();
-        return std::chrono::duration<double, std::micro>(Clock::now() - start).count() / (kRounds * static_cast<double>(cases.size()));
-    };
-    const double before = timed(composed);
-    const double after = timed(profiled);
-    MESSAGE("per pose: ComposeBody " << before << " us, profile " << after << " us, ratio " << after / before);
-    CHECK(after <= 2.0 * before);
+    MESSAGE("local scale worst: " << worst << " at " << worstAt);
+    CHECK_MESSAGE(worst <= kScaleTolerance, "[pvp-profile-scale] " << worst << " at " << worstAt);
 }
 
 TEST_CASE("world: the baseline's matrix holds every pick it means to (anim-baseline)") {
@@ -719,7 +584,7 @@ TEST_CASE("world: the baseline's matrix holds every pick it means to (anim-basel
         lowered = lowered || actions.lowered > 0;
         aimUp = aimUp || actions.aim < 0;
         aimDown = aimDown || actions.aim > 0;
-        for (const Sample& m : TodaySamples(rig, c)) secondPunch = secondPunch || m.clip == "Armature|Punch_Cross";
+        for (const Sample& m : Pose(rig, c).samples) secondPunch = secondPunch || m.clip == "Armature|Punch_Cross";
     }
     for (const sim::LowerClip lower : {sim::LowerClip::Locomotion, sim::LowerClip::JumpStart, sim::LowerClip::JumpLoop,
                                        sim::LowerClip::JumpLand, sim::LowerClip::Death}) {

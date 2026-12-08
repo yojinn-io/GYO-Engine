@@ -38,9 +38,10 @@ assets/object_fps_pvp/
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
 ├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak、fists（預設武器：空手時用，不是物品）
-│   ├── weapon.json                         這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有 rules.magazine）；
-│   │                                       選填的 third_person：拿這把時第三人稱換掉的 role 與開槍的跨度
-│   │                                       與兩個視角的定義檔路徑
+│   ├── weapon.json                         version 2：這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有
+│   │                                       rules.magazine）；選填的 third_person：持握 hold（角色 animation_profile 的
+│   │                                       equipment 值）、可省的 rules（這把自己的 gyo.animation_rules 的 catalog id）、
+│   │                                       開槍的跨度 shot_seconds；與兩個視角的定義檔路徑
 │   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json（version 2：事件 → 片段的表，3.4 節）／
 │   │                                       anim_events／event_sounds（換彈聲、開槍聲；沒有就不播，fists 沒有）
 │   │   ├── models/                         完整骨架＋槍的網格；剛體的槍沒有骨架與 skin，零件掛在節點上（patchwood_ak）

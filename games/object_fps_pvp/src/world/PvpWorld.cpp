@@ -1877,7 +1877,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         }
         content.arenas.push_back(std::move(*arena));
     }
-    // The weapons before the character: each weapon's third-person table is a clip set of the character's.
+    // The weapons before the character: each weapon's third_person names an equipment of the character's profile.
     if (!LoadWeapons(fs, root, content, error)) return std::nullopt;
     auto rig = character::LoadCharacterRig(root, content.weapons, error);
     if (!rig) return std::nullopt;

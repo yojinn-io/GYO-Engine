@@ -941,8 +941,8 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
                         const PW::HitRecord& hits) {
         if (owner.userId == user->userId && !departure->cutsceneShows) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
-        // The weapon in its hand: its change of weapons and its clip set, as the Match poses it (none: the character's
-        // own set, no change).
+        // The weapon in its hand: its change of weapons and what it holds, as the Match poses it (none: no weapon, no
+        // change).
         const HeldView* held = helds.Get<HeldView>(id);
         sim::AnimationInput input = PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
                                                          PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));

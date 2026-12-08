@@ -30,7 +30,7 @@ namespace Model = GYO::Engine::Model;
 namespace {
 
 // The weapon table's order (weapons/weapons.json): the sets by sim::AnimationInput::holding.
-constexpr std::uint32_t kCharacter = 0, kNailer = 1, kFists = 3;
+constexpr std::uint32_t kCharacter = 0, kNailer = 1, kAk = 2, kFists = 3;
 
 // A player standing still at 10 s of a life that began at 2 s, holding the given set.
 struct Moment {
@@ -76,8 +76,6 @@ Choice Choose(const C::CharacterRig& rig, const Moment& m) {
 
 TEST_CASE("world: the character's profile picks each layer's rule as the game's actions rank them (pvp-profile)") {
     const C::CharacterRig& rig = *ShippedContent()->character;
-    const std::string nailer = "nailer_v2/weapon.json/";
-
     // Standing with the character's own set: its defaults.
     Choice own = Choose(rig, At(kCharacter));
     CHECK(own.Rule("base") == "base.idle");
@@ -86,13 +84,20 @@ TEST_CASE("world: the character's profile picks each layer's rule as the game's 
     CHECK(own.Rule("lowered") == "lowered.default");
     CHECK(own.Rule("action") == "action.idle");
 
-    // A weapon's table: its idle under the legs and as the action's motion, its aim; what it does not give (the
-    // lowered pose) the character's.
+    // A weapon's hold (the Nailer's: pistol): its idle under the legs and as the action's motion, its aim; what the
+    // hold has no rule for (the lowered pose) the character's.
     Choice held = Choose(rig, At(kNailer));
-    CHECK_MESSAGE(held.Rule("base") == nailer + "base.idle", "[pvp-profile-weapon-idle] the weapon's idle is the legs' too");
-    CHECK(held.Rule("action") == nailer + "action.idle");
-    CHECK(held.Rule("aim") == nailer + "aim");
+    CHECK_MESSAGE(held.Rule("base") == "base.pistol_idle", "[pvp-profile-weapon-idle] the hold's idle is the legs' too");
+    CHECK(held.Rule("action") == "action.pistol_idle");
+    CHECK(held.Rule("aim") == "aim.pistol");
     CHECK(held.Rule("lowered") == "lowered.default");
+    // The AK's hold (rifle) and the fists' (unarmed): the rifle's rules, and the character's own for the bare hands.
+    Choice rifle = Choose(rig, At(kAk));
+    CHECK_MESSAGE(rifle.Rule("base") == "base.rifle_idle", "[pvp-equipment-rifle]");
+    CHECK(rifle.Rule("aim") == "aim.rifle");
+    Choice fists = Choose(rig, At(kFists));
+    CHECK_MESSAGE(fists.Rule("base") == "base.idle", "[pvp-equipment-unarmed] the guard is the character's");
+    CHECK(fists.Rule("aim") == "aim.default");
 
     // Crouched: the crouch over the weapon's idle; a jump over the crouch, taking the gait away.
     Moment crouched = At(kNailer);
@@ -116,16 +121,16 @@ TEST_CASE("world: the character's profile picks each layer's rule as the game's 
     // The actions: a shot, a reload over it, a hit over both; the weapon's clips where it has them.
     Moment acting = At(kNailer);
     acting.input.shotSeconds = 9.95;
-    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == nailer + "action.shoot", "[pvp-profile-actions] a shot");
+    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.pistol_shoot", "[pvp-profile-actions] a shot");
     acting.input.reloadStart = 9.5;
     acting.input.reloadEnd = 11.0;
-    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == nailer + "action.reload", "[pvp-profile-actions] a reload over a shot");
+    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.pistol_reload", "[pvp-profile-actions] a reload over a shot");
     acting.input.hitSeconds = 9.9;
     acting.input.hitPart = sim::HitPart::Head;
     CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.hit_head", "[pvp-profile-actions] a hit over a reload (the character's)");
     acting.input.hitPart = sim::HitPart::Body;
     CHECK(Choose(rig, acting).Rule("action") == "action.hit_body");
-    // The character's own set has no shot: its idle's motion, as before the profile.
+    // No weapon in hand (equipment none) has no shot: its idle's motion, as before the profile.
     Moment bare = At(kCharacter);
     bare.input.shotSeconds = 9.95;
     CHECK_MESSAGE(Choose(rig, bare).Rule("action") == "action.idle", "[pvp-profile-no-shot] no shot clip: the idle's motion");
@@ -155,7 +160,7 @@ TEST_CASE("world: the fists' shot plays the punch its variant picks (pvp-profile
         const Anim::PlanLayer& action = choice.Layer("action");
         REQUIRE(action.Entries().size() == 1U);
         const Anim::PlanEntry& entry = action.Entries().front();
-        CHECK(rig.profile.rules[entry.rule].id == "fists/weapon.json/action.shoot");
+        CHECK(rig.profile.rules[entry.rule].id == "action.unarmed_shoot");
         CHECK_MESSAGE(rig.profile.clips[entry.samples[0].clip].clip == clip, "[pvp-profile-variant] the pick's punch, " << clip);
     }
 }
@@ -349,13 +354,13 @@ TEST_CASE("world: with fades on, a switch moves no node of the local pose more i
 
 TEST_CASE("world: a clip two rules name is retargeted once; two bodies play it each on its own; posing leaves the clips as they were (scene 5, pvp-profile)") {
     const C::CharacterRig& rig = *ShippedContent()->character;
-    // The Nailer's and the AK's rules name the same pistol clips: one entry of the profile's clips, one of the pool.
-    const auto nailerIdle = Anim::FindRule(rig.profile, "nailer_v2/weapon.json/base.idle");
-    const auto akIdle = Anim::FindRule(rig.profile, "patchwood_ak/weapon.json/base.idle");
+    // The pistol's and the rifle's rules name the same pistol clips: one entry of the profile's clips, one of the pool.
+    const auto nailerIdle = Anim::FindRule(rig.profile, "base.pistol_idle");
+    const auto akIdle = Anim::FindRule(rig.profile, "base.rifle_idle");
     REQUIRE(nailerIdle.has_value());
     REQUIRE(akIdle.has_value());
     CHECK(rig.profile.rules[*nailerIdle].source.clips == rig.profile.rules[*akIdle].source.clips);
-    CHECK_MESSAGE(rig.clips.size() == 23U, "the profile's clips are the sets' (each retargeted once)");
+    CHECK_MESSAGE(rig.clips.size() == 23U, "the profile's clips and the character's set's, each retargeted once");
     const std::uint64_t digest = PW::CharacterDigest(rig);
     // Two bodies, each with its own fades and moment: posed in turn, each as it is posed alone.
     const auto posed = [&rig](const sim::AnimationInput& input, Anim::LayerFades& fades, C::BodyPoser& poser) {
