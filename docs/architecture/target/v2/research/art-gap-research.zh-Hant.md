@@ -320,7 +320,7 @@
 
 ## 11. 使用者的決定（2026-12-09）
 
-**原話**：「Q5: 把地址給我，我自己去看。其他照建議」，之後「Q5 選 A」（本卡會話，使用者本人）。
+**原話**：「Q5: 把地址給我，我自己去看。其他照建議」，之後「Q5 選 A」，再補「但是需要找那種霧濛濛的，比較和主題相關。」（本卡會話，使用者本人）。
 
 | 題 | 定下的 | 比過、沒選的 | 牽動 |
 |---|---|---|---|
@@ -329,3 +329,16 @@
 | Q3 | **B**：場景物件用 Goxel 做方塊模型 → Blender 轉 FBX；角色、怪物照 Blender 低多邊形（要骨架） | A 先維持盒子；C 場景物件也走 Blender 低多邊形 | SC1、SC3～SC5、SC8～SC11 換模型時走這條；哪一件先換跟著用到它的批 |
 | Q4 | **A**：第一隻怪物是 Hooded spirits，方塊約 1×1×1.5 m（照 Goxel 標記） | B Maw packs（成群）；C #412 例子的爬行者 | #412 M1 的方塊大小 |
 | Q5 | **A**（使用者看過網站後定，原話「Q5 選 A」）：正式地圖那一期下載一張 CC0 的 HDRI（Poly Haven），照 C3 的處理器烘成天空、diffuse、specular | B 卡片程序合成漸層天空；C 維持清除色 | EV1。哪一張、什麼解析度在正式地圖那一期挑；下載前仍要使用者同意（附檔名、來源、大小），授權記進 `LICENSES/SOURCES.zh-Hant.md`。來源：https://polyhaven.com/hdris 、授權頁 https://polyhaven.com/license |
+
+**Q5 的補充條件（使用者 2026-12-09）**：天空要「霧濛濛的，比較和主題相關」。本卡在 Poly Haven 用 Weather 篩選 `Fog`（https://polyhaven.com/hdris?weather=fog ，2026-12-09 看到 11 張；只看列表，沒下載）：
+
+| 候選（網址 `https://polyhaven.com/a/<id>`） | 說明 | 本卡看法 |
+|---|---|---|
+| `misty_pines` | 霧中的松林 | 最接近杉林、山間溫泉町的題材 |
+| `kloofendal_misty_morning_puresky` | 霧晨，Pure Sky（去掉地面，只有天空） | 地平線以下沒有別處的地景，適合蓋在 voxel 地圖外面 |
+| `kloofendal_28d_misty_puresky` | 起霧，Pure Sky | 同上 |
+| `misty_dawn`、`misty_farm_road`、`kloofendal_misty_morning`、`kloofendal_28d_misty`、`spruit_dawn`、`golf_course_sunrise`、`kloppenheim_04`、`beach_parking` | 其他標了 Fog 的 | 帶地面（農地、海邊、停車場等），地平線以下會露出和地圖不搭的景 |
+
+- 建議（本卡）：在 Pure Sky 版和 `misty_pines` 之間挑。帶地面的版本，地圖邊緣往外看會看到 HDRI 裡的別處地景。
+- 霧的感覺不只靠天空：D1 的距離霧（已合併）照 EV3 在產品接上，霧色取天空地平線附近的顏色，遠景才會一起淡進霧裡。
+- 下載前仍要使用者同意，並附上檔名、解析度、大小；授權到 https://polyhaven.com/license 確認。
