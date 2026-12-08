@@ -64,26 +64,20 @@ struct HitShape final {
 };
 
 // Where each of sim::ProfileValues goes in the character's animation profile (characters/player/animation_profile.json
-// names them), found once at load: each dimension and the value of each of the game's values (in the order of
-// sim::ProfileValues' enums and false, true), each parameter, clock and the variant.
+// names them), found once at load: the dimensions of the player's state, the parameters and the clocks, each in the
+// order of the character's table of them (CharacterRig.cpp), the dimensions of what a player holds, and the variant.
 struct ProfileSlots final {
     struct Dimension final {
         Animation::DimensionId id{};
         std::vector<Animation::ValueId> values;
     };
-    Dimension life;       // alive, dead
-    Dimension jump;       // sim::JumpPhase: none, start, airborne, land
-    Dimension stance;     // stand, crouch
-    Dimension hit;        // sim::ActionHit: none, body, head
-    Dimension reloading;  // no, yes
-    Dimension firing;     // no, yes
+    std::vector<Dimension> states;
     // By sim::AnimationInput::holding: the equipment, none without a weapon or a weapon's third_person, else its hold;
     // the weapon, none but for a weapon with rules of its own, then the weapon's (its path in the weapon table).
     Dimension equipment;
     Dimension weapon;
-    Animation::ParamId move{}, run{}, aim{}, lowered{};
-    Animation::ClockId lifeSeconds{}, deathSeconds{}, gaitCycles{}, jumpStart{}, jumpAir{}, jumpLand{}, hitProgress{}, reloadProgress{},
-        shotProgress{};
+    std::vector<Animation::ParamId> params;
+    std::vector<Animation::ClockId> clocks;
     Animation::VariantId shotClip{};
 };
 
@@ -146,16 +140,26 @@ struct BodyPoser final {
     std::vector<Model::LocalTransform> local;
 };
 [[nodiscard]] BodyPoser MakeBodyPoser(const CharacterRig& rig);
+// A poser kept from one pose to the next (a system's Local, a Client's resource) for the character it was made for: the
+// poser of rig, made anew when the character is another (its content read again).
+struct KeptPoser final {
+    std::shared_ptr<const CharacterRig> rig;
+    BodyPoser poser;
+};
+[[nodiscard]] BodyPoser& PoserFor(KeptPoser& kept, const std::shared_ptr<const CharacterRig>& rig);
 
 // The fading rules each layer keeps (Animation::MakeFades): a switch while one fades still fades from both.
 inline constexpr std::size_t kFadesPerLayer = 2;
 
 // A player's playback plan for the moment, as both ends choose it: the profile's rules for what its locomotion and
 // input say (sim::ProfileValuesOf), its fades moved to input.seconds (Animation::Resolve). Fades left empty are made
-// for the profile here, as a body's first Resolve, and made anew at a respawn (sim::Locomotion::respawned). The plan
-// is the poser's.
+// for the profile here, as a body's first Resolve (and at a new life: sim::Advance). The plan is the poser's.
 const Animation::PlaybackPlan& ResolveBody(const CharacterRig& rig, const sim::Locomotion& locomotion, const sim::AnimationInput& input,
                                            Animation::LayerFades& fades, BodyPoser& poser);
+// A player's animation moved to the moment (sim::Advance) and its plan (ResolveBody), as the Match and the Client move
+// each player's from moment to moment: at a new life its fades are made anew (nothing of the death fades out over it).
+const Animation::PlaybackPlan& AnimateBody(const CharacterRig& rig, sim::Locomotion& locomotion, Animation::LayerFades& fades,
+                                           const sim::AnimationInput& input, BodyPoser& poser);
 
 // The body in model space for the poser's plan (ResolveBody's): the plan posed on the body (AnimationModel::Evaluate),
 // each node's matrix (ModelSpace).

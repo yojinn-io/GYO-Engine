@@ -121,7 +121,7 @@ void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
     HashValue(h, v.transitionSeconds);
     HashValue(h, v.maxFrameDeltaSeconds);
     HashValue(h, v.shotSeconds);
-    HashValue(h, v.setShotSeconds);
+    HashValue(h, v.shotSecondsByHolding);
     HashValue(h, v.jumpStartSeconds);
     HashValue(h, v.jumpLandSeconds);
     HashValue(h, v.hitSeconds);

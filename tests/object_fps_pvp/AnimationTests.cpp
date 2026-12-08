@@ -20,7 +20,7 @@ AnimationRules Rules() {
     rules.walkCycleDistance = 1.0;
     rules.jogCycleDistance = 4.0;
     // Three sets (the character's and two weapons'), each with the presentation's shot span.
-    rules.setShotSeconds.assign(3, rules.shotSeconds);
+    rules.shotSecondsByHolding.assign(3, rules.shotSeconds);
     return rules;
 }
 AnimationInput At(const double seconds, const float z, const bool grounded = true) {
@@ -79,7 +79,7 @@ TEST_CASE("PvP animation: a jump starts, flies and lands, each phase from its mo
     CHECK_MESSAGE(ProfileValuesOf(state, At(1.7, 0, true), rules).jumpLandProgress == 1.0, "[pvp-profile-clocks-held] the landing's clip at its end");
 }
 
-TEST_CASE("PvP animation: an action's clock holds at its end once it is over, the reload's and the death's as the state kept them") {
+TEST_CASE("PvP animation: an action's clock holds at its end once it is over, the reload's as the state kept it; alive, no death's") {
     const AnimationRules rules = Rules();
     Locomotion state;
     AnimationInput input = At(10.0, 0);
@@ -108,15 +108,44 @@ TEST_CASE("PvP animation: an action's clock holds at its end once it is over, th
     // An action of an earlier life: 0.
     after.lifeSeconds = 11.5;
     CHECK(ProfileValuesOf(state, after, rules).reloadProgress == 0.0);
-    // The death: dead, from this death; alive again, from the last the state kept.
+    // The death: dead, from this death; alive again, none (the new life starts afresh: Advance says so).
     AnimationInput dead = At(13.0, 0);
     dead.dead = true;
     dead.lifeSeconds = 12.5;
     CHECK(ProfileValuesOf(state, dead, rules).deathSeconds == doctest::Approx(0.5));
-    Advance(state, dead, rules);
+    CHECK_FALSE(Advance(state, dead, rules));
     AnimationInput again = At(16.0, 0);
     again.lifeSeconds = 15.0;
-    CHECK_MESSAGE(ProfileValuesOf(state, again, rules).deathSeconds == doctest::Approx(3.5), "[pvp-profile-clocks-held] the death's clip keeps its time");
+    CHECK(ProfileValuesOf(state, again, rules).deathSeconds == 0.0);
+}
+
+TEST_CASE("PvP animation: a moment that begins a life after another is a new life, its death seen or not (pvp-profile)") {
+    const AnimationRules rules = Rules();
+    AnimationInput alive = At(1.0, 0);
+    alive.lifeSeconds = 0.5;
+    AnimationInput dead = At(2.0, 0);
+    dead.dead = true;
+    dead.lifeSeconds = 2.0;
+    AnimationInput respawn = At(4.0, 0);
+    respawn.lifeSeconds = 4.0;
+    Locomotion state;
+    CHECK_FALSE_MESSAGE(Advance(state, alive, rules), "[pvp-anim-new-life] the first moment seen is no new life");
+    alive.seconds = 1.5;
+    CHECK_FALSE_MESSAGE(Advance(state, alive, rules), "[pvp-anim-new-life] the same life goes on");
+    CHECK_FALSE_MESSAGE(Advance(state, dead, rules), "[pvp-anim-new-life] a death is no new life");
+    dead.seconds = 3.0;
+    CHECK_FALSE(Advance(state, dead, rules));
+    CHECK_MESSAGE(Advance(state, respawn, rules), "[pvp-anim-new-life] alive after a death");
+    respawn.seconds = 4.5;
+    CHECK_FALSE_MESSAGE(Advance(state, respawn, rules), "[pvp-anim-new-life] once");
+    // A death not seen (a Client that missed its snapshots): another life alive.
+    AnimationInput later = At(9.0, 0);
+    later.lifeSeconds = 8.0;
+    CHECK_MESSAGE(Advance(state, later, rules), "[pvp-anim-new-life] another life, its death unseen");
+    // A death from the first moment seen, then alive.
+    Locomotion fromDeath;
+    CHECK_FALSE(Advance(fromDeath, dead, rules));
+    CHECK_MESSAGE(Advance(fromDeath, respawn, rules), "[pvp-anim-new-life] alive after a death seen from the first moment");
 }
 
 TEST_CASE("PvP animation: each action of this life while it lasts, with its progress; the death; the aim") {
@@ -163,10 +192,10 @@ TEST_CASE("PvP animation: each action of this life while it lasts, with its prog
     input.lifeSeconds = 9.0;
     const ProfileValues dead = ProfileValuesOf(state, input, rules);
     CHECK(dead.dead);
-    CHECK(dead.lifeSeconds == doctest::Approx(1.0));
+    CHECK(dead.lifeElapsedSeconds == doctest::Approx(1.0));
     CHECK(dead.deathSeconds == doctest::Approx(1.0));
     input.lifeSeconds = 10.5;
-    CHECK(ProfileValuesOf(state, input, rules).lifeSeconds == doctest::Approx(-0.5));
+    CHECK(ProfileValuesOf(state, input, rules).lifeElapsedSeconds == doctest::Approx(-0.5));
     CHECK(ProfileValuesOf(state, input, rules).deathSeconds == 0.0);
     AnimationInput aim = At(1.0, 0);
     aim.pitch = -rules.aimUpRadians / 2;
@@ -248,7 +277,7 @@ TEST_CASE("PvP animation: a change of weapons lowers the upper body while the on
 TEST_CASE("PvP animation: a shot plays for the span of what it holds") {
     AnimationRules rules = Rules();
     rules.shotSeconds = 0.2;
-    rules.setShotSeconds = {0.2, 0.5};
+    rules.shotSecondsByHolding = {0.2, 0.5};
     Locomotion state;
     AnimationInput input = At(10.0, 0);
     input.shotSeconds = 9.7;

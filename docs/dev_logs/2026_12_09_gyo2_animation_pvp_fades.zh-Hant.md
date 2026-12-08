@@ -61,7 +61,7 @@ Engine 不動：淡出狀態本來就由作者持有（`LayerFades`），重設�
 - `gyo_object_fps_pvp_world_tests` 262 passed（1 skipped：寫基準的測試案）；`gyo_object_fps_pvp_logic_tests` 119 passed；`gyo_object_fps_pvp_client_tests` 204 passed；`gyo_animation_model_tests` 23 passed。
 - M3 的遊戲端場景 4（測試用的 Profile 變體）照過：有淡入時最差比值 0.84～0.99987，負控制 30.8～36.0。
 - `ctest -L 'cpu|shader'`：300/300 passed（`ctest-cpu-fades.log`）。
-- M4 的 L1（run 48173082653）：linux-x64 success（M3 的 `-Wdangling-reference` 修好了）；macos-arm64 與 windows-x64 在這個 commit 提交時還在跑，結果寫在 PR 的回報。
+- M4 的 L1（run 48173082653）：被新的 push 取代、取消（linux-x64 取消前已 success，M3 的 `-Wdangling-reference` 修好了）；這個 commit 的 L1（run 48180811658）也被 review-2 的 push 取代、取消，M4、M5 由 review-2 commit 的 L1 一起確認。
 
 ## 突變（D184）
 

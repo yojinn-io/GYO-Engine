@@ -106,7 +106,7 @@ TEST_CASE("world: the character's profile picks each layer's rule as the game's 
     CHECK_MESSAGE(crouch.Rule("base") == "base.crouch", "[pvp-profile-crouch] the crouch is the character's");
     CHECK(crouch.Rule("gait") == "gait.crouch");
     crouched.locomotion.jump = sim::JumpPhase::Airborne;
-    crouched.locomotion.jumpSince = 9.5;
+    crouched.locomotion.leftGround = 9.4;
     Choice airborne = Choose(rig, crouched);
     CHECK_MESSAGE(airborne.Rule("base") == "base.jump_airborne", "[pvp-profile-jump] the jump over the crouch");
     CHECK_MESSAGE(airborne.Suppressed("gait"), "[pvp-profile-jump] the jump takes the gait away");
@@ -114,7 +114,8 @@ TEST_CASE("world: the character's profile picks each layer's rule as the game's 
     for (const auto& [phase, rule] : {std::pair{sim::JumpPhase::Start, "base.jump_start"}, std::pair{sim::JumpPhase::Land, "base.jump_land"}}) {
         Moment jumping = At(kCharacter);
         jumping.locomotion.jump = phase;
-        jumping.locomotion.jumpSince = 9.95;
+        jumping.locomotion.leftGround = 9.95;
+        jumping.locomotion.landed = 9.95;
         CHECK(Choose(rig, jumping).Rule("base") == rule);
     }
 
@@ -355,7 +356,7 @@ TEST_CASE("world: with fades on, a switch moves no node of the local pose more i
 namespace {
 
 // The hit shapes of one body at each step of a sweep at 240 steps a second from 9.9 s to 10.4 s, before(t) before the
-// switch at 10 s and after(t) from it on, its locomotion and fades kept from step to step (as the Match keeps them).
+// switch at 10 s and after(t) from it on, moved from step to step as the Match moves it (AnimateBody).
 std::vector<std::vector<C::HitShape>> ShapesAcross(const C::CharacterRig& rig, const std::function<sim::AnimationInput(double)>& before,
                                                    const std::function<sim::AnimationInput(double)>& after) {
     C::BodyPoser poser = C::MakeBodyPoser(rig);
@@ -365,8 +366,7 @@ std::vector<std::vector<C::HitShape>> ShapesAcross(const C::CharacterRig& rig, c
     for (int i = 0; i <= 120; ++i) {
         const double t = 9.9 + i / 240.0;
         const sim::AnimationInput input = t < 10.0 ? before(t) : after(t);
-        sim::Advance(locomotion, input, rig.rules);
-        C::ResolveBody(rig, locomotion, input, fades, poser);
+        C::AnimateBody(rig, locomotion, fades, input, poser);
         std::vector<Math::Matrix4> modelSpace;
         C::PoseBody(rig, poser, modelSpace);
         shapes.push_back(C::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F));
@@ -419,8 +419,12 @@ TEST_CASE("world: with the shipped fades the hit shapes differ from a switch at 
             return input;
         };
     };
-    // The longest fade of the shipped profile's layers (the base's, the gait's and the aim's), and a step to spare.
-    constexpr double kWindow = 0.15 + 1.0 / 240.0;
+    // The longest fade of the shipped profile's layers and rules, and a step to spare.
+    double longest = 0;
+    for (const Anim::CompiledLayer& layer : shipped.profile.layers) longest = std::max(longest, static_cast<double>(layer.fadeSeconds));
+    for (const Anim::CompiledRule& rule : shipped.profile.rules) longest = std::max(longest, static_cast<double>(rule.fadeSeconds));
+    REQUIRE(longest > 0);
+    const double kWindow = longest + 1.0 / 240.0;
     struct Switch {
         std::string name;
         Input before, after;
@@ -482,4 +486,16 @@ TEST_CASE("world: a clip two rules name is retargeted once; two bodies play it e
     CHECK(LargestMove(rig, turnB, posed(b, aloneB, own)) == 0.0);
     CHECK(LargestMove(rig, turnA, turnB) > 1e-3);
     CHECK_MESSAGE(PW::CharacterDigest(rig) == digest, "posing leaves the clips, the profile and the masks as they were");
+}
+
+TEST_CASE("world: a kept poser serves its character from pose to pose and is made anew for another (pvp-profile)") {
+    const auto first = std::make_shared<const C::CharacterRig>(*ShippedContent()->character);
+    const auto second = std::make_shared<const C::CharacterRig>(*ShippedContent()->character);
+    C::KeptPoser kept;
+    const std::vector<double>* clocks = &C::PoserFor(kept, first).clocks;
+    const double* buffer = clocks->data();
+    CHECK(kept.rig == first);
+    CHECK_MESSAGE(C::PoserFor(kept, first).clocks.data() == buffer, "[pvp-poser-kept] the same character: the same buffers");
+    CHECK(C::PoserFor(kept, second).clocks.size() == second->profile.clocks.size());
+    CHECK_MESSAGE(kept.rig == second, "[pvp-poser-kept] another character: made anew for it");
 }

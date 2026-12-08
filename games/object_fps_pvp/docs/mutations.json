@@ -388,8 +388,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        sim::Advance(motion->locomotion, input, rig.rules);\n",
-   "replace": "",
+   "find": "        character::AnimateBody(rig, motion->locomotion, motion->fades, input, poser);",
+   "replace": "        character::ResolveBody(rig, motion->locomotion, input, motion->fades, poser);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot a stride*",
    "expect": "meets its front leg"
@@ -8546,7 +8546,7 @@
     "tp-holding-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "    return rules.setShotSeconds[holding];",
+   "find": "    return rules.shotSecondsByHolding[holding];",
    "replace": "    return rules.shotSeconds;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: a shot plays for the span of what it holds*",
@@ -8624,7 +8624,7 @@
     "tp-holding-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, v.setShotSeconds);",
+   "find": "    HashValue(h, v.shotSecondsByHolding);",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows*",
@@ -12636,8 +12636,8 @@
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    put(slots.stance, v.crouched ? 1 : 0);",
-   "replace": "    put(slots.stance, 0);",
+   "find": "        {\"stance\", {\"stand\", \"crouch\"}, [](const V& v) -> std::size_t { return v.crouched ? 1 : 0; }},",
+   "replace": "        {\"stance\", {\"stand\", \"crouch\"}, [](const V& v) -> std::size_t { return 0; }},",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's profile picks*",
    "expect": "pvp-profile-crouch"
@@ -12675,8 +12675,8 @@
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "    values.deathSeconds = died ? std::max(0.0, now - *died) : 0.0;",
-   "replace": "    values.deathSeconds = died ? now - *died : 0.0;",
+   "find": "    values.deathSeconds = input.dead ? std::max(0.0, now - input.lifeSeconds) : 0.0;",
+   "replace": "    values.deathSeconds = input.dead ? now - input.lifeSeconds : 0.0;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: each action of this life*",
    "expect": "deathSeconds == 0\\.0"
@@ -12701,8 +12701,8 @@
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "    values.reloading = ReloadProgressOf(input).has_value();",
-   "replace": "    values.reloading = ReloadProgressOf(input).has_value() && values.hit == ActionHit::None;",
+   "find": "    values.reloading = Reloading(input);",
+   "replace": "    values.reloading = Reloading(input) && values.hit == ActionHit::None;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: each action of this life*",
    "expect": "reloading\\.reloading|hit\\.reloading"
@@ -12714,24 +12714,24 @@
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    clock(slots.jumpAir, v.jumpAirSeconds);",
-   "replace": "    clock(slots.jumpAir, v.lifeSeconds);",
+   "find": "    {\"jump_air\", &sim::ProfileValues::jumpAirSeconds},",
+   "replace": "    {\"jump_air\", &sim::ProfileValues::lifeElapsedSeconds},",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the animation profile plays the baseline's clips*",
    "expect": "f\\.seconds - m\\.seconds"
   },
   {
-   "id": "pvp-profile-aim-negated",
-   "what": "looking up plays the aim down and down the aim up",
+   "id": "pvp-profile-aim-as-lowered",
+   "what": "the aim plays by the lowered pose's amount",
    "guards": [
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    param(slots.aim, v.aim);",
-   "replace": "    param(slots.aim, -v.aim);",
+   "find": "    {\"aim\", &sim::ProfileValues::aim},",
+   "replace": "    {\"aim\", &sim::ProfileValues::lowered},",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the animation profile plays the baseline's clips*",
-   "expect": "f\\.weight - m\\.weight"
+   "expect": "(moved|turned) [0-9]|f\\.(clip|weight|seconds|part|additive)|samples->Size\\(\\) == now\\.samples\\.size\\(\\)"
   },
   {
    "id": "pvp-profile-variant-unset",
@@ -12922,8 +12922,8 @@
     "animation-profile-declaration 6.1 (M4)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "                    if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) pooled(rule.reference->clip);\n                }\n            } catch (const std::exception& e) {\n                throw std::runtime_error(where + e.what());",
-   "replace": "                    if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) pooled(rule.reference->clip);\n                }\n            } catch (const std::exception& e) {\n                throw;",
+   "find": "                    if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) put(rule.reference->clip);\n                }\n            } catch (const std::exception& e) {\n                throw std::runtime_error(where + e.what());",
+   "replace": "                    if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) put(rule.reference->clip);\n                }\n            } catch (const std::exception& e) {\n                throw;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a weapon of a new hold plays*",
    "expect": "pvp-equipment-clip-unnamed"
@@ -13053,8 +13053,8 @@
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        character::ResolveBody(rig, motion->locomotion, input, motion->fades, poser);",
-   "replace": "        motion->fades = {};\n        character::ResolveBody(rig, motion->locomotion, input, motion->fades, poser);",
+   "find": "        character::AnimateBody(rig, motion->locomotion, motion->fades, input, poser);",
+   "replace": "        motion->fades = {};\n        character::AnimateBody(rig, motion->locomotion, motion->fades, input, poser);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match keeps each player's fades*",
    "expect": "pvp-profile-match-fades"
@@ -13066,7 +13066,7 @@
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    given(\"clocks\", profile.clocks.size(), 9);\n",
+   "find": "    for (const std::string& declared : profile.clocks) given(\"clock\", declared, named(kClocks, declared));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a profile that declares what the game does not give*",
@@ -13079,8 +13079,8 @@
     "animation-profile-declaration 6.1 (M5)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "if (fades.layers.empty() || locomotion.respawned) fades =",
-   "replace": "if (fades.layers.empty()) fades =",
+   "find": "    if (sim::Advance(locomotion, input, rig.rules)) fades = {};",
+   "replace": "    sim::Advance(locomotion, input, rig.rules);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: with the shipped fades*",
    "expect": "pvp-profile-respawn-afresh"
@@ -13092,8 +13092,8 @@
     "animation-profile-declaration 6.1 (M5)"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "state.respawned = !input.dead && state.life && *state.life != input.lifeSeconds;",
-   "replace": "state.respawned = false;",
+   "find": "        const bool newLife = !input.dead && state.life && *state.life != input.lifeSeconds;",
+   "replace": "        const bool newLife = false;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: with the shipped fades*",
    "expect": "pvp-profile-respawn-afresh"
@@ -13118,8 +13118,8 @@
     "animation-profile-declaration 6.1 (M5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        character::ResolveBody(rig, locomotion, input, characters->fades[id], *characters->poser);\n",
-   "replace": "        characters->fades[id] = {};\n        character::ResolveBody(rig, locomotion, input, characters->fades[id], *characters->poser);\n",
+   "find": "        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);\n",
+   "replace": "        motion.fades = {};\n        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the other player's body fades*",
    "expect": "pvp-client-fades-kept"
@@ -13136,6 +13136,45 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: with the shipped fades*",
    "expect": "pvp-profile-fade-window"
+  },
+  {
+   "id": "pvp-profile-jump-airborne-as-land",
+   "what": "an airborne player picks the landing",
+   "guards": [
+    "animation-profile-declaration 6.1 (review-2)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "             case sim::JumpPhase::Airborne: return 2;",
+   "replace": "             case sim::JumpPhase::Airborne: return 3;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "pvp-profile-jump"
+  },
+  {
+   "id": "pvp-anim-new-life-same-life",
+   "what": "every moment alive after another counts as a new life",
+   "guards": [
+    "animation-profile-declaration 6.1 (review-2)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "        const bool newLife = !input.dead && state.life && *state.life != input.lifeSeconds;",
+   "replace": "        const bool newLife = !input.dead && state.life.has_value();",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a moment that begins a life after another*",
+   "expect": "pvp-anim-new-life"
+  },
+  {
+   "id": "pvp-poser-kept-for-another",
+   "what": "a kept poser is used for another character: its buffers are sized for the first",
+   "guards": [
+    "animation-profile-declaration 6.1 (review-2)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (kept.rig != rig) {",
+   "replace": "    if (kept.rig == nullptr) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a kept poser*",
+   "expect": "pvp-poser-kept"
   }
  ]
 }

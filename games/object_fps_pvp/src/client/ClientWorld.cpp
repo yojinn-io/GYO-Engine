@@ -312,11 +312,10 @@ struct ViewmodelPart final {
 // Each shown player's animation (the Client's own: port declaration PV6), and the first-person weapon's state.
 struct ClientCharacters final {
     static constexpr bool kInSummary = false;
-    std::map<K::EntityId, sim::Locomotion> locomotion;
-    // Each shown player's fades of the animation profile (character::ResolveBody), beside its locomotion.
-    std::map<K::EntityId, GYO::Engine::Animation::LayerFades> fades;
-    // The buffers posing a player takes, made at the first pose.
-    std::optional<character::BodyPoser> poser;
+    // Each shown player's locomotion and fades of the animation profile, as the Match keeps them (PlayerMotion).
+    std::map<K::EntityId, PW::PlayerMotion> motions;
+    // The buffers posing a player takes, for the character they were made for.
+    character::KeptPoser poser;
     // The reload whose sound has played (its end tick), so it plays once.
     std::uint64_t reloadSounded = 0;
     // The first-person events abandoned so far (each weapon's each event is told once).
@@ -947,11 +946,10 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         sim::AnimationInput input = PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
                                                          PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
-        sim::Locomotion& locomotion = characters->locomotion[id];
-        sim::Advance(locomotion, input, rig.rules);
-        if (!characters->poser) characters->poser = character::MakeBodyPoser(rig);
-        character::ResolveBody(rig, locomotion, input, characters->fades[id], *characters->poser);
-        character::PoseBody(rig, *characters->poser, modelSpace[id]);
+        PW::PlayerMotion& motion = characters->motions[id];
+        character::BodyPoser& poser = character::PoserFor(characters->poser, rules->character);
+        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);
+        character::PoseBody(rig, poser, modelSpace[id]);
         bodies[id] = &body;
     });
     // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
@@ -964,11 +962,8 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
             if (living.count(id) != 0) characters->shapes.push_back(AimShape{shape.a, shape.b, shape.radius, id});
         }
     }
-    for (auto it = characters->locomotion.begin(); it != characters->locomotion.end();) {
-        it = bodies.count(it->first) == 0 ? characters->locomotion.erase(it) : std::next(it);
-    }
-    for (auto it = characters->fades.begin(); it != characters->fades.end();) {
-        it = bodies.count(it->first) == 0 ? characters->fades.erase(it) : std::next(it);
+    for (auto it = characters->motions.begin(); it != characters->motions.end();) {
+        it = bodies.count(it->first) == 0 ? characters->motions.erase(it) : std::next(it);
     }
     for (const K::EntityId part : parts.Entities()) {
         const CharacterPart& which = *parts.Get<CharacterPart>(part);

@@ -64,6 +64,11 @@ struct Case {
     sim::AnimationInput input;
 };
 
+// The shipped presentation's jump start (an airborne body left the ground this long before it was airborne).
+double JumpStartSeconds() {
+    return ShippedContent()->character->rules.jumpStartSeconds;
+}
+
 // One situation at a moment (variant 0 or 1 moves the clocks, the phase and the amounts).
 Case Situation(const std::string& situation, const std::uint32_t set, const int variant) {
     Case c;
@@ -100,17 +105,17 @@ Case Situation(const std::string& situation, const std::uint32_t set, const int 
         l.moveWeight = 0.7 + 0.3 * v;
     } else if (situation == "jump_start") {
         l.jump = sim::JumpPhase::Start;
-        l.jumpSince = now - 0.04 - 0.03 * v;
+        l.leftGround = now - 0.04 - 0.03 * v;
         l.grounded = false;
         in.grounded = false;
     } else if (situation == "jump_airborne") {
         l.jump = sim::JumpPhase::Airborne;
-        l.jumpSince = now - 0.5 - 0.2 * v;
+        l.leftGround = now - 0.5 - 0.2 * v - JumpStartSeconds();
         l.grounded = false;
         in.grounded = false;
     } else if (situation == "jump_land") {
         l.jump = sim::JumpPhase::Land;
-        l.jumpSince = now - 0.06 + 0.03 * v;
+        l.landed = now - 0.06 + 0.03 * v;
     } else if (situation == "death") {
         in.dead = true;
         in.lifeSeconds = now - 0.6 - 0.5 * v;
@@ -156,7 +161,7 @@ Case Situation(const std::string& situation, const std::uint32_t set, const int 
         in.pitch = static_cast<float>(-0.6 + 1.0 * v);
     } else if (situation == "airborne_reload") {
         l.jump = sim::JumpPhase::Airborne;
-        l.jumpSince = now - 0.3;
+        l.leftGround = now - 0.3 - JumpStartSeconds();
         l.grounded = false;
         in.grounded = false;
         in.reloadStart = now - 0.4 - 0.5 * v;

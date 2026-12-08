@@ -623,7 +623,7 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     // Shooting the Nailer (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
     up.holding = 1;
     down.holding = 1;
-    up.shotSeconds = up.seconds - 0.5 * rig.rules.setShotSeconds[1];
+    up.shotSeconds = up.seconds - 0.5 * rig.rules.shotSecondsByHolding[1];
     down.shotSeconds = up.shotSeconds;
     CHECK_MESSAGE(Math::Length(headAt(up, sim::Locomotion{})[0].a - headAt(down, sim::Locomotion{})[0].a) > 0.05F,
                   "[pvp-aim-shooting] the head follows the aim while shooting");

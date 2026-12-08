@@ -33,7 +33,7 @@ struct AnimationRules final {
     double shotSeconds = 1.0 / 6.0;
     // The shot's span by what a player holds (AnimationInput::holding): a weapon's own (its third_person shot_seconds)
     // or shotSeconds. AnimationInput::holding is an index into it.
-    std::vector<double> setShotSeconds;
+    std::vector<double> shotSecondsByHolding;
     double jumpStartSeconds = 0.1;
     double jumpLandSeconds = 0.1;
     double hitSeconds = 1.0 / 3.0;
@@ -114,8 +114,8 @@ struct AnimationInput final {
     std::uint32_t shotClip = 0;
 };
 
-// The locomotion one player carries from moment to moment, and when its last jump, landing, reload and death began:
-// their clips keep their own time once they are over (a clip fading out does not start again).
+// The locomotion one player carries from moment to moment, and when its last jump, landing and reload began: their
+// clips keep their own time once they are over (a clip fading out does not start again).
 struct Locomotion final {
     bool started = false;
     double seconds = 0;
@@ -125,22 +125,21 @@ struct Locomotion final {
     double moveWeight = 0;  // 0 standing, 1 moving (eased over transitionSeconds)
     double jogWeight = 0;   // the jog clip's share of the gait
     JumpPhase jump = JumpPhase::Grounded;
-    double jumpSince = 0;
     bool grounded = true;
-    double leftGround = 0;  // the last jump's start (its Start phase's)
-    double landed = 0;      // the last landing's start
+    // The last jump's start (its Start phase's; it is airborne from leftGround + jumpStartSeconds) and the last
+    // landing's: before the first, each a phase long over.
+    double leftGround = 0;
+    double landed = 0;
     std::optional<double> reloadStart;  // the last reload's span (AnimationInput::reloadStart, reloadEnd)
     std::optional<double> reloadEnd;
-    std::optional<double> diedAt;  // the last death's start
-    // The start of the life or death it last saw (AnimationInput::lifeSeconds), and whether this moment begins a life after
-    // another (a respawn, its death seen or not): a new life starts its animation afresh, with nothing fading from the last.
-    std::optional<double> life;
-    bool respawned = false;
+    std::optional<double> life;  // the start of the life or death it last saw (AnimationInput::lifeSeconds)
 };
 
 // Moves the locomotion to input.seconds. A step longer than maxFrameDeltaSeconds counts as that long; a planar jump
-// longer than a stride in one step (a respawn, a correction) is not walked.
-void Advance(Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
+// longer than a stride in one step (a respawn, a correction) is not walked. Returns whether this moment begins a life
+// after another (a respawn, its death seen or not): a new life's animation starts afresh, nothing of the last fading
+// out (its fades made anew: character::ResolveBody).
+bool Advance(Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
 
 // The hit a player's upper body plays: the head's, or the body's for any other part.
 enum class ActionHit : std::uint8_t { None = 0, Body = 1, Head = 2 };
@@ -164,11 +163,11 @@ struct ProfileValues final {
     float run = 0;
     float aim = 0;
     float lowered = 0;
-    // The clocks: the seconds of this life, the seconds of the last death (from 0), the gait cycles walked, the jump's
+    // The clocks: the seconds since this life (or this death) began, the seconds of this death (from 0; 0 alive), the gait cycles walked, the jump's
     // phases (the start's and the landing's progress, 0 to 1, and the seconds in the air), and each action's progress,
     // 0 to 1. Each keeps going, or holds at its end, once its phase or action is over (a clip fading out keeps its own
     // time, as Bevy's do); an action of an earlier life is 0.
-    double lifeSeconds = 0;
+    double lifeElapsedSeconds = 0;
     double deathSeconds = 0;
     double gaitCycles = 0;
     double jumpStartProgress = 0;

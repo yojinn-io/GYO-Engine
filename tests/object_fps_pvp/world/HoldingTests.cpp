@@ -61,7 +61,7 @@ sim::AnimationInput Lowered(sim::AnimationInput input, const double amount) {
 }
 // A shot or a reload halfway through.
 sim::AnimationInput Shooting(const C::CharacterRig& rig, sim::AnimationInput input) {
-    input.shotSeconds = input.seconds - 0.5 * rig.rules.setShotSeconds[input.holding];
+    input.shotSeconds = input.seconds - 0.5 * rig.rules.shotSecondsByHolding[input.holding];
     return input;
 }
 sim::AnimationInput Reloading(sim::AnimationInput input) {
@@ -211,11 +211,11 @@ TEST_CASE("world: the shipped weapons hold as their files say; no weapon in hand
     CHECK_MESSAGE(rig.clips.size() == 23U, "[tp-pool-shared]");
     CHECK_MESSAGE(rig.profile.clips.size() == rig.clips.size(), "[tp-pool-shared] every pool clip is the profile's");
     // Each weapon's shot span: its third_person's (the same value as the presentation's).
-    REQUIRE(rig.rules.setShotSeconds.size() == content.weapons.size() + 1);
-    CHECK_MESSAGE(rig.rules.setShotSeconds[0] == rig.rules.shotSeconds, "[tp-shot-seconds] no weapon: the presentation's");
-    CHECK_MESSAGE(rig.rules.setShotSeconds[1] == 0.1666667, "[tp-shot-seconds] the Nailer's");
-    CHECK_MESSAGE(rig.rules.setShotSeconds[2] == 0.1666667, "[tp-shot-seconds] the AK's");
-    CHECK_MESSAGE(rig.rules.setShotSeconds[3] == 0.5, "[tp-shot-seconds] the fists', whichever punch");
+    REQUIRE(rig.rules.shotSecondsByHolding.size() == content.weapons.size() + 1);
+    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[0] == rig.rules.shotSeconds, "[tp-shot-seconds] no weapon: the presentation's");
+    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[1] == 0.1666667, "[tp-shot-seconds] the Nailer's");
+    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[2] == 0.1666667, "[tp-shot-seconds] the AK's");
+    CHECK_MESSAGE(rig.rules.shotSecondsByHolding[3] == 0.5, "[tp-shot-seconds] the fists', whichever punch");
 }
 
 TEST_CASE("world: the hold in hand poses the upper body; the lowered pose and a shot without a clip; the legs stay the gait's") {
@@ -309,7 +309,7 @@ TEST_CASE("world: a weapon's hold is an equipment of the profile; without third_
     REQUIRE_MESSAGE(rig.has_value(), error);
     CHECK_MESSAGE(ValueNames(*rig, rig->slots.equipment) == (std::vector<std::string>{"none", "none", "pistol", "unarmed"}),
                   "[pvp-equipment-none] a weapon without third_person holds none");
-    CHECK_MESSAGE(rig->rules.setShotSeconds == (std::vector<double>{rig->rules.shotSeconds, rig->rules.shotSeconds, 0.5, rig->rules.shotSeconds}),
+    CHECK_MESSAGE(rig->rules.shotSecondsByHolding == (std::vector<double>{rig->rules.shotSeconds, rig->rules.shotSeconds, 0.5, rig->rules.shotSeconds}),
                   "[tp-shot-seconds] a weapon's own, else the presentation's");
     CHECK_MESSAGE(IdleLike(*rig, Shooting(*rig, Holding(1, 1.0))), "[pvp-equipment-none] its shot plays the idle's motion");
     CHECK_MESSAGE(IdleLike(*rig, Reloading(Holding(3, 1.0))), "[pvp-equipment-unarmed] the bare hands do not reload");
@@ -475,5 +475,5 @@ TEST_CASE("world: a profile that declares what the game does not give stops the 
     // A clock more: it would stay at 0, so the load stops.
     folder.Profile(R"("shot"],)", R"("shot", "extra"],)");
     CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-slots]");
-    CHECK_MESSAGE(error.find("10 clocks, the game gives 9") != std::string::npos, "[pvp-profile-slots] " << error);
+    CHECK_MESSAGE(error.find("clock 'extra' the game does not give") != std::string::npos, "[pvp-profile-slots] " << error);
 }

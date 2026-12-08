@@ -59,7 +59,7 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                   "[tp-digest-sets] characterDigest: the equipment a holding means");
     CHECK_MESSAGE(changed([](auto& rig) { rig.slots.weapon.values.pop_back(); }) != base,
                   "[tp-digest-sets] characterDigest: the weapon each holding means");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a holding's shot span");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.shotSecondsByHolding[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a holding's shot span");
     // The default weapon and the fists' table (the set 3: HoldingOf the fists, the weapon table's third).
     CHECK_MESSAGE(changed([](auto& rig) { rig.defaultWeapon = "patchwood_ak/weapon.json"; }) != base,
                   "[pvp-default-weapon-digest] characterDigest: the default weapon");
@@ -73,7 +73,7 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                   "[tp-digest-fists] characterDigest: the fists' punches' order (the shot's clip picks by it)");
     CHECK_MESSAGE(changed([&](auto& rig) { rig.profile.rules[*fistsShot].source.clips.pop_back(); }) != base,
                   "[tp-digest-fists] characterDigest: one punch fewer");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[3] += 0.1; }) != base, "[tp-digest-fists] characterDigest: the fists' shot span");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.shotSecondsByHolding[3] += 0.1; }) != base, "[tp-digest-fists] characterDigest: the fists' shot span");
     CHECK_MESSAGE(changed([](auto& rig) { rig.rules.walkCycleDistance += 0.1; }) != base, "characterDigest: the animation rules");
     CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
 }
