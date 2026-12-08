@@ -29,8 +29,6 @@ namespace Anim = GYO::Engine::Animation;
 
 namespace {
 
-constexpr const char* kUal1 = "object_fps_pvp.model.animation.ual1_mannequin";
-
 // The pose of a moment standing still: every node's local transform, the model-space matrices and the hit shapes.
 struct Pose {
     std::vector<Model::LocalTransform> local;
@@ -96,10 +94,10 @@ bool SameTransform(const Model::LocalTransform& a, const Model::LocalTransform& 
            a.scale.x == b.scale.x && a.scale.y == b.scale.y && a.scale.z == b.scale.z;
 }
 
-// A copy of the character's files (and the models they name) under a temporary root, its animation set as given.
+// A copy of the character's files (and the models they name) under a temporary root.
 struct CharacterFolder {
     std::filesystem::path root;
-    explicit CharacterFolder(const std::string& animationSet) {
+    CharacterFolder() {
         std::random_device random;
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_character_" + std::to_string(random()));
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
@@ -110,7 +108,6 @@ struct CharacterFolder {
             std::filesystem::create_directories((root / file).parent_path());
             std::filesystem::copy_file(shipped / file, root / file);
         }
-        std::ofstream(root / "characters/player/animations.animset.json", std::ios::binary) << animationSet;
     }
     // character.json's animation_binding.unanimated_nodes replaced (the text of the member's value).
     void Unanimated(const std::string& nodes) const {
@@ -126,8 +123,10 @@ struct CharacterFolder {
         std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
     }
     // A text of characters/player/animation_profile.json replaced.
-    void Profile(const std::string& from, const std::string& to) const {
-        const std::filesystem::path file = root / "characters/player/animation_profile.json";
+    void Profile(const std::string& from, const std::string& to) const { Replace("characters/player/animation_profile.json", from, to); }
+    // A text of a file of the folder replaced.
+    void Replace(const std::string& path, const std::string& from, const std::string& to) const {
+        const std::filesystem::path file = root / path;
         std::string text;
         {
             std::ifstream in(file, std::ios::binary);
@@ -161,30 +160,6 @@ struct CharacterFolder {
     CharacterFolder(const CharacterFolder&) = delete;
     CharacterFolder& operator=(const CharacterFolder&) = delete;
 };
-
-std::string ClipText(const std::string& clip, const std::string& model = kUal1) {
-    return R"({"model_asset_id": ")" + model + R"(", "clip": "Armature|)" + clip + R"("})";
-}
-// An animation set of version 2 with the shipped roles but the ones dropped, and the ones added.
-std::string SetText(const std::vector<std::string>& dropped, const std::vector<std::pair<std::string, std::string>>& added = {}) {
-    const std::vector<std::pair<std::string, std::string>> shipped = {
-        {"idle", ClipText("Idle_Loop")},           {"walk", ClipText("Walk_Loop")},         {"jog", ClipText("Jog_Fwd_Loop")},
-        {"jump_start", ClipText("Jump_Start")},    {"jump_loop", ClipText("Jump_Loop")},    {"jump_land", ClipText("Jump_Land")},
-        {"death", ClipText("Death01")},            {"aim_up", ClipText("Pistol_Aim_Up")},   {"aim_neutral", ClipText("Pistol_Aim_Neutral")},
-        {"aim_down", ClipText("Pistol_Aim_Down")}, {"hit", ClipText("Hit_Chest")},          {"hit_head", ClipText("Hit_Head")},
-        {"crouch_idle", ClipText("Crouch_Idle_Loop")}, {"crouch_move", ClipText("Crouch_Fwd_Loop")}, {"lowered", ClipText("Idle_Loop")}};
-    std::string text = R"({"version": 2, "clips": {)";
-    bool first = true;
-    const auto add = [&](const std::string& role, const std::string& clip) {
-        text += (first ? "\"" : ", \"") + role + "\": " + clip;
-        first = false;
-    };
-    for (const auto& [role, clip] : shipped) {
-        if (std::find(dropped.begin(), dropped.end(), role) == dropped.end()) add(role, clip);
-    }
-    for (const auto& [role, clip] : added) add(role, clip);
-    return text + "}}";
-}
 
 // A weapon held as given (none: no third_person), with a magazine; each its own path.
 sim::WeaponDefinition Weapon(std::optional<sim::ThirdPersonHold> hold, const std::string& path = "test/weapon.json") {
@@ -343,7 +318,7 @@ TEST_CASE("world: a weapon's hold is an equipment of the profile; without third_
 }
 
 TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's, from data alone (scene 8, pvp-hold)") {
-    CharacterFolder folder(SetText({}));
+    CharacterFolder folder;
     // The bow's own rules: its aim, and its shot; the hit and the rest stay the character's.
     folder.Rules("test.bow_rules", R"({"schema": "gyo.animation_rules", "version": 1, "rules": [
         {"id": "aim", "layer": "aim", "when": {},
@@ -393,7 +368,7 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
     CHECK_MESSAGE(RuleOf(*ownPistol, Shooting(*ownPistol, Holding(2, 1.0)), "action") == "action.pistol_shoot",
                   "[pvp-equipment-own-over-hold] the other pistol's shot");
     // A hold the profile itself gains, with no rules of the weapon's: the profile's defaults.
-    CharacterFolder plain(SetText({}));
+    CharacterFolder plain;
     plain.Profile(R"("pistol", "rifle"])", R"("pistol", "rifle", "bow"])");
     const auto known = C::LoadCharacterRig(plain.root.string(), {Weapon(Hold("bow"), "test/bow.json")}, error);
     REQUIRE_MESSAGE(known.has_value(), "[pvp-equipment-new-value] " << error);
@@ -411,10 +386,11 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
     CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {broken}, error).has_value(), "[pvp-equipment-rules-refused]");
     CHECK_MESSAGE(error.find("weapons/test/bow.json: third_person rules 'test.broken_rules': BadVersion") != std::string::npos,
                   "[pvp-equipment-rules-refused] " << error);
-    // A clip of a library the catalog does not name, though another library has a clip of that name: refused.
+    // A clip of a library the catalog does not name, though another library's clip of that name is in the pool already
+    // (the presentation's walk): refused.
     folder.Rules("test.stray_rules", R"({"schema": "gyo.animation_rules", "version": 1, "rules": [
         {"id": "aim", "layer": "aim", "when": {},
-         "source": {"clip": {"library": "no.such.model", "clip": "Armature|Idle_Loop"}, "time": {"mode": "still", "at": 0}}}]})");
+         "source": {"clip": {"library": "no.such.model", "clip": "Armature|Walk_Loop"}, "time": {"mode": "still", "at": 0}}}]})");
     sim::WeaponDefinition stray = *bow;
     stray.thirdPerson->rules = "test.stray_rules";
     CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {stray}, error).has_value(), "[tp-pool-key]");
@@ -433,30 +409,38 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
                   "[pvp-equipment-clip-unnamed] names the weapon and the clip: " << error);
 }
 
-TEST_CASE("world: the character's animation set names every role but shoot and reload, of version 2, only roles it knows") {
-    const auto load = [](const std::string& set, std::string& error) {
-        CharacterFolder folder(set);
-        return C::LoadCharacterRig(folder.root.string(), {}, error);
-    };
+TEST_CASE("world: the presentation's gait clips set the cycle distances; one the models lack or another version stops the load") {
     std::string error;
-    const auto plain = load(SetText({}), error);
-    REQUIRE_MESSAGE(plain.has_value(), "[tp-animset-own] " << error);
-    for (const char* role : {"idle", "walk", "aim_neutral", "death", "crouch_move", "lowered"}) {
-        CHECK_FALSE_MESSAGE(load(SetText({role}), error).has_value(), "[tp-animset-missing] " << role);
-        CHECK_MESSAGE(error.find("the role '" + std::string(role) + "' is missing") != std::string::npos, "[tp-animset-missing] " << error);
-    }
-    CHECK_FALSE_MESSAGE(load(SetText({}, {{"dance", ClipText("Idle_Loop")}}), error).has_value(), "[tp-animset-unknown]");
-    CHECK_MESSAGE(error.find("animations.animset.json: no role 'dance'") != std::string::npos, "[tp-animset-unknown] " << error);
-    CHECK_FALSE_MESSAGE(load(R"({"version": 1, "clips": {}})", error).has_value(), "[tp-animset-version]");
-    CHECK_MESSAGE(error.find("animations.animset.json: unsupported version") != std::string::npos, "[tp-animset-version] " << error);
+    CharacterFolder plain;
+    const auto shipped = C::LoadCharacterRig(plain.root.string(), {}, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    // The walk's clip the jog's: the walk's cycle is the jog's clip at the walk's speed.
+    CharacterFolder jogging;
+    jogging.Replace("characters/player/presentation.json", "Armature|Walk_Loop", "Armature|Jog_Fwd_Loop");
+    const auto walkAsJog = C::LoadCharacterRig(jogging.root.string(), {}, error);
+    REQUIRE_MESSAGE(walkAsJog.has_value(), error);
+    CHECK_MESSAGE(walkAsJog->rules.walkCycleDistance != doctest::Approx(shipped->rules.walkCycleDistance), "[pvp-presentation-gait-clip]");
+    CHECK_MESSAGE(walkAsJog->rules.walkCycleDistance ==
+                      doctest::Approx(shipped->rules.jogCycleDistance / shipped->rules.jogNativeSpeed * shipped->rules.walkNativeSpeed),
+                  "[pvp-presentation-gait-clip] the clip's length at the walk's speed");
+    CharacterFolder missing;
+    missing.Replace("characters/player/presentation.json", "Armature|Walk_Loop", "Armature|No_Such_Walk");
+    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(missing.root.string(), {}, error).has_value(), "[pvp-presentation-gait-missing]");
+    CHECK_MESSAGE((error.find("presentation.json: locomotion.walk: ") != std::string::npos &&
+                   error.find("has no clip 'Armature|No_Such_Walk'") != std::string::npos),
+                  "[pvp-presentation-gait-missing] " << error);
+    CharacterFolder old;
+    old.Replace("characters/player/presentation.json", R"("version": 2)", R"("version": 1)");
+    CHECK_FALSE_MESSAGE(C::LoadCharacterRig(old.root.string(), {}, error).has_value(), "[pvp-presentation-version]");
+    CHECK_MESSAGE(error.find("presentation.json: unsupported version") != std::string::npos, "[pvp-presentation-version] " << error);
 }
 
 TEST_CASE("world: the character digest does not follow a model in the catalog that nothing names") {
     std::string error;
-    CharacterFolder plain(SetText({}));
+    CharacterFolder plain;
     const auto before = C::LoadCharacterRig(plain.root.string(), {}, error);
     REQUIRE_MESSAGE(before.has_value(), error);
-    CharacterFolder more(SetText({}));
+    CharacterFolder more;
     const std::filesystem::path catalog = more.root / "asset_catalog.json";
     std::string text;
     {
@@ -475,7 +459,7 @@ TEST_CASE("world: the character digest does not follow a model in the catalog th
 
 TEST_CASE("world: a library that leaves a body node unanimated that the character does not name stops the load, naming it (scene 7, pvp-profile)") {
     std::string error;
-    CharacterFolder folder(SetText({}));
+    CharacterFolder folder;
     REQUIRE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), error);
     // The mesh's node declared, the face's left out: the face's nodes are named, the mesh's not.
     folder.Unanimated(R"(["Player_LowPoly"])");
@@ -487,7 +471,7 @@ TEST_CASE("world: a library that leaves a body node unanimated that the characte
 
 TEST_CASE("world: a profile that declares what the game does not give stops the load, naming it (pvp-profile)") {
     std::string error;
-    CharacterFolder folder(SetText({}));
+    CharacterFolder folder;
     // A clock more: it would stay at 0, so the load stops.
     folder.Profile(R"("shot"],)", R"("shot", "extra"],)");
     CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-slots]");

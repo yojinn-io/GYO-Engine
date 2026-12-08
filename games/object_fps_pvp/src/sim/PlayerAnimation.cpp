@@ -35,12 +35,20 @@ std::optional<PresentationFile> ParsePresentation(const std::string_view text, s
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the presentation");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
         PresentationFile file;
         file.referenceSpeed = Positive(json, "reference_speed");
         const auto locomotion = data::AsObject(data::Member(json, "locomotion"), "locomotion");
-        file.walkNativeSpeed = Positive(locomotion, "walk_native_speed");
-        file.jogNativeSpeed = Positive(locomotion, "jog_native_speed");
+        const auto gaitClip = [&locomotion](const std::string_view name, ClipRef& clip, double& nativeSpeed) {
+            const std::string what = "locomotion." + std::string{name};
+            const auto gait = data::AsObject(data::Member(locomotion, name), what);
+            const auto ref = data::AsObject(data::Member(gait, "clip"), what + ".clip");
+            clip = ClipRef{data::String(data::Member(ref, "library"), what + ".clip library"), data::String(data::Member(ref, "clip"), what + ".clip clip")};
+            nativeSpeed = data::Number(data::Member(gait, "native_speed"), what + ".native_speed");
+            if (!std::isfinite(nativeSpeed) || nativeSpeed <= 0) throw std::runtime_error(what + ".native_speed is not a finite positive number");
+        };
+        gaitClip("walk", file.walkClip, file.walkNativeSpeed);
+        gaitClip("jog", file.jogClip, file.jogNativeSpeed);
         if (file.jogNativeSpeed <= file.walkNativeSpeed) throw std::runtime_error("the jog is not faster than the walk");
         file.transitionSeconds = Positive(json, "transition_seconds");
         file.maxFrameDeltaSeconds = Positive(json, "max_frame_delta_seconds");
@@ -52,7 +60,6 @@ std::optional<PresentationFile> ParsePresentation(const std::string_view text, s
         const auto aim = data::AsObject(data::Member(json, "aim"), "aim");
         file.aimUpRadians = static_cast<float>(Positive(aim, "up_pitch_radians"));
         file.aimDownRadians = static_cast<float>(Positive(aim, "down_pitch_radians"));
-        file.upperBodyRoot = data::String(data::Member(json, "upper_body_root"), "upper_body_root");
         const auto sockets = data::AsObject(data::Member(json, "sockets"), "sockets");
         for (const auto member : sockets) {
             const std::string name{member.key};
@@ -113,19 +120,6 @@ std::vector<RoleClips> ReadRoleClips(const Json::ObjectView& clips) {
         roles.push_back(std::move(read));
     }
     return roles;
-}
-
-std::optional<std::vector<RoleClips>> ParseAnimationSet(const std::string_view text, std::string& error) {
-    error.clear();
-    try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the animation set");
-        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
-        return ReadRoleClips(data::AsObject(data::Member(json, "clips"), "clips"));
-    } catch (const std::exception& exception) {
-        error = exception.what();
-        return std::nullopt;
-    }
 }
 
 AnimationRules MakeAnimationRules(const PresentationFile& file, const double walkClipSeconds, const double jogClipSeconds) {
@@ -265,39 +259,6 @@ std::optional<double> ReloadProgressOf(const AnimationInput& input) noexcept {
 }
 
 } // namespace
-
-ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
-    ActionPose pose;
-    const double now = input.seconds;
-    if (input.dead) {
-        pose.lower = LowerClip::Death;
-        pose.lowerSeconds = std::max(0.0, now - input.lifeSeconds);
-        return pose;
-    }
-    pose.aim = AimOf(input, rules);
-    switch (state.jump) {
-    case JumpPhase::Start: pose.lower = LowerClip::JumpStart; break;
-    case JumpPhase::Airborne: pose.lower = LowerClip::JumpLoop; break;
-    case JumpPhase::Land: pose.lower = LowerClip::JumpLand; break;
-    case JumpPhase::Grounded: break;
-    }
-    pose.lowerSeconds = JumpTimeOf(state, input, rules);
-    pose.holding = input.holding;
-    pose.shotClip = input.shotClip;
-    pose.lowered = LoweredOf(input);
-    // Only actions of this life; a hit outranks a reload, a reload a shot.
-    if (const auto hit = ProgressOf(input, input.hitSeconds, rules.hitSeconds)) {
-        pose.upper = input.hitPart == HitPart::Head ? UpperClip::HitHead : UpperClip::Hit;
-        pose.upperProgress = *hit;
-    } else if (const auto reload = ReloadProgressOf(input)) {
-        pose.upper = UpperClip::Reload;
-        pose.upperProgress = *reload;
-    } else if (const auto shot = ProgressOf(input, input.shotSeconds, SetShotSeconds(rules, input.holding))) {
-        pose.upper = UpperClip::Shoot;
-        pose.upperProgress = *shot;
-    }
-    return pose;
-}
 
 ProfileValues ProfileValuesOf(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
     ProfileValues values;

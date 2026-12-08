@@ -571,29 +571,25 @@ TEST_CASE("world: the animation profile keeps every node's local scale at its re
 }
 
 TEST_CASE("world: the baseline's matrix holds every pick it means to (anim-baseline)") {
-    // The situations reach the picks they are named for, so the baseline covers each of today's branches (asked of
-    // ResolveActions, today's chooser: the playback plan's rule ids take this over when it goes, declaration section 8).
+    // The situations reach every rule of the shipped profile, so the baseline covers each of its picks (the playback
+    // plan's rule ids, declaration section 8), and the parameters' far ends.
     const C::CharacterRig& rig = *ShippedContent()->character;
-    std::vector<sim::LowerClip> lowers;
-    std::vector<sim::UpperClip> uppers;
+    std::vector<bool> picked(rig.profile.rules.size(), false);
     bool lowered = false, aimUp = false, aimDown = false, secondPunch = false;
     for (const Case& c : Cases()) {
-        const sim::ActionPose actions = sim::ResolveActions(c.locomotion, c.input, rig.rules);
-        lowers.push_back(actions.lower);
-        uppers.push_back(actions.upper);
-        lowered = lowered || actions.lowered > 0;
-        aimUp = aimUp || actions.aim < 0;
-        aimDown = aimDown || actions.aim > 0;
+        C::BodyPoser poser = C::MakeBodyPoser(rig);
+        Anim::LayerFades fades;
+        C::ResolveBody(rig, c.locomotion, c.input, fades, poser);
+        for (const auto& layer : poser.plan.layers) {
+            if (layer.rule != Anim::kNone) picked[layer.rule] = true;
+        }
+        const sim::ProfileValues values = sim::ProfileValuesOf(c.locomotion, c.input, rig.rules);
+        lowered = lowered || values.lowered > 0;
+        aimUp = aimUp || values.aim < 0;
+        aimDown = aimDown || values.aim > 0;
         for (const Sample& m : Pose(rig, c).samples) secondPunch = secondPunch || m.clip == "Armature|Punch_Cross";
     }
-    for (const sim::LowerClip lower : {sim::LowerClip::Locomotion, sim::LowerClip::JumpStart, sim::LowerClip::JumpLoop,
-                                       sim::LowerClip::JumpLand, sim::LowerClip::Death}) {
-        CHECK_MESSAGE(std::find(lowers.begin(), lowers.end(), lower) != lowers.end(), static_cast<int>(lower));
-    }
-    for (const sim::UpperClip upper : {sim::UpperClip::Aim, sim::UpperClip::Shoot, sim::UpperClip::Reload, sim::UpperClip::Hit,
-                                       sim::UpperClip::HitHead}) {
-        CHECK_MESSAGE(std::find(uppers.begin(), uppers.end(), upper) != uppers.end(), static_cast<int>(upper));
-    }
+    for (std::size_t r = 0; r < picked.size(); ++r) CHECK_MESSAGE(picked[r], "[anim-baseline-picks] " << rig.profile.rules[r].id);
     CHECK(lowered);
     CHECK(aimUp);
     CHECK(aimDown);

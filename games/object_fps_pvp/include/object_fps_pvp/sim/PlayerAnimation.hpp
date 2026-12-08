@@ -20,7 +20,7 @@ namespace object_fps_pvp::sim {
 // Client on the step its remote players' state belongs to); neither is decision data (port declaration PV6), so the
 // two need not agree bit for bit.
 
-// The presentation contract (characters/player/presentation.json, version 1) and the clip lengths it needs.
+// The presentation contract (characters/player/presentation.json, version 2) and the clip lengths it needs.
 struct AnimationRules final {
     double referenceSpeed = 3.0;
     double walkNativeSpeed = 0.93;
@@ -44,6 +44,10 @@ struct AnimationRules final {
 // The presentation file's members (the clip lengths come from the model: MakeAnimationRules).
 struct PresentationFile final {
     double referenceSpeed = 0;
+    // The gait's two clips, whose lengths at their native speeds make the distance of a cycle
+    // ("locomotion": { "walk": { "clip": { "library": ..., "clip": ... }, "native_speed": s }, "jog": { ... } }).
+    ClipRef walkClip;
+    ClipRef jogClip;
     double walkNativeSpeed = 0;
     double jogNativeSpeed = 0;
     double transitionSeconds = 0;
@@ -54,14 +58,13 @@ struct PresentationFile final {
     double hitSeconds = 0;
     float aimUpRadians = 0;
     float aimDownRadians = 0;
-    std::string upperBodyRoot;
     // The character's sockets (weapon-switch declaration 3.2 H1): the places an item in its hand hangs from, each a
     // name and the body node it is, in the file's order ("sockets": { "<socket>": "<node>", ... }). A weapon's grip
     // names the socket; the character does not know its weapons.
     std::vector<std::pair<std::string, std::string>> sockets;
 };
-// nullopt with error: a member missing or of the wrong kind, a number not finite or not positive where it must be, a
-// socket's node not a string, or a socket named twice.
+// nullopt with error: not version 2, a member missing or of the wrong kind, a number not finite or not positive where
+// it must be, the jog not faster than the walk, a socket's node not a string, or a socket named twice.
 [[nodiscard]] std::optional<PresentationFile> ParsePresentation(std::string_view text, std::string& error);
 
 // How the third person holds a weapon (its world definition, weapons/<w>/world/character.json version 1:
@@ -80,13 +83,6 @@ struct HeldWeaponFile final {
 // nullopt with error: not version 1, a member missing or of the wrong kind, the translation not three finite numbers,
 // the rotation not four, the scale not a finite positive number.
 [[nodiscard]] std::optional<HeldWeaponFile> ParseHeldWeapon(std::string_view text, std::string& error);
-// Reads the character's base set (characters/player/animations.animset.json, version 2:
-// { "version": 2, "clips": { "<role>": <clip> or [<clip>, ...] } }, a clip { "model_asset_id": ..., "clip": ... }),
-// the roles in the file's order. Which roles there are is the character's (character/CharacterRig.hpp). nullopt with
-// error: not version 2, clips not an object, a role neither a clip nor a non-empty array of clips, a clip's member
-// missing or not a string.
-[[nodiscard]] std::optional<std::vector<RoleClips>> ParseAnimationSet(std::string_view text, std::string& error);
-
 [[nodiscard]] AnimationRules MakeAnimationRules(const PresentationFile& file, double walkClipSeconds, double jogClipSeconds);
 
 enum class JumpPhase : std::uint8_t { Grounded = 0, Start = 1, Airborne = 2, Land = 3 };
@@ -141,27 +137,6 @@ struct Locomotion final {
 // Moves the locomotion to input.seconds. A step longer than maxFrameDeltaSeconds counts as that long; a planar jump
 // longer than a stride in one step (a respawn, a correction) is not walked.
 void Advance(Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
-
-// What the lower and the upper body play.
-enum class LowerClip : std::uint8_t { Locomotion = 0, JumpStart, JumpLoop, JumpLand, Death };
-enum class UpperClip : std::uint8_t { Aim = 0, Shoot, Reload, Hit, HitHead };
-struct ActionPose final {
-    LowerClip lower = LowerClip::Locomotion;
-    // JumpStart and JumpLand: the progress through the phase, 0 to 1 (its span maps onto the whole clip); JumpLoop and
-    // Death: the seconds into the clip; Locomotion: unused (the gait's phase is the locomotion's).
-    double lowerSeconds = 0;
-    UpperClip upper = UpperClip::Aim;
-    // The progress through the upper action, 0 to 1 (its span maps onto the whole clip).
-    double upperProgress = 0;
-    // The aim: -1 fully up, 0 neutral, 1 fully down.
-    float aim = 0;
-    // What the player holds (AnimationInput::holding), how far the upper body has gone to the lowered pose of a change of
-    // weapons (0 not at all, 1 fully), and the shot clip (AnimationInput::shotClip).
-    std::uint32_t holding = 0;
-    float lowered = 0;
-    std::uint32_t shotClip = 0;
-};
-[[nodiscard]] ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
 
 // The hit a player's upper body plays: the head's, or the body's for any other part.
 enum class ActionHit : std::uint8_t { None = 0, Body = 1, Head = 2 };

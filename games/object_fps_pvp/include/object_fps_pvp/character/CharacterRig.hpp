@@ -29,7 +29,6 @@
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/model/ModelData.hpp"
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -44,13 +43,6 @@ namespace Animation = GYO::Engine::Animation;
 namespace AnimationModel = GYO::Engine::AnimationModel;
 namespace Math = GYO::Engine::Math;
 namespace Model = GYO::Engine::Model;
-
-// The roles the character's set gives clips to (animations.animset.json's names: idle, walk, ..., crouch_move, lowered).
-enum class Clip : std::uint8_t {
-    Idle = 0, Walk, Jog, Shoot, Reload, JumpStart, JumpLoop, JumpLand, Death,
-    AimUp, AimNeutral, AimDown, Hit, HitHead, CrouchIdle, CrouchMove, Lowered, Count
-};
-inline constexpr std::size_t kClipCount = static_cast<std::size_t>(Clip::Count);
 
 // A hit shape on the bones: a ball on one node (offset in that node's space), or a capsule between two nodes;
 // radius in world units.
@@ -132,8 +124,8 @@ struct CharacterRig final {
 // body not read (sim::ParseBodySize), its movement not read (sim::ParseMovementAbility), its equipment slots not an array of objects with a name and a kind of 1 to 32
 // bytes, two slots of one name, its health's maximum_hp not a whole number of milli-points from 1 to 2^32 - 1, a
 // part's permille (head, body, leg) not a whole number from 0 to 2^32 - 1, its default_weapon not a path inside the
-// content; the animation set not read
-// (sim::ParseAnimationSet), a role it does not know, a role but shoot and reload missing; a weapon's rules not in the
+// content; presentation.json not read (sim::ParsePresentation), its gait's clips not in
+// the models; a weapon's rules not in the
 // catalog or not read (Animation::ParseRules), its hold no value of the profile's equipment; a library the catalog does not name,
 // a clip or node the files name that the models do not have, a library that leaves a body node unanimated that
 // animation_binding's unanimated_nodes does not name (AnimationModel::CheckCoverage), a retarget refused; the profile or

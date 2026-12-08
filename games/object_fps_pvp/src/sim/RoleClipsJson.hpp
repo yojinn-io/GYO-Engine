@@ -1,7 +1,6 @@
 #pragma once
 
-// Reading a set's roles from JSON, shared by the character's base set (ParseAnimationSet) and a weapon's third-person
-// table (ParseWeapon).
+// Reading a set's roles from JSON: a weapon's first-person table (viewmodel.animset.json).
 
 #include "object_fps_pvp/sim/ClipTable.hpp"
 

@@ -364,7 +364,7 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 |---|---|---|
 | `characters/player/character.json` | M3 | version 5 → 6：`animation_set_asset_id` 換成 `animation_profile_asset_id`、`bone_masks_asset_id`；`animation_binding` 加 `unanimated_nodes`（第 5 節） |
 | `characters/player/animation_profile.json`、`bone_masks.json`（新） | M3 | 重現現況的 Profile 與遮罩檔；catalog 登記型別 `animation_profile`、`bone_masks` |
-| `characters/player/presentation.json` | M5 | 拿掉 `upper_body_root`（改由遮罩檔表達）；version 1 → 2 |
+| `characters/player/presentation.json` | M5 | 拿掉 `upper_body_root`（改由遮罩檔表達）；version 1 → 2。〔M5 實作：`locomotion` 改成指名步態的兩支片段 `walk`／`jog`（`{ clip, native_speed }`），週期距離的片段長度原本取自動畫集合；理由見 M5 dev_log〕 |
 | `characters/player/animations.animset.json` | M5 | 刪除（內容在 M3 已搬進 Profile）；catalog 拿掉 |
 | `weapons/*/weapon.json` | M4 | `third_person` 換成 `{ "hold": "<equipment 的值>", "rules": "<gyo.animation_rules 的 asset id，可省>", "shot_seconds": … }`；version 1 → 2（第 11 節） |
 
@@ -552,6 +552,8 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | `InventoryRulesTests.cpp:87-246`、`:540`（`third_person` 的讀檔） | M4 | 改成 `hold`、`rules`、`shot_seconds` 的讀檔與拒絕 | 「武器檔壞了讀不起來」照守；「拳頭有兩種拳」改由 Profile 的 `unarmed` 開槍規則與基準守 |
 | `world/AnimationBaselineTests.cpp` 的「舊路徑對基準」、記憶體裡新舊直接比、量姿勢的時間 | M4（原定 M5） | 刪除；寫基準的測試案改用 Profile 的生產端 | 舊路徑（`ComposeBody`、`RoleClip`、組）讀的是武器的 `third_person.clips`，M4 拿掉後沒有資料可讀，所以舊路徑在 M4 刪。「現有動畫沒有非預期的回歸」由「新路徑對基準」照守；新舊直接比與時間是 M3 的量測，數值留在第 8 節上面兩列與 M3 dev_log |
 | `world/HoldingTests.cpp` 的組（`[tp-sets-count]`、`[tp-weapon-set]`、`[tp-fists-set]`、`[tp-table-*]`、`[tp-animset-own-shot]`、`[pvp-profile-aim-fallback]`） | M4 | 改成持握（`[pvp-equipment-*]`、第 9 節場景 8 的遊戲端） | 守的：每把怎麼拿（`hold` 對到 `equipment` 的值）、一個片段池、開槍的跨度、沒有開槍片段時播 idle 的動作量、拳頭的兩種拳（`[pvp-profile-variant]`）。「武器表不能給角色的 role」隨表消失：持握的規則都在角色的 Profile，武器自己的規則經 scope 只加在自己身上（`[pvp-equipment-own-rules]`） |
+| `world/HoldingTests.cpp` 的動畫集合（`[tp-animset-*]`）、`AnimationBaselineTests.cpp` 的矩陣涵蓋（`ResolveActions`） | M5 | 刪動畫集合的判定，加 `presentation.json` 步態片段的判定；矩陣涵蓋改成 Profile 的每條規則都被選中 | 角色缺片段由 Profile 的 `MissingDefault` 與片段池的檢查守；涵蓋從五＋五個選擇變成全部規則（M5 dev_log） |
+| `tests/common/animation_model/EvaluateTests.cpp` 的場景 4（M2b：model space＋經驗餘量） | M5 | 照上面 M3 那一列改到 local 姿勢與推導的上限，每種切換各掃一次，遮罩部分重疊與不重疊各一輪 | 緩的面：淡入中再切換不在姿勢掃描裡，權重端由 `animation` 的 `ResolveTests` 場景 4 守（M5 dev_log） |
 
 - 每項的守的性質、緩的面、緊的面、其他判定是否繼續守、證據位置，寫進該批的 dev_log；檢證者 Opus／high 照實際資料確認。
 - P1 選 A 時（第 10 節），開淡入是**有意的行為改變**。基準每筆是單一時刻、沒有前一刻的淡出狀態，開淡入**不改基準**（M0 審查第 1 點附帶）；過渡的行為由第 9 節的測試守，命中形狀只在過渡的時間窗內改變，A/B 量出來寫進 dev_log。

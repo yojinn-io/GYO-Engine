@@ -8631,17 +8631,56 @@
    "expect": "tp-digest-shot-seconds"
   },
   {
-   "id": "pvp-tp-animset-role-optional",
-   "what": "the character's animation set may leave out any role",
+   "id": "pvp-presentation-walk-clip-ignored",
+   "what": "the walk's cycle is taken from the jog's clip, not the walk's",
    "guards": [
-    "tp-holding-declaration 3.1"
+    "animation-profile-declaration 6.1 (M5)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "            if (role != Clip::Shoot && role != Clip::Reload && own[i].empty()) {",
-   "replace": "            if (false) {",
+   "find": "gaitSeconds(presentation->walkClip, \"walk\")",
+   "replace": "gaitSeconds(presentation->jogClip, \"walk\")",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the character's animation set names*",
-   "expect": "tp-animset-missing"
+   "cases": "world: the presentation's gait clips*",
+   "expect": "pvp-presentation-gait-clip"
+  },
+  {
+   "id": "pvp-presentation-gait-error-unnamed",
+   "what": "a gait clip the models lack is not named with the presentation",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "                throw std::runtime_error(\"presentation.json: locomotion.\" + what + \": \" + e.what());",
+   "replace": "                throw;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the presentation's gait clips*",
+   "expect": "pvp-presentation-gait-missing"
+  },
+  {
+   "id": "pvp-presentation-version-old",
+   "what": "a presentation of another version is read",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "\"version\") != 2) throw std::runtime_error(\"unsupported version\");\n        PresentationFile file;",
+   "replace": "\"version\") < 1) throw std::runtime_error(\"unsupported version\");\n        PresentationFile file;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the presentation's gait clips*",
+   "expect": "pvp-presentation-version"
+  },
+  {
+   "id": "pvp-viewmodel-row-empty-accepted",
+   "what": "a first-person row of an empty array is read",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "            if (read.clips.empty()) throw std::runtime_error(\"role '\" + read.role + \"' is an empty array\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a weapon's first-person table*",
+   "expect": "pvp-viewmodel-row-refused"
   },
   {
    "id": "pvp-exp-empty-legs",

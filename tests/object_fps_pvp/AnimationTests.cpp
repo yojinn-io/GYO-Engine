@@ -262,27 +262,3 @@ TEST_CASE("PvP animation: a shot plays for the span of what it holds") {
     CHECK_MESSAGE(shooting.holding == 1U, "[pvp-set-shot-seconds] the set is the input's");
 }
 
-TEST_CASE("PvP animation: the animation set reads each role as a clip or an array of clips, in order; what it may not say is refused") {
-    std::string error;
-    const auto set = ParseAnimationSet(R"({"version": 2, "clips": {"idle": {"model_asset_id": "a", "clip": "I"},
-        "shoot": [{"model_asset_id": "a", "clip": "S1"}, {"model_asset_id": "b", "clip": "S2"}]}})",
-                                       error);
-    REQUIRE_MESSAGE(set.has_value(), error);
-    REQUIRE(set->size() == 2);
-    CHECK_MESSAGE(((*set)[0] == RoleClips{"idle", {{"a", "I"}}}), "[pvp-animset-read]");
-    CHECK_MESSAGE(((*set)[1] == RoleClips{"shoot", {{"a", "S1"}, {"b", "S2"}}}), "[pvp-animset-array]");
-    const std::vector<std::pair<std::string, std::string>> refused = {
-        {R"({"version": 1, "clips": {}})", "unsupported version"},
-        {R"({"version": 2})", "missing member clips"},
-        {R"({"version": 2, "clips": []})", "clips"},
-        {R"({"version": 2, "clips": {"idle": []}})", "role 'idle' is an empty array"},
-        {R"({"version": 2, "clips": {"idle": "I"}})", "role 'idle'"},
-        {R"({"version": 2, "clips": {"idle": {"clip": "I"}}})", "missing member model_asset_id"},
-        {R"({"version": 2, "clips": {"idle": {"model_asset_id": "a"}}})", "missing member clip"},
-    };
-    for (const auto& [text, named] : refused) {
-        CAPTURE(text);
-        CHECK_FALSE_MESSAGE(ParseAnimationSet(text, error).has_value(), "[pvp-animset-refused] " << text);
-        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-animset-refused] " << error << " names " << named);
-    }
-}

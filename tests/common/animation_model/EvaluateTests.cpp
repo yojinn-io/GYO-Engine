@@ -322,62 +322,20 @@ TEST_CASE("Evaluate of a plan written by hand whose weights add up past 1: the l
 
 namespace {
 
-// One step's pose in model space: each node's position and rotation (scale is 1 throughout the sweep).
-struct ModelPose final {
-    std::array<Mth::Vec3, kBoneCount> at{};
-    std::array<std::array<float, 9>, kBoneCount> turn{};
-};
-
-ModelPose InModelSpace(const std::vector<M::LocalTransform>& local) {
-    const std::vector<M::Node> skeleton = Skeleton();
-    std::vector<Mth::Matrix4> world(kBoneCount);
-    M::ComputeModelSpace(skeleton, local, world);
-    ModelPose pose;
-    for (std::uint32_t i = 0; i < kBoneCount; ++i) {
-        const auto& v = world[i].values;
-        pose.at[i] = {v[12], v[13], v[14]};
-        pose.turn[i] = {v[0], v[1], v[2], v[4], v[5], v[6], v[8], v[9], v[10]};
-    }
-    return pose;
-}
-
-// The angle between two rotation matrices: acos((trace(Ra^T Rb) - 1) / 2).
-float Angle(const std::array<float, 9>& a, const std::array<float, 9>& b) {
-    float trace = 0.0F;
-    for (std::size_t k = 0; k < 9; ++k) trace += a[k] * b[k];
-    return std::acos(std::clamp((trace - 1.0F) / 2.0F, -1.0F, 1.0F));
-}
-
-// The input of the sweep at each time: switches of the base rule, the action rule appearing, changing mask and
-// leaving, and the equipment, some at once and some within a fade.
+// The input of a sweep: the action rule (none, old, new), the stance and the equipment.
 struct Config final {
     std::string act = "none";
     std::string stance = "stand";
     std::string equipment = "unarmed";
-    [[nodiscard]] friend bool operator==(const Config&, const Config&) = default;
 };
 
-Config ScheduleAt(const double t) {
-    Config c;
-    if (t >= 0.5 && t < 1.0) c.act = "old";
-    if (t >= 1.0 && t < 1.05) c.act = "new";
-    if (t >= 1.05 && t < 1.6) c.act = "old";
-    if (t >= 2.0 && t < 2.5) c.stance = "crouch";
-    if (t >= 2.1 && t < 2.5) c.act = "new";
-    if (t >= 3.0 && t < 3.5) c.equipment = "pistol";
-    if (t >= 3.05 && t < 3.5) c.act = "old";
-    if (t >= 4.0 && t < 5.0) {
-        c.stance = "crouch";
-        c.act = "new";
-    }
-    return c;
-}
-
-std::string SweepProfile(const std::string& oldMask, const double baseFade, const double actionFade) {
+// The base layer's rules (stance, equipment) and the action layer's two (the old one's mask given, the new one's the
+// upper body), every layer fading in over fade seconds.
+std::string SweepProfile(const std::string& oldMask, const double fade) {
+    const std::string seconds = std::to_string(fade);
     return ProfileText(
         R"({"name":"act","values":["none","old","new"]},{"name":"stance","values":["stand","crouch"]},{"name":"equipment","values":["unarmed","pistol"]})",
-        R"({"name":"base","required":true,"fade_seconds":)" + std::to_string(baseFade) + R"(},{"name":"action","fade_seconds":)" +
-            std::to_string(actionFade) + "}",
+        R"({"name":"base","required":true,"fade_seconds":)" + seconds + R"(},{"name":"action","fade_seconds":)" + seconds + "}",
         R"({"id":"base.walk","layer":"base","source":)" + Source("Walk", kLoop) +
             R"(},{"id":"base.crouch","layer":"base","when":{"stance":"crouch"},"source":)" + Source("Crouch") +
             R"(},{"id":"base.pistol","layer":"base","when":{"equipment":"pistol"},"priority":5,"source":)" + Source("Pistol") +
@@ -385,95 +343,81 @@ std::string SweepProfile(const std::string& oldMask, const double baseFade, cons
             R"(},{"id":"action.new","layer":"action","when":{"act":"new"},"mask":"UpperBody","source":)" + Source("ActNew") + "}");
 }
 
-constexpr double kStep = 1.0 / 240.0;
-constexpr int kSteps = 6 * 240;
-constexpr double kLongestFade = 0.2;
-constexpr double kShortestFade = 0.1;
+// Per node of the local pose, a change in each channel the fade blends: the translation's distance, the rotation's
+// angle (of conj(a) * b, in double and by atan2: acos of a float dot is coarse near 0) and the scale's distance.
+constexpr std::size_t kChannels = 3;
+using PerNode = std::array<std::array<double, kChannels>, kBoneCount>;
 
-double TimeOf(const int step) { return step * kStep; }
-
-// The sweep's poses, the input at each step from config (the schedule, or one input held throughout).
-template <class ConfigAt>
-std::vector<ModelPose> Sweep(const std::string& text, ConfigAt config) {
-    Rig rig(ThePool(), text);
-    Input input(rig.profile);
-    std::vector<ModelPose> poses;
-    for (int s = 0; s < kSteps; ++s) {
-        const double t = TimeOf(s);
-        const Config c = config(t);
-        input.Set("act", c.act).Set("stance", c.stance).Set("equipment", c.equipment).Clock("life", t);
-        poses.push_back(InModelSpace(rig.Step(input.At(t))));
-    }
-    return poses;
-}
-
-using Bound = std::vector<std::array<std::array<float, 2>, kBoneCount>>;  // per step, per node: move, turn
-
-// The most each node may move and turn at each step of the schedule: an empirical bound, not a proof. The inputs that
-// step can be fading between are those of the last kLongestFade seconds; with each of them held throughout (no
-// switch), its own largest step is the clips' speed, and its pose at this time is where a fade goes from or to. A
-// switch moves weight at step / its fade time from the old rule to the new (one transfer, not two); this schedule
-// overlaps at most two action switches (1.0 and 1.05 s) with a base switch, step / 0.1 x 2 + step / 0.2 = 2.5 x
-// step / 0.1 in all. So: 1.5 x the largest of those speeds plus 4 x step / kShortestFade x the largest distance
-// between those poses, about 1.6 times the 2.5, the margin for slerp along a chain moving farther than the chord the
-// distance measures. Where no switch is near, that is the clips' speed alone.
-Bound BoundOf(const std::string& oldMask) {
-    const std::string text = SweepProfile(oldMask, kLongestFade, kShortestFade);
-    std::vector<Config> configs;
-    for (int s = 0; s < kSteps; ++s) {
-        const Config c = ScheduleAt(TimeOf(s));
-        if (std::find(configs.begin(), configs.end(), c) == configs.end()) configs.push_back(c);
-    }
-    std::vector<std::vector<ModelPose>> held;
-    std::vector<std::array<std::array<float, 2>, kBoneCount>> speed;
-    for (const Config& c : configs) {
-        held.push_back(Sweep(text, [&c](double) { return c; }));
-        std::array<std::array<float, 2>, kBoneCount> fastest{};
-        for (int s = 1; s < kSteps; ++s) {
-            for (std::uint32_t i = 0; i < kBoneCount; ++i) {
-                fastest[i][0] = std::max(fastest[i][0], Mth::Distance(held.back()[s].at[i], held.back()[s - 1].at[i]));
-                fastest[i][1] = std::max(fastest[i][1], Angle(held.back()[s].turn[i], held.back()[s - 1].turn[i]));
-            }
-        }
-        speed.push_back(fastest);
-    }
-    const auto indexOf = [&](const Config& c) {
-        return static_cast<std::size_t>(std::find(configs.begin(), configs.end(), c) - configs.begin());
+std::array<double, kChannels> Change(const M::LocalTransform& a, const M::LocalTransform& b) {
+    const auto distance = [](const Mth::Vec3 p, const Mth::Vec3 q) {
+        const double dx = static_cast<double>(p.x) - q.x, dy = static_cast<double>(p.y) - q.y, dz = static_cast<double>(p.z) - q.z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
-    const float share = static_cast<float>(4.0 * kStep / kShortestFade);
-    const int window = static_cast<int>(std::ceil(kLongestFade / kStep)) + 2;
-    Bound bound(kSteps);
-    for (int s = 1; s < kSteps; ++s) {
-        std::vector<std::size_t> recent;
-        for (int r = std::max(0, s - window); r <= s; ++r) {
-            const std::size_t c = indexOf(ScheduleAt(TimeOf(r)));
-            if (std::find(recent.begin(), recent.end(), c) == recent.end()) recent.push_back(c);
-        }
-        for (std::uint32_t i = 0; i < kBoneCount; ++i) {
-            float move = 0.0F, turn = 0.0F, apart = 0.0F, angle = 0.0F;
-            for (const std::size_t a : recent) {
-                move = std::max(move, speed[a][i][0]);
-                turn = std::max(turn, speed[a][i][1]);
-                for (const std::size_t b : recent) {
-                    apart = std::max(apart, Mth::Distance(held[a][s].at[i], held[b][s].at[i]));
-                    angle = std::max(angle, Angle(held[a][s].turn[i], held[b][s].turn[i]));
-                }
-            }
-            bound[s][i] = {1.5F * move + share * apart + 1e-5F, 1.5F * turn + share * angle + 1e-4F};
-        }
-    }
-    return bound;
+    const double ax = a.rotation.x, ay = a.rotation.y, az = a.rotation.z, aw = a.rotation.w;
+    const double bx = b.rotation.x, by = b.rotation.y, bz = b.rotation.z, bw = b.rotation.w;
+    const double w = aw * bw + ax * bx + ay * by + az * bz;
+    const double x = aw * bx - ax * bw - ay * bz + az * by;
+    const double y = aw * by + ax * bz - ay * bw - az * bx;
+    const double z = aw * bz - ax * by + ay * bx - az * bw;
+    return {distance(a.translation, b.translation), 2.0 * std::atan2(std::sqrt(x * x + y * y + z * z), std::abs(w)), distance(a.scale, b.scale)};
 }
 
-// The largest step over its bound, across nodes, among the steps from `from` to `to` (seconds): at most 1 where the
-// sweep keeps the bound.
-float WorstRatio(const std::vector<ModelPose>& poses, const Bound& bound, const double from = 0.0, const double to = 1e9) {
-    float worst = 0.0F;
-    for (int s = 1; s < kSteps; ++s) {
-        if (TimeOf(s) < from || TimeOf(s) > to) continue;
-        for (std::uint32_t i = 0; i < kBoneCount; ++i) {
-            worst = std::max(worst, Mth::Distance(poses[s].at[i], poses[s - 1].at[i]) / bound[s][i][0]);
-            worst = std::max(worst, Angle(poses[s].turn[i], poses[s - 1].turn[i]) / bound[s][i][1]);
+void Widen(PerNode& into, const std::vector<M::LocalTransform>& a, const std::vector<M::LocalTransform>& b) {
+    for (std::uint32_t i = 0; i < kBoneCount; ++i) {
+        const std::array<double, kChannels> change = Change(a[i], b[i]);
+        for (std::size_t k = 0; k < kChannels; ++k) into[i][k] = std::max(into[i][k], change[k]);
+    }
+}
+
+constexpr double kStep = 1.0 / 240.0;
+constexpr double kFade = 0.15;
+
+// A sweep at 240 steps a second across one switch at 1 s, from 0.9 s to 1.4 s: the largest change of a step, the
+// largest step of each side played on its own throughout (the clips' own speed), and the largest distance between the
+// two sides, per node and channel.
+struct Swept final {
+    PerNode step{}, own{}, apart{};
+};
+Swept SweepAcross(const std::string& text, const Config& before, const Config& after) {
+    Rig swept(ThePool(), text), alone(ThePool(), text), other(ThePool(), text);
+    Input in(swept.profile), inAlone(alone.profile), inOther(other.profile);
+    const auto pose = [](Rig& rig, Input& input, const Config& c, const double t) {
+        input.Set("act", c.act).Set("stance", c.stance).Set("equipment", c.equipment).Clock("life", t);
+        return rig.Step(input.At(t));
+    };
+    Swept sweep;
+    std::vector<M::LocalTransform> last, lastAlone, lastOther;
+    for (int s = 0; s <= 120; ++s) {
+        const double t = 0.9 + s * kStep;
+        std::vector<M::LocalTransform> now = pose(swept, in, t < 1.0 ? before : after, t);
+        std::vector<M::LocalTransform> a = pose(alone, inAlone, before, t);
+        std::vector<M::LocalTransform> b = pose(other, inOther, after, t);
+        if (s > 0) {
+            Widen(sweep.step, now, last);
+            Widen(sweep.own, a, lastAlone);
+            Widen(sweep.own, b, lastOther);
+        }
+        Widen(sweep.apart, a, b);
+        last = std::move(now);
+        lastAlone = std::move(a);
+        lastOther = std::move(b);
+    }
+    return sweep;
+}
+
+// The largest step over its bound, across nodes and channels: at most 1 where the sweep keeps the bound. The bound: the
+// clips' own speed plus the weight a step moves (step / fade, linearly) times the distance between the two sides (a
+// lerp's step is its share of the distance, a slerp's its share of the angle), with a relative 1e-4 and an absolute
+// 1e-6 for the rounding of the float blends (where a side stands still the step meets the bound). It is taken on the
+// local pose, the channels the fade blends: in model space the distance between the two sides bounds no node's path
+// (the chain's slerps carry a node off the chord), and a bounded local step is a bounded model-space one.
+double WorstRatio(const Swept& sweep, const Swept& bounds) {
+    const double share = kStep / kFade;
+    double worst = 0;
+    for (std::uint32_t i = 0; i < kBoneCount; ++i) {
+        for (std::size_t k = 0; k < kChannels; ++k) {
+            const double bound = (bounds.own[i][k] + share * bounds.apart[i][k]) * (1.0 + 1e-4) + 1e-6;
+            worst = std::max(worst, sweep.step[i][k] / bound);
         }
     }
     return worst;
@@ -481,28 +425,38 @@ float WorstRatio(const std::vector<ModelPose>& poses, const Bound& bound, const 
 
 } // namespace
 
-TEST_CASE("Evaluate swept at 1/240 s through switches moves no node faster than its clips and its fades allow; without fades it jumps (scene 4)") {
+TEST_CASE("Evaluate swept at 1/240 s across a switch moves no node of the local pose more in a step than its clips and the fade allow; without fades it jumps (scene 4)") {
+    struct Switch {
+        std::string name;
+        Config before, after;
+    };
+    const Config walking;
+    const auto with = [](Config c, const std::string& act) {
+        c.act = act;
+        return c;
+    };
+    Config crouched, pistol;
+    crouched.stance = "crouch";
+    pistol.equipment = "pistol";
+    // The old action's mask the right side (partly overlapping the new one's upper body) or the legs (not overlapping):
+    // the action appearing, changing to the other mask, and leaving; and the base's switches.
     for (const std::string oldMask : {"RightSide", "Legs"}) {
         CAPTURE(oldMask);
-        const Bound bound = BoundOf(oldMask);
-        const float faded = WorstRatio(Sweep(SweepProfile(oldMask, kLongestFade, kShortestFade), ScheduleAt), bound);
-        CHECK(faded <= 1.0F);
-        // Negative control: with fade times of 0 the same sweep breaks the bound at every switch, those of the action
-        // layer alone (appearing, changing mask, leaving) included.
-        const std::vector<ModelPose> instant = Sweep(SweepProfile(oldMask, 0.0, 0.0), ScheduleAt);
-        float least = 1e9F;
-        int switches = 0;
-        for (int s = 1; s < kSteps; ++s) {
-            if (ScheduleAt(TimeOf(s)) == ScheduleAt(TimeOf(s - 1))) continue;
-            ++switches;
-            const double at = TimeOf(s);
-            const float jump = WorstRatio(instant, bound, at, at);
-            CAPTURE(at);
-            CHECK(jump > 1.0F);
-            least = std::min(least, jump);
+        const std::string faded = SweepProfile(oldMask, kFade);
+        const std::string instant = SweepProfile(oldMask, 0.0);
+        for (const Switch& change : {Switch{"stance", walking, crouched}, Switch{"equipment", walking, pistol},
+                                     Switch{"action appears", walking, with(walking, "old")},
+                                     Switch{"action changes mask", with(walking, "old"), with(walking, "new")},
+                                     Switch{"action leaves", with(walking, "old"), walking}}) {
+            CAPTURE(change.name);
+            const Swept fading = SweepAcross(faded, change.before, change.after);
+            const double ratio = WorstRatio(fading, fading);
+            // Negative control: the same switch at once, against the same bound.
+            const double jump = WorstRatio(SweepAcross(instant, change.before, change.after), fading);
+            MESSAGE(oldMask << " " << change.name << ": worst step over bound, faded " << ratio << ", at once " << jump);
+            CHECK(ratio <= 1.0);
+            CHECK(jump > 1.0);
         }
-        CHECK(switches == 12);
-        MESSAGE(oldMask << ": worst step over bound, faded " << faded << "; smallest jump over bound at a switch without fades " << least);
     }
 }
 

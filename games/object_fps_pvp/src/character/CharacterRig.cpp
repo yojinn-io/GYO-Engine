@@ -29,19 +29,6 @@ namespace IO = GYO::Engine::IO;
 
 namespace {
 
-constexpr std::array<std::string_view, kClipCount> kClipNames{
-    "idle", "walk", "jog", "shoot", "reload", "jump_start", "jump_loop", "jump_land", "death",
-    "aim_up", "aim_neutral", "aim_down", "hit", "hit_head", "crouch_idle", "crouch_move", "lowered"};
-
-std::size_t At(const Clip role) { return static_cast<std::size_t>(role); }
-
-std::optional<Clip> RoleNamed(const std::string_view name) {
-    for (std::size_t i = 0; i < kClipCount; ++i) {
-        if (kClipNames[i] == name) return static_cast<Clip>(i);
-    }
-    return std::nullopt;
-}
-
 std::vector<std::byte> ReadBytes(IO::FS::NativeFileSystem& fs, const std::string& path) {
     auto uri = IO::FS::NativeFileUri(path);
     if (!uri) throw std::runtime_error(path + ": " + Base::Describe(uri.error()));
@@ -109,7 +96,7 @@ std::string CatalogText(IO::FS::NativeFileSystem& fs, const std::string& root, c
     return ReadText(fs, root + "/" + found->second.path);
 }
 
-// The clips the character's set and the profile name, each retargeted onto the body once: each library read once and
+// The clips the profile and the presentation's gait name, each retargeted onto the body once: each library read once and
 // bound to the body by node name with the character's animation_binding (its ignored source nodes, its unanimated nodes
 // and its translation scale).
 class ClipPool final {
@@ -133,12 +120,6 @@ public:
         const auto index = static_cast<std::uint32_t>(clips_.size() - 1);
         indices_.emplace(key, index);
         return index;
-    }
-
-    std::vector<std::uint32_t> Indices(const std::vector<sim::ClipRef>& refs) {
-        std::vector<std::uint32_t> indices;
-        for (const sim::ClipRef& ref : refs) indices.push_back(Index(ref));
-        return indices;
     }
 
 private:
@@ -348,28 +329,19 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         };
         std::vector<std::string> ignored = names("ignored_source_nodes", "an ignored node");
         std::vector<std::string> unanimated = names("unanimated_nodes", "an unanimated node");
-        // animations.animset.json: the character's set (its gait's clips set the cycle distances).
-        auto roles = sim::ParseAnimationSet(ReadText(fs, dir + "animations.animset.json"), error);
-        if (!roles) throw std::runtime_error("animations.animset.json: " + error);
         ClipPool pool(fs, root, catalog, *body, settings, std::move(ignored), std::move(unanimated), rig.clips);
-        std::array<std::vector<std::uint32_t>, kClipCount> own;
-        for (const sim::RoleClips& role : *roles) {
-            const std::optional<Clip> found = RoleNamed(role.role);
-            if (!found) throw std::runtime_error("animations.animset.json: no role '" + role.role + "'");
-            own[At(*found)] = pool.Indices(role.clips);
-        }
-        for (std::size_t i = 0; i < kClipCount; ++i) {
-            const auto role = static_cast<Clip>(i);
-            if (role != Clip::Shoot && role != Clip::Reload && own[i].empty()) {
-                throw std::runtime_error("animations.animset.json: the role '" + std::string(kClipNames[i]) + "' is missing");
-            }
-        }
-        // presentation.json: the rules and the upper body.
+        // presentation.json: the rules; its gait's clips set the cycle distances.
         auto presentation = sim::ParsePresentation(ReadText(fs, dir + "presentation.json"), error);
         if (!presentation) throw std::runtime_error("presentation.json: " + error);
         rig.presentation = *presentation;
-        rig.rules = sim::MakeAnimationRules(*presentation, rig.clips[own[At(Clip::Walk)].front()].duration,
-                                            rig.clips[own[At(Clip::Jog)].front()].duration);
+        const auto gaitSeconds = [&pool, &rig](const sim::ClipRef& clip, const std::string& what) {
+            try {
+                return static_cast<double>(rig.clips[pool.Index(clip)].duration);
+            } catch (const std::exception& e) {
+                throw std::runtime_error("presentation.json: locomotion." + what + ": " + e.what());
+            }
+        };
+        rig.rules = sim::MakeAnimationRules(*presentation, gaitSeconds(presentation->walkClip, "walk"), gaitSeconds(presentation->jogClip, "jog"));
         // The shot's span by what a player holds (sim::AnimationInput::holding: 0 no weapon, w + 1 weapon w): a weapon's
         // third_person's, else the presentation's.
         rig.rules.setShotSeconds.reserve(weapons.size() + 1);

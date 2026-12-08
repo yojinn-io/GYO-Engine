@@ -2527,6 +2527,16 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     table(R"({"version": 2, "clips": {"Idle": {"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle", "clip": "Armature|Nothing"}}})");
     CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-clip-missing]");
     CHECK_MESSAGE(error.find("no clip 'Armature|Nothing'") != std::string::npos, error);
+    // A row neither a clip nor a non-empty array of clips, a clip without its library or its name: not read.
+    for (const auto& [row, named] : std::vector<std::pair<std::string, std::string>>{
+             {"[]", "role 'Idle' is an empty array"},
+             {R"("Armature|Idle")", "role 'Idle'"},
+             {R"({"clip": "Armature|Idle"})", "missing member model_asset_id"},
+             {R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle"})", "missing member clip"}}) {
+        table(R"({"version": 2, "clips": {"Idle": )" + row + "}}");
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-row-refused] " << row);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-viewmodel-row-refused] " << error << " names " << named);
+    }
 }
 
 // A first-person model of rigid parts on nodes (no skin): each part's node, or a node above it, is one the clips drive,

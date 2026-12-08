@@ -76,7 +76,7 @@ Choice Choose(const C::CharacterRig& rig, const Moment& m) {
 
 TEST_CASE("world: the character's profile picks each layer's rule as the game's actions rank them (pvp-profile)") {
     const C::CharacterRig& rig = *ShippedContent()->character;
-    // Standing with the character's own set: its defaults.
+    // Standing with no weapon in hand: the character's defaults.
     Choice own = Choose(rig, At(kCharacter));
     CHECK(own.Rule("base") == "base.idle");
     CHECK(own.Rule("gait") == "gait.stand");

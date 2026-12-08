@@ -125,8 +125,8 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
   ```
 
   rotation 先正規化。weight 1 且 base＝reference 得到 motion；weight 0 或 motion＝reference 得到 base；不夾住；`out` 可以是任一個輸入。
-- `ApplyAdditive(base, motion, reference, weights, out)`：同上，每個節點用自己的 `weights[i]`（`v8-arch-gyo2-animation-profile` M1）。每個節點同一個權重時和上一個逐位元相同（兩者共用同一個逐節點的式子）。`weights` 的大小不合是 Programmer Error。用途：動畫 Profile 的 Additive 條目帶遮罩時，遮罩外的節點不加（[`animation-profile-declaration.zh-Hant.md`](animation-profile-declaration.zh-Hant.md) 第 2.6 節）。**偏離 Bevy**：Bevy 的 `Add` 節點收的是已經是差值的值，rotation 左乘（`blendable.rs:142-169`，差在父的框架）；這裡收 (motion, reference) 現場算差、右乘（差在節點自己的框架），因為 PvP 的上半身動作就是「動作片段相對第 0 幀、加在瞄準姿勢上」（`games/object_fps_pvp/src/character/CharacterRig.cpp:310-314`，照 master 的 `AddMotion`）。scale 用線性差，和 Bevy 的加法同一種算術（`blendable.rs:150`）。
-- 「哪些節點算上半身、權重多少、何時加 additive、時間型 crossfade」是遊戲的規則；混合本身在這裡。例：`ApplyAdditive(aim, action, action 的第 0 幀, 1, upper)`，再 `Blend(lower, upper, mask, out)`。
+- `ApplyAdditive(base, motion, reference, weights, out)`：同上，每個節點用自己的 `weights[i]`（`v8-arch-gyo2-animation-profile` M1）。每個節點同一個權重時和上一個逐位元相同（兩者共用同一個逐節點的式子）。`weights` 的大小不合是 Programmer Error。用途：動畫 Profile 的 Additive 條目帶遮罩時，遮罩外的節點不加（[`animation-profile-declaration.zh-Hant.md`](animation-profile-declaration.zh-Hant.md) 第 2.6 節）。**偏離 Bevy**：Bevy 的 `Add` 節點收的是已經是差值的值，rotation 左乘（`blendable.rs:142-169`，差在父的框架）；這裡收 (motion, reference) 現場算差、右乘（差在節點自己的框架），因為 PvP 的上半身動作就是「動作片段相對第 0 幀、加在瞄準姿勢上」（角色 Profile 的 `action` 層，`assets/object_fps_pvp/characters/player/animation_profile.json`；原本照 master 的 `AddMotion`）。scale 用線性差，和 Bevy 的加法同一種算術（`blendable.rs:150`）。
+- 「哪些節點算上半身、權重多少、何時加 additive、時間型 crossfade」是作者的規則；混合本身在這裡。規則寫在動畫 Profile 與遮罩檔，由 `animation_model::Evaluate` 照 Plan 呼叫這些函式（[`animation-profile-declaration.zh-Hant.md`](animation-profile-declaration.zh-Hant.md) 第 2.6 節）。直接用時例：`ApplyAdditive(aim, action, action 的第 0 幀, 1, upper)`，再 `Blend(lower, upper, mask, out)`。
 
 ### 4.3 模型空間：`ComputeModelSpace`
 

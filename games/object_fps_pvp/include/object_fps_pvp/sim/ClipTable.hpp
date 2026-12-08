@@ -1,7 +1,7 @@
 #pragma once
 
-// The clips a set of animation gives its roles, as the files name them (pure data: no model types): the character's own
-// set (sim/PlayerAnimation.hpp ParseAnimationSet) and the first person's. Which roles there are is the reader's.
+// The clips a set of animation gives its roles, as the files name them (pure data: no model types): the first person's
+// (viewmodel.animset.json) and the gait's clips of the presentation. Which roles there are is the reader's.
 
 #include <optional>
 #include <string>
