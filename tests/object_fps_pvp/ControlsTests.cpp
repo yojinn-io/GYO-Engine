@@ -1,6 +1,7 @@
 // The Client's controls (present/Controls.hpp): the click or Tab that takes the pointer is not a shot; Tab, Escape
 // or losing the focus gives it back; the keys make the step's input only while captured; a press waits until a step
-// takes it, and goes to that one step only; the holster key held long enough is a press, once a hold.
+// takes it, and goes to that one step only; the holster key held long enough is a press, once a hold; the game's request
+// for the pointer waits for the focus and for no dialog.
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/present/Controls.hpp"
@@ -94,19 +95,53 @@ TEST_CASE("PvP controls: a screen whose UI takes the input gives the pointer bac
     CHECK(controls.Captured());
 }
 
-TEST_CASE("PvP controls: take gives the game the pointer wherever the cursor is, and is no shot; not under a dialog") {
+TEST_CASE("PvP controls: a request for the pointer is taken by the first frame with the focus and no dialog, wherever the cursor is, and is no shot") {
     Controls controls{Settings()};
-    ControlsFrame take = Focused();
-    take.take = true;
-    take.insideWindow = false;
-    take.uiHasPointer = true;
-    controls.Apply(take);
+    controls.RequestPointer();
+    ControlsFrame frame = Focused();
+    frame.insideWindow = false;
+    frame.uiHasPointer = true;
+    controls.Apply(frame);
     CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take] a dialog's pointer is not taken");
-    take.uiHasPointer = false;
-    take.click = true;
-    controls.Apply(take);
-    CHECK_MESSAGE(controls.Captured(), "[controls-take] taken with the cursor outside the window");
-    CHECK_FALSE_MESSAGE(controls.Take().fire, "[controls-take] the take is not a shot");
+    frame.uiHasPointer = false;
+    frame.focused = false;
+    controls.Apply(frame);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-focus] a window without the focus does not take it");
+    frame.focused = true;
+    frame.click = true;
+    frame.fireHeld = true;
+    controls.Apply(frame);
+    CHECK_MESSAGE(controls.Captured(), "[controls-take] taken with the cursor outside the window, once the frame lets it");
+    const StepInput input = controls.Take();
+    CHECK_FALSE_MESSAGE(input.fire, "[controls-take] the take is not a shot");
+    CHECK_FALSE_MESSAGE(input.fireHeld, "[controls-take] nor a held trigger");
+}
+
+TEST_CASE("PvP controls: a request for the pointer ends with Escape, with its cancel, or once the pointer is taken") {
+    Controls controls{Settings()};
+    ControlsFrame escape = Focused();
+    escape.escape = true;
+    // Escape before the request is taken: the player keeps the pointer.
+    controls.RequestPointer();
+    controls.Apply(escape);
+    controls.Apply(Focused());
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-escape] Escape drops the request");
+    // Cancelled: nothing is taken.
+    controls.RequestPointer();
+    controls.CancelPointerRequest();
+    controls.Apply(Focused());
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-cancel] a cancelled request is not taken");
+    // Asked while the game has the pointer: spent, not taken again after Tab gives the pointer back.
+    ControlsFrame tab = Focused();
+    tab.tab = true;
+    controls.Apply(tab);
+    REQUIRE(controls.Captured());
+    controls.RequestPointer();
+    controls.Apply(Focused());
+    controls.Apply(tab);
+    REQUIRE_FALSE(controls.Captured());
+    controls.Apply(Focused());
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-spent] the pointer held, the request is spent");
 }
 
 TEST_CASE("PvP controls: keys move and the mouse turns only while captured") {

@@ -11,7 +11,8 @@ namespace object_fps_pvp::present {
 // The Client's controls: when the game takes the pointer, how a frame of keys and mouse becomes the player's input
 // for its next step, and which press is a shot. Master's PointerCapture rules (the click or Tab that takes the
 // pointer is not a shot; Tab again, Escape or losing the focus gives it back), on the frame's state instead of an
-// event list (the input Module keeps the state; the order inside one frame is not needed by these rules).
+// event list (the input Module keeps the state; the order inside one frame is not needed by these rules); and the
+// game's own request for the pointer (RequestPointer), taken as soon as the frame lets it.
 
 // controls/controls.json (version 1): how long the holster key is held before the player holsters (seconds, positive).
 // Only the Client reads it; the rules of a step do not see it.
@@ -31,8 +32,6 @@ struct ControlsFrame final {
     // A screen whose UI takes the input is up (a dialog over the game): the game does not have the pointer, whichever
     // way the screen came up; its clicks and Tab are the UI's.
     bool uiHasPointer = false;
-    // The game takes the pointer (the pause's 続ける): as the click that takes it, wherever the cursor is.
-    bool take = false;
     // Pressed this frame.
     bool tab = false;
     bool escape = false;
@@ -110,6 +109,12 @@ public:
     // The view starts where the player looks (its spawn's yaw).
     void Face(float yaw, float pitch) noexcept;
 
+    // The game asks for the pointer: the first frame with the focus and no dialog takes it, wherever the cursor is,
+    // and as no shot (as the click that takes it). Until then the request waits; Escape, CancelPointerRequest or the
+    // pointer taken another way ends it.
+    void RequestPointer() noexcept { pointerRequested_ = true; }
+    void CancelPointerRequest() noexcept { pointerRequested_ = false; }
+
     // Applies one frame of what the player did: the pointer, the view, the held keys; the presses wait in the
     // controls until a step takes them. The holster key held for the settings' seconds is a holster press, once for a
     // hold (let go and held again: again); let go sooner, it is nothing.
@@ -129,6 +134,7 @@ private:
 
     ControlsSettings settings_;
     bool captured_ = false;
+    bool pointerRequested_ = false;
     float yaw_ = 0.0F;
     float pitch_ = 0.0F;
     ControlsFrame held_{};

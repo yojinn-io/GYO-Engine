@@ -19,6 +19,9 @@ Outputs, all with unitsPerEm 1024 (a power of two, so HarfBuzz's scaling at
                         tests use, all 1024 wide; U+3099 combining dakuten.
 - GyoTextTestPair.ttc   a collection of the two fonts above (face 0 Latin,
                         face 1 Kana).
+- GyoTextTestEllipsis.ttf  TrueType outlines: ASCII, every glyph 512 wide,
+                        and U+2026 HORIZONTAL ELLIPSIS 1024 wide; no layout
+                        features (gyo.ui's text_overflow ellipsis).
 """
 
 import sys
@@ -151,6 +154,28 @@ table GDEF { GlyphClassDef , , @MARKS, ; } GDEF;
     return fb.font
 
 
+def build_ellipsis():
+    cmap = {cp: name_for(cp) for cp in range(0x21, 0x7F)}
+    cmap[0x20] = "space"
+    cmap[0x2026] = name_for(0x2026)
+    order = [".notdef", "space"] + sorted(set(cmap.values()) - {"space"})
+    fb = FontBuilder(UPEM, isTTF=True)
+    fb.setupGlyphOrder(order)
+    fb.setupCharacterMap(cmap)
+    glyphs, metrics = {}, {}
+    for name in order:
+        pen = TTGlyphPen(None)
+        adv = 1024 if name == cmap[0x2026] else 512
+        if name != "space":
+            box(pen, 32, 0, adv - 32, 700)
+        metrics[name] = (adv, 32 if name != "space" else 0)
+        glyphs[name] = pen.glyph()
+    fb.setupGlyf(glyphs)
+    fb.setupHorizontalMetrics(metrics)
+    finish(fb, "GYO Text Test Ellipsis", order)
+    return fb.font
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -162,6 +187,7 @@ def main():
     collection.fonts = [TTFont(out / name, recalcTimestamp=False)
                         for name in ("GyoTextTestLatin.ttf", "GyoTextTestKana.otf")]
     collection.save(out / "GyoTextTestPair.ttc")
+    build_ellipsis().save(out / "GyoTextTestEllipsis.ttf")
 
 
 if __name__ == "__main__":

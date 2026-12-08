@@ -191,36 +191,142 @@
     "ui-box pointer (2026-12-05)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
-   "replace": "frame.take = false;",
+   "find": "    controls->controls.RequestPointer();\n",
+   "replace": "    (void)controls;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the pause comes when the window loses its focus*",
    "expect": "pvp\\-pause\\-resume"
   },
   {
    "id": "pvp-resume-under-box",
-   "what": "続ける is spent while its box is still up",
+   "what": "a request for the pointer is taken under a dialog",
    "guards": [
-    "ui-box pointer (2026-12-05)"
+    "ui-box pointer (2026-12-05)",
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "if (!frame.focused || frame.uiHasPointer) {",
+   "replace": "if (!frame.focused || (frame.uiHasPointer && !pointerRequested_)) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a request for the pointer is taken*",
+   "expect": "controls\\-take\\]"
+  },
+  {
+   "id": "pvp-enter-take-dropped",
+   "what": "entering the game page does not take the pointer: the loading screen gone, the game waits for a click",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
-   "replace": "frame.take = std::exchange(c.resume, false);",
+   "find": "    controls->controls.RequestPointer();\n",
+   "replace": "    (void)controls;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the pause comes when the window loses its focus*",
-   "expect": "pvp\\-pause\\-resume"
+   "cases": "client: the game takes the pointer as the loading screen goes*",
+   "expect": "pvp\\-enter\\-takes"
+  },
+  {
+   "id": "pvp-enter-take-unfocused",
+   "what": "a request for the pointer is spent by a frame without the focus: not taken when the focus comes",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n    } else if (frame.escape) {",
+   "replace": "    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n        pointerRequested_ = false;\n    } else if (frame.escape) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a window without the focus when the loading screen goes*",
+   "expect": "pvp\\-enter\\-focus\\-takes"
+  },
+  {
+   "id": "pvp-enter-hint-shown",
+   "what": "the HUD asks for a click while the game has no pointer",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            status = \"倒されました。まもなく復活します\";\n        }\n",
+   "replace": "            status = \"倒されました。まもなく復活します\";\n        } else if (!controls->controls.Captured()) {\n            status = \"クリックで操作開始\";\n        }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a window without the focus when the loading screen goes*",
+   "expect": "pvp\\-enter\\-no\\-hint"
+  },
+  {
+   "id": "pvp-take-waits-unfocused-logic",
+   "what": "a request for the pointer is spent by a frame without the focus",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n    } else if (frame.escape) {",
+   "replace": "    if (!frame.focused || frame.uiHasPointer) {\n        Release();\n        pointerRequested_ = false;\n    } else if (frame.escape) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a request for the pointer is taken*",
+   "expect": "controls\\-take"
+  },
+  {
+   "id": "pvp-take-escape-kept",
+   "what": "Escape keeps the request for the pointer: the game takes it right after",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "        Release();\n        pointerRequested_ = false;\n    } else if (frame.tab) {",
+   "replace": "        Release();\n    } else if (frame.tab) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a request for the pointer ends*",
+   "expect": "controls\\-take\\-escape"
+  },
+  {
+   "id": "pvp-take-cancel-ignored",
+   "what": "cancelling the request for the pointer does nothing",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
+   "find": "void CancelPointerRequest() noexcept { pointerRequested_ = false; }",
+   "replace": "void CancelPointerRequest() noexcept {}",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a request for the pointer ends*",
+   "expect": "controls\\-take\\-cancel"
+  },
+  {
+   "id": "pvp-take-not-spent",
+   "what": "a request for the pointer outlives the pointer taken: given back, the pointer is taken again",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "    if (captured_) {\n        pointerRequested_ = false;\n",
+   "replace": "    if (captured_) {\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a request for the pointer ends*",
+   "expect": "controls\\-take\\-spent"
+  },
+  {
+   "id": "pvp-enter-pause-keeps-request",
+   "what": "the pause asked in the frame the game is entered keeps the request: the game takes the pointer under the pause, which goes and comes",
+   "guards": [
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    controls->controls.CancelPointerRequest();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: Esc or the focus lost in the frame the game is entered*",
+   "expect": "pvp\\-enter\\-pause\\-stays"
   },
   {
    "id": "pvp-take-ignored",
-   "what": "the controls' take does not give the game the pointer",
+   "what": "the controls' request for the pointer does not give the game the pointer",
    "guards": [
-    "ui-box pointer (2026-12-05)"
+    "ui-box pointer (2026-12-05)",
+    "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
    ],
    "file": "games/object_fps_pvp/src/present/Controls.cpp",
-   "find": "} else if (frame.take && !captured_) {",
+   "find": "} else if (pointerRequested_ && !captured_) {",
    "replace": "} else if (false) {",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP controls: take gives the game the pointer*",
+   "cases": "PvP controls: a request for the pointer is taken*",
    "expect": "controls\\-take"
   },
   {
@@ -233,8 +339,8 @@
    "find": "request->cursorGrab = captured ? W::CursorGrab::Locked : W::CursorGrab::None;",
    "replace": "request->cursorGrab = W::CursorGrab::None;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client:*",
-   "expect": "takes the pointer with a click"
+   "cases": "client: the game takes the pointer as the loading screen goes*",
+   "expect": "pvp\\-enter\\-locks"
   },
   {
    "id": "pvp-bone-part-ignored",
@@ -1500,8 +1606,8 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (controls->pauseAsked) page->Request(GamePage::Paused);\n",
-   "replace": "",
+   "find": "    if (!controls.Read().pauseAsked) return {};\n",
+   "replace": "    return {};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-pause-shown"
@@ -1903,8 +2009,8 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        page->Request(GamePage::Playing);\n        return {};",
-   "replace": "        return {};",
+   "find": "    if (!departing && GameShows(*readiness, *sim)) {\n        page->Request(GamePage::Playing);\n        return {};",
+   "replace": "    if (!departing && GameShows(*readiness, *sim)) {\n        return {};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen covers*",
    "expect": "pvp-loading-gone"
@@ -2081,7 +2187,7 @@
   },
   {
    "id": "pvp-pause-esc-ignored",
-   "what": "Esc does not pause a game whose pointer was never taken",
+   "what": "Esc does not pause a game whose pointer is not taken yet (Esc in the frame the game is entered)",
    "guards": [
     "game-flow-declaration 3.3 (revision 6: the pause)"
    ],
@@ -2089,12 +2195,12 @@
    "find": "    c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;\n",
    "replace": "    c.pauseAsked = (before && !c.controls.Captured()) || focusLost;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: the room? a game without a server*",
-   "expect": "pvp-pause-shown"
+   "cases": "client: Esc or the focus lost in the frame the game is entered*",
+   "expect": "pvp\\-enter\\-pause\\-stays"
   },
   {
    "id": "pvp-pause-focus-ignored",
-   "what": "losing the focus before the pointer was taken does not pause",
+   "what": "losing the focus before the pointer was taken does not pause (in the frame the game is entered)",
    "guards": [
     "game-flow-declaration 3.3, 3.5, 3.6 (revision 6: the design review)"
    ],
@@ -2102,8 +2208,8 @@
    "find": "    c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;\n",
    "replace": "    c.pauseAsked = (before && !c.controls.Captured()) || frame.escape;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the pause comes*",
-   "expect": "pvp-pause-focus"
+   "cases": "client: Esc or the focus lost in the frame the game is entered*",
+   "expect": "pvp\\-enter\\-pause\\-stays"
   },
   {
    "id": "pvp-pause-tab-ignored",
@@ -11722,7 +11828,7 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (controls.Read().escapePressed) {\n        BackToGame(controls.Get(), page.Get());\n        return {};\n    }\n    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
+   "find": "    if (controls->escapePressed) {\n        page->Request(GamePage::Playing);\n        return {};\n    }\n    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
    "replace": "    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",

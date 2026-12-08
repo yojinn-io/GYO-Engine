@@ -1,6 +1,6 @@
 {
   "schema": "gyo.ui",
-  "version": 1,
+  "version": 3,
   "design_canvas": {"size": [1280, 720], "scale_mode": "fit"},
   "fonts": {"overlay": "gyo.performance_overlay.font"},
   "default_font": "overlay",
@@ -49,8 +49,8 @@
               "item_step": [0, 15],
               "template": [
                 {"type": "panel", "id": "line_row", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [0, 15]}, "color": {"color": "row"}},
-                {"type": "text", "id": "line_label", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [-12, 15]}, "text": {"item_field": "label"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center"},
-                {"type": "text", "id": "line_value", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [-12, 15]}, "text": {"item_field": "value"}, "point_size": 12, "text_color": {"color": "value_good"}, "horizontal_align": "right", "vertical_align": "center"}
+                {"type": "text", "id": "line_label", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [-12, 15]}, "text": {"item_field": "label"}, "point_size": 12, "text_color": {"color": "label"}, "horizontal_align": "left", "vertical_align": "center", "text_overflow": "ellipsis"},
+                {"type": "text", "id": "line_value", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [6, 0], "size_delta": [-12, 15]}, "text": {"item_field": "value"}, "point_size": 12, "text_color": {"color": "value_good"}, "horizontal_align": "right", "vertical_align": "center", "text_overflow": "ellipsis"}
               ]
             }
           ]

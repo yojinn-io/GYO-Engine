@@ -294,6 +294,20 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
   - GCC 的警告：L1 的警告閘門抓到；本機 clang 不報。
   - 放寬窗口：主會話依 AGENTS §2.5 指出，於是做了實測；結果顯示放寬沒有根據，改回 120。
 
+## 產品批 product-deploy-shot：merge #453、#454 之後（2026-12-08）
+
+- **merge**：`e4a0c4891` 之後 merge `origin/gyo2`（`7857b0bc7`，含 #453 進場自動拿指標、#454）。兩處衝突：
+  - 遊戲流程宣告：兩邊都加了修訂 17。#453 先合進 `gyo2`，保留修訂 17；本卡的改成修訂 18，排在後面。
+  - `ClientWorld.cpp` 的 `GamePage` 掛法：本卡把掛法收到 `SystemMounts.hpp` 的 `OnState`／`inPage`，#453 多掛了 `EnterPlaying`。保留本卡的寫法，用 `OnState` 加上 `EnterPlaying`，兩邊的行為都在。
+- **自動合併後要跟著改的**：
+  - #453 拿掉了測試的 `Capture`（進場自動拿指標）。本卡有 9 處還在呼叫；7 處在 `Shown()`／`PlaySolo` 之後，兩者已保證遊戲拿到指標，照 #453 的做法刪掉。
+  - 另外 2 處在商人頁、倉庫頁的案例中間：出發關頁之後按 E 之前，原本靠那一下點擊讓遊戲拿回指標。照刪之後 `pvp-depart-talk-after-departure`、`pvp-depart-stash-after-departure` 存活：診斷顯示按 E 那一刻 `captured=false`，幾幀後才是 `true`，突變版的 E 也不算遊戲的輸入。改成按 E 之前等遊戲拿回指標（上限 20 幀，同 `PlaySolo`），判定不變。
+  - 突變 `pvp-page-loading-stays`：`gyo2` 把 find 改長，自動合併取了那一版，對不到本卡改過的 `ShowLoading`。find 改成 `if (!departing && GameShows(*readiness, *sim))` 那一段，意圖不變（Loading 頁永遠不離開）。
+- **規則對照**：
+  - `Capture` 未宣告：建置抓到。第一次只看了前 5 個錯誤就刪，漏了 4 處，第二次建置才抓到；中間那次 ctest 跑的是舊的二進位檔，結果不算數。之後的腳本改成建置失敗就停。
+  - 兩條突變存活：衝突區的相關突變抓到；ctest 沒抓到（測試本身仍通過）。
+  - `pvp-page-loading-stays` 的 find：逐條計數的檢查抓到。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -317,5 +331,6 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **產品批 修訂 3**（2026-12-06，`test` preset，macOS x86_64）：建置無新警告，`ctest -L "cpu|shader"` 295／295 通過（中間一次 294／295 見上）。相關突變 53 條，第一輪 48 killed，修正後 5／5、受影響的 12 條再跑 12／12，最後全殺；目錄 922 → 926 條。輸出檔名以 `step4-` 開頭。
 - **產品批 修訂 3 審查修正**（2026-12-07，`test` preset，macOS x86_64）：建置 0 warning，`ctest -L "cpu|shader"` 第一次 294／295（S2 新案，見上），修正後 295／295。相關突變 61 條（新的、改過的、find 在改動處的、殺它的案例改過的），第一輪 57 killed，修正後重跑 2／2，最後 59／61，沒殺的 2 條都是等價、都退掉（`pvp-depart-skip-left-open` 是這一輪新加的，`pvp-depart-skip-after-end` 見上）。修訂 3 的 head `3c9e1ee0e`：L1 run 47626236752 三平台 success；完整突變重跑 437／439（沒殺的 `pvp-gw-kick-*` 兩條在 `gyo2` 上本來就這樣）。輸出檔名以 `step5-`、`full-` 開頭。
 - **產品批 merge `gyo2` 與測試前提修正**（2026-12-08，`test` preset，macOS x86_64）：merge 後 `73e4a7770` 建置 0 warning、295／295；完整突變重跑 477／480（見上）。修正後建置 0 warning，`ctest -L "cpu|shader"` 295／295；殺手案例是「seen late」的突變 9／9；該案 6 個並行 24 次全過。L1：`73e4a7770` 是 run 47669629036（linux-x64 警告閘門失敗，見上），`6925ed490` 是 run 47962850147，三平台 success。輸出檔名以 `step6-`、`full-73e4a7770-`、`merge-73e4a7770-` 開頭。
+- **產品批 merge #453、#454**（2026-12-08，`test` preset，macOS x86_64）：建置 0 warning，`ctest -L "cpu|shader"` 295／295。衝突區的相關突變 56 條（`gyo2` 這次帶進的、find 在衝突的掛法與 `EnterPlaying`／`PauseOnRelease` 那一段的、`pvp-page-loading-stays`）54 killed，存活的 2 條修正測試後，殺手案例是那兩案的 6 條重跑 6／6。輸出檔名以 `merge2-` 開頭。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

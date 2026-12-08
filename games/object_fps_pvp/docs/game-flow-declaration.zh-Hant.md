@@ -239,7 +239,7 @@ struct SDLWindowBetweenFrames final {
 - 修訂 6（使用者的兩個決定，`v8-arch-gyo2-decisions-2026-11-26-night`）：
   - 3.6：解析度改實體像素，產品照 `WindowState::scaleFactor` 換算（`WindowSizeFor`、`FitWindow`），不動 Engine。macOS Retina（scale 2）上 1920×1080 的視窗佔畫面的一半大小，這是實體像素的意思。
   - 3.3：單人房間改成多人的房間畫面（同一份文件、同樣的面板），按鈕不同（單人「開始」、多人「準備」）；模式固定「生存」；地圖在房間裡選，經 `SceneChange::map` 進遊戲。舊的 `pvp_solo_room.json` 刪掉。多人房間的標題只留「部屋 #id」，模式與地圖移到兩列（兩個 canvas 同一個排法）。
-  - 3.3／3.7：暫停（使用者實機試玩：「剛進入遊戲時立刻跳出暫停」）。原因：`GamePage::Playing` 的 `PauseOnRelease` 判的是「指標不是遊戲的」，而遊戲開始時指標本來就還不是遊戲的（第一下點擊才拿），所以 loading 一結束就進暫停。改成判「這一幀要暫停」：指標被交還（Tab、Esc、視窗失去焦點）或按了 Esc；遊戲開始時照舊顯示遊戲，第一下點擊拿指標（不是射擊）。
+  - 3.3／3.7：暫停（使用者實機試玩：「剛進入遊戲時立刻跳出暫停」）。原因：`GamePage::Playing` 的 `PauseOnRelease` 判的是「指標不是遊戲的」，而遊戲開始時指標本來就還不是遊戲的（第一下點擊才拿），所以 loading 一結束就進暫停。改成判「這一幀要暫停」：指標被交還（Tab、Esc、視窗失去焦點）或按了 Esc；遊戲開始時照舊顯示遊戲，~~第一下點擊拿指標（不是射擊）~~（修訂 17：進場時遊戲自動拿指標）。
   - 3.4：「選地圖沒用」（同一次試玩）。使用者：「我看到的都是原始的測試地圖」：試玩的整合版只有 `pvp_training_v1`、`pvp_corners_v1`、`biome_trial`，250 m 的 Extraction 在 #354、還沒合併。選圖的每一層（房間的 map → matches 的 `--arena` → Match 玩那張，services.log 第二場 `pvp_corners_v1` → `SceneChange::map` → Client 的 arena）都接上了，不改程式。另外屬實但不是這次原因的一件：`pvp_training_v1` 與 `pvp_corners_v1` 的幾何是同一份（只差出生點），兩張之間切換畫面不變；要不要改地圖資料由主會話問使用者。`--verbose` 的 log 加「選的地圖」與「遊戲玩的 arena」兩行，給下次試玩當依據。
   - 3.5：`#342`（大地圖）之後 arena 的畫面是每個 region 一個 Mesh3d、模型由 Client 持有，資產那一步不再等 arena 的模型（`ShowArena` 同一幀就換好）；`#348` 的 `ModelRef` 不用另外處理。
 - 修訂 7（`v8-product-pvp-playtest-fixes`，LAN 實機場次的回饋 6「啟動時沒有標識」；使用者的決定「先用文字」）：
@@ -278,7 +278,12 @@ struct SDLWindowBetweenFrames final {
   - 3.7：遊戲畫面的頁面加 `GamePage::Talk`（交流頁）與 `Shop`（交易頁）。看著商人按 E → `Talk`；「取引する」→ `Shop`；交易頁的「戻る」→ `Talk`；「さようなら」與 Esc → `Playing`（遊戲重新拿指標，同「続ける」）。兩頁都不停單人的 `Solo` World（只有暫停停它）、不經 Match；交易頁寫的是 Client 存檔的「身上」。
 - 修訂 16（安全屋第一期 S4 `v8-product-stash-ui`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 4 節）：
   - 3.7：遊戲畫面的頁面加 `GamePage::Stash`（倉庫頁）。看著倉庫箱按 E → `Stash`；「戻る」與 Esc → `Playing`（遊戲重新拿指標，同「続ける」）。不停單人的 `Solo` World、不經 Match；每次「預ける」「取り出す」讀、改、寫 Client 存檔的「身上」與「倉庫」一次（沒有搬動就不寫）；收「身上」的一段不搬。
-- 修訂 17（過場 `v8-arch-gyo2-cutscene` product-deploy-shot，[過場宣告](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J5～J9、J21～J23 與修訂 3 第 8 節）：
+- 修訂 17（`v8-product-pointer-on-enter`，使用者 2026-12-06 的決定，HANDOFF `v8-arch-gyo2-pointer-on-enter`）：
+  - 3.3／3.7：進場時（loading 的框消失）遊戲自動拿指標，不再等第一下點擊；修訂 6 的「第一下點擊拿指標」作廢。做法：進 `GamePage::Playing`（Enter schedule 的 `EnterPlaying`）就是「遊戲要拿指標」（`present::Controls::RequestPointer`），`Controls` 在第一個有焦點、沒有框的幀拿——和「続ける」、商人與倉庫頁回遊戲同一條路（`BackToGame` 拿掉，各處只請求 `Playing`）。符合 `v8-arch-gyo2-cursor-frame-rule` 的「框消失，指標就回到遊戲」。
+  - 拿指標不是射擊（進場時按著左鍵也一樣），也不觸發暫停（暫停判「這一幀要暫停」：指標被交還、Esc、失去焦點，修訂 6）。進場那一幀就要暫停（Esc、失去焦點）時，暫停取消還沒拿的請求（`CancelPointerRequest`），否則指標會在暫停的框出來前被拿走、暫停與遊戲來回切換（審查時發現）。Esc 也取消請求。
+  - 視窗沒有焦點時（同一台機器的第二個 Client）不拿，等視窗拿到焦點的那一幀才拿：讓視窗到前面的那一下點擊，SDL 預設不交給程式（Windows 讀源碼確認，macOS 是推論），所以不必再點第二下，也不會變成射擊。
+  - HUD 的「クリックで操作開始（Tab／Esc で解除）」拿掉。Tab、Esc、失去焦點，以及沒有框時點擊畫面拿指標（暫停的框沒顯示時的退路，`PlayOnCapture`）照舊（Tab 之後由 I4-ui 改成開關背包，`v8-arch-gyo2-i4-ui-tab-cursor-drag`）。
+- 修訂 18（過場 `v8-arch-gyo2-cutscene` product-deploy-shot，[過場宣告](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J5～J9、J21～J23 與修訂 3 第 8 節）：
   - 修訂 14 的出發口：誰出發、何時出發照隊伍規則的出發規則（`departure`：`together` 全員按了才全員出發，`each` 誰按誰出發；出貨的 `survival` 是 `each`）。出發的玩家拿到出發紀錄（`DepartureRecord`：出發口）。
   - 出發口的 scene 資料可指名過場（`cutscene`，只給 Client）。出發之後 Client 播過場、同時載入下一處；過場結束（播完、跳過、沒有過場）到離開之前是讀取畫面（預設進度條）。過場結束而且下一處載好，Client「好了」：多人在輸入裡帶 `kHoldReadyToGo`，Match 在那一步寫那個玩家的 `EndRound`（`together` 等有紀錄而連著的人全都好了才一起寫；保留座位中的人不等，`each` 立刻、`together` 跟著別人）；單人在好了時 `EndSoloLeg`。
   - 過場中操作不動玩家；Space 跳過，要回去的畫面的 UI 文件與它依賴的資源都載好之前不接受（播到結尾後不再提示）。
