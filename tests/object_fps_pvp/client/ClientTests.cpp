@@ -4874,7 +4874,7 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         const auto found = heads.find(key);
         if (found != heads.end()) return found->second;
         const HeldPose& held = states[state].held;
-        return heads[key] = HeadOf(ShapesOf(match, rival, t, own ? 0U : held.holding, held.change));
+        return heads[key] = HeadOf(own ? ShapesHeldAlong(match, rival, t, 0U) : ShapesOf(match, rival, t, held.holding, held.change));
     };
     // How far a head is from the Match's between the steps one either side of t - lag, each step's pose carried on in
     // its state (stateOf: a step's state; own: holding no weapon instead of the weapon).
@@ -4975,6 +4975,39 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         CHECK_MESSAGE(lowered > kLowered, "[tp-client-lowered] the head goes down while the weapon is taken out");
         CHECK_MESSAGE(apart(seen[end - 1].head, seen[end - 1].tick, lag, standing) < kSame, "[tp-client-lowered] back once out");
     }
+}
+
+// The Client carries each other player's fades of the animation profile from frame to frame, as the Match keeps them
+// from step to step: a crouch brings the head down over several frames of the fade, not in one. (Made afresh each
+// frame, the fades would hold nothing to fade from, and the head would drop at once.)
+TEST_CASE("client: the other player's body fades from one rule to the next over frames, as the Match's does (pvp-profile)") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    const float clearance = setup.presentation->overhead.label->headClearanceMetres;
+    const auto head = [&] { return client.Get<PC::Overhead>(rival)->anchor.y - clearance; };
+    const float standing = head();
+    PW::PlayerInput crouch;
+    crouch.present = 1;
+    crouch.yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw;
+    crouch.Hold(PW::kHoldCrouch, true);
+    setup.otherInput = crouch;
+    std::vector<float> heads;
+    for (int i = 0; i < 120; ++i) {
+        setup.Frame();
+        heads.push_back(head());
+    }
+    const float crouched = heads.back();
+    const float drop = standing - crouched;
+    REQUIRE_MESSAGE(drop > 0.2F, "the crouch lowers the head: " << standing << " to " << crouched);
+    // Frames whose head is well between the two (the idles' own motion is far under a twentieth of the drop).
+    int between = 0;
+    for (const float h : heads) {
+        if (h < standing - 0.05F * drop && h > crouched + 0.05F * drop) ++between;
+    }
+    MESSAGE("the head drops " << drop << " m; frames between standing and crouched: " << between);
+    CHECK_MESSAGE(between >= 3, "[pvp-client-fades-kept] the crouch fades in over frames");
 }
 
 TEST_CASE("client: overhead: the other player hit many times still has no health bar") {

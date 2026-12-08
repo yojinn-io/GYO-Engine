@@ -13000,8 +13000,8 @@
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
-   "find": "{ \"name\": \"aim\", \"mask\": \"UpperBody\", \"blend\": \"override\", \"required\": true },",
-   "replace": "{ \"name\": \"aim\", \"blend\": \"override\", \"required\": true },",
+   "find": "{ \"name\": \"aim\", \"mask\": \"UpperBody\", \"blend\": \"override\", \"required\": true, \"fade_seconds\": 0.15 },",
+   "replace": "{ \"name\": \"aim\", \"blend\": \"override\", \"required\": true, \"fade_seconds\": 0.15 },",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the animation profile plays the baseline's clips*",
    "expect": "(moved|turned) [0-9]|f\\.(clip|weight|seconds|part|additive)|samples->Size\\(\\) == now\\.samples\\.size\\(\\)"
@@ -13071,6 +13071,71 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a profile that declares what the game does not give*",
    "expect": "pvp-profile-slots"
+  },
+  {
+   "id": "pvp-profile-respawn-kept-fades",
+   "what": "a respawn keeps the fades of the death",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "if (fades.layers.empty() || locomotion.respawned) fades =",
+   "replace": "if (fades.layers.empty()) fades =",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-respawn-afresh"
+  },
+  {
+   "id": "pvp-anim-respawn-never",
+   "what": "no moment counts as a respawn",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "state.respawned = !input.dead && state.life && *state.life != input.lifeSeconds;",
+   "replace": "state.respawned = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-respawn-afresh"
+  },
+  {
+   "id": "pvp-anim-respawn-life-alive-only",
+   "what": "only a life seen alive counts, so a death seen from the first moment is not followed by a respawn",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "        state.life = input.lifeSeconds;\n",
+   "replace": "        if (!input.dead) state.life = input.lifeSeconds;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-respawn-afresh"
+  },
+  {
+   "id": "pvp-client-fades-dropped",
+   "what": "the client poses each frame from fresh fades",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        character::ResolveBody(rig, locomotion, input, characters->fades[id], *characters->poser);\n",
+   "replace": "        characters->fades[id] = {};\n        character::ResolveBody(rig, locomotion, input, characters->fades[id], *characters->poser);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the other player's body fades*",
+   "expect": "pvp-client-fades-kept"
+  },
+  {
+   "id": "pvp-profile-base-no-fade",
+   "what": "the shipped base layer switches at once",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "{ \"name\": \"base\", \"blend\": \"override\", \"required\": true, \"fade_seconds\": 0.15 },",
+   "replace": "{ \"name\": \"base\", \"blend\": \"override\", \"required\": true },",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-fade-window"
   }
  ]
 }

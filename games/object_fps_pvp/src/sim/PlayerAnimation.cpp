@@ -148,6 +148,8 @@ void Advance(Locomotion& state, const AnimationInput& input, const AnimationRule
             state.reloadEnd = input.reloadEnd;
         }
         if (input.dead) state.diedAt = input.lifeSeconds;
+        state.respawned = !input.dead && state.life && *state.life != input.lifeSeconds;
+        state.life = input.lifeSeconds;
     };
     if (!state.started) {
         state = Locomotion{};

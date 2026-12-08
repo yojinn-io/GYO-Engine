@@ -268,6 +268,20 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world
     return PosedShapes(motion->locomotion, input, motion->fades, body.feet, body.yaw);
 }
 
+// The hit shapes on a player at a tick as if it had held what it holds all along: its state in world, but none of the
+// fades the World keeps (a pose of another holding to compare with; from the World's fades it would only begin to fade
+// in).
+inline std::vector<object_fps_pvp::character::HitShape> ShapesHeldAlong(K::World& world, const K::EntityId id, const std::uint64_t tick,
+                                                                       const std::uint32_t holding) {
+    const PW::PlayerBody& body = *world.Get<PW::PlayerBody>(id);
+    const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
+    REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
+    const object_fps_pvp::sim::AnimationInput input =
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+                             static_cast<std::uint64_t>(kStep), {}, holding);
+    return PosedShapes(motion->locomotion, input, {}, body.feet, body.yaw);
+}
+
 // The middle of the head among a pose's hit shapes.
 inline Math::Vec3 HeadOf(const std::vector<object_fps_pvp::character::HitShape>& shapes) {
     for (const auto& shape : shapes) {

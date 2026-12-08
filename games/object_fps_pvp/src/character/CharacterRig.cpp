@@ -506,7 +506,8 @@ const Animation::PlaybackPlan& ResolveBody(const CharacterRig& rig, const sim::L
     clock(slots.reloadProgress, v.reloadProgress);
     clock(slots.shotProgress, v.shotProgress);
     poser.variants[static_cast<std::size_t>(slots.shotClip)] = v.shotClip;
-    if (fades.layers.empty()) fades = Animation::MakeFades(rig.profile, kFadesPerLayer);
+    // A new life fades from nothing of the last (a respawn's pose is not the death's fading out).
+    if (fades.layers.empty() || locomotion.respawned) fades = Animation::MakeFades(rig.profile, kFadesPerLayer);
     Animation::Resolve(rig.profile, Animation::ResolveInput{input.seconds, poser.values, poser.params, poser.clocks, poser.variants}, fades,
                        poser.plan);
     return poser.plan;

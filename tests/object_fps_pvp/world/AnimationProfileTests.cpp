@@ -352,6 +352,106 @@ TEST_CASE("world: with fades on, a switch moves no node of the local pose more i
     }
 }
 
+namespace {
+
+// The hit shapes of one body at each step of a sweep at 240 steps a second from 9.9 s to 10.4 s, before(t) before the
+// switch at 10 s and after(t) from it on, its locomotion and fades kept from step to step (as the Match keeps them).
+std::vector<std::vector<C::HitShape>> ShapesAcross(const C::CharacterRig& rig, const std::function<sim::AnimationInput(double)>& before,
+                                                   const std::function<sim::AnimationInput(double)>& after) {
+    C::BodyPoser poser = C::MakeBodyPoser(rig);
+    sim::Locomotion locomotion;
+    Anim::LayerFades fades;
+    std::vector<std::vector<C::HitShape>> shapes;
+    for (int i = 0; i <= 120; ++i) {
+        const double t = 9.9 + i / 240.0;
+        const sim::AnimationInput input = t < 10.0 ? before(t) : after(t);
+        sim::Advance(locomotion, input, rig.rules);
+        C::ResolveBody(rig, locomotion, input, fades, poser);
+        std::vector<Math::Matrix4> modelSpace;
+        C::PoseBody(rig, poser, modelSpace);
+        shapes.push_back(C::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F));
+    }
+    return shapes;
+}
+
+// The farthest any end of a hit shape lies from the other's.
+double Apart(const std::vector<C::HitShape>& a, const std::vector<C::HitShape>& b) {
+    REQUIRE(a.size() == b.size());
+    double farthest = 0;
+    for (std::size_t s = 0; s < a.size(); ++s) {
+        farthest = std::max({farthest, static_cast<double>(Math::Length(a[s].a - b[s].a)), static_cast<double>(Math::Length(a[s].b - b[s].b))});
+    }
+    return farthest;
+}
+
+} // namespace
+
+TEST_CASE("world: with the shipped fades the hit shapes differ from a switch at once only within the fade; a respawn starts afresh (pvp-profile)") {
+    const C::CharacterRig& shipped = *ShippedContent()->character;
+    const C::CharacterRig instant = Fading(0.0F);
+    using Input = std::function<sim::AnimationInput(double)>;
+    const auto alive = [](const std::uint32_t holding, const double lifeStart) -> Input {
+        return [holding, lifeStart](const double t) {
+            sim::AnimationInput input;
+            input.seconds = t;
+            input.lifeSeconds = lifeStart;
+            input.holding = holding;
+            return input;
+        };
+    };
+    const Input standing = alive(kNailer, 2.0);
+    const Input crouched = [&](const double t) {
+        sim::AnimationInput input = standing(t);
+        input.crouched = true;
+        return input;
+    };
+    const Input reloading = [&](const double t) {
+        sim::AnimationInput input = standing(t);
+        input.reloadStart = 10.0;
+        input.reloadEnd = 12.0;
+        return input;
+    };
+    const auto dead = [&](const double since) -> Input {
+        return [&standing, since](const double t) {
+            sim::AnimationInput input = standing(t);
+            input.dead = true;
+            input.lifeSeconds = since;
+            return input;
+        };
+    };
+    // The longest fade of the shipped profile's layers (the base's, the gait's and the aim's), and a step to spare.
+    constexpr double kWindow = 0.15 + 1.0 / 240.0;
+    struct Switch {
+        std::string name;
+        Input before, after;
+        bool fades;
+    };
+    for (const Switch& change : {Switch{"stance", standing, crouched, true}, Switch{"action", standing, reloading, true},
+                                 Switch{"weapon", alive(kCharacter, 2.0), standing, true}, Switch{"death", standing, dead(10.0), true},
+                                 Switch{"respawn", dead(5.0), alive(kNailer, 10.0), false}}) {
+        CAPTURE(change.name);
+        const auto faded = ShapesAcross(shipped, change.before, change.after);
+        const auto atOnce = ShapesAcross(instant, change.before, change.after);
+        double inside = 0, outside = 0;
+        for (std::size_t i = 0; i < faded.size(); ++i) {
+            const double t = 9.9 + static_cast<double>(i) / 240.0;
+            const double apart = Apart(faded[i], atOnce[i]);
+            if (t >= 10.0 && t < 10.0 + kWindow) {
+                inside = std::max(inside, apart);
+            } else {
+                outside = std::max(outside, apart);
+            }
+        }
+        MESSAGE(change.name << ": hit shapes apart from the switch at once, within the fade " << inside << " m, outside " << outside << " m");
+        CHECK_MESSAGE(outside == 0.0, "[pvp-profile-fade-window] the fade changes nothing outside its window");
+        if (change.fades) {
+            CHECK_MESSAGE(inside > 0.0, "[pvp-profile-fade-window] the shipped profile fades this switch");
+        } else {
+            CHECK_MESSAGE(inside == 0.0, "[pvp-profile-respawn-afresh] nothing of the death fades into the new life");
+        }
+    }
+}
+
 TEST_CASE("world: a clip two rules name is retargeted once; two bodies play it each on its own; posing leaves the clips as they were (scene 5, pvp-profile)") {
     const C::CharacterRig& rig = *ShippedContent()->character;
     // The pistol's and the rifle's rules name the same pistol clips: one entry of the profile's clips, one of the pool.

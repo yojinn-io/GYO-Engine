@@ -553,6 +553,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | `world/AnimationBaselineTests.cpp` 的「舊路徑對基準」、記憶體裡新舊直接比、量姿勢的時間 | M4（原定 M5） | 刪除；寫基準的測試案改用 Profile 的生產端 | 舊路徑（`ComposeBody`、`RoleClip`、組）讀的是武器的 `third_person.clips`，M4 拿掉後沒有資料可讀，所以舊路徑在 M4 刪。「現有動畫沒有非預期的回歸」由「新路徑對基準」照守；新舊直接比與時間是 M3 的量測，數值留在第 8 節上面兩列與 M3 dev_log |
 | `world/HoldingTests.cpp` 的組（`[tp-sets-count]`、`[tp-weapon-set]`、`[tp-fists-set]`、`[tp-table-*]`、`[tp-animset-own-shot]`、`[pvp-profile-aim-fallback]`） | M4 | 改成持握（`[pvp-equipment-*]`、第 9 節場景 8 的遊戲端） | 守的：每把怎麼拿（`hold` 對到 `equipment` 的值）、一個片段池、開槍的跨度、沒有開槍片段時播 idle 的動作量、拳頭的兩種拳（`[pvp-profile-variant]`）。「武器表不能給角色的 role」隨表消失：持握的規則都在角色的 Profile，武器自己的規則經 scope 只加在自己身上（`[pvp-equipment-own-rules]`） |
 | `world/HoldingTests.cpp` 的動畫集合（`[tp-animset-*]`）、`AnimationBaselineTests.cpp` 的矩陣涵蓋（`ResolveActions`） | M5 | 刪動畫集合的判定，加 `presentation.json` 步態片段的判定；矩陣涵蓋改成 Profile 的每條規則都被選中 | 角色缺片段由 Profile 的 `MissingDefault` 與片段池的檢查守；涵蓋從五＋五個選擇變成全部規則（M5 dev_log） |
+| `client/ClientTests.cpp` 的 `[tp-client-set]`「不是自己的組」的反事實（複製 Match 的淡出狀態、換持有） | M5（開淡入） | 改成從新的淡出狀態擺「一直都沒拿武器」的姿勢（`ShapesHeldAlong`）。守的性質不變（Client 用對手的組）；複製的狀態在開淡入後只會在同一刻開始淡入、權重 0，反事實失去意義；淡入 0 時兩種寫法逐位元相同，不是放寬（M5 開淡入的 dev_log） |
 | `tests/common/animation_model/EvaluateTests.cpp` 的場景 4（M2b：model space＋經驗餘量） | M5 | 照上面 M3 那一列改到 local 姿勢與推導的上限，每種切換各掃一次，遮罩部分重疊與不重疊各一輪 | 緩的面：淡入中再切換不在姿勢掃描裡，權重端由 `animation` 的 `ResolveTests` 場景 4 守（M5 dev_log） |
 
 - 每項的守的性質、緩的面、緊的面、其他判定是否繼續守、證據位置，寫進該批的 dev_log；檢證者 Opus／high 照實際資料確認。
@@ -606,7 +607,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 - UAL1、`boxing_guard` 對 `Player_V20` 的 unmatched 清單（研究 R7）：沒有實際跑過，M3 第一步列。
 - 姿勢的時間：現行一次約 12 次取樣（研究 R3 引用盤點的 0.44 ms），新的五層約 9～11 次取樣再加 additive 的參考；M2b、M3 量。〔M3 實測（Intel Mac）：每個姿勢 `ComposeBody` 36.5～38.1 µs、Profile 34.4～35.2 µs，比值 0.92～0.97。〕
 - weapon.json 的版本：第 3.4 節沒有寫升版；M4 照其他改格式的檔（`character.json` 5 → 6、`presentation.json` 1 → 2）升 1 → 2，舊格式讀到時回 `unsupported version`。
-- 重生時要不要重設淡出狀態（M3 審查 should-4）：照 Bevy，重生的姿勢會從死亡姿勢淡入，淡入期間的命中形狀也跟著；M5 開淡入時決定。Client 的淡出狀態接線測試也在 M5 開淡入前補。
+- 重生時要不要重設淡出狀態（M3 審查 should-4）：照 Bevy，重生的姿勢會從死亡姿勢淡入，淡入期間的命中形狀也跟著；M5 開淡入時決定。Client 的淡出狀態接線測試也在 M5 開淡入前補。〔M5 決定：**重設**。Bevy、Unreal、Unity 都讓新的一條命從新的狀態開始（狀態跟著實體走，重生是新實體或 `Rebind`）；GYO 的 Match 沿用同一個實體，所以由遊戲的 `sim::Advance` 判「新的生命」、`ResolveBody` 重做 `MakeFades`，Engine 不動。Client 的接線測試已補（`[pvp-client-fades-kept]`；Match 的由 M3 的 `[pvp-profile-match-fades]` 守）。出處與 A/B 在 dev_log `2026_12_09_gyo2_animation_pvp_fades`。〕
 - `Resolve` 不配置能不能用測試直接確認（GYO 有沒有配置計數的測試工具）：M2a 查，沒有就寫明改用什麼確認。
 - 逐屬性（修訂 1）對現有素材的影響：retarget 後的片段，若某個骨頭只有旋轉的關鍵影格，那個骨頭的位移會露出下面的層，而不是今天的靜止值。推測差很小（不平移的骨頭，各片段的位移都接近靜止值），M3 的基準比較會量出來；超過 Q5 的上限就是第 6.4 節第 4 條。〔M3 實測：沒有超過，見上一條。〕
 - Unity layer 的做法依官方文件，本機無原始碼（修訂 1 後不再採用）。

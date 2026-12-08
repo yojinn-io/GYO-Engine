@@ -132,6 +132,10 @@ struct Locomotion final {
     std::optional<double> reloadStart;  // the last reload's span (AnimationInput::reloadStart, reloadEnd)
     std::optional<double> reloadEnd;
     std::optional<double> diedAt;  // the last death's start
+    // The start of the life or death it last saw (AnimationInput::lifeSeconds), and whether this moment begins a life after
+    // another (a respawn, its death seen or not): a new life starts its animation afresh, with nothing fading from the last.
+    std::optional<double> life;
+    bool respawned = false;
 };
 
 // Moves the locomotion to input.seconds. A step longer than maxFrameDeltaSeconds counts as that long; a planar jump

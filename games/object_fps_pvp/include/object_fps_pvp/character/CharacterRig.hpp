@@ -152,7 +152,8 @@ inline constexpr std::size_t kFadesPerLayer = 2;
 
 // A player's playback plan for the moment, as both ends choose it: the profile's rules for what its locomotion and
 // input say (sim::ProfileValuesOf), its fades moved to input.seconds (Animation::Resolve). Fades left empty are made
-// for the profile here, as a body's first Resolve. The plan is the poser's.
+// for the profile here, as a body's first Resolve, and made anew at a respawn (sim::Locomotion::respawned). The plan
+// is the poser's.
 const Animation::PlaybackPlan& ResolveBody(const CharacterRig& rig, const sim::Locomotion& locomotion, const sim::AnimationInput& input,
                                            Animation::LayerFades& fades, BodyPoser& poser);
 
