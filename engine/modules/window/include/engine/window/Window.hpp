@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/VecInt.hpp"
@@ -159,6 +160,55 @@ struct SetWindowMode final {
 struct CopyToClipboard final {
     static constexpr bool kInSummary = false;
     std::string text;
+};
+
+// What a system file dialog asks the player for.
+enum class FileDialogKind : std::uint8_t {
+    OpenFile = 1,
+    SaveFile,
+    OpenFolder,
+};
+
+// A file type the dialog offers, by name ("Sound") and extensions without the dot ({"wav", "ogg"}); no extensions:
+// every file. UTF-8.
+struct FileDialogFilter final {
+    std::string name;
+    std::vector<std::string> extensions;
+};
+
+// Shows the OS's file dialog (a Message: one dialog per request, never shown again by itself; as Godot's
+// DisplayServer::file_dialog_show, servers/display/display_server.h:513). The answer comes later as a
+// FileDialogResult with the same tag, when a backend with a window showed it (none: no dialog, no answer). Nothing
+// here is read for a decision: the tag is the caller's, handed back unchanged. One path at most is chosen.
+struct ShowFileDialog final {
+    static constexpr bool kInSummary = false;
+    std::uint64_t tag = 0;
+    FileDialogKind kind = FileDialogKind::OpenFile;
+    // Not used by OpenFolder.
+    std::vector<FileDialogFilter> filters;
+    // UTF-8; empty: the OS chooses.
+    std::string defaultLocation;
+};
+
+enum class FileDialogOutcome : std::uint8_t {
+    Chosen = 1,
+    Cancelled,
+    // No dialog could be shown (on Linux one needs xdg-desktop-portal or zenity), or the answer could not be kept.
+    Failed,
+};
+
+// The answer to a ShowFileDialog, written by the backend in a later frame. A Failed answer may be followed by one more
+// for the same tag (on Windows a dialog that cannot start falls back to the older one, which answers again); after any
+// other answer nothing more comes for that tag.
+struct FileDialogResult final {
+    static constexpr bool kInSummary = false;
+    std::uint64_t tag = 0;
+    FileDialogOutcome outcome = FileDialogOutcome::Failed;
+    // UTF-8, the chosen path; Chosen only.
+    std::string path;
+    // The OS's text; Failed only, may be empty.
+    std::string error;
+    Time::TimePoint time{};
 };
 
 // ---- State (written only by the window Module's UpdateWindowState, WN-2).
