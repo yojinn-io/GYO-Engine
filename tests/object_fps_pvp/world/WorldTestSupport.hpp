@@ -349,9 +349,38 @@ inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds =
     };
 }
 
+// The World make describes from base, with change applied to the options each time the World is built: a replacement
+// builds it again from the same description (Product::ReplaceWorld), so a change that reads the test's own state
+// (LegOf) builds what that state says then.
+inline O::WorldDescription BuiltEachTime(O::WorldDescription (*make)(PW::WorldOptions), PW::WorldOptions base,
+                                         std::function<void(PW::WorldOptions&)> change) {
+    O::WorldDescription world = make(base);
+    if (!change) return world;
+    world.build = [make, base = std::move(base), change = std::move(change)](O::WorldSetup& setup) {
+        PW::WorldOptions options = base;
+        change(options);
+        make(std::move(options)).build(setup);
+    };
+    return world;
+}
+
+// The arena and stage a World plays (indices into the content's), as a test switches them between two builds.
+struct Leg final {
+    std::size_t arena = 0;
+    std::size_t stage = 0;
+};
+
+// The change of a World's options to the leg a test holds now (BuiltEachTime).
+inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> leg) {
+    return [leg = std::move(leg)](PW::WorldOptions& options) {
+        options.arena = leg->arena;
+        options.stage = leg->stage;
+    };
+}
+
 // A Match Product on a link (an unused memory link end when alone). carried: what each user enters with. adjust: the
-// test's change of the World's options (HandInMatch); wrap: the test's own World around the Match's. The Match carries
-// EndRounds.
+// test's change of the World's options (HandInMatch, LegOf), each time the World is built; wrap: the test's own World
+// around the Match's. The Match carries EndRounds.
 inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                               std::shared_ptr<PW::Seats> seats, std::function<N::NetTime()> clock,
                                               const std::size_t arena = 0, std::vector<std::uint64_t> expectUsers = {},
@@ -373,8 +402,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     PW::WorldOptions options{.content = std::move(content), .arena = arena, .teamRules = teamRules, .seats = seats,
                              .expectUsers = std::move(expectUsers), .startDeadlineSeconds = startDeadlineSeconds,
                              .playerNames = std::move(playerNames), .carried = std::move(carried)};
-    if (adjust) adjust(options);
-    O::WorldDescription world = PW::MatchWorld(std::move(options));
+    O::WorldDescription world = BuiltEachTime(&PW::MatchWorld, std::move(options), adjust);
     if (wrap) world = wrap(std::move(world));
     description.worlds.push_back(WithEndRounds(Stepped(std::move(world))));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
@@ -385,11 +413,13 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
 }
 
 // adjust: the test's own additions to the client World (its Systems around the game's); stage: the stage it plays (an
-// index into the content's stages: the Match's).
+// index into the content's stages: the Match's); options: the test's change of the World's options (LegOf), each time the
+// World is built.
 inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                                const std::uint64_t userId, std::function<N::NetTime()> clock,
                                                const std::size_t arena = 0, const std::size_t teamRules = 0,
-                                               const std::function<void(O::WorldDescription&)>& adjust = {}, const std::size_t stage = 0) {
+                                               const std::function<void(O::WorldDescription&)>& adjust = {}, const std::size_t stage = 0,
+                                               const std::function<void(PW::WorldOptions&)>& options = {}) {
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
@@ -398,8 +428,8 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     net.clock = std::move(clock);
     description.options.Set(net);
     ReadShippedMaps(description);
-    O::WorldDescription world =
-        Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .teamRules = teamRules, .stage = stage, .localUser = userId}));
+    O::WorldDescription world = Stepped(BuiltEachTime(
+        &PW::ClientWorld, {.content = std::move(content), .arena = arena, .teamRules = teamRules, .stage = stage, .localUser = userId}, options));
     // Whom it connects to (net-connect-target: a client World's NetConnectTarget, put by its prepare function).
     world.prepare.push_back([target = N::NetConnectTarget{N::MemoryLink::EndpointA(), userId, {}}](K::World& w) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(target);

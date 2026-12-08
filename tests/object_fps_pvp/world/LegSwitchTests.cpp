@@ -1,0 +1,421 @@
+// A Match that plays another arena and stage in the same process: the test switches the leg it holds and replaces the
+// Match's World between two frames, twice (A, B, A); its Clients follow on their connections. What stays and what is
+// new after each replacement: the Peers and players, the seats, the admission, MatchInfo and the match's id, the
+// Clients' connections, the World generations, and the spawns a Client refused while it still had the older World.
+
+#include "WorldTestSupport.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <set>
+#include <vector>
+
+namespace {
+
+using namespace object_fps_pvp::test;
+
+constexpr std::uint64_t kMatchId = 0x1e95'c0de'2026'1209ULL;
+
+std::size_t Stage(const std::string& id) {
+    const auto stage = ShippedContent()->FindStage(id);
+    REQUIRE_MESSAGE(stage.has_value(), id);
+    return *stage;
+}
+
+Leg Safehouse() { return {SafehouseArena(), Stage("safehouse")}; }
+Leg Corners() { return {BareArena(), Stage("training")}; }
+
+// The generations a Client World was told of (ServerWorldReplaced), kept by the test across its Worlds.
+struct ReplacedSeen final {
+    static constexpr bool kInSummary = false;
+    std::shared_ptr<std::vector<std::uint32_t>> generations;
+};
+
+K::SystemResult NoteReplaced(K::MessageReader<N::ServerWorldReplaced> replaced, K::Res<ReplacedSeen> seen) {
+    for (const N::ServerWorldReplaced* notice : replaced.Read()) seen->generations->push_back(notice->generation);
+    return {};
+}
+
+std::function<void(O::WorldDescription&)> NotingReplaced(std::shared_ptr<std::vector<std::uint32_t>> generations) {
+    return [generations = std::move(generations)](O::WorldDescription& world) {
+        world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+            inner(setup);
+            setup.Registrar().Resource<ReplacedSeen>({.name = "test.ReplacedSeen"});
+            setup.Registrar().AddSystem<&NoteReplaced>(N::Detail::MountedAt("test.NoteReplaced", O::DefaultSchedules::update));
+        };
+        world.prepare.push_back([generations](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(ReplacedSeen{generations});
+            return {};
+        });
+    };
+}
+
+std::uint64_t SpawnsRejected(K::World& world) {
+    return world.Resource<N::NetReplicaState>()->drops[static_cast<std::size_t>(N::ReplicaDrop::SpawnRejected)];
+}
+
+std::vector<std::uint64_t> PeerUsers(K::World& world) {
+    std::vector<std::uint64_t> users;
+    for (const K::EntityId id : world.Entities()) {
+        if (const auto* peer = world.Get<N::Peer>(id)) users.push_back(peer->userId);
+    }
+    std::sort(users.begin(), users.end());
+    return users;
+}
+
+std::size_t PlayersOf(K::World& world, const std::uint64_t userId) {
+    std::size_t count = 0;
+    for (const K::EntityId id : world.Entities()) {
+        const PW::Owner* owner = world.Get<PW::Owner>(id);
+        count += owner != nullptr && owner->userId == userId ? 1 : 0;
+    }
+    return count;
+}
+
+// The player the Peer of a user controls (0: none).
+K::EntityId ControlledBy(K::World& world, const std::uint64_t userId) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* peer = world.Get<N::Peer>(id);
+        const auto* controls = world.Get<N::PeerControls>(id);
+        if (peer != nullptr && controls != nullptr && peer->userId == userId) return controls->entity;
+    }
+    return 0;
+}
+
+std::set<K::EntityId> With(K::World& world, const auto has) {
+    std::set<K::EntityId> ids;
+    for (const K::EntityId id : world.Entities()) {
+        if (has(world, id)) ids.insert(id);
+    }
+    return ids;
+}
+
+std::set<K::EntityId> Players(K::World& world) {
+    return With(world, [](K::World& w, const K::EntityId id) { return w.Get<PW::Owner>(id) != nullptr; });
+}
+
+std::set<K::EntityId> PlacedOf(K::World& world) {
+    return With(world, [](K::World& w, const K::EntityId id) { return w.Get<N::Placed>(id) != nullptr; });
+}
+
+// The players a user's Client is sent (ShowPlayers): before the start only its own, from the start every one.
+std::set<K::EntityId> SeenBy(K::World& match, const std::uint64_t user) {
+    if (match.Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Playing) return Players(match);
+    return {PlayerOf(match, user)};
+}
+
+// A Client's connection as its Product's NetService has it: the id the server gave and the salt of its handshake.
+struct ConnectionSeen final {
+    std::uint32_t id = 0;
+    std::uint64_t salt = 0;
+    friend bool operator==(const ConnectionSeen&, const ConnectionSeen&) = default;
+};
+
+std::optional<ConnectionSeen> ConnectionOf(O::Product& client) {
+    const N::ClientSession* session = client.Buffer().Find<N::NetService>()->Client();
+    if (session == nullptr || !session->Accepted()) return std::nullopt;
+    return ConnectionSeen{session->Accepted()->connectionId, session->Accepted()->salt};
+}
+
+// When a Client replaces its World after it is told the Match's was replaced: in the frame it is told, frames later,
+// or never (it keeps the older World).
+struct Follow final {
+    int afterFrames = 0;
+    bool never = false;
+};
+
+// A Match on the leg the test holds, with up to four Clients (users 1 to 4, each on its own memory link with a fixed
+// delay of two Advance calls each way), each on a leg of its own; one frame each a step.
+struct LegSession {
+    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
+    std::shared_ptr<PW::Seats> seats;
+    std::shared_ptr<Leg> leg;
+    std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
+    std::unique_ptr<O::Product> match;
+    struct Client {
+        std::shared_ptr<Leg> leg;
+        std::shared_ptr<std::vector<std::uint32_t>> told = std::make_shared<std::vector<std::uint32_t>>();
+        std::unique_ptr<O::Product> product;
+        // The told generations the Client has followed, and the frame it is to follow the next at.
+        std::size_t followed = 0;
+        std::optional<int> followAt;
+        // Spawns refused by its Worlds before the current one.
+        std::uint64_t rejectedBefore = 0;
+    };
+    std::array<Client, 4> clients;
+    Follow follow;
+    int frame = 0;
+
+    LegSession(const Leg first, const std::uint32_t capacity, std::vector<std::uint64_t> expectUsers, const Follow how = {})
+        : seats(std::make_shared<PW::Seats>(capacity)), leg(std::make_shared<Leg>(first)), follow(how) {
+        std::vector<N::MemoryLink> serverEnds;
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+            N::MemoryLinkSettings settings;
+            settings.seed = 90 + i;
+            settings.aToB.fixedDelaySteps = 2;
+            settings.bToA.fixedDelaySteps = 2;
+            links.push_back(N::MemoryLink::Pair(settings));
+            serverEnds.push_back(links.back().first);
+        }
+        const auto onLeg = [legOf = LegOf(leg)](PW::WorldOptions& options) {
+            legOf(options);
+            options.matchId = kMatchId;
+        };
+        match = BuildMatch(ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, Reader(), 0, std::move(expectUsers), 60,
+                           Survival(), {}, LoadoutForUsers(), onLeg);
+    }
+    std::function<N::NetTime()> Reader() const {
+        return [c = clock] { return *c; };
+    }
+    K::World& Match() { return GameWorld(*match); }
+    Client& Of(const std::uint64_t user) { return clients[static_cast<std::size_t>(user - 1)]; }
+    K::World& ClientWorld(const std::uint64_t user) { return GameWorld(*Of(user).product); }
+    std::uint64_t Rejected(const std::uint64_t user) { return Of(user).rejectedBefore + SpawnsRejected(ClientWorld(user)); }
+
+    // User user's Client connects, on the Match's leg now.
+    void Connect(const std::uint64_t user) {
+        Client& client = Of(user);
+        client.leg = std::make_shared<Leg>(*leg);
+        client.product = BuildClient(ShippedContent(), std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(user - 1)].second), user,
+                                     Reader(), 0, Survival(), NotingReplaced(client.told), 0, LegOf(client.leg));
+    }
+    // User user's Client closes (its window closes): the Match sees the connection end at once.
+    void Close(const std::uint64_t user) {
+        auto* service = Of(user).product->Buffer().Find<N::NetService>();
+        service->Close();
+        service->Flush(service->Now(), N::Stamp{});
+        Of(user).product.reset();
+    }
+    // The Match plays next from its next frame on: its World replaced between two frames.
+    void SwitchMatch(const Leg next) {
+        *leg = next;
+        REQUIRE(static_cast<bool>(match->ReplaceWorld("Game", {})));
+    }
+    // A Client replaces its World with one on the Match's leg now (the same connection target: it keeps it).
+    void Replace(Client& client) {
+        client.rejectedBefore += SpawnsRejected(GameWorld(*client.product));
+        *client.leg = *leg;
+        REQUIRE(static_cast<bool>(client.product->ReplaceWorld("Game", {})));
+    }
+    void Frame() {
+        REQUIRE(static_cast<bool>(match->RunFrame()));
+        for (Client& client : clients) {
+            if (!client.product) continue;
+            REQUIRE(static_cast<bool>(client.product->RunFrame()));
+            if (follow.never) continue;
+            if (client.told->size() > client.followed && !client.followAt) client.followAt = frame + follow.afterFrames;
+            if (client.followAt && *client.followAt <= frame) {
+                client.followed = client.told->size();
+                client.followAt.reset();
+                Replace(client);
+            }
+        }
+        for (auto& link : links) link.first.Advance();
+        *clock += Ms(16);
+        ++frame;
+    }
+    void Frames(const int n) {
+        for (int i = 0; i < n; ++i) Frame();
+    }
+    bool FramesUntil(const std::function<bool()>& done, const int most) {
+        for (int i = 0; i < most && !done(); ++i) Frame();
+        return done();
+    }
+};
+
+// What the test reads off the Match and a Client once the Client is on the Match's leg.
+void CheckOnLeg(LegSession& s, const std::vector<std::uint64_t>& users, const Leg leg, const char* when) {
+    CAPTURE(when);
+    const auto& content = *ShippedContent();
+    K::World& match = s.Match();
+    CHECK_MESSAGE(PeerUsers(match) == users, "[pvp-leg-peers] each connected user has one Peer in the new World");
+    for (const std::uint64_t user : users) {
+        CAPTURE(user);
+        CHECK_MESSAGE(PlayersOf(match, user) == 1, "[pvp-leg-peers] and one player");
+        const K::EntityId player = PlayerOf(match, user);
+        CHECK_MESSAGE((player != 0 && ControlledBy(match, user) == player), "[pvp-leg-peers] his Peer controls it");
+        K::World& client = s.ClientWorld(user);
+        const PW::MatchInfo& info = *client.Resource<PW::MatchInfo>();
+        CHECK_MESSAGE(info.arenaId == content.arenas[leg.arena].id, "[pvp-leg-info] the Client is told the new arena");
+        CHECK_MESSAGE(info.stageId == content.rules.stages[leg.stage].id, "[pvp-leg-info] and the new stage");
+        CHECK_MESSAGE(info.arenaDigest == match.Resource<PW::MatchInfo>()->arenaDigest, "[pvp-leg-info] and its digests");
+        CHECK_MESSAGE(info.sceneDigest == match.Resource<PW::MatchInfo>()->sceneDigest, "[pvp-leg-info] and its digests");
+        CHECK_MESSAGE(info.matchId == kMatchId, "[pvp-leg-match-id] the match's id stays: " << info.matchId);
+        CHECK_MESSAGE(client.Resource<PW::ContentMismatch>()->kind == PW::MismatchKind::None, "[pvp-leg-info] the Client plays the Match's");
+        CHECK_MESSAGE(Players(client) == SeenBy(match, user), "[pvp-leg-resync] the Client is sent the Match's players again");
+        CHECK_MESSAGE(PlacedOf(client) == PlacedOf(match), "[pvp-leg-resync] and its furnishing");
+        CHECK_MESSAGE(PW::OwnPlayer(client) == player, "[pvp-leg-peers] the Client has its own player back");
+    }
+    CHECK(match.Resource<PW::MatchInfo>()->arenaId == content.arenas[leg.arena].id);
+    CHECK(match.Resource<PW::MatchInfo>()->matchId == kMatchId);
+}
+
+// Why the Match and the Clients of users are not all on the Match's leg yet (empty: they are): the Worlds generated,
+// each Client's World built on the Match's leg, its own player the one the Match gave it, the Match's players there.
+std::string NotOn(LegSession& s, const std::vector<std::uint64_t>& users) {
+    if (s.match->Generating("Game")) return "the Match generates";
+    for (const std::uint64_t user : users) {
+        const std::string who = "user " + std::to_string(user) + ": ";
+        LegSession::Client& client = s.Of(user);
+        if (client.product->Generating("Game")) return who + "generates";
+        if (client.leg->arena != s.leg->arena || client.leg->stage != s.leg->stage) return who + "World on another leg";
+        K::World& world = GameWorld(*client.product);
+        if (PW::OwnPlayer(world) == 0) return who + "no own player";
+        if (PW::OwnPlayer(world) != PlayerOf(s.Match(), user)) return who + "own player not the Match's";
+        if (Players(world) != SeenBy(s.Match(), user)) {
+            std::string ids = who + "players differ: the Client's";
+            for (const K::EntityId id : Players(world)) ids += " " + std::to_string(id);
+            ids += ", the Match's";
+            for (const K::EntityId id : SeenBy(s.Match(), user)) ids += " " + std::to_string(id);
+            return ids;
+        }
+    }
+    return {};
+}
+
+bool AllOn(LegSession& s, const std::vector<std::uint64_t>& users) { return NotOn(s, users).empty(); }
+
+} // namespace
+
+// S0-a, S0-d, S0-e, S0-f (i): the Clients follow in the frame they are told.
+TEST_CASE("world: legs: the Match replaces its World twice; Clients that follow at once keep their connection and players") {
+    LegSession s(Safehouse(), 2, {1, 2});
+    s.Connect(1);
+    s.Connect(2);
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2}); }, 300), NotOn(s, {1, 2}));
+    CheckOnLeg(s, {1, 2}, Safehouse(), "A");
+    REQUIRE_MESSAGE(!PlacedOf(s.Match()).empty(), "the safehouse places its merchant, stash and gate");
+    const auto connection1 = ConnectionOf(*s.Of(1).product);
+    const auto connection2 = ConnectionOf(*s.Of(2).product);
+    REQUIRE((connection1 && connection2));
+    auto* server = s.match->Buffer().Find<N::NetService>();
+    CHECK(server->Generation() == 1);
+    CHECK(s.seats->Taken() == 2);
+
+    s.SwitchMatch(Corners());
+    CHECK_MESSAGE(server->Generation() == 2, "[pvp-leg-generation] the replaced World is the second generation");
+    CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Waiting, "[pvp-leg-info] the new World waits for its users");
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2}); }, 600), NotOn(s, {1, 2}));
+    CheckOnLeg(s, {1, 2}, Corners(), "B");
+    CHECK_MESSAGE(PlacedOf(s.Match()).empty(), "[pvp-leg-peers] nothing of the safehouse's World is in the corners'");
+    CHECK_MESSAGE(s.seats->Taken() == 2, "[pvp-leg-seats] the seats count the same users");
+    CHECK_MESSAGE(ConnectionOf(*s.Of(1).product) == connection1, "[pvp-leg-connection] the Client keeps its connection");
+    CHECK_MESSAGE(ConnectionOf(*s.Of(2).product) == connection2, "[pvp-leg-connection] the Client keeps its connection");
+
+    s.SwitchMatch(Safehouse());
+    CHECK_MESSAGE(server->Generation() == 3, "[pvp-leg-generation] the third generation");
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2}); }, 600), NotOn(s, {1, 2}));
+    CheckOnLeg(s, {1, 2}, Safehouse(), "A again");
+    CHECK(s.seats->Taken() == 2);
+    CHECK(ConnectionOf(*s.Of(1).product) == connection1);
+    CHECK(ConnectionOf(*s.Of(2).product) == connection2);
+    const std::vector<std::uint32_t> told{2, 3};
+    for (const std::uint64_t user : {std::uint64_t{1}, std::uint64_t{2}}) {
+        CAPTURE(user);
+        CHECK_MESSAGE(*s.Of(user).told == told, "[pvp-leg-generation] the Client is told of generations 2 and 3");
+        MESSAGE("[pvp-leg-rejected] following in the frame it is told: " << s.Rejected(user) << " spawns refused");
+    }
+}
+
+// S0-f (ii), (iii): a Client that follows frames late, or not at all.
+TEST_CASE("world: legs: a Client that follows late, or keeps the older World, is counted") {
+    for (const Follow how : {Follow{10, false}, Follow{0, true}}) {
+        CAPTURE(how.afterFrames);
+        CAPTURE(how.never);
+        LegSession s(Safehouse(), 2, {1, 2}, how);
+        s.Connect(1);
+        REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1}); }, 300), NotOn(s, {1}));
+        s.SwitchMatch(Corners());
+        if (how.never) {
+            s.Frames(120);
+            const PW::ContentMismatch& mismatch = *s.ClientWorld(1).Resource<PW::ContentMismatch>();
+            const PW::MatchInfo& info = *s.ClientWorld(1).Resource<PW::MatchInfo>();
+            MESSAGE("[pvp-leg-rejected] keeping the older World: " << s.Rejected(1) << " spawns refused; told the arena " << info.arenaId
+                                                                   << "; mismatch kind " << static_cast<int>(mismatch.kind) << ", same "
+                                                                   << mismatch.same << " (" << mismatch.reason << "); furnishing kept "
+                                                                   << PlacedOf(s.ClientWorld(1)).size() << ", the Match's "
+                                                                   << PlacedOf(s.Match()).size() << "; spawns while alive "
+                                                                   << s.ClientWorld(1).Resource<N::NetReplicaState>()->entriesWhileAlive);
+            const std::vector<std::uint64_t> one{1};
+            CHECK_MESSAGE(PeerUsers(s.Match()) == one, "[pvp-leg-stay] its connection stays");
+        } else {
+            REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1}); }, 600), NotOn(s, {1}));
+            CheckOnLeg(s, {1}, Corners(), "late");
+            MESSAGE("[pvp-leg-rejected] following " << how.afterFrames << " frames late: " << s.Rejected(1) << " spawns refused");
+        }
+    }
+}
+
+// S0-b, S0-c: a held seat across the replacement; a new connection and one of a user who left.
+TEST_CASE("world: legs: after the replacement new connections are seated, a user who left is refused; a held seat is recorded") {
+    LegSession s(Safehouse(), 4, {});
+    s.Connect(1);
+    s.Connect(2);
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2}); }, 300), NotOn(s, {1, 2}));
+    // User 2's window closes: his seat is held (the multiplayer end holds it until the game ends, as shipped).
+    s.Close(2);
+    s.Frames(10);
+    REQUIRE(s.seats->Taken() == 2);
+    // User 4 left the match before the replacement.
+    s.seats->Leave(4);
+
+    s.SwitchMatch(Corners());
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1}); }, 600), NotOn(s, {1}));
+    MESSAGE("[pvp-leg-held] after the replacement: seats taken " << s.seats->Taken() << ", user 2's players in the new World "
+                                                                 << PlayersOf(s.Match(), 2));
+
+    s.Connect(3);
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 3}); }, 300), "[pvp-leg-admission] a new connection is seated in the new World");
+    const std::vector<std::uint64_t> seated{1, 3};
+    CHECK(PeerUsers(s.Match()) == seated);
+
+    s.Connect(4);
+    s.Frames(120);
+    const N::ClientSession* refused = s.Of(4).product->Buffer().Find<N::NetService>()->Client();
+    CHECK_MESSAGE((refused == nullptr || refused->State() != N::ClientState::Connected), "[pvp-leg-admission] the user who left is refused");
+    CHECK_MESSAGE(PlayersOf(s.Match(), 4) == 0, "[pvp-leg-admission] and has no player");
+
+    s.Connect(2);
+    const bool back = s.FramesUntil([&] { return AllOn(s, {1, 2, 3}); }, 300);
+    MESSAGE("[pvp-leg-held] user 2 connects again: seated " << back << ", players " << PlayersOf(s.Match(), 2) << ", seats taken "
+                                                             << s.seats->Taken());
+}
+
+// S0-g: how long the Match takes to replace its World with one on each arena (until it no longer generates), and a
+// Client its own after it, five times each (the first read of a map, then the store's; the jobs run inline). Not run by
+// CTest (its name is not world:*): a local measurement.
+TEST_CASE("measure: legs: the replacement time by arena") {
+    const auto& content = *ShippedContent();
+    LegSession s(Safehouse(), 2, {});
+    s.Connect(1);
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1}); }, 300), NotOn(s, {1}));
+    const auto since = [](const std::chrono::steady_clock::time_point started) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    };
+    for (const std::string id : {"pvp_corners_v1", "kiriyu_extraction_250m", "safehouse_team"}) {
+        const auto arena = content.FindArena(id);
+        REQUIRE(arena.has_value());
+        std::vector<double> match;
+        std::vector<double> client;
+        for (int round = 0; round < 5; ++round) {
+            auto started = std::chrono::steady_clock::now();
+            s.SwitchMatch({*arena, Stage("training")});
+            Generate(*s.match);
+            match.push_back(since(started));
+            started = std::chrono::steady_clock::now();
+            s.Replace(s.Of(1));
+            Generate(*s.Of(1).product);
+            client.push_back(since(started));
+        }
+        const double firstMatch = match.front();
+        const double firstClient = client.front();
+        std::sort(match.begin(), match.end());
+        std::sort(client.begin(), client.end());
+        MESSAGE("[pvp-leg-load] " << id << ": the Match first " << firstMatch << " ms, median " << match[2] << " ms, max " << match.back()
+                                  << " ms; the Client first " << firstClient << " ms, median " << client[2] << " ms, max " << client.back()
+                                  << " ms");
+    }
+}
