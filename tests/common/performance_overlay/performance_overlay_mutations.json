@@ -534,6 +534,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the performance overlay's GPU lines*",
    "expect": "\\[ol-gpu-driver-line\\]"
+  },
+  {
+   "id": "po-line-clipped",
+   "what": "the overlay's lines are clipped, not cut with an ellipsis (the GPU name the user saw cut mid-letter)",
+   "guards": [
+    "ui-text-overflow-declaration 4"
+   ],
+   "file": "engine/modules/world_performance_overlay/data/performance_overlay.ui.json",
+   "find": "\"horizontal_align\": \"left\", \"vertical_align\": \"center\", \"text_overflow\": \"ellipsis\"}",
+   "replace": "\"horizontal_align\": \"left\", \"vertical_align\": \"center\"}",
+   "target": "gyo_performance_overlay_tests",
+   "cases": "performance_overlay: a line wider than the box*",
+   "expect": "\\[po\\-line\\-ellipsis\\]"
   }
  ]
 }

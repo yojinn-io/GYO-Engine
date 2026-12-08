@@ -1,6 +1,6 @@
 #pragma once
 
-// The gyo.ui Data Contract, versions 1 and 2, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// The gyo.ui Data Contract, versions 1 to 3, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
 // from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
 // and writing are UiDocumentCodec.hpp.
 
@@ -19,8 +19,8 @@ namespace GYO::Engine::Ui {
 
 inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // The newest version this reader reads and writes, and the oldest it reads.
-// Version 2 adds text_field and the string action payload.
-inline constexpr std::uint32_t kUiSchemaVersion = 2;
+// Version 2 adds text_field and the string action payload; version 3, text_overflow.
+inline constexpr std::uint32_t kUiSchemaVersion = 3;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
 enum class UiScaleMode : std::uint8_t {
@@ -132,6 +132,9 @@ struct UiTextStyle final {
     std::optional<UiColorSource> color;
     UiHorizontalAlign horizontalAlign{UiHorizontalAlign::Left};
     UiVerticalAlign verticalAlign{UiVerticalAlign::Top};
+    // None: not written, which is clip. A text field's text does not take it (the field shows its caret and
+    // composition instead).
+    std::optional<UiTextOverflow> overflow;
 };
 
 // A colour named by an element (these, a slider's track, fill and thumb, a placeholder's) is a name in the document's
@@ -210,7 +213,7 @@ struct UiCanvas final {
 
 struct UiDocument final {
     // Written back as is; a document built in code stays version 1 unless it
-    // needs version 2.
+    // needs a later one (text_field or a string payload: 2; text_overflow: 3).
     std::uint32_t version{kUiSchemaMinimumVersion};
     UiDesignCanvas designCanvas;
     std::map<std::string, std::string, std::less<>> fonts;
