@@ -52,7 +52,7 @@ Engine 機制
 ├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批等 S1
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
-├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 未定
+├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
 ├─ 大地圖剩的：S5 km² 量測（使用者 11-26 擱著）、S7 代理網格（狀態未確認）
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
@@ -70,7 +70,7 @@ Engine 機制
 | loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`） | — | 未開卡；範圍兩層（過場 → 片段素材；場景／關卡 → 過場 timeline）；合併前由產品自己把過場素材列進下一個場景的 Ready 群組；原估約 8 個測試、6～8 條突變（只算第一層，第二層待該批估） | `-cutscene-7b-loader-deps`、`-cutscene-assets-follow-scene`；Bevy `bevy_asset/src/loader.rs:672`、`:735`、`bevy_asset/src/server/mod.rs:1160-1171` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
-| Match 換 World 驗證 | — | 未排 | #414 安全屋研究 D2、S0 |
+| Match 換 World 驗證 | — | 未排（第二期：S0 → E2） | #414 安全屋研究 D2（修訂 5 定 A1：同一個 Match 程序換 World）、S0 |
 | 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
 | 大地圖 S5／S7 | — | S5 擱著；S7 未確認 | `-s5-on-hold`、`-big-map-*` |
 | 地圖 mesh 轉化 | — | 未排；歸屬未判（Engine 的 mesher、地圖工具、還是遊戲） | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
@@ -134,6 +134,12 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 |
+| Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | 使用者決定要不要開卡 |
+| Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | 2026-12-08 使用者選 A：只記錄（CI 用 14.52、從沒用 14.51 編過；使用者的 Windows 機器只建單一 target 就碰不到）；後續再說。研究 #458、`-msvc-ice-a` |
+| 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
+| 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 |
+| Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |
 | 角色屬性的欄位表收成一處：讀取、白名單、雜湊等五處各列一次同一組欄位，漏一處沒有訊號；頂層成員拼錯被靜默當成預設；`BodySize` 一起處理 | #425 移動屬性分兩邊（dev_log，2026-12-04） | 下一個動角色資料的批 |
 | `GameRules` 裡的角色複本（`body`、`movementAbility`、`stats`、`slots`）改成每實體（遊戲層，不是 Engine 機制） | #425（dev_log） | 多角色那批 |
 | 移動屬性宣告 3.2 補一列「快節奏模式」怎麼做 | #425（dev_log） | 有快節奏模式需求時 |
@@ -293,6 +299,14 @@ Engine 機制
 | **`games/object_fps_pvp/docs/mutations.json` 有 2 個 find 對不上 gyo2 的程式**：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`（#445 改了程式沒更新 find，`origin/gyo2` 上 0 處命中；這 2 個突變等於沒在檢查，完整重跑時會報錯） | I4 卡 2026-12-05（#432 merge gyo2 時發現） | 下一個碰 object_fps_pvp 大廳／設定的批 |
 | **遠端開槍聲晚到時要不要跳過已過去的部分**（#447 純粹 Code Review should 5）：換彈聲已改成「起播時刻已過就跳過、在下一 step 內就預排從頭播」；遠端開槍聲仍是看到就從對齊點起播。改它是新的行為決定（開槍聲短、開頭的瞬態是主要資訊，跳過可能整聲消失） | 空手揮拳卡 2026-12-05（#447） | 和 `PlaySounds` 抽純函式同一批，交使用者決定 |
 | **「是不是武器」兩處用不同規則**：撿槍用 `BaseWeaponRules`、選槍用 `FinalWeaponRules`（#447 審查 should 1b）；gyo2 既有，目前等價，加武器修正值後會分歧 | 空手揮拳卡 2026-12-05（#447） | 第一個加武器修正值的批 |
+| **`sfx.json` 整段沒寫 `groups` 時，同一件事在 log 出現多次**：`LeftOut` 印一行「groups 沒寫」，`LoadViewmodel`（`ClientWorld.cpp` 的 `eventSound`）又對每把武器的每個帶群組的聲音各印一條 Warning（目前 4 條）。要不要只留 `LeftOut` 那一行（或把被略過的聲音併進那一行）；`-sound-groups-absent` A 寫的是「跳過那個聲音、記一次」 | 音效補齊卡 2026-12-05（#435，交主會話未記，12-05 補記） | 和 `PlaySounds` 抽純函式同一批 |
+| **寫死必填審查的 (c) 類 15 處與 G10 還沒處理**：(c)＝「該不該必填」不確定、要等資訊；G10＝第三人稱片段不是純呈現（Match 用它擺 hitbox、算進 content digest），不能直接遺棄，要作者定回退規則。(a)、(b) 已由 #397、#433、#435、#436、#439 和 I4 處理；三題 E2、E3、M4 已定（`-approve-433-rev2-420-d3`）。清單在審查報告（主 checkout `build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`） | 審查卡 2026-12-04（`-hardcoded-required-review-result`、`-required-review-routing`）；12-05 封存時補記 | 對應功能有新資訊時逐項判；G10 在下一個碰第三人稱片段／hitbox 的批 |
+| **3 個 render 突變在 macOS 本機是 wrong_failure**：`ga-pipeline-key-no-samples`（D2）、`rv-array-plane-bound`、`rv-array-as-plane-texture`（C 段）——Metal 的 API 驗證層先 abort，輸出沒有 expect 要的 Lavapipe 標籤；在 Linux（Lavapipe）上應照常。要嘛 expect 同時接受兩種平台的失敗訊息，要嘛標明只在 Lavapipe 跑。未在 gyo2 上單獨重跑確認 | 渲染 F 卡 2026-12-06（#419 D184，log 在主 checkout `build/evidence/render-f1-d184-f87c82cb6/`） | 下一個碰 render 突變清單的批（D3 或 C 段後續） |
+| **2 個 gateway kick 突變在 gyo2 上沒被正確殺掉**：`pvp-gw-kick-old-removes-player`（測試沒抓到）、`pvp-gw-kick-same-endpoint-respawns`（失敗在不對的地方，wrong_failure）；在純 `origin/gyo2`（`d389fd504`）上單獨跑結果一樣，不是 #432 造成的。另 `pvp-loading-ignores-waiting` 在高負載的完整重跑中沒被殺、單獨重跑兩次都被殺，判斷是結果不穩定（未查原因） | I4 卡 2026-12-06（#432 D184，log 在主 checkout `build/evidence/gyo2-inventory-i4-data/mutations/`） | 下一個碰 object_fps_pvp gateway／kick 或載入等待的批 |
+| **render 的 DI 編號撞號**：C 段預留的 RD-22、RD-23 和已合併 D 段的 RD-22（MSAA）、RD-23（bloom）同號；F1 的「壓縮與 mip 的貼圖」因 RD-24 被 D1（霧）用掉改為 RD-27（主會話 12-06 認可）。C 段落地時改用下一個空號 | 渲染 F 卡 2026-12-06（#419） | C 段下一批落地時 |
+| **拳頭沒有 Draw／Hide 片段時，log 出警告**：切到或收起拳頭時找不到 `Draw`／`Hide` 片段就出警告。改成沒有片段就直接切換、不出警告 | 使用者 2026-12-06（`v8-arch-gyo2-anim-wait-and-i4-move` 7-1） | 使用者的移動動畫包到了之後，和動畫 4 件同一張卡 |
+| **Client 端的 `Shootable` 一直是場景給的值**：#451 起權威端的 `Shootable` 跟著靶子壞掉／恢復增減，Client 端沒有複製它，意思不同。Client 目前沒有程式讀它，所以不出錯；以後 Client 要讀「現在能不能被射中」時，要改讀複製的狀態（`TargetState`）或讓 `Shootable` 跟著複製 | #451 純淨審查第 1 項（2026-12-06，卡片交主會話） | Client 第一次需要讀 `Shootable` 的批 |
+| **`ShotRecord::target == 0` 多了一種意思**：「被暫時不能被射中的東西擋下」（#451 的壞掉靶子）。出現第二種可射擊的東西（怪物、可破壞的箱子）時，決定「能不能被射中跟著狀態走」要不要抽成共用機制，而不是每種各自增減 `Shootable` | #451 純淨審查第 2 項（2026-12-06） | 怪物線 M 系列或第二種可射擊物的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 

@@ -1,6 +1,6 @@
 # 資產（`engine/modules/asset`、`engine/modules/world_asset`）
 
-更新：2026-12-02（AS-15 補：改動的來源可由作者給，第 6 節，使用者 Q-B3-5 B）；2026-12-01（熱重載：第 4 節的重載、第 6 節的監看與視圖的讀法、第 7 節的件數、第 8 節的換值通知、AS-5／AS-8／AS-10 (b)／AS-13 補、新 AS-15、RC-AS4 的前一半，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 20 節 `v8-arch-gyo2-render-b3`）；2026-11-22（新頁，`v8-arch-gyo2-asset` 第 6 步，宣告 R10）；2026-11-23（合併前設計審查的處理，宣告 30.3）；2026-11-30（asset 處理：第 3 節的 `path` 與 `shader_bundles`、第 10 節、AS-12 補、AS-14、AP-B、RC-AP1～6、RC-AS6，[asset 處理宣告](asset-processing-declaration.zh-Hant.md)〔`v8-arch-gyo2-asset-processing`，使用者 2026-11-30 動工前核准〕）。由來：[事前宣告](asset-declaration.zh-Hant.md)（`v8-arch-gyo2-asset`，使用者 2026-11-22 動工前核准，核准的版本 55a14825）第 5 節、第 7 節；實作時的調整在宣告第 30 節。**Design Invariants 的最終文字：使用者 2026-11-23 合併前核准。**
+更新：2026-12-03（第 10 節與 AS-14：命令列契約 version 2 的 `--keep`、處理器表 version 2，[渲染管線 F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 1.3 節第 6 點 `v8-arch-gyo2-render-f1`，使用者 Q-F1-2 A）；2026-12-02（AS-15 補：改動的來源可由作者給，第 6 節，使用者 Q-B3-5 B）；2026-12-01（熱重載：第 4 節的重載、第 6 節的監看與視圖的讀法、第 7 節的件數、第 8 節的換值通知、AS-5／AS-8／AS-10 (b)／AS-13 補、新 AS-15、RC-AS4 的前一半，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 20 節 `v8-arch-gyo2-render-b3`）；2026-11-22（新頁，`v8-arch-gyo2-asset` 第 6 步，宣告 R10）；2026-11-23（合併前設計審查的處理，宣告 30.3）；2026-11-30（asset 處理：第 3 節的 `path` 與 `shader_bundles`、第 10 節、AS-12 補、AS-14、AP-B、RC-AP1～6、RC-AS6，[asset 處理宣告](asset-processing-declaration.zh-Hant.md)〔`v8-arch-gyo2-asset-processing`，使用者 2026-11-30 動工前核准〕）。由來：[事前宣告](asset-declaration.zh-Hant.md)（`v8-arch-gyo2-asset`，使用者 2026-11-22 動工前核准，核准的版本 55a14825）第 5 節、第 7 節；實作時的調整在宣告第 30 節。**Design Invariants 的最終文字：使用者 2026-11-23 合併前核准。**
 
 Owner：架構。取代舊頁 [target/assets.zh-Hant.md](../assets.zh-Hant.md)（11-11 的方向與 11-13 的 DI 1～3）。
 
@@ -293,7 +293,7 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
   - 守衛：`depend:` 群組 14 案（鏈、鏈頭放掉、菱形、循環兩種順序、自我引用、經已標循環的邊閉合、依賴失敗與父項、經路徑引用、邊級 `UnknownId` 與 `TypeMismatch`、略過與單調、祖先回復、邊級失敗不回復、父項解碼失敗、`AssetRef` 不持有）；`loader: ReferencePath refuses what cannot name a content file`；`loader: with a path index, ReferencePath maps a path to an id or names why not`；`view: readiness with dependencies, a loader still to come, a skipped and a failed reference`；`depend: a failed dependency is read again by each parent that finishes after it (5.5, as Bevy)`；`store: a Failed(NoLoader) asset waits once its loader is preregistered and it is requested again`。突變 `ar-ref-bad-recorded`、`as-store-cycle-not-marked`、`as-store-cycle-skips-marked-edges`、`as-store-skip-ignores-preregistration`、`as-store-edge-type-unchecked`、`as-snapshot-finished-early`、`as-store-edge-reloads-failed`、`as-store-noloader-then-waits`、`as-snapshot-root-failed`、`as-store-pump-one-round`、`as-store-edge-holds-nothing`。
 
   - **重載之後**（2026-12-01，渲染管線宣告第 20.6 節）：換值時重算強連通分量，新值不再構成的循環，那條 Cyclic 的邊改回持有（對目標走一次請求的三支），計數從 `referenceCyclic` 移回請求那一支；換值之後同樣和完成順序無關。守衛 `store: a cycle a reload breaks holds its edge again`、`store: two completion orders of the same reloads end in the same contents`；突變 `rl-cycle-kept`。
-- **AS-14 資產處理**（2026-11-30，`v8-arch-gyo2-asset-processing`）。組裝以（`type`、來源 format）找這個產品帶的單位登記的處理器，經 version 1 的命令列契約處理（第 10 節）；指紋＝處理器（名、版本、命令、命令裡指到的檔的雜湊）＋項目（type、format、settings）＋來源位元組，命中另要每個 `--dependencies` 檔的雜湊不變；全部成功才寫 stage，stage 的每個檔原子替換；處理器失敗是建置失敗、訊息帶 id 與處理器原樣的輸出；同一個來源被兩個 id 指時 type、format、settings 要相同，處理過的來源不能同時被另一個 id 原樣部署。
+- **AS-14 資產處理**（2026-11-30，`v8-arch-gyo2-asset-processing`）。組裝以（`type`、來源 format）找這個產品帶的單位登記的處理器，經 version 2 的命令列契約處理（第 10 節；回 0 時恰好是「處理」或「原樣部署」〔`--keep`，2026-12-03 渲染管線 F1〕之一，原樣部署的項目照來源部署、catalog 項目不改）；指紋＝處理器（名、版本、命令、命令裡指到的檔的雜湊）＋項目（type、format、settings）＋來源位元組，命中另要每個 `--dependencies` 檔的雜湊不變；全部成功才寫 stage，stage 的每個檔原子替換；處理器失敗是建置失敗、訊息帶 id 與處理器原樣的輸出；同一個來源被兩個 id 指時 type、format、settings 要相同，處理過的來源不能同時被另一個 id 原樣部署。
   - 守衛：`tests/common/assembly/test_asset_processing.py` 全部（P-1～P-4）；`test_content_lifecycle.py` 的 `test_a_processed_entry_reaches_build_install_and_preview_and_only_its_change_runs_again`；`test_package_checks.py` 的 `test_declared_catalog_and_processed_inventory_is_accepted`。突變 `tests/common/assembly/mutations.json` 的 `ap-` 15 個（`ap-register-overwrites` 以外）。
 - **AP-B 處理器的登記**（建置層，2026-11-30）。擁有格式的單位以 `gyo_register_content_processor` 登記；只有被選、被設定的單位登記得到（SDL-2）；只有帶它的產品用它；同一（type、from）只能一個；內容目標在 Plugin 設定之後由 `gyo_finalize_content` 建、排在處理器的 `DEPENDS` 之後；擁有型別的 Module 以 `gyo_require_content_processor` 宣告「一定要處理」的格式，產品沒有它的處理器時組裝失敗（P5）。
   - 守衛：`cmake.ContentProcessor`（`tests/common/cmake/ContentProcessorTests.cmake`）；`test_asset_processing.py` 的 `test_a_required_format_without_a_processor_fails_assembly`。突變 `ap-register-overwrites`、`ap-p5-unchecked`。
@@ -361,16 +361,20 @@ gyo_require_content_processor(TYPE <type> FROM <來源 format>)
 - `gyo_require_content_processor` 由擁有型別的 Module 呼叫，表示「這種來源沒有執行期的 loader，原樣部署沒有用」。
 - 內容目標由 `gyo_finalize_content`（`GyoBuild.cmake`，Plugin 設定之後）建；每個產品一份處理器表 `<建置目錄>/content/<產品>/processors.json`，快取在同一個目錄的 `cache/`。
 
-**處理器表**（version 1，建置層寫、組裝讀）：`{"version": 1, "processors": [{"name", "version", "type", "from", "to", "command": [...]}], "required": [{"type", "from"}]}`。
+**處理器表**（version 2，建置層寫、組裝讀；版本跟著命令列契約）：`{"version": 2, "processors": [{"name", "version", "type", "from", "to", "command": [...]}], "required": [{"type", "from"}]}`。
 
-**命令列契約**（version 1，處理器照它寫）：
+**命令列契約**（version 2，處理器照它寫；2026-12-03 渲染管線 F1 加 `--keep`，使用者 Q-F1-2 A，HANDOFF `v8-arch-gyo2-render-f-q`）：
 
 ```text
-<command…> --input <來源檔> --settings <JSON 檔> --output <輸出檔> --output-settings <JSON 檔> --dependencies <JSON 檔>
+<command…> --input <來源檔> --settings <JSON 檔> --output <輸出檔> --output-settings <JSON 檔> --dependencies <JSON 檔> --keep <檔>
 ```
 
 - `--settings`：catalog 項目的 `settings`（沒寫就是 `{}`），處理設定只給處理器，不帶到部署的 catalog。
-- 回 0：`--output` 寫好；`--output-settings` 可寫（JSON 物件，成為部署項目的 `settings`）；`--dependencies` 可寫（`{"version": 1, "files": ["<絕對路徑>", …]}`，來源以外讀過的檔，例如 include）。
+- 回 0 時恰好是下面兩種之一：
+  - **處理**：`--output` 寫好；`--output-settings` 可寫（JSON 物件，成為部署項目的 `settings`）。
+  - **原樣部署**：建立 `--keep`（內容不看）；這一項部署來源的位元組，部署的 catalog 項目照來源（`format`、`settings` 不改），`--output-settings` 不寫。用在處理器照 `settings` 判定這一項不用處理時（例：cvtt 的 `cvtt.texture` 對沒有 `compress`、`mipmaps` 的 UI 圖）。對照 Godot importer 的 `keep`、Bevy 的 `AssetAction::Load`。
+  - 兩種都可寫 `--dependencies`（`{"version": 1, "files": ["<絕對路徑>", …]}`，來源以外讀過的檔，例如 include）。
+- 一定要處理的處理器（`sdl_gpu.shader`）收下 `--keep`、不建立它。
 - 處理器的 stdout 與 stderr 合成一道、照原本的順序收下：回 0 時印出來（警告不被吞掉）；回非 0 時組裝失敗，訊息帶來源、id、處理器名，接著原樣附上這些輸出；快取與 stage 不寫。
 - 三個輸出路徑都在組裝給的暫存目錄裡；處理器不寫別處（靠審查）。
 
@@ -378,8 +382,8 @@ gyo_require_content_processor(TYPE <type> FROM <來源 format>)
 
 1. 驗來源的 `content.json` 與 catalog（第 3 節的規則）。
 2. 每一項：（`type`、有效 format）有處理器 → 處理；在 `required` 裡卻沒有處理器 → 失敗（P5：訊息帶產品、id）；都不是 → 原樣複製。
-3. 規則：同一個來源被兩個以上的 id 處理時 type、format、settings 要相同（只處理一次）；處理過的來源不能再被另一個 id 原樣部署；處理過的路徑不能是 catalog 檔；處理器回 0 卻沒寫 `--output`、`--output-settings` 不是 JSON 物件、`--dependencies` 列了不存在的檔，都是失敗。
-4. 指紋命中就用快取，否則跑處理器。**全部成功**才寫 stage；任何一項失敗，舊的 stage 不動。
+3. 規則：同一個來源被兩個以上的 id 處理時 type、format、settings 要相同（只處理一次）；處理過的來源不能再被另一個 id 原樣部署；處理過的路徑不能是 catalog 檔；處理器回 0 卻 `--output` 與 `--keep` 都沒有或兩個都有、建立 `--keep` 又寫了 `--output-settings`、`--output-settings` 不是 JSON 物件、`--dependencies` 列了不存在的檔，都是失敗。
+4. 指紋命中就用快取（原樣部署的結果也記在快取裡，命中就不跑處理器），否則跑處理器。**全部成功**才寫 stage；任何一項失敗，舊的 stage 不動。
 5. stage：照「資產、catalog、`content.json`」的順序，位元組不同的檔才換，換法是在同目錄寫暫存檔再 rename（每個檔原子；整批不是一次換）；不再列著的檔最後才刪。`content.json` 原樣複製。來源檔、快取、處理器表不進 stage。
 
 **指紋**：SHA-256（處理器的 `name`、`version`、`command`、command 的程式與其他指到檔的參數的雜湊；項目的 `type`、`format`、正規化的 `settings`；來源位元組的雜湊）。命中另要紀錄裡每個 `--dependencies` 檔的雜湊和現在相同。紀錄讀不了就當沒命中、重做。每個檔的雜湊每次組裝只算一次。環境變數不進指紋。

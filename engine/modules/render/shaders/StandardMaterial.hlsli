@@ -36,10 +36,17 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     const bool hasNormal = dot(input.worldNormal, input.worldNormal) > 0.0f;
     float3 N = hasNormal ? normalize(input.worldNormal) : faceNormal;
     // A normal map, when the material has one and the mesh its tangents (pbr_functions.wesl:148-172, 175-213): the TBN
-    // neither normalized nor made orthogonal again, the result normalized.
+    // neither normalized nor made orthogonal again, the result normalized. Its z is always made again from x and y
+    // (Godot's scene_forward_clustered.glsl:1442, "always ignore Z, as it can be RG packed"): a BC5 normal map holds
+    // two channels, and the material is made before its picture is loaded, so it cannot know which kind it gets.
+    // Sampled for every pixel (a material without one has its white texture bound): its level is chosen by derivatives,
+    // which need uniform control flow, and the tangents below may differ between pixels.
+    const float4 normalTexel = normalMapTexture.Sample(normalMapSampler, input.uv);
     if (flags.x > 0.5f && dot(input.worldTangent.xyz, input.worldTangent.xyz) > 0.0f)
     {
-        float3 Nt = normalMapTexture.Sample(normalMapSampler, input.uv).rgb * 2.0f - 1.0f;
+        float3 Nt;
+        Nt.xy = normalTexel.rg * 2.0f - 1.0f;
+        Nt.z = sqrt(saturate(1.0f - dot(Nt.xy, Nt.xy)));
         if (flags.y > 0.5f)
         {
             Nt.y = -Nt.y;

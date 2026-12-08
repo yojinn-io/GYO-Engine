@@ -62,17 +62,19 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
     }
     // A dialog over the game has the pointer, whichever way it came up (Bevy's free camera checks every frame and
     // gives the cursor back while it is disabled, bevy_camera_controller free_camera.rs).
+    // A request for the pointer waits for the focus and for no dialog.
     if (!frame.focused || frame.uiHasPointer) {
         Release();
     } else if (frame.escape) {
         Release();
+        pointerRequested_ = false;
     } else if (frame.tab) {
         if (captured_) {
             Release();
         } else {
             captured_ = true;
         }
-    } else if (frame.take && !captured_) {
+    } else if (pointerRequested_ && !captured_) {
         captured_ = true;
     } else if (frame.click && frame.insideWindow && !captured_) {
         // The click that takes the pointer is not a shot.
@@ -90,6 +92,7 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
     }
     if (!frame.fireHeld) fireArmed_ = false;
     if (captured_) {
+        pointerRequested_ = false;
         yaw_ = GYO::Engine::Math::WrapRadians(yaw_ + frame.motion.x * MouseRadiansPerCount);
         pitch_ = std::clamp(pitch_ + frame.motion.y * MouseRadiansPerCount, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
     }

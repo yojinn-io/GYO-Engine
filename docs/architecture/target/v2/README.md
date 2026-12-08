@@ -73,6 +73,7 @@
 - [logging-merge-approval.zh-Hant.md](logging-merge-approval.zh-Hant.md)：`v8-arch-gyo2-logging` 的合併前核准頁。
 - [trace-declaration.zh-Hant.md](trace-declaration.zh-Hant.md)：`v8-arch-gyo2-trace` 的事前宣告（修訂 1，使用者 2026-11-21 動工前核准「照建議，全部核准」）。
 - [cutscene-merge-approval.zh-Hant.md](cutscene-merge-approval.zh-Hant.md)：`v8-arch-gyo2-cutscene` Engine 五批的合併前核准頁（和宣告的偏差、DI 的最終文字、設計審查與驗證；等使用者核准）。
+- [cutscene-product-deploy-shot-declaration.zh-Hant.md](cutscene-product-deploy-shot-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 產品批 `product-deploy-shot`（安全屋出發的過場）的小宣告——S1 合併後的接線點、出發規則（U5 B：「生存」各顧各的，`departure` 規則種類）；U1～U8 已定，2026-12-05 動工前核准。修訂 3（2026-12-06，待核准）：第 8 節「過場與 loading 原則」——推翻 J4、拿掉過場長度與出發 tick、Client 回報「好了」、R1 B 的紀錄只留 `gate`；A（#443 做的）與 B（另開批）；待決 V1～V4。
 - [cutscene-declaration.zh-Hant.md](cutscene-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 的事前宣告（修訂 2，九題已定；使用者 2026-12-02 動工前核准「#415 #416 #417 #418 #419 #420 核准」）。
 - [world-inspection-declaration.zh-Hant.md](world-inspection-declaration.zh-Hant.md)：`v8-arch-gyo2-maintenance-channel-module` 的事前宣告（修訂 1，使用者 2026-12-01 動工前核准「#407 核准」）。
 - [trace-merge-approval.zh-Hant.md](trace-merge-approval.zh-Hant.md)：`v8-arch-gyo2-trace` 的合併前核准頁。
@@ -179,6 +180,7 @@
 - [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）——作者用 `Registrar::Relationship<R>()` 宣告自己的關係、`Detach`／`Despawn`、一對一（`Displaced`）、關係表（`ChildOf` 第 0 列）；Kernel DI-KS 9、12、15、29～33 改寫、DI-KS 34、RC 30 新增；說明頁第 19.1 節；權威 A/B 逐位元組相同。
 - [2026_12_02_gyo2_save_loadout.zh-Hant.md](../../../dev_logs/2026_12_02_gyo2_save_loadout.zh-Hant.md)：存檔批（`v8-arch-gyo2-save-loadout`，PR #404；併入 #406 斷線保留座位）——net 的 Client 訊息與協議版本 6、Client 存檔 `save.json`、聯機上繳與結算回傳、`ResumeMatch` 與主動離開、撤掉 Gateway D7；K1～K4 完成，K5 取消（座位保留到這一局結束，2026-12-04）。
 - [2026_12_03_gyo2_cutscene.zh-Hant.md](../../../dev_logs/2026_12_03_gyo2_cutscene.zh-Hant.md)：過場的機制（`v8-arch-gyo2-cutscene`；`audio-offset`、`timeline-core` 起，各批完成時追記）。
+- [2026_12_06_gyo2_d3d12_pipeline.zh-Hant.md](../../../dev_logs/2026_12_06_gyo2_d3d12_pipeline.zh-Hant.md)：Windows（Direct3D 12）的 PSO 建立失敗（`v8-arch-gyo2-d3d12-pipeline`）——DXIL 那條路補回 FS 被 DXC 刪掉的輸入（A5′-name）、point shadow fallback 改走 scratch＋copy（B1）、debugger capture 腳本（C1）。
 
 ## 沒有搬過來的
 

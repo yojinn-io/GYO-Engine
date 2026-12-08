@@ -90,6 +90,18 @@ constexpr std::uint64_t kPlacement = 512;
 constexpr std::uint64_t kMaxFrameBytes = 0xFFFFFFFFULL;
 std::uint64_t AlignUp(const std::uint64_t value) noexcept { return (value + kPlacement - 1) / kPlacement * kPlacement; }
 
+// SDL 3.4.0's D3D12 upload copies a texture's rows to rows of 256 bytes' alignment when they are not aligned (a block
+// format's level under 64 pixels wide, any level of 1 or 2 rows): it reads every row but the last at the aligned length
+// from where the row starts, and counts rows in pixels for a block format too (src/gpu/d3d12/SDL_gpu_d3d12.c:5992-5998;
+// the last row is cut at the transfer buffer's end). Where such a copy of rows rows of rowBytes, at offset, may read
+// up to: the transfer buffer reaches there.
+constexpr std::uint64_t kD3d12RowAlignment = 256;
+std::uint64_t D3d12UploadReach(const std::uint64_t offset, const std::uint64_t rowBytes, const std::uint32_t rows) noexcept {
+    if (rows < 2) return offset;
+    const std::uint64_t aligned = (rowBytes + kD3d12RowAlignment - 1) / kD3d12RowAlignment * kD3d12RowAlignment;
+    return offset + (rows - 2) * rowBytes + aligned;
+}
+
 // A buffer size for need (at most kMaxFrameBytes): powers of two from 4 KiB, so a buffer grows seldom.
 std::uint32_t GrowTo(const std::uint64_t need) noexcept {
     std::uint64_t size = 4096;
@@ -102,6 +114,9 @@ SDL_GPUTextureFormat SDLTextureFormat(const R::TextureFormat format) noexcept {
     switch (format) {
     case R::TextureFormat::Rgba8Unorm: return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     case R::TextureFormat::Rgba8UnormSrgb: return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
+    case R::TextureFormat::Bc7RgbaUnorm: return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
+    case R::TextureFormat::Bc7RgbaUnormSrgb: return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB;
+    case R::TextureFormat::Bc5RgUnorm: return SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM;
     }
     return SDL_GPU_TEXTUREFORMAT_INVALID;
 }
@@ -329,11 +344,16 @@ SDL_GPUShader* MakeShader(SDL_GPUDevice* device, const EmbeddedShader& shader, s
     return nullptr;
 }
 
+// A texture's sampler: Linear also between levels (trilinear), Nearest the nearest level; every level may be taken (the
+// LOD clamped at kNoLodClamp, as Bevy's ImageSamplerDescriptor::lod_max_clamp, bevy_image/src/image.rs:902: the default
+// of 0 would keep to level 0).
+constexpr float kNoLodClamp = 32.0F;
 SDL_GPUSampler* MakeSampler(SDL_GPUDevice* device, const SDL_GPUFilter filter) {
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = filter;
     info.mag_filter = filter;
-    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    info.mipmap_mode = filter == SDL_GPU_FILTER_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    info.max_lod = kNoLodClamp;
     info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
@@ -852,10 +872,11 @@ struct GPUDevice::State {
         return transfer != nullptr;
     }
 
-    // A 2D texture of samples (a multisampled one is drawn on only: usage without SAMPLER); nullptr when the device does
-    // not take the format for usage or SDL refuses (error says which).
+    // A 2D texture of samples and levels levels (a multisampled one is drawn on only: usage without SAMPLER); nullptr
+    // when the device does not take the format for usage or SDL refuses (error says which).
     SDL_GPUTexture* MakeTexture(const std::uint32_t width, const std::uint32_t height, const SDL_GPUTextureUsageFlags usage,
-                                const SDL_GPUTextureFormat format, const SDL_GPUSampleCount samples, std::string& error) const {
+                                const SDL_GPUTextureFormat format, const SDL_GPUSampleCount samples, std::string& error,
+                                const std::uint32_t levels = 1) const {
         // SDL_gpu.h:4478: a format is not taken for every usage on every driver (Lavapipe included); asked, not assumed.
         if (!SDL_GPUTextureSupportsFormat(device, format, SDL_GPU_TEXTURETYPE_2D, usage)) {
             error = "the device does not support this texture format for this usage";
@@ -868,7 +889,7 @@ struct GPUDevice::State {
         info.width = width;
         info.height = height;
         info.layer_count_or_depth = 1;
-        info.num_levels = 1;
+        info.num_levels = levels;
         info.sample_count = samples;
         SDL_GPUTexture* made = SDL_CreateGPUTexture(device, &info);
         if (made == nullptr) error = SDLError("SDL_CreateGPUTexture");
@@ -923,6 +944,9 @@ struct GPUDevice::State {
             std::uint64_t offset;
             SDL_GPUTexture* texture;
             R::TextureRegion region;
+            std::uint32_t level = 0;
+            // Blocks of 4 x 4: a row of the source holds a whole number of blocks.
+            bool blocks = false;
         };
         std::vector<TextureCopy> textureCopies;
         struct BufferCopy {
@@ -962,37 +986,51 @@ struct GPUDevice::State {
         };
         std::vector<RangesUpload> ranges;
         std::uint64_t total = 0;
+        // Where the texture copies may read up to (D3d12UploadReach), past total for a copy placed last.
+        std::uint64_t reach = 0;
     };
 
     // Applies the asks to the texture table (makes now, lets go after the copy pass; the pixels go in the copy pass).
     void ApplyAsks(const std::span<const R::TextureOp> asks, Frame& frame, FrameTally& tally, R::RenderFrameReceipt& receipt) {
-        const auto place = [&](const std::vector<std::uint8_t>& pixels) {
+        const auto place = [&](const std::uint8_t* bytes, const std::size_t size) {
             frame.total = AlignUp(frame.total);
             const std::uint64_t offset = frame.total;
-            frame.uploads.push_back(Upload{offset, pixels.data(), pixels.size()});
-            frame.total += pixels.size();
+            frame.uploads.push_back(Upload{offset, bytes, size});
+            frame.total += size;
             return offset;
         };
         for (const R::TextureOp& ask : asks) {
             if (const auto* make = std::get_if<R::TextureCreate>(&ask)) {
-                const SDL_GPUTextureFormat format = SDLTextureFormat(make->desc.format);
+                const R::TextureDesc& desc = make->desc;
+                const SDL_GPUTextureFormat format = SDLTextureFormat(desc.format);
                 SDL_GPUTexture* texture =
-                    MakeTexture(make->desc.width, make->desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, SDL_GPU_SAMPLECOUNT_1, tally.lastRefusal);
+                    MakeTexture(desc.width, desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, SDL_GPU_SAMPLECOUNT_1, tally.lastRefusal, desc.levels);
                 if (texture == nullptr) {
                     ++tally.refusedAsks;
                     continue;
                 }
-                textures[make->id.value] =
-                    GPUTexture{texture, make->desc.filter, R::SampledAsLinear(make->desc.format), make->desc.width, make->desc.height};
+                textures[make->id.value] = GPUTexture{texture, desc.filter, R::SampledAsLinear(desc.format), desc.width, desc.height};
                 frame.made.push_back(make->id.value);
-                frame.textureCopies.push_back({place(make->pixels), texture, R::TextureRegion{0, 0, make->desc.width, make->desc.height}});
+                // Each level its own copy, from where it starts in the pixels (level 0 first).
+                std::size_t start = 0;
+                for (std::uint32_t level = 0; level < desc.levels; ++level) {
+                    const std::uint32_t width = R::TextureLevelExtent(desc.width, level);
+                    const std::uint32_t height = R::TextureLevelExtent(desc.height, level);
+                    const std::size_t size = R::TextureLevelBytes(desc.format, width, height);
+                    const std::uint64_t offset = place(make->pixels.data() + start, size);
+                    frame.textureCopies.push_back({offset, texture, R::TextureRegion{0, 0, width, height}, level, R::IsCompressed(desc.format)});
+                    frame.reach = std::max(frame.reach, D3d12UploadReach(offset, R::TextureLevelBytes(desc.format, width, 1), height));
+                    start += size;
+                }
             } else if (const auto* update = std::get_if<R::TextureUpdate>(&ask)) {
                 const auto it = textures.find(update->id.value);
                 if (it == textures.end()) {
                     ++tally.refusedAsks;
                     continue;
                 }
-                frame.textureCopies.push_back({place(update->pixels), it->second.texture, update->region});
+                const std::uint64_t offset = place(update->pixels.data(), update->pixels.size());
+                frame.textureCopies.push_back({offset, it->second.texture, update->region});
+                frame.reach = std::max(frame.reach, D3d12UploadReach(offset, std::uint64_t{update->region.width} * 4, update->region.height));
             } else if (const auto* release = std::get_if<R::TextureRelease>(&ask)) {
                 if (const auto it = textures.find(release->id.value); it != textures.end()) {
                     frame.released.push_back(it->second.texture);
@@ -1287,8 +1325,9 @@ struct GPUDevice::State {
             Abandon(frame, tally);
             return false;
         };
-        if (frame.total > kMaxFrameBytes) return fail("this frame's uploads exceed what one transfer buffer holds (4 GiB)");
-        if (!EnsureTransfer(frame.total, error)) return fail(error);
+        const std::uint64_t need = std::max(frame.total, frame.reach);
+        if (need > kMaxFrameBytes) return fail("this frame's uploads exceed what one transfer buffer holds (4 GiB)");
+        if (!EnsureTransfer(need, error)) return fail(error);
         if (frame.vertexBytes > 0 && !EnsureBuffer(vertices, verticesSize, frame.vertexBytes, SDL_GPU_BUFFERUSAGE_VERTEX, error)) return fail(error);
         if (frame.indexBytes > 0 && !EnsureBuffer(indices, indicesSize, frame.indexBytes, SDL_GPU_BUFFERUSAGE_INDEX, error)) return fail(error);
         if (frame.instanceBytes > 0 && !EnsureBuffer(instances, instancesSize, frame.instanceBytes, SDL_GPU_BUFFERUSAGE_VERTEX, error)) {
@@ -1324,10 +1363,12 @@ struct GPUDevice::State {
             SDL_GPUTextureTransferInfo source{};
             source.transfer_buffer = transfer;
             source.offset = static_cast<std::uint32_t>(c.offset);
-            source.pixels_per_row = c.region.width;
-            source.rows_per_layer = c.region.height;
+            // In texels, a block format's rounded up to whole blocks (SDL_gpu.h:1412-1418).
+            source.pixels_per_row = c.blocks ? (c.region.width + 3) / 4 * 4 : c.region.width;
+            source.rows_per_layer = c.blocks ? (c.region.height + 3) / 4 * 4 : c.region.height;
             SDL_GPUTextureRegion destination{};
             destination.texture = c.texture;
+            destination.mip_level = c.level;
             destination.x = c.region.x;
             destination.y = c.region.y;
             destination.w = c.region.width;
@@ -1641,9 +1682,10 @@ struct GPUDevice::State {
     };
     using HeldTexture = std::unique_ptr<SDL_GPUTexture, TextureRelease>;
 
-    // The view's fallbacks (ViewFallback), made with their own command buffer: the shadows' filled from a cleared 1x1
-    // depth (no 2D array is a depth target, GPUTarget::array), the point shadows' cleared to far, the environment's
-    // uploaded black. Each the device cannot make (or fill) is refused alone, with what the device could not do; the
+    // The view's fallbacks (ViewFallback), made with their own command buffer: the shadows' and the point shadows' filled
+    // from a cleared 1x1 depth (no 2D array is a depth target, GPUTarget::array; a cube's faces are not cleared one by one
+    // either: SDL 3.4's Direct3D 12 backend makes each face's depth view without its slice, so every face's clear lands on
+    // the first, #538; v8-arch-gyo2-d3d12-pipeline B1), the environment's uploaded black. Each the device cannot make (or fill) is refused alone, with what the device could not do; the
     // command buffer refused, all of them.
     void MakeViewFallbacks() {
         constexpr std::uint32_t kCubeFaces = 6;
@@ -1654,12 +1696,19 @@ struct GPUDevice::State {
         std::string environmentRefused;
         HeldTexture shadows = hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_2D_ARRAY, 1, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER, depthFormat, shadowsRefused));
         HeldTexture pointShadows =
-            hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE_ARRAY, 1, 1, kCubeFaces, kDepthTargetUsage, depthFormat, pointShadowsRefused));
+            hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE_ARRAY, 1, 1, kCubeFaces, SDL_GPU_TEXTUREUSAGE_SAMPLER, depthFormat, pointShadowsRefused));
         HeldTexture environment = hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE, 1, 1, kCubeFaces, SDL_GPU_TEXTUREUSAGE_SAMPLER,
                                                           SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, environmentRefused));
-        // The shadows' far depth to copy in, let go when this returns (SDL keeps it until the copy that names it is done).
+        // The far depth the shadows' and the point shadows' layers are copied from, let go when this returns (SDL keeps it
+        // until the copy that names it is done).
         Depth far1x1;
-        if (shadows && !EnsureDepth(far1x1, R::TargetSize{1, 1}, SDL_GPU_SAMPLECOUNT_1, shadowsRefused)) shadows.reset();
+        std::string farRefused;
+        if ((shadows || pointShadows) && !EnsureDepth(far1x1, R::TargetSize{1, 1}, SDL_GPU_SAMPLECOUNT_1, farRefused)) {
+            if (shadows) shadowsRefused = farRefused;
+            if (pointShadows) pointShadowsRefused = farRefused;
+            shadows.reset();
+            pointShadows.reset();
+        }
         const HeldTexture farDepth = hold(far1x1.texture);
         if (environment) {
             // Cycled: the transfer buffer may still be read by a copy handed to the GPU before (the white texture's,
@@ -1691,29 +1740,29 @@ struct GPUDevice::State {
             environment.reset();
         }
         if (cmd != nullptr) {
-            std::vector<std::pair<SDL_GPUTexture*, std::uint32_t>> clears;
-            if (shadows) clears.emplace_back(farDepth.get(), 1U);
-            if (pointShadows) clears.emplace_back(pointShadows.get(), kCubeFaces);
-            for (const auto& [texture, layers] : clears) {
-                for (std::uint32_t layer = 0; layer < layers; ++layer) {
-                    SDL_GPUDepthStencilTargetInfo clear{};
-                    clear.texture = texture;
-                    clear.clear_depth = 1.0F;
-                    clear.load_op = SDL_GPU_LOADOP_CLEAR;
-                    clear.store_op = SDL_GPU_STOREOP_STORE;
-                    clear.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-                    clear.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-                    clear.layer = static_cast<Uint8>(layer);
-                    SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &clear));
-                }
+            if (shadows || pointShadows) {
+                SDL_GPUDepthStencilTargetInfo clear{};
+                clear.texture = farDepth.get();
+                clear.clear_depth = 1.0F;
+                clear.load_op = SDL_GPU_LOADOP_CLEAR;
+                clear.store_op = SDL_GPU_STOREOP_STORE;
+                clear.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+                clear.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+                SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &clear));
             }
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-            if (shadows) {
-                SDL_GPUTextureLocation farSource{};
-                farSource.texture = farDepth.get();
-                SDL_GPUTextureLocation farDestination{};
-                farDestination.texture = shadows.get();
-                SDL_CopyGPUTextureToTexture(copy, &farSource, &farDestination, 1, 1, 1, false);
+            std::vector<std::pair<SDL_GPUTexture*, std::uint32_t>> fills;
+            if (shadows) fills.emplace_back(shadows.get(), 1U);
+            if (pointShadows) fills.emplace_back(pointShadows.get(), kCubeFaces);
+            for (const auto& [texture, layers] : fills) {
+                for (std::uint32_t layer = 0; layer < layers; ++layer) {
+                    SDL_GPUTextureLocation farSource{};
+                    farSource.texture = farDepth.get();
+                    SDL_GPUTextureLocation farDestination{};
+                    farDestination.texture = texture;
+                    farDestination.layer = layer;
+                    SDL_CopyGPUTextureToTexture(copy, &farSource, &farDestination, 1, 1, 1, false);
+                }
             }
             for (std::uint32_t face = 0; environment && face < kCubeFaces; ++face) {
                 SDL_GPUTextureTransferInfo faceSource{};
@@ -2478,6 +2527,83 @@ std::optional<std::string_view> GPUDevice::ViewFallbackRefused(const std::uint32
     const ViewFallback& fallback = state_->ViewFallbackOf(slot);
     if (fallback.texture != nullptr) return std::nullopt;
     return std::string_view(fallback.refused);
+}
+
+std::optional<std::vector<double>> GPUDevice::ReadViewDepthFallback(const std::uint32_t slot, std::string& why) {
+    RequireMainThread();
+    if (slot != Abi::kViewShadowsTexture && slot != Abi::kViewPointShadowsTexture) {
+        why = "slot " + std::to_string(slot) + " has no depth fallback";
+        return std::nullopt;
+    }
+    const ViewFallback& fallback = state_->ViewFallbackOf(slot);
+    if (fallback.texture == nullptr) {
+        why = fallback.refused;
+        return std::nullopt;
+    }
+    SDL_GPUDevice* device = state_->device;
+    const SDL_GPUTextureFormat format = state_->depthFormat;
+    std::uint32_t texelBytes = 0;
+    if (format == SDL_GPU_TEXTUREFORMAT_D32_FLOAT) {
+        texelBytes = 4;
+    } else if (format == SDL_GPU_TEXTUREFORMAT_D16_UNORM) {
+        texelBytes = 2;
+    } else {
+        why = "the depth format " + std::to_string(static_cast<int>(format)) + " is not read back here (D32_FLOAT and D16_UNORM are)";
+        return std::nullopt;
+    }
+    const std::uint32_t layers = slot == Abi::kViewPointShadowsTexture ? 6U : 1U;
+    SDL_GPUTransferBufferCreateInfo info{};
+    info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    info.size = layers * texelBytes;
+    SDL_GPUTransferBuffer* download = SDL_CreateGPUTransferBuffer(device, &info);
+    if (download == nullptr) {
+        why = SDLError("SDL_CreateGPUTransferBuffer");
+        return std::nullopt;
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+    if (cmd == nullptr) {
+        why = SDLError("SDL_AcquireGPUCommandBuffer");
+        SDL_ReleaseGPUTransferBuffer(device, download);
+        return std::nullopt;
+    }
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    for (std::uint32_t layer = 0; layer < layers; ++layer) {
+        SDL_GPUTextureRegion source{};
+        source.texture = fallback.texture;
+        source.layer = layer;
+        source.w = 1;
+        source.h = 1;
+        source.d = 1;
+        SDL_GPUTextureTransferInfo destination{};
+        destination.transfer_buffer = download;
+        destination.offset = layer * texelBytes;
+        SDL_DownloadFromGPUTexture(copy, &source, &destination);
+    }
+    SDL_EndGPUCopyPass(copy);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    const bool waited = fence != nullptr && SDL_WaitForGPUFences(device, true, &fence, 1);
+    if (fence != nullptr) SDL_ReleaseGPUFence(device, fence);
+    const auto* mapped = waited ? static_cast<const std::uint8_t*>(SDL_MapGPUTransferBuffer(device, download, false)) : nullptr;
+    if (mapped == nullptr) {
+        why = SDLError(fence == nullptr ? "SDL_SubmitGPUCommandBufferAndAcquireFence" : waited ? "SDL_MapGPUTransferBuffer" : "SDL_WaitForGPUFences");
+        SDL_ReleaseGPUTransferBuffer(device, download);
+        return std::nullopt;
+    }
+    std::vector<double> depths;
+    for (std::uint32_t layer = 0; layer < layers; ++layer) {
+        if (texelBytes == 4) {
+            float value = 0.0F;
+            std::memcpy(&value, mapped + layer * texelBytes, sizeof(value));
+            depths.push_back(value);
+        } else {
+            std::uint16_t value = 0;
+            std::memcpy(&value, mapped + layer * texelBytes, sizeof(value));
+            depths.push_back(value / 65535.0);
+        }
+    }
+    SDL_UnmapGPUTransferBuffer(device, download);
+    SDL_ReleaseGPUTransferBuffer(device, download);
+    return depths;
 }
 
 std::optional<FrameTiming> GPUDevice::LastFrameTiming() const {

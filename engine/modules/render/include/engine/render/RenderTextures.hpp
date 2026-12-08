@@ -13,14 +13,19 @@
 // the passes drew: it has no CPU pixels and no updates.
 //
 // Pixels are in image's layout (ImageData, image.zh-Hant.md section 2): 4 bytes R, G, B, A per pixel, alpha straight,
-// row 0 on top, rows with no padding.
+// row 0 on top, rows with no padding; a compressed format's are its blocks of 4 x 4 pixels, 16 bytes each, a row of
+// blocks after another. A texture of levels holds them one after another, level 0 (the largest) first, each level half
+// the last (at least 1), as ImageData does (render-pipeline F declaration 1.3 point 7).
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include "engine/image/ImageData.hpp"
 
 namespace GYO::Engine::Render {
 
@@ -39,9 +44,9 @@ enum class TextureFilter : std::uint8_t {
     Nearest,
 };
 
-// How a texture made from pixels stores and reads its texels (Bevy's TextureFormat, of which these are the ones in use;
-// the compressed ones come with F1). Its pixels are 4 bytes R, G, B, A: a float format is a render target's alone
-// (RenderTargetFormat::Rgba16Float; a picture of float pixels, a sky's, comes with C3).
+// How a texture made from pixels stores and reads its texels (Bevy's TextureFormat, of which these are the ones in use).
+// A float format is a render target's alone (RenderTargetFormat::Rgba16Float; a picture of float pixels, a sky's, comes
+// with C3).
 enum class TextureFormat : std::uint8_t {
     // Sampled as stored: the 2D pass's pictures (it blends bytes, RP-4), data pictures (the normal map _N, _ORM).
     Rgba8Unorm = 1,
@@ -49,7 +54,31 @@ enum class TextureFormat : std::uint8_t {
     // lights in linear space; alpha as stored). Bevy's default for colour pictures (ImageLoaderSettings::is_srgb,
     // bevy_image/src/image_loader.rs:148,176).
     Rgba8UnormSrgb,
+    // BC7 blocks (an image's ImageFormat::Bc7): R, G, B, A sampled as stored. The same blocks as Bc7RgbaUnormSrgb, which
+    // decodes R, G and B: one picture sampled both ways is two textures, as for Rgba8.
+    Bc7RgbaUnorm,
+    Bc7RgbaUnormSrgb,
+    // BC5 blocks (ImageFormat::Bc5): R and G as stored, B 0, A 1 (a normal map's x and y). Never decoded: it holds no
+    // colours.
+    Bc5RgUnorm,
 };
+// Whether the format stores blocks of 4 x 4 pixels.
+[[nodiscard]] constexpr bool IsCompressed(const TextureFormat format) noexcept {
+    return format == TextureFormat::Bc7RgbaUnorm || format == TextureFormat::Bc7RgbaUnormSrgb || format == TextureFormat::Bc5RgUnorm;
+}
+// The bytes of one level of width by height pixels, as image lays a level out (Image::LevelBytes): 4 a pixel, or 16 a
+// block of 4 x 4 (an edge's part block whole; BC7's and BC5's blocks are the same size).
+[[nodiscard]] constexpr std::size_t TextureLevelBytes(const TextureFormat format, const std::uint32_t width, const std::uint32_t height) noexcept {
+    return Image::LevelBytes(IsCompressed(format) ? Image::ImageFormat::Bc7 : Image::ImageFormat::Rgba8, width, height);
+}
+// The size of level `level` of an extent: halved for each level, at least 1 (Image::LevelExtent).
+[[nodiscard]] constexpr std::uint32_t TextureLevelExtent(const std::uint32_t extent, const std::uint32_t level) noexcept {
+    return Image::LevelExtent(extent, level);
+}
+// The levels a texture of this size has at most: down to 1 x 1 (Image::FullMipCount).
+[[nodiscard]] constexpr std::uint32_t TextureMaxLevels(const std::uint32_t width, const std::uint32_t height) noexcept {
+    return Image::FullMipCount(width, height);
+}
 
 // How a render target stores what passes draw on it. Its own type: a target of pixels' formats, a texture of a
 // target's, cannot be written down.
@@ -89,7 +118,9 @@ enum class ColourSpace : std::uint8_t {
     return format == RenderTargetFormat::Rgba16Float ? ColourSpace::Linear : ColourSpace::Encoded;
 }
 // Whether a texture's texels sample as linear light (else as bytes).
-[[nodiscard]] constexpr bool SampledAsLinear(const TextureFormat format) noexcept { return format == TextureFormat::Rgba8UnormSrgb; }
+[[nodiscard]] constexpr bool SampledAsLinear(const TextureFormat format) noexcept {
+    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;
+}
 [[nodiscard]] constexpr bool SampledAsLinear(const RenderTargetFormat format) noexcept { return format == RenderTargetFormat::Rgba16Float; }
 
 struct TextureDesc final {
@@ -100,9 +131,20 @@ struct TextureDesc final {
     // unlit 3D pass blend bytes). A picture one draw needs decoded and another as stored is two textures: SDL_GPU 3.4
     // makes each texture with one format and has no view of another format (render-pipeline declaration 13.1).
     TextureFormat format = TextureFormat::Rgba8Unorm;
+    // Its levels, 1 to TextureMaxLevels: a Linear filter samples between the two nearest a pixel's footprint takes
+    // (trilinear), Nearest the nearest one.
+    std::uint32_t levels = 1;
 
     friend bool operator==(const TextureDesc&, const TextureDesc&) = default;
 };
+// The bytes of all of a texture's levels.
+[[nodiscard]] constexpr std::size_t TextureBytes(const TextureDesc& desc) noexcept {
+    std::size_t bytes = 0;
+    for (std::uint32_t level = 0; level < desc.levels; ++level) {
+        bytes += TextureLevelBytes(desc.format, TextureLevelExtent(desc.width, level), TextureLevelExtent(desc.height, level));
+    }
+    return bytes;
+}
 
 // A target's size in pixels.
 struct TargetSize final {
@@ -171,7 +213,7 @@ struct TextureRegion final {
 struct TextureCreate final {
     TextureId id;
     TextureDesc desc;
-    // width * height * 4 bytes.
+    // Its levels one after another, level 0 first: TextureBytes(desc) bytes.
     std::vector<std::uint8_t> pixels;
 };
 
@@ -230,10 +272,12 @@ private:
 class RenderTextures final {
 public:
     static constexpr bool kInSummary = false;
-    // A new texture with these pixels. A zero width or height, or pixels of another size, is a Programmer Error.
+    // A new texture with these pixels (all its levels). A zero width or height, levels not 1 to TextureMaxLevels, or
+    // pixels of another size than TextureBytes, is a Programmer Error.
     TextureId Create(TextureDesc desc, std::vector<std::uint8_t> pixels);
-    // Replaces a region of a texture. An id that is not live (never made, or let go), a region not inside the
-    // texture or of zero size, or pixels of another size, is a Programmer Error.
+    // Replaces a region of a texture of one level of Rgba8Unorm or Rgba8UnormSrgb (what is drawn into as it goes: Dear
+    // ImGui's atlas, the glyph atlas). An id that is not live (never made, or let go), a texture of another format or
+    // of levels, a region not inside the texture or of zero size, or pixels of another size, is a Programmer Error.
     void Update(TextureId id, TextureRegion region, std::vector<std::uint8_t> pixels);
     // Lets the texture (or the target) go; draws and passes must not name it any more. An id that is not live is a
     // Programmer Error. A target that follows it keeps its last size (it has no size to follow).

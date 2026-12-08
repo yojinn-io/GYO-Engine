@@ -163,6 +163,8 @@ K::SystemResult LobbyGateway(K::Res<WT::RealTime> time, K::ResMut<LobbyState> st
 
 } // namespace
 
+std::string_view LobbyDocument() noexcept { return "object_fps_pvp.ui.lobby"; }
+
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context) {
     K::Registrar& r = setup.Registrar();
     r.Resource<LobbyState>({.name = "object_fps_pvp.LobbyState"});
@@ -178,7 +180,7 @@ void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayC
         bindings.Set("status", change.status.empty() ? std::string("部屋を選ぶか、作ってください") : change.status);
         bindings.Set("notice", "Gateway: " + state.gateway);
         w.SetResource(std::move(state));
-        PlaceScreenDocument(w, "object_fps_pvp.ui.lobby", "lobby", std::move(bindings), {});
+        PlaceScreenDocument(w, LobbyDocument(), "lobby", std::move(bindings), {});
         return {};
     });
 }

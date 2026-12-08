@@ -29,12 +29,14 @@ namespace object_fps_pvp::world {
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 
-// What a kind read from one object of a scene file: the digest of the values it read (into the scene digest) and what
-// it puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
-// world/Scene.hpp SceneEntity).
+// What a kind read from one object of a scene file: the digest of the values it read (into the scene digest), what it
+// puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
+// world/Scene.hpp SceneEntity), and the timelines it names (asset ids: a Client loads them with the game screen, as the
+// scene's assets; cutscene product-deploy-shot J2).
 struct SceneData final {
     std::uint64_t digest = 0;
     std::function<void(K::World&, K::EntityId)> put;
+    std::vector<std::string> timelines{};
 };
 
 // Reads one object of a scene file of the kind (its data, an object), against the weapon and item tables it may name.

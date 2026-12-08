@@ -19,8 +19,15 @@ namespace object_fps_pvp::client {
 enum class MenuPage : std::uint8_t { Main, Settings };
 // The game screen's overlay: the loading screen until ready and started, then nothing (the game), or the pause while the
 // pointer is the player's; Leaving: a multiplayer game's leave, confirmed and under way (disconnect-keep-seat
-// declaration 4.11); Talk and Shop: a merchant's talk and its shop (merchant declaration 4.1).
-enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop };
+// declaration 4.11); Talk and Shop: a merchant's talk and its shop (merchant declaration 4.1); Stash: the stash page
+// (safehouse phase 1 declaration section 4).
+enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash };
+
+// The pages the own player's departure closes (a visit opened from the game: the merchant's talk and shop, the stash;
+// cutscene product-deploy-shot): the game goes back to Playing (DeparturePhase::pageToClose).
+[[nodiscard]] constexpr bool ClosesOnDeparture(const GamePage page) noexcept {
+    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash;
+}
 
 } // namespace object_fps_pvp::client
 
@@ -40,7 +47,8 @@ struct GYO::Engine::StateMachine::StateMachineTraits<object_fps_pvp::client::Gam
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Paused, "Paused"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Leaving, "Leaving"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Talk, "Talk"},
-                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Shop, "Shop"}};
+                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Shop, "Shop"},
+                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Stash, "Stash"}};
     static constexpr object_fps_pvp::client::GamePage initial = object_fps_pvp::client::GamePage::Loading;
 };
 

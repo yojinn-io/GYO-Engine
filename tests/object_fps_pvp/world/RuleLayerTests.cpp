@@ -71,8 +71,9 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
     // The movement rules from the team rules, not the common layer: each team rule gives its own.
     folder.Write("rules/rules.json", LayerText(CommonWithout("movement")));
     // The same values as the shipped written otherwise (CRLF, other spaces): the digest does not see the bytes.
-    folder.TeamRules({{"a.json", TeamRulesFileText("a", R"({"movement": "rules/movement_rules.json"})")},
-                  {"b.json", "{\r\n  \"solo\": false,\r\n   \"rules\": {\"movement\": \"rules/movement_rules.json\"},\r\n"
+    // a and b also name the shipped survival's departure rules (each), so their values are the shipped survival's.
+    folder.TeamRules({{"a.json", TeamRulesFileText("a", R"({"movement": "rules/movement_rules.json", "departure": "rules/departure_each.json"})")},
+                  {"b.json", "{\r\n  \"solo\": false,\r\n   \"rules\": {\"movement\": \"rules/movement_rules.json\", \"departure\": \"rules/departure_each.json\"},\r\n"
                              "\"version\": 1, \"id\": \"copy\", \"name\": \"N\"}\r\n"},
                   {"c.json", TeamRulesFileText("slow", R"({"movement": "rules/slow.json"})", false)}});
     std::string error;
@@ -232,6 +233,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
+    // The slots inside (inventory-i4-data declaration 4.1): their count, a name, a kind; the colour on the ground is
+    // the picture's, not the rules'.
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.container.push_back({"pack_1", "pack"}); }) != base, "[pvp-rules-digest-item-container] count");
+    CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().name = "pack_9"; }) != base, "[pvp-rules-digest-item-container] a name");
+    CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().kind = "pouch"; }) != base, "[pvp-rules-digest-item-container] a kind");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.ground.color.x = 0.9F; }) == base, "[pvp-rules-digest-item] the colour is not a rule");
     // The shipped survival on the shipped field is these tables (which layer names a kind does not change the digest).
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);

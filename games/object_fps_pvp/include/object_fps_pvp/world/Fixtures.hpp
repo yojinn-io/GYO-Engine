@@ -6,11 +6,17 @@
 // frame from the same scene. What a merchant or a chest opens is the Client's page (S3, S4: not the Match's, as
 // opening a page changes no decision data); a gate is the leg's way out (S1-J5):
 //
-//   FixedUpdate/PostUpdate CountDepartures  the authority, after JudgeInteractions: each player who used a gate has
-//                                           set off (by user, kept until the leg ends); when every player there (a
-//                                           connected one: one in a vacant seat does not hold the others) has, the
-//                                           leg ends (LegEnd, world/PvpWorld.hpp). Each gate's DeployState says how
-//                                           many of how many.
+//   FixedUpdate/PostUpdate CountDepartures  the authority, after JudgeInteractions: who has set off is the team
+//                                           rule's departure rule. Each: a player that uses a gate is given a
+//                                           DepartureRecord (world/Components.hpp) then, the one fact of it (its player
+//                                           gone, so is the fact: coming again he sets off anew). Together: a user that
+//                                           uses a gate is kept in Departures while the leg lasts, and every player
+//                                           there is given a record when the leg ends. When every player there (a
+//                                           connected one: one in a vacant seat does not hold the others) has set off,
+//                                           the leg ends (LegEnd, world/PvpWorld.hpp). Each gate's DeployState says how
+//                                           many of how many. The record names the gate (a Client plays its
+//                                           cutscene, DeployCutscene; the Match waits for the Client, never for the
+//                                           cutscene: EndLeg).
 
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
@@ -60,6 +66,14 @@ struct DeployGate final {
 };
 void HashValue(K::Hasher&, const DeployGate&);
 
+// The cutscene a Client plays when its player sets off from a gate (cutscene product-deploy-shot revision 3, section
+// 8.2): its timeline's asset id. Only on a gate whose data names one (none: no cutscene). The picture's, as a fixture's
+// color: not in the scene digest (the authority never uses it), not replicated (both ends put it from the scene).
+struct DeployCutscene final {
+    std::string timeline;
+};
+void HashValue(K::Hasher&, const DeployCutscene&);
+
 // How many of the players there have set off (ready) of how many there are (needed). Decision data, replicated (Codec
 // 1); the authority writes it on every gate.
 struct DeployState final {
@@ -69,7 +83,8 @@ struct DeployState final {
 };
 void HashValue(K::Hasher&, const DeployState&);
 
-// The users who have set off from this leg (the authority's: a Match or a Local World).
+// Together: the users who have used a gate in this leg (the authority's: a Match or a Local World). Each keeps none
+// (DepartureRecord is the fact).
 struct Departures final {
     std::set<std::uint64_t> users;
 };

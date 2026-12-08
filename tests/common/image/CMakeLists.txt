@@ -1,8 +1,10 @@
 # The image Module's tests (docs/architecture/target/v2/image.zh-Hant.md): the
-# "image"/"png" Data Contract, rule by rule, on PNG files written byte by byte
-# in the test, and contract/gradient_rgba_16x8.png from a real encoder
-# (contract/make_example.py). Offline: no device, no SDL.
-add_executable(gyo_image_tests PngLoaderTests.cpp)
+# "image"/"png" and "image"/"ktx2" Data Contracts, rule by rule, on files
+# written byte by byte in the test, contract/gradient_rgba_16x8.png from a real
+# encoder (contract/make_example.py) and contract/bc7_srgb_8x8_4levels.ktx2
+# (contract/make_ktx2_example.py); ImageData's formats and levels; the mip
+# chain. Offline: no device, no SDL.
+add_executable(gyo_image_tests PngLoaderTests.cpp ImageDataTests.cpp MipTests.cpp Ktx2LoaderTests.cpp)
 target_link_libraries(gyo_image_tests PRIVATE GYO::Image gyo_test_support doctest::doctest)
 target_compile_definitions(gyo_image_tests PRIVATE GYO_IMAGE_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract")
 if(MSVC)

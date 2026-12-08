@@ -1,0 +1,293 @@
+{
+ "version": 1,
+ "description": "Declared mutants of render pipeline batch F1 (docs/architecture/target/v2/render-pipeline-f-declaration.zh-Hant.md section 1.5): ImageData's formats and levels, GenerateMips, png settings version 2 and the ktx2 loader (image IM-2, IM-4); and the render side: the texture formats an image takes, the levels uploaded and sampled, BC5 normal maps (render RD-11, RD-27). The gx- and gl- ones need a GPU (label gpu: Lavapipe under the L1 environment, or Metal on a Mac). One per independently wrong decision (tests/common/mutation/README.md). Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/image/texture_mutations.json",
+ "mutants": [
+  {
+   "id": "tx-level-bytes-as-rgba8",
+   "what": "IM-2: a block-compressed level is sized as Rgba8 pixels",
+   "guards": [
+    "image IM-2"
+   ],
+   "file": "engine/modules/image/include/engine/image/ImageData.hpp",
+   "find": "    case ImageFormat::Bc5: return std::size_t{(width + 3) / 4} * ((height + 3) / 4) * 16;",
+   "replace": "    case ImageFormat::Bc5: return std::size_t{width} * height * 4;",
+   "target": "gyo_image_tests",
+   "cases": "ImageData: a level's extent*",
+   "expect": "LevelBytes\\(ImageFormat::Bc7"
+  },
+  {
+   "id": "tx-block-no-ceil",
+   "what": "IM-2: a partial 4 by 4 block is not counted as a whole one",
+   "guards": [
+    "image IM-2"
+   ],
+   "file": "engine/modules/image/include/engine/image/ImageData.hpp",
+   "find": "    case ImageFormat::Bc5: return std::size_t{(width + 3) / 4} * ((height + 3) / 4) * 16;",
+   "replace": "    case ImageFormat::Bc5: return std::size_t{width / 4} * (height / 4) * 16;",
+   "target": "gyo_image_tests",
+   "cases": "ImageData: a level's extent*",
+   "expect": "LevelBytes\\(ImageFormat::Bc7, 2, 1\\)"
+  },
+  {
+   "id": "tx-pixels-last-level",
+   "what": "IM-2: Pixels() is not level 0",
+   "guards": [
+    "image IM-2"
+   ],
+   "file": "engine/modules/image/src/ImageData.cpp",
+   "find": "    return std::span<const std::uint8_t>(bytes_).first(LevelBytes(format_, width_, height_));",
+   "replace": "    return Level(levelCount_ - 1);",
+   "target": "gyo_image_tests",
+   "cases": "ImageData: levels follow each other*",
+   "expect": "Pixels\\(\\)\\.size\\(\\) == 32"
+  },
+  {
+   "id": "tx-mip-count-short",
+   "what": "IM-2 / IM-4: the full mip chain is one level short",
+   "guards": [
+    "image IM-2",
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/include/engine/image/ImageData.hpp",
+   "find": "    std::uint32_t count = 1;\n    while (largest > 1) {",
+   "replace": "    std::uint32_t count = 0;\n    while (largest > 1) {",
+   "target": "gyo_image_tests",
+   "cases": "ImageData: a level's extent*",
+   "expect": "FullMipCount\\(16, 8\\) == 5"
+  },
+  {
+   "id": "tx-mips-srgb-as-bytes",
+   "what": "IM-4 GenerateMips: sRGB colour is averaged as bytes (far textures darken)",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/Mips.cpp",
+   "find": "    const bool srgb = image.GetColorSpace() == ColorSpace::Srgb;",
+   "replace": "    const bool srgb = false;",
+   "target": "gyo_image_tests",
+   "cases": "GenerateMips: sRGB colour*",
+   "expect": "== 188"
+  },
+  {
+   "id": "tx-normals-not-renormalized",
+   "what": "IM-4 GenerateMips: a normal map's averaged vectors are not made unit length",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/Mips.cpp",
+   "find": "                    const double unit = static_cast<double>(sum[c]) / length;",
+   "replace": "                    const double unit = static_cast<double>(sum[c]) / (255.0 * count);",
+   "target": "gyo_image_tests",
+   "cases": "GenerateMips: a normal map*",
+   "expect": "== 255"
+  },
+  {
+   "id": "tx-odd-edge-dropped",
+   "what": "IM-4 GenerateMips: an odd edge's last row or column is left out",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/Mips.cpp",
+   "find": "    const std::uint32_t end = d + 1 == dCount ? sCount : std::min(2 * d + 2, sCount);",
+   "replace": "    const std::uint32_t end = std::min(2 * d + 2, sCount);",
+   "target": "gyo_image_tests",
+   "cases": "GenerateMips: an odd edge*",
+   "expect": "== 40"
+  },
+  {
+   "id": "tx-png-mipmaps-ignored",
+   "what": "IM-4 png settings version 2: mipmaps does not give the chain",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/PngLoader.cpp",
+   "find": "    if (!settings.mipmaps) return image;",
+   "replace": "    return image;",
+   "target": "gyo_image_tests",
+   "cases": "PngLoader settings version 2*",
+   "expect": "LevelCount\\(\\) == 2"
+  },
+  {
+   "id": "tx-normalmap-srgb-accepted",
+   "what": "IM-4 png settings version 2: a normal map that is not linear is taken (Bevy's NormalMapMustBeLinear)",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/PngLoader.cpp",
+   "find": "    if (settings.normalMap && settings.colorSpace != ColorSpace::Linear) {",
+   "replace": "    if (false) {",
+   "target": "gyo_image_tests",
+   "cases": "PngLoader settings version 2*",
+   "expect": "parsed\\.has_value\\(\\)"
+  },
+  {
+   "id": "tx-ktx2-supercompression-unchecked",
+   "what": "IM-4 ktx2 rule 4: a supercompressed file is read",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/Ktx2Loader.cpp",
+   "find": "    if (supercompression != 0) {",
+   "replace": "    if (false) {",
+   "target": "gyo_image_tests",
+   "cases": "Ktx2Loader rule 4*",
+   "expect": "loaded\\.has_value\\(\\)"
+  },
+  {
+   "id": "tx-ktx2-faces-unchecked",
+   "what": "IM-4 ktx2 rule 2: a cube (six faces) is read as one image",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/Ktx2Loader.cpp",
+   "find": "    if (depth != 0 || layers != 0 || faces != 1) {",
+   "replace": "    if (depth != 0 || layers != 0) {",
+   "target": "gyo_image_tests",
+   "cases": "Ktx2Loader rule 2*",
+   "expect": "loaded\\.has_value\\(\\)"
+  },
+  {
+   "id": "tx-ktx2-level-length-unchecked",
+   "what": "IM-4 ktx2 rule 5: a level whose length is not its format's size is read (the image then does not add up)",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/Ktx2Loader.cpp",
+   "find": "        if (length != expected || offset > n || length > n - offset) {",
+   "replace": "        if (offset > n || length > n - offset) {",
+   "target": "gyo_image_tests",
+   "cases": "Ktx2Loader rule 5*",
+   "expect": "rule 5: BadLevels"
+  },
+  {
+   "id": "tx-ktx2-srgb-as-linear",
+   "what": "IM-4 ktx2: BC7_SRGB_BLOCK is read as linear",
+   "guards": [
+    "image IM-4"
+   ],
+   "file": "engine/modules/image/src/Ktx2Loader.cpp",
+   "find": "    case kVkFormatBc7SrgbBlock: return FormatOf{ImageFormat::Bc7, ColorSpace::Srgb};",
+   "replace": "    case kVkFormatBc7SrgbBlock: return FormatOf{ImageFormat::Bc7, ColorSpace::Linear};",
+   "target": "gyo_image_tests",
+   "cases": "Ktx2Loader reads each format*",
+   "expect": "GetColorSpace\\(\\) == c\\.space"
+  },
+  {
+   "id": "tx-block-part-image",
+   "what": "IM-2: a block format's level 0 of part blocks is taken (D3D12 makes no such texture)",
+   "guards": [
+    "image IM-2"
+   ],
+   "file": "engine/modules/image/src/ImageData.cpp",
+   "find": "    GYO_ASSERT(format == ImageFormat::Rgba8 || (width % 4 == 0 && height % 4 == 0));\n",
+   "replace": "",
+   "target": "gyo_image_tests",
+   "cases": "ImageData: a block format whose level 0*",
+   "expect": "ImageData\\(6, 8"
+  },
+  {
+   "id": "tx-render-bc7-srgb-swapped",
+   "what": "RD-27: a BC7 picture decoded takes the Unorm texture, and one sampled as stored the sRGB one",
+   "guards": [
+    "render RD-27"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "    case Image::ImageFormat::Bc7: return decoded ? TextureFormat::Bc7RgbaUnormSrgb : TextureFormat::Bc7RgbaUnorm;",
+   "replace": "    case Image::ImageFormat::Bc7: return decoded ? TextureFormat::Bc7RgbaUnorm : TextureFormat::Bc7RgbaUnormSrgb;",
+   "target": "gyo_render_tests",
+   "cases": "render: an image's texture takes*",
+   "expect": "\\[rd\\-image\\-bc7\\-"
+  },
+  {
+   "id": "tx-render-bc5-decoded-drawn",
+   "what": "RD-27: a BC5 picture asked decoded is drawn as stored instead of refused",
+   "guards": [
+    "render RD-27"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "        if (decoded) return std::nullopt;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: an image's texture takes*",
+   "expect": "\\[rd\\-image\\-bc5\\-decoded\\]|\\[rd\\-image\\-refused\\]"
+  },
+  {
+   "id": "tx-render-linear-misses-bc7-srgb",
+   "what": "RD-11: BC7 sRGB is taken as sampled as bytes (a linear target would decode it twice)",
+   "guards": [
+    "render RD-11"
+   ],
+   "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
+   "find": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;",
+   "replace": "    return format == TextureFormat::Rgba8UnormSrgb;",
+   "target": "gyo_render_tests",
+   "cases": "render: BC7 sRGB samples*",
+   "expect": "\\[rd\\-linear\\-bc7\\-srgb\\]"
+  },
+  {
+   "id": "tx-render-level0-only",
+   "what": "RD-27: the backend uploads level 0 alone (the smaller levels hold nothing)",
+   "guards": [
+    "render RD-27"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                for (std::uint32_t level = 0; level < desc.levels; ++level) {",
+   "replace": "                for (std::uint32_t level = 0; level < 1; ++level) {",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu texture compress: each level*",
+   "expect": "\\[gx\\-level\\-[1-4]\\]"
+  },
+  {
+   "id": "tx-render-max-lod-unset",
+   "what": "RD-27: the sampler's max LOD left at 0 (only level 0 is ever taken)",
+   "guards": [
+    "render RD-27"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    info.max_lod = kNoLodClamp;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu texture compress: each level*",
+   "expect": "\\[gx\\-level\\-[1-4]\\]"
+  },
+  {
+   "id": "tx-render-mipmap-nearest",
+   "what": "RD-27: a Linear texture takes the nearest level (no trilinear)",
+   "guards": [
+    "render RD-27"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    info.mipmap_mode = filter == SDL_GPU_FILTER_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;",
+   "replace": "    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu texture compress: a Linear texture*",
+   "expect": "\\[gx\\-trilinear\\]"
+  },
+  {
+   "id": "tx-render-normal-file-z",
+   "what": "RD-27: StandardMaterial takes the normal map's z from the file (a BC5 map's is 0, sampled as -1)",
+   "guards": [
+    "render RD-27"
+   ],
+   "file": "engine/modules/render/shaders/StandardMaterial.hlsli",
+   "find": "        Nt.z = sqrt(saturate(1.0f - dot(Nt.xy, Nt.xy)));",
+   "replace": "        Nt.z = normalTexel.b * 2.0f - 1.0f;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lighting: a BC5 normal map*",
+   "expect": "\\[gl\\-normal\\-map\\-bc5\\]"
+  },
+  {
+   "id": "tx-render-part-blocks",
+   "what": "RD-11: a compressed texture whose level 0 is not whole blocks is asked for (D3D12 makes none)",
+   "guards": [
+    "render RD-11"
+   ],
+   "file": "engine/modules/render/src/Render.cpp",
+   "find": "    GYO_ASSERT((!IsCompressed(desc.format) || (desc.width % 4 == 0 && desc.height % 4 == 0)) && \"a compressed texture's level 0 of part blocks\");\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: a texture of levels or of blocks asked wrongly*",
+   "expect": "TextureDesc\\{6, 8"
+  }
+ ]
+}

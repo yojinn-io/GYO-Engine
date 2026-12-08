@@ -45,7 +45,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -99,6 +101,7 @@ void HashValue(K::Hasher& h, const HitRecord& v) {
     HashValue(h, static_cast<std::uint8_t>(v.part));
 }
 void HashValue(K::Hasher& h, const PickupRecord& v) { HashValue(h, v.tick); }
+void HashValue(K::Hasher& h, const DepartureRecord& v) { HashValue(h, v.gate); }
 void HashValue(K::Hasher& h, const Owner& v) { HashValue(h, v.userId); }
 void HashValue(K::Hasher& h, const PlayerName& v) { HashValue(h, v.text); }
 void HashValue(K::Hasher& h, const PlayerInput& v) {
@@ -262,6 +265,10 @@ N::Codec<HitRecord> HitCodec() {
 }
 N::Codec<PickupRecord> PickupCodec() {
     return {[](N::NetWriter& w, const PickupRecord& v) { w.Value(v.tick); }, [](N::NetReader& r, PickupRecord& v) { return r.Value(v.tick); },
+            1};
+}
+N::Codec<DepartureRecord> DepartureCodec() {
+    return {[](N::NetWriter& w, const DepartureRecord& v) { w.Value(v.gate); }, [](N::NetReader& r, DepartureRecord& v) { return r.Value(v.gate); },
             1};
 }
 N::Codec<Owner> OwnerCodec() {
@@ -921,14 +928,24 @@ std::vector<RefusedEntry> ReceiptRefusals(const CarriedPlan& plan) {
     return refused;
 }
 
-// A player departs (disconnect-keep-seat declaration 4.4; the user's decision Q4 A): the items it holds are removed,
-// then the player, in the System that decides it (ItemIn stays Detach: what becomes of the items is this one place).
-// The paths that share it: the hold ran out (ExpireVacantSeats), the user left (LeaveOnRequest), the user gave the
-// player up (the hand-in's table), the user was away when its game was settled (SettleRounds).
-void Depart(const K::EntityId player, const HeldQuery& held, K::Despawn& despawn) {
-    if (const HeldItems* list = held.Get<HeldItems>(player)) {
-        for (const K::EntityId item : *list) despawn.Entity(item);
+// Removes the items holder holds, each container's own first (deepest first): no item is left without an ItemIn while
+// it is not on the ground (inventory-i4-data declaration 4.8).
+void DespawnHeld(const K::EntityId holder, const HeldQuery& held, K::Despawn& despawn) {
+    if (const HeldItems* list = held.Get<HeldItems>(holder)) {
+        for (const K::EntityId item : *list) {
+            DespawnHeld(item, held, despawn);
+            despawn.Entity(item);
+        }
     }
+}
+
+// A player departs (disconnect-keep-seat declaration 4.4; the user's decision Q4 A): the items it holds are removed,
+// with what is inside them, then the player, in the System that decides it (ItemIn stays Detach: what becomes of the
+// items is this one place). The paths that share it: the hold ran out (ExpireVacantSeats), the user left
+// (LeaveOnRequest), the user gave the player up (the hand-in's table), the user was away when its game was settled
+// (SettleRounds).
+void Depart(const K::EntityId player, const HeldQuery& held, K::Despawn& despawn) {
+    DespawnHeld(player, held, despawn);
     despawn.Entity(player);
 }
 
@@ -1324,15 +1341,41 @@ struct ItemStates final {
     }
 };
 
-// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6): once the leg has ended, the game of each
-// player there ends, an EndRound for each user in ascending id (one in a vacant seat too: SettleRounds makes it depart).
-// SettleRounds takes a player away in the step it settles it, so each step finds only those not settled yet: one seated
-// after the leg ended goes too. The first phase plays one leg: after it the players leave (the next leg is the second
-// phase's, E2).
-K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::MessageWriter<EndRound> ends) {
-    if (!leg->ended) return {};
+// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6; cutscene product-deploy-shot revision 3,
+// sections 8.4 and 8.5): the sync point after a departure. A player that has set off (DepartureRecord) goes once it is
+// ready to go -- its Client holds kHoldReadyToGo: what comes next has loaded and its cutscene is over; the Match never
+// learns how long a cutscene is -- or once it is in a vacant seat (only the connected are waited for, as the gates count
+// only them). Each: every such player goes on its own. Together: they go in one step, once every one of them is ready.
+// Once the leg has ended, a player there without a record (seated after the leg ended) goes at once. Going is an
+// EndRound for its user, in ascending id (one in a vacant seat too: SettleRounds makes it depart). SettleRounds takes a
+// player away in the step it settles it, so each step finds only those not settled yet. The first phase plays one leg:
+// after it the players leave (the next leg is the second phase's, E2).
+K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<SeatedPlayers> seated,
+                       K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Query<K::Read<DepartureRecord>> departed,
+                       K::Query<K::Read<PlayerInput>> inputs, K::MessageWriter<EndRound> ends) {
+    const auto goes = [&](const K::EntityId id, const Owner& owner) {
+        if (seated->vacant.contains(owner.userId)) return true;
+        const PlayerInput* input = inputs.Get<PlayerInput>(id);
+        return input != nullptr && input->Held(kHoldReadyToGo);
+    };
+    const bool together = rules->tables.departure.together;
+    // The players that have set off, and of them those that go.
+    std::size_t setOff = 0;
+    std::size_t going = 0;
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
+        if (!departed.Contains(id)) return;
+        ++setOff;
+        if (goes(id, owner)) ++going;
+    });
+    const bool everyone = going == setOff;
     std::set<std::uint64_t> users;
-    players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) { users.insert(owner.userId); });
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
+        if (departed.Contains(id)) {
+            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);
+        } else if (leg->ended) {
+            users.insert(owner.userId);
+        }
+    });
     for (const std::uint64_t user : users) ends.Send(EndRound{user});
     return {};
 }
@@ -1679,7 +1722,7 @@ bool LoadWeapons(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& r
 }
 
 // The item table (items/items.json) and every file it lists; each item's weapon resolved to its index in the weapon
-// table, its slots checked against the character's. False with error naming the file and what was wrong.
+// table, its slots checked against the character's and the containers'. False with error naming the file and what was wrong.
 bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const character::CharacterRig& character,
                GameContent& content, std::string& error) {
     const std::string items = root + "/items/";
@@ -1690,31 +1733,38 @@ bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& roo
         error = items + "items.json: " + error;
         return false;
     }
+    const auto fail = [&](const std::string& path, const std::string& why) {
+        error = items + path + ": " + why;
+        return false;
+    };
     for (const std::string& path : *itemPaths) {
-        const auto fail = [&](const std::string& why) {
-            error = items + path + ": " + why;
-            return false;
-        };
         auto text = ReadContentText(fs, items + path, error);
         if (!text) return false;
         auto item = sim::ParseItem(*text, error);
-        if (!item) return fail(error);
+        if (!item) return fail(path, error);
         for (const sim::ItemDefinition& other : content.items) {
-            if (other.id == item->id) return fail("another item has the id '" + item->id + "'");
+            if (other.id == item->id) return fail(path, "another item has the id '" + item->id + "'");
         }
         if (item->weaponPath) {
             const auto found = std::find_if(content.weapons.begin(), content.weapons.end(),
                                             [&](const sim::WeaponDefinition& weapon) { return weapon.path == *item->weaponPath; });
-            if (found == content.weapons.end()) return fail("its weapon '" + *item->weaponPath + "' is not in weapons/weapons.json");
+            if (found == content.weapons.end()) return fail(path, "its weapon '" + *item->weaponPath + "' is not in weapons/weapons.json");
             item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());
         }
-        for (const std::string& kind : item->slots) {
-            if (std::none_of(character.equipmentSlots.begin(), character.equipmentSlots.end(),
-                             [&](const sim::EquipmentSlot& slot) { return slot.kind == kind; })) {
-                return fail("the character has no equipment slot of the kind '" + kind + "'");
-            }
-        }
         content.items.push_back(std::move(*item));
+    }
+    // Each kind an item names has a slot to go in: the character's, or one inside any item (inventory-i4-data
+    // declaration 4.1). After the whole table: a container may come after the items that go in it.
+    std::set<std::string> kinds;
+    for (const sim::EquipmentSlot& slot : character.equipmentSlots) kinds.insert(slot.kind);
+    for (const sim::ItemDefinition& item : content.items) {
+        for (const sim::EquipmentSlot& slot : item.container) kinds.insert(slot.kind);
+    }
+    for (std::size_t index = 0; index < content.items.size(); ++index) {
+        for (const std::string& kind : content.items[index].slots) {
+            if (kinds.contains(kind)) continue;
+            return fail((*itemPaths)[index], "the character has no equipment slot of the kind '" + kind + "', nor does any item's container");
+        }
     }
     return true;
 }
@@ -2017,6 +2067,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // When a player last picked something up (sound-fill declaration 2.2): written only by the authority's pickup, never
     // rolled back; after the others, as OnGround.
     authority.Component<PickupRecord>("PickupRecord", {.rollback = A::RollbackChoice::NoRollback});
+    // When a player set off (cutscene product-deploy-shot J18): written only by the authority's deploy gates, never
+    // rolled back; after the others, as PickupRecord.
+    authority.Component<DepartureRecord>("DepartureRecord", {.rollback = A::RollbackChoice::NoRollback});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
@@ -2066,6 +2119,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<Stack>("Stack", StackCodec(), {.privateComponent = true});
         net.Replicate<OnGround>("OnGround", OnGroundCodec());
         net.Replicate<PickupRecord>("PickupRecord", PickupCodec());
+        net.Replicate<DepartureRecord>("DepartureRecord", DepartureCodec());
         N::NetEntry::ResourceOptions<MatchInfo> info;
         info.codec = MatchInfoCodec();
         net.ReplicateResource<MatchInfo>("MatchInfo", std::move(info));
@@ -2101,7 +2155,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
         expire.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&ExpireVacantSeats>(std::move(expire));
-        K::SystemOptions endLeg = FrameSystem("EndLeg", update, N::OnServer());
+        K::SystemOptions endLeg = FrameSystem(std::string(EndLegSystem::kName), update, N::OnServer());
         endLeg.mounts.front().before = {SettleRoundsSystem{}};
         r.AddSystem<&EndLeg>(std::move(endLeg));
         K::SystemOptions settle = FrameSystem(std::string(SettleRoundsSystem::kName), update, N::OnServer());

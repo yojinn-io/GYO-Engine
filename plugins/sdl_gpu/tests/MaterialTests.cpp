@@ -244,6 +244,25 @@ TEST_CASE("sdl_gpu material: a game material that reads two of the view's textur
     CHECK_MESSAGE(p.Near(0, 0, 8, 8, kWhite), "[gm-view-fallbacks] no shadow, no occlusion: its texture times its colour");
 }
 
+TEST_CASE("sdl_gpu material: a material that reads the instance's colour and not the uv draws (Direct3D 12 links its stages)") {
+    MaterialCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D pass = Scene();
+    // Its shader reads one varying, the colour, and not the uv before it (shaders/test_reads_colour.hlsl): on Direct3D 12
+    // its pipeline is made only if the inputs DXC dropped are put back (v8-arch-gyo2-d3d12-pipeline).
+    R::ExtractedMaterial colour;
+    R::SetShader(colour, kEncoded, TestShader("test_reads_colour"));
+    colour.fromContent = true;
+    colour.textures = {R::TextureId{}};
+    pass.materials = {colour};
+    Quad(pass, 0, 0, 8, 8, 0, R::Color8{0, 255, 0, 255});
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[gm-reads-colour-drawn] " << p.tally.lastRefusal);
+    CHECK_MESSAGE(p.Near(0, 0, 8, 8, R::Color8{0, 255, 0, 255}), "[gm-reads-colour] its texture times the instance's colour");
+}
+
 TEST_CASE("sdl_gpu material: materials of other parameters draw their own pixels; one material's instances keep their colours") {
     MaterialCase c;
     R::RenderCommands commands;

@@ -1,6 +1,6 @@
 """Asset processing: turning a catalog entry's source into what is deployed.
 
-The build layer writes a processor table (version 1) for each product from the
+The build layer writes a processor table (version 2) for each product from the
 processors its units registered (build/cmake/GyoContent.cmake). Assembly runs
 the processor of an entry's (type, format) over its source through the command
 line contract below, keeps the result in a cache, and deploys the result in
@@ -9,11 +9,15 @@ module only runs them.
 
     <command...> --input <source> --settings <json file> --output <file>
                  --output-settings <json file> --dependencies <json file>
+                 --keep <file>
 
-Exit 0 means --output was written; --output-settings (a JSON object, the
-deployed entry's settings) and --dependencies ({"version": 1, "files":
-[absolute paths]}, the files read besides the source) may be written. Any
-other exit is a failure whose output is reported as it was.
+(version 2.) Exit 0 means exactly one of: --output was written, and
+--output-settings (a JSON object, the deployed entry's settings) may be; or
+--keep was created, and the source is deployed as it is, its entry's format and
+settings unchanged (Godot's importer "keep", Bevy's AssetAction::Load), so
+--output-settings is not written. Either way --dependencies ({"version": 1,
+"files": [absolute paths]}, the files read besides the source) may be written.
+Any other exit is a failure whose output is reported as it was.
 
 A cache directory belongs to one product's assembly and has one writer at a
 time: the build layer gives each product its own and orders the assemblies
@@ -32,11 +36,11 @@ import uuid
 
 from content_contract import FORMAT, decode_json
 
-PROCESSOR_TABLE_VERSION = 1
+PROCESSOR_TABLE_VERSION = 2
 DEPENDENCIES_VERSION = 1
 RECORD_VERSION = 1
 _NAME = re.compile(r"[a-z][a-z0-9_.]*")
-_RECORD, _OUTPUT = "record.json", "output"
+_RECORD, _OUTPUT, _KEEP = "record.json", "output", "keep"
 
 
 @dataclass(frozen=True)
@@ -69,11 +73,14 @@ class Job:
 
 @dataclass(frozen=True)
 class Processed:
-    output: Path
+    # What is deployed; None when the processor kept the source.
+    output: Path | None
     # The deployed entry's settings; None when the processor wrote none.
     settings: dict | None
     # What the processor printed, kept for the caller to show.
     log: str
+    # The processor answered --keep: the source is deployed as it is, its entry unchanged.
+    kept: bool = False
 
 
 class ProcessingError(ValueError):
@@ -116,7 +123,7 @@ def _processor(row, where):
 
 
 def load_processor_table(document):
-    """Validate a processor table (version 1) and index it by (type, from)."""
+    """Validate a processor table (version 2) and index it by (type, from)."""
     if not isinstance(document, dict) or type(document.get("version")) is not int \
             or document["version"] != PROCESSOR_TABLE_VERSION:
         raise ValueError(f"processor table: version is not {PROCESSOR_TABLE_VERSION}")
@@ -189,7 +196,10 @@ def _cached(directory, expected, digests):
     except (OSError, ValueError):
         return None
     if not isinstance(record, dict) or record.get("version") != RECORD_VERSION \
-            or record.get("fingerprint") != expected or not (directory / _OUTPUT).is_file():
+            or record.get("fingerprint") != expected:
+        return None
+    kept = record.get("kept", False)
+    if not isinstance(kept, bool) or (not kept and not (directory / _OUTPUT).is_file()):
         return None
     settings, dependencies = record.get("settings"), record.get("dependencies")
     if not (settings is None or isinstance(settings, dict)) or not isinstance(dependencies, list):
@@ -200,7 +210,7 @@ def _cached(directory, expected, digests):
         path = Path(item["path"])
         if not path.is_file() or digests.of(path) != item.get("sha256"):
             return None
-    return Processed(directory / _OUTPUT, settings, "")
+    return Processed(None if kept else directory / _OUTPUT, settings, "", kept)
 
 
 def _read_dependencies(path, job, digests):
@@ -242,24 +252,31 @@ def process(job, cache, digests):
         result = work / "result"
         result.mkdir()
         output, output_settings, dependencies = result / _OUTPUT, work / "output-settings.json", work / "dependencies.json"
+        keep = work / _KEEP
         command = [*job.processor.command, "--input", str(job.source), "--settings", str(work / "settings.json"),
                    "--output", str(output), "--output-settings", str(output_settings),
-                   "--dependencies", str(dependencies)]
+                   "--dependencies", str(dependencies), "--keep", str(keep)]
         # One stream, so the processor's lines keep their order.
         done = subprocess.run(command, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = done.stdout.decode("utf-8", errors="replace")
         if done.returncode != 0:
             raise ProcessingError(job, f"failed with exit status {done.returncode}", log)
-        if not output.is_file():
-            raise ProcessingError(job, "exited 0 without writing --output", log)
-        record = {"version": RECORD_VERSION, "fingerprint": expected,
-                  "settings": _read_output_settings(output_settings, job),
+        wrote, kept = output.is_file(), keep.exists()
+        if wrote and kept:
+            raise ProcessingError(job, "exited 0 both writing --output and creating --keep", log)
+        if not wrote and not kept:
+            raise ProcessingError(job, "exited 0 without writing --output or creating --keep", log)
+        if kept and output_settings.exists():
+            raise ProcessingError(job, "created --keep and wrote --output-settings (a kept entry keeps its settings)",
+                                  log)
+        record = {"version": RECORD_VERSION, "fingerprint": expected, "kept": kept,
+                  "settings": None if kept else _read_output_settings(output_settings, job),
                   "dependencies": _read_dependencies(dependencies, job, digests)}
         # The record is written last: a result without one is never a hit.
         (result / _RECORD).write_text(canonical(record), encoding="utf-8")
         if directory.exists():
             os.replace(directory, work / "previous")
         os.replace(result, directory)
-        return Processed(directory / _OUTPUT, record["settings"], log)
+        return Processed(None if kept else directory / _OUTPUT, record["settings"], log, kept)
     finally:
         shutil.rmtree(work, ignore_errors=True)
