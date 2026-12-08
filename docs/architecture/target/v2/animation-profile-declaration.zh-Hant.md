@@ -421,7 +421,7 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 
 | 批 | 代號 | 範圍 | 完成條件 |
 |---|---|---|---|
-| M0 | `anim-baseline` | 把現在 `ComposeBody`／`PoseBody` 的結果存成基準。情境矩陣：站、走、跑、走跑之間、蹲、蹲走、跳三相位、死亡、俯仰上中下與中間值、垂手 0／0.5／1、開槍（兩種拳）、換彈、受擊、爆頭、收拔槍中開槍 ×（角色組、射釘槍、AK、拳頭）× 每情境 3～4 個時刻。每筆存：用到的片段（片段庫 id＋名字）與時刻、權重；所有節點的 model space 位置與旋轉；Match 的七個命中形狀的端點。檔案 `tests/object_fps_pvp/data/animation_baseline.json`，產生它的測試只在環境變數 `GYO_WRITE_ANIMATION_BASELINE` 有設時寫檔 | 現行程式對基準的比較測試在本機與 L1 三平台通過：片段與時刻完全相同、位置與旋轉在平台容許誤差內（第 8 節）；檔案 ≤ 1 MB（超過就減時刻數，不減情境） |
+| M0 | `anim-baseline` | 把現在 `ComposeBody`／`PoseBody` 的結果存成基準。情境矩陣：站、走、跑、走跑之間、蹲、蹲走、跳三相位、死亡、俯仰上中下與中間值、垂手 0／0.5／1、開槍（兩種拳）、換彈、受擊、爆頭、收拔槍中開槍 ×（角色組、射釘槍、AK、拳頭）× 每情境 1～2 個時刻（實作時為守 1 MB 減到這個數，M0 dev_log）。每筆存：用到的片段（名字；角色表不保留片段庫 id）、部位、時刻、wrap、權重、是否 additive（M0 審查後的中立形狀，§6.1 附註）；所有節點的 model space 位置與旋轉；Match 的七個命中形狀的端點。檔案 `tests/object_fps_pvp/data/animation_baseline.json`，產生它的測試只在環境變數 `GYO_WRITE_ANIMATION_BASELINE` 有設時寫檔 | 現行程式對基準的比較測試在本機與 L1 三平台通過：片段與時刻完全相同、位置與旋轉在平台容許誤差內（第 8 節）；檔案 ≤ 1 MB（超過就減時刻數，不減情境）；時刻與權重在 1e-5 內算相同（float 存 16 s 附近的時刻差到 1e-6；M0 審查第 5 點） |
 | M1 | `model-mask-additive` | `model`：逐骨權重的 `ApplyAdditive`、`MaskSpec`＋`BuildMask`；`model.zh-Hant.md` 補一節 | 測試：權重 0／1 各等於 base／單一權重版；混合權重逐節點；遮罩的子樹、排除、軟邊、根、未知節點、壞權重；突變照 D184 |
 | M2a | `animation-resolver` | 新 Module `animation`：兩份文件的讀檔與載入器、`Compile`（全部錯誤碼）、`Resolve`、`LayerFades`、`PlaybackPlan`、`CanonicalBytes`；`modules.csv` 登記；新文件 `docs/architecture/target/v2/animation.zh-Hant.md`（兩個 Module 合一份） | 測試只看 Plan，不需要骨架：第 9 節場景 3、4、6、7、8 的選擇端；每個錯誤碼一條；`Resolve` 不配置（以配置計數的測試確認，做不到就寫明改用什麼確認） |
 | M2b | `animation-model` | 新 Module `animation_model`：遮罩檔的讀檔與載入器、`Bind`、`Evaluate`、`CheckCoverage`；文件同上 | 自造骨架（8 個節點：root、pelvis、兩腿、spine、頭、兩手）與自造片段：第 9 節場景 1、2、3、4、5、7 的姿勢端；淡入淡出時新舊規則的遮罩**部分重疊**與**不重疊**兩種情形，逐骨頭驗第 2.6 節的四種 W；只動旋轉的片段不改位移（逐屬性）；量一次「每個姿勢的取樣數與時間」寫進 dev_log（研究 R3） |
@@ -529,7 +529,9 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | `upperMask`＝`upper_body_root` 以下（`:318-323`） | 遮罩檔 `UpperBody: {include: ["spine_01"]}` |
 | 武器的組只換手的 role，缺的退回角色組（`RoleClip`，`:368-374`） | M3：轉換出的片段規則帶 `weapon: <id>`，比角色的規則具體；M4：改成 `equipment` 的規則＋可省的片段 |
 
-- **結構相同的前提**：現行在「換彈＋開槍同時、組沒有換彈片段」時播 idle 的增量；Profile 會改播開槍。出貨資料裡有開槍片段的組都有換彈片段，或不會換彈（拳頭），所以基準不會出現這種情形。M3 若在基準裡看到它就是第 6.4 節第 3 條。
+- **結構相同的前提**：現行在「換彈＋開槍同時、組沒有換彈片段」時播 idle 的增量；Profile 會改播開槍。出貨資料裡有開槍片段的組都有換彈片段，或不會換彈（拳頭）。M0 第一版的矩陣其實收了「拳頭×換彈」（`reload_over_shot/fists` 兩筆就是這種情形，M0 審查第 2 點）；拳頭沒有彈匣、不會換彈（`PvpWorld.cpp` `UseWeapons`），換武器會停掉被收起那把的換彈（`Wielding.hpp` `BeginChange`／`StopReload`），比賽裡到不了，所以矩陣改成只收到得了的組合（拳頭不配含換彈的 4 個情境，164 筆）。M3 若在基準裡看到它就是第 6.4 節第 3 條。
+- **角色組在開槍、換彈時播 idle 的增量**（角色組沒有這兩個 role）：Profile 的開槍、換彈規則只寫在有片段的組（M3 是轉換出的 `weapon: <id>` 規則），角色組沒有規則命中，落到 `action` 層的預設 `idle`，和現行相同。M4 若把「手上沒有物品」和拳頭都歸成同一個 `equipment` 值，要另外確認這 8 筆（M0 審查第 2 點）。
+- **武器組的 idle 同時是下半身的 idle**（`CharacterRig.cpp:407`：`clipFor(Clip::Idle)` 取的是手上那一組的）：`base` 層的 idle 規則也要帶 `weapon: <id>`，不只 `action` 層（M0 審查）。
 - 權重 0 的層跳過、權重 1 且遮罩 1 的 override 直接複製：讓結構相同時姿勢盡量逐位元接近，Q5 的差才量得乾淨。
 
 ## 8. 改判定的檢證（AGENTS §2.5）
@@ -545,7 +547,8 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | `InventoryRulesTests.cpp:87-246`、`:540`（`third_person` 的讀檔） | M4 | 改成 `hold`、`rules`、`shot_seconds` 的讀檔與拒絕 | 「武器檔壞了讀不起來」照守；「拳頭有兩種拳」改由 Profile 的 `unarmed` 開槍規則與基準守 |
 
 - 每項的守的性質、緩的面、緊的面、其他判定是否繼續守、證據位置，寫進該批的 dev_log；檢證者 Opus／high 照實際資料確認。
-- P1 選 A 時（第 10 節），開淡入是**有意的行為改變**：基準照本節重產，命中形狀只在過渡的時間窗內改變，A/B 量出來寫進 dev_log。
+- P1 選 A 時（第 10 節），開淡入是**有意的行為改變**。基準每筆是單一時刻、沒有前一刻的淡出狀態，開淡入**不改基準**（M0 審查第 1 點附帶）；過渡的行為由第 9 節的測試守，命中形狀只在過渡的時間窗內改變，A/B 量出來寫進 dev_log。
+- **M3 的基準比較**：基準的選擇那一半由 `TodaySamples`（測試裡、照 `ComposeBody` 寫的生產端）產生；M3 加一個由 Plan 產生同形樣本的生產端，M3 期間兩個都對同一個檔比，M5 刪掉 `TodaySamples`。縮放沒有存進檔案（1 MB 上限）；Q5 緩的那一面（additive 加上縮放的差）在 M3 期間新舊兩條路都在時，於記憶體裡直接比（M0 審查第 7 點）。
 
 ## 9. 驗收：需求第 8 節的 9 個場景
 

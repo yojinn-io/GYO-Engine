@@ -1,8 +1,9 @@
 // The third person's poses as they are before the animation profile line (animation-profile declaration, batch M0
 // anim-baseline): a matrix of situations x clip sets x moments, each posed by PoseBody, against the recorded file
-// data/animation_baseline.json. Each case keeps what was picked (the actions, the clips by role, their times), every
-// node's model-space position and rotation, and the seven hit shapes in the world. The picks must match exactly; the
-// poses within kPositionTolerance and kAngleTolerance (the float differences between platforms).
+// data/animation_baseline.json. Each case keeps the clips it samples (TodaySamples: part, clip, time, wrap, weight,
+// added or mixed), every node's model-space position and rotation, and the seven hit shapes in the world. The samples
+// must match one for one (clip names exactly, times and weights within kSampleTolerance); the poses within
+// kPositionTolerance and kAngleTolerance (the float differences between platforms).
 //
 // The file is written, not compared, when GYO_WRITE_ANIMATION_BASELINE is set (to anything): a deliberate change of
 // the poses rewrites it, under the declaration's checks of a changed judgement.
@@ -33,11 +34,15 @@ using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 namespace C = object_fps_pvp::character;
 namespace J = GYO::Engine::Json;
+namespace Model = GYO::Engine::Model;
 
 namespace {
 
 constexpr const char* kBaselinePath = PVP_TEST_DATA_DIR "/animation_baseline.json";
-constexpr int kBaselineVersion = 1;
+constexpr int kBaselineVersion = 2;
+// The samples' seconds and weights: written to 6 decimals, compared to within 1e-5 (a time near 16 s held in a float
+// is off by up to 1e-6; the same clips at the same moments, not another moment).
+constexpr double kSampleTolerance = 1e-5;
 // In world units (metres) and radians.
 constexpr double kPositionTolerance = 0.05e-3;
 constexpr double kAngleTolerance = 0.01 * 3.14159265358979323846 / 180.0;
@@ -163,6 +168,10 @@ std::vector<Case> Cases() {
     std::vector<Case> cases;
     for (const char* situation : situations) {
         for (std::uint32_t set = 0; set < std::size(kSetNames); ++set) {
+            // Only what a match can reach: the fists have no magazine and never reload (PvpWorld.cpp UseWeapons: "a
+            // weapon without a magazine fires on its cooldown alone and does not reload"), and a change of weapons
+            // stops the reload of the one put away (Wielding.hpp BeginChange, StopReload), so no reload carries over.
+            if (std::string_view(kSetNames[set]) == "fists" && std::string_view(situation).find("reload") != std::string_view::npos) continue;
             // A second moment where it moves more than the clocks (the file stays under 1 MB: declaration M0).
             const std::string_view name = situation;
             const bool clocksOnly = name == "crouch_idle" || name == "jump_land" || name == "death" || name == "hide" || name == "draw";
@@ -172,43 +181,23 @@ std::vector<Case> Cases() {
     return cases;
 }
 
-const char* LowerName(const sim::LowerClip clip) {
-    switch (clip) {
-    case sim::LowerClip::Locomotion: return "locomotion";
-    case sim::LowerClip::JumpStart: return "jump_start";
-    case sim::LowerClip::JumpLoop: return "jump_loop";
-    case sim::LowerClip::JumpLand: return "jump_land";
-    case sim::LowerClip::Death: return "death";
-    }
-    return "?";
-}
-const char* UpperName(const sim::UpperClip clip) {
-    switch (clip) {
-    case sim::UpperClip::Aim: return "aim";
-    case sim::UpperClip::Shoot: return "shoot";
-    case sim::UpperClip::Reload: return "reload";
-    case sim::UpperClip::Hit: return "hit";
-    case sim::UpperClip::HitHead: return "hit_head";
-    }
-    return "?";
-}
-
-// What a case gives today: the picks, every node's model-space position and rotation, the hit shapes.
-struct Picked {
-    std::string role;
-    std::string clip;  // the clip's name, or "" when the set has none for the role (shoot or reload: the idle's motion)
+// One clip a case samples, in a shape a playback plan can be checked against (declaration section 6.1): which part of
+// the body it poses, the clip, the time it is sampled at, how the time wraps, its weight in the mix (what it
+// contributes, after the blends it is nested in), and whether it is added as motion (relative to the same clip at
+// reference_seconds) instead of mixed. Only samples with a weight above 0 are kept: a sample of weight 0 does not move
+// the pose.
+struct Sample {
+    std::string part;  // "body", "lower" or "upper"
+    std::string clip;
+    double seconds = 0;
+    std::string wrap;  // "loop" or "clamp"
+    double weight = 0;
+    bool additive = false;
+    double referenceSeconds = 0;
 };
+// What a case gives today: the samples, every node's model-space position and rotation, the hit shapes.
 struct Record {
-    std::string lower;
-    double lowerSeconds = 0;
-    std::string upper;
-    double upperProgress = 0;
-    double aim = 0;
-    double lowered = 0;
-    std::uint32_t shotClip = 0;
-    double idleSeconds = 0;
-    double phase = 0;
-    std::vector<Picked> clips;
+    std::vector<Sample> samples;
     std::vector<double> positions;  // x, y, z per node (model space)
     std::vector<double> rotations;  // x, y, z, w per node (model space, w >= 0)
     std::vector<double> shapes;     // a.xyz, b.xyz per shape (world, the body at the origin facing yaw 0)
@@ -264,57 +253,68 @@ Math::Quaternion RotationOf(const Math::Matrix4& matrix) {
     return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), static_cast<float>(w)};
 }
 
-std::string ClipName(const C::CharacterRig& rig, const std::uint32_t set, const C::Clip role, const std::uint32_t pick = 0) {
-    const auto* clip = C::RoleClip(rig, set, role, pick);
-    return clip != nullptr ? clip->name : std::string();
+// The samples ComposeBody (CharacterRig.cpp) mixes for a case today, in its order: the producer of the selection half
+// of the baseline. It restates ComposeBody's choices (the pose half is observed, from PoseBody); a later producer from
+// the playback plan is compared against the same file. The weights are those of ComposeBody's nested blends (floats,
+// as it takes them): idle (1 - move), walk move (1 - jog), jog move jog; the aim's neutral (1 - |aim|) (1 - lowered),
+// up or down |aim| (1 - lowered), lowered lowered.
+std::vector<Sample> TodaySamples(const C::CharacterRig& rig, const Case& c) {
+    const sim::ActionPose actions = sim::ResolveActions(c.locomotion, c.input, rig.rules);
+    const double idleSeconds = c.input.seconds - c.input.lifeSeconds;
+    const double phase = c.locomotion.cycles - std::floor(c.locomotion.cycles);
+    const auto clip = [&](const C::Clip role, const std::uint32_t pick = 0) { return C::RoleClip(rig, actions.holding, role, pick); };
+    const auto progress = [](const Model::AnimationClip& played, const double p) { return std::clamp(p, 0.0, 1.0) * played.duration; };
+    std::vector<Sample> samples;
+    const auto add = [&](const char* part, const Model::AnimationClip& played, const double seconds, const bool loop, const double weight) {
+        if (weight > 0.0) samples.push_back({part, played.name, seconds, loop ? "loop" : "clamp", weight, false, 0.0});
+    };
+    if (actions.lower == sim::LowerClip::Death) {
+        add("body", *clip(C::Clip::Death), actions.lowerSeconds, false, 1.0);
+        return samples;
+    }
+    switch (actions.lower) {
+    case sim::LowerClip::JumpStart: add("lower", *clip(C::Clip::JumpStart), progress(*clip(C::Clip::JumpStart), actions.lowerSeconds), false, 1.0); break;
+    case sim::LowerClip::JumpLoop: add("lower", *clip(C::Clip::JumpLoop), actions.lowerSeconds, true, 1.0); break;
+    case sim::LowerClip::JumpLand: add("lower", *clip(C::Clip::JumpLand), progress(*clip(C::Clip::JumpLand), actions.lowerSeconds), false, 1.0); break;
+    default: {
+        const double move = static_cast<float>(c.locomotion.moveWeight);
+        const double jog = static_cast<float>(c.locomotion.jogWeight);
+        if (c.input.crouched) {
+            add("lower", *clip(C::Clip::CrouchIdle), idleSeconds, true, 1.0 - move);
+            add("lower", *clip(C::Clip::CrouchMove), phase * clip(C::Clip::CrouchMove)->duration, true, move);
+        } else {
+            add("lower", *clip(C::Clip::Idle), idleSeconds, true, 1.0 - move);
+            add("lower", *clip(C::Clip::Walk), phase * clip(C::Clip::Walk)->duration, true, move * (1.0 - jog));
+            add("lower", *clip(C::Clip::Jog), phase * clip(C::Clip::Jog)->duration, true, move * jog);
+        }
+        break;
+    }
+    }
+    const double aim = std::abs(static_cast<double>(actions.aim));
+    const double lowered = actions.lowered;
+    add("upper", *clip(C::Clip::AimNeutral), 0.0, false, (1.0 - aim) * (1.0 - lowered));
+    if (actions.aim != 0.0F) add("upper", *clip(actions.aim < 0 ? C::Clip::AimUp : C::Clip::AimDown), 0.0, false, aim * (1.0 - lowered));
+    add("upper", *clip(C::Clip::Lowered), 0.0, false, lowered);
+    // The action's motion since its first frame (a shot or a reload the set has no clip for: the idle's).
+    const Model::AnimationClip* motion = nullptr;
+    switch (actions.upper) {
+    case sim::UpperClip::Shoot: motion = clip(C::Clip::Shoot, actions.shotClip); break;
+    case sim::UpperClip::Reload: motion = clip(C::Clip::Reload); break;
+    case sim::UpperClip::Hit: motion = clip(C::Clip::Hit); break;
+    case sim::UpperClip::HitHead: motion = clip(C::Clip::HitHead); break;
+    case sim::UpperClip::Aim: break;
+    }
+    if (motion != nullptr) {
+        samples.push_back({"upper", motion->name, progress(*motion, actions.upperProgress), "clamp", 1.0, true, 0.0});
+    } else {
+        samples.push_back({"upper", clip(C::Clip::Idle)->name, idleSeconds, "loop", 1.0, true, 0.0});
+    }
+    return samples;
 }
 
 Record Pose(const C::CharacterRig& rig, const Case& c) {
     Record record;
-    const sim::ActionPose actions = sim::ResolveActions(c.locomotion, c.input, rig.rules);
-    record.lower = LowerName(actions.lower);
-    record.lowerSeconds = actions.lowerSeconds;
-    record.upper = UpperName(actions.upper);
-    record.upperProgress = actions.upperProgress;
-    record.aim = actions.aim;
-    record.lowered = actions.lowered;
-    record.shotClip = actions.shotClip;
-    record.idleSeconds = c.input.seconds - c.input.lifeSeconds;
-    record.phase = c.locomotion.cycles - std::floor(c.locomotion.cycles);
-    // The clips by role that ComposeBody samples for these actions.
-    const auto pick = [&](const char* role, const C::Clip clip, const std::uint32_t which = 0) {
-        record.clips.push_back({role, ClipName(rig, c.set, clip, which)});
-    };
-    switch (actions.lower) {
-    case sim::LowerClip::Death: pick("death", C::Clip::Death); break;
-    case sim::LowerClip::JumpStart: pick("jump_start", C::Clip::JumpStart); break;
-    case sim::LowerClip::JumpLoop: pick("jump_loop", C::Clip::JumpLoop); break;
-    case sim::LowerClip::JumpLand: pick("jump_land", C::Clip::JumpLand); break;
-    case sim::LowerClip::Locomotion:
-        if (c.input.crouched) {
-            pick("crouch_idle", C::Clip::CrouchIdle);
-            pick("crouch_move", C::Clip::CrouchMove);
-        } else {
-            pick("idle", C::Clip::Idle);
-            pick("walk", C::Clip::Walk);
-            pick("jog", C::Clip::Jog);
-        }
-        break;
-    }
-    if (actions.lower != sim::LowerClip::Death) {
-        pick("aim_neutral", C::Clip::AimNeutral);
-        if (actions.aim != 0.0F) pick(actions.aim < 0 ? "aim_up" : "aim_down", actions.aim < 0 ? C::Clip::AimUp : C::Clip::AimDown);
-        if (actions.lowered > 0.0F) pick("lowered", C::Clip::Lowered);
-        switch (actions.upper) {
-        case sim::UpperClip::Shoot: pick("shoot", C::Clip::Shoot, actions.shotClip); break;
-        case sim::UpperClip::Reload: pick("reload", C::Clip::Reload); break;
-        case sim::UpperClip::Hit: pick("hit", C::Clip::Hit); break;
-        case sim::UpperClip::HitHead: pick("hit_head", C::Clip::HitHead); break;
-        case sim::UpperClip::Aim: break;
-        }
-        pick("motion_idle", C::Clip::Idle);
-    }
-
+    record.samples = TodaySamples(rig, c);
     std::vector<Math::Matrix4> modelSpace;
     C::PoseBody(rig, c.locomotion, c.input, modelSpace);
     for (const Math::Matrix4& m : modelSpace) {
@@ -330,11 +330,6 @@ Record Pose(const C::CharacterRig& rig, const Case& c) {
 
 // --- The file -------------------------------------------------------------------------------------------------------
 
-std::string Number(const double value, const int digits) {
-    char text[40];
-    std::snprintf(text, sizeof text, "%.*g", digits, value);
-    return text;
-}
 std::string Quoted(const std::string& text) { return "\"" + text + "\""; }
 // Fixed decimals without the trailing zeros: every value to the same absolute precision, and a short file.
 std::string Fixed(const double value, const int decimals) {
@@ -357,11 +352,14 @@ std::string Write(const C::CharacterRig& rig, const std::vector<Case>& cases) {
     out << "{\n  \"version\": " << kBaselineVersion << ",\n  \"nodes\": " << rig.body->nodes.size() << ",\n  \"cases\": [\n";
     for (std::size_t i = 0; i < cases.size(); ++i) {
         const Record r = Pose(rig, cases[i]);
-        out << "    {\"name\": " << Quoted(cases[i].name) << ", \"lower\": " << Quoted(r.lower) << ", \"lower_seconds\": " << Number(r.lowerSeconds, 17)
-            << ", \"upper\": " << Quoted(r.upper) << ", \"upper_progress\": " << Number(r.upperProgress, 17) << ", \"aim\": " << Number(r.aim, 9)
-            << ", \"lowered\": " << Number(r.lowered, 9) << ", \"shot_clip\": " << r.shotClip << ", \"idle_seconds\": " << Number(r.idleSeconds, 17)
-            << ", \"phase\": " << Number(r.phase, 17) << ",\n     \"clips\": [";
-        for (std::size_t k = 0; k < r.clips.size(); ++k) out << (k ? ", " : "") << "[" << Quoted(r.clips[k].role) << ", " << Quoted(r.clips[k].clip) << "]";
+        out << "    {\"name\": " << Quoted(cases[i].name) << ",\n     \"samples\": [";
+        for (std::size_t k = 0; k < r.samples.size(); ++k) {
+            const Sample& m = r.samples[k];
+            out << (k ? ",\n       " : "") << "{\"part\": " << Quoted(m.part) << ", \"clip\": " << Quoted(m.clip) << ", \"seconds\": " << Fixed(m.seconds, 6)
+                << ", \"wrap\": " << Quoted(m.wrap) << ", \"weight\": " << Fixed(m.weight, 6);
+            if (m.additive) out << ", \"reference_seconds\": " << Fixed(m.referenceSeconds, 6);
+            out << "}";
+        }
         out << "],\n     \"positions\": " << Numbers(r.positions, 6) << ",\n     \"rotations\": " << Numbers(r.rotations, 6)
             << ",\n     \"shapes\": " << Numbers(r.shapes, 7) << "}" << (i + 1 < cases.size() ? "," : "") << "\n";
     }
@@ -452,31 +450,24 @@ TEST_CASE("world: the third person's poses match the baseline recorded before th
         REQUIRE(AsText(Field(*object, "name")) == c.name);
         const Record now = Pose(rig, c);
 
-        // The picks: exact.
-        CHECK(AsText(Field(*object, "lower")) == now.lower);
-        CHECK(AsNumber(Field(*object, "lower_seconds")) == now.lowerSeconds);
-        CHECK(AsText(Field(*object, "upper")) == now.upper);
-        CHECK(AsNumber(Field(*object, "upper_progress")) == now.upperProgress);
-        CHECK(AsNumber(Field(*object, "aim")) == doctest::Approx(now.aim).epsilon(1e-7));
-        CHECK(AsNumber(Field(*object, "lowered")) == doctest::Approx(now.lowered).epsilon(1e-7));
-        CHECK(AsNumber(Field(*object, "shot_clip")) == now.shotClip);
-        CHECK(AsNumber(Field(*object, "idle_seconds")) == now.idleSeconds);
-        CHECK(AsNumber(Field(*object, "phase")) == now.phase);
-        const auto clips = Field(*object, "clips").AsArray();
-        REQUIRE(clips.has_value());
-        REQUIRE(clips->Size() == now.clips.size());
+        // The samples: one for one.
+        const auto samples = Field(*object, "samples").AsArray();
+        REQUIRE(samples.has_value());
+        REQUIRE(samples->Size() == now.samples.size());
         std::size_t k = 0;
-        for (const J::Value pair : *clips) {
-            const auto both = pair.AsArray();
-            REQUIRE(both.has_value());
-            REQUIRE(both->Size() == 2);
-            auto it = both->begin();
-            const std::string role = AsText(*it);
-            ++it;
-            const std::string clip = AsText(*it);
-            CHECK(role == now.clips[k].role);
-            CHECK(clip == now.clips[k].clip);
-            ++k;
+        for (const J::Value value : *samples) {
+            const auto sample = value.AsObject();
+            REQUIRE(sample.has_value());
+            const Sample& m = now.samples[k++];
+            INFO("sample " << k - 1 << " " << m.clip);
+            CHECK(AsText(Field(*sample, "part")) == m.part);
+            CHECK(AsText(Field(*sample, "clip")) == m.clip);
+            CHECK(std::abs(AsNumber(Field(*sample, "seconds")) - m.seconds) <= kSampleTolerance);
+            CHECK(AsText(Field(*sample, "wrap")) == m.wrap);
+            CHECK(std::abs(AsNumber(Field(*sample, "weight")) - m.weight) <= kSampleTolerance);
+            const auto reference = sample->Find("reference_seconds");
+            CHECK(reference.has_value() == m.additive);
+            if (reference && m.additive) CHECK(std::abs(AsNumber(*reference) - m.referenceSeconds) <= kSampleTolerance);
         }
 
         // The poses: within the tolerances, measured in the world (model space times the character's scale).
@@ -507,24 +498,28 @@ TEST_CASE("world: the third person's poses match the baseline recorded before th
 }
 
 TEST_CASE("world: the baseline's matrix holds every pick it means to (anim-baseline)") {
-    // The situations reach the picks they are named for, so the baseline covers each of today's branches.
+    // The situations reach the picks they are named for, so the baseline covers each of today's branches (asked of
+    // ResolveActions, today's chooser: the playback plan's rule ids take this over when it goes, declaration section 8).
     const C::CharacterRig& rig = *ShippedContent()->character;
-    std::vector<std::string> lowers, uppers;
+    std::vector<sim::LowerClip> lowers;
+    std::vector<sim::UpperClip> uppers;
     bool lowered = false, aimUp = false, aimDown = false, secondPunch = false;
     for (const Case& c : Cases()) {
-        const Record r = Pose(rig, c);
-        lowers.push_back(r.lower);
-        uppers.push_back(r.upper);
-        lowered = lowered || r.lowered > 0;
-        aimUp = aimUp || r.aim < 0;
-        aimDown = aimDown || r.aim > 0;
-        for (const Picked& p : r.clips) secondPunch = secondPunch || p.clip == "Armature|Punch_Cross";
+        const sim::ActionPose actions = sim::ResolveActions(c.locomotion, c.input, rig.rules);
+        lowers.push_back(actions.lower);
+        uppers.push_back(actions.upper);
+        lowered = lowered || actions.lowered > 0;
+        aimUp = aimUp || actions.aim < 0;
+        aimDown = aimDown || actions.aim > 0;
+        for (const Sample& m : TodaySamples(rig, c)) secondPunch = secondPunch || m.clip == "Armature|Punch_Cross";
     }
-    for (const char* lower : {"locomotion", "jump_start", "jump_loop", "jump_land", "death"}) {
-        CHECK_MESSAGE(std::find(lowers.begin(), lowers.end(), lower) != lowers.end(), lower);
+    for (const sim::LowerClip lower : {sim::LowerClip::Locomotion, sim::LowerClip::JumpStart, sim::LowerClip::JumpLoop,
+                                       sim::LowerClip::JumpLand, sim::LowerClip::Death}) {
+        CHECK_MESSAGE(std::find(lowers.begin(), lowers.end(), lower) != lowers.end(), static_cast<int>(lower));
     }
-    for (const char* upper : {"aim", "shoot", "reload", "hit", "hit_head"}) {
-        CHECK_MESSAGE(std::find(uppers.begin(), uppers.end(), upper) != uppers.end(), upper);
+    for (const sim::UpperClip upper : {sim::UpperClip::Aim, sim::UpperClip::Shoot, sim::UpperClip::Reload, sim::UpperClip::Hit,
+                                       sim::UpperClip::HitHead}) {
+        CHECK_MESSAGE(std::find(uppers.begin(), uppers.end(), upper) != uppers.end(), static_cast<int>(upper));
     }
     CHECK(lowered);
     CHECK(aimUp);

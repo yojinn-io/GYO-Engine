@@ -114,7 +114,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 ### 4.2 混合：`Blend`、`ApplyAdditive`
 
 - `Blend(a, b, weight, out)`：逐節點 translation、scale 線性，rotation 最短路徑 slerp；weight 0 是 a、1 是 b，不夾住；`out` 可以就是 `a` 或 `b`。照 Bevy 的 `Transform` 插值（`blendable.rs:133-139`）。
-- `Blend(a, b, weights, out)`：同上，每個節點用自己的 `weights[i]`。遮罩就是 0／1 的權重；Unreal Blend Depth 那種漸變也能表達。每個節點同一個權重時和上一個逐位元相同。**偏離 Bevy**：Bevy 用 u64 的 mask group（`graph.rs:486-489`，最多 64 組）；這裡沒有圖可以掛 mask，呼叫者從自己的分組算出權重（一個迴圈）。
+- `Blend(a, b, weights, out)`：同上，每個節點用自己的 `weights[i]`。遮罩就是 0／1 的權重；Unreal Blend Depth 那種漸變也能表達。每個節點同一個權重時和上一個逐位元相同。**偏離 Bevy**：Bevy 用 u64 的 mask group（`graph.rs:486-489`，最多 64 組）；這裡沒有圖可以掛 mask，權重由呼叫者給；從節點名寫的遮罩算權重用 4.8 節的 `BuildMask`。
 - `ApplyAdditive(base, motion, reference, weight, out)`：把 `motion` 相對 `reference` 的動作量乘上 weight 加到 `base` 上：
 
   ```text
@@ -199,7 +199,7 @@ span 大小不合、chain 的索引超出或不是祖先關係、非有限的 ta
 
 子樹一趟走完：父在子之前（`Validate`），節點在子樹裡＝它是根、或它的父在子樹裡。
 
-- **偏離 Bevy**：Bevy 的遮罩是 u64 的 mask group，target 用 `add_target_to_mask_group` 一個一個登記（`bevy_animation/src/graph.rs:489,731`），只有 0／1，沒有子樹。這裡用子樹＋排除＋單點權重寫，因為作者手寫的遮罩檔（`gyo.bone_masks`）以「上半身＝spine 以下、排除腿」這種說法最短；結果仍是 4.2 節的逐節點權重，Bevy 的 0／1 是它的特例。膠水：一個函式（約 60 行），不加圖或元件。
+- **偏離 Bevy**：Bevy 的遮罩是 u64 的 mask group，target 用 `add_target_to_mask_group` 一個一個登記（`bevy_animation/src/graph.rs:489,731`；子樹由作者自己走骨鏈登記，`examples/animation/animation_masks.rs:261-276`），只有 0／1。衝突點：(1) 極性相反——Bevy 的位元 1 是停用、沒登記的 target 全動（`graph.rs:88-94,129-131`），這裡從 0 開始、include 才打開（和 Godot 的 filter 同極性，`scene/animation/animation_tree.cpp:186-193`）；「全身」由上層的「不寫遮罩＝全 1」表達，不由 `BuildMask`。(2) Bevy 一個 target 可屬多個群組、任一群組被遮就遮；這裡的具名遮罩彼此獨立，要那種效果時由規則換遮罩。這裡用子樹＋排除＋單點權重寫，因為作者手寫的遮罩檔（`gyo.bone_masks`）以「上半身＝`spine_01` 以下、排除頭」這種說法最短；結果仍是 4.2 節的逐節點權重，Bevy 的 0／1 是它的特例。膠水：一個函式（約 60 行），不加圖或元件。
 - 遮罩的檔案格式與名字 → 遮罩的表在 `animation_model`（宣告第 2.5 節），不在這裡。
 
 ## 5. 不在本 Module
@@ -235,7 +235,7 @@ span 大小不合、chain 的索引超出或不是祖先關係、非有限的 ta
 | M-15 | 材質的 FBX diffuse 值是空的時退回 PBR base color | ufbx 寫明自訂 shader 的 FBX 值可能是空的，PBR 對所有 shading model 都有定義（審查發現 5）；FBX 值有的時候照舊（PvP 的檔走這條） | 一律取 PBR（會改 PvP 檔的顏色，未驗證） |
 | M-16 | 貼圖預設宣告 reference，`textures: false` 關掉；模型依賴 image（只為型別） | 使用者決定 11；照 Bevy 的 `load_materials`；關掉的開關給轉過檔、要自己對的作者（§1-10）；主會話 2026-11-24 判 (a) | (b) 不宣告、登記成例外（推翻決定 11）；(c) 宣告、由轉檔工具連 FBX 一起改（工具線，今天沒有） |
 | M-17 | 4.2 節的逐節點 `Blend`、`ApplyAdditive`、4.6 節的 `CrossedEvents` 與 4.7 節的 `SolveTwoBoneIK` 的取捨（偏離 Bevy 的 u64 mask、差值的收法與乘的順序、未取餘的時間、duration 0、輸出寫進呼叫者的 span、IK 自己算祖先、骨長取目前的姿勢、pole 在直線上的退回等） | 寫在 [`model-pose-ik-declaration.zh-Hant.md`](model-pose-ik-declaration.zh-Hant.md) 第 4 節 K-1～K-16 | 同那一節的「比過的」 |
-| M-18 | `BuildMask` 的規則：從 0 開始、include → exclude → weights 的先後、weights 只設單一節點、重名回 `AmbiguousNode` | 宣告第 2.4 節定了 include、exclude、weights 三張表與 `UnknownNode`、`BadWeight`；`AmbiguousNode` 是卡片 M1 加的：重名時不知道指哪棵子樹，照 `BindByName` 拒收而不是取第一個（取第一個時換一個節點順序就換遮罩） | 空的 include 表示全部（方便但和「從 0 開始」矛盾，exclude 單用時才有意義）；重名取第一個；weights 套到子孫 |
+| M-18 | `BuildMask` 的規則：從 0 開始、include → exclude → weights 的先後、weights 只設單一節點、重名回 `AmbiguousNode` | 宣告第 2.4 節定了 include、exclude、weights 三張表與 `UnknownNode`、`BadWeight`；`AmbiguousNode` 是卡片 M1 加的：重名時不知道指哪棵子樹，照 `BindByName` 拒收而不是取第一個（取第一個時換一個節點順序就換遮罩；`FindNode` 取第一個是查詢的便利函式，綁定作者寫的名字時不用它）。限界：固定的先後寫不出「在排除的子樹裡再加回一棵子樹」；有順序的加減以後要時是放寬 | 空的 include 表示全部（方便但和「從 0 開始」矛盾，exclude 單用時才有意義）；重名取第一個；weights 套到子孫 |
 
 ## Design Invariants
 
