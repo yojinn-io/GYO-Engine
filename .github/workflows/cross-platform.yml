@@ -102,6 +102,27 @@ jobs:
           persist-credentials: false
           lfs: true
 
+      # Experiment (v8-arch-gyo2-windows-warp-ci): removed before review.
+      - name: Probe Direct3D 12 on the runner (experiment)
+        if: runner.os == 'Windows'
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Continue'
+          python build/ci/windows/d3d12_probe.py
+          Get-CimInstance Win32_VideoController | Format-List Name,PNPDeviceID,DriverVersion,Status
+          "d3d12SDKLayers.dll in System32: $(Test-Path C:\Windows\System32\d3d12SDKLayers.dll)"
+          Get-WindowsCapability -Online -Name 'Tools.Graphics.DirectX*' | Format-List Name,State
+          $watch = [System.Diagnostics.Stopwatch]::StartNew()
+          try { Add-WindowsCapability -Online -Name 'Tools.Graphics.DirectX~~~~0.0.1.0' | Format-List } catch { "Add-WindowsCapability failed: $_" }
+          "Add-WindowsCapability took $([int]$watch.Elapsed.TotalSeconds) s"
+          Get-WindowsCapability -Online -Name 'Tools.Graphics.DirectX*' | Format-List Name,State
+          "d3d12SDKLayers.dll in System32: $(Test-Path C:\Windows\System32\d3d12SDKLayers.dll)"
+          python build/ci/windows/d3d12_probe.py
+          exit 0
+
+      - name: Stop after the probe (experiment)
+        run: exit 1
+
       - name: Provision the pinned toolchain and compiler cache
         id: setup
         uses: ./.github/actions/native-setup
