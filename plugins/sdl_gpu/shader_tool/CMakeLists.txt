@@ -2,7 +2,8 @@
 # HLSL to the formats SDL_GPU takes (SPIR-V, DXIL, Metal libraries) and writes them into one C++ source that sdl_gpu
 # embeds. A separate HOST build, configured by plugins/sdl_gpu/CMakeLists.txt through ExternalProject: never part of
 # a cross-compiled target graph. Its one source is in sdl_gpu's src/adapters/sdl/ (Design Invariant SDL-1: it calls
-# SDL and SDL_shadercross); it is runtime code for the os guard (R1 to R4: file and process work through SDL).
+# SDL and SDL_shadercross); it is runtime code for the os guard (R1 to R4: file and process work through SDL). For
+# DXIL it puts back a fragment stage's inputs DXC dropped (Direct3D 12 links by register; v8-arch-gyo2-d3d12-pipeline).
 cmake_minimum_required(VERSION 3.30)
 project(GyoSDLGPUShaderTool LANGUAGES C CXX)
 

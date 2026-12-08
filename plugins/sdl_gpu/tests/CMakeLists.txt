@@ -22,7 +22,7 @@ set(gyo_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${gyo_test_shader_dir}")
 set(gyo_test_shader_files "")
 foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_material_vertex test_bad_abi test_layout
-             test_view_slot_0 test_view_slot_1 test_view_slot_2 test_view_slot_3 test_view_slot_4)
+             test_view_slot_0 test_view_slot_1 test_view_slot_2 test_view_slot_3 test_view_slot_4 test_reads_colour test_reads_position)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
     set(settings "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.settings.json")
     # The shaders that read one of the view's textures each share one settings file.
@@ -47,9 +47,16 @@ _gyo_content_processor_table(sdl_gpu_test "" gyo_shader_required_table gyo_shade
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json" CONTENT "${gyo_shader_content_table}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json" CONTENT "${gyo_shader_required_table}\n")
 add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
-               HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp ShaderDataTests.cpp AntiAliasTests.cpp PostProcessTests.cpp EffectsTests.cpp)
+               HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp ShaderDataTests.cpp AntiAliasTests.cpp PostProcessTests.cpp EffectsTests.cpp
+               LinkageTests.cpp)
 add_dependencies(gyo_sdl_gpu_tests gyo_sdl_gpu_test_shaders)
 target_compile_definitions(gyo_sdl_gpu_tests PRIVATE "GYO_SDL_GPU_TEST_SHADER_DIR=\"${gyo_test_shader_dir}\"")
+# Whether this build compiled DXIL, so sdl_gpu.linkage knows it has pairs to read (and skips none silently).
+if("dxil" IN_LIST gyo_shader_formats)
+    target_compile_definitions(gyo_sdl_gpu_tests PRIVATE GYO_SDL_GPU_TEST_DXIL=1)
+else()
+    target_compile_definitions(gyo_sdl_gpu_tests PRIVATE GYO_SDL_GPU_TEST_DXIL=0)
+endif()
 # The tests' CPU references of the tonemapping curves (sdl_gpu.hdr) and of the PBR lighting (sdl_gpu.lighting) are
 # render's tests' (tests/common/render).
 target_include_directories(gyo_sdl_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src "${GYO_REPOSITORY_ROOT}/tests/common/render")
@@ -67,7 +74,10 @@ endif()
 add_test(NAME sdl_gpu.startup COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu startup:*")
 add_test(NAME sdl_gpu.shaders COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu shaders:*")
 add_test(NAME sdl_gpu.present COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu present:*")
-set_tests_properties(sdl_gpu.startup sdl_gpu.shaders sdl_gpu.present PROPERTIES LABELS "cpu" TIMEOUT 60
+# Every vertex and pixel shader pair of render's ABI links on Direct3D 12, read from the DXIL (LinkageTests.cpp,
+# DxilLinkage.hpp; no GPU, label cpu; v8-arch-gyo2-d3d12-pipeline T1a).
+add_test(NAME sdl_gpu.linkage COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu linkage:*")
+set_tests_properties(sdl_gpu.startup sdl_gpu.shaders sdl_gpu.present sdl_gpu.linkage PROPERTIES LABELS "cpu" TIMEOUT 60
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 add_test(NAME sdl_gpu.pass2d COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pass2d:*")
 add_test(NAME sdl_gpu.pass3d COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pass3d:*")
@@ -127,6 +137,47 @@ add_test(NAME sdl_gpu.framesinflight COMMAND gyo_sdl_gpu_tests "--test-case=sdl_
 set_tests_properties(sdl_gpu.framesinflight PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 add_test(NAME sdl_gpu.timing COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu timing:*" -s)
 set_tests_properties(sdl_gpu.timing PROPERTIES LABELS "gpu" TIMEOUT 120 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# Hand-written vertex and pixel shader pairs outside render's ABI (linkage/; v8-arch-gyo2-d3d12-pipeline T1b): the
+# shader tool's embedding mode compiles them into a source of their own, linked into a small executable with
+# DxilLinkage.hpp (not into gyo_sdl_gpu_tests: the source defines EmbeddedShaders(), as the Plugin's does). Each pair
+# links on Direct3D 12 (sdl_gpu.linkage_fixtures); a declared input that is a matrix or an array is refused by the tool
+# with its name (sdl_gpu.linkage_refuses_*). DXIL only, so only where the build compiles it (label cpu).
+if("dxil" IN_LIST gyo_shader_formats)
+    set(gyo_linkage_dir "${CMAKE_CURRENT_SOURCE_DIR}/linkage")
+    set(gyo_linkage_source "${CMAKE_CURRENT_BINARY_DIR}/linkage/LinkageFixtureShaders.cpp")
+    set(gyo_linkage_args)
+    set(gyo_linkage_inputs)
+    foreach(pair interp nopersp pack22 ints clip posface centroid sample)
+        list(APPEND gyo_linkage_args --shader ${pair}.vert vertex "${gyo_linkage_dir}/${pair}.vert.hlsl"
+                                     --shader ${pair}.frag fragment "${gyo_linkage_dir}/${pair}.frag.hlsl")
+        list(APPEND gyo_linkage_inputs "${gyo_linkage_dir}/${pair}.vert.hlsl" "${gyo_linkage_dir}/${pair}.frag.hlsl")
+    endforeach()
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/linkage")
+    add_custom_command(OUTPUT "${gyo_linkage_source}"
+        COMMAND "${gyo_shader_tool}" --output "${gyo_linkage_source}" --include "${gyo_linkage_dir}" --formats dxil
+                --work "${CMAKE_CURRENT_BINARY_DIR}/linkage/work" ${gyo_linkage_args}
+        DEPENDS ${gyo_linkage_inputs} ${gyo_shader_tool_dependency} "${gyo_shader_tool}"
+        COMMENT "Compiling sdl_gpu's linkage fixtures (dxil)"
+        VERBATIM)
+    add_executable(gyo_sdl_gpu_linkage_fixtures LinkageFixtures.cpp "${gyo_linkage_source}")
+    target_include_directories(gyo_sdl_gpu_linkage_fixtures PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+    if(MSVC)
+        target_compile_options(gyo_sdl_gpu_linkage_fixtures PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(gyo_sdl_gpu_linkage_fixtures PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME sdl_gpu.linkage_fixtures COMMAND gyo_sdl_gpu_linkage_fixtures)
+    set_tests_properties(sdl_gpu.linkage_fixtures PROPERTIES LABELS "cpu" TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "\\[linkage-fixtures\\] 8 of 8 pairs linked")
+    foreach(refused matrix array matread)
+        add_test(NAME sdl_gpu.linkage_refuses_${refused}
+            COMMAND "${gyo_shader_tool}" --output "${CMAKE_CURRENT_BINARY_DIR}/linkage/refused_${refused}.cpp" --include "${gyo_linkage_dir}"
+                    --formats dxil --work "${CMAKE_CURRENT_BINARY_DIR}/linkage/work"
+                    --shader ${refused}.frag fragment "${gyo_linkage_dir}/${refused}.frag.hlsl")
+        set_tests_properties(sdl_gpu.linkage_refuses_${refused} PROPERTIES LABELS "cpu" TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "input in\\.var\\.TEXCOORD1 at location 1 is not a 32-bit scalar or vector")
+    endforeach()
+endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME sdl_gpu.shader_content
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/shader_content_check.py"

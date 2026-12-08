@@ -1,0 +1,201 @@
+// sdl_gpu.linkage (label cpu, v8-arch-gyo2-d3d12-pipeline T1a): every vertex and pixel shader pair sdl_gpu can draw with
+// links on Direct3D 12, read from the DXIL the shader tool wrote (the embedded shaders and the tests' shader files),
+// no GPU. Direct3D 12 links the stages by register (DxilLinkage.hpp), Vulkan and Metal by location: a pair whose pixel
+// shader's inputs DXC packed apart from the vertex shader's outputs fails CreateGraphicsPipelineState with #660 on
+// Windows alone. The pairs follow render's ABI: the full-screen vertex stage with each full-screen pass, the 2D one with
+// the 2D passes, each 3D vertex stage (render's and a material's own) with each material and with the depth pass.
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "engine/render/ShaderAbi.hpp"
+#include "engine/render/ShaderData.hpp"
+
+#include "DxilLinkage.hpp"
+#include "EmbeddedShaders.hpp"
+#include "TestShaders.hpp"
+
+namespace GYO::Plugins::SDLGPU {
+
+namespace {
+
+namespace L = GYO::Plugins::SDLGPU::Linkage;
+namespace R = GYO::Engine::Render;
+namespace Abi = GYO::Engine::Render::ShaderAbi;
+
+// The embedded shader's name: the HLSL file render's ABI names, without ".hlsl".
+std::string_view Embedded(const std::string_view source) {
+    constexpr std::string_view kSuffix = ".hlsl";
+    REQUIRE(source.ends_with(kSuffix));
+    return source.substr(0, source.size() - kSuffix.size());
+}
+
+struct Stage final {
+    std::string name;
+    L::Signatures signatures;
+};
+
+// The embedded shader's DXIL signatures; nullopt when this build compiled no DXIL.
+std::optional<Stage> EmbeddedStage(const std::string_view name) {
+    const EmbeddedShader* shader = FindEmbeddedShader(name);
+    REQUIRE_MESSAGE(shader != nullptr, name);
+    for (const CompiledShader& compiled : shader->compiled) {
+        if (compiled.format != ShaderFormat::Dxil) continue;
+        const std::optional<L::Signatures> signatures = L::Read(compiled.code);
+        REQUIRE_MESSAGE(signatures.has_value(), name << ": not a DXIL container with both signatures");
+        return Stage{std::string(name), *signatures};
+    }
+    return std::nullopt;
+}
+
+// Each variant of this stage of the tests' shader file, with DXIL.
+std::vector<Stage> TestStages(const std::string_view name, const R::ShaderStage stage) {
+    std::string why;
+    const std::shared_ptr<const R::ShaderData> data = TestShaderData(name, &why);
+    REQUIRE_MESSAGE(data.get() != nullptr, name << ": " << why);
+    std::vector<Stage> stages;
+    for (const R::ShaderVariantEntry& variant : data->variants) {
+        if (variant.key.stage != stage) continue;
+        for (const R::ShaderCode& code : variant.data.code) {
+            if (code.format != R::ShaderCodeFormat::Dxil) continue;
+            const std::optional<L::Signatures> signatures = L::Read(code.bytes);
+            REQUIRE_MESSAGE(signatures.has_value(), name << ": not a DXIL container with both signatures");
+            stages.push_back(Stage{std::string(name) + (variant.key.colourSpace == R::ColourSpace::Linear ? " (linear)" : ""), *signatures});
+        }
+    }
+    return stages;
+}
+
+// The embedded shaders a pair names (every one must be in some pair).
+std::vector<std::string> gPaired;
+
+void AddEmbedded(std::vector<Stage>& stages, const std::initializer_list<std::string_view> sources) {
+    for (const std::string_view source : sources) {
+        const std::string_view name = Embedded(source);
+        gPaired.emplace_back(name);
+        if (std::optional<Stage> stage = EmbeddedStage(name)) stages.push_back(std::move(*stage));
+    }
+}
+
+void AddTests(std::vector<Stage>& stages, const std::initializer_list<std::string_view> names, const R::ShaderStage stage) {
+    for (const std::string_view name : names) {
+        for (Stage& s : TestStages(name, stage)) stages.push_back(std::move(s));
+    }
+}
+
+struct Pairs final {
+    int checked = 0;
+    std::vector<std::string> failures;
+};
+
+void Check(Pairs& pairs, const std::vector<Stage>& vertices, const std::vector<Stage>& pixels) {
+    for (const Stage& vertex : vertices) {
+        for (const Stage& pixel : pixels) {
+            ++pairs.checked;
+            for (const std::string& problem : L::Problems(vertex.signatures.outputs, pixel.signatures.inputs)) {
+                pairs.failures.push_back(vertex.name + " x " + pixel.name + ": " + problem);
+            }
+        }
+    }
+}
+
+L::Element E(std::string semantic, const std::uint32_t index, const std::uint32_t reg, const std::uint8_t mask, const std::uint32_t type = 3) {
+    return L::Element{std::move(semantic), index, reg, mask, type};
+}
+
+} // namespace
+
+TEST_CASE("sdl_gpu linkage: the comparator refuses each kind of mismatch and passes a linked pair") {
+    // A vertex shader's outputs. TEXCOORD0 comes first, so a comparator that matched by semantic index alone would take
+    // it for any index 0; COLOR0 is alone of its semantic, so one that matched by semantic alone would take it for COLOR1.
+    const std::vector<L::Element> vertex{E("TEXCOORD", 0, 1, 0x3), E("SV_POSITION", 0, 0, 0xF), E("TEXCOORD", 1, 2, 0xF), E("COLOR", 0, 3, 0xF)};
+    CHECK_MESSAGE(L::Problems(vertex, {E("SV_POSITION", 0, 0, 0xF), E("TEXCOORD", 0, 1, 0x3), E("TEXCOORD", 1, 2, 0xF), E("COLOR", 0, 3, 0xF)}).empty(),
+                  "[lk-linked] every element as written");
+    CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 1, 2, 0x1)}).empty(), "[lk-fewer-components] a mask the vertex's covers");
+    CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 0, 1, 0x3), E("SV_ISFRONTFACE", 0, 3, 0x1, 1)}).empty(),
+                  "[lk-pixel-made] a value the pixel shader makes itself");
+    // Each refused alone: register (the #660 case: TEXCOORD1 packed to r1 because TEXCOORD0 was dropped), semantic,
+    // semantic index, mask, component type, SV_Position's register (SV_Position is no value the pixel shader makes).
+    CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 1, 1, 0xF)}).size() == 1, "[lk-register]");
+    CHECK_MESSAGE(L::Problems(vertex, {E("NORMAL", 0, 1, 0x3)}).size() == 1, "[lk-semantic]");
+    CHECK_MESSAGE(L::Problems(vertex, {E("COLOR", 1, 3, 0xF)}).size() == 1, "[lk-index]");
+    CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 0, 1, 0x7)}).size() == 1, "[lk-mask]");
+    CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 0, 1, 0x3, 1)}).size() == 1, "[lk-type]");
+    CHECK_MESSAGE(L::Problems(vertex, {E("SV_POSITION", 0, 1, 0xF)}).size() == 1, "[lk-position]");
+}
+
+TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
+    using enum R::ShaderStage;
+    std::vector<Stage> fullscreenVertex;
+    std::vector<Stage> fullscreenPixel;
+    std::vector<Stage> vertex2D;
+    std::vector<Stage> pixel2D;
+    std::vector<Stage> vertex3D;
+    std::vector<Stage> material;
+    std::vector<Stage> depthVertex;
+    std::vector<Stage> depthPixel;
+    gPaired.clear();
+    AddEmbedded(fullscreenVertex, {Abi::kFullscreenVertexSource});
+    AddEmbedded(fullscreenPixel, {Abi::kTonemappingFragmentSource, Abi::kCopyFragmentSource, Abi::kFxaaFragmentSource,
+                                  Abi::kBloomDownsampleFragmentSource, Abi::kBloomUpsampleFragmentSource});
+    AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position"}, Fragment);
+    AddEmbedded(vertex2D, {Abi::kPass2DVertexSource});
+    AddEmbedded(pixel2D, {Abi::kPass2DFragmentSource, Abi::kPass2DLinearFragmentSource});
+    AddEmbedded(vertex3D, {Abi::kMesh3DVertexSource, Abi::kParticleBillboardVertexSource, Abi::kParticleVelocityVertexSource, Abi::kTrailVertexSource});
+    AddTests(vertex3D, {"test_material_vertex"}, Vertex);
+    AddEmbedded(material, {Abi::kMesh3DFragmentSource, Abi::kMesh3DLinearFragmentSource, Abi::kStandardFragmentSource,
+                           Abi::kStandardLinearFragmentSource, Abi::kStandardUnlitFragmentSource, Abi::kStandardUnlitLinearFragmentSource});
+    AddTests(material,
+             {"test_material_tint", "test_material_two", "test_material_swap", "test_material_view", "test_material_vertex", "test_layout",
+              "test_view_slot_0", "test_view_slot_1", "test_view_slot_2", "test_view_slot_3", "test_view_slot_4", "test_reads_colour"},
+             Fragment);
+    AddEmbedded(depthVertex, {Abi::kDepthVertexSource});
+    AddEmbedded(depthPixel, {Abi::kDepthFragmentSource});
+    // Every embedded shader is in some pair: a new one the table leaves out fails here.
+    for (const EmbeddedShader& shader : EmbeddedShaders()) {
+        CHECK_MESSAGE(std::find(gPaired.begin(), gPaired.end(), shader.name) != gPaired.end(), shader.name << " is in no pair");
+    }
+    // A depth-only pipeline with a 3D vertex stage takes depth.frag (GPUDevice.cpp), so each 3D vertex stage pairs with it too.
+    std::vector<Stage> depthVertices = depthVertex;
+    depthVertices.insert(depthVertices.end(), vertex3D.begin(), vertex3D.end());
+
+    Pairs pairs;
+    Check(pairs, fullscreenVertex, fullscreenPixel);
+    Check(pairs, vertex2D, pixel2D);
+    Check(pairs, vertex3D, material);
+    Check(pairs, depthVertices, depthPixel);
+
+#if GYO_SDL_GPU_TEST_DXIL
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 9 + 1 x 2 + 5 x 21 + 6 x 1.
+    CHECK(fullscreenVertex.size() == 1);
+    CHECK(fullscreenPixel.size() == 9);
+    CHECK(pixel2D.size() == 2);
+    CHECK(vertex3D.size() == 5);
+    CHECK(material.size() == 21);
+    CHECK(depthVertices.size() == 6);
+    CHECK(pairs.checked == 122);
+#else
+    // No DXIL in this build: none embedded, nothing to read.
+    for (const EmbeddedShader& shader : EmbeddedShaders()) {
+        for (const CompiledShader& compiled : shader.compiled) CHECK_MESSAGE(compiled.format != ShaderFormat::Dxil, std::string(shader.name));
+    }
+    CHECK(pairs.checked == 0);
+    MESSAGE("this build compiled no DXIL; only the comparator's own case runs");
+#endif
+    for (const std::string& failure : pairs.failures) FAIL_CHECK(failure);
+    CHECK(pairs.failures.empty());
+}
+
+} // namespace GYO::Plugins::SDLGPU
