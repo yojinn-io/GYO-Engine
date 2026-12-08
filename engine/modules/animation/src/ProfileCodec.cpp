@@ -1,6 +1,7 @@
 #include "engine/animation/ProfileDocument.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <limits>
@@ -44,6 +45,7 @@ Read<Json::ObjectView> Object(const Json::Value& value, const std::string& path,
 Read<float> Number(const Json::Value& value, const std::string& path) {
     const auto number = value.AsDouble();
     if (!number) return Broken("not a number", path);
+    if (!(std::abs(*number) <= std::numeric_limits<float>::max())) return Broken("a number past the range of a float", path);
     return static_cast<float>(*number);
 }
 
@@ -79,25 +81,31 @@ Read<std::vector<std::string>> Names(const Json::Value& value, const std::string
     return out;
 }
 
-// One word of a closed set: the index of the word in words.
-template <std::size_t N>
-Read<std::size_t> Word(const Json::Value& value, const std::string& path, const std::array<std::string_view, N>& words) {
+template <class E>
+struct WordOf final {
+    std::string_view word;
+    E value;
+};
+
+// One word of a closed set: the value the table pairs with it.
+template <class E, std::size_t N>
+Read<E> Word(const Json::Value& value, const std::string& path, const std::array<WordOf<E>, N>& table) {
     const auto text = value.AsString();
     if (!text) return Broken("not a string", path);
-    for (std::size_t i = 0; i < N; ++i) {
-        if (*text == words[i]) return i;
+    for (const WordOf<E>& entry : table) {
+        if (*text == entry.word) return entry.value;
     }
     return Broken("a word the contract does not have", path);
 }
 
-constexpr std::array<std::string_view, 2> kBlends{"override", "additive"};
-constexpr std::array<std::string_view, 2> kWraps{"clamp", "loop"};
+constexpr std::array<WordOf<Blend>, 2> kBlends{{{"override", Blend::Override}, {"additive", Blend::Additive}}};
+constexpr std::array<WordOf<Math::TimeWrap>, 2> kWraps{{{"clamp", Math::TimeWrap::Clamp}, {"loop", Math::TimeWrap::Loop}}};
+constexpr std::array<WordOf<TimeMode>, 4> kModes{{{"seconds", TimeMode::Seconds},
+                                                  {"phase", TimeMode::Phase},
+                                                  {"progress", TimeMode::Progress},
+                                                  {"still", TimeMode::Still}}};
 
-Read<Blend> ReadBlend(const Json::Value& value, const std::string& path) {
-    auto index = Word(value, path, kBlends);
-    if (!index) return Base::Err(std::move(index).error());
-    return static_cast<Blend>(*index + 1);
-}
+Read<Blend> ReadBlend(const Json::Value& value, const std::string& path) { return Word(value, path, kBlends); }
 
 Read<ClipName> ReadClip(const Json::Value& value, const std::string& path) {
     auto object = Object(value, path, {"library", "clip"}, {});
@@ -114,17 +122,17 @@ Read<TimeSpec> ReadTime(const Json::Value& value, const std::string& path) {
     if (!object) return Broken("not an object", path);
     const auto modeValue = object->Find("mode");
     if (!modeValue) return Broken("a required field is missing", Field(path, "mode"));
-    auto mode = Word(*modeValue, Field(path, "mode"), std::array<std::string_view, 4>{"seconds", "phase", "progress", "still"});
+    auto mode = Word(*modeValue, Field(path, "mode"), kModes);
     if (!mode) return Base::Err(std::move(mode).error());
     TimeSpec time;
-    time.mode = static_cast<TimeMode>(*mode + 1);
+    time.mode = *mode;
     switch (time.mode) {
     case TimeMode::Seconds: {
         auto fields = Object(value, path, {"mode", "clock", "wrap"}, {});
         if (!fields) return Base::Err(std::move(fields).error());
         auto wrap = Word(*fields->Find("wrap"), Field(path, "wrap"), kWraps);
         if (!wrap) return Base::Err(std::move(wrap).error());
-        time.wrap = static_cast<Math::TimeWrap>(*wrap + 1);
+        time.wrap = *wrap;
         break;
     }
     case TimeMode::Phase:

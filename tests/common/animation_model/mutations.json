@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of the animation_model Module (docs/architecture/target/v2/animation.zh-Hant.md sections 6 and 7; ids am-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/animation_model/mutations.json --build-dir <build dir>. One per independently wrong decision of Design Invariants AN-7 and AN-9, sections 7.1 (Bind), 7.2 (CheckCoverage) and 7.3 (Evaluate), the version of the gyo.bone_masks contract (README criterion 2) and the error kinds of section 4 (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added (with the reason): AN-6 (the link set: the configure-time gyo_expect_links check stops the build; a CMake link is no decision of this Module's code); AN-8 (the scratch is sized once and Evaluate only writes it: no replacement of a decision adds an allocation); moving a property no entry contributes to (W == 0) by 0 toward the stale accumulator (tried: survives, Lerp(a, b, 0) is a and Slerp(q, r, 0) gave q bit for bit on these poses; an equivalent mutant here); Override before Additive within a layer (the two loops swapped is no single replacement; the test of a layer fading from an override rule to an additive one guards it); the codes UnknownMask and UnknownClip (without the check the lookup's result is used and the run aborts, not a wrong answer; the code test names each) and the bone_masks schema and field checks (each a shape check the contract test names by JSON pointer). Count: 31, the reasons in the M2b dev_log.",
+  "description": "Declared mutants of the animation_model Module (docs/architecture/target/v2/animation.zh-Hant.md sections 6 and 7; ids am-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/animation_model/mutations.json --build-dir <build dir>. One per independently wrong decision of Design Invariants AN-7 and AN-9, sections 7.1 (Bind), 7.2 (CheckCoverage) and 7.3 (Evaluate), the version of the gyo.bone_masks contract (README criterion 2) and the error kinds of section 4 (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added (with the reason): AN-6 (the link set: the configure-time gyo_expect_links check stops the build; a CMake link is no decision of this Module's code); AN-8 (the scratch is sized once and Evaluate only writes it: no replacement of a decision adds an allocation); moving a property no entry contributes to (W == 0) by 0 toward the stale accumulator (tried: survives, Lerp(a, b, 0) is a and Slerp(q, r, 0) gave q bit for bit on these poses; an equivalent mutant here); Override before Additive within a layer (the two loops swapped is no single replacement; the test of a layer fading from an override rule to an additive one guards it); the codes UnknownMask and UnknownClip (without the check the lookup's result is used and the run aborts, not a wrong answer; the code test names each) and the bone_masks schema and field checks (each a shape check the contract test names by JSON pointer). Count: 32, the reasons in the M2b dev_log and (am-loop-wrapped-as-float) the review-1 dev_log.",
   "mutants": [
     {
       "id": "am-rest-not-start",
@@ -24,11 +24,24 @@
         "animation-profile-declaration 2.6"
       ],
       "file": "engine/modules/animation_model/src/Evaluate.cpp",
-      "find": "sample.time * clip.duration : sample.time",
+      "find": "sample.time * duration : sample.time",
       "replace": "sample.time : sample.time",
       "target": "gyo_animation_model_tests",
       "cases": "Evaluate samples a normalized time at that fraction of the clip's duration",
       "expect": "TEST CASE:\\s+Evaluate samples a normalized time[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-loop-wrapped-as-float",
+      "what": "7.3: a looping time narrowed to a float before its whole cycles are taken off",
+      "guards": [
+        "animation 7.3"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "        seconds = std::fmod(seconds, duration);\n        if (seconds < 0.0) seconds += duration;",
+      "replace": "        static_cast<void>(duration);",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of a looping clip on a clock that has run for days: the pose of the clock's place in the loop",
+      "expect": "TEST CASE:\\s+Evaluate of a looping clip on a clock that has run for days[\\s\\S]*Near\\(pose\\[i\\]\\.(translation|rotation), expected\\[i\\]\\.(translation|rotation)\\) \\) is NOT correct"
     },
     {
       "id": "am-layer-weight-unclamped",
@@ -256,8 +269,8 @@
         "animation-profile-declaration 2.6"
       ],
       "file": "engine/modules/animation_model/src/Evaluate.cpp",
-      "find": "    if (additive) Fill(scratch.sample, binding.keyed[first], scratch.reference);",
-      "replace": "    if (false) Fill(scratch.sample, binding.keyed[first], scratch.reference);",
+      "find": "    if (additive) TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.reference);",
+      "replace": "    if (false) TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.reference);",
       "target": "gyo_animation_model_tests",
       "cases": "Evaluate of additive entries: each node by entry weight x mask x layer weight\\, a property without keys unchanged",
       "expect": "TEST CASE:\\s+Evaluate of additive entries[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
@@ -314,7 +327,7 @@
         "animation-profile-declaration 2.6"
       ],
       "file": "engine/modules/animation_model/src/Evaluate.cpp",
-      "find": "        Fill(scratch.second, other, scratch.reference);",
+      "find": "        TakeUnkeyed(scratch.second, other, scratch.reference);",
       "replace": "",
       "target": "gyo_animation_model_tests",
       "cases": "Evaluate of an additive 1D blend: a property one clip has no keys for adds nothing from that clip",
@@ -329,7 +342,7 @@
         "animation 5"
       ],
       "file": "engine/modules/animation_model/src/Evaluate.cpp",
-      "find": "        Fill(scratch.sample, binding.keyed[first], scratch.second);",
+      "find": "        TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.second);",
       "replace": "",
       "target": "gyo_animation_model_tests",
       "cases": "Evaluate of a 1D blend: the two samples mixed\\, over the properties either clip has keys for",

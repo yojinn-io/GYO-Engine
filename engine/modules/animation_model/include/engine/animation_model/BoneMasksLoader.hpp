@@ -33,7 +33,7 @@ public:
     using Settings = BoneMasksSettings;
     using Code = BoneMasksFileCode;
 
-    static constexpr std::string_view kTypeName = "bone_masks";
+    static constexpr std::string_view kTypeName = Asset::AssetTypeName<BoneMasks>::value;
     static constexpr std::array<std::string_view, 1> kFormats{"json"};
     static constexpr std::size_t kDefaultMaxBytes = std::size_t{4} * 1024u * 1024u;
 

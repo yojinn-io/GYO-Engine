@@ -90,8 +90,9 @@ using ResolveClip = std::function<Base::Result<std::uint32_t, BindFailure>(const
                                                               std::span<const Model::AnimationClip> pool);
 
 // The skeleton check of a name binding (Model::BindByName from the clips' skeleton to the target): every target node
-// is the target of a binding, or its name is in unanimated. The detail names the nodes that are neither.
-[[nodiscard]] Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding& binding,
+// is the target of a binding, or its name is in unanimated. The detail names the nodes that are neither. It reads the
+// bindings, not unmatchedTarget: a binding the caller dropped before retargeting leaves its node unanimated too.
+[[nodiscard]] Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding& names,
                                                                       std::span<const Model::Node> target,
                                                                       std::span<const std::string> unanimated);
 

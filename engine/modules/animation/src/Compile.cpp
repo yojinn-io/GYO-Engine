@@ -6,7 +6,6 @@
 #include <map>
 #include <set>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -23,14 +22,16 @@ Base::Err<Failure> Fail(const ProfileCode code, const char* message, std::string
     return Base::Err(Failure::Make(code, message, std::move(detail)));
 }
 
+std::string_view NameOf(const std::string& name) noexcept { return name; }
+template <class T>
+std::string_view NameOf(const T& named) noexcept {
+    return named.name;
+}
+
 template <class T>
 std::optional<std::uint32_t> Position(const std::vector<T>& list, const std::string_view name) {
     for (std::size_t i = 0; i < list.size(); ++i) {
-        if constexpr (std::is_same_v<T, std::string>) {
-            if (list[i] == name) return static_cast<std::uint32_t>(i);
-        } else {
-            if (list[i].name == name) return static_cast<std::uint32_t>(i);
-        }
+        if (NameOf(list[i]) == name) return static_cast<std::uint32_t>(i);
     }
     return std::nullopt;
 }
@@ -48,8 +49,6 @@ Checked<std::monostate> Distinct(const std::vector<std::string>& names, const st
 bool Normalized(const float at) noexcept { return std::isfinite(at) && at >= 0.0F && at <= 1.0F; }
 bool FadeTime(const float seconds) noexcept { return std::isfinite(seconds) && seconds >= 0.0F; }
 
-std::size_t Words(const std::size_t bits) { return (bits + 63) / 64; }
-void SetBit(std::vector<std::uint64_t>& bits, const std::size_t i) { bits[i / 64] |= std::uint64_t{1} << (i % 64); }
 
 // A rule with its names still to check: its document's rule, and the scope and prefix of its fragment.
 struct Pending final {
@@ -197,11 +196,11 @@ private:
         const auto dimension = Position(out_.dimensions, dimensionName);
         if (!dimension) return Fail(ProfileCode::UnknownDimension, "a rule's when names no dimension", id + " " + dimensionName);
         const CompiledDimension& d = out_.dimensions[*dimension];
-        Condition condition{*dimension, std::vector<std::uint64_t>(Words(d.values.size()), 0)};
+        Condition condition{*dimension, std::vector<std::uint64_t>(Condition::WordsFor(d.values.size()), 0)};
         for (const std::string& value : values) {
             const auto index = Position(d.values, value);
             if (!index) return Fail(ProfileCode::UnknownValue, "a rule's when names no value of its dimension", id + " " + dimensionName + " " + value);
-            SetBit(condition.values, *index);
+            condition.Set(*index);
         }
         return condition;
     }
@@ -210,8 +209,8 @@ private:
         CompiledTime out;
         out.mode = time.mode;
         const bool still = time.mode == TimeMode::Still;
-        if (still != time.clock.empty()) return Fail(ProfileCode::BadTime, "a clock with still, or none without", id);
-        if ((time.mode == TimeMode::Seconds) != time.wrap.has_value()) return Fail(ProfileCode::BadTime, "a wrap other than with seconds, or none with it", id);
+        if (still != time.clock.empty()) return Fail(ProfileCode::BadTime, "still takes no clock, and the other modes take one", id);
+        if ((time.mode == TimeMode::Seconds) != time.wrap.has_value()) return Fail(ProfileCode::BadTime, "seconds takes a wrap, and the other modes take none", id);
         if (still && !Normalized(time.at)) return Fail(ProfileCode::BadTime, "a normalized time outside 0..1", id);
         if (!still) {
             const auto clock = Position(out_.clocks, time.clock);
@@ -436,7 +435,7 @@ private:
             for (std::uint32_t l = 0; l < count; ++l) {
                 if (incoming[l] != 0) left += (left.empty() ? "" : " ") + out_.layers[l].name;
             }
-            return Fail(ProfileCode::SuppressionCycle, "layers take each other away in a cycle (the cycle and the layers after it)", left);
+            return Fail(ProfileCode::SuppressionCycle, "layers take each other away in a cycle (detail: the layers of the cycle and those it takes away)", left);
         }
         return std::monostate{};
     }

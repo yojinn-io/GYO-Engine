@@ -116,7 +116,25 @@ TEST_CASE("Evaluate of one layer with one rule is the clip's sample, bit for bit
     for (const double t : {0.0, 0.13, 0.5, 0.77, 1.0, 1.3, 2.9}) {
         INFO("t " << t);
         input.Clock("life", t);
-        CheckSame(rig.Step(input.At(t)), Sampled(ThePool().Named("Walk"), static_cast<float>(t), Mth::TimeWrap::Loop));
+        // The loop is taken off while the time is a double (Walk lasts 1 s).
+        CheckSame(rig.Step(input.At(t)), Sampled(ThePool().Named("Walk"), static_cast<float>(std::fmod(t, 1.0)), Mth::TimeWrap::Loop));
+    }
+}
+
+TEST_CASE("Evaluate of a looping clip on a clock that has run for days: the pose of the clock's place in the loop") {
+    const std::string text = ProfileText("", R"({"name":"base","required":true})",
+                                         R"({"id":"base.walk","layer":"base","source":)" + Source("Walk", kLoop) + "}");
+    Rig rig(ThePool(), text);
+    Input input(rig.profile);
+    // Three days and 0.3 s: as a float the clock is 259200.296875, 3 ms off, where Walk turns a leg 0.4 degrees.
+    const double t = 3.0 * 86400.0 + 0.3;
+    input.Clock("life", t);
+    const auto pose = rig.Step(input.At(t));
+    const auto expected = Sampled(ThePool().Named("Walk"), 0.3F, Mth::TimeWrap::Loop);
+    for (std::size_t i = 0; i < pose.size(); ++i) {
+        INFO("node " << i);
+        CHECK(Near(pose[i].translation, expected[i].translation));
+        CHECK(Near(pose[i].rotation, expected[i].rotation));
     }
 }
 
@@ -144,7 +162,7 @@ TEST_CASE("Evaluate with a masked override: the mask's nodes take its clip, the 
         for (const double t : {0.0, 0.4, 0.9, 1.7}) {
             INFO("t " << t);
             input.Clock("life", t);
-            const auto below = Sampled(walk, static_cast<float>(t), Mth::TimeWrap::Loop);
+            const auto below = Sampled(walk, static_cast<float>(std::fmod(t, 1.0)), Mth::TimeWrap::Loop);
             CheckSame(rig.Step(input.At(t)), Over(below, reload, Sampled(reload, static_cast<float>(t)), kUpper));
         }
         // No rule on the layer: the walk alone.

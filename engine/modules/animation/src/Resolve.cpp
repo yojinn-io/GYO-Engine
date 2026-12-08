@@ -10,8 +10,7 @@ namespace {
 
 bool Matches(const CompiledRule& rule, const std::span<const ValueId> values) noexcept {
     for (const Condition& condition : rule.when) {
-        const auto value = static_cast<std::size_t>(values[condition.dimension]);
-        if ((condition.values[value / 64] >> (value % 64) & 1u) == 0) return false;
+        if (!condition.Has(static_cast<std::size_t>(values[condition.dimension]))) return false;
     }
     return true;
 }
@@ -29,7 +28,17 @@ float FadeIn(const FadingRule& fading, const double now) noexcept {
     return static_cast<float>(std::clamp(in, 0.0, 1.0));
 }
 
+// The clip held at a fraction at of its duration.
+PlanSample StillSample(const std::uint32_t clip, const float at) noexcept {
+    PlanSample sample;
+    sample.clip = clip;
+    sample.mode = SampleTime::Normalized;
+    sample.time = at;
+    return sample;
+}
+
 PlanSample Sample(const std::uint32_t clip, const CompiledTime& time, const ResolveInput& input) noexcept {
+    if (time.mode == TimeMode::Still) return StillSample(clip, time.at);
     PlanSample sample;
     sample.clip = clip;
     sample.wrap = time.wrap;
@@ -49,17 +58,16 @@ PlanSample Sample(const std::uint32_t clip, const CompiledTime& time, const Reso
         sample.time = std::clamp(input.clocks[time.clock], 0.0, 1.0);
         break;
     case TimeMode::Still:
-        sample.mode = SampleTime::Normalized;
-        sample.time = time.at;
         break;
     }
     return sample;
 }
 
 // The entry's samples and their mix, and its reference samples.
-void Fill(const CompiledProfile& profile, const CompiledRule& rule, const ResolveInput& input, PlanEntry& entry) noexcept {
+void FillEntry(const CompiledProfile& profile, const std::uint32_t index, const ResolveInput& input, PlanEntry& entry) noexcept {
+    const CompiledRule& rule = profile.rules[index];
     const CompiledSource& source = rule.source;
-    entry.rule = static_cast<std::uint32_t>(&rule - profile.rules.data());
+    entry.rule = index;
     entry.blend = rule.blend;
     entry.mask = rule.mask;
     entry.mix = 0.0F;
@@ -97,14 +105,13 @@ void Fill(const CompiledProfile& profile, const CompiledRule& rule, const Resolv
     entry.reference = rule.reference.kind;
     entry.referenceCount = 0;
     if (!rule.reference.kind) return;
-    const CompiledTime at{TimeMode::Still, kNone, Math::TimeWrap::Clamp, rule.reference.at};
     switch (*rule.reference.kind) {
     case ReferenceKind::SameClipAt:
-        for (std::uint32_t s = 0; s < entry.sampleCount; ++s) entry.referenceSamples[s] = Sample(entry.samples[s].clip, at, input);
+        for (std::uint32_t s = 0; s < entry.sampleCount; ++s) entry.referenceSamples[s] = StillSample(entry.samples[s].clip, rule.reference.at);
         entry.referenceCount = entry.sampleCount;
         break;
     case ReferenceKind::ClipAt:
-        entry.referenceSamples[0] = Sample(rule.reference.clip, at, input);
+        entry.referenceSamples[0] = StillSample(rule.reference.clip, rule.reference.at);
         entry.referenceCount = 1;
         break;
     case ReferenceKind::Baked: break;
@@ -187,7 +194,7 @@ void Resolve(const CompiledProfile& profile, const ResolveInput& input, LayerFad
         const auto write = [&](const std::uint32_t rule, const float weight) {
             if (rule == kNone) return;
             PlanEntry& entry = layer.slots[layer.count++];
-            Fill(profile, profile.rules[rule], input, entry);
+            FillEntry(profile, rule, input, entry);
             entry.weight = weight;
         };
         const std::size_t fadingCount = fade.count;

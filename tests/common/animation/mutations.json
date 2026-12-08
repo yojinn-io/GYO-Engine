@@ -332,8 +332,8 @@
         "animation-profile-declaration 3.1"
       ],
       "file": "engine/modules/animation/src/Resolve.cpp",
-      "find": "    case TimeMode::Still:\n        sample.mode = SampleTime::Normalized;",
-      "replace": "    case TimeMode::Still:\n        sample.mode = SampleTime::Seconds;",
+      "find": "    sample.mode = SampleTime::Normalized;\n    sample.time = at;",
+      "replace": "    sample.mode = SampleTime::Seconds;\n    sample.time = at;",
       "target": "gyo_animation_tests",
       "cases": "Resolve: times by mode",
       "expect": "CHECK\\( aim\\.mode == A::SampleTime::Normalized \\) is NOT correct"

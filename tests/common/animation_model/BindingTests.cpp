@@ -86,7 +86,7 @@ TEST_CASE("BuildMasks builds each mask of a file against the skeleton, or refuse
     const auto refused = AM::BuildMasks(file, Skeleton());
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().code == AM::BindCode::BadMask);
-    CHECK(refused.error().detail.find("Tail: UnknownNode") == 0);
+    CHECK(refused.error().detail.find("Tail; UnknownNode") == 0);
 }
 
 TEST_CASE("Bind refuses each broken binding with its code (scene 7)") {

@@ -96,6 +96,8 @@ TEST_CASE("Bone masks contract refuses each broken shape with its code and the f
     Refused(File(R"({"name":"A","exclude":[3]})"), BoneMasksFileCode::BadField, "/masks/0/exclude/0");
     Refused(File(R"({"name":"A","weights":{}})"), BoneMasksFileCode::BadField, "/masks/0/weights");
     Refused(File(R"({"name":"A","weights":[{"node":"spine"}]})"), BoneMasksFileCode::BadField, "/masks/0/weights/0/weight");
+    Refused(File(R"({"name":"A","weights":[{"node":"spine","weight":-1e39}]})"), BoneMasksFileCode::BadField,
+            "/masks/0/weights/0/weight");
     Refused(File(R"({"name":"A","weights":[{"weight":1}]})"), BoneMasksFileCode::BadField, "/masks/0/weights/0/node");
     Refused(File(R"({"name":"A","weights":[{"node":"spine","weight":"half"}]})"), BoneMasksFileCode::BadField,
             "/masks/0/weights/0/weight");

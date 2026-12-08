@@ -149,6 +149,7 @@ TEST_CASE("Profile contract refuses a missing, unknown, wrongly typed or empty f
     Refused(Profile(Rule(), R"({"name":""})"), ProfileFileCode::BadField, "/layers/0/name");
     Refused(Profile(Rule(), R"({"name":"base","blend":"mix"})"), ProfileFileCode::BadField, "/layers/0/blend");
     Refused(Profile(Rule(), R"({"name":"base","weight":"half"})"), ProfileFileCode::BadField, "/layers/0/weight");
+    Refused(Profile(Rule(), R"({"name":"base","fade_seconds":1e39})"), ProfileFileCode::BadField, "/layers/0/fade_seconds");
     Refused(Profile(Rule(), R"({"name":"base","weight":{"param":"move","x":1}})"), ProfileFileCode::BadField, "/layers/0/weight/x");
     Refused(Profile(Rule(), R"({"name":"base","required":1})"), ProfileFileCode::BadField, "/layers/0/required");
     Refused(Profile(Rule(R"(,"priority":1.5)")), ProfileFileCode::BadField, "/rules/0/priority");

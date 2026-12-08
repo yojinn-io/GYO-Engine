@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -17,14 +18,21 @@ using Animation::PlanEntry;
 using Animation::PlanSample;
 using Model::LocalTransform;
 
+// A looping time is wrapped while it is still a double: a long-running clock as a float has lost milliseconds before
+// the loop could take its whole cycles off.
 void SampleInto(const Model::AnimationClip& clip, const PlanSample& sample, const std::span<const Model::Node> skeleton,
                 const std::span<LocalTransform> out) {
-    const double seconds = sample.mode == Animation::SampleTime::Normalized ? sample.time * clip.duration : sample.time;
+    const double duration = clip.duration;
+    double seconds = sample.mode == Animation::SampleTime::Normalized ? sample.time * duration : sample.time;
+    if (sample.wrap == Math::TimeWrap::Loop && duration > 0.0) {
+        seconds = std::fmod(seconds, duration);
+        if (seconds < 0.0) seconds += duration;
+    }
     Model::SampleClip(skeleton, clip, static_cast<float>(seconds), sample.wrap, out);
 }
 
 // Each property of pose the bits do not have, set to its value in from.
-void Fill(const std::span<LocalTransform> pose, const std::span<const std::uint8_t> keyed,
+void TakeUnkeyed(const std::span<LocalTransform> pose, const std::span<const std::uint8_t> keyed,
           const std::span<const LocalTransform> from) {
     for (std::size_t i = 0; i < pose.size(); ++i) {
         if (!(keyed[i] & kKeyedTranslation)) pose[i].translation = from[i].translation;
@@ -44,16 +52,16 @@ void EntryPose(const SkeletalBinding& binding, const std::span<const Model::Anim
     const std::uint32_t first = entry.samples[0].clip;
     SampleInto(pool[binding.clips[first]], entry.samples[0], skeleton, scratch.sample);
     std::copy(binding.keyed[first].begin(), binding.keyed[first].end(), scratch.keyed.begin());
-    if (additive) Fill(scratch.sample, binding.keyed[first], scratch.reference);
+    if (additive) TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.reference);
     if (entry.sampleCount != 2) return;
     const std::uint32_t second = entry.samples[1].clip;
     SampleInto(pool[binding.clips[second]], entry.samples[1], skeleton, scratch.second);
     const std::span<const std::uint8_t> other = binding.keyed[second];
     if (additive) {
-        Fill(scratch.second, other, scratch.reference);
+        TakeUnkeyed(scratch.second, other, scratch.reference);
     } else {
-        Fill(scratch.second, other, scratch.sample);
-        Fill(scratch.sample, binding.keyed[first], scratch.second);
+        TakeUnkeyed(scratch.second, other, scratch.sample);
+        TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.second);
     }
     Model::Blend(scratch.sample, scratch.second, entry.mix, scratch.sample);
     for (std::size_t i = 0; i < scratch.keyed.size(); ++i) scratch.keyed[i] |= other[i];

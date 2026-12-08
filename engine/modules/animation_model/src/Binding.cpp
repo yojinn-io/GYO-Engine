@@ -30,9 +30,7 @@ Base::Result<MaskWeights, BindFailure> BuildMasks(const BoneMasks& masks, const 
     for (const NamedMask& mask : masks.masks) {
         auto weights = Model::BuildMask(skeleton, mask.spec);
         if (!weights) {
-            const Model::MaskFailure& failure = weights.error();
-            return Fail(BindCode::BadMask, "a mask the skeleton does not take",
-                        mask.name + ": " + Model::ToString(failure.code) + " " + failure.detail);
+            return Fail(BindCode::BadMask, "a mask the skeleton does not take", Base::CauseDetail(weights.error(), mask.name));
         }
         out.masks.push_back({mask.name, std::move(weights).value()});
     }
@@ -89,11 +87,11 @@ Base::Result<SkeletalBinding, BindFailure> Bind(const Animation::CompiledProfile
     return binding;
 }
 
-Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding& binding,
+Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding& names,
                                                         const std::span<const Model::Node> target,
                                                         const std::span<const std::string> unanimated) {
     std::vector<bool> bound(target.size(), false);
-    for (const Model::JointBinding& joint : binding.bindings) {
+    for (const Model::JointBinding& joint : names.bindings) {
         GYO_ASSERT(joint.target < target.size());
         bound[joint.target] = true;
     }

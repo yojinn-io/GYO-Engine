@@ -39,7 +39,7 @@ public:
     using Settings = ProfileSettings;
     using Code = ProfileFileCode;
 
-    static constexpr std::string_view kTypeName = "animation_profile";
+    static constexpr std::string_view kTypeName = Asset::AssetTypeName<ProfileDocument>::value;
     static constexpr std::array<std::string_view, 1> kFormats{"json"};
     static constexpr std::size_t kDefaultMaxBytes = std::size_t{16} * 1024u * 1024u;
 
@@ -59,7 +59,7 @@ public:
     using Settings = ProfileSettings;
     using Code = ProfileFileCode;
 
-    static constexpr std::string_view kTypeName = "animation_rules";
+    static constexpr std::string_view kTypeName = Asset::AssetTypeName<RulesDocument>::value;
     static constexpr std::array<std::string_view, 1> kFormats{"json"};
     static constexpr std::size_t kDefaultMaxBytes = std::size_t{16} * 1024u * 1024u;
 

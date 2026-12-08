@@ -82,7 +82,7 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 - `ProfileFileCode`（讀檔）：`BadJson`、`BadVersion`、`BadField`。
 - `ProfileCode`（編譯）：`BadName`、`DuplicateName`、`DuplicateId`、`UnknownDimension`、`UnknownValue`、`UnknownLayer`、`UnknownParam`、`UnknownClock`、`UnknownVariant`、`ClosedDimension`、`AmbiguousRules`（detail 帶兩條規則的 id 與兩條都寫的維度）、`SuppressionCycle`（detail 帶排序到不了的層：環上的與它之後的）、`MissingDefault`、`AdditiveWithoutReference`、`UnusedReference`、`BadTime`、`BadBlend`、`BadWeight`。每個碼一條以上的測試（`CompileTests.cpp`）。一個碼可以涵蓋幾種情形，寫在 `CompiledProfile.hpp` 的 enum 註解（例 `UnknownValue`：值不存在、維度沒給值、scope 讓規則的條件沒有值）。
 - `BoneMasksFileCode`（讀遮罩檔）：`BadJson`、`BadVersion`、`BadField`（`BoneMasksContractTests.cpp`）。
-- `BindCode`（`BuildMasks`、`Bind`、`CheckCoverage`）：`BadMask`（`BuildMask` 拒絕的遮罩，detail 是遮罩名、`Model::MaskCode` 與它的 detail；或直接給的權重不是一個節點一個、不在 0～1）、`DuplicateMask`、`UnknownMask`、`UnknownClip`（呼叫端的 `ResolveClip` 回的）、`IncompatibleSkeleton`（片段的節點數不合；或 `CheckCoverage` 的節點既沒綁到又沒宣告）。每個碼一條以上的測試（`BindingTests.cpp`）。
+- `BindCode`（`BuildMasks`、`Bind`、`CheckCoverage`）：`BadMask`（`BuildMask` 拒絕的遮罩，detail 是 `Base::CauseDetail` 的形式「遮罩名; `MaskCode`: 它的 detail」；或直接給的權重不是一個節點一個、不在 0～1）、`DuplicateMask`、`UnknownMask`、`UnknownClip`（呼叫端的 `ResolveClip` 回的）、`IncompatibleSkeleton`（片段的節點數不合；或 `CheckCoverage` 的節點既沒綁到又沒宣告）。每個碼一條以上的測試（`BindingTests.cpp`）。
 
 ## 5. 和宣告不同之處
 
@@ -106,7 +106,7 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 `gyo.bone_masks` 版本 1 照宣告第 3.3 節：`masks` 是陣列，每個遮罩有 `name`（必填），以及可省的 `include`（子樹的根，整棵子樹權重 1）、`exclude`（之後把子樹設回 0）、`weights`（`{node, weight}`，只設那個節點自己，照順序最後設）。讀檔只看形狀（錯誤碼同第 3 節，`BoneMasksFileCode`）；節點名在不在骨架上、權重在不在 0～1 由 `BuildMasks` 看，遮罩名有沒有重複由 `Bind` 看。
 
 - `ParseBoneMasks` → `BoneMasks`（`NamedMask{name, Model::MaskSpec}`，照檔案的順序）。`BoneMasksLoader`：asset 型別 `bone_masks`、格式 json、上限 4 MiB、沒有 settings。
-- `BuildMasks(masks, skeleton)` → `MaskWeights`：每個遮罩過一次 `Model::BuildMask`（M1），變成每個節點一個權重。`BuildMask` 拒絕的遮罩回 `BadMask`，detail 是「遮罩名: `MaskCode` 與 `BuildMask` 的 detail」。
+- `BuildMasks(masks, skeleton)` → `MaskWeights`：每個遮罩過一次 `Model::BuildMask`（M1），變成每個節點一個權重。`BuildMask` 拒絕的遮罩回 `BadMask`，detail 是 `Base::CauseDetail` 的形式「遮罩名; `MaskCode`: `BuildMask` 的 detail」。
 - 作者也可以不經檔案，直接給 `MaskWeights`（每個節點一個 0～1 的權重；M1 設計審查 S3）。`Bind` 收的是 `MaskWeights`。
 - 範例：`tests/common/animation_model/contract/masks.json`（每種欄位至少一次）、`broken.json`（載入失敗）。
 
@@ -124,7 +124,7 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 
 ### 7.2 `CheckCoverage`
 
-`CheckCoverage(nameBinding, target, unanimated)`：目標骨架的每個節點，要嘛是某個綁定的目標，要嘛名字列在 `unanimated` 裡；否則 `IncompatibleSkeleton`，detail 依節點順序列出兩者都不是的節點名（以空白分隔）。`nameBinding` 通常是 `Model::BindByName(片段庫的骨架, 身體)`；遊戲在 retarget 前呼叫（宣告第 5 節，M3）。
+`CheckCoverage(names, target, unanimated)`：目標骨架的每個節點，要嘛是某個綁定的目標，要嘛名字列在 `unanimated` 裡；否則 `IncompatibleSkeleton`，detail 依節點順序列出兩者都不是的節點名（以空白分隔）。看的是 `names.bindings`，不是 `unmatchedTarget`：呼叫端在 retarget 前拿掉的綁定，它的節點也算沒綁到。`names` 通常是 `Model::BindByName(片段庫的骨架, 身體)`；遊戲在 retarget 前呼叫（宣告第 5 節，M3）。
 
 ### 7.3 `Evaluate`
 
@@ -134,7 +134,7 @@ GYO::Model ◄──────── GYO::AnimationModel ──► GYO::Asset�
 2. 這一層的 Override 條目（條目權重大於 0 的）：條目在節點 i 的貢獻 `w = 條目權重 × 遮罩權重(i)`（沒有遮罩＝1），只算在它的片段有關鍵影格的屬性上（1D 混合取兩支片段的聯集）。照 Bevy `combine` 累加：第一個貢獻 `v = 值、W = w`；之後 `W += w、v = interpolate(v, 值, w / W)`（位移、縮放線性，旋轉 `Math::Slerp`）。條目照 Plan 的順序（最舊的淡出規則在前），所以結果和檔案的順序無關。
 3. 疊到堆疊：`W > 0` 的屬性 `stack = interpolate(stack, v, min(W, 1) × 層權重)`；係數是 1 時直接取 `v`（同一個旋轉，四元數的符號可能和 interpolate 到 1 的結果相反；讓單層全權重的姿勢逐位元等於取樣：場景 1）。`W == 0` 的屬性不碰。
 4. 這一層的 Additive 條目，照 Plan 的順序：`Model::ApplyAdditive`（逐節點權重版），節點 i 的權重 `條目權重 × 遮罩權重(i) × 層權重`；參考是條目自己的（`baked` 用單位變換，否則照參考的取樣，1D 混合時兩個參考取樣也照 `mix` 混）。片段沒有關鍵影格的屬性，動作值設成參考值，所以不疊出假的差值（M1 設計審查 S1）；這個代換在 1D 混合的兩個取樣混合**之前**做（M2b 設計審查 M1）。
-5. 一條條目的姿勢：一個取樣；1D 混合是兩個取樣以 `mix` 做 `Model::Blend`，照 Bevy 的 Blend 節點（`animation_curves.rs:481-485`、`lib.rs:1174-1190`）：某個屬性只有一支片段有關鍵影格時，Override 的條目取那一支的值（另一支不貢獻），Additive 的條目把另一支當成不動（參考值），所以只疊 `mix` 份的差值。兩支都沒有的屬性不屬於這條條目（第 2、4 點）。`Normalized` 的時刻乘上片段長度變成秒。`Seconds` 的時刻在 `float` 上交給 `SampleClip`（循環時在那裡取模）：很長的時鐘會損失精度，和現行的取樣相同（M0 基準要逐位元重現），已知的限制。
+5. 一條條目的姿勢：一個取樣；1D 混合是兩個取樣以 `mix` 做 `Model::Blend`，照 Bevy 的 Blend 節點（`animation_curves.rs:481-485`、`lib.rs:1174-1190`）：某個屬性只有一支片段有關鍵影格時，Override 的條目取那一支的值（另一支不貢獻），Additive 的條目把另一支當成不動（參考值），所以只疊 `mix` 份的差值。兩支都沒有的屬性不屬於這條條目（第 2、4 點）。`Normalized` 的時刻乘上片段長度變成秒。`Seconds` 的時刻在 `Loop` 時先以 `double` 取模，再轉成 `float` 交給 `SampleClip`：時鐘跑得再久（例如接世界時間），循環裡的位置也不損失精度（純淨 Code Review① S1）。和現行的 `float` 取樣差在 `float` 的一個刻度以內，M3 的基準比較照 Q5 的容許誤差判。
 
 **遮罩不同的兩條規則淡入淡出時**（舊規則遮罩 A、新規則遮罩 B，新規則淡入到 α），每個骨頭的 W：A 與 B 都有＝1（舊與新之間淡）、只有 A＝1 − α（舊的淡出、露出下面的層）、只有 B＝α（新的從下面淡入）、都沒有＝0（不碰）。測試「…per bone W is 1, 1 - alpha, alpha or 0（masks overlapping in part, and not at all）」兩種遮罩各驗三個 α。
 

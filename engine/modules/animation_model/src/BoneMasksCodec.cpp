@@ -1,7 +1,9 @@
 #include "engine/animation_model/BoneMasks.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -94,6 +96,9 @@ Read<NamedMask> ReadMask(const Json::Value& value, const std::string& path) {
             if (!node) return Base::Err(std::move(node).error());
             const auto weight = entry->Find("weight")->AsDouble();
             if (!weight) return Broken("not a number", Field(itemPath, "weight"));
+            if (!(std::abs(*weight) <= std::numeric_limits<float>::max())) {
+                return Broken("a number past the range of a float", Field(itemPath, "weight"));
+            }
             mask.spec.weights.emplace_back(std::move(node).value(), static_cast<float>(*weight));
         }
     }

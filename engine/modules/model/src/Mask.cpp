@@ -20,7 +20,7 @@ Base::Result<std::uint32_t, MaskFailure> FindOnly(std::span<const Node> nodes, c
             continue;
         }
         if (found) {
-            return Fail(MaskCode::AmbiguousNode, "a mask names a node that more than one node is called",
+            return Fail(MaskCode::AmbiguousNode, "a mask names a node, and more than one node has that name",
                         std::string(name));
         }
         found = static_cast<std::uint32_t>(i);

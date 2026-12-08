@@ -58,8 +58,19 @@ struct CompiledLayer final {
 
 // One dimension a rule writes and the values it takes, one bit per value.
 struct Condition final {
+    static constexpr std::size_t kBitsPerWord = 64;
+
     std::uint32_t dimension = 0;
     std::vector<std::uint64_t> values;
+
+    // The words a set of count values takes.
+    [[nodiscard]] static std::size_t WordsFor(const std::size_t count) noexcept {
+        return (count + kBitsPerWord - 1) / kBitsPerWord;
+    }
+    void Set(const std::size_t value) noexcept { values[value / kBitsPerWord] |= std::uint64_t{1} << (value % kBitsPerWord); }
+    [[nodiscard]] bool Has(const std::size_t value) const noexcept {
+        return (values[value / kBitsPerWord] >> (value % kBitsPerWord) & 1u) != 0;
+    }
 };
 
 struct CompiledTime final {
