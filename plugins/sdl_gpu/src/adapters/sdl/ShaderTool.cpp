@@ -648,7 +648,7 @@ Bytes RestoreDroppedInputs(const Bytes& spirv, const Bytes& declared, const std:
             continue;
         }
         const bool kept = std::any_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; });
-        if (!kept && false) missing.push_back(Missing{location, *varying, input.interpolation});
+        if (!kept) missing.push_back(Missing{location, *varying, input.interpolation});
     }
     // A matrix or an array input among others put back would sit in registers no probe has shown right (it did not
     // link, d3d12-pipeline-declaration 3.3): refused. With nothing to put back, the SPIR-V goes on as before.
