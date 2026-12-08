@@ -19,7 +19,7 @@
 | 批 | 狀態 | 備註 |
 |---|---|---|
 | 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；等動工前核准 |
-| T0 | 實作中（分支 `claude/gyo2-tools-imgui`，PR #434） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；T0 完成條件例外的文字（第 6.1 節寫「Windows」）怎麼改交主會話 |
+| T0 | 實作中（分支 `claude/gyo2-tools-imgui`，PR #434） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
 | T1～T5 | 未開始 | — |
 
 ---
@@ -283,7 +283,7 @@ v8-arch-gyo2-tools-port
 
 | 批 | CLI | GUI | release 登記與打包 | 使用者說明 |
 |---|---|---|---|---|
-| T0 | — | 三列能用：第 7.1 節 T0-a～l 全過；**例外：Windows 實機按一次輸入法**（L2；候選窗與組字位置 CI 看不到）。這是「tools 線不需要實機證據」規則的一次例外，規則本身不改（使用者 12-04 選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，第 13.3 節第 2 點） | 不登記任何工具；`window.zh-Hant.md` 的 WN-1 與「請求」同步 | `plugins/imgui` 的 README：怎麼組一個工具的 `Product`、相機與預覽怎麼接 |
+| T0 | — | 三列能用：第 7.1 節 T0-a～l 全過；**例外：Windows 實機按一次輸入法**（L2；候選窗與組字位置 CI 看不到）。（2026-12-08 使用者選 C：改為合併後補驗，留在 Windows 檢查單；原話「C，合併 #434」，主會話轉達。同日使用者已在 Mac 上用日文輸入法測過，見第 0 節現況 T0 列）這是「tools 線不需要實機證據」規則的一次例外，規則本身不改（使用者 12-04 選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，第 13.3 節第 2 點） | 不登記任何工具；`window.zh-Hant.md` 的 WN-1 與「請求」同步 | `plugins/imgui` 的 README：怎麼組一個工具的 `Product`、相機與預覽怎麼接 |
 | T1a | `info`、`convert` 能用，測試過 | — | `release=false` | `tools/audio_editor/README` 的 CLI 一節 |
 | T1b | 同一個執行檔收子命令（L-10） | 開、剪、增益、試聽、匯出、登記 | `gui` 預設、`packageable`、`release=true`；**授權告示產生**（第 4.2 節第 4 點的字型、ImGui、SDL，照實際連結的）；`build/acceptance/audio_editor/checks.json`（安裝後跑一個不開視窗的 CLI 檢查）；L1 toolchain 列組包、package checks、installed acceptance 三平台過；記下登記前後 L1 的時間差 | README：操作、各平台第一次開啟的步驟（未簽章，第 11 節 Q3 的代價）；**對外發第一版前每個平台在乾淨的機器實開一次**（L2） |
 | T2 | 既有 CLI 不變 | 第 5.2 節 T2 欄全有 | 同 T1b 的形（`release=true`、`checks.json`） | README：Goxel 式的鍵位表 |

@@ -125,7 +125,13 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - 使用者在本卡說（依序）：「之前的問題是Mac的日文輸入法，和windows系統無關。」「要測試的話，你用mac來測。」「可以沒有問題。」「我測了」。
 - 背景：要實機確認的缺陷是 macOS 日文輸入法在選字中按 Return（只確定候選字），SDL 仍把 Return 交給程式，ImGui 單行欄位因此結束編輯、丟掉確定的字（上游 libsdl-org/SDL #16838；gyo2 的 `plugins/sdl/patches/gyo-cocoa-ime-composing-keydown.patch` 修它）。T0 完成條件的例外寫成「Windows」是卡片寫錯平台。
 - 結果：使用者在這台 Mac 上用 `examples/imgui_text_input` 測過，沒有問題。卡片原本要用 computer-use 自己按（背景按鍵不經輸入法，要全螢幕控制；沒有 bundle 的執行檔要包成 `.app` 才能授權），還沒按到使用者已經測完。**沒有留下 log**：卡片重開程式時把 `macos-ja-interactive.log` 清空了，證據只有使用者的確認。
-- `acceptance_windows.ps1` 留著沒刪；Windows 那件是否從三件檢查單拿掉，交主會話。
+- `acceptance_windows.ps1` 留著沒刪。Windows 那件：使用者選 C（主會話轉達，原話「C，合併 #434」）——現在合併 #434，Windows 輸入法留在 Windows 檢查單、不當合併條件，下次上 Windows 補驗。比過：A 照原條件先在 Windows 按一次再合併；B 只算 Mac，Windows 從檢查單拿掉。理由（主會話轉達）：輸入法的處理都在 ImGui 的 adapter 裡，Windows 出問題修的範圍也小；T1 幾乎不打字。
+
+### 第三次合併 gyo2（`fa1929fb0`，2026-12-08，使用者選 C 後主會話要求）
+
+- merge `6ab478e30`。衝突兩處：`config/plugins.csv`（本批三列與 #419 的 `cvtt` 都留）、`sdl_mutations.json` 的 description（gyo2 的文加本批 `tools-dialog-*` 一句）。#455、#456 的 expect 與 `d3d12-*` 自動合併、照 gyo2 的寫法；突變 50 個、id 不重複。
+- D184：沒有突變的 find 落在衝突區段（`plugins.csv`、突變目錄都不是突變的對象檔）；gyo2 這段沒改本批的程式與測試，只改了 render 的貼圖（`levels`、壓縮格式，都是新增；`imgui_render` 的 `TextureDesc` 用 `levels` 的預設 1），本批的突變不重跑。
+- 本機（Intel macOS，load 約 10）：建置通過；不含 `gpu` 的 278 個測試全過（os 兩個這次也過）；範例 `--frames 120` 在 Metal 上 exit 0。
 
 ### 突變（D184，審查修正後）
 
