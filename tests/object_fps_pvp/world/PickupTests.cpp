@@ -958,7 +958,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         K::World& client = session.Client(i);
         CAPTURE(i);
         const K::EntityId own = PlayerOf(match, i + 1);
-        std::size_t seen = 0;
+        std::size_t visible = 0;
         for (const K::EntityId id : match.Keys<PW::Item>()) {
             const PW::ItemIn* in = match.Get<PW::ItemIn>(id);
             if (in != nullptr && match.Get<PW::Item>(in->holder) != nullptr) {
@@ -969,13 +969,13 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                     continue;
                 }
             }
-            ++seen;
+            ++visible;
             REQUIRE_MESSAGE(client.Get<PW::Item>(id) != nullptr, "[pu-conservation] (f) " << id);
             const bool lying = match.Get<PW::OnGround>(id) != nullptr;
             CHECK(((client.Get<PW::OnGround>(id) != nullptr) == lying));
             if (!lying) CHECK(client.Get<PW::ItemIn>(id)->holder == match.Get<PW::ItemIn>(id)->holder);
         }
-        CHECK(client.Keys<PW::Item>().size() == seen);
+        CHECK(client.Keys<PW::Item>().size() == visible);
     }
 }
 
