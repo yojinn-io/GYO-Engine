@@ -71,6 +71,7 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
   - 衝突只有 sdl_gpu 測試的 `CMakeLists.txt` 一處，兩邊各加一個測試檔：#455 的 `LinkageTests.cpp` 與 F1 的 `TextureCompressTests.cpp` 都留。
   - 兩邊都改過、git 自動合併的：`GPUDevice.cpp`（F1 改的是格式對應、取樣器、`MakeTexture` 與逐層上傳，約第 90～1370 行；#455 改的是 pipeline 的建立與 cube 點光影子的 fallback，約第 1685～1760、2523 行之後，沒有重疊）、`ShaderTool.cpp`（F1 只改檔頭註解與 `--keep` 的參數；#455 加 DXIL signature 的還原）。
   - 本機（Metal）：建置過；`ctest -L 'cpu|shader'` 298/298、`ctest -L gpu -R '^(sdl_gpu|render|image)'` 18/18。
+  - L1 run 48010235557（`5367c27d6`，手動 dispatch）：linux-x64、windows-x64、macos-arm64、CI gate 都 success。
 - **實機腳本跟著 #455 改（`9f74d2f33`）**：第 3 條判定改用 #455 的 `sdl_gpu_d3d12_capture.py`（debugger 接 OutputDebugString；SDL 經 `ID3D12InfoQueue1` 的轉送在使用者的機器沒生效，上面第一次實機的反證就是這個）。
   - 判定：capture 自己判得成（陽性對照 #821 收得到、沒有漏收），且 `sdl_gpu.texture_compress` 與 `sdl_gpu.lighting` 兩列都是 exit 0、有跑到案、`D3D12 ERROR` 0、#660 0。
   - 對照組（拿掉讀取餘量）也跑一次 capture，只記 F1 兩列的 `D3D12 ERROR` 數，不判定。gpu 標籤的記錄在 Windows 改成 capture 對全部 sdl_gpu gpu 測試的結論；其他平台照舊用 ctest。
