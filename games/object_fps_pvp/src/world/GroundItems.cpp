@@ -267,6 +267,7 @@ struct MoveStep final {
     PickupInQuery& items;
     K::Query<K::Write<Stack>>& stacks;
     K::Query<K::Write<WeaponTiming>>& timings;
+    K::Query<K::Read<Item>, K::Read<OnGround>>& ground;
     MovePlayers& players;
     K::Spawn<K::Bundle<Item, ItemIn>>& spawn;
     K::Despawn& despawn;
@@ -284,14 +285,23 @@ struct MoveOutcome final {
     std::uint32_t left = 0;
 };
 
-// An item leaves its place in the actor's tree: if the actor holds it in hand (its ActiveItem's slot, no change under
-// way), a change to the default weapon begins (#384's BeginChange: the reload stops; SwitchWeapons finds no weapon to
-// put away and takes the default weapon out at once over its draw). Declaration 4.5.
-void LeaveHand(MoveStep& step, const K::EntityId actor, const HeldEntry& from) {
+// An item leaves its place in the actor's tree (the tree already without it there): if the actor holds it in hand (its
+// ActiveItem's slot, no change under way), a change to the default weapon begins (#384's BeginChange: the reload stops;
+// SwitchWeapons finds no weapon to put away and takes the default weapon out at once over its draw). Declaration 4.5.
+// Under a change, it was one end of it and the other end is empty too: the change would end on the empty slot it began
+// at (SwitchWeapons), so it goes to the default weapon instead.
+void LeaveHand(MoveStep& step, OwnTree& tree, const K::EntityId actor, const HeldEntry& from) {
     if (from.in != 0) return;
     auto holding = step.players.GetMut<ActiveItem>(actor);
-    if (!holding || holding.Read().slot == 0 || holding.Read().slot != from.slot || holding.Read().Changing()) return;
-    ActiveItem begun = holding.Read();
+    if (!holding || holding.Read().slot == 0) return;
+    const ActiveItem& was = holding.Read();
+    if (!was.Changing()) {
+        if (was.slot != from.slot) return;
+    } else if (was.target == 0 || (from.slot != was.slot && from.slot != was.target) || tree.In(actor, was.slot) != nullptr ||
+               tree.In(actor, was.target) != nullptr) {
+        return;
+    }
+    ActiveItem begun = was;
     BeginChange(begun, 0, step.now, from.id, step.timings);
     holding.Get() = begun;
 }
@@ -316,7 +326,9 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, OwnTree& tree, c
                                                 const Walls& walls, const ItemOp& op) {
     const HeldEntry* found = tree.Find(op.item);
     if (found == nullptr) {
-        const bool there = step.items.Get<Item>(op.item) != nullptr && !step.removed.contains(op.item);
+        // Held by another, on the ground or made in this step by another: out of reach; removed or never there: gone.
+        const bool there = (step.items.Contains(op.item) || step.ground.Contains(op.item) || step.made.contains(op.item)) &&
+                           !step.removed.contains(op.item);
         return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
     }
     const HeldEntry from = *found;
@@ -326,7 +338,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, OwnTree& tree, c
         step.commands.Remove<ItemIn>(op.item);
         step.commands.Insert(op.item, *place);
         tree.Remove(op.item);
-        LeaveHand(step, actor, from);
+        LeaveHand(step, tree, actor, from);
         return MoveOutcome{};
     }
     if (!tree.Holds(op.holder)) return MoveOutcome{ItemRefusal::OutOfReach, 0};
@@ -346,7 +358,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, OwnTree& tree, c
             HeldEntry* moved = tree.Find(op.item);
             moved->in = tree.InOf(op.holder);
             moved->slot = op.slot;
-            LeaveHand(step, actor, from);
+            LeaveHand(step, tree, actor, from);
             return MoveOutcome{};
         }
         if (!merges) return MoveOutcome{ItemRefusal::SlotTaken, 0};
@@ -378,7 +390,8 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, OwnTree& tree, c
 }
 
 // E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
-void PickUp(MoveStep& step, OwnTree& tree, const Interacted& used, K::Query<K::Read<Item>, K::Read<OnGround>>& ground) {
+void PickUp(MoveStep& step, OwnTree& tree, const Interacted& used) {
+    K::Query<K::Read<Item>, K::Read<OnGround>>& ground = step.ground;
     const K::EntityId target = used.target;
     if (!ground.Contains(target) || step.taken.contains(target)) return;
     const Item item = *ground.Get<Item>(target);
@@ -452,11 +465,11 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
         for (ItemAsked& request : std::exchange(ledger->inbox, {})) work[request.actor].requests.push_back(std::move(request));
     }
     if (work.empty()) return {};
-    MoveStep step{*rules, tick->value, held, items, stacks, timings, players, spawn, despawn, commands, {}, {}, {}, {}};
+    MoveStep step{*rules, tick->value, held, items, stacks, timings, ground, players, spawn, despawn, commands, {}, {}, {}, {}};
     const bool playing = info->phase == MatchPhase::Playing && tick->value >= info->startTick;
     for (const auto& [actor, todo] : work) {
         OwnTree tree(*rules, actor, HeldEntries(held, items, stacks, actor));
-        for (const Interacted* used : todo.uses) PickUp(step, tree, *used, ground);
+        for (const Interacted* used : todo.uses) PickUp(step, tree, *used);
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestLedger::Kept* kept = ledger.Read().Find(request.user, request.request)) {
                 ledger->outbox.push_back(ItemRequestResult{request.peer, request.request, kept->refused, kept->left});
@@ -474,7 +487,9 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;
             }
-            ledger->Keep(request.user, ItemRequestLedger::Kept{request.request, outcome.refused, outcome.left});
+            // No player is not a request carried out (AskItemRequests does not keep it either): the same number is carried
+            // out once the user has a player.
+            if (outcome.refused != ItemRefusal::NoPlayer) ledger->Keep(request.user, ItemRequestLedger::Kept{request.request, outcome.refused, outcome.left});
             ledger->outbox.push_back(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
         }
     }

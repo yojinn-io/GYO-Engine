@@ -19,6 +19,11 @@
 - **既有測試的輸入隨地上物品表升版而改**（第 6 節的「改判定的檢證」，交使用者確認）：`InteractionTests` 原本拿第 1 版 `{"version":1,"reach":2.5}` 當「讀得進」的例子，`RuleLayerTests` 拿第 1 版當出貨表的鏡像。第 4.3.4 節定了第 2 版、第 1 版不再讀，所以這兩處改成第 2 版。①守的性質：讀檔把表裡的 `reach` 照原值讀進來、壞資料是讀檔錯誤、`rulesDigest` 跟著每個值變。②緩的面：沒有（「讀得進」的例子仍檢查 `reach` 的值，另加 `dropDistance`）。③緊的面：第 1 版從「讀得進」變成讀檔錯誤（新加的壞資料迴圈 `[pvp-i4m-ground-items-read-drop]` 檢查）。④原本的壞資料迴圈（`[pvp-ground-items-read-reach]`，全是第 1 版的壞樣本）照舊全部讀不進，判定沒動。⑤證據：`tests/object_fps_pvp/world/InteractionTests.cpp` 與 `RuleLayerTests.cpp` 的 diff、本機 `object_fps_pvp.world` 通過。
 - 重送照第 9.2 節第 13 條：Sim World 換掉時把還沒收到結果的請求交給 `ClientExchange`，下一個 Sim World 以 match id 對上同一場、等自己的玩家出現後照原編號送。
 
+修訂 4（2026-12-08，第 5 步的設計審查〔Opus／high〕指出、卡片照改）：
+- **正在換、兩端的武器同一步都被搬走**（第 4.5 節補一條）：原本 `SwitchWeapons` 會照「目標格不再有武器＝換槍取消」停回起點的格，而起點的格也空了，`ActiveItem` 停在空格上。改成：漏斗搬走的件是這次換槍的一端、另一端也空了，就照 4.5 第一條開始換到預設武器。只有一端被搬走時照舊（第 4.5 節第二條）。
+- **漏斗裡的 `NoPlayer` 也不記進帳本**（第 4.2 節補明）：`AskItemRequests` 的 `NoPlayer` 本來就不記；漏斗裡（Local 的請求、或請求到了而玩家這一步沒了）的 `NoPlayer` 原本會記，兩條路不一致。`NoPlayer` 不是「做過的請求」，不記；同一個編號在使用者有玩家後照常執行。
+- `Gone` 與 `OutOfReach` 照第 4.2 節的定義判（地上的件是「不在自己的樹裡」＝`OutOfReach`，不是 `Gone`）：實作原本只認 held 的件，已改，不動宣告。
+
 ---
 
 ## 0. 結論先講
@@ -135,7 +140,7 @@ struct ItemRequestResult final {                                              //
 ```
 
 - **拒絕的原因**（`ItemRefusal`，只說發生了什麼）：`NoPlayer`（這個使用者沒有玩家）、`NotPlaying`（還沒開打）、`NotAlive`、`Gone`（件不存在或不是物品）、`OutOfReach`（件或目標 holder 不在自己的樹裡）、`NoSuchSlot`、`WrongKind`（格不收這種）、`SlotTaken`（格裡有別的件、也不能併）、`Cycle`（會放進自己或自己的下層）、`TooDeep`（超過 `kMaxCarriedDepth`）、`BadCount`（拆的數量不是 1～疊數−1，或拆的不是疊）。「還沒翻出」由 I4-search 加。
-- **Match**（修訂 3）：Main/Update，`AskItemRequests` 照 `userId` 找玩家（`Owner`），把 `ItemAsked{actor, user, peer, request, op}` 放進帳本的 `inbox`；找不到玩家就把 `NoPlayer` 放進 `outbox`。漏斗在下一個 fixed step 取走 `inbox`，結果放 `outbox`；`SendItemResults`（Main/Update）把 `outbox` 送成 `ItemRequestResult`。不用訊息跨 Main 與 Fixed：rollback 的 RB-E8 擋（修訂 3）。
+- **Match**（修訂 3）：Main/Update，`AskItemRequests` 照 `userId` 找玩家（`Owner`），把 `ItemAsked{actor, user, peer, request, op}` 放進帳本的 `inbox`；找不到玩家就把 `NoPlayer` 放進 `outbox`（`NoPlayer` 不記進帳本，漏斗裡的也一樣；修訂 4）。漏斗在下一個 fixed step 取走 `inbox`，結果放 `outbox`；`SendItemResults`（Main/Update）把 `outbox` 送成 `ItemRequestResult`。不用訊息跨 Main 與 Fixed：rollback 的 RB-E8 擋（修訂 3）。
 - **Local**：Client 的 World 就是權威，請求直接放進 `inbox`（actor＝本機玩家、peer＝0），結果在同一個 World 收到。
 - **冪等**：`ItemRequestLedger`（權威的資源，不進 summary，照 `SeatedPlayers`）每個使用者記最近 256 個執行過的 `request` 與它的結果（先進先出）。同一個編號再來：不執行，回記下的結果。亂序沒關係（不靠編號遞增）。限制：被擠出 256 個之外的舊編號再送會再執行一次——要在那之後送了 256 個新請求才可能，寫明、不處理。
 - **編號**：Client 每一局開始時抽一個 64 位元的亂數當起點，之後每個請求 +1。Client 程式重開後重新抽，所以不會撞到上一個程式的編號。
@@ -205,6 +210,7 @@ PickupPlan PlanPickup(const GameRules&, std::span<const HeldEntry> held, const I
 
 - 漏斗搬走或丟下某件時，若它在 actor 的 `ActiveItem.slot`（且 `slot != 0`）：照 #384 開始一次換到預設武器（`BeginChange(active, 0, now, 那把武器, timings)`：換彈中止、彈匣與子彈不動）。下一步 `SwitchWeapons` 看到手上的格沒有武器，收槍時間是 0（`PvpWorld.cpp:584`：`hide` 為空），當步換成 0，再照拳頭的 `drawSeconds` 拔出來。不加新的轉換：#384 原有的「手上沒有武器＝立刻收完」直接接上。
 - 正在換、目標格的武器被搬走：#384 原有的「目標格不再有武器＝這次換槍取消」（`PvpWorld.cpp:589-592`），不改。
+- 正在換、起點與目標兩格的武器同一步都被搬走（修訂 4）：取消會停回空的起點格，所以改成開始換到預設武器（同第一條）。
 - 武器從角色的一格搬到角色的另一格：照格算——原來那格空了就換到預設武器，不跟著搬（出貨的資料裡武器格的種類不同，走不到）。
 - 搬進手上那一格（例：從背包搬進 `primary`）：不自動拿在手上；只有 E 撿起照 I2 的規則。
 

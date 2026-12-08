@@ -1666,6 +1666,8 @@ TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand
     CHECK(!match.Resource<PW::ItemRequestLedger>()->users.at(1).front().refused);
     // The hand empties (S6'); then G asks nothing.
     REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::ActiveItem>(own)->slot == 0; }));
+    setup.Frames(30);
+    CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-key] one press, one request: " << asked());
     pressG();
     setup.Frames(30);
     CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-fists] the fists in hand: no request");

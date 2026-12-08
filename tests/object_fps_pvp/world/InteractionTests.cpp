@@ -216,7 +216,9 @@ TEST_CASE("world: interaction: the interaction and ground item rules' reaches an
     // The ground items' version 2: the drop distance too, required and positive; version 1 is not read any more.
     for (const std::string& bad : {std::string(R"({"version": 2, "reach": 2, "drop_distance": 0})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": -1})"),
                                    std::string(R"({"version": 2, "reach": 0, "drop_distance": 0.6})"), std::string(R"({"version": 1, "reach": 2, "drop_distance": 0.6})"),
-                                   std::string(R"({"version": 1, "reach": 2})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": 0.6, "throw": 1})")}) {
+                                   std::string(R"({"version": 1, "reach": 2})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": 0.6, "throw": 1})"),
+                                   std::string(R"({"version": 2, "reach": 2})"), std::string(R"({"version": 2, "drop_distance": 0.6})"),
+                                   std::string(R"({"version": 2, "reach": "far", "drop_distance": 0.6})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": "near"})")}) {
         CAPTURE(bad);
         CHECK_FALSE_MESSAGE(sim::ParseGroundItemRules(bad, error).has_value(), "[pvp-i4m-ground-items-read-drop] " << bad);
     }
