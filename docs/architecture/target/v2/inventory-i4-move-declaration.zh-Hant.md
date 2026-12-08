@@ -8,6 +8,17 @@
 
 修訂 1（2026-12-08）：使用者在本卡答第 9.1 節兩題，原話「照建議」：**Q1＝B**（換彈先拿角色的格、再拿穿戴的容器，順序同撿起的放法）、**Q2＝A**（全部 high，第 3 步後的設計審查專看漏斗）。第 0、3.1、4.8、7.1、8、9.1 節的「Q1 選 B 時」改成已定。
 
+修訂 2（2026-12-08，實作第 1 步時卡片自查）：第 4.4 節疊的放法原寫「先照順序補**每個**同種的疊、再找空位」，會讓口袋還有空位時釘子先補進背包裡的疊——和 I4 統合 S11、第 3.2 節「口袋滿了往穿戴的容器放」不一致，也會讓商人與倉庫頁兩個既有測試（背包內容維持原樣）改判定。改成**一個 holder 一個 holder 來**：角色的格先補同種的疊、再放空位，放不完才輪到下一個容器。不改形狀、不改 Q1 的答案（拿子彈照同一個順序）；既有判定不用改。
+
+修訂 3（2026-12-08，實作第 2～4 步時卡片自查，跑測試時碰到的）：
+- **請求與結果經帳本跨 Main 與 Fixed，不用 `ItemAsked` 訊息**（第 4.1、4.2、9.2 節第 14 條）：Match 的 World 掛著 rollback Module，它的開場檢查 RB-E8 拒絕「在重演的排程裡讀、卻在重演範圍外寫」的訊息（`engine/modules/rollback/src/StateRollbackStrategy.cpp:112-142`：重演時不會再有那筆）。漏斗因為併了 I2 的撿起，必須在 FixedUpdate；所以 `ItemRequestLedger` 加 `inbox`（等著做的請求）與 `outbox`（等著送的結果）：Match 的 `AskItemRequests`（Main/Update，和上繳的 `TakeHandIns` 同一段）與 Local 的 Client 放進 `inbox`，漏斗在下一個 fixed step 整批取走；結果放 `outbox`，`SendItemResults`（Main/Update，每個 World 都掛；Match 排在 `AskItemRequests` 之後）送出。Fixed 裡不寫任何訊息。既有的按鍵也是經資源（step input）進 Fixed，同一個做法。`ItemAsked` 留作 `inbox` 的元素型別，不再是訊息。
+- **`MoveItems` 的參數**：Kernel 的 System 最多 16 個參數，玩家的四個 Query 合成一個，剛好 15 個。
+- **拒絕原因的順序**（第 4.3 節補明）：共同檢查（`NoPlayer`→`NotPlaying`→`NotAlive`→`Gone`→`OutOfReach`→`NoSuchSlot`→`WrongKind`→`Cycle`→`TooDeep`）之後才是各 op 自己的：Split 的 `BadCount`，再來搬或拆時的 `SlotTaken`。
+- **拆疊放到有別的件、又不能併的格＝`SlotTaken`**（第 4.3.2 節原本沒寫這種情況，照搬的規則）。
+- **丟下時場地邊界也當牆**（第 4.3.4 節）：前方那一點超出場地的寬深，放腳下。
+- **既有測試的輸入隨地上物品表升版而改**（第 6 節的「改判定的檢證」，交使用者確認）：`InteractionTests` 原本拿第 1 版 `{"version":1,"reach":2.5}` 當「讀得進」的例子，`RuleLayerTests` 拿第 1 版當出貨表的鏡像。第 4.3.4 節定了第 2 版、第 1 版不再讀，所以這兩處改成第 2 版。①守的性質：讀檔把表裡的 `reach` 照原值讀進來、壞資料是讀檔錯誤、`rulesDigest` 跟著每個值變。②緩的面：沒有（「讀得進」的例子仍檢查 `reach` 的值，另加 `dropDistance`）。③緊的面：第 1 版從「讀得進」變成讀檔錯誤（新加的壞資料迴圈 `[pvp-i4m-ground-items-read-drop]` 檢查）。④原本的壞資料迴圈（`[pvp-ground-items-read-reach]`，全是第 1 版的壞樣本）照舊全部讀不進，判定沒動。⑤證據：`tests/object_fps_pvp/world/InteractionTests.cpp` 與 `RuleLayerTests.cpp` 的 diff、本機 `object_fps_pvp.world` 通過。
+- 重送照第 9.2 節第 13 條：Sim World 換掉時把還沒收到結果的請求交給 `ClientExchange`，下一個 Sim World 以 match id 對上同一場、等自己的玩家出現後照原編號送。
+
 ---
 
 ## 0. 結論先講
@@ -98,8 +109,8 @@
 ### 4.1 漏斗 `MoveItems`
 
 - 取代 `PickUpItems`，同一個位置：FixedUpdate/PostUpdate，在 `JudgeInteractions` 之後；Match 與 Local World；`SkipDuringResimulation` 照舊（不回滾的決定資料只在權威寫）。
-- 讀兩種訊息：`Interacted`（E，這一步的）與 `ItemAsked`（請求，Match 由 `FromPeer<ItemRequest>` 轉來，Local 由 Client 在自己的 World 寫；4.2）。
-- **順序**：這一步所有的 actor 照 EntityId 由小到大；同一個 actor 先處理它的 E，再照 `ItemAsked` 寫入的順序處理請求。順序只看 World 裡的值，所以重播同一串輸入得到同一個結果。
+- 讀兩種輸入：`Interacted` 訊息（E，這一步的）與帳本 `inbox` 裡的 `ItemAsked`（請求，Match 由 `FromPeer<ItemRequest>` 轉來，Local 由 Client 放；4.2，修訂 3），`inbox` 每步整批取走。
+- **順序**：這一步所有的 actor 照 EntityId 由小到大；同一個 actor 先處理它的 E，再照 `ItemAsked` 放進 `inbox` 的順序處理請求。順序只看 World 裡的值，所以重播同一串輸入得到同一個結果。
 - **這一步已經動過的（帳本）**：Kernel 的指令在 System 之後才套用（Bevy 的 `Commands` 同樣延後，`bevy_ecs/src/system/commands/mod.rs:45`、`:1267-1273`），漏斗自己記：每件被搬的件的新位置（holder、格）、被刪的件、拆疊新生成的件、疊的數量（照 `PickUpItems` 的做法當場寫 `Stack`）。後面的操作讀位置一律經帳本，再退到 Query。這是 I4 統合 S11「自己記這一步已經動過的」。
 - 搬動一律是同一批指令裡「插入新的 `ItemIn`」或「拿掉 `ItemIn`＋放 `OnGround`」，沒有中間狀態（M2）。
 
@@ -124,8 +135,8 @@ struct ItemRequestResult final {                                              //
 ```
 
 - **拒絕的原因**（`ItemRefusal`，只說發生了什麼）：`NoPlayer`（這個使用者沒有玩家）、`NotPlaying`（還沒開打）、`NotAlive`、`Gone`（件不存在或不是物品）、`OutOfReach`（件或目標 holder 不在自己的樹裡）、`NoSuchSlot`、`WrongKind`（格不收這種）、`SlotTaken`（格裡有別的件、也不能併）、`Cycle`（會放進自己或自己的下層）、`TooDeep`（超過 `kMaxCarriedDepth`）、`BadCount`（拆的數量不是 1～疊數−1，或拆的不是疊）。「還沒翻出」由 I4-search 加。
-- **Match**：Main/PreUpdate，在 net 寫 `FromPeer<ItemRequest>` 之後，一個 System 照 `userId` 找玩家（`Owner`），寫 `ItemAsked{actor, user, peer, request, op}`；找不到玩家就直接回 `NoPlayer`。漏斗在下一個 fixed step 讀（保留訊息有自己的游標，`Declarations.hpp:42-49`）。
-- **Local**：Client 的 World 就是權威，請求直接寫成 `ItemAsked`（actor＝本機玩家、peer＝0），結果寫在同一個 World。
+- **Match**（修訂 3）：Main/Update，`AskItemRequests` 照 `userId` 找玩家（`Owner`），把 `ItemAsked{actor, user, peer, request, op}` 放進帳本的 `inbox`；找不到玩家就把 `NoPlayer` 放進 `outbox`。漏斗在下一個 fixed step 取走 `inbox`，結果放 `outbox`；`SendItemResults`（Main/Update）把 `outbox` 送成 `ItemRequestResult`。不用訊息跨 Main 與 Fixed：rollback 的 RB-E8 擋（修訂 3）。
+- **Local**：Client 的 World 就是權威，請求直接放進 `inbox`（actor＝本機玩家、peer＝0），結果在同一個 World 收到。
 - **冪等**：`ItemRequestLedger`（權威的資源，不進 summary，照 `SeatedPlayers`）每個使用者記最近 256 個執行過的 `request` 與它的結果（先進先出）。同一個編號再來：不執行，回記下的結果。亂序沒關係（不靠編號遞增）。限制：被擠出 256 個之外的舊編號再送會再執行一次——要在那之後送了 256 個新請求才可能，寫明、不處理。
 - **編號**：Client 每一局開始時抽一個 64 位元的亂數當起點，之後每個請求 +1。Client 程式重開後重新抽，所以不會撞到上一個程式的編號。
 - **codec**：`ItemRequest`、`ItemRequestResult` 各一個，版本 1；每個欄位定長寫（`EntityId` 8 bytes、`slot` 與 `count` 4 bytes、`kind` 1 byte）；`kind` 或拒絕的原因不認得＝`decode` 回 false（net 丟掉並計數）。加了一個 Client 訊息與一個 Server 訊息，net 的協議 hash 會變（預期：舊 Client 連不上新 Match）。
@@ -146,6 +157,7 @@ struct ItemRequestResult final {                                              //
 - 件要是疊，`count` 在 1～疊數−1，否則 `BadCount`。
 - 目標格空著：Match 生成一個新的物品實體（`Item`、`Stack{count}`、`ItemIn{holder, slot}`），來源減 `count`。新實體只在權威生成（防複製第 1 條）。
 - 目標格是同種的疊：照搬的併法，只併 `count` 個；併不完的留在來源。
+- 目標格有別的件、又不能併＝`SlotTaken`（修訂 3）。
 - flecs 的 `transfer_item` 是同一個意思：同種的疊加上去、刪來源，否則搬整件（`flecs/examples/cpp/game_mechanics/inventory_system/src/main.cpp:132-155`）；拆疊在 flecs 範例沒有，塔科夫類的伺服器拆疊時由伺服器給新件 id（**憑記憶，未確認**）。
 
 #### 4.3.3 撿起（E，I2 的路併進來）
@@ -158,7 +170,7 @@ struct ItemRequestResult final {                                              //
 #### 4.3.4 丟下（Drop）
 
 - 整件丟（疊整疊丟、容器連內容丟）；同一批指令拿掉 `ItemIn`、放 `OnGround`。
-- 位置：玩家腳的位置往面向的水平方向 `drop_distance` 公尺，朝向＝玩家的朝向。玩家腳到那一點之間碰到牆（照開槍用的同一組牆）就放在腳下。高度：從那一點往下找第一個面（牆盒的頂或地板平面）；找不到就放在腳的高度。
+- 位置：玩家腳的位置往面向的水平方向 `drop_distance` 公尺，朝向＝玩家的朝向。玩家腳到那一點之間碰到牆（照開槍用的同一組牆），或那一點超出場地的寬深（修訂 3），就放在腳下。高度：從那一點往下找第一個面（牆盒的頂或地板平面）；找不到就放在腳的高度。
 - `drop_distance` 是規則資料：`rules/ground_item_rules.json` 升到第 2 版，加 `drop_distance`（出貨 0.6；必填，程式不留預設），進 `rulesDigest`。地上物品的規則本來就在這張表（`reach`），丟下屬同一類。
 - lightyear 的範例同一個形：丟下在 Server 的 System 裡同一批指令拿掉持有的關係、加上地上的物理（`lightyear/examples/timeline_switch/src/server.rs:91-103`）。
 
@@ -184,7 +196,7 @@ PickupPlan PlanPickup(const GameRules&, std::span<const HeldEntry> held, const I
 ```
 
 - **放的位置的順序**（一個函式 `PlacesInOrder`，`PlanPickup` 與 4.8 都用）：先角色的格（格序）；再照前序走 held 裡的容器——每一層照格序，容器自己的格接在它的位置之後；每個容器照它的 `container` 的格序。出貨的資料：角色 1～7 格，再背包的 `pack_1`～`pack_6`。
-- 疊：先照這個順序補每個同種的疊；剩下的放第一個種類對得上、層數放得下的空位；再剩下的留在地上。不疊的件：第一個空位。和 I2 的規則相同，只是位置從「角色的格」變成「角色的格再加穿戴的容器」；held 裡沒有容器時，結果和現在逐件相同（既有測試不改判定）。
+- 疊（修訂 2）：一個 holder 一個 holder 照順序來——先補這個 holder 同種的疊（照格序），剩下的整件放進它第一個種類對得上、層數放得下的空格；放不完才輪到下一個 holder。例：口袋有空位時不補背包裡的疊；口袋滿了才補背包的疊、放背包的空格。全部放不完的留在地上。不疊的件：照順序第一個空位。held 裡沒有容器時，結果和 I2 逐件相同（既有測試不改判定）。
 - `HeldEntries`：從角色的 `HeldItems` 往下遞迴，每件記 `in`。
 - **`CarriedPlacer`**（商人、倉庫頁）：把「身上」的樹攤成 `HeldEntry`（id＝前序位置＋1，`in`＝父那件的 id）；`into != 0` 時把件加進那一件的 `contents`。商人的「全部放得下才給」、倉庫頁的「整件搬」都不改，只是放得進背包了。
 - 層數：位置的深度＋`height` > `kMaxCarriedDepth` 的位置跳過。存檔超過這個深度會讀不回來（I4-data 4.4），所以三個呼叫的地方都要擋，放在 `PlanPickup` 一處。
@@ -336,7 +348,7 @@ PickupPlan PlanPickup(const GameRules&, std::span<const HeldEntry> held, const I
 11. **丟下的距離是規則資料**（`ground_item_rules.json` 第 2 版 `drop_distance`，出貨 0.6 m，必填）；碰牆放腳下、往下找第一個面。
 12. **G 鍵只丟手上的件**；手上是拳頭不送。背包裡的件怎麼丟由 I4-ui 的畫面送同一個 `Drop`。
 13. **Client 重新入座時重送沒收到結果的請求**（照上繳重送的那條路），冪等在這裡才真正用得到。
-14. **Match 的請求先轉成遊戲的 `ItemAsked` 再進漏斗**：Local World 直接寫 `ItemAsked`，漏斗不分 Match 或 Local。
+14. **Match 的請求先轉成遊戲的 `ItemAsked` 再進漏斗**：Local World 直接放 `ItemAsked`，漏斗不分 Match 或 Local。修訂 3：`ItemAsked` 經帳本的 `inbox` 交給漏斗，不是訊息。
 
 ### 9.3 要轉給其他卡的（主會話轉）
 

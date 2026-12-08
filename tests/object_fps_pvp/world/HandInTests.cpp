@@ -6,6 +6,7 @@
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/CarriedWire.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 
 #include <chrono>
 #include <optional>
@@ -956,4 +957,54 @@ TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a
         Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60),
         Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_3", 4, 0)})};
     CHECK_MESSAGE(out.items == expected, "[pvp-i4d-carried-out-tree]");
+}
+
+TEST_CASE("world: item requests: the codecs read back what they write; an operation or a refusal the reader does not know does not read") {
+    const PW::ItemRequest request{0xFEDCBA9876543210ULL, PW::ItemOp{PW::ItemOpKind::Split, 41, 42, 3, 7}};
+    PW::ItemRequest back;
+    CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), request, back) && back == request), "[pvp-i4m-wire-round-trip] the request");
+    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount}) {
+        const PW::ItemRequestResult result{0, 9, refused, 0};
+        PW::ItemRequestResult resultBack;
+        CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), result, resultBack) && resultBack == result), "[pvp-i4m-wire-round-trip] a refusal");
+    }
+    const PW::ItemRequestResult done{0, 10, std::nullopt, 5};
+    PW::ItemRequestResult doneBack{0, 0, PW::ItemRefusal::Gone, 0};
+    CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), done, doneBack) && doneBack == done), "[pvp-i4m-wire-round-trip] done, with what was left");
+    // The Peer is the recipient's: not on the wire.
+    PW::ItemRequestResult peerBack;
+    REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
+    CHECK(peerBack.peer == 0);
+
+    // A kind past the three, a refusal past the eleven (the byte after them says none), do not read.
+    const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
+        std::vector<std::byte> bytes;
+        N::NetWriter writer(bytes);
+        codec.encode(writer, message);
+        bytes.at(at) = value;
+        N::NetReader reader(bytes);
+        auto read = message;
+        return codec.decode(reader, read);
+    };
+    CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{2}), "the byte after the number is the kind");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{3}), "[pvp-i4m-wire-unknown] an unknown kind");
+    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{10}), "the byte after the number is the refusal");
+    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{11}), "eleven: none refused");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{12}), "[pvp-i4m-wire-unknown] an unknown refusal");
+}
+
+TEST_CASE("world: item requests: the ledger keeps each user's latest 256 results, the oldest dropped first") {
+    PW::ItemRequestLedger ledger;
+    ledger.Keep(1, {500, PW::ItemRefusal::SlotTaken, 0});
+    ledger.Keep(2, {500, std::nullopt, 3});
+    REQUIRE(ledger.Find(1, 500) != nullptr);
+    CHECK(ledger.Find(1, 500)->refused == PW::ItemRefusal::SlotTaken);
+    CHECK_MESSAGE(ledger.Find(2, 500)->left == 3U, "each user its own numbers");
+    CHECK(ledger.Find(1, 501) == nullptr);
+    for (std::uint64_t n = 0; n < PW::kItemRequestsKept - 1; ++n) ledger.Keep(1, {1000 + n, std::nullopt, 0});
+    CHECK_MESSAGE(ledger.Find(1, 500) != nullptr, "[pvp-i4m-ledger-keep] 256 kept");
+    ledger.Keep(1, {9999, std::nullopt, 0});
+    CHECK_MESSAGE(ledger.Find(1, 500) == nullptr, "[pvp-i4m-ledger-keep] the 257th drops the oldest");
+    CHECK(ledger.Find(1, 1000) != nullptr);
+    CHECK(ledger.Find(2, 500) != nullptr);
 }

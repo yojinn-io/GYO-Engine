@@ -9,6 +9,7 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
@@ -188,6 +189,23 @@ public:
     void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
     [[nodiscard]] std::uint64_t LeaveSends() const noexcept { return leaveSends_.load(std::memory_order_relaxed); }
 
+    // The item requests a Sim World sent that had no result yet when it went, and the match they were sent to
+    // (inventory-i4-move declaration 4.7): the next Sim World of that match sends them again, by their numbers (the
+    // Match carries a number out once). A screen change keeps them (Reset does not clear them): only the next Sim
+    // World's take does, whichever match it plays.
+    struct ItemRequestsInFlight final {
+        std::uint64_t match = 0;
+        std::vector<world::ItemRequest> requests;
+    };
+    void PutItemRequests(ItemRequestsInFlight inFlight) {
+        const std::lock_guard<std::mutex> lock(itemRequestsLock_);
+        itemRequests_ = std::move(inFlight);
+    }
+    [[nodiscard]] ItemRequestsInFlight TakeItemRequests() {
+        const std::lock_guard<std::mutex> lock(itemRequestsLock_);
+        return std::exchange(itemRequests_, {});
+    }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
@@ -225,6 +243,8 @@ private:
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;
     std::atomic<std::uint64_t> leaveSends_{0};
+    std::mutex itemRequestsLock_;
+    ItemRequestsInFlight itemRequests_;
 };
 
 } // namespace object_fps_pvp::client

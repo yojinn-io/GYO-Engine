@@ -3,6 +3,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/Wielding.hpp"
 
@@ -10,11 +11,14 @@
 #include "engine/base/Assert.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/SpatialQuery.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
 #include <limits>
+#include <map>
+#include <utility>
 #include <set>
 #include <string>
 
@@ -37,42 +41,82 @@ T::Transform GroundPose(const GameRules& rules, const Item& item, const OnGround
     return pose;
 }
 
-PickupPlan PlanPickup(const GameRules& rules, const std::span<const HeldEntry> held, const Item& item, const std::optional<std::uint32_t> count) {
+std::vector<HeldPlace> PlacesInOrder(const GameRules& rules, const std::span<const HeldEntry> held) {
+    std::vector<HeldPlace> places;
+    for (std::size_t i = 0; i < rules.slots.size(); ++i) places.push_back(HeldPlace{0, static_cast<std::uint32_t>(i + 1), rules.slots[i].kind, 1});
+    // The containers directly in one holder (0: the holder itself), by slot.
+    const auto containersIn = [&](const K::EntityId in) {
+        std::vector<const HeldEntry*> found;
+        for (const HeldEntry& entry : held) {
+            if (entry.in != in || entry.item.definition >= rules.items.size()) continue;
+            if (!rules.items[entry.item.definition].container.empty()) found.push_back(&entry);
+        }
+        std::sort(found.begin(), found.end(), [](const HeldEntry* a, const HeldEntry* b) { return a->slot < b->slot; });
+        return found;
+    };
+    // A container's own slots, then the containers inside it; depth: how deep an item put in its slots is.
+    const auto visit = [&](const auto& self, const HeldEntry& container, const std::uint32_t depth) -> void {
+        if (depth > kMaxCarriedDepth) return;
+        const std::vector<sim::EquipmentSlot>& slots = rules.items[container.item.definition].container;
+        for (std::size_t i = 0; i < slots.size(); ++i) places.push_back(HeldPlace{container.id, static_cast<std::uint32_t>(i + 1), slots[i].kind, depth});
+        for (const HeldEntry* inner : containersIn(container.id)) self(self, *inner, depth + 1);
+    };
+    for (const HeldEntry* container : containersIn(0)) visit(visit, *container, 2);
+    return places;
+}
+
+PickupPlan PlanPickup(const GameRules& rules, const std::span<const HeldEntry> held, const Item& item, const std::optional<std::uint32_t> count,
+                      const std::uint32_t height) {
     PickupPlan plan;
     const sim::ItemDefinition& definition = rules.items[item.definition];
-    // The first free slot, in the character's order, of a kind the item goes in (0: none).
-    const auto freeSlot = [&]() -> std::uint32_t {
-        for (std::size_t i = 0; i < rules.slots.size(); ++i) {
-            const auto slot = static_cast<std::uint32_t>(i + 1);
-            if (std::find(definition.slots.begin(), definition.slots.end(), rules.slots[i].kind) == definition.slots.end()) continue;
-            if (std::none_of(held.begin(), held.end(), [&](const HeldEntry& entry) { return entry.slot == slot; })) return slot;
-        }
-        return 0;
+    const std::vector<HeldPlace> places = PlacesInOrder(rules, held);
+    // Whether a place is free for the item: of a kind it goes in, nothing in it, and its tree no deeper than
+    // kMaxCarriedDepth from there.
+    const auto free = [&](const HeldPlace& place) {
+        if (place.depth + height - 1 > kMaxCarriedDepth) return false;
+        if (std::find(definition.slots.begin(), definition.slots.end(), place.kind) == definition.slots.end()) return false;
+        return std::none_of(held.begin(), held.end(), [&](const HeldEntry& entry) { return entry.in == place.in && entry.slot == place.slot; });
+    };
+    const auto putInto = [&](const HeldPlace& place) {
+        plan.into = place.in;
+        plan.slot = place.slot;
     };
     // An item that stacks has its count (every stackable item is made with a Stack): a caller without one is wrong.
     GYO_ASSERT(!definition.stack || count.has_value());
     if (!definition.stack) {
-        plan.slot = freeSlot();
-        if (plan.slot == 0) plan.refused = PickupRefusal::NoSlot;
+        const auto found = std::find_if(places.begin(), places.end(), free);
+        if (found == places.end()) {
+            plan.refused = PickupRefusal::NoSlot;
+        } else {
+            putInto(*found);
+        }
         return plan;
     }
-    // A stack: into the holder's stacks of the same item, by slot, each up to the item's stack.
-    std::vector<const HeldEntry*> same;
-    for (const HeldEntry& entry : held) {
-        if (entry.item.definition == item.definition && entry.count && entry.slot != 0) same.push_back(&entry);
-    }
-    std::sort(same.begin(), same.end(), [](const HeldEntry* a, const HeldEntry* b) { return a->slot < b->slot; });
+    // A stack, holder by holder in the places' order (the character's slots, then each container's): first into that
+    // holder's stacks of the same item by slot, each up to the item's stack, then what is left whole into its first free
+    // slot; only what does not fit there goes on to the next holder (the pockets full, into the pack).
     std::uint32_t rest = count.value_or(0);
-    for (const HeldEntry* entry : same) {
-        if (rest == 0) break;
-        if (*entry->count >= *definition.stack) continue;
-        const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);
-        plan.merges.emplace_back(entry->id, added);
-        rest -= added;
+    for (auto group = places.begin(); group != places.end() && rest != 0;) {
+        const K::EntityId in = group->in;
+        const auto end = std::find_if(group, places.end(), [&](const HeldPlace& place) { return place.in != in; });
+        for (auto place = group; place != end && rest != 0; ++place) {
+            for (const HeldEntry& entry : held) {
+                if (entry.in != in || entry.slot != place->slot || entry.item.definition != item.definition || !entry.count) continue;
+                if (*entry.count >= *definition.stack) continue;
+                const std::uint32_t added = std::min(rest, *definition.stack - *entry.count);
+                plan.merges.emplace_back(entry.id, added);
+                rest -= added;
+            }
+        }
+        if (rest != 0) {
+            if (const auto found = std::find_if(group, end, free); found != end) {
+                putInto(*found);
+                return plan;
+            }
+        }
+        group = end;
     }
     if (rest == 0) return plan;
-    plan.slot = freeSlot();
-    if (plan.slot != 0) return plan;
     if (plan.merges.empty()) {
         plan.refused = PickupRefusal::NoRoom;
         return plan;
@@ -99,7 +143,7 @@ void TakeGroundDerived(Commands& commands, const K::EntityId id) {
 // Both ends, FixedUpdate/First: each item on the ground stands where its OnGround says (its pose made again when it
 // differs), and the first time it is a reachable Sensor box (collider, Sensor, Interactable, the ground item reach); an item
 // that carries them and is no longer on the ground (a Client told of a pickup) loses them. (The authority takes them
-// off in the pickup's own batch: PickUpItems.)
+// off in the pickup's own batch: MoveItems.)
 K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying, K::Query<K::Read<T::Transform>> poses,
                                 K::Query<K::Read<Sensor>> sensors, K::Query<K::Read<Item>, K::Read<Sensor>, K::Without<OnGround>> lifted,
                                 K::Res<GameRules> rules, GroundDerived commands) {
@@ -115,58 +159,331 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
     lifted.ForEach([&](const K::EntityId id, const Item&, const Sensor&) { TakeGroundDerived(commands, id); });
     return {};
 }
-// The authority, FixedUpdate/PostUpdate after JudgeInteractions: each Interacted (in the actors' ascending order) whose
-// target is an item on the ground is picked up by PlanPickup. Taking an item off the ground (OnGround off, its ItemIn
-// in) is one batch of commands; the stacks' counts are written at once, so a later actor in the step sees what an
-// earlier one left. An item an earlier actor took whole is not there for a later one (the commands apply after the
-// System). A weapon picked up empty-handed (ActiveItem 0, no change under way) is changed to, as a select of its slot
-// would (SwitchWeapons puts the default weapon away and takes it out over its draw). When something moved to the actor, its PickupRecord
-// takes the step's tick (the pickup sound's; sound-fill declaration 2.2).
-K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
-                            PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks,
-                            K::Query<K::Write<WeaponTiming>> timings, K::Query<K::Write<ActiveItem>> active,
-                            K::Query<K::Write<PickupRecord>> records, K::Res<GameRules> rules,
-                            K::Despawn despawn,
-                            K::CommandsFor<K::Inserts<ItemIn>, K::Removes<OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>
-                                commands) {
-    std::set<K::EntityId> taken;
-    for (const Interacted* used : interacted.Read()) {
-        const K::EntityId target = used->target;
-        if (!ground.Contains(target) || taken.contains(target)) continue;
-        const Item item = *ground.Get<Item>(target);
-        std::optional<std::uint32_t> count;
-        if (const Stack* stack = stacks.Get<Stack>(target)) count = stack->count;
-        const std::vector<HeldEntry> entries = HeldEntries(held, items, stacks, used->actor);
-        const PickupPlan plan = PlanPickup(*rules, entries, item, count);
-        if (plan.refused) continue;
-        std::uint32_t merged = 0;
-        for (const auto& [into, added] : plan.merges) {
-            stacks.GetMut<Stack>(into)->count += added;
-            merged += added;
+// ---- MoveItems: the one System that moves items (inventory-i4-move declaration 4.1)
+
+// An actor's own tree as the step has changed it so far: its items, each with the container it is in (0: the actor
+// itself). Every move of the actor's in this step reads and writes it (the commands apply after the System), and
+// another actor never reaches this tree.
+class OwnTree final {
+public:
+    OwnTree(const GameRules& rules, const K::EntityId actor, std::vector<HeldEntry> entries) : rules_(rules), actor_(actor), entries_(std::move(entries)) {}
+
+    [[nodiscard]] const std::vector<HeldEntry>& Entries() const noexcept { return entries_; }
+    [[nodiscard]] HeldEntry* Find(const K::EntityId id) {
+        const auto found = std::find_if(entries_.begin(), entries_.end(), [id](const HeldEntry& entry) { return entry.id == id; });
+        return found == entries_.end() ? nullptr : &*found;
+    }
+    // A holder's id as the entries' in says it (0: the actor).
+    [[nodiscard]] K::EntityId InOf(const K::EntityId holder) const noexcept { return holder == actor_ ? 0 : holder; }
+    [[nodiscard]] K::EntityId HolderOf(const K::EntityId in) const noexcept { return in == 0 ? actor_ : in; }
+    // Whether the holder is the actor or a container in its tree, and its slot list (empty: an item that is no
+    // container).
+    [[nodiscard]] bool Holds(const K::EntityId holder) { return holder == actor_ || Find(holder) != nullptr; }
+    [[nodiscard]] const std::vector<sim::EquipmentSlot>& SlotsOf(const K::EntityId holder) {
+        if (holder == actor_) return rules_.slots;
+        return rules_.items[Find(holder)->item.definition].container;
+    }
+    // How deep a holder is (the actor 0; an item in the actor's slot 1).
+    [[nodiscard]] std::uint32_t DepthOf(const K::EntityId holder) {
+        std::uint32_t depth = 0;
+        for (K::EntityId at = InOf(holder); at != 0; at = Find(at)->in) ++depth;
+        return depth;
+    }
+    // How deep an item's own tree goes (1: it holds nothing).
+    [[nodiscard]] std::uint32_t HeightOf(const K::EntityId item) const {
+        std::uint32_t height = 1;
+        for (const HeldEntry& entry : entries_) {
+            if (entry.in == item) height = std::max(height, 1 + HeightOf(entry.id));
         }
-        if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;
-        if (merged != 0 || plan.slot != 0) {
-            if (auto record = records.GetMut<PickupRecord>(used->actor); record && record.Read().tick != used->tick) record->tick = used->tick;
+        return height;
+    }
+    // Whether the holder is the item or inside it.
+    [[nodiscard]] bool Within(const K::EntityId holder, const K::EntityId item) {
+        for (K::EntityId at = InOf(holder); at != 0; at = Find(at)->in) {
+            if (at == item) return true;
         }
-        if (plan.slot != 0) {
-            commands.Remove<OnGround>(target);
-            TakeGroundDerived(commands, target);
-            commands.Insert(target, ItemIn{used->actor, plan.slot});
-            if (timings.Get<WeaponTiming>(target) != nullptr) timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
-            if (BaseWeaponRules(*rules, item) != nullptr) {
-                // Empty-handed (the default weapon in hand, no change under way): a change to the weapon picked up
-                // begins as a select begins one (BeginChange) -- the default weapon is put away, then the new one taken out.
-                if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
-                    ActiveItem begun = holding.Read();
-                    // The default weapon in hand keeps its state on the player.
-                    BeginChange(begun, plan.slot, used->tick, used->actor, timings);
-                    holding.Get() = begun;
-                }
+        return false;
+    }
+    [[nodiscard]] HeldEntry* In(const K::EntityId holder, const std::uint32_t slot) {
+        const K::EntityId in = InOf(holder);
+        const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const HeldEntry& entry) { return entry.in == in && entry.slot == slot; });
+        return found == entries_.end() ? nullptr : &*found;
+    }
+    void Add(const HeldEntry& entry) { entries_.push_back(entry); }
+    // The item and what is inside it leave the tree.
+    void Remove(const K::EntityId item) {
+        std::vector<K::EntityId> gone{item};
+        for (std::size_t i = 0; i < gone.size(); ++i) {
+            for (const HeldEntry& entry : entries_) {
+                if (entry.in == gone[i]) gone.push_back(entry.id);
             }
-            taken.insert(target);
-        } else if (plan.left == 0) {
-            despawn.Entity(target);
-            taken.insert(target);
+        }
+        std::erase_if(entries_, [&](const HeldEntry& entry) { return std::find(gone.begin(), gone.end(), entry.id) != gone.end(); });
+    }
+
+private:
+    const GameRules& rules_;
+    K::EntityId actor_;
+    std::vector<HeldEntry> entries_;
+};
+
+// Where an item a player drops lands (declaration 4.3.4): drop_distance before its feet along its facing, facing as it
+// does; a wall between (the walls a shot meets, from the feet raised by the body's radius) or the arena's bounds past
+// there: at its feet. Its height: the first face below (a wall's top or the floor plane), looked for from that raised
+// height down to the kill height; none: its feet's.
+Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const PlayerBody& body) {
+    const float distance = rules.tables.groundItems.dropDistance;
+    const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
+    const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, rules.body.radius, 0.0F};
+    const Math::Vec3 at = body.feet + ahead * distance;
+    bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
+    if (!blocked) {
+        auto wall = P::CastRay(walls, Math::Ray{raised, ahead}, distance);
+        if (!wall) return Base::Err(std::move(wall).error());
+        blocked = wall->has_value();
+    }
+    if (blocked) return OnGround{body.feet, body.yaw};
+    const Math::Ray down{Math::Vec3{at.x, raised.y, at.z}, Math::Vec3{0.0F, -1.0F, 0.0F}};
+    std::optional<float> below = FloorAlong(rules, down);
+    if (const float range = raised.y - rules.arena.killHeight; range > 0.0F) {
+        auto face = P::CastRay(walls, down, range);
+        if (!face) return Base::Err(std::move(face).error());
+        if (*face && (!below || (*face)->hit.t < *below)) below = (*face)->hit.t;
+    }
+    return OnGround{Math::Vec3{at.x, below ? raised.y - *below : body.feet.y, at.z}, body.yaw};
+}
+
+// The players as the moves read and write them: where each stands (a drop), whether it lives, what it holds in hand
+// and when it last picked something up.
+using MovePlayers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<PickupRecord>>;
+using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
+                                    K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
+
+// What MoveItems works with for one step.
+struct MoveStep final {
+    const GameRules& rules;
+    std::uint64_t now = 0;
+    PickupHeldQuery& held;
+    PickupInQuery& items;
+    K::Query<K::Write<Stack>>& stacks;
+    K::Query<K::Write<WeaponTiming>>& timings;
+    MovePlayers& players;
+    K::Spawn<K::Bundle<Item, ItemIn>>& spawn;
+    K::Despawn& despawn;
+    MoveCommands& commands;
+    // Items the step took off the ground or removed (an item taken whole is not there for a later actor), the items it
+    // made (their Stack is inserted at the end), and the counts it changed.
+    std::set<K::EntityId> taken;
+    std::set<K::EntityId> removed;
+    std::set<K::EntityId> made;
+    std::map<K::EntityId, std::uint32_t> counts;
+};
+
+struct MoveOutcome final {
+    std::optional<ItemRefusal> refused;
+    std::uint32_t left = 0;
+};
+
+// An item leaves its place in the actor's tree: if the actor holds it in hand (its ActiveItem's slot, no change under
+// way), a change to the default weapon begins (#384's BeginChange: the reload stops; SwitchWeapons finds no weapon to
+// put away and takes the default weapon out at once over its draw). Declaration 4.5.
+void LeaveHand(MoveStep& step, const K::EntityId actor, const HeldEntry& from) {
+    if (from.in != 0) return;
+    auto holding = step.players.GetMut<ActiveItem>(actor);
+    if (!holding || holding.Read().slot == 0 || holding.Read().slot != from.slot || holding.Read().Changing()) return;
+    ActiveItem begun = holding.Read();
+    BeginChange(begun, 0, step.now, from.id, step.timings);
+    holding.Get() = begun;
+}
+
+void SetCount(MoveStep& step, OwnTree& tree, const K::EntityId id, const std::uint32_t count) {
+    tree.Find(id)->count = count;
+    step.counts[id] = count;
+}
+
+// Count of a stack onto another of the same item, up to the item's stack: how many went (0: none fits).
+std::uint32_t Merge(MoveStep& step, OwnTree& tree, HeldEntry& from, HeldEntry& onto, const std::uint32_t count) {
+    const std::uint32_t most = *step.rules.items[onto.item.definition].stack;
+    const std::uint32_t added = std::min(count, most - std::min(most, *onto.count));
+    if (added == 0) return 0;
+    SetCount(step, tree, onto.id, *onto.count + added);
+    SetCount(step, tree, from.id, *from.count - added);
+    return added;
+}
+
+// One request on the actor's tree (declaration 4.3): the checks in their order, then the operation.
+Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, OwnTree& tree, const K::EntityId actor, const PlayerBody& body,
+                                                const Walls& walls, const ItemOp& op) {
+    const HeldEntry* found = tree.Find(op.item);
+    if (found == nullptr) {
+        const bool there = step.items.Get<Item>(op.item) != nullptr && !step.removed.contains(op.item);
+        return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
+    }
+    const HeldEntry from = *found;
+    if (op.kind == ItemOpKind::Drop) {
+        auto place = DropPlace(walls, step.rules, body);
+        if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
+        step.commands.Remove<ItemIn>(op.item);
+        step.commands.Insert(op.item, *place);
+        tree.Remove(op.item);
+        LeaveHand(step, actor, from);
+        return MoveOutcome{};
+    }
+    if (!tree.Holds(op.holder)) return MoveOutcome{ItemRefusal::OutOfReach, 0};
+    const std::vector<sim::EquipmentSlot>& slots = tree.SlotsOf(op.holder);
+    if (op.slot == 0 || op.slot > slots.size()) return MoveOutcome{ItemRefusal::NoSuchSlot, 0};
+    const std::vector<std::string>& kinds = step.rules.items[from.item.definition].slots;
+    if (std::find(kinds.begin(), kinds.end(), slots[op.slot - 1].kind) == kinds.end()) return MoveOutcome{ItemRefusal::WrongKind, 0};
+    if (op.holder == op.item || tree.Within(op.holder, op.item)) return MoveOutcome{ItemRefusal::Cycle, 0};
+    if (tree.DepthOf(op.holder) + tree.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};
+    if (op.kind == ItemOpKind::Split && (!from.count || op.count == 0 || op.count >= *from.count)) return MoveOutcome{ItemRefusal::BadCount, 0};
+    HeldEntry* there = tree.In(op.holder, op.slot);
+    const bool merges = there != nullptr && there->id != op.item && there->item.definition == from.item.definition && there->count && from.count;
+    if (op.kind == ItemOpKind::Move) {
+        if (there != nullptr && there->id == op.item) return MoveOutcome{};
+        if (there == nullptr) {
+            step.commands.Insert(op.item, ItemIn{op.holder, op.slot});
+            HeldEntry* moved = tree.Find(op.item);
+            moved->in = tree.InOf(op.holder);
+            moved->slot = op.slot;
+            LeaveHand(step, actor, from);
+            return MoveOutcome{};
+        }
+        if (!merges) return MoveOutcome{ItemRefusal::SlotTaken, 0};
+        HeldEntry& source = *tree.Find(op.item);
+        if (Merge(step, tree, source, *there, *from.count) == 0) return MoveOutcome{ItemRefusal::SlotTaken, 0};
+        const std::uint32_t left = *source.count;
+        if (left == 0) {
+            step.despawn.Entity(op.item);
+            step.removed.insert(op.item);
+            step.counts.erase(op.item);
+            tree.Remove(op.item);
+        }
+        return MoveOutcome{std::nullopt, left};
+    }
+    // Split.
+    if (there == nullptr) {
+        auto made = step.spawn.New(from.item, ItemIn{op.holder, op.slot});
+        if (!made) return Base::Err(std::move(made).error());
+        step.made.insert(*made);
+        tree.Add(HeldEntry{*made, op.slot, from.item, op.count, tree.InOf(op.holder)});
+        step.counts[*made] = op.count;
+        SetCount(step, tree, op.item, *from.count - op.count);
+        return MoveOutcome{};
+    }
+    if (!merges) return MoveOutcome{ItemRefusal::SlotTaken, 0};
+    const std::uint32_t added = Merge(step, tree, *tree.Find(op.item), *there, op.count);
+    if (added == 0) return MoveOutcome{ItemRefusal::SlotTaken, 0};
+    return MoveOutcome{std::nullopt, op.count - added};
+}
+
+// E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
+void PickUp(MoveStep& step, OwnTree& tree, const Interacted& used, K::Query<K::Read<Item>, K::Read<OnGround>>& ground) {
+    const K::EntityId target = used.target;
+    if (!ground.Contains(target) || step.taken.contains(target)) return;
+    const Item item = *ground.Get<Item>(target);
+    std::optional<std::uint32_t> count;
+    if (const auto found = step.counts.find(target); found != step.counts.end()) {
+        count = found->second;
+    } else if (const Stack* stack = step.stacks.Get<Stack>(target)) {
+        count = stack->count;
+    }
+    const PickupPlan plan = PlanPickup(step.rules, tree.Entries(), item, count, HeldHeight(step.held, target));
+    if (plan.refused) return;
+    std::uint32_t merged = 0;
+    for (const auto& [into, added] : plan.merges) {
+        SetCount(step, tree, into, *tree.Find(into)->count + added);
+        merged += added;
+    }
+    if (merged != 0) step.counts[target] = *count - merged;
+    if (merged != 0 || plan.slot != 0) {
+        if (auto record = step.players.GetMut<PickupRecord>(used.actor); record && record.Read().tick != used.tick) record->tick = used.tick;
+    }
+    if (plan.slot != 0) {
+        step.commands.Remove<OnGround>(target);
+        TakeGroundDerived(step.commands, target);
+        const K::EntityId holder = tree.HolderOf(plan.into);
+        step.commands.Insert(target, ItemIn{holder, plan.slot});
+        if (step.timings.Get<WeaponTiming>(target) != nullptr) step.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
+        // The item and what is inside it join the tree.
+        tree.Add(HeldEntry{target, plan.slot, item, merged != 0 ? std::optional{*count - merged} : count, plan.into});
+        for (HeldEntry inside : HeldEntries(step.held, step.items, step.stacks, target)) {
+            if (inside.in == 0) inside.in = target;
+            tree.Add(inside);
+        }
+        // Only into the actor's own slot: ActiveItem names the character's slots (a weapon put in a container is not
+        // in hand; declaration 4.3.3).
+        if (plan.into == 0 && BaseWeaponRules(step.rules, item) != nullptr) {
+            // Empty-handed (the default weapon in hand, no change under way): a change to the weapon picked up
+            // begins as a select begins one (BeginChange) -- the default weapon is put away, then the new one taken out.
+            if (auto holding = step.players.GetMut<ActiveItem>(used.actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
+                ActiveItem begun = holding.Read();
+                // The default weapon in hand keeps its state on the player.
+                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);
+                holding.Get() = begun;
+            }
+        }
+        step.taken.insert(target);
+    } else if (plan.left == 0) {
+        step.despawn.Entity(target);
+        step.removed.insert(target);
+        step.counts.erase(target);
+        step.taken.insert(target);
+    }
+}
+
+// The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
+// (Interacted) and the players' requests (the ledger's inbox, all taken) -- in one order: the actors by ascending id, each
+// its E first, then its requests in the order they were put. Each move reads where the step's earlier moves left the items (OwnTree,
+// the step's counts), and is one batch of commands (an item is held or on the ground, never between). A request is
+// carried out once: one the ledger kept is answered with its kept result. Each request is answered (its result goes
+// into the ledger's outbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
+K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
+                          PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks, K::Query<K::Write<WeaponTiming>> timings,
+                          MovePlayers players, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
+                          K::ResMut<ItemRequestLedger> ledger, K::Spawn<K::Bundle<Item, ItemIn>> spawn, K::Despawn despawn, MoveCommands commands) {
+    struct Work final {
+        std::vector<const Interacted*> uses;
+        std::vector<ItemAsked> requests;
+    };
+    std::map<K::EntityId, Work> work;
+    for (const Interacted* used : interacted.Read()) work[used->actor].uses.push_back(used);
+    if (!ledger.Read().inbox.empty()) {
+        for (ItemAsked& request : std::exchange(ledger->inbox, {})) work[request.actor].requests.push_back(std::move(request));
+    }
+    if (work.empty()) return {};
+    MoveStep step{*rules, tick->value, held, items, stacks, timings, players, spawn, despawn, commands, {}, {}, {}, {}};
+    const bool playing = info->phase == MatchPhase::Playing && tick->value >= info->startTick;
+    for (const auto& [actor, todo] : work) {
+        OwnTree tree(*rules, actor, HeldEntries(held, items, stacks, actor));
+        for (const Interacted* used : todo.uses) PickUp(step, tree, *used, ground);
+        for (const ItemAsked& request : todo.requests) {
+            if (const ItemRequestLedger::Kept* kept = ledger.Read().Find(request.user, request.request)) {
+                ledger->outbox.push_back(ItemRequestResult{request.peer, request.request, kept->refused, kept->left});
+                continue;
+            }
+            MoveOutcome outcome;
+            if (!players.Contains(actor)) {
+                outcome.refused = ItemRefusal::NoPlayer;
+            } else if (!playing) {
+                outcome.refused = ItemRefusal::NotPlaying;
+            } else if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) {
+                outcome.refused = ItemRefusal::NotAlive;
+            } else {
+                auto carried = Carry(step, tree, actor, *players.Get<PlayerBody>(actor), walls, request.op);
+                if (!carried) return Base::Err(std::move(carried).error());
+                outcome = *carried;
+            }
+            ledger->Keep(request.user, ItemRequestLedger::Kept{request.request, outcome.refused, outcome.left});
+            ledger->outbox.push_back(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
+        }
+    }
+    // The counts the step changed: an item it made gets its Stack, the others' are written.
+    for (const auto& [id, count] : step.counts) {
+        if (step.made.contains(id)) {
+            commands.Insert(id, Stack{count});
+        } else if (auto stack = stacks.GetMut<Stack>(id); stack && stack.Read().count != count) {
+            stack->count = count;
         }
     }
     return {};
@@ -175,14 +492,16 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
 
 void RegisterGroundItems(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
+    // The requests to move carried items (their messages, the ledger and its SendItemResults): MoveItems takes them.
+    RegisterItemRequests(setup);
     r.AddSystem<&PoseGroundItems>(
         FixedSystem("PoseGroundItems", std::string(O::DefaultSchedules::first)));
-    // The authority's pickup writes decision data that does not roll back (Item, OnGround, ItemIn: only the authority
+    // The authority's moves write decision data that does not roll back (Item, OnGround, ItemIn: only the authority
     // says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated schedule unless
     // it is skipped while resimulating; it is truly never resimulated (the Match does not roll back, a Client does not
     // run it), so it says so.
-    K::SystemOptions pick = FixedSystem("PickUpItems", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
-    RB::RollbackEntry(setup).SkipDuringResimulation(pick);
-    r.AddSystem<&PickUpItems>(std::move(pick));
+    K::SystemOptions move = FixedSystem("MoveItems", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
+    RB::RollbackEntry(setup).SkipDuringResimulation(move);
+    r.AddSystem<&MoveItems>(std::move(move));
 }
 } // namespace object_fps_pvp::world

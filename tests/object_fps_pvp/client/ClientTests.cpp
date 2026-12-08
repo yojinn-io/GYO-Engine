@@ -288,14 +288,16 @@ struct Setup final {
 
     // matchArena: the arena the Match plays (the Client starts with arena 0 and follows it). first: the Client's first
     // screen (none: the game, connected to the Match over the memory link). delayAdvances: a fixed latency of this many
-    // Advance calls each way between the Match and this Client (one Advance a frame).
+    // Advance calls each way between the Match and this Client (one Advance a frame). wrapMatch: the test's own Systems
+    // at the Match (BuildMatch's wrap).
     explicit Setup(const int perStep = 1, const std::uint32_t seats = 4, const std::size_t matchArena = 0,
                    std::optional<PC::ScreenChange> firstScreen = std::nullopt, std::string dataDirectory = {},
                    std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt, std::vector<std::uint64_t> expectUsers = {},
                    const std::uint32_t delayAdvances = 0, const std::function<void(PC::ClientStart&)>& adjust = {},
                    GYO::Engine::Asset::AssetExecutor* jobs = nullptr, std::shared_ptr<const PW::GameContent> content = ShippedContent(),
                    const std::size_t matchTeamRules = 0, std::shared_ptr<const PW::GameContent> matchContent = nullptr,
-                   const std::function<void(PW::WorldOptions&)>& matchOptions = {})
+                   const std::function<void(PW::WorldOptions&)>& matchOptions = {},
+                   const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {})
         : framesPerStep(perStep) {
         if (delayAdvances != 0) {
             N::MemoryLinkSettings link;
@@ -311,7 +313,7 @@ struct Setup final {
         // The Match's content (none: the Client's) and the other Client's, which plays the Match's arena and team rule.
         if (!matchContent) matchContent = content;
         match = BuildMatch(matchContent, std::make_shared<HubLink>(std::vector<N::MemoryLink>{first.first, second.first}), SeatsOf(seats),
-                           reader, matchArena, std::move(expectUsers), 60, matchTeamRules, {}, LoadoutForUsers(), matchOptions);
+                           reader, matchArena, std::move(expectUsers), 60, matchTeamRules, {}, LoadoutForUsers(), matchOptions, wrapMatch);
         // The stage the Match plays, as the options give it.
         PW::WorldOptions played;
         if (matchOptions) matchOptions(played);
@@ -1629,6 +1631,44 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) == nullptr; }),
                   "[pu-prompt] picked up: no longer drawn on the ground");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pu-prompt] nothing before the player: " << prompt());
+}
+
+// The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
+// nothing in hand (the fists) it asks nothing. The Match's ledger keeps each request it was asked, by its number.
+TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand it asks nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const std::uint32_t slot = match.Get<PW::ActiveItem>(own)->slot;
+    REQUIRE(slot != 0);
+    K::EntityId inHand = 0;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
+        if (match.Get<PW::ItemIn>(id)->slot == slot) inHand = id;
+    }
+    REQUIRE(inHand != 0);
+    const auto asked = [&match]() -> std::size_t {
+        const auto& users = match.Resource<PW::ItemRequestLedger>()->users;
+        const auto found = users.find(1);
+        return found == users.end() ? 0 : found->second.size();
+    };
+    REQUIRE(asked() == 0U);
+    const auto pressG = [&setup] {
+        setup.Next().keys.push_back(Key(I::KeyCode::G));
+        setup.Frame();
+        setup.Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+        setup.Frame();
+    };
+    pressG();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::OnGround>(inHand) != nullptr; }), "[pvp-i4m-drop-key] G: the Match dropped it");
+    CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-key] one request");
+    CHECK(!match.Resource<PW::ItemRequestLedger>()->users.at(1).front().refused);
+    // The hand empties (S6'); then G asks nothing.
+    REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::ActiveItem>(own)->slot == 0; }));
+    pressG();
+    setup.Frames(30);
+    CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-fists] the fists in hand: no request");
 }
 
 TEST_CASE("client: the door is the arena's: core PvP on pvp_arena shows it; an arena without one has no door to show and no prompt") {
@@ -6152,6 +6192,55 @@ TEST_CASE("client: resume: a connection that times out joins the game again: the
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-resume-deaths-carried] " << ReadBack(directory).record.deaths);
     CHECK(!ReadBack(directory).entry);
+}
+
+// The item requests a Sim World leaves waiting (inventory-i4-move declaration 4.7): a drop that never got to the Match
+// before the connection was lost is sent again, by its number, by the next Sim World of the match, once it has its
+// player. (That a number asked again is answered from the Match's ledger, not carried out twice: ItemRequestTests.)
+TEST_CASE("client: resume: a drop that did not get through is sent again by the next Sim World; the Match carries it out once") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    // MultiSetup's, with the Match's results read (WithItemDriver).
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, QuickReconnect, nullptr,
+                                         content, 0, content, HandInMatch(), &WithItemDriver);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    K::World& match = GameWorld(*setup->match);
+    const auto& results = match.Resource<ItemDriver>()->results;
+    const auto& users = match.Resource<PW::ItemRequestLedger>()->users;
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE(player != 0);
+    const std::uint32_t slot = match.Get<PW::ActiveItem>(player)->slot;
+    REQUIRE(slot != 0);
+    K::EntityId inHand = 0;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(player)) {
+        if (match.Get<PW::ItemIn>(id)->slot == slot) inHand = id;
+    }
+    REQUIRE(inHand != 0);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 400), "the game has the pointer: the keys are the player's");
+    // What the Client sends is lost; the Match is still heard (the Client's controls stay fresh: the press is taken).
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup->first.second.SetOutgoingImpairment(lost);
+    setup->Next().keys.push_back(Key(I::KeyCode::G));
+    setup->Frame();
+    setup->Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+    setup->Frames(10);
+    REQUIRE_MESSAGE(users.find(1) == users.end(), "the drop did not get to the Match");
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return match.Get<PW::OnGround>(inHand) != nullptr; }, 400),
+                    "[pvp-i4m-resend] the next Sim World sent it again: the Match dropped it");
+    REQUIRE(users.find(1) != users.end());
+    CHECK_MESSAGE(users.at(1).size() == 1U, "[pvp-i4m-resend] one request, carried out once");
+    REQUIRE(FramesUntil(*setup, [&] { return results.size() == 1U; }));
+    CHECK(results.front().request == users.at(1).front().request);
+    CHECK(!results.front().refused);
+    setup->Frames(30);
+    CHECK_MESSAGE(results.size() == 1U, "[pvp-i4m-resend] answered once: the result ended its wait");
 }
 
 TEST_CASE("client: resume: a Match that closes the connection is not joined again: back to the lobby, the entry kept") {

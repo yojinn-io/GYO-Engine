@@ -39,6 +39,8 @@ inline constexpr std::size_t kMaxCarriedItems = 65535;
 
 // The items of a tree, each counted with what is inside it.
 [[nodiscard]] std::size_t CarriedCount(std::span<const CarriedItem> list);
+// How deep a tree goes (0: empty; 1: no item holds another).
+[[nodiscard]] std::size_t CarriedHeight(std::span<const CarriedItem> list);
 
 // An entry of a list that was not made: whose, which (its item and slot, and its place in the tree: index is its
 // number in pre-order, each item before what is inside it, from 0), and why. The rest of the list is made; what is

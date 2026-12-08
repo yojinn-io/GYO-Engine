@@ -1,0 +1,496 @@
+// The requests that move the items a player carries (world/ItemRequests.hpp, MoveItems in world/GroundItems.hpp;
+// inventory-i4-move declaration 4), from outside: a Match with the shipped content; a test puts requests in its ledger's
+// inbox (as the Match's AskItemRequests does with a Client's ItemRequest) and its System reads the results. The shipped character has
+// seven slots (primary, secondary, four pockets, backpack); the shipped pack has six pack slots; nails stack to 60 and go
+// in a pocket or a pack slot; the Nailer goes in primary or a pack slot.
+#include <doctest/doctest.h>
+
+#include "CarriedTestSupport.hpp"
+#include "WorldTestSupport.hpp"
+
+#include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
+
+#include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/Shapes.hpp"
+#include "engine/transform/Transform.hpp"
+
+#include <cmath>
+#include <optional>
+
+using namespace object_fps_pvp::test;
+namespace sim = object_fps_pvp::sim;
+
+namespace {
+
+namespace P = GYO::Engine::Physics3d;
+namespace T = GYO::Engine::Transform;
+
+constexpr std::uint32_t kPrimary = 1;
+constexpr std::uint32_t kPocket1 = 3;
+constexpr std::uint32_t kBackpack = 7;
+
+// A pouch: a container that goes in a pack slot and has one pack slot (so pouches nest), the test's own item.
+std::uint32_t AddPouch(K::World& world) {
+    PW::GameRules& rules = *world.ResourceMut<PW::GameRules>();
+    sim::ItemDefinition pouch = rules.items[*PW::FindItem(rules, "pack_basic")];
+    pouch.id = "pouch";
+    pouch.slots = {"pack"};
+    pouch.container = {sim::EquipmentSlot{"p1", "pack"}};
+    rules.items.push_back(pouch);
+    return static_cast<std::uint32_t>(rules.items.size() - 1);
+}
+
+struct ItemMatch : PlayedMatch {
+    std::uint64_t number = 100;
+
+    ItemMatch() : PlayedMatch(ShippedContent(), Survival(), 0, &WithItemDriver) { Run(3); }
+
+    // A player at feet facing yaw, carrying the list.
+    K::EntityId Carrying(const std::vector<PW::CarriedItem>& list, const Math::Vec3 feet = {6.5F, 0.0F, 4.0F}, const float yaw = 0.0F) {
+        const K::EntityId id = AddPlayer(feet, yaw, list);
+        World().Insert(id, PW::ActiveItem{});
+        return id;
+    }
+    K::EntityId InSlot(const K::EntityId holder, const std::uint32_t slot) {
+        const PW::HeldItems* held = World().Get<PW::HeldItems>(holder);
+        if (held == nullptr) return 0;
+        for (const K::EntityId id : *held) {
+            if (World().Get<PW::ItemIn>(id)->slot == slot) return id;
+        }
+        return 0;
+    }
+    std::uint32_t CountOf(const K::EntityId item) {
+        const PW::Stack* stack = World().Get<PW::Stack>(item);
+        REQUIRE(stack != nullptr);
+        return stack->count;
+    }
+    // Puts the requests (actor, number, op) in one frame; runs until each has its result.
+    std::vector<PW::ItemRequestResult> AskAll(const std::vector<std::tuple<K::EntityId, std::uint64_t, PW::ItemOp>>& asks) {
+        const std::size_t before = World().Resource<ItemDriver>()->results.size();
+        for (const auto& [actor, request, op] : asks) {
+            const PW::Owner* owner = World().Get<PW::Owner>(actor);
+            World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{actor, owner != nullptr ? owner->userId : actor, 0, request, op});
+        }
+        for (int frame = 0; frame < 20 && World().Resource<ItemDriver>()->results.size() < before + asks.size(); ++frame) Run(1);
+        const std::vector<PW::ItemRequestResult>& results = World().Resource<ItemDriver>()->results;
+        REQUIRE_MESSAGE(results.size() == before + asks.size(), "each request is answered");
+        Run(2);  // the commands applied, the counts written
+        return {results.begin() + static_cast<std::ptrdiff_t>(before), results.begin() + static_cast<std::ptrdiff_t>(before + asks.size())};
+    }
+    PW::ItemRequestResult Ask(const K::EntityId actor, const PW::ItemOp& op) { return AskAll({{actor, ++number, op}}).front(); }
+};
+
+PW::ItemOp Move(const K::EntityId item, const K::EntityId holder, const std::uint32_t slot) { return {PW::ItemOpKind::Move, item, holder, slot, 0}; }
+PW::ItemOp Split(const K::EntityId item, const K::EntityId holder, const std::uint32_t slot, const std::uint32_t count) {
+    return {PW::ItemOpKind::Split, item, holder, slot, count};
+}
+PW::ItemOp Drop(const K::EntityId item) { return {PW::ItemOpKind::Drop, item, 0, 0, 0}; }
+
+const std::vector<PW::CarriedItem>& PackAndNails() {
+    static const std::vector<PW::CarriedItem> list = {Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 50),
+                                                      Entry("nail_ammo", "pocket_2", 0, 30), Entry("pack_basic", "backpack", 0, 0)};
+    return list;
+}
+
+} // namespace
+
+TEST_CASE("world: item requests: a move puts an item whole into a free slot of the player or a worn container") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const K::EntityId nails = match.InSlot(player, kPocket1);
+    REQUIRE((pack != 0 && nails != 0));
+    PW::ItemRequestResult result = match.Ask(player, Move(nails, pack, 2));
+    CHECK_MESSAGE(!result.refused, "[pvp-i4m-move] done");
+    CHECK_MESSAGE((match.World().Get<PW::ItemIn>(nails)->holder == pack && match.World().Get<PW::ItemIn>(nails)->slot == 2), "[pvp-i4m-move] into the pack");
+    CHECK(match.CountOf(nails) == 50U);
+    // Back into a pocket of the player; to where it is: nothing moves, done.
+    result = match.Ask(player, Move(nails, player, kPocket1 + 3));
+    CHECK((!result.refused && match.World().Get<PW::ItemIn>(nails)->holder == player && match.World().Get<PW::ItemIn>(nails)->slot == kPocket1 + 3));
+    result = match.Ask(player, Move(nails, player, kPocket1 + 3));
+    CHECK_MESSAGE(!result.refused, "[pvp-i4m-move] to its own slot: done, nothing moved");
+}
+
+TEST_CASE("world: item requests: a stack moved onto a stack of the same item adds what fits; what does not stays, said by left") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId fifty = match.InSlot(player, kPocket1);
+    const K::EntityId thirty = match.InSlot(player, kPocket1 + 1);
+    PW::ItemRequestResult result = match.Ask(player, Move(thirty, player, kPocket1));
+    CHECK_MESSAGE((!result.refused && result.left == 20U), "[pvp-i4m-merge] 10 fit, 20 left: " << result.left);
+    CHECK(match.CountOf(fifty) == 60U);
+    CHECK(match.CountOf(thirty) == 20U);
+    CHECK_MESSAGE(match.World().Get<PW::ItemIn>(thirty)->slot == kPocket1 + 1, "[pvp-i4m-merge] the rest where it was");
+    // Onto a full stack: nothing fits.
+    result = match.Ask(player, Move(thirty, player, kPocket1));
+    CHECK_MESSAGE(result.refused == PW::ItemRefusal::SlotTaken, "[pvp-i4m-merge] onto a full stack: SlotTaken");
+    // All of it fits: the source goes.
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    REQUIRE(!match.Ask(player, Split(fifty, pack, 1, 30)).refused);
+    result = match.Ask(player, Move(thirty, pack, 1));
+    CHECK((!result.refused && result.left == 0U));
+    CHECK_MESSAGE(!match.World().Alive(thirty), "[pvp-i4m-merge] a stack all merged is removed");
+    CHECK(match.CountOf(match.InSlot(pack, 1)) == 50U);
+}
+
+TEST_CASE("world: item requests: a split makes a new item of the count in a free slot, or adds it onto a stack of the same item") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const K::EntityId fifty = match.InSlot(player, kPocket1);
+    PW::ItemRequestResult result = match.Ask(player, Split(fifty, pack, 3, 15));
+    CHECK_MESSAGE(!result.refused, "[pvp-i4m-split] done");
+    const K::EntityId made = match.InSlot(pack, 3);
+    REQUIRE_MESSAGE((made != 0 && made != fifty), "[pvp-i4m-split] a new item in the pack's slot 3");
+    CHECK(match.World().Get<PW::Item>(made)->definition == match.World().Get<PW::Item>(fifty)->definition);
+    CHECK(match.CountOf(made) == 15U);
+    CHECK(match.CountOf(fifty) == 35U);
+    // 15 onto the pocket's 30.
+    const K::EntityId thirty = match.InSlot(player, kPocket1 + 1);
+    result = match.Ask(player, Split(fifty, player, kPocket1 + 1, 15));
+    CHECK((!result.refused && result.left == 0U));
+    CHECK(match.CountOf(thirty) == 45U);
+    CHECK(match.CountOf(fifty) == 20U);
+    // The counts a split may take: 1 to the count - 1, of a stack.
+    for (const std::uint32_t bad : {0U, 20U, 21U}) {
+        CAPTURE(bad);
+        CHECK_MESSAGE(match.Ask(player, Split(fifty, pack, 4, bad)).refused == PW::ItemRefusal::BadCount, "[pvp-i4m-split-count]");
+    }
+    const K::EntityId gun = match.InSlot(player, kPrimary);
+    CHECK_MESSAGE(match.Ask(player, Split(gun, pack, 4, 1)).refused == PW::ItemRefusal::BadCount, "[pvp-i4m-split-count] not a stack");
+}
+
+TEST_CASE("world: item requests: each refusal says what happened, and nothing moves") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId other = match.Carrying(PackAndNails(), {9.0F, 0.0F, 4.0F});
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const K::EntityId nails = match.InSlot(player, kPocket1);
+    const K::EntityId gun = match.InSlot(player, kPrimary);
+    const K::EntityId otherPack = match.InSlot(other, kBackpack);
+    const K::EntityId otherNails = match.InSlot(other, kPocket1);
+    CHECK_MESSAGE(match.Ask(nails, Move(nails, pack, 1)).refused == PW::ItemRefusal::NoPlayer, "[pvp-i4m-refuse] NoPlayer: the actor is no player");
+    CHECK_MESSAGE(match.Ask(player, Move(9'999'999, pack, 1)).refused == PW::ItemRefusal::Gone, "[pvp-i4m-refuse] Gone");
+    CHECK_MESSAGE(match.Ask(player, Move(otherNails, pack, 1)).refused == PW::ItemRefusal::OutOfReach, "[pvp-i4m-reach] another's item");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, otherPack, 1)).refused == PW::ItemRefusal::OutOfReach, "[pvp-i4m-reach] into another's pack");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 0)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: 0");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 7)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: past the pack's six");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, gun, 1)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: a gun holds nothing");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, player, kPrimary)).refused == PW::ItemRefusal::WrongKind, "[pvp-i4m-refuse] WrongKind");
+    CHECK_MESSAGE(match.Ask(player, Move(gun, pack, 1)).refused == std::nullopt, "the gun into the pack");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 1)).refused == PW::ItemRefusal::SlotTaken, "[pvp-i4m-refuse] SlotTaken: the gun is there");
+    // Dead, with no respawn to come (it would be alive again before the step).
+    match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
+    match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 2)).refused == PW::ItemRefusal::NotAlive, "[pvp-i4m-refuse] NotAlive");
+    match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Alive;
+    // Waiting for a user who never comes (with none expected the match would start again before the step).
+    match.World().ResourceMut<PW::MatchStart>()->expect = {999};
+    match.World().ResourceMut<PW::MatchInfo>()->phase = PW::MatchPhase::Waiting;
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 2)).refused == PW::ItemRefusal::NotPlaying, "[pvp-i4m-refuse] NotPlaying: waiting");
+    match.World().ResourceMut<PW::MatchInfo>()->phase = PW::MatchPhase::Playing;
+    // Playing, before its start tick.
+    const std::uint64_t started = match.World().Resource<PW::MatchInfo>()->startTick;
+    match.World().ResourceMut<PW::MatchInfo>()->startTick = ~std::uint64_t{0};
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 2)).refused == PW::ItemRefusal::NotPlaying, "[pvp-i4m-refuse] NotPlaying: before the start");
+    match.World().ResourceMut<PW::MatchInfo>()->startTick = started;
+    CHECK(match.World().Get<PW::ItemIn>(nails)->holder == player);
+    CHECK(match.World().Get<PW::ItemIn>(otherNails)->holder == other);
+}
+
+TEST_CASE("world: item requests: a container is not put into itself or what is inside it, nor so deep its tree passes the most") {
+    ItemMatch match;
+    const std::uint32_t pouch = AddPouch(match.World());
+    const K::EntityId player = match.Carrying({Entry("pack_basic", "backpack", 0, 0)});
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    // A chain of pouches in the pack, each in the one before: the pack at depth 1, pouch n at depth 1 + n.
+    std::vector<K::EntityId> chain;
+    K::EntityId in = pack;
+    for (int i = 0; i < 6; ++i) {
+        const K::EntityId id = match.nextItem++;
+        match.World().Insert(id, PW::Item{pouch});
+        match.World().Insert(id, PW::ItemIn{in, 1});
+        chain.push_back(id);
+        in = id;
+    }
+    match.Run(2);
+    CHECK_MESSAGE(match.Ask(player, Move(chain[0], chain[0], 1)).refused == PW::ItemRefusal::Cycle, "[pvp-i4m-cycle] into itself");
+    CHECK_MESSAGE(match.Ask(player, Move(chain[0], chain[3], 1)).refused == PW::ItemRefusal::Cycle, "[pvp-i4m-cycle] into what is inside it");
+    // The last pouch (depth 7): a pouch with a pouch in it (height 2) into it would reach depth 9.
+    const K::EntityId a = match.nextItem++;
+    const K::EntityId b = match.nextItem++;
+    match.World().Insert(a, PW::Item{pouch});
+    match.World().Insert(a, PW::ItemIn{pack, 2});
+    match.World().Insert(b, PW::Item{pouch});
+    match.World().Insert(b, PW::ItemIn{a, 1});
+    match.Run(2);
+    CHECK_MESSAGE(match.Ask(player, Move(a, chain[5], 1)).refused == PW::ItemRefusal::TooDeep, "[pvp-i4m-depth] into depth 7's slot, height 2");
+    CHECK_MESSAGE(!match.Ask(player, Move(b, chain[5], 1)).refused, "[pvp-i4m-depth] height 1 into depth 7's slot: depth 8 fits");
+}
+
+TEST_CASE("world: item requests: a drop puts the item before the player on the ground, at its feet when a wall is between") {
+    ItemMatch match;
+    constexpr Math::Vec3 feet{6.5F, 0.0F, 4.0F};
+    const K::EntityId player = match.Carrying(PackAndNails(), feet, 0.0F);
+    const K::EntityId nails = match.InSlot(player, kPocket1);
+    const float distance = match.World().Resource<PW::GameRules>()->tables.groundItems.dropDistance;
+    REQUIRE(distance == doctest::Approx(0.6F));
+    PW::ItemRequestResult result = match.Ask(player, Drop(nails));
+    CHECK_MESSAGE(!result.refused, "[pvp-i4m-drop] done");
+    CHECK_MESSAGE(match.World().Get<PW::ItemIn>(nails) == nullptr, "[pvp-i4m-drop] held no more");
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(nails) != nullptr, "[pvp-i4m-drop] on the ground");
+    const PW::OnGround lying = *match.World().Get<PW::OnGround>(nails);
+    const Math::Vec3 ahead = sim::ViewDirection(0.0F, 0.0F);
+    const Math::Vec3 standing = match.World().Get<PW::PlayerBody>(player)->feet;
+    CHECK_MESSAGE(lying.position.x == doctest::Approx(standing.x + ahead.x * distance), "[pvp-i4m-drop-place] drop_distance along the facing");
+    CHECK(lying.position.z == doctest::Approx(standing.z + ahead.z * distance));
+    CHECK_MESSAGE(std::abs(lying.position.y) < 0.05F, "[pvp-i4m-drop-place] on the ground below: " << lying.position.y);
+    CHECK(match.CountOf(nails) == 50U);
+    // A wall 0.3 m before the player: the item at its feet.
+    const K::EntityId wall = 6'900'100;
+    match.World().Insert(wall, P::Collider{P::Shape{P::Cuboid{{1.0F, 1.0F, 0.05F}}}});
+    match.World().Insert(wall, T::Transform{standing + Math::Vec3{0.0F, 1.0F, 0.0F} + ahead * 0.3F});
+    match.Run(2);
+    const K::EntityId thirty = match.InSlot(player, kPocket1 + 1);
+    REQUIRE(!match.Ask(player, Drop(thirty)).refused);
+    REQUIRE(match.World().Get<PW::OnGround>(thirty) != nullptr);
+    CHECK_MESSAGE(match.World().Get<PW::OnGround>(thirty)->position.x == doctest::Approx(standing.x), "[pvp-i4m-drop-wall] at its feet");
+    CHECK(match.World().Get<PW::OnGround>(thirty)->position.z == doctest::Approx(standing.z));
+    // A container drops with what is inside it.
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    match.World().Despawn(wall);
+    match.Run(2);
+    REQUIRE(!match.Ask(player, Move(match.InSlot(player, kPrimary), pack, 1)).refused);
+    const K::EntityId gun = match.InSlot(pack, 1);
+    REQUIRE(!match.Ask(player, Drop(pack)).refused);
+    CHECK(match.World().Get<PW::OnGround>(pack) != nullptr);
+    CHECK_MESSAGE((match.World().Get<PW::ItemIn>(gun) != nullptr && match.World().Get<PW::ItemIn>(gun)->holder == pack), "[pvp-i4m-drop] what is inside stays inside");
+}
+
+TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a change to the default weapon begins, the reload stops") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId gun = match.InSlot(player, kPrimary);
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.World().GetMut<PW::WeaponTiming>(gun)->reloadEndTick = TickOf(match.World()) + 1000;
+    match.Run(1);
+    REQUIRE(!match.Ask(player, Move(gun, pack, 1)).refused);
+    const PW::ActiveItem& active = *match.World().Get<PW::ActiveItem>(player);
+    CHECK_MESSAGE(active.slot == 0U, "[pvp-i4m-s6] the gun gone from hand: the default weapon (no hide: nothing to put away): " << active.slot);
+    CHECK(active.target == 0U);
+    CHECK_MESSAGE(match.World().Get<PW::WeaponTiming>(gun)->reloadEndTick == 0U, "[pvp-i4m-s6] the reload stopped");
+    // Back into primary: not taken into hand by the move.
+    REQUIRE(!match.Ask(player, Move(gun, player, kPrimary)).refused);
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->target == 0U, "[pvp-i4m-s6] a move into the hand's slot does not wield it");
+    // In hand again, dropped: the same change.
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.Run(1);
+    REQUIRE(!match.Ask(player, Drop(gun)).refused);
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == 0U, "[pvp-i4m-s6] dropped: the default weapon");
+}
+
+TEST_CASE("world: item requests: a request is carried out once: again, late or out of order, the same result") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const K::EntityId fifty = match.InSlot(player, kPocket1);
+    // Two splits of 10, numbers 8 then 7: each once; then 8 again, and 7 again later.
+    std::vector<PW::ItemRequestResult> results = match.AskAll({{player, 8, Split(fifty, pack, 1, 10)}, {player, 7, Split(fifty, pack, 2, 10)}});
+    CHECK((!results[0].refused && !results[1].refused));
+    CHECK(match.CountOf(fifty) == 30U);
+    results = match.AskAll({{player, 8, Split(fifty, pack, 3, 10)}});
+    CHECK_MESSAGE((results[0].request == 8U && !results[0].refused), "[pvp-i4m-idempotent] the kept result");
+    CHECK_MESSAGE(match.CountOf(fifty) == 30U, "[pvp-i4m-idempotent] not carried out again");
+    CHECK_MESSAGE(match.InSlot(pack, 3) == 0U, "[pvp-i4m-idempotent] nothing made");
+    match.Run(30);
+    results = match.AskAll({{player, 7, Split(fifty, pack, 3, 10)}});
+    CHECK_MESSAGE((results[0].request == 7U && !results[0].refused && match.CountOf(fifty) == 30U), "[pvp-i4m-idempotent] late, the same");
+    // A refusal is kept too.
+    results = match.AskAll({{player, 9, Move(fifty, player, kPrimary)}});
+    REQUIRE(results[0].refused == PW::ItemRefusal::WrongKind);
+    results = match.AskAll({{player, 9, Move(fifty, pack, 4)}});
+    CHECK_MESSAGE(results[0].refused == PW::ItemRefusal::WrongKind, "[pvp-i4m-idempotent] the kept refusal, though this one would do");
+}
+
+TEST_CASE("world: item requests: in one step each request sees what the ones before it did; actors by ascending id") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId other = match.Carrying(PackAndNails(), {9.0F, 0.0F, 4.0F});
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const K::EntityId fifty = match.InSlot(player, kPocket1);
+    const K::EntityId thirty = match.InSlot(player, kPocket1 + 1);
+    // One step: into the pack's 1, then from there to 2, then 5 of it split into 3, then the 30 onto those 5; and the
+    // other player's request for the first player's nails.
+    std::vector<PW::ItemRequestResult> results = match.AskAll({{player, 1, Move(fifty, pack, 1)},
+                                                               {player, 2, Move(fifty, pack, 2)},
+                                                               {player, 3, Split(fifty, pack, 3, 5)},
+                                                               {player, 4, Move(thirty, pack, 3)},
+                                                               {other, 5, Move(fifty, match.InSlot(other, kBackpack), 1)}});
+    for (std::size_t i = 0; i < 4; ++i) CHECK_MESSAGE(!results[i].refused, "[pvp-i4m-ledger] request " << i + 1);
+    CHECK((match.World().Get<PW::ItemIn>(fifty)->holder == pack && match.World().Get<PW::ItemIn>(fifty)->slot == 2));
+    CHECK(match.CountOf(fifty) == 45U);
+    const K::EntityId made = match.InSlot(pack, 3);
+    REQUIRE(made != 0);
+    CHECK_MESSAGE(match.CountOf(made) == 35U, "[pvp-i4m-ledger] the split's new stack took the 30 in the same step");
+    CHECK_MESSAGE(!match.World().Alive(thirty), "[pvp-i4m-ledger] the 30 merged whole");
+    CHECK_MESSAGE(results[4].refused == PW::ItemRefusal::OutOfReach, "[pvp-i4m-reach] another's item, in the same step");
+}
+
+TEST_CASE("world: item requests: E picks up a pack on the ground with what is inside it; a weapon put in a pack is not wielded") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 60), Entry("nail_ammo", "pocket_2", 0, 60),
+                                               Entry("nail_ammo", "pocket_3", 0, 60), Entry("nail_ammo", "pocket_4", 0, 60)},
+                                              {4.5F, 0.0F, 4.0F});
+    PW::GameRules& rules = *match.World().ResourceMut<PW::GameRules>();
+    const std::uint32_t packDefinition = *PW::FindItem(rules, "pack_basic");
+    const std::uint32_t gunDefinition = *PW::FindItem(rules, "nailer_v2");
+    // A pack before the player on the ground, a Nailer in it.
+    const K::EntityId pack = match.nextItem++;
+    const K::EntityId inside = match.nextItem++;
+    match.World().Insert(pack, PW::Item{packDefinition});
+    match.World().Insert(pack, PW::OnGround{{4.5F, 0.0F, 5.0F}, 0.0F});
+    match.World().Insert(inside, PW::Item{gunDefinition});
+    match.World().Insert(inside, PW::Magazine{12});
+    match.World().Insert(inside, PW::WeaponTiming{});
+    match.World().Insert(inside, PW::ItemIn{pack, 1});
+    match.Run(3);
+    const PW::PlayerBody& body = *match.World().Get<PW::PlayerBody>(player);
+    const float eye = sim::EyeHeight(rules.body, false);
+    const Math::Vec3 d = Math::Vec3{4.5F, 0.25F, 5.0F} - (body.feet + Math::Vec3{0.0F, eye, 0.0F});
+    PW::PlayerInput press;
+    press.present = 1;
+    press.yaw = std::atan2(d.x, d.z);
+    press.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    press.Press(PW::kPressInteract, true);
+    match.Steer(player, press);
+    const std::uint64_t tick = TickOf(match.World());
+    while (TickOf(match.World()) == tick) match.Run(1);
+    match.Steer(player, PW::PlayerInput{.yaw = press.yaw, .pitch = press.pitch, .present = 1});
+    match.Run(3);
+    REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(pack) != nullptr, "[pvp-i4m-pick-pack] E picks the pack up");
+    CHECK((match.World().Get<PW::ItemIn>(pack)->holder == player && match.World().Get<PW::ItemIn>(pack)->slot == kBackpack));
+    CHECK_MESSAGE(match.World().Get<PW::ItemIn>(inside)->holder == pack, "[pvp-i4m-pick-pack] with what is inside it");
+    // A Nailer in primary; another from the ground goes into the pack's first free slot (2: the pack's own Nailer is in 1).
+    const K::EntityId second = match.nextItem++;
+    match.World().Insert(second, PW::Item{gunDefinition});
+    match.World().Insert(second, PW::Magazine{12});
+    match.World().Insert(second, PW::WeaponTiming{});
+    match.World().Insert(second, PW::ItemIn{player, kPrimary});
+    const K::EntityId third = match.nextItem++;
+    match.World().Insert(third, PW::Item{gunDefinition});
+    match.World().Insert(third, PW::Magazine{12});
+    match.World().Insert(third, PW::WeaponTiming{});
+    match.World().Insert(third, PW::OnGround{{4.5F, 0.0F, 5.0F}, 0.0F});
+    match.Run(3);
+    match.Steer(player, press);
+    const std::uint64_t again = TickOf(match.World());
+    while (TickOf(match.World()) == again) match.Run(1);
+    match.Steer(player, PW::PlayerInput{.yaw = press.yaw, .pitch = press.pitch, .present = 1});
+    match.Run(3);
+    REQUIRE(match.World().Get<PW::ItemIn>(third) != nullptr);
+    CHECK_MESSAGE((match.World().Get<PW::ItemIn>(third)->holder == pack && match.World().Get<PW::ItemIn>(third)->slot == 2), "[pvp-i4m-pick-into-pack]");
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->target == 0U, "[pvp-i4m-wield-in-pack] a weapon put in the pack is not wielded");
+}
+
+TEST_CASE("world: item requests: a Local World carries the requests out in the same way") {
+    O::ProductDescription description;
+    description.name = "pvp-solo-items";
+    ReadShippedMaps(description);
+    description.worlds.push_back(WithItemDriver(Stepped(PW::LocalWorld(
+        {.content = ShippedContent(), .arena = 0, .localUser = 9, .spawn = 0, .carried = {{9, PackAndNails()}}}))));
+    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+    auto product = std::move(built).value();
+    Generate(*product);
+    K::World& world = GameWorld(*product);
+    for (int i = 0; i < 4; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(player != 0);
+    // The game begins once its player is ready.
+    PW::PlayerInput ready;
+    ready.present = 1;
+    ready.Hold(PW::kHoldReady, true);
+    for (int i = 0; i < 6; ++i) {
+        world.Insert(player, ready);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    }
+    K::EntityId nails = 0;
+    K::EntityId pack = 0;
+    for (const K::EntityId id : *world.Get<PW::HeldItems>(player)) {
+        if (world.Get<PW::ItemIn>(id)->slot == kPocket1) nails = id;
+        if (world.Get<PW::ItemIn>(id)->slot == kBackpack) pack = id;
+    }
+    REQUIRE((nails != 0 && pack != 0));
+    world.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{player, 9, 0, 1, Move(nails, pack, 1)});
+    for (int i = 0; i < 10 && world.Resource<ItemDriver>()->results.empty(); ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+    REQUIRE_MESSAGE(world.Resource<ItemDriver>()->results.size() == 1U, "[pvp-i4m-local] answered in the same World");
+    CHECK(!world.Resource<ItemDriver>()->results.front().refused);
+    for (int i = 0; i < 2; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+    CHECK_MESSAGE(world.Get<PW::ItemIn>(nails)->holder == pack, "[pvp-i4m-local] moved");
+}
+
+TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack only its holder's Client sees; on the ground, no one") {
+    // User 1 wears a pack; user 2 none (so it can pick one up).
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, PackAndNails()}, {2, {Entry("nail_ammo", "pocket_1", 0, 40)}}};
+    Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried, &WithItemDriver);
+    session.Frames(60);
+    K::World& match = session.Match();
+    const K::EntityId a = PlayerOf(match, 1);
+    const K::EntityId b = PlayerOf(match, 2);
+    REQUIRE((a != 0 && b != 0));
+    match.GetMut<PW::PlayerBody>(a)->feet = {6.0F, 0.0F, 3.6F};
+    match.GetMut<PW::PlayerBody>(a)->yaw = 0.0F;
+    match.GetMut<PW::PlayerBody>(b)->feet = {5.3F, 0.0F, 4.2F};
+    session.Frames(10);
+    const auto inSlot = [&match](const K::EntityId holder, const std::uint32_t slot) -> K::EntityId {
+        for (const K::EntityId id : *match.Get<PW::HeldItems>(holder)) {
+            if (match.Get<PW::ItemIn>(id)->slot == slot) return id;
+        }
+        return 0;
+    };
+    const K::EntityId pack = inSlot(a, kBackpack);
+    const K::EntityId nails = inSlot(a, kPocket1);
+    REQUIRE((pack != 0 && nails != 0));
+    const auto ask = [&](const std::uint64_t request, const PW::ItemOp& op) {
+        match.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{a, 1, 0, request, op});
+        session.Frames(30);
+    };
+    ask(1, Move(nails, pack, 1));
+    REQUIRE(match.Get<PW::ItemIn>(nails)->holder == pack);
+    K::World& seesA = session.Client(0);
+    K::World& seesB = session.Client(1);
+    REQUIRE_MESSAGE(seesA.Get<PW::ItemIn>(nails) != nullptr, "[pvp-i4m-show-own] the holder's Client has what is in its pack");
+    CHECK(seesA.Get<PW::ItemIn>(nails)->holder == pack);
+    REQUIRE_MESSAGE(seesA.Get<PW::Stack>(nails) != nullptr, "[pvp-i4m-private-tree] and its count (private data, down the tree)");
+    CHECK(seesA.Get<PW::Stack>(nails)->count == 50U);
+    CHECK_MESSAGE(seesB.Get<PW::Item>(pack) != nullptr, "the worn pack itself is seen");
+    CHECK_MESSAGE(seesB.Get<PW::Item>(nails) == nullptr, "[pvp-i4m-show-contents] another's Client has nothing of what is in the pack");
+    // The pack dropped: on the ground, its contents seen by no one.
+    ask(2, Drop(pack));
+    REQUIRE(match.Get<PW::OnGround>(pack) != nullptr);
+    CHECK(seesA.Get<PW::OnGround>(pack) != nullptr);
+    CHECK(seesB.Get<PW::OnGround>(pack) != nullptr);
+    CHECK_MESSAGE(seesA.Get<PW::Item>(nails) == nullptr, "[pvp-i4m-show-contents] a pack on the ground: its holder's Client no longer has its contents");
+    CHECK(seesB.Get<PW::Item>(nails) == nullptr);
+    // B picks it up (E at it): now B's Client has the contents, A's not.
+    const PW::OnGround lying = *match.Get<PW::OnGround>(pack);
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(b);
+    const Math::Vec3 top = lying.position + Math::Vec3{0.0F, 0.5F * rules.items[match.Get<PW::Item>(pack)->definition].ground.size.y, 0.0F};
+    const Math::Vec3 d = top - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::atan2(d.x, d.z);
+    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    session.Frames(10, {std::nullopt, look});
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    session.Frames(1, {std::nullopt, press});
+    session.Frames(30, {std::nullopt, look});
+    REQUIRE_MESSAGE(match.Get<PW::ItemIn>(pack) != nullptr, "B picked the pack up");
+    CHECK(match.Get<PW::ItemIn>(pack)->holder == b);
+    CHECK_MESSAGE((seesB.Get<PW::ItemIn>(nails) != nullptr && seesB.Get<PW::Stack>(nails) != nullptr), "[pvp-i4m-show-own] the new holder's Client has them");
+    CHECK_MESSAGE(seesA.Get<PW::Item>(nails) == nullptr, "[pvp-i4m-show-contents] the old holder's not");
+}

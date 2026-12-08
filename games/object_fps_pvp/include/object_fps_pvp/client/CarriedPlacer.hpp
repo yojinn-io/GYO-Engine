@@ -1,8 +1,9 @@
 #pragma once
 
-// A save's carried list taking items by the pickup's rule (world::PlanPickup: the stacks of the same item first, then
-// the first free slot of its kinds), outside any World: what a merchant gives (client/Merchants.hpp) and what the
-// stash gives back (client/Stash.hpp) go in this way, as an item picked up off the ground goes into a player's slots.
+// A save's carried tree taking items by the pickup's rule (world::PlanPickup: the stacks of the same item first, then
+// the first free place of its kinds -- the character's slots, then the containers it carries), outside any World: what
+// a merchant gives (client/Merchants.hpp) and what the stash gives back (client/Stash.hpp) go in this way, as an item
+// picked up off the ground goes into a player's slots and containers.
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -18,18 +19,20 @@
 
 namespace object_fps_pvp::client {
 
-// Where an item went: the slots of the stacks it was added to, then the slot it took (by name); and how much of a
-// stack did not go in (0: all of it did). Refused (PlanPickup's reason): none of it went in.
+// Where an item went: the slots of the stacks it was added to, then the slot it took (by name: the character's, or the
+// container's it went into); and how much of a stack did not go in (0: all of it did). Refused (PlanPickup's reason):
+// none of it went in.
 struct PlacedItem final {
     std::optional<world::PickupRefusal> refused;
     std::vector<std::string> slots;
     std::uint32_t left = 0;
 };
 
-// A carried list items are placed into one by one, each seeing the ones before it. An entry of the list whose item the
-// rules do not know takes its slot (when the slot is the character's) and takes no stack; one whose slot the character
-// does not have takes none. The list's entries stay as they are but for the stacks added to; an item that takes a slot
-// is added at the end.
+// A carried tree items are placed into one by one, each seeing the ones before it. An entry whose item the rules do not
+// know takes its slot (when its holder has the slot) and takes no stack and holds no place; one whose slot its holder
+// (the character, or the container it is inside) does not have takes none. The entries stay as they are but for the
+// stacks added to; an item that takes a slot is added at the end of its holder's list (the character's, or the
+// container's contents).
 class CarriedPlacer final {
 public:
     CarriedPlacer(const world::GameRules& rules, std::span<const world::CarriedItem> carried);
@@ -41,12 +44,15 @@ public:
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 
 private:
-    [[nodiscard]] world::HeldEntry EntryOf(std::size_t at) const;
+    // The tree as PlanPickup reads it again (after a change): each entry's id is its pre-order number plus one, its
+    // path the indices that reach it.
+    void Index();
+    [[nodiscard]] world::CarriedItem& At(std::size_t id);
 
     const world::GameRules& rules_;
     std::vector<world::CarriedItem> carried_;
-    // The list as PlanPickup reads it: an entry's id is its place in the list plus one.
     std::vector<world::HeldEntry> held_;
+    std::vector<std::vector<std::size_t>> paths_;
 };
 
 } // namespace object_fps_pvp::client

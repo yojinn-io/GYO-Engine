@@ -115,7 +115,7 @@ struct HitRecord final {
 };
 
 // When a player last picked something up: the tick something moved from the ground to it (0: never). Written only by
-// the authority (PickUpItems, which a Client does not run); the pickup sound reads it, everyone's (a Client is not sent
+// the authority (MoveItems, which a Client does not run); the pickup sound reads it, everyone's (a Client is not sent
 // the authority's Interacted).
 struct PickupRecord final {
     std::uint64_t tick = 0;
