@@ -217,7 +217,7 @@ jobs:
           $junit = "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/gpu-tests.xml"
           ctest --test-dir "build/target/_build/$env:PRESET" -L gpu --no-tests=error --output-on-failure --test-output-size-passed 10485760 --test-output-size-failed 10485760 --output-junit $junit 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-tests.log"
           $tests = $LASTEXITCODE
-          python build/ci/windows/d3d12_messages.py --junit $junit --adapter "Microsoft Basic Render Driver" --summary $env:GITHUB_STEP_SUMMARY 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-messages.log"
+          python build/ci/windows/d3d12_messages.py --junit $junit --adapter "Microsoft Basic Render Driver" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-messages.log"
           $messages = $LASTEXITCODE
           if ($tests -ne 0) { exit $tests }
           exit $messages

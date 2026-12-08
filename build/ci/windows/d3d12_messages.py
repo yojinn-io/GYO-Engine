@@ -71,7 +71,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--junit", type=Path, required=True)
     parser.add_argument("--adapter", required=True, help="the adapter every device must be made on")
-    parser.add_argument("--summary", type=Path, help="a Markdown file to append the result to")
     args = parser.parse_args()
     if not args.junit.is_file():
         print(f"no JUnit file at {args.junit}: CTest wrote no result")
@@ -82,9 +81,6 @@ def main():
         return 1
     passed, report = judge(cases, args.adapter)
     print("\n".join(report))
-    if args.summary:
-        with open(args.summary, "a", encoding="utf-8") as out:
-            out.write("## Direct3D 12 debug layer messages (WARP)\n\n```text\n" + "\n".join(report) + "\n```\n")
     return 0 if passed else 1
 
 
