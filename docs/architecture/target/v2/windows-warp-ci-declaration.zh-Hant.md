@@ -6,6 +6,7 @@
 - 依據的規則：gyo2 的 `AGENTS.md`（§1.4、§2、§3）
 - 證據：主 checkout 的 `build/evidence/gyo2-windows-warp-ci/`（不進 git）
 - SDL 的行號：SDL 3.4.0，`<任一建置>/_deps/sdl3-src/`
+- 核准：使用者 2026-12-08「其他照建議」（主會話轉達）：W1、G0、M1、範圍是全部 gpu 測試；HANDOFF `v8-arch-gyo2-approve-457-warp-ci`（`31e211cf1`）
 
 ## 0. 為什麼做、做到哪裡
 

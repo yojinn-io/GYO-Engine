@@ -102,27 +102,6 @@ jobs:
           persist-credentials: false
           lfs: true
 
-      # Experiment (v8-arch-gyo2-windows-warp-ci): removed before review.
-      - name: Probe Direct3D 12 on the runner (experiment)
-        if: runner.os == 'Windows'
-        timeout-minutes: 30
-        run: |
-          $ErrorActionPreference = 'Continue'
-          python build/ci/windows/d3d12_probe.py
-          Get-CimInstance Win32_VideoController | Format-List Name,PNPDeviceID,DriverVersion,Status
-          "d3d12SDKLayers.dll in System32: $(Test-Path C:\Windows\System32\d3d12SDKLayers.dll)"
-          Get-WindowsCapability -Online -Name 'Tools.Graphics.DirectX*' | Format-List Name,State
-          $watch = [System.Diagnostics.Stopwatch]::StartNew()
-          try { Add-WindowsCapability -Online -Name 'Tools.Graphics.DirectX~~~~0.0.1.0' | Format-List } catch { "Add-WindowsCapability failed: $_" }
-          "Add-WindowsCapability took $([int]$watch.Elapsed.TotalSeconds) s"
-          Get-WindowsCapability -Online -Name 'Tools.Graphics.DirectX*' | Format-List Name,State
-          "d3d12SDKLayers.dll in System32: $(Test-Path C:\Windows\System32\d3d12SDKLayers.dll)"
-          python build/ci/windows/d3d12_probe.py
-          exit 0
-
-      - name: Stop after the probe (experiment)
-        run: exit 1
-
       - name: Provision the pinned toolchain and compiler cache
         id: setup
         uses: ./.github/actions/native-setup
@@ -188,8 +167,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The GPU tests (label gpu: sdl_gpu's 2D pass read back pixel by pixel,
-      # frames on a hidden window) on Mesa's Lavapipe under Xvfb, Linux only.
-      # The Windows and macOS rows build them; a machine with a GPU runs them.
+      # frames on a hidden window) on Mesa's Lavapipe under Xvfb on Linux; the
+      # Windows row runs them on WARP (below). The macOS row builds them; a
+      # machine with a GPU runs them.
       - name: Run Linux GPU tests
         id: gpu
         timeout-minutes: 20
@@ -216,6 +196,31 @@ jobs:
             --no-tests=error --output-on-failure \
             --output-junit "$GITHUB_WORKSPACE/build/target/_build/$PRESET/logs/gpu-tests.xml" \
             2>&1 | tee "build/target/_build/$PRESET/logs/gpu-tests.log"
+
+      # The same GPU tests on Windows' software Direct3D 12 device (WARP) with
+      # the debug layer on (windows-warp-ci-declaration.zh-Hant.md). The runner
+      # has no GPU, so WARP is the adapter SDL takes, and its image has the
+      # debug layer (Graphics Tools). SDL logs the layer's messages and the
+      # adapter's name; CTest keeps every test's whole output in the JUnit file,
+      # which the message check reads: no "D3D12 ERROR", the layer's #821
+      # warning seen (the control that the layer and SDL's logging are on), and
+      # WARP on every device made.
+      - name: Run Windows GPU tests on WARP with the debug layer
+        id: gpu_windows
+        timeout-minutes: 20
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        env:
+          SDL_GPU_DRIVER: direct3d12
+          SDL_LOGGING: gpu=info
+          SDL_AUDIODRIVER: dummy
+        run: |
+          $junit = "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/gpu-tests.xml"
+          ctest --test-dir "build/target/_build/$env:PRESET" -L gpu --no-tests=error --output-on-failure --test-output-size-passed 10485760 --test-output-size-failed 10485760 --output-junit $junit 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-tests.log"
+          $tests = $LASTEXITCODE
+          python build/ci/windows/d3d12_messages.py --junit $junit --adapter "Microsoft Basic Render Driver" --summary $env:GITHUB_STEP_SUMMARY 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-messages.log"
+          $messages = $LASTEXITCODE
+          if ($tests -ne 0) { exit $tests }
+          exit $messages
 
       # Same command as the toolchain packaging row, which also runs it on
       # Windows: the core preset leaves MSVC on /Zi, whose shared per-target
@@ -355,6 +360,7 @@ jobs:
           TEST_RESULT: ${{ steps.tests.outcome }}
           SHADER_RESULT: ${{ steps.shaders.outcome }}
           GPU_RESULT: ${{ steps.gpu.outcome }}
+          GPU_WINDOWS_RESULT: ${{ steps.gpu_windows.outcome }}
           CORE_RESULT: ${{ steps.core.outcome }}
           GO_RESULT: ${{ steps.go.outcome }}
           GO_SERVICES_RESULT: ${{ steps.go_services.outcome }}
@@ -369,12 +375,13 @@ jobs:
           | CPU / headless tests | $env:TEST_RESULT |
           | Host shader tests (Linux) | $env:SHADER_RESULT |
           | GPU tests on Lavapipe (Linux) | $env:GPU_RESULT |
+          | GPU tests on WARP with the D3D12 debug layer (Windows) | $env:GPU_WINDOWS_RESULT |
           | Core baseline (Linux) | $env:CORE_RESULT |
           | Go vet / test / race (Linux) | $env:GO_RESULT |
           | Go service cross-builds (Linux) | $env:GO_SERVICES_RESULT |
 
           L1 builds and tests only. Packaging and installed acceptance run on master integration.
-          Only Linux runs the GPU tests (Lavapipe, software Vulkan); the Windows and macOS rows build them. macos-x64 is a local build target only and has no L1 row.
+          Linux runs the GPU tests on Lavapipe (software Vulkan) and Windows on WARP (software Direct3D 12) with the debug layer; the macOS row builds them. macos-x64 is a local build target only and has no L1 row.
           "@ >> $env:GITHUB_STEP_SUMMARY
 
   quick:
