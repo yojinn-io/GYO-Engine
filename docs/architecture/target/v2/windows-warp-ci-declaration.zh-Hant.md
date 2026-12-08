@@ -1,4 +1,4 @@
-# 事前宣言：Windows L1 用 WARP＋D3D12 驗證層跑 gpu 測試（v8-arch-gyo2-windows-warp-ci）
+# 事前宣言：Windows L1 用 WARP＋D3D12 驗證層跑 gpu 測試（v8-arch-gyo2-windows-warp-ci）修訂 1
 
 - 日期：2026-12-08
 - 分支：`claude/gyo2-windows-warp-ci`（PR #457，draft，base `gyo2`），從 `origin/gyo2` `1b191dd5d` 開
@@ -7,13 +7,15 @@
 - 證據：主 checkout 的 `build/evidence/gyo2-windows-warp-ci/`（不進 git）
 - SDL 的行號：SDL 3.4.0，`<任一建置>/_deps/sdl3-src/`
 - 核准：使用者 2026-12-08「其他照建議」（主會話轉達）：W1、G0、M1、範圍是全部 gpu 測試；HANDOFF `v8-arch-gyo2-approve-457-warp-ci`（`31e211cf1`）
+- 修訂紀錄：
+  - 修訂 1（2026-12-08）：實作的 run 碰到第 7 節的停止條件「SDL 的轉送在 runner 上沒有輸出」，原因是 SDL 3.4.0 的缺陷（第 10 節）。使用者「照建議」（主會話轉達）：決定 1 選 F1，用 SDL 的 patch 修轉送，收訊息照 M1；決定 2，4 個遊戲與範例程式與 `sdl_gpu.frames`、`sdl_gpu.budget` 留著當冒煙測試。第 0 節「不改 SDL」、第 4.1 節的理由、第 8 節的改動檔案跟著改。
 
 ## 0. 為什麼做、做到哪裡
 
 Windows 的 L1 只建置 gpu 測試、不跑。#660（VS／PS 的 linkage 錯誤）因此沒被 CI 抓到，到使用者的實機（GTX 1060）才發現。
 這批讓 Windows 的 L1 在 WARP（Windows 內建的軟體 D3D12 裝置）上跑 gpu 測試，並把 D3D12 驗證層報的錯誤算成失敗。
 
-不做的事：改測試的判準、改 SDL、改產品程式。
+不做的事：改測試的判準、改產品程式。SDL 只加一個上游已有的修正當 patch（修訂 1，第 10 節）；原本寫的是「不改 SDL」。
 
 ## 1. 探測的結果（run 48035051414，windows-2025，2026-12-08 10:00 UTC）
 
@@ -70,7 +72,8 @@ SDL 的做法：
 ### 4.1 跑哪些
 
 跑全部 label `gpu`，和 Linux 一樣：`sdl_gpu.*` 18 個（含 `sdl_gpu.timing`），加上 `object_connect.main`、`object_fps_pvp.main`、`object_fps_pvp.main_connect`、`window_mode.example`。
-任務卡要求的下限是 `sdl_gpu` 的 gpu。後面 4 個是遊戲與範例的程式，會經過遊戲的 shader，而遊戲的 `--process` shader 在建置時沒有 linkage 檢查（`sdl.zh-Hant.md:235`）。所以加進來比較有價值。
+任務卡要求的下限是 `sdl_gpu` 的 gpu。後面 4 個是遊戲與範例的程式。
+修訂 1 更正：原本的理由是「它們會經過遊戲的 shader，可以順便驗證」，這不成立。產品建 device 時用預設值 `debug=false`（`plugins/sdl_gpu/src/SDLGPUPlugin.cpp:178`），這 4 個程式和 `sdl_gpu.frames`、`sdl_gpu.budget` 的 device 都沒開驗證層（run 48050514099：23 個 device 裡 16 個開著）。它們照舊跑，當 WARP 上的冒煙測試（程式起得來、畫得出幀、正常結束）。產品要不要能開驗證層，由主會話記進〈後續小事〉，不在這批。
 如果這 4 個在 runner 上因為視窗或桌面的關係跑不起來，停下回報（第 7 節），不悄悄拿掉。
 
 ### 4.2 訊息怎麼收
@@ -137,7 +140,9 @@ M2 留給 `ID3D12InfoQueue1` 不生效的實機用，不動。
 
 改動：
 - `.github/workflows/cross-platform.yml`：Windows 的 gpu 步驟；summary 表格的「GPU tests」一列與最後的說明文字。拿掉探測的實驗步驟。
-- `build/ci/windows/d3d12_messages.py`（新，約 80 行）：第 4.3 節的判定。拿掉 `build/ci/windows/d3d12_probe.py`。
+- `build/ci/windows/d3d12_messages.py`（新）：第 4.3 節的判定。拿掉 `build/ci/windows/d3d12_probe.py`。
+- `tests/common/ci/test_d3d12_messages.py`（新，純淨 Code Review 後加）：用 SDL 的 log 行固定判定。
+- `plugins/sdl/patches/gyo-d3d12-info-callback-cookie.patch`（修訂 1）、`plugins/sdl/CMakeLists.txt` 的補丁標記檢查、`sdl.zh-Hant.md`〈SDL 的補丁〉的表。
 - `docs/architecture/target/v2/sdl.zh-Hant.md:235`：「L1 只在 Linux 的 Lavapipe 跑」改成也在 Windows 的 WARP 上跑（D3D12＋驗證層）。
 - `docs/dev_logs/2026_12_08_gyo2_windows_warp_ci.zh-Hant.md`：和這批同一個變更提交。
 - 不動：`HANDOFF.md`、批次表（由主會話記）、M2 的 capture 腳本。
@@ -161,3 +166,39 @@ M2 留給 `ID3D12InfoQueue1` 不生效的實機用，不動。
 2. 驗證層：G0（用映像內建的，靠 #821 對照 fail closed）或 G1（每次 `Add-WindowsCapability`，多 6 秒）。推薦 G0。
 3. 訊息怎麼收：M1（一般的 ctest＋SDL 的轉送＋判定腳本）或 M2（把 #455 的 debugger capture 搬出 `docs/`，再擴充）。推薦 M1。
 4. 範圍：全部 label `gpu`（含 4 個遊戲與範例的程式），或只跑 `sdl_gpu.*`。推薦全部。
+
+## 10. 修訂 1：SDL 的轉送沒有輸出
+
+### 10.1 碰到的停止條件
+
+- run 48041562956（實作的第一次）：22 個 gpu 測試在 WARP 上全過（21.9 秒），23 個 device 都在 `Microsoft Basic Render Driver`。但輸出裡沒有任何 `D3D12 WARNING`／`D3D12 ERROR`，判定以「沒有 #821」失敗（fail closed）。
+- run 48050514099（診斷）：同一個步驟之後，用 #455 的 debugger capture 收 OutputDebugString。驗證層發出 382 筆訊息，#821 有 188 筆，D3D12 ERROR 0，18 個 `sdl_gpu.*` 全過，件數對帳一致。所以驗證層有在動，是 SDL 沒把訊息轉出來。
+
+### 10.2 原因
+
+SDL 3.4.0 的 `D3D12_INTERNAL_TryInitializeD3D12DebugInfoLogger`（`SDL_gpu_d3d12.c:8790-8811`）呼叫 `ID3D12InfoQueue1::RegisterMessageCallback` 時，最後一個參數 `pCallbackCookie` 傳 `NULL`，也不看回傳值。
+- header 把這個參數標成 `_Inout_ DWORD *`（`src/video/directx/d3d12sdklayers.h:3866-3870`）。
+- 上游 libsdl-org/SDL#16327（`67bf94eed5`，2026-09-20 合併）寫明：傳 `NULL` 會回 `E_INVALIDARG`。修法是傳一個 cookie。
+- 我直接查過 release 的原始碼：3.4.0、3.4.16 沒有這個修正，3.4.18、3.4.22 有。
+- #455 當時推論「in-box 的 `d3d12SDKLayers.dll` 不回應 `ID3D12InfoQueue1`」，可能也是這個缺陷：runner 上 `QueryInterface(ID3D12InfoQueue1)` 是 S_OK（第 1 節），卻一樣沒有輸出。實機上沒有重驗，**未確認**。
+
+### 10.3 比過的選項與決定
+
+| 選項 | 做法 | 判斷 |
+|---|---|---|
+| **F1（採用）** | 把 #16327 做成 `plugins/sdl/patches/` 的 patch，照兩個前例（`gyo-cocoa-*`）接上套用機制（`ApplyPatches.cmake`）與 configure 時的標記檢查 | 修源頭；使用者 GTX 1060 上的轉送也一起修好。三個平台各重建一次 SDL |
+| F2 | 改用 M2：#455 的 debugger capture 搬出 `docs/`，在 CI 跑（診斷 run 實測 9 秒） | 不改 SDL，但只涵蓋 `sdl_gpu.*`，實機上 SDL 的轉送還是壞的 |
+| F3 | SDL 升到 3.4.18 以上 | 範圍大，要另開卡 |
+
+使用者的決定：「照建議」（主會話轉達）。理由：修源頭，實機也一起修好。
+patch 的移除條件：升到 3.4.18 以上（上游已含）。
+
+上游另一個修正 libsdl-org/SDL#16328（`081dc4110a`：`ID3D12InfoQueue1` 不可用時，改在 Submit／Cancel 時從 `ID3D12InfoQueue` 抽訊息）**不帶**。理由：
+- 它只在沒有 `ID3D12InfoQueue1` 時才走到。runner 上有（第 1 節），CI 測不到這條路，帶了也驗不了。
+- 改的面大：7 處、約 49 行，動到 renderer 結構、Submit、Cancel、視窗釋放、renderer 銷毀。patch 的維護成本和面積成正比。
+- 實機（Windows 11 26300）上沒有轉送，用 10.2 的 cookie 缺陷就解釋得了，看不出需要它。
+
+### 10.4 驗證
+
+- patch 對 3.4.0 的原始碼用 `git apply` 套得上，反向檢查（`ApplyPatches.cmake` 判斷「已套用」的方法）也過。
+- 實作的 run 要看到：`D3D12 WARNING … #821` 經 SDL 出現在 JUnit 裡，判定 PASS；陽性對照（第 6 節）的 #660 經 SDL 出現。
