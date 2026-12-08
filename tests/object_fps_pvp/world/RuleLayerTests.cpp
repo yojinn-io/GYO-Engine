@@ -71,8 +71,9 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
     // The movement rules from the team rules, not the common layer: each team rule gives its own.
     folder.Write("rules/rules.json", LayerText(CommonWithout("movement")));
     // The same values as the shipped written otherwise (CRLF, other spaces): the digest does not see the bytes.
-    folder.TeamRules({{"a.json", TeamRulesFileText("a", R"({"movement": "rules/movement_rules.json"})")},
-                  {"b.json", "{\r\n  \"solo\": false,\r\n   \"rules\": {\"movement\": \"rules/movement_rules.json\"},\r\n"
+    // a and b also name the shipped survival's departure rules (each), so their values are the shipped survival's.
+    folder.TeamRules({{"a.json", TeamRulesFileText("a", R"({"movement": "rules/movement_rules.json", "departure": "rules/departure_each.json"})")},
+                  {"b.json", "{\r\n  \"solo\": false,\r\n   \"rules\": {\"movement\": \"rules/movement_rules.json\", \"departure\": \"rules/departure_each.json\"},\r\n"
                              "\"version\": 1, \"id\": \"copy\", \"name\": \"N\"}\r\n"},
                   {"c.json", TeamRulesFileText("slow", R"({"movement": "rules/slow.json"})", false)}});
     std::string error;

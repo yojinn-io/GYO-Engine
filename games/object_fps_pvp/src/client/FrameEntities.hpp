@@ -1,0 +1,36 @@
+#pragma once
+
+// The game screen's own entities in its Frame World and the layers its cameras draw: fixed ids outside both allotter
+// ranges (world::kMatchIds, world::kClientIds; above kFrameIds), put in by the prepare functions before the first step.
+// The stand-in bodies come from the Client's allotter. A menu-like screen's are ScreenBuilds.hpp's.
+
+#include "engine/kernel/Kernel.hpp"
+
+#include <cstdint>
+
+namespace object_fps_pvp::client {
+
+// ---- Entities.
+inline constexpr GYO::Kernel::EntityId kCamera = 3'000'010;           // the world camera, at the own player's eye
+inline constexpr GYO::Kernel::EntityId kHudCamera = 3'000'011;        // the 2D camera of the HUD and the pages
+inline constexpr GYO::Kernel::EntityId kCrosshair = 3'000'013;
+inline constexpr GYO::Kernel::EntityId kFlash = 3'000'014;
+inline constexpr GYO::Kernel::EntityId kHpText = 3'000'015;
+inline constexpr GYO::Kernel::EntityId kAmmoText = 3'000'016;
+inline constexpr GYO::Kernel::EntityId kStatusText = 3'000'017;
+inline constexpr GYO::Kernel::EntityId kViewCamera = 3'000'018;       // the first-person weapon's camera, at the eye
+inline constexpr GYO::Kernel::EntityId kHitDirection = 3'000'019;
+inline constexpr GYO::Kernel::EntityId kOverlay = 3'000'020;          // the pages' UI root (GamePage)
+inline constexpr GYO::Kernel::EntityId kHitMarker = 3'000'021;
+inline constexpr GYO::Kernel::EntityId kPromptText = 3'000'022;
+inline constexpr GYO::Kernel::EntityId kCutsceneCamera = 3'000'023;   // the departure's cutscene's camera (off until it plays)
+inline constexpr GYO::Kernel::EntityId kCutscenePlayer = 3'000'024;   // ... its timeline's player
+inline constexpr GYO::Kernel::EntityId kSkipText = 3'000'025;         // ... its skip, where the prompt is
+
+// ---- Layers (RenderLayers bits).
+inline constexpr std::uint32_t kWorldLayer = 0;        // the world: the world camera's, and the cutscene's
+inline constexpr std::uint32_t kViewLayer = 1;         // the first-person weapon: the viewmodel camera's only (render page 8.1)
+inline constexpr std::uint32_t kHudLayer = 2;          // the game's HUD: the HUD camera's
+inline constexpr std::uint32_t kCutsceneHudLayer = 3;  // what the HUD camera draws instead while the cutscene shows (its skip)
+
+} // namespace object_fps_pvp::client

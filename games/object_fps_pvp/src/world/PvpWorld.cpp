@@ -101,6 +101,7 @@ void HashValue(K::Hasher& h, const HitRecord& v) {
     HashValue(h, static_cast<std::uint8_t>(v.part));
 }
 void HashValue(K::Hasher& h, const PickupRecord& v) { HashValue(h, v.tick); }
+void HashValue(K::Hasher& h, const DepartureRecord& v) { HashValue(h, v.gate); }
 void HashValue(K::Hasher& h, const Owner& v) { HashValue(h, v.userId); }
 void HashValue(K::Hasher& h, const PlayerName& v) { HashValue(h, v.text); }
 void HashValue(K::Hasher& h, const PlayerInput& v) {
@@ -264,6 +265,10 @@ N::Codec<HitRecord> HitCodec() {
 }
 N::Codec<PickupRecord> PickupCodec() {
     return {[](N::NetWriter& w, const PickupRecord& v) { w.Value(v.tick); }, [](N::NetReader& r, PickupRecord& v) { return r.Value(v.tick); },
+            1};
+}
+N::Codec<DepartureRecord> DepartureCodec() {
+    return {[](N::NetWriter& w, const DepartureRecord& v) { w.Value(v.gate); }, [](N::NetReader& r, DepartureRecord& v) { return r.Value(v.gate); },
             1};
 }
 N::Codec<Owner> OwnerCodec() {
@@ -1336,15 +1341,41 @@ struct ItemStates final {
     }
 };
 
-// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6): once the leg has ended, the game of each
-// player there ends, an EndRound for each user in ascending id (one in a vacant seat too: SettleRounds makes it depart).
-// SettleRounds takes a player away in the step it settles it, so each step finds only those not settled yet: one seated
-// after the leg ended goes too. The first phase plays one leg: after it the players leave (the next leg is the second
-// phase's, E2).
-K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::MessageWriter<EndRound> ends) {
-    if (!leg->ended) return {};
+// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6; cutscene product-deploy-shot revision 3,
+// sections 8.4 and 8.5): the sync point after a departure. A player that has set off (DepartureRecord) goes once it is
+// ready to go -- its Client holds kHoldReadyToGo: what comes next has loaded and its cutscene is over; the Match never
+// learns how long a cutscene is -- or once it is in a vacant seat (only the connected are waited for, as the gates count
+// only them). Each: every such player goes on its own. Together: they go in one step, once every one of them is ready.
+// Once the leg has ended, a player there without a record (seated after the leg ended) goes at once. Going is an
+// EndRound for its user, in ascending id (one in a vacant seat too: SettleRounds makes it depart). SettleRounds takes a
+// player away in the step it settles it, so each step finds only those not settled yet. The first phase plays one leg:
+// after it the players leave (the next leg is the second phase's, E2).
+K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<SeatedPlayers> seated,
+                       K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Query<K::Read<DepartureRecord>> departed,
+                       K::Query<K::Read<PlayerInput>> inputs, K::MessageWriter<EndRound> ends) {
+    const auto goes = [&](const K::EntityId id, const Owner& owner) {
+        if (seated->vacant.contains(owner.userId)) return true;
+        const PlayerInput* input = inputs.Get<PlayerInput>(id);
+        return input != nullptr && input->Held(kHoldReadyToGo);
+    };
+    const bool together = rules->tables.departure.together;
+    // The players that have set off, and of them those that go.
+    std::size_t setOff = 0;
+    std::size_t going = 0;
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
+        if (!departed.Contains(id)) return;
+        ++setOff;
+        if (goes(id, owner)) ++going;
+    });
+    const bool everyone = going == setOff;
     std::set<std::uint64_t> users;
-    players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) { users.insert(owner.userId); });
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
+        if (departed.Contains(id)) {
+            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);
+        } else if (leg->ended) {
+            users.insert(owner.userId);
+        }
+    });
     for (const std::uint64_t user : users) ends.Send(EndRound{user});
     return {};
 }
@@ -2036,6 +2067,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // When a player last picked something up (sound-fill declaration 2.2): written only by the authority's pickup, never
     // rolled back; after the others, as OnGround.
     authority.Component<PickupRecord>("PickupRecord", {.rollback = A::RollbackChoice::NoRollback});
+    // When a player set off (cutscene product-deploy-shot J18): written only by the authority's deploy gates, never
+    // rolled back; after the others, as PickupRecord.
+    authority.Component<DepartureRecord>("DepartureRecord", {.rollback = A::RollbackChoice::NoRollback});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
@@ -2085,6 +2119,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<Stack>("Stack", StackCodec(), {.privateComponent = true});
         net.Replicate<OnGround>("OnGround", OnGroundCodec());
         net.Replicate<PickupRecord>("PickupRecord", PickupCodec());
+        net.Replicate<DepartureRecord>("DepartureRecord", DepartureCodec());
         N::NetEntry::ResourceOptions<MatchInfo> info;
         info.codec = MatchInfoCodec();
         net.ReplicateResource<MatchInfo>("MatchInfo", std::move(info));
@@ -2120,7 +2155,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
         expire.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&ExpireVacantSeats>(std::move(expire));
-        K::SystemOptions endLeg = FrameSystem("EndLeg", update, N::OnServer());
+        K::SystemOptions endLeg = FrameSystem(std::string(EndLegSystem::kName), update, N::OnServer());
         endLeg.mounts.front().before = {SettleRoundsSystem{}};
         r.AddSystem<&EndLeg>(std::move(endLeg));
         K::SystemOptions settle = FrameSystem(std::string(SettleRoundsSystem::kName), update, N::OnServer());

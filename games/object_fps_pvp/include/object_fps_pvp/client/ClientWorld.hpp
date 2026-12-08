@@ -327,6 +327,12 @@ inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kFrameIds{2'000'001, 3
 [[nodiscard]] O::WorldDescription ClientFrameWorld(ClientOptions options, bool window = true);
 [[nodiscard]] O::WorldDescription ClientRenderWorld(bool gpu = true);
 
+// A camera at the own player's eye (a Component of the game screen's Frame World: the world camera and the viewmodel
+// camera): the Client's view places them; the departure's cutscene turns them off while it shows.
+struct EyeCamera final {
+    static constexpr bool kInSummary = false;
+};
+
 // What the Frame World knows of the Sim World, as of the last picture it applied (a Resource of the Frame World).
 struct ClientView final {
     static constexpr bool kInSummary = false;
@@ -342,7 +348,13 @@ struct ClientView final {
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
-    bool legEnded = false;                          // a Local World's: the leg has ended (world::LegEnd)
+    // The own player's departure (world::DepartureRecord; cutscene product-deploy-shot J5, J6): the gate it set off
+    // from and that gate's cutscene (its timeline's asset id, world::DeployCutscene; empty: none). None: not set off.
+    struct Departure final {
+        GYO::Kernel::EntityId gate = 0;
+        std::string cutscene;
+    };
+    std::optional<Departure> departure;
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)

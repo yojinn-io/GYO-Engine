@@ -283,3 +283,8 @@ struct SDLWindowBetweenFrames final {
   - 拿指標不是射擊（進場時按著左鍵也一樣），也不觸發暫停（暫停判「這一幀要暫停」：指標被交還、Esc、失去焦點，修訂 6）。進場那一幀就要暫停（Esc、失去焦點）時，暫停取消還沒拿的請求（`CancelPointerRequest`），否則指標會在暫停的框出來前被拿走、暫停與遊戲來回切換（審查時發現）。Esc 也取消請求。
   - 視窗沒有焦點時（同一台機器的第二個 Client）不拿，等視窗拿到焦點的那一幀才拿：讓視窗到前面的那一下點擊，SDL 預設不交給程式（Windows 讀源碼確認，macOS 是推論），所以不必再點第二下，也不會變成射擊。
   - HUD 的「クリックで操作開始（Tab／Esc で解除）」拿掉。Tab、Esc、失去焦點，以及沒有框時點擊畫面拿指標（暫停的框沒顯示時的退路，`PlayOnCapture`）照舊（Tab 之後由 I4-ui 改成開關背包，`v8-arch-gyo2-i4-ui-tab-cursor-drag`）。
+- 修訂 18（過場 `v8-arch-gyo2-cutscene` product-deploy-shot，[過場宣告](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J5～J9、J21～J23 與修訂 3 第 8 節）：
+  - 修訂 14 的出發口：誰出發、何時出發照隊伍規則的出發規則（`departure`：`together` 全員按了才全員出發，`each` 誰按誰出發；出貨的 `survival` 是 `each`）。出發的玩家拿到出發紀錄（`DepartureRecord`：出發口）。
+  - 出發口的 scene 資料可指名過場（`cutscene`，只給 Client）。出發之後 Client 播過場、同時載入下一處；過場結束（播完、跳過、沒有過場）到離開之前是讀取畫面（預設進度條）。過場結束而且下一處載好，Client「好了」：多人在輸入裡帶 `kHoldReadyToGo`，Match 在那一步寫那個玩家的 `EndRound`（`together` 等有紀錄而連著的人全都好了才一起寫；保留座位中的人不等，`each` 立刻、`together` 跟著別人）；單人在好了時 `EndSoloLeg`。
+  - 過場中操作不動玩家；Space 跳過，要回去的畫面的 UI 文件與它依賴的資源都載好之前不接受（播到結尾後不再提示）。
+  - 出發時過場的 timeline 還沒載好就等它載完再播；過場都從頭播（晚到、重連的也是）；載入失敗才當作沒有過場。出發時開著的商人交流頁、交易頁與倉庫頁關閉，出發後不再打開。
