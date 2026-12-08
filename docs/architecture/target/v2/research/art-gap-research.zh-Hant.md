@@ -317,3 +317,15 @@
 - HANDOFF：`v8-arch-gyo2-fists-fp-clips-delivered-seconds`、`-anim-locomotion-set-from-user`、`-anim-wait-and-i4-move`、`-safehouse-depart-to-lobby`、`-safehouse-phase2-render-c4-cards`、`-approve-463-safehouse-phase2`、`-portals-research-held`、`-portals-q1-q5`、`-render-a4-u1-u2`。
 - 素材與程式：`assets/object_fps_pvp/`（`maps/`、`scenes/`、`timelines/`、`items/`、`audio/sfx.json`、`weapons/`、`LICENSES/SOURCES.zh-Hant.md`）；`games/object_fps_pvp/src/client/{ClientWorld.cpp,FixtureView.cpp,Pages.hpp}`；`engine/modules/model/include/engine/model/FbxLoader.hpp`。
 - repo 外（只讀）：主 checkout `build/art-source/`（`README.md`、`object_fps_pvp/maps/README.md`）；`~/Code/GitHome/Map/*.gox`；`~/Documents/3DModel/`（只看檔名）。
+
+## 11. 使用者的決定（2026-12-09）
+
+**原話**：「Q5: 把地址給我，我自己去看。其他照建議」（本卡會話，使用者本人）。
+
+| 題 | 定下的 | 比過、沒選的 | 牽動 |
+|---|---|---|---|
+| Q1 | **A＋B**：CG＝2D 的一枚圖（loading 背景、主選單、結算插圖）＋遊戲裡即時播的過場 | C 預錄影片（Engine 沒有影片播放，要新的 Module） | CG1、CG2、CG6 是使用者畫的 PNG；過場照 #443 的 timeline 做法；CG5 不做 |
+| Q2 | **A**：安全屋的 Goxel 圖在 S2 之前給；E2 照初稿做完 | B 現在給（要改 #463）；C 初稿當正式版 | 換圖時一次重放 scene 三組、出生點、出發過場的相機鍵（MP1、CG3） |
+| Q3 | **B**：場景物件用 Goxel 做方塊模型 → Blender 轉 FBX；角色、怪物照 Blender 低多邊形（要骨架） | A 先維持盒子；C 場景物件也走 Blender 低多邊形 | SC1、SC3～SC5、SC8～SC11 換模型時走這條；哪一件先換跟著用到它的批 |
+| Q4 | **A**：第一隻怪物是 Hooded spirits，方塊約 1×1×1.5 m（照 Goxel 標記） | B Maw packs（成群）；C #412 例子的爬行者 | #412 M1 的方塊大小 |
+| Q5 | **未定**：使用者要自己先看來源網站 | — | 本卡給的網址：Poly Haven 的 HDRI 列表 https://polyhaven.com/hdris 、授權頁 https://polyhaven.com/license 。下載仍要使用者同意 |
