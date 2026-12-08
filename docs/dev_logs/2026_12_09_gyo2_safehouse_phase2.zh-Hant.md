@@ -41,7 +41,7 @@ pure-code-reviewer（Fable 5.2／high），範圍 `84778a3c2..af3c3df1f` 的測�
 - 突變（D184）：既有突變中 find 落在新測試走到的程式，指到新測試重跑 3 個：2 killed、1 存活（`nt-epoch-taken-from-message`：換段時 epoch 相同，守衛在 net 自己的測試）。目錄不改。
 - 建置：object_fps_pvp 的 world、client、logic 測試、core script、Match、Client、services，本專案的編譯警告 0（連結器只有第三方 dxc 的重複函式庫提示）。
 - CTest `-R object_fps_pvp -LE network`：15/15 通過。
-- L1：見下一節（補記）。
+- L1：run 48120827014（手動 dispatch，head `e37c24464`）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success，CI gate success。
 
 ## 本機紀錄
 
