@@ -55,6 +55,12 @@ Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-windows-warp-ci`（�
 - 不需要第二個對照（`d3d12-point-fallback-first-face`），第一個的結果已經清楚。
 - 證據：`build/evidence/gyo2-windows-warp-ci/run-48075346730/`。
 
+## 最後的 L1（run 48087604778，head `411918b93`，revert 之後）
+
+- 三平台全綠，CI gate success：Windows 41 分 48 秒（gpu 步驟 23 秒）；判定 PASS，23 個測試、D3D12 ERROR 0、#821 188 次（證據 `run-48087604778/`）、macOS 47 分 20 秒、Linux 77 分 34 秒。
+- Linux 慢在建置之前的「Provision the pinned toolchain and compiler cache」：2123 秒（run 48064238604 是 80 秒）。建置 1344 秒、cpu 測試 131 秒、無 SDL 的核心 870 秒，和 run 48064238604（1272／132／822 秒）相近。Linux job 的內容這批沒改，原因未查。
+- revert 時第一次的指令打錯（`git revert` 不收 `-q`），revert 沒做成，後面的 dev_log commit 照樣推上去並觸發了 run 48087525470（突變還在）。已取消該 run，重新 revert（`411918b93`）再推。和 `c996f063d` 比只差 dev_log。
+
 ## 審查
 
 純淨 Code Review（`pure-code-reviewer`，Fable／high）看判定腳本與測試，9 項：
