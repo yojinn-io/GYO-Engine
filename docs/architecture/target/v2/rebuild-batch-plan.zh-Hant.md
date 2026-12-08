@@ -139,6 +139,8 @@ Engine 機制
 | Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | 2026-12-08 使用者選 A：只記錄（CI 用 14.52、從沒用 14.51 編過；使用者的 Windows 機器只建單一 target 就碰不到）；後續再說。研究 #458、`-msvc-ice-a` |
 | 產品端不能開 D3D12／Vulkan 驗證層：`SDLGPUPlugin.cpp:178` 建 device 一律 `debug=false`，遊戲與範例程式（以及 `sdl_gpu.frames`、`sdl_gpu.budget`）在 CI 的 WARP 上只能當冒煙測試、驗不到遊戲 shader 的 linkage；要不要讓產品能開驗證層牽涉 sdl_gpu 的介面 | WARP CI 卡 #457（2026-12-08，`-457-sdl-forward-f1` 決定 2） | 使用者決定要不要開卡 |
 | 突變 runner 收斂：`tests/common/authority_scan/run_mutations.py` 要不要併進主 runner（兩支已共用 `find_replace.py`，差在清 `__pycache__`）；`plugin_removal.py` 的 `git()` 失敗時不帶 stderr（#459 第一次 L1 的 `git worktree add` 回 128 看不到原因） | 突變換行卡 #459（2026-12-08） | 下次動突變 runner 或 build.ci 時 |
+| 安全屋的 Goxel 圖（使用者做）：S2 之前給；換圖時一次重放 scene 三組（`merchants`、`stash`、`deploy`）、出生點、出發過場的相機鍵；E2 先照初稿做完 | 美術缺口研究 #464 Q2 A（`v8-research-art-gap-q1-q5`） | S2 開工前提醒使用者 |
+| 正式地圖的天空（C3 的 `sky.hdr`）：使用者自己看 Poly Haven 後決定，下載要使用者同意 | 美術缺口研究 #464 Q5（未定） | 使用者決定 |
 | 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
 | 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |
