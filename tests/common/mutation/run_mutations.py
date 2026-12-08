@@ -29,14 +29,14 @@ mutations.json next to this script).
 Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baseline error.
 """
 import argparse
+import functools
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import find_replace  # noqa: E402
+import find_replace
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 CATALOG = Path(__file__).resolve().with_name("mutations.json")
@@ -62,6 +62,11 @@ def executable(build_dir, name):
 
 
 CASE_COUNT = re.compile(r"unskipped test cases passing the current filters: (\d+)")
+COUNT_TIMEOUT = 300
+
+
+class NoCount(Exception):
+    """A doctest run with --count gave no count."""
 
 
 def case_filters(cases):
@@ -88,9 +93,26 @@ def case_count(output):
     return int(match.group(1)) if match else None
 
 
-def unmatched_filters(cases, count):
-    """The filters of cases that select no test case; count(filter) is the number a filter selects."""
-    return [f for f in case_filters(cases) if count(f) == 0]
+def doctest_case_count(build_dir, target, case_filter):
+    """The test cases the filter selects in the target's doctest executable (--count runs none of them)."""
+    status, output = run([str(executable(build_dir, target)), "-tc=" + case_filter, "-c"], COUNT_TIMEOUT)
+    count = case_count(output) if status == "passed" else None
+    if count is None:
+        raise NoCount(f"{target} -tc={case_filter} -c: {status}, no count\n{output[-2000:]}")
+    return count
+
+
+def mutants_without_case(mutants, count):
+    """{id: the filters that select no test case} of the mutants whose "cases" filter their target's run (not a
+    "command"); count(target, filter) is the number a filter selects."""
+    unmatched = {}
+    for mutant in mutants:
+        if "command" in mutant or not mutant.get("cases"):
+            continue
+        missing = [f for f in case_filters(mutant["cases"]) if count(mutant["target"], f) == 0]
+        if missing:
+            unmatched[mutant["id"]] = missing
+    return unmatched
 
 
 def check_key(mutant):
@@ -144,33 +166,23 @@ def main():
             return 2
     # Each filter of "cases" must select a test case: doctest splits -tc at commas, and a filter that selects
     # nothing (a test name with a comma) runs nothing, so the mutant would look survived or killed by the rest.
-    counts = {}
-    unmatched = {}
-    for mutant in mutants:
-        if "command" in mutant or not mutant.get("cases"):
-            continue
-        for case_filter in case_filters(mutant["cases"]):
-            key = (mutant["target"], case_filter)
-            if key not in counts:
-                status, output = run([str(executable(build_dir, mutant["target"])), "-tc=" + case_filter, "-c"], 300)
-                counts[key] = case_count(output) if status == "passed" else None
-                if counts[key] is None:
-                    print(f"baseline {mutant['target']} -tc={case_filter} -c: {status}, no count\n{output[-2000:]}")
-                    return 2
-        missing = unmatched_filters(mutant["cases"], lambda f: counts[(mutant["target"], f)])
-        if missing:
-            unmatched[mutant["id"]] = missing
+    try:
+        unmatched = mutants_without_case(mutants, functools.cache(functools.partial(doctest_case_count, build_dir)))
+    except NoCount as error:
+        print(f"baseline {error}")
+        return 2
     killed = 0
     for mutant in mutants:
         if mutant["id"] in unmatched:
-            print(f"{mutant['id']}: no_case ({', '.join(unmatched[mutant['id']])} selects no test case)")
+            print(f"{mutant['id']}: no_case ({', '.join(map(repr, unmatched[mutant['id']]))} select no test case)")
             continue
         path = REPOSITORY / mutant["file"]
         # Bytes, so a restore is byte-identical whatever the line endings are.
         original = path.read_bytes()
-        count, mutated = find_replace.apply(original, mutant["find"], mutant["replace"])
-        if count != 1:
-            print(f"{mutant['id']}: stale")
+        try:
+            mutated = find_replace.mutate(original, mutant["find"], mutant["replace"])
+        except find_replace.Stale as stale:
+            print(f"{mutant['id']}: stale ({stale})")
             continue
         try:
             path.write_bytes(mutated)

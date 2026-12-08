@@ -11,7 +11,7 @@
       "file": "tests/common/mutation/find_replace.py",
       "find": "    if uses_crlf(original):\n",
       "replace": "    if False:\n",
-      "expect": "FAIL: test_multi_line_find_on_a_crlf_file_is_found_once",
+      "expect": "(?:FAIL|ERROR): test_multi_line_find_on_a_crlf_file_is_found_once",
       "command": [
         "{python}",
         "-B",
@@ -31,9 +31,9 @@
         "mutation-crlf-declaration 4.3"
       ],
       "file": "tests/common/mutation/find_replace.py",
-      "find": "        find, replace = find.replace(\"\\n\", \"\\r\\n\"), replace.replace(\"\\n\", \"\\r\\n\")\n",
-      "replace": "        find = find.replace(\"\\n\", \"\\r\\n\")\n",
-      "expect": "FAIL: test_replacement_in_a_crlf_file_is_crlf_and_the_rest_is_untouched",
+      "find": "        find, replace = as_crlf(find), as_crlf(replace)\n",
+      "replace": "        find = as_crlf(find)\n",
+      "expect": "(?:FAIL|ERROR): test_replacement_in_a_crlf_file_is_crlf_and_the_rest_is_untouched",
       "command": [
         "{python}",
         "-B",
@@ -55,7 +55,7 @@
       "file": "tests/common/mutation/find_replace.py",
       "find": "    return crlf > 0 and crlf == data.count(b\"\\n\")\n",
       "replace": "    return crlf > 0\n",
-      "expect": "FAIL: test_mixed_file_is_matched_as_written",
+      "expect": "(?:FAIL|ERROR): test_mixed_file_is_matched_as_written",
       "command": [
         "{python}",
         "-B",
@@ -77,7 +77,7 @@
       "file": "tests/common/mutation/run_mutations.py",
       "find": "        elif character == \"\\\\\":\n",
       "replace": "        elif False:\n",
-      "expect": "FAIL: test_escaped_comma_stays_in_its_filter",
+      "expect": "(?:FAIL|ERROR): test_escaped_comma_stays_in_its_filter",
       "command": [
         "{python}",
         "-B",
@@ -97,9 +97,9 @@
         "mutation-crlf-declaration 5 (a)"
       ],
       "file": "tests/common/mutation/run_mutations.py",
-      "find": "    return [f for f in case_filters(cases) if count(f) == 0]\n",
-      "replace": "    return []\n",
-      "expect": "FAIL: test_one_filter_selecting_nothing_is_unmatched",
+      "find": "        missing = [f for f in case_filters(mutant[\"cases\"]) if count(mutant[\"target\"], f) == 0]\n",
+      "replace": "        missing = []\n",
+      "expect": "(?:FAIL|ERROR): test_one_filter_selecting_nothing_is_reported",
       "command": [
         "{python}",
         "-B",

@@ -9,15 +9,30 @@ Only the replaced bytes change; the rest of the file keeps its line breaks.
 """
 
 
+class Stale(Exception):
+    """find is not in the file exactly once."""
+
+    def __init__(self, count):
+        super().__init__(f"text found {count} times")
+        self.count = count
+
+
 def uses_crlf(data):
     """True when data has a CRLF and no LF without a CR before it."""
     crlf = data.count(b"\r\n")
     return crlf > 0 and crlf == data.count(b"\n")
 
 
-def apply(original, find, replace):
-    """(occurrences of find in original, original with every occurrence replaced), on UTF-8 bytes."""
+def as_crlf(text):
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def mutate(original, find, replace):
+    """original with its one occurrence of find replaced, on UTF-8 bytes; Stale when find is not there once."""
     if uses_crlf(original):
-        find, replace = find.replace("\n", "\r\n"), replace.replace("\n", "\r\n")
-    find_bytes, replace_bytes = find.encode("utf-8"), replace.encode("utf-8")
-    return original.count(find_bytes), original.replace(find_bytes, replace_bytes)
+        find, replace = as_crlf(find), as_crlf(replace)
+    find_bytes = find.encode("utf-8")
+    count = original.count(find_bytes)
+    if count != 1:
+        raise Stale(count)
+    return original.replace(find_bytes, replace.encode("utf-8"))

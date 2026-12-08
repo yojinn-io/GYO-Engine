@@ -13,6 +13,7 @@ Usage: python3 run_mutations.py [--only ID ...] [--report FILE]
 Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a usage or baseline error.
 """
 import argparse
+import importlib.util
 import json
 import re
 import shutil
@@ -21,8 +22,11 @@ import sys
 from pathlib import Path
 
 DIRECTORY = Path(__file__).resolve().parent
-sys.path.insert(0, str(DIRECTORY.parent / "mutation"))
-import find_replace  # noqa: E402  (the text edit shared with tests/common/mutation/run_mutations.py)
+# The text edit shared with tests/common/mutation/run_mutations.py, loaded by its path so that nothing else of that
+# directory (it has a run_mutations.py too) can take the place of a module here.
+_SPEC = importlib.util.spec_from_file_location("find_replace", DIRECTORY.parent / "mutation" / "find_replace.py")
+find_replace = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(find_replace)
 CATALOG = DIRECTORY / "mutations.json"
 TIMEOUT_SECONDS = 300
 
@@ -48,9 +52,10 @@ def run_selftest():
 def run_mutant(mutant):
     path = DIRECTORY / mutant["file"]
     original = path.read_bytes()
-    count, mutated = find_replace.apply(original, mutant["find"], mutant["replace"])
-    if count != 1:
-        return {"id": mutant["id"], "status": "stale", "detail": f"text found {count} times"}
+    try:
+        mutated = find_replace.mutate(original, mutant["find"], mutant["replace"])
+    except find_replace.Stale as stale:
+        return {"id": mutant["id"], "status": "stale", "detail": str(stale)}
     try:
         path.write_bytes(mutated)
         status, output = run_selftest()
