@@ -180,3 +180,27 @@ Owner：「任務卡」D3D12 繪圖管線建立失敗（Windows 實作卡；溝�
 ### 時間的報告錯誤
 
 - 進度報告裡寫了「約 2.5h」「累計約 4h」，那是照估算表推的工作量，不是實際經過的時間。使用者指出（「時間壊れたと思う」）後以檔案時間戳查：實作在 10:29 開始，10:56 時實際約 30 分鐘。之後只寫查得到的時刻。
+
+## 合併後：Mac 補跑 11 個突變與 `sdlp-every-plugin-added` 的 expect（2026-12-08）
+
+- 起因：合併前的完整突變（D184）在 Windows 沒跑到 11 個。8 個是 CRLF 造成的 stale，3 個是 darwin 才跑、在 Windows 略過的。主會話要 Mac 卡在 LF 環境補跑。
+- 條件：detach 工作樹，位置 `0512ce090`（#455 的 head）；test preset；`python3 -B`，先清 `__pycache__`；`run_mutations.py --catalog docs/architecture/target/v2/scripts/sdl_mutations.json --only <11 個>`。基準線通過；跑完工作樹沒有殘留改動。
+- 結果：10 killed、1 wrong_failure。
+  - killed：`sdlp-selection-no-closure`、`sdlp-selection-all-unread`、`sdlp-selection-takes-modules`、`sdlp-requests-unrecorded`、`sdla-failure-is-startup-error`、`sdl-unattended-handler-not-installed`、`sdlg-ml-not-wired`、`sdlg-ml-opaque-kept`、`sdlg-ml-always-true`、`sdlg-ml-content-view`。
+  - wrong_failure：`sdlp-every-plugin-added`。
+- `sdlp-every-plugin-added` 的原因：
+  - 突變其實被抓到了：`PluginSelectionTests.cmake:58` 失敗，訊息是 `Plugins added with none selected: [ "sdl", "sdl_window", "sdl_audio", "sdl_gpu", "ink" ]`。
+  - catalog 的 expect 寫的是 `\[ "sdl" \]`，只認清單裡只有 `sdl` 的情形。這條 expect 是 `c2185934b`（v8-arch-gyo2-sdl-p）寫的，當時只有 sdl 一個 Plugin。之後加了 sdl_window（`83cda563a`）、sdl_audio（`3b2e293e3`）、ink（`11ef39c4e`），清單變長，expect 就對不上了。
+  - Windows 上這個突變是 CRLF stale，所以一直沒露出來。
+  - 歸類：測試沒涵蓋。expect 跟著 Plugin 清單漂移，沒有人重跑。
+- 修正（`claude/gyo2-sdl-mut-expect-fix`）：expect 改成 `Plugins added with none selected: \[ "sdl"|did not configure with no Plugin selected`，只認清單的開頭。
+- 改判定的檢證：
+  - 原本守的性質：沒選任何 Plugin 時，建置層不應加入 Plugin。加入了，就以 `PluginSelectionTests.cmake:58` 的訊息失敗，而且要是這個訊息，不是別的失敗。
+  - 放寬的一面：不再要求清單裡只有 `"sdl"`。清單後面接什麼都算命中。
+  - 收緊的一面：沒有。
+  - 那個性質仍由什麼守住：`PluginSelectionTests.cmake:58` 的判定沒改，有 Plugin 被加入就失敗。expect 仍要求訊息從 `[ "sdl"` 開始，也就是 SDL 這一列被加進來。CMake 換行後，清單開頭仍在第一行，regex 不跨行。
+  - 證據：
+    - 新 expect 對新訊息（5 個 Plugin）命中，對舊訊息（`[ "sdl" ]`）也命中。
+    - 對 `[ "sdl_window" ]` 不命中，對空輸出也不命中（Python `re.search`，和 runner 相同）。
+    - 用新 catalog 在同一個工作樹重跑：`sdlp-every-plugin-added: killed`，1/1（2026-12-08 14:17:44〜14:19:06）。
+- 證據的位置：主 checkout `build/evidence/gyo2-d3d12-pipeline/mac-mut-0512ce0/`（git 管理外）：`mut-11.log`、`mut-every-mutant.log`（手動重現的輸出）、`mut-every-fixed.log`。
