@@ -280,6 +280,14 @@ struct Draw3D final : MeshDraw {
     BlendMode blend = BlendMode::Opaque;
 };
 
+// Whether a 3D pass's draw is in its camera's prepass (C declaration 5.3 points 3 and 5): an opaque draw that tests and
+// writes depth. The prepass draws these alone, and these alone read the screen-space ambient occlusion: the rest is not
+// in the depth it was computed from (Bevy's: "transparent meshes don't contribute to the depth prepass, so SSAO should
+// not be applied", bevy_pbr/src/render/mesh.rs:3591-3594).
+[[nodiscard]] constexpr bool InPrepass(const Draw3D& draw) noexcept {
+    return draw.blend == BlendMode::Opaque && draw.depthTest && draw.depthWrite;
+}
+
 // What a pass that draws meshes holds besides its targets and draws (a 3D pass, a depth-only pass).
 struct MeshGeometry {
     // As Pass2D's: the pixels of the target the pass draws on; nullopt: the whole target.
@@ -479,8 +487,10 @@ struct PassFullscreen final {
 //
 // A draw is placed by its material's vertex stage when it names a material that has one (the variant ResolveVariant
 // picks for VertexKey(ShaderPass::Prepass): its prepass variant, else its main one), else by the Engine's: so a mesh
-// that a material's vertex stage moves casts its shadow and fills the prepass where the 3D pass draws it (Bevy's
-// prepass and shadow passes take the material's prepass vertex shader, bevy_pbr/src/prepass/mod.rs:441-452).
+// that a material's vertex stage moves casts its shadow and fills the prepass where the 3D pass draws it. Bevy's prepass
+// and shadow passes take the material's prepass vertex shader, else the default prepass one, not its main vertex
+// shader (bevy_pbr/src/prepass/mod.rs:655-666): GYO falls back to the main one so the prepass's depth is the 3D pass's
+// (RD-28).
 struct DepthDraw final : MeshDraw {
     // An index of the pass's materials; nullopt: the Engine's vertex stage.
     std::optional<std::uint32_t> material;

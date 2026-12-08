@@ -155,8 +155,7 @@ struct SsaoPictures final {
 //   then averages into the picture; never sampled.
 // - with Hdr and Fxaa: a picture of bytes (Rgba8Unorm) its tonemapping writes and its FXAA pass reads.
 // - a depth per camera target and samples with such a camera, or a camera with a prepass, on it (Depth), which every 3D
-//   camera on that target with
-//   those samples tests and writes (Pass3D::depth), with a picture or not: one depth per target and samples, as Bevy's
+//   camera on that target with those samples tests and writes (Pass3D::depth), with a picture or not: one depth per target and samples, as Bevy's
 //   ViewDepthTexture keyed by (target, msaa) (bevy_core_pipeline/src/core_3d/mod.rs:699-700), so a viewmodel camera
 //   that keeps the depth (Camera3dDepth{false}) keeps the world camera's when the two take the same samples.
 struct CameraPictures final {

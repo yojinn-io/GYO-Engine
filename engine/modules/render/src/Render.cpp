@@ -91,6 +91,8 @@ std::optional<TextureId> TargetOf(const RenderPass& pass) noexcept {
                           [](const PassDepth& p) { return std::optional<TextureId>{p.target}; },
                           [](const PassResolve& p) { return std::optional<TextureId>{p.target}; },
                           [](const PassCompute& p) {
+                              // A compute pass draws on no target: its first output stands for it where a pass's
+                              // target is looked up (whether it has a GPU texture); WritesOf has them all.
                               GYO_ASSERT(!p.outputs.empty() && "a compute pass writes at least one output");
                               return std::optional<TextureId>{p.outputs.front().target};
                           },

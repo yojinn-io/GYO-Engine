@@ -4,10 +4,12 @@
 // functions of bevy_pbr/src/render/pbr_lighting.wesl, pbr_functions.wesl and pbr_ambient.wesl at 6a911653f, with the
 // parts StandardMaterial has (no clearcoat, anisotropy, transmission, light radius, lightmaps). The C++ side is the
 // tests' reference (tests/common/render/PbrReference.hpp, the same formulas; Design Invariant RD-4). It reads the
-// view's lights (Lighting.hlsli): a shader includes that first. Its light is shadowed, occluded and lit by the
-// environment as the flags a shader defines before it includes this say (C declaration 2.3 point 7; Shadows.hlsli):
-// GYO_VIEW_SHADOWS (the view's shadows), GYO_VIEW_AMBIENT_OCCLUSION, GYO_VIEW_ENVIRONMENT; each reads those of the
-// view's textures (ViewTextures.hlsli), and the shader sets the surface's shadow inputs (PbrSurface) after PbrSurfaceOf.
+// view's lights (Lighting.hlsli): a shader includes that first. Its light is shadowed and lit by the environment as
+// the flags a shader defines before it includes this say (C declaration 2.3 point 7; Shadows.hlsli): GYO_VIEW_SHADOWS
+// (the view's shadows), GYO_VIEW_ENVIRONMENT; each reads those of the view's textures (ViewTextures.hlsli), and the
+// shader sets the surface's shadow inputs (PbrSurface) after PbrSurfaceOf. PbrLight takes the indirect light's
+// occlusion (diffuse, specular) from the shader: its material's own, and with GYO_VIEW_AMBIENT_OCCLUSION the view's
+// as PbrViewAmbientOcclusion folds it in (C declaration 5.3 point 5; StandardMaterial.hlsli calls it).
 
 #include "ViewTextures.hlsli"
 #include "Shadows.hlsli"

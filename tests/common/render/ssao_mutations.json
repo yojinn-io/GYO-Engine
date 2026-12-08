@@ -4,15 +4,15 @@
  "mutants": [
   {
    "id": "pp-prepass-blended",
-   "what": "RD-28: the prepass draws a blended or non-depth-writing draw too (Bevy queues only opaque and alpha-masked meshes to its prepass)",
+   "what": "RD-28: a blended or non-depth-writing draw counts as in the prepass (Bevy queues only opaque and alpha-masked meshes to its prepass)",
    "guards": [
     "render RD-28",
     "render-c-shadow-environment-declaration 5.3 point 3",
     "判定 L2"
    ],
-   "file": "engine/modules/render/src/Prepass.cpp",
-   "find": "if (draw.blend != BlendMode::Opaque || !draw.depthTest || !draw.depthWrite) continue;",
-   "replace": "if (!draw.depthTest) continue;",
+   "file": "engine/modules/render/include/engine/render/RenderCommands.hpp",
+   "find": "return draw.blend == BlendMode::Opaque && draw.depthTest && draw.depthWrite;",
+   "replace": "return draw.depthTest;",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: the prepass is the 3D pass's view and its opaque depth-writing draws*",
    "expect": "\\[pp\\-prepass\\-opaque\\]"
@@ -125,14 +125,14 @@
   },
   {
    "id": "ao-blended-reads",
-   "what": "RD-28: a draw that writes no depth reads the occlusion of the surface behind it (Bevy binds it the white fallback, mesh.rs)",
+   "what": "RD-28: a draw not in the prepass reads the occlusion of the surface behind it (Bevy binds it the white fallback, mesh.rs)",
    "guards": [
     "render RD-28",
     "render-c-shadow-environment-declaration 5.3 point 5",
     "判定 L4"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "AppendViewTextures(viewTextures, *lighting, draw.depthTest && draw.depthWrite, writes, bindings, tally.lastRefusal)",
+   "find": "AppendViewTextures(viewTextures, *lighting, R::InPrepass(draw), writes, bindings, tally.lastRefusal)",
    "replace": "AppendViewTextures(viewTextures, *lighting, true, writes, bindings, tally.lastRefusal)",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; its direct light and a blended draw do not",

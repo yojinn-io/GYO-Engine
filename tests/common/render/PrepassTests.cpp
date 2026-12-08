@@ -4,6 +4,7 @@
 // material and the shadow passes that take it. No World, no backend. Tags "[pp-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -28,11 +29,13 @@ namespace Abi = GYO::Engine::Render::ShaderAbi;
 
 namespace {
 
-// A 3D camera at the origin looking along +Z on a target of size, perspective.
-R::ExtractedCamera Camera3d(const C::TargetSize size = C::TargetSize{{40, 24}, 1.0F}) {
+// A 3D camera at the origin looking along +Z on a target of size (on a viewport of it), perspective.
+R::ExtractedCamera Camera3d(const C::TargetSize size = C::TargetSize{{40, 24}, 1.0F}, const std::optional<C::Viewport>& viewport = std::nullopt) {
+    C::Camera settings;
+    settings.viewport = viewport;
     R::ExtractedCamera camera;
     camera.entity = 9;
-    camera.computed = C::Compute(C::Camera{}, C::Projection{C::PerspectiveProjection{}}, &size);
+    camera.computed = C::Compute(settings, C::Projection{C::PerspectiveProjection{}}, &size);
     camera.view = C::ViewOf(camera.computed, T::GlobalTransform{});
     camera.is3d = true;
     return camera;
@@ -70,6 +73,14 @@ TEST_CASE("render: SSAO's defaults are Bevy's; its quality levels' sample counts
                   "[pp-quality] ssao/mod.rs:166-175");
 }
 
+TEST_CASE("render: a data target's values are taken as they are: the normals' and SSAO's formats are neither encoded nor decoded") {
+    CHECK_MESSAGE((R::ColourSpaceOf(R::RenderTargetFormat::Rgb10a2Unorm) == R::ColourSpace::Linear &&
+                   R::ColourSpaceOf(R::RenderTargetFormat::R16Float) == R::ColourSpace::Linear),
+                  "[pp-data-formats-linear] drawn on as values");
+    CHECK_MESSAGE((R::SampledAsLinear(R::RenderTargetFormat::Rgb10a2Unorm) && R::SampledAsLinear(R::RenderTargetFormat::R16Float)),
+                  "[pp-data-formats-sampled] sampled as values, not decoded as sRGB bytes");
+}
+
 TEST_CASE("pipeline3d: a camera's prepass need: SSAO brings the normals; not on a multisampled camera; none without a marker") {
     const R::TargetSize viewport{40, 24};
     CHECK_MESSAGE(!R::PrepassNeedOf(1, std::nullopt, 1, false, false, false, viewport).has_value(), "[pp-need-none] no marker, no prepass");
@@ -94,7 +105,8 @@ TEST_CASE("pipeline3d: a camera's prepass targets: normals and SSAO's made once,
     const R::PrepassTargets::Entry* entry = targets.Of(3);
     REQUIRE((entry != nullptr && entry->pictures.normals && entry->pictures.ssao));
     const R::SsaoPictures ssao = *entry->pictures.ssao;
-    const R::RenderTargetDesc* normals = textures.FindTarget(*entry->pictures.normals);
+    const R::TextureId normalsId = *entry->pictures.normals;
+    const R::RenderTargetDesc* normals = textures.FindTarget(normalsId);
     const R::RenderTargetDesc* chain = textures.FindTarget(ssao.depthChain);
     const R::RenderTargetDesc* noisy = textures.FindTarget(ssao.noisy);
     const R::RenderTargetDesc* differences = textures.FindTarget(ssao.depthDifferences);
@@ -114,7 +126,7 @@ TEST_CASE("pipeline3d: a camera's prepass targets: normals and SSAO's made once,
     CHECK_MESSAGE((targets.Of(3) != nullptr && targets.Of(3)->pictures.ssao == ssao), "[pp-targets-kept] the same need keeps them");
     R::SyncPrepassTargets({}, textures, targets);
     CHECK_MESSAGE((targets.Of(3) == nullptr && textures.FindTarget(ssao.occlusion) == nullptr && textures.FindTarget(ssao.depthChain) == nullptr &&
-                   textures.FindTarget(*entry->pictures.normals) == nullptr),
+                   textures.FindTarget(normalsId) == nullptr),
                   "[pp-targets-released] no need: let go");
 }
 
@@ -149,8 +161,8 @@ TEST_CASE("pipeline3d: the prepass is the 3D pass's view and its opaque depth-wr
 }
 
 TEST_CASE("pipeline3d: SSAO's three passes: the chain from the depth, the occlusion from the chain and normals, denoised into the target") {
-    // A viewport of no whole groups: the last group covers its rest.
-    R::ExtractedCamera camera = Camera3d(C::TargetSize{{42, 26}, 1.0F});
+    // A viewport of no whole groups (the last group covers its rest), away from the target's corner.
+    R::ExtractedCamera camera = Camera3d(C::TargetSize{{64, 40}, 1.0F}, C::Viewport{{6, 4}, {42, 26}});
     camera.depth = R::TextureId{10};
     camera.normals = R::TextureId{11};
     camera.ssao = R::ScreenSpaceAmbientOcclusion{};
@@ -175,9 +187,10 @@ TEST_CASE("pipeline3d: SSAO's three passes: the chain from the depth, the occlus
     REQUIRE(passes[1].parameters.size() == sizeof(Abi::SsaoParameters));
     Abi::SsaoParameters parameters{};
     std::memcpy(&parameters, passes[1].parameters.data(), sizeof(parameters));
-    CHECK_MESSAGE((parameters.viewport[2] == 42.0F && parameters.viewport[3] == 26.0F && parameters.depthUvScale[0] == 42.0F / 48.0F &&
+    CHECK_MESSAGE((parameters.viewport[0] == 6.0F && parameters.viewport[1] == 4.0F && parameters.viewport[2] == 42.0F && parameters.viewport[3] == 26.0F &&
+                   parameters.depthUvScale[0] == 42.0F / 48.0F &&
                    parameters.depthUvScale[1] == 26.0F / 32.0F),
-                  "[pp-ssao-viewport] the viewport and the chain's part of it");
+                  "[pp-ssao-viewport] the viewport (its place in the target and its size) and the chain's part of it");
     CHECK_MESSAGE((parameters.settings[0] == camera.ssao->radius && parameters.settings[1] == 0.25F &&
                    parameters.settings[2] == camera.computed.clipFromView.values[0] && parameters.counts[0] == 2 && parameters.counts[1] == 2),
                   "[pp-ssao-settings] the radius, the thickness, the projection's x scale, the quality's counts");
@@ -255,7 +268,11 @@ TEST_CASE("pipeline3d: a shadow pass draws a caster with its material's own vert
     casters[2].material = 2;
     casters[3].material = 1;
     R::ShadowCascade cascade;
-    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(casters, 1, M::Matrix4{}), materials, cascade, R::TextureId{42}, 0);
+    cascade.worldFromCascade = M::MakeTranslation({4.0F, 5.0F, 6.0F});
+    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(casters, 1, M::Matrix4{}), materials, cascade, R::TextureId{42}, 0, M::Vec3{1, 2, 3});
+    CHECK_MESSAGE((std::ranges::equal(pass.worldFromView.values, cascade.worldFromCascade.values) && pass.lodPosition.x == 1.0F && pass.lodPosition.y == 2.0F &&
+                   pass.lodPosition.z == 3.0F),
+                  "[pp-shadow-view] a material's vertex stage sees the cascade's view and the camera's position (Bevy's light.rs:2010)");
     REQUIRE_MESSAGE(pass.draws.size() == 2, "[pp-shadow-bins] the Engine's vertex stage one draw (materials 0, 2), the material's another");
     std::size_t engine = 0;
     std::size_t own = 0;

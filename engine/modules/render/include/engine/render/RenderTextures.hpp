@@ -120,14 +120,22 @@ enum class ColourSpace : std::uint8_t {
     // decoded twice).
     Linear,
 };
+// A data target (normals, a compute pass's values) holds values as they are: Linear, never encoded or decoded.
 [[nodiscard]] constexpr ColourSpace ColourSpaceOf(const RenderTargetFormat format) noexcept {
-    return format == RenderTargetFormat::Rgba16Float ? ColourSpace::Linear : ColourSpace::Encoded;
+    switch (format) {
+    case RenderTargetFormat::Rgba8Unorm:
+    case RenderTargetFormat::Depth: return ColourSpace::Encoded;
+    case RenderTargetFormat::Rgba16Float:
+    case RenderTargetFormat::Rgb10a2Unorm:
+    case RenderTargetFormat::R16Float: return ColourSpace::Linear;
+    }
+    return ColourSpace::Encoded;
 }
 // Whether a texture's texels sample as linear light (else as bytes).
 [[nodiscard]] constexpr bool SampledAsLinear(const TextureFormat format) noexcept {
     return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;
 }
-[[nodiscard]] constexpr bool SampledAsLinear(const RenderTargetFormat format) noexcept { return format == RenderTargetFormat::Rgba16Float; }
+[[nodiscard]] constexpr bool SampledAsLinear(const RenderTargetFormat format) noexcept { return ColourSpaceOf(format) == ColourSpace::Linear; }
 
 struct TextureDesc final {
     std::uint32_t width = 0;

@@ -1894,13 +1894,13 @@ struct GPUDevice::State {
     }
     // The view's textures a shader reads (viewTextures, a set of bits: render's ShaderAbi.hpp, kViewTextures), in
     // their slot order, each with its sampler: the pass's shadow array for the shadows when it has one to sample, its
-    // ambient occlusion for a draw that writes depth (writesDepth: a draw that does not is not in the prepass the
-    // occlusion is worked out from, Bevy's mesh.rs:3591-3594), else each slot's fallback (no shadow, no point shadow,
+    // ambient occlusion for a draw in its camera's prepass (inPrepass: render's InPrepass; the rest is not in the depth
+    // the occlusion is worked out from, Bevy's mesh.rs:3591-3594), else each slot's fallback (no shadow, no point shadow,
     // no environment light, no occlusion). false, and why: a slot it reads has neither (the device could not make its
     // fallback), or the pass's shadow array is not an array target, or it or the occlusion is its own target (the
     // data's error). A shadow array or an occlusion with no GPU texture or no picture here is not an error of the draw:
     // the fallback is bound, and why goes in note.
-    bool AppendViewTextures(const std::uint32_t viewTextures, const R::ViewLighting& lighting, const bool writesDepth, const R::PassWrites& writes,
+    bool AppendViewTextures(const std::uint32_t viewTextures, const R::ViewLighting& lighting, const bool inPrepass, const R::PassWrites& writes,
                             std::vector<SDL_GPUTextureSamplerBinding>& out, std::string& note) const {
         for (std::uint32_t slot = 0; slot < Abi::kViewTextures; ++slot) {
             if ((viewTextures & Abi::ViewTextureBit(slot)) == 0) continue;
@@ -1923,7 +1923,7 @@ struct GPUDevice::State {
                 }
                 note = "a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound";
             }
-            if (slot == Abi::kViewAmbientOcclusionTexture && lighting.ambientOcclusion && writesDepth) {
+            if (slot == Abi::kViewAmbientOcclusionTexture && lighting.ambientOcclusion && inPrepass) {
                 if (SamplesOwnTarget(writes, *lighting.ambientOcclusion)) {
                     note = "a view's ambient occlusion is its pass's target";
                     return false;
@@ -1993,26 +1993,27 @@ struct GPUDevice::State {
         if (!on.target->array) {
             // Its normal target (a prepass's), cleared first: of the depth's size and samples on the data side
             // (PassDepth::normals); here one may be without a texture or, for a frame, of another size (made again at a
-            // new size): the draws are skipped and counted, the depth not drawn.
+            // new size): the normals are not drawn (the draws counted as skipped), the depth is.
             std::optional<SDL_GPUColorTargetInfo> normals;
             SDL_GPUTextureFormat normalsFormat = SDL_GPU_TEXTUREFORMAT_INVALID;
             if (pass.normals) {
                 const auto it = targets.find(pass.normals->value);
                 if (it == targets.end() || it->second.texture == nullptr || it->second.size != on.size || it->second.samples != on.samples) {
+                    // The depth is drawn all the same (the 3D pass after it keeps it); the normals are not (counted).
                     tally.skippedDraws += pass.draws.size();
                     tally.lastRefusal = "a depth-only pass's normal target has no GPU texture or is not of its depth's size and samples";
-                    return;
+                } else {
+                    GYO_ASSERT(!it->second.isDepth && !it->second.array && "a depth-only pass's normals are a colour plane");
+                    static_cast<void>(BeginWrite(it->second));
+                    SDL_GPUColorTargetInfo colour{};
+                    colour.texture = it->second.texture;
+                    colour.load_op = SDL_GPU_LOADOP_CLEAR;
+                    colour.store_op = SDL_GPU_STOREOP_STORE;
+                    colour.clear_color = SDL_FColor{0.0F, 0.0F, 0.0F, 0.0F};
+                    colour.cycle = true;
+                    normals = colour;
+                    normalsFormat = it->second.format;
                 }
-                GYO_ASSERT(!it->second.isDepth && !it->second.array && "a depth-only pass's normals are a colour plane");
-                static_cast<void>(BeginWrite(it->second));
-                SDL_GPUColorTargetInfo colour{};
-                colour.texture = it->second.texture;
-                colour.load_op = SDL_GPU_LOADOP_CLEAR;
-                colour.store_op = SDL_GPU_STOREOP_STORE;
-                colour.clear_color = SDL_FColor{0.0F, 0.0F, 0.0F, 0.0F};
-                colour.cycle = true;
-                normals = colour;
-                normalsFormat = it->second.format;
             }
             const bool undefined = BeginWrite(*on.target);
             RecordMeshes(cmd, on, writes, normals ? &*normals : nullptr, normalsFormat, on.texture, pass.clearDepth || undefined, pass, draws,
@@ -2217,7 +2218,7 @@ struct GPUDevice::State {
                     tally.lastRefusal = "a material's texture has no GPU texture, is an array target, or is its pass's target";
                     continue;
                 }
-                if (viewTextures != 0 && !AppendViewTextures(viewTextures, *lighting, draw.depthTest && draw.depthWrite, writes, bindings, tally.lastRefusal)) {
+                if (viewTextures != 0 && !AppendViewTextures(viewTextures, *lighting, R::InPrepass(draw), writes, bindings, tally.lastRefusal)) {
                     ++tally.skippedDraws;
                     continue;
                 }
@@ -2226,7 +2227,8 @@ struct GPUDevice::State {
                 output = MeshColour{shader, colourFormat, draw.blend};
             } else {
                 // A draw that names a material: its prepass vertex stage (else its main one, else the Engine's), so the
-                // depth is where the 3D pass draws the mesh (Bevy's prepass_vertex_shader, bevy_pbr/src/prepass/mod.rs:441-452).
+                // depth is where the 3D pass draws the mesh (render's ResolveVariantBy; Bevy's takes the prepass vertex
+                // shader, else its default one, bevy_pbr/src/prepass/mod.rs:655-666).
                 if (draw.material) {
                     GYO_ASSERT(*draw.material < materials.size() && "a depth draw names a material of its pass");
                     material = &materials[*draw.material];

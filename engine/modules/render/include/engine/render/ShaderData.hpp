@@ -85,8 +85,9 @@ struct ShaderVariantKey final {
 
 // The variant of those available (available(key): whether a shader has that one) drawn for wanted; nullopt when none
 // is. The one place variants fall back (E declaration E.3.3 point 2): the variant wanted; for a Vertex stage in the
-// Prepass, else the material's Main vertex stage (Bevy's prepass falls back to the material's vertex shader,
-// bevy_pbr/src/prepass/mod.rs:441-452: the prepass draws where the main pass does, C declaration 5.3 point 3); else
+// Prepass, else the material's Main vertex stage (so the prepass draws where the main pass does, C declaration 5.3 point
+// 3; Bevy does not fall back to the material's vertex shader but to its default prepass one,
+// bevy_pbr/src/prepass/mod.rs:655-666, so a material moving its vertices must give both); else
 // none — no stage stands in for another, no colour space for another, a Fragment stage in the Prepass is the Engine's
 // (RC-C4-2). With none, a Vertex stage is the Engine's own (the backend's default vertex shader) and a Fragment stage
 // draws nothing (counted). F2's dither adds its fallback here.

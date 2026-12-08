@@ -32,10 +32,12 @@ namespace GYO::Engine::Render {
 // One cascade of one light for one camera (Bevy's Cascade, cascade.rs:182-193): what its layer is drawn with and what
 // a shader takes (view), and the cascade's box in the light's space (CameraShadows::Light::lightFromWorld): x and y the
 // projection's square (its centre on whole texels), z from the frustum slice's corner nearest the light to the
-// farthest.
+// farthest. worldFromCascade: the cascade's view (the light's axes at the box's centre and near face) in the world, what
+// a material's vertex stage takes as its view in the shadow pass (Bevy's world_from_cascade, light.rs:2010).
 struct ShadowCascade final {
     ViewCascade view;
     Math::Aabb box{};
+    Math::Matrix4 worldFromCascade{};
 };
 
 // World to a directional light's space: its right, up and direction as rows (an orthonormal basis, no translation;
@@ -80,8 +82,11 @@ struct ShadowCaster final {
 // has a vertex stage of its own is drawn with it (DepthDraw::material; a draw of that material alone: its vertex stage
 // may read its parameters), so the shadow falls where the 3D pass draws the mesh (Bevy's shadow passes take the
 // material's prepass vertex shader, bevy_pbr/src/render/light.rs specialize_shadows).
+// Its view for a material's vertex stage (MeshGeometry::worldFromView, lodPosition) is the cascade's and the camera's
+// position (lodPosition: the camera's, so a mesh picks the same level of detail in its shadow as in the 3D pass; Bevy's
+// lod_view_world_position is the main camera's unless a ShadowLodOrigin, bevy_render/src/view/mod.rs:1247-1260).
 [[nodiscard]] PassDepth ShadowPassFor(std::span<const ShadowCaster> casters, std::span<const ExtractedMaterial> materials, const ShadowCascade& cascade,
-                                      TextureId target, std::uint32_t layer);
+                                      TextureId target, std::uint32_t layer, Math::Vec3 lodPosition);
 
 // One camera's shadowed directional lights this frame: for each, its index in the camera's ViewLighting::directional
 // (DirectionalLightsFor's order), its render layers, its space, its cascades (one array layer each, from firstLayer)

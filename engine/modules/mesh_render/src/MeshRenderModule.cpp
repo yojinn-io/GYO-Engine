@@ -203,11 +203,14 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
     if (layers == 0) return {};
     shadow.directional = cache.Get().Take(textures.Get(), Render::ShadowArrayDesc(lights->shadowMapSize, layers));
     for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size(); ++i) {
+        // The camera's position: the level of detail its meshes' shadows pick (ShadowPassFor).
+        const std::optional<Math::Matrix4> worldFromView = Math::Inverse(cameras->cameras[i].view.viewFromWorld);
+        const Math::Vec3 lodPosition = worldFromView ? Math::TransformPoint(*worldFromView, Math::Vec3{}) : Math::Vec3{};
         for (const Render::CameraShadows::Light& light : shadow.cameras[i].lights) {
             const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, light.lightFromWorld);
             for (std::uint32_t c = 0; c < light.cascades.size(); ++c) {
                 slots.byCamera[i][Render::CameraPhase::Prepass].push_back(
-                    Render::ShadowPassFor(casters, items->materials, light.cascades[c], *shadow.directional, light.firstLayer + c));
+                    Render::ShadowPassFor(casters, items->materials, light.cascades[c], *shadow.directional, light.firstLayer + c, lodPosition));
             }
         }
     }

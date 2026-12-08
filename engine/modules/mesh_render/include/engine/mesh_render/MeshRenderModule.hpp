@@ -85,8 +85,9 @@ public:
     // over the cameras: those distances have no shadow.
     [[nodiscard]] std::uint64_t ShadowCascadesDropped() const noexcept { return cascadesDropped_.load(std::memory_order_relaxed); }
     void SetShadowCascadesDropped(const std::uint64_t dropped) noexcept { cascadesDropped_.store(dropped, std::memory_order_relaxed); }
-    // The last frame's 3D cameras with ScreenSpaceAmbientOcclusion that did not draw it (a camera with Msaa above Off:
-    // C declaration 5.3 point 6; Bevy asks for Msaa::Off): their lit materials take no occlusion.
+    // The last frame's 3D cameras with ScreenSpaceAmbientOcclusion that did not draw it: a camera with Msaa above Off
+    // (render's SsaoSkipped; C declaration 5.3 point 6; Bevy asks for Msaa::Off) or of an empty viewport. Their lit
+    // materials take no occlusion.
     [[nodiscard]] std::uint64_t SsaoSkipped() const noexcept { return ssaoSkipped_.load(std::memory_order_relaxed); }
     void SetSsaoSkipped(const std::uint64_t skipped) noexcept { ssaoSkipped_.store(skipped, std::memory_order_relaxed); }
 

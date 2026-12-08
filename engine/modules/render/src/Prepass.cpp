@@ -119,7 +119,7 @@ std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& 
     prepass.clearDepth = pass.clearDepth;
     prepass.materials = pass.materials;
     for (const Draw3D& draw : pass.draws) {
-        if (draw.blend != BlendMode::Opaque || !draw.depthTest || !draw.depthWrite) continue;
+        if (!InPrepass(draw)) continue;
         DepthDraw depth;
         static_cast<MeshDraw&>(depth) = static_cast<const MeshDraw&>(draw);
         depth.material = draw.material;

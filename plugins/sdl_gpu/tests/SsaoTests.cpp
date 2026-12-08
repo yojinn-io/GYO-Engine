@@ -76,15 +76,17 @@ struct Picture {
 };
 
 // The camera: at the origin looking along +Z, perspective (a quarter turn of view: a point at height y and depth z is
-// at y / z of the picture's half height above its middle).
-R::ExtractedCamera Camera() {
+// at y / z of the picture's half height above its middle); on the whole picture or a viewport of it, turned by turn.
+R::ExtractedCamera Camera(const std::optional<C::Viewport>& viewport = std::nullopt, const M::Matrix4& turn = M::Matrix4{}) {
     const C::TargetSize size{{static_cast<int>(kSize.width), static_cast<int>(kSize.height)}, 1.0F};
     C::PerspectiveProjection perspective;
     perspective.verticalFov = 3.14159265F / 2.0F;
+    C::Camera settings;
+    settings.viewport = viewport;
     R::ExtractedCamera camera;
     camera.entity = 1;
-    camera.computed = C::Compute(C::Camera{}, C::Projection{perspective}, &size);
-    camera.view = C::ViewOf(camera.computed, T::GlobalTransform{});
+    camera.computed = C::Compute(settings, C::Projection{perspective}, &size);
+    camera.view = C::ViewOf(camera.computed, T::GlobalTransform{turn});
     camera.is3d = true;
     return camera;
 }
@@ -123,10 +125,10 @@ void Turned(R::MeshGeometry& g, std::vector<Draw>& draws) {
 
 // The floor (y -1, facing up) and the wall (z 3, facing the camera), wall moved along z by wallShift.
 template <class Draw>
-void FloorAndWall(R::MeshGeometry& g, std::vector<Draw>& draws, const float wallShift = 0.0F) {
-    draws.push_back(QuadOf<Draw>(g, {M::Vec3{-8, -1, 0.5F}, M::Vec3{8, -1, 0.5F}, M::Vec3{8, -1, 8}, M::Vec3{-8, -1, 8}}, M::Vec3{0, 1, 0}));
+void FloorAndWall(R::MeshGeometry& g, std::vector<Draw>& draws, const float wallShift = 0.0F, const M::Matrix4& world = M::Matrix4{}) {
+    draws.push_back(QuadOf<Draw>(g, {M::Vec3{-8, -1, 0.5F}, M::Vec3{8, -1, 0.5F}, M::Vec3{8, -1, 8}, M::Vec3{-8, -1, 8}}, M::Vec3{0, 1, 0}, world));
     const float z = 3.0F + wallShift;
-    draws.push_back(QuadOf<Draw>(g, {M::Vec3{-8, -1, z}, M::Vec3{8, -1, z}, M::Vec3{8, 2, z}, M::Vec3{-8, 2, z}}, M::Vec3{0, 0, -1}));
+    draws.push_back(QuadOf<Draw>(g, {M::Vec3{-8, -1, z}, M::Vec3{8, -1, z}, M::Vec3{8, 2, z}, M::Vec3{-8, 2, z}}, M::Vec3{0, 0, -1}, world));
 }
 
 R::PassFullscreen Fullscreen(const R::ShaderId shader, std::vector<R::TextureId> inputs) {
@@ -156,8 +158,8 @@ struct SsaoCase {
     }
 
     // The SSAO targets of the camera (render's, as camera_render makes them).
-    R::SsaoPictures SsaoTargets() {
-        const R::PrepassNeed need = *R::PrepassNeedOf(1, std::nullopt, 1, false, false, true, kSize);
+    R::SsaoPictures SsaoTargets(const R::TargetSize viewport = kSize) {
+        const R::PrepassNeed need = *R::PrepassNeedOf(1, std::nullopt, 1, false, false, true, viewport);
         R::SyncPrepassTargets(std::vector<R::PrepassNeed>{need}, textures, prepass);
         return *prepass.Of(1)->pictures.ssao;
     }
@@ -274,6 +276,17 @@ TEST_CASE("sdl_gpu ssao: the prepass's depth is the 3D pass's, texel for texel; 
     REQUIRE_MESSAGE((same.tally.skippedDraws == 0 && same.tally.refusedAsks == 0 && same.tally.unmappedPasses == 0), "[ss-drawn] " << same.tally.lastRefusal);
     CHECK_MESSAGE(same.RedAbove(0) == 0, "[ss-depth-equal] the normal prepass's depth is the 3D pass's at every texel");
     CHECK_MESSAGE(compare(0.0F, true, false).RedAbove(0) == 0, "[ss-depth-equal] the depth prepass's depth (depth.vert) is the 3D pass's (mesh3d.vert) at every texel");
+    {
+        // Its normal target with no GPU texture (an id never asked): the normals are not drawn (counted), the depth is.
+        R::RenderCommands commands;
+        commands.passes.push_back(Clear(kBlack));
+        commands.passes.push_back(Prepass(camera, prepassDepth, R::TextureId{9999}, true));
+        commands.passes.push_back(Scene(camera, colour, sceneDepth, 0.0F, true));
+        commands.passes.push_back(Fullscreen(TestShader("test_depth_equal"), {prepassDepth, sceneDepth}));
+        const Picture missing = c.Frame(commands);
+        CHECK_MESSAGE((missing.tally.skippedDraws > 0 && missing.RedAbove(0) == 0),
+                      "[ss-normals-missing-depth] without its normal target the prepass still draws the depth the 3D pass keeps");
+    }
     CHECK_MESSAGE(compare(0.001F).RedAbove(0) > 0, "[ss-depth-differs] the comparison sees a wall a thousandth of a unit back");
 
     // The scene on the main target: its own depth cleared, or the prepass's kept (LESS_OR_EQUAL): the same picture.
@@ -349,6 +362,8 @@ TEST_CASE("sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; i
         bool occluded = false;
         float ambient = 4.0F;
         bool blended = false;
+        // A blended draw writes depth all the same (its material's depthWrite).
+        bool blendedWritesDepth = false;
         float base = 0.2F;
         float sun = 0.4F;
     };
@@ -371,7 +386,7 @@ TEST_CASE("sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; i
         for (R::Draw3D& draw : pass.draws) {
             if (!l.blended) continue;
             draw.blend = R::BlendMode::Alpha;
-            draw.depthWrite = false;
+            draw.depthWrite = l.blendedWritesDepth;
         }
         commands.passes.push_back(std::move(pass));
         return c.Frame(commands);
@@ -386,6 +401,8 @@ TEST_CASE("sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; i
     CHECK_MESSAGE(Same(lit({.occluded = true, .ambient = 0.0F}), lit({.ambient = 0.0F})),
                   "[ss-ao-indirect-only] no ambient light: the occlusion changes nothing (the sun is not occluded)");
     CHECK_MESSAGE(Same(lit({.occluded = true, .blended = true}), lit({.blended = true})), "[ss-ao-blended] a draw that writes no depth reads no occlusion");
+    CHECK_MESSAGE(Same(lit({.occluded = true, .blended = true, .blendedWritesDepth = true}), lit({.blended = true, .blendedWritesDepth = true})),
+                  "[ss-ao-blended-writing] a blended draw writing depth reads none either: it is not in the prepass (render's InPrepass)");
     // The ambient light alone, as bright on a white surface as on the grey one: the share of it the corner keeps.
     const auto kept = [&](const float base, const float ambient) {
         const std::uint8_t lit0 = lit({.ambient = ambient, .base = base, .sun = 0.0F}).At(16, cornerRow).g;
@@ -397,6 +414,81 @@ TEST_CASE("sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; i
     const float grey = kept(0.2F, 2.4F);
     MESSAGE("corner keeps: white " << white << ", grey " << grey);
     CHECK_MESSAGE(white > grey + 0.08F, "[ss-ao-multibounce] a white surface bounces most of its occlusion back, a grey one little (Jimenez's multibounce)");
+}
+
+TEST_CASE("sdl_gpu ssao: a camera on part of its target: its occlusion read and written at its viewport, the rest untouched") {
+    SsaoCase c;
+    // The right half of the picture; the floor and the wall seen as through the whole one, half as wide.
+    R::ExtractedCamera camera = Camera(C::Viewport{{16, 0}, {16, 32}});
+    camera.depth = c.Target(R::RenderTargetFormat::Depth);
+    camera.normals = c.Target(R::RenderTargetFormat::Rgb10a2Unorm);
+    camera.ssao = R::ScreenSpaceAmbientOcclusion{};
+    camera.ssaoPictures = c.SsaoTargets(R::TargetSize{16, 32});
+    R::RenderCommands commands;
+    commands.passes.push_back(Clear(kBlack));
+    // The occlusion target white beforehand: what SSAO leaves alone stays so.
+    R::Pass2D white = Clear(kWhite);
+    white.target = camera.ssaoPictures->occlusion;
+    commands.passes.push_back(std::move(white));
+    R::PassDepth prepass = Prepass(camera, *camera.depth, camera.normals);
+    prepass.viewport = R::PixelRect{16, 0, 16, 32};
+    commands.passes.push_back(std::move(prepass));
+    for (R::PassCompute& pass : R::SsaoPasses(TestShaderNames(), camera)) commands.passes.push_back(std::move(pass));
+    commands.passes.push_back(Fullscreen(CopyShader(), {camera.ssaoPictures->occlusion}));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE((p.tally.skippedDraws == 0 && p.tally.refusedAsks == 0 && p.tally.unmappedPasses == 0), "[ss-viewport-drawn] " << p.tally.lastRefusal);
+    const std::uint32_t cornerRow = RowOf(-1.0F, 3.0F);
+    const std::uint8_t floor = p.At(24, RowOf(-1.0F, 1.5F)).r;
+    const std::uint8_t corner = std::min(p.At(24, cornerRow).r, p.At(24, cornerRow - 1).r);
+    MESSAGE("viewport: open floor " << int(floor) << ", corner " << int(corner));
+    CHECK_MESSAGE(corner + 25 < floor, "[ss-viewport-corner] the corner, in the viewport, is darker than the open floor");
+    bool untouched = true;
+    for (std::uint32_t y = 0; y < kSize.height; ++y) {
+        for (std::uint32_t x = 0; x < 16; ++x) untouched = untouched && p.At(x, y).r == 255;
+    }
+    CHECK_MESSAGE(untouched, "[ss-viewport-outside] the occlusion outside the viewport is not written");
+}
+
+TEST_CASE("sdl_gpu ssao: the camera and the world turned together: the same occlusion (the normals taken to view space)") {
+    SsaoCase c;
+    const R::TextureId depth = c.Target(R::RenderTargetFormat::Depth);
+    const R::TextureId normals = c.Target(R::RenderTargetFormat::Rgb10a2Unorm);
+    const R::SsaoPictures pictures = c.SsaoTargets();
+    const auto occlusion = [&](const M::Matrix4& turn) {
+        R::ExtractedCamera camera = Camera(std::nullopt, turn);
+        camera.depth = depth;
+        camera.normals = normals;
+        camera.ssao = R::ScreenSpaceAmbientOcclusion{};
+        camera.ssaoPictures = pictures;
+        R::RenderCommands commands;
+        commands.passes.push_back(Clear(kBlack));
+        R::PassDepth prepass;
+        prepass.target = depth;
+        prepass.normals = normals;
+        prepass.clipFromWorld = camera.view.clipFromWorld;
+        FloorAndWall(prepass, prepass.draws, 0.0F, turn);
+        commands.passes.push_back(std::move(prepass));
+        for (R::PassCompute& pass : R::SsaoPasses(TestShaderNames(), camera)) commands.passes.push_back(std::move(pass));
+        commands.passes.push_back(Fullscreen(CopyShader(), {pictures.occlusion}));
+        return c.Frame(commands);
+    };
+    const Picture straight = occlusion(M::Matrix4{});
+    const Picture turned = occlusion(M::Multiply(M::MakeRotationY(0.5F), M::MakeRotationX(0.3F)));
+    REQUIRE_MESSAGE((turned.tally.skippedDraws == 0 && turned.tally.unmappedPasses == 0), "[ss-view-drawn] " << turned.tally.lastRefusal);
+    int most = 0;
+    int apart = 0;
+    long total = 0;
+    for (std::uint32_t y = 0; y < kSize.height; ++y) {
+        for (std::uint32_t x = 0; x < kSize.width; ++x) {
+            const int d = std::abs(int(straight.At(x, y).r) - int(turned.At(x, y).r));
+            most = std::max(most, d);
+            apart += d > 8 ? 1 : 0;
+            total += d;
+        }
+    }
+    MESSAGE("turned: most " << most << ", texels apart by more than 8: " << apart << ", mean " << double(total) / (kSize.width * kSize.height));
+    // A texel on the floor's far edge or the wall's top may be covered in one and not the other: the mean, not the most.
+    CHECK_MESSAGE(double(total) / (kSize.width * kSize.height) <= 5.0, "[ss-view-normals] the world's normals are taken to the view's space: a turned view of a turned world occludes alike");
 }
 
 TEST_CASE("sdl_gpu compute: a compute pass writes a storage target's level; the depth chain's level 0 is the view depth") {

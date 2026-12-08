@@ -95,6 +95,10 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math
         cascade.view.clipFromWorld = Math::Multiply(clipFromCascade, cascadeFromWorld);
         cascade.view.texelSize = texel;
         cascade.view.farBound = farBound;
+        // A translation times the light's orthonormal rows: always invertible.
+        const std::optional<Math::Matrix4> worldFromCascade = Math::Inverse(cascadeFromWorld);
+        GYO_ASSERT(worldFromCascade && "a cascade's view is a rigid transform");
+        cascade.worldFromCascade = *worldFromCascade;
         const float half = 0.5F * diameter;
         cascade.box = Math::Aabb{Math::Vec3{centre.x - half, centre.y - half, lo.z}, Math::Vec3{centre.x + half, centre.y + half, hi.z}};
         out.push_back(cascade);
@@ -122,12 +126,14 @@ bool Reaches(const ShadowCaster& caster, const ShadowCascade& cascade) noexcept 
 }
 
 PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::span<const ExtractedMaterial> materials, const ShadowCascade& cascade,
-                        const TextureId target, const std::uint32_t layer) {
+                        const TextureId target, const std::uint32_t layer, const Math::Vec3 lodPosition) {
     PassDepth pass;
     pass.target = target;
     pass.layer = layer;
     pass.clearDepth = true;
     pass.clipFromWorld = cascade.view.clipFromWorld;
+    pass.worldFromView = cascade.worldFromCascade;
+    pass.lodPosition = lodPosition;
     // Each draw's items: a bin per retained mesh, cull and, for a material with a vertex stage of its own, material (the
     // Engine's vertex stage draws every other alike), in the order its first item comes; an item with geometry of its
     // own alone. ownVertex: the items' material index, or none.
