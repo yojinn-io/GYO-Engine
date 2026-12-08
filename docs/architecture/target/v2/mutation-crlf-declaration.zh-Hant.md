@@ -1,6 +1,6 @@
 # 事前宣告：突變 runner 在 CRLF 檔上套用多行 `find`（`v8-arch-gyo2-mutation-crlf`）
 
-更新：2026-12-08。Owner：架構（GYO2 主會話開的任務卡）。**狀態：等使用者動工前核准**。
+更新：2026-12-08。Owner：架構（GYO2 主會話開的任務卡）。**狀態：使用者 2026-12-08 動工前核准（主會話轉述原話「其他照建議」：小宣告連同 (a)、(b)；HANDOFF `v8-arch-gyo2-approve-mutation-crlf`），實作中**。
 來源：`rebuild-batch-plan.zh-Hant.md`〈後續小事〉第 137 行（D3D12 卡 #455，Windows）；同節第 141 行的兩件一起評估（第 5 節）。
 
 ## 0. 根據、分段、時間估計
