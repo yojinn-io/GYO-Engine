@@ -66,6 +66,17 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
   - 有了 debugger 的輸出之後，有餘量的那一次也有 `D3D12 ERROR`（#538）。所以腳本的第 3 條判定如果真的收得到訊息，在這台會判 FAIL；原因是 `sdl_gpu` 清深度時的資源狀態，不是 F1 的上傳。轉 D3D12 卡。
   - 證據在使用者的 Windows 機器 `D:\gyo-f1\render-f1-d3d12-20261206-231528`，副本在 Windows 會話工作樹的 `build\evidence\pr419-control`，本機沒有。
   - 8 個 gpu 失敗的原因已在實機確認：#660，VS 與 PS 的 signature 裡 `SV_Position` 的暫存器不一致（`fullscreen.vert` 對 `copy`、`tonemapping`、`fxaa`），和上面「不是 F1 造成的」判讀一致。上面寫「全畫面 pass 的輸入與輸出結構兩邊相同」只排除了結構不同，沒有排除編譯後暫存器的配置不同，那一條判斷不完整。由 D3D12 卡（Windows 主導）修。
+- **暫停與恢復**：使用者 2026-12-06 決定 #419 先不合併（「處理完再說，這個先不急。」），這段時間沒有 merge、沒有重跑 L1。2026-12-08 恢復（「恢復。」，主會話轉）：D3D12 卡的 #455（#660 的 signature 暫存器、#538 的清深度資源狀態）與 #456（突變 expect）已合進 gyo2。
+- 第三次跟上 gyo2（2026-12-08）：一般 merge `ae5121e5d`，merge commit `093d1411d`。
+  - 衝突只有 sdl_gpu 測試的 `CMakeLists.txt` 一處，兩邊各加一個測試檔：#455 的 `LinkageTests.cpp` 與 F1 的 `TextureCompressTests.cpp` 都留。
+  - 兩邊都改過、git 自動合併的：`GPUDevice.cpp`（F1 改的是格式對應、取樣器、`MakeTexture` 與逐層上傳，約第 90～1370 行；#455 改的是 pipeline 的建立與 cube 點光影子的 fallback，約第 1685～1760、2523 行之後，沒有重疊）、`ShaderTool.cpp`（F1 只改檔頭註解與 `--keep` 的參數；#455 加 DXIL signature 的還原）。
+  - 本機（Metal）：建置過；`ctest -L 'cpu|shader'` 298/298、`ctest -L gpu -R '^(sdl_gpu|render|image)'` 18/18。
+- **實機腳本跟著 #455 改（`9f74d2f33`）**：第 3 條判定改用 #455 的 `sdl_gpu_d3d12_capture.py`（debugger 接 OutputDebugString；SDL 經 `ID3D12InfoQueue1` 的轉送在使用者的機器沒生效，上面第一次實機的反證就是這個）。
+  - 判定：capture 自己判得成（陽性對照 #821 收得到、沒有漏收），且 `sdl_gpu.texture_compress` 與 `sdl_gpu.lighting` 兩列都是 exit 0、有跑到案、`D3D12 ERROR` 0、#660 0。
+  - 對照組（拿掉讀取餘量）也跑一次 capture，只記 F1 兩列的 `D3D12 ERROR` 數，不判定。gpu 標籤的記錄在 Windows 改成 capture 對全部 sdl_gpu gpu 測試的結論；其他平台照舊用 ctest。
+  - 注意：`texture_compress` 自己不清深度，可能沒有自己的 #821；capture 的 #821 是整次跑的陽性對照，這一列沒有自己的對照時，「ERROR 0」靠的是同一次跑裡別的測試收得到訊息。
+  - 讀 capture summary 的解析與判定，用照 capture 自己的格式字串造的 8 份 summary 試過（PASS、NOT JUDGED、缺列、exit 非 0、沒跑到案、ERROR、#660、沒有 verdict），都判對。capture 只能在 Windows 跑，我沒有在 Windows 跑過新的腳本。
+  - 使用者的 bat（`GYO-Engine-rederive/build/windows-f1-check/run_f1_d3d12_check.bat`，不在 GYO-Engine 主 checkout）不用改：它用 `git show FETCH_HEAD:` 取分支上的腳本，`src` 已在就跳過 clone，所以會跑到新的 head。
 
 ## 合併前審查（2026-12-05）
 
@@ -118,3 +129,7 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
   - `cv-whole-blocks-unchecked`（本批）：審查後加的 IM-2 整塊斷言讓拿掉處理器的檢查後，工具在 `ImageData` 的建構子 abort，到不了 `NotWholeBlocks` 的斷言；審查後的重跑漏了它（改的是 `ImageData.cpp`，cvtt 的測試依賴它）。守的性質不變（處理器不能放過非整塊的第 0 層，放過就失敗），只把 IM-2 斷言的訊息加進 expect、`what` 註明原因；重跑 cvtt 5/5 killed。
   - `ga-pipeline-key-no-samples`（D2）、`rv-array-plane-bound`、`rv-array-as-plane-texture`（C 段）：本機 Metal 的 API 驗證層在測試自己的斷言之前 abort（sample 數不符、Texture2D 與 Texture2DArray 綁錯），輸出沒有 expect 的 `[ga-msaa-…]`、`[gs-array-…]` 標籤（那是 Lavapipe 上的輸出）。F1 沒改那幾行，不是本批造成的；沒有在 gyo2 上單獨重跑確認，轉主會話。
   - log 在主 checkout 的 `build/evidence/render-f1-d184-f87c82cb6/`。
+- 第三次 merge 後的 D184（2026-12-08，`093d1411d`）：範圍是 F1 自己的 30 個，加上 find 落在這次 merge 帶進來的行上的 13 個（`GPUDevice.cpp`、`ShaderTool.cpp` 兩邊都改過）。選法：catalog 裡 `ae5121e5d` 沒有的 id，或 find 的任一行出現在 `git diff 174327fdc 093d1411d` 這兩個檔的新增行裡。沒有 find 對不上的。
+  - 本機（Metal）跑得到的 32 個全 killed：image 與 render 的 22/22、cvtt 5/5、assembly 3/3、`g3-viewport-ignored`、`tm-unmapped-recorded`。
+  - #455 的 `sdl_mutations.json` 11 個（`d3d12-*`）只在 win32 跑，本機跳過；它們是 #455 自己的突變，在 #455 的 Windows 上跑過，這裡沒有跑。
+  - log 和選法腳本在主 checkout 的 `build/evidence/render-f1-d184-093d1411d/`。
