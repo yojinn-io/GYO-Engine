@@ -1,0 +1,76 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the cvtt Plugin's processing (docs/architecture/target/v2/cvtt.zh-Hant.md, CV-2; render-pipeline-f-declaration judgment F1-T5). One per independently wrong decision (tests/common/mutation/README.md). Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog plugins/cvtt/tests/mutations.json",
+ "mutants": [
+  {
+   "id": "cv-normalmap-as-bc7",
+   "what": "a normal map is compressed as BC7, not BC5",
+   "guards": [
+    "cvtt CV-2",
+    "render-pipeline-f-declaration 判定 F1-T5"
+   ],
+   "file": "plugins/cvtt/src/TextureProcess.cpp",
+   "find": "    const Image::ImageFormat format = settings->normalMap ? Image::ImageFormat::Bc5 : Image::ImageFormat::Bc7;",
+   "replace": "    const Image::ImageFormat format = Image::ImageFormat::Bc7;",
+   "target": "gyo_cvtt_tests",
+   "cases": "cvtt.texture: the format*",
+   "expect": "Format\\(\\) == c\\.format"
+  },
+  {
+   "id": "cv-colorspace-ignored",
+   "what": "the compressed image is sRGB whatever the colorSpace",
+   "guards": [
+    "cvtt CV-2",
+    "render-pipeline-f-declaration 判定 F1-T5"
+   ],
+   "file": "plugins/cvtt/src/TextureProcess.cpp",
+   "find": "    return TextureResult{Image::ImageData(width, height, image->GetColorSpace(), format, image->LevelCount(), std::move(blocks))};",
+   "replace": "    return TextureResult{Image::ImageData(width, height, Image::ColorSpace::Srgb, format, image->LevelCount(), std::move(blocks))};",
+   "target": "gyo_cvtt_tests",
+   "cases": "cvtt.texture: the format*",
+   "expect": "GetColorSpace\\(\\) == c\\.space"
+  },
+  {
+   "id": "cv-no-mips",
+   "what": "mipmaps does not give the processed image its chain",
+   "guards": [
+    "cvtt CV-2",
+    "render-pipeline-f-declaration 判定 F1-T5"
+   ],
+   "file": "plugins/cvtt/src/TextureProcess.cpp",
+   "find": "    auto image = loader.Load(png, *settings, context);",
+   "replace": "    auto image = loader.Load(png, Image::PngSettings{.colorSpace = settings->colorSpace}, context);",
+   "target": "gyo_cvtt_tests",
+   "cases": "cvtt.texture: the format*",
+   "expect": "LevelCount\\(\\) == c\\.levels"
+  },
+  {
+   "id": "cv-keep-converted",
+   "what": "an entry to keep is processed into an image instead",
+   "guards": [
+    "cvtt CV-2",
+    "render-pipeline-f-declaration 判定 F1-T5"
+   ],
+   "file": "plugins/cvtt/src/TextureProcess.cpp",
+   "find": "    if (!settings->compress && !settings->mipmaps) return TextureResult{Kept{}};",
+   "replace": "",
+   "target": "gyo_cvtt_tests",
+   "cases": "cvtt.texture: neither compress*",
+   "expect": "holds_alternative<Kept>"
+  },
+  {
+   "id": "cv-whole-blocks-unchecked",
+   "what": "a compressed level 0 that is not whole 4 by 4 blocks is encoded with padding instead of refused (since image IM-2 the padded image is a Programmer Error, so the tool aborts in ImageData instead of returning an error)",
+   "guards": [
+    "cvtt CV-2",
+    "render-pipeline-f-declaration 判定 F1-T5"
+   ],
+   "file": "plugins/cvtt/src/TextureProcess.cpp",
+   "find": "    if (width % 4 != 0 || height % 4 != 0) {",
+   "replace": "    if (false) {",
+   "target": "gyo_cvtt_tests",
+   "cases": "cvtt.texture: refuses*",
+   "expect": "NotWholeBlocks|has_value|GYO_ASSERT failed: format == ImageFormat::Rgba8 \\|\\| \\(width % 4 == 0"
+  }
+ ]
+}

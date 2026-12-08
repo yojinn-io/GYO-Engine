@@ -27,7 +27,9 @@ Base::Err<Failure> Fail(const PngLoaderCode code, const char* message, const Ass
 
 Base::Err<Failure> BadSettings(const std::string& detail) {
     return Base::Err(Failure::Make(PngLoaderCode::BadSettings,
-                                   "the settings of a png image are {\"colorSpace\": \"srgb\" | \"linear\"}", detail));
+                                   "the settings of a png image are {\"colorSpace\": \"srgb\" | \"linear\", \"mipmaps\": "
+                                   "bool, \"normalMap\": bool, \"compress\": bool}, a normal map linear",
+                                   detail));
 }
 
 } // namespace
@@ -41,15 +43,28 @@ Base::Result<PngSettings, Asset::LoaderFailure<PngLoaderCode>> PngLoader::ParseS
     const auto object = document->Root().AsObject();
     if (!object) return BadSettings("not an object");
     for (const Json::Member member : *object) {
-        if (member.key != "colorSpace") return BadSettings("unknown member \"" + std::string(member.key) + "\"");
-        const auto value = member.value.AsString();
-        if (value && *value == "srgb") {
-            settings.colorSpace = ColorSpace::Srgb;
-        } else if (value && *value == "linear") {
-            settings.colorSpace = ColorSpace::Linear;
-        } else {
-            return BadSettings("colorSpace is not \"srgb\" or \"linear\"");
+        if (member.key == "colorSpace") {
+            const auto value = member.value.AsString();
+            if (value && *value == "srgb") {
+                settings.colorSpace = ColorSpace::Srgb;
+            } else if (value && *value == "linear") {
+                settings.colorSpace = ColorSpace::Linear;
+            } else {
+                return BadSettings("colorSpace is not \"srgb\" or \"linear\"");
+            }
+            continue;
         }
+        bool* const flag = member.key == "mipmaps"     ? &settings.mipmaps
+                           : member.key == "normalMap" ? &settings.normalMap
+                           : member.key == "compress"  ? &settings.compress
+                                                       : nullptr;
+        if (flag == nullptr) return BadSettings("unknown member \"" + std::string(member.key) + "\"");
+        const auto value = member.value.AsBool();
+        if (!value) return BadSettings(std::string(member.key) + " is not true or false");
+        *flag = *value;
+    }
+    if (settings.normalMap && settings.colorSpace != ColorSpace::Linear) {
+        return BadSettings("a normal map is data: its colorSpace is \"linear\"");
     }
     return settings;
 }
@@ -91,7 +106,9 @@ Base::Result<ImageData, Asset::LoaderFailure<PngLoaderCode>> PngLoader::Load(con
         return Fail(PngLoaderCode::Undecodable, "the decoder could not make pixels of the PNG file", context,
                     std::to_string(width) + "x" + std::to_string(height));
     }
-    return ImageData(width, height, settings.colorSpace, std::move(decoded->pixels));
+    ImageData image(width, height, settings.colorSpace, std::move(decoded->pixels));
+    if (!settings.mipmaps) return image;
+    return GenerateMips(image, MipOptions{.normalMap = settings.normalMap});
 }
 
 } // namespace GYO::Engine::Image

@@ -185,6 +185,8 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
 
 } // namespace
 
+std::string_view RoomDocument() noexcept { return "object_fps_pvp.ui.room"; }
+
 void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context) {
     K::Registrar& r = setup.Registrar();
     r.Resource<RoomState>({.name = "object_fps_pvp.RoomState"});
@@ -203,7 +205,7 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         const auto* gateway = w.Resource<GatewayClient>();
         ShowRoom(state, gateway != nullptr ? SelfOf(*gateway) : 0, bindings);
         w.SetResource(std::move(state));
-        PlaceScreenDocument(w, "object_fps_pvp.ui.room", "room", std::move(bindings), {});
+        PlaceScreenDocument(w, RoomDocument(), "room", std::move(bindings), {});
         return {};
     });
 }

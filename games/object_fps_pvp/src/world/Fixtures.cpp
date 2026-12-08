@@ -12,6 +12,7 @@
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
 #include "engine/physics_3d/Collider.hpp"
+#include "engine/rollback/Registrations.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -26,6 +27,7 @@ namespace Json = GYO::Engine::Json;
 namespace Math = GYO::Engine::Math;
 namespace N = GYO::Engine::Net;
 namespace P = GYO::Engine::Physics3d;
+namespace RB = GYO::Engine::Rollback;
 namespace T = GYO::Engine::Transform;
 
 void HashValue(K::Hasher& h, const FixtureShape& v) {
@@ -37,6 +39,7 @@ void HashValue(K::Hasher& h, const MerchantStand& v) {
 }
 void HashValue(K::Hasher& h, const StashChest& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const DeployGate& v) { HashValue(h, v.shape); }
+void HashValue(K::Hasher& h, const DeployCutscene& v) { HashValue(h, v.timeline); }
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
     HashValue(h, v.needed);
@@ -141,45 +144,77 @@ std::optional<SceneData> ReadStash(const Json::ObjectView& data, const ItemTable
     });
 }
 
-// A deploy gate's data: the fixture's. It counts nobody until the authority's first step.
+// A deploy gate's data: the fixture's and an optional cutscene (a timeline's asset id: its Client loads it with the
+// game screen and plays it; one that does not load is not played). The cutscene is the picture's: not in the digest. It
+// counts nobody until the authority's first step.
 std::optional<SceneData> ReadDeploy(const Json::ObjectView& data, const ItemTables&, std::string& error) {
     return Guarded(error, [&] {
-        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "a deploy gate");
+        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach", "cutscene"}, "a deploy gate");
         const FixtureData read = ReadFixture(data);
+        std::optional<DeployCutscene> cutscene;
+        if (data::HasMember(data, "cutscene")) cutscene = DeployCutscene{data::String(data::Member(data, "cutscene"), "cutscene")};
         SceneData scene = FixtureObject("gyo.object_fps_pvp.deploy/1", read, DeployGate{read.shape});
-        scene.put = [put = std::move(scene.put)](K::World& world, const K::EntityId entity) {
+        scene.put = [put = std::move(scene.put), cutscene](K::World& world, const K::EntityId entity) {
             put(world, entity);
             world.Insert(entity, DeployState{});
+            if (cutscene) world.Insert(entity, *cutscene);
         };
+        if (cutscene) scene.timelines.push_back(cutscene->timeline);
         return scene;
     });
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: each Interacted whose target is a gate sets its
-// player's user off (once; kept while the leg lasts, through a vacant seat and back). The players counted are the
-// connected ones (a player in a vacant seat is not: its user is away and does not hold the others). Every gate says how
-// many of them have set off; when one at least is counted and all of them have, the leg ends (LegEnd, once).
+// player off, by the team rule's departure rule (cutscene product-deploy-shot J22, R1 B). Each: the player that used the
+// gate is given a DepartureRecord naming it, once (the record is the one fact: a settled player is gone with it, so
+// coming again he sets off anew; a player in a vacant seat keeps it). Together: its user is kept in Departures (once;
+// while the leg lasts, through a vacant seat and back), and when the leg ends every player there (one in a vacant seat
+// too) is given a record naming the gate used last (none used in that step -- the last one waited for went away -- :
+// the first gate). The players counted are the connected ones (a player in a vacant seat is not: its user is away and
+// does not hold the others). Every gate says how many of them have set off; when one at least is counted and all of
+// them have, the leg ends (LegEnd, once).
 K::SystemResult CountDepartures(K::MessageReader<Interacted> interacted, K::Query<K::Read<DeployGate>, K::Write<DeployState>> gates,
                                 K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Res<SeatedPlayers> seated,
-                                K::ResMut<Departures> departures, K::ResMut<LegEnd> leg) {
+                                K::ResMut<Departures> departures, K::ResMut<LegEnd> leg, K::Res<GameRules> rules,
+                                K::Query<K::Read<DepartureRecord>> departed,
+                                K::CommandsFor<K::Inserts<DepartureRecord>, K::Removes<>> records) {
+    std::optional<K::EntityId> usedGate;
+    const bool together = rules->tables.departure.together;
+    // Each: the players set off in this step (the commands apply after the System).
+    std::set<K::EntityId> setOff;
     for (const Interacted* used : interacted.Read()) {
         if (!gates.Contains(used->target)) continue;
+        usedGate = used->target;
         const Owner* owner = players.Get<Owner>(used->actor);
-        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) departures->users.insert(owner->userId);
+        if (!together) {
+            if (owner != nullptr && !departed.Contains(used->actor) && setOff.insert(used->actor).second) {
+                records.Insert(used->actor, DepartureRecord{used->target});
+            }
+            continue;
+        }
+        if (owner != nullptr && !departures.Read().users.contains(owner->userId)) {
+            departures->users.insert(owner->userId);
+        }
     }
     std::size_t needed = 0;
     std::size_t ready = 0;
-    players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) {
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
         if (seated->vacant.contains(owner.userId)) return;
         ++needed;
-        if (departures.Read().users.contains(owner.userId)) ++ready;
+        if (together ? departures.Read().users.contains(owner.userId) : departed.Contains(id) || setOff.contains(id)) ++ready;
     });
     constexpr std::size_t most = std::numeric_limits<std::uint8_t>::max();
     const DeployState state{static_cast<std::uint8_t>(std::min(ready, most)), static_cast<std::uint8_t>(std::min(needed, most))};
     gates.ForEach([&](K::EntityId, const DeployGate&, K::Mut<DeployState> shown) {
         if (!(shown.Read() == state)) shown.Get() = state;
     });
-    if (!leg.Read().ended && needed > 0 && ready == needed) leg->ended = true;
+    if (!leg.Read().ended && needed > 0 && ready == needed) {
+        leg->ended = true;
+        if (together) {
+            const K::EntityId gate = usedGate ? *usedGate : gates.Entities().front();
+            players.ForEach([&](const K::EntityId id, const Owner&, const PlayerBody&) { records.Insert(id, DepartureRecord{gate}); });
+        }
+    }
     return {};
 }
 
@@ -211,11 +246,16 @@ SceneKind DeployKind() {
     kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DeployGate>({.name = "DeployGate"});
+        r.Component<DeployCutscene>({.name = "DeployCutscene"});
         r.Resource<Departures>({.name = "Departures"});
         A::AuthorityEntry(setup).Component<DeployState>("DeployState");
         if (Networked(setup)) N::NetEntry(setup).Replicate<DeployState>("DeployState", DeployStateCodec());
-        r.AddSystem<&CountDepartures>(
-            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup)));
+        // It writes DepartureRecord, decision data that does not roll back: like the pickup (world/GroundItems.cpp) it is
+        // truly never resimulated (the Match does not roll back, a Client does not run it), and says so for AU-E6.
+        K::SystemOptions count =
+            FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
+        RB::RollbackEntry(setup).SkipDuringResimulation(count);
+        r.AddSystem<&CountDepartures>(std::move(count));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             world.SetResource(Departures{});
             return {};

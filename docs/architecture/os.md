@@ -39,7 +39,7 @@ primitives here.
 |---|---|---|
 | `OSError` | The layer's error; the detail keeps the native error code | os-skeleton (landed) |
 | Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
-| Process | Executable path, process and thread CPU time, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ToLocalTime`, `AnsiCodePage`) | os-process-info; code page: os-utf8-codepage (landed) |
+| Process | Executable path, process and thread CPU time, resident memory, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ResidentMemoryBytes`, `ToLocalTime`, `AnsiCodePage`) | os-process-info; code page: os-utf8-codepage (landed); resident memory: v8-arch-gyo2-performance-overlay-restyle |
 | Machine | The machine's host name as the OS reports it (`HostName`) | v8-arch-gyo2-display-name (landed; the observed pressure of a Feature, D78: the player's display name, whose default is the host name, the user's decision of 2026-11-28; declaration `docs/architecture/target/v2/display-name-declaration.zh-Hant.md`) |
 | Process code page | The manifest that makes every Windows executable of the repository run with UTF-8 as its ANSI code page, and the CMake module that embeds it in one executable (`engine/core/os/cmake`); the build layer chooses the executables (`build/cmake/GyoCodePage.cmake`) | os-utf8-codepage (landed) |
 | Console | UTF-8 command line, UTF-8 console output, shutdown requests (`CommandLineUtf8`, `Utf8ConsoleOutput`, `InstallShutdownRequests`, `RequestedShutdown`) | os-console-shutdown (landed) |
@@ -215,6 +215,11 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
   - `ProcessCpuTime` and `CurrentThreadCpuTime` are user plus kernel time in `std::chrono::nanoseconds`:
     `GetProcessTimes`/`GetThreadTimes` on Windows (scheduler ticks, about 15.6 ms), `getrusage(RUSAGE_SELF)` and
     `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` on POSIX. A refused query is `Unsupported` with the native error.
+  - `ResidentMemoryBytes` is the bytes of the process now resident in physical memory: `task_info`
+    (`MACH_TASK_BASIC_INFO`, `resident_size`) on macOS, the second field of `/proc/self/statm` times the page size on
+    Linux, `GetProcessMemoryInfo`'s `WorkingSetSize` on Windows (psapi, a system library). The same fact Bevy's
+    process memory diagnostic shows (sysinfo's `Process::memory`); not the footprint Activity Monitor and Xcode show on
+    macOS (`phys_footprint`), so the figures differ. A failed query is `IOFailed` with the native error where there is one.
   - `ToLocalTime` converts the whole seconds of a `system_clock` time point (`to_time_t`) with `localtime_r` or
     `localtime_s`, in the time zone the C runtime last read; it does not call `tzset`. It returns the calendar
     fields (month 1–12) and the offset from UTC in seconds, computed from those fields, so a caller printing the

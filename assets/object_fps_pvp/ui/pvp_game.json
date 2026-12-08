@@ -376,6 +376,137 @@
       "default_focus": "abort"
     },
     {
+      "id": "departing",
+      "backdrop_color": "backdrop",
+      "focus_order": [
+        "progress"
+      ],
+      "children": [
+        {
+          "type": "text",
+          "id": "loading_title",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              340,
+              250
+            ],
+            "size_delta": [
+              600,
+              56
+            ]
+          },
+          "text": {
+            "literal": "読み込み中"
+          },
+          "point_size": 32,
+          "text_color": {
+            "color": "accent"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center"
+        },
+        {
+          "type": "horizontal_slider",
+          "id": "progress",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              340,
+              340
+            ],
+            "size_delta": [
+              600,
+              36
+            ]
+          },
+          "text": {
+            "literal": ""
+          },
+          "point_size": 14,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center",
+          "action": "pvp.progress",
+          "background": {
+            "normal": "backdrop",
+            "focused": "backdrop",
+            "pressed": "backdrop"
+          },
+          "binding": "progress",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "step": 0.01,
+          "value_format": {
+            "decimals": 0,
+            "show_plus": false
+          },
+          "track_color": "track",
+          "fill_color": "fill",
+          "thumb_color": "thumb"
+        },
+        {
+          "type": "text",
+          "id": "loading_status",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              340,
+              400
+            ],
+            "size_delta": [
+              600,
+              36
+            ]
+          },
+          "text": {
+            "binding": "loading"
+          },
+          "point_size": 18,
+          "text_color": {
+            "color": "muted"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center"
+        }
+      ]
+    },
+    {
       "id": "pause",
       "backdrop_color": "shade",
       "default_focus": "evacuate",

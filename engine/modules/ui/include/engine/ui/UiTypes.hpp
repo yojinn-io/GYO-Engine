@@ -104,6 +104,14 @@ enum class UiVerticalAlign : std::uint8_t {
     Bottom,
 };
 
+// What a line of text wider than its bounds does (gyo.ui's text_overflow, version 3).
+enum class UiTextOverflow : std::uint8_t {
+    // Laid out whole; what is past the element is clipped.
+    Clip,
+    // Cut at a grapheme boundary and ended with an ellipsis, so that it fits the bounds' width.
+    Ellipsis,
+};
+
 struct UiNumberFormat final {
     std::uint8_t decimals{};
     bool showPlus{};

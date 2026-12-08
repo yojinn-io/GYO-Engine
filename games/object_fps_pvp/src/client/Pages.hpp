@@ -23,6 +23,12 @@ enum class MenuPage : std::uint8_t { Main, Settings };
 // (safehouse phase 1 declaration section 4).
 enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving, Talk, Shop, Stash };
 
+// The pages the own player's departure closes (a visit opened from the game: the merchant's talk and shop, the stash;
+// cutscene product-deploy-shot): the game goes back to Playing (DeparturePhase::pageToClose).
+[[nodiscard]] constexpr bool ClosesOnDeparture(const GamePage page) noexcept {
+    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash;
+}
+
 } // namespace object_fps_pvp::client
 
 template <>

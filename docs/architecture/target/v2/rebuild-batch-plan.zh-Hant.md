@@ -134,6 +134,12 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 |
+| Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | 使用者決定要不要開卡 |
+| Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | #455 的 L1 結果出來後判 |
+| 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
+| 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 |
+| Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |
 | 角色屬性的欄位表收成一處：讀取、白名單、雜湊等五處各列一次同一組欄位，漏一處沒有訊號；頂層成員拼錯被靜默當成預設；`BodySize` 一起處理 | #425 移動屬性分兩邊（dev_log，2026-12-04） | 下一個動角色資料的批 |
 | `GameRules` 裡的角色複本（`body`、`movementAbility`、`stats`、`slots`）改成每實體（遊戲層，不是 Engine 機制） | #425（dev_log） | 多角色那批 |
 | 移動屬性宣告 3.2 補一列「快節奏模式」怎麼做 | #425（dev_log） | 有快節奏模式需求時 |
@@ -299,6 +305,8 @@ Engine 機制
 | **2 個 gateway kick 突變在 gyo2 上沒被正確殺掉**：`pvp-gw-kick-old-removes-player`（測試沒抓到）、`pvp-gw-kick-same-endpoint-respawns`（失敗在不對的地方，wrong_failure）；在純 `origin/gyo2`（`d389fd504`）上單獨跑結果一樣，不是 #432 造成的。另 `pvp-loading-ignores-waiting` 在高負載的完整重跑中沒被殺、單獨重跑兩次都被殺，判斷是結果不穩定（未查原因） | I4 卡 2026-12-06（#432 D184，log 在主 checkout `build/evidence/gyo2-inventory-i4-data/mutations/`） | 下一個碰 object_fps_pvp gateway／kick 或載入等待的批 |
 | **render 的 DI 編號撞號**：C 段預留的 RD-22、RD-23 和已合併 D 段的 RD-22（MSAA）、RD-23（bloom）同號；F1 的「壓縮與 mip 的貼圖」因 RD-24 被 D1（霧）用掉改為 RD-27（主會話 12-06 認可）。C 段落地時改用下一個空號 | 渲染 F 卡 2026-12-06（#419） | C 段下一批落地時 |
 | **拳頭沒有 Draw／Hide 片段時，log 出警告**：切到或收起拳頭時找不到 `Draw`／`Hide` 片段就出警告。改成沒有片段就直接切換、不出警告 | 使用者 2026-12-06（`v8-arch-gyo2-anim-wait-and-i4-move` 7-1） | 使用者的移動動畫包到了之後，和動畫 4 件同一張卡 |
+| **Client 端的 `Shootable` 一直是場景給的值**：#451 起權威端的 `Shootable` 跟著靶子壞掉／恢復增減，Client 端沒有複製它，意思不同。Client 目前沒有程式讀它，所以不出錯；以後 Client 要讀「現在能不能被射中」時，要改讀複製的狀態（`TargetState`）或讓 `Shootable` 跟著複製 | #451 純淨審查第 1 項（2026-12-06，卡片交主會話） | Client 第一次需要讀 `Shootable` 的批 |
+| **`ShotRecord::target == 0` 多了一種意思**：「被暫時不能被射中的東西擋下」（#451 的壞掉靶子）。出現第二種可射擊的東西（怪物、可破壞的箱子）時，決定「能不能被射中跟著狀態走」要不要抽成共用機制，而不是每種各自增減 `Shootable` | #451 純淨審查第 2 項（2026-12-06） | 怪物線 M 系列或第二種可射擊物的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 

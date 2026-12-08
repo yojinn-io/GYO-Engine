@@ -7,6 +7,7 @@
 // what it does at a stash chest (the stash page, S4).
 
 #include "client/ClientExchange.hpp"
+#include "object_fps_pvp/sim/DepartureRules.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -55,7 +56,9 @@ struct PromptStashSystem final {
 };
 inline constexpr std::string_view kStashPrompt = "[E] 倉庫を開く";
 
-// What the prompt says at a deploy gate: E sets off, and how many of the players there have.
-[[nodiscard]] std::string DeployPrompt(const world::DeployState& state);
+// What the prompt says at a deploy gate under the team rule's departure rules: E sets off, and, when the players set off
+// together, how many of the players there have (cutscene product-deploy-shot U7 A: each sets off alone, and the count
+// would say to wait).
+[[nodiscard]] std::string DeployPrompt(const world::DeployState& state, const sim::DepartureRules& departure);
 
 } // namespace object_fps_pvp::client

@@ -142,8 +142,8 @@
     "asset AS-12"
    ],
    "file": "build/assemble_runtime.py",
-   "find": "    files = [(path, results[path].output if path in results else source)\n             for path, source in sources.items() if path not in catalogs]",
-   "replace": "    files = [(path, results[path].output)\n             for path, source in sources.items() if path in results]",
+   "find": "    files = [(path, converted.get(path, source)) for path, source in sources.items() if path not in catalogs]",
+   "replace": "    files = [(path, converted[path]) for path, source in sources.items() if path in converted]",
    "command": [
     "{python}",
     "-B",
@@ -199,7 +199,7 @@
     "asset AS-12"
    ],
    "file": "build/assemble_runtime.py",
-   "find": "    files = [(path, results[path].output if path in results else source)",
+   "find": "    files = [(path, converted.get(path, source))",
    "replace": "    files = [(path, source)",
    "command": [
     "{python}",
@@ -294,8 +294,8 @@
     "asset AS-14"
    ],
    "file": "build/asset_processing.py",
-   "find": "if not output.is_file():",
-   "replace": "if False:",
+   "find": "        if not wrote and not kept:",
+   "replace": "        if False:",
    "command": [
     "{python}",
     "-B",
@@ -362,6 +362,66 @@
     "tests/common/cmake/ContentProcessorTests.cmake"
    ],
    "expect": "a\\ second\\ processor\\ for\\ text/src\\ is\\ accepted"
+  },
+  {
+   "id": "ap-keep-entry-rewritten",
+   "what": "contract version 2: a kept entry's catalog entry still names the processor's output format and settings (no other mutant leaves the kept source deployed under a processed entry)",
+   "guards": [
+    "asset AS-14",
+    "render-pipeline-f-declaration 判定 F1-T6"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "        if entry[\"path\"] in results and not results[entry[\"path\"]].kept:",
+   "replace": "        if entry[\"path\"] in results:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_kept_entry_is_deployed_as_its_source_with_its_entry_as_written"
+  },
+  {
+   "id": "ap-keep-not-cached",
+   "what": "contract version 2: a kept result is not taken from the cache (the processor runs on every assembly)",
+   "guards": [
+    "asset AS-14",
+    "render-pipeline-f-declaration 判定 F1-T6"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "    kept = record.get(\"kept\", False)",
+   "replace": "    kept = False",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_kept_result_is_cached_and_runs_again_when_its_source_changes"
+  },
+  {
+   "id": "ap-keep-and-output-taken",
+   "what": "contract version 2: an exit 0 that both writes --output and creates --keep is taken",
+   "guards": [
+    "asset AS-14",
+    "render-pipeline-f-declaration 判定 F1-T6"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "        if wrote and kept:",
+   "replace": "        if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_keep_is_one_answer_of_two"
   }
  ]
 }

@@ -140,8 +140,8 @@
     "image IM-4"
    ],
    "file": "engine/modules/image/src/PngLoader.cpp",
-   "find": "return ImageData(width, height, settings.colorSpace, std::move(decoded->pixels));",
-   "replace": "return ImageData(width, height, ColorSpace::Srgb, std::move(decoded->pixels));",
+   "find": "    ImageData image(width, height, settings.colorSpace, std::move(decoded->pixels));",
+   "replace": "    ImageData image(width, height, ColorSpace::Srgb, std::move(decoded->pixels));",
    "target": "gyo_image_tests",
    "cases": "PngLoader settings: the colour space,PngLoader through the asset store: loaded*",
    "expect": "ColorSpace::Linear"
@@ -161,13 +161,13 @@
   },
   {
    "id": "im-unknown-member-accepted",
-   "what": "IM-4 settings: a member other than colorSpace is accepted",
+   "what": "IM-4 settings: a member other than colorSpace, mipmaps, normalMap and compress is accepted",
    "guards": [
     "image IM-4"
    ],
    "file": "engine/modules/image/src/PngLoader.cpp",
-   "find": "        if (member.key != \"colorSpace\") return BadSettings(",
-   "replace": "        if (false) return BadSettings(",
+   "find": "        if (flag == nullptr) return BadSettings(",
+   "replace": "        if (flag == nullptr) continue;\n        if (false) return BadSettings(",
    "target": "gyo_image_tests",
    "cases": "PngLoader settings: the colour space",
    "expect": "parsed\\.has_value\\(\\)"
@@ -218,7 +218,7 @@
     "image IM-2"
    ],
    "file": "engine/modules/image/src/ImageData.cpp",
-   "find": "    GYO_ASSERT(pixels_.size() == std::size_t{width} * height * kBytesPerPixel);",
+   "find": "    GYO_ASSERT(bytes_.size() == std::size_t{width} * height * kBytesPerPixel);",
    "replace": "",
    "target": "gyo_image_tests",
    "cases": "ImageData: pixels that do not fill*",

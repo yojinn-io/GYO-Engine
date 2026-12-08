@@ -360,6 +360,14 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
     return UiHorizontalAlign::Left;
 }
 
+[[nodiscard]] UiTextOverflow ParseTextOverflow(Reader& reader, const OptionalValue& value, const std::string& path) {
+    const std::string text = reader.String(value, path);
+    if (text == "clip") return UiTextOverflow::Clip;
+    if (text == "ellipsis") return UiTextOverflow::Ellipsis;
+    reader.Invalid("unknown text overflow", path);
+    return UiTextOverflow::Clip;
+}
+
 [[nodiscard]] UiVerticalAlign ParseVerticalAlign(Reader& reader, const OptionalValue& value, const std::string& path) {
     const std::string text = reader.String(value, path);
     if (text == "top") return UiVerticalAlign::Top;
@@ -406,6 +414,9 @@ void ParseTextStyle(Reader& reader, const OptionalObject& object, UiElement& res
     if (const OptionalValue align = Reader::Find(object, "vertical_align")) {
         result.textStyle.verticalAlign = ParseVerticalAlign(reader, align, path + "/vertical_align");
     }
+    if (const OptionalValue overflow = Reader::Find(object, "text_overflow")) {
+        result.textStyle.overflow = ParseTextOverflow(reader, overflow, path + "/text_overflow");
+    }
 }
 
 void ParseTextVisual(Reader& reader, const OptionalObject& object, UiElement& result, const std::string& path,
@@ -451,14 +462,14 @@ constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "children"}
 constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "color", "children"};
 constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "texture_asset", "source_uv", "tint", "children"};
 constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "children", "text", "font", "point_size",
-                                          "text_color", "horizontal_align", "vertical_align"};
+                                          "text_color", "horizontal_align", "vertical_align", "text_overflow"};
 constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "children", "text", "font", "point_size",
-                                            "text_color", "horizontal_align", "vertical_align", "action",
-                                            "background"};
+                                            "text_color", "horizontal_align", "vertical_align", "text_overflow",
+                                            "action", "background"};
 constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "children", "text", "font", "point_size",
-                                            "text_color", "horizontal_align", "vertical_align", "action",
-                                            "background", "binding", "minimum", "maximum", "step", "value_format",
-                                            "track_color", "fill_color", "thumb_color"};
+                                            "text_color", "horizontal_align", "vertical_align", "text_overflow",
+                                            "action", "background", "binding", "minimum", "maximum", "step",
+                                            "value_format", "track_color", "fill_color", "thumb_color"};
 constexpr std::string_view kListKeys[] = {"type", "id", "rect", "children", "binding", "max_items", "item_step",
                                           "template"};
 constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "children", "font", "point_size", "text_color",

@@ -5,7 +5,8 @@ Manual equivalent: copy content.json, its catalogs and the files they list below
 bin/assets/<product>. A catalog entry's path names its source: an entry whose
 (type, format) has a registered processor (--processors) is deployed as what
 that processor made of the source, at the same path, with the deployed catalog
-naming the processor's output format and settings (asset_processing.py).
+naming the processor's output format and settings, unless the processor kept
+the source (asset_processing.py).
 Nothing else is converted, and there is no source-tree fallback.
 """
 
@@ -73,7 +74,7 @@ def deployed_catalog(catalog, jobs, results):
     """The catalog as deployed: each processed entry names its output format and settings."""
     deployed = copy.deepcopy(catalog)
     for entry in deployed["assets"]:
-        if entry["path"] in results:
+        if entry["path"] in results and not results[entry["path"]].kept:
             entry["format"] = jobs[entry["path"]].processor.output_format
             if results[entry["path"]].settings is None:
                 entry.pop("settings", None)
@@ -100,10 +101,10 @@ def content_files(product, assets, table, cache):
     for result in results.values():
         if result.log:
             print(result.log, end="" if result.log.endswith("\n") else "\n")
-    files = [(path, results[path].output if path in results else source)
-             for path, source in sources.items() if path not in catalogs]
+    converted = {path: result.output for path, result in results.items() if not result.kept}
+    files = [(path, converted.get(path, source)) for path, source in sources.items() if path not in catalogs]
     for name, catalog in catalogs.items():
-        touched = any(entry["path"] in results for entry in catalog["assets"])
+        touched = any(entry["path"] in converted for entry in catalog["assets"])
         files.append((name, deployed_catalog(catalog, jobs, results) if touched else regular(assets, name)))
     files.append((CONTENT_JSON, descriptor))
     return files

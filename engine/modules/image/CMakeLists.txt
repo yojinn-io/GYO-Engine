@@ -7,6 +7,8 @@
 # (library_only in config/modules.csv).
 add_library(gyo_image STATIC
     src/ImageData.cpp
+    src/Ktx2Loader.cpp
+    src/Mips.cpp
     src/PngLoader.cpp
     src/adapters/stb_image/StbPngDecode.cpp
 )

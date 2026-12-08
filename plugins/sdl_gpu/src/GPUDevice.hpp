@@ -157,6 +157,10 @@ public:
     // Why the device has no fallback for this slot of the view's textures (render's ShaderAbi.hpp, kViewTextures); nullopt
     // when it has one. Without it a draw whose shader reads that slot is skipped and counted; the others are drawn.
     [[nodiscard]] std::optional<std::string_view> ViewFallbackRefused(std::uint32_t slot) const noexcept;
+    // The depth of each layer of the view's depth fallback in this slot (the shadows', the point shadows'; its one texel
+    // each, from 0 to 1), read back from the GPU; nullopt and why when it cannot be (no fallback, not a depth one, a depth
+    // format this does not read). For the tests (v8-arch-gyo2-d3d12-pipeline T3: every point shadow face is far).
+    [[nodiscard]] std::optional<std::vector<double>> ReadViewDepthFallback(std::uint32_t slot, std::string& why);
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
     // The device's name as its driver says it (SDL_PROP_GPU_DEVICE_NAME_STRING: no fixed form, to print); empty when the
