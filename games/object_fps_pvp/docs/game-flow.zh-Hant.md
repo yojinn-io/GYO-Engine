@@ -7,6 +7,7 @@
 - `v8-arch-gyo2-game-flow-doc`：循環、流程節點、寫成這份文件。
 - `v8-arch-gyo2-cutscene-loading-principle`：過場與 loading 的原則。
 - `v8-arch-gyo2-cutscene-r1-b`：出發的事實只留一份。
+- `v8-arch-gyo2-approve-463-safehouse-phase2`：生存也等連著的人都出發、都好了才換到戰場（Q-E2-1 A）。
 - 更早的：`v8-arch-gyo2-game-flow-spec-1202`（地圖與模式）、`-game-flow-spec-shared-and-composable`（生存與合作同一個安全屋）、`-map-chain-is-mission`（地圖鏈照 L4D 的 mission，不做通用流程圖）。
 
 ## 1. 循環
@@ -63,6 +64,7 @@
 2. 上繳存檔。
 3. 過場 ∥ loading 戰場（⏭）。
 4. 自己好了就進戰場。
+   同一個 Match 共用一個 World（D2 A1），所以換到戰場要等連著的人都出發、都好了；先好的人看等待畫面（`v8-arch-gyo2-approve-463-safehouse-phase2`，Q-E2-1 A）。
 
 ### 3.3 撤離・生存
 
