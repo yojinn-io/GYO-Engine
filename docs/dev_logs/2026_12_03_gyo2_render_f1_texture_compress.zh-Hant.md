@@ -74,9 +74,15 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
 - **實機腳本跟著 #455 改（`9f74d2f33`）**：第 3 條判定改用 #455 的 `sdl_gpu_d3d12_capture.py`（debugger 接 OutputDebugString；SDL 經 `ID3D12InfoQueue1` 的轉送在使用者的機器沒生效，上面第一次實機的反證就是這個）。
   - 判定：capture 自己判得成（陽性對照 #821 收得到、沒有漏收），且 `sdl_gpu.texture_compress` 與 `sdl_gpu.lighting` 兩列都是 exit 0、有跑到案、`D3D12 ERROR` 0、#660 0。
   - 對照組（拿掉讀取餘量）也跑一次 capture，只記 F1 兩列的 `D3D12 ERROR` 數，不判定。gpu 標籤的記錄在 Windows 改成 capture 對全部 sdl_gpu gpu 測試的結論；其他平台照舊用 ctest。
-  - 注意：`texture_compress` 自己不清深度，可能沒有自己的 #821；capture 的 #821 是整次跑的陽性對照，這一列沒有自己的對照時，「ERROR 0」靠的是同一次跑裡別的測試收得到訊息。
+  - 注意：capture 的 #821 是整次跑的陽性對照；某一列沒有自己的 #821 時，那一列的「ERROR 0」只靠同一次跑裡別的測試收得到訊息。寫的時候不確定 `texture_compress` 有沒有自己的 #821；下面的實機結果是有（1 次），`lighting` 有 25 次。
   - 讀 capture summary 的解析與判定，用照 capture 自己的格式字串造的 8 份 summary 試過（PASS、NOT JUDGED、缺列、exit 非 0、沒跑到案、ERROR、#660、沒有 verdict），都判對。capture 只能在 Windows 跑，我沒有在 Windows 跑過新的腳本。
   - 使用者的 bat（`GYO-Engine-rederive/build/windows-f1-check/run_f1_d3d12_check.bat`，不在 GYO-Engine 主 checkout）不用改：它用 `git show FETCH_HEAD:` 取分支上的腳本，`src` 已在就跳過 clone，所以會跑到新的 head。
+  - Mac 上從頭乾跑新腳本（`5367c27d6`，非 Windows 的路徑）：prepare 與 run 都 exit 0，判定 PASS，第 3 條印「not run (the capture is Windows only)」，對照組改寫、重建、跑兩案後還原，gpu 18/18；證據在主 checkout 的 `build/evidence/render-f1-d3d12-dryrun-macos-5367c27d6/`。
+- **Windows（D3D12）實機第三次**（2026-12-08，使用者雙擊 bat，主會話轉；證據在主 checkout 的 `build/evidence/gyo2-render-f1-d3d12/20261208-165145/`）：commit `5367c27d6`，Windows 11 26300，SDL 印出「Validation layers enabled」。
+  - 用的 GPU：SDL 的 log 寫 `D3D12 Adapter: NVIDIA GeForce GTX 1060`（驅動 32.0.15.8115），和前兩次同一張。`system.txt` 列出三個顯示配接器（Intel UHD Graphics 630、一個虛擬顯示器、GTX 1060），第一個是 Intel，但測試跑的不是它。
+  - 判定 PASS：main 4 案 29 個斷言過、bc5 1 案 5 個斷言過；第 3 條 clean（F1 兩列乾淨，capture PASS）。SDL 的「row pitch not aligned to 256」警告 20 次，重排路徑走到了。
+  - capture：件數對得上（debug string 519、寫下 519、漏收 0）；18 個 gpu 測試全過；驗證層訊息 382 則，`D3D12 ERROR` 0、#660 0、#821 188。`texture_compress` 一列有自己的 #821（1 次），`lighting` 25 次；沒有自己 #821 的是 `frames`、`budget`，不是 F1 的列。#455 修好後，第一次實機的 8 個 gpu 失敗都過了，#538 的 ERROR 也沒了。
+  - 對照組（拿掉讀取餘量）：main、bc5 都過，capture PASS，F1 兩列 `D3D12 ERROR` 0，整份 capture 和有餘量時的計數完全一樣；原始碼還原，重建 exit 0。**仍然沒有越界讀取的報告。** GPU-based validation 沒開，驗證層只查 API 的用法，不查 GPU 實際讀到哪裡；所以這不能當作「沒有越界」的證明。讀取餘量照舊留著（依據是 SDL 的原始碼，`SDL_gpu_d3d12.c:5992-5998`）。
 
 ## 合併前審查（2026-12-05）
 
