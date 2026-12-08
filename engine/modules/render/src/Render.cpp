@@ -61,20 +61,41 @@ void AppendTextures(const Draws& draws, std::vector<TextureId>& out) {
 
 } // namespace
 
-PassWrites WritesOf(const RenderPass& pass) noexcept {
+PassWrites WritesOf(const RenderPass& pass) {
     return std::visit(Overloaded{
-                          [](const Pass2D& p) { return PassWrites{true, p.target, std::nullopt}; },
-                          [](const Pass3D& p) { return PassWrites{true, p.target, p.depth}; },
-                          [](const PassFullscreen& p) { return PassWrites{true, p.target, std::nullopt}; },
-                          [](const PassDepth& p) { return PassWrites{false, std::nullopt, p.target}; },
-                          [](const PassResolve& p) { return PassWrites{true, p.target, std::nullopt}; },
+                          [](const Pass2D& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
+                          [](const Pass3D& p) { return PassWrites{true, p.target, p.depth, {}}; },
+                          [](const PassFullscreen& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
+                          [](const PassDepth& p) {
+                              PassWrites writes{false, std::nullopt, p.target, {}};
+                              if (p.normals) writes.others.push_back(*p.normals);
+                              return writes;
+                          },
+                          [](const PassResolve& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
+                          [](const PassCompute& p) {
+                              PassWrites writes{false, std::nullopt, std::nullopt, {}};
+                              for (const ComputeOutput& output : p.outputs) {
+                                  if (!writes.Writes(output.target)) writes.others.push_back(output.target);
+                              }
+                              return writes;
+                          },
                       },
                       pass);
 }
 
 std::optional<TextureId> TargetOf(const RenderPass& pass) noexcept {
-    const PassWrites writes = WritesOf(pass);
-    return writes.colour ? writes.colourTarget : writes.depthTarget;
+    return std::visit(Overloaded{
+                          [](const Pass2D& p) { return p.target; },
+                          [](const Pass3D& p) { return p.target; },
+                          [](const PassFullscreen& p) { return p.target; },
+                          [](const PassDepth& p) { return std::optional<TextureId>{p.target}; },
+                          [](const PassResolve& p) { return std::optional<TextureId>{p.target}; },
+                          [](const PassCompute& p) {
+                              GYO_ASSERT(!p.outputs.empty() && "a compute pass writes at least one output");
+                              return std::optional<TextureId>{p.outputs.front().target};
+                          },
+                      },
+                      pass);
 }
 
 const char* PassKindName(const RenderPass& pass) noexcept {
@@ -84,6 +105,7 @@ const char* PassKindName(const RenderPass& pass) noexcept {
                           [](const PassFullscreen&) { return "PassFullscreen"; },
                           [](const PassDepth&) { return "PassDepth"; },
                           [](const PassResolve&) { return "PassResolve"; },
+                          [](const PassCompute&) { return "PassCompute"; },
                       },
                       pass);
 }
@@ -100,11 +122,13 @@ std::vector<TextureId> ReadsOf(const RenderPass& pass) {
                            }
                        }
                        if (p.lighting.shadows) reads.push_back(*p.lighting.shadows);
+                       if (p.lighting.ambientOcclusion) reads.push_back(*p.lighting.ambientOcclusion);
                    },
                    [&](const PassFullscreen& p) { reads = p.inputs; },
-                   // A depth-only pass's draws have no texture.
+                   // A depth-only pass's draws sample nothing (its materials' vertex stages read no texture).
                    [](const PassDepth&) {},
                    [&](const PassResolve& p) { reads.push_back(p.source); },
+                   [&](const PassCompute& p) { reads = p.inputs; },
                },
                pass);
     return reads;
@@ -123,6 +147,7 @@ std::optional<UnwrittenRead> FirstUnwrittenRead(const RenderCommands& commands, 
         }
         if (writes.colour && writes.colourTarget) written.push_back(*writes.colourTarget);
         if (writes.depthTarget) written.push_back(*writes.depthTarget);
+        written.insert(written.end(), writes.others.begin(), writes.others.end());
     }
     return std::nullopt;
 }
@@ -284,6 +309,16 @@ TextureId RenderTextures::CreateTarget(const RenderTargetDesc desc) {
     }
     GYO_ASSERT((desc.samples == 1 || desc.samples == 2 || desc.samples == 4 || desc.samples == 8) && "a target of samples other than 1, 2, 4 or 8");
     GYO_ASSERT((desc.samples == 1 || desc.shape == TargetShape::Plane) && "a multisampled array target");
+    GYO_ASSERT(desc.levels >= 1 && "a target of no levels");
+    GYO_ASSERT((desc.levels == 1 || (desc.shape == TargetShape::Plane && desc.samples == 1 && desc.format != RenderTargetFormat::Depth)) &&
+               "a target of levels that is not a plane of one sample of a colour format");
+    if (const auto* fixed = std::get_if<TargetSize>(&desc.size)) {
+        GYO_ASSERT(desc.levels <= TextureMaxLevels(fixed->width, fixed->height) && "a target of more levels than its size halves to");
+    }
+    GYO_ASSERT((!desc.storage || (desc.shape == TargetShape::Plane && desc.samples == 1 &&
+                                  (desc.format == RenderTargetFormat::Rgba8Unorm || desc.format == RenderTargetFormat::Rgba16Float ||
+                                   desc.format == RenderTargetFormat::R16Float))) &&
+               "a storage target that is not a plane of one sample of Rgba8Unorm, Rgba16Float or R16Float");
     GYO_ASSERT(next_ != 0 && "every texture id has been given");
     const TextureId id{next_++};
     live_.emplace_back(id.value, desc);
@@ -351,11 +386,8 @@ void RenderTextures::ClearPending() {
 void RenderTextures::EndFrame(const RenderCommands& commands, const RenderFrameReceipt& receipt) {
     for (const RenderPass& pass : commands.passes) {
         const PassWrites writes = WritesOf(pass);
-        for (const std::optional<TextureId>& on : {writes.colour ? writes.colourTarget : std::nullopt, writes.depthTarget}) {
-            if (!on) continue;
-            for (TargetState& t : targets_) {
-                if (t.id == on->value && t.size) t.drawn = true;
-            }
+        for (TargetState& t : targets_) {
+            if (t.size && writes.Writes(TextureId{t.id})) t.drawn = true;
         }
     }
     Apply(receipt);

@@ -70,6 +70,23 @@ struct Mesh3DVarying
     nointerpolation uint instanceFlags : TEXCOORD5;
 };
 
+// A vertex's place in the world by its instance's world, and a world position's place in the pass's clip space: the
+// one formula of every Engine vertex stage of a mesh pass (mesh3d.vert's, depth.vert's), marked precise so the compiler
+// keeps its order and fuses nothing (C declaration 5.3 point 3): a depth prepass and the 3D pass after it compute the
+// same depth bit for bit, the 3D pass keeping the prepass's depth and testing LESS_OR_EQUAL against it.
+float4 Mesh3DWorldPosition(Mesh3DVertex input)
+{
+    // Matrix4's four columns in storage order; float4x4's constructor takes them as its rows, the layout of mul(v, M).
+    precise const float4x4 world = float4x4(input.world0, input.world1, input.world2, input.world3);
+    precise const float4 worldPosition = mul(float4(input.position, 1.0f), world);
+    return worldPosition;
+}
+float4 Mesh3DClipPosition(float4 worldPosition)
+{
+    precise const float4 clipPosition = mul(worldPosition, clipFromWorld);
+    return clipPosition;
+}
+
 // The Engine's vertex stage (mesh3d.vert's): local to world by the instance's world, world to clip by the pass's; uv,
 // the instance's colour and flags pass through; the normal by the world's inverse-transpose (its cofactor matrix,
 // render's TransformNormal), the tangent by the world (render's TransformTangent), both normalized here (Bevy's
@@ -77,9 +94,7 @@ struct Mesh3DVarying
 // material's own vertex stage may change its input and call it.
 Mesh3DVarying Mesh3DVaryingOf(Mesh3DVertex input)
 {
-    // Matrix4's four columns in storage order; float4x4's constructor takes them as its rows, the layout of mul(v, M).
-    const float4x4 world = float4x4(input.world0, input.world1, input.world2, input.world3);
-    const float4 worldPosition = mul(float4(input.position, 1.0f), world);
+    const float4 worldPosition = Mesh3DWorldPosition(input);
     // The 3x3's columns (the local axes in the world) and its cofactor matrix's columns.
     const float3 c0 = input.world0.xyz;
     const float3 c1 = input.world1.xyz;
@@ -89,7 +104,7 @@ Mesh3DVarying Mesh3DVaryingOf(Mesh3DVertex input)
     const float3 normal = (c12 * input.normal.x + cross(c2, c0) * input.normal.y + cross(c0, c1) * input.normal.z) * mirror;
     const float3 tangent = c0 * input.tangent.x + c1 * input.tangent.y + c2 * input.tangent.z;
     Mesh3DVarying output;
-    output.position = mul(worldPosition, clipFromWorld);
+    output.position = Mesh3DClipPosition(worldPosition);
     output.uv = input.uv;
     output.color = input.color;
     output.worldPosition = worldPosition.xyz;

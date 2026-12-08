@@ -20,7 +20,9 @@
 //   cascades, takes the frame's shadow array from render_world's RenderTargetCache (render's ShadowMaps) and puts one
 //   depth-only pass per cascade in the camera's Prepass (C declaration 2.3 point 5).
 // - Queue3dPasses, in MeshRenderOptions::schedule / stage (Main / Update): puts each extracted 3D camera's Queue3d
-//   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass), the
+//   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass) and,
+//   for a camera with a prepass, its prepass and SSAO passes in its Prepass phase after the shadows (render's
+//   Prepass.hpp: the 3D pass keeps the prepass's depth and reads the occlusion), the
 //   draws other Modules made for the camera (render's Queued3dDraws, written before it; effect_render's) sorted among
 //   its own, and empties Queued3dDraws; camera_render composes them.
 //
@@ -83,11 +85,16 @@ public:
     // over the cameras: those distances have no shadow.
     [[nodiscard]] std::uint64_t ShadowCascadesDropped() const noexcept { return cascadesDropped_.load(std::memory_order_relaxed); }
     void SetShadowCascadesDropped(const std::uint64_t dropped) noexcept { cascadesDropped_.store(dropped, std::memory_order_relaxed); }
+    // The last frame's 3D cameras with ScreenSpaceAmbientOcclusion that did not draw it (a camera with Msaa above Off:
+    // C declaration 5.3 point 6; Bevy asks for Msaa::Off): their lit materials take no occlusion.
+    [[nodiscard]] std::uint64_t SsaoSkipped() const noexcept { return ssaoSkipped_.load(std::memory_order_relaxed); }
+    void SetSsaoSkipped(const std::uint64_t skipped) noexcept { ssaoSkipped_.store(skipped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
     std::atomic<std::uint64_t> dropped_{0};
     std::atomic<std::uint64_t> cascadesDropped_{0};
+    std::atomic<std::uint64_t> ssaoSkipped_{0};
     mutable std::mutex mutex_;
     Render::MaterialReport materials_;
 };

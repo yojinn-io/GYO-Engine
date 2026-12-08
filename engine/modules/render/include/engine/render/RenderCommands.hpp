@@ -24,6 +24,7 @@
 // format is Rgba8UnormSrgb is read decoded to linear (RenderTextures.hpp); the 2D pipelines make none.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -411,6 +412,11 @@ struct ViewLighting final {
     Math::Vec4 viewDepth{0.0F, 0.0F, 1.0F, 0.0F};
     std::uint8_t shadowFiltering = GYO_SHADOW_FILTER_GAUSSIAN;
     std::optional<TextureId> shadows;
+    // The camera's ambient occlusion (C declaration 5.3 point 5; view texture slot 4): a render target of format R16Float
+    // the size of the pass's target, read pixel by pixel, the occlusion of the indirect light at each; nullopt: none
+    // (the backend binds its white texture). A draw that does not write depth reads white (Bevy gives it to the
+    // depth-writing pipelines alone, bevy_pbr/src/render/mesh.rs:3591-3594).
+    std::optional<TextureId> ambientOcclusion;
     // The camera's fog (a lit material mixes it in before it tonemaps) and its colour grading (a lit material on a
     // target of bytes grades before its curve, as the tonemapping pass does).
     ViewFog fog;
@@ -470,15 +476,64 @@ struct PassFullscreen final {
 // and D3D12 clamps whatever it is told, SDL_gpu.h:1826-1829): so what stands between a light and a cascade's box still
 // casts its shadow, at the box's near face (Bevy asks for unclipped depth for its directional shadows alone,
 // bevy_pbr/src/render/mesh.rs:3118, light.rs:2377-2381).
+//
+// A draw is placed by its material's vertex stage when it names a material that has one (the variant ResolveVariant
+// picks for VertexKey(ShaderPass::Prepass): its prepass variant, else its main one), else by the Engine's: so a mesh
+// that a material's vertex stage moves casts its shadow and fills the prepass where the 3D pass draws it (Bevy's
+// prepass and shadow passes take the material's prepass vertex shader, bevy_pbr/src/prepass/mod.rs:441-452).
+struct DepthDraw final : MeshDraw {
+    // An index of the pass's materials; nullopt: the Engine's vertex stage.
+    std::optional<std::uint32_t> material;
+};
+
 struct PassDepth final : MeshGeometry {
     // The depth target it writes: a render target of format Depth.
     TextureId target;
+    // The normal target it also writes, cleared first (C declaration 5.3 point 3; Bevy's NormalPrepass): a render target
+    // of format Rgb10a2Unorm of target's size and samples, each pixel the drawn surface's world-space normal
+    // n * 0.5 + 0.5 (the geometry's, interpolated: RC-C4-2) by the Engine's prepass fragment stage. nullopt: none. A
+    // plane target's alone (layer 0).
+    std::optional<TextureId> normals;
     // The layer of target it writes (an Array target's; 0 for a plane). Drawing on any layer is drawing on the target
     // (WritesOf, RP-3). A layer past the target's is a Programmer Error.
     std::uint32_t layer = 0;
     // false: the depth the target has (a target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
-    std::vector<MeshDraw> draws;
+    // The materials its draws name, each one once (their textures are not read: a depth-only pass samples nothing).
+    std::vector<ExtractedMaterial> materials;
+    std::vector<DepthDraw> draws;
+};
+
+// A level of a render target a compute pass writes (PassCompute::outputs).
+struct ComputeOutput final {
+    // A render target made storage (RenderTargetDesc::storage).
+    TextureId target;
+    // Its level (0 to the target's levels less one).
+    std::uint32_t level = 0;
+
+    friend bool operator==(const ComputeOutput&, const ComputeOutput&) = default;
+};
+
+// A compute pass (C declaration 1.2 point 6, Q-C4-1 A; Design Invariant RD-2; Bevy's compute nodes, as its SSAO's three,
+// bevy_pbr/src/ssao/mod.rs:221-276): the compute shader run over groups (its thread groups along x, y, z), reading its
+// inputs and writing its outputs, no target drawn on. It writes its outputs' targets (WritesOf: RP-3 counts them
+// written) and samples its inputs (ReadsOf); an input that is one of its outputs' targets is a Programmer Error (a GPU
+// cannot sample a texture while it writes it; the backend asserts it).
+struct PassCompute final {
+    // The compute shader, by the id RenderShaders gave the name the backend carries it under (an HLSL file's name
+    // without ".hlsl"; render's ShaderAbi.hpp names the built-in ones). A shader the backend does not carry runs nothing
+    // (counted).
+    ShaderId shader;
+    // What the shader samples: its textures and samplers 0, 1, ... in this order (render targets, each read between its
+    // texels by its filter; a Depth target by the nearest).
+    std::vector<TextureId> inputs;
+    // What it writes: its read-write storage textures 0, 1, ... in this order. At least one.
+    std::vector<ComputeOutput> outputs;
+    // The shader's uniform at slot 0, as its bytes in float4 lanes (a multiple of 16 bytes); empty when the shader
+    // declares none.
+    std::vector<std::uint8_t> parameters;
+    // Its thread groups along x, y and z, each at least 1.
+    std::array<std::uint32_t, 3> groups{1, 1, 1};
 };
 
 // A resolve (render-pipeline D declaration 2.3 point 3; Godot's RenderingDevice::texture_resolve_multisample,
@@ -494,34 +549,38 @@ struct PassResolve final {
     TextureId target;
 };
 
-using RenderPass = std::variant<Pass2D, Pass3D, PassFullscreen, PassDepth, PassResolve>;
+using RenderPass = std::variant<Pass2D, Pass3D, PassFullscreen, PassDepth, PassResolve, PassCompute>;
 
-// What a pass draws on. Its colour target when it draws colour (every pass but a depth-only one): colourTarget,
-// nullopt being the main target. Its depth target when it names one (Pass3D::depth, a depth-only pass's target).
+// What a pass draws on. Its colour target when it draws colour (every pass but a depth-only one and a compute pass):
+// colourTarget, nullopt being the main target. Its depth target when it names one (Pass3D::depth, a depth-only pass's
+// target). The other render targets it writes: a depth-only pass's normals, a compute pass's outputs (each once).
 struct PassWrites final {
     bool colour = true;
     std::optional<TextureId> colourTarget;
     std::optional<TextureId> depthTarget;
+    std::vector<TextureId> others;
 
-    // Whether it draws on this render target (as colour or as depth).
-    [[nodiscard]] bool Writes(const TextureId id) const noexcept { return (colour && colourTarget == id) || depthTarget == id; }
+    // Whether it draws on this render target (as colour, as depth or otherwise).
+    [[nodiscard]] bool Writes(const TextureId id) const noexcept {
+        return (colour && colourTarget == id) || depthTarget == id || std::find(others.begin(), others.end(), id) != others.end();
+    }
     // Whether it draws colour on this target (nullopt: the main one).
     [[nodiscard]] bool WritesColour(const std::optional<TextureId>& target) const noexcept { return colour && colourTarget == target; }
 };
-[[nodiscard]] PassWrites WritesOf(const RenderPass& pass) noexcept;
+[[nodiscard]] PassWrites WritesOf(const RenderPass& pass);
 
-// The target the backend begins the pass on: its colour target (nullopt: the main target), or a depth-only pass's
-// depth target.
+// The target the backend begins the pass on: its colour target (nullopt: the main target), a depth-only pass's depth
+// target, or a compute pass's first output's target.
 [[nodiscard]] std::optional<TextureId> TargetOf(const RenderPass& pass) noexcept;
 
-// The name of a pass's kind: its type's ("Pass2D", "Pass3D", "PassFullscreen", "PassDepth", "PassResolve"), for a backend's debug
-// labels and reports (render-pipeline declaration 15).
+// The name of a pass's kind: its type's ("Pass2D", "Pass3D", "PassFullscreen", "PassDepth", "PassResolve",
+// "PassCompute"), for a backend's debug labels and reports (render-pipeline declaration 15).
 [[nodiscard]] const char* PassKindName(const RenderPass& pass) noexcept;
 
 // What a pass samples, in the order it names them: its draws' textures (a 3D draw's: every texture of its material;
-// the white texture left out; then a 3D pass's view textures, its lighting's shadows) or a full-screen pass's inputs;
-// a resolve's source (read, not sampled). What it draws on (WritesOf) is not sampled: a backend skips a draw that names
-// it.
+// the white texture left out; then a 3D pass's view textures, its lighting's shadows and its ambient occlusion) or a
+// full-screen or compute pass's inputs; a resolve's source (read, not sampled). What it draws on (WritesOf) is not
+// sampled: a backend skips a draw that names it.
 [[nodiscard]] std::vector<TextureId> ReadsOf(const RenderPass& pass);
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).

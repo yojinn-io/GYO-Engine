@@ -151,7 +151,7 @@ float3 PbrFromDirection(PbrSurface s, float3 L)
 }
 
 // pbr_ambient.wesl:8-27: the ambient light's diffuse and specular, the specular's occlusion, the ambient occlusion.
-float3 PbrAmbient(PbrSurface s, float3 ambient, float occlusion)
+float3 PbrAmbient(PbrSurface s, float3 ambient, float3 occlusion)
 {
     const float3 diffuseAmbient = PbrEnvBrdfApprox(s.diffuseColor, PbrFAb(1.0f, s.NdotV));
     const float3 specularAmbient = PbrEnvBrdfApprox(s.F0, s.Fab);
@@ -159,9 +159,32 @@ float3 PbrAmbient(PbrSurface s, float3 ambient, float occlusion)
     return (diffuseAmbient + specularAmbient * specularOcclusion) * ambient * occlusion;
 }
 
+#ifdef GYO_VIEW_AMBIENT_OCCLUSION
+// ssao/utils.wesl:5-11 (Jimenez et al. 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"): the
+// visibility with the light bounced between the surfaces of this base colour.
+float3 PbrSsaoMultibounce(float visibility, float3 baseColor)
+{
+    const float3 a = 2.0404f * baseColor - 0.3324f;
+    const float3 b = -4.7951f * baseColor + 0.6417f;
+    const float3 c = 2.7552f * baseColor + 0.6903f;
+    const float3 x = float3(visibility, visibility, visibility);
+    return max(x, ((x * a + b) * x + c) * x);
+}
+
+// pbr_fragment.wesl:540-549: the view's ambient occlusion at the surface's pixel taken into the diffuse occlusion (the
+// smaller, its bounces counted) and made the specular occlusion (Lagarde and de Rousiers 2014).
+void PbrViewAmbientOcclusion(PbrSurface s, float3 baseColor, inout float3 diffuseOcclusion, inout float specularOcclusion)
+{
+    const float ssao = ViewAmbientOcclusion(s.pixel);
+    diffuseOcclusion = min(diffuseOcclusion, PbrSsaoMultibounce(ssao, baseColor));
+    specularOcclusion = saturate(pow(s.NdotV + ssao, exp2(-16.0f * s.roughness - 1.0f)) - 1.0f + ssao);
+}
+#endif
+
 // The light the view's lights and its ambient light give the surface, before the exposure (pbr_functions.wesl's
-// apply_pbr_lighting: the directional lights, the point and spot lights, the ambient light).
-float3 PbrLight(PbrSurface s, float occlusion)
+// apply_pbr_lighting: the directional lights, the point and spot lights, the ambient light; the occlusions only on the
+// indirect light, pbr_functions.wesl:741-755).
+float3 PbrLight(PbrSurface s, float3 diffuseOcclusion, float specularOcclusion)
 {
     const GpuView view = viewBuffer[0];
     float3 light = float3(0.0f, 0.0f, 0.0f);
@@ -195,12 +218,10 @@ float3 PbrLight(PbrSurface s, float occlusion)
         pointLight += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
     }
     light += pointLight;
-#ifdef GYO_VIEW_AMBIENT_OCCLUSION
-    occlusion *= ViewAmbientOcclusion(s.pixel);
-#endif
-    light += PbrAmbient(s, view.ambient.rgb, occlusion);
+    light += PbrAmbient(s, view.ambient.rgb, diffuseOcclusion);
 #ifdef GYO_VIEW_ENVIRONMENT
-    light += ViewEnvironmentDiffuse(s.N) * s.diffuseColor + ViewEnvironmentSpecular(reflect(-s.V, s.N)) * PbrEnvBrdfApprox(s.F0, s.Fab);
+    light += ViewEnvironmentDiffuse(s.N) * s.diffuseColor * diffuseOcclusion +
+             ViewEnvironmentSpecular(reflect(-s.V, s.N)) * PbrEnvBrdfApprox(s.F0, s.Fab) * specularOcclusion;
 #endif
     return light;
 }

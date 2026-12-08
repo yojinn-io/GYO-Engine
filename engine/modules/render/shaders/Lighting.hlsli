@@ -6,8 +6,8 @@
 // curve, the lights' header and the directional lights with their shadows' cascades, its fog and its colour grading), slot 1 the point and spot lights
 // (pointLights). Their registers, GYO_LIGHTING_VIEW_REGISTER t[the shader's sampler count] and
 // GYO_LIGHTING_POINTS_REGISTER the next, are the shader tool's: it reads the shader once, then compiles it with them
-// right after the textures it reads (its own and the view's, ViewTextures.hlsli; StandardMaterial's four and the
-// shadows: t5 and t6). The Engine's lit materials and a game's lit shaders read the same.
+// right after the textures it reads (its own and the view's, ViewTextures.hlsli; StandardMaterial's four, the
+// shadows and the ambient occlusion: t6 and t7). The Engine's lit materials and a game's lit shaders read the same.
 #include "../include/engine/render/LightingLimits.h"
 #include "ColorGrading.hlsli"
 

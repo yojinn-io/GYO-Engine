@@ -216,6 +216,66 @@ struct Fxaa final {
     Sensitivity edgeThresholdMin = Sensitivity::High;
 };
 
+// On a Camera3d: a depth prepass (Bevy's DepthPrepass, bevy_core_pipeline/src/prepass/mod.rs:62-65; C declaration 5.3
+// point 3): before its 3D pass, a depth-only pass in its Prepass phase draws its opaque, depth-writing meshes into its
+// target's depth, which the 3D pass then keeps (Pass3D::clearDepth false) and later passes may sample. Not looked at on
+// a camera that is not a Camera3d.
+struct DepthPrepass final {
+    static constexpr bool kInSummary = false;
+};
+
+// On a Camera3d: a normal prepass (Bevy's NormalPrepass, prepass/mod.rs:67-71): the depth prepass also writes each
+// pixel's world-space normal, n * 0.5 + 0.5, to a picture of its own (Rgb10a2Unorm). The geometry's normal, not a normal
+// map's (RC-C4-2). A camera with it has a depth prepass too.
+struct NormalPrepass final {
+    static constexpr bool kInSummary = false;
+};
+
+// On a Camera3d: screen-space ambient occlusion (Bevy's ScreenSpaceAmbientOcclusion, bevy_pbr/src/ssao/mod.rs:111-175;
+// its algorithm, Visibility Bitmask AO on XeGTAO, C declaration 5.3 point 4): from its prepass's depth and normals, how
+// much of the indirect light reaches each pixel, which its lit materials take on their ambient light and environment
+// alone (direct light is not occluded, as in Bevy and Godot's default). A camera with it has both prepasses (Bevy's
+// require(DepthPrepass, NormalPrepass)). Not drawn on a camera with Msaa above Off (counted: Bevy asks for Msaa::Off).
+struct ScreenSpaceAmbientOcclusion final {
+    static constexpr bool kInSummary = false;
+    // How many directions it looks in around each pixel and how many samples on each side of one (Bevy's
+    // ScreenSpaceAmbientOcclusionQualityLevel, :160-184): Low (1, 2), Medium (2, 2), High (3, 3), Ultra (9, 3), Custom
+    // its own (customSlices, customSamplesPerSliceSide).
+    enum class QualityLevel : std::uint8_t {
+        Low = 1,
+        Medium,
+        High,
+        Ultra,
+        Custom,
+    };
+    QualityLevel qualityLevel = QualityLevel::High;
+    // Custom's counts (not looked at for the others); each at least 1.
+    std::uint32_t customSlices = 2;
+    std::uint32_t customSamplesPerSliceSide = 2;
+    // How far it samples, in view-space units (greater than 0).
+    float radius = 0.5F * 1.457F;
+    // How thick a thing is taken to be: a ray that passes behind it by more than this is not occluded.
+    float constantObjectThickness = 0.25F;
+};
+
+// The (slices, samples per slice side) of its quality level (Bevy's sample_counts, ssao/mod.rs:172-184).
+struct SsaoSampleCounts final {
+    std::uint32_t slices = 0;
+    std::uint32_t samplesPerSliceSide = 0;
+
+    friend bool operator==(const SsaoSampleCounts&, const SsaoSampleCounts&) = default;
+};
+[[nodiscard]] constexpr SsaoSampleCounts SampleCountsOf(const ScreenSpaceAmbientOcclusion& ssao) noexcept {
+    switch (ssao.qualityLevel) {
+    case ScreenSpaceAmbientOcclusion::QualityLevel::Low: return {1, 2};
+    case ScreenSpaceAmbientOcclusion::QualityLevel::Medium: return {2, 2};
+    case ScreenSpaceAmbientOcclusion::QualityLevel::High: return {3, 3};
+    case ScreenSpaceAmbientOcclusion::QualityLevel::Ultra: return {9, 3};
+    case ScreenSpaceAmbientOcclusion::QualityLevel::Custom: break;
+    }
+    return {ssao.customSlices, ssao.customSamplesPerSliceSide};
+}
+
 // On a Camera3d with Hdr: the bright parts of its picture spread into a glow around them before its tonemapping (Bevy's
 // Bloom, bevy_post_process/src/bloom/settings.rs; the values and defaults of its NATURAL, :132-144, 185-189). The
 // picture's viewport is made smaller step by step into a chain of pictures, at most maxMipDimension tall at its first,

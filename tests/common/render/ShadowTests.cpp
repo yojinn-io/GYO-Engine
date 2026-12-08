@@ -331,7 +331,8 @@ TEST_CASE("pipeline3d: a cascade's pass: its layer; cleared; the cascade's view;
     R::Extracted3dItem notCaster = Item(3, {0.0F, -1.0F, 2.0F});
     notCaster.castsShadows = false;
     const std::vector<R::Extracted3dItem> items{Item(1, {0.0F, -1.0F, 5.0F}), Item(2, {1.0F, -1.0F, 5.0F}), notCaster, Item(4, {0.0F, -1.0F, 3.0F}, 8)};
-    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, R::LightFromWorld(Sun())), cascade, R::TextureId{42}, 3);
+    const std::vector<R::ExtractedMaterial> materials(1);
+    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, R::LightFromWorld(Sun())), materials, cascade, R::TextureId{42}, 3);
     CHECK_MESSAGE((pass.target == R::TextureId{42} && pass.layer == 3 && pass.clearDepth && pass.clipFromWorld.values[0] == cascade.view.clipFromWorld.values[0]),
                   "[sh-pass] on its layer, cleared, the cascade's clip from world");
     REQUIRE_MESSAGE(pass.draws.size() == 2, "[sh-pass-draws] one draw per mesh");

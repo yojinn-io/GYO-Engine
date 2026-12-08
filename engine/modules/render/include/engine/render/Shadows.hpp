@@ -76,8 +76,12 @@ struct ShadowCaster final {
 
 // The depth-only pass drawing one cascade on one layer of target: cleared, its clipFromWorld the cascade's, its draws
 // the casters (CastersFor's) that reach it, items with the same retained mesh and cull instances of one draw, one with
-// geometry of its own a draw of its own, in the casters' order.
-[[nodiscard]] PassDepth ShadowPassFor(std::span<const ShadowCaster> casters, const ShadowCascade& cascade, TextureId target, std::uint32_t layer);
+// geometry of its own a draw of its own, in the casters' order. An item whose material (of materials, the items')
+// has a vertex stage of its own is drawn with it (DepthDraw::material; a draw of that material alone: its vertex stage
+// may read its parameters), so the shadow falls where the 3D pass draws the mesh (Bevy's shadow passes take the
+// material's prepass vertex shader, bevy_pbr/src/render/light.rs specialize_shadows).
+[[nodiscard]] PassDepth ShadowPassFor(std::span<const ShadowCaster> casters, std::span<const ExtractedMaterial> materials, const ShadowCascade& cascade,
+                                      TextureId target, std::uint32_t layer);
 
 // One camera's shadowed directional lights this frame: for each, its index in the camera's ViewLighting::directional
 // (DirectionalLightsFor's order), its render layers, its space, its cascades (one array layer each, from firstLayer)

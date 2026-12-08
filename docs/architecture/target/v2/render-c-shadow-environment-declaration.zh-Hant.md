@@ -576,6 +576,33 @@
 - 估時：28～38 h（總宣告第 5.1 節是 16～24 h；多 compute pass 的機制、prepass 的 target）。
 - 不做：motion vector prepass（D3）、deferred（Bevy 有，清單沒點名）、SSR、contact shadows（RC-C1-4）、PvP 開 SSAO。
 
+### 5.7 實作補充（C4，2026-12-09）
+
+1. **DI 改號：RD-23 → RD-28**（第 1.2 節第 7 點）：D1 先合併、已用 RD-23（bloom）與 RD-24（霧），E1 用 RD-25、RD-26，F1 用 RD-27。C4 後合併，照 B2 的先例改用下一個空號 **RD-28**（暫定號）。本節以外第 5 節寫的「RD-23」都讀成 RD-28；render 頁、突變目錄、程式註解寫的是 RD-28。
+2. **沒有 `QueuePrepass`／`QueueSsao` 兩個 System**（第 5.3 節第 3、4 點）：prepass 的 draw 就是 `Queue3d` 給這台相機的 `Pass3D` 的 draw 中不混合且寫深度的那些（同一個剔除、同一份 IN-1 合成的實例），所以 `PrepassOf(camera, pass3d)` 從那個 `Pass3D` 導出、`SsaoPasses(shaders, camera)` 接在後面，都在 `Queue3dPasses` 裡、`Pass3D` 放進 `Opaque` 之前放進相機的 `Prepass`。另開兩個 System 就要再算一次剔除，或在 System 之間傳 `Pass3D`。Bevy 的 prepass 也和主 pass 共用同一份可見實體（`queue_prepass_material_meshes` 讀 view 的 `RenderVisibleEntities`，`bevy_pbr/src/prepass/mod.rs:1315-1359`）。
+3. **prepass 的 depth target**：用相機的畫面那份「每個（target、sample 數）一張的 Depth」（`CameraPictures` 的 depth）。`SyncCameraPictures` 對有 prepass 的相機也給它 depth，不只 Hdr 的相機，沒有另開第二份。法線 target 與 SSAO 的四張 target 放在 `PrepassTargets`（以相機為鍵，`camera_render` 的 extract 照 `PrepassNeed` 保持同步：需要不變就留著，變了或不畫了就放掉）。
+4. **深度的一致**：`Mesh3D.hlsli` 的 `Mesh3DWorldPosition`、`Mesh3DClipPosition` 是 `mesh3d.vert` 與 `depth.vert` 共用的一個式子，標 `precise`。L4 的 `[ss-depth-equal]` 用測試 shader `test_depth_equal`，取樣兩張 Depth 逐 texel 比，Metal 上全相等。比兩種 prepass：有法線的 prepass 有顏色目標，後端用 `mesh3d.vert`（和主 pass 同一個 shader）；只有深度的 prepass 才用 `depth.vert`。場景裡另放一個 world 有旋轉、縮放、平移的 quad：world 是單位矩陣時，換式子的順序不改變結果。（第一輪突變 `pp-depth-own-formula` 存活，查出測試只比了有法線的那一種、world 也只有單位矩陣，補上這兩件後 killed。）主 pass 是 `clearDepth = false`、`LESS_OR_EQUAL`。開了 prepass 的畫面和沒開的逐位元相同（`[ss-prepass-same-picture]`）。
+5. **A2（E0 審查）：只寫深度的 pass 用材質的 vertex 階段**。`DepthDraw` 多一個可選的 `material`（指 `PassDepth::materials`）。後端取 `ShaderIdFor(material, VertexKey(ShaderPass::Prepass))`；`ResolveVariantBy` 對 prepass 的 vertex 沒有時退回 Main 的 vertex（Bevy 的 prepass 退回材質的 vertex shader，`bevy_pbr/src/prepass/mod.rs:441-452`），再沒有才用 Engine 的 `depth.vert`。prepass 與陰影 pass（`ShadowPassFor`：每個網格與 vertex 階段一個 draw）都走這一條，所以 E0 第 E.3 節第 5 點留下的「影子是沒位移的形狀」到這裡解掉。
+6. **compute pass 的後端**（Q-C4-1 A）：`PassCompute{shader, inputs, outputs（target＋mip 層）, parameters, groups}`。寫的 target 由 `RenderTargetDesc::storage` 要求 storage 用途；`levels` 是要的 mip 數，後端照大小截到能有的數。SDL 的 compute 暫存器配置是 `t/s` space0（取樣）、`u` space1（讀寫 storage）、`b0` space2（uniform）。後端斷言 shader 的資源數與 pass 完全相符、輸出不是輸入、輸出是單層單 sample 的 storage target。shader 沒有、輸入或輸出的 target 沒有時，跳過並計數。遊戲的 compute shader 不支援（shader 工具只認內建的三個）；`sdl_gpu.compute` 一案用內建的 preprocess shader。
+7. **SSAO 的移植和 Bevy 不同的地方**（`Ssao.hlsli` 開頭）：
+   - GYO 的深度是 0 近 1 遠、view 空間看 +z。深度 mip 鏈存 view 空間的深度（XeGTAO 自己的 `XeGTAO_PrefilterDepths16x16` 也是這樣），不存 depth target 的值：16-bit float 在接近 1 時分不出來。位置沿每個像素的射線重建（任何投影都可）。
+   - 鏈的大小是 viewport 補到 16 的倍數、5 層。
+   - Hilbert index 用算的，不讀 LUT 貼圖。
+   - 邊緣的深度差存在 `Rgba8Unorm` 的四個位元組（Bevy 是 `R32Uint` 的 `pack4x8unorm`）。
+   - Bevy 用 gather 的地方改成逐點 `SampleLevel`（同樣的 texel，夾在 viewport 內）。
+   - 取樣的 mip 層四捨五入。
+   - AO target 跟著相機 target 的大小，寫在 viewport 的位置（多台相機分畫面時各寫各的區域）。
+8. **AO 進材質**（第 5.3 節第 5 點）：`Pbr.hlsli` 的 `PbrViewAmbientOcclusion`（`GYO_VIEW_AMBIENT_OCCLUSION`，`StandardMaterial.hlsli` 開）照 `pbr_fragment.wesl:540-549`：`min(ORM 的 AO, multibounce)`、Lagarde 的 specular occlusion；只乘環境光與環境貼圖（C3 時接上）。後端對 `depthTest && depthWrite` 以外的 draw 在格 4 綁白貼圖（Bevy `mesh.rs:3591-3594`）。view 沒有 AO 時，格 4 照 C1 綁白貼圖。測試的 CPU 參考 `PbrReference.hpp` 沒有加 AO：沒有 AO 時兩者相同，有 AO 的像素由 L4 判。
+9. **MSAA**：多重取樣的相機照畫 prepass（深度與法線都是多重取樣的，D2 的 RD-22），SSAO 不做、計數（`MeshRenderStatus::SsaoSkipped()`），SSAO 的 target 放掉。
+10. **`PassWrites::others`**：顏色與深度以外寫的 target，也就是 depth pass 的法線、compute pass 的每個輸出（各一次）。這些都記進這一幀寫過的 target（RP-3），讓後面讀它們的 pass 不被當成「讀沒寫過的」。
+11. **X-1（交主會話，未決）**：E3 要的「可取樣的 prepass depth 複本」由誰做。GYO 的 Depth target 本來就可取樣（A2），SSAO 直接取樣同一張（偏離表第 3 列），C4 沒做複本。可能的答案是「不需要」：E3 也直接讀同一張。但 E3 在同一個 pass 裡又讀又寫那張 Depth 時，就要複本。
+12. **突變**：`ssao_mutations.json` 15 個（門檻 15），Metal 上 15/15 killed（經過見 dev_log `2026_12_09_gyo2_render_c4_ssao`）。第 5.5 節預定的 15 個裡，三個沒加（理由寫在目錄的 description）：
+    - 「prepass 不看相機的剔除」：prepass 拿 `Pass3D` 已剔除的 draw，沒有自己的剔除可以錯。
+    - 「法線用 view 空間」：法線 prepass 的 fragment 拿共用 vertex 的世界法線，沒有 view 矩陣可放。
+    - 「AO 不取 `min`」：`StandardMaterial` 的 AO 只來自 ORM 貼圖，沒有貼圖時是 1，`min` 在現在的測試場景裡不起作用。**這是一個缺口**，要用有貼圖的案補。
+    
+    補上的三個是 A2 的兩個 vertex 階段（陰影、prepass）與 prepass variant 的退回。
+
 ## 6. 使用者已定的兩題
 
 2026-12-02 使用者在 side chat 定、轉主會話記錄（HANDOFF `v8-arch-gyo2-render-c-q`，commit `d76e49b8`）。原話：「#417 照建議」。兩題都選 A。下面保留比過、沒選的選項與理由。
