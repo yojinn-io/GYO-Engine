@@ -386,7 +386,7 @@
   },
   {
    "id": "d3d12-no-front-end-only",
-   "what": "The second compile is not front end only (no -fcgl through the debug name): DXC drops the same inputs, nothing is put back",
+   "what": "The second compile is not front end only (no -fcgl through the debug name): the tool notices the legalized SPIR-V (one function) and stops",
    "guards": [
     "d3d12-pipeline-declaration 5"
    ],
@@ -401,7 +401,8 @@
     "{exe:gyo_sdl_gpu_tests}",
     "--test-case=sdl_gpu linkage:*"
    ],
-   "expect": "x test_reads_colour: pixel TEXCOORD1"
+   "expect": "the front-end-only compile came back legalized \\(one function\\): -fcgl did not reach DXC",
+   "expect_build_failure": true
   },
   {
    "id": "d3d12-location-plus-16",
@@ -806,7 +807,7 @@
   },
   {
    "id": "d3d12-refuse-dropped-only",
-   "what": "Only a dropped matrix or array input is refused; one the stage reads passes",
+   "what": "A matrix or an array input is refused only when it is the one dropped; one the stage reads passes even when another input is put back",
    "guards": [
     "d3d12-pipeline-declaration 5"
    ],
@@ -826,6 +827,25 @@
     "--output-on-failure"
    ],
    "expect": "matread: the tool exited 0"
+  },
+  {
+   "id": "d3d12-refuse-with-nothing-put-back",
+   "what": "A matrix or an array input is refused even when nothing is put back (review M2: such a shader linked before the fix)",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (missing.empty()) return spirv;",
+   "replace": "if (missing.empty() && !unsupported) return spirv;",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "matall\\.frag\\): input in\\.var\\.TEXCOORD1 at location 1 is not a 32-bit scalar or vector"
   },
   {
    "id": "d3d12-restore-kept-too",

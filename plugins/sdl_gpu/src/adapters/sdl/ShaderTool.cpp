@@ -471,8 +471,8 @@ Bytes CompileSpirv(const Shader& shader, const std::vector<std::pair<std::string
 // inputs left into other registers than the vertex shader's: CreateGraphicsPipelineState fails (#660). Vulkan and
 // Metal link by location and are not affected, so only the SPIR-V the DXIL is made from is changed: it gets back every
 // input the source declares (read from a front-end-only compile of the same shader, which drops nothing and moves
-// nothing), with the declared type and interpolation. Inputs that are not 32-bit scalars or vectors are refused rather
-// than guessed at (none of render's varyings is one).
+// nothing), with the declared type and interpolation. Inputs that are not 32-bit scalars or vectors are refused rather than
+// guessed at once anything is put back (none of render's varyings is one); with nothing to put back, nothing changes.
 
 using Words = std::vector<std::uint32_t>;
 
@@ -625,17 +625,33 @@ Bytes RestoreDroppedInputs(const Bytes& spirv, const Bytes& declared, const std:
         Varying varying;
         std::vector<std::uint32_t> interpolation;
     };
+    // DXC's front end alone keeps the entry point's wrapper and the shader's own function apart; legalization inlines
+    // them into one. One function back means -fcgl did not reach DXC (SDL_shadercross no longer passing the debug name
+    // through): want would lack the same inputs as have, and they would stay dropped without a word.
+    std::size_t functions = 0;
+    ForEachInstruction(declaredWords, where, [&](std::size_t, const std::uint16_t op, std::span<const std::uint32_t>) {
+        if (op == Op::kFunction) ++functions;
+    });
+    if (functions < 2) Fail(where + ": the front-end-only compile came back legalized (one function): -fcgl did not reach DXC");
     std::vector<Missing> missing;
+    std::optional<std::pair<std::uint32_t, std::string>> unsupported;  // the first input that is not a varying here
     for (const auto& [location, input] : want.inputs) {
         const std::optional<Varying> varying = VaryingOf(want, input.type);
         if (!varying) {
-            Fail(where + ": input " + input.name + " at location " + std::to_string(location) +
-                 " is not a 32-bit scalar or vector (matrices and arrays are not supported between stages on Direct3D 12 here)");
+            if (!unsupported) unsupported.emplace(location, input.name);
+            continue;
         }
         const bool kept = std::any_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; });
         if (!kept) missing.push_back(Missing{location, *varying, input.interpolation});
     }
+    // A matrix or an array input among others put back would sit in registers no probe has shown right (it did not
+    // link, d3d12-pipeline-declaration 3.3): refused. With nothing to put back, the SPIR-V goes on as before.
     if (missing.empty()) return spirv;
+    if (unsupported) {
+        Fail(where + ": input " + unsupported->second + " at location " + std::to_string(unsupported->first) +
+             " is not a 32-bit scalar or vector (matrices and arrays are not supported between stages on Direct3D 12 here, "
+             "once an input is put back)");
+    }
 
     std::uint32_t bound = words[3];
     std::vector<std::pair<std::uint32_t, Varying>> types = have.varyings;

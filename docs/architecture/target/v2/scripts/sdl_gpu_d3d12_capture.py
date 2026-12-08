@@ -36,7 +36,7 @@ from pathlib import Path
 
 ERROR = re.compile(r"D3D12 ERROR|DXGI ERROR|CORRUPTION")
 LAYER = re.compile(r"^(D3D12|DXGI) (ERROR|WARNING|INFO|MESSAGE|CORRUPTION)")
-NO_CASES = re.compile(r"test cases: +0 [|]")
+RAN_CASES = re.compile(r"test cases: +[1-9][0-9]* [|]")
 MARK = "[capture] "
 LINKAGE = re.compile(r"#660\b|SHADER_LINKAGE")
 CONTROL = re.compile(r"D3D12 WARNING.*#821\b")
@@ -138,8 +138,10 @@ def debug_run(command, cwd, env, timeout, log):
                     out.write(f"{MARK}dropped a debug string of {size} bytes (read {read.value})\n")
                 else:
                     text = buffer.raw.decode("utf-16-le" if info.fUnicode else "mbcs", "replace").rstrip("\0").rstrip("\n")
-                    # One line per string: a string's own line breaks would count it twice.
-                    out.write(text.replace("\r", " ").replace("\n", " ") + "\n")
+                    # One line per string: a string's own line breaks (any that splitlines() knows) would count
+                    # it twice, and a string that starts like a mark would not be counted.
+                    text = " ".join(text.splitlines())
+                    out.write((" " + text if text.startswith(MARK) else text) + "\n")
             elif event.code == EXCEPTION_DEBUG_EVENT:
                 code = event.u.exc.ExceptionRecord.ExceptionCode
                 if code == BREAKPOINT and not loader_breakpoint:
@@ -200,7 +202,7 @@ def main():
         errors = sum(1 for line in strings if ERROR.search(line))
         linkage = sum(1 for line in strings if LINKAGE.search(line))
         control = sum(1 for line in strings if CONTROL.search(line))
-        no_cases = any(NO_CASES.search(line) for line in strings)
+        no_cases = not any(RAN_CASES.search(line) for line in strings)
         for key, value in (("announced", announced), ("written", len(strings)), ("dropped", dropped),
                            ("layer", sum(1 for line in strings if LAYER.search(line))), ("errors", errors),
                            ("linkage", linkage), ("control", control)):
@@ -216,11 +218,13 @@ def main():
         verdict = "NOT JUDGED: no #821, so the validation layer's messages did not reach this debugger"
     elif totals["dropped"] != 0:
         verdict = f"NOT JUDGED: {totals['dropped']} debug strings could not be read"
+    elif not reconciled:
+        verdict = "NOT JUDGED: the counts do not reconcile (see the first line)"
     elif not failed and totals["errors"] == 0 and totals["linkage"] == 0:
         verdict = "PASS"
     else:
         verdict = "FAIL"
-    lines = [f"件數の突き合わせ：{'一致' if reconciled else '不一致'}（通知された debug string {totals['announced']}・"
+    lines = [f"件数の突き合わせ：{'一致' if reconciled else '不一致'}（通知された debug string {totals['announced']}・"
              f"読めて書いた行 {totals['written']}（log から数え直し）・捨てた数 {totals['dropped']}）",
              f"tests {len(rows)}, passed {len(rows) - len(failed)}" + (f", failed: {', '.join(failed)}" if failed else ""),
              f"validation layer messages {totals['layer']} (the rest are the tests' own output): D3D12 ERROR {totals['errors']}, "

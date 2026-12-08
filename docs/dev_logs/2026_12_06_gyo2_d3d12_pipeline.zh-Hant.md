@@ -67,7 +67,7 @@ Owner：「任務卡」D3D12 繪圖管線建立失敗（Windows 實作卡；溝�
 
 ### 範圍 A：PSO linkage（A5′-name）
 
-- `plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp`：DXIL 那條路、fragment stage 才做。同一個 `CompileSpirv` 再呼叫一次，除錯名屬性設 `-fcgl`（shadercross 把它原樣放進 DXC 的引數），得到 FS 宣告的全部輸入；把正式 SPIR-V 裡缺的 location 補回去（型別、Location、內插 decoration：NoPerspective、Flat、Centroid、Sample），再交 `SDL_ShaderCross_CompileDXILFromSPIRV`。宣告的輸入有不是 32-bit 純量或向量的（矩陣、陣列）就失敗，訊息帶 varying 的名字。
+- `plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp`：DXIL 那條路、fragment stage 才做。同一個 `CompileSpirv` 再呼叫一次，除錯名屬性設 `-fcgl`（shadercross 把它原樣放進 DXC 的引數），得到 FS 宣告的全部輸入；把正式 SPIR-V 裡缺的 location 補回去（型別、Location、內插 decoration：NoPerspective、Flat、Centroid、Sample），再交 `SDL_ShaderCross_CompileDXILFromSPIRV`。宣告的輸入有不是 32-bit 純量或向量的（矩陣、陣列）就失敗，訊息帶 varying 的名字（只讀碼的審查後改成：有輸入要補時才失敗，見下）。
 - 測試：
   - T1 比較器 `plugins/sdl_gpu/tests/DxilLinkage.hpp`（讀 DXIL 的 ISG1／OSG1）。陰性對照每條帶標籤（`[lk-register]` 等）。
   - T1a `sdl_gpu.linkage`（label `cpu`）：render 的 ABI 會配的 122 組，加完整性（每個嵌入的 shader 至少在一組）。有無 DXIL 由 CMake 的格式清單傳 `GYO_SDL_GPU_TEST_DXIL`。
@@ -144,9 +144,24 @@ Owner：「任務卡」D3D12 繪圖管線建立失敗（Windows 實作卡；溝�
   - T2 以改過的 capture 腳本重跑（12:09）：件數の突き合わせ一致（通知 508・讀到並寫出 508・丟棄 0），17／17 通過，驗證層訊息 373 件中 D3D12 ERROR 0、#660 0、#821 185，PASS。自己的 log 沒有 #821 的是 `sdl_gpu.frames`、`sdl_gpu.budget`：這兩個的「ERROR 0」不單獨成立。
 - 突變候選：加了 11 個（`d3d12-read-*` 3、`d3d12-compare-no-system-value`／`-no-precision`／`-no-front-face`、`d3d12-restore-wrong-width`／`-wrong-sign`／`-kept-too`、`d3d12-refuse-dropped-only`、`d3d12-point-fallback-first-face`）；`d3d12-no-refusal` 改成不靠未定義行為、預期訊息點名三個測試。沒加的：讀回的 `source.layer`（m9，會存活）、spirv 那條路（限界）、`result[3] = bound`（需實測）、已拿掉的無 annotation 分支。
 
+### 只讀碼的 Code Review（Fable／high，2026-12-08）
+
+- 使用者：「再請一次只讀碼的審查」。審查者：general-purpose 子 Agent，Fable／high，唯讀；只給 `ef393ebd3` 的差異與原始碼，沒有給宣告與 dev_log。沒有建置、沒有跑測試。
+- 結果：blocker 0、major 3、minor 8、nit 15。
+- 使用者決定（2026-12-08，本會話）：「照建議做」——M1 在本 PR 做檢查；M2 改成只在有輸入要補時拒絕。其餘 minor、nit 記為限界。
+- 處理：
+  - M1 `-fcgl` 沒傳到 DXC 時，content shader 會靜默地不補輸入。審查者建議「DXIL 產出後讀 ISG1、比宣告」，但那時宣告的那份也是 legalize 過的，比不出來。改成看前端那次編譯的 SPIR-V：只停在前端時，進入點的包裝與 shader 自己的函式分開（至少 2 個 `OpFunction`）；legalize 會內聯成 1 個。只有 1 個就 `Fail`（「the front-end-only compile came back legalized (one function): -fcgl did not reach DXC」）。嵌入、測試、fixture 的 FS 全部通過這個檢查。突變 `d3d12-no-front-end-only` 的預期改成這個建置失敗。
+  - M2 宣告裡有矩陣、陣列就拒絕，即使什麼都不用補：修正前在 D3D12 接得上的 shader，修正後在 Windows 編不過。改成先找要補的輸入：沒有就原樣交出（和修正前相同）；有，且宣告裡有矩陣、陣列，才拒絕。宣告 3.3 的 `matread`（矩陣有讀、另一個被刪，probe 補了也接不上）照舊拒絕。新增 fixture `matall`（矩陣與其他輸入都讀）：9 對全部接上（`[linkage-fixtures] 9 of 9 pairs linked`）。新突變 `d3d12-refuse-with-nothing-put-back`（恢復舊的拒絕範圍，`matall` 的建置失敗）。
+  - M3 capture 腳本的 verdict 不看件數の突き合わせ：對不上就判 NOT JUDGED；寫 log 用 `splitlines()` 合併成一行（和數回來時的斷行一致）；debug string 以 `[capture] ` 開頭時前面加空白，不被當成標記。
+  - m3 「沒跑到 test case」原本只認 `test cases: +0`：改成要正面看到 `test cases: +[1-9]`。
+  - nit：首行的「件數」改成 AGENTS §14 的字面「件数」。
+  - 沒有改、記為限界：m1 被刪的 BuiltIn 輸入不補（推論，沒有 fixture；寫進 `sdl.zh-Hant.md`〈範囲の限界〉）；m2 補回的輸入 VS 沒寫時，原本接得上的 pair 會接不上（content shader 沒有建置時的檢查，已在〈範囲の限界〉）；m4 腳本自己重寫 CTest 的屬性、沒有 `-C`；m5 陽性對照是全體一次（summary 已列沒有自己 #821 的測試）；m6 `ReadViewDepthFallback` 是給測試的 API、layer 數重複；m7、m8 兩個新 gpu 測試只在 D3D12 分得出新舊（CI 的 gpu 只在 Linux）；其餘 nit。
+- 完整突變（使用者：「跑一次完整突變」，head `ef393ebd3`，12:37:09〜12:43:38，`mutations/full-sdl.txt`）：42 個中 34 killed、3 個 darwin 略過、**8 個 stale**。`d3d12-*` 26 個全殺。stale 的 8 個（`sdlp-selection-no-closure`、`sdlp-selection-all-unread`、`sdlp-selection-takes-modules`、`sdlp-requests-unrecorded`、`sdlp-every-plugin-added`、`sdla-failure-is-startup-error`、`sdl-unattended-handler-not-installed`、`sdlg-ml-not-wired`）都是多行的 find：本機 `core.autocrlf=true`，檔案是 CRLF，runner 不正規化換行，所以找不到；把 find 的 LF 換成 CRLF 後每個都剛好 1 處，沒有漂移。7 個所在的檔本 PR 沒動；`sdlg-ml-not-wired` 的 `GPUDevice.cpp` 有動，但 find 照樣 1 處。和本批無關，runner 的換行處理不在本卡範圍：這 8 個在 Windows 沒有驗到，記為限界（另開卡修 runner）。
+- 審查後的結果：受影響的 6 個突變 6/6 killed（12:59:10〜13:00:14，`mutations/run3.txt`）；`d3d12-*` 全部 27 個 **27/27 killed**（13:01:36〜13:06:07，`mutations/run4.txt`）。T2 以改過的腳本在乾淨的建置重跑（13:00:26〜13:01:36，`t2-review2b/`）：件数の突き合わせ一致（通知 508・讀到並寫出 508・丟棄 0），17／17 通過（每個都正面看到 test case），D3D12 ERROR 0、#660 0、#821 185，PASS。
+
 ### 證據的位置
 
-本機（Windows）`D:/gyo-d3d12/build/evidence/gyo2-d3d12-pipeline/`（git 管理外）：`t1a/`（red、green、gpu-quick）、`t1b/`、`t3/`（red、green）、`t2/`、`t2-final/`（每個測試的 log 與 `summary.txt`）、`mutations/run.txt`、`stop-check/`（腳本與結果）。修訂 4 以前的探針在同一目錄（`options3/`、`options4/`、`review-*` 等）。
+本機（Windows）`D:/gyo-d3d12/build/evidence/gyo2-d3d12-pipeline/`（git 管理外）：`t1a/`（red、green、gpu-quick）、`t1b/`、`t3/`（red、green）、`t2/`、`t2-final/`（每個測試的 log 與 `summary.txt`）、`mutations/run.txt`、`run2.txt`、`run3.txt`、`run4.txt`、`full-sdl.txt`、`t2-review2/`、`t2-review2b/`、`stop-check/`（腳本與結果）。修訂 4 以前的探針在同一目錄（`options3/`、`options4/`、`review-*` 等）。
 
 ### 分類
 

@@ -140,14 +140,15 @@ set_tests_properties(sdl_gpu.timing PROPERTIES LABELS "gpu" TIMEOUT 120 FAIL_REG
 # Hand-written vertex and pixel shader pairs outside render's ABI (linkage/; v8-arch-gyo2-d3d12-pipeline T1b): the
 # shader tool's embedding mode compiles them into a source of their own, linked into a small executable with
 # DxilLinkage.hpp (not into gyo_sdl_gpu_tests: the source defines EmbeddedShaders(), as the Plugin's does). Each pair
-# links on Direct3D 12 (sdl_gpu.linkage_fixtures); a declared input that is a matrix or an array is refused by the tool:
+# links on Direct3D 12 (sdl_gpu.linkage_fixtures; matall: a matrix every stage reads, nothing put back, passes as before);
+# a declared input that is a matrix or an array, once an input is put back, is refused by the tool:
 # it exits non-zero, names the input and writes nothing (sdl_gpu.linkage_refuses_*, linkage/refused.cmake). DXIL only, so only where the build compiles it (label cpu).
 if("dxil" IN_LIST gyo_shader_formats)
     set(gyo_linkage_dir "${CMAKE_CURRENT_SOURCE_DIR}/linkage")
     set(gyo_linkage_source "${CMAKE_CURRENT_BINARY_DIR}/linkage/LinkageFixtureShaders.cpp")
     set(gyo_linkage_args)
     set(gyo_linkage_inputs)
-    foreach(pair interp nopersp pack22 ints clip posface centroid sample)
+    foreach(pair interp nopersp pack22 ints clip posface centroid sample matall)
         list(APPEND gyo_linkage_args --shader ${pair}.vert vertex "${gyo_linkage_dir}/${pair}.vert.hlsl"
                                      --shader ${pair}.frag fragment "${gyo_linkage_dir}/${pair}.frag.hlsl")
         list(APPEND gyo_linkage_inputs "${gyo_linkage_dir}/${pair}.vert.hlsl" "${gyo_linkage_dir}/${pair}.frag.hlsl")
@@ -168,7 +169,7 @@ if("dxil" IN_LIST gyo_shader_formats)
     endif()
     add_test(NAME sdl_gpu.linkage_fixtures COMMAND gyo_sdl_gpu_linkage_fixtures)
     set_tests_properties(sdl_gpu.linkage_fixtures PROPERTIES LABELS "cpu" TIMEOUT 60
-        PASS_REGULAR_EXPRESSION "\\[linkage-fixtures\\] 8 of 8 pairs linked")
+        PASS_REGULAR_EXPRESSION "\\[linkage-fixtures\\] 9 of 9 pairs linked")
     foreach(refused matrix array matread)
         add_test(NAME sdl_gpu.linkage_refuses_${refused}
             COMMAND "${CMAKE_COMMAND}" "-DTOOL=${gyo_shader_tool}" "-DSOURCE=${gyo_linkage_dir}/${refused}.frag.hlsl"

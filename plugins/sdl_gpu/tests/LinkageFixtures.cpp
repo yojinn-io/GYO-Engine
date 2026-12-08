@@ -32,7 +32,7 @@ std::optional<L::Signatures> Dxil(const std::string& name) {
 } // namespace
 
 int LinkageFixtures() {
-    constexpr std::string_view kPairs[] = {"interp", "nopersp", "pack22", "ints", "clip", "posface", "centroid", "sample"};
+    constexpr std::string_view kPairs[] = {"interp", "nopersp", "pack22", "ints", "clip", "posface", "centroid", "sample", "matall"};
     int failures = 0;
     int linked = 0;
     for (const std::string_view pair : kPairs) {
