@@ -120,6 +120,13 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - 這台 Mac 跑過自動那輪（Metal，主 checkout `build/evidence/gyo2-tools-imgui-ime/macos-auto.log`）：exit 0、120 幀畫出；第 4 幀 `text input on, area (35, 157) size (1, 18)`（第一格的游標，邏輯像素）。
 - L1（[run 47528484272](https://github.com/yojinn-io/GYO-Engine/actions/runs/47528484272)，`df8d994ca`，含 merge `867bfac4c`）：**三平台綠、CI gate 綠**（第 1 次嘗試）；linux-x64 的 `imgui_text_input.example`（gpu，Lavapipe）通過，windows-x64 用 MSVC 建過這個範例。
 
+### 實機改成 Mac 的日文輸入法，使用者測過（2026-12-08）
+
+- 使用者在本卡說（依序）：「之前的問題是Mac的日文輸入法，和windows系統無關。」「要測試的話，你用mac來測。」「可以沒有問題。」「我測了」。
+- 背景：要實機確認的缺陷是 macOS 日文輸入法在選字中按 Return（只確定候選字），SDL 仍把 Return 交給程式，ImGui 單行欄位因此結束編輯、丟掉確定的字（上游 libsdl-org/SDL #16838；gyo2 的 `plugins/sdl/patches/gyo-cocoa-ime-composing-keydown.patch` 修它）。T0 完成條件的例外寫成「Windows」是卡片寫錯平台。
+- 結果：使用者在這台 Mac 上用 `examples/imgui_text_input` 測過，沒有問題。卡片原本要用 computer-use 自己按（背景按鍵不經輸入法，要全螢幕控制；沒有 bundle 的執行檔要包成 `.app` 才能授權），還沒按到使用者已經測完。**沒有留下 log**：卡片重開程式時把 `macos-ja-interactive.log` 清空了，證據只有使用者的確認。
+- `acceptance_windows.ps1` 留著沒刪；Windows 那件是否從三件檢查單拿掉，交主會話。
+
 ### 突變（D184，審查修正後）
 
 - 改過的程式與測試的突變全部重跑：`imgui_mutations.json` 原有的 22 個（10 個照新的程式改了 find）＋新增 10 個（時間、數字鍵盤、跨型別的順序、`WindowFocused`、IN-4、游標「變了才寫」、`None` 藏游標、組字的位置、只送改動的區域、同 order 取大的）：**32/32 killed**。對話框 `tools-dialog-*` 3 個＋新增 `tools-dialog-filter-unjoined`：**4/4 killed**。證據：主 checkout 的 `build/evidence/gyo2-tools-imgui/review-fix/`。第一次跑對話框時 `--only` 用逗號串起來，比對不到，結果 0/0；照執行器的寫法（空白分隔）重跑。
@@ -133,5 +140,4 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 ## 還沒做
 
-- Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排；程式與腳本在 `examples/imgui_text_input/`）。
 - 清 `GyoComponents`（停止條件，交主會話）。
