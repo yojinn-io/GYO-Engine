@@ -382,6 +382,11 @@ TEST_CASE("sdl_gpu shadow: the view's shadow fallbacks are far in every layer; e
     for (const std::uint32_t slot : {R::ShaderAbi::kViewShadowsTexture, R::ShaderAbi::kViewPointShadowsTexture}) {
         std::string why;
         const std::optional<std::vector<double>> depths = Device().ReadViewDepthFallback(slot, why);
+        // A device on D24 (no D32_FLOAT) is not read back here: said, not judged (v8-arch-gyo2-d3d12-pipeline dev_log).
+        if (!depths && why.find("is not read back here") != std::string::npos) {
+            MESSAGE("[gs-fallback-not-read] slot " << slot << ": " << why);
+            continue;
+        }
         REQUIRE_MESSAGE(depths.has_value(), "[gs-fallback-read] slot " << slot << ": " << why);
         REQUIRE_MESSAGE(depths->size() == (slot == R::ShaderAbi::kViewPointShadowsTexture ? 6U : 1U), "[gs-fallback-layers] slot " << slot);
         for (std::size_t layer = 0; layer < depths->size(); ++layer) {

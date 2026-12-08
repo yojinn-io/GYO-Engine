@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -111,11 +112,67 @@ void Check(Pairs& pairs, const std::vector<Stage>& vertices, const std::vector<S
     }
 }
 
-L::Element E(std::string semantic, const std::uint32_t index, const std::uint32_t reg, const std::uint8_t mask, const std::uint32_t type = 3) {
-    return L::Element{std::move(semantic), index, reg, mask, type};
+L::Element E(std::string semantic, const std::uint32_t index, const std::uint32_t reg, const std::uint8_t mask, const std::uint32_t type = 3,
+            const std::uint32_t systemValue = 0, const std::uint32_t minPrecision = 0) {
+    return L::Element{std::move(semantic), index, reg, mask, type, systemValue, minPrecision};
+}
+
+void Put32(std::vector<std::uint8_t>& bytes, const std::size_t at, const std::uint32_t value) {
+    for (std::size_t i = 0; i < 4; ++i) bytes[at + i] = static_cast<std::uint8_t>(value >> (8 * i));
+}
+
+// A DXIL container with only an ISG1 and an OSG1 of one element each, laid out as DxilLinkage.hpp reads it: every
+// field of the two elements a value of its own, so a field read at another's offset reads the wrong value.
+std::vector<std::uint8_t> Container(const L::Element& input, const L::Element& output) {
+    const auto part = [](const char* fourCc, const L::Element& e, const char* name) {
+        // Signature: element count, offset of the first element (8), one 32-byte element, then the name.
+        std::vector<std::uint8_t> data(8 + 32);
+        Put32(data, 0, 1);
+        Put32(data, 4, 8);
+        Put32(data, 8 + 0, 0);  // stream
+        Put32(data, 8 + 4, static_cast<std::uint32_t>(data.size()));  // name offset
+        Put32(data, 8 + 8, e.index);
+        Put32(data, 8 + 12, e.systemValue);
+        Put32(data, 8 + 16, e.componentType);
+        Put32(data, 8 + 20, e.reg);
+        data[8 + 24] = e.mask;
+        data[8 + 25] = 0x0F;  // read-write mask, not compared
+        Put32(data, 8 + 28, e.minPrecision);
+        for (const char* c = name; *c != '\0'; ++c) data.push_back(static_cast<std::uint8_t>(*c));
+        data.push_back(0);
+        std::vector<std::uint8_t> out(8);
+        std::memcpy(out.data(), fourCc, 4);
+        Put32(out, 4, static_cast<std::uint32_t>(data.size()));
+        out.insert(out.end(), data.begin(), data.end());
+        return out;
+    };
+    const std::vector<std::uint8_t> in = part("ISG1", input, "texcoord");
+    const std::vector<std::uint8_t> out = part("OSG1", output, "color");
+    std::vector<std::uint8_t> bytes(32 + 8);
+    std::memcpy(bytes.data(), "DXBC", 4);
+    Put32(bytes, 20, 1);  // version
+    Put32(bytes, 28, 2);  // part count
+    Put32(bytes, 32, static_cast<std::uint32_t>(bytes.size()));
+    Put32(bytes, 36, static_cast<std::uint32_t>(bytes.size() + in.size()));
+    bytes.insert(bytes.end(), in.begin(), in.end());
+    bytes.insert(bytes.end(), out.begin(), out.end());
+    Put32(bytes, 24, static_cast<std::uint32_t>(bytes.size()));  // total size
+    return bytes;
 }
 
 } // namespace
+
+TEST_CASE("sdl_gpu linkage: the signatures are read field by field from a DXIL container") {
+    const L::Element input = E("TEXCOORD", 3, 5, 0x6, 2, 7, 4);
+    const L::Element output = E("COLOR", 6, 4, 0x9, 1, 8, 10);
+    const std::vector<std::uint8_t> bytes = Container(input, output);
+    const std::optional<L::Signatures> read = L::Read(bytes);
+    REQUIRE_MESSAGE(read.has_value(), "[lk-read] the container is read");
+    REQUIRE_MESSAGE((read->inputs.size() == 1 && read->outputs.size() == 1), "[lk-read] one element each");
+    CHECK_MESSAGE(read->inputs[0] == input, "[lk-read] input " << L::Describe(read->inputs[0]));
+    CHECK_MESSAGE(read->outputs[0] == output, "[lk-read] output " << L::Describe(read->outputs[0]));
+    CHECK_MESSAGE(!L::Read(std::span<const std::uint8_t>(bytes.data(), 31)).has_value(), "[lk-read-short] too short for a header");
+}
 
 TEST_CASE("sdl_gpu linkage: the comparator refuses each kind of mismatch and passes a linked pair") {
     // A vertex shader's outputs. TEXCOORD0 comes first, so a comparator that matched by semantic index alone would take
@@ -134,6 +191,8 @@ TEST_CASE("sdl_gpu linkage: the comparator refuses each kind of mismatch and pas
     CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 0, 1, 0x7)}).size() == 1, "[lk-mask]");
     CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 0, 1, 0x3, 1)}).size() == 1, "[lk-type]");
     CHECK_MESSAGE(L::Problems(vertex, {E("SV_POSITION", 0, 1, 0xF)}).size() == 1, "[lk-position]");
+    CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 0, 1, 0x3, 3, 1)}).size() == 1, "[lk-system-value]");
+    CHECK_MESSAGE(L::Problems(vertex, {E("TEXCOORD", 0, 1, 0x3, 3, 0, 2)}).size() == 1, "[lk-precision]");
 }
 
 TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {

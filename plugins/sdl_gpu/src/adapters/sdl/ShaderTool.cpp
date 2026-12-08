@@ -451,7 +451,10 @@ Bytes CompileSpirv(const Shader& shader, const std::vector<std::pair<std::string
         // fails at build time (Replacement Criteria: start dxc as a process instead).
         info.props = SDL_CreateProperties();
         if (info.props == 0) Fail("cannot make properties: " + SDLError());
-        SDL_SetStringProperty(info.props, SDL_SHADERCROSS_PROP_SHADER_DEBUG_NAME_STRING, "-fcgl");
+        if (!SDL_SetStringProperty(info.props, SDL_SHADERCROSS_PROP_SHADER_DEBUG_NAME_STRING, "-fcgl")) {
+            SDL_DestroyProperties(info.props);
+            Fail("cannot set the debug name: " + SDLError());
+        }
     }
     std::size_t size = 0;
     void* memory = SDL_ShaderCross_CompileSPIRVFromHLSL(&info, &size);
@@ -706,11 +709,14 @@ Bytes RestoreDroppedInputs(const Bytes& spirv, const Bytes& declared, const std:
         if (!firstFunction && op == Op::kFunction) firstFunction = at;
         if (op == Op::kEntryPoint) ++entryPoints;
     });
-    if (entryPoints != 1 || !firstType || !firstFunction) Fail(where + ": SPIR-V without one entry point, types and a function");
+    // A fragment stage's SPIR-V from DXC always decorates its output's Location, so the new decorations go after the
+    // last annotation; SPIR-V without one is refused rather than given a placement no test reaches.
+    if (entryPoints != 1 || !lastAnnotation || !firstType || !firstFunction) {
+        Fail(where + ": SPIR-V without one entry point, decorations, types and a function");
+    }
     Words result(words.begin(), words.begin() + kSpirvHeaderWords);
     result[3] = bound;
     ForEachInstruction(words, where, [&](const std::size_t at, const std::uint16_t op, std::span<const std::uint32_t> operands) {
-        if (!lastAnnotation && at == *firstType) result.insert(result.end(), newDecorations.begin(), newDecorations.end());
         if (at == *firstFunction) result.insert(result.end(), newTypes.begin(), newTypes.end());
         if (op == Op::kEntryPoint) {
             result.push_back((static_cast<std::uint32_t>(operands.size() + newVariables.size() + 1) << 16) | op);
@@ -720,7 +726,7 @@ Bytes RestoreDroppedInputs(const Bytes& spirv, const Bytes& declared, const std:
             result.push_back(words[at]);
             result.insert(result.end(), operands.begin(), operands.end());
         }
-        if (lastAnnotation && at == *lastAnnotation) result.insert(result.end(), newDecorations.begin(), newDecorations.end());
+        if (at == *lastAnnotation) result.insert(result.end(), newDecorations.begin(), newDecorations.end());
     });
     return BytesOf(result);
 }

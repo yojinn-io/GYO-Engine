@@ -1,6 +1,6 @@
-# 2026-12-06 D3D12 繪圖管線建立失敗：FS 補上配對 VS 的輸出（A5）、cube fallback 逐面清除（B1）（`v8-arch-gyo2-d3d12-pipeline`）
+# 2026-12-06 D3D12 繪圖管線建立失敗：DXIL 那條路補回 FS 被 DXC 刪掉的輸入（A5′-name）、cube fallback 改走 scratch＋copy（B1）（`v8-arch-gyo2-d3d12-pipeline`）
 
-Owner：「任務卡」D3D12 繪圖管線建立失敗（Windows 實作卡；溝通經 Mac 的同名任務卡轉主會話）。分支 `claude/gyo2-d3d12-pipeline-win`（工作樹 `D:\gyo-d3d12`）。作者 Opus 5.5／high。宣告：[d3d12-pipeline-declaration.zh-Hant.md](../architecture/target/v2/d3d12-pipeline-declaration.zh-Hant.md) 修訂 2（`2b74b34d5`）。
+Owner：「任務卡」D3D12 繪圖管線建立失敗（Windows 實作卡；溝通經 Mac 的同名任務卡轉主會話）。分支 `claude/gyo2-d3d12-pipeline-win`（工作樹 `D:\gyo-d3d12`）。作者 Opus 5.5／high。宣告：[d3d12-pipeline-declaration.zh-Hant.md](../architecture/target/v2/d3d12-pipeline-declaration.zh-Hant.md)，實作依修訂 4（`3e83a2b85`）；修訂 2〜4 的經過記在下面。
 
 ## 前提
 
@@ -122,6 +122,27 @@ Owner：「任務卡」D3D12 繪圖管線建立失敗（Windows 實作卡；溝�
 - 本機的全量建置（`all`）在 `tests/common/state_machine/CombinationTests.cpp:358` 碰到 MSVC 14.51 的 Internal Compiler Error，和本批無關（沒動那個檔）。sdl_gpu 的 target 個別建置。
 - 通過：`sdl_gpu.*` 的 cpu 測試 15 個、`sdl_gpu.shader_content`、主機工具的測試 12 個，以及 naming、os.boundary、logging、trace、text／json adapter、kernel、orchestration 的守衛與 `build.ci`。
 - 最後的 T2（工具改成 `struct Op` 之後重跑，11:40）：17 個 exit 0，D3D12 ERROR 0、#660 0、#821 185，PASS。
+
+### Code Review（Fable／high）
+
+- 審查者：general-purpose 子 Agent，Fable／high，唯讀（任務卡的指定；「今回だけ」只限修訂 4 的宣告檢查）。宣告第 5 節要的「突變一覽交 Fable／high 檢查」併在這次。
+- 審查者自己註明：這次照指示讀了宣告與 dev_log，不是 `agents/navigator.md` 定義的「只讀碼」的純粋な Code Review。要不要另做一次，交使用者判斷。
+- 結果：blocker 0、major 2、minor 9、nit 9。處理：
+  - M1 `Read()` 的欄位位移沒有 Test 守（register 位移改錯時 T1a 空過，審查者用修正前的 DXIL 模擬確認）：加 `sdl_gpu linkage: the signatures are read field by field…`，手造最小的 DXBC，每個欄位一個不同的值，`[lk-read]` 逐欄比。
+  - M2 capture 腳本的件數突き合わせ恆為一致、`ReadProcessMemory` 失敗會變成空行：改成檢查回傳與讀到的位元組數，失敗計入丟棄、丟棄 > 0 判 NOT JUDGED；寫出的行數從 log 數回來；驗證層訊息和測試自己的輸出分開計。
+  - m1 陽性對照是全體加總：summary 列出自己的 log 沒有 #821 的測試（這些測試的「ERROR 0」不單獨成立）。
+  - m2：加 `--no-breaks`（debugger 下 doctest 斷言失敗會停在 breakpoint）、套用「test cases: +0」的判定、ERROR 也比 `DXGI ERROR`。
+  - m3 D24 的裝置：讀回只做 D32_FLOAT 與 D16_UNORM；D24 的裝置上 T3 印 `[gs-fallback-not-read]` 不判（偏離宣告「D24 比最大值」：SDL 的 D24 是 D24S8，下載要分 plane，沒有實機可驗）。
+  - m4 拒絕測試只比訊息：改用 `linkage/refused.cmake` 同時查退出碼非 0、不寫輸出、訊息；刪掉三個沒被編的 `.vert`。
+  - m5 比較器少比三項：加比 SystemValue、MinPrecision（陰性對照 `[lk-system-value]`、`[lk-precision]`）；never-written／always-read 在標頭註明不比。
+  - m6、m7：`sdl.zh-Hant.md` 的〈範囲の限界〉補上「遊戲的 `--process` shader 沒有建置時的 linkage 檢查（FS 宣告了、VS 沒寫的輸入，補回後 D3D12 建不出 pipeline）」「矩陣、陣列只在含 DXIL 的建置被拒」「補輸入不漏到 SPIR-V 沒有常設 Test」；本檔標題與開頭改成 A5′-name、修訂 4。宣告 3.3 寫「用 SPIRV-Cross 的 C API 讀 stage input」，實作是自寫的 SPIR-V 讀取（`ReadModule`，同一個檔已有讀 SPIR-V 的程式，SPIRV-Cross 的 C API 拿不到 decoration 的全部）：記為偏離。
+  - m8「沒有 annotation 時插在第一個型別前」沒有 Test 走到：那一支拿掉，沒有 annotation 的 SPIR-V 直接 `Fail`（DXC 的 FS 一定有輸出的 Location）。
+  - m9 T3 的讀回本身沒有對照（拿掉 `source.layer = layer` 後六次都讀第 0 層，修正後照樣綠）：沒有修。目前只有 10:55 那次 Red 證明它讀得到第 1〜5 面。記為限界。
+  - nit：`SDL_SetStringProperty` 的回傳要查、`strnlen` 換成標準寫法、submit 失敗的訊息；其餘（`builtIns` 的死碼、`registers` 可變、補回 Sample 時沒加 `SampleRateShading` 的 capability、`NameOf` 的界、`ReadViewDepthFallback` 用 `optional` 而不是 `Result`、ctypes 的 `STARTUPINFOW` 大小）沒有改，留作後續。
+- 審查後的結果：
+  - 突變 `d3d12-*` 26 個，**26/26 killed**（12:03:56〜12:08:04，`mutations/run2.txt`）。
+  - T2 以改過的 capture 腳本重跑（12:09）：件數の突き合わせ一致（通知 508・讀到並寫出 508・丟棄 0），17／17 通過，驗證層訊息 373 件中 D3D12 ERROR 0、#660 0、#821 185，PASS。自己的 log 沒有 #821 的是 `sdl_gpu.frames`、`sdl_gpu.budget`：這兩個的「ERROR 0」不單獨成立。
+- 突變候選：加了 11 個（`d3d12-read-*` 3、`d3d12-compare-no-system-value`／`-no-precision`／`-no-front-face`、`d3d12-restore-wrong-width`／`-wrong-sign`／`-kept-too`、`d3d12-refuse-dropped-only`、`d3d12-point-fallback-first-face`）；`d3d12-no-refusal` 改成不靠未定義行為、預期訊息點名三個測試。沒加的：讀回的 `source.layer`（m9，會存活）、spirv 那條路（限界）、`result[3] = bound`（需實測）、已拿掉的無 annotation 分支。
 
 ### 證據的位置
 

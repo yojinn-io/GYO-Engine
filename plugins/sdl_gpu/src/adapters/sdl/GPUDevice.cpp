@@ -2544,7 +2544,7 @@ std::optional<std::vector<double>> GPUDevice::ReadViewDepthFallback(const std::u
     if (fence != nullptr) SDL_ReleaseGPUFence(device, fence);
     const auto* mapped = waited ? static_cast<const std::uint8_t*>(SDL_MapGPUTransferBuffer(device, download, false)) : nullptr;
     if (mapped == nullptr) {
-        why = SDLError(waited ? "SDL_MapGPUTransferBuffer" : "SDL_WaitForGPUFences");
+        why = SDLError(fence == nullptr ? "SDL_SubmitGPUCommandBufferAndAcquireFence" : waited ? "SDL_MapGPUTransferBuffer" : "SDL_WaitForGPUFences");
         SDL_ReleaseGPUTransferBuffer(device, download);
         return std::nullopt;
     }

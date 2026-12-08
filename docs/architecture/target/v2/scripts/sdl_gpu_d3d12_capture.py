@@ -12,11 +12,16 @@ Windows only. Python 3.10+, CMake (ctest) on PATH, the test preset built (gyo_sd
   python -I sdl_gpu_d3d12_capture.py --build build/target/_build/test --out build/evidence/<batch>/t2
 
 Judged (summary.txt; exit 0 only when all hold):
-  1. Every test listed exits 0 (no timeout).
-  2. No "D3D12 ERROR" and no "CORRUPTION" message; in particular no #660 (SHADER_LINKAGE_*).
+  1. Every test listed exits 0 (no timeout) and ran at least one test case (CTest's "test cases: +0" check, applied
+     here to the test case summary doctest sends to the debugger).
+  2. No "D3D12 ERROR", "DXGI ERROR" or "CORRUPTION" message; in particular no #660 (SHADER_LINKAGE_*).
   3. At least one "D3D12 WARNING" #821 (CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE): the positive control that the
-     layer is on and its messages reach this debugger. Without it, 2 proves nothing and the run is "not judged".
-The first line of summary.txt reconciles the counts: debug strings received, lines written, strings dropped.
+     layer is on and its messages reach this debugger. Without it, 2 proves nothing and the run is "not judged". The
+     tests whose own log has no #821 are listed: for them alone 2 is not shown.
+  4. No debug string was lost: a string whose memory could not be read whole is counted as dropped, and any drop makes
+     the run "not judged".
+The first line of summary.txt reconciles the counts: debug strings announced, read whole and written (counted again
+from the logs), dropped.
 """
 import argparse
 import ctypes
@@ -29,7 +34,10 @@ import sys
 import time
 from pathlib import Path
 
-ERROR = re.compile(r"D3D12 ERROR|CORRUPTION")
+ERROR = re.compile(r"D3D12 ERROR|DXGI ERROR|CORRUPTION")
+LAYER = re.compile(r"^(D3D12|DXGI) (ERROR|WARNING|INFO|MESSAGE|CORRUPTION)")
+NO_CASES = re.compile(r"test cases: +0 [|]")
+MARK = "[capture] "
 LINKAGE = re.compile(r"#660\b|SHADER_LINKAGE")
 CONTROL = re.compile(r"D3D12 WARNING.*#821\b")
 
@@ -85,10 +93,17 @@ class PROCESS_INFORMATION(ctypes.Structure):
 
 
 def debug_run(command, cwd, env, timeout, log):
-    """Runs command under the debugger; writes its debug strings to log. Returns (exit code or "timeout", strings
-    received, lines written)."""
+    """Runs command under the debugger; writes each debug string it reads whole to log, one per line, and a marked
+    line for anything else. Returns (exit code or "timeout", strings announced, strings dropped)."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.ReadProcessMemory.argtypes = [w.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    k32.ReadProcessMemory.argtypes = [w.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    k32.ReadProcessMemory.restype = w.BOOL
+    k32.CreateProcessW.restype = w.BOOL
+    k32.WaitForDebugEvent.argtypes = [ctypes.c_void_p, w.DWORD]
+    k32.WaitForDebugEvent.restype = w.BOOL
+    k32.ContinueDebugEvent.argtypes = [w.DWORD, w.DWORD, w.DWORD]
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    k32.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
     block = "".join(f"{k}={v}\0" for k, v in env.items()) + "\0"
     startup = STARTUPINFOW()
     startup.cb = ctypes.sizeof(STARTUPINFOW)
@@ -100,7 +115,7 @@ def debug_run(command, cwd, env, timeout, log):
         raise ctypes.WinError(ctypes.get_last_error())
     deadline = time.monotonic() + timeout
     event = DEBUG_EVENT()
-    received = written = 0
+    announced = dropped = 0
     result = None
     loader_breakpoint = False
     with open(log, "w", encoding="utf-8", newline="\n") as out:
@@ -108,7 +123,7 @@ def debug_run(command, cwd, env, timeout, log):
             if result is None and time.monotonic() > deadline:
                 k32.TerminateProcess(process.hProcess, 99)
                 result = "timeout"
-                out.write(f"[capture] timed out after {timeout} s\n")
+                out.write(f"{MARK}timed out after {timeout} s\n")
             if not k32.WaitForDebugEvent(ctypes.byref(event), 1000):
                 continue
             status = DBG_CONTINUE
@@ -116,18 +131,22 @@ def debug_run(command, cwd, env, timeout, log):
                 info = event.u.ods
                 size = info.nDebugStringLength * (2 if info.fUnicode else 1)
                 buffer = ctypes.create_string_buffer(size)
-                k32.ReadProcessMemory(process.hProcess, info.lpDebugStringData, buffer, size, None)
-                text = buffer.raw.decode("utf-16-le" if info.fUnicode else "mbcs", "replace").rstrip("\0")
-                received += 1
-                out.write(text if text.endswith("\n") else text + "\n")
-                written += 1
+                read = ctypes.c_size_t(0)
+                announced += 1
+                if not k32.ReadProcessMemory(process.hProcess, info.lpDebugStringData, buffer, size, ctypes.byref(read)) or read.value != size:
+                    dropped += 1
+                    out.write(f"{MARK}dropped a debug string of {size} bytes (read {read.value})\n")
+                else:
+                    text = buffer.raw.decode("utf-16-le" if info.fUnicode else "mbcs", "replace").rstrip("\0").rstrip("\n")
+                    # One line per string: a string's own line breaks would count it twice.
+                    out.write(text.replace("\r", " ").replace("\n", " ") + "\n")
             elif event.code == EXCEPTION_DEBUG_EVENT:
                 code = event.u.exc.ExceptionRecord.ExceptionCode
                 if code == BREAKPOINT and not loader_breakpoint:
                     loader_breakpoint = True
                 elif code not in PRINT_EXCEPTIONS:
                     if event.u.exc.dwFirstChance == 0:
-                        out.write(f"[capture] second-chance exception 0x{code:08x}\n")
+                        out.write(f"{MARK}second-chance exception 0x{code:08x}\n")
                     status = DBG_EXCEPTION_NOT_HANDLED
             elif event.code == CREATE_PROCESS_DEBUG_EVENT and event.u.cp.hFile:
                 k32.CloseHandle(event.u.cp.hFile)
@@ -141,7 +160,7 @@ def debug_run(command, cwd, env, timeout, log):
             k32.ContinueDebugEvent(event.pid, event.tid, status)
     k32.CloseHandle(process.hThread)
     k32.CloseHandle(process.hProcess)
-    return result, received, written
+    return result, announced, dropped
 
 
 def gpu_tests(build):
@@ -150,7 +169,9 @@ def gpu_tests(build):
     tests = []
     for test in json.loads(listed.stdout)["tests"]:
         properties = {p["name"]: p["value"] for p in test.get("properties", [])}
-        tests.append((test["name"], test["command"], Path(properties.get("WORKING_DIRECTORY", build)),
+        # doctest stops at a failed assertion with a breakpoint when a debugger is attached; --no-breaks lets it go on
+        # and report, as it does under CTest.
+        tests.append((test["name"], test["command"] + ["--no-breaks"], Path(properties.get("WORKING_DIRECTORY", build)),
                       float(properties.get("TIMEOUT", 300))))
     return tests
 
@@ -168,35 +189,47 @@ def main():
     if not tests:
         sys.exit("ctest lists no gpu-labelled sdl_gpu test")
     rows = []
-    totals = {"received": 0, "written": 0, "errors": 0, "linkage": 0, "control": 0}
+    totals = {"announced": 0, "written": 0, "dropped": 0, "layer": 0, "errors": 0, "linkage": 0, "control": 0}
+    failed = []
+    uncontrolled = []
     for name, command, cwd, timeout in tests:
         log = args.out / f"{name}.log"
-        code, received, written = debug_run(command, cwd, env, timeout, log)
-        text = log.read_text(encoding="utf-8")
-        errors = sum(1 for line in text.splitlines() if ERROR.search(line))
-        linkage = sum(1 for line in text.splitlines() if LINKAGE.search(line))
-        control = sum(1 for line in text.splitlines() if CONTROL.search(line))
-        for key, value in (("received", received), ("written", written), ("errors", errors), ("linkage", linkage),
-                           ("control", control)):
+        code, announced, dropped = debug_run(command, cwd, env, timeout, log)
+        lines = log.read_text(encoding="utf-8").splitlines()
+        strings = [line for line in lines if not line.startswith(MARK)]
+        errors = sum(1 for line in strings if ERROR.search(line))
+        linkage = sum(1 for line in strings if LINKAGE.search(line))
+        control = sum(1 for line in strings if CONTROL.search(line))
+        no_cases = any(NO_CASES.search(line) for line in strings)
+        for key, value in (("announced", announced), ("written", len(strings)), ("dropped", dropped),
+                           ("layer", sum(1 for line in strings if LAYER.search(line))), ("errors", errors),
+                           ("linkage", linkage), ("control", control)):
             totals[key] += value
-        rows.append(f"{name}: exit {code}, D3D12 ERROR {errors}, #660 {linkage}, #821 {control}")
+        if code != 0 or no_cases:
+            failed.append(name)
+        if control == 0:
+            uncontrolled.append(name)
+        rows.append(f"{name}: exit {code}{', no test case ran' if no_cases else ''}, D3D12 ERROR {errors}, #660 {linkage}, #821 {control}")
         print(rows[-1], flush=True)
-    dropped = totals["received"] - totals["written"]
-    reconciled = "一致" if dropped == 0 else "不一致"
-    passed = all(row.split(": exit ")[1].startswith("0,") for row in rows)
+    reconciled = totals["announced"] == totals["written"] + totals["dropped"] and totals["dropped"] == 0
     if totals["control"] == 0:
         verdict = "NOT JUDGED: no #821, so the validation layer's messages did not reach this debugger"
-    elif passed and totals["errors"] == 0 and totals["linkage"] == 0:
+    elif totals["dropped"] != 0:
+        verdict = f"NOT JUDGED: {totals['dropped']} debug strings could not be read"
+    elif not failed and totals["errors"] == 0 and totals["linkage"] == 0:
         verdict = "PASS"
     else:
         verdict = "FAIL"
-    lines = [f"件數の突き合わせ：{reconciled}（受け取った debug string {totals['received']}・書いた行 {totals['written']}・"
-             f"捨てた数 {dropped}）",
-             f"tests {len(rows)}, exit 0: {sum(1 for r in rows if r.split(': exit ')[1].startswith('0,'))}",
-             f"D3D12 ERROR {totals['errors']}, #660 {totals['linkage']}, #821 (control) {totals['control']}",
-             f"verdict: {verdict}", ""] + rows
+    lines = [f"件數の突き合わせ：{'一致' if reconciled else '不一致'}（通知された debug string {totals['announced']}・"
+             f"読めて書いた行 {totals['written']}（log から数え直し）・捨てた数 {totals['dropped']}）",
+             f"tests {len(rows)}, passed {len(rows) - len(failed)}" + (f", failed: {', '.join(failed)}" if failed else ""),
+             f"validation layer messages {totals['layer']} (the rest are the tests' own output): D3D12 ERROR {totals['errors']}, "
+             f"#660 {totals['linkage']}, #821 (control) {totals['control']}",
+             f"verdict: {verdict}",
+             "no #821 of their own (ERROR 0 not shown for these alone): " + (", ".join(uncontrolled) or "none"),
+             ""] + rows
     (args.out / "summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines[:4]))
+    print("\n".join(lines[:5]))
     sys.exit(0 if verdict == "PASS" else 1)
 
 

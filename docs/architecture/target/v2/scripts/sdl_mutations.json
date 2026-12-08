@@ -394,8 +394,8 @@
     "win32"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
-   "find": "SDL_SetStringProperty(info.props, SDL_SHADERCROSS_PROP_SHADER_DEBUG_NAME_STRING, \"-fcgl\");",
-   "replace": "",
+   "find": "SDL_SetStringProperty(info.props, SDL_SHADERCROSS_PROP_SHADER_DEBUG_NAME_STRING, \"-fcgl\")",
+   "replace": "true",
    "target": "gyo_sdl_gpu_tests",
    "command": [
     "{exe:gyo_sdl_gpu_tests}",
@@ -480,7 +480,7 @@
   },
   {
    "id": "d3d12-no-refusal",
-   "what": "A declared input that is a matrix or an array is not refused",
+   "what": "A declared input that is a matrix or an array is neither refused nor put back (the refusal skipped, not undefined behaviour)",
    "guards": [
     "d3d12-pipeline-declaration 5"
    ],
@@ -489,7 +489,7 @@
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
    "find": "if (!varying) {",
-   "replace": "if (false) {",
+   "replace": "if (!varying) continue; if (false) {",
    "target": "gyo_sdl_gpu_linkage_fixtures",
    "command": [
     "ctest",
@@ -499,7 +499,7 @@
     "^sdl_gpu\\.linkage_refuses_",
     "--output-on-failure"
    ],
-   "expect": "Required regular expression not found"
+   "expect": "(?s)matrix: the tool exited 0.*array: the tool exited 0.*matread: the tool exited 0"
   },
   {
    "id": "d3d12-compare-no-register",
@@ -646,6 +646,219 @@
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
    "find": "if (pointShadows) fills.emplace_back(pointShadows.get(), kCubeFaces);",
    "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu shadow: the view's shadow fallbacks*"
+   ],
+   "expect": "\\[gs-fallback-far\\] slot 1 layer 1"
+  },
+  {
+   "id": "d3d12-read-register-offset",
+   "what": "The signature reader takes the system value's field for the register",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 20)",
+   "replace": "U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-read-type-offset",
+   "what": "The signature reader takes the system value's field for the component type",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 16), U32(bytes, element + 12)",
+   "replace": "U32(bytes, element + 12), U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-read-precision-offset",
+   "what": "The signature reader swaps the system value and the minimum precision",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 12), U32(bytes, element + 28)",
+   "replace": "U32(bytes, element + 28), U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-compare-no-system-value",
+   "what": "The comparator does not compare system values",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->systemValue != in.systemValue || ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-system-value\\]"
+  },
+  {
+   "id": "d3d12-compare-no-precision",
+   "what": "The comparator does not compare minimum precisions",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->minPrecision != in.minPrecision",
+   "replace": "false",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-precision\\]"
+  },
+  {
+   "id": "d3d12-compare-no-front-face",
+   "what": "SV_IsFrontFace is not among the values the pixel shader makes itself",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "\"SV_ISFRONTFACE\", ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-pixel-made\\]"
+  },
+  {
+   "id": "d3d12-restore-wrong-width",
+   "what": "Every input is put back as a float4, whatever its declared type",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "Missing{location, *varying, input.interpolation}",
+   "replace": "Missing{location, Varying{Op::kTypeFloat, true, 4}, input.interpolation}",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "x copy\\.frag: pixel TEXCOORD0 r0 mask 15"
+  },
+  {
+   "id": "d3d12-restore-wrong-sign",
+   "what": "Every integer input is put back signed",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "Missing{location, *varying, input.interpolation}",
+   "replace": "Missing{location, Varying{varying->kind, true, varying->components}, input.interpolation}",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "\\] ints: pixel TEXCOORD1 .* type 2 .*vertex TEXCOORD1 .* type 1"
+  },
+  {
+   "id": "d3d12-refuse-dropped-only",
+   "what": "Only a dropped matrix or array input is refused; one the stage reads passes",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (!varying) {",
+   "replace": "if (!varying && std::none_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; })) {",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^sdl_gpu\\.linkage_refuses_matread$",
+    "--output-on-failure"
+   ],
+   "expect": "matread: the tool exited 0"
+  },
+  {
+   "id": "d3d12-restore-kept-too",
+   "what": "Inputs DXC kept are put back again",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "const bool kept = std::any_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; });",
+   "replace": "const bool kept = false;",
+   "target": "gyo_sdl_gpu_tests",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "Semantic 'TEXCOORD' overlap"
+  },
+  {
+   "id": "d3d12-point-fallback-first-face",
+   "what": "The point shadows' fallback copies the far depth to its first face six times (#538's symptom)",
+   "guards": [
+    "d3d12-pipeline-declaration 4"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "farDestination.layer = layer;",
+   "replace": "farDestination.layer = 0;",
    "target": "gyo_sdl_gpu_tests",
    "command": [
     "{exe:gyo_sdl_gpu_tests}",

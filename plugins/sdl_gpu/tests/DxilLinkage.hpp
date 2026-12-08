@@ -3,14 +3,16 @@
 // Direct3D 12's linkage of a vertex and a pixel shader, as the tests check it (v8-arch-gyo2-d3d12-pipeline, T1):
 // CreateGraphicsPipelineState refuses a pair (#660 SHADER_LINKAGE_REGISTERINDEX and its kin) unless every input element
 // of the pixel shader that the pixel shader does not make itself is an output element of the vertex shader with the
-// same semantic, semantic index, register and component type, and a mask that covers the input's. The elements are
-// read from the DXIL container's input and output signatures (ISG1, OSG1). Plain C++, no SDL: the shader tool's
-// output is bytes.
+// same semantic, semantic index, register, system value, component type and minimum precision, and a mask that covers
+// the input's. Not compared: the never-written and always-read masks (#660's NEVERWRITTEN_ALWAYSREADS kin; both
+// stages come from SPIRV-Cross here). The elements are read from the DXIL container's input and output signatures
+// (ISG1, OSG1). Plain C++, no SDL: the shader tool's output is bytes.
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -26,6 +28,10 @@ struct Element final {
     std::uint32_t reg = 0;
     std::uint8_t mask = 0;
     std::uint32_t componentType = 0;
+    std::uint32_t systemValue = 0;
+    std::uint32_t minPrecision = 0;
+
+    friend bool operator==(const Element&, const Element&) = default;
 };
 
 struct Signatures final {
@@ -70,10 +76,11 @@ inline std::optional<Signatures> Read(const std::span<const std::uint8_t> bytes)
             if (element + 32 > bytes.size()) return std::nullopt;
             const std::uint32_t name = U32(bytes, element + 4);
             if (base + name >= bytes.size()) return std::nullopt;
-            const char* text = reinterpret_cast<const char*>(bytes.data() + base + name);
-            std::string semantic(text, strnlen(text, bytes.size() - (base + name)));
+            const auto text = bytes.begin() + static_cast<std::ptrdiff_t>(base + name);
+            std::string semantic(text, std::find(text, bytes.end(), std::uint8_t{0}));
             std::transform(semantic.begin(), semantic.end(), semantic.begin(), [](const unsigned char c) { return static_cast<char>(std::toupper(c)); });
-            elements.push_back(Element{std::move(semantic), U32(bytes, element + 8), U32(bytes, element + 20), bytes[element + 24], U32(bytes, element + 16)});
+            elements.push_back(Element{std::move(semantic), U32(bytes, element + 8), U32(bytes, element + 20), bytes[element + 24],
+                                       U32(bytes, element + 16), U32(bytes, element + 12), U32(bytes, element + 28)});
         }
         (isInput ? input : output) = true;
     }
@@ -82,7 +89,8 @@ inline std::optional<Signatures> Read(const std::span<const std::uint8_t> bytes)
 }
 
 inline std::string Describe(const Element& e) {
-    return e.semantic + std::to_string(e.index) + " r" + std::to_string(e.reg) + " mask " + std::to_string(e.mask) + " type " + std::to_string(e.componentType);
+    return e.semantic + std::to_string(e.index) + " r" + std::to_string(e.reg) + " mask " + std::to_string(e.mask) + " type " +
+           std::to_string(e.componentType) + " sv " + std::to_string(e.systemValue) + " precision " + std::to_string(e.minPrecision);
 }
 
 // What keeps the pair from linking, one line each; empty when it links.
@@ -94,7 +102,8 @@ inline std::vector<std::string> Problems(const std::vector<Element>& vertexOutpu
                                       [&](const Element& o) { return o.semantic == in.semantic && o.index == in.index; });
         if (out == vertexOutputs.end()) {
             problems.push_back(in.semantic + std::to_string(in.index) + ": not written by the vertex shader");
-        } else if (out->reg != in.reg || (in.mask & ~out->mask) != 0 || out->componentType != in.componentType) {
+        } else if (out->reg != in.reg || (in.mask & ~out->mask) != 0 || out->componentType != in.componentType ||
+                   out->systemValue != in.systemValue || out->minPrecision != in.minPrecision) {
             problems.push_back("pixel " + Describe(in) + ", vertex " + Describe(*out));
         }
     }

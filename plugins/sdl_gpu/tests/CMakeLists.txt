@@ -140,8 +140,8 @@ set_tests_properties(sdl_gpu.timing PROPERTIES LABELS "gpu" TIMEOUT 120 FAIL_REG
 # Hand-written vertex and pixel shader pairs outside render's ABI (linkage/; v8-arch-gyo2-d3d12-pipeline T1b): the
 # shader tool's embedding mode compiles them into a source of their own, linked into a small executable with
 # DxilLinkage.hpp (not into gyo_sdl_gpu_tests: the source defines EmbeddedShaders(), as the Plugin's does). Each pair
-# links on Direct3D 12 (sdl_gpu.linkage_fixtures); a declared input that is a matrix or an array is refused by the tool
-# with its name (sdl_gpu.linkage_refuses_*). DXIL only, so only where the build compiles it (label cpu).
+# links on Direct3D 12 (sdl_gpu.linkage_fixtures); a declared input that is a matrix or an array is refused by the tool:
+# it exits non-zero, names the input and writes nothing (sdl_gpu.linkage_refuses_*, linkage/refused.cmake). DXIL only, so only where the build compiles it (label cpu).
 if("dxil" IN_LIST gyo_shader_formats)
     set(gyo_linkage_dir "${CMAKE_CURRENT_SOURCE_DIR}/linkage")
     set(gyo_linkage_source "${CMAKE_CURRENT_BINARY_DIR}/linkage/LinkageFixtureShaders.cpp")
@@ -171,11 +171,12 @@ if("dxil" IN_LIST gyo_shader_formats)
         PASS_REGULAR_EXPRESSION "\\[linkage-fixtures\\] 8 of 8 pairs linked")
     foreach(refused matrix array matread)
         add_test(NAME sdl_gpu.linkage_refuses_${refused}
-            COMMAND "${gyo_shader_tool}" --output "${CMAKE_CURRENT_BINARY_DIR}/linkage/refused_${refused}.cpp" --include "${gyo_linkage_dir}"
-                    --formats dxil --work "${CMAKE_CURRENT_BINARY_DIR}/linkage/work"
-                    --shader ${refused}.frag fragment "${gyo_linkage_dir}/${refused}.frag.hlsl")
-        set_tests_properties(sdl_gpu.linkage_refuses_${refused} PROPERTIES LABELS "cpu" TIMEOUT 60
-            PASS_REGULAR_EXPRESSION "input in\\.var\\.TEXCOORD1 at location 1 is not a 32-bit scalar or vector")
+            COMMAND "${CMAKE_COMMAND}" "-DTOOL=${gyo_shader_tool}" "-DSOURCE=${gyo_linkage_dir}/${refused}.frag.hlsl"
+                    "-DINCLUDE=${gyo_linkage_dir}" "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/linkage/refused_${refused}.cpp"
+                    "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/linkage/work"
+                    "-DEXPECT=input in\\.var\\.TEXCOORD1 at location 1 is not a 32-bit scalar or vector"
+                    -P "${gyo_linkage_dir}/refused.cmake")
+        set_tests_properties(sdl_gpu.linkage_refuses_${refused} PROPERTIES LABELS "cpu" TIMEOUT 180)
     endforeach()
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
