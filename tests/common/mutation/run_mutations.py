@@ -13,7 +13,10 @@ scripts (a source guard, or a script that drives a built probe); with a
 "target" as well, that target is built first. A mutant with "platforms" (prefixes
 of sys.platform, such as "win32", "darwin", "linux") runs only there: it
 mutates code that is compiled on those platforms only, and elsewhere it is
-reported as skipped and left out of the count. The
+reported as skipped and left out of the count. Each comma-separated filter of
+"cases" must select a test case (doctest --count); a mutant with one that does
+not is reported no_case and not run. A mutant whose find is not in its file
+exactly once is reported stale (see find_replace for line breaks). The
 unmutated tree must pass every used check first; every
 file is restored afterwards. Python only, with subprocess timeouts, so it runs
 the same on Windows, Linux and macOS.
@@ -26,11 +29,14 @@ mutations.json next to this script).
 Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baseline error.
 """
 import argparse
+import functools
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+import find_replace
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 CATALOG = Path(__file__).resolve().with_name("mutations.json")
@@ -53,6 +59,60 @@ def executable(build_dir, name):
             if path.is_file():
                 return path
     raise SystemExit(f"test executable {name} not found under {build_dir}")
+
+
+CASE_COUNT = re.compile(r"unskipped test cases passing the current filters: (\d+)")
+COUNT_TIMEOUT = 300
+
+
+class NoCount(Exception):
+    """A doctest run with --count gave no count."""
+
+
+def case_filters(cases):
+    """The filters doctest's -tc makes of cases: split at each comma not escaped with a backslash (doctest's
+    parseCommaSepArgs), empty ones dropped. Each keeps its escapes, so -tc=<filter> is that one filter again."""
+    filters, current, escaped = [], "", False
+    for character in cases:
+        if escaped:
+            escaped = False
+        elif character == "\\":
+            escaped = True
+        elif character == ",":
+            filters.append(current)
+            current = ""
+            continue
+        current += character
+    filters.append(current)
+    return [f for f in filters if f]
+
+
+def case_count(output):
+    """The test cases a doctest run with --count reports, or None when its output has no count."""
+    match = CASE_COUNT.search(output)
+    return int(match.group(1)) if match else None
+
+
+def doctest_case_count(build_dir, target, case_filter):
+    """The test cases the filter selects in the target's doctest executable (--count runs none of them)."""
+    status, output = run([str(executable(build_dir, target)), "-tc=" + case_filter, "-c"], COUNT_TIMEOUT)
+    count = case_count(output) if status == "passed" else None
+    if count is None:
+        raise NoCount(f"{target} -tc={case_filter} -c: {status}, no count\n{output[-2000:]}")
+    return count
+
+
+def mutants_without_case(mutants, count):
+    """{id: the filters that select no test case} of the mutants whose "cases" filter their target's run (not a
+    "command"); count(target, filter) is the number a filter selects."""
+    unmatched = {}
+    for mutant in mutants:
+        if "command" in mutant or not mutant.get("cases"):
+            continue
+        missing = [f for f in case_filters(mutant["cases"]) if count(mutant["target"], f) == 0]
+        if missing:
+            unmatched[mutant["id"]] = missing
+    return unmatched
 
 
 def check_key(mutant):
@@ -104,17 +164,28 @@ def main():
         if status != "passed":
             print(f"baseline {check_key(mutant)}: {status}\n{output[-2000:]}")
             return 2
+    # Each filter of "cases" must select a test case: doctest splits -tc at commas, and a filter that selects
+    # nothing (a test name with a comma) runs nothing, so the mutant would look survived or killed by the rest.
+    try:
+        unmatched = mutants_without_case(mutants, functools.cache(functools.partial(doctest_case_count, build_dir)))
+    except NoCount as error:
+        print(f"baseline {error}")
+        return 2
     killed = 0
     for mutant in mutants:
+        if mutant["id"] in unmatched:
+            print(f"{mutant['id']}: no_case ({', '.join(map(repr, unmatched[mutant['id']]))} select no test case)")
+            continue
         path = REPOSITORY / mutant["file"]
         # Bytes, so a restore is byte-identical whatever the line endings are.
         original = path.read_bytes()
-        find, replace = mutant["find"].encode("utf-8"), mutant["replace"].encode("utf-8")
-        if original.count(find) != 1:
-            print(f"{mutant['id']}: stale")
+        try:
+            mutated = find_replace.mutate(original, mutant["find"], mutant["replace"])
+        except find_replace.Stale as stale:
+            print(f"{mutant['id']}: stale ({stale})")
             continue
         try:
-            path.write_bytes(original.replace(find, replace))
+            path.write_bytes(mutated)
             status, output = check(mutant, build_dir, args.cmake)
         finally:
             path.write_bytes(original)
