@@ -1300,11 +1300,11 @@ struct GPUDevice::State {
             for (const R::Draw3D& draw : pass->draws) {
                 if (draw.material < pass->materials.size() && reads(pass->materials[draw.material], R::VertexKey())) return pass;
             }
-        } else if (const auto* depth = std::get_if<R::PassDepth>(&item)) {
-            for (const R::DepthDraw& draw : depth->draws) {
-                if (draw.material && *draw.material < depth->materials.size() &&
-                    reads(depth->materials[*draw.material], R::VertexKey(R::ShaderPass::Prepass))) {
-                    return depth;
+        } else if (const auto* depthPass = std::get_if<R::PassDepth>(&item)) {
+            for (const R::DepthDraw& draw : depthPass->draws) {
+                if (draw.material && *draw.material < depthPass->materials.size() &&
+                    reads(depthPass->materials[*draw.material], R::VertexKey(R::ShaderPass::Prepass))) {
+                    return depthPass;
                 }
             }
         }

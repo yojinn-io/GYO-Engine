@@ -124,6 +124,10 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c4-047b55`（�
   - RC-C4-6：沒有 R16Float storage 時的退回。
   - 結構整理：多輸出的 pass 模型、`RecordMeshes`、重複的保留演算法、常數各寫一份等。
 
+## L1 的 Windows 警告（第三個 commit）
+
+L1 run 48129674882 的 windows-x64 測試全過，但編譯警告的 gate 擋下一個新的 C4458：`GPUDevice.cpp` 的 `ReadsVisibilityRanges` 裡，區域變數 `depth` 和類別成員 `Depth depth;` 同名（第一個 commit 帶進來的）。改名為 `depthPass`。只改名，照 D184 不重跑突變；本機 `ctest -R "sdl_gpu|render"` 42/42 過。
+
 ## 未決（交主會話）
 
 - **X-1**：E3 要的可取樣 prepass depth 複本由誰做。C4 沒做（SSAO 直接取樣同一張 Depth，A2）。設計審查認為需要：Bevy 的 `ForwardDecal` 在主 pass 裡取樣 prepass 的深度。建議歸 RD-28 的機制，由需要的一方宣告需求才做，E3 開工時補（C 頁第 5.7 節第 13 點）。
