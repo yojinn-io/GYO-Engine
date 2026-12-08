@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "description": "Mutants of the mutation runner itself (v8-arch-gyo2-mutation-crlf). Each mutant changes the file's size, so a cached bytecode of the unmutated module is never taken; run the runner with -B.",
+  "mutants": [
+    {
+      "id": "mr-crlf-not-detected",
+      "what": "a CRLF file is matched as written, so a multi-line find is stale there",
+      "guards": [
+        "mutation-crlf-declaration 4.1"
+      ],
+      "file": "tests/common/mutation/find_replace.py",
+      "find": "    if uses_crlf(original):\n",
+      "replace": "    if False:\n",
+      "expect": "FAIL: test_multi_line_find_on_a_crlf_file_is_found_once",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mr-replace-not-translated",
+      "what": "find is turned into CRLF but replace is not: the replaced lines of a CRLF file get LF",
+      "guards": [
+        "mutation-crlf-declaration 4.3"
+      ],
+      "file": "tests/common/mutation/find_replace.py",
+      "find": "        find, replace = find.replace(\"\\n\", \"\\r\\n\"), replace.replace(\"\\n\", \"\\r\\n\")\n",
+      "replace": "        find = find.replace(\"\\n\", \"\\r\\n\")\n",
+      "expect": "FAIL: test_replacement_in_a_crlf_file_is_crlf_and_the_rest_is_untouched",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mr-mixed-as-crlf",
+      "what": "a mixed file (CRLF and lone LF) is taken as CRLF, so a find on its LF lines is stale",
+      "guards": [
+        "mutation-crlf-declaration 3"
+      ],
+      "file": "tests/common/mutation/find_replace.py",
+      "find": "    return crlf > 0 and crlf == data.count(b\"\\n\")\n",
+      "replace": "    return crlf > 0\n",
+      "expect": "FAIL: test_mixed_file_is_matched_as_written",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mr-cases-escape-ignored",
+      "what": "a backslash does not escape a comma: an escaped comma splits its filter as doctest does not",
+      "guards": [
+        "mutation-crlf-declaration 5 (a)"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        elif character == \"\\\\\":\n",
+      "replace": "        elif False:\n",
+      "expect": "FAIL: test_escaped_comma_stays_in_its_filter",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mr-cases-unmatched-ignored",
+      "what": "a filter of cases that selects no test case is not reported",
+      "guards": [
+        "mutation-crlf-declaration 5 (a)"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    return [f for f in case_filters(cases) if count(f) == 0]\n",
+      "replace": "    return []\n",
+      "expect": "FAIL: test_one_filter_selecting_nothing_is_unmatched",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    }
+  ]
+}

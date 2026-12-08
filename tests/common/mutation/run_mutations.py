@@ -13,7 +13,10 @@ scripts (a source guard, or a script that drives a built probe); with a
 "target" as well, that target is built first. A mutant with "platforms" (prefixes
 of sys.platform, such as "win32", "darwin", "linux") runs only there: it
 mutates code that is compiled on those platforms only, and elsewhere it is
-reported as skipped and left out of the count. The
+reported as skipped and left out of the count. Each comma-separated filter of
+"cases" must select a test case (doctest --count); a mutant with one that does
+not is reported no_case and not run. A mutant whose find is not in its file
+exactly once is reported stale (see find_replace for line breaks). The
 unmutated tree must pass every used check first; every
 file is restored afterwards. Python only, with subprocess timeouts, so it runs
 the same on Windows, Linux and macOS.
@@ -56,6 +59,38 @@ def executable(build_dir, name):
             if path.is_file():
                 return path
     raise SystemExit(f"test executable {name} not found under {build_dir}")
+
+
+CASE_COUNT = re.compile(r"unskipped test cases passing the current filters: (\d+)")
+
+
+def case_filters(cases):
+    """The filters doctest's -tc makes of cases: split at each comma not escaped with a backslash (doctest's
+    parseCommaSepArgs), empty ones dropped. Each keeps its escapes, so -tc=<filter> is that one filter again."""
+    filters, current, escaped = [], "", False
+    for character in cases:
+        if escaped:
+            escaped = False
+        elif character == "\\":
+            escaped = True
+        elif character == ",":
+            filters.append(current)
+            current = ""
+            continue
+        current += character
+    filters.append(current)
+    return [f for f in filters if f]
+
+
+def case_count(output):
+    """The test cases a doctest run with --count reports, or None when its output has no count."""
+    match = CASE_COUNT.search(output)
+    return int(match.group(1)) if match else None
+
+
+def unmatched_filters(cases, count):
+    """The filters of cases that select no test case; count(filter) is the number a filter selects."""
+    return [f for f in case_filters(cases) if count(f) == 0]
 
 
 def check_key(mutant):
@@ -107,8 +142,29 @@ def main():
         if status != "passed":
             print(f"baseline {check_key(mutant)}: {status}\n{output[-2000:]}")
             return 2
+    # Each filter of "cases" must select a test case: doctest splits -tc at commas, and a filter that selects
+    # nothing (a test name with a comma) runs nothing, so the mutant would look survived or killed by the rest.
+    counts = {}
+    unmatched = {}
+    for mutant in mutants:
+        if "command" in mutant or not mutant.get("cases"):
+            continue
+        for case_filter in case_filters(mutant["cases"]):
+            key = (mutant["target"], case_filter)
+            if key not in counts:
+                status, output = run([str(executable(build_dir, mutant["target"])), "-tc=" + case_filter, "-c"], 300)
+                counts[key] = case_count(output) if status == "passed" else None
+                if counts[key] is None:
+                    print(f"baseline {mutant['target']} -tc={case_filter} -c: {status}, no count\n{output[-2000:]}")
+                    return 2
+        missing = unmatched_filters(mutant["cases"], lambda f: counts[(mutant["target"], f)])
+        if missing:
+            unmatched[mutant["id"]] = missing
     killed = 0
     for mutant in mutants:
+        if mutant["id"] in unmatched:
+            print(f"{mutant['id']}: no_case ({', '.join(unmatched[mutant['id']])} selects no test case)")
+            continue
         path = REPOSITORY / mutant["file"]
         # Bytes, so a restore is byte-identical whatever the line endings are.
         original = path.read_bytes()
