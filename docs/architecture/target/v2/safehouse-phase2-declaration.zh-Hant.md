@@ -140,32 +140,49 @@
 | 判定 | 結果 | 依據 |
 |---|---|---|
 | S0-a Peer 重建 | **通過**。A → B → A 每次換完，連著的 user 各一個 Peer、一個角色，由自己的 Peer 控制；B（`pvp_corners_v1`，場景空）裡沒有 A 的擺設 | `[pvp-leg-peers]` |
-| S0-b 保留座位 | **紀錄，和 E2-J4 的預期相同**。user 2 換 World 前斷線（座位保留）：換完 `Taken()`＝2（還算他），新 World 沒有他的角色；他重連時照新連線入座到 B、有一個角色，`Taken()`＝3（user 1、2、3） | `[pvp-leg-held]` |
-| S0-c admission | **通過**。換完新的 user 3 照常入座到 B；換之前 `Leave` 的 user 4 被拒、沒有角色 | `[pvp-leg-admission]` |
-| S0-d `MatchInfo`、`matchId` | **通過**。Client 收到 B 的 `arenaId`、`stageId`、digest；新 World 從 `Waiting` 開始；`matchId` 三段相同 | `[pvp-leg-info]`、`[pvp-leg-match-id]` |
-| S0-e 同一條連線 | **通過**。Client 的 `connectionId` 與握手的 salt 換前換後相同；resync 之後 Client 的角色是 Match 送給它的那些、擺設和 Match 相同。注意：開始前每條連線只看得到自己的角色（`ShowPlayers`，`PvpWorld.cpp:1466-1471`），所以 `Waiting` 時比的是「自己的角色」，`Playing` 才比全部 | `[pvp-leg-connection]`、`[pvp-leg-resync]` |
-| S0-f 世代與拒絕計數 | Match 世代 1 → 2 → 3；Client 收到 `ServerWorldReplaced` 2、3。`SpawnRejected`：(i) 同一幀換 **0**、(ii) 晚 10 幀換 **0**、(iii) 不換 **0**。**停止條件（(i) 不是 0）沒有觸發**。但 (iii) 的舊 World 是錯的而且沒人知道：A 的 3 個擺設還在（Match 已是 0）、6 次 spawn 落在仍活著的實體上（`entriesWhileAlive`），`ContentMismatch` 一直是 None | `[pvp-leg-generation]`、`[pvp-leg-rejected]`；`s0-world-legs.log`、`s0f-iii.log` |
+| S0-b 保留座位 | **和 E2-J4 的預期相同**（寫成斷言，當 E2-J4 的前提守衛）。user 2 換 World 前斷線（座位保留）：換完 `Taken()`＝2（還算他），新 World 沒有他的角色；他重連時照新連線入座到 B、有一個角色，`Taken()`＝3（user 1、2、3） | `[pvp-leg-held]` |
+| S0-c admission | **通過**。換完新的 user 3 照常入座到 B；換之前 `Leave` 的 user 4 被拒（拒絕的理由是 `LeftMatch`）、沒有角色。這兩件靠的是 `Seats` 在 Product 一層、admission 掛在 Product（不隨 World 換），測的是「換 World 不影響它們」 | `[pvp-leg-admission]` |
+| S0-d `MatchInfo`、`matchId` | **通過**。Client 收到 B 的 `arenaId`、`stageId`、digest；新 World 從 `Waiting` 開始（Client 看到的 phase）；`matchId` 三段相同。`matchId` 相同是因為每次建 World 的 options 都帶同一個值（測試照 `match_main` 的做法給），不是 net 替它保留：E2 換段時 `match_main` 要照樣帶 | `[pvp-leg-info]`、`[pvp-leg-match-id]` |
+| S0-e 同一條連線 | **通過**。Client 換到哪一段，由它自己的 World 收到的 `MatchInfo`（`arenaId`、`stageId`）反查，不由測試告訴它；`connectionId` 與握手的 salt 換前換後相同；resync 之後 Client 的角色是 Match 送給它的那些、擺設和 Match 相同。**收到 `ServerWorldReplaced` 的那一幀，Client 還不知道新的一段**：新的 `MatchInfo` 要再晚 3 幀才到（Match 的新 World 讀完圖才宣告；兩個 Client、兩次換都是 3）。注意：開始前每條連線只看得到自己的角色（`ShowPlayers`，`PvpWorld.cpp:1466-1471`），所以 `Waiting` 時比的是「自己的角色」，`Playing` 才比全部 | `[pvp-leg-connection]`、`[pvp-leg-resync]` |
+| S0-f 世代與拒絕計數 | Match 世代 1 → 2 → 3；Client 收到 `ServerWorldReplaced` 2、3。`SpawnRejected`：(i) 收到通知、`MatchInfo` 一到就換 **0**（`Waiting` 與 `Playing` 各量一次）、(ii) 晚 10 幀換 **0**（`Playing`）、(iii) 不換 **0**。**停止條件（(i) 不是 0）沒有觸發**。但 (iii) 的舊 World 是錯的而且沒人知道：A 的 3 個擺設還在（Match 已是 0）、6 次 spawn 落在仍活著的實體上（`entriesWhileAlive`），`ContentMismatch` 一直是 None | `[pvp-leg-generation]`、`[pvp-leg-rejected]`；`s0-world-legs.log`、`s0f-iii.log` |
 | S0-g 讀圖時間 | 見下表 | `s0g-load-times.log` |
-| S0-h 現有 Client 的路 | **走不通**。完整的 Client 在 3000 幀裡一直停在安全屋的 `MultiGame`：沒有回大廳、沒有錯誤文字，連線不變、`entry` 還在；Sim World 已收到 `pvp_corners_v1` 的 `MatchInfo`、也有 user 1 的角色實體，但 `OwnPlayer` 是 0（不認得自己的角色），`ContentMismatch` 是 None | `[pvp-leg-client-path]`；`s0h-client-path.log` |
+| S0-h 現有 Client 的路 | **走不通**（寫成現況的斷言，E2 改行為時更新）。完整的 Client 一直停在安全屋的 `MultiGame`（第一次觀察 3000 幀，斷言用 600 幀）：沒有回大廳、沒有錯誤文字，連線不變、`entry` 還在；Sim World 已收到 `pvp_corners_v1` 的 `MatchInfo`、也有 user 1 在新 World 的角色實體，`ContentMismatch` 是 None；**它當成自己的角色（`OwnPlayer`）不是 Match 的那一個**（4 對 2），畫面卻仍顯示「在玩」。第一次觀察時 `OwnPlayer` 是 0，那是另一個沒跟上的 Client 還連著造成的（純粹 Code Review 第 6 項），關掉它之後才是這個值 | `[pvp-leg-client-path]`；`s0h-client-path.log` |
 
 **S0-g 讀圖時間**（毫秒，各 5 次；資產的工作在測試執行緒上同步跑（`InlineJobs`），Client 是測試的 client World，不含 Frame World 的畫面）：
 
 | arena | Match 第一次 | Match 中位數／最大 | Client 第一次 | Client 中位數／最大 |
 |---|---|---|---|---|
-| `pvp_corners_v1` | 1.8 | 1.6／1.8 | 1.8 | 1.6／1.8 |
-| `kiriyu_extraction_250m` | 380 | 380／408 | 384 | 384／398 |
-| `safehouse_team` | 2.9 | 1.7／2.9 | 2.5 | 1.6／2.5 |
+| `pvp_corners_v1` | 2.1 | 1.8／2.1 | 1.4 | 1.6／2.2 |
+| `kiriyu_extraction_250m` | 391 | 391／427 | 408 | 407／408 |
+| `safehouse_team`（不是第一次讀：一開始就在它上面） | 2.2 | 1.6／2.2 | 2.3 | 1.5／2.3 |
 
 **原因（S0-f (iii)、S0-h）**：Client 的 `FollowMatchContent`（`PvpWorld.cpp:1560-1606`）在自己的地圖讀完、比對一致時把 `ContentMismatch::same` 設成 true，之後整個 World 都不再比對。Match 換 World 之後，舊的 client World 看不出 arena 變了，`LeaveOnEnd` 的「照 Match 的 arena 重建」不會發生。這不是 net 的問題（連線、世代、通知都對），是 Client 只在 World 一開始比對一次的設計，在 Match 不換 World 時是對的。
 
 **對 E2 的影響**：
 1. **A1 成立，E2 可以動工**：S0-a、S0-c、S0-d、S0-e 通過，(i) 是 0，Engine 不用改。
-2. **E2-e 的 Client 跟隨必須讀 `ServerWorldReplaced`**，不能靠比對失敗重建（那條路不會觸發）。突變 `pvp-legs-client-ignores-replaced` 的說明已改成「不理通知」（第 3.4 節）：Client 會停在舊 World，E2-e 的測試照樣殺得掉。
+2. **E2-e 的 Client 跟隨必須讀 `ServerWorldReplaced`**，不能靠比對失敗重建（那條路不會觸發）。收到通知時還不知道新的一段：要等新的 `MatchInfo`（本機 3 幀）才換，在那之前畫面維持（或進 loading 頁）。E2-e 的「同一幀換」改讀成「收到通知、新的 `MatchInfo` 到了就換」。突變 `pvp-legs-client-ignores-replaced` 的說明已改成「不理通知」（第 3.4 節）：Client 會停在舊 World，E2-e 的測試照樣殺得掉。
 3. **E2-J4 照原案**（S0-b 和預期相同）。
 4. **Q-E2-2 不需要預載**：最大的 250 m 圖在 Match 與 Client 各約 0.4 秒（本機，同步），loading 頁蓋得住。
 5. 新 World 的 `Waiting` 期間別人的角色看不到（`ShowPlayers`），和遊戲流程 3.5 的「載好了才開始」一致，E2 不用處理。
 
 **突變（D184）**：S0 不改出貨程式、不新增突變。既有突變中 find 落在新測試走到的程式、重跑確認新測試殺得掉（暫時的目錄把 `cases`、`expect` 指到 `world: legs:*`，目錄本身不改；`build/evidence/gyo2-safehouse-phase2/s0-mutants.json`、`mut.log`）：**2/3 killed**。`ks-left-admitted`（離開的 user 又被收）被 S0-c 殺掉；`nt-generation-unchecked`（Client 看不出新世代）被 S0-f 殺掉；`nt-epoch-taken-from-message`（Client 拿訊息的 epoch）**存活**：換段時訊息的 epoch 和 Client World 自己的相同，拿了也一樣，這個突變只在兩者不同時（resync 後的舊訊息）有差，它的守衛是 net 自己的測試（`replication:*` 的 B1），不是換段測試的責任。net 的 Peer 重建迴圈（`engine/modules/net/src/NetModule.cpp:90-101`）沒有既有突變；S0 不新增，記在這裡。
+
+**純粹 Code Review**（pure-code-reviewer，Fable 5.2／high，只給範圍 `84778a3c2..af3c3df1f` 的測試檔）：13 項。照下面處理：
+
+| 項 | 指出的事 | 處理 |
+|---|---|---|
+| 1 | 數個案只記錄不判定 | 保留座位（E2-J4 的前提）與 S0-h 改成把現在觀察到的值寫成斷言；S0-h 的上限從 3000 幀降到 600 幀。拒絕計數與量測照 S0-J2 不寫成門檻 |
+| 2 | S0-h 的報告行在不是遊戲畫面時讀 Sim World 沒註冊的 Resource | 先斷言畫面是 `MultiGame` 再讀 |
+| 3 | Client 換到哪一段由測試直接抄給它（側通道） | 改成從 Client 自己收到的 `MatchInfo` 反查；因此量到「通知比 `MatchInfo` 早 3 幀」（S0-e） |
+| 4 | 幾個斷言只是複述測試的輸入（`matchId`、換完立刻讀 phase、`Seats`、擺設） | phase 改讀 Client 收到的；`matchId`、`Seats` 的意思寫進 S0-c、S0-d 的結果；擺設在 A 段兩邊都非空，留著 |
+| 5 | `BuiltEachTime` 依賴 `Describe` 只在 `build` 讀 options；`adjust` 的呼叫時機變了 | 前提寫在本節開頭；現有呼叫者都以值捕獲、冪等。出貨的形狀（Product 一層的 `ExpeditionProgress`，build 去讀）是 E2-J1，不在 S0 |
+| 6 | S0-h 裡另一個 Client 沒跟上，混進觀察 | 換之前關掉它；S0-h 的 `OwnPlayer` 因此從 0 變成 4（結果表已更正） |
+| 7 | 第二案等 user 2 卻只連 user 1，Match 永遠不開始 | 改成不等人（`Playing`），各數字註明在哪個 phase 量的 |
+| 10 | 「被拒」只用「不是 Connected」推斷 | 斷言拒絕的理由是 `LeftMatch` |
+| 11 | 重連時 slot 的計數沒歸零 | `Connect` 重設 slot |
+| 12 | 量測的「第一次」意思不一、查找在計時區間裡 | 查找移出；表格註明安全屋不是第一次讀 |
+| 13 | 用了 net 的 `Detail::MountedAt` | 改成自己組 `SystemOptions` |
+| 8、9、13 其餘 | 和 `Session`、`ReplaceTests` 的重複；參數名與位置參數；字面值與命名 | 不改：都是測試檔內的整理，E2 擴充這些測試時一併收（E2 會加 `LegSession` 的用法） |
 
 ---
 
@@ -219,7 +236,7 @@
 | E2-b 有下一段時，安全屋的門讓 Match 換段而不是結算：同步點過了之前沒換、過了那一步「可以換了」成立；沒有人收到 `EndRound`、沒有 `CarriedOut` | `world: legs: a gate with a leg after it moves the match on…`（測試自己的兩段遠征 `[安全屋, 安全屋]`＋`first`；`each` 與 `together` 各一案） | `pvp-legs-end-round-sent`（有下一段仍送 `EndRound`）、`pvp-legs-switch-before-ready`（不等「好了」就成立） |
 | E2-c 換段的成立條件照 Q-E2-1（推薦 A：連著的人都有紀錄而且都好了；保留座位中的不擋） | 同上；`each` 一人好了、另一人還沒出發 → 不換；兩人都好了 → 換 | `pvp-legs-each-first-ready-moves`（`each` 第一個好了就換） |
 | E2-d Match：換段後玩下一段的 arena 與場地、同一個 `matchId`、`Seats` 相同；A → B → A（`first`）走完一圈；換段時放掉保留座位、他之後重連入座到那時的一段（E2-J4）；新一段只等換段當下連著的人 | `world: legs: the match plays the next leg on the same seats and id, and the first one again`（S0 的支援） | `pvp-legs-same-arena`（換段後仍玩同一張）、`pvp-legs-vacant-kept`（保留座位帶到新的一段）、`pvp-legs-expect-everyone`（新一段等全部座位） |
-| E2-e Client 跟著換：收到 `ServerWorldReplaced` 就換（同一幀；S0-f 的結果）、同一條連線、`entry` 帶著；換段期間是 loading 頁；新一段 `Waiting` → 兩人都載好 → `Playing`；Client 的 `SpawnRejected` 不多於 S0-f (i) 量到的值 | `client: legs: both clients follow the match to the next leg on their connection…` | `pvp-legs-client-ignores-replaced`（不理通知：Client 停在舊 World；比對失敗重建的路不會觸發，第 2.6 節 S0-h）、`pvp-legs-client-new-connect`（換段時換連線）、`pvp-legs-client-leaves-to-lobby`（有下一段仍回大廳） |
+| E2-e Client 跟著換：收到 `ServerWorldReplaced`、新的 `MatchInfo` 到了就換（第 2.6 節 S0-e：通知比 `MatchInfo` 早到）、同一條連線、`entry` 帶著；換段期間是 loading 頁；新一段 `Waiting` → 兩人都載好 → `Playing`；Client 的 `SpawnRejected` 不多於 S0-f (i) 量到的值 | `client: legs: both clients follow the match to the next leg on their connection…` | `pvp-legs-client-ignores-replaced`（不理通知：Client 停在舊 World；比對失敗重建的路不會觸發，第 2.6 節 S0-h）、`pvp-legs-client-new-connect`（換段時換連線）、`pvp-legs-client-leaves-to-lobby`（有下一段仍回大廳） |
 | E2-f 進收「身上」的段時上繳：從不收的段換到收的段（測試自己的遠征 `[安全屋, field 的圖]`），Client 讀存檔、上繳，Match 收到才入座；`entry` 寫進存檔；從收的段回到不收的段不在 E2（S2） | `client: legs: the leg that takes the carried items is handed them in when it is reached` | `pvp-legs-hand-in-skipped`（換到收的段不上繳） |
 | E2-g 出貨（Q-E2-3 推薦 B）：`safehouse_team` 是兩段（`safehouse_team`／`safehouse`、`kiriyu_extraction_250m`／`training`）、`after_last: first`；其他遠征不變 | `world: expeditions: the shipped ones…`（出貨內容的斷言，見第 3.6 節） | （資料，無突變） |
 | E2-h `match_main`：`--expedition` 的兩段遠征在程序裡換段（`--ticks` 照加總）；每一段的讀圖 log 一行 | Go `process_test`（CTest `object_fps_pvp.match_process`，label network，只在本機）：`TestTheRealMatchMovesToTheNextLeg`（測試自己的內容） | `pvp-legs-main-never-replaces`（主迴圈不讀「可以換了」） |

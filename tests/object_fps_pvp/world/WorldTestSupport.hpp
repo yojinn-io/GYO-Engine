@@ -368,6 +368,7 @@ inline O::WorldDescription BuiltEachTime(O::WorldDescription (*make)(PW::WorldOp
 struct Leg final {
     std::size_t arena = 0;
     std::size_t stage = 0;
+    friend bool operator==(const Leg&, const Leg&) = default;
 };
 
 // The change of a World's options to the leg a test holds now (BuiltEachTime).
