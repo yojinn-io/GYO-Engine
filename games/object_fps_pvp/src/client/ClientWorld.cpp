@@ -313,6 +313,10 @@ struct ViewmodelPart final {
 struct ClientCharacters final {
     static constexpr bool kInSummary = false;
     std::map<K::EntityId, sim::Locomotion> locomotion;
+    // Each shown player's fades of the animation profile (character::ResolveBody), beside its locomotion.
+    std::map<K::EntityId, GYO::Engine::Animation::LayerFades> fades;
+    // The buffers posing a player takes, made at the first pose.
+    std::optional<character::BodyPoser> poser;
     // The reload whose sound has played (its end tick), so it plays once.
     std::uint64_t reloadSounded = 0;
     // The first-person events abandoned so far (each weapon's each event is told once).
@@ -945,7 +949,9 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
         sim::Advance(locomotion, input, rig.rules);
-        character::PoseBody(rig, locomotion, input, modelSpace[id]);
+        if (!characters->poser) characters->poser = character::MakeBodyPoser(rig);
+        character::ResolveBody(rig, locomotion, input, characters->fades[id], *characters->poser);
+        character::PoseBody(rig, *characters->poser, modelSpace[id]);
         bodies[id] = &body;
     });
     // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
@@ -960,6 +966,9 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     }
     for (auto it = characters->locomotion.begin(); it != characters->locomotion.end();) {
         it = bodies.count(it->first) == 0 ? characters->locomotion.erase(it) : std::next(it);
+    }
+    for (auto it = characters->fades.begin(); it != characters->fades.end();) {
+        it = bodies.count(it->first) == 0 ? characters->fades.erase(it) : std::next(it);
     }
     for (const K::EntityId part : parts.Entities()) {
         const CharacterPart& which = *parts.Get<CharacterPart>(part);

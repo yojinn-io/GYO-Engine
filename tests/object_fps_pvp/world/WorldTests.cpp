@@ -588,19 +588,15 @@ TEST_CASE("world: the character loads with its skeleton, its clips, seven hit sh
     // 1.8 units tall from a model about 0.55 tall.
     CHECK(rig.scale == doctest::Approx(1.8 / 0.554).epsilon(0.02));
     // The idle pose's head above the hips, both within the body.
-    std::vector<GYO::Engine::Model::LocalTransform> local;
-    object_fps_pvp::character::ComposeBody(rig, sim::Locomotion{}, sim::ActionPose{}, false, 0.0, local);
-    std::vector<Math::Matrix4> modelSpace;
-    object_fps_pvp::character::ModelSpace(rig, local, modelSpace);
-    const auto shapes = object_fps_pvp::character::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F);
+    sim::AnimationInput input;
+    const auto shapes = PosedShapes(sim::Locomotion{}, input);
     REQUIRE(shapes.size() == 7);
     CHECK(shapes[0].part == sim::HitPart::Head);
     CHECK(shapes[0].a.y > 1.4F);
     CHECK(shapes[0].a.y < 1.9F);
     // Crouched (the clip lowers the hips a long way: the retarget's translation scale carries it to this body).
-    object_fps_pvp::character::ComposeBody(rig, sim::Locomotion{}, sim::ActionPose{}, true, 0.0, local);
-    object_fps_pvp::character::ModelSpace(rig, local, modelSpace);
-    const auto crouched = object_fps_pvp::character::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F);
+    input.crouched = true;
+    const auto crouched = PosedShapes(sim::Locomotion{}, input);
     CHECK(crouched[0].a.y < shapes[0].a.y - 0.2F);
     CHECK(crouched[0].a.y > 0.7F);
     CHECK(crouched[2].a.y > 0.2F);
@@ -612,17 +608,13 @@ TEST_CASE("world: the character loads with its skeleton, its clips, seven hit sh
 
 TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     const auto& rig = *ShippedContent()->character;
-    const auto headAt = [&](const sim::ActionPose& actions, const sim::Locomotion& locomotion) {
-        std::vector<GYO::Engine::Model::LocalTransform> local;
-        object_fps_pvp::character::ComposeBody(rig, locomotion, actions, false, 0.0, local);
-        std::vector<Math::Matrix4> modelSpace;
-        object_fps_pvp::character::ModelSpace(rig, local, modelSpace);
-        return object_fps_pvp::character::PlaceHitShapes(rig, modelSpace, {0, 0, 0}, 0.0F);
-    };
-    sim::ActionPose up;
-    up.aim = -1.0F;
-    sim::ActionPose down;
-    down.aim = 1.0F;
+    const auto headAt = [](const sim::AnimationInput& input, const sim::Locomotion& locomotion) { return PosedShapes(locomotion, input); };
+    // Looking fully up and fully down, at 10 s of a life.
+    sim::AnimationInput up;
+    up.seconds = 10.0;
+    up.pitch = -rig.rules.aimUpRadians;
+    sim::AnimationInput down = up;
+    down.pitch = rig.rules.aimDownRadians;
     const auto lookingUp = headAt(up, sim::Locomotion{});
     const auto lookingDown = headAt(down, sim::Locomotion{});
     // The head moves with the aim; the legs (the lower body) do not.
@@ -631,10 +623,8 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     // Shooting the Nailer (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
     up.holding = 1;
     down.holding = 1;
-    up.upper = sim::UpperClip::Shoot;
-    up.upperProgress = 0.5;
-    down.upper = sim::UpperClip::Shoot;
-    down.upperProgress = 0.5;
+    up.shotSeconds = up.seconds - 0.5 * rig.rules.setShotSeconds[1];
+    down.shotSeconds = up.shotSeconds;
     CHECK_MESSAGE(Math::Length(headAt(up, sim::Locomotion{})[0].a - headAt(down, sim::Locomotion{})[0].a) > 0.05F,
                   "[pvp-aim-shooting] the head follows the aim while shooting");
     // Half a gait cycle on: the legs have moved.

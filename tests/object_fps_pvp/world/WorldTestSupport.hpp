@@ -240,21 +240,32 @@ inline HeldPose HeldPoseOf(K::World& world, const K::EntityId player) {
     return held;
 }
 
-// The hit shapes on a player at a tick, posed as both ends pose it (character::PoseBody) on its state in world, with a
-// clip set and a change of weapons.
-inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world, const K::EntityId id, const std::uint64_t tick,
-                                                                const std::uint32_t holding, const PW::HeldChange& change = {}) {
+// The hit shapes of a body posed as both ends pose it (character::ResolveBody, PoseBody) for a locomotion and an input,
+// from the fades given (a copy: they stay as they were; none: a body's first pose).
+inline std::vector<object_fps_pvp::character::HitShape> PosedShapes(const object_fps_pvp::sim::Locomotion& locomotion,
+                                                                   const object_fps_pvp::sim::AnimationInput& input,
+                                                                   GYO::Engine::Animation::LayerFades fades = {},
+                                                                   const Math::Vec3& feet = {}, const float yaw = 0.0F) {
     namespace C = object_fps_pvp::character;
     const C::CharacterRig& rig = *ShippedContent()->character;
+    C::BodyPoser poser = C::MakeBodyPoser(rig);
+    C::ResolveBody(rig, locomotion, input, fades, poser);
+    std::vector<Math::Matrix4> modelSpace;
+    C::PoseBody(rig, poser, modelSpace);
+    return C::PlaceHitShapes(rig, modelSpace, feet, yaw);
+}
+
+// The hit shapes on a player at a tick, posed as both ends pose it (PosedShapes) on its state in world, with a clip
+// set and a change of weapons.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world, const K::EntityId id, const std::uint64_t tick,
+                                                                const std::uint32_t holding, const PW::HeldChange& change = {}) {
     const PW::PlayerBody& body = *world.Get<PW::PlayerBody>(id);
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
         PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), change, holding);
-    std::vector<Math::Matrix4> modelSpace;
-    C::PoseBody(rig, motion->locomotion, input, modelSpace);
-    return C::PlaceHitShapes(rig, modelSpace, body.feet, body.yaw);
+    return PosedShapes(motion->locomotion, input, motion->fades, body.feet, body.yaw);
 }
 
 // The middle of the head among a pose's hit shapes.

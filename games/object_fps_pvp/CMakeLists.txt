@@ -66,7 +66,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
-    PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model
+    PUBLIC_LIBRARIES ${object_fps_pvp_logic} GYO::Model GYO::Animation GYO::AnimationModel
     PRIVATE_LIBRARIES GYO::Asset GYO::IO GYO::Json
     SOURCES
     src/character/CharacterRig.cpp)

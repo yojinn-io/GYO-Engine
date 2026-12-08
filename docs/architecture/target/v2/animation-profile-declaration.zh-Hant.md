@@ -521,7 +521,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 |---|---|
 | 下半身：`Blend(idle, Blend(walk, jog, jogWeight), moveWeight)`（`:398-414`） | `base` 層 `FullBody` override：`idle`（`seconds`、`life`、loop）；`gait` 層 `FullBody` override、權重 `move`：`blend1d(run)` 走↔跑（`phase`、`gait`） |
 | 蹲：`Blend(crouch_idle, crouch_move, moveWeight)` | `base` 的 `{stance: crouch}` 規則播 `crouch_idle`；`gait` 的 `{stance: crouch}` 規則播 `crouch_move` |
-| 跳三相位（`:400-402`） | `base` 的 `{jump: start|airborne|land}` 規則，priority 10，`suppresses: ["gait"]` |
+| 跳三相位（`:400-402`） | `base` 的 `{jump: start|airborne|land}` 規則，priority 10，`suppresses: ["gait"]`；時鐘 `jump_start`、`jump_air`、`jump_land` 各一（M3 審查 must-1：一個時鐘在不同相位意思不同，淡出中的規則會取錯幀） |
 | 死亡占整身（`:392-396`） | `base` 的 `{life: dead}` 規則，priority 100，`suppresses: "*"` |
 | 上半身：瞄準中立往上／下混（`:420-424`） | `aim` 層 `UpperBody` override、權重 1：`blend1d(aim)` 三點 `aim_up`(-1)、`aim_neutral`(0)、`aim_down`(1)，`still 0` |
 | 往垂手混（`:425-428`） | `lowered` 層 `UpperBody` override、權重 `lowered`：`still 0` 的 `lowered` |
@@ -533,16 +533,21 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 - **角色組在開槍、換彈時播 idle 的增量**（角色組沒有這兩個 role）：Profile 的開槍、換彈規則只寫在有片段的組（M3 是轉換出的 `weapon: <id>` 規則），角色組沒有規則命中，落到 `action` 層的預設 `idle`，和現行相同。M4 若把「手上沒有物品」和拳頭都歸成同一個 `equipment` 值，要另外確認這 8 筆（M0 審查第 2 點）。
 - **武器組的 idle 同時是下半身的 idle**（`CharacterRig.cpp:407`：`clipFor(Clip::Idle)` 取的是手上那一組的）：`base` 層的 idle 規則也要帶 `weapon: <id>`，不只 `action` 層（M0 審查）。
 - 權重 0 的層跳過、權重 1 且遮罩 1 的 override 直接複製：讓結構相同時姿勢盡量逐位元接近，Q5 的差才量得乾淨。
+- **時鐘在動作或相位結束後不歸 0**（M3 審查 must-1，照 Bevy 淡出中的片段保留自己的時間，`bevy_animation/src/lib.rs:576-600`）：動作的進度在同一條命內夾在 1，跳的三個相位、死亡各自保持；遊戲輸入裡沒有的（換彈結束後的起訖、離地與落地、死亡的時刻）由 `Locomotion` 記住。被選中的規則的值和現行相同，M5 只改資料就能開淡入。
 
 ## 8. 改判定的檢證（AGENTS §2.5）
 
 | 項目 | 批 | 改了什麼 | 守的性質與誰接著守 |
 |---|---|---|---|
 | 基準的容許誤差（Q5） | M0 → M3 | M0：位置 0.05 mm、旋轉 0.01°（只吸收平台差）；M3：放寬到「實測最大差 ×2」，上限位置 0.5 mm、旋轉 0.1°；選中的片段與時刻始終完全相同 | 守的：遷移不改動作。緩的面：姿勢多了 additive 數學的差（`ApplyAdditive` 把縮放的差也加上，`Animation.cpp:128-145`；現行縮放取 base，`CharacterRig.cpp:457`）。緊的面：選擇的結構逐筆相同；新增第 9 節的測試。實測值寫進本節與 dev_log |
+| 〃（M3 實測） | M3 | **沒有放寬**：新路徑對基準的最大差是位置 2.77e-6 m、旋轉 2.32e-6 rad、命中形狀 2.25e-7 m（舊路徑對基準 2.68e-6 m、1.92e-6 rad），都在 M0 的平台容許誤差內，比較照用 M0 的值；記憶體裡新舊直接比：位移 2.4e-8 m、旋轉 2.7e-7 rad、縮放 5.5e-7（`kScaleTolerance` 1e-5）。片段與時刻：164 筆逐筆相同 | 判定比預定的緊；證據在 dev_log `2026_12_09_gyo2_animation_pvp_profile` |
+| 場景 4 的上限量在 local 姿勢 | M3 | 第 9 節場景 4 的「每步每節點的位移與角度」從 model space 改成 local 姿勢的三個通道（淡入混合的通道：位移、縮放 lerp，旋轉 slerp），上限是「片段本身的速度＋每步移走的權重（步長／淡入時間）×兩側的距離」，乘 (1 + 1e-4) 再加 1e-6 給 float 混合的捨入（一側靜止時步長正好等於上限） | 守的：切換不跳。緩的面：model space 的路徑不再直接比。原因：兩側在 model space 的距離不是節點路徑的上限（鏈上的 slerp 讓節點離開弦：蹲下時腳兩端都在地上，中途離地；實測 model space 的比值到 3.7），而 model space 由 `ModelSpace` 從 local 姿勢算出，local 每步有界就推得出 model space 每步有界（檢證者確認）。緊的面：上限是推得出來的式子，不用 M2b 的 1.5 倍與 1.6 倍餘量；兩側各自在窗內不切換（每步斷言），「action 出現」與「消失」分開掃；負控制的比值 30～36 |
+| `world/InventoryTests.cpp` 的 `WithWeapon`（Riveter、Knife） | M3 | fixture 加武器後，用新的武器表重新載入角色（同 `LoadGameContent`），digest 跟著重算 | 守的性質不變（第二把武器照自己的表開槍、換彈、射程、傷害）。原因：M3 起 `AnimatePlayers` 每步 `Resolve` 每個玩家，持有的組要在角色裡（`SetShotSeconds` 的 assert）；正式內容本來就一起載入，只有這個 fixture 會造出角色不認得的武器 |
+| `AnimationTests.cpp` 的 `[pvp-lowered-dead]` | M3 | 死亡時的 `lowered` 值從 0 改成照算（0.25） | 守的：死了不垂手。改由 Profile 守：`base.death` 壓制 `"*"`（`[pvp-profile-death]`，突變 `pvp-profile-death-not-total`）；值本身不再隱含「死了就沒有」 |
 | Q5 讓命中形狀改變 | M3 | 命中形狀的端點跟著姿勢在上限內移動 | 既有的 Match 判命中情境測試**不改判定**照過；要改就是第 6.4 節第 6 條 |
 | `tests/object_fps_pvp/AnimationTests.cpp` 的 `ResolveActions` 檢查（`:67-168`，`LowerClip`／`UpperClip`） | M3 改、M5 刪舊 | 改成檢查新函式交出的維度值與參數，以及 Plan 選中的規則 id | 每條逐一對應：跳的相位、死亡、受擊＞換彈＞開槍（改由 Profile 的 priority＋Plan 的規則 id 守）、`[pvp-lowered-*]` 的算法（照舊檢查參數值）、俯仰換算、`[pvp-set-shot-seconds]` |
 | `AnimationTests.cpp:173-191` 的 `ParseAnimationSet` | M5 | 刪除 | 檔案格式不存在了；Profile 的讀檔由 `animation` 的契約測試守 |
-| `tests/object_fps_pvp/world/HoldingTests.cpp:41`、`world/WorldTests.cpp:568`、`:592`、`client/ClientTests.cpp:4917`（用 `ComposeBody`、`RoleClip`、`Clip::`） | M3 | 改成走 `Resolve`＋`Evaluate`；`:568` 的「16 個片段」改成數片段池 | 守的性質（持握換組、角色讀得進來、形狀數、頭的高度、蹲下頭變低）不變 |
+| `tests/object_fps_pvp/world/HoldingTests.cpp:41`、`world/WorldTests.cpp:568`、`:592`、`client/ClientTests.cpp:4917`（用 `ComposeBody`、`RoleClip`、`Clip::`） | M3 | 改成走 `Resolve`＋`Evaluate`；`:568` 的「16 個片段」改成數片段池〔M3 檢證者：HEAD 已沒有「16 個片段」的判定，這一項不適用〕 | 守的性質（持握換組、角色讀得進來、形狀數、頭的高度、蹲下頭變低）不變 |
 | `world/ContentTests.cpp:16-62`（`[tp-digest-sets]` 等） | M3 | 改的對象從 `rig.sets` 換成 Profile、遮罩權重、片段序號 | 「內容變、digest 就變」仍守，範圍多了 Profile 與遮罩 |
 | `InventoryRulesTests.cpp:87-246`、`:540`（`third_person` 的讀檔） | M4 | 改成 `hold`、`rules`、`shot_seconds` 的讀檔與拒絕 | 「武器檔壞了讀不起來」照守；「拳頭有兩種拳」改由 Profile 的 `unarmed` 開槍規則與基準守 |
 
@@ -559,7 +564,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | 1 | 完整的 Rifle_Walk 直接播 | 單層、單規則：`Evaluate` 的姿勢＝`SampleClip(clip, t)`，多個時刻逐位元相同（同一個 build） | M2b | 遊戲實景：等使用者給步槍走路 |
 | 2 | Rifle_Walk＋Rifle_Reload 用遮罩組合 | `action` 層 `UpperBody` override：遮罩內＝換彈的取樣、遮罩外＝走路的取樣（逐位元）、軟邊節點＝以權重混 | M2b | 遊戲實景：等步槍走路與換彈 |
 | 3 | Rifle_ADS_Walk 用配置替換 | 同一個 binary 載入兩份 JSON（有／沒有 ADS 走路規則）：有時 base＝ADS_Walk、`aim` 層被壓掉；同時換彈時 `action` 層的換彈**仍在** | M2a（Plan）、M2b（姿勢） | 遊戲實景：等步槍舉鏡走路 |
-| 4 | 切換不產生非預期的跳變 | 1/240 s 步長掃過 base 換規則、`action` 出現與消失、`equipment` 切換：每步每節點的 model space 位移與角度變化 ≤ 片段本身的速度加淡入推出的上限；**負控制**：`fade_seconds = 0` 時同一掃描要超過上限 | M2a（權重、連續切換與容量）、M2b（自造骨架；新舊規則的遮罩部分重疊與不重疊兩種）、M3（現有素材，用測試用的 Profile 變體開淡入） | 實景的目視：使用者在場看畫面 |
+| 4 | 切換不產生非預期的跳變 | 1/240 s 步長掃過 base 換規則、`action` 出現與消失、`equipment` 切換：每步每節點的 local 姿勢的位移與角度變化 ≤ 片段本身的速度加淡入推出的上限（M3 起量在 local 姿勢，第 8 節）；**負控制**：`fade_seconds = 0` 時同一掃描要超過上限 | M2a（權重、連續切換與容量）、M2b（自造骨架；新舊規則的遮罩部分重疊與不重疊兩種）、M3（現有素材，用測試用的 Profile 變體開淡入） | 實景的目視：使用者在場看畫面 |
 | 5 | 同一片段被多個 Profile 引用、播放狀態獨立 | 兩份 Profile 引用同一支片段：池只 retarget 一次；兩個實體各自的 `LayerFades` 與時鐘，結果各等於單獨評估；評估前後片段資料的 hash 不變 | M2b、M3 | — |
 | 6 | 優先級、互斥、覆蓋的確定性 | 第 4.1 節第 5 點的打亂；平手 → `AmbiguousRules`、互斥條件不報；壓制循環 → `SuppressionCycle`；priority 高者贏、具體者贏 | M2a | — |
 | 7 | 無效引用與不相容骨架 | 每個錯誤碼一條；片段庫有未宣告的未綁節點 → `IncompatibleSkeleton`；`nodeCount` 不合 → `IncompatibleSkeleton`（不走到 assert） | M2a、M2b、M3 | — |
@@ -593,11 +598,12 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 
 - 基準的檔案大小（節點數 × 情境數）：估 0.3～0.8 MB，M0 實際產生後確認；超過 1 MB 減時刻數。
 - 平台容許誤差 0.05 mm／0.01° 夠不夠吸收三平台的差：M0 跑過 L1 才知道（第 6.4 節第 2 條）。
-- Q5 的實際差：推算很小（現行與 `ApplyAdditive` 的位移與旋轉數學相同，差在縮放與正規化的順序），M3 量。
+- Q5 的實際差：推算很小（現行與 `ApplyAdditive` 的位移與旋轉數學相同，差在縮放與正規化的順序），M3 量。〔M3 實測：在 M0 的平台容許誤差內，沒有放寬，第 8 節。〕
 - UAL1、`boxing_guard` 對 `Player_V20` 的 unmatched 清單（研究 R7）：沒有實際跑過，M3 第一步列。
-- 姿勢的時間：現行一次約 12 次取樣（研究 R3 引用盤點的 0.44 ms），新的五層約 9～11 次取樣再加 additive 的參考；M2b、M3 量。
+- 姿勢的時間：現行一次約 12 次取樣（研究 R3 引用盤點的 0.44 ms），新的五層約 9～11 次取樣再加 additive 的參考；M2b、M3 量。〔M3 實測（Intel Mac）：每個姿勢 `ComposeBody` 36.5～38.1 µs、Profile 34.4～35.2 µs，比值 0.92～0.97。〕
+- 重生時要不要重設淡出狀態（M3 審查 should-4）：照 Bevy，重生的姿勢會從死亡姿勢淡入，淡入期間的命中形狀也跟著；M5 開淡入時決定。Client 的淡出狀態接線測試也在 M5 開淡入前補。
 - `Resolve` 不配置能不能用測試直接確認（GYO 有沒有配置計數的測試工具）：M2a 查，沒有就寫明改用什麼確認。
-- 逐屬性（修訂 1）對現有素材的影響：retarget 後的片段，若某個骨頭只有旋轉的關鍵影格，那個骨頭的位移會露出下面的層，而不是今天的靜止值。推測差很小（不平移的骨頭，各片段的位移都接近靜止值），M3 的基準比較會量出來；超過 Q5 的上限就是第 6.4 節第 4 條。
+- 逐屬性（修訂 1）對現有素材的影響：retarget 後的片段，若某個骨頭只有旋轉的關鍵影格，那個骨頭的位移會露出下面的層，而不是今天的靜止值。推測差很小（不平移的骨頭，各片段的位移都接近靜止值），M3 的基準比較會量出來；超過 Q5 的上限就是第 6.4 節第 4 條。〔M3 實測：沒有超過，見上一條。〕
 - Unity layer 的做法依官方文件，本機無原始碼（修訂 1 後不再採用）。
 
 ## 12. 動工前核准的清單

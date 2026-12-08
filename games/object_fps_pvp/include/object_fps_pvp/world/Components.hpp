@@ -21,6 +21,7 @@
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
+#include "engine/animation/Resolve.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
 
@@ -133,12 +134,14 @@ struct DepartureRecord final {
     friend bool operator==(const DepartureRecord&, const DepartureRecord&) = default;
 };
 
-// How a player's animation stands at the Match (its gait, its jump): what the hit shapes on its bones are placed
-// from (port inventory PV2). Not decision data and not replicated (port declaration PV6): only the Match keeps it,
-// stepped by AnimatePlayers; a Client keeps its own for the picture.
+// How a player's animation stands at the Match (its gait, its jump, the profile's fades): what the hit shapes on its
+// bones are placed from (port inventory PV2). Not decision data and not replicated (port declaration PV6): only the
+// Match keeps it, stepped by AnimatePlayers; a Client keeps its own for the picture.
 struct PlayerMotion final {
     static constexpr bool kInSummary = false;
     sim::Locomotion locomotion;
+    // Empty until the first step poses it (character::ResolveBody).
+    GYO::Engine::Animation::LayerFades fades;
 };
 
 // Whose player this is: the user id the Client connected with.

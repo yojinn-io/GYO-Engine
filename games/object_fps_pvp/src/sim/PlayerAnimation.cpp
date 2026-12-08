@@ -147,6 +147,14 @@ AnimationRules MakeAnimationRules(const PresentationFile& file, const double wal
 }
 
 void Advance(Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
+    // The last reload and death, kept after they are over.
+    const auto remember = [&state, &input] {
+        if (input.reloadStart && input.reloadEnd) {
+            state.reloadStart = input.reloadStart;
+            state.reloadEnd = input.reloadEnd;
+        }
+        if (input.dead) state.diedAt = input.lifeSeconds;
+    };
     if (!state.started) {
         state = Locomotion{};
         state.started = true;
@@ -155,8 +163,11 @@ void Advance(Locomotion& state, const AnimationInput& input, const AnimationRule
         state.grounded = input.grounded;
         state.jump = input.grounded ? JumpPhase::Grounded : JumpPhase::Airborne;
         state.jumpSince = input.seconds;
+        state.leftGround = input.seconds - rules.jumpStartSeconds;
+        remember();
         return;
     }
+    remember();
     const double dt = std::clamp(input.seconds - state.seconds, 0.0, rules.maxFrameDeltaSeconds);
     const Math::Vec3 delta = input.feet - state.feet;
     const double planar = std::sqrt(static_cast<double>(delta.x) * delta.x + static_cast<double>(delta.z) * delta.z);
@@ -180,9 +191,11 @@ void Advance(Locomotion& state, const AnimationInput& input, const AnimationRule
     if (state.grounded && !input.grounded) {
         state.jump = JumpPhase::Start;
         state.jumpSince = input.seconds;
+        state.leftGround = input.seconds;
     } else if (!state.grounded && input.grounded) {
         state.jump = JumpPhase::Land;
         state.jumpSince = input.seconds;
+        state.landed = input.seconds;
     } else if (state.jump == JumpPhase::Start && input.seconds - state.jumpSince >= rules.jumpStartSeconds) {
         state.jump = JumpPhase::Airborne;
         state.jumpSince += rules.jumpStartSeconds;
@@ -202,6 +215,55 @@ double SetShotSeconds(const AnimationRules& rules, const std::uint32_t holding) 
     return rules.setShotSeconds[holding];
 }
 
+// The aim from the pitch: -1 fully up, 0 neutral, 1 fully down (negative pitch looks up).
+float AimOf(const AnimationInput& input, const AnimationRules& rules) noexcept {
+    return input.pitch < 0 ? -std::min(1.0F, -input.pitch / rules.aimUpRadians) : std::min(1.0F, input.pitch / rules.aimDownRadians);
+}
+
+// The jump phase's time: JumpStart and JumpLand their progress, 0 to 1 (the phase's span maps onto the whole clip);
+// airborne its seconds; grounded 0.
+double JumpTimeOf(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
+    const double inPhase = std::max(0.0, input.seconds - state.jumpSince);
+    switch (state.jump) {
+    case JumpPhase::Start: return std::clamp(inPhase / rules.jumpStartSeconds, 0.0, 1.0);
+    case JumpPhase::Airborne: return inPhase;
+    case JumpPhase::Land: return std::clamp(inPhase / rules.jumpLandSeconds, 0.0, 1.0);
+    case JumpPhase::Grounded: break;
+    }
+    return 0.0;
+}
+
+// A change of weapons: the one in hand goes down to the lowered pose while it is put away, the next comes up from it
+// while it is taken out; putting away outranks taking out (a change while the next is taken out starts again).
+float LoweredOf(const AnimationInput& input) noexcept {
+    const double now = input.seconds;
+    const auto during = [now](const std::optional<double>& start, const std::optional<double>& end) {
+        return start && end && now >= *start && now < *end;
+    };
+    if (during(input.hideStart, input.hideEnd)) return static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));
+    if (during(input.drawStart, input.drawEnd)) return static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));
+    return 0.0F;
+}
+
+// The progress, 0 to 1, of an action of this life that started at start and lasts span; nullopt outside it.
+std::optional<double> ProgressOf(const AnimationInput& input, const std::optional<double>& start, const double span) noexcept {
+    const double now = input.seconds;
+    if (!start || *start < input.lifeSeconds || now < *start || now >= *start + span) return std::nullopt;
+    return (now - *start) / span;
+}
+
+// The progress, 0 to 1, of an action of this life that started at start and lasts span, held at 1 once it is over;
+// 0 without one of this life.
+double HeldProgressOf(const AnimationInput& input, const std::optional<double>& start, const double span) noexcept {
+    if (!start || *start < input.lifeSeconds || !(span > 0)) return 0.0;
+    return std::clamp((input.seconds - *start) / span, 0.0, 1.0);
+}
+
+std::optional<double> ReloadProgressOf(const AnimationInput& input) noexcept {
+    if (!input.reloadStart || !input.reloadEnd || !(*input.reloadEnd > *input.reloadStart)) return std::nullopt;
+    return ProgressOf(input, input.reloadStart, *input.reloadEnd - *input.reloadStart);
+}
+
 } // namespace
 
 ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
@@ -212,53 +274,67 @@ ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, 
         pose.lowerSeconds = std::max(0.0, now - input.lifeSeconds);
         return pose;
     }
-    // Negative pitch looks up.
-    pose.aim = input.pitch < 0 ? -std::min(1.0F, -input.pitch / rules.aimUpRadians) : std::min(1.0F, input.pitch / rules.aimDownRadians);
-    const double inPhase = std::max(0.0, now - state.jumpSince);
+    pose.aim = AimOf(input, rules);
     switch (state.jump) {
-    case JumpPhase::Start:
-        pose.lower = LowerClip::JumpStart;
-        pose.lowerSeconds = std::clamp(inPhase / rules.jumpStartSeconds, 0.0, 1.0);
-        break;
-    case JumpPhase::Airborne:
-        pose.lower = LowerClip::JumpLoop;
-        pose.lowerSeconds = inPhase;
-        break;
-    case JumpPhase::Land:
-        pose.lower = LowerClip::JumpLand;
-        pose.lowerSeconds = std::clamp(inPhase / rules.jumpLandSeconds, 0.0, 1.0);
-        break;
-    case JumpPhase::Grounded:
-        break;
+    case JumpPhase::Start: pose.lower = LowerClip::JumpStart; break;
+    case JumpPhase::Airborne: pose.lower = LowerClip::JumpLoop; break;
+    case JumpPhase::Land: pose.lower = LowerClip::JumpLand; break;
+    case JumpPhase::Grounded: break;
     }
+    pose.lowerSeconds = JumpTimeOf(state, input, rules);
     pose.holding = input.holding;
     pose.shotClip = input.shotClip;
-    // A change of weapons: the one in hand goes down to the lowered pose while it is put away, the next comes up from
-    // it while it is taken out; putting away outranks taking out (a change while the next is taken out starts again).
-    const auto during = [now](const std::optional<double>& start, const std::optional<double>& end) {
-        return start && end && now >= *start && now < *end;
-    };
-    if (during(input.hideStart, input.hideEnd)) {
-        pose.lowered = static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));
-    } else if (during(input.drawStart, input.drawEnd)) {
-        pose.lowered = static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));
-    }
+    pose.lowered = LoweredOf(input);
     // Only actions of this life; a hit outranks a reload, a reload a shot.
-    const auto within = [&](const std::optional<double>& start, const double span) {
-        return start && *start >= input.lifeSeconds && now >= *start && now < *start + span;
-    };
-    if (within(input.hitSeconds, rules.hitSeconds)) {
+    if (const auto hit = ProgressOf(input, input.hitSeconds, rules.hitSeconds)) {
         pose.upper = input.hitPart == HitPart::Head ? UpperClip::HitHead : UpperClip::Hit;
-        pose.upperProgress = (now - *input.hitSeconds) / rules.hitSeconds;
-    } else if (input.reloadStart && input.reloadEnd && *input.reloadEnd > *input.reloadStart &&
-               within(input.reloadStart, *input.reloadEnd - *input.reloadStart)) {
+        pose.upperProgress = *hit;
+    } else if (const auto reload = ReloadProgressOf(input)) {
         pose.upper = UpperClip::Reload;
-        pose.upperProgress = (now - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart);
-    } else if (const double shot = SetShotSeconds(rules, input.holding); within(input.shotSeconds, shot)) {
+        pose.upperProgress = *reload;
+    } else if (const auto shot = ProgressOf(input, input.shotSeconds, SetShotSeconds(rules, input.holding))) {
         pose.upper = UpperClip::Shoot;
-        pose.upperProgress = (now - *input.shotSeconds) / shot;
+        pose.upperProgress = *shot;
     }
     return pose;
+}
+
+ProfileValues ProfileValuesOf(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
+    ProfileValues values;
+    values.dead = input.dead;
+    values.jump = state.jump;
+    values.crouched = input.crouched;
+    values.holding = input.holding;
+    values.move = static_cast<float>(state.moveWeight);
+    values.run = static_cast<float>(state.jogWeight);
+    values.aim = AimOf(input, rules);
+    values.lowered = LoweredOf(input);
+    const double now = input.seconds;
+    values.lifeSeconds = now - input.lifeSeconds;
+    // Dead, this death's (the state may not have seen it yet: a shot judged in the step it begins); alive, the last.
+    const std::optional<double> died = input.dead ? std::optional<double>{input.lifeSeconds} : state.diedAt;
+    values.deathSeconds = died ? std::max(0.0, now - *died) : 0.0;
+    values.gaitCycles = state.cycles;
+    // The jump's phases: the one it is in from its moment (JumpTimeOf), the others as the state kept them.
+    const double inPhase = JumpTimeOf(state, input, rules);
+    values.jumpStartProgress =
+        state.jump == JumpPhase::Start ? inPhase : std::clamp((now - state.leftGround) / rules.jumpStartSeconds, 0.0, 1.0);
+    values.jumpAirSeconds = state.jump == JumpPhase::Airborne ? inPhase : std::max(0.0, now - (state.leftGround + rules.jumpStartSeconds));
+    values.jumpLandProgress = state.jump == JumpPhase::Land ? inPhase : std::clamp((now - state.landed) / rules.jumpLandSeconds, 0.0, 1.0);
+    // Each action on its own, while it lasts: which one shows is the profile's (its priorities).
+    if (ProgressOf(input, input.hitSeconds, rules.hitSeconds)) values.hit = input.hitPart == HitPart::Head ? ActionHit::Head : ActionHit::Body;
+    values.reloading = ReloadProgressOf(input).has_value();
+    const double shotSpan = SetShotSeconds(rules, input.holding);
+    values.firing = ProgressOf(input, input.shotSeconds, shotSpan).has_value();
+    values.hitProgress = HeldProgressOf(input, input.hitSeconds, rules.hitSeconds);
+    // The reload the input gives, else the last the state kept.
+    const bool given = input.reloadStart && input.reloadEnd;
+    const std::optional<double>& reloadStart = given ? input.reloadStart : state.reloadStart;
+    const std::optional<double>& reloadEnd = given ? input.reloadEnd : state.reloadEnd;
+    values.reloadProgress = reloadStart && reloadEnd ? HeldProgressOf(input, reloadStart, *reloadEnd - *reloadStart) : 0.0;
+    values.shotProgress = HeldProgressOf(input, input.shotSeconds, shotSpan);
+    values.shotClip = input.shotClip;
+    return values;
 }
 
 } // namespace object_fps_pvp::sim

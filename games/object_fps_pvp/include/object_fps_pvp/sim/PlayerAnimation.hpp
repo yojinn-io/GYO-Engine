@@ -118,7 +118,8 @@ struct AnimationInput final {
     std::uint32_t shotClip = 0;
 };
 
-// The locomotion one player carries from moment to moment.
+// The locomotion one player carries from moment to moment, and when its last jump, landing, reload and death began:
+// their clips keep their own time once they are over (a clip fading out does not start again).
 struct Locomotion final {
     bool started = false;
     double seconds = 0;
@@ -130,6 +131,11 @@ struct Locomotion final {
     JumpPhase jump = JumpPhase::Grounded;
     double jumpSince = 0;
     bool grounded = true;
+    double leftGround = 0;  // the last jump's start (its Start phase's)
+    double landed = 0;      // the last landing's start
+    std::optional<double> reloadStart;  // the last reload's span (AnimationInput::reloadStart, reloadEnd)
+    std::optional<double> reloadEnd;
+    std::optional<double> diedAt;  // the last death's start
 };
 
 // Moves the locomotion to input.seconds. A step longer than maxFrameDeltaSeconds counts as that long; a planar jump
@@ -156,5 +162,45 @@ struct ActionPose final {
     std::uint32_t shotClip = 0;
 };
 [[nodiscard]] ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
+
+// The hit a player's upper body plays: the head's, or the body's for any other part.
+enum class ActionHit : std::uint8_t { None = 0, Body = 1, Head = 2 };
+
+// What the character's animation profile (characters/player/animation_profile.json) picks and plays by, for one player
+// at a moment, in the game's words: its dimensions, parameters, clocks and variant. The character turns them into the
+// profile's indices (character/CharacterRig.hpp); which clip each means is the profile's.
+struct ProfileValues final {
+    // The dimensions.
+    bool dead = false;
+    JumpPhase jump = JumpPhase::Grounded;
+    bool crouched = false;
+    // Only actions of this life, each while it lasts.
+    ActionHit hit = ActionHit::None;
+    bool reloading = false;
+    bool firing = false;
+    std::uint32_t holding = 0;  // AnimationInput::holding
+    // The parameters: the gait's share (0 standing, 1 moving) and the jog's share of it, the aim (-1 fully up, 0
+    // neutral, 1 fully down), and how far the upper body has gone to the lowered pose of a change of weapons.
+    float move = 0;
+    float run = 0;
+    float aim = 0;
+    float lowered = 0;
+    // The clocks: the seconds of this life, the seconds of the last death (from 0), the gait cycles walked, the jump's
+    // phases (the start's and the landing's progress, 0 to 1, and the seconds in the air), and each action's progress,
+    // 0 to 1. Each keeps going, or holds at its end, once its phase or action is over (a clip fading out keeps its own
+    // time, as Bevy's do); an action of an earlier life is 0.
+    double lifeSeconds = 0;
+    double deathSeconds = 0;
+    double gaitCycles = 0;
+    double jumpStartProgress = 0;
+    double jumpAirSeconds = 0;
+    double jumpLandProgress = 0;
+    double hitProgress = 0;
+    double reloadProgress = 0;
+    double shotProgress = 0;
+    // The variant: which of the shot clips a shot plays (AnimationInput::shotClip).
+    std::uint32_t shotClip = 0;
+};
+[[nodiscard]] ProfileValues ProfileValuesOf(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
 
 } // namespace object_fps_pvp::sim

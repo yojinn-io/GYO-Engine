@@ -4914,7 +4914,15 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
     // on its first step) over the steps either side, within one loop of the idle from here.
     const std::uint64_t dropAt = written.front() + 1;
     const Math::Vec3 drop = Math::Normalize(headAt(dropAt, 1) - headAt(dropAt, 0));
-    const double idleSeconds = C::RoleClip(*ShippedContent()->character, steady.holding, C::Clip::Idle)->duration;
+    // The loop of the idle the held set plays under the legs (the profile's first layer, standing still).
+    const C::CharacterRig& character = *ShippedContent()->character;
+    C::BodyPoser poser = C::MakeBodyPoser(character);
+    GYO::Engine::Animation::LayerFades fades;
+    sim::AnimationInput still;
+    still.holding = steady.holding;
+    const GYO::Engine::Animation::PlanSample idle =
+        C::ResolveBody(character, sim::Locomotion{}, still, fades, poser).layers.front().Entries().front().samples[0];
+    const double idleSeconds = character.clips[character.binding.clips[idle.clip]].duration;
     const auto loop = static_cast<std::uint64_t>(std::ceil(idleSeconds * 1e9 / static_cast<double>(kStep)));
     std::uint64_t across = TickOf(match) + 1;
     float most = 0.0F;
