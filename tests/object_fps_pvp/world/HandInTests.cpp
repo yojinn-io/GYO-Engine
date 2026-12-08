@@ -976,7 +976,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
     CHECK(peerBack.peer == 0);
 
-    // A kind past the three, a refusal past the eleven (the byte after them says none), do not read.
+    // A kind past the three, a refusal past the eleven (0 says none, a refusal is its value plus one), do not read.
     const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
         std::vector<std::byte> bytes;
         N::NetWriter writer(bytes);
@@ -988,9 +988,17 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     };
     CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{2}), "the byte after the number is the kind");
     CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{3}), "[pvp-i4m-wire-unknown] an unknown kind");
-    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{10}), "the byte after the number is the refusal");
-    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{11}), "eleven: none refused");
+    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{11}), "the byte after the number is the refusal");
     CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{12}), "[pvp-i4m-wire-unknown] an unknown refusal");
+    // None is the byte 0, whatever refusals there are.
+    std::vector<std::byte> bytes;
+    N::NetWriter writer(bytes);
+    PW::ItemRequestResultCodec().encode(writer, done);
+    CHECK_MESSAGE(bytes.at(8) == std::byte{0}, "[pvp-i4m-wire-done-zero] none refused: 0");
+    PW::ItemRequestResult first{0, 10, PW::ItemRefusal::NoPlayer, 0};
+    bytes.clear();
+    PW::ItemRequestResultCodec().encode(writer, first);
+    CHECK_MESSAGE(bytes.at(8) == std::byte{1}, "[pvp-i4m-wire-done-zero] the first refusal: 1");
 }
 
 TEST_CASE("world: item requests: the ledger keeps each user's latest 256 results, the oldest dropped first") {

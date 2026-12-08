@@ -13004,6 +13004,45 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Match asks a connection*",
    "expect": "pvp-i4m-ask-noplayer"
+  },
+  {
+   "id": "pvp-i4m-drop-air",
+   "what": "a drop at the feet (a wall or the bounds before the player) stays at the feet's height, in the air at a jump",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (blocked) at = body.feet;\n",
+   "replace": "    if (blocked) return OnGround{body.feet, body.yaw};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a drop puts the item*",
+   "expect": "pvp-i4m-drop-air"
+  },
+  {
+   "id": "pvp-i4m-wire-done-moves",
+   "what": "none refused is written as the count of refusals: a refusal added changes its byte",
+   "guards": [
+    "inventory-i4-move-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
+   "find": "static_cast<std::uint8_t>(static_cast<std::uint8_t>(*v.refused) + 1U) : std::uint8_t{0}",
+   "replace": "static_cast<std::uint8_t>(static_cast<std::uint8_t>(*v.refused) + 1U) : kItemRefusals",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: the codecs read back*",
+   "expect": "pvp-i4m-wire-done-zero"
+  },
+  {
+   "id": "pvp-i4m-solo-not-asked",
+   "what": "a Solo World does not put its own drop into its ledger",
+   "guards": [
+    "inventory-i4-move-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ItemRequestsSent.cpp",
+   "find": "        ledger->inbox.push_back(PW::ItemAsked{player, user->userId, 0, requests->next++, *drop});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the room*",
+   "expect": "pvp-i4m-drop-solo"
   }
  ]
 }

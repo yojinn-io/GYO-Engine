@@ -229,20 +229,20 @@ private:
 
 // Where an item a player drops lands (declaration 4.3.4): drop_distance before its feet along its facing, facing as it
 // does; a wall between (the walls a shot meets, from the feet raised by the body's radius) or the arena's bounds past
-// there: at its feet. Its height: the first face below (a wall's top or the floor plane), looked for from that raised
-// height down to the kill height; none: its feet's.
+// there: at its feet. Either way its height is the first face below (a wall's top or the floor plane), looked for from
+// that raised height down to the kill height; none: its feet's. (A player in the air drops onto what is below it.)
 Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const GameRules& rules, const PlayerBody& body) {
     const float distance = rules.tables.groundItems.dropDistance;
     const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
     const Math::Vec3 raised = body.feet + Math::Vec3{0.0F, rules.body.radius, 0.0F};
-    const Math::Vec3 at = body.feet + ahead * distance;
+    Math::Vec3 at = body.feet + ahead * distance;
     bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;
     if (!blocked) {
         auto wall = P::CastRay(walls, Math::Ray{raised, ahead}, distance);
         if (!wall) return Base::Err(std::move(wall).error());
         blocked = wall->has_value();
     }
-    if (blocked) return OnGround{body.feet, body.yaw};
+    if (blocked) at = body.feet;
     const Math::Ray down{Math::Vec3{at.x, raised.y, at.z}, Math::Vec3{0.0F, -1.0F, 0.0F}};
     std::optional<float> below = FloorAlong(rules, down);
     if (const float range = raised.y - rules.arena.killHeight; range > 0.0F) {

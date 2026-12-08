@@ -324,7 +324,9 @@ TEST_CASE("world: item requests: a drop puts the item before the player on the g
         if (match.World().Get<PW::PlayerBody>(id) == nullptr && match.World().Get<PW::Item>(id) == nullptr) match.World().Despawn(id);
     }
     const float depth = match.World().Resource<PW::GameRules>()->arena.depth;
-    const K::EntityId edge = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 20)}, {6.5F, 0.0F, depth - 0.2F}, 0.0F);
+    const K::EntityId edge = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 20)}, {6.5F, 0.0F, depth - 0.3F}, 0.0F);
+    // In the air (as at a jump's top): what it drops falls onto the floor below, at its feet or not.
+    match.World().GetMut<PW::PlayerBody>(edge)->feet.y = 1.5F;
     const Math::Vec3 edgeFeet = match.World().Get<PW::PlayerBody>(edge)->feet;
     REQUIRE(edgeFeet.z + ahead.z * distance > depth);
     const K::EntityId twenty = match.InSlot(edge, kPocket1);
@@ -332,6 +334,7 @@ TEST_CASE("world: item requests: a drop puts the item before the player on the g
     REQUIRE(match.World().Get<PW::OnGround>(twenty) != nullptr);
     const Math::Vec3 atEdge = match.World().Get<PW::OnGround>(twenty)->position;
     CHECK_MESSAGE((atEdge.x == doctest::Approx(edgeFeet.x) && atEdge.z == doctest::Approx(edgeFeet.z)), "[pvp-i4m-drop-bounds] past the bounds: at its feet: " << atEdge.z);
+    CHECK_MESSAGE(std::abs(atEdge.y) < 0.05F, "[pvp-i4m-drop-air] in the air: on the floor below, not in the air: " << atEdge.y);
     // A container drops with what is inside it.
     const K::EntityId pack = match.InSlot(player, kBackpack);
     REQUIRE(!match.Ask(player, Move(match.InSlot(player, kPrimary), pack, 1)).refused);

@@ -24,6 +24,10 @@
 - **漏斗裡的 `NoPlayer` 也不記進帳本**（第 4.2 節補明）：`AskItemRequests` 的 `NoPlayer` 本來就不記；漏斗裡（Local 的請求、或請求到了而玩家這一步沒了）的 `NoPlayer` 原本會記，兩條路不一致。`NoPlayer` 不是「做過的請求」，不記；同一個編號在使用者有玩家後照常執行。
 - `Gone` 與 `OutOfReach` 照第 4.2 節的定義判（地上的件是「不在自己的樹裡」＝`OutOfReach`，不是 `Gone`）：實作原本只認 held 的件，已改，不動宣告。
 
+修訂 5（2026-12-08，第 5 步的純粹 Code Review〔Fable／high〕指出、卡片照改）：
+- **放腳下時也往下找面**（第 4.3.4 節）：原本被擋住（碰牆或超出場地）時直接放在腳的位置，玩家在空中（跳起）時物品會停在半空，和沒被擋的那支不一致。改成先決定水平位置（前方或腳下），再一律往下找第一個面。
+- **`ItemRequestResult` 的拒絕原因位元組**（第 4.2 節 codec）：原本「成功」寫成拒絕原因的個數（11），I4-search 加原因時這個值會跟著變。改成 0＝成功、其餘＝原因＋1；加原因不動「成功」的值。仍是版本 1（還沒有出貨的資料）。
+
 ---
 
 ## 0. 結論先講
@@ -144,7 +148,7 @@ struct ItemRequestResult final {                                              //
 - **Local**：Client 的 World 就是權威，請求直接放進 `inbox`（actor＝本機玩家、peer＝0），結果在同一個 World 收到。
 - **冪等**：`ItemRequestLedger`（權威的資源，不進 summary，照 `SeatedPlayers`）每個使用者記最近 256 個執行過的 `request` 與它的結果（先進先出）。同一個編號再來：不執行，回記下的結果。亂序沒關係（不靠編號遞增）。限制：被擠出 256 個之外的舊編號再送會再執行一次——要在那之後送了 256 個新請求才可能，寫明、不處理。
 - **編號**：Client 每一局開始時抽一個 64 位元的亂數當起點，之後每個請求 +1。Client 程式重開後重新抽，所以不會撞到上一個程式的編號。
-- **codec**：`ItemRequest`、`ItemRequestResult` 各一個，版本 1；每個欄位定長寫（`EntityId` 8 bytes、`slot` 與 `count` 4 bytes、`kind` 1 byte）；`kind` 或拒絕的原因不認得＝`decode` 回 false（net 丟掉並計數）。加了一個 Client 訊息與一個 Server 訊息，net 的協議 hash 會變（預期：舊 Client 連不上新 Match）。
+- **codec**：`ItemRequest`、`ItemRequestResult` 各一個，版本 1；每個欄位定長寫（`EntityId` 8 bytes、`slot` 與 `count` 4 bytes、`kind` 1 byte）；拒絕的原因 1 byte：0＝成功，其餘＝原因＋1（修訂 5）；`kind` 或拒絕的原因不認得＝`decode` 回 false（net 丟掉並計數）。加了一個 Client 訊息與一個 Server 訊息，net 的協議 hash 會變（預期：舊 Client 連不上新 Match）。
 
 ### 4.3 每種操作
 
@@ -175,7 +179,7 @@ struct ItemRequestResult final {                                              //
 #### 4.3.4 丟下（Drop）
 
 - 整件丟（疊整疊丟、容器連內容丟）；同一批指令拿掉 `ItemIn`、放 `OnGround`。
-- 位置：玩家腳的位置往面向的水平方向 `drop_distance` 公尺，朝向＝玩家的朝向。玩家腳到那一點之間碰到牆（照開槍用的同一組牆），或那一點超出場地的寬深（修訂 3），就放在腳下。高度：從那一點往下找第一個面（牆盒的頂或地板平面）；找不到就放在腳的高度。
+- 位置：玩家腳的位置往面向的水平方向 `drop_distance` 公尺，朝向＝玩家的朝向。玩家腳到那一點之間碰到牆（照開槍用的同一組牆），或那一點超出場地的寬深（修訂 3），就放在腳下。高度（前方或腳下都一樣，修訂 5）：從那一點往下找第一個面（牆盒的頂或地板平面）；找不到就放在腳的高度。
 - `drop_distance` 是規則資料：`rules/ground_item_rules.json` 升到第 2 版，加 `drop_distance`（出貨 0.6；必填，程式不留預設），進 `rulesDigest`。地上物品的規則本來就在這張表（`reach`），丟下屬同一類。
 - lightyear 的範例同一個形：丟下在 Server 的 System 裡同一批指令拿掉持有的關係、加上地上的物理（`lightyear/examples/timeline_switch/src/server.rs:91-103`）。
 

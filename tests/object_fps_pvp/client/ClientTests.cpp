@@ -3111,6 +3111,28 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
             setup.Solo().Insert(own, dead);
             setup.Frames(16);
             CHECK(setup.Solo().Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+            // G with a weapon in hand: the Solo World drops it (the request goes into its own ledger, no Match).
+            K::World& solo = setup.Solo();
+            K::EntityId inHand = 0;
+            if (const std::uint32_t slot = solo.Get<PW::ActiveItem>(own)->slot; slot != 0) {
+                for (const K::EntityId id : *solo.Get<PW::HeldItems>(own)) {
+                    if (solo.Get<PW::ItemIn>(id)->slot == slot) inHand = id;
+                }
+            } else {
+                inHand = 7'000'001;
+                solo.Insert(inHand, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nailer_v2")});
+                solo.Insert(inHand, PW::Magazine{12});
+                solo.Insert(inHand, PW::WeaponTiming{});
+                solo.Insert(inHand, PW::ItemIn{own, 1});
+                solo.Insert(own, PW::ActiveItem::Holding(1));
+                setup.Frames(2);
+            }
+            REQUIRE(inHand != 0);
+            setup.Next().keys.push_back(Key(I::KeyCode::G));
+            setup.Frame();
+            setup.Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+            REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::OnGround>(inHand) != nullptr; }), "[pvp-i4m-drop-solo] G: the Solo World dropped it");
+            CHECK(solo.Get<PW::ItemIn>(inHand) == nullptr);
         }
         // Give the pointer back: the pause canvas, and the Solo World's time stops.
         setup.Press(I::KeyCode::Escape);

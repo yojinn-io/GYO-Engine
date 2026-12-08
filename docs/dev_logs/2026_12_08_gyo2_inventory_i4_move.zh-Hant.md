@@ -102,10 +102,41 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-move 任務卡）。分支 `cla
 
 ## 驗證（本機 macOS x86_64，`test` preset）
 
-- `ctest -L "cpu|shader" -j4`：298/298 通過（設計審查修正之後）。第一次完整跑時有 4 個逾時（同時有別的會話在建置，load 約 50），單獨重跑都通過，之後 `-j4` 全過。
+- `ctest -L "cpu|shader" -j4`：298/298 通過（設計審查修正之後一次、Code Review 修正之後一次）。第一次完整跑時有 4 個逾時（同時有別的會話在建置，load 約 50），單獨重跑都通過，之後 `-j4` 全過。
 - 核心 PvP 改前改後（`gyo_object_fps_pvp_core_script`，靜態連結；改前 `3faf31523`，改後為審查修正之後的工作樹）：一般輸出逐位元組相同；`--check` 通過。`--report` 只差在：協議 hash（多了 `ItemRequestResult v1`）、System 名 `PickUpItems`→`MoveItems`、net Module 的三個 one-end-only 項（`DeliverClientMessages:ItemRequest`、`CollectClientMessages:ItemRequest`、`DeliverServerMessages:ItemRequestResult`）。審查修正前後的 `--report` 相同。
 - 突變（D184，只跑相關的）：
   - 第一輪 65 條：61 killed；`pvp-i4m-no-ledger` survived、`pvp-i4m-drop-wall` 與 `pvp-i4m-drop-press-repeats` wrong_failure、`pvp-pickup-holstered-kept` build_failed（原因與處理見上）。
   - 修正後重跑那 4 條加審查修正的 7 條新突變（`pvp-i4m-ground-gone`、`change-both-gone`、`noplayer-kept`、`drop-bounds`、`drop-top`、`s6-no-draw`、`ask-user`）：10/11，`pvp-i4m-drop-bounds` 存活（場地邊緣的牆蓋住了邊界判斷）；補測試後與丟下的另兩條一起重跑 3/3 killed。
+  - Code Review 修正之後：三條新突變（`pvp-i4m-drop-air`、`wire-done-moves`、`solo-not-asked`）加動到的檔的既有突變（丟下三條、`no-resend`、`ledger-unbounded`、`ask-user`）9/9 killed。
   - 合併前的完整重跑另記（背景）。
-- 純粹 Code Review 與 L1 三平台：見下一段（跑完補）。
+- 純粹 Code Review：見下一段。L1 三平台：跑完補。
+
+## 純粹 Code Review（Fable 5.2／high，`pure-code-reviewer`；prompt 只給範圍 `3faf31523..HEAD`）
+
+沒有擋下的邏輯錯誤。18 項，分三類處理。
+
+### 本批照改（修訂 5）
+
+| # | 指出 | 處理 |
+| --- | --- | --- |
+| 10 | `DropPlace` 被擋住時直接放腳的位置、不往下找面：跳起時丟的東西停在半空 | 先決定水平位置，再一律往下找面。測試 `[pvp-i4m-drop-air]`，突變 `pvp-i4m-drop-air` |
+| 12（部分） | `ItemRequestResult` 的「成功」寫成拒絕原因的個數，加原因時會變 | 0＝成功、其餘＝原因＋1。測試 `[pvp-i4m-wire-done-zero]`，突變 `pvp-i4m-wire-done-moves` |
+| 3（測試缺口） | Solo 的 G 鍵沒有測試（Local World 的測試自己放 `inbox`，沒經過 `AskLocalItemRequests`） | 單人遊戲的測試加一段 G 鍵丟下 `[pvp-i4m-drop-solo]`，突變 `pvp-i4m-solo-not-asked` |
+| 13（部分） | `SendItemRequests` 在 `Get()` 之後還判斷「不同才寫」 | 直接寫 |
+
+### 交主會話與使用者決定（結構，影響範圍大於本批）
+
+| # | 指出 | 我的看法 |
+| --- | --- | --- |
+| 1 | 搬／拆／丟是「檢查＋改 ECS」混在 `Carry` 裡，沒有沿用 `PlanPickup` 的「純規劃再套用」；每個變更要同步改 `OwnTree`、指令、`MoveStep` 的四個集合 | 同意方向。改成 `PlanMove` 純函式後，規則可以不起 World 測、Client 也能用（I4-ui 的提示會需要）。建議在 I4-ui 之前做一張重構卡 |
+| 2 | `ActiveItem` 由兩個 System 寫；`LeaveHand` 在預判 `SwitchWeapons` 的取消分支 | 同意。把「手上的格沒有武器→換到預設武器」放回 `SwitchWeapons`，漏斗只停換彈，兩端自然算出同一結果（Client 的預測也對）。牽動已核准的 S6′（宣告 4.5），先問 |
+| 3 | Client 的 Sim 與 Solo 走兩條路（Message／直接放 `inbox`），`NoPlayer` 有兩個產生點 | 同意。Local World 也掛一個讀 `ItemRequest` 的入列 System，入列只存 `{user, peer, request, op}`、由漏斗解析玩家。和 1 一起做 |
+| 4、5、6 | 樹的走訪有六種寫法、深度慣例五種；`HeldEntry::in == 0` 的哨兵讓子樹不能直接嫁接；「能不能放進某格」有兩種編碼 | 同意，和 1 同一張卡 |
+| 8、11 | frame↔fixed 的信箱兩端各刻一次、帳本三種職責同一個公開 struct；`GroundItems` 檔已經不只是地上物品 | 同意，和 1 同一張卡（拆檔＋小型別） |
+
+### 記下、不改
+
+- 9（`MoveItems` 回 `Err` 時之後的請求沒回覆）：System 回 `Err` 時 World 結束（`WorldFailure`），不需要原子性。
+- 7（`PlanPickup` 的 `height = 1` 預設值讓 Client 提示與權威可能不同）：只在巢狀容器逼近深度上限時發生；Client 看不到地上容器的內容，本來就算不出高度。和 1 的卡一起拿掉預設值。
+- 4 的一部分（`ShowPlayers` 向上走沒有上限）：`ItemIn` 成環由漏斗的 `Cycle` 擋，不加防誤用的守衛。
+- 12 的其餘（`ItemOp` 改 variant、`{refused, left}` 三個 struct）、13 的 `recent` 沒有讀者（留給 I4-ui）、14（`carried` 的三態）、15（依 userId 找玩家多兩份）、16（寫死的鍵與版本字面值）、17（測試綁出貨內容、寫死 id）、18（`RoundStacks` 每次重建）：輕微或既有寫法，交後續整理。

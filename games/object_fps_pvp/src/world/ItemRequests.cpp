@@ -89,17 +89,18 @@ N::Codec<ItemRequest> ItemRequestCodec() {
             [](N::NetReader& r, ItemRequest& v) { return r.Value(v.request) && ReadOp(r, v.op); }, 1};
 }
 
-// The Peer is not on the wire (the recipient's); a Client reads 0. A refusal is a byte: kItemRefusals for none.
+// The Peer is not on the wire (the recipient's); a Client reads 0. A refusal is a byte: 0 for none, else the refusal
+// plus one (so none keeps its byte when refusals are added).
 N::Codec<ItemRequestResult> ItemRequestResultCodec() {
     return {[](N::NetWriter& w, const ItemRequestResult& v) {
                 w.Value(v.request);
-                w.Value(v.refused ? static_cast<std::uint8_t>(*v.refused) : kItemRefusals);
+                w.Value(v.refused ? static_cast<std::uint8_t>(static_cast<std::uint8_t>(*v.refused) + 1U) : std::uint8_t{0});
                 w.Value(v.left);
             },
             [](N::NetReader& r, ItemRequestResult& v) {
                 std::uint8_t refused = 0;
                 if (!r.Value(v.request) || !r.Value(refused) || refused > kItemRefusals) return false;
-                v.refused = refused == kItemRefusals ? std::nullopt : std::optional{static_cast<ItemRefusal>(refused)};
+                v.refused = refused == 0 ? std::nullopt : std::optional{static_cast<ItemRefusal>(refused - 1U)};
                 return r.Value(v.left);
             },
             1};

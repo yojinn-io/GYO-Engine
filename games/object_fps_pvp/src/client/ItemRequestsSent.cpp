@@ -59,7 +59,7 @@ K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<
         return {};
     }
     ClientItemRequests& state = requests.Get();
-    if (state.match != info->matchId) state.match = info->matchId;
+    state.match = info->matchId;
     if (state.carried && info->matchId != 0) {
         if (state.carried->match == info->matchId) {
             for (const PW::ItemRequest& again : state.carried->requests) {
