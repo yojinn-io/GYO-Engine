@@ -60,7 +60,7 @@ endif()
 # The tests' CPU references of the tonemapping curves (sdl_gpu.hdr) and of the PBR lighting (sdl_gpu.lighting) are
 # render's tests' (tests/common/render).
 target_include_directories(gyo_sdl_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src "${GYO_REPOSITORY_ROOT}/tests/common/render")
-# A failed SDL assertion ends the run, no dialog (plugins/sdl/tests/adapters/sdl/UnattendedAssertions.hpp).
+# A failed SDL assertion ends the run, no dialog (plugins/sdl/tests/support/UnattendedAssertions.hpp).
 target_link_libraries(gyo_sdl_gpu_tests PRIVATE gyo_sdl_unattended_assertions)
 target_link_libraries(gyo_sdl_gpu_tests PRIVATE GYO::SDLGPU GYO::SDLWindow GYO::RenderWorld GYO::Render GYO::Input GYO::Window
                       GYO::Camera GYO::Transform
