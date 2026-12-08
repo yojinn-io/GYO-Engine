@@ -59,7 +59,9 @@ file(STRINGS "${sdl3_SOURCE_DIR}/src/video/cocoa/SDL_cocoakeyboard.m" gyo_sdl3_p
     REGEX "gyo-cocoa-ime-composing-keydown" LIMIT_COUNT 1)
 file(STRINGS "${sdl3_SOURCE_DIR}/src/video/cocoa/SDL_cocoawindow.m" gyo_sdl3_fullscreen_patched
     REGEX "gyo-cocoa-fullscreen-fail-state" LIMIT_COUNT 1)
-if(NOT gyo_sdl3_patched OR NOT gyo_sdl3_fullscreen_patched)
+file(STRINGS "${sdl3_SOURCE_DIR}/src/gpu/d3d12/SDL_gpu_d3d12.c" gyo_sdl3_d3d12_cookie_patched
+    REGEX "gyo-d3d12-info-callback-cookie" LIMIT_COUNT 1)
+if(NOT gyo_sdl3_patched OR NOT gyo_sdl3_fullscreen_patched OR NOT gyo_sdl3_d3d12_cookie_patched)
     message(FATAL_ERROR
         "The SDL source at ${sdl3_SOURCE_DIR} lacks GYO's patches; apply "
         "${CMAKE_CURRENT_LIST_DIR}/patches/*.patch to it (docs/architecture/target/v2/sdl.zh-Hant.md, SDL patches).")
