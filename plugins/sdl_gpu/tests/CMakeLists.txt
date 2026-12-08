@@ -48,7 +48,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json" CONTENT "${gyo_shader_required_table}\n")
 add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
                HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp ShaderDataTests.cpp AntiAliasTests.cpp PostProcessTests.cpp EffectsTests.cpp
-               LinkageTests.cpp)
+               LinkageTests.cpp TextureCompressTests.cpp)
 add_dependencies(gyo_sdl_gpu_tests gyo_sdl_gpu_test_shaders)
 target_compile_definitions(gyo_sdl_gpu_tests PRIVATE "GYO_SDL_GPU_TEST_SHADER_DIR=\"${gyo_test_shader_dir}\"")
 # Whether this build compiled DXIL, so sdl_gpu.linkage knows it has pairs to read (and skips none silently).
@@ -105,6 +105,8 @@ add_test(NAME sdl_gpu.lighting COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu li
 # The directional lights' shadows (C declaration 2.4 L5): two cascades on a Depth array's layers, the overlap, the
 # filters, a receiver that takes none, depth clamp; each picture against the scene without the shadow or the sun.
 add_test(NAME sdl_gpu.shadow COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu shadow:*")
+# Compressed textures and their levels (render-pipeline F declaration 1.3 points 7 and 8, F1-T8).
+add_test(NAME sdl_gpu.texture_compress COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu texture compress:*")
 # A game's shaders (render-pipeline declaration 18): the data's errors counted, the shaders let go of with RenderShaders.
 add_test(NAME sdl_gpu.game_shader COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu game shader:*")
 # Effects (render-effects declaration E.4, E.5): BlendMode::Add in each kind of pass, on bytes and on a Hdr picture,
@@ -124,7 +126,7 @@ add_test(NAME sdl_gpu.framedraws COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu 
 add_test(NAME sdl_gpu.unwritten COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu unwritten:*" --no-skip)
 # Prints the declared frame-time budget's measurement (render.zh-Hant.md section 2); judges nothing.
 add_test(NAME sdl_gpu.budget COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu budget:*" -s)
-set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.msaa sdl_gpu.fxaa sdl_gpu.fog sdl_gpu.bloom sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.game_shader sdl_gpu.effects sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
+set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.msaa sdl_gpu.fxaa sdl_gpu.fog sdl_gpu.bloom sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.texture_compress sdl_gpu.game_shader sdl_gpu.effects sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.contracts sdl_gpu.framedraws sdl_gpu.shader_data PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.unwritten PROPERTIES LABELS "cpu" TIMEOUT 60 PASS_REGULAR_EXPRESSION "\\[gt-unwritten-asserted\\]")

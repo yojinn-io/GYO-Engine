@@ -9,8 +9,9 @@ include_guard(GLOBAL)
 # that (TYPE, FROM) into what is deployed, of format TO. Only units a build
 # configures can register (Design Invariant SDL-2), and only the products
 # carrying UNIT use it. COMMAND is the program and its fixed arguments (the
-# assembler appends --input, --settings, --output, --output-settings and
-# --dependencies); DEPENDS names the targets or files that make it.
+# assembler appends --input, --settings, --output, --output-settings,
+# --dependencies and --keep: asset_processing.py's command line contract,
+# version 2); DEPENDS names the targets or files that make it.
 function(gyo_register_content_processor)
     cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;VERSION;UNIT;TYPE;FROM;TO" "COMMAND;DEPENDS")
     if(DEFINED ARG_UNPARSED_ARGUMENTS OR NOT ARG_NAME OR "${ARG_VERSION}" STREQUAL "" OR NOT ARG_UNIT
@@ -91,10 +92,10 @@ function(_gyo_content_json_string value output)
     set(${output} "\"${value}\"" PARENT_SCOPE)
 endfunction()
 
-# The processor table (asset_processing.py, version 1) of one product: the
+# The processor table (asset_processing.py, version 2) of one product: the
 # processors its units registered and every required format.
 function(_gyo_content_processor_table product units table_output depends_output)
-    set(table "{\"version\":1,\"processors\":[],\"required\":[]}")
+    set(table "{\"version\":2,\"processors\":[],\"required\":[]}")
     set(depends "")
     get_property(names GLOBAL PROPERTY GYO_CONTENT_PROCESSORS)
     set(index 0)
