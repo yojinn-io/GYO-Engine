@@ -101,7 +101,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 - **Version**：FBX 沒有 GYO 的版本欄，版本記在這一節（今天第 1 版）。放寬（多收：例 morph、多一個設定）時版本加一、`format` 名不變；收窄或改變已收內容的意思，用新的 `format` 名登記另一個 loader（AS-9）。同 image、audio。
 - **範例**：`tests/common/model/contract/skinned_bar.fbx`（107 KB；`make_skinned_bar.py` 用 Blender 4.5 從零做的：5 根骨頭、蒙皮的長方柱（中段權重 0.3／0.3、未正規化）、有 5 個影響的三角形、兩個材質分區的 `Pair`、一個帶貼圖名的材質、兩個片段，場景寫在腳本開頭）。貼圖指在 FBX 旁的 `textures/paint.png`（檔案本身不寫）；腳本從中性的 `/tmp/gyo_model_contract/` 匯出再複製進來，FBX 裡的絕對路徑才不帶本機的使用者名稱。Blender 對骨架的每根骨頭都輸出 cluster，所以長方柱的 skin 有 5 個 joint；每個 FBX 網格有自己的 skin deformer，所以三個網格各一副 skin。PvP 的 4 個 FBX 在本機從 master 取出載過一次（dev_log），**不進 Engine 的測試**：Engine 不讀產品的資產（AGENTS §1-8）。
 
-## 4. 骨骼動畫第 1 層（`Animation.hpp`、`Retarget.hpp`）
+## 4. 骨骼動畫第 1 層（`Animation.hpp`、`Retarget.hpp`、`Mask.hpp`）
 
 都是純函式：沒有時鐘、沒有 World、呼叫之間不留狀態。「播哪個片段、播到哪裡、權重多少」是呼叫者的（第 2 層先不做，`-skeletal-animation-layers`）。輸出是呼叫者給的 span、每節點一個；大小不合、或拿別的節點數做的片段來取樣，是 Programmer Error（assert）。
 
@@ -124,7 +124,8 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
   out.scale       = base.scale       + weight (motion.scale       − reference.scale)
   ```
 
-  rotation 先正規化。weight 1 且 base＝reference 得到 motion；weight 0 或 motion＝reference 得到 base；不夾住；`out` 可以是任一個輸入。**偏離 Bevy**：Bevy 的 `Add` 節點收的是已經是差值的值，rotation 左乘（`blendable.rs:142-169`，差在父的框架）；這裡收 (motion, reference) 現場算差、右乘（差在節點自己的框架），因為 PvP 的上半身動作就是「動作片段相對第 0 幀、加在瞄準姿勢上」（`games/object_fps_pvp/src/character/CharacterRig.cpp:310-314`，照 master 的 `AddMotion`）。scale 用線性差，和 Bevy 的加法同一種算術（`blendable.rs:150`）。
+  rotation 先正規化。weight 1 且 base＝reference 得到 motion；weight 0 或 motion＝reference 得到 base；不夾住；`out` 可以是任一個輸入。
+- `ApplyAdditive(base, motion, reference, weights, out)`：同上，每個節點用自己的 `weights[i]`（`v8-arch-gyo2-animation-profile` M1）。每個節點同一個權重時和上一個逐位元相同（兩者共用同一個逐節點的式子）。`weights` 的大小不合是 Programmer Error。用途：動畫 Profile 的 Additive 條目帶遮罩時，遮罩外的節點不加（[`animation-profile-declaration.zh-Hant.md`](animation-profile-declaration.zh-Hant.md) 第 2.6 節）。**偏離 Bevy**：Bevy 的 `Add` 節點收的是已經是差值的值，rotation 左乘（`blendable.rs:142-169`，差在父的框架）；這裡收 (motion, reference) 現場算差、右乘（差在節點自己的框架），因為 PvP 的上半身動作就是「動作片段相對第 0 幀、加在瞄準姿勢上」（`games/object_fps_pvp/src/character/CharacterRig.cpp:310-314`，照 master 的 `AddMotion`）。scale 用線性差，和 Bevy 的加法同一種算術（`blendable.rs:150`）。
 - 「哪些節點算上半身、權重多少、何時加 additive、時間型 crossfade」是遊戲的規則；混合本身在這裡。例：`ApplyAdditive(aim, action, action 的第 0 幀, 1, upper)`，再 `Blend(lower, upper, mask, out)`。
 
 ### 4.3 模型空間：`ComputeModelSpace`
@@ -186,6 +187,21 @@ span 大小不合、chain 的索引超出或不是祖先關係、非有限的 ta
 - **偏離 Bevy**：Bevy 的 Engine 沒有 IK（研究 #363 第 2.1 節）；放進 model 是因為這裡本來就是「姿勢的純函式」那一層，只加一個函式、不加 modifier stack 或元件（研究 R3）。
 - Unity Two Bone IK、Unreal Two Bone IK 只讀了官方文件、沒有原始碼：目標是位置、pole 是點、三根骨，和這裡相同；兩家另有末端旋轉的選項（U2 沒選），Unreal 另有拉長（沒有需求）。取捨的全表在 [`model-pose-ik-declaration.zh-Hant.md`](model-pose-ik-declaration.zh-Hant.md) 第 1、4 節（K-8～K-13）。
 
+### 4.8 遮罩：`MaskSpec`、`BuildMask`
+
+`BuildMask(nodes, spec)`：從節點名寫的 `MaskSpec` 算出每節點一個權重（節點順序），給 4.2 節的逐節點 `Blend`、`ApplyAdditive` 用（`v8-arch-gyo2-animation-profile` M1）。
+
+1. 每個節點從 0 開始，所以空的 spec 全是 0。
+2. `include` 依序：該節點與全部子孫設 1。
+3. `exclude` 依序：該節點與全部子孫設回 0（在 include 之後，不看兩張表的順序）。
+4. `weights` 依序：只設該節點自己（不含子孫）的權重；同一節點後面的蓋前面的。
+5. 名字逐位元組比 `Node::name`。錯誤照上面的先後回第一個：名字沒有節點 `UnknownNode`；名字在多於一個節點上 `AmbiguousNode`（照 `BindByName` 的 `AmbiguousName`：不知道指哪棵子樹）；權重非有限或在 [0, 1] 外 `BadWeight`。detail 帶名字。
+
+子樹一趟走完：父在子之前（`Validate`），節點在子樹裡＝它是根、或它的父在子樹裡。
+
+- **偏離 Bevy**：Bevy 的遮罩是 u64 的 mask group，target 用 `add_target_to_mask_group` 一個一個登記（`bevy_animation/src/graph.rs:489,731`），只有 0／1，沒有子樹。這裡用子樹＋排除＋單點權重寫，因為作者手寫的遮罩檔（`gyo.bone_masks`）以「上半身＝spine 以下、排除腿」這種說法最短；結果仍是 4.2 節的逐節點權重，Bevy 的 0／1 是它的特例。膠水：一個函式（約 60 行），不加圖或元件。
+- 遮罩的檔案格式與名字 → 遮罩的表在 `animation_model`（宣告第 2.5 節），不在這裡。
+
 ## 5. 不在本 Module
 
 - **第 2 層**（每個實體播哪個片段、播到哪裡，`AnimationModule`）：先不做，等有產品要 Bevy `AnimationPlayer`（`lib.rs:748`）那種用法（`-skeletal-animation-layers`）。
@@ -219,6 +235,7 @@ span 大小不合、chain 的索引超出或不是祖先關係、非有限的 ta
 | M-15 | 材質的 FBX diffuse 值是空的時退回 PBR base color | ufbx 寫明自訂 shader 的 FBX 值可能是空的，PBR 對所有 shading model 都有定義（審查發現 5）；FBX 值有的時候照舊（PvP 的檔走這條） | 一律取 PBR（會改 PvP 檔的顏色，未驗證） |
 | M-16 | 貼圖預設宣告 reference，`textures: false` 關掉；模型依賴 image（只為型別） | 使用者決定 11；照 Bevy 的 `load_materials`；關掉的開關給轉過檔、要自己對的作者（§1-10）；主會話 2026-11-24 判 (a) | (b) 不宣告、登記成例外（推翻決定 11）；(c) 宣告、由轉檔工具連 FBX 一起改（工具線，今天沒有） |
 | M-17 | 4.2 節的逐節點 `Blend`、`ApplyAdditive`、4.6 節的 `CrossedEvents` 與 4.7 節的 `SolveTwoBoneIK` 的取捨（偏離 Bevy 的 u64 mask、差值的收法與乘的順序、未取餘的時間、duration 0、輸出寫進呼叫者的 span、IK 自己算祖先、骨長取目前的姿勢、pole 在直線上的退回等） | 寫在 [`model-pose-ik-declaration.zh-Hant.md`](model-pose-ik-declaration.zh-Hant.md) 第 4 節 K-1～K-16 | 同那一節的「比過的」 |
+| M-18 | `BuildMask` 的規則：從 0 開始、include → exclude → weights 的先後、weights 只設單一節點、重名回 `AmbiguousNode` | 宣告第 2.4 節定了 include、exclude、weights 三張表與 `UnknownNode`、`BadWeight`；`AmbiguousNode` 是卡片 M1 加的：重名時不知道指哪棵子樹，照 `BindByName` 拒收而不是取第一個（取第一個時換一個節點順序就換遮罩） | 空的 include 表示全部（方便但和「從 0 開始」矛盾，exclude 單用時才有意義）；重名取第一個；weights 套到子孫 |
 
 ## Design Invariants
 
@@ -226,7 +243,7 @@ span 大小不合、chain 的索引超出或不是祖先關係、非有限的 ta
 
 1. **MD-1 ufbx 與 MikkTSpace 各只在一個 adapter。** `ufbx.h` 只被 `engine/modules/model/src/adapters/ufbx/` 與 `third_party/ufbx/` 的實作檔 include、`mikktspace.h` 只被 `src/adapters/mikktspace/` 與 `third_party/mikktspace/` 的實作檔 include（B4）；`gyo_ufbx`、`gyo_mikktspace` 只被 `gyo_model` **私有**連結，標頭不出現在任何 `include/` 下（AGENTS §1-4）。adapter 對外只有 `Detail::ImportFbx`，用 model 自己的型別。`UFBX_NO_STDIO` 放在 `gyo_ufbx` 的 PUBLIC 定義。守衛：設定時的檢查 `gyo_expect_model_links`（`tests/common/model/CMakeLists.txt`：連結恰好那五個、`gyo_ufbx` 不在 `gyo_model` 的 INTERFACE 連結裡）；別的 target 沒有 ufbx 的 include 路徑；「沒有別的 target 連 `gyo_ufbx`」靠審查。
 2. **MD-2 模型是 CPU 的資料。** `ModelData` 是第 2 節的型別與規則：擁有全部的值，沒有渲染的 handle、解碼的貼圖、匯入器的指標；父在子之前；權重和為 1 或全 0；片段帶 `nodeCount`；tangent 空或每頂點一個（B4），`GenerateTangents` 照第 2 節的慣例（左手、uv 左上原點下 w 照 MikkTSpace 的原值）。守衛：`AnimationTests.cpp` 的 `Validate` 各規則各條件、規則的先後。
-3. **MD-3 第 1 層是純函式。** `RestPose`、`SampleClip`、`Blend`（兩個）、`ApplyAdditive`、`ComputeModelSpace`、`CrossedEvents`、`SolveTwoBoneIK` 沒有時鐘、World、呼叫之間的狀態；照第 4.1～4.3 節的定義。守衛：`AnimationTests.cpp` 的取樣（key 之間、key 上、channel 外、Clamp、Loop、duration 0、最短路徑）、混合（含逐節點的權重、和單一權重逐位元相同、寫回輸入）、additive（base＝reference 得 motion、motion＝reference 得 base、節點自己的框架、半個權重、寫回 base）、模型空間、Programmer Error 各案；`FbxLoaderTests.cpp` 用範例檔的骨頭轉 90 度驗證整條路（載入→取樣→模型空間→蒙皮）。
+3. **MD-3 第 1 層是純函式。** `RestPose`、`SampleClip`、`Blend`（兩個）、`ApplyAdditive`（兩個）、`BuildMask`、`ComputeModelSpace`、`CrossedEvents`、`SolveTwoBoneIK` 沒有時鐘、World、呼叫之間的狀態；照第 4.1～4.3 節與第 4.8 節的定義。守衛：`AnimationTests.cpp` 的取樣（key 之間、key 上、channel 外、Clamp、Loop、duration 0、最短路徑）、混合（含逐節點的權重、和單一權重逐位元相同、寫回輸入）、additive（base＝reference 得 motion、motion＝reference 得 base、節點自己的框架、半個權重、寫回 base；逐節點的權重 0／1 和單一權重逐位元相同、各節點各自的權重、寫回輸入）、遮罩（空、子樹、排除、單點權重與後蓋前、未知與重名的名字、壞權重、錯誤的先後）、模型空間、Programmer Error 各案；`FbxLoaderTests.cpp` 用範例檔的骨頭轉 90 度驗證整條路（載入→取樣→模型空間→蒙皮）。
 4. **MD-4 retarget 搬相對 rest 的動作。** 第 4.4 節的公式與規則；binding 是呼叫者的資料。守衛：`AnimationTests.cpp` 的 retarget 各案（相同節點表、rest 的 key 給 target 的 rest、呼叫者給的參考姿勢、父 rest 不同時模型空間的旋轉變化相同、平移換座標與比例、scale 比例、丟掉沒綁的、三條規則與先後）。
 5. **MD-5 中立、沒有裝置。** `GYO::Model` 的連結恰好是 `GYO::Base`、`GYO::Math`、`GYO::Asset`、`GYO::Image`、`GYO::Json`、`gyo_ufbx`、`gyo_mikktspace`：沒有 SDL、渲染、GPU、World、產品名。守衛：`gyo_expect_model_links`；中立靠審查。
 6. **MD-6 模型的 Data Contract。** `model`／`fbx` 的規則、先後、轉法、settings 與 Version 在第 3 節；loader 是純函式（沒有 World、時鐘、全域可變狀態；不開檔），只連 `GYO::Model` 就能呼叫。守衛：`FbxLoaderTests.cpp` 的 settings、規則 1（含認成 OBJ 的檔）、2、範例檔的節點／空間的左右手／材質／貼圖的 reference 與 `textures: false`／網格／材質分區共用 skin／蒙皮／UV／片段、「the texture is the model's dependency and not its failure」（經 store：對到 image 項目、對不到時模型照樣 Loaded、關掉）、`meshes: false`、「same model for the same bytes, on any thread (AS-3)」「through the asset store」兩案。規則 3（`Unsupported`）沒有檔案能觸發的測試（要多 skin 的網格，Blender 做不出），靠審查；規則 4（`BadData`）只由突變 `mf-weights-not-scaled`（權重沒正規化→整檔被拒）間接守住。

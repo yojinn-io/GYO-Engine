@@ -64,6 +64,13 @@ void Blend(std::span<const LocalTransform> a, std::span<const LocalTransform> b,
 void ApplyAdditive(std::span<const LocalTransform> base, std::span<const LocalTransform> motion,
                    std::span<const LocalTransform> reference, float weight, std::span<LocalTransform> out);
 
+// The same per node with each node's own weight: out[i] is ApplyAdditive of
+// node i with weights[i]. A mask is weights of 0 and 1 (BuildMask). out may be
+// any of the inputs.
+void ApplyAdditive(std::span<const LocalTransform> base, std::span<const LocalTransform> motion,
+                   std::span<const LocalTransform> reference, std::span<const float> weights,
+                   std::span<LocalTransform> out);
+
 // The instants of a clip that its time crosses moving from `from` to `to`,
 // in seconds as SampleClip takes them (Wrap::Loop times need not be wrapped).
 // times are the instants, ascending, each within [0, duration]. Writes their
