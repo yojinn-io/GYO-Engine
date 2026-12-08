@@ -320,7 +320,7 @@
 
 ## 11. 使用者的決定（2026-12-09）
 
-**原話**：「Q5: 把地址給我，我自己去看。其他照建議」（本卡會話，使用者本人）。
+**原話**：「Q5: 把地址給我，我自己去看。其他照建議」，之後「Q5 選 A」（本卡會話，使用者本人）。
 
 | 題 | 定下的 | 比過、沒選的 | 牽動 |
 |---|---|---|---|
@@ -328,4 +328,4 @@
 | Q2 | **A**：安全屋的 Goxel 圖在 S2 之前給；E2 照初稿做完 | B 現在給（要改 #463）；C 初稿當正式版 | 換圖時一次重放 scene 三組、出生點、出發過場的相機鍵（MP1、CG3） |
 | Q3 | **B**：場景物件用 Goxel 做方塊模型 → Blender 轉 FBX；角色、怪物照 Blender 低多邊形（要骨架） | A 先維持盒子；C 場景物件也走 Blender 低多邊形 | SC1、SC3～SC5、SC8～SC11 換模型時走這條；哪一件先換跟著用到它的批 |
 | Q4 | **A**：第一隻怪物是 Hooded spirits，方塊約 1×1×1.5 m（照 Goxel 標記） | B Maw packs（成群）；C #412 例子的爬行者 | #412 M1 的方塊大小 |
-| Q5 | **未定**：使用者要自己先看來源網站 | — | 本卡給的網址：Poly Haven 的 HDRI 列表 https://polyhaven.com/hdris 、授權頁 https://polyhaven.com/license 。下載仍要使用者同意 |
+| Q5 | **A**（使用者看過網站後定，原話「Q5 選 A」）：正式地圖那一期下載一張 CC0 的 HDRI（Poly Haven），照 C3 的處理器烘成天空、diffuse、specular | B 卡片程序合成漸層天空；C 維持清除色 | EV1。哪一張、什麼解析度在正式地圖那一期挑；下載前仍要使用者同意（附檔名、來源、大小），授權記進 `LICENSES/SOURCES.zh-Hant.md`。來源：https://polyhaven.com/hdris 、授權頁 https://polyhaven.com/license |
