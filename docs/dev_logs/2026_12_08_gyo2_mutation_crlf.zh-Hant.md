@@ -55,6 +55,13 @@ Owner：「任務卡」突變 runner 換行（GYO2 主會話 2026-12-08 開）�
 - `main()` 裡「`no_case` 的突變不跑」那兩行沒有單元測試。用一份暫時的探測清單（`pvp-gw-seat-kept` 複製兩份）實跑過：`cases` 寫成含逗號的全名 → `no_case ('world: a seat per user', ' counted per connection' select no test case)`、不跑；逗號寫成 `\,` → killed（`no-case-probe.log`；清單不進 repo）。
 - 審查後用最終版 runner（`20abf5d68`）重跑：sdl 8 條在 CRLF 上 8／8 killed、還原後 `git status` 乾淨；object_fps_pvp 的 (a)(b) 6／6 killed；CTest 2／2（`final-rerun.log`）。
 
+## L1（PR #459，`335bfe883`，run 48052029738）
+
+- 第 1 次：macos-arm64、windows-x64 綠；linux-x64 只有 `build.ci` 一項失敗——`test_plugin_removal.py` 的 `test_another_cmake_file_naming_a_removed_plugin_is_refused` 在 `plugin_removal.copy` 的 `git worktree add` 回 128（`git` 的 stderr 被 `capture_output` 收走，log 沒有原因）。同一類別的其他案通過；本批沒動 `build/ci` 與這個測試；本機 Mac 連跑 5 次都過。原因未確認。
+- 只重跑失敗的 job：第 2 次 linux-x64 綠，CI gate 綠。
+- 新的 `mutation.runner` 在三個平台的 L1 都跑了而且通過（Windows 的 checkout 是 CRLF）。
+
 ## 留作後續
 
 - `tests/common/authority_scan/run_mutations.py` 該不該存在：它和主 runner 的差別只剩「跑前清 `__pycache__`、`-I -B`」。主 runner 的 `command` 可以表達 `-I -B`，清 `__pycache__` 不行；要退役它得先決定主 runner 要不要清快取。本批不動。
+- `build/ci/common/plugin_removal.py` 的 `git()` 失敗時不帶 stderr：L1 第 1 次的 `git worktree add` 128 看不出原因。偶發的話下次也一樣查不了。
