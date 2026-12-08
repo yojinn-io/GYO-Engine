@@ -180,6 +180,7 @@
 - [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）——作者用 `Registrar::Relationship<R>()` 宣告自己的關係、`Detach`／`Despawn`、一對一（`Displaced`）、關係表（`ChildOf` 第 0 列）；Kernel DI-KS 9、12、15、29～33 改寫、DI-KS 34、RC 30 新增；說明頁第 19.1 節；權威 A/B 逐位元組相同。
 - [2026_12_02_gyo2_save_loadout.zh-Hant.md](../../../dev_logs/2026_12_02_gyo2_save_loadout.zh-Hant.md)：存檔批（`v8-arch-gyo2-save-loadout`，PR #404；併入 #406 斷線保留座位）——net 的 Client 訊息與協議版本 6、Client 存檔 `save.json`、聯機上繳與結算回傳、`ResumeMatch` 與主動離開、撤掉 Gateway D7；K1～K4 完成，K5 取消（座位保留到這一局結束，2026-12-04）。
 - [2026_12_03_gyo2_cutscene.zh-Hant.md](../../../dev_logs/2026_12_03_gyo2_cutscene.zh-Hant.md)：過場的機制（`v8-arch-gyo2-cutscene`；`audio-offset`、`timeline-core` 起，各批完成時追記）。
+- [2026_12_06_gyo2_d3d12_pipeline.zh-Hant.md](../../../dev_logs/2026_12_06_gyo2_d3d12_pipeline.zh-Hant.md)：Windows（Direct3D 12）的 PSO 建立失敗（`v8-arch-gyo2-d3d12-pipeline`）——DXIL 那條路補回 FS 被 DXC 刪掉的輸入（A5′-name）、point shadow fallback 改走 scratch＋copy（B1）、debugger capture 腳本（C1）。
 
 ## 沒有搬過來的
 

@@ -1,8 +1,10 @@
 // sdl_gpu's shader tool (docs/architecture/target/v2/sdl.zh-Hant.md, "sdl_gpu", the shader tool): a host program
 // built by plugins/sdl_gpu/shader_tool/ and run at build time. It compiles HLSL files to the asked formats through
 // SDL_shadercross (DXC for HLSL to SPIR-V and SPIR-V to DXIL, SPIRV-Cross for SPIR-V to Metal source, Apple's metal
-// and metallib for the Metal library) and reads what each shader uses from its SPIR-V. Files and processes go through
-// SDL (os guard R4: no fstream, no file-system calls of std::filesystem in runtime code). Two modes:
+// and metallib for the Metal library) and reads what each shader uses from its SPIR-V. For DXIL a fragment stage gets
+// back, between the two steps, the inputs it declares and DXC dropped, read from a second, front-end-only compile
+// (Direct3D 12 links the stages by register; RestoreDroppedInputs, v8-arch-gyo2-d3d12-pipeline). Files and processes
+// go through SDL (os guard R4: no fstream, no file-system calls of std::filesystem in runtime code). Two modes:
 //
 // Embedding (the shaders sdl_gpu carries): writes one C++ source that defines EmbeddedShaders()
 // (../../EmbeddedShaders.hpp).
@@ -47,6 +49,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -420,8 +423,10 @@ struct Result {
     std::vector<Compiled> compiled;
 };
 
-// The shader compiled to SPIR-V with its own defines and the registers given (ViewRegisters).
-Bytes CompileSpirv(const Shader& shader, const std::vector<std::pair<std::string, std::string>>& registers, const Options& options) {
+// The shader compiled to SPIR-V with its own defines and the registers given (ViewRegisters). frontEndOnly: DXC stops
+// after its front end (-fcgl), so the SPIR-V keeps every stage input the source declares (RestoreDroppedInputs).
+Bytes CompileSpirv(const Shader& shader, const std::vector<std::pair<std::string, std::string>>& registers, const Options& options,
+                   const bool frontEndOnly = false) {
     const Bytes source = Read(shader.path);
     const std::string text(source.begin(), source.end());
     std::vector<SDL_ShaderCross_HLSL_Define> defines;
@@ -438,9 +443,308 @@ Bytes CompileSpirv(const Shader& shader, const std::vector<std::pair<std::string
     info.defines = defines.data();
     info.shader_stage = shader.stage;
     info.props = 0;
+    if (frontEndOnly) {
+        // SDL_shadercross has no argument of its own for DXC's -fcgl; it puts the debug name into DXC's arguments as
+        // given (SDL_shadercross.c:468-473 at the pinned e55cf5e), and DXC reads "-fcgl" there as the option. This
+        // leans on behaviour SDL_shadercross does not document (declaration v8-arch-gyo2-d3d12-pipeline revision 4,
+        // 3.1, A5'-name): if a newer SDL_shadercross stops doing it, the inputs are not put back and sdl_gpu.linkage
+        // fails at build time (Replacement Criteria: start dxc as a process instead).
+        info.props = SDL_CreateProperties();
+        if (info.props == 0) Fail("cannot make properties: " + SDLError());
+        if (!SDL_SetStringProperty(info.props, SDL_SHADERCROSS_PROP_SHADER_DEBUG_NAME_STRING, "-fcgl")) {
+            SDL_DestroyProperties(info.props);
+            Fail("cannot set the debug name: " + SDLError());
+        }
+    }
     std::size_t size = 0;
     void* memory = SDL_ShaderCross_CompileSPIRVFromHLSL(&info, &size);
-    return TakeCompilerOutput(memory, size, shader.path + " to SPIR-V");
+    if (info.props != 0) SDL_DestroyProperties(info.props);
+    return TakeCompilerOutput(memory, size, shader.path + (frontEndOnly ? " to SPIR-V (front end only)" : " to SPIR-V"));
+}
+
+// ---- Direct3D 12 linkage: the fragment stage's inputs DXC dropped, put back (v8-arch-gyo2-d3d12-pipeline).
+//
+// Direct3D 12 links a vertex and a pixel shader by register: each input the pixel shader reads must sit in the same
+// register as the vertex shader's output of its semantic. DXC's legalization drops the stage inputs a fragment shader
+// does not read, whatever -fspv-preserve-interface says (SPIRV-Tools' RemoveUnusedInterfaceVariablesPass;
+// SDL_shadercross#169, fixed upstream by SPIRV-Tools#6674, not in a DXC release yet), and SPIRV-Cross then packs the
+// inputs left into other registers than the vertex shader's: CreateGraphicsPipelineState fails (#660). Vulkan and
+// Metal link by location and are not affected, so only the SPIR-V the DXIL is made from is changed: it gets back every
+// input the source declares (read from a front-end-only compile of the same shader, which drops nothing and moves
+// nothing), with the declared type and interpolation. Inputs that are not 32-bit scalars or vectors are refused rather than
+// guessed at once anything is put back (none of render's varyings is one); with nothing to put back, nothing changes.
+
+using Words = std::vector<std::uint32_t>;
+
+// SPIR-V opcodes this reads and writes.
+struct Op final {
+    static constexpr std::uint16_t kName = 5;
+    static constexpr std::uint16_t kEntryPoint = 15;
+    static constexpr std::uint16_t kTypeInt = 21;
+    static constexpr std::uint16_t kTypeFloat = 22;
+    static constexpr std::uint16_t kTypeVector = 23;
+    static constexpr std::uint16_t kTypePointer = 32;
+    static constexpr std::uint16_t kFunction = 54;
+    static constexpr std::uint16_t kVariable = 59;
+    static constexpr std::uint16_t kDecorate = 71;
+    static constexpr std::uint16_t kMemberDecorate = 72;
+    static constexpr std::uint16_t kDecorateId = 332;
+    static constexpr std::uint16_t kDecorateString = 5632;
+    static constexpr std::uint16_t kMemberDecorateString = 5633;
+};
+constexpr std::uint32_t kStorageInput = 1;
+constexpr std::uint32_t kDecorationBuiltIn = 11;
+constexpr std::uint32_t kDecorationLocation = 30;
+// The interpolation a stage input carries: NoPerspective, Flat, Centroid, Sample.
+constexpr std::array<std::uint32_t, 4> kInterpolation{13, 14, 16, 17};
+constexpr std::size_t kSpirvHeaderWords = 5;
+
+Words WordsOf(const Bytes& bytes, const std::string& where) {
+    if (bytes.size() % 4 != 0 || bytes.size() < kSpirvHeaderWords * 4) Fail(where + ": not SPIR-V");
+    Words words(bytes.size() / 4);
+    std::memcpy(words.data(), bytes.data(), bytes.size());
+    if (words[0] != 0x07230203U) Fail(where + ": not SPIR-V");
+    return words;
+}
+
+Bytes BytesOf(const Words& words) {
+    Bytes bytes(words.size() * 4);
+    std::memcpy(bytes.data(), words.data(), bytes.size());
+    return bytes;
+}
+
+// Calls visit(at, opcode, operands) for each instruction after the header; at is the index of its first word.
+template <typename Visit>
+void ForEachInstruction(const Words& words, const std::string& where, Visit&& visit) {
+    std::size_t at = kSpirvHeaderWords;
+    while (at < words.size()) {
+        const std::uint32_t count = words[at] >> 16;
+        if (count == 0 || at + count > words.size()) Fail(where + ": malformed SPIR-V");
+        visit(at, static_cast<std::uint16_t>(words[at] & 0xFFFFU), std::span<const std::uint32_t>(words.data() + at + 1, count - 1));
+        at += count;
+    }
+}
+
+struct StageInput {
+    std::uint32_t variable = 0;
+    std::uint32_t type = 0;  // the pointee
+    std::vector<std::uint32_t> interpolation;
+    std::string name;
+};
+
+// A 32-bit scalar or vector: its component kind (OpTypeFloat, or OpTypeInt and its signedness) and count.
+struct Varying {
+    std::uint16_t kind = 0;
+    bool isSigned = false;
+    std::uint32_t components = 1;
+    bool operator==(const Varying&) const = default;
+};
+
+struct Module {
+    std::vector<std::pair<std::uint32_t, StageInput>> inputs;  // by location, in order
+    std::vector<std::pair<std::uint32_t, Varying>> varyings;   // the 32-bit scalar and vector types, by id
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> inputPointers;  // pointee id, OpTypePointer Input id
+};
+
+std::string NameOf(const Words& words, const std::uint32_t id, const std::string& where) {
+    std::string name;
+    ForEachInstruction(words, where, [&](std::size_t, const std::uint16_t op, const std::span<const std::uint32_t> operands) {
+        if (op == Op::kName && operands.size() >= 2 && operands[0] == id) {
+            name.assign(reinterpret_cast<const char*>(operands.data() + 1));
+        }
+    });
+    return name.empty() ? "%" + std::to_string(id) : name;
+}
+
+Module ReadModule(const Words& words, const std::string& where) {
+    Module module;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> locations;  // variable, location
+    std::vector<std::uint32_t> builtIns;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> interpolations;  // variable, decoration
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pointees;       // OpTypePointer Input id, pointee
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> variables;      // variable, pointer type
+    std::vector<std::pair<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>>> vectors;  // id, (component, count)
+    ForEachInstruction(words, where, [&](std::size_t, const std::uint16_t op, const std::span<const std::uint32_t> o) {
+        if (op == Op::kDecorate && o.size() >= 2) {
+            if (o[1] == kDecorationLocation && o.size() >= 3) locations.emplace_back(o[0], o[2]);
+            if (o[1] == kDecorationBuiltIn) builtIns.push_back(o[0]);
+            if (std::find(kInterpolation.begin(), kInterpolation.end(), o[1]) != kInterpolation.end()) interpolations.emplace_back(o[0], o[1]);
+        } else if (op == Op::kTypeFloat && o.size() >= 2 && o[1] == 32) {
+            module.varyings.emplace_back(o[0], Varying{Op::kTypeFloat, true, 1});
+        } else if (op == Op::kTypeInt && o.size() >= 3 && o[1] == 32) {
+            module.varyings.emplace_back(o[0], Varying{Op::kTypeInt, o[2] != 0, 1});
+        } else if (op == Op::kTypeVector && o.size() >= 3) {
+            vectors.emplace_back(o[0], std::make_pair(o[1], o[2]));
+        } else if (op == Op::kTypePointer && o.size() >= 3 && o[1] == kStorageInput) {
+            pointees.emplace_back(o[0], o[2]);
+            module.inputPointers.emplace_back(o[2], o[0]);
+        } else if (op == Op::kVariable && o.size() >= 3 && o[2] == kStorageInput) {
+            variables.emplace_back(o[1], o[0]);
+        }
+    });
+    for (const auto& [id, vector] : vectors) {
+        for (const auto& [scalarId, scalar] : std::vector(module.varyings)) {
+            if (scalarId == vector.first && scalar.components == 1) {
+                module.varyings.emplace_back(id, Varying{scalar.kind, scalar.isSigned, vector.second});
+            }
+        }
+    }
+    for (const auto& [variable, pointer] : variables) {
+        if (std::find(builtIns.begin(), builtIns.end(), variable) != builtIns.end()) continue;
+        const auto location = std::find_if(locations.begin(), locations.end(), [&](const auto& l) { return l.first == variable; });
+        if (location == locations.end()) continue;
+        const auto pointee = std::find_if(pointees.begin(), pointees.end(), [&](const auto& p) { return p.first == pointer; });
+        if (pointee == pointees.end()) Fail(where + ": input " + NameOf(words, variable, where) + " has no pointer type");
+        StageInput input{variable, pointee->second, {}, NameOf(words, variable, where)};
+        for (const auto& [target, decoration] : interpolations) {
+            if (target == variable) input.interpolation.push_back(decoration);
+        }
+        std::sort(input.interpolation.begin(), input.interpolation.end());
+        module.inputs.emplace_back(location->second, std::move(input));
+    }
+    std::sort(module.inputs.begin(), module.inputs.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return module;
+}
+
+std::optional<Varying> VaryingOf(const Module& module, const std::uint32_t type) {
+    for (const auto& [id, varying] : module.varyings) {
+        if (id == type) return varying;
+    }
+    return std::nullopt;
+}
+
+// spirv with an Input variable for each input of declared (the same shader compiled by DXC's front end alone) at a
+// location spirv lacks, of the declared type and interpolation, listed in the entry point's interface.
+Bytes RestoreDroppedInputs(const Bytes& spirv, const Bytes& declared, const std::string& where) {
+    Words words = WordsOf(spirv, where);
+    const Words declaredWords = WordsOf(declared, where + " (front end only)");
+    const Module have = ReadModule(words, where);
+    const Module want = ReadModule(declaredWords, where + " (front end only)");
+    struct Missing {
+        std::uint32_t location;
+        Varying varying;
+        std::vector<std::uint32_t> interpolation;
+    };
+    // DXC's front end alone keeps the entry point's wrapper and the shader's own function apart; legalization inlines
+    // them into one. One function back means -fcgl did not reach DXC (SDL_shadercross no longer passing the debug name
+    // through): want would lack the same inputs as have, and they would stay dropped without a word.
+    std::size_t functions = 0;
+    ForEachInstruction(declaredWords, where, [&](std::size_t, const std::uint16_t op, std::span<const std::uint32_t>) {
+        if (op == Op::kFunction) ++functions;
+    });
+    if (functions < 2) Fail(where + ": the front-end-only compile came back legalized (one function): -fcgl did not reach DXC");
+    std::vector<Missing> missing;
+    std::optional<std::pair<std::uint32_t, std::string>> unsupported;  // the first input that is not a varying here
+    for (const auto& [location, input] : want.inputs) {
+        const std::optional<Varying> varying = VaryingOf(want, input.type);
+        if (!varying) {
+            if (!unsupported) unsupported.emplace(location, input.name);
+            continue;
+        }
+        const bool kept = std::any_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; });
+        if (!kept) missing.push_back(Missing{location, *varying, input.interpolation});
+    }
+    // A matrix or an array input among others put back would sit in registers no probe has shown right (it did not
+    // link, d3d12-pipeline-declaration 3.3): refused. With nothing to put back, the SPIR-V goes on as before.
+    if (missing.empty()) return spirv;
+    if (unsupported) {
+        Fail(where + ": input " + unsupported->second + " at location " + std::to_string(unsupported->first) +
+             " is not a 32-bit scalar or vector (matrices and arrays are not supported between stages on Direct3D 12 here, "
+             "once an input is put back)");
+    }
+
+    std::uint32_t bound = words[3];
+    std::vector<std::pair<std::uint32_t, Varying>> types = have.varyings;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> pointers = have.inputPointers;
+    Words newTypes;
+    Words newDecorations;
+    std::vector<std::uint32_t> newVariables;
+    const auto emit = [](Words& to, const std::uint16_t op, std::initializer_list<std::uint32_t> operands) {
+        to.push_back((static_cast<std::uint32_t>(operands.size() + 1) << 16) | op);
+        to.insert(to.end(), operands);
+    };
+    const auto typeOf = [&](const Varying& varying) {
+        const auto found = std::find_if(types.begin(), types.end(), [&](const auto& t) { return t.second == varying; });
+        if (found != types.end()) return found->first;
+        std::uint32_t component = 0;
+        if (varying.components > 1) {
+            Varying scalar = varying;
+            scalar.components = 1;
+            const auto s = std::find_if(types.begin(), types.end(), [&](const auto& t) { return t.second == scalar; });
+            if (s != types.end()) {
+                component = s->first;
+            } else {
+                component = bound++;
+                if (scalar.kind == Op::kTypeFloat) {
+                    emit(newTypes, Op::kTypeFloat, {component, 32});
+                } else {
+                    emit(newTypes, Op::kTypeInt, {component, 32, scalar.isSigned ? 1U : 0U});
+                }
+                types.emplace_back(component, scalar);
+            }
+        }
+        const std::uint32_t id = bound++;
+        if (varying.components > 1) {
+            emit(newTypes, Op::kTypeVector, {id, component, varying.components});
+        } else if (varying.kind == Op::kTypeFloat) {
+            emit(newTypes, Op::kTypeFloat, {id, 32});
+        } else {
+            emit(newTypes, Op::kTypeInt, {id, 32, varying.isSigned ? 1U : 0U});
+        }
+        types.emplace_back(id, varying);
+        return id;
+    };
+    for (const Missing& m : missing) {
+        const std::uint32_t type = typeOf(m.varying);
+        auto pointer = std::find_if(pointers.begin(), pointers.end(), [&](const auto& p) { return p.first == type; });
+        if (pointer == pointers.end()) {
+            const std::uint32_t id = bound++;
+            emit(newTypes, Op::kTypePointer, {id, kStorageInput, type});
+            pointers.emplace_back(type, id);
+            pointer = std::prev(pointers.end());
+        }
+        const std::uint32_t variable = bound++;
+        emit(newTypes, Op::kVariable, {pointer->second, variable, kStorageInput});
+        emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location});
+        for (const std::uint32_t decoration : m.interpolation) emit(newDecorations, Op::kDecorate, {variable, decoration});
+        newVariables.push_back(variable);
+    }
+
+    // Where they go: decorations after the last annotation (before the first type when there is none), types and
+    // variables before the first function, the variables also at the end of the entry point's interface.
+    std::optional<std::size_t> lastAnnotation;
+    std::optional<std::size_t> firstType;
+    std::optional<std::size_t> firstFunction;
+    std::size_t entryPoints = 0;
+    ForEachInstruction(words, where, [&](const std::size_t at, const std::uint16_t op, std::span<const std::uint32_t>) {
+        if (op == Op::kDecorate || op == Op::kMemberDecorate || op == Op::kDecorateId || op == Op::kDecorateString ||
+            op == Op::kMemberDecorateString) {
+            lastAnnotation = at;
+        }
+        if (!firstType && op >= 19 && op <= 39) firstType = at;  // OpTypeVoid .. OpTypeForwardPointer
+        if (!firstFunction && op == Op::kFunction) firstFunction = at;
+        if (op == Op::kEntryPoint) ++entryPoints;
+    });
+    // A fragment stage's SPIR-V from DXC always decorates its output's Location, so the new decorations go after the
+    // last annotation; SPIR-V without one is refused rather than given a placement no test reaches.
+    if (entryPoints != 1 || !lastAnnotation || !firstType || !firstFunction) {
+        Fail(where + ": SPIR-V without one entry point, decorations, types and a function");
+    }
+    Words result(words.begin(), words.begin() + kSpirvHeaderWords);
+    result[3] = bound;
+    ForEachInstruction(words, where, [&](const std::size_t at, const std::uint16_t op, std::span<const std::uint32_t> operands) {
+        if (at == *firstFunction) result.insert(result.end(), newTypes.begin(), newTypes.end());
+        if (op == Op::kEntryPoint) {
+            result.push_back((static_cast<std::uint32_t>(operands.size() + newVariables.size() + 1) << 16) | op);
+            result.insert(result.end(), operands.begin(), operands.end());
+            result.insert(result.end(), newVariables.begin(), newVariables.end());
+        } else {
+            result.push_back(words[at]);
+            result.insert(result.end(), operands.begin(), operands.end());
+        }
+        if (at == *lastAnnotation) result.insert(result.end(), newDecorations.begin(), newDecorations.end());
+    });
+    return BytesOf(result);
 }
 
 SDL_ShaderCross_SPIRV_Info SpirvInfo(const Bytes& spirv, const Shader& shader) {
@@ -486,9 +790,9 @@ Compiled Metallib(const Bytes& spirv, const Shader& shader, const Options& optio
 Result CompileShader(const Shader& shader, const Options& options) {
     Result result;
     result.shader = &shader;
-    const std::vector<std::pair<std::string, std::string>> firstRegisters =
+    std::vector<std::pair<std::string, std::string>> registers =
         ViewRegisters(kFirstGivenRegister, 0, kFirstGivenRegister + static_cast<unsigned>(kViewTextureNames.size()));
-    result.spirv = CompileSpirv(shader, firstRegisters, options);
+    result.spirv = CompileSpirv(shader, registers, options);
     if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT) {
         // What the shader reads, by name: its own textures (the registers it gives them, before kFirstGivenRegister),
         // the view's, the lights' buffers; compiled again with those of the view and the lights where they belong.
@@ -508,7 +812,8 @@ Result CompileShader(const Shader& shader, const Options& options) {
             given = given || std::find(kLightingBufferNames.begin(), kLightingBufferNames.end(), name) != kLightingBufferNames.end();
         }
         if (given) {
-            result.spirv = CompileSpirv(shader, ViewRegisters(own, viewRead, own + static_cast<unsigned>(std::popcount(viewRead))), options);
+            registers = ViewRegisters(own, viewRead, own + static_cast<unsigned>(std::popcount(viewRead)));
+            result.spirv = CompileSpirv(shader, registers, options);
         }
     }
     SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(result.spirv.data(), result.spirv.size(), 0);
@@ -529,7 +834,12 @@ Result CompileShader(const Shader& shader, const Options& options) {
         if (format == "spirv") {
             result.compiled.push_back(Compiled{"spirv", result.spirv, shader.entryPoint});
         } else if (format == "dxil") {
-            const SDL_ShaderCross_SPIRV_Info info = SpirvInfo(result.spirv, shader);
+            // Direct3D 12 links the stages by register: the fragment stage gets back the inputs DXC dropped.
+            const Bytes spirv = shader.stage == SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT
+                                    ? RestoreDroppedInputs(result.spirv, CompileSpirv(shader, registers, options, true),
+                                                           shader.path + " (" + shader.name + ")")
+                                    : result.spirv;
+            const SDL_ShaderCross_SPIRV_Info info = SpirvInfo(spirv, shader);
             std::size_t size = 0;
             void* memory = SDL_ShaderCross_CompileDXILFromSPIRV(&info, &size);
             result.compiled.push_back(Compiled{"dxil", TakeCompilerOutput(memory, size, shader.path + " to DXIL"), shader.entryPoint});

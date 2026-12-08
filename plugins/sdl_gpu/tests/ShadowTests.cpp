@@ -376,4 +376,23 @@ TEST_CASE("sdl_gpu shadow: a shadow array the device has no texture for binds th
     CHECK_MESSAGE(c.Draw(sampled).tally.skippedDraws == 1, "[gs-array-as-texture] an array target as a material's plane texture: skipped and counted");
 }
 
+TEST_CASE("sdl_gpu shadow: the view's shadow fallbacks are far in every layer; each of the point shadows' six faces") {
+    // The point shadows' fallback is a cube array: its faces are filled from one cleared depth, not cleared one by one
+    // (on Direct3D 12, SDL 3.4 clears every face's depth view at the first face, #538; v8-arch-gyo2-d3d12-pipeline B1, T3).
+    for (const std::uint32_t slot : {R::ShaderAbi::kViewShadowsTexture, R::ShaderAbi::kViewPointShadowsTexture}) {
+        std::string why;
+        const std::optional<std::vector<double>> depths = Device().ReadViewDepthFallback(slot, why);
+        // A device on D24 (no D32_FLOAT) is not read back here: said, not judged (v8-arch-gyo2-d3d12-pipeline dev_log).
+        if (!depths && why.find("is not read back here") != std::string::npos) {
+            MESSAGE("[gs-fallback-not-read] slot " << slot << ": " << why);
+            continue;
+        }
+        REQUIRE_MESSAGE(depths.has_value(), "[gs-fallback-read] slot " << slot << ": " << why);
+        REQUIRE_MESSAGE(depths->size() == (slot == R::ShaderAbi::kViewPointShadowsTexture ? 6U : 1U), "[gs-fallback-layers] slot " << slot);
+        for (std::size_t layer = 0; layer < depths->size(); ++layer) {
+            CHECK_MESSAGE((*depths)[layer] == 1.0, "[gs-fallback-far] slot " << slot << " layer " << layer << ": " << (*depths)[layer]);
+        }
+    }
+}
+
 } // namespace GYO::Plugins::SDLGPU
