@@ -134,12 +134,13 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
-| 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 |
+| 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | 使用者決定要不要開卡 |
 | Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | 2026-12-08 使用者選 A：只記錄（CI 用 14.52、從沒用 14.51 編過；使用者的 Windows 機器只建單一 target 就碰不到）；後續再說。研究 #458、`-msvc-ice-a` |
 | 產品端不能開 D3D12／Vulkan 驗證層：`SDLGPUPlugin.cpp:178` 建 device 一律 `debug=false`，遊戲與範例程式（以及 `sdl_gpu.frames`、`sdl_gpu.budget`）在 CI 的 WARP 上只能當冒煙測試、驗不到遊戲 shader 的 linkage；要不要讓產品能開驗證層牽涉 sdl_gpu 的介面 | WARP CI 卡 #457（2026-12-08，`-457-sdl-forward-f1` 決定 2） | 使用者決定要不要開卡 |
+| 突變 runner 收斂：`tests/common/authority_scan/run_mutations.py` 要不要併進主 runner（兩支已共用 `find_replace.py`，差在清 `__pycache__`）；`plugin_removal.py` 的 `git()` 失敗時不帶 stderr（#459 第一次 L1 的 `git worktree add` 回 128 看不到原因） | 突變換行卡 #459（2026-12-08） | 下次動突變 runner 或 build.ci 時 |
 | 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
-| 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 |
+| 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |
 | 角色屬性的欄位表收成一處：讀取、白名單、雜湊等五處各列一次同一組欄位，漏一處沒有訊號；頂層成員拼錯被靜默當成預設；`BodySize` 一起處理 | #425 移動屬性分兩邊（dev_log，2026-12-04） | 下一個動角色資料的批 |
 | `GameRules` 裡的角色複本（`body`、`movementAbility`、`stats`、`slots`）改成每實體（遊戲層，不是 Engine 機制） | #425（dev_log） | 多角色那批 |
@@ -297,7 +298,7 @@ Engine 機制
 | **`tests/common/authority_scan/mutations.json` 引用的檔案路徑已不存在**（這組突變等於沒在檢查）；gyo2 既有，不是 #420 的 merge 造成的 | 渲染 D 卡 2026-12-05（#420 merge gyo2 時發現） | 下一個碰 authority 的批 |
 | **效果材質與網格材質的解析收成一份**：`EffectMaterial3d` 與其解析規則等於複製了 `MeshMaterial3d`／`MaterialOf`，`Effects.hpp` 因此多依賴 `Drawables.hpp`；收成共用型別＋單一解析函式要動 render 的 `MaterialOf`。順帶：effect_render 從 E1 起沒有測試走材質檔（`file`）那條路；同實體發射器＋拖尾時被拒材質記兩次 | #446 純粹 Code Review 第 2、3 點（2026-12-05，`-render-e2-review-1`） | 下一個碰 render 材質的批 |
 | **`PlaySounds` 抽成純函式**：把「這一幀送哪些 play」抽成回傳清單的純函式，Client 測試就不必依賴 `SoundHandle` 的編碼去掃播放頭；約 150 行的重構 | #437 純粹 Code Review（2026-12-05，`-unarmed-punch-review-a`） | 下一個碰 Client 聲音的批 |
-| **`games/object_fps_pvp/docs/mutations.json` 有 2 個 find 對不上 gyo2 的程式**：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`（#445 改了程式沒更新 find，`origin/gyo2` 上 0 處命中；這 2 個突變等於沒在檢查，完整重跑時會報錯） | I4 卡 2026-12-05（#432 merge gyo2 時發現） | 下一個碰 object_fps_pvp 大廳／設定的批 |
+| **`games/object_fps_pvp/docs/mutations.json` 有 2 個 find 對不上 gyo2 的程式**：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`（#445 改了程式沒更新 find，`origin/gyo2` 上 0 處命中；這 2 個突變等於沒在檢查，完整重跑時會報錯） | I4 卡 2026-12-05（#432 merge gyo2 時發現） | 下一個碰 object_fps_pvp 大廳／設定的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | **遠端開槍聲晚到時要不要跳過已過去的部分**（#447 純粹 Code Review should 5）：換彈聲已改成「起播時刻已過就跳過、在下一 step 內就預排從頭播」；遠端開槍聲仍是看到就從對齊點起播。改它是新的行為決定（開槍聲短、開頭的瞬態是主要資訊，跳過可能整聲消失） | 空手揮拳卡 2026-12-05（#447） | 和 `PlaySounds` 抽純函式同一批，交使用者決定 |
 | **「是不是武器」兩處用不同規則**：撿槍用 `BaseWeaponRules`、選槍用 `FinalWeaponRules`（#447 審查 should 1b）；gyo2 既有，目前等價，加武器修正值後會分歧 | 空手揮拳卡 2026-12-05（#447） | 第一個加武器修正值的批 |
 | **`sfx.json` 整段沒寫 `groups` 時，同一件事在 log 出現多次**：`LeftOut` 印一行「groups 沒寫」，`LoadViewmodel`（`ClientWorld.cpp` 的 `eventSound`）又對每把武器的每個帶群組的聲音各印一條 Warning（目前 4 條）。要不要只留 `LeftOut` 那一行（或把被略過的聲音併進那一行）；`-sound-groups-absent` A 寫的是「跳過那個聲音、記一次」 | 音效補齊卡 2026-12-05（#435，交主會話未記，12-05 補記） | 和 `PlaySounds` 抽純函式同一批 |
