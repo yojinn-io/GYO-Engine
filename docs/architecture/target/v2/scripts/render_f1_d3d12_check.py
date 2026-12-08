@@ -16,13 +16,17 @@ worktree; send that zip back. On macOS and Linux the same steps run with Metal a
 script).
 
 Judged (summary.txt, verdict):
-  1. main:    sdl_gpu texture compress:*  (BC7, BC7 sRGB, BC5, every level, trilinear) passes.
-  2. bc5:     the lighting case of a BC5 normal map passes.
-  3. Neither prints "D3D12 ERROR" (SDL logs the validation layer's errors with that prefix).
+  1. main:    sdl_gpu texture compress:*  (BC7, BC7 sRGB, BC5, every level, trilinear) passes, at least one case run.
+  2. bc5:     the lighting case of a BC5 normal map passes, at least one case run.
+  3. Windows: the validation layer's messages, caught by sdl_gpu_d3d12_capture.py (the D3D12 pipeline batch's debugger:
+              SDL does not pass them on, so without a debugger a run looks clean however many errors it makes). Its run
+              is judged at all (its positive control #821 reached it, nothing dropped), and its rows of
+              sdl_gpu.texture_compress and sdl_gpu.lighting exit 0 with no D3D12 ERROR and no #660.
+              Elsewhere there is no such layer and 3 is "not run".
 Recorded, not judged:
-  4. control: the same cases built without the upload reach (only the bytes the levels take are reserved), to see
-              whether the validation layer reports the over-read on this machine. The source is restored afterwards.
-  5. gpu:     every gpu-labelled sdl_gpu test on this driver (the other render features have not run on D3D12 either).
+  4. control: the build without the upload reach (only the bytes the levels take are reserved): 1 and 2 again and, on
+              Windows, the capture again, to see whether the layer reports the over-read. The source is restored.
+  5. Windows: the capture's verdict over every gpu-labelled sdl_gpu test; elsewhere those tests under ctest.
 """
 import argparse
 import datetime
@@ -49,6 +53,10 @@ CASES = {
 }
 DRIVERS = {"win32": "direct3d12", "darwin": "metal"}
 D3D12_ERROR = re.compile(r"D3D12 ERROR|CORRUPTION")
+CAPTURE = Path("docs/architecture/target/v2/scripts/sdl_gpu_d3d12_capture.py")
+F1_TESTS = ("sdl_gpu.texture_compress", "sdl_gpu.lighting")
+CAPTURE_ROW = re.compile(r"^(?P<name>sdl_gpu\.\S+): exit (?P<exit>\S+?)(?P<none>, no test case ran)?, D3D12 ERROR (?P<errors>\d+), "
+                         r"#660 (?P<linkage>\d+), #821 (?P<control>\d+)$")
 
 
 def say(text):
@@ -122,6 +130,42 @@ def without_reach(source):
     return None
 
 
+def read_capture(text):
+    """The capture's summary.txt: (its verdict line, {test: its row's fields}, the tests without a #821 of their own)."""
+    verdict, rows, uncontrolled = None, {}, ""
+    for line in text.splitlines():
+        if line.startswith("verdict: "):
+            verdict = line[len("verdict: "):]
+        elif line.startswith("no #821 of their own"):
+            uncontrolled = line.split(": ", 1)[-1]
+        elif (row := CAPTURE_ROW.match(line)) is not None:
+            rows[row["name"]] = row.groupdict()
+    return verdict, rows, uncontrolled
+
+
+def judge_capture(verdict, rows):
+    """Criterion 3: (holds, why). The run judged at all, and F1's tests clean in it."""
+    if verdict is None:
+        return False, "the capture wrote no verdict"
+    if verdict.startswith("NOT JUDGED"):
+        return False, "the capture is " + verdict
+    for name in F1_TESTS:
+        row = rows.get(name)
+        if row is None:
+            return False, f"the capture has no row of {name}"
+        if row["exit"] != "0" or row["none"] or row["errors"] != "0" or row["linkage"] != "0":
+            return False, f"{name}: exit {row['exit']}{row['none'] or ''}, D3D12 ERROR {row['errors']}, #660 {row['linkage']}"
+    return True, "F1's tests clean, the capture " + verdict
+
+
+def capture(worktree, out):
+    """Runs the capture over every gpu-labelled sdl_gpu test into out; returns (exit code, its summary.txt or '')."""
+    code, _ = run([sys.executable, "-I", worktree / CAPTURE, "--build", worktree / BUILD, "--out", out],
+                  cwd=worktree, timeout=3600, log=out.with_suffix(".log"))
+    summary = out / "summary.txt"
+    return code, summary.read_text(encoding="utf-8") if summary.is_file() else ""
+
+
 def judge_case(code, output):
     # A case name that matches nothing runs nothing and still succeeds: at least one case has to have run.
     ran = re.search(r"test cases:\s*([0-9]+) \|", output)
@@ -163,6 +207,11 @@ def run_checks(args):
     for name, case in CASES.items():
         code, output = run([exe, "-tc=" + case], cwd=exe.parent, env=env, timeout=600, log=out / f"{name}.log")
         results[name] = (code, *judge_case(code, output), output)
+    windows = sys.platform == "win32"
+    if windows:
+        capture_code, capture_text = capture(worktree, out / "capture")
+        capture_verdict, capture_rows, uncontrolled = read_capture(capture_text)
+        layer_holds, layer_why = judge_capture(capture_verdict, capture_rows)
 
     # The control: the upload reach taken out, rebuilt, the same cases, then the source and the build restored.
     path = worktree / DEVICE_FILE
@@ -182,18 +231,27 @@ def run_checks(args):
                 for name, case in CASES.items():
                     code, output = run([exe, "-tc=" + case], cwd=exe.parent, env=env, timeout=600,
                                        log=out / f"control-{name}.log")
-                    passed, errors = judge_case(code, output)
-                    outputs.append(f"{name}: {'passed' if passed else 'failed'} (exit {code}), D3D12 errors {len(errors)}")
+                    passed, _ = judge_case(code, output)
+                    outputs.append(f"{name}: {'passed' if passed else 'failed'} (exit {code})")
+                if windows:
+                    _, text = capture(worktree, out / "control-capture")
+                    verdict, rows, _ = read_capture(text)
+                    found = ", ".join(f"{name} D3D12 ERROR {rows[name]['errors']}" for name in F1_TESTS if name in rows)
+                    outputs.append(f"capture: {verdict}; {found or 'no rows of F1'}")
                 control = "; ".join(outputs)
         finally:
             path.write_bytes(original)
             restored = run(["cmake", "--build", BUILD, "--target", TARGET], cwd=worktree, log=out / "restore-build.log")[0]
             control += "; source restored, rebuild exit " + str(restored)
 
-    gpu_code, gpu_output = run(["ctest", "--test-dir", BUILD, "-L", "gpu", "-R", r"^sdl_gpu\.", "--timeout", "300",
-                                "--output-on-failure"],
-                               cwd=worktree, env=env, timeout=3600, log=out / "gpu.log")
-    gpu_line = next((line for line in gpu_output.splitlines() if "tests passed" in line), "no ctest summary")
+    if windows:
+        gpu_line = f"the capture (exit {capture_code}): {capture_verdict}; tests without a #821 of their own: {uncontrolled}"
+    else:
+        gpu_code, gpu_output = run(["ctest", "--test-dir", BUILD, "-L", "gpu", "-R", r"^sdl_gpu\.", "--timeout", "300",
+                                    "--output-on-failure"],
+                                   cwd=worktree, env=env, timeout=3600, log=out / "gpu.log")
+        gpu_line = f"ctest (exit {gpu_code}): " + next((line for line in gpu_output.splitlines() if "tests passed" in line),
+                                                       "no ctest summary")
 
     validation = "unknown"
     joined = "\n".join(result[3] for result in results.values())
@@ -205,19 +263,23 @@ def run_checks(args):
         validation = "not found (only the pixels are judged; install Windows' optional feature Graphics Tools)"
     elif sys.platform != "win32":
         validation = "unknown (SDL prints the line for Direct3D 12 only)"
-    verdict = all(passed and not errors for _, passed, errors, _ in results.values())
+    verdict = all(passed for _, passed, _, _ in results.values()) and (layer_holds if windows else True)
     summary = [f"verdict: {'PASS' if verdict else 'FAIL'}", f"driver asked: {driver}", f"validation layer: {validation}"]
-    for name, (code, passed, errors, _) in results.items():
-        summary.append(f"{name}: {'passed' if passed else 'failed'} (exit {code}), D3D12 errors {len(errors)}")
-        summary += ["  " + line for line in errors[:20]]
+    for name, (code, passed, _, _) in results.items():
+        summary.append(f"{name}: {'passed' if passed else 'failed'} (exit {code})")
+    if windows:
+        summary.append(f"validation messages (judged): {'clean' if layer_holds else 'not clean'}: {layer_why}")
+    else:
+        summary.append("validation messages: not run (the capture is Windows only)")
     summary.append("control (recorded, not judged): " + control)
-    summary.append(f"gpu label (recorded, not judged): exit {gpu_code}, {gpu_line}")
+    summary.append("gpu tests (recorded, not judged): " + gpu_line)
     (out / "summary.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
     archive = out.with_suffix(".zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
-        for file in sorted(out.iterdir()):
-            zipped.write(file, f"{out.name}/{file.name}")
+        for file in sorted(out.rglob("*")):
+            if file.is_file():
+                zipped.write(file, f"{out.name}/{file.relative_to(out).as_posix()}")
     say("\n".join(summary))
     say(f"send back: {archive}")
     return 0 if verdict else 1
