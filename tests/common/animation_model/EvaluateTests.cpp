@@ -444,17 +444,17 @@ Bound BoundOf(const std::string& oldMask) {
     const int window = static_cast<int>(std::ceil(kLongestFade / kStep)) + 2;
     Bound bound(kSteps);
     for (int s = 1; s < kSteps; ++s) {
-        std::vector<std::size_t> near;
+        std::vector<std::size_t> recent;
         for (int r = std::max(0, s - window); r <= s; ++r) {
             const std::size_t c = indexOf(ScheduleAt(TimeOf(r)));
-            if (std::find(near.begin(), near.end(), c) == near.end()) near.push_back(c);
+            if (std::find(recent.begin(), recent.end(), c) == recent.end()) recent.push_back(c);
         }
         for (std::uint32_t i = 0; i < kBoneCount; ++i) {
             float move = 0.0F, turn = 0.0F, apart = 0.0F, angle = 0.0F;
-            for (const std::size_t a : near) {
+            for (const std::size_t a : recent) {
                 move = std::max(move, speed[a][i][0]);
                 turn = std::max(turn, speed[a][i][1]);
-                for (const std::size_t b : near) {
+                for (const std::size_t b : recent) {
                     apart = std::max(apart, Mth::Distance(held[a][s].at[i], held[b][s].at[i]));
                     angle = std::max(angle, Angle(held[a][s].turn[i], held[b][s].turn[i]));
                 }

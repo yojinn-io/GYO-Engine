@@ -57,7 +57,7 @@ Owner：「任務卡」動畫 Profile 實作（GYO2 主會話 2026-12-08 開）�
 - 相關突變（D184：find 在改動範圍內的、find 因改名失效而更新的、新的）13 條：`animation` 4/4、`animation_model` 8/8（含新的 `am-loop-wrapped-as-float`）、`model` 1/1 killed（主 checkout 的 `build/evidence/v8-arch-gyo2-animation-profile/review-1/mutations.log`）。find 失效而更新的 5 條：`an-still-as-seconds`（`StillSample`）、`am-normalized-not-scaled`（`duration`）、`am-keyed-ignored-additive`、`am-additive-blend-rest-motion`、`am-override-blend-mixes-rest`（`TakeUnkeyed`）。
 - `animation_model` 的突變目錄 31 → 32 條。
 - 本機建置無 warning；ctest（`-L "cpu|shader"`，RelWithDebInfo，macOS）300/300 通過（`review-1/ctest-cpu.log`）。
-- M2b `22e574ca6` 的 L1（run 48120099496）在這個 commit 時還在跑；結果記進下一批（M3）的 dev_log。
+- M2b `22e574ca6` 的 L1（run 48120099496）：linux-x64、macos-arm64 通過；windows-x64 編譯失敗。`EvaluateTests.cpp` 場景 4 的區域變數叫 `near`，`windef.h` 把它定義成空巨集（`std::vector<std::size_t> near;` 變成沒有變數名的宣告，C4091 之後一串 C2143）。改名為 `recent`。M2a 的 `<ostream>`（C2027）這次沒有再出現。新的 L1 結果記進下一批（M3）的 dev_log。
 
 ## 轉主會話
 
