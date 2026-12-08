@@ -188,10 +188,6 @@ struct ClientAssets final {
 struct ClientControls final {
     static constexpr bool kInSummary = false;
     present::Controls controls;
-    // The pause's 続ける: the game takes the pointer in the first frame without a box.
-    bool resume = false;
-    // A box over the game had the pointer this frame (ReadControls).
-    bool uiHasPointer = false;
     // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
     // pointer Esc was pressed or the window lost its focus.
     bool pauseAsked = false;
@@ -660,7 +656,6 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     boxes.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& shown) {
         boxShown = boxShown || (root.acceptsInput && shown.runtime.has_value() && !shown.failure);
     });
-    c.uiHasPointer = boxShown;
     present::ControlsFrame frame;
     frame.seconds = static_cast<double>(real->elapsed) / 1e9;
     frame.focused = !window->known || window->focused;
@@ -668,8 +663,6 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.uiHasPointer = boxShown;
     frame.tab = keys->JustPressed(I::KeyCode::Tab);
     frame.escape = keys->JustPressed(I::KeyCode::Escape);
-    // 続ける takes the pointer once its box is gone.
-    frame.take = !boxShown && std::exchange(c.resume, false);
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
@@ -1291,8 +1284,6 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
         if (combat->life == sim::LifeState::Dead) {
             status = "倒されました。まもなく復活します";
-        } else if (!controls->controls.Captured() && !controls->uiHasPointer) {
-            status = "クリックで操作開始（Tab／Esc で解除）";
         }
         ammoText = AmmoText(held);
     }
@@ -2046,27 +2037,32 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     return {};
 }
 
+// GamePage.Enter.Playing: the game asks for the pointer, whichever way the page was entered (the loading screen gone,
+// 続ける, back from the merchant or the stash); the controls take it in the first frame with the focus and no box over
+// the game (ReadControls): a window behind another holds no pointer, and the click that brings it to the front is the
+// platform's, not the game's.
 // Playing -> Paused when the pointer is given back (Tab, Esc, the focus lost) or Esc is pressed: a change, not a pointer
-// the game never had (a game that begins shows itself; its first click takes the pointer, ReadControls). Paused ->
-// Playing by 続ける (Resume): the pause's box has the pointer, a click or Tab under it is the box's (ReadControls); the
-// game takes the pointer once the box is gone. PlayOnCapture: a pause whose box is not shown (its document failed) is
-// left as the game takes the pointer.
-K::SystemResult PauseOnRelease(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls->pauseAsked) page->Request(GamePage::Paused);
+// the game does not have yet (taking it is no pause). The pause drops a request not yet taken (asked in the frame the
+// page was entered, it would take the pointer under the pause's box before the box shows). Paused -> Playing by 続ける
+// (Resume): the pause's box has the pointer, a click or Tab under it is the box's (ReadControls). PlayOnCapture: a pause
+// whose box is not shown (its document failed) is left as the game takes the pointer.
+K::SystemResult EnterPlaying(K::ResMut<ClientControls> controls) {
+    controls->controls.RequestPointer();
+    return {};
+}
+K::SystemResult PauseOnRelease(K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
+    if (!controls.Read().pauseAsked) return {};
+    controls->controls.CancelPointerRequest();
+    page->Request(GamePage::Paused);
     return {};
 }
 K::SystemResult PlayOnCapture(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     if (controls->controls.Captured()) page->Request(GamePage::Playing);
     return {};
 }
-// Back to the game from a page over it: the game takes the pointer once the page's box is gone.
-void BackToGame(ClientControls& controls, GamePageRequest& page) {
-    controls.resume = true;
-    page.Request(GamePage::Playing);
-}
-K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
+K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
-        if (action->action == "pvp.resume") BackToGame(controls.Get(), page.Get());
+        if (action->action == "pvp.resume") page->Request(GamePage::Playing);
     }
     return {};
 }
@@ -2174,14 +2170,14 @@ K::SystemResult EnterTalk(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
 }
 
 // Talk: 取引する opens the shop; さようなら and Esc go back to the game.
-K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls.Read().escapePressed) {
-        BackToGame(controls.Get(), page.Get());
+K::SystemResult TalkActions(K::MessageReader<Ui::UiAction> actions, K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
+    if (controls->escapePressed) {
+        page->Request(GamePage::Playing);
         return {};
     }
     for (const Ui::UiAction* action : actions.Read()) {
         if (action->action == "pvp.trade") page->Request(GamePage::Shop);
-        if (action->action == "pvp.talk_end") BackToGame(controls.Get(), page.Get());
+        if (action->action == "pvp.talk_end") page->Request(GamePage::Playing);
     }
     return {};
 }
@@ -2212,10 +2208,10 @@ std::string OfferText(const PW::GameRules& rules, const Merchant& merchant, cons
 // to the talk; Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
 // takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::ResMut<MerchantVisit> visit, K::ResMut<ClientControls> controls,
+                            K::Res<PW::GameRules> rules, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
                             K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
-    if (controls.Read().escapePressed) {
-        BackToGame(controls.Get(), page.Get());
+    if (controls->escapePressed) {
+        page->Request(GamePage::Playing);
         return {};
     }
     const Merchant* merchant = VisitedMerchant(*shop, *visit);
@@ -2356,10 +2352,10 @@ K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> o
 // Stash: ▲ / ▼ pick in a list; 預ける and 取り出す move the picked item (each move one read and, when it moved, one
 // write) and the lists become the save the move left; 戻る and Esc go back to the game.
 K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
-                             K::ResMut<StashVisit> visit, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page,
+                             K::ResMut<StashVisit> visit, K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page,
                              K::Query<K::Write<Ui::UiBindings>> roots) {
-    if (controls.Read().escapePressed) {
-        BackToGame(controls.Get(), page.Get());
+    if (controls->escapePressed) {
+        page->Request(GamePage::Playing);
         return {};
     }
     for (const Ui::UiAction* action : actions.Read()) {
@@ -2370,7 +2366,7 @@ K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<Game
             if (size != 0) picked = forward ? (picked + 1) % size : (picked + size - 1) % size;
         };
         if (id == "pvp.stash_back") {
-            BackToGame(controls.Get(), page.Get());
+            page->Request(GamePage::Playing);
             continue;
         }
         if (id == "pvp.carried_prev" || id == "pvp.carried_next") {
@@ -3415,6 +3411,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitPaused", SM::ExitScheduleName(GamePage::Paused)));
     r.AddSystem<&EnterLeaving>(onPage("object_fps_pvp.EnterLeaving", SM::EnterScheduleName(GamePage::Leaving)));
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLeaving", SM::ExitScheduleName(GamePage::Leaving)));
+    r.AddSystem<&EnterPlaying>(onPage("object_fps_pvp.EnterPlaying", SM::EnterScheduleName(GamePage::Playing)));
     r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {TrackReadinessSystem{}}));
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
@@ -4234,6 +4231,11 @@ ClientStatus StatusOf(K::World& world) {
         status.endReason = view->endReason;
     }
     if (const auto* controls = world.Resource<ClientControls>()) status.captured = controls->controls.Captured();
+    if (world.Types().ResourceIdOf<ClientHud>()) {
+        if (const auto* hud = world.Resource<ClientHud>()) {
+            if (const auto text = hud->texts.find(kStatusText); text != hud->texts.end()) status.hudStatus = text->second.text;
+        }
+    }
     if (world.Types().ResourceIdOf<GameReadiness>()) {
         if (const auto* readiness = world.Resource<GameReadiness>()) {
             status.ready = readiness->ready;
