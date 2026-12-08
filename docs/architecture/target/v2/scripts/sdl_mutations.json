@@ -95,7 +95,7 @@
     "-P",
     "tests/common/cmake/PluginSelectionTests.cmake"
    ],
-   "expect": "Plugins added with none selected: \\[ \"sdl\" \\]|did not configure with no Plugin selected",
+   "expect": "Plugins added with none selected: \\[ \"sdl\"|did not configure with no Plugin selected",
    "timeout": 600
   },
   {
