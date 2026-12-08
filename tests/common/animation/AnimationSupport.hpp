@@ -2,6 +2,7 @@
 
 #include <bit>
 #include <cstdint>
+#include <ostream>  // doctest streams strings and string views into std::ostream (MSVC: C2027 without it)
 #include <span>
 #include <string>
 #include <string_view>
