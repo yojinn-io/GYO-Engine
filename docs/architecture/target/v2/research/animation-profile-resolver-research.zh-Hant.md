@@ -1,6 +1,6 @@
 # 動畫：統一資源管理與資料驅動的選擇與組合：研究（`v8-research-animation-profile`）
 
-- **狀態**：研究，交使用者決定（第 12 節）。不實作、不改程式。
+- **狀態**：研究。**使用者 2026-12-08 已定 Q1～Q5**（Q1＝A′、其餘都是 A；第 14 節）。第 6 節照 A′ 拆成兩個函式庫重寫。不實作、不改程式。
 - **作者**：研究卡「動畫統一資源管理與資料驅動組合」，GYO2 重建主會話開出；Opus 5.5／high。
 - **依據**：使用者 2026-12-08 的需求全文（主會話原樣轉來，下稱「需求」，章節號照需求原文）。
 - **基準**：`gyo2` f15c53dfc。行號都是這個 commit 的。
@@ -18,10 +18,14 @@
 
 1. **使用者的前提成立**：Bevy、Godot、Unity、Unreal 四家都沒有「上半身動畫／下半身動畫」這種資源分類；上下半身都是「遮罩＋層」的用法（第 4.5 節）。現在 GYO2 的 Engine（`model`）本來就沒有分類；把上下半身寫死的是**遊戲層**的 `ComposeBody` 與 `ResolveActions`（第 2.3 節）。
 2. **可以保留的很多**：`model` 的取樣、逐骨權重混合、additive、retarget、IK、事件全部沿用；片段的身分（`ClipRef`＝目錄 id＋片段名）與「同一支片段只 retarget 一次」的池子也已經有（第 3 節）。缺的是「層」與「規則」這兩件事，以及載入時的骨架相容檢查。
-3. **推薦**（第 12 節 Q1＝A）：新增一個 Engine 函式庫 Module `animation`（和 `model`、`timeline` 一樣只有資料與純函式，不進 ECS），放 Profile 資料型別與載入器、Resolver、播放方案（Plan）與 Evaluate。規則的**內容**是作者的資料；選規則的**方法**（條件比對、優先序、壓制、fallback）和層的混合是機制。遊戲只負責把自己的狀態翻成 Profile 宣告的維度值。
-4. **這會改動兩個已定的決定**，所以要先問（AGENTS §2.6）：11-23 的「分層、additive、瞄準是遊戲規則」（`v8-arch-gyo2-skeletal-animation-layers`）要改成「層的機制進 Engine、哪些層是作者的資料」；11-27 D1「第 2 層（播放器）不進 Engine」照舊成立——推薦的設計沒有每個實體的播放器，時間仍由遊戲從 tick 推。另外，#410 的 P1（手寫的 additive 不換成 `Model::ApplyAdditive`）當時明寫「留給需要逐骨遮罩的那一批」，就是這一批（Q5）。
+3. **已定的做法**（第 14 節 Q1＝A′）：新增兩個 Engine 函式庫 Module（和 `model`、`timeline` 一樣只有資料與純函式，不進 ECS）：
+   - `animation_select`（暫名）：Profile 的格式與載入器、Resolver、播放方案（Plan）、淡出狀態。**不依賴 `model`**，2D 遊戲也能只用它。
+   - `animation`：把 Plan 套到骨骼上（遮罩定義、片段綁定、Evaluate）；依賴 `model` 與 `animation_select`。
+
+   規則的**內容**是作者的資料（Profile 是外部檔，Engine 只定格式與讀取）；選規則的**方法**（條件比對、優先序、壓制、fallback）和層的混合是機制。遊戲只負責把自己的狀態翻成 Profile 宣告的維度值。（研究原本推薦的 A 是一個 `animation` 包全部；A′ 是使用者在 side chat 提出的拆法，第 12、14 節。）
+4. **這改動了兩個已定的決定**（使用者已知情並選定，第 14 節；原本照 AGENTS §2.6 先問）：11-23 的「分層、additive、瞄準是遊戲規則」（`v8-arch-gyo2-skeletal-animation-layers`）要改成「層的機制進 Engine、哪些層是作者的資料」；11-27 D1「第 2 層（播放器）不進 Engine」照舊成立——推薦的設計沒有每個實體的播放器，時間仍由遊戲從 tick 推。另外，#410 的 P1（手寫的 additive 不換成 `Model::ApplyAdditive`）當時明寫「留給需要逐骨遮罩的那一批」，就是這一批（Q5）。
 5. **確定性**：Match 與 Client 都跑 Resolver（Match 擺命中形狀、Client 畫畫面）。選擇是整數比對、和檔案裡規則的順序無關；同等級又可能同時成立的規則在**載入時**就拒絕（Q3）。Profile 要進 content digest，兩端用同一份。浮點的姿勢照 PV6 不要求逐位元相同（第 8 節）。
-6. **遷移**分 6 批，約 7～9 個卡片工作日（第 9 節）。第一批先把現在的 `ComposeBody` 結果存成基準，最後一批前每批都和基準比。
+6. **遷移**分 7 批（M2 照 A′ 拆成 M2a、M2b），約 7.5～9 個卡片工作日（第 9 節）。第一批先把現在的 `ComposeBody` 結果存成基準，最後一批前每批都和基準比。
 7. **素材限制**：UAL1／UAL2 沒有步槍片段（`third-person-holding-states.zh-Hant.md` 第 7 節），需求第 8 節的「Rifle_Walk、Rifle_ADS_Walk」在 Engine 測試裡用自造的骨架與片段驗證；遊戲層的實景驗收等使用者給素材。
 
 ## 1. 前提表
@@ -29,7 +33,7 @@
 | 前提 | 誰定的、出處 | 掛在它上面的 | 本卡的關係 |
 |---|---|---|---|
 | 骨骼動畫三層：第 1 層（骨架、片段、取樣、混合、retarget，純函式）放 `model`；第 2 層播放器先不做，PvP 由遊戲照 tick 推；第 3 層蒙皮放 render。**hitbox、切片段、分層、additive、瞄準、附掛是遊戲規則** | 使用者 2026-11-23，HANDOFF `v8-arch-gyo2-skeletal-animation-layers`（`HANDOFF.md:899`） | `model`、`PlayerAnimation`、`CharacterRig` | **部分改動**：「分層」的機制改進 Engine（Q1）；第 2 層播放器照舊不做 |
-| D1 第 2 層不進 Engine；D3 逐骨權重混合、additive、CrossedEvents 放 `model`；D4 基本組＋每把武器的覆寫表；D5 (b) Match 也跑 IK；D6 Match 用 crossfade 中的姿勢擺判定形狀 | 使用者 2026-11-27，HANDOFF `v8-arch-gyo2-anim-layers-decisions`（`HANDOFF.md:419`） | #377、#410 | D1、D3、D5、D6 **沿用**；D4 **延伸**：覆寫表變成 Profile 的規則片段（第 6.5 節） |
+| D1 第 2 層不進 Engine；D3 逐骨權重混合、additive、CrossedEvents 放 `model`；D4 基本組＋每把武器的覆寫表；D5 (b) Match 也跑 IK；D6 Match 用 crossfade 中的姿勢擺判定形狀 | 使用者 2026-11-27，HANDOFF `v8-arch-gyo2-anim-layers-decisions`（`HANDOFF.md:419`） | #377、#410 | D1、D3、D5、D6 **沿用**；D4 **延伸**：覆寫表變成 Profile 的規則片段（第 6.6 節） |
 | 換槍經垂手姿勢（Q1＝A）；空手是拳擊架式（Q5） | 使用者 2026-12-02，HANDOFF `v8-arch-gyo2-tp-holding-q1-q5`（`HANDOFF.md:677`） | #410 | **沿用**，改成 Profile 的層與參數表達 |
 | #410 P1＝A：手寫的 additive 不換成 `ApplyAdditive`，「留給需要逐骨遮罩的那一批」 | 使用者 2026-12-02，HANDOFF `v8-arch-gyo2-tp-holding-approved`（`HANDOFF.md:684`）；`tp-holding-declaration.zh-Hant.md:560` | `ComposeBody` 的 additive 迴圈 | **到期重問**（Q5） |
 | 持握類型批（`rifle`／`pistol` 具名持握、武器寫 `"hold"`、組攤平成 role 描述表），排在「加第三把武器」之前 | 使用者 2026-12-04，HANDOFF `v8-arch-gyo2-tp-holding-dev-log-q3`（`HANDOFF.md:745`）；批次表 `rebuild-batch-plan.zh-Hant.md:127` | 未開工 | **重疊**：本設計可以吸收它（Q4） |
@@ -184,35 +188,47 @@ AnimationInputOf(複製來的狀態, tick) → Advance(Locomotion) → ResolveAc
 | 能力 | 判斷 | 理由 |
 |---|---|---|
 | 取樣、混合、逐骨權重、additive、IK | **Engine**（已在 `model`） | 數學，和遊戲無關 |
-| 骨骼遮罩的**定義方式**（子樹、排除子樹、軟邊權重）→ 逐骨權重 | **Engine** | 每個產品都要；只看節點名與階層 |
+| 骨骼遮罩的**定義方式**（子樹、排除子樹、軟邊權重）→ 逐骨權重 | **Engine**（`model` 的 `BuildMask`；遮罩檔由 `animation` 讀） | 每個產品都要；只看節點名與階層 |
 | **哪些**遮罩（UpperBody＝`spine_01` 以下） | **作者的資料** | 骨架不同、需求不同 |
-| 層的疊法（依序 Override／Additive、遮罩、權重、淡入淡出）＝ Evaluate | **Engine** | 現在的 `ComposeBody` 是它的一個實例；怪物、NPC 都會要 |
+| 層的疊法（依序 Override／Additive、遮罩、權重、淡入淡出）＝ Evaluate | **Engine**（`animation`；權重與淡入由 `animation_select` 算好放進 Plan） | 現在的 `ComposeBody` 是它的一個實例；怪物、NPC 都會要 |
 | **哪些**層、每層的遮罩與模式 | **作者的資料** | 需求 3.5：「上下半身組合僅為 Bone Mask 與 Layer 的一種應用方式」 |
-| 規則的比對方法（條件、優先序、具體度、壓制、fallback、平手的處理） | **Engine**（推薦，Q1＝A） | 這是「怎麼選」的機制，和遊戲概念無關；放在遊戲就每個產品重寫一次。作者若不要這套方法，可以自己組 Plan 直接呼叫 Evaluate（第 6.6 節）——預設方便、不綁作者（§1-10） |
+| 規則的比對方法（條件、優先序、具體度、壓制、fallback、平手的處理） | **Engine**（已定，Q1＝A′：`animation_select`，不依賴骨骼） | 這是「怎麼選」的機制，和遊戲概念無關；放在遊戲就每個產品重寫一次。作者若不要這套方法，可以自己組 Plan 直接呼叫 Evaluate（第 6.7 節）——預設方便、不綁作者（§1-10） |
 | 規則的**內容**（rifle＋walk＋ads → `Rifle_ADS_Walk`） | **作者的資料** | §1-6：Rifle、ADS 不進 Engine，也不進 C++，只在資料裡 |
 | 維度與值的**名字**（`equipment`、`rifle`） | **作者的資料** | Engine 只看到「維度 #0 的值 #2」 |
 | 遊戲狀態 → 維度值（拿著什麼、走多快、在不在換彈） | **遊戲** | 遊戲自己的狀態；`AnimationInputOf` 的位置 |
 | 片段的時間從哪來（步態相位、這條命開始後幾秒、換彈開始後的進度） | **遊戲**給時鐘的值；**資料**選用哪個時鐘與模式；**Engine**換算 | 時鐘的推法是遊戲規則（D1）；換算（相位→秒、進度→秒、Clamp／Loop）是機制 |
-| 每層淡出狀態的保存 | **遊戲**存值；**Engine**給推進的純函式 | D1：Engine 不建每實體的播放器（Q2） |
+| 每層淡出狀態的保存 | **遊戲**存值；**Engine**（`animation_select`）給型別與推進的純函式 | D1：Engine 不建每實體的播放器（Q2） |
 | 命中形狀、掛點、IK 目標 | **遊戲** | 不變（11-23） |
 
-Module／Plugin：`animation` 是自己維護、介面是我們的 → **Module**（GYO2 用詞）。不碰第三方函式庫，所以沒有 Plugin。
+Module／Plugin：`animation_select` 與 `animation` 都是自己維護、介面是我們的 → **Module**（GYO2 用詞）。不碰第三方函式庫，所以沒有 Plugin。
 
 ## 6. 模組劃分、資料結構與 API 草案
 
-### 6.1 模組
+### 6.1 模組（Q1＝A′：選擇與骨骼分成兩個函式庫）
 
 ```
-engine/modules/model        （已有）取樣、混合、additive、retarget、IK；補：逐骨權重的 additive、遮罩定義 → 權重
-engine/modules/animation    （新）函式庫，library_only，default=no；依賴 model、asset、json
-    ProfileDocument   載入器的輸出：json 解析後的資料，還沒對到骨架
-    CompiledProfile   編譯後：名字都變成索引，規則排好序，不可變、可共用
-    Resolver          (CompiledProfile, ResolveInput, LayerFades&) → PlaybackPlan
-    Evaluate          (CompiledProfile, PlaybackPlan) → 局部姿勢
-games/object_fps_pvp        遊戲狀態 → ResolveInput；Locomotion 留下；命中形狀、掛點、IK 不變
+engine/modules/model             （已有）取樣、混合、additive、retarget、IK；補：逐骨權重的 additive、遮罩定義 → 權重（6.2）
+engine/modules/animation_select  （新，暫名）函式庫，library_only，default=no；依賴 asset、json；不依賴 model
+    ProfileDocument   載入器的輸出：json 解析後的資料
+    CompiledProfile   編譯後：維度、值、參數、時鐘、層、規則都變成索引；規則排好序；片段與遮罩只是名字表的索引
+    Resolve           (CompiledProfile, ResolveInput, LayerFades&) → PlaybackPlan
+    LayerFades        每層的淡出狀態（值；由遊戲存）
+engine/modules/animation         （新）函式庫，library_only，default=no；依賴 model、animation_select、asset、json
+    MaskSet           骨骼遮罩的定義檔（每副骨架一份；載入器）
+    SkeletalBinding   把 CompiledProfile 的片段名與遮罩名綁到骨架：片段池索引、逐骨權重、骨架相容檢查
+    Evaluate          (SkeletalBinding, PlaybackPlan) → 局部姿勢
+games/object_fps_pvp             遊戲狀態 → ResolveInput；Locomotion 留下；命中形狀、掛點、IK 不變
 ```
 
-`world_animation`（ECS 的 System，每實體存淡出狀態、寫 `SkinPose`）**現在不做**。等出現「不進判定、只要播」的產品（NPC、模型檢視器）再加，重用同一個函式庫——就是 11-23 寫的重開條件。
+**拆開的界線**：凡是要知道「骨架、片段長度、姿勢」的都在 `animation`；只要知道「狀態、規則、時間、權重」的都在 `animation_select`。由這條界線推出三個形狀上的後果：
+
+1. **片段在選擇端只是名字**：Profile 裡的片段引用（目錄 id＋片段名）在 `animation_select` 編成「片段名表」的索引；換成真正的片段（3D 的 retarget 後片段池、2D 的 sprite 序列）是套用端的事。
+2. **時間在選擇端不換成秒**：選擇端不知道片段多長，所以 Plan 的時間帶「模式」：`seconds`（已是秒，帶 Clamp／Loop）或 `normalized`（0～1，`phase`、`progress`、`still` 都換成這個）。套用端乘上片段長度（3D）或幀數（2D）。
+3. **遮罩在選擇端只是名字**：層寫 `"mask": "UpperBody"`；`UpperBody` 是哪些骨頭，在每副骨架一份的遮罩檔（`animation` 讀）。同一副骨架的多份 Profile 共用一份遮罩檔；2D 套用端可以不認遮罩，或照自己的意思解釋（例如 sprite 的部件）。
+
+`world_animation`（ECS 的 System，每實體存淡出狀態、寫 `SkinPose`）**現在不做**。等出現「不進判定、只要播」的產品（NPC、模型檢視器）再加，重用同兩個函式庫——就是 11-23 寫的重開條件。
+
+**為什麼現在就拆**（使用者的理由，第 14 節）：Resolver 和骨骼無關，未來的 2D 動作遊戲可以只用選擇那一塊；Godot、Unity、Bevy 都是「選擇的機制共用、套用的對象分開」（Godot 的 AnimationMixer 同時驅動屬性軌與骨骼軌；Bevy 的 `AnimationClip` 以 `AnimationTargetId` 指向任何可動畫的對象，`lib.rs:98-187`；Unity 依官方文件）；格式定了再拆要改很多。不用 3D 的遊戲（Object_Connect）不連進這兩個函式庫（`library_only`、`default=no`），沒有影響。
 
 ### 6.2 `model` 的兩個補充（小）
 
@@ -234,18 +250,11 @@ Base::Result<std::vector<float>, MaskFailure> BuildMask(std::span<const Node> no
 
 ### 6.3 Profile 的資料形狀（草案；json，照 GYO 既有的載入器形式）
 
-只表達意圖。欄位名稱在實作批的宣告定。
+**格式只用 JSON**，不引入 YAML（需求 3.3 的 YAML 只是表達意圖；使用者 2026-12-08：「用json就可以了，否則又多一個文件格式」，第 14 節 F1）。讀取用 Engine 的 `json` Module，載入器照 `TimelineLoader` 的形式。以下只表達意圖，欄位名稱在實作批的宣告定。
 
 ```json
 {
   "version": 1,
-  "skeleton": "object_fps_pvp.model.player.body",
-  "masks": {
-    "FullBody":  { "include": ["root"] },
-    "UpperBody": { "include": ["spine_01"] },
-    "LowerBody": { "include": ["root"], "exclude": ["spine_01"] },
-    "ArmsAndSpine": { "include": ["spine_02"], "exclude": ["neck_01"] }
-  },
   "dimensions": {
     "equipment": ["unarmed", "rifle", "pistol", "armor"],
     "posture":   ["none", "ads"],
@@ -285,13 +294,27 @@ Base::Result<std::vector<float>, MaskFailure> BuildMask(std::span<const Node> no
 }
 ```
 
+Profile 不寫骨架，也不寫遮罩的內容：哪副骨架、哪份遮罩檔，由角色的資料（`character.json`）指定，`animation` 綁定時讀。遮罩檔（`animation` 的格式，每副骨架一份）：
+
+```json
+{
+  "version": 1,
+  "masks": {
+    "FullBody":     { "include": ["root"] },
+    "UpperBody":    { "include": ["spine_01"] },
+    "LowerBody":    { "include": ["root"], "exclude": ["spine_01"] },
+    "ArmsAndSpine": { "include": ["spine_02"], "exclude": ["neck_01"] }
+  }
+}
+```
+
 對照需求 3.3 要的十項能力：
 
 | 需求 3.3 | 草案 |
 |---|---|
 | 指定基礎動畫 | `required` 的層（`base`）的規則 |
 | 指定疊加動畫 | 其他層的規則 |
-| 指定 Bone Mask | 層的 `mask`（規則可覆寫） |
+| 指定 Bone Mask | 層的 `mask`（名字；規則可覆寫）＋遮罩檔的定義 |
 | 指定 Blend Mode | 層的 `blend`（`override`／`additive`；規則可覆寫） |
 | 指定 Blend Weight | 層的 `weight`（常數或 `param`）；`blend1d` 的點 |
 | 指定動畫優先級 | 規則的 `priority`；層的順序＝疊的順序 |
@@ -304,26 +327,18 @@ Base::Result<std::vector<float>, MaskFailure> BuildMask(std::span<const Node> no
 
 **1D 混合**（`blend1d`）：現在的「站↔走↔跑」「瞄準上中下」都是它；點依參數值排序，取相鄰兩點混。8 方向移動要 2D（第 10 節 R2），第一版不做。
 
-### 6.4 C++ 型別與 API 草案
+### 6.4 選擇：`animation_select` 的型別與 API 草案
 
 ```cpp
-namespace GYO::Engine::Animation {
+namespace GYO::Engine::AnimationSelect {
 
-// 載入器的輸出：json 解析過、型別檢查過，名字還是字串（不依賴骨架與片段庫）
-struct ProfileDocument final { /* masks, dimensions, params, clocks, layers, rules：都是字串與數字 */ };
+// 載入器的輸出：json 解析過、型別檢查過，名字還是字串
+struct ProfileDocument final { /* dimensions, params, clocks, layers, rules：字串與數字 */ };
 class ProfileLoader;  // asset 型別 "animation_profile"、格式 json（照 TimelineLoader）
 
-// 片段的取得由呼叫端給（遊戲的片段池；骨架對不上要在這裡報錯）
-class ClipSource {
-public:
-    virtual Base::Result<std::uint32_t, CompileFailure> Resolve(const ClipName& name) = 0;  // → 池的索引
-    virtual const Model::AnimationClip& Clip(std::uint32_t index) const = 0;
-};
-
-// 編譯：名字 → 索引；驗證；把每層的規則排好序。不可變，多個實體共用
-Base::Result<CompiledProfile, CompileFailure> Compile(const ProfileDocument& document,
-                                                      std::span<const Model::Node> skeleton,
-                                                      ClipSource& clips);
+// 編譯：名字 → 索引；驗證；把每層的規則排好序。不可變，多個實體共用。
+// 片段與遮罩只收進名字表（ClipName{library, clip}、遮罩名），不檢查它們存不存在
+Base::Result<CompiledProfile, CompileFailure> Compile(const ProfileDocument& document);
 
 // 遊戲在載入時查一次名字，之後每步只用索引
 struct DimensionId { std::uint16_t value; };
@@ -334,6 +349,8 @@ std::optional<DimensionId> FindDimension(const CompiledProfile&, std::string_vie
 std::optional<ValueId>     FindValue(const CompiledProfile&, DimensionId, std::string_view);
 std::optional<ParamId>     FindParam(const CompiledProfile&, std::string_view);
 std::optional<ClockId>     FindClock(const CompiledProfile&, std::string_view);
+std::span<const ClipName>    ClipNames(const CompiledProfile&);  // 套用端綁定用
+std::span<const std::string> MaskNames(const CompiledProfile&);
 
 // 每步：遊戲填的狀態（長度由 Profile 決定；固定容量，不配置）
 struct ResolveInput final {
@@ -351,17 +368,20 @@ struct LayerFade final {
 };
 struct LayerFades final { std::vector<LayerFade> layers; };  // 長度＝層數
 
-// 播放方案：每層要播的取樣（含淡出中的舊規則），已算好權重與時間。不含骨骼姿勢
+// 播放方案：每層要播的取樣（含淡出中的舊規則），已算好權重與時間。不含姿勢、不含片段長度
+enum class TimeMode : std::uint8_t { Seconds, Normalized };
+enum class Wrap : std::uint8_t { Clamp, Loop };  // 實作時看能否直接用 Math::TimeWrap（engine/math，不經 model）
 struct PlanSample final {
-    std::uint32_t clip;     // 池的索引
-    float seconds;
-    Model::Wrap wrap;
+    std::uint32_t clip;     // ClipNames 的索引
+    TimeMode mode;
+    double time;            // Seconds：秒；Normalized：0～1
+    Wrap wrap;
     float weight;           // 層內權重（已含 blend1d 與淡入淡出）
 };
 struct PlanLayer final {
     std::uint32_t layer;
     BlendMode mode;         // Override／Additive
-    std::uint32_t mask;     // CompiledProfile 裡的遮罩索引
+    std::uint32_t mask;     // MaskNames 的索引
     float weight;           // 層權重（param × 淡入）
     std::span<const PlanSample> samples;
     std::optional<PlanSample> reference;  // Additive 的參考
@@ -371,40 +391,69 @@ struct PlaybackPlan final { /* 固定容量的 PlanLayer 與 PlanSample */ };
 // Resolver：選規則、更新淡出狀態、算時間與權重。純函式（狀態只在參數 fades）
 void Resolve(const CompiledProfile&, const ResolveInput&, LayerFades& fades, PlaybackPlan& out);
 
-// Evaluate：照方案取樣、混合。只用 model 的函式
-void Evaluate(const CompiledProfile&, const ClipSource&, const PlaybackPlan&,
+} // namespace GYO::Engine::AnimationSelect
+```
+
+`CompileFailure` 的錯誤碼（照 AGENTS §1-9，只說發生什麼）：`UnknownDimension`、`UnknownValue`、`UnknownLayer`、`UnknownParam`、`UnknownClock`、`AmbiguousRules`（第 8.2 節）、`SuppressionCycle`、`MissingDefault`（`required` 的層沒有 `when: {}`）、`AdditiveWithoutReference`、`BadTime`（時間模式與時鐘不合）、`DuplicateId`。
+
+### 6.5 骨骼：`animation` 的型別與 API 草案
+
+```cpp
+namespace GYO::Engine::Animation {
+
+// 每副骨架一份的遮罩檔
+struct MaskSet final { /* 名字 → Model::MaskSpec */ };
+class MaskSetLoader;  // asset 型別 "bone_masks"、格式 json
+
+// 片段的取得由呼叫端給（遊戲的片段池；骨架對不上要在這裡報錯，6.8）
+class ClipSource {
+public:
+    virtual Base::Result<std::uint32_t, BindFailure> Resolve(const AnimationSelect::ClipName& name) = 0;  // → 池的索引
+    virtual const Model::AnimationClip& Clip(std::uint32_t index) const = 0;
+};
+
+// 綁定：CompiledProfile 的片段名表 → 池的索引；遮罩名表 → 逐骨權重（Model::BuildMask）。不可變
+Base::Result<SkeletalBinding, BindFailure> Bind(const AnimationSelect::CompiledProfile& profile,
+                                                std::span<const Model::Node> skeleton,
+                                                const MaskSet& masks, ClipSource& clips);
+
+// Evaluate：照方案取樣、混合（Normalized 的時間乘上片段長度）。只用 model 的函式
+void Evaluate(const SkeletalBinding&, const ClipSource&, const AnimationSelect::PlaybackPlan&,
               std::span<const Model::Node> skeleton, std::span<Model::LocalTransform> out, EvaluateScratch&);
 
 } // namespace GYO::Engine::Animation
 ```
 
-`CompileFailure` 的錯誤碼（照 AGENTS §1-9，只說發生什麼）：`UnknownMaskNode`、`UnknownClip`、`IncompatibleSkeleton`（第 6.7 節）、`UnknownDimension`、`UnknownValue`、`UnknownLayer`、`UnknownParam`、`UnknownClock`、`AmbiguousRules`（第 8.2 節）、`SuppressionCycle`、`MissingDefault`（`required` 的層沒有 `when: {}`）、`AdditiveWithoutReference`、`BadTime`（時間模式與時鐘不合）、`DuplicateId`。
+`BindFailure` 的錯誤碼：`UnknownMask`（Profile 用了遮罩檔沒有的名字）、`UnknownMaskNode`、`UnknownClip`、`IncompatibleSkeleton`（6.8）。
 
-### 6.5 武器的覆寫表變成規則片段（D4 的延伸）
+### 6.6 武器的覆寫表變成規則片段（D4 的延伸）
 
 `weapon.json` 的 `third_person` 現在是「role → 片段」的表（`ClipTable.hpp:26-32`）。改成：武器寫 `"hold": "rifle"`（＝`equipment` 維度的值）和自己的規則片段（只寫 `when` 與 `source`，`when` 自動加上 `weapon: <武器的 id>`）。載入時把角色的 Profile 與所有武器的片段合成一份再編譯。合成的順序不影響結果（選擇與規則順序無關，第 8.2 節）。
 
 - 好處：武器檔仍擁有自己的動畫（拿掉一把武器，其他照樣成立，§1-8）；具名持握（持握類型批）變成 `equipment` 的值，不用另一套結構（Q4）。
 - 「武器的規則比角色的具體」：武器片段的規則多一個 `weapon` 條件，具體度天然比角色的高，不用特別規定。
 
-### 6.6 不用 Resolver 的作者
+### 6.7 不用 Resolver 的作者，與只要選擇的遊戲
 
 `PlaybackPlan` 是公開的資料，`Evaluate` 不依賴 `Resolve`。作者要用自己的選法（狀態機、腳本、AI 的混合樹），自己填 Plan 就好。Resolver 是預設，不是唯一入口（§1-10）。
 
-### 6.7 骨架相容（需求 5、8）
+反過來，不用骨骼的遊戲（例如之後的 2D 動作遊戲）只連 `animation_select`：同一份 Profile 格式、同一個 Resolver，Plan 由自己的套用端解釋（片段名 → sprite 序列、`Normalized` 時間 → 幀）。2D 的套用端不在本設計；`fade_seconds: 0` 就是直接切換，可中斷幀之類的需要在 2D 真的出現時再加欄位（使用者 2026-12-08，第 14 節 Q2）。
 
-- `Compile` 透過 `ClipSource::Resolve` 取片段；遊戲的 `ClipSource`（現在的 `ClipPool`）在 retarget 前檢查 `BindByName` 的 `unmatchedTarget`：骨架宣告的「可以沒有動畫的節點」以外，還有沒綁到的就回 `IncompatibleSkeleton`（現在 `CharacterRig.cpp:143-150` 不檢查，C8）。
+### 6.8 骨架相容（需求 5、8）
+
+- `animation::Bind` 透過 `ClipSource::Resolve` 取片段；遊戲的 `ClipSource`（現在的 `ClipPool`）在 retarget 前檢查 `BindByName` 的 `unmatchedTarget`：骨架宣告的「可以沒有動畫的節點」以外，還有沒綁到的就回 `IncompatibleSkeleton`（現在 `CharacterRig.cpp:143-150` 不檢查，C8）。
 - 不假設跨骨架可以直接用：沒有 retarget 設定的片段庫，`nodeCount` 不等於骨架就是 `IncompatibleSkeleton`（載入時報，不讓它走到 `SampleClip` 的 assert）。
 - 跨骨架的 retarget 本身照需求 5 當獨立問題，不在本設計。
 
 ## 7. 配置解析、載入、Runtime 的界線
 
-| 階段 | 何時 | 做什麼 | 輸入 → 輸出 | 錯了怎麼辦 |
-|---|---|---|---|---|
-| 解析 | asset 載入（`ProfileLoader::Load`） | json 語法、版本、型別、必填欄位、名字不重複 | bytes → `ProfileDocument` | `LoaderFailure`（照 `TimelineLoader`） |
-| 編譯 | 角色載入（兩端都在 World 建立前，照現在的 `LoadCharacterRig`） | 名字 → 索引；遮罩 → 逐骨權重；片段 → 池的索引（retarget 一次）；骨架相容；平手、壓制循環、缺預設、additive 缺參考；每層規則依（priority 降、具體度降）排好；每條規則的條件編成「每維度一個值的位元集」 | `ProfileDocument`＋骨架＋片段庫 → `CompiledProfile` | `CompileFailure`，角色讀不起來（現在的 `LoadCharacterRig` 回 nullopt 的同一條路） |
-| 綁定 | 遊戲載入 | 遊戲用名字查一次自己要填的維度、值、參數、時鐘的索引 | 名字 → `DimensionId` 等 | 查不到＝遊戲讀檔失敗（Profile 少宣告了遊戲要的東西） |
-| 每步／每幀 | Match 的命中判定、Client 的畫面 | 遊戲填 `ResolveInput`（整數與浮點）→ `Resolve` → `Evaluate` → `ComputeModelSpace` | 無字串、無 json、無配置 | 不會失敗（輸入的值都在編譯時驗過範圍；越界是程式錯誤） |
+| 階段 | 函式庫 | 何時 | 做什麼 | 輸入 → 輸出 | 錯了怎麼辦 |
+|---|---|---|---|---|---|
+| 解析 | `animation_select`（Profile）、`animation`（遮罩檔） | asset 載入（`ProfileLoader`、`MaskSetLoader`） | json 語法、版本、型別、必填欄位、名字不重複 | bytes → `ProfileDocument`、`MaskSet` | `LoaderFailure`（照 `TimelineLoader`） |
+| 編譯 | `animation_select` | 角色載入（兩端都在 World 建立前，照現在的 `LoadCharacterRig`） | 維度、值、參數、時鐘、層、規則的名字 → 索引；平手、壓制循環、缺預設、additive 缺參考、時間模式；每層規則依（priority 降、具體度降）排好；每條規則的條件編成「每維度一個值的位元集」；片段與遮罩收進名字表 | `ProfileDocument`（＋武器的規則片段，6.6）→ `CompiledProfile` | `CompileFailure`，角色讀不起來（現在的 `LoadCharacterRig` 回 nullopt 的同一條路） |
+| 骨骼綁定 | `animation` | 同上，緊接編譯 | 片段名 → 池的索引（retarget 一次）；骨架相容；遮罩名 → 逐骨權重 | `CompiledProfile`＋骨架＋`MaskSet`＋片段庫 → `SkeletalBinding` | `BindFailure`，同上 |
+| 遊戲綁定 | 遊戲 | 遊戲載入 | 遊戲用名字查一次自己要填的維度、值、參數、時鐘的索引 | 名字 → `DimensionId` 等 | 查不到＝遊戲讀檔失敗（Profile 少宣告了遊戲要的東西） |
+| 每步／每幀 | 兩者 | Match 的命中判定、Client 的畫面 | 遊戲填 `ResolveInput`（整數與浮點）→ `Resolve`（`animation_select`）→ `Evaluate`（`animation`）→ `ComputeModelSpace` | 無字串、無 json、無配置 | 不會失敗（輸入的值都在編譯時驗過範圍；越界是程式錯誤） |
 
 每步的成本：每層掃過自己排好的規則，第一條符合的就停（條件是位元集的 AND）；規則數少（每層十幾條），不需要全量搜尋。需求 7 的「避免每一幀重新解析配置或全量規則搜索」由編譯階段保證。
 
@@ -447,15 +496,16 @@ void Evaluate(const CompiledProfile&, const ClipSource&, const PlaybackPlan&,
 |---|---|---|---|
 | M0 `anim-golden` | 把現在 `ComposeBody`／`PoseBody` 的結果存成基準：情境矩陣（站、走、跑、蹲、蹲走、跳三相位、死亡、瞄準上中下、垂手 0／0.5／1、開槍、換彈、受擊、爆頭）×（角色組、射釘槍、AK、拳頭）× 幾個時刻；存選中的片段與時刻、局部姿勢、model space、Match 的命中形狀 | 上段（命中形狀） | 0.5～1 |
 | M1 `model-mask-additive` | `model`：逐骨權重的 `ApplyAdditive`、`BuildMask`；測試與突變 | 上段（公開介面） | 0.5 |
-| M2 `animation-profile` | 新 Module `animation`：`ProfileDocument`＋載入器、`Compile`（全部錯誤碼）、`Resolve`、`Evaluate`、淡出；Engine 測試用自造的骨架與片段（含 Rifle_Walk 類的情境） | 上段（新 Module、資料格式） | 2.5～3 |
+| M2a `animation-select` | 新 Module `animation_select`：`ProfileDocument`＋載入器、`Compile`（全部錯誤碼）、`Resolve`、`LayerFades`；測試只看 Plan（不需要骨架） | 上段（新 Module、資料格式） | 1.5～2 |
+| M2b `animation-skeletal` | 新 Module `animation`：`MaskSet`＋載入器、`Bind`、`Evaluate`；測試用自造的骨架與片段（含 Rifle_Walk 類的情境） | 上段（新 Module、公開介面） | 1～1.5 |
 | M3 `pvp-profile` | 遊戲：寫出重現現況的角色 Profile（含 blend1d、垂手、動作的 additive）；`ClipPool` 實作 `ClipSource`＋骨架相容檢查；`AnimationInputOf` → `ResolveInput`；`PvpWorld`、`ClientWorld` 改呼叫 `Resolve`＋`Evaluate`；Profile 進摘要；和 M0 比 | 上段（命中形狀） | 2 |
 | M4 `pvp-weapon-fragments` | `weapon.json` 的 `third_person` → `hold`＋規則片段；吸收持握類型批（Q4＝A 時） | 上段（資料格式） | 1 |
 | M5 `pvp-anim-cleanup` | 拿掉 `Clip`、`LowerClip`、`UpperClip`、`kClipNames`、`kWeaponRoles`、`ClipSet`、`upperMask`、`ResolveActions`、`ComposeBody`、`presentation.json` 的 `upper_body_root`；文件 | 下段 | 0.5～1 |
-| 合計 | | | **7～8.5** |
+| 合計 | | | **7.5～9** |
 
 - **相容現有資源**：FBX 與片段庫不動；`animations.animset.json` 的內容搬進 Profile（M3），舊檔在 M5 刪。M3～M4 之間新舊兩套不並存：M3 一次換掉呼叫點，用 M0 的基準證明行為不變。
 - **M3 和基準的比法**：選中的片段與時刻要**完全相同**；姿勢與命中形狀在容許誤差內——差異只來自 Q5（additive 的數學）。Q5 選 B 時要求逐位元相同。
-- **新功能**（完整 Rifle_Walk、Rifle_ADS_Walk、外骨骼）：程式在 M2 就能做；遊戲層的實景等使用者給素材，屆時只加資料。
+- **新功能**（完整 Rifle_Walk、Rifle_ADS_Walk、外骨骼）：程式在 M2a、M2b 就能做；遊戲層的實景等使用者給素材，屆時只加資料。
 
 ## 10. 風險
 
@@ -470,6 +520,7 @@ void Evaluate(const CompiledProfile&, const ClipSource&, const PlaybackPlan&,
 | R7 | 骨架相容檢查擋到現有素材 | 現在 UAL 片段庫可能有綁不到的節點 | M3 先列出現有的 unmatched 清單，宣告裡寫明哪些要列為「可以沒有動畫」 |
 | R8 | 第一人稱是另一條路 | 兩套選片段的方法 | 本卡不改；之後第一人稱也可以用一份 Profile（手臂骨架、`equipment`、`action`），另評估 |
 | R9 | 怪物的片段集 | M1（#412）要「每個種類宣告自己的片段集」 | 正好是「每種一份 Profile」，不用再設計一次 |
+| R10 | A′ 的界線漏掉 3D 的前提 | `animation_select` 的格式裡有 `mask`、`additive`、`reference` 這些骨骼味的欄位，2D 用時可能不合 | 它們在選擇端都只是名字與模式，不帶骨骼語意；2D 的套用端可以不認。真的要 2D 時（使用者已點名的未來方向）先做一個最小的 2D 套用端驗證界線，缺的欄位再加，不改選擇端的結構 |
 
 ## 11. 驗證計劃（需求第 8 節逐條）
 
@@ -477,19 +528,19 @@ void Evaluate(const CompiledProfile&, const ClipSource&, const PlaybackPlan&,
 
 | # | 需求 8 的場景 | 測試方式 | 在哪一批 |
 |---|---|---|---|
-| 1 | 完整的 Rifle_Walk 可以直接播 | Profile 只有 `base` 一層、一條規則；`Evaluate` 的局部姿勢與 `SampleClip(clip, t)` 逐位元相同（同一個 build），多個時刻 | M2 |
-| 2 | Rifle_Walk＋Rifle_Reload 用遮罩正確組合 | `action` 層 UpperBody Override：遮罩內的節點＝換彈片段的取樣，遮罩外＝走路的取樣（逐位元）；軟邊節點＝兩者以權重混；遮罩邊界的父子關係對 | M2 |
-| 3 | Rifle_ADS_Walk 用配置替換通用組合 | 同一個 binary 載入兩份 json（有／沒有 `base.rifle.ads_walk`）；輸入 `{rifle, walk, ads}`：有規則時方案的 base＝ADS_Walk、`aim` 層被壓掉；同時 `reloading: yes` 時 `action` 層的換彈**仍在**（需求 4：不應無條件阻止換彈） | M2 |
-| 4 | 切換不產生非預期的跳變 | 以小步長（例如 1/240 s）掃過 base 換規則、`action` 層出現與消失、組（`equipment`）切換；每步每個節點的 model space 位置變化與旋轉角變化 ≤ 由片段本身速度與淡入時間推出的上限；**負控制**：`fade_seconds = 0` 時同一個掃描要超過上限（證明測試抓得到跳變） | M2（自造）、M3（現有素材） |
-| 5 | 同一片段被多個 Profile 引用，播放狀態獨立 | 兩份 Profile 引用同一個 `ClipRef`：片段池只 retarget 一次（同一個索引）；兩個實體各自的 `LayerFades` 與時鐘不同，結果各自等於單獨評估的結果；評估前後片段資料的 hash 不變（資源不可變） | M2、M3 |
-| 6 | 優先級、互斥、覆蓋的確定性 | （a）把規則與武器片段的順序全排列（小組）與隨機打亂（大組，固定種子），`CompiledProfile` 的排序結果與每個輸入的方案都相同；（b）同 priority、同具體度、條件重疊 → `AmbiguousRules`；條件互斥（同一維度值不同）→ 不報；（c）壓制循環 → `SuppressionCycle`；（d）priority 高的規則贏、具體的贏一般的 | M2 |
-| 7 | 無效引用與不相容骨架被明確檢測 | 每個錯誤碼一個測試：不存在的片段庫、片段名、遮罩節點、維度、值、層、參數、時鐘；片段庫的骨架有骨架未宣告為「可以沒有動畫」的未綁節點 → `IncompatibleSkeleton`；`nodeCount` 不合 → `IncompatibleSkeleton`（不走到 assert） | M2、M3 |
-| 8 | 新增武器姿態不需要改 Engine 核心程式碼 | 測試只用資料加一個新的 `equipment` 值、它的規則、一把寫 `"hold": "<新值>"` 的武器 fixture，跑 3 的同一組檢查；程式碼不變。另外 Engine 的原始碼不含產品詞由純粹的 Code Review 看（AGENTS §3），不加守衛 | M2（Engine）、M4（遊戲） |
+| 1 | 完整的 Rifle_Walk 可以直接播 | Profile 只有 `base` 一層、一條規則；`Evaluate` 的局部姿勢與 `SampleClip(clip, t)` 逐位元相同（同一個 build），多個時刻 | M2b |
+| 2 | Rifle_Walk＋Rifle_Reload 用遮罩正確組合 | `action` 層 UpperBody Override：遮罩內的節點＝換彈片段的取樣，遮罩外＝走路的取樣（逐位元）；軟邊節點＝兩者以權重混；遮罩邊界的父子關係對 | M2b |
+| 3 | Rifle_ADS_Walk 用配置替換通用組合 | 同一個 binary 載入兩份 json（有／沒有 `base.rifle.ads_walk`）；輸入 `{rifle, walk, ads}`：有規則時方案的 base＝ADS_Walk、`aim` 層被壓掉；同時 `reloading: yes` 時 `action` 層的換彈**仍在**（需求 4：不應無條件阻止換彈） | M2a（方案）、M2b（姿勢） |
+| 4 | 切換不產生非預期的跳變 | 以小步長（例如 1/240 s）掃過 base 換規則、`action` 層出現與消失、組（`equipment`）切換；每步每個節點的 model space 位置變化與旋轉角變化 ≤ 由片段本身速度與淡入時間推出的上限；**負控制**：`fade_seconds = 0` 時同一個掃描要超過上限（證明測試抓得到跳變） | M2a（淡出權重）、M2b（自造骨架的姿勢）、M3（現有素材） |
+| 5 | 同一片段被多個 Profile 引用，播放狀態獨立 | 兩份 Profile 引用同一個 `ClipRef`：片段池只 retarget 一次（同一個索引）；兩個實體各自的 `LayerFades` 與時鐘不同，結果各自等於單獨評估的結果；評估前後片段資料的 hash 不變（資源不可變） | M2b、M3 |
+| 6 | 優先級、互斥、覆蓋的確定性 | （a）把規則與武器片段的順序全排列（小組）與隨機打亂（大組，固定種子），`CompiledProfile` 的排序結果與每個輸入的方案都相同；（b）同 priority、同具體度、條件重疊 → `AmbiguousRules`；條件互斥（同一維度值不同）→ 不報；（c）壓制循環 → `SuppressionCycle`；（d）priority 高的規則贏、具體的贏一般的 | M2a |
+| 7 | 無效引用與不相容骨架被明確檢測 | 每個錯誤碼一個測試：不存在的片段庫、片段名、遮罩節點、維度、值、層、參數、時鐘；片段庫的骨架有骨架未宣告為「可以沒有動畫」的未綁節點 → `IncompatibleSkeleton`；`nodeCount` 不合 → `IncompatibleSkeleton`（不走到 assert） | M2a（Profile 內的名字）、M2b（片段、遮罩、骨架）、M3 |
+| 8 | 新增武器姿態不需要改 Engine 核心程式碼 | 測試只用資料加一個新的 `equipment` 值、它的規則、一把寫 `"hold": "<新值>"` 的武器 fixture，跑 3 的同一組檢查；程式碼不變。另外 Engine 的原始碼不含產品詞由純粹的 Code Review 看（AGENTS §3），不加守衛 | M2a（Engine）、M4（遊戲） |
 | 9 | 現有動畫沒有非預期的回歸 | M0 的基準：選中的片段與時刻完全相同；姿勢、model space、命中形狀在 Q5 的容許誤差內；既有的 `tests/object_fps_pvp/AnimationTests.cpp`、`tests/object_fps_pvp/world/HoldingTests.cpp`、Match 判定的情境測試**不改判定**照過（要改就照「改判定的檢證」）；三平台 L1 | M3～M5 |
 
 突變：照 D184，每批只跑相關的（新增的、find 落在改動範圍的）；重點守 8.2 節的平手與壓制、6.3 節的時間模式、遮罩的邊界、淡出的方向。
 
-## 12. 請使用者決定
+## 12. 請使用者決定（**已定**，2026-12-08；決定與理由見第 14 節。以下保留當時的選項當紀錄）
 
 ### Q1 Profile 與 Resolver 放哪一層
 
@@ -497,6 +548,7 @@ void Evaluate(const CompiledProfile&, const ClipSource&, const PlaybackPlan&,
 |---|---|---|---|
 | **A（推薦）** | 新 Engine 函式庫 `animation`：Profile、Resolver、Plan、Evaluate；不進 ECS、沒有播放器 | 怪物、NPC、之後的產品都用同一套；Engine 不含產品詞（維度與值都是資料）。代價：改 11-23「分層是遊戲規則」那一半；Resolver 是 Bevy 沒有的新程式（第 4.1 節的膠水量） | 第 4.4、4.5、5 節；需求 2「Engine 提供通用的播放、採樣、混合及骨骼遮罩能力」 |
 | B | Engine 只加遮罩與層的 Evaluate（`model` 或 `animation`）；Profile 與 Resolver 寫在 `object_fps_pvp` | 不動 11-23；但怪物（#412 M1）與之後的產品要再寫一次選擇規則；規則比對的確定性要每個產品各自證明 | 第 5 節；#412 第 2.2 節 |
+| **A′（使用者選定）** | A 再把「選擇」和「骨骼混合」拆成兩個函式庫：`animation_select`（暫名；Profile 格式、Resolver、Plan、`LayerFades`，不依賴 `model`）＋`animation`（遮罩檔、骨骼綁定、Evaluate；依賴 `model` 與 `animation_select`） | 有 A 的全部好處；2D 遊戲可以只用選擇那一塊；Plan 的時間要帶模式（秒或 0～1）、片段與遮罩在選擇端只是名字（6.1 節）。現在拆成本低，格式定了再拆要改很多 | side chat 2026-12-08 提出；第 6.1、14 節 |
 | C | 照 Bevy 全套：Engine 加 `AnimationPlayer`（每實體的時間狀態）、圖資源、Transitions，加上狀態機 | 和 Bevy 最接近；但時間不是 tick 的函式，進不了 Match 判定（#363 R1），推翻 D1；規模是需求 6 禁止的「完整 Animation Graph Framework」 | 第 4.1 節；`HANDOFF.md:419` D1 |
 
 ### Q2 淡入淡出的狀態
@@ -520,7 +572,7 @@ void Evaluate(const CompiledProfile&, const ClipSource&, const PlaybackPlan&,
 
 | | 做法 | 取捨 | 證據 |
 |---|---|---|---|
-| **A（推薦）** | 本設計吸收它：具名持握＝`equipment` 維度的值，武器寫 `"hold"`（M4）；持握類型批取消 | 不做兩次資料格式的改動；「改名改形狀越早越省」（持握類型批自己的理由） | 第 6.5 節；`HANDOFF.md:745` |
+| **A（推薦）** | 本設計吸收它：具名持握＝`equipment` 維度的值，武器寫 `"hold"`（M4）；持握類型批取消 | 不做兩次資料格式的改動；「改名改形狀越早越省」（持握類型批自己的理由） | 第 6.6 節；`HANDOFF.md:745` |
 | B | 持握類型批先照原計畫做，之後 M4 再改成規則片段 | 持握類型的成果早一點有；武器檔的格式改兩次 | 同上 |
 | C | 兩者都暫緩，等第三把武器 | 不動現況；需求的方向延後 | 批次表 `rebuild-batch-plan.zh-Hant.md:127` |
 
@@ -540,3 +592,20 @@ void Evaluate(const CompiledProfile&, const ClipSource&, const PlaybackPlan&,
 - 現有 UAL 片段庫對玩家骨架的 unmatched 節點清單（R7）：沒有實際跑過，M3 要先列。
 - 「完整的 Rifle_Walk」等需求 8 的實景：素材不存在，只能用自造片段驗證機制。
 - 本文件的型別與欄位名稱是草案；實作批的宣告再定（名字照命名規範，卡片自己判）。
+
+## 14. 使用者的決定（2026-12-08）
+
+Q1～Q5 由使用者在 side chat 逐題決定，side chat「btw: 一個個來」（`local_d6d278ef`）轉交本卡；F1 是使用者在本卡直接說的。每項照「原話、比過的選項、理由、出處」記。
+
+| 項 | 原話 | 定下的 | 比過的選項 | 理由 | 出處 |
+|---|---|---|---|---|---|
+| Q1 | 「Q1 選 A′，下一個」 | **A′**：兩個 Engine 函式庫。`animation_select`（暫名；Profile 格式、Resolver、`PlaybackPlan`、`LayerFades`，不依賴 `model`）＋`animation`（骨骼 Evaluate，依賴 `model` 與 `animation_select`） | A 一個 `animation` 包全部（研究原推薦）／B 遊戲層，Engine 只加遮罩與層混合／C 照 Bevy 全套（播放器＋圖＋狀態機）／A′（side chat 提出） | 使用者先確認 Profile 的內容是外部資料，Engine 只定格式與讀取；再問到不需要 3D 的遊戲（Object_Connect：`library_only`、`default=no`，不連進來，沒有影響）和未來的 2D 動作遊戲。Resolver 和骨骼無關，2D 遊戲可以只用選擇那一塊；Godot、Unity、Bevy 也都是「選擇共用、套用對象分開」。現在就切成本低，等格式定了再拆會改很多 | side chat 2026-12-08（從研究卡分出） |
+| Q2 | 「Q2 選 A，下一個」 | **A**：Engine（`animation_select`）定義 `LayerFades` 型別與推進函式；值存在遊戲的元件（Match 的 `PlayerMotion`、Client 的角色表） | A／B 不存狀態，只有帶時刻的事件能淡／C 進網路複製 | 使用者確認 `fade_seconds` 寫在外部 Profile，執行時的狀態由遊戲存；2D 也一樣（`fade_seconds: 0`＝直接切，可中斷幀之後再加欄位）；D6 成立、D1 不變 | 同上 |
+| Q3 | 「Q3 選 A，下一個」 | **A**：同層、同 priority、同具體度又可能同時成立的規則，載入時拒絕（`AmbiguousRules`） | A／B 用規則 id 的字母序決定 | 結果和任何順序無關（需求 3.4）；B 是作者看不出來的規則；Godot 同 priority 取陣列最後一個是反例 | 同上 |
+| Q4 | 「Q4 選 A，下一個」 | **A**：本設計吸收持握類型批（`v8-arch-gyo2-hold-type`），不另開；具名持握＝`equipment` 的值，在 M4 做 | A／B 持握類型批先做／C 兩批都暫緩 | `weapon.json` 的格式只改一次；具名持握＝`equipment` 的值，不需要另一套結構 | 同上；連帶要更新批次表 `rebuild-batch-plan.zh-Hant.md:127`（主會話） |
+| Q5 | 「Q5 選 A」 | **A**：M3 起統一用 `ApplyAdditive`（逐骨權重的版本），參考寫在 Profile（`same_clip_at: 0` 重現現況），M0 基準改成容許誤差比較；命中形狀的變化在 M3 量出來寫進宣告 | A／B Evaluate 保留兩種 additive，M3 逐位元比對 | 只留一套 additive；B 會讓 Engine 多一個只為相容舊程式的模式 | 同上；`tp-holding-declaration.zh-Hant.md:560`（#410 P1 當時留到這一批） |
+| F1 | 「對了那個profile不用藥Yaml，用json就可以了，否則又多一個文件格式。」 | Profile（與遮罩檔）只用 **JSON**，不引入 YAML | YAML（需求 3.3 的示例用的格式）／JSON | 不多一種檔案格式；GYO 既有的設定與資源都是 JSON（`json` Module、`TimelineLoader` 的形式） | 使用者在研究卡直接說，2026-12-08 |
+
+**跟著改的地方（本文件內）**：第 0.2 節第 3、4、6 項；第 5 節表格標出函式庫；第 6 節照 A′ 重寫（6.1 模組與界線、6.3 遮罩移出 Profile、6.4 選擇、6.5 骨骼，原 6.5～6.7 改為 6.6～6.8）；第 7 節加「函式庫」欄、編譯與骨骼綁定分開；第 9 節 M2 拆成 M2a、M2b；第 10 節加 R10；第 11 節的批次欄；第 12 節加 A′。
+
+**還沒定、留給實作批的**：`animation_select` 的正式名字（暫名，照命名規範由實作卡自判）；Plan 的 `Wrap` 用不用 `Math::TimeWrap`（不經 `model`）；遮罩檔的檔名與 asset 型別名。
