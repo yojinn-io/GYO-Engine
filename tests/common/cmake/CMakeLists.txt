@@ -1,4 +1,4 @@
-foreach(suite GameRegistry ToolRegistry UnitRegistry AcceptanceToken Component MsvcRuntime ProjectComposition ProductPackaging GoService ProcessCodePage ContentProcessor)
+foreach(suite GameRegistry ToolRegistry UnitRegistry AcceptanceToken Component MsvcRuntime ProjectComposition ProductPackaging GoService ProcessCodePage ContentProcessor SDLLinkCheck)
     add_test(NAME "cmake.${suite}"
         COMMAND "${CMAKE_COMMAND}"
             "-DGENERATOR=${CMAKE_GENERATOR}"
@@ -11,6 +11,8 @@ endforeach()
 set_tests_properties(cmake.ProjectComposition PROPERTIES TIMEOUT 600)
 # Two configures and about forty child processes: room for the Visual Studio generator.
 set_tests_properties(cmake.UnitRegistry PROPERTIES TIMEOUT 300)
+# Thirteen configures of a small project: room for the Visual Studio generator and MSVC's detection.
+set_tests_properties(cmake.SDLLinkCheck PROPERTIES TIMEOUT 300)
 # The repository with nothing selected adds no Plugin (configure only, from the
 # sources this build fetched).
 add_test(NAME cmake.PluginSelection

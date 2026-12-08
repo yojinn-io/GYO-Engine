@@ -2,9 +2,10 @@
 # Plugin's tests live in its directory, so they come and go with its row
 # (Design Invariant SDL-2). Only tests/adapters/sdl/ includes SDL3/ (SDL-1).
 # Every test executable that starts SDL links this: a failed SDL assertion ends the run, no dialog
-# (adapters/sdl/UnattendedAssertions.hpp). An OBJECT library, so its handler's installer is always linked in.
+# (support/UnattendedAssertions.hpp). An OBJECT library, so its handler's installer is always linked in. Its
+# interface header has no SDL type and sits outside adapters/sdl/, its SDL implementation inside (SDL-1).
 add_library(gyo_sdl_unattended_assertions OBJECT adapters/sdl/UnattendedAssertions.cpp)
-target_include_directories(gyo_sdl_unattended_assertions PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/adapters/sdl)
+target_include_directories(gyo_sdl_unattended_assertions PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(gyo_sdl_unattended_assertions PRIVATE SDL3::SDL3-static)
 target_compile_features(gyo_sdl_unattended_assertions PRIVATE cxx_std_20)
 add_executable(gyo_sdl_tests TestMain.cpp ClockPairTests.cpp adapters/sdl/SDLBuildTests.cpp)

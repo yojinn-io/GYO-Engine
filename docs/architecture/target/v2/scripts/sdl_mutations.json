@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver). Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu). Direct3D 12 linkage and the point shadows' fallback (v8-arch-gyo2-d3d12-pipeline): d3d12-* (platforms win32: DXIL and Direct3D 12); the declaration's mutant list is in d3d12-pipeline-declaration.zh-Hant.md section 5.",
+ "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver). Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu). Direct3D 12 linkage and the point shadows' fallback (v8-arch-gyo2-d3d12-pipeline): d3d12-* (platforms win32: DXIL and Direct3D 12); the declaration's mutant list is in d3d12-pipeline-declaration.zh-Hant.md section 5. SDL and layer boundary scans (v8-arch-gyo2-sdl-boundary-scans): sdlb-* mutate the guarded code (plugin_boundary.guard, tests/common/plugin_boundary/plugin_boundary_guard.py, prints the named finding), the guard (its self-test case fails) or the SDL link check (tests/common/plugin_boundary/SDLLinkCheck.cmake: the configure of the test build stops with the named link, or cmake.SDLLinkCheck's synthetic case fails); the declaration's list is in sdl-boundary-scans-declaration.zh-Hant.md section 6.",
  "mutants": [
   {
    "id": "sdlp-selection-no-closure",
@@ -941,6 +941,225 @@
     "--test-case=sdl_gpu shadow: the view's shadow fallbacks*"
    ],
    "expect": "\\[gs-fallback-far\\] slot 1 layer 1"
+  },
+  {
+   "id": "sdlb-engine-includes-plugin",
+   "what": "an engine source includes a Plugin's public header by its include path",
+   "guards": [
+    "sdl.zh-Hant.md 第 1 節（Engine 不 include plugins/）",
+    "AGENTS §1.3"
+   ],
+   "file": "engine/core/os/src/common/OSError.cpp",
+   "find": "#include \"engine/os/OSError.hpp\"\n",
+   "replace": "#include \"engine/os/OSError.hpp\"\n#include \"plugins/sdl_window/SDLWindowPlugin.hpp\"\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "engine/core/os/src/common/OSError\\.cpp:2: engine-includes-plugin plugins/sdl_window/SDLWindowPlugin\\.hpp"
+  },
+  {
+   "id": "sdlb-engine-relative-plugin",
+   "what": "an engine source includes a Plugin's header through a relative path (no include directory names plugins/)",
+   "guards": [
+    "sdl.zh-Hant.md 第 1 節（Engine 不 include plugins/）",
+    "AGENTS §1.3"
+   ],
+   "file": "engine/core/os/src/common/OSError.cpp",
+   "find": "#include \"engine/os/OSError.hpp\"\n",
+   "replace": "#include \"engine/os/OSError.hpp\"\n#include \"../../../../../plugins/sdl/include/plugins/sdl/ClockPair.hpp\"\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "engine/core/os/src/common/OSError\\.cpp:2: engine-includes-plugin \\.\\./\\.\\./\\.\\./\\.\\./\\.\\./plugins/sdl/include/plugins/sdl/ClockPair\\.hpp"
+  },
+  {
+   "id": "sdlb-engine-sdl-header",
+   "what": "an engine source includes an SDL header (engine/ has no SDL)",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4",
+    "SDL-1（engine/ 底下沒有 SDL）"
+   ],
+   "file": "engine/core/os/src/common/OSError.cpp",
+   "find": "#include \"engine/os/OSError.hpp\"\n",
+   "replace": "#include \"engine/os/OSError.hpp\"\n#include <SDL3/SDL_timer.h>\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "engine/core/os/src/common/OSError\\.cpp:2: sdl-outside-adapter SDL3/SDL_timer\\.h \\(engine/ has no SDL"
+  },
+  {
+   "id": "sdlb-sdl-outside-adapter",
+   "what": "an sdl* Plugin's source outside its adapter directory includes SDL",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "plugins/sdl_window/src/SDLWindowPlugin.cpp",
+   "find": "#include \"plugins/sdl_window/SDLWindowPlugin.hpp\"\n",
+   "replace": "#include \"plugins/sdl_window/SDLWindowPlugin.hpp\"\n#include <SDL3/SDL.h>\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "plugins/sdl_window/src/SDLWindowPlugin\\.cpp:2: sdl-outside-adapter SDL3/SDL\\.h \\(only the sdl\\* Plugins' adapter directories"
+  },
+  {
+   "id": "sdlb-adapter-header-outside",
+   "what": "a Plugin source outside the adapter directory includes a header inside it",
+   "guards": [
+    "SDL-1（adapter 的介面標頭放在 adapter 目錄外）"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "#include \"plugins/sdl_gpu/SDLGPUPlugin.hpp\"\n",
+   "replace": "#include \"plugins/sdl_gpu/SDLGPUPlugin.hpp\"\n#include \"adapters/sdl/MetalLayer.hpp\"\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "plugins/sdl_gpu/src/SDLGPUPlugin\\.cpp:2: adapter-included-outside adapters/sdl/MetalLayer\\.hpp -> plugins/sdl_gpu/src/adapters/sdl/MetalLayer\\.hpp"
+  },
+  {
+   "id": "sdlb-mm-not-scanned",
+   "what": "the guard reads no .mm file (Apple's Metal layer adapters are Objective-C++)",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "tests/common/plugin_boundary/plugin_boundary_guard.py",
+   "find": "SCANNED_SUFFIXES = SUFFIXES | {\".m\", \".mm\"}",
+   "replace": "SCANNED_SUFFIXES = SUFFIXES | {\".m\"}",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/plugin_boundary",
+    "-p",
+    "test_plugin_boundary_guard.py",
+    "-v"
+   ],
+   "expect": "FAIL: test_objective_cpp_and_c_files_are_scanned"
+  },
+  {
+   "id": "sdlb-relative-not-resolved",
+   "what": "the guard does not resolve a quoted include against the including file's directory, so ../ into plugins/ is missed",
+   "guards": [
+    "sdl.zh-Hant.md 第 1 節（Engine 不 include plugins/）",
+    "AGENTS §1.3"
+   ],
+   "file": "tests/common/plugin_boundary/plugin_boundary_guard.py",
+   "find": "            if path in self.files:\n                return path\n",
+   "replace": "",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/plugin_boundary",
+    "-p",
+    "test_plugin_boundary_guard.py",
+    "-v"
+   ],
+   "expect": "FAIL: test_engine_relative_include_into_plugins_is_resolved_and_reported"
+  },
+  {
+   "id": "sdlb-link-public",
+   "what": "an sdl* Plugin links SDL PUBLIC, so every target linking the Plugin gets SDL",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4",
+    "SDL-1（SDL3 對 sdl* 的 target 都是 PRIVATE 連結）"
+   ],
+   "file": "plugins/sdl_window/CMakeLists.txt",
+   "find": "GYO::WorldTime SDL3::SDL3-static)",
+   "replace": "GYO::WorldTime PUBLIC SDL3::SDL3-static)",
+   "target": "gyo_base_tests",
+   "expect_build_failure": true,
+   "expect": "gyo_sdl_window \\(plugins/sdl_window\\) links SDL3::SDL3-static PUBLIC or INTERFACE"
+  },
+  {
+   "id": "sdlb-link-outside",
+   "what": "an engine Module links SDL (PRIVATE)",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4",
+    "SDL-1（engine/ 底下沒有 SDL）"
+   ],
+   "file": "engine/modules/asset/CMakeLists.txt",
+   "find": "target_link_libraries(gyo_asset PUBLIC GYO::Base PRIVATE GYO::IO Threads::Threads)",
+   "replace": "target_link_libraries(gyo_asset PUBLIC GYO::Base PRIVATE GYO::IO Threads::Threads SDL3::SDL3-static)",
+   "target": "gyo_base_tests",
+   "expect_build_failure": true,
+   "expect": "gyo_asset \\(engine/modules/asset\\) links SDL3::SDL3-static outside the sdl\\* Plugins"
+  },
+  {
+   "id": "sdlb-link-only-as-public",
+   "what": "the link check reads a static or object library's PRIVATE link ($<LINK_ONLY:...>) as PUBLIC",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "tests/common/plugin_boundary/SDLLinkCheck.cmake",
+   "find": " AND NOT entry MATCHES \"^\\\\$<LINK_ONLY:.+>$\"",
+   "replace": "",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}",
+    "-P",
+    "tests/common/cmake/SDLLinkCheckTests.cmake"
+   ],
+   "timeout": 300,
+   "expect": "clean: configuration failed[\\s\\S]*links \\$<LINK_ONLY:SDL3::SDL3-static> PUBLIC or INTERFACE"
+  },
+  {
+   "id": "sdlb-sdl-library-unchecked",
+   "what": "design review 3: the link check does not look at the sdl row's own library, so GYO::SDL may link SDL PRIVATE",
+   "guards": [
+    "SDL-1（GYO::SDL 本身不帶 SDL）"
+   ],
+   "file": "tests/common/plugin_boundary/SDLLinkCheck.cmake",
+   "find": "    if(target STREQUAL GYO_SDL_LIBRARY)\n",
+   "replace": "    if(FALSE)\n",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}",
+    "-P",
+    "tests/common/cmake/SDLLinkCheckTests.cmake"
+   ],
+   "timeout": 300,
+   "expect": "library_links_sdl: configuration unexpectedly succeeded"
+  },
+  {
+   "id": "sdlb-satellite-not-sdl",
+   "what": "design review 2: the link check does not count SDL's satellite libraries (SDL3_<name>::...) as SDL",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "tests/common/plugin_boundary/SDLLinkCheck.cmake",
+   "find": "|SDL3_[A-Za-z0-9_]+::)\")",
+   "replace": ")\")",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}",
+    "-P",
+    "tests/common/cmake/SDLLinkCheckTests.cmake"
+   ],
+   "timeout": 300,
+   "expect": "outside_satellite: configuration unexpectedly succeeded"
   }
  ]
 }
