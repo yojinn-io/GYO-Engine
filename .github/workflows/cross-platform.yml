@@ -222,6 +222,18 @@ jobs:
           if ($tests -ne 0) { exit $tests }
           exit $messages
 
+      # Diagnosis only (v8-arch-gyo2-windows-warp-ci): removed before review.
+      - name: Capture the debug layer's OutputDebugString on WARP (diagnosis)
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          SDL_LOGGING: gpu=info
+          SDL_AUDIODRIVER: dummy
+        run: |
+          python -I docs/architecture/target/v2/scripts/sdl_gpu_d3d12_capture.py --build "build/target/_build/$env:PRESET" --out "build/target/_build/$env:PRESET/logs/capture"
+          "capture exit $LASTEXITCODE"
+          exit 0
+
       # Same command as the toolchain packaging row, which also runs it on
       # Windows: the core preset leaves MSVC on /Zi, whose shared per-target
       # PDB is unsafe behind sccache; embedded (/Z7) debug info is MSVC-only.
