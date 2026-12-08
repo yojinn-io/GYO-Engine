@@ -135,7 +135,7 @@ Engine 機制
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
 | 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
-| Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | 使用者決定要不要開卡 |
+| Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | **已處理**：#457 合併（gyo2 `a7bbb3237`，`-1209-merge-457`） |
 | Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | 2026-12-08 使用者選 A：只記錄（CI 用 14.52、從沒用 14.51 編過；使用者的 Windows 機器只建單一 target 就碰不到）；後續再說。研究 #458、`-msvc-ice-a` |
 | 產品端不能開 D3D12／Vulkan 驗證層：`SDLGPUPlugin.cpp:178` 建 device 一律 `debug=false`，遊戲與範例程式（以及 `sdl_gpu.frames`、`sdl_gpu.budget`）在 CI 的 WARP 上只能當冒煙測試、驗不到遊戲 shader 的 linkage；要不要讓產品能開驗證層牽涉 sdl_gpu 的介面 | WARP CI 卡 #457（2026-12-08，`-457-sdl-forward-f1` 決定 2） | 使用者決定要不要開卡 |
 | 突變 runner 收斂：`tests/common/authority_scan/run_mutations.py` 要不要併進主 runner（兩支已共用 `find_replace.py`，差在清 `__pycache__`）；`plugin_removal.py` 的 `git()` 失敗時不帶 stderr（#459 第一次 L1 的 `git worktree add` 回 128 看不到原因） | 突變換行卡 #459（2026-12-08） | 下次動突變 runner 或 build.ci 時 |
