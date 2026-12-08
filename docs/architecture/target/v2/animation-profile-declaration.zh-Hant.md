@@ -4,7 +4,7 @@
 
 ## 0. 狀態與根據
 
-- **狀態**：**等使用者動工前核准**。核准前不寫程式。作者 Opus 5.5／high（任務卡「動畫 Profile 實作」，GYO2 重建主會話照使用者「合併開實作卡」開出，HANDOFF `v8-arch-gyo2-1208-merge-460`）。
+- **狀態**：**使用者 2026-12-08 動工前核准，附一處修訂**（side chat「btw: 一個個來」逐題定，主會話轉來，HANDOFF `v8-arch-gyo2-approve-462`）。本文件是**修訂 1**：遮罩與混合模式改照 Bevy（第 1.1、2.6 節），其餘照原宣告（`c92b2b52c`）。作者 Opus 5.5／high（任務卡「動畫 Profile 實作」，GYO2 重建主會話照使用者「合併開實作卡」開出，HANDOFF `v8-arch-gyo2-1208-merge-460`）。
 - **上段**：新的公開介面（兩個 Engine Module、`model` 的兩個多載）、新的資料格式（Profile、規則片段、遮罩檔三個 JSON Data Contract；`weapon.json`、`character.json` 改版）、Match 的命中形狀（決定性）。
 - **讀的版本**：`gyo2` `fcf431fe6`（含 #460 合併 `26117f3f0`）。下文行號都是這個 commit 的。
 - **依據**：
@@ -42,10 +42,11 @@ Match 判命中用的頭的位置，和對手畫面上看到的頭，來自同�
 
 ### 0.3 結論
 
-1. 兩個新 Engine Module：**`animation`**（選擇：Profile、Resolver、`PlaybackPlan`、`LayerFades`；不依賴 `model`）與 **`animation_model`**（骨骼：遮罩檔、綁定、Evaluate；依賴 `animation` 與 `model`）。名字和 Q1 原文的寫法不同（原文是 `animation_select`＋`animation`），理由在第 2.1 節；拆法不變。核准時請看這一點。
+1. 兩個新 Engine Module：**`animation`**（選擇：Profile、Resolver、`PlaybackPlan`、`LayerFades`；不依賴 `model`）與 **`animation_model`**（骨骼：遮罩檔、綁定、Evaluate；依賴 `animation` 與 `model`）。名字和 Q1 原文的寫法不同（原文是 `animation_select`＋`animation`），理由在第 2.1 節；拆法不變。**已核准**（「選 A，下一個」）。
 2. 三個 JSON Data Contract：`gyo.animation_profile`、`gyo.animation_rules`（規則片段）、`gyo.bone_masks`，版本都是 1（第 3 節）。
-3. 一個 PR、一條功能線（第 6.2 節）。估約 61 小時（第 6.3 節）。
-4. 要使用者決定的只有一題：**P1** M3 出貨的 Profile 要不要有淡入淡出（第 10 節）。
+3. 一個 PR、一條功能線（第 6.2 節）。估約 68 小時（第 6.3 節；修訂 1 前約 61 小時）。
+4. **P1 已定 A**（「選 A，下一個」）：M3 出貨的 Profile 淡入淡出全部 0；M5 用獨立的 commit 開（第 10 節）。
+5. **修訂 1**：規則可以帶自己的遮罩與混合模式；淡入淡出逐骨頭、逐屬性累加權重，照 Bevy（第 1.1、2.6 節）。
 
 ## 1. 成熟方案與偏離（照批次表〈每批的設計審查〉第 5 項）
 
@@ -55,12 +56,28 @@ Match 判命中用的頭的位置，和對手畫面上看到的頭，來自同�
 |---|---|---|---|
 | `BlendGraph` 是可序列化的資源（`crates/bevy_animation/src/graph.rs:104-132`） | Profile 是 JSON 資源，`asset` 的載入器 | 無 | 照 `TimelineLoader`（`engine/modules/timeline/include/engine/timeline/TimelineLoader.hpp`） |
 | 節點 DAG：Clip、Blend、Add（`graph.rs:214-239`） | 固定兩級：層 → 來源（單支、變體、1D 混合） | 不做任意巢狀（需求 6 禁止完整的 Graph Framework） | 0：常見的圖都攤得成「層＋來源」 |
-| 遮罩組是位元（`graph.rs:131`） | 具名遮罩 → 逐骨權重（0～1） | 多了軟邊 | 0：`Model::Blend` 已吃逐骨權重 |
+| 遮罩是節點的位元欄，子節點繼承（`graph.rs:179-185`、`:383`、`:1052-1054`） | 具名遮罩 → 逐骨權重（0～1），掛在層（預設）或規則上 | 多了軟邊；只有層→規則兩級，沒有更深的繼承 | 0：`Model::Blend` 已吃逐骨權重。詳見第 2.6 節 |
 | `AnimationPlayer`、`AnimationTransitions` 是 Engine 的元件，時間由 `Time` 累積（`lib.rs:748-750`、`transition.rs:78-101`） | 沒有播放器；`LayerFades` 是值，由遊戲存 | D1、Q2：時間要是 tick 的函式，Match 才能判 | 遊戲每個角色多一個欄位、每步一次 `Resolve` |
 | Add 節點直接加片段值（`animation_curves.rs:464-517`） | Additive 層必須宣告參考 | 需求 3.5 | 0：`Model::ApplyAdditive` 已吃 reference |
 | 沒有選擇規則（使用者的 System 呼叫 `play`） | Resolver（條件、priority、具體度、壓制、fallback） | Bevy 沒有對應物 | 新寫約 600～900 行（研究 4.1 的估計）。Godot 狀態機同 priority 取陣列最後一個（`scene/animation/animation_node_state_machine.cpp:1095-1110`），本線照 Q3 拒絕 |
 
-**每層只有一個遮罩與一種混合模式**（規則不能覆寫，第 3.2 節）：這是 Unity Animator 的做法（Avatar Mask 與 Override／Additive 是 layer 的屬性，state 不帶；依官方文件，本機無原始碼）。研究 6.3 的表寫「規則可覆寫」，本宣告改成不能，理由是淡入淡出：同一層的新舊兩條規則若遮罩不同，混合的定義會分岔。要不同的遮罩就用另一層。
+### 1.1 修訂 1：遮罩與混合模式照 Bevy（推翻原宣告的 Unity 式）
+
+**原宣告**（`c92b2b52c` 第 1 節末）：每層只有一個遮罩與一種混合模式，規則不能覆寫（Unity Animator 的 layer 做法）。理由寫的是「同一層的新舊兩條規則若遮罩不同，混合的定義會分岔」。
+
+**使用者的決定**（2026-12-08，`v8-arch-gyo2-approve-462` 第 3 項）：原話「選 A ，現在這個時代，實作是最便宜的，下一個」。A＝照 Bevy：規則可以帶自己的遮罩與混合模式，淡入淡出逐骨頭、逐屬性累加權重（研究 6.3 原本的寫法）。比過 B＝原宣告的 Unity 式。
+
+**原宣告的理由為什麼不成立**：它的前提是「一層先混成一個姿勢，再以一個權重疊上去」。在這個前提下，新舊兩條規則遮罩不同時，那一個姿勢在某些骨頭上確實沒有定義。但 Bevy 不是這樣算的：
+
+- 遮罩是節點的位元欄，子節點繼承（`crates/bevy_animation/src/graph.rs:179-185`、`computed_masks` `:383`、累積 `:1052-1054`）；求值時，被遮掉的片段對那個目標整支跳過（`lib.rs:1218-1226`）。
+- 混合是**逐目標、逐屬性**的累加暫存器：每個貢獻 `W += w`、`v = interpolate(v, 值, w / W)`（`animation_curves.rs:464-517` 的 `combine`、`:520-533` 的 `initialize_blend_register`）。
+- 淡入淡出只是降低舊動畫的權重（`transition.rs:111-142`）。
+
+所以兩條規則的遮罩不同時，每個骨頭、每個屬性上照樣有定義：兩邊都有的骨頭在新舊之間淡；只有舊遮罩的骨頭，舊姿勢淡出、露出下面的層；只有新遮罩的骨頭，新姿勢從下面的層淡入（第 2.6 節）。
+
+**原宣告為什麼會這樣寫**：Unity 的做法是從官方文件推的，沒有回頭讀 Bevy 的求值程式就下了「沒有定義」的結論。批次表〈每批的設計審查〉第 5 項（Bevy 為主參考，偏離要寫衝突點與膠水量）本應在宣告時抓到；實際上是使用者在 side chat 讀原始碼時抓到的。**規則對照**：該抓到的＝設計審查第 5 項（由宣告作者在寫宣告時套用）；實際抓到的＝使用者（side chat）。
+
+**選 A 的好處**：層數少；新增局部動作（局部受擊、單手後座力）只要加規則，不用改層的結構。
 
 ## 2. 模組與界線
 
@@ -144,8 +161,10 @@ struct ResolveInput final {
     std::span<const double> clocks;      // one per clock
     std::span<const std::uint32_t> variants;  // one per variant
 };
-struct LayerFades final { /* per layer: the current rule, the rule fading out, since when */ };
-LayerFades MakeFades(const CompiledProfile&);
+// Per layer: the current rule and the rules still fading out, each with when it was replaced (Bevy's transitions,
+// transition.rs:33-36). capacityPerLayer is the author's: when a layer is full, the oldest fading rule is dropped.
+struct LayerFades final { /* per layer: current rule + up to capacityPerLayer fading rules, each with since */ };
+LayerFades MakeFades(const CompiledProfile&, std::size_t capacityPerLayer);
 PlaybackPlan MakePlan(const CompiledProfile&);   // sized once; Resolve allocates nothing
 
 // Picks each layer's rule, applies the suppressions, moves the fades, writes the samples with their times (seconds
@@ -155,7 +174,7 @@ void Resolve(const CompiledProfile&, const ResolveInput&, LayerFades& fades, Pla
 } // namespace GYO::Engine::Animation
 ```
 
-- **Plan 的形狀**：每層一筆（層的序號、Override／Additive、遮罩序號、層權重），每層至多兩條規則（現在的、淡出中的）各帶權重；每條規則一個取樣，1D 混合時兩個取樣與混合比例；Additive 的取樣帶自己的參考取樣。取樣＝片段序號、時間模式（`Seconds`＋`Math::TimeWrap`，或 `Normalized`）、時間。選擇端不知道片段多長（研究 6.1 第 2 點）。
+- **Plan 的形狀**：每層一筆（層的序號、層權重），層裡是條目：現在的規則與淡出中的規則（至多 `capacityPerLayer` 條），每條帶自己的權重、**混合模式、遮罩序號**（規則沒寫就是層的）；每條一個取樣，1D 混合時兩個取樣與混合比例；Additive 的條目帶自己的參考取樣。條目的順序固定：最舊的淡出規則在前、現在的規則在後。取樣＝片段序號、時間模式（`Seconds`＋`Math::TimeWrap`，或 `Normalized`）、時間。選擇端不知道片段多長（研究 6.1 第 2 點）。
 - **Wrap** 用 `Math::TimeWrap`（`engine/math`，`Model::Wrap` 本來就是它的別名，`Animation.hpp:34`），不經 `model`。研究 14 節留給實作批的這一題，就此定。
 - **錯誤**（AGENTS §1-9，N25 的 `…Failure`＝E2，只說發生什麼）：
   - `ProfileFileCode`：`BadJson`、`BadVersion`、`BadField`（detail 帶 JSON pointer）。和 `TimelineFileCode` 同形。
@@ -194,9 +213,10 @@ Base::Result<SkeletalBinding, BindFailure> Bind(const Animation::CompiledProfile
                                                 std::span<const Model::Node> skeleton, const BoneMasks& masks,
                                                 const ResolveClip& resolve, std::span<const Model::AnimationClip> pool);
 
-// Starts from the rest pose and applies each layer in order: Override blends toward the layer's pose by mask x layer
-// weight; Additive applies Model::ApplyAdditive with its reference by mask x layer weight. Normalized times are
-// multiplied by the clip's duration here.
+// Starts from the rest pose and applies each layer in order, per node and per property (section 2.6): a layer's
+// override entries are accumulated as Bevy's combine does, then blended onto the stack by min(W, 1) x layer weight;
+// its additive entries follow, each by its mask x entry weight x layer weight. Normalized times are multiplied by the
+// clip's duration here.
 void Evaluate(const SkeletalBinding&, std::span<const Model::AnimationClip> pool, const Animation::PlaybackPlan&,
               std::span<const Model::Node> skeleton, std::span<Model::LocalTransform> out, EvaluateScratch&);
 
@@ -210,6 +230,40 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 - `BindFailure` 的 code：`UnknownMask`、`UnknownMaskNode`、`BadMaskWeight`（後兩個來自 `BuildMask`）、`UnknownClip`（`resolve` 回的）、`IncompatibleSkeleton`。
 - 片段池用 `std::span<const AnimationClip>`、取得用一個函式，不定義虛擬的介面類別（研究 6.5 的 `ClipSource`）：呼叫端只需要「名字 → 序號」一個動作，類別多出生命週期與繼承，沒有收益。
 - `EvaluateScratch` 持有暫存的姿勢，呼叫端每個執行緒一份；`Evaluate` 不配置。
+- `Bind` 為每支用到的片段預先算好「節點 × 屬性（位移、旋轉、縮放）有沒有關鍵影格」的位元，`Evaluate` 用它判斷一條規則有沒有動到某個骨頭的某個屬性（第 2.6 節）。
+
+### 2.6 混合怎麼算（修訂 1：照 Bevy，逐骨頭、逐屬性累加權重）
+
+用遊戲的例子：對手在走路（`gait` 層，全身），右手正在開槍的後座力（`action` 層，規則帶遮罩 `RightArm`），這時被打中胸口，`action` 層換成受擊（規則帶遮罩 `UpperBody`），淡入 0.1 秒。這 0.1 秒內：右手上，後座力淡出、受擊淡入；右手以外的上半身，走路的姿勢逐漸被受擊蓋過；下半身不受影響。
+
+`Evaluate` 照層的順序處理；「堆疊」從靜止姿勢開始。對一層：
+
+1. **條目的權重**（`Resolve` 算好放在 Plan）：照 Bevy 的貪婪分配（`transition.rs:111-142`）：從最新的淡出規則往舊的走，每條拿「自己的淡出權重 × 剩下的」；現在的規則拿最後剩下的。淡出權重＝1 − (now − since) / fade_seconds，夾在 0～1；降到 0 就從 `LayerFades` 移除。`fade_seconds` 是被換掉的那一刻、新規則的（規則沒寫就是層的）；0 時直接移除，等於瞬間切換。層被壓掉或沒有規則可選時，現在的規則是「沒有」，只剩淡出中的條目。
+2. **貢獻權重**：條目 e 在骨頭 i、屬性 c 上的 `w = 條目權重 × 遮罩權重(e 的遮罩, i) × 動到(e 的片段, i, c)`。「動到」是 0 或 1：片段在節點 i 的軌道上這個屬性有關鍵影格；1D 混合取兩支片段的聯集；`still` 也算（它取的是片段某一刻的值）。
+3. **Override 的條目**：逐骨頭、逐屬性累加，照 Bevy `combine`（`animation_curves.rs:483-510`）：暫存器 (v, W)；第一個 `w > 0` 的貢獻 `v = 值`、`W = w`；之後每個 `W += w`、`v = interpolate(v, 值, w / W)`（位移、縮放線性，旋轉最短弧 slerp）。
+4. **疊到堆疊上**：`stack[i].c = interpolate(stack[i].c, v, min(W, 1) × 層權重)`。`W == 0`（這一層沒有條目動到這個骨頭的這個屬性）時不碰。
+5. **Additive 的條目**：在 Override 之後，照條目的順序對堆疊套 `Model::ApplyAdditive`（M1 的逐骨權重版），權重 `w × 層權重`，參考是條目自己的。
+
+**遮罩不同時的三種骨頭**（舊規則遮罩 A、新規則遮罩 B，新規則淡入到 α）：
+
+| 骨頭 | W | 結果 |
+|---|---|---|
+| 在 A 也在 B | 1 | 在舊與新之間淡（等於 `Blend(舊, 新, α)`） |
+| 只在 A | 1 − α | 舊姿勢淡出，露出下面的層 |
+| 只在 B | α | 新姿勢從下面的層淡入 |
+| 都不在 | 0 | 這一層不碰 |
+
+**和 Bevy 的對照**（批次表〈每批的設計審查〉第 5 項）：
+
+| Bevy | 本線 | 衝突點 | 膠水 |
+|---|---|---|---|
+| 遮罩是位元、子節點繼承，被遮掉的片段整支跳過（`graph.rs:179-185`、`:1052-1054`；`lib.rs:1218-1226`） | 遮罩是逐骨權重，掛在層（預設）或規則上 | 多了軟邊；只有兩級，規則的遮罩就是有效遮罩 | 0 |
+| 逐目標、逐屬性的累加暫存器，片段只貢獻它有曲線的屬性（`animation_curves.rs:464-533`） | 同（第 2、3 點） | Bevy 看曲線存不存在；本線看軌道的屬性有沒有關鍵影格（`Model::SampleClip` 會把沒有關鍵影格的屬性填成靜止值，所以要另外記） | `Bind` 預算位元，約 30 行 |
+| 權重只在貢獻者之間正規化：只有一個貢獻者時，權重多少都取它的值（`:520-533`） | 層內照 Bevy 正規化；疊到下面的層時用 `min(W, 1) × 層權重`，下面的層等於隱含的貢獻者 | **偏離**：Bevy 要表達「走路以 0.3 疊在待機上」，得在圖裡放 Blend 節點、讓兩個子節點各帶權重；本線用層的權重（`gait` 層權重 `move`）。照 Bevy 做就要把層換成圖節點，等於回到需求 6 禁止的 Graph Framework | 0：層權重就是現行 `ComposeBody` 的 `Blend(lower, gait, moveWeight)` |
+| 淡出清單不限長度（`transition.rs:33-36`、`:78-101`） | 每層至多 `capacityPerLayer` 條淡出中（作者在 `MakeFades` 給） | **偏離**：`Resolve` 不配置（每步在 Match 跑）；滿了就丟最舊的一條，那一條剩下的權重會一次消失 | 0。只在 `fade_seconds` 內連續切換超過容量次才發生；第 9 節場景 4 掃描連續切換 |
+| Additive 是 `value += weight × input`，片段須是差值（`blendable.rs:106-116`） | `ApplyAdditive`＋宣告的參考 | 原宣告第 1 節已寫（需求 3.5） | 0 |
+
+**條目的順序為什麼固定**：Bevy 的 `interpolate(v, 值, w / W)` 對旋轉不嚴格交換（slerp 的浮點），順序不同結果的最後幾位會不同。本線固定「最舊的淡出規則在前、現在的在後」，和檔案順序無關，第 4.1 節的確定性不受影響。
 
 ## 3. JSON Data Contract（三份，版本 1）
 
@@ -266,11 +320,13 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 | `rules[].priority` | 整數，預設 0；大的先 | — |
 | `rules[].source` | 三種之一：`clip`（單支）、`variants`（`by` 一個變體，`clips` 依 `變體值 mod 數量` 取）、`blend1d`（`param`、`points[]` 的 `at` 與 `clip`，至少 2 點、`at` 遞增）；都帶 `time` | `BadBlend`、`UnknownParam`、`UnknownVariant` |
 | `time` | `seconds`（時鐘值就是秒，`wrap` 必填）、`phase`（時鐘值的小數部分，Loop）、`progress`（時鐘值是 0～1，Clamp）、`still`（`at`：0～1 的固定時刻） | `BadTime` |
-| `rules[].reference` | additive 層必填：`same_clip_at`（0～1）、`clip_at`（另一支片段＋0～1）、`"baked"`（片段本身已是差值：參考＝位移 0、旋轉單位、縮放 1）；override 層不可寫 | `AdditiveWithoutReference`、`BadField` |
-| `rules[].fade_seconds` | 覆寫層的淡入時間 | ≥ 0 |
+| `rules[].mask` | 遮罩名（只是名字）；沒寫就用層的 `mask`（修訂 1） | — （名字在 `Bind` 時對遮罩檔查，`UnknownMask`） |
+| `rules[].blend` | `override`／`additive`；沒寫就用層的 `blend`（修訂 1） | `BadField` |
+| `rules[].reference` | 有效的混合模式（規則的或層的）是 additive 時必填：`same_clip_at`（0～1）、`clip_at`（另一支片段＋0～1）、`"baked"`（片段本身已是差值：參考＝位移 0、旋轉單位、縮放 1）；有效的混合模式是 override 時不可寫 | `AdditiveWithoutReference`、`BadField` |
+| `rules[].fade_seconds` | 這條規則被選中時的淡入時間（覆寫層的） | ≥ 0 |
 | `rules[].suppresses` | 層名的陣列，或 `"*"`（其他全部層） | 層存在；壓制關係無循環（`SuppressionCycle`） |
 
-- 規則**不能**寫 `mask`、`blend`（第 1 節末）。
+- 層的 `mask`、`blend` 是預設；規則可以帶自己的（修訂 1，第 1.1、2.6 節）。
 - Profile 不寫骨架、不寫遮罩的內容；用哪份遮罩檔由角色的資料（`character.json`）指定。
 
 ### 3.2 `gyo.animation_rules`（規則片段）
@@ -281,6 +337,7 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 
 - 呼叫端（遊戲）合成時給 `scope`（例：`weapon: nailer_v2`）與 id 的前綴。Engine 把 scope 加進每條規則的 `when`；scope 的維度是 `open` 時，值可以是 Profile 沒列的（編譯時加進該維度），封閉維度則要已有（`ClosedDimension`）。
 - 片段的規則和 Profile 的規則一起排序、一起做平手檢查；合成的順序不影響結果（第 4.1 節）。
+- 規則的欄位和 3.1 完全相同，包括修訂 1 的 `mask`、`blend`、`reference`。
 - 用途：一把武器擁有自己的動畫（拿掉一把武器，其他照樣成立，AGENTS §1-8），具名持握以外的個別覆寫（持握類型批的「個別再覆寫」）。
 
 ### 3.3 `gyo.bone_masks`
@@ -367,7 +424,7 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 | M0 | `anim-baseline` | 把現在 `ComposeBody`／`PoseBody` 的結果存成基準。情境矩陣：站、走、跑、走跑之間、蹲、蹲走、跳三相位、死亡、俯仰上中下與中間值、垂手 0／0.5／1、開槍（兩種拳）、換彈、受擊、爆頭、收拔槍中開槍 ×（角色組、射釘槍、AK、拳頭）× 每情境 3～4 個時刻。每筆存：用到的片段（片段庫 id＋名字）與時刻、權重；所有節點的 model space 位置與旋轉；Match 的七個命中形狀的端點。檔案 `tests/object_fps_pvp/data/animation_baseline.json`，產生它的測試只在環境變數 `GYO_WRITE_ANIMATION_BASELINE` 有設時寫檔 | 現行程式對基準的比較測試在本機與 L1 三平台通過：片段與時刻完全相同、位置與旋轉在平台容許誤差內（第 8 節）；檔案 ≤ 1 MB（超過就減時刻數，不減情境） |
 | M1 | `model-mask-additive` | `model`：逐骨權重的 `ApplyAdditive`、`MaskSpec`＋`BuildMask`；`model.zh-Hant.md` 補一節 | 測試：權重 0／1 各等於 base／單一權重版；混合權重逐節點；遮罩的子樹、排除、軟邊、根、未知節點、壞權重；突變照 D184 |
 | M2a | `animation-resolver` | 新 Module `animation`：兩份文件的讀檔與載入器、`Compile`（全部錯誤碼）、`Resolve`、`LayerFades`、`PlaybackPlan`、`CanonicalBytes`；`modules.csv` 登記；新文件 `docs/architecture/target/v2/animation.zh-Hant.md`（兩個 Module 合一份） | 測試只看 Plan，不需要骨架：第 9 節場景 3、4、6、7、8 的選擇端；每個錯誤碼一條；`Resolve` 不配置（以配置計數的測試確認，做不到就寫明改用什麼確認） |
-| M2b | `animation-model` | 新 Module `animation_model`：遮罩檔的讀檔與載入器、`Bind`、`Evaluate`、`CheckCoverage`；文件同上 | 自造骨架（8 個節點：root、pelvis、兩腿、spine、頭、兩手）與自造片段：第 9 節場景 1、2、3、4、5、7 的姿勢端；量一次「每個姿勢的取樣數與時間」寫進 dev_log（研究 R3） |
+| M2b | `animation-model` | 新 Module `animation_model`：遮罩檔的讀檔與載入器、`Bind`、`Evaluate`、`CheckCoverage`；文件同上 | 自造骨架（8 個節點：root、pelvis、兩腿、spine、頭、兩手）與自造片段：第 9 節場景 1、2、3、4、5、7 的姿勢端；淡入淡出時新舊規則的遮罩**部分重疊**與**不重疊**兩種情形，逐骨頭驗第 2.6 節的四種 W；只動旋轉的片段不改位移（逐屬性）；量一次「每個姿勢的取樣數與時間」寫進 dev_log（研究 R3） |
 | M3 | `pvp-profile` | 遊戲：`player` 的 Profile 與遮罩檔（重現現況：`base`、`gait`、`aim`、`lowered`、`action` 五層，見第 7 節）；武器的 `third_person` 表**在載入時轉成記憶體裡的片段**（暫時的轉換，M4 刪）；`ClipPool` 呼叫 `CheckCoverage`、`unanimated_nodes`；遊戲狀態 → `ResolveInput` 的函式（取代 `ResolveActions` 的判斷，`lowered`、`aim`、進度的算法不變）；`PvpWorld`、`ClientWorld` 改呼叫 `Resolve`＋`Evaluate`；淡出狀態存進 `PlayerMotion` 與角色表；digest `/7`；量 Q5 的差 | 基準比較：片段與時刻完全相同；位置、旋轉、命中形狀在 Q5 容許誤差內，實測的最大差寫進 dev_log 與本宣告（改判定，第 8 節）；既有的 Match 判命中情境測試不改判定照過；姿勢的時間 ≤ 現行的 2 倍（同一台機器） |
 | M4 | `pvp-hold` | `weapon.json` 的 `third_person` → `hold`＋可省的 `rules` 片段；Profile 加 `equipment` 維度（`unarmed`／`pistol`／`rifle`），手槍、步槍、空手的規則搬進角色的 Profile；刪 M3 的暫時轉換。出貨資料：射釘槍 `pistol`、AK `rifle`（`rifle` 的規則暫指 `Pistol_*` 片段，行為和今天相同，步槍素材到了只改資料）、拳頭 `unarmed`（兩種拳是 `unarmed` 的開槍規則） | 基準比較同 M3（結構完全相同）；第 9 節場景 8 的遊戲端：只用資料加一個新的 `equipment` 值和一把寫 `"hold"` 的武器 fixture，程式不變；`weapon.json` 讀檔測試照第 8 節改 |
 | M5 | `pvp-anim-cleanup` | 拿掉 `Clip`、`LowerClip`、`UpperClip`、`kClipNames`、`kWeaponRoles`、`ClipSet`、`upperMask`、`ResolveActions`、`ComposeBody`、`RoleClip`、`ParseAnimationSet`、`animations.animset.json`、`presentation.json` 的 `upper_body_root`；文件（`docs/object_fps_pvp/` 的動畫與資產說明、`model.zh-Hant.md` 的現況） | `git grep` 不再有上列名字（文件的歷史紀錄除外）；基準比較與全部測試照過；L1 三平台綠 |
@@ -391,15 +448,15 @@ Base::Result<void, BindFailure> CheckCoverage(const Model::NameBinding&, std::sp
 |---|---|---|
 | M0 | 5 小時 | 0.5～1 |
 | M1 | 3 小時 | 0.5 |
-| M2a | 12 小時 | 1.5～2 |
-| M2b | 8 小時 | 1～1.5 |
+| M2a | 14 小時（修訂 1 ＋2：規則的遮罩與混合模式、淡出清單） | 1.5～2 |
+| M2b | 12 小時（修訂 1 ＋4：逐骨頭逐屬性的累加、屬性位元、遮罩重疊的測試） | 1～1.5 |
 | 純淨 Code Review①（Engine：M1～M2b）與處置 | 3 小時 | — |
-| M3 | 14 小時 | 2 |
+| M3 | 15 小時（修訂 1 ＋1：逐屬性可能讓沒有關鍵影格的屬性露出下面的層，見第 11 節） | 2 |
 | M4 | 7 小時 | 1 |
 | M5 | 4 小時 | 0.5～1 |
 | 純淨 Code Review②（遊戲：M0、M3～M5）與處置 | 3 小時 | — |
 | 合併前：L1 三平台、核准頁 | 2 小時 | — |
-| **合計** | **約 61 小時** | 7.5～9 |
+| **合計** | **約 68 小時**（修訂 1 前約 61 小時，1.11 倍） | 7.5～9 |
 
 任一批超過估計的 1.5 倍、或單一問題卡超過 2 小時，就停下回報。
 
@@ -453,7 +510,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 ### 6.6 突變（D184）
 
 - 每批只跑相關的：新增的、`find` 落在改動範圍的、殺它的測試被改到的既有突變。
-- 新增的重點（每批宣告在 dev_log，數量估約 60～80 個）：平手檢查漏掉值集合的交集、具體度不算或算反、priority 排序反向、壓制不等全部層選完就套、被壓掉的層的 `suppresses` 仍生效、淡出方向相反、淡出不夾在 0～1、`phase` 不取小數、`progress` 不夾、`still` 被當秒、`variants` 不取模、1D 混合取錯相鄰兩點、遮罩的 `exclude` 不生效、軟邊權重被子樹覆蓋、Additive 層用了 Override 的混合、Override 層權重 1 時不覆蓋、`CheckCoverage` 不看 `unanimated_nodes`、`Bind` 不查 `nodeCount`、`CanonicalBytes` 受片段順序影響、digest 不收 Profile／遮罩。
+- 新增的重點（每批宣告在 dev_log，數量估約 70～90 個）：平手檢查漏掉值集合的交集、具體度不算或算反、priority 排序反向、壓制不等全部層選完就套、被壓掉的層的 `suppresses` 仍生效、淡出方向相反、淡出不夾在 0～1、`phase` 不取小數、`progress` 不夾、`still` 被當秒、`variants` 不取模、1D 混合取錯相鄰兩點、遮罩的 `exclude` 不生效、軟邊權重被子樹覆蓋、Additive 層用了 Override 的混合、Override 層權重 1 時不覆蓋、規則的遮罩被層的遮罩取代、規則的混合模式被層的取代、累加不除以 W（不正規化）、疊到堆疊時不取 `min(W, 1)`、`W == 0` 時仍覆寫、忽略「動到」的屬性位元、淡出清單的順序反了、貪婪分配不乘剩下的權重、容量滿時丟最新而非最舊、`CheckCoverage` 不看 `unanimated_nodes`、`Bind` 不查 `nodeCount`、`CanonicalBytes` 受片段順序影響、digest 不收 Profile／遮罩。
 - **合併前的完整重跑**：`games/object_fps_pvp/docs/mutations.json` 現有 942 個，I4-move 卡的完整重跑約 20 小時，本線再加約 30 個 → **超過 8 小時，屆時先停下問**（停止條件第 11 條）。Engine 這邊（`model` 75 個＋新的兩個 Module）先估時，8 小時內就背景跑。
 
 ## 7. M3 的 Profile 怎麼重現現況
@@ -499,7 +556,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | 1 | 完整的 Rifle_Walk 直接播 | 單層、單規則：`Evaluate` 的姿勢＝`SampleClip(clip, t)`，多個時刻逐位元相同（同一個 build） | M2b | 遊戲實景：等使用者給步槍走路 |
 | 2 | Rifle_Walk＋Rifle_Reload 用遮罩組合 | `action` 層 `UpperBody` override：遮罩內＝換彈的取樣、遮罩外＝走路的取樣（逐位元）、軟邊節點＝以權重混 | M2b | 遊戲實景：等步槍走路與換彈 |
 | 3 | Rifle_ADS_Walk 用配置替換 | 同一個 binary 載入兩份 JSON（有／沒有 ADS 走路規則）：有時 base＝ADS_Walk、`aim` 層被壓掉；同時換彈時 `action` 層的換彈**仍在** | M2a（Plan）、M2b（姿勢） | 遊戲實景：等步槍舉鏡走路 |
-| 4 | 切換不產生非預期的跳變 | 1/240 s 步長掃過 base 換規則、`action` 出現與消失、`equipment` 切換：每步每節點的 model space 位移與角度變化 ≤ 片段本身的速度加淡入推出的上限；**負控制**：`fade_seconds = 0` 時同一掃描要超過上限 | M2a（權重）、M2b（自造骨架）、M3（現有素材，用測試用的 Profile 變體開淡入） | 實景的目視：使用者在場看畫面 |
+| 4 | 切換不產生非預期的跳變 | 1/240 s 步長掃過 base 換規則、`action` 出現與消失、`equipment` 切換：每步每節點的 model space 位移與角度變化 ≤ 片段本身的速度加淡入推出的上限；**負控制**：`fade_seconds = 0` 時同一掃描要超過上限 | M2a（權重、連續切換與容量）、M2b（自造骨架；新舊規則的遮罩部分重疊與不重疊兩種）、M3（現有素材，用測試用的 Profile 變體開淡入） | 實景的目視：使用者在場看畫面 |
 | 5 | 同一片段被多個 Profile 引用、播放狀態獨立 | 兩份 Profile 引用同一支片段：池只 retarget 一次；兩個實體各自的 `LayerFades` 與時鐘，結果各等於單獨評估；評估前後片段資料的 hash 不變 | M2b、M3 | — |
 | 6 | 優先級、互斥、覆蓋的確定性 | 第 4.1 節第 5 點的打亂；平手 → `AmbiguousRules`、互斥條件不報；壓制循環 → `SuppressionCycle`；priority 高者贏、具體者贏 | M2a | — |
 | 7 | 無效引用與不相容骨架 | 每個錯誤碼一條；片段庫有未宣告的未綁節點 → `IncompatibleSkeleton`；`nodeCount` 不合 → `IncompatibleSkeleton`（不走到 assert） | M2a、M2b、M3 | — |
@@ -514,12 +571,12 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 
 | # | 問題 | 選項 | 建議與理由 |
 |---|---|---|---|
-| **P1** | M3 出貨的 Profile 要不要有淡入淡出？今天動作之間（開槍→換彈）、蹲↔站、組之間都是瞬間切換（研究 C7）；`fade_seconds` 一開，過渡期間的姿勢與命中形狀就和今天不同（D6：Match 用 crossfade 中的姿勢） | **A** M3 出貨全部 `0`，證明遷移不改行為；M5 用一個獨立的 commit 開淡入（動作層 0.08 s、蹲站 0.15 s 這一類值），基準照第 8 節重產、A/B 只看過渡時間窗，之後請使用者在場看畫面再調。**B** 本線都維持 `0`，開淡入另開一批。**C** M3 就開 | **A**。「遷移不改行為」和「加淡入」分開證明，各自的差看得清楚；淡入是需求第 8 節場景 4 要的，放在本線收尾、不另開 PR（`fewer-prs`）。B 讓需求的一項延後；C 會讓 M3 的基準比較在過渡窗內失去結構相同的保證，Q5 的差和淡入的差混在一起量不出來 |
+| **P1（已定 A）** | M3 出貨的 Profile 要不要有淡入淡出？今天動作之間（開槍→換彈）、蹲↔站、組之間都是瞬間切換（研究 C7）；`fade_seconds` 一開，過渡期間的姿勢與命中形狀就和今天不同（D6：Match 用 crossfade 中的姿勢） | **A** M3 出貨全部 `0`，證明遷移不改行為；M5 用一個獨立的 commit 開淡入（動作層 0.08 s、蹲站 0.15 s 這一類值），基準照第 8 節重產、A/B 只看過渡時間窗，之後請使用者在場看畫面再調。**B** 本線都維持 `0`，開淡入另開一批。**C** M3 就開 | **A**。「遷移不改行為」和「加淡入」分開證明，各自的差看得清楚；淡入是需求第 8 節場景 4 要的，放在本線收尾、不另開 PR（`fewer-prs`）。B 讓需求的一項延後；C 會讓 M3 的基準比較在過渡窗內失去結構相同的保證，Q5 的差和淡入的差混在一起量不出來 |
 
 **卡片自判**（照命名規範、源碼與別家可答；核准時一起看）：
 
 1. Module 名字 `animation`＋`animation_model`（第 2.1 節）。和 Q1 原文的寫法對應不同，拆法不變。
-2. 規則不能覆寫 `mask`、`blend`（第 1 節末，Unity 的 layer 做法；研究 6.3 寫可覆寫）。
+2. ~~規則不能覆寫 `mask`、`blend`（Unity 的 layer 做法）~~：**使用者推翻**（修訂 1，第 1.1 節），改照 Bevy，規則可以帶自己的遮罩與混合模式。
 3. 規則片段是獨立的 JSON 文件 `gyo.animation_rules`，不嵌在 `weapon.json` 裡：Engine 的 Data Contract 都是整份文件（同 `gyo.timeline`），遊戲的檔案格式不夾 Engine 的 schema。
 4. 片段池用 span＋一個函式，不定義 `ClipSource` 介面類別（第 2.5 節）。
 5. `CheckCoverage` 放 Engine（`animation_model`），`unanimated_nodes` 是角色資料：檢測是機制，清單是作者的。
@@ -537,9 +594,12 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 - UAL1、`boxing_guard` 對 `Player_V20` 的 unmatched 清單（研究 R7）：沒有實際跑過，M3 第一步列。
 - 姿勢的時間：現行一次約 12 次取樣（研究 R3 引用盤點的 0.44 ms），新的五層約 9～11 次取樣再加 additive 的參考；M2b、M3 量。
 - `Resolve` 不配置能不能用測試直接確認（GYO 有沒有配置計數的測試工具）：M2a 查，沒有就寫明改用什麼確認。
-- Unity layer 的做法依官方文件，本機無原始碼。
+- 逐屬性（修訂 1）對現有素材的影響：retarget 後的片段，若某個骨頭只有旋轉的關鍵影格，那個骨頭的位移會露出下面的層，而不是今天的靜止值。推測差很小（不平移的骨頭，各片段的位移都接近靜止值），M3 的基準比較會量出來；超過 Q5 的上限就是第 6.4 節第 4 條。
+- Unity layer 的做法依官方文件，本機無原始碼（修訂 1 後不再採用）。
 
 ## 12. 動工前核准的清單
+
+**已核准**：使用者 2026-12-08 在 side chat 逐題核准（主會話轉來，HANDOFF `v8-arch-gyo2-approve-462`）。1 Module 名字「選 A，下一個」；2 P1「選 A，下一個」；3 遮罩的歸屬「選 A ，現在這個時代，實作是最便宜的，下一個」（推翻原宣告的 Unity 式，本修訂 1）；4 其他照宣告「可以，轉給主會話」，並要求淡入淡出的測試涵蓋遮罩部分重疊與不重疊兩種（第 6.1 節 M2b、第 9 節場景 4）。重估約 68 小時，未超過原估 61 小時的 1.5 倍，照主會話的指示推送修訂後從 M0 開工。
 
 核准時看的項目：
 
@@ -548,7 +608,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 3. 第 3 節：三份 JSON Data Contract（欄位、驗證、錯誤）；遊戲資料的改版（`character.json` v6、`weapon.json` 的 `third_person`、`presentation.json` v2、刪 `animations.animset.json`）。
 4. 第 4 節：確定性（排序、平手、壓制、兩端各跑什麼、digest `/7`）。
 5. 第 5 節：骨架不相容的檢測與 `unanimated_nodes`。
-6. 第 6 節：七批的範圍與完成條件、一個 PR、估時約 61 小時、停止條件、模型與檔位、突變。
+6. 第 6 節：七批的範圍與完成條件、一個 PR、估時約 68 小時、停止條件、模型與檔位、突變。
 7. 第 8 節：改判定的檢證（基準容許誤差、Q5 的命中形狀、會改或刪的既有測試）。
 8. 第 9 節：9 個場景的驗收，與要等素材、要等使用者在場的項目。
 9. 第 10 節：**P1**（淡入淡出）；卡片自判 10 點。
