@@ -11,7 +11,7 @@ Owner：「任務卡」SDL 與層界線的掃描（GYO2 主會話 2026-12-08 開
 
 - **Q1 A**：`plugins/sdl/tests/adapters/sdl/UnattendedAssertions.hpp` → `plugins/sdl/tests/support/UnattendedAssertions.hpp`（內容不變），`gyo_sdl_unattended_assertions` 的 PUBLIC include 目錄改成 `support/`；四個 `TestMain.cpp` 的 include 寫法不變；三個 Plugin 測試 CMake 的註解跟著改路徑。
 - **掃描 1、3a、3b**：`tests/common/plugin_boundary/plugin_boundary_guard.py`（CTest `plugin_boundary.guard`），三條規則 `engine-includes-plugin`、`sdl-outside-adapter`、`adapter-included-outside`；自我測試 `test_plugin_boundary_guard.py`（`plugin_boundary.guard_selftest`，合成樹）。共用 `source_text` 的 `DIRECTIVE`／`TARGET`／遮註解與 `source_roots()`；副檔名在這個掃描多 `.m`、`.mm`，不改共用檔。錯誤（登記檔缺欄、`engine` 不在根清單或沒有原始碼、讀不了的檔）結束碼 2。
-- **掃描 2**：`tests/common/plugin_boundary/SDLLinkCheck.cmake`，configure 結束時（DEFER）走整張 target 圖；自我測試 `tests/common/cmake/SDLLinkCheckTests.cmake`（`cmake.SDLLinkCheck`，合成小專案 13 個 configure）。
+- **掃描 2**：`plugins/sdl/tests/SDLLinkCheck.cmake`，configure 結束時（DEFER）走整張 target 圖；自我測試 `plugins/sdl/tests/SDLLinkCheckTests.cmake`（`sdl.link_check`，合成小專案 13 個 configure）。宣告寫的位置是 `tests/common/plugin_boundary/`、`tests/common/cmake/`，L1 後移過來（下面〈L1〉）。
 - **文件**：`sdl.zh-Hant.md` 第 1 節與 SDL-1 的「守衛」換成實際的檢查、突變與掃描判不了的項目。
 - **突變**：`sdl_mutations.json` 加 `sdlb-*` 12 條（宣告的 10 條＋設計審查後的 2 條）。
 
@@ -39,7 +39,7 @@ Owner：「任務卡」SDL 與層界線的掃描（GYO2 主會話 2026-12-08 開
   - nit 5 的一部分：反斜線當 `/`（Godot `validate_includes.py:59-60` 的先例）。
   - nit 6：列根目錄的 OSError 也是結束碼 2。
   - nit 7：CMake 那邊一個 `engine/` 的 target 都沒走到是錯誤（對應 Python 的「`engine` 必須存在」）。
-  - nit 8：`cmake.SDLLinkCheck` 逾時 300 秒。
+  - nit 8：自我測試的逾時 300 秒。
   - nit 10：`sdl.zh-Hant.md` 寫明 SDL 標頭的字首集合與掃描 1 的判法。
 - **沒改，寫進 SDL-1「由每批的設計審查看」**：should 2b（經根外第三方 target 的 PUBLIC SDL 遞移；要追 alias 與 generator expression，超出宣告定的 SDL 連結名單）、nit 5 其餘（巨集或續行的 include、角括號裡的 `../`、`SDL3/` 不在開頭、IMPORTED target、直接寫路徑或 `-l`）。
 - **沒改**：nit 8 的 ancestry 防循環沒有專屬的測試（照 OsDefinitionCheck 的寫法）；nit 9 的重複（宣告第 3 節：各守各的契約）。
@@ -52,6 +52,12 @@ Owner：「任務卡」SDL 與層界線的掃描（GYO2 主會話 2026-12-08 開
 
 本機（Intel Mac，`test` preset，`GYO_PLUGINS=ALL`；另一張卡的突變同時在跑；證據 `build/evidence/gyo2-sdl-boundary-scans/`）：
 
-- `plugin_boundary.guard_selftest` 25 案、`cmake.SDLLinkCheck` 13 個 configure，加上 `plugin_boundary.guard`、`os.boundary_guard(_selftest)`、`naming.guard(_selftest)`：7／7 通過（`ctest_final.txt`）。
+- `plugin_boundary.guard_selftest` 25 案、連結檢查的自我測試（當時叫 `cmake.SDLLinkCheck`）13 個 configure，加上 `plugin_boundary.guard`、`os.boundary_guard(_selftest)`、`naming.guard(_selftest)`：7／7 通過（`ctest_final.txt`）。
 - **突變 `sdlb-*` 12／12 killed**（`mutations_final.txt`；審查後的最終版重跑一次全部）。configure 的 2 條（`sdlb-link-public`、`sdlb-link-outside`）的基準 target 是 `gyo_base_tests`（runner 的基準要跑 target 的執行檔，第一次寫成函式庫 `gyo_timeline` 時基準報找不到執行檔，改掉）。跑完 `git status` 只剩本批的改動。D184：本批只加新的檢查與一個標頭的位置，別的突變的 find 與殺它的測試都沒動，不跑其他。
 - 搬移後 5 個 SDL 測試執行檔（`gyo_sdl_tests`、`gyo_sdl_audio_tests`、`gyo_sdl_window_tests`、`gyo_sdl_gpu_tests`、`gyo_sdl_gpu_adapter_tests`）建置成功；`ctest -R ^sdl -LE gpu` 20／21 通過，沒跑的 `sdl_window.example` 是範例程式沒建（這一跑只建了測試執行檔；它沒有測試的 main、不 include 這個標頭）（`build_sdl_tests.log`、`ctest_sdl.txt`）。
+
+## L1
+
+- **第 1 次**（`aae1ff90b`，run 48091736420）：windows-x64、macos-arm64 綠；linux-x64 的建置、CPU 測試、shader、GPU 都綠，只有 core 步驟（SDL-2）失敗：`build/ci/common/plugin_removal.py remove` 報 `tests/common/cmake/SDLLinkCheckTests.cmake`、`tests/common/plugin_boundary/SDLLinkCheck.cmake` 「still names the removed Plugin 'sdl'」。SDL-2 的守衛不准 `sdl*` 目錄外的 CMake 檔寫被拿掉的 Plugin 名字；連結檢查要照登記檔挑 `sdl` 列，一定會寫這個名字。
+  - 比過：改 `plugin_removal.py` 放行（動別的守衛，宣告的停止條件 (3)）；把名字拆開寫（規避守衛）；移到 `plugins/sdl/tests/`。
+  - 取移動：沒有 `sdl*` 時 SDL 不會被抓、沒有東西可連，檢查也沒有對象；「Plugin 的測試在它的目錄、跟著列走」（SDL-2）。宣告放 `tests/common` 的理由（掃描 1、3a 拿掉之後也要跑）只適用 Python 的掃描，它留在 `tests/common/plugin_boundary/`。CTest 名字照 Plugin 測試的規則改成 `sdl.link_check`。和核准的配置不同處列在合併前核准資料。

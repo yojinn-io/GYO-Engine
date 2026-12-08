@@ -11,8 +11,9 @@
 # SDL is SDL3's targets and its satellite libraries' (SDL3::..., SDL3-static, SDL3-shared, SDL3_<name>::...), as the
 # source guard counts SDL3_<name>/ headers as SDL's. A walk that meets no target under engine/ is an error: the
 # roots or GYO_REPOSITORY_ROOT are not the repository, and every target would be left alone.
-# A module, like tests/common/os/OsDefinitionCheck.cmake, so cmake.SDLLinkCheck runs it on synthetic projects;
-# the build defers gyo_expect_sdl_links to the end of the configure, so a link added later is seen too.
+# It names the sdl Plugins, so it lives with them and goes when they are removed (SDL-2), as there is then no SDL to
+# link. A module, like tests/common/os/OsDefinitionCheck.cmake, so sdl.link_check runs it on synthetic projects;
+# plugins/sdl/tests defers gyo_expect_sdl_links to the end of the configure, so a link added later is seen too.
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/../../../build/cmake/GyoSourceRoots.cmake")
 

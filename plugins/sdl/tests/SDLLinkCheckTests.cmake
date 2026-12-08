@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.30)
 # Design Invariant SDL-1 of docs/architecture/target/v2/sdl.zh-Hant.md on synthetic projects: the SDL link check
-# (tests/common/plugin_boundary/SDLLinkCheck.cmake) refuses an SDL link outside the sdl* Plugins of the unit register
+# (plugins/sdl/tests/SDLLinkCheck.cmake) refuses an SDL link outside the sdl* Plugins of the unit register
 # and a PUBLIC or INTERFACE one, and lets a PRIVATE one pass, a static or object library's included (recorded as
 # $<LINK_ONLY:...>), as well as SDL's own targets outside the roots and a tree without the sdl* Plugins.
 get_filename_component(repository "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
@@ -52,12 +52,12 @@ elseif(TEST_CASE STREQUAL "outside_unlisted")
 elseif(TEST_CASE STREQUAL "outside_lookalike")
     add_subdirectory(plugins/sdl_xy)
 endif()
-# The check is included and deferred from a directory of its own, as the build's tests/common/plugin_boundary does:
+# The check is included and deferred from a directory of its own, as the build's plugins/sdl/tests does:
 # the deferred call then runs in the top directory's scope, not the one that included the module.
 add_subdirectory(checks)
 ]=])
 file(WRITE "${source}/checks/CMakeLists.txt" [=[
-include("${GYO_TEST_REPOSITORY}/tests/common/plugin_boundary/SDLLinkCheck.cmake")
+include("${GYO_TEST_REPOSITORY}/plugins/sdl/tests/SDLLinkCheck.cmake")
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_sdl_links)
 ]=])
 file(WRITE "${source}/third_party/sdl/CMakeLists.txt" [=[
