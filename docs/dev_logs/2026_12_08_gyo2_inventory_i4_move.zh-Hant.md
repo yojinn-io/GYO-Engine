@@ -108,8 +108,12 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-move 任務卡）。分支 `cla
   - 第一輪 65 條：61 killed；`pvp-i4m-no-ledger` survived、`pvp-i4m-drop-wall` 與 `pvp-i4m-drop-press-repeats` wrong_failure、`pvp-pickup-holstered-kept` build_failed（原因與處理見上）。
   - 修正後重跑那 4 條加審查修正的 7 條新突變（`pvp-i4m-ground-gone`、`change-both-gone`、`noplayer-kept`、`drop-bounds`、`drop-top`、`s6-no-draw`、`ask-user`）：10/11，`pvp-i4m-drop-bounds` 存活（場地邊緣的牆蓋住了邊界判斷）；補測試後與丟下的另兩條一起重跑 3/3 killed。
   - Code Review 修正之後：三條新突變（`pvp-i4m-drop-air`、`wire-done-moves`、`solo-not-asked`）加動到的檔的既有突變（丟下三條、`no-resend`、`ledger-unbounded`、`ask-user`）9/9 killed。
-  - 合併前的完整重跑另記（背景）。
-- 純粹 Code Review：見下一段。L1 三平台：跑完補。
+  - 合併前的完整重跑（`run_mutations.py` 照原範圍 475 條，分四段在背景跑，2026-12-08 21:50～12-09 04:52，約 7 小時；log 在主 checkout 的 `build/evidence/gyo2-inventory-i4-move/mut_full_part1～4.log`）：472/475 killed。沒殺掉的三條都在本批的 diff 之外，在基點 `99ef8dca5` 上重跑結果相同，是原本就有的缺口，交主會話：
+    - `pvp-lobby-ui-not-drawn`（stale）：`ClientWorld.cpp` 的 `world.units` 那行在 `29b557b09`（性能 HUD）折了行，`find` 對不上。
+    - `pvp-gw-kick-same-endpoint-respawns`（wrong_failure）：測試有抓到（`ReplaceTests.cpp:112`「the user has 2 players」），`expect` 沒有包含這句。
+    - `pvp-gw-kick-old-removes-player`（survived）：拿掉 `byPeer.erase` 後，舊連線之後的 `PeerDisconnected` 會把新連線控制中的玩家放進空座（log 有「seat vacated」）；測試沒等到空座的保留期結束，看不到玩家被移走。
+- 純粹 Code Review：見下一段。
+- L1 三平台：`7506ef6f8` 的 run 48059194389 windows-x64 失敗（MSVC C4456：守恆測試裡的變數 `seen` 遮住外側的 `seen`，警告基準比對不過）；改名 `visible`（`75af04523`）後 run 48070144547 三平台與 CI gate 都通過。
 
 ## 純粹 Code Review（Fable 5.2／high，`pure-code-reviewer`；prompt 只給範圍 `3faf31523..HEAD`）
 
