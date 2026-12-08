@@ -5,8 +5,9 @@
 // must match one for one (clip names exactly, times and weights within kSampleTolerance); the poses within
 // kPositionTolerance and kAngleTolerance (the float differences between platforms).
 //
-// The file is written, not compared, when GYO_WRITE_ANIMATION_BASELINE is set (to anything): a deliberate change of
-// the poses rewrites it, under the declaration's checks of a changed judgement.
+// The file is written by the skipped case "world: write the third person's pose baseline", run on its own with
+// -tc="world: write the third person's pose baseline" --no-skip: a deliberate change of the poses rewrites it, under
+// the declaration's checks of a changed judgement.
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
@@ -21,7 +22,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -418,15 +418,17 @@ double Angle(const double* a, const double* b) {
 
 } // namespace
 
+TEST_CASE("world: write the third person's pose baseline" * doctest::skip()) {
+    const C::CharacterRig& rig = *ShippedContent()->character;
+    REQUIRE(rig.sets.size() == std::size(kSetNames));
+    std::ofstream(kBaselinePath, std::ios::binary) << Write(rig, Cases());
+    MESSAGE("wrote " << std::string(kBaselinePath));
+}
+
 TEST_CASE("world: the third person's poses match the baseline recorded before the animation profile line (anim-baseline)") {
     const C::CharacterRig& rig = *ShippedContent()->character;
     REQUIRE(rig.sets.size() == std::size(kSetNames));
     const std::vector<Case> cases = Cases();
-
-    if (std::getenv("GYO_WRITE_ANIMATION_BASELINE") != nullptr) {
-        std::ofstream(kBaselinePath, std::ios::binary) << Write(rig, cases);
-        MESSAGE("wrote " << std::string(kBaselinePath));
-    }
 
     const auto text = ReadText(kBaselinePath);
     REQUIRE_MESSAGE(text.has_value(), "no baseline at " << kBaselinePath);

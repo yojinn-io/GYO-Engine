@@ -1,0 +1,467 @@
+{
+  "version": 1,
+  "description": "Declared mutants of the animation Module (docs/architecture/target/v2/animation.zh-Hant.md; ids an-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/animation/mutations.json --build-dir <build dir>. One per independently wrong decision of Design Invariants AN-2 and AN-5, sections 2.1 to 2.4 and the error kinds of section 4 (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added (with the reason): AN-1 (neutral names: review only); AN-3 (determinism: no single replacement makes one build give two plans for one input); AN-4 (the fades and the plan are sized once and Resolve only writes their slots: no replacement of a decision adds an allocation); holding a fade-in to 1 (a switch that has faded in fully is removed before the weights are taken, so no fade-in above 1 is read: an equivalent mutant) and to 0 (now before a switch's time is not reached by the clock the caller gives); the codes UnknownDimension, UnknownLayer, UnknownParam, UnknownClock, UnknownVariant, DuplicateName, BadName, BadTime, BadBlend and BadWeight (each a lookup or a range check whose test names the code; one mutant per lookup would add ten that catch nothing the code tests do not). Over the 25 of criterion 8 (5 Design Invariants x 5): 33, the reasons in the M2a dev_log.",
+  "mutants": [
+    {
+      "id": "an-tie-unchecked",
+      "what": "AN-2: two rules of one rank that share an input are taken (the tie check off)",
+      "guards": [
+        "animation AN-2",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                    if (Overlap(a, b)) {",
+      "replace": "                    if (false) {",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses ties of one layer and rank that share an input and takes those that do not (scenario 6)",
+      "expect": "TEST CASE:\\s+Compile refuses ties[\\s\\S]*REQUIRE_FALSE\\( compiled\\.has_value\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-tie-any-shared-dimension",
+      "what": "AN-2: rules of one rank that write one dimension with disjoint values are refused (the shared value not looked at)",
+      "guards": [
+        "animation AN-2",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                if (!shared) return false;",
+      "replace": "                if (false) return false;",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses ties of one layer and rank that share an input and takes those that do not (scenario 6)",
+      "expect": "CHECK\\( A::Compile\\(Read\\(BodyProfile\\(a \\+ \\\",\\\" \\+ c\\)\\)\\)\\.has_value\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-priority-reversed",
+      "what": "AN-2: a layer's rules sorted by priority ascending",
+      "guards": [
+        "animation AN-2",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                if (x.priority != y.priority) return x.priority > y.priority;",
+      "replace": "                if (x.priority != y.priority) return x.priority < y.priority;",
+      "target": "gyo_animation_tests",
+      "cases": "Compile sorts each layer's rules by priority and then by the number of dimensions written,Resolve: each layer plays its best matching rule: priority first and then the more specific",
+      "expect": "Chosen\\(profile, Once\\(profile, input\\), \\\"action\\\"\\) == \\\"action\\.hit\\\" \\) is NOT correct"
+    },
+    {
+      "id": "an-specificity-ignored",
+      "what": "AN-2: rules of one priority not sorted by the number of dimensions written",
+      "guards": [
+        "animation AN-2",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                if (x.when.size() != y.when.size()) return x.when.size() > y.when.size();",
+      "replace": "",
+      "target": "gyo_animation_tests",
+      "cases": "Compile sorts each layer's rules by priority and then by the number of dimensions written,Resolve: each layer plays its best matching rule: priority first and then the more specific",
+      "expect": "\\\"base\\.z_crouch_air\\\", \\\"base\\.crouch\\\", \\\"base\\.idle\\\"\\} \\) is NOT correct"
+    },
+    {
+      "id": "an-specificity-reversed",
+      "what": "AN-2: the less specific rule first",
+      "guards": [
+        "animation AN-2",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                if (x.when.size() != y.when.size()) return x.when.size() > y.when.size();",
+      "replace": "                if (x.when.size() != y.when.size()) return x.when.size() < y.when.size();",
+      "target": "gyo_animation_tests",
+      "cases": "Compile sorts each layer's rules by priority and then by the number of dimensions written,Resolve: each layer plays its best matching rule: priority first and then the more specific",
+      "expect": "Chosen\\(profile, Once\\(profile, input\\), \\\"base\\\"\\) == \\\"base\\.crouch\\\" \\) is NOT correct"
+    },
+    {
+      "id": "an-order-by-document",
+      "what": "AN-2: rules of one rank kept in the order of the documents (no id order), so the canonical bytes follow the files",
+      "guards": [
+        "animation AN-2",
+        "animation-profile-declaration 4.1",
+        "animation-profile-declaration 4.3"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                return x.id < y.id;",
+      "replace": "                return false;",
+      "target": "gyo_animation_tests",
+      "cases": "Compile: the compiled profile and every plan do not depend on the order of the rules or the fragments (scenario 6)",
+      "expect": "CHECK\\( same\\(\\*compiled\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-cycle-unchecked",
+      "what": "AN-2: a suppression cycle compiles",
+      "guards": [
+        "animation AN-2",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "        if (out_.suppressionOrder.size() != count) {",
+      "replace": "        if (false) {",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses a required layer without a default and a suppression cycle",
+      "expect": "TEST CASE:\\s+Compile refuses a required layer without a default and a suppression cycle[\\s\\S]*REQUIRE_FALSE\\( compiled\\.has_value\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-scope-widens",
+      "what": "animation 2.1: a fragment's scope adds its value to the rule's own values of that dimension instead of narrowing them",
+      "guards": [
+        "animation 2.1",
+        "animation-profile-declaration 3.2"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                        it->second[w] &= condition->values[w];",
+      "replace": "                        it->second[w] |= condition->values[w];",
+      "target": "gyo_animation_tests",
+      "cases": "Compile: a fragment's scope narrows its rules and adds values to an open dimension only",
+      "expect": "\\(std::string\\(held\\) == \\\"pistol\\\" \\? \\\"pistol\\.shoot\\\" : \\\"action\\.shoot\\\"\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-scope-empty-taken",
+      "what": "animation 2.1: a fragment's scope that leaves a rule's when no value is taken (the rule never matches)",
+      "guards": [
+        "animation 2.1",
+        "animation 4"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                    if (!any) return Fail(",
+      "replace": "                    if (false) return Fail(",
+      "target": "gyo_animation_tests",
+      "cases": "Compile: a fragment's scope narrows its rules and adds values to an open dimension only",
+      "expect": "std::span\\(&disjoint, 1\\)\\)\\.code == A::ProfileCode::UnknownValue \\) is NOT correct"
+    },
+    {
+      "id": "an-closed-dimension-open",
+      "what": "animation 2.1: a scope adds a value to a closed dimension",
+      "guards": [
+        "animation 2.1",
+        "animation-profile-declaration 3.2"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "                if (!d.open) return Fail(ProfileCode::ClosedDimension,",
+      "replace": "                if (false) return Fail(ProfileCode::ClosedDimension,",
+      "target": "gyo_animation_tests",
+      "cases": "Compile: a fragment's scope narrows its rules and adds values to an open dimension only",
+      "expect": "A::ProfileCode::ClosedDimension \\) THREW"
+    },
+    {
+      "id": "an-rule-blend-ignored",
+      "what": "animation 2.3: a rule's own blend replaced by its layer's",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "        rule.blend = spec.blend.value_or(owner.blend);",
+      "replace": "        rule.blend = owner.blend;",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses rules by code",
+      "expect": "logged: \\{\\\"id\\\":\\\"x\\\",\\\"layer\\\":\\\"base\\\",\\\"when\\\":\\{\\\"ads\\\":\\\"yes\\\"\\},\\\"blend\\\":\\\"additive\\\""
+    },
+    {
+      "id": "an-rule-fade-ignored",
+      "what": "animation 2.4: a rule's own fade time replaced by its layer's",
+      "guards": [
+        "animation 2.4",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "        rule.fadeSeconds = spec.fadeSeconds.value_or(owner.fadeSeconds);",
+      "replace": "        rule.fadeSeconds = owner.fadeSeconds;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a switch fades in over the incoming rule's own fade time\\, or the layer's when it has none",
+      "expect": "action\\.Entries\\(\\)\\[1\\]\\.weight == doctest::Approx\\(0\\.5F\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-fade-time-of-replaced",
+      "what": "animation 2.4: a switch fades in over the replaced rule's fade time instead of the incoming one's",
+      "guards": [
+        "animation 2.4",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "            const float seconds = layer.rule != kNone ? profile.rules[layer.rule].fadeSeconds : compiled.fadeSeconds;",
+      "replace": "            const float seconds = fade.current != kNone ? profile.rules[fade.current].fadeSeconds : compiled.fadeSeconds;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a switch fades in over the incoming rule's own fade time\\, or the layer's when it has none",
+      "expect": "(?=[\\s\\S]*(?:action\\.Entries\\(\\)\\[1\\]\\.weight == doctest::Approx\\(0\\.5F\\) \\) is NOT correct))[\\s\\S]*(?:REQUIRE\\( action\\.Entries\\(\\)\\.size\\(\\) == 2 \\) is NOT correct)"
+    },
+    {
+      "id": "an-missing-default-taken",
+      "what": "animation 4: a required layer without a default compiles",
+      "guards": [
+        "animation 4",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "            if (!found) return Fail(ProfileCode::MissingDefault,",
+      "replace": "            if (false) return Fail(ProfileCode::MissingDefault,",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses a required layer without a default and a suppression cycle",
+      "expect": "A::ProfileCode::MissingDefault \\) THREW"
+    },
+    {
+      "id": "an-duplicate-id-taken",
+      "what": "animation 4: two rules of one id compile",
+      "guards": [
+        "animation 4",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "            if (!ids.insert(rule->id).second) return Fail(ProfileCode::DuplicateId,",
+      "replace": "            if (false) return Fail(ProfileCode::DuplicateId,",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses rules by code,Compile: a fragment's scope narrows its rules and adds values to an open dimension only",
+      "expect": "logged: \\{\\\"id\\\":\\\"base\\.idle\\\",\\\"layer\\\":\\\"base\\\",\\\"when\\\":\\{\\\"ads\\\":\\\"yes\\\"\\}"
+    },
+    {
+      "id": "an-additive-reference-unchecked",
+      "what": "animation 4: an additive rule without a reference compiles",
+      "guards": [
+        "animation 4",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "        if (rule.blend == Blend::Additive && !spec.reference) {",
+      "replace": "        if (false) {",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses rules by code",
+      "expect": "logged: \\{\\\"id\\\":\\\"x\\\",\\\"layer\\\":\\\"action\\\",\\\"when\\\":\\{\\\"ads\\\":\\\"yes\\\"\\},\\\"priority\\\":5,\\\"source\\\""
+    },
+    {
+      "id": "an-unused-reference-taken",
+      "what": "animation 4: an override rule with a reference compiles",
+      "guards": [
+        "animation 4"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "        if (rule.blend == Blend::Override && spec.reference) {",
+      "replace": "        if (false) {",
+      "target": "gyo_animation_tests",
+      "cases": "Compile refuses rules by code",
+      "expect": "logged: \\{\\\"id\\\":\\\"x\\\",\\\"layer\\\":\\\"action\\\",\\\"when\\\":\\{\\\"ads\\\":\\\"yes\\\"\\},\\\"priority\\\":5,\\\"blend\\\":\\\"override\\\",\\\"reference\\\":\\\"baked\\\""
+    },
+    {
+      "id": "an-reference-one-sample",
+      "what": "animation 2.3: same_clip_at gives a 1D blend's first sample a reference and not the second",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "        entry.referenceCount = entry.sampleCount;",
+      "replace": "        entry.referenceCount = 1;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: variants pick by value mod count and references follow the rule",
+      "expect": "REQUIRE\\( e\\.referenceCount == 2 \\) is NOT correct"
+    },
+    {
+      "id": "an-rule-mask-ignored",
+      "what": "animation 2.3: a rule's own mask replaced by its layer's",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation/src/Compile.cpp",
+      "find": "        rule.mask = spec.mask ? *Position(out_.masks, *spec.mask) : owner.mask;",
+      "replace": "        rule.mask = owner.mask;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a layer's weight is its number or its param and an entry carries its rule's mask",
+      "expect": "Entries\\(\\)\\.back\\(\\)\\.mask == 0u \\) is NOT correct"
+    },
+    {
+      "id": "an-suppressed-still-suppresses",
+      "what": "animation 2.3: a layer that is taken away still takes its rule's layers away",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "        if (layer.suppressed) {\n            layer.rule = kNone;\n            continue;\n        }\n        if (layer.rule == kNone) continue;\n        for (const std::uint32_t target : profile.rules[layer.rule].suppresses) out.layers[target].suppressed = true;",
+      "replace": "        if (layer.rule != kNone) {\n            for (const std::uint32_t target : profile.rules[layer.rule].suppresses) out.layers[target].suppressed = true;\n        }\n        if (layer.suppressed) layer.rule = kNone;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a layer that is taken away takes nothing away itself",
+      "expect": "CHECK\\( Chosen\\(profile, plan, \\\"c\\\"\\) == \\\"c\\.any\\\" \\) is NOT correct"
+    },
+    {
+      "id": "an-suppress-in-layer-order",
+      "what": "animation 2.3: the suppressions applied in layer order, not after every layer that may take a layer away",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 4.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "    for (const std::uint32_t l : profile.suppressionOrder) {",
+      "replace": "    for (std::uint32_t l = 0; l < count; ++l) {",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a layer that is taken away takes nothing away itself",
+      "expect": "CHECK_FALSE\\( LayerOf\\(profile, plan, \\\"c\\\"\\)\\.suppressed \\) is NOT correct"
+    },
+    {
+      "id": "an-phase-no-fraction",
+      "what": "animation 2.3: phase gives the clock as it is",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "        sample.time = clock - std::floor(clock);",
+      "replace": "        sample.time = clock;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: times by mode",
+      "expect": "CHECK\\( walk\\.time == 0\\.25 \\) is NOT correct"
+    },
+    {
+      "id": "an-progress-unclamped",
+      "what": "animation 2.3: progress not held to 0..1",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "        sample.time = std::clamp(input.clocks[time.clock], 0.0, 1.0);",
+      "replace": "        sample.time = input.clocks[time.clock];",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: times by mode",
+      "expect": "CHECK\\( shot\\.time == 1\\.0 \\) is NOT correct"
+    },
+    {
+      "id": "an-still-as-seconds",
+      "what": "animation 2.3: still gives its time as seconds",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "    case TimeMode::Still:\n        sample.mode = SampleTime::Normalized;",
+      "replace": "    case TimeMode::Still:\n        sample.mode = SampleTime::Seconds;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: times by mode",
+      "expect": "CHECK\\( aim\\.mode == A::SampleTime::Normalized \\) is NOT correct"
+    },
+    {
+      "id": "an-variants-held",
+      "what": "animation 2.3: variants held to the last clip instead of taken mod the count",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "        const std::uint32_t pick = input.variants[source.variant] % static_cast<std::uint32_t>(source.clips.size());",
+      "replace": "        const std::uint32_t pick = std::min(input.variants[source.variant], static_cast<std::uint32_t>(source.clips.size()) - 1);",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: variants pick by value mod count and references follow the rule",
+      "expect": "\\(variant % 2 == 0 \\? \\\"ShootA\\\" : \\\"ShootB\\\"\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-blend-first-pair",
+      "what": "animation 2.3: a 1D blend always takes the first two points",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "            while (!(p < points[i].at)) ++i;\n",
+      "replace": "",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a 1D blend gives the two points around the param and their mix",
+      "expect": "ClipOf\\(withThree, mid\\.samples\\[0\\]\\) == \\\"Mid\\\" \\) is NOT correct"
+    },
+    {
+      "id": "an-fade-reversed",
+      "what": "AN-5: a switch's incoming rule takes 1 - its fade-in",
+      "guards": [
+        "animation AN-5",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "    return static_cast<float>(std::clamp(in, 0.0, 1.0));",
+      "replace": "    return static_cast<float>(std::clamp(1.0 - in, 0.0, 1.0));",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a changed rule fades out over the new rule's fade time and switches weigh by their fade-ins",
+      "expect": "REQUIRE\\( action->Entries\\(\\)\\.size\\(\\) == 2 \\) is NOT correct"
+    },
+    {
+      "id": "an-fade-not-times-remaining",
+      "what": "AN-5: a fading rule takes its switch's fade-in of the whole, not of what is left",
+      "guards": [
+        "animation AN-5",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "                write(fading[i].rule, incoming * remaining);",
+      "replace": "                write(fading[i].rule, incoming);",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a changed rule fades out over the new rule's fade time and switches weigh by their fade-ins",
+      "expect": "action->Entries\\(\\)\\[1\\]\\.weight == doctest::Approx\\(0\\.56F\\) \\) is NOT correct"
+    },
+    {
+      "id": "an-fade-entries-newest-first",
+      "what": "animation 2.4: the entries newest first",
+      "guards": [
+        "animation 2.4",
+        "animation-profile-declaration 2.3"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "        std::reverse(layer.slots.begin(), layer.slots.begin() + static_cast<std::ptrdiff_t>(layer.count));\n",
+      "replace": "",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a changed rule fades out over the new rule's fade time and switches weigh by their fade-ins",
+      "expect": "action->Entries\\(\\)\\[0\\]\\.weight == 1\\.0F \\) is NOT correct"
+    },
+    {
+      "id": "an-capacity-drops-newest",
+      "what": "animation 2.4: a full layer drops its newest fading rule",
+      "guards": [
+        "animation 2.4",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "                    std::move(fading + 1, fading + fade.count, fading);\n",
+      "replace": "",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a full layer drops its oldest fading rule",
+      "expect": "profile\\.rules\\[action\\.Entries\\(\\)\\[0\\]\\.rule\\]\\.id == \\\"action\\.shoot\\\" \\) is NOT correct"
+    },
+    {
+      "id": "an-first-resolve-fades",
+      "what": "animation 2.4: the first Resolve fades every layer in from nothing",
+      "guards": [
+        "animation 2.4"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "            if (seconds <= 0.0F || fades.capacity == 0 || !fades.started) {",
+      "replace": "            if (seconds <= 0.0F || fades.capacity == 0) {",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a changed rule fades out over the new rule's fade time and switches weigh by their fade-ins",
+      "expect": "LayerOf\\(profile, plan, \\\"action\\\"\\)\\.Entries\\(\\)\\[0\\]\\.weight == 1\\.0F \\) is NOT correct"
+    },
+    {
+      "id": "an-faded-kept",
+      "what": "animation 2.4: a switch that has faded in fully keeps the older rules",
+      "guards": [
+        "animation 2.4",
+        "animation AN-5"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "            if (FadeIn(fading[i], input.now) >= 1.0F) {",
+      "replace": "            if (false) {",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a changed rule fades out over the new rule's fade time and switches weigh by their fade-ins",
+      "expect": "REQUIRE\\( action->Entries\\(\\)\\.size\\(\\) == 1 \\) is NOT correct"
+    },
+    {
+      "id": "an-layer-weight-param-ignored",
+      "what": "animation 2.3: a layer's weight param not read",
+      "guards": [
+        "animation 2.3",
+        "animation-profile-declaration 3.1"
+      ],
+      "file": "engine/modules/animation/src/Resolve.cpp",
+      "find": "        layer.weight = compiled.weightParam != kNone ? input.params[compiled.weightParam] : compiled.weight;",
+      "replace": "        layer.weight = compiled.weight;",
+      "target": "gyo_animation_tests",
+      "cases": "Resolve: a layer's weight is its number or its param and an entry carries its rule's mask",
+      "expect": "LayerOf\\(profile, plan, \\\"gait\\\"\\)\\.weight == 0\\.4F \\) is NOT correct"
+    }
+  ]
+}

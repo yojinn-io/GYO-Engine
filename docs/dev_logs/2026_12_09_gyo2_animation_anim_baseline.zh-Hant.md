@@ -16,7 +16,7 @@ Owner：「任務卡」動畫 Profile 實作（GYO2 主會話 2026-12-08 開）�
     - **姿勢**：77 個節點的 model space 位置與旋轉、7 個命中形狀的端點（世界座標），容許誤差是位置 0.05 mm、旋轉 0.01°（宣告第 8 節：只吸收平台之間的浮點差）。
   - 「matrix holds every pick」：確認矩陣真的走過每個分支（5 種下半身、5 種上半身、垂手、俯仰上下、第二種拳）。
 - **情境**：站、走、跑、走跑之間、起步、蹲、蹲走、跳三相位、死亡、俯仰上與下、收槍、拔槍、開槍（兩種拳分在兩個時刻）、換彈、胸部受擊、爆頭、受擊壓過換彈、換彈壓過開槍、收槍中開槍、走路中開槍加俯仰、空中換彈。
-- **檔案**：`tests/object_fps_pvp/data/animation_baseline.json`，931,496 bytes（SHA-256 `2cc6663a…`）。環境變數 `GYO_WRITE_ANIMATION_BASELINE` 有設時才寫檔；平常只比對。
+- **檔案**：`tests/object_fps_pvp/data/animation_baseline.json`，931,496 bytes（SHA-256 `2cc6663a…`）。環境變數 `GYO_WRITE_ANIMATION_BASELINE` 有設時才寫檔；平常只比對。〔M2a 改：MSVC 對 `getenv` 警告 C4996，L1 的 warning gate 擋下（run 48091018446 windows-x64）；寫檔改成另一個標 `doctest::skip()` 的測試案「world: write the third person's pose baseline」，用 `-tc=… --no-skip` 單獨跑。〕
 - **`tests/object_fps_pvp/CMakeLists.txt`**：world 測試加進新檔、連 `GYO::Json`、定義 `PVP_TEST_DATA_DIR`。
 - 產品程式沒有改動。
 
