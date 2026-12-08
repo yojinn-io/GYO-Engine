@@ -272,6 +272,28 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
   - 等價突變：突變執行抓到。
   - S2 的新案第一次失敗（測試裡另一個 Client 沒有畫面、永遠不 ready）：ctest 抓到。
 
+## 產品批 product-deploy-shot：merge `gyo2` 之後的 L1 與完整重跑（2026-12-07～08）
+
+- **merge**：`dc4b1f633` 之後 merge `origin/gyo2`（含 #449、#451，`ae2e0e7c9`），沒有衝突；本機建置 0 warning，`ctest -L "cpu|shader"` 295／295。
+- **L1 run 47669629036（`73e4a7770`）失敗**：失敗的是 linux-x64 的「Compare compiler warnings with the baseline」，測試本身都通過。GCC 對 `TestCutsceneOptions` 的 designated initializer 報 4 個 `-Wmissing-field-initializers`（只省略了沒有預設值的 `timeline`；有預設值的 `together`、`sceneNamesIt` 沒報；macOS 的 clang 不報）。`timeline` 補上 `= std::nullopt`（`f9f56ba8c`）。和下面的測試不穩無關。
+- **完整重跑**（PR 線改動檔案上的突變，`gyo2` 上 find 本來就對不到的兩條除外）：480 條，477 killed。沒殺的：`pvp-gw-kick-old-removes-player`（survived）、`pvp-gw-kick-same-endpoint-respawns`（wrong_failure），兩條在 `gyo2` 上本來就這樣；`pvp-depart-place-all-cameras`（wrong_failure），單獨重跑 killed，追查見下。花了約 25 小時 22 分（2026-12-07 00:53～12-08 02:15）；`3c9e1ee0e` 那次 439 條約 6 小時。為什麼慢了這麼多沒有查；下次完整重跑前先估時（條數 × 每條的建置與案例時間）。
+- **「seen late」案例的不穩**（`client: departure cutscene: multiplayer: seen late ...`）：
+  - 重現：單獨跑 12／12 通過；同一案例 6 個並行跑，12 次失敗 5 次，失敗在提示（舊 7372 行）或過場開始（舊 7378 行）。step3 那次「原因未確認」的 wrong_failure 很可能也是這件事。
+  - 根本原因：失敗的那幾次，自己玩家的 yaw 在 Client 的 Sim 與 Match 都是 0；通過的是 π/2。案例假設「Client 開始時面向 +X」，但開始的朝向取決於時序：Client 第一次看到自己的玩家時，`ReadControls` 把視角對齊那時 body 的 yaw（`812fb3ed7`，2026-11-24 起）；如果 Client 在那之前送出的輸入（視角 0）已經被 Match 套用，看到的就是 0。這是 CI 機器快慢會影響的測試前提，產品沒有晚到。
+  - 修正：新的輔助函式 `TurnTo` 用滑鼠把視角轉到 +X，等 Client 的 Sim 與 Match 都是 π/2 才把玩家放到門邊。判定沒改，只把原本隱含的前提變成案例自己做的事。
+  - 窗口：曾經把按 E 到過場開始的等待從 120 幀放寬到 600 幀，已改回 120。實測正常時是 18～21 幀（單獨 4 次、12 個並行裡通過的 19 次），120 有 6 倍餘裕。放寬到 600 之後，12 個並行仍有 5／24 失敗，且 601 幀後 Match 端都沒有出發紀錄：E 沒有被 Match 收下，視角與提示都正確。只有延遲 8 的這個案例會這樣；推測是超載下輸入晚於 Match 的步而被丟掉，未確認。這不是窗口能解決的事，也不是本批的程式。
+  - 7455、7531 行的 120 幀（「the skip is not offered while ...」「set off before the game shows」）：照同一個判準不改。兩案在 12 個並行 × 24 次的壓力測試裡都沒有失敗，沒有證據顯示它們的窗口不夠。
+  - **改判定的檢證**：
+    - 守住的性質：按 E 之後過場會播（`[pvp-depart-shot-plays]`），以及之後的晚到從頭播、跳過、相機等判定。
+    - 這次沒有改判定：窗口回到 120，所有 CHECK／REQUIRE 不變；改的是前提（先轉視角）。
+    - 鬆了哪一面：案例不再檢查「Client 開始時面向 +X」。這不是本卡的契約；開始朝向的競爭屬出生朝向，列為後續。
+    - 證據：主 checkout `build/evidence/v8-arch-gyo2-cutscene-product-deploy-shot/` 的 `step6-diagnosis.txt`（失敗時的 yaw、出發紀錄、幀數）、`step6-stress.txt`（修正後 6 個並行 24／24）、`full-73e4a7770-rerun-place-all-cameras.log`。
+- **轉主會話的後續**：Client 的開始朝向有競爭（Client 第一次看到自己的玩家之前，送出的視角 0 可能已被 Match 套用，於是新的一條命不一定面向出生點）。這段程式在本卡之前就有，本卡沒有改。其他用 `kAtGateEnd`（假設面向 +Z）的案例在壓力測試裡沒有失敗，但前提相同。
+- **規則對照**：
+  - 開始朝向的時序前提：完整突變重跑的 wrong_failure 抓到（step3 時也出現過一次，但當時沒追）。單獨跑的 ctest 和 L1 都沒抓到。
+  - GCC 的警告：L1 的警告閘門抓到；本機 clang 不報。
+  - 放寬窗口：主會話依 AGENTS §2.5 指出，於是做了實測；結果顯示放寬沒有根據，改回 120。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -294,5 +316,6 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **產品批 審查修正**（2026-12-06，`test` preset，macOS x86_64）：建置 0 warning，`ctest -L "cpu|shader"` 295／295 通過；相關突變 74 條第一次 72 killed（1 存活：商人案少抓指標，補上；1 wrong_failure：手動套用確認以正確標籤失敗，原因未確認），兩條重跑 2／2 killed；過場的 8 個 client 案連跑 5 次都通過。完整突變重跑、L1 待合併前。輸出檔名以 `step3-` 開頭。
 - **產品批 修訂 3**（2026-12-06，`test` preset，macOS x86_64）：建置無新警告，`ctest -L "cpu|shader"` 295／295 通過（中間一次 294／295 見上）。相關突變 53 條，第一輪 48 killed，修正後 5／5、受影響的 12 條再跑 12／12，最後全殺；目錄 922 → 926 條。輸出檔名以 `step4-` 開頭。
 - **產品批 修訂 3 審查修正**（2026-12-07，`test` preset，macOS x86_64）：建置 0 warning，`ctest -L "cpu|shader"` 第一次 294／295（S2 新案，見上），修正後 295／295。相關突變 61 條（新的、改過的、find 在改動處的、殺它的案例改過的），第一輪 57 killed，修正後重跑 2／2，最後 59／61，沒殺的 2 條都是等價、都退掉（`pvp-depart-skip-left-open` 是這一輪新加的，`pvp-depart-skip-after-end` 見上）。修訂 3 的 head `3c9e1ee0e`：L1 run 47626236752 三平台 success；完整突變重跑 437／439（沒殺的 `pvp-gw-kick-*` 兩條在 `gyo2` 上本來就這樣）。輸出檔名以 `step5-`、`full-` 開頭。
+- **產品批 merge `gyo2` 與測試前提修正**（2026-12-08，`test` preset，macOS x86_64）：merge 後 `73e4a7770` 建置 0 warning、295／295；完整突變重跑 477／480（見上）。修正後建置 0 warning，`ctest -L "cpu|shader"` 295／295；殺手案例是「seen late」的突變 9／9；該案 6 個並行 24 次全過。輸出檔名以 `step6-`、`full-73e4a7770-`、`merge-73e4a7770-` 開頭。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

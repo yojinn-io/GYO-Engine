@@ -21,6 +21,7 @@
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -6753,6 +6754,16 @@ const std::string kDeployPrompt = "[E] 出発する";
 std::string DeployPrompt(const int setOff, const int players) {
     return kDeployPrompt + "（" + std::to_string(setOff) + "/" + std::to_string(players) + " 人）";
 }
+// Turns this Client's view to yaw by the mouse and waits until its Sim World and the Match both have the own player
+// looking there. The view a Client starts with is its player's yaw as it first saw it, and that depends on whether its
+// first controls (the view 0) reached the Match before it saw the player: a case that needs a direction turns to it.
+bool TurnTo(Setup& setup, K::World& match, const K::EntityId own, const float yaw) {
+    setup.Frames(2);
+    const float now = setup.Sim().Get<PW::PlayerBody>(own)->yaw;
+    setup.Next().motions.push_back(I::MouseMotion{{(yaw - now) / object_fps_pvp::present::MouseRadiansPerCount, 0.0F}, {}});
+    const auto at = [&](const K::World& world) { return std::abs(world.Get<PW::PlayerBody>(own)->yaw - yaw) < 1e-3F; };
+    return FramesUntil(setup, [&] { return at(setup.Sim()) && at(match); });
+}
 // The other player's input: looking along +X, ready to go on or not (it has no game screen of its own: the test says).
 PW::PlayerInput OtherLooking(const bool readyToGo) {
     PW::PlayerInput look;
@@ -7367,7 +7378,8 @@ TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its 
     K::World& match = GameWorld(*setup->match);
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     REQUIRE(own != 0);
-    // Looking along +X (its view as this Client starts) at the gate's side.
+    // Looking along +X at the gate's side.
+    REQUIRE(TurnTo(*setup, match, own, std::numbers::pi_v<float> / 2));
     match.GetMut<PW::PlayerBody>(own)->feet = kAtGateSide;
     REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
     const std::vector<K::EntityId> eyes = EyeCameras(setup->Client());
