@@ -32,6 +32,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import find_replace  # noqa: E402
+
 REPOSITORY = Path(__file__).resolve().parents[3]
 CATALOG = Path(__file__).resolve().with_name("mutations.json")
 
@@ -109,12 +112,12 @@ def main():
         path = REPOSITORY / mutant["file"]
         # Bytes, so a restore is byte-identical whatever the line endings are.
         original = path.read_bytes()
-        find, replace = mutant["find"].encode("utf-8"), mutant["replace"].encode("utf-8")
-        if original.count(find) != 1:
+        count, mutated = find_replace.apply(original, mutant["find"], mutant["replace"])
+        if count != 1:
             print(f"{mutant['id']}: stale")
             continue
         try:
-            path.write_bytes(original.replace(find, replace))
+            path.write_bytes(mutated)
             status, output = check(mutant, build_dir, args.cmake)
         finally:
             path.write_bytes(original)

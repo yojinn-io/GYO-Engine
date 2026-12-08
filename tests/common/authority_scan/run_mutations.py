@@ -21,6 +21,8 @@ import sys
 from pathlib import Path
 
 DIRECTORY = Path(__file__).resolve().parent
+sys.path.insert(0, str(DIRECTORY.parent / "mutation"))
+import find_replace  # noqa: E402  (the text edit shared with tests/common/mutation/run_mutations.py)
 CATALOG = DIRECTORY / "mutations.json"
 TIMEOUT_SECONDS = 300
 
@@ -46,11 +48,11 @@ def run_selftest():
 def run_mutant(mutant):
     path = DIRECTORY / mutant["file"]
     original = path.read_bytes()
-    text = original.decode("utf-8")
-    if text.count(mutant["find"]) != 1:
-        return {"id": mutant["id"], "status": "stale", "detail": f"text found {text.count(mutant['find'])} times"}
+    count, mutated = find_replace.apply(original, mutant["find"], mutant["replace"])
+    if count != 1:
+        return {"id": mutant["id"], "status": "stale", "detail": f"text found {count} times"}
     try:
-        path.write_bytes(text.replace(mutant["find"], mutant["replace"]).encode("utf-8"))
+        path.write_bytes(mutated)
         status, output = run_selftest()
     finally:
         path.write_bytes(original)
