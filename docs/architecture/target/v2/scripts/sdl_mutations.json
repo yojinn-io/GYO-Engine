@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu).",
+ "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu). Direct3D 12 linkage and the point shadows' fallback (v8-arch-gyo2-d3d12-pipeline): d3d12-* (platforms win32: DXIL and Direct3D 12); the declaration's mutant list is in d3d12-pipeline-declaration.zh-Hant.md section 5.",
  "mutants": [
   {
    "id": "sdlp-selection-no-closure",
@@ -95,7 +95,7 @@
     "-P",
     "tests/common/cmake/PluginSelectionTests.cmake"
    ],
-   "expect": "Plugins added with none selected: \\[ \"sdl\" \\]|did not configure with no Plugin selected",
+   "expect": "Plugins added with none selected: \\[ \"sdl\"|did not configure with no Plugin selected",
    "timeout": 600
   },
   {
@@ -364,6 +364,527 @@
     "--test-case=sdl_gpu frames:*"
    ],
    "expect": "gp-frames-compositing"
+  },
+  {
+   "id": "d3d12-no-restore",
+   "what": "The fragment stage's dropped inputs are found but none is put back",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (!kept) missing.push_back(Missing{location, *varying, input.interpolation});",
+   "replace": "if (!kept && false) missing.push_back(Missing{location, *varying, input.interpolation});",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "fullscreen\\.vert x copy\\.frag: pixel SV_POSITION0"
+  },
+  {
+   "id": "d3d12-no-front-end-only",
+   "what": "The second compile is not front end only (no -fcgl through the debug name): the tool notices the legalized SPIR-V (one function) and stops",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "SDL_SetStringProperty(info.props, SDL_SHADERCROSS_PROP_SHADER_DEBUG_NAME_STRING, \"-fcgl\")",
+   "replace": "true",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "the front-end-only compile came back legalized \\(one function\\): -fcgl did not reach DXC",
+   "expect_build_failure": true
+  },
+  {
+   "id": "d3d12-location-plus-16",
+   "what": "An input put back at its location + 16 (no clash): its semantic is one the vertex stage does not write",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location});",
+   "replace": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location + 16});",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "TEXCOORD1[67]: not written by the vertex shader"
+  },
+  {
+   "id": "d3d12-location-plus-1",
+   "what": "An input put back at its location + 1: it clashes with the next input, and the build's shader processing fails",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location});",
+   "replace": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location + 1});",
+   "target": "gyo_sdl_gpu_tests",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "Semantic 'TEXCOORD' overlap"
+  },
+  {
+   "id": "d3d12-no-interpolation",
+   "what": "An input put back without its interpolation decorations",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "for (const std::uint32_t decoration : m.interpolation) emit(newDecorations, Op::kDecorate, {variable, decoration});",
+   "replace": "",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "(?s)\\] interp: .*\\] nopersp: .*\\] centroid: .*\\] sample: "
+  },
+  {
+   "id": "d3d12-flat-noperspective-only",
+   "what": "Only Flat and NoPerspective are read as interpolation: Centroid and Sample are not put back",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "constexpr std::array<std::uint32_t, 4> kInterpolation{13, 14, 16, 17};",
+   "replace": "constexpr std::array<std::uint32_t, 4> kInterpolation{13, 14, 13, 14};",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "(?s)\\] centroid: .*\\] sample: "
+  },
+  {
+   "id": "d3d12-no-refusal",
+   "what": "A declared input that is a matrix or an array is neither refused nor put back (the refusal skipped, not undefined behaviour)",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (!varying) {",
+   "replace": "if (!varying) continue; if (false) {",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^sdl_gpu\\.linkage_refuses_",
+    "--output-on-failure"
+   ],
+   "expect": "(?s)matrix: the tool exited 0.*array: the tool exited 0.*matread: the tool exited 0"
+  },
+  {
+   "id": "d3d12-compare-no-register",
+   "what": "The comparator does not compare registers",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->reg != in.reg || ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-register\\]"
+  },
+  {
+   "id": "d3d12-compare-no-semantic",
+   "what": "The comparator matches by semantic index alone",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "o.semantic == in.semantic && ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-semantic\\]"
+  },
+  {
+   "id": "d3d12-compare-no-index",
+   "what": "The comparator matches by semantic alone",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": " && o.index == in.index",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-index\\]"
+  },
+  {
+   "id": "d3d12-compare-no-mask",
+   "what": "The comparator does not compare masks",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "(in.mask & ~out->mask) != 0 || ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-mask\\]"
+  },
+  {
+   "id": "d3d12-compare-no-type",
+   "what": "The comparator does not compare component types",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": " || out->componentType != in.componentType",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-type\\]"
+  },
+  {
+   "id": "d3d12-compare-every-sv",
+   "what": "The comparator skips every system value, SV_Position too",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "if (std::find(kPixelGenerated.begin(), kPixelGenerated.end(), in.semantic) != kPixelGenerated.end()) continue;",
+   "replace": "if (in.semantic.starts_with(\"SV_\")) continue;",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-position\\]"
+  },
+  {
+   "id": "d3d12-pairs-no-particle-velocity",
+   "what": "The pair table leaves out a 3D vertex stage",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/LinkageTests.cpp",
+   "find": "Abi::kParticleVelocityVertexSource, ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "particle_velocity\\.vert is in no pair"
+  },
+  {
+   "id": "d3d12-point-fallback-unfilled",
+   "what": "The point shadows' fallback is not filled from the cleared depth (B1 undone as far as its faces go)",
+   "guards": [
+    "d3d12-pipeline-declaration 4"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "if (pointShadows) fills.emplace_back(pointShadows.get(), kCubeFaces);",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu shadow: the view's shadow fallbacks*"
+   ],
+   "expect": "\\[gs-fallback-far\\] slot 1 layer 1"
+  },
+  {
+   "id": "d3d12-read-register-offset",
+   "what": "The signature reader takes the system value's field for the register",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 20)",
+   "replace": "U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-read-type-offset",
+   "what": "The signature reader takes the system value's field for the component type",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 16), U32(bytes, element + 12)",
+   "replace": "U32(bytes, element + 12), U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-read-precision-offset",
+   "what": "The signature reader swaps the system value and the minimum precision",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 12), U32(bytes, element + 28)",
+   "replace": "U32(bytes, element + 28), U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-compare-no-system-value",
+   "what": "The comparator does not compare system values",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->systemValue != in.systemValue || ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-system-value\\]"
+  },
+  {
+   "id": "d3d12-compare-no-precision",
+   "what": "The comparator does not compare minimum precisions",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->minPrecision != in.minPrecision",
+   "replace": "false",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-precision\\]"
+  },
+  {
+   "id": "d3d12-compare-no-front-face",
+   "what": "SV_IsFrontFace is not among the values the pixel shader makes itself",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "\"SV_ISFRONTFACE\", ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-pixel-made\\]"
+  },
+  {
+   "id": "d3d12-restore-wrong-width",
+   "what": "Every input is put back as a float4, whatever its declared type",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "Missing{location, *varying, input.interpolation}",
+   "replace": "Missing{location, Varying{Op::kTypeFloat, true, 4}, input.interpolation}",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "x copy\\.frag: pixel TEXCOORD0 r0 mask 15"
+  },
+  {
+   "id": "d3d12-restore-wrong-sign",
+   "what": "Every integer input is put back signed",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "Missing{location, *varying, input.interpolation}",
+   "replace": "Missing{location, Varying{varying->kind, true, varying->components}, input.interpolation}",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "\\] ints: pixel TEXCOORD1 .* type 2 .*vertex TEXCOORD1 .* type 1"
+  },
+  {
+   "id": "d3d12-refuse-dropped-only",
+   "what": "A matrix or an array input is refused only when it is the one dropped; one the stage reads passes even when another input is put back",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (!varying) {",
+   "replace": "if (!varying && std::none_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; })) {",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^sdl_gpu\\.linkage_refuses_matread$",
+    "--output-on-failure"
+   ],
+   "expect": "matread: the tool exited 0"
+  },
+  {
+   "id": "d3d12-refuse-with-nothing-put-back",
+   "what": "A matrix or an array input is refused even when nothing is put back (review M2: such a shader linked before the fix)",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (missing.empty()) return spirv;",
+   "replace": "if (missing.empty() && !unsupported) return spirv;",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "matall\\.frag\\): input in\\.var\\.TEXCOORD1 at location 1 is not a 32-bit scalar or vector"
+  },
+  {
+   "id": "d3d12-restore-kept-too",
+   "what": "Inputs DXC kept are put back again",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "const bool kept = std::any_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; });",
+   "replace": "const bool kept = false;",
+   "target": "gyo_sdl_gpu_tests",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "Semantic 'TEXCOORD' overlap"
+  },
+  {
+   "id": "d3d12-point-fallback-first-face",
+   "what": "The point shadows' fallback copies the far depth to its first face six times (#538's symptom)",
+   "guards": [
+    "d3d12-pipeline-declaration 4"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "farDestination.layer = layer;",
+   "replace": "farDestination.layer = 0;",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu shadow: the view's shadow fallbacks*"
+   ],
+   "expect": "\\[gs-fallback-far\\] slot 1 layer 1"
   }
  ]
 }

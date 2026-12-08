@@ -75,11 +75,12 @@ Game 只讀這個檔；之後的 scene 編輯工具只寫這個檔，兩邊只�
 | `size` | 三種 | 寬、高、深 `[x, y, z]`（公尺） | 缺、有一個不是正數 |
 | `color` | 三種 | 畫面的顏色 `[r, g, b]`，各 0～1；**不進** `sceneDigest`（只是畫面，和門的顏色一樣） | 缺、有一個不在 0～1 |
 | `reach` | 三種，可省略 | 從眼睛起算能用到它的距離（公尺）；省略＝規則的 `interaction.reach` | 不是正數 |
+| `cutscene` | 只有 `deploy`，可省略 | 從這個出發口出發時 Client 播的過場：timeline 的 asset id（[過場宣告 product-deploy-shot](../../../docs/architecture/target/v2/cutscene-product-deploy-shot-declaration.zh-Hant.md) J3、修訂 3 第 8.4 節）。權威端不讀 timeline、不檢查 id；id 錯了（catalog 裡沒有、不是 timeline、讀不了）是那個 Client 不播，照沒有過場處理。省略＝沒有過場 | 不是字串 |
 | `merchant` | 只有 `merchants` | 哪一位商人（商人資料的 id，1～64 bytes）；scene 不檢查它存不存在，由 Client 的商人頁讀：對到 `merchants/merchants.json` 所列商人的 `id`；對不到時交流頁寫原因、交易頁沒有交易（[商人宣告](../../../docs/architecture/target/v2/merchant-declaration.zh-Hant.md)第 4.2 節） | 缺、空、超過 64 bytes |
 
 - 每一種只收自己的欄位，多的欄位讀取失敗（例 `a stash chest takes no 'merchant'`）。
-- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、有寫時的 `reach`。
-- 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。
+- `sceneDigest` 收：種類、盒子（`at`、`yaw`、`size`）、`merchant`、有寫時的 `reach`；出發口的 `cutscene` **不進**（只是畫面，權威端不看它）。
+- 出發口另外帶一個「幾人出發了／幾人要出發」（`DeployState`），由權威端（Match、Local World）算、送到 Client；全員出發，這一段就結束（宣告 S1-J5）。出發的玩家拿到的出發紀錄（`DepartureRecord`）只寫出發口；Client 播那個出發口的 `cutscene`，過場結束而且下一處載好時說「好了」，Match 等那個玩家說「好了」（或他在保留座位中）才結束他的這一局（過場宣告修訂 3 第 8.5 節）。
 
 
 ## 7. 工具

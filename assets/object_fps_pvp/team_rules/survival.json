@@ -4,6 +4,7 @@
   "name": "生存",
   "solo": true,
   "rules": {
-    "teammates": "rules/teammates_friendly_fire.json"
+    "teammates": "rules/teammates_friendly_fire.json",
+    "departure": "rules/departure_each.json"
   }
 }

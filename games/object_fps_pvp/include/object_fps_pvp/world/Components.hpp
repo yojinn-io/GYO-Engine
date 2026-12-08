@@ -83,7 +83,8 @@ struct PlayerCombat final {
 // A collider a shot answers for (a target, later a monster or a crate): when it is the first thing a shot meets,
 // JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
-// not replicated: put at both ends from the scene.
+// not replicated: put at both ends from the scene; the authority's set takes it away while its thing answers for no
+// shot (a broken target) and puts it back after.
 struct Shootable final {
     // In the World summary by being there: it has no field, so its hash writes nothing and the summary has which
     // entities hold it.
@@ -119,6 +120,17 @@ struct HitRecord final {
 struct PickupRecord final {
     std::uint64_t tick = 0;
     friend bool operator==(const PickupRecord&, const PickupRecord&) = default;
+};
+
+// That a player has set off from the leg, and the gate it set off from (a scene object's entity: the same id at every
+// end; cutscene product-deploy-shot J18, revision 3 section 8.4). None: it has not. Written only by the authority's
+// deploy gates (world/Fixtures.hpp), by the team rule's departure rule: each, when the player uses a gate; together,
+// every player there in the step the leg ended (the gate used last). Decision data, never rolled back, replicated: a
+// Client plays its own player's gate's cutscene. At the Match, EndLeg ends the game of a player that has it once its
+// Client says it is ready to go (kHoldReadyToGo).
+struct DepartureRecord final {
+    K::EntityId gate = 0;
+    friend bool operator==(const DepartureRecord&, const DepartureRecord&) = default;
 };
 
 // How a player's animation stands at the Match (its gait, its jump): what the hit shapes on its bones are placed
@@ -161,6 +173,10 @@ enum class HoldKey : std::uint8_t {
     Ready = 1U << 1U,
     // The trigger held down: an automatic weapon keeps firing on its cooldown (weapon-switch declaration 3.3).
     Fire = 1U << 2U,
+    // The Client of a player that has set off is ready to go on (cutscene product-deploy-shot revision 3, section 8.5):
+    // what comes next has loaded and the gate's cutscene is over (played, skipped or none). The authority's sync point
+    // waits for it (EndLeg); it never learns how long the cutscene is.
+    ReadyToGo = 1U << 3U,
 };
 inline constexpr PressKey kPressJump = PressKey::Jump;
 inline constexpr PressKey kPressFire = PressKey::Fire;
@@ -169,6 +185,7 @@ inline constexpr PressKey kPressInteract = PressKey::Interact;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
 inline constexpr HoldKey kHoldFire = HoldKey::Fire;
+inline constexpr HoldKey kHoldReadyToGo = HoldKey::ReadyToGo;
 // PlayerInput::select asking for the default weapon (no slot is numbered so).
 inline constexpr std::uint8_t kSelectDefaultWeapon = 255;
 
@@ -209,6 +226,7 @@ void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitRecord& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
+void HashValue(K::Hasher& h, const DepartureRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
 void HashValue(K::Hasher& h, const PlayerName& v);
 void HashValue(K::Hasher& h, const PlayerInput& v);

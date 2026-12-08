@@ -138,3 +138,57 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
   - `ShownFixture`（Frame World 的畫面副本）改成 `kInSummary = false`，拿掉空的 `HashValue`。
 - 補一個 S1 的漏洞：S1 改了 `MovePlayers` 的落下傷害那一行（加 `LandingHurts`）和單人的結算（抽出 `EndSoloGame`），既有突變 `pvp-landing-unhurt`、`pvp-world-damage-ignored`、`pvp-world-landing-default-gravity`、`pvp-train-solo-writes` 的 `find` 從那時起就對不上程式（合併基點與 gyo2 上都對得上），S1 的相關突變沒有把它們算進去。`find`／`replace` 改成現在的程式，各自守的性質不變；這次一起跑、全殺。
 - 驗證：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；相關突變 35 個（`pvp-safe-*` 20 個；兩邊都改過的檔案裡、任一邊新增或改過的 11 個；上面 4 個）35/35 killed。新 head 的 L1 待結果。
+
+## S4 倉庫頁（`v8-product-stash-ui`）
+
+分支 `claude/gyo2-safehouse-phase1-s4`（從 S1 #441 合併後的 `gyo2` `d42c9b0ef` 開，含 #411 商人）。宣告第 4 節（S4 的前提、自判、範圍、判定在動工時寫）。
+
+### 做了什麼
+
+- **搬動**（`client/Stash`）：`PutAway`（身上 → 倉庫：整件連狀態加到倉庫最後，用 `StashOf`，它從 `Save.cpp` 的內部函式公開出來）、`TakeOut`（倉庫 → 身上：照 `PlanPickup`，放得下多少搬多少，剩的留在倉庫；不認得、狀態不合 `PlanInstance`、沒格、沒空間 → 不搬、帶原因）；`PutAwayInSave`、`TakeOutOfSave` 讀一次、有搬才寫一次。
+- **共用**：商人 `GiveOffer` 的「存檔的身上 → `HeldEntry` → `PlanPickup` → 改副本」抽成 `CarriedPlacer`（S4-J4），商人與倉庫都用；`OpenTalk` 與 `OpenStash` 共用 `PressedAt`，兩種提示共用 `PromptAt`。
+- **Client**：提示「[E] 倉庫を開く」（`PromptStash`）、`OpenStash`、`GamePage::Stash`、canvas `stash`（兩個清單、各自 ▲／▼、「預ける」「取り出す」「戻る」、結果行；清單最多畫 5 列，選的那列在內）、`EnterStash`、`StashActions`（每次搬動後重讀存檔；收「身上」的一段說「ここでは使えません」、不搬）。
+- **測試支援**：`SaveFolder` 從 `MerchantTests.cpp` 搬到 `client/SaveFolder.hpp`，商人與倉庫的測試共用；client 測試的 `OfferLines` 改成呼叫通用的 `ListLines`。
+- **文件**：本宣告第 4 節、遊戲流程宣告修訂 16（`GamePage::Stash`）。
+
+### 和宣告不同的地方（實作時的判斷）
+
+- 宣告 4.1 的例子原寫「一疊 120 發」，出貨的釘子一疊是 60 發，寫宣告時就改正了。
+- `PlanPickup` 有空格時把剩下的整疊放進那一格、不看疊的上限；倉庫裡超過一疊上限的件由 `PlanInstance` 擋下（S4-J3 的「狀態不合」），不會在身上變成超過上限的一疊。
+- 既有突變的 `find` 搬移 8 個（宣告 4.6）；`mc-give-unseen-stacks` 不能照原樣搬（刪 `held_` 的建立在共用類別裡會越界），改成 `PlanPickup` 收到空的 `held`，意思相同。
+
+### 驗證（Mac Intel，`test` preset）
+
+- 新案例：`StashTests.cpp` 5 案（純函式）、client `client: stash: …` 5 案（單人開頁、搬動、▲▼、讀不了、收「身上」的一段、多人），全過；商人的 16 案照過。
+- 相關突變 56 個（`pvp-stash-*` 13 個；搬過位置的商人突變 8 個；`file` 是 `Merchants.cpp`、`CarriedPlacer.cpp`、`Stash.cpp`、`FixtureView.cpp`、`Save.cpp`，或 `ClientWorld.cpp` 裡守商人頁的既有突變）56/56 killed。
+- 全量建置無警告；CTest `-R object_fps_pvp`（含 network）19/19。
+- 寫測試時的一個錯：`CHECK_MESSAGE(a == std::vector<…>{x, y}, …)` 的逗號被巨集當成參數分隔，條件包上括號。
+
+### 純粹 Code Review 之後
+
+- Fable 5.2／high（只給 git 範圍 `d42c9b0ef..54ece6807`），12 條，正常流程沒有確定的 bug；處理表在宣告第 4.7 節。
+- 採用或部分採用：
+  - F1：結果訊息與清單只從那次搬動的結果來（`StashMove::item`、頁面直接用 `moved->save`），不再用頁面的快取；頁面開著時存檔被改掉，舊程式的 `count - left` 會下溢。client 測試加 `[st-page-behind]`。
+  - F4：讀 → 改 → 有變才寫收成 `RewriteSaveIf`，`RewriteSave`、商人、倉庫都走它。
+  - F7：`PickupRefusal` 的對應改成 `switch`。
+  - F10：`StashOf` → `AddToStash`。
+  - F11：▲▼ 的 `step` 改傳方向。
+- 轉主會話（不在本批改）：F2 清單捲動是 Engine UI 清單元件的機制；F3 收「身上」的一段要不要在提示或開頁時就擋；F6 頁面拆檔；F8 內容更新後倉庫裡不合規則的件怎麼處理。
+- 新突變 3 個：`pvp-stash-moved-whole`、`pvp-stash-no-slot-said-no-room`、`sv-rewrite-if-writes-anyway`；跟著程式改 `find` 的 13 個（宣告 4.7 末）。
+- 修正後：相關突變 59 個（審查前的 56 個，加上新的 3 個；`Save.cpp`、`Stash.cpp`、`Merchants.cpp`、`CarriedPlacer.cpp` 的突變全在內）59/59 killed；倉庫 11 案、商人 16 案全過；全量建置無警告；CTest `-R object_fps_pvp`（含 network）19/19。
+- L1 `0af239a40`（run 47534199843）：windows-x64、macos-arm64 success；linux-x64 的測試全過，但「和基準比對編譯警告」失敗：GCC 對 `StashTests.cpp` 的指定初始化（`SaveEntry{.request = …, .where = …}`）報 `-Wmissing-field-initializers`（本機 Clang 不報；S4 初版就有）。改成和其他測試一樣依位置寫齊欄位。
+- L1 `2550710c4`（run 47540009233）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。S4 完成，等使用者在主會話說「合併」。
+
+### 跟上 gyo2（#432 I4-data）
+
+- 使用者 2026-12-06 對 #448 說了「合併」；主會話交代合併前先把剛合進 gyo2 的 #432（存檔第 2 版、「身上」是樹，`4323a55ce`）merge 進來。fetch 後一般 merge `origin/gyo2`，不 rebase。
+- 衝突兩檔：`Save.cpp`（收 #432 的 `SplitRefused`／`StashAll`，`StashAll` 改呼叫本線的 `AddToStash`，它帶上 `contents`，等於 #432 的 `StashOf`）、`mutations.json`（`sv-settle-stashes-entered` 收 #432 的寫法）。
+- 倉庫頁照樹寫（宣告 4.8 的 S4-J7～J9）：
+  - 預ける：容器連內容整件進倉庫。
+  - 取り出す：`CarriedPlacer::Place` 多收那件的內容，放進新佔的格；內容不在這裡檢查，下次進場由 `PlanCarried` 處理。
+  - 不是容器卻帶內容 → `BadState`（和 `PlanCarried` 一致）。
+  - 「身上」已有的容器取出別的件時照原樣留下。
+- 兩邊的規則沒有矛盾（I4-data 4.5、4.9「整件、不拆」和 S4-J1「整件連同狀態」一致），沒有停。
+- 改指 `find`：`mc-give-contents-dropped`（#432 的，複製「身上」那一行在本線的 `CarriedPlacer` 建構子）、`pvp-stash-put-loses-state`、`pvp-stash-moved-whole`。新突變 4 個（`pvp-stash-put-drops-contents`、`-take-drops-contents`、`-placer-drops-contents`、`-take-contents-unchecked`），新測試 `[st-contents]` 與「a box holding items」。
+- 驗證：全量建置無警告；`ctest -L "cpu|shader"` 295 個中 293 過，`gyo_os_tests`、`os.wake_fallback` 在 `-j6` 下逾時（60 s），單獨重跑兩個都過（約 0.5 s），和本次改動的檔案無關；相關突變（D184：新的、`find` 在 `Save.cpp`／`Stash.cpp`／`CarriedPlacer.cpp`／`Merchants.cpp`、殺它們的倉庫測試改過的）56/56 killed。
+- L1 `675961c19`（run 47603493814）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。

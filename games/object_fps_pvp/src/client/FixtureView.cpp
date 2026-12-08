@@ -21,7 +21,8 @@ namespace N = GYO::Engine::Net;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-std::string DeployPrompt(const world::DeployState& state) {
+std::string DeployPrompt(const world::DeployState& state, const sim::DepartureRules& departure) {
+    if (!departure.together) return "[E] 出発する";
     return "[E] 出発する（" + std::to_string(state.ready) + "/" + std::to_string(state.needed) + " 人）";
 }
 
@@ -33,21 +34,33 @@ R::Color8 FixtureColor(const PW::FixtureShape& shape) {
 }
 
 // Frame World, Main/Update, before ShowHud: when the focus is a deploy gate the Match is sending, what E would do.
-K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
+K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::GameRules> rules, K::ResMut<InteractionPrompt> prompt) {
     if (!prompt.Read().target) return {};
     const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
     if (found == nullptr || found->fixture.kind != FixtureKind::Deploy) return {};
-    const std::string text = found->fixture.deploy ? DeployPrompt(*found->fixture.deploy) : std::string();
+    const std::string text = found->fixture.deploy ? DeployPrompt(*found->fixture.deploy, rules->tables.departure) : std::string();
     if (prompt.Read().text != text) prompt->text = text;
     return {};
 }
 
+// When the focus is a fixture of the kind, the prompt says text (what E does there).
+void PromptAt(K::Query<K::Read<ShownFixture>>& shown, K::ResMut<InteractionPrompt>& prompt, const FixtureKind kind, const std::string_view text) {
+    if (!prompt.Read().target) return;
+    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
+    if (found == nullptr || found->fixture.kind != kind) return;
+    if (prompt.Read().text != text) prompt->text = std::string(text);
+}
+
 // Frame World, Main/Update, before ShowHud: when the focus is a merchant, what E does (opens its talk: OpenTalk).
 K::SystemResult PromptMerchants(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
-    if (!prompt.Read().target) return {};
-    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
-    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};
-    if (prompt.Read().text != kMerchantPrompt) prompt->text = std::string(kMerchantPrompt);
+    PromptAt(shown, prompt, FixtureKind::Merchant, kMerchantPrompt);
+    return {};
+}
+
+// Frame World, Main/Update, before ShowHud: when the focus is a stash chest, what E does (opens the stash page:
+// OpenStash).
+K::SystemResult PromptStash(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
+    PromptAt(shown, prompt, FixtureKind::Stash, kStashPrompt);
     return {};
 }
 
@@ -124,6 +137,10 @@ void BuildFixtureView(O::WorldSetup& setup) {
     merchants.name = std::string(PromptMerchantsSystem::kName);
     merchants.mounts.push_back(mount);
     setup.Registrar().AddSystem<&PromptMerchants>(std::move(merchants));
+    K::SystemOptions stash;
+    stash.name = std::string(PromptStashSystem::kName);
+    stash.mounts.push_back(mount);
+    setup.Registrar().AddSystem<&PromptStash>(std::move(stash));
 }
 
 } // namespace object_fps_pvp::client

@@ -27,14 +27,16 @@
 // never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both), entry
 // (sim/EntryRules.hpp, both: whether a game takes the player's carried items from the save, and so writes back what the
 // player has when it ends), seat (sim/SeatRules.hpp, the multiplayer end: how long the Match keeps a seat whose
-// connection ended), harm (sim/HarmRules.hpp, neither; none: the players are hurt) and teammates
-// (sim/TeammateRules.hpp, neither; none: a player's shot hurts another). The weapons
+// connection ended), harm (sim/HarmRules.hpp, neither; none: the players are hurt), teammates
+// (sim/TeammateRules.hpp, neither; none: a player's shot hurts another) and departure (sim/DepartureRules.hpp,
+// neither; none: the players set off together). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
 // declaration).
 
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/DepartureRules.hpp"
 #include "object_fps_pvp/sim/EntryRules.hpp"
 #include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
@@ -103,6 +105,7 @@ struct RuleTables final {
     sim::SeatRules seat;
     sim::HarmRules harm;
     sim::TeammateRules teammates;
+    sim::DepartureRules departure;
 };
 
 // Which end's rules a World plays: the solo end (a Local World) or the multiplayer end (the Match, a Client).

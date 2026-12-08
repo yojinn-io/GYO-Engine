@@ -2,6 +2,7 @@
 // disconnect-keep-seat declaration 4.2-4.5, 4.9, 4.11): a Match that seats a connection once its hand-in came, Clients
 // that are bare client Worlds whose hand-ins (and leaves) the test writes and whose replies it keeps, over memory links.
 
+#include "CarriedTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/CarriedWire.hpp"
@@ -183,6 +184,89 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     PW::HandInCarriedCodec().encode(longWriter, PW::HandInCarried{1, {{std::string(65, 'x'), "primary", 0, 0}}});
     N::NetReader longReader(bytes);
     CHECK_MESSAGE(!PW::HandInCarriedCodec().decode(longReader, back), "[sv-wire-id-limit]");
+}
+
+namespace {
+
+using object_fps_pvp::test::Entry;
+
+// A chain of containers depth levels deep (the top 1), a stack of nails at the bottom.
+std::vector<PW::CarriedItem> Chain(const std::uint32_t depth) {
+    std::vector<PW::CarriedItem> list = {Entry("nail_ammo", "pack_1", 0, 1)};
+    for (std::uint32_t level = 1; level < depth; ++level) list = {Entry("pack_basic", "pack_1", 0, 0, std::move(list))};
+    return list;
+}
+
+// HandInCarried's bytes written by hand: a backpack holding inside items, each written in full (what the codec cannot
+// be made to write past its cut).
+std::vector<std::byte> BackpackHandIn(const std::uint16_t inside) {
+    std::vector<std::byte> bytes;
+    N::NetWriter writer(bytes);
+    const auto item = [&](const std::string_view id, const std::string_view slot, const std::uint16_t holds) {
+        for (const std::string_view text : {id, slot}) {
+            writer.Value(static_cast<std::uint16_t>(text.size()));
+            writer.Bytes(std::as_bytes(std::span(text.data(), text.size())));
+        }
+        writer.Value(std::uint32_t{0});
+        writer.Value(std::uint32_t{1});
+        writer.Value(holds);
+    };
+    writer.Value(std::uint64_t{1});
+    writer.Value(std::uint16_t{1});
+    item("pack_basic", "backpack", inside);
+    for (std::uint16_t i = 0; i < inside; ++i) item("n", "p", 0);
+    return bytes;
+}
+
+template <class Message>
+bool RoundTrip(const GYO::Engine::Net::Codec<Message>& codec, const Message& message, Message& back) {
+    std::vector<std::byte> bytes;
+    N::NetWriter writer(bytes);
+    codec.encode(writer, message);
+    N::NetReader reader(bytes);
+    return codec.decode(reader, back) && reader.Remaining() == 0;
+}
+
+} // namespace
+
+TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at most 8 deep and 65535 items in all") {
+    const PW::HandInCarried handIn{3, {Entry("nailer_v2", "primary", 12, 0),
+                                       Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30), Entry("pack_basic", "pack_1", 0, 0, {Entry("nail_ammo", "pack_1", 0, 1)})}),
+                                       Entry("nail_ammo", "pocket_1", 0, 60)}};
+    PW::HandInCarried back;
+    CHECK_MESSAGE((RoundTrip(PW::HandInCarriedCodec(), handIn, back) && back == handIn), "[pvp-i4d-wire-tree]");
+    const PW::CarriedOut out{77, 5, {{3, "no item has this id"}}, handIn.items};
+    PW::CarriedOut outBack;
+    REQUIRE(RoundTrip(PW::CarriedOutCodec(), out, outBack));
+    outBack.peer = out.peer;
+    CHECK_MESSAGE(outBack == out, "[pvp-i4d-wire-tree] CarriedOut");
+    CHECK_MESSAGE(PW::HandInCarriedCodec().version == 2U, "[pvp-i4d-wire-version] the encoding changed");
+    CHECK_MESSAGE(PW::CarriedOutCodec().version == 2U, "[pvp-i4d-wire-version]");
+    CHECK_MESSAGE(PW::CarriedReceivedCodec().version == 1U, "[pvp-i4d-wire-version] the receipt's encoding did not");
+    // 8 deep reads; 9 does not (the tree, not the message, is broken).
+    REQUIRE(object_fps_pvp::test::Depth(Chain(8)) == 8U);
+    CHECK_MESSAGE(RoundTrip(PW::HandInCarriedCodec(), PW::HandInCarried{1, Chain(8)}, back), "[pvp-i4d-wire-no-depth] 8 deep");
+    CHECK(back.items == Chain(8));
+    CHECK_MESSAGE(!RoundTrip(PW::HandInCarriedCodec(), PW::HandInCarried{1, Chain(9)}, back), "[pvp-i4d-wire-no-depth] 9 deep does not read");
+    CHECK_MESSAGE(!RoundTrip(PW::CarriedOutCodec(), PW::CarriedOut{0, 1, {}, Chain(9)}, outBack), "[pvp-i4d-wire-no-depth] CarriedOut");
+    // Written: the first 65535 items in pre-order (the rest cut); read: no more than that in all, whatever the levels.
+    // A full backpack and an item after it: the cut takes the backpack's last item, and the item after it whole.
+    PW::CarriedItem full = Entry("pack_basic", "backpack", 0, 0);
+    full.contents.assign(65535, Entry("nail_ammo", "pack_1", 0, 1));
+    const std::vector<PW::CarriedItem> over = {full, Entry("nailer_v2", "primary", 12, 0)};
+    REQUIRE(PW::CarriedCount(over) == 65537U);
+    REQUIRE_MESSAGE(RoundTrip(PW::HandInCarriedCodec(), PW::HandInCarried{1, over}, back), "[pvp-i4d-wire-count] the cut tree reads");
+    CHECK_MESSAGE(PW::CarriedCount(back.items) == 65535U, "[pvp-i4d-wire-count] 65535 written");
+    REQUIRE_MESSAGE(back.items.size() == 1U, "[pvp-i4d-wire-count] the item after the full backpack is cut");
+    CHECK(back.items.front().contents.size() == 65534U);
+    // A whole message of a backpack and 65535 items inside, each in full: only the count refuses it; one fewer inside
+    // reads to its end.
+    std::vector<std::byte> bytes = BackpackHandIn(65535);
+    N::NetReader reader(bytes);
+    CHECK_MESSAGE(!PW::HandInCarriedCodec().decode(reader, back), "[pvp-i4d-wire-count] more than 65535 in all does not read");
+    bytes = BackpackHandIn(65534);
+    N::NetReader fewer(bytes);
+    CHECK_MESSAGE((PW::HandInCarriedCodec().decode(fewer, back) && fewer.Remaining() == 0), "[pvp-i4d-wire-count] 65535 in all reads");
 }
 
 TEST_CASE("world: hand-in: the Match's id reaches the Client in MatchInfo") {
@@ -806,4 +890,70 @@ TEST_CASE("world: keep seat: a settled user who hands in another request is refu
     CHECK(PlayersOf(match, 1) == 0);
     CHECK(session.Driver(1).receipts.empty());
     CHECK(session.seats->Left(1));
+}
+
+// ---- What is inside a container (inventory-i4-data declaration 4.5, 4.8, 4.10; 7.2)
+
+namespace {
+
+// The items at the Match each in one place: an ItemIn whose holder is there, or on the ground.
+void CheckPlaces(K::World& match, const std::string& when) {
+    CAPTURE(when);
+    CHECK_MESSAGE(OrphanItems(match).empty(), "[pvp-i4d-conservation] an item neither held nor on the ground");
+    for (const K::EntityId id : match.Entities()) {
+        const PW::ItemIn* in = match.Get<PW::ItemIn>(id);
+        if (in != nullptr) CHECK_MESSAGE(match.Alive(in->holder), "[pvp-i4d-conservation] an item whose holder is gone: " << id);
+    }
+}
+
+// A backpack with nails, an AK and a ghost (refused: the fourth in pre-order) inside, the Nailer and a stack around it.
+std::vector<PW::CarriedItem> PackedLoadout() {
+    return {Entry("nailer_v2", "primary", 12, 0),
+            Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30), Entry("ghost", "pack_1", 0, 0), Entry("patchwood_ak", "pack_3", 4, 0)}),
+            Entry("nail_ammo", "pocket_1", 0, 60), Entry("ghost", "pocket_2", 0, 0)};
+}
+
+} // namespace
+
+TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a respawn, a leave and a settlement leave every item in one place") {
+    HandInSession session(2);
+    const K::EntityId one = SeatUser(session, 0, 1, 211, PackedLoadout());
+    const K::EntityId two = SeatUser(session, 1, 2, 212, PackedLoadout());
+    K::World& match = session.Match();
+    REQUIRE(session.Driver(0).receipts.size() == 1);
+    const PW::CarriedReceived& receipt = session.Driver(0).receipts.front();
+    CHECK(receipt.intact);
+    REQUIRE_MESSAGE(receipt.refused.size() == 2, "[pvp-i4d-receipt-index]");
+    CHECK_MESSAGE(receipt.refused[0].index == 3U, "[pvp-i4d-receipt-index] the ghost inside the backpack: fourth in pre-order");
+    CHECK_MESSAGE(receipt.refused[1].index == 6U, "[pvp-i4d-receipt-index] the ghost after the backpack: past all it holds");
+    CHECK_MESSAGE(Items(match) == 2 * 5U, "each player's five: the Nailer, the backpack and its two, the stack");
+    CheckPlaces(match, "entered");
+    // User 1 dies and respawns.
+    const std::uint64_t diedAt = TickOf(match);
+    match.GetMut<PW::PlayerCombat>(one)->life = object_fps_pvp::sim::LifeState::Dead;
+    match.GetMut<PW::PlayerCombat>(one)->respawnTick = diedAt + 8;
+    REQUIRE(session.FramesUntil([&] { return match.Get<PW::PlayerCombat>(one)->life == object_fps_pvp::sim::LifeState::Alive; }, 60));
+    CHECK(Items(match) == 2 * 5U);
+    CheckPlaces(match, "respawned");
+    // User 2 leaves: its player departs with all it holds, what is inside its backpack too.
+    Leave(match, 2);
+    session.Frames(2);
+    CHECK(!match.Alive(two));
+    CHECK_MESSAGE(Items(match) == 5U, "[pvp-i4d-depart-tree] user 2's five went");
+    CheckPlaces(match, "left");
+    // User 1's game ends: what it carries out is the tree, each level in its slots' order, the refused ghost not in it.
+    match.ResourceMut<EndRounds>()->users.push_back(1);
+    session.Frame();
+    CHECK(!match.Alive(one));
+    CHECK_MESSAGE(Items(match) == 0U, "[pvp-i4d-depart-tree] settled: all its items went");
+    CheckPlaces(match, "settled");
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 30));
+    const PW::CarriedOut& out = session.Driver(0).outs.front();
+    REQUIRE(out.refused.size() == 2);
+    CHECK(out.refused[0].index == 3U);
+    CHECK(out.refused[1].index == 6U);
+    const std::vector<PW::CarriedItem> expected = {
+        Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60),
+        Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_3", 4, 0)})};
+    CHECK_MESSAGE(out.items == expected, "[pvp-i4d-carried-out-tree]");
 }

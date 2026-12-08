@@ -207,8 +207,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Version 2 is supported; 0, 3 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 3", "\"version\": -1"}) {
+    // Versions 2 and 3 are supported; 0, 4 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 4", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);
@@ -216,6 +216,7 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
         CHECK(versionResult.error().jsonPointer == "/version");
     }
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 2")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 3")).has_value());
 }
 
 TEST_CASE("ui_contract: duplicate public ids are rejected") {
@@ -532,6 +533,42 @@ TEST_CASE("ui_contract: version 2 reads, validates and writes text_field") {
     CHECK(go.textStyle.horizontalAlign == UiHorizontalAlign::Center);
     CHECK(go.textStyle.verticalAlign == UiVerticalAlign::Center);
     CHECK(go.textStyle.pointSize == 16.0F);
+}
+
+TEST_CASE("ui_contract: version 3 reads, validates and writes text_overflow as it was written") {
+    const std::string version3 = Replace(Replace(ReadContractFile("document_v1.json"), "\"version\": 1", "\"version\": 3"),
+                                         R"("point_size": 7,)", R"("point_size": 7, "text_overflow": "ellipsis",)");
+    const UiDocument parsed = ParseOrFail(version3, "text-overflow-test");
+    CHECK(parsed.version == 3U);
+    const UiElement& row = parsed.canvases[0].children[3].itemTemplate[0];
+    CHECK(row.textStyle.overflow == UiTextOverflow::Ellipsis);
+    CHECK_MESSAGE(!parsed.canvases[0].children[4].textStyle.overflow, "not written: none (clip when drawn)");
+    const std::string serialized = SerializeOrFail(parsed);
+    const std::size_t written = serialized.find(R"("text_overflow": "ellipsis")");
+    CHECK_MESSAGE(written != std::string::npos, "[ui-overflow-written]");
+    CHECK_MESSAGE(serialized.find(R"("text_overflow")") == written, "[ui-overflow-unwritten]");
+    CHECK_MESSAGE(serialized.find("text_overflow", written + 2) == std::string::npos, "[ui-overflow-unwritten]");
+    const UiDocument reparsed = ParseOrFail(serialized, "round-trip");
+    CHECK(reparsed.canvases[0].children[3].itemTemplate[0].textStyle.overflow == UiTextOverflow::Ellipsis);
+    CHECK_MESSAGE(SerializeOrFail(reparsed) == serialized, "the canonical form is stable");
+
+    // clip written is kept, so the document is written as it was read.
+    const UiDocument clipped =
+        ParseOrFail(Replace(version3, R"("text_overflow": "ellipsis")", R"("text_overflow": "clip")"), "clip");
+    CHECK(clipped.canvases[0].children[3].itemTemplate[0].textStyle.overflow == UiTextOverflow::Clip);
+    CHECK_MESSAGE(SerializeOrFail(clipped).find(R"("text_overflow": "clip")") != std::string::npos,
+                  "[ui-overflow-written]");
+
+    // Version 2 has no text_overflow, whatever its value: a version error at the element.
+    for (const char* value : {"ellipsis", "clip"}) {
+        INFO(value);
+        auto version2 = UiDocumentCodec::Parse(
+            Replace(Replace(version3, "\"version\": 3", "\"version\": 2"), R"("text_overflow": "ellipsis")",
+                    std::string(R"("text_overflow": ")") + value + "\""));
+        REQUIRE_FALSE_MESSAGE(version2, "[ui-overflow-version] version 2 read text_overflow");
+        CHECK_MESSAGE(version2.error().code == UiFailureCode::UnsupportedVersion, "[ui-overflow-version]");
+        CHECK(version2.error().jsonPointer == "/canvases/0/children/3/template/0/text_overflow");
+    }
 }
 
 TEST_CASE("ui_contract: a text field outside its contract is rejected") {

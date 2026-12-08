@@ -1,6 +1,7 @@
 #include "object_fps_pvp/client/Merchants.hpp"
 
 #include "data/JsonFields.hpp"
+#include "object_fps_pvp/client/CarriedPlacer.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "world/ContentText.hpp"
@@ -132,60 +133,25 @@ std::optional<MerchantContent> LoadMerchants(const std::string& root, const PW::
 }
 
 GiveResult GiveOffer(const PW::GameRules& rules, const std::span<const PW::CarriedItem> carried, const MerchantOffer& offer) {
+    CarriedPlacer placer(rules, carried);
     GiveResult result;
-    result.carried.assign(carried.begin(), carried.end());
-    // The list as PlanPickup reads it: an entry's id is its place in the list plus one. An item the rules do not know is
-    // no definition's (it takes its slot and joins no stack); a slot the character does not have is none (0).
-    const auto unknown = static_cast<std::uint32_t>(rules.items.size());
-    const auto slotOf = [&](const std::string& name) -> std::uint32_t {
-        const auto found = std::find_if(rules.slots.begin(), rules.slots.end(), [&](const sim::EquipmentSlot& slot) { return slot.name == name; });
-        return found == rules.slots.end() ? 0 : static_cast<std::uint32_t>(found - rules.slots.begin()) + 1;
-    };
-    const auto entryOf = [&](const std::size_t at) {
-        const PW::CarriedItem& item = result.carried[at];
-        const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
-        const bool stacks = definition && rules.items[*definition].stack.has_value();
-        return PW::HeldEntry{.id = static_cast<GYO::Kernel::EntityId>(at + 1),
-                             .slot = slotOf(item.slot),
-                             .item = PW::Item{definition.value_or(unknown)},
-                             .count = stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt};
-    };
-    std::vector<PW::HeldEntry> held;
-    for (std::size_t at = 0; at < result.carried.size(); ++at) held.push_back(entryOf(at));
     for (std::size_t index = 0; index < offer.items.size(); ++index) {
-        const PW::PickupContent& item = offer.items[index];
-        const bool stacks = rules.items[item.definition].stack.has_value();
-        const PW::PickupPlan plan = PW::PlanPickup(rules, held, PW::Item{item.definition}, stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt);
-        if (plan.refused || plan.left != 0) {
-            return GiveResult{GiveRefusal{index, plan.refused}, {}, {}};
-        }
-        GivenItem given;
-        std::uint32_t merged = 0;
-        for (const auto& [id, added] : plan.merges) {
-            const std::size_t at = static_cast<std::size_t>(id) - 1;
-            result.carried[at].count += added;
-            held[at].count = result.carried[at].count;
-            given.slots.push_back(result.carried[at].slot);
-            merged += added;
-        }
-        if (plan.slot != 0) {
-            const std::string& slot = rules.slots[plan.slot - 1].name;
-            result.carried.push_back(PW::CarriedItem{rules.items[item.definition].id, slot, item.rounds, stacks ? item.count - merged : 0});
-            held.push_back(entryOf(result.carried.size() - 1));
-            given.slots.push_back(slot);
-        }
-        result.given.push_back(std::move(given));
+        PlacedItem placed = placer.Place(offer.items[index]);
+        if (placed.refused || placed.left != 0) return GiveResult{GiveRefusal{index, placed.refused}, {}, {}};
+        result.given.push_back(GivenItem{std::move(placed.slots)});
     }
+    result.carried = placer.Carried();
     return result;
 }
 
 Base::Result<GiveResult, SaveFailure> GiveOfferToSave(const std::string& path, const PW::GameRules& rules, const MerchantOffer& offer) {
-    auto save = ReadSave(path);
-    if (!save) return Base::Err(std::move(save).error());
-    GiveResult given = GiveOffer(rules, save->carried, offer);
-    if (given.refused) return given;
-    save->carried = given.carried;
-    auto written = WriteSave(path, *save);
+    GiveResult given;
+    auto written = RewriteSaveIf(path, [&](PlayerSave& save) {
+        given = GiveOffer(rules, save.carried, offer);
+        if (given.refused) return false;
+        save.carried = given.carried;
+        return true;
+    });
     if (!written) return Base::Err(std::move(written).error());
     return given;
 }

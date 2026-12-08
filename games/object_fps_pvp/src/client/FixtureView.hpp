@@ -3,10 +3,11 @@
 // What the Client shows of a safehouse's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture
 // carries them (FixtureSnapshot); the Frame World puts each on the entity of the same id as a box of its colour where
 // the scene stands it, and PromptDeploy says what E would do when the focus is a deploy gate (how many of the players
-// there have set off), and PromptMerchants what it does at a merchant (its talk: the merchant's pages, S3). What E does
-// at a stash chest is its page's (S4).
+// there have set off), PromptMerchants what it does at a merchant (its talk: the merchant's pages, S3) and PromptStash
+// what it does at a stash chest (the stash page, S4).
 
 #include "client/ClientExchange.hpp"
+#include "object_fps_pvp/sim/DepartureRules.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -48,7 +49,16 @@ struct PromptMerchantsSystem final {
 };
 inline constexpr std::string_view kMerchantPrompt = "[E] 話しかける";
 
-// What the prompt says at a deploy gate: E sets off, and how many of the players there have.
-[[nodiscard]] std::string DeployPrompt(const world::DeployState& state);
+// PromptStash as an order target (ShowHud runs after it): at a stash chest, E opens the stash page (the game screen's
+// GamePage::Stash, ClientWorld.cpp OpenStash).
+struct PromptStashSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptStash";
+};
+inline constexpr std::string_view kStashPrompt = "[E] 倉庫を開く";
+
+// What the prompt says at a deploy gate under the team rule's departure rules: E sets off, and, when the players set off
+// together, how many of the players there have (cutscene product-deploy-shot U7 A: each sets off alone, and the count
+// would say to wait).
+[[nodiscard]] std::string DeployPrompt(const world::DeployState& state, const sim::DepartureRules& departure);
 
 } // namespace object_fps_pvp::client

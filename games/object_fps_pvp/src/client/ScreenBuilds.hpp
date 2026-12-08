@@ -83,6 +83,12 @@ struct GatewayContext final {
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
 void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
 
+// The document each of these screens places (an asset id): its build and the game screen, which asks for the document of
+// the screen it goes back to as its player sets off (cutscene product-deploy-shot U1 A), both take it from here.
+[[nodiscard]] std::string_view LobbyDocument() noexcept;
+[[nodiscard]] std::string_view RoomDocument() noexcept;
+[[nodiscard]] std::string_view SoloRoomDocument() noexcept;
+
 // ResumeMatch's screen (disconnect-keep-seat declaration 4.7; assets/object_fps_pvp/ui/pvp_resume.json): "再接続中…",
 // an attempt at once and every client.json's reconnect.retry_seconds (a Gateway's room: its session at the entry's
 // Gateway and a new connect from the room; a Match's address: that address), each a MultiGame as the entry's user with

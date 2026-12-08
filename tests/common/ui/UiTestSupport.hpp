@@ -29,8 +29,8 @@ inline std::string ReadFile(const char* path) {
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-inline GYO::Engine::Text::FontData Font() {
-    const std::string bytes = ReadFile(GYO_UI_TEST_FONT);
+inline GYO::Engine::Text::FontData Font(const char* path = GYO_UI_TEST_FONT) {
+    const std::string bytes = ReadFile(path);
     std::vector<std::byte> data(bytes.size());
     for (std::size_t i = 0; i < bytes.size(); ++i) data[i] = static_cast<std::byte>(bytes[i]);
     auto font = GYO::Engine::Text::FontData::FromBytes(std::move(data));
