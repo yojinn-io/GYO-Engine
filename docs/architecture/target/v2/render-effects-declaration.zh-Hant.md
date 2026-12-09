@@ -472,6 +472,8 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 | 誰配複製的 target | 未定 | `PrepassTargets`：一個 sample 的 prepass 相機（`PrepassNeed::depthCopy`），Depth、跟著相機 target 的大小；MSAA 的相機沒有（深度的 sample 不能一對一複製） | 法線、SSAO 的 target 都在這裡配 |
 | alpha | 「最後的 alpha 乘上淡出」 | **`min(材質的 alpha, 淡出)`** | Bevy `pbr.wesl:110` 是 `min`；乘會讓半透明貼圖再暗一層 |
 | 視差的式子 | `forward.wesl:23-52` 的移植 | 沿 V 的距離用 `(表面的 view 深度 − 片段的) / dot(viewDepth.xyz, V)` 算（有號）；uv 的變化＝距離 × `(Vt.x / sx, −Vt.y / sz)`（bitangent `w·cross(N, T)` 指向 v 減少的方向，`Tangents.hpp`）；表面在四邊形後方時往反方向移 | Bevy 拿兩個深度的差直接當沿 V 的距離、且一律往相機方向（只在正對時精確）；這裡用已有的 `viewDepth` 列算準。片段自己的 view 深度直接從世界位置算，prepass 的才用 `viewFromClip` |
+| 正交相機（審查後加） | 未提 | 正交相機的 V 取 −forward（`viewFromClip` 的 w 欄判正交），透視的取指向相機位置 | Bevy 兩種都用指向位置（`forward.wesl:27`）；engine 支援正交 3D 相機，表面不在四邊形平面上時會橫移（純粹 Code Review 第 1 項） |
+| decal shader 的寫法（審查後改） | 四個內建 decal shader | 基底的 `standard*.frag.hlsl` 加 `GYO_FORWARD_DECAL` 分支，decal 檔只剩 `#define` 加 `#include`（同 dither 變體） | 不複製 fog、tonemap 的本體（純粹 Code Review 第 7 項） |
 | `instanceScale` | billboard 與帶的是 1 | 每支 vertex 階段都由 `Mesh3DVaryingOf` 算 `world` 三軸的長度（粒子得到自己的大小） | 一個式子；粒子 shader 不讀它 |
 | 突變 | 預定 8 個 | 10 個（`decal_mutations.json`；門檻 10）：「綁在 slot 0」不適用（照表綁），換成 X-1 的接線三個（後端不複製、`PrepassOf` 不帶、`mesh_render` 不填） | X-1 落到 E3 |
 

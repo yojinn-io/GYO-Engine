@@ -37,7 +37,7 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e3`（從 `origin/
 |---|---|---|---|---|---|
 | `render.data` 的 `[rd-abi-view-all]`、`[rd-abi-view-count]`（sampler 9／8 → 10／9） | 取樣器數＝貼圖數＋讀的格數 | 無（期待值照新的格數） | 無 | 同一個判定 | `ShadowTests.cpp:184-188`；view 的格從 5 變 6 |
 | `sdl_gpu.shadow` 的 `[gs-fallbacks]`（跳過格 5） | 每一格都有備用的 | 格 5 不要求備用的 | 新 `[gs-fallbacks-prepass-depth]`：格 5 一定沒有備用的 | 沒有 prepass 時 decal 跳過並計數：`sdl_gpu.decals` 的 `[gd-no-prepass-counted]`，突變 `dm-no-prepass-depth-drawn` | 宣告第 E.6.2 節第 3 點（沒有就跳過、計數）；RD-29 |
-| `ssao_mutations.json` 的 `pp-ssao-no-normals`（只改 `find`／`replace` 的字面） | SSAO 帶出法線 prepass | 無（突變的語意不變） | 無 | 同一個突變 | `PrepassNeed` 的建構多一個欄位 |
+| `ssao_mutations.json` 的 `pp-ssao-no-normals`（只改 `find`／`replace` 的字面） | SSAO 帶出法線 prepass | 無（突變的語意不變） | 無 | 同一個突變 | `PrepassNeed` 的建構改成 designated initializer（審查第 5 項），find 只取 `.normals = …` 那一段 |
 
 `sdl_gpu.lighting`、`sdl_gpu.material` 的像素期待值沒改（`GpuView`、`Mesh3DVarying` 變長後照過）。
 
@@ -54,7 +54,31 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e3`（從 `origin/
 
 ## 審查
 
-（待填）
+純粹 Code Review：Fable 5.2／high（`pure-code-reviewer`），只給 git 範圍 `df9589974..b60e8a88a`。E3 是機制級（view ABI、`PassDepth`、prepass），照試行規則用 Fable。審查者沒有 build、沒有跑測試，結論是讀碼推論。共 12 項。
+
+**改了的：**
+
+| 項 | 指出 | 處理 |
+| --- | --- | --- |
+| 1 | 正交相機下 V 錯（寫死指向相機位置），表面不在四邊形平面上時 uv、alpha 橫移 | `ForwardDecal.hlsli`：由 `viewFromClip` 的 w 欄判正交（同 `CameraFacing.hlsli` 的判法），正交時 V＝−forward（`-normalize(viewDepth.xyz)`）。Bevy 兩種都用指向位置（`forward.wesl:27`），這裡偏離，理由是正交 3D 相機在 engine 裡是支援的。新判定 `[gd-ortho]`、`[gd-ortho-outside]`：手動把 V 改回後，`[gd-ortho]` 失敗。沒加進突變目錄（門檻 10 已滿，加了會觸發停止條件）。 |
+| 4 | MSAA 相機有 depth prepass，拒絕訊息卻寫「no depth prepass」 | 訊息改成「no depth prepass, or a multisampled one」。不另做 module 層的計數：SSAO 的 `SsaoSkipped` 是因為 compute pass 整個不排；decal 是逐 draw 的，backend 的 `skippedDraws` 就是它的計數。 |
+| 5（附帶） | `PrepassNeedOf` 的位置式 aggregate init 夾著 `std::nullopt` 佔位 | 改成 designated initializer。`pp-ssao-no-normals` 的 find 跟著改（見五點表）。 |
+| 7 | 四個 decal fragment shader 整段複製基底 shader | 改成和 dither 變體一樣的寫法：基底 shader 加 `#ifdef GYO_FORWARD_DECAL` 分支，decal 檔只剩 `#define` 加 `#include`。非 decal 的輸出是 `min(saturate(a), 1.0)`，位元相同，`sdl_gpu.lighting`、`sdl_gpu.material` 的期待值不動（全套測試通過）。 |
+
+**沒改的（理由）：**
+
+| 項 | 指出 | 不改的理由 |
+| --- | --- | --- |
+| 1（替代） | 改用 inverse view-projection 直接重建表面的 world position | `position.xy / 尺寸` 換到 NDC 要知道相機的 viewport 在 target 裡的位置，view buffer 沒有這個資訊。現在的做法只用 depth 一個維度，加上正交的修正後兩種投影都對。 |
+| 2 | `instanceScale` 與 `viewFromClip` 進了所有 mesh 共用的 ABI；decal 的 shader 綁死四邊形的 layout | 宣告已核准的形狀：E.6.2 定了 `Mesh3DVarying` 的 `instanceScale`，`viewFromClip` 是 C 段 view buffer 的追加。四邊形 layout 的限制已記在宣告第 E.6.7 節的「限制」。改成 projected decal（替代 A）是另一種 decal，不在 E3 的範圍。 |
+| 3 | `AppendViewTextures` 是逐 slot 的 if 鏈；「沒有 fallback」借用了 `ViewFallback` 的表示 | 有道理，但這是 C 段既有的結構，E3 只是照樣加一格；改成表驅動要動 C 段的 slot 0–4，和開著的 #468（C3）衝突。列為後續小事，轉主會話。 |
+| 5 | `PrepassNeed::depthCopy` 是由 `samples` 導出的；沒有讀 slot 5 的 material 也照樣複製 | 宣告 X-1 定的是「prepass 後複製」，「有人讀才複製」要讓 backend 看後續的 pass，是另一種設計。成本：每台 1-sample 的 prepass 相機多一張 Depth target 與一次複製，記進後續小事。 |
+| 6 | 視差後的 uv 超出 [0,1] 時不 clip | 和 Bevy 一樣（`forward.wesl` 沒有 clip），宣告也沒要求。測試的貼圖外圈透明，這點寫在 `DecalCase` 的註解。 |
+| 8 | `ForwardDecalMaterialOf(StandardMaterial{})` 是 Opaque，fade 不起作用 | Bevy 一樣：`forward.rs:94` 寫明 Opaque 時沒有效果，由作者選 blend。不替作者改 blend（AGENTS §1.10「既定值便利但不縛作者」）。 |
+| 9 | `ViewLighting` 已不只裝 lighting；`ExtractedCamera` 逐欄攤平 `PrepassPictures` | 既有結構的延伸，E3 照 C4 的 `normals`、`ssaoPictures` 同樣接法。改名或整併屬渲染管線整體，轉主會話。 |
+| 10 | `Inverse(clipFromView)` 每台相機每 frame 算三次，不可逆時三處行為不同 | 不可逆的投影只會來自作者的錯誤投影參數；decal 留 identity 時畫錯，SSAO 與陰影放棄。統一屬既有結構，列後續小事。 |
+| 11 | `CopyDepth` 被拒時舊 picture 仍可被取樣，沒有計數 | 觸發條件是複製目標與 prepass target 的尺寸或格式暫時不一致；兩者都 `FollowTarget` 同一個 output，同一 frame 內不會不一致。不改。 |
+| 12 | 測試裡第 14 份 `Device()`／`Picture`；`Decal()` 重述材質的 depth 狀態；裸數字 | 共用 helper 屬 sdl_gpu 測試整體的整理，列後續小事。`Decal()` 的 depth 狀態另有 `[rd-decal-material-depth]` 判 `ForwardDecalMaterialOf` 的輸出。 |
 
 ## 驗證
 
@@ -66,5 +90,16 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e3`（從 `origin/
     - `rv-array-plane-bound`、`rv-array-as-plane-texture`：Metal 的驗證層先 abort（本機手動重現：SIGABRT）。F1 的 dev_log 與批次表〈後續小事〉已記。
     - `vt-loader-unread`：本機手動重現的訊息是「the stage is not one of ShaderStage … a variant's key」，和 expect 的「ends inside a part」不同。這一批沒碰 `ShaderLoader` 與 shader 檔的格式，推測是 E0 改 variant 的鍵之後 expect 沒跟上。〔未在 HEAD 上確認〕
 - 突變（第二輪，繞向修正後）：`decal_mutations.json` 10/10 被殺。
+- 審查修正後：全套 CTest `-L 'cpu|shader|gpu' -LE network` 331/331 通過（本機 macOS arm64，Metal）。突變（第三輪）：`decal_mutations.json` 10/10、`pp-ssao-no-normals` 1/1 被殺。
 - 既有的壞 find：`hdr_mutations.json` 的 `tm-colour-space-encoded` 在 HEAD 上就對不到（count 0），不是這一批造成的。
 - L1：見 PR。
+
+## 後續小事（轉主會話）
+
+1. `view_texture_mutations.json` 的 `vt-loader-unread`：expect 和實際的拒絕訊息不同（wrong_failure），不是這一批造成的，推測是 E0 之後沒跟上〔未在 HEAD 上確認〕。
+2. `hdr_mutations.json` 的 `tm-colour-space-encoded`：find 在 HEAD 上就對不到原始碼。
+3. 審查第 3 項：sdl_gpu 的 view 貼圖綁定改成表驅動（每格一筆：sampler、來源、缺時用 fallback 或拒絕）。等 #468 合併後再做。
+4. 審查第 5 項：深度複製改成「有 material 讀第 5 格才複製」。
+5. 審查第 9、10 項：`ViewLighting` 的名字與內容；`ExtractedCamera` 改持有 `PrepassPictures`；`Inverse(clipFromView)` 算一次、不可逆時各效果的處理一致。
+6. 審查第 12 項：sdl_gpu 測試共用的 `Device()`／`Picture` 抽到共用 header。
+7. decal 沒有 dither 變體（`ShaderAbi::DitheredFragmentOf` 沒有 decal 的條目），設了可見距離淡入淡出的 decal 不交叉淡化。

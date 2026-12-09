@@ -1899,7 +1899,7 @@ struct GPUDevice::State {
     [[nodiscard]] const ViewFallback& ViewFallbackOf(const std::uint32_t slot) const {
         static const ViewFallback kNone{nullptr, "no such view texture"};
         // None by design: a shader reading the prepass depth on a camera without one has nothing to read.
-        static const ViewFallback kNoPrepassDepth{nullptr, "a shader reads the view's prepass depth and the camera has none (no depth prepass)"};
+        static const ViewFallback kNoPrepassDepth{nullptr, "a shader reads the view's prepass depth and the camera has none (no depth prepass, or a multisampled one)"};
         switch (slot) {
         case Abi::kViewShadowsTexture: return fallbackShadows;
         case Abi::kViewPointShadowsTexture: return fallbackPointShadows;

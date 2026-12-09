@@ -24,7 +24,12 @@ struct ForwardDecalInfo
 ForwardDecalInfo GetForwardDecalInfo(Mesh3DVarying input, float inverseDepthFade)
 {
     const GpuView view = viewBuffer[0];
-    const float3 V = normalize(view.cameraPositionExposure.xyz - input.worldPosition);
+    // Toward the camera along this pixel's view ray: a perspective camera's, the line to its position; an orthographic
+    // camera's, against its forward axis, where the view depth grows (Bevy takes the line to the position for both,
+    // forward.wesl:27). Orthographic: its projection's inverse leaves w alone, viewFromClip's w column's first three
+    // lanes exactly zero (as CameraFacing.hlsli's CameraIsOrthographic of the projection itself).
+    const bool orthographic = all(float3(view.viewFromClip[0].w, view.viewFromClip[1].w, view.viewFromClip[2].w) == 0.0f);
+    const float3 V = orthographic ? -normalize(view.viewDepth.xyz) : normalize(view.cameraPositionExposure.xyz - input.worldPosition);
     // The quad's tangent frame, each of its axes over the quad's size along it: the change of uv per world distance.
     const float3 N = normalize(input.worldNormal);
     const float3 T = input.worldTangent.xyz;

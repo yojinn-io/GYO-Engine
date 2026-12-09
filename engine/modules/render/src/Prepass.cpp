@@ -67,7 +67,7 @@ PassCompute SsaoPass(RenderShaders& shaders, const std::string_view source, std:
 std::optional<PrepassNeed> PrepassNeedOf(const std::uint64_t camera, const std::optional<TextureId>& output, const std::uint32_t samples,
                                          const bool depthPrepass, const bool normalPrepass, const bool ssao, const TargetSize viewport) {
     if (!depthPrepass && !normalPrepass && !ssao) return std::nullopt;
-    PrepassNeed need{camera, output, samples, normalPrepass || ssao, std::nullopt, samples == 1};
+    PrepassNeed need{.camera = camera, .output = output, .samples = samples, .normals = normalPrepass || ssao, .depthCopy = samples == 1};
     if (ssao && !SsaoSkipped(ssao, samples) && viewport.width > 0 && viewport.height > 0) need.ssaoViewport = viewport;
     return need;
 }

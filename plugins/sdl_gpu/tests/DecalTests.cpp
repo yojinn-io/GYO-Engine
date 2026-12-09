@@ -74,15 +74,17 @@ int Off(const R::Color8 a, const R::Color8 b) {
     return std::max({std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b)});
 }
 
-// The camera: at the origin looking along +Z, perspective, a quarter turn of view (a point at x and depth z is x / z of
-// the picture's half width from its middle).
-R::ExtractedCamera Camera() {
+// The camera: at the origin looking along +Z. Perspective, a quarter turn of view (a point at x and depth z is x / z of
+// the picture's half width from its middle); orthographic, 4 by 4 world units (8 pixels each, whatever the depth).
+R::ExtractedCamera Camera(const bool orthographic = false) {
     const C::TargetSize size{{static_cast<int>(kSize.width), static_cast<int>(kSize.height)}, 1.0F};
     C::PerspectiveProjection perspective;
     perspective.verticalFov = 3.14159265F / 2.0F;
+    C::OrthographicProjection ortho;
+    ortho.scalingMode = C::ScalingFixed{4.0F, 4.0F};
     R::ExtractedCamera camera;
     camera.entity = 1;
-    camera.computed = C::Compute(C::Camera{}, C::Projection{perspective}, &size);
+    camera.computed = orthographic ? C::Compute(C::Camera{}, C::Projection{ortho}, &size) : C::Compute(C::Camera{}, C::Projection{perspective}, &size);
     camera.view = C::ViewOf(camera.computed, T::GlobalTransform{});
     camera.is3d = true;
     return camera;
@@ -208,11 +210,12 @@ struct Scene {
     // On a Hdr picture through the tonemapping pass (no curve), not on the main target.
     bool hdr = false;
     float ambient = 1.0F;
+    bool orthographic = false;
 };
 
 // The frame: the clear, the prepass of the wall copying its depth, the 3D pass of the wall and the decal.
 Picture Draw(DecalCase& c, const Scene& s) {
-    const R::ExtractedCamera camera = Camera();
+    const R::ExtractedCamera camera = Camera(s.orthographic);
     const std::optional<R::TextureId> picture = s.hdr ? std::optional<R::TextureId>{c.Target(R::RenderTargetFormat::Rgba16Float)} : std::nullopt;
     R::RenderCommands commands;
     R::Pass2D clear;
@@ -325,6 +328,22 @@ TEST_CASE("sdl_gpu decals: the wall takes the square projected along the decal's
                       "[gd-parallax-scale] column " << at << ": the wall point is within the square, its uv over the decal's size");
         CHECK_MESSAGE(Off(p.At(kMiddle, at), R::Color8{255, 0, 0, 255}) <= 2,
                       "[gd-parallax-scale] row " << at << ": the wall point is within the square, its uv over the decal's size");
+    }
+}
+
+TEST_CASE("sdl_gpu decals: an orthographic camera's wall takes the square along its forward axis, not toward its position") {
+    DecalCase c;
+    // The plane 1.5 in front of the wall, facing the camera: every view ray is parallel to the decal's normal, so the
+    // red square (|x| 0.5) is columns 12 to 19 whatever the offset. Taken toward the camera's position, columns 12 and
+    // 13 (x -0.44, -0.31 on the quad) would land at x -0.88, -0.63 on the wall, past the square.
+    const Picture p = Draw(c, Scene{.offset = 1.5F, .fade = 1000.0F, .orthographic = true});
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    for (const std::uint32_t at : {12U, 13U, 18U, 19U}) {
+        CHECK_MESSAGE(Off(p.At(at, kMiddle), R::Color8{255, 0, 0, 255}) <= 2, "[gd-ortho] column " << at << ": within the square, as the quad's own point");
+        CHECK_MESSAGE(Off(p.At(kMiddle, at), R::Color8{255, 0, 0, 255}) <= 2, "[gd-ortho] row " << at << ": within the square, as the quad's own point");
+    }
+    for (const std::uint32_t at : {10U, 21U}) {
+        CHECK_MESSAGE(Off(p.At(at, kMiddle), kWall) <= 1, "[gd-ortho-outside] column " << at << ": past the square, the wall");
     }
 }
 

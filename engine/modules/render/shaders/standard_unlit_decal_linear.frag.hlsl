@@ -1,20 +1,4 @@
-// A forward decal of a StandardMaterial with unlit on a target of linear light: standard_unlit_linear.frag's colour at
-// the decal's point and uv, its alpha the lesser of the material's and the decal's (standard_decal.frag).
+// A forward decal of a StandardMaterial (ForwardDecalMaterialOf; E declaration E.6.2 point 7): standard_unlit_linear.frag's
+// forward-decal variant, made as the dithered variants are.
 #define GYO_FORWARD_DECAL 1
-#include "StandardUnlit.hlsli"
-#include "Fog.hlsli"
-#include "ForwardDecal.hlsli"
-
-float4 main(Mesh3DVarying input) : SV_Target0
-{
-    GYO_VISIBILITY_RANGE_DITHER(input);
-    const ForwardDecalInfo decal = GetForwardDecalInfo(input, forwardDecal.x);
-    input.worldPosition = decal.worldPosition;
-    input.uv = decal.uv;
-    float4 colour = StandardUnlitColour(input);
-    if (flags.w > 0.5f)
-    {
-        colour = ApplyFog(colour, input.worldPosition);
-    }
-    return float4(colour.rgb, min(saturate(colour.a), decal.alpha));
-}
+#include "standard_unlit_linear.frag.hlsl"
