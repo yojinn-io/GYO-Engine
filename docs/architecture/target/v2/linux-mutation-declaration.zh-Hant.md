@@ -91,7 +91,11 @@ HANDOFF `-1209-462-full-mutation` 記的 #462 範圍是 B（1130）。選 A 等�
 
 - runner 直接改原始碼，所以每段要有自己的 checkout。做法：種子 volume 建置一次，再用容器內的 `cp -a` 複製成 K 個 volume；每個分段容器都把自己的 volume 掛在同一個路徑 `/work`，所以 CMake 與 ninja 記的絕對路徑一樣，`cp -a` 保留 mtime，複製後不會重建。
 - 分配：選取清單照（清單、id）排序後輪流發給各段（各段的 target 組成相近，時間相近）；每段對每份清單呼叫一次 runner（`--only` 該段的 id）。
-- K 的上限：主機的 `docker info`（NCPU、MemTotal）與 volume 所在磁碟的剩餘空間——每段保留 2 CPU、4 GB 記憶體、一份建置樹的磁碟（Mac 上 `test` 建置約 4 GB，Linux 帶除錯資訊預估 8 GB，種子建好後實量），主機留 2 CPU、4 GB。每個容器加 `--cpus`、`--memory`。主機規格現在不知道（連不上），第 7 節量。
+- K 的定法（`start`，種子建好之後才定）：K ＝ min(要求的段數, CPU 能容的, 記憶體能容的, 磁碟能容的)。
+  - CPU：(NCPU − 2) ÷ 2；記憶體：(MemTotal − 4 GiB) ÷ 4 GiB（每段 2 CPU、4 GiB，主機留 2 CPU、4 GiB）。
+  - 磁碟：種子建好後實量建置樹（`du -sk /work`）與 volume 所在磁碟的剩餘（`df`），1 ＋ (剩餘 − 5 GiB) ÷ 建置樹。種子算第一段，其餘各複製一份，最後留 5 GiB。
+  - 每個容器的 `--cpus` ＝ (NCPU − 2) ÷ K、`--memory` ＝ (MemTotal − 4 GiB) ÷ K，容器內建置的平行度跟著 `--cpus`。
+  - 主機（2026-12-09 主會話確認）：16 CPU、約 30.6 GiB；開跑前磁碟剩 43 GB（別張卡的 volume 約 60 GB 不動）。CPU 容 7、記憶體容 6，磁碟要等種子實量。
 
 ## 5. 結果回收與分類
 

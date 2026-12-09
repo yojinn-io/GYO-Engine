@@ -43,6 +43,8 @@ BASE_REF = "origin/gyo2"
 PRESET = "test"
 BUILD_DIR = f"build/target/_build/{PRESET}"  # the binaryDir of CMakePresets.json's base preset for PRESET
 WORK = Path("/work")
+# The tool's place in a container keeps its place in the repository, so REPOSITORY stays defined there.
+TOOL = (WORK / "tool" / Path(__file__).resolve().relative_to(REPOSITORY)).as_posix()
 LABEL = "gyo.mutation.name"
 SCOPES = ("changed-files", "catalogs", "all")
 RERUNS = ("alone", "base")
@@ -385,11 +387,11 @@ def start(docker, state, segments, repository_url):
     seed_volume = resource(state.name, 0)
     task = {"head": plan["head"], "repository": repository_url}
     docker.run("volume", "create", "--label", label, seed_volume, stdout=subprocess.DEVNULL)
-    docker.put(seed_volume, image, "/work/tool/container_run.py", tool)
+    docker.put(seed_volume, image, TOOL, tool)
     docker.put(seed_volume, image, "/work/tool/run.json", json.dumps(task).encode())
     docker.run("run", "--rm", "--label", label, "-v", f"{seed_volume}:/work", *environment,
                "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={max(1, cpus - HOST_CPUS)}",
-               image, "python3", "-B", "/work/tool/container_run.py", "seed")
+               image, "python3", "-B", TOOL, "seed")
     tree_kib, free_kib = map(int, docker.output(
         "run", "--rm", "-v", f"{seed_volume}:/work", image, "sh", "-c",
         "du -sk /work | cut -f1; df -k --output=avail /work | tail -1").split())
@@ -416,7 +418,7 @@ def start(docker, state, segments, repository_url):
                    "--cpus", f"{share_cpus:.1f}", "--memory", f"{share_memory}g",
                    "-v", f"{resource(state.name, index)}:/work", *environment,
                    "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={math.ceil(share_cpus)}", image,
-                   "python3", "-B", "/work/tool/container_run.py", "segment", "--index", str(index),
+                   "python3", "-B", TOOL, "segment", "--index", str(index),
                    stdout=subprocess.DEVNULL)
     print(f"{state.name}: started; `wait` blocks until they stop, then `collect`")
 
