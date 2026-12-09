@@ -8,6 +8,8 @@
 
 修訂 1（2026-12-09）：照 I4-search 卡（宣告 draft #475）告知的交界補兩處漏寫的檔：`death` 的 `HashValue` 改了 digest 收的內容，`Rules.cpp` 的 `kRulesDigestTag` 要加一（兩卡都會改，後合的再加一）；測試支援 `WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles` 要有 `death_training.json`。屍體當翻找目標要的 `Interactable`、碰撞盒、`InteractionReach` 寫明由 I4-search 加（第 3.2、8.2、9.3 節）。不改設計。
 
+修訂 2（2026-12-09）：I4-search 卡回覆（#475 修訂 1 `d34cfdbce`）：(1) 屍體只加 `Interactable` 與碰撞盒、不加自己的 `InteractionReach`（用規則的 `interaction.reach`），改第 3.2、9.3 節的寫法；(2) I4-search 的 `Searching`、`Revealed` 放進 `MoveItems` 的玩家 Query、不佔第 16 個參數——Q2 推薦 C 的理由「(A) 佔掉最後一個參數、I4-search 得先拆 `MoveItems`」不再成立，已拿掉；推薦仍是 C，理由只剩職責分開，A 與 C 的差距變小，照實寫明（第 9.1 節）。
+
 ---
 
 ## 0. 結論先講
@@ -80,7 +82,7 @@
 
 ### 3.2 不碰
 
-- 翻找、開始搜、已翻出、從屍體拿東西（I4-search）；屍體當翻找目標要的 `Interactable`、碰撞盒、`InteractionReach` 也是 I4-search 加（照 `Corpse` 認屍體）。
+- 翻找、開始搜、已翻出、從屍體拿東西（I4-search）；屍體當翻找目標要的 `Interactable` 與碰撞盒也是 I4-search 加（照 `Corpse` 認屍體；交互距離用規則的 `interaction.reach`）。
 - 背包與屍體的畫面（I4-ui）、結算畫面。
 - 怪物的掉落與擲骰（M4、I7）；屍體何時消失、能不能搬（I7）。
 - 交出閘門（Q2＝B）。
@@ -266,7 +268,7 @@ I4-death
 
 | 卡 | 同一個檔 | 怎麼分 |
 |---|---|---|
-| I4-search | `PvpWorld.cpp`：權威登記與 net 複製的尾端（登記順序影響 wire id 與 digest 的位置）、`ShowPlayers`（本份加「最外層是屍體就藏」，I4-search 加「翻出給搜的人」）；`GroundItems.cpp` 的 `MoveItems`（本份 Q2 選 C 時不碰；選 A 時佔掉第 16 個參數） | 動工前用 SendMessage 告知要碰的行；後合的 merge gyo2。`Rules.cpp`：本份只改 `kRulesDigestTag`（`death` 不是新種類；I4-search 加 `search` 種類，也改 tag，後合的再加一）；`WorldTestSupport.hpp` 的 `RulesFolder` 兩卡都改；I4-search 的宣告是 draft #475 |
+| I4-search | `PvpWorld.cpp`：權威登記與 net 複製的尾端（登記順序影響 wire id 與 digest 的位置）、`ShowPlayers`（本份加「最外層是屍體就藏」，I4-search 加「翻出給搜的人」）；`GroundItems.cpp` 的 `MoveItems`（本份 Q2 選 C 時不碰；選 A 時加在開頭、參數到 16 個；I4-search 不加參數，兩案都不衝突） | 動工前用 SendMessage 告知要碰的行；後合的 merge gyo2。`Rules.cpp`：本份只改 `kRulesDigestTag`（`death` 不是新種類；I4-search 加 `search` 種類，也改 tag，後合的再加一）；`WorldTestSupport.hpp` 的 `RulesFolder` 兩卡都改；I4-search 的宣告是 draft #475 |
 | I4-ui | 屍體的格清單（`Corpse::character`）、屍體不畫件 | 本份定形狀，I4-ui 照讀 |
 | 卡 1、卡 2 | 不碰 | — |
 
@@ -279,7 +281,7 @@ I4-death
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
 | **Q1** | 屍體要不要在 I4-death 畫出來？I4 統合的六個子批都沒有寫「畫屍體」：I4-ui 是背包畫面、I4-search 只加 E 的目標。例：訓練圖 A 被打死、重生後，原地要看得到一具屍體，B 才知道去哪裡搜 | **(A)** 本批畫：角色模型＋死亡片段的姿勢，死者還死著時不重複畫（第 4.7 節），約 0.75 天<br>(B) 本批畫一個方塊佔位（同地上物品的畫法，`client/GroundView.hpp:3-6`），約 0.3 天，之後換模型要重做<br>(C) 本批不畫，交之後的畫面批；I4-death 合併後到那一批之前，訓練圖的死者東西在看不到的屍體上 | **(A)**。Source 與 DOOM 3 都用死者自己的模型畫屍體（第 5 節）；GYO 已經有角色模型與死亡片段（`PlayerAnimation.cpp:210-214`），不用做暫時的東西。(B) 的方塊之後一定換掉，是暫時方案。(C) 讓訓練圖的出貨行為在兩批之間變差（重生空手、找不到東西），I4-search 的 E 也沒有看得到的目標。取捨：本批多約 0.75 天、多碰 Client 的兩個 System | 第 4.7 節；`ClientWorld.cpp:921-1040`；I4 統合第 3.2 節 |
-| **Q2** | 死亡的轉移在哪一個 System 做？I4 統合 S11 寫「死亡與離場的轉移」也經漏斗 `MoveItems`；但離場從 #404 起就在 Main/Update 的 `Depart`（玩家與座位在那一刻一起處理），漏斗在 Fixed | (A) 死亡進漏斗（`MoveItems` 開頭先做這一步剛死的，再做 E 與請求）；離場在 `Depart` 呼叫同一個函式。`MoveItems` 參數 15 → 16（Kernel 上限） <br>(B) 死亡與離場都進漏斗：`Depart` 只做記號、玩家留到下一個 fixed step 由漏斗轉移再刪<br>**(C)** 死亡一個獨立的 System `LeaveCorpses`，排在 `JudgeShots` 之後、漏斗之前；離場在 `Depart` 呼叫同一個函式。I4 統合 S11 改成「改物品位置的規則只有一套；死亡與離場的轉移用同一個函式，排在漏斗之前或隔著同步點」 | **(C)**。機制：漏斗要的是「同一步搶同一件時有固定順序」；死亡的轉移不讀別人這一步的動作（死的人的 E 不會來〔`Interaction.cpp:55`〕、請求被拒〔`NotAlive`〕、別人碰不到他的件），用 System 的先後與同步點就有固定順序，Bevy 的做法也是每件事一個 System、靠排序與同步點（第 5 節）。(A) 也對，但佔掉漏斗最後一個參數，I4-search 加翻找時得先拆 `MoveItems`。(B) 讓離場的玩家多留一個 step（還會被打、還看得到），座位與結算的處理也要跟著等，是為了字面上「同一個 System」多加的狀態。取捨：(C) 要改 I4 統合 S11 的一句（形狀的意思不變：仍然只有權威改位置、一套函式、固定順序） | `GroundItems.cpp:454-521`；I4-move 宣告修訂 3（參數 15 個）、第 9.3 節；`PvpWorld.cpp:931-969` |
+| **Q2** | 死亡的轉移在哪一個 System 做？I4 統合 S11 寫「死亡與離場的轉移」也經漏斗 `MoveItems`；但離場從 #404 起就在 Main/Update 的 `Depart`（玩家與座位在那一刻一起處理），漏斗在 Fixed | (A) 死亡進漏斗（`MoveItems` 開頭先做這一步剛死的，再做 E 與請求）；離場在 `Depart` 呼叫同一個函式。`MoveItems` 參數 15 → 16（Kernel 上限） <br>(B) 死亡與離場都進漏斗：`Depart` 只做記號、玩家留到下一個 fixed step 由漏斗轉移再刪<br>**(C)** 死亡一個獨立的 System `LeaveCorpses`，排在 `JudgeShots` 之後、漏斗之前；離場在 `Depart` 呼叫同一個函式。I4 統合 S11 改成「改物品位置的規則只有一套；死亡與離場的轉移用同一個函式，排在漏斗之前或隔著同步點」 | **(C)**。機制：漏斗要的是「同一步搶同一件時有固定順序」；死亡的轉移不讀別人這一步的動作（死的人的 E 不會來〔`Interaction.cpp:55`〕、請求被拒〔`NotAlive`〕、別人碰不到他的件），用 System 的先後與同步點就有固定順序，Bevy 的做法也是每件事一個 System、靠排序與同步點（第 5 節）。(A) 也對：不用改 I4 統合，和 I4-move 宣告第 9.3 節的預期一致；代價是 `MoveItems` 的參數到上限 16（I4-search 不加參數，已確認不衝突，但之後再加東西就得先拆），而且漏斗裡多一段不經任何檢查的轉移。A 與 C 的差距不大，選 A 我照做。(B) 讓離場的玩家多留一個 step（還會被打、還看得到），座位與結算的處理也要跟著等，是為了字面上「同一個 System」多加的狀態。取捨：(C) 要改 I4 統合 S11 的一句（形狀的意思不變：仍然只有權威改位置、一套函式、固定順序） | `GroundItems.cpp:454-521`；I4-move 宣告修訂 3（參數 15 個）、第 9.3 節；`PvpWorld.cpp:931-969` |
 
 ### 9.2 本卡自己判的（隨本份核准）
 
@@ -295,7 +297,7 @@ I4-death
 
 ### 9.3 要轉給其他卡的（主會話轉）
 
-- **I4-search**（2026-12-09 已直接用 SendMessage 對過）：本份動 `ShowPlayers`（最外層是屍體就藏；I4-search 再改成「root 不是玩家時只給已翻出的人」，蓋過本份這一條）與權威登記的尾端；屍體的 `Interactable`、碰撞盒、`InteractionReach` 與從屍體拿件由 I4-search 加；Q2 選 C 時 `MoveItems` 不動、剩一個參數。
+- **I4-search**（2026-12-09 已直接用 SendMessage 對過）：本份動 `ShowPlayers`（最外層是屍體就藏；I4-search 再改成「root 不是玩家時只給已翻出的人」，蓋過本份這一條）與權威登記的尾端；屍體的 `Interactable`、碰撞盒與從屍體拿件由 I4-search 加；`MoveItems` Q2 選 C 時不動，選 A 時只加死亡那一段，I4-search 兩案都不衝突。
 - **I4-ui**：屍體的格清單照 `Corpse::character`；屍體上的件 I4-death 不畫。
 - **怪物線 M1／M4**：`Corpse::character` 是角色的索引，M1 改角色表時把「照 `character` 取格清單」一起改；M4 生成怪物屍體呼叫 `LeaveItems` 那一套（擲出的件直接插 `ItemIn{屍體, 格}`），沒有東西時照第 9.2 節第 2 條不生成——怪物要不要「空的也留」由 M4 定。
 
