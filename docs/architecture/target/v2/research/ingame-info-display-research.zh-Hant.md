@@ -6,6 +6,8 @@
 
 **使用者原話**（主會話轉來）：「開一張研究卡，看看遊戲內的顯示內容如何如何放，例如，把準心移動到門上顯示的提示，移動到item上顯示的信息。未來還有背包裡的物品和說明、價值等。」
 
+**更正（2026-12-09，I4-ui 卡指出）**：本文原本寫「hover＝焦點已經在 `gyo.ui` 裡」，對背包的格子**不成立**。焦點與 hover 只給可互動元素（`HitTestUiLayout(..., interactiveOnly=true)`，`UiRuntime.cpp:1213-1219`），而 `fixed_step_list` 的樣板禁止可互動元素（`UiValidation.cpp:334-335`、`:358-359`、`:400-401`），格子放在清單裡就拿不到焦點、沒有 hover，鍵盤也選不到它。查證與受影響的結論見第 5 節 Q5 之後的〈更正：格子的 hover〉。
+
 **查證等級**：**源碼**（附檔名與行號）；**〔知〕**＝一般知識或記憶，沒讀到源碼或官方文件，未確認。
 
 ---
@@ -97,7 +99,7 @@ A 在撤離圖裡：
 | 機制 | 現況 | 出處 |
 |---|---|---|
 | `gyo.ui` 節點模型 | 文件樹、RectTransform、binding、`fixed_step_list`、焦點 | `ui.zh-Hant.md` 第 3.1、4.1 節 |
-| hover | 指標移到可互動元素上就給它焦點（hover＝焦點）；`HitTestUiLayout`、`EvaluateLayout` 公開 | `UiRuntime.cpp:1213-1219`；`UiRuntime.hpp:52-53`、`:131` |
+| hover | 指標移到**可互動元素**上就給它焦點（hover＝焦點）；**清單樣板不能放可互動元素，所以清單裡的列（背包的格子）沒有 hover 與焦點**（更正，見 Q5 後）。`HitTestUiLayout`（可不限可互動元素，回傳的元素帶 `listItemIndex`）、`EvaluateLayout` 公開 | `UiRuntime.cpp:1213-1219`；`UiValidation.cpp:334-335`；`UiRuntime.hpp:25-33`、`:52-53`、`:131` |
 | 文字換行 | `text` Module 有（UAX #14、`maxWidth`）；**`gyo.ui` 不自動換行**（只認 `\n`） | `TextStyle.hpp:77`；`text.zh-Hant.md` TX-4；`ui.zh-Hant.md` 第 4.4 節 |
 | 過長 | `text_overflow`：`clip`／`ellipsis`（v3） | `ui-text-overflow-declaration.zh-Hant.md` |
 | 元素的顯示與位置由 binding 決定 | **沒有**：`UiElement` 的 `rect` 是固定值，沒有可見性欄位 | `UiDocument.hpp:162-203` |
@@ -246,7 +248,7 @@ A 在撤離圖裡：
 - hover 延遲：Godot 預設 0.5 s，游標換格或移動超過 5 px 才重新計時（3.2）。延遲值是作者的（放呈現檔），重新計時的判法照 Godot。
 - 計時用真實時間（Godot 的計時器不受時間縮放，`viewport.cpp:2165`）：背包可能在暫停或慢動作時開著。
 - 位置：格子旁邊，放不下就翻到另一側（Godot `viewport.cpp:1714-1750`、Bevy `Popover` 同一個做法）。
-- 鍵盤或手把選到一格時，不等延遲直接顯示（hover＝焦點的那條路已經在 `gyo.ui` 裡，`UiRuntime.cpp:1218`）。
+- ~~鍵盤或手把選到一格時，不等延遲直接顯示（hover＝焦點的那條路已經在 `gyo.ui` 裡，`UiRuntime.cpp:1218`）。~~（更正：清單裡的格子拿不到焦點，鍵盤選不到格子；I4-ui 先只做游標 hover，見 Q5 後的更正。）
 - 只有一層 hover tooltip，資訊全放在裡面；不做詳細面板（Q4 A，簡化版）。說明用寫資料的約定控制在一兩行，超過就換行，最多幾行由版面設定決定。
 
 #### 4.3.4 文字長度與多語系（卡片照 #361 Q4、Q6 判）
@@ -265,7 +267,8 @@ A 在撤離圖裡：
 | 射線、碰撞查詢 | Engine（`physics_3d`） | 是 | 有 |
 | 世界座標 → 畫面 | Engine（`camera`） | 是 | 有 |
 | 排字、換行、省略號 | Engine（`text`、`ui`） | 是 | `text` 有換行；`gyo.ui` 沒有換行 |
-| UI 文件、binding、hover＝焦點 | Engine（`ui`、`world_ui`） | 是 | 有 |
+| UI 文件、binding、hover＝焦點 | Engine（`ui`、`world_ui`） | 是 | 有，但只給可互動元素；清單裡的列沒有（更正） |
+| 游標下是哪一個元素（含清單的第幾列） | Engine（`ui` 的 `EvaluateLayout`＋`HitTestUiLayout`） | 是 | 有（公開函式；runtime 不記住非可互動元素的 hover） |
 | 元素的顯示與位置由 binding 決定 | Engine（`ui`） | 是（作者改不了文件的形；繞開就是在遊戲重寫一套 UI） | **沒有** |
 | 可見性 | Engine（net 的 `PeerVisibility`）＋遊戲填 | 機制是 | 有 |
 | 「可互動」、目標的種類、距離 | 遊戲 | 否 | 有 |
@@ -382,6 +385,18 @@ A 在撤離圖裡：
 
 **使用者的決定（2026-12-09，本卡會話）**：原話「A，照建議」。`gyo.ui` 只補兩個機制：文字換行（接 `text` 的 `maxWidth`）、元素的顯示與位置可以由 binding 決定；tooltip 的延遲、內容、翻邊由作者（I4-ui）用這兩個機制組。比過的：B 照 Godot 做整套 tooltip（偏離 Bevy、延遲與跟隨變成 Engine 的規則）、C Engine 不動、遊戲用 HUD 那條路畫（在遊戲重做 Engine 已有的命中與座標換算）。理由：換行與「位置由資料決定」是任何 UI 都用得到的機制，tooltip 何時、在哪一側出現是遊戲的規則（AGENTS §1-1、§1-10）。
 
+**更正：格子的 hover（2026-12-09，I4-ui 卡指出，卡片查證）**
+
+- **查證**：前提「hover＝焦點已經在 `gyo.ui` 裡」只對可互動元素成立。runtime 的命中只看可互動元素（`HitTestUiLayout(layouts, input.pointerPixels, true)`，`UiRuntime.cpp:1213-1219`）；`button`、`horizontal_slider`、`text_field` 放進清單樣板都會被驗證擋下（「interactive elements are forbidden in list templates」，`UiValidation.cpp:334-335`、`:358-359`、`:400-401`），大廳的房間清單因此改用 ▲▼＋按鈕選列（`game-flow-declaration.zh-Hant.md:225`）。背包的格子放在 `fixed_step_list` 裡，所以**拿不到焦點、沒有 hover，鍵盤也選不到**。本文 2.5、4.3.3、4.4 的寫法，以及卡片在會話裡向使用者說明 Q5 時的背景（「hover 本身已經有」），都錯了（本文已逐處標注；兩個 commit 的行號相同：`29ae9e4b8`、`f977cc4fe`）。
+- **還在的機制**：`EvaluateLayout` 與 `HitTestUiLayout` 都是公開函式；`HitTestUiLayout` 不限可互動元素時，回傳游標下最上面的元素，帶 `listItemIndex`（清單的第幾列，`UiRuntime.hpp:25-33`、`:52-54`、`UiRuntime.cpp:966-982`）。遊戲用它就能知道游標在哪一格，命中與座標換算仍是 Engine 的；`client_main.cpp:161-176`（`HitAt`）已用同一組函式（以可互動元素）找游標下的元素。代價：遊戲每幀多算一次版面（`world_ui` 已經算過一次，`UiRootState` 不留版面，`UiRoot.hpp:80-100`）。
+- **別家**：Bevy 的 UI 命中不限可互動元件，任何節點預設都會觸發 hover 事件並擋住下層，`Pickable` 只用來改這個行為（`crates/bevy_ui/src/picking_backend.rs:10-11`、`:256-261`）。GYO 把 hover 綁在焦點、只給可互動元素，是和 Bevy 不同的地方。
+- **受影響的結論**：
+  - **Q4 A（一層 hover tooltip）**：不受影響，形式照舊；但「游標在哪一格」要由 I4-ui 用上面的公開函式自己判，不是 runtime 給的。
+  - **4.3.3「鍵盤選到一格直接顯示」**：撤回；格子拿不到焦點。I4-ui 先只做游標 hover。
+  - **Q5 A 的兩個機制（換行、顯示與位置由 binding 決定）**：仍然是 tooltip 需要的；「游標在哪一格」靠公開函式可以組出來，所以 A 不缺第三個 Engine 機制也做得成。
+  - **Q5 否掉 C 的理由**：原理由是「命中與排序要遊戲自己對，在遊戲重做 Engine 已有的命中與座標換算」。其中「命中」那一半變弱：A 和 C 都要遊戲自己呼叫 `HitTestUiLayout` 找格子，兩者一樣。**「排序與座標換算」那一半仍成立**：A 的小框在同一份 `gyo.ui` 文件裡，和格子同一套座標與先後；C 的小框走 HUD 的 `TextPicture`＋`Sprite`，要把 `gyo.ui` 的版面座標（`UiRootState` 的 viewport、scaleFactor）換到 HUD 畫布、自己對 `world_ui` 與 HUD 的先後、另外排字換行。所以否掉 C 的結論不變，理由收窄成後一半。
+- **留下的問題（不在本卡定，交主會話）**：要不要讓 Engine 記住「游標下的元素（含非可互動元素與清單的列）」——照 Bevy，hover 不限可互動元素；做了，遊戲不必每幀多算一次版面，鍵盤選格也有了接點。這是 Engine 的機制，也是和 Bevy 的差距；不做，I4-ui 用公開函式就做得成。卡片的看法：先照公開函式做 I4-ui，等第二個需要「非可互動元素的 hover」的畫面出現（或量到多算版面的代價）再定。
+
 **第 5 節的題目到此全部定完**（Q1 A、Q2 A、Q3 A′、Q3-1 撤回、Q3-2 A、Q4 A、Q5 A，另有第 4.5 節的方向）。
 
 ---
@@ -399,7 +414,7 @@ A 在撤離圖裡：
 |---|---|---|---|---|
 | **卡 1** 互動提示與物品資訊 | `HANDOFF -i2-prompt-text-later` 排定的「UI 批」：提示改成 line ID＋樣板（門、撿起、商人、倉庫、出發門）；`item.json` 加文字與視覺欄位（升版；文字進 digest、視覺不進，Q3 A′）與讀檔；每種物品一個 hash、`rulesDigest` 的物品部分由它合成（Q3-2 A；對不上時交換明細的訊息不做）；焦點卡（動作行＋資訊行，Q1、Q2）；倉庫頁與撿起提示改用顯示名稱；版面數值進 `ui/` 呈現檔；headless 的 Client 測試 | Engine；鎖與鑰匙；讀條；action map | #450 的重構卡與安全屋 E2 都改 `ClientWorld.cpp`：排在它們之後，或動工前互相告知要碰的行 | 1.5～2 天 |
 | **卡 2** `gyo.ui` 的兩個機制 | 文字換行（接 `text` 的 `maxWidth`）、元素的顯示與位置由 binding 決定；文件版本 3 → 4；資料契約測試 | tooltip 的延遲與內容（作者） | 和卡 1 可以並行（不碰同一批檔）；在 I4-ui 的 tooltip 之前 | 1～1.5 天 |
-| **I4-ui** | 加 hover tooltip（一層，Q4 A）：名字、重量、價值、效果數值、一兩行說明；延遲與重新計時照 Godot 的判法、位置翻邊照 `Popover`、值放呈現檔；有效果資料時，數值文字由效果資料產生（第 4.5 節） | 詳細面板（Q4 不做） | 卡 2；卡 1 的 `item.json` 顯示欄位 | 併進 I4-ui 原估時（約 +0.5 天） |
+| **I4-ui** | 加 hover tooltip（一層，Q4 A）：游標在哪一格由遊戲用 `EvaluateLayout`＋`HitTestUiLayout`（不限可互動元素、讀 `listItemIndex`）判（更正，Q5 後）；名字、重量、價值、效果數值、一兩行說明；延遲與重新計時照 Godot 的判法、位置翻邊照 `Popover`、值放呈現檔；有效果資料時，數值文字由效果資料產生（第 4.5 節） | 詳細面板（Q4 不做） | 卡 2；卡 1 的 `item.json` 顯示欄位 | 併進 I4-ui 原估時（約 +0.5 天） |
 
 ---
 
