@@ -18,9 +18,9 @@ inline constexpr double kMaxGainDb = 24.0;
 // What the editor changes in a source (the source itself is only read). Frames are the source's own, before
 // resampling.
 struct EditSettings final {
-    std::size_t trimStart{};            // the first source frame kept
-    std::optional<std::size_t> trimEnd; // one past the last frame kept; none: the source's end
-    double gainDb{};                    // applied to every sample before resampling
+    std::size_t trimStart{};              // the first source frame kept
+    std::optional<std::size_t> trimEnd{}; // one past the last frame kept; none: the source's end
+    double gainDb{};                      // applied to every sample before resampling
 
     friend bool operator==(const EditSettings&, const EditSettings&) = default;
 };

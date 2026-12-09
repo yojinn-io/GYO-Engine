@@ -17,7 +17,7 @@ struct ExportRequest final {
     std::string contentRoot; // the folder holding content.json
     std::string id;          // the catalog id, for example "object_fps_pvp.audio.reload"
     std::string path;        // the clip's relative content path, ending in .wav
-    std::optional<std::string> catalog; // as RegistrationRequest::catalog
+    std::optional<std::string> catalog{}; // as RegistrationRequest::catalog
     EditSettings settings;   // the trim and gain of the output; the default converts the whole source
 };
 
@@ -32,7 +32,7 @@ struct ExportReport final {
     std::size_t frames{};
     std::size_t saturated{};
     bool added{};
-    std::optional<std::string> previousPath;
+    std::optional<std::string> previousPath{};
 };
 
 // Renders the source with the settings (RenderClip, as the preview does), writes the clip into the content root and

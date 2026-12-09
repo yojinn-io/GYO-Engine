@@ -27,7 +27,10 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 - 本機（Intel macOS，`-DGYO_TOOLS=audio_editor -DBUILD_TESTING=ON`）：doctest 29 案、8996 條全過；`gyo_audio_editor.cli` 過；`cmake.*` 守衛 12 條過。
 - 突變（D184，本批全部是新的）：25/25 killed（`build/audio-mutations.log`）。`overwrite-other-asset` 只在 macOS、Windows 跑。`overwrite-catalog` 第一次是 wrong_failure：拿掉保護後 clip 寫進去、讀回才失敗（`WriteFailed`），`REQUIRE_FALSE` 不紅；expect 改指到「那個檔的內容不變」的判定後 killed。
-- L1：第一個 commit（`a60a2d88b`）的 run 48308970017；修正後的 commit 另跑，結果記在 PR #477。
+- L1：
+  - 第一個 commit（`a60a2d88b`）的 run 48308970017 被第二個 commit 取代，中途取消。
+  - 第二個 commit（`154a8b67d`）的 run 48311822930：macos-arm64、windows-x64 綠；linux-x64 的測試全過，但警告閘門紅。原因是 GCC 14 對省略 `EditSettings::trimEnd` 的指定初始化子報 `-Wmissing-field-initializers`（`tests/audio_editor/EditTests.cpp` 8 處，基準 0）。clang 不報，本機看不到。
+  - 處理：公開結構的 `std::optional` 成員都加上 `{}` 預設初始化，不放寬基準。修正後的 run 記在 PR #477。
 
 ## 沒做／之後
 

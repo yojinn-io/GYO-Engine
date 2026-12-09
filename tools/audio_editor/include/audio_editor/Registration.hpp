@@ -20,13 +20,13 @@ struct RegistrationRequest final {
     std::string path; // a relative content path
     // The catalog a new id goes to, as content.json lists it; none: the first one listed. An id already registered
     // stays in its catalog, and naming another one is refused.
-    std::optional<std::string> catalog;
+    std::optional<std::string> catalog{};
 };
 
 struct RegistrationPlan final {
-    std::size_t catalog{};                   // index into content.manifest.catalogs
-    bool update{};                           // the id is in that catalog; false: a new entry at its end
-    std::optional<std::string> previousPath; // an updated entry's old path, when it changes
+    std::size_t catalog{};                     // index into content.manifest.catalogs
+    bool update{};                             // the id is in that catalog; false: a new entry at its end
+    std::optional<std::string> previousPath{}; // an updated entry's old path, when it changes
 };
 
 // Where the request goes in content. InvalidRegistration when the id is not one a catalog takes, the type is empty,
