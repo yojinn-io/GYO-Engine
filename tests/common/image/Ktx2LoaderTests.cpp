@@ -346,13 +346,9 @@ TEST_CASE("Ktx2Loader reads a cube written by the contract script, and WriteKtx2
             CAPTURE(f);
             const auto face = loaded->Face(i, f);
             REQUIRE(face.size() == Image::LevelBytes(ImageFormat::Rgba16Float, 4u >> i, 4u >> i));
-            // The half of 16 * i + f (a whole number below 2048, so exact): sign 0, its exponent and mantissa.
+            // The half of 16 * i + f (a whole number below 2048, so exact).
             const float value = static_cast<float>(16 * i + f);
-            int exponent = 0;
-            const float fraction = std::frexp(value, &exponent);
-            const std::uint16_t half = value == 0.0F ? 0
-                                                     : static_cast<std::uint16_t>(((exponent - 1 + 15) << 10) |
-                                                                                  static_cast<int>((fraction * 2.0F - 1.0F) * 1024.0F));
+            const std::uint16_t half = Image::ToHalf(value);
             for (std::size_t b = 0; b < face.size(); b += 2) {
                 CAPTURE(b);
                 CHECK((face[b] | (face[b + 1] << 8)) == half);

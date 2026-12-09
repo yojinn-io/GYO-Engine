@@ -11,8 +11,8 @@
     "判定 L2"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "sky.brightness = camera.skybox->brightness * camera.exposure;",
-   "replace": "sky.brightness = camera.skybox->brightness;",
+   "find": "camera.skybox->brightness * camera.exposure,",
+   "replace": "camera.skybox->brightness,",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a camera's sky*",
    "expect": "\\[env\\-sky\\-exposure\\]"
@@ -25,11 +25,11 @@
     "render-c-shadow-environment-declaration 4.3 point 3",
     "判定 L2"
    ],
-   "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "sky.cubeFromWorld = Math::Inverse(camera.skybox->rotation);",
-   "replace": "sky.cubeFromWorld = camera.skybox->rotation;",
+   "file": "engine/modules/render/src/Environment.cpp",
+   "find": "return CameraSkybox{*cube, skybox.brightness, Math::Inverse(skybox.rotation)};",
+   "replace": "return CameraSkybox{*cube, skybox.brightness, skybox.rotation};",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a camera's sky*",
+   "cases": "environment: a Skybox as extracted*",
    "expect": "\\[env\\-sky\\-rotation\\]"
   },
   {
@@ -64,18 +64,18 @@
   },
   {
    "id": "env-sky-after-transparent",
-   "what": "RD-29: the sky is drawn after all the pass's draws, over the transparent ones (Bevy draws it after the opaque phase, before the transparent)",
+   "what": "RD-29: Queue3d puts the sky after all the pass's draws, over the transparent ones (Bevy draws it after the opaque phase, before the transparent)",
    "guards": [
     "render RD-29",
     "render-c-shadow-environment-declaration 4.3 point 3",
     "判定 L4"
    ],
-   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "if (!skyDrawn && !(draw.blend == R::BlendMode::Opaque && draw.depthTest)) drawSky();",
-   "replace": "static_cast<void>(skyDrawn);",
-   "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu environment: the sky where nothing opaque*",
-   "expect": "\\[ge\\-sky\\-before\\-transparent\\]"
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "if (pass.skybox && e.group == 0) pass.skybox->drawsBefore = pass.draws.size();",
+   "replace": "if (pass.skybox) pass.skybox->drawsBefore = pass.draws.size();",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the sky after the opaque*",
+   "expect": "\\[env\\-sky\\-after\\-opaque\\]"
   },
   {
    "id": "env-sky-depth-always",

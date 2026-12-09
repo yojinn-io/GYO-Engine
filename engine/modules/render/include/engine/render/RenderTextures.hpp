@@ -72,9 +72,16 @@ enum class TextureFormat : std::uint8_t {
 // The bytes of one picture of width by height pixels, as image lays one out (Image::LevelBytes): 4 a pixel, 8 a pixel of
 // half floats, or 16 a block of 4 x 4 (an edge's part block whole; BC7's and BC5's blocks are the same size).
 [[nodiscard]] constexpr std::size_t TextureLevelBytes(const TextureFormat format, const std::uint32_t width, const std::uint32_t height) noexcept {
-    const Image::ImageFormat stored = IsCompressed(format)                    ? Image::ImageFormat::Bc7
-                                      : format == TextureFormat::Rgba16Float ? Image::ImageFormat::Rgba16Float
-                                                                              : Image::ImageFormat::Rgba8;
+    // The image format whose texels it stores, as they are.
+    Image::ImageFormat stored = Image::ImageFormat::Rgba8;
+    switch (format) {
+    case TextureFormat::Rgba8Unorm:
+    case TextureFormat::Rgba8UnormSrgb: stored = Image::ImageFormat::Rgba8; break;
+    case TextureFormat::Bc7RgbaUnorm:
+    case TextureFormat::Bc7RgbaUnormSrgb: stored = Image::ImageFormat::Bc7; break;
+    case TextureFormat::Bc5RgUnorm: stored = Image::ImageFormat::Bc5; break;
+    case TextureFormat::Rgba16Float: stored = Image::ImageFormat::Rgba16Float; break;
+    }
     return Image::LevelBytes(stored, width, height);
 }
 // The size of level `level` of an extent: halved for each level, at least 1 (Image::LevelExtent).
@@ -150,7 +157,7 @@ enum class TextureShape : std::uint8_t {
     Cube,
 };
 // The pictures of each level: 1, or a cube's 6.
-[[nodiscard]] constexpr std::uint32_t TextureFaces(const TextureShape shape) noexcept { return shape == TextureShape::Cube ? 6 : 1; }
+[[nodiscard]] constexpr std::uint32_t TextureFaces(const TextureShape shape) noexcept { return shape == TextureShape::Cube ? Image::kCubeFaces : 1; }
 [[nodiscard]] constexpr bool SampledAsLinear(const RenderTargetFormat format) noexcept { return ColourSpaceOf(format) == ColourSpace::Linear; }
 
 struct TextureDesc final {

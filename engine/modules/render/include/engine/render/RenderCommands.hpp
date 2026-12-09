@@ -453,21 +453,24 @@ struct ViewLighting final {
 };
 
 // A 3D pass's sky (its camera's Skybox, C declaration 4.3 point 3; Design Invariant RD-29): drawn in the pass after its
-// draws that blend nothing and test depth, before the rest (so only where nothing opaque stands, and under what blends,
-// as Bevy draws it in its opaque pass after the opaque and alpha-mask phases, main_opaque_pass_3d_node.rs:83-110): one
+// first drawsBefore draws, before the rest (Queue3d puts it after the draws that blend nothing and test depth: so only
+// where nothing opaque stands, and under what blends, as Bevy draws it in its opaque pass after the opaque and
+// alpha-mask phases, main_opaque_pass_3d_node.rs:83-110): one
 // triangle over the viewport at the far plane, tested LESS_OR_EQUAL, writing no depth, blending nothing. Each pixel
-// shows the cube along the camera's direction through it, turned by cubeFromWorld, times brightness; on a target of
-// bytes tonemapped with the pass's curve and grading and encoded, as a lit material's (the pass's lighting).
+// shows the cube along the camera's direction through it (the pass's worldFromView), turned by cubeFromWorld, times
+// brightness; on a target of bytes tonemapped with the pass's curve and grading and encoded, as a lit material's (the
+// pass's lighting).
 struct PassSkybox final {
     TextureId cube;
     // cd/m^2 times the camera's exposure (Bevy's, bevy_core_pipeline/src/skybox/mod.rs:79).
     float brightness = 0.0F;
     // The inverse of Skybox::rotation (Bevy's transform, skybox/mod.rs:80).
     Math::Quaternion cubeFromWorld{};
-    // The camera's projection undone (clip to view space) and its view to world (its GlobalTransform): with them a
-    // pixel's clip position becomes its world direction (Bevy's skybox.wesl:29-44).
+    // The camera's projection undone (clip to view space): with the pass's worldFromView a pixel's clip position becomes
+    // its world direction (Bevy's skybox.wesl:29-44).
     Math::Matrix4 viewFromClip{};
-    Math::Matrix4 worldFromView{};
+    // The pass's draws before it (past the last: after all of them).
+    std::size_t drawsBefore = 0;
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera

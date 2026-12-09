@@ -50,7 +50,7 @@ std::array<float, 3> Texel(const I::ImageData& image, const std::uint32_t level,
     const std::span<const std::uint8_t> bytes = image.Face(level, face);
     const std::uint32_t width = std::max(1U, image.Width() >> level);
     const std::size_t i = (static_cast<std::size_t>(y) * width + x) * 8;
-    const auto half = [&](const std::size_t at) { return B::FromHalf(static_cast<std::uint16_t>(bytes[at] | (bytes[at + 1] << 8))); };
+    const auto half = [&](const std::size_t at) { return I::FromHalf(static_cast<std::uint16_t>(bytes[at] | (bytes[at + 1] << 8))); };
     return {half(i), half(i + 2), half(i + 4)};
 }
 
@@ -109,14 +109,6 @@ TEST_CASE("ibl_bake: a specular map's levels are log2(size) + 1, level i of perc
     CHECK_MESSAGE((B::LevelRoughness(0, 11) == 0.0F && B::LevelRoughness(10, 11) == 1.0F && std::fabs(B::LevelRoughness(5, 11) - 0.5F) < 1e-6F),
                   "[ib-roughness] generate.rs:616");
     CHECK_MESSAGE((B::LevelSamples(0.0F) == 32 && B::LevelSamples(0.5F) == 128 && B::LevelSamples(1.0F) == 512), "[ib-samples] generate.rs:617");
-}
-
-TEST_CASE("ibl_bake: half floats: exact values kept; rounded to nearest; past the largest the largest; not a number 0") {
-    for (const float v : {0.0F, 1.0F, 0.5F, -2.0F, 65504.0F, 6.103515625e-05F, 5.9604644775390625e-08F}) {
-        CHECK_MESSAGE(B::FromHalf(B::ToHalf(v)) == v, "[ib-half-exact] " << v);
-    }
-    CHECK_MESSAGE((B::ToHalf(1.0F) == 0x3C00 && B::ToHalf(1e9F) == 0x7BFF && B::ToHalf(std::nanf("")) == 0), "[ib-half-limits] 1, the largest, 0");
-    CHECK_MESSAGE(std::fabs(B::FromHalf(B::ToHalf(0.3F)) - 0.3F) < 0.0002F, "[ib-half-round] within half a unit");
 }
 
 TEST_CASE("ibl_bake: the panorama's centre column faces +X, its top +Y, three quarters across -Z: each face's centre takes its axis") {

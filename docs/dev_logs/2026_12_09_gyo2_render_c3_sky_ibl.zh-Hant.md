@@ -35,7 +35,7 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（�
   - `RenderTextures.hpp`：`TextureFormat::Rgba16Float`、`TextureShape`、`TextureFaces`；`TextureBytes` 乘面數。
   - `Pipeline2d.hpp/.cpp`：`ImageKey::shape`、`CubeOf`（cube 圖或疊 6 面）、`RenderImages` 的拒收與計數。
   - `RenderCommands.hpp`：`ViewEnvironment`、`ViewLighting::environment`、`PassSkybox`、`Pass3D::skybox`。
-  - `Environment.hpp/.cpp`（新）：`CubeTextureOf`、`SkyboxOf`、`EnvironmentOf`；`Pipeline3d.cpp` 把天空放進 `Pass3D::skybox`（亮度乘曝光、旋轉取反、`viewFromClip`），`Lights.cpp` 的 `ViewLightingOf` 帶環境。
+  - `Environment.hpp/.cpp`（新）：`SkyboxOf`（旋轉取反）、`EnvironmentOf`；`Pipeline3d.cpp` 把天空放進 `Pass3D::skybox`（亮度乘曝光、`viewFromClip`、`drawsBefore`），`Lights.cpp` 的 `ViewLightingOf` 帶環境。
   - `ShaderAbi.hpp`：`GpuView` 的環境欄位、view 貼圖格 2、3、`SkyboxParameters`。
 - **shader**：`Skybox.hlsli`、`skybox.vert`、`skybox.frag`、`skybox_linear.frag`；`Shadows.hlsli` 的 `ViewEnvironmentDiffuse/Specular`；`Pbr.hlsli` 的 `PbrEnvironmentLight`（Bevy `environment_map.wesl` 的移植）；`StandardMaterial.hlsli` 開 `GYO_VIEW_ENVIRONMENT`。
 - **Module**：`mesh_render` 的 `ExtractCameraEnvironment`（排在 `camera_render` 的 `ExtractCameraSettings` 之後；`CameraRenderModule.hpp` 多排序標籤 `ExtractCameraSettingsSystem`）；`world_render` 登記兩個元件。
@@ -68,3 +68,12 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（�
   - `rv-array-as-plane-texture`：在 Metal 上是 wrong_failure。突變後把 array 當平面貼圖綁上，Metal 的 validation layer 在 draw 時 abort（`validateCommonDrawErrors`），沒跑到 `[gs-array-as-texture]`；測試仍失敗。本卡只把 `!tex->array` 換成 `tex->Plane()`，對這個測試的 array target 突變前後的行為和 gyo2 相同，所以判斷是平台差異（C1 時在哪個平台判 killed 未確認）；Lavapipe 上未確認（Linux 主機連不上、L1 不跑突變）。沒有加 `platforms`（那是改判定），交主會話。
   - `hdr_mutations.json` 的 `tm-colour-space-encoded`：find 在 gyo2 基準點 `79a2b4c73` 就對不上（`ColourSpaceOf` 已改成 switch），不是本卡造成的，沒有動，列為後續小事。
   - cvtt 的 `cv-whole-blocks-unchecked`（前置 commit 改過 expect）killed。
+
+## 審查與修正（2026-12-09）
+
+- 設計審查（Opus／high）blocker 0、should 3、nit 6；純淨 Code Review（Fable／high）沒有擋合併的邏輯錯誤、13 項。分流在 C 頁第 4.8 節，報告在證據資料夾（`design-review-779bd2d18.md`、`pure-code-review-779bd2d18.md`）。
+- 改了：天空的位置由 `Queue3d` 寫 `PassSkybox::drawsBefore`（後端照索引）；天空與環境都在抽取時取逆（`cubeFromWorld`）、`PassSkybox` 拿掉 `worldFromView`、`viewFromClip`＝`Inverse(clipFromView)`；`CubeTextureOf` 收進 `Environment.cpp`、specular 層數從 `RenderTextures::Find`；half float 的換算移到 image（`Image::ToHalf`／`FromHalf`）、`Image::kCubeFaces`、`Image::IsStackedCube`；IBL 工具用 `Math::Vec3`、`Ktx2Loader::kMaxDimension`；`TextureLevelBytes` 窮舉 switch；天空的 slot 常數、`RotationRows`、`kDefaultEnvironmentLuminance`、`GYO_UNREACHABLE`。
+- 測試：`[env-sky-after-opaque]`、`[env-sky-all-opaque]`、`[env-sky-no-draws]`（cpu，分界）、`[env-sky-extracted]`、`[env-sky-rotation]`（抽取時取逆）、`[env-sky-cube-from-world]`；half 的測試搬到 image（`ImageData: half floats`）、`[im-stacked]`。GPU 的 `[ge-sky-before-transparent]` 照給定的索引驗後端。
+- 突變：`env-sky-not-exposed`、`env-sky-rotation-not-inverted`（移到 `Environment.cpp`）、`env-sky-after-transparent`（移到 `Queue3d`，cpu）改 find；D184 相關 49 條（environment 15、find 落在改動行的 1、殺它的測試改過的 image 33）49/49 killed（`review_mutations_mac.txt`）。
+- 本機：render／image／sdl_gpu、`imgui.product`、兩個守衛 48 個 ctest 全過（Metal）。
+

@@ -31,11 +31,11 @@
 namespace GYO::Engine::Render {
 
 // A camera's Skybox as extracted (C declaration 4.3 point 3): its cube's texture, its brightness (before the exposure)
-// and its rotation.
+// and the cube's direction of a world direction (the inverse of its rotation, as ViewEnvironment's).
 struct CameraSkybox final {
     TextureId cube;
     float brightness = 0.0F;
-    Math::Quaternion rotation{};
+    Math::Quaternion cubeFromWorld{};
 };
 
 // One camera of the source World as this frame's extract saw it.

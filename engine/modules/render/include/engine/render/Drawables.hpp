@@ -277,6 +277,10 @@ struct SsaoSampleCounts final {
     return {ssao.customSlices, ssao.customSamplesPerSliceSide};
 }
 
+// The luminance a Skybox and an EnvironmentMapLight take by default, cd/m^2: about 1 at the camera's default exposure
+// (Bevy's examples' 1000; Bevy's own default 0 draws and lights nothing).
+inline constexpr float kDefaultEnvironmentLuminance = 1000.0F;
+
 // On a Camera3d: a sky behind everything (Bevy's Skybox, bevy_light/src/probe.rs:242-271; C declaration 4.3; Design
 // Invariant RD-29): a cube picture drawn where nothing opaque stands, before what blends, seen in the camera's direction
 // of each pixel. It lights nothing (an EnvironmentMapLight does). A picture that is not a cube (CubeOf: a cube image, or
@@ -285,9 +289,8 @@ struct Skybox final {
     static constexpr bool kInSummary = false;
     // The cube; none: nothing drawn.
     ImageRef image;
-    // cd/m^2, times the camera's exposure. 1000 by default (Bevy's 0 draws black; 1000 is its example's, about 1 at the
-    // default exposure).
-    float brightness = 1000.0F;
+    // cd/m^2, times the camera's exposure.
+    float brightness = kDefaultEnvironmentLuminance;
     // Turns the sky (Bevy's rotation): a direction d of the world shows what the picture has at Inverse(rotation) d.
     Math::Quaternion rotation{};
 };
@@ -301,8 +304,8 @@ struct EnvironmentMapLight final {
     static constexpr bool kInSummary = false;
     ImageRef diffuseMap;
     ImageRef specularMap;
-    // cd/m^2, times the camera's exposure with the rest of the light. 1000 by default (Bevy's 0 gives no light).
-    float intensity = 1000.0F;
+    // cd/m^2, times the camera's exposure with the rest of the light.
+    float intensity = kDefaultEnvironmentLuminance;
     // Turns the environment as Skybox's rotation turns the sky.
     Math::Quaternion rotation{};
 };

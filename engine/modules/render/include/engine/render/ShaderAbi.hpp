@@ -387,7 +387,8 @@ struct GpuView final {
     float environment[4];
     float environmentRotation[3][4];
 };
-static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) + 64);
+static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) +
+                                     sizeof(float[4]) + sizeof(float[3][4]));
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -400,6 +401,15 @@ struct GpuPointLight final {
 static_assert(sizeof(GpuPointLight) == 64);
 // A view's lighting as its first buffer holds it (at most kMaxDirectionalLights directional lights: the view holds no
 // more, ViewLighting).
+// The rows of a rotation's upper 3 x 3 (w 0), as the shaders turn a direction (three dots): matrix is column-major
+// (MakeRotation), row r's column c at values[c * 4 + r].
+inline void RotationRows(const Math::Matrix4& matrix, float (&rows)[3][4]) noexcept {
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) rows[r][c] = matrix.values[c * 4 + r];
+        rows[r][3] = 0.0F;
+    }
+}
+
 [[nodiscard]] inline GpuView ToGpu(const ViewLighting& lighting) noexcept {
     GpuView out{};
     out.cameraPositionExposure[0] = lighting.cameraPosition.x;
@@ -448,11 +458,7 @@ static_assert(sizeof(GpuPointLight) == 64);
         out.environment[0] = e.intensity;
         out.environment[1] = static_cast<float>(e.specularLevels - 1);
         out.environment[2] = 1.0F;
-        // A rotation's matrix, column-major (MakeRotation): row r's column c is values[c * 4 + r].
-        const Math::Matrix4 rotation = Math::MakeRotation(e.cubeFromWorld);
-        for (std::size_t r = 0; r < 3; ++r) {
-            for (std::size_t c = 0; c < 3; ++c) out.environmentRotation[r][c] = rotation.values[c * 4 + r];
-        }
+        RotationRows(Math::MakeRotation(e.cubeFromWorld), out.environmentRotation);
     } else {
         for (std::size_t r = 0; r < 3; ++r) out.environmentRotation[r][r] = 1.0F;
     }
@@ -587,6 +593,9 @@ static_assert(sizeof(TonemappingParameters) == 16 + sizeof(GpuColorGrading));
 inline constexpr std::string_view kSkyboxVertexSource = "skybox.vert.hlsl";
 inline constexpr std::string_view kSkyboxFragmentSource = "skybox.frag.hlsl";
 inline constexpr std::string_view kSkyboxLinearFragmentSource = "skybox_linear.frag.hlsl";
+// The sky's cube (t0 / s0 in space2) and its parameters (b0 in space3), as Skybox.hlsli declares them.
+inline constexpr std::uint32_t kSkyboxCubeSlot = 0;
+inline constexpr std::uint32_t kSkyboxParametersSlot = 0;
 struct SkyboxParameters final {
     float viewFromClip[4][4];
     float cubeFromView[3][4];
@@ -594,16 +603,14 @@ struct SkyboxParameters final {
     GpuColorGrading grading;
 };
 static_assert(sizeof(SkyboxParameters) == 64 + 48 + 16 + sizeof(GpuColorGrading));
-[[nodiscard]] inline SkyboxParameters ToParameters(const PassSkybox& sky, const ViewLighting& lighting) noexcept {
+// worldFromView and lighting: the pass's the sky is drawn in (Pass3D's; the lighting's curve and grading).
+[[nodiscard]] inline SkyboxParameters ToParameters(const PassSkybox& sky, const Math::Matrix4& worldFromView, const ViewLighting& lighting) noexcept {
     SkyboxParameters out{};
     for (std::size_t c = 0; c < 4; ++c) {
         for (std::size_t r = 0; r < 4; ++r) out.viewFromClip[c][r] = sky.viewFromClip.values[c * 4 + r];
     }
     // cubeFromView = rotation(cubeFromWorld) * worldFromView, its upper 3 x 3 (directions: no translation).
-    const Math::Matrix4 cubeFromView = Math::Multiply(Math::MakeRotation(sky.cubeFromWorld), sky.worldFromView);
-    for (std::size_t r = 0; r < 3; ++r) {
-        for (std::size_t c = 0; c < 3; ++c) out.cubeFromView[r][c] = cubeFromView.values[c * 4 + r];
-    }
+    RotationRows(Math::Multiply(Math::MakeRotation(sky.cubeFromWorld), worldFromView), out.cubeFromView);
     out.brightnessTonemapping[0] = sky.brightness;
     out.brightnessTonemapping[1] = static_cast<float>(lighting.tonemapping);
     out.grading = ToGpu(lighting.grading);

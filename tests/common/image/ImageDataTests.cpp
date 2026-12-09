@@ -1,5 +1,6 @@
 #include "doctest/doctest.h"
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -153,4 +154,17 @@ TEST_CASE("ImageData: an empty image's level 0 is empty, as its Pixels()") {
     const ImageData empty;
     CHECK(empty.Level(0).empty());
     CHECK(empty.Pixels().empty());
+}
+
+TEST_CASE("ImageData: half floats (Rgba16Float's lanes): exact values kept; rounded to nearest; past the largest the largest; not a number 0") {
+    for (const float v : {0.0F, 1.0F, 0.5F, -2.0F, 65504.0F, 6.103515625e-05F, 5.9604644775390625e-08F}) {
+        CHECK_MESSAGE(Image::FromHalf(Image::ToHalf(v)) == v, "[ib-half-exact] " << v);
+    }
+    CHECK_MESSAGE((Image::ToHalf(1.0F) == 0x3C00 && Image::ToHalf(1e9F) == 0x7BFF && Image::ToHalf(std::nanf("")) == 0), "[ib-half-limits] 1, the largest, 0");
+    CHECK_MESSAGE(std::fabs(Image::FromHalf(Image::ToHalf(0.3F)) - 0.3F) < 0.0002F, "[ib-half-round] within half a unit");
+}
+
+TEST_CASE("ImageData: a plane six times as high as wide is a cube's faces stacked; nothing else") {
+    CHECK_MESSAGE((Image::IsStackedCube(4, 24) && Image::IsStackedCube(1, 6)), "[im-stacked] six square faces of its width");
+    CHECK_MESSAGE((!Image::IsStackedCube(4, 4) && !Image::IsStackedCube(0, 0) && !Image::IsStackedCube(4, 23)), "[im-stacked-not] any other");
 }

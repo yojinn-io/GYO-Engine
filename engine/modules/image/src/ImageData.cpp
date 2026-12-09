@@ -1,5 +1,8 @@
 #include "engine/image/ImageData.hpp"
 
+#include <bit>
+#include <cmath>
+#include <cstring>
 #include <utility>
 
 #include "engine/base/Assert.hpp"
@@ -65,6 +68,35 @@ std::span<const std::uint8_t> ImageData::Face(const std::uint32_t level, const s
 std::span<const std::uint8_t> ImageData::Pixels() const noexcept {
     if (bytes_.empty()) return {};
     return std::span<const std::uint8_t>(bytes_).first(LevelBytes(format_, width_, height_) * Faces());
+}
+
+std::uint16_t ToHalf(const float value) noexcept {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    const auto sign = static_cast<std::uint16_t>((bits >> 16U) & 0x8000U);
+    const std::uint32_t magnitude = bits & 0x7FFFFFFFU;
+    if (magnitude > 0x7F800000U) return 0;                                            // not a number
+    if (magnitude >= 0x477FE000U) return static_cast<std::uint16_t>(sign | 0x7BFFU);  // 65504 and past: the largest
+    if (magnitude < 0x38800000U) {
+        // Below the smallest normal half (2^-14): a multiple of 2^-24, rounded to nearest even.
+        const float scaled = std::fabs(value) * 16777216.0F;
+        return static_cast<std::uint16_t>(sign | static_cast<std::uint16_t>(std::nearbyint(scaled)));
+    }
+    // Rounded to nearest even at the half's 10 bits, then rebiased (127 - 15 = 112).
+    const std::uint32_t rounded = magnitude + 0x0FFFU + ((magnitude >> 13U) & 1U);
+    return static_cast<std::uint16_t>(sign | ((rounded - (112U << 23U)) >> 13U));
+}
+
+float FromHalf(const std::uint16_t half) noexcept {
+    const std::uint32_t sign = (static_cast<std::uint32_t>(half) & 0x8000U) << 16U;
+    const std::uint32_t exponent = (half >> 10U) & 0x1FU;
+    const std::uint32_t mantissa = half & 0x3FFU;
+    if (exponent == 0) {
+        const float subnormal = static_cast<float>(mantissa) * (1.0F / 16777216.0F);
+        return sign != 0 ? -subnormal : subnormal;
+    }
+    const std::uint32_t bits = exponent == 31 ? (sign | 0x7F800000U | (mantissa << 13U)) : (sign | ((exponent + 112U) << 23U) | (mantissa << 13U));
+    return std::bit_cast<float>(bits);
 }
 
 } // namespace GYO::Engine::Image

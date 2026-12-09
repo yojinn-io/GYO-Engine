@@ -65,7 +65,7 @@ std::optional<TextureFormat> TextureFormatOf(const Image::ImageFormat image, con
 
 std::optional<CubeFaces> CubeOf(const Image::ImageData& image) noexcept {
     if (image.Shape() == Image::ImageShape::Cube) return CubeFaces{image.Width(), image.LevelCount()};
-    if (image.LevelCount() == 1 && image.Width() > 0 && image.Height() == image.Width() * 6) return CubeFaces{image.Width(), 1};
+    if (image.LevelCount() == 1 && Image::IsStackedCube(image.Width(), image.Height())) return CubeFaces{image.Width(), 1};
     return std::nullopt;
 }
 

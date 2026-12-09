@@ -110,7 +110,7 @@ std::uint32_t GrowTo(const std::uint64_t need) noexcept {
 }
 
 // A cube's faces, its layers in SDL_GPU (SDL_gpu.h:923-927).
-constexpr std::uint32_t kCubeFaces = 6;
+constexpr std::uint32_t kCubeFaces = R::TextureFaces(R::TextureShape::Cube);
 
 // SDL's format of a render format (SDL_gpu.h:767, :824).
 SDL_GPUTextureFormat SDLTextureFormat(const R::TextureFormat format) noexcept {
@@ -935,7 +935,8 @@ struct GPUDevice::State {
     // its parameters, one triangle. A cube with no GPU texture here, or a texture that is no cube, or a pipeline SDL
     // refuses: no sky (counted as a skipped draw, why in the tally).
     void RecordSkybox(SDL_GPURenderPass* render, SDL_GPUCommandBuffer* cmd, const R::ColourSpace space, const SDL_GPUTextureFormat format,
-                      const SDL_GPUSampleCount samples, const R::PassSkybox& sky, const R::ViewLighting& lighting, FrameTally& tally) {
+                      const SDL_GPUSampleCount samples, const R::PassSkybox& sky, const M::Matrix4& worldFromView,
+                      const R::ViewLighting& lighting, FrameTally& tally) {
         const std::optional<Sampled> cube = SampledOf(sky.cube);
         if (!cube || !cube->cube) {
             ++tally.skippedDraws;
@@ -950,9 +951,9 @@ struct GPUDevice::State {
         }
         SDL_BindGPUGraphicsPipeline(render, pipeline);
         const SDL_GPUTextureSamplerBinding binding{cube->texture, linear};
-        SDL_BindGPUFragmentSamplers(render, 0, &binding, 1);
-        const Abi::SkyboxParameters parameters = Abi::ToParameters(sky, lighting);
-        SDL_PushGPUFragmentUniformData(cmd, 0, &parameters, sizeof(parameters));
+        SDL_BindGPUFragmentSamplers(render, Abi::kSkyboxCubeSlot, &binding, 1);
+        const Abi::SkyboxParameters parameters = Abi::ToParameters(sky, worldFromView, lighting);
+        SDL_PushGPUFragmentUniformData(cmd, Abi::kSkyboxParametersSlot, &parameters, sizeof(parameters));
         SDL_DrawGPUPrimitives(render, 3, 1, 0, 0);
     }
 
@@ -1058,7 +1059,8 @@ struct GPUDevice::State {
                                        const std::uint32_t layers, const SDL_GPUTextureUsageFlags usage, const SDL_GPUTextureFormat format,
                                        std::string& error, const std::uint32_t levels = 1) const {
         if (!SDL_GPUTextureSupportsFormat(device, format, type, usage)) {
-            error = "the device does not support this texture format for this usage as an array";
+            error = type == SDL_GPU_TEXTURETYPE_2D_ARRAY ? "the device does not support this texture format for this usage as an array"
+                                                    : "the device does not support this texture format for this usage as a cube";
             return nullptr;
         }
         SDL_GPUTextureCreateInfo info{};
@@ -2235,22 +2237,24 @@ struct GPUDevice::State {
             }
             return true;
         };
-        // The sky, once, where the opaque depth-tested draws end (the bindings it changes are bound again after it).
+        // The sky, once, before the draw render placed it at (PassSkybox::drawsBefore). It binds its own pipeline, fragment
+        // sampler and fragment uniform, and draws no vertex buffer: what the draws after it bind again is forgotten. The
+        // fragment storage buffers (the lights) are forgotten too, a pipeline of other resources having been bound; the
+        // vertex storage buffer (the visibility ranges) is a vertex stage's binding the sky does not touch.
         bool skyDrawn = sky == nullptr || !drawable;
         const auto drawSky = [&] {
-            RecordSkybox(render, cmd, on.space, colourFormat, on.samples, *sky, *lighting, tally);
+            RecordSkybox(render, cmd, on.space, colourFormat, on.samples, *sky, pass.worldFromView, *lighting, tally);
             skyDrawn = true;
             boundPipeline = nullptr;
             boundVertices = nullptr;
             boundTextures.clear();
             boundLights = false;
         };
-        for (const Draw& draw : draws) {
+        for (std::size_t d = 0; d < draws.size(); ++d) {
+            const Draw& draw = draws[d];
             GYO_ASSERT(draw.instanceOffset <= pass.instances.size() && draw.instanceCount <= pass.instances.size() - draw.instanceOffset &&
                        "a draw's instances outside its pass");
-            if constexpr (kColour) {
-                if (!skyDrawn && !(draw.blend == R::BlendMode::Opaque && draw.depthTest)) drawSky();
-            }
+            if (!skyDrawn && d == sky->drawsBefore) drawSky();
             if (draw.indexCount == 0 || draw.instanceCount == 0 || !drawable || !instanced) continue;
             SDL_GPUBufferBinding vb{};
             SDL_GPUBufferBinding ib{};

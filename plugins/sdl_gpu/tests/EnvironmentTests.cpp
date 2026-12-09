@@ -21,6 +21,7 @@
 
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Quaternion.hpp"
+#include "engine/math/linear/Vec3.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -38,6 +39,7 @@
 namespace GYO::Plugins::SDLGPU {
 
 namespace G = GYO::Plugins::SDLGPU;
+namespace I = GYO::Engine::Image;
 namespace M = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace P = GYO::Test::Pbr;
@@ -93,16 +95,6 @@ bool Matches(const Picture& p, const std::uint32_t x0, const std::uint32_t row0,
     return true;
 }
 
-// A half float of a value a half holds exactly (0, or a normal number).
-std::uint16_t Half(const float value) {
-    if (value == 0.0F) return 0;
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    const auto sign = static_cast<std::uint16_t>((bits >> 16) & 0x8000U);
-    const auto exponent = static_cast<std::uint16_t>(((bits >> 23) & 0xFFU) - 127U + 15U);
-    return static_cast<std::uint16_t>(sign | (exponent << 10) | ((bits >> 13) & 0x3FFU));
-}
-
 struct EnvironmentCase {
     R::RenderTextures textures;
     std::vector<R::TextureId> live;
@@ -125,10 +117,10 @@ struct EnvironmentCase {
         for (std::uint32_t level = 0; level < desc.levels; ++level) {
             const std::uint32_t extent = R::TextureLevelExtent(size, level);
             const M::Vec3 c = levels[level];
-            const std::array<std::uint16_t, 4> texel{Half(c.x), Half(c.y), Half(c.z), Half(1.0F)};
-            for (std::size_t t = 0; t < std::size_t{6} * extent * extent; ++t) {
-                const auto* raw = reinterpret_cast<const std::uint8_t*>(texel.data());
-                bytes.insert(bytes.end(), raw, raw + sizeof(texel));
+            const std::array<std::uint16_t, 4> texel{I::ToHalf(c.x), I::ToHalf(c.y), I::ToHalf(c.z), I::ToHalf(1.0F)};
+            for (std::size_t t = 0; t < std::size_t{I::kCubeFaces} * extent * extent; ++t) {
+                // Little-endian, as a texture's bytes are laid out.
+                for (const std::uint16_t lane : texel) bytes.insert(bytes.end(), {static_cast<std::uint8_t>(lane & 0xFFU), static_cast<std::uint8_t>(lane >> 8U)});
             }
         }
         return live.emplace_back(textures.Create(desc, bytes));
@@ -173,24 +165,24 @@ R::Pass3D Scene(const std::optional<R::TextureId> target = std::nullopt) {
     return pass;
 }
 
-// A camera looking along forward (a unit axis) with a perspective of 90 degrees: its view to world (the axes as
-// columns: right, up, forward; left-handed, right = up x forward) and clip to view space.
-R::PassSkybox SkyAlong(const R::TextureId cube, const M::Vec3 forward, const float brightness = 1.0F) {
+// A pass's sky of cube looking along forward (a unit axis): the pass's view to world turned to it (the axes as columns:
+// right, up, forward; left-handed, right = up x forward), a 90 degree perspective undone; after the pass's draws so far.
+void SkyAlong(R::Pass3D& pass, const R::TextureId cube, const M::Vec3 forward, const float brightness = 1.0F) {
     const M::Vec3 hint = std::fabs(forward.y) > 0.5F ? M::Vec3{0.0F, 0.0F, 1.0F} : M::Vec3{0.0F, 1.0F, 0.0F};
-    const auto cross = [](const M::Vec3 a, const M::Vec3 b) { return M::Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
-    const M::Vec3 right = cross(hint, forward);
-    const M::Vec3 up = cross(forward, right);
+    const M::Vec3 right = M::Cross(hint, forward);
+    const M::Vec3 up = M::Cross(forward, right);
+    const std::array<M::Vec3, 3> axes{right, up, forward};
+    for (std::size_t c = 0; c < 3; ++c) {
+        pass.worldFromView.values[c * 4 + 0] = axes[c].x;
+        pass.worldFromView.values[c * 4 + 1] = axes[c].y;
+        pass.worldFromView.values[c * 4 + 2] = axes[c].z;
+    }
     R::PassSkybox sky;
     sky.cube = cube;
     sky.brightness = brightness;
-    const std::array<M::Vec3, 3> axes{right, up, forward};
-    for (std::size_t c = 0; c < 3; ++c) {
-        sky.worldFromView.values[c * 4 + 0] = axes[c].x;
-        sky.worldFromView.values[c * 4 + 1] = axes[c].y;
-        sky.worldFromView.values[c * 4 + 2] = axes[c].z;
-    }
     sky.viewFromClip = *M::Inverse(M::MakePerspective(std::numbers::pi_v<float> / 2.0F, 1.0F, 0.1F, 100.0F));
-    return sky;
+    sky.drawsBefore = pass.draws.size();
+    pass.skybox = sky;
 }
 
 // The rectangle x0..x1, y0..y1 at depth 0.5 facing -Z, one instance.
@@ -269,7 +261,7 @@ TEST_CASE("sdl_gpu environment: a sky's six faces: along +X, -X, +Y, -Y, +Z and 
         R::RenderCommands commands;
         commands.passes.push_back(Clear(std::nullopt));
         R::Pass3D pass = Scene();
-        pass.skybox = SkyAlong(cube, forward);
+        SkyAlong(pass, cube, forward);
         pass.skybox->cubeFromWorld = cubeFromWorld;
         commands.passes.push_back(std::move(pass));
         const Picture picture = c.Frame(commands);
@@ -294,7 +286,6 @@ TEST_CASE("sdl_gpu environment: the sky where nothing opaque is drawn; a transpa
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
-    pass.skybox = SkyAlong(cube, {0, 0, 1});
     pass.materials = {UnlitOf(R::TextureId{}), UnlitOf(R::TextureId{})};
     // Left: an opaque red quad. Right half's top: a white quad at alpha 0.5, blended.
     Quad(pass, 0, 0, 4, 8, 0);
@@ -303,6 +294,9 @@ TEST_CASE("sdl_gpu environment: the sky where nothing opaque is drawn; a transpa
     glass.blend = R::BlendMode::Alpha;
     glass.depthWrite = false;
     pass.instances.back().color = R::Color8{255, 255, 255, 128};
+    // After the opaque draw, before the blended one (render's Queue3d puts it there: PassSkybox::drawsBefore).
+    SkyAlong(pass, cube, {0, 0, 1});
+    pass.skybox->drawsBefore = 1;
     commands.passes.push_back(std::move(pass));
     const Picture picture = c.Frame(commands);
     REQUIRE_MESSAGE(picture.tally.skippedDraws == 0, picture.tally.lastRefusal);
@@ -315,7 +309,7 @@ TEST_CASE("sdl_gpu environment: the sky where nothing opaque is drawn; a transpa
     R::RenderCommands dim;
     dim.passes.push_back(Clear(std::nullopt));
     R::Pass3D dimPass = Scene();
-    dimPass.skybox = SkyAlong(cube, {0, 0, 1}, 0.5F);
+    SkyAlong(dimPass, cube, {0, 0, 1}, 0.5F);
     dim.passes.push_back(std::move(dimPass));
     const R::Color8 half = T::TonemapToBytes(T::Method::None, M::Vec3{0.0F, 0.0F, 0.5F}, 1.0F);
     CHECK_MESSAGE(Close(c.Frame(dim).At(4, 4), half), "[ge-sky-brightness] the cube's light times the brightness");
@@ -323,7 +317,7 @@ TEST_CASE("sdl_gpu environment: the sky where nothing opaque is drawn; a transpa
     R::RenderCommands plane;
     plane.passes.push_back(Clear(std::nullopt));
     R::Pass3D planePass = Scene();
-    planePass.skybox = SkyAlong(c.Plane(kGreen), {0, 0, 1});
+    SkyAlong(planePass, c.Plane(kGreen), {0, 0, 1});
     plane.passes.push_back(std::move(planePass));
     const Picture refused = c.Frame(plane);
     CHECK_MESSAGE((refused.tally.skippedDraws == 1 && Close(refused.At(4, 4), kBlack)), "[ge-sky-not-cube] a plane picture is no sky: not drawn, counted");
@@ -442,7 +436,7 @@ TEST_CASE("sdl_gpu environment: on a Hdr picture the sky and the environment's l
         pass.lighting.tonemapping = GYO_TONEMAP_REINHARD;
         pass.lighting.exposure = 0.0005F;
         pass.lighting.environment = R::ViewEnvironment{white, white, 3, 1000.0F, M::Quaternion{}};
-        pass.skybox = SkyAlong(sky, {0, 0, 1}, 2.0F);
+        SkyAlong(pass, sky, {0, 0, 1}, 2.0F);
         pass.materials = {Standard(rough)};
         Quad(pass, 0, 0, 4, 8, 0);
         return pass;

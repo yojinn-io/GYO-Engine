@@ -13,26 +13,23 @@
 #include <thread>
 #include <utility>
 
+#include "engine/base/Assert.hpp"
+#include "engine/image/Ktx2Loader.hpp"
 #include "engine/json/Document.hpp"
+#include "engine/math/linear/Vec3.hpp"
 
 namespace GYO::Engine::Render::Ibl {
 namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
 
-struct V3 {
-    float x = 0.0F;
-    float y = 0.0F;
-    float z = 0.0F;
-};
-V3 operator+(const V3 a, const V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-V3 operator-(const V3 a, const V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-V3 operator*(const V3 a, const float s) { return {a.x * s, a.y * s, a.z * s}; }
-V3 operator-(const V3 a) { return {-a.x, -a.y, -a.z}; }
-float Dot(const V3 a, const V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-float Length(const V3 a) { return std::sqrt(Dot(a, a)); }
-V3 Normalize(const V3 a) { return a * (1.0F / Length(a)); }
+using V3 = Math::Vec3;
+using Math::Dot;
+using Math::Length;
+using Math::Normalize;
 V3 Reflect(const V3 i, const V3 n) { return i - n * (2.0F * Dot(n, i)); }
+using Image::kCubeFaces;
+using Image::ToHalf;
 
 IblFailure Failure(const IblCode code, std::string message) { return IblFailure::Make(code, std::move(message)); }
 
@@ -107,7 +104,7 @@ public:
             const CubeLight& above = levels_.back();
             CubeLight below;
             below.size = above.size / 2;
-            below.rgb.assign(std::size_t{6} * below.size * below.size * 3, 0.0F);
+            below.rgb.assign(std::size_t{kCubeFaces} * below.size * below.size * 3, 0.0F);
             for (std::uint32_t face = 0; face < 6; ++face) {
                 for (std::uint32_t y = 0; y < below.size; ++y) {
                     for (std::uint32_t x = 0; x < below.size; ++x) {
@@ -267,7 +264,7 @@ Image::ImageData CubeImage(const std::vector<CubeLight>& levels) {
 CubeLight EmptyCube(const std::uint32_t size) {
     CubeLight cube;
     cube.size = size;
-    cube.rgb.assign(std::size_t{6} * size * size * 3, 0.0F);
+    cube.rgb.assign(std::size_t{kCubeFaces} * size * size * 3, 0.0F);
     return cube;
 }
 
@@ -282,7 +279,7 @@ void Store(CubeLight& cube, const std::uint32_t face, const std::uint32_t x, con
 template <class Texel>
 CubeLight Fill(const std::uint32_t size, Texel&& texel) {
     CubeLight cube = EmptyCube(size);
-    ParallelFor(std::size_t{6} * size, [&](const std::size_t row) {
+    ParallelFor(std::size_t{kCubeFaces} * size, [&](const std::size_t row) {
         const auto face = static_cast<std::uint32_t>(row / size);
         const auto y = static_cast<std::uint32_t>(row % size);
         for (std::uint32_t x = 0; x < size; ++x) Store(cube, face, x, y, texel(face, x, y));
@@ -304,35 +301,6 @@ float LevelRoughness(const std::uint32_t level, const std::uint32_t levels) noex
 }
 
 std::uint32_t LevelSamples(const float roughness) noexcept { return 32U * (1U << static_cast<std::uint32_t>(roughness * 4.0F)); }
-
-std::uint16_t ToHalf(const float value) noexcept {
-    std::uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    const auto sign = static_cast<std::uint16_t>((bits >> 16U) & 0x8000U);
-    const std::uint32_t magnitude = bits & 0x7FFFFFFFU;
-    if (magnitude > 0x7F800000U) return 0;                                       // not a number
-    if (magnitude >= 0x477FE000U) return static_cast<std::uint16_t>(sign | 0x7BFFU);  // 65504 and past: the largest
-    if (magnitude < 0x38800000U) {
-        // Below the smallest normal half (2^-14): a multiple of 2^-24, rounded to nearest even.
-        const float scaled = std::fabs(value) * 16777216.0F;
-        return static_cast<std::uint16_t>(sign | static_cast<std::uint16_t>(std::nearbyint(scaled)));
-    }
-    // Rounded to nearest even at the half's 10 bits, then rebiased (127 - 15 = 112).
-    const std::uint32_t rounded = magnitude + 0x0FFFU + ((magnitude >> 13U) & 1U);
-    return static_cast<std::uint16_t>(sign | ((rounded - (112U << 23U)) >> 13U));
-}
-
-float FromHalf(const std::uint16_t half) noexcept {
-    const std::uint32_t sign = (static_cast<std::uint32_t>(half) & 0x8000U) << 16U;
-    const std::uint32_t exponent = (half >> 10U) & 0x1FU;
-    const std::uint32_t mantissa = half & 0x3FFU;
-    if (exponent == 0) {
-        const float subnormal = static_cast<float>(mantissa) * (1.0F / 16777216.0F);
-        return sign != 0 ? -subnormal : subnormal;
-    }
-    const std::uint32_t bits = exponent == 31 ? (sign | 0x7F800000U | (mantissa << 13U)) : (sign | ((exponent + 112U) << 23U) | (mantissa << 13U));
-    return std::bit_cast<float>(bits);
-}
 
 Base::Result<Recipe, IblFailure> ParseRecipe(const std::string_view json) {
     const auto document = Json::Parse(json);
@@ -360,7 +328,9 @@ Base::Result<Recipe, IblFailure> ParseRecipe(const std::string_view json) {
             hasMap = true;
         } else if (member.key == "size") {
             const auto value = member.value.AsUint64();
-            if (!value || *value == 0 || *value > 16384) return Base::Err(Failure(IblCode::BadRecipe, "size is not a width from 1 to 16384"));
+            if (!value || *value == 0 || *value > Image::Ktx2Loader::kMaxDimension) {
+                return Base::Err(Failure(IblCode::BadRecipe, "size is not a width from 1 to " + std::to_string(Image::Ktx2Loader::kMaxDimension)));
+            }
             recipe.size = static_cast<std::uint32_t>(*value);
         } else {
             return Base::Err(Failure(IblCode::BadRecipe, "unknown member \"" + std::string(member.key) + "\""));
@@ -372,7 +342,7 @@ Base::Result<Recipe, IblFailure> ParseRecipe(const std::string_view json) {
 
 Base::Result<CubeLight, IblFailure> CubeOfSky(const Image::HdrPixels& sky, const std::optional<std::uint32_t> size) {
     if (size && !IsPowerOfTwo(*size)) return Base::Err(Failure(IblCode::NotPowerOfTwo, "size " + std::to_string(*size) + " is not a power of two"));
-    if (sky.height != 0 && sky.height == 6 * sky.width) {
+    if (Image::IsStackedCube(sky.width, sky.height)) {
         // Six faces stacked: as they are.
         if (!IsPowerOfTwo(sky.width)) return Base::Err(Failure(IblCode::NotPowerOfTwo, "stacked faces of width " + std::to_string(sky.width)));
         if (size && *size != sky.width) return Base::Err(Failure(IblCode::NotCube, "stacked faces are baked at their own width"));
@@ -496,7 +466,7 @@ Base::Result<Image::ImageData, IblFailure> Bake(const Recipe& recipe, const std:
     case IblMap::Diffuse: return DiffuseMap(*cube);
     case IblMap::Specular: return SpecularMap(*cube);
     }
-    return SkyMap(*cube);
+    GYO_UNREACHABLE();
 }
 
 } // namespace GYO::Engine::Render::Ibl

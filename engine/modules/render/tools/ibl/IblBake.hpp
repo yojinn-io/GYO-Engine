@@ -105,8 +105,4 @@ inline constexpr std::uint32_t kDiffuseSamples = 1024;
 [[nodiscard]] float LevelRoughness(std::uint32_t level, std::uint32_t levels) noexcept;
 [[nodiscard]] std::uint32_t LevelSamples(float roughness) noexcept;
 
-// A half float of value (round to nearest even; past the largest half, the largest; not a number, 0).
-[[nodiscard]] std::uint16_t ToHalf(float value) noexcept;
-[[nodiscard]] float FromHalf(std::uint16_t half) noexcept;
-
 } // namespace GYO::Engine::Render::Ibl

@@ -10,6 +10,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Environment.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
@@ -140,30 +142,72 @@ TEST_CASE("render: RenderImages makes a cube of a cube image and of six faces st
                   "[env-cube-as-plane-refused] a cube is no plane picture");
 }
 
-TEST_CASE("pipeline3d: a camera's sky: its brightness times the exposure, the inverse of its rotation, the view's matrices; none without one") {
+TEST_CASE("pipeline3d: a camera's sky: its brightness times the exposure, its rotation as extracted, the projection undone; none without one") {
     R::ExtractedCamera camera = Camera3d();
     camera.exposure = 0.25F;
     const std::optional<R::Pass3D> none = R::Queue3d(camera, {}, {}, {});
     REQUIRE(none.has_value());
     CHECK_MESSAGE(!none->skybox.has_value(), "[env-sky-none] no Skybox, no sky");
 
-    const M::Quaternion turn = M::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, std::numbers::pi_v<float> / 2.0F);
-    camera.skybox = R::CameraSkybox{R::TextureId{7}, 1000.0F, turn};
+    const M::Quaternion cubeFromWorld = M::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, std::numbers::pi_v<float> / 2.0F);
+    camera.skybox = R::CameraSkybox{R::TextureId{7}, 1000.0F, cubeFromWorld};
     const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {}, {});
     REQUIRE((pass.has_value() && pass->skybox.has_value()));
     const R::PassSkybox& sky = *pass->skybox;
     CHECK_MESSAGE((sky.cube == R::TextureId{7} && Near(sky.brightness, 250.0F)), "[env-sky-exposure] brightness x exposure (skybox/mod.rs:79)");
-    const M::Quaternion inverse = M::Inverse(turn);
-    CHECK_MESSAGE((Near(sky.cubeFromWorld.x, inverse.x) && Near(sky.cubeFromWorld.y, inverse.y) && Near(sky.cubeFromWorld.z, inverse.z) &&
-                   Near(sky.cubeFromWorld.w, inverse.w)),
-                  "[env-sky-rotation] the inverse of the sky's rotation (skybox/mod.rs:80)");
+    CHECK_MESSAGE((sky.cubeFromWorld.x == cubeFromWorld.x && sky.cubeFromWorld.y == cubeFromWorld.y && sky.cubeFromWorld.z == cubeFromWorld.z &&
+                   sky.cubeFromWorld.w == cubeFromWorld.w),
+                  "[env-sky-cube-from-world] the cube's rotation as extracted");
     // viewFromClip takes clip space back to view space: the clip point of a view point comes back.
-    const M::Matrix4 clipFromView = M::Multiply(camera.view.clipFromWorld, sky.worldFromView);
-    const M::Matrix4 identity = M::Multiply(sky.viewFromClip, clipFromView);
+    const M::Matrix4 identity = M::Multiply(sky.viewFromClip, camera.computed.clipFromView);
     bool inverts = true;
     for (std::size_t i = 0; i < 16; ++i) inverts = inverts && Near(identity.values[i], (i % 5 == 0) ? 1.0F : 0.0F, 1e-3F);
-    CHECK_MESSAGE((inverts && Near(sky.worldFromView.values[12], 1.0F) && Near(sky.worldFromView.values[14], -2.0F)),
-                  "[env-sky-matrices] the camera's view to world, and clip to view space");
+    CHECK_MESSAGE((inverts && Near(pass->worldFromView.values[12], 1.0F) && Near(pass->worldFromView.values[14], -2.0F)),
+                  "[env-sky-matrices] clip to view space; the pass's view to world");
+}
+
+TEST_CASE("pipeline3d: the sky after the opaque depth-tested draws, before the blended and the not depth-tested") {
+    R::ExtractedCamera camera = Camera3d();
+    camera.skybox = R::CameraSkybox{R::TextureId{7}, 1000.0F, M::Quaternion{}};
+    const auto queued = [](const std::uint64_t entity, const float z, const R::BlendMode blend, const bool depthTest) {
+        R::Queued3dDraw draw;
+        draw.entity = entity;
+        draw.origin = {0.0F, 0.0F, z};
+        draw.blend = blend;
+        draw.depthTest = depthTest;
+        draw.vertices.resize(3);
+        draw.indices = {0, 1, 2};
+        draw.instances.push_back(R::Instance3D{});
+        return draw;
+    };
+    const auto drawsBefore = [&](const std::vector<R::Queued3dDraw>& draws) {
+        const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {}, draws);
+        REQUIRE((pass.has_value() && pass->skybox.has_value()));
+        return std::pair{pass->skybox->drawsBefore, pass->draws.size()};
+    };
+    CHECK_MESSAGE((drawsBefore({}) == std::pair<std::size_t, std::size_t>{0, 0}), "[env-sky-no-draws] no draws: before nothing");
+    const std::vector<R::Queued3dDraw> mixed{queued(1, 3.0F, R::BlendMode::Alpha, true), queued(2, 4.0F, R::BlendMode::Opaque, true),
+                                             queued(3, 2.0F, R::BlendMode::Opaque, false), queued(4, 5.0F, R::BlendMode::Opaque, true)};
+    CHECK_MESSAGE((drawsBefore(mixed) == std::pair<std::size_t, std::size_t>{2, 4}),
+                  "[env-sky-after-opaque] after the two opaque depth-tested, before the blended and the one not depth-tested");
+    const std::vector<R::Queued3dDraw> opaque{queued(1, 3.0F, R::BlendMode::Opaque, true), queued(2, 4.0F, R::BlendMode::Opaque, true)};
+    CHECK_MESSAGE((drawsBefore(opaque) == std::pair<std::size_t, std::size_t>{2, 2}), "[env-sky-all-opaque] all opaque: after all of them");
+}
+
+TEST_CASE("environment: a Skybox as extracted: its cube, its brightness, the inverse of its rotation") {
+    R::RenderImages images;
+    R::RenderTextures textures;
+    R::Skybox skybox;
+    skybox.image = std::make_shared<const I::ImageData>(HalfFloatCube(4, 1));
+    skybox.brightness = 300.0F;
+    skybox.rotation = M::MakeQuaternionFromAxisAngle({0.0F, 1.0F, 0.0F}, std::numbers::pi_v<float> / 2.0F);
+    const std::optional<R::CameraSkybox> sky = R::SkyboxOf(skybox, nullptr, images, textures);
+    REQUIRE(sky.has_value());
+    const M::Quaternion inverse = M::Inverse(skybox.rotation);
+    CHECK_MESSAGE((sky->brightness == 300.0F && textures.Find(sky->cube) != nullptr), "[env-sky-extracted] its cube's texture, its brightness");
+    CHECK_MESSAGE((Near(sky->cubeFromWorld.x, inverse.x) && Near(sky->cubeFromWorld.y, inverse.y) && Near(sky->cubeFromWorld.z, inverse.z) &&
+                   Near(sky->cubeFromWorld.w, inverse.w)),
+                  "[env-sky-rotation] the inverse of the sky's rotation (skybox/mod.rs:80)");
 }
 
 TEST_CASE("pipeline3d: the view's environment: the lit materials' lanes; the cube textures' slots; none, no environment light") {

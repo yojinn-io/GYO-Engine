@@ -91,8 +91,20 @@ enum class ImageShape : std::uint8_t {
     return "Unknown";
 }
 
-// The pictures of each level: 1, or a cube's 6.
-[[nodiscard]] constexpr std::uint32_t FacesOf(const ImageShape shape) noexcept { return shape == ImageShape::Cube ? 6 : 1; }
+// The faces of a cube (+X, -X, +Y, -Y, +Z, -Z).
+inline constexpr std::uint32_t kCubeFaces = 6;
+// The pictures of each level: 1, or a cube's kCubeFaces.
+[[nodiscard]] constexpr std::uint32_t FacesOf(const ImageShape shape) noexcept { return shape == ImageShape::Cube ? kCubeFaces : 1; }
+// Whether a plane of width x height holds a cube's faces stacked top to bottom in the cube's order (square faces of its
+// width; Bevy's reinterpret_stacked_2d_as_array(6), bevy_image/src/image.rs:1442-1470).
+[[nodiscard]] constexpr bool IsStackedCube(const std::uint32_t width, const std::uint32_t height) noexcept {
+    return width > 0 && height == width * kCubeFaces;
+}
+
+// A half float of value, the lanes of an Rgba16Float texel (IEEE 754 binary16): rounded to nearest even; past the largest
+// half (65504), the largest of its sign; not a number, 0. And the value of a half.
+[[nodiscard]] std::uint16_t ToHalf(float value) noexcept;
+[[nodiscard]] float FromHalf(std::uint16_t half) noexcept;
 
 // Level `level`'s width (or height) for a level 0 of `extent` pixels.
 [[nodiscard]] constexpr std::uint32_t LevelExtent(const std::uint32_t extent, const std::uint32_t level) noexcept {
