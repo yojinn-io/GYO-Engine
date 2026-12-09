@@ -29,7 +29,7 @@ A 在撤離圖裡：
 - **顯示層不另寫可見性**：只顯示 Client World 裡有的東西；別人容器裡的件 Match 根本不送（`PvpWorld.cpp:1504-1507`），所以畫面不可能洩漏。
 - **「能不能」一律呼叫 Match 用的同一個函式**（撿起放不放得下 `PlanPickup`、碰不碰得到、翻出了沒）。
 - **擺放**：準心下方一個固定位置的「焦點卡」（第一行是動作、下面幾行是資訊），世界空間的標籤只給不是焦點的東西（玩家名字、怪物血條）。
-- **文字**：提示改成樣板＋line ID（#361 Q4 已定的約定），不再串接字串；物品是一份「種類的資料庫」：一種物品一份 `item.json`，規則用的欄位與給人看的欄位（名字、說明）合在同一個檔，給人看的不進 `rulesDigest`；取出來怎麼顯示是另一回事（Q3，使用者已定）。
+- **文字**：提示改成樣板＋line ID（#361 Q4 已定的約定），不再串接字串；物品是一份「種類的資料庫」：一種物品一份 `item.json`，規則用的欄位與給人看的欄位（名字、說明）合在同一個檔，Client 與 Match 共用、**整份進 `rulesDigest`**；取出來怎麼顯示是另一回事（Q3，使用者已定）。
 - **Engine**：互動提示與物品資訊不改 Engine。背包 tooltip 推薦只補 `gyo.ui` 的兩個機制缺口，延遲、內容、何時顯示是作者的（照 Bevy；Godot 把整個 tooltip 放在引擎裡，是分歧點，交 Q5）。
 
 ---
@@ -78,7 +78,7 @@ A 在撤離圖裡：
 ### 2.3 資料：物品定義沒有給人看的欄位
 
 - `ItemDefinition` 只有 `id`、`slots`、`weapon`、`stack`、`ammoCaliber`、`container`、`ground`（盒子與顏色）（`ItemDefinition.hpp:52-64`）。**沒有顯示名稱、說明、重量、價值、稀有度、耐久**。重量是 I5、護甲是 I6（I4 統合宣告第 227 行）。
-- 物品表進 `rulesDigest`（`Rules.cpp:326-333`），但 digest 算的是解析出來的值、不是檔案的位元組（`ContentHash.hpp:3-5`）；`HashValue(ItemDefinition)` 只 hash 規則用的欄位，**同一個檔裡的 `ground.color` 不進 hash**（註解「顏色是畫面的」，`ContentHash.cpp:69-81`）。所以給人看的欄位放在 `item.json` 不會讓兩端對不上——先例已在。
+- 物品表進 `rulesDigest`（`Rules.cpp:326-333`），但 digest 算的是解析出來的值、不是檔案的位元組（`ContentHash.hpp:3-5`）；`HashValue(ItemDefinition)` 只 hash 規則用的欄位，**同一個檔裡的 `ground.color` 不進 hash**（註解「顏色是畫面的」，`ContentHash.cpp:69-81`）。Q3 的決定把這個例外拿掉：`item.json` 整份進 digest（顏色也進）。
 - 已有的先例：商人的資料檔放 Client 讀的名字與台詞，台詞是 `{line, text}`（line ID＋文字，`assets/object_fps_pvp/merchants/outfitter/merchant.json`、`Merchants.cpp:39-40`）。
 - 呈現用的設定已有一類檔：`assets/object_fps_pvp/ui/` 的 `doors.json`、`overhead.json`、`hit_feedback.json`（例：頭頂名字的停留與淡出秒數，`present/Overhead.hpp:24-35`）。
 - 倉庫頁顯示的也是物品 id（`ItemText(item.item, …)`，`ClientWorld.cpp:2348-2350`）。
@@ -162,7 +162,7 @@ A 在撤離圖裡：
 | 門開著還是關著 | `DoorState`（Match 權威） | 是（複製） | 否（狀態） | 有 |
 | 門上鎖、要哪種鑰匙 | 之後：門的狀態加一欄（Match 權威） | 是 | 鎖的種類若是 scene 資料，照 scene 的比對 | 沒有（門卡第 191 行「之後（背包）」） |
 | 「我有沒有鑰匙」 | Client 用和 Match 同一個函式看**自己的樹**（自己的件 Client 都有） | 否（自己算） | — | 沒有 |
-| 物品名字、說明、稀有度的顏色 | `item.json` 的顯示欄位（Q3） | 否（兩端各有一份檔，Match 不用） | 否（同 `ground.color`） | 沒有（用 id 代替） |
+| 物品名字、說明、稀有度的顏色 | `item.json` 的顯示欄位（Q3） | 否（兩端各有一份檔） | **是**（整份進，Q3） | 沒有（用 id 代替） |
 | 物品的重量、價值、最大耐久 | 規則用到的值放 `item.json`（I5 重量、交易價值） | 否（兩端各有一份，經 digest 比對） | 是 | 沒有 |
 | 疊數 | `Stack`（地上的誰都看得到、容器裡的只給自己） | 是（私人資料） | 否 | 有 |
 | 目前耐久、彈匣剩幾發 | 實體的私人 component（同 `Magazine`） | 是，只給看得到的人 | 否 | `Magazine` 有；地上的槍看不到（2.4） |
@@ -179,14 +179,16 @@ A 在撤離圖裡：
 └─ OnGround{位置, 朝向}
 
 「釘子」這一種（definition 3）＝ items/nail_ammo/item.json，一份紀錄
-├─ 規則用的：slots、stack、ammo、container、ground.size、（之後）重量、價值 …  → 進 digest
-└─ 給人看的：名字、說明、稀有度的顏色、ground.color …                       → 不進 digest
+├─ 規則用的：slots、stack、ammo、container、ground.size、（之後）重量、價值 …
+└─ 給人看的：名字、說明、稀有度的顏色、ground.color …
+   整份是 Client 與 Match 共用的同一份內容，所有欄位的值都進 digest（Q3）
 ```
 
 - 種類的資料一種一份、不掛到每個實體上（地上一千件就要存與送一千份，Match 也用不到說明）；實體只指向它（Bevy 的 `Mesh3d(Handle<Mesh>)` 同一種形）。每一件不同的才是實體的 component。
 - 畫面從實體出發組資料：Frame World 已經這樣做，把名字、數量、放不放得下組好掛回同一個實體（`ShownGroundItem`，`GroundView.cpp:79-93`）。
-- 欄位進不進 digest 的判法（卡片照先例判）：**有規則讀它**就 hash（例：價值若商人或結算會算、稀有度若戰利品表會讀）；**只有人看**的不 hash（同 `ground.color`）。
-- 程式裡的分法（卡片建議，交卡 1 照源碼定）：同一個檔讀成兩個型別——規則用的 `ItemDefinition`（整個 hash）與給人看的另一個型別（不 hash）。這樣「進不進 digest」由型別決定，加欄位時放進哪個型別就決定了，不必逐欄記得要不要寫進 `HashValue`。現在的 `ground.color` 是在 `ItemDefinition` 裡、靠 `HashValue` 跳過它（`ContentHash.cpp:80-81`），規則的欄位忘了 hash 時兩端會無聲地不一致。
+- **整份進 digest**（Q3）：檔案改了（不論規則還是說明），digest 就變，舊 Client 進不來——「一個檔＝一個內容版本」，不逐欄判斷，也就不會有「規則的欄位忘了 hash、兩端無聲地不一致」。hash 的仍是解析出來的每個欄位的值、不是檔案的位元組（`ContentHash.hpp:3-5`），只改縮排不算變（卡片照現有原則判）。
+- **改判定**：現在 `ground.color` 不進 digest，有測試守（`RuleLayerTests.cpp:243` `[pvp-rules-digest-item]`）；卡 1 改成進，照規則寫改判定的檢證。門的顏色（`DoorTests.cpp:183`）與場景設施的顏色（`SafehouseTests.cpp:479-482`）是同一條舊規則（門卡純淨 Code Review 第 12 條、I2 宣告第 191 行，卡片層級），要不要一起改＝Q3-1。
+- **多語系的例外**：第二種語言來時抽出的各語言文字表（例 `text/ja.json`）不進 digest：每個玩家的語言可能不同，進了就不能同場；它只有 Client 讀、Match 不載入。`item.json` 裡留的 line ID 照常進 digest。
 - 介面的字（「{key} 拾う」）屬於動作、不屬於物品，放 `ui/`；只有某種物品專屬的動作（例：藥品的「飲む」）才寫在那種物品的紀錄裡。
 
 ### 4.2 誰判「準心對到什麼」
@@ -307,9 +309,11 @@ A 在撤離圖裡：
 卡片原本建議 B，理由是「進 digest 會讓改錯字對不上」——**這個理由錯了**：digest 算的是解析後的規則值，`ground.color` 已經是同一個檔裡不進 hash 的顯示欄位（第 2.3 節）。A 的缺點因此不成立。
 
 **使用者的決定（2026-12-09，本卡會話）**：原話「我的意思是，這些item其實就是一個類數據庫，取用顯示，是另一回事，文件就是何在一起的。」（「何在一起」應是「合在一起」。）
-- **A′**：一種物品一份 `item.json`，規則用的與給人看的欄位合在一起；給人看的欄位不進 `rulesDigest`（照 `ground.color`）；取出來怎麼顯示由畫面那一側決定。文字照 #361 Q4 寫成 `{line, text}`，第二種語言來時把 `text` 抽成字串表、紀錄裡留 line ID。
+- **A′**：一種物品一份 `item.json`，規則用的與給人看的欄位合在一起；整個檔是 Client 與 Match 共用的，hash 一起算，檔案改了 digest 整個重算（使用者補充的原話：「整個檔都是client和Match共用的。hash也一起算。如果item Edit改了這個檔案，整個hash重算。」）；取出來怎麼顯示由畫面那一側決定。文字照 #361 Q4 寫成 `{line, text}`，第二種語言來時把 `text` 抽成字串表、紀錄裡留 line ID。
 - **比過的**：A（放 `item.json`，卡片當時以為會進 digest）、B（另一份呈現檔）、C（全遊戲字串表）。
-- **理由**：物品是種類的資料庫，一種一份紀錄；顯示是取用的事，不該讓同一種物品的資料散在兩個檔。
+- **理由**：物品是種類的資料庫，一種一份紀錄；顯示是取用的事，不該讓同一種物品的資料散在兩個檔。Client 與 Match 本來就從同一份內容出貨、內容不一致時進不了場，所以「改說明也要兩端一起更新」的代價小，換到「一個檔＝一個內容版本」。
+
+**Q3-1（待定）門與場景設施的顏色要不要也進 digest**：A 一起改（同一個原則、同一個答案；門與設施的測試改判定）／B 只改物品（範圍小；同一個問題兩種答案）。**建議 A**。證據：第 4.1 節。
 - **出處**：本卡會話 2026-12-09，經使用者兩次說明後確認（前兩次卡片的回答把「存在哪」和「誰持有」講成要拆檔，被使用者指正）。
 
 ### Q4　背包裡的物品資訊用什麼形式
