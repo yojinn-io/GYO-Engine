@@ -24,14 +24,14 @@ Owner：「任務卡」動畫 Profile 實作（GYO2 主會話 2026-12-08 開）�
 | S3 | Loader 樣板重複；型別名字串在同一個 header 寫兩次 | **改一半**：三個 loader 的 `kTypeName` 改取 `Asset::AssetTypeName<Output>::value`，型別名只剩一個來源。Loader 樣板（`JsonDocumentLoader<…>`）併進後續 S8；`TimelineLoader` 同樣寫兩次，也留給 S8 |
 | S4 | `CanonicalBytes` 只有測試在用，靠手動列舉欄位 | **不改**：宣告第 4.3 節，M3 的 `CharacterDigest` 收它（跨行程比對，`operator==` 做不到）。漏列欄位的風險在 M3 接 digest 時再看 |
 | S5 | 用「tag＋只在某 tag 下有效的欄位」取代 sum type | **後續候選**：改的是 `ProfileDocument`、`CompiledProfile` 的公開型別，牽動 codec、Compile、Resolve、`CanonicalBytes`，估 4～6 小時，超過這次預算。轉主會話 |
-| S6 | 同層的順序裡「寫了幾個維度」是語法上的計數，寫一個涵蓋全部值的維度就能提高排名 | **不改，轉主會話**：具體度與平手規則是使用者 2026-12-08 Q3 的決定（宣告第 3.2、4.1 節）。別家：CSS 的 specificity 也是語法計數（`:is()` 寫滿也加分），Unity、Godot 沒有具體度。審查提的替代：只用 priority、或以集合的真子集判特定性 |
-| S7 | 壓制以「層對層」的靜態圖判循環：兩條不會同時成立的規則互壓也算循環；`"*"` 實際只能出現在一層 | **不改，轉主會話**：宣告第 4.1 節第 4 點寫明「壓制關係無循環，照編譯時的拓撲順序套」。這是真的限制（例：死亡與表情動作分在兩層、都寫 `"*"`、條件互斥，會被拒）。改成逐規則要以可同時成立的規則對判循環，執行時的套用順序也要跟著改 |
+| S6 | 同層的順序裡「寫了幾個維度」是語法上的計數，寫一個涵蓋全部值的維度就能提高排名 | **不改，轉主會話**〔**使用者核定：維持**（2026-12-09，原話「#462 三題維持」，HANDOFF `-1209-462-s6-s7-s13-keep`）〕：具體度與平手規則是使用者 2026-12-08 Q3 的決定（宣告第 3.2、4.1 節）。別家：CSS 的 specificity 也是語法計數（`:is()` 寫滿也加分），Unity、Godot 沒有具體度。審查提的替代：只用 priority、或以集合的真子集判特定性 |
+| S7 | 壓制以「層對層」的靜態圖判循環：兩條不會同時成立的規則互壓也算循環；`"*"` 實際只能出現在一層 | **不改，轉主會話**〔**使用者核定：維持**（2026-12-09，原話「#462 三題維持」，HANDOFF `-1209-462-s6-s7-s13-keep`）〕：宣告第 4.1 節第 4 點寫明「壓制關係無循環，照編譯時的拓撲順序套」。這是真的限制（例：死亡與表情動作分在兩層、都寫 `"*"`、條件互斥，會被拒）。改成逐規則要以可同時成立的規則對判循環，執行時的套用順序也要跟著改 |
 | S8 | `Condition` 的位元佈局（每 word 64 位）寫在 Compile 與 Resolve 兩處 | **改**：`Condition` 加 `kBitsPerWord`、`WordsFor`、`Set`、`Has`，Compile 與 Resolve 只呼叫它們 |
 | S9 | ID 的強型別只做一半；兩份測試各寫了一個相同的 `Input` builder | **M3 再判**：第一個真正的使用者是 M3 的「遊戲狀態 → `ResolveInput`」函式；那時看它需要的形狀，再決定收進 `animation` |
 | S10 | 固定容量的序列手寫兩次，容量要傳兩次，`+ 1` 藏在實作裡 | **後續候選**：`LayerFade`、`PlanLayer` 是公開型別；改成共用的固定容量序列約 2 小時，牽動淡出的突變。轉主會話 |
 | S11 | `Evaluate` 的參數必須來自同一次 `Bind`，只檢查大小，沒查索引；`sampleCount == 0` 仍讀 `samples[0]` | **不改**：索引的檢查是誤用的守衛（AGENTS §3）。`Resolve` 寫的條目至少一個取樣；手寫的 Plan 是呼叫端的程式錯誤 |
 | S12 | `CheckCoverage` 只用 Model 的型別、重算 `unmatchedTarget` 已有的資料、共用錯誤碼、參數名 `binding` 易讀錯 | **改一半**：參數改名 `names`。不改用 `unmatchedTarget`：`Retarget.hpp` 寫明呼叫端在 retarget 前會拿掉不要的綁定，拿掉的節點不在 `unmatchedTarget` 裡，所以要看 `bindings`（審查的第 2 點不成立；理由寫進 `Binding.hpp` 與文件第 7.2 節）。位置與 `IncompatibleSkeleton` 是宣告第 5 節定的，不改 |
-| S13 | `BuildMask` 的套用順序固定（include → exclude → weights），三種清單的作用範圍不對稱 | **不改，轉主會話**：宣告第 3.3 節、修訂 1 定的形狀。審查的替代：作者排順序的操作清單 `{node, weight, subtree}`，一個迴圈涵蓋三種 |
+| S13 | `BuildMask` 的套用順序固定（include → exclude → weights），三種清單的作用範圍不對稱 | **不改，轉主會話**〔**使用者核定：維持**（2026-12-09，原話「#462 三題維持」，HANDOFF `-1209-462-s6-s7-s13-keep`）〕：宣告第 3.3 節、修訂 1 定的形狀。審查的替代：作者排順序的操作清單 `{node, weight, subtree}`，一個迴圈涵蓋三種 |
 | S14 | enum 與字串的對應靠陣列位置加一（含 `Math::TimeWrap`） | **改**：`WordOf<E>{word, value}` 的對照表，`Word` 直接回 enumerator（`ProfileCodec.cpp`） |
 
 ## nit
@@ -61,7 +61,7 @@ Owner：「任務卡」動畫 Profile 實作（GYO2 主會話 2026-12-08 開）�
 
 ## 轉主會話
 
-1. S6（具體度是語法計數）、S7（壓制以層判循環）、S13（遮罩的套用順序固定）：都是已核准的設計，審查有論點，卡片不改。由使用者決定要不要重開。
+1. S6（具體度是語法計數）、S7（壓制以層判循環）、S13（遮罩的套用順序固定）：都是已核准的設計，審查有論點，卡片不改。由使用者決定要不要重開。〔**使用者核定：維持**（2026-12-09，原話「#462 三題維持」，HANDOFF `-1209-462-s6-s7-s13-keep`）〕
 2. S5（sum type）、S10（固定容量序列）：後續候選，公開型別的形狀，超過這次預算。
 3. S2、S3 的其餘：併進後續 S8（嚴格 JSON 讀取與 Loader 樣板共用到 `json`／`asset`，含 `timeline`）。
 

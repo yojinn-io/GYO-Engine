@@ -600,6 +600,12 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 9. 研究 14 節留下的三題：正式名字（上面第 1 點）、`Wrap` 用 `Math::TimeWrap`（第 2.3 節）、遮罩檔名 `bone_masks.json`、asset 型別 `bone_masks`（第 3 節）。
 10. 純淨 Code Review 分兩次（Engine、遊戲）。
 
+**純淨 Code Review① 轉交的三題**（使用者核定：**維持**，2026-12-09，原話「#462 三題維持」，HANDOFF `-1209-462-s6-s7-s13-keep`；程式不改，審查的論點與替代在 dev_log `2026_12_09_gyo2_animation_pure_review_1`）：
+
+1. S6：具體度照字面上寫了幾個維度算（第 3.2 節 `rules[].when`、第 4.1 節第 2 點）。
+2. S7：壓制循環照層對層判，條件互斥的兩條規則互壓也拒絕（第 4.1 節第 4 點）。
+3. S13：遮罩的套用順序固定為 include → exclude → weights（第 3.3 節）。
+
 ## 11. 未確認
 
 - 基準的檔案大小（節點數 × 情境數）：估 0.3～0.8 MB，M0 實際產生後確認；超過 1 MB 減時刻數。
