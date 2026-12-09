@@ -24,8 +24,8 @@ struct RegistrationRequest final {
 };
 
 struct RegistrationPlan final {
-    std::size_t catalog{};              // index into content.manifest.catalogs
-    std::optional<std::size_t> entry;   // the entry updated in that catalog; none: a new entry at its end
+    std::size_t catalog{};                   // index into content.manifest.catalogs
+    bool update{};                           // the id is in that catalog; false: a new entry at its end
     std::optional<std::string> previousPath; // an updated entry's old path, when it changes
 };
 
@@ -36,17 +36,16 @@ struct RegistrationPlan final {
 [[nodiscard]] Result<RegistrationPlan> PlanRegistration(const GYO::Engine::Asset::Content& content,
                                                         const RegistrationRequest& request);
 
-// The catalog after the plan, as data: the entry appended, or the updated entry with the new path.
+// The catalog after the request, as data: the entry with the request's id given the new path, or the entry appended
+// when the catalog has no such id.
 [[nodiscard]] GYO::Engine::Asset::Catalog PlannedCatalog(const GYO::Engine::Asset::Catalog& catalog,
-                                                         const RegistrationPlan& plan,
                                                          const RegistrationRequest& request);
 
-// The catalog text after the plan (the plan made for this text's catalog). An update replaces only the path value of
-// that entry; a new entry follows the last one on a line of its own with its indentation, or opens an empty array.
-// The result is read again and must be PlannedCatalog of what the text read as. InvalidCatalog when the text is not a
-// catalog asset reads, or the entry cannot be located in it; InvalidRegistration when a value cannot be written as
-// JSON.
-[[nodiscard]] Result<std::string> EditCatalogText(std::string_view text, const RegistrationPlan& plan,
-                                                  const RegistrationRequest& request);
+// The catalog text after the request. The entry with the request's id gets only its path value replaced (a text
+// whose entry already has that path comes back as it is); without one, a new entry follows the last one on a line of
+// its own, with its indentation and line ending, or opens an empty array. The result is read again and must be
+// PlannedCatalog of what the text read as. InvalidCatalog when the text is not a catalog asset reads, or the entry or
+// the assets array cannot be located in it; InvalidRegistration when a value cannot be written as JSON.
+[[nodiscard]] Result<std::string> EditCatalogText(std::string_view text, const RegistrationRequest& request);
 
 } // namespace audio_editor

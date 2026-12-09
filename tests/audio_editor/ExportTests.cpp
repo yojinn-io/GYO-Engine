@@ -159,9 +159,11 @@ TEST_CASE("ExportSound refuses to overwrite its source, content.json or a catalo
 
     ExportRequest request = Request(workspace, "game.audio.raw", "audio/raw.wav");
     request.sourcePath = Utf8(workspace.content / "audio" / "raw.wav");
+    const auto rawBytes = ReadBytes(workspace.content / "audio" / "raw.wav");
     auto refused = ExportSound(request);
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().code == ErrorCode::InvalidRegistration);
+    CHECK(ReadBytes(workspace.content / "audio" / "raw.wav") == rawBytes);
 
     // A catalog named like a clip: the clip may not replace it.
     WriteContent(workspace.content, {{"asset_catalog.json", kCatalog}, {"audio/list.wav", R"({"version": 1, "assets": []})"}});
@@ -209,4 +211,18 @@ TEST_CASE("ExportSound updates an id in the catalog that has it and leaves the o
     CHECK(added->catalog == "audio.json");
     CHECK(ReadText(workspace.content / "asset_catalog.json") == kCatalog);
     CHECK(ReadText(workspace.content / "audio.json").find("\"id\": \"game.audio.new\"") != std::string::npos);
+}
+
+TEST_CASE("ExportSound never replaces another registered asset's file, whatever the case of the path") {
+    const Workspace workspace = MakeWorkspace("other-asset", "mono_44100_pcm16.wav", kCatalog);
+    WriteText(workspace.content / "audio" / "shot.wav", "ORIGINAL");
+    // The same path as another id: refused by the registration.
+    auto refused = ExportSound(Request(workspace, "game.audio.new", "audio/shot.wav"));
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().code == ErrorCode::InvalidRegistration);
+    // Another case: the same file where names ignore case (macOS and Windows by default), refused; another file where
+    // they do not (Linux), written beside it. Either way the other asset's file stays.
+    const auto other = ExportSound(Request(workspace, "game.audio.new", "Audio/Shot.wav"));
+    if (!other) CHECK(other.error().code == ErrorCode::InvalidRegistration);
+    CHECK(ReadText(workspace.content / "audio" / "shot.wav") == "ORIGINAL");
 }

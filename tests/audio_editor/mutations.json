@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the audio editor's command line (tools/audio_editor: the clip format, the registration in a content root, the commands); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-cli-read-failed finds the executable at <build>/../../_tools/audio_editor/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing (ReadContent gives what was planned unless another writer changes the files between the two steps); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
+ "description": "Mutants of the audio editor's command line (tools/audio_editor: the clip format, the registration in a content root, the commands); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-overwrite-other-asset runs where file names ignore case (macOS, Windows): on Linux the other case is another file. tools-audio-cli-read-failed finds the executable at <build>/../../_tools/audio_editor/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing and the check that the catalog did not change between its two reads (both differ only when another writer changes the files in between); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
  "mutants": [
   {
    "id": "tools-audio-resample-cutoff",
@@ -143,7 +143,7 @@
    "replace": "std::vector<std::string> kept{\n",
    "target": "gyo_audio_editor_tests",
    "cases": "ExportSound refuses to overwrite*",
-   "expect": "TEST CASE:\\s+ExportSound refuses to overwrite"
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-rate-kept",
@@ -156,7 +156,7 @@
    "replace": "planes.push_back(Resample(edited, source.sampleRate, source.sampleRate));",
    "target": "gyo_audio_editor_tests",
    "cases": "ExportSound writes the clip*",
-   "expect": "TEST CASE:\\s+ExportSound writes the clip"
+   "expect": "CHECK\\( report->frames == 653 \\) is NOT correct"
   },
   {
    "id": "tools-audio-catalog-reformat",
@@ -169,7 +169,7 @@
    "replace": "    return std::string(Asset::WriteCatalog(*reread).value());\n}",
    "target": "gyo_audio_editor_tests",
    "cases": "C2*",
-   "expect": "TEST CASE:\\s+C2"
+   "expect": "CHECK\\( added\\.text == Replaced"
   },
   {
    "id": "tools-audio-dup-id-accepted",
@@ -182,7 +182,7 @@
    "replace": "if (existing.id.Text() == request.id && catalog == plan.catalog) {",
    "target": "gyo_audio_editor_tests",
    "cases": "A registered id stays in its catalog*",
-   "expect": "TEST CASE:\\s+A registered id stays in its catalog"
+   "expect": "CHECK\\( kept->catalog == 1 \\) is NOT correct"
   },
   {
    "id": "tools-audio-update-drops-fields",
@@ -195,7 +195,7 @@
    "replace": "edited.replace(begin, end - begin, \"{\\\"id\\\": \\\"\" + request.id + \"\\\", \\\"type\\\": \\\"\" + request.type + \"\\\", \\\"path\\\": \" + *path + \"}\");",
    "target": "gyo_audio_editor_tests",
    "cases": "E1*",
-   "expect": "TEST CASE:\\s+E1"
+   "expect": "REQUIRE\\( edited\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-new-in-wrong-catalog",
@@ -204,11 +204,11 @@
     "tools-port-declaration 7.2 T1"
    ],
    "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "RegistrationPlan plan{named.value_or(0), std::nullopt, std::nullopt};",
-   "replace": "RegistrationPlan plan{0, std::nullopt, std::nullopt};",
+   "find": "RegistrationPlan plan{named.value_or(0), false, std::nullopt};",
+   "replace": "RegistrationPlan plan{0, false, std::nullopt};",
    "target": "gyo_audio_editor_tests",
    "cases": "A new id goes to the catalog named*",
-   "expect": "TEST CASE:\\s+A new id goes to the catalog named"
+   "expect": "CHECK\\( named->catalog == 1 \\) is NOT correct"
   },
   {
    "id": "tools-audio-type-change-accepted",
@@ -221,7 +221,7 @@
    "replace": "if (false) {",
    "target": "gyo_audio_editor_tests",
    "cases": "C5*",
-   "expect": "TEST CASE:\\s+C5"
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-shared-path-accepted",
@@ -234,7 +234,7 @@
    "replace": "} else if (false) {",
    "target": "gyo_audio_editor_tests",
    "cases": "C5*",
-   "expect": "TEST CASE:\\s+C5"
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-other-catalog-accepted",
@@ -247,7 +247,7 @@
    "replace": "if (false) {",
    "target": "gyo_audio_editor_tests",
    "cases": "A registered id stays in its catalog*",
-   "expect": "TEST CASE:\\s+A registered id stays in its catalog"
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-id-form",
@@ -260,7 +260,7 @@
    "replace": "if (request.id.empty()) {",
    "target": "gyo_audio_editor_tests",
    "cases": "C6*",
-   "expect": "TEST CASE:\\s+C6"
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-not-wav-accepted",
@@ -269,11 +269,11 @@
     "tools-port-declaration 7.2 T1"
    ],
    "file": "tools/audio_editor/src/SoundExport.cpp",
-   "find": "if (Asset::PathExtension(request.path) != kWavFormat) {",
+   "find": "if (Asset::PathExtension(request.path) != WavLoader::kFormats.front()) {",
    "replace": "if (false) {",
    "target": "gyo_audio_editor_tests",
    "cases": "ExportSound refuses to overwrite*",
-   "expect": "TEST CASE:\\s+ExportSound refuses to overwrite"
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-overwrite-catalog",
@@ -286,7 +286,37 @@
    "replace": "(void)name;",
    "target": "gyo_audio_editor_tests",
    "cases": "ExportSound refuses to overwrite*",
-   "expect": "TEST CASE:\\s+ExportSound refuses to overwrite"
+   "expect": "CHECK\\( ReadText\\(workspace\\.content / \\\"audio\\\" / \\\"list\\.wav\\\"\\) == "
+  },
+  {
+   "id": "tools-audio-overwrite-other-asset",
+   "what": "the clip may replace another registered asset's file named in another case",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/SoundExport.cpp",
+   "find": "if (entry.id.Text() != request.id) kept.push_back(Asset::JoinContentRoot(request.contentRoot, entry.path));",
+   "replace": "(void)entry;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "ExportSound never replaces*",
+   "platforms": [
+    "darwin",
+    "win32"
+   ],
+   "expect": "CHECK\\( ReadText\\(workspace\\.content / \\\"audio\\\" / \\\"shot\\.wav\\\"\\) == \\\"ORIGINAL\\\" \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-crlf-ignored",
+   "what": "a new line ends in LF in a CRLF catalog",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "return end != std::string_view::npos && end > 0 && text[end - 1] == '\\r' ? \"\\r\\n\" : \"\\n\";",
+   "replace": "return \"\\n\";",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A new line follows*",
+   "expect": "CHECK\\( crlf\\.text =="
   },
   {
    "id": "tools-audio-cli-read-failed",

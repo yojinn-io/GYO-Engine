@@ -6,8 +6,6 @@
 #include "audio_editor/Registration.hpp"
 
 #include "engine/asset/Catalog.hpp"
-#include "engine/json/Document.hpp"
-#include "engine/json/Writer.hpp"
 
 #include <optional>
 #include <string>
@@ -18,7 +16,6 @@
 using namespace audio_editor;
 using namespace audio_editor_tests;
 namespace Asset = GYO::Engine::Asset;
-namespace Json = GYO::Engine::Json;
 
 namespace {
 
@@ -60,7 +57,7 @@ struct Registered final {
 Registered Register(const std::string_view text, const RegistrationRequest& request) {
     const auto plan = PlanRegistration(ContentOf({{"catalog.json", std::string(text)}}), request);
     REQUIRE(plan.has_value());
-    auto edited = EditCatalogText(text, *plan, request);
+    auto edited = EditCatalogText(text, request);
     REQUIRE(edited.has_value());
     return {*plan, std::move(edited).value()};
 }
@@ -86,7 +83,7 @@ std::string Replaced(std::string text, const std::string_view from, const std::s
 
 TEST_CASE("C2: a new entry follows the last one and every other byte stays") {
     const Registered added = Register(kCatalog, Request("game.audio.reload", "sound", "audio/reload.wav"));
-    CHECK_FALSE(added.plan.entry.has_value());
+    CHECK_FALSE(added.plan.update);
     CHECK_FALSE(added.plan.previousPath.has_value());
     CHECK(added.text == Replaced(kCatalog, "\"fonts/ui.ttf\" }",
                                  "\"fonts/ui.ttf\" },\n    {\"id\": \"game.audio.reload\", \"type\": \"sound\", "
@@ -95,7 +92,7 @@ TEST_CASE("C2: a new entry follows the last one and every other byte stays") {
 
 TEST_CASE("C3: an existing entry changes only its path value, with its previous path") {
     const Registered moved = Register(kCatalog, Request("game.audio.shot", "sound", "audio/shot_v2.wav"));
-    CHECK(moved.plan.entry == std::optional<std::size_t>(1));
+    CHECK(moved.plan.update);
     CHECK(moved.plan.previousPath == std::optional<std::string>("audio/shot.wav"));
     // Only the path value changes; the entry keeps its two-line layout.
     CHECK(moved.text == Replaced(kCatalog, "\"audio/shot.wav\"", "\"audio/shot_v2.wav\""));
@@ -130,10 +127,9 @@ TEST_CASE("C6: an entry the catalog rules refuse is not registered, and a text t
         CAPTURE(path);
         CHECK(Refusal(kCatalog, Request("game.audio.new", "sound", path)) == ErrorCode::InvalidRegistration);
     }
-    const RegistrationPlan add{0, std::nullopt, std::nullopt};
     for (const char* text : {R"({"version": 2, "assets": []})", "not json"}) {
         CAPTURE(text);
-        const auto edited = EditCatalogText(text, add, Request("a", "sound", "a.wav"));
+        const auto edited = EditCatalogText(text, Request("a", "sound", "a.wav"));
         REQUIRE_FALSE(edited.has_value());
         CHECK(edited.error().code == ErrorCode::InvalidCatalog);
     }
@@ -146,11 +142,11 @@ TEST_CASE("C7: the plan places the entry by its id") {
     const auto update = PlanRegistration(content, Request("b", "text", "c.txt"));
     REQUIRE(update.has_value());
     CHECK(update->catalog == 0);
-    CHECK(update->entry == std::optional<std::size_t>(1));
+    CHECK(update->update);
     CHECK(update->previousPath == std::optional<std::string>("b.txt"));
     const auto add = PlanRegistration(content, Request("c", "text", "c.txt"));
     REQUIRE(add.has_value());
-    CHECK_FALSE(add->entry.has_value());
+    CHECK_FALSE(add->update);
 }
 
 // An update keeps the entry's other fields: the catalog keeps members it does not know as written.
@@ -165,34 +161,19 @@ TEST_CASE("E1: updating an entry changes only its path value") {
 }
 )";
     const Registered moved = Register(catalog, Request("fixture", "custom.designer-data", "data/v2 \"q\".txt"));
-    CHECK(moved.plan.entry == std::optional<std::size_t>(0));
+    CHECK(moved.plan.update);
     CHECK(moved.plan.previousPath == std::optional<std::string>("data.txt"));
     CHECK(moved.text == Replaced(catalog, "\"data.txt\"", R"("data/v2 \"q\".txt")"));
 }
 
 TEST_CASE("E3: the asset contract's metadata case keeps its metadata through an update") {
-    const auto cases = Json::Parse(ReadText(GYO_ASSET_CONTRACT_FIXTURE));
-    REQUIRE(cases.has_value());
-    std::optional<Json::Value> catalog;
-    for (const Json::Value test : cases->Root().AsObject()->Find("cases")->AsArray().value()) {
-        if (test.AsObject()->Find("name")->AsString().value() == "valid-custom-type-and-metadata") {
-            catalog = test.AsObject()->Find("catalogs")->AsObject()->Find("catalog.json");
-        }
-    }
-    REQUIRE(catalog.has_value());
-    std::string text;
-    Json::Writer writer(text, {.indent = 2});
-    Json::WriteValue(writer, *catalog);
-    REQUIRE(writer.Finish().has_value());
-
-    const Registered moved = Register(text, Request("fixture", "custom.designer-data", "data2.txt"));
+    // asset's own contract case, written by hand with members asset does not know.
+    const std::string text = ReadText(GYO_ASSET_CONTRACT_CATALOG);
+    const Registered moved = Register(text, Request("sample.readme", "text", "docs/readme2.txt"));
+    CHECK(moved.text == Replaced(text, R"("path": "docs/readme.txt")", R"("path": "docs/readme2.txt")"));
     const auto reread = Asset::ParseCatalog(moved.text);
     REQUIRE(reread.has_value());
-    const auto original = Asset::ParseCatalog(text);
-    REQUIRE(original.has_value());
-    Asset::Catalog expected = *original;
-    expected.assets.at(0).path = "data2.txt";
-    CHECK(*reread == expected);
+    CHECK_FALSE(reread->extra.empty());
     CHECK_FALSE(reread->assets.at(0).extra.empty());
 }
 
@@ -204,6 +185,31 @@ TEST_CASE("E4: a nested member named like path before the entry's own is left al
           R"({"version": 1, "assets": [{"meta": {"type": "keep", "path": "keep.txt"}, "id": "a", "type": "text", "path": "b.txt"}]})");
 }
 
+TEST_CASE("A new line follows the text's line ending and indentation, and an unchanged path leaves the text") {
+    const Registered crlf = Register("{\r\n  \"version\": 1,\r\n  \"assets\": [\r\n    {\"id\": \"a\", \"type\": \"sound\", "
+                                     "\"path\": \"a.wav\"}\r\n  ]\r\n}\r\n",
+                                     Request("b", "sound", "b.wav"));
+    CHECK(crlf.text == "{\r\n  \"version\": 1,\r\n  \"assets\": [\r\n    {\"id\": \"a\", \"type\": \"sound\", \"path\": \"a.wav\"},"
+                       "\r\n    {\"id\": \"b\", \"type\": \"sound\", \"path\": \"b.wav\"}\r\n  ]\r\n}\r\n");
+    const Registered tabs = Register("{\n\t\"version\": 1,\n\t\"assets\": []\n}\n", Request("a", "sound", "a.wav"));
+    CHECK(tabs.text == "{\n\t\"version\": 1,\n\t\"assets\": [\n\t\t{\"id\": \"a\", \"type\": \"sound\", \"path\": \"a.wav\"}\n\t]\n}\n");
+    // The path written with an escape is the same path: nothing to change.
+    constexpr const char* escaped = R"({"version": 1, "assets": [{"id": "a", "type": "sound", "path": "s\/a.wav"}]})";
+    const Registered same = Register(escaped, Request("a", "sound", "s/a.wav"));
+    CHECK(same.plan.update);
+    CHECK(same.text == escaped);
+}
+
+// A one-line catalog: the new entry gets a line of its own, one level in.
+TEST_CASE("Only the top-level assets array is the one edited") {
+    constexpr const char* catalog =
+        R"({"version": 1, "note": "\"assets\": [", "meta": {"assets": [{"id": "x"}]}, "assets": [{"id": "a", "type": "text", "path": "a.txt"}]})";
+    const Registered added = Register(catalog, Request("b", "text", "b.txt"));
+    CHECK(added.text == Replaced(catalog, R"("path": "a.txt"})", R"("path": "a.txt"},)"
+                                                                   "\n  "
+                                                                   R"({"id": "b", "type": "text", "path": "b.txt"})"));
+}
+
 TEST_CASE("A new id goes to the catalog named, or to the first one content.json lists") {
     const Asset::Content content =
         ContentOf({{"base.json", R"({"version": 1, "assets": [{"id": "a", "type": "sound", "path": "a.wav"}]})"},
@@ -211,11 +217,11 @@ TEST_CASE("A new id goes to the catalog named, or to the first one content.json 
     const auto first = PlanRegistration(content, Request("n", "sound", "n.wav"));
     REQUIRE(first.has_value());
     CHECK(first->catalog == 0);
-    CHECK_FALSE(first->entry.has_value());
+    CHECK_FALSE(first->update);
     const auto named = PlanRegistration(content, Request("n", "sound", "n.wav", "audio.json"));
     REQUIRE(named.has_value());
     CHECK(named->catalog == 1);
-    CHECK_FALSE(named->entry.has_value());
+    CHECK_FALSE(named->update);
     CHECK(Refusal(content, Request("n", "sound", "n.wav", "other.json")) == ErrorCode::InvalidRegistration);
 }
 
@@ -226,7 +232,7 @@ TEST_CASE("A registered id stays in its catalog, and another catalog named for i
     const auto kept = PlanRegistration(content, Request("b", "sound", "b2.wav"));
     REQUIRE(kept.has_value());
     CHECK(kept->catalog == 1);
-    CHECK(kept->entry == std::optional<std::size_t>(0));
+    CHECK(kept->update);
     CHECK(kept->previousPath == std::optional<std::string>("b.wav"));
     const auto same = PlanRegistration(content, Request("b", "sound", "b2.wav", "audio.json"));
     REQUIRE(same.has_value());

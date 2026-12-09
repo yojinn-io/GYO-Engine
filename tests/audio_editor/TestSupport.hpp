@@ -30,7 +30,9 @@ inline std::string ReadText(const std::filesystem::path& path) {
 
 inline void WriteText(const std::filesystem::path& path, const std::string& text) {
     std::filesystem::create_directories(path.parent_path());
-    std::ofstream(path, std::ios::binary) << text;
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+    REQUIRE(out.good());
 }
 
 inline std::string Utf8(const std::filesystem::path& path) {

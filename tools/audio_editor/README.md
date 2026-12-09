@@ -44,8 +44,11 @@ gyo_audio_editor convert source.wav --content assets/<product> \
     any catalog, and anything the catalog's rules refuse across the whole
     content root. Nothing is written when a registration is refused.
   - When an entry's path changes, the old file is reported, not deleted.
-- The source is only read. A clip path that is the source, `content.json` or a
-  catalog is refused. Keep sources outside the content root.
+- The new line keeps the catalog's line ending (CRLF or LF) and indentation.
+- The source is only read. A clip path that is the source, `content.json`, a
+  catalog or another registered asset's file (as the file system resolves it, so
+  `Audio/Shot.wav` is `audio/shot.wav` on macOS and Windows) is refused. Keep
+  sources outside the content root.
 
 Exit status: 0 done, 2 usage, 3 a file could not be read or written, 4 an
 invalid WAV, content root or registration.

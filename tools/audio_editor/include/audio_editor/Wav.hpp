@@ -9,10 +9,16 @@
 
 namespace audio_editor {
 
+// How a source stores its samples (WAVE_FORMAT_EXTENSIBLE resolved to its subformat).
+enum class SampleFormat : std::uint8_t {
+    Integer = 1, // integer PCM
+    Float,       // IEEE float
+};
+
 // A source WAV as samples in [-1, 1): one plane per channel.
 struct DecodedWav final {
     std::uint32_t sampleRate{};
-    std::uint16_t formatTag{}; // 1 integer PCM, 3 IEEE float (WAVE_FORMAT_EXTENSIBLE resolved to its subformat)
+    SampleFormat format{};
     std::uint16_t bits{};
     std::vector<std::vector<double>> planes;
 

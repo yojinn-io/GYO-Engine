@@ -10,7 +10,7 @@ target_link_libraries(gyo_audio_editor_tests PRIVATE
 target_compile_definitions(gyo_audio_editor_tests PRIVATE
     GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}"
     GYO_AUDIO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/work"
-    GYO_ASSET_CONTRACT_FIXTURE="${GYO_REPOSITORY_ROOT}/tests/common/fixtures/asset_contract/cases.json")
+    GYO_ASSET_CONTRACT_CATALOG="${GYO_REPOSITORY_ROOT}/tests/common/asset/contract/valid/unknown-members-kept/asset_catalog.json")
 if(MSVC)
     target_compile_options(gyo_audio_editor_tests PRIVATE /W4 /permissive- /utf-8)
     target_compile_definitions(gyo_audio_editor_tests PRIVATE NOMINMAX)

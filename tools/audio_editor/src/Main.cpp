@@ -74,20 +74,23 @@ int Info(const std::string& path) {
     std::array<char, 32> peakText{};
     std::snprintf(peakText.data(), peakText.size(), "%.3f", peak);
     std::cout << path << ": " << decoded->sampleRate << " Hz, " << decoded->bits << "-bit "
-              << (decoded->formatTag == 3 ? "float" : "integer") << ", " << decoded->planes.size() << " ch, "
+              << (decoded->format == SampleFormat::Float ? "float" : "integer") << ", " << decoded->planes.size() << " ch, "
               << decoded->Frames() << " frames (" << seconds.data() << " s), peak " << peakText.data() << '\n';
     return 0;
 }
 
+// The arguments after "convert".
 int Convert(const std::span<const std::string> arguments) {
     std::optional<std::string> source;
     std::map<std::string, std::optional<std::string>, std::less<>> options{
         {"--content", {}}, {"--id", {}}, {"--path", {}}, {"--catalog", {}}};
-    for (std::size_t index = 2; index < arguments.size(); ++index) {
+    for (std::size_t index = 0; index < arguments.size(); ++index) {
         const std::string& argument = arguments[index];
         const auto option = options.find(argument);
         if (option != options.end()) {
-            if (index + 1 >= arguments.size() || option->second) return Usage(argument + " needs one value");
+            if (index + 1 >= arguments.size() || option->second || arguments[index + 1].starts_with("--")) {
+                return Usage(argument + " needs one value");
+            }
             option->second = arguments[++index];
         } else if (!source && !argument.starts_with("--")) {
             source = argument;
@@ -129,7 +132,7 @@ int Run(const std::span<const std::string> arguments) {
         if (arguments.size() != 3) return Usage("info needs one source WAV");
         return Info(arguments[2]);
     }
-    if (command == "convert") return Convert(arguments);
+    if (command == "convert") return Convert(arguments.subspan(2));
     return Usage("unknown command " + std::string(command));
 }
 

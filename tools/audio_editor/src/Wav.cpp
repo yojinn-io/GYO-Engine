@@ -110,7 +110,7 @@ Result<DecodedWav> DecodeWav(const std::span<const std::byte> bytes) {
 
     DecodedWav decoded;
     decoded.sampleRate = rate;
-    decoded.formatTag = tag;
+    decoded.format = tag == kFormatFloat ? SampleFormat::Float : SampleFormat::Integer;
     decoded.bits = bits;
     std::size_t count = frames.size() / (bits / 8u);
     count -= count % channels;

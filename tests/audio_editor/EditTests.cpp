@@ -32,7 +32,7 @@ DecodedWav Decode(const char* name) {
 DecodedWav Synthetic(const std::uint32_t rate, const std::size_t frames, const std::size_t channels = 2) {
     DecodedWav source;
     source.sampleRate = rate;
-    source.formatTag = 3;
+    source.format = SampleFormat::Float;
     source.bits = 32;
     for (std::size_t channel = 0; channel < channels; ++channel) {
         std::vector<double> plane(frames);
@@ -132,7 +132,7 @@ TEST_CASE("Gain scales every sample by 10^(dB/20) and saturation counts the clam
     // +6 dB on 0.9 and -0.95 is past full scale whatever the dither; on 0.2 and 0.4 it is not.
     DecodedWav loud;
     loud.sampleRate = Audio::kSampleRate;
-    loud.formatTag = 3;
+    loud.format = SampleFormat::Float;
     loud.bits = 32;
     loud.planes = {{0.9, 0.2, -0.95, 0.4, 0.9, -0.95, 0.2}};
     const auto clip = RenderClip(loud, {.gainDb = 6.0}, 3);

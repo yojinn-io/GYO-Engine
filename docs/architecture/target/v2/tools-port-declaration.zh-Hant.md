@@ -20,7 +20,7 @@
 |---|---|---|
 | 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；等動工前核准 |
 | T0 | 實作中（分支 `claude/gyo2-tools-imgui`，PR #434） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
-| T1a | 實作中（分支 `claude/gyo2-tools-audio`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；測試 26 案＋CLI 本機（Intel macOS）全過；突變 23/23 killed（`tests/audio_editor/mutations.json`）。master 測試的分類與實作的偏離見第 7.3 節。設計審查與純粹 Code Review 進行中 |
+| T1a | 實作中（分支 `claude/gyo2-tools-audio`，draft PR #477） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 待跑；合併由使用者在主會話說 |
 | T1b～T5 | 未開始 | — |
 
 ---
@@ -357,17 +357,19 @@ v8-arch-gyo2-tools-port
 | `AudioEditorCliTests.cmake` | 改判定 | `--asset-root`／`--asset-catalog` 改 `--content`；加：`--catalog`、已登記的 id 指到別份、沒列的 catalog、錯的 id、不是 `.wav`、內容根不存在、舊選項給了是用法錯 |
 | C1（cases.json 的 catalog 層級案例） | 不帶 | catalog 的規則是 asset 的（`ParseCatalog`／`ReadContent`），工具不再有自己的 `ReadCatalog`；每層只測自己的 |
 | C2、C4 | 改判定 | 新的一條寫成 gyo2 catalog 的形 `{"id": …}`（偏離第 1 點） |
-| C3、E1、E4 | 照搬 | 只換 `path` 的值 |
+| E1、E4 | 照搬 | 只換 `path` 的值 |
+| C3 | 改判定（加強） | 加「同一個 path 時整份文字不變」 |
 | C5 | 改判定 | 只留「預設拒絕」那半；`RegistrationPolicy`（允許改 type、共用 path）不帶（偏離第 2 點） |
 | C6 | 照搬＋加 | 加 id 的字元集（asset 規則 (A) 4） |
 | C7 | 改判定 | `PlanRegistration` 的輸入是整個內容根 |
 | E2 | 不帶 | 同 C5：沒有允許改 type 的 policy |
-| E3 | 照搬 | cases.json 的案例改用 `json` Module 的 `Writer`（縮排 2）印成文字 |
+| E3 | 改判定（加強） | master 讀 Python 那份 `cases.json`、只看 `author`；改讀 asset 的 C++ 契約案例 `tests/common/asset/contract/valid/unknown-members-kept/asset_catalog.json`，判定整份文字只有 `path` 的值變 |
 | `audio_editor_dependency_guard.py`＋自測 | 不帶 | 第 7.2 節的例子：依賴由 `project.json` 與登記決定；AGENTS §3 不加防誤用的守衛 |
 | `h7_scan` | 不帶 | master 的 Kernel 遷移報告；gyo2 沒有 h7 scanner |
 | （新）content 層級三條 | 新 | 新 id 照 `--catalog`／第一份；已登記的 id 留在原份、指到別份拒絕；跨 catalog 的 type 與 path 衝突拒絕 |
+| （新）文字的形兩條、匯出一條 | 新 | 新的一行照原檔的換行（CRLF）與縮排（tab）；同一個 path 時文字不動（含跳脫寫法）；只改頂層的 `assets`（字串值與巢狀物件裡的 `"assets"` 不算）；別的已登記 asset 的檔，大小寫不同也不覆蓋 |
 
-突變（`tests/audio_editor/mutations.json`）：第 7.2 節的五個，加 `type-change-accepted`、`shared-path-accepted`、`other-catalog-accepted`、`id-form`、`not-wav-accepted`、`overwrite-catalog`、`overwrite-source`、`cli-read-failed`；master 的 `ae-*`（`M:docs/tools/plans/v8/scripts/audio_editor_mutations.json`）照搬 10 個，改名 `tools-audio-*`。不帶的兩個：`ae-clip-not-resampled`（`ConvertToClip` 沒了，同一個決定是 `tools-audio-rate-kept`）、`ae-guard-game-target`（守衛不帶）。
+突變（`tests/audio_editor/mutations.json`，25 個）：第 7.2 節的五個，加 `type-change-accepted`、`shared-path-accepted`、`other-catalog-accepted`、`id-form`、`not-wav-accepted`、`overwrite-catalog`、`overwrite-source`、`overwrite-other-asset`（只在檔名不分大小寫的 macOS、Windows）、`crlf-ignored`、`cli-read-failed`；master 的 `ae-*`（`M:docs/tools/plans/v8/scripts/audio_editor_mutations.json`）照搬 10 個，改名 `tools-audio-*`。不帶的兩個：`ae-clip-not-resampled`（`ConvertToClip` 沒了，同一個決定是 `tools-audio-rate-kept`）、`ae-guard-game-target`（守衛不帶）。
 
 實作時的偏離：
 
@@ -376,11 +378,40 @@ v8-arch-gyo2-tools-port
 3. **已登記的 id 給了別的 `--catalog` → 拒絕**（第 5.1 節只寫「id 已在的那一份」）：使用者明說要放 B、id 卻在 A，默默寫進 A 會出人意料。
 4. **path 被別的 id 佔用：查整個內容根**（master 只查一份 catalog）：內容根現在讀得到全部，查一份會漏。
 5. **`--path` 要是 `.wav`**：沒有 `format` 的條目，格式是副檔名（`Catalog.hpp` 的 `EffectiveFormat`），`WavLoader` 只收 `wav`；寫成別的副檔名，遊戲載入時會拒絕。
-6. **寫之前先 `ValidateContent` 整個內容根**（第 5.1 節寫「寫回後用 `ReadContent` 重讀」）：兩個都做。寫前驗證，錯了什麼都不寫；寫後 `ReadContent` 讀回，要等於計畫的內容。
+6. **寫之前比對兩次讀到的 catalog**（第 5.1 節寫「寫回後用 `ReadContent` 重讀」）：計畫用 `ReadContent` 的結果做，改的是另外讀的文字；兩者不同（中間被改過）就什麼都不寫。寫後 `ReadContent` 讀回，要等於計畫的內容，不等時回 `WriteFailed`、細節列出已寫的檔。第一版另做了寫前的 `ValidateContent`，`PlanRegistration` 已擋下所有衝突、走不到，拿掉（設計審查 N11）。
 7. **拿掉 `ConvertToClip`**：master 只有測試在用（產品路徑只走 `RenderClip`）；AGENTS §2.2。
 8. **clip 也不可覆蓋 `content.json` 與任何一份 catalog**（master：source 與那一份 catalog）。
 9. **結束碼照 master**（0、2、3、4）：`voxel_map_editor` 用 1 表示格式錯；兩個工具不同，照各自 master 的 CLI 測試。
 10. **命名空間 `audio_editor`、標頭 `audio_editor/*.hpp`**：照 gyo2 的 `voxel_map_editor`（master 是 `Gyo::Tools::AudioEditor`、`gyo/audio_editor/`）。
+11. **clip 也不可覆蓋別的已登記 asset 的檔**，比的是 `OS::Files::ResolvedPath` 解析後的路徑（macOS 與 Windows 傳回磁碟上的大小寫）：catalog 的 path 逐位元組比，`S/A.wav` 和 `s/a.wav` 是兩條，卻是同一個檔（設計審查 S1 實跑重現；master 也有這個洞）。
+12. **新的一行照原檔的換行與縮排**：CRLF 的檔用 CRLF，用 tab 縮排的檔加一個 tab（master 一律 LF、兩格）。Windows 的 Git 預設把工作樹轉成 CRLF。
+13. **同一個 path 時文字不動**：path 寫成跳脫形（`"s\/a.wav"`）時，master 會改寫成 `"s/a.wav"`。
+14. **型別名與格式取 `audio` 的 `WavLoader::kTypeName`、`kFormats`**，不寫字面值：音訊改名時工具跟著改，不會默默寫出遊戲讀不到的條目。
+15. **計畫不帶條目的索引**：`EditCatalogText` 與 `PlannedCatalog` 照 id 自己找條目（第一版用索引連接兩次讀取，純粹 Code Review 第 1 點）。
+16. **`SampleFormat` 列舉**取代 WAVE 的格式碼 `formatTag`（純粹 Code Review 第 6 點）。
+
+審查（設計審查 Opus／high：blocker 0、should 4、nit 7；純粹 Code Review Opus／high，12 點）的處理。第 9 節的表給 T1 的純粹 Code Review 寫 Fable／high；使用者 12-09 的試行（純粹 Code Review 只在機制與複雜功能用 Fable，「工具移植」列為普通功能用 Opus）在本宣告之後，照它用 Opus。主會話判為要 Fable 時再審：
+
+| 發現 | 處理 |
+|---|---|
+| 設計 S1、純粹 4：大小寫不同的 path 覆蓋別的 asset | 採納（偏離第 11 點）。純粹 4 建議的「檔案身分比對」要 `core/os` 的新機制（第 8 節第 5 個停止條件），不做；`ResolvedPath` 在 macOS、Windows 已給磁碟上的大小寫，夠用 |
+| 設計 S2、純粹 3：型別名與格式寫死 | 採納（偏離第 14 點）；id 規則的訊息改用 `kMaxAssetIdLength`。help 文字的「48000 Hz」留著（給人讀的說明） |
+| 設計 S3：突變的 expect 指到 `TEST CASE` | 採納：本批的突變都改指到守那個決定的斷言。`voxel_map_editor` 的同類寫法不在本批範圍 |
+| 設計 S4：dev_log 未寫 | 採納（同一變更補上） |
+| 設計 N5、N6：CRLF、tab | 採納（偏離第 12 點） |
+| 設計 N7：跳脫寫法的 `"assets"` 鍵被拒 | 不改：安全的失敗（`InvalidCatalog`），master 相同 |
+| 設計 N8：跳脫的 path 同值更新時位元組變 | 採納（偏離第 13 點） |
+| 設計 N9、純粹 7：寫到一半的孤兒 clip、寫後不一致的錯誤碼 | 採納：catalog 寫失敗時細節寫明 clip 已寫；寫後不一致改 `WriteFailed`。先寫 clip 的順序不變（catalog 不會指到不存在的檔） |
+| 設計 N10、純粹 1：計畫與文字是兩次讀取、只靠索引 | 採納（偏離第 6、15 點） |
+| 設計 N11：寫前 `ValidateContent` 走不到 | 採納：拿掉 |
+| 設計：C3、E3 標錯、E3 讀 Python 那份 fixture | 採納（上表） |
+| 純粹 2：兩套手寫掃描器、縮排寫死 | 縮排採納（偏離第 12 點）；掃描器不合併：master 已驗證的移植，寫後以資料比對兜底，合併要重寫並重驗 |
+| 純粹 5：`EditSettings` 只有測試在用、增益範圍在渲染函式裡 | 不改：T1b 的視窗是使用端（下一批）；增益範圍照 master |
+| 純粹 8、9：重取樣的效能與係數命名、量化的比例與前提 | 不改：照 master，和 `convert_wav.py` 的參考值對到 1e-9；量化的 32767／32768 是腳本的規格 |
+| 純粹 10：讀取上限一個常數 | 不改：兩種檔都在 64 MiB 內，分開沒有現在的使用者 |
+| 純粹 11：`Convert` 收整個 argv、`--id --path` | 採納：只收子命令之後的參數；選項的值以 `--` 開頭時是用法錯。`CommandLineUtf8` 失敗回 2 照 `voxel_map_editor` |
+| 純粹 12：`error.detail` 直接覆寫；兩個 RIFF 讀法寬嚴不同 | 不改：解碼錯誤沒有細節可包；工具收外部來源所以寬、`WavLoader` 收自己寫的所以嚴，是刻意的 |
+| 純粹：測試缺口（來源位元組、`WriteText` 吞錯、`FindAssets` 的對抗案例） | 採納 |
 
 ---
 

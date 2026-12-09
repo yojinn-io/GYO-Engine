@@ -148,14 +148,36 @@ std::string LeadingSpace(const std::string_view text, const std::size_t at) {
     return std::string(text.substr(begin, end - begin));
 }
 
-// The whitespace before begin on its line, or the line's own indentation and two spaces when something else precedes
-// it.
+// One indentation level: a tab when the text indents with tabs, otherwise two spaces.
+std::string IndentUnit(const std::string_view indentation) {
+    return indentation.find('\t') != std::string_view::npos ? "\t" : "  ";
+}
+
+// The whitespace before begin on its line, or the line's own indentation and one more level when something else
+// precedes it.
 std::string Indentation(const std::string_view text, const std::size_t begin) {
     const std::size_t lineStart = LineStart(text, begin);
     for (const char c : text.substr(lineStart, begin - lineStart)) {
-        if (c != ' ' && c != '\t') return LeadingSpace(text, begin) + "  ";
+        if (c != ' ' && c != '\t') {
+            const std::string outer = LeadingSpace(text, begin);
+            return outer + IndentUnit(outer);
+        }
     }
     return std::string(text.substr(lineStart, begin - lineStart));
+}
+
+// The line ending the text uses: CRLF when its first line ends so.
+std::string_view LineEnding(const std::string_view text) {
+    const std::size_t end = text.find('\n');
+    return end != std::string_view::npos && end > 0 && text[end - 1] == '\r' ? "\r\n" : "\n";
+}
+
+// The entry of a catalog with that id.
+std::optional<std::size_t> EntryOf(const Asset::Catalog& catalog, const std::string_view id) {
+    for (std::size_t index = 0; index < catalog.assets.size(); ++index) {
+        if (catalog.assets[index].id.Text() == id) return index;
+    }
+    return std::nullopt;
 }
 
 bool IsAssetPath(const std::string_view path) noexcept {
@@ -166,7 +188,9 @@ bool IsAssetPath(const std::string_view path) noexcept {
 
 Result<RegistrationPlan> PlanRegistration(const Asset::Content& content, const RegistrationRequest& request) {
     if (!Asset::IsValidAssetId(request.id)) {
-        return Base::Err(Refused("an asset id is ASCII [a-z0-9._-], 1 to 128 characters", request.id));
+        return Base::Err(Refused("an asset id is ASCII [a-z0-9._-], 1 to " + std::to_string(Asset::kMaxAssetIdLength) +
+                                     " characters",
+                                 request.id));
     }
     if (request.type.empty()) return Base::Err(Refused("the asset type is empty", request.id));
     if (!IsAssetPath(request.path)) return Base::Err(Refused("not a relative content path", request.path));
@@ -181,7 +205,7 @@ Result<RegistrationPlan> PlanRegistration(const Asset::Content& content, const R
         if (!named) return Base::Err(Refused("content.json lists no such catalog", *request.catalog));
     }
 
-    RegistrationPlan plan{named.value_or(0), std::nullopt, std::nullopt};
+    RegistrationPlan plan{named.value_or(0), false, std::nullopt};
     for (std::size_t catalog = 0; catalog < content.catalogs.size(); ++catalog) {
         const std::vector<Asset::CatalogEntry>& entries = content.catalogs[catalog].assets;
         for (std::size_t index = 0; index < entries.size(); ++index) {
@@ -196,7 +220,7 @@ Result<RegistrationPlan> PlanRegistration(const Asset::Content& content, const R
                                              request.id + " is in " + names[catalog]));
                 }
                 plan.catalog = catalog;
-                plan.entry = index;
+                plan.update = true;
                 if (existing.path != request.path) plan.previousPath = existing.path;
             } else if (existing.path == request.path) {
                 return Base::Err(Refused("the path is registered under another id",
@@ -207,21 +231,21 @@ Result<RegistrationPlan> PlanRegistration(const Asset::Content& content, const R
     return plan;
 }
 
-Asset::Catalog PlannedCatalog(const Asset::Catalog& catalog, const RegistrationPlan& plan,
-                              const RegistrationRequest& request) {
+Asset::Catalog PlannedCatalog(const Asset::Catalog& catalog, const RegistrationRequest& request) {
     Asset::Catalog planned = catalog;
-    if (plan.entry) {
-        planned.assets[*plan.entry].path = request.path;
+    if (const std::optional<std::size_t> entry = EntryOf(planned, request.id)) {
+        planned.assets[*entry].path = request.path;
     } else {
         planned.assets.push_back(Asset::CatalogEntry{Asset::AssetId(request.id), request.type, request.path, {}, {}, {}});
     }
     return planned;
 }
 
-Result<std::string> EditCatalogText(const std::string_view text, const RegistrationPlan& plan,
-                                    const RegistrationRequest& request) {
+Result<std::string> EditCatalogText(const std::string_view text, const RegistrationRequest& request) {
     auto catalog = Asset::ParseCatalog(text);
     if (!catalog) return Base::Err(InvalidCatalog("not a catalog", Base::Describe(catalog.error())));
+    const std::optional<std::size_t> entry = EntryOf(*catalog, request.id);
+    if (entry && catalog->assets[*entry].path == request.path) return std::string(text);
     const std::optional<AssetsLayout> layout = FindAssets(text);
     if (!layout || layout->elements.size() != catalog->assets.size()) {
         return Base::Err(InvalidCatalog("the assets array could not be located in the text"));
@@ -230,8 +254,8 @@ Result<std::string> EditCatalogText(const std::string_view text, const Registrat
     if (!path) return Base::Err(std::move(path).error());
 
     std::string edited(text);
-    if (plan.entry) {
-        const auto [begin, end] = layout->elements[*plan.entry];
+    if (entry) {
+        const auto [begin, end] = layout->elements[*entry];
         const auto value = MemberValue(edited, begin, end, "path");
         if (!value) return Base::Err(InvalidCatalog("the entry's path could not be located in the text", request.id));
         edited.replace(value->first, value->second - value->first, *path);
@@ -241,21 +265,23 @@ Result<std::string> EditCatalogText(const std::string_view text, const Registrat
         auto type = Quoted(request.type);
         if (!type) return Base::Err(std::move(type).error());
         // The form content.json's catalogs are written in (assets/<product>/asset_catalog.json).
-        const std::string entry = "{\"id\": " + *id + ", \"type\": " + *type + ", \"path\": " + *path + "}";
+        const std::string line = "{\"id\": " + *id + ", \"type\": " + *type + ", \"path\": " + *path + "}";
+        const std::string_view newline = LineEnding(text);
         if (layout->elements.empty()) {
             std::size_t close = layout->arrayOpen + 1;
             while (close < edited.size() && IsSpace(edited[close])) ++close;
             const std::string outer = LeadingSpace(edited, layout->arrayOpen);
-            edited.replace(layout->arrayOpen + 1, close - layout->arrayOpen - 1, "\n" + outer + "  " + entry + "\n" + outer);
+            edited.replace(layout->arrayOpen + 1, close - layout->arrayOpen - 1,
+                           std::string(newline) + outer + IndentUnit(outer) + line + std::string(newline) + outer);
         } else {
             const auto [begin, end] = layout->elements.back();
-            edited.insert(end, ",\n" + Indentation(edited, begin) + entry);
+            edited.insert(end, "," + std::string(newline) + Indentation(edited, begin) + line);
         }
     }
 
     // The edit must change exactly that entry: compare the result as data.
     auto reread = Asset::ParseCatalog(edited);
-    if (!reread || *reread != PlannedCatalog(*catalog, plan, request)) {
+    if (!reread || *reread != PlannedCatalog(*catalog, request)) {
         return Base::Err(InvalidCatalog("editing the catalog text changed more than the entry", request.id));
     }
     return edited;
