@@ -1,6 +1,6 @@
 # 事前宣告：互動提示與物品資訊的資料化（焦點卡）（`v8-arch-gyo2-focus-card`）
 
-更新：2026-12-09（初版）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：等使用者動工前核准；實作要等 #450 的重構卡與安全屋 E2（#469）合併**（兩者都改 `ClientWorld.cpp`，主會話通知後動工）。
+更新：2026-12-09（初版；同日修訂：回應 I4-ui #474 第 9.3 節，`ui/prompts.json` 改名 `ui/lines.json`，加第 3.7 節）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：等使用者動工前核准；實作要等 #450 的重構卡與安全屋 E2（#469）合併**（兩者都改 `ClientWorld.cpp`，主會話通知後動工）。
 
 屬上段：動到資料格式（`item.json` 升版、新的 `ui/` 呈現檔）與 `rulesDigest` 的組成。
 
@@ -28,7 +28,7 @@
 A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 
 - 現在：準心下方一行「[E] 拾う nail_ammo ×60」（物品 id）。
-- 做完：準心下方兩行。第一行「[E] 拾う」（字從 `ui/prompts.json` 來），第二行「釘 ×60」（名字從 `nail_ammo/item.json` 的 `name` 來，格式從 `ui/prompts.json` 的 `item.count` 來）。放不下時第一行「持ちきれない」。版面（離準心多遠、字級、行距、顏色）在 `ui/focus_card.json`。
+- 做完：準心下方兩行。第一行「[E] 拾う」（字從 `ui/lines.json` 來），第二行「釘 ×60」（名字從 `nail_ammo/item.json` 的 `name` 來，格式從 `ui/lines.json` 的 `item.count` 來）。放不下時第一行「持ちきれない」。版面（離準心多遠、字級、行距、顏色）在 `ui/focus_card.json`。
 - 門只有第一行「[E] 開ける」；商人「[E] 話しかける」；出發門「[E] 出発する（2/4 人）」。
 - 倉庫頁的列：「primary: ネイラー（12）」「釘 ×60」，不再是 id。
 - 改了某種物品的名字或說明：`rulesDigest` 變，舊 Client 進不了場（同改規則）。改了顏色：digest 不變。
@@ -39,7 +39,7 @@ A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 |---|---|
 | F1 | `item.json` 版本 4：加 `name`、`description`（文字，進 digest），顏色移到 `look`（視覺，不進 digest）。程式讀成兩個型別（第 3.1 節） |
 | F2 | 每種物品一個 hash `ItemDigest`；`RulesDigest` 的物品部分改由它合成（第 3.2 節） |
-| F3 | `ui/prompts.json`：提示與物品資訊行的 line ID＋樣板（門、撿起、商人、倉庫、出發門；物品的「名字×數量」「名字（發數）」） |
+| F3 | `ui/lines.json`：提示與物品資訊行的 line ID＋樣板（門、撿起、商人、倉庫、出發門；物品的「名字×數量」「名字（發數）」）；讀檔與組字放 `present/UiLines`，I4-ui 沿用（第 3.7 節） |
 | F4 | 焦點卡：`InteractionPrompt` 換成 `FocusCard{target, action, info[0..2]}`；HUD 畫動作行＋資訊行；版面數值進 `ui/focus_card.json` |
 | F5 | 倉庫頁與撿起提示改用顯示名稱 |
 | F6 | 內容檔：五個 `item.json` 升到 4、寫名字；新增兩份 `ui/` 檔 |
@@ -86,7 +86,7 @@ A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 - 疊數、耐久、剩幾發是狀態，不在 `ItemDefinition`，不進（Q3-2 A）。
 - 別家：Unity Netcode 每個序列化器一個 hash，照決定 wire 上索引的順序（先排序）組合，註解 R0「元件不同或順序不同，hash 都要變」（`GhostCollectionSystem.cs:51-65`、`:135-152`、`:1134`）；Bevy 的 `full_hash`＝自己的 hash 依序接上每個依賴的 hash（`meta.rs:304-314`）。
 
-### 3.3 `ui/prompts.json`（F3）
+### 3.3 `ui/lines.json`（F3）
 
 ```json
 { "version": 1,
@@ -108,6 +108,8 @@ A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 - `{key}` 由遊戲填：互動鍵改成和 `kCutsceneSkipKey` 同形的一對（鍵＋標籤 `"E"`），讀鍵與填字用同一個常數。action map（#361 Q6）來了改填綁定的鍵。
 - **不進 digest**：介面的字屬於動作、不屬於物品（研究第 4.1 節末），只有 Client 讀。
 - 和版面分成兩份檔：之後第二種語言把 `text` 抽成字串表時，換的只有這一份（#361 Q4）；版面數值不跟語言變。
+- 檔名叫 `lines` 不叫 `prompts`：這份放的是遊戲介面的所有 line（提示、物品資訊行，I4-ui 再加拒絕原因），用 line ID 的前綴分：`prompt.*`、`item.*`、`refusal.*`。照 #361 Q4「一個 line ID 對一段文字」，一份檔就是之後換語言時的那張字串表。
+- 讀檔、line ID 與佔位符的對照、組字放新檔 `present/UiLines.{hpp,cpp}`（純函式，不在 `ClientWorld.cpp`）。認得的 line ID 與每條的佔位符是一張表；之後的批加 line＝在這張表加一列、在檔裡加一行。
 
 ### 3.4 焦點卡（F4）
 
@@ -137,7 +139,7 @@ A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 
 ### 3.5 倉庫頁（F5）
 
-`ItemText` 從物品 id 找物品表裡的 `name.text`，用 `item.count`／`item.rounds` 的樣板組字；表裡沒有那個 id（存檔裡的舊物品）照舊顯示 id。
+`ItemText` 從物品 id 找物品表裡的 `name.text`，用 `item.count`／`item.rounds` 的樣板組字；表裡沒有那個 id（存檔裡的舊物品）照舊顯示 id。`ItemText` 從 `ClientWorld.cpp`（`:2312`）搬到 `present/UiLines`，倉庫頁、焦點卡、I4-ui 的 tooltip 共用一份。
 
 ### 3.6 內容（F6，名字一起請你看）
 
@@ -150,6 +152,43 @@ A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 | `pack_basic` | バックパック | id |
 
 `description` 這一批不寫（選填；I4-ui 的 tooltip 有需要時再補內容）。line ID 一律 `item.<id>.name`。
+
+### 3.7 給 I4-ui（回應 #474 第 9.3 節）
+
+**tooltip 讀的欄位**
+
+| 要顯示的 | 從哪裡讀 | 沒有時 |
+|---|---|---|
+| 名字 | `GameRules.items[Item.definition].name.text`（`ItemDefinition`，Match 與 Client 都有） | 必填，不會沒有 |
+| 說明 | 同上的 `description.text`（選填） | 那一行不顯示；本批不寫任何說明 |
+| 疊數、彈數 | World 的元件（狀態，不在 `item.json`）；組字用 `ItemText`（`item.count`／`item.rounds`） | 不是疊、不是彈匣：只有名字 |
+| 顏色 | `PresentationContent` 的 `ItemLook.color`，用物品 id 找（只有 Client） | 中灰 |
+| 圖示、稀有度 | 不加（第 3.1 節） | — |
+
+`look.color` 是地上模型的顏色，不是名字的字色。有些顏色在暗底上讀不清（例：釘的 `[0.75, 0.6, 0.2]` 還行，之後的深色物品不一定），所以卡片建議：tooltip 的字色放 I4-ui 自己的呈現檔，`look.color` 要用的話當格子旁的色塊。採不採由 I4-ui 定。
+
+**拒絕原因的 line（I4-ui 在它的批加進 `ui/lines.json` 與 `present/UiLines` 的表）**
+
+- 規則：`ItemRefusal` 每個值一條，line ID＝`refusal.item.` 加列舉名的 snake_case。之後有批加列舉值（例：I4-search 若加 `NotRevealed`，gyo2 現在沒有這個值，`ItemRequests.hpp:63-76` 只有 11 個），同一批照規則加 `refusal.item.not_revealed`。沒寫的 line：不顯示，記 `leftOut`（同第 3.3 節）。
+- 字只說發生了什麼，不教玩家怎麼做（同 `ItemRefusal` 的註解，`ItemRequests.hpp:51`）。沒有佔位符。
+- 本批不加，因為本批沒有顯示它們的畫面；先加只會留下沒人讀的列。下面的字是提案，I4-ui 動工時可以改（不進 digest）：
+
+| `ItemRefusal` | line ID | text（提案） |
+|---|---|---|
+| `NoPlayer` | `refusal.item.no_player` | プレイヤーがいない |
+| `NotPlaying` | `refusal.item.not_playing` | まだ始まっていない |
+| `NotAlive` | `refusal.item.not_alive` | 倒れている |
+| `Gone` | `refusal.item.gone` | その物はもうない |
+| `OutOfReach` | `refusal.item.out_of_reach` | 手が届かない |
+| `NoSuchSlot` | `refusal.item.no_such_slot` | その枠はない |
+| `WrongKind` | `refusal.item.wrong_kind` | その枠には入らない |
+| `Cycle` | `refusal.item.cycle` | それ自身の中には入らない |
+| `TooDeep` | `refusal.item.too_deep` | これ以上深く入れられない |
+| `SlotTaken` | `refusal.item.slot_taken` | その枠は埋まっている |
+| `BadCount` | `refusal.item.bad_count` | その数には分けられない |
+
+- 疊只併了一部分：`item.left`，text「{count} 個残り」，佔位符 `{count}`（I4-ui 第 4.4 節）。也由 I4-ui 加。
+- 語氣照本批的「持ちきれない」：常體、不加句號。I4-ui 的例子「その枠には入りません」是敬體；兩種混用會不一致，要改成敬體的話一起改（含本批的 `prompt.*`）。
 
 ## 4. 要你定的
 
@@ -173,8 +212,8 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 - 讀檔：版本 4 的 `name`／`description`／`look`；`name` 缺、line 或 text 為空、同 line ID 不同 text、版本 2／3 被拒；`ParseItemLook` 沒有 `look` 時是中灰。
 - digest：改 `name.text`、`name.line`、`description` 都會讓那種物品的 `ItemDigest` 與 `RulesDigest` 變；只改一種時其他種的 `ItemDigest` 不變；換表順序 `RulesDigest` 會變；`look` 不在 `ItemDefinition`。
   - 現有測試 `[pvp-rules-digest-item] the colour is not a rule`（`RuleLayerTests.cpp:243`）的判定要改（顏色不在型別裡了）。照改判定的檢證：守的性質「顏色不進 digest」改由型別保證，新的測試確認 `ParseItem` 讀出的 `ItemDefinition` 不受 `look` 影響、`RulesDigest` 對只差 `look` 的兩份檔相等。
-- 呈現檔：`prompts.json` 未知 line、重複、未知佔位符被拒；缺的 line 記 `leftOut`；`focus_card.json` 的欄位檢查。
-- headless 的 Client 測試（`tests/object_fps_pvp/client/ClientTests.cpp`，現有提示測試改寫）：門、地上物品（名字＋數量、放不下）、商人、倉庫、出發門的焦點卡內容；換目標時清掉；倉庫頁的列顯示名字；`prompts.json` 不在時沒有提示。
+- 呈現檔：`lines.json` 未知 line、重複、未知佔位符被拒；缺的 line 記 `leftOut`；`focus_card.json` 的欄位檢查。
+- headless 的 Client 測試（`tests/object_fps_pvp/client/ClientTests.cpp`，現有提示測試改寫）：門、地上物品（名字＋數量、放不下）、商人、倉庫、出發門的焦點卡內容；換目標時清掉；倉庫頁的列顯示名字；`lines.json` 不在時沒有提示。
 - 內容：現有的整份內容載入測試照跑（五個 `item.json` 為版本 4）。
 - 突變照 D184：突變所在檔在本 PR diff 內的，加上本線新增或改過的；`mutations.json` 裡 find 落在改動行的同一變更更新。重跑可交 Linux（`docker --context gyo-linux`）。
 - L1 三平台（draft 手動 dispatch）。
@@ -193,7 +232,7 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 
 - 動工：使用者核准本宣告後，等 #450 重構卡與 E2（#469）合併、主會話通知。
 - 會碰的 `ClientWorld.cpp` 範圍（照 `e487f7b13`）：`ShowHud` 的提示一行（`:1306`）、HUD 的 sprite 建立（`:3627` 附近）、倉庫頁 `ItemText` 與它的呼叫（`:2312-2371`）、`LoadPresentation`（`:4060-4100`）、互動鍵（`:655`）。另有 `ClientWorld.hpp` 的 `InteractionPrompt` 與 `PresentationContent`。提早動工的話先把這張表交給那兩張卡。
-- I4-ui：顯示欄位（`name`、`description`、`look.color`；圖示不加）在核准後回報主會話轉交。
+- I4-ui：tooltip 的欄位與拒絕原因的 line 見第 3.7 節（2026-12-09 已直接回 I4-ui 卡）。核准時若改了欄位，再回報主會話轉交。
 - 卡 2（`gyo.ui` 換行與 binding 位置）：不碰同一批檔；焦點卡走 HUD 的 `TextPicture`，不用 `gyo.ui`。
 
 ## 8. 完成條件
