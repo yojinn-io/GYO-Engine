@@ -304,7 +304,7 @@
 
 **第 3.6 節的檢證**：出貨遠征的斷言（`ExpeditionTests`、`SafehouseTests` 的出貨安全屋只看第一段）照表；第一期用出貨 `safehouse_team` 走「全員出發 → 回大廳」的 client 案沒有（第一期的案用測試自己的內容），不用改。S0-h 見上表第 4 項。
 
-**驗證（Mac Intel，`test` preset；審查修正、合併 `gyo2` `684c11f91` 之後）**：world `world: legs:*` 5 案、`world: expeditions:*` 6 案、client `client: legs:*` 2 案全過；CTest `-R object_fps_pvp -LE network` 15/15；`object_fps_pvp.match_process`（network，本機）通過。突變（新 14＋find 在改動範圍的既有 30，以 `origin/gyo2` 為基準重算）44/44 killed；過程中的 wrong_failure 與一個等價突變的處理在 dev_log。既有突變 `pvp-arena-not-again`、`pvp-team-rules-not-followed`、`sv-rebuild-new-entry` 的 find 隨 `LeaveOnEnd` 的重構改指 `GameAgainOn` 的呼叫（判定不變）。L1 結果記在 PR。
+**驗證（Mac Intel，`test` preset；審查修正、合併 `gyo2` `684c11f91` 之後）**：world `world: legs:*` 5 案、`world: expeditions:*` 6 案、client `client: legs:*` 2 案全過；CTest `-R object_fps_pvp -LE network` 15/15；`object_fps_pvp.match_process`（network，本機）通過。突變（新 14＋find 在改動範圍的既有 30，以 `origin/gyo2` 為基準重算）44/44 killed；過程中的 wrong_failure 與一個等價突變的處理在 dev_log。既有突變 `pvp-arena-not-again`、`pvp-team-rules-not-followed`、`sv-rebuild-new-entry` 的 find 隨 `LeaveOnEnd` 的重構改指 `GameAgainOn` 的呼叫（判定不變）。L1 三平台通過（run 48299580911，head `107547253`；前一輪 run 48288831426 的 GCC 警告修正記在 dev_log）。
 
 ---
 

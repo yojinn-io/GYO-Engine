@@ -48,6 +48,7 @@ pure-code-reviewer（Fable 5.2／high），範圍 `0039a9f60..0a6b0d8cc` 的程�
 ## L1
 
 - run 48288831426（手動 dispatch，head `55a8e65f9`）：`L1 / macos-arm64`、`L1 / windows-x64` success；`L1 / linux-x64` 的測試全過，但「編譯警告對照基準」失敗：GCC 的 `-Wmissing-field-initializers`（`NextLeg{.exists = …}` 沒寫 `expect`，`PvpWorld.cpp:2269`）。Mac 的 Clang 不報這個。改成三個欄位都寫；同一次把 `ExpeditionProgress{…}`（四個欄位）的三處也寫齊。
+- run 48299580911（手動 dispatch，head `107547253`）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 全部 success；CI gate success。
 
 ## 本機紀錄
 
