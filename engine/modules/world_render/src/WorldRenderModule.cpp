@@ -107,6 +107,9 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::Exposure>({.name = "Exposure"});
     r.Component<Render::Msaa>({.name = "Msaa"});
     r.Component<Render::Fxaa>({.name = "Fxaa"});
+    r.Component<Render::DepthPrepass>({.name = "DepthPrepass"});
+    r.Component<Render::NormalPrepass>({.name = "NormalPrepass"});
+    r.Component<Render::ScreenSpaceAmbientOcclusion>({.name = "ScreenSpaceAmbientOcclusion"});
     r.Component<Render::Bloom>({.name = "Bloom"});
     r.Component<Render::DistanceFog>({.name = "DistanceFog"});
     r.Component<Render::ColorGrading>({.name = "ColorGrading"});

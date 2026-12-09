@@ -191,8 +191,8 @@
     "render-pipeline-declaration 判定 L6"
    ],
    "file": "engine/modules/render/shaders/StandardMaterial.hlsli",
-   "find": "    return float4(PbrLight(s, occlusion) * exposure + emitted, base.a);",
-   "replace": "    return float4(PbrLight(s, occlusion) + emitted, base.a);",
+   "find": "    return float4(PbrLight(s, diffuseOcclusion, specularOcclusion) * exposure + emitted, base.a);",
+   "replace": "    return float4(PbrLight(s, diffuseOcclusion, specularOcclusion) + emitted, base.a);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: the exposure scales the lit light; not the unlit materials; and the emissive light by its weight",
    "expect": "\\[gl\\-exposure\\-half\\]"

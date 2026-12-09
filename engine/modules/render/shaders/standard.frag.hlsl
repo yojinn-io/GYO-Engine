@@ -7,6 +7,7 @@
 
 float4 main(Mesh3DVarying input, bool isFront : SV_IsFrontFace) : SV_Target0
 {
+    GYO_VISIBILITY_RANGE_DITHER(input);
     float4 light = StandardMaterialLight(input, isFront);
     if (flags.w > 0.5f)
     {

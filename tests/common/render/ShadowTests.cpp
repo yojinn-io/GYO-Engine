@@ -146,8 +146,9 @@ TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its bui
 }
 
 TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads") {
-    CHECK_MESSAGE((sizeof(R::Instance3D) == 72 && Abi::kMesh3DFlagsOffset == 68 && Abi::kMesh3DFlagsLocation == 9 && Abi::kMesh3DColorOffset == 64),
-                  "[rd-abi-instance] world, colour, flags: 72 bytes, the earlier offsets kept, flags at location 9");
+    CHECK_MESSAGE((sizeof(R::Instance3D) == 76 && Abi::kMesh3DFlagsOffset == 68 && Abi::kMesh3DFlagsLocation == 9 && Abi::kMesh3DColorOffset == 64 &&
+                   Abi::kMesh3DVisibilityRangeOffset == 72 && Abi::kMesh3DVisibilityRangeLocation == 10),
+                  "[rd-abi-instance] world, colour, flags, visibility range (F2): 76 bytes, the earlier offsets kept, flags at location 9, the range at 10");
     R::ViewLighting view;
     view.shadowFiltering = GYO_SHADOW_FILTER_HARDWARE_2X2;
     view.viewDepth = {0.0F, 0.0F, 1.0F, 5.0F};
@@ -216,6 +217,20 @@ TEST_CASE("render: an array target is a Depth target of 1 to kMaxTargetLayers la
     GYO_CHECK_ASSERTS(static_cast<void>(textures.CreateTarget(desc)));
     desc.shape = R::TargetShape::Plane;
     GYO_CHECK_ASSERTS(static_cast<void>(textures.CreateTarget(desc)));
+}
+
+TEST_CASE("pipeline3d: a cascade's view in the world: the light's axes at its box's centre and near face") {
+    const R::ExtractedLight sun = Sun();
+    const M::Matrix4 lightFromWorld = R::LightFromWorld(sun);
+    for (const R::ShadowCascade& cascade : CascadesOf(Camera3d({1.0F, 2.0F, -3.0F}), sun)) {
+        const M::Vec3 origin = M::TransformPoint(lightFromWorld, M::TransformPoint(cascade.worldFromCascade, M::Vec3{}));
+        const M::Vec3 centre = (cascade.box.minimum + cascade.box.maximum) * 0.5F;
+        const M::Vec3 forward = M::TransformVector(lightFromWorld, M::TransformVector(cascade.worldFromCascade, M::Vec3{0.0F, 0.0F, 1.0F}));
+        CHECK_MESSAGE((std::abs(origin.x - centre.x) < 1e-3F && std::abs(origin.y - centre.y) < 1e-3F && std::abs(origin.z - cascade.box.minimum.z) < 1e-3F),
+                      "[sh-cascade-world] its origin the box's centre on its near face (Bevy's world_from_cascade)");
+        CHECK_MESSAGE((std::abs(forward.x) < 1e-5F && std::abs(forward.y) < 1e-5F && std::abs(forward.z - 1.0F) < 1e-5F),
+                      "[sh-cascade-world] its axes the light's");
+    }
 }
 
 TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustum; its texel a whole diameter's part") {
@@ -331,7 +346,8 @@ TEST_CASE("pipeline3d: a cascade's pass: its layer; cleared; the cascade's view;
     R::Extracted3dItem notCaster = Item(3, {0.0F, -1.0F, 2.0F});
     notCaster.castsShadows = false;
     const std::vector<R::Extracted3dItem> items{Item(1, {0.0F, -1.0F, 5.0F}), Item(2, {1.0F, -1.0F, 5.0F}), notCaster, Item(4, {0.0F, -1.0F, 3.0F}, 8)};
-    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, R::LightFromWorld(Sun())), cascade, R::TextureId{42}, 3);
+    const std::vector<R::ExtractedMaterial> materials(1);
+    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, R::LightFromWorld(Sun())), materials, cascade, R::TextureId{42}, 3, M::Vec3{});
     CHECK_MESSAGE((pass.target == R::TextureId{42} && pass.layer == 3 && pass.clearDepth && pass.clipFromWorld.values[0] == cascade.view.clipFromWorld.values[0]),
                   "[sh-pass] on its layer, cleared, the cascade's clip from world");
     REQUIRE_MESSAGE(pass.draws.size() == 2, "[sh-pass-draws] one draw per mesh");

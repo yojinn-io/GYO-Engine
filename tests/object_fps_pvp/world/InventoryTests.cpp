@@ -891,6 +891,30 @@ TEST_CASE("world: a reload takes from the lower slot's stack first, whatever the
     CHECK_MESSAGE(match.StackIn(a, 4) == std::optional<std::uint32_t>{8}, "[pvp-reload-conservation] two from pocket 2");
 }
 
+// The user's Q1 B (inventory-i4-move declaration 4.8): the character's slots first, then the worn containers'.
+TEST_CASE("world: a reload takes from the stacks on the body first, then from those in the worn pack") {
+    ItemMatch match;
+    // The pack's stack listed (and put in) before the pocket's.
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F,
+                                          {Entry("nailer_v2", "primary", 0, 0), Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)}),
+                                           Entry("nail_ammo", "pocket_2", 0, 5)});
+    const K::EntityId pocket = PW::ItemInSlot(match.World(), a, 4);
+    const K::EntityId pack = PW::ItemInSlot(match.World(), a, 7);
+    REQUIRE((pocket != 0 && pack != 0));
+    const K::EntityId inPack = PW::ItemInSlot(match.World(), pack, 1);
+    REQUIRE(inPack != 0);
+    match.Steer(a, Pressing(PW::kPressReload, 0.0F));
+    match.Run(1);
+    const std::uint64_t end = match.Timing(a).reloadEndTick;
+    REQUIRE(end != 0);
+    match.Steer(a, Input(0.0F));
+    match.RunTo(end);
+    CHECK(match.Rounds(a) == 12U);
+    CHECK_MESSAGE(!match.World().Alive(pocket), "[pvp-i4m-reload-body-first] the pocket's five first, emptied");
+    REQUIRE(match.World().Alive(inPack));
+    CHECK_MESSAGE(match.World().Get<PW::Stack>(inPack)->count == 3U, "[pvp-i4m-reload-body-first] then seven from the pack");
+}
+
 TEST_CASE("world: a respawn fills every magazine and takes nothing from the stacks; ActiveItem goes back to the first weapon slot") {
     ItemMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 3, 0}, {"nail_ammo", "pocket_1", 0, 40}});

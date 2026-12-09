@@ -11,13 +11,15 @@
 //
 //   gyo_sdl_gpu_shader_tool --output <file.cpp> --include <dir> --formats spirv,dxil,metallib
 //                           [--work <dir>] [--xcrun <path>] [--deployment-target <version>]
-//                           --shader <name> <vertex|fragment> <file.hlsl> [--shader ...]
+//                           --shader <name> <vertex|fragment|compute> <file.hlsl> [--shader ...]
 //
 // Processing (a game's shader, a catalog entry of type "shader"; the processor command line of
 // docs/architecture/target/v2/asset.zh-Hant.md section 10, version 2): compiles one source once for each variant its
 // settings ask for (E declaration E.3.3 point 4: its vertex stage, entry point VertexMain, once; its fragment stage,
-// entry point main, once for each colour space), each with the defines of its key (render's ShaderVariantDefines.h:
-// "linear" with GYO_TARGET_LINEAR, the vertex stage with GYO_STAGE_VERTEX), reflects its parameters and textures, and
+// entry point main, once for each colour space), a material's each once more dithered (F declaration 2.3 point 4: for
+// a draw that crossfades), each with the defines of its key (render's ShaderVariantDefines.h: "linear" with
+// GYO_TARGET_LINEAR, the vertex stage with GYO_STAGE_VERTEX, dithered with GYO_VISIBILITY_RANGE_DITHER_ON), reflects its
+// parameters and textures, and
 // writes render's shader file (ShaderData, render-pipeline declaration 18.3 point 3; its layout is in render's
 // ShaderData.hpp, and render's ShaderLoader reads it). The entry points and the Engine's uniform blocks are render's
 // names (ShaderAbi.hpp's kVertexEntryPoint, kLinearColourBlock; Mesh3D.hlsli's Mesh3DView). The Metal work files go
@@ -232,8 +234,10 @@ Options Parse(const int argc, char** argv) {
                 shader.stage = SDL_SHADERCROSS_SHADERSTAGE_VERTEX;
             } else if (stage == "fragment") {
                 shader.stage = SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT;
+            } else if (stage == "compute") {
+                shader.stage = SDL_SHADERCROSS_SHADERSTAGE_COMPUTE;
             } else {
-                Fail("unknown stage " + stage + " (vertex or fragment)");
+                Fail("unknown stage " + stage + " (vertex, fragment or compute)");
             }
             shader.path = value(i);
             options.shaders.push_back(std::move(shader));
@@ -422,6 +426,8 @@ struct Compiled {
 struct Result {
     const Shader* shader = nullptr;
     SDL_ShaderCross_GraphicsShaderResourceInfo resources{};
+    // A compute shader's (its resources and threads; resources above stay empty).
+    SDL_ShaderCross_ComputePipelineMetadata compute{};
     // A fragment shader's textures (ReflectSampled; a vertex shader's: none) and its SPIR-V's reflection.
     Sampled sampled;
     std::unique_ptr<SpirvReflection> reflection;
@@ -822,10 +828,17 @@ Result CompileShader(const Shader& shader, const Options& options) {
             result.spirv = CompileSpirv(shader, registers, options);
         }
     }
-    SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(result.spirv.data(), result.spirv.size(), 0);
-    if (metadata == nullptr) Fail(shader.path + ": cannot read what the shader uses: " + SDLError());
-    result.resources = metadata->resource_info;
-    SDL_free(metadata);
+    if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_COMPUTE) {
+        SDL_ShaderCross_ComputePipelineMetadata* metadata = SDL_ShaderCross_ReflectComputeSPIRV(result.spirv.data(), result.spirv.size(), 0);
+        if (metadata == nullptr) Fail(shader.path + ": cannot read what the compute shader uses: " + SDLError());
+        result.compute = *metadata;
+        SDL_free(metadata);
+    } else {
+        SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(result.spirv.data(), result.spirv.size(), 0);
+        if (metadata == nullptr) Fail(shader.path + ": cannot read what the shader uses: " + SDLError());
+        result.resources = metadata->resource_info;
+        SDL_free(metadata);
+    }
     result.reflection = std::make_unique<SpirvReflection>(result.spirv, shader.path + " (" + shader.name + ")");
     if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT) {
         result.sampled = ReflectSampled(*result.reflection);
@@ -895,12 +908,25 @@ std::string Source(const std::vector<Result>& results) {
     out += "const EmbeddedShader kShaders[] = {\n";
     for (const Result& result : results) {
         const std::string id = Identifier(result.shader->name);
-        const auto& r = result.resources;
-        out += "    {\"" + result.shader->name + "\", " +
-               (result.shader->stage == SDL_SHADERCROSS_SHADERSTAGE_VERTEX ? "ShaderStage::Vertex" : "ShaderStage::Fragment") +
-               ", {" + std::to_string(r.num_samplers) + ", " + std::to_string(r.num_storage_textures) + ", " +
-               std::to_string(r.num_storage_buffers) + ", " + std::to_string(r.num_uniform_buffers) + ", " +
-               std::to_string(result.sampled.viewTextures) + "}, k_" + id + "_compiled},\n";
+        const auto n = [](const std::uint32_t value) { return std::to_string(value); };
+        std::string resources;
+        const char* stage = "ShaderStage::Fragment";
+        if (result.shader->stage == SDL_SHADERCROSS_SHADERSTAGE_COMPUTE) {
+            const auto& c = result.compute;
+            stage = "ShaderStage::Compute";
+            resources = "{.samplers = " + n(c.num_samplers) + ", .storageTextures = " + n(c.num_readonly_storage_textures) +
+                        ", .storageBuffers = " + n(c.num_readonly_storage_buffers) + ", .uniformBuffers = " + n(c.num_uniform_buffers) +
+                        ", .readWriteStorageTextures = " + n(c.num_readwrite_storage_textures) +
+                        ", .readWriteStorageBuffers = " + n(c.num_readwrite_storage_buffers) + ", .threadsX = " + n(c.threadcount_x) +
+                        ", .threadsY = " + n(c.threadcount_y) + ", .threadsZ = " + n(c.threadcount_z) + "}";
+        } else {
+            const auto& r = result.resources;
+            if (result.shader->stage == SDL_SHADERCROSS_SHADERSTAGE_VERTEX) stage = "ShaderStage::Vertex";
+            resources = "{.samplers = " + n(r.num_samplers) + ", .storageTextures = " + n(r.num_storage_textures) +
+                        ", .storageBuffers = " + n(r.num_storage_buffers) + ", .uniformBuffers = " + n(r.num_uniform_buffers) +
+                        ", .viewTextures = " + n(result.sampled.viewTextures) + "}";
+        }
+        out += "    {\"" + result.shader->name + "\", " + stage + ", " + resources + ", k_" + id + "_compiled},\n";
     }
     out += "};\n\n} // namespace\n\nstd::span<const EmbeddedShader> EmbeddedShaders() noexcept { return kShaders; }\n\n";
     out += "} // namespace GYO::Plugins::SDLGPU\n";
@@ -1266,11 +1292,16 @@ void CheckVertex(const Result& result) {
 
 int Process(const Options& options) {
     const Settings settings = ReadSettings(options.settings);
-    // The variants in the file's key order: the vertex stage, then the fragment stage's colour spaces.
+    // The variants in the file's key order: the vertex stage, then the fragment stage's colour spaces; a material's each
+    // plain, then dithered (a full-screen shader has no dithered variant).
     std::vector<std::pair<VariantKey, Shader>> variants;
     const std::string stem = StemOf(options.input);
-    const auto add = [&](const VariantKey key, const std::string& suffix, const SDL_ShaderCross_ShaderStage stage, const char* entryPoint) {
-        variants.emplace_back(key, Shader{stem + suffix, stage, options.input, DefinesOf(key), entryPoint});
+    const std::uint8_t dithers = settings.use == Use::Material ? 2 : 1;
+    const auto add = [&](VariantKey key, const std::string& suffix, const SDL_ShaderCross_ShaderStage stage, const char* entryPoint) {
+        for (std::uint8_t dither = 0; dither < dithers; ++dither) {
+            key.dither = dither;
+            variants.emplace_back(key, Shader{stem + suffix + (dither != 0 ? "_dither" : ""), stage, options.input, DefinesOf(key), entryPoint});
+        }
     };
     if (settings.vertex) add(VariantKey{kVertexStage, 1, kEncodedSpace, 0}, "_vertex", SDL_SHADERCROSS_SHADERSTAGE_VERTEX, "VertexMain");
     if (settings.fragment && settings.encoded) add(VariantKey{kFragmentStage, 1, kEncodedSpace, 0}, "_encoded", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, "main");
@@ -1290,11 +1321,12 @@ int Process(const Options& options) {
         if (vertex) CheckVertex(result);
         const Reflection reflection = Reflect(*result.reflection, vertex ? kVertexParameters : kFragmentParameters);
         if (vertex) {
+            if (vertexParameters && *vertexParameters != reflection) Fail(options.input + ": the plain and dithered vertex variants lay out their parameters differently");
             vertexParameters = reflection;
             continue;
         }
         if ((fragmentParameters && *fragmentParameters != reflection) || (sampled && *sampled != result.sampled)) {
-            Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently");
+            Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently (or a dithered one from its plain one)");
         }
         fragmentParameters = reflection;
         sampled = result.sampled;

@@ -4,18 +4,22 @@
 #include <doctest/doctest.h>
 
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/ShaderAbi.hpp"
+#include "engine/render/ShaderData.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "plugins/sdl_gpu/SDLGPUPlugin.hpp"
 
 #include "EmbeddedShaders.hpp"
 #include "PresentModes.hpp"
+#include "TestShaders.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
@@ -171,6 +175,75 @@ TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what 
     for (const G::EmbeddedShader* shader : {copy, fxaa}) {
         CHECK_MESSAGE((shader->resources.storageTextures == 0 && shader->resources.storageBuffers == 0), "[sg-aa-no-storage]");
         CHECK_MESSAGE(!shader->compiled.empty(), "[sg-aa-compiled] at least one format is embedded");
+    }
+}
+
+TEST_CASE("sdl_gpu shaders: the prepass's normal stage and SSAO's compute shaders use what render's ABI says; their thread groups its group sizes") {
+    const G::EmbeddedShader* normals = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kPrepassNormalFragmentSource)));
+    const G::EmbeddedShader* chain = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoPreprocessDepthSource)));
+    const G::EmbeddedShader* ssao = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoSource)));
+    const G::EmbeddedShader* denoise = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoSpatialDenoiseSource)));
+    REQUIRE_MESSAGE((normals != nullptr && chain != nullptr && ssao != nullptr && denoise != nullptr), "[sg-ssao-embedded] they are embedded");
+    CHECK_MESSAGE((normals->stage == G::ShaderStage::Fragment && normals->resources.samplers == 0 && normals->resources.uniformBuffers == 0 &&
+                   normals->resources.storageBuffers == 0),
+                  "[sg-ssao-normals] the prepass's normal stage reads nothing");
+    struct Expected {
+        const G::EmbeddedShader* shader;
+        std::uint32_t inputs;
+        std::uint32_t outputs;
+    };
+    for (const Expected& e : {Expected{chain, 1, Abi::kSsaoDepthLevels}, Expected{ssao, 2, 2}, Expected{denoise, 2, 1}}) {
+        const G::ShaderResources& r = e.shader->resources;
+        CHECK_MESSAGE((e.shader->stage == G::ShaderStage::Compute && r.samplers == e.inputs && r.readWriteStorageTextures == e.outputs &&
+                       r.uniformBuffers == 1 && r.storageTextures == 0 && r.storageBuffers == 0 && r.readWriteStorageBuffers == 0),
+                      "[sg-ssao-compute] " << e.shader->name << ": a sampler per input, a storage texture per output, the parameters");
+        CHECK_MESSAGE(!e.shader->compiled.empty(), "[sg-ssao-compiled] at least one format is embedded");
+    }
+    CHECK_MESSAGE((chain->resources.threadsX * 2 == Abi::kSsaoDepthGroupPixels && chain->resources.threadsY * 2 == Abi::kSsaoDepthGroupPixels &&
+                   ssao->resources.threadsX == Abi::kSsaoGroupPixels && denoise->resources.threadsY == Abi::kSsaoGroupPixels && chain->resources.threadsZ == 1),
+                  "[sg-ssao-groups] the depth pass's thread does 2 x 2 pixels of a 16 x 16 group; the others' groups are 8 x 8");
+}
+
+TEST_CASE("sdl_gpu shaders: the crossfade's dithered shaders use what their plain ones do, the vertex stage the visibility ranges besides (F2-T4)") {
+    // F declaration 2.4 F2-T4, Design Invariants RD-4 and RD-16.
+    namespace R = GYO::Engine::Render;
+    const auto find = [](const std::string_view source) { return G::FindEmbeddedShader(std::string(Abi::ShaderName(source))); };
+    struct Pair {
+        std::string_view plain;
+        std::string_view dithered;
+    };
+    for (const Pair& pair : {Pair{Abi::kMesh3DVertexSource, Abi::kMesh3DDitherVertexSource}, Pair{Abi::kMesh3DFragmentSource, Abi::kMesh3DDitherFragmentSource},
+                             Pair{Abi::kMesh3DLinearFragmentSource, Abi::kMesh3DLinearDitherFragmentSource},
+                             Pair{Abi::kStandardFragmentSource, Abi::kStandardDitherFragmentSource},
+                             Pair{Abi::kStandardLinearFragmentSource, Abi::kStandardLinearDitherFragmentSource},
+                             Pair{Abi::kStandardUnlitFragmentSource, Abi::kStandardUnlitDitherFragmentSource},
+                             Pair{Abi::kStandardUnlitLinearFragmentSource, Abi::kStandardUnlitLinearDitherFragmentSource},
+                             Pair{Abi::kDepthFragmentSource, Abi::kDepthDitherFragmentSource},
+                             Pair{Abi::kPrepassNormalFragmentSource, Abi::kPrepassNormalDitherFragmentSource}}) {
+        const G::EmbeddedShader* plain = find(pair.plain);
+        const G::EmbeddedShader* dithered = find(pair.dithered);
+        REQUIRE_MESSAGE((plain != nullptr && dithered != nullptr), "[lf-abi-embedded] " << pair.dithered << " is embedded");
+        CHECK_MESSAGE(dithered->stage == plain->stage, "[lf-abi-stage] " << pair.dithered << ": its plain one's stage");
+        const bool vertex = plain->stage == G::ShaderStage::Vertex;
+        CHECK_MESSAGE(dithered->resources.storageBuffers == plain->resources.storageBuffers + (vertex ? 1U : 0U),
+                      "[lf-abi-ranges] " << pair.dithered << ": the dithered vertex stage reads the visibility ranges besides, a fragment stage nothing more");
+        if (vertex) CHECK_MESSAGE(plain->resources.storageBuffers == 0, "[lf-abi-ranges] the plain vertex stage reads no range");
+        CHECK_MESSAGE((dithered->resources.samplers == plain->resources.samplers && dithered->resources.uniformBuffers == plain->resources.uniformBuffers &&
+                       dithered->resources.storageTextures == plain->resources.storageTextures),
+                      "[lf-abi-same] " << pair.dithered << ": otherwise its plain one's resources");
+        CHECK_MESSAGE(!dithered->compiled.empty(), "[lf-abi-compiled] at least one format is embedded");
+    }
+    // A material's shader processed as a game's: each colour space's variant dithered too, laid out alike.
+    std::string why;
+    const std::shared_ptr<const R::ShaderData> data = G::TestShaderData("test_material_tint", &why);
+    REQUIRE_MESSAGE(data.get() != nullptr, why);
+    for (const R::ColourSpace space : {R::ColourSpace::Encoded, R::ColourSpace::Linear}) {
+        const std::optional<R::ShaderResourceCounts> plain = data->ResourcesFor(R::FragmentKey(space));
+        const std::optional<R::ShaderResourceCounts> dithered = data->ResourcesFor(R::FragmentKey(space, true));
+        REQUIRE_MESSAGE(dithered.has_value(), "[lf-processed-dither] the processor compiles a material's dithered variant");
+        CHECK_MESSAGE((plain.has_value() && dithered->samplers == plain->samplers && dithered->uniformBuffers == plain->uniformBuffers &&
+                       dithered->storageBuffers == plain->storageBuffers),
+                      "[lf-processed-same] laid out as the plain one");
     }
 }
 

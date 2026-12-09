@@ -7,5 +7,7 @@
    (C4's prepass, F2's dither). Plain #defines and a C comment, as ViewTextures.h. */
 #define GYO_SHADER_VARIANT_DEFINE_LIST(X)          \
     X(stage, 1, GYO_STAGE_VERTEX, 1)               \
-    X(colourSpace, 2, GYO_TARGET_LINEAR, 1)
+    X(pass, 2, GYO_PASS_PREPASS, 1)                \
+    X(colourSpace, 2, GYO_TARGET_LINEAR, 1)        \
+    X(dither, 1, GYO_VISIBILITY_RANGE_DITHER_ON, 1)
 #endif

@@ -344,6 +344,83 @@ TEST_CASE("world: pickups: PlanPickup puts a weapon in the first free slot of it
     CHECK(plan.slot == kPocket1 + 1);
 }
 
+TEST_CASE("world: pickups: PlanPickup through a tree: the character's slots first, then the worn containers in pre-order") {
+    PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
+    const PW::Item gun{Definition("nailer_v2")};
+    const PW::Item nails{Definition("nail_ammo")};
+    const PW::Item pack{Definition("pack_basic")};
+    constexpr std::uint32_t kBackpack = 7;
+    constexpr K::EntityId kPack = 200;
+    // The places: the character's seven slots, then the pack's six (one deeper).
+    const std::vector<PW::HeldEntry> worn{{kPack, kBackpack, pack, std::nullopt}};
+    const std::vector<PW::HeldPlace> places = PW::PlacesInOrder(rules, worn);
+    REQUIRE_MESSAGE(places.size() == 13, "[i4m-places] seven slots, then the pack's six: " << places.size());
+    CHECK_MESSAGE((places[6].in == 0 && places[6].slot == kBackpack && places[6].depth == 1), "[i4m-places] the character's slots first");
+    CHECK_MESSAGE((places[7].in == kPack && places[7].slot == 1 && places[7].kind == "pack" && places[7].depth == 2),
+                  "[i4m-places] then the pack's slots, one deeper");
+    // Pockets full of other things: the nails go into the pack's first slot.
+    std::vector<PW::HeldEntry> held = worn;
+    for (std::uint32_t pocket = kPocket1; pocket < kPocket1 + 4; ++pocket) held.push_back({300 + pocket, pocket, nails, 60});
+    PW::PickupPlan plan = PW::PlanPickup(rules, held, nails, 30);
+    CHECK_MESSAGE(!plan.refused, "[i4m-plan-pack] the pockets full: into the pack");
+    CHECK_MESSAGE((plan.into == kPack && plan.slot == 1), "[i4m-plan-pack] the pack's first slot: " << plan.into << " " << plan.slot);
+    // A weapon whose slot is taken goes into the pack too (its slots name "pack").
+    held.push_back({400, kPrimary, gun, std::nullopt});
+    plan = PW::PlanPickup(rules, held, gun, std::nullopt);
+    CHECK_MESSAGE((plan.into == kPack && plan.slot == 1), "[i4m-plan-pack] a weapon into the pack");
+    // The pockets full: the pocket's stack is topped up, then the pack's stack takes the rest before a free pack slot.
+    held.push_back({401, 3, nails, 20, kPack});
+    held[1].count = 50;  // pocket 1 at 50
+    plan = PW::PlanPickup(rules, held, nails, 30);
+    REQUIRE_MESSAGE(plan.merges.size() == 2, "[i4m-plan-merge] the pocket's stack, then the pack's: " << plan.merges.size());
+    CHECK_MESSAGE((plan.merges[0] == std::pair<K::EntityId, std::uint32_t>{held[1].id, 10}), "[i4m-plan-merge] the pocket first");
+    CHECK_MESSAGE((plan.merges[1] == std::pair<K::EntityId, std::uint32_t>{401, 20}), "[i4m-plan-merge] then the pack's stack");
+    CHECK(plan.slot == 0);
+    // Every place taken: refused.
+    std::vector<PW::HeldEntry> brim = worn;
+    for (std::uint32_t pocket = kPocket1; pocket < kPocket1 + 4; ++pocket) brim.push_back({300 + pocket, pocket, nails, 60});
+    for (std::uint32_t slot = 1; slot <= 6; ++slot) brim.push_back({500 + slot, slot, nails, 60, kPack});
+    plan = PW::PlanPickup(rules, brim, nails, 10);
+    CHECK_MESSAGE(plan.refused == PW::PickupRefusal::NoRoom, "[i4m-plan-pack] the pack full too: refused");
+    // Without a container the order is the character's slots alone (as before the tree).
+    plan = PW::PlanPickup(rules, {}, nails, 10);
+    CHECK((plan.into == 0 && plan.slot == kPocket1));
+    // A free pocket comes before the pack's stack of the same item: the pack is reached only when the pockets are full.
+    const std::vector<PW::HeldEntry> roomy{{kPack, kBackpack, pack, std::nullopt}, {600, 1, nails, 30, kPack}};
+    plan = PW::PlanPickup(rules, roomy, nails, 10);
+    CHECK_MESSAGE(plan.merges.empty(), "[i4m-plan-pockets-first] the pack's stack is not added to while a pocket is free");
+    CHECK_MESSAGE((plan.into == 0 && plan.slot == kPocket1), "[i4m-plan-pockets-first] into the first pocket");
+}
+
+TEST_CASE("world: pickups: PlanPickup skips a place an item's tree would go deeper than the most a tree may") {
+    PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
+    // A pouch: a container that goes in a pack slot and holds pack slots (so pouches nest), the test's own data.
+    sim::ItemDefinition pouch = rules.items[Definition("pack_basic")];
+    pouch.id = "pouch";
+    pouch.slots = {"pack"};
+    pouch.container = {sim::EquipmentSlot{"p1", "pack"}};
+    rules.items.push_back(pouch);
+    const PW::Item pouchItem{static_cast<std::uint32_t>(rules.items.size() - 1)};
+    const PW::Item pack{Definition("pack_basic")};
+    // A pack, then a chain of pouches each in the one before: the last pouch's slot is at depth 2 + chain.
+    std::vector<PW::HeldEntry> held{{100, 7, pack, std::nullopt}};
+    K::EntityId in = 100;
+    for (K::EntityId id = 101; id <= 106; ++id) {
+        held.push_back({id, 1, pouchItem, std::nullopt, in});
+        in = id;
+    }
+    // Places free: pack slots 2..6 (depth 2) and the last pouch's p1 (depth 8). A tree of height 1 takes the pack's slot 2.
+    PW::PickupPlan plan = PW::PlanPickup(rules, held, pouchItem, std::nullopt, 1);
+    CHECK((plan.into == 100 && plan.slot == 2));
+    // Fill the pack's other slots: only depth 8 is left; height 1 fits, height 2 does not.
+    const PW::Item nails{Definition("nail_ammo")};
+    for (std::uint32_t slot = 2; slot <= 6; ++slot) held.push_back({200 + slot, slot, nails, 60, 100});
+    plan = PW::PlanPickup(rules, held, pouchItem, std::nullopt, 1);
+    CHECK_MESSAGE((plan.into == 106 && plan.slot == 1), "[i4m-plan-depth] depth 8 takes a tree of height 1");
+    plan = PW::PlanPickup(rules, held, pouchItem, std::nullopt, 2);
+    CHECK_MESSAGE(plan.refused == PW::PickupRefusal::NoSlot, "[i4m-plan-depth] a tree of height 2 would go to depth 9");
+}
+
 TEST_CASE("world: pickups: two players at one gun in one step: the smaller id has it; at one box: what each takes adds up to the box") {
     PickupMatch match;
     const K::EntityId gun = PointItem(match.World(), kGunPoint);
@@ -672,14 +749,22 @@ TEST_CASE("world: pickups: a Match and a Client: one E over the net acts once, t
     CHECK_MESSAGE(duplicates > 0, "[pu-input-replay] the net did repeat the slots (each kept once)");
 }
 
-// Conservation (inventory-i2 declaration 7.1, [pu-conservation]): a Match and two Clients play a seeded random sequence
-// -- walking, looking, E, firing, reloading -- with the points coming back fast, and every step the Match's items are
-// where they may be and the rounds (nails and rifle rounds) add up. (A Client leaving is not played: what its player held is the disconnect
+// Conservation (inventory-i2 declaration 7.1, inventory-i4-move declaration 7.2, [pu-conservation]): a Match and two
+// Clients play a seeded random sequence -- walking, looking, E, firing, reloading, and requests to move, split and drop
+// what each carries (two packs lie on the ground from the start) -- with the points coming back fast, and every step the
+// Match's items are where they may be and the rounds (nails and rifle rounds) add up. (A Client leaving is not played: what its player held is the disconnect
 // batch's, #406, v8-arch-gyo2-i1-gap1-deferred.)
 TEST_CASE("world: pickups: conservation over a random play: each item in one place, slots its kinds, stacks in range, nails adding up") {
-    Session session(2, 4, Training(), ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {});
+    Session session(2, 4, Training(), ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {}, &WithItemDriver);
     session.Frames(60);
     K::World& match = session.Match();
+    // Two packs on the ground, placed as a point places an item.
+    const std::uint32_t packDefinition = Definition("pack_basic");
+    const std::vector<K::EntityId> packs{6'950'001, 6'950'002};
+    match.Insert(packs[0], PW::Item{packDefinition});
+    match.Insert(packs[0], PW::OnGround{{6.2F, 0.0F, 5.2F}, 0.0F});
+    match.Insert(packs[1], PW::Item{packDefinition});
+    match.Insert(packs[1], PW::OnGround{{7.8F, 0.0F, 4.6F}, 0.0F});
     // Every point of the scene (the Nailer and nails, the AK and rifle rounds): what the points place is all there is.
     const std::vector<K::EntityId> points = match.Keys<PW::PickupPoint>();
     REQUIRE(points.size() >= 3);
@@ -740,6 +825,22 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     };
     note();
     watch();
+    placed.insert(packs.begin(), packs.end());
+    // The items of a player's tree, and the outermost holder of an item (a player, or what lies on the ground).
+    const auto treeOf = [&match](const K::EntityId player) {
+        std::vector<K::EntityId> tree;
+        for (std::vector<K::EntityId> level{player}; !level.empty();) {
+            std::vector<K::EntityId> inner;
+            for (const K::EntityId at : level) {
+                if (const PW::HeldItems* list = match.Get<PW::HeldItems>(at)) inner.insert(inner.end(), list->begin(), list->end());
+            }
+            std::sort(inner.begin(), inner.end());
+            tree.insert(tree.end(), inner.begin(), inner.end());
+            level = std::move(inner);
+        }
+        return tree;
+    };
+    std::uint64_t requestNumber = 0;
     // The engine's own output (the standard fixes it), not a distribution (each library has its own).
     std::mt19937 random(20261201U);
     const auto unit = [&random] { return static_cast<float>(random() >> 8U) / 16777216.0F; };
@@ -767,16 +868,42 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             else if (roll < 0.35F) input.Press(PW::kPressFire, true);
             else if (roll < 0.40F) input.Press(PW::kPressReload, true);
             inputs[i] = input;
+            // A request on its own tree now and then: a move, a split or a drop of one of its items (now and then
+            // another's), into itself or one of its containers (now and then another's), any slot, any count.
+            if (unit() < 0.3F) {
+                const std::vector<K::EntityId> own = treeOf(player);
+                const std::vector<K::EntityId> all = match.Keys<PW::Item>();
+                const bool reachOut = unit() < 0.1F || own.empty();
+                const std::vector<K::EntityId>& from = reachOut ? all : own;
+                if (from.empty()) continue;
+                PW::ItemOp op;
+                op.item = from[static_cast<std::size_t>(unit() * from.size()) % from.size()];
+                const float kind = unit();
+                op.kind = kind < 0.5F ? PW::ItemOpKind::Move : kind < 0.8F ? PW::ItemOpKind::Split : PW::ItemOpKind::Drop;
+                std::vector<K::EntityId> holders{player};
+                for (const K::EntityId id : own) {
+                    if (!rules.items[match.Get<PW::Item>(id)->definition].container.empty()) holders.push_back(id);
+                }
+                if (unit() < 0.05F) holders.assign(packs.begin(), packs.end());
+                op.holder = holders[static_cast<std::size_t>(unit() * holders.size()) % holders.size()];
+                op.slot = 1 + static_cast<std::uint32_t>(unit() * 7.0F) % 7;
+                op.count = 1 + static_cast<std::uint32_t>(unit() * 60.0F) % 60;
+                match.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{player, i + 1, 0, ++requestNumber, op});
+            }
         }
         session.Frame(inputs);
         note();
         watch();
-        // Each step: (a) each item held or on the ground; (b) no two in a slot, each in a slot of its kinds;
+        // Each step: (a) each item held or on the ground; (b) no two in a slot, each in a slot of its holder's list
+        // and of its kinds, its holder there; (g) no item inside itself, no tree deeper than kMaxCarriedDepth;
         // (e) stacks from 1 to the item's stack; (c) the nails add up.
-        // (d) An item comes only from a point and goes only as a stack (merged away or emptied).
+        // (d) An item comes only from a point or a split (a stack) and goes only as a stack (merged away or emptied).
         std::set<K::EntityId> present;
         for (const K::EntityId id : match.Keys<PW::Item>()) {
-            REQUIRE_MESSAGE(placed.contains(id), "[pu-conservation] (d) an item no point placed, frame " << frame << ": " << id);
+            if (!placed.contains(id)) {
+                REQUIRE_MESSAGE(match.Get<PW::Stack>(id) != nullptr, "[pu-conservation] (d) an item neither placed nor split, frame " << frame << ": " << id);
+                placed.insert(id);  // a split: the rounds it holds came from its stack
+            }
             present.insert(id);
         }
         for (const K::EntityId id : lastPresent) {
@@ -795,11 +922,21 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             REQUIRE_MESSAGE(((in != nullptr) != lying), "[pu-conservation] (a) frame " << frame << " item " << id);
             if (in != nullptr) {
                 REQUIRE_MESSAGE(slots.insert({in->holder, in->slot}).second, "[pu-conservation] (b) two in one slot, frame " << frame);
+                const PW::Item* holderItem = match.Get<PW::Item>(in->holder);
+                REQUIRE_MESSAGE((holderItem != nullptr || match.Get<PW::Owner>(in->holder) != nullptr), "[pu-conservation] (b) no such holder, frame " << frame);
+                const std::vector<sim::EquipmentSlot>& list = holderItem != nullptr ? rules.items[holderItem->definition].container : rules.slots;
                 REQUIRE(in->slot >= 1);
-                REQUIRE(in->slot <= rules.slots.size());
+                REQUIRE(in->slot <= list.size());
                 const auto& kinds = rules.items[match.Get<PW::Item>(id)->definition].slots;
-                REQUIRE_MESSAGE(std::find(kinds.begin(), kinds.end(), rules.slots[in->slot - 1].kind) != kinds.end(),
+                REQUIRE_MESSAGE(std::find(kinds.begin(), kinds.end(), list[in->slot - 1].kind) != kinds.end(),
                                 "[pu-conservation] (b) a slot not of its kinds, frame " << frame);
+                std::uint32_t depth = 1;
+                for (const PW::ItemIn* up = in; match.Get<PW::Item>(up->holder) != nullptr; up = match.Get<PW::ItemIn>(up->holder)) {
+                    REQUIRE_MESSAGE(up->holder != id, "[pu-conservation] (g) an item inside itself, frame " << frame);
+                    ++depth;
+                    REQUIRE_MESSAGE(depth <= PW::kMaxCarriedDepth, "[pu-conservation] (g) too deep, frame " << frame);
+                    if (match.Get<PW::ItemIn>(up->holder) == nullptr) break;  // a container on the ground
+                }
             }
             if (const PW::Stack* stack = match.Get<PW::Stack>(id)) {
                 REQUIRE_MESSAGE(stack->count <= *rules.items[match.Get<PW::Item>(id)->definition].stack, "[pu-conservation] (e) frame " << frame);
@@ -809,20 +946,36 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         const std::uint64_t shots = firedRounds;
         REQUIRE_MESSAGE(now + shots == placedRounds, "[pu-conservation] (c) frame " << frame << ": " << now << " + " << shots << " vs " << placedRounds);
     }
-    // Something happened: items were picked up and points placed again.
+    // Something happened: items were picked up and points placed again; the requests moved, split and dropped.
     CHECK_MESSAGE(placed.size() > points.size(), "[pu-conservation] the points placed again: " << placed.size());
-    // (f) Both Clients have what the Match has, each item where the Match has it.
+    const std::vector<PW::ItemRequestResult>& results = match.Resource<ItemDriver>()->results;
+    const auto done = std::count_if(results.begin(), results.end(), [](const PW::ItemRequestResult& r) { return !r.refused; });
+    CHECK_MESSAGE(done > 20, "[pu-conservation] requests carried out: " << done << " of " << results.size());
+    // (f) Both Clients have what the Match has, each item where the Match has it -- save what is inside a container whose
+    // tree is not its player's (inventory-i4-move declaration 4.6).
     session.Frames(60);
     for (std::size_t i = 0; i < 2; ++i) {
         K::World& client = session.Client(i);
         CAPTURE(i);
-        CHECK(client.Keys<PW::Item>().size() == match.Keys<PW::Item>().size());
+        const K::EntityId own = PlayerOf(match, i + 1);
+        std::size_t visible = 0;
         for (const K::EntityId id : match.Keys<PW::Item>()) {
+            const PW::ItemIn* in = match.Get<PW::ItemIn>(id);
+            if (in != nullptr && match.Get<PW::Item>(in->holder) != nullptr) {
+                K::EntityId root = in->holder;
+                while (const PW::ItemIn* up = match.Get<PW::ItemIn>(root)) root = up->holder;
+                if (root != own) {
+                    CHECK_MESSAGE(client.Get<PW::Item>(id) == nullptr, "[pu-conservation] (f) another's container's contents hidden: " << id);
+                    continue;
+                }
+            }
+            ++visible;
             REQUIRE_MESSAGE(client.Get<PW::Item>(id) != nullptr, "[pu-conservation] (f) " << id);
             const bool lying = match.Get<PW::OnGround>(id) != nullptr;
             CHECK(((client.Get<PW::OnGround>(id) != nullptr) == lying));
             if (!lying) CHECK(client.Get<PW::ItemIn>(id)->holder == match.Get<PW::ItemIn>(id)->holder);
         }
+        CHECK(client.Keys<PW::Item>().size() == visible);
     }
 }
 

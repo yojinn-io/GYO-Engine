@@ -165,8 +165,8 @@
         "render RD-12"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "            ++tally.skippedDraws;\n            if (!why.empty()) tally.lastRefusal = std::move(why);",
-      "replace": "            if (!why.empty()) tally.lastRefusal = std::move(why);",
+      "find": "            ++tally.skippedDraws;\n            if (!why.empty()) tally.lastRefusal = std::move(why);\n            SDL_EndGPURenderPass(render);",
+      "replace": "            if (!why.empty()) tally.lastRefusal = std::move(why);\n            SDL_EndGPURenderPass(render);",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu phases: a full-screen pass whose*",
       "expect": "\\[gf\\-unknown\\-counted\\]"
@@ -207,8 +207,8 @@
         "render-pipeline-declaration RP-3"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "            const bool undefined = BeginWrite(*on.target);\n            RecordMeshes(cmd, on, writes, nullptr,",
-      "replace": "            const bool undefined = !on.target->picture;\n            RecordMeshes(cmd, on, writes, nullptr,",
+      "find": "            const bool undefined = BeginWrite(*on.target);\n            RecordMeshes(cmd, on, writes, normals ? &*normals : nullptr,",
+      "replace": "            const bool undefined = !on.target->picture;\n            RecordMeshes(cmd, on, writes, normals ? &*normals : nullptr,",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu phases: a depth-only*",
       "expect": "\\[gd\\-tested\\]"
@@ -295,8 +295,8 @@
         "render RD-12"
       ],
       "file": "engine/modules/render/src/Render.cpp",
-      "find": "[](const Pass3D& p) { return PassWrites{true, p.target, p.depth}; },",
-      "replace": "[](const Pass3D& p) { return PassWrites{true, p.target, std::nullopt}; },",
+      "find": "[](const Pass3D& p) { return PassWrites{true, p.target, p.depth, {}}; },",
+      "replace": "[](const Pass3D& p) { return PassWrites{true, p.target, std::nullopt, {}}; },",
       "target": "gyo_render_tests",
       "cases": "render: what each kind*",
       "expect": "\\[rd\\-pass\\-writes\\-3d\\]"
@@ -323,7 +323,7 @@
         "render-pipeline-declaration RP-3"
       ],
       "file": "engine/modules/render/src/Render.cpp",
-      "find": "        if (writes.colour && writes.colourTarget) written.push_back(*writes.colourTarget);\n        if (writes.depthTarget) written.push_back(*writes.depthTarget);\n    }\n    return std::nullopt;",
+      "find": "        if (writes.colour && writes.colourTarget) written.push_back(*writes.colourTarget);\n        if (writes.depthTarget) written.push_back(*writes.depthTarget);\n        written.insert(written.end(), writes.others.begin(), writes.others.end());\n    }\n    return std::nullopt;",
       "replace": "    }\n    return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render: RP-3 as data*",
@@ -743,8 +743,8 @@
         "sdl SDL-5"
       ],
       "file": "engine/modules/render/src/Render.cpp",
-      "find": "                if (t.id == on->value && t.size) t.drawn = true;",
-      "replace": "                static_cast<void>(on);",
+      "find": "            if (t.size && writes.Writes(TextureId{t.id})) t.drawn = true;",
+      "replace": "            static_cast<void>(t), static_cast<void>(writes);",
       "target": "gyo_render_tests",
       "cases": "render: a frame the backend did not get done*",
       "expect": "\\[rd\\-receipt\\-failed\\-no\\-picture\\]"

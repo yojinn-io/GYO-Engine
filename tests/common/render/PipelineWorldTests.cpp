@@ -6,7 +6,9 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <utility>
@@ -64,6 +66,7 @@ using GYO::Test::OrderName;
 namespace C = GYO::Engine::Camera;
 namespace I = GYO::Engine::Image;
 namespace K = GYO::Kernel;
+namespace M = GYO::Engine::Math;
 namespace O = GYO::Engine::Orchestration;
 namespace R = GYO::Engine::Render;
 namespace RW = GYO::Engine::RenderWorld;
@@ -880,6 +883,98 @@ TEST_CASE("render_extract: a Mesh3d of a model the author holds is drawn without
     Frames(*p);
     CHECK_MESSAGE((kept() == 0 && live() == 0), "[mh-held-let-go] a held model no Mesh3d draws is let go");
     CHECK_MESSAGE(MeshAsks(1) == 1, "[mh-held-released] the backend is told its mesh is released");
+}
+
+TEST_CASE("render_extract: ranges that crossfade go into the pass's table once each, their instances naming them; abrupt ones and none do not; no distance (F2-T3)") {
+    // F declaration 2.4 F2-T3, Design Invariant VS-1: the CPU side puts the ranges and indices in, whatever the distance.
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), nullptr, Game({"visibility"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    const auto range = [](const float x, const float y, const float z, const float w) {
+        R::VisibilityRange r;
+        r.startMargin = {x, y};
+        r.endMargin = {z, w};
+        return r;
+    };
+    const R::VisibilityRange fadeOut = range(0.0F, 0.0F, 10.0F, 30.0F);
+    const R::VisibilityRange fadeIn = range(1.0F, 3.0F, 40.0F, 50.0F);
+    const R::VisibilityRange abrupt = range(0.0F, 0.0F, 60.0F, 60.0F);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    // One model, one material: entity n at x = n. 2 and 3 share a range; 4 another; 5 an abrupt one; 6 none.
+    for (const K::EntityId id : {2U, 3U, 4U, 5U, 6U}) {
+        game.Insert(id, mesh);
+        Place(game, id, static_cast<float>(id), 0.0F, 0.0F);
+    }
+    game.Insert(2, fadeOut);
+    game.Insert(3, fadeOut);
+    game.Insert(4, fadeIn);
+    game.Insert(5, abrupt);
+    struct Seen {
+        std::vector<M::Vec4> ranges;
+        // Each entity's instance (by its x): its draw's crossfade and its range's value (none when it does not crossfade).
+        std::vector<std::pair<bool, std::optional<M::Vec4>>> byEntity = std::vector<std::pair<bool, std::optional<M::Vec4>>>(7);
+        std::size_t draws = 0;
+    };
+    const auto look = [] {
+        const R::Pass3D* scene = nullptr;
+        for (const R::RenderPass& pass : seen.back().all) {
+            if (const auto* p3 = std::get_if<R::Pass3D>(&pass)) scene = p3;
+        }
+        REQUIRE(scene != nullptr);
+        Seen out;
+        out.ranges = scene->visibilityRanges;
+        out.draws = scene->draws.size();
+        for (const R::Draw3D& draw : scene->draws) {
+            for (std::uint32_t i = draw.instanceOffset; i < draw.instanceOffset + draw.instanceCount; ++i) {
+                const R::Instance3D& instance = scene->instances[i];
+                const auto entity = static_cast<std::size_t>(std::lround(instance.world.values[12]));
+                REQUIRE(entity < out.byEntity.size());
+                std::optional<M::Vec4> value;
+                if (draw.crossfade) {
+                    REQUIRE(instance.visibilityRange < scene->visibilityRanges.size());
+                    value = scene->visibilityRanges[instance.visibilityRange];
+                }
+                out.byEntity[entity] = {draw.crossfade, value};
+            }
+        }
+        return out;
+    };
+    const auto same = [](const std::optional<M::Vec4>& a, const R::VisibilityRange& b) {
+        const M::Vec4 v = R::VisibilityRangeVec4(b);
+        return a.has_value() && a->x == v.x && a->y == v.y && a->z == v.z && a->w == v.w;
+    };
+    Frames(*p, 2);
+    const Seen before = look();
+    CHECK_MESSAGE(before.ranges.size() == 2, "[lf-table-once] two ranges that crossfade, each once; the abrupt one not in");
+    CHECK_MESSAGE((before.byEntity[2].first && same(before.byEntity[2].second, fadeOut) && before.byEntity[3].first && same(before.byEntity[3].second, fadeOut)),
+                  "[lf-table-index] the two entities of one range name its value");
+    CHECK_MESSAGE((before.byEntity[4].first && same(before.byEntity[4].second, fadeIn)), "[lf-table-index] the other range's entity names its value");
+    CHECK_MESSAGE((!before.byEntity[5].first && !before.byEntity[6].first), "[lf-abrupt-whole] an abrupt range and none do not crossfade");
+    CHECK_MESSAGE(before.draws == 2, "[lf-key-crossfade] one mesh and material: the instances that crossfade one draw, the others another");
+
+    // The camera in fadeOut's margin, 15 away: nothing on the CPU side changes (the level is the vertex stage's).
+    Place(game, 1, 0.0F, 0.0F, -15.0F);
+    Frames(*p);
+    const Seen after = look();
+    CHECK_MESSAGE(after.ranges.size() == before.ranges.size(), "[lf-no-distance] the table does not depend on the distance");
+    bool unchanged = after.draws == before.draws;
+    for (std::size_t e = 2; e < 7; ++e) {
+        unchanged = unchanged && after.byEntity[e].first == before.byEntity[e].first && after.byEntity[e].second.has_value() == before.byEntity[e].second.has_value();
+        if (after.byEntity[e].second && before.byEntity[e].second) {
+            const M::Vec4 a = *after.byEntity[e].second;
+            const M::Vec4 b = *before.byEntity[e].second;
+            unchanged = unchanged && a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+        }
+    }
+    CHECK_MESSAGE(unchanged, "[lf-no-distance] nor do the instances' ranges and crossfade");
 }
 
 TEST_CASE("render_extract: a material file and a C++ material of one value are one material; its named parameters laid out by the game shader") {
@@ -1700,6 +1795,93 @@ TEST_CASE("render_extract: two cameras share the shadow array: each draws its ca
     CHECK_MESSAGE(textures.FindTarget(array) != nullptr, "[re-shadow-array-kept] kept the frame after");
     Frames(*p, static_cast<int>(R::kCachedTargetFrames));
     CHECK_MESSAGE(textures.FindTarget(array) == nullptr, "[re-shadow-array-released] let go when no frame takes it");
+}
+
+TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three compute passes, then the scene on the prepass depth reading the occlusion") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::ScreenSpaceAmbientOcclusion{});
+    R::Mesh3d opaque;
+    opaque.model = HeldTriangle(1.0F);
+    game.Insert(3, opaque);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    R::Mesh3d blended = opaque;
+    blended.blend = R::BlendMode::Alpha;
+    game.Insert(4, blended);
+    Place(game, 4, 0.5F, 0.0F, 0.0F);
+    Frames(*p);
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    std::size_t prepassAt = all.size();
+    std::size_t sceneAt = all.size();
+    std::vector<std::size_t> computesAt;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (std::holds_alternative<R::PassDepth>(all[i])) prepassAt = i;
+        if (std::holds_alternative<R::PassCompute>(all[i])) computesAt.push_back(i);
+        if (std::holds_alternative<R::Pass3D>(all[i])) sceneAt = i;
+    }
+    REQUIRE_MESSAGE((prepassAt < all.size() && sceneAt < all.size() && computesAt.size() == 3), "[pp-world-passes] a prepass, three compute passes, a scene");
+    CHECK_MESSAGE((prepassAt < computesAt[0] && computesAt[2] < sceneAt), "[pp-world-order] the prepass, then SSAO, then the scene (its Prepass phase)");
+    const auto& prepass = std::get<R::PassDepth>(all[prepassAt]);
+    const auto& scene = std::get<R::Pass3D>(all[sceneAt]);
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((scene.depth && prepass.target == *scene.depth && prepass.clearDepth && !scene.clearDepth),
+                  "[pp-world-depth] the prepass clears the scene's depth; the scene keeps it");
+    CHECK_MESSAGE((prepass.normals && prepass.normals == camera->normals && textures.FindTarget(*prepass.normals) != nullptr &&
+                   textures.FindTarget(*prepass.normals)->format == R::RenderTargetFormat::Rgb10a2Unorm),
+                  "[pp-world-normals] SSAO asks for the normals: the camera's normal target");
+    CHECK_MESSAGE((scene.draws.size() == 2 && prepass.draws.size() == 1 && prepass.instances.size() == scene.instances.size()),
+                  "[pp-world-opaque] the opaque mesh in the prepass, the blended one not");
+    REQUIRE(camera->ssaoPictures.has_value());
+    const auto names = [&](const std::size_t i) {
+        const std::string* name = shaders.NameOf(std::get<R::PassCompute>(all[i]).shader);
+        return name != nullptr ? *name : std::string();
+    };
+    CHECK_MESSAGE((names(computesAt[0]) == "ssao_preprocess_depth.comp" && names(computesAt[1]) == "ssao.comp" && names(computesAt[2]) == "ssao_spatial_denoise.comp"),
+                  "[pp-world-shaders] Bevy's three: the depth chain, the occlusion, the denoise");
+    const auto& denoise = std::get<R::PassCompute>(all[computesAt[2]]);
+    CHECK_MESSAGE((scene.lighting.ambientOcclusion == camera->ssaoPictures->occlusion && denoise.outputs.size() == 1 &&
+                   denoise.outputs[0].target == camera->ssaoPictures->occlusion),
+                  "[pp-world-occlusion] the scene's view reads what the denoise writes");
+    CHECK_MESSAGE(std::get<R::PassCompute>(all[computesAt[0]]).inputs == std::vector<R::TextureId>{prepass.target}, "[pp-world-chain-input] the chain from the prepass depth");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[pp-world-rp3] every picture written before it is read");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    CHECK_MESSAGE((status != nullptr && status->SsaoSkipped() == 0), "[pp-world-none-skipped] none skipped");
+
+    // Multisampled: the prepass is drawn, SSAO is not (Bevy's SSAO wants one sample), counted for the program.
+    const R::SsaoPictures gone = *camera->ssaoPictures;
+    game.Insert(2, R::Msaa{});
+    Frames(*p);
+    const std::vector<R::RenderPass>& msaa = seen.back().all;
+    CHECK_MESSAGE((std::none_of(msaa.begin(), msaa.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassCompute>(pass); }) &&
+                   std::any_of(msaa.begin(), msaa.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); }) &&
+                   status->SsaoSkipped() == 1 && textures.FindTarget(gone.occlusion) == nullptr),
+                  "[pp-world-msaa-skipped] no SSAO with Msaa, counted; its pictures let go");
+
+    // A depth prepass alone: no normals, no compute pass; the scene keeps its depth.
+    game.Remove<R::Msaa>(2);
+    game.Remove<R::ScreenSpaceAmbientOcclusion>(2);
+    game.Insert(2, R::DepthPrepass{});
+    Frames(*p);
+    const std::vector<R::RenderPass>& depthOnly = seen.back().all;
+    const auto prepassOnly = std::find_if(depthOnly.begin(), depthOnly.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); });
+    REQUIRE(prepassOnly != depthOnly.end());
+    CHECK_MESSAGE((!std::get<R::PassDepth>(*prepassOnly).normals &&
+                   std::none_of(depthOnly.begin(), depthOnly.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassCompute>(pass); }) &&
+                   ScenePass() != nullptr && !ScenePass()->clearDepth && !ScenePass()->lighting.ambientOcclusion && status->SsaoSkipped() == 0),
+                  "[pp-world-depth-only] DepthPrepass: the depth alone");
+
+    // None: no prepass, the scene clears its own depth.
+    game.Remove<R::DepthPrepass>(2);
+    Frames(*p);
+    const std::vector<R::RenderPass>& none = seen.back().all;
+    CHECK_MESSAGE((std::none_of(none.begin(), none.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); }) &&
+                   ScenePass() != nullptr && ScenePass()->clearDepth),
+                  "[pp-world-none] no marker: no prepass");
 }
 
 TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {

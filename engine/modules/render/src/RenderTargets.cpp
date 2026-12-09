@@ -117,7 +117,8 @@ std::optional<TextureId> CameraPictures::DepthOf(const std::optional<TextureId>&
     return std::nullopt;
 }
 
-void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTextures& textures, CameraPictures& pictures) {
+void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTextures& textures, CameraPictures& pictures,
+                        const std::span<const CameraDepthNeed> depthNeeds) {
     const auto make = [&](const std::optional<TextureId>& output, const RenderTargetFormat format, const std::uint32_t samples) {
         RenderTargetDesc desc;
         desc.size = FollowTarget{output};
@@ -128,6 +129,17 @@ void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTe
     };
     std::vector<CameraPictures::Picture> kept;
     std::vector<CameraPictures::Depth> depths;
+    const auto keepDepth = [&](const std::optional<TextureId>& output, const std::uint32_t samples) {
+        const auto drawsWith = [&](const CameraPictures::Depth& d) { return d.output == output && d.samples == samples; };
+        if (std::any_of(depths.begin(), depths.end(), drawsWith)) return;
+        const auto keptDepth = std::find_if(pictures.depths.begin(), pictures.depths.end(), drawsWith);
+        if (keptDepth != pictures.depths.end()) {
+            depths.push_back(*keptDepth);
+            pictures.depths.erase(keptDepth);
+        } else {
+            depths.push_back(CameraPictures::Depth{output, samples, make(output, RenderTargetFormat::Depth, samples)});
+        }
+    };
     for (const CameraPictureNeed& need : needs) {
         const auto same = std::find_if(pictures.pictures.begin(), pictures.pictures.end(),
                                        [&](const CameraPictures::Picture& p) { return p.need == need; });
@@ -141,16 +153,9 @@ void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTe
             if (need.hdr && need.fxaa) made.picture.tonemapped = make(need.output, RenderTargetFormat::Rgba8Unorm, 1);
             kept.push_back(made);
         }
-        const auto drawsWith = [&](const CameraPictures::Depth& d) { return d.output == need.output && d.samples == need.samples; };
-        if (std::any_of(depths.begin(), depths.end(), drawsWith)) continue;
-        const auto keptDepth = std::find_if(pictures.depths.begin(), pictures.depths.end(), drawsWith);
-        if (keptDepth != pictures.depths.end()) {
-            depths.push_back(*keptDepth);
-            pictures.depths.erase(keptDepth);
-        } else {
-            depths.push_back(CameraPictures::Depth{need.output, need.samples, make(need.output, RenderTargetFormat::Depth, need.samples)});
-        }
+        keepDepth(need.output, need.samples);
     }
+    for (const CameraDepthNeed& need : depthNeeds) keepDepth(need.output, need.samples);
     for (const CameraPictures::Picture& gone : pictures.pictures) {
         if (gone.picture.tonemapped) textures.Release(*gone.picture.tonemapped);
         if (gone.picture.multisampled) textures.Release(*gone.picture.multisampled);

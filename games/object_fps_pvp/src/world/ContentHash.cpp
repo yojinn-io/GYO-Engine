@@ -85,7 +85,10 @@ void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) { HashValue(h, v.res
 
 void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
 
-void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) { HashValue(h, v.reach); }
+void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) {
+    HashValue(h, v.reach);
+    HashValue(h, v.dropDistance);
+}
 
 void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried ? 1 : 0)); }
 

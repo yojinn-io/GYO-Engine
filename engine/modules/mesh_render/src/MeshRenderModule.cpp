@@ -19,6 +19,7 @@
 #include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
+#include "engine/render/Prepass.hpp"
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargetCache.hpp"
@@ -69,6 +70,11 @@ void TakeWhenMade(const Render::ResolvedModel& resolved, const Model::ModelData&
 struct MeshRenderStatusLink final {
     static constexpr bool kInSummary = false;
     MeshRenderStatus* status = nullptr;
+};
+
+// ExtractMeshes3d's name, for the Systems ordered after it.
+struct ExtractMeshes3dSystem final {
+    static constexpr std::string_view kName = "ExtractMeshes3d";
 };
 
 SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
@@ -150,6 +156,24 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
 // The source World's lights (render-pipeline declaration 19.3 point 3; Lights.hpp): every directional, point and spot
 // light with a GlobalTransform, the GlobalAmbientLight and the cameras' own AmbientLight, as this frame's
 // ExtractedLights.
+
+// This frame's visibility ranges that crossfade, put on the mesh items (F declaration 2.3 point 2): each item of an
+// entity whose VisibilityRange is not abrupt crossfades and names the range's value in the table, each value once
+// (AddVisibilityRange). Whether the entity is seen at all is CheckVisibility's (VS-1): no distance here. Bevy's
+// extract_visibility_ranges, a System of its own (bevy_render/src/view/visibility/range.rs:203-218), after the meshes.
+SystemResult ExtractVisibilityRanges3d(Kernel::Extract<Kernel::Read<Render::VisibilityRange>> visibilityRanges,
+                                       Kernel::ResMut<Render::Extracted3dItems> out) {
+    Render::Extracted3dItems& extracted = out.Get();
+    extracted.visibilityRanges.clear();
+    for (Render::Extracted3dItem& item : extracted.items) {
+        const Render::VisibilityRange* range = visibilityRanges.Get(Kernel::EntityId{item.entity});
+        if (range == nullptr || Render::IsAbrupt(*range)) continue;
+        item.crossfade = true;
+        item.visibilityRange = Render::AddVisibilityRange(extracted.visibilityRanges, *range);
+    }
+    return {};
+}
+
 SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight>> directional,
                            Kernel::Extract<Kernel::Read<Render::PointLight>> points, Kernel::Extract<Kernel::Read<Render::SpotLight>> spots,
                            Kernel::Extract<Kernel::Read<Render::AmbientLight>> ambients,
@@ -202,11 +226,15 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
     if (layers == 0) return {};
     shadow.directional = cache.Get().Take(textures.Get(), Render::ShadowArrayDesc(lights->shadowMapSize, layers));
     for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size(); ++i) {
+        // The camera's position: the level of detail its meshes' shadows pick (ShadowPassFor).
+        const std::optional<Math::Matrix4> worldFromView = Math::Inverse(cameras->cameras[i].view.viewFromWorld);
+        const Math::Vec3 lodPosition = worldFromView ? Math::TransformPoint(*worldFromView, Math::Vec3{}) : Math::Vec3{};
         for (const Render::CameraShadows::Light& light : shadow.cameras[i].lights) {
             const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, light.lightFromWorld);
             for (std::uint32_t c = 0; c < light.cascades.size(); ++c) {
                 slots.byCamera[i][Render::CameraPhase::Prepass].push_back(
-                    Render::ShadowPassFor(casters, light.cascades[c], *shadow.directional, light.firstLayer + c));
+                    Render::ShadowPassFor(casters, items->materials, light.cascades[c], *shadow.directional, light.firstLayer + c, lodPosition,
+                                          items->visibilityRanges));
             }
         }
     }
@@ -216,17 +244,29 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
 SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
                            Kernel::Res<Render::ExtractedLights> lights, Kernel::Res<Render::ShadowMaps> maps,
                            Kernel::ResMut<Render::Queued3dDraws> queued, Kernel::ResMut<Render::CameraPasses> passes,
-                           Kernel::Res<MeshRenderStatusLink> link) {
+                           Kernel::ResMut<Render::RenderShaders> shaders, Kernel::Res<MeshRenderStatusLink> link) {
     Render::CameraPasses& slots = passes.Get();
     Render::Queued3dDraws& handed = queued.Get();
     std::uint64_t dropped = 0;
+    std::uint64_t ssaoSkipped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
+        const Render::ExtractedCamera& camera = cameras->cameras[i];
         const std::span<const Render::Queued3dDraw> forCamera =
             i < handed.byCamera.size() ? std::span<const Render::Queued3dDraw>(handed.byCamera[i]) : std::span<const Render::Queued3dDraw>{};
-        std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials, forCamera);
+        std::optional<Render::Pass3D> pass = Render::Queue3d(camera, items->items, items->materials, forCamera, items->visibilityRanges);
         if (!pass) continue;
-        pass->lighting = Render::LightsFor(cameras->cameras[i], *lights, dropped);
+        pass->lighting = Render::LightsFor(camera, *lights, dropped);
         if (maps->directional && i < maps->cameras.size()) Render::ApplyShadows(pass->lighting, maps->cameras[i], *maps->directional);
+        // The prepass and SSAO (C declaration 5.3 points 3 and 4; Prepass.hpp): in the Prepass phase after the shadows,
+        // the 3D pass keeping the prepass's depth and reading the occlusion.
+        if (std::optional<Render::PassDepth> prepass = Render::PrepassOf(camera, *pass)) {
+            std::vector<Render::PassCompute> ssao = Render::SsaoPasses(shaders.Get(), camera);
+            slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(*prepass));
+            if (!ssao.empty()) pass->lighting.ambientOcclusion = camera.ssaoPictures->occlusion;
+            for (Render::PassCompute& compute : ssao) slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(compute));
+            pass->clearDepth = false;
+        }
+        if (camera.ssao && !camera.ssaoPictures) ++ssaoSkipped;
         slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
     }
     // Handed over: the next frame's producers start from empty slots.
@@ -236,6 +276,7 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
     if (link->status != nullptr) {
         link->status->SetLightsDropped(dropped);
         link->status->SetShadowCascadesDropped(cascadesDropped);
+        link->status->SetSsaoSkipped(ssaoSkipped);
     }
     return {};
 }
@@ -261,12 +302,21 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     MeshRenderStatus* status = setup.ProductBuffer().Find<MeshRenderStatus>();
 
     Kernel::SystemOptions extract;
-    extract.name = "ExtractMeshes3d";
+    extract.name = std::string(ExtractMeshes3dSystem::kName);
     Kernel::Mount extractMount;
     extractMount.schedule = std::string(RenderWorld::kExtractSchedule);
     extractMount.stage = std::string(RenderWorld::kExtractSchedule);
     extract.mounts.push_back(std::move(extractMount));
     r.AddSystem<&ExtractMeshes3d>(std::move(extract));
+
+    Kernel::SystemOptions rangesExtract;
+    rangesExtract.name = "ExtractVisibilityRanges3d";
+    Kernel::Mount rangesMount;
+    rangesMount.schedule = std::string(RenderWorld::kExtractSchedule);
+    rangesMount.stage = std::string(RenderWorld::kExtractSchedule);
+    rangesMount.after.push_back(ExtractMeshes3dSystem{});
+    rangesExtract.mounts.push_back(std::move(rangesMount));
+    r.AddSystem<&ExtractVisibilityRanges3d>(std::move(rangesExtract));
 
     Kernel::SystemOptions lightsExtract;
     lightsExtract.name = "ExtractLights";

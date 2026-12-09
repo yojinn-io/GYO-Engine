@@ -39,6 +39,7 @@ struct ControlsFrame final {
     bool jump = false;
     bool reload = false;
     bool interact = false;
+    bool drop = false;  // the item in hand to the ground (inventory-i4-move declaration 4.7)
     // The equipment slot a number key asks for this frame (1 to 9; 0: none).
     std::uint8_t select = 0;
     // Held.
@@ -72,6 +73,8 @@ struct StepInput final {
     bool fireHeld = false;
     bool reload = false;
     bool interact = false;
+    // Not a PlayerInput's press: the Client asks the authority to drop the item in hand (an ItemRequest).
+    bool drop = false;
     // The holster key was held long enough (ControlsSettings) since the last step took the presses.
     bool holster = false;
     // The slot asked for since the last step took it (the latest; 0: none).
@@ -85,11 +88,11 @@ struct StepInput final {
     // cutscene is over: cutscene product-deploy-shot revision 3, section 8.5); carried to the authority as ready is.
     bool readyToGo = false;
 
-    // The presses (jump, fire, reload, interact, holster, select) each go to one step only; these are the one list of them.
+    // The presses (jump, fire, reload, interact, drop, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the
     // newer select wins, none keeps this one's).
     void ClearPresses() noexcept {
-        jump = fire = reload = interact = holster = false;
+        jump = fire = reload = interact = drop = holster = false;
         select = 0;
     }
     void AddPresses(const StepInput& newer) noexcept {
@@ -97,6 +100,7 @@ struct StepInput final {
         fire = fire || newer.fire;
         reload = reload || newer.reload;
         interact = interact || newer.interact;
+        drop = drop || newer.drop;
         holster = holster || newer.holster;
         if (newer.select != 0) select = newer.select;
     }

@@ -109,7 +109,7 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "        if (std::any_of(depths.begin(), depths.end(), drawsWith)) continue;\n",
+      "find": "        if (std::any_of(depths.begin(), depths.end(), drawsWith)) return;\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render: Hdr cameras' targets*",
@@ -635,8 +635,8 @@
         "render-pipeline-declaration 17.6 RD-16"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "        return R::ShaderIdFor(material, R::FragmentKey(on.space));",
-      "replace": "        return R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded));",
+      "find": "        return R::ShaderIdFor(material, R::FragmentKey(on.space, dither));",
+      "replace": "        return R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded, dither));",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: the unlit 3D pass*",
       "expect": "\\[gh\\-unlit\\-linear\\]"

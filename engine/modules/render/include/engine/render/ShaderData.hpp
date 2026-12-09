@@ -51,14 +51,20 @@ enum class ShaderStage : std::uint8_t {
     Fragment = 2,
 };
 
-// The pass a variant draws in: the main one (a 3D pass's colour; a full-screen pass). The prepass is C4's to add.
+// The pass a variant draws in: the main one (a 3D pass's colour; a full-screen pass) or the prepass (a depth-only
+// pass, C declaration 5.3 point 3: a camera's depth and normal prepass and the lights' shadow passes; Bevy's
+// prepass_vertex_shader, bevy_pbr/src/prepass/mod.rs:205-219). A material's prepass variant is its vertex stage's alone:
+// the prepass's fragment stage is the Engine's (RC-C4-2).
 enum class ShaderPass : std::uint8_t {
     Main = 1,
+    Prepass = 2,
 };
 
 // Which variant of a shader (E declaration E.3.3 point 1): its stage, its pass, the colour space of the target it
-// draws on (a Fragment and Main variant's alone; Encoded for every other) and whether it fades by dithering (F2's to
-// turn on; false until then). Ordered field by field, the order a shader file lists its variants in.
+// draws on (a Fragment and Main variant's alone; Encoded for every other) and whether it fades a level of detail by
+// dithering (F declaration 2.3 point 4: a draw of instances whose VisibilityRange crossfades, MeshDraw::crossfade; its
+// vertex stage writes the level, its fragment stage discards by it; Bevy's VISIBILITY_RANGE_DITHER). Ordered field by
+// field, the order a shader file lists its variants in.
 struct ShaderVariantKey final {
     ShaderStage stage = ShaderStage::Fragment;
     ShaderPass pass = ShaderPass::Main;
@@ -69,23 +75,38 @@ struct ShaderVariantKey final {
 };
 
 // The variant a material's fragment stage draws a 3D pass's colour with on a target of this colour space (and a
-// full-screen pass's fragment stage on one).
-[[nodiscard]] constexpr ShaderVariantKey FragmentKey(const ColourSpace space) noexcept {
-    return ShaderVariantKey{ShaderStage::Fragment, ShaderPass::Main, space, false};
+// full-screen pass's fragment stage on one), dithered for a draw that crossfades.
+[[nodiscard]] constexpr ShaderVariantKey FragmentKey(const ColourSpace space, const bool dither = false) noexcept {
+    return ShaderVariantKey{ShaderStage::Fragment, ShaderPass::Main, space, dither};
 }
 
-// The variant a material's vertex stage draws a 3D pass's colour with.
-[[nodiscard]] constexpr ShaderVariantKey VertexKey() noexcept {
-    return ShaderVariantKey{ShaderStage::Vertex, ShaderPass::Main, ColourSpace::Encoded, false};
+// The variant a material's vertex stage draws in this pass with (a 3D pass's colour: Main; a depth-only pass: Prepass),
+// dithered for a draw that crossfades.
+[[nodiscard]] constexpr ShaderVariantKey VertexKey(const ShaderPass pass = ShaderPass::Main, const bool dither = false) noexcept {
+    return ShaderVariantKey{ShaderStage::Vertex, pass, ColourSpace::Encoded, dither};
 }
 
 // The variant of those available (available(key): whether a shader has that one) drawn for wanted; nullopt when none
-// is. The one place variants fall back (E declaration E.3.3 point 2): the variant wanted, or none — no stage stands in
-// for another, no colour space for another. With none, a Vertex stage is the Engine's own (the backend's default vertex
-// shader) and a Fragment stage draws nothing (counted). C4's prepass and F2's dither add their fallbacks here.
+// is. The one place variants fall back (E declaration E.3.3 point 2): the variant wanted; for a Vertex stage in the
+// Prepass, else the material's Main vertex stage (so the prepass draws where the main pass does, C declaration 5.3 point
+// 3; Bevy does not fall back to the material's vertex shader but to its default prepass one,
+// bevy_pbr/src/prepass/mod.rs:655-666, so a material moving its vertices must give both); a dithered one wanted, else
+// the same without dither (F declaration 2.3 point 4: a shader with no dithered variant draws its instances whole in the
+// margins, both levels of detail, as before the crossfade); else none — no stage stands in for another, no colour space
+// for another, a Fragment stage in the Prepass is the Engine's (RC-C4-2). With none, a Vertex stage is the Engine's own
+// (the backend's default vertex shader) and a Fragment stage draws nothing (counted).
 template <class Available>
 [[nodiscard]] constexpr std::optional<ShaderVariantKey> ResolveVariantBy(const ShaderVariantKey wanted, Available&& available) {
-    if (available(wanted)) return wanted;
+    const auto inPass = [&available](const ShaderVariantKey key) -> std::optional<ShaderVariantKey> {
+        if (available(key)) return key;
+        if (key.stage == ShaderStage::Vertex && key.pass == ShaderPass::Prepass) {
+            const ShaderVariantKey main{ShaderStage::Vertex, ShaderPass::Main, key.colourSpace, key.dither};
+            if (available(main)) return main;
+        }
+        return std::nullopt;
+    };
+    if (const std::optional<ShaderVariantKey> picked = inPass(wanted)) return picked;
+    if (wanted.dither) return inPass(ShaderVariantKey{wanted.stage, wanted.pass, wanted.colourSpace, false});
     return std::nullopt;
 }
 

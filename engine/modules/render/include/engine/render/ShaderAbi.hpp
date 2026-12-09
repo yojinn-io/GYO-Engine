@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 #include "engine/render/LightingLimits.h"
 #include "engine/render/ViewTextures.h"
@@ -89,10 +90,14 @@ inline constexpr std::uint32_t kMesh3DWorldLocation = 2;      // float4 x kMesh3
 inline constexpr std::uint32_t kMesh3DWorldColumns = 4;
 inline constexpr std::uint32_t kMesh3DColorLocation = 6;      // 4 bytes, normalized to 0..1
 inline constexpr std::uint32_t kMesh3DFlagsLocation = 9;      // uint
+// The instance's visibility range (F declaration 2.3 point 2: after the flags, the last location).
+inline constexpr std::uint32_t kMesh3DVisibilityRangeLocation = 10;  // uint
 inline constexpr std::uint32_t kMesh3DWorldOffset = offsetof(Instance3D, world);
 inline constexpr std::uint32_t kMesh3DColorOffset = offsetof(Instance3D, color);
 inline constexpr std::uint32_t kMesh3DFlagsOffset = offsetof(Instance3D, flags);
-static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DInstanceStride == 72);
+inline constexpr std::uint32_t kMesh3DVisibilityRangeOffset = offsetof(Instance3D, visibilityRange);
+static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DVisibilityRangeOffset == 72 &&
+              kMesh3DInstanceStride == 76);
 
 // Vertex uniform slot 0: the pass's view (MeshGeometry), each Matrix4's 16 floats in order (the HLSL side declares
 // row_major float4x4 and computes mul(mul(float4(p, 1), world), clipFromWorld), engine/core/math's Matrix4.hpp): world
@@ -486,6 +491,30 @@ inline constexpr std::uint32_t kDepthVertexSamplers = 0;
 inline constexpr std::uint32_t kDepthFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kDepthFragmentSamplers = 0;
 
+// ---- The normal prepass (C declaration 5.3 point 3; PassDepth::normals): a depth-only pass with a normal target draws
+// with the 3D pass's vertex stage (the material's, else mesh3d.vert, which gives Mesh3DVarying) and this fragment stage
+// of the Engine's own, which writes the world normal n * 0.5 + 0.5 to colour target 0; no sampler, no uniform.
+inline constexpr std::string_view kPrepassNormalFragmentSource = "prepass_normal.frag.hlsl";
+inline constexpr std::uint32_t kPrepassNormalFragmentUniformBuffers = 0;
+inline constexpr std::uint32_t kPrepassNormalFragmentSamplers = 0;
+
+// ---- The crossfade's dithered variants (F declaration 2.3 points 3 and 4; Design Invariant VS-4): a draw that
+// crossfades (MeshDraw::crossfade) is drawn with these in place of the ones above. Each is its plain one compiled with
+// GYO_VISIBILITY_RANGE_DITHER_ON (ShaderVariantDefines.h's dither row): its vertex stage writes Mesh3DVarying::visibilityRangeDither by
+// Mesh3D.hlsli's VisibilityRangeDitherLevel, reading the pass's visibility ranges at vertex storage buffer slot
+// kMeshVisibilityRangesSlot (one storage buffer more than the plain one declares); its fragment stage discards by it
+// first (VisibilityRangeDither). The depth-only pass's dithered vertex stage is the 3D pass's (mesh3d_dither.vert, which
+// gives Mesh3DVarying, by the same precise position), its fragment stage depth_dither.frag, which takes Mesh3DVarying.
+inline constexpr std::string_view kMesh3DDitherVertexSource = "mesh3d_dither.vert.hlsl";
+inline constexpr std::string_view kMesh3DDitherFragmentSource = "mesh3d_dither.frag.hlsl";
+inline constexpr std::string_view kMesh3DLinearDitherFragmentSource = "mesh3d_linear_dither.frag.hlsl";
+inline constexpr std::string_view kStandardDitherFragmentSource = "standard_dither.frag.hlsl";
+inline constexpr std::string_view kStandardLinearDitherFragmentSource = "standard_linear_dither.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDitherFragmentSource = "standard_unlit_dither.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitLinearDitherFragmentSource = "standard_unlit_linear_dither.frag.hlsl";
+inline constexpr std::string_view kDepthDitherFragmentSource = "depth_dither.frag.hlsl";
+inline constexpr std::string_view kPrepassNormalDitherFragmentSource = "prepass_normal_dither.frag.hlsl";
+
 // ---- The full-screen pass (render-pipeline declaration section 14): one triangle, its vertices 0, 1, 2 (no vertex
 // input, no vertex uniform). Its fragment shader (PassFullscreen::shader) samples the pass's inputs at sampler slots
 // kFullscreenFirstInputSlot, ... in order and reads its parameters, when it has some, at fragment uniform slot
@@ -611,5 +640,50 @@ struct BloomParameters final {
     float flags[4];
 };
 static_assert(sizeof(BloomParameters) == 64);
+
+// ---- The SSAO passes (C declaration 5.3 point 4; Prepass.hpp's SsaoPasses): three compute shaders of the Engine's own,
+// Bevy's bevy_pbr/src/ssao ported (shaders/Ssao.hlsli), each run in groups of 8 x 8 threads and taking SsaoParameters
+// at uniform slot 0. Their inputs (sampled, each by its target's filter) and outputs (storage) in order:
+// - kSsaoPreprocessDepthSource: the camera's depth -> the depth chain's levels 0 to kSsaoDepthLevels - 1 (a group
+//   covers kSsaoDepthGroupPixels x kSsaoDepthGroupPixels pixels of level 0);
+// - kSsaoSource: the depth chain, the camera's normals -> the noisy occlusion, the depth differences (a thread a pixel);
+// - kSsaoSpatialDenoiseSource: the noisy occlusion, the depth differences -> the camera's occlusion (a thread a pixel).
+inline constexpr std::string_view kSsaoPreprocessDepthSource = "ssao_preprocess_depth.comp.hlsl";
+inline constexpr std::string_view kSsaoSource = "ssao.comp.hlsl";
+inline constexpr std::string_view kSsaoSpatialDenoiseSource = "ssao_spatial_denoise.comp.hlsl";
+inline constexpr std::uint32_t kSsaoDepthLevels = 5;
+inline constexpr std::uint32_t kSsaoDepthGroupPixels = 16;
+inline constexpr std::uint32_t kSsaoGroupPixels = 8;
+struct SsaoParameters final {
+    // Clip to view space and world to view space, as Matrix4 stores them.
+    float viewFromClip[16];
+    float viewFromWorld[16];
+    // x, y: the viewport's top-left pixel in the camera's target; z, w: its size.
+    float viewport[4];
+    // x, y: the viewport's size over the depth chain's; z, w: 0.
+    float depthUvScale[4];
+    // x: the radius; y: the constant object thickness; z: the camera's clipFromView[0][0]; w: 0.
+    float settings[4];
+    // x: the slices; y: the samples per slice side; z, w: 0.
+    std::uint32_t counts[4];
+};
+static_assert(sizeof(SsaoParameters) == 192);
+
+// A built-in material fragment shader's dithered variant by the plain one's name (ShaderName); empty: the name is none
+// of the six (a shader of the game's own, or not a material's), which has no dithered variant here.
+[[nodiscard]] constexpr std::string_view DitheredFragmentOf(const std::string_view name) noexcept {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kDithered{{
+        {kMesh3DFragmentSource, kMesh3DDitherFragmentSource},
+        {kMesh3DLinearFragmentSource, kMesh3DLinearDitherFragmentSource},
+        {kStandardFragmentSource, kStandardDitherFragmentSource},
+        {kStandardLinearFragmentSource, kStandardLinearDitherFragmentSource},
+        {kStandardUnlitFragmentSource, kStandardUnlitDitherFragmentSource},
+        {kStandardUnlitLinearFragmentSource, kStandardUnlitLinearDitherFragmentSource},
+    }};
+    for (const auto& [plain, dithered] : kDithered) {
+        if (ShaderName(plain) == name) return ShaderName(dithered);
+    }
+    return {};
+}
 
 } // namespace GYO::Engine::Render::ShaderAbi

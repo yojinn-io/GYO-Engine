@@ -3,10 +3,12 @@
 // StandardMaterial's fragment stage (render-pipeline declaration 19.3 point 4; the C++ side is
 // include/engine/render/StandardMaterial.hpp and ShaderAbi.hpp's kStandard* and StandardMaterialParameters, Design
 // Invariant RD-4): its textures base (Mesh3D.hlsli's meshTexture, t0), emissive, ORM, normal map at t0 to t3, its
-// parameters at b0, the view's shadows after them (t4: of the view's textures, GYO_VIEW_SHADOWS reads the shadows;
-// ViewTextures.hlsli), then the view's lights (t5, t6). Bevy's pbr_fragment.wesl and pbr_functions.wesl's apply_pbr_lighting with StandardMaterial's
+// parameters at b0, the view's shadows and ambient occlusion after them (t4, t5: of the view's textures,
+// GYO_VIEW_SHADOWS reads the shadows, GYO_VIEW_AMBIENT_OCCLUSION the occlusion; ViewTextures.hlsli), then the view's
+// lights (t6, t7). Bevy's pbr_fragment.wesl and pbr_functions.wesl's apply_pbr_lighting with StandardMaterial's
 // parts.
 #define GYO_VIEW_SHADOWS 1
+#define GYO_VIEW_AMBIENT_OCCLUSION 1
 #include "Mesh3D.hlsli"
 #include "Color.hlsli"
 #include "Lighting.hlsli"
@@ -74,7 +76,12 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     s.pixel = input.position.xy;
     // pbr_functions.wesl:822,832,850: the emissive light by the alpha, the exposure on it by its weight.
     const float3 emitted = emissive.rgb * emissiveTexture.Sample(emissiveSampler, input.uv).rgb * base.a * lerp(1.0f, exposure, emissive.w);
-    return float4(PbrLight(s, occlusion) * exposure + emitted, base.a);
+    // pbr_fragment.wesl:519-551: the ORM texture's occlusion, then the view's (a draw that writes no depth reads the
+    // white fallback: it is not in the prepass the occlusion is worked out from, mesh.rs:3591-3594).
+    float3 diffuseOcclusion = float3(occlusion, occlusion, occlusion);
+    float specularOcclusion = 1.0f;
+    PbrViewAmbientOcclusion(s, base.rgb, diffuseOcclusion, specularOcclusion);
+    return float4(PbrLight(s, diffuseOcclusion, specularOcclusion) * exposure + emitted, base.a);
 }
 
 #endif

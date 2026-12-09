@@ -1276,8 +1276,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "p.vertex == vertexStage && p.depthTest == draw.depthTest && ",
-   "replace": "p.vertex == vertexStage && ",
+   "find": "p.dither == dither && p.depthTest == draw.depthTest &&",
+   "replace": "p.dither == dither &&",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-test\\-over\\]"
@@ -1289,8 +1289,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": " && p.depthWrite == writes &&",
-   "replace": " &&",
+   "find": "                p.depthWrite == writes && p.cull == draw.cull) {",
+   "replace": "                p.cull == draw.cull) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-write\\]"
@@ -1315,8 +1315,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": " && p.cull == draw.cull) return p.pipeline;",
-   "replace": ") return p.pipeline;",
+   "find": "p.depthWrite == writes && p.cull == draw.cull) {",
+   "replace": "p.depthWrite == writes) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: cull*",
    "expect": "\\[g3\\-cull\\-none\\-both\\]"
@@ -1329,8 +1329,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "        info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;\n        info.depth_stencil_state",
-   "replace": "        info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;\n        info.depth_stencil_state",
+   "find": "        info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;\n        // Depths past near and far",
+   "replace": "        info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_CLOCKWISE;\n        // Depths past near and far",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: cull*",
    "expect": "\\[g3\\-cull\\-back\\-"
@@ -1413,8 +1413,8 @@
     "sdl section 7"
    ],
    "file": "engine/modules/render/shaders/Mesh3D.hlsli",
-   "find": "    const float4 worldPosition = mul(float4(input.position, 1.0f), world);",
-   "replace": "    const float4 worldPosition = float4(input.position, 1.0f);",
+   "find": "    precise const float4 worldPosition = mul(float4(input.position, 1.0f), world);",
+   "replace": "    precise const float4 worldPosition = float4(input.position, 1.0f);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a retained*",
    "expect": "\\[g3\\-mesh\\-world\\]"
@@ -1427,8 +1427,8 @@
     "sdl section 7"
    ],
    "file": "engine/modules/render/shaders/Mesh3D.hlsli",
-   "find": "    output.position = mul(worldPosition, clipFromWorld);",
-   "replace": "    output.position = mul(mul(float4(input.position, 1.0f), clipFromWorld), world);",
+   "find": "    output.position = Mesh3DClipPosition(worldPosition);",
+   "replace": "    output.position = mul(mul(float4(input.position, 1.0f), clipFromWorld), float4x4(input.world0, input.world1, input.world2, input.world3));",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a retained*",
    "expect": "\\[g3\\-mesh\\-world\\]"
@@ -1941,7 +1941,7 @@
     "big-map declaration 17.3, 17.5"
    ],
    "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
-   "find": "    if (link->status != nullptr) link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());\n",
+   "find": "        link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());\n",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "render_extract: a handed model's vertices are taken*",

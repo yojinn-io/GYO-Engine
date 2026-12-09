@@ -224,11 +224,11 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
         std::uint32_t viewTextures;
         std::uint32_t storageBuffers;
     };
-    // Lit: its four textures and the view's shadows, the one view texture it reads (C declaration 1.2 point 1; the
-    // user's Q3 C), the lights' two buffers. Unlit: its base colour texture and the view's buffer alone, for the
+    // Lit: its four textures and the view's shadows and ambient occlusion, the view textures it reads (C declaration
+    // 1.2 point 1; the user's Q3 C; C4 5.3), the lights' two buffers. Unlit: its base colour texture and the view's buffer alone, for the
     // camera's fog (D declaration 1.3 point 3, Q-D1-1 A; the view's buffer without the point lights, Q-B4-4).
-    constexpr std::uint32_t kShadows = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
-    for (const Expected& e : {Expected{"standard.frag", Abi::kStandardTextures, kShadows, 2}, Expected{"standard_linear.frag", Abi::kStandardTextures, kShadows, 2},
+    constexpr std::uint32_t kLit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture);
+    for (const Expected& e : {Expected{"standard.frag", Abi::kStandardTextures, kLit, 2}, Expected{"standard_linear.frag", Abi::kStandardTextures, kLit, 2},
                               Expected{"standard_unlit.frag", 1, 0, 1}, Expected{"standard_unlit_linear.frag", 1, 0, 1}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gl-abi-carried] " << e.name);
@@ -236,7 +236,7 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
         CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == Abi::MaterialSamplers(textures, e.viewTextures) &&
                        shader->resources.viewTextures == e.viewTextures && shader->resources.uniformBuffers == 1 &&
                        shader->resources.storageTextures == 0 && shader->resources.storageBuffers == e.storageBuffers),
-                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows when lit), its parameters, the lights when lit (the view's alone when unlit), no linear colour");
+                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows and occlusion when lit), its parameters, the lights when lit (the view's alone when unlit), no linear colour");
     }
     CHECK_MESSAGE((Abi::LightingStorageBuffersAccepted(0) && Abi::LightingStorageBuffersAccepted(1) && Abi::LightingStorageBuffersAccepted(2) &&
                    !Abi::LightingStorageBuffersAccepted(3)),

@@ -5,5 +5,6 @@
 
 float4 main(Mesh3DVarying input) : SV_Target0
 {
+    GYO_VISIBILITY_RANGE_DITHER(input);
     return LinearTimes(meshTexture.Sample(meshSampler, input.uv), input.color);
 }
