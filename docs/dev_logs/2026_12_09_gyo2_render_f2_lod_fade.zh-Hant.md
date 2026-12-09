@@ -98,3 +98,11 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
 - `c03aeb4af` 之上 merge gyo2（`f121c58e7`，帶進 #463，和本批的檔不重疊）。手動 dispatch 的 run 48243285367：linux-x64、macos-arm64 success；windows-x64 在審查修正推上時還在跑，沒等它結束（被 `0aa480b6c` 取代）。
 - `0aa480b6c`（審查後的修正）：run 48249538439，linux-x64、windows-x64、macos-arm64 都是 success（Linux 的 gpu 測試在 Lavapipe 上，`sdl_gpu.lod_fade` 在內）。第 2.8 節的「Lavapipe 上綁不起來或像素數不同 → 停下」沒有碰到。
 - 之後 gyo2 又前進（#450 等，和本批的檔不重疊），合併前再 merge 一次。
+- 主會話補拉了 run 48249538439 的 artifact（2026-12-09）：`gpu-tests.xml` 裡 `sdl_gpu.lod_fade` 在 linux-x64（Lavapipe）與 windows-x64（WARP）都有跑、都通過。這張卡自己沒有拉 artifact，依據是主會話的確認。
+
+## 主會話的判斷（2026-12-09，〈沒改、交合併前核准的〉四題）
+
+1. 剔除和漸變的距離基準點不同：只記 RC-F2-4，不改。照 Bevy 的決定不撤回，實例多帶 12 bytes 的代價等真的出現視覺問題再談。
+2. 既有判定的改動 5 個（宣告第 2.11 節第 12 點，其中 `[e0-key-bad-dither]` 是放寬）：交使用者在合併前核准，主會話轉。
+3. 審查後新判定的 4 個突變不加進 catalog（已在本機跑過一次、全部 killed，catalog 已到門檻 25；和 C4 同樣處理）：`lf-distance-world-origin`（`[lf-origin]`）、`lf-backend-normals-plain`（`[lf-normals-*]`）、`lf-tool-dither-undefined`（`[lf-game-dithered]`）、`lf-builtin-no-dither`（`[mf-file-builtin]`），4/4 killed（本機 Metal；定義在 `build/evidence/render-f2-mutants/review_mutants.json`，結果 `review-mutants.log`）。
+4. 作者的 shader 不呼叫 dither 巨集時顏色 pass 整個畫：照 Bevy 留著，不改。
