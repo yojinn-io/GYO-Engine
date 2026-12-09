@@ -6,6 +6,8 @@
 
 修訂 0（2026-12-09）：初稿。讀的現況：gyo2 `e487f7b13`（含 #450 I4-move、#415 I4-net、#432 I4-data、#471 遊戲內資訊研究的決定 `v8-research-ingame-info-q1-q5`）。
 
+修訂 1（2026-12-09）：照 I4-death 卡的回覆（draft #476 修訂 1，head `9dd64f4be`，未核准）改屍體的交界：屍體的 component 是 `Corpse{character, user, at, yaw, tick}`；**屍體的 `Interactable`、碰撞盒、交互距離由本批加**（照 `Corpse` 認），I4-death 不加；I4-death 的 `ShowPlayers` 先把「最外層 holder 是屍體的件」對所有 Peer 藏起來（沒有空窗），本批的「root 不是玩家時只給已翻出的人」蓋過它。改第 3.1、3.2、4.1、4.6、9、9.3、10.2 節。
+
 ---
 
 ## 0. 結論先講
@@ -80,11 +82,11 @@
 - N2：`match/match.json` 的 `replication.spawn_bytes_per_tick` → `WorldOptions` → `NetEntry::SpawnBytesPerTick`。
 - Client：焦點是搜的對象時提示「[E] 調べる」（Q1 選 C 時正在搜它是「[E] 拾う」）；不做畫面。
 - 量測程式與量測（第 6 節）；測試、相關突變；dev_log；物品統合 S12 的實作狀態一格；I4 統合的修訂（Q1、Q2 的結果寫回 §0.1 的例子與 S11）。
-- 屍體的案例：等 I4-death 合併後補（「搜的對象」加認屍體的一行、測試加屍體一案），同一個 PR；I4-death 還沒合併時本批先交，屍體一案列為後續（第 9.3 節）。
+- 屍體的案例：等 I4-death 合併後補，同一個 PR：「搜的對象」認 `Corpse`；屍體的交互——照 `Corpse` 在兩端放 `Interactable`、碰撞盒（死者角色資料的身體大小，躺在 `at`、朝 `yaw`）、不放自己的 `InteractionReach`（用規則的 `interaction.reach`；照地上物品的 `PoseGroundItems` 的做法，修訂 1）；`ShowPlayers` 把 I4-death 的「屍體上的件全部藏」換成本批的規則；測試加屍體一案。I4-death 還沒合併時本批先交，屍體一案列為後續（第 9.3 節）。
 
 ### 3.2 不碰
 
-- 屍體怎麼來、屍體的碰撞盒與 `Interactable`（I4-death）。
+- 屍體怎麼來、`Corpse` 的形狀與複製、屍體的畫法（I4-death）。
 - 背包畫面、拖放、進度條的畫法（I4-ui；本批只提供它讀的資料）。
 - 世界裡的箱子（I7；箱子當 holder 時照本份的「搜的對象」加一行）。
 - 已翻出的件在畫面上怎麼顯示（I4-ui）；「沒翻出的有幾件」不送（第 10.2 節第 6 條）。
@@ -97,7 +99,7 @@
 
 ### 4.1 搜的對象與開始
 
-- **搜的對象**：不是玩家的 holder——(a) 地上（`OnGround`）的物品、定義有 `container`；(b) I4-death 的屍體（I4-death 合併後加一行，用它的 component）。沒有內容也是搜的對象（翻不出東西、立刻沒有下一件）。
+- **搜的對象**：不是玩家的 holder——(a) 地上（`OnGround`）的物品、定義有 `container`；(b) I4-death 的屍體（有 `Corpse` 的實體；I4-death 合併後加一行，交互所需的 component 由本批放，3.1）。沒有內容也是搜的對象（翻不出東西、立刻沒有下一件）。
 - **開始**：`Interacted{actor, target}` 的 target 是搜的對象，而且 actor 沒有正在搜它 → `Searching{target, next}`，next＝這一 tick＋`seconds` 換成的 tick 數（`sim::TicksFor`）。正在搜別的 → 換成搜這個（原來的停下）。焦點與距離就是 `FindInteraction` 的（研究 Q1 A：和提示共用同一個判定），不另寫一套。
 - **E 在地上的容器上不再直接撿**：`MoveItems` 的 `PickUp` 碰到搜的對象時不撿（Q1 選 C：actor 正在搜它時才撿；選 A：一律不撿；選 B：照舊撿，搜改由長按 E 開始）。
 
@@ -159,7 +161,7 @@ rules/search_rules.json   { "version": 1, "seconds": 0.5, "order": "slots" }
   - root 不是玩家（地上的容器、屍體）：這個 Peer 的玩家的 `Revealed` 沒有 `(root, 件)` 就 `Hide`。
 - N1 逐層算：沒翻出的容器下面的件跟著藏，即使下面的件記錄還在（例：別人搬動造成的）。
 - 自己的 `Searching`、`Revealed`：`ShowPrivate` 給自己的連線。
-- 屍體上的件（holder 是屍體、不是物品）：照 root 不是玩家這一條藏起來。I4-death 先合併時，屍體上的件到本批合併前誰都看得到（第 9.3 節轉 I4-death）。
+- 屍體上的件（holder 是屍體、不是物品）：照 root 不是玩家這一條藏起來。I4-death 的 `ShowPlayers` 先對所有 Peer 藏屍體上的件（修訂 1），所以哪一批先合都沒有空窗；本批後合時把那一段換成這條，先合時 I4-death 照這條只接上屍體。
 - 開打前（`everything = false`）照舊；開打前不能交互，沒有翻找。
 
 比過：Unity 的 relevancy 是每個連線一個集合，「設成不相關」的不送（`com.unity.netcode/Runtime/Snapshot/GhostRelevancy.cs:13-30` `SetIsIrrelevant`）；replicon 每個 client 只記「有藏東西的實體」（`bevy_replicon/src/server/visibility/client_visibility.rs:15-28`）；lightyear 有「看到過一次就一直在」的位元（`lightyear/crates/replication/replication/src/visibility/immediate.rs:71-75` `after_first_visibility`）——「已翻出留著」是同一個概念，只是由遊戲記、遊戲決定何時忘（root 變了）。GYO 用 N1 的 `Hide`（「預設看得到、藏起來的列出來」，同 replicon 的形）。
@@ -284,7 +286,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 | 4 | 量測程式與量測（第 6 節）；超過門檻 → 停 | Opus／high | 0.75 天 |
 | 5 | 突變、核心 PvP 改前改後、設計審查（Opus／high）、純淨 Code Review（Fable／high）、dev_log、物品統合 S12 的狀態、I4 統合的修訂；L1 三平台（自己 dispatch、`gh run watch <id> --exit-status --interval 60`、只開一個）；合併前完整突變重跑 | 同左 | 0.75 天 |
 | | 合計 | | 3.75 天（3.5～4） |
-| （後） | I4-death 合併後：搜的對象認屍體、屍體一案的測試與可見性 | Opus／high | 0.25 天 |
+| （後） | I4-death 合併後：搜的對象認 `Corpse`、屍體的交互（`Interactable`、碰撞盒）、可見性換成本批的規則、屍體一案的測試 | Opus／high | 0.5 天 |
 
 ### 9.1 每批的設計審查
 
@@ -304,7 +306,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 
 | 卡 | 碰到的 | 怎麼辦 |
 |---|---|---|
-| I4-death（`local_78be620d`） | `PvpWorld.cpp`（登記、`ShowPlayers`）、`GroundItems.cpp`（漏斗加死亡與離場的來源）、`Rules.cpp`（它改 `death` 表、我加 `search` 種類；兩邊都可能動 digest 的格式標籤 `rules/11`）、`WorldTestSupport.hpp` 的 `RulesFolder` | 動工前用 SendMessage 告知要碰的行；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。轉給它：屍體要是 `Interactable`、有碰撞盒與自己的 `InteractionReach`（搜的開始與「離開」都用它）；屍體上的件在本批合併前誰都看得到（`ShowPlayers` 現在只藏 holder 是物品的件） |
+| I4-death（`local_78be620d`，draft #476） | `PvpWorld.cpp`（權威登記與 net 的尾端加 `Corpse`、`ShowPlayers`、`Depart`／`DepartVacant`／`SettleRounds`）、`Rules.cpp`（只改 digest 的格式標籤 `rules/11`：`death` 升第 2 版、不加種類；我加 `search` 種類也改它）、`WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles`；`MoveItems` 看它的 Q2（推薦 C：死亡用獨立的 `LeaveCorpses`、不動 `MoveItems`；選 A 時死亡進 `MoveItems` 開頭、佔第 16 個參數——本批的 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query，不需要新參數，兩種都不衝突） | 動工前互傳行號；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。已對齊（修訂 1）：屍體的交互由本批加；屍體上的件 I4-death 先全部藏、本批換成「只給已翻出的人」 |
 | I4-ui | 不碰同一批檔 | 它讀 `Searching`、`Revealed`、`ItemRefusal::NotRevealed`；（Q2 B）關畫面時送 `StopSearch` |
 | 卡 1（提示 line ID＋樣板） | `GroundView.cpp` 的 `PromptPickups` | 後合的一方 merge gyo2，照對方的寫法改 |
 | 卡 2（`gyo.ui` 的兩個機制） | 不碰 | — |
@@ -333,11 +335,11 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 9. **可以放進正在搜的 holder**：「碰得到」本來就要為翻找擴一次（I4-move 9.2 第 5 條），目標 holder 一起擴；屍體與地上的背包能放東西是塔科夫類的常態（**憑記憶**）。放進去的件只有放的人看得到。
 10. **N2 的值放 `match/match.json`、出貨 2048、不收 0**：只有 Match 用的設定放這裡（`Config.hpp` 的分法）；不進 `rulesDigest`。
 11. **門檻 T1 的 1.56 ms 是自定**（一步的 10%）：沒有既有的遊戲 System 預算；超過就停下比較，不自己調門檻。
-12. **屍體的案例同一個 PR 補**（I4-death 合併後）；I4-death 還沒合併時本批先交，屍體一案記在 HANDOFF 的後續。
+12. **屍體的案例同一個 PR 補**（I4-death 合併後），屍體的交互（`Interactable`、碰撞盒）也在本批（修訂 1）：只有翻找要用屍體的交互，放在用它的那一批，I4-death 只管屍體的生成；I4-death 還沒合併時本批先交，屍體一案記在 HANDOFF 的後續。
 
 ### 10.3 要轉給其他卡的（主會話轉、或直接 SendMessage）
 
-- **I4-death**：第 9.3 節的三件（屍體的交互、可見性的空窗、digest 標籤）；動工前互相告知行號。
+- **I4-death**：已對齊（修訂 1）；動工前互相告知行號。
 - **I4-ui**：讀 `Searching{holder, next}`、`Revealed{(root, item)…}`、`ItemRefusal::NotRevealed`；進度的算法在 4.2；（Q2 B）關畫面送 `StopSearch`；（Q1 C）提示的兩段（調べる／拾う）。
 - **卡 1**：`PromptPickups` 多一種提示（調べる），樣板化時一起收。
 
