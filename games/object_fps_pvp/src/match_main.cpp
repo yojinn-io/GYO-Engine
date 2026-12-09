@@ -304,7 +304,7 @@ int main(int argc, char** argv) {
     }
     // Where the Match is in the expedition (E2-J1): its first leg, waiting for the room's members. The World's
     // description reads it each time the World is built; the main loop moves it on (PW::MoveOnToNextLeg).
-    auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, expectUsers});
+    auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, expectUsers, 0});
 
     // The map is read while the World generates: the asset store reads its files on one thread, the walls are built on
     // another (Bevy keeps IoTaskPool and AsyncComputeTaskPool apart: bevy_tasks/src/usages.rs).

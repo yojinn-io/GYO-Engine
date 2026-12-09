@@ -181,7 +181,7 @@ struct LegSession {
     LegSession(std::shared_ptr<const PW::GameContent> legs, const std::size_t expedition, const std::uint32_t capacity,
                std::vector<std::uint64_t> expectUsers)
         : content(std::move(legs)), seats(std::make_shared<PW::Seats>(capacity)),
-          progress(std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, std::move(expectUsers)})) {
+          progress(std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, std::move(expectUsers), 0})) {
         leg = std::make_shared<Leg>(Current());
         Build({}, [progress = progress](PW::WorldOptions& options) {
             options.expedition = progress;

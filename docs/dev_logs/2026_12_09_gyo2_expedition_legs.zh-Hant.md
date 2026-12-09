@@ -45,6 +45,10 @@ pure-code-reviewer（Fable 5.2／high），範圍 `0039a9f60..0a6b0d8cc` 的程�
   - 審查修正、合併 `gyo2` 後（44 個＝新 14＋以 `origin/gyo2` 為基準、find 在改動範圍的既有 30）：43/44，`pvp-legs-client-new-connect` 存活。原因是突變的 token `{std::byte{1}}` 和測試原本的 1 byte token 相同（印出換段前後：token 1 byte、connectionId 與 salt 都相同），是等價突變；改成在原 token 後加一個 byte 後被殺。client 測試的「同一條連線」也改成比 connectionId＋salt（和 S0 相同；connectionId 會重複使用）。改過 client 測試後重跑 client 端 5 個全殺。合計 44/44。
   - 既有突變 `pvp-arena-not-again`、`pvp-team-rules-not-followed`、`sv-rebuild-new-entry` 的 find 隨 `LeaveOnEnd` 的重構改指 `GameAgainOn` 的呼叫，判定不變，都被殺。
 
+## L1
+
+- run 48288831426（手動 dispatch，head `55a8e65f9`）：`L1 / macos-arm64`、`L1 / windows-x64` success；`L1 / linux-x64` 的測試全過，但「編譯警告對照基準」失敗：GCC 的 `-Wmissing-field-initializers`（`NextLeg{.exists = …}` 沒寫 `expect`，`PvpWorld.cpp:2269`）。Mac 的 Clang 不報這個。改成三個欄位都寫；同一次把 `ExpeditionProgress{…}`（四個欄位）的三處也寫齊。
+
 ## 本機紀錄
 
 主 checkout 的 `build/evidence/gyo2-expedition-legs/`。
