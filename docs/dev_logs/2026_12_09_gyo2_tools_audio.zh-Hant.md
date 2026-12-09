@@ -30,7 +30,8 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - L1：
   - 第一個 commit（`a60a2d88b`）的 run 48308970017 被第二個 commit 取代，中途取消。
   - 第二個 commit（`154a8b67d`）的 run 48311822930：macos-arm64、windows-x64 綠；linux-x64 的測試全過，但警告閘門紅。原因是 GCC 14 對省略 `EditSettings::trimEnd` 的指定初始化子報 `-Wmissing-field-initializers`（`tests/audio_editor/EditTests.cpp` 8 處，基準 0）。clang 不報，本機看不到。
-  - 處理：公開結構的 `std::optional` 成員都加上 `{}` 預設初始化，不放寬基準。修正後的 run 記在 PR #477。
+  - 處理：公開結構的 `std::optional` 成員都加上 `{}` 預設初始化，不放寬基準。
+  - 第三個 commit（`046657210`）的 run 48322829065：linux-x64、windows-x64、macos-arm64 全綠，CI gate 綠。
 
 ## 沒做／之後
 
