@@ -6,11 +6,13 @@
 
 修訂 0（2026-12-09）：初稿。讀的現況：gyo2 `e487f7b13`（含 #450 I4-move、#448 倉庫頁、#432 I4-data）；研究讀 PR #471 的分支 `claude/gyo2-ingame-info-research-fa1065`。
 
+修訂 1（2026-12-09）：卡 1（焦點卡，#473）回覆第 9.3 節，tooltip 的欄位與拒絕原因的 line ID 照 #473 宣告第 3.7 節（`6ab7a0898`，卡 1 核准前可修訂）改寫：第 4.4、4.5 節，第 7 節加一個測試與一個突變，第 8.2 節加 `ui/lines.json`、`present/UiLines`，第 9.2 節加第 14、15 條，第 9.3 節卡 1 一條結案。
+
 ---
 
 ## 0. 結論先講
 
-**遊戲的例子**：撤離中按 Tab，畫面中間打開背包，游標出現。左邊是自己的 7 格（主武器、副武器、口袋 4 格、背包格），中間是背著的背包的 6 格，右邊是正在搜的屍體（翻出來的件才出現，旁邊有「搜索中」）。把口袋的釘子拖到背包的第 3 格放開 → Client 送 `ItemRequest{Move}`；Match 做完、結果複製回來，釘子才從口袋消失、出現在背包。按住 Shift 拖一疊 → 跳出數量框（滑桿，預設一半）→ 確認後送 `Split`。拖到格子外面放開 → 送 `Drop`。游標停在一格上 0.5 秒，旁邊出現小框：名字、數量、一兩行說明（重量、價值、效果數值這幾行等資料有了才出現）。被拒絕時畫面下方一行字說原因（「その枠には入りません」）。再按 Tab 或 Esc 關掉，游標自動回到瞄準。
+**遊戲的例子**：撤離中按 Tab，畫面中間打開背包，游標出現。左邊是自己的 7 格（主武器、副武器、口袋 4 格、背包格），中間是背著的背包的 6 格，右邊是正在搜的屍體（翻出來的件才出現，旁邊有「搜索中」）。把口袋的釘子拖到背包的第 3 格放開 → Client 送 `ItemRequest{Move}`；Match 做完、結果複製回來，釘子才從口袋消失、出現在背包。按住 Shift 拖一疊 → 跳出數量框（滑桿，預設一半）→ 確認後送 `Split`。拖到格子外面放開 → 送 `Drop`。游標停在一格上 0.5 秒，旁邊出現小框：名字、數量、一兩行說明（重量、價值、效果數值這幾行等資料有了才出現）。被拒絕時畫面下方一行字說原因（「その枠には入らない」）。再按 Tab 或 Esc 關掉，游標自動回到瞄準。
 
 **結論**：
 
@@ -55,7 +57,8 @@
 | 不預測（M3） | I4-move 第 4.7 節 | 等結果才動，第 4.4 節 |
 | 只有一層 hover tooltip、不做詳細面板 | 使用者（研究 Q4 A） | 第 4.5 節 |
 | `gyo.ui` 只補換行與 binding 決定顯示、位置；tooltip 的延遲與內容由作者組 | 使用者（研究 Q5 A） | tooltip 用卡 2 的機制；Q1 是另一件事（拖放），不推翻 Q5 |
-| 顯示名稱、說明放 `item.json` 並進 digest，顏色不進 | 使用者（研究 Q3 A′） | tooltip 讀卡 1 定的欄位 |
+| 顯示名稱、說明放 `item.json` 並進 digest，顏色不進 | 使用者（研究 Q3 A′） | tooltip 讀卡 1 定的欄位（#473 第 3.7 節） |
+| 遊戲介面的 line 全放 `ui/lines.json`，前綴分 `prompt.*`／`item.*`／`refusal.*`；拒絕原因每個 `ItemRefusal` 值一條、`refusal.item.<列舉名 snake_case>`、沒有佔位符、只說發生什麼、沒寫的不顯示並記 `leftOut`；常體、不加句號 | 卡 1（#473 第 3.7 節，核准前可修訂） | 第 4.4 節；拒絕原因的 line 由本批加 |
 | tooltip 的數值文字從效果資料產生 | 使用者（研究第 4.5 節「好，記進文件」） | 效果的形狀在修正值批；本批留那幾行的位置 |
 | 「Engine 只提供機制」；「多家開源都這樣就別頭鐵」 | AGENTS §1-1；使用者（`engine-not-rigid-for-authors`） | Q1 推薦 A |
 
@@ -115,7 +118,9 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 ### 4.4 等結果、顯示結果
 
 - 送出後，那件的格標「等結果」（變暗），直到該請求的結果到（`ClientItemRequests::pending` 拿掉它）。樹由複製或 Solo 的執行改，畫面每幀照樹重算，不自己搬。
-- 被拒絕：畫面下方一行，`ItemRefusal` → 文字（日文；格式照卡 1 定的 line ID＋樣板）。成功但 `left > 0`：「N 個残り」。只顯示最近一筆（讀 `ClientItemRequests::recent` 的最後一筆，關掉背包時不清）。
+- 被拒絕：畫面下方一行，`ItemRefusal` → line `refusal.item.<列舉名 snake_case>`（例 `refusal.item.slot_taken`「その枠は埋まっている」）。沒有佔位符；line 沒寫就不顯示，記 `leftOut`（照卡 1 的規則）。成功但 `left > 0`：`item.left`「{count} 個残り」。只顯示最近一筆（讀 `ClientItemRequests::recent` 的最後一筆，關掉背包時不清）。
+- 這 12 條（`refusal.item.*` 11 條＋`item.left`）由本批加進 `ui/lines.json` 與 `present/UiLines` 的表；文字用卡 1 第 3.7 節的提案，常體、不加句號。卡 1 先改檔名（`ui/prompts.json` → `ui/lines.json`）並把 `ItemText` 搬進 `present/UiLines`，本批排在它之後。
+- `NotRevealed`：gyo2 現在沒有這個值（`ItemRequests.hpp:63-76` 只有 11 個）。加這個列舉值的那一批照規則加 `refusal.item.not_revealed`，本批不加。
 - 結果到得比複製早或晚都可以：格子顯示的是樹，「等結果」只看 `pending`。
 
 ### 4.5 hover tooltip（研究 Q4 A）
@@ -125,7 +130,8 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | 何時出現 | 游標停在有物品的格上，延遲到了才出現；延遲值放呈現檔（預設 0.5 s） | Godot `gui/timers/tooltip_delay_sec`（`core/config/project_settings.cpp:1862`） |
 | 重新計時 | 換了格、或游標移動超過 5 px 才重新計時；用真實時間（暫停、慢動作照常） | Godot `scene/main/viewport.cpp:2155-2167`（研究 3.2） |
 | 位置 | 游標＋偏移；超出右或下邊就翻到另一側，還不行就貼邊 | Godot `viewport.cpp:1714-1750`；Bevy `bevy_ui_widgets/src/popover.rs:64-92`、`:228-238`（研究 3.1） |
-| 內容 | 名字（卡 1 的顯示名稱；顏色若卡 1 有視覺欄位就用）、疊數或彈數、一兩行說明（卡 2 的換行，最多行數放呈現檔）；重量、價值、效果數值的行：資料沒有就不顯示（I5、修正值批來了接上） | 研究 Q4 A、第 4.5 節 |
+| 內容 | 名字：`GameRules.items[Item.definition].name.text`（必填）；疊數或彈數：用 `present/UiLines` 的 `ItemText`（`item.count`「{name} ×{count}」、`item.rounds`「{name}（{rounds}）」，和倉庫頁、焦點卡共用）；說明：`description.text`（選填，沒有就不顯示那行；卡 2 的換行，最多行數放呈現檔）；重量、價值、效果數值的行：資料沒有就不顯示（I5、修正值批來了接上） | 研究 Q4 A、第 4.5 節；卡 1（#473 第 3.7 節） |
+| 顏色 | 字色放本批的呈現檔；名字前一個小色塊用 `PresentationContent` 的 `ItemLook.color`（用物品 id 找；沒寫是卡 1 定的中灰）。它是地上模型的顏色，不當字色 | 卡 1 的建議；第 9.2 節第 15 條 |
 | 拖的時候 | 不顯示 | 拖的框跟著游標，擋住 tooltip 的位置 |
 
 延遲計時、重新計時、翻邊是純函式（`present/` 的新檔，同 `Controls`），單元測試直接測。
@@ -178,7 +184,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 |---|---|
 | `tests/object_fps_pvp/ControlsTests.cpp` | Tab 不動指標；（Q3 選 A）只通移動時 forward／right／crouch 照讀、視角與射擊不讀 |
 | `tests/object_fps_pvp/InventoryTooltipTests.cpp`（新） | 延遲到了才出現；換格、移動超過 5 px 重新計時，沒超過不重來；翻右、翻下、兩邊都放不下貼邊；（Q1 選 B）拖的門檻 |
-| `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格不送；等結果的標記；拒絕的文字、`left` 的文字；tooltip 的內容（沒有重量資料時那行不出現） |
+| `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格不送；等結果的標記；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；tooltip 的內容（沒有重量資料時那行不出現） |
 | 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄只出現翻出的件；從右欄拿（照 I4-search 的請求） |
 | `tests/object_fps_pvp/client/StashTests.cpp`（Q2 選 A） | 存檔的「放到指定格」：放得下、格的種類不對、格有件、層數超過 |
 
@@ -194,6 +200,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | `pvp-i4u-split-whole` | 數量框的上限是疊數 | `Split` 的數量 |
 | `pvp-i4u-drop-inside` | 拖到格外不送 `Drop` | 拖出去送 `Drop` |
 | `pvp-i4u-predict` | 送出時先在畫面上搬 | 等結果的標記、binding 照樹 |
+| `pvp-i4u-refusal-line` | 列舉名轉 snake_case 時漏掉底線（`slot_taken` → `slottaken`） | 拒絕的文字 |
 | `pvp-i4u-tip-no-rearm` | 移動超過 5 px 不重新計時 | `InventoryTooltipTests` |
 | `pvp-i4u-tip-no-flip` | 超出右邊不翻 | `InventoryTooltipTests` |
 | `pvp-i4u-walk-look`（Q3 選 A） | 只通移動時也讀視角 | `ControlsTests` |
@@ -236,6 +243,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - `ui/pvp_game.json`：卡 1（倉庫頁顯示名稱）、卡 2（文件版本）會改；本批在它們之後加 canvas。
 - `client/ItemRequestsSent.*`：I4-search 可能加「從 holder 拿」的請求；後合的一方 merge gyo2（不 rebase）。
 - `Stash.cpp`（Q2 選 A）：卡 1 改倉庫頁的顯示名稱；本批在卡 1 之後。
+- `ui/lines.json`、`present/UiLines.{hpp,cpp}`：卡 1 建立（改名、搬 `ItemText`）；本批在卡 1 之後加 `refusal.item.*` 與 `item.left`。
 
 ---
 
@@ -288,12 +296,14 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 11. 手把與鍵盤操作背包不做（清單裡的格拿不到焦點，Q1 選 A 之後再看）。
 12. 物品用文字顯示（顯示名稱＋數量），沒有圖示（沒有美術）。
 13. Tab 在安全屋也開背包，顯示 World 的樹（安全屋空手進場，所以多半是空的）；存檔的「身上」在倉庫頁看（Q2）。
+14. 介面文字用常體、不加句號，照卡 1。比過的：改成敬體（卡 1 的 `prompt.*` 也要一起改）。理由：卡 1 已寫的全是常體，跟著它就不必改別人的檔；撤離射擊的介面短句常體也不突兀。初稿第 0 節的例子是敬體，已改。
+15. `ItemLook.color` 當名字前的色塊，不當字色。比過的：不用（只有文字）、當字色（中灰或深色會看不清）。理由：沒有圖示時色塊是唯一能一眼分辨物品的東西，又和地上模型的顏色一致；字色要保證讀得清，放本批的呈現檔。
 
 ### 9.3 要轉給其他卡的（主會話轉）
 
 - **給卡 2（或主會話另開）**：Q1 選 A 時的 `gyo.ui` 指標事件（游標下的元素與列、拖的開始與放下、門檻）；以及「位置由 binding 決定」要能跟著游標（拖的框、tooltip 用）。
 - **給 I4-search**：(1) 從正在搜的 holder 拿已翻出的件，請求長什麼樣（現在 `Move` 對不在自己樹裡的件回 `OutOfReach`）；(2) Client 拿得到的「正在搜哪個 holder」與進度。本份照它的定案畫。
-- **給卡 1**：tooltip 讀的欄位（顯示名稱、說明、顏色）與拒絕原因的 line ID 樣板，照卡 1 定案用。
+- ~~**給卡 1**：tooltip 讀的欄位與拒絕原因的 line ID 樣板~~ → 卡 1 已回覆（#473 宣告第 3.7 節，`6ab7a0898`），修訂 1 已照改；常體的統一照卡 1（第 9.2 節第 14 條），卡 1 不必改。
 - **給研究 #471**：4.3.3「鍵盤或手把選到一格時…hover＝焦點已在 `gyo.ui`」對清單裡的格不成立（第 9.1 節 Q1 的前提）。
 
 ---
@@ -304,4 +314,5 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - 撤離射擊類的操作（Shift 拖、開背包能走、對調）只憑記憶。
 - 卡 2 的「位置由 binding 決定」能不能做到每幀跟著游標，要看卡 2 的定案（停止條件 5）。
 - I4-search 的請求與進度的形狀未定（照它的定案）。
+- 卡 1 第 3.7 節在卡 1 核准前可能再改；本份照 `6ab7a0898` 寫，卡 1 定案若不同，實作時照定案（不算停止條件，只是 line 文字與欄位名）。
 - 沒跑任何程式、沒建置；現況全部照 gyo2 `e487f7b13` 的源碼讀出。
