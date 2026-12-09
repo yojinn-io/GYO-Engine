@@ -1,6 +1,6 @@
 # 事前宣告：在 Linux 主機的 docker 容器裡跑突變的完整重跑（`v8-arch-gyo2-linux-mutation`）
 
-更新：2026-12-09。Owner：架構（GYO2 主會話開的任務卡）。**狀態：宣告，等使用者動工前核准**。
+更新：2026-12-09。Owner：架構（GYO2 主會話開的任務卡）。**狀態：使用者 2026-12-09 動工前核准（原話「照建議，A，先把工具做完」：範圍 A、跑完 `clean`；主機還沒好，先做工具）。工具與單元測試做完，等 Linux 主機實跑 #462**。
 來源：HANDOFF `v8-arch-gyo2-1209-462-full-mutation`（使用者「1 選 B」：停掉 #462 在本機的完整重跑，等 Linux；之後「開 Linux 突變卡」）。第一個使用者：動畫 Profile 線 PR #462（head `cd0a22b5d`）。
 
 ## 0. 根據、分段、時間估計
@@ -62,8 +62,9 @@ repo 已有照 L1 linux-x64 做的 Dockerfile（`eb0184781`，CI 不用它）。
 | `start --name N --segments K` | 確認映像 → 種子 volume（clone、configure、build）→ 複製成 K 份 → 起 K 個分段容器（detached） | 是 |
 | `wait --name N` | `docker wait` 等全部分段結束（阻塞呼叫，不輪詢） | 是 |
 | `collect --name N` | 取回各段輸出、驗計數、寫 `summary.json`／`summary.txt` | 是 |
-| `classify --name N` | 對沒殺的：同一 head 單段重跑一次、再用基點跑一次，逐條分類（第 5 節） | 是 |
-| `clean --name N` | 刪本次的容器與 volume（只刪帶本次標籤 `gyo.mutation.name=N` 的） | 是 |
+| `estimate --name N --sample S --segments K` | 用小樣本 S 的各組單條秒數推估 N 的時間（第 7 節） | 否 |
+| `classify --name N` | 對沒殺的：同一 head 單段重跑一次、再用基點單段跑一次，逐條分類（第 5 節）；重跑用的容器與 volume 跑完就刪 | 是 |
+| `clean --name N` | 刪本次（與 `classify` 的重跑 `N-alone`、`N-base`）的容器與 volume，只刪帶這些標籤 `gyo.mutation.name=…` 的 | 是 |
 
 `start`／`classify` 的種子建置約一小時，期間本機要醒著（docker 經 ssh 下命令）；分段容器起來之後，本機睡著也不影響執行。
 
@@ -99,7 +100,7 @@ HANDOFF `-1209-462-full-mutation` 記的 #462 範圍是 B（1130）。選 A 等�
 - **不算數的情形**（整份結果標成無效，不報 killed）：0/0；逐條的結果行數和選取的條數不合；runner 的「X/Y killed」和逐條計數不合；基準失敗（結束碼 2）；某段沒跑完。突變只在預期失敗時算 killed（runner 的規則，不另寫）。
 - **沒殺的逐條分類**（`classify`）：
   1. 同一 head、單段、不並行重跑一次：這次 killed → 記「並行時沒殺、單跑殺了」，原因列出（不自動算 killed，交使用者看）。
-  2. 基點（預設 merge-base）建一份種子再跑：基點清單裡沒有這條 → **這次造成的（新加）**；基點 killed → **這次改動造成的**；基點也沒殺、結果相同 → **基點就有的**；基點沒殺但結果不同 → 兩邊都列，歸「這次造成的（要看）」。
+  2. 基點（預設 merge-base）建一份種子、單段再跑（和第 1 步同樣的條件），只跑基點上內容完全相同的突變：基點沒有這條、或這次改過它 → **這次造成的**；基點 killed → **這次改動造成的**；基點也沒殺、和第 1 步的結果相同 → **基點就有的**；結果不同 → 兩邊都列，歸「這次造成的（要看）」。
   - 基點與 head 在同一個映像、同一台主機，所以比較不受平台差異影響。已知：`ei-not-default` 在 `gyo2` 上就是 build_failed（`2026_12_03_gyo2_cutscene` dev_log 第 325 行）。
 
 ## 6. 平台差異

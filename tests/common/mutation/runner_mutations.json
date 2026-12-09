@@ -111,6 +111,94 @@
         "-p",
         "test_*.py"
       ]
+    },
+    {
+      "id": "cr-zero-of-zero-counts",
+      "what": "a run in which nothing ran (0/0) counts",
+      "guards": [
+        "linux-mutation-declaration 5"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        if counted == 0:\n            problems.append(\"0/0: nothing ran\")\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_zero_of_zero_does_not_count",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-missing-result-counts",
+      "what": "a selected mutant with no result line (the runner drops an id it does not know) leaves the run counting",
+      "guards": [
+        "linux-mutation-declaration 5"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if missing:\n",
+      "replace": "    if False:\n",
+      "expect": "(?:FAIL|ERROR): test_a_requested_mutant_without_a_result_does_not_count",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-changed-file-dropped",
+      "what": "changed-files takes only new and edited mutants, not the existing ones on a changed file",
+      "guards": [
+        "linux-mutation-declaration 3"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "m.get(\"file\") in changed or before.get(m[\"id\"]) != m",
+      "replace": "before.get(m[\"id\"]) != m",
+      "expect": "(?:FAIL|ERROR): test_changed_files_takes_mutants_on_changed_files_in_every_catalog",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-killed-at-base-is-base",
+      "what": "a mutant killed at the base, so not killed only because of this change, is classified as already there at the base",
+      "guards": [
+        "linux-mutation-declaration 5"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if at_base is not None and at_base == alone:\n",
+      "replace": "    if at_base is not None:\n",
+      "expect": "(?:FAIL|ERROR): test_killed_at_the_base_is_this_change",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
     }
   ]
 }
