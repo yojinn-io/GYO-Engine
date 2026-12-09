@@ -43,6 +43,10 @@ Owner：「任務卡」Linux 突變（GYO2 主會話 2026-12-09 開）。分支 
 - 修了：(1) 各段建置的平行度沒跟著 `--cpus` 配額（`CMAKE_BUILD_PARALLEL_LEVEL` 改成每段的配額）；(2) `durations` 在 skipped 排第一時把基準算進第二條、stale／no_case 的 0 秒拉低平均（skipped 不移動起點，只記有建置與檢查的結果）；(3) 分類拿全段的結果和基點比、基點用多段、基點上內容被改過的突變也拿來比（改成單跑結果和基點比、基點單段、只跑內容相同的）；(5) `classify` 的重跑沒清、重跑失敗後再跑會被擋（跑完與失敗都清，`clean` 也清重跑）；(6) plan 與執行狀態混在 `plan.json`（分出 `run.json`）；(7) 部分——每段與主機保留量、干擾係數改成具名常數，clone 的 URL 與基點分支改成參數，版本改讀 `$CXX`；(8) summary 記工具與 Dockerfile 的雜湊；(9) 判定抽成純函式 `judge` 並補測試（head 不符、沒跑完、清單沒跑、段紀錄不見、`group_means`）；(10) 基準失敗的測試改成只因 exit 2 失敗；(12) `volume()`／`container()` 合成 `resource()`；(13) seed 的死碼、版本收集失敗會讓建置完的 seed 失敗；(14) 部分——估時加上每次 runner 的基準。
 - 沒修：(4)「殺它的測試被改」看不到——使用者選 A 時的已知取捨（宣告第 3 節第 3 點）；(11) 找清單照 runner 既有的方式；(12) 名稱驗證與 (14) 空樣本——防誤用的守衛，不加（AGENTS §3）；(15) 單檔約 600 行三種職責，工具可以接受；(7) `BUILD_DIR` 和 preset 的耦合改成由 `PRESET` 推出，沒有讀 CMakePresets。
 
+## L1
+
+- `b22c7ff99`：手動 dispatch 的 run 48248955377，linux-x64、windows-x64、macos-arm64 與 CI gate success（draft PR 推送的 run 只跑範圍判斷）。
+
 ## 現況
 
 停在：工具做完、本機驗證完，等 Linux 主機。主機好了之後的順序：`start` 一份小樣本（約 12 條，照 target 分層）→ `estimate` 推 #462（`pr462-cd0a22b5d`，551 條，plan 已寫在主 checkout `build/evidence/pr462-cd0a22b5d/plan.json`）→ 超過 8 h 停下問 → `start`／`wait`／`collect` → `classify` → 回報主會話 → `clean`。#462 的 head 若在那之前變了（例如再 merge gyo2），用新的 head 重寫 plan。
