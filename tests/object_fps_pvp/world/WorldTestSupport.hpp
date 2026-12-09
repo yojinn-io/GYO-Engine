@@ -411,6 +411,21 @@ inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> l
     };
 }
 
+// A copy of content with an expedition of the test's own last, on legs, back to the first after the last; the copy
+// and the expedition's index (for an ExpeditionProgress).
+inline std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> WithExpedition(const std::shared_ptr<const PW::GameContent>& content,
+                                                                                    const std::vector<Leg>& legs) {
+    auto copy = std::make_shared<PW::GameContent>(*content);
+    PW::ExpeditionContent trip;
+    trip.id = "test_trip";
+    trip.name = "test_trip";
+    for (const Leg& leg : legs) trip.legs.push_back({leg.arena, leg.stage});
+    trip.afterLast = PW::AfterLast::First;
+    copy->expeditions.push_back(std::move(trip));
+    const std::size_t index = copy->expeditions.size() - 1;
+    return {std::move(copy), index};
+}
+
 // A Match Product on a link (an unused memory link end when alone). carried: what each user enters with. adjust: the
 // test's change of the World's options (HandInMatch, LegOf), each time the World is built; wrap: the test's own World
 // around the Match's. The Match carries EndRounds.

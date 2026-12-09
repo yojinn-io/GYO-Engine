@@ -116,7 +116,7 @@ struct SDLWindowBetweenFrames final {
   - 修訂 12（存檔批第 3 步 3a～3c；存檔批宣告第 6.3～6.5、17 節，#406 宣告第 4.7、4.11 節）：**上繳**：內容比對通過後，先把 `entry`（這次進場的 `request`、`MatchInfo.matchId`、userId、房間或位址、`hold_seconds`）寫進 `save.json`，再把「身上」送給 Match（`HandInCarried`），拿到收據（`CarriedReceived`）時一次寫入：「身上」清空、被拒的件移到倉庫、局數 +1。**這局結束**時 Match 回傳 `CarriedOut`，Client 照模式的 `result.write_back` 寫回並清 `entry`。（修訂 13：只在場地收「身上」時上繳；「身上」在第一次上繳時從存檔讀，不在進畫面時讀；寫回不再看 `result`。訓練圖不上繳、不寫任何東西）
   - **自動重連**（`ResumeMatch`，畫面 `pvp_resume.json`「再接続中…」）只有兩個入口：遊戲中收到 `PeerDisconnected{Timeout}`（或上繳的放棄時間到）而且存檔有這一局的 `entry`；程式啟動時存檔有 `entry`（主菜單與 `--connect` 之前，`Screens.cpp` 的 `EnterGame`）。`ClosedByRemote`（被同一 userId 頂掉、Match 關閉）與 `Refused` **仍不自動重連**：回大廳並顯示理由，`entry` 不清（下次啟動由 `ResumeMatch` 判已結束再清）。重連一律用 `entry.user` 握手，有 Gateway 時用 `entry` 記的 Gateway 重拿票；每 `client.json` 的 `reconnect.retry_seconds` 秒試一次，超過 `entry.hold_seconds` 或玩家按「キャンセル」（確認「対戦を放棄します。持ち物は戻りません」）＝這局已結束。接上了就用同一個 `request` 再上繳、接回原本的角色。斷線時的房間不離開（玩家還是成員）。
   - **離開**：暫停畫面的「この対戦を離れる」（取代聯機的「撤離」；已寫 `entry` 之後）開確認頁「この対戦を離れます。持ち物は全部失います」；確定後先寫檔（清 `entry`、收據已到時死亡數 +1；寫不了就說明、留在這一局，什麼都不送），再送 `LeaveMatch`（每 `reconnect.leave_resend_seconds` 秒重送），收到 `LeftMatch` 或超過 `reconnect.leave_wait_seconds` → 離開房間、回大廳（`--connect` 時回主菜單）。還沒寫 `entry`（什麼都沒交出去）時照舊立刻回大廳。視窗的 ×、kill 不攔，算意外（`entry` 留著，下次啟動重連）。
-- 換段（修訂 19，安全屋第二期 E2）：遠征有下一段時，安全屋的門讓 Match 在兩幀之間換成下一段的 World（同一個程序、同一個 `matchId`、同一份座位）；Client 收到 `ServerWorldReplaced`、新 World 的 `MatchInfo` 說了 arena 之後，在**同一條連線**上照它重建遊戲畫面（`ScreenChange{MultiGame}`，帶著 `entry` 與死亡數），新的一段照 3.5 從 loading 開始。不回大廳、不重連。
+- 換段（修訂 19，安全屋第二期 E2）：遠征有下一段時，安全屋的門讓 Match 在兩幀之間換成下一段的 World（同一個程序、同一個 `matchId`、同一份座位）；新 World 的 `MatchInfo` 說了新的一段（`legsPlayed` 變了）與 arena 之後，Client 在**同一條連線**上照它重建遊戲畫面（`ScreenChange{MultiGame}`，帶著 `entry` 與死亡數），新的一段照 3.5 從 loading 開始。不回大廳、不重連。
 - `--connect A.B.C.D:P` 留著（測試與手動）：直接進 `MultiGame`，沒有 token（沒有金鑰的 Match 收）。直接輸入位址的舊大廳（#330，`LobbyWorld`、`lobby/AddressText`）由 Gateway 大廳取代、刪掉（第 3 段）；第 1 段先把它當成一個場景接上，保持每段都能玩。
 - `--gateway A.B.C.D:P`（預設 `127.0.0.1:7700`）。
 
@@ -160,7 +160,7 @@ struct SDLWindowBetweenFrames final {
 | 遊戲的 loading → 遊戲 ↔ 暫停（`GamePage::Loading`／`Playing`／`Paused`） | 頁面 |
 | 遊戲 → 商人的交流 ↔ 交易 → 遊戲（`GamePage::Talk`／`Shop`；修訂 15） | 頁面 |
 | 遊戲 ↔ 倉庫頁（`GamePage::Stash`；修訂 16） | 頁面 |
-| 遊戲 → 遊戲（Match 換段，Client 跟著換：`FollowNextLeg`；修訂 19） | 場景（換 World） |
+| 遊戲 → 遊戲（Match 換段，Client 跟著換：`LeaveOnEnd`；修訂 19） | 場景（換 World） |
 
 - UI 的按鈕（`world_ui` 的 `UiAction`）直接對到「寫一個 `SceneRequest`」或「送一個頁面的 `Request`」：在它所在的頁面的 System 裡（`InState` 擋住別頁），中間不經總開關。不是按鈕的轉換（loading 就緒且開始、指標被拿走或還給玩家）也是那一頁的 System 送一個 `Request`。
 - 一個頁面的請求在下一幀的套用點生效（state_machine 的 apply stage，`Main/PreUpdate` 之後，同 Bevy 的 `StateTransition`）；換場景在兩幀之間。
@@ -291,6 +291,6 @@ struct SDLWindowBetweenFrames final {
   - 過場中操作不動玩家；Space 跳過，要回去的畫面的 UI 文件與它依賴的資源都載好之前不接受（播到結尾後不再提示）。
   - 出發時過場的 timeline 還沒載好就等它載完再播；過場都從頭播（晚到、重連的也是）；載入失敗才當作沒有過場。出發時開著的商人交流頁、交易頁與倉庫頁關閉，出發後不再打開。
 - 修訂 19（安全屋第二期 E2 `v8-product-expedition-legs`，[第二期宣告](../../../docs/architecture/target/v2/safehouse-phase2-declaration.zh-Hant.md)第 3 節；使用者 2026-12-09「照建議，核准」：Q-E2-1 A、Q-E2-2 A、Q-E2-3 B）：
-  - 3.4：遠征有下一段時，門的後續是換段而不是結算回大廳：等連著的人都出發、都好了，Match 在兩幀之間換成下一段的 World（`after_last: first` 的最後一段之後回第一段）；保留中的座位在換段時放掉，下一段只等換段當下連著的人。Client 收到 `ServerWorldReplaced`、新的 `MatchInfo` 到了就在同一條連線上換（`FollowNextLeg`），帶著 `entry`：換到收「身上」的一段時照 3.4 上繳。過場照舊在舊 World 播；換段後由 loading 頁蓋住讀圖。
+  - 3.4：遠征有下一段時，門的後續是換段而不是結算回大廳：等連著的人都出發、都好了，Match 在兩幀之間換成下一段的 World（`after_last: first` 的最後一段之後回第一段）；保留中的座位在換段時放掉，下一段只等換段當下連著的人。`MatchInfo` 說了新的一段（`legsPlayed`）就在同一條連線上換（`LeaveOnEnd` 的換段分支），帶著 `entry`：換到收「身上」的一段時照 3.4 上繳。過場照舊在舊 World 播；換段後由 loading 頁蓋住讀圖。
   - 3.7：跳轉表加「遊戲 → 遊戲（換段）」。
   - 出貨的「セーフハウス」遠征改成兩段：安全屋 → `kiriyu_extraction_250m`（場地 `training`：不讀不寫存檔）→ 安全屋。

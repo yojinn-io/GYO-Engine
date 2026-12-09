@@ -202,7 +202,9 @@ struct LegSession {
                            LoadoutForUsers(), options);
     }
     // The progress's leg.
+    // The leg of the progress (a session on an expedition).
     Leg Current() const {
+        REQUIRE(progress != nullptr);
         const PW::ExpeditionContent::Leg& at = content->expeditions[progress->expedition].legs[progress->leg];
         return {at.arena, at.stage};
     }
@@ -463,21 +465,6 @@ TEST_CASE("world: legs: after the replacement new connections are seated, a user
 // ---- E2 (safehouse phase 2): the Match on an expedition of the test's own moves on at the safehouse's gate.
 namespace {
 
-// GateContent (the departure rule as given) with an expedition of the test's own last: the safehouse, then the same
-// arena on the training stage (another leg the Clients tell apart by its stage; its gate stands there too), then the
-// safehouse again. The content and the expedition's index.
-std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> TripContent(const std::shared_ptr<const PW::GameContent>& gates) {
-    auto copy = std::make_shared<PW::GameContent>(*gates);
-    PW::ExpeditionContent trip;
-    trip.id = "test_trip";
-    trip.name = "test_trip";
-    trip.legs = {{SafehouseArena(), Stage("safehouse")}, {SafehouseArena(), Stage("training")}};
-    trip.afterLast = PW::AfterLast::First;
-    copy->expeditions.push_back(std::move(trip));
-    const std::size_t index = copy->expeditions.size() - 1;
-    return {std::move(copy), index};
-}
-
 Leg Training() { return {SafehouseArena(), Stage("training")}; }
 
 // A player's input before the gate: Gaze, ready (to start: kHoldReady, as a loaded Client says) and ready to go on or
@@ -493,6 +480,11 @@ PW::PlayerInput Before(const Ready readyToGo) {
 struct Trip {
     LegSession s;
     std::vector<std::uint64_t> users;
+    // gates (the departure rule as given) with an expedition of the test's own: the safehouse, then the same arena on the
+    // training stage (another leg the Clients tell apart by its stage; its gate stands there too), then the safehouse
+    // again.
+    Trip(const std::shared_ptr<const PW::GameContent>& gates, std::vector<std::uint64_t> connected)
+        : Trip(WithExpedition(gates, {Safehouse(), Training()}), std::move(connected)) {}
     Trip(std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> trip, std::vector<std::uint64_t> connected)
         : s(std::move(trip.first), trip.second, 4, connected), users(std::move(connected)) {
         for (const std::uint64_t user : users) {
@@ -533,7 +525,7 @@ struct Trip {
 // has set off and is ready to go on, in either departure rule (Q-E2-1 A).
 TEST_CASE("world: legs: a gate with a leg after it moves the match on once every connected player has set off and is ready; nobody's game ends") {
     SUBCASE("each") {
-        Trip trip(TripContent(GateContent()), {1, 2});
+        Trip trip(GateContent(), {1, 2});
         trip.Use(1, Ready::Yes);
         CHECK_MESSAGE(!trip.Ended(), "each: one of two set off");
         CHECK_MESSAGE(trip.s.progress->leg == 0, "[pvp-legs-each-wait] one set off and ready, the other not set off: no next leg");
@@ -549,7 +541,7 @@ TEST_CASE("world: legs: a gate with a leg after it moves the match on once every
         CHECK_MESSAGE(trip.s.dues[0].controlled == 2, "[pvp-legs-no-end-round] both connections still control their players");
     }
     SUBCASE("together") {
-        Trip trip(TripContent(Together(GateContent())), {1, 2});
+        Trip trip(Together(GateContent()), {1, 2});
         trip.Use(1, Ready::Yes);
         CHECK(!trip.Ended());
         CHECK_MESSAGE(trip.s.progress->leg == 0, "[pvp-legs-ready-wait] together: one of two used the gate");
@@ -567,7 +559,7 @@ TEST_CASE("world: legs: a gate with a leg after it moves the match on once every
 // is seated on the leg then played; the next leg waits for the users connected as it was due; after the last leg, the
 // first again.
 TEST_CASE("world: legs: the match plays the next leg on the same seats and id, and the first one again") {
-    Trip trip(TripContent(GateContent()), {1, 2, 3});
+    Trip trip(GateContent(), {1, 2, 3});
     LegSession& s = trip.s;
     const auto connection1 = ConnectionOf(*s.Of(1).product);
     const auto connection2 = ConnectionOf(*s.Of(2).product);

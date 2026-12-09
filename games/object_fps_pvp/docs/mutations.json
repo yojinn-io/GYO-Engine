@@ -2439,8 +2439,8 @@
     "big-map declaration 15.3, 15.6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".room = from.room, .arena = mismatch.matchArena,",
-   "replace": ".room = from.room,",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, std::string{}, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another arena*",
    "expect": "pvp-arena-again"
@@ -3275,8 +3275,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .stage = mismatch.matchStage,",
-   "replace": ".teamRules = {}, .expedition = from.expedition, .stage = mismatch.matchStage,",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, mismatch.matchArena, std::string{}, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
    "expect": "pvp-team-rules-again"
@@ -7346,8 +7346,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                            .entry = *entry};\n                request->next->deaths",
-   "replace": "                                            };\n                request->next->deaths",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, std::nullopt, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: built again on the Match's team rule*",
    "expect": "sv-rebuild-keeps-entry"
@@ -13123,7 +13123,7 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (auto replaced = product.ReplaceWorld(\"Game\", {}); !replaced) return Base::Err(std::move(replaced).error());\n    return true;\n",
+   "find": "    if (auto replaced = product.ReplaceWorld(\"Game\", {}); !replaced) {\n        progress = std::move(before);\n        return Base::Err(std::move(replaced).error());\n    }\n    return true;\n",
    "replace": "    return true;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: the match plays the next leg*",
@@ -13156,13 +13156,26 @@
    "expect": "pvp-legs-expect-connected"
   },
   {
-   "id": "pvp-legs-client-ignores-replaced",
-   "what": "the Client does not heed the Match's replaced World: it stays on the older leg",
+   "id": "pvp-legs-leg-unsaid",
+   "what": "the Match does not tell which leg it plays (MatchInfo's legsPlayed): the Clients never follow",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            info.legsPlayed = options.legsPlayed;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-client-ignores-leg",
+   "what": "the Client does not heed the leg the Match tells (MatchInfo's legsPlayed): it stays on the older leg",
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (!replaced.Read().empty() && !state.Read().replaced) state->replaced = true;\n",
+   "find": "    if (info->legsPlayed != *legs.Read().first) legs->movedTo = ClientView::MatchLeg{info->arenaId, info->teamRulesId, info->stageId};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: both Clients follow*",
@@ -13170,39 +13183,39 @@
   },
   {
    "id": "pvp-legs-client-new-connect",
-   "what": "the Client follows on a new connection (another target)",
+   "what": "the Client follows on a new connection (its target with another token)",
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = leg.arena, .teamRules = leg.teamRules,\n",
-   "replace": "    request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect ? std::optional<N::NetConnectTarget>(N::NetConnectTarget{from.connect->server, from.connect->userId, {std::byte{1}}}) : std::nullopt, .room = from.room, .arena = leg.arena, .teamRules = leg.teamRules,\n",
+   "find": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
+   "replace": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect ? std::optional<N::NetConnectTarget>(N::NetConnectTarget{from.connect->server, from.connect->userId, [&] { auto token = from.connect->token; token.push_back(std::byte{0x5a}); return token; }()}) : std::nullopt, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: both Clients follow*",
    "expect": "pvp-legs-client-connection"
   },
   {
    "id": "pvp-legs-client-leaves-to-lobby",
-   "what": "with a next leg the Client goes back to the lobby",
+   "what": "with a next leg the Client goes back to the lobby (as if it did not have the leg)",
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = leg.arena, .teamRules = leg.teamRules,\n",
-   "replace": "    request->next = ScreenChange{.screen = Screen::Lobby, .connect = from.connect, .room = from.room, .arena = leg.arena, .teamRules = leg.teamRules,\n",
+   "find": "        if (Installs(*from.game, leg.arena, leg.teamRules, leg.stage)) {\n",
+   "replace": "        if (false) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: both Clients follow*",
    "expect": "pvp-legs-client-follows"
   },
   {
    "id": "pvp-legs-entry-dropped",
-   "what": "the Client follows without its entry: the leg that takes the carried items gets a new request",
+   "what": "the game again on the next leg without its entry: the leg that takes the carried items gets a new request",
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                .expedition = from.expedition, .stage = leg.stage, .entry = *entry};\n",
-   "replace": "                                .expedition = from.expedition, .stage = leg.stage};\n",
+   "find": "                        .expedition = from.expedition, .stage = stage, .entry = std::move(entry)};\n",
+   "replace": "                        .expedition = from.expedition, .stage = stage};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: the leg that takes the carried items*",
    "expect": "pvp-legs-hand-in"

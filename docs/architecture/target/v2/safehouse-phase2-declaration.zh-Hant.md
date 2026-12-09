@@ -268,12 +268,12 @@
 **做了什麼**（E2-J1～J5 照自判，名字實作時定的列在這裡）：
 
 - E2-a：`LegAfter(expedition, at)`（`Expeditions.cpp`）。
-- E2-J1：`ExpeditionProgress{expedition, leg, expectUsers}`；`WorldOptions::expedition` 帶它，`MatchWorld` 的描述每次建 World 時照它定 arena、場地、`expectUsers`（`PlayedLeg`）。
-- E2-J2：「可以換了」是 `NextLeg{exists, due, expect}`（Match 的 World 才有；`kInSummary = false`）。`exists`＝Match、有下一段、這一段的場地不收「身上」（收的段照第一期，交 S2）。`match_main` 每幀之後呼叫 `MoveOnToNextLeg`：`due` 就把進度移到下一段、`expectUsers` 換成 `expect`、`ReplaceWorld("Game", {})`。這一步放在 World 庫（不是 `match_main` 裡），測試直接呼叫同一個函式。
+- E2-J1：`ExpeditionProgress{expedition, leg, expectUsers, legsPlayed}`（`PvpWorld.hpp`）；`WorldOptions::expedition` 帶它，Match 的描述每次建 World 時照它定 arena、場地、`expectUsers`、`movesOn`、`legsPlayed`（`OnProgressLeg`，只在 Match）。`BuildWorld` 只讀那些普通的值，不讀進度。
+- E2-J2：「可以換了」是 `NextLeg{exists, due, expect}`（`kInSummary = false`）。`exists`＝Match 而且 `movesOn`（有下一段、這一段的場地不收「身上」；收的段照第一期，交 S2）。這條規則只在 `OnProgressLeg` 一處。`match_main` 每幀之後呼叫 `MoveOnToNextLeg`：`due` 就把進度移到下一段、`expectUsers` 換成 `expect`、`legsPlayed` 加一、`ReplaceWorld("Game", {})`；建不起來就把進度放回去、回傳錯誤。這一步放在 World 庫（不是 `match_main` 裡），測試直接呼叫同一個函式。
 - E2-J3、Q-E2-1 A：`EndLeg` 在 `exists` 時不送 `EndRound` 給連著的玩家；`LegEnd.ended`（出發規則照舊算）而且出發的人都「好了」（或在保留座位）才 `due`，只成立一次。
 - E2-J4：`due` 時對保留座位的 user 送 `EndRound`（照第一期的 `DepartVacant` → `Unhold`）；`expect` 是那一刻連著的玩家的 user。
 - E2-J5：讀圖 log 每段一次（`mapReady` 換段時重設）；`--ticks` 加總各段的步數；第一段的 log 字樣不變，之後的段寫「leg N of M」，換段時多一行「the match moves on: …」。
-- E2-e：Sim World 的 `NoteNextLeg` 讀 `ServerWorldReplaced`，之後 `MatchInfo` 變了而且有 arena 時記下新的一段；Frame World 的 `FollowNextLeg` 照它要求 `ScreenChange{MultiGame}`（同一個 `connect`、房間、遠征、`entry`、死亡數、重連中的 `resume`）。net 對同一個目標保留連線（`NetService.cpp:92`），所以不重連。Client 沒有那一段的地圖時回大廳並說明。
+- E2-e：`MatchInfo` 加 `legsPlayed`（這場 Match 在這一段之前玩過幾段；codec 版本 9 → 10）。Sim World 的 `NoteLegMove` 記下這個 World 第一次被告知的段（`MatchInfo` 有 arena 時的 `legsPlayed`），之後告知的不同就記下 Match 換到的段（`ClientView::movedTo`）。Frame World 的 `LeaveOnEnd` 多一個分支：Match 換段了 → 照它要求 `ScreenChange{MultiGame}`（同一個 `connect`、房間、遠征、`entry`、死亡數、重連中的 `resume`；和「Match 玩另一張已安裝的圖」共用 `GameAgainOn`）。net 對同一個目標保留連線（`NetService.cpp:92`），所以不重連。Client 沒有那一段時和內容不合同一條路（`FrameNotes`、attempt 中 `EndAttempt`、否則回大廳並說明）。
 - E2-g：`safehouse_team.json` 兩段、`after_last: first`。
 
 **偏離宣告的地方**：
@@ -285,11 +285,26 @@
 | 3 | E2-b 的測試遠征是 `[安全屋, 安全屋]` | `[safehouse/safehouse, safehouse/training]` | 兩段要靠場地分得出來（Client 從 `MatchInfo.stageId` 反查）；同一張圖不同場地 |
 | 4 | 第 3.6 節只列出貨遠征的斷言 | 另改了 S0-h 的 client 案（`[pvp-leg-client-path]`，現況「Client 停在舊遊戲」）：換成 E2-e 的 `client: legs: both Clients follow…` | 第 2.6 節 S0-h 已寫明是「寫成現況的斷言，E2 改行為時更新」；它斷言的正是 E2 要改的行為。守的性質（換 World 後同一條連線、`entry` 還在、沒有錯誤文字）由 E2-e 的 `[pvp-legs-client-connection]`、`[pvp-legs-client-entry]`、`[pvp-legs-client-no-lobby]` 繼續守 |
 | 5 | E2-d「新一段只等換段當下連著的人」 | `expect` 一律是連著的玩家的 user（保留座位的不算）；換段之後才重連的人照新的連線入座 | 同宣告；寫明「之後重連」是用 S0-c 的路（不收「身上」的段不記 `Left`） |
+| 7 | E2-J6：`MatchInfo` 不加「第幾段」；E2-e：Client 收到 `ServerWorldReplaced` 跟著換 | `MatchInfo` 加 `legsPlayed`，Client 照它換；不讀 `ServerWorldReplaced` | 純淨 Code Review 第 2 項：「通知之後 `MatchInfo` 第一次變了」是推斷，不是 Match 說的（同一幀先套用舊 World 的變更、或新舊值相同時會判錯）。現在 Client 跟隨就是讀者（E2-J6 說「沒有讀者」的前提變了）。突變 `pvp-legs-client-ignores-replaced` 換成 `pvp-legs-client-ignores-leg`，加 `pvp-legs-leg-unsaid` |
 | 6 | E2-f 突變 `pvp-legs-hand-in-skipped`（換到收的段不上繳） | `pvp-legs-entry-dropped`（跟著換時不帶 `entry`：收的段收到新的進場編號） | 上繳本身是第一期的機制、E2 沒有改；E2 新寫的只有「把 `entry` 帶到下一段」，突變放在那一行 |
+
+**純淨 Code Review**（pure-code-reviewer，Fable 5.2／high；範圍 `0039a9f60..0a6b0d8cc` 的程式檔，只給範圍）9 項的處理：
+
+| # | 指出 | 處理 |
+|---|---|---|
+| 1 | Client 跟上 Match 的路有兩條（`FollowNextLeg` 與 `LeaveOnEnd` 的內容不合），`ScreenChange` 重複、沒有內容時的處理不同，兩個 System 都寫 `ScreenRequest`、沒有順序 | 改：`FollowNextLeg` 拿掉，併進 `LeaveOnEnd` 的判斷鏈（換段在內容不合之前判）；共用 `GameAgainOn` 與 `Installs`；沒有那一段時和內容不合同一條路（attempt 中 `EndAttempt`） |
+| 2 | `NoteNextLeg` 用「通知之後第一次 `Changed()`」推斷新 World 說話了 | 改：`MatchInfo::legsPlayed`（偏離表第 7 項） |
+| 3 | `WorldOptions::expedition` 蓋掉 arena／stage／expectUsers；`BuildWorld` 認識進度型別；`PlayedLeg` 不分端套用；`MoveOnToNextLeg` 失敗時不還原；測試裡 `options.stage = stage` 是死的 | 改：`OnProgressLeg` 只在 Match 套用、算出普通的 `movesOn`／`legsPlayed`，`BuildWorld` 只讀那些；`MoveOnToNextLeg` 建不起來時把進度放回去；死的那行拿掉；`ExpeditionProgress` 移到 `PvpWorld.hpp`（執行期狀態，不放內容的標頭）。還原的分支沒有測試（`ReplaceWorld` 失敗在測試裡做不出來） |
+| 4 | 「收『身上』的段不往下走」和 `LegAfter` 分兩處 | 改：規則只在 `OnProgressLeg`（`movesOn`）。內容讀取不拒絕這種遠征：S2 會讓收的段也能往下走，現在拒絕會擋住 S2 的內容 |
+| 5 | `EndLeg` 一個函數兩種模式；有下一段時一律等全員、沒有期限；`DepartureText` 沒跟上 | 不改：等全員是 Q-E2-1 A（使用者核准）；沒有期限是 A 的代價（一直不去門的人會讓其他人等），列為之後的題目；文字見偏離表第 2 項。拆成兩個 System 要重算「誰出發了、誰好了」，留著一個 |
+| 6 | 換段的編排寫在 `main()`，測試各寫一份；`main` 的簿記（`ticksBefore`、`mapReady`、log）沒有測試 | 不改，列為之後的題目：抽出可測的 Match 一幀要重寫 `match_main` 的主迴圈（收連線、閒置結束等），超出 E2。測試各只多一行呼叫 `MoveOnToNextLeg` |
+| 7 | `NextLeg` 混了設定與輸出；Client 的 `NextLeg`／`SimNextLeg` 名字和意思不合；`ExpeditionProgress` 放在內容標頭；`PlayedLeg` 名字 | 改名：`ClientView::MatchLeg movedTo`、`SimLegs`、`NoteLegMove`、`OnProgressLeg`；`ExpeditionProgress` 搬家（第 3 項）。`NextLeg` 的 `exists` 留著（`EndLeg` 在 World 裡要讀它） |
+| 8 | 測試：`LegsContent`／`TripContent` 重複；`LegSession` 雙模式、`Current()` 在非遠征時解參考空指標；`LegsGame` 的參數多；魔術數字；`covered` 斷言綁死文字又幾乎不會失敗；出貨內容的特例 | 改：重複的收成 `WorldTestSupport.hpp` 的 `WithExpedition`；`Current()` 先 `REQUIRE(progress)`；`covered` 改成看 loading 頁的根（`LoadingShown`）。不改：`Setup` 的參數形狀是既有的；幀數上限照既有測試的寫法；出貨內容的斷言本來就是出貨內容的測試（第 3.6 節） |
+| 9 | `"Game"` 字面值、玩家看的字寫在邏輯裡、log 字樣當測試介面、固定埠 | 不改：都是既有慣例，E2 照著寫；log 字樣第一段不改是為了既有的 Go 測試 |
 
 **第 3.6 節的檢證**：出貨遠征的斷言（`ExpeditionTests`、`SafehouseTests` 的出貨安全屋只看第一段）照表；第一期用出貨 `safehouse_team` 走「全員出發 → 回大廳」的 client 案沒有（第一期的案用測試自己的內容），不用改。S0-h 見上表第 4 項。
 
-**驗證（Mac Intel，`test` preset）**：world `world: legs:*` 5 案、`world: expeditions:*` 6 案、client `client: legs:*` 2 案全過；CTest `-R object_fps_pvp -LE network` 15/15；`object_fps_pvp.match_process`（network，本機）通過。突變 30 個（新 13＋find 在改動範圍的既有 17）：30/30 killed（第 1 輪兩個 wrong_failure，改測試的斷言順序與加 `[pvp-legs-match-leg]` 後重跑 8 個全殺；細節在 dev_log）。L1 結果記在 PR。
+**驗證（Mac Intel，`test` preset；審查修正、合併 `gyo2` `684c11f91` 之後）**：world `world: legs:*` 5 案、`world: expeditions:*` 6 案、client `client: legs:*` 2 案全過；CTest `-R object_fps_pvp -LE network` 15/15；`object_fps_pvp.match_process`（network，本機）通過。突變（新 14＋find 在改動範圍的既有 30，以 `origin/gyo2` 為基準重算）44/44 killed；過程中的 wrong_failure 與一個等價突變的處理在 dev_log。既有突變 `pvp-arena-not-again`、`pvp-team-rules-not-followed`、`sv-rebuild-new-entry` 的 find 隨 `LeaveOnEnd` 的重構改指 `GameAgainOn` 的呼叫（判定不變）。L1 結果記在 PR。
 
 ---
 

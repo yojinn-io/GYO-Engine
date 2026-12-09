@@ -27,8 +27,8 @@
 //                    SendLeave       a LeaveMatch for each send the Frame World asked (through the exchange)
 //                    NoteCarriedReplies the Match's newest receipt and settlement, its LeftMatch (ClientView::receipt,
 //                                    outcome, left)
-//                    NoteNextLeg     the Match's World replaced (net's ServerWorldReplaced), then the new one's
-//                                    MatchInfo with its arena: the next leg (ClientView::nextLeg)
+//                    NoteLegMove     the Match says another leg than the first one this World was told (MatchInfo's
+//                                    legsPlayed), with its arena: the leg it moved on to (ClientView::movedTo)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
 //                                   grab; a box over the game, a UI root that takes the input and is shown, has it; the view; the held
@@ -52,12 +52,9 @@
 //   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name and bar on the
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
-//                    FollowNextLeg  the Match moved on to its next leg (its World replaced; the Sim World's
-//                                   NoteNextLeg): the game again on the leg's arena and stage, on the same connection
-//                                   (safehouse-phase2 declaration E2-e)
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
-//                                   the lobby (the Match plays another arena or team rule this Client has: the game again
-//                                   on it); a connection that timed out with the entry in the save: ResumeMatch; an
+//                                   the lobby (the Match plays another arena or team rule this Client has, or moved on
+//                                   to its next leg: the game again on it, on the same connection); a connection that timed out with the entry in the save: ResumeMatch; an
 //                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again)
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their
 //                                   dependencies and both Worlds' maps (the progress), the warm-up (two frames shown with no draw skipped
@@ -367,14 +364,14 @@ struct ClientView final {
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
-    // The Match moved on to its next leg (safehouse-phase2 declaration E2-e): its World was replaced, and the new one
-    // said what it plays (world::MatchInfo). None: not moved on, or not said yet.
-    struct NextLeg final {
+    // The leg the Match moved on to (safehouse-phase2 declaration E2-e): its MatchInfo told another leg than the first
+    // one this World was told, with what it plays. None: not moved on, or not said yet.
+    struct MatchLeg final {
         std::string arena;
         std::string teamRules;
         std::string stage;
     };
-    std::optional<NextLeg> nextLeg;
+    std::optional<MatchLeg> movedTo;
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
     std::string endReason;                          // why, in the player's words
     std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)
