@@ -580,7 +580,8 @@ def segment(index):
         entry = {"catalog": catalog, "log": log, "start": stamp()}
         with open(out / log, "w", encoding="utf-8") as file:
             file.write(f"[{stamp()}] started {catalog} ({len(ids)} mutants)\n")
-            runner = subprocess.Popen([sys.executable, "-B", "tests/common/mutation/run_mutations.py",
+            # -u: the runner's lines come as they are printed, so each one's time stamp is when it was printed.
+            runner = subprocess.Popen([sys.executable, "-B", "-u", "tests/common/mutation/run_mutations.py",
                                        "--build-dir", BUILD_DIR, "--catalog", catalog, "--only", *ids],
                                       cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                       errors="replace")
