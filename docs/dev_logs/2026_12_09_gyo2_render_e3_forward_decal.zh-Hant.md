@@ -37,6 +37,7 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e3`（從 `origin/
 |---|---|---|---|---|---|
 | `render.data` 的 `[rd-abi-view-all]`、`[rd-abi-view-count]`（sampler 9／8 → 10／9） | 取樣器數＝貼圖數＋讀的格數 | 無（期待值照新的格數） | 無 | 同一個判定 | `ShadowTests.cpp:184-188`；view 的格從 5 變 6 |
 | `sdl_gpu.shadow` 的 `[gs-fallbacks]`（跳過格 5） | 每一格都有備用的 | 格 5 不要求備用的 | 新 `[gs-fallbacks-prepass-depth]`：格 5 一定沒有備用的 | 沒有 prepass 時 decal 跳過並計數：`sdl_gpu.decals` 的 `[gd-no-prepass-counted]`，突變 `dm-no-prepass-depth-drawn` | 宣告第 E.6.2 節第 3 點（沒有就跳過、計數）；RD-29 |
+| `sdl_gpu.linkage` 的 DXIL 計數（`material.size()` 42→48、`pairs.checked` 335→377，只在 Windows 判） | 每個 shader 都找到 DXIL，沒有 pair 被跳過 | 無（只是數目跟著表長大） | 無 | 同一判定：數目＝表的長度 × 3D vertex stage 7 個 | material 表多 4 個內建 decal shader 加 `test_view_slot_5`（測試 shader 各有 dither 變體，算 2 個）：42＋4＋2＝48；pair 多 7 × 6＝42。macOS 與 Linux 不編 DXIL，所以本機沒抓到，L1 第 2 次（run 48331119778，windows-x64）實測就是 48、377 |
 | `ssao_mutations.json` 的 `pp-ssao-no-normals`（只改 `find`／`replace` 的字面） | SSAO 帶出法線 prepass | 無（突變的語意不變） | 無 | 同一個突變 | `PrepassNeed` 的建構改成 designated initializer（審查第 5 項），find 只取 `.normals = …` 那一段 |
 
 `sdl_gpu.lighting`、`sdl_gpu.material` 的像素期待值沒改（`GpuView`、`Mesh3DVarying` 變長後照過）。
@@ -96,7 +97,14 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e3`（從 `origin/
   - macos-arm64 成功。
   - linux-x64 只有 `os.file_watch` 失敗（`FileWatchTests.cpp:298`，`CHECK(1 == 2)`）。這是已知的偶發失敗：測試數的是整個程序的執行緒，見 HANDOFF `-1209-gateway-mutations-file-watch-card`，#470 在修。E3 不碰 os。Lavapipe 的 gpu 測試全過。
   - windows-x64 編譯失敗：`tests/common/render/DecalTests.cpp:53` 的 `CHECK(shared_ptr == shared_ptr)`。doctest 要把兩邊印出來，MSVC 找不到 `shared_ptr<const ModelData>` 的 `<<`（C2676）。改成比較 `.get()`。
-- L1 第 2 次：見 PR。
+- L1 第 2 次（run 48331119778，head `471104ee1`）：
+  - linux-x64 的測試全過（含 Lavapipe），但診斷關卡擋下 GCC 的 `-Wmissing-field-initializers`：`Prepass.cpp:70` 的 designated initializer 漏了 `ssaoViewport`。已補上 `.ssaoViewport = std::nullopt`。
+  - windows-x64 有兩處：
+    - 診斷關卡擋下 C4458：`GPUDevice.cpp` 的區域變數 `depth` 遮住了 `State::depth`，已改名 `prepassDepth`。
+    - `sdl_gpu.linkage` 的 DXIL 計數要跟著 material 表長大，見五點表。
+  - macos-arm64 被取消（cancelled）。
+  - 修正後本機相關的 45 個測試全過；`pp-ssao-no-normals`、`dm-no-prepass-depth-drawn` 重跑都被殺。
+- L1 第 3 次：見 PR。
 
 ## 後續小事（轉主會話）
 

@@ -1958,8 +1958,8 @@ struct GPUDevice::State {
                     note = "a view's prepass depth is its pass's target";
                     return false;
                 }
-                if (const std::optional<Sampled> depth = SampledOf(*lighting.prepassDepth); depth && !depth->array) {
-                    out.push_back(SDL_GPUTextureSamplerBinding{depth->texture, sampler});
+                if (const std::optional<Sampled> prepassDepth = SampledOf(*lighting.prepassDepth); prepassDepth && !prepassDepth->array) {
+                    out.push_back(SDL_GPUTextureSamplerBinding{prepassDepth->texture, sampler});
                     continue;
                 }
                 note = "a view's prepass depth has no GPU texture or no picture here, or is an array target";
