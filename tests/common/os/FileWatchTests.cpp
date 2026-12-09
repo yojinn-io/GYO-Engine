@@ -304,6 +304,7 @@ TEST_CASE("file_watch: closing a watch ends its thread") {
             REQUIRE(watch);
             CHECK(ThreadsSince(before) == 1);
         }
+        // The watch's own thread too: listed a moment after its join.
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{5};
         while (ThreadsSince(before) != 0 && std::chrono::steady_clock::now() < until) std::this_thread::yield();
         CHECK(ThreadsSince(before) == 0);

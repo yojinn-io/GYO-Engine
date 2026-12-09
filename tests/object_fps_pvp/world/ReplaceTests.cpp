@@ -37,11 +37,10 @@ K::EntityId Controlled(K::World& world) {
 } // namespace
 
 TEST_CASE("world: a user's newer connection takes their player over and the older one is closed") {
-    // Seat rules that hold a vacant seat a quarter second (the shipped ones keep it until the game ends): were the older
-    // connection's end, which comes after the takeover, to leave the player in a vacant seat, the player would depart
-    // once the hold ran out.
-    constexpr double kHoldSeconds = 0.25;
-    const auto content = HoldContent(kHoldSeconds);
+    // Seat rules that hold no seat (the shipped ones keep it until the game ends): were the older connection's end, which
+    // comes after the takeover, to leave the player in a vacant seat, the player would depart in the frame that end is
+    // seen. The older connection's Peer is gone in that same frame, so the checks below come after it.
+    const auto content = HoldContent(0.0);
     auto clock = std::make_shared<N::NetTime>(0);
     auto reader = [clock] { return *clock; };
     std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
@@ -73,8 +72,6 @@ TEST_CASE("world: a user's newer connection takes their player over and the olde
     // The same user again, from another endpoint (a new Client: the old one is still connected).
     second = BuildClient(content, std::make_shared<N::MemoryLink>(links[1].second), 1, reader);
     frames(90);
-    // Past the hold, from the end of those frames (the older connection has ended by then: checked below).
-    frames(static_cast<int>(kHoldSeconds * 64.0) + 16);
 
     K::World& world = GameWorld(*match);
     CHECK_MESSAGE(Peers(world) == 1, "the older connection was not closed");

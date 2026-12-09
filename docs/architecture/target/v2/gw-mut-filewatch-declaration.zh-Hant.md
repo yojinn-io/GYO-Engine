@@ -25,10 +25,11 @@ I4-move 卡（#450）在基點 `99ef8dca5` 的完整重跑裡報的三條。
 | 突變 | 結果 | 原因 | 修法 |
 |---|---|---|---|
 | `pvp-lobby-ui-not-drawn` | stale | `ClientWorld.cpp` 的 `world.units` 在 `29b557b09`（性能 HUD）折行，find 對不上 | **已在 #459（`e9256b762`，mutation-crlf 卡）照現在的折行改好**，`99ef8dca5` 沒有這個提交；`origin/gyo2` 上 find 命中 1 處（`ClientWorld.cpp:4267-4268`）。本批只實跑確認 killed，不改清單 |
-| `pvp-gw-kick-same-endpoint-respawns` | wrong_failure | 測試抓到了：被殺在 `ReplaceTests.cpp:112`「the user has 2 players」（舊角色進空座、又生一個新的）。`:113` 的 `PlayerOf` 取第一個找到的角色（舊的），所以不失敗；清單的 `expect`（`gave the user a new player\|respawned`）沒有包含 `:112` 這一句 | `expect` 加上 `the user has 2 players`。守的性質（同一個 user 只有一個角色、是原來那個）不變，`guards` 不動 |
-| `pvp-gw-kick-old-removes-player` | survived | 見第 1 節。程式位置：`PvpWorld.cpp:1213-1221`（接管）、`:1189-1194`（斷線時把座位表上的角色放進 `released`）、`:1248`（沒人接手就 `vacate`）、`:1256-1269` `ExpireVacantSeats`（`hold_seconds` 到期才移走；沒有 `hold_seconds` 就不移） | 補測試，不改 gateway 程式：「world: a user's newer connection takes their player over…」（`ReplaceTests.cpp:39`）的 Match 與兩個 Client 改用 `HoldContent(0.25)`（`WorldTestSupport.hpp:497`，三端同一份內容，rules digest 一致），新連線接管後再跑過保留期，確認玩家仍在、仍由新連線控制。現有的檢查（`PlayersOf == 1`、`PlayerOf == player`、`Controlled == player`）原樣保留 |
+| `pvp-gw-kick-same-endpoint-respawns` | wrong_failure | 測試抓到了：被殺在 `ReplaceTests.cpp:112`（基點行號，本批後 `:116`）「the user has 2 players」（舊角色進空座、又生一個新的）。`:113` 的 `PlayerOf` 取第一個找到的角色（舊的），所以不失敗；清單的 `expect`（`gave the user a new player\|respawned`）沒有包含 `:112` 這一句 | `expect` 加上 `the user has 2 players`。守的性質（同一個 user 只有一個角色、是原來那個）不變，`guards` 不動 |
+| `pvp-gw-kick-old-removes-player` | survived | 見第 1 節。程式位置：`PvpWorld.cpp:1213-1221`（接管）、`:1189-1194`（斷線時把座位表上的角色放進 `released`）、`:1248`（沒人接手就 `vacate`）、`:1256-1269` `ExpireVacantSeats`（`hold_seconds` 到期才移走；沒有 `hold_seconds` 就不移） | 補測試，不改 gateway 程式：「world: a user's newer connection takes their player over…」（`ReplaceTests.cpp:39`）的 Match 與兩個 Client 改用 `HoldContent(0.0)`（`WorldTestSupport.hpp:497`，三端同一份內容，rules digest 一致）：不保留空座，舊連線的結束若把角色放進空座，角色在那一幀就離開。現有的檢查（`Peers == 1`、`PlayersOf == 1`、`PlayerOf == player`、`Controlled == player`）原樣保留，幀數不變 |
 
-- 為什麼改內容而不是加一個新案：這個案守的就是「舊連線結束不動到被接管的角色」，出貨規則讓這件事看不到，改成有限的保留期才看得到；其餘步驟不變。
+- 為什麼改內容而不是加一個新案：這個案守的就是「舊連線結束不動到被接管的角色」，出貨規則讓這件事看不到，改成保留期 0 才看得到；其餘步驟不變。
+- 為什麼是 0 而不是「有限的保留期再多跑幾幀」（卡片原本的寫法，宣告初版用 0.25）：設計審查指出，0.25 要靠「舊連線在前 90 幀內就結束」這個沒被判定守住的前提；握手變慢時測試照過、突變卻悄悄變回 survived。保留期 0 時，舊連線的 Peer 消失（`ReceiveNet`）與 `PeerDisconnected` 在同一次呼叫，同一幀的 `SeatPlayers` 讀到、`ExpireVacantSeats` 讓角色離開，所以結尾的 `Peers == 1` 本身就保證那一幀已經過了。`WorldTests.cpp:421` 已用 `HoldContent(0.0)` 守「離開的 Client 帶走角色」。
 - `HoldContent` 只改 multiplayer 端座位規則的 `hold_seconds`，HandInTests、ClientTests 已用同一個輔助函式。
 
 ## 3. 件二：`os.file_watch`「closing a watch ends its thread」
@@ -50,10 +51,10 @@ I4-move 卡（#450）在基點 `99ef8dca5` 的完整重跑裡報的三條。
 
 | 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
 |---|---|---|---|---|---|
-| `FileWatchTests.cpp:293`（開著時） | 開一個 watch 恰好多一條執行緒 | 開 watch 期間，**開之前就在**的執行緒消失時，舊寫法會少算（假失敗），新寫法不受影響 | 舊寫法下「watch 多開 2 條、同時另一條舊的消失」會被當成 +1 通過；新寫法數的是新 tid，會失敗 | 不需要：放寬的只是「舊執行緒消失」這個與 watch 無關的事件 | Linux 容器重複執行（第 5 節） |
-| `FileWatchTests.cpp:298`（關掉後） | 關掉 watch 會結束它的執行緒（不留下 watch 開的執行緒） | 同上：開之前就在的執行緒消失不再造成假失敗。另一面：舊寫法下「關掉時 watch 開了新的執行緒、同時一條舊的消失」會被當成相等通過，新寫法會失敗（屬收緊） | 同左 | 不需要 | 同上 |
+| `FileWatchTests.cpp:293`（開著時） | 開一個 watch 恰好多一條執行緒 | 開 watch 期間，**開之前就在**的執行緒消失時，舊寫法會少算（假失敗），新寫法不受影響。嚴格說「`before` 裡的執行緒因 watch 而結束」現在看不到；但 `before` 只有主執行緒與已 join 的殘留，沒有可被藏住的對象 | 舊寫法下「watch 多開 2 條、同時另一條舊的消失」會被當成 +1 通過；新寫法數的是新 tid，會失敗 | 不需要（理由見放寬面） | Linux 容器重複執行（第 5 節） |
+| `FileWatchTests.cpp:298`（關掉後） | 關掉 watch 會結束它的執行緒（不留下 watch 開的執行緒） | 同上：開之前就在的執行緒消失不再造成假失敗 | 舊寫法下「關掉時 watch 開了新的執行緒、同時一條舊的消失」會被當成相等通過，新寫法會失敗 | 不需要 | 同上 |
 | `mutations.json` `pvp-gw-kick-same-endpoint-respawns` 的 `expect` | killed＝測試在預期的地方失敗 | 多認一句「the user has 2 players」（`ReplaceTests.cpp:112`）。它和原本的兩句守同一件事（同一個 user 不會因為新握手多出角色） | 無 | `:113`、`:116` 的原檢查不動 | 突變實跑 killed |
-| `ReplaceTests.cpp:39` 這一案改用 `HoldContent(0.25)` | 新連線接管後，舊連線的結束不動到角色 | 無（原有檢查全保留） | 舊連線的結束若把角色放進空座，保留期過後角色被移走，現在會失敗 | — | 突變 `pvp-gw-kick-old-removes-player` 由 survived 變 killed；原程式通過 |
+| `ReplaceTests.cpp:39` 這一案改用 `HoldContent(0.0)` | 新連線接管後，舊連線的結束不動到角色 | 無（原有檢查全保留） | 舊連線的結束若把角色放進空座，角色在那一幀離開，現在會失敗 | — | 突變 `pvp-gw-kick-old-removes-player` 由 survived 變 killed；原程式通過 |
 
 殘留：新 tid 剛好重用 `before` 裡那條已消失執行緒的 tid 時，第 1 點會少算。Linux 的 pid 是循環配發，要繞過 `pid_max` 才會重用，不另外處理。
 
@@ -61,9 +62,9 @@ I4-move 卡（#450）在基點 `99ef8dca5` 的完整重跑裡報的三條。
 
 - **先紅後綠**：
   - 件一：補測試前在 `origin/gyo2` 上跑 `pvp-gw-kick-old-removes-player`，確認 survived（重現）；補後確認 killed，原程式通過。
-  - 件二：在 Linux 容器（docker context `gyo-linux`，不 bind mount）建 `gyo_os_file_watch_tests`，改前改後各把整個執行檔重複跑多次（整個檔，才會有前一案留下的執行緒；並行多份加負載），比較失敗數。改前若重現不出來，照實寫「未重現」，以原因分析與改後的穩定結果交審查。
+  - 件二：在 Linux 容器（docker context `gyo-linux`，不 bind mount）建 `gyo_os_file_watch_tests`，改前改後各把整個執行檔重複跑多次（整個檔，才會有前一案留下的執行緒；並行多份加負載），比較失敗數。改前自然發生的機率低、可能重現不出來，所以另做兩件：(i) 探針確認前提「`join` 回來後 tid 還列在 `/proc/self/task`」會發生；(ii) 故障注入：只在容器的副本裡，於 `before` 之前插一行 `std::thread([] {}).join();`，舊判定與新判定各建一份重複跑，比較失敗數（注入不進 repo）。
 - **本機**：`ctest -L "cpu|shader"` 全過（macOS 上這一案編譯不到，Linux 的結果看容器與 L1）。
-- **突變（D184）**：件一的 3 條必跑。件二改的這一案不是任何突變的殺手（`file_watch_mutations.json` 12 條的 `cases` 都沒有選到它），所以沒有相關突變要跑。
+- **突變（D184）**：件一的 3 條必跑；改到的「a user's newer*」一案也是 `pvp-gw-kick-not-closed`、`pvp-gw-kick-no-handover` 的殺手（設計審查指出，全部突變清單比對只有這 3 條選到它），一起跑，共 5 條。件二改的這一案不是任何突變的殺手（`file_watch_mutations.json` 12 條的 `cases` 都沒有選到它），所以沒有相關突變要跑。
 - **審查**：設計審查、純淨 Code Review（`pure-code-reviewer`，prompt 只給 git 範圍），都是 Opus／high。
 - **L1**：draft 時手動 dispatch `cross-platform.yml`，三平台綠。
 - 證據放主 checkout `build/evidence/v8-arch-gyo2-gw-mut-filewatch/`。
