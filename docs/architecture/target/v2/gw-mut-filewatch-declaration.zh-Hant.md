@@ -1,6 +1,6 @@
 # 事前宣告：gateway 三條突變的缺口與 `os.file_watch` 的偶發失敗（`v8-arch-gyo2-gw-mut-filewatch`）
 
-更新：2026-12-09。Owner：架構（GYO2 主會話開的任務卡）。**狀態：實作中**（使用者 2026-12-09 在 side chat 選「A：兩件合成一張小卡現在開」，HANDOFF `v8-arch-gyo2-1209-gateway-mutations-file-watch-card`；卡片指示：只動測試與突變清單、範圍明確，寫完宣告直接動工）。
+更新：2026-12-09。Owner：架構（GYO2 主會話開的任務卡）。**狀態：實作完成，等合併前核准**（突變 5／5 killed、file_watch 重複執行穩定、L1 run 48285096753 三平台 success；結果見 `docs/dev_logs/2026_12_09_gyo2_gw_mut_filewatch.zh-Hant.md`。使用者 2026-12-09 在 side chat 選「A：兩件合成一張小卡現在開」，HANDOFF `v8-arch-gyo2-1209-gateway-mutations-file-watch-card`；卡片指示：只動測試與突變清單、範圍明確，寫完宣告直接動工）。
 來源：`rebuild-batch-plan.zh-Hant.md`〈後續小事〉第 142、144 行（同節第 312 行是同兩條 gateway 突變的較早紀錄）。
 
 ## 0. 根據、分段、時間估計

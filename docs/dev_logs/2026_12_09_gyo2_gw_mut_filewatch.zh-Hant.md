@@ -31,7 +31,7 @@ Owner：「任務卡」gateway 突變＋file_watch（GYO2 主會話 2026-12-09 �
 - **file_watch（Linux 容器）**：新判定＋同樣的注入，只跑這一案 500 次 **0 失敗**；新判定、不注入的整個執行檔 400 次 **0 失敗**。
   - 途中一個坑：`docker cp` 保留原檔的 mtime，ninja 沒重編，第一次標成「新判定」的那份其實是注入版的舊判定（就是上面的「整個執行檔 400 次失敗 6 次」）；`touch` 後重建才是新判定。
 - **突變（D184，Linux 容器，`run_mutations.py`）**：5／5 killed（`mut-green.log`）：`pvp-lobby-ui-not-drawn`、`pvp-gw-kick-same-endpoint-respawns`、`pvp-gw-kick-old-removes-player`，加上改到的這一案也殺的 `pvp-gw-kick-not-closed`、`pvp-gw-kick-no-handover`。手動套 kick-old：tick 93「seat vacated」，`ReplaceTests.cpp:78` `CHECK( 0 == 1 )`（the user has 0 players）（`kick-old-manual.log`）。file_watch 這一案不是任何突變的殺手。
-- **本機（Intel Mac，`test` preset）**：`ctest -L "cpu|shader"`：（見下方「結果」）。macOS 上 file_watch 這一案不編譯（`__linux__` 限定）。
+- **本機（Intel Mac，`test` preset）**：`ctest -L "cpu|shader"` 304／304 通過（`mac-ctest-cpu-shader.log`）。macOS 上 file_watch 這一案不編譯（`__linux__` 限定），Linux 的結果看容器與 L1。
 
 ## 審查
 
@@ -47,4 +47,6 @@ Owner：「任務卡」gateway 突變＋file_watch（GYO2 主會話 2026-12-09 �
 
 ## 結果
 
-（L1 與本機 ctest 結果在下一節補上。）
+- L1（draft，手動 dispatch）：run 48285096753，head `641f19f08`，linux-x64／windows-x64／macos-arm64 三平台 success。linux-x64 的 `os.file_watch` Passed（0.18 秒）、`object_fps_pvp.world` Passed。
+- 合併前 fetch 過 `origin/gyo2`：仍是 `29ae9e4b8`，不需要 merge。
+- 後續（不在本批）：`CAPTURE(OS::ToString(...))` 在 doctest log 印成 `1`（file_watch 各案、`world_asset`、`image` 都這樣寫），失敗時看不出參數；〈後續小事〉第 312 行的 `pvp-loading-ignores-waiting` 照舊留著。
