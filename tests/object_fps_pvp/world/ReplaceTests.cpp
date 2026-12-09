@@ -37,6 +37,11 @@ K::EntityId Controlled(K::World& world) {
 } // namespace
 
 TEST_CASE("world: a user's newer connection takes their player over and the older one is closed") {
+    // Seat rules that hold a vacant seat a quarter second (the shipped ones keep it until the game ends): were the older
+    // connection's end, which comes after the takeover, to leave the player in a vacant seat, the player would depart
+    // once the hold ran out.
+    constexpr double kHoldSeconds = 0.25;
+    const auto content = HoldContent(kHoldSeconds);
     auto clock = std::make_shared<N::NetTime>(0);
     auto reader = [clock] { return *clock; };
     std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
@@ -48,8 +53,8 @@ TEST_CASE("world: a user's newer connection takes their player over and the olde
         serverEnds.push_back(links.back().first);
     }
     auto seats = std::make_shared<PW::Seats>(2);
-    auto match = BuildMatch(ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader);
-    auto first = BuildClient(ShippedContent(), std::make_shared<N::MemoryLink>(links[0].second), 1, reader);
+    auto match = BuildMatch(content, std::make_shared<HubLink>(serverEnds), seats, reader);
+    auto first = BuildClient(content, std::make_shared<N::MemoryLink>(links[0].second), 1, reader);
     std::unique_ptr<O::Product> second;
     const auto frames = [&](const int n) {
         for (int i = 0; i < n; ++i) {
@@ -66,8 +71,10 @@ TEST_CASE("world: a user's newer connection takes their player over and the olde
     REQUIRE(Peers(GameWorld(*match)) == 1);
 
     // The same user again, from another endpoint (a new Client: the old one is still connected).
-    second = BuildClient(ShippedContent(), std::make_shared<N::MemoryLink>(links[1].second), 1, reader);
+    second = BuildClient(content, std::make_shared<N::MemoryLink>(links[1].second), 1, reader);
     frames(90);
+    // Past the hold, from the end of those frames (the older connection has ended by then: checked below).
+    frames(static_cast<int>(kHoldSeconds * 64.0) + 16);
 
     K::World& world = GameWorld(*match);
     CHECK_MESSAGE(Peers(world) == 1, "the older connection was not closed");
