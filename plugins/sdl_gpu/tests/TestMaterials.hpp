@@ -37,13 +37,16 @@ namespace GYO::Plugins::SDLGPU {
 }
 
 // The built-in unlit material of texture (the white one: the instance's colour alone), its shaders named in shaders
-// (a World's own, for a frame its GPUSubmit draws).
+// (a World's own, for a frame its GPUSubmit draws), the dithered ones for a draw that crossfades among them.
 [[nodiscard]] inline Engine::Render::ExtractedMaterial UnlitOf(const Engine::Render::TextureId texture,
                                                                 Engine::Render::RenderShaders& shaders = TestShaderNames()) {
     namespace Abi = Engine::Render::ShaderAbi;
     Engine::Render::ExtractedMaterial material;
-    material.shaders = {{Engine::Render::FragmentKey(Engine::Render::ColourSpace::Encoded), shaders.Named(Abi::ShaderName(Abi::kMesh3DFragmentSource))},
-                        {Engine::Render::FragmentKey(Engine::Render::ColourSpace::Linear), shaders.Named(Abi::ShaderName(Abi::kMesh3DLinearFragmentSource))}};
+    namespace R = Engine::Render;
+    material.shaders = {{R::FragmentKey(R::ColourSpace::Encoded), shaders.Named(Abi::ShaderName(Abi::kMesh3DFragmentSource))},
+                        {R::FragmentKey(R::ColourSpace::Encoded, true), shaders.Named(Abi::ShaderName(Abi::kMesh3DDitherFragmentSource))},
+                        {R::FragmentKey(R::ColourSpace::Linear), shaders.Named(Abi::ShaderName(Abi::kMesh3DLinearFragmentSource))},
+                        {R::FragmentKey(R::ColourSpace::Linear, true), shaders.Named(Abi::ShaderName(Abi::kMesh3DLinearDitherFragmentSource))}};
     material.textures = {texture};
     return material;
 }

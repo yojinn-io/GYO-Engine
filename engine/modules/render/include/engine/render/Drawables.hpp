@@ -475,7 +475,9 @@ struct MaterialShader final {
 };
 
 // The fragment shaders drawn on a target of bytes (encoded) and on a target of linear light (a Hdr camera's picture;
-// ColourSpace), by name; an empty name: none of that kind.
+// ColourSpace), by name; an empty name: none of that kind. A built-in one brings its dithered variant for a draw that
+// crossfades (ShaderVariantKey::dither, ShaderAbi::DitheredFragmentOf); another has none, and such a draw takes it plain
+// (ResolveVariant).
 [[nodiscard]] MaterialShader MaterialShaderOf(std::string_view encoded, std::string_view linear);
 
 // A material's shader (Bevy's ShaderRef, bevy_shader/src/shader.rs:357): a built-in one by its names, or a game's
@@ -600,15 +602,24 @@ struct DistanceRange final {
 };
 
 // Seen only from distances in [startMargin.start, endMargin.end) (Bevy's VisibilityRange and is_visible_at_all): the
-// distance from the camera's position to the entity's (or, with useAabb, to its Aabb's centre). The margins are where
-// Bevy fades one level of detail into the next; that needs a shader (the render pipeline line), so both levels are
-// drawn there for now: zero-width margins switch at once.
+// distance from the camera's position to the entity's (or, with useAabb, to its Aabb's centre); whether it is seen is
+// visibility's CheckVisibility's alone (VS-1). In the margins it fades in (the start margin) and out (the end margin) by
+// dithering (VS-4; Bevy's crossfade): a level from -16 to 16 that 3D's vertex stage computes from the distance between
+// the pass's level of detail position and the instance's origin (Mesh3D.hlsli's VisibilityRangeDitherLevel; the origin,
+// whatever useAabb), by which its fragment stage discards that many pixels of each 4x4. Where one level's end margin is
+// the next level's start margin, the two draw complementary pixels at every distance in it. A zero-width margin
+// switches at once; a range whose margins are both zero-width is abrupt (IsAbrupt) and drawn whole, without dithering.
 struct VisibilityRange final {
     static constexpr bool kInSummary = false;
     DistanceRange startMargin{};
     DistanceRange endMargin{};
     bool useAabb = false;
 };
+
+// Both margins of zero width: no crossfade (Bevy's is_abrupt, bevy_camera/src/visibility/range.rs:146-150).
+[[nodiscard]] constexpr bool IsAbrupt(const VisibilityRange& range) noexcept {
+    return range.startMargin.start == range.startMargin.end && range.endMargin.start == range.endMargin.end;
+}
 
 // On a camera, written by CheckVisibility: the entities with an Aabb or a VisibilityRange this camera does not see, in
 // ascending EntityId. A camera without it (no visibility Module, or not checked yet) culls nothing.

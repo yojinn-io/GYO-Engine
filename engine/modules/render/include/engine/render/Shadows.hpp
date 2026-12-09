@@ -84,9 +84,12 @@ struct ShadowCaster final {
 // material's prepass vertex shader, bevy_pbr/src/render/light.rs specialize_shadows).
 // Its view for a material's vertex stage (MeshGeometry::worldFromView, lodPosition) is the cascade's and the camera's
 // position (lodPosition: the camera's, so a mesh picks the same level of detail in its shadow as in the 3D pass; Bevy's
-// lod_view_world_position is the main camera's unless a ShadowLodOrigin, bevy_render/src/view/mod.rs:1247-1260).
+// lod_view_world_position is the main camera's unless a ShadowLodOrigin, bevy_render/src/view/mod.rs:1247-1260), and
+// its visibility ranges the items' (visibilityRanges, Extracted3dItems'): a caster that crossfades is never one draw with
+// one that does not, its draw crossfades, so its shadow fades as the mesh does (F declaration 2.3 point 7).
 [[nodiscard]] PassDepth ShadowPassFor(std::span<const ShadowCaster> casters, std::span<const ExtractedMaterial> materials, const ShadowCascade& cascade,
-                                      TextureId target, std::uint32_t layer, Math::Vec3 lodPosition);
+                                      TextureId target, std::uint32_t layer, Math::Vec3 lodPosition,
+                                      std::span<const Math::Vec4> visibilityRanges = {});
 
 // One camera's shadowed directional lights this frame: for each, its index in the camera's ViewLighting::directional
 // (DirectionalLightsFor's order), its render layers, its space, its cascades (one array layer each, from firstLayer)
