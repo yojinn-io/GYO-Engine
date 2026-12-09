@@ -4385,8 +4385,8 @@
     "interact-door-declaration 8"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
-   "find": "        jump = fire = reload = interact = holster = false;",
-   "replace": "        jump = fire = reload = holster = false;",
+   "find": "        jump = fire = reload = interact = drop = holster = false;",
+   "replace": "        jump = fire = reload = drop = holster = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E reaches*",
    "expect": "pvp-interact-key-sent"
@@ -6019,7 +6019,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                    own.ShowPrivate<Magazine>(item);\n",
+   "find": "                own.ShowPrivate<Magazine>(item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: each Client sees*",
@@ -6071,7 +6071,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                    return std::any_of(stacksOf.begin(), stacksOf.end(),\n                                       [&](const auto& found) { return stacks.Get<Stack>(found.second)->count > 0; });",
+   "find": "                    return std::any_of(stacksOf.begin(), stacksOf.end(),\n                                       [&](const K::EntityId found) { return stacks.Get<Stack>(found)->count > 0; });",
    "replace": "                    static_cast<void>(stacksOf);\n                    return true;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload does not start*",
@@ -6084,8 +6084,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Wielding.hpp",
-   "find": "        if (ammo && *ammo == caliber) found.emplace_back(in->slot, id);",
-   "replace": "        if (ammo) found.emplace_back(in->slot, id);",
+   "find": "            if (ammo && *ammo == caliber) found.push_back(entry.id);",
+   "replace": "            if (ammo) found.push_back(entry.id);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload does not start*",
    "expect": "pvp\\-reload\\-caliber"
@@ -6097,8 +6097,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Wielding.hpp",
-   "find": "    std::sort(found.begin(), found.end());\n    return found;",
-   "replace": "    return found;",
+   "find": "    for (const HeldPlace& place : PlacesInOrder(rules, entries)) {\n        for (const HeldEntry& entry : entries) {\n            if (entry.in != place.in || entry.slot != place.slot || !entry.count || entry.item.definition >= rules.items.size()) continue;\n            const std::optional<std::string>& ammo = rules.items[entry.item.definition].ammoCaliber;\n            if (ammo && *ammo == caliber) found.push_back(entry.id);\n        }\n    }",
+   "replace": "    for (const HeldEntry& entry : entries) {\n        if (!entry.count || entry.item.definition >= rules.items.size()) continue;\n        const std::optional<std::string>& ammo = rules.items[entry.item.definition].ammoCaliber;\n        if (ammo && *ammo == caliber) found.push_back(entry.id);\n    }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload takes from the lower slot*",
    "expect": "pvp\\-reload\\-slot\\-order"
@@ -6631,8 +6631,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "        if (!ground.Contains(target) || taken.contains(target)) continue;",
-   "replace": "        if (!ground.Contains(target)) continue;",
+   "find": "    if (!ground.Contains(target) || step.taken.contains(target)) return;",
+   "replace": "    if (!ground.Contains(target)) return;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: two players at one gun*",
    "expect": "pu-same-step-two-players"
@@ -6644,7 +6644,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "            commands.Remove<OnGround>(target);\n",
+   "find": "        step.commands.Remove<OnGround>(target);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: conservation*",
@@ -6657,7 +6657,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "        if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;\n",
+   "find": "    if (merged != 0) step.counts[target] = *count - merged;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: two players at one gun*",
@@ -6670,8 +6670,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "        const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);",
-   "replace": "        const std::uint32_t added = rest;",
+   "find": "                const std::uint32_t added = std::min(rest, *definition.stack - *entry.count);",
+   "replace": "                const std::uint32_t added = rest;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
    "expect": "pu-plan-stack"
@@ -6683,7 +6683,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "            if (std::find(definition.slots.begin(), definition.slots.end(), rules.slots[i].kind) == definition.slots.end()) continue;\n",
+   "find": "        if (std::find(definition.slots.begin(), definition.slots.end(), place.kind) == definition.slots.end()) return false;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
@@ -6696,8 +6696,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "        if (entry.item.definition == item.definition && entry.count && entry.slot != 0) same.push_back(&entry);",
-   "replace": "        if (rules.items[entry.item.definition].ammoCaliber == definition.ammoCaliber && entry.count && entry.slot != 0) same.push_back(&entry);",
+   "find": "if (entry.in != in || entry.slot != place->slot || entry.item.definition != item.definition || !entry.count) continue;",
+   "replace": "if (entry.in != in || entry.slot != place->slot || rules.items[entry.item.definition].ammoCaliber != definition.ammoCaliber || !entry.count) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
    "expect": "pu-plan-stack"
@@ -6761,8 +6761,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "                    holding.Get() = begun;\n",
-   "replace": "",
+   "find": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding.Get() = begun;\n",
+   "replace": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: E at a gun*",
    "expect": "pu-local-pickup"
@@ -9206,8 +9206,8 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "        if (plan.refused) continue;",
-   "replace": "        if (plan.refused) {\n            if (auto record = records.GetMut<PickupRecord>(used->actor)) record->tick = used->tick;\n            continue;\n        }",
+   "find": "    if (plan.refused) return;",
+   "replace": "    if (plan.refused) {\n        if (auto record = step.players.GetMut<PickupRecord>(used.actor)) record->tick = used.tick;\n        return;\n    }",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup that moves*",
    "expect": "pickup-record-refused"
@@ -9219,8 +9219,8 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "        if (merged != 0 || plan.slot != 0) {",
-   "replace": "        if (plan.slot != 0) {",
+   "find": "    if (merged != 0 || plan.slot != 0) {",
+   "replace": "    if (plan.slot != 0) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup that moves*",
    "expect": "pickup-record-merge"
@@ -10311,8 +10311,8 @@
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "                    holding.Get() = begun;\n",
-   "replace": "                    holding->slot = plan.slot;\n",
+   "find": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding.Get() = begun;\n",
+   "replace": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding->slot = plan.slot;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a weapon picked up empty-handed is put*",
    "expect": "ws\\-pickup\\-change\\]"
@@ -10558,8 +10558,8 @@
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "                    ActiveItem begun = holding.Read();\n                    // The default weapon in hand keeps its state on the player.\n                    BeginChange(begun, plan.slot, used->tick, used->actor, timings);\n                    holding.Get() = begun;\n",
-   "replace": "                    holding.Get() = ActiveItem::Holding(plan.slot);\n",
+   "find": "                ActiveItem begun = holding.Read();\n                // The default weapon in hand keeps its state on the player.\n                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding.Get() = begun;\n",
+   "replace": "                holding.Get() = ActiveItem::Holding(plan.slot);\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a weapon picked up empty-handed is put*",
    "expect": "ws\\-pickup\\-change\\]"
@@ -10571,7 +10571,7 @@
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "BeginChange(begun, plan.slot, used->tick,",
+   "find": "BeginChange(begun, plan.slot, used.tick,",
    "replace": "BeginChange(begun, plan.slot, begun.since,",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a weapon picked up empty-handed is put*",
@@ -11646,8 +11646,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "                         .slot = slot,",
-   "replace": "                         .slot = definition ? slot : 0U,",
+   "find": ".slot = slotIn(slots, item.slot),",
+   "replace": ".slot = definition ? slotIn(slots, item.slot) : 0U,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: what the save carries that the game does not know*",
    "expect": "mc-give-unknown"
@@ -12333,7 +12333,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "holding && holding.Read().slot == 0 && !holding.Read().Changing()",
-   "replace": "holding && holding.Read().slot == 0 && !holding.Read().Changing() && held.Get<HeldItems>(used->actor) == nullptr",
+   "replace": "holding && holding.Read().slot == 0 && !holding.Read().Changing() && step.held.Get<HeldItems>(used.actor) == nullptr",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a player that put its weapon away*",
    "expect": "ws\\-pickup\\-after\\-holster"
@@ -12634,8 +12634,8 @@
     "inventory-i4-data-declaration 4.5, 4.9"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "                                           std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
-   "replace": "                                           {}});",
+   "find": "std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
+   "replace": "{}});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a container moves*",
    "expect": "st-contents"
@@ -12666,6 +12666,383 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a move to the save*",
    "expect": "st-save"
+  },
+  {
+   "id": "pvp-i4m-no-idempotency",
+   "what": "a request number asked again is carried out again (the ledger not looked at)",
+   "guards": [
+    "inventory-i4-move-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "            if (const ItemRequestLedger::Kept* kept = ledger.Read().Find(request.user, request.request)) {",
+   "replace": "            if (const ItemRequestLedger::Kept* kept = nullptr) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a request is carried out once*",
+   "expect": "pvp-i4m-idempotent"
+  },
+  {
+   "id": "pvp-i4m-drop-two-steps",
+   "what": "a drop takes ItemIn off without putting OnGround in the same batch (the item lies nowhere for a step)",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.4, 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        step.commands.Insert(op.item, *place);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: conservation*",
+   "expect": "pu-conservation"
+  },
+  {
+   "id": "pvp-i4m-actor-order",
+   "what": "the step's actors are taken by descending id",
+   "guards": [
+    "inventory-i4-move-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    std::map<K::EntityId, Work> work;",
+   "replace": "    std::map<K::EntityId, Work, std::greater<>> work;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: two players at one gun*",
+   "expect": "pu-same-step-two-players"
+  },
+  {
+   "id": "pvp-i4m-no-ledger",
+   "what": "a move into a free slot is not written to the actor's tree: a later request in the step reads the old place",
+   "guards": [
+    "inventory-i4-move-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "            moved->in = tree.InOf(op.holder);\n            moved->slot = op.slot;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: in one step each request sees*",
+   "expect": "pvp-i4m-ledger"
+  },
+  {
+   "id": "pvp-i4m-no-cycle",
+   "what": "a container may be put into itself or into what is inside it",
+   "guards": [
+    "inventory-i4-move-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (op.holder == op.item || tree.Within(op.holder, op.item)) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a container is not put into itself*",
+   "expect": "pvp-i4m-cycle"
+  },
+  {
+   "id": "pvp-i4m-no-depth",
+   "what": "a move may make a tree deeper than kMaxCarriedDepth",
+   "guards": [
+    "inventory-i4-move-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (tree.DepthOf(op.holder) + tree.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a container is not put into itself*",
+   "expect": "pvp-i4m-depth"
+  },
+  {
+   "id": "pvp-i4m-reach-any",
+   "what": "an item outside the actor's tree is told Gone: whether it is out of reach is not told (the tree holds only the actor's own items, so reach is the tree's)",
+   "guards": [
+    "inventory-i4-move-declaration 4.3, 9.2 (5)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};",
+   "replace": "        return MoveOutcome{ItemRefusal::Gone, 0};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: each refusal says*",
+   "expect": "pvp-i4m-reach"
+  },
+  {
+   "id": "pvp-i4m-split-whole",
+   "what": "a split may take the whole stack",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "op.count >= *from.count)) return MoveOutcome{ItemRefusal::BadCount, 0};",
+   "replace": "op.count > *from.count)) return MoveOutcome{ItemRefusal::BadCount, 0};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a split makes*",
+   "expect": "pvp-i4m-split-count"
+  },
+  {
+   "id": "pvp-i4m-place-order",
+   "what": "the places run the worn containers' slots first, then the character's",
+   "guards": [
+    "inventory-i4-move-declaration 4.4, 9.2 (7)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    for (const HeldEntry* container : containersIn(0)) visit(visit, *container, 2);\n    return places;",
+   "replace": "    for (const HeldEntry* container : containersIn(0)) visit(visit, *container, 2);\n    std::rotate(places.begin(), places.begin() + static_cast<std::ptrdiff_t>(rules.slots.size()), places.end());\n    return places;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup through a tree*",
+   "expect": "i4m-places"
+  },
+  {
+   "id": "pvp-i4m-plan-flat",
+   "what": "HeldEntries lists a holder's own items only, not what is inside its containers",
+   "guards": [
+    "inventory-i4-move-declaration 4.4, 4.8"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/GroundItems.hpp",
+   "find": "            self(self, id, id, depth + 1);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a reload takes from the stacks on the body first*",
+   "expect": "pvp-i4m-reload-body-first"
+  },
+  {
+   "id": "pvp-i4m-wield-in-pack",
+   "what": "a weapon picked up into a pack, empty-handed, is changed to",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.3, 9.2 (10)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (plan.into == 0 && BaseWeaponRules(step.rules, item) != nullptr) {",
+   "replace": "        if (BaseWeaponRules(step.rules, item) != nullptr) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: E picks up a pack*",
+   "expect": "pvp-i4m-wield-in-pack"
+  },
+  {
+   "id": "pvp-i4m-s6-keep",
+   "what": "the weapon in hand moved or dropped away: no change to the default weapon begins",
+   "guards": [
+    "inventory-i4-move-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    BeginChange(begun, 0, step.now, from.id, step.timings);\n    holding.Get() = begun;\n",
+   "replace": "    BeginChange(begun, 0, step.now, from.id, step.timings);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: the weapon in hand moved away*",
+   "expect": "pvp-i4m-s6"
+  },
+  {
+   "id": "pvp-i4m-show-contents",
+   "what": "what is inside a container is not hidden from another connection",
+   "guards": [
+    "inventory-i4-move-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (root != player) own.Hide(item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a Match and two Clients*",
+   "expect": "pvp-i4m-show-contents"
+  },
+  {
+   "id": "pvp-i4m-private-flat",
+   "what": "a connection sees the private data of its player's own items only, not of what is inside its containers",
+   "guards": [
+    "inventory-i4-move-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                level = std::move(inner);",
+   "replace": "                level.clear();",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a Match and two Clients*",
+   "expect": "pvp-i4m-private-tree"
+  },
+  {
+   "id": "pvp-i4m-show-ground-container",
+   "what": "what is inside a container on the ground is taken as a player's (the container's holder looked up among the held items only)",
+   "guards": [
+    "inventory-i4-move-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (!anyItem.Contains(root)) continue;",
+   "replace": "        if (items.Get<Item>(root) == nullptr) continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a Match and two Clients*",
+   "expect": "pvp-i4m-show-contents"
+  },
+  {
+   "id": "pvp-i4m-drop-wall",
+   "what": "a drop ignores the walls between the feet and the place before them",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        blocked = wall->has_value();",
+   "replace": "        blocked = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a drop puts the item*",
+   "expect": "pvp-i4m-drop-wall"
+  },
+  {
+   "id": "pvp-i4m-drop-press-repeats",
+   "what": "the step that takes the G press leaves it for the next steps",
+   "guards": [
+    "inventory-i4-move-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
+   "find": "        jump = fire = reload = interact = drop = holster = false;",
+   "replace": "        jump = fire = reload = interact = holster = false;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: G drops the item in hand*",
+   "expect": "pvp-i4m-drop-key"
+  },
+  {
+   "id": "pvp-i4m-no-resend",
+   "what": "the requests a Sim World left waiting are not sent again by the next one",
+   "guards": [
+    "inventory-i4-move-declaration 4.7, 9.2 (13)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ItemRequestsSent.cpp",
+   "find": "                messages.Send(again);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a drop that did not get through*",
+   "expect": "pvp-i4m-resend"
+  },
+  {
+   "id": "pvp-i4m-ledger-unbounded",
+   "what": "the ledger keeps every number (the oldest never dropped)",
+   "guards": [
+    "inventory-i4-move-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
+   "find": "    if (list.size() > kItemRequestsKept) list.pop_front();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: the ledger keeps*",
+   "expect": "pvp-i4m-ledger-keep"
+  },
+  {
+   "id": "pvp-i4m-ground-gone",
+   "what": "an item on the ground asked for by a request is said to be gone, not out of reach",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "(step.items.Contains(op.item) || step.ground.Contains(op.item) || step.made.contains(op.item))",
+   "replace": "(step.items.Contains(op.item))",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: each refusal*",
+   "expect": "pvp-i4m-ground-out-of-reach"
+  },
+  {
+   "id": "pvp-i4m-change-both-gone",
+   "what": "a change whose both ends moved away ends on the empty slot it began at",
+   "guards": [
+    "inventory-i4-move-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "} else if (was.target == 0 ||",
+   "replace": "} else if (true ||",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a change between two weapons*",
+   "expect": "pvp-i4m-change-both-gone"
+  },
+  {
+   "id": "pvp-i4m-noplayer-kept",
+   "what": "a request of an actor that is no player is kept as carried out",
+   "guards": [
+    "inventory-i4-move-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "if (outcome.refused != ItemRefusal::NoPlayer) ledger->Keep(",
+   "replace": "ledger->Keep(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: each refusal*",
+   "expect": "pvp-i4m-noplayer-unkept"
+  },
+  {
+   "id": "pvp-i4m-drop-bounds",
+   "what": "a drop past the arena's bounds lands there, not at the feet",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;",
+   "replace": "bool blocked = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a drop puts the item*",
+   "expect": "pvp-i4m-drop-bounds"
+  },
+  {
+   "id": "pvp-i4m-drop-top",
+   "what": "a drop onto a low box lies on the floor under it",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (*face && (!below || (*face)->hit.t < *below)) below = (*face)->hit.t;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a drop puts the item*",
+   "expect": "pvp-i4m-drop-top"
+  },
+  {
+   "id": "pvp-i4m-s6-no-draw",
+   "what": "the weapon in hand moved away: the default weapon is in hand at once, without its draw",
+   "guards": [
+    "inventory-i4-move-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    BeginChange(begun, 0, step.now, from.id, step.timings);\n    holding.Get() = begun;",
+   "replace": "    begun.slot = begun.target = 0;\n    holding.Get() = begun;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: the weapon in hand moved away*",
+   "expect": "pvp-i4m-s6-draw"
+  },
+  {
+   "id": "pvp-i4m-ask-user",
+   "what": "a Match asks a connection's request for a player that is not its user's",
+   "guards": [
+    "inventory-i4-move-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
+   "find": "players.Get<Owner>(id)->userId == request->userId",
+   "replace": "players.Get<Owner>(id)->userId != 0",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a Match asks a connection*",
+   "expect": "pvp-i4m-ask-noplayer"
+  },
+  {
+   "id": "pvp-i4m-drop-air",
+   "what": "a drop at the feet (a wall or the bounds before the player) stays at the feet's height, in the air at a jump",
+   "guards": [
+    "inventory-i4-move-declaration 4.3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (blocked) at = body.feet;\n",
+   "replace": "    if (blocked) return OnGround{body.feet, body.yaw};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a drop puts the item*",
+   "expect": "pvp-i4m-drop-air"
+  },
+  {
+   "id": "pvp-i4m-wire-done-moves",
+   "what": "none refused is written as the count of refusals: a refusal added changes its byte",
+   "guards": [
+    "inventory-i4-move-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
+   "find": "static_cast<std::uint8_t>(static_cast<std::uint8_t>(*v.refused) + 1U) : std::uint8_t{0}",
+   "replace": "static_cast<std::uint8_t>(static_cast<std::uint8_t>(*v.refused) + 1U) : kItemRefusals",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: the codecs read back*",
+   "expect": "pvp-i4m-wire-done-zero"
+  },
+  {
+   "id": "pvp-i4m-solo-not-asked",
+   "what": "a Solo World does not put its own drop into its ledger",
+   "guards": [
+    "inventory-i4-move-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ItemRequestsSent.cpp",
+   "find": "        ledger->inbox.push_back(PW::ItemAsked{player, user->userId, 0, requests->next++, *drop});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the room*",
+   "expect": "pvp-i4m-drop-solo"
   }
  ]
 }

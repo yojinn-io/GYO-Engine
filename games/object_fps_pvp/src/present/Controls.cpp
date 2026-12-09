@@ -85,6 +85,7 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         pressed.jump = frame.jump;
         pressed.reload = frame.reload;
         pressed.interact = frame.interact;
+        pressed.drop = frame.drop;
         pressed.holster = holster;
         pressed.select = frame.select;
         pending_.AddPresses(pressed);

@@ -6,6 +6,7 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/GroundItems.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -68,7 +69,7 @@ inline void StopReload(K::Query<K::Write<WeaponTiming>>& timings, const K::Entit
 }
 
 // A change of weapons begins at now toward slot to: the one way a change begins (a select, SwitchWeapons; a weapon
-// picked up empty-handed, PickUpItems). The weapon in hand stops its reload (inHand: what keeps its state, Wielded's
+// picked up empty-handed or one in hand moved away, MoveItems). The weapon in hand stops its reload (inHand: what keeps its state, Wielded's
 // state; 0: none in hand); SwitchWeapons puts it away and takes the new one out.
 inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::uint64_t now, const K::EntityId inHand,
                         K::Query<K::Write<WeaponTiming>>& timings) {
@@ -77,22 +78,21 @@ inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::u
     if (inHand != 0) StopReload(timings, inHand);
 }
 
-// The stacks a holder carries of a caliber, by slot (the character's order, never HeldItems' order): what a reload of
-// a weapon of that caliber takes from. Stacks: any source of Stack.
+// The stacks a holder carries of a caliber, in the one order items are put in and taken from (PlacesInOrder: the
+// character's slots, then the worn containers'; inventory-i4-move declaration 4.8, the user's Q1 B): what a reload of a
+// weapon of that caliber takes from. Stacks: any source of Stack.
 template <class Held, class Items, class Stacks>
-std::vector<std::pair<std::uint32_t, K::EntityId>> RoundStacks(const GameRules& rules, Held& held, Items& items, Stacks& stacks,
-                                                               const K::EntityId holder, const std::string& caliber) {
-    std::vector<std::pair<std::uint32_t, K::EntityId>> found;
-    const HeldItems* list = held.template Get<HeldItems>(holder);
-    if (list == nullptr) return found;
-    for (const K::EntityId id : *list) {
-        const Item* item = items.template Get<Item>(id);
-        const ItemIn* in = items.template Get<ItemIn>(id);
-        if (item == nullptr || in == nullptr || stacks.template Get<Stack>(id) == nullptr || item->definition >= rules.items.size()) continue;
-        const std::optional<std::string>& ammo = rules.items[item->definition].ammoCaliber;
-        if (ammo && *ammo == caliber) found.emplace_back(in->slot, id);
+std::vector<K::EntityId> RoundStacks(const GameRules& rules, Held& held, Items& items, Stacks& stacks, const K::EntityId holder,
+                                     const std::string& caliber) {
+    const std::vector<HeldEntry> entries = HeldEntries(held, items, stacks, holder);
+    std::vector<K::EntityId> found;
+    for (const HeldPlace& place : PlacesInOrder(rules, entries)) {
+        for (const HeldEntry& entry : entries) {
+            if (entry.in != place.in || entry.slot != place.slot || !entry.count || entry.item.definition >= rules.items.size()) continue;
+            const std::optional<std::string>& ammo = rules.items[entry.item.definition].ammoCaliber;
+            if (ammo && *ammo == caliber) found.push_back(entry.id);
+        }
     }
-    std::sort(found.begin(), found.end());
     return found;
 }
 

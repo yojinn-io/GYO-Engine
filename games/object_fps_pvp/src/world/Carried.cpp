@@ -12,6 +12,12 @@ std::size_t CarriedCount(const std::span<const CarriedItem> list) {
     return count;
 }
 
+std::size_t CarriedHeight(const std::span<const CarriedItem> list) {
+    std::size_t height = 0;
+    for (const CarriedItem& entry : list) height = std::max(height, 1 + CarriedHeight(entry.contents));
+    return height;
+}
+
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {

@@ -201,9 +201,10 @@ TEST_CASE("world: interaction: the interaction and ground item rules' reaches an
     const auto reach = sim::ParseInteractionRules(R"({"version": 1, "reach": 1.2})", error);
     REQUIRE_MESSAGE(reach.has_value(), error);
     CHECK(reach->reach == 1.2F);
-    const auto ground = sim::ParseGroundItemRules(R"({"version": 1, "reach": 2.5})", error);
+    const auto ground = sim::ParseGroundItemRules(R"({"version": 2, "reach": 2.5, "drop_distance": 0.5})", error);
     REQUIRE_MESSAGE(ground.has_value(), error);
     CHECK(ground->reach == 2.5F);
+    CHECK(ground->dropDistance == 0.5F);
     for (const std::string& bad : {std::string(R"({"version": 1, "reach": 0})"), std::string(R"({"version": 1, "reach": -1})"),
                                    std::string(R"({"version": 1, "reach": "far"})"), std::string(R"({"version": 1, "reach": 1.5, "range": 2})"),
                                    std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 2})"), std::string(R"({"version": 1})"),
@@ -211,6 +212,15 @@ TEST_CASE("world: interaction: the interaction and ground item rules' reaches an
         CAPTURE(bad);
         CHECK_FALSE_MESSAGE(sim::ParseInteractionRules(bad, error).has_value(), "[pvp-interact-read-reach] " << bad);
         CHECK_FALSE_MESSAGE(sim::ParseGroundItemRules(bad, error).has_value(), "[pvp-ground-items-read-reach] " << bad);
+    }
+    // The ground items' version 2: the drop distance too, required and positive; version 1 is not read any more.
+    for (const std::string& bad : {std::string(R"({"version": 2, "reach": 2, "drop_distance": 0})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": -1})"),
+                                   std::string(R"({"version": 2, "reach": 0, "drop_distance": 0.6})"), std::string(R"({"version": 1, "reach": 2, "drop_distance": 0.6})"),
+                                   std::string(R"({"version": 1, "reach": 2})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": 0.6, "throw": 1})"),
+                                   std::string(R"({"version": 2, "reach": 2})"), std::string(R"({"version": 2, "drop_distance": 0.6})"),
+                                   std::string(R"({"version": 2, "reach": "far", "drop_distance": 0.6})"), std::string(R"({"version": 2, "reach": 2, "drop_distance": "near"})")}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(sim::ParseGroundItemRules(bad, error).has_value(), "[pvp-i4m-ground-items-read-drop] " << bad);
     }
     const auto door = [](const std::string& reach) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, "width": 1, )"
