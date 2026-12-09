@@ -550,6 +550,9 @@
   - 三個處理器（cvtt、sdl_gpu 的 shader、render.ibl）的命令列外殼抽成共用的一份（純淨 5）。
   - `ExtractedCamera` 定義在 `Pipeline2d.hpp`、3D 的欄位由多個 Module 回填（純淨 4）；可改成 mesh_render 自己的 resource（Bevy 各 plugin 抽自己的 view component），一起拿掉公開的排序標籤。
   - `Image::LevelBytes`（一面）和 `ImageData::Level()`（六面）的名字（純淨 7）；`Sampled` 的兩個 bool、`pipelinesSkybox` 借 `PipelineFullscreen`（純淨 9）；半設定的 `EnvironmentMapLight` 沒有計數（純淨 11）；`HdrDecodeCode` 只有一值（純淨 12）；測試的 change-detector 與重複的 helper（純淨 13）。
+  - D3D12 的 SPIRV-Cross 錯誤（2026-12-09 使用者：「兩個都記進〈後續小事〉」；根因見 dev_log `2026_12_09_gyo2_render_c3_sky_ibl` 與本機證據 `build/evidence/v8-arch-gyo2-render-c3/dxil-analysis/`）：
+    (a) 向 SPIRV-Cross 上游回報：單獨直接載入 ByteAddressBuffer 裡的向量陣列成員時，`read_access_chain_array` 多一層迴圈、float4 截成 x（釘住的 1a6169566 與 main 41c2648c7 該段相同）。開 issue 是公開發布，動手前再問使用者。
+    (b) shader 工具把 DXC 對 SPIRV-Cross 產生的 HLSL 發出的「implicit truncation of vector type」警告當成失敗：同類錯誤在建置時就被擋下（現在 Engine 的 37 個 shader 都沒有這個警告）。
 - **交使用者定**：處理器登記在哪裡（設計 S2）。現在 render 的 CMake 以 `UNIT mesh_render` 登記：下層在 CMake 裡指名上層，而且只要配置 render 就建工具，交叉編譯一律要 host 工具。A：工具留在 render、登記搬到 mesh_render 的 CMakeLists（卡片推薦：render 擁有資料形式、mesh_render 是用它的單位，#399 與 `GyoContent.cmake` 的約定都滿足）；B：整支工具搬到 mesh_render；C：維持、寫成例外。
 
 ## 5. C4 小宣告：depth＋normal prepass、SSAO（`render-ssao`）
