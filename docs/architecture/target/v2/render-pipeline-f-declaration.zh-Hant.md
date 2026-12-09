@@ -1,6 +1,6 @@
 # 渲染管線 F 段「效能」小宣告（`v8-arch-gyo2-render-f`）
 
-2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：F1 實作中（2026-12-04，image、asset、cvtt 與 render 都已實作，第 1.11 節是實作時的調整；合併前核准待交）。小宣告修訂 1（2026-12-03）。第 4 節的四題已定（HANDOFF `v8-arch-gyo2-render-f-q`）：Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A。F2 照 Q-F2-1 B 改寫，建在 E0 之上。題目的答案不等於動工前核准，核准前不實作。**
+2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：F1 已合併（#419）。F2 實作中（2026-12-09，render、shader、mesh_render、sdl_gpu 都已實作，本機 cpu／gpu 測試通過；第 2.11 節是實作時的調整與既有判定的改動；突變、審查、PR、L1 進行中；合併前核准待交）。小宣告修訂 1（2026-12-03）。第 4 節的四題已定（HANDOFF `v8-arch-gyo2-render-f-q`）：Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A。**
 
 總宣告是 [render-pipeline-declaration.zh-Hant.md](render-pipeline-declaration.zh-Hant.md)（下稱「總宣告」）；本頁是它第 5 節 F1、F2 兩批的小宣告。C、D、E 三段同時另有卡在寫，為了不和它們搶總宣告的節號，F 段開分頁（總宣告第 5 節的 F1、F2 兩行指到這裡）。用詞、前提標記（〔Engine〕〔作者〕）、查證等級（〔源〕〔文〕〔知〕）、「卡片判」照總宣告開頭。
 
@@ -419,6 +419,30 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 **14～22 h**（總宣告粗估 8～12 h；12-02 稿的 A／A 是 16～24 h）。
 - 少掉的：variant 表與 `ShaderData` 的形狀改由 E0 做（約 −6～8 h）；CPU 的 `FadingEntities` 不做。
 - 多出來的：range 表的抽取與去重、vertex storage buffer 的綁定、vertex 階段的 dither variant（+6～8 h）；式子改用 GPU 的像素測試、Linux 的 gpu 突變要經 docker 跑（+2～4 h）。
+
+### 2.11 實作時補上或和上面不同的地方（2026-12-09，卡片判；合併前核准時一起看）
+
+照第 2.3 節實作，建在 E0（#418 之後的 variant 表、`Mesh3DView`、vertex storage buffer slot 0）與 C4（#465 的 prepass 軸、`Mesh3DClipPosition`）之上；第 2.8 節的停止條件沒有碰到（`visibility` Module 與 camera 的程式沒改；E0 給得出第 2.3 節第 6 點的四個介面；C4 的 prepass 軸和 dither 軸是兩個欄位，不衝突）。下面是宣告沒寫到、或實作時改了寫法的。既有判定的改動在第 12 點（第 2.4 節的表沒列到的四個，交合併前核准）。
+
+1. **名字照 E0 的**：宣告寫的 `lodViewPosition` 是 E0 合併時的 `MeshGeometry::lodPosition`（`Mesh3DView` 的 `lodPosition`）；range 表是 `std::vector<Math::Vec4>`（E0 的 `MeshGeometry::visibilityRanges`，core 的 math 已經有 `Vec4`），不是 `std::array<float, 4>`。
+2. **`Instance3D` 是 76 bytes，`visibilityRange` 在 offset 72、location 10**：C1 先加了 `flags`（offset 68、location 9），F2 接在它後面（第 2.3 節第 6 點表的「接在最後」）。
+3. **range 的抽取是自己的 System**（`ExtractVisibilityRanges3d`，extract schedule，排在 `ExtractMeshes3d` 之後）：`ExtractMeshes3d` 已有 16 個參數（Kernel 的上限，spec B.4），多讀一個元件就超過。照 Bevy 的 `extract_visibility_ranges`（`bevy_render/src/view/visibility/range.rs:203-218`，另一個 System），它照 item 的 entity 填 `crossfade`、索引與表。
+4. **零寬的 margin 的值**：起點那一側「起點前 −16、起點起 0」，終點那一側「終點起 16」，不是第 2.3 節第 1 點寫的「直接回 0」。理由：這樣兩端都和 `CheckVisibility` 的半開區間 `[start, end)` 在同一個點切換（VS-1 的「剔除範圍的兩端就是等級 ∓16」），也和 Bevy 除以零後飽和的值相同（Bevy 只在切換點本身 0／0 時不同）；終點起回 0 的話，沒被剔除的路徑（例如將來陰影的 caster 不照相機剔除）會整個畫出來。F2-T1 的「零寬」案判這兩個值。
+5. **只寫深度的 pass 的 dither draw 用 `mesh3d_dither.vert`＋`depth_dither.frag`**，不是宣告寫的 `depth.vert` 的 dither variant：`depth_dither.frag` 要讀 `fade`，所以它接整個 `Mesh3DVarying`，vertex 階段就得給 `Mesh3DVarying`；`depth.vert` 只給位置，配不上（Direct3D 12 照暫存器連兩個階段，#660）。位置的式子是同一個 `precise` 的 `Mesh3DClipPosition`（C4），深度不變。`sdl_gpu.linkage` 多判 3D 的 vertex 階段 × `depth_dither.frag`。
+6. **`Queue3d` 的 range 表是最後一個參數、預設空**：既有的 26 處呼叫不必改，沒有 range 的 pass 照舊。`ShadowPassFor` 同樣。
+7. **`ResolveVariantBy` 的 dither 退回**：要 dither variant 而材質沒有時，退回同一格的一般 variant（先 prepass→Main 的 vertex 退回，再拿掉 dither）。遊戲 shader 不寫兩個巨集時是「margin 裡兩級都畫」（第 2.3 節第 4 點），退回讓材質沒有 dither variant 時也是這樣，不是不畫。`render.shader_data` 的 `[lf-variant-*]` 判它。
+8. **內建 dither shader 是包裝檔**：`mesh3d_dither.vert`、`mesh3d_dither.frag`、`mesh3d_linear_dither.frag`、`standard_dither.frag`、`standard_linear_dither.frag`、`standard_unlit_dither.frag`、`standard_unlit_linear_dither.frag`、`depth_dither.frag`、`prepass_normal_dither.frag`，各自 `#define GYO_VISIBILITY_RANGE_DITHER_ON` 再 include 一般版（內建 shader 照名字嵌入、沒有 variant 表）；內建材質以 `MaterialShaderOf` 的後兩個參數列出 dither variant。材質檔的 `builtin` JSON（`MaterialLoader`）還沒列 dither variant：用它的實例在 margin 裡兩級都畫（第 7 點的退回）。後續小事，沒有排。
+9. **`Mesh3DVaryingOf` 寫 `fade = 0` 再呼叫巨集**：一般 variant 的 vertex 階段（Engine 的與材質的）也有確定的值，dither 的 fragment 退回配上一般 vertex 時整個畫。
+10. **處理器版本 3 → 4**（`sdl_gpu.shader`，`plugins/sdl_gpu/CMakeLists.txt`）：輸出多了 dither variant，要重新處理；`ShaderData` 的檔案版本照 E0 的規則不動（dither 欄位 E0 已預留）。
+11. **突變 25 個**（門檻 25），`tests/common/render/lod_fade_mutations.json`：shader 11、CPU 側 8、後端 5、variant 的選法 1。第 2.5 節預定而沒加的：`lodViewPosition` 填錯相機的（E0 的程式，`e0-lod-position` 守著）、處理器不編 dither variant（F2-T4 的 `[lf-processed-dither]` 直接判，不是漸變自己的決定）。
+12. **既有判定的改動**（第 2.4 節的表以外；§14.4 式，合併前核准時請使用者看）：
+
+    | 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
+    |---|---|---|---|---|---|
+    | `render.data` 的 `[e0-key-bad-dither]`（`tests/common/render/ShaderDataTests.cpp`） | variant 鍵裡 Engine 不認得的值拒收 | dither 1 改成認得（第 2.3 節第 4 點的設計本身；E0 寫這一案時就註明「F2's, not this Engine's yet」），輸入改成 dither 2 | 無 | dither 1 讀得進：`sdl_gpu.shaders` 的 `[lf-processed-dither]`；別的值照舊拒收：同一案 | `ShaderLoader.cpp` 的 `dither > 1` |
+    | `sdl_gpu.shader_data` 的 `[e0-gs-variants]`、`[e0-gs-order]` | 處理器只編設定要的 variant、照鍵的順序 | 無：3 個改成 6 個是多了 dither 軸（每個多一份），順序照舊是鍵的順序 | 6 個的鍵與位置逐一判 | `[lf-processed-*]` | `ShaderTool.cpp` 的 `Process` |
+    | `render.data` 的 `[rd-unlit-shaders]`、`[sm-shaders]`、`[sm-unlit]` | 內建材質的 shader 名字 | 無：原本的兩個照舊在表裡、照舊是那兩個名字 | 多判 dither 的兩個名字 | `sdl_gpu.lod_fade`（內建 unlit 的 dither variant 實際畫） | `Material.cpp`、`StandardMaterial.cpp` 的 `MaterialShaderOf` |
+    | `render.data` 的 `[rd-abi-instance]`（`ShadowTests.cpp`） | `Instance3D` 的排法與 ABI 一致、舊的 offset 不動 | 無：72 改成 76 是多了一個欄位，world、顏色、flags 的 offset 與 location 照舊判 | 多判 `visibilityRange` 的 offset 72、location 10 | `ShaderAbi.hpp` 的 `static_assert`、`sdl_gpu.lod_fade` | `RenderCommands.hpp` 的 `static_assert` |
 
 ## 3. 段內的先後、和其他段會碰到的地方
 

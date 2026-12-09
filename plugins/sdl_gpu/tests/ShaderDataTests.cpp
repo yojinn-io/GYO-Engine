@@ -73,9 +73,11 @@ TEST_CASE("sdl_gpu shader data: a material of a vertex and a fragment stage come
     const R::ShaderVariantData* vertex = moved->VariantFor(R::VertexKey());
     REQUIRE_MESSAGE((vertex != nullptr && moved->VariantFor(kEncoded) && moved->VariantFor(kLinear)),
                     "[e0-gs-variants] its vertex variant besides the two fragment ones");
-    REQUIRE_MESSAGE(moved->variants.size() == 3, "[e0-gs-variants] three variants, no more");
-    CHECK_MESSAGE((moved->variants[0].key == R::VertexKey() && moved->variants[1].key == kEncoded && moved->variants[2].key == kLinear),
-                  "[e0-gs-order] in key order: the vertex stage's first");
+    REQUIRE_MESSAGE(moved->variants.size() == 6, "[e0-gs-variants] three variants and their dithered ones (F2), no more");
+    CHECK_MESSAGE((moved->variants[0].key == R::VertexKey() && moved->variants[1].key == R::VertexKey(R::ShaderPass::Main, true) &&
+                   moved->variants[2].key == kEncoded && moved->variants[3].key == R::FragmentKey(R::ColourSpace::Encoded, true) &&
+                   moved->variants[4].key == kLinear && moved->variants[5].key == R::FragmentKey(R::ColourSpace::Linear, true)),
+                  "[e0-gs-order] in key order: the vertex stage's first, each plain before dithered");
     CHECK_MESSAGE(HasCode(*vertex), "[e0-gs-code] the vertex variant's code in this build's formats");
     bool entries = !vertex->code.empty();
     for (const R::ShaderCode& code : vertex->code) entries = entries && code.entryPoint.find(Abi::kVertexEntryPoint) != std::string::npos;

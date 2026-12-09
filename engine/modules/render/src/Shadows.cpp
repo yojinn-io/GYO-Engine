@@ -126,7 +126,8 @@ bool Reaches(const ShadowCaster& caster, const ShadowCascade& cascade) noexcept 
 }
 
 PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::span<const ExtractedMaterial> materials, const ShadowCascade& cascade,
-                        const TextureId target, const std::uint32_t layer, const Math::Vec3 lodPosition) {
+                        const TextureId target, const std::uint32_t layer, const Math::Vec3 lodPosition,
+                        const std::span<const Math::Vec4> visibilityRanges) {
     PassDepth pass;
     pass.target = target;
     pass.layer = layer;
@@ -134,15 +135,16 @@ PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::
     pass.clipFromWorld = cascade.view.clipFromWorld;
     pass.worldFromView = cascade.worldFromCascade;
     pass.lodPosition = lodPosition;
-    // Each draw's items: a bin per retained mesh, cull and, for a material with a vertex stage of its own, material (the
-    // Engine's vertex stage draws every other alike), in the order its first item comes; an item with geometry of its
-    // own alone. ownVertex: the items' material index, or none.
+    pass.visibilityRanges.assign(visibilityRanges.begin(), visibilityRanges.end());
+    // Each draw's items: a bin per retained mesh, cull, crossfade and, for a material with a vertex stage of its own,
+    // material (the Engine's vertex stage draws every other alike), in the order its first item comes; an item with
+    // geometry of its own alone. ownVertex: the items' material index, or none.
     constexpr std::uint32_t kEngineVertex = 0xFFFFFFFFu;
     const auto vertexOf = [&](const Extracted3dItem& item) {
         GYO_ASSERT(item.material < materials.size() && "an item names a material of the items");
         return ShaderIdFor(materials[item.material], VertexKey(ShaderPass::Prepass)) != ShaderId{} ? item.material : kEngineVertex;
     };
-    std::map<std::tuple<std::uint32_t, CullMode, std::uint32_t>, std::size_t> bins;
+    std::map<std::tuple<std::uint32_t, CullMode, bool, std::uint32_t>, std::size_t> bins;
     std::vector<std::vector<const Extracted3dItem*>> batches;
     for (const ShadowCaster& caster : casters) {
         GYO_ASSERT(caster.item != nullptr && "a caster names its item");
@@ -152,7 +154,7 @@ PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::
             batches.push_back({&item});
             continue;
         }
-        const auto [bin, made] = bins.try_emplace(std::tuple{item.mesh.value, item.cull, vertexOf(item)}, batches.size());
+        const auto [bin, made] = bins.try_emplace(std::tuple{item.mesh.value, item.cull, item.crossfade, vertexOf(item)}, batches.size());
         if (made) batches.emplace_back();
         batches[bin->second].push_back(&item);
     }
@@ -164,12 +166,13 @@ PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::
         draw.instanceOffset = static_cast<std::uint32_t>(pass.instances.size());
         draw.instanceCount = static_cast<std::uint32_t>(batch.size());
         draw.cull = first.cull;
+        draw.crossfade = first.crossfade;
         if (const std::uint32_t material = vertexOf(first); material != kEngineVertex) {
             const auto [at, added] = passMaterials.try_emplace(material, static_cast<std::uint32_t>(pass.materials.size()));
             if (added) pass.materials.push_back(materials[material]);
             draw.material = at->second;
         }
-        for (const Extracted3dItem* item : batch) pass.instances.push_back(Instance3D{item->world, item->color, 0});
+        for (const Extracted3dItem* item : batch) pass.instances.push_back(Instance3D{item->world, item->color, 0, item->visibilityRange});
         if (first.mesh != MeshId{}) {
             draw.mesh = first.mesh;
             draw.indexCount = first.indexCount;

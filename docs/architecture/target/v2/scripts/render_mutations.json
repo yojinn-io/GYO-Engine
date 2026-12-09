@@ -1276,8 +1276,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "p.vertex == vertexStage && p.depthTest == draw.depthTest && ",
-   "replace": "p.vertex == vertexStage && ",
+   "find": "p.dither == dither && p.depthTest == draw.depthTest &&",
+   "replace": "p.dither == dither &&",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-test\\-over\\]"
@@ -1289,8 +1289,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": " && p.depthWrite == writes &&",
-   "replace": " &&",
+   "find": "                p.depthWrite == writes && p.cull == draw.cull) {",
+   "replace": "                p.cull == draw.cull) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-write\\]"
@@ -1315,8 +1315,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": " && p.cull == draw.cull) return p.pipeline;",
-   "replace": ") return p.pipeline;",
+   "find": "p.depthWrite == writes && p.cull == draw.cull) {",
+   "replace": "p.depthWrite == writes) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: cull*",
    "expect": "\\[g3\\-cull\\-none\\-both\\]"

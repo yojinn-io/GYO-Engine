@@ -209,7 +209,7 @@
     "判定 L4"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                    material = &materials[*draw.material];\n                    if (!vertexStageOf(*material, R::VertexKey(R::ShaderPass::Prepass), vertexStage)) continue;\n",
+   "find": "                    material = &materials[*draw.material];\n                    if (!vertexStageOf(*material, R::VertexKey(R::ShaderPass::Prepass, draw.crossfade), vertexStage)) continue;\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu ssao: a material's own vertex stage moves the mesh in the prepass as in the 3D pass; the Engine's does not",

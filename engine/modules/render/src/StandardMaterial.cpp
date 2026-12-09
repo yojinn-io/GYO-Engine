@@ -15,7 +15,11 @@ Material3d StandardMaterialOf(const StandardMaterial& material) {
     Material3d out;
     const std::string_view encoded = material.unlit ? ShaderAbi::kStandardUnlitFragmentSource : ShaderAbi::kStandardFragmentSource;
     const std::string_view linear = material.unlit ? ShaderAbi::kStandardUnlitLinearFragmentSource : ShaderAbi::kStandardLinearFragmentSource;
-    out.shader = MaterialShaderOf(ShaderAbi::ShaderName(encoded), ShaderAbi::ShaderName(linear));
+    const std::string_view encodedDither = material.unlit ? ShaderAbi::kStandardUnlitDitherFragmentSource : ShaderAbi::kStandardDitherFragmentSource;
+    const std::string_view linearDither =
+        material.unlit ? ShaderAbi::kStandardUnlitLinearDitherFragmentSource : ShaderAbi::kStandardLinearDitherFragmentSource;
+    out.shader = MaterialShaderOf(ShaderAbi::ShaderName(encoded), ShaderAbi::ShaderName(linear), ShaderAbi::ShaderName(encodedDither),
+                                  ShaderAbi::ShaderName(linearDither));
     // Unlit, the base colour picture alone (the others are not read, so not loaded).
     out.textures.resize(material.unlit ? 1 : ShaderAbi::kStandardTextures);
     out.textures[ShaderAbi::kStandardBaseColorTexture] = MaterialTexture{material.baseColorTexture, material.filter, TextureFormat::Rgba8UnormSrgb};

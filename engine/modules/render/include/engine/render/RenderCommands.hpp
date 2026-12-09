@@ -175,10 +175,11 @@ enum class CullMode : std::uint8_t {
 // (NotShadowReceiver, Lights.hpp).
 inline constexpr std::uint32_t kInstanceNotShadowReceiver = GYO_INSTANCE_NOT_SHADOW_RECEIVER;
 
-// One instance of a 3D draw: where it is, its colour and its flags (big-map declaration section 16; Bevy's MeshUniform,
-// bevy_pbr/src/render/mesh.rs:532, whose world_from_local, bindless material slot and flags are these three). Its byte
-// layout is the 3D pass's instance input (ShaderAbi.hpp): world at 0 (Matrix4's 16 floats in order), colour at 64,
-// flags at 68; 72 bytes. Instances of one draw may differ in all three (IN-1's key has none of them).
+// One instance of a 3D draw: where it is, its colour, its flags and its visibility range (big-map declaration section
+// 16; Bevy's MeshUniform, bevy_pbr/src/render/mesh.rs:532, whose world_from_local, bindless material slot and flags are
+// the first three, its flags' low 16 bits the range's index). Its byte layout is the 3D pass's instance input
+// (ShaderAbi.hpp): world at 0 (Matrix4's 16 floats in order), colour at 64, flags at 68, visibility range at 72; 76
+// bytes. Instances of one draw may differ in all four (IN-1's key has none of them).
 struct Instance3D final {
     // Local to world.
     Math::Matrix4 world{};
@@ -186,8 +187,12 @@ struct Instance3D final {
     Color8 color{255, 255, 255, 255};
     // kInstance* bits; 0: none.
     std::uint32_t flags = 0;
+    // An index of the pass's visibility ranges (MeshGeometry::visibilityRanges) its level of detail fades by in a draw
+    // that crossfades (MeshDraw::crossfade); read by no other draw.
+    std::uint32_t visibilityRange = 0;
 };
-static_assert(sizeof(Instance3D) == 72 && alignof(Instance3D) == 4 && offsetof(Instance3D, flags) == 68);
+static_assert(sizeof(Instance3D) == 76 && alignof(Instance3D) == 4 && offsetof(Instance3D, flags) == 68 &&
+              offsetof(Instance3D, visibilityRange) == 72);
 static_assert(std::is_trivially_copyable_v<Instance3D> && std::is_standard_layout_v<Instance3D>);
 
 // One draw of meshes (a 3D pass's or a depth-only pass's): instanceCount instances from instanceOffset of the pass's
@@ -206,6 +211,11 @@ struct MeshDraw {
     bool depthTest = true;
     bool depthWrite = true;
     CullMode cull = CullMode::None;
+    // Its instances fade their level of detail in and out in their visibility ranges' margins (F declaration 2.3 point
+    // 2; Bevy's MeshPipelineKey::VISIBILITY_RANGE_DITHER, bevy_pbr/src/material.rs:1135-1140): drawn with the dithered
+    // variants (ShaderVariantKey::dither), which read each instance's Instance3D::visibilityRange. Whatever the
+    // distance: a draw that crossfades is one of instances whose ranges are not abrupt.
+    bool crossfade = false;
 };
 
 // A shader the backend carries, by the id the data side gave its name (RenderShaders.hpp). ShaderId{} (0): none.
@@ -299,8 +309,9 @@ struct MeshGeometry {
     // declaration E.3.3 point 5).
     Math::Matrix4 worldFromView{};
     Math::Vec3 lodPosition{};
-    // The visibility ranges a material's vertex stage may read (Bevy's layout: x, y the start's two ends, z, w the
-    // end's), at vertex storage buffer slot 0 (ShaderAbi.hpp's kMeshVisibilityRangesSlot). F2 fills them.
+    // The visibility ranges the dithered vertex stages read (Bevy's RenderVisibilityRanges' layout: x, y the start
+    // margin's two ends, z, w the end margin's; VisibilityRangeVec4), each value once, the instances naming them by
+    // index (Instance3D::visibilityRange), at vertex storage buffer slot 0 (ShaderAbi.hpp's kMeshVisibilityRangesSlot).
     std::vector<Math::Vec4> visibilityRanges;
     // Geometry made for this frame only (a mesh skinned on the CPU, a shape that changes), named by draws with mesh {}.
     std::vector<Vertex3D> vertices;

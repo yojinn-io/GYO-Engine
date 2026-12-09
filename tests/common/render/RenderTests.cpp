@@ -415,8 +415,8 @@ TEST_CASE("render: the built-in unlit material: its two shaders, no parameters, 
     const std::shared_ptr<const GYO::Engine::Image::ImageData> picture = std::make_shared<const GYO::Engine::Image::ImageData>();
     const R::Material3d unlit = R::UnlitMaterial(picture, R::TextureFilter::Nearest, R::BlendMode::Alpha, false, true, R::CullMode::Back);
     const auto* names = std::get_if<R::MaterialShader>(&unlit.shader);
-    CHECK_MESSAGE((names != nullptr && names->variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "mesh3d.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "mesh3d_linear.frag"}}),
-                  "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light");
+    CHECK_MESSAGE((names != nullptr && names->variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "mesh3d.frag"}, {R::FragmentKey(R::ColourSpace::Encoded, true), "mesh3d_dither.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "mesh3d_linear.frag"}, {R::FragmentKey(R::ColourSpace::Linear, true), "mesh3d_linear_dither.frag"}}),
+                  "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light, each with its dithered variant (F2)");
     const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&unlit.parameters);
     CHECK_MESSAGE((bytes != nullptr && bytes->empty()), "[rd-unlit-no-parameters] none");
     REQUIRE_MESSAGE(unlit.textures.size() == 1, "[rd-unlit-one-texture] one texture");

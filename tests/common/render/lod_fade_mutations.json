@@ -1,0 +1,356 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the crossfade between levels of detail (render-pipeline F declaration 2.5, v8-arch-gyo2-render-f2; Design Invariants VS-1, VS-4, RD-4, RD-16, IN-1; threshold 25). One per independently wrong decision (tests/common/mutation/README.md). The ones on shaders and the backend are killed by sdl_gpu.lod_fade (label gpu: a machine with a GPU, Lavapipe on Linux). Not added (with the reason): the level of detail position (E0's, guarded by e0-lod-position); mesh_render handing the table to the shadow passes (wiring, the shadow pass's own table guarded by lf-shadow-table-dropped; review guards it); the processor's dithered variant of a material (guarded by sdl_gpu.shaders' [lf-processed-dither], F2-T4, not a decision of the crossfade's own); the normal prepass's dithered stage (the same choice as the depth-only one, lf-backend-depth-plain).",
+ "mutants": [
+  {
+   "id": "lf-end-floor",
+   "what": "VS-4: the end margin's level by floor, not round",
+   "guards": [
+    "F2-T1",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "        return int(clamp(round((distance - range.z) / (range.w - range.z) * 16.0f), 0.0f, 16.0f));",
+   "replace": "        return int(clamp(floor((distance - range.z) / (range.w - range.z) * 16.0f), 0.0f, 16.0f));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-start-floor",
+   "what": "VS-4: the start margin's level by floor, not round",
+   "guards": [
+    "F2-T1",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "    return -16 + int(clamp(round((distance - range.x) / (range.y - range.x) * 16.0f), 0.0f, 16.0f));",
+   "replace": "    return -16 + int(clamp(floor((distance - range.x) / (range.y - range.x) * 16.0f), 0.0f, 16.0f));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-start-sign",
+   "what": "VS-4: fading in takes the sign of fading out (16 - n for -16 + n): the same counts, the other pixels",
+   "guards": [
+    "F2-T2",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "    return -16 + int(clamp(round((distance - range.x) / (range.y - range.x) * 16.0f), 0.0f, 16.0f));",
+   "replace": "    return 16 - int(clamp(round((distance - range.x) / (range.y - range.x) * 16.0f), 0.0f, 16.0f));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: two adjacent levels*",
+   "expect": "\\[lf-complement"
+  },
+  {
+   "id": "lf-zero-start-divides",
+   "what": "VS-4: a start margin of zero width is divided by like any other",
+   "guards": [
+    "F2-T1",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "    if (range.y <= range.x) return distance < range.x ? -16 : 0;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: a margin of zero width*",
+   "expect": "\\[lf-zero-start"
+  },
+  {
+   "id": "lf-zero-end-divides",
+   "what": "VS-4: an end margin of zero width is divided by like any other",
+   "guards": [
+    "F2-T1",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "        if (range.w <= range.z) return 16;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: a margin of zero width*",
+   "expect": "\\[lf-zero-end"
+  },
+  {
+   "id": "lf-distance-origin",
+   "what": "VS-1: the distance from the world's origin, not the pass's level of detail position",
+   "guards": [
+    "F2-T1",
+    "VS-1"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "    const float distance = length(lodPosition.xyz - instanceOrigin);",
+   "replace": "    const float distance = length(instanceOrigin);",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-index-off",
+   "what": "RD-4: the instance's range read one entry off",
+   "guards": [
+    "F2-T2",
+    "RD-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "    const float4 range = visibilityRanges[rangeIndex];",
+   "replace": "    const float4 range = visibilityRanges[rangeIndex + 1u];",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: two adjacent levels*",
+   "expect": "\\[lf-"
+  },
+  {
+   "id": "lf-threshold-map",
+   "what": "VS-4: one threshold of the 4x4 map wrong (7 twice, no 8)",
+   "guards": [
+    "F2-T1",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "uint4(0x0a020800u,",
+   "replace": "uint4(0x0a020700u,",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-fade-in-off-by-one",
+   "what": "VS-4: fading in discards one threshold more (no 1 +)",
+   "guards": [
+    "F2-T1",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "(level < 0 && 1 + level + threshold <= 0)",
+   "replace": "(level < 0 && level + threshold <= 0)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-level-not-written",
+   "what": "VS-4: the dithered vertex stage does not write the level (every instance whole)",
+   "guards": [
+    "F2-T1",
+    "VS-4",
+    "RD-4"
+   ],
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
+   "find": "    output.fade = 0;\n    GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input);\n",
+   "replace": "    output.fade = 0;\n",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-depth-no-discard",
+   "what": "VS-4: the depth-only pass's dithered fragment stage does not discard",
+   "guards": [
+    "F2-T2",
+    "VS-4"
+   ],
+   "file": "engine/modules/render/shaders/depth.frag.hlsl",
+   "find": "void main(Mesh3DVarying input)\n{\n    GYO_VISIBILITY_RANGE_DITHER(input);\n}",
+   "replace": "void main(Mesh3DVarying input)\n{\n}",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: a depth-only pass*",
+   "expect": "\\[lf-depth"
+  },
+  {
+   "id": "lf-abrupt-crossfades",
+   "what": "VS-4: an abrupt range goes into the table and crossfades",
+   "guards": [
+    "F2-T3",
+    "VS-4"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "        if (range == nullptr || Render::IsAbrupt(*range)) continue;",
+   "replace": "        if (range == nullptr) continue;",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: ranges that crossfade*",
+   "expect": "\\[lf-(table-once|abrupt-whole)\\]"
+  },
+  {
+   "id": "lf-table-not-deduped",
+   "what": "RD-4: a range already in the table is added again",
+   "guards": [
+    "F2-T3",
+    "RD-4"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "    if (same != ranges.end()) return static_cast<std::uint32_t>(same - ranges.begin());\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's visibility ranges*",
+   "expect": "\\[lf-table-once\\]"
+  },
+  {
+   "id": "lf-extract-table-dropped",
+   "what": "RD-4: the items name no range of the table (the extract leaves the index at 0)",
+   "guards": [
+    "F2-T3",
+    "RD-4"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "        item.visibilityRange = Render::AddVisibilityRange(extracted.visibilityRanges, *range);",
+   "replace": "        static_cast<void>(Render::AddVisibilityRange(extracted.visibilityRanges, *range));",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: ranges that crossfade*",
+   "expect": "\\[lf-"
+  },
+  {
+   "id": "lf-pass-table-dropped",
+   "what": "RD-4: Queue3d does not put the table in the pass",
+   "guards": [
+    "F2-T3",
+    "RD-4"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "    pass.visibilityRanges.assign(visibilityRanges.begin(), visibilityRanges.end());\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's visibility ranges*",
+   "expect": "\\[lf-pass-table\\]"
+  },
+  {
+   "id": "lf-instance-range-zero",
+   "what": "RD-4: Queue3d gives every instance range 0",
+   "guards": [
+    "F2-T3",
+    "RD-4"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "kInstanceNotShadowReceiver, item.visibilityRange};",
+   "replace": "kInstanceNotShadowReceiver, 0U};",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's visibility ranges*",
+   "expect": "\\[lf-instance-range\\]"
+  },
+  {
+   "id": "lf-key-no-crossfade",
+   "what": "IN-1: the batch key leaves crossfade out (instances that crossfade join those that do not)",
+   "guards": [
+    "F2-T3",
+    "IN-1"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "    key.crossfade = item.crossfade;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's visibility ranges*",
+   "expect": "\\[lf-key-crossfade\\]"
+  },
+  {
+   "id": "lf-shadow-key-no-crossfade",
+   "what": "IN-1: a shadow pass's bins leave crossfade out",
+   "guards": [
+    "F2-T3",
+    "IN-1"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "std::tuple{item.mesh.value, item.cull, item.crossfade, vertexOf(item)}",
+   "replace": "std::tuple{item.mesh.value, item.cull, false, vertexOf(item)}",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's visibility ranges*",
+   "expect": "\\[lf-shadow-"
+  },
+  {
+   "id": "lf-shadow-table-dropped",
+   "what": "RD-4: a shadow pass carries no table",
+   "guards": [
+    "F2-T3",
+    "RD-4"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "    pass.visibilityRanges.assign(visibilityRanges.begin(), visibilityRanges.end());\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's visibility ranges*",
+   "expect": "\\[lf-shadow-table\\]"
+  },
+  {
+   "id": "lf-variant-no-fallback",
+   "what": "RD-16: a draw that crossfades finds no plain variant where the material has no dithered one",
+   "guards": [
+    "RD-16"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
+   "find": "    if (wanted.dither) return inPass(ShaderVariantKey{wanted.stage, wanted.pass, wanted.colourSpace, false});\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render shader data: a draw that crossfades*",
+   "expect": "\\[lf-variant-fallback\\]"
+  },
+  {
+   "id": "lf-backend-plain-fragment",
+   "what": "RD-16: the backend draws a crossfading draw with the material's plain fragment variant",
+   "guards": [
+    "F2-T1",
+    "RD-16"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        return R::ShaderIdFor(material, R::FragmentKey(on.space, dither));",
+   "replace": "        return R::ShaderIdFor(material, R::FragmentKey(on.space));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-backend-plain-vertex",
+   "what": "RD-16: the backend draws a crossfading draw with the Engine's plain vertex stage",
+   "guards": [
+    "F2-T1",
+    "RD-16"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        if (vertexStage != nullptr || dither) {",
+   "replace": "        if (vertexStage != nullptr) {",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-level"
+  },
+  {
+   "id": "lf-backend-ranges-unbound",
+   "what": "RD-4: the backend does not bind the table for the Engine's dithered vertex stage (SDL's own check, with validation on, asserts first)",
+   "guards": [
+    "F2-T1",
+    "RD-4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "vertexStage->resources.storageBuffers > 0 : draw.crossfade;",
+   "replace": "vertexStage->resources.storageBuffers > 0 : false;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: each 4x4 block*",
+   "expect": "\\[lf-|Missing vertex storage buffer binding"
+  },
+  {
+   "id": "lf-backend-pipeline-key",
+   "what": "RD-16: a mesh pipeline's key leaves dither out (a depth-only draw that does not crossfade takes the dithered pipeline of one that does, the fragment stages being told apart in a colour pass already)",
+   "guards": [
+    "F2-T2",
+    "RD-16"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "p.vertex == vertexStage && p.dither == dither && ",
+   "replace": "p.vertex == vertexStage && ",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: a depth-only pass*",
+   "expect": "\\[lf-depth"
+  },
+  {
+   "id": "lf-backend-depth-plain",
+   "what": "VS-4: a crossfading draw of a depth-only pass takes the plain depth fragment stage",
+   "guards": [
+    "F2-T2",
+    "VS-4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        if (!depthOnly || dither) {",
+   "replace": "        if (!depthOnly) {",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu lod fade: a depth-only pass*",
+   "expect": "\\[lf-depth"
+  }
+ ]
+}

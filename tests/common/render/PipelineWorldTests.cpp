@@ -6,7 +6,9 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <utility>
@@ -64,6 +66,7 @@ using GYO::Test::OrderName;
 namespace C = GYO::Engine::Camera;
 namespace I = GYO::Engine::Image;
 namespace K = GYO::Kernel;
+namespace M = GYO::Engine::Math;
 namespace O = GYO::Engine::Orchestration;
 namespace R = GYO::Engine::Render;
 namespace RW = GYO::Engine::RenderWorld;
@@ -880,6 +883,98 @@ TEST_CASE("render_extract: a Mesh3d of a model the author holds is drawn without
     Frames(*p);
     CHECK_MESSAGE((kept() == 0 && live() == 0), "[mh-held-let-go] a held model no Mesh3d draws is let go");
     CHECK_MESSAGE(MeshAsks(1) == 1, "[mh-held-released] the backend is told its mesh is released");
+}
+
+TEST_CASE("render_extract: ranges that crossfade go into the pass's table once each, their instances naming them; abrupt ones and none do not; no distance (F2-T3)") {
+    // F declaration 2.4 F2-T3, Design Invariant VS-1: the CPU side puts the ranges and indices in, whatever the distance.
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), nullptr, Game({"visibility"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    const auto range = [](const float x, const float y, const float z, const float w) {
+        R::VisibilityRange r;
+        r.startMargin = {x, y};
+        r.endMargin = {z, w};
+        return r;
+    };
+    const R::VisibilityRange fadeOut = range(0.0F, 0.0F, 10.0F, 30.0F);
+    const R::VisibilityRange fadeIn = range(1.0F, 3.0F, 40.0F, 50.0F);
+    const R::VisibilityRange abrupt = range(0.0F, 0.0F, 60.0F, 60.0F);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    // One model, one material: entity n at x = n. 2 and 3 share a range; 4 another; 5 an abrupt one; 6 none.
+    for (const K::EntityId id : {2U, 3U, 4U, 5U, 6U}) {
+        game.Insert(id, mesh);
+        Place(game, id, static_cast<float>(id), 0.0F, 0.0F);
+    }
+    game.Insert(2, fadeOut);
+    game.Insert(3, fadeOut);
+    game.Insert(4, fadeIn);
+    game.Insert(5, abrupt);
+    struct Seen {
+        std::vector<M::Vec4> ranges;
+        // Each entity's instance (by its x): its draw's crossfade and its range's value (none when it does not crossfade).
+        std::vector<std::pair<bool, std::optional<M::Vec4>>> byEntity = std::vector<std::pair<bool, std::optional<M::Vec4>>>(7);
+        std::size_t draws = 0;
+    };
+    const auto look = [] {
+        const R::Pass3D* scene = nullptr;
+        for (const R::RenderPass& pass : seen.back().all) {
+            if (const auto* p3 = std::get_if<R::Pass3D>(&pass)) scene = p3;
+        }
+        REQUIRE(scene != nullptr);
+        Seen out;
+        out.ranges = scene->visibilityRanges;
+        out.draws = scene->draws.size();
+        for (const R::Draw3D& draw : scene->draws) {
+            for (std::uint32_t i = draw.instanceOffset; i < draw.instanceOffset + draw.instanceCount; ++i) {
+                const R::Instance3D& instance = scene->instances[i];
+                const auto entity = static_cast<std::size_t>(std::lround(instance.world.values[12]));
+                REQUIRE(entity < out.byEntity.size());
+                std::optional<M::Vec4> value;
+                if (draw.crossfade) {
+                    REQUIRE(instance.visibilityRange < scene->visibilityRanges.size());
+                    value = scene->visibilityRanges[instance.visibilityRange];
+                }
+                out.byEntity[entity] = {draw.crossfade, value};
+            }
+        }
+        return out;
+    };
+    const auto same = [](const std::optional<M::Vec4>& a, const R::VisibilityRange& b) {
+        const M::Vec4 v = R::VisibilityRangeVec4(b);
+        return a.has_value() && a->x == v.x && a->y == v.y && a->z == v.z && a->w == v.w;
+    };
+    Frames(*p, 2);
+    const Seen near = look();
+    CHECK_MESSAGE(near.ranges.size() == 2, "[lf-table-once] two ranges that crossfade, each once; the abrupt one not in");
+    CHECK_MESSAGE((near.byEntity[2].first && same(near.byEntity[2].second, fadeOut) && near.byEntity[3].first && same(near.byEntity[3].second, fadeOut)),
+                  "[lf-table-index] the two entities of one range name its value");
+    CHECK_MESSAGE((near.byEntity[4].first && same(near.byEntity[4].second, fadeIn)), "[lf-table-index] the other range's entity names its value");
+    CHECK_MESSAGE((!near.byEntity[5].first && !near.byEntity[6].first), "[lf-abrupt-whole] an abrupt range and none do not crossfade");
+    CHECK_MESSAGE(near.draws == 2, "[lf-key-crossfade] one mesh and material: the instances that crossfade one draw, the others another");
+
+    // The camera in fadeOut's margin, 15 away: nothing on the CPU side changes (the level is the vertex stage's).
+    Place(game, 1, 0.0F, 0.0F, -15.0F);
+    Frames(*p);
+    const Seen far = look();
+    CHECK_MESSAGE(far.ranges.size() == near.ranges.size(), "[lf-no-distance] the table does not depend on the distance");
+    bool unchanged = far.draws == near.draws;
+    for (std::size_t e = 2; e < 7; ++e) {
+        unchanged = unchanged && far.byEntity[e].first == near.byEntity[e].first && far.byEntity[e].second.has_value() == near.byEntity[e].second.has_value();
+        if (far.byEntity[e].second && near.byEntity[e].second) {
+            const M::Vec4 a = *far.byEntity[e].second;
+            const M::Vec4 b = *near.byEntity[e].second;
+            unchanged = unchanged && a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+        }
+    }
+    CHECK_MESSAGE(unchanged, "[lf-no-distance] nor do the instances' ranges and crossfade");
 }
 
 TEST_CASE("render_extract: a material file and a C++ material of one value are one material; its named parameters laid out by the game shader") {

@@ -89,10 +89,14 @@ inline constexpr std::uint32_t kMesh3DWorldLocation = 2;      // float4 x kMesh3
 inline constexpr std::uint32_t kMesh3DWorldColumns = 4;
 inline constexpr std::uint32_t kMesh3DColorLocation = 6;      // 4 bytes, normalized to 0..1
 inline constexpr std::uint32_t kMesh3DFlagsLocation = 9;      // uint
+// The instance's visibility range (F declaration 2.3 point 2: after the flags, the last location).
+inline constexpr std::uint32_t kMesh3DVisibilityRangeLocation = 10;  // uint
 inline constexpr std::uint32_t kMesh3DWorldOffset = offsetof(Instance3D, world);
 inline constexpr std::uint32_t kMesh3DColorOffset = offsetof(Instance3D, color);
 inline constexpr std::uint32_t kMesh3DFlagsOffset = offsetof(Instance3D, flags);
-static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DInstanceStride == 72);
+inline constexpr std::uint32_t kMesh3DVisibilityRangeOffset = offsetof(Instance3D, visibilityRange);
+static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DVisibilityRangeOffset == 72 &&
+              kMesh3DInstanceStride == 76);
 
 // Vertex uniform slot 0: the pass's view (MeshGeometry), each Matrix4's 16 floats in order (the HLSL side declares
 // row_major float4x4 and computes mul(mul(float4(p, 1), world), clipFromWorld), engine/core/math's Matrix4.hpp): world
@@ -492,6 +496,23 @@ inline constexpr std::uint32_t kDepthFragmentSamplers = 0;
 inline constexpr std::string_view kPrepassNormalFragmentSource = "prepass_normal.frag.hlsl";
 inline constexpr std::uint32_t kPrepassNormalFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kPrepassNormalFragmentSamplers = 0;
+
+// ---- The crossfade's dithered variants (F declaration 2.3 points 3 and 4; Design Invariant VS-4): a draw that
+// crossfades (MeshDraw::crossfade) is drawn with these in place of the ones above. Each is its plain one compiled with
+// GYO_VISIBILITY_RANGE_DITHER_ON (ShaderVariantDefines.h's dither row): its vertex stage writes Mesh3DVarying::fade by
+// Mesh3D.hlsli's VisibilityRangeDitherLevel, reading the pass's visibility ranges at vertex storage buffer slot
+// kMeshVisibilityRangesSlot (one storage buffer more than the plain one declares); its fragment stage discards by it
+// first (VisibilityRangeDither). The depth-only pass's dithered vertex stage is the 3D pass's (mesh3d_dither.vert, which
+// gives Mesh3DVarying, by the same precise position), its fragment stage depth_dither.frag, which takes Mesh3DVarying.
+inline constexpr std::string_view kMesh3DDitherVertexSource = "mesh3d_dither.vert.hlsl";
+inline constexpr std::string_view kMesh3DDitherFragmentSource = "mesh3d_dither.frag.hlsl";
+inline constexpr std::string_view kMesh3DLinearDitherFragmentSource = "mesh3d_linear_dither.frag.hlsl";
+inline constexpr std::string_view kStandardDitherFragmentSource = "standard_dither.frag.hlsl";
+inline constexpr std::string_view kStandardLinearDitherFragmentSource = "standard_linear_dither.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDitherFragmentSource = "standard_unlit_dither.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitLinearDitherFragmentSource = "standard_unlit_linear_dither.frag.hlsl";
+inline constexpr std::string_view kDepthDitherFragmentSource = "depth_dither.frag.hlsl";
+inline constexpr std::string_view kPrepassNormalDitherFragmentSource = "prepass_normal_dither.frag.hlsl";
 
 // ---- The full-screen pass (render-pipeline declaration section 14): one triangle, its vertices 0, 1, 2 (no vertex
 // input, no vertex uniform). Its fragment shader (PassFullscreen::shader) samples the pass's inputs at sampler slots

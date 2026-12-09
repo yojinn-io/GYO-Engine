@@ -255,6 +255,24 @@ TEST_CASE("render shader data: a material's prepass vertex variant; a prepass wa
     CHECK_MESSAGE(R::ShaderIdFor(material, fragmentPrepass) == R::ShaderId{}, "[pp-variant-fragment] no fallback for a fragment stage");
 }
 
+TEST_CASE("render shader data: a draw that crossfades takes a material's dithered variant; its plain one where it has none (F2)") {
+    // F declaration 2.3 point 4, Design Invariant RD-16: a game shader that has no dithered variant draws its instances
+    // whole in the margins.
+    R::ExtractedMaterial material;
+    material.shaders = {VariantOf(R::VertexKey(), 3), VariantOf(R::FragmentKey(R::ColourSpace::Encoded), 4)};
+    CHECK_MESSAGE((R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded, true)) == R::ShaderId{4} &&
+                   R::ShaderIdFor(material, R::VertexKey(R::ShaderPass::Main, true)) == R::ShaderId{3}),
+                  "[lf-variant-fallback] without a dithered variant, the plain one");
+    CHECK_MESSAGE(R::ShaderIdFor(material, R::VertexKey(R::ShaderPass::Prepass, true)) == R::ShaderId{3},
+                  "[lf-variant-fallback] a dithered prepass: the main vertex variant, plain");
+    material.shaders.push_back(VariantOf(R::FragmentKey(R::ColourSpace::Encoded, true), 5));
+    material.shaders.push_back(VariantOf(R::VertexKey(R::ShaderPass::Main, true), 6));
+    CHECK_MESSAGE((R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded, true)) == R::ShaderId{5} &&
+                   R::ShaderIdFor(material, R::FragmentKey(R::ColourSpace::Encoded)) == R::ShaderId{4} &&
+                   R::ShaderIdFor(material, R::VertexKey(R::ShaderPass::Prepass, true)) == R::ShaderId{6}),
+                  "[lf-variant-dither] its dithered variants for a draw that crossfades, its plain ones for one that does not");
+}
+
 TEST_CASE("pipeline3d: a shadow pass draws a caster with its material's own vertex stage; casters of one mesh and vertex stage one draw") {
     std::vector<R::ExtractedMaterial> materials(3);
     materials[1].shaders = {R::ExtractedShaderVariant{R::VertexKey(), R::ShaderId{7}}};

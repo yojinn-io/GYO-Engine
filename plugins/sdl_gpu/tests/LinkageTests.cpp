@@ -3,8 +3,8 @@
 // no GPU. Direct3D 12 links the stages by register (DxilLinkage.hpp), Vulkan and Metal by location: a pair whose pixel
 // shader's inputs DXC packed apart from the vertex shader's outputs fails CreateGraphicsPipelineState with #660 on
 // Windows alone. The pairs follow render's ABI: the full-screen vertex stage with each full-screen pass, the 2D one with
-// the 2D passes, each 3D vertex stage (render's and a material's own) with each material, with the depth pass and with the
-// prepass's normals. A compute shader has no pair.
+// the 2D passes, each 3D vertex stage (render's and a material's own) with each material, with the depth pass (its
+// dithered fragment stage too) and with the prepass's normals. A compute shader has no pair.
 
 #include <doctest/doctest.h>
 
@@ -74,7 +74,8 @@ std::vector<Stage> TestStages(const std::string_view name, const R::ShaderStage 
             if (code.format != R::ShaderCodeFormat::Dxil) continue;
             const std::optional<L::Signatures> signatures = L::Read(code.bytes);
             REQUIRE_MESSAGE(signatures.has_value(), name << ": not a DXIL container with both signatures");
-            stages.push_back(Stage{std::string(name) + (variant.key.colourSpace == R::ColourSpace::Linear ? " (linear)" : ""), *signatures});
+            stages.push_back(Stage{std::string(name) + (variant.key.colourSpace == R::ColourSpace::Linear ? " (linear)" : "") + (variant.key.dither ? " (dither)" : ""),
+                                   *signatures});
         }
     }
     return stages;
@@ -206,6 +207,7 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     std::vector<Stage> material;
     std::vector<Stage> depthVertex;
     std::vector<Stage> depthPixel;
+    std::vector<Stage> depthDitherPixel;
     std::vector<Stage> prepassPixel;
     gPaired.clear();
     AddEmbedded(fullscreenVertex, {Abi::kFullscreenVertexSource});
@@ -214,17 +216,22 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position", "test_depth_equal"}, Fragment);
     AddEmbedded(vertex2D, {Abi::kPass2DVertexSource});
     AddEmbedded(pixel2D, {Abi::kPass2DFragmentSource, Abi::kPass2DLinearFragmentSource});
-    AddEmbedded(vertex3D, {Abi::kMesh3DVertexSource, Abi::kParticleBillboardVertexSource, Abi::kParticleVelocityVertexSource, Abi::kTrailVertexSource});
+    AddEmbedded(vertex3D, {Abi::kMesh3DVertexSource, Abi::kParticleBillboardVertexSource, Abi::kParticleVelocityVertexSource, Abi::kTrailVertexSource,
+                           Abi::kMesh3DDitherVertexSource});
     AddTests(vertex3D, {"test_material_vertex"}, Vertex);
     AddEmbedded(material, {Abi::kMesh3DFragmentSource, Abi::kMesh3DLinearFragmentSource, Abi::kStandardFragmentSource,
-                           Abi::kStandardLinearFragmentSource, Abi::kStandardUnlitFragmentSource, Abi::kStandardUnlitLinearFragmentSource});
+                           Abi::kStandardLinearFragmentSource, Abi::kStandardUnlitFragmentSource, Abi::kStandardUnlitLinearFragmentSource,
+                           Abi::kMesh3DDitherFragmentSource, Abi::kMesh3DLinearDitherFragmentSource, Abi::kStandardDitherFragmentSource,
+                           Abi::kStandardLinearDitherFragmentSource, Abi::kStandardUnlitDitherFragmentSource,
+                           Abi::kStandardUnlitLinearDitherFragmentSource});
     AddTests(material,
              {"test_material_tint", "test_material_two", "test_material_swap", "test_material_view", "test_material_vertex", "test_layout",
               "test_view_slot_0", "test_view_slot_1", "test_view_slot_2", "test_view_slot_3", "test_view_slot_4", "test_reads_colour"},
              Fragment);
     AddEmbedded(depthVertex, {Abi::kDepthVertexSource});
     AddEmbedded(depthPixel, {Abi::kDepthFragmentSource});
-    AddEmbedded(prepassPixel, {Abi::kPrepassNormalFragmentSource});
+    AddEmbedded(depthDitherPixel, {Abi::kDepthDitherFragmentSource});
+    AddEmbedded(prepassPixel, {Abi::kPrepassNormalFragmentSource, Abi::kPrepassNormalDitherFragmentSource});
     // Every embedded shader of a graphics pipeline is in some pair: a new one the table leaves out fails here.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {
         if (shader.stage == ShaderStage::Compute) continue;
@@ -239,20 +246,25 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     Check(pairs, vertex2D, pixel2D);
     Check(pairs, vertex3D, material);
     Check(pairs, depthVertices, depthPixel);
+    // A depth-only pipeline of a draw that crossfades takes depth_dither.frag with a 3D vertex stage (the Engine's dithered
+    // one, or a material's own): never with depth.vert.
+    Check(pairs, vertex3D, depthDitherPixel);
     // A depth-only pipeline with a normal target takes prepass_normal.frag with the Engine's 3D vertex stage or a
     // material's own (GPUDevice.cpp).
     Check(pairs, vertex3D, prepassPixel);
 
 #if GYO_SDL_GPU_TEST_DXIL
-    // Every shader was found with DXIL, so no pair was skipped: 1 x 10 + 1 x 2 + 5 x 21 + 6 x 1 + 5 x 1.
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 10 + 1 x 2 + 7 x 42 + 8 x 1 + 7 x 1 + 7 x 2 (a
+    // material's processed shader has a dithered variant of each).
     CHECK(fullscreenVertex.size() == 1);
     CHECK(fullscreenPixel.size() == 10);
     CHECK(pixel2D.size() == 2);
-    CHECK(vertex3D.size() == 5);
-    CHECK(material.size() == 21);
-    CHECK(depthVertices.size() == 6);
-    CHECK(prepassPixel.size() == 1);
-    CHECK(pairs.checked == 128);
+    CHECK(vertex3D.size() == 7);
+    CHECK(material.size() == 42);
+    CHECK(depthVertices.size() == 8);
+    CHECK(depthDitherPixel.size() == 1);
+    CHECK(prepassPixel.size() == 2);
+    CHECK(pairs.checked == 335);
 #else
     // No DXIL in this build: none embedded, nothing to read.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {
