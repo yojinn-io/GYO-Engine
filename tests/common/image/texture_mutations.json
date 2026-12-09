@@ -35,7 +35,7 @@
     "image IM-2"
    ],
    "file": "engine/modules/image/src/ImageData.cpp",
-   "find": "    return std::span<const std::uint8_t>(bytes_).first(LevelBytes(format_, width_, height_));",
+   "find": "    return std::span<const std::uint8_t>(bytes_).first(LevelBytes(format_, width_, height_) * Faces());",
    "replace": "    return Level(levelCount_ - 1);",
    "target": "gyo_image_tests",
    "cases": "ImageData: levels follow each other*",
@@ -140,8 +140,8 @@
     "image IM-4"
    ],
    "file": "engine/modules/image/src/Ktx2Loader.cpp",
-   "find": "    if (depth != 0 || layers != 0 || faces != 1) {",
-   "replace": "    if (depth != 0 || layers != 0) {",
+   "find": "    if (depth != 0 || layers != 0 || (faces != 1 && faces != 6) || (faces == 6 && width != height)) {",
+   "replace": "    if (depth != 0 || layers != 0 || (faces == 6 && width != height)) {",
    "target": "gyo_image_tests",
    "cases": "Ktx2Loader rule 2*",
    "expect": "loaded\\.has_value\\(\\)"
@@ -179,7 +179,7 @@
     "image IM-2"
    ],
    "file": "engine/modules/image/src/ImageData.cpp",
-   "find": "    GYO_ASSERT(format == ImageFormat::Rgba8 || (width % 4 == 0 && height % 4 == 0));\n",
+   "find": "    GYO_ASSERT(!IsBlockFormat(format) || (width % 4 == 0 && height % 4 == 0));\n",
    "replace": "",
    "target": "gyo_image_tests",
    "cases": "ImageData: a block format whose level 0*",
@@ -218,8 +218,8 @@
     "render RD-11"
    ],
    "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
-   "find": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;",
-   "replace": "    return format == TextureFormat::Rgba8UnormSrgb;",
+   "find": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb || format == TextureFormat::Rgba16Float;",
+   "replace": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Rgba16Float;",
    "target": "gyo_render_tests",
    "cases": "render: BC7 sRGB samples*",
    "expect": "\\[rd\\-linear\\-bc7\\-srgb\\]"

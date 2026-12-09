@@ -104,6 +104,11 @@ struct PbrSurface
     float roughness;
     float3 diffuseColor;
     float3 F0;
+    // F0 of the surface were it all dielectric, and all metal (its base colour), and how metallic it is: the environment
+    // light works its multiple scattering out for each and mixes them (environment_map.wesl:369-381).
+    float3 dielectricF0;
+    float3 metallicF0;
+    float metallic;
     float2 Fab;
     // With the view's textures: the normal the shadows are offset along (the mesh's, before a normal map: Bevy's
     // world_normal), whether the shadows fall on it, and its pixel on the view's target.
@@ -126,6 +131,9 @@ PbrSurface PbrSurfaceOf(float3 position, float3 N, float3 V, float3 baseColor, f
     s.diffuseColor = baseColor * (1.0f - metallic);
     const float3 dielectric = 0.16f * reflectance * reflectance * float3(1.0f, 1.0f, 1.0f);
     s.F0 = lerp(dielectric, baseColor, metallic);
+    s.dielectricF0 = dielectric;
+    s.metallicF0 = baseColor;
+    s.metallic = metallic;
     s.Fab = PbrFAb(perceptualRoughness, s.NdotV);
     s.shadowNormal = N;
     s.receivesShadows = true;
@@ -183,6 +191,66 @@ void PbrViewAmbientOcclusion(PbrSurface s, float3 baseColor, inout float3 diffus
 }
 #endif
 
+#ifdef GYO_VIEW_ENVIRONMENT
+// environment_map.wesl:403-407 ("Moving Frostbite to PBR 3.0", listing 22): the specular's main direction, from the
+// reflection towards the normal as the surface roughens.
+float3 PbrRadianceSampleDirection(float3 N, float3 R, float roughness)
+{
+    const float smoothness = saturate(1.0f - roughness);
+    const float lerpFactor = smoothness * (sqrt(smoothness) + roughness);
+    return lerp(N, R, lerpFactor);
+}
+
+// A world direction in the environment's cubes: turned by its rotation (GpuView::environmentRotation). Not mirrored in z
+// (Bevy negates z, its world being right-handed; GYO's is left-handed as a cube's space is, C declaration 4.3 point 5).
+float3 PbrCubeDirection(GpuView view, float3 world)
+{
+    return float3(dot(view.environmentRotation[0].xyz, world), dot(view.environmentRotation[1].xyz, world),
+                  dot(view.environmentRotation[2].xyz, world));
+}
+
+// environment_map.wesl:321-333 (Fdez-Aguera 2019, "A Multiple-Scattering Microfacet Model for Real-Time Image-based
+// Lighting"): single and multiple scattering's energy, and what is left for the diffuse.
+struct PbrMultiscatter
+{
+    float3 FssEss;
+    float3 FmsEms;
+    float3 Edss;
+};
+PbrMultiscatter PbrMultiscatterOf(float3 F0, float2 Fab, float Ems, float specularOcclusion)
+{
+    PbrMultiscatter m;
+    m.FssEss = (F0 * Fab.x + Fab.y) * specularOcclusion;
+    const float3 Favg = F0 + (1.0f - F0) / 21.0f;
+    m.FmsEms = m.FssEss * Favg / (1.0f - Ems * Favg) * Ems;
+    m.Edss = 1.0f - (m.FssEss + m.FmsEms);
+    return m;
+}
+
+// The environment's light at the surface, before the exposure (environment_map.wesl:240-276, 343-394;
+// pbr_functions.wesl:741-744): the diffuse cube along the normal at level 0, the specular cube along the main direction
+// at level perceptual roughness times its last, both times the intensity and turned into the cubes; the diffuse by the
+// diffuse occlusion, the specular by the specular occlusion.
+float3 PbrEnvironmentLight(PbrSurface s, GpuView view, float3 diffuseOcclusion, float specularOcclusion)
+{
+    const float intensity = view.environment.x;
+    const float level = s.perceptualRoughness * view.environment.y;
+    const float3 R = reflect(-s.V, s.N);
+    const float3 irradiance = ViewEnvironmentDiffuse(PbrCubeDirection(view, s.N)) * intensity;
+    const float3 radiance =
+        ViewEnvironmentSpecular(PbrCubeDirection(view, PbrRadianceSampleDirection(s.N, R, s.roughness)), level) * intensity;
+    // No real material reflects less than 2%: the Fresnel term fades below it (Filament's pre-baked specular occlusion).
+    const float materialSpecularOcclusion = saturate(dot(s.F0, kPbrF0Occlusion));
+    const float Ems = 1.0f - (s.Fab.x + s.Fab.y);
+    const PbrMultiscatter dielectric = PbrMultiscatterOf(s.dielectricF0, s.Fab, Ems, materialSpecularOcclusion);
+    const PbrMultiscatter metal = PbrMultiscatterOf(s.metallicF0, s.Fab, Ems, materialSpecularOcclusion);
+    const float3 FssEss = lerp(dielectric.FssEss, metal.FssEss, s.metallic);
+    const float3 FmsEms = lerp(dielectric.FmsEms, metal.FmsEms, s.metallic);
+    const float3 kD = s.diffuseColor * dielectric.Edss;
+    return (FmsEms + kD) * irradiance * diffuseOcclusion + FssEss * radiance * specularOcclusion;
+}
+#endif
+
 // The light the view's lights and its ambient light give the surface, before the exposure (pbr_functions.wesl's
 // apply_pbr_lighting: the directional lights, the point and spot lights, the ambient light; the occlusions only on the
 // indirect light, pbr_functions.wesl:741-755).
@@ -220,11 +288,15 @@ float3 PbrLight(PbrSurface s, float3 diffuseOcclusion, float specularOcclusion)
         pointLight += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
     }
     light += pointLight;
-    light += PbrAmbient(s, view.ambient.rgb, diffuseOcclusion);
+    // The environment's light (C declaration 4.3 point 4), and the ambient light besides it (Bevy adds both,
+    // pbr_functions.wesl:735-756).
 #ifdef GYO_VIEW_ENVIRONMENT
-    light += ViewEnvironmentDiffuse(s.N) * s.diffuseColor * diffuseOcclusion +
-             ViewEnvironmentSpecular(reflect(-s.V, s.N)) * PbrEnvBrdfApprox(s.F0, s.Fab) * specularOcclusion;
+    if (view.environment.z > 0.5f)
+    {
+        light += PbrEnvironmentLight(s, view, diffuseOcclusion, specularOcclusion);
+    }
 #endif
+    light += PbrAmbient(s, view.ambient.rgb, diffuseOcclusion);
     return light;
 }
 #endif

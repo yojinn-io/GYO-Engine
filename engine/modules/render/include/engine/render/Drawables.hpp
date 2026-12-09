@@ -29,6 +29,7 @@
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -275,6 +276,36 @@ struct SsaoSampleCounts final {
     }
     return {ssao.customSlices, ssao.customSamplesPerSliceSide};
 }
+
+// On a Camera3d: a sky behind everything (Bevy's Skybox, bevy_light/src/probe.rs:242-271; C declaration 4.3; Design
+// Invariant RD-29): a cube picture drawn where nothing opaque stands, before what blends, seen in the camera's direction
+// of each pixel. It lights nothing (an EnvironmentMapLight does). A picture that is not a cube (CubeOf: a cube image, or
+// a PNG of six faces stacked) is not drawn (counted by RenderImages).
+struct Skybox final {
+    static constexpr bool kInSummary = false;
+    // The cube; none: nothing drawn.
+    ImageRef image;
+    // cd/m^2, times the camera's exposure. 1000 by default (Bevy's 0 draws black; 1000 is its example's, about 1 at the
+    // default exposure).
+    float brightness = 1000.0F;
+    // Turns the sky (Bevy's rotation): a direction d of the world shows what the picture has at Inverse(rotation) d.
+    Math::Quaternion rotation{};
+};
+
+// On a Camera3d: the light of a far environment from every direction (Bevy's EnvironmentMapLight,
+// bevy_light/src/probe.rs:116-148; C declaration 4.3 point 4; Design Invariant RD-29): two cubes filtered beforehand
+// from one sky (ibl_bake, or the KTX2 Khronos's glTF-IBL-Sampler writes), the diffuse (Lambert) and the specular (GGX, a
+// level for each roughness, the smoothest first). Its lit materials add their light to the ambient light's (it does
+// not replace it, probe.rs:52-54). Both cubes, or no light from it.
+struct EnvironmentMapLight final {
+    static constexpr bool kInSummary = false;
+    ImageRef diffuseMap;
+    ImageRef specularMap;
+    // cd/m^2, times the camera's exposure with the rest of the light. 1000 by default (Bevy's 0 gives no light).
+    float intensity = 1000.0F;
+    // Turns the environment as Skybox's rotation turns the sky.
+    Math::Quaternion rotation{};
+};
 
 // On a Camera3d with Hdr: the bright parts of its picture spread into a glow around them before its tonemapping (Bevy's
 // Bloom, bevy_post_process/src/bloom/settings.rs; the values and defaults of its NATURAL, :132-144, 185-189). The

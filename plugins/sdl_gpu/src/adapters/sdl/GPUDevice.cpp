@@ -109,6 +109,9 @@ std::uint32_t GrowTo(const std::uint64_t need) noexcept {
     return static_cast<std::uint32_t>(std::min(size, kMaxFrameBytes));
 }
 
+// A cube's faces, its layers in SDL_GPU (SDL_gpu.h:923-927).
+constexpr std::uint32_t kCubeFaces = 6;
+
 // SDL's format of a render format (SDL_gpu.h:767, :824).
 SDL_GPUTextureFormat SDLTextureFormat(const R::TextureFormat format) noexcept {
     switch (format) {
@@ -117,6 +120,7 @@ SDL_GPUTextureFormat SDLTextureFormat(const R::TextureFormat format) noexcept {
     case R::TextureFormat::Bc7RgbaUnorm: return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
     case R::TextureFormat::Bc7RgbaUnormSrgb: return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB;
     case R::TextureFormat::Bc5RgUnorm: return SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM;
+    case R::TextureFormat::Rgba16Float: return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
     }
     return SDL_GPU_TEXTUREFORMAT_INVALID;
 }
@@ -174,6 +178,8 @@ struct GPUTexture {
     bool linear = false;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    // A cube (render's TextureShape::Cube): sampled by a direction, as a view's environment or a pass's sky alone.
+    bool cube = false;
 };
 
 // A render target of render's asks (render-pipeline declaration sections 13 and 14.11): its texture made, and made
@@ -235,6 +241,10 @@ struct Sampled {
     bool linear = false;
     // An Array target's (a shader samples it as an array, not as a plane).
     bool array = false;
+    // A cube texture's (sampled by a direction: a view's environment, a pass's sky).
+    bool cube = false;
+    // One picture a draw, a material or a pass samples by its coordinates.
+    [[nodiscard]] bool Plane() const noexcept { return !array && !cube; }
 };
 
 struct Pipeline {
@@ -463,6 +473,10 @@ struct GPUDevice::State {
     // The prepass's fragment stage on a depth-only pass with a normal target (ShaderAbi.hpp's
     // kPrepassNormalFragmentSource), made the first time a pass draws normals (MadeShaderOf).
     const EmbeddedShader* prepassNormal = nullptr;
+    // The sky's stages (ShaderAbi.hpp's kSkybox*), made the first time a pass draws a sky (MadeShaderOf).
+    const EmbeddedShader* skyboxVertex = nullptr;
+    const EmbeddedShader* skyboxFragment = nullptr;
+    const EmbeddedShader* skyboxLinearFragment = nullptr;
     // A game shader's variant the render World handed over (RenderShaders::Loaded, render-pipeline declaration 18.3
     // point 4): its code copied and seen as an EmbeddedShader, kept by its id until RenderShaders lets go of the id
     // (its id then stands for nothing) or another World draws (ForgetShaders).
@@ -483,6 +497,8 @@ struct GPUDevice::State {
     // World's id; a loaded one goes with it (ReleaseLoaded).
     std::unordered_map<const EmbeddedShader*, SDL_GPUShader*> madeShaders;
     std::vector<PipelineFullscreen> pipelinesFullscreen;
+    // The sky's pipelines (PipelineSkyboxFor), by its fragment stage (of the target's colour space), format and samples.
+    std::vector<PipelineFullscreen> pipelinesSkybox;
     // The compute passes' pipelines, by their shader (built in: kept until the device goes).
     std::vector<PipelineCompute> pipelinesCompute;
     SDL_GPUSampler* linear = nullptr;
@@ -561,6 +577,7 @@ struct GPUDevice::State {
             for (Pipeline& p : pipelines) SDL_ReleaseGPUGraphicsPipeline(device, p.pipeline);
             for (Pipeline3D& p : pipelines3d) SDL_ReleaseGPUGraphicsPipeline(device, p.pipeline);
             for (PipelineFullscreen& p : pipelinesFullscreen) SDL_ReleaseGPUGraphicsPipeline(device, p.pipeline);
+            for (PipelineFullscreen& p : pipelinesSkybox) SDL_ReleaseGPUGraphicsPipeline(device, p.pipeline);
             for (PipelineCompute& p : pipelinesCompute) SDL_ReleaseGPUComputePipeline(device, p.pipeline);
             for (auto& [shader, made] : madeShaders) SDL_ReleaseGPUShader(device, made);
             ReleaseMeshes();
@@ -610,7 +627,7 @@ struct GPUDevice::State {
     std::optional<Sampled> SampledOf(const R::TextureId id) const {
         if (id.value == 0) return Sampled{white.texture, R::TextureFilter::Linear, false};
         if (const auto it = textures.find(id.value); it != textures.end()) {
-            return Sampled{it->second.texture, it->second.filter, it->second.linear};
+            return Sampled{it->second.texture, it->second.filter, it->second.linear, false, it->second.cube};
         }
         if (const auto it = targets.find(id.value);
             it != targets.end() && it->second.texture != nullptr && (it->second.picture || frameDraws.Drew(id.value))) {
@@ -878,6 +895,67 @@ struct GPUDevice::State {
         return pipeline;
     }
 
+    // The sky's pipeline on a target of this format and samples, by the fragment stage of its colour space (made the
+    // first time it is asked for, its stages too); nullptr when SDL refuses. One triangle of no vertex input at the far
+    // plane, the depth tested LESS_OR_EQUAL and not written, opaque (Bevy's SkyboxPipeline,
+    // bevy_core_pipeline/src/skybox/mod.rs:149-190, at GYO's depth: 1 far, not reverse-Z).
+    SDL_GPUGraphicsPipeline* PipelineSkyboxFor(const EmbeddedShader& fragmentStage, const SDL_GPUTextureFormat format, const SDL_GPUSampleCount samples,
+                                               std::string& error) {
+        for (const PipelineFullscreen& p : pipelinesSkybox) {
+            if (p.shader == &fragmentStage && p.format == format && p.samples == samples) return p.pipeline;
+        }
+        SDL_GPUShader* vertexShader = MadeShaderOf(*skyboxVertex, error);
+        SDL_GPUShader* fragmentShader = vertexShader != nullptr ? MadeShaderOf(fragmentStage, error) : nullptr;
+        if (fragmentShader == nullptr) return nullptr;
+        const SDL_GPUColorTargetDescription target = ColorTarget(format, R::BlendMode::Opaque);
+        SDL_GPUGraphicsPipelineCreateInfo info{};
+        info.vertex_shader = vertexShader;
+        info.fragment_shader = fragmentShader;
+        info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+        info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        info.depth_stencil_state.enable_depth_test = true;
+        info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+        info.depth_stencil_state.enable_depth_write = false;
+        info.multisample_state.sample_count = samples;
+        info.target_info.color_target_descriptions = &target;
+        info.target_info.num_color_targets = 1;
+        info.target_info.depth_stencil_format = depthFormat;
+        info.target_info.has_depth_stencil_target = true;
+        SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
+        if (pipeline == nullptr) {
+            error = SDLError("SDL_CreateGPUGraphicsPipeline (sky)");
+            return nullptr;
+        }
+        pipelinesSkybox.push_back(PipelineFullscreen{&fragmentStage, format, R::BlendMode::Opaque, samples, pipeline});
+        return pipeline;
+    }
+
+    // A 3D pass's sky in its render pass (C declaration 4.3 point 3): its cube, sampled linearly (between levels too),
+    // its parameters, one triangle. A cube with no GPU texture here, or a texture that is no cube, or a pipeline SDL
+    // refuses: no sky (counted as a skipped draw, why in the tally).
+    void RecordSkybox(SDL_GPURenderPass* render, SDL_GPUCommandBuffer* cmd, const R::ColourSpace space, const SDL_GPUTextureFormat format,
+                      const SDL_GPUSampleCount samples, const R::PassSkybox& sky, const R::ViewLighting& lighting, FrameTally& tally) {
+        const std::optional<Sampled> cube = SampledOf(sky.cube);
+        if (!cube || !cube->cube) {
+            ++tally.skippedDraws;
+            tally.lastRefusal = "a pass's sky has no GPU texture here, or is not a cube";
+            return;
+        }
+        const EmbeddedShader& stage = space == R::ColourSpace::Linear ? *skyboxLinearFragment : *skyboxFragment;
+        SDL_GPUGraphicsPipeline* pipeline = PipelineSkyboxFor(stage, format, samples, tally.lastRefusal);
+        if (pipeline == nullptr) {
+            ++tally.skippedDraws;
+            return;
+        }
+        SDL_BindGPUGraphicsPipeline(render, pipeline);
+        const SDL_GPUTextureSamplerBinding binding{cube->texture, linear};
+        SDL_BindGPUFragmentSamplers(render, 0, &binding, 1);
+        const Abi::SkyboxParameters parameters = Abi::ToParameters(sky, lighting);
+        SDL_PushGPUFragmentUniformData(cmd, 0, &parameters, sizeof(parameters));
+        SDL_DrawGPUPrimitives(render, 3, 1, 0, 0);
+    }
+
     // The pipeline of a compute shader, made the first time a pass names it; nullptr when SDL refuses (error says why).
     SDL_GPUComputePipeline* PipelineComputeFor(const EmbeddedShader& shader, std::string& error) {
         for (const PipelineCompute& p : pipelinesCompute) {
@@ -974,11 +1052,11 @@ struct GPUDevice::State {
         return SDL_GPU_SAMPLECOUNT_1;
     }
 
-    // A texture of layers: a 2D array, or a cube array of layers / 6 cubes; nullptr when the device does not take the
-    // format for usage as that type or SDL refuses (error says which).
+    // A texture of layers: a 2D array, a cube (6 layers) or a cube array of layers / 6 cubes, of levels levels; nullptr
+    // when the device does not take the format for usage as that type or SDL refuses (error says which).
     SDL_GPUTexture* MakeLayeredTexture(const SDL_GPUTextureType type, const std::uint32_t width, const std::uint32_t height,
                                        const std::uint32_t layers, const SDL_GPUTextureUsageFlags usage, const SDL_GPUTextureFormat format,
-                                       std::string& error) const {
+                                       std::string& error, const std::uint32_t levels = 1) const {
         if (!SDL_GPUTextureSupportsFormat(device, format, type, usage)) {
             error = "the device does not support this texture format for this usage as an array";
             return nullptr;
@@ -990,7 +1068,7 @@ struct GPUDevice::State {
         info.width = width;
         info.height = height;
         info.layer_count_or_depth = layers;
-        info.num_levels = 1;
+        info.num_levels = levels;
         info.sample_count = SDL_GPU_SAMPLECOUNT_1;
         SDL_GPUTexture* made = SDL_CreateGPUTexture(device, &info);
         if (made == nullptr) error = SDLError("SDL_CreateGPUTexture (layers)");
@@ -1011,6 +1089,8 @@ struct GPUDevice::State {
             std::uint32_t level = 0;
             // Blocks of 4 x 4: a row of the source holds a whole number of blocks.
             bool blocks = false;
+            // A cube's face (its layer).
+            std::uint32_t layer = 0;
         };
         std::vector<TextureCopy> textureCopies;
         struct BufferCopy {
@@ -1067,24 +1147,31 @@ struct GPUDevice::State {
             if (const auto* make = std::get_if<R::TextureCreate>(&ask)) {
                 const R::TextureDesc& desc = make->desc;
                 const SDL_GPUTextureFormat format = SDLTextureFormat(desc.format);
+                const bool cube = desc.shape == R::TextureShape::Cube;
                 SDL_GPUTexture* texture =
-                    MakeTexture(desc.width, desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, SDL_GPU_SAMPLECOUNT_1, tally.lastRefusal, desc.levels);
+                    cube ? MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE, desc.width, desc.height, kCubeFaces, SDL_GPU_TEXTUREUSAGE_SAMPLER, format,
+                                              tally.lastRefusal, desc.levels)
+                         : MakeTexture(desc.width, desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, SDL_GPU_SAMPLECOUNT_1, tally.lastRefusal, desc.levels);
                 if (texture == nullptr) {
                     ++tally.refusedAsks;
                     continue;
                 }
-                textures[make->id.value] = GPUTexture{texture, desc.filter, R::SampledAsLinear(desc.format), desc.width, desc.height};
+                textures[make->id.value] = GPUTexture{texture, desc.filter, R::SampledAsLinear(desc.format), desc.width, desc.height, cube};
                 frame.made.push_back(make->id.value);
-                // Each level its own copy, from where it starts in the pixels (level 0 first).
+                // Each level's each face its own copy, from where it starts in the pixels (level 0 first, a level's faces
+                // in order).
                 std::size_t start = 0;
                 for (std::uint32_t level = 0; level < desc.levels; ++level) {
                     const std::uint32_t width = R::TextureLevelExtent(desc.width, level);
                     const std::uint32_t height = R::TextureLevelExtent(desc.height, level);
                     const std::size_t size = R::TextureLevelBytes(desc.format, width, height);
-                    const std::uint64_t offset = place(make->pixels.data() + start, size);
-                    frame.textureCopies.push_back({offset, texture, R::TextureRegion{0, 0, width, height}, level, R::IsCompressed(desc.format)});
-                    frame.reach = std::max(frame.reach, D3d12UploadReach(offset, R::TextureLevelBytes(desc.format, width, 1), height));
-                    start += size;
+                    for (std::uint32_t face = 0; face < R::TextureFaces(desc.shape); ++face) {
+                        const std::uint64_t offset = place(make->pixels.data() + start, size);
+                        frame.textureCopies.push_back(
+                            {offset, texture, R::TextureRegion{0, 0, width, height}, level, R::IsCompressed(desc.format), face});
+                        frame.reach = std::max(frame.reach, D3d12UploadReach(offset, R::TextureLevelBytes(desc.format, width, 1), height));
+                        start += size;
+                    }
                 }
             } else if (const auto* update = std::get_if<R::TextureUpdate>(&ask)) {
                 const auto it = textures.find(update->id.value);
@@ -1451,6 +1538,7 @@ struct GPUDevice::State {
             SDL_GPUTextureRegion destination{};
             destination.texture = c.texture;
             destination.mip_level = c.level;
+            destination.layer = c.layer;
             destination.x = c.region.x;
             destination.y = c.region.y;
             destination.w = c.region.width;
@@ -1731,7 +1819,7 @@ struct GPUDevice::State {
                        "a draw's indices outside its pass");
             if (draw.indexCount == 0 || !bound) continue;
             const std::optional<Sampled> t = SampledOf(draw.texture);
-            if (!t || t->array || SamplesOwnTarget(writes, draw.texture)) {
+            if (!t || !t->Plane() || SamplesOwnTarget(writes, draw.texture)) {
                 ++tally.skippedDraws;
                 continue;
             }
@@ -1777,7 +1865,6 @@ struct GPUDevice::State {
     // the first, #538; v8-arch-gyo2-d3d12-pipeline B1), the environment's uploaded black. Each the device cannot make (or fill) is refused alone, with what the device could not do; the
     // command buffer refused, all of them.
     void MakeViewFallbacks() {
-        constexpr std::uint32_t kCubeFaces = 6;
         constexpr std::uint32_t kTexelBytes = 4;
         const auto hold = [&](SDL_GPUTexture* texture) { return HeldTexture(texture, TextureRelease{device}); };
         std::string shadowsRefused;
@@ -1895,8 +1982,8 @@ struct GPUDevice::State {
     // The view's textures a shader reads (viewTextures, a set of bits: render's ShaderAbi.hpp, kViewTextures), in
     // their slot order, each with its sampler: the pass's shadow array for the shadows when it has one to sample, its
     // ambient occlusion for a draw in its camera's prepass (inPrepass: render's InPrepass; the rest is not in the depth
-    // the occlusion is worked out from, Bevy's mesh.rs:3591-3594), else each slot's fallback (no shadow, no point shadow,
-    // no environment light, no occlusion). false, and why: a slot it reads has neither (the device could not make its
+    // the occlusion is worked out from, Bevy's mesh.rs:3591-3594), its environment's cubes (linear, between levels too),
+    // else each slot's fallback (no shadow, no point shadow, no environment light, no occlusion). false, and why: a slot it reads has neither (the device could not make its
     // fallback), or the pass's shadow array is not an array target, or it or the occlusion is its own target (the
     // data's error). A shadow array or an occlusion with no GPU texture or no picture here is not an error of the draw:
     // the fallback is bound, and why goes in note.
@@ -1928,11 +2015,19 @@ struct GPUDevice::State {
                     note = "a view's ambient occlusion is its pass's target";
                     return false;
                 }
-                if (const std::optional<Sampled> occlusion = SampledOf(*lighting.ambientOcclusion); occlusion && !occlusion->array) {
+                if (const std::optional<Sampled> occlusion = SampledOf(*lighting.ambientOcclusion); occlusion && occlusion->Plane()) {
                     out.push_back(SDL_GPUTextureSamplerBinding{occlusion->texture, sampler});
                     continue;
                 }
                 note = "a view's ambient occlusion has no GPU texture or no picture here, or is an array target: the fallback (no occlusion) is bound";
+            }
+            if ((slot == Abi::kViewEnvironmentDiffuseTexture || slot == Abi::kViewEnvironmentSpecularTexture) && lighting.environment) {
+                const R::TextureId cube = slot == Abi::kViewEnvironmentDiffuseTexture ? lighting.environment->diffuse : lighting.environment->specular;
+                if (const std::optional<Sampled> environment = SampledOf(cube); environment && environment->cube) {
+                    out.push_back(SDL_GPUTextureSamplerBinding{environment->texture, sampler});
+                    continue;
+                }
+                note = "a view's environment cube has no GPU texture here, or is not a cube: the fallback (no environment light) is bound";
             }
             const ViewFallback& fallback = ViewFallbackOf(slot);
             if (fallback.texture == nullptr) {
@@ -1979,7 +2074,7 @@ struct GPUDevice::State {
             return;
         }
         RecordMeshes(cmd, on, writes, &colour, on.format, depthTexture, pass.clearDepth || undefined, pass, std::span<const R::Draw3D>(pass.draws), pass.materials,
-                     lights, ranges, &pass.lighting, vertexBase, indexBase, instanceBase, tally);
+                     lights, ranges, &pass.lighting, vertexBase, indexBase, instanceBase, tally, pass.skybox ? &*pass.skybox : nullptr);
     }
 
     // Records one PassDepth on its Depth target (on): cleared to 1 unless the pass keeps it (or it has no picture
@@ -2057,14 +2152,16 @@ struct GPUDevice::State {
     // the Engine's prepass fragment stage, or none; a draw that names a material of materials takes its vertex stage
     // for the prepass, else the Engine's). depth is the depth target, cleared to 1 when clearDepth, else as it is (and
     // stored, so a later pass may keep it or sample it). lighting: a 3D pass's (its view's textures), none for a
-    // depth-only pass.
+    // depth-only pass. sky: a 3D pass's sky, drawn after its opaque depth-tested draws and before the rest (render sorts
+    // them first, RD-26; Bevy draws it after its opaque and alpha-mask phases, bevy_core_pipeline/src/core_3d/main_opaque_pass_3d_node.rs:83-109).
     template <class Draw>
     void RecordMeshes(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo* colour,
                       const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depth, const bool clearDepth, const R::MeshGeometry& pass,
                       const std::span<const Draw> draws, const std::span<const R::ExtractedMaterial> materials, const LightBuffers* lights,
                       SDL_GPUBuffer* ranges, const R::ViewLighting* lighting, const std::uint32_t vertexBase, const std::uint32_t indexBase,
-                      const std::uint32_t instanceBase, FrameTally& tally) {
+                      const std::uint32_t instanceBase, FrameTally& tally, const R::PassSkybox* sky = nullptr) {
         constexpr bool kColour = std::is_same_v<Draw, R::Draw3D>;
+        GYO_ASSERT((sky == nullptr || (kColour && lighting != nullptr)) && "a sky is a 3D pass's");
         static_assert(kColour || std::is_same_v<Draw, R::DepthDraw>, "a 3D pass's draws or a depth-only pass's");
         GYO_ASSERT((colour != nullptr || !kColour) && "a 3D pass's draws on its colour");
         const R::TargetSize size = on.size;
@@ -2138,9 +2235,22 @@ struct GPUDevice::State {
             }
             return true;
         };
+        // The sky, once, where the opaque depth-tested draws end (the bindings it changes are bound again after it).
+        bool skyDrawn = sky == nullptr || !drawable;
+        const auto drawSky = [&] {
+            RecordSkybox(render, cmd, on.space, colourFormat, on.samples, *sky, *lighting, tally);
+            skyDrawn = true;
+            boundPipeline = nullptr;
+            boundVertices = nullptr;
+            boundTextures.clear();
+            boundLights = false;
+        };
         for (const Draw& draw : draws) {
             GYO_ASSERT(draw.instanceOffset <= pass.instances.size() && draw.instanceCount <= pass.instances.size() - draw.instanceOffset &&
                        "a draw's instances outside its pass");
+            if constexpr (kColour) {
+                if (!skyDrawn && !(draw.blend == R::BlendMode::Opaque && draw.depthTest)) drawSky();
+            }
             if (draw.indexCount == 0 || draw.instanceCount == 0 || !drawable || !instanced) continue;
             SDL_GPUBufferBinding vb{};
             SDL_GPUBufferBinding ib{};
@@ -2208,7 +2318,7 @@ struct GPUDevice::State {
                 for (std::size_t t = 0; t < material->textures.size() && sampled; ++t) {
                     const R::TextureId texture = material->textures[t];
                     const std::optional<Sampled> tex = SampledOf(texture);
-                    sampled = tex && !tex->array && !SamplesOwnTarget(writes, texture);
+                    sampled = tex && tex->Plane() && !SamplesOwnTarget(writes, texture);
                     if (!sampled) break;
                     bindings.push_back(SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});
                     if (pushLinear) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;
@@ -2289,6 +2399,7 @@ struct GPUDevice::State {
             const auto firstVertex = static_cast<std::int32_t>(draw.vertexOffset);
             SDL_DrawGPUIndexedPrimitives(render, draw.indexCount, draw.instanceCount, draw.indexOffset, firstVertex, draw.instanceOffset);
         }
+        if (!skyDrawn) drawSky();
         SDL_EndGPURenderPass(render);
     }
 
@@ -2348,7 +2459,7 @@ struct GPUDevice::State {
         for (const R::TextureId input : pass.inputs) {
             GYO_ASSERT(!SamplesOwnTarget(writes, input) && "a compute pass samples none of its outputs");
             const std::optional<Sampled> in = SampledOf(input);
-            if (!in || in->array) return skip("a compute pass's input has no GPU texture or no picture here, or is an array target");
+            if (!in || !in->Plane()) return skip("a compute pass's input has no GPU texture or no picture here, or is an array target or a cube");
             bindings.push_back(SDL_GPUTextureSamplerBinding{in->texture, in->filter == R::TextureFilter::Nearest ? nearest : linear});
         }
         std::vector<SDL_GPUStorageTextureReadWriteBinding> outputs;
@@ -2410,7 +2521,7 @@ struct GPUDevice::State {
         std::vector<SDL_GPUTextureSamplerBinding> bindings;
         for (const R::TextureId input : pass.inputs) {
             const std::optional<Sampled> in = SampledOf(input);
-            if (!in || in->array || SamplesOwnTarget(writes, input)) return skip({});
+            if (!in || !in->Plane() || SamplesOwnTarget(writes, input)) return skip({});
             bindings.push_back(SDL_GPUTextureSamplerBinding{in->texture, in->filter == R::TextureFilter::Nearest ? nearest : linear});
         }
         SDL_GPUGraphicsPipeline* pipeline = PipelineFullscreenFor(*shader, on.format, pass.blend, on.samples, tally.lastRefusal);
@@ -2494,6 +2605,11 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     }
     state->prepassNormal = FindEmbeddedShader(Abi::ShaderName(Abi::kPrepassNormalFragmentSource));
     GYO_ASSERT(state->prepassNormal != nullptr && "the prepass's normal fragment stage is compiled into sdl_gpu");
+    state->skyboxVertex = FindEmbeddedShader(Abi::ShaderName(Abi::kSkyboxVertexSource));
+    state->skyboxFragment = FindEmbeddedShader(Abi::ShaderName(Abi::kSkyboxFragmentSource));
+    state->skyboxLinearFragment = FindEmbeddedShader(Abi::ShaderName(Abi::kSkyboxLinearFragmentSource));
+    GYO_ASSERT(state->skyboxVertex != nullptr && state->skyboxFragment != nullptr && state->skyboxLinearFragment != nullptr &&
+               "the sky's stages are compiled into sdl_gpu");
     state->linear = MakeSampler(state->device, SDL_GPU_FILTER_LINEAR);
     state->nearest = MakeSampler(state->device, SDL_GPU_FILTER_NEAREST);
     state->comparison = MakeComparisonSampler(state->device);
@@ -2716,7 +2832,8 @@ void GPUDevice::ForgetShaders() {
 std::size_t GPUDevice::LoadedShaderCount() const noexcept { return state_->loaded.size(); }
 
 std::size_t GPUDevice::PipelineCount() const noexcept {
-    return state_->pipelines.size() + state_->pipelines3d.size() + state_->pipelinesFullscreen.size() + state_->pipelinesCompute.size();
+    return state_->pipelines.size() + state_->pipelines3d.size() + state_->pipelinesFullscreen.size() + state_->pipelinesSkybox.size() +
+           state_->pipelinesCompute.size();
 }
 
 std::size_t GPUDevice::TextureCount() const noexcept {

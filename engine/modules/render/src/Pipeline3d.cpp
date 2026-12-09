@@ -246,6 +246,18 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     pass.clearDepth = camera.clearDepth;
     // The camera's part of the lighting; its lights are mesh_render's (LightsFor).
     pass.lighting = ViewLightingOf(camera);
+    // Its sky (C declaration 4.3 point 3): the backend draws it after the opaque depth-tested draws (group 0 below).
+    if (camera.skybox) {
+        PassSkybox sky;
+        sky.cube = camera.skybox->cube;
+        sky.brightness = camera.skybox->brightness * camera.exposure;
+        sky.cubeFromWorld = Math::Inverse(camera.skybox->rotation);
+        sky.worldFromView = pass.worldFromView;
+        if (const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(Math::Multiply(camera.view.clipFromWorld, pass.worldFromView))) {
+            sky.viewFromClip = *viewFromClip;
+            pass.skybox = sky;
+        }
+    }
 
     // 0: opaque and depth-tested, near to far; 1: blended and depth-tested, far to near; 2: not depth-tested, far to near.
     // An entry is a mesh item (items[index]) or a queued draw (queued[index]), sorted alike (RD-26).

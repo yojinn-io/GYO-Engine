@@ -110,6 +110,8 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::DepthPrepass>({.name = "DepthPrepass"});
     r.Component<Render::NormalPrepass>({.name = "NormalPrepass"});
     r.Component<Render::ScreenSpaceAmbientOcclusion>({.name = "ScreenSpaceAmbientOcclusion"});
+    r.Component<Render::Skybox>({.name = "Skybox"});
+    r.Component<Render::EnvironmentMapLight>({.name = "EnvironmentMapLight"});
     r.Component<Render::Bloom>({.name = "Bloom"});
     r.Component<Render::DistanceFog>({.name = "DistanceFog"});
     r.Component<Render::ColorGrading>({.name = "ColorGrading"});

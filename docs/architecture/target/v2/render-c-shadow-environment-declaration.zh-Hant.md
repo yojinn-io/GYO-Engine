@@ -501,6 +501,31 @@
 - 估時：26～36 h（總宣告第 5.1 節是 16～24 h；多處理器與 cube／浮點的貼圖）。
 - 不做：反射探針（RC-C3-2）、DFG LUT（RC-C3-3）、大氣（RC-C3-4）、lightmap、PvP 開天空。
 
+### 4.7 實作補充（C3，2026-12-09）
+
+程式和本節不一致時以程式為準；下面是實作時才定、或和第 4.3～4.6 節寫的不同的地方。
+
+1. **DI 改號：RD-22 → RD-29**（第 1.2 節第 7 點）：RD-22 已被 D2（MSAA）用，RD-23～RD-28 也都有主人。`render.zh-Hant.md` 的 RD-29、RD-2 與 RD-4 的「C3 補」、RC-C3-1～RC-C3-4。
+2. **處理器要配方檔**（第 4.3 節第 6 點）：asset 處理的規則 3「同一個來源以同樣的設定只處理一次」（`asset.zh-Hant.md` 第 10 節）讓一張 `sky.hdr` 沒辦法用 settings 烘成三張。改成**配方檔**：`.ibl`（catalog 的 `type` `image`、`format` `ibl`）是 JSON `{"source": "sky.hdr", "map": "sky" | "diffuse" | "specular", "size": 1024}`（`size` 可省：天空與 specular 是不超過全景寬 ÷ 4 的最大 2 的冪次，疊 6 面時是面寬；diffuse 永遠 32），天空經 `--dependencies` 列為依賴（改了天空就重烘）。一張天空要三張圖就寫三個配方。處理器一支：`render.ibl`（`TYPE image FROM ibl TO ktx2`，`VERSION 1`），輸出 `Rgba16Float` 的 cube KTX2（image 的 `ktx2` 第 2 版），寫出後先用 `Ktx2Loader` 讀回比對。
+3. **處理器歸 render、登記在 `mesh_render`**：#399 的規則「誰擁有資料形式，誰寫處理器」——cube 與濾波的式子是 render 的（RD-29），程式在 `engine/modules/render/tools/ibl/`（`IblBake.hpp`、`IblBake.cpp` 是 `gyo_render_ibl`，`IblTool.cpp` 是 `gyo_ibl_tool`；宣告寫 `tools/`，照 #399 放擁有的 Module 底下）。`render` 是 library、不是產品單位，所以登記的 `UNIT` 是抽天空的 `mesh_render`：帶它的產品能用這個處理器。交叉編譯時給 host 的工具（`GYO_IBL_TOOL_EXECUTABLE`，同 cvtt）。工具的 lib 只連 `gyo_render`，image、json、asset 由 render 的單位表那一列帶進來（O-6）；絕對路徑經 OS 層（`OS::Files::MakeAbsolute`，os.md 的 R4）。
+3a. **抽天空的是 `mesh_render`，不是 `camera_render`**（第 4.3 節的例子寫 `ExtractCameraSettings` 抽）：圖是 asset，要讀 source 的 `AssetView`；`camera_render` 不依賴 world_asset，沒有 world_asset 的產品（`imgui.product`）會在啟動時因 R-6 失敗。天空與環境本來就是 `Queue3dPasses`（mesh_render）放進 `Pass3D` 的，所以 `ExtractCameraEnvironment` 放 mesh_render、排在 `ExtractCameraSettings` 之後（camera_render 的公開標頭多一個排序標籤 `ExtractCameraSettingsSystem`，同 `ComposeCameraPassesSystem`）。
+4. **HDR 解碼歸 image**：`.hdr` 的解碼是 image 的事（IM-1：stb_image 只在 image 的 adapter）。新單位 `gyo_image_hdr`（`GYO::ImageHdr`，`HdrDecode.hpp`），只給工具連結，自己編一份只開 HDR 的 stb_image（`STB_IMAGE_STATIC`），`gyo_stb_image` 的 `STBI_NO_HDR` 不變（`image.zh-Hant.md` IM-1、IM-3 的「C3 補」）。
+5. **image 的 `ktx2` 第 2 版**（前置 commit `1b4387854`）：cube（`faceCount` 6，正方形）與 `R16G16B16A16_SFLOAT`（97）；`ImageData` 多 `ImageFormat::Rgba16Float`、`ImageShape`、`Face(level, face)`。F1 的 reader 一份，形狀對得上（第 4.6 節的停止條件沒碰到）。
+6. **濾波照 Bevy 的 `environment_filter.wesl` 移到 CPU**，逐 texel、多執行緒（每個 texel 只由一條寫，bytes 不隨執行緒數變）。和 Bevy 不同的三處：
+   - `ggx_vndf_pdf` 用切空間的視線 i＝(0, 0, 1)（radiance 的視線就是法線）。Bevy 傳世界空間的 view（`environment_filter.wesl:117`），而 Listing 2 要切空間的，所以 Bevy 的 pdf 除了法線剛好是 +Z 的 texel 都偏。
+   - 沒有藍雜訊貼圖：每個 texel 的隨機旋轉只用 Bevy 的 PCG 退路（`environment_filter.wesl:34-39`），所以同樣的輸入同樣的 bytes。
+   - CPU 的 cube 取樣在面內雙線性、層間線性、面的邊緣夾住（GPU 的 seamless 濾波不跨面混）。粗糙的 mip 在面的接縫可能看得到細線；量到再換。
+7. **全景圖的軸**：GYO 的世界左手、和 cube 同手，所以全景圖是 u＝0.5 + atan2(−z, x) / 2π、v＝acos(y) / π（中央一列朝 +X、上緣 +Y、四分之三處 −Z），不照 Bevy `equirectangular.rs` 的右手鏡射（`[ib-axes-*]`）。每個面的 texel 取全景圖 n × n 點（n＝全景 texel 數 ÷ 面 texel 數，1～4）。
+8. **輸入也收疊 6 面的 `.hdr`**（高＝寬 × 6，順序 +X、−X、+Y、−Y、+Z、−Z）：面寬要是 2 的冪次，`size` 要等於面寬。
+9. **強度與曝光**：`ViewEnvironment::intensity` 照原樣（cd/m²）；曝光由 `StandardMaterial` 對全部的光一起乘（B4 的式子），環境光在其中。所以第 4.5 節的突變「強度不乘曝光」換成「強度乘了兩次曝光」（`env-intensity-exposed-twice`）。天空的亮度在 `Pass3D::skybox` 裡已乘曝光（Bevy `skybox/mod.rs:79`）。
+10. **天空的輸出 alpha 是 1**（Bevy 輸出 cube 的 alpha）：天空後面沒有東西。
+11. **畫天空的位置**：後端在第一個「不是（不混合且測深度）」的 draw 之前畫（都是時在最後）。邊界：不混合、測深度但**不寫深度**的 draw 也算在天空之前，天空會蓋掉它（深度還是遠面）；Bevy 同（它的 opaque phase 也不看寫不寫深度）。
+12. **突變的替換**（第 4.5 節，15 個，門檻 15）：
+    - 「天空寫深度」是等價突變（天空只畫在深度＝1 的地方，寫的也是 1，畫面看不出），換成天空的深度測試改 `ALWAYS`（`env-sky-depth-always`）。
+    - 「主方向用 R（不混 N）」：本卡的幾何都是正對法線看，R＝N，沒有測試分得出；留作缺口（要斜看的案再加），換成天空的旋轉不取反（`env-sky-rotation-not-inverted`）。
+    - 「強度不乘曝光」見第 9 點。
+13. **L4 的案**：`sdl_gpu.environment` 6 案（宣告約 7 案），其中加了環境的旋轉一案（`[ge-env-rotation]`，z 不反號 `[ge-env-direction]`）；天空的 ABI 一案在 `sdl_gpu.shaders`（`[ge-sky-abi-*]`）。測試用的面是 4×4：Direct3D 12 與 Metal 的 cube 濾波在邊緣會混旁邊的面（seamless），1×1 的面在中心也不是自己的顏色（Metal 實測）。L3 的 `[env-world-*]` 在 `PipelineWorldTests.cpp` 一案（宣告寫兩案，合成一案：同一幀抽兩個元件與疊 6 面的 PNG，再換成平面的圖）。
+
 ## 5. C4 小宣告：depth＋normal prepass、SSAO（`render-ssao`）
 
 ### 5.1 查到的事

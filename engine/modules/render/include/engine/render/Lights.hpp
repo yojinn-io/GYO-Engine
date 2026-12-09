@@ -243,7 +243,8 @@ struct ExtractedLights final {
 [[nodiscard]] ViewFog ViewFogOf(const DistanceFog& fog);
 
 // What one 3D camera's lighting takes of the camera: its position, its exposure, its tonemapping curve, its colour
-// grading, its fog and its view-space depth row; no lights, no ambient light and no shadow (Queue3d's pass starts with it).
+// grading, its fog, its environment light and its view-space depth row; no lights, no ambient light and no shadow
+// (Queue3d's pass starts with it).
 [[nodiscard]] ViewLighting ViewLightingOf(const ExtractedCamera& camera);
 
 // The lights one 3D camera's pass holds (Pass3D::lighting; render-pipeline declaration 19.3 point 3), its

@@ -30,6 +30,14 @@
 
 namespace GYO::Engine::Render {
 
+// A camera's Skybox as extracted (C declaration 4.3 point 3): its cube's texture, its brightness (before the exposure)
+// and its rotation.
+struct CameraSkybox final {
+    TextureId cube;
+    float brightness = 0.0F;
+    Math::Quaternion rotation{};
+};
+
 // One camera of the source World as this frame's extract saw it.
 struct ExtractedCamera final {
     // The source entity (Kernel's EntityId).
@@ -68,6 +76,10 @@ struct ExtractedCamera final {
     // multisampled camera's: SsaoSkipped).
     std::optional<ScreenSpaceAmbientOcclusion> ssao;
     std::optional<SsaoPictures> ssaoPictures;
+    // A 3D camera's Skybox and EnvironmentMapLight with their cubes' textures (Environment.hpp); nullopt: none, or a cube
+    // not loaded yet or refused (RenderImages).
+    std::optional<CameraSkybox> skybox;
+    std::optional<ViewEnvironment> environment;
     Camera::ComputedCamera computed;
     // The camera's view (CameraView): world to clip space and view space, the one value the pipelines take.
     Camera::CameraView view;
@@ -118,7 +130,8 @@ struct Extracted2dItems final {
 // holds (its address, the image kept alive by RenderImages while it has a texture), with the filter and the format it
 // is sampled with (a material's texture, MaterialTexture::format; Rgba8Unorm for the 2D pipelines): one picture sampled
 // both as stored and decoded is two textures (SDL_GPU 3.4 has no view of another format, render-pipeline declaration
-// 13.1).
+// 13.1); and the shape it is sampled as (a Skybox's and an EnvironmentMapLight's pictures are cubes, C declaration 4.3
+// point 2).
 struct ImageKey final {
     std::string asset;
     std::uint64_t life = 0;
@@ -126,6 +139,7 @@ struct ImageKey final {
     const Image::ImageData* held = nullptr;
     TextureFilter filter = TextureFilter::Linear;
     TextureFormat format = TextureFormat::Rgba8Unorm;
+    TextureShape shape = TextureShape::Plane;
 
     friend auto operator<=>(const ImageKey&, const ImageKey&) = default;
 };
@@ -142,8 +156,19 @@ struct ResolvedImage final {
 
 // The format of the texture of an image stored as `image` and sampled as `sampled` asks (decoded to linear light when
 // SampledAsLinear(sampled), else as stored): the image's own blocks or pixels, as they are (render-pipeline F
-// declaration 1.3 point 7). nullopt: a BC5 picture decoded (it holds a normal map's data, not colours).
+// declaration 1.3 point 7); half floats are linear light either way. nullopt: a BC5 picture decoded (it holds a normal
+// map's data, not colours).
 [[nodiscard]] std::optional<TextureFormat> TextureFormatOf(Image::ImageFormat image, TextureFormat sampled) noexcept;
+
+// An image as a cube's faces (C declaration 4.3 point 2): a cube image as it is; a plane of one level whose height is six
+// times its width, the six faces stacked top to bottom in the cube's order (+X, -X, +Y, -Y, +Z, -Z: an LDR sky drawn as
+// one PNG, Bevy's reinterpret_stacked_2d_as_array(6), bevy_image/src/image.rs:1442-1470), as six faces of its width
+// (the same bytes). nullopt: neither (Bevy skips such a skybox, bevy_core_pipeline/src/skybox/mod.rs:261-281).
+struct CubeFaces final {
+    std::uint32_t size = 0;
+    std::uint32_t levels = 1;
+};
+[[nodiscard]] std::optional<CubeFaces> CubeOf(const Image::ImageData& image) noexcept;
 
 // render's Resource in the render World (sprite_render): the textures made from images, made the first time a
 // drawable shows the image (Bevy's RenderAssets<GpuImage>, made in prepare_assets, bevy_render/src/render_asset.rs:393).
@@ -154,9 +179,9 @@ public:
     static constexpr bool kInSummary = false;
     // The texture of image for this frame, made from its pixels (all its levels, in its format; TextureFormatOf) when
     // there is none (asked on textures); the white texture for no picture. Null image data (an asset not loaded, a null
-    // pointer): nullopt, the drawable is skipped. A picture that cannot be sampled as the key asks (TextureFormatOf):
-    // nullopt, counted once (Refused) until the picture changes. The size of the picture in pixels in size (1 x 1 for
-    // none).
+    // pointer): nullopt, the drawable is skipped. A picture that cannot be sampled as the key asks (TextureFormatOf, or
+    // its shape: CubeOf for a cube, a plane image for a plane): nullopt, counted once (Refused) until the picture
+    // changes. The size of the picture in pixels in size (a cube's face; 1 x 1 for none).
     std::optional<TextureId> Use(const ImageKey& key, const Image::ImageData* data, std::shared_ptr<const Image::ImageData> holder,
                                  RenderTextures& textures, Math::Vec2& size);
     // After a frame's extract: lets go of the textures of held images no drawable showed this frame.

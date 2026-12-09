@@ -1,0 +1,70 @@
+# 2026-12-09 渲染管線線 C3：skybox、IBL（`v8-arch-gyo2-render-c3`）
+
+Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（從 `gyo2` `79a2b4c73`，C4 #465 合併後），PR 見下（base `gyo2`）。作者 Opus 5.5／high。宣告：[C 段小宣告](../architecture/target/v2/render-c-shadow-environment-declaration.zh-Hant.md)第 4 節（實作補充第 4.7 節）。
+
+## 前提
+
+- 使用者動工前核准：HANDOFF `v8-arch-gyo2-approve-415-420`；Q-C3-1 A（建置時的處理器，C 頁第 6 節）。主會話排的順序：C4 → C3 → C2，各自從 gyo2 開 PR。
+- F1 的 KTX2 reader 已在 gyo2；cube 與 `Rgba16Float` 是 C3 放寬的那一半（第 4.6 節的停止條件：形狀對得上，沒碰到）。
+- 程式比宣告優先；偏離 Bevy 的地方寫衝突點與膠水（C 頁第 4.3 節的表、第 4.7 節）。
+
+## 事前宣告（D184）
+
+- **判定**：C 頁第 4.4 節 L1～L8。標籤：`[env-*]`（render.data、render.pipeline3d、render.extract）、`[ge-*]`（`sdl_gpu.environment`）、`[ib-*]`（`ibl_bake.process`、`ibl_bake.tool`）。
+- **突變**：新 `tests/common/render/environment_mutations.json`，15 個（門檻 15）。和第 4.5 節的預定差三個，換成三個（理由在目錄的 description 與 C 頁第 4.7 節第 12 點）。
+- **既有判定的改動**：`[gl-abi-resources]`（`sdl_gpu.shaders`）的期待值。`standard`、`standard_linear` 多讀環境的兩格（kLit＝陰影＋環境 diffuse＋環境 specular＋AO 的位元）。這是第 4.3 節第 4 點改了 ABI 的結果，判定守的性質（內建 shader 的資源數和 ABI 一致）不變，寫法不動。第 4.4 節寫「既有判定的改動：無」，這一列是宣告沒料到的（C4 同一列的先例）。`sdl_gpu linkage` 的配對數 128 → 130（天空的 vertex 配兩個 fragment variant；表外的內嵌 shader 本來就會讓它失敗）。
+
+## 卡片判（偏離宣告的地方）
+
+詳見 C 頁第 4.7 節，這裡只列要點：
+
+1. DI 改號 RD-22 → **RD-29**（D2 已用 RD-22）。
+2. 處理器要**配方檔**（`.ibl`，`image`／`ibl` → `image`／`ktx2`）：asset 規則 3 讓一張天空不能以 settings 烘成三張。
+3. 處理器 `render.ibl` 放 `engine/modules/render/tools/ibl/`（#399：擁有資料形式的 Module 寫），登記在 `mesh_render`（render 不是產品單位；抽天空的單位）。
+4. HDR 解碼放 image 的新單位 `GYO::ImageHdr`（IM-1、IM-3 補）。
+5. 濾波照 Bevy 移到 CPU，偏離三處：`ggx_vndf_pdf` 用切空間的視線、沒有藍雜訊、面內取樣不跨面。
+6. 全景圖的軸照 GYO 的左手世界（不鏡射）；輸入也收疊 6 面的 `.hdr`。
+7. 環境強度照原樣進 `GpuView`，曝光由材質對全部的光一起乘（突變「強度不乘曝光」換成「乘兩次」）。
+8. 天空 alpha 1；不混合、測深度但不寫深度的 draw 也在天空之前（Bevy 同）。
+
+## 做了什麼
+
+- **image**（前置 commit `1b4387854`）：`ImageFormat::Rgba16Float`、`ImageShape`、`Face()`；`ktx2` 第 2 版（cube、vkFormat 97）。本 commit：`HdrDecode.hpp`、`StbHdrDecode.cpp`（`GYO::ImageHdr`）。
+- **資料側**（render）：
+  - `Drawables.hpp`：`Skybox`、`EnvironmentMapLight`（預設 1000）。
+  - `RenderTextures.hpp`：`TextureFormat::Rgba16Float`、`TextureShape`、`TextureFaces`；`TextureBytes` 乘面數。
+  - `Pipeline2d.hpp/.cpp`：`ImageKey::shape`、`CubeOf`（cube 圖或疊 6 面）、`RenderImages` 的拒收與計數。
+  - `RenderCommands.hpp`：`ViewEnvironment`、`ViewLighting::environment`、`PassSkybox`、`Pass3D::skybox`。
+  - `Environment.hpp/.cpp`（新）：`CubeTextureOf`、`SkyboxOf`、`EnvironmentOf`；`Pipeline3d.cpp` 把天空放進 `Pass3D::skybox`（亮度乘曝光、旋轉取反、`viewFromClip`），`Lights.cpp` 的 `ViewLightingOf` 帶環境。
+  - `ShaderAbi.hpp`：`GpuView` 的環境欄位、view 貼圖格 2、3、`SkyboxParameters`。
+- **shader**：`Skybox.hlsli`、`skybox.vert`、`skybox.frag`、`skybox_linear.frag`；`Shadows.hlsli` 的 `ViewEnvironmentDiffuse/Specular`；`Pbr.hlsli` 的 `PbrEnvironmentLight`（Bevy `environment_map.wesl` 的移植）；`StandardMaterial.hlsli` 開 `GYO_VIEW_ENVIRONMENT`。
+- **Module**：`mesh_render` 的 `ExtractCameraEnvironment`（排在 `camera_render` 的 `ExtractCameraSettings` 之後；`CameraRenderModule.hpp` 多排序標籤 `ExtractCameraSettingsSystem`）；`world_render` 登記兩個元件。
+- **sdl_gpu**：`Rgba16Float`、cube 貼圖（每層每面上傳）、cube 的 view 貼圖（不是 cube 時綁黑的備用 cube、計數）、天空的 pipeline 與 `RecordSkybox`（在第一個「不是不混合且測深度」的 draw 之前）。
+- **工具**：`engine/modules/render/tools/ibl/`：`IblBake.hpp/.cpp`（`gyo_render_ibl`）、`IblTool.cpp`（`gyo_ibl_tool`）；`gyo_register_content_processor(NAME render.ibl … UNIT mesh_render TYPE image FROM ibl TO ktx2)`。
+
+## 測試
+
+- 新 `tests/common/render/EnvironmentTests.cpp`（L1、L2）；`PipelineWorldTests.cpp` 一案（L3，`[env-world-*]`）。
+- 新 `plugins/sdl_gpu/tests/EnvironmentTests.cpp`：`sdl_gpu.environment`（L4、L6），加 ABI 兩案（`[ge-sky-abi-*]`）。`LinkageTests.cpp` 配天空的兩個 variant。`LightingTests.cpp` 的 kLit（上面「既有判定的改動」）。
+- 新 `tests/common/render/IblBakeTests.cpp`（ctest `ibl_bake.process`）與 `test_ibl_tool.py`（ctest `ibl_bake.tool`）（L5）。
+- `PbrReference.hpp`（CPU 參考）加 `EnvironmentLight`，L4 的白爐與 specular 的期待值由它算。
+- image：`gyo_expect_links(gyo_image_hdr GYO::Base)`。
+
+## 結果（本機 macOS x64、Metal；L1 見下）
+
+- **cpu**：`render.*`、`image.*`、`cvtt.*`、`asset*`、`ibl_bake.process`、`ibl_bake.tool` 全過（20 個 ctest）。`ibl_bake.process` 第一次失敗在測試自己：`[ib-deterministic]` 把「寬 16」和「同 bytes」寫在同一個判定，diffuse 永遠 32 寬；拆成 `[ib-bake-size]` 與 `[ib-deterministic]`（期待值照宣告：diffuse 32）。
+- **全部 cpu／shader**（306 個 ctest）：第一次 5 個失敗，3 個是本卡的：
+  - `imgui.product`：`ExtractCameraEnvironment` 原本放 camera_render、讀 `AssetView`，camera_render 不依賴 world_asset，沒有 world_asset 的產品啟動時 R-6 失敗 → 移到 mesh_render（C 頁第 4.7 節第 3a 點）。
+  - `orchestration.guard`（O-6）：render 的 CMake 手寫 `GYO::Image`、`GYO::Json`、`GYO::Asset` → 工具的 lib 只連 `gyo_render`，由單位表帶。
+  - `os.boundary_guard`（R4）：`IblTool.cpp` 用 `std::filesystem::absolute` → `OS::Files::MakeAbsolute`。
+  - `gyo_os_tests`、`os.wake_fallback` 是並行滿載時的 60 s 逾時，單獨重跑都過（0.8 s、0.5 s）。修正後這 5 個與 `render.*`、`ibl_bake.*`、`sdl_gpu.environment` 重跑全過。
+- **gpu（Metal，L7）**：`sdl_gpu.*` 33 個 ctest 全過；`sdl_gpu.environment` 6 案。第一次兩案失敗，都在測試的輸入：
+  - `[ge-sky-faces]`：測試的 cube 每面 1×1，Metal 的 cube 濾波在面的邊緣混旁邊的面（seamless），中心也不是自己的顏色（實測 +X 是 248,97,69）。面的順序本身是對的；面改 4×4 後通過。
+  - `[ge-ambient-brighter]`：環境光給 {0.2, 0.1, 0}，乘曝光 0.0005 後畫面看不出差別；改成 cd/m² 的量級 {200, 100, 0}。`[ge-ambient-kept]`（和 CPU 參考比）原本就過。
+- **L5 的 1024 天空**：Linux 主機（192.168.3.20）這次連不上（ssh 22 埠拒絕連線），先在 Mac 量：4096×2048 的全景烘 1024，天空 0.5 s、diffuse 0.4 s、specular（11 層）1.5 s（i9-9980HK，16 執行緒；主 checkout `build/evidence/v8-arch-gyo2-render-c3/ibl_bake_1024_mac.txt`，腳本 `time_ibl_bake.py`）。離停止條件的 10 分鐘很遠；Linux 主機的實測等主機上線補。L1 的 Linux 跑 `ibl_bake.*`（cpu 標籤）。
+- **突變**：`environment_mutations.json` 15/15 killed（`environment_mutations_mac.txt`；GPU 的那些在 Metal 上跑）。
+- **既有突變**（D184：find 落在本卡改動範圍內的，含前置 commit `1b4387854`；`existing_mutations_mac.txt`）：29 條，28 killed、1 wrong_failure。
+  - find 因本卡的改動對不上的 7 條，照新程式改 find（和 replace，留同樣的錯）：`texture_mutations.json` 的 `tx-pixels-last-level`、`tx-ktx2-faces-unchecked`、`tx-block-part-image`、`tx-render-linear-misses-bc7-srgb`；`hdr_mutations.json` 的 `tm-srgb-sampled-as-bytes`；`view_fallback_mutations.json` 的 `rv-array-as-plane-texture`；`target_mutations.json` 的 `gt-feedback-drawn`。expect 都不動。
+  - `rv-array-as-plane-texture`：在 Metal 上是 wrong_failure。突變後把 array 當平面貼圖綁上，Metal 的 validation layer 在 draw 時 abort（`validateCommonDrawErrors`），沒跑到 `[gs-array-as-texture]`；測試仍失敗。本卡只把 `!tex->array` 換成 `tex->Plane()`，對這個測試的 array target 突變前後的行為和 gyo2 相同，所以判斷是平台差異（C1 時在哪個平台判 killed 未確認）；Lavapipe 上未確認（Linux 主機連不上、L1 不跑突變）。沒有加 `platforms`（那是改判定），交主會話。
+  - `hdr_mutations.json` 的 `tm-colour-space-encoded`：find 在 gyo2 基準點 `79a2b4c73` 就對不上（`ColourSpaceOf` 已改成 switch），不是本卡造成的，沒有動，列為後續小事。
+  - cvtt 的 `cv-whole-blocks-unchecked`（前置 commit 改過 expect）killed。
