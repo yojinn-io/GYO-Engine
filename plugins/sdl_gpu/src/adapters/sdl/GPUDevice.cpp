@@ -2193,14 +2193,14 @@ struct GPUDevice::State {
         // One view for the whole pass: each instance's world is applied in the vertex shader.
         const Abi::Mesh3DViewUniform view = Abi::ToUniform(pass);
         SDL_PushGPUVertexUniformData(cmd, Abi::kMesh3DViewUniformSlot, &view, sizeof(view));
-        // The pass's instances, bound once at the pass's first: a draw names its range by first_instance (as Bevy's
-        // draw_indexed(.., batch_range), bevy_pbr/src/render/mesh.rs:4734-4738); instance-rate inputs start there on
-        // every backend (Vulkan firstInstance, D3D12 StartInstanceLocation, Metal baseInstance). Only an instance id
-        // read in a shader would not (SDL_gpu.h, SDL_DrawGPUIndexedPrimitives); this one reads none.
-        if (instanced) {
-            const SDL_GPUBufferBinding instanceBinding{instances, instanceBase};
-            SDL_BindGPUVertexBuffers(render, Abi::kMesh3DInstanceSlot, &instanceBinding, 1);
-        }
+        // The pass's instances, bound once, at its first draw, after the draw's vertices (below): a draw names its range by
+        // first_instance (as Bevy's draw_indexed(.., batch_range), bevy_pbr/src/render/mesh.rs:4734-4738); instance-rate
+        // inputs start there on every backend (Vulkan firstInstance, D3D12 StartInstanceLocation, Metal baseInstance).
+        // Only an instance id read in a shader would not (SDL_gpu.h, SDL_DrawGPUIndexedPrimitives); this one reads none.
+        // Not before the loop: a sky drawn before the first draw would be drawn with the instance slot bound and the
+        // vertex slot before it not, and SDL's D3D12 backend sets every slot up to the last bound
+        // (SDL_gpu_d3d12.c:5028-5031: a null buffer read).
+        bool boundInstances = false;
         SDL_GPUGraphicsPipeline* boundPipeline = nullptr;
         SDL_GPUBuffer* boundVertices = nullptr;
         // Whether the pass's lights are bound (by its first lit draw), and its visibility ranges (by its first draw whose
@@ -2364,6 +2364,11 @@ struct GPUDevice::State {
                 SDL_BindGPUVertexBuffers(render, Abi::kMesh3DVertexSlot, &vb, 1);
                 SDL_BindGPUIndexBuffer(render, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
                 boundVertices = vb.buffer;
+            }
+            if (!boundInstances) {
+                const SDL_GPUBufferBinding instanceBinding{instances, instanceBase};
+                SDL_BindGPUVertexBuffers(render, Abi::kMesh3DInstanceSlot, &instanceBinding, 1);
+                boundInstances = true;
             }
             if constexpr (kColour) {
                 const auto same = [](const SDL_GPUTextureSamplerBinding& a, const SDL_GPUTextureSamplerBinding& b) {

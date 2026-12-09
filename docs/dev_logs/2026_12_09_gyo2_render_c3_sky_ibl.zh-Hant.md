@@ -76,4 +76,6 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（�
 - 測試：`[env-sky-after-opaque]`、`[env-sky-all-opaque]`、`[env-sky-no-draws]`（cpu，分界）、`[env-sky-extracted]`、`[env-sky-rotation]`（抽取時取逆）、`[env-sky-cube-from-world]`；half 的測試搬到 image（`ImageData: half floats`）、`[im-stacked]`。GPU 的 `[ge-sky-before-transparent]` 照給定的索引驗後端。
 - 突變：`env-sky-not-exposed`、`env-sky-rotation-not-inverted`（移到 `Environment.cpp`）、`env-sky-after-transparent`（移到 `Queue3d`，cpu）改 find；D184 相關 49 條（environment 15、find 落在改動行的 1、殺它的測試改過的 image 33）49/49 killed（`review_mutations_mac.txt`）。
 - 本機：render／image／sdl_gpu、`imgui.product`、兩個守衛 48 個 ctest 全過（Metal）。
+- L1（run 48246761768，審查修正前）：windows-x64 的 `sdl_gpu.environment` 一案失敗（WARP 上只有 -Z 面綠的 diffuse cube 讀成黑，見下）；macos-arm64 的 `object_fps_pvp.client.4` 逾時（和本卡無關，看 gyo2 含 #450 的 L1）。
+- WARP 探測（分支 `claude/gyo2-render-c3-warp-probe`，不合併；run 48254679808）：探測沒跑到，前面的 HDR 案 SIGSEGV。原因是審查修正後天空可以是 render pass 的第一個 draw，而 instance buffer 在迴圈前就綁在 slot 1、slot 0 還沒綁；SDL 的 D3D12 後端送出到最後一個綁過的 slot 為止（`SDL_gpu_d3d12.c:5028-5031`），讀到 null。只有混合 draw 的 pass（`drawsBefore` 0）在 D3D12 上都會這樣。修正：instance buffer 在第一個 draw 時、接在它的 vertex 之後綁；加 `[ge-sky-first]`（只有混合 draw、天空在最前）。Metal、Lavapipe 不送沒綁的 slot，沒出事。
 

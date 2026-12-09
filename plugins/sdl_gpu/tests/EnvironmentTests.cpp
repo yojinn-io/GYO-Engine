@@ -305,6 +305,22 @@ TEST_CASE("sdl_gpu environment: the sky where nothing opaque is drawn; a transpa
     CHECK_MESSAGE(Matches(picture, 4, 0, 8, 4, [](std::uint32_t, std::uint32_t) { return R::Color8{128, 128, 255, 255}; }),
                   "[ge-sky-before-transparent] the transparent draw blended over the sky (rows 0..4 are the top: y 4..8)");
 
+    // Only a blended draw: the sky before it (drawsBefore 0, the first draw of the render pass), the draw over it.
+    R::RenderCommands first;
+    first.passes.push_back(Clear(std::nullopt));
+    R::Pass3D firstPass = Scene();
+    firstPass.materials = {UnlitOf(R::TextureId{})};
+    SkyAlong(firstPass, cube, {0, 0, 1});
+    R::Draw3D& alone = Quad(firstPass, 4, 4, 8, 8, 0);
+    alone.blend = R::BlendMode::Alpha;
+    alone.depthWrite = false;
+    firstPass.instances.back().color = R::Color8{255, 255, 255, 128};
+    first.passes.push_back(std::move(firstPass));
+    const Picture skyFirst = c.Frame(first);
+    REQUIRE_MESSAGE(skyFirst.tally.skippedDraws == 0, skyFirst.tally.lastRefusal);
+    CHECK_MESSAGE(Matches(skyFirst, 4, 0, 8, 4, [](std::uint32_t, std::uint32_t) { return R::Color8{128, 128, 255, 255}; }),
+                  "[ge-sky-first] the sky as the pass's first draw, the blended draw over it");
+
     // Half the brightness: the sky's light halved, then encoded.
     R::RenderCommands dim;
     dim.passes.push_back(Clear(std::nullopt));
