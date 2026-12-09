@@ -1,5 +1,6 @@
 #include "doctest/doctest.h"
 
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -60,9 +61,11 @@ struct Ktx2 final {
         if (!lengths.empty()) return lengths[level];
         const ImageFormat format = vkFormat == Image::kVkFormatBc7SrgbBlock || vkFormat == Image::kVkFormatBc7UnormBlock
                                        ? ImageFormat::Bc7
-                                   : vkFormat == Image::kVkFormatBc5UnormBlock ? ImageFormat::Bc5
-                                                                               : ImageFormat::Rgba8;
-        return Image::LevelBytes(format, Image::LevelExtent(width, level), Image::LevelExtent(height, level));
+                                   : vkFormat == Image::kVkFormatBc5UnormBlock      ? ImageFormat::Bc5
+                                   : vkFormat == Image::kVkFormatR16G16B16A16Sfloat ? ImageFormat::Rgba16Float
+                                                                                    : ImageFormat::Rgba8;
+        return Image::LevelBytes(format, Image::LevelExtent(width, level), Image::LevelExtent(height, level)) *
+               (faces == 6 ? 6 : 1);
     }
 
     [[nodiscard]] Bytes Make() const {
@@ -142,6 +145,29 @@ TEST_CASE("Ktx2Loader reads each format with its colour space and every level as
     }
 }
 
+TEST_CASE("Ktx2Loader reads a cube of half floats: Linear, each level its six faces in order") {
+    const auto loaded = Load(Ktx2{.vkFormat = Image::kVkFormatR16G16B16A16Sfloat, .faces = 6, .levels = 3}.Make());
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->Format() == ImageFormat::Rgba16Float);
+    CHECK(loaded->GetColorSpace() == ColorSpace::Linear);
+    CHECK(loaded->Shape() == Image::ImageShape::Cube);
+    CHECK(loaded->Faces() == 6);
+    REQUIRE(loaded->LevelCount() == 3);
+    // A 4 by 4 face is 128 bytes, 2 by 2 32, 1 by 1 8; level i's byte b is 16 * i + b.
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        const std::size_t face = Image::LevelBytes(ImageFormat::Rgba16Float, 4u >> i, 4u >> i);
+        REQUIRE(loaded->Level(i).size() == face * 6);
+        for (std::uint32_t f = 0; f < 6; ++f) {
+            CAPTURE(f);
+            const auto bytes = loaded->Face(i, f);
+            REQUIRE(bytes.size() == face);
+            CHECK(bytes[0] == static_cast<std::uint8_t>((16 * i + f * face) % 256));
+            CHECK(bytes.data() == loaded->Level(i).data() + f * face);
+        }
+    }
+}
+
 TEST_CASE("Ktx2Loader rule 1: NotKtx2") {
     Expect({}, Ktx2LoaderCode::NotKtx2);
     Bytes bytes = Ktx2{}.Make();
@@ -159,17 +185,23 @@ TEST_CASE("Ktx2Loader rule 2: BadHeader") {
         Expect(Ktx2{.width = 0}.Make(), Ktx2LoaderCode::BadHeader);
         Expect(Ktx2{.height = 0}.Make(), Ktx2LoaderCode::BadHeader);
     }
-    SUBCASE("a depth, layers, a cube") {
+    SUBCASE("a depth, layers, faces other than 1 or 6, a cube that is not square") {
         Expect(Ktx2{.depth = 1}.Make(), Ktx2LoaderCode::BadHeader);
         Expect(Ktx2{.layers = 1}.Make(), Ktx2LoaderCode::BadHeader);
-        Expect(Ktx2{.faces = 6}.Make(), Ktx2LoaderCode::BadHeader);
+        Expect(Ktx2{.layers = 1, .faces = 6}.Make(), Ktx2LoaderCode::BadHeader);
         Expect(Ktx2{.faces = 0}.Make(), Ktx2LoaderCode::BadHeader);
+        Expect(Ktx2{.faces = 2}.Make(), Ktx2LoaderCode::BadHeader);
+        Expect(Ktx2{.faces = 5}.Make(), Ktx2LoaderCode::BadHeader);
+        Expect(Ktx2{.width = 4, .height = 2, .faces = 6}.Make(), Ktx2LoaderCode::BadHeader);
+        // Six square faces are a cube (version 2).
+        CHECK(Load(Ktx2{.faces = 6}.Make()).has_value());
     }
 }
 
 TEST_CASE("Ktx2Loader rule 3: UnsupportedFormat") {
-    // R8G8B8_SRGB, BC1_RGBA_SRGB_BLOCK, BC6H_UFLOAT_BLOCK, R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED.
-    for (const std::uint32_t vkFormat : {29u, 134u, 143u, 97u, 0u}) {
+    // R8G8B8_SRGB, BC1_RGBA_SRGB_BLOCK, BC6H_UFLOAT_BLOCK, R16G16B16A16_UNORM, R32G32B32A32_SFLOAT,
+    // VK_FORMAT_UNDEFINED.
+    for (const std::uint32_t vkFormat : {29u, 134u, 143u, 91u, 109u, 0u}) {
         CAPTURE(vkFormat);
         Expect(Ktx2{.vkFormat = vkFormat, .lengths = {64}}.Make(), Ktx2LoaderCode::UnsupportedFormat);
     }
@@ -195,6 +227,10 @@ TEST_CASE("Ktx2Loader rule 5: BadLevels") {
     SUBCASE("a level of the wrong length") {
         Expect(Ktx2{.levels = 2, .lengths = {64, 15}}.Make(), Ktx2LoaderCode::BadLevels);
         Expect(Ktx2{.levels = 2, .lengths = {65, 16}}.Make(), Ktx2LoaderCode::BadLevels);
+        // A cube's level is its six faces: one face's bytes are too few.
+        Expect(Ktx2{.faces = 6, .lengths = {64}}.Make(), Ktx2LoaderCode::BadLevels);
+        // A half float's pixel is 8 bytes.
+        Expect(Ktx2{.vkFormat = 97, .lengths = {64}}.Make(), Ktx2LoaderCode::BadLevels);
     }
     SUBCASE("a level outside the file") {
         Expect(Ktx2{.levels = 2, .shifted = 1, .shift = 1}.Make(), Ktx2LoaderCode::BadLevels);
@@ -242,7 +278,11 @@ TEST_CASE("WriteKtx2: the loader reads back what it writes, the levels from the 
     for (std::size_t i = 0; i < blocks.size(); ++i) blocks[i] = static_cast<std::uint8_t>(i * 13 + 1);
     const ImageData bc7(8, 8, ColorSpace::Linear, ImageFormat::Bc7, 4, blocks);
     const ImageData bc5(4, 4, ColorSpace::Linear, ImageFormat::Bc5, 3, std::vector<std::uint8_t>(48, 9));
-    for (const ImageData* image : {&rgba, &bc7, &bc5}) {
+    // A cube of half floats, 4 by 4, three levels: (128 + 32 + 8) bytes a face.
+    std::vector<std::uint8_t> halves(168 * 6);
+    for (std::size_t i = 0; i < halves.size(); ++i) halves[i] = static_cast<std::uint8_t>(i * 5 + 3);
+    const ImageData cube(4, 4, ColorSpace::Linear, ImageFormat::Rgba16Float, 3, halves, Image::ImageShape::Cube);
+    for (const ImageData* image : {&rgba, &bc7, &bc5, &cube}) {
         CAPTURE(Image::ToString(image->Format()));
         const Bytes bytes = Image::WriteKtx2(*image);
         const auto loaded = Load(bytes);
@@ -250,7 +290,9 @@ TEST_CASE("WriteKtx2: the loader reads back what it writes, the levels from the 
         CHECK(*loaded == *image);
         CHECK(Image::WriteKtx2(*image) == bytes);
         // KTX 2.0's level order and mip padding: level 0 last, each offset a multiple of lcm(4, the block's bytes).
-        const std::size_t alignment = image->Format() == ImageFormat::Rgba8 ? 4 : 16;
+        const std::size_t alignment = image->Format() == ImageFormat::Rgba8         ? 4
+                                      : image->Format() == ImageFormat::Rgba16Float ? 8
+                                                                                    : 16;
         std::uint64_t previous = 0;
         for (std::uint32_t i = image->LevelCount(); i-- > 0;) {
             std::uint64_t offset = 0;
@@ -286,5 +328,36 @@ TEST_CASE("Ktx2Loader reads a file written by the contract script, and WriteKtx2
         }
     }
     // The header, the data format descriptor, the level order and the padding WriteKtx2 writes are the script's.
+    CHECK(Image::WriteKtx2(*loaded) == file);
+}
+
+TEST_CASE("Ktx2Loader reads a cube written by the contract script, and WriteKtx2 writes the same bytes") {
+    // contract/rgba16f_cube_4x4_3levels.ktx2: make_ktx2_example.py, from the specification apart from WriteKtx2;
+    // R16G16B16A16_SFLOAT, a cube of 4 by 4 faces, three levels, every half of face f of level i the value 16 * i + f.
+    const Bytes file = ReadFile(std::filesystem::path(GYO_IMAGE_CONTRACT_DIR) / "rgba16f_cube_4x4_3levels.ktx2");
+    const auto loaded = Load(file);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->Format() == ImageFormat::Rgba16Float);
+    CHECK(loaded->Shape() == Image::ImageShape::Cube);
+    REQUIRE(loaded->LevelCount() == 3);
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        for (std::uint32_t f = 0; f < 6; ++f) {
+            CAPTURE(i);
+            CAPTURE(f);
+            const auto face = loaded->Face(i, f);
+            REQUIRE(face.size() == Image::LevelBytes(ImageFormat::Rgba16Float, 4u >> i, 4u >> i));
+            // The half of 16 * i + f (a whole number below 2048, so exact): sign 0, its exponent and mantissa.
+            const float value = static_cast<float>(16 * i + f);
+            int exponent = 0;
+            const float fraction = std::frexp(value, &exponent);
+            const std::uint16_t half = value == 0.0F ? 0
+                                                     : static_cast<std::uint16_t>(((exponent - 1 + 15) << 10) |
+                                                                                  static_cast<int>((fraction * 2.0F - 1.0F) * 1024.0F));
+            for (std::size_t b = 0; b < face.size(); b += 2) {
+                CAPTURE(b);
+                CHECK((face[b] | (face[b + 1] << 8)) == half);
+            }
+        }
+    }
     CHECK(Image::WriteKtx2(*loaded) == file);
 }
