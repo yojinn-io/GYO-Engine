@@ -55,6 +55,9 @@ struct ComposeCameraPassesSystem final {
 };
 
 // The post-processing Systems as order targets, in the order they run.
+struct QueueTaaPassesSystem final {
+    static constexpr std::string_view kName = "QueueTaaPasses";
+};
 struct QueueBloomPassesSystem final {
     static constexpr std::string_view kName = "QueueBloomPasses";
 };

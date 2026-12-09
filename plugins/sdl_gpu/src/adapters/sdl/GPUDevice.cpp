@@ -129,6 +129,7 @@ SDL_GPUTextureFormat SDLTargetFormat(const R::RenderTargetFormat format, const S
     case R::RenderTargetFormat::Rgba16Float: return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
     case R::RenderTargetFormat::Rgb10a2Unorm: return SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM;
     case R::RenderTargetFormat::R16Float: return SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
+    case R::RenderTargetFormat::Rg16Float: return SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
     }
     return SDL_GPU_TEXTUREFORMAT_INVALID;
 }
@@ -264,6 +265,11 @@ struct Pipeline3D {
     std::optional<MeshColour> colour;
     const EmbeddedShader* vertex = nullptr;
     bool dither = false;
+    // A TAA camera's prepass's (PrepassMotion): the format of the motion target after the normal target (INVALID: the
+    // motion is colour's own target, or there is none), and whether its vertex stage is the Engine's motion one, which
+    // reads the frame before at vertex buffer slots 2 and 3.
+    SDL_GPUTextureFormat secondFormat = SDL_GPU_TEXTUREFORMAT_INVALID;
+    bool motionVertex = false;
     SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
     bool depthTest = true;
     bool depthWrite = true;
@@ -271,12 +277,25 @@ struct Pipeline3D {
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
 };
 
-// A full-screen pass's pipeline and its key: its fragment shader, the target's format and samples and the pass's blend.
+// A TAA camera's prepass's motion (render's PassDepth::motion), for RecordMeshes: its target's format, whether the
+// normal target is before it (colour target 0, the motion 1) or not (the motion 0), where the frame before's vertices
+// and instances start in the frame's buffers (PassGeometry: right after the pass's own), and its fragment uniform.
+struct DepthMotion {
+    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    bool normals = false;
+    std::uint32_t previousVertexBase = 0;
+    std::uint32_t previousInstanceBase = 0;
+    Abi::PrepassMotionUniform uniform{};
+};
+
+// A full-screen pass's pipeline and its key: its fragment shader, the target's format and samples and the pass's blend,
+// and the formats of its other targets (PassFullscreen::moreTargets, written opaque).
 struct PipelineFullscreen {
     const EmbeddedShader* shader = nullptr;
     SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
     R::BlendMode blend = R::BlendMode::Opaque;
     SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
+    std::vector<SDL_GPUTextureFormat> moreFormats;
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
 };
 
@@ -299,7 +318,8 @@ constexpr SDL_GPUTextureFormat kDepthFormats[] = {SDL_GPU_TEXTUREFORMAT_D32_FLOA
                                                   SDL_GPU_TEXTUREFORMAT_D16_UNORM};
 
 // The bytes of a pass's own vertices and indices (Pass2D, Pass3D, PassDepth), and of its instances (Pass3D, PassDepth);
-// a full-screen pass has none.
+// a full-screen pass has none. A TAA camera's prepass (PassDepth::motion) also has the frame before's vertices and
+// instances (PassDepth::previousVertices, previousInstances), placed right after its own of each kind.
 struct PassGeometry {
     const std::uint8_t* vertices = nullptr;
     std::uint64_t vertexBytes = 0;
@@ -307,6 +327,14 @@ struct PassGeometry {
     std::uint64_t indexBytes = 0;
     const std::uint8_t* instances = nullptr;
     std::uint64_t instanceBytes = 0;
+    const std::uint8_t* previousVertices = nullptr;
+    std::uint64_t previousVertexBytes = 0;
+    const std::uint8_t* previousInstances = nullptr;
+    std::uint64_t previousInstanceBytes = 0;
+
+    // All of each kind the pass places.
+    [[nodiscard]] std::uint64_t AllVertexBytes() const noexcept { return vertexBytes + previousVertexBytes; }
+    [[nodiscard]] std::uint64_t AllInstanceBytes() const noexcept { return instanceBytes + previousInstanceBytes; }
 };
 
 PassGeometry BytesOf(const R::MeshGeometry& g) {
@@ -322,7 +350,16 @@ PassGeometry GeometryOf(const R::RenderPass& pass) {
                                                   reinterpret_cast<const std::uint8_t*>(p.indices.data()), p.indices.size() * sizeof(std::uint32_t)};
                           },
                           [](const R::Pass3D& p) { return BytesOf(p); },
-                          [](const R::PassDepth& p) { return BytesOf(p); },
+                          [](const R::PassDepth& p) {
+                              PassGeometry g = BytesOf(p);
+                              if (p.motion) {
+                                  g.previousVertices = reinterpret_cast<const std::uint8_t*>(p.previousVertices.data());
+                                  g.previousVertexBytes = p.previousVertices.size() * sizeof(R::Vertex3D);
+                                  g.previousInstances = reinterpret_cast<const std::uint8_t*>(p.previousInstances.data());
+                                  g.previousInstanceBytes = p.previousInstances.size() * sizeof(R::Instance3D);
+                              }
+                              return g;
+                          },
                           // One triangle of no vertex input.
                           [](const R::PassFullscreen&) { return PassGeometry{}; },
                           [](const R::PassResolve&) { return PassGeometry{}; },
@@ -471,6 +508,12 @@ struct GPUDevice::State {
     const EmbeddedShader* meshVertexDither = nullptr;
     const EmbeddedShader* depthFragmentDither = nullptr;
     const EmbeddedShader* prepassNormalDither = nullptr;
+    // A TAA camera's prepass's stages (ShaderAbi.hpp's motion prepass section): the Engine's motion vertex stage and its
+    // dithered variant, and the motion fragment stages by PrepassMotionFragmentSource's index (normals 4, static 2,
+    // dither 1); made the first time a pass draws motion (MadeShaderOf).
+    const EmbeddedShader* prepassMotionVertex = nullptr;
+    const EmbeddedShader* prepassMotionVertexDither = nullptr;
+    std::array<const EmbeddedShader*, 8> prepassMotionFragments{};
     // A game shader's variant the render World handed over (RenderShaders::Loaded, render-pipeline declaration 18.3
     // point 4): its code copied and seen as an EmbeddedShader, kept by its id until RenderShaders lets go of the id
     // (its id then stands for nothing) or another World draws (ForgetShaders).
@@ -712,13 +755,16 @@ struct GPUDevice::State {
     // depth and cull, made the first time it is asked for (the shaders too); nullptr when SDL refuses. Depth: LESS_OR_EQUAL when the draw tests, ALWAYS and no
     // write when it does not. Cull Back leaves out the triangles that are clockwise on the screen (counter-clockwise is
     // the front, as Bevy's). colour: none for a depth-only pass's (its shaders, no colour target).
+    // secondFormat, motionVertex: a TAA camera's prepass's (Pipeline3D): a second colour target (the motion after the
+    // normals), and the Engine's motion vertex stage in place of the Engine's other ones.
     SDL_GPUGraphicsPipeline* Pipeline3DFor(const std::optional<MeshColour>& colour, const EmbeddedShader* vertexStage, const SDL_GPUSampleCount samples,
-                                           const R::MeshDraw& draw, std::string& error) {
+                                           const R::MeshDraw& draw, std::string& error,
+                                           const SDL_GPUTextureFormat secondFormat = SDL_GPU_TEXTUREFORMAT_INVALID, const bool motionVertex = false) {
         const bool writes = draw.depthTest && draw.depthWrite;
         const bool dither = draw.crossfade;
         for (const Pipeline3D& p : pipelines3d) {
-            if (p.samples == samples && p.colour == colour && p.vertex == vertexStage && p.dither == dither && p.depthTest == draw.depthTest &&
-                p.depthWrite == writes && p.cull == draw.cull) {
+            if (p.samples == samples && p.colour == colour && p.vertex == vertexStage && p.dither == dither && p.secondFormat == secondFormat &&
+                p.motionVertex == motionVertex && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) {
                 return p.pipeline;
             }
         }
@@ -729,22 +775,40 @@ struct GPUDevice::State {
             if (fragmentShader == nullptr) return nullptr;
         }
         SDL_GPUShader* vertexShader = depthOnly ? depthVertex : meshVertex;
-        if (vertexStage != nullptr || dither) {
+        if (motionVertex) {
+            GYO_ASSERT(vertexStage == nullptr && "the Engine's motion vertex stage stands in for the Engine's own alone");
+            vertexShader = MadeShaderOf(dither ? *prepassMotionVertexDither : *prepassMotionVertex, error);
+            if (vertexShader == nullptr) return nullptr;
+        } else if (vertexStage != nullptr || dither) {
             vertexShader = MadeShaderOf(vertexStage != nullptr ? *vertexStage : *meshVertexDither, error);
             if (vertexShader == nullptr) return nullptr;
         }
-        const SDL_GPUColorTargetDescription target = depthOnly ? SDL_GPUColorTargetDescription{} : ColorTarget(colour->format, colour->blend);
-        // Slot 0 per vertex, slot 1 per instance (ShaderAbi.hpp).
-        SDL_GPUVertexBufferDescription buffers[2]{};
+        GYO_ASSERT((secondFormat == SDL_GPU_TEXTUREFORMAT_INVALID || !depthOnly) && "a second colour target after a first");
+        const SDL_GPUColorTargetDescription targets[2]{depthOnly ? SDL_GPUColorTargetDescription{} : ColorTarget(colour->format, colour->blend),
+                                                       ColorTarget(secondFormat, R::BlendMode::Opaque)};
+        const std::uint32_t colourTargets = depthOnly ? 0 : (secondFormat != SDL_GPU_TEXTUREFORMAT_INVALID ? 2 : 1);
+        // Slot 0 per vertex, slot 1 per instance (ShaderAbi.hpp); the motion vertex stage's slot 2 per instance (the frame
+        // before's instances) and slot 3 per vertex (the frame before's vertices).
+        SDL_GPUVertexBufferDescription buffers[4]{};
         buffers[0].slot = Abi::kMesh3DVertexSlot;
         buffers[0].pitch = Abi::kMesh3DVertexStride;
         buffers[0].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
         buffers[1].slot = Abi::kMesh3DInstanceSlot;
         buffers[1].pitch = Abi::kMesh3DInstanceStride;
         buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+        buffers[2].slot = Abi::kPrepassMotionPreviousInstanceSlot;
+        buffers[2].pitch = Abi::kMesh3DInstanceStride;
+        buffers[2].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+        buffers[3].slot = Abi::kPrepassMotionPreviousVertexSlot;
+        buffers[3].pitch = Abi::kMesh3DVertexStride;
+        buffers[3].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
         // One attribute per location (ShaderAbi.hpp): location i at index i.
         constexpr std::uint32_t kAttributes = Abi::kMesh3DVisibilityRangeLocation + 1;
-        SDL_GPUVertexAttribute attributes[kAttributes]{};
+        constexpr std::uint32_t kMotionAttributes = Abi::kPrepassMotionPreviousPositionLocation + 1;
+        static_assert(Abi::kPrepassMotionPreviousWorldLocation == kAttributes &&
+                      Abi::kPrepassMotionPreviousPositionLocation == Abi::kPrepassMotionPreviousWorldLocation + Abi::kMesh3DWorldColumns,
+                      "the motion vertex stage's inputs follow Mesh3DVertex's");
+        SDL_GPUVertexAttribute attributes[kMotionAttributes]{};
         const auto at = [&](const std::uint32_t location, const std::uint32_t slot, const SDL_GPUVertexElementFormat format,
                             const std::uint32_t offset) { attributes[location] = {location, slot, format, offset}; };
         at(Abi::kMesh3DPositionLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DPositionOffset);
@@ -758,14 +822,20 @@ struct GPUDevice::State {
         at(Abi::kMesh3DTangentLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Abi::kMesh3DTangentOffset);
         at(Abi::kMesh3DFlagsLocation, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_UINT, Abi::kMesh3DFlagsOffset);
         at(Abi::kMesh3DVisibilityRangeLocation, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_UINT, Abi::kMesh3DVisibilityRangeOffset);
+        for (std::uint32_t column = 0; column < Abi::kMesh3DWorldColumns; ++column) {
+            at(Abi::kPrepassMotionPreviousWorldLocation + column, Abi::kPrepassMotionPreviousInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+               Abi::kMesh3DWorldOffset + column * 4 * static_cast<std::uint32_t>(sizeof(float)));
+        }
+        at(Abi::kPrepassMotionPreviousPositionLocation, Abi::kPrepassMotionPreviousVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+           Abi::kMesh3DPositionOffset);
         SDL_GPUGraphicsPipelineCreateInfo info{};
         // A depth-only pass's vertex stage reads the position and the world alone; the other inputs stay bound.
         info.vertex_shader = vertexShader;
         info.fragment_shader = fragmentShader;
         info.vertex_input_state.vertex_buffer_descriptions = buffers;
-        info.vertex_input_state.num_vertex_buffers = 2;
+        info.vertex_input_state.num_vertex_buffers = motionVertex ? 4 : 2;
         info.vertex_input_state.vertex_attributes = attributes;
-        info.vertex_input_state.num_vertex_attributes = kAttributes;
+        info.vertex_input_state.num_vertex_attributes = motionVertex ? kMotionAttributes : kAttributes;
         info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
         info.rasterizer_state.cull_mode = draw.cull == R::CullMode::Back ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE;
@@ -777,8 +847,8 @@ struct GPUDevice::State {
         info.depth_stencil_state.compare_op = draw.depthTest ? SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPU_COMPAREOP_ALWAYS;
         info.depth_stencil_state.enable_depth_write = writes;
         info.multisample_state.sample_count = samples;
-        info.target_info.color_target_descriptions = depthOnly ? nullptr : &target;
-        info.target_info.num_color_targets = depthOnly ? 0 : 1;
+        info.target_info.color_target_descriptions = depthOnly ? nullptr : targets;
+        info.target_info.num_color_targets = colourTargets;
         info.target_info.depth_stencil_format = depthFormat;
         info.target_info.has_depth_stencil_target = true;
         SDL_GPUGraphicsPipeline* made = SDL_CreateGPUGraphicsPipeline(device, &info);
@@ -786,7 +856,7 @@ struct GPUDevice::State {
             error = SDLError("SDL_CreateGPUGraphicsPipeline");
             return nullptr;
         }
-        pipelines3d.push_back(Pipeline3D{colour, vertexStage, dither, samples, draw.depthTest, writes, draw.cull, made});
+        pipelines3d.push_back(Pipeline3D{colour, vertexStage, dither, secondFormat, motionVertex, samples, draw.depthTest, writes, draw.cull, made});
         return made;
     }
 
@@ -866,13 +936,17 @@ struct GPUDevice::State {
     // The full-screen pipeline of a fragment shader and a target format and samples, made the first time it is asked for
     // (the shader too); nullptr when SDL refuses. One triangle of no vertex input, no depth, the colour put by blend.
     SDL_GPUGraphicsPipeline* PipelineFullscreenFor(const EmbeddedShader& shader, const SDL_GPUTextureFormat format, const R::BlendMode blend,
-                                                   const SDL_GPUSampleCount samples, std::string& error) {
+                                                   const SDL_GPUSampleCount samples, std::string& error,
+                                                   const std::vector<SDL_GPUTextureFormat>& moreFormats = {}) {
         for (const PipelineFullscreen& p : pipelinesFullscreen) {
-            if (p.shader == &shader && p.format == format && p.blend == blend && p.samples == samples) return p.pipeline;
+            if (p.shader == &shader && p.format == format && p.blend == blend && p.samples == samples && p.moreFormats == moreFormats) {
+                return p.pipeline;
+            }
         }
         SDL_GPUShader* fragmentShader = MadeShaderOf(shader, error);
         if (fragmentShader == nullptr) return nullptr;
-        const SDL_GPUColorTargetDescription target = ColorTarget(format, blend);
+        std::vector<SDL_GPUColorTargetDescription> targetDescriptions{ColorTarget(format, blend)};
+        for (const SDL_GPUTextureFormat more : moreFormats) targetDescriptions.push_back(ColorTarget(more, R::BlendMode::Opaque));
         SDL_GPUGraphicsPipelineCreateInfo info{};
         info.vertex_shader = fullscreenVertex;
         info.fragment_shader = fragmentShader;
@@ -880,14 +954,14 @@ struct GPUDevice::State {
         info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
         info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
         info.multisample_state.sample_count = samples;
-        info.target_info.color_target_descriptions = &target;
-        info.target_info.num_color_targets = 1;
+        info.target_info.color_target_descriptions = targetDescriptions.data();
+        info.target_info.num_color_targets = static_cast<std::uint32_t>(targetDescriptions.size());
         SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
         if (pipeline == nullptr) {
             error = SDLError("SDL_CreateGPUGraphicsPipeline");
             return nullptr;
         }
-        pipelinesFullscreen.push_back(PipelineFullscreen{&shader, format, blend, samples, pipeline});
+        pipelinesFullscreen.push_back(PipelineFullscreen{&shader, format, blend, samples, moreFormats, pipeline});
         return pipeline;
     }
 
@@ -1259,9 +1333,9 @@ struct GPUDevice::State {
         for (std::size_t p = 0; p < commands.passes.size(); ++p) {
             if (!resolved[p]) continue;
             const PassGeometry g = GeometryOf(commands.passes[p]);
-            vertexBytes += g.vertexBytes;
+            vertexBytes += g.AllVertexBytes();
             indexBytes += g.indexBytes;
-            instanceBytes += g.instanceBytes;
+            instanceBytes += g.AllInstanceBytes();
         }
         frame.total = AlignUp(frame.total);
         frame.vertexOffset = frame.total;
@@ -1282,11 +1356,13 @@ struct GPUDevice::State {
             if (!resolved[p]) continue;
             const PassGeometry g = GeometryOf(commands.passes[p]);
             geometry.push_back(Upload{v, g.vertices, g.vertexBytes});
+            geometry.push_back(Upload{v + g.vertexBytes, g.previousVertices, g.previousVertexBytes});
             geometry.push_back(Upload{i, g.indices, g.indexBytes});
             geometry.push_back(Upload{n, g.instances, g.instanceBytes});
-            v += g.vertexBytes;
+            geometry.push_back(Upload{n + g.instanceBytes, g.previousInstances, g.previousInstanceBytes});
+            v += g.AllVertexBytes();
             i += g.indexBytes;
-            n += g.instanceBytes;
+            n += g.AllInstanceBytes();
         }
     }
 
@@ -1640,9 +1716,9 @@ struct GPUDevice::State {
             passTiming.recorded = true;
             passTiming.cpu = Engine::Time::Now() - began;
             const PassGeometry g = GeometryOf(item);
-            vertexBase += static_cast<std::uint32_t>(g.vertexBytes);
+            vertexBase += static_cast<std::uint32_t>(g.AllVertexBytes());
             indexBase += static_cast<std::uint32_t>(g.indexBytes);
-            instanceBase += static_cast<std::uint32_t>(g.instanceBytes);
+            instanceBase += static_cast<std::uint32_t>(g.AllInstanceBytes());
         }
         if (main && !mainBegun) {
             const SDL_GPUColorTargetInfo clear = StartColour(*main, std::nullopt, mainBegun);
@@ -2030,12 +2106,39 @@ struct GPUDevice::State {
                     normalsFormat = it->second.format;
                 }
             }
+            // Its motion target (a TAA camera's prepass's, D declaration 3.3 point 8), cleared to no motion, after the normals:
+            // as the normals, one without a texture or of another size than the depth is not drawn (counted), the depth is.
+            std::array<SDL_GPUColorTargetInfo, 2> colours{};
+            std::uint32_t colourCount = 0;
+            if (normals) colours[colourCount++] = *normals;
+            std::optional<DepthMotion> motion;
+            if (pass.motion) {
+                const auto it = targets.find(pass.motion->value);
+                if (it == targets.end() || it->second.texture == nullptr || it->second.size != on.size || it->second.samples != on.samples) {
+                    tally.skippedDraws += pass.draws.size();
+                    tally.lastRefusal = "a depth-only pass's motion target has no GPU texture or is not of its depth's size and samples";
+                } else {
+                    GYO_ASSERT(!it->second.isDepth && !it->second.array && "a depth-only pass's motion is a colour plane");
+                    static_cast<void>(BeginWrite(it->second));
+                    SDL_GPUColorTargetInfo colour{};
+                    colour.texture = it->second.texture;
+                    colour.load_op = SDL_GPU_LOADOP_CLEAR;
+                    colour.store_op = SDL_GPU_STOREOP_STORE;
+                    colour.clear_color = SDL_FColor{0.0F, 0.0F, 0.0F, 0.0F};
+                    colour.cycle = true;
+                    colours[colourCount++] = colour;
+                    motion = DepthMotion{it->second.format, normals.has_value(),
+                                         vertexBase + static_cast<std::uint32_t>(pass.vertices.size() * sizeof(R::Vertex3D)),
+                                         instanceBase + static_cast<std::uint32_t>(pass.instances.size() * sizeof(R::Instance3D)),
+                                         Abi::ToPrepassMotionUniform(pass.motionClipFromWorld, pass.previousClipFromWorld)};
+                }
+            }
             const bool undefined = BeginWrite(*on.target);
-            RecordMeshes(cmd, on, writes, normals ? &*normals : nullptr, normalsFormat, on.texture, pass.clearDepth || undefined, pass, draws,
-                         pass.materials, nullptr, ranges, nullptr, vertexBase, indexBase, instanceBase, tally);
+            RecordMeshes(cmd, on, writes, colourCount > 0 ? colours.data() : nullptr, normalsFormat, on.texture, pass.clearDepth || undefined, pass,
+                         draws, pass.materials, nullptr, ranges, nullptr, vertexBase, indexBase, instanceBase, tally, motion ? &*motion : nullptr);
             return;
         }
-        GYO_ASSERT(!pass.normals && "a depth-only pass on an array target writes no normals");
+        GYO_ASSERT(!pass.normals && !pass.motion && "a depth-only pass on an array target writes no normals and no motion");
         // SDL_GPU 3.4 makes no 2D array a depth target (SDL_gpu.c:1346-1348): drawn on the scratch depth, copied into
         // the layer (and, for a pass that keeps the layer's depth, copied out of it first). Without the scratch nothing
         // is drawn on the layer: it is not begun.
@@ -2078,8 +2181,9 @@ struct GPUDevice::State {
                       const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depth, const bool clearDepth, const R::MeshGeometry& pass,
                       const std::span<const Draw> draws, const std::span<const R::ExtractedMaterial> materials, const LightBuffers* lights,
                       SDL_GPUBuffer* ranges, const R::ViewLighting* lighting, const std::uint32_t vertexBase, const std::uint32_t indexBase,
-                      const std::uint32_t instanceBase, FrameTally& tally) {
+                      const std::uint32_t instanceBase, FrameTally& tally, const DepthMotion* motion = nullptr) {
         constexpr bool kColour = std::is_same_v<Draw, R::Draw3D>;
+        GYO_ASSERT((motion == nullptr || (!kColour && colour != nullptr)) && "a depth-only pass's motion is among its colour targets");
         static_assert(kColour || std::is_same_v<Draw, R::DepthDraw>, "a 3D pass's draws or a depth-only pass's");
         GYO_ASSERT((colour != nullptr || !kColour) && "a 3D pass's draws on its colour");
         const R::TargetSize size = on.size;
@@ -2093,7 +2197,8 @@ struct GPUDevice::State {
         depthTarget.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
         depthTarget.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         depthTarget.cycle = clearDepth;
-        SDL_GPURenderPass* render = SDL_BeginGPURenderPass(cmd, colour, colour != nullptr ? 1 : 0, &depthTarget);
+        const std::uint32_t colourTargets = colour == nullptr ? 0 : (motion != nullptr && motion->normals ? 2 : 1);
+        SDL_GPURenderPass* render = SDL_BeginGPURenderPass(cmd, colour, colourTargets, &depthTarget);
         const R::PixelRect area = R::ViewportOf(pass, size);
         const bool drawable = area.width != 0 && area.height != 0;
         // Clip space lands on the viewport; clipping keeps every triangle inside it (no scissor needed).
@@ -2116,6 +2221,15 @@ struct GPUDevice::State {
         if (instanced) {
             const SDL_GPUBufferBinding instanceBinding{instances, instanceBase};
             SDL_BindGPUVertexBuffers(render, Abi::kMesh3DInstanceSlot, &instanceBinding, 1);
+        }
+        // A TAA camera's prepass: its views for the motion fragment stages, and the frame before's instances beside the
+        // pass's (the same first_instance names both).
+        if (motion != nullptr) {
+            SDL_PushGPUFragmentUniformData(cmd, 0, &motion->uniform, sizeof(motion->uniform));
+            if (instanced) {
+                const SDL_GPUBufferBinding previousBinding{instances, motion->previousInstanceBase};
+                SDL_BindGPUVertexBuffers(render, Abi::kPrepassMotionPreviousInstanceSlot, &previousBinding, 1);
+            }
         }
         SDL_GPUGraphicsPipeline* boundPipeline = nullptr;
         SDL_GPUBuffer* boundVertices = nullptr;
@@ -2159,12 +2273,16 @@ struct GPUDevice::State {
             if (draw.indexCount == 0 || draw.instanceCount == 0 || !drawable || !instanced) continue;
             SDL_GPUBufferBinding vb{};
             SDL_GPUBufferBinding ib{};
+            // The frame before's vertices (a TAA camera's prepass): the pass's own beside its own (the same vertex offset
+            // names both), a retained mesh's its own.
+            SDL_GPUBufferBinding previousVb{};
             if (draw.mesh.value == 0) {
                 GYO_ASSERT(draw.indexOffset <= pass.indices.size() && draw.indexCount <= pass.indices.size() - draw.indexOffset &&
                            "a draw's indices outside its pass");
                 if (!own) continue;
                 vb = SDL_GPUBufferBinding{vertices, vertexBase};
                 ib = SDL_GPUBufferBinding{indices, indexBase};
+                if (motion != nullptr) previousVb = SDL_GPUBufferBinding{vertices, motion->previousVertexBase};
             } else {
                 const auto it = meshes.find(draw.mesh.value);
                 if (it == meshes.end()) {
@@ -2175,6 +2293,7 @@ struct GPUDevice::State {
                            "a draw's indices outside its mesh");
                 vb = SDL_GPUBufferBinding{it->second.vertices, 0};
                 ib = SDL_GPUBufferBinding{it->second.indices, 0};
+                previousVb = vb;
             }
             std::optional<MeshColour> output;
             // The material's own vertex stage (nullptr: the Engine's).
@@ -2249,9 +2368,17 @@ struct GPUDevice::State {
                     material = &materials[*draw.material];
                     if (!vertexStageOf(*material, R::VertexKey(R::ShaderPass::Prepass, draw.crossfade), vertexStage)) continue;
                 }
-                if (colour != nullptr) output = MeshColour{draw.crossfade ? prepassNormalDither : prepassNormal, colourFormat, R::BlendMode::Opaque};
+                if (motion != nullptr) {
+                    // A material's own vertex stage gives no position of the frame before: its static fragment stage.
+                    const std::size_t index = (motion->normals ? 4 : 0) + (vertexStage != nullptr ? 2 : 0) + (draw.crossfade ? 1 : 0);
+                    output = MeshColour{prepassMotionFragments[index], motion->normals ? colourFormat : motion->format, R::BlendMode::Opaque};
+                } else if (colour != nullptr) {
+                    output = MeshColour{draw.crossfade ? prepassNormalDither : prepassNormal, colourFormat, R::BlendMode::Opaque};
+                }
             }
-            SDL_GPUGraphicsPipeline* pipeline = Pipeline3DFor(output, vertexStage, on.samples, draw, tally.lastRefusal);
+            const SDL_GPUTextureFormat secondFormat = motion != nullptr && motion->normals ? motion->format : SDL_GPU_TEXTUREFORMAT_INVALID;
+            SDL_GPUGraphicsPipeline* pipeline =
+                Pipeline3DFor(output, vertexStage, on.samples, draw, tally.lastRefusal, secondFormat, motion != nullptr && vertexStage == nullptr);
             if (pipeline == nullptr) {
                 ++tally.skippedDraws;
                 continue;
@@ -2264,6 +2391,7 @@ struct GPUDevice::State {
             if (vb.buffer != boundVertices) {
                 SDL_BindGPUVertexBuffers(render, Abi::kMesh3DVertexSlot, &vb, 1);
                 SDL_BindGPUIndexBuffer(render, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                if (motion != nullptr) SDL_BindGPUVertexBuffers(render, Abi::kPrepassMotionPreviousVertexSlot, &previousVb, 1);
                 boundVertices = vb.buffer;
             }
             if constexpr (kColour) {
@@ -2404,7 +2532,28 @@ struct GPUDevice::State {
     // target, or SDL refuses the pipeline.
     void RecordPassFullscreen(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo& colour,
                               const R::PassFullscreen& pass, FrameTally& tally) {
-        SDL_GPURenderPass* render = SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr);
+        // Its other targets (PassFullscreen::moreTargets: a TAA pass's next history), after its own: each a colour plane
+        // of the target's size and samples, else the pass is not drawn (counted). Kept where the pass draws nothing (its
+        // viewport's outside) unless never drawn before.
+        std::vector<SDL_GPUColorTargetInfo> colours{colour};
+        std::vector<SDL_GPUTextureFormat> moreFormats;
+        for (const R::TextureId more : pass.moreTargets) {
+            const auto it = targets.find(more.value);
+            if (it == targets.end() || it->second.texture == nullptr || it->second.isDepth || it->second.array || it->second.size != on.size ||
+                it->second.samples != on.samples) {
+                ++tally.skippedDraws;
+                tally.lastRefusal = "a full-screen pass's other target has no GPU texture or is not a colour plane of its target's size and samples";
+                return;
+            }
+            const bool undefined = BeginWrite(it->second);
+            SDL_GPUColorTargetInfo info{};
+            info.texture = it->second.texture;
+            info.load_op = undefined ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+            info.store_op = SDL_GPU_STOREOP_STORE;
+            colours.push_back(info);
+            moreFormats.push_back(it->second.format);
+        }
+        SDL_GPURenderPass* render = SDL_BeginGPURenderPass(cmd, colours.data(), static_cast<std::uint32_t>(colours.size()), nullptr);
         const R::PixelRect area = R::ViewportOf(pass, on.size);
         const EmbeddedShader* shader = ShaderOf(pass.shader);
         const auto skip = [&](std::string why) {
@@ -2430,7 +2579,7 @@ struct GPUDevice::State {
             if (!in || in->array || SamplesOwnTarget(writes, input)) return skip({});
             bindings.push_back(SDL_GPUTextureSamplerBinding{in->texture, in->filter == R::TextureFilter::Nearest ? nearest : linear});
         }
-        SDL_GPUGraphicsPipeline* pipeline = PipelineFullscreenFor(*shader, on.format, pass.blend, on.samples, tally.lastRefusal);
+        SDL_GPUGraphicsPipeline* pipeline = PipelineFullscreenFor(*shader, on.format, pass.blend, on.samples, tally.lastRefusal, moreFormats);
         if (pipeline == nullptr) return skip({});
         const SDL_GPUViewport viewport{static_cast<float>(area.x), static_cast<float>(area.y), static_cast<float>(area.width),
                                        static_cast<float>(area.height), 0.0F, 1.0F};
@@ -2515,6 +2664,14 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     state->prepassNormalDither = FindEmbeddedShader(Abi::ShaderName(Abi::kPrepassNormalDitherFragmentSource));
     GYO_ASSERT(state->prepassNormal != nullptr && state->meshVertexDither != nullptr && state->depthFragmentDither != nullptr &&
                state->prepassNormalDither != nullptr && "the Engine's prepass and dithered mesh stages are compiled into sdl_gpu");
+    state->prepassMotionVertex = FindEmbeddedShader(Abi::ShaderName(Abi::kPrepassMotionVertexSource));
+    state->prepassMotionVertexDither = FindEmbeddedShader(Abi::ShaderName(Abi::kPrepassMotionDitherVertexSource));
+    for (std::size_t i = 0; i < state->prepassMotionFragments.size(); ++i) {
+        state->prepassMotionFragments[i] = FindEmbeddedShader(Abi::ShaderName(Abi::PrepassMotionFragmentSource((i & 4) != 0, (i & 2) != 0, (i & 1) != 0)));
+        GYO_ASSERT(state->prepassMotionFragments[i] != nullptr && "the Engine's motion prepass stages are compiled into sdl_gpu");
+    }
+    GYO_ASSERT(state->prepassMotionVertex != nullptr && state->prepassMotionVertexDither != nullptr &&
+               "the Engine's motion prepass stages are compiled into sdl_gpu");
     state->linear = MakeSampler(state->device, SDL_GPU_FILTER_LINEAR);
     state->nearest = MakeSampler(state->device, SDL_GPU_FILTER_NEAREST);
     state->comparison = MakeComparisonSampler(state->device);

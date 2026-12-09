@@ -19,6 +19,7 @@
 #include "engine/model/ModelData.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Pipeline3d.hpp"
+#include "engine/render/Prepass.hpp"
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTextures.hpp"
@@ -1010,4 +1011,106 @@ TEST_CASE("compose: post-processing writes: each pass reads the current picture 
     R::ExtractedCamera plain = Camera3d(std::nullopt, 3);
     plain.fxaa = R::Fxaa{};
     CHECK_MESSAGE(!R::CameraFxaaPass(shaders, plain, pictures, textures), "[pp-write-no-picture] a camera without a picture takes no write");
+}
+
+TEST_CASE("pipeline3d: a TAA camera's Queue3d draws jittered and gives the frame before beside its pass, in its order; another camera's not") {
+    R::ExtractedCamera camera = Camera3d();
+    R::CameraTaa taa;
+    taa.jitteredClipFromWorld = At(0.5F, 0.0F, 0.0F);
+    camera.taa = taa;
+    // a, b: one retained mesh (one draw of two instances), a moved; c, d: skinned, c's vertices moved; e: a queued draw.
+    R::Extracted3dItem a = Item(1, 2.0F);
+    a.mesh = R::MeshId{7};
+    a.indexCount = 3;
+    a.color = R::Color8{1, 0, 0, 255};
+    a.previousWorld = At(-1.0F, 0.0F, 2.0F);
+    R::Extracted3dItem b = a;
+    b.entity = 2;
+    b.world = At(0.0F, 0.0F, 3.0F);
+    b.color = R::Color8{2, 0, 0, 255};
+    b.previousWorld.reset();
+    R::Extracted3dItem c = Item(3, 4.0F);
+    c.mesh = R::MeshId{};
+    c.vertices = std::vector<R::Vertex3D>(3);
+    c.vertices[1].position = {1.0F, 0.0F, 0.0F};
+    c.previousVertices = std::vector<R::Vertex3D>(3);
+    c.previousVertices[1].position = {0.5F, 0.0F, 0.0F};
+    c.indices = {0, 1, 2};
+    c.color = R::Color8{3, 0, 0, 255};
+    R::Extracted3dItem d = c;
+    d.entity = 4;
+    d.world = At(0.0F, 0.0F, 5.0F);
+    d.previousVertices.clear();
+    d.color = R::Color8{4, 0, 0, 255};
+    R::Queued3dDraw e;
+    e.entity = 5;
+    e.mesh = R::MeshId{8};
+    e.indexCount = 3;
+    e.origin = {0.0F, 0.0F, 6.0F};
+    e.instances = {R::Instance3D{At(0.0F, 0.0F, 6.0F), R::Color8{5, 0, 0, 255}, 0, 0}};
+    const std::vector<R::Extracted3dItem> items{a, b, c, d};
+    const std::vector<R::Queued3dDraw> queued{e};
+    R::PreviousGeometry previous;
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials, queued, {}, &previous);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE(pass->clipFromWorld.values == taa.jitteredClipFromWorld.values, "[taa-queue-jittered] the 3D pass draws jittered (ClipFromWorld3d)");
+    REQUIRE_MESSAGE((previous.instances.size() == pass->instances.size() && previous.vertices.size() == pass->vertices.size()),
+                    "[taa-queue-previous-aligned] one previous instance per instance, one previous vertex per vertex");
+    for (std::size_t i = 0; i < pass->instances.size(); ++i) {
+        const R::Instance3D& now = pass->instances[i];
+        const R::Instance3D& before = previous.instances[i];
+        CHECK_MESSAGE(before.color == now.color, "[taa-queue-previous-order] in the instance's place");
+        const std::uint8_t which = now.color.r;
+        const M::Matrix4 expected = which == 1 ? At(-1.0F, 0.0F, 2.0F) : now.world;
+        CHECK_MESSAGE(before.world.values == expected.values, "[taa-queue-previous-world] its previousWorld, else its world: item " << int{which});
+    }
+    // c's vertices then d's, each draw's at its vertex offset.
+    bool sawC = false;
+    for (const R::Draw3D& draw : pass->draws) {
+        if (draw.mesh != R::MeshId{} || draw.instanceCount != 1) continue;
+        const std::uint8_t which = pass->instances[draw.instanceOffset].color.r;
+        const float expected = which == 3 ? 0.5F : 1.0F;
+        CHECK_MESSAGE(previous.vertices[draw.vertexOffset + 1].position.x == expected, "[taa-queue-previous-vertices] its previousVertices, else its vertices");
+        sawC = sawC || which == 3;
+    }
+    CHECK(sawC);
+
+    R::PreviousGeometry none;
+    const std::optional<R::Pass3D> plain = R::Queue3d(Camera3d(), items, kMaterials, queued, {}, &none);
+    REQUIRE(plain.has_value());
+    CHECK_MESSAGE((none.instances.empty() && none.vertices.empty() && plain->clipFromWorld.values == Camera3d().view.clipFromWorld.values),
+                  "[taa-queue-none] no TAA: unjittered, no frame before");
+}
+
+TEST_CASE("pipeline3d: a TAA camera's prepass writes its motion by its unjittered views and the frame before; another's prepass none") {
+    R::ExtractedCamera camera = Camera3d();
+    camera.prepass = true;
+    camera.depth = R::TextureId{9};
+    R::CameraTaa taa;
+    taa.jitteredClipFromWorld = At(0.5F, 0.0F, 0.0F);
+    taa.previousClipFromWorld = At(0.0F, 0.25F, 0.0F);
+    camera.taa = taa;
+    camera.motion = R::TextureId{10};
+    R::Extracted3dItem a = Item(1, 2.0F);
+    a.mesh = R::MeshId{7};
+    a.indexCount = 3;
+    a.previousWorld = At(-1.0F, 0.0F, 2.0F);
+    const std::vector<R::Extracted3dItem> items{a};
+    R::PreviousGeometry previous;
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials, {}, {}, &previous);
+    REQUIRE(pass.has_value());
+    const std::optional<R::PassDepth> prepass = R::PrepassOf(camera, *pass, previous);
+    REQUIRE(prepass.has_value());
+    CHECK_MESSAGE((prepass->motion == camera.motion && prepass->motionClipFromWorld.values == camera.view.clipFromWorld.values &&
+                   prepass->previousClipFromWorld.values == taa.previousClipFromWorld.values),
+                  "[taa-prepass-motion] its motion target, this frame's view and the frame before's, both unjittered");
+    CHECK_MESSAGE((prepass->clipFromWorld.values == taa.jitteredClipFromWorld.values && prepass->previousInstances.size() == 1 &&
+                   prepass->previousInstances[0].world.values == At(-1.0F, 0.0F, 2.0F).values),
+                  "[taa-prepass-previous] its depth jittered as the scene's; the frame before's instance");
+    R::ExtractedCamera other = camera;
+    other.taa.reset();
+    other.motion.reset();
+    const std::optional<R::PassDepth> plain = R::PrepassOf(other, *pass);
+    REQUIRE(plain.has_value());
+    CHECK_MESSAGE((!plain->motion && plain->previousInstances.empty()), "[taa-prepass-none] no TAA: no motion (C4's prepass as it was)");
 }

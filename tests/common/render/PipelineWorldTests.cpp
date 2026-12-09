@@ -2019,6 +2019,254 @@ TEST_CASE("render_extract: a material's picture sampled decoded and as stored is
     CHECK_MESSAGE((scene->draws.size() == 1 && scene->draws[0].instanceCount == 2), "[re-standard-batched] one material's two meshes: one draw");
 }
 
+// ---- Temporal anti-aliasing (render-pipeline D declaration section 3, D3-2 and D3-3).
+
+namespace {
+
+// The TAA pass of a frame's passes (the full-screen pass with another target), or nullptr; at its index.
+const R::PassFullscreen* TaaPassOf(const std::vector<R::RenderPass>& passes, std::size_t* at = nullptr) {
+    for (std::size_t i = 0; i < passes.size(); ++i) {
+        const auto* f = std::get_if<R::PassFullscreen>(&passes[i]);
+        if (f != nullptr && !f->moreTargets.empty()) {
+            if (at != nullptr) *at = i;
+            return f;
+        }
+    }
+    return nullptr;
+}
+
+template <class Pass>
+const Pass* FirstOf(const std::vector<R::RenderPass>& passes) {
+    for (const R::RenderPass& pass : passes) {
+        if (const auto* p = std::get_if<Pass>(&pass)) return p;
+    }
+    return nullptr;
+}
+
+bool SameMatrix(const M::Matrix4& a, const M::Matrix4& b) { return a.values == b.values; }
+
+} // namespace
+
+TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in PostProcess, then bloom and tonemapping; its reset written back in the next First") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::Hdr{});
+    game.Insert(2, R::Bloom{});
+    game.Insert(2, R::TemporalAntiAliasing{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p);
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value() && camera->motion.has_value()));
+    const std::vector<R::RenderPass>& first = seen.back().all;
+    const auto* prepass = FirstOf<R::PassDepth>(first);
+    REQUIRE_MESSAGE(prepass != nullptr, "[taa-world-prepass] TAA brings a depth prepass (Bevy's required DepthPrepass)");
+    CHECK_MESSAGE((prepass->motion == camera->motion && textures.FindTarget(*camera->motion) != nullptr &&
+                   textures.FindTarget(*camera->motion)->format == R::RenderTargetFormat::Rg16Float && !prepass->normals),
+                  "[taa-world-motion] its motion target, Rg16Float; no normals asked");
+    CHECK_MESSAGE((prepass->previousInstances.size() == prepass->instances.size() && SameMatrix(prepass->motionClipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-motion-views] the frame before's instances beside its own; this frame's view unjittered");
+    std::size_t taaAt = first.size();
+    const R::PassFullscreen* taa = TaaPassOf(first, &taaAt);
+    REQUIRE_MESSAGE(taa != nullptr, "[taa-world-pass] a TAA pass");
+    CHECK_MESSAGE((camera->taa->reset && taa->inputs[1] == taa->inputs[0] && taa->moreTargets == std::vector<R::TextureId>{camera->taa->write}),
+                  "[taa-world-first-reset] the first frame resets: no history read");
+    std::size_t tonemapAt = first.size();
+    std::size_t bloomAt = first.size();
+    for (std::size_t i = 0; i < first.size(); ++i) {
+        const auto* f = std::get_if<R::PassFullscreen>(&first[i]);
+        const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+        if (name == nullptr) continue;
+        if (*name == "tonemapping.frag" && tonemapAt == first.size()) tonemapAt = i;
+        if (*name == "bloom_downsample.frag" && bloomAt == first.size()) bloomAt = i;
+    }
+    CHECK_MESSAGE((taaAt < bloomAt && bloomAt < tonemapAt && tonemapAt < first.size()), "[taa-world-order] TAA, then bloom, then tonemapping");
+    const auto* bloomPass = std::get_if<R::PassFullscreen>(&first[bloomAt]);
+    CHECK_MESSAGE((bloomPass != nullptr && !bloomPass->inputs.empty() && bloomPass->inputs[0] == taa->target),
+                  "[taa-world-bloom-reads] bloom reads what TAA wrote (the camera's current picture)");
+    CHECK_MESSAGE(!Unwritten(first, seen.back().retained, textures), "[taa-world-rp3-reset] every picture written before it is read");
+    CHECK_MESSAGE(game.Get<R::TemporalAntiAliasing>(2)->reset, "[taa-world-reset-kept] still reset at the end of the frame it was extracted in");
+
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value()));
+    const std::vector<R::RenderPass>& second = seen.back().all;
+    const R::PassFullscreen* taa2 = TaaPassOf(second);
+    REQUIRE(taa2 != nullptr);
+    CHECK_MESSAGE((!game.Get<R::TemporalAntiAliasing>(2)->reset && !camera->taa->reset), "[taa-world-reset-settled] false from the next First on");
+    CHECK_MESSAGE((taa2->inputs[1] == camera->taa->read &&
+                   std::find(seen.back().retained.begin(), seen.back().retained.end(), camera->taa->read) != seen.back().retained.end()),
+                  "[taa-world-retained] the history the frame before wrote is read, retained");
+    CHECK_MESSAGE(!Unwritten(second, seen.back().retained, textures), "[taa-world-rp3] every picture written before it is read");
+    const auto* scene = FirstOf<R::Pass3D>(second);
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE((SameMatrix(scene->clipFromWorld, camera->taa->jitteredClipFromWorld) && !SameMatrix(scene->clipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-jittered] the scene is drawn jittered (jitter 1); the camera's view is not");
+    const auto* prepass2 = FirstOf<R::PassDepth>(second);
+    REQUIRE(prepass2 != nullptr);
+    CHECK_MESSAGE((SameMatrix(prepass2->clipFromWorld, scene->clipFromWorld) && SameMatrix(prepass2->motionClipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-prepass-jittered] the prepass's depth jittered as the scene's; its motion by the unjittered views");
+
+    game.Insert(2, R::TemporalAntiAliasing{true});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value()));
+    CHECK_MESSAGE(camera->taa->reset, "[taa-world-reset-again] the game's reset (a cut): the history starts again");
+    Frames(*p);
+    CHECK_MESSAGE(!game.Get<R::TemporalAntiAliasing>(2)->reset, "[taa-world-reset-again-settled] and is written back");
+}
+
+TEST_CASE("render_extract: TAA on a multisampled camera is not drawn, counted; taken off, its histories are let go; back, new ones") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::TemporalAntiAliasing{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p, 2);
+    const auto* histories = p->World("Render").GetWorld().Resource<R::TaaHistories>();
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    REQUIRE((histories != nullptr && histories->Of(2) != nullptr));
+    const R::TaaHistories::Entry drawn = *histories->Of(2);
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE(status->TaaSkipped() == 0, "[taa-world-none-skipped] drawn, none skipped");
+
+    game.Insert(2, R::Msaa{});
+    Frames(*p);
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((!camera->taa && camera->taaSkipped && status->TaaSkipped() == 1 && TaaPassOf(seen.back().all) == nullptr &&
+                   FirstOf<R::PassDepth>(seen.back().all) == nullptr),
+                  "[taa-world-msaa-skipped] Msaa: no TAA, no prepass of its own (Bevy asks for Msaa::Off), counted");
+    CHECK_MESSAGE((histories->Of(2) == nullptr && textures.FindTarget(drawn.histories[0]) == nullptr), "[taa-world-msaa-let-go] its histories let go");
+
+    game.Remove<R::Msaa>(2);
+    game.Remove<R::TemporalAntiAliasing>(2);
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    const auto* scene = FirstOf<R::Pass3D>(seen.back().all);
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE((!camera->taa && !camera->taaSkipped && status->TaaSkipped() == 0 && !camera->picture && SameMatrix(scene->clipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-off] no TAA: no picture of its own, the scene unjittered");
+
+    game.Insert(2, R::TemporalAntiAliasing{false});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value()));
+    CHECK_MESSAGE((camera->taa->reset && histories->Of(2) != nullptr), "[taa-world-back] back: new histories, reset whatever its reset says");
+}
+
+TEST_CASE("render_extract: world_render keeps a TAA camera's meshes' frame before in First; none without a TAA camera; a skinned mesh's pose too") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    game.Insert(3, R::SkinPose{{M::MakeTranslation(M::Vec3{0.25F, 0.0F, 0.0F})}});
+    Frames(*p, 2);
+    CHECK_MESSAGE((game.Get<R::PreviousGlobalTransform>(3) == nullptr && game.Get<R::PreviousSkinPose>(3) == nullptr),
+                  "[taa-world-previous-none] no TAA camera: nothing kept (a World without one pays nothing)");
+
+    game.Insert(2, R::TemporalAntiAliasing{});
+    Frames(*p);
+    const R::PreviousGlobalTransform* kept = game.Get<R::PreviousGlobalTransform>(3);
+    const R::PreviousSkinPose* pose = game.Get<R::PreviousSkinPose>(3);
+    REQUIRE_MESSAGE((kept != nullptr && pose != nullptr), "[taa-world-previous-made] a TAA camera: each Mesh3d gets its frame before");
+    CHECK_MESSAGE((SameMatrix(kept->matrix, game.Get<T::GlobalTransform>(3)->matrix) && pose->nodes.size() == 1 &&
+                   SameMatrix(pose->nodes[0], M::MakeTranslation(M::Vec3{0.25F, 0.0F, 0.0F}))),
+                  "[taa-world-previous-current] new: the value it had (not zeros)");
+
+    // It moves (its Transform, propagated after First, as a game's Update moves it): this frame's prepass draws it where
+    // it is and where it was.
+    T::Transform moved;
+    moved.translation = {1.0F, 0.0F, 0.0F};
+    game.Insert(3, moved);
+    Frames(*p);
+    CHECK_MESSAGE(game.Get<R::PreviousGlobalTransform>(3)->matrix.values[12] == 0.0F, "[taa-world-previous-kept] at the frame's end, the frame before's place");
+    const auto* prepass = FirstOf<R::PassDepth>(seen.back().all);
+    REQUIRE((prepass != nullptr && prepass->previousInstances.size() == 1 && prepass->instances.size() == 1));
+    // Its node posed 0.25 along x (its SkinPose, kept as its PreviousSkinPose) on top of its place.
+    CHECK_MESSAGE((prepass->instances[0].world.values[12] == 1.25F && prepass->previousInstances[0].world.values[12] == 0.25F),
+                  "[taa-world-previous-instance] the prepass's instance and the frame before's, side by side");
+    Frames(*p);
+    CHECK_MESSAGE(game.Get<R::PreviousGlobalTransform>(3)->matrix.values[12] == 1.0F, "[taa-world-previous-copied] copied each First");
+}
+
+
+namespace {
+
+// The pose a game's animation puts on entity 3 in its Update (after world_render's First kept the frame before's).
+std::vector<M::Matrix4> gAnimatedPose;
+
+K::SystemResult Animate(K::Query<K::Write<R::SkinPose>> poses) {
+    if (K::Mut<R::SkinPose> pose = poses.GetMut<R::SkinPose>(3)) pose.Get().nodes = gAnimatedPose;
+    return {};
+}
+
+// Two nodes, joint 1 at y 1 at bind time; a triangle whose second vertex follows joint 1 (Pipeline3dTests' skin).
+std::shared_ptr<const GYO::Engine::Model::ModelData> HeldSkinned() {
+    namespace Md = GYO::Engine::Model;
+    Md::ModelData model;
+    model.nodes.resize(2);
+    model.nodes[1].parent = 0;
+    Md::Skin skin;
+    skin.joints = {0, 1};
+    skin.inverseBindMatrices = {M::MakeTranslation(M::Vec3{0.0F, 0.0F, 0.0F}), M::MakeTranslation(M::Vec3{0.0F, -1.0F, 0.0F})};
+    model.skins.push_back(skin);
+    Md::Mesh mesh;
+    mesh.skin = 0;
+    mesh.positions = {{0, 0, 0}, {0, 1, 0}, {1, 1, 0}};
+    mesh.indices = {0, 1, 2};
+    mesh.vertexJoints = {{0, 0, 0, 0}, {1, 0, 0, 0}, {0, 1, 0, 0}};
+    mesh.vertexWeights = {{1, 0, 0, 0}, {1, 0, 0, 0}, {0.5F, 0.5F, 0, 0}};
+    model.meshes.push_back(std::move(mesh));
+    return std::make_shared<const Md::ModelData>(std::move(model));
+}
+
+} // namespace
+
+TEST_CASE("render_extract: a skinned mesh's frame before in a TAA camera's prepass is skinned by its PreviousSkinPose") {
+    O::WorldDescription game = Game();
+    game.build = [](O::WorldSetup& s) {
+        s.Registrar().AddSystem<&Animate>(In("TestAnimate", "Main", O::DefaultSchedules::update));
+    };
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), nullptr, std::move(game));
+    K::World& source = GameOf(*p);
+    source.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(source, 2, 0);
+    source.Insert(2, R::TemporalAntiAliasing{});
+    R::Mesh3d mesh;
+    mesh.model = HeldSkinned();
+    source.Insert(3, mesh);
+    Place(source, 3, 0.0F, 0.0F, 0.0F);
+    const M::Matrix4 still = M::MakeTranslation(M::Vec3{0.0F, 0.0F, 0.0F});
+    gAnimatedPose = {still, M::MakeTranslation(M::Vec3{2.0F, 1.0F, 0.0F})};
+    source.Insert(3, R::SkinPose{gAnimatedPose});
+    Frames(*p);
+    // Joint 1 moves on to x 4 in the next frame's Update; its First kept x 2.
+    gAnimatedPose = {still, M::MakeTranslation(M::Vec3{4.0F, 1.0F, 0.0F})};
+    Frames(*p);
+    const auto* prepass = FirstOf<R::PassDepth>(seen.back().all);
+    REQUIRE((prepass != nullptr && prepass->vertices.size() == 3 && prepass->previousVertices.size() == 3));
+    CHECK_MESSAGE((prepass->vertices[1].position.x == 4.0F && prepass->previousVertices[1].position.x == 2.0F &&
+                   prepass->vertices[0].position.x == 0.0F && prepass->previousVertices[0].position.x == 0.0F),
+                  "[taa-world-previous-skin] this frame's vertices by its SkinPose, the frame before's by its PreviousSkinPose");
+}
+
 // ---- Hot reload (render-pipeline declaration section 20, judgement R2): the content watched, a file replaced as the
 // assembler does it; the frames run until the reload is seen (no sleep), given up after 20 s with a "[waited]"
 // failure. ----

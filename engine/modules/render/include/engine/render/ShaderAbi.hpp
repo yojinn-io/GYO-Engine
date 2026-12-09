@@ -515,6 +515,54 @@ inline constexpr std::string_view kStandardUnlitLinearDitherFragmentSource = "st
 inline constexpr std::string_view kDepthDitherFragmentSource = "depth_dither.frag.hlsl";
 inline constexpr std::string_view kPrepassNormalDitherFragmentSource = "prepass_normal_dither.frag.hlsl";
 
+// ---- A TAA camera's motion prepass (render-pipeline D declaration 3.3 point 8; PassDepth::motion): a depth-only pass
+// with a motion target draws with the Engine's motion vertex stage (prepass_motion.vert, its dithered variant for a draw
+// that crossfades; Prepass.hlsli's MotionVarying) and one of the motion fragment stages, which write the motion (uv
+// units, this frame less the frame before) to the Rg16Float target after the normal target when the pass has one.
+// Beside the 3D pass's slots 0 and 1 the vertex stage reads the frame before: slot 2 per instance
+// (PassDepth::previousInstances, Instance3D's stride, its world's four columns at locations 11 to 14) and slot 3 per
+// vertex (PassDepth::previousVertices, or a retained mesh's own vertices; Vertex3D's stride, its position at location
+// 15). A draw with a material's own vertex stage takes that stage and a static fragment stage, which takes Mesh3DVarying
+// alone: its pixels move with the camera alone (no position of the frame before). Fragment uniform slot 0:
+// PrepassMotionUniform.
+inline constexpr std::string_view kPrepassMotionVertexSource = "prepass_motion.vert.hlsl";
+inline constexpr std::string_view kPrepassMotionDitherVertexSource = "prepass_motion_dither.vert.hlsl";
+inline constexpr std::uint32_t kPrepassMotionPreviousInstanceSlot = 2;
+inline constexpr std::uint32_t kPrepassMotionPreviousVertexSlot = 3;
+inline constexpr std::uint32_t kPrepassMotionPreviousWorldLocation = 11;
+inline constexpr std::uint32_t kPrepassMotionPreviousPositionLocation = 15;
+inline constexpr std::uint32_t kPrepassMotionFragmentUniformBuffers = 1;
+inline constexpr std::uint32_t kPrepassMotionFragmentSamplers = 0;
+
+// The motion fragment stage of a draw: with the pass's normal target or not, of a material's own vertex stage
+// (isStatic) or not, crossfading (dither) or not.
+[[nodiscard]] constexpr std::string_view PrepassMotionFragmentSource(const bool normals, const bool isStatic, const bool dither) noexcept {
+    constexpr std::string_view kSources[8] = {
+        "prepass_motion.frag.hlsl",          "prepass_motion_dither.frag.hlsl",          "prepass_motion_static.frag.hlsl",
+        "prepass_motion_static_dither.frag.hlsl", "prepass_normal_motion.frag.hlsl",   "prepass_normal_motion_dither.frag.hlsl",
+        "prepass_normal_motion_static.frag.hlsl", "prepass_normal_motion_static_dither.frag.hlsl"};
+    return kSources[(normals ? 4 : 0) + (isStatic ? 2 : 0) + (dither ? 1 : 0)];
+}
+
+// Fragment uniform slot 0 of a motion fragment stage: the camera's unjittered world to clip this frame and the frame
+// before (Matrix4's floats in order, used as mul(float4(p, 1), M)).
+struct PrepassMotionUniform {
+    float motionClipFromWorld[16];
+    float previousClipFromWorld[16];
+};
+static_assert(sizeof(PrepassMotionUniform) == 128);
+
+// A depth-only pass's motion uniform of its views (PassDepth::motionClipFromWorld, previousClipFromWorld).
+[[nodiscard]] inline PrepassMotionUniform ToPrepassMotionUniform(const Math::Matrix4& motionClipFromWorld,
+                                                                 const Math::Matrix4& previousClipFromWorld) noexcept {
+    PrepassMotionUniform uniform{};
+    for (std::size_t i = 0; i < 16; ++i) {
+        uniform.motionClipFromWorld[i] = motionClipFromWorld.values[i];
+        uniform.previousClipFromWorld[i] = previousClipFromWorld.values[i];
+    }
+    return uniform;
+}
+
 // ---- The full-screen pass (render-pipeline declaration section 14): one triangle, its vertices 0, 1, 2 (no vertex
 // input, no vertex uniform). Its fragment shader (PassFullscreen::shader) samples the pass's inputs at sampler slots
 // kFullscreenFirstInputSlot, ... in order and reads its parameters, when it has some, at fragment uniform slot
@@ -598,6 +646,24 @@ inline constexpr std::uint32_t kCopyInputs = 1;
 // picture's colour clamped and sRGB-encoded, taken without its alpha and multiplied by it again, and that alpha.
 inline constexpr std::string_view kOutputLinearFragmentSource = "output_linear.frag.hlsl";
 inline constexpr std::uint32_t kOutputLinearInputs = 1;
+
+// ---- The TAA pass (render-pipeline D declaration 3.3 points 7 and 9; Taa.hpp's CameraTaaPass): the Engine's full-screen
+// shader taa.frag, Bevy's taa.wesl (bevy_anti_alias/src/taa, at 6a911653f). Its inputs: the camera's current picture,
+// its history (the current picture again on a reset: not sampled), its prepass's motion (Rg16Float, uv units, Bevy's
+// motion vectors) and its depth (the nearest). It writes the destination and the next history (two colour targets, the
+// destination first; PassFullscreen::moreTargets). Its parameters: lane 0 1 on a reset (Bevy's RESET variant: the
+// picture alone, its history started again), lane 1 1 for a picture of linear light (Bevy's TONEMAP: its colours are
+// tonemapped by Reinhard luminance around the blend), lanes 2 and 3 0.
+inline constexpr std::string_view kTaaFragmentSource = "taa.frag.hlsl";
+inline constexpr std::uint32_t kTaaInputs = 4;
+inline constexpr std::uint32_t kTaaTargets = 2;
+struct TaaParameters final {
+    float lanes[4];
+};
+static_assert(sizeof(TaaParameters) == 16);
+[[nodiscard]] constexpr TaaParameters ToTaaParameters(const bool reset, const bool linear) noexcept {
+    return TaaParameters{{reset ? 1.0F : 0.0F, linear ? 1.0F : 0.0F, 0.0F, 0.0F}};
+}
 
 // ---- The FXAA pass (render-pipeline D declaration 2.3 point 4; Compose.hpp's FxaaPass): a full-screen fragment shader of
 // the Engine's own (NVIDIA's FXAA 3.11 as Bevy's fxaa.wesl has it). Its one input is a picture of bytes as large as the

@@ -311,7 +311,7 @@ TEST_CASE("sdl_gpu fxaa: an edge's pixels come out between, flat areas as they a
     smoothed.passes.push_back(R::FxaaPass(TestShaderNames(), picture, R::ColourSpace::Encoded, std::nullopt, std::nullopt, settings, R::BlendMode::Opaque));
     const Picture output = c.Frame(smoothed);
     REQUIRE_MESSAGE(output.tally.skippedDraws == 0, "[ga-fxaa-drawn] " << output.tally.lastRefusal);
-    const FxaaReference::Image image{kSize.width, kSize.height, input.image.pixels};
+    const FxaaReference::Image image{kSize.width, kSize.height, input.image.pixels, {}};
     const float threshold = R::ShaderAbi::FxaaEdgeThreshold(static_cast<std::uint8_t>(settings.edgeThreshold));
     const float thresholdMin = R::ShaderAbi::FxaaEdgeThresholdMin(static_cast<std::uint8_t>(settings.edgeThresholdMin));
     int between = 0;

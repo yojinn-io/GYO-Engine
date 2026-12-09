@@ -5,6 +5,7 @@
 #include <cstring>
 #include <utility>
 
+#include "engine/base/Assert.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/render/ShaderAbi.hpp"
 
@@ -65,9 +66,10 @@ PassCompute SsaoPass(RenderShaders& shaders, const std::string_view source, std:
 } // namespace
 
 std::optional<PrepassNeed> PrepassNeedOf(const std::uint64_t camera, const std::optional<TextureId>& output, const std::uint32_t samples,
-                                         const bool depthPrepass, const bool normalPrepass, const bool ssao, const TargetSize viewport) {
-    if (!depthPrepass && !normalPrepass && !ssao) return std::nullopt;
-    PrepassNeed need{camera, output, samples, normalPrepass || ssao, std::nullopt};
+                                         const bool depthPrepass, const bool normalPrepass, const bool ssao, const TargetSize viewport, const bool taa) {
+    const bool motion = taa && !TaaSkipped(taa, samples);
+    if (!depthPrepass && !normalPrepass && !ssao && !motion) return std::nullopt;
+    PrepassNeed need{camera, output, samples, normalPrepass || ssao, motion, std::nullopt};
     if (ssao && !SsaoSkipped(ssao, samples) && viewport.width > 0 && viewport.height > 0) need.ssaoViewport = viewport;
     return need;
 }
@@ -95,11 +97,19 @@ void SyncPrepassTargets(const std::span<const PrepassNeed> needs, RenderTextures
             normals.samples = need.samples;
             made.pictures.normals = textures.CreateTarget(normals);
         }
+        if (need.motion) {
+            RenderTargetDesc motion;
+            motion.size = FollowTarget{need.output};
+            motion.format = RenderTargetFormat::Rg16Float;
+            motion.filter = TextureFilter::Nearest;
+            made.pictures.motion = textures.CreateTarget(motion);
+        }
         if (need.ssaoViewport) made.pictures.ssao = MakeSsaoPictures(*need.ssaoViewport, need.output, textures);
         kept.push_back(made);
     }
     for (const PrepassTargets::Entry& gone : targets.entries) {
         if (gone.pictures.ssao) ReleaseSsaoPictures(*gone.pictures.ssao, textures);
+        if (gone.pictures.motion) textures.Release(*gone.pictures.motion);
         if (gone.pictures.normals) textures.Release(*gone.pictures.normals);
     }
     targets.entries = std::move(kept);
@@ -110,12 +120,21 @@ TargetSize SsaoDepthChainSize(const TargetSize viewport) noexcept {
     return TargetSize{GroupsOver(viewport.width, g) * g, GroupsOver(viewport.height, g) * g};
 }
 
-std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& pass) {
+std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& pass, PreviousGeometry previous) {
     if (!camera.prepass || !pass.depth) return std::nullopt;
     PassDepth prepass;
     static_cast<MeshGeometry&>(prepass) = static_cast<const MeshGeometry&>(pass);
     prepass.target = *pass.depth;
     prepass.normals = camera.normals;
+    if (camera.taa && camera.motion) {
+        GYO_ASSERT(previous.instances.size() == pass.instances.size() && previous.vertices.size() == pass.vertices.size() &&
+                   "a TAA camera's prepass takes the frame before's instances and vertices Queue3d gave beside its pass");
+        prepass.motion = camera.motion;
+        prepass.motionClipFromWorld = camera.view.clipFromWorld;
+        prepass.previousClipFromWorld = camera.taa->previousClipFromWorld;
+        prepass.previousInstances = std::move(previous.instances);
+        prepass.previousVertices = std::move(previous.vertices);
+    }
     prepass.clearDepth = pass.clearDepth;
     prepass.materials = pass.materials;
     for (const Draw3D& draw : pass.draws) {

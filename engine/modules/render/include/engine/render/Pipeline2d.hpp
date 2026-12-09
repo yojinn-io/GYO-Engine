@@ -26,6 +26,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/Taa.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
 namespace GYO::Engine::Render {
@@ -67,6 +68,13 @@ struct ExtractedCamera final {
     // depth, and with a normal prepass into normals (its normal target, PrepassTargets).
     bool prepass = false;
     std::optional<TextureId> normals;
+    // A 3D camera with TemporalAntiAliasing drawing it this frame (Taa.hpp; none on a camera with Msaa above Off): its
+    // histories, its jitter and its views (CameraTaa), and the motion target its prepass writes (PrepassTargets).
+    std::optional<CameraTaa> taa;
+    std::optional<TextureId> motion;
+    // A 3D camera with TemporalAntiAliasing that does not draw it this frame (Msaa above Off: TaaSkipped, Prepass.hpp),
+    // for mesh_render's count (MeshRenderStatus::TaaSkipped).
+    bool taaSkipped = false;
     // Its ScreenSpaceAmbientOcclusion (nullopt: none), and the targets SSAO draws on this frame (nullopt: not drawn, a
     // multisampled camera's: SsaoSkipped).
     std::optional<ScreenSpaceAmbientOcclusion> ssao;

@@ -487,6 +487,11 @@ struct PassFullscreen final {
     // draw does): a later camera's tonemapping on a target others drew on, Bevy's upscaling of a camera not the first
     // on its output (bevy_core_pipeline/src/upscaling/mod.rs:70-78).
     BlendMode blend = BlendMode::Opaque;
+    // The render targets its shader also writes, its colour targets 1, 2, ... in this order (SV_Target1, ...; the TAA
+    // pass's history, Bevy's TAA node's second attachment, bevy_anti_alias/src/taa/mod.rs:225-238): each of target's size
+    // and samples, replaced over the same viewport by blend Opaque. Empty: the one target. A pass that names the main
+    // target (target nullopt) writes no more targets.
+    std::vector<TextureId> moreTargets;
 };
 
 // A depth-only pass (render-pipeline declaration section 14; Bevy's prepass and the lights' shadow passes): meshes drawn
@@ -515,6 +520,24 @@ struct PassDepth final : MeshGeometry {
     // n * 0.5 + 0.5 (the geometry's, interpolated: RC-C4-2) by the Engine's prepass fragment stage. nullopt: none. A
     // plane target's alone (layer 0).
     std::optional<TextureId> normals;
+    // The motion target it also writes (render-pipeline D declaration 3.3 point 8; Bevy's MotionVectorPrepass,
+    // bevy_core_pipeline/src/prepass/mod.rs:59-60): a render target of format Rg16Float of target's size and samples,
+    // cleared to 0 first, each pixel the drawn surface's motion since the frame before in uv units, (this frame's
+    // place - the frame before's) * (0.5, -0.5) by the unjittered views (motionClipFromWorld, previousClipFromWorld), the
+    // frame before's place by each instance's previousInstances world and each vertex's previousVertices position (a
+    // retained mesh's: its own). A draw placed by its material's own vertex stage moves with the camera alone (its world
+    // place taken as the frame before's). After normals (SV_Target1 when it has normals). nullopt: none. A plane target's
+    // alone (layer 0).
+    std::optional<TextureId> motion;
+    // With motion: this frame's world to clip space without the jitter, and the frame before's (Bevy's
+    // PreviousViewData::unjittered_clip_from_world).
+    Math::Matrix4 motionClipFromWorld{};
+    Math::Matrix4 previousClipFromWorld{};
+    // With motion: each instance as the frame before left it, in instances' order (its world its PreviousGlobalTransform's;
+    // the rest as instances'), and each of vertices as the frame before left it (a skinned mesh's by its
+    // PreviousSkinPose), in vertices' order. The prepass's own copy: Instance3D and MeshGeometry stay as they are.
+    std::vector<Instance3D> previousInstances;
+    std::vector<Vertex3D> previousVertices;
     // The layer of target it writes (an Array target's; 0 for a plane). Drawing on any layer is drawing on the target
     // (WritesOf, RP-3). A layer past the target's is a Programmer Error.
     std::uint32_t layer = 0;

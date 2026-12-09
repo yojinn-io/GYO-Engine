@@ -65,10 +65,11 @@ PassWrites WritesOf(const RenderPass& pass) {
     return std::visit(Overloaded{
                           [](const Pass2D& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
                           [](const Pass3D& p) { return PassWrites{true, p.target, p.depth, {}}; },
-                          [](const PassFullscreen& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
+                          [](const PassFullscreen& p) { return PassWrites{true, p.target, std::nullopt, p.moreTargets}; },
                           [](const PassDepth& p) {
                               PassWrites writes{false, std::nullopt, p.target, {}};
                               if (p.normals) writes.others.push_back(*p.normals);
+                              if (p.motion) writes.others.push_back(*p.motion);
                               return writes;
                           },
                           [](const PassResolve& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
