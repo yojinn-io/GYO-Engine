@@ -267,11 +267,13 @@ struct MeshColour {
 
 // A mesh pipeline (a 3D pass's, or a depth-only pass's: no colour) and its key. depthWrite is false whenever depthTest
 // is (a draw that does not test writes no depth). vertex: the material's own vertex stage (E declaration E.3.3 point
-// 6); nullptr: the Engine's (mesh3d.vert, depth.vert for a depth-only pass). samples: its targets' (colour and depth
-// take the same).
+// 6); nullptr: the Engine's (mesh3d.vert, depth.vert for a depth-only pass; mesh3d_dither.vert for either when it
+// dithers). dither: the draw crossfades (MeshDraw::crossfade), the Engine's stages its dithered ones (a depth-only
+// pass's fragment stage depth_dither.frag). samples: its targets' (colour and depth take the same).
 struct Pipeline3D {
     std::optional<MeshColour> colour;
     const EmbeddedShader* vertex = nullptr;
+    bool dither = false;
     SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1;
     bool depthTest = true;
     bool depthWrite = true;
@@ -473,6 +475,12 @@ struct GPUDevice::State {
     // The prepass's fragment stage on a depth-only pass with a normal target (ShaderAbi.hpp's
     // kPrepassNormalFragmentSource), made the first time a pass draws normals (MadeShaderOf).
     const EmbeddedShader* prepassNormal = nullptr;
+    // The dithered variants of the Engine's mesh stages for a draw that crossfades (ShaderAbi.hpp's crossfade section):
+    // the vertex stage of a draw without a material's own (3D and depth-only alike), the depth-only pass's fragment
+    // stage and the normal prepass's; made the first time a draw crossfades (MadeShaderOf).
+    const EmbeddedShader* meshVertexDither = nullptr;
+    const EmbeddedShader* depthFragmentDither = nullptr;
+    const EmbeddedShader* prepassNormalDither = nullptr;
     // The sky's stages (ShaderAbi.hpp's kSkybox*), made the first time a pass draws a sky (MadeShaderOf).
     const EmbeddedShader* skyboxVertex = nullptr;
     const EmbeddedShader* skyboxFragment = nullptr;
@@ -724,18 +732,22 @@ struct GPUDevice::State {
     SDL_GPUGraphicsPipeline* Pipeline3DFor(const std::optional<MeshColour>& colour, const EmbeddedShader* vertexStage, const SDL_GPUSampleCount samples,
                                            const R::MeshDraw& draw, std::string& error) {
         const bool writes = draw.depthTest && draw.depthWrite;
+        const bool dither = draw.crossfade;
         for (const Pipeline3D& p : pipelines3d) {
-            if (p.samples == samples && p.colour == colour && p.vertex == vertexStage && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;
+            if (p.samples == samples && p.colour == colour && p.vertex == vertexStage && p.dither == dither && p.depthTest == draw.depthTest &&
+                p.depthWrite == writes && p.cull == draw.cull) {
+                return p.pipeline;
+            }
         }
         const bool depthOnly = !colour;
         SDL_GPUShader* fragmentShader = depthFragment;
-        if (!depthOnly) {
-            fragmentShader = MadeShaderOf(*colour->fragment, error);
+        if (!depthOnly || dither) {
+            fragmentShader = MadeShaderOf(depthOnly ? *depthFragmentDither : *colour->fragment, error);
             if (fragmentShader == nullptr) return nullptr;
         }
         SDL_GPUShader* vertexShader = depthOnly ? depthVertex : meshVertex;
-        if (vertexStage != nullptr) {
-            vertexShader = MadeShaderOf(*vertexStage, error);
+        if (vertexStage != nullptr || dither) {
+            vertexShader = MadeShaderOf(vertexStage != nullptr ? *vertexStage : *meshVertexDither, error);
             if (vertexShader == nullptr) return nullptr;
         }
         const SDL_GPUColorTargetDescription target = depthOnly ? SDL_GPUColorTargetDescription{} : ColorTarget(colour->format, colour->blend);
@@ -748,7 +760,7 @@ struct GPUDevice::State {
         buffers[1].pitch = Abi::kMesh3DInstanceStride;
         buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
         // One attribute per location (ShaderAbi.hpp): location i at index i.
-        constexpr std::uint32_t kAttributes = Abi::kMesh3DFlagsLocation + 1;
+        constexpr std::uint32_t kAttributes = Abi::kMesh3DVisibilityRangeLocation + 1;
         SDL_GPUVertexAttribute attributes[kAttributes]{};
         const auto at = [&](const std::uint32_t location, const std::uint32_t slot, const SDL_GPUVertexElementFormat format,
                             const std::uint32_t offset) { attributes[location] = {location, slot, format, offset}; };
@@ -762,6 +774,7 @@ struct GPUDevice::State {
         at(Abi::kMesh3DNormalLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DNormalOffset);
         at(Abi::kMesh3DTangentLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Abi::kMesh3DTangentOffset);
         at(Abi::kMesh3DFlagsLocation, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_UINT, Abi::kMesh3DFlagsOffset);
+        at(Abi::kMesh3DVisibilityRangeLocation, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_UINT, Abi::kMesh3DVisibilityRangeOffset);
         SDL_GPUGraphicsPipelineCreateInfo info{};
         // A depth-only pass's vertex stage reads the position and the world alone; the other inputs stay bound.
         info.vertex_shader = vertexShader;
@@ -790,7 +803,7 @@ struct GPUDevice::State {
             error = SDLError("SDL_CreateGPUGraphicsPipeline");
             return nullptr;
         }
-        pipelines3d.push_back(Pipeline3D{colour, vertexStage, samples, draw.depthTest, writes, draw.cull, made});
+        pipelines3d.push_back(Pipeline3D{colour, vertexStage, dither, samples, draw.depthTest, writes, draw.cull, made});
         return made;
     }
 
@@ -1371,38 +1384,40 @@ struct GPUDevice::State {
     bool ReadsLights(const R::Pass3D& pass, const Target& on) const {
         for (const R::Draw3D& draw : pass.draws) {
             if (draw.material >= pass.materials.size()) continue;
-            const EmbeddedShader* shader = ShaderOf(FragmentOf(pass.materials[draw.material], on));
+            const EmbeddedShader* shader = ShaderOf(FragmentOf(pass.materials[draw.material], on, draw.crossfade));
             if (shader != nullptr && shader->resources.storageBuffers > 0) return true;
         }
         return false;
     }
 
-    // The pass's geometry when it draws meshes and has a draw whose material's vertex stage reads its visibility ranges
-    // (declares a storage buffer; ShaderAbi.hpp's kMeshVisibilityRangesSlot): a 3D pass's main vertex stage, a
-    // depth-only pass's prepass one. nullptr: none reads them.
+    // The pass's geometry when it draws meshes and has a draw whose vertex stage reads its visibility ranges (declares
+    // a storage buffer; ShaderAbi.hpp's kMeshVisibilityRangesSlot): a draw that crossfades with the Engine's dithered
+    // one, or a material's own (a 3D pass's main vertex stage, a depth-only pass's prepass one). nullptr: none reads them.
     const R::MeshGeometry* ReadsVisibilityRanges(const R::RenderPass& item) const {
-        const auto reads = [this](const R::ExtractedMaterial& material, const R::ShaderVariantKey wanted) {
-            const EmbeddedShader* shader = ShaderOf(R::ShaderIdFor(material, wanted));
+        const auto reads = [this](const R::MeshDraw& draw, const R::ExtractedMaterial* material, const R::ShaderPass pass) {
+            const R::ShaderId own = material != nullptr ? R::ShaderIdFor(*material, R::VertexKey(pass, draw.crossfade)) : R::ShaderId{};
+            if (own == R::ShaderId{}) return draw.crossfade;
+            const EmbeddedShader* shader = ShaderOf(own);
             return shader != nullptr && shader->resources.storageBuffers > 0;
         };
         if (const auto* pass = std::get_if<R::Pass3D>(&item)) {
             for (const R::Draw3D& draw : pass->draws) {
-                if (draw.material < pass->materials.size() && reads(pass->materials[draw.material], R::VertexKey())) return pass;
+                const R::ExtractedMaterial* material = draw.material < pass->materials.size() ? &pass->materials[draw.material] : nullptr;
+                if (reads(draw, material, R::ShaderPass::Main)) return pass;
             }
         } else if (const auto* depthPass = std::get_if<R::PassDepth>(&item)) {
             for (const R::DepthDraw& draw : depthPass->draws) {
-                if (draw.material && *draw.material < depthPass->materials.size() &&
-                    reads(depthPass->materials[*draw.material], R::VertexKey(R::ShaderPass::Prepass))) {
-                    return depthPass;
-                }
+                const bool named = draw.material && *draw.material < depthPass->materials.size();
+                if (reads(draw, named ? &depthPass->materials[*draw.material] : nullptr, R::ShaderPass::Prepass)) return depthPass;
             }
         }
         return nullptr;
     }
 
-    // The fragment shader a material draws with on a target: the variant of the target's colour space (RD-16).
-    static R::ShaderId FragmentOf(const R::ExtractedMaterial& material, const Target& on) noexcept {
-        return R::ShaderIdFor(material, R::FragmentKey(on.space));
+    // The fragment shader a material draws with on a target: the variant of the target's colour space (RD-16), dithered
+    // for a draw that crossfades (its plain one when it has none, ResolveVariant).
+    static R::ShaderId FragmentOf(const R::ExtractedMaterial& material, const Target& on, const bool dither) noexcept {
+        return R::ShaderIdFor(material, R::FragmentKey(on.space, dither));
     }
 
     // Places the visibility ranges of each pass with a draw that reads them (ReadsVisibilityRanges) after the lights:
@@ -2290,7 +2305,7 @@ struct GPUDevice::State {
                 // The material's shader of the target's colour space (RD-16): a material with none of that kind, or a
                 // name the device does not carry, draws nothing.
                 const bool linearTarget = on.space == R::ColourSpace::Linear;
-                const R::ShaderId id = FragmentOf(*material, on);
+                const R::ShaderId id = FragmentOf(*material, on, draw.crossfade);
                 const EmbeddedShader* shader = ShaderOf(id);
                 if (shader == nullptr) {
                     ++tally.skippedDraws;
@@ -2337,7 +2352,7 @@ struct GPUDevice::State {
                     continue;
                 }
                 // Its vertex stage, when it has one of its own (ResolveVariant: none, the Engine's), under the same rule.
-                if (!vertexStageOf(*material, R::VertexKey(), vertexStage)) continue;
+                if (!vertexStageOf(*material, R::VertexKey(R::ShaderPass::Main, draw.crossfade), vertexStage)) continue;
                 output = MeshColour{shader, colourFormat, draw.blend};
             } else {
                 // A draw that names a material: its prepass vertex stage (else its main one, else the Engine's), so the
@@ -2346,9 +2361,9 @@ struct GPUDevice::State {
                 if (draw.material) {
                     GYO_ASSERT(*draw.material < materials.size() && "a depth draw names a material of its pass");
                     material = &materials[*draw.material];
-                    if (!vertexStageOf(*material, R::VertexKey(R::ShaderPass::Prepass), vertexStage)) continue;
+                    if (!vertexStageOf(*material, R::VertexKey(R::ShaderPass::Prepass, draw.crossfade), vertexStage)) continue;
                 }
-                if (colour != nullptr) output = MeshColour{prepassNormal, colourFormat, R::BlendMode::Opaque};
+                if (colour != nullptr) output = MeshColour{draw.crossfade ? prepassNormalDither : prepassNormal, colourFormat, R::BlendMode::Opaque};
             }
             SDL_GPUGraphicsPipeline* pipeline = Pipeline3DFor(output, vertexStage, on.samples, draw, tally.lastRefusal);
             if (pipeline == nullptr) {
@@ -2400,8 +2415,10 @@ struct GPUDevice::State {
                 SDL_PushGPUVertexUniformData(cmd, Abi::kMaterialVertexParametersSlot, material->parameters.data(),
                                              static_cast<std::uint32_t>(material->parameters.size()));
             }
-            // The pass's visibility ranges, once per pass (PlaceVisibilityRanges placed them, or one of zeros).
-            if (vertexStage != nullptr && vertexStage->resources.storageBuffers > 0 && !boundRanges) {
+            // The pass's visibility ranges, once per pass (PlaceVisibilityRanges placed them, or one of zeros), for a
+            // vertex stage that reads them: a material's that declares them, the Engine's dithered one.
+            const bool readsRanges = vertexStage != nullptr ? vertexStage->resources.storageBuffers > 0 : draw.crossfade;
+            if (readsRanges && !boundRanges) {
                 SDL_BindGPUVertexStorageBuffers(render, Abi::kMeshVisibilityRangesSlot, &ranges, 1);
                 boundRanges = true;
             }
@@ -2613,7 +2630,11 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
                                        "the device supports none of D32_FLOAT, D24_UNORM, D16_UNORM as a sampled depth target"));
     }
     state->prepassNormal = FindEmbeddedShader(Abi::ShaderName(Abi::kPrepassNormalFragmentSource));
-    GYO_ASSERT(state->prepassNormal != nullptr && "the prepass's normal fragment stage is compiled into sdl_gpu");
+    state->meshVertexDither = FindEmbeddedShader(Abi::ShaderName(Abi::kMesh3DDitherVertexSource));
+    state->depthFragmentDither = FindEmbeddedShader(Abi::ShaderName(Abi::kDepthDitherFragmentSource));
+    state->prepassNormalDither = FindEmbeddedShader(Abi::ShaderName(Abi::kPrepassNormalDitherFragmentSource));
+    GYO_ASSERT(state->prepassNormal != nullptr && state->meshVertexDither != nullptr && state->depthFragmentDither != nullptr &&
+               state->prepassNormalDither != nullptr && "the Engine's prepass and dithered mesh stages are compiled into sdl_gpu");
     state->skyboxVertex = FindEmbeddedShader(Abi::ShaderName(Abi::kSkyboxVertexSource));
     state->skyboxFragment = FindEmbeddedShader(Abi::ShaderName(Abi::kSkyboxFragmentSource));
     state->skyboxLinearFragment = FindEmbeddedShader(Abi::ShaderName(Abi::kSkyboxLinearFragmentSource));

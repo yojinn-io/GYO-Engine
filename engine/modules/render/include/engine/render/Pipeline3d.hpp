@@ -50,6 +50,11 @@ struct Extracted3dItem final {
     bool castsShadows = true;
     bool receivesShadows = true;
     std::optional<Math::Aabb> worldBounds;
+    // Its VisibilityRange crossfades (not IsAbrupt; F declaration 2.3 point 2): its instances are drawn with the
+    // dithered variants, their level of detail fading by Extracted3dItems::visibilityRanges[visibilityRange]. false (no
+    // range, or an abrupt one): drawn whole, visibilityRange unused.
+    bool crossfade = false;
+    std::uint32_t visibilityRange = 0;
     // A retained mesh (no skin) and its index count, or MeshId{} with this frame's vertices and indices (skinned).
     MeshId mesh{};
     std::uint32_t indexCount = 0;
@@ -57,12 +62,15 @@ struct Extracted3dItem final {
     std::vector<std::uint32_t> indices;
 };
 
-// render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order, and the
-// materials they name, each value once (AddMaterial).
+// render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order, the materials
+// they name, each value once (AddMaterial), and the visibility ranges of those that crossfade, each value once
+// (AddVisibilityRange; Bevy's RenderVisibilityRanges, bevy_render/src/view/visibility/range.rs:63-180, which keeps it
+// across frames by entity instead: RC-F2-2).
 struct Extracted3dItems final {
     static constexpr bool kInSummary = false;
     std::vector<Extracted3dItem> items;
     std::vector<ExtractedMaterial> materials;
+    std::vector<Math::Vec4> visibilityRanges;
 };
 
 // One draw another Module made for one camera, made already (render-effects declaration E.2 point 3, RD-26; a phase
@@ -149,6 +157,16 @@ struct MaterialReport final {
 // (render-pipeline declaration 17.3 point 7; Bevy keys its batches by the material's bind group instead,
 // bevy_core_pipeline/src/core_3d/mod.rs:207).
 std::uint32_t AddMaterial(std::vector<ExtractedMaterial>& materials, ExtractedMaterial material);
+
+// A visibility range as the dithered vertex stages read it (Bevy's layout, range.rs:63-180): its start margin's two
+// ends, then its end margin's.
+[[nodiscard]] constexpr Math::Vec4 VisibilityRangeVec4(const VisibilityRange& range) noexcept {
+    return Math::Vec4{range.startMargin.start, range.startMargin.end, range.endMargin.start, range.endMargin.end};
+}
+
+// The index of range in ranges (VisibilityRangeVec4), added at the end when no equal one is there: entities of the same
+// range share it (Bevy's RenderVisibilityRanges::insert, range.rs:122-140).
+std::uint32_t AddVisibilityRange(std::vector<Math::Vec4>& ranges, const VisibilityRange& range);
 
 // The key of a model mesh's retained GPU mesh: the asset (id, life and revision: render-pipeline declaration 20, RD-9)
 // or the model the author holds (the address of
@@ -265,9 +283,13 @@ private:
 // order they are first named. queued: the draws other Modules made for this camera (Queued3dDraws), each sorted into
 // the same groups by its blend and depth test and its origin's distance (ties: by entity, a mesh item before a queued
 // draw), a draw of its own with its instances in their order, its material put in by its value (AddMaterial); none:
-// the pass is as without them. Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the camera is
-// not valid or not a 3D camera.
+// the pass is as without them. visibilityRanges: the ones the items that crossfade name (Extracted3dItems'), the pass's
+// as they are; an item that crossfades and one that does not are never one draw (IN-1), and the first's draw
+// crossfades. No level of detail is computed here: the pass carries the camera's position (lodPosition) and the ranges,
+// the same whatever the distance (VS-1). Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the
+// camera is not valid or not a 3D camera.
 [[nodiscard]] std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, std::span<const Extracted3dItem> items,
-                                            std::span<const ExtractedMaterial> materials, std::span<const Queued3dDraw> queued);
+                                            std::span<const ExtractedMaterial> materials, std::span<const Queued3dDraw> queued,
+                                            std::span<const Math::Vec4> visibilityRanges = {});
 
 } // namespace GYO::Engine::Render

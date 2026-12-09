@@ -22,8 +22,9 @@ namespace {
 
 // What two items must share to be instances of one draw (IN-1): the retained mesh (Bevy's BatchCompareData, the mesh
 // asset, bevy_pbr/src/render/mesh.rs:2910), the material (Bevy's material bind group, :2892-2899; here its value: one
-// index of Extracted3dItems::materials is one value) and the pipeline (blend, depth, cull; Bevy's pipeline id,
-// bevy_render/src/batching/mod.rs:41-52). The world and the colour go with each instance.
+// index of Extracted3dItems::materials is one value) and the pipeline (blend, depth, cull, and whether it crossfades:
+// the dithered variants, Bevy's VISIBILITY_RANGE_DITHER pipeline key; Bevy's pipeline id,
+// bevy_render/src/batching/mod.rs:41-52). The world, the colour and the visibility range go with each instance.
 struct BatchKey final {
     std::uint32_t mesh = 0;
     std::uint32_t material = 0;
@@ -31,6 +32,7 @@ struct BatchKey final {
     bool depthTest = true;
     bool depthWrite = true;
     CullMode cull = CullMode::None;
+    bool crossfade = false;
 
     friend auto operator<=>(const BatchKey&, const BatchKey&) = default;
 };
@@ -43,6 +45,7 @@ BatchKey KeyOf(const Extracted3dItem& item) {
     key.depthTest = item.depthTest;
     key.depthWrite = item.depthWrite;
     key.cull = item.cull;
+    key.crossfade = item.crossfade;
     return key;
 }
 
@@ -225,8 +228,19 @@ Math::Matrix4 PlaceMesh(const Math::Matrix4& global, const Model::Mesh& mesh, co
     return mesh.node < nodes.size() ? Math::Multiply(global, nodes[mesh.node]) : global;
 }
 
+std::uint32_t AddVisibilityRange(std::vector<Math::Vec4>& ranges, const VisibilityRange& range) {
+    const Math::Vec4 value = VisibilityRangeVec4(range);
+    const auto same = std::find_if(ranges.begin(), ranges.end(), [&value](const Math::Vec4& v) {
+        return v.x == value.x && v.y == value.y && v.z == value.z && v.w == value.w;
+    });
+    if (same != ranges.end()) return static_cast<std::uint32_t>(same - ranges.begin());
+    ranges.push_back(value);
+    return static_cast<std::uint32_t>(ranges.size() - 1);
+}
+
 std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<const Extracted3dItem> items,
-                              const std::span<const ExtractedMaterial> materials, const std::span<const Queued3dDraw> queued) {
+                              const std::span<const ExtractedMaterial> materials, const std::span<const Queued3dDraw> queued,
+                              const std::span<const Math::Vec4> visibilityRanges) {
     if (!camera.is3d || !camera.computed.valid || !camera.view.valid) return std::nullopt;
     // The camera's view (camera's CM-7): world to clip space for the pass, view space for the distances.
     const Math::Matrix4& viewFromWorld = camera.view.viewFromWorld;
@@ -245,6 +259,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
         pass.worldFromView = *worldFromView;
         pass.lodPosition = Math::TransformPoint(*worldFromView, Math::Vec3{});
     }
+    pass.visibilityRanges.assign(visibilityRanges.begin(), visibilityRanges.end());
     pass.clearDepth = camera.clearDepth;
     // The camera's part of the lighting; its lights are mesh_render's (LightsFor).
     pass.lighting = ViewLightingOf(camera);
@@ -341,7 +356,8 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
             continue;
         }
         const Extracted3dItem& item = items[order[k].index];
-        pass.instances[at++] = Instance3D{item.world, item.color, item.receivesShadows ? 0U : kInstanceNotShadowReceiver};
+        GYO_ASSERT((!item.crossfade || item.visibilityRange < visibilityRanges.size()) && "an item that crossfades names a range of its extract");
+        pass.instances[at++] = Instance3D{item.world, item.color, item.receivesShadows ? 0U : kInstanceNotShadowReceiver, item.visibilityRange};
     }
 
     // The materials the draws name, each once, in the order they are first named: passOf[m] is item material m's index
@@ -395,6 +411,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
             draw.depthTest = item.depthTest;
             draw.depthWrite = item.depthWrite;
             draw.cull = item.cull;
+            draw.crossfade = item.crossfade;
             geometry(draw, item.mesh, item.indexCount, item.vertices, item.indices);
         }
         pass.draws.push_back(draw);

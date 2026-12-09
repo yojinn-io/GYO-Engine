@@ -92,8 +92,13 @@ void RenderShaders::EndFrame() {
 
 MaterialShader MaterialShaderOf(const std::string_view encoded, const std::string_view linear) {
     MaterialShader shader;
-    if (!encoded.empty()) shader.variants.push_back(NamedShaderVariant{FragmentKey(ColourSpace::Encoded), std::string(encoded)});
-    if (!linear.empty()) shader.variants.push_back(NamedShaderVariant{FragmentKey(ColourSpace::Linear), std::string(linear)});
+    const auto add = [&shader](const ShaderVariantKey key, const std::string_view name) {
+        if (!name.empty()) shader.variants.push_back(NamedShaderVariant{key, std::string(name)});
+    };
+    add(FragmentKey(ColourSpace::Encoded), encoded);
+    add(FragmentKey(ColourSpace::Encoded, true), ShaderAbi::DitheredFragmentOf(encoded));
+    add(FragmentKey(ColourSpace::Linear), linear);
+    add(FragmentKey(ColourSpace::Linear, true), ShaderAbi::DitheredFragmentOf(linear));
     return shader;
 }
 

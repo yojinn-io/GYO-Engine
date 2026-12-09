@@ -23,6 +23,7 @@
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/ShaderAbi.hpp"
+#include "engine/render/Shadows.hpp"
 #include "engine/transform/Transform.hpp"
 
 namespace C = GYO::Engine::Camera;
@@ -684,6 +685,60 @@ TEST_CASE("pipeline3d: the pass holds the camera's world and position for a vert
     const std::optional<R::Pass3D> two = R::Queue3d(Camera3d(), items, materials, {});
     REQUIRE(two.has_value());
     CHECK_MESSAGE((other == 2 && two->draws.size() == 2 && two->materials.size() == 2), "[e0-vertex-apart] another vertex stage: another material, another draw");
+}
+
+TEST_CASE("pipeline3d: the frame's visibility ranges go into the 3D and shadow passes; instances name theirs; crossfading ones are draws of their own (F2-T3)") {
+    // F declaration 2.4 F2-T3, Design Invariants RD-4 and IN-1.
+    R::VisibilityRange fadeOut;
+    fadeOut.endMargin = {10.0F, 30.0F};
+    R::VisibilityRange fadeIn;
+    fadeIn.startMargin = {10.0F, 30.0F};
+    fadeIn.endMargin = {50.0F, 60.0F};
+    std::vector<M::Vec4> ranges;
+    CHECK_MESSAGE((R::AddVisibilityRange(ranges, fadeOut) == 0 && R::AddVisibilityRange(ranges, fadeIn) == 1 && R::AddVisibilityRange(ranges, fadeOut) == 0 &&
+                   ranges.size() == 2),
+                  "[lf-table-once] a range already there is named, not added");
+    // Four items of one mesh and material: 1 and 3 crossfade by fadeIn, 2 by fadeOut, 4 does not.
+    std::vector<R::Extracted3dItem> items{Item(1, 3.0F), Item(2, 4.0F), Item(3, 5.0F), Item(4, 6.0F)};
+    for (R::Extracted3dItem& item : items) item.mesh = R::MeshId{10};
+    items[0].crossfade = items[1].crossfade = items[2].crossfade = true;
+    items[0].visibilityRange = items[2].visibilityRange = 1;
+    items[1].visibilityRange = 0;
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {}, ranges);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE((pass->visibilityRanges.size() == 2 && pass->visibilityRanges[0].z == 10.0F && pass->visibilityRanges[1].x == 10.0F),
+                  "[lf-pass-table] the pass holds the frame's table");
+    REQUIRE_MESSAGE(pass->draws.size() == 2, "[lf-key-crossfade] one mesh and material: the crossfading instances one draw, the other another");
+    std::size_t fading = 0;
+    for (const R::Draw3D& draw : pass->draws) {
+        for (std::uint32_t i = draw.instanceOffset; i < draw.instanceOffset + draw.instanceCount; ++i) {
+            const R::Instance3D& instance = pass->instances[i];
+            const auto entity = static_cast<std::size_t>(std::lround(instance.world.values[14])) - 2;  // Item's z is entity + 2
+            if (!draw.crossfade) {
+                CHECK_MESSAGE(entity == 4, "[lf-key-crossfade] the draw that does not crossfade is item 4's");
+                continue;
+            }
+            ++fading;
+            CHECK_MESSAGE(instance.visibilityRange == items[entity - 1].visibilityRange, "[lf-instance-range] each instance names its item's range");
+        }
+    }
+    CHECK_MESSAGE(fading == 3, "[lf-key-crossfade] three instances crossfade");
+
+    // A shadow pass of the same items: the table, and the same draws apart.
+    R::ShadowCascade cascade;
+    const R::PassDepth shadow = R::ShadowPassFor(R::CastersFor(items, 1, M::Matrix4{}), kMaterials, cascade, R::TextureId{42}, 0, M::Vec3{}, ranges);
+    CHECK_MESSAGE(shadow.visibilityRanges.size() == 2, "[lf-shadow-table] the shadow pass holds the table");
+    REQUIRE_MESSAGE(shadow.draws.size() == 2, "[lf-shadow-key] its crossfading casters one draw, the other another");
+    std::size_t shadowFading = 0;
+    for (const R::DepthDraw& draw : shadow.draws) {
+        if (!draw.crossfade) continue;
+        for (std::uint32_t i = draw.instanceOffset; i < draw.instanceOffset + draw.instanceCount; ++i) {
+            const auto entity = static_cast<std::size_t>(std::lround(shadow.instances[i].world.values[14])) - 2;
+            CHECK_MESSAGE(shadow.instances[i].visibilityRange == items[entity - 1].visibilityRange, "[lf-shadow-range] each caster names its range");
+            ++shadowFading;
+        }
+    }
+    CHECK_MESSAGE(shadowFading == 3, "[lf-shadow-key] three casters crossfade");
 }
 
 namespace {
