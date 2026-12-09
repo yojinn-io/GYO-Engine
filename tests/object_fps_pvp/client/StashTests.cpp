@@ -15,6 +15,7 @@
 
 using namespace object_fps_pvp::test;
 namespace PC = object_fps_pvp::client;
+namespace sim = object_fps_pvp::sim;
 
 namespace {
 
@@ -147,6 +148,33 @@ TEST_CASE("client: stash: a container moves with what is inside it, both ways; a
     REQUIRE_MESSAGE(!box.refused, "[st-contents]");
     REQUIRE(box.save.carried.size() == 2U);
     CHECK_MESSAGE(box.save.carried[0] == pack, "[st-contents] the carried backpack and what is inside it as they were");
+}
+
+TEST_CASE("client: stash: the pockets full, taking out goes into the worn backpack; a container whose tree would go too deep fits nowhere") {
+    PW::GameRules rules = ShippedRules();
+    const PW::CarriedItem pack = Carried("pack_basic", "backpack");
+    std::vector<PW::CarriedItem> carried = FullPockets();
+    carried.push_back(pack);
+    const PC::StashMove box = PC::TakeOut(rules, SaveOf(carried, {{"nail_ammo", 0, 25}}), 0);
+    REQUIRE_MESSAGE(!box.refused, "[i4m-stash-pack]");
+    std::vector<PW::CarriedItem> expected = carried;
+    expected.back().contents = {Carried("nail_ammo", "pack_1", 0, 25)};
+    CHECK_MESSAGE(box.save == SaveOf(expected, {}), "[i4m-stash-pack] into the pack's first slot");
+    CHECK_MESSAGE(box.slots == std::vector<std::string>{"pack_1"}, "[i4m-stash-pack] the slot by the pack's name");
+    // A pouch (the test's own container, goes in a pack slot, holds one) eight deep cannot go in the pack (depth 2 + 8 > 8).
+    sim::ItemDefinition pouch = rules.items[*PW::FindItem(rules, "pack_basic")];
+    pouch.id = "pouch";
+    pouch.slots = {"pack"};
+    pouch.container = {sim::EquipmentSlot{"p1", "pack"}};
+    rules.items.push_back(pouch);
+    PW::CarriedItem deep = Carried("pouch", "p1");
+    for (int level = 0; level < 7; ++level) {
+        PW::CarriedItem outer = Carried("pouch", "p1");
+        outer.contents = {deep};
+        deep = outer;
+    }
+    const PC::PlayerSave tooDeep = SaveOf(carried, {{"pouch", 0, 0, deep.contents}});
+    CheckRefused(PC::TakeOut(rules, tooDeep, 0), tooDeep, PC::StashRefusalCode::NoSlot, "a tree that would go nine deep");
 }
 
 TEST_CASE("client: stash: a move to the save writes it once and nothing else of it; what moves nothing, or a save that does not read, is not written") {

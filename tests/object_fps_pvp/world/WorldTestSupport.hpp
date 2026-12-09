@@ -8,6 +8,7 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/net/Link.hpp"
@@ -349,6 +350,37 @@ inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds =
     };
 }
 
+// The item request results an authority sent, as a test reads them (WithItemDriver wraps the World with them); a test
+// puts its requests in the World's ItemRequestLedger inbox itself, as the Match's AskItemRequests does.
+struct ItemDriver final {
+    static constexpr bool kInSummary = false;
+    std::vector<PW::ItemRequestResult> results;
+};
+
+inline K::SystemResult DriveItems(K::ResMut<ItemDriver> driver, K::MessageReader<PW::ItemRequestResult> results) {
+    for (const PW::ItemRequestResult* result : results.Read()) driver->results.push_back(*result);
+    return {};
+}
+
+inline O::WorldDescription WithItemDriver(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<ItemDriver>({.name = "test.ItemDriver"});
+        K::SystemOptions drive;
+        drive.name = "test.DriveItems";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::update);
+        drive.mounts.push_back(std::move(mount));
+        setup.Registrar().AddSystem<&DriveItems>(std::move(drive));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(ItemDriver{});
+            return {};
+        });
+    };
+    return world;
+}
+
 // The World make describes from base, with change applied to the options each time the World is built: a replacement
 // builds it again from the same description (Product::ReplaceWorld), so a change that reads the test's own state
 // (LegOf) builds what that state says then.
@@ -491,13 +523,15 @@ struct Session {
 
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
     // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). teamRules: the team rule
-    // every end plays (an index into the content's teamRules). carried: what each user enters with.
+    // every end plays (an index into the content's teamRules). carried: what each user enters with. wrapMatch: the test's own
+    // World around the Match's.
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
             std::shared_ptr<const PW::GameContent> matchContent = nullptr, const std::size_t teamRules = 0,
             std::map<std::uint64_t, std::string> playerNames = {},
-            std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers()) {
+            std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
+            const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {}) {
         seats = std::make_shared<PW::Seats>(capacity);
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < clientCount; ++i) {
@@ -510,7 +544,7 @@ struct Session {
         }
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
-                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried));
+                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), {}, wrapMatch);
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
                                           static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules));
