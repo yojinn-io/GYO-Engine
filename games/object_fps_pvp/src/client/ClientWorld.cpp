@@ -6,6 +6,7 @@
 #include "client/FrameEntities.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
+#include "client/ItemRequestsSent.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -661,6 +662,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
     frame.interact = keys->JustPressed(I::KeyCode::E);
+    frame.drop = keys->JustPressed(I::KeyCode::G);
     // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
     for (std::uint8_t n = 1; n <= 9; ++n) {
         if (keys->JustPressed(static_cast<I::KeyCode>(static_cast<int>(I::KeyCode::Digit1) + n - 1))) frame.select = n;
@@ -701,7 +703,8 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 // sent; the presses go to this step only, and the jump is the movement rules' (sim::StepJumps: with hold_jump a held
 // key asks for a jump every step). Stale controls (SimControls), and those of a player who has set off (locked: its
 // cutscene follows, cutscene product-deploy-shot J9): no movement, no press, no held jump; the view and the crouch stay.
-PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules) {
+// The drop key is no PlayerInput's: a press this step takes is the item requests' (ClientItemRequests::dropAsked).
+PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules, ClientItemRequests& requests) {
     present::StepInput step = state.pending;
     state.pending.ClearPresses();
     if (state.stale || step.locked) {
@@ -724,6 +727,7 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
     input.select = step.holster ? PW::kSelectDefaultWeapon : step.select;
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
+    if (step.drop) requests.dropAsked = true;
     // Readiness is not the player's input: stale controls keep it, and so do locked ones (the readiness to go on is
     // said only once set off).
     input.Hold(PW::kHoldReady, state.pending.ready);
@@ -738,9 +742,9 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
 // (crates/inputs/inputs/src/client.rs:41, 186-190, 418-445).
 K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> link, K::Res<N::NetReplicaState> replica,
                                K::Res<PW::GameRules> rules, K::Query<K::Write<N::PeerInput<PW::PlayerInput>>> inputs,
-                               K::ResMut<SimControls> state) {
+                               K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
-    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get());
     // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
     // its fraction in a byte), or the confirmed point before it is timed.
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
@@ -756,8 +760,8 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
 // The Solo World (no net): the step's input straight into the local player's PlayerInput, FixedUpdate/First (before
 // the game's Systems read it).
 K::SystemResult WriteLocalInput(K::Query<K::Read<PW::Owner>, K::Write<PW::PlayerInput>> players, K::Res<PW::LocalUser> user,
-                                K::Res<PW::GameRules> rules, K::ResMut<SimControls> state) {
-    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
+                                K::Res<PW::GameRules> rules, K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get());
     for (const K::EntityId id : players.Entities()) {
         if (players.Get<PW::Owner>(id)->userId == user->userId) *players.GetMut<PW::PlayerInput>(id) = input;
     }
@@ -3287,6 +3291,7 @@ void BuildSim(O::WorldSetup& setup) {
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
+    BuildSimItemRequests(setup, *exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
@@ -3327,6 +3332,7 @@ void BuildSolo(O::WorldSetup& setup) {
     Mount(write, O::DefaultSchedules::fixed, O::DefaultSchedules::first);
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
+    BuildSoloItemRequests(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {

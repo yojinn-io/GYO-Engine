@@ -636,7 +636,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
             // The reload that ends now takes what the magazine lacks, stack by stack.
             if (timing.reloadEndTick != 0 && now >= timing.reloadEndTick) {
                 std::uint32_t lacking = magazine.capacity > rounds ? magazine.capacity - rounds : 0;
-                for (const auto& [slot, stackId] : carried()) {
+                for (const K::EntityId stackId : carried()) {
                     if (lacking == 0) break;
                     auto stack = stacks.GetMut<Stack>(stackId);
                     const std::uint32_t taken = std::min(lacking, stack.Read().count);
@@ -652,7 +652,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                     if (!input.Pressed(kPressReload) || rounds >= magazine.capacity) return false;
                     const auto stacksOf = carried();
                     return std::any_of(stacksOf.begin(), stacksOf.end(),
-                                       [&](const auto& found) { return stacks.Get<Stack>(found.second)->count > 0; });
+                                       [&](const K::EntityId found) { return stacks.Get<Stack>(found)->count > 0; });
                 };
                 if (startsReload()) {
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
@@ -1482,13 +1482,26 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // objects: furnishing is not hidden) (it is the only rule of relevance so far, which another rule -- distance, teams --
 // would have to join) (net's PeerVisibility: the others' places are not sent, so no Client can show them); from the
 // start it sees everything. An item follows its holder (ItemIn's registration), so a hidden player's items are hidden
-// with it. A connection sees the private data (Magazine, Stack) of the items its player holds, before the start and
-// after. Main/Update, after SeatPlayers.
+// with it. What is inside a container (an item whose holder is an item) is seen only by the connection whose player
+// holds the container's tree (its outermost holder): hidden from every other, and from all while the tree lies on the
+// ground (inventory-i4-move declaration 4.6; net N1 hides an item, and what follows it, under a holder that is seen). A
+// connection sees the private data (Magazine, Stack) of every item of its player's tree, before the start and after.
+// Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
-                            K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held,
-                            K::Query<K::Read<OnGround>> ground, K::Res<MatchInfo> info,
+                            K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, ItemQuery items,
+                            K::Query<K::Read<Item>> anyItem, K::Query<K::Read<OnGround>> ground, K::Res<MatchInfo> info,
                             K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
     const bool playing = info->phase == MatchPhase::Playing;
+    // Each item inside a container, with its tree's outermost holder (a player, or a container on the ground), by id.
+    std::vector<std::pair<K::EntityId, K::EntityId>> contained;
+    for (const K::EntityId id : items.Entities()) {
+        K::EntityId root = items.Get<ItemIn>(id)->holder;
+        // The holder an item (held or on the ground: items has only the held ones), or a player.
+        if (!anyItem.Contains(root)) continue;
+        while (const ItemIn* up = items.Get<ItemIn>(root)) root = up->holder;
+        contained.emplace_back(id, root);
+    }
+    std::sort(contained.begin(), contained.end());
     peers.ForEach([&](const K::EntityId peer, const N::Peer&) {
         const N::PeerVisibility* now = visibility.Get<N::PeerVisibility>(peer);
         N::PeerVisibility own;
@@ -1503,17 +1516,27 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         // A stack on the ground is no one's: every connection sees how many it holds (a weapon's magazine on the ground
         // stays unseen until it is picked up).
         for (const K::EntityId lying : ground.Entities()) own.ShowPrivate<Stack>(lying);
-        if (controls != nullptr) {
-            if (const HeldItems* items = held.Get<HeldItems>(controls->entity)) {
-                std::vector<K::EntityId> mine(items->begin(), items->end());
-                std::sort(mine.begin(), mine.end());
-                for (const K::EntityId item : mine) {
-                    own.ShowPrivate<Magazine>(item);
-                    own.ShowPrivate<Stack>(item);
+        const K::EntityId player = controls != nullptr ? controls->entity : 0;
+        for (const auto& [item, root] : contained) {
+            if (root != player) own.Hide(item);
+        }
+        if (player != 0) {
+            std::vector<K::EntityId> mine;
+            for (std::vector<K::EntityId> level{player}; !level.empty();) {
+                std::vector<K::EntityId> inner;
+                for (const K::EntityId at : level) {
+                    if (const HeldItems* list = held.Get<HeldItems>(at)) inner.insert(inner.end(), list->begin(), list->end());
                 }
+                mine.insert(mine.end(), inner.begin(), inner.end());
+                level = std::move(inner);
+            }
+            std::sort(mine.begin(), mine.end());
+            for (const K::EntityId item : mine) {
+                own.ShowPrivate<Magazine>(item);
+                own.ShowPrivate<Stack>(item);
             }
         }
-        if (now == nullptr || now->everything != own.everything || now->entities != own.entities ||
+        if (now == nullptr || now->everything != own.everything || now->entities != own.entities || now->hidden != own.hidden ||
             now->privateComponents != own.privateComponents) {
             commands.Insert(peer, std::move(own));
         }
@@ -2420,7 +2443,7 @@ std::uint32_t CarriedRounds(K::World& world, const K::EntityId player, const std
     const GameRules* rules = world.Resource<GameRules>();
     if (rules == nullptr) return 0;
     std::uint32_t rounds = 0;
-    for (const auto& [slot, stack] : RoundStacks(*rules, world, world, world, player, caliber)) rounds += world.Get<Stack>(stack)->count;
+    for (const K::EntityId stack : RoundStacks(*rules, world, world, world, player, caliber)) rounds += world.Get<Stack>(stack)->count;
     return rounds;
 }
 
