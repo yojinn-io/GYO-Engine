@@ -50,7 +50,7 @@ std::vector<std::uint8_t> Bytes(const R::Material3d& material) { return std::get
 TEST_CASE("render: ForwardDecalModel is a 1 by 1 quad on the XZ plane facing +Y, its tangents along u, one for the process") {
     const std::shared_ptr<const Md::ModelData> model = R::ForwardDecalModel();
     REQUIRE((model != nullptr && model->nodes.size() == 1 && model->meshes.size() == 1));
-    CHECK_MESSAGE(R::ForwardDecalModel() == model, "[rd-decal-model-shared] the same model each time");
+    CHECK_MESSAGE(R::ForwardDecalModel().get() == model.get(), "[rd-decal-model-shared] the same model each time");
     const Md::Mesh& mesh = model->meshes.front();
     REQUIRE((mesh.positions.size() == 4 && mesh.normals.size() == 4 && mesh.uvs.size() == 4 && mesh.tangents.size() == 4 && mesh.indices.size() == 6));
     bool onPlane = true;

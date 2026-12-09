@@ -92,7 +92,11 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e3`（從 `origin/
 - 突變（第二輪，繞向修正後）：`decal_mutations.json` 10/10 被殺。
 - 審查修正後：全套 CTest `-L 'cpu|shader|gpu' -LE network` 331/331 通過（本機 macOS arm64，Metal）。突變（第三輪）：`decal_mutations.json` 10/10、`pp-ssao-no-normals` 1/1 被殺。
 - 既有的壞 find：`hdr_mutations.json` 的 `tm-colour-space-encoded` 在 HEAD 上就對不到（count 0），不是這一批造成的。
-- L1：見 PR。
+- L1 第 1 次（run 48318520593，head `acaab998c`）：
+  - macos-arm64 成功。
+  - linux-x64 只有 `os.file_watch` 失敗（`FileWatchTests.cpp:298`，`CHECK(1 == 2)`）。這是已知的偶發失敗：測試數的是整個程序的執行緒，見 HANDOFF `-1209-gateway-mutations-file-watch-card`，#470 在修。E3 不碰 os。Lavapipe 的 gpu 測試全過。
+  - windows-x64 編譯失敗：`tests/common/render/DecalTests.cpp:53` 的 `CHECK(shared_ptr == shared_ptr)`。doctest 要把兩邊印出來，MSVC 找不到 `shared_ptr<const ModelData>` 的 `<<`（C2676）。改成比較 `.get()`。
+- L1 第 2 次：見 PR。
 
 ## 後續小事（轉主會話）
 
