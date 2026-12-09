@@ -47,6 +47,31 @@ Owner：「任務卡」Linux 突變（GYO2 主會話 2026-12-09 開）。分支 
 
 - `b22c7ff99`：手動 dispatch 的 run 48248955377，linux-x64、windows-x64、macos-arm64 與 CI gate success（draft PR 推送的 run 只跑範圍判斷）。
 
+## 主機實跑（2026-12-09，#462 `cd0a22b5d`）
+
+- **上主機後修的兩個錯**（本機驗不到的容器內那一半）：
+  - 工具放在 `/work/tool/container_run.py`，`REPOSITORY`（`parents[3]`）算不出來，種子一啟動就失敗 → 照 repo 的相對路徑放（`ed6ff8d7c`）。
+  - runner 的輸出接 pipe 時整段緩衝，小樣本 12 行的時間戳相同、逐條時間量不到 → runner 加 `-u`（`a9556bc69`）。
+- **K 的定法**加上磁碟（`47cd5b08a`）：種子建好後實量建置樹與剩餘空間，K ＝ min(CPU, 記憶體, 1 ＋ (剩餘 − 5 GiB) ÷ 建置樹)。
+- **小樣本**（`pr462-sample`，12 條照 target 分層；A 範圍沒有 Go 的突變，改補一條 animation_model）：12/12 killed，有效。種子建置 13 分鐘，建置樹 10.8 GiB。估時用每份清單的起訖時間（含基準），約 3 h，在 8 h 內，照指示直接開跑。
+- **完整重跑**（`pr462-cd0a22b5d`，範圍 A 551 條）：18:31～21:30（本機時間）共 2 h 59 m，K ＝ 3（CPU 容 7、記憶體 6、磁碟 3：種子後剩 32.2 GiB、建置樹 10.8 GiB）。我開跑時說「預期 4」，錯了：磁碟只容 3。
+  - 結果有效：killed 546、survived 3、wrong_failure 1、build_failed 1，0 skipped。
+  - 單條時間（秒）：world 62、client 63、logic 9、model_animation 6、animation 3、animation_model 2～3；每份清單第一條（含基準）67。
+- **分類重跑**（head 單獨、base `24ebf2027` 單獨，各 1 段；21:3x～22:10）：
+
+| 突變 | 整份 | head 單獨 | base | 分類 |
+|---|---|---|---|---|
+| `object_fps_pvp` `pvp-tp-holding-off-by-one` | survived | survived | killed | 這次改動造成的 |
+| `object_fps_pvp` `pvp-tp-judge-own-set` | survived | survived | killed | 這次改動造成的 |
+| `object_fps_pvp` `pvp-gw-kick-old-removes-player` | survived | survived | survived | 基點就有的 |
+| `object_fps_pvp` `pvp-gw-kick-same-endpoint-respawns` | wrong_failure | wrong_failure | wrong_failure | 基點就有的 |
+| `entity_ids` `ei-not-default` | build_failed | build_failed | build_failed | 基點就有的 |
+
+- **兩條「這次改動造成的」的初步觀察（沒有驗證）**：兩條的 `cases` 是 `SwitchTests.cpp` 的 `world: the Match judges a shot on the pose of the set in the target's hand…`（`[tp-judge-set]`），這個測試 base 與 head 一樣，沒改。改的是 `holding` 的去向：base 由 `CharacterRig.cpp:383` 的 `RoleClip(rig, actions.holding, …)` 選片段組；head（#462 M4 `e8a688b0d`）改成寫進動作 profile 的 `equipment`／`weapon` 槽（`CharacterRig.cpp:528-529`）。推測這個測試已經分不出 `holding` 的值，但沒查完。要補測試還是改突變，交 #462 那張卡判。
+- **`ei-not-default` 為什麼 build_failed**：突變把 `config/modules.csv` 的 `entity_ids` 改成 default=no。`net`（default=yes）依賴 `entity_ids`，重新 configure 時被登記表的檢查擋下（`build/cmake/GyoUnitRegistry.cmake:191-192`，「carried by default but depends on … which is not」），測試沒機會跑。這條突變在 `5260f06af`（2026-11-22）加入，同日稍晚 `ec7d89600` 加了 `net` 對 `entity_ids` 的依賴，從那時起就過時。這是從原始碼推的：runner 不留 build 的輸出。
+- 清理：完整重跑、`-alone`、`-base` 的容器與 volume 都已刪，主機上沒有 `gyo.mutation.name` 標籤的資源。映像 `gyo-linux-toolchain:df-78d82e7e3e43` 留著，下次重用。
+- 證據：主 checkout `build/evidence/pr462-cd0a22b5d/`（`summary.txt`、`classification.txt`、各段 log）與 `build/evidence/pr462-sample/`。
+
 ## 現況
 
-停在：工具做完、本機驗證完，等 Linux 主機。主機好了之後的順序：`start` 一份小樣本（約 12 條，照 target 分層）→ `estimate` 推 #462（`pr462-cd0a22b5d`，551 條，plan 已寫在主 checkout `build/evidence/pr462-cd0a22b5d/plan.json`）→ 超過 8 h 停下問 → `start`／`wait`／`collect` → `classify` → 回報主會話 → `clean`。#462 的 head 若在那之前變了（例如再 merge gyo2），用新的 head 重寫 plan。
+停在：#462 的完整重跑、分類都做完，回報主會話。要決定的：兩條「這次改動造成的」survived 怎麼處理（交 #462 那張卡）；`ei-not-default` 過時怎麼處理（後續）。這張卡的 PR 保持 draft，等主會話的合併前核准。
