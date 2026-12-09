@@ -8,6 +8,7 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/net/Link.hpp"
@@ -349,9 +350,70 @@ inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds =
     };
 }
 
+// The item request results an authority sent, as a test reads them (WithItemDriver wraps the World with them); a test
+// puts its requests in the World's ItemRequestLedger inbox itself, as the Match's AskItemRequests does.
+struct ItemDriver final {
+    static constexpr bool kInSummary = false;
+    std::vector<PW::ItemRequestResult> results;
+};
+
+inline K::SystemResult DriveItems(K::ResMut<ItemDriver> driver, K::MessageReader<PW::ItemRequestResult> results) {
+    for (const PW::ItemRequestResult* result : results.Read()) driver->results.push_back(*result);
+    return {};
+}
+
+inline O::WorldDescription WithItemDriver(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<ItemDriver>({.name = "test.ItemDriver"});
+        K::SystemOptions drive;
+        drive.name = "test.DriveItems";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::update);
+        drive.mounts.push_back(std::move(mount));
+        setup.Registrar().AddSystem<&DriveItems>(std::move(drive));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(ItemDriver{});
+            return {};
+        });
+    };
+    return world;
+}
+
+// The World make describes from base, with change applied to the options each time the World is built: a replacement
+// builds it again from the same description (Product::ReplaceWorld), so a change that reads the test's own state
+// (LegOf) builds what that state says then.
+inline O::WorldDescription BuiltEachTime(O::WorldDescription (*make)(PW::WorldOptions), PW::WorldOptions base,
+                                         std::function<void(PW::WorldOptions&)> change) {
+    O::WorldDescription world = make(base);
+    if (!change) return world;
+    world.build = [make, base = std::move(base), change = std::move(change)](O::WorldSetup& setup) {
+        PW::WorldOptions options = base;
+        change(options);
+        make(std::move(options)).build(setup);
+    };
+    return world;
+}
+
+// The arena and stage a World plays (indices into the content's), as a test switches them between two builds.
+struct Leg final {
+    std::size_t arena = 0;
+    std::size_t stage = 0;
+    friend bool operator==(const Leg&, const Leg&) = default;
+};
+
+// The change of a World's options to the leg a test holds now (BuiltEachTime).
+inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> leg) {
+    return [leg = std::move(leg)](PW::WorldOptions& options) {
+        options.arena = leg->arena;
+        options.stage = leg->stage;
+    };
+}
+
 // A Match Product on a link (an unused memory link end when alone). carried: what each user enters with. adjust: the
-// test's change of the World's options (HandInMatch); wrap: the test's own World around the Match's. The Match carries
-// EndRounds.
+// test's change of the World's options (HandInMatch, LegOf), each time the World is built; wrap: the test's own World
+// around the Match's. The Match carries EndRounds.
 inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                               std::shared_ptr<PW::Seats> seats, std::function<N::NetTime()> clock,
                                               const std::size_t arena = 0, std::vector<std::uint64_t> expectUsers = {},
@@ -373,8 +435,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     PW::WorldOptions options{.content = std::move(content), .arena = arena, .teamRules = teamRules, .seats = seats,
                              .expectUsers = std::move(expectUsers), .startDeadlineSeconds = startDeadlineSeconds,
                              .playerNames = std::move(playerNames), .carried = std::move(carried)};
-    if (adjust) adjust(options);
-    O::WorldDescription world = PW::MatchWorld(std::move(options));
+    O::WorldDescription world = BuiltEachTime(&PW::MatchWorld, std::move(options), adjust);
     if (wrap) world = wrap(std::move(world));
     description.worlds.push_back(WithEndRounds(Stepped(std::move(world))));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
@@ -385,11 +446,13 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
 }
 
 // adjust: the test's own additions to the client World (its Systems around the game's); stage: the stage it plays (an
-// index into the content's stages: the Match's).
+// index into the content's stages: the Match's); options: the test's change of the World's options (LegOf), each time the
+// World is built.
 inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                                const std::uint64_t userId, std::function<N::NetTime()> clock,
                                                const std::size_t arena = 0, const std::size_t teamRules = 0,
-                                               const std::function<void(O::WorldDescription&)>& adjust = {}, const std::size_t stage = 0) {
+                                               const std::function<void(O::WorldDescription&)>& adjust = {}, const std::size_t stage = 0,
+                                               const std::function<void(PW::WorldOptions&)>& options = {}) {
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
@@ -398,8 +461,8 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     net.clock = std::move(clock);
     description.options.Set(net);
     ReadShippedMaps(description);
-    O::WorldDescription world =
-        Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .teamRules = teamRules, .stage = stage, .localUser = userId}));
+    O::WorldDescription world = Stepped(BuiltEachTime(
+        &PW::ClientWorld, {.content = std::move(content), .arena = arena, .teamRules = teamRules, .stage = stage, .localUser = userId}, options));
     // Whom it connects to (net-connect-target: a client World's NetConnectTarget, put by its prepare function).
     world.prepare.push_back([target = N::NetConnectTarget{N::MemoryLink::EndpointA(), userId, {}}](K::World& w) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(target);
@@ -460,13 +523,15 @@ struct Session {
 
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
     // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). teamRules: the team rule
-    // every end plays (an index into the content's teamRules). carried: what each user enters with.
+    // every end plays (an index into the content's teamRules). carried: what each user enters with. wrapMatch: the test's own
+    // World around the Match's.
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
             std::shared_ptr<const PW::GameContent> matchContent = nullptr, const std::size_t teamRules = 0,
             std::map<std::uint64_t, std::string> playerNames = {},
-            std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers()) {
+            std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
+            const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {}) {
         seats = std::make_shared<PW::Seats>(capacity);
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < clientCount; ++i) {
@@ -479,7 +544,7 @@ struct Session {
         }
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
-                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried));
+                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), {}, wrapMatch);
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
                                           static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules));

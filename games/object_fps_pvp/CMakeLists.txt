@@ -90,6 +90,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
     src/world/Expeditions.cpp
     src/world/Rules.cpp
@@ -119,6 +120,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/FixtureView.cpp
     src/client/GroundView.cpp
     src/client/InteractionView.cpp
+    src/client/ItemRequestsSent.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp

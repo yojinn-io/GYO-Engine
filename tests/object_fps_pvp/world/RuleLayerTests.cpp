@@ -136,7 +136,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
     const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
     const std::string shippedInteraction = R"({"version": 1, "reach": 1.5})";
-    const std::string shippedGroundItems = R"({"version": 1, "reach": 2.0})";
+    const std::string shippedGroundItems = R"({"version": 2, "reach": 2.0, "drop_distance": 0.6})";
     struct Tables {
         std::vector<sim::WeaponDefinition> weapons;
         std::vector<sim::ItemDefinition> items;
@@ -187,6 +187,8 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
                   "[pvp-rules-digest-interaction] rulesDigest: the interaction reach");
     CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "2.0", "2.5")}) != base,
                   "[pvp-rules-digest-ground-items] rulesDigest: the ground item reach");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "0.6", "0.7")}) != base,
+                  "[pvp-i4m-rules-digest-drop] rulesDigest: the ground item drop distance");
     // Each weapon value, the magazine's presence, the weapons' count; each item value.
     const auto weapon = [&](const auto& change) {
         Tables tables = shipped;

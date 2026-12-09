@@ -155,7 +155,7 @@ SceneKind PickupsKind() {
         K::Registrar& r = setup.Registrar();
         r.Component<PickupPoint>({.name = "PickupPoint"});
         A::AuthorityEntry(setup).Component<PickupSlot>("PickupSlot", {.rollback = A::RollbackChoice::NoRollback});
-        // As PickUpItems (RegisterGroundItems): a writer of decision data that does not roll back, never resimulated.
+        // As MoveItems (RegisterGroundItems): a writer of decision data that does not roll back, never resimulated.
         K::SystemOptions spawn = FixedSystem("SpawnPickups", std::string(O::DefaultSchedules::update), {}, Networked(setup));
         RB::RollbackEntry(setup).SkipDuringResimulation(spawn);
         r.AddSystem<&SpawnPickups>(std::move(spawn));

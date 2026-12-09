@@ -346,6 +346,31 @@ TEST_CASE("client: merchants: an item the save carries keeps what is inside it w
     CHECK_MESSAGE(given.carried[0] == pack, "[mc-give-keeps-contents] the backpack and its contents as they were");
 }
 
+TEST_CASE("client: merchants: the pockets and the weapon slot full, an offer goes into the worn backpack by the pickup's order") {
+    const PC::MerchantContent merchants = ShippedMerchantContent();
+    PW::CarriedItem pack = Carried("pack_basic", "backpack");
+    pack.contents = {Carried("rifle_ammo", "pack_1", 0, 10)};
+    const std::vector<PW::CarriedItem> carried{Carried("nailer_v2", "primary", 3),       Carried("nail_ammo", "pocket_1", 0, 60),
+                                               Carried("nail_ammo", "pocket_2", 0, 60), Carried("nail_ammo", "pocket_3", 0, 60),
+                                               Carried("nail_ammo", "pocket_4", 0, 60), pack};
+    const PC::GiveResult given = PC::GiveOffer(ShippedRules(), carried, NailerKit(merchants));
+    REQUIRE_MESSAGE(!given.refused, "[i4m-merchant-pack] the backpack has room");
+    PW::CarriedItem filled = pack;
+    filled.contents.push_back(Carried("nailer_v2", "pack_2", 12));
+    filled.contents.push_back(Carried("nail_ammo", "pack_3", 0, 60));
+    filled.contents.push_back(Carried("nail_ammo", "pack_4", 0, 60));
+    std::vector<PW::CarriedItem> expected = carried;
+    expected.back() = filled;
+    CHECK_MESSAGE(given.carried == expected, "[i4m-merchant-pack] the Nailer and the two boxes into the pack's free slots, in order");
+    // The backpack full too: nothing is given.
+    PW::CarriedItem brim = pack;
+    for (const char* slot : {"pack_2", "pack_3", "pack_4", "pack_5", "pack_6"}) brim.contents.push_back(Carried("rifle_ammo", slot, 0, 60));
+    std::vector<PW::CarriedItem> full = carried;
+    full.back() = brim;
+    const PC::GiveResult none = PC::GiveOffer(ShippedRules(), full, NailerKit(merchants));
+    CHECK_MESSAGE(none.refused.has_value(), "[i4m-merchant-pack] the backpack full: nothing given");
+}
+
 // The save a merchant writes (GiveOfferToSave): only its carried list changes, once, when the offer is given; an offer
 // that does not fit and a save that does not read leave the file as it was.
 
