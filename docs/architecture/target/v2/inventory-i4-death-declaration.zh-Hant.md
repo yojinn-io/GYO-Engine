@@ -6,6 +6,8 @@
 
 修訂 0（2026-12-09）：初稿。讀的現況：gyo2 `e487f7b13`（含 #450 I4-move `c00ccbc83`、#432 I4-data、#421 安全屋第一期 T、#404 存檔與 #406 斷線保留座位）。
 
+修訂 1（2026-12-09）：照 I4-search 卡（宣告 draft #475）告知的交界補兩處漏寫的檔：`death` 的 `HashValue` 改了 digest 收的內容，`Rules.cpp` 的 `kRulesDigestTag` 要加一（兩卡都會改，後合的再加一）；測試支援 `WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles` 要有 `death_training.json`。屍體當翻找目標要的 `Interactable`、碰撞盒、`InteractionReach` 寫明由 I4-search 加（第 3.2、8.2、9.3 節）。不改設計。
+
 ---
 
 ## 0. 結論先講
@@ -67,7 +69,7 @@
 
 ### 3.1 做
 
-- `death` 第 2 版：`items.on_death`、`items.on_departure`（讀檔、`HashValue`、出貨的兩個檔、`stages/training.json` 改指向）。
+- `death` 第 2 版：`items.on_death`、`items.on_departure`（讀檔、`HashValue`、`Rules.cpp` 的 `kRulesDigestTag` 加一、出貨的兩個檔、`stages/training.json` 改指向；測試支援 `WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles` 跟著出貨的檔）。
 - `Corpse` component（權威登記 `NoRollback`、net 複製與 codec）。
 - 轉移函式（死亡與離場共用）、`LeaveCorpses` System、`Depart` 分成「結算帶走」與「離場」。
 - `ShowPlayers`：最外層 holder 是屍體的件藏起來。
@@ -78,7 +80,7 @@
 
 ### 3.2 不碰
 
-- 翻找、開始搜、已翻出、從屍體拿東西（I4-search）；屍體的 `Interactable`（E 的目標）也是 I4-search 加。
+- 翻找、開始搜、已翻出、從屍體拿東西（I4-search）；屍體當翻找目標要的 `Interactable`、碰撞盒、`InteractionReach` 也是 I4-search 加（照 `Corpse` 認屍體）。
 - 背包與屍體的畫面（I4-ui）、結算畫面。
 - 怪物的掉落與擲骰（M4、I7）；屍體何時消失、能不能搬（I7）。
 - 交出閘門（Q2＝B）。
@@ -264,7 +266,7 @@ I4-death
 
 | 卡 | 同一個檔 | 怎麼分 |
 |---|---|---|
-| I4-search | `PvpWorld.cpp`：權威登記與 net 複製的尾端（登記順序影響 wire id 與 digest 的位置）、`ShowPlayers`（本份加「最外層是屍體就藏」，I4-search 加「翻出給搜的人」）；`GroundItems.cpp` 的 `MoveItems`（本份 Q2 選 C 時不碰；選 A 時佔掉第 16 個參數） | 動工前用 SendMessage 告知要碰的行；後合的 merge gyo2。`Rules.cpp` 本份不碰（`death` 不是新種類；I4-search 加 `search` 種類） |
+| I4-search | `PvpWorld.cpp`：權威登記與 net 複製的尾端（登記順序影響 wire id 與 digest 的位置）、`ShowPlayers`（本份加「最外層是屍體就藏」，I4-search 加「翻出給搜的人」）；`GroundItems.cpp` 的 `MoveItems`（本份 Q2 選 C 時不碰；選 A 時佔掉第 16 個參數） | 動工前用 SendMessage 告知要碰的行；後合的 merge gyo2。`Rules.cpp`：本份只改 `kRulesDigestTag`（`death` 不是新種類；I4-search 加 `search` 種類，也改 tag，後合的再加一）；`WorldTestSupport.hpp` 的 `RulesFolder` 兩卡都改；I4-search 的宣告是 draft #475 |
 | I4-ui | 屍體的格清單（`Corpse::character`）、屍體不畫件 | 本份定形狀，I4-ui 照讀 |
 | 卡 1、卡 2 | 不碰 | — |
 
@@ -293,7 +295,7 @@ I4-death
 
 ### 9.3 要轉給其他卡的（主會話轉）
 
-- **I4-search**：本份動 `ShowPlayers`（最外層是屍體就藏）與權威登記的尾端；屍體的 `Interactable` 與從屍體拿件由 I4-search 加；Q2 選 C 時 `MoveItems` 不動、剩一個參數。
+- **I4-search**（2026-12-09 已直接用 SendMessage 對過）：本份動 `ShowPlayers`（最外層是屍體就藏；I4-search 再改成「root 不是玩家時只給已翻出的人」，蓋過本份這一條）與權威登記的尾端；屍體的 `Interactable`、碰撞盒、`InteractionReach` 與從屍體拿件由 I4-search 加；Q2 選 C 時 `MoveItems` 不動、剩一個參數。
 - **I4-ui**：屍體的格清單照 `Corpse::character`；屍體上的件 I4-death 不畫。
 - **怪物線 M1／M4**：`Corpse::character` 是角色的索引，M1 改角色表時把「照 `character` 取格清單」一起改；M4 生成怪物屍體呼叫 `LeaveItems` 那一套（擲出的件直接插 `ItemIn{屍體, 格}`），沒有東西時照第 9.2 節第 2 條不生成——怪物要不要「空的也留」由 M4 定。
 
