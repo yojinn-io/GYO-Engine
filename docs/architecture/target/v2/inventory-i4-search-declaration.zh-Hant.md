@@ -10,6 +10,8 @@
 
 修訂 2（2026-12-09）：回 I4-ui 卡兩題（draft #474 第 9.3 節，主會話轉），並依它關背包的時機重看 Q2。(1) 從正在搜的 holder 拿東西，用 I4-move 原有的 `Move`／`Split`／`Drop`，請求形狀不變，只是「碰得到」變大（4.5 新增一段）。(2) 進度＝自己的 `Searching{holder, next}`＋共通規則的 `seconds`；Match 拿 `ClientView::remoteTick − rttTicks / 2` 當「現在」（4.2）。**Q2 改推薦 A**，原因是 B 和 I4-ui 的時機對不上：I4-ui 的背包開著時不讀 E，E 只在背包關著時按得到。所以玩家沒開背包就在翻時，「關背包送 `StopSearch`」永遠不會送，B 想要的緊張感做不到；改成按 E 一開始搜就自動打開背包，Q1 C 的「再按 E」又按不到。Q2 另加 (C)「焦點離開就停」並列。10.2 第 8 條的理由改正：背包開著時視角不讀，視線不會因為開畫面而斷。改第 0、4.2、4.4、4.5、4.8、8.1、9.3、10.1、10.2、10.3 節。
 
+修訂 3（2026-12-09）：I4-ui 卡回覆已照修訂 2 改（#474 修訂 2，`304b1bc22`），沒有對不上的地方。補一條：`NotRevealed` 的拒絕文字 `refusal.item.not_revealed`，照卡 1 的規則由加這個列舉值的本批加（I4-ui 照列舉逐個查表）。改第 4.8、9.3、10.3 節。
+
 ---
 
 ## 0. 結論先講
@@ -194,6 +196,7 @@ rules/search_rules.json   { "version": 1, "seconds": 0.5, "order": "slots" }
 - **右欄什麼時候有**（給 I4-ui）：自己的 `Searching.holder != 0` 時，畫那個 holder。翻出的件和自己放進去的件，照一般的複製出現在 Client 上；沒翻出的件 Client 上根本沒有。`Searching` 不見就收起右欄。`Revealed` 留著只是讓人回來時不必重翻，不代表還拿得到。
 - **關背包時不送任何東西**（Q2 推薦 A）。按 E 開始搜時也不能自動打開背包：背包開著時 E 不讀（I4-ui 第 4.1 節），自動打開會讓 Q1 C 的「再按 E 撿起」按不到。I4-ui 若要自動打開，撿起整個就得改成在畫面上做（另議）。要不要加「Tab で中身を見る」這類提示，由 I4-ui 和卡 1 決定。
 - 卡 1（提示 line ID＋樣板）會改同一段提示；後合的一方 merge gyo2 照它的樣板寫（第 9.3 節）。
+- **拒絕文字**：`NotRevealed` 的文字 `refusal.item.not_revealed`（例：「まだ見つけていません」）由本批加，照卡 1 的規則（加列舉值的那一批加它的文字；修訂 3）。卡 1 還沒合併時，本批先照現在的寫法加，後合的一方照對方的寫法改。
 
 ---
 
@@ -325,7 +328,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 |---|---|---|
 | I4-death（`local_78be620d`，draft #476） | `PvpWorld.cpp`（權威登記與 net 的尾端加 `Corpse`、`ShowPlayers`、`Depart`／`DepartVacant`／`SettleRounds`）、`Rules.cpp`（只改 digest 的格式標籤 `rules/11`：`death` 升第 2 版、不加種類；我加 `search` 種類也改它）、`WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles`；`MoveItems` 看它的 Q2（推薦 C：死亡用獨立的 `LeaveCorpses`、不動 `MoveItems`；選 A 時死亡進 `MoveItems` 開頭、佔第 16 個參數——本批的 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query，不需要新參數，兩種都不衝突） | 動工前互傳行號；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。已對齊（修訂 1）：屍體的交互由本批加；屍體上的件 I4-death 先全部藏、本批換成「只給已翻出的人」 |
 | I4-ui | 不碰同一批檔 | 它讀 `Searching`（右欄開關與進度，4.2、4.8）、`ItemRefusal::NotRevealed`；拿與放用 I4-move 原有的請求（4.5）；Q2 選 A（推薦）時關背包不送東西，選 B 時關背包（Tab、Esc、出發）且 `Searching.holder != 0` 才送 `StopSearch`；開始搜時不自動開背包（4.8，修訂 2） |
-| 卡 1（提示 line ID＋樣板） | `GroundView.cpp` 的 `PromptPickups` | 後合的一方 merge gyo2，照對方的寫法改 |
+| 卡 1（提示 line ID＋樣板） | `GroundView.cpp` 的 `PromptPickups`；拒絕文字表（本批加 `refusal.item.not_revealed`） | 後合的一方 merge gyo2，照對方的寫法改 |
 | 卡 2（`gyo.ui` 的兩個機制） | 不碰 | — |
 
 ---
@@ -363,7 +366,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
   - Q2 選 A（推薦）時，關背包不送東西；選 B 時，關背包而且正在搜，才送 `StopSearch`。
   - 按 E 開始搜時自動打開背包，會讓 Q1 C 按不到（4.8）。
   - （Q1 C）提示有兩段：調べる、拾う。
-- **卡 1**：`PromptPickups` 多一種提示（調べる），樣板化時一起收。
+- **卡 1**：`PromptPickups` 多一種提示（調べる），樣板化時一起收；`refusal.item.not_revealed` 由本批照卡 1 的規則加（修訂 3）。
 
 ---
 
