@@ -555,6 +555,7 @@ v8-arch-gyo2-animation-profile（一個 PR，開向 gyo2）
 | `world/HoldingTests.cpp` 的動畫集合（`[tp-animset-*]`）、`AnimationBaselineTests.cpp` 的矩陣涵蓋（`ResolveActions`） | M5 | 刪動畫集合的判定，加 `presentation.json` 步態片段的判定；矩陣涵蓋改成 Profile 的每條規則都被選中 | 角色缺片段由 Profile 的 `MissingDefault` 與片段池的檢查守；涵蓋從五＋五個選擇變成全部規則（M5 dev_log） |
 | `client/ClientTests.cpp` 的 `[tp-client-set]`「不是自己的組」的反事實（複製 Match 的淡出狀態、換持有） | M5（開淡入） | 改成從新的淡出狀態擺「一直都沒拿武器」的姿勢（`ShapesHeldAlong`）。守的性質不變（Client 用對手的組）；複製的狀態在開淡入後只會在同一刻開始淡入、權重 0，反事實失去意義；淡入 0 時兩種寫法逐位元相同，不是放寬（M5 開淡入的 dev_log） |
 | `AnimationTests.cpp` 的 `[pvp-profile-clocks-held]` 中「死亡的時鐘活著時接著走」；跳躍情境的夾具（`jumpSince`）；`[pvp-profile-slots]` 的訊息 | review-2 | 活著時死亡時鐘為 0；夾具改設 `leftGround`／`landed`；訊息指名多出的名字 | 新生命清淡出狀態後，活著時沒有死亡片段，那個值觀察不到（審查 S3）；跳躍時鐘值相同、基準照過；訊息變緊（review-2 dev_log） |
+| `world/SwitchTests.cpp` 的 `[tp-judge-set]`（期望的形狀） | 完整突變後 | 期望的形狀改成 `ShapesHeldAlong` 並用 holding 的契約字面值（不用被測的 `HoldingOf`），且多跑一輪淡入為 0 的同一套內容；斷言不變 | 守的：Match 用目標手上那一組的姿勢判命中。原因：判命中在淡出狀態的複本上 `Resolve`，錯的 holding 只會從權重 0 開始淡入，出貨的淡入下看不出來；舊的期望值用被測的函式算，off-by-one 時跟著一起錯。突變 `pvp-tp-judge-own-set`、`pvp-tp-holding-off-by-one` 由 survived 變成 killed（dev_log `2026_12_09_gyo2_animation_judge_set_mutants`） |
 | `tests/common/animation_model/EvaluateTests.cpp` 的場景 4（M2b：model space＋經驗餘量） | M5 | 照上面 M3 那一列改到 local 姿勢與推導的上限，每種切換各掃一次，遮罩部分重疊與不重疊各一輪 | 緩的面：淡入中再切換不在姿勢掃描裡，權重端由 `animation` 的 `ResolveTests` 場景 4 守（M5 dev_log） |
 
 - 每項的守的性質、緩的面、緊的面、其他判定是否繼續守、證據位置，寫進該批的 dev_log；檢證者 Opus／high 照實際資料確認。
