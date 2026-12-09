@@ -8,6 +8,8 @@
 
 修訂 1（2026-12-09）：照 I4-death 卡的回覆（draft #476 修訂 1，head `9dd64f4be`，未核准）改屍體的交界：屍體的 component 是 `Corpse{character, user, at, yaw, tick}`；**屍體的 `Interactable`、碰撞盒、交互距離由本批加**（照 `Corpse` 認），I4-death 不加；I4-death 的 `ShowPlayers` 先把「最外層 holder 是屍體的件」對所有 Peer 藏起來（沒有空窗），本批的「root 不是玩家時只給已翻出的人」蓋過它。改第 3.1、3.2、4.1、4.6、9、9.3、10.2 節。
 
+修訂 2（2026-12-09）：回 I4-ui 卡兩題（draft #474 第 9.3 節，主會話轉），並依它關背包的時機重看 Q2。(1) 從正在搜的 holder 拿東西，用 I4-move 原有的 `Move`／`Split`／`Drop`，請求形狀不變，只是「碰得到」變大（4.5 新增一段）。(2) 進度＝自己的 `Searching{holder, next}`＋共通規則的 `seconds`；Match 拿 `ClientView::remoteTick − rttTicks / 2` 當「現在」（4.2）。**Q2 改推薦 A**，原因是 B 和 I4-ui 的時機對不上：I4-ui 的背包開著時不讀 E，E 只在背包關著時按得到。所以玩家沒開背包就在翻時，「關背包送 `StopSearch`」永遠不會送，B 想要的緊張感做不到；改成按 E 一開始搜就自動打開背包，Q1 C 的「再按 E」又按不到。Q2 另加 (C)「焦點離開就停」並列。10.2 第 8 條的理由改正：背包開著時視角不讀，視線不會因為開畫面而斷。改第 0、4.2、4.4、4.5、4.8、8.1、9.3、10.1、10.2、10.3 節。
+
 ---
 
 ## 0. 結論先講
@@ -17,12 +19,12 @@
 1. **搜的對象＝不是玩家的 holder**：地上有 `container` 的物品（S8′）；I4-death 的屍體（S13）在它合併後加一行認進來。開始＝E 的 `Interacted` 指到它（焦點與距離照 `InteractionFocus`／`FindInteraction`，研究 Q1 A）。
 2. **狀態在搜的人身上**：`Searching{holder, next}`（正在搜誰、下一件幾時翻出）與 `Revealed`（已翻給自己的件，記在哪個 holder 下翻出的）。Match 與 Local 決定；Match 只把這兩個私下送給這個玩家自己的連線（給 I4-ui 讀「正在搜的 holder、翻出的進度」）。
 3. **共通規則的新種類 `search`**：`rules/search_rules.json` `{ "version": 1, "seconds": 0.5, "order": "slots" }`——每件幾秒、照什麼順序（現在只有一種：holder 的格序，容器照前序往下）。進 `rulesDigest`。
-4. **打斷**：死了、holder 不在了或不再是搜的對象（被撿起）、離開 holder 超過交互距離、開始搜別的、（Q2 選 B 時）送 `StopSearch`。打斷只停 `Searching`，物品不動、`Revealed` 留著。
+4. **打斷**：死了、holder 不在了或不再是搜的對象（被撿起）、離開 holder 超過交互距離、開始搜別的、（Q2 選 B 時）送 `StopSearch`、（Q2 選 C 時）焦點離開 holder。打斷只停 `Searching`，物品不動、`Revealed` 留著。
 5. **只能拿翻出的**：I4-move 的「碰得到」擴成「在自己的樹裡，或在正在搜的 holder 下而且已翻給自己」；放進正在搜的 holder 也可以（放進去的件算翻給放的人）。新拒絕原因 `NotRevealed`。
 6. **可見性**：容器或屍體裡的件，最外層 holder 是玩家時只給那個玩家（I4-move 已做）；最外層 holder 不是玩家（地上的容器、屍體）時只給 `Revealed` 有它的玩家。用 N1 的 `Hide`。
 7. **N2 的上限**：`match/match.json` 加 `replication.spawn_bytes_per_tick`，出貨 2048（每 Peer 每 tick 新開始送的位元組，約 1 Mbps）。只有 Match 讀、不進 `rulesDigest`。
 8. **量測**：一支手動跑的量測程式（照 `gyo_net_budget` 的做法，不是 ctest）量「N 人同時翻找」與「一千個物品實體」每 tick 的時間與每 Peer 下行；門檻在第 6.3 節，超過就停下比較做法（P5 (3)）。
-9. **要使用者決定的兩題**（第 10.1 節）：Q1 地上的容器按 E 是搜還是撿；Q2 要不要有「停止翻找」的請求（I4-ui 關畫面時用）。
+9. **要使用者決定的兩題**（第 10.1 節）：Q1 地上的容器按 E 是搜還是撿；Q2 除了打斷之外，翻找還在什麼時候停（推薦 A：不另加；修訂 2 由 B 改過來）。
 
 上段（可見性、預算）。模型／檔位：實作 Opus／high、設計審查 Opus／high、純淨 Code Review Fable／high（機制級：可見性與 net 預算）。估時 3.75 天（3.5～4；I4 統合粗估 2.5～3，多的是量測程式與停止的請求、Client 的提示，第 9 節）。
 
@@ -114,7 +116,15 @@ struct Revealed final { std::vector<std::pair<K::EntityId, K::EntityId>> items; 
 ```
 
 - **誰寫**：只有權威（Match、Local）的 `SearchItems` 與 `MoveItems` 寫；登記成權威的 component、`NoRollback`（同 `ItemIn`），`SearchItems` 照 `MoveItems` 標 `SkipDuringResimulation`。
-- **誰收得到**：Match 用 `ShowPrivate<Searching>`、`ShowPrivate<Revealed>` 只給這個玩家自己的連線（同 `Magazine`、`Stack` 的做法）。I4-ui 讀這兩個就有「正在搜的 holder」「翻出了哪些」「下一件幾時」（進度＝(now − (next − 一件的 tick 數)) ÷ 一件的 tick 數，Client 有同一份規則）。Local 的 World 本身就有。兩端讀同一個 component，I4-ui 不分 Match 或 Local。
+- **誰收得到**：Match 用 `ShowPrivate<Searching>`、`ShowPrivate<Revealed>` 只給這個玩家自己的連線（同 `Magazine`、`Stack` 的做法）。I4-ui 讀這兩個就有「正在搜的 holder」「翻出了哪些」「下一件幾時」（進度的算法見下一條）。Local 的 World 本身就有。兩端讀同一個 component，I4-ui 不分 Match 或 Local。
+- **進度（給 I4-ui 畫）**：
+  - 一件的 tick 數 `per = sim::TicksFor(search.seconds, 一步的長度)`。這是共通規則，Client 有同一份。
+  - `Searching.holder != 0` 而且 `next != 0` 時：進度＝clamp((t − (next − per)) ÷ per, 0, 1)。第一件也照這條算，因為開始時 next＝開始的 tick＋per。
+  - `next == 0`：現在沒有要翻的（已經翻完）。
+  - t 是「現在」：
+    - Local：World 自己的 tick（`ClientView::tick`）。
+    - Match：`ClientView::remoteTick − rttTicks / 2`，也就是 Client 這時最新能收到的 Match 狀態（`Replication.hpp:1359-1364` 的註解、`ClientWorld.hpp:340-343`）。這樣進度條滿的時候，翻出的件也差不多送到了。不用 Sim World 的 `tick`：預測的時間線比 Match 快。
+  - `Searching` 不見了，就是搜停了（被打斷，或 holder 被撿起）。
 - **`Revealed` 留著**：打斷、走開再回來不必重翻（第 10.2 節第 3 條）。整理：每 tick `SearchItems` 拿掉「件現在不在那個 root 下」或「root 不再是搜的對象」的項——所以背包被撿起、件被拿走，記錄就消失；同一個背包再被丟到地上，大家要重翻。
 - **一件記在哪個 root 下**：`(root, item)` 而不是只記 item：件被拿進別人的背包時，root 變了，舊記錄不再讓它可見（第 4.6 節）。
 
@@ -138,12 +148,17 @@ rules/search_rules.json   { "version": 1, "seconds": 0.5, "order": "slots" }
 3. 離開：眼睛（`ViewRay` 的起點）到 holder 的碰撞盒最近點，超過 holder 的交互距離（`InteractionReach`，沒有就用規則的 `interaction.reach`）——和開始時同一個距離。不看視線方向：開著畫面時不瞄準（I4-ui 放開游標）。
 4. 開始搜別的（4.1）。
 5. （Q2 選 B）送了 `StopSearch`。
+6. （Q2 選 C）焦點不再是這個 holder（每步用開始時同一個 `FindInteraction`）。
 
 比過：死亡與離開是使用者定的打斷（`-inventory-u4-search-budget` (4)「死亡、離開」）；2 是 holder 自己沒了。開槍、受傷不打斷（沒有人定過，加了就是多一條規則）。
 
 ### 4.5 拿與放（漏斗的擴充，S11）
 
 - **碰得到**（I4-move 第 9.2 節第 5 條交本批擴）：件在自己的樹裡；**或**件在 actor 正在搜的 holder 的樹裡、而且 `Revealed` 有 `(那個 root, 件)`。目標 holder：自己或自己樹裡的容器；**或**正在搜的 holder 本身、或它樹裡已翻給自己的容器。
+- **請求的形狀不變**（回 I4-ui 第 9.3 節 (1)）：從正在搜的 holder 拿東西，用的就是 I4-move 的 op，不加新的 op。
+  - 拖到自己的格：`ItemRequest{Move, item＝翻出的件, holder＝自己或自己樹裡的容器, slot}`。按住 Shift 拖：`Split{item, holder, slot, count}`。拖到格外：`Drop{item}`。
+  - 從自己拖到正在搜的 holder：`Move{item, holder＝正在搜的 holder，或它樹裡已翻給自己的容器, slot}`。
+  - 拒絕：還沒翻出的回 `NotRevealed`。不在正在搜的 holder 下，或搜已經停了，回 `OutOfReach`。搜停了以後 `Revealed` 還在、件也還看得到，但拿不到；所以 I4-ui 的右欄跟著 `Searching.holder` 開關（4.8）。
 - **拒絕原因加一種 `NotRevealed`**（件在正在搜的 holder 下、還沒翻給自己），排在 `OutOfReach` 之後、`NoSuchSlot` 之前；不在正在搜的 holder 下的照舊 `OutOfReach`。enum 的值 11（加在最後，codec 的「0＝成功」不動，I4-move 修訂 5）。
 - **放進正在搜的 holder**：照 I4-move 的搬、拆疊（格的種類、環、層數照舊檢查）；放進去的件同一步加進放的人的 `Revealed`（自己放的自己知道），別人照樣要翻。
 - **丟下**：已翻出的件可以直接丟到腳前（同 I4-move 的 `Drop`）。
@@ -176,6 +191,8 @@ rules/search_rules.json   { "version": 1, "seconds": 0.5, "order": "slots" }
 
 - **提示**（`GroundView.cpp` 的 `PromptPickups`）：焦點是搜的對象 → 「[E] 調べる 名字」；（Q1 選 C）自己的 `Searching.holder` 就是焦點 → 照現在的「[E] 拾う 名字」／「持ちきれない 名字」。Client 看不到容器的內容，「放不放得下」照它自己的子樹高度算（同 I4-move）。
 - 給 I4-ui 讀的：自己玩家的 `Searching`、`Revealed`（4.2）；翻出的件本身照一般的複製出現在 Client 上（`ItemIn` 指到 holder）。
+- **右欄什麼時候有**（給 I4-ui）：自己的 `Searching.holder != 0` 時，畫那個 holder。翻出的件和自己放進去的件，照一般的複製出現在 Client 上；沒翻出的件 Client 上根本沒有。`Searching` 不見就收起右欄。`Revealed` 留著只是讓人回來時不必重翻，不代表還拿得到。
+- **關背包時不送任何東西**（Q2 推薦 A）。按 E 開始搜時也不能自動打開背包：背包開著時 E 不讀（I4-ui 第 4.1 節），自動打開會讓 Q1 C 的「再按 E 撿起」按不到。I4-ui 若要自動打開，撿起整個就得改成在畫面上做（另議）。要不要加「Tab で中身を見る」這類提示，由 I4-ui 和卡 1 決定。
 - 卡 1（提示 line ID＋樣板）會改同一段提示；後合的一方 merge gyo2 照它的樣板寫（第 9.3 節）。
 
 ---
@@ -240,7 +257,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 
 | 檔 | 測什麼 |
 |---|---|
-| `tests/object_fps_pvp/world/SearchTests.cpp`（新） | E 開始搜（地上的背包、空的背包）；照 `seconds` 逐件翻出、照格序與前序（容器裡的容器）；一步最多一件；翻出不改任何物品的 component；打斷：死亡、holder 被別人撿起、離開距離、開始搜別的、（Q2 B）`StopSearch`；打斷後物品原地、`Revealed` 留著，回來接著翻；別人放進去的新件接著翻；`Revealed` 在背包被撿起後消失、再丟下要重翻；兩人搜同一個各自從頭翻；拿：翻出的可以搬、拆、丟，沒翻出的 `NotRevealed`，不在搜的 `OutOfReach`；放進正在搜的背包，放的人看得到、別人看不到；同一步兩人拿同一件（id 小的拿到）；（Q1 C）正在搜時再按 E 整個撿起、沒在搜時第一次 E 只開始搜；Local World 走同一條路 |
+| `tests/object_fps_pvp/world/SearchTests.cpp`（新） | E 開始搜（地上的背包、空的背包）；照 `seconds` 逐件翻出、照格序與前序（容器裡的容器）；一步最多一件；翻出不改任何物品的 component；打斷：死亡、holder 被別人撿起、離開距離、開始搜別的、（Q2 B）`StopSearch`、（Q2 C）焦點離開；打斷後物品原地、`Revealed` 留著，回來接著翻；別人放進去的新件接著翻；`Revealed` 在背包被撿起後消失、再丟下要重翻；兩人搜同一個各自從頭翻；拿：翻出的可以搬、拆、丟，沒翻出的 `NotRevealed`，不在搜的 `OutOfReach`；放進正在搜的背包，放的人看得到、別人看不到；同一步兩人拿同一件（id 小的拿到）；（Q1 C）正在搜時再按 E 整個撿起、沒在搜時第一次 E 只開始搜；Local World 走同一條路 |
 | `SearchTests.cpp`（可見性段） | Match＋兩個 Client：A 搜、翻出的件 A 的 Client 收得到、B 收不到；沒翻出的 A 也收不到；A 的 `Searching`、`Revealed` 只到 A 的 Client；A 拿走後在 A 的樹裡照 I4-move 的可見性 |
 | `SearchTests.cpp`（N2 段） | Match 的 `SpawnBytesPerTick` 照 `match.json` 的值；地上很多件時進場分幾 tick 送完（接線，不重測 net 的機制：`tests-protect-mechanism-by-layer`） |
 | `tests/object_fps_pvp/InventoryRulesTests.cpp`、`world/RuleLayerTests.cpp` | `search_rules.json`：缺 `seconds`、非正數、`order` 不認得、多的鍵、版本不對都是讀檔錯誤；兩端必填；進 `rulesDigest` |
@@ -307,7 +324,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 | 卡 | 碰到的 | 怎麼辦 |
 |---|---|---|
 | I4-death（`local_78be620d`，draft #476） | `PvpWorld.cpp`（權威登記與 net 的尾端加 `Corpse`、`ShowPlayers`、`Depart`／`DepartVacant`／`SettleRounds`）、`Rules.cpp`（只改 digest 的格式標籤 `rules/11`：`death` 升第 2 版、不加種類；我加 `search` 種類也改它）、`WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles`；`MoveItems` 看它的 Q2（推薦 C：死亡用獨立的 `LeaveCorpses`、不動 `MoveItems`；選 A 時死亡進 `MoveItems` 開頭、佔第 16 個參數——本批的 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query，不需要新參數，兩種都不衝突） | 動工前互傳行號；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。已對齊（修訂 1）：屍體的交互由本批加；屍體上的件 I4-death 先全部藏、本批換成「只給已翻出的人」 |
-| I4-ui | 不碰同一批檔 | 它讀 `Searching`、`Revealed`、`ItemRefusal::NotRevealed`；（Q2 B）關畫面時送 `StopSearch` |
+| I4-ui | 不碰同一批檔 | 它讀 `Searching`（右欄開關與進度，4.2、4.8）、`ItemRefusal::NotRevealed`；拿與放用 I4-move 原有的請求（4.5）；Q2 選 A（推薦）時關背包不送東西，選 B 時關背包（Tab、Esc、出發）且 `Searching.holder != 0` 才送 `StopSearch`；開始搜時不自動開背包（4.8，修訂 2） |
 | 卡 1（提示 line ID＋樣板） | `GroundView.cpp` 的 `PromptPickups` | 後合的一方 merge gyo2，照對方的寫法改 |
 | 卡 2（`gyo.ui` 的兩個機制） | 不碰 | — |
 
@@ -320,7 +337,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 | # | 問題 | 選項 | 推薦與理由 |
 |---|---|---|---|
 | **Q1** | 看著地上的背包按 E，是**搜**還是**撿**？I4 統合已核准的兩處說法不一致：§0.1 的例子「A 撿到一個背包…按 E，背包掛到他的背包欄」（I4-move 照這條做了），第 3.2 節 I4-search 一列「E 對地上的容器或屍體開始搜」。例：B 已經背著背包，看到地上另一個背包——現在按 E 會「放不下」（背包只能進背包格），B 沒有辦法拿裡面的東西 | **(A)** E＝開始搜；整個背包只能在搜的時候送 `Move` 請求拿（I4-ui 的拖放）。I4-ui 合併前，遊戲裡撿不起背包<br>**(B)** E＝撿起照舊；搜改成長按 E——`PlayerInput` 加一個 `HoldKey`，輸入的 codec 與 net 的協議變<br>**(C)** E＝開始搜；**正在搜這個背包時再按一次 E＝整個撿起**（照 I2 的放法）。屍體再按 E 不做事 | **推薦 (C)**。機制：E 一直是「對看著的東西做它的交互」，做什麼看狀態（沒在搜→搜、正在搜→撿），狀態由 Match 決定、Client 從自己的 `Searching` 知道，提示寫得出下一按是什麼（4.8）；不動 `PlayerInput` 的 codec（I4-ui 的交代）；沒有畫面也能撿背包（兩下 E）。塔科夫地上的背包可以搜也可以拿（**憑記憶，未確認**）。(A) 讓「撿背包」依賴 I4-ui，而且 I4-ui 合併前遊戲裡少一個功能。(B) 多一個輸入位元與協議變更，只為了區分兩種交互；屍體又是按一下搜，兩種 holder 操作不同。取捨：(A)、(C) 都改 `PickupTests` 兩案的判定（第 7 節的五點），也改 I4 統合 §0.1 的例子（「按兩次 E」）。成本：(C) 比 (A) 多約 1 小時 |
-| **Q2** | 要不要有「停止翻找」的請求？例：A 打開背包畫面開始搜，翻到一半關上畫面但站著不動——要不要繼續翻？ | **(A)** 不加：只在打斷（死亡、離開、holder 沒了、開始搜別的）時停；關畫面還站在旁邊就繼續翻<br>**(B)** S11 加一種 op `StopSearch`（改 I4 統合 S11，本 PR 一起改、隨本份核准），I4-ui 關畫面時送；照請求的編號與冪等 | **推薦 (B)**。機制：翻找是「打開這個容器」的動作，結束也該由玩家說；使用者定翻找時的理由之一是遊戲節奏（緊張感，`-inventory-u4-search-budget`）——(A) 讓玩家關上畫面、轉頭警戒，同時背景照樣翻完，緊張感沒了。也省 Match 的檢查與流量（只在真的開著時翻）。塔科夫關上就停（**憑記憶，未確認**）。取捨：(B) 改 I4 統合 S11 的 op 種類（第三種變四種）、`ItemOpKind` 的 codec 多一個值，約多 1 小時；(A) 不改形狀，但 I4-ui 的「關畫面」和翻找沒有關係 |
+| **Q2** | 除了打斷（死亡、離開 2 公尺、holder 沒了、開始搜別的），翻找還在什麼時候停？例：A 按 E 開始搜地上的背包，然後轉頭警戒，或打開背包畫面看一下又關上——要不要繼續翻？前提（修訂 2，I4-ui #474 第 4.1 節）：E 只在背包關著時按得到（背包開著時不讀互動），背包開著時也不讀視角 | **(A)** 不另加：只有打斷會停。人還在 2 公尺內時，轉頭、開關背包都照樣翻<br>**(B)** S11 加一種 op `StopSearch`（改 I4 統合 S11），I4-ui 關背包時送<br>**(C)** 焦點離開就停：每步用開始時同一個 `FindInteraction`（視線＋距離），焦點不再是這個 holder 就停；不加請求 | **推薦 (A)**（修訂 2 由 B 改過來）。機制：「停」只由世界裡發生的事決定，畫面開關是 Client 的呈現，不進規則。使用者定的打斷是「死亡、離開」兩種（`-inventory-u4-search-budget` (4)）。(B) 對不上 I4-ui 的時機：E 在背包關著時按，玩家不開背包就在翻時，`StopSearch` 永遠不會送，原本想要的「轉頭警戒就不翻」做不到。要做到，就得在開始搜時自動打開背包；但背包開著時 E 不讀，Q1 C 的「再按 E 撿起」就按不到。(C) 做得到「轉頭就停」，也不需要請求；代價是容易斷：別的玩家從中間走過、有件掉在背包上、背包開著時走路或蹲下讓視線偏掉，都會停；而且這是使用者沒定過的打斷。緊張感在 (A) 也有一部分：翻的時候要待在 2 公尺內（地上物品的交互距離，`ground_item_rules.json` 的 `reach` 2.0）。塔科夫關上就停（**憑記憶，未確認**）。取捨：(A) 不改形狀，I4-ui 不送東西。(B) 改 S11 的 op 種類，codec 多一個值，約多 1 小時。(C) `SearchItems` 每步替每個搜的人多打一條射線（量測 S-b 一起量），約多 1 小時 |
 
 ### 10.2 本卡自己判的（隨本份核准）
 
@@ -331,7 +348,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 5. **一步最多翻一件**、第一件也要等 `seconds`：時間就是規則的值；`seconds` 小於一 tick 時每 tick 一件（量測 S-b 用這個當最密的情況）。
 6. **不送「還沒翻出的有幾件」**：S12 只說翻出才看得到；送件數就多一種情報，I4-ui 要顯示「還有東西」時用 `Searching.next != 0`（有下一件）。
 7. **開槍、受傷不打斷**：使用者定的打斷是「死亡、離開」；加別的條件是新規則，之後要時加在 `search` 表。
-8. **「離開」用距離、不用視線**：開畫面時游標放開、不瞄準（I4-ui），用視線會一開畫面就斷；距離和開始時同一個值（holder 的交互距離）。
+8. **「離開」用距離**：使用者定的打斷是「離開」；距離和開始時用同一個值（holder 的交互距離）。用視線（焦點）判斷是 Q2 的 (C)，交使用者決定。修訂 2 改正：原本的理由「用視線會一開畫面就斷」不對——I4-ui 的背包開著時不讀視角，視線會停在原處。
 9. **可以放進正在搜的 holder**：「碰得到」本來就要為翻找擴一次（I4-move 9.2 第 5 條），目標 holder 一起擴；屍體與地上的背包能放東西是塔科夫類的常態（**憑記憶**）。放進去的件只有放的人看得到。
 10. **N2 的值放 `match/match.json`、出貨 2048、不收 0**：只有 Match 用的設定放這裡（`Config.hpp` 的分法）；不進 `rulesDigest`。
 11. **門檻 T1 的 1.56 ms 是自定**（一步的 10%）：沒有既有的遊戲 System 預算；超過就停下比較，不自己調門檻。
@@ -340,7 +357,12 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 ### 10.3 要轉給其他卡的（主會話轉、或直接 SendMessage）
 
 - **I4-death**：已對齊（修訂 1）；動工前互相告知行號。
-- **I4-ui**：讀 `Searching{holder, next}`、`Revealed{(root, item)…}`、`ItemRefusal::NotRevealed`；進度的算法在 4.2；（Q2 B）關畫面送 `StopSearch`；（Q1 C）提示的兩段（調べる／拾う）。
+- **I4-ui**（修訂 2 已直接回）：
+  - 讀 `Searching{holder, next}`：右欄的開關看 4.8，進度的算法看 4.2。另外讀 `ItemRefusal::NotRevealed`。
+  - 拿與放用 I4-move 原有的 `Move`／`Split`／`Drop`（4.5）。
+  - Q2 選 A（推薦）時，關背包不送東西；選 B 時，關背包而且正在搜，才送 `StopSearch`。
+  - 按 E 開始搜時自動打開背包，會讓 Q1 C 按不到（4.8）。
+  - （Q1 C）提示有兩段：調べる、拾う。
 - **卡 1**：`PromptPickups` 多一種提示（調べる），樣板化時一起收。
 
 ---
