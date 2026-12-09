@@ -285,8 +285,8 @@
 | 3 | E2-b 的測試遠征是 `[安全屋, 安全屋]` | `[safehouse/safehouse, safehouse/training]` | 兩段要靠場地分得出來（Client 從 `MatchInfo.stageId` 反查）；同一張圖不同場地 |
 | 4 | 第 3.6 節只列出貨遠征的斷言 | 另改了 S0-h 的 client 案（`[pvp-leg-client-path]`，現況「Client 停在舊遊戲」）：換成 E2-e 的 `client: legs: both Clients follow…` | 第 2.6 節 S0-h 已寫明是「寫成現況的斷言，E2 改行為時更新」；它斷言的正是 E2 要改的行為。守的性質（換 World 後同一條連線、`entry` 還在、沒有錯誤文字）由 E2-e 的 `[pvp-legs-client-connection]`、`[pvp-legs-client-entry]`、`[pvp-legs-client-no-lobby]` 繼續守 |
 | 5 | E2-d「新一段只等換段當下連著的人」 | `expect` 一律是連著的玩家的 user（保留座位的不算）；換段之後才重連的人照新的連線入座 | 同宣告；寫明「之後重連」是用 S0-c 的路（不收「身上」的段不記 `Left`） |
-| 7 | E2-J6：`MatchInfo` 不加「第幾段」；E2-e：Client 收到 `ServerWorldReplaced` 跟著換 | `MatchInfo` 加 `legsPlayed`，Client 照它換；不讀 `ServerWorldReplaced` | 純淨 Code Review 第 2 項：「通知之後 `MatchInfo` 第一次變了」是推斷，不是 Match 說的（同一幀先套用舊 World 的變更、或新舊值相同時會判錯）。現在 Client 跟隨就是讀者（E2-J6 說「沒有讀者」的前提變了）。突變 `pvp-legs-client-ignores-replaced` 換成 `pvp-legs-client-ignores-leg`，加 `pvp-legs-leg-unsaid` |
 | 6 | E2-f 突變 `pvp-legs-hand-in-skipped`（換到收的段不上繳） | `pvp-legs-entry-dropped`（跟著換時不帶 `entry`：收的段收到新的進場編號） | 上繳本身是第一期的機制、E2 沒有改；E2 新寫的只有「把 `entry` 帶到下一段」，突變放在那一行 |
+| 7 | E2-J6：`MatchInfo` 不加「第幾段」；E2-e：Client 收到 `ServerWorldReplaced` 跟著換 | `MatchInfo` 加 `legsPlayed`，Client 照它換；不讀 `ServerWorldReplaced` | 純淨 Code Review 第 2 項：「通知之後 `MatchInfo` 第一次變了」是推斷，不是 Match 說的（同一幀先套用舊 World 的變更、或新舊值相同時會判錯）。現在 Client 跟隨就是讀者（E2-J6 說「沒有讀者」的前提變了）。突變 `pvp-legs-client-ignores-replaced` 換成 `pvp-legs-client-ignores-leg`，加 `pvp-legs-leg-unsaid` |
 
 **純淨 Code Review**（pure-code-reviewer，Fable 5.2／high；範圍 `0039a9f60..0a6b0d8cc` 的程式檔，只給範圍）9 項的處理：
 
