@@ -20,11 +20,11 @@
 │  ├─ I4-move #450（2026-12-09）｜ItemRequest：搬、拆、丟、撿進容器
 │  └─ 安全屋 S4 倉庫頁 #448｜▲▼ 與按鈕，不是拖放
 ├─ 進行中（2026-12-09 使用者「全部開」）
-│  ├─ I4-death｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，寫宣告）
-│  ├─ I4-search｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，寫宣告）
-│  ├─ I4-ui｜背包畫面、拖放、hover tooltip（local_83d2c4ed，寫宣告；實作等 #450 重構卡、卡 1、卡 2、I4-search）
-│  ├─ 卡 1 焦點卡｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，寫宣告；實作等 #450 重構卡與 E2）
-│  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置（local_3aa1242d，寫宣告）
+│  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，宣告修訂 2 等核准）
+│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，宣告修訂 1 等核准）
+│  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip（local_83d2c4ed，宣告等核准；實作等 #450 重構卡、卡 1、卡 2、I4-search）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，宣告等核准；實作等 #450 重構卡與 E2）
+│  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置（local_3aa1242d，宣告等核准）
 ├─ 排隊
 │  └─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
 └─ 更後面
@@ -291,7 +291,7 @@
 │  └─ 文字過長省略號 #454（2026-12-08）｜gyo.ui 的 text_overflow（Engine）
 ├─ 進行中
 │  ├─ 研究 #471｜提示、地上物品資訊、背包 tooltip 怎麼判定、放哪、哪一層（draft，只有文件；Q1～Q5 已定）
-│  ├─ 卡 1 焦點卡｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，寫宣告；還沒有 PR）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，draft，宣告等動工前核准）
 │  ├─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置（draft，宣告等動工前核准）
 │  └─ I4-ui 的 hover tooltip（見背包線）
 ├─ 排隊
@@ -305,7 +305,7 @@
 依據：
 - #376 `1bfb527bd`、#372 `242c2b190`、#400 `e709368a3`、#454 `7a4e7a8cf`（`-1206-decisions` (1)、`-1208-merge-454-453`）。
 - #471 OPEN、draft；#472 OPEN、draft（gh）。HANDOFF `v8-research-ingame-info-q1-q5`。
-- 卡 1：批次表背包線第 99 行（`local_47be3643`）；遠端分支 `claude/gyo2-focus-card-560506` 存在，gh 沒有對應 PR。
+- 卡 1：批次表背包線第 99 行（`local_47be3643`）；PR #473（draft，宣告 commit `42344f8ac`）。
 - 卡 2：批次表背包線第 100 行只寫「寫宣告」；PR #472 已開（draft），批次表沒寫 PR 號。
 - **未確認**：批次表〈後續小事〉「互動提示的顯示名稱與文字資料化」（`-i2-prompt-text-later`）是不是由卡 1 涵蓋。卡 1 的範圍（提示 line ID＋樣板、item.json 顯示欄位）看起來包含它，但沒有找到明寫取代的紀錄。
 
