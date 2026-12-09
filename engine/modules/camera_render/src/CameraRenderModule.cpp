@@ -17,6 +17,7 @@
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline2d.hpp"
+#include "engine/render/Prepass.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
@@ -143,8 +144,8 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
     return {};
 }
 
-// After ExtractCameras: each drawing camera's curve, its exposure, its grading, its fog, its bloom, its anti-aliasing and
-// its pictures (render-pipeline
+// After ExtractCameras: each drawing camera's curve, its exposure, its grading, its fog, its bloom, its anti-aliasing, its
+// prepass and SSAO (C declaration 5.3; PrepassTargets, Prepass.hpp) and its pictures (render-pipeline
 // declaration section 16, revision 16.8, and D declaration 2.3; CameraPictures, RenderTargets.hpp): a Camera3d with Hdr,
 // Msaa above Off or Fxaa draws on a picture of its own; every 3D camera on a target such a camera draws on this frame
 // with the same samples tests the one depth of that target and samples. Made by the render World itself, following
@@ -154,10 +155,15 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
                                    Kernel::Extract<Kernel::Read<Render::Exposure>> exposures, Kernel::Extract<Kernel::Read<Render::Msaa>> msaas,
                                    Kernel::Extract<Kernel::Read<Render::Fxaa>> fxaas, Kernel::Extract<Kernel::Read<Render::ColorGrading>> gradings,
                                    Kernel::Extract<Kernel::Read<Render::DistanceFog>> fogs, Kernel::Extract<Kernel::Read<Render::Bloom>> bloomSettings,
+                                   Kernel::Extract<Kernel::Read<Render::DepthPrepass>> depthPrepasses,
+                                   Kernel::Extract<Kernel::Read<Render::NormalPrepass>> normalPrepasses,
+                                   Kernel::Extract<Kernel::Read<Render::ScreenSpaceAmbientOcclusion>> ssaos,
                                    Kernel::ResMut<Render::ExtractedCameras> cameras,
                                    Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::CameraPictures> pictures,
-                                   Kernel::ResMut<Render::BloomTargets> blooms) {
+                                   Kernel::ResMut<Render::BloomTargets> blooms, Kernel::ResMut<Render::PrepassTargets> prepasses) {
     std::vector<Render::CameraPictureNeed> needs;
+    std::vector<Render::CameraDepthNeed> depthNeeds;
+    std::vector<Render::PrepassNeed> prepassNeeds;
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
         if (const Render::Tonemapping* t = tonemappings.Get(camera.entity)) camera.tonemapping = t->method;
         // The light its lit materials take (render-pipeline declaration 19.3 point 2).
@@ -173,8 +179,19 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         const Render::Msaa* m = msaas.Get(camera.entity);
         const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1;
         if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value())) needs.push_back(*need);
+        // Its prepass and SSAO (C declaration 5.3 points 1 and 2): SSAO brings both prepasses, on the depth of its target.
+        if (const Render::ScreenSpaceAmbientOcclusion* a = ssaos.Get(camera.entity)) camera.ssao = *a;
+        const Camera::Viewport& vp = camera.computed.viewport;
+        const Render::TargetSize viewport{static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
+        if (const auto need = Render::PrepassNeedOf(camera.entity, camera.target, samples, depthPrepasses.Contains(camera.entity),
+                                                    normalPrepasses.Contains(camera.entity), camera.ssao.has_value(), viewport)) {
+            camera.prepass = true;
+            prepassNeeds.push_back(*need);
+            depthNeeds.push_back(Render::CameraDepthNeed{camera.target, samples});
+        }
     }
-    Render::SyncCameraPictures(needs, textures.Get(), pictures.Get());
+    Render::SyncCameraPictures(needs, textures.Get(), pictures.Get(), depthNeeds);
+    Render::SyncPrepassTargets(prepassNeeds, textures.Get(), prepasses.Get());
     // Each bloom's mip chain, by its viewport (render-pipeline D declaration 1.3 point 2).
     std::vector<Render::BloomNeed> bloomNeeds;
     for (const Render::ExtractedCamera& camera : cameras.Read().cameras) {
@@ -193,6 +210,10 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         }
         camera.depth = pictures.Read().DepthOf(camera.target, samples);
         if (const Render::BloomTargets::Chain* chain = blooms.Read().Of(camera.entity)) camera.bloomMips = chain->mips;
+        if (const Render::PrepassTargets::Entry* prepass = prepasses.Read().Of(camera.entity)) {
+            camera.normals = prepass->pictures.normals;
+            camera.ssaoPictures = prepass->pictures.ssao;
+        }
     }
     return {};
 }
@@ -218,6 +239,7 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Render::TargetTextures>({.name = "TargetTextures"});
     r.Resource<Render::CameraPictures>({.name = "CameraPictures"});
     r.Resource<Render::BloomTargets>({.name = "BloomTargets"});
+    r.Resource<Render::PrepassTargets>({.name = "PrepassTargets"});
     Kernel::SystemOptions targetsExtract;
     targetsExtract.name = "ExtractRenderTargets";
     Kernel::Mount targetsMount;
@@ -254,6 +276,7 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
         if (world.Resource<Render::TargetTextures>() == nullptr) world.SetResource(Render::TargetTextures{});
         if (world.Resource<Render::CameraPictures>() == nullptr) world.SetResource(Render::CameraPictures{});
         if (world.Resource<Render::BloomTargets>() == nullptr) world.SetResource(Render::BloomTargets{});
+        if (world.Resource<Render::PrepassTargets>() == nullptr) world.SetResource(Render::PrepassTargets{});
         return {};
     });
 }

@@ -364,7 +364,7 @@ TEST_CASE("render: what each kind of pass draws on and samples") {
     post.inputs = {R::TextureId{9}, R::TextureId{2}};
     R::PassDepth shadow;
     shadow.target = R::TextureId{10};
-    shadow.draws.push_back(R::MeshDraw{});
+    shadow.draws.push_back(R::DepthDraw{});
     CHECK_MESSAGE((R::TargetOf(flat) == R::TextureId{3} && R::TargetOf(scene) == std::nullopt && R::TargetOf(post) == R::TextureId{8} &&
                    R::TargetOf(shadow) == R::TextureId{10}),
                   "[rd-pass-target] the target each draws on (a depth-only pass's is its depth target)");

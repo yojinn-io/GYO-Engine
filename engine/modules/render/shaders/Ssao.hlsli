@@ -1,0 +1,68 @@
+// What the three SSAO compute passes share (C declaration 5.3 point 4; render's ShaderAbi.hpp SsaoParameters, Prepass.hpp
+// SsaoPasses): a port of Bevy's bevy_pbr/src/ssao (preprocess_depth.wesl, ssao.wesl, spatial_denoise.wesl, at
+// 6a911653f; MIT or Apache-2.0), itself Visibility Bitmask AO on Intel's XeGTAO v1.30 (MIT). Each pass's registers follow
+// SDL_GPU's compute layout: sampled textures t[n] and their samplers s[n] in space0, read-write storage textures u[n] in
+// space1, the uniform b0 in space2.
+//
+// Where it differs from Bevy: GYO's depth runs 0 near to 1 far (not reverse-Z) and its view space looks down +z, so the
+// depth chain holds the view-space depth (as XeGTAO's own, XeGTAO_PrefilterDepths16x16), not the depth target's value,
+// which a 16-bit float cannot tell apart near 1; positions are rebuilt from it along each pixel's ray (any projection);
+// the noise's Hilbert index is computed, not read from a texture; the depth differences are four bytes of an Rgba8Unorm
+// target (Bevy packs them into an R32Uint, pack4x8unorm); taps that Bevy gathers are loaded (the same texels, clamped
+// to the viewport).
+#ifndef GYO_SSAO_HLSLI
+#define GYO_SSAO_HLSLI
+
+cbuffer SsaoParameters : register(b0, space2)
+{
+    // Clip to view space and world to view space (Matrix4's storage, mul(v, M)).
+    row_major float4x4 viewFromClip;
+    row_major float4x4 viewFromWorld;
+    // x, y: the viewport's top-left pixel in the camera's target (its depth, its normals, its occlusion); z, w: its size.
+    float4 viewport;
+    // x, y: the viewport's size over the depth chain's (the chain is the viewport rounded up to 16 pixels); z, w: 0.
+    float4 depthUvScale;
+    // x: ScreenSpaceAmbientOcclusion::radius; y: its constantObjectThickness; z: the camera's clipFromView[0][0];
+    // w: 0.
+    float4 settings;
+    // x: the slices; y: the samples per slice side; z, w: 0.
+    uint4 counts;
+};
+
+static const float kSsaoPi = 3.1415926535897932384626433832795f;
+static const float kSsaoHalfPi = 1.5707963267948966192313216916398f;
+// The farthest view-space depth the chain holds (a 16-bit float's largest is 65504; an infinite far plane's depth 1).
+static const float kSsaoFarthest = 65000.0f;
+
+// The view-space position on the ray through uv (0, 0 the viewport's top left, 1, 1 its bottom right) at view-space
+// depth viewZ: the ray's points at the depth target's values 0 and 0.5, taken back to view space, and the point between
+// them at that depth (a perspective's ray through the eye, an orthographic's parallel to z alike).
+float3 SsaoViewPositionAt(float2 uv, float viewZ)
+{
+    const float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - 2.0f * uv.y);
+    float4 a = mul(float4(ndc, 0.0f, 1.0f), viewFromClip);
+    float4 b = mul(float4(ndc, 0.5f, 1.0f), viewFromClip);
+    a.xyz /= a.w;
+    b.xyz /= b.w;
+    const float t = (viewZ - a.z) / (b.z - a.z);
+    return lerp(a.xyz, b.xyz, t);
+}
+
+// The view-space depth of the depth target's value depth at uv.
+float SsaoViewDepthOf(float2 uv, float depth)
+{
+    const float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - 2.0f * uv.y);
+    const float4 p = mul(float4(ndc, depth, 1.0f), viewFromClip);
+    return p.w > 0.0f ? min(p.z / p.w, kSsaoFarthest) : kSsaoFarthest;
+}
+
+// Bevy's fast_acos (bevy_render/src/maths.wesl:154-159).
+float SsaoFastAcos(float x)
+{
+    const float ax = abs(x);
+    float res = -0.156583f * ax + kSsaoHalfPi;
+    res *= sqrt(1.0f - ax);
+    return x >= 0.0f ? res : kSsaoPi - res;
+}
+
+#endif

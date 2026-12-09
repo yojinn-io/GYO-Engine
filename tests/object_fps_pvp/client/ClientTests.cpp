@@ -8310,3 +8310,66 @@ TEST_CASE("client: the performance overlay's GPU lines: the name alone, the driv
     REQUIRE(unnamed.size() == 2);
     CHECK_MESSAGE(unnamed[0].label == "?", "[ol-gpu-unnamed] " << unnamed[0].label);
 }
+
+// The Match replaces its World with one on another arena and stage while a whole Client plays it (safehouse phase 2
+// S0-h): the Client does nothing of its own on the replacement. What its present path makes of it, as it is today: it
+// stays on the older game (its World compared the Match's content once, when its map was read), on its connection,
+// with its entry, taking a player that is not the Match's as its own, without a word. A Client that follows the replacement changes this.
+TEST_CASE("client: legs: the Match replaces its World with another arena's; the Client today stays on the older game") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto leg = std::make_shared<Leg>(Leg{SafehouseArena(), SafehouseStage()});
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), Survival(), nullptr,
+                                         [legOf = LegOf(leg)](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             legOf(options);
+                                         });
+    setup->Shown();
+    // The other Client plays the first leg only: it closes before the replacement.
+    auto* other = setup->other->Buffer().Find<N::NetService>();
+    other->Close();
+    other->Flush(other->Now(), N::Stamp{});
+    setup->other.reset();
+    setup->Frames(2);
+    REQUIRE(PW::OwnPlayer(setup->Sim()) != 0);
+    REQUIRE(PW::OwnPlayer(setup->Sim()) == PlayerOf(GameWorld(*setup->match), 1));
+    const auto connection = [&]() -> std::uint32_t {
+        const N::ClientSession* session = setup->client->Buffer().Find<N::NetService>()->Client();
+        return session != nullptr && session->Accepted() ? session->Accepted()->connectionId : 0;
+    };
+    const std::uint32_t before = connection();
+    REQUIRE(before != 0);
+    REQUIRE(setup->Screen().entry.has_value());
+    const std::uint64_t request = setup->Screen().entry->request;
+
+    *leg = Leg{BareArena(), *training};
+    REQUIRE(static_cast<bool>(setup->match->ReplaceWorld("Game", {})));
+    const std::string corners = ShippedContent()->arenas[BareArena()].id;
+    std::set<PC::Screen> screens;
+    bool said = false;
+    for (int i = 0; i < 600; ++i) {
+        setup->Frame();
+        screens.insert(setup->Screen().screen);
+        said = said || !setup->Screen().status.empty();
+    }
+    const std::set<PC::Screen> game{PC::Screen::MultiGame};
+    CHECK_MESSAGE(screens == game, "[pvp-leg-client-path] no other screen (no lobby)");
+    CHECK_MESSAGE(!said, "[pvp-leg-client-path] nothing is said: " << setup->Screen().status);
+    REQUIRE(setup->Screen().screen == PC::Screen::MultiGame);
+    CHECK_MESSAGE(setup->Screen().arena == ShippedContent()->arenas[SafehouseArena()].id, "[pvp-leg-client-path] the game stays on the older arena");
+    CHECK_MESSAGE(connection() == before, "[pvp-leg-client-path] on its connection");
+    CHECK_MESSAGE((setup->Screen().entry.has_value() && setup->Screen().entry->request == request), "[pvp-leg-client-path] with its entry");
+    CHECK_MESSAGE(setup->Sim().Resource<PW::MatchInfo>()->arenaId == corners, "[pvp-leg-client-path] its World is told the new arena");
+    CHECK_MESSAGE(setup->Sim().Resource<PW::ContentMismatch>()->kind == PW::MismatchKind::None,
+                  "[pvp-leg-client-path] and does not compare it again (no mismatch, so no game built again)");
+    CHECK_MESSAGE(PlayerOf(setup->Sim(), 1) != 0, "[pvp-leg-client-path] the new World's player of the user is there");
+    CHECK_MESSAGE(PW::OwnPlayer(setup->Sim()) != PlayerOf(GameWorld(*setup->match), 1),
+                  "[pvp-leg-client-path] but the player it takes as its own is not the Match's: " << PW::OwnPlayer(setup->Sim()) << ", the Match's "
+                                                                                                 << PlayerOf(GameWorld(*setup->match), 1));
+    CHECK_MESSAGE(PC::StatusOf(setup->Client()).playing, "[pvp-leg-client-path] while it shows the game as played");
+    MESSAGE("[pvp-leg-client-path] spawns refused by the Sim World "
+            << setup->Sim().Resource<N::NetReplicaState>()->drops[static_cast<std::size_t>(N::ReplicaDrop::SpawnRejected)]);
+}

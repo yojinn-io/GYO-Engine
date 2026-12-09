@@ -49,8 +49,8 @@
     "render-effects-declaration E.3.7 RD-19"
    ],
    "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
-   "find": "    if (available(wanted)) return wanted;\n    return std::nullopt;",
-   "replace": "    if (available(wanted)) return wanted;\n    ShaderVariantKey other = wanted;\n    other.stage = ShaderStage::Fragment;\n    if (available(other)) return other;\n    return std::nullopt;",
+   "find": "    if (available(wanted)) return wanted;\n    if (wanted.stage == ShaderStage::Vertex && wanted.pass == ShaderPass::Prepass) {",
+   "replace": "    if (available(wanted)) return wanted;\n    ShaderVariantKey other = wanted;\n    other.stage = ShaderStage::Fragment;\n    if (available(other)) return other;\n    if (wanted.stage == ShaderStage::Vertex && wanted.pass == ShaderPass::Prepass) {",
    "target": "gyo_render_tests",
    "cases": "render: variant keys are ordered*",
    "expect": "\\[e0\\-resolve\\-no\\-stage\\]"
@@ -62,8 +62,8 @@
     "render-effects-declaration E.3.7 RD-19"
    ],
    "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
-   "find": "    if (available(wanted)) return wanted;\n    return std::nullopt;",
-   "replace": "    if (available(wanted)) return wanted;\n    ShaderVariantKey other = wanted;\n    other.colourSpace = wanted.colourSpace == ColourSpace::Linear ? ColourSpace::Encoded : ColourSpace::Linear;\n    if (available(other)) return other;\n    return std::nullopt;",
+   "find": "    if (available(wanted)) return wanted;\n    if (wanted.stage == ShaderStage::Vertex && wanted.pass == ShaderPass::Prepass) {",
+   "replace": "    if (available(wanted)) return wanted;\n    ShaderVariantKey other = wanted;\n    other.colourSpace = wanted.colourSpace == ColourSpace::Linear ? ColourSpace::Encoded : ColourSpace::Linear;\n    if (available(other)) return other;\n    if (wanted.stage == ShaderStage::Vertex && wanted.pass == ShaderPass::Prepass) {",
    "target": "gyo_render_tests",
    "cases": "render: variant keys are ordered*",
    "expect": "\\[e0\\-resolve\\-no\\-space\\]"
@@ -168,8 +168,8 @@
     "render-effects-declaration E.3.7 RD-4"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                    SDL_PushGPUVertexUniformData(cmd, Abi::kMaterialVertexParametersSlot, material->parameters.data(),\n                                                 static_cast<std::uint32_t>(material->parameters.size()));\n",
-   "replace": "                    static_cast<void>(material);\n",
+   "find": "                SDL_PushGPUVertexUniformData(cmd, Abi::kMaterialVertexParametersSlot, material->parameters.data(),\n                                             static_cast<std::uint32_t>(material->parameters.size()));\n",
+   "replace": "                static_cast<void>(material);\n",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu material: a material's own vertex stage moves its vertices*",
    "expect": "\\[e0\\-gm\\-vertex\\-offset\\]"

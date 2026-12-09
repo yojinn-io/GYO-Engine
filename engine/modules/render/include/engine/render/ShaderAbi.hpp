@@ -486,6 +486,13 @@ inline constexpr std::uint32_t kDepthVertexSamplers = 0;
 inline constexpr std::uint32_t kDepthFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kDepthFragmentSamplers = 0;
 
+// ---- The normal prepass (C declaration 5.3 point 3; PassDepth::normals): a depth-only pass with a normal target draws
+// with the 3D pass's vertex stage (the material's, else mesh3d.vert, which gives Mesh3DVarying) and this fragment stage
+// of the Engine's own, which writes the world normal n * 0.5 + 0.5 to colour target 0; no sampler, no uniform.
+inline constexpr std::string_view kPrepassNormalFragmentSource = "prepass_normal.frag.hlsl";
+inline constexpr std::uint32_t kPrepassNormalFragmentUniformBuffers = 0;
+inline constexpr std::uint32_t kPrepassNormalFragmentSamplers = 0;
+
 // ---- The full-screen pass (render-pipeline declaration section 14): one triangle, its vertices 0, 1, 2 (no vertex
 // input, no vertex uniform). Its fragment shader (PassFullscreen::shader) samples the pass's inputs at sampler slots
 // kFullscreenFirstInputSlot, ... in order and reads its parameters, when it has some, at fragment uniform slot
@@ -611,5 +618,33 @@ struct BloomParameters final {
     float flags[4];
 };
 static_assert(sizeof(BloomParameters) == 64);
+
+// ---- The SSAO passes (C declaration 5.3 point 4; Prepass.hpp's SsaoPasses): three compute shaders of the Engine's own,
+// Bevy's bevy_pbr/src/ssao ported (shaders/Ssao.hlsli), each run in groups of 8 x 8 threads and taking SsaoParameters
+// at uniform slot 0. Their inputs (sampled, each by its target's filter) and outputs (storage) in order:
+// - kSsaoPreprocessDepthSource: the camera's depth -> the depth chain's levels 0 to kSsaoDepthLevels - 1 (a group
+//   covers kSsaoDepthGroupPixels x kSsaoDepthGroupPixels pixels of level 0);
+// - kSsaoSource: the depth chain, the camera's normals -> the noisy occlusion, the depth differences (a thread a pixel);
+// - kSsaoSpatialDenoiseSource: the noisy occlusion, the depth differences -> the camera's occlusion (a thread a pixel).
+inline constexpr std::string_view kSsaoPreprocessDepthSource = "ssao_preprocess_depth.comp.hlsl";
+inline constexpr std::string_view kSsaoSource = "ssao.comp.hlsl";
+inline constexpr std::string_view kSsaoSpatialDenoiseSource = "ssao_spatial_denoise.comp.hlsl";
+inline constexpr std::uint32_t kSsaoDepthLevels = 5;
+inline constexpr std::uint32_t kSsaoDepthGroupPixels = 16;
+inline constexpr std::uint32_t kSsaoGroupPixels = 8;
+struct SsaoParameters final {
+    // Clip to view space and world to view space, as Matrix4 stores them.
+    float viewFromClip[16];
+    float viewFromWorld[16];
+    // x, y: the viewport's top-left pixel in the camera's target; z, w: its size.
+    float viewport[4];
+    // x, y: the viewport's size over the depth chain's; z, w: 0.
+    float depthUvScale[4];
+    // x: the radius; y: the constant object thickness; z: the camera's clipFromView[0][0]; w: 0.
+    float settings[4];
+    // x: the slices; y: the samples per slice side; z, w: 0.
+    std::uint32_t counts[4];
+};
+static_assert(sizeof(SsaoParameters) == 192);
 
 } // namespace GYO::Engine::Render::ShaderAbi

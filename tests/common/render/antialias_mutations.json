@@ -110,8 +110,8 @@
         "render RD〔MSAA〕"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "{ return d.output == need.output && d.samples == need.samples; };",
-      "replace": "{ return d.output == need.output; };",
+      "find": "{ return d.output == output && d.samples == samples; };",
+      "replace": "{ return d.output == output; };",
       "target": "gyo_render_tests",
       "cases": "render: camera pictures*",
       "expect": "\\[cp\\-depth\\-samples\\]"

@@ -513,12 +513,12 @@
   },
   {
    "id": "pvp-lobby-ui-not-drawn",
-   "what": "the Render World has no ui_render (no screen's document on screen)",
+   "what": "the Render World has no ui_render (no screen's document on screen); performance_overlay_render goes with it, as it needs ui_render (O-E3 would stop the start first)",
    "guards": [
     "port-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "\"mesh_render\", \"ui_render\", \"boot_logo\"};",
+   "find": "\"mesh_render\", \"ui_render\", \"boot_logo\",\n                   \"performance_overlay_render\"};",
    "replace": "\"mesh_render\", \"boot_logo\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the menu goes*",
@@ -1918,8 +1918,8 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "            } else if (auto saved = SaveSettings(edit.Read().path, edited); !saved) {",
-   "replace": "            } else if (auto saved = Base::Result<void, GYO::Engine::IO::IOError>{}; !saved) {",
+   "find": "            if (auto saved = SaveSettingsFile(*file, edited); !saved) {",
+   "replace": "            if (auto saved = Base::Result<bool, GYO::Engine::IO::IOError>{true}; !saved) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings*",
    "expect": "pvp-settings-saved"

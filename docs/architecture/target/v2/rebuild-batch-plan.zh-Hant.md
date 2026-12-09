@@ -124,7 +124,7 @@ Engine 機制
 - **地圖就是地圖**（`v8-arch-gyo2-map-is-map`，2026-12-03）：場景檔放的東西（門、靶子、拾取物）永遠照地圖生成；模式只放規則（重生、存不存檔、傷害），不改地圖現狀；推翻 #367 第 185、266 行的「模式開組決定地圖物件」。單人只有生存模式、不可選，地圖不限（使用者同日更正）；訓練圖「不存檔、無限重生」由誰帶未定、交卡片宣告。一局的規則＝「單人／多人」×「生存／合作（聯機）」兩軸組合（單人只有生存），取代現行一張模式清單。任務卡「地圖與模式分開」執行，先宣告；排在 (1) 訓練圖的最前面。
 - **音效補齊**（`v8-research-asset-inventory-q1-q5`，2026-12-03）：P1 的拔收槍、空扣、玩家死亡、撿起先由卡片程序合成佔位（照 `door_sounds.py`、固定 seed），使用者之後換檔；P2 的商人交流、交易、UI 按鈕、倉庫跟安全屋那一期做。空扣要先有「彈匣空時扣扳機」的遊戲行為。音量分組在遊戲層、背景音樂先 WAV 整段 loop，都不改 Engine。代號開卡時定，還沒開卡。
 - **移動屬性分兩邊**（`v8-arch-gyo2-movement-split`，2026-12-04）：「走多快、跳多高」這一類屬性（使用者 12-04 補充：是一類、不是特指這兩個——`movement` 裡的每一個值、以及之後同類的都要逐一判歸哪邊）拆成角色能力（例：走速、跳躍力，放角色資料）與世界規則（例：重力、阻力，留共通規則）；兩邊怎麼合起來算由這批參照別家提案（Unreal 的 `MaxWalkSpeed` 在 CharacterMovementComponent、重力在 WorldSettings，憑記憶、本機無源碼）。#422 照現狀先合，這批排在 #422 之後。
-- **持握類型**（`v8-arch-gyo2-hold-type`，2026-12-04）：具名的持握（`rifle`／`pistol`…），每種配一套第三人稱動作；武器寫 `"hold": "…"`，個別再覆寫；把組攤平成 role 描述表（#410 純淨 Code Review 的結構建議）。#410 照現狀先合，這批排在「加第三把武器」之前（那一批還沒排）。改已核准的 #410 宣告 3.1、3.2 的形狀。
+- **持握類型**（`v8-arch-gyo2-hold-type`，2026-12-04）：具名的持握（`rifle`／`pistol`…），每種配一套第三人稱動作；武器寫 `"hold": "…"`，個別再覆寫；把組攤平成 role 描述表（#410 純淨 Code Review 的結構建議）。#410 照現狀先合，這批排在「加第三把武器」之前（那一批還沒排）。改已核准的 #410 宣告 3.1、3.2 的形狀。**2026-12-08 改**：不另開，由動畫 Profile 線（#460 研究）的 M4 吸收，具名持握＝Profile 狀態維度 equipment 的值（`-animation-profile-q1-q5` Q4）。
 - 新功能、未開卡：任務白板與任務系統、Boss、寶箱（I4 容器）、解謎。
 - 缺陷：UI 優化；地圖 mesh 轉化（見〈機制層總覽〉，歸屬未判）。
 
@@ -134,11 +134,17 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
-| 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 |
-| Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | 使用者決定要不要開卡 |
-| Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | #455 的 L1 結果出來後判 |
+| 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
+| Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | **已處理**：#457 合併（gyo2 `a7bbb3237`，`-1209-merge-457`） |
+| Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | 2026-12-08 使用者選 A：只記錄（CI 用 14.52、從沒用 14.51 編過；使用者的 Windows 機器只建單一 target 就碰不到）；後續再說。研究 #458、`-msvc-ice-a` |
+| 產品端不能開 D3D12／Vulkan 驗證層：`SDLGPUPlugin.cpp:178` 建 device 一律 `debug=false`，遊戲與範例程式（以及 `sdl_gpu.frames`、`sdl_gpu.budget`）在 CI 的 WARP 上只能當冒煙測試、驗不到遊戲 shader 的 linkage；要不要讓產品能開驗證層牽涉 sdl_gpu 的介面 | WARP CI 卡 #457（2026-12-08，`-457-sdl-forward-f1` 決定 2） | 使用者決定要不要開卡 |
+| 突變 runner 收斂：`tests/common/authority_scan/run_mutations.py` 要不要併進主 runner（兩支已共用 `find_replace.py`，差在清 `__pycache__`）；`plugin_removal.py` 的 `git()` 失敗時不帶 stderr（#459 第一次 L1 的 `git worktree add` 回 128 看不到原因） | 突變換行卡 #459（2026-12-08） | 下次動突變 runner 或 build.ci 時 |
+| `os.file_watch` 偶發失敗：「closing a watch ends its thread」數整個程序的執行緒（`/proc/self/task`），別的執行緒在測試期間結束就誤判（gyo2 run 48144220737 第 1 次，Polling：`CHECK(1 == 2)`）；改成只量自己開的那條執行緒，照「重現 → 失敗的測試 → 修」 | gyo2 L1（#461 合併後，`-1209-merge-461-464`） | 使用者決定要不要開卡 |
+| I4-move 合併前完整突變的三條既有缺口（gateway 與大廳）：`pvp-lobby-ui-not-drawn` stale（`29b557b09` 折行，改 find）、`pvp-gw-kick-same-endpoint-respawns` wrong_failure（expect 加 `players`）、`pvp-gw-kick-old-removes-player` survived（測試要確認接管後玩家沒被放進空座，或跑過保留期） | #450 卡片報告（基點 `99ef8dca5` 重跑結果相同） | 使用者決定要不要開卡 |
+| 安全屋的 Goxel 圖（使用者做）：S2 之前給；換圖時一次重放 scene 三組（`merchants`、`stash`、`deploy`）、出生點、出發過場的相機鍵；E2 先照初稿做完 | 美術缺口研究 #464 Q2 A（`v8-research-art-gap-q1-q5`） | S2 開工前提醒使用者 |
+| 正式地圖的天空（C3 的 `sky.hdr`）：Q5 A 已定——正式地圖那一期下載一張 Poly Haven 的 CC0 HDRI，照 C3 處理器烘；要挑起霧的（候選 `misty_pines`、`kloofendal_misty_morning_puresky`、`kloofendal_28d_misty_puresky`），挑哪張與解析度在那一期定，下載前要使用者同意（檔名、來源、大小），授權記進 `LICENSES/SOURCES.zh-Hant.md` | 美術缺口研究 #464 Q5 A（`v8-research-art-gap-q5-a`） | 正式地圖那一期 |
 | 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
-| 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 |
+| 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |
 | 角色屬性的欄位表收成一處：讀取、白名單、雜湊等五處各列一次同一組欄位，漏一處沒有訊號；頂層成員拼錯被靜默當成預設；`BodySize` 一起處理 | #425 移動屬性分兩邊（dev_log，2026-12-04） | 下一個動角色資料的批 |
 | `GameRules` 裡的角色複本（`body`、`movementAbility`、`stats`、`slots`）改成每實體（遊戲層，不是 Engine 機制） | #425（dev_log） | 多角色那批 |
@@ -296,7 +302,7 @@ Engine 機制
 | **`tests/common/authority_scan/mutations.json` 引用的檔案路徑已不存在**（這組突變等於沒在檢查）；gyo2 既有，不是 #420 的 merge 造成的 | 渲染 D 卡 2026-12-05（#420 merge gyo2 時發現） | 下一個碰 authority 的批 |
 | **效果材質與網格材質的解析收成一份**：`EffectMaterial3d` 與其解析規則等於複製了 `MeshMaterial3d`／`MaterialOf`，`Effects.hpp` 因此多依賴 `Drawables.hpp`；收成共用型別＋單一解析函式要動 render 的 `MaterialOf`。順帶：effect_render 從 E1 起沒有測試走材質檔（`file`）那條路；同實體發射器＋拖尾時被拒材質記兩次 | #446 純粹 Code Review 第 2、3 點（2026-12-05，`-render-e2-review-1`） | 下一個碰 render 材質的批 |
 | **`PlaySounds` 抽成純函式**：把「這一幀送哪些 play」抽成回傳清單的純函式，Client 測試就不必依賴 `SoundHandle` 的編碼去掃播放頭；約 150 行的重構 | #437 純粹 Code Review（2026-12-05，`-unarmed-punch-review-a`） | 下一個碰 Client 聲音的批 |
-| **`games/object_fps_pvp/docs/mutations.json` 有 2 個 find 對不上 gyo2 的程式**：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`（#445 改了程式沒更新 find，`origin/gyo2` 上 0 處命中；這 2 個突變等於沒在檢查，完整重跑時會報錯） | I4 卡 2026-12-05（#432 merge gyo2 時發現） | 下一個碰 object_fps_pvp 大廳／設定的批 |
+| **`games/object_fps_pvp/docs/mutations.json` 有 2 個 find 對不上 gyo2 的程式**：`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved`（#445 改了程式沒更新 find，`origin/gyo2` 上 0 處命中；這 2 個突變等於沒在檢查，完整重跑時會報錯） | I4 卡 2026-12-05（#432 merge gyo2 時發現） | 下一個碰 object_fps_pvp 大廳／設定的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | **遠端開槍聲晚到時要不要跳過已過去的部分**（#447 純粹 Code Review should 5）：換彈聲已改成「起播時刻已過就跳過、在下一 step 內就預排從頭播」；遠端開槍聲仍是看到就從對齊點起播。改它是新的行為決定（開槍聲短、開頭的瞬態是主要資訊，跳過可能整聲消失） | 空手揮拳卡 2026-12-05（#447） | 和 `PlaySounds` 抽純函式同一批，交使用者決定 |
 | **「是不是武器」兩處用不同規則**：撿槍用 `BaseWeaponRules`、選槍用 `FinalWeaponRules`（#447 審查 should 1b）；gyo2 既有，目前等價，加武器修正值後會分歧 | 空手揮拳卡 2026-12-05（#447） | 第一個加武器修正值的批 |
 | **`sfx.json` 整段沒寫 `groups` 時，同一件事在 log 出現多次**：`LeftOut` 印一行「groups 沒寫」，`LoadViewmodel`（`ClientWorld.cpp` 的 `eventSound`）又對每把武器的每個帶群組的聲音各印一條 Warning（目前 4 條）。要不要只留 `LeftOut` 那一行（或把被略過的聲音併進那一行）；`-sound-groups-absent` A 寫的是「跳過那個聲音、記一次」 | 音效補齊卡 2026-12-05（#435，交主會話未記，12-05 補記） | 和 `PlaySounds` 抽純函式同一批 |
