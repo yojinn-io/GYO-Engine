@@ -172,6 +172,11 @@ class SegmentCount(unittest.TestCase):
     def test_a_small_host_still_runs_one(self):
         self.assertEqual(container_run.segment_count(2, 4.0), 1)
 
+    def test_the_disk_holds_the_seed_and_its_copies_with_a_margin(self):
+        self.assertEqual(container_run.disk_count(8.0, 30.0), 4)
+        self.assertEqual(container_run.disk_count(8.0, 28.0), 3)
+        self.assertEqual(container_run.disk_count(8.0, 2.0), 1)
+
 
 class Estimate(unittest.TestCase):
     def test_sum_over_groups_shared_by_segments(self):

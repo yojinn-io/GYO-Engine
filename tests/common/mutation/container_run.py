@@ -49,6 +49,8 @@ RERUNS = ("alone", "base")
 # What one segment needs, and what the host keeps for itself.
 SEGMENT_CPUS, SEGMENT_MEMORY_GIB = 2, 4
 HOST_CPUS, HOST_MEMORY_GIB = 2, 4
+# Disk the host keeps free after every segment's copy of the built tree.
+DISK_MARGIN_GIB = 5
 # How much slower a mutant runs next to the other segments than alone.
 CONTENTION = 1.2
 OUTCOME = re.compile(r"^(\S+): (killed|survived|wrong_failure|stale|no_case|skipped|build_failed|failed|timeout|error)"
@@ -92,6 +94,12 @@ def split(selection, segments):
 def segment_count(cpus, memory_gib):
     """How many segments a host of `cpus` and `memory_gib` holds next to what it keeps for itself."""
     return max(1, min((cpus - HOST_CPUS) // SEGMENT_CPUS, int((memory_gib - HOST_MEMORY_GIB) // SEGMENT_MEMORY_GIB)))
+
+
+def disk_count(tree_gib, free_gib):
+    """How many segments fit the disk: the seed's built tree is the first, each other one copies it, and
+    DISK_MARGIN_GIB stays free."""
+    return max(1, 1 + int((free_gib - DISK_MARGIN_GIB) // tree_gib))
 
 
 def group(mutant):
@@ -370,27 +378,35 @@ def start(docker, state, segments, repository_url):
         raise SystemExit(f"{state.name} already has containers or volumes on {docker.context}; clean it first")
     cpus, memory_gib = docker.output("info", "--format", "{{.NCPU}} {{.MemTotal}}").split()
     cpus, memory_gib = int(cpus), int(memory_gib) / 2**30
-    parts = split(plan["selection"], segments or segment_count(cpus, memory_gib))
     dockerfile, tool = DOCKERFILE.read_bytes(), Path(__file__).read_bytes()
     image, image_id = docker.image(dockerfile)
+    label = f"{LABEL}={state.name}"
+    environment = ["-e", "GOTOOLCHAIN=local", "-e", "HOME=/work/home"]
+    seed_volume = resource(state.name, 0)
+    task = {"head": plan["head"], "repository": repository_url}
+    docker.run("volume", "create", "--label", label, seed_volume, stdout=subprocess.DEVNULL)
+    docker.put(seed_volume, image, "/work/tool/container_run.py", tool)
+    docker.put(seed_volume, image, "/work/tool/run.json", json.dumps(task).encode())
+    docker.run("run", "--rm", "--label", label, "-v", f"{seed_volume}:/work", *environment,
+               "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={max(1, cpus - HOST_CPUS)}",
+               image, "python3", "-B", "/work/tool/container_run.py", "seed")
+    tree_kib, free_kib = map(int, docker.output(
+        "run", "--rm", "-v", f"{seed_volume}:/work", image, "sh", "-c",
+        "du -sk /work | cut -f1; df -k --output=avail /work | tail -1").split())
+    tree_gib, free_gib = tree_kib / 2**20, free_kib / 2**20
+    fit = min(segment_count(cpus, memory_gib), disk_count(tree_gib, free_gib))
+    parts = split(plan["selection"], min(segments, fit) if segments else fit)
     share_cpus = max(1.0, (cpus - HOST_CPUS) / len(parts))
     share_memory = max(SEGMENT_MEMORY_GIB // 2, int((memory_gib - HOST_MEMORY_GIB) / len(parts)))
     run_record = {"context": docker.context, "repository": repository_url, "image": image, "image_id": image_id,
                   "dockerfile_sha256": sha256(dockerfile), "tool_sha256": sha256(tool),
-                  "host": {"cpus": cpus, "memory_gib": round(memory_gib, 1)},
+                  "host": {"cpus": cpus, "memory_gib": round(memory_gib, 1), "tree_gib": round(tree_gib, 1),
+                           "free_gib_after_seed": round(free_gib, 1)},
                   "per_segment": {"cpus": round(share_cpus, 1), "memory_gib": share_memory}, "segments": parts}
     state.save("run.json", run_record)
-    print(f"{state.name}: {len(parts)} segments on {cpus} CPUs, {memory_gib:.1f} GiB")
-    label = f"{LABEL}={state.name}"
-    environment = ["-e", "GOTOOLCHAIN=local", "-e", "HOME=/work/home"]
-    seed_volume = resource(state.name, 0)
-    docker.run("volume", "create", "--label", label, seed_volume, stdout=subprocess.DEVNULL)
-    docker.put(seed_volume, image, "/work/tool/container_run.py", tool)
-    docker.put(seed_volume, image, "/work/tool/run.json",
-               json.dumps({"head": plan["head"], "repository": repository_url, "segments": parts}).encode())
-    docker.run("run", "--rm", "--label", label, "-v", f"{seed_volume}:/work", *environment,
-               "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={max(1, cpus - HOST_CPUS)}",
-               image, "python3", "-B", "/work/tool/container_run.py", "seed")
+    print(f"{state.name}: {len(parts)} segments (asked {segments}, fit {fit}) on {cpus} CPUs, {memory_gib:.1f} GiB, "
+          f"built tree {tree_gib:.1f} GiB, {free_gib:.1f} GiB free")
+    docker.put(seed_volume, image, "/work/tool/run.json", json.dumps({**task, "segments": parts}).encode())
     for index in range(1, len(parts)):
         docker.run("volume", "create", "--label", label, resource(state.name, index), stdout=subprocess.DEVNULL)
         docker.run("run", "--rm", "-v", f"{seed_volume}:/from:ro", "-v", f"{resource(state.name, index)}:/to", image,
