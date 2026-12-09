@@ -952,25 +952,25 @@ TEST_CASE("render_extract: ranges that crossfade go into the pass's table once e
         return a.has_value() && a->x == v.x && a->y == v.y && a->z == v.z && a->w == v.w;
     };
     Frames(*p, 2);
-    const Seen near = look();
-    CHECK_MESSAGE(near.ranges.size() == 2, "[lf-table-once] two ranges that crossfade, each once; the abrupt one not in");
-    CHECK_MESSAGE((near.byEntity[2].first && same(near.byEntity[2].second, fadeOut) && near.byEntity[3].first && same(near.byEntity[3].second, fadeOut)),
+    const Seen before = look();
+    CHECK_MESSAGE(before.ranges.size() == 2, "[lf-table-once] two ranges that crossfade, each once; the abrupt one not in");
+    CHECK_MESSAGE((before.byEntity[2].first && same(before.byEntity[2].second, fadeOut) && before.byEntity[3].first && same(before.byEntity[3].second, fadeOut)),
                   "[lf-table-index] the two entities of one range name its value");
-    CHECK_MESSAGE((near.byEntity[4].first && same(near.byEntity[4].second, fadeIn)), "[lf-table-index] the other range's entity names its value");
-    CHECK_MESSAGE((!near.byEntity[5].first && !near.byEntity[6].first), "[lf-abrupt-whole] an abrupt range and none do not crossfade");
-    CHECK_MESSAGE(near.draws == 2, "[lf-key-crossfade] one mesh and material: the instances that crossfade one draw, the others another");
+    CHECK_MESSAGE((before.byEntity[4].first && same(before.byEntity[4].second, fadeIn)), "[lf-table-index] the other range's entity names its value");
+    CHECK_MESSAGE((!before.byEntity[5].first && !before.byEntity[6].first), "[lf-abrupt-whole] an abrupt range and none do not crossfade");
+    CHECK_MESSAGE(before.draws == 2, "[lf-key-crossfade] one mesh and material: the instances that crossfade one draw, the others another");
 
     // The camera in fadeOut's margin, 15 away: nothing on the CPU side changes (the level is the vertex stage's).
     Place(game, 1, 0.0F, 0.0F, -15.0F);
     Frames(*p);
-    const Seen far = look();
-    CHECK_MESSAGE(far.ranges.size() == near.ranges.size(), "[lf-no-distance] the table does not depend on the distance");
-    bool unchanged = far.draws == near.draws;
+    const Seen after = look();
+    CHECK_MESSAGE(after.ranges.size() == before.ranges.size(), "[lf-no-distance] the table does not depend on the distance");
+    bool unchanged = after.draws == before.draws;
     for (std::size_t e = 2; e < 7; ++e) {
-        unchanged = unchanged && far.byEntity[e].first == near.byEntity[e].first && far.byEntity[e].second.has_value() == near.byEntity[e].second.has_value();
-        if (far.byEntity[e].second && near.byEntity[e].second) {
-            const M::Vec4 a = *far.byEntity[e].second;
-            const M::Vec4 b = *near.byEntity[e].second;
+        unchanged = unchanged && after.byEntity[e].first == before.byEntity[e].first && after.byEntity[e].second.has_value() == before.byEntity[e].second.has_value();
+        if (after.byEntity[e].second && before.byEntity[e].second) {
+            const M::Vec4 a = *after.byEntity[e].second;
+            const M::Vec4 b = *before.byEntity[e].second;
             unchanged = unchanged && a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
         }
     }

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 #include "engine/render/LightingLimits.h"
 #include "engine/render/ViewTextures.h"
@@ -499,7 +500,7 @@ inline constexpr std::uint32_t kPrepassNormalFragmentSamplers = 0;
 
 // ---- The crossfade's dithered variants (F declaration 2.3 points 3 and 4; Design Invariant VS-4): a draw that
 // crossfades (MeshDraw::crossfade) is drawn with these in place of the ones above. Each is its plain one compiled with
-// GYO_VISIBILITY_RANGE_DITHER_ON (ShaderVariantDefines.h's dither row): its vertex stage writes Mesh3DVarying::fade by
+// GYO_VISIBILITY_RANGE_DITHER_ON (ShaderVariantDefines.h's dither row): its vertex stage writes Mesh3DVarying::visibilityRangeDither by
 // Mesh3D.hlsli's VisibilityRangeDitherLevel, reading the pass's visibility ranges at vertex storage buffer slot
 // kMeshVisibilityRangesSlot (one storage buffer more than the plain one declares); its fragment stage discards by it
 // first (VisibilityRangeDither). The depth-only pass's dithered vertex stage is the 3D pass's (mesh3d_dither.vert, which
@@ -667,5 +668,22 @@ struct SsaoParameters final {
     std::uint32_t counts[4];
 };
 static_assert(sizeof(SsaoParameters) == 192);
+
+// A built-in material fragment shader's dithered variant by the plain one's name (ShaderName); empty: the name is none
+// of the six (a shader of the game's own, or not a material's), which has no dithered variant here.
+[[nodiscard]] constexpr std::string_view DitheredFragmentOf(const std::string_view name) noexcept {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kDithered{{
+        {kMesh3DFragmentSource, kMesh3DDitherFragmentSource},
+        {kMesh3DLinearFragmentSource, kMesh3DLinearDitherFragmentSource},
+        {kStandardFragmentSource, kStandardDitherFragmentSource},
+        {kStandardLinearFragmentSource, kStandardLinearDitherFragmentSource},
+        {kStandardUnlitFragmentSource, kStandardUnlitDitherFragmentSource},
+        {kStandardUnlitLinearFragmentSource, kStandardUnlitLinearDitherFragmentSource},
+    }};
+    for (const auto& [plain, dithered] : kDithered) {
+        if (ShaderName(plain) == name) return ShaderName(dithered);
+    }
+    return {};
+}
 
 } // namespace GYO::Engine::Render::ShaderAbi

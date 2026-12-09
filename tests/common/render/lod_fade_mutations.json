@@ -137,8 +137,8 @@
     "RD-4"
    ],
    "file": "engine/modules/render/shaders/Mesh3D.hlsli",
-   "find": "    output.fade = 0;\n    GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input);\n",
-   "replace": "    output.fade = 0;\n",
+   "find": "    output.visibilityRangeDither = 0;\n    GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input);\n",
+   "replace": "    output.visibilityRangeDither = 0;\n",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lod fade: each 4x4 block*",
    "expect": "\\[lf-level"

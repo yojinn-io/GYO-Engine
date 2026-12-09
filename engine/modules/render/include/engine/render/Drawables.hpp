@@ -475,10 +475,10 @@ struct MaterialShader final {
 };
 
 // The fragment shaders drawn on a target of bytes (encoded) and on a target of linear light (a Hdr camera's picture;
-// ColourSpace), by name, and their dithered variants for a draw that crossfades (ShaderVariantKey::dither; none: such a
-// draw takes the plain one, ResolveVariant); an empty name: none of that kind.
-[[nodiscard]] MaterialShader MaterialShaderOf(std::string_view encoded, std::string_view linear, std::string_view encodedDither = {},
-                                              std::string_view linearDither = {});
+// ColourSpace), by name; an empty name: none of that kind. A built-in one brings its dithered variant for a draw that
+// crossfades (ShaderVariantKey::dither, ShaderAbi::DitheredFragmentOf); another has none, and such a draw takes it plain
+// (ResolveVariant).
+[[nodiscard]] MaterialShader MaterialShaderOf(std::string_view encoded, std::string_view linear);
 
 // A material's shader (Bevy's ShaderRef, bevy_shader/src/shader.rs:357): a built-in one by its names, or a game's
 // shader (ShaderData, render-pipeline declaration 18) — an asset (drawn once it is loaded), one another asset refers

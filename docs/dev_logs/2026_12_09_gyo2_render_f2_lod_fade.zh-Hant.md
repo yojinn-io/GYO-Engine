@@ -53,3 +53,42 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
   - 結果：24 個 killed；`d3d12-pairs-no-particle-velocity` 只在 win32 跑，本機跳過；`ga-pipeline-key-no-samples`（D2）是 wrong_failure：本機 Metal 的 API 驗證層在測試自己的斷言之前 abort（F1 的 dev_log 已記過同一件事，殺法在 Lavapipe）。F2 只把那一行折成兩行，沒改它的條件。
   - 第一次執行時，shader 工具那兩個 catalog（7 個）因宿主工具基線失敗沒跑；修好後重跑 7/7 killed。
 - log、選法與執行腳本在主 checkout 的 `build/evidence/render-f2-mutants/`。
+
+## 合併前審查（2026-12-09，commit `c03aeb4af`）
+
+設計審查（Opus／high，讀宣告與 Bevy）與純淨 Code Review（Fable／high，`pure-code-reviewer`，只給範圍）。兩邊都沒有 blocker。
+
+### 改了的
+
+- **材質檔的 `builtin` 不漸變**（兩邊都提；設計 8、純淨 1 的一部分）：`MaterialShaderOf(encoded, linear)` 照 `ShaderAbi::DitheredFragmentOf`（內建六個 fragment shader → dither 版）自己補 dither variant，四個參數的版本拿掉（純淨 4 指出的「同型別的位置參數、有預設值，漏傳不報錯」就是這條漏掉的原因）。`[mf-file-builtin]` 的期待值多兩個名字（宣告第 2.11 節第 12 點的表加一列）；新 `[lf-builtin-dithered*]`。
+- **`near`／`far` 當變數名**（純淨 13）：`LodFadeTests.cpp`、`PipelineWorldTests.cpp` 改名。windef.h 把它們定義成空巨集，MSVC 會編不過（L1 run 48243285367 的 windows-x64 用的是改名前的 commit）。
+- **測試缺口**（設計 2、3、4）：`[lf-origin]`（實例平移到 (3, 4, 12)，距離量到它）、`[lf-normals-*]`（法線 prepass 照等級寫法線）、`[lf-game-dithered]`（處理器編的 `test_material_tint` dither variant 真的 discard；那個 shader 加了 `GYO_VISIBILITY_RANGE_DITHER(input);`）。
+- **`Mesh3DVarying::fade` → `visibilityRangeDither`**（純淨 10；Bevy 的 `visibility_range_dither`）。`crossfade`（原因，item／draw）與 `dither`（手段，variant 鍵／pipeline）照純淨審查建議各留一個。
+- **`ShadowPassFor` 加和 `Queue3d` 相同的斷言**（純淨 8）。
+- **說明**：`Mesh3D.hlsli` 巨集段與宣告第 2.11 節第 7 點，「不呼叫巨集＝兩級都畫」只對顏色 pass 成立（設計 6、純淨 1）；第 3 點寫明抽取的先後和 Bevy 相反與它的前提（設計 5）；RC-F2-4 加上網格節點的位移（設計 1、純淨 2）。
+
+### 審查後的驗證
+
+- 新判定的四個突變（`lf-distance-world-origin`、`lf-backend-normals-plain`、`lf-tool-dither-undefined`、`lf-builtin-no-dither`）本機一次性跑過，4/4 killed；catalog 已在門檻 25，沒有加進去（要不要加、超過門檻，交合併前核准）。
+- 重跑：`lod_fade_mutations.json` 25/25（varying 改名、殺手測試加案）；find 在 `Material.cpp`、`StandardMaterial.cpp`、`MaterialLoader.cpp`、`Shadows.cpp` 的既有突變 12/12（`mt-unlit-shaders-swapped` 的 find 回到 F2 之前的原文）。
+- 本機 `ctest -L "cpu|gpu|shader"` 330/330、host-tools 12/12。log 在 `build/evidence/render-f2-mutants/`（`review-*`）。
+
+### 沒改、交合併前核准的
+
+- **剔除與等級的距離基準不同**（設計 1、純淨 2）：`useAabb` 的盒心（宣告已收為 RC-F2-4，使用者選「照 Bevy」時撤回「同一個距離」）之外，審查找到第二個來源：模型的網格節點位移（`PlaceMesh`）。Bevy 沒有這個（一個網格一個實體）。要一致得讓實例帶剔除用的位置（`Instance3D` 多 12 bytes），會改 ABI 和撤回的那個決定，所以先記進 RC-F2-4，不在本批改。
+- **各 pass 各自決定 dither**（純淨 1）：作者的材質 shader 不呼叫巨集時，顏色 pass 整個畫、深度／法線 prepass／陰影照等級 discard。和 Bevy 相同（材質 shader 自己呼叫 `visibility_range_dither`），照 Bevy 留著；Engine 自己的路徑（內建材質，含材質檔）已一致。
+
+### 後續（沒有排）
+
+- 純淨 3：`GPUDevice.cpp` 的「實際用哪個 stage」散在 `ReadsVisibilityRanges`、`vertexStageOf`、`Pipeline3DFor`、綁定四處，pipeline 鍵用意圖（`dither`）而不是解析後的 shader；收成一個 `ResolveMeshStages`。
+- 純淨 5：處理器對每個材質都多編 dither variant；改成 settings 的開關（作者宣告）。
+- 純淨 6：range 表是一幀一份，卻複製進每個 pass、每個 pass 各傳一次（和 RC-F2-2 一起看）。
+- 純淨 7、8、9、12：`crossfade`＋索引改 `std::optional`；`Queue3d`／`ShadowPassFor` 收 `const Extracted3dItems&`；去重改 hash、range 用具名型別；`Queued3dDraw` 的實例帶了用不到的 `visibilityRange`。
+- 設計 7：`ShaderLoader` 對 Fullscreen 用途也收 dither 1。
+- 純淨 13：測試的 `Device()`／`Picture` 是同目錄第 10 份拷貝（既有寫法）。
+
+### 不改
+
+- 純淨 11 的「多餘的 `discard`」與數字字面值：和 Bevy 的 `visibility_range_dither`（`pbr_functions.wesl:78-95`）逐行相同，留著方便對照。
+- 純淨 7 的「併進 `ExtractMeshes3d`」：Kernel 的 System 參數上限 16，`ExtractMeshes3d` 已滿（第 2.11 節第 3 點）。
+- 純淨 14：`ResolveVariantBy` 的順序兩軸時讀得懂，照審查意見不動。

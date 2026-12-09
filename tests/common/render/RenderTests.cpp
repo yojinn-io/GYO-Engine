@@ -823,6 +823,21 @@ TEST_CASE("render: MaterialShaderOf names the fragment stage's two colour spaces
                   "[e0-shader-of-empty] no linear name: no linear variant");
 }
 
+TEST_CASE("render: MaterialShaderOf gives a built-in fragment shader its dithered variant, another none (F2)") {
+    const R::MaterialShader standard = R::MaterialShaderOf("standard.frag", "standard_linear.frag");
+    CHECK_MESSAGE((standard.variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "standard.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Encoded, true), "standard_dither.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Linear), "standard_linear.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Linear, true), "standard_linear_dither.frag"}}),
+                  "[lf-builtin-dithered] each colour space's built-in one, then its dithered one");
+    for (const std::string_view name : {"mesh3d.frag", "mesh3d_linear.frag", "standard_unlit.frag", "standard_unlit_linear.frag"}) {
+        CHECK_MESSAGE(R::ShaderAbi::DitheredFragmentOf(name) == std::string(name.substr(0, name.size() - 5)) + "_dither.frag",
+                      "[lf-builtin-dithered-all] " << std::string(name) << ": its dithered one");
+    }
+    CHECK_MESSAGE((R::ShaderAbi::DitheredFragmentOf("depth.frag").empty() && R::ShaderAbi::DitheredFragmentOf("a.frag").empty()),
+                  "[lf-builtin-dithered-none] not a built-in material's fragment shader: none");
+}
+
 TEST_CASE("render: a material's vertex stage takes the view's uniform, the parameters' when it has some, and the ranges; no texture") {
     namespace Abi = R::ShaderAbi;
     const auto counts = [](const std::uint32_t samplers, const std::uint32_t storageTextures, const std::uint32_t storageBuffers, const std::uint32_t uniforms) {

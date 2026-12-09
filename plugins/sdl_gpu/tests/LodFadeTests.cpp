@@ -3,12 +3,14 @@
 // (world x 0..8 and y 0..8 the picture, one unit a pixel) and reads it back. A draw that crossfades fades its instances
 // by a 4x4 ordered dither: at level n, 16 - |n| pixels of each 4x4 block are drawn. The levels expected are this file's
 // own, Bevy's formula written here (Level), not the Engine's. The distance is the pass's lodPosition's to the instance's
-// origin (its world's translation, the origin here). Tags "[lf-...]" are the mutants' expectations.
+// origin (its world's translation: the origin, but in one case). Tags "[lf-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <type_traits>
 #include <memory>
 #include <ostream>
@@ -225,12 +227,12 @@ TEST_CASE("sdl_gpu lod fade: a margin of zero width switches at once, whole or n
 TEST_CASE("sdl_gpu lod fade: two adjacent levels at one place draw complementary pixels; a draw that does not crossfade draws whole (F2-T2)") {
     FadeCase c;
     // Red fades out over [10, 26), blue fades in over the same margin: at one distance their levels are n and n - 16.
-    const R::VisibilityRange near = RangeOf(0.0F, 0.0F, 10.0F, 26.0F);
-    const R::VisibilityRange far = RangeOf(10.0F, 26.0F, 100.0F, 116.0F);
+    const R::VisibilityRange highLevel = RangeOf(0.0F, 0.0F, 10.0F, 26.0F);
+    const R::VisibilityRange lowLevel = RangeOf(10.0F, 26.0F, 100.0F, 116.0F);
     for (const float d : {14.0F, 18.0F, 22.0F}) {
         CAPTURE(d);
         R::RenderCommands commands;
-        R::Pass3D pass = Scene(d, {near, far});
+        R::Pass3D pass = Scene(d, {highLevel, lowLevel});
         // The fading pair on world y 0..4 (the bottom row of blocks), the same depth; a green quad that does not
         // crossfade (same mesh, same material, another draw) on y 4..8, its instance's range the fading one's.
         Quad(pass, 0, 0, 8, 4, 0.5F, kRed, true, 0);
@@ -238,8 +240,8 @@ TEST_CASE("sdl_gpu lod fade: two adjacent levels at one place draw complementary
         Quad(pass, 0, 4, 8, 8, 0.5F, kGreen, false, 0);
         commands.passes.push_back(std::move(pass));
         const Picture p = c.Frame(commands);
-        const int red = 16 - std::abs(Level(near, d));
-        const int blue = 16 - std::abs(Level(far, d));
+        const int red = 16 - std::abs(Level(highLevel, d));
+        const int blue = 16 - std::abs(Level(lowLevel, d));
         REQUIRE(red + blue == 16);
         CHECK_MESSAGE((p.Blocks(4, kRed, red) && p.Blocks(4, kBlue, blue)), "[lf-complement] each block has red and blue by their levels");
         CHECK_MESSAGE(p.Blocks(4, kNone, 0), "[lf-complement-no-gap] and no pixel of neither");
@@ -286,6 +288,80 @@ TEST_CASE("sdl_gpu lod fade: a depth-only pass keeps the depth of the pixels its
         for (std::uint32_t x = 0; x < 8; ++x) whole += std::abs(p.At(x, y).r - 64) <= 1 ? 1 : 0;
     }
     CHECK_MESSAGE(whole == 32, "[lf-depth-whole] the draw that does not crossfade keeps the depth of all its pixels: " << whole);
+}
+
+TEST_CASE("sdl_gpu lod fade: the distance is measured to the instance's origin, not the world's (F2-T1)") {
+    FadeCase c;
+    const R::VisibilityRange range = RangeOf(0.0F, 0.0F, 10.0F, 26.0F);
+    // The instance moved to (3, 4, 12), its vertices back by as much (the same pixels, the same depth); the level of
+    // detail position 18 from it (level 8), 30.4 from the world's origin (level 16: none drawn).
+    const M::Vec3 origin{3.0F, 4.0F, 12.0F};
+    R::RenderCommands commands;
+    R::Pass3D pass = Scene(0.0F, {range});
+    pass.lodPosition = {origin.x, origin.y, origin.z + 18.0F};
+    Quad(pass, 0, 0, 8, 8, 0.5F, kWhite, true);
+    pass.instances.back().world = M::MakeTranslation(origin);
+    for (R::Vertex3D& v : pass.vertices) v.position = {v.position.x - origin.x, v.position.y - origin.y, v.position.z - origin.z};
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    CHECK_MESSAGE((p.Blocks(0, kWhite, 8) && p.Blocks(4, kWhite, 8)), "[lf-origin] level 8: the distance to the instance's origin");
+}
+
+TEST_CASE("sdl_gpu lod fade: the normal prepass writes the normals of the pixels its level draws (F2-T2)") {
+    FadeCase c;
+    const R::TextureId depth = c.Target(R::RenderTargetFormat::Depth);
+    const R::TextureId normals = c.Target(R::RenderTargetFormat::Rgb10a2Unorm);
+    const R::VisibilityRange range = RangeOf(0.0F, 0.0F, 10.0F, 26.0F);
+    R::RenderCommands commands;
+    // The whole picture fading out at level 8 (distance 18), its normal (0, 0, -1): 0.5 written to red where drawn; the
+    // normal target cleared to 0 first.
+    R::PassDepth prepass;
+    prepass.target = depth;
+    prepass.normals = normals;
+    prepass.clipFromWorld = Ortho();
+    prepass.lodPosition = {0.0F, 0.0F, 18.0F};
+    static_cast<void>(R::AddVisibilityRange(prepass.visibilityRanges, range));
+    Quad(prepass, 0, 0, 8, 8, 0.25F, kWhite, true);
+    commands.passes.push_back(std::move(prepass));
+    R::Pass2D main;
+    main.clear = kWhite;
+    main.vertices = {{{0, 0}, {0, 0}, kWhite}, {{8, 0}, {1, 0}, kWhite}, {{8, 8}, {1, 1}, kWhite}, {{0, 8}, {0, 1}, kWhite}};
+    main.indices = {0, 1, 2, 0, 2, 3};
+    main.draws.push_back(R::Draw2D{normals, R::BlendMode::Opaque, std::nullopt, 0, 6, 0});
+    commands.passes.push_back(std::move(main));
+    const Picture p = c.Frame(commands);
+    int written = 0;
+    int cleared = 0;
+    for (std::uint32_t y = 0; y < kSize.height; ++y) {
+        for (std::uint32_t x = 0; x < kSize.width; ++x) {
+            const int r = p.At(x, y).r;
+            written += std::abs(r - 128) <= 1 ? 1 : 0;
+            cleared += r == 0 ? 1 : 0;
+        }
+    }
+    CHECK_MESSAGE(written == 32, "[lf-normals-kept] the pixels level 8 draws have the normal: " << written);
+    CHECK_MESSAGE(cleared == 32, "[lf-normals-discarded] the ones it discards keep the clear: " << cleared);
+}
+
+TEST_CASE("sdl_gpu lod fade: a game's material shader processed dithers by the level when it calls the dither (F2-T2)") {
+    FadeCase c;
+    const R::VisibilityRange range = RangeOf(0.0F, 0.0F, 10.0F, 26.0F);
+    // test_material_tint (it calls GYO_VISIBILITY_RANGE_DITHER) as the processor made it, white tint, fading out at level 8.
+    R::ExtractedMaterial tint;
+    R::SetShader(tint, R::FragmentKey(R::ColourSpace::Encoded), TestShader("test_material_tint", R::FragmentKey(R::ColourSpace::Encoded)));
+    R::SetShader(tint, R::FragmentKey(R::ColourSpace::Encoded, true), TestShader("test_material_tint", R::FragmentKey(R::ColourSpace::Encoded, true)));
+    tint.fromContent = true;
+    tint.textures = {R::TextureId{}};
+    const std::array<float, 4> white{1.0F, 1.0F, 1.0F, 1.0F};
+    tint.parameters.resize(sizeof(white));
+    std::memcpy(tint.parameters.data(), white.data(), sizeof(white));
+    R::RenderCommands commands;
+    R::Pass3D pass = Scene(18.0F, {range});
+    Quad(pass, 0, 0, 8, 8, 0.5F, kWhite, true);
+    pass.draws.back().material = Use(pass, tint);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    CHECK_MESSAGE((p.Blocks(0, kWhite, 8) && p.Blocks(4, kWhite, 8)), "[lf-game-dithered] the processed dithered variant discards by the level");
 }
 
 TEST_CASE("sdl_gpu lod fade: CheckVisibility's range and the level end at the same distances (F2-T5)") {

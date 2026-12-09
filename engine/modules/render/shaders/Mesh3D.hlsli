@@ -72,7 +72,7 @@ struct Mesh3DVarying
     nointerpolation uint instanceFlags : TEXCOORD5;
     // The instance's level of detail's dither level, -16 to 16 (VisibilityRangeDitherLevel): written by a dithered
     // vertex stage (GYO_VISIBILITY_RANGE_DITHER_LEVEL), 0 (drawn whole) by every other; one value for the instance.
-    nointerpolation int fade : TEXCOORD6;
+    nointerpolation int visibilityRangeDither : TEXCOORD6;
 };
 
 // ---- The crossfade between levels of detail (F declaration 2.3 points 1 to 4; Design Invariants VS-1, VS-4).
@@ -117,12 +117,12 @@ void VisibilityRangeDither(float4 position, int level)
 }
 
 // What a dithered variant (GYO_VISIBILITY_RANGE_DITHER_ON, ShaderVariantDefines.h) writes and reads; nothing in every
-// other. A vertex stage that makes its Mesh3DVarying without Mesh3DVaryingOf writes its fade by the first, after the
+// other. A vertex stage that makes its Mesh3DVarying without Mesh3DVaryingOf writes its visibilityRangeDither by the first, after the
 // rest (input: its Mesh3DVertex); every fragment stage reads it by the second, first (input: its Mesh3DVarying). A
 // shader that does neither draws its instances whole in the margins.
 #ifdef GYO_VISIBILITY_RANGE_DITHER_ON
-#define GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input) (output).fade = VisibilityRangeDitherLevel((input).visibilityRange, (input).world3.xyz)
-#define GYO_VISIBILITY_RANGE_DITHER(input) VisibilityRangeDither((input).position, (input).fade)
+#define GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input) (output).visibilityRangeDither = VisibilityRangeDitherLevel((input).visibilityRange, (input).world3.xyz)
+#define GYO_VISIBILITY_RANGE_DITHER(input) VisibilityRangeDither((input).position, (input).visibilityRangeDither)
 #else
 #define GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input)
 #define GYO_VISIBILITY_RANGE_DITHER(input)
@@ -170,7 +170,7 @@ Mesh3DVarying Mesh3DVaryingOf(Mesh3DVertex input)
     output.worldNormal = dot(normal, normal) > 0.0f ? normalize(normal) : normal;
     output.worldTangent = float4(dot(tangent, tangent) > 0.0f ? normalize(tangent) : tangent, input.tangent.w * mirror);
     output.instanceFlags = input.flags;
-    output.fade = 0;
+    output.visibilityRangeDither = 0;
     GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input);
     return output;
 }

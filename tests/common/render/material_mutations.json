@@ -63,8 +63,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource),\n",
-   "replace": "    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource),\n",
+   "find": "    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource));",
+   "replace": "    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource));",
    "target": "gyo_render_tests",
    "cases": "render: the built-in unlit material*",
    "expect": "\\[rd\\-unlit\\-shaders\\]"

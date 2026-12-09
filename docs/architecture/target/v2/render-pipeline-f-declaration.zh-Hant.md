@@ -278,11 +278,11 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
      - 不做 Bevy 的 64 格 uniform 後備：SDL_GPU 的三個後端都有 vertex storage buffer（`SDL_gpu.h:2688-2689`），Lavapipe 也有（Vulkan 1.0 的基本能力〔知〕）。偏離的理由是少一條路、沒有截斷。
      - 表空時，後端不上傳也不綁定：沒有 dither 的 draw 就沒有 shader 會讀它。
    - **相機的 LOD 位置＝3D 的 vertex view uniform**（slot 0 的 `Mesh3DView`，E0 定形狀；E1-1 B 的相機軸也在同一處）裡的一格 `float3 lodViewPosition`。F2 只填值。
-   - `Mesh3DVarying` 最後加 `nointerpolation int fade`。dither variant 的 vertex 寫它，一般 variant 不寫（巨集是空的）。
+   - `Mesh3DVarying` 最後加 `nointerpolation int visibilityRangeDither`（Bevy 的 `visibility_range_dither`）。dither variant 的 vertex 寫它，一般 variant 不寫（巨集是空的）。
 4. **dither variant**（Q-F2-2 A；表的形狀是 E0 的）：
    - E0 的 variant 表加「dither」軸，vertex、fragment 兩個階段都有：
      - **vertex**：巨集 `GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input)`，在 dither variant 裡以 `input` 的索引與原點呼叫 `VisibilityRangeDitherLevel` 並寫 `output.fade`。
-     - **fragment**：巨集 `GYO_VISIBILITY_RANGE_DITHER(input)` 呼叫 `VisibilityRangeDither(input.position, input.fade)`，也就是 Bevy 的 4×4 表與判斷原樣搬過來（`pbr_functions.wesl:57-62,78-95`）。
+     - **fragment**：巨集 `GYO_VISIBILITY_RANGE_DITHER(input)` 呼叫 `VisibilityRangeDither(input.position, input.visibilityRangeDither)`，也就是 Bevy 的 4×4 表與判斷原樣搬過來（`pbr_functions.wesl:57-62,78-95`）。
      - 兩個巨集在一般 variant 裡都是空的。
    - 要寫這兩個巨集的地方：內建的 `mesh3d.vert`／`depth.vert`（以及 E0 之後的材質 vertex shader）、unlit、`StandardMaterial`、`StandardUnlit`、`depth.frag` 的開頭。遊戲 shader 照 ABI 寫；不寫的話 dither variant 不 discard，margin 裡兩級都畫，也就是現在的行為。不報錯，也不加守衛。
    - shader 處理器對 `use: material` 的每個 variant 多編一份定義了 `GYO_VISIBILITY_RANGE_DITHER_ON` 的。`ShaderData` 的 version 照 E0 的規則走（E0 若已預留軸位就不加 version）。全畫面 shader 不受影響。
@@ -382,7 +382,7 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
   - 只有不是 abrupt 的 range 進表、用 dither variant。
   - 相鄰兩級的 4×4 dither 互補。
   - 守衛：F2-T1、F2-T2；突變 floor、符號、表錯一格。
-- **RD-4**（補）：`Instance3D::visibilityRange`；`Mesh3DVarying::fade`；range 表的 vertex storage buffer slot；view uniform 的 `lodViewPosition`；`VisibilityRangeDitherLevel`、`VisibilityRangeDither` 與兩個巨集。
+- **RD-4**（補）：`Instance3D::visibilityRange`；`Mesh3DVarying::visibilityRangeDither`；range 表的 vertex storage buffer slot；view uniform 的 `lodViewPosition`；`VisibilityRangeDitherLevel`、`VisibilityRangeDither` 與兩個巨集。
 - **RD-16**（補）：E0 的 variant 表多一個 dither 軸（vertex、fragment）。
 - **IN-1**（補）：鍵加 `crossfade`。
 
@@ -391,7 +391,7 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 - **RC-F2-1**：dither 的顆粒在低解析度或靜止畫面上看得出來 → 配 TAA（D3）讓圖案逐幀轉（Bevy 的 dither 本來就預期和 TAA 一起用〔知〕），或加 alpha 漸變的選項（Godot 的 fade mode〔知〕）。
 - **RC-F2-2**：表的每幀抽取與去重，在大量 LOD 實體時成為主要成本 → 照 Bevy 改成以實體為鍵、有變才重建的 render resource。
 - **RC-F2-3**：陰影要和相機不同的 LOD 原點 → `ShadowLodOrigin`（Bevy），C1 時看。
-- **RC-F2-4**：`useAabb` 的實體盒心離原點遠，剔除和等級的距離差太多（漸變還沒到 ±16 就被剔除，看得出跳動）→ 實例多帶盒心（`Instance3D` 多 12 bytes），或剔除也改用原點。
+- **RC-F2-4**：`useAabb` 的實體盒心、或模型的網格節點（`PlaceMesh` 的節點位移）離實體原點遠，剔除和等級的距離差太多（漸變還沒到 ±16 就被剔除，看得出跳動）；兩個 LOD 實體的節點位移不同時，同一處的兩級不再互補（2026-12-09 審查補：節點位移 Bevy 沒有，Bevy 一個網格一個實體）→ 實例多帶剔除用的位置（`Instance3D` 多 12 bytes），或剔除也改用網格的原點。
 - **RC-F2-5**：dither variant 一直開著（跟距離無關，照 Bevy），使得帶漸變 range 的大量實體付了 early-Z 的代價 → 改成 CPU 粗判「這一幀在不在 margin 裡」再選 variant（等於部分回到 Q-F2-1 A，要先問使用者）。
 
 ### 2.8 停止條件
@@ -426,13 +426,13 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 
 1. **名字照 E0 的**：宣告寫的 `lodViewPosition` 是 E0 合併時的 `MeshGeometry::lodPosition`（`Mesh3DView` 的 `lodPosition`）；range 表是 `std::vector<Math::Vec4>`（E0 的 `MeshGeometry::visibilityRanges`，core 的 math 已經有 `Vec4`），不是 `std::array<float, 4>`。
 2. **`Instance3D` 是 76 bytes，`visibilityRange` 在 offset 72、location 10**：C1 先加了 `flags`（offset 68、location 9），F2 接在它後面（第 2.3 節第 6 點表的「接在最後」）。
-3. **range 的抽取是自己的 System**（`ExtractVisibilityRanges3d`，extract schedule，排在 `ExtractMeshes3d` 之後）：`ExtractMeshes3d` 已有 16 個參數（Kernel 的上限，spec B.4），多讀一個元件就超過。照 Bevy 的 `extract_visibility_ranges`（`bevy_render/src/view/visibility/range.rs:203-218`，另一個 System），它照 item 的 entity 填 `crossfade`、索引與表。
+3. **range 的抽取是自己的 System**（`ExtractVisibilityRanges3d`，extract schedule，排在 `ExtractMeshes3d` 之後）：`ExtractMeshes3d` 已有 16 個參數（Kernel 的上限，spec B.4），多讀一個元件就超過。照 Bevy 的 `extract_visibility_ranges`（`bevy_render/src/view/visibility/range.rs:203-218`，另一個 System），它照 item 的 entity 填 `crossfade`、索引與表。先後和 Bevy 相反（Bevy 先抽 range、網格的抽取排在它之後，`bevy_pbr/src/render/mesh.rs:202`）：gyo2 的 range 寫在 item 上，要等 item 有了才填。前提：`Extracted3dItems` 的 item 只由 `ExtractMeshes3d` 加；另有 System 加 item 時要排在本 System 之前（2026-12-09 設計審查補）。
 4. **零寬的 margin 的值**：起點那一側「起點前 −16、起點起 0」，終點那一側「終點起 16」，不是第 2.3 節第 1 點寫的「直接回 0」。理由：這樣兩端都和 `CheckVisibility` 的半開區間 `[start, end)` 在同一個點切換（VS-1 的「剔除範圍的兩端就是等級 ∓16」），也和 Bevy 除以零後飽和的值相同（Bevy 只在切換點本身 0／0 時不同）；終點起回 0 的話，沒被剔除的路徑（例如將來陰影的 caster 不照相機剔除）會整個畫出來。F2-T1 的「零寬」案判這兩個值。
 5. **只寫深度的 pass 的 dither draw 用 `mesh3d_dither.vert`＋`depth_dither.frag`**，不是宣告寫的 `depth.vert` 的 dither variant：`depth_dither.frag` 要讀 `fade`，所以它接整個 `Mesh3DVarying`，vertex 階段就得給 `Mesh3DVarying`；`depth.vert` 只給位置，配不上（Direct3D 12 照暫存器連兩個階段，#660）。位置的式子是同一個 `precise` 的 `Mesh3DClipPosition`（C4），深度不變。`sdl_gpu.linkage` 多判 3D 的 vertex 階段 × `depth_dither.frag`。
 6. **`Queue3d` 的 range 表是最後一個參數、預設空**：既有的 26 處呼叫不必改，沒有 range 的 pass 照舊。`ShadowPassFor` 同樣。
-7. **`ResolveVariantBy` 的 dither 退回**：要 dither variant 而材質沒有時，退回同一格的一般 variant（先 prepass→Main 的 vertex 退回，再拿掉 dither）。遊戲 shader 不寫兩個巨集時是「margin 裡兩級都畫」（第 2.3 節第 4 點），退回讓材質沒有 dither variant 時也是這樣，不是不畫。`render.shader_data` 的 `[lf-variant-*]` 判它。
-8. **內建 dither shader 是包裝檔**：`mesh3d_dither.vert`、`mesh3d_dither.frag`、`mesh3d_linear_dither.frag`、`standard_dither.frag`、`standard_linear_dither.frag`、`standard_unlit_dither.frag`、`standard_unlit_linear_dither.frag`、`depth_dither.frag`、`prepass_normal_dither.frag`，各自 `#define GYO_VISIBILITY_RANGE_DITHER_ON` 再 include 一般版（內建 shader 照名字嵌入、沒有 variant 表）；內建材質以 `MaterialShaderOf` 的後兩個參數列出 dither variant。材質檔的 `builtin` JSON（`MaterialLoader`）還沒列 dither variant：用它的實例在 margin 裡兩級都畫（第 7 點的退回）。後續小事，沒有排。
-9. **`Mesh3DVaryingOf` 寫 `fade = 0` 再呼叫巨集**：一般 variant 的 vertex 階段（Engine 的與材質的）也有確定的值，dither 的 fragment 退回配上一般 vertex 時整個畫。
+7. **`ResolveVariantBy` 的 dither 退回**：要 dither variant 而材質沒有時，退回同一格的一般 variant（先 prepass→Main 的 vertex 退回，再拿掉 dither）。遊戲 shader 不寫兩個巨集時是「margin 裡兩級都畫」（第 2.3 節第 4 點），退回讓材質沒有 dither variant 時也是這樣，不是不畫。兩級都畫只對顏色 pass 成立：只寫深度的 pass、法線 prepass、陰影的 fragment 是 Engine 的，照等級 discard（和 Bevy 相同：材質的 shader 自己呼叫 `visibility_range_dither`，prepass 用 Bevy 自己的）。`render.shader_data` 的 `[lf-variant-*]` 判它。
+8. **內建 dither shader 是包裝檔**：`mesh3d_dither.vert`、`mesh3d_dither.frag`、`mesh3d_linear_dither.frag`、`standard_dither.frag`、`standard_linear_dither.frag`、`standard_unlit_dither.frag`、`standard_unlit_linear_dither.frag`、`depth_dither.frag`、`prepass_normal_dither.frag`，各自 `#define GYO_VISIBILITY_RANGE_DITHER_ON` 再 include 一般版（內建 shader 照名字嵌入、沒有 variant 表）；內建材質的 dither variant 由 `MaterialShaderOf(encoded, linear)` 照 `ShaderAbi::DitheredFragmentOf`（內建的六個 fragment shader 對到 dither 版的表）自己補上，所以材質檔的 `builtin` JSON（`MaterialLoader`）指名的內建 shader 也會漸變（2026-12-09 審查後；原本以兩個額外參數列出、材質檔那條路漏了）。
+9. **`Mesh3DVaryingOf` 寫 `visibilityRangeDither = 0` 再呼叫巨集**：一般 variant 的 vertex 階段（Engine 的與材質的）也有確定的值，dither 的 fragment 退回配上一般 vertex 時整個畫。
 10. **處理器版本 3 → 4**（`sdl_gpu.shader`，`plugins/sdl_gpu/CMakeLists.txt`）：輸出多了 dither variant，要重新處理；`ShaderData` 的檔案版本照 E0 的規則不動（dither 欄位 E0 已預留）。
 11. **突變 25 個**（門檻 25），`tests/common/render/lod_fade_mutations.json`：shader 11、CPU 側 8、後端 5、variant 的選法 1。第 2.5 節預定而沒加的：`lodViewPosition` 填錯相機的（E0 的程式，`e0-lod-position` 守著）、處理器不編 dither variant（F2-T4 的 `[lf-processed-dither]` 直接判，不是漸變自己的決定）。
 12. **既有判定的改動**（第 2.4 節的表以外；§14.4 式，合併前核准時請使用者看）：
@@ -442,7 +442,16 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
     | `render.data` 的 `[e0-key-bad-dither]`（`tests/common/render/ShaderDataTests.cpp`） | variant 鍵裡 Engine 不認得的值拒收 | dither 1 改成認得（第 2.3 節第 4 點的設計本身；E0 寫這一案時就註明「F2's, not this Engine's yet」），輸入改成 dither 2 | 無 | dither 1 讀得進：`sdl_gpu.shaders` 的 `[lf-processed-dither]`；別的值照舊拒收：同一案 | `ShaderLoader.cpp` 的 `dither > 1` |
     | `sdl_gpu.shader_data` 的 `[e0-gs-variants]`、`[e0-gs-order]` | 處理器只編設定要的 variant、照鍵的順序 | 無：3 個改成 6 個是多了 dither 軸（每個多一份），順序照舊是鍵的順序 | 6 個的鍵與位置逐一判 | `[lf-processed-*]` | `ShaderTool.cpp` 的 `Process` |
     | `render.data` 的 `[rd-unlit-shaders]`、`[sm-shaders]`、`[sm-unlit]` | 內建材質的 shader 名字 | 無：原本的兩個照舊在表裡、照舊是那兩個名字 | 多判 dither 的兩個名字 | `sdl_gpu.lod_fade`（內建 unlit 的 dither variant 實際畫） | `Material.cpp`、`StandardMaterial.cpp` 的 `MaterialShaderOf` |
+    | `render.data` 的 `[mf-file-builtin]`（`MaterialFileTests.cpp`，審查後加） | 材質檔的 `builtin` 照名字讀進 | 無：原本的兩個照舊、照舊是那兩個名字 | 多判 dither 的兩個名字 | `[lf-builtin-dithered*]`（`RenderTests.cpp`） | `Material.cpp` 的 `MaterialShaderOf`、`ShaderAbi::DitheredFragmentOf` |
     | `render.data` 的 `[rd-abi-instance]`（`ShadowTests.cpp`） | `Instance3D` 的排法與 ABI 一致、舊的 offset 不動 | 無：72 改成 76 是多了一個欄位，world、顏色、flags 的 offset 與 location 照舊判 | 多判 `visibilityRange` 的 offset 72、location 10 | `ShaderAbi.hpp` 的 `static_assert`、`sdl_gpu.lod_fade` | `RenderCommands.hpp` 的 `static_assert` |
+
+13. **合併前審查後的修正**（2026-12-09；設計審查 Opus／high、純淨 Code Review Fable／high，處理見 dev_log）：
+    - `MaterialShaderOf` 只收兩個名字，內建的 dither variant 照 `DitheredFragmentOf` 補（第 8 點）。
+    - `Mesh3DVarying::fade` 改名 `visibilityRangeDither`（Bevy 的 `visibility_range_dither`）。
+    - `ShadowPassFor` 加和 `Queue3d` 相同的斷言（漸變的 item 的索引在表內）。
+    - 新判定：`sdl_gpu.lod_fade` 的 `[lf-origin]`（距離量到實例原點）、`[lf-normals-*]`（法線 prepass 照等級寫）、`[lf-game-dithered]`（處理器編的遊戲材質 dither variant 真的 discard；`test_material_tint.hlsl` 呼叫巨集）；`render.data` 的 `[lf-builtin-dithered*]`。
+    - 對應的四個突變只在本機一次性跑過、沒有加進 catalog（catalog 已在門檻 25）；結果見 dev_log。
+    - 第 3 點（抽取的先後）、第 7 點（兩級都畫只對顏色 pass）、RC-F2-4（節點位移）補了說明。
 
 ## 3. 段內的先後、和其他段會碰到的地方
 
@@ -456,7 +465,7 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 | ★ `TextureFormat`／`TextureDesc`／`TextureCreate`（`RenderTextures.hpp`） | F1 | **C3**（cube）、可能 **C1**（陰影的深度 target，`RenderTargetFormat`）、**D**（target 的格式） | F1 只動貼圖那半（`TextureFormat`、`TextureDesc`），不動 `RenderTargetFormat`／`RenderTargetDesc` |
 | ★ `MaterialShader`／`ShaderData` 的 variant（`Drawables.hpp:246-254`、`ShaderData.hpp`、`ShaderLoader.cpp`、`ShaderTool.cpp` 的 `--process`） | **E0 定形狀**；F2 只加 dither 軸（vertex、fragment） | **E0**（形狀）、**C4**（prepass 軸） | 主會話已排：形狀只由 E0 落一次（`-render-e-q`），C4、F2 在上面加軸 |
 | ★ 3D 的 vertex 資源排法與 view uniform（`Mesh3D.hlsli` 的 `Mesh3DView`、`ShaderAbi.hpp` 的 `Mesh3DViewUniform`） | **E0 定形狀**；F2 用一個 vertex storage buffer slot（range 表）、填 `lodViewPosition` | **E0**、**E1**（相機軸在同一個 uniform）、**C1**（陰影 view 的 LOD 位置） | 第 2.3 節第 6 點；主會話已轉 E 卡 |
-| ★ `Instance3D`、`Mesh3DVarying`、`Mesh3DVertex`（`RenderCommands.hpp:162-169`、`ShaderAbi.hpp:78-89`、`Mesh3D.hlsli`） | F2（`Instance3D::visibilityRange`、`Mesh3DVarying::fade`） | **E0**／**E1**（粒子的實例欄位）、**E2**、**D3**（motion vector 要上一幀的 world） | 新的值放最後的規則照舊；F2 在第 3 波，接在 E 段之後 |
+| ★ `Instance3D`、`Mesh3DVarying`、`Mesh3DVertex`（`RenderCommands.hpp:162-169`、`ShaderAbi.hpp:78-89`、`Mesh3D.hlsli`） | F2（`Instance3D::visibilityRange`、`Mesh3DVarying::visibilityRangeDither`） | **E0**／**E1**（粒子的實例欄位）、**E2**、**D3**（motion vector 要上一幀的 world） | 新的值放最後的規則照舊；F2 在第 3 波，接在 E 段之後 |
 | `depth.vert.hlsl`、`depth.frag.hlsl` | F2（dither variant：vertex 算等級、fragment discard） | **C1**、**C2**（陰影）、**C4**（prepass） | F2 在 C 段之後，照 C 段改過的深度 shader 加巨集 |
 | `StandardMaterial.hlsli` | F1（法線 z）、F2（巨集） | **C1**（陰影取樣）、**C3**（IBL）、**C4**（AO） | 不同的行；合併時對一次 |
 | `GPUDevice.cpp` | F1（貼圖、sampler）、F2（dither variant 的選法、range 表的上傳與 vertex storage buffer 的綁定） | C、D、E 全部 | 不同函式 |

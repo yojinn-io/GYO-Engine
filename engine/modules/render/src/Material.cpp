@@ -90,25 +90,22 @@ void RenderShaders::EndFrame() {
     }
 }
 
-MaterialShader MaterialShaderOf(const std::string_view encoded, const std::string_view linear, const std::string_view encodedDither,
-                                const std::string_view linearDither) {
+MaterialShader MaterialShaderOf(const std::string_view encoded, const std::string_view linear) {
     MaterialShader shader;
     const auto add = [&shader](const ShaderVariantKey key, const std::string_view name) {
         if (!name.empty()) shader.variants.push_back(NamedShaderVariant{key, std::string(name)});
     };
     add(FragmentKey(ColourSpace::Encoded), encoded);
-    add(FragmentKey(ColourSpace::Encoded, true), encodedDither);
+    add(FragmentKey(ColourSpace::Encoded, true), ShaderAbi::DitheredFragmentOf(encoded));
     add(FragmentKey(ColourSpace::Linear), linear);
-    add(FragmentKey(ColourSpace::Linear, true), linearDither);
+    add(FragmentKey(ColourSpace::Linear, true), ShaderAbi::DitheredFragmentOf(linear));
     return shader;
 }
 
 Material3d UnlitMaterial(ImageRef image, const TextureFilter filter, const BlendMode blend, const bool depthTest,
                          const std::optional<bool> depthWrite, const CullMode cull) {
     Material3d material;
-    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource),
-                                       ShaderAbi::ShaderName(ShaderAbi::kMesh3DDitherFragmentSource),
-                                       ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearDitherFragmentSource));
+    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource));
     material.textures.push_back(MaterialTexture{std::move(image), filter});
     material.blend = blend;
     material.depthTest = depthTest;

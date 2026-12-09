@@ -142,6 +142,7 @@ PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::
     constexpr std::uint32_t kEngineVertex = 0xFFFFFFFFu;
     const auto vertexOf = [&](const Extracted3dItem& item) {
         GYO_ASSERT(item.material < materials.size() && "an item names a material of the items");
+        GYO_ASSERT((!item.crossfade || item.visibilityRange < visibilityRanges.size()) && "an item that crossfades names a range of its extract");
         return ShaderIdFor(materials[item.material], VertexKey(ShaderPass::Prepass)) != ShaderId{} ? item.material : kEngineVertex;
     };
     std::map<std::tuple<std::uint32_t, CullMode, bool, std::uint32_t>, std::size_t> bins;
