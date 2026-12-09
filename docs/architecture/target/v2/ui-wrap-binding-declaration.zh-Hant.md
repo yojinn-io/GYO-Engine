@@ -1,11 +1,15 @@
 # 事前宣告：gyo.ui 的文字換行，與元素的顯示、位置由 binding 決定（`v8-arch-gyo2-ui-wrap-binding`）
 
-更新：2026-12-09（新頁）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的「卡 2」）。**狀態：等使用者動工前核准**。
+更新：2026-12-09（新頁）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的「卡 2」）。**狀態：等使用者動工前核准（修訂 1：加第 3.7 節與 Q2）**。
 屬上段（動到 `gyo.ui` 文件格式＝資料契約、`GYO::Ui` 的公開型別），所以先交宣告、核准後才實作。
 
 上層決定：HANDOFF `v8-research-ingame-info-q1-q5` 的 **Q5 A**（使用者 2026-12-09，原話「A，照建議」）：`gyo.ui` 只補兩個機制——文字換行（接 `text` 的 `maxWidth`）、元素的顯示與位置可以由 binding 決定；tooltip 的延遲、內容、翻邊由作者（I4-ui）用這兩個機制組。比過的 B（照 Godot 整套 tooltip 做進 Engine）、C（Engine 不動、遊戲用 HUD 那條路畫）沒選。
 
 **用詞**：「卡片判」＝這張卡照命名規範、別家原始碼、已定的原則自己判的，不是使用者的話，可以推翻。
+
+**修訂 1（2026-12-09，核准前）**：回應 I4-ui 宣告（#474）第 9.3 節經主會話轉來的兩件事。
+1. I4-ui 的 Q1 選 A 時要的 `gyo.ui` 指標事件（游標下的元素與清單第幾列、拖的開始、放下）：評估寫在新的第 3.7 節（設計）、第 0 節（時數）、第 10 節 Q2（放進本份或另開，推薦放進本份）。**第 3.7 節只在 I4-ui 的 Q1 選 A、且 Q2 選 A 時做**；否則本份照原範圍。
+2. 「位置由 binding 決定」能不能每幀跟著游標（拖的框、tooltip）：做得到，同一幀、不落後一幀；理由與接法寫在第 6 節第 6 項。
 
 ## 0. 根據與讀的版本、時間估計
 
@@ -17,6 +21,7 @@
   - 作者已能拿到的：`UiRuntime::EvaluateLayout`＋`HitTestUiLayout`（`interactiveOnly=false` 時連 panel、清單項目都回，帶 `listItemIndex` 與像素框；`UiRuntime.hpp:51-53`、`:131`；PvP 已這樣用，`client_main.cpp:167-171`）、`FitDesignCanvas`（`UiRuntime.hpp:41`）。
 - 別家：Bevy `6a911653f`（`~/Code/GitHome/bevy`）、Godot `94fc09c`（`~/Code/GitHome/godot`）。
 - **時間估計**：11 小時（文件格式、驗證、寫回 2.5；runtime 的顯示與位置 1.5；換行與省略號的組合 2.5；測試 2.5；文件與 dev_log 1；審查與 L1 1）。超過 1.5 倍（16.5 小時）或單一問題超過 2 小時就停下回報。
+  - 加做第 3.7 節（指標事件）時：**+8 小時，合計 19 小時**（runtime 的命中路徑、懸停、拖與放 3；`pickable` 的格式與驗證 0.5；`world_ui` 轉成 Message 1；測試 2.5；突變 0.5；文件 0.5）；停在 1.5 倍＝28.5 小時。另開一份做的話約 +10 小時（另一份宣告、審查、L1，且要等本份合併後升到版本 5，或和本份搶同一批檔：`UiRuntime.cpp`、`RuntimeTests.cpp`、codec、驗證）。
 
 ## 1. 先用遊戲講
 
@@ -106,6 +111,7 @@ A 在安全屋按 Tab 打開背包，游標停在第 3 格的「釘子盒」上�
 ### 3.5 放在哪一層
 
 全部在 `ui`（函式庫）裡：codec、驗證、`ElementWalk`（顯示與位置）、`AppendText`／`UiText`（換行）。`world_ui`、`ui_render`、`text` 不改。
+加做第 3.7 節時：指標事件也在 `ui`；`world_ui` 只加一個 Message 型別、在 `UpdateUi` 裡轉送（同 `UiAction`，`WorldUiModule.cpp:304-305`、`:422`）。`ui_render`、`text` 仍不改。
 
 ### 3.6 偏離 Bevy 與接合點（批次表〈每批的設計審查〉第 5 項）
 
@@ -115,6 +121,33 @@ A 在安全屋按 Tab 打開背包，游標停在第 3 格的「釘子盒」上�
 | 換行只有一種 | Bevy 另有 `AnyCharacter`、`WordOrCharacter`；`text` 的 TX-4 只有 UAX #14 的機會（沒有機會就溢出），做這兩種要改 `text` 的斷行。日文、中文在 UAX #14 本來就幾乎每字可斷，tooltip 用不上 | 0（之後在列舉加值、`text` 加旗標） |
 | 顯示與位置由 binding 決定 | Bevy 是程式改元件欄位，`gyo.ui` 是文件樹（第 3.1 節的 (甲)，UI-RC1），程式改不到文件，所以由文件讀 binding——和文字、顏色已經走的路一樣。Bevy 的兩種隱藏收成一種（沒有流式排版） | 作者那一側：寫 binding（`UiBindings::Set`）；要「跟著某個元素」時，從 `EvaluateLayout` 的像素框用 `FitDesignCanvas` 換回設計單位（兩行，第 6 節） |
 | 省略號＋換行 | Bevy 沒有省略號；取 Godot 的組合 | 0 |
+| （第 3.7 節）事件的目標 | Bevy 把事件沿父節點往上傳給 observer（`bevy_picking/src/events.rs:81-93` 的 `propagate`、`:121` `PointerTraversal`）；`gyo.ui` 沒有實體與 observer，改成事件帶「命中的元素到最上層的路徑」 | 遊戲在路徑裡找自己的格的 id（一個迴圈） |
+| （第 3.7 節）懸停 | Bevy 有 `PointerOver`／`PointerOut` 事件（`events.rs:192`、`:256`）和 `HoverMap`；本份只給狀態（`hovered`），不給進出事件 | 遊戲和上一幀比（幾行）；有點名的需求再加事件 |
+| （第 3.7 節）拖的門檻 | 照 Bevy：預設 0（第一次移動就開始，`events.rs:1175-1195`）；Godot 是 10 像素（`project_settings.cpp:1867`、`viewport.cpp:2072`） | 作者用 `SetDragThreshold` 設自己的值（I4-ui 放呈現檔） |
+| （第 3.7 節）拖的預覽 | Godot 由引擎管預覽（`control.h:721` `set_drag_preview`）；Bevy 由 app 自己移節點並設 `Pickable::IGNORE`。照 Bevy | 作者用第 3.3 節的 `position` binding＋`"pickable": false`（第 6 節第 6 項） |
+
+### 3.7 指標事件（修訂 1；只在 I4-ui 的 Q1＝A 且第 10 節 Q2＝A 時做）
+
+**遊戲的例子**：背包開著，游標停在口袋第 2 格（釘子）→ 遊戲每幀讀到 `hovered` 的路徑裡有 `pocket_cell`、第 1 列，就開始算 tooltip 的延遲。按住左鍵往右拖超過門檻 → 收到 `DragStart{source=pocket_cell 第 1 列}`，遊戲把拖的框（`pickable: false`）跟著游標畫。在背包第 3 格放開 → 收到 `Drop{source=pocket_cell 第 1 列, target=pack_cell 第 2 列}`，遊戲送 `ItemRequest{Move}`。在三欄外放開 → `target` 是空的，遊戲送 `Drop`。拖到一半按 Esc → `DragCancel`，什麼都不送。
+
+**前提（讀程式）**：格子在 `fixed_step_list` 的樣板裡，而樣板禁止可互動元素（`UiValidation.cpp:334-336`）；`Update` 只對可互動元素做命中（`UiRuntime.cpp:1213-1215`），焦點也只從那裡來（`:1218-1220`）；沒有拖——按鈕在按下時觸發（`:1231-1232`），只有滑桿會「抓住」（`:1245-1254`）。所以清單裡的格拿不到懸停，也沒有拖放。
+
+**設計**：
+
+1. **命中**：游標下最上層、而且自己和祖先都沒寫 `"pickable": false` 的元素，任何種類都算（panel、text、清單項目；同 `HitTestUiLayout(..., false)` 再濾掉 `pickable: false`）。可互動元素原本的命中（按鈕、滑桿、文字框）不變，只多濾掉 `pickable: false`。
+2. **目標＝路徑**：`UiPointerTarget` 是「命中的元素 → 父 → … → 畫布最上層的子元素」的清單，每一項是元素 id＋清單第幾列（`listItemIndex`）。理由：格子是 panel、上面疊著 text，最上層命中的是 text；Bevy 靠事件往父節點傳（第 3.6 節），Godot 靠 `Label` 預設不接滑鼠（`label.cpp:1679` `MOUSE_FILTER_IGNORE`）。`gyo.ui` 給路徑，作者不必替每個 text 標「不接」。
+3. **狀態**（`UiInteractionState` 加）：`hovered`（游標下的目標；游標不在、或沒有命中時是空的）、`dragging`（拖的來源，沒在拖時沒有值）。
+4. **事件**（這一幀的，`UiRuntime::PointerEvents()` 回傳；每次 `Update` 先清空）：
+   - `DragStart{source}`：在可命中的元素上按下（`source`＝按下那一刻的路徑），按住並離按下點的距離到門檻。Bevy `PointerDragStart`（`events.rs:396`，發出處 `:1175-1195`）；Godot `get_drag_data`（`control.h:718`，門檻 `viewport.cpp:2072`）。
+   - `Drop{source, target}`：拖著時放開；`target`＝放開那一刻的命中路徑，空的＝放在沒有東西的地方。Bevy `PointerDragDrop`（`events.rs:521`）；Godot `drop_data`（`control.h:720`）。
+   - `DragCancel{source}`：拖著時收到 cancel、游標不在了、來源元素這一幀沒排出（`visible` false、換了 canvas）。
+   - 沒到門檻就放開：沒有指標事件（按鈕照現在在按下時觸發）。
+   - 懸停只給狀態，不給進出事件（第 3.6 節）。
+5. **門檻**：`UiRuntime::SetDragThreshold(float pixels)`，預設 0（照 Bevy）；單位是 `UiInput::pointerPixels` 的像素。
+6. **文件格式（版本 4）**：任何元素可以寫 `"pickable": false`：它和子元素都不被命中（不懸停、不當放下的目標、不開始拖；裡面的按鈕也按不到）。不寫＝可命中。Bevy `Pickable::IGNORE`（`bevy_picking/src/lib.rs:199-256`；預設可懸停、會擋住下面），Godot `MOUSE_FILTER_IGNORE`＋`mouse_behavior_recursive`（`scene/gui/control.h:96`、`:290`）。要它的原因：拖的框與 tooltip 跟著游標、畫在最上層，不標的話放下的目標會是拖的框自己。C++：`UiElement` 加 `std::optional<bool> pickable`（照「寫了就算」寫回）。
+7. **`world_ui`**：加 Message `UiPointer{root, event}`，`UpdateUi` 在 `Update` 之後轉送（同 `UiAction`）。遊戲在 `Update` 讀，同一幀。
+8. **不變的**：清單樣板仍禁止可互動元素；焦點與 Tab 不受影響（格子拿不到焦點；鍵盤操作背包是 I4-ui 第 9.2 節第 11 條不做的）。在按鈕上按下後拖過門檻，按鈕照樣觸發、也會有 `DragStart`（同 Bevy：任何可命中的實體都有，`lib.rs:248-256`）；遊戲不理就好。
+9. **不做**：右鍵與中鍵的拖、多指標與觸控、滾輪、懸停的進出事件、引擎管的拖的預覽、「能不能放」的詢問（Godot `can_drop_data`，`control.h:719`；遊戲看 `hovered` 的路徑自己決定、用 binding 換顏色）。
 
 ## 4. 不在這一批（理由）
 
@@ -138,7 +171,7 @@ A 在安全屋按 Tab 打開背包，游標停在第 3 格的「釘子盒」上�
 | `UiText::Layout` 的呼叫者（只有 `ui` 自己：`UiRuntime.cpp:60`、`:834`，`UiTextEllipsis.cpp:26`、`:68`、`:88`） | 加預設參數，不寫照舊 | 換行的路徑傳 `maxWidth` |
 | 程式組出 `UiDocument` 的人（測試、工具） | 新欄位都有預設（空），不設照舊 | 不改 |
 | 卡 1（`item.json`、`ClientWorld.cpp`） | 不碰同一批檔 | — |
-| I4-ui | 用本批的三個鍵做 tooltip（第 6 節） | 介面定案後回報主會話轉告 |
+| I4-ui | 用本批的三個鍵做 tooltip 與拖的框（第 6 節）；加做第 3.7 節時，用指標事件認懸停與拖放 | 介面定案後回報主會話轉告 |
 
 ## 6. 給 I4-ui 的接法（介面）
 
@@ -147,6 +180,17 @@ A 在安全屋按 Tab 打開背包，游標停在第 3 格的「釘子盒」上�
 3. **換成設計單位**：`const UiCanvasFit fit = FitDesignCanvas(document.designCanvas.size, state.viewport)`；設計座標＝`(像素 − fit.offset) / fit.scale`。翻邊用 `document.designCanvas.size` 判斷放不放得下。
 4. **寫 binding**：在 `Update` 寫 `UiBindings`（`tooltip.open`、`tooltip.x`、`tooltip.y`、內容的字串）；`ComposeUi`（`PostUpdate`）同一幀就用新值畫。
 5. 延遲與重新計時（Godot 的 0.5 s、移動 5 px）、真實時間、鍵盤選到時立刻出現，都在 I4-ui 的 System。
+6. **每幀跟著游標（修訂 1，回應 #474 第 9.3 節）**：做得到，而且是同一幀、不落後一幀。一幀的順序：
+   - `UpdateUi`（`Main`／`PreUpdate`，在 `input` 的 `InputSet` 之後，`WorldUiModule.hpp:7`、`:38-39`）；
+   - I4-ui 的 System（`Update`）讀**這一幀**的 `CursorPosition`，換成設計單位（第 3 項），寫 `drag.x`／`drag.y`（或 `tooltip.x`／`tooltip.y`）；
+   - `ComposeUi`（`PostUpdate`，`WorldUiModule.hpp:13`、`:40-41`）用剛寫的值排版、畫。
+
+   `ElementWalk` 每次走訪都用 `ResolveElementReads` 重讀 binding（`UiRuntime.cpp:508`，沒有快取），本份的位置也在那裡讀，所以每幀寫就每幀動，不必另外通知。
+
+   要注意的只有命中：`UpdateUi` 的命中用的是**上一幀**寫的位置，而且跟著游標的框畫在最上層、就在游標下，會擋住下面的格。
+   - 有第 3.7 節時：拖的框與 tooltip 的根寫 `"pickable": false`，`hovered` 與 `Drop` 的目標就不會是它。
+   - 沒有第 3.7 節時：遊戲自己的 `HitTestUiLayout(..., false)` 會回到拖的框，遊戲要略過它的 id。或者把框放在游標旁邊、不蓋住游標。
+7. **有第 3.7 節時，第 2 項改成讀狀態與事件**：懸停讀 `InteractionState().hovered`；拖放讀 `world_ui` 的 `UiPointer` Message（`DragStart`／`Drop`／`DragCancel`）。在路徑裡找格子的元素 id，那一項的 `listItemIndex` 就是第幾格。門檻在初始化時用 `SetDragThreshold` 設（值放呈現檔）。第 3 項（換成設計單位）照舊，只有放拖的框時要用。
 
 ## 7. 測試、突變、停止條件
 
@@ -159,9 +203,17 @@ A 在安全屋按 Tab 打開背包，游標停在第 3 格的「釘子盒」上�
    - 顯示：false 時不畫、子元素與清單項目也不畫；不命中、Tab 跳過；編輯中的文字框被隱藏時編輯結束；隱藏不進 `skipped`；binding 沒給 → 進 `skipped`；清單樣板裡的 `item_field` 逐項決定。
    - 位置：綁的軸用 binding 的值、另一軸用寫死的數字；anchor／pivot 照算；命中跟著走；`integer` 也可；NaN → 進 `skipped`。
    - codec：v4 讀寫往返（`golden_v4`）；v3 文件寫了三個鍵任一 → `UnsupportedVersion`、指到該欄位；型別不符 → `BindingTypeMismatch`；`item_field` 在樣板外 → 拒；不認得的 `line_break` 值 → `ValidationFailed`；`horizontal_slider`／`text_field` 寫 `line_break` → 拒；v1～v3 golden 寫回逐位元組相同（現有測試）。
-3. **突變**（D184：突變所在檔在本 PR 的 diff 內的既有突變，加上本批新增的）：本批新增約 10 條，預期都 killed——`visible` 讀了不看值（永遠顯示）、隱藏時只略過自己不略過子元素、隱藏寫進 `skipped`、位置的 binding 被忽略（用寫死的數字）、x／y 對調、換行不傳 `maxWidth`、快取的鍵不含 `maxWidth`、換行＋省略號時不截最後一行、版本檢查拿掉、writer 把沒寫的 `line_break` 寫成 `no_wrap`。加進 `docs/architecture/target/v2/scripts/ui_mutations.json`。
+   - （第 3.7 節）指標事件：
+     - 懸停：清單裡的格（panel＋text）被懸停時，路徑含 text、格、清單、列號；游標離開或不在 → 空。
+     - `pickable: false`：它和子元素都不命中；裡面的按鈕按不到；下面的元素被命中。v3 文件寫了 → `UnsupportedVersion`；`golden_v4` 含它。
+     - 拖：沒到門檻就放開 → 沒有事件；到了門檻 → 一次 `DragStart`，`source` 是按下時的路徑；放在別格 → `Drop` 的 `target` 是那一格；放在空處 → `target` 空；拖的框標 `pickable: false` 跟著游標時 `target` 不是它。
+     - 取消：cancel、游標不在、來源被隱藏（`visible` false）→ `DragCancel`，之後放開沒有 `Drop`。
+     - 門檻：預設 0 時第一次移動就開始；設 10 時移 9 像素不開始、移 10 開始。
+     - 不變：按鈕在按下時照樣觸發；Tab 與焦點和現在相同。
+     - `world_ui`（`tests/common/world_ui/` 或現有 `UiAction` 測試的同檔）：`UiPointer` 與 `UiAction` 一樣在 `UpdateUi` 後讀得到、帶 root。
+3. **突變**（D184：突變所在檔在本 PR 的 diff 內的既有突變，加上本批新增的）：本批新增約 10 條，預期都 killed——`visible` 讀了不看值（永遠顯示）、隱藏時只略過自己不略過子元素、隱藏寫進 `skipped`、位置的 binding 被忽略（用寫死的數字）、x／y 對調、換行不傳 `maxWidth`、快取的鍵不含 `maxWidth`、換行＋省略號時不截最後一行、版本檢查拿掉、writer 把沒寫的 `line_break` 寫成 `no_wrap`。加進 `docs/architecture/target/v2/scripts/ui_mutations.json`。加做第 3.7 節時再加約 6 條：`pickable` 不看、`pickable` 不傳給子元素、門檻不比（按下就開始）、`Drop` 的目標用來源、來源隱藏時不發 `DragCancel`、路徑只有命中的元素（沒有祖先）。
 4. **不放寬既有判定**：現有測試的期望值一條都不改。「比最新版高就拒」那兩條測試的輸入跟著最新版改（v3 那批的修訂 1 第 1 項同形：判定不變、輸入改），會寫進修訂。其他要改時先停下回報。
-5. **停止條件**：時間盒（第 0 節）；需要改 `text` Module 的介面、`world_ui`、`ui_render`、遊戲層；要放寬既有判定——任一項先停，回報主會話。
+5. **停止條件**：時間盒（第 0 節）；需要改 `text` Module 的介面、`world_ui`、`ui_render`、遊戲層；要放寬既有判定——任一項先停，回報主會話。加做第 3.7 節時，`world_ui` 只允許加 `UiPointer` Message 與它的轉送，其他改動仍算停止條件。
 
 ## 8. 審查
 
@@ -185,6 +237,15 @@ PR 到 `gyo2`（標題 `feat(ui): …（v8-arch-gyo2-ui-wrap-binding）`）、L1
 
 **建議 A**。兩家分歧（Godot 合在同一個值、Unreal 分兩個值），且動到文件格式的語意，所以交使用者。證據：第 2 節「換行＋省略號」一列。
 
+### Q2　I4-ui 的 Q1 選 A 時，指標事件放進本份還是另開（修訂 1）
+
+| | 選項 | 取捨 |
+|---|---|---|
+| **A** | 放進本份（第 3.7 節），同一個 PR、一次升到版本 4 | `pickable` 是文件格式的鍵，和本份的三個鍵同一次升版；改的是同一批檔（`UiRuntime.cpp` 的 `Update`、`UiInteractionState`、codec、驗證、`RuntimeTests.cpp`），分開做會互相等或衝突；I4-ui 只等一份。本份 +8 小時（合計 19 小時），合併晚約一天 |
+| B | 另開一份 | 本份照原範圍先合（tooltip 的機制早一天到）；指標事件那份要再寫宣告、審查、L1，並升到版本 5（或等本份合併後才動同一批檔），約 +10 小時；I4-ui 的拖放等兩份 |
+
+**建議 A**（I4-ui 的 Q1 選 B 時，本題不用答，第 3.7 節不做）。理由：同一個文件格式的一次升版、同一批檔；I4-ui 的拖放與 tooltip 都要等本份，分兩份只是多一輪宣告與 L1。功能線上也是同一條（`gyo.ui` 給 I4-ui 的機制）。
+
 ### 卡片判的（不是使用者的話，可以推翻）
 
 - 批次代號 `v8-arch-gyo2-ui-wrap-binding`；版本升到 4。
@@ -193,3 +254,4 @@ PR 到 `gyo2`（標題 `feat(ui): …（v8-arch-gyo2-ui-wrap-binding）`）、L1
 - 隱藏只有一種、子跟著隱藏、不進 `skipped`、不清焦點（照 Bevy）。
 - binding 只開放 `position`，不開放 `size_delta` 等。
 - 位置用設計畫布單位，不另加「像素 ↔ 設計」的公開函式（作者用 `FitDesignCanvas` 兩行換算）。
+- （第 3.7 節）事件的目標用「命中元素到最上層的路徑」，不加 observer；懸停只給狀態、不給進出事件；拖的門檻預設 0（照 Bevy），作者用 `SetDragThreshold` 設；`pickable: false` 連子元素一起不命中（照 Godot 的 `mouse_behavior_recursive`，免得拖的框裡的 text 還被命中）；只做左鍵；`Update` 的回傳型別不改（呼叫處多），事件另用 `PointerEvents()` 取。
