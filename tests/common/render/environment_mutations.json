@@ -176,7 +176,7 @@
     "判定 L4"
    ],
    "file": "engine/modules/render/shaders/Pbr.hlsli",
-   "find": "    return float3(dot(view.environmentRotation[0].xyz, world), dot(view.environmentRotation[1].xyz, world),\n                  dot(view.environmentRotation[2].xyz, world));",
+   "find": "    return float3(dot(viewBuffer[0].environmentRotation[0].xyz, world), dot(viewBuffer[0].environmentRotation[1].xyz, world),\n                  dot(viewBuffer[0].environmentRotation[2].xyz, world));",
    "replace": "    return world;",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu environment: the environment's cubes are read along the normal*",

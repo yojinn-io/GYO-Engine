@@ -78,4 +78,12 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（�
 - 本機：render／image／sdl_gpu、`imgui.product`、兩個守衛 48 個 ctest 全過（Metal）。
 - L1（run 48246761768，審查修正前）：windows-x64 的 `sdl_gpu.environment` 一案失敗（WARP 上只有 -Z 面綠的 diffuse cube 讀成黑，見下）；macos-arm64 的 `object_fps_pvp.client.4` 逾時（和本卡無關，看 gyo2 含 #450 的 L1）。
 - WARP 探測（分支 `claude/gyo2-render-c3-warp-probe`，不合併；run 48254679808）：探測沒跑到，前面的 HDR 案 SIGSEGV。原因是審查修正後天空可以是 render pass 的第一個 draw，而 instance buffer 在迴圈前就綁在 slot 1、slot 0 還沒綁；SDL 的 D3D12 後端送出到最後一個綁過的 slot 為止（`SDL_gpu_d3d12.c:5028-5031`），讀到 null。只有混合 draw 的 pass（`drawsBefore` 0）在 D3D12 上都會這樣。修正：instance buffer 在第一個 draw 時、接在它的 vertex 之後綁；加 `[ge-sky-first]`（只有混合 draw、天空在最前）。Metal、Lavapipe 不送沒綁的 slot，沒出事。
+- WARP 讀黑的原因（第三次探測 run 48279571568 與 Windows 實機 GTX 1060，使用者同意在實機上跑）：不是格式也不是 WARP 特有，硬體 D3D12 也錯。
+  diffuse 槽放六面不同色的 cube、法線朝六個方向讀：法線 ±X 讀對，±Y、±Z 都落在 +Z 面，轉 90 度後也錯；
+  也就是 `PbrCubeDirection` 讀到的第 0 列是三列的 x，第 1、2 列是零。shader 先把整個 GpuView（4208 bytes）複製成區域變數再傳值，
+  DXC 編出的 DXIL 把 `float4 environmentRotation[3]` 的分量排錯；SPIR-V（Lavapipe）與 Metal 正確。
+  天空的 `cubeFromView[3]`、grading 的 `balance[3]` 在 uniform 裡，不走這條路。
+  修正：`PbrCubeDirection` 直接從 `viewBuffer[0]` 讀列（實機上這個變體 11 個讀數與 Metal 一致，方向案通過）。
+  突變 `env-rotation-ignored` 的 find 照新程式更新，重跑 killed。
+  未查：同樣經由複製的 GpuView 讀的其他陣列（cascade 的 `clipFromWorld[4]`）——陰影測試在 WARP 上通過，沒有另做探測。
 

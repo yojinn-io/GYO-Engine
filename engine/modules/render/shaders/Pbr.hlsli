@@ -203,10 +203,12 @@ float3 PbrRadianceSampleDirection(float3 N, float3 R, float roughness)
 
 // A world direction in the environment's cubes: turned by its rotation (GpuView::environmentRotation). Not mirrored in z
 // (Bevy negates z, its world being right-handed; GYO's is left-handed as a cube's space is, C declaration 4.3 point 5).
-float3 PbrCubeDirection(GpuView view, float3 world)
+// The rows are read from the view's buffer, not from a copy of the view: DXC's DXIL of a copied GpuView gave every row
+// the rows' x (the first row) or nothing (the others) on Direct3D 12, hardware and WARP alike; SPIR-V and Metal did not.
+float3 PbrCubeDirection(float3 world)
 {
-    return float3(dot(view.environmentRotation[0].xyz, world), dot(view.environmentRotation[1].xyz, world),
-                  dot(view.environmentRotation[2].xyz, world));
+    return float3(dot(viewBuffer[0].environmentRotation[0].xyz, world), dot(viewBuffer[0].environmentRotation[1].xyz, world),
+                  dot(viewBuffer[0].environmentRotation[2].xyz, world));
 }
 
 // environment_map.wesl:321-333 (Fdez-Aguera 2019, "A Multiple-Scattering Microfacet Model for Real-Time Image-based
@@ -236,9 +238,9 @@ float3 PbrEnvironmentLight(PbrSurface s, GpuView view, float3 diffuseOcclusion, 
     const float intensity = view.environment.x;
     const float level = s.perceptualRoughness * view.environment.y;
     const float3 R = reflect(-s.V, s.N);
-    const float3 irradiance = ViewEnvironmentDiffuse(PbrCubeDirection(view, s.N)) * intensity;
+    const float3 irradiance = ViewEnvironmentDiffuse(PbrCubeDirection(s.N)) * intensity;
     const float3 radiance =
-        ViewEnvironmentSpecular(PbrCubeDirection(view, PbrRadianceSampleDirection(s.N, R, s.roughness)), level) * intensity;
+        ViewEnvironmentSpecular(PbrCubeDirection(PbrRadianceSampleDirection(s.N, R, s.roughness)), level) * intensity;
     // No real material reflects less than 2%: the Fresnel term fades below it (Filament's pre-baked specular occlusion).
     const float materialSpecularOcclusion = saturate(dot(s.F0, kPbrF0Occlusion));
     const float Ems = 1.0f - (s.Fab.x + s.Fab.y);
