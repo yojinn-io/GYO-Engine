@@ -578,7 +578,7 @@ TEST_CASE("pipeline3d: a Hdr camera's 3D pass draws on its picture, testing its 
                   "[p3-phase-target-hdr] up to PostProcess on the picture, Overlay on the target");
 }
 
-TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after PostProcess, then its Overlay") {
+TEST_CASE("compose: a Hdr camera clears its picture, draws there, puts it on its target after PostProcess, then its Overlay") {
     R::RenderTextures textures;
     const R::TextureId picture = textures.CreateTarget(R::RenderTargetDesc{R::FollowTarget{}, R::RenderTargetFormat::Rgba16Float});
     R::ExtractedCameras cameras;
@@ -600,7 +600,7 @@ TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after
     R::RenderCommands out;
     R::RenderShaders shaders;
     R::ComposePasses(cameras, passes, shaders, out);
-    REQUIRE_MESSAGE(out.passes.size() == 6, "[cp-hdr-all] the target's clear, the picture's clear, the scene, post, tonemapping, overlay");
+    REQUIRE_MESSAGE(out.passes.size() == 6, "[cp-hdr-all] the target's clear, the picture's clear, the scene, post, output, overlay");
     const auto* outputClear = std::get_if<R::Pass2D>(&out.passes[0]);
     CHECK_MESSAGE((outputClear != nullptr && !outputClear->target && outputClear->clear == R::Color8{1, 2, 3, 255}),
                   "[cp-hdr-output-cleared] the first camera on its target clears the target whole (the bars), as without Hdr");
@@ -611,20 +611,19 @@ TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after
     const auto* scene = std::get_if<R::Pass3D>(&out.passes[2]);
     CHECK_MESSAGE((scene != nullptr && scene->target == picture), "[cp-hdr-scene] its scene on the picture");
     const auto* posted = std::get_if<R::PassFullscreen>(&out.passes[3]);
-    CHECK_MESSAGE((posted != nullptr && posted->target == R::TextureId{30}), "[cp-hdr-tonemap-after-post] its PostProcess passes before the tonemapping");
+    CHECK_MESSAGE((posted != nullptr && posted->target == R::TextureId{30}), "[cp-hdr-output-after-post] its PostProcess passes (its tonemapping among them) before the output pass");
     const auto* tonemap = std::get_if<R::PassFullscreen>(&out.passes[4]);
-    REQUIRE_MESSAGE(tonemap != nullptr, "[cp-hdr-tonemap-placed] the tonemapping right after its PostProcess passes");
-    const R::PassFullscreen expected =
-        R::TonemappingPass(shaders, picture, std::nullopt, R::PixelRect{10, 0, 80, 100}, R::Tonemapping::Method::AcesFitted, R::ViewColorGrading{}, R::BlendMode::Opaque);
+    REQUIRE_MESSAGE(tonemap != nullptr, "[cp-hdr-output-placed] the output pass right after its PostProcess passes");
+    const R::PassFullscreen expected = R::OutputPass(shaders, picture, R::ColourSpace::Linear, std::nullopt, R::PixelRect{10, 0, 80, 100}, R::BlendMode::Opaque);
     CHECK_MESSAGE((tonemap->target == expected.target && tonemap->viewport == expected.viewport && tonemap->shader == expected.shader &&
                    tonemap->inputs == expected.inputs && tonemap->parameters == expected.parameters),
-                  "[cp-hdr-tonemap-pass] the picture through its curve onto its target, over its viewport");
+                  "[cp-hdr-output-pass] the current picture encoded onto its target, over its viewport");
     CHECK_MESSAGE(tonemap->blend == R::BlendMode::Opaque, "[cp-hdr-first-replaces] the first camera on its target replaces what is there");
-    CHECK_MESSAGE(std::holds_alternative<R::Pass2D>(out.passes[5]), "[cp-hdr-tonemap-before-overlay] its Overlay after the tonemapping");
+    CHECK_MESSAGE(std::holds_alternative<R::Pass2D>(out.passes[5]), "[cp-hdr-output-before-overlay] its Overlay after the output pass");
     CHECK_MESSAGE(!R::FirstUnwrittenRead(out, textures).has_value(), "[cp-hdr-written-before-read] the picture is drawn before it is sampled (RP-3)");
 }
 
-TEST_CASE("compose: a later Hdr camera clears only its own picture and blends its tonemapping over what earlier cameras drew") {
+TEST_CASE("compose: a later Hdr camera clears only its own picture and blends its output pass over what earlier cameras drew") {
     R::ExtractedCameras cameras;
     // A 2D background camera, then a Hdr camera on the left half with a colour, then one over the whole target with none.
     R::ExtractedCamera background = Camera3d(std::nullopt, 0);
@@ -646,19 +645,19 @@ TEST_CASE("compose: a later Hdr camera clears only its own picture and blends it
     R::RenderCommands out;
     R::RenderShaders shaders;
     R::ComposePasses(cameras, passes, shaders, out);
-    REQUIRE_MESSAGE(out.passes.size() == 5, "[cp-hdr-later-all] the background's clear; each Hdr camera's picture clear and tonemapping");
+    REQUIRE_MESSAGE(out.passes.size() == 5, "[cp-hdr-later-all] the background's clear; each Hdr camera's picture clear and output pass");
     const auto* leftClear = std::get_if<R::Pass2D>(&out.passes[1]);
     CHECK_MESSAGE((leftClear != nullptr && leftClear->target == R::TextureId{20} && leftClear->clear == R::Color8{9, 9, 9, 255}),
                   "[cp-hdr-own-picture] a later Hdr camera with a colour clears its own picture, nothing of the target");
     const auto* leftTonemap = std::get_if<R::PassFullscreen>(&out.passes[2]);
     CHECK_MESSAGE((leftTonemap != nullptr && leftTonemap->blend == R::BlendMode::Premultiplied && leftTonemap->viewport == R::PixelRect{0, 0, 50, 100}),
-                  "[cp-hdr-later-blends] a camera not the first on its target blends its tonemapping over its viewport");
+                  "[cp-hdr-later-blends] a camera not the first on its target blends its output pass over its viewport");
     const auto* overClear = std::get_if<R::Pass2D>(&out.passes[3]);
     CHECK_MESSAGE((overClear != nullptr && overClear->target == R::TextureId{21} && overClear->clear == R::Color8{0, 0, 0, 0}),
                   "[cp-hdr-none-transparent] a camera without a colour clears its picture to transparent black: what is under it stays");
     const auto* overTonemap = std::get_if<R::PassFullscreen>(&out.passes[4]);
     CHECK_MESSAGE((overTonemap != nullptr && overTonemap->inputs[0] == R::TextureId{21} && overTonemap->blend == R::BlendMode::Premultiplied),
-                  "[cp-hdr-each-tonemaps] each Hdr camera tonemaps its own picture");
+                  "[cp-hdr-each-own-picture] each Hdr camera puts its own picture on the target");
 }
 
 TEST_CASE("pipeline3d: the pass holds the camera's world and position for a vertex stage; two materials of another vertex stage are two draws") {
@@ -913,55 +912,102 @@ TEST_CASE("compose: a multisampled camera clears its multisampled picture, resol
     CHECK_MESSAGE(!R::FirstDepthOfOtherSamples(out, textures).has_value(), "[aa-msaa-depth-samples] the scene's depth of its picture's samples");
 }
 
-TEST_CASE("compose: the output pass of each picture: tonemapping, tonemapping then FXAA, FXAA, copy; a later camera's blends") {
+TEST_CASE("compose: the output pass of each picture: linear light encoded, bytes copied, the current picture; a later camera's blends") {
     R::ExtractedCamera hdr = Camera3d(std::nullopt, 0);
     hdr.clear = R::Color8{1, 1, 1, 255};
     hdr.picture = R::CameraPicture{R::TextureId{20}, std::nullopt, std::nullopt};
     hdr.hdr = true;
-    hdr.tonemapping = R::Tonemapping::Method::AcesFitted;
-    R::ExtractedCamera hdrFxaa = Camera3d(std::nullopt, 1);
-    hdrFxaa.picture = R::CameraPicture{R::TextureId{21}, std::nullopt, std::nullopt};
-    hdrFxaa.picture->tonemapped = R::TextureId{31};
-    hdrFxaa.hdr = true;
-    hdrFxaa.tonemapping = R::Tonemapping::Method::AcesFitted;
-    hdrFxaa.fxaa = R::Fxaa{R::Fxaa::Sensitivity::Low, R::Fxaa::Sensitivity::Ultra};
-    hdrFxaa.computed.viewport = C::Viewport{{0, 0}, {50, 100}};
-    R::ExtractedCamera fxaa = Camera3d(std::nullopt, 2);
-    fxaa.picture = R::CameraPicture{R::TextureId{22}, std::nullopt, std::nullopt};
-    fxaa.fxaa = R::Fxaa{};
+    R::ExtractedCamera second = Camera3d(std::nullopt, 1);
+    second.picture = R::CameraPicture{R::TextureId{21}, std::nullopt, R::TextureId{31}};
+    second.secondCurrent = true;
+    second.hdr = true;
+    second.computed.viewport = C::Viewport{{0, 0}, {50, 100}};
+    R::ExtractedCamera bytes = Camera3d(std::nullopt, 2);
+    bytes.picture = R::CameraPicture{R::TextureId{22}, std::nullopt, std::nullopt};
+    bytes.fxaa = R::Fxaa{};
     R::ExtractedCamera msaa = Camera3d(std::nullopt, 3);
     msaa.picture = R::CameraPicture{R::TextureId{23}, std::nullopt, std::nullopt};
     msaa.picture->multisampled = R::TextureId{33};
     R::ExtractedCamera plain = Camera3d(std::nullopt, 4);
     R::ExtractedCameras cameras;
-    cameras.cameras = {hdr, hdrFxaa, fxaa, msaa, plain};
+    cameras.cameras = {hdr, second, bytes, msaa, plain};
     R::CameraPasses passes;
     passes.byCamera.resize(5);
     R::RenderCommands out;
     R::RenderShaders shaders;
     R::ComposePasses(cameras, passes, shaders, out);
-    // hdr: target clear, picture clear, tonemapping; hdrFxaa: picture clear, tonemapping into its bytes, FXAA; fxaa:
-    // picture clear, FXAA; msaa: multisampled clear, resolve, copy; plain: nothing.
-    REQUIRE_MESSAGE(out.passes.size() == 11, "[aa-output-all] each camera's clear and output passes; none for a camera without a picture");
-    CHECK_MESSAGE(ShaderOf(out.passes[2], shaders) == "tonemapping.frag", "[aa-output-hdr] Hdr alone: its tonemapping");
-    const auto* intoBytes = std::get_if<R::PassFullscreen>(&out.passes[4]);
-    CHECK_MESSAGE((intoBytes != nullptr && ShaderOf(out.passes[4], shaders) == "tonemapping.frag" && intoBytes->target == R::TextureId{31} &&
-                   intoBytes->inputs == std::vector<R::TextureId>{R::TextureId{21}} && !intoBytes->viewport && intoBytes->blend == R::BlendMode::Opaque),
-                  "[aa-output-hdr-fxaa-tonemapped] Hdr and Fxaa: tonemapping into its picture of bytes, whole, replacing");
-    const auto* hdrFxaaOut = std::get_if<R::PassFullscreen>(&out.passes[5]);
-    const R::ShaderAbi::FxaaParameters low = R::ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Low), static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Ultra));
-    CHECK_MESSAGE((hdrFxaaOut != nullptr && ShaderOf(out.passes[5], shaders) == "fxaa.frag" && !hdrFxaaOut->target &&
-                   hdrFxaaOut->inputs == std::vector<R::TextureId>{R::TextureId{31}} && hdrFxaaOut->viewport == R::PixelRect{0, 0, 50, 100} &&
-                   hdrFxaaOut->parameters.size() == sizeof(low) && std::memcmp(hdrFxaaOut->parameters.data(), &low, sizeof(low)) == 0),
-                  "[aa-output-hdr-fxaa] then FXAA of the bytes onto its target over its viewport, its thresholds each its own");
-    CHECK_MESSAGE(hdrFxaaOut->blend == R::BlendMode::Premultiplied, "[aa-output-later-blends] a later camera's output pass blends");
-    const auto* fxaaOut = std::get_if<R::PassFullscreen>(&out.passes[7]);
-    CHECK_MESSAGE((fxaaOut != nullptr && ShaderOf(out.passes[7], shaders) == "fxaa.frag" && fxaaOut->inputs == std::vector<R::TextureId>{R::TextureId{22}} &&
-                   !fxaaOut->target && fxaaOut->blend == R::BlendMode::Premultiplied),
-                  "[aa-output-fxaa] Fxaa alone: FXAA of its picture onto its target");
-    CHECK_MESSAGE(std::holds_alternative<R::PassResolve>(out.passes[9]), "[aa-output-msaa-resolve] Msaa: its resolve");
-    const auto* copyOut = std::get_if<R::PassFullscreen>(&out.passes[10]);
-    CHECK_MESSAGE((copyOut != nullptr && ShaderOf(out.passes[10], shaders) == "copy.frag" && copyOut->inputs == std::vector<R::TextureId>{R::TextureId{23}} &&
+    // hdr: target clear, picture clear, output; second: picture clear, output; bytes: picture clear, copy; msaa:
+    // multisampled clear, resolve, copy; plain: nothing. No tonemapping or FXAA: those are PostProcess passes.
+    REQUIRE_MESSAGE(out.passes.size() == 10, "[aa-output-all] each camera's clear and output pass; none for a camera without a picture");
+    const auto* hdrOut = std::get_if<R::PassFullscreen>(&out.passes[2]);
+    CHECK_MESSAGE((hdrOut != nullptr && ShaderOf(out.passes[2], shaders) == "output_linear.frag" && !hdrOut->target &&
+                   hdrOut->inputs == std::vector<R::TextureId>{R::TextureId{20}} && hdrOut->blend == R::BlendMode::Opaque),
+                  "[aa-output-hdr] a picture of linear light: the linear output pass onto its target, the first replacing");
+    const auto* secondOut = std::get_if<R::PassFullscreen>(&out.passes[4]);
+    CHECK_MESSAGE((secondOut != nullptr && ShaderOf(out.passes[4], shaders) == "output_linear.frag" &&
+                   secondOut->inputs == std::vector<R::TextureId>{R::TextureId{31}} && secondOut->viewport == R::PixelRect{0, 0, 50, 100}),
+                  "[aa-output-current] the output pass reads the current picture (the second after an odd number of writes), over its viewport");
+    CHECK_MESSAGE(secondOut->blend == R::BlendMode::Premultiplied, "[aa-output-later-blends] a later camera's output pass blends");
+    const auto* bytesOut = std::get_if<R::PassFullscreen>(&out.passes[6]);
+    CHECK_MESSAGE((bytesOut != nullptr && ShaderOf(out.passes[6], shaders) == "copy.frag" && bytesOut->inputs == std::vector<R::TextureId>{R::TextureId{22}} &&
+                   !bytesOut->target && bytesOut->blend == R::BlendMode::Premultiplied),
+                  "[aa-output-bytes] a picture of bytes: the copy of it onto its target");
+    CHECK_MESSAGE(std::holds_alternative<R::PassResolve>(out.passes[8]), "[aa-output-msaa-resolve] Msaa: its resolve");
+    const auto* copyOut = std::get_if<R::PassFullscreen>(&out.passes[9]);
+    CHECK_MESSAGE((copyOut != nullptr && ShaderOf(out.passes[9], shaders) == "copy.frag" && copyOut->inputs == std::vector<R::TextureId>{R::TextureId{23}} &&
                    copyOut->blend == R::BlendMode::Premultiplied),
                   "[aa-output-copy] Msaa alone: the copy of its picture");
+}
+
+TEST_CASE("compose: post-processing writes: each pass reads the current picture and writes the other; tonemapping, then FXAA") {
+    R::RenderTextures textures;
+    textures.SetMainSize(R::TargetSize{8, 8});
+    R::CameraPictures pictures;
+    R::SyncCameraPictures(std::vector<R::CameraPictureNeed>{{1, std::nullopt, true, 1}, {2, std::nullopt, false, 1}, {3, std::nullopt, true, 1}},
+                          textures, pictures);
+    R::RenderShaders shaders;
+    R::ExtractedCamera hdrFxaa = Camera3d(std::nullopt, 0);
+    hdrFxaa.entity = 1;
+    hdrFxaa.picture = pictures.Of(1)->picture;
+    hdrFxaa.hdr = true;
+    hdrFxaa.tonemapping = R::Tonemapping::Method::AcesFitted;
+    hdrFxaa.fxaa = R::Fxaa{R::Fxaa::Sensitivity::Low, R::Fxaa::Sensitivity::Ultra};
+    const R::TextureId colour = hdrFxaa.picture->colour;
+    const std::optional<R::PassFullscreen> tonemapping = R::CameraTonemappingPass(shaders, hdrFxaa, pictures, textures);
+    REQUIRE(tonemapping);
+    REQUIRE(hdrFxaa.picture->second);
+    const R::TextureId second = *hdrFxaa.picture->second;
+    CHECK_MESSAGE((*shaders.NameOf(tonemapping->shader) == "tonemapping.frag" && tonemapping->inputs == std::vector<R::TextureId>{colour} &&
+                   tonemapping->target == second && !tonemapping->viewport && tonemapping->blend == R::BlendMode::Opaque &&
+                   R::CurrentPicture(hdrFxaa) == second && pictures.Of(1)->picture.second == second),
+                  "[pp-write-tonemapping] tonemapping reads the picture and writes the whole second one, which becomes current");
+    const std::optional<R::PassFullscreen> fxaa = R::CameraFxaaPass(shaders, hdrFxaa, pictures, textures);
+    REQUIRE(fxaa);
+    const R::ShaderAbi::FxaaParameters low = R::ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Low),
+                                                                            static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Ultra), true);
+    CHECK_MESSAGE((*shaders.NameOf(fxaa->shader) == "fxaa.frag" && fxaa->inputs == std::vector<R::TextureId>{second} && fxaa->target == colour &&
+                   !fxaa->viewport && R::CurrentPicture(hdrFxaa) == colour && fxaa->parameters.size() == sizeof(low) &&
+                   std::memcmp(fxaa->parameters.data(), &low, sizeof(low)) == 0),
+                  "[pp-write-fxaa] FXAA reads that and writes the first again, its luma of linear light, its thresholds each its own");
+    R::ExtractedCamera bytes = Camera3d(std::nullopt, 1);
+    bytes.entity = 2;
+    bytes.picture = pictures.Of(2)->picture;
+    bytes.fxaa = R::Fxaa{};
+    CHECK_MESSAGE(!R::CameraTonemappingPass(shaders, bytes, pictures, textures), "[pp-write-no-hdr] no tonemapping without Hdr");
+    const std::optional<R::PassFullscreen> bytesFxaa = R::CameraFxaaPass(shaders, bytes, pictures, textures);
+    REQUIRE(bytesFxaa);
+    R::ShaderAbi::FxaaParameters lanes{};
+    std::memcpy(&lanes, bytesFxaa->parameters.data(), sizeof(lanes));
+    CHECK_MESSAGE((bytesFxaa->inputs == std::vector<R::TextureId>{bytes.picture->colour} && lanes.lanes[2] == 0.0F),
+                  "[pp-write-fxaa-bytes] FXAA of a picture of bytes takes its luma as it is");
+    R::ExtractedCamera none = Camera3d(std::nullopt, 2);
+    none.entity = 3;
+    none.picture = pictures.Of(3)->picture;
+    none.hdr = true;
+    none.tonemapping = R::Tonemapping::Method::None;
+    CHECK_MESSAGE((!R::CameraTonemappingPass(shaders, none, pictures, textures) && R::CurrentPicture(none) == none.picture->colour && !none.picture->second),
+                  "[pp-write-none] Tonemapping None: no tonemapping pass (Bevy's), the picture stays current, no second picture made");
+    R::ExtractedCamera plain = Camera3d(std::nullopt, 3);
+    plain.fxaa = R::Fxaa{};
+    CHECK_MESSAGE(!R::CameraFxaaPass(shaders, plain, pictures, textures), "[pp-write-no-picture] a camera without a picture takes no write");
 }

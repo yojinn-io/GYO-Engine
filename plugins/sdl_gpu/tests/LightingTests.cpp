@@ -538,6 +538,7 @@ TEST_CASE("sdl_gpu lighting: StandardMaterial's unlit multiplies its colours as 
 TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once") {
     LightingCase c;
     const R::TextureId picture = c.HdrPicture();
+    const R::TextureId mapped = c.HdrPicture();
     R::StandardMaterial bright;
     bright.baseColor = {0.9F, 0.7F, 0.5F, 1.0F};
     const auto scene = [&](const std::optional<R::TextureId> target) {
@@ -561,8 +562,7 @@ TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the c
     R::RenderCommands hdr;
     hdr.passes.push_back(Clear(picture));
     hdr.passes.push_back(scene(picture));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::Reinhard, R::ViewColorGrading{},
-                                            R::BlendMode::Opaque));
+    AppendTonemapped(hdr, picture, mapped, R::Tonemapping::Method::Reinhard, R::ViewColorGrading{});
     const Picture throughPass = c.Frame(hdr);
     REQUIRE_MESSAGE(throughPass.tally.skippedDraws == 0, throughPass.tally.lastRefusal);
     CHECK_MESSAGE(Matches(throughPass, 0, 0, 8, 8,

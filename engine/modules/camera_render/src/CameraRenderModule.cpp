@@ -178,7 +178,9 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         if (const Render::Fxaa* f = fxaas.Get(camera.entity)) camera.fxaa = *f;
         const Render::Msaa* m = msaas.Get(camera.entity);
         const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1;
-        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value())) needs.push_back(*need);
+        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value())) {
+            needs.push_back(*need);
+        }
         // Its prepass and SSAO (C declaration 5.3 points 1 and 2): SSAO brings both prepasses, on the depth of its target.
         if (const Render::ScreenSpaceAmbientOcclusion* a = ssaos.Get(camera.entity)) camera.ssao = *a;
         const Camera::Viewport& vp = camera.computed.viewport;
@@ -215,6 +217,44 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
             camera.ssaoPictures = prepass->pictures.ssao;
         }
     }
+    return {};
+}
+
+// The post-processing Systems (CameraRenderModule.hpp): each camera's passes of one kind in its PostProcess phase.
+SystemResult QueueBloomPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
+                              Kernel::ResMut<Render::RenderShaders> shaders) {
+    Render::CameraPasses& slots = passes.Get();
+    for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
+        for (Render::PassFullscreen& pass : Render::BloomPasses(shaders.Get(), cameras->cameras[i])) {
+            slots.byCamera[i][Render::CameraPhase::PostProcess].push_back(std::move(pass));
+        }
+    }
+    return {};
+}
+
+using CameraPostProcessPass = std::optional<Render::PassFullscreen> (*)(Render::RenderShaders&, Render::ExtractedCamera&, Render::CameraPictures&,
+                                                                         Render::RenderTextures&);
+
+void QueuePostProcessWrites(const CameraPostProcessPass passOf, Render::ExtractedCameras& cameras, Render::CameraPasses& slots,
+                            Render::RenderShaders& shaders, Render::CameraPictures& pictures, Render::RenderTextures& textures) {
+    for (std::size_t i = 0; i < cameras.cameras.size() && i < slots.byCamera.size(); ++i) {
+        if (std::optional<Render::PassFullscreen> pass = passOf(shaders, cameras.cameras[i], pictures, textures)) {
+            slots.byCamera[i][Render::CameraPhase::PostProcess].push_back(std::move(*pass));
+        }
+    }
+}
+
+SystemResult QueueTonemappingPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
+                                    Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::CameraPictures> pictures,
+                                    Kernel::ResMut<Render::RenderTextures> textures) {
+    QueuePostProcessWrites(&Render::CameraTonemappingPass, cameras.Get(), passes.Get(), shaders.Get(), pictures.Get(), textures.Get());
+    return {};
+}
+
+SystemResult QueueFxaaPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
+                             Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::CameraPictures> pictures,
+                             Kernel::ResMut<Render::RenderTextures> textures) {
+    QueuePostProcessWrites(&Render::CameraFxaaPass, cameras.Get(), passes.Get(), shaders.Get(), pictures.Get(), textures.Get());
     return {};
 }
 
@@ -263,6 +303,24 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     hdrMount.after.push_back(ExtractCamerasSystem{});
     hdrExtract.mounts.push_back(std::move(hdrMount));
     r.AddSystem<&ExtractCameraSettings>(std::move(hdrExtract));
+    // The post-processing Systems, chained in the compose stage before ComposeCameraPasses.
+    const auto postProcess = [&](const std::string_view name, Kernel::Mount mount) {
+        mount.schedule = options.schedule;
+        mount.stage = options.composeStage;
+        mount.before.push_back(ComposeCameraPassesSystem{});
+        Kernel::SystemOptions system;
+        system.name = std::string(name);
+        system.mounts.push_back(std::move(mount));
+        return system;
+    };
+    Kernel::Mount bloomMount;
+    r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));
+    Kernel::Mount tonemappingMount;
+    tonemappingMount.after.push_back(QueueBloomPassesSystem{});
+    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));
+    Kernel::Mount fxaaMount;
+    fxaaMount.after.push_back(QueueTonemappingPassesSystem{});
+    r.AddSystem<&QueueFxaaPasses>(postProcess(QueueFxaaPassesSystem::kName, std::move(fxaaMount)));
     Kernel::SystemOptions compose;
     compose.name = std::string(ComposeCameraPassesSystem::kName);
     Kernel::Mount composeMount;

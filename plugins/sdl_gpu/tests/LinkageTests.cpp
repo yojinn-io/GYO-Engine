@@ -211,7 +211,7 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     std::vector<Stage> prepassPixel;
     gPaired.clear();
     AddEmbedded(fullscreenVertex, {Abi::kFullscreenVertexSource});
-    AddEmbedded(fullscreenPixel, {Abi::kTonemappingFragmentSource, Abi::kCopyFragmentSource, Abi::kFxaaFragmentSource,
+    AddEmbedded(fullscreenPixel, {Abi::kTonemappingFragmentSource, Abi::kCopyFragmentSource, Abi::kOutputLinearFragmentSource, Abi::kFxaaFragmentSource,
                                   Abi::kBloomDownsampleFragmentSource, Abi::kBloomUpsampleFragmentSource});
     AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position", "test_depth_equal"}, Fragment);
     AddEmbedded(vertex2D, {Abi::kPass2DVertexSource});

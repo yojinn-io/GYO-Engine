@@ -37,13 +37,16 @@ struct ExtractedCamera final {
     std::int32_t order = 0;
     // The pass target its CameraTarget maps to (nullopt: the main target).
     std::optional<TextureId> target;
-    // A 3D camera with Hdr, Msaa above Off or Fxaa: its picture (CameraPictures, RenderTargets.hpp), on which its
-    // phases up to PostProcess draw (PhaseTarget, Compose.hpp); its output pass then puts it on target (ComposePasses).
-    // nullopt: it draws on target.
+    // A 3D camera with Hdr, Msaa above Off, Fxaa or TemporalAntiAliasing: its pictures (CameraPictures,
+    // RenderTargets.hpp), on which its phases up to PostProcess draw (PhaseTarget, Compose.hpp); its output pass then
+    // puts the current one on target (ComposePasses). nullopt: it draws on target.
     std::optional<CameraPicture> picture;
-    // A 3D camera with Hdr: its picture is linear light, which its tonemapping pass encodes (else its picture is bytes).
+    // Which of its pictures is the current one this frame: colour until a post-processing pass takes a write
+    // (TakePostProcessWrite), then the one each such pass wrote last.
+    bool secondCurrent = false;
+    // A 3D camera with Hdr: its pictures are linear light, which its output pass encodes (else its pictures are bytes).
     bool hdr = false;
-    // A 3D camera with Fxaa: its output pass is the FXAA pass (after its tonemapping, when it has Hdr).
+    // A 3D camera with Fxaa: a FXAA pass in its PostProcess phase (after its tonemapping, when it has Hdr).
     std::optional<Fxaa> fxaa;
     // The depth its 3D passes test and write (Pass3D::depth): the one of its target and samples when a camera with a
     // picture draws there with those samples (CameraPictures); nullopt: the target's own.

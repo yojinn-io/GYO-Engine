@@ -733,6 +733,35 @@ K::SystemResult QueueEarly(K::ResMut<R::CameraPasses> passes, K::ResMut<R::Rende
     return {};
 }
 
+// An author's post-processing pass on the first camera, by its System's place among camera_render's (D declaration 3.10
+// point 2): a pass that writes nothing of the camera's pictures (a read of them, as an effect's).
+K::SystemResult QueuePost(K::ResMut<R::CameraPasses> passes, K::ResMut<R::RenderShaders> shaders) {
+    R::CameraPasses& slots = passes.Get();
+    if (slots.byCamera.empty()) return {};
+    R::PassFullscreen post;
+    post.shader = shaders.Get().Named("post");
+    slots.byCamera[0][R::CameraPhase::PostProcess].push_back(std::move(post));
+    return {};
+}
+
+// An author's read-and-write post-processing pass on the first camera (D declaration 3.10 point 2): it takes a write of
+// its pictures (render's TakePostProcessWrite) and writes the whole destination with its own shader; the write it took
+// is kept for the case to check.
+std::optional<R::PostProcessWrite> authorWrite;
+K::SystemResult QueueAuthorWrite(K::ResMut<R::ExtractedCameras> cameras, K::ResMut<R::CameraPasses> passes, K::ResMut<R::RenderShaders> shaders,
+                                 K::ResMut<R::CameraPictures> pictures, K::ResMut<R::RenderTextures> textures) {
+    authorWrite.reset();
+    if (cameras.Get().cameras.empty() || passes.Get().byCamera.empty()) return {};
+    authorWrite = R::TakePostProcessWrite(cameras.Get().cameras[0], pictures.Get(), textures.Get());
+    if (!authorWrite) return {};
+    R::PassFullscreen crt;
+    crt.shader = shaders.Get().Named("crt");
+    crt.inputs = {authorWrite->source};
+    crt.target = authorWrite->destination;
+    passes.Get().byCamera[0][R::CameraPhase::PostProcess].push_back(std::move(crt));
+    return {};
+}
+
 } // namespace
 
 TEST_CASE("render_extract: a pass queued before the pipelines' Systems is composed by its phase; a view of no camera first") {
@@ -1456,17 +1485,18 @@ TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth i
     const auto desc = [&](const std::optional<R::TextureId> id) { return id ? textures.FindTarget(*id) : nullptr; };
     const auto colour = [](const R::ExtractedCamera* c) { return c->picture ? std::optional<R::TextureId>{c->picture->colour} : std::nullopt; };
     const auto multisampledOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->multisampled : std::nullopt; };
-    const auto tonemappedOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->tonemapped : std::nullopt; };
-    REQUIRE_MESSAGE((msaa->picture && multisampledOf(msaa) && !tonemappedOf(msaa) && !msaa->hdr), "[aa-extract-msaa] Msaa alone: a picture and a multisampled one");
+    const auto secondOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->second : std::nullopt; };
+    REQUIRE_MESSAGE((msaa->picture && multisampledOf(msaa) && !secondOf(msaa) && !msaa->hdr), "[aa-extract-msaa] Msaa alone: a picture and a multisampled one, no second (no post-processing)");
     CHECK_MESSAGE((desc(colour(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(colour(msaa))->samples == 1 &&
                    desc(multisampledOf(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(multisampledOf(msaa))->samples == 4),
                   "[aa-extract-msaa-formats] bytes without Hdr; the multisampled one of Msaa's samples");
     REQUIRE_MESSAGE((fxaa->picture && !multisampledOf(fxaa) && fxaa->fxaa), "[aa-extract-fxaa] Fxaa alone: a picture, none multisampled");
     CHECK_MESSAGE((fxaa->fxaa->edgeThreshold == R::Fxaa::Sensitivity::Low && fxaa->fxaa->edgeThresholdMin == R::Fxaa::Sensitivity::Extreme),
                   "[aa-extract-fxaa-values] its thresholds as put");
-    REQUIRE_MESSAGE((both->picture && tonemappedOf(both) && both->hdr), "[aa-extract-hdr-fxaa] Hdr and Fxaa: a picture and a picture of bytes for FXAA");
-    CHECK_MESSAGE((desc(colour(both))->format == R::RenderTargetFormat::Rgba16Float && desc(tonemappedOf(both))->format == R::RenderTargetFormat::Rgba8Unorm),
-                  "[aa-extract-hdr-fxaa-formats] the linear picture, then bytes");
+    REQUIRE_MESSAGE((both->picture && secondOf(both) && both->hdr), "[aa-extract-hdr-fxaa] Hdr and Fxaa: a picture and a second its post-processing writes");
+    CHECK_MESSAGE((desc(colour(both))->format == R::RenderTargetFormat::Rgba16Float && desc(secondOf(both))->format == R::RenderTargetFormat::Rgba16Float &&
+                   R::CurrentPicture(*both) == colour(both)),
+                  "[aa-extract-hdr-fxaa-formats] both of linear light; after its tonemapping and its FXAA the first is current again");
     CHECK_MESSAGE((!off->picture && !multisampledOf(off)), "[aa-extract-off] Msaa Off is no picture");
     CHECK_MESSAGE((!flat->picture && !flat->fxaa && !flat->depth), "[aa-extract-2d-ignored] Msaa and Fxaa on a 2D camera are not looked at");
     REQUIRE((msaa->depth && fxaa->depth));
@@ -1494,13 +1524,88 @@ TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth i
                   "[aa-extract-msaa-removed] no Msaa: no picture, the depth of one sample");
 }
 
-TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the resolve, before the author's PostProcess and the tonemapping") {
+TEST_CASE("render_extract: post-processing in its Systems' order: tonemapping, an author's pass after it, FXAA, each reading what the one before wrote; the output reads the last") {
     O::WorldDescription render = Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"});
     render.build = [](O::WorldSetup& s) {
         Backend(s.Registrar());
-        K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
-        early.mounts[0].before = {GYO::Engine::MeshRender::Queue3dPassesSystem{}, GYO::Engine::SpriteRender::Queue2dPassesSystem{}};
-        s.Registrar().AddSystem<&QueueEarly>(std::move(early));
+        K::SystemOptions crt = In("TestQueueAuthorWrite", "Main", O::DefaultSchedules::postUpdate);
+        crt.mounts[0].after = {GYO::Engine::CameraRender::QueueTonemappingPassesSystem{}};
+        crt.mounts[0].before = {GYO::Engine::CameraRender::QueueFxaaPassesSystem{}};
+        s.Registrar().AddSystem<&QueueAuthorWrite>(std::move(crt));
+    };
+    auto p = Make(std::move(render));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{16, 16}, 1.0F});
+    // 1: Hdr (its default curve) and Fxaa, the author's pass after its tonemapping; 2: Hdr, Tonemapping None and Fxaa;
+    // 3: Msaa alone (no post-processing pass).
+    Camera3dAt(game, 1, 0);
+    game.Insert(1, R::Hdr{});
+    game.Insert(1, R::Fxaa{});
+    Camera3dAt(game, 2, 1);
+    game.Insert(2, R::Hdr{});
+    game.Insert(2, R::Tonemapping{R::Tonemapping::Method::None});
+    game.Insert(2, R::Fxaa{});
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Camera3dAt(game, 3, 2);
+    game.Insert(3, R::Msaa{});
+    game.Insert(3, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Frames(*p);
+    const R::ExtractedCamera* graded = ExtractedOf(*p, 1);
+    const R::ExtractedCamera* none = ExtractedOf(*p, 2);
+    const R::ExtractedCamera* msaa = ExtractedOf(*p, 3);
+    REQUIRE((graded != nullptr && none != nullptr && msaa != nullptr && graded->picture && none->picture && msaa->picture));
+    REQUIRE_MESSAGE((graded->picture->second && none->picture->second), "[pp-world-second] a camera a pass takes a write of has a second picture");
+    CHECK_MESSAGE(!msaa->picture->second, "[pp-world-no-second] none for a camera no pass takes a write of");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    CHECK_MESSAGE((textures.FindTarget(graded->picture->colour)->format == textures.FindTarget(*graded->picture->second)->format),
+                  "[pp-world-same-format] the two pictures of one format");
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    const auto find = [&](const std::string_view name, const R::TextureId input) -> const R::PassFullscreen* {
+        for (const R::RenderPass& pass : all) {
+            const auto* f = std::get_if<R::PassFullscreen>(&pass);
+            const std::string* n = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+            if (n != nullptr && *n == name && f->inputs == std::vector<R::TextureId>{input}) return f;
+        }
+        return nullptr;
+    };
+    const R::TextureId a = graded->picture->colour;
+    const R::TextureId b = *graded->picture->second;
+    const R::PassFullscreen* tonemapping = find("tonemapping.frag", a);
+    const R::PassFullscreen* crt = find("crt", b);
+    const R::PassFullscreen* fxaa = find("fxaa.frag", a);
+    const R::PassFullscreen* output = find("output_linear.frag", b);
+    CHECK_MESSAGE((tonemapping != nullptr && tonemapping->target == b), "[pp-world-tonemapping] tonemapping reads the first picture, writes the second");
+    CHECK_MESSAGE((crt != nullptr && crt->target == a && authorWrite == R::PostProcessWrite{b, a}),
+                  "[pp-world-author] the author's pass after it takes what the tonemapping wrote and writes the first");
+    CHECK_MESSAGE((fxaa != nullptr && fxaa->target == b), "[pp-world-fxaa] FXAA reads what the author's pass wrote");
+    CHECK_MESSAGE((output != nullptr && !output->target && R::CurrentPicture(*graded) == b), "[pp-world-output] the output pass reads what FXAA wrote");
+    const auto at = [&](const R::PassFullscreen* f) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (std::get_if<R::PassFullscreen>(&all[i]) == f) return i;
+        }
+        return all.size();
+    };
+    CHECK_MESSAGE((at(tonemapping) < at(crt) && at(crt) < at(fxaa) && at(fxaa) < at(output)), "[pp-world-order] in that order");
+    const R::TextureId noneA = none->picture->colour;
+    const R::TextureId noneB = *none->picture->second;
+    const R::PassFullscreen* noneFxaa = find("fxaa.frag", noneA);
+    CHECK_MESSAGE((find("tonemapping.frag", noneA) == nullptr && noneFxaa != nullptr && noneFxaa->target == noneB && find("output_linear.frag", noneB) != nullptr),
+                  "[pp-world-none] Tonemapping None: no tonemapping; FXAA reads the first, writes the second, the output reads that");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[pp-world-rp3] every picture written before it is read");
+    Frames(*p);
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->picture->second == b && find("tonemapping.frag", a) != nullptr),
+                  "[pp-world-next-frame] the next frame starts again from the first picture, the second kept");
+}
+
+TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the resolve, then an author's pass placed after it, then the tonemapping") {
+    O::WorldDescription render = Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"});
+    render.build = [](O::WorldSetup& s) {
+        Backend(s.Registrar());
+        K::SystemOptions post = In("TestQueuePost", "Main", O::DefaultSchedules::postUpdate);
+        post.mounts[0].after = {GYO::Engine::CameraRender::QueueBloomPassesSystem{}};
+        post.mounts[0].before = {GYO::Engine::CameraRender::QueueTonemappingPassesSystem{}};
+        s.Registrar().AddSystem<&QueuePost>(std::move(post));
     };
     auto p = Make(std::move(render));
     K::World& game = GameOf(*p);
@@ -1559,7 +1664,7 @@ TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the re
     }
     REQUIRE_MESSAGE(blooms.size() == 16, "[bloom-passes-count] eight downsamples, seven upsamples, the last onto the picture: the one camera's");
     CHECK_MESSAGE((resolve < blooms.front() && blooms.back() < post && post < tonemap && blooms.back() - blooms.front() == 15),
-                  "[bloom-order] after the resolve, together, before the author's PostProcess pass and the tonemapping");
+                  "[bloom-order] after the resolve, together, before the author's pass placed after its System, then the tonemapping");
     const auto& firstDown = std::get<R::PassFullscreen>(all[blooms.front()]);
     const auto& last = std::get<R::PassFullscreen>(all[blooms.back()]);
     CHECK_MESSAGE((firstDown.inputs == std::vector<R::TextureId>{world->picture->colour} && firstDown.target == world->bloomMips[0]),

@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -20,6 +22,7 @@
 
 #include "engine/camera/Camera.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/scalar/ColorSpace.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
@@ -167,11 +170,21 @@ Picture Overlaid(AaCase& c, const float extent, const std::array<std::array<floa
     later.is3d = true;
     later.clear = std::nullopt;
     later.computed.viewport = whole;
-    R::ExtractedCameras cameras;
-    cameras.cameras = {background, later};
     R::CameraPasses passes;
     passes.byCamera.resize(2);
     passes.byCamera[1][R::CameraPhase::Opaque].push_back(Triangle(R::PhaseTarget(later, R::CameraPhase::Opaque), later.depth, extent, corners, kRed));
+    // Its post-processing as camera_render queues it (its tonemapping, then its FXAA), its second picture made here.
+    c.textures.SetMainSize(c.size);
+    R::CameraPictures pictures;
+    pictures.pictures.push_back(R::CameraPictures::Picture{R::CameraPictureNeed{later.entity, std::nullopt, later.hdr, 1}, *later.picture});
+    for (const auto queue : {&R::CameraTonemappingPass, &R::CameraFxaaPass}) {
+        if (std::optional<R::PassFullscreen> pass = queue(TestShaderNames(), later, pictures, c.textures)) {
+            passes.byCamera[1][R::CameraPhase::PostProcess].push_back(std::move(*pass));
+        }
+    }
+    if (later.picture->second) c.live.push_back(*later.picture->second);
+    R::ExtractedCameras cameras;
+    cameras.cameras = {background, later};
     R::RenderCommands out;
     R::ComposePasses(cameras, passes, TestShaderNames(), out);
     return c.Frame(out);
@@ -295,7 +308,7 @@ TEST_CASE("sdl_gpu fxaa: an edge's pixels come out between, flat areas as they a
     const R::Fxaa settings{};
     R::RenderCommands smoothed;
     scene(smoothed);
-    smoothed.passes.push_back(R::FxaaPass(TestShaderNames(), picture, std::nullopt, std::nullopt, settings, R::BlendMode::Opaque));
+    smoothed.passes.push_back(R::FxaaPass(TestShaderNames(), picture, R::ColourSpace::Encoded, std::nullopt, std::nullopt, settings, R::BlendMode::Opaque));
     const Picture output = c.Frame(smoothed);
     REQUIRE_MESSAGE(output.tally.skippedDraws == 0, "[ga-fxaa-drawn] " << output.tally.lastRefusal);
     const FxaaReference::Image image{kSize.width, kSize.height, input.image.pixels};
@@ -331,6 +344,119 @@ TEST_CASE("sdl_gpu fxaa: an edge's pixels come out between, flat areas as they a
     CHECK_MESSAGE(flat, "[ga-fxaa-flat] a pixel whose neighbours are all its colour is as it is");
     CHECK_MESSAGE(between > 0, "[ga-fxaa-edge] pixels by the edge come out between the two colours");
     MESSAGE("pixels between: " << between);
+}
+
+TEST_CASE("sdl_gpu fxaa: on a Hdr camera's picture of linear light, its luma the square root: every pixel the CPU's, within two") {
+    constexpr R::TargetSize kSize{16, 16};
+    AaCase c(kSize);
+    const R::TextureId picture = c.Target(R::RenderTargetFormat::Rgba16Float);
+    const R::TextureId second = c.Target(R::RenderTargetFormat::Rgba16Float);
+    // The edge of the bytes case, its colours as linear light on the picture.
+    constexpr R::Color8 kBack{20, 40, 90, 255};
+    constexpr R::Color8 kFront{200, 120, 30, 255};
+    constexpr std::array<std::array<float, 2>, 3> kShallow{{{-1.0F, 2.3F}, {17.0F, 2.3F}, {-1.0F, 9.1F}}};
+    const auto scene = [&](R::RenderCommands& commands) {
+        commands.passes.push_back(Clear(picture, kBack));
+        commands.passes.push_back(Triangle(picture, std::nullopt, 16.0F, kShallow, kFront));
+    };
+    R::RenderCommands plain;
+    scene(plain);
+    plain.passes.push_back(R::OutputPass(TestShaderNames(), picture, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
+    const Picture input = c.Frame(plain);
+    REQUIRE_MESSAGE(input.tally.skippedDraws == 0, "[ga-fxaa-linear-input-drawn] " << input.tally.lastRefusal);
+    const R::Fxaa settings{};
+    R::RenderCommands smoothed;
+    scene(smoothed);
+    smoothed.passes.push_back(R::FxaaPass(TestShaderNames(), picture, R::ColourSpace::Linear, second, std::nullopt, settings, R::BlendMode::Opaque));
+    smoothed.passes.push_back(R::OutputPass(TestShaderNames(), second, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
+    const Picture output = c.Frame(smoothed);
+    REQUIRE_MESSAGE(output.tally.skippedDraws == 0, "[ga-fxaa-linear-drawn] " << output.tally.lastRefusal);
+    // The picture's light: its pixels' bytes decoded (each pixel is one of the two colours, which the output pass encodes
+    // back to their bytes).
+    FxaaReference::Image image{kSize.width, kSize.height, {}, {}};
+    for (const std::uint8_t byte : input.image.pixels) image.light.push_back(image.light.size() % 4 == 3 ? byte / 255.0F : M::DecodeSrgb(byte / 255.0F));
+    const float threshold = R::ShaderAbi::FxaaEdgeThreshold(static_cast<std::uint8_t>(settings.edgeThreshold));
+    const float thresholdMin = R::ShaderAbi::FxaaEdgeThresholdMin(static_cast<std::uint8_t>(settings.edgeThresholdMin));
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    bool reference = true;
+    int between = 0;
+    for (std::uint32_t y = 0; y < kSize.height; ++y) {
+        for (std::uint32_t x = 0; x < kSize.width; ++x) {
+            const std::array<float, 4> light = FxaaReference::ColourAt(image, x, y, threshold, thresholdMin);
+            const R::Color8 expected{byte(M::EncodeSrgb(light[0])), byte(M::EncodeSrgb(light[1])), byte(M::EncodeSrgb(light[2])), byte(light[3])};
+            const R::Color8 got = output.At(x, y);
+            if (!Within(got, expected, 2)) {
+                reference = false;
+                MESSAGE("pixel (" << x << ", " << y << ") is " << Text(got) << ", the CPU's " << Text(expected));
+            }
+            if (!Within(got, kBack, 2) && !Within(got, kFront, 2)) ++between;
+        }
+    }
+    CHECK_MESSAGE(reference, "[ga-fxaa-linear-reference] every pixel the CPU reference's over linear light (the square root of its luma), within two");
+    CHECK_MESSAGE(between > 0, "[ga-fxaa-linear-edge] pixels by the edge come out between the two colours");
+}
+
+TEST_CASE("sdl_gpu fxaa: an author's pass between a Hdr camera's tonemapping and its FXAA reads what the tonemapping wrote; FXAA reads what it wrote") {
+    AaCase c(R::TargetSize{8, 8});
+    c.textures.SetMainSize(c.size);
+    R::CameraPictures pictures;
+    const R::TextureId colour = c.Target(R::RenderTargetFormat::Rgba16Float);
+    R::ExtractedCamera camera;
+    camera.entity = 1;
+    camera.is3d = true;
+    camera.hdr = true;
+    camera.tonemapping = R::Tonemapping::Method::Reinhard;
+    camera.fxaa = R::Fxaa{};
+    camera.picture = R::CameraPicture{colour, std::nullopt, std::nullopt};
+    pictures.pictures.push_back(R::CameraPictures::Picture{R::CameraPictureNeed{1, std::nullopt, true, 1}, *camera.picture});
+    R::RenderCommands commands;
+    // Light 4 over x 0 to 4, 0.25 over the rest: through Reinhard 0.8 and 0.2.
+    const auto light = [&](const float value, const R::PixelRect rect) {
+        R::PassFullscreen pass;
+        pass.target = colour;
+        pass.viewport = rect;
+        pass.shader = TestShader("test_constant");
+        const std::array<float, 4> lanes{value, value, value, 1.0F};
+        pass.parameters.resize(sizeof(lanes));
+        std::memcpy(pass.parameters.data(), lanes.data(), sizeof(lanes));
+        commands.passes.push_back(std::move(pass));
+    };
+    light(4.0F, R::PixelRect{0, 0, 4, 8});
+    light(0.25F, R::PixelRect{4, 0, 4, 8});
+    const std::optional<R::PassFullscreen> tonemapping = R::CameraTonemappingPass(TestShaderNames(), camera, pictures, c.textures);
+    REQUIRE(tonemapping);
+    commands.passes.push_back(*tonemapping);
+    // The author's pass: the colour turned round (1 - rgb).
+    const std::optional<R::PostProcessWrite> write = R::TakePostProcessWrite(camera, pictures, c.textures);
+    REQUIRE(write);
+    R::PassFullscreen invert;
+    invert.target = write->destination;
+    invert.inputs = {write->source};
+    invert.shader = TestShader("test_invert");
+    commands.passes.push_back(std::move(invert));
+    const std::optional<R::PassFullscreen> fxaa = R::CameraFxaaPass(TestShaderNames(), camera, pictures, c.textures);
+    REQUIRE(fxaa);
+    commands.passes.push_back(*fxaa);
+    commands.passes.push_back(R::OutputPass(TestShaderNames(), *R::CurrentPicture(camera), R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
+    c.live.push_back(*camera.picture->second);
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[ga-author-between-drawn] " << p.tally.lastRefusal);
+    const auto grey = [](const float v) {
+        const auto b = static_cast<std::uint8_t>(std::lround(M::EncodeSrgb(v) * 255.0F));
+        return R::Color8{b, b, b, 255};
+    };
+    // Away from the edge (FXAA leaves a flat area as it is): 1 - 0.8 on the left, 1 - 0.2 on the right.
+    bool flat = true;
+    for (std::uint32_t y = 0; y < 8; ++y) {
+        for (const std::uint32_t x : {0U, 1U, 6U, 7U}) {
+            const R::Color8 expected = grey(x < 4 ? 1.0F - 0.8F : 1.0F - 0.2F);
+            if (!Within(p.At(x, y), expected, 1)) {
+                flat = false;
+                MESSAGE("pixel (" << x << ", " << y << ") is " << Text(p.At(x, y)) << ", " << Text(expected) << " wanted");
+            }
+        }
+    }
+    CHECK_MESSAGE(flat, "[ga-author-between] the author's pass turned round the curve's light, FXAA then the output pass took its result");
 }
 
 TEST_CASE("sdl_gpu msaa: a later camera's anti-aliased edge over an earlier camera's picture is its coverage of its colour, the rest what is under it") {
