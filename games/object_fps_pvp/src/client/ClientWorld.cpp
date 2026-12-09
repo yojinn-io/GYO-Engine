@@ -392,6 +392,15 @@ struct SimHandIn final {
     bool left = false;
 };
 
+// The Sim World's part of following the Match to its next leg (safehouse-phase2 declaration E2-e): whether the Match's
+// World was replaced (net's ServerWorldReplaced), and once the new World said what it plays (its MatchInfo, written
+// after that with an arena), the leg (the Frame World reads it in the picture: ClientView::nextLeg).
+struct SimNextLeg final {
+    static constexpr bool kInSummary = false;
+    bool replaced = false;
+    std::optional<ClientView::NextLeg> next;
+};
+
 // What the sounds have already played for.
 struct ClientSound final {
     static constexpr bool kInSummary = false;
@@ -1786,6 +1795,16 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
     return {};
 }
 
+// Sim World, Main/Update (net notices the replaced World in PreUpdate): the Match's World was replaced, then its new
+// World's MatchInfo came with the arena it plays (the Match says it once its walls are built: the notice comes first).
+// Until then this World keeps the older leg; what the new World sends meanwhile is applied here (and counted).
+K::SystemResult NoteNextLeg(K::MessageReader<N::ServerWorldReplaced> replaced, K::Res<PW::MatchInfo> info, K::ResMut<SimNextLeg> state) {
+    if (!replaced.Read().empty() && !state.Read().replaced) state->replaced = true;
+    if (!state.Read().replaced || state.Read().next || !info.Changed() || info->arenaId.empty()) return {};
+    state->next = ClientView::NextLeg{info->arenaId, info->teamRulesId, info->stageId};
+    return {};
+}
+
 // Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the player's
 // save and whether the rules it plays take the carried items from it (sim::EntryRules); multiplayer's hand-in: its seconds
 // (client.json's hand_in), the user it plays as, the Gateway it came through and how long the Match keeps a seat by the
@@ -2880,6 +2899,28 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
     return {};
 }
 
+// Frame World, multiplayer (safehouse-phase2 declaration E2-e): the Match moved on to its next leg (the Sim World saw
+// its World replaced, then what the new one plays: ClientView::nextLeg). The game again on the leg's arena, team rule
+// and stage, on the same connection (the Sim World's target is the same, and net keeps a connection whose target stays),
+// with its entry (nothing handed in on a leg that takes nothing: a leg that takes the carried items hands them in then),
+// its deaths and the ResumeMatch it is an attempt of. A leg this Client does not have: back to the lobby, with why.
+K::SystemResult FollowNextLeg(K::Res<ClientView> sim, K::Res<GameOrigin> origin, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
+                              K::Res<HandInState> handIn, K::Res<WT::RealTime> real, K::ResMut<ScreenRequest> request) {
+    if (request.Read().next || origin->screen != Screen::MultiGame || !sim->nextLeg || !origin->game) return {};
+    const GameOrigin& from = *origin;
+    const ClientView::NextLeg& leg = *sim->nextLeg;
+    if (!from.game->FindArena(leg.arena) || !from.game->FindTeamRules(leg.teamRules) || !from.game->FindStage(leg.stage)) {
+        request->next = ScreenChange{.screen = Screen::Lobby, .status = "次の地図がこの Client にありません: " + leg.arena + "（" + leg.stage + "）"};
+        return {};
+    }
+    request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = leg.arena, .teamRules = leg.teamRules,
+                                .expedition = from.expedition, .stage = leg.stage, .entry = *entry};
+    request->next->deaths = deaths->count;
+    request->next->deathSeen = deaths->respawnSeen;
+    if (Attempting(from, *handIn)) request->next->resume = ResumeOf(from, *handIn, real->elapsed);
+    return {};
+}
+
 // The client World's Systems that others order against.
 struct ShowHudSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.ShowHud";
@@ -3050,6 +3091,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;
     }
+    if (const auto* next = Find<SimNextLeg>(world)) view.nextLeg = next->next;
     if (const auto* handIn = Find<SimHandIn>(world)) {
         view.receipt = handIn->receipt;
         view.outcome = handIn->outcome;
@@ -3240,6 +3282,8 @@ void BuildSim(O::WorldSetup& setup) {
     r.AddSystem<&SendHandIn>(InUpdate("object_fps_pvp.SendHandIn"));
     r.AddSystem<&SendLeave>(InUpdate("object_fps_pvp.SendLeave"));
     r.AddSystem<&NoteCarriedReplies>(InUpdate("object_fps_pvp.NoteCarriedReplies"));
+    r.Resource<SimNextLeg>({.name = "object_fps_pvp.SimNextLeg"});
+    r.AddSystem<&NoteNextLeg>(InUpdate("object_fps_pvp.NoteNextLeg"));
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
@@ -3247,6 +3291,7 @@ void BuildSim(O::WorldSetup& setup) {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
         world.SetResource(SimHandIn{});
+        world.SetResource(SimNextLeg{});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -3425,6 +3470,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     };
     r.AddSystem<&AimNames>(afterCameras(std::string(AimNamesSystem::kName), {}));
     r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {AimNamesSystem{}}));
+    r.AddSystem<&FollowNextLeg>(InUpdate("object_fps_pvp.FollowNextLeg"));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
     r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}, RequestCutscenesSystem{}}));
     r.AddSystem<&RevealUnderCover>(InUpdate(std::string(RevealUnderCoverSystem::kName), {TrackReadinessSystem{}}));

@@ -4,10 +4,12 @@
 //   gyo_object_fps_pvp                       listens on port 40000, plays the first installed expedition
 //   gyo_object_fps_pvp --port P              listens on port P
 //   gyo_object_fps_pvp --expedition ID       plays the installed expedition whose id is ID (the room's map): its
-//                                            first leg's arena, on the leg's stage
+//                                            first leg's arena, on the leg's stage; when a leg ends and the
+//                                            expedition has one after it, the next (safehouse-phase2 declaration E2:
+//                                            the World is built again between two frames, the connections stay)
 //   gyo_object_fps_pvp --team-rules ID             the room's team rule: the installed team rule whose id is ID (default:
 //                                            the first in team_rules/team_rules.json)
-//   gyo_object_fps_pvp --ticks N             stops after N fixed steps (the tests)
+//   gyo_object_fps_pvp --ticks N             stops after N fixed steps, of every leg played (the tests)
 //   gyo_object_fps_pvp --content DIR         reads the content from DIR (default: next to the executable)
 //   gyo_object_fps_pvp --verbose             logs who joins and leaves and every kill
 //   gyo_object_fps_pvp --capacity N          seats N players (default 4)
@@ -300,9 +302,9 @@ int main(int argc, char** argv) {
         }
         teamRules = *found;
     }
-    // The expedition's first leg (the next legs: the safehouse research's second phase).
-    const PW::ExpeditionContent::Leg& leg = shared->expeditions[expedition].legs.front();
-    const std::size_t arena = leg.arena;
+    // Where the Match is in the expedition (E2-J1): its first leg, waiting for the room's members. The World's
+    // description reads it each time the World is built; the main loop moves it on (PW::MoveOnToNextLeg).
+    auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, expectUsers});
 
     // The map is read while the World generates: the asset store reads its files on one thread, the walls are built on
     // another (Bevy keeps IoTaskPool and AsyncComputeTaskPool apart: bevy_tasks/src/usages.rs).
@@ -329,10 +331,10 @@ int main(int argc, char** argv) {
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);
     net.session = config->net;
     description.options.Set(net);
-    O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .teamRules = teamRules, .stage = leg.stage, .seats = seats, .expectUsers = expectUsers,
+    O::WorldDescription world = PW::MatchWorld({.content = shared, .teamRules = teamRules, .seats = seats,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
                                                 .jobs = &compute,
-                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .matchId = id});
+                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .matchId = id, .expedition = progress});
     if (verbose) {
         world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
             inner(setup);
@@ -366,10 +368,20 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "no timer to pace the frames: " + GYO::Engine::Base::Describe(waiter.error()));
         return 1;
     }
-    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->rules.teamRules[teamRules].id + ", stage " +
-                                               shared->rules.stages[leg.stage].id + ", the first leg of " + shared->expeditions[expedition].id + ") on UDP port " + std::to_string(port));
-    const auto started = GYO::Engine::Time::MonotonicClock::now();
+    // What the Match plays now, for its log: the leg's arena, the room's team rule, the leg's stage.
+    const auto playing = [&] {
+        const PW::ExpeditionContent& trip = shared->expeditions[progress->expedition];
+        const PW::ExpeditionContent::Leg& leg = trip.legs[progress->leg];
+        const std::string which = progress->leg == 0 ? std::string("the first leg") : "leg " + std::to_string(progress->leg + 1) + " of " + std::to_string(trip.legs.size());
+        return shared->arenas[leg.arena].id + " (" + shared->rules.teamRules[teamRules].id + ", stage " + shared->rules.stages[leg.stage].id + ", " + which +
+               " of " + trip.id + ")";
+    };
+    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + playing() + " on UDP port " + std::to_string(port));
+    // Each leg's map is logged once it is ready (E2-J5), with the time from when its World was built.
+    auto started = GYO::Engine::Time::MonotonicClock::now();
     bool mapReady = false;
+    // The fixed steps of the legs played before this one (--ticks counts every leg's).
+    std::uint64_t ticksBefore = 0;
     // A frame every 4 ms: the time Module runs the fixed steps the real time has made due.
     constexpr auto kFrame = std::chrono::milliseconds(4);
     auto next = GYO::Engine::Time::MonotonicClock::now();
@@ -393,9 +405,21 @@ int main(int argc, char** argv) {
                                                            std::to_string(ms.count()) + " ms)");
             }
         }
-        if (ticks > 0) {
-            const WT::Tick* tick = product->World("Game").GetWorld().Resource<WT::Tick>();
-            if (tick != nullptr && tick->value >= static_cast<std::uint64_t>(ticks)) break;
+        const WT::Tick* tick = product->World("Game").GetWorld().Resource<WT::Tick>();
+        const std::uint64_t played = ticksBefore + (tick != nullptr ? tick->value : 0);
+        if (ticks > 0 && played >= static_cast<std::uint64_t>(ticks)) break;
+        // Between two frames: the next leg, once it is due.
+        auto moved = PW::MoveOnToNextLeg(*product, *shared, *progress);
+        if (!moved) {
+            Log(GYO::Engine::Base::LogLevel::Error, "the match could not move on to the next leg: " + moved.error().message + " " + moved.error().detail);
+            return 1;
+        }
+        if (*moved) {
+            ticksBefore = played;
+            mapReady = false;
+            started = GYO::Engine::Time::MonotonicClock::now();
+            Log(GYO::Engine::Base::LogLevel::Info, "the match moves on: it plays " + playing() + ", waiting for " +
+                                                       std::to_string(progress->expectUsers.size()) + " players");
         }
         if (idleSeconds) {
             const auto now = GYO::Engine::Time::MonotonicClock::now();

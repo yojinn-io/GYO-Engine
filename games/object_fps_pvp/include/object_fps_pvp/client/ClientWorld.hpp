@@ -27,6 +27,8 @@
 //                    SendLeave       a LeaveMatch for each send the Frame World asked (through the exchange)
 //                    NoteCarriedReplies the Match's newest receipt and settlement, its LeftMatch (ClientView::receipt,
 //                                    outcome, left)
+//                    NoteNextLeg     the Match's World replaced (net's ServerWorldReplaced), then the new one's
+//                                    MatchInfo with its arena: the next leg (ClientView::nextLeg)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
 //                                   grab; a box over the game, a UI root that takes the input and is shown, has it; the view; the held
@@ -50,6 +52,9 @@
 //   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name and bar on the
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
+//                    FollowNextLeg  the Match moved on to its next leg (its World replaced; the Sim World's
+//                                   NoteNextLeg): the game again on the leg's arena and stage, on the same connection
+//                                   (safehouse-phase2 declaration E2-e)
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
 //                                   the lobby (the Match plays another arena or team rule this Client has: the game again
 //                                   on it); a connection that timed out with the entry in the save: ResumeMatch; an
@@ -362,6 +367,14 @@ struct ClientView final {
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
+    // The Match moved on to its next leg (safehouse-phase2 declaration E2-e): its World was replaced, and the new one
+    // said what it plays (world::MatchInfo). None: not moved on, or not said yet.
+    struct NextLeg final {
+        std::string arena;
+        std::string teamRules;
+        std::string stage;
+    };
+    std::optional<NextLeg> nextLeg;
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
     std::string endReason;                          // why, in the player's words
     std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)

@@ -64,6 +64,20 @@ struct ExpeditionContent final {
 [[nodiscard]] std::optional<ExpeditionContent> ResolveExpedition(const ExpeditionFile& file, const std::vector<sim::ArenaContent>& arenas,
                                                                  const std::vector<StageContent>& stages, std::string& error);
 
+// The leg after leg `at` of the expedition (safehouse-phase2 declaration E2-a): the next one in order; after the last,
+// the first again when after_last is First, none when it is Leave.
+[[nodiscard]] std::optional<std::size_t> LegAfter(const ExpeditionContent& expedition, std::size_t at);
+
+// Where a Match is in its expedition (E2-J1), kept by its program across the World's replacements (as Seats are): the
+// expedition (an index into GameContent::expeditions), the leg it plays, and the users that leg's start waits for (the
+// first leg: the room's members; a later one: those connected when the leg before it ended, E2-J4). The Match World's
+// description reads it each time the World is built (WorldOptions::expedition).
+struct ExpeditionProgress final {
+    std::size_t expedition = 0;
+    std::size_t leg = 0;
+    std::vector<std::uint64_t> expectUsers;
+};
+
 // Reads the installed expeditions under root (the game's asset directory): expeditions/expeditions.json and the files
 // it lists, each resolved (ResolveExpedition). nullopt with error naming the file and what was wrong: a file that does
 // not read, parse or resolve, or two expeditions of one id.

@@ -3,7 +3,7 @@
 任務卡（安全屋第二期）2026-12-09。作者 Opus 5.5／high。上層：主會話（架構師）。一條功能線、S0 與 E2 各一個 PR（基底 `gyo2`）；本份是兩批共用的宣告，先以 draft PR 交動工前核准。
 
 **動工前核准（2026-12-09）**：使用者本人在本卡（任務卡「安全屋第二期」）說「照建議，核准」，對象是本份 head `98cf6dcc7`（PR #463）。核准的是 S0 → E2 的範圍、判定與停止條件；第 4 節四題都照推薦：**Q-E2-1 A**（等連著的人都出發、都好了才換段）、**Q-E2-2 A**（過場在舊 World 播）、**Q-E2-3 B**（出貨的 `safehouse_team` 改成兩段，第二段 `kiriyu_extraction_250m`／`training`）、**D20 A**（本機安全屋的門照單人出發，屬 S5）。已轉主會話記 HANDOFF。第一期的核准（`v8-arch-gyo2-approve-414-phase1`）不涵蓋第二期，這一筆才是第二期 S0、E2 的核准；S5、S2 不在內。
-**現況（2026-12-09）**：S0 實作完成，結果在第 2.6 節：A1 成立（停止條件都沒觸發），E2 可以動工；E2 要改的一點是 Client 必須讀 `ServerWorldReplaced` 跟著換（現有的比對失敗重建不會觸發）。S0 與宣告在 PR #463，L1 三平台通過（run 48120827014，head `e37c24464`）；E2 等 S0 合併後另開 PR。
+**現況（2026-12-09）**：S0 實作完成，結果在第 2.6 節：A1 成立（停止條件都沒觸發），E2 可以動工；E2 要改的一點是 Client 必須讀 `ServerWorldReplaced` 跟著換（現有的比對失敗重建不會觸發）。S0 與宣告在 PR #463，L1 三平台通過（run 48120827014，head `e37c24464`），已合併進 `gyo2`（`4b23bb7d3`）。E2 實作完成，結果與偏離在第 3.7 節（分支 `claude/gyo2-expedition-legs`，PR 見第 3.7 節）。
 開卡：HANDOFF `v8-arch-gyo2-safehouse-phase2-render-c4-cards`（使用者「照建議，開卡」：先寫 S0 → E2 的小宣告，D20 列題，停下等核准）。
 
 依據：
@@ -261,6 +261,36 @@
 
 實作時若發現上表以外的既有判定要改 → 停（第 3.5 節）。
 
+### 3.7 結果（E2 實作後填）
+
+讀的是 `gyo2` `0039a9f60`（含 #463、#465）。停止條件都沒有觸發：Engine、外部協議、服務的出貨程式、`CountDepartures` 的計數行都沒動。
+
+**做了什麼**（E2-J1～J5 照自判，名字實作時定的列在這裡）：
+
+- E2-a：`LegAfter(expedition, at)`（`Expeditions.cpp`）。
+- E2-J1：`ExpeditionProgress{expedition, leg, expectUsers}`；`WorldOptions::expedition` 帶它，`MatchWorld` 的描述每次建 World 時照它定 arena、場地、`expectUsers`（`PlayedLeg`）。
+- E2-J2：「可以換了」是 `NextLeg{exists, due, expect}`（Match 的 World 才有；`kInSummary = false`）。`exists`＝Match、有下一段、這一段的場地不收「身上」（收的段照第一期，交 S2）。`match_main` 每幀之後呼叫 `MoveOnToNextLeg`：`due` 就把進度移到下一段、`expectUsers` 換成 `expect`、`ReplaceWorld("Game", {})`。這一步放在 World 庫（不是 `match_main` 裡），測試直接呼叫同一個函式。
+- E2-J3、Q-E2-1 A：`EndLeg` 在 `exists` 時不送 `EndRound` 給連著的玩家；`LegEnd.ended`（出發規則照舊算）而且出發的人都「好了」（或在保留座位）才 `due`，只成立一次。
+- E2-J4：`due` 時對保留座位的 user 送 `EndRound`（照第一期的 `DepartVacant` → `Unhold`）；`expect` 是那一刻連著的玩家的 user。
+- E2-J5：讀圖 log 每段一次（`mapReady` 換段時重設）；`--ticks` 加總各段的步數；第一段的 log 字樣不變，之後的段寫「leg N of M」，換段時多一行「the match moves on: …」。
+- E2-e：Sim World 的 `NoteNextLeg` 讀 `ServerWorldReplaced`，之後 `MatchInfo` 變了而且有 arena 時記下新的一段；Frame World 的 `FollowNextLeg` 照它要求 `ScreenChange{MultiGame}`（同一個 `connect`、房間、遠征、`entry`、死亡數、重連中的 `resume`）。net 對同一個目標保留連線（`NetService.cpp:92`），所以不重連。Client 沒有那一段的地圖時回大廳並說明。
+- E2-g：`safehouse_team.json` 兩段、`after_last: first`。
+
+**偏離宣告的地方**：
+
+| # | 宣告寫的 | 實際 | 理由 |
+|---|---|---|---|
+| 1 | E2-h：Go `TestTheRealMatchMovesToTheNextLeg` 讓真的 `match_main` 換段；突變 `pvp-legs-main-never-replaces` | Go 只加 `TestTheRealMatchStartsTheSafehouseExpedition`（出貨的兩段遠征照第一段起來）。換段這一步由 world 測試經 `MoveOnToNextLeg` 守；突變改名 `pvp-legs-never-replaces`，find 在 `MoveOnToNextLeg` | 換段要玩家在門前按 E、而且「好了」，Go 測試沒有能玩的 Client。`match_main` 裡呼叫 `MoveOnToNextLeg` 的那一行沒有測試守 |
+| 2 | 3.3：有下一段時出發後的文字是「ほかのプレイヤーを待っています…」 | 照舊（`each` 是「出発しています…」） | Client 不知道有沒有下一段（E2-J6：`MatchInfo` 不加段的資訊，P2-4）；既有測試 `[pvp-depart-each-words]` 守現在的字。要改字得先讓 Client 知道，留到有讀者時 |
+| 3 | E2-b 的測試遠征是 `[安全屋, 安全屋]` | `[safehouse/safehouse, safehouse/training]` | 兩段要靠場地分得出來（Client 從 `MatchInfo.stageId` 反查）；同一張圖不同場地 |
+| 4 | 第 3.6 節只列出貨遠征的斷言 | 另改了 S0-h 的 client 案（`[pvp-leg-client-path]`，現況「Client 停在舊遊戲」）：換成 E2-e 的 `client: legs: both Clients follow…` | 第 2.6 節 S0-h 已寫明是「寫成現況的斷言，E2 改行為時更新」；它斷言的正是 E2 要改的行為。守的性質（換 World 後同一條連線、`entry` 還在、沒有錯誤文字）由 E2-e 的 `[pvp-legs-client-connection]`、`[pvp-legs-client-entry]`、`[pvp-legs-client-no-lobby]` 繼續守 |
+| 5 | E2-d「新一段只等換段當下連著的人」 | `expect` 一律是連著的玩家的 user（保留座位的不算）；換段之後才重連的人照新的連線入座 | 同宣告；寫明「之後重連」是用 S0-c 的路（不收「身上」的段不記 `Left`） |
+| 6 | E2-f 突變 `pvp-legs-hand-in-skipped`（換到收的段不上繳） | `pvp-legs-entry-dropped`（跟著換時不帶 `entry`：收的段收到新的進場編號） | 上繳本身是第一期的機制、E2 沒有改；E2 新寫的只有「把 `entry` 帶到下一段」，突變放在那一行 |
+
+**第 3.6 節的檢證**：出貨遠征的斷言（`ExpeditionTests`、`SafehouseTests` 的出貨安全屋只看第一段）照表；第一期用出貨 `safehouse_team` 走「全員出發 → 回大廳」的 client 案沒有（第一期的案用測試自己的內容），不用改。S0-h 見上表第 4 項。
+
+**驗證（Mac Intel，`test` preset）**：world `world: legs:*` 5 案、`world: expeditions:*` 6 案、client `client: legs:*` 2 案全過；CTest `-R object_fps_pvp -LE network` 15/15；`object_fps_pvp.match_process`（network，本機）通過。突變 30 個（新 13＋find 在改動範圍的既有 17）：30/30 killed（第 1 輪兩個 wrong_failure，改測試的斷言順序與加 `[pvp-legs-match-leg]` 後重跑 8 個全殺；細節在 dev_log）。L1 結果記在 PR。
+
 ---
 
 ## 4. 要使用者決定的
@@ -362,3 +392,4 @@
 
 - 修訂 0（2026-12-09）：初稿（`98cf6dcc7`）。
 - 追記（2026-12-09）：動工前核准，四題照推薦（開頭）。
+- 追記（2026-12-09）：E2 實作結果與偏離（第 3.7 節）。

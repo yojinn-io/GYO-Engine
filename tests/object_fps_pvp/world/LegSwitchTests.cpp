@@ -3,6 +3,7 @@
 // new after each replacement: the Peers and players, the seats, the admission, MatchInfo and the match's id, the
 // Clients' connections, the World generations, and the spawns a Client refused while it still had the older World.
 
+#include "GateSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -21,12 +23,6 @@ using namespace object_fps_pvp::test;
 namespace M = object_fps_pvp::match;
 
 constexpr std::uint64_t kMatchId = 0x1e95'c0de'2026'1209ULL;
-
-std::size_t Stage(const std::string& id) {
-    const auto stage = ShippedContent()->FindStage(id);
-    REQUIRE_MESSAGE(stage.has_value(), id);
-    return *stage;
-}
 
 Leg Safehouse() { return {SafehouseArena(), Stage("safehouse")}; }
 Leg Corners() { return {BareArena(), Stage("training")}; }
@@ -137,11 +133,24 @@ struct Follow final {
 };
 
 // A Match on the leg the test holds, with up to four Clients (users 1 to 4, each on its own memory link with a fixed
-// delay of two Advance calls each way), each on a leg of its own; one frame each a step.
+// delay of two Advance calls each way), each on a leg of its own; one frame each a step. Or a Match on an expedition of
+// a content (safehouse phase 2 E2): its program moves on to the next leg after each frame (PW::MoveOnToNextLeg), and the
+// test's leg follows the progress.
 struct LegSession {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
+    std::shared_ptr<const PW::GameContent> content = ShippedContent();
     std::shared_ptr<PW::Seats> seats;
     std::shared_ptr<Leg> leg;
+    std::shared_ptr<PW::ExpeditionProgress> progress;
+    // The step the next leg was due: the Match's players and their connections then (EndLeg ended nobody's game when
+    // they are all still there).
+    struct Due final {
+        std::size_t players = 0;
+        std::size_t controlled = 0;
+    };
+    std::vector<Due> dues;
+    // Each user's input for every step (none: it sends none).
+    std::map<std::uint64_t, PW::PlayerInput> inputs;
     std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
     std::unique_ptr<O::Product> match;
     struct Client {
@@ -162,6 +171,24 @@ struct LegSession {
 
     LegSession(const Leg first, const std::uint32_t capacity, std::vector<std::uint64_t> expectUsers, const Follow how = {})
         : seats(std::make_shared<PW::Seats>(capacity)), leg(std::make_shared<Leg>(first)), follow(how) {
+        const auto onLeg = [legOf = LegOf(leg)](PW::WorldOptions& options) {
+            legOf(options);
+            options.matchId = kMatchId;
+        };
+        Build(std::move(expectUsers), onLeg);
+    }
+    // On the expedition of content, from its first leg, waiting for expectUsers.
+    LegSession(std::shared_ptr<const PW::GameContent> legs, const std::size_t expedition, const std::uint32_t capacity,
+               std::vector<std::uint64_t> expectUsers)
+        : content(std::move(legs)), seats(std::make_shared<PW::Seats>(capacity)),
+          progress(std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, std::move(expectUsers)})) {
+        leg = std::make_shared<Leg>(Current());
+        Build({}, [progress = progress](PW::WorldOptions& options) {
+            options.expedition = progress;
+            options.matchId = kMatchId;
+        });
+    }
+    void Build(std::vector<std::uint64_t> expectUsers, const std::function<void(PW::WorldOptions&)>& options) {
         std::vector<N::MemoryLink> serverEnds;
         for (std::size_t i = 0; i < clients.size(); ++i) {
             N::MemoryLinkSettings settings;
@@ -171,12 +198,13 @@ struct LegSession {
             links.push_back(N::MemoryLink::Pair(settings));
             serverEnds.push_back(links.back().first);
         }
-        const auto onLeg = [legOf = LegOf(leg)](PW::WorldOptions& options) {
-            legOf(options);
-            options.matchId = kMatchId;
-        };
-        match = BuildMatch(ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, Reader(), 0, std::move(expectUsers), 60,
-                           Survival(), {}, LoadoutForUsers(), onLeg);
+        match = BuildMatch(content, std::make_shared<HubLink>(serverEnds), seats, Reader(), 0, std::move(expectUsers), 60, Survival(), {},
+                           LoadoutForUsers(), options);
+    }
+    // The progress's leg.
+    Leg Current() const {
+        const PW::ExpeditionContent::Leg& at = content->expeditions[progress->expedition].legs[progress->leg];
+        return {at.arena, at.stage};
     }
     std::function<N::NetTime()> Reader() const {
         return [c = clock] { return *c; };
@@ -191,7 +219,7 @@ struct LegSession {
         Client& client = Of(user);
         client = Client{};
         client.leg = std::make_shared<Leg>(*leg);
-        client.product = BuildClient(ShippedContent(), std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(user - 1)].second), user,
+        client.product = BuildClient(content, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(user - 1)].second), user,
                                      Reader(), 0, Survival(), NotingReplaced(client.told), 0, LegOf(client.leg));
     }
     // User user's Client closes (its window closes): the Match sees the connection end at once.
@@ -208,10 +236,10 @@ struct LegSession {
     }
     // The leg the Client's World was told the Match plays (its MatchInfo), when it is not the Client's own: none before
     // the Match's new World said it.
-    static std::optional<Leg> ToldLeg(Client& client) {
+    std::optional<Leg> ToldLeg(Client& client) const {
         const PW::MatchInfo& info = *GameWorld(*client.product).Resource<PW::MatchInfo>();
-        const auto arena = ShippedContent()->FindArena(info.arenaId);
-        const auto stage = ShippedContent()->FindStage(info.stageId);
+        const auto arena = content->FindArena(info.arenaId);
+        const auto stage = content->FindStage(info.stageId);
         if (!arena || !stage || Leg{*arena, *stage} == *client.leg) return std::nullopt;
         return Leg{*arena, *stage};
     }
@@ -222,7 +250,22 @@ struct LegSession {
         REQUIRE(static_cast<bool>(client.product->ReplaceWorld("Game", {})));
     }
     void Frame() {
+        for (const auto& [user, input] : inputs) {
+            if (!Of(user).product) continue;
+            if (auto* local = N::LocalInput<PW::PlayerInput>(ClientWorld(user))) {
+                const auto target = static_cast<std::uint32_t>(TickOf(ClientWorld(user)) + 1);
+                local->Set(target, input, N::ViewTime{target, 0});
+            }
+        }
         REQUIRE(static_cast<bool>(match->RunFrame()));
+        if (progress) {
+            if (const PW::NextLeg* next = Match().Resource<PW::NextLeg>(); next != nullptr && next->due) {
+                dues.push_back(Due{Players(Match()).size(), Match().Resource<PW::SeatedPlayers>()->byPeer.size()});
+            }
+            auto moved = PW::MoveOnToNextLeg(*match, *content, *progress);
+            REQUIRE(static_cast<bool>(moved));
+            if (*moved) *leg = Current();
+        }
         for (Client& client : clients) {
             if (!client.product) continue;
             REQUIRE(static_cast<bool>(client.product->RunFrame()));
@@ -415,6 +458,158 @@ TEST_CASE("world: legs: after the replacement new connections are seated, a user
     REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2, 3}); }, 300), "[pvp-leg-held] user 2 connects again: " << NotOn(s, {1, 2, 3}));
     CHECK_MESSAGE(PlayersOf(s.Match(), 2) == 1, "[pvp-leg-held] seated in the new World with one player");
     CHECK_MESSAGE(s.seats->Taken() == 3, "[pvp-leg-held] users 1, 2 and 3");
+}
+
+// ---- E2 (safehouse phase 2): the Match on an expedition of the test's own moves on at the safehouse's gate.
+namespace {
+
+// GateContent (the departure rule as given) with an expedition of the test's own last: the safehouse, then the same
+// arena on the training stage (another leg the Clients tell apart by its stage; its gate stands there too), then the
+// safehouse again. The content and the expedition's index.
+std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> TripContent(const std::shared_ptr<const PW::GameContent>& gates) {
+    auto copy = std::make_shared<PW::GameContent>(*gates);
+    PW::ExpeditionContent trip;
+    trip.id = "test_trip";
+    trip.name = "test_trip";
+    trip.legs = {{SafehouseArena(), Stage("safehouse")}, {SafehouseArena(), Stage("training")}};
+    trip.afterLast = PW::AfterLast::First;
+    copy->expeditions.push_back(std::move(trip));
+    const std::size_t index = copy->expeditions.size() - 1;
+    return {std::move(copy), index};
+}
+
+Leg Training() { return {SafehouseArena(), Stage("training")}; }
+
+// A player's input before the gate: Gaze, ready (to start: kHoldReady, as a loaded Client says) and ready to go on or
+// not.
+PW::PlayerInput Before(const Ready readyToGo) {
+    PW::PlayerInput input = Gaze(readyToGo);
+    input.Hold(PW::kHoldReady, true);
+    return input;
+}
+
+// A session on a trip with users connected, every one on the Match's first leg and the leg started (their inputs
+// ready), stood before the gate.
+struct Trip {
+    LegSession s;
+    std::vector<std::uint64_t> users;
+    Trip(std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> trip, std::vector<std::uint64_t> connected)
+        : s(std::move(trip.first), trip.second, 4, connected), users(std::move(connected)) {
+        for (const std::uint64_t user : users) {
+            s.Connect(user);
+            s.inputs[user] = Before(Ready::Yes);
+        }
+        StartedAtGate();
+    }
+    PW::MatchPhase Phase() { return s.Match().Resource<PW::MatchInfo>()->phase; }
+    // Every user on the Match's leg, the leg started, then stood before its gate looking at it.
+    void StartedAtGate() {
+        // The Match plays its progress's leg (the Clients are told it and follow, so check the Match itself first).
+        REQUIRE(s.FramesUntil([&] { return !s.Match().Resource<PW::MatchInfo>()->arenaId.empty(); }, 300));
+        const Leg played = s.Current();
+        CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->arenaId == s.content->arenas[played.arena].id, "[pvp-legs-match-leg] the Match plays its leg's arena");
+        CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->stageId == s.content->rules.stages[played.stage].id, "[pvp-legs-match-leg] and its stage");
+        REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, users) && Phase() == PW::MatchPhase::Playing; }, 900), NotOn(s, users));
+        float z = -0.4F;
+        for (const std::uint64_t user : users) {
+            s.Match().GetMut<PW::PlayerBody>(PlayerOf(s.Match(), user))->feet = kBeforeGate + Math::Vec3{0.0F, 0.0F, z};
+            z += 0.4F;
+        }
+        s.Frames(30);
+    }
+    // The user presses E at the gate in one step, ready to go on or not from then on.
+    void Use(const std::uint64_t user, const Ready readyToGo) {
+        s.inputs[user] = Pressed(Before(readyToGo), PW::kPressInteract);
+        s.Frame();
+        s.inputs[user] = Before(readyToGo);
+        s.Frames(20);
+    }
+    bool Ended() { return s.Match().Resource<PW::LegEnd>()->ended; }
+};
+
+} // namespace
+
+// E2-b, E2-c: the gate of a leg with a leg after it: nobody's game ends; the next leg is due once every connected player
+// has set off and is ready to go on, in either departure rule (Q-E2-1 A).
+TEST_CASE("world: legs: a gate with a leg after it moves the match on once every connected player has set off and is ready; nobody's game ends") {
+    SUBCASE("each") {
+        Trip trip(TripContent(GateContent()), {1, 2});
+        trip.Use(1, Ready::Yes);
+        CHECK_MESSAGE(!trip.Ended(), "each: one of two set off");
+        CHECK_MESSAGE(trip.s.progress->leg == 0, "[pvp-legs-each-wait] one set off and ready, the other not set off: no next leg");
+        CHECK_MESSAGE(trip.s.Match().Alive(PlayerOf(trip.s.Match(), 1)), "[pvp-legs-no-end-round] his game does not end");
+        trip.Use(2, Ready::No);
+        CHECK_MESSAGE(trip.s.progress->leg == 0, "[pvp-legs-ready-wait] both set off, one not ready: no next leg");
+        REQUIRE(trip.Ended());
+        CHECK(trip.s.dues.empty());
+        trip.s.inputs[2] = Before(Ready::Yes);
+        REQUIRE_MESSAGE(trip.s.FramesUntil([&] { return trip.s.progress->leg == 1; }, 10), "[pvp-legs-ready-wait] both ready: the next leg");
+        REQUIRE(trip.s.dues.size() == 1);
+        CHECK_MESSAGE(trip.s.dues[0].players == 2, "[pvp-legs-no-end-round] nobody's game ended (no EndRound settled a player)");
+        CHECK_MESSAGE(trip.s.dues[0].controlled == 2, "[pvp-legs-no-end-round] both connections still control their players");
+    }
+    SUBCASE("together") {
+        Trip trip(TripContent(Together(GateContent())), {1, 2});
+        trip.Use(1, Ready::Yes);
+        CHECK(!trip.Ended());
+        CHECK_MESSAGE(trip.s.progress->leg == 0, "[pvp-legs-ready-wait] together: one of two used the gate");
+        trip.Use(2, Ready::No);
+        CHECK_MESSAGE(trip.s.progress->leg == 0, "[pvp-legs-ready-wait] together: one not ready");
+        REQUIRE(trip.Ended());
+        trip.s.inputs[2] = Before(Ready::Yes);
+        REQUIRE_MESSAGE(trip.s.FramesUntil([&] { return trip.s.progress->leg == 1; }, 10), "[pvp-legs-ready-wait] together: both ready");
+        REQUIRE(trip.s.dues.size() == 1);
+        CHECK_MESSAGE(trip.s.dues[0].players == 2, "[pvp-legs-no-end-round] together: nobody's game ended");
+    }
+}
+
+// E2-d, E2-J4: the next leg on the same seats and id; a held seat is let go as the leg ends, and its user, back later,
+// is seated on the leg then played; the next leg waits for the users connected as it was due; after the last leg, the
+// first again.
+TEST_CASE("world: legs: the match plays the next leg on the same seats and id, and the first one again") {
+    Trip trip(TripContent(GateContent()), {1, 2, 3});
+    LegSession& s = trip.s;
+    const auto connection1 = ConnectionOf(*s.Of(1).product);
+    const auto connection2 = ConnectionOf(*s.Of(2).product);
+    REQUIRE((connection1 && connection2));
+    // User 3 goes away: his seat is held.
+    s.Close(3);
+    s.inputs.erase(3);
+    REQUIRE(s.FramesUntil([&] { return s.Match().Resource<PW::SeatedPlayers>()->vacant.contains(3); }, 60));
+    REQUIRE(s.seats->Taken() == 3);
+    trip.users = {1, 2};
+    trip.Use(1, Ready::Yes);
+    trip.Use(2, Ready::Yes);
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return s.progress->leg == 1; }, 10), "[pvp-legs-match-moves]");
+    CHECK_MESSAGE(s.match->Buffer().Find<N::NetService>()->Generation() == 2, "[pvp-legs-replaced] the Match's World is built again");
+    const std::vector<std::uint64_t> connected{1, 2};
+    CHECK_MESSAGE(s.progress->expectUsers == connected, "[pvp-legs-expect-connected] the next leg waits for the users connected then");
+    CHECK_MESSAGE(s.seats->Taken() == 2, "[pvp-legs-vacant-released] the held seat is let go as the leg ends");
+    CHECK_MESSAGE(!s.seats->Left(3), "[pvp-legs-vacant-released] on a leg that takes nothing he has not left the match");
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2}) && trip.Phase() == PW::MatchPhase::Playing; }, 900), NotOn(s, {1, 2}));
+    CheckOnLeg(s, {1, 2}, Training(), "B");
+    CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->stageId == "training", "[pvp-legs-next-leg] the next leg's stage");
+    CHECK_MESSAGE(PeerUsers(s.Match()) == connected, "[pvp-legs-vacant-released] no player of user 3 waits there");
+    CHECK_MESSAGE(PlayersOf(s.Match(), 3) == 0, "[pvp-legs-vacant-released] no player of user 3 waits there");
+    CHECK(ConnectionOf(*s.Of(1).product) == connection1);
+    CHECK(ConnectionOf(*s.Of(2).product) == connection2);
+    // User 3 comes back: seated on the leg played now.
+    s.Connect(3);
+    s.inputs[3] = Before(Ready::Yes);
+    trip.users = {1, 2, 3};
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2, 3}); }, 600), NotOn(s, {1, 2, 3}));
+    CHECK_MESSAGE(PlayersOf(s.Match(), 3) == 1, "[pvp-legs-held-rejoins] user 3 back: seated on this leg");
+    CHECK_MESSAGE(s.seats->Taken() == 3, "[pvp-legs-held-rejoins]");
+    // Every one sets off from this leg's gate: the first leg again (after_last first).
+    trip.StartedAtGate();
+    for (const std::uint64_t user : trip.users) trip.Use(user, Ready::Yes);
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return s.progress->leg == 0; }, 10), "[pvp-legs-first-again] after the last leg, the first");
+    REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2, 3}) && trip.Phase() == PW::MatchPhase::Playing; }, 900), NotOn(s, {1, 2, 3}));
+    CheckOnLeg(s, {1, 2, 3}, Safehouse(), "A again");
+    CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->stageId == "safehouse", "[pvp-legs-first-again]");
+    CHECK_MESSAGE(s.seats->Taken() == 3, "[pvp-legs-same-seats]");
+    CHECK_MESSAGE(ConnectionOf(*s.Of(1).product) == connection1, "[pvp-legs-same-seats] on the same connections");
+    CHECK_MESSAGE(s.match->Buffer().Find<N::NetService>()->Generation() == 3, "two replacements");
 }
 
 // S0-g: how long the Match takes to replace its World with one on each arena (until it no longer generates), and a

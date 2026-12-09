@@ -80,6 +80,12 @@ std::optional<ExpeditionContent> ResolveExpedition(const ExpeditionFile& file, c
     return expedition;
 }
 
+std::optional<std::size_t> LegAfter(const ExpeditionContent& expedition, const std::size_t at) {
+    if (at + 1 < expedition.legs.size()) return at + 1;
+    if (expedition.afterLast == AfterLast::First) return std::size_t{0};
+    return std::nullopt;
+}
+
 std::optional<std::vector<ExpeditionContent>> LoadExpeditions(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
                                                               const std::vector<StageContent>& stages, std::string& error) {
     error.clear();
