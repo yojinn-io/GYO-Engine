@@ -60,6 +60,14 @@ struct ExtractedCamera final {
     // (BloomTargets, Bloom.hpp; mip 0 first), which ComposePasses' bloom passes draw on.
     std::optional<Bloom> bloom;
     std::vector<TextureId> bloomMips;
+    // A 3D camera with DepthPrepass, NormalPrepass or ScreenSpaceAmbientOcclusion (Prepass.hpp): it draws a prepass into
+    // depth, and with a normal prepass into normals (its normal target, PrepassTargets).
+    bool prepass = false;
+    std::optional<TextureId> normals;
+    // Its ScreenSpaceAmbientOcclusion (nullopt: none), and the targets SSAO draws on this frame (nullopt: not drawn, a
+    // multisampled camera's: SsaoSkipped).
+    std::optional<ScreenSpaceAmbientOcclusion> ssao;
+    std::optional<SsaoPictures> ssaoPictures;
     Camera::ComputedCamera computed;
     // The camera's view (CameraView): world to clip space and view space, the one value the pipelines take.
     Camera::CameraView view;

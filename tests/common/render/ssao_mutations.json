@@ -1,0 +1,234 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the prepass and SSAO (C declaration section 5.5, v8-arch-gyo2-render-c4; render RD-28, RD-4, RD-2; the E0 review's A2). One per independently wrong decision (tests/common/mutation/README.md). The ones on gyo_sdl_gpu_tests need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run); the shader ones rebuild the embedded shaders. Of section 5.5's list, not added, with the reason: the prepass ignoring the camera's culling (the prepass takes the 3D pass's draws, already culled: it has no culling of its own to get wrong; [pp-prepass-view] checks it is that pass's); the normals in view space (the normal prepass's fragment stage takes the world normal of the shared vertex stage and has no view matrix to put it in); the occlusion without min against the material's (a StandardMaterial's occlusion comes from its ORM texture alone, 1 without one, so min is moot in a scene of no texture: an open gap, to add with a textured case). Added in their place: the A2 vertex stage of the shadow and prepass draws and the prepass variant's fallback (RD-4, RD-2). Not added either: the occlusion shader's own arithmetic and the denoise weights (Bevy's port, judged as a whole by [ss-corner] and [ss-open], not term by term).",
+ "mutants": [
+  {
+   "id": "pp-prepass-blended",
+   "what": "RD-28: a blended or non-depth-writing draw counts as in the prepass (Bevy queues only opaque and alpha-masked meshes to its prepass)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 3",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/include/engine/render/RenderCommands.hpp",
+   "find": "return draw.blend == BlendMode::Opaque && draw.depthTest && draw.depthWrite;",
+   "replace": "return draw.depthTest;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the prepass is the 3D pass's view and its opaque depth-writing draws*",
+   "expect": "\\[pp\\-prepass\\-opaque\\]"
+  },
+  {
+   "id": "pp-scene-clears-depth",
+   "what": "RD-28: the 3D pass after a prepass still clears the depth: the prepass's depth is lost and its LESS_OR_EQUAL test is moot",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 3",
+    "判定 L2"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "            pass->clearDepth = false;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: SSAO draws the opaque meshes' prepass*",
+   "expect": "\\[pp\\-world\\-depth\\]"
+  },
+  {
+   "id": "pp-depth-own-formula",
+   "what": "RD-28: the depth-only vertex stage computes its position by its own formula, not the 3D pass's precise one (the prepass depth differs from the main pass's)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 3",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/depth.vert.hlsl",
+   "find": "return Mesh3DClipPosition(Mesh3DWorldPosition(input));",
+   "replace": "return mul(float4(input.position, 1.0f), mul(float4x4(input.world0, input.world1, input.world2, input.world3), clipFromWorld));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: the prepass's depth is the 3D pass's*",
+   "expect": "\\[ss\\-depth\\-equal\\]"
+  },
+  {
+   "id": "pp-normals-signed",
+   "what": "RD-28: the normal prepass writes the signed normal, not n * 0.5 + 0.5, into its unsigned target (Bevy's prepass.wesl)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 3",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/prepass_normal.frag.hlsl",
+   "find": "return float4(normal * 0.5f + 0.5f, 1.0f);",
+   "replace": "return float4(normal, 1.0f);",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: the prepass's depth is the 3D pass's*",
+   "expect": "\\[ss\\-normals\\-floor\\]"
+  },
+  {
+   "id": "pp-ssao-before-prepass",
+   "what": "RD-28: SSAO's compute passes come before the prepass that draws the depth and normals they read",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 4",
+    "RP-3",
+    "判定 L2"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "            slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(*prepass));\n            if (!ssao.empty()) pass->lighting.ambientOcclusion = camera.ssaoPictures->occlusion;\n            for (Render::PassCompute& compute : ssao) slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(compute));\n",
+   "replace": "            if (!ssao.empty()) pass->lighting.ambientOcclusion = camera.ssaoPictures->occlusion;\n            for (Render::PassCompute& compute : ssao) slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(compute));\n            slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(*prepass));\n",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: SSAO draws the opaque meshes' prepass*",
+   "expect": "\\[pp\\-world\\-order\\]"
+  },
+  {
+   "id": "pp-ssao-no-normals",
+   "what": "RD-28: SSAO does not bring the normal prepass (Bevy's SSAO requires NormalPrepass)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 4",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Prepass.cpp",
+   "find": "PrepassNeed need{camera, output, samples, normalPrepass || ssao, std::nullopt};",
+   "replace": "PrepassNeed need{camera, output, samples, normalPrepass, std::nullopt};",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's prepass need: SSAO brings the normals; not on a multisampled camera; none without a marker",
+   "expect": "\\[pp\\-need\\-ssao\\]"
+  },
+  {
+   "id": "ao-direct-light",
+   "what": "RD-28: the occlusion darkens the direct light as well (Bevy applies it to the indirect light only, pbr_fragment.wesl)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 5",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Pbr.hlsli",
+   "find": "light += PbrFromDirection(s, view.directional[i].towardLight.xyz) * view.directional[i].colour.rgb * shadow;",
+   "replace": "light += PbrFromDirection(s, view.directional[i].towardLight.xyz) * view.directional[i].colour.rgb * shadow * diffuseOcclusion;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; its direct light and a blended draw do not",
+   "expect": "\\[ss\\-ao\\-indirect\\-only\\]"
+  },
+  {
+   "id": "ao-no-multibounce",
+   "what": "RD-28: the occlusion is taken as it is, without Jimenez's multibounce for the base colour (Bevy's ssao_multibounce, ssao/utils.wesl)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 5",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Pbr.hlsli",
+   "find": "diffuseOcclusion = min(diffuseOcclusion, PbrSsaoMultibounce(ssao, baseColor));",
+   "replace": "diffuseOcclusion = min(diffuseOcclusion, float3(ssao, ssao, ssao));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; its direct light and a blended draw do not",
+   "expect": "\\[ss\\-ao\\-multibounce\\]"
+  },
+  {
+   "id": "ao-blended-reads",
+   "what": "RD-28: a draw not in the prepass reads the occlusion of the surface behind it (Bevy binds it the white fallback, mesh.rs)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 5",
+    "判定 L4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "AppendViewTextures(viewTextures, *lighting, R::InPrepass(draw), writes, bindings, tally.lastRefusal)",
+   "replace": "AppendViewTextures(viewTextures, *lighting, true, writes, bindings, tally.lastRefusal)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: StandardMaterial's ambient light takes the occlusion; its direct light and a blended draw do not",
+   "expect": "\\[ss\\-ao\\-blended\\]"
+  },
+  {
+   "id": "ssao-msaa",
+   "what": "RD-28: a multisampled camera runs SSAO too (Bevy's SSAO does not support MSAA; the declaration skips and counts it)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 4",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/include/engine/render/Prepass.hpp",
+   "find": "return ssao && samples > 1;",
+   "replace": "return ssao && samples > 1 && false;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's prepass need: SSAO brings the normals; not on a multisampled camera; none without a marker,render_extract: SSAO draws the opaque meshes' prepass*",
+   "expect": "\\[pp\\-(need\\-msaa|world\\-msaa\\-skipped)\\]"
+  },
+  {
+   "id": "ssao-chain-short",
+   "what": "RD-28: the depth chain gets one level fewer than the occlusion's shader samples (Bevy's five)",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 4",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Prepass.cpp",
+   "find": "for (std::uint32_t level = 0; level < ShaderAbi::kSsaoDepthLevels; ++level)",
+   "replace": "for (std::uint32_t level = 1; level < ShaderAbi::kSsaoDepthLevels; ++level)",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: SSAO's three passes: the chain from the depth*",
+   "expect": "\\[pp\\-ssao\\-chain\\]"
+  },
+  {
+   "id": "ssao-groups-floor",
+   "what": "RD-28: the occlusion's thread groups are rounded down: the viewport's last pixels are not computed",
+   "guards": [
+    "render RD-28",
+    "render-c-shadow-environment-declaration 5.3 point 4",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Prepass.cpp",
+   "find": "return (pixels + groupPixels - 1) / groupPixels;",
+   "replace": "return pixels / groupPixels;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: SSAO's three passes: the chain from the depth*",
+   "expect": "\\[pp\\-ssao\\-occlusion\\]"
+  },
+  {
+   "id": "shadow-engine-vertex",
+   "what": "A2 (E0 review): a shadow pass draws every caster with the Engine's vertex stage, not its material's own (the shadow is not where the mesh is drawn)",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 5.3 point 3",
+    "E0 review A2",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "ShaderIdFor(materials[item.material], VertexKey(ShaderPass::Prepass)) != ShaderId{} ? item.material : kEngineVertex",
+   "replace": "kEngineVertex",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a shadow pass draws a caster with its material's own vertex stage; casters of one mesh and vertex stage one draw",
+   "expect": "\\[pp\\-shadow\\-bins\\]"
+  },
+  {
+   "id": "prepass-engine-vertex",
+   "what": "A2 (E0 review): the device draws a prepass draw with the Engine's vertex stage though it names a material with its own (Bevy's prepass_vertex_shader)",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 5.3 point 3",
+    "E0 review A2",
+    "判定 L4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                    material = &materials[*draw.material];\n                    if (!vertexStageOf(*material, R::VertexKey(R::ShaderPass::Prepass), vertexStage)) continue;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu ssao: a material's own vertex stage moves the mesh in the prepass as in the 3D pass; the Engine's does not",
+   "expect": "\\[ss\\-vertex\\-prepass\\]"
+  },
+  {
+   "id": "variant-no-fallback",
+   "what": "RD-2: a prepass of a material without a prepass vertex variant falls back to nothing, not its main one (Bevy falls back to the material's vertex shader)",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 5.3 point 3",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
+   "find": "        if (available(main)) return main;\n",
+   "replace": "        (void)main;\n",
+   "target": "gyo_render_tests",
+   "cases": "render shader data: a material's prepass vertex variant; a prepass wants its main one where it has none; never a fragment one",
+   "expect": "\\[pp\\-variant\\-fallback\\]"
+  }
+ ]
+}

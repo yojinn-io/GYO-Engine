@@ -96,7 +96,9 @@ Base::Result<ShaderVariantKey, Failure> ReadKey(Reader& in, const Asset::LoadCon
     if (stage != static_cast<std::uint8_t>(ShaderStage::Vertex) && stage != static_cast<std::uint8_t>(ShaderStage::Fragment)) {
         return bad("the stage is not one of ShaderStage");
     }
-    if (pass != static_cast<std::uint8_t>(ShaderPass::Main)) return bad("the pass is not one of ShaderPass");
+    if (pass != static_cast<std::uint8_t>(ShaderPass::Main) && pass != static_cast<std::uint8_t>(ShaderPass::Prepass)) {
+        return bad("the pass is not one of ShaderPass");
+    }
     if (space != static_cast<std::uint8_t>(ColourSpace::Encoded) && space != static_cast<std::uint8_t>(ColourSpace::Linear)) {
         return bad("the colour space is not one of ColourSpace");
     }
@@ -104,6 +106,8 @@ Base::Result<ShaderVariantKey, Failure> ReadKey(Reader& in, const Asset::LoadCon
     if (dither != 0) return bad("the dither is not one this Engine reads");
     const ShaderVariantKey key{static_cast<ShaderStage>(stage), static_cast<ShaderPass>(pass), static_cast<ColourSpace>(space), false};
     if (key.stage != ShaderStage::Fragment && key.colourSpace != ColourSpace::Encoded) return bad("a colour space on a variant that has none");
+    // The prepass's fragment stage is the Engine's (ShaderPass; RC-C4-2): a material's prepass variant is a vertex stage.
+    if (key.pass == ShaderPass::Prepass && key.stage != ShaderStage::Vertex) return bad("a prepass variant of a stage other than Vertex");
     return key;
 }
 

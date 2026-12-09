@@ -1702,6 +1702,93 @@ TEST_CASE("render_extract: two cameras share the shadow array: each draws its ca
     CHECK_MESSAGE(textures.FindTarget(array) == nullptr, "[re-shadow-array-released] let go when no frame takes it");
 }
 
+TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three compute passes, then the scene on the prepass depth reading the occlusion") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::ScreenSpaceAmbientOcclusion{});
+    R::Mesh3d opaque;
+    opaque.model = HeldTriangle(1.0F);
+    game.Insert(3, opaque);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    R::Mesh3d blended = opaque;
+    blended.blend = R::BlendMode::Alpha;
+    game.Insert(4, blended);
+    Place(game, 4, 0.5F, 0.0F, 0.0F);
+    Frames(*p);
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    std::size_t prepassAt = all.size();
+    std::size_t sceneAt = all.size();
+    std::vector<std::size_t> computesAt;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (std::holds_alternative<R::PassDepth>(all[i])) prepassAt = i;
+        if (std::holds_alternative<R::PassCompute>(all[i])) computesAt.push_back(i);
+        if (std::holds_alternative<R::Pass3D>(all[i])) sceneAt = i;
+    }
+    REQUIRE_MESSAGE((prepassAt < all.size() && sceneAt < all.size() && computesAt.size() == 3), "[pp-world-passes] a prepass, three compute passes, a scene");
+    CHECK_MESSAGE((prepassAt < computesAt[0] && computesAt[2] < sceneAt), "[pp-world-order] the prepass, then SSAO, then the scene (its Prepass phase)");
+    const auto& prepass = std::get<R::PassDepth>(all[prepassAt]);
+    const auto& scene = std::get<R::Pass3D>(all[sceneAt]);
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((scene.depth && prepass.target == *scene.depth && prepass.clearDepth && !scene.clearDepth),
+                  "[pp-world-depth] the prepass clears the scene's depth; the scene keeps it");
+    CHECK_MESSAGE((prepass.normals && prepass.normals == camera->normals && textures.FindTarget(*prepass.normals) != nullptr &&
+                   textures.FindTarget(*prepass.normals)->format == R::RenderTargetFormat::Rgb10a2Unorm),
+                  "[pp-world-normals] SSAO asks for the normals: the camera's normal target");
+    CHECK_MESSAGE((scene.draws.size() == 2 && prepass.draws.size() == 1 && prepass.instances.size() == scene.instances.size()),
+                  "[pp-world-opaque] the opaque mesh in the prepass, the blended one not");
+    REQUIRE(camera->ssaoPictures.has_value());
+    const auto names = [&](const std::size_t i) {
+        const std::string* name = shaders.NameOf(std::get<R::PassCompute>(all[i]).shader);
+        return name != nullptr ? *name : std::string();
+    };
+    CHECK_MESSAGE((names(computesAt[0]) == "ssao_preprocess_depth.comp" && names(computesAt[1]) == "ssao.comp" && names(computesAt[2]) == "ssao_spatial_denoise.comp"),
+                  "[pp-world-shaders] Bevy's three: the depth chain, the occlusion, the denoise");
+    const auto& denoise = std::get<R::PassCompute>(all[computesAt[2]]);
+    CHECK_MESSAGE((scene.lighting.ambientOcclusion == camera->ssaoPictures->occlusion && denoise.outputs.size() == 1 &&
+                   denoise.outputs[0].target == camera->ssaoPictures->occlusion),
+                  "[pp-world-occlusion] the scene's view reads what the denoise writes");
+    CHECK_MESSAGE(std::get<R::PassCompute>(all[computesAt[0]]).inputs == std::vector<R::TextureId>{prepass.target}, "[pp-world-chain-input] the chain from the prepass depth");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[pp-world-rp3] every picture written before it is read");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    CHECK_MESSAGE((status != nullptr && status->SsaoSkipped() == 0), "[pp-world-none-skipped] none skipped");
+
+    // Multisampled: the prepass is drawn, SSAO is not (Bevy's SSAO wants one sample), counted for the program.
+    const R::SsaoPictures gone = *camera->ssaoPictures;
+    game.Insert(2, R::Msaa{});
+    Frames(*p);
+    const std::vector<R::RenderPass>& msaa = seen.back().all;
+    CHECK_MESSAGE((std::none_of(msaa.begin(), msaa.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassCompute>(pass); }) &&
+                   std::any_of(msaa.begin(), msaa.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); }) &&
+                   status->SsaoSkipped() == 1 && textures.FindTarget(gone.occlusion) == nullptr),
+                  "[pp-world-msaa-skipped] no SSAO with Msaa, counted; its pictures let go");
+
+    // A depth prepass alone: no normals, no compute pass; the scene keeps its depth.
+    game.Remove<R::Msaa>(2);
+    game.Remove<R::ScreenSpaceAmbientOcclusion>(2);
+    game.Insert(2, R::DepthPrepass{});
+    Frames(*p);
+    const std::vector<R::RenderPass>& depthOnly = seen.back().all;
+    const auto prepassOnly = std::find_if(depthOnly.begin(), depthOnly.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); });
+    REQUIRE(prepassOnly != depthOnly.end());
+    CHECK_MESSAGE((!std::get<R::PassDepth>(*prepassOnly).normals &&
+                   std::none_of(depthOnly.begin(), depthOnly.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassCompute>(pass); }) &&
+                   ScenePass() != nullptr && !ScenePass()->clearDepth && !ScenePass()->lighting.ambientOcclusion && status->SsaoSkipped() == 0),
+                  "[pp-world-depth-only] DepthPrepass: the depth alone");
+
+    // None: no prepass, the scene clears its own depth.
+    game.Remove<R::DepthPrepass>(2);
+    Frames(*p);
+    const std::vector<R::RenderPass>& none = seen.back().all;
+    CHECK_MESSAGE((std::none_of(none.begin(), none.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); }) &&
+                   ScenePass() != nullptr && ScenePass()->clearDepth),
+                  "[pp-world-none] no marker: no prepass");
+}
+
 TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);

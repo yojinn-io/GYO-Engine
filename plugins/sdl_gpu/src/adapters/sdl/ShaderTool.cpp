@@ -11,7 +11,7 @@
 //
 //   gyo_sdl_gpu_shader_tool --output <file.cpp> --include <dir> --formats spirv,dxil,metallib
 //                           [--work <dir>] [--xcrun <path>] [--deployment-target <version>]
-//                           --shader <name> <vertex|fragment> <file.hlsl> [--shader ...]
+//                           --shader <name> <vertex|fragment|compute> <file.hlsl> [--shader ...]
 //
 // Processing (a game's shader, a catalog entry of type "shader"; the processor command line of
 // docs/architecture/target/v2/asset.zh-Hant.md section 10, version 2): compiles one source once for each variant its
@@ -232,8 +232,10 @@ Options Parse(const int argc, char** argv) {
                 shader.stage = SDL_SHADERCROSS_SHADERSTAGE_VERTEX;
             } else if (stage == "fragment") {
                 shader.stage = SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT;
+            } else if (stage == "compute") {
+                shader.stage = SDL_SHADERCROSS_SHADERSTAGE_COMPUTE;
             } else {
-                Fail("unknown stage " + stage + " (vertex or fragment)");
+                Fail("unknown stage " + stage + " (vertex, fragment or compute)");
             }
             shader.path = value(i);
             options.shaders.push_back(std::move(shader));
@@ -422,6 +424,8 @@ struct Compiled {
 struct Result {
     const Shader* shader = nullptr;
     SDL_ShaderCross_GraphicsShaderResourceInfo resources{};
+    // A compute shader's (its resources and threads; resources above stay empty).
+    SDL_ShaderCross_ComputePipelineMetadata compute{};
     // A fragment shader's textures (ReflectSampled; a vertex shader's: none) and its SPIR-V's reflection.
     Sampled sampled;
     std::unique_ptr<SpirvReflection> reflection;
@@ -822,10 +826,17 @@ Result CompileShader(const Shader& shader, const Options& options) {
             result.spirv = CompileSpirv(shader, registers, options);
         }
     }
-    SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(result.spirv.data(), result.spirv.size(), 0);
-    if (metadata == nullptr) Fail(shader.path + ": cannot read what the shader uses: " + SDLError());
-    result.resources = metadata->resource_info;
-    SDL_free(metadata);
+    if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_COMPUTE) {
+        SDL_ShaderCross_ComputePipelineMetadata* metadata = SDL_ShaderCross_ReflectComputeSPIRV(result.spirv.data(), result.spirv.size(), 0);
+        if (metadata == nullptr) Fail(shader.path + ": cannot read what the compute shader uses: " + SDLError());
+        result.compute = *metadata;
+        SDL_free(metadata);
+    } else {
+        SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(result.spirv.data(), result.spirv.size(), 0);
+        if (metadata == nullptr) Fail(shader.path + ": cannot read what the shader uses: " + SDLError());
+        result.resources = metadata->resource_info;
+        SDL_free(metadata);
+    }
     result.reflection = std::make_unique<SpirvReflection>(result.spirv, shader.path + " (" + shader.name + ")");
     if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT) {
         result.sampled = ReflectSampled(*result.reflection);
@@ -895,12 +906,25 @@ std::string Source(const std::vector<Result>& results) {
     out += "const EmbeddedShader kShaders[] = {\n";
     for (const Result& result : results) {
         const std::string id = Identifier(result.shader->name);
-        const auto& r = result.resources;
-        out += "    {\"" + result.shader->name + "\", " +
-               (result.shader->stage == SDL_SHADERCROSS_SHADERSTAGE_VERTEX ? "ShaderStage::Vertex" : "ShaderStage::Fragment") +
-               ", {" + std::to_string(r.num_samplers) + ", " + std::to_string(r.num_storage_textures) + ", " +
-               std::to_string(r.num_storage_buffers) + ", " + std::to_string(r.num_uniform_buffers) + ", " +
-               std::to_string(result.sampled.viewTextures) + "}, k_" + id + "_compiled},\n";
+        const auto n = [](const std::uint32_t value) { return std::to_string(value); };
+        std::string resources;
+        const char* stage = "ShaderStage::Fragment";
+        if (result.shader->stage == SDL_SHADERCROSS_SHADERSTAGE_COMPUTE) {
+            const auto& c = result.compute;
+            stage = "ShaderStage::Compute";
+            resources = "{.samplers = " + n(c.num_samplers) + ", .storageTextures = " + n(c.num_readonly_storage_textures) +
+                        ", .storageBuffers = " + n(c.num_readonly_storage_buffers) + ", .uniformBuffers = " + n(c.num_uniform_buffers) +
+                        ", .readWriteStorageTextures = " + n(c.num_readwrite_storage_textures) +
+                        ", .readWriteStorageBuffers = " + n(c.num_readwrite_storage_buffers) + ", .threadsX = " + n(c.threadcount_x) +
+                        ", .threadsY = " + n(c.threadcount_y) + ", .threadsZ = " + n(c.threadcount_z) + "}";
+        } else {
+            const auto& r = result.resources;
+            if (result.shader->stage == SDL_SHADERCROSS_SHADERSTAGE_VERTEX) stage = "ShaderStage::Vertex";
+            resources = "{.samplers = " + n(r.num_samplers) + ", .storageTextures = " + n(r.num_storage_textures) +
+                        ", .storageBuffers = " + n(r.num_storage_buffers) + ", .uniformBuffers = " + n(r.num_uniform_buffers) +
+                        ", .viewTextures = " + n(result.sampled.viewTextures) + "}";
+        }
+        out += "    {\"" + result.shader->name + "\", " + stage + ", " + resources + ", k_" + id + "_compiled},\n";
     }
     out += "};\n\n} // namespace\n\nstd::span<const EmbeddedShader> EmbeddedShaders() noexcept { return kShaders; }\n\n";
     out += "} // namespace GYO::Plugins::SDLGPU\n";

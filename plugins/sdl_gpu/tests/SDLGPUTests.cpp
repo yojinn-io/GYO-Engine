@@ -174,6 +174,32 @@ TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what 
     }
 }
 
+TEST_CASE("sdl_gpu shaders: the prepass's normal stage and SSAO's compute shaders use what render's ABI says; their thread groups its group sizes") {
+    const G::EmbeddedShader* normals = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kPrepassNormalFragmentSource)));
+    const G::EmbeddedShader* chain = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoPreprocessDepthSource)));
+    const G::EmbeddedShader* ssao = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoSource)));
+    const G::EmbeddedShader* denoise = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kSsaoSpatialDenoiseSource)));
+    REQUIRE_MESSAGE((normals != nullptr && chain != nullptr && ssao != nullptr && denoise != nullptr), "[sg-ssao-embedded] they are embedded");
+    CHECK_MESSAGE((normals->stage == G::ShaderStage::Fragment && normals->resources.samplers == 0 && normals->resources.uniformBuffers == 0 &&
+                   normals->resources.storageBuffers == 0),
+                  "[sg-ssao-normals] the prepass's normal stage reads nothing");
+    struct Expected {
+        const G::EmbeddedShader* shader;
+        std::uint32_t inputs;
+        std::uint32_t outputs;
+    };
+    for (const Expected& e : {Expected{chain, 1, Abi::kSsaoDepthLevels}, Expected{ssao, 2, 2}, Expected{denoise, 2, 1}}) {
+        const G::ShaderResources& r = e.shader->resources;
+        CHECK_MESSAGE((e.shader->stage == G::ShaderStage::Compute && r.samplers == e.inputs && r.readWriteStorageTextures == e.outputs &&
+                       r.uniformBuffers == 1 && r.storageTextures == 0 && r.storageBuffers == 0 && r.readWriteStorageBuffers == 0),
+                      "[sg-ssao-compute] " << e.shader->name << ": a sampler per input, a storage texture per output, the parameters");
+        CHECK_MESSAGE(!e.shader->compiled.empty(), "[sg-ssao-compiled] at least one format is embedded");
+    }
+    CHECK_MESSAGE((chain->resources.threadsX * 2 == Abi::kSsaoDepthGroupPixels && chain->resources.threadsY * 2 == Abi::kSsaoDepthGroupPixels &&
+                   ssao->resources.threadsX == Abi::kSsaoGroupPixels && denoise->resources.threadsY == Abi::kSsaoGroupPixels && chain->resources.threadsZ == 1),
+                  "[sg-ssao-groups] the depth pass's thread does 2 x 2 pixels of a 16 x 16 group; the others' groups are 8 x 8");
+}
+
 TEST_CASE("sdl_gpu present: render's PresentMode falls back along Bevy's chain to what the window supports") {
     using PM = GYO::Engine::Render::PresentMode;
     using SM = G::SwapchainPresentMode;

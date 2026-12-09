@@ -129,6 +129,21 @@ struct CameraPicture final {
     friend bool operator==(const CameraPicture&, const CameraPicture&) = default;
 };
 
+// A camera's SSAO targets (C declaration 5.3 point 4; Prepass.hpp's PrepassTargets makes them): the depth chain (its
+// viewport rounded up to kSsaoDepthGroupPixels on each side, kSsaoDepthLevels levels, R16Float, storage, read between
+// its texels linearly), the noisy occlusion and the depth differences (the viewport's size; R16Float and Rgba8Unorm,
+// storage, read by the nearest), and the occlusion its lit materials read (R16Float, storage, its target's size: written
+// at its viewport's place). Each is written whole by its pass every frame before anything reads it (RP-3).
+struct SsaoPictures final {
+    TextureId depthChain{};
+    TargetSize depthChainSize{};
+    TextureId noisy{};
+    TextureId depthDifferences{};
+    TextureId occlusion{};
+
+    friend bool operator==(const SsaoPictures&, const SsaoPictures&) = default;
+};
+
 // The render World's targets for those cameras (render-pipeline declaration 16, revision 16.8; D declaration 2.3), all
 // following their camera target's size:
 // - a picture per camera (Rgba16Float with Hdr, else Rgba8Unorm; read between its texels linearly): the camera's phases
@@ -139,8 +154,8 @@ struct CameraPicture final {
 // - with Msaa: a multisampled picture of the same format, which its phases up to Transparent draw on and a PassResolve
 //   then averages into the picture; never sampled.
 // - with Hdr and Fxaa: a picture of bytes (Rgba8Unorm) its tonemapping writes and its FXAA pass reads.
-// - a depth per camera target and samples with such a camera on it (Depth), which every 3D camera on that target with
-//   those samples tests and writes (Pass3D::depth), with a picture or not: one depth per target and samples, as Bevy's
+// - a depth per camera target and samples with such a camera, or a camera with a prepass, on it (Depth), which every 3D
+//   camera on that target with those samples tests and writes (Pass3D::depth), with a picture or not: one depth per target and samples, as Bevy's
 //   ViewDepthTexture keyed by (target, msaa) (bevy_core_pipeline/src/core_3d/mod.rs:699-700), so a viewmodel camera
 //   that keeps the depth (Camera3dDepth{false}) keeps the world camera's when the two take the same samples.
 struct CameraPictures final {
@@ -162,9 +177,19 @@ struct CameraPictures final {
     [[nodiscard]] std::optional<TextureId> DepthOf(const std::optional<TextureId>& output, std::uint32_t samples) const noexcept;
 };
 
+// A camera target and samples a 3D camera draws a prepass on (Prepass.hpp): it needs the depth of that target and
+// samples, with a picture or not (Bevy's prepass writes the ViewDepthTexture, bevy_core_pipeline/src/prepass/node.rs).
+struct CameraDepthNeed final {
+    std::optional<TextureId> output;
+    std::uint32_t samples = 1;
+
+    friend bool operator==(const CameraDepthNeed&, const CameraDepthNeed&) = default;
+};
+
 // Keeps the targets of each of needs (made the first time, kept while the camera draws on the same target with the same
-// need) and a depth for each camera target and samples they draw with, and lets go of the others: a camera that does
-// not draw this frame, or draws with another need, a target and samples no such camera draws with, has none.
-void SyncCameraPictures(std::span<const CameraPictureNeed> needs, RenderTextures& textures, CameraPictures& pictures);
+// need) and a depth for each camera target and samples they or depths draw with, and lets go of the others: a camera
+// that does not draw this frame, or draws with another need, a target and samples no such camera draws with, has none.
+void SyncCameraPictures(std::span<const CameraPictureNeed> needs, RenderTextures& textures, CameraPictures& pictures,
+                        std::span<const CameraDepthNeed> depths = {});
 
 } // namespace GYO::Engine::Render

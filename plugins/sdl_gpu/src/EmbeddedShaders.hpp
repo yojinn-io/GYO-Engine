@@ -21,6 +21,8 @@ enum class ShaderFormat : std::uint8_t {
 enum class ShaderStage : std::uint8_t {
     Vertex = 1,
     Fragment,
+    // A compute shader (render's PassCompute): made as a compute pipeline, not a shader.
+    Compute,
 };
 
 // The shader's code in one format, with its entry point in that format (SPIRV-Cross names "main" "main0" in Metal).
@@ -30,14 +32,21 @@ struct CompiledShader final {
     std::string_view entryPoint;
 };
 
-// What the shader uses, read from its SPIR-V by the tool (SDL_GPUShaderCreateInfo wants it), and which of its samplers
-// are the view's textures (render's ShaderAbi.hpp, kViewTextures: a set of bits).
+// What the shader uses, read from its SPIR-V by the tool (SDL_GPUShaderCreateInfo and SDL_GPUComputePipelineCreateInfo
+// want it), and which of its samplers are the view's textures (render's ShaderAbi.hpp, kViewTextures: a set of bits). A
+// compute shader's storage textures and buffers are its read-only ones; its read-write ones and its threads in a group
+// are its own (0 for the other stages).
 struct ShaderResources final {
     std::uint32_t samplers = 0;
     std::uint32_t storageTextures = 0;
     std::uint32_t storageBuffers = 0;
     std::uint32_t uniformBuffers = 0;
     std::uint32_t viewTextures = 0;
+    std::uint32_t readWriteStorageTextures = 0;
+    std::uint32_t readWriteStorageBuffers = 0;
+    std::uint32_t threadsX = 0;
+    std::uint32_t threadsY = 0;
+    std::uint32_t threadsZ = 0;
 };
 
 struct EmbeddedShader final {

@@ -98,6 +98,12 @@ enum class RenderTargetFormat : std::uint8_t {
     // Bevy's Rgba16Float main texture, bevy_render/src/camera.rs:799-801). Its colours are ColourSpace::Linear's; sampled
     // as stored, so as linear light.
     Rgba16Float,
+    // R, G, B 10 bits each, A 2 bits, unsigned normalized: a camera's normal prepass (C declaration 5.3 point 2; Bevy's
+    // NORMAL_PREPASS_FORMAT, bevy_core_pipeline/src/prepass/mod.rs:59). Data, not colour: sampled as stored.
+    Rgb10a2Unorm,
+    // One 16-bit float: data a compute pass writes and samples (SSAO's depth chain and its occlusion, C declaration 5.3
+    // point 4; Bevy's R16Float, bevy_pbr/src/ssao/mod.rs:306-315,553-555). Sampled as stored.
+    R16Float,
 };
 
 // What the colours on a target stand for (render-pipeline declaration 16.8): the one rule every pass on it follows, a
@@ -114,14 +120,22 @@ enum class ColourSpace : std::uint8_t {
     // decoded twice).
     Linear,
 };
+// A data target (normals, a compute pass's values) holds values as they are: Linear, never encoded or decoded.
 [[nodiscard]] constexpr ColourSpace ColourSpaceOf(const RenderTargetFormat format) noexcept {
-    return format == RenderTargetFormat::Rgba16Float ? ColourSpace::Linear : ColourSpace::Encoded;
+    switch (format) {
+    case RenderTargetFormat::Rgba8Unorm:
+    case RenderTargetFormat::Depth: return ColourSpace::Encoded;
+    case RenderTargetFormat::Rgba16Float:
+    case RenderTargetFormat::Rgb10a2Unorm:
+    case RenderTargetFormat::R16Float: return ColourSpace::Linear;
+    }
+    return ColourSpace::Encoded;
 }
 // Whether a texture's texels sample as linear light (else as bytes).
 [[nodiscard]] constexpr bool SampledAsLinear(const TextureFormat format) noexcept {
     return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;
 }
-[[nodiscard]] constexpr bool SampledAsLinear(const RenderTargetFormat format) noexcept { return format == RenderTargetFormat::Rgba16Float; }
+[[nodiscard]] constexpr bool SampledAsLinear(const RenderTargetFormat format) noexcept { return ColourSpaceOf(format) == ColourSpace::Linear; }
 
 struct TextureDesc final {
     std::uint32_t width = 0;
@@ -196,6 +210,13 @@ struct RenderTargetDesc final {
     // fewer draws it with the most it takes for every target format, so a colour target and its depth stay alike
     // (counted by the backend).
     std::uint32_t samples = 1;
+    // Its levels, 1 to TextureMaxLevels of its size (C declaration 1.2 point 6; Design Invariant RD-2): each half the one
+    // above it, as a texture's. A pass draws on level 0; a compute pass writes any level (ComputeOutput::level), and a
+    // shader samples them all. More than one level is a plane of one sample, of a format other than Depth.
+    std::uint32_t levels = 1;
+    // A compute pass may write it (PassCompute::outputs; Bevy's TextureUsages::STORAGE_BINDING). Only a plane of one
+    // sample of format Rgba8Unorm, Rgba16Float or R16Float is.
+    bool storage = false;
 
     friend bool operator==(const RenderTargetDesc&, const RenderTargetDesc&) = default;
 };

@@ -11,6 +11,7 @@ add_library(gyo_render STATIC
     src/MaterialLoader.cpp
     src/Pipeline2d.cpp
     src/Pipeline3d.cpp
+    src/Prepass.cpp
     src/Render.cpp
     src/RenderTargetCache.cpp
     src/RenderTargets.cpp

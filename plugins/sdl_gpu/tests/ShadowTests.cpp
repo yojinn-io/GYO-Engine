@@ -166,7 +166,7 @@ struct ShadowCase {
                 depth.layer = layer;
                 depth.clearDepth = !(scene.keepLastLayer && layer + 1 == scene.layers.size());
                 depth.clipFromWorld = PictureClip();
-                for (const Occluder& o : scene.layers[layer]) depth.draws.push_back(QuadOf<R::MeshDraw>(depth, o.x0, 0.0F, o.x1, 8.0F, o.z));
+                for (const Occluder& o : scene.layers[layer]) depth.draws.push_back(QuadOf<R::DepthDraw>(depth, o.x0, 0.0F, o.x1, 8.0F, o.z));
                 commands.passes.emplace_back(std::move(depth));
             }
         }
@@ -181,7 +181,7 @@ struct ShadowCase {
             R::PassDepth depth;
             depth.target = *plane;
             depth.clipFromWorld = PictureClip();
-            depth.draws.push_back(QuadOf<R::MeshDraw>(depth, 0.0F, 0.0F, 4.0F, 8.0F, 0.2F));
+            depth.draws.push_back(QuadOf<R::DepthDraw>(depth, 0.0F, 0.0F, 4.0F, 8.0F, 0.2F));
             commands.passes.emplace_back(std::move(depth));
         }
         R::Pass3D pass;
