@@ -86,4 +86,13 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（�
   修正：`PbrCubeDirection` 直接從 `viewBuffer[0]` 讀列（實機上這個變體 11 個讀數與 Metal 一致，方向案通過）。
   突變 `env-rotation-ignored` 的 find 照新程式更新，重跑 killed。
   未查：同樣經由複製的 GpuView 讀的其他陣列（cascade 的 `clipFromWorld[4]`）——陰影測試在 WARP 上通過，沒有另做探測。
+- 根因確認（使用者要求在本卡反組譯確認）：DXIL 不是由 HLSL 直接編成，而是 HLSL →（DXC）→ SPIR-V →（SPIRV-Cross，SM 6.0）→ HLSL →（DXC）→ DXIL
+  （`ShaderTool.cpp:855-864`）。修正前的 SPIR-V 型別正確（`vec4[3]`、ArrayStride 16、offset 4160），
+  SPIRV-Cross 產生的 HLSL 卻是雙層迴圈 `_486[i][j] = asfloat(viewBuffer.Load4(j * 16 + i * 16 + 4160))`：
+  多一層迴圈、float4 截成 x、offset 為 (i+j)*16（DXC 為此警告 implicit truncation）。這解釋了實機與 WARP 的全部讀數。
+  上面寫的「DXC 編出的 DXIL 排錯」是當時的推論，不對：錯在 SPIRV-Cross 的 `read_access_chain_array`（直接載入一個向量陣列成員時），DXC 只是照它編。
+  struct 整體載入時其中的陣列（cascade 的 `clipFromWorld[4]`、grading 的 `balance[3]`）是單層迴圈、正確；
+  修正後 Engine 的 37 個 shader 都沒有錯的載入（DXIL 編譯無此警告；陣列載入只在 4 個 standard 系列，都是 struct 成員）。
+  釘住的 SPIRV-Cross 1a6169566 與上游 main 41c2648c7 的相關四個函式逐字相同，上游看來未修（未以上游版本實跑）。
+  證據在本機 `build/evidence/v8-arch-gyo2-render-c3/dxil-analysis/`。`Pbr.hlsli` 的註解改成這個原因。
 

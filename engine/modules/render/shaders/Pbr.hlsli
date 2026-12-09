@@ -203,8 +203,10 @@ float3 PbrRadianceSampleDirection(float3 N, float3 R, float roughness)
 
 // A world direction in the environment's cubes: turned by its rotation (GpuView::environmentRotation). Not mirrored in z
 // (Bevy negates z, its world being right-handed; GYO's is left-handed as a cube's space is, C declaration 4.3 point 5).
-// The rows are read from the view's buffer, not from a copy of the view: DXC's DXIL of a copied GpuView gave every row
-// the rows' x (the first row) or nothing (the others) on Direct3D 12, hardware and WARP alike; SPIR-V and Metal did not.
+// The rows are read from the view's buffer, not from a copy of the view: Direct3D 12's DXIL is made from the SPIR-V
+// through SPIRV-Cross's HLSL, which loads an array of vectors taken on its own from a byte address buffer wrongly (a
+// second loop, each float4 cut to its x: spirv_hlsl.cpp's read_access_chain_array). The arrays it loads within a whole
+// struct (GpuCascade's, GpuColorGrading's) are right.
 float3 PbrCubeDirection(float3 world)
 {
     return float3(dot(viewBuffer[0].environmentRotation[0].xyz, world), dot(viewBuffer[0].environmentRotation[1].xyz, world),
