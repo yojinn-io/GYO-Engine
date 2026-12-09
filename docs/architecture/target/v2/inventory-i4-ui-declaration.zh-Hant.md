@@ -1,0 +1,307 @@
+# I4-ui 背包畫面：事前宣告（`v8-arch-gyo2-inventory-i4-ui`）
+
+任務卡 2026-12-09（主會話開卡，使用者說「全部開」）。範圍照 [I4 統合宣告](inventory-i4-integration-declaration.zh-Hant.md)（以下稱「I4 統合」）第 3.2 節 I4-ui 一列，加上研究 #471（[遊戲內的情境資訊顯示](research/ingame-info-display-research.zh-Hant.md)，draft，以下稱「研究」）Q4 A 的一層 hover tooltip。形狀（S4′、S6′、S11、S12、S13）由 I4 統合定，本份不改，要改就照 I4 統合第 4.2 節回去改。
+
+本份只寫 I4-ui 的範圍、怎麼做、怎麼驗。核准前不實作；核准後也先停下，等前置合併（第 8 節）。作者 Opus 5.5／high。
+
+修訂 0（2026-12-09）：初稿。讀的現況：gyo2 `e487f7b13`（含 #450 I4-move、#448 倉庫頁、#432 I4-data）；研究讀 PR #471 的分支 `claude/gyo2-ingame-info-research-fa1065`。
+
+---
+
+## 0. 結論先講
+
+**遊戲的例子**：撤離中按 Tab，畫面中間打開背包，游標出現。左邊是自己的 7 格（主武器、副武器、口袋 4 格、背包格），中間是背著的背包的 6 格，右邊是正在搜的屍體（翻出來的件才出現，旁邊有「搜索中」）。把口袋的釘子拖到背包的第 3 格放開 → Client 送 `ItemRequest{Move}`；Match 做完、結果複製回來，釘子才從口袋消失、出現在背包。按住 Shift 拖一疊 → 跳出數量框（滑桿，預設一半）→ 確認後送 `Split`。拖到格子外面放開 → 送 `Drop`。游標停在一格上 0.5 秒，旁邊出現小框：名字、數量、一兩行說明（重量、價值、效果數值這幾行等資料有了才出現）。被拒絕時畫面下方一行字說原因（「その枠には入りません」）。再按 Tab 或 Esc 關掉，游標自動回到瞄準。
+
+**結論**：
+
+1. **全部在遊戲層**（`games/object_fps_pvp/src/client/` 新檔＋`ClientWorld.cpp` 只加登記與 Tab 的接線），不改 S11 的 wire、不改 `PlayerInput` 的 Codec、不改漏斗。
+2. **要使用者決定 3 題**（第 9.1 節）：
+   - **Q1**　拖放與「游標下是哪一格」由誰認：`gyo.ui` 加通用的指標事件（**推薦 A**，Bevy、Godot 都在引擎），或遊戲用 `HitTestUiLayout` 自己組。**前提發現**：研究假設「hover＝焦點已在 `gyo.ui`」，但格子要放在 `fixed_step_list` 裡，而清單樣板禁止可互動元素（`UiValidation.cpp:335`），所以格子拿不到焦點、也拿不到 hover。
+   - **Q2**　倉庫頁（#448 的 ▲▼＋按鈕）改不改成同一套拖放：**推薦 A**，本批一起改（同一個畫面元件，資料來源換成存檔）。
+   - **Q3**　背包開著時能不能走：**推薦 A**，WASD 與蹲照常、視角與射擊停。
+3. **不預測**：照 I4-move 第 4.7 節，物品等 Match 的結果才動；等的時候那格變暗。
+4. **前置**：#450 的重構卡、卡 1（物品顯示欄位）、卡 2（`gyo.ui` 換行與 binding 位置）合併；Q1 選 A 時再加拖放事件那一份；翻找的欄等 I4-search，屍體的案例等 I4-death。
+5. 粗估 4.75 天（Q2 選 B 時 3.75 天）。
+
+---
+
+## 1. 現況（讀程式得到的，gyo2 `e487f7b13`）
+
+| 項目 | 現況 | 出處 |
+|---|---|---|
+| Tab | 現在是「放開／拿回指標」：`Controls::Apply` 裡 `frame.tab` 切換 `captured_`；放開會被 `PauseOnRelease` 當成要暫停 | `present/Controls.cpp:71-76`；`ClientWorld.cpp:674`、`:2097-2101` |
+| 暫停的判定 | `pauseAsked = (before && !Captured()) \|\| escape \|\| focusLost`；`PauseOnRelease` 只在 `GamePage::Playing` 跑，所以先換頁、下一幀框出現才放開指標，不會觸發暫停（倉庫頁、商人都是這樣） | `ClientWorld.cpp:674`、`:3451` |
+| 框與指標 | 有可輸入、已顯示的 UI root 時 `uiHasPointer`，Controls 放開指標；進 `Playing` 時 `EnterPlaying` 要指標＝框消失就自動交回（`-cursor-return-after-ui`、`-pointer-on-enter` 已做） | `ClientWorld.cpp:633-646`、`:2093-2096`；`Controls.cpp:65-67` |
+| 頁 | `GamePage { Loading, Playing, Paused, Leaving, Talk, Shop, Stash }`；出發時關掉 Talk、Shop、Stash | `client/Pages.hpp:24-30` |
+| 倉庫頁 | 兩張清單（存檔的「身上」、倉庫），▲▼ 選、預ける／取り出す按鈕；直接改存檔，不經 Match | `ClientWorld.cpp:2293-2440`；`client/Stash.cpp` |
+| 物品請求 | `ClientItemRequests`：編號、待結果的請求、最近 16 筆結果（`recent`）；現在只有 G 鍵送 `Drop` | `client/ItemRequestsSent.hpp:28-46`、`.cpp:33-75` |
+| S11 | `ItemOp{Move, Split, Drop}`、11 種拒絕；`OutOfReach`＝不在自己的樹裡（不是距離） | `world/ItemRequests.hpp:37-74` |
+| 格 | 角色 7 格（`primary`、`secondary`、`pocket_1..4`、`backpack`）；出貨背包 `pack_basic` 6 格（種類 `pack`） | `assets/object_fps_pvp/characters/player/character.json:13-21`；`items/pack_basic/item.json` |
+| `gyo.ui` 的指標 | `UiInput` 有按下、按住、放開；按鈕在**按下**時觸發；只有滑桿會「抓住」（`capturedElement`）；指標移到可互動元素上就給它焦點 | `ui/include/engine/ui/UiTypes.hpp:173-188`；`ui/src/UiRuntime.cpp:1213-1282` |
+| 清單裡的互動 | `fixed_step_list` 的樣板**禁止可互動元素**；排版結果有 `listItemIndex`，`HitTestUiLayout(..., interactiveOnly=false)` 公開 | `ui/src/UiValidation.cpp:335`、`:359`、`:401`；`UiRuntime.hpp:26-34`、`:52-53` |
+| 游標換算 | `world_ui` 把視窗的邏輯像素換成 root 的視窗像素（乘 `scaleFactor`、減 `viewportPosition`），只在 `UpdateUi` 內部做 | `world_ui/src/WorldUiModule.cpp:294-297` |
+| `world_ui` 的預設鍵 | Tab／Shift+Tab 是 UI 的焦點前後 | `world_ui/include/engine/world_ui/WorldUiModule.hpp:7-10` |
+| 安全屋 | 場地規則 `entry_empty`：World 裡的玩家空手進場；倉庫頁改的是存檔 | `assets/object_fps_pvp/stages/safehouse.json` |
+
+---
+
+## 2. 前提表
+
+| 前提 | 誰定的 | 掛在它上面的決定 |
+|---|---|---|
+| Tab 開關背包；開著時游標放開、可拖放 | 使用者（HANDOFF `v8-arch-gyo2-i4-ui-tab-cursor-drag`） | 第 4.1 節；Tab 不再放開指標 |
+| UI 框關掉後游標自動交回 | 使用者（`-cursor-return-after-ui`、`-pointer-on-enter` (4)） | 關背包走 `EnterPlaying` 的路 |
+| S11 的形狀（Move／Split／Drop、拒絕只說發生什麼） | I4 統合、I4-move | UI 只送這三種；沒有「對調」（第 9.2 節第 7 條） |
+| 不預測（M3） | I4-move 第 4.7 節 | 等結果才動，第 4.4 節 |
+| 只有一層 hover tooltip、不做詳細面板 | 使用者（研究 Q4 A） | 第 4.5 節 |
+| `gyo.ui` 只補換行與 binding 決定顯示、位置；tooltip 的延遲與內容由作者組 | 使用者（研究 Q5 A） | tooltip 用卡 2 的機制；Q1 是另一件事（拖放），不推翻 Q5 |
+| 顯示名稱、說明放 `item.json` 並進 digest，顏色不進 | 使用者（研究 Q3 A′） | tooltip 讀卡 1 定的欄位 |
+| tooltip 的數值文字從效果資料產生 | 使用者（研究第 4.5 節「好，記進文件」） | 效果的形狀在修正值批；本批留那幾行的位置 |
+| 「Engine 只提供機制」；「多家開源都這樣就別頭鐵」 | AGENTS §1-1；使用者（`engine-not-rigid-for-authors`） | Q1 推薦 A |
+
+**Engine 還是作者**：拖放與 hover 的**手勢辨認**（按在哪、移了多少算拖、放在哪）任何 UI 都用得到，Bevy、Godot 都放引擎（第 5 節）——這是 Q1。拖放的**意思**（送哪一種請求、哪格收什麼、畫面怎麼排）是遊戲的，本批做。
+
+---
+
+## 3. 範圍
+
+### 3.1 做
+
+1. 新頁 `GamePage::Inventory`：Playing 時 Tab 開、Tab 或 Esc 關；開著不暫停（World 照跑，單機也一樣）；關上游標自動交回；出發時與自己死亡時關掉。
+2. `present::Controls` 拿掉 Tab 放開指標那條（Tab 的意思改成背包，由頁處理）；Q3 選 A 時，背包開著仍讀移動鍵。
+3. 背包畫面：自己的格、穿戴的容器（沿樹往下，每個容器一區，不寫死層數）、正在搜的 holder（翻出的件與進度，照 I4-search）。
+4. 操作 → S11：拖放＝`Move`；Shift＋拖放＝數量框 → `Split`；拖到格外＝`Drop`。
+5. 等結果時的顯示、拒絕原因的文字、疊只併了一部分時的「N 個残り」。
+6. hover tooltip（研究 Q4 A）：延遲與重新計時照 Godot、位置翻邊照 Godot／Bevy `Popover`、值放呈現檔；名字與說明讀卡 1 的欄位；重量、價值、效果數值的行留位置（沒有資料就不顯示）。
+7. （Q2 選 A）倉庫頁改用同一個畫面元件與拖放。
+8. 測試、D184 突變、dev_log、物品統合與 I4 統合的實作狀態欄。
+
+### 3.2 不碰
+
+漏斗與規則（I4-move）；S11 的 wire（照 S11）；`PlayerInput` 的 Codec；第三人稱的畫法；詳細面板（Q4）；tooltip 的 Engine 機制（卡 2）；Q1 選 A 時 `gyo.ui` 的拖放事件本身（另一份，第 9.3 節）；物品圖示（沒有美術）；手把與鍵盤操作背包（第 9.2 節第 11 條）；翻找的規則與「能不能從屍體拿」（I4-search）；屍體怎麼來（I4-death）。
+
+---
+
+## 4. 設計
+
+### 4.1 頁與輸入
+
+- **開**：`GamePage::Playing` 時 Tab 按下 → 請求 `GamePage::Inventory`（死了、出發中不開）。框出現的下一幀 Controls 因 `uiHasPointer` 放開指標；`PauseOnRelease` 只在 Playing 跑，不會暫停（同倉庫頁）。
+- **關**：Inventory 時 Tab 或 Esc → `GamePage::Playing`；`EnterPlaying` 要指標，框消失那一幀拿回（自動交回）。Esc 在背包裡只關背包，不開暫停。
+- **失焦**：背包開著時視窗失焦，背包照開；回來時指標還是框的（不暫停）。
+- **`world_ui` 的 Tab**：預設對應會把 Tab 也當成「焦點下一個」。關背包那一幀框就要消失，焦點移動沒有可見的後果；不關掉預設對應（Engine 的預設不動）。
+- **Controls 的 Tab**：`Controls.cpp:71-76` 那條拿掉，`ControlsFrame::tab` 不再進 Controls。Tab 放開指標原是 master 的規則，`-pointer-on-enter` (3) 已寫明留給 I4-ui 改。
+- **（Q3 選 A）走路**：Inventory 時 Controls 收「只通移動」的旗標：`forward`、`right`、`crouch` 照讀，視角、射擊、跳、互動、換槍、丟（G）不讀。`PlayerInput` 的欄位不變，只是填法不同。
+
+### 4.2 畫面
+
+- **一個 canvas `inventory`**（放在 `ui/pvp_game.json`，和倉庫頁同一份文件；版本照卡 2 升過的）。三欄：自己、穿戴的容器、正在搜的 holder；沒穿背包時中欄寫「背包なし」，沒在搜時右欄不顯示。
+- **格＝`fixed_step_list` 的一列**（面板＋文字；顏色由 binding 選：空、有、等結果、拖的來源、可放／不可放）。每一區的 binding 由遊戲沿 `ItemIn` 的樹算：holder 的格清單（角色資料的裝備欄、物品的 `container`）逐格填，格名用 holder 的格名。
+- **讀哪個 World**：Client 的 Sim World 是 Match 複製來的（自己的容器內容看得到，I4-move 第 4.6 節）；單機是 Solo World。讀法同 `GroundView` 的「放不放得下」（`HeldEntries`）。
+- **拖著的東西**：一個跟著游標的小框（卡 2 的「位置由 binding 決定」），拖的時候 tooltip 不顯示。
+
+### 4.3 操作 → 請求
+
+| 手勢 | 送什麼 | 備註 |
+|---|---|---|
+| 從格 A 拖到格 B 放開 | `Move{item=A 的件, holder=B 的 holder, slot=B 的格號}` | B 有同種的疊：Match 併；有別的件：Match 回 `SlotTaken`（不在 Client 對調） |
+| Shift＋拖到格 B 放開 | 數量框（`horizontal_slider`，1～疊數−1，預設一半，確定／取消；Esc 取消）→ `Split{item, holder, slot, count}` | 不是疊（或疊數 1）時照一般拖放 |
+| 拖到三欄以外放開 | `Drop{item}` | 容器連內容一起（S8′） |
+| 拖了又放回原格、或移動沒超過門檻 | 不送 | 門檻照 Q1 的答案（A：Engine 的值；B：遊戲常數放呈現檔） |
+| 從翻找欄拖到自己的格 | 照 I4-search 定案 | 現在的 `Move` 對不在自己樹裡的件回 `OutOfReach`（`ItemRequests.hpp:59`）；怎麼拿屍體裡的件是 I4-search 的事 |
+
+G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
+
+### 4.4 等結果、顯示結果
+
+- 送出後，那件的格標「等結果」（變暗），直到該請求的結果到（`ClientItemRequests::pending` 拿掉它）。樹由複製或 Solo 的執行改，畫面每幀照樹重算，不自己搬。
+- 被拒絕：畫面下方一行，`ItemRefusal` → 文字（日文；格式照卡 1 定的 line ID＋樣板）。成功但 `left > 0`：「N 個残り」。只顯示最近一筆（讀 `ClientItemRequests::recent` 的最後一筆，關掉背包時不清）。
+- 結果到得比複製早或晚都可以：格子顯示的是樹，「等結果」只看 `pending`。
+
+### 4.5 hover tooltip（研究 Q4 A）
+
+| 項目 | 做法 | 依據 |
+|---|---|---|
+| 何時出現 | 游標停在有物品的格上，延遲到了才出現；延遲值放呈現檔（預設 0.5 s） | Godot `gui/timers/tooltip_delay_sec`（`core/config/project_settings.cpp:1862`） |
+| 重新計時 | 換了格、或游標移動超過 5 px 才重新計時；用真實時間（暫停、慢動作照常） | Godot `scene/main/viewport.cpp:2155-2167`（研究 3.2） |
+| 位置 | 游標＋偏移；超出右或下邊就翻到另一側，還不行就貼邊 | Godot `viewport.cpp:1714-1750`；Bevy `bevy_ui_widgets/src/popover.rs:64-92`、`:228-238`（研究 3.1） |
+| 內容 | 名字（卡 1 的顯示名稱；顏色若卡 1 有視覺欄位就用）、疊數或彈數、一兩行說明（卡 2 的換行，最多行數放呈現檔）；重量、價值、效果數值的行：資料沒有就不顯示（I5、修正值批來了接上） | 研究 Q4 A、第 4.5 節 |
+| 拖的時候 | 不顯示 | 拖的框跟著游標，擋住 tooltip 的位置 |
+
+延遲計時、重新計時、翻邊是純函式（`present/` 的新檔，同 `Controls`），單元測試直接測。
+
+### 4.6 翻找的欄（等 I4-search）
+
+右欄的資料（holder 是哪個、翻出了哪些、進度）照 I4-search 定案；看不到的件（N1 藏起來的）Client 根本沒有，所以不畫佔位，只畫「搜索中」與進度。屍體的格清單照 S13 的「死者的角色資料」。地上的背包先當案例，屍體等 I4-death。
+
+### 4.7 倉庫頁（Q2）
+
+- **選 A 時**：倉庫頁＝同一個畫面元件，右欄換成「倉庫」。左、中欄讀存檔的「身上」樹（不是 World 的；安全屋的 World 玩家空手進場，`entry_empty`）。拖放的意思：身上 → 倉庫＝`PutAway`；倉庫 → 身上的某格＝新的存檔操作「放到指定格」（`Stash.cpp` 加一個，放不放得下仍用 `CarriedPlacer` 的檢查）；身上 ↔ 身上＝存檔裡搬。結果文字照現在的 `StashMoveText`。▲▼ 與兩個按鈕拿掉。不經 Match 照舊。
+- **選 B 時**：倉庫頁不動，畫面元件做成不依賴 World（輸入是「格的清單＋件」，輸出是「把 X 放到 Y」），之後另一批接上。
+
+### 4.8 程式放哪
+
+- 新檔：`client/InventoryScreen.{hpp,cpp}`（頁、binding、手勢 → 請求、結果文字）、`present/InventoryTooltip.{hpp,cpp}`（計時與翻邊的純函式；Q1 選 B 時拖的門檻也在這）。
+- `ClientWorld.cpp` 只加：登記、Tab 開頁、`ClosesOnDeparture` 加 Inventory。#450 的重構卡也改這個檔，本批排在它之後（第 8 節）。
+- `ClientItemRequests` 加一個「UI 要送的 op」佇列（現在只有 `dropAsked`）；送與重送照 I4-move 的同一條路。
+
+---
+
+## 5. 別家對照（路徑相對 `~/Code/GitHome`；Bevy `6a911653f`）
+
+| 問題 | Bevy | Godot | 撤離射擊類〔知〕 | 本份 |
+|---|---|---|---|---|
+| 拖放的手勢由誰認 | 引擎：`bevy_picking` 的 `PointerDragStart`、`PointerDragDrop`（`crates/bevy_picking/src/events.rs:396`、`:521`），拖的開始在 `:1187` 發出；UI 節點經 picking 拿到 | 引擎：`Control::get_drag_data`／`can_drop_data`／`drop_data`／`set_drag_preview`（`scene/gui/control.h:718-721`），門檻 `gui.drag_threshold`（`scene/main/viewport.cpp:2072`） | — | Q1 |
+| 拖放的意思 | app 的 observer | 遊戲覆寫 `_drop_data` | 遊戲 | 遊戲（4.3） |
+| tooltip | 核心沒有；`Popover` 只管位置 | 引擎整套 | 格旁小框 | 作者用卡 2 的機制組（研究 Q5 A） |
+| 拆疊 | — | — | 塔科夫 Shift＋拖出數量框〔知〕；Minecraft 右鍵拿一半〔知〕 | Shift＋拖出數量框（第 9.2 節第 6 條） |
+| 開背包時能不能走 | — | — | 塔科夫、Rust 可以走〔知，未確認〕 | Q3 |
+| 對調兩格 | — | — | 塔科夫可以〔知〕 | 不做（S11 沒有對調；兩個請求不是原子的） |
+
+撤離射擊類只憑記憶（I4 統合第 2.1 節已記 wiki 擋自動讀取），只取概念。
+
+---
+
+## 6. 判定與比對值
+
+- **不改既有測試的判定**，除了 Tab：`ControlsTests.cpp` 裡「Tab 放開／拿回指標」的案例要改成「Tab 不動指標」——這是使用者改了 Tab 的意思（`-i4-ui-tab-cursor-drag`），照「改判定的檢證」五點寫在實作 PR：①原本守的性質（Tab 能放開指標）②緩的面（Tab 不再放開）③緊的面（背包頁測 Tab 開關）④放開指標的性質仍由 Esc、失焦、框的案例守住 ⑤證據的測試名。
+- Q2 選 A 時，`StashTests.cpp` 現有的 `PutAway`／`TakeOut` 案例照舊要過（存檔操作不改）；▲▼ 的 action 拿掉，若有測 action id 的案例照上面五點寫。
+- **核心 PvP**（`object_fps_pvp_core_script`）：腳本不按 Tab、不開背包；`res` 行與 coverage 行改前改後逐行相同。`rulesDigest`、net 的協議 hash 不變（本批不加規則、不加訊息）。
+
+---
+
+## 7. 測試與突變
+
+### 7.1 新測試（本機＋L1 三平台；標籤照檔案原本的）
+
+| 檔 | 測什麼 |
+|---|---|
+| `tests/object_fps_pvp/ControlsTests.cpp` | Tab 不動指標；（Q3 選 A）只通移動時 forward／right／crouch 照讀、視角與射擊不讀 |
+| `tests/object_fps_pvp/InventoryTooltipTests.cpp`（新） | 延遲到了才出現；換格、移動超過 5 px 重新計時，沒超過不重來；翻右、翻下、兩邊都放不下貼邊；（Q1 選 B）拖的門檻 |
+| `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格不送；等結果的標記；拒絕的文字、`left` 的文字；tooltip 的內容（沒有重量資料時那行不出現） |
+| 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄只出現翻出的件；從右欄拿（照 I4-search 的請求） |
+| `tests/object_fps_pvp/client/StashTests.cpp`（Q2 選 A） | 存檔的「放到指定格」：放得下、格的種類不對、格有件、層數超過 |
+
+### 7.2 突變（D184：只跑相關的）
+
+新突變（ids `pvp-i4u-`，加在 `games/object_fps_pvp/docs/mutations.json`），每個寫明殺它的測試與預期訊息：
+
+| id | 改什麼 | 該被誰抓 |
+|---|---|---|
+| `pvp-i4u-tab-pauses` | 開背包時暫停 | 開著不暫停 |
+| `pvp-i4u-no-return` | 關背包不要指標 | 關了指標交回 |
+| `pvp-i4u-move-slot-off` | 送的格號差 1 | 拖放送 `Move` |
+| `pvp-i4u-split-whole` | 數量框的上限是疊數 | `Split` 的數量 |
+| `pvp-i4u-drop-inside` | 拖到格外不送 `Drop` | 拖出去送 `Drop` |
+| `pvp-i4u-predict` | 送出時先在畫面上搬 | 等結果的標記、binding 照樹 |
+| `pvp-i4u-tip-no-rearm` | 移動超過 5 px 不重新計時 | `InventoryTooltipTests` |
+| `pvp-i4u-tip-no-flip` | 超出右邊不翻 | `InventoryTooltipTests` |
+| `pvp-i4u-walk-look`（Q3 選 A） | 只通移動時也讀視角 | `ControlsTests` |
+| `pvp-i4u-stash-slot`（Q2 選 A） | 「放到指定格」不查格的種類 | `StashTests` |
+
+改到的既有檔若有既有突變的 `find`，照 D184 一起跑；合併前在背景完整跑一次。
+
+---
+
+## 8. 批次（一條線、一個 PR：本 draft PR 接著放實作）
+
+**前置（核准後停下，等主會話通知）**：#450 的重構卡（純淨 Code Review #1–6、#8、#11，改 `ClientWorld.cpp`）、卡 1（`item.json` 顯示欄位）、卡 2（`gyo.ui` 換行與 binding 位置）合併；Q1 選 A 時拖放事件那一份也要先合。第 5 步等 I4-search 合併（屍體的案例等 I4-death）。
+
+| 步 | 內容 | 模型／檔位 | 估時 |
+|---|---|---|---|
+| 1 | 頁與輸入：`GamePage::Inventory`、Tab／Esc、Controls 拿掉 Tab、（Q3）只通移動、不暫停、指標交回；ControlsTests、InventoryScreenTests 的頁段 | Opus／high | 0.5 天 |
+| 2 | 畫面：canvas、三欄的 binding（樹 → 格）、等結果、結果文字 | Opus／high | 0.75 天 |
+| 3 | 操作：拖放、Shift 拖的數量框、拖出去丟；`ClientItemRequests` 的 op 佇列（Q1 選 A：讀 `gyo.ui` 的事件；B：`present/` 的手勢） | Opus／high | 0.75 天 |
+| 4 | tooltip：計時與翻邊的純函式、內容的 binding、呈現檔的值 | Opus／high | 0.5 天 |
+| 5 | 翻找的欄（I4-search 合併後） | Opus／high | 0.5 天 |
+| 6 | （Q2 選 A）倉庫頁換成同一個元件、存檔的「放到指定格」 | Opus／high | 1 天 |
+| 7 | 突變、核心 PvP 改前改後、設計審查、純淨 Code Review、dev_log、實作狀態欄；L1 三平台（自己 dispatch、`gh run watch --interval 60`、只開一個）；合併前完整突變重跑 | 同左 | 0.75 天 |
+| | 合計 | | 4.75 天（Q2 選 B：3.75 天） |
+
+**下段**（UI；讀的資料由 I4-move、I4-search、卡 1 定）。實作 Opus／high；設計審查 Opus／high（第 3 步後、第 7 步各一次，只給程式與本份，看有沒有加守衛、加特例、繞過機制）；純淨 Code Review 用 `pure-code-reviewer`、Opus／high（普通功能，照 2026-12-09 的試行：機制級才用 Fable；起動時以 model 參數指定 opus，報告寫明與實作同模型），prompt 只給 git 範圍。I4 統合第 3.2 節寫的是「純粹 Code Review 一律 Fable」，本份照主會話開卡時的指定，差異寫在這裡。
+
+### 8.1 停止條件
+
+1. 要改 S4′、S6′、S11、S12、S13 的形狀（例：要「對調」、要一種新 op）→ 停，回 I4 統合，交使用者核准。
+2. 要動 Engine（`gyo.ui`、`world_ui`、`window`）→ 停，交使用者（Q1 的答案以外）。
+3. 既有測試要改判定才過（第 6 節列的以外）→ 停，照「改判定的檢證」寫明再交。
+4. 核心 PvP 的 `res` 行或 coverage 行改前改後不同 → 停，查原因。
+5. 卡 1、卡 2、I4-search 的定案和本份引用的不合（例：卡 2 的位置 binding 不能跟游標）→ 停，交主會話。
+6. 任一步超過自己估時的 1.5 倍，或合計超過 7.1 天（4.75 × 1.5），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
+7. 需要 Linux 主機的步驟 → 等使用者說可以。
+
+### 8.2 和其他卡碰不碰到同一批檔
+
+- `ClientWorld.cpp`：#450 的重構卡、卡 1、安全屋 E2（#469）都改它。本批排在它們之後，只加登記與 Tab 的接線；新邏輯放新檔。
+- `ui/pvp_game.json`：卡 1（倉庫頁顯示名稱）、卡 2（文件版本）會改；本批在它們之後加 canvas。
+- `client/ItemRequestsSent.*`：I4-search 可能加「從 holder 拿」的請求；後合的一方 merge gyo2（不 rebase）。
+- `Stash.cpp`（Q2 選 A）：卡 1 改倉庫頁的顯示名稱；本批在卡 1 之後。
+
+---
+
+## 9. 決策點
+
+### 9.1 要使用者決定的
+
+**Q1　拖放與「游標下是哪一格」由誰認**
+
+前提：格子要放在 `fixed_step_list` 裡（格數由資料決定），而清單樣板禁止可互動元素（`UiValidation.cpp:335`），所以格子拿不到焦點、也拿不到 hover；`gyo.ui` 也沒有拖放（按鈕在按下時觸發，只有滑桿會「抓住」，`UiRuntime.cpp:1228-1282`）。研究 4.3.3 寫的「hover＝焦點已在 `gyo.ui`」對清單裡的格不成立。
+
+| | 選項 | 取捨 |
+|---|---|---|
+| **A** | `gyo.ui` 加通用的指標事件：游標下的元素（含清單的第幾列）、拖的開始（按下的元素＋列、移動超過門檻）、放下（放開時游標下的元素＋列）；遊戲只把事件翻成請求 | 照 Bevy（`bevy_picking/src/events.rs:396`、`:521`）與 Godot（`control.h:718-721`、`viewport.cpp:2072`），兩家都在引擎；任何 UI 都用得到（地圖編輯器之後也會要）；要另一份 Engine 工作（上段：`gyo.ui` 的文件格式要能標「可拖、可放」，或放寬清單樣板的規則），最好和卡 2 的 v4 併成一次升版；I4-ui 多等一份 |
+| B | Engine 不動；遊戲讀 root 的 `UiRootState::runtime`，每幀 `EvaluateLayout`＋`HitTestUiLayout(..., false)` 找游標下的格，自己認拖的開始與放下 | 不等 Engine；但要在遊戲重做 `world_ui` 內部的游標換算（`WorldUiModule.cpp:294-297`）與「抓住」——研究 Q5 否掉 C 的理由（在遊戲重做 Engine 已有的命中與座標換算）同樣適用；之後別的畫面要拖放時再寫一次，或那時再搬進 Engine（保守的選項通常就留著了） |
+
+**推薦 A**。理由：兩家成熟方案都把拖放的手勢放在引擎、意思交給遊戲，和 AGENTS §1-1 的分法一致；B 的膠水正是研究 Q5 不要的那種。A 的 Engine 工作由誰做（併進卡 2 或另開）是主會話的安排；本份不做。
+
+**Q2　倉庫頁（#448）改不改成同一套拖放**
+
+| | 選項 | 取捨 |
+|---|---|---|
+| **A** | 本批一起改：倉庫頁＝同一個畫面元件（右欄是倉庫），讀存檔的樹；加一個存檔操作「放到指定格」；▲▼ 與按鈕拿掉 | 一套操作（Tab 背包與倉庫一樣）；I4 統合 3.3 已預期共用；少開一個 PR；+1 天，排在卡 1 之後（卡 1 也改倉庫頁） |
+| B | 本批不動，元件做成不依賴 World，之後另一批接 | 本批小；有一段時間兩種操作並存；後續批容易被往後排 |
+| C | 倉庫頁一直用 ▲▼ | 最省；操作不一致 |
+
+**推薦 A**。理由：使用者要的是「打開、拖過去」這一套操作，倉庫頁是同一件事換資料來源；元件反正要做，接上存檔只多一個存檔操作。
+
+**Q3　背包開著時能不能走**
+
+| | 選項 | 取捨 |
+|---|---|---|
+| **A** | WASD 與蹲照常；視角、射擊、跳、互動、換槍、G 不讀 | PvP 裡開背包不會變成站著挨打；撤離射擊類的慣例〔知，未確認：塔科夫、Rust〕；Controls 多一個「只通移動」的狀態 |
+| B | 背包開著時所有遊戲輸入停（現在任何框都是這樣） | 最簡單、和倉庫頁與商人一致；開背包＝停下 |
+
+**推薦 A**。理由：撤離射擊的背包是在戰場上開的（倉庫頁、商人在安全屋）；成本只在 `present::Controls`，`PlayerInput` 不變。這題是手感的取捨、別家只有記憶可查，所以交使用者。
+
+### 9.2 本卡自己判的（隨本份核准）
+
+1. Tab 不再放開指標（`-pointer-on-enter` (3) 已留給 I4-ui）；Esc 在背包裡只關背包。
+2. 背包是新的一頁 `GamePage::Inventory`（同倉庫頁的做法），不是疊在 Playing 上的框；出發時與自己死亡時關掉。
+3. 背包開著不暫停，單機也不暫停（World 照跑，同倉庫頁）。
+4. 三欄；穿戴的容器沿樹往下，每個容器一區（現在的資料只有一層：背包不能進背包），不寫死層數。
+5. 拖放的意思只有 S11 的三種；拖回原格、移動不到門檻不送。
+6. 拆疊：Shift＋拖 → 數量框（`gyo.ui` 已有的 `horizontal_slider`，預設一半）。比過的：Shift＋拖直接拆一半（不能選數量）、右鍵拖拿一半〔Minecraft，知〕。理由：子彈的疊常要拿特定數量。
+7. 不在 Client 對調兩格（放到有別的件的格＝Match 回 `SlotTaken`，顯示原因）。對調要兩個請求、不是原子的；真要對調得改 S11（I4 統合），本批不提。
+8. 不預測：等結果時變暗，畫面照樹。
+9. 拒絕原因只顯示最近一筆，一行；文字格式照卡 1 的 line ID＋樣板。
+10. tooltip：延遲預設 0.5 s、5 px 重新計時、真實時間、翻邊，值放呈現檔；拖的時候不顯示。
+11. 手把與鍵盤操作背包不做（清單裡的格拿不到焦點，Q1 選 A 之後再看）。
+12. 物品用文字顯示（顯示名稱＋數量），沒有圖示（沒有美術）。
+13. Tab 在安全屋也開背包，顯示 World 的樹（安全屋空手進場，所以多半是空的）；存檔的「身上」在倉庫頁看（Q2）。
+
+### 9.3 要轉給其他卡的（主會話轉）
+
+- **給卡 2（或主會話另開）**：Q1 選 A 時的 `gyo.ui` 指標事件（游標下的元素與列、拖的開始與放下、門檻）；以及「位置由 binding 決定」要能跟著游標（拖的框、tooltip 用）。
+- **給 I4-search**：(1) 從正在搜的 holder 拿已翻出的件，請求長什麼樣（現在 `Move` 對不在自己樹裡的件回 `OutOfReach`）；(2) Client 拿得到的「正在搜哪個 holder」與進度。本份照它的定案畫。
+- **給卡 1**：tooltip 讀的欄位（顯示名稱、說明、顏色）與拒絕原因的 line ID 樣板，照卡 1 定案用。
+- **給研究 #471**：4.3.3「鍵盤或手把選到一格時…hover＝焦點已在 `gyo.ui`」對清單裡的格不成立（第 9.1 節 Q1 的前提）。
+
+---
+
+## 10. 沒查到、未確認的
+
+- macOS 在視窗有焦點但沒點擊時能不能直接重新鎖住游標（`-cursor-return-after-ui` 留下的未確認）；本批的 headless 測試看不到，要 L3 實機看。
+- 撤離射擊類的操作（Shift 拖、開背包能走、對調）只憑記憶。
+- 卡 2 的「位置由 binding 決定」能不能做到每幀跟著游標，要看卡 2 的定案（停止條件 5）。
+- I4-search 的請求與進度的形狀未定（照它的定案）。
+- 沒跑任何程式、沒建置；現況全部照 gyo2 `e487f7b13` 的源碼讀出。
