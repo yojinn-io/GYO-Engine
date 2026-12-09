@@ -1,6 +1,6 @@
 # 2026-12-09 渲染管線線 F2：LOD 漸變（`v8-arch-gyo2-render-f2`）
 
-Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `gyo2`；F1 的 PR #419 已合併），新 PR（base `gyo2`）。作者 Opus 5.5／high。宣告：[F 段小宣告](../architecture/target/v2/render-pipeline-f-declaration.zh-Hant.md)第 2 節（實作時的調整在第 2.11 節）。
+Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `gyo2`；F1 的 PR #419 已合併），PR #467（base `gyo2`，draft）。作者 Opus 5.5／high。宣告：[F 段小宣告](../architecture/target/v2/render-pipeline-f-declaration.zh-Hant.md)第 2 節（實作時的調整在第 2.11 節）。
 
 ## 前提
 
@@ -92,3 +92,9 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
 - 純淨 11 的「多餘的 `discard`」與數字字面值：和 Bevy 的 `visibility_range_dither`（`pbr_functions.wesl:78-95`）逐行相同，留著方便對照。
 - 純淨 7 的「併進 `ExtractMeshes3d`」：Kernel 的 System 參數上限 16，`ExtractMeshes3d` 已滿（第 2.11 節第 3 點）。
 - 純淨 14：`ResolveVariantBy` 的順序兩軸時讀得懂，照審查意見不動。
+
+## L1
+
+- `c03aeb4af` 之上 merge gyo2（`f121c58e7`，帶進 #463，和本批的檔不重疊）。手動 dispatch 的 run 48243285367：linux-x64、macos-arm64 success；windows-x64 在審查修正推上時還在跑，沒等它結束（被 `0aa480b6c` 取代）。
+- `0aa480b6c`（審查後的修正）：run 48249538439，linux-x64、windows-x64、macos-arm64 都是 success（Linux 的 gpu 測試在 Lavapipe 上，`sdl_gpu.lod_fade` 在內）。第 2.8 節的「Lavapipe 上綁不起來或像素數不同 → 停下」沒有碰到。
+- 之後 gyo2 又前進（#450 等，和本批的檔不重疊），合併前再 merge 一次。

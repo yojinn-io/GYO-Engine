@@ -1,6 +1,6 @@
 # 渲染管線 F 段「效能」小宣告（`v8-arch-gyo2-render-f`）
 
-2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：F1 已合併（#419）。F2 實作中（2026-12-09，render、shader、mesh_render、sdl_gpu 都已實作，本機 cpu／gpu 測試通過；第 2.11 節是實作時的調整與既有判定的改動；突變、審查、PR、L1 進行中；合併前核准待交）。小宣告修訂 1（2026-12-03）。第 4 節的四題已定（HANDOFF `v8-arch-gyo2-render-f-q`）：Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A。**
+2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：F1 已合併（#419）。F2 已實作、合併前核准待交（2026-12-09，PR #467，head `0aa480b6c`：L1 三平台 success，run 48249538439；突變 25/25；設計審查與純淨 Code Review 已處理。第 2.11 節是實作時的調整，第 12 點是既有判定的改動，第 13 點是審查後的修正；交使用者決定的見 dev_log〈沒改、交合併前核准的〉）。小宣告修訂 1（2026-12-03）。第 4 節的四題已定（HANDOFF `v8-arch-gyo2-render-f-q`）：Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A。**
 
 總宣告是 [render-pipeline-declaration.zh-Hant.md](render-pipeline-declaration.zh-Hant.md)（下稱「總宣告」）；本頁是它第 5 節 F1、F2 兩批的小宣告。C、D、E 三段同時另有卡在寫，為了不和它們搶總宣告的節號，F 段開分頁（總宣告第 5 節的 F1、F2 兩行指到這裡）。用詞、前提標記（〔Engine〕〔作者〕）、查證等級（〔源〕〔文〕〔知〕）、「卡片判」照總宣告開頭。
 
