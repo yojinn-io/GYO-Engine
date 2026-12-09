@@ -49,14 +49,14 @@ Engine 機制
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
 │  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
-├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批等 S1
+├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批 #443 已合併（`420f91344`，S1 #441 先合）
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
-├─ 大地圖剩的：S5 km² 量測（使用者 11-26 擱著）、S7 代理網格（狀態未確認）
+├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
-└─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
+└─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429，draft、未合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
 ```
 
 | 項目 | 卡／PR | 狀態 | 依據 |
@@ -66,46 +66,20 @@ Engine 機制
 | 渲染 E 效果 | `local_cd56e4e7`／#418 | Q-E1-1 B、Q-E1-2 A 已定（`-render-e-q`），新增 E0；已核准（`-approve-415-420`） | 同上；E3 要 B4、C4 |
 | 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），已核准（`-approve-415-420`） | 同上；F2 和大地圖 S7 的交界 |
 | I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），已核准（`-approve-415-420`）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
-| 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），已核准（`-approve-415-420`） | 研究 #373、`-skill-cutscene-research-held` |
+| 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場），已核准（`-approve-415-420`）；產品批 #443 已合併（`420f91344`） | 研究 #373、`-skill-cutscene-research-held` |
 | loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`） | — | 未開卡；範圍兩層（過場 → 片段素材；場景／關卡 → 過場 timeline）；合併前由產品自己把過場素材列進下一個場景的 Ready 群組；原估約 8 個測試、6～8 條突變（只算第一層，第二層待該批估） | `-cutscene-7b-loader-deps`、`-cutscene-assets-follow-scene`；Bevy `bevy_asset/src/loader.rs:672`、`:735`、`bevy_asset/src/server/mod.rs:1160-1171` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
 | Match 換 World 驗證 | — | 未排（第二期：S0 → E2） | #414 安全屋研究 D2（修訂 5 定 A1：同一個 Match 程序換 World）、S0 |
 | 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
-| 大地圖 S5／S7 | — | S5 擱著；S7 未確認 | `-s5-on-hold`、`-big-map-*` |
+| 大地圖 S5／S7 | — | S5 已量完（#364）；S7 延後（宣告） | `-s5-on-hold`、`-big-map-*` |
 | 地圖 mesh 轉化 | — | 未排；歸屬未判（Engine 的 mesher、地圖工具、還是遊戲） | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
 
 **渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波開頭 E0（材質的 vertex shader 與 `MaterialShader`／`ShaderData` 的形狀，容得下 C4 prepass 與 F2 dither 的 variant 軸，vertex 階段預留相機軸與 LOD 的 range 表、相機位置；`-render-e-q`、`-render-f-q`），之後 C2、C4、D1、D2、E1、E2（D 卡內 D2 的 A4 基盤改動〔相機畫面一般化，Q-D2-1 A〕先於 D1）；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
 
-## 功能線總覽（2026-12-09 起；使用者「你下次做東西可以先把整條線記下來，我看到你可以封存背包卡，我都還以為做完了呢。」）
+## 功能線總覽
 
-一條功能線分成多張卡時，整條線列在這裡：已合併、進行中、排隊、更後面。單張卡做完能封存，不代表線做完；說「可以封存」時一併說這條線還剩什麼。合併後改狀態，不刪列。
-
-```text
-背包線（統合 inventory-integration、I4 統合 inventory-i4-integration）
-├─ 已合併
-│  ├─ I1（含 W1）｜武器規則表、物品定義、物品實體、裝備欄、子彈是物品
-│  ├─ I2｜地上的物品、撿起
-│  ├─ 存檔批 #404｜進場的「身上」（存檔、上繳 wire）
-│  ├─ 商人 #411｜商人給物品
-│  ├─ I4-net #415｜N1 跟隨實體可藏、N2 每 tick 新實體上限
-│  ├─ I4-data #432｜容器、背包穿戴格、「身上」是一棵樹
-│  ├─ I4-move #450（2026-12-09）｜ItemRequest：搬、拆、丟、撿進容器
-│  └─ 安全屋 S4 倉庫頁 #448｜▲▼ 與按鈕，不是拖放
-├─ 進行中（2026-12-09 使用者「全部開」）
-│  ├─ I4-death｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，寫宣告）
-│  ├─ I4-search｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，寫宣告）
-│  ├─ I4-ui｜背包畫面、拖放、hover tooltip（local_83d2c4ed，寫宣告；實作等 #450 重構卡、卡 1、卡 2、I4-search）
-│  ├─ 卡 1 焦點卡｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，寫宣告；實作等 #450 重構卡與 E2）
-│  └─ 卡 2 gyo.ui｜文字換行、binding 決定顯示與位置（local_3aa1242d，寫宣告）
-├─ 排隊
-│  └─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
-└─ 更後面
-   ├─ I5 格子、轉向、重量
-   ├─ I6 護甲｜I7 戰利品點
-   ├─ 物品的標籤與效果（#471 第 4.5 節方向；形狀和修正值批 S10、技能線一起定）
-   └─ 背包完成後重新設計數值分布（`-stat-layout-redesign-after-inventory`）
-```
+整條功能線（已合併／進行中／排隊／更後面）在 [`feature-lines.zh-Hant.md`](feature-lines.zh-Hant.md)（2026-12-09 起；使用者「你下次做東西可以先把整條線記下來…」「其他的功能也是一樣的。」）。說某張卡「可以封存」時，一併說它那條線還剩什麼。
 
 ## 實作段（統合核准之後；現在）
 
