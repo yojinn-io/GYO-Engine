@@ -92,3 +92,12 @@ PR 線合併前的完整重跑另外背景跑（D184）。
 - L1 第二輪（run 48516193397）：windows-x64、linux-x64 過；macos-arm64 仍是 `object_fps_pvp.client.4` 逾時（300.05 秒），其餘 309 個過。gyo2 最近三次 L1 的 client.4 是 282.57、293.70、284.87 秒（逾時 300 秒），本來就快撞線。
 - 本批有沒有讓它變慢：本機（Mac Intel，RelWithDebInfo）把本批與 E3（#478 的 head `ba8dc7dd6`，等於 D3 之前的 gyo2）的 client 測試交替各跑兩次：`1:6` 區段 E3 19／20 秒、D3 19／20 秒；`31:` 區段（client.4）E3 125／117 秒、D3 117／128 秒。沒有差別。第一次不交替量到的 2.5 倍是機器負載（load average 約 22），不算。本批的新 System 在沒有 TAA 相機時都提早返回。
 - 所以 client.4 逾時是 gyo2 既有的餘裕不足，不是本批造成。E2 #469 的 `41c3701cd` 已照耗時把 client 測試重切成四段；#469 合併後 merge gyo2 重跑 L1。
+
+## 合併 gyo2（#469、#468）
+
+- 編號：主會話給 D3 的正式號 RD-31（TAA）、RD-32（前一幀）；RD-30 是 C3 的環境。改了 `render.zh-Hant.md`、兩處註解、`taa_mutations.json` 的 guard。
+- 衝突 7 個檔，解法寫在合併 commit。要記的兩件：
+  - C3 把 3D pass 的 instance 綁定延到第一個 draw（天空先畫時，D3D12 會讀到沒綁的 slot）。TAA prepass 的前一幀 instance 綁定跟著移到同一處。手動突變（拿掉這個綁定）讓 `sdl_gpu taa` 在 Metal 上 SIGABRT，表示有走到；不是判定抓的，所以不算判定殺掉。
+  - 語意衝突：C3 的 `sdl_gpu environment` Hdr 案假設 tonemapping pass 會編碼。修訂 1 之後它寫線性光，改用 `AppendTonemapped`（tonemapping 加輸出 pass）。`PipelineFullscreen` 多了 `moreFormats`，天空的初始化補 `{}`。
+- D184：find 落在解衝突寫出的行上的突變：0 個。`render_mutations.json` 的 4 個 find（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）在 gyo2 上本來就找不到，不是這次造成。
+- Mac：建置 0 warning；cpu|shader 312/312；sdl_gpu 的 gpu 24/24。L1 見 PR。
