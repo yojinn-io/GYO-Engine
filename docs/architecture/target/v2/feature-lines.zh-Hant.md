@@ -270,7 +270,7 @@
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
 └─ 更後面
-   └─ （無）
+   └─ 物品編輯器｜使用者構想、未開卡；改物品名等顯示資料（`item.json`），經資料契約交接；前置：卡 1 #473 的物品資訊資料化完成（`-1210-473-item-names-and-item-editor`）
 ```
 
 依據：
@@ -280,6 +280,7 @@
 - #461 `29f179dec`；`-1208-merge-434`「T0 合併後開『三個原始碼掃描』小卡」、`-approve-461`。
 - T1～T5：`tools-port-declaration.zh-Hant.md` 第 6 節；順序 `-tools-port-q1-audio-first`、`-1204-approve-428-416`。
 - **未確認**：T1 卡有沒有開。HANDOFF 只有「照宣告順序開工：T0 → T1a／T1b → …」（`-1204-approve-428-416`），沒有 T1 的開卡紀錄；遠端沒有 tools-audio 的分支。
+- 物品編輯器：HANDOFF `v8-arch-gyo2-1210-473-item-names-and-item-editor`（使用者原話「後續我會加一個物品編輯器來改（要等物品資訊資料化完成）」）。
 - **衝突（文件內）**：`tools-port-declaration.zh-Hant.md` 第 22～23 行「現況」仍寫 T0「實作中」；git 上 #434 已合併。
 
 ---
