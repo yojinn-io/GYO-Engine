@@ -340,12 +340,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 
 | 卡 | 碰到的 | 怎麼辦 |
 |---|---|---|
-| I4-death（`local_78be620d`，draft #476） | `PvpWorld.cpp`（權威登記與 net 的尾端加 `Corpse`、`ShowPlayers`、`Depart`／`DepartVacant`／`SettleRounds`）、`Rules.cpp`（只改 digest 的格式標籤 `rules/11`：`death` 升第 2 版、不加種類；我加 `search` 種類也改它）、`WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles`；`MoveItems` 看它的 Q2（推薦 C：死亡用獨立的 `LeaveCorpses`、不動 `MoveItems`；選 A 時死亡進 `MoveItems` 開頭、佔第 16 個參數——本批的 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query，不需要新參數，兩種都不衝突） | 動工前互傳行號；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。已對齊（修訂 1）：屍體的交互由本批加；屍體上的件 I4-death 先全部藏、本批換成「只給已翻出的人」。修訂 7 確定（#476 修訂 4）：I4-death 的 Q2 定 D。
-  - 新開 set `ItemMoveSet`：label 放在 `GroundItems.hpp`，在 Fixed schedule 宣告，排在 `JudgeShots` 之後；成員 `LeaveCorpses` → `MoveItems`，`MoveItems` 照舊排在 `JudgeInteractions` 之後。
-  - `MoveItems` 的簽名不動，只在登記時多加 `mount.sets`。
-  - 新 S11：Match 上改物品位置的 System 都要進這個 set。本批的拿、放、Q1 C 的整個撿起都在 `MoveItems` 裡，所以已經在 set 裡。`SearchItems` 只寫 `Searching`、`Revealed`，不改物品位置，所以不入 set，照舊排在 `MoveItems` 之後。
-  - I4-death 也改 `GroundItems.cpp` 的 `RegisterGroundItems`（約 :508-521）和 `GroundItems.hpp`。本批會在同一處加 `SearchItems` 的登記，動工前互傳行號。
-  - 屍體在死亡那一步 PostUpdate 結尾的同步點才出現，所以翻找從下一步起才能開始（屍體一案的測試照這個寫）。 |
+| I4-death（`local_78be620d`，draft #476） | `PvpWorld.cpp`（權威登記與 net 的尾端加 `Corpse`、`ShowPlayers`、`Depart`／`DepartVacant`／`SettleRounds`）、`Rules.cpp`（只改 digest 的格式標籤 `rules/11`：`death` 升第 2 版、不加種類；我加 `search` 種類也改它）、`WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles`；`MoveItems` 看它的 Q2（推薦 C：死亡用獨立的 `LeaveCorpses`、不動 `MoveItems`；選 A 時死亡進 `MoveItems` 開頭、佔第 16 個參數——本批的 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query，不需要新參數，兩種都不衝突） | 動工前互傳行號；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。已對齊（修訂 1）：屍體的交互由本批加；屍體上的件 I4-death 先全部藏、本批換成「只給已翻出的人」。修訂 7 確定（#476 修訂 4）：I4-death 的 Q2 定 D。<br>・新開 set `ItemMoveSet`：label 放在 `GroundItems.hpp`，在 Fixed schedule 宣告，排在 `JudgeShots` 之後；成員 `LeaveCorpses` → `MoveItems`，`MoveItems` 照舊排在 `JudgeInteractions` 之後。<br>・`MoveItems` 的簽名不動，只在登記時多加 `mount.sets`。<br>・新 S11：Match 上改物品位置的 System 都要進這個 set。本批的拿、放、Q1 C 的整個撿起都在 `MoveItems` 裡，所以已經在 set 裡。`SearchItems` 只寫 `Searching`、`Revealed`，不改物品位置，所以不入 set，照舊排在 `MoveItems` 之後。<br>・I4-death 也改 `GroundItems.cpp` 的 `RegisterGroundItems`（約 :508-521）和 `GroundItems.hpp`。本批會在同一處加 `SearchItems` 的登記，動工前互傳行號。<br>・屍體在死亡那一步 PostUpdate 結尾的同步點才出現，所以翻找從下一步起才能開始（屍體一案的測試照這個寫）。 |
 | I4-ui | 不碰同一批檔 | 它讀 `Searching`（右欄開關與進度，4.2、4.8）、`ItemRefusal::NotRevealed`；拿與放用 I4-move 原有的請求（4.5）；Q2 定 A：關背包不送東西；開始搜時不自動開背包（4.8，修訂 2） |
 | 卡 1（提示 line ID＋樣板） | `GroundView.cpp` 的 `PromptPickups`；拒絕文字表（本批加 `refusal.item.not_revealed`） | 後合的一方 merge gyo2，照對方的寫法改 |
 | 卡 2（`gyo.ui` 的兩個機制） | 不碰 | — |
