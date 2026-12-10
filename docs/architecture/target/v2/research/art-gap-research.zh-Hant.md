@@ -345,6 +345,6 @@
 
 **比過再定（使用者 2026-12-10）**：先選了 `misty_pines`（原話「選 misty_pines」），同日改為和 `kloofendal_28d_misty_puresky` 並排比較後再定（原話「kloofendal_28d_misty_puresky 這個也下下來吧，後續我看看2邊的效果。」）；兩張 4k 已下載到主 checkout 的 `build/art-source/object_fps_pvp/sky/`（git 不追蹤，README 有來源、作者、CC0、大小、SHA-256）。以下是 `misty_pines` 的評估：正式地圖的天空用 `misty_pines`（https://polyhaven.com/a/misty_pines ）。
 
-- 比過、沒選的：`kloofendal_misty_morning_puresky`、`kloofendal_28d_misty_puresky`（Pure Sky，地平線以下沒有地景）。
+- 比過、沒選的：`kloofendal_misty_morning_puresky`（Pure Sky，地平線以下沒有地景）。`kloofendal_28d_misty_puresky`（同為 Pure Sky）同日改列為並排比較的另一張。
 - 牽動：`misty_pines` 帶地面（松林），地圖邊緣往外看會看到 HDRI 裡的林子；題材和杉林、山間溫泉町一致，所以不算缺點。地圖邊緣的處理（牆、地形或霧遮住接縫）在正式地圖那一期定。
 - 解析度還沒選；下載仍在正式地圖那一期，先問使用者（附檔名、解析度、大小）。
