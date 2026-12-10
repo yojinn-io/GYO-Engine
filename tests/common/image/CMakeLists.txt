@@ -24,6 +24,8 @@ include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 # directory is seen too.
 function(gyo_expect_image_links)
     gyo_expect_links(gyo_image GYO::Base GYO::Asset GYO::Json gyo_stb_image)
+    # The tools' HDR decoder: Base alone (it compiles stb_image itself, linking no gyo_stb_image).
+    gyo_expect_links(gyo_image_hdr GYO::Base)
     get_target_property(interface gyo_image INTERFACE_LINK_LIBRARIES)
     if(gyo_stb_image IN_LIST interface)
         message(FATAL_ERROR "gyo_image exposes gyo_stb_image to its users; link it PRIVATE")

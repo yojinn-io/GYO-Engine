@@ -2,6 +2,6 @@
   "version": 3,
   "id": "safehouse_team",
   "name": "セーフハウス",
-  "legs": [ { "arena": "safehouse_team", "stage": "safehouse" } ],
-  "after_last": "leave"
+  "legs": [ { "arena": "safehouse_team", "stage": "safehouse" }, { "arena": "kiriyu_extraction_250m", "stage": "training" } ],
+  "after_last": "first"
 }
