@@ -12,6 +12,8 @@
 
 修訂 3（2026-12-09）：I4-ui 卡回覆已照修訂 2 改（#474 修訂 2，`304b1bc22`），沒有對不上的地方。補一條：`NotRevealed` 的拒絕文字 `refusal.item.not_revealed`，照卡 1 的規則由加這個列舉值的本批加（I4-ui 照列舉逐個查表）。改第 4.8、9.3、10.3 節。
 
+修訂 4（2026-12-10）：**Q1 定案 C**（使用者 side chat 2026-12-10「照建議，選 C，操作上實際和B差不多，但是成本卻低了好多。」，主會話轉、HANDOFF `v8-arch-gyo2-1210-475-i4-search-q1-c`）。內文「（Q1 選 C）」的段照做，A、B 的分支不做。記下 I4-death Q2 定 D 的預告（新 set `ItemMoveSet`，待它核准後通知）。改第 0、9.3、10.1 節。
+
 ---
 
 ## 0. 結論先講
@@ -26,7 +28,7 @@
 6. **可見性**：容器或屍體裡的件，最外層 holder 是玩家時只給那個玩家（I4-move 已做）；最外層 holder 不是玩家（地上的容器、屍體）時只給 `Revealed` 有它的玩家。用 N1 的 `Hide`。
 7. **N2 的上限**：`match/match.json` 加 `replication.spawn_bytes_per_tick`，出貨 2048（每 Peer 每 tick 新開始送的位元組，約 1 Mbps）。只有 Match 讀、不進 `rulesDigest`。
 8. **量測**：一支手動跑的量測程式（照 `gyo_net_budget` 的做法，不是 ctest）量「N 人同時翻找」與「一千個物品實體」每 tick 的時間與每 Peer 下行；門檻在第 6.3 節，超過就停下比較做法（P5 (3)）。
-9. **要使用者決定的兩題**（第 10.1 節）：Q1 地上的容器按 E 是搜還是撿；Q2 除了打斷之外，翻找還在什麼時候停（推薦 A：不另加；修訂 2 由 B 改過來）。
+9. **要使用者決定的兩題**（第 10.1 節）：Q1 地上的容器按 E 是搜還是撿（**定案 C**，修訂 4）；Q2 除了打斷之外，翻找還在什麼時候停（推薦 A：不另加；修訂 2 由 B 改過來）。
 
 上段（可見性、預算）。模型／檔位：實作 Opus／high、設計審查 Opus／high、純淨 Code Review Fable／high（機制級：可見性與 net 預算）。估時 3.75 天（3.5～4；I4 統合粗估 2.5～3，多的是量測程式與停止的請求、Client 的提示，第 9 節）。
 
@@ -326,7 +328,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 
 | 卡 | 碰到的 | 怎麼辦 |
 |---|---|---|
-| I4-death（`local_78be620d`，draft #476） | `PvpWorld.cpp`（權威登記與 net 的尾端加 `Corpse`、`ShowPlayers`、`Depart`／`DepartVacant`／`SettleRounds`）、`Rules.cpp`（只改 digest 的格式標籤 `rules/11`：`death` 升第 2 版、不加種類；我加 `search` 種類也改它）、`WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles`；`MoveItems` 看它的 Q2（推薦 C：死亡用獨立的 `LeaveCorpses`、不動 `MoveItems`；選 A 時死亡進 `MoveItems` 開頭、佔第 16 個參數——本批的 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query，不需要新參數，兩種都不衝突） | 動工前互傳行號；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。已對齊（修訂 1）：屍體的交互由本批加；屍體上的件 I4-death 先全部藏、本批換成「只給已翻出的人」 |
+| I4-death（`local_78be620d`，draft #476） | `PvpWorld.cpp`（權威登記與 net 的尾端加 `Corpse`、`ShowPlayers`、`Depart`／`DepartVacant`／`SettleRounds`）、`Rules.cpp`（只改 digest 的格式標籤 `rules/11`：`death` 升第 2 版、不加種類；我加 `search` 種類也改它）、`WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles`；`MoveItems` 看它的 Q2（推薦 C：死亡用獨立的 `LeaveCorpses`、不動 `MoveItems`；選 A 時死亡進 `MoveItems` 開頭、佔第 16 個參數——本批的 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query，不需要新參數，兩種都不衝突） | 動工前互傳行號；後合的一方 merge gyo2（不 rebase）；digest 標籤後合的一方再加一。已對齊（修訂 1）：屍體的交互由本批加；屍體上的件 I4-death 先全部藏、本批換成「只給已翻出的人」。修訂 4 預告：I4-death 的 Q2 定 D，新開物品搬動的 set `ItemMoveSet`（`LeaveCorpses` → `MoveItems`），待 I4-death 的 S11 改寫稿核准後通知 set 名與位置；本批會改物品位置的只有 `MoveItems` 的擴充（`SearchItems` 只寫 `Searching`、`Revealed`，排在 `MoveItems` 之後），照它的 set 排 |
 | I4-ui | 不碰同一批檔 | 它讀 `Searching`（右欄開關與進度，4.2、4.8）、`ItemRefusal::NotRevealed`；拿與放用 I4-move 原有的請求（4.5）；Q2 選 A（推薦）時關背包不送東西，選 B 時關背包（Tab、Esc、出發）且 `Searching.holder != 0` 才送 `StopSearch`；開始搜時不自動開背包（4.8，修訂 2） |
 | 卡 1（提示 line ID＋樣板） | `GroundView.cpp` 的 `PromptPickups`；拒絕文字表（本批加 `refusal.item.not_revealed`） | 後合的一方 merge gyo2，照對方的寫法改 |
 | 卡 2（`gyo.ui` 的兩個機制） | 不碰 | — |
@@ -339,7 +341,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 
 | # | 問題 | 選項 | 推薦與理由 |
 |---|---|---|---|
-| **Q1** | 看著地上的背包按 E，是**搜**還是**撿**？I4 統合已核准的兩處說法不一致：§0.1 的例子「A 撿到一個背包…按 E，背包掛到他的背包欄」（I4-move 照這條做了），第 3.2 節 I4-search 一列「E 對地上的容器或屍體開始搜」。例：B 已經背著背包，看到地上另一個背包——現在按 E 會「放不下」（背包只能進背包格），B 沒有辦法拿裡面的東西 | **(A)** E＝開始搜；整個背包只能在搜的時候送 `Move` 請求拿（I4-ui 的拖放）。I4-ui 合併前，遊戲裡撿不起背包<br>**(B)** E＝撿起照舊；搜改成長按 E——`PlayerInput` 加一個 `HoldKey`，輸入的 codec 與 net 的協議變<br>**(C)** E＝開始搜；**正在搜這個背包時再按一次 E＝整個撿起**（照 I2 的放法）。屍體再按 E 不做事 | **推薦 (C)**。機制：E 一直是「對看著的東西做它的交互」，做什麼看狀態（沒在搜→搜、正在搜→撿），狀態由 Match 決定、Client 從自己的 `Searching` 知道，提示寫得出下一按是什麼（4.8）；不動 `PlayerInput` 的 codec（I4-ui 的交代）；沒有畫面也能撿背包（兩下 E）。塔科夫地上的背包可以搜也可以拿（**憑記憶，未確認**）。(A) 讓「撿背包」依賴 I4-ui，而且 I4-ui 合併前遊戲裡少一個功能。(B) 多一個輸入位元與協議變更，只為了區分兩種交互；屍體又是按一下搜，兩種 holder 操作不同。取捨：(A)、(C) 都改 `PickupTests` 兩案的判定（第 7 節的五點），也改 I4 統合 §0.1 的例子（「按兩次 E」）。成本：(C) 比 (A) 多約 1 小時 |
+| **Q1**（**定案 C**，2026-12-10，修訂 4） | 看著地上的背包按 E，是**搜**還是**撿**？I4 統合已核准的兩處說法不一致：§0.1 的例子「A 撿到一個背包…按 E，背包掛到他的背包欄」（I4-move 照這條做了），第 3.2 節 I4-search 一列「E 對地上的容器或屍體開始搜」。例：B 已經背著背包，看到地上另一個背包——現在按 E 會「放不下」（背包只能進背包格），B 沒有辦法拿裡面的東西 | **(A)** E＝開始搜；整個背包只能在搜的時候送 `Move` 請求拿（I4-ui 的拖放）。I4-ui 合併前，遊戲裡撿不起背包<br>**(B)** E＝撿起照舊；搜改成長按 E——`PlayerInput` 加一個 `HoldKey`，輸入的 codec 與 net 的協議變<br>**(C)** E＝開始搜；**正在搜這個背包時再按一次 E＝整個撿起**（照 I2 的放法）。屍體再按 E 不做事 | **推薦 (C)**。機制：E 一直是「對看著的東西做它的交互」，做什麼看狀態（沒在搜→搜、正在搜→撿），狀態由 Match 決定、Client 從自己的 `Searching` 知道，提示寫得出下一按是什麼（4.8）；不動 `PlayerInput` 的 codec（I4-ui 的交代）；沒有畫面也能撿背包（兩下 E）。塔科夫地上的背包可以搜也可以拿（**憑記憶，未確認**）。(A) 讓「撿背包」依賴 I4-ui，而且 I4-ui 合併前遊戲裡少一個功能。(B) 多一個輸入位元與協議變更，只為了區分兩種交互；屍體又是按一下搜，兩種 holder 操作不同。取捨：(A)、(C) 都改 `PickupTests` 兩案的判定（第 7 節的五點），也改 I4 統合 §0.1 的例子（「按兩次 E」）。成本：(C) 比 (A) 多約 1 小時 |
 | **Q2** | 除了打斷（死亡、離開 2 公尺、holder 沒了、開始搜別的），翻找還在什麼時候停？例：A 按 E 開始搜地上的背包，然後轉頭警戒，或打開背包畫面看一下又關上——要不要繼續翻？前提（修訂 2，I4-ui #474 第 4.1 節）：E 只在背包關著時按得到（背包開著時不讀互動），背包開著時也不讀視角 | **(A)** 不另加：只有打斷會停。人還在 2 公尺內時，轉頭、開關背包都照樣翻<br>**(B)** S11 加一種 op `StopSearch`（改 I4 統合 S11），I4-ui 關背包時送<br>**(C)** 焦點離開就停：每步用開始時同一個 `FindInteraction`（視線＋距離），焦點不再是這個 holder 就停；不加請求 | **推薦 (A)**（修訂 2 由 B 改過來）。機制：「停」只由世界裡發生的事決定，畫面開關是 Client 的呈現，不進規則。使用者定的打斷是「死亡、離開」兩種（`-inventory-u4-search-budget` (4)）。(B) 對不上 I4-ui 的時機：E 在背包關著時按，玩家不開背包就在翻時，`StopSearch` 永遠不會送，原本想要的「轉頭警戒就不翻」做不到。要做到，就得在開始搜時自動打開背包；但背包開著時 E 不讀，Q1 C 的「再按 E 撿起」就按不到。(C) 做得到「轉頭就停」，也不需要請求；代價是容易斷：別的玩家從中間走過、有件掉在背包上、背包開著時走路或蹲下讓視線偏掉，都會停；而且這是使用者沒定過的打斷。緊張感在 (A) 也有一部分：翻的時候要待在 2 公尺內（地上物品的交互距離，`ground_item_rules.json` 的 `reach` 2.0）。塔科夫關上就停（**憑記憶，未確認**）。取捨：(A) 不改形狀，I4-ui 不送東西。(B) 改 S11 的 op 種類，codec 多一個值，約多 1 小時。(C) `SearchItems` 每步替每個搜的人多打一條射線（量測 S-b 一起量），約多 1 小時 |
 
 ### 10.2 本卡自己判的（隨本份核准）
