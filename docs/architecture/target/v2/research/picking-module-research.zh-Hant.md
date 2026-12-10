@@ -4,6 +4,8 @@
 
 **修訂 1**（2026-12-10）：使用者追加範圍——一般 `gyo.ui` 畫面（主選單、暫停、設定、商人、倉庫）也要能用（原話在第 6.4 節；主會話轉交）。新增第 6.4 節：按鈕、滑桿、文字框全部改走 picking，指標與焦點分兩條路，Tab／Shift+Tab 留在焦點側，列出行為差異與既有測試的影響。因此 UI 的 backend 改放進 `world_ui`（所有 `gyo.ui` 畫面都要它，獨立成單位沒有好處），Q6 改寫；新增 Q7（按鈕在按下還是放開時觸發）；P4 估時 8 h → 12 h，合計約 42 h。
 
+**修訂 2**（2026-12-10）：**Q1 暫停**。使用者在 side chat 質疑「但是這個有一個結構，資料驅動只是存儲方式而已，在runtime時的結構也是Engity嗎？」，決定「選 3，開研究卡」（主會話轉交，HANDOFF `v8-arch-gyo2-1210-ui-node-model-research`）。意思：UI 第 3.1 節 (甲) 的理由把存儲格式和 runtime 結構混在一起，另開「UI 節點模型研究卡」重新比較 (甲)／(乙)；Q1 等它的結果，推薦 A 先不採。本頁只標出隨 Q1 而定的地方（第 9 節開頭的依賴表），其他內容不改。
+
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。**GYO 源碼**：本 worktree，`gyo2` `7cebae38c`；兩張未合併的卡讀各自分支的 head：#474 `claude/gyo2-inventory-i4-ui-c8c61e`、#472 `claude/gyo2-ui-wrap-binding-a584e2`（修訂 1 的指標設計讀 `6ea5b0f72`）。**公開原文**：Unity uGUI 本機沒有，由子代理（Opus／medium）讀 GitHub `Unity-Technologies/uGUI` 的 `main`（2026-12-10 取得，無 commit；行號是數出來的，可能差 1），以及 W3C Pointer Events 3／4、WHATWG HTML；標〔摘要〕的是頁面太長、只讀到抓取工具的摘要，不是逐字讀過。**未確認**：憑記憶。
 
 ---
@@ -35,7 +37,7 @@
 | ECS 機制以 Bevy 為主參考；偏離寫衝突點與膠水量 | 使用者（`bevy-primary-reference`） | 第 3、5 節的每一列 |
 | Engine 只提供機制；替得掉的規則作者選（AGENTS §1-1）；預設方便、不綁作者（§1-10） | AGENTS | 第 5 節；所有門檻、對應都可換 |
 | 外部 Component 的型別只在 adapter 裡（§1-4）；依賴單向（§1-3）；刪掉一個 Product 其他照常（§1-8） | AGENTS | 第 4.1 節的切法：`picking` 不依賴 `ui`，backend 是獨立的小單位 |
-| `gyo.ui` 的文件是一棵自己的樹、不是實體（UI 第 3.1 節 (甲)，卡片照 L17 判，可推翻；改的條件 UI-RC1） | 卡片（UI 頁） | 第 9 節 Q1 |
+| `gyo.ui` 的文件是一棵自己的樹、不是實體（UI 第 3.1 節 (甲)，卡片照 L17 判，可推翻；改的條件 UI-RC1）。**修訂 2：使用者質疑這個前提（存儲格式≠runtime 結構），UI 節點模型研究卡重新比較 (甲)／(乙)** | 卡片（UI 頁）；使用者質疑中 | 第 9 節 Q1（暫停）；第 4.3 節的 `PickPart`、第 6.4 節、P1／P3／P4（隨 Q1 而定） |
 | 根之間的輸入不遮擋，等「上層擋住下層」的點名需求再照 Bevy picking 加（UI-RC3） | 卡片（UI 頁） | 第 6.1 節：picking 就是這個時點 |
 | 事件名用過去式（N22） | 使用者 | 第 4.4 節的事件名 |
 | 「游標下是哪一格」與拖放的**意思**（送哪種請求、哪格收什麼）是遊戲的 | #474 第 3 節（Engine 還是作者） | 第 5.6 節：Module 不帶 payload、不詢問能不能放 |
@@ -211,8 +213,8 @@ struct PointerHits final {   // a Message
 - **合併排序**：照 Bevy：同一個指標的所有 `PointerHits`，先照 `order` 由大到小，同 `order` 內照 `depth` 由小到大；從最上面往下走，`hoverable` 的進 hover，遇到 `blocksLower` 就停（`hover.rs:226-299`）。
 - **偏離 Bevy 的兩處**：
   1. `order` 用三個整數，不用 `f32`。Bevy 的 `f32` 是為了讓 UI 排在同一台相機的世界之上而加 0.5，註解自己寫「目前最好的辦法」（`backend.rs:110-115`）。GYO 的 `UiRoot` 還有 `order`（同一台相機上多份 UI 的先後，UI 頁第 4.6 節），一個 0.5 裝不下，用 `(camera, layer, within)` 直接表達。膠水：0；接合點：backend 填三個數。
-  2. `Pickable` 跟著每個 pick 報，不只讀元件。因為 UI 的元素不是實體（UI 第 3.1 節）。實體的 backend 讀 `Pickable` 元件照填，結果和 Bevy 一樣。
-- **為什麼 target 是「實體＋part」**：Bevy 的 target 只有 `Entity`，冒泡走 `ChildOf`。GYO 的 UI 元素在文件樹裡（UI 第 3.1 節），不是實體，所以要在實體之下再一層。Godot 的 GUI 本來就是自己的樹（`_gui_call_input` 沿 CanvasItem 往上，`viewport.cpp:1759-1800`），這一層對應的就是它。第 9 節 Q1。
+  2. `Pickable` 跟著每個 pick 報，不只讀元件。因為 UI 的元素不是實體（UI 第 3.1 節）。**隨 Q1 而定**：UI 元素若成了實體，這一條不需要，照 Bevy 只讀元件。實體的 backend 讀 `Pickable` 元件照填，結果和 Bevy 一樣。
+- **為什麼 target 是「實體＋part」**：Bevy 的 target 只有 `Entity`，冒泡走 `ChildOf`。GYO 的 UI 元素在文件樹裡（UI 第 3.1 節），不是實體，所以要在實體之下再一層。Godot 的 GUI 本來就是自己的樹（`_gui_call_input` 沿 CanvasItem 往上，`viewport.cpp:1759-1800`），這一層對應的就是它。第 9 節 Q1。**隨 Q1 而定（修訂 2）**：UI 節點模型研究卡若改成 (乙)（UI 元素是實體），`PickPart` 與事件的 `path` 裡的 part 段都拿掉，target 只剩實體，完全照 Bevy。
 - **射線**：Bevy 的 `RayMap` 每台相機每個指標算一條射線給射線類 backend 共用（`backend.rs:231-320`）。GYO 的 `camera` 已有 `ViewportToWorld`；3D、2D backend 各自呼叫即可。第二個射線類 backend 出現時再收成共用的 Resource（現在只有 physics 一個）。
 
 ### 4.4 狀態與事件層
@@ -313,6 +315,8 @@ struct PointerHits final {   // a Message
 
 **結論：可以，而且應該全部走同一條路。** 只讓背包的拖放走 picking、按鈕仍走 `UiRuntime` 自己的命中，會有兩套命中規則同時存在（同一個游標，背包的格說「在 A 上」，按鈕說「在 B 上」），「上層的 UI 擋住下層」（UI-RC3）也只對一半成立。Bevy 的 `bevy_ui_widgets` 的按鈕、滑桿都是 picking 事件的消費者（`bevy_ui_widgets/src/button.rs:63-90`；`slider.rs:267`、`:383`、`:405`、`:448`、`:560`），沒有第二條指標的路。
 
+**隨 Q1 而定的部分（修訂 2）**：「一般畫面全部走 picking」與「指標走 picking、鍵盤與手把走焦點」這兩個結論不依賴 Q1。依賴 Q1 的是做法：下面寫的 `world_ui` 把 picking 的結果翻成 `ui` 自己的型別、`UiRuntime` 留著按鈕／滑桿／文字框的行為，是 (甲)（文件樹）的做法；改成 (乙) 時，這些行為會變成實體上的 System 或 observer（同 Bevy 的 `bevy_ui_widgets`），第 6.4.2 節的行為差異不變，第 6.4.3 節的測試影響要重算。
+
 #### 6.4.1 拆成兩條路：指標走 picking，鍵盤與手把走焦點
 
 主選單一類畫面同時要滑鼠與鍵盤／手把。兩條路各自獨立、同時存在（DOM 的 `:hover`／`:active` 與 `:focus` 可以同時成立）：
@@ -390,7 +394,7 @@ struct PointerHits final {   // a Message
 | Client 的診斷 `HitAt`（`client_main.cpp:157-176`） | P3 之後 | 改讀 `PickingState`，不再自己排版；不急 |
 | 2D 遊戲、3D 物件被指 | P5、P6 | 帶 `sprite_picking`／`physics_picking` 就有；沒有點名的產品使用 |
 
-**I4-ui 的時程**：第一段（頁、Tab、tooltip 的純函式、存檔操作）不依賴 picking，照現在做；第二段等 P1～P3 合併。P4 不擋 I4-ui（背包開著時只有背包那份文件收輸入；HUD 是 `acceptsInput=false`，不需要遮擋），可以和 I4-ui 第二段並行或排在它之後。P3 到 P4 之間有一段時間兩套命中並存（背包的格走 picking、按鈕仍走 `UiRuntime` 自己的），P4 合併後只剩一套；建議 P4 緊接 P3，不要拖。
+**I4-ui 的時程**：第一段（頁、Tab、tooltip 的純函式、存檔操作）不依賴 picking，照現在做；第二段等 P1～P3 合併。P4 不擋 I4-ui（背包開著時只有背包那份文件收輸入；HUD 是 `acceptsInput=false`，不需要遮擋），可以和 I4-ui 第二段並行或排在它之後。**隨 Q1 而定（修訂 2）**：I4-ui 第二段等 P1～P3，P1、P3 的形狀等 Q1（UI 節點模型研究卡）；第一段不受影響。P3 到 P4 之間有一段時間兩套命中並存（背包的格走 picking、按鈕仍走 `UiRuntime` 自己的），P4 合併後只剩一套；建議 P4 緊接 P3，不要拖。
 
 ---
 
@@ -405,7 +409,7 @@ struct PointerHits final {   // a Message
 | P5 | `sprite_picking`（2D）：`Sprite` 的矩形＋`ViewportToWorld2d`，只做矩形（Bevy 預設是 alpha 門檻 0.1，`bevy_sprite/src/picking_backend.rs:44-80`；讀貼圖 alpha 要 CPU 端的像素，GYO 的圖在渲染側，不做） | 下段 | Opus／high | 3 h |
 | P6 | `physics_picking`（3D）：`ViewportToWorld` 射線＋`SpatialQuery::CastRay` | 下段 | Opus／high | 3 h |
 
-合計約 42 h（不含使用者核准與 CI 等待）。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
+合計約 42 h（不含使用者核准與 CI 等待）。**隨 Q1 而定（修訂 2）**：P1（`PickPart` 與路徑）、P3（UI backend）、P4（`UiRuntime` 改接 picking）的內容與估時都依 (甲) 寫；改成 (乙) 時，P1 少一點（拿掉 part），P3、P4 要等 UI 節點模型的實作，估時重算。P2、P5、P6 不受影響。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
 
 **先後**：P1 → P2 → P3（I4-ui 第二段可以開始）→ P4 → P5、P6（可並行）。P1 和 P2 可以同一個 PR（同一條功能線，`fewer-prs`）；P3 一個 PR；P4 一個 PR；P5＋P6 一個 PR。
 
@@ -415,7 +419,20 @@ struct PointerHits final {   // a Message
 
 ## 9. 要使用者決定的問題
 
+**和 Q1 的依賴（修訂 2）**：Q1 暫停，等 UI 節點模型研究卡（HANDOFF `v8-arch-gyo2-1210-ui-node-model-research`）。Q2～Q7 照常決定。
+
+| 問題 | 隨 Q1 而定？ | 說明 |
+|---|---|---|
+| Q2 冒泡 | **部分** | 「Message 帶路徑、Kernel 不動」可以照常定；但取捨裡「part 那一層 Kernel 的傳播走不到」只在 (甲) 成立。(乙) 時所有 target 都是實體，B（Kernel 的 Trigger 加傳播）能走完整條路，B／C 的代價變小 |
+| Q3 pressed | 否 | 語意（從它開始按、按住期間），和 target 是不是實體無關 |
+| Q4 hover 與焦點分開 | 否（語意）；做法隨 Q1 | 分不分開、`hovered` 外觀、`focusVisible` 不依賴 Q1；放在 `UiRuntime` 還是實體上的 System，隨 Q1 |
+| Q5 拖的門檻 | 否 | 純 `StepPicking` 的參數 |
+| Q6 2D／3D backend 放哪 | 否 | 2D、3D 的 target 本來就是實體 |
+| Q7 按鈕觸發時點 | 否（語意）；做法隨 Q1 | 同 Q4 |
+
 ### Q1　UI 元素被指時，target 的身分是什麼
+
+**暫停（修訂 2）**：使用者質疑 UI 第 3.1 節 (甲) 的前提（資料驅動只是存儲方式，runtime 結構可以是實體；uGUI、Bevy scene、Godot `.tscn` 載入後都是每個元素一個節點或實體），開 UI 節點模型研究卡重新比較 (甲)／(乙)。下面的推薦 A 先不採；B 的「推翻已合併的節點模型，遠超本線」是 (甲) 為前提的估計，也要等那張卡重算。
 
 - **A（推薦）：實體＋part 路徑**。target＝`{實體, part}`；UI 的 part 是「元素 id＋清單第幾列」從命中的元素往上到畫布的路徑；sprite、collider 的 part 是空的。冒泡先走 part 的路徑、再走實體的 `ChildOf`。
 - **B：把 UI 元素變成實體**（UI 第 3.1 節的 (乙)，UI-RC1）。之後 target 只有實體，完全照 Bevy。
@@ -492,3 +509,4 @@ struct PointerHits final {   // a Message
 
 - 2026-12-10：新建。
 - 2026-12-10 修訂 1：使用者追加「一般 UI（主選單等）也要能用」。新增第 6.4 節；UI backend 放進 `world_ui`（第 4.1 節、第 6.1 節）；Q6 改寫、新增 Q7；第 7 節加一般畫面一列；P4 改成「所有 `gyo.ui` 指標互動走 picking」、12 h，合計 42 h。
+- 2026-12-10 修訂 2：Q1 暫停，等 UI 節點模型研究卡（使用者質疑 (甲) 的前提）。標出隨 Q1 而定的地方：第 1 節前提表、第 4.3 節、第 6.4 節、第 7 節、第 8 節、第 9 節開頭的依賴表；Q1 加暫停說明。其他內容不改。
