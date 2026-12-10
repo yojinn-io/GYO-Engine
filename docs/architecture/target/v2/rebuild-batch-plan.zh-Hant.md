@@ -20,6 +20,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
   3. 有沒有更簡單的做法、有沒有堆屎山；能拿掉的是否拿掉。
   4. 會變的規則有沒有被釘死在 Engine 裡；守衛是在守設計的本質，還是在擋誤用。
   5. 和別家成熟設計的取捨是否合理。**主參考**（使用者 2026-11-23「照建議」，`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`；「主要我不想當縫合怪…衝突點太多。會導致膠水代碼爆炸。」）：ECS 相關的機制以 Bevy（含其生態：lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；GYO 自己的設計（編排層、權威策略、異常分級、Module／Plugin）寫清楚和 Bevy 的接合點；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
+  6. **預設值放在資料、Engine 帶預設資料檔**（使用者 2026-12-10「選 B」擴到所有 Module，`v8-arch-gyo2-1210-defaults-in-data-all-modules`；AGENTS §1-10「既定值便利、不束縛作者」的具體做法）：作者可能想換的規則值與外觀值（門檻、時間、顏色、尺寸等）寫在資料檔，Engine 附預設資料檔，建置時嵌入、作者用資產 id 換成自己的（先例：`world_performance_overlay` 的 `data/performance_overlay.ui.json`，`performance-overlay.zh-Hant.md` 第 11 行）；作者沒寫用預設、寫了覆蓋；程式碼不寫這些數字。演算法內部常數（例：數學上的 epsilon）不算。新 Module 一開始就照做；已合併的寫死值列在〈後續小事〉，下次動到該 Module 時一起搬。
 - **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
 - **先例**：第 4 批第 8 步的「整條線的審查」（找出 A3、A5）。
 
@@ -53,7 +54,7 @@ Engine 機制
 ├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批 #443 已合併（`420f91344`，S1 #441 先合）
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
 ├─ 指標交互 picking Module（Pointer 抽象、多 backend〔UI／3D 射線／2D sprite〕、hover／pressed、事件冒泡、拖放、和焦點分工；主參考 bevy_picking）··· 研究卡 #479（draft，Q2＝C 兩種都發〔`-1210-479-q2-c-and-kernel-propagation`〕、Q3＝A、Q4＝A、Q5＝A（預設值放在資料）、Q6＝A、Q7＝A、Q1＝B〔UI 節點模型 #482 選 B：每個 UI 元素一個實體，`-1210-482-ui-node-model-b`；實作宣告 local_f00dade8〕；`-1210-picking-module-research`，local_450edea3；含一般 gyo.ui 與 focus 分工）；I4-ui 拖放的前置
-├─ high｜Kernel：推送式事件沿 `ChildOf` 傳播（照 Bevy `Traversal`＋`propagate`／`auto_propagate`，比 flecs 等；Kernel 公開介面、上段；picking 的 observer 那一路、受傷事件從部位到角色都會用）··· 已定（`-1210-479-q2-c-and-kernel-propagation`），研究卡 local_1513837d（2026-12-10 開；在 I4-ui 第二段的關鍵路徑上，`-1210-479-order-b-kernel-first`）
+├─ high｜Kernel：推送式事件沿 `ChildOf` 傳播（照 Bevy `Traversal`＋`propagate`／`auto_propagate`，比 flecs 等；Kernel 公開介面、上段；picking 的 observer 那一路、受傷事件從部位到角色都會用）··· 已定（`-1210-479-q2-c-and-kernel-propagation`），研究 #481 定 Q1 D／Q2 不可（逐層計算交給 System）／Q3 承諾〔`-1210-481-propagation-d-noedit-order`〕，約 15 h；local_1513837d 寫事前宣告
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
@@ -141,6 +142,7 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **已合併、預設值寫在程式裡的 Module 搬進資料檔**（`-1210-defaults-in-data-all-modules`）：已知一處——`ui.zh-Hant.md` UI-RC4：游標寬、組字底線粗、選取的透明度、文字框內縮、slider 幾何寫在 `UiRuntime.cpp`（照 master 的值）；同時改 UI-RC4 的文字（「有作者要換時才做成樣式」不再成立）。其他 Module 主會話沒有逐一掃，動到時由該卡查 | 使用者 2026-12-10 side chat（「選 B」） | 下次動到該 Module 時（UI 的話：UI 節點模型 B 的實作卡，或之後動 `UiRuntime.cpp` 的卡） |
 | **`PassSkybox::viewFromClip` 與 `ViewLighting::viewFromClip` 重複**：兩處各算一次 view-from-clip，合成一處 | C3 卡（PR #468 合併前核准頁，2026-12-10） | 下一次動 render 的 view 資料（C2 或之後） |
 | **E2 的後續**：換段時等全員、沒有期限；`match_main` 主迴圈的可測性；一段結束時 `SettleRounds` 對還活著、沒撤離的人也送 `EndRound`、等於帶走身上的東西（`PvpWorld.cpp:1382-1384`，side chat 查到、是否為 E2 設計未確認） | E2 卡（PR #469 合併前核准頁）、side chat 2026-12-10 | 使用者決定要不要查 `EndRound`；其餘下一次動遠征換段時 |
 | 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
