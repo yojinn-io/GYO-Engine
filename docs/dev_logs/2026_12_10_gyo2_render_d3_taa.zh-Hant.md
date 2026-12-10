@@ -88,4 +88,7 @@ PR 線合併前的完整重跑另外背景跑（D184）。
 
 - Mac（Intel，Metal）：建置 0 warning；`ctest -L "cpu|shader"` 310/310；`sdl_gpu` 的 gpu 23/23。
 - Linux（docker `gyo-linux`，映像 `gyo-linux-toolchain:l1-20261112`，Xvfb＋Lavapipe）：全部重建 0 warning；`ctest -R "^(render|sdl_gpu)\."` 43/43。
-- L1 第一輪（run 48505052844）：linux-x64 過；windows-x64 兩處是本批的錯：`sdl_gpu.linkage` 的計數算錯（fullscreen pixel 是 7 支內建＋6 支測試＝13，配對 416，原寫 12／415；只有 DXIL 建置會檢查，Mac 與 Linux 看不到），以及 `GPUDevice.cpp` 的區域陣列 `targets` 遮蔽成員（C4458，超出警告基準），改名 `colourDescriptions`。macos-arm64 失敗的是 `object_fps_pvp.client.4` 逾時，和渲染無關。修正後重跑見 PR。
+- L1 第一輪（run 48505052844）：linux-x64 過；windows-x64 兩處是本批的錯：`sdl_gpu.linkage` 的計數算錯（fullscreen pixel 是 7 支內建＋6 支測試＝13，配對 416，原寫 12／415；只有 DXIL 建置會檢查，Mac 與 Linux 看不到），以及 `GPUDevice.cpp` 的區域陣列 `targets` 遮蔽成員（C4458，超出警告基準），改名 `colourDescriptions`。macos-arm64 失敗的是 `object_fps_pvp.client.4` 逾時。
+- L1 第二輪（run 48516193397）：windows-x64、linux-x64 過；macos-arm64 仍是 `object_fps_pvp.client.4` 逾時（300.05 秒），其餘 309 個過。gyo2 最近三次 L1 的 client.4 是 282.57、293.70、284.87 秒（逾時 300 秒），本來就快撞線。
+- 本批有沒有讓它變慢：本機（Mac Intel，RelWithDebInfo）把本批與 E3（#478 的 head `ba8dc7dd6`，等於 D3 之前的 gyo2）的 client 測試交替各跑兩次：`1:6` 區段 E3 19／20 秒、D3 19／20 秒；`31:` 區段（client.4）E3 125／117 秒、D3 117／128 秒。沒有差別。第一次不交替量到的 2.5 倍是機器負載（load average 約 22），不算。本批的新 System 在沒有 TAA 相機時都提早返回。
+- 所以 client.4 逾時是 gyo2 既有的餘裕不足，不是本批造成。E2 #469 的 `41c3701cd` 已照耗時把 client 測試重切成四段；#469 合併後 merge gyo2 重跑 L1。
