@@ -614,3 +614,45 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 - **D1 其次**：只改加法的介面（`BlendMode` 一個值、`GpuView` 後面的欄位）。`GpuView` 的欄位順序和 C 段先講好：各自加在後面，後合併的接在前一個後面。
 - **D3 最後**：等 C4、D2 都合併；D1 也先合併，因為 D3 的「目前的畫面」要把 bloom 的輸入換掉（第 3.3 節第 6 點）。
 - 每批動工前先 fetch＋merge `gyo2`（不 rebase、不強推）。卡片沒有理由要排成別的順序。
+
+## 6. RC-D1-2 小宣告：霧的散射照方向光陰影衰減（`v8-arch-gyo2-render-d1-2`，草稿，待主會話核准）
+
+Opus／high（上段：ABI——unlit 的 fragment 階段多宣告 view 的貼圖格）。前置：D1（已合併）、C1 的方向光陰影（#417，已合併）、D3（本 PR）。估時 6～9 h。
+
+### 6.1 查到的事
+
+**〔源〕Bevy**（`6a911653f`）：`apply_fog`（`bevy_pbr/src/render/pbr_functions.wesl:865-920`）對每盞方向光的散射乘 `fetch_directional_shadow(i, 片段的世界位置, 視線方向當法線, view_z, frag_coord)`，只在那盞燈開陰影時（`DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT`）取樣；法線用 `normalize(-view_to_world)`（表面法線拿不到時的近似，給 normal bias 用）；**不看 mesh 的 `NotShadowReceiver`**（陰影衰減的是燈到相機之間空氣的散射，不是表面的受光）。unlit 的 `StandardMaterial` 也走同一個 `apply_fog`（`pbr.wesl:83-89`），陰影貼圖在 view 的 bind group 裡一直綁著。
+
+**〔源〕GYO**：`Fog.hlsli` 的 `ApplyFog` 已照 Bevy 算散射，沒乘陰影（檔頭寫 RC-D1-2）；`Shadows.hlsli` 的 `DirectionalShadow(view, i, position, normal)` 就是 `fetch_directional_shadow`（C1）；`standard*.frag` 定義 `GYO_VIEW_SHADOWS` 並宣告 view 的貼圖表（`ViewTextures.hlsli`）；`standard_unlit*.frag` 只宣告底色貼圖與 view 的 buffer，**沒有 view 的貼圖**。
+
+### 6.2 前提：誰要解決
+
+Engine 的 `StandardMaterial` shader 與 `Fog.hlsli`（作者 include 的同一份），只有 Engine 改得到；作者的 shader include `Fog.hlsli` 時照自己有沒有宣告陰影拿到同一個行為（RP-1）。
+
+### 6.3 設計（卡片判，一題交主會話）
+
+1. `ApplyFog` 的散射迴圈在 `GYO_VIEW_SHADOWS` 下乘 `DirectionalShadow(view, i, worldPosition, normalize(-viewToWorld))`；沒有陰影的燈（`shadow.y` 為 0）`DirectionalShadow` 本來就回 1，不另判。不看 `receivesShadows`（照 Bevy）。沒定義 `GYO_VIEW_SHADOWS` 的 shader（作者自己的、沒宣告陰影貼圖的）照現在不衰減。
+2. **Q-RC-D1-2-1：unlit 也衰減嗎？**
+   - **A（建議）**：照 Bevy，`standard_unlit*.frag`（含 dither、decal 的變體）也定義 `GYO_VIEW_SHADOWS`，宣告 view 的貼圖表。代價：unlit 的 ABI 多 view 的貼圖格（`ShaderAbi` 的 unlit 資源數、`[gl-abi-resources]` 跟著改、後端綁 view 的貼圖），`sdl_gpu.linkage` 組數不變（只改 fragment 的資源）。理由：同一片霧裡，lit 和 unlit 的物體後面散射一亮一暗，作者看到的是 Engine 的不一致；Bevy 的 unlit 也是這樣。
+   - B：只有 lit 衰減，unlit 不動（偏離 Bevy，寫進偏離表）。代價小，unlit 在陰影裡的霧比 lit 亮。
+3. CPU 參考 `FogReference.hpp` 加陰影係數（每盞一個，測試給定）。
+
+### 6.4 判定（合併前）
+
+- **D1-2-1**：方向光開陰影、遮擋物把片段和燈隔開時，片段的霧色＝不含那盞燈散射的參考；沒遮擋時＝含散射的參考（逐像素 ±2，Lavapipe）；燈沒開陰影時兩者相同。
+- **D1-2-2**：`receivesShadows` 為 false 的 mesh（Bevy 的 `NotShadowReceiver`）也衰減（照 Bevy）。
+- **D1-2-3**（A 時）：unlit 同 D1-2-1。
+- **D1-2-4**：沒有 `GYO_VIEW_SHADOWS` 的作者 shader 編得過、不衰減（shader 案）。
+
+### 6.5 測試與突變
+
+`sdl_gpu.fog` 加一案（方向光、陰影、一塊遮擋的板子、霧 `directionalLightColour.a > 0`）；突變候選：陰影不乘、乘在霧色而非散射、看 `receivesShadows`、unlit 沒衰減（A 時）、法線用表面法線以外的錯值看不出來的不加（寫原因）。門檻 4～6 個。
+
+### 6.6 DI 與 RC
+
+- RD-24（霧）補「方向光的陰影衰減散射」，拿掉 RC-D1-2；A 時 RD-4 補 unlit 的 view 貼圖。
+- RC：無新增。
+
+### 6.7 停止條件
+
+估時 1.5 倍（13.5 h）、或陰影取樣在 unlit 的 ABI 改動波及 C 段以外的 shader 表時停下回報。
