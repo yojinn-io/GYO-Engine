@@ -1020,3 +1020,446 @@ TEST_CASE("J-59: the Registry lists an observer that writes a message type among
     }
     CHECK_MESSAGE(listed == "WriteChirps@Tick, chirp-on-door(observer)", "[obs-writer] " << listed);
 }
+
+// ---- Propagation (v8-arch-gyo2-kernel-event-propagation; declaration 5 and 7.1, tags [prop-...]; the
+// mutants of the batch are the ids prop- of docs/architecture/plans/kernel/scripts/mutations.json)
+//
+// The hierarchy of most cases: entity 1 is a child of 2, 2 a child of 3 (ChildOf), so a trigger on 1 goes
+// 1 -> 2 -> 3. Each logging observer writes "<who>@<Target()><<OriginalTarget()>".
+
+namespace {
+
+// A hit box of a body (the author's relationship of case 8).
+struct HitboxOf {
+    EntityId owner = 0;
+    static constexpr RelationshipKind kRelationship{.source = "HitboxOf", .target = "Hitboxes"};
+    static EntityId TargetOf(const HitboxOf& v) noexcept { return v.owner; }
+};
+inline void HashValue(Hasher& h, const HitboxOf& v) { HashValue(h, v.owner); }
+// A relationship registered nowhere (case 15).
+struct LinkedTo {
+    EntityId to = 0;
+    static constexpr RelationshipKind kRelationship{.source = "LinkedTo", .target = "Linked"};
+    static EntityId TargetOf(const LinkedTo& v) noexcept { return v.to; }
+};
+
+struct Struck {  // propagates along ChildOf
+    std::uint32_t n;
+    using PropagateAlong = ChildOf;
+};
+struct Hooked {  // propagates along the author's HitboxOf
+    std::uint32_t n;
+    using PropagateAlong = HitboxOf;
+};
+struct Lost {  // propagates along a relationship that is not registered
+    std::uint32_t n;
+    using PropagateAlong = LinkedTo;
+};
+struct KnockUp {  // Knock's twin that propagates (the Registry fingerprint)
+    std::uint32_t n;
+    using PropagateAlong = ChildOf;
+};
+
+std::string Hop(const char* who, const std::optional<EntityId>& target, const std::optional<EntityId>& original) {
+    return std::string(who) + TargetText(target) + "<" + TargetText(original);
+}
+
+void PropagationData(Registrar& r) {
+    Data(r);
+    Events(r);
+    r.Event<Struck>({.name = "Struck"});
+}
+// 1 -> 2 -> 3 (each also has a Tag, so it is alive).
+void Hierarchy(World& world) {
+    for (EntityId id : {1, 2, 3}) world.Insert(id, Tag{0});
+    world.Insert(1, ChildOf{2});
+    world.Insert(2, ChildOf{3});
+}
+
+SystemResult LogStruck(On<Struck> on) {
+    Log().push_back(Hop("a", on.Target(), on.OriginalTarget()) + ":" + std::to_string(on.Event().n));
+    return Ok();
+}
+SystemResult LogStruckPlain(On<Struck> on) {
+    Log().push_back(Hop("a", on.Target(), on.OriginalTarget()));
+    return Ok();
+}
+SystemResult LogStruckSecond(On<Struck> on) {
+    Log().push_back(Hop("b", on.Target(), on.OriginalTarget()));
+    return Ok();
+}
+// Stops the propagation at entity 2.
+SystemResult StopAtTwo(On<Struck> on) {
+    Log().push_back(Hop("stop", on.Target(), on.OriginalTarget()));
+    if (on.Target() == EntityId{2}) on.StopPropagation();
+    return Ok();
+}
+SystemResult FailAtTwo(On<Struck> on) {
+    Log().push_back(Hop("f", on.Target(), on.OriginalTarget()));
+    if (on.Target() == EntityId{2}) {
+        return GYO::Engine::Base::Err(KernelError(KernelErrorCode::SystemFailed, "the observer at 2 failed"));
+    }
+    return Ok();
+}
+// Counts its calls: past 8 the propagation cannot have stopped at the cycle (case 13).
+SystemResult CountStruck(On<Struck> on, Local<std::uint32_t> calls) {
+    Log().push_back(Hop("c", on.Target(), on.OriginalTarget()));
+    if (++*calls > 8) {
+        return GYO::Engine::Base::Err(KernelError(KernelErrorCode::SystemFailed, "[prop-cycle-unbounded] more than 8 hops"));
+    }
+    return Ok();
+}
+SystemResult LogHooked(On<Hooked> on) {
+    Log().push_back(Hop("h", on.Target(), on.OriginalTarget()));
+    return Ok();
+}
+SystemResult LogDoorHop(On<DoorOpened> on) {
+    Log().push_back(Hop("door", on.Target(), on.OriginalTarget()));
+    return Ok();
+}
+SystemResult ObservePosAdded(On<Add<Pos>> on) {
+    Log().push_back("obs+Pos" + TargetText(on.Target()));
+    return Ok();
+}
+// Case 10: at the first hop, records that 2 loses its parent and 1 gets parent 4, and writes Mode of 2 in place.
+SystemResult ReshapeAtFirstHop(On<Struck> on, Query<Write<Mode>> modes, Commands commands) {
+    Log().push_back(Hop("re", on.Target(), on.OriginalTarget()));
+    if (on.Target() != on.OriginalTarget()) return Ok();
+    commands.Remove<ChildOf>(2);
+    commands.Insert(1, ChildOf{4});
+    if (Mut<Mode> mode = modes.GetMut<Mode>(2)) mode->m = 5;
+    return Ok();
+}
+SystemResult LogModeAtHop(On<Struck> on, Query<Read<Mode>> modes) {
+    const Mode* mode = modes.Get<Mode>(*on.Target());
+    Log().push_back("mode" + TargetText(on.Target()) + ":" + (mode != nullptr ? std::to_string(mode->m) : "-"));
+    return Ok();
+}
+// Case 12: at the first hop, records a Mode insert on 3; every hop logs whether 3 has Mode.
+SystemResult ModeOnThreeAtFirstHop(On<Struck> on, Query<Read<Mode>> modes, CommandsFor<Inserts<Mode>, Removes<>> commands) {
+    Log().push_back("seen" + TargetText(on.Target()) + ":" + (modes.Contains(3) ? "1" : "0"));
+    if (on.Target() == on.OriginalTarget()) commands.Insert(3, Mode{9});
+    return Ok();
+}
+
+SystemResult TriggerStruckOnOne(Commands commands) {
+    commands.Trigger(Struck{1}, EntityId{1});
+    return Ok();
+}
+SystemResult TriggerStruckOnOneOnly(Commands commands) {
+    commands.Trigger(Struck{1}, EntityId{1}, {.propagate = false});
+    return Ok();
+}
+SystemResult TriggerStruckUntargeted(Commands commands) {
+    commands.Trigger(Struck{1});
+    return Ok();
+}
+SystemResult TriggerStruckTwice(Commands commands) {
+    commands.Trigger(Struck{1}, EntityId{1});
+    commands.Trigger(Struck{2}, EntityId{1});
+    return Ok();
+}
+// Case 9: in one window, 1 gets parent 4, then the trigger.
+SystemResult ReparentThenTrigger(Commands commands) {
+    commands.Insert(1, ChildOf{4});
+    commands.Trigger(Struck{1}, EntityId{1});
+    return Ok();
+}
+SystemResult TriggerDoorOnOneTagged(Commands commands) {
+    commands.Trigger(DoorOpened{0}, EntityId{1});
+    return Ok();
+}
+SystemResult TriggerHookedOnOne(Commands commands) {
+    commands.Trigger(Hooked{1}, EntityId{1});
+    return Ok();
+}
+SystemResult InsertPosOnOne(CommandsFor<Inserts<Pos>, Removes<>> commands) {
+    commands.Insert(1, Pos{1});
+    return Ok();
+}
+SystemResult StrikeNow(ExclusiveWorld<> world) { return world.Trigger(Struck{1}, EntityId{1}); }
+SystemResult StrikeNowOnly(ExclusiveWorld<> world) { return world.Trigger(Struck{1}, EntityId{1}, {.propagate = false}); }
+// Case 12: after the trigger returns, whether 3 has Mode.
+SystemResult StrikeNowThenLook(ExclusiveWorld<> world) {
+    auto done = world.Trigger(Struck{1}, EntityId{1});
+    if (!done) return done;
+    const auto mode = world.Read<Mode>(3, [](const Mode&) {});
+    if (!mode) return GYO::Engine::Base::Err(mode.error());
+    Log().push_back(std::string("after:") + (*mode ? "1" : "0"));
+    return Ok();
+}
+
+// The deferred-trigger rig of most cases: observers given, one System that triggers.
+template <auto Trigger>
+std::unique_ptr<Rig> PropagationRig(std::function<void(Registrar&)> observers) {
+    return MakeRig([observers](Registrar& r) {
+        PropagationData(r);
+        observers(r);
+        r.AddSystem<Trigger>(B("Trigger", "A"));
+    });
+}
+
+} // namespace
+
+TEST_CASE("propagation: a deferred trigger goes target, parent, grandparent; OriginalTarget is the target at every hop [prop-deferred]") {
+    Log().clear();
+    auto rig = PropagationRig<&TriggerStruckOnOne>([](Registrar& r) { r.Observer<Struck, &LogStruck>({.name = "a"}); });
+    Hierarchy(rig->world());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "a@1<@1:1 | a@2<@1:1 | a@3<@1:1", "[prop-deferred] " << Joined());
+}
+
+TEST_CASE("propagation: ExclusiveWorld::Trigger and the Host's Trigger propagate the same way [prop-now] [prop-host]") {
+    Log().clear();
+    auto rig = MakeRig([](Registrar& r) {
+        PropagationData(r);
+        r.Observer<Struck, &LogStruck>({.name = "a"});
+        r.AddSystem<&StrikeNow>(B("StrikeNow", "A"));
+    });
+    Hierarchy(rig->world());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "a@1<@1:1 | a@2<@1:1 | a@3<@1:1", "[prop-now] " << Joined());
+    Log().clear();
+    const auto triggered = rig->Trigger(Struck{1}, EntityId{1});
+    REQUIRE_MESSAGE(static_cast<bool>(triggered), Text(triggered));
+    CHECK_MESSAGE(Joined() == "a@1<@1:1 | a@2<@1:1 | a@3<@1:1", "[prop-host] " << Joined());
+}
+
+TEST_CASE("propagation: an event type without PropagateAlong goes to its target only [prop-undeclared]") {
+    Log().clear();
+    auto rig = PropagationRig<&TriggerDoorOnOneTagged>([](Registrar& r) { r.Observer<DoorOpened, &LogDoorHop>({.name = "door"}); });
+    Hierarchy(rig->world());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "door@1<@1", "[prop-undeclared] " << Joined());
+}
+
+TEST_CASE("propagation: a trigger without a target does not propagate, even when entity 0 has a parent [prop-untargeted]") {
+    Log().clear();
+    auto rig = PropagationRig<&TriggerStruckUntargeted>([](Registrar& r) { r.Observer<Struck, &LogStruckPlain>({.name = "a"}); });
+    Hierarchy(rig->world());
+    rig->world().Insert(0, Tag{0});
+    rig->world().Insert(0, ChildOf{2});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "a<", "[prop-untargeted] " << Joined());
+}
+
+TEST_CASE("propagation: TriggerOptions{.propagate = false} goes to the target only, on each of the three triggers [prop-options-deferred] [prop-options-exclusive] [prop-options-host]") {
+    Log().clear();
+    auto deferred = PropagationRig<&TriggerStruckOnOneOnly>([](Registrar& r) { r.Observer<Struck, &LogStruckPlain>({.name = "a"}); });
+    Hierarchy(deferred->world());
+    KERNEL_REQUIRE_RUN_OK(deferred->Run());
+    CHECK_MESSAGE(Joined() == "a@1<@1", "[prop-options-deferred] " << Joined());
+
+    Log().clear();
+    auto exclusive = MakeRig([](Registrar& r) {
+        PropagationData(r);
+        r.Observer<Struck, &LogStruckPlain>({.name = "a"});
+        r.AddSystem<&StrikeNowOnly>(B("StrikeNowOnly", "A"));
+    });
+    Hierarchy(exclusive->world());
+    KERNEL_REQUIRE_RUN_OK(exclusive->Run());
+    CHECK_MESSAGE(Joined() == "a@1<@1", "[prop-options-exclusive] " << Joined());
+
+    Log().clear();
+    auto host = MakeRig([](Registrar& r) {
+        PropagationData(r);
+        r.Observer<Struck, &LogStruckPlain>({.name = "a"});
+    });
+    Hierarchy(host->world());
+    const auto triggered = host->executor->Trigger(Struck{1}, EntityId{1}, {.propagate = false});
+    REQUIRE_MESSAGE(static_cast<bool>(triggered), Text(triggered));
+    CHECK_MESSAGE(Joined() == "a@1<@1", "[prop-options-host] " << Joined());
+}
+
+TEST_CASE("propagation: StopPropagation lets the rest of the hop run and sends no further hop [prop-stop-rest-of-hop]") {
+    Log().clear();
+    // The stopping observer's name sorts first, so the other one runs after it at the same hop.
+    auto rig = PropagationRig<&TriggerStruckOnOne>([](Registrar& r) {
+        r.Observer<Struck, &StopAtTwo>({.name = "a-stop"});
+        r.Observer<Struck, &LogStruckSecond>({.name = "b-log"});
+    });
+    Hierarchy(rig->world());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "stop@1<@1 | b@1<@1 | stop@2<@1 | b@2<@1", "[prop-stop-rest-of-hop] " << Joined());
+}
+
+TEST_CASE("propagation: the stop wins whichever observer of the hop runs first [prop-stop-wins]") {
+    const auto reached = [](const char* stopName) {
+        Log().clear();
+        auto rig = PropagationRig<&TriggerStruckOnOne>([stopName](Registrar& r) {
+            r.Observer<Struck, &StopAtTwo>({.name = stopName});
+            r.Observer<Struck, &LogStruckSecond>({.name = "m-log"});
+        });
+        Hierarchy(rig->world());
+        const auto ran = rig->Run();
+        std::string hops = ran ? std::string() : "run:" + Text(ran);
+        for (const std::string& line : Log()) {
+            if (line.rfind("b", 0) == 0) hops += (hops.empty() ? "" : " ") + line;
+        }
+        return hops;
+    };
+    const std::string first = reached("a-stop");
+    const std::string last = reached("z-stop");
+    CHECK_MESSAGE(first == "b@1<@1 b@2<@1", "[prop-stop-wins] stopper first: " << first);
+    CHECK_MESSAGE(last == "b@1<@1 b@2<@1", "[prop-stop-wins] stopper last: " << last);
+}
+
+TEST_CASE("propagation: an event goes along its own relationship, not ChildOf [prop-author-relationship]") {
+    Log().clear();
+    auto rig = MakeRig([](Registrar& r) {
+        PropagationData(r);
+        r.Relationship<HitboxOf>();
+        r.Event<Hooked>({.name = "Hooked"});
+        r.Observer<Hooked, &LogHooked>({.name = "h"});
+        r.AddSystem<&TriggerHookedOnOne>(B("Trigger", "A"));
+    });
+    Hierarchy(rig->world());
+    rig->world().Insert(5, Tag{0});
+    rig->world().Insert(1, HitboxOf{5});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "h@1<@1 | h@5<@1", "[prop-author-relationship] " << Joined());
+}
+
+TEST_CASE("propagation: a deferred trigger goes along the hierarchy its sync point applied [prop-applied-hierarchy]") {
+    Log().clear();
+    auto rig = PropagationRig<&ReparentThenTrigger>([](Registrar& r) { r.Observer<Struck, &LogStruckPlain>({.name = "a"}); });
+    Hierarchy(rig->world());
+    rig->world().Insert(4, Tag{0});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "a@1<@1 | a@4<@1", "[prop-applied-hierarchy] " << Joined());
+}
+
+TEST_CASE("propagation: what the observers record is applied after the whole propagation; what they write in place the next hop reads [prop-midway]") {
+    Log().clear();
+    auto rig = PropagationRig<&TriggerStruckOnOne>([](Registrar& r) {
+        r.Observer<Struck, &ReshapeAtFirstHop>({.name = "a-reshape"});
+        r.Observer<Struck, &LogModeAtHop>({.name = "b-mode"});
+    });
+    Hierarchy(rig->world());
+    rig->world().Insert(4, Tag{0});
+    rig->world().Insert(2, Mode{0});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "re@1<@1 | mode@1:- | re@2<@1 | mode@2:5 | re@3<@1 | mode@3:-", "[prop-midway] " << Joined());
+    // The records were applied afterwards (the next stage's sync point): 1 under 4, 2 without a parent.
+    const ChildOf* of = rig->world().Get<ChildOf>(1);
+    CHECK_MESSAGE((of != nullptr && of->parent == 4 && rig->world().Get<ChildOf>(2) == nullptr), "[prop-midway] the records were not applied");
+}
+
+TEST_CASE("propagation: of two triggers at one sync point, every hop of the first comes before the second's first [prop-whole-trigger]") {
+    Log().clear();
+    auto rig = PropagationRig<&TriggerStruckTwice>([](Registrar& r) { r.Observer<Struck, &LogStruck>({.name = "a"}); });
+    Hierarchy(rig->world());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "a@1<@1:1 | a@2<@1:1 | a@3<@1:1 | a@1<@1:2 | a@2<@1:2 | a@3<@1:2", "[prop-whole-trigger] " << Joined());
+}
+
+TEST_CASE("propagation: a trigger now applies what its observers record after the whole propagation [prop-now-records]") {
+    Log().clear();
+    auto rig = MakeRig([](Registrar& r) {
+        PropagationData(r);
+        r.Observer<Struck, &ModeOnThreeAtFirstHop>({.name = "seen"});
+        r.AddSystem<&StrikeNowThenLook>(B("StrikeNowThenLook", "A"));
+    });
+    Hierarchy(rig->world());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "seen@1:0 | seen@2:0 | seen@3:0 | after:1", "[prop-now-records] " << Joined());
+}
+
+TEST_CASE("propagation: a tail into a cycle sends each entity once, returns Ok and leaves a PropagationCycle record [prop-cycle]") {
+    Log().clear();
+    auto rig = PropagationRig<&TriggerStruckOnOne>([](Registrar& r) { r.Observer<Struck, &CountStruck>({.name = "c"}); });
+    World& world = rig->world();
+    for (EntityId id : {1, 2, 3}) world.Insert(id, Tag{0});
+    world.Insert(1, ChildOf{2});
+    world.Insert(2, ChildOf{3});
+    world.Insert(3, ChildOf{2});
+    const auto ran = rig->Run();
+    CHECK_MESSAGE(static_cast<bool>(ran), "[prop-cycle] " << Text(ran));
+    CHECK_MESSAGE(Joined() == "c@1<@1 | c@2<@1 | c@3<@1", "[prop-cycle] " << Joined());
+    const std::vector<PropagationCycle> cycles = world.TakeDiagnostics<PropagationCycle>();
+    REQUIRE_MESSAGE(cycles.size() == 1, "[prop-cycle-record] " << cycles.size() << " records");
+    CHECK_MESSAGE((cycles[0].event == "Struck" && cycles[0].origin == 1 && cycles[0].revisited == 2),
+                  "[prop-cycle-record] " << cycles[0].event << " " << cycles[0].origin << " " << cycles[0].revisited);
+    CHECK_MESSAGE((cycles[0].emitter == "Trigger" && !cycles[0].emitterIsHook && cycles[0].schedule == "Tick"),
+                  "[prop-cycle-record] " << cycles[0].emitter << " " << cycles[0].schedule);
+}
+
+TEST_CASE("propagation: an observer's Err stops the propagation at its hop; the error names the hop and the target [prop-err]") {
+    Log().clear();
+    auto rig = PropagationRig<&TriggerStruckOnOne>([](Registrar& r) { r.Observer<Struck, &FailAtTwo>({.name = "f"}); });
+    Hierarchy(rig->world());
+    const auto ran = rig->Run();
+    REQUIRE_MESSAGE(!ran, "[prop-err-stops] the Run did not fail: " << Joined());
+    CHECK_MESSAGE(Joined() == "f@1<@1 | f@2<@1", "[prop-err-stops] " << Joined());
+    const std::string text = Text(ran);
+    CHECK_MESSAGE((text.find("at entity 2") != std::string::npos && text.find("triggered on entity 1") != std::string::npos),
+                  "[prop-err-text] " << text);
+}
+
+TEST_CASE("propagation: Events() gives propagateAlong; a relationship that is not registered is R-E4; it is in the Registry fingerprint [prop-registry]") {
+    auto built = Finish({{"test", [](Registrar& r) {
+                              PropagationData(r);
+                              r.Relationship<HitboxOf>();
+                              r.Event<Hooked>({.name = "Hooked"});
+                          }}});
+    KERNEL_REQUIRE_OK(built);
+    std::string along;
+    for (const EventInfo& info : built.registry->Frozen().Events()) along += info.name + ":" + info.propagateAlong + " ";
+    CHECK_MESSAGE(along == "DoorOpened: Rang: Struck:ChildOf Hooked:HitboxOf ", "[prop-registry-info] " << along);
+
+    auto lost = Finish({{"test", [](Registrar& r) {
+                             PropagationData(r);
+                             r.Event<Lost>({.name = "Lost"});
+                         }}});
+    CHECK_MESSAGE(HasRule(lost, StartupCode::RE4, "R-6"), "[prop-registry-unregistered] " << Describe(lost));
+
+    const auto knock = [](bool up) {
+        return Finish({{"test", [up](Registrar& r) {
+                            Data(r);
+                            if (up) {
+                                r.Event<KnockUp>({.name = "Knock"});
+                            } else {
+                                r.Event<Knock>({.name = "Knock"});
+                            }
+                        }}});
+    };
+    auto plain = knock(false);
+    auto up = knock(true);
+    KERNEL_REQUIRE_OK(plain);
+    KERNEL_REQUIRE_OK(up);
+    CHECK_MESSAGE(RegistryFingerprintOf(plain.registry->Frozen()) != RegistryFingerprintOf(up.registry->Frozen()),
+                  "[prop-registry-fingerprint] propagateAlong is not in the Registry fingerprint");
+}
+
+TEST_CASE("propagation: the same World built twice delivers the same sequence [prop-deterministic]") {
+    const auto once = [] {
+        Log().clear();
+        auto rig = PropagationRig<&TriggerStruckTwice>([](Registrar& r) {
+            r.Observer<Struck, &LogStruckSecond>({.name = "b"});
+            r.Observer<Struck, &LogStruckPlain>({.name = "a"});
+        });
+        Hierarchy(rig->world());
+        const auto ran = rig->Run();
+        return ran ? Joined() : "run:" + Text(ran);
+    };
+    const std::string first = once();
+    CHECK_MESSAGE(first == once(), "[prop-deterministic] " << first);
+    CHECK_MESSAGE(first == "a@1<@1 | b@1<@1 | a@2<@1 | b@2<@1 | a@3<@1 | b@3<@1 | a@1<@1 | b@1<@1 | a@2<@1 | b@2<@1 | a@3<@1 | b@3<@1",
+                  "[prop-deterministic] " << first);
+}
+
+TEST_CASE("propagation: Add<T> does not propagate, even when T's id is a propagating event type's [prop-lifecycle]") {
+    Log().clear();
+    auto rig = MakeRig([](Registrar& r) {
+        PropagationData(r);  // Struck is event type 2; Pos is component 2 (ChildOf 0, Children 1)
+        r.Observer<Add<Pos>, &ObservePosAdded>({.name = "obs+Pos"});
+        r.Observer<Struck, &LogStruckPlain>({.name = "a"});
+        r.AddSystem<&InsertPosOnOne>(B("InsertPosOnOne", "A"));
+    });
+    const auto& frozen = rig->built.registry->Frozen();
+    REQUIRE(frozen.Events()[2].name == "Struck");
+    REQUIRE(frozen.Components()[2].name == "Pos");
+    Hierarchy(rig->world());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "obs+Pos@1", "[prop-lifecycle] " << Joined());
+}

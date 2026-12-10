@@ -133,6 +133,14 @@ struct RelationshipRecord {
     RelationshipOps ops;
 };
 
+// One event type's propagation (kernel event propagation declaration 5.1), at the event type id's position:
+// the relationship source type its PropagateAlong names, and, resolved every round, that relationship's row
+// of the relationship table.
+struct EventPropagation {
+    std::optional<TypeKey> along;
+    std::optional<std::uint32_t> row;
+};
+
 // The size of each registration input when the pending copy of a later round
 // was made: what is at or past these counts was registered in this round
 // (declaration 3.2 rule 6, R-E7).
@@ -163,6 +171,7 @@ struct RegistryData {
     std::vector<ResourceInfo> resources;
     std::vector<MessageInfo> messages;
     std::vector<EventInfo> events;
+    std::vector<EventPropagation> eventPropagation;
     std::vector<EffectRecord> effects;
     std::vector<NamedSetRecord> namedSets;
     std::vector<ScheduleRecord> schedules;

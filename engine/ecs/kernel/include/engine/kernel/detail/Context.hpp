@@ -31,6 +31,8 @@ struct AccessSet;
 struct RejectedSpawn;
 // The kernel's own diagnostics record of dropped messages (World.hpp).
 struct DroppedMessages;
+// The kernel's own diagnostics record of a propagation that came back to an entity (World.hpp).
+struct PropagationCycle;
 // Why a spawn was dropped (World.hpp defines the values; spec F-13).
 enum class SpawnRejectReason : std::uint8_t;
 
@@ -118,6 +120,8 @@ struct Record {
     bool restore = false;
     // Trigger: the event names a target entity (entity).
     bool hasTarget = false;
+    // Trigger: TriggerOptions::propagate (kernel event propagation declaration 5.4).
+    bool propagate = true;
     // Who recorded it (spec F-13's RejectedSpawn): the System's or hook's name (the Registry's string).
     std::string_view emitter;
     bool emitterHook = false;
@@ -181,6 +185,10 @@ struct SystemContext {
     TypeKey eventKey{};
     const void* eventPayload = nullptr;
     std::optional<EntityId> eventTarget;
+    // The trigger's own target, the same at every hop of a propagation (On<E>::OriginalTarget),
+    // and the flag On<E>::StopPropagation sets (nullptr for Add<T> and Remove<T>).
+    std::optional<EntityId> eventOriginalTarget;
+    bool* eventStop = nullptr;
     // The stamp this step took (spec E.2 step 3) and the mount's last-run stamp (B-12).
     ChangeStamp stamp = 0;
     ChangeStamp lastRun = 0;
@@ -323,7 +331,8 @@ struct ImmediateOutcome {
 // observer and returns the left error.
 [[nodiscard]] Engine::Base::Result<void, KernelError> TriggerNow(SystemContext& call, EventTypeId id,
                                                                  std::unique_ptr<ValueBox> payload,
-                                                                 std::optional<EntityId> target, bool inClosure);
+                                                                 std::optional<EntityId> target, bool propagate,
+                                                                 bool inClosure);
 
 // Event cursor declaration 3.2: the cursor of the call's reader in message id
 // (the highest seq it has read). A reader's first run makes its cursor, at the

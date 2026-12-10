@@ -754,7 +754,8 @@ Engine::Base::Result<void, KernelError> World::RunHooks(HookTrigger trigger, Ent
 
 Engine::Base::Result<void, KernelError> World::RunObservers(ObserverTrigger trigger, std::uint32_t id, const void* payload,
                                                             std::optional<EntityId> target, std::uint32_t planPos,
-                                                            std::string_view schedule, ChangeStamp stamp, bool ownStamp) {
+                                                            std::string_view schedule, ChangeStamp stamp, bool ownStamp,
+                                                            EventHop* hop) {
     for (const std::uint32_t index : data_->observerOrder) {
         const Detail::ObserverRecord& record = data_->observers[index];
         if (record.trigger != trigger || !record.observedId || *record.observedId != id) continue;
@@ -771,6 +772,8 @@ Engine::Base::Result<void, KernelError> World::RunObservers(ObserverTrigger trig
         call.eventKey = record.event;
         call.eventPayload = payload;
         call.eventTarget = target;
+        call.eventOriginalTarget = hop != nullptr ? hop->origin : target;
+        call.eventStop = hop != nullptr ? &hop->stop : nullptr;
         call.stamp = ownStamp ? ++stamp_ : stamp;
         call.lastRun = state.lastRun;
         call.callSerial = ++callSerial_;
@@ -806,6 +809,49 @@ Engine::Base::Result<void, KernelError> World::RunObservers(ObserverTrigger trig
         return Engine::Base::Err(std::move(*error));
     }
     return {};
+}
+
+Engine::Base::Result<void, KernelError> World::DeliverEvent(EventTypeId id, const void* payload,
+                                                            std::optional<EntityId> target, bool propagate,
+                                                            std::uint32_t planPos, std::string_view schedule,
+                                                            ChangeStamp stamp, bool ownStamp, std::string_view emitter,
+                                                            bool emitterIsHook) {
+    const std::optional<std::uint32_t> row = data_->eventPropagation[id].row;
+    const Detail::RelationshipRecord* along = propagate && target && row ? &data_->relationships[*row] : nullptr;
+    EventHop hop{target, false};
+    // The entities this propagation has passed: each has the event once (declaration 5.7).
+    std::vector<EntityId> passed;
+    std::optional<EntityId> at = target;
+    for (;;) {
+        Engine::Base::Result<void, KernelError> observed =
+            RunObservers(ObserverTrigger::Event, id, payload, at, planPos, schedule, stamp, ownStamp, &hop);
+        if (along == nullptr) return observed;
+        if (!observed) {
+            KernelError error = std::move(observed).error();
+            error.Wrap("propagation of event '" + data_->events[id].name + "' along '" +
+                       data_->components[along->source].name + "' at entity " + std::to_string(*at) +
+                       ", triggered on entity " + std::to_string(*target));
+            return Engine::Base::Err(std::move(error));
+        }
+        if (hop.stop) return {};
+        const std::optional<EntityId> next = along->ops.targetOf(*columns_[along->source], *at);
+        if (!next) return {};
+        passed.push_back(*at);
+        if (std::find(passed.begin(), passed.end(), *next) != passed.end()) {
+            PropagationCycle cycle;
+            cycle.event = data_->events[id].name;
+            cycle.origin = *target;
+            cycle.revisited = *next;
+            cycle.emitter = std::string(emitter);
+            cycle.emitterIsHook = emitterIsHook;
+            cycle.schedule = std::string(schedule);
+            cycle.step = planPos;
+            cycle.syncEpoch = syncEpoch_;
+            RecordKernelDiagnostics(std::move(cycle));
+            return {};
+        }
+        at = next;
+    }
 }
 
 // ---- The sync point (spec F.2)
@@ -1320,9 +1366,9 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     // of this sync point. What they record goes to the next window.
     auto deliver = [&]() -> Result {
         for (const Record* r : triggers) {
-            auto observed = RunObservers(ObserverTrigger::Event, r->id, r->value->Payload(),
-                                         r->hasTarget ? std::optional<EntityId>(r->entity) : std::nullopt, planPos,
-                                         schedule, stamp, false);
+            auto observed = DeliverEvent(r->id, r->value->Payload(),
+                                         r->hasTarget ? std::optional<EntityId>(r->entity) : std::nullopt, r->propagate,
+                                         planPos, schedule, stamp, false, r->emitter, r->emitterHook);
             if (!observed) return observed;
         }
         return {};

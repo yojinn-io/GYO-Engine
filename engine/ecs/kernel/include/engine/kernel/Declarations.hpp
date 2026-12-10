@@ -55,6 +55,14 @@ struct EventOptions {
     std::string name;
 };
 
+// One trigger's options (kernel event propagation declaration 5.4), given to
+// Commands::Trigger, ExclusiveWorld::Trigger or WorldExecutor::Trigger.
+struct TriggerOptions {
+    // false: only the target's observers run, even when the event type declares
+    // PropagateAlong.
+    bool propagate = true;
+};
+
 // An observer (event cursor declaration 3.3, 5.2): a System that runs where its
 // event is triggered, not a Plan step. Names are unique among observers: the
 // observers of one trigger run in name order (deterministic and independent of

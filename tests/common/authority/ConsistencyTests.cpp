@@ -24,6 +24,13 @@ K::SystemResult ReadsArmor(K::Query<K::Write<Health>, K::Read<Armor>>) { return 
 K::SystemResult HealthHook(K::HookCtx, K::Query<K::Write<Health>>) { return {}; }
 K::SystemResult OnHit(K::On<HitLanded>, K::Query<K::Write<Health>>) { return {}; }
 K::SystemResult OnBlock(K::On<BlockLanded>, K::Query<K::Write<Health>>) { return {}; }
+// HitLanded's twin that propagates along ChildOf (kernel event propagation declaration 5.1): registered under
+// the same name, it differs from HitLanded only in EventInfo::propagateAlong.
+struct HitPropagated {
+    std::int32_t at = 0;
+    using PropagateAlong = K::ChildOf;
+};
+K::SystemResult OnHitPropagated(K::On<HitPropagated>, K::Query<K::Write<Health>>) { return {}; }
 K::SystemResult RunNested(K::ExclusiveWorld<>) { return {}; }
 bool Yes() { return true; }
 bool No() { return false; }
@@ -367,6 +374,21 @@ TEST_CASE("authority consistency: each item of the fingerprint's content is in i
         };
     };
     CHECK_MESSAGE(FingerprintOf(watching(true)) != FingerprintOf(watching(false)), "[au-fp-c-observer-target]");
+    // The same observer of an event of the same name, one end propagating it along ChildOf: it is reached at
+    // other entities (kernel event propagation declaration 5.9).
+    const auto propagating = [](bool along) {
+        return [along](O::WorldSetup& s) {
+            A::AuthorityEntry(s).Component<Health>("Health");
+            if (along) {
+                s.Registrar().Event<HitPropagated>({.name = "HitLanded"});
+                s.Registrar().Observer<HitPropagated, &OnHitPropagated>({.name = "OnStrike"});
+            } else {
+                s.Registrar().Event<HitLanded>({.name = "HitLanded"});
+                s.Registrar().Observer<HitLanded, &OnHit>({.name = "OnStrike"});
+            }
+        };
+    };
+    CHECK_MESSAGE(FingerprintOf(propagating(true)) != FingerprintOf(propagating(false)), "[au-fp-c-observer-propagation]");
 }
 
 TEST_CASE("authority consistency: a run condition's value is in the fingerprint, on a mount and on a set") {

@@ -6304,7 +6304,7 @@
         "kernel DI-KS 10"
       ],
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    Engine::Base::Result<void, KernelError> ran =\n        world.RunObservers(ObserverTrigger::Event, id, payload.Payload(), target, planPos, schedule, 0, true);",
+      "find": "    Engine::Base::Result<void, KernelError> ran =\n        world.DeliverEvent(id, payload.Payload(), target, propagate, planPos, schedule, 0, true, emitter, false);",
       "replace": "    Engine::Base::Result<void, KernelError> ran = Engine::Base::Result<void, KernelError>{};",
       "target": "gyo_kernel_tests",
       "cases": "J-59: ExclusiveWorld::Trigger runs the observers now*",
@@ -6588,8 +6588,8 @@
         "world DI 3"
       ],
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "        world.RunObservers(ObserverTrigger::Event, id, payload.Payload(), target, planPos, schedule, 0, true);",
-      "replace": "        world.RunObservers(ObserverTrigger::Event, id, payload.Payload(), target, planPos, schedule, 0, false);",
+      "find": "        world.DeliverEvent(id, payload.Payload(), target, propagate, planPos, schedule, 0, true, emitter, false);",
+      "replace": "        world.DeliverEvent(id, payload.Payload(), target, propagate, planPos, schedule, 0, false, emitter, false);",
       "target": "gyo_kernel_tests",
       "cases": "J-59: an observer of a trigger outside a sync point takes a stamp*",
       "expect": "\\[obs\\-trigger\\-stamp\\]"
