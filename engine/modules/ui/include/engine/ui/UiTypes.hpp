@@ -112,6 +112,15 @@ enum class UiTextOverflow : std::uint8_t {
     Ellipsis,
 };
 
+// Where a text's lines break (gyo.ui's line_break, version 4; Bevy's LineBreak, bevy_text/src/text.rs).
+enum class UiLineBreak : std::uint8_t {
+    // Only at mandatory breaks (a line feed and the like).
+    NoWrap,
+    // Also at the text Module's break opportunities (UAX #14), to fit the bounds' width; a word with no opportunity
+    // that does not fit runs past it.
+    WordBoundary,
+};
+
 struct UiNumberFormat final {
     std::uint8_t decimals{};
     bool showPlus{};

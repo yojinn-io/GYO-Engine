@@ -4,6 +4,7 @@
 // Floats are widened to double as master did, and integers (version, decimals, max_items, max_length, integer
 // previews) stay integers.
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -42,6 +43,17 @@ void WriteStringMap(Json::Writer& writer, const std::map<std::string, std::strin
     writer.EndObject();
 }
 
+void WriteValueReference(Json::Writer& writer, const UiValueReference& reference);
+
+// A value source standing alone (a position's axis, visible).
+void WriteValueSource(Json::Writer& writer, const UiValueReference& reference) {
+    writer.BeginObject();
+    WriteValueReference(writer, reference);
+    writer.EndObject();
+}
+
+// fit_content and the size limits (version 4) are written when written: not sized by content and no limit are what a
+// reader gives when they are not.
 void WriteRect(Json::Writer& writer, const UiRectTransform& rect) {
     writer.BeginObject();
     writer.Key("anchor_min");
@@ -51,9 +63,30 @@ void WriteRect(Json::Writer& writer, const UiRectTransform& rect) {
     writer.Key("pivot");
     WriteFloat2(writer, rect.pivot);
     writer.Key("position");
-    WriteFloat2(writer, rect.position);
+    writer.BeginArray();
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        if (rect.positionSources[axis]) {
+            WriteValueSource(writer, *rect.positionSources[axis]);
+        } else {
+            writer.Double(static_cast<double>(axis == 0 ? rect.position.x : rect.position.y));
+        }
+    }
+    writer.EndArray();
     writer.Key("size_delta");
     WriteFloat2(writer, rect.sizeDelta);
+    if (rect.fitContent) {
+        writer.Key("fit_content");
+        writer.BeginArray();
+        writer.Bool((*rect.fitContent)[0]);
+        writer.Bool((*rect.fitContent)[1]);
+        writer.EndArray();
+    }
+    for (const auto& [key, limit] : {std::pair{"min_width", rect.minSize[0]}, std::pair{"max_width", rect.maxSize[0]},
+                                     std::pair{"min_height", rect.minSize[1]}, std::pair{"max_height", rect.maxSize[1]}}) {
+        if (!limit) continue;
+        writer.Key(key);
+        writer.Double(static_cast<double>(*limit));
+    }
     writer.EndObject();
 }
 
@@ -153,6 +186,14 @@ void WriteNameIfWritten(Json::Writer& writer, const std::string_view key, const 
     return "clip";
 }
 
+[[nodiscard]] std::string_view LineBreakName(const UiLineBreak value) noexcept {
+    switch (value) {
+    case UiLineBreak::NoWrap: return "no_wrap";
+    case UiLineBreak::WordBoundary: return "word_boundary";
+    }
+    return "no_wrap";
+}
+
 [[nodiscard]] std::string_view HorizontalAlignName(const UiHorizontalAlign value) noexcept {
     switch (value) {
     case UiHorizontalAlign::Left: return "left";
@@ -233,6 +274,10 @@ void WriteTextStyle(Json::Writer& writer, const UiElement& element) {
         writer.Key("text_overflow");
         writer.String(TextOverflowName(*element.textStyle.overflow));
     }
+    if (element.textStyle.lineBreak) {
+        writer.Key("line_break");
+        writer.String(LineBreakName(*element.textStyle.lineBreak));
+    }
 }
 
 void WriteTextVisual(Json::Writer& writer, const UiElement& element) {
@@ -267,6 +312,10 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
     writer.String(element.id);
     writer.Key("rect");
     WriteRect(writer, element.rect);
+    if (element.visible) {
+        writer.Key("visible");
+        WriteValueSource(writer, *element.visible);
+    }
 
     switch (element.type) {
     case UiElementType::Container:

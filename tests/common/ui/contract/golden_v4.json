@@ -1,0 +1,78 @@
+{
+  "schema": "gyo.ui",
+  "version": 4,
+  "design_canvas": { "size": [200, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": {
+    "background": "#000000FF",
+    "white": "#FFFFFFFF",
+    "panel": "#202020E0"
+  },
+  "actions": [
+    { "id": "close", "payload": "none" }
+  ],
+  "bindings": [
+    { "id": "tooltip.open", "type": "boolean", "preview": true },
+    { "id": "tooltip.x", "type": "number", "preview": 40.5 },
+    { "id": "row.y", "type": "integer", "preview": 12 },
+    { "id": "tooltip.text", "type": "string", "preview": "A nail box. Hammer them into walls or floors." },
+    { "id": "slots", "type": "list<object>", "item_fields": { "name": "string", "used": "boolean", "x": "number" },
+      "preview": [{ "name": "Nails", "used": true, "x": 0 }, { "name": "Rope", "used": false, "x": 8 }] }
+  ],
+  "canvases": [
+    {
+      "id": "inventory",
+      "backdrop_color": "background",
+      "focus_order": ["close_button"],
+      "children": [
+        {
+          "type": "fixed_step_list",
+          "id": "slot_list",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [60, 20] },
+          "binding": "slots",
+          "max_items": 4,
+          "item_step": [0, 20],
+          "template": [
+            {
+              "type": "text",
+              "id": "slot_name",
+              "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [{ "item_field": "x" }, 2], "size_delta": [60, 16], "max_width": 50 },
+              "visible": { "item_field": "used" },
+              "text": { "item_field": "name" },
+              "point_size": 8,
+              "text_overflow": "ellipsis",
+              "line_break": "no_wrap"
+            }
+          ]
+        },
+        {
+          "type": "button",
+          "id": "close_button",
+          "rect": { "anchor_min": [1, 0], "anchor_max": [1, 0], "pivot": [1, 0], "position": [0, { "binding": "row.y" }], "size_delta": [30, 12] },
+          "text": { "literal": "Close the inventory" },
+          "line_break": "word_boundary",
+          "action": "close"
+        },
+        {
+          "type": "panel",
+          "id": "tooltip",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [{ "binding": "tooltip.x" }, 30], "fit_content": [true, true], "min_width": 40, "max_width": 120, "max_height": 60 },
+          "visible": { "binding": "tooltip.open" },
+          "color": { "color": "panel" },
+          "children": [
+            {
+              "type": "text",
+              "id": "tooltip_text",
+              "rect": { "anchor_min": [0, 0], "anchor_max": [1, 1], "pivot": [0, 0], "position": [4, 4], "size_delta": [-8, -8], "min_height": 8 },
+              "text": { "binding": "tooltip.text" },
+              "point_size": 8,
+              "text_overflow": "ellipsis",
+              "line_break": "word_boundary"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,9 +1,10 @@
 #pragma once
 
-// The gyo.ui Data Contract, versions 1 to 3, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// The gyo.ui Data Contract, versions 1 to 4, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
 // from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
 // and writing are UiDocumentCodec.hpp.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -19,8 +20,9 @@ namespace GYO::Engine::Ui {
 
 inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // The newest version this reader reads and writes, and the oldest it reads.
-// Version 2 adds text_field and the string action payload; version 3, text_overflow.
-inline constexpr std::uint32_t kUiSchemaVersion = 3;
+// Version 2 adds text_field and the string action payload; version 3, text_overflow; version 4, line_break, visible,
+// a rect's position read from a value source, fit_content and the size limits.
+inline constexpr std::uint32_t kUiSchemaVersion = 4;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
 enum class UiScaleMode : std::uint8_t {
@@ -70,16 +72,6 @@ struct UiBindingDeclaration final {
     std::optional<UiBindingValue> preview;
 };
 
-// A document that does not write a rect, or some of its members, gets these: the element fills its parent (Godot's
-// Full Rect).
-struct UiRectTransform final {
-    Math::Vec2 anchorMin{0.0F, 0.0F};
-    Math::Vec2 anchorMax{1.0F, 1.0F};
-    Math::Vec2 pivot{0.5F, 0.5F};
-    Math::Vec2 position{};
-    Math::Vec2 sizeDelta{};
-};
-
 enum class UiValueReferenceKind : std::uint8_t {
     Binding,
     ItemField,
@@ -88,6 +80,25 @@ enum class UiValueReferenceKind : std::uint8_t {
 struct UiValueReference final {
     UiValueReferenceKind kind{UiValueReferenceKind::Binding};
     std::string id;
+};
+
+// A document that does not write a rect, or some of its members, gets these: the element fills its parent (Godot's
+// Full Rect). Index 0 of the two-axis members is x, 1 is y.
+struct UiRectTransform final {
+    Math::Vec2 anchorMin{0.0F, 0.0F};
+    Math::Vec2 anchorMax{1.0F, 1.0F};
+    Math::Vec2 pivot{0.5F, 0.5F};
+    Math::Vec2 position{};
+    Math::Vec2 sizeDelta{};
+    // Version 4: an axis whose position is read from a binding or a list item field (a number or an integer, in
+    // design canvas units) instead of position.
+    std::array<std::optional<UiValueReference>, 2> positionSources;
+    // Version 4: the axes sized by the element's content (anchors on that axis at one point), not by size_delta;
+    // none: not written (neither is), written back as read.
+    std::optional<std::array<bool, 2>> fitContent;
+    // Version 4: the limits the size is held in on each axis, in design canvas units; none: no limit.
+    std::array<std::optional<float>, 2> minSize;
+    std::array<std::optional<float>, 2> maxSize;
 };
 
 struct UiTextPlaceholder final {
@@ -135,6 +146,8 @@ struct UiTextStyle final {
     // None: not written, which is clip. A text field's text does not take it (the field shows its caret and
     // composition instead).
     std::optional<UiTextOverflow> overflow;
+    // Version 4. None: not written, which is no_wrap. Only a text's and a button's text takes it.
+    std::optional<UiLineBreak> lineBreak;
 };
 
 // A colour named by an element (these, a slider's track, fill and thumb, a placeholder's) is a name in the document's
@@ -164,6 +177,9 @@ struct UiElement final {
     std::string id;
     UiRectTransform rect;
     std::vector<UiElement> children;
+    // Version 4: a boolean binding or list item field; false leaves the element, its list items and its children out
+    // of the frame. None: always shown.
+    std::optional<UiValueReference> visible;
 
     // panel (its colour), image (its tint); none: not drawn
     std::optional<UiColorSource> color;
@@ -213,7 +229,8 @@ struct UiCanvas final {
 
 struct UiDocument final {
     // Written back as is; a document built in code stays version 1 unless it
-    // needs a later one (text_field or a string payload: 2; text_overflow: 3).
+    // needs a later one (text_field or a string payload: 2; text_overflow: 3; line_break, visible, a position source,
+    // fit_content or a size limit: 4).
     std::uint32_t version{kUiSchemaMinimumVersion};
     UiDesignCanvas designCanvas;
     std::map<std::string, std::string, std::less<>> fonts;
