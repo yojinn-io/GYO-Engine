@@ -360,8 +360,8 @@
     "performance-overlay-restyle RS-T5"
    ],
    "file": "engine/modules/world_performance_overlay/src/WorldPerformanceOverlayModule.cpp",
-   "find": "        if (element.id == kGraphElement && !element.listItemIndex) area = &element;",
-   "replace": "        if (!element.listItemIndex) area = &element;",
+   "find": "const std::optional<Kernel::EntityId> element = state->Node(kGraphElement);",
+   "replace": "const std::optional<Kernel::EntityId> element = state->stack.empty() ? std::nullopt : std::optional<Kernel::EntityId>(state->stack.back());",
    "target": "gyo_performance_overlay_tests",
    "cases": "performance_overlay*",
    "expect": "\\[rs-(author-)?graph"

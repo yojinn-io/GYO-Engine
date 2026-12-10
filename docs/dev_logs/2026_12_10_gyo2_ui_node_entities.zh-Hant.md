@@ -144,3 +144,9 @@ PR-1（B1＋B2）合併（`40893ee2b`）。使用者 2026-12-11「合併 #475 #4
 
 - 本機 macOS arm64（preset `test`）：全量建置通過（含 PvP client；只有第三方 DXC 函式庫重複連結的 ld 警告）。`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client)"` 13/13。
 - 案數：`RuntimeTests` 18→18（刪 1、加 1）、`TextFieldTests` 10→12，其餘不變；`gyo_ui_tests` 共 74 例全過。
+
+### 第二步：拆檔（純搬移）
+
+- `UiRuntime.cpp`（1458 行，類別已退場）拆成 `UiLayout.cpp`（binding、版面、命中，820 行）、`UiCompose.cpp`（繪製，288 行）、`UiInteract.cpp`（滑桿、文字編輯、互動，421 行）。跨檔共用的 11 個 helper（`PlaceText`、`ResolveBinding`、`RuntimeError`、`MakeFit` 等）從匿名命名空間移到內部 header `UiDetail.hpp` 的 `Ui::Detail`，預設參數移到宣告；函式本體一字不改（用腳本照行號搬）。include 照各檔實際用到的整理。
+- 突變：`ui_mutations.json` 裡 `file` 是 `UiRuntime.cpp` 的 47 條，42 條照 `find` 所在的新檔改 `file`；5 條是 B3 改寫互動後 `find` 對不上的，照原意改寫到 `UiInteract.cpp`（`ui-press-caret-end`、`ui-binding-change-kept`、`ui-skipped-still-focused`、`ui-skipped-edit-kept`、`ui-update-ignores-layout`）。另外 B3 改寫 `SyncNodes` 後對不上的 2 條（`ui-nodes-invalid-spawned`、`ui-nodes-canvas-change-ignored`）與 PR-1 改 overlay 時漏掉的 `rs-graph-element-ignored`（gyo2 上就對不上）照原意改寫。這 8 條加上 B3 第一步改過 `find` 的 `rs-missing-colour-kept`：9/9 killed（主 checkout `build/evidence/v8-arch-gyo2-ui-node-entities-pr2/b3-rewritten-*.log`）。
+- 驗證：`gyo_ui` 無警告；`gyo_ui_tests` 74/74。
