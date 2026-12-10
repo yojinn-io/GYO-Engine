@@ -49,9 +49,9 @@ struct SearchMatch : ItemMatch {
     // Runs until the step the player's next item is revealed at has passed (its next is 0 or later); none waiting
     // (revealed already, or nothing left), at once.
     void UntilRevealed(const K::EntityId player) {
-        const std::uint64_t next = SearchOf(player).next;
-        if (next == 0) return;
-        while (TickOf(World()) <= next) Run(1);
+        const std::uint64_t due = SearchOf(player).next;
+        if (due == 0) return;
+        while (TickOf(World()) <= due) Run(1);
         Run(1);
     }
 };
