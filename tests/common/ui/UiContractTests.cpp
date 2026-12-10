@@ -594,13 +594,14 @@ TEST_CASE("ui_contract: the golden of version 4 (line_break, visible, position s
     CHECK(close.textStyle.lineBreak == UiLineBreak::WordBoundary);
     CHECK_FALSE(close.visible.has_value());
     const UiElement& tooltip = parsed.canvases[0].children[2];
-    CHECK(tooltip.rect.fitContent[0]);
-    CHECK(tooltip.rect.fitContent[1]);
+    REQUIRE(tooltip.rect.fitContent.has_value());
+    CHECK((*tooltip.rect.fitContent)[0]);
+    CHECK((*tooltip.rect.fitContent)[1]);
     CHECK(tooltip.rect.minSize[0] == 40.0F);
     CHECK(tooltip.rect.maxSize[0] == 120.0F);
     CHECK(tooltip.rect.maxSize[1] == 60.0F);
     CHECK(tooltip.visible->id == "tooltip.open");
-    CHECK_FALSE(tooltip.children[0].rect.fitContent[0]);
+    CHECK_FALSE(tooltip.children[0].rect.fitContent.has_value());
     CHECK(tooltip.children[0].rect.minSize[1] == 8.0F);
 }
 
@@ -622,9 +623,17 @@ TEST_CASE("ui_contract: version 4 writes line_break, fit_content and the limits 
               true,
               true
             ])", R"("fit_content": [false, true])"), "one-axis");
-    CHECK_FALSE(oneAxis.canvases[0].children[2].rect.fitContent[0]);
+    CHECK_FALSE((*oneAxis.canvases[0].children[2].rect.fitContent)[0]);
     CHECK(SerializeOrFail(oneAxis).find("\"fit_content\": [\n              false,\n              true\n            ]") !=
           std::string::npos);
+    // Written with neither axis is written back as read, as written no_wrap is.
+    const std::string neither = SerializeParsed(Replace(canonical, R"("fit_content": [
+              true,
+              true
+            ])", R"("fit_content": [false, false])"));
+    CHECK_MESSAGE(neither.find("\"fit_content\": [\n              false,\n              false\n            ]") !=
+                      std::string::npos,
+                  "[ui-fit-written]");
 }
 
 TEST_CASE("ui_contract: a version 4 member in a document of version 3 is a version error at the member") {
@@ -658,6 +667,9 @@ TEST_CASE("ui_contract: a version 4 member in a document of version 3 is a versi
               "/canvases/0/children/2/rect/position/0"},
              {"fit_content", R"("position": [0, 30], "size_delta": [100, 50] },)",
               R"("position": [0, 30], "fit_content": [true, false] },)", "/canvases/0/children/2/rect/fit_content"},
+             {"fit_content of neither axis", R"("position": [0, 30], "size_delta": [100, 50] },)",
+              R"("position": [0, 30], "size_delta": [100, 50], "fit_content": [false, false] },)",
+              "/canvases/0/children/2/rect/fit_content"},
              {"min_width", R"("position": [0, 30], "size_delta": [100, 50] },)",
               R"("position": [0, 30], "size_delta": [100, 50], "min_width": 1 },)", "/canvases/0/children/2/rect/min_width"},
              {"max_height", R"("position": [0, 30], "size_delta": [100, 50] },)",

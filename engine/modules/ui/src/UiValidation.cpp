@@ -129,7 +129,7 @@ struct ValidationContext final {
             return Invalid("unknown binding '" + reference.id + "'", path, UiFailureCode::MissingReference);
         }
         if (found->second->type == UiBindingType::List) {
-            return Invalid("text cannot directly format a list binding", path, UiFailureCode::BindingTypeMismatch);
+            return Invalid("a list binding is not a single value", path, UiFailureCode::BindingTypeMismatch);
         }
         return {};
     }
@@ -169,9 +169,8 @@ struct ValidationContext final {
     const ValidationContext& context,
     const UiBindingDeclaration* listBinding,
     const std::string& path) {
-    const bool written = rect.positionSources[0] || rect.positionSources[1] || rect.fitContent[0] ||
-                         rect.fitContent[1] || rect.minSize[0] || rect.minSize[1] || rect.maxSize[0] ||
-                         rect.maxSize[1];
+    const bool written = rect.positionSources[0] || rect.positionSources[1] || rect.fitContent || rect.minSize[0] ||
+                         rect.minSize[1] || rect.maxSize[0] || rect.maxSize[1];
     if (!written) return {};
     const auto versionError = [&](const std::string& member) {
         return Invalid(member + " needs gyo.ui version 4", path + "/" + member, UiFailureCode::UnsupportedVersion);
@@ -185,12 +184,12 @@ struct ValidationContext final {
                                                  {UiScalarType::Number, UiScalarType::Integer}, "a number or an integer");
         if (!validation) return validation;
     }
-    if (rect.fitContent[0] || rect.fitContent[1]) {
+    if (rect.fitContent) {
         if (context.document.version < 4) return versionError("fit_content");
         const float anchorMin[] = {rect.anchorMin.x, rect.anchorMin.y};
         const float anchorMax[] = {rect.anchorMax.x, rect.anchorMax.y};
         for (std::size_t axis = 0; axis < 2; ++axis) {
-            if (rect.fitContent[axis] && anchorMin[axis] != anchorMax[axis]) {
+            if ((*rect.fitContent)[axis] && anchorMin[axis] != anchorMax[axis]) {
                 return Invalid("an axis sized by its content needs its anchors at one point", path + "/fit_content");
             }
         }

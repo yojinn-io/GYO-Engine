@@ -24,7 +24,6 @@
 namespace Ui = GYO::Engine::Ui;
 using GYO::Engine::Math::Rect;
 using GYO::Test::UiSupport::All;
-using GYO::Test::UiSupport::Replace;
 using GYO::Test::UiSupport::Runtime;
 
 namespace {
@@ -157,7 +156,7 @@ TEST_CASE("ui_layout: line_break word_boundary breaks a text's lines to fit its 
 
     // no_wrap (and not written) is one line, past the box.
     const auto unwrapped = Rows(GlyphsOf(list, Pixels(35, 0, 30, 20)));
-    REQUIRE(unwrapped.size() == 1);
+    REQUIRE_MESSAGE(unwrapped.size() == 1, "[ui-wrap-breaks] no_wrap is " << unwrapped.size() << " lines");
     CHECK_MESSAGE(Right(unwrapped[0]) > 70.0F + 60.0F + 1.0F, "[ui-wrap-breaks] no_wrap stays one line");
 
     // A line feed still breaks; a word with no break opportunity runs past the box, not cut.
@@ -348,6 +347,23 @@ TEST_CASE("ui_runtime: an element hidden takes no hit, the focus order passes it
     CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-visible-edit-ends]");
 }
 
+TEST_CASE("ui_runtime: an element hidden keeps its focus, which takes no activation until it is shown again") {
+    Ui::UiRuntime runtime = Runtime(kBindingDocument, "main");
+    Ui::UiText text;
+    REQUIRE(runtime.Update(Press(50.0F, 5.0F), BindingValues(true), kViewport, text));
+    REQUIRE(runtime.InteractionState().focusedElement == "hidden");
+    Ui::UiInput activate;
+    activate.activatePressed = true;
+    auto whileHidden = runtime.Update(activate, BindingValues(false), kViewport, text);
+    REQUIRE(whileHidden);
+    CHECK_MESSAGE(whileHidden.value().empty(), "[ui-visible-focus-kept] activated while hidden");
+    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "hidden", "[ui-visible-focus-kept]");
+    auto shownAgain = runtime.Update(activate, BindingValues(true), kViewport, text);
+    REQUIRE(shownAgain);
+    REQUIRE_MESSAGE(shownAgain.value().size() == 1, "[ui-visible-focus-kept] not activated when shown again");
+    CHECK(shownAgain.value()[0].action == "hidden");
+}
+
 TEST_CASE("ui_runtime: a position read from a binding or a list item field places the element, and hits follow it") {
     Ui::UiRuntime runtime = Runtime(kBindingDocument, "main");
     Ui::UiText text;
@@ -401,7 +417,8 @@ constexpr std::string_view kFitDocument = R"json({
   "fonts": {"ui": "test.font"}, "default_font": "ui",
   "colors": {"bg": "#00000000", "p": "#202020FF"},
   "actions": [],
-  "bindings": [{"id": "note", "type": "string"}, {"id": "names", "type": "list<object>", "item_fields": {"name": "string"}}],
+  "bindings": [{"id": "note", "type": "string"}, {"id": "shown", "type": "boolean"},
+               {"id": "names", "type": "list<object>", "item_fields": {"name": "string"}}],
   "canvases": [{
     "id": "texts", "backdrop_color": "bg", "focus_order": [],
     "children": [
@@ -454,9 +471,7 @@ constexpr std::string_view kFitDocument = R"json({
 })json";
 
 std::string FitDocument() {
-    // The panels canvas reads "shown" (a hidden child of a panel sized by its content).
-    return Replace(std::string(kFitDocument), R"({"id": "note", "type": "string"})",
-                   R"({"id": "note", "type": "string"}, {"id": "shown", "type": "boolean"})");
+    return std::string(kFitDocument);
 }
 
 Ui::UiBindingTable FitValues(std::string note = "AAAA BBBB CCCC DDDD") {
@@ -601,4 +616,136 @@ TEST_CASE("ui_layout: a text sized by its content whose font is not in UiText me
     CHECK(floor.width == 20.0F);
     CHECK(floor.height == 8.0F);
     CHECK(Design(evaluated.value(), "four").width == 0.0F);
+}
+
+// Widths a valid document can give a text that breaks: below zero (a stretched box narrower than its margins, or a
+// child of a box held narrow by max_width) and far wider than any viewport. Neither ends the program.
+constexpr std::string_view kWidthDocument = R"json({
+  "schema": "gyo.ui", "version": 4,
+  "design_canvas": {"size": [100, 50], "scale_mode": "fit"},
+  "fonts": {"ui": "test.font"}, "default_font": "ui",
+  "colors": {"bg": "#00000000"},
+  "actions": [],
+  "bindings": [],
+  "canvases": [{
+    "id": "main", "backdrop_color": "bg", "focus_order": [],
+    "children": [
+      {"type": "text", "id": "narrow", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [-500, 0], "fit_content": [false, true]},
+       "text": {"literal": "AAAA BBBB"}, "point_size": 6, "line_break": "word_boundary"},
+      {"type": "panel", "id": "held", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 10], "fit_content": [true, true], "max_width": 10},
+       "children": [
+         {"type": "text", "id": "held_text", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 1], "pivot": [0, 0], "position": [20, 2], "size_delta": [-40, -4]},
+          "text": {"literal": "AAAA BBBB"}, "point_size": 6, "line_break": "word_boundary"}
+       ]},
+      {"type": "panel", "id": "held_start", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [50, 10], "fit_content": [true, true]},
+       "children": [
+         {"type": "panel", "id": "start_child", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [30, 2], "size_delta": [-10, 5]}}
+       ]},
+      {"type": "text", "id": "vast", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 30], "fit_content": [true, true], "max_width": 10000000},
+       "text": {"literal": "AAAA"}, "point_size": 6, "line_break": "word_boundary"}
+    ]
+  }]
+})json";
+
+TEST_CASE("ui_layout: a breaking text of a width below zero is left out as a negative size; a vast one is laid out") {
+    Ui::UiRuntime runtime = Runtime(std::string(kWidthDocument), "main");
+    Ui::UiText text = EllipsisFont();
+    auto evaluated = runtime.EvaluateLayout({}, kViewport, text);
+    REQUIRE(evaluated);
+    const Ui::UiLayout& layout = evaluated.value();
+    std::set<std::string> skipped;
+    for (const Ui::UiSkippedElement& element : layout.skipped) {
+        CHECK(element.failure.code == Ui::UiFailureCode::RuntimeState);
+        skipped.insert(element.id);
+    }
+    CHECK_MESSAGE((skipped == std::set<std::string>{"narrow", "held_text", "start_child"}), "[ui-fit-negative-width]");
+    // On x the child's content (27 units less its -40 margins) is held at max_width; at that width the child is
+    // negative, left out, and holds nothing on y.
+    const Rect held = Design(layout, "held");
+    CHECK(held.width == 10.0F);
+    CHECK_MESSAGE(held.height == 0.0F, "[ui-fit-negative-width] " << held.height);
+    // A child anchored at the start, of negative width, holds nothing either (counted, it would need 30 - 10).
+    const Rect heldStart = Design(layout, "held_start");
+    CHECK_MESSAGE(heldStart.width == 0.0F, "[ui-fit-negative-width] " << heldStart.width);
+    CHECK(heldStart.height == 0.0F);
+    const Rect vast = Design(layout, "vast");
+    CHECK(vast.width == 12.0F);
+    CHECK(vast.height == LinePixels() / kScale);
+    REQUIRE(runtime.Compose({}, kViewport, text));
+}
+
+// Fits at the fits a viewport gives other than 2: a box sized by its text holds it, though its size goes through design
+// units and back (a float or so off); the box never takes the ellipsis or leaves a line out.
+constexpr std::string_view kScaleDocument = R"json({
+  "schema": "gyo.ui", "version": 4,
+  "design_canvas": {"size": [100, 50], "scale_mode": "fit"},
+  "fonts": {"ui": "test.font"}, "default_font": "ui",
+  "colors": {"bg": "#00000000"},
+  "actions": [],
+  "bindings": [],
+  "canvases": [{
+    "id": "name", "backdrop_color": "bg", "focus_order": [],
+    "children": [
+      {"type": "text", "id": "name_text", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [1, 1], "fit_content": [true, true], "max_width": 90},
+       "text": {"literal": "AAAA BBB"}, "point_size": 6, "text_overflow": "ellipsis"}
+    ]
+  }, {
+    "id": "tip", "backdrop_color": "bg", "focus_order": [],
+    "children": [
+      {"type": "text", "id": "tip_text", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [1, 1], "fit_content": [true, true], "max_width": 30},
+       "text": {"literal": "AAAA BBBB CCCC DDDD"}, "point_size": 6, "text_overflow": "ellipsis", "line_break": "word_boundary"}
+    ]
+  }, {
+    "id": "box", "backdrop_color": "bg", "focus_order": [],
+    "children": [
+      {"type": "panel", "id": "box_panel", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [1, 1], "fit_content": [true, true], "max_width": 32},
+       "children": [
+         {"type": "text", "id": "box_text", "rect": {"anchor_min": [0, 0], "anchor_max": [1, 1], "pivot": [0, 0], "position": [2, 2], "size_delta": [-4, -4]},
+          "text": {"literal": "AAAA BBBB CCCC DDDD"}, "point_size": 6, "text_overflow": "ellipsis", "line_break": "word_boundary"}
+       ]}
+    ]
+  }, {
+    "id": "mark", "backdrop_color": "bg", "focus_order": [],
+    "children": [
+      {"type": "text", "id": "mark_text", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [1, 1], "size_delta": [20, 10]},
+       "text": {"literal": "\u2026"}, "point_size": 6}
+    ]
+  }]
+})json";
+
+TEST_CASE("ui_layout: a box sized by its text holds it at fits other than 2, with no ellipsis and no line left out") {
+    Ui::UiRuntime runtime = Runtime(std::string(kScaleDocument), "mark");
+    Ui::UiText text = EllipsisFont();
+    struct Expected final {
+        const char* canvas;
+        std::size_t glyphs;
+        std::size_t rows;
+    };
+    std::size_t failures = 0;
+    for (int width = 101; width < 400; ++width) {
+        const Ui::UiViewport viewport{static_cast<float>(width), static_cast<float>(width) * 0.5F};
+        REQUIRE(runtime.ActivateCanvas("mark"));
+        auto markFrame = runtime.Compose({}, viewport, text);
+        REQUIRE(markFrame);
+        const std::vector<Ui::UiGlyphDraw> mark = All<Ui::UiGlyphDraw>(markFrame.value().drawList);
+        REQUIRE(mark.size() == 1);
+        for (const Expected& expected : {Expected{"name", 7, 1}, Expected{"tip", 16, 2}, Expected{"box", 16, 2}}) {
+            REQUIRE(runtime.ActivateCanvas(expected.canvas));
+            auto frame = runtime.Compose({}, viewport, text);
+            REQUIRE(frame);
+            const std::vector<Ui::UiGlyphDraw> glyphs = All<Ui::UiGlyphDraw>(frame.value().drawList);
+            const bool ellipsis = std::any_of(glyphs.begin(), glyphs.end(),
+                                              [&](const Ui::UiGlyphDraw& g) { return SameGlyph(g, mark[0]); });
+            const std::size_t rows = Rows(glyphs).size();
+            if (ellipsis || glyphs.size() != expected.glyphs || rows != expected.rows) {
+                ++failures;
+                INFO("viewport width " << width << ", canvas " << expected.canvas);
+                CHECK_MESSAGE(!ellipsis, "[ui-fit-scale-holds] took the ellipsis");
+                CHECK_MESSAGE(glyphs.size() == expected.glyphs, "[ui-fit-scale-holds] " << glyphs.size() << " glyphs");
+                CHECK_MESSAGE(rows == expected.rows, "[ui-fit-scale-holds] " << rows << " rows");
+            }
+        }
+        text.EndFrame();
+    }
+    CHECK(failures == 0U);
 }

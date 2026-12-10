@@ -525,7 +525,7 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            if (design.width < 0.0F || design.height < 0.0F) {",
+      "find": "            if (width < 0.0F || height < 0.0F) {",
       "replace": "            if (false) {",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: an element left out takes its children*",
@@ -786,8 +786,8 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
-      "find": "if (Text::CaretAt(layout, Text::Caret{*at}).x - line.x > room) break;",
-      "replace": "if (Text::CaretAt(layout, Text::Caret{*at}).x - line.x > room * 0.5F) break;",
+      "find": "if (!Fits(Text::CaretAt(layout, Text::Caret{*at}).x - line.x, room)) return fit;",
+      "replace": "if (!Fits(Text::CaretAt(layout, Text::Caret{*at}).x - line.x, room * 0.5F)) return fit;",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-fits\\-most\\]"
@@ -799,7 +799,7 @@
         "ui-text-overflow-declaration 3.4"
       ],
       "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
-      "find": "if (cut == nullptr || cut->width <= maxWidth || fit == line.byteBegin) break;",
+      "find": "if (cut == nullptr || Fits(cut->width, maxWidth) || fit == line.byteBegin) break;",
       "replace": "break;",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
@@ -994,8 +994,8 @@
         "ui-wrap-binding-declaration 3.2"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
-      "replace": "            if (!resolved.value()) {\n                (*this)(element.children, parent, parentClip, position);\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
+      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
+      "replace": "            if (!resolved.value()) {\n                (*this)(element.children, parent, parentClip, position);\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: visible false*",
       "expect": "\\[ui\\-visible\\-children\\]"
@@ -1007,8 +1007,8 @@
         "ui-wrap-binding-declaration 3.2"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
-      "replace": "            if (!resolved.value()) {\n                skipped.push_back({element.id, position.index, RuntimeError(UiFailureCode::RuntimeState, \"hidden\")});\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
+      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
+      "replace": "            if (!resolved.value()) {\n                skipped.push_back({element.id, position.index, RuntimeError(UiFailureCode::RuntimeState, \"hidden\")});\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: visible false*",
       "expect": "\\[ui\\-visible\\-not\\-skipped\\]"
@@ -1020,8 +1020,8 @@
         "ui-wrap-binding-declaration 3.3"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "        (axis == 0 ? position.x : position.y) = coordinate;",
-      "replace": "        static_cast<void>(coordinate);",
+      "find": "        (axis == 0 ? position.x : position.y) = static_cast<float>(read);",
+      "replace": "        static_cast<void>(read);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a position read*",
       "expect": "\\[ui\\-position\\-binding\\]"
@@ -1033,8 +1033,8 @@
         "ui-wrap-binding-declaration 3.3"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "        (axis == 0 ? position.x : position.y) = coordinate;",
-      "replace": "        (axis == 0 ? position.y : position.x) = coordinate;",
+      "find": "        (axis == 0 ? position.x : position.y) = static_cast<float>(read);",
+      "replace": "        (axis == 0 ? position.y : position.x) = static_cast<float>(read);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a position read*",
       "expect": "\\[ui\\-position\\-binding"
@@ -1111,7 +1111,7 @@
         "ui-wrap-binding-declaration 3.7"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "        if (element.rect.fitContent[axis]) {\n            return Limit(",
+      "find": "        if (element.rect.fitContent && (*element.rect.fitContent)[axis]) {\n            return Limit(",
       "replace": "        if (false) {\n            return Limit(",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: fit_content sizes a text*",
@@ -1194,6 +1194,71 @@
       "target": "gyo_ui_tests",
       "cases": "ui_layout: fit_content sizes a panel*",
       "expect": "\\[ui\\-fit\\-child\\-wraps\\]"
+    },
+    {
+      "id": "ui-fit-scale-exact",
+      "what": "whether a text fits its box is a float comparison, so a box sized by the text, through design units and back, takes the ellipsis or leaves a line out",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
+      "find": "    return std::nearbyint(static_cast<double>(extent) * 64.0) <= std::nearbyint(static_cast<double>(box) * 64.0);",
+      "replace": "    return extent <= box;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: a box sized by its text holds it*",
+      "expect": "\\[ui\\-fit\\-scale\\-holds\\]"
+    },
+    {
+      "id": "ui-fit-negative-child-held",
+      "what": "a child of negative size counts in its parent's content",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "                if (size < 0.0F) continue;\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: a breaking text of a width below zero*",
+      "expect": "\\[ui\\-fit\\-negative\\-width\\]"
+    },
+    {
+      "id": "ui-fit-written-unwritten",
+      "what": "fit_content written with neither axis is not written back",
+      "guards": [
+        "ui-wrap-binding-declaration 3.4"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    if (rect.fitContent) {\n        writer.Key(\"fit_content\");",
+      "replace": "    if (rect.fitContent && ((*rect.fitContent)[0] || (*rect.fitContent)[1])) {\n        writer.Key(\"fit_content\");",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: version 4 writes*",
+      "expect": "\\[ui\\-fit\\-written\\]"
+    },
+    {
+      "id": "ui-fit-height-at-negative-width",
+      "what": "a text's height is measured at a width below zero (text's assertion ends the program)",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            const float height = width < 0.0F ? 0.0F : sizer.Size(element, shown, position, 1, parent.height, width);",
+      "replace": "            const float height = sizer.Size(element, shown, position, 1, parent.height, width);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: a breaking text of a width below zero*",
+      "expect": "a breaking text of a width below zero"
+    },
+    {
+      "id": "ui-text-break-width-unbounded",
+      "what": "a box wider than text takes is given to text as its break width (text's assertion ends the program)",
+      "guards": [
+        "ui-wrap-binding-declaration 3.1"
+      ],
+      "file": "engine/modules/ui/src/UiText.cpp",
+      "find": "    if (maxWidth) breakWidth = std::min(*maxWidth, kWidestBreakPx);",
+      "replace": "    breakWidth = maxWidth;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: a breaking text of a width below zero*",
+      "expect": "a breaking text of a width below zero"
     }
   ]
 }

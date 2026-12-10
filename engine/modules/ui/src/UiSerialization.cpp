@@ -74,11 +74,11 @@ void WriteRect(Json::Writer& writer, const UiRectTransform& rect) {
     writer.EndArray();
     writer.Key("size_delta");
     WriteFloat2(writer, rect.sizeDelta);
-    if (rect.fitContent[0] || rect.fitContent[1]) {
+    if (rect.fitContent) {
         writer.Key("fit_content");
         writer.BeginArray();
-        writer.Bool(rect.fitContent[0]);
-        writer.Bool(rect.fitContent[1]);
+        writer.Bool((*rect.fitContent)[0]);
+        writer.Bool((*rect.fitContent)[1]);
         writer.EndArray();
     }
     for (const auto& [key, limit] : {std::pair{"min_width", rect.minSize[0]}, std::pair{"max_width", rect.maxSize[0]},

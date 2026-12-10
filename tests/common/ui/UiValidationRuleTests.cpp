@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <functional>
 #include <limits>
 #include <string>
@@ -565,7 +566,7 @@ TEST_CASE("ui_contract: every version 4 validation rule has a reverse case") {
          [=](UiDocument& d) { Child(d, 1).rect.positionSources[0] = field("x"); }, kInvalid,
          "/canvases/0/children/1/rect/position/0"},
         {"fit_content with stretched anchors",
-         [](UiDocument& d) { Child(d, 2).children[0].rect.fitContent[1] = true; }, kInvalid,
+         [](UiDocument& d) { Child(d, 2).children[0].rect.fitContent = std::array<bool, 2>{false, true}; }, kInvalid,
          "/canvases/0/children/2/children/0/rect/fit_content"},
         {"fit_content on x with anchors apart on x",
          [](UiDocument& d) { Child(d, 2).rect.anchorMax.x = 0.5F; }, kInvalid, "/canvases/0/children/2/rect/fit_content"},
@@ -586,7 +587,7 @@ TEST_CASE("ui_contract: every version 4 validation rule has a reverse case") {
          "/canvases/0/children/4/visible"},
         {"position source in version 1", [=](UiDocument& d) { Child(d, 4).rect.positionSources[1] = binding("gamma"); },
          kVersion, "/canvases/0/children/4/rect/position/1"},
-        {"fit_content in version 1", [](UiDocument& d) { Child(d, 4).rect.fitContent[0] = true; }, kVersion,
+        {"fit_content in version 1", [](UiDocument& d) { Child(d, 4).rect.fitContent = std::array<bool, 2>{true, false}; }, kVersion,
          "/canvases/0/children/4/rect/fit_content"},
         {"max_width in version 1", [](UiDocument& d) { Child(d, 4).rect.maxSize[0] = 10.0F; }, kVersion,
          "/canvases/0/children/4/rect/max_width"},

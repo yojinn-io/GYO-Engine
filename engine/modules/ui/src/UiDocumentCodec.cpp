@@ -263,11 +263,13 @@ void ParsePosition(Reader& reader, const OptionalValue& value, const std::string
         const OptionalArray array = reader.Array(fit, "expected a two-boolean array", fitPath);
         if (array && array->Size() != 2) reader.Invalid("expected a two-boolean array", fitPath);
         if (array && !reader.Failed()) {
+            std::array<bool, 2> axes{};
             std::size_t axis = 0;
             for (const Json::Value element : *array) {
-                result.fitContent[axis] = reader.Bool(element, fitPath + "/" + std::to_string(axis));
+                axes[axis] = reader.Bool(element, fitPath + "/" + std::to_string(axis));
                 ++axis;
             }
+            result.fitContent = axes;
         }
     }
     for (const auto& [key, member] : {std::pair{"min_width", &result.minSize[0]}, std::pair{"max_width", &result.maxSize[0]},

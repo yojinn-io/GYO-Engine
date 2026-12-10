@@ -93,8 +93,9 @@ struct UiRectTransform final {
     // Version 4: an axis whose position is read from a binding or a list item field (a number or an integer, in
     // design canvas units) instead of position.
     std::array<std::optional<UiValueReference>, 2> positionSources;
-    // Version 4: an axis sized by the element's content (its anchors on that axis are one point), not by size_delta.
-    std::array<bool, 2> fitContent{};
+    // Version 4: the axes sized by the element's content (anchors on that axis at one point), not by size_delta;
+    // none: not written (neither is), written back as read.
+    std::optional<std::array<bool, 2>> fitContent;
     // Version 4: the limits the size is held in on each axis, in design canvas units; none: no limit.
     std::array<std::optional<float>, 2> minSize;
     std::array<std::optional<float>, 2> maxSize;

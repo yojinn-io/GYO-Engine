@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cstddef>
 #include <iomanip>
 #include <locale>
@@ -529,12 +530,11 @@ struct ResolvedElement final {
         const double read = std::holds_alternative<double>(value.value())
             ? std::get<double>(value.value())
             : static_cast<double>(std::get<std::int64_t>(value.value()));
-        const auto coordinate = static_cast<float>(read);
-        if (!std::isfinite(coordinate)) {
+        if (!std::isfinite(read) || std::fabs(read) > static_cast<double>(std::numeric_limits<float>::max())) {
             return Base::Err(RuntimeError(UiFailureCode::RuntimeState,
                                           "element '" + element.id + "' read a position that is not finite"));
         }
-        (axis == 0 ? position.x : position.y) = coordinate;
+        (axis == 0 ? position.x : position.y) = static_cast<float>(read);
     }
     auto reads = ResolveElementReads(element, item, document, bindings);
     if (!reads) return Base::Err(std::move(reads).error());
@@ -564,7 +564,7 @@ struct ElementSizer final {
     // The size on axis in a parent parentExtent long on it; on y, width is the element's own width.
     [[nodiscard]] float Size(const UiElement& element, const ResolvedElement& resolved, const ListPosition& position,
                              const std::size_t axis, const float parentExtent, const float width) const {
-        if (element.rect.fitContent[axis]) {
+        if (element.rect.fitContent && (*element.rect.fitContent)[axis]) {
             return Limit(element, axis, Content(element, resolved, position, axis, width).value_or(0.0F));
         }
         const float span = Axis(element.rect.anchorMax, axis) - Axis(element.rect.anchorMin, axis);
@@ -618,10 +618,13 @@ struct ElementSizer final {
             const ResolvedElement& shown = *resolved.value();
             const float anchorMin = Axis(child.rect.anchorMin, axis);
             const float anchorMax = Axis(child.rect.anchorMax, axis);
-            // On y the child's own width, in this element's width.
+            // On y the child's own width, in this element's width. A child of negative size is left out of the walk,
+            // so it holds nothing.
             const float childWidth = axis == 1 ? Size(child, shown, position, 0, width, 0.0F) : 0.0F;
+            if (childWidth < 0.0F) continue;
             if (anchorMin == 0.0F && anchorMax == 0.0F) {
                 const float size = Size(child, shown, position, axis, 0.0F, childWidth);
+                if (size < 0.0F) continue;
                 content = Math::Max(content, Axis(shown.position, axis) + (1.0F - Axis(child.rect.pivot, axis)) * size);
             } else if (anchorMin == 0.0F && anchorMax == 1.0F) {
                 const std::optional<float> own = Content(child, shown, position, axis, childWidth);
@@ -659,16 +662,17 @@ struct ElementWalk final {
             }
             if (!resolved.value()) continue;
             const ResolvedElement& shown = *resolved.value();
+            // A negative width is told before the height is measured at it.
             const float width = sizer.Size(element, shown, position, 0, parent.width, 0.0F);
-            const float height = sizer.Size(element, shown, position, 1, parent.height, width);
-            const Math::Rect design = ResolveDesignRect(element.rect, parent, shown.position, {width, height});
-            const Math::Rect clip = Math::Intersection(parentClip, design);
-            if (design.width < 0.0F || design.height < 0.0F) {
+            const float height = width < 0.0F ? 0.0F : sizer.Size(element, shown, position, 1, parent.height, width);
+            if (width < 0.0F || height < 0.0F) {
                 skipped.push_back({element.id, position.index,
                                    RuntimeError(UiFailureCode::RuntimeState,
                                                 "element '" + element.id + "' resolved to a negative size")});
                 continue;
             }
+            const Math::Rect design = ResolveDesignRect(element.rect, parent, shown.position, {width, height});
+            const Math::Rect clip = Math::Intersection(parentClip, design);
             visit(element, design, clip, position, shown.reads);
             if (element.type == UiElementType::FixedStepList) {
                 const UiList& list = std::get<UiList>(*shown.reads.value);
