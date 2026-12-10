@@ -139,6 +139,6 @@ TEST_CASE("render: the view's viewFromClip is its projection's inverse, packed a
     CHECK_MESSAGE(inverse, "[rd-decal-view-from-clip] viewFromClip times clipFromView is the identity");
     const Abi::GpuView gpu = Abi::ToGpu(view);
     CHECK_MESSAGE(std::memcmp(gpu.viewFromClip, view.viewFromClip.values.data(), sizeof(gpu.viewFromClip)) == 0, "[rd-abi-view-from-clip] packed as stored");
-    CHECK_MESSAGE(offsetof(Abi::GpuView, viewFromClip) == offsetof(Abi::GpuView, grading) + sizeof(Abi::GpuColorGrading),
-                  "[rd-abi-view-from-clip-last] after the grading: the fields before it keep their offsets");
+    CHECK_MESSAGE(offsetof(Abi::GpuView, viewFromClip) == offsetof(Abi::GpuView, environmentRotation) + sizeof(Abi::GpuView::environmentRotation),
+                  "[rd-abi-view-from-clip-last] after the environment's rotation, the last field before it: the fields before it keep their offsets");
 }

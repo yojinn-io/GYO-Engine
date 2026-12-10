@@ -70,7 +70,7 @@
    "replace": "    if (false) {",
    "target": "gyo_cvtt_tests",
    "cases": "cvtt.texture: refuses*",
-   "expect": "NotWholeBlocks|has_value|GYO_ASSERT failed: format == ImageFormat::Rgba8 \\|\\| \\(width % 4 == 0"
+   "expect": "NotWholeBlocks|has_value|GYO_ASSERT failed: !IsBlockFormat\\(format\\) \\|\\| \\(width % 4 == 0"
   }
  ]
 }

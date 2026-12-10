@@ -461,8 +461,8 @@
     "render RD-11"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "            if (!t || t->array || SamplesOwnTarget(writes, draw.texture)) {",
-   "replace": "            if (!t || t->array) {",
+   "find": "            if (!t || !t->Plane() || SamplesOwnTarget(writes, draw.texture)) {",
+   "replace": "            if (!t || !t->Plane()) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu targets: a draw that samples*",
    "expect": "\\[gt\\-feedback\\-skipped\\]"
