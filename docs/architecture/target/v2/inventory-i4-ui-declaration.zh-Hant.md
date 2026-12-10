@@ -20,6 +20,8 @@
 
 修訂 7（2026-12-10）：Q2 定為 A（HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q2-a-stash-drag`，gyo2 `3856ce503`）：倉庫頁本批一起改成同一套拖放；倉庫頁的拖放也等 picking，不先做臨時的拖放。「選 B」的分支與估時拿掉。
 
+修訂 8（2026-12-10）：Q3 定為 B（改判；交出時推薦 A。HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q3-b-no-input`，gyo2 `e8e7eef3b`）：背包開著時所有遊戲輸入都停。A 的分支（Controls 的「只通移動」、它的測試與突變）拿掉，第 1 步估時 0.5 → 0.4 天；第 5 節、第 9.1 節的別家對照照查到的更正（「塔科夫、Rust 能走」沒查到，不當慣例）。至此 Q1～Q3 全部定案。
+
 ---
 
 ## 0. 結論先講
@@ -29,16 +31,22 @@
 **結論**：
 
 1. **全部在遊戲層**（`games/object_fps_pvp/src/client/` 新檔＋`ClientWorld.cpp` 只加登記與 Tab 的接線），不改 S11 的 wire、不改 `PlayerInput` 的 Codec、不改漏斗。
-2. **要使用者決定的**（第 9.1 節）：Q1、Q2 已定，Q3 待答。
+2. **要使用者決定的**（第 9.1 節）：Q1～Q3 全部定案。
    - **Q1（定案）**　拖放與「游標下是哪一格」：方向 A，做成獨立的 picking Module（2D 遊戲也能用，不寫死在遊戲或 Engine 的 UI 裡），形狀由 picking 研究卡定；遊戲自己做命中測試（B）不採用。本批的拖放與 hover 都接 picking Module。
    - **Q2（定案 A）**　倉庫頁（#448 的 ▲▼＋按鈕）本批一起改成同一套拖放（同一個畫面元件，右欄是倉庫、讀存檔的樹；加存檔操作「放到指定格」）。倉庫頁的拖放也等 picking，不先做臨時的拖放。
-   - **Q3**　背包開著時能不能走：**推薦 A**，WASD 與蹲照常、視角與射擊停。
+   - **Q3（定案 B）**　背包開著時所有遊戲輸入都停（不能移動、不能射擊），和倉庫頁、商人一致；`present::Controls` 不加新狀態。
 3. **不預測**：照 I4-move 第 4.7 節，物品等 Match 的結果才動；等的時候那格變暗。
 4. **分兩段**（第 8 節）：
    - **第一段（不依賴 picking）**：頁與輸入、三欄畫面與 binding、等結果與拒絕文字、翻找欄與進度、背包開著時藏互動提示、tooltip 的純函式與內容、存檔的「放到指定格」。前置：#450 的重構卡、卡 1、卡 2 合併；翻找欄另等 I4-search。
    - **第二段（依賴 picking）**：拖放、Shift 拖的數量框、拖出去丟、拖著的框、tooltip 接上 hover、倉庫頁換成同一套拖放。前置：picking Module 的研究卡定形狀、實作合併。
    - 屍體的案例等 I4-death。
-5. 粗估 4.75 天（第一段 2.5、第二段 2.25）；第二段的估時等 picking 的形狀出來再核一次。
+5. 粗估 4.65 天（第一段 2.4、第二段 2.25；第一段先合時 +0.5）；第二段的估時等 picking 的形狀出來再核一次。
+6. **動工前核准要看的**：
+   - 第 9.2 節本卡自己判的 17 條（隨本份核准；重點：Tab 不再放開游標、Esc 在背包裡只關背包；開著不暫停；Shift 拖跳數量框；不在 Client 對調；不預測；常體；`ItemLook.color` 當色塊；按 E 不自動開背包；背包開著藏互動提示）。
+   - 既有測試只有一處改判定：`ControlsTests` 的 Tab 放開指標（第 6 節，照「改判定的檢證」五點）。
+   - 純淨 Code Review 用 Opus／high（普通功能，照 2026-12-09 的試行），和 I4 統合第 3.2 節的「一律 Fable」不同（第 8 節）。
+   - 主會話定：兩段同一個 PR（預設），或 picking 晚很多時第一段先合（第 8 節）。
+   - 核准後先停下：第一段等 #450 的重構卡、卡 1、卡 2 合併（翻找欄另等 I4-search）；第二段等 picking 研究卡的形狀與實作。
 
 ---
 
@@ -88,7 +96,7 @@
 ### 3.1 做
 
 1. 新頁 `GamePage::Inventory`：Playing 時 Tab 開、Tab 或 Esc 關；開著不暫停（World 照跑，單機也一樣）；關上游標自動交回；出發時與自己死亡時關掉。
-2. `present::Controls` 拿掉 Tab 放開指標那條（Tab 的意思改成背包，由頁處理）；Q3 選 A 時，背包開著仍讀移動鍵。
+2. `present::Controls` 拿掉 Tab 放開指標那條（Tab 的意思改成背包，由頁處理）。背包開著時遊戲輸入全停，照現有「框拿著指標就不讀遊戲輸入」的路（Q3 定案 B），Controls 不加狀態。
 3. 背包畫面：自己的格、穿戴的容器（沿樹往下，每個容器一區，不寫死層數）、正在搜的 holder（翻出的件與進度，照 I4-search）。
 4. 操作 → S11（第二段，接 picking Module）：拖放＝`Move`；Shift＋拖放＝數量框 → `Split`；拖到格外＝`Drop`。
 5. 等結果時的顯示、拒絕原因的文字、疊只併了一部分時的「N 個残り」。
@@ -111,7 +119,7 @@
 - **失焦**：背包開著時視窗失焦，背包照開；回來時指標還是框的（不暫停）。
 - **`world_ui` 的 Tab**：預設對應會把 Tab 也當成「焦點下一個」。關背包那一幀框就要消失，焦點移動沒有可見的後果；不關掉預設對應（Engine 的預設不動）。
 - **Controls 的 Tab**：`Controls.cpp:71-76` 那條拿掉，`ControlsFrame::tab` 不再進 Controls。Tab 放開指標原是 master 的規則，`-pointer-on-enter` (3) 已寫明留給 I4-ui 改。
-- **（Q3 選 A）走路**：Inventory 時 Controls 收「只通移動」的旗標：`forward`、`right`、`crouch` 照讀，視角、射擊、跳、互動、換槍、丟（G）不讀。`PlayerInput` 的欄位不變，只是填法不同。
+- **遊戲輸入**（Q3 定案 B）：背包開著時框拿著指標，Controls 照現有的路不讀任何遊戲輸入（移動、視角、射擊、跳、互動、換槍、丟）。開背包＝停下、沒有防備，要先找掩體。所以「邊開背包邊走出 2 公尺」不會發生；翻找照 I4-search Q2 A 只在打斷時停（第 4.6 節）。
 
 ### 4.2 畫面
 
@@ -186,7 +194,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | 拖放的意思 | app 的 observer | 遊戲覆寫 `_drop_data` | 遊戲 | 遊戲（4.3） |
 | tooltip | 核心沒有；`Popover` 只管位置 | 引擎整套 | 格旁小框 | 作者用卡 2 的機制組（研究 Q5 A） |
 | 拆疊 | — | — | 塔科夫 Shift＋拖出數量框〔知〕；Minecraft 右鍵拿一半〔知〕 | Shift＋拖出數量框（第 9.2 節第 6 條） |
-| 開背包時能不能走 | — | — | 塔科夫、Rust 可以走〔知，未確認〕 | Q3 |
+| 開背包時能不能走 | — | — | 不能：Minecraft（官方 feedback 有人請求開介面時移動、mod open-gui-movement 補上）；ABI 攻略「開地圖或背包時毫無防備，要先找掩體」（GameWith）。能：DayZ（BI 追蹤器 T88591、T162975）。Tarkov、Rust、Delta Force 沒查到 | 不能走（Q3 定案 B） |
 | 對調兩格 | — | — | 塔科夫可以〔知〕 | 不做（S11 沒有對調；兩個請求不是原子的） |
 
 撤離射擊類只憑記憶（I4 統合第 2.1 節已記 wiki 擋自動讀取），只取概念。
@@ -207,7 +215,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 
 | 檔 | 測什麼 |
 |---|---|
-| `tests/object_fps_pvp/ControlsTests.cpp` | Tab 不動指標；（Q3 選 A）只通移動時 forward／right／crouch 照讀、視角與射擊不讀 |
+| `tests/object_fps_pvp/ControlsTests.cpp` | Tab 不動指標 |
 | `tests/object_fps_pvp/InventoryTooltipTests.cpp`（新） | 延遲到了才出現；換格、移動超過 5 px 重新計時，沒超過不重來；翻右、翻下、兩邊都放不下貼邊；內容（沒有說明、沒有重量資料時那行不出現） |
 | `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；等結果的標記；開著時互動提示不顯示、關了回來；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；（以上第一段）／（第二段，接 picking）拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格與拖取消不送；hover 一格到延遲後 tooltip 出現、拖的時候不出現 |
 | 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄跟著 `Searching.holder` 開關（搜停了就收起，即使件還看得到）；右欄只出現翻出的件；右欄 → 自己送 `Move`、自己 → 右欄送 `Move`（holder＝正在搜的）；進度的純函式（第一件、中間、`next == 0`、Local 與 Match 的 t 各一）；`NotRevealed` 的拒絕顯示 `refusal.item.not_revealed`；關背包不送請求、再開時翻找照常（右欄還在、進度往前） |
@@ -229,7 +237,6 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | `pvp-i4u-search-sim-tick` | Match 時進度用 Sim World 的 tick | 進度的純函式（Match 的 t） |
 | `pvp-i4u-tip-no-rearm` | 移動超過 5 px 不重新計時 | `InventoryTooltipTests` |
 | `pvp-i4u-tip-no-flip` | 超出右邊不翻 | `InventoryTooltipTests` |
-| `pvp-i4u-walk-look`（Q3 選 A） | 只通移動時也讀視角 | `ControlsTests` |
 | `pvp-i4u-stash-slot` | 「放到指定格」不查格的種類 | `StashTests` |
 
 改到的既有檔若有既有突變的 `find`，照 D184 一起跑；合併前在背景完整跑一次。
@@ -247,19 +254,19 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | 步 | 內容 | 模型／檔位 | 估時 |
 |---|---|---|---|
 | | **第一段（不依賴 picking）** | | |
-| 1 | 頁與輸入：`GamePage::Inventory`、Tab／Esc、Controls 拿掉 Tab、（Q3）只通移動、不暫停、指標交回；ControlsTests、InventoryScreenTests 的頁段 | Opus／high | 0.5 天 |
+| 1 | 頁與輸入：`GamePage::Inventory`、Tab／Esc、Controls 拿掉 Tab、開著時遊戲輸入全停（現有的路）、不暫停、指標交回；ControlsTests、InventoryScreenTests 的頁段 | Opus／high | 0.4 天 |
 | 2 | 畫面：canvas、三欄的 binding（樹 → 格）、等結果、結果與拒絕文字（`ui/lines.json`）、背包開著藏互動提示 | Opus／high | 0.75 天 |
 | 4a | tooltip：計時、翻邊、內容組字的純函式，呈現檔的值 | Opus／high | 0.25 天 |
 | 5 | 翻找的欄與進度（I4-search 合併後） | Opus／high | 0.5 天 |
 | 6a | 存檔操作「放到指定格」、StashTests | Opus／high | 0.5 天 |
-| | 第一段小計 | | 2.5 天 |
+| | 第一段小計 | | 2.4 天 |
 | | **第二段（依賴 picking）** | | |
 | 3 | 操作：接 picking Module 的結果 → 拖放、Shift 拖的數量框、拖出去丟、拖著的框；`ClientItemRequests` 的 op 佇列 | Opus／high | 0.75 天 |
 | 4b | tooltip 接上 picking 的 hover | Opus／high | 0.25 天 |
 | 6b | 倉庫頁換成同一個元件與拖放 | Opus／high | 0.5 天 |
 | 7 | 突變、核心 PvP 改前改後、設計審查、純淨 Code Review、dev_log、實作狀態欄；L1 三平台（自己 dispatch、`gh run watch --interval 60`、只開一個）；合併前完整突變重跑 | 同左 | 0.75 天 |
 | | 第二段小計 | | 2.25 天 |
-| | 合計 | | 4.75 天；第一段先合時 +0.5 天 |
+| | 合計 | | 4.65 天；第一段先合時 +0.5 天 |
 
 第二段的 0.75＋0.25＋0.5 假設 picking Module 給得出「游標下的元素＋清單的第幾列」「拖的開始、放下（含放在任何元素之外）、取消」「hover」；研究卡的形狀出來後重核，不合就照停止條件 5。
 
@@ -272,7 +279,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 3. 既有測試要改判定才過（第 6 節列的以外）→ 停，照「改判定的檢證」寫明再交。
 4. 核心 PvP 的 `res` 行或 coverage 行改前改後不同 → 停，查原因。
 5. 卡 1、卡 2、I4-search、picking 研究卡的定案和本份引用的不合（例：卡 2 的位置 binding 不能跟游標；picking 認不出清單的第幾列）→ 停，交主會話。
-6. 任一步超過自己估時的 1.5 倍，或合計超過 7.1 天（4.75 × 1.5），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
+6. 任一步超過自己估時的 1.5 倍，或合計超過 7 天（4.65 × 1.5），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
 7. 需要 Linux 主機的步驟 → 等使用者說可以。
 
 ### 8.2 和其他卡碰不碰到同一批檔
@@ -315,14 +322,16 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 
 交出時推薦 A。理由：使用者要的是「打開、拖過去」這一套操作，倉庫頁是同一件事換資料來源；元件反正要做，接上存檔只多一個存檔操作。
 
-**Q3　背包開著時能不能走**
+**Q3　背包開著時能不能走——定案 B（改判）**
+
+**定案（2026-12-10）**：B，背包開著時所有遊戲輸入都停。使用者原話：「我的看法是開著就不能移動，和射擊什麼的。「開背包時毫無防備，要先找掩體」就是來自於此，另外，你射擊瞄準都用鼠標，你如何分辨游標狀態，這個邏輯就不通。」（side chat 2026-12-10，主會話核對 transcript；HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q3-b-no-input`）。交出時推薦 A，被改判；A 寫的「撤離射擊類的慣例〔塔科夫、Rust〕」是記憶、沒查到，不成立。查到的別家：不能走——Minecraft（官方 feedback 有人請求、mod open-gui-movement 補上）、ABI 攻略「開地圖或背包時毫無防備，要先找掩體」（GameWith）；能走——DayZ（BI 追蹤器 T88591、T162975）；Tarkov、Rust、Delta Force 沒查到。下面是交出時的比較，留作紀錄。
 
 | | 選項 | 取捨 |
 |---|---|---|
-| **A** | WASD 與蹲照常；視角、射擊、跳、互動、換槍、G 不讀 | PvP 裡開背包不會變成站著挨打；撤離射擊類的慣例〔知，未確認：塔科夫、Rust〕；Controls 多一個「只通移動」的狀態 |
+| **A** | WASD 與蹲照常；視角、射擊、跳、互動、換槍、G 不讀 | PvP 裡開背包不會變成站著挨打；（交出時寫「撤離射擊類的慣例〔塔科夫、Rust〕」，是記憶、沒查到，已更正見上）；Controls 多一個「只通移動」的狀態 |
 | B | 背包開著時所有遊戲輸入停（現在任何框都是這樣） | 最簡單、和倉庫頁與商人一致；開背包＝停下 |
 
-**推薦 A**。理由：撤離射擊的背包是在戰場上開的（倉庫頁、商人在安全屋）；成本只在 `present::Controls`，`PlayerInput` 不變。這題是手感的取捨、別家只有記憶可查，所以交使用者。
+交出時推薦 A（已改判）。當時的理由：撤離射擊的背包是在戰場上開的（倉庫頁、商人在安全屋）；成本只在 `present::Controls`，`PlayerInput` 不變。這題是手感的取捨、別家只有記憶可查，所以交使用者。
 
 ### 9.2 本卡自己判的（隨本份核准）
 
@@ -357,7 +366,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 ## 10. 沒查到、未確認的
 
 - macOS 在視窗有焦點但沒點擊時能不能直接重新鎖住游標（`-cursor-return-after-ui` 留下的未確認）；本批的 headless 測試看不到，要 L3 實機看。
-- 撤離射擊類的操作（Shift 拖、開背包能走、對調）只憑記憶。
+- 撤離射擊類的操作（Shift 拖、對調）只憑記憶；開背包能不能走已照查到的更正（第 9.1 節 Q3）。
 - 卡 2 的「位置由 binding 決定」能不能做到每幀跟著游標，要看卡 2 的定案（停止條件 5）。
 - picking Module 的形狀與時程未定；第二段的接法與估時照它的定案重核。
 - I4-search 的請求與進度照 #475 修訂 2（核准前可能再改）；它的 Q1 定 C、Q2 定 A。
