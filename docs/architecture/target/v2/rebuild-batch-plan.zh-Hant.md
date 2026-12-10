@@ -269,7 +269,7 @@ Engine 機制
 | Object_Connect 盤點的 Engine 缺口：G1 播放中改音量、G2 循環播放 | Object_Connect 移植準備 #302 | audio 小批（Object_Connect 要聲音前） |
 | examples 只有一個 `examples/CMakeLists.txt`：第一個帶 `sdl*` 的 example 要能被 `plugin_removal.py` 拿掉（例：每個 example 一個目錄、照目錄加入），否則 CI 的 core 步驟報「still names the removed Plugin」；Plugin 自己的測試可用 `gyo_product_units(... PLUGINS <自己>)` | P #300 | 子批 W |
 | master 留下的 SDL「component」機制是死碼、沒接上 `plugins/sdl`：`GyoComponents.cmake` 的 `SDL_*`、`GYO_ENABLE_SDL3`（無人讀）、`GyoRuntimeDeployment.cmake` 的 `TARGET SDL3-shared`（在 Plugin 加入前查，永遠 false）、core preset 的 `GYO_BUILD_SDL_*`；寫在 `sdl.zh-Hant.md` 範囲の限界 | P #300 | 重審產品登記機制那批（Object_Connect 移植時） |
-| SDL 升到 3.4.20（使用者已同意另開；補丁要在新版重現缺陷再移植，步驟在 `sdl.zh-Hant.md`「升版」） | P #300 | 小批，W／R2a 之後 |
+| ~~SDL 升到 3.4.20~~ 由移動卡頓卡升到 3.4.22 取代（HANDOFF `v8-arch-gyo2-1211-move-stutter-sdl-upgrade`） | P #300 | 移動卡頓卡 |
 | SDL-1 的原始碼掃描與「SDL 只被 `sdl*` PRIVATE 連結」的設定時檢查（總宣告 9.1） | P #300 | K 之後 |
 | SDL 目前靜態建置（master 是動態）；改回動態要和 K 的打包一起，並處理上一列的順序問題 | P #300（卡片判斷，可推翻） | K 的打包 |
 | CI 在「另一棵原始碼樹」上建置時，Windows（sccache＋MSVC）疑似把 checkout 的 object 給副本用（`std::source_location` 是原路徑，`authority.authority_sources` 失敗；本機無 MSVC 未證實）：之後這類建置不該和 checkout 共用編譯快取；工作流程政策規定 launcher 只由 native-setup 設 | P #300 第三輪 CI | 下一次動 CI 的批 |
