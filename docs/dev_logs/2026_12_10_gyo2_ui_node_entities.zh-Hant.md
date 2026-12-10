@@ -33,3 +33,26 @@
 - 中途踩到兩次：同一個 System 掛兩處會被 Kernel 拒絕（D-E19），所以拆成 `SyncUiNodes`、`SyncUiNodesForLayout` 兩個 System、共用實作；測試夾具撞 id（上面第 4 條）。
 - 沒跑：L1 三平台（push 後跑）、突變（B1、B2 的新突變在 B2 一起寫進 `ui_mutations.json` 再跑，宣告修訂 2 第 6 節）、全量建置（會先 clone DXC，這批不碰渲染，只建了上面用到的 target）。
 - 工時：B1 約 6 h（含兩次建置失敗的修正；沒有精確計時），在 16 h 內。
+- L1：三平台綠（手動 dispatch，run 48563516927，`f9ae5a972`）。
+
+## B2：layout System、同一幀查詢、從實體繪製、呼叫處（進行中）
+
+### 第一步（本 commit）
+
+- **一份排版計算、兩種樹**：`UiRuntime.cpp` 的 `ElementSizer`／`ElementWalk` 改成對「樹」泛型——`DocumentTree`（文件的元素，`UiRuntime` 自己的版面，B3 前互動還要用）與 `NodeTree`（根底下的元素實體）。尺寸、`fit_content`、裁切、`visible`、位置 binding、清單的列都是同一段程式；`fit_content` 的子元素從樹拿（實體上的 `UiNode` 不帶子元素）。
+- `ui`：`UiComputedNode`（像素框、裁切、繪製順序、`shown`）；`UiNodeQueries`（四個 Query 的參考）；`LayoutUiNodes`（同一幀查詢，UI-10：layout System 也呼叫它）；`UiEvaluatedElement::node`；`UiRuntime::ComposeLaidOut`（用 runtime 的焦點、按下、編輯，畫外面排好的元素；B3 這些搬到實體後退場）。
+- `world_ui`：`LayoutUiNodes` System（`PostUpdate`，`ResolveUiNodes` 之後、`ComposeUi` 之前；相機、viewport、字型、寫 `UiComputedNode`、`skipped`）；`ComposeUi` 改成照 `drawOrder` 讀元素實體的 `UiNode`／`UiNodeReads`／`UiComputedNode` 畫。
+- 呼叫處：`world_performance_overlay` 的 `PublishOverlayGraph`（`Last`，在 layout 之後）直接讀 graph 元素的 `UiComputedNode`，不必再算；`client_main.cpp` 的診斷 `HitAt` 讀 `UiComputedNode`（畫面上看到的那份，B3 後命中也用它）。宣告第 3.6 節寫的是「改用同一幀查詢」；讀 layout 的結果更直接，而且 `WatchFrame` 加四個 Query 會超過 Kernel 的 16 個參數上限（單獨編譯 `client_main.cpp` 時抓到）。`PerformanceOverlayTests.cpp:500`、`ClientTests.cpp` 的 `ElementCentre` 改讀 `UiComputedNode`。
+- 測試改驅動方式（第 8.2 節 (a)，期望值一個字都不改）：新的 `UiWorldSupport.hpp`（帶 `world_ui` 的小 World、整數 viewport 的相機、根、binding；`Compose`／`EvaluateLayout`／`LayoutNow`（同一幀查詢）／`Laid`）。改了：`TextPlacementTests` 8 案（純繪製；互動 2 案留 B3）、`WrapBindingTests` 10 案（互動 2 案留 B3）、`RuntimeTests` 252、290、344、479、542、625 與 master 的逐位元 golden（`CheckGolden`，三種 viewport、兩份文件）。預覽的案用文件的 preview 值填 binding（第 3.8 節：工具的預覽改走小 World）。
+- 新測試 `[ui-layout-query]`（`WrapBindingTests`）：Update 裡寫 binding 後的同一幀查詢＝同一幀 layout System 寫進 `UiComputedNode` 的結果（實體、id、順序、列號、框、裁切）。`[ui-fit-same-frame]` 改用同一幀查詢（#472 給 I4-ui 的承諾）。
+
+### 第 8.2 節 (a) 的實際結果（逐案）
+
+五點整組相同：守的性質＝各案原本的行為；放寬的面＝無；收緊的面＝無；放寬的性質由別的判定守住＝不適用；證據＝每案期望值不變，diff 只動「怎麼跑到那個狀態」「怎麼讀結果」。兩處要說明的驅動差異：
+
+1. `WrapBindingTests`「a box sized by its text holds it at fits other than 2」：原本的 viewport 是 `width × width/2`（奇數寬時高度有小數）；相機的目標只有整數像素，改成 `width × width`。設計畫布是 100 × 50，兩者的 fit 都是 `width/100`（寬度決定），掃過的縮放比例相同；畫布在 viewport 裡上下置中多了位移，這個案只數字形、行數、有沒有省略號，不看 y。
+2. `TextPlacementTests`「slider's value is shown whole」：兩個 label 原本共用一個 `UiText`（字形用 atlas 位置比對），改成同一個 World 換文件（`UiWorld::Show`），atlas 照樣共用。
+
+本機驗證：`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client)"` 13/13 通過；`client_main.cpp` 單獨編譯通過（PvP 程式本體的 target 會先建 SPIRV-Tools，留給 L1）。
+
+留到 B3（互動或預覽退場一起做）：`RuntimeTests` 309、325、374、408、439、661、854（`Update`／`InteractionState`），281（刪，第 8.2 節 (c)）；`TextFieldTests` 217～402；`TextPlacementTests` 126、147；`WrapBindingTests` 322、350；`UiContractTests` 131（預覽；`ui.contract` 只連 `ui`＋`json`，資料契約的測試不連 World，B3 拿掉 `ComposePreview` 時改寫）。

@@ -20,11 +20,14 @@
 #include "AssertTestSupport.hpp"
 #include "UiLayoutGolden.hpp"
 #include "UiTestSupport.hpp"
+#include "UiWorldSupport.hpp"
 
 namespace GYO::Test::Ui {
 using namespace GYO::Engine::Ui;
 namespace Math = GYO::Engine::Math;
+using GYO::Test::UiSupport::PreviewBindings;
 using GYO::Test::UiSupport::Replace;
+using GYO::Test::UiSupport::UiWorld;
 namespace {
 
 constexpr std::string_view kDocument = R"json({
@@ -250,12 +253,10 @@ std::size_t GlyphsIn(const UiDrawList& list, const Math::Rect bounds) {
 } // namespace
 
 TEST_CASE("ui_runtime: compose and select text and list items are evaluated with the bindings") {
-    UiRuntime runtime = Runtime();
-    UiText text = GYO::Test::UiSupport::TextWithFont();
-    const UiViewport viewport{1000.0F, 1000.0F};
-    auto layout = runtime.EvaluateLayout(Bindings(), viewport, text);
+    UiWorld ui(Document(), "screen", {1000.0F, 1000.0F}, GYO::Test::UiSupport::TextWithFont());
+    auto layout = ui.EvaluateLayout(Bindings());
     REQUIRE(layout);
-    auto frame = runtime.Compose(Bindings(), viewport, text);
+    auto frame = ui.Compose(Bindings());
     REQUIRE(frame);
     std::vector<std::size_t> rows;
     std::size_t outcome = 0;
@@ -268,7 +269,7 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     CHECK_MESSAGE((rows[0] == 2 && rows[1] == 2), "[ui-list-items] " << rows[0] << " " << rows[1]);
     UiBindingTable lose = Bindings();
     lose["outcome"] = std::string{"lose"};
-    auto losing = runtime.Compose(lose, viewport, text);
+    auto losing = ui.Compose(lose);
     REQUIRE(losing);
     // The outcome's box also holds part of button_one's centred text; "LOSE" is one glyph more than "WIN".
     for (const UiEvaluatedElement& element : layout.value().elements) {
@@ -288,8 +289,8 @@ TEST_CASE("ui_runtime: UiRuntime API misuse is a Programmer Error") {
 }
 
 TEST_CASE("ui_runtime: UiRuntime applies nested stretch layout and parent clipping") {
-    UiRuntime runtime = Runtime();
-    auto composed = runtime.ComposePreview({200.0F, 100.0F}, Text());
+    UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
+    auto composed = ui.Compose(PreviewBindings(*Document()));
     REQUIRE(composed);
 
     // The rows and the outcome text are checked with a font in "compose and select text ..." above.
@@ -342,9 +343,8 @@ TEST_CASE("ui_runtime: UiRuntime reverse hit test honors the nested clip rectang
 }
 
 TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and list instances") {
-    UiRuntime runtime = Runtime();
-    UiText noFonts;
-    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F}, noFonts);
+    UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
+    auto layout = ui.EvaluateLayout(PreviewBindings(*Document()));
     REQUIRE(layout);
 
     const UiEvaluatedElement* outside = HitTestUiLayout(
@@ -480,11 +480,10 @@ TEST_CASE("ui_runtime: an element of a list's template left out is told with its
     const std::string text = Replace(
         std::string(kDocument), R"("text_color": { "color": "gray" })",
         R"("text_color": { "select": { "binding": "outcome", "cases": { "lose": "white", "win": "gray" } } })");
-    UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+    UiWorld ui(text, "screen", {100.0F, 100.0F}, UiText{});
     UiBindingTable bindings = Bindings();
     bindings.erase("outcome");
-    UiText noFonts;
-    auto layout = runtime.EvaluateLayout(bindings, {100.0F, 100.0F}, noFonts);
+    auto layout = ui.EvaluateLayout(bindings);
     REQUIRE(layout);
     std::vector<std::pair<std::string, std::optional<std::size_t>>> skipped;
     for (const UiSkippedElement& element : layout.value().skipped) skipped.emplace_back(element.id, element.listItemIndex);
@@ -559,12 +558,10 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
     CHECK(children[3].background.normal.empty());
     CHECK(children[5].placeholderColor.empty());
 
-    UiRuntime runtime;
-    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
-    REQUIRE(runtime.ActivateCanvas("main"));
+    UiWorld ui(std::make_shared<const UiDocument>(document), "main", {100.0F, 100.0F},
+               GYO::Test::UiSupport::TextWithFont());
     const UiBindingTable bindings{{"gamma", 1.0}, {"address", std::string()}};
-    UiText text = GYO::Test::UiSupport::TextWithFont();
-    auto frame = runtime.Compose(bindings, {100.0F, 100.0F}, text);
+    auto frame = ui.Compose(bindings);
     REQUIRE(frame);
     REQUIRE(frame.value().skipped.empty());
     // The backdrop and the field's background; the panel, the button's and the slider's fills are not written, so not
@@ -633,10 +630,8 @@ TEST_CASE("ui_runtime: a background state left empty is the state before it, dra
     one.background.pressed.clear();
     const UiColor normal = built.colors.at("normal");
     const auto normalFills = [&](const UiDocument& document) {
-        UiRuntime runtime;
-        REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
-        REQUIRE(runtime.ActivateCanvas("screen"));
-        auto frame = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
+        UiWorld ui(std::make_shared<const UiDocument>(document), "screen", {100.0F, 100.0F}, UiText{});
+        auto frame = ui.Compose(Bindings());
         REQUIRE(frame);
         std::size_t count = 0;
         for (const UiQuadDraw& quad : GYO::Test::UiSupport::All<UiQuadDraw>(frame.value().drawList)) {
@@ -794,9 +789,9 @@ std::string Contract(const char* name) {
 void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engine::Ui::UiViewport viewport,
                  std::span<const LG::LayoutRow> layoutRows, std::span<const LG::DrawRow> drawRows) {
     using namespace GYO::Engine::Ui;
-    UiRuntime runtime = GYO::Test::UiSupport::Runtime(document, canvas);
-    UiText noFonts;
-    auto layout = runtime.EvaluatePreviewLayout(viewport, noFonts);
+    GYO::Test::UiSupport::UiWorld ui(document, canvas, viewport, UiText{});
+    const UiBindingTable previews = GYO::Test::UiSupport::PreviewBindings(*GYO::Test::UiSupport::Parse(document));
+    auto layout = ui.EvaluateLayout(previews);
     REQUIRE(layout);
     CHECK(layout.value().skipped.empty());
     REQUIRE(layout.value().elements.size() == layoutRows.size());
@@ -809,7 +804,7 @@ void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engi
         CHECK_MESSAGE(RectBits(actual.boundsPixels) == layoutRows[i].boundsPixels, "[ui-master-layout]");
         CHECK(RectBits(actual.clipPixels) == layoutRows[i].clipPixels);
     }
-    auto composed = runtime.ComposePreview(viewport, noFonts);
+    auto composed = ui.Compose(previews);
     REQUIRE(composed);
     std::vector<const LG::DrawRow*> expected;
     for (const LG::DrawRow& row : drawRows) {

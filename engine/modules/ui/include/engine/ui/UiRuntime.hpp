@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "engine/entity_store/EntityId.hpp"
 #include "engine/ui/UiDocument.hpp"
 #include "engine/ui/UiText.hpp"
 
@@ -31,6 +32,8 @@ struct UiEvaluatedElement final {
     std::size_t drawOrder{};
     bool interactive{};
     std::optional<std::size_t> listItemIndex;
+    // The element's entity (LayoutUiNodes, UiNode.hpp); none from a UiRuntime's own layout.
+    EntityStore::EntityId node{};
 };
 
 // The design canvas fitted into a viewport: one uniform scale, centred (letterboxed or pillarboxed).
@@ -99,6 +102,16 @@ struct UiFrame final {
     std::vector<UiSkippedElement> skipped;
 };
 
+struct UiNodeReads;
+
+// One element laid out outside the runtime (world_ui's element entities, UiNode.hpp), for UiRuntime::ComposeLaidOut.
+struct UiLaidOutElement final {
+    const UiElement* element{};
+    Math::Rect boundsPixels{};
+    Math::Rect clipPixels{};
+    const UiNodeReads* reads{};
+};
+
 class UiRuntime final {
 public:
     UiRuntime();
@@ -125,6 +138,11 @@ public:
     // The draw list; text is laid out and its glyphs drawn into text's atlas. A text whose font is not in text is
     // left out.
     [[nodiscard]] UiResult<UiFrame> Compose(const UiBindingTable& bindings, UiViewport viewport, UiText& text) const;
+    // The draw list of elements laid out outside the runtime, in draw order, with this runtime's focus, pressed
+    // element and text edit (world_ui composes its element entities with it while the interaction is still the
+    // runtime's). The skipped elements are the layout's, not the frame's.
+    [[nodiscard]] UiResult<UiFrame> ComposeLaidOut(std::span<const UiLaidOutElement> elements, UiViewport viewport,
+                                                   UiText& text) const;
     // The same with each binding's preview value (an editor's preview).
     [[nodiscard]] UiResult<UiFrame> ComposePreview(UiViewport viewport, UiText& text) const;
 

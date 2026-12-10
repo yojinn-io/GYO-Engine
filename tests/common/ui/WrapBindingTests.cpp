@@ -20,11 +20,13 @@
 #include <vector>
 
 #include "UiTestSupport.hpp"
+#include "UiWorldSupport.hpp"
 
 namespace Ui = GYO::Engine::Ui;
 using GYO::Engine::Math::Rect;
 using GYO::Test::UiSupport::All;
 using GYO::Test::UiSupport::Runtime;
+using GYO::Test::UiSupport::UiWorld;
 
 namespace {
 
@@ -142,9 +144,8 @@ constexpr std::string_view kWrapDocument = R"json({
 } // namespace
 
 TEST_CASE("ui_layout: line_break word_boundary breaks a text's lines to fit its box, at its break opportunities") {
-    Ui::UiRuntime runtime = Runtime(kWrapDocument, "main");
-    Ui::UiText text = EllipsisFont();
-    auto frame = runtime.Compose({}, kViewport, text);
+    UiWorld ui(kWrapDocument, "main", kViewport, EllipsisFont());
+    auto frame = ui.Compose({});
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
 
@@ -177,9 +178,8 @@ TEST_CASE("ui_layout: line_break word_boundary breaks a text's lines to fit its 
 }
 
 TEST_CASE("ui_layout: word_boundary with ellipsis ends the last line that fits with the ellipsis, the lines below left out") {
-    Ui::UiRuntime runtime = Runtime(kWrapDocument, "overflow");
-    Ui::UiText text = EllipsisFont();
-    auto frame = runtime.Compose({}, kViewport, text);
+    UiWorld ui(kWrapDocument, "overflow", kViewport, EllipsisFont());
+    auto frame = ui.Compose({});
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
     const std::vector<Ui::UiGlyphDraw> mark = GlyphsOf(list, Pixels(0, 44, 10, 6));
@@ -281,25 +281,24 @@ Ui::UiInput Press(const float x, const float y) {
 } // namespace
 
 TEST_CASE("ui_runtime: visible false leaves an element out with its children, which is no failure") {
-    Ui::UiRuntime runtime = Runtime(kBindingDocument, "main");
-    Ui::UiText text;
-    auto hidden = runtime.EvaluateLayout(BindingValues(false), kViewport, text);
+    UiWorld ui(kBindingDocument, "main", kViewport, Ui::UiText{});
+    auto hidden = ui.EvaluateLayout(BindingValues(false));
     REQUIRE(hidden);
     CHECK_MESSAGE(Find(hidden.value(), "tip") == nullptr, "[ui-visible-false]");
     CHECK_MESSAGE(Find(hidden.value(), "tip_inner") == nullptr, "[ui-visible-children]");
     CHECK(Find(hidden.value(), "hidden") == nullptr);
     CHECK_MESSAGE(hidden.value().skipped.empty(), "[ui-visible-not-skipped]");
-    auto frame = runtime.Compose(BindingValues(false), kViewport, text);
+    auto frame = ui.Compose(BindingValues(false));
     REQUIRE(frame);
     CHECK(frame.value().skipped.empty());
     // The backdrop and the two rows shown; neither tooltip panel.
     CHECK(All<Ui::UiQuadDraw>(frame.value().drawList).size() == 3);
 
-    auto shown = runtime.EvaluateLayout(BindingValues(true), kViewport, text);
+    auto shown = ui.EvaluateLayout(BindingValues(true));
     REQUIRE(shown);
     CHECK(Find(shown.value(), "tip") != nullptr);
     CHECK(Find(shown.value(), "tip_inner") != nullptr);
-    auto shownFrame = runtime.Compose(BindingValues(true), kViewport, text);
+    auto shownFrame = ui.Compose(BindingValues(true));
     REQUIRE(shownFrame);
     CHECK_MESSAGE(All<Ui::UiQuadDraw>(shownFrame.value().drawList).size() == 5, "[ui-visible-true]");
 
@@ -311,7 +310,7 @@ TEST_CASE("ui_runtime: visible false leaves an element out with its children, wh
     // A binding not supplied is a failure: the element is left out and told.
     Ui::UiBindingTable missing = BindingValues(true);
     missing.erase("show");
-    auto failed = runtime.EvaluateLayout(missing, kViewport, text);
+    auto failed = ui.EvaluateLayout(missing);
     REQUIRE(failed);
     REQUIRE(failed.value().skipped.size() == 2);
     CHECK(failed.value().skipped[0].id == "hidden");
@@ -365,11 +364,10 @@ TEST_CASE("ui_runtime: an element hidden keeps its focus, which takes no activat
 }
 
 TEST_CASE("ui_runtime: a position read from a binding or a list item field places the element, and hits follow it") {
-    Ui::UiRuntime runtime = Runtime(kBindingDocument, "main");
-    Ui::UiText text;
+    UiWorld ui(kBindingDocument, "main", kViewport, Ui::UiText{});
     // tip: anchored at the canvas's bottom-right corner with its pivot there, moved by (x, y) = (-10, -5): its
     // bottom-right corner at (90, 45), 20 x 10 units.
-    auto layout = runtime.EvaluateLayout(BindingValues(true, -10.0, -5), kViewport, text);
+    auto layout = ui.EvaluateLayout(BindingValues(true, -10.0, -5));
     REQUIRE(layout);
     const Ui::UiEvaluatedElement* tip = Find(layout.value(), "tip");
     REQUIRE(tip != nullptr);
@@ -383,7 +381,7 @@ TEST_CASE("ui_runtime: a position read from a binding or a list item field place
     CHECK(inner->boundsPixels.x == 142.0F);
 
     // Moved: a different x only.
-    auto moved = runtime.EvaluateLayout(BindingValues(true, -30.0, -5), kViewport, text);
+    auto moved = ui.EvaluateLayout(BindingValues(true, -30.0, -5));
     REQUIRE(moved);
     CHECK_MESSAGE(Find(moved.value(), "tip")->boundsPixels.x == 100.0F, "[ui-position-binding]");
     CHECK(Find(moved.value(), "tip")->boundsPixels.y == 70.0F);
@@ -400,7 +398,7 @@ TEST_CASE("ui_runtime: a position read from a binding or a list item field place
     CHECK(hit->id == "tip_inner");
 
     // A position that is not finite leaves the element out, told.
-    auto notFinite = runtime.EvaluateLayout(BindingValues(true, std::numeric_limits<double>::quiet_NaN(), -5), kViewport, text);
+    auto notFinite = ui.EvaluateLayout(BindingValues(true, std::numeric_limits<double>::quiet_NaN(), -5));
     REQUIRE(notFinite);
     CHECK(Find(notFinite.value(), "tip") == nullptr);
     REQUIRE(notFinite.value().skipped.size() == 1);
@@ -491,9 +489,8 @@ Rect Design(const Ui::UiLayout& layout, const std::string_view id, const std::op
 } // namespace
 
 TEST_CASE("ui_layout: fit_content sizes a text by its content, held in its limits, growing away from its pivot") {
-    Ui::UiRuntime runtime = Runtime(FitDocument(), "texts");
-    Ui::UiText text = EllipsisFont();
-    auto evaluated = runtime.EvaluateLayout(FitValues(), kViewport, text);
+    UiWorld ui(FitDocument(), "texts", kViewport, EllipsisFont());
+    auto evaluated = ui.EvaluateLayout(FitValues());
     REQUIRE(evaluated);
     const Ui::UiLayout& layout = evaluated.value();
     const float line = LinePixels() / kScale;
@@ -533,7 +530,7 @@ TEST_CASE("ui_layout: fit_content sizes a text by its content, held in its limit
     // Held at max_height: one line shown, ending with the ellipsis.
     const Rect shortBox = Design(layout, "short");
     CHECK(shortBox.height == 6.0F);
-    auto frame = runtime.Compose(FitValues(), kViewport, text);
+    auto frame = ui.Compose(FitValues());
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
     const std::vector<Ui::UiGlyphDraw> mark = GlyphsOf(list, Pixels(90, 44, 10, 6));
@@ -548,9 +545,8 @@ TEST_CASE("ui_layout: fit_content sizes a text by its content, held in its limit
 }
 
 TEST_CASE("ui_layout: fit_content sizes a panel to hold its children, and its children break at the width it ends with") {
-    Ui::UiRuntime runtime = Runtime(FitDocument(), "panels");
-    Ui::UiText text = EllipsisFont();
-    auto evaluated = runtime.EvaluateLayout(FitValues(), kViewport, text);
+    UiWorld ui(FitDocument(), "panels", kViewport, EllipsisFont());
+    auto evaluated = ui.EvaluateLayout(FitValues());
     REQUIRE(evaluated);
     const Ui::UiLayout& layout = evaluated.value();
 
@@ -575,7 +571,7 @@ TEST_CASE("ui_layout: fit_content sizes a panel to hold its children, and its ch
     CHECK(Design(layout, "name", 2).width == 9.0F);
 
     // What the layout gives is what is drawn: the panel's quad.
-    auto frame = runtime.Compose(FitValues(), kViewport, text);
+    auto frame = ui.Compose(FitValues());
     REQUIRE(frame);
     const Ui::UiEvaluatedElement* tooltipLayout = Find(layout, "tooltip");
     bool drawn = false;
@@ -588,16 +584,16 @@ TEST_CASE("ui_layout: fit_content sizes a panel to hold its children, and its ch
 }
 
 TEST_CASE("ui_layout: the size a layout gives is this frame's, from the bindings it is given") {
-    Ui::UiRuntime runtime = Runtime(FitDocument(), "texts");
-    Ui::UiText text = EllipsisFont();
-    auto before = runtime.EvaluateLayout(FitValues("AAAA"), kViewport, text);
+    UiWorld ui(FitDocument(), "texts", kViewport, EllipsisFont());
+    auto before = ui.EvaluateLayout(FitValues("AAAA"));
     REQUIRE(before);
     const Ui::UiEvaluatedElement* first = Find(before.value(), "wrapped");
     REQUIRE(first != nullptr);
     CHECK(first->boundsPixels.width == 24.0F);
     CHECK(first->boundsPixels.height == LinePixels());
-    // Written and laid out again in the same frame: the new text's size, in design units once divided by the fit.
-    auto after = runtime.EvaluateLayout(FitValues("AAAA BBBB CCCC DDDD"), kViewport, text);
+    // Written and laid out again in the same frame (the same-frame query in Update): the new text's size, in design
+    // units once divided by the fit.
+    auto after = ui.LayoutNow(FitValues("AAAA BBBB CCCC DDDD"));
     REQUIRE(after);
     const Ui::UiEvaluatedElement* second = Find(after.value(), "wrapped");
     REQUIRE(second != nullptr);
@@ -606,10 +602,35 @@ TEST_CASE("ui_layout: the size a layout gives is this frame's, from the bindings
     CHECK(second->boundsPixels.height / fit.scale == LinePixels() * 2.0F / kScale);
 }
 
+TEST_CASE("ui_layout: the same-frame query gives what the layout System then writes in UiComputedNode") {
+    UiWorld ui(FitDocument(), "texts", kViewport, EllipsisFont());
+    REQUIRE(ui.EvaluateLayout(FitValues("AAAA")));
+    auto now = ui.LayoutNow(FitValues("AAAA BBBB CCCC DDDD"));
+    REQUIRE(now);
+    auto laid = ui.Laid();
+    REQUIRE(laid);
+    REQUIRE_MESSAGE(now.value().elements.size() == laid.value().elements.size(), "[ui-layout-query]");
+    for (std::size_t i = 0; i < now.value().elements.size(); ++i) {
+        const Ui::UiEvaluatedElement& asked = now.value().elements[i];
+        const Ui::UiEvaluatedElement& written = laid.value().elements[i];
+        INFO("element " << asked.id);
+        CHECK_MESSAGE(asked.node == written.node, "[ui-layout-query]");
+        CHECK(asked.id == written.id);
+        CHECK(asked.drawOrder == written.drawOrder);
+        CHECK(asked.listItemIndex == written.listItemIndex);
+        CHECK_MESSAGE((asked.boundsPixels.x == written.boundsPixels.x && asked.boundsPixels.y == written.boundsPixels.y &&
+                       asked.boundsPixels.width == written.boundsPixels.width &&
+                       asked.boundsPixels.height == written.boundsPixels.height),
+                      "[ui-layout-query]");
+        CHECK((asked.clipPixels.x == written.clipPixels.x && asked.clipPixels.y == written.clipPixels.y &&
+               asked.clipPixels.width == written.clipPixels.width && asked.clipPixels.height == written.clipPixels.height));
+    }
+    CHECK(now.value().skipped.size() == laid.value().skipped.size());
+}
+
 TEST_CASE("ui_layout: a text sized by its content whose font is not in UiText measures as nothing, held at its minimum") {
-    Ui::UiRuntime runtime = Runtime(FitDocument(), "texts");
-    Ui::UiText noFonts;
-    auto evaluated = runtime.EvaluateLayout(FitValues(), kViewport, noFonts);
+    UiWorld ui(FitDocument(), "texts", kViewport, Ui::UiText{});
+    auto evaluated = ui.EvaluateLayout(FitValues());
     REQUIRE(evaluated);
     CHECK(evaluated.value().skipped.empty());
     const Rect floor = Design(evaluated.value(), "floor");
@@ -648,9 +669,8 @@ constexpr std::string_view kWidthDocument = R"json({
 })json";
 
 TEST_CASE("ui_layout: a breaking text of a width below zero is left out as a negative size; a vast one is laid out") {
-    Ui::UiRuntime runtime = Runtime(std::string(kWidthDocument), "main");
-    Ui::UiText text = EllipsisFont();
-    auto evaluated = runtime.EvaluateLayout({}, kViewport, text);
+    UiWorld ui(std::string(kWidthDocument), "main", kViewport, EllipsisFont());
+    auto evaluated = ui.EvaluateLayout({});
     REQUIRE(evaluated);
     const Ui::UiLayout& layout = evaluated.value();
     std::set<std::string> skipped;
@@ -671,7 +691,7 @@ TEST_CASE("ui_layout: a breaking text of a width below zero is left out as a neg
     const Rect vast = Design(layout, "vast");
     CHECK(vast.width == 12.0F);
     CHECK(vast.height == LinePixels() / kScale);
-    REQUIRE(runtime.Compose({}, kViewport, text));
+    REQUIRE(ui.Compose({}));
 }
 
 // Fits at the fits a viewport gives other than 2: a box sized by its text holds it, though its size goes through design
@@ -714,8 +734,7 @@ constexpr std::string_view kScaleDocument = R"json({
 })json";
 
 TEST_CASE("ui_layout: a box sized by its text holds it at fits other than 2, with no ellipsis and no line left out") {
-    Ui::UiRuntime runtime = Runtime(std::string(kScaleDocument), "mark");
-    Ui::UiText text = EllipsisFont();
+    UiWorld ui(std::string(kScaleDocument), "mark", kViewport, EllipsisFont());
     struct Expected final {
         const char* canvas;
         std::size_t glyphs;
@@ -723,15 +742,16 @@ TEST_CASE("ui_layout: a box sized by its text holds it at fits other than 2, wit
     };
     std::size_t failures = 0;
     for (int width = 101; width < 400; ++width) {
-        const Ui::UiViewport viewport{static_cast<float>(width), static_cast<float>(width) * 0.5F};
-        REQUIRE(runtime.ActivateCanvas("mark"));
-        auto markFrame = runtime.Compose({}, viewport, text);
+        // The camera's target is whole pixels: a square viewport gives the fit of width / 100, as the 2:1 one did.
+        ui.Resize({static_cast<float>(width), static_cast<float>(width)});
+        ui.Activate("mark");
+        auto markFrame = ui.Compose({});
         REQUIRE(markFrame);
         const std::vector<Ui::UiGlyphDraw> mark = All<Ui::UiGlyphDraw>(markFrame.value().drawList);
         REQUIRE(mark.size() == 1);
         for (const Expected& expected : {Expected{"name", 7, 1}, Expected{"tip", 16, 2}, Expected{"box", 16, 2}}) {
-            REQUIRE(runtime.ActivateCanvas(expected.canvas));
-            auto frame = runtime.Compose({}, viewport, text);
+            ui.Activate(expected.canvas);
+            auto frame = ui.Compose({});
             REQUIRE(frame);
             const std::vector<Ui::UiGlyphDraw> glyphs = All<Ui::UiGlyphDraw>(frame.value().drawList);
             const bool ellipsis = std::any_of(glyphs.begin(), glyphs.end(),
@@ -745,7 +765,6 @@ TEST_CASE("ui_layout: a box sized by its text holds it at fits other than 2, wit
                 CHECK_MESSAGE(rows == expected.rows, "[ui-fit-scale-holds] " << rows << " rows");
             }
         }
-        text.EndFrame();
     }
     CHECK(failures == 0U);
 }

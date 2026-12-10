@@ -16,8 +16,12 @@
 #include <optional>
 #include <string>
 
+#include "engine/kernel/Params.hpp"
+#include "engine/kernel/Relationship.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/ui/UiDocument.hpp"
+#include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiText.hpp"
 
 namespace GYO::Engine::Ui {
 
@@ -54,6 +58,35 @@ struct UiNodeReads final {
     std::optional<UiBindingValue> value;
     std::optional<UiFailure> failure;
 };
+
+// Where an element was laid out in the last layout (Bevy's ComputedNode): world_ui's layout System writes it each
+// frame; composition, hits and authors read it. Pixels are the root's viewport's (UiRootState::viewport). shown
+// false: left out of the last layout (hidden, left out with a failure, under one that is, or its root not laid out).
+struct UiComputedNode final {
+    static constexpr bool kInSummary = false;
+    Math::Rect boundsPixels{};
+    Math::Rect clipPixels{};
+    std::size_t drawOrder{};
+    bool shown{};
+};
+
+// The Queries the layout reads a root's element entities with: the System that asks for a layout passes its own (the
+// layout System and the same-frame query use the same ones, so there is one layout).
+struct UiNodeQueries final {
+    Kernel::Query<Kernel::Read<Kernel::Children>>& children;
+    Kernel::Query<Kernel::Read<UiNode>>& nodes;
+    Kernel::Query<Kernel::Read<UiListRow>>& rows;
+    Kernel::Query<Kernel::Read<UiListItems>>& listItems;
+};
+
+// The layout of root's element entities now (the same-frame query, Design Invariant UI-10): what the layout System
+// would write in UiComputedNode with the bindings as they are, each element with its entity (UiEvaluatedElement::node),
+// in draw order, and the elements left out. A list lays out the rows it has (world_ui adds the rows its binding asks
+// for before the layout System runs). text measures the texts sized by their content; a text whose font is not in
+// text measures as nothing.
+[[nodiscard]] UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, Kernel::EntityId root,
+                                               const UiDocument& document, const UiBindingTable& bindings,
+                                               UiViewport viewport, UiText& text);
 
 // The element as a UiNode holds it: the same without its children and template.
 [[nodiscard]] std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element);

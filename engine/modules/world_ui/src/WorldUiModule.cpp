@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -43,6 +44,9 @@ struct UpdateUiSystem final {
 };
 struct ResolveUiNodesSystem final {
     static constexpr std::string_view kName = "ResolveUiNodes";
+};
+struct LayoutUiNodesSystem final {
+    static constexpr std::string_view kName = "LayoutUiNodes";
 };
 struct ComposeUiSystem final {
     static constexpr std::string_view kName = "ComposeUi";
@@ -367,25 +371,40 @@ Input::TextInputRequest RequestFor(const Ui::UiRootState& state) {
     return request;
 }
 
+using LaidOutQuery = Kernel::Query<Kernel::Read<Ui::UiNode>, Kernel::Read<Ui::UiNodeReads>, Kernel::Read<Ui::UiComputedNode>>;
+
+// The element entities of root shown in the last layout, in draw order.
+std::vector<Ui::UiLaidOutElement> LaidOut(LaidOutQuery& nodes, const Kernel::EntityId root) {
+    std::vector<std::pair<std::size_t, Ui::UiLaidOutElement>> shown;
+    nodes.ForEach([&](Kernel::EntityId, const Ui::UiNode& node, const Ui::UiNodeReads& reads,
+                      const Ui::UiComputedNode& computed) {
+        if (node.root != root || !computed.shown || !node.element) return;
+        shown.push_back({computed.drawOrder, {node.element.get(), computed.boundsPixels, computed.clipPixels, &reads}});
+    });
+    std::sort(shown.begin(), shown.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<Ui::UiLaidOutElement> ordered;
+    ordered.reserve(shown.size());
+    for (auto& [order, element] : shown) ordered.push_back(element);
+    return ordered;
+}
+
 SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
-                       Kernel::Query<Kernel::Read<Ui::UiBindings>> bindings, CameraQuery cameras, TargetQuery targets,
-                       Kernel::Res<WorldAsset::AssetView> assets, Kernel::Res<WorldAsset::AssetRequests> requests,
-                       Kernel::ResMut<Ui::UiText> textMut, Kernel::Local<UiRequestState> requestState,
+                       LaidOutQuery nodes, Kernel::Res<WorldAsset::AssetView> assets,
+                       Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::ResMut<Ui::UiText> textMut,
+                       Kernel::Local<UiRequestState> requestState,
                        Kernel::ResMut<Input::TextInputRequest> textInputRequest) {
     Ui::UiText& text = textMut.Get();
     std::optional<Input::TextInputRequest> wish;
     roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot& root, Kernel::Mut<Ui::UiRootState> stateMut) {
         Ui::UiRootState& state = stateMut.Get();
-        ClearFrame(state);
+        // The skipped elements are the layout's (LayoutUiNodes, this frame).
+        state.drawList.commands.clear();
+        state.editArea.reset();
         if (!Prepare(root, DocumentOf(root.document, *assets), state)) return;
-        const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
-        if (!camera) {
-            state.camera.reset();
-            return;
-        }
-        SetViewport(*camera, state);
-        AddFonts(root, *assets, text, state);
-        auto composed = state.runtime->Compose(BindingsOf(bindings, id), state.viewport, text);
+        // LayoutUiNodes found no camera for the root this frame.
+        if (!state.camera) return;
+        const std::vector<Ui::UiLaidOutElement> elements = LaidOut(nodes, id);
+        auto composed = state.runtime->ComposeLaidOut(elements, state.viewport, text);
         if (!composed) {
             state.failure = std::move(composed).error();
             return;
@@ -393,7 +412,6 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
         Ui::UiFrame frame = std::move(composed).value();
         state.drawList = std::move(frame.drawList);
         state.editArea = frame.editArea;
-        state.skipped = std::move(frame.skipped);
         RequestTextures(state.drawList, *requests, state);
         if (state.editArea && !wish) wish = RequestFor(state);
     });
@@ -406,6 +424,60 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
         textInputRequest.Get() = next;
         written.written = next;
     }
+    return {};
+}
+
+// ---- LayoutUiNodes: where each element is, into its UiComputedNode (one layout: Ui::LayoutUiNodes, the same-frame
+// query, UI-10)
+
+using ChildrenQuery = Kernel::Query<Kernel::Read<Kernel::Children>>;
+using NodesQuery = Kernel::Query<Kernel::Read<Ui::UiNode>>;
+using RowsQuery = Kernel::Query<Kernel::Read<Ui::UiListRow>>;
+using ListItemsQuery = Kernel::Query<Kernel::Read<Ui::UiListItems>>;
+
+[[nodiscard]] bool SameRect(const Math::Rect a, const Math::Rect b) noexcept {
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+}
+
+[[nodiscard]] bool SameComputed(const Ui::UiComputedNode& a, const Ui::UiComputedNode& b) noexcept {
+    return a.shown == b.shown && a.drawOrder == b.drawOrder && SameRect(a.boundsPixels, b.boundsPixels) &&
+           SameRect(a.clipPixels, b.clipPixels);
+}
+
+SystemResult LayoutUiNodes(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
+                           Kernel::Query<Kernel::Read<Ui::UiBindings>> bindings, CameraQuery cameras,
+                           TargetQuery targets, Kernel::Res<WorldAsset::AssetView> assets,
+                           Kernel::ResMut<Ui::UiText> text, ChildrenQuery children, NodesQuery nodes, RowsQuery rows,
+                           ListItemsQuery listItems, Kernel::Query<Kernel::Write<Ui::UiComputedNode>> computed) {
+    const Ui::UiNodeQueries queries{children, nodes, rows, listItems};
+    std::unordered_map<Kernel::EntityId, Ui::UiComputedNode> laidOut;
+    roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot& root, Kernel::Mut<Ui::UiRootState> stateMut) {
+        Ui::UiRootState& state = stateMut.Get();
+        state.skipped.clear();
+        const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
+        if (!camera) {
+            state.camera.reset();
+            return;
+        }
+        SetViewport(*camera, state);
+        if (state.spawnedDocument == nullptr) return;
+        AddFonts(root, *assets, text.Get(), state);
+        auto layout = Ui::LayoutUiNodes(queries, id, *state.spawnedDocument, BindingsOf(bindings, id), state.viewport,
+                                        text.Get());
+        if (!layout) {
+            state.failure = std::move(layout).error();
+            return;
+        }
+        for (const Ui::UiEvaluatedElement& element : layout.value().elements) {
+            laidOut[element.node] = Ui::UiComputedNode{element.boundsPixels, element.clipPixels, element.drawOrder, true};
+        }
+        state.skipped = std::move(layout.value().skipped);
+    });
+    computed.ForEach([&](const Kernel::EntityId id, Kernel::Mut<Ui::UiComputedNode> cell) {
+        const auto found = laidOut.find(id);
+        const Ui::UiComputedNode next = found != laidOut.end() ? found->second : Ui::UiComputedNode{};
+        if (!SameComputed(cell.Read(), next)) cell.Get() = next;
+    });
     return {};
 }
 
@@ -466,6 +538,7 @@ struct Spawner final {
     SystemResult Element(const Kernel::EntityId parent, const Ui::UiElement& element,
                          const std::optional<std::size_t> row, NodeTable* nodes) {
         auto spawned = world.Spawn(Ui::UiNode{root, Ui::NodeElementOf(element), row}, Ui::UiNodeReads{},
+                                   Ui::UiComputedNode{},
                                    Kernel::ChildOf{parent});
         if (!spawned) return Base::Err(std::move(spawned).error());
         const Kernel::EntityId id = *spawned;
@@ -620,8 +693,6 @@ SystemResult SyncUiNodesForLayout(Exclusive world) { return SyncNodes(world); }
 // ---- ResolveUiNodes: what each element reads, into its UiNodeReads
 
 using NodeQuery = Kernel::Query<Kernel::Read<Ui::UiNode>, Kernel::Write<Ui::UiNodeReads>>;
-using ChildrenQuery = Kernel::Query<Kernel::Read<Kernel::Children>>;
-using RowQuery = Kernel::Query<Kernel::Read<Ui::UiListRow>>;
 
 bool SameReads(const Ui::UiNodeReads& a, const Ui::UiNodeReads& b) {
     const bool sameFailure = a.failure.has_value() == b.failure.has_value() &&
@@ -635,7 +706,7 @@ struct ReadsWalk final {
     const Ui::UiBindingTable& bindings;
     NodeQuery& nodes;
     ChildrenQuery& children;
-    RowQuery& rows;
+    RowsQuery& rows;
 
     void Below(const Kernel::EntityId parent, const Ui::UiListItem* item) {
         const Kernel::Children* list = children.Get<Kernel::Children>(parent);
@@ -676,7 +747,7 @@ struct ReadsWalk final {
 
 SystemResult ResolveUiNodes(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Read<Ui::UiRootState>> roots,
                             Kernel::Query<Kernel::Read<Ui::UiBindings>> bindings, NodeQuery nodes,
-                            ChildrenQuery children, RowQuery rows) {
+                            ChildrenQuery children, RowsQuery rows) {
     roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot&, const Ui::UiRootState& state) {
         if (!state.spawnedDocument) return;
         const Ui::UiBindingTable table = BindingsOf(bindings, id);
@@ -716,6 +787,7 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Ui::UiNodeReads>({.name = "UiNodeReads"});
     r.Component<Ui::UiListItems>({.name = "UiListItems"});
     r.Component<Ui::UiListRow>({.name = "UiListRow"});
+    r.Component<Ui::UiComputedNode>({.name = "UiComputedNode"});
     r.Message<Ui::UiAction>({.name = "UiAction"});
     r.Resource<Ui::UiInput>({.name = "UiInput"});
     r.Resource<Ui::UiText>({.name = "UiText"});
@@ -740,10 +812,14 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
                                  std::move(afterInput)));
     Kernel::SystemOptions resolve = InSet(std::string(ResolveUiNodesSystem::kName), options.composeSchedule,
                                           options.composeStage, {SyncUiNodesForLayoutSystem{}});
-    resolve.mounts.front().before.push_back(ComposeUiSystem{});
+    resolve.mounts.front().before.push_back(LayoutUiNodesSystem{});
     r.AddSystem<&ResolveUiNodes>(std::move(resolve));
+    Kernel::SystemOptions layout = InSet(std::string(LayoutUiNodesSystem::kName), options.composeSchedule,
+                                         options.composeStage, {Camera::UpdateSet{}, ResolveUiNodesSystem{}});
+    layout.mounts.front().before.push_back(ComposeUiSystem{});
+    r.AddSystem<&LayoutUiNodes>(std::move(layout));
     r.AddSystem<&ComposeUi>(InSet(std::string(ComposeUiSystem::kName), options.composeSchedule, options.composeStage,
-                                  {Camera::UpdateSet{}}));
+                                  {Camera::UpdateSet{}, LayoutUiNodesSystem{}}));
     setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent(world, Ui::UiInput{});
         PutIfAbsent(world, Ui::UiText{});
