@@ -273,9 +273,8 @@
 │  ├─ T1a audio_editor CLI #477（2026-12-10，`84d6d2667`）｜info、convert
 │  └─ T1b audio_editor GUI＋第一個 release 工具的打包 #487（2026-12-11，`6b677411f`）
 ├─ 進行中
-│  └─ （無）
+│  └─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）（工具卡 local_b805c545，2026-12-11「開始 T2」）
 ├─ 排隊（已核准，依序）
-│  ├─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）
 │  ├─ T3 model_viewer｜預覽、播放、事件與事件聲音
 │  ├─ T4 ui_editor｜先寫子批宣告（編輯模型、預覽畫到 render target、preview 要不要搬出 Engine）
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
