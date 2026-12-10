@@ -286,14 +286,14 @@
 | 4 | 第 3.6 節只列出貨遠征的斷言 | 另改了 S0-h 的 client 案（`[pvp-leg-client-path]`，現況「Client 停在舊遊戲」）：換成 E2-e 的 `client: legs: both Clients follow…` | 第 2.6 節 S0-h 已寫明是「寫成現況的斷言，E2 改行為時更新」；它斷言的正是 E2 要改的行為。守的性質（換 World 後同一條連線、`entry` 還在、沒有錯誤文字）由 E2-e 的 `[pvp-legs-client-connection]`、`[pvp-legs-client-entry]`、`[pvp-legs-client-no-lobby]` 繼續守 |
 | 5 | E2-d「新一段只等換段當下連著的人」 | `expect` 一律是連著的玩家的 user（保留座位的不算）；換段之後才重連的人照新的連線入座 | 同宣告；寫明「之後重連」是用 S0-c 的路（不收「身上」的段不記 `Left`） |
 | 6 | E2-f 突變 `pvp-legs-hand-in-skipped`（換到收的段不上繳） | `pvp-legs-entry-dropped`（跟著換時不帶 `entry`：收的段收到新的進場編號） | 上繳本身是第一期的機制、E2 沒有改；E2 新寫的只有「把 `entry` 帶到下一段」，突變放在那一行 |
-| 7 | E2-J6：`MatchInfo` 不加「第幾段」；E2-e：Client 收到 `ServerWorldReplaced` 跟著換 | `MatchInfo` 加 `legsPlayed`，Client 照它換；不讀 `ServerWorldReplaced` | 純淨 Code Review 第 2 項：「通知之後 `MatchInfo` 第一次變了」是推斷，不是 Match 說的（同一幀先套用舊 World 的變更、或新舊值相同時會判錯）。現在 Client 跟隨就是讀者（E2-J6 說「沒有讀者」的前提變了）。突變 `pvp-legs-client-ignores-replaced` 換成 `pvp-legs-client-ignores-leg`，加 `pvp-legs-leg-unsaid` |
+| 7 | E2-J6：`MatchInfo` 不加「第幾段」；E2-e：Client 收到 `ServerWorldReplaced` 跟著換 | `MatchInfo` 加 `legsPlayed`，Client 照它換；不讀 `ServerWorldReplaced` | 純淨 Code Review 第 2 項：「通知之後 `MatchInfo` 第一次變了」是推斷，不是 Match 說的（同一幀先套用舊 World 的變更、或新舊值相同時會判錯）。現在 Client 跟隨就是讀者（E2-J6 說「沒有讀者」的前提變了）。突變 `pvp-legs-client-ignores-replaced` 換成 `pvp-legs-client-ignores-leg`，加 `pvp-legs-leg-unsaid`。**暫行**（使用者 2026-12-10 核准 A2）：Engine 的 World 世代閘門補完後換掉 `legsPlayed`，見 HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2` |
 
 **純淨 Code Review**（pure-code-reviewer，Fable 5.2／high；範圍 `0039a9f60..0a6b0d8cc` 的程式檔，只給範圍）9 項的處理：
 
 | # | 指出 | 處理 |
 |---|---|---|
 | 1 | Client 跟上 Match 的路有兩條（`FollowNextLeg` 與 `LeaveOnEnd` 的內容不合），`ScreenChange` 重複、沒有內容時的處理不同，兩個 System 都寫 `ScreenRequest`、沒有順序 | 改：`FollowNextLeg` 拿掉，併進 `LeaveOnEnd` 的判斷鏈（換段在內容不合之前判）；共用 `GameAgainOn` 與 `Installs`；沒有那一段時和內容不合同一條路（attempt 中 `EndAttempt`） |
-| 2 | `NoteNextLeg` 用「通知之後第一次 `Changed()`」推斷新 World 說話了 | 改：`MatchInfo::legsPlayed`（偏離表第 7 項） |
+| 2 | `NoteNextLeg` 用「通知之後第一次 `Changed()`」推斷新 World 說話了 | 改：`MatchInfo::legsPlayed`（偏離表第 7 項）。暫行，Engine 的 World 世代閘門補完後換掉，見 HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2` |
 | 3 | `WorldOptions::expedition` 蓋掉 arena／stage／expectUsers；`BuildWorld` 認識進度型別；`PlayedLeg` 不分端套用；`MoveOnToNextLeg` 失敗時不還原；測試裡 `options.stage = stage` 是死的 | 改：`OnProgressLeg` 只在 Match 套用、算出普通的 `movesOn`／`legsPlayed`，`BuildWorld` 只讀那些；`MoveOnToNextLeg` 建不起來時把進度放回去；死的那行拿掉；`ExpeditionProgress` 移到 `PvpWorld.hpp`（執行期狀態，不放內容的標頭）。還原的分支沒有測試（`ReplaceWorld` 失敗在測試裡做不出來） |
 | 4 | 「收『身上』的段不往下走」和 `LegAfter` 分兩處 | 改：規則只在 `OnProgressLeg`（`movesOn`）。內容讀取不拒絕這種遠征：S2 會讓收的段也能往下走，現在拒絕會擋住 S2 的內容 |
 | 5 | `EndLeg` 一個函數兩種模式；有下一段時一律等全員、沒有期限；`DepartureText` 沒跟上 | 不改：等全員是 Q-E2-1 A（使用者核准）；沒有期限是 A 的代價（一直不去門的人會讓其他人等），列為之後的題目；文字見偏離表第 2 項。拆成兩個 System 要重算「誰出發了、誰好了」，留著一個 |
