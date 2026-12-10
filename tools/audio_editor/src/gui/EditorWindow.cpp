@@ -374,11 +374,13 @@ void ConfigurePreview(O::ProductSetup& setup) {
     PreviewPort port;
     port.mixer = setup.Buffer().Find<Audio::Mixer>();
     if (port.mixer == nullptr) {
-        Base::Log(Base::LogLevel::Info, "audio_editor", "no mixer in the Product (sdl_audio is not carried): the preview is silent");
+        Base::Log(Base::LogLevel::Info, "audio_editor",
+                  "no mixer in the Product (sdl_audio is not carried): the preview is silent");
     } else if (auto submitter = port.mixer->CreateSubmitter(); submitter) {
         port.submitter.emplace(std::move(submitter).value());
     } else {
-        setup.Report("NoSubmitter", "the mixer gave no submitter: " + Base::Describe(submitter.error()));
+        setup.Report("NoSubmitter", "the mixer gave no submitter: " + std::string(Audio::ToString(submitter.error().code)) +
+                                        ": " + submitter.error().message);
         return;
     }
     setup.Buffer().Create<PreviewPort>(std::move(port));

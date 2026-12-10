@@ -18,10 +18,11 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；等動工前核准 |
-| T0 | 實作中（分支 `claude/gyo2-tools-imgui`，PR #434） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
-| T1a | 實作中（分支 `claude/gyo2-tools-audio`，draft PR #477） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log）。等使用者在主會話說「合併」 |
-| T1b～T5 | 未開始 | — |
+| 宣告 | 修訂 1，12-04 核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；12-04 動工前核准（HANDOFF `v8-arch-gyo2-1204-approve-428-416`） |
+| T0 | 已合併（PR #434，2026-12-08，`1c9a7bba2`） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
+| T1a | 已合併（PR #477，2026-12-10，`84d6d2667`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log） |
+| T1b | 實作中（分支 `claude/gyo2-tools-audio-gui`） | 12-10 主會話轉來開工。視窗、`gui` 預設變體、`release=true`、`checks.json` 寫完；本機（Intel macOS）doctest 39 案＋GUI 冒煙 2 案＋CLI 過。**授權告示等使用者定**：gyo2 沒有把授權檔裝進包的機制（第 8 節「缺機制」），A（build 層沿連結收集）／B（工具手寫清單）已轉主會話。分類與偏離見第 7.4 節 |
+| T2～T5 | 未開始 | — |
 
 ---
 
@@ -286,7 +287,7 @@ v8-arch-gyo2-tools-port
 |---|---|---|---|---|
 | T0 | — | 三列能用：第 7.1 節 T0-a～l 全過；**例外：Windows 實機按一次輸入法**（L2；候選窗與組字位置 CI 看不到）。（2026-12-08 使用者選 C：改為合併後補驗，留在 Windows 檢查單；原話「C，合併 #434」，主會話轉達。同日使用者已在 Mac 上用日文輸入法測過，見第 0 節現況 T0 列）這是「tools 線不需要實機證據」規則的一次例外，規則本身不改（使用者 12-04 選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，第 13.3 節第 2 點） | 不登記任何工具；`window.zh-Hant.md` 的 WN-1 與「請求」同步 | `plugins/imgui` 的 README：怎麼組一個工具的 `Product`、相機與預覽怎麼接 |
 | T1a | `info`、`convert` 能用，測試過 | — | `release=false` | `tools/audio_editor/README` 的 CLI 一節 |
-| T1b | 同一個執行檔收子命令（L-10） | 開、剪、增益、試聽、匯出、登記 | `gui` 預設、`packageable`、`release=true`；**授權告示產生**（第 4.2 節第 4 點的字型、ImGui、SDL，照實際連結的）；`build/acceptance/audio_editor/checks.json`（安裝後跑一個不開視窗的 CLI 檢查）；L1 toolchain 列組包、package checks、installed acceptance 三平台過；記下登記前後 L1 的時間差 | README：操作、各平台第一次開啟的步驟（未簽章，第 11 節 Q3 的代價）；**對外發第一版前每個平台在乾淨的機器實開一次**（L2） |
+| T1b | 同一個執行檔收子命令（L-10） | 開、剪、增益、試聽、匯出、登記 | `gui` 預設、`packageable`、`release=true`；**授權告示產生**（第 4.2 節第 4 點的字型、ImGui、SDL，照實際連結的）；`build/acceptance/audio_editor/checks.json`（安裝後跑一個不開視窗的 CLI 檢查）；toolchain 列（`build-and-validate.yml`；PR 上以 `package` label 觸發，第 7.4 節第 7 點）組包、package checks、installed acceptance 三平台過；記下登記前後 L1 的時間差 | README：操作、各平台第一次開啟的步驟（未簽章，第 11 節 Q3 的代價）；**對外發第一版前每個平台在乾淨的機器實開一次**（L2） |
 | T2 | 既有 CLI 不變 | 第 5.2 節 T2 欄全有 | 同 T1b 的形（`release=true`、`checks.json`） | README：Goxel 式的鍵位表 |
 | T3 | `models`、`info`、`roundtrip` | 第 5.3 節全有 | 同上 | README |
 | T4 | `--validate`、`--open/--output` | 子批宣告定 | 同上 | README |
@@ -413,6 +414,33 @@ v8-arch-gyo2-tools-port
 | 純粹 12：`error.detail` 直接覆寫；兩個 RIFF 讀法寬嚴不同 | 不改：解碼錯誤沒有細節可包；工具收外部來源所以寬、`WavLoader` 收自己寫的所以嚴，是刻意的 |
 | 純粹：測試缺口（來源位元組、`WriteText` 吞錯、`FindAssets` 的對抗案例） | 採納 |
 
+### 7.4 T1b：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+第 7.2 節的表，T1b 份。master 出處：`M:tests/audio_editor/AudioEditorEditTests.cpp:223-420`、`M:tools/audio_editor/src/AudioEditorWindow.cpp`。gyo2 的測試在 `tests/audio_editor/`（`PreviewTests.cpp`、`ProjectTests.cpp`、`EditorTests.cpp`、`GuiTests.cpp`）。
+
+| master 的測試 | 分類 | 理由／gyo2 的做法 |
+|---|---|---|
+| The preview plays the bytes export writes | 改判定 | 匯出改成寫進內容根（`--content`，T1a）；判定「試聽的樣本＝匯出寫的位元組」不變。混音器換成 gyo2 的 `Mixer`（`Render` 以錨點時間取樣） |
+| The preview volume changes what is heard, not the clip | 照搬 | 音量改用混音器的 master gain（gyo2 沒有每個 submitter 的音量） |
+| The preview player plays and stops sounds and swaps clips on two slots | 改判定 | gyo2 的 `Clip` 是共用的、沒有槽位：master「兩個槽位輪流換」的判定沒有對象。改判「同一幀播十次只聽到最後一次、前面的都是 NotPlaying、沒有因為聲部不夠被丟掉」 |
+| Each waveform column has the extremes…／A waveform wider than its samples… | 照搬 | — |
+| A project reads back as saved, and is refused inside the asset root or with another version | 改判定 | 格式版本 2（內容根與 catalog 取代 asset root 與 catalog 檔）；拒絕的是「存在內容根裡」與版本 1、3；加：日文檔名、catalog 為 null、浮點來回、壞掉的文字（缺欄位、型別錯） |
+| （新）Without a mixer the preview says so | 新 | gyo2 沒有聲音裝置時 Product 照跑（sdl_audio 的 `AudioOutput`）；沒有混音器時試聽說明「沒有聲音」 |
+| （新）對話框只認最新一次的回答 | 新 | window 的 `ShowFileDialog`／`FileDialogResult`：舊 `tag` 的回答丟掉，`Failed` 繼續等，「不等了」之後到的也丟掉（第 7.2 節 T2 的共用 plugin 判定的前身） |
+| （新）有沒存的變更時關窗先問 | 新 | `WindowCloseRequested`＋`WindowSettings::closeWhenRequested=false`；剛開或剛存的直接關 |
+| （新）專案依副檔名開、設定保留、匯出到指定的 catalog | 新 | — |
+| （新）GUI 冒煙 | 新 | 第 7.2 節：文件 World＋渲染 World、不帶 `sdl_*`，跑 N 幀，ImGui 的相機收到一個 `Pass2D`；關窗請求照有沒有沒存的變更 |
+
+實作時的偏離：
+
+1. **專案檔格式版本 2**：`content`（內容根）與 `catalog`（`content.json` 列的名字，可為 null）取代 master 版本 1 的 `asset_root`／`asset_catalog`；版本 1 不讀（gyo2 沒有 asset root）。
+2. **catalog 從下拉選單選**（`content.json` 列的那幾份），不開檔案對話框：catalog 一定是內容根列出的那幾份之一，選單就不會選到不算數的檔。
+3. **試聽音量＝混音器的 master gain**：試聽的混音器只給編輯器用（`PreviewMixerConfig`：2 個聲部、1 個 submitter、佇列 64）。
+4. **關窗提示**：比的是「最後一次存檔或開啟時的專案」；只開了一個 WAV、還沒存成專案也算有沒存的變更。
+5. **單一參數開視窗只認 `.wav`／`.wave`／`.json`**：其他字當命令，未知的報用法錯（不會把打錯的命令當檔案開視窗）。沒有參數時 `gui` 開視窗、`cli` 報用法錯；CLI 測試的「沒有命令」只在 `cli` 變體跑。
+6. **Windows 維持主控台子系統**（L-10 的結論；主會話 12-11 同意）：gyo2 所有執行檔都是主控台子系統，子命令的輸出照常看得到；雙擊時多開一個主控台視窗，記為已知事項（README）。不需要 `core/os` 的新機制。
+7. **打包驗收不在 L1**：第 6.1 節 T1b 列寫的「L1 toolchain 列」不存在。L1（`cross-platform.yml` 的 `l1` job）只建置與測試；組包、包的檢查與安裝後驗收在 `build-and-validate.yml` 的 toolchain 列，gyo2 的 PR 不會自動跑（`ci_scope.py` 的 `run_quick`）。改給 PR 加 `package` label 觸發 package-trial（主會話 12-11 同意）。
+
 ---
 
 ## 8. 停止條件
@@ -434,7 +462,7 @@ v8-arch-gyo2-tools-port
 | 渲染 E0、F1（#418、#419） | 材質 shader、`ImageData` 的格式 | T0 的圖集用 RGBA8 的 `RenderTextures::Create`，不經 `ImageData`；開工時再查 |
 | 存檔 #404、I4 #413、音效 #427、移動屬性 #425、過場 #416、空手揮拳 #397 | 遊戲層 | 沒有同檔。T3 讀遊戲的 `ClientWorld.cpp` 只為了照抄 fixture，不改它；遊戲若改 `gyo.anim_events` 的讀法，照第 5.3 節的分工由那張卡同步 model_viewer |
 | `window`、`sdl_window`（Q2＝A，加檔案對話框） | `engine/modules/window`、`plugins/sdl_window`、`docs/architecture/target/v2/window.zh-Hant.md` | 開工時查有沒有別卡在改；有就先列出來 |
-| 發版流程（`prepare-release.yml`、`build/cmake/GyoAcceptance.cmake`） | T1b 第一次登記 release 工具：L1 toolchain 列開始組包 | T1b 開工時查有沒有別卡在改發版或 CI；記下 L1 時間差交主會話 |
+| 發版流程（`prepare-release.yml`、`build/cmake/GyoAcceptance.cmake`） | T1b 第一次登記 release 工具：toolchain 列（`build-and-validate.yml`，不在 L1）開始組包 | T1b 開工時查有沒有別卡在改發版或 CI；記下 L1 時間差交主會話 |
 
 ---
 

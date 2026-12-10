@@ -1,4 +1,7 @@
 #include "audio_editor/SoundExport.hpp"
+#if GYO_AUDIO_EDITOR_GUI
+#include "audio_editor/Gui.hpp"
+#endif
 #include "audio_editor/Wav.hpp"
 
 #include "FileAccess.hpp"
@@ -23,11 +26,18 @@ namespace Base = GYO::Engine::Base;
 
 constexpr std::string_view kHelp =
     "Usage:\n"
+#if GYO_AUDIO_EDITOR_GUI
+    "  gyo_audio_editor [<project.json> | <source.wav>]\n"
+#endif
     "  gyo_audio_editor info <source.wav>\n"
     "  gyo_audio_editor convert <source.wav> --content <content root> --id <asset id>\n"
     "                            --path <content path> [--catalog <catalog>]\n"
     "  gyo_audio_editor --help\n"
     "\n"
+#if GYO_AUDIO_EDITOR_GUI
+    "Without a command the editor opens its window, with the project or source WAV given\n"
+    "(a path ending in .json is a project). The commands below need no window.\n"
+#endif
     "info prints a WAV's rate, sample format, channels, length and peak.\n"
     "convert writes the source as a clip the audio Module plays (48000 Hz PCM16, the\n"
     "same dither for the same id) at <content path> under the content root, and adds\n"
@@ -121,7 +131,25 @@ int Convert(const std::span<const std::string> arguments) {
     return 0;
 }
 
+#if GYO_AUDIO_EDITOR_GUI
+// A file the window opens: a source WAV or a project, by its extension in any case.
+bool OpensInWindow(const std::string_view argument) {
+    const std::size_t dot = argument.rfind('.');
+    if (dot == std::string_view::npos) return false;
+    std::string extension(argument.substr(dot + 1));
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](const unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c); });
+    return extension == "wav" || extension == "wave" || extension == "json";
+}
+#endif
+
 int Run(const std::span<const std::string> arguments) {
+#if GYO_AUDIO_EDITOR_GUI
+    // No command, or one source or project: the window. The commands are dispatched before anything touches a window
+    // or a device, so they run where there is no display.
+    if (arguments.size() < 2) return RunEditorWindow({});
+    if (arguments.size() == 2 && OpensInWindow(arguments[1])) return RunEditorWindow(arguments[1]);
+#endif
     if (arguments.size() < 2) return Usage("no command");
     const std::string_view command = arguments[1];
     if (command == "--help") {
