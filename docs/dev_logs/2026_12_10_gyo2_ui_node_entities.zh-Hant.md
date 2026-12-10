@@ -18,7 +18,7 @@
 
 ### 和宣告不同的地方（已改進宣告）
 
-1. **生成改用 `ExclusiveWorld` 的即時 spawn**（宣告第 3.2 節原寫 `Spawn::New`＋同步點）。GYO 的 stage 內沒有同步點，延遲 spawn 到 stage 結束才出現：清單在 `Update` 變長，`PostUpdate` 的 layout 看不到新列，畫面晚一幀（違反第 9 節第 6 條）；文件剛讀好那一幀 `UpdateUi` 也看不到元素。Kernel 不改。
+1. **生成改用 `ExclusiveWorld` 的即時 spawn**（宣告第 3.2 節原寫 `Spawn::New`＋同步點）。GYO 的 stage 內沒有同步點，延遲 spawn 到 stage 結束才出現：清單在 `Update` 變長，`PostUpdate` 的 layout 看不到新列，畫面晚一幀（違反第 9 節第 6 條）；文件剛讀好那一幀 `UpdateUi` 也看不到元素。Kernel 不改。主會話判可以（2026-12-11）：差異在 Kernel——Bevy 預設在有先後關係的 System 之間自動插 `ApplyDeferred`（`bevy_ecs/src/schedule/auto_insert_apply_deferred.rs`、`schedule.rs:1913,1956`），bevy_ui 用 Commands 延遲生成也能同幀看見。已登記批次表〈後續小事〉「Kernel 在 stage 內沒有同步點」一列（`rebuild-batch-plan.zh-Hant.md`，gyo2 `2d0133110`）：再有第二個 Module 需要同 stage 看見延遲指令時開 Kernel 研究，屆時這兩個 exclusive System 改回延遲指令。
 2. **列實體帶 `UiListRow`**（宣告原寫「`UiNode` 的清單列＝列號」）：列不是文件的元素，沒有 `UiNode`；樣板展開的元素的 `UiNode::listItem` 是列號。
 3. `UiRootState` 多 `spawnedDocument`／`spawnedCanvas`：判斷要不要重生。
 4. 測試夾具：`WorldUiTests.cpp` 的 Game World 設 `EntityIdsOptions{1'000'000, …}`（`UiNodeTests.cpp` 同）。測試自己放的根與相機用小 id（1、2），元素實體從 allotter 拿 id 時撞號（`AllottedIdAlive`，F-13）。產品本來就把固定 id 放在 allotter 範圍外（object_fps_pvp 的 `kFrameIds` 與 3'000'0xx），`PerformanceOverlayTests.cpp:174` 也早就這樣設；期望值不動，屬第 8.2 節 (a) 的「只換驅動方式」。
