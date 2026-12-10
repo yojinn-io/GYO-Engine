@@ -2,9 +2,8 @@
 
 Turns a WAV from anywhere into a clip the audio Module plays, writes it into a
 product's content root and registers it as a `sound` in one of that root's
-catalogs, so the game loads it by id. This first part is the command line
-(`info`, `convert`); the window (trim, gain, preview, export) comes with T1b of
-the tools port (`docs/architecture/target/v2/tools-port-declaration.zh-Hant.md`).
+catalogs, so the game loads it by id. One executable has the window (trim,
+gain, preview, export) and the command line (`info`, `convert`).
 
 ## Build
 
@@ -13,8 +12,56 @@ cmake --preset dev -B build/target/_build/audio -DGYO_GAMES= -DGYO_TOOLS=audio_e
 cmake --build build/target/_build/audio --target gyo_audio_editor
 ```
 
-The tool is local (`release=false` in `config/tools.csv`); the executable is
-`build/target/_tools/audio_editor/bin/gyo_audio_editor`.
+The default variant is `gui` (window and command line), the tool released in the
+toolchain package (`release=true` in `config/tools.csv`); the executable is
+`build/target/toolchain/bin/gyo_audio_editor`. `-DGYO_TOOLS=audio_editor:cli`
+builds the command line alone, without a window, SDL or Dear ImGui.
+
+## Window
+
+```sh
+gyo_audio_editor                       # an empty editor
+gyo_audio_editor source.wav            # a source WAV
+gyo_audio_editor shot.audio.json       # a project (a path ending in .json)
+```
+
+- **File**: Open WAV, Open Project, Save Project, Save Project As, Quit. The
+  files are chosen in the system's dialog. While one is open the editor waits
+  for it; "Stop waiting" lets a dialog that never answers go.
+- **Source**: the WAV's rate, sample format, channels, length and peak.
+- **Waveform**: one lane per channel, drawn with the gain, red where it passes
+  full scale. Left click sets the trim start, right click the trim end; outside
+  the trim is dimmed. The white line is the preview's playhead.
+- **Edit**: trim start and end in frames, "Whole source"; gain from -60 to +24
+  dB, "0 dB".
+- **Preview**: Play (or Space, unless a text field has the typing) plays the
+  trimmed clip with the gain, exactly the bytes Export writes. Stop. The
+  preview volume changes only what you hear. Without an audio device the editor
+  runs and says the preview is silent.
+- **Export**: the content root (Browse...), the catalog a new id goes to (the
+  catalogs `content.json` lists), the id and the clip's path. "Export and
+  register" is `convert` with the trim and gain (the rules below).
+- **Closing** with changes not saved to the project file asks first.
+
+A project file (`.json`, version 2) keeps the source path, the content root,
+the catalog, the id, the clip path, the trim and the gain; paths as you chose
+them. It is not saved inside the content root, which holds only what the game
+loads.
+
+### First open (unsigned builds)
+
+The toolchain package is not signed.
+
+- **macOS**: the first time, Control-click (or right-click) the executable in
+  Finder and choose Open, then Open again. On recent macOS, if no Open button is
+  shown, open System Settings > Privacy & Security and choose "Open Anyway"
+  under the message about `gyo_audio_editor`. From Terminal,
+  `xattr -d com.apple.quarantine gyo_audio_editor` does the same for one file.
+- **Windows**: SmartScreen may say "Windows protected your PC": choose "More
+  info", then "Run anyway". The executable is a console program: started from
+  Explorer it opens a console window next to the editor, where its messages go.
+- **Linux**: `chmod +x gyo_audio_editor` if the archive lost the executable
+  bit. The window needs a display (X11 or Wayland); the commands do not.
 
 ## Command line
 

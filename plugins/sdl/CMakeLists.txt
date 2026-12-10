@@ -74,6 +74,12 @@ add_library(GYO::SDL ALIAS gyo_sdl)
 target_include_directories(gyo_sdl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(gyo_sdl PUBLIC GYO::Time)
 target_compile_features(gyo_sdl PUBLIC cxx_std_20)
+# The licenses of SDL and of the code it carries inside (hidapi, under the BSD terms of its three choices; yuv2rgb), on
+# the library that compiles them (the sdl* Plugins link it; GYO::SDL carries no SDL), for the package notices
+# (build/cmake/GyoLicenses.cmake). Listed whether or not a platform compiles them in: a notice too many costs nothing.
+gyo_third_party_license(SDL3::SDL3-static NAME "SDL" FILES "${sdl3_SOURCE_DIR}/LICENSE.txt")
+gyo_third_party_license(SDL3::SDL3-static NAME "SDL: hidapi" FILES "${sdl3_SOURCE_DIR}/src/hidapi/LICENSE-bsd.txt")
+gyo_third_party_license(SDL3::SDL3-static NAME "SDL: yuv2rgb" FILES "${sdl3_SOURCE_DIR}/src/video/yuv2rgb/LICENSE")
 if(MSVC)
     target_compile_options(gyo_sdl PRIVATE /W4 /permissive-)
 else()
