@@ -42,7 +42,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 ```text
 Engine 機制
 ├─ 渲染管線（A 地基、B 材質與光照已合併，B3 是 #403）
-│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 已核准（第 1 波 C1）
+│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 已核准（第 1 波 C1）；C3 #468 2026-12-10 合併（`1f73e3115`），C2 接著做
 │  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 已核准（第 2 波，等 C1）
 │  ├─ high｜E 效果（E0 材質 shader 基盤、E1 粒子〔vertex shader 面向相機〕、E2 拖尾、E3 貼花〔等 C4〕）··· 已核准（第 2 波開頭 E0，等 C1）
 │  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
@@ -141,6 +141,8 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **`PassSkybox::viewFromClip` 與 `ViewLighting::viewFromClip` 重複**：兩處各算一次 view-from-clip，合成一處 | C3 卡（PR #468 合併前核准頁，2026-12-10） | 下一次動 render 的 view 資料（C2 或之後） |
+| **E2 的後續**：換段時等全員、沒有期限；`match_main` 主迴圈的可測性；一段結束時 `SettleRounds` 對還活著、沒撤離的人也送 `EndRound`、等於帶走身上的東西（`PvpWorld.cpp:1382-1384`，side chat 查到、是否為 E2 設計未確認） | E2 卡（PR #469 合併前核准頁）、side chat 2026-12-10 | 使用者決定要不要查 `EndRound`；其餘下一次動遠征換段時 |
 | 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Windows CI 用 WARP＋D3D12 驗證層跑 gpu 測試（現在 Windows L1 不跑 gpu，#660 因此沒被 CI 抓到）；SDL 沒有選 WARP 的開關、驗證層要另裝 Graphics Tools | D3D12 卡 #455（Windows 卡的 CI 評估，2026-12-08） | **已處理**：#457 合併（gyo2 `a7bbb3237`，`-1209-merge-457`） |
 | Windows 本機 MSVC 14.51 建置 `tests/common/state_machine/CombinationTests.cpp:358` 時 ICE（和 #455 無關）；先看 CI 的 Windows L1 有沒有同樣的問題，CI 沒事就只是本機工具鏈 | D3D12 卡 #455（2026-12-08） | 2026-12-08 使用者選 A：只記錄（CI 用 14.52、從沒用 14.51 編過；使用者的 Windows 機器只建單一 target 就碰不到）；後續再說。研究 #458、`-msvc-ice-a` |

@@ -26,7 +26,7 @@
 │  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，2026-12-10 動工前核准〔`-1210-approve-473-start`〕；實作等 #450 重構卡與 E2）
 │  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（local_3aa1242d，2026-12-10 動工前核准修訂 5〔`-1210-approve-472-start`〕，實作中、無前置；範圍擴大 `-1210-472-content-size-a`；pointer 那一半拿掉、交 picking 研究，`-1210-472-drop-pointer-half`）
 ├─ 排隊
-│  ├─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
+│  ├─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 已於 2026-12-10 合併，待開卡）
 │  └─ picking 研究卡 → picking Module｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用（含主選單等一般 gyo.ui、和 focus 的分工）；I4-ui 拖放的前置（`-1210-picking-module-research`，研究卡 local_450edea3，PR #479 draft，修訂 1 `4bc459491`，Q2＝C 兩種都發〔`-1210-479-q2-c-and-kernel-propagation`〕、Q3＝A〔`-1210-479-q3-a-pressed`〕、Q4＝A hover 與焦點分開〔`-1210-479-q4-a-hover-focus-split`；補充題＝A canvas 的 `hover_moves_focus`，`-1210-479-q4-sup-a-hover-moves-focus`〕、Q5＝A 拖曳門檻＋預設值放在資料〔`-1210-479-q5-a-defaults-in-data`〕、Q6＝A 2D／3D backend 各自獨立單位、做完 P1～P6〔`-1210-479-q6-a-backend-units`〕、Q7＝A 預設放開時觸發〔`-1210-479-q7-a-activate-on-release`〕、Q1 等 UI 節點模型研究；估約 51 h〔修訂 8〕，不含 Kernel 傳播卡）
 │     ├─ Kernel 推送式事件沿 ChildOf 傳播｜picking P2 的前置（先後選 B：P1 與它並行，它合併後才開 P2，`-1210-479-order-b-kernel-first`）；在 I4-ui 第二段的關鍵路徑上；研究卡 local_1513837d（2026-12-10 開）
 │     └─ UI 節點模型研究卡｜重新比較 UI 元素在 runtime 該不該是實體（(甲) 文件樹／(乙) 節點是實體；前提「存儲格式 ≠ runtime 結構」）；picking Q1 的前置（`-1210-ui-node-model-research`，研究卡 local_f00dade8，2026-12-10 開）
@@ -51,9 +51,10 @@
 │  ├─ S1 #441（2026-12-05）｜安全屋：不受傷、友傷欄、商人／倉庫箱／出發口、全員開門結束一段
 │  ├─ S3 商人 #411（2026-12-05）｜按 E 交流頁 → 取引頁，全部放得下才給（宣告＋實作同一個 PR）
 │  ├─ S4 倉庫頁 #448（2026-12-06）｜身上 ↔ 倉庫放進取出，每次搬動寫存檔（見背包線）
-│  └─ S0 #463（2026-12-09）｜PvP 的 Match 在同一程序換兩次 World 的測試（不出貨）；含第二期宣告
+│  ├─ S0 #463（2026-12-09）｜PvP 的 Match 在同一程序換兩次 World 的測試（不出貨）；含第二期宣告
+│  └─ E2 #469（2026-12-10，`9093e8aec`）｜同一個 Match 換到下一段 World、Client 跟著換、出貨 safehouse_team 改兩段（含過場 B4、B5；`legsPlayed` 暫行）
 ├─ 進行中
-│  └─ E2 #469｜同一個 Match 換到下一段 World、Client 跟著換、出貨 safehouse_team 改兩段（draft；含過場 B4、B5）
+│  └─ （無）
 ├─ 排隊
 │  ├─ GameFlow 3.2 補一句（E2 的 Q-E2-1 A 和 3.2 字面不同；主會話判「補」，文句先給使用者看）
 │  └─ 換掉 `legsPlayed`（小卡；等 Engine 的 World 世代閘門卡〔〈機制層總覽〉net〕合併；E2 先帶 `legsPlayed` 合併）
@@ -102,7 +103,7 @@
 │  ├─ 壞靶修正 #451（2026-12-06）｜打壞掉的靶子不出命中標記
 │  └─ GameFlow 文件（commit adb177f54，2026-12-06）｜安全屋 → 進場 → 戰場 → 撤離 → 安全屋 的節點
 ├─ 進行中
-│  └─ E2 #469｜換到下一段（見安全屋線）
+│  └─ （無；E2 #469 2026-12-10 合併，見安全屋線）
 ├─ 排隊
 │  └─ （無已定未開的卡）
 └─ 更後面
@@ -236,7 +237,7 @@
 │  ├─ Engine 批 #416（2026-12-04）｜timeline 機制 →〈機制層總覽〉
 │  └─ 產品批 A #443（2026-12-08）｜安全屋出發的過場；「好了」＝loading 完成且過場播完或跳過，權威端只在同步點等
 ├─ 進行中
-│  └─ B4、B5｜進場後換段、生存各自進場時同一個 Match 有兩段的玩家（併在 E2 #469）
+│  └─ （無；B4、B5 併在 E2 #469，2026-12-10 合併）
 ├─ 排隊
 │  └─ loader 宣告引用（Engine，未開卡）→〈機制層總覽〉
 └─ 更後面
