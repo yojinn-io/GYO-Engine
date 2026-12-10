@@ -63,7 +63,8 @@ void AddDriver(O::WorldDescription& world) {
 }
 
 // A Match (HandInMatch unless told) and test Clients on the endpoints, one frame each a step. Every end plays content
-// whose seat rules hold a seat for holdSeconds (the tests' own value; 30 s unless told; nullopt: until the game ends).
+// whose seat rules hold a seat for holdSeconds (the tests' own value; 30 s unless told; nullopt: until the game ends),
+// or the content given.
 struct HandInSession {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
     std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
@@ -73,8 +74,8 @@ struct HandInSession {
     std::vector<std::unique_ptr<O::Product>> clients;
 
     explicit HandInSession(const int endpoints, const std::function<void(PW::WorldOptions&)>& adjust = HandInMatch(),
-                           const std::optional<double> holdSeconds = 30.0)
-        : content(HoldContent(holdSeconds)) {
+                           const std::optional<double> holdSeconds = 30.0, std::shared_ptr<const PW::GameContent> given = nullptr)
+        : content(given ? std::move(given) : HoldContent(holdSeconds)) {
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < endpoints; ++i) {
             N::MemoryLinkSettings settings;
@@ -515,6 +516,21 @@ bool Vacant(K::World& match, const std::uint64_t user) { return Seated(match).va
 
 bool Same(const Math::Vec3& a, const Math::Vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 
+// The content of HandInSession with the field's death rules leaving the items on a corpse (a stage that takes the
+// carried items and leaves a corpse: an author's choice the shipped data do not make).
+std::shared_ptr<const PW::GameContent> FieldLeavesCorpses() {
+    auto content = std::make_shared<PW::GameContent>(*HoldContent(30.0));
+    content->rules.stages[Field()].layer.tables.death.onDeath = object_fps_pvp::sim::ItemsOnDeath::Corpse;
+    return content;
+}
+
+// What a holder holds itself.
+std::set<K::EntityId> HeldSet(K::World& world, const K::EntityId holder) {
+    std::set<K::EntityId> items;
+    if (const PW::HeldItems* list = world.Get<PW::HeldItems>(holder)) items.insert(list->begin(), list->end());
+    return items;
+}
+
 } // namespace
 
 TEST_CASE("world: keep seat: the seats count a held seat with the connections; a user who left is refused") {
@@ -626,7 +642,7 @@ TEST_CASE("world: keep seat: a newer handshake from the same endpoint waits for 
     CHECK(session.seats->Taken() == 1);
 }
 
-TEST_CASE("world: keep seat: a new connection that hands in another request gave the player up: it departs, the connection is refused") {
+TEST_CASE("world: keep seat: a new connection that hands in another request refused to come back: on the field it dies with its items, the connection is refused") {
     HandInSession session(1);
     const K::EntityId player = SeatUser(session, 0, 1, 121);
     K::World& match = session.Match();
@@ -646,6 +662,35 @@ TEST_CASE("world: keep seat: a new connection that hands in another request gave
     CHECK_MESSAGE(session.FramesUntil([&] { return session.seats->Taken() == 0; }, 60), "every path gives the seat back");
     session.Connect(0, 1);
     CHECK_FALSE_MESSAGE(session.FramesUntil([&] { return session.Connected(0); }, 120), "[ks-left-admitted]");
+}
+
+TEST_CASE("world: keep seat: refusing to come back where the death rules leave a corpse: the player leaves one under it with what it held") {
+    HandInSession session(1, HandInMatch(), 30.0, FieldLeavesCorpses());
+    const K::EntityId player = SeatUser(session, 0, 1, 141);
+    K::World& match = session.Match();
+    const std::set<K::EntityId> held = HeldSet(match, player);
+    REQUIRE_FALSE(held.empty());
+    session.Close(0);
+    REQUIRE(session.FramesUntil([&] { return Vacant(match, 1); }, 60));
+    const PW::PlayerBody body = *match.Get<PW::PlayerBody>(player);
+    session.Connect(0, 1);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0); }));
+    session.HandIn(0, 142);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return !session.Connected(0); }, 120), "[pvp-i4death-refuse] the connection is closed");
+    CHECK_MESSAGE(!match.Alive(player), "[pvp-i4death-refuse] the player is gone");
+    const std::vector<K::EntityId> corpses = match.Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-refuse] it leaves a corpse, as a death does");
+    const PW::Corpse& corpse = *match.Get<PW::Corpse>(corpses.front());
+    CHECK(corpse.user == 1U);
+    CHECK_MESSAGE((corpse.at.x == body.feet.x && corpse.at.z == body.feet.z && corpse.yaw == body.yaw), "[pvp-i4death-refuse] under its feet");
+    CHECK_MESSAGE(HeldSet(match, corpses.front()) == held, "[pvp-i4death-refuse] with what it held");
+    CHECK(OrphanItems(match).empty());
+    CHECK(!Vacant(match, 1));
+    CHECK(session.Driver(0).receipts.empty());
+    CHECK_MESSAGE(session.seats->Left(1), "[pvp-i4death-refuse] its user has left the match");
+    session.Connect(0, 1);
+    CHECK_FALSE_MESSAGE(session.FramesUntil([&] { return session.Connected(0); }, 120), "[pvp-i4death-refuse] and is refused: nothing made again");
+    CHECK(PlayersOf(match, 1) == 0);
 }
 
 TEST_CASE("world: keep seat: a new connection whose hand-in does not come is closed; the player stays in its vacant seat") {
@@ -848,6 +893,45 @@ TEST_CASE("world: leave: LeaveMatch: the player departs in that frame, never vac
     CHECK(session.Driver(0).outs.empty());
     session.Close(0);
     CHECK_MESSAGE(session.FramesUntil([&] { return session.seats->Taken() == 0; }, 60), "the connection's end gives the seat back");
+}
+
+TEST_CASE("world: leave: LeaveMatch where the death rules leave a corpse: the player leaves one under it with what it held") {
+    HandInSession session(1, HandInMatch(), 30.0, FieldLeavesCorpses());
+    const K::EntityId player = SeatUser(session, 0, 1, 241);
+    K::World& match = session.Match();
+    const std::set<K::EntityId> held = HeldSet(match, player);
+    REQUIRE_FALSE(held.empty());
+    const PW::PlayerBody body = *match.Get<PW::PlayerBody>(player);
+    Leave(match, 1);
+    session.Frames(2);
+    CHECK_MESSAGE(!match.Alive(player), "[pvp-i4death-leave] the player is gone");
+    const std::vector<K::EntityId> corpses = match.Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-leave] one corpse, as a death leaves");
+    const PW::Corpse& corpse = *match.Get<PW::Corpse>(corpses.front());
+    CHECK(corpse.user == 1U);
+    CHECK_MESSAGE((corpse.at.x == body.feet.x && corpse.at.z == body.feet.z && corpse.yaw == body.yaw), "[pvp-i4death-leave] under its feet");
+    CHECK_MESSAGE(HeldSet(match, corpses.front()) == held, "[pvp-i4death-leave] with what it held");
+    CHECK(OrphanItems(match).empty());
+    CHECK(session.seats->Left(1));
+    CHECK(session.FramesUntil([&] { return session.Driver(0).left == 1; }, 30));
+}
+
+TEST_CASE("world: leave: a dead player that leaves where the death rules leave a corpse: its corpse is the one of its death") {
+    HandInSession session(1, HandInMatch(), 30.0, FieldLeavesCorpses());
+    const K::EntityId player = SeatUser(session, 0, 1, 251);
+    K::World& match = session.Match();
+    const std::set<K::EntityId> held = HeldSet(match, player);
+    match.GetMut<PW::PlayerBody>(player)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    session.Frames(2);
+    REQUIRE(match.Get<PW::PlayerCombat>(player)->life == object_fps_pvp::sim::LifeState::Dead);
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    const K::EntityId corpse = match.Keys<PW::Corpse>().front();
+    Leave(match, 1);
+    session.Frames(2);
+    CHECK(!match.Alive(player));
+    CHECK_MESSAGE(match.Keys<PW::Corpse>().size() == 1, "[pvp-i4death-leave-dead] no second corpse: it holds nothing");
+    CHECK(HeldSet(match, corpse) == held);
+    CHECK(OrphanItems(match).empty());
 }
 
 TEST_CASE("world: leave: the Client's LeaveMatch over the wire gets LeftMatch back") {

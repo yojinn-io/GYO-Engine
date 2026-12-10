@@ -84,7 +84,6 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) {
     HashValue(h, v.respawnSeconds);
     HashValue(h, static_cast<std::uint8_t>(v.onDeath));
-    HashValue(h, static_cast<std::uint8_t>(v.onDeparture));
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }

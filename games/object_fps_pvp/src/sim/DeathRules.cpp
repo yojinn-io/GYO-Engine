@@ -15,12 +15,6 @@ ItemsOnDeath OnDeath(const std::string& value) {
     throw std::runtime_error("items.on_death is neither 'keep' nor 'corpse': '" + value + "'");
 }
 
-ItemsOnDeparture OnDeparture(const std::string& value) {
-    if (value == "remove") return ItemsOnDeparture::Remove;
-    if (value == "corpse") return ItemsOnDeparture::Corpse;
-    throw std::runtime_error("items.on_departure is neither 'remove' nor 'corpse': '" + value + "'");
-}
-
 } // namespace
 
 std::optional<DeathRules> ParseDeathRules(const std::string_view text, std::string& error) {
@@ -44,9 +38,8 @@ std::optional<DeathRules> ParseDeathRules(const std::string_view text, std::stri
             throw std::runtime_error("after_death.respawn.seconds is not a finite positive number");
         }
         const auto items = data::AsObject(data::Member(json, "items"), "items");
-        data::OnlyMembers(items, {"on_death", "on_departure"}, "items");
+        data::OnlyMembers(items, {"on_death"}, "items");
         rules.onDeath = OnDeath(data::String(data::Member(items, "on_death"), "items.on_death"));
-        rules.onDeparture = OnDeparture(data::String(data::Member(items, "on_departure"), "items.on_departure"));
         return rules;
     } catch (const std::exception& exception) {
         error = exception.what();

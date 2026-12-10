@@ -18,6 +18,8 @@
 
 修訂 6（2026-12-10，離場；**待使用者核准，核准前離場不實作**）：主會話轉交使用者在 side chat 的決定（HANDOFF `v8-arch-gyo2-1210-476-departure-four-states`，gyo2 `ce0da1050`）。原話：「離場太范范了，描述準確些（掉線、手動退出、死亡、成功撤離）這4中狀態都不一樣。掉線：人物依然保留到結算為止。手動退出：人物等同於死亡。」「『掉線到結算，人還沒回來』這個直接刪掉沒問題，因為沒有玩家了。『手動退出』應該修改為等同於死亡。放棄回來（第五種，上一則沒列）系統無法知道玩家的抉擇，也無法判斷是網絡問題還是玩家程序崩潰。所以這個就按掉線處理。」本卡原本問的參數上限（`SeatHandedIn` 加生成屍體的參數會到 17 個）推薦的 B（訊息＋新 System）不選。照新分類重寫離場（新增第 4.8 節，第 4.4 節的離場各列改指它）；`items.on_departure` 拿掉，`death` 第 2 版只有 `on_death`（第 4.1 節）；拒絕重連（上繳帶另一個請求）的處理改 #404 已定的行為（save-loadout 宣告 6.3 修訂 10、disconnect-keep-seat 宣告 4.5 的「另一個請求」一列）；新增 Q3（field 的手動退出，第 9.1 節）。改第 0、4.1、4.3、4.4、4.8、7、8、9 節。 **更正 1**（同日，HANDOFF 同一列文末〈更正〉，gyo2 `e9a729258`）：原話「如果玩家拒絕重新就等同於死亡，和手動退出一個邏輯。」——上一版「放棄回來照掉線」作廢，拒絕重連與手動退出同樣等同死亡，由 Main 的新 System `LeaveAsDead` 處理（第 4.8 節）。
 
+修訂 7（2026-12-10，3b 實作補記；修訂 6 已核准，Q3＝A，主會話 HANDOFF `v8-arch-gyo2-1210-476-rev6-approved-q3-a`）：(1) `NoteLeft` 留在做決定的地方（`LeaveOnRequest`、`Answer`）立刻記，不搬到 `LeaveAsDead`：人物的刪除到 stage 結尾才套用，同一 frame 的另一個上繳若看不到「已離開」，會再進一次 `Answer`；`LeaveAsDead` 因此 10 個參數（不帶 `MatchSeats`）。(2) 清單加入時去重（`LeaveAsDeadLater`）：`SeatHandedIn` 在同一 frame 可對同一個人物答兩次，不去重會留兩具屍體、件被複製。(3) `SeatHandedIn` 這一 frame 才入座的人物（Query 還看不到）被拒絕重連時照舊 `Depart`，和修訂 6 以前相同。(4) 突變：拒絕重連與手動退出共用 `LeaveAsDead`，`giveup-departs` 改成 `refuse-deletes`（不登記 `LeaveAsDead`）；既有 `ks-abandoned-kept`、`ks-leave-not-immediate` 的 find 跟著改。(2)(3) 是邊界情況，沒有專門測試。(5) Q3 A：`field`（keep）的手動退出與拒絕重連照舊刪人物與東西，既有 `HandInTests` 的判定不變（只改了一個案例的標題措辭）。
+
 ---
 
 ## 0. 結論先講
@@ -276,10 +278,10 @@ I2 起的守恆測試加死亡與離場：隨機的撿、丟、搬、拆、死�
 | id | 突變 | 該抓到的 |
 |---|---|---|
 | `pvp-i4death-ignore-on-death` | `on_death` 一律當 `keep` | `CorpseTests`（訓練圖留屍體） |
-| ~~`pvp-i4death-depart-remove`~~ → `pvp-i4death-leave-deletes`（修訂 6） | 手動退出不看 `on_death`、照舊刪 | `HandInTests`（訓練圖退出留屍體） |
+| ~~`pvp-i4death-depart-remove`~~ → `pvp-i4death-leave-deletes`（修訂 6） | 手動退出不看 `on_death`、照舊刪 | `HandInTests`（`on_death` 是 corpse 的場地，退出留屍體；修訂 7） |
 | ~~`pvp-i4death-settle-corpse`~~ → `pvp-i4death-leave-keep-corpse`（修訂 6） | 手動退出在 `keep` 也留屍體 | `HandInTests`（`field` 退出不留） |
-| `pvp-i4death-giveup-departs`（修訂 6） | 另一個請求照舊刪人物（不看 `on_death`） | `HandInTests`（拒絕重連在訓練圖留屍體） |
-| `pvp-i4death-leave-not-noted`（修訂 6） | 手動退出不記離開 | `HandInTests`（同一請求再上繳被關） |
+| ~~`pvp-i4death-giveup-departs`~~ → `pvp-i4death-refuse-deletes`（修訂 7） | 不登記 `LeaveAsDead`（拒絕重連的人物沒有照 `on_death` 處理） | `HandInTests`（`on_death` 是 corpse 的上繳場地，拒絕重連留屍體） |
+| `pvp-i4death-leave-not-noted`（修訂 6） | 手動退出不記離開 | `HandInTests`（退出後 `Left(1)`；修訂 7） |
 | `pvp-i4death-slot-first` | 改指屍體時格號一律 1 | `CorpseTests`（格號不變） |
 | `pvp-i4death-flatten` | 容器的內容也改指屍體 | `CorpseTests`（內容不動） |
 | `pvp-i4death-empty-corpse` | 沒有東西也生成屍體 | `CorpseTests`（空手沒有屍體、不多一具） |

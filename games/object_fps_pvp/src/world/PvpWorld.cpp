@@ -951,9 +951,9 @@ void DespawnHeld(const K::EntityId holder, const HeldQuery& held, K::Despawn& de
 
 // A player departs (disconnect-keep-seat declaration 4.4; the user's decision Q4 A): the items it holds are removed,
 // with what is inside them, then the player, in the System that decides it (ItemIn stays Detach: what becomes of the
-// items is this one place). The paths that share it: the hold ran out (ExpireVacantSeats), the user left
-// (LeaveOnRequest), the user gave the player up (the hand-in's table), the user was away when its game was settled
-// (SettleRounds).
+// items is this one place). The paths that share it: the hold ran out (ExpireVacantSeats), the user was away when its
+// game was settled (SettleRounds), and a player that leaves as dead where the death rules keep the items on it
+// (LeaveAsDead: it is not respawned, so what it keeps leaves with it).
 void Depart(const K::EntityId player, const HeldQuery& held, K::Despawn& despawn) {
     DespawnHeld(player, held, despawn);
     despawn.Entity(player);
@@ -979,6 +979,16 @@ void DepartVacant(SeatedPlayers& state, const MatchSeats& seats, const std::uint
     NoteLeft(state, seats, user);
 }
 
+// A player whose user left the match by itself -- it asked to leave (LeaveOnRequest) or refused to come back (a
+// hand-in with another request: HandInDesk::Answer) -- dies as a death does (inventory-i4-death declaration 4.8): noted
+// for LeaveAsDead, later in this frame, once (two hand-ins of the user in one frame may both find the player there: its
+// removal applies at the stage's end).
+void LeaveAsDeadLater(SeatedPlayers& state, const K::EntityId player) {
+    if (std::find(state.leavingAsDead.begin(), state.leavingAsDead.end(), player) == state.leavingAsDead.end()) {
+        state.leavingAsDead.push_back(player);
+    }
+}
+
 // The connection that controls a player (0: none).
 K::EntityId ControllerOf(const SeatedPlayers& state, const K::EntityId player) {
     for (const auto& [peer, controlled] : state.byPeer) {
@@ -994,8 +1004,6 @@ struct HandInDesk final {
     const MatchSeats& seats;
     N::NetWorldLink& link;
     const K::Query<K::Read<N::Peer>>& peers;
-    const HeldQuery& held;
-    K::Despawn& despawn;
     Commands& controls;
     K::MessageWriter<CarriedReceived>& receipts;
     std::uint64_t tick = 0;
@@ -1014,9 +1022,10 @@ struct HandInDesk final {
     // save-loadout declaration 6.3 (revision 10; disconnect-keep-seat declaration 4.5):
     //   - the request is the entry's: the connection takes the player over (from its vacant seat, the hold given back,
     //     or from another connection of the user, which is closed) and gets the entry's receipt, intact;
-    //   - another request: the user gave the player up (cancelled coming back, or plays on another machine): the player
-    //     departs, the user has left the match, and the connection is closed (as is another connection of the user
-    //     that controlled the player).
+    //   - another request: the user refused to come back (gave the game up, or plays on another machine: the Match does
+    //     not tell them apart): the player leaves as dead (LeaveAsDead; inventory-i4-death declaration 4.8, which changes
+    //     the departure of revision 10), its vacant seat no longer held, the user has left the match, and the connection
+    //     is closed (as is another connection of the user that controlled the player).
     void Answer(const K::EntityId peer, const N::Peer& connection, const std::uint64_t user, const std::uint64_t request,
                 const HandInEntry& entry) {
         const K::EntityId player = entry.player;
@@ -1039,27 +1048,28 @@ struct HandInDesk final {
         TakeFromOther(peer, player, "left the match");
         if (state.byPeer.erase(peer) != 0) controls.template Remove<N::PeerControls>(peer);
         if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {
-            DepartVacant(state, seats, user, held, despawn);
-        } else {
-            Depart(player, held, despawn);
-            NoteLeft(state, seats, user);
+            state.vacant.erase(vacant);
+            if (seats.seats) seats.seats->Unhold(user);
         }
+        LeaveAsDeadLater(state, player);
+        NoteLeft(state, seats, user);
         CloseConnection(link, connection, "left the match");
     }
 };
 
 // Match, Main/Update before TakeHandIns, SeatPlayers and SettleRounds: each LeaveMatch a Client sent (disconnect-keep-seat
 // declaration 4.11), from Peer P of user U:
-//   - P controls a player: P controls it no more and the player departs in this frame (never a vacant seat: a
-//     connection that ends in the same frame finds no player); U has left the match; LeftMatch goes to P;
+//   - P controls a player: P controls it no more and the player leaves as dead in this frame (LeaveAsDead;
+//     inventory-i4-death declaration 4.8; never a vacant seat: a connection that ends in the same frame finds no
+//     player); U has left the match; LeftMatch goes to P;
 //   - U's game was settled: nothing (its CarriedOut is the answer);
 //   - U has left already (a LeaveMatch sent again): LeftMatch only;
 //   - else (P not seated yet): P's hand-in is dropped and P waits no more (a later hand-in seats nothing); U has left
 //     the match; LeftMatch goes to P.
 // A LeaveMatch of a frame that also ends U's game (EndRound) comes first: SettleRounds finds no player.
 K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves, K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
-                               K::Res<O::WorldGeneration> generation, HeldQuery held, K::Despawn despawn,
-                               K::CommandsFor<K::Inserts<>, K::Removes<N::PeerControls>> controls, K::MessageWriter<LeftMatch> replies) {
+                               K::Res<O::WorldGeneration> generation, K::CommandsFor<K::Inserts<>, K::Removes<N::PeerControls>> controls,
+                               K::MessageWriter<LeftMatch> replies) {
     // Read with the hand-ins, once the World has generated (TakeHandIns).
     if (generation->Generating()) return {};
     for (const N::FromPeer<LeaveMatch>* leave : leaves.Read()) {
@@ -1069,7 +1079,7 @@ K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves,
             const K::EntityId player = seat->second;
             state.byPeer.erase(seat);
             controls.Remove<N::PeerControls>(leave->peer);
-            Depart(player, held, despawn);
+            LeaveAsDeadLater(state, player);
             NoteLeft(state, *seats, user);
             replies.Send(LeftMatch{leave->peer});
             continue;
@@ -1092,15 +1102,14 @@ K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves,
 //     never seated, so the wait closes it (waitForHandIn), and the Client leaves on the CarriedOut;
 //   - U has left the match (a connection admitted before): the connection is closed ("left the match");
 //   - U's entry's player is in the World: HandInDesk::Answer (R the entry's: P takes the player over; another R: the
-//     player departs, U has left, P is closed);
+//     player leaves as dead, U has left, P is closed);
 //   - U's game was settled (another R): U has left, P is closed (a settled user comes back only for its CarriedOut);
 //   - else the hand-in is kept for P's seat (SeatHandedIn; a later one of P replaces it).
 // Without waitForHandIn (the stage takes nothing) a player is seated without one, and a hand-in is neither taken nor
 // answered.
 K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns, K::Query<K::Read<Owner>> players,
                             K::Query<K::Read<N::Peer>> peers, K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
-                            K::ResMut<N::NetWorldLink> link, K::Res<O::WorldGeneration> generation, K::Res<WT::Tick> tick, HeldQuery held,
-                            K::Despawn despawn,
+                            K::ResMut<N::NetWorldLink> link, K::Res<O::WorldGeneration> generation, K::Res<WT::Tick> tick,
                             K::CommandsFor<K::Inserts<N::PeerControls>, K::Removes<N::PeerControls>> controls,
                             K::MessageWriter<CarriedReceived> receipts, K::MessageWriter<CarriedOut> settlements) {
     // The hand-ins wait, unread, with the connections SeatPlayers holds while the World generates.
@@ -1127,7 +1136,7 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
         }
         const auto entry = state.entries.find(user);
         if (entry != state.entries.end() && players.Get<Owner>(entry->second.player) != nullptr) {
-            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, held, despawn, controls, receipts, tick->value};
+            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, controls, receipts, tick->value};
             desk.Answer(handIn->peer, *peer, user, request, entry->second);
             continue;
         }
@@ -1288,7 +1297,7 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
                              K::Query<K::Read<N::Peer>> peers, Walls walls, K::Res<GameRules> rules, K::ResMut<N::NetWorldLink> link,
                              K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
                              K::ResMut<CarriedAtEntry> carried, K::MessageWriter<CarriedReceived> receipts, PlayerSpawn spawn,
-                             ItemSpawn spawnItem, HeldQuery held, K::Despawn despawn,
+                             ItemSpawn spawnItem,
                              K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack>, K::Removes<N::PeerControls>> controls) {
     if (seated.Read().waiting.empty()) return {};
     SeatedPlayers& state = seated.Get();
@@ -1319,7 +1328,7 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
         // Another connection of the user was seated first (in this frame or before): answered by the table.
         if (const auto entry = state.entries.find(handIn.userId);
             entry != state.entries.end() && (seatedNow.contains(handIn.userId) || players.Get<Owner>(entry->second.player) != nullptr)) {
-            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, held, despawn, controls, receipts, tick->value};
+            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, controls, receipts, tick->value};
             desk.Answer(peer, *connection, handIn.userId, handIn.request, entry->second);
             continue;
         }
@@ -1402,6 +1411,37 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
         }
     });
     for (const std::uint64_t user : users) ends.Send(EndRound{user});
+    return {};
+}
+
+// Match, Main/Update after LeaveOnRequest, TakeHandIns and SeatHandedIn, before SettleRounds: each player whose user
+// left the match by itself in this frame (SeatedPlayers::leavingAsDead, in the order noted) dies as a death does
+// (inventory-i4-death declaration 4.8; the user's decision, revision 6): where the death rules leave the items on a
+// corpse (items.on_death) and it holds some, they go to a corpse under its feet at this tick (LeaveOnCorpse, as
+// LeaveCorpses does) and the player alone is removed; else (the rules keep the items on the player, who is not
+// respawned, or it holds nothing) the player and its items are removed (Depart). In Main, where the decision is made:
+// the player is not kept for a fixed step (none may run in a frame), and its commands apply with the decision's, at
+// the stage's end.
+K::SystemResult LeaveAsDead(K::ResMut<SeatedPlayers> seated, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, HeldQuery held,
+                            ItemQuery items, Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, CorpseSpawn spawn,
+                            K::Despawn despawn, K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>> commands) {
+    if (seated.Read().leavingAsDead.empty()) return {};
+    const std::vector<K::EntityId> leaving = std::exchange(seated->leavingAsDead, {});
+    for (const K::EntityId player : leaving) {
+        const Owner* owner = players.Get<Owner>(player);
+        const PlayerBody* body = players.Get<PlayerBody>(player);
+        const HeldItems* list = held.Get<HeldItems>(player);
+        // A player seated in this very frame (SeatHandedIn answered another connection of its user after seating it) is
+        // not in the Queries yet: it holds nothing they show, and departs.
+        if (owner != nullptr && body != nullptr && rules->tables.death.onDeath == sim::ItemsOnDeath::Corpse && list != nullptr && !list->empty()) {
+            auto corpse = CorpseAt(walls, *rules, *body, owner->userId, tick->value);
+            if (!corpse) return Base::Err(std::move(corpse).error());
+            if (auto left = LeaveOnCorpse(player, *corpse, held, items, spawn, commands); !left) return left;
+            despawn.Entity(player);
+            continue;
+        }
+        Depart(player, held, despawn);
+    }
     return {};
 }
 
@@ -2068,6 +2108,12 @@ struct SeatPlayersSystem final {
 struct SettleRoundsSystem final {
     static constexpr std::string_view kName = "SettleRounds";
 };
+struct LeaveOnRequestSystem final {
+    static constexpr std::string_view kName = "LeaveOnRequest";
+};
+struct SeatHandedInSystem final {
+    static constexpr std::string_view kName = "SeatHandedIn";
+};
 
 // An admission's refusal as net carries it: Refused, its detail the refusal's code and name.
 N::NetResult<void> RefuseAdmission(const match::AdmissionRefusal refusal) {
@@ -2193,16 +2239,20 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         // The hand-in and the leave (save-loadout declaration 6.3, 6.5, 17.2, 17.6): their messages, then the Systems
         // around SeatPlayers.
         RegisterCarriedWire(setup);
-        K::SystemOptions leave = FrameSystem("LeaveOnRequest", update, N::OnServer());
+        K::SystemOptions leave = FrameSystem(std::string(LeaveOnRequestSystem::kName), update, N::OnServer());
         leave.mounts.front().before = {TakeHandInsSystem{}, SeatPlayersSystem{}, SettleRoundsSystem{}};
         r.AddSystem<&LeaveOnRequest>(std::move(leave));
         K::SystemOptions take = FrameSystem(std::string(TakeHandInsSystem::kName), update, N::OnServer());
         take.mounts.front().before = {SeatPlayersSystem{}};
         r.AddSystem<&TakeHandIns>(std::move(take));
         r.AddSystem<&SeatPlayers>(FrameSystem(std::string(SeatPlayersSystem::kName), update, N::OnServer()));
-        K::SystemOptions handedIn = FrameSystem("SeatHandedIn", update, N::OnServer());
+        K::SystemOptions handedIn = FrameSystem(std::string(SeatHandedInSystem::kName), update, N::OnServer());
         handedIn.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&SeatHandedIn>(std::move(handedIn));
+        K::SystemOptions asDead = FrameSystem("LeaveAsDead", update, N::OnServer());
+        asDead.mounts.front().after = {LeaveOnRequestSystem{}, TakeHandInsSystem{}, SeatHandedInSystem{}};
+        asDead.mounts.front().before = {SettleRoundsSystem{}};
+        r.AddSystem<&LeaveAsDead>(std::move(asDead));
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
         expire.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&ExpireVacantSeats>(std::move(expire));

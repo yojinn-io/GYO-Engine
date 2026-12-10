@@ -7545,14 +7545,14 @@
   },
   {
    "id": "ks-abandoned-kept",
-   "what": "another request from a user whose player waits does not let the player depart",
+   "what": "another request from a user whose player waits does not make the player leave as dead (it stays)",
    "guards": [
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {\n            DepartVacant(state, seats, user, held, despawn);\n        } else {\n            Depart(player, held, despawn);\n            NoteLeft(state, seats, user);\n        }\n",
-   "replace": "",
+   "find": "        LeaveAsDeadLater(state, player);\n        NoteLeft(state, seats, user);\n        CloseConnection(link, connection, \"left the match\");",
+   "replace": "        NoteLeft(state, seats, user);\n        CloseConnection(link, connection, \"left the match\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: a new connection that hands in another request*",
    "expect": "ks-abandoned-kept"
@@ -7593,7 +7593,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            Depart(player, held, despawn);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "find": "            LeaveAsDeadLater(state, player);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
    "replace": "            state.vacant[user] = VacantSeat{player, 0};\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: leave: LeaveMatch: the player departs*",
@@ -13884,6 +13884,58 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: the leg that takes the carried items*",
    "expect": "pvp-legs-hand-in"
+  },
+  {
+   "id": "pvp-i4death-leave-deletes",
+   "what": "a player that leaves as dead is removed with its items where the death rules leave a corpse",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (owner != nullptr && body != nullptr && rules->tables.death.onDeath == sim::ItemsOnDeath::Corpse && list != nullptr && !list->empty()) {",
+   "replace": "        if (owner != nullptr && body != nullptr && rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse && list != nullptr && !list->empty()) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch where the death rules leave a corpse*",
+   "expect": "pvp-i4death-leave"
+  },
+  {
+   "id": "pvp-i4death-leave-keep-corpse",
+   "what": "a player that leaves as dead leaves a corpse where the death rules keep the items on it (Q3 A)",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6, Q3 A)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (owner != nullptr && body != nullptr && rules->tables.death.onDeath == sim::ItemsOnDeath::Corpse && list != nullptr && !list->empty()) {",
+   "replace": "        if (owner != nullptr && body != nullptr && list != nullptr && !list->empty()) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch: the player departs*",
+   "expect": "Items\\(match\\) == 0"
+  },
+  {
+   "id": "pvp-i4death-refuse-deletes",
+   "what": "a user who refused to come back: its player is removed with its items where the death rules leave a corpse (LeaveAsDead not run)",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6, correction 1)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        asDead.mounts.front().before = {SettleRoundsSystem{}};\n        r.AddSystem<&LeaveAsDead>(std::move(asDead));",
+   "replace": "        asDead.mounts.front().before = {SettleRoundsSystem{}};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: refusing to come back where the death rules leave a corpse*",
+   "expect": "pvp-i4death-refuse"
+  },
+  {
+   "id": "pvp-i4death-leave-not-noted",
+   "what": "a player that leaves by LeaveMatch: its user is not noted as left",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6, (b))"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            LeaveAsDeadLater(state, player);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "replace": "            LeaveAsDeadLater(state, player);\n            replies.Send(LeftMatch{leave->peer});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch where the death rules leave a corpse*",
+   "expect": "Left\\(1\\)"
   }
  ]
 }
