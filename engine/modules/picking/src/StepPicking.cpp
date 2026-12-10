@@ -1,0 +1,502 @@
+#include "engine/picking/StepPicking.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <utility>
+
+namespace GYO::Engine::Picking {
+
+namespace {
+
+using detail::Ancestry;
+using detail::ButtonState;
+using detail::PointerState;
+
+bool HoversEntity(const std::vector<Hover>& hovered, Kernel::EntityId e) {
+    return std::ranges::any_of(hovered, [e](const Hover& h) { return h.entity == e; });
+}
+
+const std::vector<Kernel::EntityId>* AncestorsIn(const std::vector<Ancestry>& ancestry, Kernel::EntityId e) {
+    const auto it = std::ranges::find(ancestry, e, &Ancestry::entity);
+    return it != ancestry.end() ? &it->ancestors : nullptr;
+}
+
+// The hovered entities and all their ancestors: who stays entered.
+std::vector<Kernel::EntityId> EnteredSet(const std::vector<Hover>& hovered, const std::vector<Ancestry>& ancestry) {
+    std::vector<Kernel::EntityId> set;
+    for (const Hover& h : hovered) {
+        set.push_back(h.entity);
+        if (const auto* ancestors = AncestorsIn(ancestry, h.entity)) {
+            set.insert(set.end(), ancestors->begin(), ancestors->end());
+        }
+    }
+    return set;
+}
+
+bool Has(const std::vector<Kernel::EntityId>& set, Kernel::EntityId e) { return std::ranges::find(set, e) != set.end(); }
+
+PointerButton ButtonAt(std::size_t index) { return static_cast<PointerButton>(index); }
+
+ButtonState& ButtonOf(PointerState& pointer, PointerButton button) {
+    return pointer.buttons[static_cast<std::size_t>(button)];
+}
+
+const ButtonState& ButtonOf(const PointerState& pointer, PointerButton button) {
+    return pointer.buttons[static_cast<std::size_t>(button)];
+}
+
+bool Dragging(const ButtonState& button, Kernel::EntityId e) {
+    return std::ranges::find(button.dragging, e, &detail::Drag::entity) != button.dragging.end();
+}
+
+// A button's drag targets are the entities it drags over; an entity is never its own drag target (Q1 A), so every
+// drag event goes only to the pairs this allows.
+bool IsDragPair(Kernel::EntityId dragged, Kernel::EntityId target) { return dragged != target; }
+
+// The smaller depth first; a NaN depth sorts last, so the order stays strict (Bevy's FloatOrd).
+float DepthKey(float depth) { return std::isnan(depth) ? std::numeric_limits<float>::infinity() : depth; }
+
+} // namespace
+
+namespace detail {
+
+// One call of StepPicking. A class only so that the steps share the input, the state and the events written.
+class StepRun final {
+public:
+    StepRun(PickingState& state, const StepInput& input) : state_(state), input_(input) {}
+
+    std::vector<PickingEvent> Run() {
+        TakeLocations();
+        for (PointerState& pointer : state_.pointers_) {
+            BuildHover(pointer);
+        }
+        // Every pointer's Out step, then every pointer's Over step (Bevy events.rs:768-770).
+        for (PointerState& pointer : state_.pointers_) {
+            OutEvents(pointer);
+        }
+        for (PointerState& pointer : state_.pointers_) {
+            OverEvents(pointer);
+        }
+        for (const PointerInput& input : input_.inputs) {
+            InputEvents(state_.Get(input.pointer), input);
+        }
+        return std::move(events_);
+    }
+
+private:
+    // Step 1: a pointer is where its last input of this frame put it. Adds every pointer first, so the pointers do
+    // not move in memory afterwards.
+    void TakeLocations() {
+        for (const PointerInput& input : input_.inputs) {
+            state_.Get(input.pointer).location = input.location;
+        }
+    }
+
+    // Step 2 (Bevy generate_hovermap, hover.rs:141-299). A pointer hovers from its first input on (Bevy needs its
+    // location the same way, events.rs:857-863); a capture alone does not make it hover.
+    void BuildHover(PointerState& pointer) {
+        pointer.previousHovered = std::move(pointer.hovered);
+        pointer.hovered.clear();
+        pointer.previousAncestry = std::move(pointer.ancestry);
+        pointer.ancestry.clear();
+        pointer.hoverTree.clear();
+        if (!pointer.location.has_value()) {
+            return;
+        }
+
+        bool released = false;
+        bool cancelled = false;
+        for (const PointerInput& input : input_.inputs) {
+            if (input.pointer != pointer.id) {
+                continue;
+            }
+            released = released || input.action == PointerInput::Action::Release ||
+                       input.action == PointerInput::Action::Cancel;
+            cancelled = cancelled || input.action == PointerInput::Action::Cancel;
+        }
+        if (released) {
+            pointer.captured.reset();
+        }
+        if (!cancelled) {
+            HoverFromHits(pointer);
+        }
+        if (pointer.captured.has_value()) {
+            pointer.hovered.assign(1, *pointer.captured);
+        }
+        for (const Hover& h : pointer.hovered) {
+            std::vector<Kernel::EntityId> ancestors = Ancestors(h.entity);
+            pointer.hoverTree.push_back(h.entity);
+            pointer.hoverTree.insert(pointer.hoverTree.end(), ancestors.begin(), ancestors.end());
+            // Enter and Leave keep the ancestors the entity had when it began to be hovered (Bevy events.rs:876-915).
+            const auto* known = AncestorsIn(pointer.previousAncestry, h.entity);
+            pointer.ancestry.push_back({.entity = h.entity, .ancestors = known != nullptr ? *known : std::move(ancestors)});
+        }
+    }
+
+    // The larger PickOrder first, then the smaller depth, ties in the order reported; Pickable decides who is
+    // hovered and where the walk stops (Bevy build_over_map, build_hover_map). An entity hit twice keeps its upper hit.
+    void HoverFromHits(PointerState& pointer) {
+        struct Candidate final {
+            PickOrder order;
+            const std::pair<Kernel::EntityId, HitData>* pick;
+        };
+        std::vector<Candidate> candidates;
+        for (const PointerHits& hits : input_.hits) {
+            if (hits.pointer != pointer.id) {
+                continue;
+            }
+            for (const auto& pick : hits.picks) {
+                candidates.push_back({.order = hits.order, .pick = &pick});
+            }
+        }
+        std::ranges::stable_sort(candidates, [](const Candidate& a, const Candidate& b) {
+            if (a.order != b.order) {
+                return a.order > b.order;
+            }
+            return DepthKey(a.pick->second.depth) < DepthKey(b.pick->second.depth);
+        });
+        for (const Candidate& candidate : candidates) {
+            const auto& [entity, hit] = *candidate.pick;
+            if (HoversEntity(pointer.hovered, entity)) {
+                continue;
+            }
+            const Pickable pickable = input_.lookup.pickableOf(entity).value_or(Pickable{});
+            if (pickable.hoverable) {
+                pointer.hovered.push_back({.entity = entity, .hit = hit});
+            }
+            if (pickable.blocksLower) {
+                break;
+            }
+        }
+    }
+
+    // The button's drags end this frame: its Release, or the pointer's Cancel. Their targets stay as they were last
+    // frame, so that the end sends the Drop and the DragLeave to them, as Release and Click go to last frame's hover.
+    [[nodiscard]] bool DragEnds(const PointerState& pointer, std::size_t button) const {
+        return std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {
+            return input.pointer == pointer.id &&
+                   (input.action == PointerInput::Action::Cancel ||
+                       (input.action == PointerInput::Action::Release &&
+                           static_cast<std::size_t>(input.button) == button));
+        });
+    }
+
+    // Step 3, Out (Bevy pointer_events, events.rs:846-933).
+    void OutEvents(PointerState& pointer) {
+        if (!pointer.location.has_value()) {
+            return;
+        }
+        const PointerLocation location = *pointer.location;
+
+        const std::vector<Kernel::EntityId> staying = EnteredSet(pointer.hovered, pointer.ancestry);
+        std::vector<Kernel::EntityId> sentLeft;
+        for (const Hover& previous : pointer.previousHovered) {
+            if (HoversEntity(pointer.hovered, previous.entity)) {
+                continue;
+            }
+            events_.emplace_back(PointerWentOut{.head = Head(pointer.id, location, previous.entity), .hit = previous.hit});
+            // Inner to outer, with the ancestors as they were when it was hovered.
+            std::vector<Kernel::EntityId> chain{previous.entity};
+            const auto* known = AncestorsIn(pointer.previousAncestry, previous.entity);
+            const std::vector<Kernel::EntityId> ancestors = known != nullptr ? *known : Ancestors(previous.entity);
+            chain.insert(chain.end(), ancestors.begin(), ancestors.end());
+            for (const Kernel::EntityId e : chain) {
+                if (Has(sentLeft, e) || Has(staying, e)) {
+                    continue;
+                }
+                events_.emplace_back(PointerLeft{.head = Head(pointer.id, location, e),
+                    .hit = previous.hit,
+                    .directlyHovered = HoversEntity(pointer.previousHovered, e)});
+                sentLeft.push_back(e);
+            }
+            for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
+                ButtonState& button = pointer.buttons[b];
+                const auto over = std::ranges::find(button.draggingOver, previous.entity, &Hover::entity);
+                if (over == button.draggingOver.end() || DragEnds(pointer, b)) {
+                    continue;
+                }
+                button.draggingOver.erase(over);
+                for (const Drag& drag : button.dragging) {
+                    if (IsDragPair(drag.entity, previous.entity)) {
+                        events_.emplace_back(DragLeft{.head = Head(pointer.id, location, previous.entity),
+                            .button = ButtonAt(b),
+                            .dragged = drag.entity,
+                            .hit = previous.hit});
+                    }
+                }
+            }
+        }
+    }
+
+    // Step 3, Over (Bevy pointer_events, events.rs:935-1035).
+    void OverEvents(PointerState& pointer) {
+        if (!pointer.location.has_value()) {
+            return;
+        }
+        const PointerLocation location = *pointer.location;
+
+        const std::vector<Kernel::EntityId> wasEntered = EnteredSet(pointer.previousHovered, pointer.previousAncestry);
+        std::vector<Kernel::EntityId> sentEntered;
+        for (const Hover& current : pointer.hovered) {
+            for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
+                ButtonState& button = pointer.buttons[b];
+                if (button.dragging.empty() || DragEnds(pointer, b)) {
+                    continue;
+                }
+                // Bevy inserts every frame (events.rs:955-960): a known target only takes the new hit.
+                const auto over = std::ranges::find(button.draggingOver, current.entity, &Hover::entity);
+                if (over != button.draggingOver.end()) {
+                    over->hit = current.hit;
+                    continue;
+                }
+                button.draggingOver.push_back(current);
+                for (const Drag& drag : button.dragging) {
+                    if (IsDragPair(drag.entity, current.entity)) {
+                        events_.emplace_back(DragEntered{.head = Head(pointer.id, location, current.entity),
+                            .button = ButtonAt(b),
+                            .dragged = drag.entity,
+                            .hit = current.hit});
+                    }
+                }
+            }
+            if (HoversEntity(pointer.previousHovered, current.entity)) {
+                continue;
+            }
+            // Outer to inner (Bevy events.rs:983-1023; the direction is the DOM's pointerenter).
+            std::vector<Kernel::EntityId> chain{current.entity};
+            const auto* ancestors = AncestorsIn(pointer.ancestry, current.entity);
+            chain.insert(chain.end(), ancestors->begin(), ancestors->end());
+            for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+                if (Has(sentEntered, *it) || Has(wasEntered, *it)) {
+                    continue;
+                }
+                events_.emplace_back(PointerEntered{.head = Head(pointer.id, location, *it),
+                    .hit = current.hit,
+                    .directlyHovered = HoversEntity(pointer.hovered, *it)});
+                sentEntered.push_back(*it);
+            }
+            events_.emplace_back(PointerWentOver{.head = Head(pointer.id, location, current.entity), .hit = current.hit});
+        }
+    }
+
+    // Step 4 (Bevy pointer_events, events.rs:1044-1312).
+    void InputEvents(PointerState& pointer, const PointerInput& input) {
+        switch (input.action) {
+        case PointerInput::Action::Press:
+            Press(pointer, input);
+            break;
+        case PointerInput::Action::Release:
+            Release(pointer, input);
+            break;
+        case PointerInput::Action::Move:
+            Move(pointer, input);
+            break;
+        case PointerInput::Action::Cancel:
+            Cancel(pointer, input);
+            break;
+        }
+    }
+
+    void ForgetOldClicks(ButtonState& button, Time::TimePoint now) const {
+        std::erase_if(button.clicking, [&](const ClickCount& c) {
+            return now - c.time > input_.settings.multiClickInterval;
+        });
+    }
+
+    // The click count is settled here, from the presses within the interval; the Click of this press carries it
+    // however long the press is held (the system double click counts the presses).
+    void Press(PointerState& pointer, const PointerInput& input) {
+        ButtonState& button = ButtonOf(pointer, input.button);
+        ForgetOldClicks(button, input.time);
+        for (const Hover& h : pointer.hovered) {
+            auto click = std::ranges::find(button.clicking, h.entity, &ClickCount::entity);
+            if (click == button.clicking.end()) {
+                click = button.clicking.insert(button.clicking.end(), {.entity = h.entity, .time = {}, .count = 0});
+            }
+            click->time = input.time;
+            if (click->count < std::numeric_limits<std::uint8_t>::max()) {
+                ++click->count;
+            }
+            events_.emplace_back(PointerPressed{.head = Head(pointer.id, input.location, h.entity),
+                .button = input.button,
+                .hit = h.hit,
+                .count = click->count});
+            const detail::Press press{
+                .entity = h.entity, .location = input.location, .time = input.time, .hit = h.hit, .count = click->count};
+            auto pressing = std::ranges::find(button.pressing, h.entity, &detail::Press::entity);
+            if (pressing == button.pressing.end()) {
+                button.pressing.push_back(press);
+            } else {
+                *pressing = press;
+            }
+        }
+    }
+
+    // Click and Release go to the previous frame's hover: a touch hovers nothing on the frame it ends (Bevy
+    // events.rs:805-809). The drop goes to last frame's targets too (DragEnds).
+    void Release(PointerState& pointer, const PointerInput& input) {
+        ButtonState& button = ButtonOf(pointer, input.button);
+        ForgetOldClicks(button, input.time);
+        for (const Hover& h : pointer.previousHovered) {
+            const auto press = std::ranges::find(button.pressing, h.entity, &detail::Press::entity);
+            if (press != button.pressing.end() && !Dragging(button, h.entity)) {
+                auto click = std::ranges::find(button.clicking, h.entity, &ClickCount::entity);
+                if (click == button.clicking.end()) {
+                    click = button.clicking.insert(button.clicking.end(), {.entity = h.entity, .time = {}, .count = 0});
+                }
+                click->time = input.time;
+                click->count = press->count;
+                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),
+                    .button = input.button,
+                    .hit = h.hit,
+                    .duration = input.time - press->time,
+                    .count = press->count});
+            }
+            events_.emplace_back(PointerReleased{
+                .head = Head(pointer.id, input.location, h.entity), .button = input.button, .hit = h.hit});
+        }
+        for (const Drag& drag : button.dragging) {
+            for (const Hover& over : button.draggingOver) {
+                if (IsDragPair(drag.entity, over.entity)) {
+                    events_.emplace_back(Dropped{.head = Head(pointer.id, input.location, over.entity),
+                        .button = input.button,
+                        .dropped = drag.entity,
+                        .hit = over.hit});
+                }
+            }
+            EndDrag(pointer, input, input.button, drag, false);
+        }
+        ClearGesture(button);
+    }
+
+    void Move(PointerState& pointer, const PointerInput& input) {
+        if (input.delta.x == 0.0F && input.delta.y == 0.0F) {
+            return;
+        }
+        const Math::Vec2 position = input.location.position;
+        for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
+            ButtonState& button = pointer.buttons[b];
+            for (const detail::Press& press : button.pressing) {
+                if (Dragging(button, press.entity) ||
+                    !(Math::Distance(press.location.position, position) > input_.settings.dragThreshold)) {
+                    continue;
+                }
+                const Math::Vec2 start = press.location.position;
+                button.dragging.push_back({.entity = press.entity, .start = start, .latest = start});
+                std::erase_if(button.clicking, [&](const ClickCount& c) { return c.entity == press.entity; });
+                events_.emplace_back(DragStarted{.head = Head(pointer.id, input.location, press.entity),
+                    .button = ButtonAt(b),
+                    .hit = press.hit,
+                    .modifiers = input.modifiers});
+                // The hovered entities become targets now, so the Over step sends no second DragEnter (Bevy
+                // events.rs:1197-1206).
+                for (const Hover& h : pointer.hovered) {
+                    const auto over = std::ranges::find(button.draggingOver, h.entity, &Hover::entity);
+                    if (over == button.draggingOver.end()) {
+                        button.draggingOver.push_back(h);
+                    } else {
+                        *over = h;
+                    }
+                    if (IsDragPair(press.entity, h.entity)) {
+                        events_.emplace_back(DragEntered{.head = Head(pointer.id, input.location, h.entity),
+                            .button = ButtonAt(b),
+                            .dragged = press.entity,
+                            .hit = h.hit});
+                    }
+                }
+            }
+            for (Drag& drag : button.dragging) {
+                const Math::Vec2 delta = position - drag.latest;
+                if (delta.x == 0.0F && delta.y == 0.0F) {
+                    continue;
+                }
+                events_.emplace_back(Dragged{.head = Head(pointer.id, input.location, drag.entity),
+                    .button = ButtonAt(b),
+                    .distance = position - drag.start,
+                    .delta = delta});
+                drag.latest = position;
+                for (const Hover& h : pointer.hovered) {
+                    if (IsDragPair(drag.entity, h.entity)) {
+                        events_.emplace_back(DraggedOver{.head = Head(pointer.id, input.location, h.entity),
+                            .button = ButtonAt(b),
+                            .dragged = drag.entity,
+                            .hit = h.hit});
+                    }
+                }
+            }
+        }
+        for (const Hover& h : pointer.hovered) {
+            events_.emplace_back(
+                PointerMoved{.head = Head(pointer.id, input.location, h.entity), .hit = h.hit, .delta = input.delta});
+        }
+    }
+
+    // Bevy sends its PointerCancel to the hover this frame, which the cancel has emptied, and clears the drags
+    // without a PointerDragEnd; here the drags end (cancelled) and PointerCancelled, last, goes to the previous
+    // frame's hover, as Release does.
+    void Cancel(PointerState& pointer, const PointerInput& input) {
+        for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
+            ButtonState& button = pointer.buttons[b];
+            for (const Drag& drag : button.dragging) {
+                EndDrag(pointer, input, ButtonAt(b), drag, true);
+            }
+            ClearGesture(button);
+        }
+        for (const Hover& h : pointer.previousHovered) {
+            events_.emplace_back(PointerCancelled{.head = Head(pointer.id, input.location, h.entity), .hit = h.hit});
+        }
+    }
+
+    // DragEnd, then a DragLeave to each target (Bevy events.rs:1140-1160).
+    void EndDrag(const PointerState& pointer, const PointerInput& input, PointerButton buttonId, const Drag& drag,
+        bool cancelled) {
+        events_.emplace_back(DragEnded{.head = Head(pointer.id, input.location, drag.entity),
+            .button = buttonId,
+            .distance = drag.latest - drag.start,
+            .cancelled = cancelled});
+        for (const Hover& over : ButtonOf(pointer, buttonId).draggingOver) {
+            if (IsDragPair(drag.entity, over.entity)) {
+                events_.emplace_back(DragLeft{.head = Head(pointer.id, input.location, over.entity),
+                    .button = buttonId,
+                    .dragged = drag.entity,
+                    .hit = over.hit});
+            }
+        }
+    }
+
+    static void ClearGesture(ButtonState& button) {
+        button.pressing.clear();
+        button.dragging.clear();
+        button.draggingOver.clear();
+    }
+
+    // The target's ancestors along ChildOf, parent first; stops where one repeats (ChildOf may have a cycle; the
+    // Kernel's propagation stops at the same place).
+    [[nodiscard]] std::vector<Kernel::EntityId> Ancestors(Kernel::EntityId target) const {
+        std::vector<Kernel::EntityId> ancestors;
+        std::optional<Kernel::EntityId> parent = input_.lookup.parentOf(target);
+        while (parent.has_value() && *parent != target && !Has(ancestors, *parent)) {
+            ancestors.push_back(*parent);
+            parent = input_.lookup.parentOf(*parent);
+        }
+        return ancestors;
+    }
+
+    [[nodiscard]] PointerEventHead Head(PointerId pointer, const PointerLocation& location, Kernel::EntityId target) const {
+        return {.pointer = pointer, .location = location, .target = target, .path = Ancestors(target)};
+    }
+
+    PickingState& state_;
+    const StepInput& input_;
+    std::vector<PickingEvent> events_;
+};
+
+} // namespace detail
+
+std::vector<PickingEvent> StepPicking(PickingState& state, const StepInput& input) {
+    return detail::StepRun(state, input).Run();
+}
+
+} // namespace GYO::Engine::Picking
