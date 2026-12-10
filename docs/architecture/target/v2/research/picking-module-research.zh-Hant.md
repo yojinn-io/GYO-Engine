@@ -10,6 +10,8 @@
 
 **修訂 4**（2026-12-10）：**第 8 節的先後選 B**（Kernel 傳播當 picking 的前置）。使用者原話：「選 B」（side chat 問「A 還是 B」後的回覆，理由沒有說明；主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-order-b-kernel-first`）。先後改成 P1 與 Kernel 傳播卡並行 → Kernel 卡合併 → P2（含 observer 那一路，不拆）→ P3 → P4 → P5、P6；P2b 與「P4 以 P2b 已合併為開工條件」拿掉；A 留在第 8 節當比過的選項。I4-ui 第二段的前置多一張 Kernel 傳播卡。合計仍約 46 h。
 
+**修訂 5**（2026-12-10）：Q3＝A、Q4＝A 記為已定（第 9 節），Q3 補記 Bevy 分兩層的原因。新增 **Q4-補**（選單的 hover 要不要移動焦點、規則放哪）：使用者原話「Q4 做法是A的，但是需要做交互優化，遊戲裡面的操作邏輯和menu的邏輯不太一樣。」「對，就是這個意思，但是交互方式，需要去查一下別人的做法。」（side chat，主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-q4-a-hover-focus-split`〈補充〉）。第 6.3 節「四家都不這樣」補上例外（Godot 的 `PopupMenu`、WAI-ARIA 的 menubar）。
+
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。**GYO 源碼**：本 worktree，`gyo2` `7cebae38c`；兩張未合併的卡讀各自分支的 head：#474 `claude/gyo2-inventory-i4-ui-c8c61e`、#472 `claude/gyo2-ui-wrap-binding-a584e2`（修訂 1 的指標設計讀 `6ea5b0f72`）。**公開原文**：Unity uGUI 本機沒有，由子代理（Opus／medium）讀 GitHub `Unity-Technologies/uGUI` 的 `main`（2026-12-10 取得，無 commit；行號是數出來的，可能差 1），以及 W3C Pointer Events 3／4、WHATWG HTML；標〔摘要〕的是頁面太長、只讀到抓取工具的摘要，不是逐字讀過。**未確認**：憑記憶。
 
 ---
@@ -315,7 +317,7 @@ struct PointerHits final {   // a Message
 | 「按下時給焦點」 | 消費端（`world_ui`） | 讀 picking 的 `PointerPressed`，在那份文件裡把焦點給被按的可互動元素 |
 | 準星互動（看著門按 E） | 焦點卡（#473）與遊戲 | 不經 picking：它不是指標，是視線；Bevy 也沒有把準星做成指標 |
 
-依據：四家都把焦點和指標分開——Bevy 是兩個 crate、方向是「焦點選用依賴 picking」（`bevy_input_focus/src/pointer_focus.rs:1-49`）；uGUI 的 selection 是全域一個、和指標狀態分開（`EventSystem.cs:161-181`）；Godot 的 key focus 和 mouse focus 是兩個欄位；DOM 的 `:focus` 和 `:hover` 是兩層。**GYO 現在的「指標移過去就給焦點」（`UiRuntime.cpp:1219`）是 master 的行為，四家都不這樣**——第 9 節 Q4。
+依據：四家都把焦點和指標分開——Bevy 是兩個 crate、方向是「焦點選用依賴 picking」（`bevy_input_focus/src/pointer_focus.rs:1-49`）；uGUI 的 selection 是全域一個、和指標狀態分開（`EventSystem.cs:161-181`）；Godot 的 key focus 和 mouse focus 是兩個欄位；DOM 的 `:focus` 和 `:hover` 是兩層。**GYO 現在的「指標移過去就給焦點」（`UiRuntime.cpp:1219`）是 master 的行為，四家的一般元件都不這樣**——第 9 節 Q4。例外是選單：Godot 的 `PopupMenu` 用同一個索引表示 hover 與鍵盤選中，WAI-ARIA 的 menubar 範例在選單已有焦點時讓 hover 搬動焦點（修訂 5，第 9 節 Q4-補）。
 
 研究 #471 的 4.3.3「hover＝焦點已在 `gyo.ui`」：對清單裡的格本來就不成立（#474 第 9.3 節已指出）；picking 之後 hover 由 picking 給，這句改成「hover 由 picking 給，焦點由 `ui` 給」。
 
@@ -442,6 +444,7 @@ struct PointerHits final {   // a Message
 | Q2 冒泡 | **已定 C（修訂 3）**；UI 那段隨 Q1 | 兩種都發。(甲) 時 Trigger 的傳播從 UI 根開始，元素在 `path` 裡；(乙) 時從元素開始走完整條路。2D、3D 不受影響 |
 | Q3 pressed | 否（**已定 A**） | 語意（從它開始按、按住期間），和 target 是不是實體無關 |
 | Q4 hover 與焦點分開 | 否（語意，**已定 A**）；做法隨 Q1 | 分不分開、`hovered` 外觀、`focusVisible` 不依賴 Q1；放在 `UiRuntime` 還是實體上的 System，隨 Q1 |
+| Q4-補 選單的 hover 移動焦點 | 否（語意）；做法隨 Q1 | 同 Q4 |
 | Q5 拖的門檻 | 否 | 純 `StepPicking` 的參數 |
 | Q6 2D／3D backend 放哪 | 否 | 2D、3D 的 target 本來就是實體 |
 | Q7 按鈕觸發時點 | 否（語意）；做法隨 Q1 | 同 Q4 |
@@ -494,6 +497,42 @@ struct PointerHits final {   // a Message
 - **取捨**：A 改變現有行為：滑鼠移過按鈕時，Tab 的起點不再跟著游標跑；鍵盤與滑鼠混用時兩個標記可能同時出現在不同按鈕上（瀏覽器用 `:focus-visible` 解這件事，Bevy 用 `InputFocusVisible`，`bevy_input_focus/src/lib.rs:192`：滑鼠按下時隱藏焦點框——A 照這個做）。要改的測試照「改判定的檢證」寫在 P4。B 不必改，但清單裡的格（不能拿焦點）和按鈕的 hover 會是兩套規則。
 - **證據**：第 2 節「hover」列、第 6.3 節。
 
+### Q4-補　選單的 hover 要不要移動焦點；規則放哪（修訂 5 新增）
+
+使用者原話：「Q4 做法是A的，但是需要做交互優化，遊戲裡面的操作邏輯和menu的邏輯不太一樣。」side chat 用例子複述後使用者確認：「對，就是這個意思，但是交互方式，需要去查一下別人的做法。」使用者確認的理解：
+
+- **選單**（主選單、暫停、設定）：畫面上只亮一個選項；滑鼠移到哪個選項，選中的就換成它，之後方向鍵從那裡接著走；不會同時出現「游標指著一個、焦點在另一個」。
+- **遊戲中**（背包、商人、HUD）：hover 只代表「指著」（tooltip、可放的格子變色），不移動選中項（＝Q4 A）。
+
+**別家怎麼做**
+
+| 家 | 選單：hover 與選中合一？ | 一般元件／清單 | 出處 |
+|---|---|---|---|
+| Godot | **合一，內建在 `PopupMenu`**：hover 與鍵盤上下用同一個索引 `mouse_over`；滑鼠移動時 `_mouse_over_update` 改它（`scene/gui/popup_menu.cpp:916-952`），按 `ui_down` 從它的下一個找（`:542`）；沒有開關，是這個元件的固定行為 | **分開**：`ItemList` 的 hover 是 `hovered`（`item_list.cpp:768-770`），鍵盤導覽用 `current`（`:1007` 起）；`Control` 沒有「hover 就拿焦點」的選項，按下才拿（`viewport.cpp:2004` 的 `grab_focus(true)`，並隱藏焦點框） | 源碼 `94fc09c` |
+| WAI-ARIA APG（DOM 的 menubar 範例） | **有條件合一**：每個 menuitem 掛 `pointerover`（`menubar-navigation.js:241-243`）；`onMenuitemPointerover` 只在 menubar 已有焦點時把焦點搬到滑鼠下的項目（`:709-722`，roving tabindex 在 `:256-266`）；沒有焦點時 hover 只開關子選單、不搶焦點 | 一般按鈕 hover 不移動焦點（瀏覽器的標準行為〔未確認，沒找到規範條文〕） | w3.org 的範例 JS，子代理逐行讀 |
+| Unity uGUI | **不合一，沒有選項**：`Selectable.OnPointerEnter` 只設 `isPointerInside` 並重算外觀（`com.unity.ugui/Runtime/UGUI/UI/Core/Selectable.cs:1352-1356`）；外觀優先序 Disabled＞Pressed＞Selected＞Highlighted＞Normal（`:646-659`），hover 與 selection 可以落在不同按鈕上；按下才 select（`:1278-1288`）；點空白處清掉 selection（`PointerInputModule.cs:502-510`），Input System 版可用 `deselectOnBackgroundClick` 關掉〔docs 摘要〕；「hover 即 select」是社群自己寫元件〔未確認〕 | 同左 | GitHub `main`，子代理以 curl 取原檔數行號 |
+| Unreal CommonUI | **反方向合一：焦點帶動 hover**。手把移動焦點時，把看不見的合成游標移到該 widget 中央，讓 hover 外觀跟著焦點〔docs 摘要〕；`UCommonButtonBase` 有 `bSelectable`、`bShouldSelectUponReceivingFocus`〔API 頁標題，未逐字讀〕；切到手把時隱藏游標出自論壇〔未確認〕 | UMG 的 `UButton` 被點時拿焦點、hover 不拿〔論壇，未確認〕 | 只有二手（本機沒有源碼） |
+| Bevy | **不合一，沒有內建**：`bevy_input_focus` 只有「按下時給焦點並藏焦點框」（`pointer_focus.rs:25-49`）；方向導覽的範例也是點擊才算導覽到該按鈕（`examples/ui/navigation/directional_navigation.rs:84-101`） | 同左 | 源碼 `6a911653f` |
+
+結論：一般元件五家都分開（＝Q4 A）。選單合一的有兩家，而且都不是全域規則：Godot 是**元件種類**決定（`PopupMenu` 合一、`ItemList` 分開），APG 是**這一組選單**的行為。這和使用者說的「選單和遊戲中不一樣」是同一個切法。CommonUI 是另一種合一（焦點帶動 hover），解的是手把，不解「滑鼠移過去要換選中」。
+
+**混用的細節**（A、B、C 都適用，建議照這樣定）：
+
+1. **什麼時候搬焦點：只在指標移動時**。指標不動、清單捲動或版面變了使游標下換了元素，不搬焦點（不然用手把捲動選單時，靜止的滑鼠會把焦點搶回去）。依據：Godot 的 `_mouse_over_update` 只在滑鼠移動與按鍵事件裡呼叫（`popup_menu.cpp:665`、`:675`、`:765`、`:794`、`:805`），捲動不呼叫。picking 的 hover 每幀重算、靜止時也會變，所以 `ui` 讀的是 `PointerMoved`（有移動才發），不是 `PointerWentOver`。
+2. **滑鼠離開選單：焦點留在最後一個**。依據：uGUI 離開只清 Highlighted、selection 不變（`Selectable.cs:1381-1385`）；APG 沒有 pointerout 的處理。Godot 的 `PopupMenu` 會清成 -1（`popup_menu.cpp:1630-1634`），但它是彈出式選單、離開就要關；主選單整頁都是選單，清掉的話手把沒有起點。
+3. **只亮一個**：合一的 canvas 裡不畫 `hovered` 外觀，只畫 `focused`。滑鼠移動把焦點搬過去時焦點框顯示（這時焦點就是滑鼠指的那個）；之後按方向鍵，焦點離開滑鼠下的元素，畫面上仍只有焦點一個標記，直到滑鼠再移動。依據：Godot `PopupMenu` 只有一個索引，畫的也只有它（`popup_menu.cpp:1019`）。
+4. **用手把時藏游標**：不在本 Module。游標圖示本來就不在範圍（第 10 節），藏不藏是視窗與遊戲的事；CommonUI 這一項也只有論壇來源。
+
+**選項**
+
+- **A（推薦）：canvas 上的選用欄位（暫名 `hover_moves_focus`，預設 false）**。和 `default_focus`、`cancel_action`、`focus_order` 同一層（`UiDocument.hpp:205-211`）；選單的 canvas 寫 true，背包、商人不寫。行為照上面四點，由 `ui` 的焦點邏輯讀 `world_ui` 轉來的「指標移動到哪個可互動元素」；picking 不變。
+- **B：逐個元素的欄位**（照 Godot 用元件種類分）。一個 canvas 裡可以混用，但選單的每個按鈕都要寫；目前想不到「同一張 canvas 有的按鈕合一、有的不合一」的實際畫面。
+- **C：不加資料欄位，作者寫 System**：讀 picking 的 `PointerMoved`，呼叫 `ui` 的焦點 API。要先公開設定焦點的 API（`UiRuntime` 現在只有 `ActivateCanvas`，`UiRuntime.hpp:115`），每個遊戲的選單都要寫一次，第 1～3 點的細節也要每個作者自己做對。
+
+**取捨**：A 是「機制在 Engine、規則由作者選」：合一的做法（四點細節）是機制，哪張 canvas 合一由作者在資料裡選，預設 false 照 Q4 A。粒度選 canvas 而不是文件：一份文件可以有多張 canvas（例如設定頁裡的分頁），canvas 也已經是焦點設定所在的層。B 比 A 細，但沒有點名的需要。C 不動資料格式，但違反「預設方便」（§1-10），而且細節第 1 點（只在移動時搬）每家作者都容易做錯。A 的代價：`gyo.ui` 多一個欄位，和 `pickable`、`activate_on`（Q7）同一次升版；P4 約 +2 h（欄位、驗證、焦點邏輯、測試）。
+**和 Q1**：語意不依賴 Q1；做法（放在 `UiRuntime` 還是實體上的 System）隨 Q1。
+**證據**：上表；第 6.3 節。
+
 ### Q5　拖的門檻預設多少；拖過之後還有沒有 click
 
 - **A（推薦）：預設 10 邏輯像素（可改，0＝照 Bevy）；開始拖之後，放開不發 click**。
@@ -543,3 +582,4 @@ struct PointerHits final {   // a Message
 - 2026-12-10 修訂 4：第 8 節先後選 B（Kernel 傳播卡合併後才開 P2，P2 含 observer 那一路、不拆）；拿掉 P2b 與 P4 的開工條件；A 記為比過、沒選；第 7 節 I4-ui 第二段的前置加 Kernel 傳播卡。
 - 2026-12-10 Q3＝A（從它開始按、按住期間）記為已定。
 - 2026-12-10 Q4＝A（hover 與焦點分開）記為已定；Q3 補記 Bevy 分兩層的原因（讀源碼核對，更正「`pressing` 沒公開」為「公開的 Resource，但只是事件系統的快取」）。
+- 2026-12-10 修訂 5：新增 Q4-補（選單 hover 移動焦點，推薦 A：canvas 欄位 `hover_moves_focus`），對照 Godot `PopupMenu`／`ItemList`、APG menubar、uGUI、CommonUI、Bevy；第 6.3 節補例外。（Q3、Q4 的決定與補記見上兩列，與本修訂一起推送。）
