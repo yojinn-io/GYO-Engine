@@ -252,6 +252,7 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
             camera.normals = prepass->pictures.normals;
             camera.motion = prepass->pictures.motion;
             camera.ssaoPictures = prepass->pictures.ssao;
+            camera.depthCopy = prepass->pictures.depthCopy;
         }
     }
     return {};

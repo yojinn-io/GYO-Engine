@@ -25,8 +25,8 @@
         "render RD-15"
       ],
       "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
-      "find": "return format == RenderTargetFormat::Rgba16Float ? ColourSpace::Linear : ColourSpace::Encoded;",
-      "replace": "return ColourSpace::Encoded;",
+      "find": "    case RenderTargetFormat::Depth: return ColourSpace::Encoded;\n    case RenderTargetFormat::Rgba16Float:\n",
+      "replace": "    case RenderTargetFormat::Rgba16Float:\n    case RenderTargetFormat::Depth: return ColourSpace::Encoded;\n",
       "target": "gyo_render_tests",
       "cases": "render: what the colours on a target*",
       "expect": "\\[tm\\-colour\\-space\\]"
@@ -384,7 +384,7 @@
       "replace": "            Append(phases[phase], out);\n            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-output\\-before\\-overlay\\]"
+      "expect": "\\[cp\\-hdr\\-output\\-placed\\]"
     },
     {
       "id": "cp-hdr-tonemapping-curve",

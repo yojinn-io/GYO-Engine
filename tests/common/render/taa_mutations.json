@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "description": "Declared mutants of TAA and of the camera's current picture past the tonemapping (render-pipeline D declaration section 3, v8-arch-gyo2-render-d3, and its revision 1, 3.10; 判定 D3-1 to D3-8; render RD〔TAA〕, RD〔前一幀〕, RD〔相機的畫面〕, RD-12, RD-4, RP-3, numbers given by the main session). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The gt- and gp- mutants need a GPU (label gpu, Lavapipe); the shader ones rebuild the embedded shaders. Not added (with the reason): Queue2d drawn jittered (Queue2d draws a camera that is 2D, and a TAA camera is 3D: no camera here is both, so no case can tell it; the camera's own view left unjittered is [taa-world-jittered]); the current picture not reset each frame (an ExtractedCamera is made again each frame, its secondCurrent false: no code resets it to break; [pp-world-next-frame] checks the next frame starts from the first picture); an orthographic projection by Bevy's perspective formula (one formula for both here: taa-jitter-z-column-only breaks it the way that would). Kept elsewhere, not repeated: a Hdr camera without a tonemapping pass (cp-hdr-no-tonemapping, hdr_mutations.json), the tonemapping's curve (cp-hdr-tonemapping-curve), the FXAA thresholds swapped (aa-fxaa-thresholds-swapped, antialias_mutations.json).",
+  "description": "Declared mutants of TAA and of the camera's current picture past the tonemapping (render-pipeline D declaration section 3, v8-arch-gyo2-render-d3, and its revision 1, 3.10; 判定 D3-1 to D3-8; render RD-30 (TAA) and RD-31 (the frame before), provisional numbers the main session gives, RD-13, RD-14, RD-12, RD-4, RP-3). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The gt- and gp- mutants need a GPU (label gpu, Lavapipe); the shader ones rebuild the embedded shaders. Not added (with the reason): Queue2d drawn jittered (Queue2d draws a camera that is 2D, and a TAA camera is 3D: no camera here is both, so no case can tell it; the camera's own view left unjittered is [taa-world-jittered]); the current picture not reset each frame (an ExtractedCamera is made again each frame, its secondCurrent false: no code resets it to break; [pp-world-next-frame] checks the next frame starts from the first picture); an orthographic projection by Bevy's perspective formula (one formula for both here: taa-jitter-z-column-only breaks it the way that would). Kept elsewhere, not repeated: a Hdr camera without a tonemapping pass (cp-hdr-no-tonemapping, hdr_mutations.json), the tonemapping's curve (cp-hdr-tonemapping-curve), the FXAA thresholds swapped (aa-fxaa-thresholds-swapped, antialias_mutations.json).",
   "mutants": [
     {
       "id": "taa-jitter-shifted",
       "what": "D3-1: the jitter taken one place on in Bevy's sequence (a reset frame not at jitter 0)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-1",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/render/include/engine/render/Taa.hpp",
       "find": "return kTaaJitter[frame % kTaaJitter.size()];",
@@ -21,7 +21,7 @@
       "what": "D3-1: the jitter put on the projection's z column alone (Bevy's perspective branch for every projection: an orthographic one does not move)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-1",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/render/src/Taa.cpp",
       "find": "for (std::size_t column = 0; column < 4; ++column) {",
@@ -35,7 +35,7 @@
       "what": "D3-1: the history read is the one written (no swap by the count)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-1",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/render/src/Taa.cpp",
       "find": "taa.read = entry.histories[(entry.frames + 1) % 2];",
@@ -49,7 +49,7 @@
       "what": "D3-2: a new source table keeps the histories (a new World's entity 1 takes the old one's)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/render/src/Taa.cpp",
       "find": "if (histories.table != table) {",
@@ -63,7 +63,7 @@
       "what": "D3-2: a history without its picture (made again at a new size, or not handed to the GPU) read without a reset",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/render/src/Taa.cpp",
       "find": "taa.reset = need.reset || made || !textures.HasPicture(previous);",
@@ -77,7 +77,7 @@
       "what": "D3-2: a reset frame's TAA pass reads the history (RP-3: never drawn)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕",
+        "render RD-30",
         "render-pipeline-declaration RP-3"
       ],
       "file": "engine/modules/render/src/Taa.cpp",
@@ -92,7 +92,7 @@
       "what": "D3-2: the TAA pass writes no history (its second target dropped: the next frame reads nothing drawn)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/render/src/Taa.cpp",
       "find": "    pass.moreTargets = {taa.write};\n",
@@ -107,7 +107,7 @@
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
         "render-pipeline-d-declaration 判定 D3-5",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/render/src/Taa.cpp",
       "find": "ShaderAbi::ToTaaParameters(taa.reset, camera.hdr)",
@@ -121,7 +121,7 @@
       "what": "D3-2: the history read this frame not retained (RP-3: read before written, as far as the frame knows)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕",
+        "render RD-30",
         "render-pipeline-declaration RP-3"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
@@ -136,7 +136,7 @@
       "what": "D3-2: TAA drawn on a multisampled camera (Bevy asks for Msaa::Off)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
       "find": "camera.taaSkipped = Render::TaaSkipped(true, m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);",
@@ -150,7 +150,7 @@
       "what": "D3-2: the TAA pass after bloom (bloom's light jittered into the history)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
       "find": "    Kernel::Mount taaMount;\n    r.AddSystem<&QueueTaaPasses>(postProcess(QueueTaaPassesSystem::kName, std::move(taaMount)));\n    Kernel::Mount bloomMount;\n    bloomMount.after.push_back(QueueTaaPassesSystem{});\n",
@@ -164,8 +164,8 @@
       "what": "D3-2: tonemapping reads the scene's picture, not the current one (TAA's and bloom's work lost)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-2",
-        "render RD〔TAA〕",
-        "render RD〔相機的畫面〕"
+        "render RD-30",
+        "render RD-13"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
       "find": "return TonemappingPass(shaders, write->source, write->destination,",
@@ -179,7 +179,7 @@
       "what": "D3-3: reset never written back (every frame a reset: no history)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-3",
-        "render RD〔TAA〕"
+        "render RD-30"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
       "find": "        taa.Get().reset = false;\n",
@@ -193,7 +193,7 @@
       "what": "D3-3: reset written back at the end of the frame that set it (Last), before the render World extracts it: never drawn reset",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-3",
-        "render RD〔TAA〕",
+        "render RD-30",
         "render-pipeline-declaration RC-A2-8"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
@@ -208,7 +208,7 @@
       "what": "D3-3: the frame before kept for every Mesh3d without a TAA camera (a World without one pays for it)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-3",
-        "render RD〔前一幀〕"
+        "render RD-31"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
       "find": "    if (taas.Count() == 0) return {};\n    globals.ForEach(",
@@ -222,7 +222,7 @@
       "what": "D3-3: a new Mesh3d's frame before is the identity, not where it is (its first frame moves from the origin)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-3",
-        "render RD〔前一幀〕"
+        "render RD-31"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
       "find": "commands.Insert(id, Render::PreviousGlobalTransform{global.matrix});",
@@ -236,7 +236,7 @@
       "what": "D3-4: a skinned mesh's frame before skinned by its SkinPose, not its PreviousSkinPose (no motion of the joints)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-4",
-        "render RD〔前一幀〕"
+        "render RD-31"
       ],
       "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
       "find": "NodesOf(*model, previousPose != nullptr ? &previousPose->nodes : (pose != nullptr ? &pose->nodes : nullptr));",
@@ -250,7 +250,7 @@
       "what": "D3-4: Queue3d gives an item's world as its frame before (its previousWorld dropped: no motion)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-4",
-        "render RD〔前一幀〕"
+        "render RD-31"
       ],
       "file": "engine/modules/render/src/Pipeline3d.cpp",
       "find": "            previous->instances[at].world = item.previousWorld.value_or(item.world);\n",
@@ -264,7 +264,7 @@
       "what": "D3-4: the motion measured by the jittered view (the jitter itself as motion)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-4",
-        "render RD〔TAA〕",
+        "render RD-30",
         "render RD-12"
       ],
       "file": "engine/modules/render/src/Prepass.cpp",
@@ -279,7 +279,7 @@
       "what": "D3-5: the history not clipped to the neighbourhood's YCoCg mean and deviation (taa.wesl's variance clipping)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-5",
-        "render RD〔TAA〕",
+        "render RD-30",
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/taa.frag.hlsl",
@@ -294,7 +294,7 @@
       "what": "D3-5: a still pixel's confidence starts again as a moving one's (the blend rate stays the default)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-5",
-        "render RD〔TAA〕",
+        "render RD-30",
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/taa.frag.hlsl",
@@ -309,7 +309,7 @@
       "what": "D3-5: a reset frame writes a confidence of 1, not 1 / 0.015 (Bevy's RESET: the reset frame trusted as a full history)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-5",
-        "render RD〔TAA〕",
+        "render RD-30",
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/taa.frag.hlsl",
@@ -324,7 +324,7 @@
       "what": "D3-7: tonemapping writes the other picture but leaves the current as it was (FXAA and the output read the light before the curve)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-7",
-        "render RD〔相機的畫面〕"
+        "render RD-13"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
       "find": "    if (!write) return std::nullopt;\n    return TonemappingPass(",
@@ -338,7 +338,7 @@
       "what": "D3-7: the output pass reads the scene's picture, not the current one",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-7",
-        "render RD〔相機的畫面〕"
+        "render RD-13"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
       "find": "out.passes.push_back(OutputPass(shaders, *CurrentPicture(camera), space,",
@@ -352,7 +352,7 @@
       "what": "D3-7: FXAA before the tonemapping (its luma of light past 1)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-7",
-        "render RD〔相機的畫面〕"
+        "render RD-13"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
       "find": "    tonemappingMount.after.push_back(QueueBloomPassesSystem{});\n    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));\n    Kernel::Mount fxaaMount;\n    fxaaMount.after.push_back(QueueTonemappingPassesSystem{});\n",
@@ -366,7 +366,7 @@
       "what": "D3-7: Tonemapping None still runs a tonemapping pass (Bevy runs none)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-7",
-        "render RD〔相機的畫面〕"
+        "render RD-13"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
       "find": "if (!camera.hdr || camera.tonemapping == Tonemapping::Method::None) return std::nullopt;",
@@ -380,7 +380,7 @@
       "what": "D3-7: a camera's second picture made with its first, whether a pass takes it or not",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-7",
-        "render RD〔相機的畫面〕"
+        "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
       "find": "            if (need.samples > 1) made.picture.multisampled = make(need.output, format, need.samples);\n",
@@ -394,7 +394,7 @@
       "what": "D3-7: a picture of linear light copied onto its target (not encoded)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-7",
-        "render RD〔相機的畫面〕"
+        "render RD-13"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
       "find": "if (space == ColourSpace::Encoded) return CopyPass(shaders, picture,",
@@ -408,7 +408,7 @@
       "what": "D3-8: the tonemapping still encodes (the output pass encodes again)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-8",
-        "render RD〔相機的畫面〕",
+        "render RD-13",
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
@@ -423,7 +423,7 @@
       "what": "D3-8: the output pass encodes the colour without dividing out its alpha (coverage put through the encoding)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-8",
-        "render RD〔相機的畫面〕",
+        "render RD-13",
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/output_linear.frag.hlsl",
@@ -438,7 +438,7 @@
       "what": "D3-8: FXAA takes a linear picture's luma as it is, not its square root (Bevy's fxaa.wesl:60-61)",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-8",
-        "render RD〔相機的畫面〕",
+        "render RD-13",
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/fxaa.frag.hlsl",

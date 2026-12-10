@@ -192,13 +192,15 @@ Picture Overlaid(AaCase& c, const float extent, const std::array<std::array<floa
 
 // Red at coverage k over blue, put on premultiplied, is (255 k, 0, 255 (1 - k)): red and blue add up to 255 at every
 // pixel (straight alpha would take k twice and leave the edge dark). between: how many pixels are neither colour.
-bool AddsUp(const Picture& p, int& between, const char* tag) {
+// Every pixel's red, as a share of full (a covered pixel's red), and its blue add up to 255 (within 3).
+bool AddsUp(const Picture& p, int& between, const char* tag, const int full = 255) {
     bool sums = true;
     between = 0;
     for (std::uint32_t y = 0; y < p.image.size.height; ++y) {
         for (std::uint32_t x = 0; x < p.image.size.width; ++x) {
             const R::Color8 got = p.At(x, y);
-            if (std::abs(got.r + got.b - 255) > 3 || got.g > 1) {
+            const auto red = static_cast<int>(std::lround(got.r * 255.0 / full));
+            if (std::abs(red + got.b - 255) > 3 || got.g > 1) {
                 sums = false;
                 MESSAGE(tag << " pixel (" << x << ", " << y << ") is " << Text(got));
             }
@@ -482,8 +484,30 @@ TEST_CASE("sdl_gpu msaa: a later camera's anti-aliased edge over an earlier came
         const Picture p = Overlaid(c, 8.0F, kDiagonal, later);
         REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[ga-over-hdr-drawn] " << p.tally.lastRefusal);
         int between = 0;
-        CHECK_MESSAGE(AddsUp(p, between, "hdr"), "[ga-over-hdr] Hdr and Msaa: the curve takes the colour without its coverage, the bytes times it again");
+        CHECK_MESSAGE(AddsUp(p, between, "hdr"), "[ga-over-hdr] Hdr and Msaa: the output pass encodes the colour without its coverage, the bytes times it again");
         CHECK_MESSAGE(between > 0, "[ga-over-hdr-edge] the edge's pixels are between");
+    }
+    {
+        // With a curve (Reinhard: red 1 is 0.5), the tonemapping pass runs before the output pass: an edge pixel's red is
+        // its coverage of a covered pixel's.
+        AaCase c(R::TargetSize{8, 8});
+        R::ExtractedCamera later;
+        later.hdr = true;
+        later.tonemapping = R::Tonemapping::Method::Reinhard;
+        later.picture =
+            R::CameraPicture{c.Target(R::RenderTargetFormat::Rgba16Float), c.Target(R::RenderTargetFormat::Rgba16Float, 4), std::nullopt};
+        later.depth = c.Target(R::RenderTargetFormat::Depth, 4);
+        const Picture p = Overlaid(c, 8.0F, kDiagonal, later);
+        REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[ga-over-hdr-curve-drawn] " << p.tally.lastRefusal);
+        const auto full = static_cast<int>(std::lround(M::EncodeSrgb(0.5F) * 255.0F));
+        R::Color8 reddest{};
+        for (std::uint32_t y = 0; y < 8; ++y) {
+            for (std::uint32_t x = 0; x < 8; ++x) reddest = p.At(x, y).r > reddest.r ? p.At(x, y) : reddest;
+        }
+        CHECK_MESSAGE(Within(reddest, R::Color8{static_cast<std::uint8_t>(full), 0, 0, 255}, 1), "[ga-over-hdr-curve-full] a covered pixel is the curve's red, " << Text(reddest));
+        int between = 0;
+        CHECK_MESSAGE(AddsUp(p, between, "hdr curve", full), "[ga-over-hdr-curve] the curve takes the colour without its coverage, the bytes times it again");
+        CHECK_MESSAGE(between > 0, "[ga-over-hdr-curve-edge] the edge's pixels are between");
     }
     {
         AaCase c(R::TargetSize{16, 16});

@@ -226,10 +226,12 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
                            Abi::kStandardLinearFragmentSource, Abi::kStandardUnlitFragmentSource, Abi::kStandardUnlitLinearFragmentSource,
                            Abi::kMesh3DDitherFragmentSource, Abi::kMesh3DLinearDitherFragmentSource, Abi::kStandardDitherFragmentSource,
                            Abi::kStandardLinearDitherFragmentSource, Abi::kStandardUnlitDitherFragmentSource,
-                           Abi::kStandardUnlitLinearDitherFragmentSource});
+                           Abi::kStandardUnlitLinearDitherFragmentSource, Abi::kStandardDecalFragmentSource,
+                           Abi::kStandardDecalLinearFragmentSource, Abi::kStandardUnlitDecalFragmentSource,
+                           Abi::kStandardUnlitDecalLinearFragmentSource});
     AddTests(material,
              {"test_material_tint", "test_material_two", "test_material_swap", "test_material_view", "test_material_vertex", "test_layout",
-              "test_view_slot_0", "test_view_slot_1", "test_view_slot_2", "test_view_slot_3", "test_view_slot_4", "test_reads_colour"},
+              "test_view_slot_0", "test_view_slot_1", "test_view_slot_2", "test_view_slot_3", "test_view_slot_4", "test_view_slot_5", "test_reads_colour"},
              Fragment);
     AddEmbedded(depthVertex, {Abi::kDepthVertexSource});
     AddEmbedded(depthPixel, {Abi::kDepthFragmentSource});
@@ -266,20 +268,20 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     Check(pairs, vertex3D, motionStaticPixel);
 
 #if GYO_SDL_GPU_TEST_DXIL
-    // Every shader was found with DXIL, so no pair was skipped: 1 x 12 + 1 x 2 + 7 x 42 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 12 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
     // + 7 x 4 (a material's processed shader has a dithered variant of each).
     CHECK(fullscreenVertex.size() == 1);
     CHECK(fullscreenPixel.size() == 12);
     CHECK(pixel2D.size() == 2);
     CHECK(vertex3D.size() == 7);
-    CHECK(material.size() == 42);
+    CHECK(material.size() == 48);
     CHECK(depthVertices.size() == 8);
     CHECK(depthDitherPixel.size() == 1);
     CHECK(prepassPixel.size() == 2);
     CHECK(motionVertex.size() == 2);
     CHECK(motionPixel.size() == 4);
     CHECK(motionStaticPixel.size() == 4);
-    CHECK(pairs.checked == 373);
+    CHECK(pairs.checked == 415);
 #else
     // No DXIL in this build: none embedded, nothing to read.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {

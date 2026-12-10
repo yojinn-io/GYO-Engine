@@ -1,6 +1,6 @@
 #pragma once
 
-// A 3D camera's temporal anti-aliasing (render-pipeline D declaration section 3; Design Invariant RD〔TAA〕), as Bevy's
+// A 3D camera's temporal anti-aliasing (render-pipeline D declaration section 3; Design Invariant RD-30), as Bevy's
 // bevy_anti_alias/src/taa has it (at 6a911653f; line numbers below are of taa/mod.rs unless named): a camera with
 // TemporalAntiAliasing (Drawables.hpp) draws its 3D passes with its projection moved by a subpixel jitter, its prepass
 // writes the motion of each pixel, and a TAA pass first in its PostProcess phase blends its current picture with its
@@ -29,7 +29,8 @@ struct ExtractedCamera;
 struct CameraPictures;
 
 // The jitter of a camera's frames, in pixels from the pixel's centre (-0.5 to 0.5): Halton(2, 3) less 0.5, 8 of them
-// (Bevy's prepare_taa_jitter, bevy_anti_alias/src/taa/mod.rs:368-379), the frame's by the camera's own count (frames since its history was reset).
+// (Bevy's prepare_taa_jitter, bevy_anti_alias/src/taa/mod.rs:368-379), the frame's by the camera's own count (frames
+// since its history was reset).
 inline constexpr std::array<Math::Vec2, 8> kTaaJitter{{
     {0.0F, 0.0F},
     {0.0F, -0.16666666F},

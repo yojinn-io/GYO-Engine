@@ -79,6 +79,9 @@ struct ExtractedCamera final {
     // multisampled camera's: SsaoSkipped).
     std::optional<ScreenSpaceAmbientOcclusion> ssao;
     std::optional<SsaoPictures> ssaoPictures;
+    // The copy of its prepass depth its prepass makes for the materials to sample (PrepassPictures::depthCopy; nullopt:
+    // none, a multisampled camera's or one without a prepass).
+    std::optional<TextureId> depthCopy;
     Camera::ComputedCamera computed;
     // The camera's view (CameraView): world to clip space and view space, the one value the pipelines take.
     Camera::CameraView view;

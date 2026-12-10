@@ -69,7 +69,8 @@ std::optional<PrepassNeed> PrepassNeedOf(const std::uint64_t camera, const std::
                                          const bool depthPrepass, const bool normalPrepass, const bool ssao, const TargetSize viewport, const bool taa) {
     const bool motion = taa && !TaaSkipped(taa, samples);
     if (!depthPrepass && !normalPrepass && !ssao && !motion) return std::nullopt;
-    PrepassNeed need{camera, output, samples, normalPrepass || ssao, motion, std::nullopt};
+    PrepassNeed need{.camera = camera, .output = output, .samples = samples, .normals = normalPrepass || ssao, .motion = motion,
+                     .ssaoViewport = std::nullopt, .depthCopy = samples == 1};
     if (ssao && !SsaoSkipped(ssao, samples) && viewport.width > 0 && viewport.height > 0) need.ssaoViewport = viewport;
     return need;
 }
@@ -105,9 +106,17 @@ void SyncPrepassTargets(const std::span<const PrepassNeed> needs, RenderTextures
             made.pictures.motion = textures.CreateTarget(motion);
         }
         if (need.ssaoViewport) made.pictures.ssao = MakeSsaoPictures(*need.ssaoViewport, need.output, textures);
+        if (need.depthCopy) {
+            RenderTargetDesc copy;
+            copy.size = FollowTarget{need.output};
+            copy.format = RenderTargetFormat::Depth;
+            copy.filter = TextureFilter::Nearest;
+            made.pictures.depthCopy = textures.CreateTarget(copy);
+        }
         kept.push_back(made);
     }
     for (const PrepassTargets::Entry& gone : targets.entries) {
+        if (gone.pictures.depthCopy) textures.Release(*gone.pictures.depthCopy);
         if (gone.pictures.ssao) ReleaseSsaoPictures(*gone.pictures.ssao, textures);
         if (gone.pictures.motion) textures.Release(*gone.pictures.motion);
         if (gone.pictures.normals) textures.Release(*gone.pictures.normals);
@@ -135,6 +144,7 @@ std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& 
         prepass.previousInstances = std::move(previous.instances);
         prepass.previousVertices = std::move(previous.vertices);
     }
+    prepass.depthCopy = camera.depthCopy;
     prepass.clearDepth = pass.clearDepth;
     prepass.materials = pass.materials;
     for (const Draw3D& draw : pass.draws) {

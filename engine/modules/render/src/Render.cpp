@@ -70,6 +70,7 @@ PassWrites WritesOf(const RenderPass& pass) {
                               PassWrites writes{false, std::nullopt, p.target, {}};
                               if (p.normals) writes.others.push_back(*p.normals);
                               if (p.motion) writes.others.push_back(*p.motion);
+                              if (p.depthCopy) writes.others.push_back(*p.depthCopy);
                               return writes;
                           },
                           [](const PassResolve& p) { return PassWrites{true, p.target, std::nullopt, {}}; },
@@ -126,6 +127,7 @@ std::vector<TextureId> ReadsOf(const RenderPass& pass) {
                        }
                        if (p.lighting.shadows) reads.push_back(*p.lighting.shadows);
                        if (p.lighting.ambientOcclusion) reads.push_back(*p.lighting.ambientOcclusion);
+                       if (p.lighting.prepassDepth) reads.push_back(*p.lighting.prepassDepth);
                    },
                    [&](const PassFullscreen& p) { reads = p.inputs; },
                    // A depth-only pass's draws sample nothing (its materials' vertex stages read no texture).

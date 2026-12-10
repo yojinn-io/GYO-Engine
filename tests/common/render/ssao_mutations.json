@@ -87,8 +87,8 @@
     "判定 L2"
    ],
    "file": "engine/modules/render/src/Prepass.cpp",
-   "find": "PrepassNeed need{camera, output, samples, normalPrepass || ssao, motion, std::nullopt};",
-   "replace": "PrepassNeed need{camera, output, samples, normalPrepass, motion, std::nullopt};",
+   "find": ".normals = normalPrepass || ssao,",
+   "replace": ".normals = normalPrepass,",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a camera's prepass need: SSAO brings the normals; not on a multisampled camera; none without a marker",
    "expect": "\\[pp\\-need\\-ssao\\]"

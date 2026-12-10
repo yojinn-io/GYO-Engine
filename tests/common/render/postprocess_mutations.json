@@ -116,7 +116,7 @@
     },
     {
       "id": "pp-bloom-after-tonemapping",
-      "what": "D1-2: the bloom after the tonemapping (its System after QueueTonemappingPasses)",
+      "what": "D1-2: the bloom after the tonemapping (its System after QueueTonemappingPasses) (seen on the TAA camera with Bloom: the Bloom case's author System, placed between bloom and the tonemapping, makes the moved order a cycle)",
       "guards": [
         "render-pipeline-d-declaration 判定 D1-2",
         "render RD〔bloom〕"
@@ -125,8 +125,8 @@
       "find": "    bloomMount.after.push_back(QueueTaaPassesSystem{});\n    r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueBloomPassesSystem{});\n",
       "replace": "    bloomMount.after.push_back(QueueTonemappingPassesSystem{});\n    bloomMount.before.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueTaaPassesSystem{});\n",
       "target": "gyo_render_tests",
-      "cases": "render_extract: a Hdr camera's Bloom*",
-      "expect": "\\[bloom\\-order\\]"
+      "cases": "render_extract: TAA: a prepass with motion*",
+      "expect": "\\[taa\\-world\\-order\\]"
     },
     {
       "id": "pp-bloom-before-resolve",
@@ -263,8 +263,8 @@
         "render RD〔霧〕"
       ],
       "file": "engine/modules/render/shaders/standard.frag.hlsl",
-      "find": "    if (flags.w > 0.5f)\n    {\n        light = ApplyFog(light, input.worldPosition);\n    }\n    const GpuView view = viewBuffer[0];\n    return float4(LinearToSrgb(ToneMapping(view.counts.z, light.rgb, view.grading)), saturate(light.a));",
-      "replace": "    const GpuView view = viewBuffer[0];\n    light.rgb = ToneMapping(view.counts.z, light.rgb, view.grading);\n    if (flags.w > 0.5f)\n    {\n        light = ApplyFog(light, input.worldPosition);\n    }\n    return float4(LinearToSrgb(light.rgb), saturate(light.a));",
+      "find": "    if (flags.w > 0.5f)\n    {\n        light = ApplyFog(light, input.worldPosition);\n    }\n    const GpuView view = viewBuffer[0];\n    return float4(LinearToSrgb(ToneMapping(view.counts.z, light.rgb, view.grading)), min(saturate(light.a), decalAlpha));",
+      "replace": "    const GpuView view = viewBuffer[0];\n    light.rgb = ToneMapping(view.counts.z, light.rgb, view.grading);\n    if (flags.w > 0.5f)\n    {\n        light = ApplyFog(light, input.worldPosition);\n    }\n    return float4(LinearToSrgb(light.rgb), min(saturate(light.a), decalAlpha));",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu fog: on a target of bytes*",
       "expect": "\\[gf\\-before\\-curve\\]"

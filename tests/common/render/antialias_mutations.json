@@ -385,7 +385,7 @@
     },
     {
       "id": "ga-over-tonemap-not-remultiplied",
-      "what": "Q-D2R-1 A: the tonemapping writes the colour without its alpha again (straight bytes put on premultiplied: bright edges)",
+      "what": "Q-D2R-1 A: the tonemapping writes the colour without its alpha again (straight bytes put on premultiplied: bright edges) (D3 revision 1: seen on a camera with a curve, Tonemapping None runs no tonemapping pass)",
       "guards": [
         "render-pipeline-d-declaration 2.3 point 2 (Q-D2R-1 A)",
         "render RD-14"
@@ -395,7 +395,7 @@
       "replace": "return float4(mapped, alpha);",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu msaa: a later camera*",
-      "expect": "\\[ga\\-over\\-hdr\\]"
+      "expect": "\\[ga\\-over\\-hdr\\-curve\\]"
     },
     {
       "id": "ga-over-fxaa-centre-alpha",

@@ -975,7 +975,7 @@ TEST_CASE("compose: post-processing writes: each pass reads the current picture 
     hdrFxaa.fxaa = R::Fxaa{R::Fxaa::Sensitivity::Low, R::Fxaa::Sensitivity::Ultra};
     const R::TextureId colour = hdrFxaa.picture->colour;
     const std::optional<R::PassFullscreen> tonemapping = R::CameraTonemappingPass(shaders, hdrFxaa, pictures, textures);
-    REQUIRE(tonemapping);
+    REQUIRE_MESSAGE(tonemapping, "[pp-write-tonemapping] a Hdr camera with a curve has a tonemapping pass");
     REQUIRE(hdrFxaa.picture->second);
     const R::TextureId second = *hdrFxaa.picture->second;
     CHECK_MESSAGE((*shaders.NameOf(tonemapping->shader) == "tonemapping.frag" && tonemapping->inputs == std::vector<R::TextureId>{colour} &&

@@ -1,0 +1,347 @@
+{
+ "version": 1,
+ "description": "Mutants of the audio editor's command line (tools/audio_editor: the clip format, the registration in a content root, the commands); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-overwrite-other-asset runs where file names ignore case (macOS, Windows): on Linux the other case is another file. tools-audio-cli-read-failed finds the executable at <build>/../../_tools/audio_editor/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing and the check that the catalog did not change between its two reads (both differ only when another writer changes the files in between); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
+ "mutants": [
+  {
+   "id": "tools-audio-resample-cutoff",
+   "what": "the filter's cutoff moves from 0.95 to 0.94 of the lower Nyquist frequency",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "constexpr double kCutoff = 0.95;",
+   "replace": "constexpr double kCutoff = 0.94;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*matches convert_wav.py*",
+   "expect": "CHECK\\( worst <= 1e-9 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-resample-window",
+   "what": "the Blackman window's second cosine term changes",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "0.08 * std::cos(",
+   "replace": "0.09 * std::cos(",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*matches convert_wav.py*",
+   "expect": "CHECK\\( worst <= 1e-9 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-resample-taps",
+   "what": "the first tap of each output sample is skipped",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "std::ceil(x - half)",
+   "replace": "std::ceil(x - half + 1.0)",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*matches convert_wav.py*",
+   "expect": "CHECK\\( worst <= 1e-9 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-decode-24-sign",
+   "what": "24-bit samples are read without sign extension",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Wav.cpp",
+   "find": "value & 0x800000u ? value | 0xFF000000u : value",
+   "replace": "value",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*matches convert_wav.py*",
+   "expect": "CHECK\\( worst <= 1e-9 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-quantize-no-dither",
+   "what": "quantizing adds no dither",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "plane[frame] * 32767.0 + (first - Unit(generator))",
+   "replace": "plane[frame] * 32767.0 + 0.0 * (first - Unit(generator))",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*dithers within one step*",
+   "expect": "CHECK\\( nonzero > 0 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-quantize-dither-wide",
+   "what": "the dither spans (-1.4, 1.4) steps instead of (-1, 1)",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "plane[frame] * 32767.0 + (first - Unit(generator))",
+   "replace": "plane[frame] * 32767.0 + 1.4 * (first - Unit(generator))",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*dithers within one step*",
+   "expect": "CHECK\\( \\(sample == 0 \\|\\| sample == 1\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-quantize-seed-ignored",
+   "what": "every output gets the same dither whatever its seed",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "std::mt19937_64 generator(seed);",
+   "replace": "std::mt19937_64 generator(1);",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*dithers within one step*",
+   "expect": "CHECK\\( Quantize\\(silence, 8\\).interleaved != noise.interleaved \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-quantize-rounding",
+   "what": "rounding adds one step too many",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "std::floor(dithered + 0.5)",
+   "replace": "std::floor(dithered + 1.5)",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*dithers within one step*",
+   "expect": "CHECK\\( std::abs\\(first.interleaved\\[index\\] - value\\) < 1.5 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-quantize-saturation-uncounted",
+   "what": "a clamped sample is not counted",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Conversion.cpp",
+   "find": "                ++result.saturated;\n",
+   "replace": "",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*counts and clamps*",
+   "expect": "CHECK\\( loud.saturated == 3 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-clip-rate-from-source",
+   "what": "the clip declares the source's rate instead of 48000 Hz",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/Edit.cpp",
+   "find": "clip.sampleRate = GYO::Engine::Audio::kSampleRate;",
+   "replace": "clip.sampleRate = source.sampleRate;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "Default settings render*",
+   "expect": "CHECK\\( rendered->sampleRate == Audio::kSampleRate \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-overwrite-source",
+   "what": "the clip may overwrite its source",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+   ],
+   "file": "tools/audio_editor/src/SoundExport.cpp",
+   "find": "std::vector<std::string> kept{request.sourcePath,\n",
+   "replace": "std::vector<std::string> kept{\n",
+   "target": "gyo_audio_editor_tests",
+   "cases": "ExportSound refuses to overwrite*",
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-rate-kept",
+   "what": "the clip keeps the source's rate instead of 48000 Hz",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Edit.cpp",
+   "find": "planes.push_back(Resample(edited, source.sampleRate, GYO::Engine::Audio::kSampleRate));",
+   "replace": "planes.push_back(Resample(edited, source.sampleRate, source.sampleRate));",
+   "target": "gyo_audio_editor_tests",
+   "cases": "ExportSound writes the clip*",
+   "expect": "CHECK\\( report->frames == 653 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-catalog-reformat",
+   "what": "the catalog is written anew by asset's writer instead of edited",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "    return edited;\n}",
+   "replace": "    return std::string(Asset::WriteCatalog(*reread).value());\n}",
+   "target": "gyo_audio_editor_tests",
+   "cases": "C2*",
+   "expect": "CHECK\\( added\\.text == Replaced"
+  },
+  {
+   "id": "tools-audio-dup-id-accepted",
+   "what": "an id registered in another catalog than the one chosen is added again",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "if (existing.id.Text() == request.id) {",
+   "replace": "if (existing.id.Text() == request.id && catalog == plan.catalog) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A registered id stays in its catalog*",
+   "expect": "CHECK\\( kept->catalog == 1 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-update-drops-fields",
+   "what": "an update writes the whole entry anew and drops its other members",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "edited.replace(value->first, value->second - value->first, *path);",
+   "replace": "edited.replace(begin, end - begin, \"{\\\"id\\\": \\\"\" + request.id + \"\\\", \\\"type\\\": \\\"\" + request.type + \"\\\", \\\"path\\\": \" + *path + \"}\");",
+   "target": "gyo_audio_editor_tests",
+   "cases": "E1*",
+   "expect": "REQUIRE\\( edited\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-new-in-wrong-catalog",
+   "what": "a new id goes to the first catalog whatever --catalog names",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "RegistrationPlan plan{named.value_or(0), false, std::nullopt};",
+   "replace": "RegistrationPlan plan{0, false, std::nullopt};",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A new id goes to the catalog named*",
+   "expect": "CHECK\\( named->catalog == 1 \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-type-change-accepted",
+   "what": "an id registered with another type is updated",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "if (existing.type != request.type) {",
+   "replace": "if (false) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "C5*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-shared-path-accepted",
+   "what": "a path registered under another id is registered again",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "} else if (existing.path == request.path) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "C5*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-other-catalog-accepted",
+   "what": "--catalog naming another catalog than the id's is ignored",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "if (named && *named != catalog) {",
+   "replace": "if (false) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A registered id stays in its catalog*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-id-form",
+   "what": "an id outside asset's form is registered",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "if (!Asset::IsValidAssetId(request.id)) {",
+   "replace": "if (request.id.empty()) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "C6*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-not-wav-accepted",
+   "what": "a path not ending in .wav is registered as a sound",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/SoundExport.cpp",
+   "find": "if (Asset::PathExtension(request.path) != WavLoader::kFormats.front()) {",
+   "replace": "if (false) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "ExportSound refuses to overwrite*",
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-overwrite-catalog",
+   "what": "the clip may replace a catalog",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/SoundExport.cpp",
+   "find": "kept.push_back(Asset::JoinContentRoot(request.contentRoot, name));",
+   "replace": "(void)name;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "ExportSound refuses to overwrite*",
+   "expect": "CHECK\\( ReadText\\(workspace\\.content / \\\"audio\\\" / \\\"list\\.wav\\\"\\) == "
+  },
+  {
+   "id": "tools-audio-overwrite-other-asset",
+   "what": "the clip may replace another registered asset's file named in another case",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/SoundExport.cpp",
+   "find": "if (entry.id.Text() != request.id) kept.push_back(Asset::JoinContentRoot(request.contentRoot, entry.path));",
+   "replace": "(void)entry;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "ExportSound never replaces*",
+   "platforms": [
+    "darwin",
+    "win32"
+   ],
+   "expect": "CHECK\\( ReadText\\(workspace\\.content / \\\"audio\\\" / \\\"shot\\.wav\\\"\\) == \\\"ORIGINAL\\\" \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-crlf-ignored",
+   "what": "a new line ends in LF in a CRLF catalog",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Registration.cpp",
+   "find": "return end != std::string_view::npos && end > 0 && text[end - 1] == '\\r' ? \"\\r\\n\" : \"\\n\";",
+   "replace": "return \"\\n\";",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A new line follows*",
+   "expect": "CHECK\\( crlf\\.text =="
+  },
+  {
+   "id": "tools-audio-cli-read-failed",
+   "what": "a file that cannot be read exits 4 instead of 3",
+   "guards": [
+    "tools-port-declaration 7.2 T1"
+   ],
+   "file": "tools/audio_editor/src/Main.cpp",
+   "find": "case ErrorCode::ReadFailed:\n    case ErrorCode::WriteFailed: return 3;",
+   "replace": "case ErrorCode::WriteFailed: return 3;",
+   "target": "gyo_audio_editor",
+   "command": [
+    "{cmake}",
+    "-DEDITOR={build}/../../_tools/audio_editor/bin/gyo_audio_editor",
+    "-DWORK={build}/audio-mutation-cli",
+    "-DFIXTURES=tests/audio_editor/fixtures",
+    "-P",
+    "tests/audio_editor/CliTests.cmake"
+   ],
+   "platforms": [
+    "darwin",
+    "linux"
+   ],
+   "expect": "info_missing: exit 4, expected 3",
+   "timeout": 120
+  }
+ ]
+}

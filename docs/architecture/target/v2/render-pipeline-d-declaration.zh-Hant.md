@@ -527,6 +527,40 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 
 **估時**：加 9～13 h〔估，未量〕（第一稿 8～12 h，多出的是輸出 pass 的線性分支、FXAA 的 luma 分支、`sdl_gpu.hdr` 測試改寫）。D3 合計 35～49 h。
 
+### 3.11 實作後的對照（2026-12-10）
+
+1. **D3-5 改判定的檢證**（主會話轉使用者的決定：A，「照建議，選 A」，HANDOFF `v8-arch-gyo2-1210-render-d3-taa-reference-a`）：
+
+| 項目 | 內容 |
+|---|---|
+| 改了什麼 | 原判定「靜止的斜邊 16 幀內收斂到 4× MSAA 的 ±8 byte」改成：bytes 與 Hdr 各一案，32 幀每幀每像素對 CPU 參考（`plugins/sdl_gpu/tests/TaaReference.hpp`，照 `taa.wesl` 逐步：中心一個樣本的光柵化、3×3 YCoCg 方差裁切、confidence、bytes／half float 的量化）±2（`[gt-reference]`、`[gt-reference-hdr]`）；另加弱判定：bytes 案最後 8 幀的平均落在 8 個 jitter 的覆蓋率 ±10 內（`[gt-coverage]`）。4× MSAA 的參考拿掉。 |
+| 守的性質 | 移植照 Bevy：GPU 上跑的 TAA 就是 Bevy 的那套步驟，jitter 的覆蓋在時間上平均出邊緣的中間值。 |
+| 原判定達不到的證據 | 停止時的實測（Metal，`e023c98ba`）：每幀離 4× MSAA 最遠的像素 `1:128 2:128 3:60 4:66 5:48 6:32 7:41 8:49 9:56 10:63 11:46 12:53 13:37 14:22 15:32 16:41 … 30:15 31:25 32:34`。原因在式子本身：對角線像素的 8 個 jitter 只有 3 個在三角形裡（覆蓋率 3/8，≒ 96），4× MSAA 的 4 個樣本有 2 個（≒ 128），兩者的目標值就差 32；bytes 的歷史 confidence 最多 1，混合率固定 1/11，方差裁切讓值每幀擺 ±15 左右，不會停在一個值上。邊緣像素 (3, 3) 的紅照手算 Bevy 的式子是 0、0、68、62、80、96、87…，和 GPU 一致。 |
+| 緊的面 | 每幀、每像素、兩種畫面都比；原判定只看第 16 幀的最大差、只有 bytes。 |
+| 緩的面 | 不再對「另一種反鋸齒的結果」比；參考和 shader 若錯在同一處（兩邊照同一份 `taa.wesl`），每幀比對抓不到。 |
+| 緩的性質誰接著守 | 「時間平均出邊緣的中間值」由弱判定 `[gt-coverage]` 對理論值（jitter 的覆蓋率）守，不經參考；shader 的逐步行為另有突變（`gt-history-not-clipped`、`gt-still-as-moving`、`gt-reset-confidence-one`）確認參考比對抓得到。 |
+| 容差的實測 | Lavapipe（docker `gyo-linux`）：bytes 每幀最大差 0、Hdr 1；Metal：bytes 1、Hdr 1。覆蓋率：內側 2.0（Metal、Lavapipe 都是）、四角 8.6（鄰域在邊上被夾住，CPU 參考同樣 8.6），容差取 10。 |
+
+   Hdr 案不做弱判定：Bevy 的重設幀寫 confidence 1/0.015，之後每幀加 10，混合率從第 2 幀起就是下限 0.015，32 幀遠沒到穩態（約要 300 幀）。
+
+2. **偏離第 3.3 節的地方**（實作時對出）：
+
+| 宣告 | 實作 | 理由 | 膠水 |
+|---|---|---|---|
+| 第 6 點：TAA 寫歷史、設成目前的畫面，不用 MRT | TAA 以 MRT 同時寫另一張畫面與這一幀的歷史（`PassFullscreen::moreTargets`），同 Bevy | 修訂 1（第 3.10 節）把「目前的畫面」做成兩張互換之後，歷史若當目前的畫面，後面的 pass（bloom 加在畫面上、tonemapping 寫另一張）會改到下一幀要讀的歷史；Bevy 用 MRT 正是為此（`taa.wesl` 的兩個輸出） | `moreTargets` 一個欄位，後端的全畫面 pipeline 以格式列表為鍵 |
+| 第 3 點：前一幀的 view 由誰留沒寫 | `TaaHistories` 的每台留前一幀沒有 jitter 的 `clipFromWorld`（`CameraTaa::previousClipFromWorld`） | 相機每幀重建；歷史已是每台跨幀的狀態，同一份放 | 一個欄位 |
+| 第 8 點：motion 接在 C4 的 prepass shader 上 | Engine 的 motion vertex 階段（`prepass_motion.vert`）配 motion 的 fragment；材質自己的 vertex 階段的 draw 配 `prepass_motion_static*.frag`（寫 0） | 材質的 vertex 階段只輸出 `Mesh3DVarying`，沒有前一幀的位置；Bevy 的材質 prepass 自己寫 motion。作者要材質動的 motion 時是新的 RC（下面 RC-D3-6） | 四支包裝檔 |
+| 第 4 點：透視與正交兩支 | 一個式子套在每一行（`JitterProjection`） | Bevy 的兩支是它右手系的兩個特例；同一個式子給 Bevy 的兩個值，也給 GYO 左手系透視同樣的移動（`[taa-jitter-*]`） | 無 |
+| （沒寫）bytes 的畫面怎麼混 | 在編碼後的值上混，歷史 `Rgba8Unorm` 的 confidence 最多 1 | Bevy 的 sRGB 視圖讀成線性；GYO 的 bytes 畫面照存的值讀（RD-15），歷史同格式，Bevy 同格式時也一樣夾到 1 | 無 |
+| 第 1 點：一個 System 抽 | `ExtractCameraTaa`（camera_render）、`ExtractPreviousMeshes3d`（mesh_render）兩個新 System | 既有的抽取 System 參數已到 Kernel 的 16 個上限 | 兩個 System |
+| （沒寫）`world_render` 的依賴 | `world_render` 多依賴 `transform`（讀 `GlobalTransform`） | 前一幀的 transform 要讀 | CMake 一行 |
+
+3. **缺口**：上一幀沒交給 GPU 時，讀的那張是兩幀前畫的，仍有畫面，所以不重設（第 3.3 節第 3 點的「上一幀沒交給 GPU」只在那張從沒畫過時成立）。影響是一幀用舊一點的歷史；**RC-D3-7**：要嚴格照宣告 → 歷史記下寫它的幀號，和收據比。
+4. **RC-D3-6**（新）：作者的材質 vertex 階段要有自己的 motion（例如頂點動畫）→ 材質加 motion 的 prepass variant（Bevy 的材質 prepass）。
+5. **為了讓突變看得到而加的判定**：`[taa-world-tonemapping-reads]`（tonemapping 讀目前的畫面；沒有 TAA 時目前的就是第一張，看不出來）、`[pp-write-tonemapping-curve]`（tonemapping 照相機的曲線；修訂 1 後 compose 的案沒比參數）。
+6. **突變**：新 `tests/common/render/taa_mutations.json` 31 個（門檻 32）：第 3.5 節的候選 16 個、修訂 1 的 9 個、D3-5 的 shader 3 個、另 3 個（TAA 沒寫歷史、沒告訴 shader 是線性的光、`Queue3d` 丟了前一幀的 world）。不加的三個寫在目錄的描述（`Queue2d` jitter：TAA 相機是 3D、`Queue2d` 只畫 2D 的相機，沒有兩者都是的相機；目前的畫面不每幀重設：`ExtractedCamera` 每幀重建；正交用透視的式子：只有一個式子）。D3 與修訂 1 讓既有 29 個突變的 find 對不上：25 個照新的程式改寫，1 個在重複的程式拿掉後恢復，3 個隨被拿掉的機制退役（`aa-sync-tonemapped-not-made`、`aa-hdr-fxaa-tonemaps-target`、`pp-bloom-after-author-post`）。結果見 dev_log。
+7. **和 E3 的合併**：E3（#478）先合併；`Mesh3DVarying` 末尾多了 `instanceScale`（`TEXCOORD7`），`MotionVarying::previousWorldPosition` 改成 `TEXCOORD8`；`PassDepth` 兩邊的欄位（motion、`depthCopy`）、`WritesOf` 兩邊的寫都留。E3 的 `sdl_gpu.decals` Hdr 案的夾具改用輸出 pass（修訂 1 之後 tonemapping 不編碼），判定不變。
+
 ## 4. 已定：交使用者的四題（2026-12-03，全部 A）
 
 **決定**：使用者 2026-12-03 在 side chat「btw: 一件件來」決定、轉主會話記錄（HANDOFF `v8-arch-gyo2-render-d-q`，gyo2 `c2a6ee8d`）。**原話**：「#420 照建議」。四題都選 A；比過、沒選的選項與理由照下面原樣留著。題目的答案不等於動工前核准。

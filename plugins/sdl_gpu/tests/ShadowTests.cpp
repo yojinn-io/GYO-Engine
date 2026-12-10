@@ -247,9 +247,14 @@ TEST_CASE("sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; 
     Scene dark = plain;
     dark.sun = false;
     const Picture ambient = c.Draw(dark);
+    // Every slot but the prepass depth has a fallback; that one has none by design (a draw reading it on a camera
+    // without a depth prepass is skipped: sdl_gpu.decals).
     for (std::uint32_t slot = 0; slot < R::ShaderAbi::kViewTextures; ++slot) {
+        if (slot == R::ShaderAbi::kViewPrepassDepthTexture) continue;
         CHECK_MESSAGE(!Device().ViewFallbackRefused(slot).has_value(), "[gs-fallbacks] the device made the fallback of the view's texture " << slot);
     }
+    CHECK_MESSAGE(Device().ViewFallbackRefused(R::ShaderAbi::kViewPrepassDepthTexture).has_value(),
+                  "[gs-fallbacks-prepass-depth] the prepass depth has no fallback: a camera without one has nothing to read");
     REQUIRE_MESSAGE(Off(lit.At(6, 4), ambient.At(6, 4)) > 20, "the sun lights the ground well past the tolerance");
 
     // Two cascades, each layer its own occluder: the ground (view depth 0.5) is past the first's far bound, so it

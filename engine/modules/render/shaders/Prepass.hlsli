@@ -17,10 +17,11 @@ float4 PrepassNormalOf(Mesh3DVarying input, bool front)
 
 // What the Engine's motion vertex stage (prepass_motion.vert) gives a TAA camera's prepass: the 3D pass's
 // Mesh3DVarying, then where the vertex was the frame before in the world (by the instance's world and the vertex's
-// position the frame before, vertex input locations 11 to 15).
+// position the frame before, vertex input locations 11 to 15). Its semantic follows Mesh3DVarying's last (TEXCOORD7,
+// instanceScale): the two stages are linked by semantic on DXIL.
 struct MotionVarying
 {
     Mesh3DVarying mesh;
-    float3 previousWorldPosition : TEXCOORD7;
+    float3 previousWorldPosition : TEXCOORD8;
 };
 #endif
