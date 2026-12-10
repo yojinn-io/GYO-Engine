@@ -165,7 +165,7 @@
 
 | # | 素材 | 用在哪（出處） | 現況 | 擋不擋 | 建議來源 |
 |---|---|---|---|---|---|
-| EV1 | **天空 `sky.hdr`**（等距長方投影一張） | C3 的例子：PvP 的室外地圖由一張 `sky.hdr` 烘出天空、diffuse、specular 三個 KTX2（`render-c-shadow-environment-declaration.zh-Hant.md:450`、`:460`）；但 C3 的「不做」寫了「PvP 開天空」（`:502`） | 缺；產品是清除色 `{120, 150, 180}`（`games/object_fps_pvp/src/client/ClientWorld.cpp:200`） | —（沒有產品批；正式地圖期） | CC0 HDRI `misty_pines`（Poly Haven；使用者 12-09 選定，見 §11；下載要使用者同意） |
+| EV1 | **天空 `sky.hdr`**（等距長方投影一張） | C3 的例子：PvP 的室外地圖由一張 `sky.hdr` 烘出天空、diffuse、specular 三個 KTX2（`render-c-shadow-environment-declaration.zh-Hant.md:450`、`:460`）；但 C3 的「不做」寫了「PvP 開天空」（`:502`） | 缺；產品是清除色 `{120, 150, 180}`（`games/object_fps_pvp/src/client/ClientWorld.cpp:200`） | —（沒有產品批；正式地圖期） | CC0 HDRI `misty_pines`（Poly Haven；使用者 12-10 選定，見 §11；下載要使用者同意） |
 | EV2 | C3 自己測試用的天空 | C3 的停止條件「工具在 Linux 主機上烘一張 1024 的天空超過 10 分鐘」（`:500`） | 沒有檔 | **不擋**：卡片可程序合成（漸層＋太陽點，固定內容） | 卡片程序合成（建議） |
 | EV3 | 產品的打光與天空的設定（太陽方向與強度、環境光、霧色、color grading、陰影開不開） | C1 陰影、D1 霧與 bloom、C3 天空與 IBL、C4 SSAO 都是作者在相機或光上加元件 | **產品一個都沒接**：`git grep` 產品程式找不到 `Light`、`Skybox`、`EnvironmentMapLight`、`Fog`、`Bloom` | —（資料與遊戲層的程式，不是素材檔；正式地圖期） | 卡片寫，使用者實機目視定值 |
 
@@ -343,7 +343,7 @@
 - 霧的感覺不只靠天空：D1 的距離霧（已合併）照 EV3 在產品接上，霧色取天空地平線附近的顏色，遠景才會一起淡進霧裡。
 - 下載前仍要使用者同意，並附上檔名、解析度、大小；授權到 https://polyhaven.com/license 確認。
 
-**選定（使用者 2026-12-09，原話「選 misty_pines」）**：正式地圖的天空用 `misty_pines`（https://polyhaven.com/a/misty_pines ）。
+**選定（使用者 2026-12-10，原話「選 misty_pines」）**：正式地圖的天空用 `misty_pines`（https://polyhaven.com/a/misty_pines ）。
 
 - 比過、沒選的：`kloofendal_misty_morning_puresky`、`kloofendal_28d_misty_puresky`（Pure Sky，地平線以下沒有地景）。
 - 牽動：`misty_pines` 帶地面（松林），地圖邊緣往外看會看到 HDRI 裡的林子；題材和杉林、山間溫泉町一致，所以不算缺點。地圖邊緣的處理（牆、地形或霧遮住接縫）在正式地圖那一期定。
