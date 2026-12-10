@@ -153,6 +153,7 @@ Engine 機制
 | 安全屋的 Goxel 圖（使用者做）：S2 之前給；換圖時一次重放 scene 三組（`merchants`、`stash`、`deploy`）、出生點、出發過場的相機鍵；E2 先照初稿做完 | 美術缺口研究 #464 Q2 A（`v8-research-art-gap-q1-q5`） | S2 開工前提醒使用者 |
 | 正式地圖的天空（C3 的 `sky.hdr`）：Q5 A 已定——正式地圖那一期下載一張 Poly Haven 的 CC0 HDRI，照 C3 處理器烘；要挑起霧的（候選 `misty_pines`、`kloofendal_misty_morning_puresky`、`kloofendal_28d_misty_puresky`），挑哪張與解析度在那一期定，下載前要使用者同意（檔名、來源、大小），授權記進 `LICENSES/SOURCES.zh-Hant.md` | 美術缺口研究 #464 Q5 A（`v8-research-art-gap-q5-a`） | 正式地圖那一期 |
 | **換掉 `legsPlayed`**：#469（E2）在遊戲層 `MatchInfo.legsPlayed`（`Components.hpp:376`）自加換段計數，代替 Engine 缺的「World 世代」接收端閘門。Engine 的 net 上段卡補完閘門或過濾後，開小卡讓 Client 改用 Engine 的世代訊號（`ServerWorldReplaced`）並拿掉 `legsPlayed`（codec `PvpWorld.cpp:337/343`、三處 `++legsPlayed`、`ClientWorld.cpp:1809-1812`） | 主會話（`v8-arch-gyo2-1210-469-world-generation-a2`，使用者原話「這個照建議就好。」） | net 世代閘門卡合併後 |
+| **翻找的硬核選項 D「移動就停」**：I4-search Q2 定 A（只有打斷才停，轉頭、開關背包照翻）；試玩後若要 Tarkov 式硬核感，在 search 規則表加 D（速度不為 0 就停，不用射線、不加請求），只改資料、不改形狀 | 主會話（`v8-arch-gyo2-1210-475-i4-search-q2-a`，使用者原話「選 A，把 Minecraft 對照和 D 一起轉過去」） | I4-search 合併後試玩時，使用者決定 |
 | 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
 | 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |
