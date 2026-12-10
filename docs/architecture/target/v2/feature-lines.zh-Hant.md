@@ -270,11 +270,11 @@
 │  ├─ 宣告 #428（2026-12-08）｜T0～T5 的拆批與順序、Q1～Q4
 │  ├─ T0 #434（2026-12-08）｜Dear ImGui 三列、相機綁定、預覽、檔案對話框、嵌入字型
 │  ├─ 三個原始碼掃描 #461（2026-12-09）｜T0 合併觸發的 SDL 與層界掃描
-│  └─ T1a audio_editor CLI #477（2026-12-10，`84d6d2667`）｜info、convert
+│  ├─ T1a audio_editor CLI #477（2026-12-10，`84d6d2667`）｜info、convert
+│  └─ T1b audio_editor GUI＋第一個 release 工具的打包 #487（2026-12-11，`6b677411f`）
 ├─ 進行中
 │  └─ （無）
 ├─ 排隊（已核准，依序）
-│  ├─ T1b audio_editor GUI＋第一個 release 工具的打包（#487 **2026-12-11 合併** `6b677411f`）
 │  ├─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）
 │  ├─ T3 model_viewer｜預覽、播放、事件與事件聲音
 │  ├─ T4 ui_editor｜先寫子批宣告（編輯模型、預覽畫到 render target、preview 要不要搬出 Engine）
@@ -290,9 +290,8 @@
 - #434 `1c9a7bba2`；HANDOFF `-tools-t0-ime-c`（C：合併後補驗 Windows 輸入法）、`-1208-merge-434`。
 - #461 `29f179dec`；`-1208-merge-434`「T0 合併後開『三個原始碼掃描』小卡」、`-approve-461`。
 - T1～T5：`tools-port-declaration.zh-Hant.md` 第 6 節；順序 `-tools-port-q1-audio-first`、`-1204-approve-428-416`。
-- **未確認**：T1 卡有沒有開。HANDOFF 只有「照宣告順序開工：T0 → T1a／T1b → …」（`-1204-approve-428-416`），沒有 T1 的開卡紀錄；遠端沒有 tools-audio 的分支。
+- T1a、T1b 都由工具卡 local_b805c545 做（使用者 12-09 在該卡說「開始 T1」）；T2 起等使用者說「開始 T2」。
 - 物品編輯器：HANDOFF `v8-arch-gyo2-1210-473-item-names-and-item-editor`（使用者原話「後續我會加一個物品編輯器來改（要等物品資訊資料化完成）」）。
-- **衝突（文件內）**：`tools-port-declaration.zh-Hant.md` 第 22～23 行「現況」仍寫 T0「實作中」；git 上 #434 已合併。
 
 ---
 
