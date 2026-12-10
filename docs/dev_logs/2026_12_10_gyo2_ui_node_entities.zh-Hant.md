@@ -86,3 +86,12 @@
 | 純淨 M1（列容器的形狀三種讀法、列號兩份） | 留 PR-2（B3 碰同一批程式時抽共用存取函式） |
 | 設計 nit（查詢要的 Query 多，碰 Kernel 16 參數上限） | 轉主會話登記〈後續小事〉（Kernel 沒有 SystemParam 打包） |
 | 命名（`LayoutUiNodes` 同名、`EntityStore`／`Kernel::EntityId` 混用、`FindElement` 同名異義）、L2、L3、L5、L6、L7 | nit；L7 的 slider 常數是 UI-RC4，B4 搬進資料；其餘留 PR-2 收尾時一起看 |
+
+### B2 的驗證與工時
+
+- 本機 macOS arm64（preset `test`）：`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client)"` 13/13；`client_main.cpp` 單獨編譯通過（無警告）。
+- 突變：審查處置後的相關突變全部 killed；**PR-1 合併前的 `ui` 完整重跑 108/108 killed**（`8e425c661`，第 8.4 節）。
+- 審查處置後 `find` 對不上的：`ui-compose-unordered`（改寫到 `stack`）、`ui-compose-hidden-drawn`（`stack` 只放排進的元素，換成 `ui-layout-stack-kept`）、`ui-nodes-row-reads-unresolved`（換成 `ui-layout-reads-unwritten`）、`ui-nodes-unrooted-kept`、`ui-layout-skipped-kept`、`ui-layout-stack-kept`（照原意改寫）。
+- `9c76a3556` 的 L1（run 48583938861）在 GitHub API 504／503 時跑得很慢，被 `8e425c661` 取代後取消。**L1 三平台綠**（linux-x64、windows-x64、macos-arm64；手動 dispatch，run 48590963118，`8e425c661`；之後只加文件）。
+- 合併前核准頁：[ui-node-entities-pr1-merge-approval.zh-Hant.md](../../architecture/target/v2/ui-node-entities-pr1-merge-approval.zh-Hant.md)。
+- 工時：B2 約 12 h（含審查處置約 3 h；沒有精確計時），在 22 h 內。PR-1 合計約 18 h，在 38 h 內。
