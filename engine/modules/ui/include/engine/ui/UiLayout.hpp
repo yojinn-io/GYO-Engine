@@ -108,15 +108,16 @@ struct UiFrame final {
     std::vector<UiSkippedElement> skipped;
 };
 
-// What an element reads from its root's bindings and its row's list item, resolved: its colour (panel: none when not
-// written; image: its tint), its text and the text's colour (text, button, slider; a text field's text colour), its
+// What an element reads from its root's bindings and its row's list item, resolved: its colour (a panel's fill, an
+// image's tint; none when not written), its text and the text's colour (text, button, slider; a text field's text
+// colour; none when not written: composition draws UiAppearance's for an unwritten tint or text colour), its
 // value (slider, list, text field). Resolved once, in the layout: world_ui's layout System writes it on the element's
 // entity (a component; UiNode.hpp) for composition to draw.
 struct UiNodeReads final {
     static constexpr bool kInSummary = false;
     std::optional<UiColor> color;
     std::string text;
-    UiColor textColor{};
+    std::optional<UiColor> textColor;
     std::optional<UiBindingValue> value;
 
     friend bool operator==(const UiNodeReads&, const UiNodeReads&) = default;

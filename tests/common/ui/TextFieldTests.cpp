@@ -494,6 +494,18 @@ TEST_CASE("ui_text_field: a document shown again keeps the focus and the edit by
         CHECK_MESSAGE(ui.Editing().empty(), "[ui-reload-edit-binding-changed]");
         CHECK(ui.Focused() == "address_field");
     }
+    SUBCASE("the edit, shown again and its binding changed by a System after the update") {
+        // The second sync (before the layout) is the one that meets the new document: the edit is not drawn.
+        UiWorld ui = World();
+        REQUIRE(ui.Update(Activate(), Bindings()));
+        REQUIRE(ui.Update(Typed({Insert("ab")}), Bindings()));
+        REQUIRE(ui.Frame().value().editArea.has_value());
+        ui.ShowInUpdate(reloaded, Bindings("10.0.0.1"));
+        auto frame = ui.Frame();
+        REQUIRE(frame);
+        CHECK_MESSAGE(!frame.value().editArea.has_value(), "[ui-reload-edit-binding-changed] not drawn");
+        CHECK_MESSAGE(ui.Editing().empty(), "[ui-reload-edit-binding-changed]");
+    }
 }
 
 } // namespace GYO::Test::Ui

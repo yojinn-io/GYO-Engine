@@ -157,6 +157,8 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
     const bool pressedNow = context.pressed == node;
     const bool pressed = context.captured == node || pressedNow;
     const bool focused = context.focused == node;
+    // A text colour the document does not write is the appearance's.
+    const UiColor textColor = reads.textColor.value_or(context.appearance.text.color);
 
     switch (element.type) {
     case UiElementType::Container:
@@ -167,15 +169,17 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
         if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});
         break;
     case UiElementType::Image:
-        drawList.commands.emplace_back(UiImageDraw{pixels, element.sourceUv, element.textureAsset, *reads.color, clipPixels});
+        // A tint the document does not write is the appearance's.
+        drawList.commands.emplace_back(UiImageDraw{pixels, element.sourceUv, element.textureAsset,
+                                                   reads.color.value_or(context.appearance.image.tint), clipPixels});
         break;
     case UiElementType::Text:
-        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels,
+        AppendText(element, reads.text, textColor, element.textStyle.horizontalAlign, pixels,
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::Button:
         AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
-        AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels,
+        AppendText(element, reads.text, textColor, element.textStyle.horizontalAlign, pixels,
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::HorizontalSlider: {
@@ -190,9 +194,9 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
             context.text.Layout(FontAssetOf(element, context.document), element.textStyle.pointSize * context.fit.scale,
                                 value, Text::HorizontalAlign::Right);
         const float valueWidth = valueLayout == nullptr ? 0.0F : valueLayout->width;
-        AppendText(element, reads.text, reads.textColor, UiHorizontalAlign::Left, textBounds,
+        AppendText(element, reads.text, textColor, UiHorizontalAlign::Left, textBounds,
                    FitWidth(element, Math::Max(0.0F, textBounds.width - valueWidth)), clipPixels, context);
-        AppendText(element, value, reads.textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
+        AppendText(element, value, textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
                    context);
         Math::Rect track = Share(pixels, look.track);
         track.height = Math::Max(look.trackMinHeight, track.height);
@@ -211,7 +215,7 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
     case UiElementType::TextField: {
         const bool editing = edit != nullptr;
         AppendFill(context.document, drawList, pixels, StateColor(element, editing || pressedNow, focused), clipPixels);
-        UiColor color = reads.textColor;
+        UiColor color = textColor;
         std::string shown;
         if (editing) {
             shown = edit->text;

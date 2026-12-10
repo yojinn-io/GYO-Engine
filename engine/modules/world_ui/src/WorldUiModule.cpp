@@ -67,8 +67,10 @@ struct AppearanceSource final {
 // LoadUiAppearance's memory (a Local): the author's file asked for, and which of its values UiAppearance holds
 // (the asset's revision: one more per reload).
 struct AppearanceLoad final {
-    std::optional<Asset::Handle<Ui::UiAppearanceAsset>> handle;
+    std::optional<Asset::Handle<Ui::UiAppearancePatch>> handle;
     std::uint64_t revision = 0;
+    // The attempt of the failed reload last told; 0: none.
+    std::uint64_t toldReload = 0;
 };
 
 // MapUiInput's memory between frames (a Local: nothing of the World's): whether the input method was composing when
@@ -455,7 +457,7 @@ SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
                            Kernel::ResMut<Ui::UiText> text, ChildrenQuery children, NodesQuery nodes, RowsQuery rows,
                            ListItemsQuery listItems, Kernel::Query<Kernel::Write<Ui::UiComputedNode>> computed,
                            Kernel::Query<Kernel::Write<Ui::UiNodeReads>> nodeReads,
-                           Kernel::Res<Ui::UiAppearance> appearance) {
+                           Kernel::Res<UiAppearanceState> appearanceState) {
     const Ui::UiNodeQueries queries{children, nodes, rows, listItems};
     std::unordered_map<Kernel::EntityId, Ui::UiComputedNode> laidOut;
     std::vector<Ui::UiNodeReads> reads;
@@ -463,6 +465,8 @@ SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
         Ui::UiRootState& state = stateMut.Get();
         state.skipped.clear();
         state.stack.clear();
+        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).
+        if (!appearanceState->ready) return;
         const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
         if (!camera) {
             state.camera.reset();
@@ -473,7 +477,7 @@ SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
         AddFonts(root, *assets, text.Get(), state);
         reads.clear();
         auto layout = Ui::LayoutUiNodes(queries, id, *state.spawnedDocument, BindingsOf(bindings, id), state.viewport,
-                                        *appearance, text.Get(), &reads);
+                                        text.Get(), &reads);
         if (!layout) {
             state.failure = std::move(layout).error();
             return;
@@ -518,8 +522,8 @@ Base::Result<EntityList, Kernel::KernelError> ChildrenOf(Exclusive& world, const
 // The rows a list shows: its binding's items, at most max_items. None when the binding does not resolve: the list is
 // left out of the frame and its rows stay as they are.
 std::optional<std::size_t> RowCount(const Ui::UiElement& list, const Ui::UiDocument& document,
-                                    const Ui::UiBindingTable& bindings, const Ui::UiAppearance& appearance) {
-    auto reads = Ui::ResolveUiNodeReads(list, nullptr, document, bindings, appearance);
+                                    const Ui::UiBindingTable& bindings) {
+    auto reads = Ui::ResolveUiNodeReads(list, nullptr, document, bindings);
     if (!reads || !reads.value().value) return std::nullopt;
     const auto* items = std::get_if<Ui::UiList>(&*reads.value().value);
     if (items == nullptr) return std::nullopt;
@@ -534,7 +538,6 @@ struct Spawner final {
     Kernel::EntityId root;
     const Ui::UiDocument& document;
     const Ui::UiBindingTable& bindings;
-    const Ui::UiAppearance& appearance;
 
     // element and what is below it under parent; its id into nodes unless null (a list's rows).
     SystemResult Element(const Kernel::EntityId parent, const Ui::UiElement& element,
@@ -549,7 +552,7 @@ struct Spawner final {
             // The rows' container first, so the rows come before the list's own children.
             auto container = world.Spawn(Ui::UiListItems{}, Kernel::ChildOf{id});
             if (!container) return Base::Err(std::move(container).error());
-            if (const std::optional<std::size_t> count = RowCount(element, document, bindings, appearance)) {
+            if (const std::optional<std::size_t> count = RowCount(element, document, bindings)) {
                 if (auto grown = Rows(*container, element, 0, *count); !grown) return grown;
             }
         }
@@ -589,12 +592,16 @@ SystemResult DespawnElements(Exclusive& world, const Kernel::EntityId root) {
 // A list's rows brought to its binding's length: added or despawned at the tail only, so row i stays the same entity.
 // element is the list's own (its UiNode's), which keeps the template.
 SystemResult SyncRows(Spawner& spawner, const Kernel::EntityId list, const Ui::UiElement& element) {
-    const std::optional<std::size_t> count = RowCount(element, spawner.document, spawner.bindings, spawner.appearance);
+    const std::optional<std::size_t> count = RowCount(element, spawner.document, spawner.bindings);
     if (!count) return {};
     auto children = ChildrenOf(spawner.world, list);
     if (!children) return Base::Err(std::move(children).error());
     if (children.value().empty()) return {};
+    // The rows' container is the list's first child (Spawner::Element spawns it first).
     const Kernel::EntityId container = children.value().front();
+    auto isContainer = spawner.world.Read<Ui::UiListItems>(container, [](const Ui::UiListItems&) { return true; });
+    if (!isContainer) return Base::Err(std::move(isContainer).error());
+    if (!isContainer.value()) return {};
     auto rows = ChildrenOf(spawner.world, container);
     if (!rows) return Base::Err(std::move(rows).error());
     const std::size_t have = rows.value().size();
@@ -650,10 +657,6 @@ Base::Result<Carried, Kernel::KernelError> CarriedFrom(Exclusive& world, const s
 // Systems after it in the stage read the entities. frameStart: the first of the frame, which clears the roots'
 // failures of the last frame.
 SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
-    auto read = world.Read<Ui::UiAppearance>([](const Ui::UiAppearance& now) { return now; });
-    if (!read) return Base::Err(std::move(read).error());
-    GYO_ASSERT(read.value().has_value() && "world_ui puts UiAppearance before any System runs");
-    const Ui::UiAppearance appearance = std::move(*read.value());
     struct RootRef final {
         Kernel::EntityId id{};
         Ui::UiDocumentRef document;
@@ -706,13 +709,17 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
             std::shared_ptr<const Ui::UiDocument> document;
             std::string canvas;
             std::optional<Kernel::EntityId> focused;
+            bool failed = false;
         };
-        auto spawned = world.Modify<Ui::UiRootState>(root.id, [frameStart](Ui::UiRootState& state) {
-            if (frameStart) state.failure.reset();
-            return Spawned{state.spawnedDocument, state.spawnedCanvas, state.focused};
+        auto spawned = world.Read<Ui::UiRootState>(root.id, [](const Ui::UiRootState& state) {
+            return Spawned{state.spawnedDocument, state.spawnedCanvas, state.focused, state.failure.has_value()};
         });
         if (!spawned) return Base::Err(std::move(spawned).error());
         if (!spawned.value()) continue;
+        if (frameStart && spawned.value()->failed) {
+            auto cleared = world.Modify<Ui::UiRootState>(root.id, [](Ui::UiRootState& state) { state.failure.reset(); });
+            if (!cleared) return Base::Err(std::move(cleared).error());
+        }
         auto shown = world.Read<WorldAsset::AssetView>([&root](const WorldAsset::AssetView& assets) {
             return DocumentOf(root.document, assets);
         });
@@ -724,7 +731,7 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
 
         const Spawned& before = *spawned.value();
         if (document != nullptr && document == before.document && root.canvas == before.canvas) {
-            Spawner spawner{world, root.id, *document, bindings, appearance};
+            Spawner spawner{world, root.id, *document, bindings};
             for (const NodeRef& node : nodes) {
                 if (node.root != root.id || node.list == nullptr) continue;
                 if (auto synced = SyncRows(spawner, node.id, *node.list); !synced) return synced;
@@ -756,7 +763,7 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
         }
         std::optional<Kernel::EntityId> focus;
         if (canvas != nullptr) {
-            Spawner spawner{world, root.id, *document, bindings, appearance};
+            Spawner spawner{world, root.id, *document, bindings};
             for (const Ui::UiElement& element : canvas->children) {
                 if (auto done = spawner.Element(root.id, element, std::nullopt, &spawnedNodes); !done) return done;
             }
@@ -768,7 +775,7 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
                 if (!element) return Base::Err(std::move(element).error());
                 const std::shared_ptr<const Ui::UiElement> field = element.value().value_or(nullptr);
                 if (field != nullptr && field->type == Ui::UiElementType::TextField) {
-                    auto reads = Ui::ResolveUiNodeReads(*field, nullptr, *document, bindings, appearance);
+                    auto reads = Ui::ResolveUiNodeReads(*field, nullptr, *document, bindings);
                     const auto* value = reads && reads.value().value ? std::get_if<std::string>(&*reads.value().value) : nullptr;
                     if (value != nullptr && *value == carried.edit->startValue) {
                         if (auto put = world.Insert(*focus, std::move(*carried.edit)); !put) {
@@ -809,27 +816,39 @@ Kernel::SystemOptions InSet(std::string name, const std::string& schedule, const
     return system;
 }
 
-// The author's appearance file (UiOptions::appearance) read over the engine's into UiAppearance once it is loaded, and
-// again after each reload (a new revision); UiAppearance is left as it is in between, so the author's own changes to
-// it hold. A file that does not load: its failure into UiAppearanceState and the roots stay out (no falling back to
-// the engine's, UI-11).
+// The author's appearance file (UiOptions::appearance) applied over the engine's into UiAppearance once it is loaded,
+// and again after each reload (a new revision); UiAppearance is left as it is in between, so the author's own changes
+// to it hold. Not loaded (yet, or it failed): the roots stay out, its first failure told (no falling back to the
+// engine's, UI-11). A reload that failed keeps the appearance read before (world_asset keeps the value) and is told.
 SystemResult LoadUiAppearance(Kernel::Res<AppearanceSource> source, Kernel::Res<WorldAsset::AssetRequests> requests,
                               Kernel::Res<WorldAsset::AssetView> assets, Kernel::Local<AppearanceLoad> loadMemory,
                               Kernel::ResMut<Ui::UiAppearance> appearance, Kernel::ResMut<UiAppearanceState> state) {
     AppearanceLoad& load = *loadMemory;
-    if (!load.handle) load.handle = requests->Load<Ui::UiAppearanceAsset>(Asset::AssetId(source->asset));
-    const Asset::Handle<Ui::UiAppearanceAsset>& handle = *load.handle;
-    if (const Ui::UiAppearanceAsset* file = assets->Get(handle)) {
+    const Asset::AssetId id(source->asset);
+    if (!load.handle) load.handle = requests->Load<Ui::UiAppearancePatch>(id);
+    const Asset::Handle<Ui::UiAppearancePatch>& handle = *load.handle;
+    if (const Ui::UiAppearancePatch* patch = assets->Get(handle)) {
         if (const std::uint64_t revision = assets->Revision(handle); revision != load.revision) {
-            auto read = Ui::ReadUiAppearance(file->json, file->source, &source->engine);
-            GYO_ASSERT(read.has_value() && "UiAppearanceLoader checks a file as ReadUiAppearance reads it");
-            appearance.Get() = std::move(read).value();
+            appearance.Get() = Ui::ApplyUiAppearance(source->engine, *patch);
             load.revision = revision;
         }
-        if (!state.Read().ready || state.Read().failure) state.Get() = UiAppearanceState{.ready = true, .failure = {}};
+        const std::vector<Asset::FailureRecord> reloads = assets->ReloadFailures();
+        const auto reload = std::find_if(reloads.begin(), reloads.end(),
+                                         [&id](const Asset::FailureRecord& record) { return record.id == id; });
+        if (reload != reloads.end()) {
+            if (load.toldReload != reload->attempt) {
+                state.Get() = UiAppearanceState{
+                    .ready = true,
+                    .failure = Asset::AssetLoadFailure::Make(reload->code, "the reload failed; the appearance read before is kept",
+                                                             id.Text())};
+                load.toldReload = reload->attempt;
+            }
+        } else if (!state.Read().ready || state.Read().failure) {
+            state.Get() = UiAppearanceState{.ready = true, .failure = {}};
+            load.toldReload = 0;
+        }
         return {};
     }
-    // Not loaded (yet, or after a reload that failed): the roots stay out; the first failure is told.
     const Asset::AssetLoadFailure* failure = assets->Failure(handle);
     if (state.Read().ready || (failure != nullptr && !state.Read().failure)) {
         state.Get() = UiAppearanceState{.ready = false,
@@ -868,8 +887,10 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
         r.Set({.name = std::string(UiSet::kName), .schedule = options.composeSchedule});
     }
     // The engine's appearance: its own file, which writes every field.
-    auto engine = Ui::ReadUiAppearance(Detail::EngineAppearanceText(), "world_ui/data/ui_appearance.defaults.json", nullptr);
-    GYO_ASSERT(engine.has_value() && "world_ui's own appearance file is a valid gyo.ui_appearance file with every field");
+    auto parsed = Ui::ParseUiAppearance(Detail::EngineAppearanceText(), "world_ui/data/ui_appearance.defaults.json");
+    GYO_ASSERT(parsed.has_value() && "world_ui's own appearance file is a valid gyo.ui_appearance file");
+    auto engine = Ui::CompleteUiAppearance(*parsed);
+    GYO_ASSERT(engine.has_value() && "world_ui's own appearance file writes every field");
     std::vector<Kernel::OrderTarget> afterInput{Input::InputSet{}};
     if (options.defaultInputMapping) {
         r.AddSystem<&MapUiInput>(InSet(std::string(MapUiInputSystem::kName), options.inputSchedule, options.inputStage, afterInput));
@@ -878,8 +899,6 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     // SyncUiNodes before UpdateUi, and again before LayoutUi and ComposeUi (each edge written once, as the later
     // System's after).
     r.AddSystem<&SyncUiNodes>(InSet(std::string(SyncUiNodesSystem::kName), options.inputSchedule, options.inputStage, {}));
-    r.AddSystem<&SyncUiNodesForLayout>(InSet(std::string(SyncUiNodesForLayoutSystem::kName), options.composeSchedule,
-                                             options.composeStage, {}));
     afterInput.push_back(SyncUiNodesSystem{});
     // The author's appearance file read before UpdateUi.
     if (!options.appearance.empty()) {
@@ -890,6 +909,14 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     }
     r.AddSystem<&UpdateUi>(InSet(std::string(UpdateUiSystem::kName), options.inputSchedule, options.inputStage,
                                  std::move(afterInput)));
+    // Input and composition in one stage (the author's choice): the second sync after the update, so the frame starts
+    // with SyncUiNodes and the update before the layout.
+    std::vector<Kernel::OrderTarget> beforeLayout;
+    if (options.inputSchedule == options.composeSchedule && options.inputStage == options.composeStage) {
+        beforeLayout.push_back(UpdateUiSystem{});
+    }
+    r.AddSystem<&SyncUiNodesForLayout>(InSet(std::string(SyncUiNodesForLayoutSystem::kName), options.composeSchedule,
+                                             options.composeStage, std::move(beforeLayout)));
     r.AddSystem<&LayoutUi>(InSet(std::string(LayoutUiSystem::kName), options.composeSchedule, options.composeStage,
                                  {Camera::UpdateSet{}, SyncUiNodesForLayoutSystem{}}));
     r.AddSystem<&ComposeUi>(InSet(std::string(ComposeUiSystem::kName), options.composeSchedule, options.composeStage,
@@ -898,8 +925,9 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
                       Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent(world, Ui::UiInput{});
         PutIfAbsent(world, Ui::UiText{});
-        // Without an author's file the engine's is what the roots are drawn with from the first frame.
-        world.SetResource(appearance);
+        // Without an author's file the engine's is what the roots are drawn with from the first frame (one the author
+        // put before stays, as UiInput and UiText do); the state and the source follow the options.
+        PutIfAbsent(world, appearance);
         world.SetResource(UiAppearanceState{.ready = asset.empty(), .failure = {}});
         if (!asset.empty()) world.SetResource(AppearanceSource{appearance, asset});
         return {};

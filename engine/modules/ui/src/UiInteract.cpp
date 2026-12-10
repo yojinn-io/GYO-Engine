@@ -239,9 +239,19 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
     const UiDocument& document = *state.spawnedDocument;
     const UiCanvas* canvas = FindCanvas(document, state.spawnedCanvas);
     GYO_ASSERT(canvas != nullptr);
+    const bool pointerMoved = input.pointerAvailable && state.pointer &&
+        (input.pointerPixels.x != state.pointer->x || input.pointerPixels.y != state.pointer->y);
+    // The pointer as this frame leaves it, on every way out, a failure's too (the next frame tells a move from it).
+    struct PointerTrack final {
+        UiRootState& state;
+        const UiInput& input;
+        ~PointerTrack() {
+            state.pointer = input.pointerAvailable ? std::optional<Math::Vec2>(input.pointerPixels) : std::nullopt;
+        }
+    } const track{state, input};
     // This frame's layout first: only the elements it lays out (those composition draws) take part in hits, focus,
     // events and editing.
-    auto evaluated = LayoutUiNodes(queries, root, document, bindings, state.viewport, appearance, text);
+    auto evaluated = LayoutUiNodes(queries, root, document, bindings, state.viewport, text);
     if (!evaluated) return Base::Err(std::move(evaluated).error());
     const std::vector<UiEvaluatedElement>& layouts = evaluated.value().elements;
     const auto elementOf = [&queries](const Kernel::EntityId node) -> const UiElement* {
@@ -258,13 +268,8 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
     const auto act = [root](const UiElement& element, const Kernel::EntityId node, UiActionPayload payload) {
         return UiAction{root, element.action, element.id, std::move(payload), node};
     };
-    const auto trackPointer = [&state, &input] {
-        state.pointer = input.pointerAvailable ? std::optional<Math::Vec2>(input.pointerPixels) : std::nullopt;
-    };
     state.pressed.reset();
     std::vector<UiAction> events;
-    const bool pointerMoved = input.pointerAvailable && state.pointer &&
-        (input.pointerPixels.x != state.pointer->x || input.pointerPixels.y != state.pointer->y);
 
     // The text field being edited (Design Invariant 4): left out of this frame, or a change of its binding, discards
     // the edit; cancel discards it; the text inputs apply in order; activate submits it as the field's string action.
@@ -285,7 +290,6 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
     if (editing != nullptr) {
         if (input.cancelPressed) {
             edit.reset();
-            trackPointer();
             return events;
         }
         for (const UiTextInput& entry : input.text) ApplyTextInput(*edit, entry, *editing, filter);
@@ -295,7 +299,6 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
             state.pressed = editField;
             events.push_back(act(*editing, *editField, std::move(edit->text)));
             edit.reset();
-            trackPointer();
             return events;
         }
     }
@@ -303,7 +306,6 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
     if (input.cancelPressed) {
         state.captured.reset();
         if (canvas->cancelAction) events.push_back(UiAction{root, *canvas->cancelAction, {}, std::monostate{}, {}});
-        trackPointer();
         return events;
     }
 
@@ -338,7 +340,7 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
                                                 appearance.textField.inset, text);
                 edit->selectAll = false;
             }
-        } else {
+        } else if (hitElement->type == UiElementType::HorizontalSlider) {
             state.captured = hit->node;
             auto moved = SliderPointerEvent(document, bindings, *hitElement, hit->boundsPixels, input.pointerPixels.x);
             if (!moved) return Base::Err(std::move(moved).error());
@@ -409,7 +411,6 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
         if (!begun) return Base::Err(std::move(begun).error());
         edit = std::move(begun).value();
     }
-    trackPointer();
     return events;
 }
 

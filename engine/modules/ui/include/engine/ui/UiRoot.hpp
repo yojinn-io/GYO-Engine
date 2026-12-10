@@ -22,6 +22,7 @@
 #include "engine/asset/Handle.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/ui/UiAppearance.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiNode.hpp"

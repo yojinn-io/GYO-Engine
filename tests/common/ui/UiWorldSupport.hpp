@@ -54,12 +54,15 @@ public:
     UiWorld(std::string_view json, std::string_view canvas, Ui::UiViewport viewport, Ui::UiText text)
         : UiWorld(Parse(json), canvas, viewport, std::move(text)) {}
 
+    // appearance: an author's appearance file (UiOptions::appearance); oneStage: input in composition's stage (Main /
+    // PostUpdate) too.
     UiWorld(std::shared_ptr<const Ui::UiDocument> document, std::string_view canvas, Ui::UiViewport viewport,
-            Ui::UiText text, const UiWorldAppearance* appearance = nullptr)
-        : product_(Make(appearance)) {
+            Ui::UiText text, const UiWorldAppearance* appearance = nullptr, const bool oneStage = false)
+        : product_(Make(appearance, oneStage)) {
         Kernel::World& world = World();
         world.SetResource(std::move(text));
         world.SetResource(LayoutAsk{});
+        world.SetResource(ShowAsk{});
         world.SetResource(ActionLog{});
         Resize(viewport);
         Camera(world);
@@ -93,6 +96,18 @@ public:
         Ui::UiRoot root = *World().Get<Ui::UiRoot>(kRoot);
         root.document = Parse(json);
         World().Insert(kRoot, std::move(root));
+    }
+
+    // One frame with no input in which a System of the test shows json and writes bindings in Update (after the
+    // update of the frame's input, before its layout: what a game's System may do).
+    void ShowInUpdate(std::string_view json, const Ui::UiBindingTable& bindings) {
+        ShowAsk& ask = *World().ResourceMut<ShowAsk>();
+        ask.document = Parse(json);
+        ask.bindings = bindings;
+        *World().ResourceMut<Ui::UiInput>() = {};
+        World().ResourceMut<ActionLog>()->actions.clear();
+        auto ran = product_->RunFrame();
+        REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
     }
 
     // The root's text fields keep what filter returns (UiRoot::filter) from the next frame.
@@ -205,6 +220,25 @@ private:
     }
 
     // What LayoutNow asks of the test's System, and its answer.
+    struct ShowAsk final {
+        static constexpr bool kInSummary = false;
+        std::shared_ptr<const Ui::UiDocument> document;
+        std::optional<Ui::UiBindingTable> bindings;
+    };
+
+    // A System of the test in Update: the document and the bindings asked for (ShowInUpdate).
+    static Kernel::SystemResult ShowAsked(Kernel::ResMut<ShowAsk> ask, Kernel::Query<Kernel::Write<Ui::UiRoot>> roots,
+                                          Kernel::Query<Kernel::Write<Ui::UiBindings>> bindings) {
+        if (ask->document == nullptr) return {};
+        roots.GetMut<Ui::UiRoot>(kRoot).Get().document = std::move(ask->document);
+        Ui::UiBindings values;
+        for (const auto& [id, value] : *ask->bindings) values.Set(id, value);
+        bindings.GetMut<Ui::UiBindings>(kRoot).Get() = std::move(values);
+        ask->document = nullptr;
+        ask->bindings.reset();
+        return {};
+    }
+
     struct LayoutAsk final {
         static constexpr bool kInSummary = false;
         std::optional<Ui::UiBindingTable> bindings;
@@ -218,7 +252,7 @@ private:
                                           Kernel::Query<Kernel::Read<Ui::UiNode>> nodes,
                                           Kernel::Query<Kernel::Read<Ui::UiListRow>> rows,
                                           Kernel::Query<Kernel::Read<Ui::UiListItems>> listItems,
-                                          Kernel::Res<Ui::UiAppearance> appearance, Kernel::ResMut<Ui::UiText> text) {
+                                          Kernel::ResMut<Ui::UiText> text) {
         if (!ask.Read().bindings) return {};
         const Ui::UiBindingTable bindings = *ask.Read().bindings;
         Ui::UiBindings values;
@@ -226,7 +260,7 @@ private:
         roots.GetMut<Ui::UiBindings>(kRoot).Get() = std::move(values);
         const Ui::UiRootState& state = *states.Get<Ui::UiRootState>(kRoot);
         ask->answer = Ui::LayoutUiNodes(Ui::UiNodeQueries{children, nodes, rows, listItems}, kRoot,
-                                        *state.spawnedDocument, bindings, state.viewport, *appearance, text.Get());
+                                        *state.spawnedDocument, bindings, state.viewport, text.Get());
         ask->bindings.reset();
         return {};
     }
@@ -267,7 +301,7 @@ private:
         units.modules.push_back({std::move(name), std::make_unique<M>()});
     }
 
-    static std::unique_ptr<Engine::Orchestration::Product> Make(const UiWorldAppearance* appearance) {
+    static std::unique_ptr<Engine::Orchestration::Product> Make(const UiWorldAppearance* appearance, const bool oneStage) {
         namespace O = Engine::Orchestration;
         O::RegisteredUnits units;
         O::RegisterRow ui;
@@ -292,6 +326,7 @@ private:
         // The test writes the frame's UiInput.
         Engine::WorldUi::UiOptions uiOptions;
         uiOptions.defaultInputMapping = false;
+        if (oneStage) uiOptions.inputStage = uiOptions.composeStage;
         if (appearance != nullptr) {
             uiOptions.appearance = appearance->asset;
             description.options.Set(appearance->content);
@@ -299,6 +334,7 @@ private:
         game.options.Set(std::move(uiOptions));
         game.build = [](O::WorldSetup& setup) {
             setup.Registrar().Resource<LayoutAsk>({.name = "TestLayoutAsk"});
+            setup.Registrar().Resource<ShowAsk>({.name = "TestShowAsk"});
             setup.Registrar().Resource<ActionLog>({.name = "TestActionLog"});
             Kernel::SystemOptions options;
             options.name = "TestAskLayout";
@@ -307,6 +343,8 @@ private:
             mount.stage = std::string(O::DefaultSchedules::update);
             options.mounts.push_back(std::move(mount));
             setup.Registrar().AddSystem<&AskLayout>(options);
+            options.name = "TestShowAsked";
+            setup.Registrar().AddSystem<&ShowAsked>(options);
             options.name = "TestLogActions";
             setup.Registrar().AddSystem<&LogActions>(std::move(options));
         };

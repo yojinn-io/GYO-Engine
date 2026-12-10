@@ -6,9 +6,10 @@
 // Resources UiInput, UiText, UiAppearance and UiAppearanceState,
 // declares the public set UiSet and mounts, in it:
 //
-// - LoadUiAppearance (UiOptions::inputSchedule / inputStage, first in UiSet; mounted only with UiOptions::appearance):
-//   the author's appearance file read over the engine's into UiAppearance once it is loaded and again each time it
-//   is reloaded; why it did not load into UiAppearanceState (Design Invariant UI-11: no falling back to the engine's).
+// - LoadUiAppearance (UiOptions::inputSchedule / inputStage, before UpdateUi; mounted only with
+//   UiOptions::appearance): the author's appearance file applied over the engine's into UiAppearance once it is
+//   loaded and again each time it is reloaded; why it did not load, or why a reload failed (the appearance read before
+//   is kept), into UiAppearanceState (Design Invariant UI-11: no falling back to the engine's).
 // - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's InputSet): input's Messages and
 //   state -> UiInput, the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
 //   edit keys, Ctrl or Command + A / V). Not mounted with UiOptions::defaultInputMapping off: the author writes
@@ -29,8 +30,8 @@
 //   TextInputRequest while a field is edited.
 //
 // UiAppearance (ui's, what documents do not write) is the engine's (data/ui_appearance.defaults.json, carried in the
-// program) from the first frame, or the author's file over it once that is read; until then UpdateUi and ComposeUi
-// leave every root out (no input, nothing drawn). The author may change UiAppearance at any time; the next frame
+// program) from the first frame, or the author's file over it once that is read; until then UpdateUi, LayoutUi and
+// ComposeUi leave every root out (no input, nothing laid out, nothing drawn). The author may change UiAppearance at any time; the next frame
 // draws with it.
 //
 // UiInput's pointer is in logical pixels of the window (as input's CursorPosition); UpdateUi turns it into each root's

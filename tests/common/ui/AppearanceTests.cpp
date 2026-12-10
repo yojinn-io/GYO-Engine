@@ -1,11 +1,18 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "engine/os/FileWatch.hpp"
 #include "engine/ui/UiAppearance.hpp"
 #include "engine/world_ui/WorldUiModule.hpp"
 
@@ -54,6 +61,7 @@ constexpr std::string_view kDocument = R"json({
 const UiBindingTable kBindings{{"address", std::string()}};
 constexpr UiColor kWhite{1.0F, 1.0F, 1.0F, 1.0F};
 constexpr std::string_view kAuthor = "game.ui.appearance";
+constexpr std::string_view kAuthorPath = "ui/appearance.json";
 
 // Each field of the data contract as an engine's file writes it (the values the code had before they were data).
 struct FieldText final {
@@ -140,11 +148,41 @@ std::size_t GlyphsIn(const UiFrame& frame, const UiColor color) {
 struct AuthorWorld final {
     explicit AuthorWorld(const std::string& name, const std::optional<std::string>& bytes)
         : content(name), executor(AssetTest::ControlledExecutor::Mode::Hold) {
-        if (bytes) content.Add(std::string(kAuthor), "ui_appearance", "ui/appearance.json", *bytes);
+        if (bytes) content.Add(std::string(kAuthor), "ui_appearance", std::string(kAuthorPath), *bytes);
         content.Write();
         appearance.asset = std::string(kAuthor);
         appearance.content.contentRoot = content.Root();
         appearance.content.executor = &executor;
+        // The file's changes come from the test (Changed), not from the OS.
+        appearance.content.watch.enabled = true;
+        appearance.content.watch.source = [changes = changes] {
+            const std::lock_guard guard(changes->mutex);
+            GYO::Engine::OS::FileWatchDrain drain;
+            if (changes->paths.empty()) return drain;
+            drain.changes.push_back({changes->paths.front(), GYO::Engine::OS::FileChangeKind::Changed});
+            changes->paths.pop_front();
+            return drain;
+        };
+    }
+    // The author's file rewritten with bytes (none: removed), told as changed.
+    void Change(const std::optional<std::string>& bytes) {
+        const std::filesystem::path path = std::filesystem::path(content.Root()) / kAuthorPath;
+        if (bytes) {
+            std::ofstream(path, std::ios::binary | std::ios::trunc) << *bytes;
+        } else {
+            std::filesystem::remove(path);
+        }
+        const std::lock_guard guard(changes->mutex);
+        changes->paths.emplace_back(kAuthorPath);
+    }
+    // Frames until done(), at most eight; whether it is.
+    template <class Done>
+    bool Until(UiWorld& ui, Done done) {
+        for (int i = 0; i < 8 && !done(); ++i) {
+            executor.RunAll();
+            Frame(ui);
+        }
+        return done();
     }
     // Frames until the author's file is read or failed, at most four.
     void Load(UiWorld& ui) {
@@ -153,16 +191,35 @@ struct AuthorWorld final {
             Frame(ui);
         }
     }
+    struct Changes final {
+        std::mutex mutex;
+        std::deque<std::string> paths;
+    };
     WorldAssetTest::Content content;
     AssetTest::ControlledExecutor executor;
+    std::shared_ptr<Changes> changes = std::make_shared<Changes>();
     UiSupport::UiWorldAppearance appearance;
 };
+
+// json read as the engine's file (every field must be there).
+UiResult<UiAppearance> ReadEngine(const std::string_view json, const std::string_view source) {
+    auto patch = ParseUiAppearance(json, source);
+    if (!patch) return GYO::Engine::Base::Err(std::move(patch).error());
+    return CompleteUiAppearance(*patch);
+}
+
+// json read as an author's file over base.
+UiResult<UiAppearance> ReadAuthor(const std::string_view json, const std::string_view source, const UiAppearance& base) {
+    auto patch = ParseUiAppearance(json, source);
+    if (!patch) return GYO::Engine::Base::Err(std::move(patch).error());
+    return ApplyUiAppearance(base, *patch);
+}
 
 } // namespace
 
 TEST_CASE("ui_appearance: the engine's file writes every field, with the values documents were drawn with") {
     // The engine's own file, read as the engine's (every field must be there).
-    auto engine = ReadUiAppearance(UiSupport::ReadFile(GYO_UI_TEST_APPEARANCE), "engine", nullptr);
+    auto engine = ReadEngine(UiSupport::ReadFile(GYO_UI_TEST_APPEARANCE), "engine");
     REQUIRE_MESSAGE(engine, "[ui-appearance-engine-complete] " << (engine ? std::string() : engine.error().jsonPointer));
     const UiAppearance& values = engine.value();
     CHECK(values.textField.caretWidth == 0.08F);
@@ -188,10 +245,10 @@ TEST_CASE("ui_appearance: the engine's file writes every field, with the values 
     CHECK(ui.State().shown);
 
     // Read as the engine's, a file without any one field is refused at that field.
-    REQUIRE(ReadUiAppearance(FileWithout(std::nullopt), "full", nullptr));
+    REQUIRE(ReadEngine(FileWithout(std::nullopt), "full"));
     for (std::size_t index = 0; index < kFields.size(); ++index) {
         const std::string pointer = "/" + std::string(kFields[index].section) + "/" + std::string(kFields[index].key);
-        auto read = ReadUiAppearance(FileWithout(index), "partial", nullptr);
+        auto read = ReadEngine(FileWithout(index), "partial");
         REQUIRE_MESSAGE(!read, "[ui-appearance-engine-missing] " << pointer);
         CHECK_MESSAGE(read.error().jsonPointer == pointer, "[ui-appearance-engine-missing] " << read.error().jsonPointer);
         CHECK(read.error().source == "partial");
@@ -201,7 +258,7 @@ TEST_CASE("ui_appearance: the engine's file writes every field, with the values 
 TEST_CASE("ui_appearance: an author's file replaces the fields it writes and keeps the engine's for the rest") {
     UiWorld plain = World();
     const UiAppearance engine = AppearanceOf(plain);
-    auto read = ReadUiAppearance(AuthorFile(R"("text_field": {"caret_width": 0.2})"), "author", &engine);
+    auto read = ReadAuthor(AuthorFile(R"("text_field": {"caret_width": 0.2})"), "author", engine);
     REQUIRE(read);
     CHECK_MESSAGE(read.value().textField.caretWidth == 0.2F, "[ui-appearance-override]");
     UiAppearance expected = engine;
@@ -229,7 +286,7 @@ TEST_CASE("ui_appearance: an author's file that is wrong is refused at the field
         std::string_view members;
         std::string_view pointer;
     };
-    const std::array<Wrong, 9> wrongs{{
+    const std::array<Wrong, 10> wrongs{{
         {R"("button": {"caret_width": 0.1})", "/button"},
         {R"("text_field": {"caret": 0.1})", "/text_field/caret"},
         {R"("text_field": {"caret_width": "wide"})", "/text_field/caret_width"},
@@ -239,16 +296,21 @@ TEST_CASE("ui_appearance: an author's file that is wrong is refused at the field
         {R"("text": {"ellipsis": 1})", "/text/ellipsis"},
         {R"("slider": {"track": [0.1, 0.2, 0.3]})", "/slider/track"},
         {R"("slider": {"label": [0.1, 0.2, 0.3, 2]})", "/slider/label/3"},
+        {R"("text": {"ellipsis": "a\nb"})", "/text/ellipsis"},
     }};
     for (const Wrong& wrong : wrongs) {
-        auto read = ReadUiAppearance(AuthorFile(wrong.members), "author.json", &engine);
+        auto read = ReadAuthor(AuthorFile(wrong.members), "author.json", engine);
         REQUIRE_MESSAGE(!read, "[ui-appearance-error] " << wrong.members);
         CHECK_MESSAGE(read.error().jsonPointer == wrong.pointer, "[ui-appearance-error] " << read.error().jsonPointer);
         CHECK(read.error().source == "author.json");
     }
-    CHECK(ReadUiAppearance(R"({"schema": "gyo.ui", "version": 1})", "author.json", &engine).error().code ==
+    auto notJson = ReadAuthor("{", "author.json", engine);
+    REQUIRE(!notJson);
+    CHECK(notJson.error().code == UiFailureCode::InvalidJson);
+    CHECK_MESSAGE(!notJson.error().detail.empty(), "[ui-appearance-error-json] the parser's detail is kept");
+    CHECK(ReadAuthor(R"({"schema": "gyo.ui", "version": 1})", "author.json", engine).error().code ==
           UiFailureCode::UnsupportedSchema);
-    CHECK(ReadUiAppearance(R"({"schema": "gyo.ui_appearance", "version": 2})", "author.json", &engine).error().code ==
+    CHECK(ReadAuthor(R"({"schema": "gyo.ui_appearance", "version": 2})", "author.json", engine).error().code ==
           UiFailureCode::UnsupportedVersion);
 
     // Through the World: the load fails naming the asset and the field; no root is drawn (not the engine's look).
@@ -280,8 +342,27 @@ TEST_CASE("ui_appearance: no root is drawn until the author's file is read") {
     CHECK_FALSE(StateOf(ui).ready);
     CHECK_MESSAGE(!ui.State().shown, "[ui-appearance-pending]");
     CHECK_MESSAGE(ui.State().drawList.commands.empty(), "[ui-appearance-pending]");
+    // Nothing is laid out (the element entities are not shown) and no input is taken: a press on the text field
+    // starts no edit. Where the field is comes from a World drawn with the engine's (the look moves no box).
+    auto laid = ui.Laid();
+    REQUIRE(laid);
+    CHECK_MESSAGE(laid.value().elements.empty(), "[ui-appearance-pending-layout]");
+    UiWorld plain = World();
+    auto plainLayout = plain.EvaluateLayout(kBindings);
+    REQUIRE(plainLayout);
+    const auto field = std::find_if(plainLayout.value().elements.begin(), plainLayout.value().elements.end(),
+                                    [](const UiEvaluatedElement& element) { return element.id == "field"; });
+    REQUIRE(field != plainLayout.value().elements.end());
+    UiInput press;
+    press.pointerAvailable = true;
+    press.pointerPixels = {field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F};
+    press.pointerPrimaryPressed = true;
+    REQUIRE(ui.Update(press, kBindings));
+    CHECK_MESSAGE(ui.Editing().empty(), "[ui-appearance-pending-input]");
     author.Load(ui);
     REQUIRE(StateOf(ui).ready);
+    REQUIRE(ui.Update(press, kBindings));
+    CHECK_MESSAGE(ui.Editing() == "field", "[ui-appearance-pending-input] taken once read");
     Frame(ui);
     CHECK_MESSAGE(ui.State().shown, "[ui-appearance-pending] drawn once read");
     const std::vector<UiImageDraw> images = UiSupport::All<UiImageDraw>(ui.State().drawList);
@@ -311,6 +392,68 @@ TEST_CASE("ui_appearance: UiAppearance changed at run time draws from the next f
     placeholder = UiSupport::Parse(kDocument)->colors.at("gray");
     placeholder.alpha *= 0.25F;
     CHECK_MESSAGE(GlyphsIn(after.value(), placeholder) == 2, "[ui-appearance-runtime] the placeholder's alpha");
+}
+
+TEST_CASE("ui_appearance: a reload of the author's file is applied; a reload that fails keeps the look and is told") {
+    const UiColor green{0.0F, 1.0F, 0.0F, 1.0F};
+    const UiColor blue{0.0F, 0.0F, 1.0F, 1.0F};
+    const UiColor red{1.0F, 0.0F, 0.0F, 1.0F};
+    AuthorWorld author("ui-appearance-reload", AuthorFile(R"("image": {"tint": "#00FF00"})"));
+    UiWorld ui = World(&author.appearance);
+    author.Load(ui);
+    REQUIRE(StateOf(ui).ready);
+    CHECK(AppearanceOf(ui).image.tint == green);
+
+    author.Change(AuthorFile(R"("image": {"tint": "#0000FF"})"));
+    CHECK_MESSAGE(author.Until(ui, [&] { return AppearanceOf(ui).image.tint == blue; }), "[ui-appearance-reload]");
+    CHECK(StateOf(ui).ready);
+    CHECK_FALSE(StateOf(ui).failure.has_value());
+
+    // The file gone: the reload fails; the look read before stays and is drawn, the failure is told.
+    author.Change(std::nullopt);
+    REQUIRE_MESSAGE(author.Until(ui, [&] { return StateOf(ui).failure.has_value(); }), "[ui-appearance-reload-failure]");
+    CHECK(StateOf(ui).ready);
+    CHECK_MESSAGE(StateOf(ui).failure->detail.find(std::string(kAuthor)) != std::string::npos,
+                  "[ui-appearance-reload-failure] " << StateOf(ui).failure->detail);
+    CHECK(AppearanceOf(ui).image.tint == blue);
+    Frame(ui);
+    CHECK(ui.State().shown);
+    const std::vector<UiImageDraw> images = UiSupport::All<UiImageDraw>(ui.State().drawList);
+    REQUIRE(images.size() == 1);
+    CHECK(images[0].tint == blue);
+
+    // Back again: applied, the failure cleared.
+    author.Change(AuthorFile(R"("image": {"tint": "#FF0000"})"));
+    CHECK(author.Until(ui, [&] { return AppearanceOf(ui).image.tint == red; }));
+    CHECK_MESSAGE(!StateOf(ui).failure.has_value(), "[ui-appearance-reload-failure] cleared by a reload that worked");
+}
+
+TEST_CASE("ui_world: input in composition's stage is taken before the layout of the same frame") {
+    // The text field drawn pressed in another colour: a press is drawn in its own frame only when the update runs
+    // before the composition (the update clears the pressed element first).
+    std::string json(kDocument);
+    const std::string normal = R"("background": { "normal": "normal" })";
+    REQUIRE(json.find(normal) != std::string::npos);
+    json.replace(json.find(normal), normal.size(), R"("background": { "normal": "normal", "pressed": "gray" })");
+    const UiColor gray = UiSupport::Parse(kDocument)->colors.at("gray");
+    UiWorld ui(UiSupport::Parse(json), "main", {100.0F, 100.0F}, UiSupport::TextWithFont(), nullptr, true);
+    auto laid = ui.EvaluateLayout(kBindings);
+    REQUIRE(laid);
+    const auto field = std::find_if(laid.value().elements.begin(), laid.value().elements.end(),
+                                    [](const UiEvaluatedElement& element) { return element.id == "field"; });
+    REQUIRE(field != laid.value().elements.end());
+    UiInput press;
+    press.pointerAvailable = true;
+    press.pointerPixels = {field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F};
+    press.pointerPrimaryPressed = true;
+    REQUIRE(ui.Update(press, kBindings));
+    CHECK(ui.Editing() == "field");
+    auto frame = ui.Frame();
+    REQUIRE(frame);
+    const std::vector<UiQuadDraw> quads = UiSupport::All<UiQuadDraw>(frame.value().drawList);
+    const bool pressedDrawn =
+        std::any_of(quads.begin(), quads.end(), [&](const UiQuadDraw& quad) { return quad.color == gray; });
+    CHECK_MESSAGE(pressedDrawn, "[ui-world-one-stage] the press is drawn in its frame");
 }
 
 } // namespace GYO::Test::Ui

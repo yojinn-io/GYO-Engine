@@ -473,8 +473,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiLayout.cpp",
-      "find": "        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            auto resolved = ResolveElement(element, position.item, document, bindings, appearance);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
-      "replace": "        bool ended = false;\n        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            if (ended) return;\n            auto resolved = ResolveElement(element, position.item, document, bindings, appearance);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                ended = true;\n                return;",
+      "find": "        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
+      "replace": "        bool ended = false;\n        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            if (ended) return;\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                ended = true;\n                return;",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "ui_text_field: a field whose binding is gone"
@@ -667,9 +667,9 @@
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiLayout.cpp",
-      "find": "        reads.textColor = color.value().value_or(appearance.text.color);\n",
-      "replace": "        reads.textColor = color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F});\n",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "    const UiColor textColor = reads.textColor.value_or(context.appearance.text.color);\n",
+      "replace": "    const UiColor textColor = reads.textColor.value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F});\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-text\\-color\\-default\\-white\\]"
@@ -706,9 +706,9 @@
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiLayout.cpp",
-      "find": "color.value().value_or(appearance.image.tint) : color.value();",
-      "replace": "color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}) : color.value();",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "reads.color.value_or(context.appearance.image.tint), clipPixels});",
+      "replace": "reads.color.value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}), clipPixels});",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-image\\-tint\\-default\\-white\\]"
@@ -1385,8 +1385,8 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.skipped.clear();\n        state.stack.clear();\n        const std::optional<CameraView> camera",
-      "replace": "        state.stack.clear();\n        const std::optional<CameraView> camera",
+      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
+      "replace": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_world: an element whose binding*",
       "expect": "\\[ui\\-world\\-skipped\\-this\\-frame\\]"
@@ -1398,8 +1398,8 @@
         "declaration 3.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.stack.clear();\n        const std::optional<CameraView> camera",
-      "replace": "        const std::optional<CameraView> camera",
+      "find": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
+      "replace": "        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-draw\\-order\\]|\\[ui\\-list\\-items\\]"
@@ -1424,8 +1424,8 @@
         "ui-node-entities-declaration 3.9 UI-11"
       ],
       "file": "engine/modules/ui/src/UiAppearance.cpp",
-      "find": "    if (base == nullptr) {\n        for (std::size_t index = 0; index < kFields.size(); ++index) {",
-      "replace": "    if (false) {\n        for (std::size_t index = 0; index < kFields.size(); ++index) {",
+      "find": "        if (!written[index]) {",
+      "replace": "        if (false) {",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-engine\\-missing\\]"
@@ -1437,8 +1437,8 @@
         "ui-node-entities-declaration 3.9 UI-11"
       ],
       "file": "engine/modules/ui/src/UiAppearance.cpp",
-      "find": "UiAppearance out = base != nullptr ? *base : UiAppearance{};",
-      "replace": "UiAppearance out{};",
+      "find": "    UiAppearance out = base;",
+      "replace": "    UiAppearance out{};",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-override\\-rest\\]"
@@ -1494,6 +1494,153 @@
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-appearance\\-ellipsis\\]"
+    },
+    {
+      "id": "ui-reload-focus-dropped",
+      "what": "a document shown again gives the focus to default_focus, not back to the element it was on",
+      "guards": [
+        "ui-node-entities-declaration 3.5 UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "            if (carried.focused) focus = Lookup(spawnedNodes, *carried.focused);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-reload\\-focus\\]"
+    },
+    {
+      "id": "ui-reload-edit-dropped",
+      "what": "a document shown again ends the edit of the field still there",
+      "guards": [
+        "ui-node-entities-declaration 3.5 UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (carried.edit && focus && focus == Lookup(spawnedNodes, *carried.focused)) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-reload\\-edit\\]"
+    },
+    {
+      "id": "ui-reload-edit-binding-ignored",
+      "what": "a document shown again keeps the edit though its binding changed since it began",
+      "guards": [
+        "ui-node-entities-declaration 3.5 UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (value != nullptr && *value == carried.edit->startValue) {",
+      "replace": "if (value != nullptr) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-reload\\-edit\\-binding\\-changed\\]"
+    },
+    {
+      "id": "ui-action-node-root",
+      "what": "an action names the root, not the element entity it came from",
+      "guards": [
+        "ui-node-entities-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "return UiAction{root, element.action, element.id, std::move(payload), node};",
+      "replace": "return UiAction{root, element.action, element.id, std::move(payload), root};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-action\\-node\\]"
+    },
+    {
+      "id": "ui-appearance-pending-input",
+      "what": "input is taken while the author's appearance is not read",
+      "guards": [
+        "ui.zh-Hant.md 4.8",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "    if (!appearanceState->ready) return {};\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-pending\\-input\\]"
+    },
+    {
+      "id": "ui-appearance-pending-layout",
+      "what": "the roots are laid out while the author's appearance is not read",
+      "guards": [
+        "ui.zh-Hant.md 4.8",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n        if (!appearanceState->ready) return;\n",
+      "replace": "        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-pending\\-layout\\]"
+    },
+    {
+      "id": "ui-appearance-reload-ignored",
+      "what": "a reload of the author's file is not applied",
+      "guards": [
+        "ui.zh-Hant.md 4.8",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "revision != load.revision) {",
+      "replace": "load.revision == 0) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-reload\\]"
+    },
+    {
+      "id": "ui-appearance-reload-failure-silent",
+      "what": "a reload of the author's file that fails is not told",
+      "guards": [
+        "ui-node-entities-declaration 3.9",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (reload != reloads.end()) {",
+      "replace": "        if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-reload\\-failure\\]"
+    },
+    {
+      "id": "ui-appearance-control-char-taken",
+      "what": "a string field with a control character is taken",
+      "guards": [
+        "ui.zh-Hant.md 4.8"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "                if (control) {",
+      "replace": "                if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-error\\]"
+    },
+    {
+      "id": "ui-appearance-json-detail-dropped",
+      "what": "a file that is not JSON loses the parser's detail",
+      "guards": [
+        "ui.zh-Hant.md 4.8"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "source, {}, document.error().detail));",
+      "replace": "source, {}));",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-error\\-json\\]"
+    },
+    {
+      "id": "ui-one-stage-update-after-layout",
+      "what": "input in composition's stage is not ordered before the layout",
+      "guards": [
+        "ui.zh-Hant.md 4.6"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        beforeLayout.push_back(UpdateUiSystem{});\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_world:*",
+      "expect": "\\[ui\\-world\\-one\\-stage\\]"
     }
   ]
 }
