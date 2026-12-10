@@ -109,6 +109,7 @@
 
 - 照現在 `UiRuntime::Update`（`UiRuntime.cpp:1142-1332`）的順序與規則，讀寫實體上的元件與 `UiRootState`：編輯中的取消／輸入／確定、畫布的 `cancel_action`、指標命中（`HitTestUiLayout` 對上一幀的 `UiComputedNode`）、按下給焦點、按鈕、滑桿抓住與拖、文字框開始編輯與放游標、`focus_order` 的前後、滑桿的鍵盤調整、Enter。`ApplyTextInput`、`QuantizeSlider`、`CaretFromPointer` 原樣用。
 - 行為不變：UI-4、UI-5、焦點與指標的現行規則（指標移過給焦點等，picking P4 才改，Q4、Q7）。
+- **實作時的修正（B3，2026-12-11）**：命中用**這一幀**的版面——`InteractUiNodes` 開頭用同一幀查詢（`LayoutUiNodes`，UI-10）排一次再命中，不讀上一幀的 `UiComputedNode`。理由：`UiRuntime::Update` 是先用這一幀的 binding 排版再命中；讀上一幀時，binding 在同一幀改變（例：`visible` 由 false 變 true）的那一幀命中會差一幀，違反第 9 節停止條件 6。另外：`UiRootState` 多一個 `pointer`（指標靜止不搶焦點要記上一幀的位置）；`failure` 改在 `SyncUiNodes` 清（`UpdateUi` 在沒有生成畫布時跳過）；`spawnedDocument` 只在驗證通過時記；不再是根之後再當根時焦點回預設（舊 runtime 留著；作者端的邊界）；`UiRootState` 不拆（`ui_render` 經 Extract 讀它，拆要動 `ui_render`，停止條件 4）。dev_log B3 有逐項說明。
 - **作者在單一元素上**：可以 insert 自己的元件（例：`Pickable`、自己的標記）、讀 `UiComputedNode`、換掉 `UiNode`。Kernel 沒有盯著某個實體的 observer（前提表），所以「在按鈕上掛 observer」的寫法是**標記元件＋全域 observer 用 `Target()` 篩**（#481 研究頁第 5.3 節，Bevy 自己的測試也這樣寫）。事件沿 `ChildOf` 從元素往上傳要等 #481 與 picking（第 10 節）；本份的 `UiAction` 仍是 Message。
 
 ### 3.8 退場的東西
