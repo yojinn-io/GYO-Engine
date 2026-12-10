@@ -1219,7 +1219,7 @@
    "replace": "        if (const auto held = released.find(joined->userId); false && held != released.end()) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a newer handshake*",
-   "expect": "gave the user a new player|respawned"
+   "expect": "gave the user a new player|respawned|the user has 2 players"
   },
   {
    "id": "pvp-exchange-press-not-accumulated",
