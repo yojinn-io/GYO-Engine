@@ -158,7 +158,7 @@ PR-1（B1＋B2）合併（`40893ee2b`）。使用者 2026-12-11「合併 #475 #4
 | 純淨 H1（互動與繪製兩套模型）、設計 D | 解：互動也讀實體（第一步），`UiRuntime` 與文件那一份版面（`DocumentTree`）拿掉。template 內的元素以實體為身分，同 id 的列各自是不同實體 |
 | 純淨 M5（`UiRootState` 職責太多） | 部分：互動的狀態是元素實體的 id（焦點、抓住、按下）與欄位上的 `UiEditing`，不再是一個 runtime 物件；`UiRootState` 本身不拆——`ui_render` 經 Extract 讀它，拆要動 `ui_render`（停止條件 4） |
 | 純淨 L4（`Tree` 契約隱式、`DocumentTree::Entity` 回假值、visit 參數多） | 前提變了：`DocumentTree` 拿掉後只剩 `NodeTree`，泛型沒有存在的理由——`ElementSizer`、`ElementWalk`、`WalkTree` 直接用 `NodeTree`（`Visit` 照留） |
-| 設計 C／純淨 M3（列數與樣板從文件用 id 反查、每幀全掃、深拷貝） | 樣板：清單的 `UiNode` 保留 `itemTemplate`（生成列的配方，不是實例；子元素照舊拿掉，元素實體不帶第二棵樹），`SyncRows` 直接用實體上的樣板，熱重載接回編輯也從實體讀元素；`world_ui` 的 `FindElement` 拿掉。`UiNodeTests` 的 `[ui-nodes-tree]` 一案「清單的 `itemTemplate` 是空的」改成「保留樣板（1 個）」——B1 自己寫的判定（第 8.2 節 (b)），隨設計改，不是 (a)。深拷貝只在生成時發生（每個元素一次），不是每幀。每幀掃 `UiNode` 找清單：照留（一份 UI 的元素數十個；改成變更驅動要 Kernel 的 `Changed` 篩選，現在 `ExclusiveWorld` 沒有，寫進限界） |
+| 設計 C／純淨 M3（列數與樣板從文件用 id 反查、每幀全掃、深拷貝） | 樣板：清單的 `UiNode` 保留 `itemTemplate`（生成列的配方，不是實例；子元素照舊拿掉，元素實體不帶第二棵樹），`SyncRows` 直接用實體上的樣板，熱重載接回編輯也從實體讀元素；`world_ui` 的 `FindElement` 拿掉。`UiNodeTests` 的 `[ui-nodes-tree]` 一案「清單的 `itemTemplate` 是空的」改成「保留樣板（1 個）」——B1 自己寫的判定，不在第 8.2 節 (a) 的清單裡，但它是改判定（原寫「(b)」標錯，B5 設計審查第 9 點；改判定的檢證在 B5 段）。深拷貝只在生成時發生（每個元素一次），不是每幀。每幀掃 `UiNode` 找清單：照留（一份 UI 的元素數十個；改成變更驅動要 Kernel 的 `Changed` 篩選，現在 `ExclusiveWorld` 沒有，寫進限界） |
 | 純淨 M1（列容器的形狀幾種讀法、列號兩份） | 列容器統一成「清單的第一個子實體、帶 `UiListItems`」（`NodeTree::Rows` 原本在子實體裡找，改成和 `SyncRows` 同一個定義）。列號兩份照留：`UiListRow::index` 與 `UiNode::listItem` 在生成時寫一次，列不重編號（第 i 列一直是同一個實體），不會分歧；`listItem` 是產品 `HitAt` 讀的公開欄位（`UiNode` 的註解寫明） |
 | 命名：`LayoutUiNodes` 同名 | `world_ui` 的 layout System 改名 `LayoutUi`（同 `UpdateUi`、`ComposeUi`），`ui` 的函式 `Ui::LayoutUiNodes` 不動。`ui.zh-Hant.md` 照改；宣告是當時的計畫，不改 |
 | 命名：`EntityStore`／`Kernel::EntityId` 混用、`FindElement` 同名異義 | 已隨第一步消失（`UiLayout.hpp` 只用 `Kernel::EntityId`；`world_ui` 的 `FindElement` 拿掉） |
@@ -210,3 +210,144 @@ PR-1（B1＋B2）合併（`40893ee2b`）。使用者 2026-12-11「合併 #475 #4
 
 - 本機 macOS arm64（preset `test`）：全量建置通過，無新警告（只有第三方 DXC 的 ld 警告）。`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client)"` 14/14（多了 `ui.appearance`）。`gyo_ui_tests` 共 80 例。
 - 工時：約 7 h（估 12 h）。
+
+## B5：突變、文件、審查與處置
+
+### 審查
+
+- 設計審查：Opus／high（唯讀）。範圍 `40893ee2b..9f6b87ab5`（B3＋B4）。報告在主 checkout `build/evidence/v8-arch-gyo2-ui-node-entities-pr2/b5-design-review.md`。共 15 點，沒有 blocker（medium 4、low-medium 1、low 10）。
+- 純淨 Code Review：Fable／high（`pure-code-reviewer`）。prompt 只寫範圍 `40893ee2b..HEAD`（當時是 `9f6b87ab5`）。報告在同一資料夾的 `b5-pure-code-review.md`。共 18 點（high 4、medium 7、low 7），另附 3 個 bug。
+- 兩份報告分開比對後一起處置，處置的 commit 是 `ba2b0a980`。
+
+### 處置表
+
+先列純淨 Code Review（以「純淨」標示），再列設計審查（以「設計」標示）。
+
+| 指摘 | 處置 |
+|---|---|
+| 純淨 H1：`UiRootState` 是 god component | **帶到後續**。`ui_render` 經 Extract 讀它，拆開要動 `ui_render`，會踩停止條件 4（同 PR-1 的 M5）。 |
+| 純淨 H2：`ui` 綁在 `Kernel::Query` 上；佈好的元素有三種表示 | **帶到後續，交主會話判**。分層（`ui` 直接走元素實體）是 PR-1 核准的設計。三種表示是 `UiEvaluatedElement`、`UiComputedNode`、`stack`，分別是查詢的回傳、元件、繪製順序，用途不同，這次不合併。 |
+| 純淨 H3：`InteractUiNodes` 是一長段 in/out 程序 | **部分修**：<br>• 指標位置改由一個在作用域結束時寫回的物件記錄，所有出口都會更新（包括失敗）。<br>• 型別分派的 `else` 改成明確的 `HorizontalSlider` 分支。<br>• 「`BeginEdit` 不設 `editField`」那條路之後不再讀 `editField`，沒有影響。<br>改寫成 reducer 帶到後續。 |
+| 純淨 H4、設計 15：外觀先驗證、丟掉，再讀一次並用斷言保證；`base` 指標有兩種意思 | **修**：<br>• 改成 `ParseUiAppearance` → `UiAppearancePatch`，再用 `ApplyUiAppearance`（作者那份）或 `CompleteUiAppearance`（Engine 那份）。<br>• loader 直接輸出 patch，不讀兩次，`LoadUiAppearance` 裡的斷言拿掉。<br>• `base` 這個參數不存在了。 |
+| 純淨 M1：`SyncNodes` 職責多，用 `Modify` 來讀，每幀全掃，外觀穿過 `RowCount` | **修兩項**：<br>• 改用 `Read`，只在要清 `failure` 時才 `Modify`。<br>• 外觀不再進同步路徑（見設計 7）。<br>每幀全掃已寫在限界。不合法的文件每幀再驗證，帶到後續（PR-1 起的限界「每幀重試」）。 |
+| 純淨 M2：`UiNodeReads` 是弱型別的袋子；純淨 M3：型別 switch 有五處 | **帶到後續**。改成 variant 要改公開型別，也要動 P3、I4-ui 會用的介面，兩項一起做。 |
+| 純淨 M4：外觀的把關與所有權不一致 | **修兩項**：<br>• `UiAppearance` 改用 `PutIfAbsent`，作者先放的保留，同 `UiInput`、`UiText`。<br>• `ready`／`failure` 在重載失敗時的意思寫明（見設計 2）。<br>整個 World 只有一份外觀：照 UI-RC4。 |
+| 純淨 M5：輸入與繪製設在同一個 stage 時沒有順序邊 | **修**：<br>• 同一個 stage 時，`SyncUiNodesForLayout` 排在 `UpdateUi` 之後。<br>• 新測試 `[ui-world-one-stage]`。<br>• 拿掉這條邊的突變是等價的，見「完整重跑」。<br>• 寫測試時發現：同一個 stage 時，開始或結束的編輯晚一幀才畫出來。原因是 `UiEditing` 用 Commands 寫，要到 stage 結束才套用。這是 B3 帶進來的差別，沒有產品用同一個 stage。寫進 `ui.zh-Hant.md` 第 8 節的限界；要在同一幀畫出來，需要 Kernel 在 stage 內有同步點。 |
+| 純淨 M6：欄位表的細節 | **修**：<br>• 長度用 `std::to_array` 推導。<br>• 範圍只放在數字與矩形的 target 上。<br>• schema 和版本的訊息由常數組成。<br>• 不是 JSON 時帶上 parser 的 detail。<br>• loader 把 detail 接在回報後面。<br>讀值與寫入是兩個 `visit`（讀成值、寫進欄位），職責不同，照留。 |
+| 純淨 M7：讀值放在平行陣列、`drawOrder` 多餘、`UiFrame::skipped` 沒用到 | **帶到後續**。第 8.2 節 (a) 的測試讀 `skipped`，改了就要改測試的讀法。 |
+| 純淨 L1：`UiNode::element` 非空的假設不一致 | **帶到後續**（nit）。 |
+| 純淨 L2：線性查找 | **不改**。一份 UI 只有數十個元素。 |
+| 純淨 L3：`SyncRows` 用 `front()` 前沒確認是列容器 | **修**：先確認有 `UiListItems`。 |
+| 純淨 L4：寫死的值 | **不改**。留下的是演算法常數（至少 1 像素、置中的 0.5），設計審查也這樣確認。 |
+| 純淨 L5：命名的殘留（RuntimeTests 裡的 `ui_runtime` 名稱等） | **帶到後續**。改名會牽動突變的 `cases` 與標籤，另一批做。 |
+| 純淨 L6：`UiLayout.hpp` include 了 `World.hpp` | **不改**。`Kernel::EntityId` 只在 Kernel 的 `detail/Storage.hpp` 定義，要縮 include 得在 Kernel 加公開標頭，會踩停止條件（改 Kernel）。 |
+| 純淨 L7：外觀的路徑只有測試在用 | **不改**。它是給作者的機制（UI-11）；產品還沒有要換外觀。 |
+| 純淨 bug：失敗時沒記錄指標 | **修**（見 H3）。 |
+| 純淨 bug：抓住的滑桿寬度 ≤ 0 時整個根失敗 | **帶到後續**。這是從舊程式搬來的行為。 |
+| 純淨 bug：不合法的文件每幀驗證兩次 | **帶到後續**（見 M1）。 |
+| 設計 1：還沒讀好時 `LayoutUi` 照樣排版 | **修**：<br>• 沒讀好時不排，元素寫成 `shown = false`，`stack` 為空。<br>• 測試 `[ui-appearance-pending-layout]`，突變 1 條。 |
+| 設計 2：重載失敗不會回報 | **修**：<br>• 從 `ReloadFailures()` 找自己的 id，寫進 `failure`，`ready` 保持 true，繼續用舊的外觀（照 Bevy）。<br>• 之後重載成功就清掉。<br>• 測試 `[ui-appearance-reload]`、`[ui-appearance-reload-failure]`，突變 2 條。 |
+| 設計 3：`ui-reload-edit-binding-ignored` 可能存活 | **補測試**：新增 `ShowInUpdate` 那一案，由 `Update` 裡的 System 換文件並改 binding，檢查這一幀不畫出編輯區。結果見下面的突變。 |
+| 設計 4：第 5 節沒有 UI-8、UI-9 | **修**：補上最終文字，焦點與編輯接回的部分屬 PR-2。 |
+| 設計 5：沒讀好時不收輸入，但沒有測試 | **修**：測試 `[ui-appearance-pending-input]`，突變 1 條。 |
+| 設計 6：命中用這一幀的版面，偏離 Bevy | **寫進文件**：<br>• `ui.zh-Hant.md` 第 8 節。<br>• 宣告第 10 節的 P4 那一列：由 P4 決定命中用哪一幀，選上一幀時要寫改判定的檢證。 |
+| 設計 7：公開簽名多收外觀 | **修**：<br>• `UiNodeReads` 的文字色與圖片 tint 保留「沒寫」，繪製時才套外觀。<br>• `LayoutUiNodes`、`ResolveUiNodeReads`、`SyncNodes`／`RowCount` 不再收外觀，`SyncNodes` 也不再複製外觀。<br>• `UiNodeReads::textColor` 改成 optional，是公開型別的變更；產品與 overlay 沒有讀它。 |
+| 設計 8：從 `runtime.has_value()` 換成 `shown`，意思不完全相同 | **寫明**，見下面「`shown` 的意思」，列進合併前核准。 |
+| 設計 9：B3 把 `UiNodeTests` 的改動標成 (b) | **修正標示**，補上改判定的檢證（下面）。 |
+| 設計 10：文件與程式有四處不一致 | **修**：<br>• `ui.zh-Hant.md` 第 4.1 節（`text_color`、`placeholder_color`、image `tint`）與第 4.4 節（省略號）改成指向外觀。<br>• 第 4.6 節 `UiNode` 改成「從文件複製的一份」。<br>• `performance-overlay.zh-Hant.md` 改讀元素實體。<br>• 批次表〈後續小事〉那一列標成 UI 這一處已做完。 |
+| 設計 11：標頭寫「first in UiSet」 | **修**：改成「before UpdateUi」。 |
+| 設計 12：B3 的突變還沒 commit | **修**：在 `ba2b0a980` 一起 commit，並跑了完整目錄。 |
+| 設計 13：沒有 B3 的工時 | **補上**（見最後）。 |
+| 設計 14：字串欄沒有內容檢查 | **修**：<br>• 拒收控制字元，測試加一案，突變 1 條。<br>• 空字串照收，寫進限界。 |
+
+### `shown` 的意思（設計 8）
+
+舊的 `runtime.has_value()` 表示「文件讀好、runtime 建好」，在 PreUpdate 就成立，沒有相機也成立。新的 `shown` 表示「上一幀的 PostUpdate 畫出來了，而且沒有失敗」。產品讀它的地方有三處：
+
+- `ClientWorld.cpp` 的 `ReadControls`：在 PreUpdate 跑，和 `UiSet` 之間沒有排序。
+- `ClientWorld.cpp` 的另一處。
+- `Screens.cpp`。
+
+和舊的相比，差在兩點：
+
+1. 框出現的那一幀，`uiHasPointer` 晚一幀才變成 true。
+2. 沒有相機時，改成 false。
+
+照停止條件 6 判：
+
+- 第 2 點：沒有相機時畫面上本來就沒有框，舊的那個 true 本身就不對。
+- 第 1 點：只差框出現的第一幀，PvP client 的三個 ClientTests 都通過（它們都是用迴圈等到 `shown` 為止）。
+
+我的判斷是「同一個性質換了讀法，邊界上差一幀」。這不能只由我判，所以列進合併前核准，請使用者看。
+
+### 改判定的檢證：`UiNodeTests` 的 `[ui-nodes-tree]`（B3 第三步）
+
+1. 守的性質：元素實體不帶第二棵樹。
+2. 放鬆的部分：清單的 `UiNode` 保留 `itemTemplate`，也就是 1 個列的配方。原判定是「是空的」。
+3. 收緊的部分：沒有。`SyncRows` 改成從實體讀樣板，不再從文件用 id 反查。
+4. 放鬆的性質還有沒有被別的判定守住：同一案的 `node->element->children.empty()` 照舊檢查「不帶子元素」。樣板是生成列的配方，不是實例：每一列由 `SyncRows` 生成成實體（`[ui-nodes-list]`），樣板本身不畫、不命中。
+5. 根據與證據：`tests/common/ui/UiNodeTests.cpp:237`、`:242`；`git show 40893ee2b:tests/common/ui/UiNodeTests.cpp` 的 `:242`。
+
+### 第 8.2 節 (a)
+
+處置沒有改動任何 (a) 案的期望值。`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client|world_ui|asset)"` 22/22 通過。
+
+### 新測試
+
+- `ui.appearance`：
+  - `[ui-appearance-pending-layout]`、`[ui-appearance-pending-input]`
+  - `[ui-appearance-reload]`、`[ui-appearance-reload-failure]`
+  - `[ui-appearance-error-json]`
+  - 控制字元那一案（`[ui-appearance-error]` 第 10 案）
+  - `[ui-world-one-stage]`
+- `ui.text_field`：PostUpdate 時熱重載並改 binding（`[ui-reload-edit-binding-changed] not drawn`）。
+- 測試用的小 World（`UiWorldSupport.hpp`）新增兩項：
+  - 建構時可以把輸入放到繪製的 stage（`oneStage`）。
+  - `ShowInUpdate`：由 `Update` 裡的 System 換文件並寫 binding。
+- `gyo_ui_tests` 共 82 例。
+
+### 突變
+
+- 新增 7 條（B5）：
+  - `ui-appearance-pending-input`、`ui-appearance-pending-layout`
+  - `ui-appearance-reload-ignored`、`ui-appearance-reload-failure-silent`
+  - `ui-appearance-control-char-taken`、`ui-appearance-json-detail-dropped`
+  - `ui-one-stage-update-after-layout`
+- 程式改了、`find` 對不上的 7 條，照原意改寫：
+  - `ui-skip-ends-walk`
+  - `ui-text-color-default-black`、`ui-image-tint-default-black`（改到繪製）
+  - `ui-layout-skipped-kept`、`ui-layout-stack-kept`
+  - `ui-appearance-engine-missing-passes`、`ui-appearance-author-replaces-whole`（改到 patch 的補齊與套用）
+- 處置 commit 時目錄共 125 條，`find` 全部對得上；其他目錄裡 UI 相關的條目也逐條查過。
+- 完整重跑後拿掉兩條（`ui-one-stage-update-after-layout`：等價；`ui-appearance-pending-drawn`：併進 `pending-layout`），所以 B5 新增的實際是 6 條。
+- 合併前的完整重跑：結果見下面「完整重跑」。
+
+### 完整重跑
+
+第一次跑 125 條，結果 121/125 killed。記錄在主 checkout `build/evidence/v8-arch-gyo2-ui-node-entities-pr2/b5-full-ui-mutations.log`。沒殺死的 4 條，原因與處置如下：
+
+| 突變 | 結果 | 原因 | 處置 |
+|---|---|---|---|
+| `ui-edit-area-inset` | 建置失敗 | B4 讓 `FieldTextBounds` 多收內縮，這條的 `replace` 沒跟著改 | `replace` 改成傳 `look.inset` |
+| `ui-preview-absent-filled` | 存活 | B3 把預覽那一案從 `ui.contract` 搬到 `RuntimeTests`，這條的 `target` 和 `cases` 還指著 `gyo_ui_contract_tests` 的舊名字，所以沒有跑到殺它的測試 | 改到 `gyo_ui_tests`／`ui_runtime: an editor's preview*` |
+| `ui-appearance-pending-drawn` | 存活 | 處置設計審查第 1 點後，`LayoutUi` 在沒讀好時不排版，也不設相機，所以 `ComposeUi` 自己的 ready 判斷變成重複的把關，這條是等價突變 | 把關收成一處：<br>• `LayoutUi` 在沒讀好時把相機記成沒有。<br>• 拿掉 `ComposeUi` 的 ready 判斷和 `UiAppearanceState` 參數。<br>• 這條併進 `ui-appearance-pending-layout`，那條的 `expect` 加上 `[ui-appearance-pending]`。 |
+| `ui-one-stage-update-after-layout` | 存活 | 等價突變。Kernel 的 Plan 照登記順序排沒有邊的 System（`Plan.hpp:14`），`UpdateUi` 比 `LayoutUi` 先登記，所以拿掉這條邊之後順序也不變 | 從目錄拿掉。邊照留，因為它是寫明的契約，不靠登記順序（Declarations 寫明登記順序不對作者保證）。測試 `[ui-world-one-stage]` 照留 |
+
+另外改了兩條的 `find`：`ui-layout-skipped-kept`、`ui-layout-stack-kept`，因為註解跟著改了。
+
+目錄現在是 123 條。重跑的範圍是 `find` 在 `WorldUiModule.cpp` 上的全部條目，加上前兩條，共 30 條，結果 30/30 killed（`b5-rerun-mutations.log`）。
+
+其餘 93 條的 `find` 都不在這次的改動範圍裡，第一次完整重跑時已經 killed，所以沒有再跑。
+
+驗證：
+
+- 改完把關後重新建置，沒有新警告。
+- `ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client|world_ui|asset)"` 22/22。
+
+### 工時
+
+- B3：沒有記錄（設計審查第 13 點）。commit 時間不代表工作量，所以不倒推；停止條件 1 只能看 PR-2 的合計。
+- B4：約 7 h（估 12 h）。
+- B5：約 4 h（估 8 h）。
+- 都沒有精確計時。
+

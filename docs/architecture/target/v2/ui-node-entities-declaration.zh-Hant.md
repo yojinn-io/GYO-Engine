@@ -151,6 +151,7 @@
 **作者那份還沒讀好、或讀失敗時**：不畫任何根（同「根的文件還沒讀好」的現行處理），不先用 Engine 的值畫一段——那等於多一段備援值（picking 第 4.6 節「未確認」的同一題）。沒給作者那份時，開 World 就用 Engine 那份，第一幀照常畫。
 
 - **實作時的修正（B4，2026-12-11）**：作者那份的載入是 `ui` 的 `UiAppearanceLoader`（資產類型 `ui_appearance`，產品給 `UiOptions::appearance` 時自己登記，同 `UiDocumentLoader`）；loader 先用同一個讀法查一遍，錯誤經 `world_asset` 回來，所以 `UiAppearanceState::failure` 是 `Asset::AssetLoadFailure`（detail 帶資產 id、路徑、欄位），另有 `ready`。沒讀好時 `UpdateUi` 也跳過（沒畫出的根不收輸入，原文只寫不畫）。重載照資產的 revision 再讀，中間作者自己改的 `UiAppearance` 留著。滑塊的縱向寫成「置中在軌道上」（`track.y − track.height × (thumb_height − 1) × 0.5`，0.5 是不搬的置中），值等於原來的 `track.y − track.height`。`LayoutUiNodes`、`ResolveUiNodeReads`、`InteractUiNodes`、`ComposeUiNodes` 的公開簽名多收 `const UiAppearance&`。dev_log B4 有逐項說明。
+- **審查處置（B5，2026-12-11）**：讀法改成「解析成 patch → 套用」（`ParseUiAppearance`／`ApplyUiAppearance`／`CompleteUiAppearance`），loader 直接留 patch，不讀兩次、不再有斷言。`UiNodeReads` 的文字色與圖片 tint 留成「沒寫」、繪製時才套外觀，所以 `LayoutUiNodes`、`ResolveUiNodeReads` 不再收外觀（只剩 `InteractUiNodes` 的內縮與 `ComposeUiNodes`；P3、I4-ui 開始用這兩個簽名之前改）。沒讀好時 `LayoutUi` 也不排（`UiComputedNode.shown = false`）。重載失敗時照 Bevy 留著舊的外觀，`failure` 寫原因、`ready` 留 true（第 4 點的錯誤回報在重載這條路也做到）。字串欄拒收控制字元。dev_log B5 有處置表。
 
 ---
 
@@ -315,7 +316,7 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 80 h
 | picking P1（`picking` 函式庫） | **並行**，不碰同一批檔案。P1 照 Q1＝B 拿掉 `PickPart` |
 | picking P2（`world_picking`，在 #481 之後） | 並行（不碰 `ui`／`world_ui`） |
 | picking P3（UI backend） | **等本份的 PR-1（B1＋B2）與 P2 都合併**（修訂 2；P3 要的元素實體與 `UiComputedNode` 在 PR-1 就有）。 backend 照 Bevy `ui_picking` 走實體的 `UiComputedNode`、讀 `Pickable` 元件；`gyo.ui` 的 `pickable` 在生成時寫成元件（`pickable` 鍵本身由 P3 加，版本照 #472 之後的號） |
-| picking P4（一般畫面走 picking） | 在 P3 之後。它改的是本份 B3 的互動 System（指標那一半），不再有翻譯層。B3 的指標部分不等 P3，照舊在實體上寫、行為不變（主會話 2026-12-10 同意）。它的 `world_ui/data/ui_pointer.defaults.json` 照本份 B4 的讀法（同目錄、同五點）；和 `ui_appearance.defaults.json` 要不要併成一份由 P4 判 |
+| picking P4（一般畫面走 picking） | 在 P3 之後。它改的是本份 B3 的互動 System（指標那一半），不再有翻譯層。B3 的指標部分不等 P3，照舊在實體上寫、行為不變（主會話 2026-12-10 同意）。它的 `world_ui/data/ui_pointer.defaults.json` 照本份 B4 的讀法（同目錄、同五點）；和 `ui_appearance.defaults.json` 要不要併成一份由 P4 判。B3 的命中用這一幀的版面（偏離 Bevy `ui_picking` 讀上一幀，理由在 dev_log B3）；P4 改成走 picking 時要自己定命中用哪一幀，選上一幀時 `[ui-visible-*]` 等判定要寫改判定的檢證（`ui.zh-Hant.md` 第 8 節） |
 | I4-ui #474 第一段 | 不受影響。若比本份早合併，它的 `EvaluateLayout`／`HitTestUiLayout` 呼叫由 B2 改成同一幀查詢（語意不變，#472 的承諾照守）；若比本份晚，直接用查詢 |
 | I4-ui #474 第二段 | 等 picking P3（因此也等本份的 PR-1）。讀「哪一格」改成讀列實體的 `UiListRow` |
 | `world_performance_overlay` | B2 改呼叫處；行為不變 |

@@ -104,7 +104,7 @@
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "context.frame.editArea = UiEditArea{field, placed.origin.x + caret.x - field.x};",
-      "replace": "context.frame.editArea = UiEditArea{FieldTextBounds(field), placed.origin.x + caret.x - field.x};",
+      "replace": "context.frame.editArea = UiEditArea{FieldTextBounds(field, look.inset), placed.origin.x + caret.x - field.x};",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "\\[ui\\-edit\\-area\\]"
@@ -605,8 +605,8 @@
       "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);",
       "replace": "        bindings.emplace(declaration.id, declaration.preview.value_or(UiBindingValue{1.0}));",
-      "target": "gyo_ui_contract_tests",
-      "cases": "ui_contract: a binding without a preview*",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an editor's preview*",
       "expect": "\\[ui\\-preview\\-absent\\-skipped\\]"
     },
     {
@@ -1385,8 +1385,8 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
-      "replace": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
+      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "replace": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_world: an element whose binding*",
       "expect": "\\[ui\\-world\\-skipped\\-this\\-frame\\]"
@@ -1398,8 +1398,8 @@
         "declaration 3.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
-      "replace": "        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
+      "find": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "replace": "        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-draw\\-order\\]|\\[ui\\-list\\-items\\]"
@@ -1455,19 +1455,6 @@
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-no\\-fallback\\]"
-    },
-    {
-      "id": "ui-appearance-pending-drawn",
-      "what": "the roots are drawn while the author's file is not read yet",
-      "guards": [
-        "ui-node-entities-declaration 3.9 UI-11"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "if (!appearanceState->ready || state.spawnedDocument == nullptr || !state.camera) return;",
-      "replace": "if (state.spawnedDocument == nullptr || !state.camera) return;",
-      "target": "gyo_ui_tests",
-      "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-pending\\]"
     },
     {
       "id": "ui-appearance-selection-alpha-ignored",
@@ -1563,17 +1550,17 @@
     },
     {
       "id": "ui-appearance-pending-layout",
-      "what": "the roots are laid out while the author's appearance is not read",
+      "what": "the roots are laid out and drawn while the author's appearance is not read",
       "guards": [
         "ui.zh-Hant.md 4.8",
         "UI-11"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n        if (!appearanceState->ready) return;\n",
-      "replace": "        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).\n",
+      "find": "            appearanceState->ready ? CameraOf(root, cameras, targets) : std::nullopt;",
+      "replace": "            CameraOf(root, cameras, targets);",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-pending\\-layout\\]"
+      "expect": "\\[ui\\-appearance\\-pending\\-layout\\]|\\[ui\\-appearance\\-pending\\]"
     },
     {
       "id": "ui-appearance-reload-ignored",
@@ -1628,19 +1615,6 @@
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-error\\-json\\]"
-    },
-    {
-      "id": "ui-one-stage-update-after-layout",
-      "what": "input in composition's stage is not ordered before the layout",
-      "guards": [
-        "ui.zh-Hant.md 4.6"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        beforeLayout.push_back(UpdateUiSystem{});\n",
-      "replace": "",
-      "target": "gyo_ui_tests",
-      "cases": "ui_world:*",
-      "expect": "\\[ui\\-world\\-one\\-stage\\]"
     }
   ]
 }

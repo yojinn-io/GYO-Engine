@@ -402,7 +402,7 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
                        Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::ResMut<Ui::UiText> textMut,
                        Kernel::Local<UiRequestState> requestState,
                        Kernel::ResMut<Input::TextInputRequest> textInputRequest,
-                       Kernel::Res<UiAppearanceState> appearanceState, Kernel::Res<Ui::UiAppearance> appearance) {
+                       Kernel::Res<Ui::UiAppearance> appearance) {
     Ui::UiText& text = textMut.Get();
     std::optional<Input::TextInputRequest> wish;
     roots.ForEach([&](Kernel::EntityId, Kernel::Mut<Ui::UiRootState> stateMut) {
@@ -411,8 +411,9 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
         state.shown = false;
         state.drawList.commands.clear();
         state.editArea.reset();
-        // The author's appearance not read yet, no canvas spawned, or LayoutUi found no camera for the root this frame.
-        if (!appearanceState->ready || state.spawnedDocument == nullptr || !state.camera) return;
+        // No canvas spawned, or LayoutUi drew the root on no camera this frame (none found, or the author's appearance
+        // not read yet).
+        if (state.spawnedDocument == nullptr || !state.camera) return;
         const std::vector<Ui::UiLaidOutElement> elements = LaidOut(nodes, editing, state);
         auto composed = Ui::ComposeUiNodes(state, elements, *appearance, text);
         if (!composed) {
@@ -465,9 +466,9 @@ SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::
         Ui::UiRootState& state = stateMut.Get();
         state.skipped.clear();
         state.stack.clear();
-        // The author's appearance not read yet: nothing is laid out (its elements are not shown, UI-11).
-        if (!appearanceState->ready) return;
-        const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
+        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).
+        const std::optional<CameraView> camera =
+            appearanceState->ready ? CameraOf(root, cameras, targets) : std::nullopt;
         if (!camera) {
             state.camera.reset();
             return;

@@ -30,8 +30,8 @@
 //   TextInputRequest while a field is edited.
 //
 // UiAppearance (ui's, what documents do not write) is the engine's (data/ui_appearance.defaults.json, carried in the
-// program) from the first frame, or the author's file over it once that is read; until then UpdateUi, LayoutUi and
-// ComposeUi leave every root out (no input, nothing laid out, nothing drawn). The author may change UiAppearance at any time; the next frame
+// program) from the first frame, or the author's file over it once that is read; until then UpdateUi leaves every root
+// out (no input) and LayoutUi lays none out, on no camera (so ComposeUi draws none). The author may change UiAppearance at any time; the next frame
 // draws with it.
 //
 // UiInput's pointer is in logical pixels of the window (as input's CursorPosition); UpdateUi turns it into each root's
