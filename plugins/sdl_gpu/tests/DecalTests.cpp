@@ -263,7 +263,8 @@ TEST_CASE("sdl_gpu shaders: the forward decal's shaders read StandardMaterial's 
         std::uint32_t storageBuffers;
     };
     constexpr std::uint32_t kDepth = Abi::ViewTextureBit(Abi::kViewPrepassDepthTexture);
-    constexpr std::uint32_t kLit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture) | kDepth;
+    constexpr std::uint32_t kLit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewEnvironmentDiffuseTexture) |
+                                   Abi::ViewTextureBit(Abi::kViewEnvironmentSpecularTexture) | Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture) | kDepth;
     for (const Expected& e : {Expected{"standard_decal.frag", Abi::kStandardTextures, kLit, 2}, Expected{"standard_decal_linear.frag", Abi::kStandardTextures, kLit, 2},
                               Expected{"standard_unlit_decal.frag", 1, kDepth, 1}, Expected{"standard_unlit_decal_linear.frag", 1, kDepth, 1}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);

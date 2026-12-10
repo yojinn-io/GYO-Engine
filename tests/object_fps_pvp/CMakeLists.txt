@@ -105,9 +105,10 @@ endif()
 # Four ctest entries that run in parallel, each a range of the "client:" cases in their order in the file (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (macOS, 2026-11-27: about 13 s, 14 s, 12 s and 8 s); cut them again when one entry
-# takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:6" "7:14" "15:30" "31:")
+# ranges are cut by the cases' time (207 cases; Intel Mac, 2026-12-10: about 51 s, 51 s, 53 s and 49 s; before this cut
+# the open last range took 139 s here and up to 292 s on the macOS runner, near the 300 s timeout); cut them again when
+# one entry takes about twice another (doctest --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:19" "20:88" "89:130" "131:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

@@ -165,7 +165,7 @@
 
 | # | 素材 | 用在哪（出處） | 現況 | 擋不擋 | 建議來源 |
 |---|---|---|---|---|---|
-| EV1 | **天空 `sky.hdr`**（等距長方投影一張） | C3 的例子：PvP 的室外地圖由一張 `sky.hdr` 烘出天空、diffuse、specular 三個 KTX2（`render-c-shadow-environment-declaration.zh-Hant.md:450`、`:460`）；但 C3 的「不做」寫了「PvP 開天空」（`:502`） | 缺；產品是清除色 `{120, 150, 180}`（`games/object_fps_pvp/src/client/ClientWorld.cpp:200`） | —（沒有產品批；正式地圖期） | CC0 HDRI `misty_pines` 或 `kloofendal_28d_misty_puresky`（Poly Haven；使用者 12-10 比過再定，見 §11；兩張 4k 已下載到 build/） |
+| EV1 | **天空 `sky.hdr`**（等距長方投影一張） | C3 的例子：PvP 的室外地圖由一張 `sky.hdr` 烘出天空、diffuse、specular 三個 KTX2（`render-c-shadow-environment-declaration.zh-Hant.md:450`、`:460`）；但 C3 的「不做」寫了「PvP 開天空」（`:502`） | 缺；產品是清除色 `{120, 150, 180}`（`games/object_fps_pvp/src/client/ClientWorld.cpp:200`） | —（沒有產品批；正式地圖期） | CC0 HDRI `kloofendal_28d_misty_puresky`（Poly Haven；使用者 12-10 比過後選定，見 §11；4k 已下載到 build/） |
 | EV2 | C3 自己測試用的天空 | C3 的停止條件「工具在 Linux 主機上烘一張 1024 的天空超過 10 分鐘」（`:500`） | 沒有檔 | **不擋**：卡片可程序合成（漸層＋太陽點，固定內容） | 卡片程序合成（建議） |
 | EV3 | 產品的打光與天空的設定（太陽方向與強度、環境光、霧色、color grading、陰影開不開） | C1 陰影、D1 霧與 bloom、C3 天空與 IBL、C4 SSAO 都是作者在相機或光上加元件 | **產品一個都沒接**：`git grep` 產品程式找不到 `Light`、`Skybox`、`EnvironmentMapLight`、`Fog`、`Bloom` | —（資料與遊戲層的程式，不是素材檔；正式地圖期） | 卡片寫，使用者實機目視定值 |
 
@@ -343,8 +343,8 @@
 - 霧的感覺不只靠天空：D1 的距離霧（已合併）照 EV3 在產品接上，霧色取天空地平線附近的顏色，遠景才會一起淡進霧裡。
 - 下載前仍要使用者同意，並附上檔名、解析度、大小；授權到 https://polyhaven.com/license 確認。
 
-**比過再定（使用者 2026-12-10）**：先選了 `misty_pines`（原話「選 misty_pines」），同日改為和 `kloofendal_28d_misty_puresky` 並排比較後再定（原話「kloofendal_28d_misty_puresky 這個也下下來吧，後續我看看2邊的效果。」）；兩張 4k 已下載到主 checkout 的 `build/art-source/object_fps_pvp/sky/`（git 不追蹤，README 有來源、作者、CC0、大小、SHA-256）。以下是 `misty_pines` 的評估：正式地圖的天空用 `misty_pines`（https://polyhaven.com/a/misty_pines ）。
+**比過再定（使用者 2026-12-10）**：先選了 `misty_pines`（原話「選 misty_pines」），同日改為和 `kloofendal_28d_misty_puresky` 並排比較後再定（原話「kloofendal_28d_misty_puresky 這個也下下來吧，後續我看看2邊的效果。」）；兩張 4k 已下載到主 checkout 的 `build/art-source/object_fps_pvp/sky/`（git 不追蹤，README 有來源、作者、CC0、大小、SHA-256）。**比過後選定（使用者 2026-12-10）**：原話「選 kloofendal_28d_misty_puresky」。正式地圖的天空用 `kloofendal_28d_misty_puresky`（https://polyhaven.com/a/kloofendal_28d_misty_puresky ，4k，4096×2048）。比較用的展開圖（純 Python 解 RGBE、Reinhard 色調映射、1024×512；不是引擎實際渲染）在主 checkout `build/evidence/sky-hdri-preview/`。比較時給使用者看的理由（使用者沒有另外說明）：`misty_pines` 的樹固定在很近的距離，和地圖自己的地形、邊緣的樹接不上，容易穿幫；Pure Sky 的地平線交給地圖自己填，而且有明確的太陽方向，可以和場景的平行光對齊。
 
-- 比過、沒選的：`kloofendal_misty_morning_puresky`（Pure Sky，地平線以下沒有地景）。`kloofendal_28d_misty_puresky`（同為 Pure Sky）同日改列為並排比較的另一張。
-- 牽動：`misty_pines` 帶地面（松林），地圖邊緣往外看會看到 HDRI 裡的林子；題材和杉林、山間溫泉町一致，所以不算缺點。地圖邊緣的處理（牆、地形或霧遮住接縫）在正式地圖那一期定。
-- 解析度還沒選；下載仍在正式地圖那一期，先問使用者（附檔名、解析度、大小）。
+- 比過、沒選的：`misty_pines`（帶松林與地面；並排比較後沒選）、`kloofendal_misty_morning_puresky`（Pure Sky，地平線以下沒有地景）。
+- 牽動：Pure Sky 的下半部是天空延伸下來的漸層，地平線以下要由地圖自己填（地形、遠景或霧）；場景的平行光方向對齊 HDRI 裡的太陽。地圖邊緣的處理在正式地圖那一期定。
+- 解析度：已下載的是 4k；進 repo（`assets/object_fps_pvp/`，照 C3 #468 的 `ibl` recipe）時再定要不要縮，授權記進 `LICENSES/SOURCES.zh-Hant.md`。
