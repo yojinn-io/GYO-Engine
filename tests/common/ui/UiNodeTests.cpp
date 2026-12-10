@@ -301,8 +301,8 @@ TEST_CASE("ui_nodes: another document, another canvas or no root spawns the elem
     // Another canvas: its elements only.
     game.GetMut<Ui::UiRoot>(root)->canvas = "other";
     Frames(*p);
-    CHECK_FALSE(game.Alive(newDrop));
-    REQUIRE(StateOf(game, root).nodes.size() == 1);
+    CHECK_FALSE_MESSAGE(game.Alive(newDrop), "[ui-nodes-canvas]");
+    REQUIRE_MESSAGE(StateOf(game, root).nodes.size() == 1, "[ui-nodes-canvas]");
     const K::EntityId back = NodeOf(game, root, "back");
     const std::vector<K::EntityId> onlyBack{back};
     CHECK_MESSAGE(ChildrenOf(game, root) == onlyBack, "[ui-nodes-canvas]");

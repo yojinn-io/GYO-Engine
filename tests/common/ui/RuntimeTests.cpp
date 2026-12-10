@@ -279,6 +279,29 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     }
 }
 
+// Each draw's rectangle, in the draw list's order.
+std::vector<std::array<float, 4>> DrawRects(const UiDrawList& list) {
+    std::vector<std::array<float, 4>> rects;
+    for (const UiDrawCommand& command : list.commands) {
+        std::visit([&rects](const auto& draw) { rects.push_back({draw.rect.x, draw.rect.y, draw.rect.width, draw.rect.height}); },
+                   command);
+    }
+    return rects;
+}
+
+TEST_CASE("ui_runtime: a list's rows added later are drawn in the document's order, not in the order they were made") {
+    UiBindingTable one = Bindings();
+    std::get<UiList>(one.at("rooms")).items.pop_back();
+    UiWorld grown(Document(), "screen", {1000.0F, 1000.0F}, GYO::Test::UiSupport::TextWithFont());
+    REQUIRE(grown.Compose(one));
+    auto later = grown.Compose(Bindings());
+    REQUIRE(later);
+    UiWorld whole(Document(), "screen", {1000.0F, 1000.0F}, GYO::Test::UiSupport::TextWithFont());
+    auto atOnce = whole.Compose(Bindings());
+    REQUIRE(atOnce);
+    CHECK_MESSAGE(DrawRects(later.value().drawList) == DrawRects(atOnce.value().drawList), "[ui-draw-order]");
+}
+
 TEST_CASE("ui_runtime: UiRuntime API misuse is a Programmer Error") {
     UiRuntime runtime;
     GYO_CHECK_ASSERTS(runtime.Initialize(nullptr));

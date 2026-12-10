@@ -56,3 +56,14 @@
 本機驗證：`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client)"` 13/13 通過；`client_main.cpp` 單獨編譯通過（PvP 程式本體的 target 會先建 SPIRV-Tools，留給 L1）。
 
 留到 B3（互動或預覽退場一起做）：`RuntimeTests` 309、325、374、408、439、661、854（`Update`／`InteractionState`），281（刪，第 8.2 節 (c)）；`TextFieldTests` 217～402；`TextPlacementTests` 126、147；`WrapBindingTests` 322、350；`UiContractTests` 131（預覽；`ui.contract` 只連 `ui`＋`json`，資料契約的測試不連 World，B3 拿掉 `ComposePreview` 時改寫）。
+
+### 第二步：突變與文件
+
+- `ui_mutations.json`：排版走訪改成泛型後 `find` 對不上的既有 8 條照原意改寫（`ui-skip-ends-walk` 原本是「走到第一個略過的就停」，lambda 的 `return` 只跳到下一個兄弟，改成用旗標讓後面的兄弟都不走）；新加 11 條（元素實體 6、版面與繪製 5，`ui.zh-Hant.md` 第 6.2 節）。
+- 第一輪 15/19 killed。沒殺掉的 4 條照「契約要補」處理（只加判定，既有判定不改）：
+  - `ui-nodes-canvas-change-ignored`（wrong_failure）：先失敗的是沒帶標籤的 `CHECK_FALSE`／`REQUIRE`，`[ui-nodes-canvas]` 沒跑到；給這兩個判定帶上同一個標籤（判定本身不變）。
+  - `ui-compose-unordered`（survived）：測試裡實體的查詢順序剛好等於繪製順序。新測試 `[ui-draw-order]`：清單後來變長，新列的實體排在查詢的最後，但要照文件順序畫——和一開始就是兩列的 World 畫出的矩形順序相同。
+  - `ui-layout-rows-past-count`（survived）：`[ui-layout-query]` 加一步「Update 裡把清單變短後的同一幀查詢」（列在 `panels` 畫布；第一次寫在 `texts` 上，那張畫布沒有清單，突變照樣活，改了）。突變下超出長度的列會用到界外的項目。
+  - `ui-layout-skipped-kept`（survived）：`[ui-world-skipped-this-frame]`：相機拿掉的那一幀什麼都不排，`skipped` 是空的。
+- 第二輪：這 4 條與相關的 2 條全 killed（19/19）。整份 `ui` 的完整重跑在 PR-1 的審查處置之後、合併前跑（第 8.4 節）。
+- `ui.zh-Hant.md`：第 4.5 節（一份排版兩種樹、同一幀查詢、`ComposeLaidOut` 的過渡）、第 4.6 節（元件表加五個元件、`UiRootState` 的新欄位；System 表加 `SyncUiNodes*`、`ResolveUiNodes`、`LayoutUiNodes`，`ComposeUi` 改讀實體）、第 6.1 節（`ui.nodes`、小 World 驅動）、第 6.2 節（PR-1 的突變）；頁首的「實作合併前仍是舊程式」改成 PR-1 的過渡說明。

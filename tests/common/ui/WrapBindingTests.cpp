@@ -626,6 +626,28 @@ TEST_CASE("ui_layout: the same-frame query gives what the layout System then wri
                asked.clipPixels.width == written.clipPixels.width && asked.clipPixels.height == written.clipPixels.height));
     }
     CHECK(now.value().skipped.size() == laid.value().skipped.size());
+
+    // A list made shorter in Update: the query lays out the rows the list has now, as the layout System does once the
+    // rows are brought to the binding.
+    UiWorld lists(FitDocument(), "panels", kViewport, EllipsisFont());
+    auto three = lists.EvaluateLayout(FitValues());
+    REQUIRE(three);
+    REQUIRE(Find(three.value(), "name", 2) != nullptr);
+    Ui::UiBindingTable shorter = FitValues();
+    auto& names = std::get<Ui::UiList>(shorter.at("names")).items;
+    names.erase(names.begin() + 1, names.end());
+    auto fewer = lists.LayoutNow(shorter);
+    REQUIRE(fewer);
+    REQUIRE(Find(fewer.value(), "name", 0) != nullptr);
+    auto fewerLaid = lists.Laid();
+    REQUIRE(fewerLaid);
+    CHECK_MESSAGE(fewer.value().elements.size() == fewerLaid.value().elements.size(), "[ui-layout-query-rows]");
+    CHECK_MESSAGE(Find(fewer.value(), "name", 1) == nullptr, "[ui-layout-query-rows]");
+    // The rows past the list's length are not there at all: not laid out, not told left out.
+    CHECK_MESSAGE(fewer.value().skipped.size() == fewerLaid.value().skipped.size(), "[ui-layout-query-rows]");
+    for (const Ui::UiSkippedElement& left : fewer.value().skipped) {
+        CHECK_MESSAGE(left.listItemIndex.value_or(0) == 0, "[ui-layout-query-rows] " << left.id);
+    }
 }
 
 TEST_CASE("ui_layout: a text sized by its content whose font is not in UiText measures as nothing, held at its minimum") {

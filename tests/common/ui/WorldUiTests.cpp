@@ -433,6 +433,12 @@ TEST_CASE("ui_world: an element whose binding is missing is left out and told; t
     Key(In::KeyCode::Tab);
     Frames(*p);
     CHECK_MESSAGE(StateOf(game, root).runtime->InteractionState().focusedElement == "one", "[ui-skipped-no-focus]");
+    // With no camera nothing is laid out: none is told left out.
+    REQUIRE(!StateOf(game, root).skipped.empty());
+    game.Remove<C::Camera>(K::EntityId{1});
+    Frames(*p);
+    CHECK_MESSAGE(StateOf(game, root).skipped.empty(), "[ui-world-skipped-this-frame]");
+    CameraAt(game, 1);
     game.Insert(root, Ui::UiBindings{{{"name", std::string()}}});
     Frames(*p);
     CHECK(StateOf(game, root).skipped.empty());
