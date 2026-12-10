@@ -5,16 +5,20 @@
 add_library(gyo_audio_editor_core STATIC
     src/Conversion.cpp
     src/Edit.cpp
+    src/Editor.cpp
     src/FileAccess.cpp
+    src/PreviewPlayer.cpp
+    src/ProjectFile.cpp
     src/Registration.cpp
     src/SoundExport.cpp
     src/Wav.cpp
+    src/Waveform.cpp
 )
 target_include_directories(gyo_audio_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_audio_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_audio_editor_core
-    PUBLIC GYO::Base GYO::Asset
-    PRIVATE GYO::Audio GYO::IO GYO::OS GYO::Json
+    PUBLIC GYO::Base GYO::Asset GYO::Audio GYO::Time GYO::Window
+    PRIVATE GYO::IO GYO::OS GYO::Json
 )
 # Reproducible conversion: no fused multiply-add, so a compiler may not round the filter differently from the plain
 # expression (the same source and id give the same bytes on every platform).

@@ -4,9 +4,10 @@
 set(_gyo_audio_editor_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 add_executable(gyo_audio_editor_tests
-    ConversionTests.cpp EditTests.cpp RegistrationTests.cpp ExportTests.cpp TestMain.cpp)
+    ConversionTests.cpp EditTests.cpp EditorTests.cpp ExportTests.cpp PreviewTests.cpp ProjectTests.cpp
+    RegistrationTests.cpp TestMain.cpp)
 target_link_libraries(gyo_audio_editor_tests PRIVATE
-    gyo_audio_editor_core GYO::Audio GYO::Asset GYO::Json doctest::doctest)
+    gyo_audio_editor_core GYO::Audio GYO::Asset GYO::Json GYO::Window doctest::doctest)
 target_compile_definitions(gyo_audio_editor_tests PRIVATE
     GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}"
     GYO_AUDIO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/work"
