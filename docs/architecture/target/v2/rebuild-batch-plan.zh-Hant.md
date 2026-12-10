@@ -20,6 +20,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
   3. 有沒有更簡單的做法、有沒有堆屎山；能拿掉的是否拿掉。
   4. 會變的規則有沒有被釘死在 Engine 裡；守衛是在守設計的本質，還是在擋誤用。
   5. 和別家成熟設計的取捨是否合理。**主參考**（使用者 2026-11-23「照建議」，`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`；「主要我不想當縫合怪…衝突點太多。會導致膠水代碼爆炸。」）：ECS 相關的機制以 Bevy（含其生態：lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；GYO 自己的設計（編排層、權威策略、異常分級、Module／Plugin）寫清楚和 Bevy 的接合點；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
+  6. **預設值放在資料、Engine 帶預設資料檔**（使用者 2026-12-10「選 B」擴到所有 Module，`v8-arch-gyo2-1210-defaults-in-data-all-modules`；AGENTS §1-10「既定值便利、不束縛作者」的具體做法）：作者可能想換的規則值與外觀值（門檻、時間、顏色、尺寸等）寫在資料檔，Engine 附預設資料檔，建置時嵌入、作者用資產 id 換成自己的（先例：`world_performance_overlay` 的 `data/performance_overlay.ui.json`，`performance-overlay.zh-Hant.md` 第 11 行）；作者沒寫用預設、寫了覆蓋；程式碼不寫這些數字。演算法內部常數（例：數學上的 epsilon）不算。新 Module 一開始就照做；已合併的寫死值列在〈後續小事〉，下次動到該 Module 時一起搬。
 - **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
 - **先例**：第 4 批第 8 步的「整條線的審查」（找出 A3、A5）。
 
@@ -141,6 +142,7 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **已合併、預設值寫在程式裡的 Module 搬進資料檔**（`-1210-defaults-in-data-all-modules`）：已知一處——`ui.zh-Hant.md` UI-RC4：游標寬、組字底線粗、選取的透明度、文字框內縮、slider 幾何寫在 `UiRuntime.cpp`（照 master 的值）；同時改 UI-RC4 的文字（「有作者要換時才做成樣式」不再成立）。其他 Module 主會話沒有逐一掃，動到時由該卡查 | 使用者 2026-12-10 side chat（「選 B」） | 下次動到該 Module 時（UI 的話：UI 節點模型 B 的實作卡，或之後動 `UiRuntime.cpp` 的卡） |
 | **`PassSkybox::viewFromClip` 與 `ViewLighting::viewFromClip` 重複**：兩處各算一次 view-from-clip，合成一處 | C3 卡（PR #468 合併前核准頁，2026-12-10） | 下一次動 render 的 view 資料（C2 或之後） |
 | **E2 的後續**：換段時等全員、沒有期限；`match_main` 主迴圈的可測性；一段結束時 `SettleRounds` 對還活著、沒撤離的人也送 `EndRound`、等於帶走身上的東西（`PvpWorld.cpp:1382-1384`，side chat 查到、是否為 E2 設計未確認） | E2 卡（PR #469 合併前核准頁）、side chat 2026-12-10 | 使用者決定要不要查 `EndRound`；其餘下一次動遠征換段時 |
 | 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
