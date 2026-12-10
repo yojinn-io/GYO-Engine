@@ -28,9 +28,9 @@
 ├─ 排隊
 │  ├─ #450 重構卡｜純淨 Code Review #1–8、#11（local_cc1f257c；宣告 PR #483 動工前核准、Q1 A／Q2 A（`-1210-approve-483-start`）；19 h；實作排在 I4-death、I4-search 合併之後；卡 1 不等它〔`-1210-card1-before-refactor`〕）
 │  └─ picking 研究卡 → picking Module｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用（含主選單等一般 gyo.ui、和 focus 的分工）；I4-ui 拖放的前置（`-1210-picking-module-research`，研究卡 local_450edea3，PR #479 draft，修訂 1 `4bc459491`，Q2＝C 兩種都發〔`-1210-479-q2-c-and-kernel-propagation`〕、Q3＝A〔`-1210-479-q3-a-pressed`〕、Q4＝A hover 與焦點分開〔`-1210-479-q4-a-hover-focus-split`；補充題＝A canvas 的 `hover_moves_focus`，`-1210-479-q4-sup-a-hover-moves-focus`〕、Q5＝A 拖曳門檻＋預設值放在資料〔`-1210-479-q5-a-defaults-in-data`〕、Q6＝A 2D／3D backend 各自獨立單位、做完 P1～P6〔`-1210-479-q6-a-backend-units`〕、Q7＝A 預設放開時觸發〔`-1210-479-q7-a-activate-on-release`〕、Q1＝B（跟 #482）；估約 51 h，P1／P3／P4 待重算〔修訂 8〕，不含 Kernel 傳播卡）
-│     ├─ P1 picking 函式庫（型別、`StepPicking`，10 h）｜local_dbb1580b（2026-12-10 開，先寫宣告；`-1210-open-picking-p1`）；不等 #481、#482
+│     ├─ P1 picking 函式庫（型別、`StepPicking`，11 h）｜local_dbb1580b，PR #485 動工前核准、Q1 A（`-1210-approve-485-start-q1-a`），實作中；不等 #481、#482
 │     ├─ Kernel 推送式事件沿 ChildOf 傳播｜picking P2 的前置（先後選 B：P1 與它並行，它合併後才開 P2，`-1210-479-order-b-kernel-first`）；在 I4-ui 第二段的關鍵路徑上；研究 #481 定 Q1 D（沿一種關係、可 StopPropagation，約 15 h）、Q2 不可改內容（逐層計算交給 System）、Q3 承諾順序〔`-1210-481-propagation-d-noedit-order`〕；宣告修訂 1 動工前核准（`-1210-approve-481-start`），local_1513837d 實作中
-│     └─ UI 節點模型（B：每個 UI 元素一個實體，約 60 h；`-1210-482-ui-node-model-b`）｜研究 #482 完成；local_f00dade8 實作宣告 PR #482 修訂 1（78 h）動工前核准（`-1210-approve-482-start`），local_f00dade8 實作中；picking Q1＝B，P3 等它與 P2 合併
+│     └─ UI 節點模型（B：每個 UI 元素一個實體，約 60 h；`-1210-482-ui-node-model-b`）｜研究 #482 完成；local_f00dade8 實作宣告 PR #482 修訂 1（78 h）動工前核准（`-1210-approve-482-start`），local_f00dade8 實作中；picking Q1＝B，P3 等它與 P2 合併；拆兩個 PR：PR-1＝B1＋B2、PR-2＝B3～B5（`-1210-482-split-two-prs-b`），P3 等 PR-1＋P2
 └─ 更後面
    ├─ I5 格子、轉向、重量
    ├─ I6 護甲｜I7 戰利品點
