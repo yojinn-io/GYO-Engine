@@ -1,6 +1,6 @@
 # UI（`engine/modules/ui`）與 `world_ui`、`ui_render`
 
-更新：2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
+更新：2026-12-10（節點模型改成每個元素一個實體：第 3 節表的節點模型、互動的時點、動作三列，第 3.1 節，UI-RC1；照 [UI 節點模型研究](research/ui-node-model-research.zh-Hant.md)，使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`；實作照[事前宣告](ui-node-entities-declaration.zh-Hant.md)，**實作合併前，第 4～9 節仍是現行的 (甲) 程式**）；2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
 
 Owner：架構。程式：`engine/modules/ui/`（`GYO::Engine::Ui`，target `GYO::Ui`，函式庫）、`engine/modules/world_ui/`（`GYO::Engine::WorldUi`，登記單位 `WorldUiModule`，來源側）、`engine/modules/ui_render/`（`GYO::Engine::UiRender`，登記單位 `UiRenderModule`，渲染側）。行為測試：`tests/common/ui/`。
 
@@ -61,33 +61,30 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 
 | 項目 | Bevy | 別家 | GYO（本批） | 衝突點與膠水 |
 |---|---|---|---|---|
-| **節點模型** | 每個節點是實體，階層是 `ChildOf`；layout 用 taffy（flexbox／grid） | Godot：`Control` 是場景樹的節點（不是 ECS），位置用四個 anchor＋offset（`scene/gui/control.cpp:141-144`）；Unity：uGUI 是 GameObject＋`RectTransform`，UI Toolkit 是 UXML 文件 → `VisualElement` 樹（不在 GameObject／Entities 裡）〔知〕 | **文件樹，不是實體**（卡片照 L17 判，第 3.1 節） | 見第 3.1 節 |
+| **節點模型** | 每個節點是實體，階層是 `ChildOf`；根＝有 `Node`、沒有 `ChildOf`（`bevy_ui/src/layout/mod.rs:160-161`）；layout 用 taffy，直接讀元件（`layout/layout_tree.rs:107-118`；另一棵同步的 `UiSurface` 已拿掉，`2e26874eb`） | Godot：`.tscn` 載入後每個元素一個 `Control` 節點（`scene/resources/packed_scene.cpp:273-281`），位置用四個 anchor＋offset（`scene/gui/control.cpp:141-144`）；Unity：uGUI 是每個元素一個 GameObject＋`RectTransform`，UI Toolkit 是 UXML → 每個元素一個 `VisualElement`（不在 GameObject 裡）〔二手〕 | **每個元素一個實體**（使用者選 B，第 3.1 節）；實作合併前仍是文件樹 | 見第 3.1 節 |
 | 進 ECS 的入口 | 根節點＋`UiTargetCamera` | Godot：`CanvasLayer` | 一份文件一個實體（`UiRoot`，可選 `camera`） | 接合點：`UiRoot` ≈ Bevy 的 UI 根節點；`UiRoot::camera` ≈ `UiTargetCamera` |
 | 預設相機 | `DefaultUiCamera::get`：有 `IsDefaultUiCamera` 的那台，否則畫到主視窗的相機裡 `(order, entity)` 最大的（`bevy_ui/src/ui_node.rs:3471-3490`） | — | 同 Bevy：`camera` 沒給時，目標 0 的相機裡 `(order, entity)` 最大的 | 沒有 `IsDefaultUiCamera`（沒有點名的需求；要指定就給 `camera`） |
-| 互動的時點 | `UiSystems::Focus` 在 `PreUpdate`（`bevy_ui/src/lib.rs:94`）；picking 也在 `PreUpdate`（`picking_backend.rs:79`） | Godot：輸入事件即時分派 | `UpdateUi` 在 `PreUpdate`、排在 `input` 的 set 之後 | 同 Bevy：作者在 `Update` 讀得到同一幀的 `UiAction` |
+| 互動的時點 | picking 的 UI backend 在 `PreUpdate`（`bevy_ui/src/picking_backend.rs:79`）；`UiSystems::Focus` 這個 label 還在（`bevy_ui/src/lib.rs:91-95`），但填進它的 `focus.rs`／`Interaction` 已刪（`571276a75`），互動全走 picking | Godot：輸入事件即時分派 | `UpdateUi` 在 `PreUpdate`、排在 `input` 的 set 之後 | 同 Bevy：作者在 `Update` 讀得到同一幀的 `UiAction` |
 | layout 與文字的時點 | `PostUpdate` 的 `UiSystems::Layout`、`text_system`（點陣化也在 main world，`bevy_ui/src/widget/text.rs:389`） | — | `ComposeUi` 在 `PostUpdate`；排字、點陣化進圖集都在來源 World | 同 Bevy |
 | 渲染 | `bevy_ui_render` 在 `ExtractSchedule` 抽節點與字形（`bevy_ui_render/src/lib.rs:246`、`:1628`），每個 view 一個 `TransparentUi` phase，排在主 pass 之後 | — | `ui_render` 在 extract schedule 抽繪製清單與圖集變更；每台相機一個 UI 的 `Pass2D`，排在那台相機的 2D／3D pass 之後 | 同 Bevy 的分法；GYO 沒有 phase，用 `CameraPasses` 的槽（`sprite_render` 同形） |
-| 動作 | `Interaction` 元件、`Activate`／`Pointer<Click>` 的實體事件（observer） | Godot：`pressed` signal | `UiAction`（`Message`：根實體、action、元素 id、payload） | 文件樹沒有逐節點的實體，事件帶元素 id；作者照 action 名分派（同 master） |
+| 動作 | picking 的 `PointerClick` 等實體事件（observer，沿 `ChildOf` 傳播，`bevy_picking/src/events.rs:121-157`）；`bevy_ui_widgets` 的 `Activate`。`Interaction` 元件已刪（`571276a75`） | Godot：`pressed` signal | `UiAction`（`Message`：根實體、action、元素 id、payload；B 實作後加元素實體） | 作者照 action 名分派（同 master）；元素層的事件傳播等 picking 與 Kernel 傳播（#479、#481） |
 | 文字框與輸入法 | `bevy_ui_widgets` 的文字輸入、`Window.ime_enabled`／`ime_position` | Godot：`LineEdit` 有 `ime_text`、開關輸入法並設位置（`scene/gui/line_edit.cpp:129-150`） | `world_ui` 寫 `TextInputRequest`（W 的請求資料）、讀 `TextComposition`／`TextCommitted` | 同 Bevy／Godot：請求資料、後端下一幀套用 |
 | 焦點 | `InputFocus` Resource、Tab 導覽（`bevy_input_focus`） | Godot：`focus_next`／`focus_neighbor_*` | 文件的 `focus_order`（資料契約）；每個根各有自己的焦點 | 照 master 的資料契約 |
 | 多個根之間的輸入 | picking 擋住下層（`Pickable`／`FocusPolicy`）、鍵盤焦點只有一個 `InputFocus` | — | **偏離**：這一幀的輸入給每個 `acceptsInput` 的根，不遮擋；根之間怎麼分是作者的事（用 `acceptsInput`）。master 一次只有一份文件，這是 GYO2 新的語意，`ui.world` 釘住 | 沒有點名的需求，不加機制；有了再比 Bevy 的 picking（UI-RC3） |
 | 輸入法組字游標的單位 | 單位是位元組（winit 給 Bevy 的 `PreeditCursor`，`bevy_text/src/text_edit.rs:21-25`） | Godot：平台層換成自己字串的索引（Wayland，`platform/linuxbsd/wayland/wayland_thread.cpp:3660`；反例 macOS 直接傳 NSRange 的 UTF-16，`platform/macos/godot_content_view.mm:220`） | 同 Bevy：`input` 的 `TextComposition.cursorByte` 是位元組，`sdl_window` 的 adapter 換算（2026-11-24 由平台的單位改過來，設計審查 S2） | — |
 
-### 3.1 節點模型：文件樹（卡片照 L17 判；總宣告第 6.6 節要 U 比）
+### 3.1 節點模型：每個元素一個實體（`v8-research-ui-node-model`，使用者 2026-12-10 選 B）
 
-比過的：
+存儲格式和 runtime 結構分開看：`gyo.ui` 是 Editor↔Runtime 的資料契約（uGUI／Godot 型的 RectTransform：anchor＋pivot＋position＋size_delta、`focus_order` 用 id、`fixed_step_list` 用樣板），**載入後每個元素一個實體**、`ChildOf` 接成樹，根是 `UiRoot` 的實體。uGUI（prefab → GameObject＋`RectTransform`）、Godot（`.tscn` → `Control`，`scene/resources/packed_scene.cpp:273-281`）、Bevy（scene → 實體）、UI Toolkit（UXML → `VisualElement`〔二手〕）都是「每個元素一個 runtime 物件」。layout 照資料契約用 RectTransform，layout System 直接讀元件（Bevy 拿掉 `UiSurface` 後的做法，`2e26874eb`）；熱重載整份重建（Bevy `bevy_world_serialization/src/world_asset_spawner.rs:365-372`），焦點照元素 id 接回。
 
-- **(甲) 文件樹（選）**：`UiDocument` 是一份資料；`UiRuntime` 持有焦點、編輯中的文字；`world_ui` 用一個實體（`UiRoot`）代表一份文件。
-- **(乙) 照 Bevy，節點是實體**：codec 讀出後生成實體（每個元素一個、`ChildOf` 接成樹），互動與 layout 改走 System。
+比過的（研究頁第 7 節）：
 
-選 (甲) 的理由：
+- **(甲) 文件樹**（2026-11 U 批卡片照 L17 選的、2026-12-10 之前的現行程式）：一份文件一個實體＋一個 `UiRuntime`，元素只是資料、身分是 id 字串。原本的理由 1「`gyo.ui` 是 uGUI 型資料契約，走 (乙) 是縫合怪」把存儲格式和 runtime 結構混在一起（使用者指出）；理由 3 的 UI Toolkit 先例其實是「每個元素一個物件」（研究頁第 4 節）。代價：元素拿不到元件、`ChildOf`，picking 的 Trigger 在 UI 只能從根傳。
+- **鏡像**（文件與 `UiRuntime` 為真、元素實體當鏡像）：Bevy 拿掉 `UiSurface` 的那一種形（「實體樹＋另一棵要同步的樹」，`2e26874eb` 的說明寫它長期是 bug 的來源）。
 
-1. **`gyo.ui` 是資料契約**（Editor↔Runtime，總宣告第 3.2 節、第 6.6 節）。它的形是 Unity uGUI／Godot `Control` 那一型（anchor＋pivot＋position＋size_delta、`focus_order` 用 id、`fixed_step_list` 用樣板展開），不是 Bevy 的 flexbox。走 (乙) 也不會變成 Bevy 的 UI：layout 還是 RectTransform、不用 taffy，只是把一份 uGUI 型的資料拆成實體——這正是 P26 說的「縫合怪」：Bevy 的節點模型配 Unity 的 layout。
-2. **(乙) 的膠水**：文件 ↔ 實體的同步（Editor 改文件、熱重載時要比對差異再改實體）、`focus_order`／`default_focus` 從 id 找實體、binding 每幀寫進各節點、`fixed_step_list` 照清單長度生滅樣板實體、裁切沿階層傳。估計比 (甲) 多一個同步層與五六個 System；master 沒有這一層，PvP 的大廳也用不到。
-3. **成熟的先例**：Unity 的 UI Toolkit 也是「文件（UXML）→ 自己的元素樹」，不放進 GameObject／Entities〔知〕；Godot 的 `Control` 在場景樹裡、不在 ECS。
-4. **進 ECS 的部分照 Bevy**：根是實體、畫到哪台相機照 `UiTargetCamera`／`DefaultUiCamera`、互動在 `PreUpdate`、layout 與文字在 `PostUpdate`、點陣化在來源 World、渲染側經 Extract。
+偏離 Bevy 的地方：layout 演算法是 RectTransform（資料契約定的，膠水 0）；binding 是根上的 `UiBindings`（Bevy 沒有，一個 System）；`focus_order` 是 id 陣列（查根上的 id 表，同 Godot 的 NodePath）；排字快取照舊以內容為鍵（UI-RC2）。Kernel 沒有盯著某個實體的 observer，作者在單一元素上的寫法是「標記元件＋全域 observer 用 `Target()` 篩」（[事前宣告](ui-node-entities-declaration.zh-Hant.md)第 3.7 節）。
 
-(甲) 的代價（衝突點）：作者不能在單一個按鈕上掛自己的元件或 observer（動作照 action 名分派）；UI 元素不是 `ChildOf` 的子，不能拿 Kernel 的階層查 UI。改照 (乙) 的條件寫在 Replacement Criteria UI-RC1。
+**實作合併前**，第 4～9 節描述的仍是 (甲) 的現行程式；實作的 PR 同時改寫它們。
 
 ## 4. 設計（Contract）
 
@@ -188,7 +185,7 @@ System（都在公開的 set `UiSet`）：
 
 ## Replacement Criteria
 
-- **UI-RC1**（節點模型）：Editor 的 `gyo.ui` 不再是 Editor↔Runtime 的資料形式、或出現要在單一 UI 元素上掛作者元件的點名需求時，重比第 3.1 節的 (乙)。
+- **UI-RC1**（節點模型）：〔`v8-research-ui-node-model`〕元素是實體（第 3.1 節）。出現上千列、只需要選取的清單（Godot `ItemList` 的情境，`scene/gui/item_list.h:124`），或熱重載要保留作者掛在元素上的東西的點名需求時，重比「清單項目不做成實體」與「比對差異的重載」（後者先過 Kernel RC 27）。
 - **UI-RC3**（根之間的輸入）：出現「上層的 UI 要擋住下層」或「只有一個鍵盤焦點」的點名需求時，照 Bevy 的 picking／`InputFocus` 加。
 - **UI-RC4**（外觀）：游標寬、組字底線粗、選取的透明度、文字框的內縮、slider 的幾何是 Engine 的預設外觀（照 master 的值，寫在 `UiRuntime.cpp`）；有作者要換時，照 Bevy 的 `TextCursorStyle` 做成有預設值的樣式。
 - **UI-RC2**（排字快取）：一幀的排字時間超過幀預算的 10%（量了才算）時，改成以元素為鍵的保留式快取。
@@ -268,6 +265,6 @@ blocker 0、should 5、nit 8。報告在主 checkout `build/evidence/gyo2-sdl-u/
 
 - **設計審查 S2（組字游標的單位）**：主會話判「改成位元組、由 `sdl_window` 的 adapter 換算」（HANDOFF `v8-arch-gyo2-sdl-u-three-judgments` 第 3 件），另一個小 PR 做完；`ui` 的 `UiUtf16Offset` 拿掉。
 
-- 節點模型照 L17 選了文件樹（第 3.1 節）；總宣告第 6.6 節寫的是「U 的宣告比、交使用者」——新 AGENTS 下卡片自己判，請主會話判要不要再交使用者。
+- 節點模型照 L17 選了文件樹（第 3.1 節）；總宣告第 6.6 節寫的是「U 的宣告比、交使用者」——新 AGENTS 下卡片自己判，請主會話判要不要再交使用者。〔2026-12-10：使用者重比後選 B（每個元素一個實體），HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`〕
 - `gyo.ui` 經 JSON Module 讀的行為與版本不升（第 4.1 節）：JSON 宣告第 452 行寫「交使用者」，同上。
 - 寫出是 master 的兩格縮排（第 4.1 節）；和 master 的差別只剩指數的寫法。

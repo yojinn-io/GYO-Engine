@@ -28,3 +28,11 @@ Owner：研究卡「UI 節點模型」（GYO2 重建主會話開出，HANDOFF `v
 ## 時間
 
 約 2.5 h（估 4–6 h）。
+
+## 修訂 1：選 B、寫事前宣告（`v8-arch-gyo2-ui-node-entities`）
+
+- 使用者「選 B，我順便問一下，這樣做有什麼好處？」（主會話轉交，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`）。研究頁記下決定與比過的 A／C。
+- 新增[事前宣告](../architecture/target/v2/ui-node-entities-declaration.zh-Hant.md)與[動工前核准頁](../architecture/target/v2/ui-node-entities-start-approval.zh-Hant.md)：四批約 66 h、停止條件、改判定的檢證預告（只換驅動方式的期望值不改；刪 misuse 一案）、模型／檔位、和 #472／#481／picking／#474 的先後。
+- 同一變更改 `ui.zh-Hant.md`：第 3 節表的 Bevy 引用、第 3.1 節、UI-RC1。
+- 寫宣告時查到的更正：`world_performance_overlay` 也呼叫 `EvaluateLayout`；`UiSystems::Focus` 的 label 還在（刪的是 `focus.rs`／`Interaction`）；GYO 的 observer 是全域的，作者在單一元素上用「標記元件＋全域 observer 篩 `Target()`」。估時 60 → 66 h（多出的呼叫處＋同一幀的版面查詢）。
+- 時間：約 1.5 h。

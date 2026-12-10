@@ -2,6 +2,10 @@
 
 2026-12-10 新建。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1210-ui-node-model-research`）。作者 Opus 5.5／high。**只研究、不實作**；`gyo.ui` 的格式與程式碼都不改。給使用者的選項在第 7 節，推薦在第 8 節。
 
+**決定（修訂 1，2026-12-10）：選 B。** 使用者原話：「選 B，我順便問一下，這樣做有什麼好處？」（side chat 轉交主會話、主會話核對 transcript；後半是提問，side chat 已回答，不影響決定；HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`）。比過的：A 留 (甲)（改文件 1 h；Trigger 在 UI 只從根傳、元素拿不到元件）／C 文件為真、實體當鏡像（約 16 h；Bevy 拿掉 `UiSurface` 的形）。picking #479 的 Q1 跟著定 B。實作照[事前宣告](../ui-node-entities-declaration.zh-Hant.md)（`v8-arch-gyo2-ui-node-entities`）。
+
+**修訂 1 的更正**（寫宣告時查到）：(1) 第 2.3 節漏了 `world_performance_overlay` 也呼叫 `UiRuntime::EvaluateLayout`（`WorldPerformanceOverlayModule.cpp:261`）；(2) 第 3.2 節第 2 點：`UiSystems::Focus` 這個 label 還在（`crates/bevy_ui/src/lib.rs:91-95`，`bevy_feathers` 等仍 `.after` 它），刪掉的是填進它的 `focus.rs` 與 `Interaction` 元件；(3) 第 0、7 節的「在按鈕上掛 observer」：GYO 的 observer 是全域的、沒有盯著某個實體的 observer（`Registry.hpp:284-307`；#481 研究頁第 5.3 節），實際寫法是「元素實體掛作者的標記元件＋全域 observer 用 `Target()` 篩」。結論不變；宣告估時因 (1) 與另外兩處呼叫處從 60 h 調成約 66 h（宣告第 6 節）。
+
 **問題**：使用者在 side chat 質疑「但是這個有一個結構，資料驅動只是存儲方式而已，在runtime時的結構也是Engity嗎？」，決定「選 3，開研究卡」。`ui.zh-Hant.md` 第 3.1 節選 (甲) 文件樹的理由 1，把「`gyo.ui` 是 uGUI 型的資料契約」當成 runtime 不能是實體的理由；這張卡照新的前提「存儲格式 ≠ runtime 結構」重比：`gyo.ui` 照舊是 Editor↔Runtime 的資料契約，只比**載入之後**的結構。
 
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。Bevy、Godot 由子代理（Opus／high）讀源碼回報，主筆抽查過其中的關鍵行（第 3 節標〔抽查〕的）。**GYO 源碼**：本 worktree，`gyo2` `364be0557`；#472 讀分支 head `56398972a`，#479 讀研究頁修訂 4（分支 `claude/angry-proskuriakova-41be18`）。**二手**：Unity 本機沒有源碼，用官方 Manual／Scripting API（子代理讀網頁，Opus／high），標〔二手〕；沒有下載任何源碼。
@@ -76,7 +80,8 @@
 
 - 測試：`RuntimeTests.cpp`（17 案）、`TextFieldTests.cpp`（10 案）、`TextPlacementTests.cpp`（10 案）、`UiContractTests.cpp` 的版面 golden（`UiLayoutGolden.hpp`）直接呼叫 `UiRuntime`；`WorldUiTests.cpp`（13 案）經 World。突變 `ui_mutations.json` 74 條，多數 `find` 指在 `UiRuntime.cpp`。
 - 產品：`object_fps_pvp` 只經 `UiRoot`／`UiRootState`／`UiBindings`／`UiAction`。讀 `UiRootState::runtime.has_value()` 當「畫面出來了」（`ClientWorld.cpp:642-644`、`:1859`、`Screens.cpp:60`），診斷用 `runtime->EvaluateLayout`＋`HitTestUiLayout`（`client_main.cpp:161-176`）。
-- 工具：沒有（`ui_editor` 還沒回來）。`performance_overlay` 只用 `ui` 的文字截斷，不用 `UiRuntime`。
+- 工具：沒有（`ui_editor` 還沒回來）。
+- Engine 的 Module：`world_performance_overlay` 用 `runtime->EvaluateLayout` 找圖的框（`WorldPerformanceOverlayModule.cpp:261`）〔修訂 1 補〕。
 - #472（未合併）：`EvaluateLayout` 多傳 `UiText&`、`visible`／位置的 binding、`fit_content`，都寫在 `UiRuntime` 的走訪裡（分支 26 檔、+2655／−150）。
 
 ---
@@ -104,7 +109,7 @@
 ### 3.2 三個和舊印象不同的地方（影響 `ui.zh-Hant.md` 第 3 節的引用）
 
 1. **Bevy 拿掉了 `UiSurface`**（`2e26874eb`，#25653〔抽查〕）。說明原文："has to be kept synchronised with the bevy ecs UI node hierarchy. This has been a long time source of bugs"。舊的 `layout/ui_surface.rs` 598 行、靠 `entity_to_taffy: EntityHashMap` 對應。換成 adapter 讓 taffy 直接讀元件。**教訓：「實體樹＋另一棵要同步的樹」是 Bevy 自己踩過、拿掉的形。**
-2. **Bevy 刪了 `Interaction`、`FocusPolicy`、`focus.rs`**（`571276a75`〔抽查〕，360 行），互動全走 picking。`ui.zh-Hant.md` 第 3 節表引的 `bevy_ui/src/lib.rs:94` 的 `UiSystems::Focus` 與「動作」列的 `Interaction` 元件已經不在這一版。
+2. **Bevy 刪了 `Interaction`、`FocusPolicy`、`focus.rs`**（`571276a75`〔抽查〕，360 行），互動全走 picking。`ui.zh-Hant.md` 第 3 節表「動作」列的 `Interaction` 元件已經不在這一版；`UiSystems::Focus` 這個 label 還在（`crates/bevy_ui/src/lib.rs:91-95`），只是原本填進它的 System 已刪〔修訂 1 更正〕。
 3. **Bevy 沒有 `Pointer<E>` 泛型了**，改成一組獨立的事件型別（`PointerClick` 等），各自內含 `Pointer` 資料。picking 研究第 4.4 節的對照用的是新名字，不受影響。
 
 ### 3.3 讀出來的共同點
@@ -263,7 +268,7 @@ UI Toolkit 不用 GameObject 的理由，有出處的只有三條：(a) 省掉�
 
 - **機制**：`world_ui` 在文件讀好、畫布啟用時，把畫布的元素照文件順序 spawn 成實體，`ChildOf` 接成樹、根是 `UiRoot` 那個實體；清單在內部容器下照長度加減列實體。每個元素實體帶：它的元素資料（從文件複製，作者可以讀、可以整個換掉——同 Bevy 的 immutable `SliderValue` 換值）、解好的 binding 值、`UiComputedNode{bounds, clip, order}`。四個 System：生成與整份重建（熱重載時照 Bevy 整份 despawn 再 spawn，焦點與編輯中的欄位照 id 接回）、binding、layout（含裁切與 #472 的規則）、互動（焦點存實體）；再加繪製清單（寫進 `UiRootState::drawList`，`ui_render` 不動）。picking Q1 用 B。
 - **取捨**：
-  - 得到：每個元素有身分——picking 的 target、Trigger 沿 `ChildOf` 從元素開始傳、作者在單一按鈕上掛 observer 或元件（`Pickable`、自己的標記）、焦點與命中直接用實體；`id＋路徑` 的第二套身分不需要；和 Bevy、Godot、uGUI 的 runtime 形一致。
+  - 得到：每個元素有身分——picking 的 target、Trigger 沿 `ChildOf` 從元素開始傳、作者在單一按鈕上掛元件（`Pickable`、自己的標記）、用全域 observer 篩 `Target()` 收它的事件（Kernel 沒有盯著某個實體的 observer，修訂 1）、焦點與命中直接用實體；`id＋路徑` 的第二套身分不需要；和 Bevy、Godot、uGUI 的 runtime 形一致。
   - 付出：約 60 h（下表）；`UiRuntime` 那條「走文件」的路退場，37 個直接呼叫它的測試案搬到 World 上（判定不變，只換寫法）；突變的 `find` 要跟著改。
   - **不做比對差異的同步層**：熱重載整份重建（Bevy、Godot Editor、UI Toolkit 都這樣），所以沒有「文件 ↔ 實體」的長期同步；子的順序＝spawn 的順序，不碰 Kernel RC 27。作者掛在元素實體上的東西在熱重載時會消失（同 Bevy），寫進限界。
   - **偏離 Bevy 的地方**：layout 用 RectTransform 不用 taffy（資料契約定的，膠水 0：layout System 直接讀元件，正是 Bevy 拿掉 `UiSurface` 後的做法）；binding 是 GYO 的資料契約（Bevy 沒有；一個 System，約 120 行）；`focus_order` 是文件的 id 陣列、不是 `TabIndex` 元件（查表，約 60 行）。
@@ -345,7 +350,7 @@ UI Toolkit 不用 GameObject 的理由，有出處的只有三條：(a) 省掉�
 >
 > 存儲格式和 runtime 結構分開看：`gyo.ui` 是 Editor↔Runtime 的資料契約（uGUI／Godot 型的 RectTransform），載入後每個元素一個實體、`ChildOf` 接成樹，根是 `UiRoot` 的實體。uGUI（prefab → GameObject＋`RectTransform`）、Godot（`.tscn` → `Control`）、Bevy（scene → 實體）、UI Toolkit（UXML → `VisualElement`）都是「每個元素一個 runtime 物件」。layout 照資料契約用 RectTransform，layout System 直接讀元件（Bevy 拿掉 `UiSurface` 後的做法，`2e26874eb`）；熱重載整份重建（Bevy `world_asset_spawner.rs:365-372`），焦點照元素 id 接回。比過的 (甲) 文件樹與「鏡像」見研究頁第 7 節。
 
-並刪掉第 3 節表「節點模型」列的「卡片照 L17 判，第 3.1 節」與「動作」列的「文件樹沒有逐節點的實體」；`UiSystems::Focus`（`bevy_ui/src/lib.rs:94`）與 `Interaction` 的引用換成 picking（第 3.2 節第 2 點，這一版已刪）。
+並刪掉第 3 節表「節點模型」列的「卡片照 L17 判，第 3.1 節」與「動作」列的「文件樹沒有逐節點的實體」；`Interaction` 的引用換成 picking、`UiSystems::Focus` 註明「label 還在、`focus.rs` 已刪」（第 3.2 節第 2 點）。
 
 **選 A 時**，理由 1、3 換成：
 
@@ -354,7 +359,7 @@ UI Toolkit 不用 GameObject 的理由，有出處的只有三條：(a) 省掉�
 
 代價段補一句：「Q2＝C 的 Trigger 在 UI 只從根傳播；UI-RC1 已成立。」
 
-不論選哪一個，第 3 節表引的 Bevy 已刪項目（`UiSystems::Focus`、`Interaction`）都要更新——這是現行文件的錯，和選項無關。
+不論選哪一個，第 3 節表引的 Bevy 項目（`Interaction` 已刪、`UiSystems::Focus` 已空）都要更新——這是現行文件的錯，和選項無關。
 
 ---
 
