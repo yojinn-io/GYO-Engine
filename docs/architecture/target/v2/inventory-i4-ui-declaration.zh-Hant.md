@@ -14,6 +14,8 @@
 
 修訂 4（2026-12-10）：卡 1（#473 第 3.8 節，`540771ea0`）指出焦點卡的提示不是 `gyo.ui` 的 canvas，是 HUD 的 `TextPicture` sprite（`ShowHud`，gyo2 `ClientWorld.cpp:1305-1306`，已讀源碼確認）。第 9.2 節第 17 條的做法、第 8.2 節改寫；第 16 條的提示照卡 1 判不加；前提表的兩段提示照卡 1 定案。
 
+修訂 5（2026-12-10）：主會話通知 I4-search Q2 定為 A（HANDOFF `v8-arch-gyo2-1210-475-i4-search-q2-a`）：翻找只在打斷時停，關背包不送請求。第 4.6 節、第 7.1 節、第 8.2 節、第 9.3 節、第 10 節的「Q2 選 B 時送 `StopSearch`」拿掉。
+
 ---
 
 ## 0. 結論先講
@@ -151,7 +153,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - **畫什麼**：holder 底下 Client 有的件就是翻出的件與自己放進去的件（照一般的複製）；沒翻出的件 Client 上沒有，所以不讀 `Revealed`、不畫佔位。
 - **進度**：讀 `Searching{holder, next}`；`per = sim::TicksFor(search.seconds, 一步的長度)`（共通規則，Client 有同一份）。`next != 0`：進度＝clamp((t − (next − per)) ÷ per, 0, 1)，第一件也照這條；`next == 0`：翻完了，進度條收起、「搜索中」不顯示。「還有東西」只看 `next != 0`（剩幾件不送）。
 - **t**：Local 用 `ClientView::tick`；Match 用 `ClientView::remoteTick − rttTicks / 2`（`Replication.hpp:1359-1364`，Client 這時能收到的最新 Match 狀態），不用 Sim World 的 tick（預測的時間線比 Match 快）。進度是純函式（輸入 `Searching`、`per`、t），放 `client/InventoryScreen`，單元測試直接測。
-- **關背包**：照 I4-search 的 Q2（等使用者答）。選 A 或 C：關背包什麼都不送。選 B：關背包（Tab、Esc、出發）時、自己的 `Searching.holder != 0` 才送 `StopSearch`；死亡由 Match 自己打斷，不送。
+- **關背包**：什麼都不送。I4-search Q2 定為 A（HANDOFF `v8-arch-gyo2-1210-475-i4-search-q2-a`）：翻找只在打斷時停（死亡、離開 2 公尺、holder 沒了、搜別的），轉頭、開關背包都照樣翻；沒有 `StopSearch`。背包關著時進度照走，再開時右欄照 `Searching` 畫。
 - 屍體的格清單照 S13 的「死者的角色資料」。地上的背包先當案例，屍體等 I4-death。
 
 ### 4.7 倉庫頁（Q2）
@@ -199,7 +201,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | `tests/object_fps_pvp/ControlsTests.cpp` | Tab 不動指標；（Q3 選 A）只通移動時 forward／right／crouch 照讀、視角與射擊不讀 |
 | `tests/object_fps_pvp/InventoryTooltipTests.cpp`（新） | 延遲到了才出現；換格、移動超過 5 px 重新計時，沒超過不重來；翻右、翻下、兩邊都放不下貼邊；（Q1 選 B）拖的門檻 |
 | `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格不送；等結果的標記；開著時互動提示不顯示、關了回來；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；tooltip 的內容（沒有重量資料時那行不出現） |
-| 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄跟著 `Searching.holder` 開關（搜停了就收起，即使件還看得到）；右欄只出現翻出的件；右欄 → 自己送 `Move`、自己 → 右欄送 `Move`（holder＝正在搜的）；進度的純函式（第一件、中間、`next == 0`、Local 與 Match 的 t 各一）；`NotRevealed` 的拒絕顯示 `refusal.item.not_revealed`；（I4-search Q2 選 B）關背包送 `StopSearch`、沒在搜不送 |
+| 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄跟著 `Searching.holder` 開關（搜停了就收起，即使件還看得到）；右欄只出現翻出的件；右欄 → 自己送 `Move`、自己 → 右欄送 `Move`（holder＝正在搜的）；進度的純函式（第一件、中間、`next == 0`、Local 與 Match 的 t 各一）；`NotRevealed` 的拒絕顯示 `refusal.item.not_revealed`；關背包不送請求、再開時翻找照常（右欄還在、進度往前） |
 | `tests/object_fps_pvp/client/StashTests.cpp`（Q2 選 A） | 存檔的「放到指定格」：放得下、格的種類不對、格有件、層數超過 |
 
 ### 7.2 突變（D184：只跑相關的）
@@ -256,7 +258,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 
 - `ClientWorld.cpp`：#450 的重構卡、卡 1、安全屋 E2（#469）都改它。本批排在它們之後，只加登記與 Tab 的接線；新邏輯放新檔。
 - `ui/pvp_game.json`：卡 1（倉庫頁顯示名稱）、卡 2（文件版本）會改；本批在它們之後加 canvas。
-- `client/ItemRequestsSent.*`：I4-search 不加新 op（#475 第 4.2 節），只在 Match 端放寬碰得到的範圍；Q2 選 B 時 `StopSearch` 的送法由 I4-search 加，本批只在關背包時呼叫。後合的一方 merge gyo2（不 rebase）。
+- `client/ItemRequestsSent.*`：I4-search 不加新 op（#475 第 4.2 節），只在 Match 端放寬碰得到的範圍；I4-search Q2 定為 A，沒有 `StopSearch`，本批關背包不送請求。後合的一方 merge gyo2（不 rebase）。
 - `Stash.cpp`（Q2 選 A）：卡 1 改倉庫頁的顯示名稱；本批在卡 1 之後。
 - `ClientWorld.cpp` 的 `ShowHud`（焦點卡的提示）：本批只在顯示條件加「背包沒開」（第 9.2 節第 17 條），排在卡 1 之後。
 - `ui/lines.json`、`present/UiLines.{hpp,cpp}`：卡 1 建立（改名、搬 `ItemText`）；本批在卡 1 之後加 `refusal.item.*` 與 `item.left`。
@@ -320,7 +322,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 ### 9.3 要轉給其他卡的（主會話轉）
 
 - **給卡 2（或主會話另開）**：Q1 選 A 時的 `gyo.ui` 指標事件（游標下的元素與列、拖的開始與放下、門檻）；以及「位置由 binding 決定」要能跟著游標（拖的框、tooltip 用）。
-- ~~**給 I4-search**：請求的形狀與進度~~ → I4-search 已回覆（#475 宣告修訂 2，`e0ba99a85`），修訂 2 已照改；不自動開背包已記為第 9.2 節第 16 條。關背包送不送 `StopSearch` 跟著 I4-search 的 Q2。
+- ~~**給 I4-search**：請求的形狀與進度~~ → I4-search 已回覆（#475 宣告修訂 2，`e0ba99a85`），修訂 2 已照改；不自動開背包已記為第 9.2 節第 16 條。I4-search Q2 定為 A，關背包不送請求（修訂 5）。
 - ~~**給卡 1**：tooltip 讀的欄位與拒絕原因的 line ID 樣板~~ → 卡 1 已回覆（#473 宣告第 3.7 節，`6ab7a0898`），修訂 1 已照改；常體的統一照卡 1（第 9.2 節第 14 條），卡 1 不必改。
 - **給研究 #471**：4.3.3「鍵盤或手把選到一格時…hover＝焦點已在 `gyo.ui`」對清單裡的格不成立（第 9.1 節 Q1 的前提）。
 
@@ -331,6 +333,6 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - macOS 在視窗有焦點但沒點擊時能不能直接重新鎖住游標（`-cursor-return-after-ui` 留下的未確認）；本批的 headless 測試看不到，要 L3 實機看。
 - 撤離射擊類的操作（Shift 拖、開背包能走、對調）只憑記憶。
 - 卡 2 的「位置由 binding 決定」能不能做到每幀跟著游標，要看卡 2 的定案（停止條件 5）。
-- I4-search 的請求與進度照 #475 修訂 2（核准前可能再改）；它的 Q2 未答，關背包時送不送 `StopSearch` 跟著它。
+- I4-search 的請求與進度照 #475 修訂 2（核准前可能再改）；它的 Q1 定 C、Q2 定 A。
 - 卡 1 第 3.7 節在卡 1 核准前可能再改；本份照 `6ab7a0898` 寫，卡 1 定案若不同，實作時照定案（不算停止條件，只是 line 文字與欄位名）。
 - 沒跑任何程式、沒建置；現況全部照 gyo2 `e487f7b13` 的源碼讀出。
