@@ -1,11 +1,12 @@
-// The weapons, the items and the death rules as their files say them (sim/WeaponRules.hpp, sim/ItemDefinition.hpp,
-// sim/DeathRules.hpp; inventory-i1 declaration 2.3, 2.6, 3.1): the shipped files read, and each thing a file may not
+// The weapons, the items, the death and the search rules as their files say them (sim/WeaponRules.hpp, sim/ItemDefinition.hpp,
+// sim/DeathRules.hpp, sim/SearchRules.hpp; inventory-i1 declaration 2.3, 2.6, 3.1): the shipped files read, and each thing a file may not
 // say is refused, naming what was wrong.
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/SearchRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include <bit>
@@ -51,18 +52,12 @@ std::string Text(const MagazineText& m) {
     return Members({{"capacity", m.capacity}, {"reload_seconds", m.reloadSeconds}, {"caliber", m.caliber}});
 }
 
-// The shipped Nailer's third-person table: the pistol clips of the first animation library, its shot's span.
-std::string Clip(const std::string& name) {
-    return R"({"model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|)" + name + R"("})";
-}
-const std::string kNailerThirdPerson =
-    R"({"clips": {"idle": )" + Clip("Pistol_Idle_Loop") + R"(, "aim_up": )" + Clip("Pistol_Aim_Up") + R"(, "aim_neutral": )" +
-    Clip("Pistol_Aim_Neutral") + R"(, "aim_down": )" + Clip("Pistol_Aim_Down") + R"(, "shoot": )" + Clip("Pistol_Shoot") +
-    R"(, "reload": )" + Clip("Pistol_Reload") + R"(}, "shot_seconds": 0.1666667})";
+// The shipped Nailer's third person: held as a pistol, its shot's span.
+const std::string kNailerThirdPerson = R"({"hold": "pistol", "shot_seconds": 0.1666667})";
 
 // A weapon file, each member's text (empty: left out); by default the shipped Nailer's.
 struct WeaponText {
-    std::string version = "1";
+    std::string version = "2";
     std::string shotDamage = "25";
     std::string maximumShotDamage = "50";
     std::string shotRange = "100";
@@ -121,15 +116,14 @@ TEST_CASE("PvP weapons: the shipped weapon table and the Nailer's file read, wit
     CHECK_MESSAGE(nailer->rules.shotRange == 100.0F, "[pvp-weapon-read]");
     CHECK_MESSAGE(std::bit_cast<std::uint64_t>(nailer->rules.cooldownSeconds) == std::bit_cast<std::uint64_t>(1.0 / 6.0),
                   "[pvp-weapon-cooldown-bits] the cooldown is 1/6 to the bit");
-    // Its third-person table: the six pistol roles, in the file's order, and its own shot span.
+    // Its third person: held as a pistol, no rules of its own, its own shot span.
     REQUIRE_MESSAGE(nailer->thirdPerson.has_value(), "[pvp-weapon-third-person-read]");
-    const auto& roles = nailer->thirdPerson->roles;
-    REQUIRE(roles.size() == 6);
-    CHECK_MESSAGE((roles[0] == RoleClips{"idle", {{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Pistol_Idle_Loop"}}}),
-                  "[pvp-weapon-third-person-read]");
-    CHECK(roles[4].role == "shoot");
-    CHECK((roles[5] == RoleClips{"reload", {{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Pistol_Reload"}}}));
+    CHECK_MESSAGE(nailer->thirdPerson->hold == "pistol", "[pvp-weapon-third-person-read]");
+    CHECK_MESSAGE(!nailer->thirdPerson->rules.has_value(), "[pvp-weapon-third-person-read]");
     CHECK_MESSAGE(nailer->thirdPerson->shotSeconds == std::optional<double>{0.1666667}, "[pvp-weapon-third-person-shot-seconds]");
+    const auto ak = ParseWeapon(ReadShipped("weapons/patchwood_ak/weapon.json"), error);
+    REQUIRE_MESSAGE(ak.has_value(), error);
+    CHECK_MESSAGE(ak->thirdPerson == (ThirdPersonHold{"rifle", std::nullopt, 0.1666667}), "[pvp-weapon-third-person-read] the AK a rifle");
     CHECK_MESSAGE(nailer->rules.hideSeconds == 0.367, "[pvp-weapon-switch-read] the Hide clip's own length");
     CHECK_MESSAGE(nailer->rules.drawSeconds == 0.833, "[pvp-weapon-switch-read] the Draw clip's own length");
     CHECK_MESSAGE(!nailer->rules.automatic, "[pvp-weapon-switch-read]");
@@ -186,20 +180,14 @@ TEST_CASE("PvP weapons: a weapon without a magazine reads as one; without a worl
     REQUIRE_MESSAGE(half.has_value(), error);
     CHECK_MESSAGE(half->rules.shotDamage == 25'500U, "[pvp-weapon-milli-points]");
     CHECK(half->rules.maximumShotDamage == 0U);
-    // Without a third-person table: the character's set; an empty one, a role of several clips (any role name: which
-    // roles there are is the character's), no shot span.
+    // Without third_person: it holds nothing; any hold (which holds there are is the character's), rules of its own, no
+    // shot span.
     const auto plain = ParseWeapon(Text(WeaponText{.thirdPerson = ""}), error);
     REQUIRE_MESSAGE(plain.has_value(), "[pvp-weapon-third-person-optional] " << error);
     CHECK_MESSAGE(!plain->thirdPerson.has_value(), "[pvp-weapon-third-person-optional]");
-    const auto several = ParseWeapon(
-        Text(WeaponText{.thirdPerson = R"({"clips": {"shoot": [{"model_asset_id": "m", "clip": "a"}, {"model_asset_id": "n", "clip": "b"}], "walk": )" +
-                                       Clip("Walk_Loop") + "}}"}),
-        error);
-    REQUIRE_MESSAGE(several.has_value(), error);
-    REQUIRE(several->thirdPerson->roles.size() == 2);
-    CHECK_MESSAGE((several->thirdPerson->roles[0] == RoleClips{"shoot", {{"m", "a"}, {"n", "b"}}}), "[pvp-weapon-third-person-array] in order");
-    CHECK(several->thirdPerson->roles[1].role == "walk");
-    CHECK_MESSAGE(!several->thirdPerson->shotSeconds.has_value(), "[pvp-weapon-third-person-shot-seconds] none: the character's");
+    const auto bow = ParseWeapon(Text(WeaponText{.thirdPerson = R"({"hold": "bow", "rules": "test.bow_rules"})"}), error);
+    REQUIRE_MESSAGE(bow.has_value(), error);
+    CHECK_MESSAGE(bow->thirdPerson == (ThirdPersonHold{"bow", "test.bow_rules", std::nullopt}), "[pvp-weapon-third-person-rules]");
     // A magazine of one round.
     const auto one = ParseWeapon(Text(WeaponText{.magazine = Text(MagazineText{.capacity = "1"})}), error);
     REQUIRE_MESSAGE(one.has_value(), error);
@@ -209,7 +197,8 @@ TEST_CASE("PvP weapons: a weapon without a magazine reads as one; without a worl
 TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming it") {
     const std::string long33 = Quoted(std::string(33, 'c'));
     const std::vector<std::pair<WeaponText, std::string>> refused = {
-        {WeaponText{.version = "2"}, "unsupported version"},
+        {WeaponText{.version = "1"}, "unsupported version"},
+        {WeaponText{.version = "3"}, "unsupported version"},
         {WeaponText{.shotDamage = ""}, "missing member shot_damage"},
         {WeaponText{.maximumShotDamage = ""}, "missing member maximum_shot_damage"},
         {WeaponText{.shotRange = ""}, "missing member shot_range"},
@@ -233,17 +222,15 @@ TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming 
         {WeaponText{.cooldownSeconds = "-0.5"}, "cooldown_seconds is not a finite positive number"},
         {WeaponText{.cooldownSeconds = R"("fast")"}, "cooldown_seconds"},
         {WeaponText{.thirdPerson = "1"}, "third_person"},
-        {WeaponText{.thirdPerson = R"({"shot_seconds": 0.5})"}, "missing member clips"},
-        {WeaponText{.thirdPerson = R"({"clips": []})"}, "third_person clips"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": []}})"}, "role 'shoot' is an empty array"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": "Pistol_Shoot"}})"}, "role 'shoot'"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": [5]}})"}, "role 'shoot'"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"clip": "a"}}})"}, "missing member model_asset_id"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"model_asset_id": "m"}}})"}, "missing member clip"},
-        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"model_asset_id": "m", "clip": 3}}})"}, "shoot clip"},
-        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": 0})"}, "third_person shot_seconds is not a finite positive number"},
-        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": -0.5})"}, "third_person shot_seconds is not a finite positive number"},
-        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": "fast"})"}, "third_person shot_seconds"},
+        {WeaponText{.thirdPerson = R"({"shot_seconds": 0.5})"}, "missing member hold"},
+        {WeaponText{.thirdPerson = R"({"hold": 5})"}, "third_person hold"},
+        {WeaponText{.thirdPerson = R"({"hold": ""})"}, "third_person hold is empty"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "rules": 3})"}, "third_person rules"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "rules": ""})"}, "third_person rules is empty"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "shot_seconds": 0})"}, "third_person shot_seconds is not a finite positive number"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "shot_seconds": -0.5})"}, "third_person shot_seconds is not a finite positive number"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "shot_seconds": "fast"})"}, "third_person shot_seconds"},
+        {WeaponText{.thirdPerson = R"({"hold": "pistol", "rule": "test.rules"})"}, "third_person takes no 'rule'"},
         {WeaponText{.magazine = "12"}, "magazine"},
         {WeaponText{.magazine = Text(MagazineText{.capacity = ""})}, "missing member capacity"},
         {WeaponText{.magazine = Text(MagazineText{.reloadSeconds = ""})}, "missing member reload_seconds"},
@@ -473,6 +460,37 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
     }
 }
 
+TEST_CASE("PvP search rules: the shipped rules reveal an item each half second in slot order; each thing the file may not say is refused") {
+    std::string error;
+    const auto shipped = ParseSearchRules(ReadShipped("rules/search_rules.json"), error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->seconds == 0.5, "[pvp-i4s-rules-read]");
+    CHECK(shipped->order == SearchOrder::Slots);
+    const auto other = ParseSearchRules(R"({"version": 1, "seconds": 2, "order": "slots"})", error);
+    REQUIRE_MESSAGE(other.has_value(), error);
+    CHECK_MESSAGE(other->seconds == 2.0, "[pvp-i4s-rules-read]");
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {R"({"version": 2, "seconds": 0.5, "order": "slots"})", "unsupported version"},
+        {R"({"seconds": 0.5, "order": "slots"})", "version"},
+        {R"({"version": 1, "order": "slots"})", "missing member seconds"},
+        {R"({"version": 1, "seconds": 0.5})", "missing member order"},
+        {R"({"version": 1, "seconds": 0, "order": "slots"})", "seconds is not a finite positive number"},
+        {R"({"version": 1, "seconds": -1, "order": "slots"})", "seconds is not a finite positive number"},
+        {R"({"version": 1, "seconds": "0.5", "order": "slots"})", "seconds"},
+        {R"({"version": 1, "seconds": 0.5, "order": "random"})", "order: 'random' is no order the game knows"},
+        {R"({"version": 1, "seconds": 0.5, "order": 1})", "order"},
+        {R"({"version": 1, "seconds": 0.5, "order": "slots", "each": 1})", "each"},
+        {"[]", "the search rules"},
+    };
+    for (const auto& pair : refused) {
+        const auto& text = pair.first;
+        const std::string& named = pair.second;
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseSearchRules(text, error).has_value(), "[pvp-i4s-rules-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4s-rules-refused] " << error << " names " << named);
+    }
+}
+
 // ---- Where the third person's weapon hangs (weapon-switch declaration 3.2 H1)
 
 TEST_CASE("PvP grips: the character names its sockets; each weapon's world file its grip on one; what they may not say is refused") {
@@ -523,7 +541,7 @@ TEST_CASE("PvP grips: the character names its sockets; each weapon's world file 
     }
 }
 
-TEST_CASE("PvP weapons: the shipped fists read: a melee weapon without a magazine, its shot one of two punches") {
+TEST_CASE("PvP weapons: the shipped fists read: a melee weapon without a magazine, held unarmed") {
     std::string error;
     const auto fists = ParseWeapon(ReadShipped("weapons/fists/weapon.json"), error);
     REQUIRE_MESSAGE(fists.has_value(), error);
@@ -533,11 +551,7 @@ TEST_CASE("PvP weapons: the shipped fists read: a melee weapon without a magazin
     CHECK_MESSAGE(fists->rules.shotRange == 1.5F, "[pvp-fists-read] within arm's reach");
     CHECK_MESSAGE(fists->rules.cooldownSeconds == 0.5, "[pvp-fists-read]");
     CHECK_MESSAGE(!fists->rules.automatic, "[pvp-fists-read] one punch a press");
-    REQUIRE_MESSAGE(fists->thirdPerson.has_value(), "[pvp-fists-third-person]");
-    REQUIRE(fists->thirdPerson->roles.size() == 1);
-    const ClipRef jab{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Punch_Jab"};
-    const ClipRef cross{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Punch_Cross"};
-    CHECK_MESSAGE((fists->thirdPerson->roles[0] == RoleClips{"shoot", {jab, cross}}), "[pvp-fists-third-person] the shot's two clips");
-    CHECK_MESSAGE(fists->thirdPerson->shotSeconds == 0.5, "[pvp-fists-third-person]");
+    // Its two punches are the unarmed hold's shot (the character's profile: world/AnimationProfileTests.cpp).
+    CHECK_MESSAGE(fists->thirdPerson == (ThirdPersonHold{"unarmed", std::nullopt, 0.5}), "[pvp-fists-third-person]");
     CHECK_MESSAGE(!fists->world.has_value(), "[pvp-fists-read] nothing drawn in the third person's hand");
 }

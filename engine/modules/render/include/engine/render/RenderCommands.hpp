@@ -36,6 +36,7 @@
 
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/linear/Vec4.hpp"
@@ -329,16 +330,44 @@ struct ViewCascade final {
     float farBound = 0.0F;
 };
 
+// A shadow's biases as a shader takes them (RC-C1-7): the depth bias in world units towards the light, and the normal
+// bias scaled to its shadow map, worst case on the diagonal (times sqrt 2, as Bevy's): a directional light's in texels
+// of the cascade (light.rs:867; the shader times the cascade's texel size), a point light's 2 / face size and a spot
+// light's 2 tan(outer angle) / layer size (a texel's size at one metre from the light; the shader times the distance
+// to the light, light.rs:453,569-571,689,708-710).
+struct ViewShadowBiases final {
+    float depth = 0.0F;
+    float normal = 0.0F;
+};
+
 // A directional light's shadow in one view (C declaration 2.3 point 6): its cascades (at most kMaxCascadesPerLight,
 // ShaderAbi.hpp), the layer of the view's shadow array the first one is drawn on (the next ones on the layers after
-// it), its biases (the depth bias in world units towards the light, the normal bias in texels of the cascade, already
-// times sqrt 2 as Bevy's, light.rs:867) and the part of a cascade blended with the next one.
+// it), its biases and the part of a cascade blended with the next one.
 struct ViewDirectionalShadow final {
     std::vector<ViewCascade> cascades;
     std::uint32_t firstLayer = 0;
-    float depthBias = 0.0F;
-    float normalBias = 0.0F;
+    ViewShadowBiases biases;
     float overlapProportion = 0.0F;
+};
+
+// A point light's shadow in a view (C declaration 3.3 points 3 and 6; Design Invariant RD-21): the cube of the view's
+// point shadows (ViewLighting::pointShadows; faces cube * 6 to cube * 6 + 5) its six faces are drawn on, its biases,
+// and how a face's depth follows from the distance m along the face's axis: depth = depthOfDistance.x +
+// depthOfDistance.y / m (its faces' projection, a perspective one from its near plane to its range: depth 0 near, 1
+// far; Bevy keeps its reverse-Z projection's terms the same way, shadows.wesl:44-50).
+struct ViewCubeShadow final {
+    std::uint32_t cube = 0;
+    ViewShadowBiases biases;
+    Math::Vec2 depthOfDistance{};
+};
+
+// A spot light's shadow in a view (C declaration 3.3 points 4 and 6): the layer of the view's shadow array
+// (ViewLighting::shadows) it is drawn on, its biases and world to its view's clip space (a perspective projection of
+// twice its outer angle along its direction, from its near plane to its range).
+struct ViewSpotShadow final {
+    std::uint32_t layer = 0;
+    ViewShadowBiases biases;
+    Math::Matrix4 clipFromWorld{};
 };
 
 // A directional light as a view's lighting holds it (Bevy's GpuDirectionalLight, bevy_pbr/src/render/light.rs:210):
@@ -354,7 +383,8 @@ struct ViewDirectionalLight final {
 // times its luminous intensity (candela), 1 / range^2 (its light fades to nothing at its range,
 // pbr_lighting.wesl's getDistanceAttenuation), and the cone: the unit direction it shines along, and the scale and
 // offset of the cosine to the light's axis (spot_scale, spot_offset, light.rs:1335-1336): the cone's falloff is
-// saturate(cos * spotScale + spotOffset) squared. A point light's is scale 0, offset 1: no cone.
+// saturate(cos * spotScale + spotOffset) squared. A point light's is scale 0, offset 1: no cone. Its shadow in this
+// view: none, a point light's cube or a spot light's layer.
 struct ViewPointLight final {
     Math::Vec3 position{};
     float inverseSquareRange = 0.0F;
@@ -362,6 +392,7 @@ struct ViewPointLight final {
     Math::Vec3 spotDirection{};
     float spotScale = 0.0F;
     float spotOffset = 1.0F;
+    std::variant<std::monostate, ViewCubeShadow, ViewSpotShadow> shadow;
 };
 
 // A camera's colour grading as its tonemapping takes it (render-pipeline D declaration 1.3 point 4; Bevy's
@@ -408,6 +439,23 @@ struct ViewFog final {
     Math::Vec3 bi{};
 };
 
+// A camera's environment light as its lit materials take it (its EnvironmentMapLight, C declaration 4.3 point 4; Design
+// Invariant RD-30): the view's textures at slots 2 and 3, two cubes filtered beforehand from one sky. A material samples
+// the diffuse cube at level 0 along its normal and the specular cube along its reflection, at level roughness times
+// (specularLevels - 1), each direction turned by cubeFromWorld, and adds intensity times them (Bevy's
+// environment_map.wesl:240-276, 343-394) to its ambient light.
+struct ViewEnvironment final {
+    TextureId diffuse;
+    TextureId specular;
+    // The specular cube's levels: its smoothest is level 0, its roughest the last.
+    std::uint32_t specularLevels = 1;
+    // cd/m^2 (the camera's exposure multiplies it with the rest of the light).
+    float intensity = 0.0F;
+    // The cubes' direction of a world direction: the inverse of EnvironmentMapLight::rotation (Bevy's view_rotation,
+    // bevy_pbr/src/light_probe/mod.rs:540).
+    Math::Quaternion cubeFromWorld{};
+};
+
 // The lights one camera's lit materials see (render-pipeline declaration 19.3 points 3 and 6; Design Invariant RD-17;
 // Bevy's view uniform and its lights' buffers): where the camera is, its exposure (Exposure::Scale; it multiplies the
 // lit light), the ambient light (its colour, linear, times its brightness), the curve a material drawn on a target of
@@ -418,9 +466,11 @@ struct ViewFog final {
 //
 // The shadows (C declaration 2.3 point 6): the camera's view-space depth of a world position, dot(viewDepth, (p, 1))
 // (viewFromWorld's third row, as Bevy's view_z, which picks a cascade), how the shadows are filtered (the camera's
-// ShadowFilteringMethod's value, LightingLimits.h), and the view's shadow array (a Depth array target the passes before
-// this one drew its directional lights' cascades on this frame; nullopt: none, the backend's fallback of one layer
-// cleared to far).
+// ShadowFilteringMethod's value, LightingLimits.h), the view's shadow array (a Depth array target the passes before
+// this one drew its directional lights' cascades and its spot lights' shadows on this frame; nullopt: none, the
+// backend's fallback, every layer of kMaxTargetLayers cleared to far) and its point shadows (C declaration 3.3 point 3; view texture slot
+// 1: a Depth cube array target the passes before this one drew its point lights' cubes on this frame; nullopt: none,
+// the backend's fallback, kMaxPointLightShadows cubes cleared to far).
 struct ViewLighting final {
     Math::Vec3 cameraPosition{};
     float exposure = 1.0F;
@@ -431,6 +481,7 @@ struct ViewLighting final {
     Math::Vec4 viewDepth{0.0F, 0.0F, 1.0F, 0.0F};
     std::uint8_t shadowFiltering = GYO_SHADOW_FILTER_GAUSSIAN;
     std::optional<TextureId> shadows;
+    std::optional<TextureId> pointShadows;
     // The camera's ambient occlusion (C declaration 5.3 point 5; view texture slot 4): a render target of format R16Float
     // the size of the pass's target, read pixel by pixel, the occlusion of the indirect light at each; nullopt: none
     // (the backend binds its white texture). A draw that does not write depth reads white (Bevy gives it to the
@@ -440,6 +491,38 @@ struct ViewLighting final {
     // target of bytes grades before its curve, as the tonemapping pass does).
     ViewFog fog;
     ViewColorGrading grading;
+    // The camera's environment light (view texture slots 2 and 3); nullopt: none (the backend binds its black cubes and
+    // a material adds none).
+    std::optional<ViewEnvironment> environment;
+    // The camera's prepass depth as a material samples it (E declaration E.6.2 points 3 and 4; view texture slot 5;
+    // Bevy's prepass depth texture, bevy_core_pipeline/src/prepass/node.rs:245-253): a render target of format Depth the
+    // size of the pass's target, the copy its prepass made of its depth (PassDepth::depthCopy), read texel by texel;
+    // nullopt: none (a draw whose shader reads it is not drawn, counted). It is not the pass's depth target, which the
+    // pass tests and writes and so cannot sample.
+    std::optional<TextureId> prepassDepth;
+    // The camera's view from clip (its clipFromView's inverse; identity where it has none): a depth back in view space.
+    Math::Matrix4 viewFromClip{};
+};
+
+// A 3D pass's sky (its camera's Skybox, C declaration 4.3 point 3; Design Invariant RD-30): drawn in the pass after its
+// first drawsBefore draws, before the rest (Queue3d puts it after the draws that blend nothing and test depth: so only
+// where nothing opaque stands, and under what blends, as Bevy draws it in its opaque pass after the opaque and
+// alpha-mask phases, main_opaque_pass_3d_node.rs:83-110): one
+// triangle over the viewport at the far plane, tested LESS_OR_EQUAL, writing no depth, blending nothing. Each pixel
+// shows the cube along the camera's direction through it (the pass's worldFromView), turned by cubeFromWorld, times
+// brightness; on a target of bytes tonemapped with the pass's curve and grading and encoded, as a lit material's (the
+// pass's lighting).
+struct PassSkybox final {
+    TextureId cube;
+    // cd/m^2 times the camera's exposure (Bevy's, bevy_core_pipeline/src/skybox/mod.rs:79).
+    float brightness = 0.0F;
+    // The inverse of Skybox::rotation (Bevy's transform, skybox/mod.rs:80).
+    Math::Quaternion cubeFromWorld{};
+    // The camera's projection undone (clip to view space): with the pass's worldFromView a pixel's clip position becomes
+    // its world direction (Bevy's skybox.wesl:29-44).
+    Math::Matrix4 viewFromClip{};
+    // The pass's draws before it (past the last: after all of them).
+    std::size_t drawsBefore = 0;
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera
@@ -460,6 +543,8 @@ struct Pass3D final : MeshGeometry {
     std::vector<Draw3D> draws;
     // The lights its lit materials see (its camera's); a material that reads none is drawn as it is.
     ViewLighting lighting;
+    // Its camera's sky; nullopt: none.
+    std::optional<PassSkybox> skybox;
 };
 
 // A full-screen pass (render-pipeline declaration section 14; Bevy's FullscreenShader with a FullscreenMaterial,
@@ -518,6 +603,11 @@ struct PassDepth final : MeshGeometry {
     // The layer of target it writes (an Array target's; 0 for a plane). Drawing on any layer is drawing on the target
     // (WritesOf, RP-3). A layer past the target's is a Programmer Error.
     std::uint32_t layer = 0;
+    // Where its depth is copied whole once it is drawn (E declaration E.6.2 point 4; Bevy's prepass node copies the
+    // view's depth to its prepass depth texture, bevy_core_pipeline/src/prepass/node.rs:245-253): a render target of
+    // format Depth of target's size, one sample, a plane; the copy is a write of it (WritesOf). nullopt: none. A plane
+    // target's alone (layer 0).
+    std::optional<TextureId> depthCopy;
     // false: the depth the target has (a target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
     // The materials its draws name, each one once (their textures are not read: a depth-only pass samples nothing).

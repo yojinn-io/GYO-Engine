@@ -1,0 +1,18 @@
+{
+  "schema": "gyo.animation_rules",
+  "version": 1,
+  "rules": [
+    { "id": "shoot", "layer": "action", "when": { "firing": "yes" }, "priority": 10,
+      "blend": "override",
+      "source": { "clip": { "library": "game.rifle", "clip": "RifleShoot" },
+                  "time": { "mode": "progress", "clock": "fire" } } },
+    { "id": "recoil", "layer": "action", "when": { "firing": "yes", "stance": "crouch" }, "priority": 10,
+      "source": { "clip": { "library": "game.rifle", "clip": "RifleRecoil" },
+                  "time": { "mode": "seconds", "clock": "fire", "wrap": "clamp" } },
+      "reference": "baked" },
+    { "id": "kick", "layer": "action", "when": { "firing": "yes", "stance": "stand" }, "priority": 10,
+      "source": { "clip": { "library": "game.rifle", "clip": "RifleKick" },
+                  "time": { "mode": "seconds", "clock": "fire", "wrap": "clamp" } },
+      "reference": { "clip_at": { "library": "game.rifle", "clip": "RifleShoot", "at": 0.5 } } }
+  ]
+}

@@ -95,6 +95,8 @@ TEST_CASE("pipeline3d: a camera's prepass need: SSAO brings the normals; not on 
     CHECK_MESSAGE((msaa && msaa->normals && !msaa->ssaoViewport && R::SsaoSkipped(true, 4) && !R::SsaoSkipped(true, 1) && !R::SsaoSkipped(false, 4)),
                   "[pp-need-msaa] multisampled: the prepass, no SSAO (skipped)");
     CHECK_MESSAGE(!R::PrepassNeedOf(1, std::nullopt, 1, false, false, true, R::TargetSize{0, 24})->ssaoViewport, "[pp-need-empty] no viewport, no SSAO");
+    CHECK_MESSAGE((depth->depthCopy && ssao->depthCopy && !normals->depthCopy && !msaa->depthCopy),
+                  "[pp-need-depth-copy] one sample: the copy of its depth a material samples (E3); multisampled: none");
 }
 
 TEST_CASE("pipeline3d: a camera's prepass targets: normals and SSAO's made once, kept while the need is, let go after") {
@@ -122,11 +124,19 @@ TEST_CASE("pipeline3d: a camera's prepass targets: normals and SSAO's made once,
                    differences->format == R::RenderTargetFormat::Rgba8Unorm && occlusion->storage && occlusion->format == R::RenderTargetFormat::R16Float &&
                    std::holds_alternative<R::FollowTarget>(occlusion->size)),
                   "[pp-targets-ssao] the noisy occlusion and depth differences of the viewport, the occlusion of the target");
+    REQUIRE(entry->pictures.depthCopy);
+    const R::TextureId copyId = *entry->pictures.depthCopy;
+    const R::RenderTargetDesc* copy = textures.FindTarget(copyId);
+    REQUIRE(copy != nullptr);
+    CHECK_MESSAGE((copy->format == R::RenderTargetFormat::Depth && copy->samples == 1 && std::holds_alternative<R::FollowTarget>(copy->size) &&
+                   std::get<R::FollowTarget>(copy->size).target == need.output),
+                  "[pp-targets-depth-copy] the depth copy: Depth, one sample, the camera's target's size");
     R::SyncPrepassTargets(std::vector<R::PrepassNeed>{need}, textures, targets);
-    CHECK_MESSAGE((targets.Of(3) != nullptr && targets.Of(3)->pictures.ssao == ssao), "[pp-targets-kept] the same need keeps them");
+    CHECK_MESSAGE((targets.Of(3) != nullptr && targets.Of(3)->pictures.ssao == ssao && targets.Of(3)->pictures.depthCopy == copyId),
+                  "[pp-targets-kept] the same need keeps them");
     R::SyncPrepassTargets({}, textures, targets);
     CHECK_MESSAGE((targets.Of(3) == nullptr && textures.FindTarget(ssao.occlusion) == nullptr && textures.FindTarget(ssao.depthChain) == nullptr &&
-                   textures.FindTarget(normalsId) == nullptr),
+                   textures.FindTarget(normalsId) == nullptr && textures.FindTarget(copyId) == nullptr),
                   "[pp-targets-released] no need: let go");
 }
 
@@ -134,6 +144,7 @@ TEST_CASE("pipeline3d: the prepass is the 3D pass's view and its opaque depth-wr
     R::ExtractedCamera camera = Camera3d();
     camera.prepass = true;
     camera.normals = R::TextureId{11};
+    camera.depthCopy = R::TextureId{12};
     R::Pass3D pass;
     pass.depth = R::TextureId{10};
     pass.clipFromWorld = M::MakeScale({2.0F, 2.0F, 2.0F});
@@ -148,6 +159,7 @@ TEST_CASE("pipeline3d: the prepass is the 3D pass's view and its opaque depth-wr
     CHECK_MESSAGE((prepass->target == R::TextureId{10} && prepass->normals == R::TextureId{11} && prepass->clearDepth &&
                    prepass->clipFromWorld.values[0] == 2.0F && prepass->instances.size() == 4 && prepass->materials.size() == 2),
                   "[pp-prepass-view] on the 3D pass's depth and the camera's normals; its view, instances and materials");
+    CHECK_MESSAGE(prepass->depthCopy == R::TextureId{12}, "[pp-prepass-depth-copy] its depth copied to the camera's copy");
     REQUIRE_MESSAGE(prepass->draws.size() == 1, "[pp-prepass-opaque] the opaque, depth-testing, depth-writing draw alone");
     CHECK_MESSAGE((prepass->draws[0].material == std::optional<std::uint32_t>{1} && prepass->draws[0].indexCount == 3),
                   "[pp-prepass-material] with its material, for the material's vertex stage");

@@ -110,6 +110,8 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::DepthPrepass>({.name = "DepthPrepass"});
     r.Component<Render::NormalPrepass>({.name = "NormalPrepass"});
     r.Component<Render::ScreenSpaceAmbientOcclusion>({.name = "ScreenSpaceAmbientOcclusion"});
+    r.Component<Render::Skybox>({.name = "Skybox"});
+    r.Component<Render::EnvironmentMapLight>({.name = "EnvironmentMapLight"});
     r.Component<Render::Bloom>({.name = "Bloom"});
     r.Component<Render::DistanceFog>({.name = "DistanceFog"});
     r.Component<Render::ColorGrading>({.name = "ColorGrading"});
@@ -122,6 +124,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::NotShadowReceiver>({.name = "NotShadowReceiver"});
     r.Component<Render::ShadowFilteringMethod>({.name = "ShadowFilteringMethod"});
     r.Resource<Render::DirectionalLightShadowMap>({.name = "DirectionalLightShadowMap"});
+    r.Resource<Render::PointLightShadowMap>({.name = "PointLightShadowMap"});
     r.Resource<Render::ClearColor>({.name = "ClearColor"});
     r.Resource<Render::GlobalAmbientLight>({.name = "GlobalAmbientLight"});
     r.Resource<Render::RenderTargets>({.name = "RenderTargets"});

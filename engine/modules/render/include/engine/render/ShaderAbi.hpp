@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "engine/render/LightingLimits.h"
 #include "engine/render/ViewTextures.h"
@@ -166,7 +167,8 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
 // after them: the shader tool gives those registers when it compiles (it reads the shader once, then compiles it with
 // them). A backend binds a view's texture where the pass has one (ViewLighting) and its own fallback where it has none:
 // an array of one layer cleared to far (no shadow), a cube array cleared to far, black cubes, a white texture (no
-// occlusion).
+// occlusion). The prepass depth (E declaration E.6.2 point 3) has none: a draw whose shader reads it on a pass without
+// one is not drawn (counted), as its camera has no depth prepass to read (an author's camera, not a fault of the data).
 #define GYO_VIEW_TEXTURE_COUNTED(slot, name, texture, sampler) +1
 inline constexpr std::uint32_t kViewTextures = 0 GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_COUNTED);
 #undef GYO_VIEW_TEXTURE_COUNTED
@@ -178,6 +180,9 @@ inline constexpr std::uint32_t kViewPointShadowsTexture = 1;
 inline constexpr std::uint32_t kViewEnvironmentDiffuseTexture = 2;
 inline constexpr std::uint32_t kViewEnvironmentSpecularTexture = 3;
 inline constexpr std::uint32_t kViewAmbientOcclusionTexture = 4;
+// The camera's prepass depth as a texture a material samples (E3's forward decals; ViewLighting::prepassDepth), one
+// value per pixel of the view's target, read texel by texel.
+inline constexpr std::uint32_t kViewPrepassDepthTexture = 5;
 // Each slot's texture's name in the shaders, by which the shader tool knows it.
 #define GYO_VIEW_TEXTURE_NAMED(slot, name, texture, sampler) #name,
 inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_NAMED)};
@@ -185,7 +190,8 @@ inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{G
 static_assert(kViewTextureNames[kViewShadowsTexture] == "viewShadows" && kViewTextureNames[kViewPointShadowsTexture] == "viewPointShadows" &&
                   kViewTextureNames[kViewEnvironmentDiffuseTexture] == "viewEnvironmentDiffuse" &&
                   kViewTextureNames[kViewEnvironmentSpecularTexture] == "viewEnvironmentSpecular" &&
-                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion",
+                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion" &&
+                  kViewTextureNames[kViewPrepassDepthTexture] == "viewPrepassDepth",
               "the slots' constants name ViewTextures.h's slots");
 // A slot's bit in a set of view textures, and the set of them all.
 [[nodiscard]] constexpr std::uint32_t ViewTextureBit(const std::uint32_t slot) noexcept { return 1U << slot; }
@@ -387,8 +393,19 @@ struct GpuView final {
     // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
     GpuFog fog;
     GpuColorGrading grading;
+    // The environment light (C declaration 4.3 point 4): x its intensity, y its specular cube's last level, z 1 with one
+    // (else 0), w 0; and the rows of its cubeFromWorld rotation (w 0).
+    float environment[4];
+    float environmentRotation[3][4];
+    // After them (E declaration E.6.2 point 5): the camera's view from clip (its projection's inverse; Matrix4's
+    // values in storage order, HLSL's row_major float4x4 for mul(v, M)), which turns a depth back into view space.
+    float viewFromClip[16];
 };
-static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading));
+static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) +
+                                     sizeof(float[4]) + sizeof(float[3][4]) + 16 * sizeof(float));
+// A point or spot light's shadow kinds (GpuPointLight::shadow's y; C declaration 3.3 point 6).
+inline constexpr std::int32_t kPointShadowCube = GYO_POINT_SHADOW_CUBE;
+inline constexpr std::int32_t kPointShadowSpot = GYO_POINT_SHADOW_SPOT;
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -397,10 +414,27 @@ struct GpuPointLight final {
     float spotDirectionScale[4];
     // x the cone's offset; y, z, w 0.
     float spotOffset[4];
+    // x its shadow's cube of the point shadows or layer of the shadow array (-1: no shadow), y its kind
+    // (kPointShadowCube, kPointShadowSpot); z, w 0.
+    std::int32_t shadow[4];
+    // x the depth bias, y the normal bias (scaled, ViewShadowBiases), z, w a cube's depth of a distance (x + y / m,
+    // ViewCubeShadow::depthOfDistance); a spot light's z, w 0.
+    float shadowBiases[4];
+    // A spot light's world to its view's clip space (ViewSpotShadow::clipFromWorld; a point light's 0).
+    float clipFromWorld[16];
 };
-static_assert(sizeof(GpuPointLight) == 64);
+static_assert(sizeof(GpuPointLight) == 64 + 32 + 64);
 // A view's lighting as its first buffer holds it (at most kMaxDirectionalLights directional lights: the view holds no
 // more, ViewLighting).
+// The rows of a rotation's upper 3 x 3 (w 0), as the shaders turn a direction (three dots): matrix is column-major
+// (MakeRotation), row r's column c at values[c * 4 + r].
+inline void RotationRows(const Math::Matrix4& matrix, float (&rows)[3][4]) noexcept {
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) rows[r][c] = matrix.values[c * 4 + r];
+        rows[r][3] = 0.0F;
+    }
+}
+
 [[nodiscard]] inline GpuView ToGpu(const ViewLighting& lighting) noexcept {
     GpuView out{};
     out.cameraPositionExposure[0] = lighting.cameraPosition.x;
@@ -430,8 +464,8 @@ static_assert(sizeof(GpuPointLight) == 64);
         g.colour[2] = d.colour.z;
         if (!d.shadow) continue;
         const ViewDirectionalShadow& shadow = *d.shadow;
-        g.shadowBiases[0] = shadow.depthBias;
-        g.shadowBiases[1] = shadow.normalBias;
+        g.shadowBiases[0] = shadow.biases.depth;
+        g.shadowBiases[1] = shadow.biases.normal;
         g.shadowBiases[2] = shadow.overlapProportion;
         const std::size_t cascades = shadow.cascades.size() < kMaxCascadesPerLight ? shadow.cascades.size() : kMaxCascadesPerLight;
         g.shadow[0] = static_cast<std::int32_t>(shadow.firstLayer);
@@ -444,13 +478,41 @@ static_assert(sizeof(GpuPointLight) == 64);
     }
     out.fog = ToGpu(lighting.fog);
     out.grading = ToGpu(lighting.grading);
+    if (lighting.environment) {
+        const ViewEnvironment& e = *lighting.environment;
+        out.environment[0] = e.intensity;
+        out.environment[1] = static_cast<float>(e.specularLevels - 1);
+        out.environment[2] = 1.0F;
+        RotationRows(Math::MakeRotation(e.cubeFromWorld), out.environmentRotation);
+    } else {
+        for (std::size_t r = 0; r < 3; ++r) out.environmentRotation[r][r] = 1.0F;
+    }
+    for (std::size_t v = 0; v < 16; ++v) out.viewFromClip[v] = lighting.viewFromClip.values[v];
     return out;
 }
 [[nodiscard]] inline GpuPointLight ToGpu(const ViewPointLight& light) noexcept {
-    return GpuPointLight{{light.position.x, light.position.y, light.position.z, light.inverseSquareRange},
-                         {light.colour.x, light.colour.y, light.colour.z, 0.0F},
-                         {light.spotDirection.x, light.spotDirection.y, light.spotDirection.z, light.spotScale},
-                         {light.spotOffset, 0.0F, 0.0F, 0.0F}};
+    GpuPointLight out{{light.position.x, light.position.y, light.position.z, light.inverseSquareRange},
+                      {light.colour.x, light.colour.y, light.colour.z, 0.0F},
+                      {light.spotDirection.x, light.spotDirection.y, light.spotDirection.z, light.spotScale},
+                      {light.spotOffset, 0.0F, 0.0F, 0.0F},
+                      {-1, 0, 0, 0},
+                      {},
+                      {}};
+    if (const auto* cube = std::get_if<ViewCubeShadow>(&light.shadow)) {
+        out.shadow[0] = static_cast<std::int32_t>(cube->cube);
+        out.shadow[1] = kPointShadowCube;
+        out.shadowBiases[0] = cube->biases.depth;
+        out.shadowBiases[1] = cube->biases.normal;
+        out.shadowBiases[2] = cube->depthOfDistance.x;
+        out.shadowBiases[3] = cube->depthOfDistance.y;
+    } else if (const auto* spot = std::get_if<ViewSpotShadow>(&light.shadow)) {
+        out.shadow[0] = static_cast<std::int32_t>(spot->layer);
+        out.shadow[1] = kPointShadowSpot;
+        out.shadowBiases[0] = spot->biases.depth;
+        out.shadowBiases[1] = spot->biases.normal;
+        for (std::size_t v = 0; v < 16; ++v) out.clipFromWorld[v] = spot->clipFromWorld.values[v];
+    }
+    return out;
 }
 
 // ---- The built-in PBR material (render-pipeline declaration 19.3 point 4; Design Invariant RD-18; StandardMaterial.hpp):
@@ -479,6 +541,22 @@ struct StandardMaterialParameters final {
     float flags[4];
 };
 static_assert(sizeof(StandardMaterialParameters) == 64);
+
+// ---- The forward decal (E declaration E.6.2 points 1, 2 and 7; Design Invariant RD-29; StandardMaterial.hpp's
+// ForwardDecalMaterialOf): StandardMaterial's four fragment shaders drawn as a decal (shaders/ForwardDecal.hlsli), each
+// reading the view's prepass depth (view texture slot kViewPrepassDepthTexture) after what its plain one reads, and its
+// parameters ForwardDecalParameters (StandardMaterialParameters.hlsli with GYO_FORWARD_DECAL).
+inline constexpr std::string_view kStandardDecalFragmentSource = "standard_decal.frag.hlsl";
+inline constexpr std::string_view kStandardDecalLinearFragmentSource = "standard_decal_linear.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDecalFragmentSource = "standard_unlit_decal.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDecalLinearFragmentSource = "standard_unlit_decal_linear.frag.hlsl";
+struct ForwardDecalParameters final {
+    StandardMaterialParameters standard;
+    // x 1 / the distance along the decal's normal at which it has faded out (Bevy's inv_depth_fade_factor,
+    // bevy_pbr/src/decal/forward.rs:109); y, z, w 0.
+    float decal[4];
+};
+static_assert(sizeof(ForwardDecalParameters) == 80);
 
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
 inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";
@@ -582,6 +660,38 @@ struct TonemappingParameters final {
 static_assert(sizeof(TonemappingParameters) == 16 + sizeof(GpuColorGrading));
 [[nodiscard]] inline TonemappingParameters ToParameters(const std::uint8_t method, const ViewColorGrading& grading) noexcept {
     return TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}, ToGpu(grading)};
+}
+
+// ---- The sky (C declaration 4.3 point 3; Design Invariant RD-30; RenderCommands.hpp's PassSkybox): the Engine's own
+// vertex stage (one triangle over the viewport at the far plane) and fragment stage, by the target's colour space:
+// bytes (tonemapped with the pass's curve and grading and encoded) or linear light. Its one texture the cube (t0 / s0);
+// its parameters the camera's clip to view space by its columns, the rows of the cube's direction of a view direction,
+// a float4 (lane 0 the brightness times the exposure, lane 1 the tonemapping method's value), the colour grading.
+inline constexpr std::string_view kSkyboxVertexSource = "skybox.vert.hlsl";
+inline constexpr std::string_view kSkyboxFragmentSource = "skybox.frag.hlsl";
+inline constexpr std::string_view kSkyboxLinearFragmentSource = "skybox_linear.frag.hlsl";
+// The sky's cube (t0 / s0 in space2) and its parameters (b0 in space3), as Skybox.hlsli declares them.
+inline constexpr std::uint32_t kSkyboxCubeSlot = 0;
+inline constexpr std::uint32_t kSkyboxParametersSlot = 0;
+struct SkyboxParameters final {
+    float viewFromClip[4][4];
+    float cubeFromView[3][4];
+    float brightnessTonemapping[4];
+    GpuColorGrading grading;
+};
+static_assert(sizeof(SkyboxParameters) == 64 + 48 + 16 + sizeof(GpuColorGrading));
+// worldFromView and lighting: the pass's the sky is drawn in (Pass3D's; the lighting's curve and grading).
+[[nodiscard]] inline SkyboxParameters ToParameters(const PassSkybox& sky, const Math::Matrix4& worldFromView, const ViewLighting& lighting) noexcept {
+    SkyboxParameters out{};
+    for (std::size_t c = 0; c < 4; ++c) {
+        for (std::size_t r = 0; r < 4; ++r) out.viewFromClip[c][r] = sky.viewFromClip.values[c * 4 + r];
+    }
+    // cubeFromView = rotation(cubeFromWorld) * worldFromView, its upper 3 x 3 (directions: no translation).
+    RotationRows(Math::Multiply(Math::MakeRotation(sky.cubeFromWorld), worldFromView), out.cubeFromView);
+    out.brightnessTonemapping[0] = sky.brightness;
+    out.brightnessTonemapping[1] = static_cast<float>(lighting.tonemapping);
+    out.grading = ToGpu(lighting.grading);
+    return out;
 }
 
 // ---- The copy pass (render-pipeline D declaration 2.3 point 2; Compose.hpp's CopyPass): a full-screen fragment shader of

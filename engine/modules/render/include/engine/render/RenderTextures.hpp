@@ -14,8 +14,10 @@
 //
 // Pixels are in image's layout (ImageData, image.zh-Hant.md section 2): 4 bytes R, G, B, A per pixel, alpha straight,
 // row 0 on top, rows with no padding; a compressed format's are its blocks of 4 x 4 pixels, 16 bytes each, a row of
-// blocks after another. A texture of levels holds them one after another, level 0 (the largest) first, each level half
-// the last (at least 1), as ImageData does (render-pipeline F declaration 1.3 point 7).
+// blocks after another; Rgba16Float's 8 bytes a pixel, four half floats. A texture of levels holds them one after
+// another, level 0 (the largest) first, each level half the last (at least 1), as ImageData does (render-pipeline F
+// declaration 1.3 point 7); a cube's level its six faces +X, -X, +Y, -Y, +Z, -Z one after another (C declaration 1.2
+// point 5).
 
 #include <cstddef>
 #include <cstdint>
@@ -45,8 +47,6 @@ enum class TextureFilter : std::uint8_t {
 };
 
 // How a texture made from pixels stores and reads its texels (Bevy's TextureFormat, of which these are the ones in use).
-// A float format is a render target's alone (RenderTargetFormat::Rgba16Float; a picture of float pixels, a sky's, comes
-// with C3).
 enum class TextureFormat : std::uint8_t {
     // Sampled as stored: the 2D pass's pictures (it blends bytes, RP-4), data pictures (the normal map _N, _ORM).
     Rgba8Unorm = 1,
@@ -61,15 +61,28 @@ enum class TextureFormat : std::uint8_t {
     // BC5 blocks (ImageFormat::Bc5): R and G as stored, B 0, A 1 (a normal map's x and y). Never decoded: it holds no
     // colours.
     Bc5RgUnorm,
+    // R, G, B, A, a half float each (ImageFormat::Rgba16Float): linear light, values past 1 kept, sampled as stored (a
+    // sky's and an environment's light, C declaration 4.3 point 2; Bevy's Rgba16Float cube maps).
+    Rgba16Float,
 };
 // Whether the format stores blocks of 4 x 4 pixels.
 [[nodiscard]] constexpr bool IsCompressed(const TextureFormat format) noexcept {
     return format == TextureFormat::Bc7RgbaUnorm || format == TextureFormat::Bc7RgbaUnormSrgb || format == TextureFormat::Bc5RgUnorm;
 }
-// The bytes of one level of width by height pixels, as image lays a level out (Image::LevelBytes): 4 a pixel, or 16 a
-// block of 4 x 4 (an edge's part block whole; BC7's and BC5's blocks are the same size).
+// The bytes of one picture of width by height pixels, as image lays one out (Image::LevelBytes): 4 a pixel, 8 a pixel of
+// half floats, or 16 a block of 4 x 4 (an edge's part block whole; BC7's and BC5's blocks are the same size).
 [[nodiscard]] constexpr std::size_t TextureLevelBytes(const TextureFormat format, const std::uint32_t width, const std::uint32_t height) noexcept {
-    return Image::LevelBytes(IsCompressed(format) ? Image::ImageFormat::Bc7 : Image::ImageFormat::Rgba8, width, height);
+    // The image format whose texels it stores, as they are.
+    Image::ImageFormat stored = Image::ImageFormat::Rgba8;
+    switch (format) {
+    case TextureFormat::Rgba8Unorm:
+    case TextureFormat::Rgba8UnormSrgb: stored = Image::ImageFormat::Rgba8; break;
+    case TextureFormat::Bc7RgbaUnorm:
+    case TextureFormat::Bc7RgbaUnormSrgb: stored = Image::ImageFormat::Bc7; break;
+    case TextureFormat::Bc5RgUnorm: stored = Image::ImageFormat::Bc5; break;
+    case TextureFormat::Rgba16Float: stored = Image::ImageFormat::Rgba16Float; break;
+    }
+    return Image::LevelBytes(stored, width, height);
 }
 // The size of level `level` of an extent: halved for each level, at least 1 (Image::LevelExtent).
 [[nodiscard]] constexpr std::uint32_t TextureLevelExtent(const std::uint32_t extent, const std::uint32_t level) noexcept {
@@ -133,8 +146,18 @@ enum class ColourSpace : std::uint8_t {
 }
 // Whether a texture's texels sample as linear light (else as bytes).
 [[nodiscard]] constexpr bool SampledAsLinear(const TextureFormat format) noexcept {
-    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;
+    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb || format == TextureFormat::Rgba16Float;
 }
+
+// How a texture made from pixels lays out its pictures (C declaration 1.2 point 5; Design Invariant RD-2).
+enum class TextureShape : std::uint8_t {
+    // One picture.
+    Plane = 1,
+    // Six square faces sampled by a direction (a sky, an environment's light; Bevy's TextureViewDimension::Cube).
+    Cube,
+};
+// The pictures of each level: 1, or a cube's 6.
+[[nodiscard]] constexpr std::uint32_t TextureFaces(const TextureShape shape) noexcept { return shape == TextureShape::Cube ? Image::kCubeFaces : 1; }
 [[nodiscard]] constexpr bool SampledAsLinear(const RenderTargetFormat format) noexcept { return ColourSpaceOf(format) == ColourSpace::Linear; }
 
 struct TextureDesc final {
@@ -148,14 +171,17 @@ struct TextureDesc final {
     // Its levels, 1 to TextureMaxLevels: a Linear filter samples between the two nearest a pixel's footprint takes
     // (trilinear), Nearest the nearest one.
     std::uint32_t levels = 1;
+    // A plane, or a cube (width and height the same).
+    TextureShape shape = TextureShape::Plane;
 
     friend bool operator==(const TextureDesc&, const TextureDesc&) = default;
 };
-// The bytes of all of a texture's levels.
+// The bytes of all of a texture's levels, each level all its faces.
 [[nodiscard]] constexpr std::size_t TextureBytes(const TextureDesc& desc) noexcept {
     std::size_t bytes = 0;
     for (std::uint32_t level = 0; level < desc.levels; ++level) {
-        bytes += TextureLevelBytes(desc.format, TextureLevelExtent(desc.width, level), TextureLevelExtent(desc.height, level));
+        bytes += TextureLevelBytes(desc.format, TextureLevelExtent(desc.width, level), TextureLevelExtent(desc.height, level)) *
+                 TextureFaces(desc.shape);
     }
     return bytes;
 }
@@ -186,6 +212,10 @@ enum class TargetShape : std::uint8_t {
     // them as one array (the directional lights' cascades, Bevy's directional_shadow_textures, a Depth32Float 2D array,
     // bevy_pbr/src/render/light.rs:1524-1567).
     Array,
+    // Cubes of six layers each (layer cube * 6 + face, the faces +X, -X, +Y, -Y, +Z, -Z): a depth-only pass draws on one
+    // layer as an Array's, a shader samples them as an array of cubes by a direction (the point lights' shadows, C
+    // declaration 3.3 point 3; Bevy's point_light_depth_texture, a Depth32Float cube array, light.rs:1476-1522).
+    CubeArray,
 };
 
 // The layers a render target holds at most: what every GPU API SDL_GPU runs on gives a 2D array (Vulkan's
@@ -199,8 +229,9 @@ struct RenderTargetDesc final {
     RenderTargetFormat format = RenderTargetFormat::Rgba8Unorm;
     // How a draw that samples a colour target reads between its pixels (a Depth target: always the nearest).
     TextureFilter filter = TextureFilter::Linear;
-    // Plane: one picture (layers 1). Array: layers pictures, 1 to kMaxTargetLayers; only a Depth target is an array.
-    // Another number of layers is another target (made anew, with no picture).
+    // Plane: one picture (layers 1). Array: layers pictures, 1 to kMaxTargetLayers. CubeArray: layers a multiple of 6,
+    // 6 to kMaxTargetLayers. Only a Depth target is an array or a cube array. Another number of layers is another
+    // target (made anew, with no picture).
     TargetShape shape = TargetShape::Plane;
     std::uint32_t layers = 1;
     // The samples of each pixel: 1, 2, 4 or 8 (render-pipeline D declaration 2.3 point 3; SDL_GPUSampleCount). Above 1
@@ -293,12 +324,13 @@ private:
 class RenderTextures final {
 public:
     static constexpr bool kInSummary = false;
-    // A new texture with these pixels (all its levels). A zero width or height, levels not 1 to TextureMaxLevels, or
-    // pixels of another size than TextureBytes, is a Programmer Error.
+    // A new texture with these pixels (all its levels). A zero width or height, levels not 1 to TextureMaxLevels, a cube
+    // that is not square, or pixels of another size than TextureBytes, is a Programmer Error.
     TextureId Create(TextureDesc desc, std::vector<std::uint8_t> pixels);
-    // Replaces a region of a texture of one level of Rgba8Unorm or Rgba8UnormSrgb (what is drawn into as it goes: Dear
-    // ImGui's atlas, the glyph atlas). An id that is not live (never made, or let go), a texture of another format or
-    // of levels, a region not inside the texture or of zero size, or pixels of another size, is a Programmer Error.
+    // Replaces a region of a plane of one level of Rgba8Unorm or Rgba8UnormSrgb (what is drawn into as it goes: Dear
+    // ImGui's atlas, the glyph atlas). An id that is not live (never made, or let go), a texture of another format, of
+    // levels or a cube, a region not inside the texture or of zero size, or pixels of another size, is a Programmer
+    // Error.
     void Update(TextureId id, TextureRegion region, std::vector<std::uint8_t> pixels);
     // Lets the texture (or the target) go; draws and passes must not name it any more. An id that is not live is a
     // Programmer Error. A target that follows it keeps its last size (it has no size to follow).
@@ -310,9 +342,10 @@ public:
     // until the backend draws on it (RenderFrameReceipt, EndFrame): the first pass that draws on it then starts from
     // transparent black (a Depth target: cleared to 1). A pass samples it only after a pass of the same frame drew on
     // it, or the frame retains it after a frame drew on it at its size (WasDrawn; RenderCommands.hpp, RP-3). A fixed
-    // size of zero width or height, following an id that is not a live target, a plane of other than one layer, or an
-    // array of no layers, more than kMaxTargetLayers or a format other than Depth, samples other than 1, 2, 4 or 8, or
-    // a multisampled array, is a Programmer Error.
+    // size of zero width or height, following an id that is not a live target, a plane of other than one layer, an
+    // array of no layers, more than kMaxTargetLayers or a format other than Depth, a cube array of layers that are not
+    // a multiple of 6 (or as an array's), samples other than 1, 2, 4 or 8, or a multisampled array, is a Programmer
+    // Error.
     TextureId CreateTarget(RenderTargetDesc desc);
     // The main target's size this frame (the window's, as the source World's cameras computed with it; camera_render
     // sets it in the extract; a render World without cameras sets it itself): targets that follow it take it.

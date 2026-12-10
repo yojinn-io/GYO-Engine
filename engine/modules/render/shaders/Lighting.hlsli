@@ -4,7 +4,7 @@
 // include/engine/render/ShaderAbi.hpp's GpuView and GpuPointLight, Design Invariant RD-4): two fragment
 // storage buffers after the material's sampled textures: slot 0 the view (viewBuffer: the camera, its exposure and
 // curve, the lights' header and the directional lights with their shadows' cascades, its fog and its colour grading), slot 1 the point and spot lights
-// (pointLights). Their registers, GYO_LIGHTING_VIEW_REGISTER t[the shader's sampler count] and
+// with their shadows (pointLights). Their registers, GYO_LIGHTING_VIEW_REGISTER t[the shader's sampler count] and
 // GYO_LIGHTING_POINTS_REGISTER the next, are the shader tool's: it reads the shader once, then compiles it with them
 // right after the textures it reads (its own and the view's, ViewTextures.hlsli; StandardMaterial's four, the
 // shadows and the ambient occlusion: t6 and t7). The Engine's lit materials and a game's lit shaders read the same.
@@ -70,6 +70,14 @@ struct GpuView
     // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
     GpuFog fog;
     GpuColorGrading grading;
+    // The environment light (C declaration 4.3 point 4; the view's textures 2 and 3): x its intensity, y its specular
+    // cube's last level, z 1 with one (else 0); and the cubes' direction of a world direction, the rows of a rotation
+    // (cubeFromWorld; w 0).
+    float4 environment;
+    float4 environmentRotation[3];
+    // The camera's view from clip (its projection's inverse), for mul(float4(ndc, depth, 1), viewFromClip): a depth
+    // back in view space (ForwardDecal.hlsli).
+    row_major float4x4 viewFromClip;
 };
 
 struct GpuPointLight
@@ -82,6 +90,14 @@ struct GpuPointLight
     float4 spotDirectionScale;
     // x the cone's offset (1 for a point light).
     float4 spotOffset;
+    // x its shadow's cube of the point shadows or layer of the shadow array (-1: no shadow), y its kind (0 a point
+    // light's cube, 1 a spot light's layer; ShaderAbi.hpp's kPointShadow*).
+    int4 shadow;
+    // x the depth bias (world units towards the light), y the normal bias (times the distance to the light: a texel's
+    // size there, times sqrt 2), z, w a cube's depth of the distance m along a face's axis: z + w / m.
+    float4 shadowBiases;
+    // A spot light's world to its view's clip space as four columns (as a cascade's).
+    float4 clipFromWorld[4];
 };
 
 StructuredBuffer<GpuView> viewBuffer : register(GYO_LIGHTING_VIEW_REGISTER, space2);

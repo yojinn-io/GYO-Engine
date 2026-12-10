@@ -85,6 +85,11 @@ public:
     // over the cameras: those distances have no shadow.
     [[nodiscard]] std::uint64_t ShadowCascadesDropped() const noexcept { return cascadesDropped_.load(std::memory_order_relaxed); }
     void SetShadowCascadesDropped(const std::uint64_t dropped) noexcept { cascadesDropped_.store(dropped, std::memory_order_relaxed); }
+    // The point and spot lights whose shadow maps are enabled that the last frame drew no shadow for, past its room
+    // (render's PunctualShadowPlan::dropped: kMaxPointLightShadows cubes, the shadow array's kMaxTargetLayers layers
+    // after the cameras' cascades): they light the scene without a shadow.
+    [[nodiscard]] std::uint64_t ShadowMapsDropped() const noexcept { return shadowMapsDropped_.load(std::memory_order_relaxed); }
+    void SetShadowMapsDropped(const std::uint64_t dropped) noexcept { shadowMapsDropped_.store(dropped, std::memory_order_relaxed); }
     // The last frame's 3D cameras with ScreenSpaceAmbientOcclusion that did not draw it: a camera with Msaa above Off
     // (render's SsaoSkipped; C declaration 5.3 point 6; Bevy asks for Msaa::Off) or of an empty viewport. Their lit
     // materials take no occlusion.
@@ -95,6 +100,7 @@ private:
     std::atomic<std::uint64_t> waiting_{0};
     std::atomic<std::uint64_t> dropped_{0};
     std::atomic<std::uint64_t> cascadesDropped_{0};
+    std::atomic<std::uint64_t> shadowMapsDropped_{0};
     std::atomic<std::uint64_t> ssaoSkipped_{0};
     mutable std::mutex mutex_;
     Render::MaterialReport materials_;

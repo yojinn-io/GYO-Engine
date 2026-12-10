@@ -10,6 +10,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/net/Link.hpp"
 #include "engine/net/MemoryLink.hpp"
@@ -241,21 +242,46 @@ inline HeldPose HeldPoseOf(K::World& world, const K::EntityId player) {
     return held;
 }
 
-// The hit shapes on a player at a tick, posed as both ends pose it (character::PoseBody) on its state in world, with a
-// clip set and a change of weapons.
-inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world, const K::EntityId id, const std::uint64_t tick,
-                                                                const std::uint32_t holding, const PW::HeldChange& change = {}) {
+// The hit shapes of a body posed as both ends pose it (character::ResolveBody, PoseBody) for a locomotion and an input,
+// from the fades given (a copy: they stay as they were; none: a body's first pose).
+inline std::vector<object_fps_pvp::character::HitShape> PosedShapes(const object_fps_pvp::sim::Locomotion& locomotion,
+                                                                   const object_fps_pvp::sim::AnimationInput& input,
+                                                                   GYO::Engine::Animation::LayerFades fades = {},
+                                                                   const Math::Vec3& feet = {}, const float yaw = 0.0F) {
     namespace C = object_fps_pvp::character;
     const C::CharacterRig& rig = *ShippedContent()->character;
+    C::BodyPoser poser = C::MakeBodyPoser(rig);
+    C::ResolveBody(rig, locomotion, input, fades, poser);
+    std::vector<Math::Matrix4> modelSpace;
+    C::PoseBody(rig, poser, modelSpace);
+    return C::PlaceHitShapes(rig, modelSpace, feet, yaw);
+}
+
+// The hit shapes on a player at a tick, posed as both ends pose it (PosedShapes) on its state in world, with a clip
+// set and a change of weapons.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world, const K::EntityId id, const std::uint64_t tick,
+                                                                const std::uint32_t holding, const PW::HeldChange& change = {}) {
     const PW::PlayerBody& body = *world.Get<PW::PlayerBody>(id);
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
         PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), change, holding);
-    std::vector<Math::Matrix4> modelSpace;
-    C::PoseBody(rig, motion->locomotion, input, modelSpace);
-    return C::PlaceHitShapes(rig, modelSpace, body.feet, body.yaw);
+    return PosedShapes(motion->locomotion, input, motion->fades, body.feet, body.yaw);
+}
+
+// The hit shapes on a player at a tick as if it had held what it holds all along: its state in world, but none of the
+// fades the World keeps (a pose of another holding to compare with; from the World's fades it would only begin to fade
+// in).
+inline std::vector<object_fps_pvp::character::HitShape> ShapesHeldAlong(K::World& world, const K::EntityId id, const std::uint64_t tick,
+                                                                       const std::uint32_t holding) {
+    const PW::PlayerBody& body = *world.Get<PW::PlayerBody>(id);
+    const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
+    REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
+    const object_fps_pvp::sim::AnimationInput input =
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+                             static_cast<std::uint64_t>(kStep), {}, holding);
+    return PosedShapes(motion->locomotion, input, {}, body.feet, body.yaw);
 }
 
 // The middle of the head among a pose's hit shapes.
@@ -411,6 +437,21 @@ inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> l
     };
 }
 
+// A copy of content with an expedition of the test's own last, on legs, back to the first after the last; the copy
+// and the expedition's index (for an ExpeditionProgress).
+inline std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> WithExpedition(const std::shared_ptr<const PW::GameContent>& content,
+                                                                                    const std::vector<Leg>& legs) {
+    auto copy = std::make_shared<PW::GameContent>(*content);
+    PW::ExpeditionContent trip;
+    trip.id = "test_trip";
+    trip.name = "test_trip";
+    for (const Leg& leg : legs) trip.legs.push_back({leg.arena, leg.stage});
+    trip.afterLast = PW::AfterLast::First;
+    copy->expeditions.push_back(std::move(trip));
+    const std::size_t index = copy->expeditions.size() - 1;
+    return {std::move(copy), index};
+}
+
 // A Match Product on a link (an unused memory link end when alone). carried: what each user enters with. adjust: the
 // test's change of the World's options (HandInMatch, LegOf), each time the World is built; wrap: the test's own World
 // around the Match's. The Match carries EndRounds.
@@ -524,14 +565,15 @@ struct Session {
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
     // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). teamRules: the team rule
     // every end plays (an index into the content's teamRules). carried: what each user enters with. wrapMatch: the test's own
-    // World around the Match's.
+    // World around the Match's. adjust: the Match's WorldOptions changed (none: as BuildMatch makes them).
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
             std::shared_ptr<const PW::GameContent> matchContent = nullptr, const std::size_t teamRules = 0,
             std::map<std::uint64_t, std::string> playerNames = {},
             std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
-            const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {}) {
+            const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {},
+            const std::function<void(PW::WorldOptions&)>& adjust = {}) {
         seats = std::make_shared<PW::Seats>(capacity);
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < clientCount; ++i) {
@@ -544,7 +586,7 @@ struct Session {
         }
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
-                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), {}, wrapMatch);
+                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), adjust, wrapMatch);
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
                                           static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules));
@@ -663,7 +705,8 @@ using RuleFileList = std::vector<std::pair<std::string, std::string>>;
 inline const RuleFileList kShippedRuleFiles = {{"movement", "rules/movement_rules.json"},
                                                {"damage", "rules/damage_rules.json"},
                                                {"interaction", "rules/interaction_rules.json"},
-                                               {"ground_items", "rules/ground_item_rules.json"}};
+                                               {"ground_items", "rules/ground_item_rules.json"},
+                                               {"search", "rules/search_rules.json"}};
 
 // The shipped field stage's rule files (stages/field.json's rules): the kinds a stage owns.
 inline const RuleFileList kShippedStageFiles = {{"death", "rules/death_rules.json"}, {"entry", "rules/entry_carried.json"}};
@@ -845,6 +888,8 @@ struct PlayedMatch {
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
         World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
+        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
+        World().Insert(id, PW::Revealed{});
         Equip(World(), id, nextItem, list);
         return id;
     }

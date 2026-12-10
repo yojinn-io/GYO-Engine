@@ -178,9 +178,9 @@
 - **RC-C1-2**：要 PCSS（軟陰影的大小隨距離變，Bevy 的 `soft_shadow_size`，feature `experimental_pbr_pcss`）→ 加欄位與 `shadow_sampling.wesl:285-312` 的做法。
 - **RC-C1-3**：陰影貼圖的記憶體或畫陰影的時間成為問題 → 照 RC-RP1（aliasing），或只在畫面裡有投影物時畫、cascade 的快取（Godot 的 shadow atlas 分區）。
 - **RC-C1-4**：要 contact shadows（Bevy 的 `contact_shadows_enabled`）→ 要 C4 的深度 prepass，另加一批。
-- **RC-C1-5**（第三輪純粹審查 S4）：「2D array 不能當深度目標」是 adapter 裡沒有名字的假設（陣列 target 走暫存深度＋複製，備用的 2D array 由 1×1 深度複製填，cube array 卻直接清）→ C2 加 cube array 的深度目標時，把「這種貼圖型別能否直接當深度目標」收成一個具名的判斷（照 `SDL_GPUTextureSupportsFormat` 與 SDL 的限制），兩條路徑由它決定；SDL 解除限制時一起拿掉膠水。
-- **RC-C1-6**（第三輪 S8）：`ExtractedShadow` 只有方向光的內容（cascade 的 config），名字卻是通用的 → C2 加點光與聚光的陰影時，改成各種光自己的部分（例如 `ExtractedDirectionalShadow`，或把各 kind 專屬的欄位做成 `std::variant`）。
-- **RC-C1-7**（第三輪 S10）：bias 經過 `DirectionalLight`、`ExtractedShadow`、`CameraShadows::Light`、`ViewDirectionalShadow`、`GpuDirectionalLight` 逐欄複製，中途 normal bias 乘了 √2 卻不換名 → C2 共用 bias 時收成一個值型別（例如 `ShadowBiases`），縮放後的值換名（例如 `normalBiasTexels`）或縮放放到最後一站。
+- **RC-C1-5**（第三輪純粹審查 S4）：「2D array 不能當深度目標」是 adapter 裡沒有名字的假設（陣列 target 走暫存深度＋複製，備用的 2D array 由 1×1 深度複製填，cube array 卻直接清）→ C2 加 cube array 的深度目標時，把「這種貼圖型別能否直接當深度目標」收成一個具名的判斷（照 `SDL_GPUTextureSupportsFormat` 與 SDL 的限制），兩條路徑由它決定；SDL 解除限制時一起拿掉膠水。 **C2 結案**（第 3.7 節第 2 點）。
+- **RC-C1-6**（第三輪 S8）：`ExtractedShadow` 只有方向光的內容（cascade 的 config），名字卻是通用的 → C2 加點光與聚光的陰影時，改成各種光自己的部分（例如 `ExtractedDirectionalShadow`，或把各 kind 專屬的欄位做成 `std::variant`）。 **C2 結案**（第 3.7 節第 3 點）。
+- **RC-C1-7**（第三輪 S10）：bias 經過 `DirectionalLight`、`ExtractedShadow`、`CameraShadows::Light`、`ViewDirectionalShadow`、`GpuDirectionalLight` 逐欄複製，中途 normal bias 乘了 √2 卻不換名 → C2 共用 bias 時收成一個值型別（例如 `ShadowBiases`），縮放後的值換名（例如 `normalBiasTexels`）或縮放放到最後一站。 **C2 結案**（第 3.7 節第 3 點）。
 - **RC-C1-8**（使用者 Q1 A，2026-12-04；排在 C2 以後）：E0／C4 讓陰影 pass 能讀材質（材質的 prepass variant）之後，補「每個物件投不投影」的開關交作者選（AGENTS §1-10；Bevy 的 `NotShadowCaster` 與材質的 `shadows_enabled`、Godot 的 `depth_prepass_alpha` 都有）。
 
 ### 2.7 停止條件
@@ -416,11 +416,48 @@
 
 - **RD-21**（補）：點光的陰影是 Depth 的 cube array（`light × 6 + face`，左手、±Z 不對調，近 `shadowMapNearZ`、遠 `range`）、各相機共用、在 `beforeCameras` 畫；聚光接在方向光那張 array 的 cascade 之後；上限點光 42、array 256 層，放不下的計數。
 - **RD-4**（補）：`GpuPointLight` 的陰影欄位與聚光的矩陣。
-- **RC-C2-1**：只想給畫面附近的點光畫陰影（很多盞有陰影的燈、大多不在畫面裡）→ 照相機的視錐與距離選（Godot 的 atlas 依螢幕大小分格）。
+- **RC-C2-1**：只想給畫面附近的點光畫陰影（很多盞有陰影的燈、大多不在畫面裡）→ 照相機的視錐與距離選（Godot 的 atlas 依螢幕大小分格）。**部分在 C2 做**（第 3.8 節第 2 點）：只給相機收下的燈分配；依距離或螢幕大小選、作者的上限與優先順序仍在這裡（審查 M2：超額時的選擇固定是 entity 順序、上限是 API 容量 42 不是預算，1024² 的 42 盞約 1 GB 未實測、聚光的解析度綁 `DirectionalLightShadowMap`）。
 - **RC-C2-2**：cube array 在某平台不支援 → Bevy 的退路（只有一個 `Cube`、只有一盞點光有陰影）。
 - 停止條件：同 C1（第 2.7 節），另加：cube array 的深度目標或取樣在 Lavapipe／Metal 做不到 → 停下報實測；L4 的六個方向對不上、修兩輪還對不上 → 停下（先查別家）。時間 1.5 倍＝30 h。突變超過 10 個 → 停下。
 - 估時：14～20 h（總宣告第 5.1 節是 12～18 h）。
 - 不做：雙拋物面與 shadow atlas（Godot，RC-C1-3）；軟陰影（Bevy 的 `soft_shadows_enabled`，RC-C1-2）；PvP 開陰影。
+
+### 3.7 實作補充（C2，2026-12-10）
+
+程式和本節不一致時以程式為準；下面是實作時才定、或和第 3.3～3.6 節寫的不同的地方。
+
+1. **`GpuPointLight` 64 → 160 bytes**（第 3.3 節第 6 點寫 144）：原有 64 bytes 之後是 `int4 shadow`（x＝點光的 cube 序號或聚光的 array 層，−1＝沒有；y＝種類，`kPointShadowCube` 0、`kPointShadowSpot` 1）、`float4 shadowBiases`（x depth bias、y 已乘好的 normal bias、z w＝點光的「距離換深度」兩個係數）、`float4 clipFromWorld[4]`（聚光的矩陣，四個 column）。宣告的「近與遠」換成「距離換深度」：點光的深度是 `z + w / m`（m＝面的軸向距離，Chebyshev），由 `DepthOfDistance(near, range)` 在 CPU 算好，shader 不重做投影；多出的 16 bytes 是種類與對齊。256 盞是 40 KB。聚光的矩陣放在 struct 裡（不另開陣列）：SPIRV-Cross 直接載入向量陣列成員會排錯（第 4.8 節 C3 的根因），整個 struct 載入是對的。
+2. **cube array 也走暫存深度＋複製**（第 3.3 節第 3 點）：SDL 3.4 讓 cube array 當深度目標，但 Direct3D 12 後端為每一層做的 DSV 都是 `TEXTURE2D`、第 0 片（`SDL_gpu_d3d12.c:3598-3602`，#538 已記），畫哪一面都落在第一面。所以點光的 cube array 和方向光的 array 一樣只當取樣用，每面先畫在 2D 暫存深度再複製進那一層（`GPUTarget::shape`、`RecordPassDepth`）。RC-C1-5（「有層的 target 直接畫」）因此結案：兩種有層的 target 都不直接畫，SDL 修好之前不再分路。
+3. **RC-C1-6、RC-C1-7 在 C2 做**：抽出的陰影改成依種類的 variant（`ExtractedShadow`＝`monostate`／`ExtractedDirectionalShadow`（bias＋cascade 設定）／`ExtractedPunctualShadow`（bias＋近面））；bias 分成作者單位的 `ShadowBiases` 與 shader 收的 `ViewShadowBiases`（已乘 √2、`2 / size`、`2 tan(outer) / size`），方向光的 `ViewDirectionalShadow` 也改用它（C1 的測試跟著改欄位名，判定的值不變）。
+4. ~~**pass 的 `lodPosition` 是光的位置**~~（審查後改照 Bevy 用一台相機，第 3.8 節第 1 點）：點光與聚光的 view 各相機共用（`beforeCameras`），原本用光的位置選 LOD。
+5. **depth clamp 照樣開**（第 3.3 節第 5 點寫「不開」）：C1 之後所有網格 pipeline 都 clamp、`PassDepth` 沒有開關（C1 第 2.12 節）；比近面還近的投影物畫在近面（擋光），在光後面的（clip w < 0）照樣被裁掉。`PointLight` 的近面註解照這個寫。
+6. **哪幾盞有陰影另加一條件**：近面要在 (0, range) 之內（`PlanPunctualShadows`），不然沒有投影可畫；這種燈不算進 `ShadowMapsDropped`（不是沒位置，是設定畫不出來）。
+7. **view 的貼圖格 1 開始用**：內建的 `StandardMaterial`（與 forward decal）讀格 0、1、2、3、4（＋decal 的 5），光移到 t9、t10。`GYO_VIEW_POINT_SHADOWS` 旗標。後端：格 1 綁 pass 的 `pointShadows`，必須是 CubeArray target、格 0 必須是 Array target，不是就跳過並計數（同 C1 的 `[gs-array-plane]`）；沒有 GPU 貼圖時綁備用的並寫原因。
+8. **備用的陰影貼圖改成每一層都是遠面**（缺陷，C2 發現，也影響 C1）：C1 的備用 array 只有 1 層、備用 cube array 只有 1 個 cube；光的層號或 cube 序號 ≥ 1（第二個 cascade 起、聚光、第二盞點光）時讀出界，Metal 讀成 0（全黑）。改成 1×1 的 256 層 array 與 42 個 cube（`kFallbackShadowLayers`、`kFallbackPointShadowLayers`，約 2 KB），不改 shader。重現：`[gps-fallback-lit]`（改前失敗）、`[gs-array-fallback-layer]`；既有判定 `[gs-fallback-layers]` 的層數 1／6 → 256／252（守的性質「備用貼圖每層都是遠面」不變，讀的層變多）。
+9. **突變照第 3.5 節的 10 個**：「範圍球的剔除」的判定原本用超出遠面的物件，遠面已經擋掉，剔除拿掉也抓不到；改成「在面的視錐內、但在範圍球外」（`[ps-casts-range]`）。「遠面不是 range」與「聚光不接在 cascade 後」各加一個判定（`[ps-plan-views]`、`[re-spot-after-cascades]`）。「Chebyshev 換成歐氏距離」在只畫遮擋物的場景裡比不出差別（地面不在 cube 裡），加 `[gps-depth-along-axis]`（地面正後方的一整片投影物不能遮到地面）。備用貼圖的缺陷沒有加突變（門檻 10，超過要停）；改前失敗的 `[gps-fallback-lit]` 是重現的證據。
+10. **L4 的 GPU 場景**：沿用 C1 的 8×8 畫面，地面在 z 0.5、點光離地 1 單位；地面上不同像素落在不同的面（±X、±Y、+Z；−Z 用翻面的地面與另一側的光），每面一個不對稱的遮擋物，判「該面的像素只剩環境光、其他像素（含鏡像位置）都亮」。光與陰影都由 render 的 `ExtractLight`＋`PlanPunctualShadows` 產生（面、view、bias 和產品走同一條）。六面第一次就對齊（±Z 不對調得到確認）；第一次跑失敗是測試自己把畫面的 row 當成世界的 y（row 0 是 y 7.5）。`NotShadowCaster` 與「`range` 外」在 CPU 判（`CastersFor` 共用、`[sh-casts-not-caster]`、`[ps-casts-range]`），GPU 加 `NotShadowReceiver`、cube 序號、聚光的層、Gaussian、備用與錯形狀的 target。
+
+### 3.8 審查後的處理（2026-12-10，設計審查 `design-review-c99f8b347.md`（Opus／high，0 blocker、4 should、5 nit）與純粹 Code Review `pure-code-review-c99f8b347.md`（Fable／high，高 2、中 6、低 7），主 checkout `build/evidence/v8-arch-gyo2-render-c2/`）
+
+在 C2 改的：
+
+1. **LOD 原點照 Bevy 用一台相機**（設計 S1、純粹 M2 之一；推翻第 3.7 節第 4 點）：Bevy 的點光與聚光陰影用 `ShadowLodOrigin`，沒有就用畫到視窗的相機、再沒有就任一台，同類取 entity 最小（`bevy_camera/src/camera.rs:818-861`、`bevy_light/src/lib.rs:751-800`）。用光的位置時投影物都在 `range` 內，幾乎永遠選最近一級，接收面與投影面的幾何不同，單相機也錯；卡片原本的理由（其他相機不一致）用光的位置也解決不了。改成 `PunctualShadowPlan::lodPosition`：有效 3D 相機中畫到主 target 的 entity 最小者，沒有就 entity 最小者；`ShadowPassFor(view)` 改收 `lodPosition`。`ShadowLodOrigin` 這種作者指定的 component 沒有加（要分畫面時再加）。判定 `[ps-plan-lod-main]`、`[ps-plan-lod-any]`。
+2. **只給相機收下的燈分配陰影**（純粹 H1）：原本全 World 開陰影的燈依 entity 取前 42 盞，沒有相機看得到的燈也佔 cube、每幀畫 6 個 pass，`ShadowMapsDropped` 也算進它們。Bevy 只抽出有 view 看見的燈（`bevy_pbr/src/render/light.rs:469,601`）。抽出 `PointLightsFor(camera, lights, dropped)`（`LightsFor` 給相機的點光與聚光，`LightsFor` 自己也用它），`PlanPunctualShadows(cameras, lights, firstSpotLayer)` 只分配給至少一台有效 3D 相機收下的燈；沒有相機時什麼都不畫。判定 `[ps-plan-seen]`、`[ps-plan-no-camera]`。
+3. **陰影種類的常數放進 `LightingLimits.h`**（設計 S2、純粹 M1）：`GYO_POINT_SHADOW_CUBE`、`GYO_POINT_SHADOW_SPOT`，`ShaderAbi.hpp` 與 `Pbr.hlsli` 都引用它（RD-4 的同一份 ABI）。
+4. **`LightsFor` 拿掉陰影參數的預設值**（設計 S3 之一）：呼叫端忘了傳時不再靜默沒有陰影；舊測試明寫 `{}`。S3 說「`ApplyShadows` 不論有沒有方向光陰影都設 `shadows`」不成立（它在沒有計畫的燈時先 return），兩個出口合成一個的部分記成 RC-C2-4。
+5. **範圍球用 `Math::Sphere`／`Math::Overlaps`**（純粹 M4 第 4、5 點）：`Reaches`、`ShadowPassFor(view)` 收 `Math::Sphere`，拿掉手寫的球對 AABB。
+6. **聚光的外角在抽出時夾在 π/2 以下**（設計 N2、純粹 L4 之一）：打光的錐和陰影的 view 用同一個角（Bevy `light.rs:674-686`）。內角超過外角的情況由原有的下限 `1e-4` 處理，不另夾。判定 `[ps-spot-clamp-light]`。
+7. **聚光 view 的基底改用 Duff et al.**（設計 N3）：原本以 |y| < 0.99 切換 Y／X 當橫軸，方向跨過門檻時基底轉 90°；改成 Bevy 的 `orthonormalize`（`spot_light.rs:193-199`），只在正對 −Z 時不連續，和 shader 的 `PointShadowBasis` 同式。判定 `[ps-spot-basis-smooth]`。
+8. 小處：`RenderCommands.hpp` 的備用貼圖註解（設計 N1）；後端錯誤訊息「is a plane」改成「is not an array target」（純粹 M6）；Gaussian 半徑命名為 `kPointShadowScale`（Bevy 的 `POINT_SHADOW_SCALE`，設計 N4、純粹 M2）。
+
+驗證：第 1、2、6、7 點各用暫時的改動確認測試抓得到（改回舊行為：全部的燈都分配、LOD 不看 target、外角不夾、舊基底 → 都失敗），不加進突變目錄（門檻 10）。
+
+記成 RC、不在 C2 做：
+
+- **RC-C2-3**（設計 S4）：有層的 target 走「2D 暫存深度＋複製」的成本：1024² D32、42 盞點光時每幀約 252 次 4 MiB 的複製（約 1 GiB），陣列本身約 1 GiB VRAM（未量測）。Vulkan／Metal 可以直接畫，限制來自 SDL（D3D12 cube array 的 DSV #538、驗證層不讓 2D array 當深度目標）→ 成為問題或 SDL 修好時，只對受限的後端走複製。
+- **RC-C2-4**（純粹 H2、M5，設計 S3 之二）：陰影掛到 view 的光有兩套（方向光依 index 的 `ApplyShadows`、點光依 entity 的 `LightsFor` 參數＋`ApplyPunctualShadowMaps`），`PunctualShadowPlan` 有兩份以 entity 對接的清單、`views`／`layers` 平行 vector、`kind` 用含 Directional 的 `LightKind`、三個幾乎相同的 variant → 下一批動陰影時收成一個 `ApplyShadows(lighting, cameraPlan, punctualPlan, maps)`、plan 拆成點光與聚光兩份。
+- **RC-C2-5**（純粹 M3）：target cache 以精確層數比對，有陰影的燈數一變就換一張 cube array（舊的留 `kCachedTargetFrames` 幀）→ 動態燈多時容量向上取整（例如 2 的次方個 cube），只畫用到的層。
+- **RC-C2-6**（純粹 M6、L1～L7 的整理）：`Sampled` 的 `shape` 與 `bool cube` 重疊（根源是 `TextureShape` 與 `TargetShape` 兩個 enum）、`AppendViewTextures` 的格子一段一段複製、數學的小重複（`BasisAt`／`LightFromWorld`、`DepthOfDistance` 再建一次投影）、預設值兩份（1024、2048、0.1）、命名（`ShadowMapsDropped` 與 `ShadowCascadesDropped` 分不出範圍、`kPointShadowSpot`）、近面不合法的燈不留紀錄（設計 N5）、測試手抄 `LightsFor` 的填法。
 
 ## 4. C3 小宣告：skybox、IBL（`render-sky-ibl`）
 
@@ -500,6 +537,61 @@
 - 停止條件：同 C1，另加：F1 的 KTX2 reader 與 `ImageData` 的格式還沒定、或和 C3 要的形狀對不上 → 停下回報主會話（不自己寫第二份 reader）；cube 的取樣或 `Rgba16Float` 的貼圖在 Lavapipe／Metal 做不到 → 停下報實測；工具在 Linux 主機上烘一張 1024 的天空超過 10 分鐘 → 停下報實測（換 GPU 濾波是 RC-C3-1）。時間 1.5 倍＝54 h。突變超過 15 個 → 停下。
 - 估時：26～36 h（總宣告第 5.1 節是 16～24 h；多處理器與 cube／浮點的貼圖）。
 - 不做：反射探針（RC-C3-2）、DFG LUT（RC-C3-3）、大氣（RC-C3-4）、lightmap、PvP 開天空。
+
+### 4.7 實作補充（C3，2026-12-09）
+
+程式和本節不一致時以程式為準；下面是實作時才定、或和第 4.3～4.6 節寫的不同的地方。
+
+1. **DI 改號：RD-22 → RD-30**（第 1.2 節第 7 點）：RD-22 已被 D2（MSAA）用，RD-23～RD-28 也都有主人；原先改用 RD-29，2026-12-10 合併 gyo2 時 E3（#478）已先用了 RD-29，再改成 RD-30。`render.zh-Hant.md` 的 RD-30、RD-2 與 RD-4 的「C3 補」、RC-C3-1～RC-C3-4。
+2. **處理器要配方檔**（第 4.3 節第 6 點）：asset 處理的規則 3「同一個來源以同樣的設定只處理一次」（`asset.zh-Hant.md` 第 10 節）讓一張 `sky.hdr` 沒辦法用 settings 烘成三張。改成**配方檔**：`.ibl`（catalog 的 `type` `image`、`format` `ibl`）是 JSON `{"source": "sky.hdr", "map": "sky" | "diffuse" | "specular", "size": 1024}`（`size` 可省：天空與 specular 是不超過全景寬 ÷ 4 的最大 2 的冪次，疊 6 面時是面寬；diffuse 永遠 32），天空經 `--dependencies` 列為依賴（改了天空就重烘）。一張天空要三張圖就寫三個配方。處理器一支：`render.ibl`（`TYPE image FROM ibl TO ktx2`，`VERSION 1`），輸出 `Rgba16Float` 的 cube KTX2（image 的 `ktx2` 第 2 版），寫出後先用 `Ktx2Loader` 讀回比對。
+3. **處理器歸 render、登記在 `mesh_render`**：#399 的規則「誰擁有資料形式，誰寫處理器」——cube 與濾波的式子是 render 的（RD-30），程式在 `engine/modules/render/tools/ibl/`（`IblBake.hpp`、`IblBake.cpp` 是 `gyo_render_ibl`，`IblTool.cpp` 是 `gyo_ibl_tool`；宣告寫 `tools/`，照 #399 放擁有的 Module 底下）。`render` 是 library、不是產品單位，所以登記的 `UNIT` 是抽天空的 `mesh_render`：帶它的產品能用這個處理器。**登記與建工具都寫在 `mesh_render` 的 CMakeLists**（第 4.8 節 S2 定案 A）：render 的 CMake 只建 `gyo_render_ibl` 並宣告 `.ibl` 要處理器（`gyo_require_content_processor`），不指名上層；沒有 mesh_render 的建置不建工具、交叉編譯也不要 host 工具。交叉編譯時給 host 的工具（`GYO_IBL_TOOL_EXECUTABLE`，同 cvtt）。工具的 lib 只連 `gyo_render`，image、json、asset 由 render 的單位表那一列帶進來（O-6）；絕對路徑經 OS 層（`OS::Files::MakeAbsolute`，os.md 的 R4）。
+3a. **抽天空的是 `mesh_render`，不是 `camera_render`**（第 4.3 節的例子寫 `ExtractCameraSettings` 抽）：圖是 asset，要讀 source 的 `AssetView`；`camera_render` 不依賴 world_asset，沒有 world_asset 的產品（`imgui.product`）會在啟動時因 R-6 失敗。天空與環境本來就是 `Queue3dPasses`（mesh_render）放進 `Pass3D` 的，所以 `ExtractCameraEnvironment` 放 mesh_render、排在 `ExtractCameraSettings` 之後（camera_render 的公開標頭多一個排序標籤 `ExtractCameraSettingsSystem`，同 `ComposeCameraPassesSystem`）。
+4. **HDR 解碼歸 image**：`.hdr` 的解碼是 image 的事（IM-1：stb_image 只在 image 的 adapter）。新單位 `gyo_image_hdr`（`GYO::ImageHdr`，`HdrDecode.hpp`），只給工具連結，自己編一份只開 HDR 的 stb_image（`STB_IMAGE_STATIC`），`gyo_stb_image` 的 `STBI_NO_HDR` 不變（`image.zh-Hant.md` IM-1、IM-3 的「C3 補」）。
+5. **image 的 `ktx2` 第 2 版**（前置 commit `1b4387854`）：cube（`faceCount` 6，正方形）與 `R16G16B16A16_SFLOAT`（97）；`ImageData` 多 `ImageFormat::Rgba16Float`、`ImageShape`、`Face(level, face)`。F1 的 reader 一份，形狀對得上（第 4.6 節的停止條件沒碰到）。
+6. **濾波照 Bevy 的 `environment_filter.wesl` 移到 CPU**，逐 texel、多執行緒（每個 texel 只由一條寫，bytes 不隨執行緒數變）。下採樣（2×2 平均，Bevy `downsample.wesl:688` 的 ×0.25）、樣本數、鏡面的捷徑、0.089 的 clamp、noise 不含 face 都和 Bevy 相同。和 Bevy 不同的兩處：
+   - `ggx_vndf_pdf` 用切空間的視線 i＝(0, 0, 1)（radiance 的視線就是法線）。Bevy 傳世界空間的 view（`environment_filter.wesl:117`），而 Listing 2 要切空間的：Bevy 的 pdf 除了法線剛好是 +Z 的 texel 都偏，法線朝 −Z 的 texel 會走進 backfacing 的分支（`pbr_lighting.wesl:211-229`）。
+   - 沒有藍雜訊貼圖：每個 texel 的隨機旋轉只用 Bevy 的 PCG 退路（`environment_filter.wesl:34-39`）。
+   另外，濾波時的取樣是逐面的（面內雙線性、層間線性、面的邊緣夾住），**和 Bevy 一樣**（它也在 `texture_2d_array` 上用 `dir_to_cube_uv` 逐面取，`environment_filter.wesl:14,21-24`），不同的是 GPU 執行時的 cube 取樣（seamless）。粗糙的 mip 在面的接縫可能看得到細線，Bevy 同；量到再換。
+   「同樣的輸入同樣的 bytes」只在同一個 toolchain 上成立（`atan2`、`cos`、`log2` 等在不同的 libm 不保證逐位元相同）；跨平台不比 bytes。
+7. **全景圖的軸**：GYO 的世界左手、和 cube 同手，所以全景圖是 u＝0.5 + atan2(−z, x) / 2π、v＝acos(y) / π（中央一列朝 +X、上緣 +Y、四分之三處 −Z），不照 Bevy `equirectangular.rs` 的右手鏡射（`[ib-axes-*]`）。每個面的 texel 取全景圖 n × n 點（n＝全景 texel 數 ÷ 面 texel 數，1～4）。
+8. **輸入也收疊 6 面的 `.hdr`**（高＝寬 × 6，順序 +X、−X、+Y、−Y、+Z、−Z）：面寬要是 2 的冪次，`size` 要等於面寬。
+9. **強度與曝光**：`ViewEnvironment::intensity` 照原樣（cd/m²）；曝光由 `StandardMaterial` 對全部的光一起乘（B4 的式子），環境光在其中。所以第 4.5 節的突變「強度不乘曝光」換成「強度乘了兩次曝光」（`env-intensity-exposed-twice`）。天空的亮度在 `Pass3D::skybox` 裡已乘曝光（Bevy `skybox/mod.rs:79`）。
+10. **天空的輸出 alpha 是 1**（Bevy 輸出 cube 的 alpha）：天空後面沒有東西。
+11. **畫天空的位置**：`Queue3d` 排好 draw 之後，把「不混合且測深度」那一組的 batch 數寫進 `PassSkybox::drawsBefore`；後端照這個索引，在那個 draw 之前畫（等於 draw 數時畫在最後）。後端不重推分組（設計審查 S1、純淨第 1 項）。邊界：不混合、測深度但**不寫深度**的 draw 也算在天空之前，天空會蓋掉它（深度還是遠面）；Bevy 同（它的 opaque phase 也不看寫不寫深度）。
+12. **突變的替換**（第 4.5 節，15 個，門檻 15）：
+    - 「天空寫深度」是等價突變（天空只畫在深度＝1 的地方，寫的也是 1，畫面看不出），換成天空的深度測試改 `ALWAYS`（`env-sky-depth-always`）。
+    - 「主方向用 R（不混 N）」：本卡的幾何都是正對法線看，R＝N，沒有測試分得出；留作缺口（要斜看的案再加），換成天空的旋轉不取反（`env-sky-rotation-not-inverted`）。
+    - 「強度不乘曝光」見第 9 點。
+13. **L4 的案**：`sdl_gpu.environment` 6 案（宣告約 7 案），其中加了環境的旋轉一案（`[ge-env-rotation]`，z 不反號 `[ge-env-direction]`）；天空的 ABI 一案在 `sdl_gpu.shaders`（`[ge-sky-abi-*]`）。測試用的面是 4×4：Direct3D 12 與 Metal 的 cube 濾波在邊緣會混旁邊的面（seamless），1×1 的面在中心也不是自己的顏色（Metal 實測）。L3 的 `[env-world-*]` 在 `PipelineWorldTests.cpp` 一案（宣告寫兩案，合成一案：同一幀抽兩個元件與疊 6 面的 PNG，再換成平面的圖）。
+
+### 4.8 審查（2026-12-09，範圍 `79a2b4c73..779bd2d18`）
+
+設計審查（Opus／high）blocker 0、should 3、nit 6；純淨 Code Review（Fable／high）沒有擋合併的邏輯錯誤、13 項。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-c3/`。分流：
+
+- **改了**：
+  - 天空的位置（設計 S1、純淨 1）：由 `Queue3d` 寫 `PassSkybox::drawsBefore`，後端照索引畫（第 4.7 節第 11 點）；突變 `env-sky-after-transparent` 改到 `Queue3d`（cpu 可驗），GPU 的 `[ge-sky-before-transparent]` 照給定的索引驗後端。後端畫完天空後要重綁的狀態寫明（vertex 的 storage buffer 不受影響）。
+  - 天空與環境的資料流（純淨 3）：兩者都在抽取時取逆、都叫 `cubeFromWorld`；`PassSkybox` 拿掉和 `Pass3D` 重複的 `worldFromView`（`ToParameters` 從 pass 取）；`viewFromClip` 直接是 `Inverse(clipFromView)`；沒有 view to world 時不畫天空。
+  - `CubeTextureOf` 收進 `Environment.cpp`，specular 的層數從 `RenderTextures::Find` 取，不再重算 `CubeOf`、不再用輸出參數（純淨 2、設計 N2 的一半）。
+  - half float 的換算移到 image（`Image::ToHalf`／`FromHalf`，定義 `Rgba16Float` 的單位），工具與測試共用；IBL 工具改用 `Math::Vec3`、`Image::Ktx2Loader::kMaxDimension`、`Image::kCubeFaces`、`Image::IsStackedCube`（render 的 `CubeOf` 同用）（純淨 5、6、7、8 的一部分）。
+  - `TextureLevelBytes` 改成窮舉的 switch（純淨 7）；sdl_gpu 的天空 slot 改用 `Abi::kSkybox*Slot`、cube 的錯誤訊息（純淨 9）；`RotationRows` 一處打包、`static_assert` 不寫裸數字（純淨 10）；`kDefaultEnvironmentLuminance`（純淨 11）；`Bake` 的 switch 之後 `GYO_UNREACHABLE`（純淨 12）。
+  - 文件：第 4.7 節第 6 點改正（設計 S3）、toolchain 的範圍（設計 N3）、RD-4 的 HLSL 介面（設計 N6）、`Environment.hpp` 的註解（設計 N1）。
+- **不改，理由**：
+  - `GpuView.environment.z` 的旗標（設計 N2、純淨 10）：Bevy 以 view 的 pipeline key `ENVIRONMENT_MAP`（`mesh_view_bindings.rs:112,182`）決定取不取樣，沒有環境時不取樣；GYO 不做 variant，以這個 uniform 的分支省兩次 cube 取樣，作用同 Bevy 的 gating。
+  - specular 層數經 `GetDimensions`（設計 N2）：留在 `GpuView`，沿用 view uniform 帶值的慣例；資料路徑已縮到 `Find` 一處。
+  - 正交相機的天空（純淨 3）：Bevy 的 `skybox.wesl:29-44` 同樣取近平面的點當方向，行為一樣，不另做。
+  - bake 的參數（純淨 6）：diffuse 32、樣本數、0.089 照 Bevy（`generate.rs`、`environment_filter.wesl` 也是常數）；roughness↔level 兩邊各寫，Bevy 同（`generate.rs:616`、`environment_map.wesl`）。
+  - `ImageKey::format` 是「取樣成什麼」（材質的慣例），不是貼圖本身的格式（純淨 2）：既有的意義，不在本卡改名。
+  - specular 雜訊不含 face、逐面 clamp（純淨 12）：和 Bevy 相同（第 4.7 節第 6 點）。
+  - `ImageData` 的 Programmer Error 測試（設計 N4）：既有寫法，本卡不擴大。`env-diffuse-last-level`（設計 N5）：守「diffuse 只取第 0 層」，多層的 diffuse 是外部工具可能給的，留著。
+- **後續小事**（C 線結束後和 C4 的結構整理一起）：
+  - 三個處理器（cvtt、sdl_gpu 的 shader、render.ibl）的命令列外殼抽成共用的一份（純淨 5）。
+  - `ExtractedCamera` 定義在 `Pipeline2d.hpp`、3D 的欄位由多個 Module 回填（純淨 4）；可改成 mesh_render 自己的 resource（Bevy 各 plugin 抽自己的 view component），一起拿掉公開的排序標籤。
+  - `Image::LevelBytes`（一面）和 `ImageData::Level()`（六面）的名字（純淨 7）；`Sampled` 的兩個 bool、`pipelinesSkybox` 借 `PipelineFullscreen`（純淨 9）；半設定的 `EnvironmentMapLight` 沒有計數（純淨 11）；`HdrDecodeCode` 只有一值（純淨 12）；測試的 change-detector 與重複的 helper（純淨 13）。
+  - 合併 E3（#478）後 `PassSkybox::viewFromClip` 與 `ViewLighting::viewFromClip` 是同一個值（都是 `Inverse(clipFromView)`）：天空的參數可改從 pass 的 lighting 取、拿掉 `PassSkybox` 的那一欄（同第 4.8 節拿掉 `worldFromView` 的理由；`[env-sky-*]` 與 `[ge-sky-*]` 的寫法要跟著改）。
+  - D3D12 的 SPIRV-Cross 錯誤（2026-12-09 使用者：「兩個都記進〈後續小事〉」；根因見 dev_log `2026_12_09_gyo2_render_c3_sky_ibl` 與本機證據 `build/evidence/v8-arch-gyo2-render-c3/dxil-analysis/`）：
+    (a) 向 SPIRV-Cross 上游回報：單獨直接載入 ByteAddressBuffer 裡的向量陣列成員時，`read_access_chain_array` 多一層迴圈、float4 截成 x（釘住的 1a6169566 與 main 41c2648c7 該段相同）。開 issue 是公開發布，動手前再問使用者。
+    (b) shader 工具把 DXC 對 SPIRV-Cross 產生的 HLSL 發出的「implicit truncation of vector type」警告當成失敗：同類錯誤在建置時就被擋下（現在 Engine 的 37 個 shader 都沒有這個警告）。
+- **使用者定案（2026-12-10，A；使用者原話「照建議，選 A」，gyo2 HANDOFF `v8-arch-gyo2-1210-468-c3-s2-a`）**：處理器登記在哪裡（設計 S2）。已照 A 實作：`render.ibl` 的程式留在 render 的 `tools/ibl/`，工具的建置、`GYO_IBL_TOOL_EXECUTABLE` 與登記搬到 mesh_render 的 CMakeLists（第 4.7 節第 3 點）。當時的說明：現在 render 的 CMake 以 `UNIT mesh_render` 登記：下層在 CMake 裡指名上層，而且只要配置 render 就建工具，交叉編譯一律要 host 工具。A：工具留在 render、登記搬到 mesh_render 的 CMakeLists（卡片推薦：render 擁有資料形式、mesh_render 是用它的單位，#399 與 `GyoContent.cmake` 的約定都滿足）；B：整支工具搬到 mesh_render；C：維持、寫成例外。
 
 ## 5. C4 小宣告：depth＋normal prepass、SSAO（`render-ssao`）
 

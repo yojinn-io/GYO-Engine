@@ -356,19 +356,6 @@
    "expect": "each deal their part"
   },
   {
-   "id": "pvp-upper-mask-ignored",
-   "what": "the upper body plays the lower body's clips",
-   "guards": [
-    "port-declaration 4 (segment 3)"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "        if (rig.upperMask[i] == 0) {",
-   "replace": "        if (true) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the upper body*",
-   "expect": "pvp-aim-upper"
-  },
-  {
    "id": "pvp-retarget-scale-ignored",
    "what": "the clips' translations are carried over unscaled",
    "guards": [
@@ -401,8 +388,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        sim::Advance(motion->locomotion,\n                     AnimationInputOf(owner, body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon),\n                                      HoldingOf(WeaponIndexOf(weapon))),\n                     rules->character->rules);",
-   "replace": "        static_cast<void>(motion);\n        static_cast<void>(reload);",
+   "find": "        character::AnimateBody(rig, motion->locomotion, motion->fades, input, poser);",
+   "replace": "        character::ResolveBody(rig, motion->locomotion, input, motion->fades, poser);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot a stride*",
    "expect": "meets its front leg"
@@ -432,19 +419,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: every weapon's first-person*",
    "expect": "every weapon's first-person placement"
-  },
-  {
-   "id": "pvp-upper-action-replaces-aim",
-   "what": "the upper body's action replaces the aim instead of adding to it",
-   "guards": [
-    "port-declaration 4 (segment 3)"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "        const Model::LocalTransform& base = upper[i];",
-   "replace": "        const Model::LocalTransform base = scratch[i];",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the upper body*",
-   "expect": "pvp-aim-shooting"
   },
   {
    "id": "pvp-hit-direction-not-drawn",
@@ -1245,7 +1219,7 @@
    "replace": "        if (const auto held = released.find(joined->userId); false && held != released.end()) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a newer handshake*",
-   "expect": "gave the user a new player|respawned"
+   "expect": "gave the user a new player|respawned|the user has 2 players"
   },
   {
    "id": "pvp-exchange-press-not-accumulated",
@@ -2439,8 +2413,8 @@
     "big-map declaration 15.3, 15.6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".room = from.room, .arena = mismatch.matchArena,",
-   "replace": ".room = from.room,",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, std::string{}, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another arena*",
    "expect": "pvp-arena-again"
@@ -3275,8 +3249,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .stage = mismatch.matchStage,",
-   "replace": ".teamRules = {}, .expedition = from.expedition, .stage = mismatch.matchStage,",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, mismatch.matchArena, std::string{}, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
    "expect": "pvp-team-rules-again"
@@ -4728,13 +4702,13 @@
   },
   {
    "id": "pvp-character-version-unchecked",
-   "what": "a character file of version 1, 3 or 4 loads",
+   "what": "a character file of version 1, 3, 4 or 5 loads",
    "guards": [
     "arena-rules-split-declaration 6.3 (design review S1)",
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 5) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 6) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -6865,8 +6839,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;",
-   "replace": "        if (focus == id && own != 0) shown.fits = true;",
+   "find": "            shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;",
+   "replace": "            shown.fits = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pu-prompt"
@@ -7346,8 +7320,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                            .entry = *entry};\n                request->next->deaths",
-   "replace": "                                            };\n                request->next->deaths",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, std::nullopt, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: built again on the Match's team rule*",
    "expect": "sv-rebuild-keeps-entry"
@@ -7437,7 +7411,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/Config.cpp",
-   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != 1) throw std::runtime_error(\"version is not 1\");\n",
+   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != version) throw std::runtime_error(\"version is not \" + std::to_string(version));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "config: a missing key*",
@@ -8567,15 +8541,15 @@
   },
   {
    "id": "pvp-tp-set-shot-seconds-ignored",
-   "what": "a shot plays for the presentation's span, not its set's",
+   "what": "a shot plays for the presentation's span, not the span of what it holds",
    "guards": [
     "tp-holding-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "    return rules.setShotSeconds[holding];",
+   "find": "    return rules.shotSecondsByHolding[holding];",
    "replace": "    return rules.shotSeconds;",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP animation: a shot plays for its set's span*",
+   "cases": "PvP animation: a shot plays for the span of what it holds*",
    "expect": "pvp-set-shot-seconds"
   },
   {
@@ -8585,8 +8559,8 @@
     "tp-holding-declaration 3.3"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "        pose.lowered = static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    } else if (during(input.drawStart, input.drawEnd)) {\n        pose.lowered = static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
-   "replace": "        pose.lowered = static_cast<float>(1.0 - (now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    } else if (during(input.drawStart, input.drawEnd)) {\n        pose.lowered = static_cast<float>((now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
+   "find": "    if (during(input.hideStart, input.hideEnd)) return static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    if (during(input.drawStart, input.drawEnd)) return static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
+   "replace": "    if (during(input.hideStart, input.hideEnd)) return static_cast<float>(1.0 - (now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    if (during(input.drawStart, input.drawEnd)) return static_cast<float>((now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: a change of weapons*",
    "expect": "pvp-lowered-hide"
@@ -8598,63 +8572,11 @@
     "tp-holding-declaration 3.3"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "    if (during(input.hideStart, input.hideEnd)) {",
-   "replace": "    if (during(input.hideStart, input.hideEnd) && !during(input.drawStart, input.drawEnd)) {",
+   "find": "    if (during(input.hideStart, input.hideEnd)) return",
+   "replace": "    if (during(input.hideStart, input.hideEnd) && !during(input.drawStart, input.drawEnd)) return",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: a change of weapons*",
    "expect": "pvp-lowered-hide-first"
-  },
-  {
-   "id": "pvp-tp-lowered-unweighted",
-   "what": "the lowered pose replaces the upper body whenever it has any weight",
-   "guards": [
-    "tp-holding-declaration 3.4"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "        Model::Blend(upper, scratch, actions.lowered, upper);",
-   "replace": "        Model::Blend(upper, scratch, 1.0F, upper);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the set in hand poses*",
-   "expect": "tp-compose-lowered-half"
-  },
-  {
-   "id": "pvp-tp-lowered-legs",
-   "what": "the lowered pose bends the legs too",
-   "guards": [
-    "tp-holding-declaration 3.4"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "        Model::Blend(upper, scratch, actions.lowered, upper);",
-   "replace": "        Model::Blend(upper, scratch, actions.lowered, upper);\n        Model::Blend(lower, scratch, actions.lowered, lower);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the set in hand poses*",
-   "expect": "tp-compose-lowered-legs"
-  },
-  {
-   "id": "pvp-tp-role-no-fallback",
-   "what": "a role a table does not give plays the pool's first clip, not the character's",
-   "guards": [
-    "tp-holding-declaration 3.2"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    if (clips->empty()) clips = &rig.sets.front().roles[At(role)];\n    if (clips->empty()) return nullptr;",
-   "replace": "    if (clips->empty()) return &rig.clips.front();",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a shot plays the set's shot clip*",
-   "expect": "tp-role-fallback"
-  },
-  {
-   "id": "pvp-tp-shot-first-clip",
-   "what": "a shot always plays its set's first shot clip",
-   "guards": [
-    "tp-holding-declaration 3.4"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "motion = clipIfAny(Clip::Shoot, actions.shotClip); break;",
-   "replace": "motion = clipIfAny(Clip::Shoot, 0); break;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a shot plays the set's shot clip*",
-   "expect": "tp-shot-clip"
   },
   {
    "id": "pvp-tp-shot-seconds-unread",
@@ -8670,19 +8592,6 @@
    "expect": "pvp-weapon-third-person-shot-seconds"
   },
   {
-   "id": "pvp-tp-walk-allowed",
-   "what": "a weapon's table may give the character's roles (walk, death, ...)",
-   "guards": [
-    "tp-holding-declaration 3.2"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "            if (std::find(kWeaponRoles.begin(), kWeaponRoles.end(), *found) == kWeaponRoles.end()) {",
-   "replace": "            if (false) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "is the character's"
-  },
-  {
    "id": "pvp-tp-pool-key-clip-only",
    "what": "the pool keys a clip by its name alone (another library's clip of that name is the first's)",
    "guards": [
@@ -8692,18 +8601,18 @@
    "find": "        const auto key = std::make_pair(ref.model, ref.clip);",
    "replace": "        const auto key = std::make_pair(std::string{}, ref.clip);",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "no.such.model"
+   "cases": "world: a weapon of a new hold plays*",
+   "expect": "tp-pool-key"
   },
   {
    "id": "pvp-tp-digest-no-sets",
-   "what": "the character digest leaves the sets out",
+   "what": "the character digest leaves the compiled profile (the character's and the weapons' rules) out",
    "guards": [
     "tp-holding-declaration 3.2"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "        for (const std::vector<std::uint32_t>& role : set.roles) HashValue(h, role);",
-   "replace": "        static_cast<void>(set);",
+   "find": "    HashValue(h, GYO::Engine::Animation::CanonicalBytes(character.profile));\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows*",
    "expect": "tp-digest-sets"
@@ -8715,24 +8624,63 @@
     "tp-holding-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, v.setShotSeconds);",
+   "find": "    HashValue(h, v.shotSecondsByHolding);",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows*",
    "expect": "tp-digest-shot-seconds"
   },
   {
-   "id": "pvp-tp-animset-role-optional",
-   "what": "the character's animation set may leave out any role",
+   "id": "pvp-presentation-walk-clip-ignored",
+   "what": "the walk's cycle is taken from the jog's clip, not the walk's",
    "guards": [
-    "tp-holding-declaration 3.1"
+    "animation-profile-declaration 6.1 (M5)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "            if (role != Clip::Shoot && role != Clip::Reload && own.roles[i].empty()) {",
-   "replace": "            if (false) {",
+   "find": "gaitSeconds(presentation->walkClip, \"walk\")",
+   "replace": "gaitSeconds(presentation->jogClip, \"walk\")",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the character's animation set names*",
-   "expect": "tp-animset-missing"
+   "cases": "world: the presentation's gait clips*",
+   "expect": "pvp-presentation-gait-clip"
+  },
+  {
+   "id": "pvp-presentation-gait-error-unnamed",
+   "what": "a gait clip the models lack is not named with the presentation",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "                throw std::runtime_error(\"presentation.json: locomotion.\" + what + \": \" + e.what());",
+   "replace": "                throw;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the presentation's gait clips*",
+   "expect": "pvp-presentation-gait-missing"
+  },
+  {
+   "id": "pvp-presentation-version-old",
+   "what": "a presentation of another version is read",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "\"version\") != 2) throw std::runtime_error(\"unsupported version\");\n        PresentationFile file;",
+   "replace": "\"version\") < 1) throw std::runtime_error(\"unsupported version\");\n        PresentationFile file;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the presentation's gait clips*",
+   "expect": "pvp-presentation-version"
+  },
+  {
+   "id": "pvp-viewmodel-row-empty-accepted",
+   "what": "a first-person row of an empty array is read",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "            if (read.clips.empty()) throw std::runtime_error(\"role '\" + read.role + \"' is an empty array\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a weapon's first-person table*",
+   "expect": "pvp-viewmodel-row-refused"
   },
   {
    "id": "pvp-exp-empty-legs",
@@ -8879,23 +8827,17 @@
   },
   {
    "id": "pvp-exp-match-arena-first",
-   "what": "the Match plays the first installed arena, not the expedition's first leg",
+   "what": "the Match plays the first installed arena, not its leg's (the expedition's progress)",
    "guards": [
-    "safehouse-phase1-declaration 1.4"
+    "safehouse-phase1-declaration 1.4",
+    "safehouse-phase2-declaration 3.6"
    ],
-   "file": "games/object_fps_pvp/src/match_main.cpp",
-   "find": "    const std::size_t arena = leg.arena;",
-   "replace": "    const std::size_t arena = 0;",
-   "target": "gyo_object_fps_pvp-match",
-   "command": [
-    "ctest",
-    "--test-dir",
-    "{build}",
-    "-R",
-    "^object_fps_pvp\\.match_process$",
-    "--output-on-failure"
-   ],
-   "expect": "the first leg of pvp_corners_v1"
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    options.arena = leg.arena;\n",
+   "replace": "    options.arena = 0;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-match-leg"
   },
   {
    "id": "pvp-exp-gw-maps-from-arenas",
@@ -9549,32 +9491,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a grip on a socket the character lacks*",
    "expect": "pvp-grip-socket-optional\\]"
-  },
-  {
-   "id": "pvp-tp-no-shot-clip-not-idle",
-   "what": "a shot without a clip plays the hit's motion, not the idle's",
-   "guards": [
-    "required-assets-fix-declaration 6"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); break;",
-   "replace": "    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); if (motion == nullptr) motion = &clipFor(Clip::Hit); break;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "tp-table-no-action-clip\\]"
-  },
-  {
-   "id": "pvp-tp-no-reload-clip-not-idle",
-   "what": "a reload without a clip plays the hit's motion, not the idle's",
-   "guards": [
-    "required-assets-fix-declaration 6"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); break;",
-   "replace": "    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); if (motion == nullptr) motion = &clipFor(Clip::Hit); break;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "tp-table-no-action-clip\\]"
   },
   {
    "id": "pvp-overhead-clearance-alone-labels",
@@ -12668,6 +12584,593 @@
    "expect": "st-save"
   },
   {
+   "id": "pvp-profile-coverage-skipped",
+   "what": "a library that leaves a body node unanimated loads all the same",
+   "guards": [
+    "animation-profile-declaration 9 (scene 7)",
+    "animation-profile-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        if (auto covered = AnimationModel::CheckCoverage(kept, body_.nodes, unanimated_); !covered) {",
+   "replace": "        if (auto covered = AnimationModel::CheckCoverage(kept, body_.nodes, unanimated_); false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a library that leaves a body node unanimated*",
+   "expect": "pvp-profile-coverage"
+  },
+  {
+   "id": "pvp-profile-unanimated-dropped",
+   "what": "the character's unanimated_nodes are not read: the shipped body stops at its face nodes",
+   "guards": [
+    "animation-profile-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "std::move(ignored), std::move(unanimated), rig.clips);",
+   "replace": "std::move(ignored), std::vector<std::string>{}, rig.clips);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a library that leaves a body node unanimated*",
+   "expect": "IncompatibleSkeleton|Face brow L"
+  },
+  {
+   "id": "pvp-profile-hit-under-reload",
+   "what": "the character's head hit ranks under a weapon's reload",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "{ \"id\": \"action.hit_head\", \"layer\": \"action\", \"when\": { \"hit\": \"head\" }, \"priority\": 30,",
+   "replace": "{ \"id\": \"action.hit_head\", \"layer\": \"action\", \"when\": { \"hit\": \"head\" }, \"priority\": 15,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "a hit over a reload"
+  },
+  {
+   "id": "pvp-profile-stance-unset",
+   "what": "the stance never reaches the profile: a crouched player stands",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        {\"stance\", {\"stand\", \"crouch\"}, [](const V& v) -> std::size_t { return v.crouched ? 1 : 0; }},",
+   "replace": "        {\"stance\", {\"stand\", \"crouch\"}, [](const V& v) -> std::size_t { return 0; }},",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "pvp-profile-crouch"
+  },
+  {
+   "id": "pvp-profile-jump-keeps-gait",
+   "what": "a jump in the air leaves the gait playing",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "\"when\": { \"jump\": \"airborne\" }, \"priority\": 10, \"suppresses\": [\"gait\"],",
+   "replace": "\"when\": { \"jump\": \"airborne\" }, \"priority\": 10,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "the jump takes the gait away"
+  },
+  {
+   "id": "pvp-profile-death-not-total",
+   "what": "the death leaves the other layers playing",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "\"priority\": 100, \"suppresses\": \"*\",",
+   "replace": "\"priority\": 100,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "the death owns the body"
+  },
+  {
+   "id": "pvp-profile-death-clock-negative",
+   "what": "the death's clock runs below 0 before the life's start",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "    values.deathSeconds = input.dead ? std::max(0.0, now - input.lifeSeconds) : 0.0;",
+   "replace": "    values.deathSeconds = input.dead ? now - input.lifeSeconds : 0.0;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: each action of this life*",
+   "expect": "deathSeconds == 0\\.0"
+  },
+  {
+   "id": "pvp-profile-hit-part-swapped",
+   "what": "a head hit plays the body's hit and the rest the head's",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "values.hit = input.hitPart == HitPart::Head ? ActionHit::Head : ActionHit::Body;",
+   "replace": "values.hit = input.hitPart == HitPart::Head ? ActionHit::Body : ActionHit::Head;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: each action of this life*",
+   "expect": "ActionHit::Head"
+  },
+  {
+   "id": "pvp-profile-reload-blocked-by-hit",
+   "what": "a hit ends the reload's value (which shows is the profile's, not the values')",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "    values.reloading = Reloading(input);",
+   "replace": "    values.reloading = Reloading(input) && values.hit == ActionHit::None;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: each action of this life*",
+   "expect": "reloading\\.reloading|hit\\.reloading"
+  },
+  {
+   "id": "pvp-profile-jump-clock-life",
+   "what": "the jump clips play on the life's clock",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    {\"jump_air\", &sim::ProfileValues::jumpAirSeconds},",
+   "replace": "    {\"jump_air\", &sim::ProfileValues::lifeElapsedSeconds},",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the animation profile plays the baseline's clips*",
+   "expect": "f\\.seconds - m\\.seconds"
+  },
+  {
+   "id": "pvp-profile-aim-as-lowered",
+   "what": "the aim plays by the lowered pose's amount",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    {\"aim\", &sim::ProfileValues::aim},",
+   "replace": "    {\"aim\", &sim::ProfileValues::lowered},",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the animation profile plays the baseline's clips*",
+   "expect": "(moved|turned) [0-9]|f\\.(clip|weight|seconds|part|additive)|samples->Size\\(\\) == now\\.samples\\.size\\(\\)"
+  },
+  {
+   "id": "pvp-profile-variant-unset",
+   "what": "the shot clip a player's shot picks never reaches the profile",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    poser.variants[static_cast<std::size_t>(slots.shotClip)] = v.shotClip;",
+   "replace": "    poser.variants[static_cast<std::size_t>(slots.shotClip)] = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the fists' shot plays the punch*",
+   "expect": "pvp-profile-variant"
+  },
+  {
+   "id": "pvp-profile-weapon-value-none",
+   "what": "what a player holds never reaches the weapon dimension: a weapon's own rules never play",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    put(slots.weapon, v.holding);",
+   "replace": "    put(slots.weapon, 0);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon of a new hold plays*",
+   "expect": "pvp-equipment-own-rules"
+  },
+  {
+   "id": "pvp-profile-digest-no-masks",
+   "what": "the character digest leaves the masks' weights out",
+   "guards": [
+    "animation-profile-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.binding.masks);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "tp-digest-masks"
+  },
+  {
+   "id": "pvp-profile-digest-no-clips",
+   "what": "the character digest leaves the profile's clips' places in the pool out",
+   "guards": [
+    "animation-profile-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.binding.clips);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "a clip's place in the pool"
+  },
+  {
+   "id": "pvp-profile-digest-no-weapon-values",
+   "what": "the character digest leaves the weapon a holding means out",
+   "guards": [
+    "animation-profile-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.slots.weapon.values);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "the weapon each holding means"
+  },
+  {
+   "id": "pvp-equipment-none",
+   "what": "a weapon's hold never reaches the profile: every weapon holds none",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "            equipmentValues.push_back(weapon.thirdPerson ? weapon.thirdPerson->hold : \"none\");",
+   "replace": "            equipmentValues.push_back(\"none\");",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "pvp-profile-weapon-idle"
+  },
+  {
+   "id": "pvp-equipment-unset",
+   "what": "what a player holds never reaches the equipment dimension",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    put(slots.equipment, v.holding);",
+   "replace": "    put(slots.equipment, 0);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "pvp-profile-weapon-idle"
+  },
+  {
+   "id": "pvp-equipment-scope-no-hold",
+   "what": "a weapon's own rules are not scoped to its hold (a new hold is never added)",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "{{\"equipment\", weapon.thirdPerson->hold}, {\"weapon\", weapon.path}}",
+   "replace": "{{\"weapon\", weapon.path}}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon of a new hold plays*",
+   "expect": "pvp-equipment-own-rules"
+  },
+  {
+   "id": "pvp-equipment-scope-no-weapon",
+   "what": "a weapon's own rules are scoped to its hold alone (every weapon of the hold plays them)",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "{{\"equipment\", weapon.thirdPerson->hold}, {\"weapon\", weapon.path}}",
+   "replace": "{{\"equipment\", weapon.thirdPerson->hold}}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon of a new hold plays*",
+   "expect": "pvp-equipment-own-rules"
+  },
+  {
+   "id": "pvp-equipment-unknown-unchecked",
+   "what": "a hold the profile lacks is not named with its weapon",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "                if (weapon.thirdPerson && !Animation::FindValue(rig.profile, *equipment, weapon.thirdPerson->hold)) {",
+   "replace": "                if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's hold is an equipment*",
+   "expect": "pvp-equipment-unknown"
+  },
+  {
+   "id": "pvp-equipment-rules-error-unnamed",
+   "what": "a weapon's rules missing from the catalog are not named with the weapon",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "                text = CatalogText(fs, root, catalog, *weapon.thirdPerson->rules);\n            } catch (const std::exception& e) {\n                throw std::runtime_error(where + e.what());",
+   "replace": "                text = CatalogText(fs, root, catalog, *weapon.thirdPerson->rules);\n            } catch (const std::exception& e) {\n                throw;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon of a new hold plays*",
+   "expect": "pvp-equipment-rules-refused"
+  },
+  {
+   "id": "pvp-equipment-rules-unread",
+   "what": "a weapon's third_person rules are not read",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "if (data::HasMember(table, \"rules\")) read.rules",
+   "replace": "if (data::HasMember(table, \"rules_unread\")) read.rules",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: a weapon without a magazine*",
+   "expect": "pvp-weapon-third-person-rules"
+  },
+  {
+   "id": "pvp-equipment-empty-accepted",
+   "what": "an empty hold or rules id is accepted",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "    if (name.empty()) throw std::runtime_error(std::string{what} + \" is empty\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: each thing a weapon file may not say*",
+   "expect": "pvp-weapon-refused"
+  },
+  {
+   "id": "pvp-weapon-version-old",
+   "what": "a weapon file of another version is read",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "\"version\") != 2) throw std::runtime_error(\"unsupported version\");",
+   "replace": "\"version\") < 1) throw std::runtime_error(\"unsupported version\");",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: each thing a weapon file may not say*",
+   "expect": "pvp-weapon-refused"
+  },
+  {
+   "id": "pvp-equipment-clip-unnamed",
+   "what": "a weapon's rules naming a clip the models lack are not named with the weapon",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "                    if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) put(rule.reference->clip);\n                }\n            } catch (const std::exception& e) {\n                throw std::runtime_error(where + e.what());",
+   "replace": "                    if (rule.reference && rule.reference->kind == Animation::ReferenceKind::ClipAt) put(rule.reference->clip);\n                }\n            } catch (const std::exception& e) {\n                throw;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon of a new hold plays*",
+   "expect": "pvp-equipment-clip-unnamed"
+  },
+  {
+   "id": "pvp-weapon-third-person-member-unknown",
+   "what": "a third_person member the file does not know is read and dropped",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "    data::OnlyMembers(table, {\"hold\", \"rules\", \"shot_seconds\"}, \"third_person\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: each thing a weapon file may not say*",
+   "expect": "third_person takes no 'rule'"
+  },
+  {
+   "id": "pvp-profile-fists-first-punch",
+   "what": "the fists' shot names one punch whatever the variant picks",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "\"clips\": [{ \"library\": \"object_fps_pvp.model.animation.ual1_mannequin\", \"clip\": \"Armature|Punch_Jab\" }, { \"library\": \"object_fps_pvp.model.animation.ual1_mannequin\", \"clip\": \"Armature|Punch_Cross\" }]",
+   "replace": "\"clips\": [{ \"library\": \"object_fps_pvp.model.animation.ual1_mannequin\", \"clip\": \"Armature|Punch_Jab\" }]",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the fists' shot plays the punch*",
+   "expect": "pvp-profile-variant"
+  },
+  {
+   "id": "pvp-profile-reload-under-shot",
+   "what": "the pistol's reload ranks under its shot",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "{ \"id\": \"action.pistol_reload\", \"layer\": \"action\", \"when\": { \"reloading\": \"yes\", \"equipment\": \"pistol\" }, \"priority\": 20,",
+   "replace": "{ \"id\": \"action.pistol_reload\", \"layer\": \"action\", \"when\": { \"reloading\": \"yes\", \"equipment\": \"pistol\" }, \"priority\": 5,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "a reload over a shot"
+  },
+  {
+   "id": "pvp-profile-weapon-idle-dropped",
+   "what": "the pistol's idle plays on the upper body only, not under the legs",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "    { \"id\": \"base.pistol_idle\", \"layer\": \"base\", \"when\": { \"equipment\": \"pistol\" },\n      \"source\": { \"clip\": { \"library\": \"object_fps_pvp.model.animation.ual1_mannequin\", \"clip\": \"Armature|Pistol_Idle_Loop\" },\n                  \"time\": { \"mode\": \"seconds\", \"clock\": \"life\", \"wrap\": \"loop\" } } },\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "pvp-profile-weapon-idle"
+  },
+  {
+   "id": "pvp-equipment-digest-missing",
+   "what": "the character digest leaves the equipment a holding means out",
+   "guards": [
+    "animation-profile-declaration 6.1 (M4)"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.slots.equipment.values);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "the equipment a holding means"
+  },
+  {
+   "id": "pvp-profile-aim-mask-dropped",
+   "what": "the aim layer plays on the whole body, the legs included",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "{ \"name\": \"aim\", \"mask\": \"UpperBody\", \"blend\": \"override\", \"required\": true, \"fade_seconds\": 0.15 },",
+   "replace": "{ \"name\": \"aim\", \"blend\": \"override\", \"required\": true, \"fade_seconds\": 0.15 },",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the animation profile plays the baseline's clips*",
+   "expect": "(moved|turned) [0-9]|f\\.(clip|weight|seconds|part|additive)|samples->Size\\(\\) == now\\.samples\\.size\\(\\)"
+  },
+  {
+   "id": "pvp-profile-lowered-unweighted",
+   "what": "the lowered pose replaces the upper body whatever the change of weapons' progress",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "{ \"name\": \"lowered\", \"mask\": \"UpperBody\", \"blend\": \"override\", \"weight\": { \"param\": \"lowered\" } },",
+   "replace": "{ \"name\": \"lowered\", \"mask\": \"UpperBody\", \"blend\": \"override\" },",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the animation profile plays the baseline's clips*",
+   "expect": "(moved|turned) [0-9]|f\\.(clip|weight|seconds|part|additive)|samples->Size\\(\\) == now\\.samples\\.size\\(\\)"
+  },
+  {
+   "id": "pvp-profile-reload-not-kept",
+   "what": "a reload is forgotten once the input no longer gives it: its clip fading out starts again",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)",
+    "animation-profile-declaration 9 (scene 4)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "            state.reloadStart = input.reloadStart;\n            state.reloadEnd = input.reloadEnd;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with fades on*",
+   "expect": "pvp-profile-fade"
+  },
+  {
+   "id": "pvp-profile-clock-not-held",
+   "what": "an action's clock goes back to 0 once it is over: its clip fading out starts again",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "    return std::clamp((input.seconds - *start) / span, 0.0, 1.0);",
+   "replace": "    return input.seconds < *start + span ? std::clamp((input.seconds - *start) / span, 0.0, 1.0) : 0.0;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: an action's clock holds*",
+   "expect": "pvp-profile-clocks-held"
+  },
+  {
+   "id": "pvp-profile-match-fades-reset",
+   "what": "the Match starts each player's fades again every step: no switch fades",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        character::AnimateBody(rig, motion->locomotion, motion->fades, input, poser);",
+   "replace": "        motion->fades = {};\n        character::AnimateBody(rig, motion->locomotion, motion->fades, input, poser);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match keeps each player's fades*",
+   "expect": "pvp-profile-match-fades"
+  },
+  {
+   "id": "pvp-profile-slots-count-unchecked",
+   "what": "a profile with a clock the game does not give loads: the clock stays at 0",
+   "guards": [
+    "animation-profile-declaration 6.1 (M3)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    for (const std::string& declared : profile.clocks) given(\"clock\", declared, named(kClocks, declared));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a profile that declares what the game does not give*",
+   "expect": "pvp-profile-slots"
+  },
+  {
+   "id": "pvp-profile-respawn-kept-fades",
+   "what": "a respawn keeps the fades of the death",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (sim::Advance(locomotion, input, rig.rules)) fades = {};",
+   "replace": "    sim::Advance(locomotion, input, rig.rules);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-respawn-afresh"
+  },
+  {
+   "id": "pvp-anim-respawn-never",
+   "what": "no moment counts as a respawn",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "        const bool newLife = !input.dead && state.life && *state.life != input.lifeSeconds;",
+   "replace": "        const bool newLife = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-respawn-afresh"
+  },
+  {
+   "id": "pvp-anim-respawn-life-alive-only",
+   "what": "only a life seen alive counts, so a death seen from the first moment is not followed by a respawn",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "        state.life = input.lifeSeconds;\n",
+   "replace": "        if (!input.dead) state.life = input.lifeSeconds;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-respawn-afresh"
+  },
+  {
+   "id": "pvp-client-fades-dropped",
+   "what": "the client poses each frame from fresh fades",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);\n",
+   "replace": "        motion.fades = {};\n        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the other player's body fades*",
+   "expect": "pvp-client-fades-kept"
+  },
+  {
+   "id": "pvp-profile-base-no-fade",
+   "what": "the shipped base layer switches at once",
+   "guards": [
+    "animation-profile-declaration 6.1 (M5)"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/animation_profile.json",
+   "find": "{ \"name\": \"base\", \"blend\": \"override\", \"required\": true, \"fade_seconds\": 0.15 },",
+   "replace": "{ \"name\": \"base\", \"blend\": \"override\", \"required\": true },",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: with the shipped fades*",
+   "expect": "pvp-profile-fade-window"
+  },
+  {
+   "id": "pvp-profile-jump-airborne-as-land",
+   "what": "an airborne player picks the landing",
+   "guards": [
+    "animation-profile-declaration 6.1 (review-2)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "             case sim::JumpPhase::Airborne: return 2;",
+   "replace": "             case sim::JumpPhase::Airborne: return 3;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks*",
+   "expect": "pvp-profile-jump"
+  },
+  {
+   "id": "pvp-anim-new-life-same-life",
+   "what": "every moment alive after another counts as a new life",
+   "guards": [
+    "animation-profile-declaration 6.1 (review-2)"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "        const bool newLife = !input.dead && state.life && *state.life != input.lifeSeconds;",
+   "replace": "        const bool newLife = !input.dead && state.life.has_value();",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a moment that begins a life after another*",
+   "expect": "pvp-anim-new-life"
+  },
+  {
+   "id": "pvp-poser-kept-for-another",
+   "what": "a kept poser is used for another character: its buffers are sized for the first",
+   "guards": [
+    "animation-profile-declaration 6.1 (review-2)"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (kept.rig != rig) {",
+   "replace": "    if (kept.rig == nullptr) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a kept poser*",
+   "expect": "pvp-poser-kept"
+  },
+  {
    "id": "pvp-i4m-no-idempotency",
    "what": "a request number asked again is carried out again (the ledger not looked at)",
    "guards": [
@@ -12713,8 +13216,8 @@
     "inventory-i4-move-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "            moved->in = tree.InOf(op.holder);\n            moved->slot = op.slot;\n",
-   "replace": "",
+   "find": "        moved->in = into.InOf(holder);\n        moved->slot = slot;\n",
+   "replace": "        (void)moved;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: in one step each request sees*",
    "expect": "pvp-i4m-ledger"
@@ -12726,7 +13229,7 @@
     "inventory-i4-move-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "    if (op.holder == op.item || tree.Within(op.holder, op.item)) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
+   "find": "    if (op.holder == op.item || (&into == &source && into.Within(op.holder, op.item))) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a container is not put into itself*",
@@ -12739,7 +13242,7 @@
     "inventory-i4-move-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "    if (tree.DepthOf(op.holder) + tree.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
+   "find": "    if (into.DepthOf(op.holder) + source.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a container is not put into itself*",
@@ -12807,7 +13310,7 @@
    "find": "        if (plan.into == 0 && BaseWeaponRules(step.rules, item) != nullptr) {",
    "replace": "        if (BaseWeaponRules(step.rules, item) != nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item requests: E picks up a pack*",
+   "cases": "world: item requests: E at a pack*",
    "expect": "pvp-i4m-wield-in-pack"
   },
   {
@@ -13043,6 +13546,409 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room*",
    "expect": "pvp-i4m-drop-solo"
+  },
+  {
+   "id": "pvp-legs-first-ends",
+   "what": "after the last leg of an expedition that goes back to the first, none",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "    if (expedition.afterLast == AfterLast::First) return std::size_t{0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: the leg after each leg*",
+   "expect": "pvp-legs-after"
+  },
+  {
+   "id": "pvp-legs-last-wraps-leave",
+   "what": "after the last leg of an expedition that leaves, the first again",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "    if (expedition.afterLast == AfterLast::First) return std::size_t{0};\n    return std::nullopt;\n",
+   "replace": "    return std::size_t{0};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: the leg after each leg*",
+   "expect": "pvp-legs-after"
+  },
+  {
+   "id": "pvp-legs-end-round-sent",
+   "what": "with a next leg the gate still ends the players' games (EndRound)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (next.Read().exists) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: a gate with a leg after it*",
+   "expect": "pvp-legs-no-end-round"
+  },
+  {
+   "id": "pvp-legs-switch-before-ready",
+   "what": "the next leg is due before the players who set off are ready to go on",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
+   "replace": "        if (next.Read().due || !leg->ended) return {};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: a gate with a leg after it*",
+   "expect": "pvp-legs-ready-wait"
+  },
+  {
+   "id": "pvp-legs-each-first-ready-moves",
+   "what": "each: the next leg is due once the first player is ready, the others not set off",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
+   "replace": "        if (next.Read().due || going == 0) return {};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: a gate with a leg after it*",
+   "expect": "pvp-legs-each-wait"
+  },
+  {
+   "id": "pvp-legs-same-arena",
+   "what": "the Match builds its World again on the same leg",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    progress.leg = *after;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-match-moves"
+  },
+  {
+   "id": "pvp-legs-never-replaces",
+   "what": "the progress moves on but the Match's World is not built again",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (auto replaced = product.ReplaceWorld(\"Game\", {}); !replaced) {\n        progress = std::move(before);\n        return Base::Err(std::move(replaced).error());\n    }\n    return true;\n",
+   "replace": "    return true;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-replaced"
+  },
+  {
+   "id": "pvp-legs-vacant-kept",
+   "what": "a held seat is carried into the next leg (its user counted, no player there)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-vacant-released"
+  },
+  {
+   "id": "pvp-legs-expect-everyone",
+   "what": "the next leg waits for the users in held seats too",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);\n",
+   "replace": "            connected.insert(owner.userId);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-expect-connected"
+  },
+  {
+   "id": "pvp-legs-leg-unsaid",
+   "what": "the Match does not tell which leg it plays (MatchInfo's legsPlayed): the Clients never follow",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            info.legsPlayed = options.legsPlayed;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-client-ignores-leg",
+   "what": "the Client does not heed the leg the Match tells (MatchInfo's legsPlayed): it stays on the older leg",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (info->legsPlayed != *legs.Read().first) legs->movedTo = ClientView::MatchLeg{info->arenaId, info->teamRulesId, info->stageId};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-client-new-connect",
+   "what": "the Client follows on a new connection (its target with another token)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
+   "replace": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect ? std::optional<N::NetConnectTarget>(N::NetConnectTarget{from.connect->server, from.connect->userId, [&] { auto token = from.connect->token; token.push_back(std::byte{0x5a}); return token; }()}) : std::nullopt, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-connection"
+  },
+  {
+   "id": "pvp-legs-client-leaves-to-lobby",
+   "what": "with a next leg the Client goes back to the lobby (as if it did not have the leg)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (Installs(*from.game, leg.arena, leg.teamRules, leg.stage)) {\n",
+   "replace": "        if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-entry-dropped",
+   "what": "the game again on the next leg without its entry: the leg that takes the carried items gets a new request",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                        .expedition = from.expedition, .stage = stage, .entry = std::move(entry)};\n",
+   "replace": "                        .expedition = from.expedition, .stage = stage};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: the leg that takes the carried items*",
+   "expect": "pvp-legs-hand-in"
+  },
+  {
+   "id": "pvp-i4s-reveal-all",
+   "what": "a search reveals every item left at its first step, not one a step",
+   "guards": [
+    "inventory-i4-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (const K::EntityId item = NextUnrevealed(order, revealed.Read(), holder); item != 0) revealed->Add(holder, item);\n",
+   "replace": "        for (const K::EntityId item : order) {\n            if (!revealed.Read().Has(holder, item)) revealed->Add(holder, item);\n        }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-reveal-all"
+  },
+  {
+   "id": "pvp-i4s-order",
+   "what": "the search reveals the holder's items in the reverse of slot order",
+   "guards": [
+    "inventory-i4-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (found != held.end()) order.push_back(found->id);\n",
+   "replace": "        if (found != held.end()) order.insert(order.begin(), found->id);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-order"
+  },
+  {
+   "id": "pvp-i4s-no-death-stop",
+   "what": "a dead player's search goes on",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);",
+   "replace": "Searchable(*rules, ground, holder);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-no-death-stop"
+  },
+  {
+   "id": "pvp-i4s-no-reach-stop",
+   "what": "a search goes on out of the holder's reach",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            stays = *within;\n",
+   "replace": "            (void)*within;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-no-reach-stop"
+  },
+  {
+   "id": "pvp-i4s-forget",
+   "what": "a search that stops forgets what it revealed",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            searching.Get() = Searching{};\n",
+   "replace": "            searching.Get() = Searching{};\n            revealed->items.clear();\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-forget"
+  },
+  {
+   "id": "pvp-i4s-keep-root",
+   "what": "what was revealed is kept after the item leaves its holder or the holder is picked up",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-i4s-take-unrevealed",
+   "what": "an item of the searched holder is reached whether revealed or not",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? ItemAccess::Revealed : ItemAccess::Unrevealed;\n",
+   "replace": "        return ItemAccess::Revealed;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp-i4s-take-unrevealed"
+  },
+  {
+   "id": "pvp-i4s-reach-any-search",
+   "what": "an actor not searching reaches the tree of a holder something was revealed to it under",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    const K::EntityId holder = step.players.Get<Searching>(actor)->holder;\n",
+   "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    const K::EntityId holder = step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().first;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-reach-any-search"
+  },
+  {
+   "id": "pvp-i4s-show-all",
+   "what": "what lies in a holder on the ground is shown to every connection",
+   "guards": [
+    "inventory-i4-search-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            } else if (found != nullptr && found->Has(root, item)) {\n",
+   "replace": "            } else if (true) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-show-all"
+  },
+  {
+   "id": "pvp-i4s-reveal-shared",
+   "what": "a connection is shown what was revealed to any player",
+   "guards": [
+    "inventory-i4-search-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const Revealed* found = player != 0 ? revealed.Get<Revealed>(player) : nullptr;\n",
+   "replace": "        const Revealed* found = nullptr;\n        for (const K::EntityId any : revealed.Entities()) {\n            if (!revealed.Get<Revealed>(any)->items.empty()) found = revealed.Get<Revealed>(any);\n        }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-reveal-shared"
+  },
+  {
+   "id": "pvp-i4s-public-state",
+   "what": "Searching is sent to every connection, not only its player's",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        net.Replicate<Searching>(\"Searching\", SearchingCodec(), {.privateComponent = true});\n",
+   "replace": "        net.Replicate<Searching>(\"Searching\", SearchingCodec());\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-public-state"
+  },
+  {
+   "id": "pvp-i4s-no-spawn-budget",
+   "what": "the Match's net is not given match.json's spawn bytes",
+   "guards": [
+    "inventory-i4-search-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        net.SpawnBytesPerTick(options.spawnBytesPerTick);\n",
+   "replace": "        (void)options.spawnBytesPerTick;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the Match's limit*",
+   "expect": "pvp-i4s-spawn-budget"
+  },
+  {
+   "id": "pvp-i4s-put-unrevealed",
+   "what": "what an actor puts into the holder it searches is not revealed to it",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (searched) step.players.GetMut<Revealed>(actor)->Add(into.Holder(), entry.id);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what a player puts*",
+   "expect": "pvp-i4s-put-unrevealed"
+  },
+  {
+   "id": "pvp-i4s-e-picks",
+   "what": "E at a container on the ground picks it up though the actor is not searching it",
+   "guards": [
+    "inventory-i4-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-e-picks"
+  },
+  {
+   "id": "pvp-i4s-no-start",
+   "what": "E at a container on the ground neither picks it up nor begins its search",
+   "guards": [
+    "inventory-i4-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-start"
+  },
+  {
+   "id": "pvp-i4s-drop-taken",
+   "what": "an item E took off the ground in a step is dropped by a request of the same step (left both held and on the ground)",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (step.taken.contains(op.item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up is not dropped*",
+   "expect": "pvp-i4s-drop-taken"
+  },
+  {
+   "id": "pvp-i4s-put-on-unrevealed",
+   "what": "an item put onto a slot of the searched holder whose item is not revealed is merged or told SlotTaken",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (there != nullptr && there->id != op.item && &into != &own && !revealed.Has(into.Holder(), there->id)) {\n        return MoveOutcome{ItemRefusal::NotRevealed, 0};\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp-i4s-put-on-unrevealed"
   }
  ]
 }

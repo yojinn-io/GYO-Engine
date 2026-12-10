@@ -46,12 +46,14 @@ gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
     world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
-    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/ItemRequestTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp)
+    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/ItemRequestTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
+    world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
-target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} doctest::doctest)
+target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_world_tests MODULES physics_3d)
 target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
-    PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
+    PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+    PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_world_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
     target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE NOMINMAX)
@@ -61,6 +63,21 @@ endif()
 add_test(NAME object_fps_pvp.world COMMAND gyo_object_fps_pvp_world_tests "--test-case=world:*")
 set_tests_properties(object_fps_pvp.world PROPERTIES LABELS "cpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
+# The search's measurement (inventory-i4-search declaration 6): run by hand, not a ctest.
+add_executable(gyo_object_fps_pvp_search_budget SearchBudget.cpp)
+target_include_directories(gyo_object_fps_pvp_search_budget PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/world")
+target_link_libraries(gyo_object_fps_pvp_search_budget PRIVATE ${object_fps_pvp_world} GYO::Json doctest::doctest)
+gyo_product_units(gyo_object_fps_pvp_search_budget MODULES physics_3d)
+target_compile_definitions(gyo_object_fps_pvp_search_budget PRIVATE
+    PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+    PVP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+if(MSVC)
+    target_compile_options(gyo_object_fps_pvp_search_budget PRIVATE /W4 /permissive- /utf-8 /bigobj)
+    target_compile_definitions(gyo_object_fps_pvp_search_budget PRIVATE NOMINMAX)
+else()
+    target_compile_options(gyo_object_fps_pvp_search_budget PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 
 # The core PvP script (mode-config declaration, section 5): the game's three ends play a fixed sequence of inputs and
 # print every World's authority digest at every frame. The A/B of a change runs the build before it and the build
@@ -103,9 +120,10 @@ endif()
 # Four ctest entries that run in parallel, each a range of the "client:" cases in their order in the file (doctest's
 # --first/--last; the last range is open, so a case added at the end is run): the cases wait for the maps the asset
 # threads read (Setup::Loaded), and one process took up to 118 s on the macOS runner (2026-11-26, big map #364). The
-# ranges are cut by the cases' time (macOS, 2026-11-27: about 13 s, 14 s, 12 s and 8 s); cut them again when one entry
-# takes about twice another (doctest --duration=true gives each case's time).
-set(object_fps_pvp_client_ranges "1:6" "7:14" "15:30" "31:")
+# ranges are cut by the cases' time (207 cases; Intel Mac, 2026-12-10: about 51 s, 51 s, 53 s and 49 s; before this cut
+# the open last range took 139 s here and up to 292 s on the macOS runner, near the 300 s timeout); cut them again when
+# one entry takes about twice another (doctest --duration=true gives each case's time).
+set(object_fps_pvp_client_ranges "1:19" "20:88" "89:130" "131:")
 set(object_fps_pvp_client_part 0)
 foreach(range IN LISTS object_fps_pvp_client_ranges)
     math(EXPR object_fps_pvp_client_part "${object_fps_pvp_client_part} + 1")

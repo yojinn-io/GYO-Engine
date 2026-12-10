@@ -121,6 +121,18 @@ func TestTheRealMatchPlaysTheExpeditionsFirstLeg(t *testing.T) {
 	waitFor(t, lines, "the match plays pvp_corners_v1 (survival, stage field, the first leg of pvp_corners_v1)", 20*time.Second)
 }
 
+// The shipped safehouse expedition has a leg after its first (safehouse phase
+// 2, E2): the Match starts on the first, on the safehouse stage. (Its move to
+// the next leg is driven by players at the gate: tested in the world tests.)
+func TestTheRealMatchStartsTheSafehouseExpedition(t *testing.T) {
+	running, lines := startWatched(t, 60, 47816, "safehouse_team", "survival")
+	defer func() {
+		running.Stop()
+		<-running.Ended
+	}()
+	waitFor(t, lines, "the match plays safehouse_team (survival, stage safehouse, the first leg of safehouse_team)", 20*time.Second)
+}
+
 // An expedition or a team rule the content does not have: the Match does not
 // start. (Any team rule plays any expedition: there is no pair it refuses.)
 func TestTheRealMatchRefusesAnExpeditionItCannotPlay(t *testing.T) {

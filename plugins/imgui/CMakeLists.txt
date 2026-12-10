@@ -47,6 +47,14 @@ target_compile_definitions(gyo_imgui PUBLIC "IMGUI_USER_CONFIG=\"plugins/imgui/I
 target_compile_features(gyo_imgui PUBLIC cxx_std_20)
 target_link_libraries(gyo_imgui PUBLIC GYO::Base GYO::Math)
 gyo_link_registered_dependencies(imgui)
+# The licenses of Dear ImGui, of what it carries inside (stb's rectpack, textedit and truetype; its default font
+# ProggyClean) and of the font embedded above, for the package notices (build/cmake/GyoLicenses.cmake). licenses/ holds
+# the texts upstream keeps only inside its sources, verbatim.
+gyo_third_party_license(gyo_imgui NAME "Dear ImGui" FILES "${imgui_SOURCE_DIR}/LICENSE.txt")
+gyo_third_party_license(gyo_imgui NAME "Dear ImGui: stb (rectpack, textedit, truetype)"
+                        FILES licenses/imstb-LICENSE.txt)
+gyo_third_party_license(gyo_imgui NAME "Dear ImGui: ProggyClean (font)" FILES licenses/ProggyClean-NOTICE.txt)
+gyo_third_party_license(gyo_imgui NAME "BIZ UDPGothic (font)" FILES fonts/BIZUDPGothic-OFL.txt)
 # Warnings in Dear ImGui's own sources are not GYO's to fix; GYO's files keep the usual ones.
 set_source_files_properties(${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp

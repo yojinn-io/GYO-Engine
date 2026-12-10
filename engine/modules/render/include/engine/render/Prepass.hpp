@@ -32,6 +32,9 @@ struct PrepassNeed final {
     bool normals = false;
     // With SSAO drawn: its viewport's size (the SSAO targets'); nullopt: none.
     std::optional<TargetSize> ssaoViewport;
+    // Of one sample: the copy of its depth a material samples (E declaration E.6.2 point 4; Depth, of output's size).
+    // A multisampled camera has none (its depth's samples cannot be copied to one texel each).
+    bool depthCopy = false;
 
     friend bool operator==(const PrepassNeed&, const PrepassNeed&) = default;
 };
@@ -39,8 +42,8 @@ struct PrepassNeed final {
 // The need of a 3D camera with these components (depthPrepass, normalPrepass: their markers; ssao: a
 // ScreenSpaceAmbientOcclusion), drawing on output with samples over a viewport of this size: SSAO brings both prepasses
 // (Bevy's require(DepthPrepass, NormalPrepass), ssao/mod.rs:113) and a normal prepass the depth one; SSAO is drawn on
-// a camera of one sample and a viewport of some size alone (a multisampled camera's is not: SsaoSkipped). nullopt: no
-// prepass.
+// a camera of one sample and a viewport of some size alone (a multisampled camera's is not: SsaoSkipped), and so is the
+// copy of its depth a material samples (depthCopy). nullopt: no prepass.
 [[nodiscard]] std::optional<PrepassNeed> PrepassNeedOf(std::uint64_t camera, const std::optional<TextureId>& output, std::uint32_t samples,
                                                        bool depthPrepass, bool normalPrepass, bool ssao, TargetSize viewport);
 
@@ -48,10 +51,12 @@ struct PrepassNeed final {
 // error, ssao/mod.rs:510-516; here counted, MeshRenderStatus::SsaoSkipped).
 [[nodiscard]] constexpr bool SsaoSkipped(const bool ssao, const std::uint32_t samples) noexcept { return ssao && samples > 1; }
 
-// A camera's prepass targets besides its depth: its normals and its SSAO targets (RenderTargets.hpp's SsaoPictures).
+// A camera's prepass targets besides its depth: its normals, its SSAO targets (RenderTargets.hpp's SsaoPictures) and the
+// copy of its depth (PassDepth::depthCopy, ViewLighting::prepassDepth).
 struct PrepassPictures final {
     std::optional<TextureId> normals;
     std::optional<SsaoPictures> ssao;
+    std::optional<TextureId> depthCopy;
 
     friend bool operator==(const PrepassPictures&, const PrepassPictures&) = default;
 };

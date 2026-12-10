@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "engine/entity_store/EntityId.hpp"
 #include "engine/ui/UiDocument.hpp"
 #include "engine/ui/UiText.hpp"
 
@@ -31,6 +32,8 @@ struct UiEvaluatedElement final {
     std::size_t drawOrder{};
     bool interactive{};
     std::optional<std::size_t> listItemIndex;
+    // The element's entity (LayoutUiNodes, UiNode.hpp); none from a UiRuntime's own layout.
+    EntityStore::EntityId node{};
 };
 
 // The design canvas fitted into a viewport: one uniform scale, centred (letterboxed or pillarboxed).
@@ -50,6 +53,12 @@ struct UiCanvasFit final {
 
 // Returns the topmost evaluated element containing point. The caller owns the span and therefore the returned
 // pointer's lifetime.
+// Each binding at its preview value: what a tool's preview fills the bindings with.
+[[nodiscard]] UiBindingTable PreviewBindings(const UiDocument& document);
+
+// Whether an element of this type takes the pointer and the focus (button, slider, text field).
+[[nodiscard]] bool IsInteractive(UiElementType type) noexcept;
+
 [[nodiscard]] const UiEvaluatedElement* HitTestUiLayout(std::span<const UiEvaluatedElement> layout,
                                                         Math::Vec2 pointPixels, bool interactiveOnly = false) noexcept;
 
@@ -99,6 +108,28 @@ struct UiFrame final {
     std::vector<UiSkippedElement> skipped;
 };
 
+// What an element reads from its root's bindings and its row's list item, resolved: its colour (panel: none when not
+// written; image: its tint), its text and the text's colour (text, button, slider; a text field's text colour), its
+// value (slider, list, text field). Resolved once, in the layout: world_ui's layout System writes it on the element's
+// entity (a component; UiNode.hpp) for composition to draw.
+struct UiNodeReads final {
+    static constexpr bool kInSummary = false;
+    std::optional<UiColor> color;
+    std::string text;
+    UiColor textColor{};
+    std::optional<UiBindingValue> value;
+
+    friend bool operator==(const UiNodeReads&, const UiNodeReads&) = default;
+};
+
+// One element laid out outside the runtime (world_ui's element entities, UiNode.hpp), for UiRuntime::ComposeLaidOut.
+struct UiLaidOutElement final {
+    const UiElement* element{};
+    Math::Rect boundsPixels{};
+    Math::Rect clipPixels{};
+    const UiNodeReads* reads{};
+};
+
 class UiRuntime final {
 public:
     UiRuntime();
@@ -125,11 +156,19 @@ public:
     // The draw list; text is laid out and its glyphs drawn into text's atlas. A text whose font is not in text is
     // left out.
     [[nodiscard]] UiResult<UiFrame> Compose(const UiBindingTable& bindings, UiViewport viewport, UiText& text) const;
+    // The draw list of elements laid out outside the runtime, in draw order, with this runtime's focus, pressed
+    // element and text edit (world_ui composes its element entities with it while the interaction is still the
+    // runtime's). The skipped elements are the layout's, not the frame's.
+    [[nodiscard]] UiResult<UiFrame> ComposeLaidOut(std::span<const UiLaidOutElement> elements, UiViewport viewport,
+                                                   UiText& text) const;
     // The same with each binding's preview value (an editor's preview).
     [[nodiscard]] UiResult<UiFrame> ComposePreview(UiViewport viewport, UiText& text) const;
 
-    [[nodiscard]] UiResult<UiLayout> EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport) const;
-    [[nodiscard]] UiResult<UiLayout> EvaluatePreviewLayout(UiViewport viewport) const;
+    // The layout Compose draws and Update hits. text measures the texts an element sized by its content holds
+    // (fit_content); a text whose font is not in text measures as nothing.
+    [[nodiscard]] UiResult<UiLayout> EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport,
+                                                    UiText& text) const;
+    [[nodiscard]] UiResult<UiLayout> EvaluatePreviewLayout(UiViewport viewport, UiText& text) const;
 
     [[nodiscard]] const UiInteractionState& InteractionState() const noexcept;
 

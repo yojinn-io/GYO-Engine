@@ -18,9 +18,11 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；等動工前核准 |
-| T0 | 實作中（分支 `claude/gyo2-tools-imgui`，PR #434） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
-| T1～T5 | 未開始 | — |
+| 宣告 | 修訂 1，12-04 核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；12-04 動工前核准（HANDOFF `v8-arch-gyo2-1204-approve-428-416`） |
+| T0 | 已合併（PR #434，2026-12-08，`1c9a7bba2`） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
+| T1a | 已合併（PR #477，2026-12-10，`84d6d2667`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log） |
+| T1b | PR #487、L1 三平台過、toolchain 列三平台過；待合併（分支 `claude/gyo2-tools-audio-gui`） | 12-10 主會話轉來開工。<br>寫完：視窗、`gui` 預設變體、`release=true`、`checks.json`。<br>**授權告示**：使用者 12-11 選 A（第 7.5 節）；修訂 3 改成「檔不在只警告」（`v8-arch-gyo2-1211-license-missing-warns`）。<br>審查：設計審查（blocker 0、should 2、nit 7）與純粹 Code Review（Opus，15 點）都做完，處理見第 7.4 節的表。<br>本機（Intel macOS）：ctest 317 全過（doctest 43 案、GUI 3 案），合併 gyo2 後 318；突變 21/21 killed。<br>CI：L1 run 48599353463 三平台過，和 T1a 的時間差在 ±4 分鐘內（dev_log）；package-trial run 48599345603（手動，repo 沒有 `package` label）toolchain 列三平台過。<br>分類與偏離見第 7.4 節 |
+| T2～T5 | 未開始 | — |
 
 ---
 
@@ -266,7 +268,7 @@ v8-arch-gyo2-tools-port
 | 批 | 代號 | 上段／下段 | 依賴 | 估時 | 純粹 Code Review |
 |---|---|---|---|---|---|
 | T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（Q2＝A） | — | 18～26 h（修訂 1：加相機綁定、預覽 id、對話框的 adapter 測試、context 的範圍） | Fable／high |
-| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6） | Fable／high |
+| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6）；**19～27 h**（修訂 2，12-11：授權告示選 A，第 7.5 節第 8 點） | Opus／high（使用者 12-09 的試行：工具移植是普通功能；第 7.3 節） |
 | T2 | `v8-arch-gyo2-tools-map` | **上段**（修訂 1）：新的共用 plugin（公開介面）；地圖格式不變 | T1 | 20～30 h | Fable／high |
 | T3 | `v8-arch-gyo2-tools-model` | **上段**：寫 `gyo.anim_events`／`gyo.event_sounds`、catalog | T2 | 14～20 h | Fable／high |
 | T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module | T2；先寫子批宣告交使用者 | 22～30 h | Fable／high |
@@ -285,7 +287,7 @@ v8-arch-gyo2-tools-port
 |---|---|---|---|---|
 | T0 | — | 三列能用：第 7.1 節 T0-a～l 全過；**例外：Windows 實機按一次輸入法**（L2；候選窗與組字位置 CI 看不到）。（2026-12-08 使用者選 C：改為合併後補驗，留在 Windows 檢查單；原話「C，合併 #434」，主會話轉達。同日使用者已在 Mac 上用日文輸入法測過，見第 0 節現況 T0 列）這是「tools 線不需要實機證據」規則的一次例外，規則本身不改（使用者 12-04 選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，第 13.3 節第 2 點） | 不登記任何工具；`window.zh-Hant.md` 的 WN-1 與「請求」同步 | `plugins/imgui` 的 README：怎麼組一個工具的 `Product`、相機與預覽怎麼接 |
 | T1a | `info`、`convert` 能用，測試過 | — | `release=false` | `tools/audio_editor/README` 的 CLI 一節 |
-| T1b | 同一個執行檔收子命令（L-10） | 開、剪、增益、試聽、匯出、登記 | `gui` 預設、`packageable`、`release=true`；**授權告示產生**（第 4.2 節第 4 點的字型、ImGui、SDL，照實際連結的）；`build/acceptance/audio_editor/checks.json`（安裝後跑一個不開視窗的 CLI 檢查）；L1 toolchain 列組包、package checks、installed acceptance 三平台過；記下登記前後 L1 的時間差 | README：操作、各平台第一次開啟的步驟（未簽章，第 11 節 Q3 的代價）；**對外發第一版前每個平台在乾淨的機器實開一次**（L2） |
+| T1b | 同一個執行檔收子命令（L-10） | 開、剪、增益、試聽、匯出、登記 | `gui` 預設、`packageable`、`release=true`；**授權告示產生**（第 4.2 節第 4 點的字型、ImGui、SDL，照實際連結的）；`build/acceptance/audio_editor/checks.json`（安裝後跑一個不開視窗的 CLI 檢查）；toolchain 列（`build-and-validate.yml`；PR 上以 `package` label 觸發，第 7.4 節第 7 點）組包、package checks、installed acceptance 三平台過；記下登記前後 L1 的時間差 | README：操作、各平台第一次開啟的步驟（未簽章，第 11 節 Q3 的代價）；**對外發第一版前每個平台在乾淨的機器實開一次**（L2） |
 | T2 | 既有 CLI 不變 | 第 5.2 節 T2 欄全有 | 同 T1b 的形（`release=true`、`checks.json`） | README：Goxel 式的鍵位表 |
 | T3 | `models`、`info`、`roundtrip` | 第 5.3 節全有 | 同上 | README |
 | T4 | `--validate`、`--open/--output` | 子批宣告定 | 同上 | README |
@@ -336,6 +338,181 @@ v8-arch-gyo2-tools-port
   - T4：子批宣告時列。
 - **GUI 的 smoke**：每個工具一個「不開視窗跑 N 輪」的測試（文件 World＋渲染 World，不帶 `sdl_*`），確認組得起來、ImGui 的相機收到 `Pass2D`。
 
+### 7.3 T1a：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+第 7.2 節的表，T1a 份（設計審查的輸入）。master 出處：`M:tests/audio_editor/`、`M:tests/framework/CatalogStructureTests.cpp`。gyo2 的測試在 `tests/audio_editor/`（`ConversionTests.cpp`、`EditTests.cpp`、`RegistrationTests.cpp`、`ExportTests.cpp`、`CliTests.cmake`）。
+
+| master 的測試 | 分類 | 理由／gyo2 的做法 |
+|---|---|---|
+| Resampling matches convert_wav.py | 照搬 | 參考資料 `fixtures/reference/` 原樣複製（`make_reference.py` 也帶，gyo2 有 `convert_wav.py`）；JSON 改用 `json` Module 讀 |
+| Quantizing is reproducible…／counts and clamps | 照搬 | — |
+| A converted clip loads through SoundLoader and ClipBank | 改判定 | gyo2 的對應是 `audio` 的 `WavLoader`；它只收 48 kHz、PCM16、1 或 2 聲道（`Clip::Make`），讀得回就是格式與取樣率的判定，另比聲道、幀數、樣本。`ConvertToClip` 拿掉（偏離第 7 點），改用 `RenderClip` 的預設設定 |
+| DecodeWav rejects what it cannot convert | 照搬 | — |
+| ExportSound writes the clip and its entry… | 改判定 | `--content` 內容根取代 asset root＋catalog 檔；加：`WavLoader` 讀回寫出的檔、`ReadContent` 讀回 |
+| ExportSound keeps an existing entry's other fields… | 改判定 | 只換成內容根；整份位元組的判定不變 |
+| ExportSound refuses a catalog whose existing entry has no content path | 改判定 | 拒絕改由 asset 的 `ReadContent` 判（`InvalidCatalog`）；加：兩份 catalog 有同一個 id、內容根不存在（`ReadFailed`） |
+| ExportSound refuses to overwrite its source or the catalog… | 改判定 | 加：`content.json`、另一份 catalog、不是 `.wav` 的路徑（偏離第 5、8 點） |
+| Default settings render what ConvertToClip converts | 改判定 | `ConvertToClip` 拿掉；改比 `Resample`＋`Quantize` 的結果（預設設定不動樣本） |
+| Trimming…／Settings … are refused／Gain scales… | 照搬 | 只改一行註解（master 寫「window」） |
+| preview ×3、waveform ×2、project ×1 | T1b | 視窗那批 |
+| `AudioEditorCliTests.cmake` | 改判定 | `--asset-root`／`--asset-catalog` 改 `--content`；加：`--catalog`、已登記的 id 指到別份、沒列的 catalog、錯的 id、不是 `.wav`、內容根不存在、舊選項給了是用法錯 |
+| C1（cases.json 的 catalog 層級案例） | 不帶 | catalog 的規則是 asset 的（`ParseCatalog`／`ReadContent`），工具不再有自己的 `ReadCatalog`；每層只測自己的 |
+| C2、C4 | 改判定 | 新的一條寫成 gyo2 catalog 的形 `{"id": …}`（偏離第 1 點） |
+| E1、E4 | 照搬 | 只換 `path` 的值 |
+| C3 | 改判定（加強） | 加「同一個 path 時整份文字不變」 |
+| C5 | 改判定 | 只留「預設拒絕」那半；`RegistrationPolicy`（允許改 type、共用 path）不帶（偏離第 2 點） |
+| C6 | 照搬＋加 | 加 id 的字元集（asset 規則 (A) 4） |
+| C7 | 改判定 | `PlanRegistration` 的輸入是整個內容根 |
+| E2 | 不帶 | 同 C5：沒有允許改 type 的 policy |
+| E3 | 改判定（加強） | master 讀 Python 那份 `cases.json`、只看 `author`；改讀 asset 的 C++ 契約案例 `tests/common/asset/contract/valid/unknown-members-kept/asset_catalog.json`，判定整份文字只有 `path` 的值變 |
+| `audio_editor_dependency_guard.py`＋自測 | 不帶 | 第 7.2 節的例子：依賴由 `project.json` 與登記決定；AGENTS §3 不加防誤用的守衛 |
+| `h7_scan` | 不帶 | master 的 Kernel 遷移報告；gyo2 沒有 h7 scanner |
+| （新）content 層級三條 | 新 | 新 id 照 `--catalog`／第一份；已登記的 id 留在原份、指到別份拒絕；跨 catalog 的 type 與 path 衝突拒絕 |
+| （新）文字的形兩條、匯出一條 | 新 | 新的一行照原檔的換行（CRLF）與縮排（tab）；同一個 path 時文字不動（含跳脫寫法）；只改頂層的 `assets`（字串值與巢狀物件裡的 `"assets"` 不算）；別的已登記 asset 的檔，大小寫不同也不覆蓋 |
+
+突變（`tests/audio_editor/mutations.json`，25 個）：第 7.2 節的五個，加 `type-change-accepted`、`shared-path-accepted`、`other-catalog-accepted`、`id-form`、`not-wav-accepted`、`overwrite-catalog`、`overwrite-source`、`overwrite-other-asset`（只在檔名不分大小寫的 macOS、Windows）、`crlf-ignored`、`cli-read-failed`；master 的 `ae-*`（`M:docs/tools/plans/v8/scripts/audio_editor_mutations.json`）照搬 10 個，改名 `tools-audio-*`。不帶的兩個：`ae-clip-not-resampled`（`ConvertToClip` 沒了，同一個決定是 `tools-audio-rate-kept`）、`ae-guard-game-target`（守衛不帶）。
+
+實作時的偏離：
+
+1. **新的一條的形**：`{"id": "…", "type": "sound", "path": "…"}`，照 gyo2 的 `assets/*/asset_catalog.json` 與第 1 節的例子；master 是 `{ "id": … }`。縮排照前一條（master 的做法不變）。
+2. **更新只換 `path`**：type 不同一律拒絕，所以不寫 type；不帶 master 的 `RegistrationPolicy`（CLI 從來沒開，GUI 也不需要）。
+3. **已登記的 id 給了別的 `--catalog` → 拒絕**（第 5.1 節只寫「id 已在的那一份」）：使用者明說要放 B、id 卻在 A，默默寫進 A 會出人意料。
+4. **path 被別的 id 佔用：查整個內容根**（master 只查一份 catalog）：內容根現在讀得到全部，查一份會漏。
+5. **`--path` 要是 `.wav`**：沒有 `format` 的條目，格式是副檔名（`Catalog.hpp` 的 `EffectiveFormat`），`WavLoader` 只收 `wav`；寫成別的副檔名，遊戲載入時會拒絕。
+6. **寫之前比對兩次讀到的 catalog**（第 5.1 節寫「寫回後用 `ReadContent` 重讀」）：計畫用 `ReadContent` 的結果做，改的是另外讀的文字；兩者不同（中間被改過）就什麼都不寫。寫後 `ReadContent` 讀回，要等於計畫的內容，不等時回 `WriteFailed`、細節列出已寫的檔。第一版另做了寫前的 `ValidateContent`，`PlanRegistration` 已擋下所有衝突、走不到，拿掉（設計審查 N11）。
+7. **拿掉 `ConvertToClip`**：master 只有測試在用（產品路徑只走 `RenderClip`）；AGENTS §2.2。
+8. **clip 也不可覆蓋 `content.json` 與任何一份 catalog**（master：source 與那一份 catalog）。
+9. **結束碼照 master**（0、2、3、4）：`voxel_map_editor` 用 1 表示格式錯；兩個工具不同，照各自 master 的 CLI 測試。
+10. **命名空間 `audio_editor`、標頭 `audio_editor/*.hpp`**：照 gyo2 的 `voxel_map_editor`（master 是 `Gyo::Tools::AudioEditor`、`gyo/audio_editor/`）。
+11. **clip 也不可覆蓋別的已登記 asset 的檔**，比的是 `OS::Files::ResolvedPath` 解析後的路徑（macOS 與 Windows 傳回磁碟上的大小寫）：catalog 的 path 逐位元組比，`S/A.wav` 和 `s/a.wav` 是兩條，卻是同一個檔（設計審查 S1 實跑重現；master 也有這個洞）。
+12. **新的一行照原檔的換行與縮排**：CRLF 的檔用 CRLF，用 tab 縮排的檔加一個 tab（master 一律 LF、兩格）。Windows 的 Git 預設把工作樹轉成 CRLF。
+13. **同一個 path 時文字不動**：path 寫成跳脫形（`"s\/a.wav"`）時，master 會改寫成 `"s/a.wav"`。
+14. **型別名與格式取 `audio` 的 `WavLoader::kTypeName`、`kFormats`**，不寫字面值：音訊改名時工具跟著改，不會默默寫出遊戲讀不到的條目。
+15. **計畫不帶條目的索引**：`EditCatalogText` 與 `PlannedCatalog` 照 id 自己找條目（第一版用索引連接兩次讀取，純粹 Code Review 第 1 點）。
+16. **`SampleFormat` 列舉**取代 WAVE 的格式碼 `formatTag`（純粹 Code Review 第 6 點）。
+
+審查（設計審查 Opus／high：blocker 0、should 4、nit 7；純粹 Code Review Opus／high，12 點）的處理。第 9 節的表給 T1 的純粹 Code Review 寫 Fable／high；使用者 12-09 的試行（純粹 Code Review 只在機制與複雜功能用 Fable，「工具移植」列為普通功能用 Opus）在本宣告之後，照它用 Opus。主會話判為要 Fable 時再審：
+
+| 發現 | 處理 |
+|---|---|
+| 設計 S1、純粹 4：大小寫不同的 path 覆蓋別的 asset | 採納（偏離第 11 點）。純粹 4 建議的「檔案身分比對」要 `core/os` 的新機制（第 8 節第 5 個停止條件），不做；`ResolvedPath` 在 macOS、Windows 已給磁碟上的大小寫，夠用 |
+| 設計 S2、純粹 3：型別名與格式寫死 | 採納（偏離第 14 點）；id 規則的訊息改用 `kMaxAssetIdLength`。help 文字的「48000 Hz」留著（給人讀的說明） |
+| 設計 S3：突變的 expect 指到 `TEST CASE` | 採納：本批的突變都改指到守那個決定的斷言。`voxel_map_editor` 的同類寫法不在本批範圍 |
+| 設計 S4：dev_log 未寫 | 採納（同一變更補上） |
+| 設計 N5、N6：CRLF、tab | 採納（偏離第 12 點） |
+| 設計 N7：跳脫寫法的 `"assets"` 鍵被拒 | 不改：安全的失敗（`InvalidCatalog`），master 相同 |
+| 設計 N8：跳脫的 path 同值更新時位元組變 | 採納（偏離第 13 點） |
+| 設計 N9、純粹 7：寫到一半的孤兒 clip、寫後不一致的錯誤碼 | 採納：catalog 寫失敗時細節寫明 clip 已寫；寫後不一致改 `WriteFailed`。先寫 clip 的順序不變（catalog 不會指到不存在的檔） |
+| 設計 N10、純粹 1：計畫與文字是兩次讀取、只靠索引 | 採納（偏離第 6、15 點） |
+| 設計 N11：寫前 `ValidateContent` 走不到 | 採納：拿掉 |
+| 設計：C3、E3 標錯、E3 讀 Python 那份 fixture | 採納（上表） |
+| 純粹 2：兩套手寫掃描器、縮排寫死 | 縮排採納（偏離第 12 點）；掃描器不合併：master 已驗證的移植，寫後以資料比對兜底，合併要重寫並重驗 |
+| 純粹 5：`EditSettings` 只有測試在用、增益範圍在渲染函式裡 | 不改：T1b 的視窗是使用端（下一批）；增益範圍照 master |
+| 純粹 8、9：重取樣的效能與係數命名、量化的比例與前提 | 不改：照 master，和 `convert_wav.py` 的參考值對到 1e-9；量化的 32767／32768 是腳本的規格 |
+| 純粹 10：讀取上限一個常數 | 不改：兩種檔都在 64 MiB 內，分開沒有現在的使用者 |
+| 純粹 11：`Convert` 收整個 argv、`--id --path` | 採納：只收子命令之後的參數；選項的值以 `--` 開頭時是用法錯。`CommandLineUtf8` 失敗回 2 照 `voxel_map_editor` |
+| 純粹 12：`error.detail` 直接覆寫；兩個 RIFF 讀法寬嚴不同 | 不改：解碼錯誤沒有細節可包；工具收外部來源所以寬、`WavLoader` 收自己寫的所以嚴，是刻意的 |
+| 純粹：測試缺口（來源位元組、`WriteText` 吞錯、`FindAssets` 的對抗案例） | 採納 |
+
+### 7.4 T1b：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+第 7.2 節的表，T1b 份。master 出處：`M:tests/audio_editor/AudioEditorEditTests.cpp:223-420`、`M:tools/audio_editor/src/AudioEditorWindow.cpp`。gyo2 的測試在 `tests/audio_editor/`（`PreviewTests.cpp`、`ProjectTests.cpp`、`EditorTests.cpp`、`GuiTests.cpp`）。
+
+| master 的測試 | 分類 | 理由／gyo2 的做法 |
+|---|---|---|
+| The preview plays the bytes export writes | 改判定 | 匯出改成寫進內容根（`--content`，T1a）；判定「試聽的樣本＝匯出寫的位元組」不變。混音器換成 gyo2 的 `Mixer`（`Render` 以錨點時間取樣） |
+| The preview volume changes what is heard, not the clip | 照搬 | 音量改用混音器的 master gain（gyo2 沒有每個 submitter 的音量） |
+| The preview player plays and stops sounds and swaps clips on two slots | 改判定 | gyo2 的 `Clip` 是共用的、沒有槽位：master「兩個槽位輪流換」的判定沒有對象。改判「同一幀播十次只聽到最後一次、前面的都是 NotPlaying、沒有因為聲部不夠被丟掉」 |
+| Each waveform column has the extremes…／A waveform wider than its samples… | 照搬 | — |
+| A project reads back as saved, and is refused inside the asset root or with another version | 改判定 | 格式版本 2（內容根與 catalog 取代 asset root 與 catalog 檔）；拒絕的是「存在內容根裡」與版本 1、3；加：日文檔名、catalog 為 null、浮點來回、壞掉的文字（缺欄位、型別錯） |
+| （新）Without a mixer the preview says so | 新 | gyo2 沒有聲音裝置時 Product 照跑（sdl_audio 的 `AudioOutput`）；沒有混音器時試聽說明「沒有聲音」 |
+| （新）對話框只認最新一次的回答 | 新 | window 的 `ShowFileDialog`／`FileDialogResult`：舊 `tag` 的回答丟掉，`Failed` 繼續等，「不等了」之後到的也丟掉（第 7.2 節 T2 的共用 plugin 判定的前身） |
+| （新）有沒存的變更時關窗先問 | 新 | `WindowCloseRequested`＋`WindowSettings::closeWhenRequested=false`；剛開或剛存的直接關 |
+| （新）專案依副檔名開、設定保留、匯出到指定的 catalog | 新 | — |
+| （新）GUI 冒煙 | 新 | 第 7.2 節：文件 World＋渲染 World、不帶 `sdl_*`，跑 N 幀，ImGui 的相機收到一個 `Pass2D`；關窗請求照有沒有沒存的變更 |
+
+實作時的偏離：
+
+1. **專案檔格式版本 2**：`content`（內容根）與 `catalog`（`content.json` 列的名字，可為 null）取代 master 版本 1 的 `asset_root`／`asset_catalog`；版本 1 不讀（gyo2 沒有 asset root）。
+2. **catalog 從下拉選單選**（`content.json` 列的那幾份），不開檔案對話框：catalog 一定是內容根列出的那幾份之一，選單就不會選到不算數的檔。
+3. **試聽音量＝混音器的 master gain**：試聽的混音器只給編輯器用（`PreviewMixerConfig`：2 個聲部、1 個 submitter、佇列 64）。
+4. **關窗提示**：比的是「最後一次存檔或開啟時的專案」；只開了一個 WAV、還沒存成專案也算有沒存的變更。
+5. **單一參數開視窗只認 `.wav`／`.wave`／`.json`**：其他字當命令，未知的報用法錯（不會把打錯的命令當檔案開視窗）。沒有參數時 `gui` 開視窗、`cli` 報用法錯；CLI 測試的「沒有命令」只在 `cli` 變體跑。
+6. **Windows 維持主控台子系統**（L-10 的結論；主會話 12-11 同意）：gyo2 所有執行檔都是主控台子系統，子命令的輸出照常看得到；雙擊時多開一個主控台視窗，記為已知事項（README）。不需要 `core/os` 的新機制。
+7. **打包驗收不在 L1**：第 6.1 節 T1b 列寫的「L1 toolchain 列」不存在。L1（`cross-platform.yml` 的 `l1` job）只建置與測試；組包、包的檢查與安裝後驗收在 `build-and-validate.yml` 的 toolchain 列，gyo2 的 PR 不會自動跑（`ci_scope.py` 的 `run_quick`）。改給 PR 加 `package` label 觸發 package-trial（主會話 12-11 同意）。
+
+**審查的處理（12-11）**：設計審查（Opus／high，general-purpose，只讀）blocker 0、should 2、nit 7；純粹 Code Review（Opus／high，照 12-09 的試行）15 點。
+
+| 發現 | 處理 |
+|---|---|
+| 設計 S1：專案檔的 `trim_end` 是 0（或大於滑桿上限）時，`end - 1` 下溢，Dear ImGui 的 `IM_ASSERT`（＝`GYO_ASSERT`）讓編輯器 abort（審查者實際重現 exit 134） | 修：`Editor::TrimStart`／`TrimEnd` 回傳夾進 source 的值（end 在 [1, frames]、start < end），滑桿與波形都用它；專案檔照原樣保留。測試：EditorTests 三種不合的 trim、GuiTests 開這種專案跑三幀不得有 Programmer Error。突變 `tools-audio-trim-unfit-drawn` |
+| 設計 S2＝純粹 1：`OpenProject` 的內容根訊息被 `OpenSource` 蓋掉；catalog 不在列表時在 `Saved()` 之後被清掉，剛開的專案就算沒存 | 修（審查者的方案 A＋B）：開專案不改專案（先 `Saved()`，只讀 catalog 列表），內容根讀不了或 catalog 不在列表的訊息接在狀態列；重新選內容根才是編輯（清掉不在列表的 catalog）。測試＋突變 `tools-audio-open-project-untold`、`-open-project-rewrites` |
+| 設計 N1＝純粹 6：相機用寫死的實體 1；`EditorWindow` 混著 Product 與畫面、`bool windowed` | 不改，交 T2：文件 World 沒有任何 Spawn，現在不衝突；同樣的寫法在 `examples/imgui_text_input`。T2 把視窗骨架抽成共用 plugin（第 4.2 節第 8 點），那時一起定相機的 id 與 Product 的組法 |
+| 設計 N2＋純粹 7：單一參數的判斷沒有反例；副檔名規則重複兩份（`Editor` 的 `.json`、`Main` 的 `.wav/.wave/.json`），peak 也算兩份 | 修：`ClassifyPath`（`PathKind`）一份，`Editor::Open` 與 `Main` 共用，`Editor::Open` 對不認得的路徑報錯；`Peak` 一份。測試：`ClassifyPath` 的正反例、CLI `check(2 unknown_file notes.txt)`。突變 `tools-audio-path-unknown-as-source` |
+| 設計 N3：「Discard and close」按鈕的接線沒有測試 | 不加：無頭測試要點 modal 裡的按鈕得模擬滑鼠輸入；`AnswerClose` 在 Editor 層有測，按鈕只把它的回傳值交給 `request.close` |
+| 設計 N4：「Failed 繼續等」沒有突變 | 加 `tools-audio-dialog-failed-ends` |
+| 設計 N5：`cli` 變體沒有 CI 列 | 本機另建 `cli` 變體跑測試（dev_log）；CI 不加列（`cli` 不是預設、不打包） |
+| 設計 N6：modal 開著時 Space 仍會播放；換 source 後仍顯示上一個的 clamp 數 | 修：有 popup 開著時 Space 不播；`OpenSource` 清掉上次播放的資訊（`LastSaturated`、`PlayedFrames`）。後者有測試，前者沒有（同 N3） |
+| 設計 N7＝純粹 9：World 重建後試聽無聲（submitter 只交一次） | 不改：這個 Product 不換 World |
+| 純粹 3：`Project()` 回傳可改的參考 | 修：只留 const 版，加 `SetCatalog`／`SetId`／`SetPath` |
+| 純粹 4：關窗狀態兩份（視窗的 `askClose`、`Editor::closePending_`）；`AnswerClose` 不看有沒有在問 | 修：刪 `askClose`，popup 看 `ClosePending()` 開；沒在問時 `AnswerClose` 不關。突變 `tools-audio-close-unasked-answer` |
+| 純粹 8：`Play` 時停止前一個聲音被塞滿的佇列擋下，沒有記下要重送 | 修：記 `stopPending_`，`Update` 重送。測試：佇列容量 3 時第三次播放被擋，佇列排空後前一個聲音停止。突變 `tools-audio-preview-refused-keeps-playing` |
+| 純粹 2、5、10～14：操作回傳 `void`＋狀態字串、手寫 `operator==`、直接 `Time::Now()`、`Audio::kSampleRate`、版面數字、命名、測試的全域變數與門檻 | 不改：狀態字串是 master 的介面（操作者看狀態列）；`operator==` 在 T1a 的 `SoundExport`；`kSampleRate` 是混音器的固定取樣率；其他是視窗層的寫法，T2 抽共用 plugin 時再看 |
+| 純粹 15：啟動報告的格式化重複（Engine 側） | 不在本卡範圍（Engine），回報主會話 |
+
+### 7.5 T1b：授權告示的機制（使用者 12-11 選 A；主會話 12-11 看過設計）
+
+使用者原話「授權告示選 A」（HANDOFF `v8-arch-gyo2-1211-tools-t1b-license-notice-a`）：build 層加機制，各第三方的 CMake target 記下自己的授權檔，打包時沿執行檔的連結關係收集，產生一份告示裝進包裡；遊戲也用同一條。它改 `build/cmake` 與 `plugins`／`third_party` 的 CMake（共用機制），所以先寫設計。
+
+**現況（程式與 git，`origin/gyo2` `d79a0dea0`）**：沒有任何地方把授權檔裝進包（`build/cmake`、`build/ci`、`plugins`、`third_party`、`.github` 的 CMake 與 Python 都沒有授權檔的 `install`）；`assets/<遊戲>/LICENSES/` 只在 repo，不進包（`build/assemble_runtime.py:86-111` 只部署 catalog 列的檔）；包裡沒登記的檔會被擋（`build/acceptance/common/package_contract.py:43-44`）；能登記額外檔案的入口只有 manifest 的 `required_files`（`build/cmake/GyoPackaging.cmake:98-99`，`package_contract.py:227-239`）。
+
+**成熟做法的對照**：
+
+| 做法 | 誰記授權 | 怎麼決定收哪些 | 出處 |
+|---|---|---|---|
+| Godot | 一份中央手寫的 `COPYRIGHT.txt` | 手寫清單，建置時轉成 `license.gen.h` | `~/Code/GitHome/godot/core/SCsub:271`、`COPYRIGHT.txt` |
+| Android（Soong） | 每個模組宣告自己的 license／`NOTICE` | 依「裝進映像的模組」收集成一份 NOTICE | 〔知〕，本機沒有原始碼 |
+| Chromium | 每個 `third_party/*` 目錄的 `README.chromium` 指授權檔 | `tools/licenses/licenses.py` 沿 GN 的依賴圖收集成 about:credits | 〔知〕，本機沒有原始碼 |
+| cargo-about（Rust） | crate 的 metadata | 沿依賴圖 | 〔知〕 |
+
+A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 target 走，收集沿依賴圖**。不取 Godot 的中央清單：它要人記得同步，正是 B 被否決的理由。
+
+1. **記（每個第三方 target）**：新檔 `build/cmake/GyoLicenses.cmake` 提供
+   `gyo_third_party_license(<target> NAME <顯示名> FILES <授權檔…>)`。
+   - 只做記錄：在 target 上 APPEND 屬性 `GYO_LICENSES`（一個 target 可記多筆，例：`imgui` 記 Dear ImGui 與嵌入的 BIZ UDPGothic 字型），每筆的顯示名與檔案（絕對路徑）存成全域屬性。檔案在 configure 時讀（FetchContent 已下載）。**不在時只報警告**（`message(WARNING …)`，寫 target 與路徑），照常 configure 與打包，告示裡缺那一筆（修訂 3：使用者 12-11 原話「授權檔不存在不直接失敗，報警告就好。我這個不是商業專案。」，HANDOFF `v8-arch-gyo2-1211-license-missing-warns`；原本是 `FATAL_ERROR`）。
+   - 呼叫的地方是擁有那段第三方程式碼的 `CMakeLists.txt`，記在編進那段程式碼的 target：多半是我們包它的 target（`gyo_imgui`、`gyo_yyjson`、`gyo_fast_float`、`gyo_stb_image`、`gyo_mikktspace`、`gyo_ufbx`、`gyo_freetype`、`gyo_harfbuzz`、`gyo_libunibreak`）；SDL 記在上游的 `SDL3::SDL3-static`（sdl* Plugin 直接連它，`GYO::SDL` 不含 SDL 的程式碼；實作時查到，12-11）。`doctest` 不記：只有測試連結它，`third_party/doctest` 也沒有我們包的 target（用的是上游的 `doctest` target）。
+   - 授權原文的來源：抓下來的原始碼有授權檔就用它（`imgui-src/LICENSE.txt`、`sdl3-src/LICENSE.txt`、`yyjson-src/LICENSE`、`fast_float-src/LICENSE-MIT`、`freetype-src/LICENSE.TXT`＋`docs/FTL.TXT`、`harfbuzz-src/COPYING`、`libunibreak-src/LICENCE`、`plugins/imgui/fonts/BIZUDPGothic-OFL.txt`）。只抓單一檔的三個（`stb_image`、`mikktspace`、`ufbx`）沒有獨立的授權檔：在 `third_party/<名>/LICENSE.txt` 放一份逐字的授權原文（第一行寫來源的 URL 與 commit）。stb 與 mikktspace 從抓下來的檔頭／檔尾的授權段逐字複製；**ufbx** 抓下來的 `.h`／`.c` 沒有授權文字，從上游同一 commit 的 `LICENSE` 取得（已取得；修訂 3 起，取不到的授權原文記警告並登記〈後續小事〉，不停）。
+   - **SDL 內附的第三方**：SDL3 的原始碼另含 `src/hidapi/LICENSE*.txt`（三擇一：BSD、GPL3、原始）與 `src/video/yuv2rgb/LICENSE`。SDL 一筆記 `LICENSE.txt`，另記 hidapi（選 BSD）與 yuv2rgb 兩筆；不逐平台判斷有沒有編進去（多列無害，少列違反授權）。
+2. **收（打包時）**：`gyo_finalize_product_packages`（`GyoPackaging.cmake:49`；這時所有 Plugin 都已 configure，`GyoBuild.cmake:125-131`）對每個產品的每個執行檔 target 走連結閉包：
+   - 從執行檔出發，逐一讀 `LINK_LIBRARIES` 與 `INTERFACE_LINK_LIBRARIES`；ALIAS 換成 `ALIASED_TARGET`；不是 target 的項（`-framework AppKit`、路徑、旗標）略過；generator expression 取出其中的 target 名（`$<LINK_ONLY:x>`、`$<BUILD_INTERFACE:x>`、條件式的 `$<$<…>:x>` 一律當作會連結，寧多勿少）。取捨：告示多收一筆無害，少收一筆就違反那份授權；所以判不準的一律算進去，不去求值條件。
+   - 靜態庫的私有依賴會進最終執行檔，所以每個走到的 target 都讀 `LINK_LIBRARIES`（不只 interface）。
+   - 建置期的主機工具（shader 編譯器 `dxc` 等）不在執行檔的連結裡，自然不收：告示只列「包裡的程式碼含有的」。
+   - 收集在 configure 時做（讀屬性、讀授權檔、寫檔都在 configure；授權檔都是 FetchContent 已下載或 repo 裡的檔）。
+3. **告示格式**：每個產品一份 UTF-8 純文字 `share/gyo/products/<產品>/THIRD_PARTY_NOTICES.txt`：
+   - 開頭：產品名、一句說明（「本包的執行檔含有下列第三方程式碼與字型」）。
+   - 每筆依顯示名排序：`== <顯示名> ==`、`Used by: <owner>.<role>, …`（toolchain 包裡有多個工具時看得出誰用的），然後逐字貼上那筆的每個授權檔，筆與筆之間空一行。
+   - 一個產品的執行檔沒有連到任何記了授權的 target 時不產生、不登記（例：只用 Engine 自己程式碼的產品）。
+   - 用 `file(CONFIGURE …)` 寫（內容不變就不重寫，不觸發重建）。
+4. **包的登記**：`install(FILES … DESTINATION share/gyo/products/<產品> COMPONENT <產品>)`，路徑併進該產品 manifest 的 `required_files`（`GyoPackaging.cmake:98-101` 已有的那條路）。`package_contract.py` 本來就放行 `share/gyo/products/<自己的產品>/` 下登記過的檔（`package_contract.py:37-44`），`run_package_checks.py` 的 `package_files` 檢查會要求它存在且非空。**Python 端不改。**
+5. **遊戲**：同一條路自動生效，遊戲包（`object_connect` 等）會多一份告示（它們連 SDL、yyjson、stb_image 等）。`assets/<遊戲>/LICENSES/`（美術素材的授權）不在這個機制內：那是內容的授權，跟程式碼的連結無關，維持現狀；登記在批次表〈後續小事〉「素材授權不進包」那一列（gyo2 `478d4f91b`）。
+6. **測試**（`tests/common/cmake/`，照 `ProductPackagingTests.cmake` 的合成 fixture 的做法，cpu 標籤）：
+   - 合成三個靜態庫 A→B（私有）→C、一個 INTERFACE 庫、一個 ALIAS、一個沒記授權的庫，B 與 C 與 INTERFACE 各記一筆：產品的告示含 B、C、INTERFACE 三筆、不含沒連到的 D；`required_files` 有告示的路徑；排序與 `Used by` 正確。
+   - 兩個執行檔共用一筆時只出現一次、`Used by` 列兩個。
+   - 授權檔不存在 → configure 照常成功，警告含 target 與路徑，告示照常產生、缺那一筆（修訂 3）。
+   - 沒有任何授權的產品：不產生、`required_files` 不變（既有 `ProductPackagingTests.cmake` 的 fixture 正是這種，判定不改）。
+   - 真實的連結：`audio_editor` 的 gui 變體 configure 後，告示含 Dear ImGui、BIZ UDPGothic、SDL（含 hidapi、yuv2rgb）、yyjson、fast_float（實際閉包在實作時用 configure 的結果確認，寫進 dev_log）。
+   - 突變：`tools-license-private-dep-skipped`（只走 interface，不讀 `LINK_LIBRARIES`）、`tools-license-alias-unresolved`（不換 ALIAS）、`tools-license-not-registered`（告示裝了但沒進 `required_files`）。
+7. **停止條件（加在第 8 節）**：要改 `package_contract.py`／`validate_package.py` 的登記規則才放得進包 → 停；既有的打包測試（`cmake.ProductPackaging` 等）判定要改 → 停（第 8 節第 1 條）；遊戲包因告示而在 toolchain 以外的列失敗、且不是告示本身的錯 → 停、回報。
+8. **估時**：機制＋三個單檔的授權原文＋測試＋突變約 5～7 h。T1 從 14～20 h 改為 **19～27 h**（修訂 2）。
+
+9. **實作時的偏離（12-11，卡片判，可推翻）**：
+   1. SDL 記在上游的 `SDL3::SDL3-static`，不是 `gyo_sdl`（第 1 點已改）。
+   2. **Dear ImGui 內附的第三方**另記兩筆：`imstb_rectpack.h`／`imstb_textedit.h`／`imstb_truetype.h` 檔尾的 stb 授權（三份逐字相同），以及預設字型 ProggyClean。上游只把它們放在原始碼裡，逐字抄到 `plugins/imgui/licenses/`（第一行寫來源的 URL 與 commit）。ProggyClean 在上游樹裡只有三行（著作權人、「MIT license」與一個網址），沒有授權全文；照修訂 3 收這三行，全文登記〈後續小事〉（交主會話）。
+   3. 告示用「內容不同才 `file(WRITE)`」，不用 `file(CONFIGURE)`：效果相同（內容不變就不重寫），不必寫模板。
+   4. generator expression 的 target 名：先保護 `::`，再用 `:` 切。實作時合成 fixture 抓到 `Fixture::C` 被切成 `Fixture`、`C` 而漏掉。排序的分隔字元改用 ASCII 1，讓「SDL」排在「SDL: hidapi」前面。
+   5. 突變改名與替換：`tools-license-private-links-skipped`（原 `-private-dep-skipped`）、`tools-license-notice-unregistered`（原 `-not-registered`）。`-alias-unresolved` 不立：`get_property` 對 ALIAS 讀的是本體的屬性，不換 ALIAS 也收得到，改不出錯。改成立 `tools-license-scoped-name-split`（上面第 4 點真的發生過的錯）。另加 `tools-license-missing-stops`（修訂 3）與 `tools-license-sorted-by-separator`。
+   6. 實際的連結閉包（`audio_editor` 的 gui 變體，macOS，`ninja -t commands` 的連結行）：`libSDL3.a`、`libgyo_imgui.a`、`libgyo_yyjson.a`、`libgyo_stb_image.a`、`libgyo_ufbx.a`、`libgyo_mikktspace.a`，fast_float 是 header-only。告示的 12 筆和它一一對得上。freetype、harfbuzz、libunibreak 沒有連結，也不在告示裡。
+
 ---
 
 ## 8. 停止條件
@@ -345,6 +522,7 @@ v8-arch-gyo2-tools-port
 - ImGui 1.92 的貼圖契約做不到「繪製那半只讀抽出的資料」，或 context 的範圍做不到第 4.2 節第 2 點 → 停，帶版本與原始碼行號回報（SDL 宣告第 6.2 節的例外範圍要重寫）。
 - `window`／`sdl_window` 要加的公開介面超出第 4.2 節第 9 點（兩個 `Message`）→ 停、回報。
 - 移植中發現 gyo2 的 Module 缺一個工具非要不可的機制（例：`json` 沒有可變 DOM、Windows 的主控台要 `core/os` 新機制）→ 不自己補進 Engine，停、列選項交使用者。
+- T1b 的授權告示（第 7.5 節第 7 點）：要改 `package_contract.py`／`validate_package.py` 的登記規則才放得進包 → 停；遊戲包因告示而失敗、且不是告示本身的錯 → 停、回報。取不到授權原文不停：記警告、登記〈後續小事〉（修訂 3，HANDOFF `v8-arch-gyo2-1211-license-missing-warns`；原本「ufbx 取不到就停」）。
 - 任何一批超過估時上限 1.5 倍 → 停、回報（記憶 `time-box-and-decision-gate`）。
 
 ---
@@ -357,7 +535,7 @@ v8-arch-gyo2-tools-port
 | 渲染 E0、F1（#418、#419） | 材質 shader、`ImageData` 的格式 | T0 的圖集用 RGBA8 的 `RenderTextures::Create`，不經 `ImageData`；開工時再查 |
 | 存檔 #404、I4 #413、音效 #427、移動屬性 #425、過場 #416、空手揮拳 #397 | 遊戲層 | 沒有同檔。T3 讀遊戲的 `ClientWorld.cpp` 只為了照抄 fixture，不改它；遊戲若改 `gyo.anim_events` 的讀法，照第 5.3 節的分工由那張卡同步 model_viewer |
 | `window`、`sdl_window`（Q2＝A，加檔案對話框） | `engine/modules/window`、`plugins/sdl_window`、`docs/architecture/target/v2/window.zh-Hant.md` | 開工時查有沒有別卡在改；有就先列出來 |
-| 發版流程（`prepare-release.yml`、`build/cmake/GyoAcceptance.cmake`） | T1b 第一次登記 release 工具：L1 toolchain 列開始組包 | T1b 開工時查有沒有別卡在改發版或 CI；記下 L1 時間差交主會話 |
+| 發版流程（`prepare-release.yml`、`build/cmake/GyoAcceptance.cmake`） | T1b 第一次登記 release 工具：toolchain 列（`build-and-validate.yml`，不在 L1）開始組包 | T1b 開工時查有沒有別卡在改發版或 CI；記下 L1 時間差交主會話 |
 
 ---
 

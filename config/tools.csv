@@ -1,2 +1,3 @@
 name,description,version,enabled,default,release,windows,linux,macos
 voxel_map_editor,GYO Voxel Map Editor (headless bake and import),1,true,true,false,true,true,true
+audio_editor,GYO Audio Editor (WAV editing and sound registration),1,true,true,true,true,true,true
