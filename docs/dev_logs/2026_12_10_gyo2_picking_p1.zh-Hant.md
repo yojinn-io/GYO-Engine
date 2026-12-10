@@ -91,3 +91,6 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1210-open
 - 突變：33 條。
   - 構成：原本 26 條裡，7 條的 `find` 跟著改寫的程式改字，守的性質不變；另外新增 7 條，`pk-drag-pair-any`、`pk-drag-end-prunes`、`pk-drop-hit-stale`、`pk-out-over-interleaved`、`pk-hovered-cached-tree`、`pk-click-count-release`、`pk-capture-builds-hover`。
   - 結果：全跑 **33/33 killed**（`mutations-2.txt`）。
+- L1（三平台）：手動 dispatch，run 48570603161，對象 `8199a5d53`。
+  - linux-x64、windows-x64、macos-arm64 皆 success，CI gate success。
+- 合併前核准頁在主會話共享筆記：`picking-p1-merge-approval.zh-Hant.md`。
