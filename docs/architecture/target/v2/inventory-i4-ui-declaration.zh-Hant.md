@@ -10,6 +10,8 @@
 
 修訂 2（2026-12-09）：I4-search（#475 宣告修訂 2，`e0ba99a85`，第 4.2、4.5、4.8 節）回覆第 9.3 節，翻找欄照它改寫：第 4.3 節翻找欄一列、第 4.4 節 `NotRevealed`、第 4.6 節、第 7 節加一個測試列與一個突變、第 8.2 節、第 9.2 節加第 16 條、第 9.3 節 I4-search 一條結案。
 
+修訂 3（2026-12-10）：主會話通知 I4-search Q1 定為 C（HANDOFF `v8-arch-gyo2-1210-475-i4-search-q1-c`）。前提表加一列；第 9.2 節第 16 條改引用定案，加第 17 條（背包開著時不顯示互動提示）；第 8.2 節加焦點卡的提示。
+
 ---
 
 ## 0. 結論先講
@@ -62,6 +64,7 @@
 | 顯示名稱、說明放 `item.json` 並進 digest，顏色不進 | 使用者（研究 Q3 A′） | tooltip 讀卡 1 定的欄位（#473 第 3.7 節） |
 | 遊戲介面的 line 全放 `ui/lines.json`，前綴分 `prompt.*`／`item.*`／`refusal.*`；拒絕原因每個 `ItemRefusal` 值一條、`refusal.item.<列舉名 snake_case>`、沒有佔位符、只說發生什麼、沒寫的不顯示並記 `leftOut`；常體、不加句號 | 卡 1（#473 第 3.7 節，核准前可修訂） | 第 4.4 節；拒絕原因的 line 由本批加 |
 | tooltip 的數值文字從效果資料產生 | 使用者（研究第 4.5 節「好，記進文件」） | 效果的形狀在修正值批；本批留那幾行的位置 |
+| E 開始搜；搜這個背包時再按一次 E 整個撿起，屍體再按 E 不做事；提示兩段：先「調べる」，搜中變「拾う」（屍體沒有第二段） | 使用者（I4-search #475 Q1 C，「照建議，選 C，操作上實際和B差不多，但是成本卻低了好多。」；HANDOFF `v8-arch-gyo2-1210-475-i4-search-q1-c`） | 按 E 不自動開背包、背包開著不讀 E 也不顯示提示（第 9.2 節第 16、17 條）；兩段提示本身是焦點卡（卡 1）的 `prompt.*`，本批不畫 |
 | 「Engine 只提供機制」；「多家開源都這樣就別頭鐵」 | AGENTS §1-1；使用者（`engine-not-rigid-for-authors`） | Q1 推薦 A |
 
 **Engine 還是作者**：拖放與 hover 的**手勢辨認**（按在哪、移了多少算拖、放在哪）任何 UI 都用得到，Bevy、Godot 都放引擎（第 5 節）——這是 Q1。拖放的**意思**（送哪一種請求、哪格收什麼、畫面怎麼排）是遊戲的，本批做。
@@ -193,7 +196,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 |---|---|
 | `tests/object_fps_pvp/ControlsTests.cpp` | Tab 不動指標；（Q3 選 A）只通移動時 forward／right／crouch 照讀、視角與射擊不讀 |
 | `tests/object_fps_pvp/InventoryTooltipTests.cpp`（新） | 延遲到了才出現；換格、移動超過 5 px 重新計時，沒超過不重來；翻右、翻下、兩邊都放不下貼邊；（Q1 選 B）拖的門檻 |
-| `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格不送；等結果的標記；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；tooltip 的內容（沒有重量資料時那行不出現） |
+| `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格不送；等結果的標記；開著時互動提示不顯示、關了回來；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；tooltip 的內容（沒有重量資料時那行不出現） |
 | 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄跟著 `Searching.holder` 開關（搜停了就收起，即使件還看得到）；右欄只出現翻出的件；右欄 → 自己送 `Move`、自己 → 右欄送 `Move`（holder＝正在搜的）；進度的純函式（第一件、中間、`next == 0`、Local 與 Match 的 t 各一）；`NotRevealed` 的拒絕顯示 `refusal.item.not_revealed`；（I4-search Q2 選 B）關背包送 `StopSearch`、沒在搜不送 |
 | `tests/object_fps_pvp/client/StashTests.cpp`（Q2 選 A） | 存檔的「放到指定格」：放得下、格的種類不對、格有件、層數超過 |
 
@@ -253,6 +256,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - `ui/pvp_game.json`：卡 1（倉庫頁顯示名稱）、卡 2（文件版本）會改；本批在它們之後加 canvas。
 - `client/ItemRequestsSent.*`：I4-search 不加新 op（#475 第 4.2 節），只在 Match 端放寬碰得到的範圍；Q2 選 B 時 `StopSearch` 的送法由 I4-search 加，本批只在關背包時呼叫。後合的一方 merge gyo2（不 rebase）。
 - `Stash.cpp`（Q2 選 A）：卡 1 改倉庫頁的顯示名稱；本批在卡 1 之後。
+- 焦點卡的提示 canvas（卡 1）：本批只加「只在 `GamePage::Playing` 顯示」的條件（第 9.2 節第 17 條），排在卡 1 之後。
 - `ui/lines.json`、`present/UiLines.{hpp,cpp}`：卡 1 建立（改名、搬 `ItemText`）；本批在卡 1 之後加 `refusal.item.*` 與 `item.left`。
 
 ---
@@ -308,7 +312,8 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 13. Tab 在安全屋也開背包，顯示 World 的樹（安全屋空手進場，所以多半是空的）；存檔的「身上」在倉庫頁看（Q2）。
 14. 介面文字用常體、不加句號，照卡 1。比過的：改成敬體（卡 1 的 `prompt.*` 也要一起改）。理由：卡 1 已寫的全是常體，跟著它就不必改別人的檔；撤離射擊的介面短句常體也不突兀。初稿第 0 節的例子是敬體，已改。
 15. `ItemLook.color` 當名字前的色塊，不當字色。比過的：不用（只有文字）、當字色（中灰或深色會看不清）。理由：沒有圖示時色塊是唯一能一眼分辨物品的東西，又和地上模型的顏色一致；字色要保證讀得清，放本批的呈現檔。
-16. 按 E 開始搜時不自動打開背包，要看內容按 Tab。比過的：自動打開。理由：背包開著時不讀 E（第 4.1 節），自動打開會讓 I4-search Q1 C 的「正在搜時再按 E 整個撿起」按不到（I4-search #475 的限制）。「Tab で中身を見る」這類提示本批不加；要加是卡 1 的 `prompt.*`，由卡 1 判。
+16. 按 E 開始搜時不自動打開背包，要看內容按 Tab。比過的：自動打開。理由：背包開著時不讀 E（第 4.1 節），自動打開會讓 I4-search Q1 C（已定）的「搜這個背包時再按一次 E 整個撿起」按不到。「Tab で中身を見る」這類提示本批不加；要加是卡 1 的 `prompt.*`，由卡 1 判。
+17. 背包開著時不顯示互動提示（「調べる」「拾う」）。比過的：照常顯示。理由：背包開著時不讀 E，提示「拾う」卻按不到，會誤導；關背包那一幀提示回來，正在搜的背包就顯示「拾う」。做法：提示的 canvas 只在 `GamePage::Playing` 顯示（一個 binding 條件），不改焦點卡的判斷。
 
 ### 9.3 要轉給其他卡的（主會話轉）
 
