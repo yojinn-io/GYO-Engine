@@ -1,9 +1,9 @@
 # 事前宣告：UI 元素載入後每個一個實體（`v8-arch-gyo2-ui-node-entities`）
 
-更新：2026-12-10（新頁）。Owner：UI（GYO2 主會話開出的研究卡接著寫）。**狀態：動工前核准前（核准前不實作）**。作者 Opus 5.5／high。上段：`GYO::Ui`／`GYO::WorldUi` 的公開型別、Design Invariants、節點模型（Architecture 的判斷）。
+更新：2026-12-10（修訂 1：外觀預設值放資料——新增第 3.9 節、UI-11、B4 批，舊 B4 改 B5，約 66 → 78 h；照使用者 2026-12-10「選 B」的「預設值放在資料、Engine 帶預設資料檔」適用所有 Module，HANDOFF `v8-arch-gyo2-1210-defaults-in-data-all-modules`，批次表〈每批的設計審查〉第 6 項）；2026-12-10（新頁）。Owner：UI（GYO2 主會話開出的研究卡接著寫）。**狀態：動工前核准前（核准前不實作）**。作者 Opus 5.5／high。上段：`GYO::Ui`／`GYO::WorldUi` 的公開型別、Design Invariants、節點模型（Architecture 的判斷）。
 
 - 決定：使用者 2026-12-10「選 B，我順便問一下，這樣做有什麼好處？」（side chat 轉交主會話、主會話核對 transcript；HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`）。B＝[研究頁](research/ui-node-model-research.zh-Hant.md)第 7 節的 B。picking #479 的 Q1 跟著定 B。
-- 讀的程式：`gyo2` `6d6d0f550`；#472（卡 2，未合併）分支 head `56398972a`；#481（Kernel 傳播研究，未定）研究頁修訂 0；#479 研究頁修訂 4。
+- 讀的程式：`gyo2` `6d6d0f550`（修訂 1 加讀 `f5c53c4c6` 的 `UiRuntime.cpp`、`UiTextEllipsis.cpp` 與 #479 分支 `316d4ed13` 研究頁第 4.6 節）；#472（卡 2，未合併）分支 head `56398972a`；#481（Kernel 傳播研究，未定）研究頁修訂 0；#479 研究頁修訂 4。
 - **動工的前提**：#472 合併到 `gyo2`（第 10 節）。本宣告的工時與測試清單照「#472 已合併」寫。
 
 ---
@@ -31,6 +31,7 @@
 | UI 在 Frame World、不進摘要 | 現況（`ClientWorld.cpp:4205-4208`、`UiRoot.hpp:37`） | 第 3.1 節：新元件都 `kInSummary = false` |
 | #472 給 I4-ui 的承諾：寫內容 binding 後同一幀讀得到 tooltip 的實際大小 | #472 動工前核准（I4-ui 修訂 9 依賴它） | 第 3.6 節：同一幀的版面查詢 |
 | Engine 只提供機制；預設方便、不綁作者（AGENTS §1-1、§1-10）；誤用不加守衛（§3） | AGENTS | 第 3.7 節；第 8.3 節刪掉的 misuse 測試 |
+| 預設值放在資料：作者可能想換的規則值與外觀值寫在資料檔，Engine 附預設資料檔（建置時嵌入），作者用資產 id 換、逐欄覆蓋；程式碼不寫這些數字；演算法內部常數不算；已合併的寫死值下次動到該 Module 時搬 | 使用者（`-1210-479-q5-a-defaults-in-data`、`-1210-defaults-in-data-all-modules`）；批次表〈每批的設計審查〉第 6 項 | 第 3.9 節、UI-11、B4 |
 | 驗收主要看 CI；測試保護機制、分層 | 使用者（`ci-is-primary-standard`、`tests-protect-mechanism-by-layer`） | 第 8 節 |
 
 ---
@@ -47,8 +48,9 @@
 | 依長度生滅 | 沒有內建；作者 `despawn_related::<Children>()` 再生（`examples/diagnostics/log_diagnostics.rs:197`） | Godot `ItemList` 不用節點（`scene/gui/item_list.h:124`） | 清單的項目容器下尾端加減（第 3.4 節） |
 | 排字快取 | 每個實體一份（`bevy_text/src/text.rs:133`） | Godot 每個 `Label` 一份（`label.h:53-64`） | **偏離**：照舊以內容為鍵的共用快取（`UiText`），UI-RC2 寫換的條件 |
 | binding | 沒有 | Unity 6 逐元素 binding〔二手〕 | **偏離**：根上的 `UiBindings`（資料契約），一個 System 解進元素實體 |
+| 外觀的預設值 | 寫在程式：`TextCursorStyle` 的 `Default`（`bevy_text/src/cursor.rs:32-40`），逐實體換元件 | Godot：預設主題寫在程式（`scene/theme/default_theme.cpp:107`、`:425-434`）；整個專案換一份主題檔（`gui/theme/custom`，`scene/theme/theme_db.cpp:57`），主題沒寫的項目退回預設主題；逐節點的 `theme` 往上找（`scene/theme/theme_owner.cpp:130`） | **偏離兩家的「預設寫在程式」**（使用者的規則）：預設寫在 Engine 的資料檔；換的方式同 Godot 的專案主題——整個 World 換一份、逐欄覆蓋。逐根／逐元素覆蓋不做（UI-RC4） |
 
-偏離與膠水：layout 演算法（資料契約定的，膠水 0）；binding（約 120 行）；`focus_order` 查表（約 60 行）；排字快取不動（膠水 0）。
+偏離與膠水：layout 演算法（資料契約定的，膠水 0）；binding（約 120 行）；`focus_order` 查表（約 60 行）；排字快取不動（膠水 0）；外觀預設值的資料檔（讀檔與逐欄覆蓋約 150 行，第 3.9 節）。
 
 ---
 
@@ -111,6 +113,39 @@
 - `UiRuntime` 類別、`UiInteractionState`（id 字串的焦點）、`UiRuntime::Update`／`Compose`／`EvaluateLayout`／`ComposePreview`／`EvaluatePreviewLayout`。純函式（版面數學、`ResolveElementReads`、`ComposeElement`、文字編輯、量化、`HitTestUiLayout`、`FitDesignCanvas`、`AlignUiText`）留在 `ui`。
 - 工具的預覽（現在只有測試用 `ComposePreview`／`EvaluatePreviewLayout`）：用一個帶 `world_ui` 的小 World、binding 填 preview 值（同 Godot Editor 實例化真的節點）。不留第二條走文件的路（研究頁第 3.2 節第 1 點）。
 
+### 3.9 外觀的預設值放進資料檔（修訂 1）
+
+**判斷：搬，放進本份。** 規則是「已合併的寫死值，下次動到該 Module 時一起搬」；本份改寫 `ui` 的繪製（`ComposeUi`）、文字框與互動，這些值所在的程式（`UiRuntime.cpp:28-39`、`:740-770`、`:820-880`）都在本份的改動範圍裡。分開做的話，下一張卡要再改一次同一批函式的參數、再跑一次同一批繪製測試。
+
+**搬的值**（`ui` Module 逐檔查過，`UiRuntime.cpp`、`UiTextEllipsis.cpp`；`world_ui`、`ui_render` 沒有這類值）：
+
+| 欄位（暫名） | 現在寫在 | 值（照現在，畫出來逐像素相同） |
+|---|---|---|
+| `text_field.caret_width` | `kCaretWidth`（`UiRuntime.cpp:29`） | 0.08 em |
+| `text_field.composition_underline` | `kUnderlineThickness`（`:28`） | 0.06 em |
+| `text_field.selection_alpha` | `kSelectionAlpha`（`:31`） | 文字 alpha × 0.35 |
+| `text_field.inset` | `kFieldInset`（`:39`） | 寬 × 0.04 |
+| `text_field.placeholder_alpha` | `kPlaceholderAlpha`（`:34`；`gyo.ui` 沒寫 `placeholder_color` 時） | 文字 alpha × 0.6 |
+| `text.color` | `kUnwrittenColor`（`:37`；沒寫 `text_color` 時） | 白 |
+| `image.tint` | 同上（沒寫 `tint` 時） | 白 |
+| `slider.label` | `:826-829` | 框的 (0.04, 0.08, 0.92, 0.48) |
+| `slider.track`、`slider.track_min_height` | `:842-845` | 框的 (0.04, 0.72, 0.92, 0.10)；至少 2 像素 |
+| `slider.thumb_width`、`slider.thumb_min_width`、`slider.thumb_height` | `:850-853` | 高 × 0.14、至少 6 像素；軌道高 × 3 |
+| `text.ellipsis`、`text.ellipsis_fallback` | `kEllipsis`、`kFullStops`（`UiTextEllipsis.cpp:13-14`） | 「…」；字型沒有它時「...」（Godot `Label` 的 `ellipsis_char` 也可換，`scene/gui/label.h:198`） |
+
+**不搬的值與理由**：
+- 游標、底線「至少 1 像素」（`:751`、`:767` 的 `Max(1, round(…))`）與滑塊置中的 0.5：畫得出來的下限與幾何，不是外觀的選擇（演算法內部常數）。
+- `gyo.ui` reader 給的結構性預設——`rect` 沒寫時填滿父元素、填色類沒寫時不畫、`background` 狀態往前一個取、`text_overflow` 沒寫時 `clip`（`ui.zh-Hant.md` 第 4.1 節）：它們定的是「沒寫」在格式裡的意思，換掉就是換資料契約（UI-2），不是外觀值；而且在 reader 裡套用，寫回不寫，改它要改 codec。`text.color`、`image.tint`、`placeholder_alpha` 不同：在執行期才套（`ResolveElementReads`、`ComposeElement`），reader 留空，所以搬了資料契約不變。
+
+**怎麼讀**（照 picking #479 研究頁第 4.6 節的五點，兩邊同一種讀法）：
+1. 檔：`engine/modules/world_ui/data/ui_appearance.defaults.json`（`world_ui` 擁有；和 picking 的 `world_ui/data/ui_pointer.defaults.json` 同目錄同命名）。帶 `schema`、`version`（新的資料契約，版本 1）。建置時嵌入，同 `world_performance_overlay`（`CMakeLists.txt:4-8`）。
+2. 作者的：`UiOptions::appearance`（資產 id；空＝沒有），經 `world_asset` 讀。作者寫了的欄位蓋掉 Engine 的，只寫要改的。
+3. Engine 那份必須寫齊；寫齊由測試查。程式裡的型別（`UiAppearance`，`ui` 的公開標頭）**沒有預設值**，只有「從資料填」一條路。
+4. 作者那份有不認得的欄位、型別不對、值超出範圍（負的寬度、alpha 不在 0～1）：回 `Result` 的錯誤，說哪個檔哪個欄位，寫進 `UiAppearanceState::failure`；不偷偷退回 Engine 的值。
+5. 讀好的值放進 `UiAppearance` Resource；執行中可以改（遊戲的設定選單），下一次 `ComposeUi` 用新值。`ComposeElement`、文字框的繪製、`ResolveElementReads`、省略的排字收它當參數，不自己讀檔。
+
+**作者那份還沒讀好、或讀失敗時**：不畫任何根（同「根的文件還沒讀好」的現行處理），不先用 Engine 的值畫一段——那等於多一段備援值（picking 第 4.6 節「未確認」的同一題）。沒給作者那份時，開 World 就用 Engine 那份，第一幀照常畫。
+
 ---
 
 ## 4. Design Invariants（草案；最終文字在合併前核准定稿）
@@ -125,6 +160,7 @@
 | **UI-8**（新） | 畫布的每個元素（含清單的每一列與樣板展開的元素）在它顯示期間是一個實體，`ChildOf` 照文件的父子；`Children` 的順序是文件順序（清單：項目容器在前、列照列號）；根是 `UiRoot` 的實體 | 測試 `[ui-nodes-tree]`、`[ui-nodes-list]` |
 | **UI-9**（新） | 換文件、換畫布、拿掉 `UiRoot`：舊的元素實體全部消失、照新的重生；焦點與編輯照元素 id 接回（換畫布時照 `default_focus`）；作者掛在舊實體上的元件不保留 | 測試 `[ui-nodes-reload]` |
 | **UI-10**（新） | 同一幀的版面查詢和 layout System 結果相同（同一個函式） | 測試 `[ui-layout-query]` |
+| **UI-11**（新） | 外觀的預設值（第 3.9 節的表）只從資料來：Engine 的預設資料檔寫齊、作者那份逐欄覆蓋；作者那份有錯時回報錯誤、不退回 Engine 的值 | 測試 `[ui-appearance]`；程式碼不寫這些數字由設計審查看（批次表〈每批的設計審查〉第 6 項），不加掃描守衛 |
 
 ---
 
@@ -132,7 +168,7 @@
 
 ### 5.1 這一份做的
 
-`ui`：新元件型別、同一幀的版面查詢、`UiAction::node`、`UiRootState` 的改動、拿掉 `UiRuntime`。`world_ui`：`SpawnUiNodes`、`ResolveUiNodes`、`LayoutUiNodes`、`UpdateUi`／`ComposeUi` 改寫。呼叫處：`world_performance_overlay`（`WorldPerformanceOverlayModule.cpp:261`）、`object_fps_pvp`（`client_main.cpp:161-176`；讀 `UiRootState::runtime` 的 `ClientWorld.cpp:642-644`、`:1859`、`Screens.cpp:60`），以及動工時 `gyo2` 上其他呼叫 `EvaluateLayout`／`UiRootState::runtime` 的地方（I4-ui 第一段若已合併）。文件：`ui.zh-Hant.md` 第 3.1、4.5、4.6、5 節與 RC。
+`ui`：新元件型別、同一幀的版面查詢、`UiAction::node`、`UiRootState` 的改動、拿掉 `UiRuntime`、`UiAppearance` 型別（第 3.9 節）。`world_ui`：`SpawnUiNodes`、`ResolveUiNodes`、`LayoutUiNodes`、`UpdateUi`／`ComposeUi` 改寫；`ui_appearance.defaults.json`、它的讀法、`UiOptions::appearance`、`UiAppearance`／`UiAppearanceState` Resource。呼叫處：`world_performance_overlay`（`WorldPerformanceOverlayModule.cpp:261`）、`object_fps_pvp`（`client_main.cpp:161-176`；讀 `UiRootState::runtime` 的 `ClientWorld.cpp:642-644`、`:1859`、`Screens.cpp:60`），以及動工時 `gyo2` 上其他呼叫 `EvaluateLayout`／`UiRootState::runtime` 的地方（I4-ui 第一段若已合併）。文件：`ui.zh-Hant.md` 第 3.1、4.1（沒寫時的值的表）、4.5、4.6、5 節與 RC，外觀資料檔的新一節。
 
 ### 5.2 不在這一份
 
@@ -145,6 +181,9 @@
 | 熱重載保留作者的元件、比對差異 | 新 UI-RC1（Kernel RC 27 先） |
 | 作者用程式碼直接 spawn UI 元素（不經 `gyo.ui`） | 沒有點名的需求；`UiNode` 是公開型別，這一份不擋也不保證 |
 | `gyo.ui` 的任何改動 | 不做 |
+| 逐根、逐元素換外觀（`gyo.ui` 裡寫外觀、或 `UiRoot` 指定另一份） | UI-RC4 的換的條件 |
+| `gyo.ui` 的結構性預設（`rect` 填滿、填色不畫、狀態往前取、`clip`）放資料 | 不做：是資料契約的意思（第 3.9 節） |
+| picking 的 `ui_pointer.defaults.json` | picking P4（照本份第 3.9 節的讀法；要不要併成一份由 P4 判） |
 
 ---
 
@@ -153,11 +192,12 @@
 一條功能線、一個 PR（`fewer-prs`）；每批一個以上的 commit，中途的 commit 可以新舊路並存，合併的只有最後的狀態。
 
 ```text
-UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
+UI 節點實體（v8-arch-gyo2-ui-node-entities）約 78 h
 ├─ B1 high｜生成、id 表、清單列、熱重載、binding System（16 h）
 ├─ B2 high｜layout System、同一幀查詢、繪製清單、呼叫處改到查詢（20 h）
 ├─ B3 high｜互動搬到實體、UiRuntime 退場、UiAction::node、產品與測試的 readiness（22 h）
-└─ B4 high｜突變、文件、設計審查與純淨 Code Review 的處置、dev_log（8 h）
+├─ B4 high｜外觀預設值放進資料檔（12 h）
+└─ B5 high｜突變、文件、設計審查與純淨 Code Review 的處置、dev_log（8 h）
 ```
 
 | 批 | 內容 | 上段／下段（根據） | 模型／檔位 | 估時 |
@@ -165,15 +205,16 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
 | B1 | 第 3.1～3.5 節、3.6 的 binding System；新測試 `[ui-nodes-tree]`、`[ui-nodes-list]`、`[ui-nodes-reload]` | 上段（公開型別、DI） | 實作 Opus／high | 16 h |
 | B2 | 第 3.6 節其餘；#472 的規則搬進 layout；`world_performance_overlay`、`HitAt` 改用查詢；版面與繪製的測試改驅動方式（第 8 節）；`[ui-layout-query]` | 上段 | 實作 Opus／high | 20 h |
 | B3 | 第 3.7、3.8 節；互動、文字框的測試改驅動方式；`UiRootState::runtime` → `shown` 的呼叫處（產品 4 處、`ClientTests.cpp` 約 12 處、`PerformanceOverlayTests.cpp`） | 上段（行為的承載換位置） | 實作 Opus／high | 22 h |
-| B4 | 突變（第 8.4 節）、`ui.zh-Hant.md`、dev_log；設計審查（B3 完成後）、純淨 Code Review（B4 前半）的處置 | 上段 | 實作 Opus／high；**設計審查 Opus／high**（唯讀）；**純淨 Code Review Fable／high**（機制級，`pure-code-reviewer`，只給 git 範圍） | 8 h |
+| B4 | 第 3.9 節：資料檔與嵌入（1 h）、讀法與逐欄覆蓋與錯誤（3 h）、`UiAppearance` 接進繪製、文字框、`ResolveElementReads`、省略（2 h）、`UiOptions::appearance` 與作者那份的載入、未讀好不畫（2 h）、`[ui-appearance]`（3 h）、`ui.zh-Hant.md` 的新一節（1 h） | 上段（新資料契約、公開型別） | 實作 Opus／high | 12 h |
+| B5 | 突變（第 8.4 節）、`ui.zh-Hant.md`、dev_log；設計審查（B4 完成後）、純淨 Code Review（B5 前半）的處置 | 上段 | 實作 Opus／high；**設計審查 Opus／high**（唯讀）；**純淨 Code Review Fable／high**（機制級，`pure-code-reviewer`，只給 git 範圍） | 8 h |
 
-**估時和研究頁的差**：研究頁 B 約 60 h；寫宣告時多找到三件——`world_performance_overlay` 也呼叫 `EvaluateLayout`（研究頁第 2.3 節漏了，已更正）、#472 的 `WrapBindingTests.cpp` 12 案（29 處呼叫）要改驅動方式、`ClientTests.cpp` 約 12 處讀 `UiRootState::runtime`——加同一幀查詢共 +6 h，合計約 66 h。
+**估時和研究頁的差**：研究頁 B 約 60 h；寫宣告時多找到三件——`world_performance_overlay` 也呼叫 `EvaluateLayout`（研究頁第 2.3 節漏了，已更正）、#472 的 `WrapBindingTests.cpp` 12 案（29 處呼叫）要改驅動方式、`ClientTests.cpp` 約 12 處讀 `UiRootState::runtime`——加同一幀查詢共 +6 h，合計約 66 h。修訂 1 加 B4（外觀預設值放資料）12 h，合計約 78 h。B4 放在 B3 後：繪製與文字框的程式先在 B2、B3 搬到新位置，B4 只換參數，既有繪製測試在 B3 結束時是綠的，B4 用它們證明逐像素相同。
 
 ---
 
 ## 7. 要改的文件（和實作同一個 PR）
 
-- `ui.zh-Hant.md`：第 3.1 節與 UI-RC1 已在本宣告的同一變更改好（研究頁第 10 節的 B 版）；實作時改第 4.5 節（`UiRuntime` → 純函式＋System）、第 4.6 節（元件表、System 表）、第 5 節（UI-3、UI-8～10）、第 6 節（測試表）、第 9 節（PvP 接法的 `runtime` 改 `shown`）。
+- `ui.zh-Hant.md`：第 3.1 節與 UI-RC1 已在本宣告的同一變更改好（研究頁第 10 節的 B 版）；實作時改第 4.1 節（`text_color`、`placeholder_color`、image `tint` 沒寫時的值改成「外觀資料檔的值」）、第 4.5 節（`UiRuntime` → 純函式＋System）、第 4.6 節（元件表、System 表、`UiOptions::appearance`）、新一節「外觀資料檔」（欄位、讀法、錯誤）、第 5 節（UI-3、UI-8～11）、第 6 節（測試表）、第 9 節（PvP 接法的 `runtime` 改 `shown`）。
 - `world-inspection` 等有列 UI 元件的文件：實作時查。
 - dev_log：每批同一變更。
 
@@ -190,6 +231,7 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
 | `[ui-nodes-reload]` | 換文件：舊實體全消失、新實體照新文件；焦點照 id 接回；編輯中的欄位接回（binding 沒改）／丟棄（改了）；作者 insert 的元件消失、`Add<UiNode>` observer 掛的回來；換畫布照 `default_focus` |
 | `[ui-layout-query]` | 寫 binding 後同一幀查詢的結果＝下一次 layout System 寫的 `UiComputedNode`；tooltip 的 `fit_content` 大小同一幀讀得到 |
 | `[ui-action-node]` | `UiAction::node` 是按下的那個元素實體 |
+| `[ui-appearance]` | Engine 那份寫齊（每個欄位都有）；作者那份只寫一欄時只換那一欄；不認得的欄位、型別錯、超出範圍各回錯誤且指到檔與欄位、不退回 Engine 的值；作者那份沒讀好時不畫根；執行中改 `UiAppearance` 下一幀生效 |
 
 ### 8.2 既有測試：改判定的檢證（預告）
 
@@ -209,6 +251,8 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
 
 五點（整組相同）：守的性質＝各案原本的行為；放寬的面＝無；收緊的面＝無；放寬的性質由別的判定守住＝不適用；證據＝每案期望值不變，diff 只動「怎麼跑到那個狀態」與「怎麼讀結果」（`InteractionState().focusedElement == "x"` 改成「焦點實體的 id 是 x」：同一個性質）。
 
+**B4（外觀預設值）**：不改任何既有判定。Engine 那份的值等於現在的常數，所以 (a) 的繪製案（`RuntimeTests`、`TextFieldTests`、`TextPlacementTests`、省略號的測試）在 B4 前後期望值都不變——它們就是「逐像素相同」的證據。要改期望值才過＝第 9 節第 5 條。
+
 **(b) 不受影響**：`RuntimeTests.cpp` 685（`HitTestUiLayout`）、738（版面規則的純函式）；`TextFieldTests.cpp` 155（UTF-8 輔助）、168、189（codec）；`UiValidationRuleTests.cpp`、`UiPassTests.cpp`、`UiContractTests.cpp` 的 codec 部分。
 
 **(c) 刪除：`RuntimeTests.cpp:281`「UiRuntime API misuse is a Programmer Error」**。
@@ -226,6 +270,7 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
 
 - `find` 指在 `UiRuntime.cpp` 的既有突變：改指新位置，expect 照舊；只重跑 `find` 在改動範圍的。估約 50 條。
 - 新突變約 10 條：生成順序反了、清單在中間插入而不是尾端、熱重載不接回焦點、作者元件被保留（應消失）、`UiAction::node` 給根、查詢與 layout 不同一份、項目容器排在子元素之後、略過的元素子樹仍 `shown`、換畫布不刪舊實體、`nodes` 收了清單裡的元素。預期全 killed。
+- B4 新突變約 6 條：讀 Engine 那份時漏一欄仍通過、作者那份整份取代（而不是逐欄覆蓋）、錯誤時退回 Engine 的值、未讀好時照畫、`selection_alpha` 沒乘上去、省略號讀成固定字串。既有指在 `kCaretWidth` 等常數上的突變改指資料的讀取處。
 - PR 合併前背景完整跑一次 `ui` 的突變。
 
 ---
@@ -234,13 +279,14 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
 
 任一條成立就停下、回報主會話（L17 的形式：出現就停）：
 
-1. 總工時超過 99 h（66 h 的 1.5 倍），或任一批超過它的 1.5 倍。
+1. 總工時超過 117 h（78 h 的 1.5 倍），或任一批超過它的 1.5 倍。
 2. 單一問題查超過 2 小時。
 3. 要改 Kernel（`Children` 重排＝RC 27、盯著某個實體的 observer、新的關係）。
 4. 要改 `gyo.ui` 的格式或 `ui_render`。
 5. 第 8.2 節 (a) 的任一案期望值要改才能過，或 (c) 以外還要刪測試。
 6. 產品看得到的行為（焦點、按鈕、滑桿、文字框、繪製的像素）有任何不同——熱重載後焦點接回這一項除外（第 3.5 節寫明的改進）。
-7. 動工時 `gyo2` 上呼叫 `EvaluateLayout`／`UiRootState::runtime` 的地方，比第 5.1 節列的多出一個以上的產品或 Module（I4-ui 第一段除外）。
+7. 外觀資料檔要先用 Engine 的值畫、再換成作者的（即第 3.9 節不收的備援），或要在 `gyo.ui` 裡寫外觀才做得到。
+8. 動工時 `gyo2` 上呼叫 `EvaluateLayout`／`UiRootState::runtime` 的地方，比第 5.1 節列的多出一個以上的產品或 Module（I4-ui 第一段除外）。
 
 ---
 
@@ -253,12 +299,12 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
 | picking P1（`picking` 函式庫） | **並行**，不碰同一批檔案。P1 照 Q1＝B 拿掉 `PickPart` |
 | picking P2（`world_picking`，在 #481 之後） | 並行（不碰 `ui`／`world_ui`） |
 | picking P3（UI backend） | **等本份與 P2 都合併。** backend 照 Bevy `ui_picking` 走實體的 `UiComputedNode`、讀 `Pickable` 元件；`gyo.ui` 的 `pickable` 在生成時寫成元件（`pickable` 鍵本身由 P3 加，版本照 #472 之後的號） |
-| picking P4（一般畫面走 picking） | 在 P3 之後。它改的是本份 B3 的互動 System（指標那一半），不再有翻譯層 |
+| picking P4（一般畫面走 picking） | 在 P3 之後。它改的是本份 B3 的互動 System（指標那一半），不再有翻譯層。它的 `world_ui/data/ui_pointer.defaults.json` 照本份 B4 的讀法（同目錄、同五點）；和 `ui_appearance.defaults.json` 要不要併成一份由 P4 判 |
 | I4-ui #474 第一段 | 不受影響。若比本份早合併，它的 `EvaluateLayout`／`HitTestUiLayout` 呼叫由 B2 改成同一幀查詢（語意不變，#472 的承諾照守）；若比本份晚，直接用查詢 |
 | I4-ui #474 第二段 | 等 picking P3（因此也等本份）。讀「哪一格」改成讀列實體的 `UiNode::listItem` |
 | `world_performance_overlay` | B2 改呼叫處；行為不變 |
 
-**排程**（第 9 節的停止條件之外）：#472 合併 → B1～B4（與 picking P1、#481、P2 並行）→ P3 → P4。I4-ui 第二段晚開始的時間＝本份比「#481＋P2」長的部分（研究頁第 9 節）。
+**排程**（第 9 節的停止條件之外）：#472 合併 → B1～B5（與 picking P1、#481、P2 並行）→ P3 → P4。I4-ui 第二段晚開始的時間＝本份比「#481＋P2」長的部分（研究頁第 9 節）。
 
 ---
 
@@ -274,11 +320,15 @@ UI 節點實體（v8-arch-gyo2-ui-node-entities）約 66 h
 8. 工具的預覽改走小 World，`ComposePreview`／`EvaluatePreviewLayout` 退場（現在只有測試在用）。
 9. 排字快取照舊以內容為鍵（UI-RC2 寫換的條件）。
 10. 刪 `RuntimeTests.cpp:281` 的 misuse 測試（第 8.2 節 (c)），新程式不加誤用守衛。
-11. 一個 PR、四批。
+11. 一個 PR、五批。
+12. 外觀預設值放進本份（第 3.9 節）：動到同一批函式，分開做要改兩次。
+13. 搬的範圍：`ui` Module 裡作者可能想換的外觀值全搬，含 `gyo.ui` 沒寫時在執行期才套的文字顏色、圖片 tint、placeholder 透明度，與省略號；不搬「至少 1 像素」這類下限、`gyo.ui` reader 的結構性預設（資料契約的意思）。
+14. 檔名、位置、讀法照 picking #479 第 4.6 節（`world_ui/data/*.defaults.json`、逐欄覆蓋、Engine 那份寫齊、錯誤不退回），兩邊同一種做法。
+15. 作者那份未讀好或讀失敗時不畫根，不先用 Engine 的值。
 
 ---
 
 ## 12. 檢查與核准
 
 - 動工前核准：本頁＋[動工前核准頁](ui-node-entities-start-approval.zh-Hant.md)。核准後、#472 合併後動工。
-- 合併前核准：Design Invariants 的最終文字（UI-3、UI-8～10）、第 8.2 節的實際結果、審查的處置。合併只在使用者說「合併」時由主會話做。
+- 合併前核准：Design Invariants 的最終文字（UI-3、UI-8～11）、第 8.2 節的實際結果、審查的處置。合併只在使用者說「合併」時由主會話做。

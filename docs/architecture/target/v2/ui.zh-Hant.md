@@ -1,6 +1,6 @@
 # UI（`engine/modules/ui`）與 `world_ui`、`ui_render`
 
-更新：2026-12-10（節點模型改成每個元素一個實體：第 3 節表的節點模型、互動的時點、動作三列，第 3.1 節，UI-RC1；照 [UI 節點模型研究](research/ui-node-model-research.zh-Hant.md)，使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`；實作照[事前宣告](ui-node-entities-declaration.zh-Hant.md)，**實作合併前，第 4～9 節仍是現行的 (甲) 程式**）；2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
+更新：2026-12-10（節點模型改成每個元素一個實體：第 3 節表的節點模型、互動的時點、動作三列，第 3.1 節，UI-RC1，UI-RC4 照「預設值放在資料」改（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）；照 [UI 節點模型研究](research/ui-node-model-research.zh-Hant.md)，使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`；實作照[事前宣告](ui-node-entities-declaration.zh-Hant.md)，**實作合併前，第 4～9 節仍是現行的 (甲) 程式**）；2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
 
 Owner：架構。程式：`engine/modules/ui/`（`GYO::Engine::Ui`，target `GYO::Ui`，函式庫）、`engine/modules/world_ui/`（`GYO::Engine::WorldUi`，登記單位 `WorldUiModule`，來源側）、`engine/modules/ui_render/`（`GYO::Engine::UiRender`，登記單位 `UiRenderModule`，渲染側）。行為測試：`tests/common/ui/`。
 
@@ -187,7 +187,7 @@ System（都在公開的 set `UiSet`）：
 
 - **UI-RC1**（節點模型）：〔`v8-research-ui-node-model`〕元素是實體（第 3.1 節）。出現上千列、只需要選取的清單（Godot `ItemList` 的情境，`scene/gui/item_list.h:124`），或熱重載要保留作者掛在元素上的東西的點名需求時，重比「清單項目不做成實體」與「比對差異的重載」（後者先過 Kernel RC 27）。
 - **UI-RC3**（根之間的輸入）：出現「上層的 UI 要擋住下層」或「只有一個鍵盤焦點」的點名需求時，照 Bevy 的 picking／`InputFocus` 加。
-- **UI-RC4**（外觀）：游標寬、組字底線粗、選取的透明度、文字框的內縮、slider 的幾何是 Engine 的預設外觀（照 master 的值，寫在 `UiRuntime.cpp`）；有作者要換時，照 Bevy 的 `TextCursorStyle` 做成有預設值的樣式。
+- **UI-RC4**（外觀）：〔2026-12-10 改，規則 `v8-arch-gyo2-1210-defaults-in-data-all-modules`〕游標寬、組字底線粗、選取的透明度、文字框的內縮、slider 的幾何、`gyo.ui` 沒寫時的文字顏色／圖片 tint／placeholder 透明度、省略號，放在 Engine 的預設資料檔 `world_ui/data/ui_appearance.defaults.json`（建置時嵌入）；作者用 `UiOptions::appearance` 給自己的資產 id，逐欄覆蓋整個 World 的外觀（同 Godot 的專案主題 `gui/theme/custom`，`scene/theme/theme_db.cpp:57`）。實作在 [UI 節點實體的宣告](ui-node-entities-declaration.zh-Hant.md)第 3.9 節（B4）；**合併前，值仍寫在 `UiRuntime.cpp`、`UiTextEllipsis.cpp`**。換的條件：出現同一個 World 裡要每個根或每個元素用不同外觀的點名需求（例：同一畫面兩種游標）時，照 Godot 逐節點的 `theme` 往上找（`scene/theme/theme_owner.cpp:130`）或 Bevy 逐實體的 `TextCursorStyle`（`bevy_text/src/cursor.rs:14`）重比逐根／逐元素的覆蓋。
 - **UI-RC2**（排字快取）：一幀的排字時間超過幀預算的 10%（量了才算）時，改成以元素為鍵的保留式快取。
 
 ## 6. 測試、突變
@@ -228,7 +228,7 @@ blocker 0、should 5、nit 8。報告在主 checkout `build/evidence/gyo2-sdl-u/
 | S3 | 圖集快取沒有身分，換掉來源 World 會錯 | `UiText::Id()`；`ExtractUi` 看到換了就放掉舊頁重傳；`ui.render` 加一案 |
 | S4 | 多個根之間的輸入路由沒寫 | 第 3 節、第 4.6 節寫明「給每個 `acceptsInput` 的根、不遮擋」；`ui.world` 加兩個根的案；UI-RC3 |
 | S5 | 第 9 節漏了 `window_camera`、大廳測試繞過它 | 第 9 節補 `window_camera`、`transform`；`ui.lobby` 改經 `WindowResized` → `window_camera`；寫明沒驗的範圍 |
-| N1 | 外觀常數釘在 Engine | UI-RC4（Engine 的預設外觀，有作者要換時做成樣式） |
+| N1 | 外觀常數釘在 Engine | UI-RC4（Engine 的預設外觀，有作者要換時做成樣式）；2026-12-10 照「預設值放在資料」改成 Engine 的預設資料檔、作者逐欄覆蓋（UI-RC4 現行文字） |
 | N2 | 沒有使用者的 API | 拿掉 `UiRuntime::Reset`、`UiText::CachedLayouts`；`HitTestUiLayout` 等照 master 留在公開介面（工具的預覽用） |
 | N3 | 圖片有兩條路 | 第 9 節第 9 步寫明理由 |
 | N4 | 字型加不進去用 `MissingReference`、每幀重試 | 新碼 `FontUnusable`；重試寫進限界 |

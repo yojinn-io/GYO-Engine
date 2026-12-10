@@ -36,3 +36,13 @@ Owner：研究卡「UI 節點模型」（GYO2 重建主會話開出，HANDOFF `v
 - 同一變更改 `ui.zh-Hant.md`：第 3 節表的 Bevy 引用、第 3.1 節、UI-RC1。
 - 寫宣告時查到的更正：`world_performance_overlay` 也呼叫 `EvaluateLayout`；`UiSystems::Focus` 的 label 還在（刪的是 `focus.rs`／`Interaction`）；GYO 的 observer 是全域的，作者在單一元素上用「標記元件＋全域 observer 篩 `Target()`」。估時 60 → 66 h（多出的呼叫處＋同一幀的版面查詢）。
 - 時間：約 1.5 h。
+
+## 修訂 2：外觀預設值放資料（宣告修訂 1）
+
+- 主會話轉交：使用者 2026-12-10「選 B」，「預設值放在資料、Engine 帶預設資料檔」適用所有 Module（HANDOFF `v8-arch-gyo2-1210-defaults-in-data-all-modules`；批次表〈每批的設計審查〉第 6 項）。要宣告判斷 UI-RC4 的外觀值要不要一起搬，並改 UI-RC4 的文字。
+- 判斷：搬，放進本份（新 B4，12 h；舊 B4 改 B5；合計 66 → 78 h，停止門檻 117 h）。理由：本份改寫的繪製、文字框程式就是這些值所在的地方，分開做要改兩次同一批函式。
+- 逐檔查 `ui`、`world_ui`、`ui_render`：除 UI-RC4 點名的五類，另找到執行期才套的 `gyo.ui` 沒寫時的值（文字顏色、圖片 tint、placeholder 透明度）與省略號（`UiTextEllipsis.cpp:13-14`），一起搬；「至少 1 像素」這類下限與 reader 的結構性預設不搬（理由寫在宣告第 3.9 節）。
+- 檔名與讀法照 picking #479 研究頁第 4.6 節（`world_ui/data/*.defaults.json`、逐欄覆蓋、Engine 那份寫齊、錯誤不退回）；作者那份未讀好不畫根（不收備援值，停止條件第 7 條）。新 DI UI-11、新測試 `[ui-appearance]`；既有繪製案期望值不變＝逐像素相同的證據。
+- 參考：Bevy 與 Godot 的預設外觀都寫在程式（`bevy_text/src/cursor.rs:32-40`、`scene/theme/default_theme.cpp:425-434`），本份照使用者的規則偏離；換的方式同 Godot 的專案主題（`theme_db.cpp:57`），逐根／逐元素覆蓋留給 UI-RC4。
+- 同一變更改 `ui.zh-Hant.md` 的 UI-RC4（與設計審查表 N1 的處置註記）、動工前核准頁。
+- 時間：約 1 h。
