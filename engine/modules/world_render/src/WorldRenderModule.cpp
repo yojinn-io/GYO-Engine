@@ -124,6 +124,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::NotShadowReceiver>({.name = "NotShadowReceiver"});
     r.Component<Render::ShadowFilteringMethod>({.name = "ShadowFilteringMethod"});
     r.Resource<Render::DirectionalLightShadowMap>({.name = "DirectionalLightShadowMap"});
+    r.Resource<Render::PointLightShadowMap>({.name = "PointLightShadowMap"});
     r.Resource<Render::ClearColor>({.name = "ClearColor"});
     r.Resource<Render::GlobalAmbientLight>({.name = "GlobalAmbientLight"});
     r.Resource<Render::RenderTargets>({.name = "RenderTargets"});

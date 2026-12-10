@@ -14,7 +14,9 @@
 #include <cstdint>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "engine/math/linear/Matrix4.hpp"
@@ -100,6 +102,14 @@ struct DirectionalLightShadowMap final {
 // The size a shadow map of this size is made at: the next power of two, at least 1.
 [[nodiscard]] std::uint32_t ShadowMapSizeOf(std::uint32_t size) noexcept;
 
+// The source World's Resource: the size in texels of each face of the point lights' shadow cubes (Bevy's
+// PointLightShadowMap, point_light.rs:180-191, default 1024), taken up to a power of two as DirectionalLightShadowMap's;
+// none: the default. The spot lights' shadows are layers of the directional lights' array, of its size.
+struct PointLightShadowMap final {
+    static constexpr bool kInSummary = false;
+    std::uint32_t size = 1024;
+};
+
 // On a mesh: it casts no shadow (Bevy's NotShadowCaster, bevy_light/src/lib.rs:264).
 struct NotShadowCaster final {
     static constexpr bool kInSummary = false;
@@ -122,7 +132,8 @@ struct ShadowFilteringMethod final {
     Method method = Method::Gaussian;
 };
 
-// Light from a point, every way (Bevy's PointLight, bevy_light/src/point_light.rs:49).
+// Light from a point, every way (Bevy's PointLight, bevy_light/src/point_light.rs:49). With shadowMapsEnabled it casts
+// shadows (C declaration 3.3; Design Invariant RD-21): a cube of six faces around it, from shadowMapNearZ to its range.
 struct PointLight final {
     static constexpr bool kInSummary = false;
     Color8 color{255, 255, 255, 255};
@@ -130,6 +141,13 @@ struct PointLight final {
     float intensity = 1'000'000.0F;
     // Metres; past it the light reaches nothing (its falloff reaches 0 there).
     float range = 20.0F;
+    // Bevy's defaults (point_light.rs:150-154): no shadow; the depth bias in world units along the direction towards
+    // the light, the normal bias in texels of a face, the near plane of the faces in metres (nothing nearer the light
+    // than it is drawn apart: it is drawn at the near plane).
+    bool shadowMapsEnabled = false;
+    float shadowDepthBias = 0.08F;
+    float shadowNormalBias = 0.6F;
+    float shadowMapNearZ = 0.1F;
 };
 
 // Light from a point along its forward, in a cone (Bevy's SpotLight, bevy_light/src/spot_light.rs:34): full inside
@@ -142,6 +160,12 @@ struct SpotLight final {
     float range = 20.0F;
     float innerAngle = 0.0F;
     float outerAngle = std::numbers::pi_v<float> / 4.0F;
+    // As a point light's, Bevy's defaults (spot_light.rs:140-144): the normal bias in texels of its layer of the
+    // directional lights' shadow array (DirectionalLightShadowMap's size).
+    bool shadowMapsEnabled = false;
+    float shadowDepthBias = 0.02F;
+    float shadowNormalBias = 1.8F;
+    float shadowMapNearZ = 0.1F;
 };
 
 // The source World's light from everywhere (Bevy's GlobalAmbientLight resource, bevy_light/src/ambient_light.rs:62):
@@ -161,13 +185,31 @@ struct AmbientLight final {
     float brightness = 80.0F;
 };
 
+// A light's shadow biases as its component gives them (RC-C1-7): the depth bias in world units towards the light, the
+// normal bias in texels of its shadow map (a cascade's, a cube face's, a spot light's layer's). A view's are scaled
+// to the shadow map (ViewShadowBiases, RenderCommands.hpp).
+struct ShadowBiases final {
+    float depth = 0.0F;
+    float normal = 0.0F;
+};
+
 // A directional light's shadow as the render World extracts it: its biases (DirectionalLight's) and its cascades'
 // config (its entity's CascadeShadowConfig, or the default).
-struct ExtractedShadow final {
-    float depthBias = 0.0F;
-    float normalBias = 0.0F;
+struct ExtractedDirectionalShadow final {
+    ShadowBiases biases;
     CascadeShadowConfig cascades;
 };
+
+// A point or spot light's shadow as the render World extracts it: its biases and the near plane of its views (its
+// component's shadowMapNearZ).
+struct ExtractedPunctualShadow final {
+    ShadowBiases biases;
+    float nearZ = 0.1F;
+};
+
+// A light's shadow, each kind its own (RC-C1-6): none (its shadow maps not enabled), a directional light's, a point or
+// spot light's.
+using ExtractedShadow = std::variant<std::monostate, ExtractedDirectionalShadow, ExtractedPunctualShadow>;
 
 enum class LightKind : std::uint8_t {
     Directional = 1,
@@ -190,12 +232,14 @@ struct ExtractedLight final {
     float range = 0.0F;
     float spotScale = 0.0F;
     float spotOffset = 1.0F;
+    // A spot light's cone: the angle from its axis to its edge (SpotLight::outerAngle), what its shadow's view spans.
+    float spotOuterAngle = 0.0F;
     // A directional light's orientation, unit and orthogonal: its entity's right (+X) and up (+Y) made orthogonal to
     // direction (Bevy takes the light's rotation alone, cascade.rs:221-231).
     Math::Vec3 right{1.0F, 0.0F, 0.0F};
     Math::Vec3 up{0.0F, 1.0F, 0.0F};
-    // A directional light's shadow when its shadow maps are enabled (nullopt: none; every other light).
-    std::optional<ExtractedShadow> shadow;
+    // Its shadow when its shadow maps are enabled (its kind's), else none.
+    ExtractedShadow shadow;
 };
 
 // A 3D camera's own ambient light (AmbientLight), linear, times its brightness.
@@ -217,10 +261,18 @@ struct ExtractedLights final {
     std::vector<ExtractedLight> lights;
     Math::Vec3 globalAmbient{};
     std::vector<CameraAmbient> cameras;
-    // The directional lights' shadow map size (ShadowMapSizeOf the DirectionalLightShadowMap's) and the cameras'
-    // ShadowFilteringMethods.
+    // The directional lights' shadow map size (ShadowMapSizeOf the DirectionalLightShadowMap's; the spot lights' too),
+    // the point lights' (ShadowMapSizeOf the PointLightShadowMap's) and the cameras' ShadowFilteringMethods.
     std::uint32_t shadowMapSize = 2048;
+    std::uint32_t pointShadowMapSize = 1024;
     std::vector<CameraShadowFiltering> filtering;
+};
+
+// A point or spot light's shadow this frame (C declaration 3.3 point 6): the light's entity and its shadow as every
+// view holds it (the frame draws one per light, shared by the cameras: Shadows.hpp's PlanPunctualShadows).
+struct PunctualShadow final {
+    std::uint64_t entity = 0;
+    std::variant<ViewCubeShadow, ViewSpotShadow> shadow;
 };
 
 // A light of an entity whose GlobalTransform is world, as the render World extracts it; a directional light's cascades
@@ -253,8 +305,14 @@ struct ExtractedLights final {
 // at most kMaxDirectionalLights; the point lights before the spot lights, each by source entity (Bevy's order, light.rs
 // :1256-1267: the same lights are kept from frame to frame when there are too many), at most kMaxPointLights; the
 // lights past those are left out and added to dropped. Its camera's position and exposure, its ambient light (its own,
-// else the global one) and its tonemapping curve.
-[[nodiscard]] ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped);
+// else the global one) and its tonemapping curve. A point or spot light with a shadow this frame (shadows, by entity:
+// PlanPunctualShadows's, in entity order; empty: none) holds it.
+[[nodiscard]] ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped,
+                                     std::span<const PunctualShadow> shadows);
+
+// The point and spot lights LightsFor gives one 3D camera, in its order (index i is ViewLighting::points[i]); the ones
+// it leaves out past kMaxPointLights are added to dropped. PlanPunctualShadows draws shadows for these lights only.
+[[nodiscard]] std::vector<const ExtractedLight*> PointLightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped);
 
 // The directional lights LightsFor gives one 3D camera, in its order (those whose layers it shares a bit with, by
 // source entity, at most kMaxDirectionalLights): index i is ViewLighting::directional[i].
