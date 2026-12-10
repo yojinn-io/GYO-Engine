@@ -10,7 +10,7 @@
 using namespace object_fps_pvp::test;
 namespace sim = object_fps_pvp::sim;
 
-TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the sets, the animation rules and the hit shapes") {
+TEST_CASE("world: the character digest follows the body model's id, the body, the movement, the skeleton, the clips, the profile, the masks, the animation rules and the hit shapes") {
     // The user's decision U1 (mode-config declaration 11.7). One value changed at a time: each gives another digest.
     const auto& shipped = *ShippedContent()->character;
     const std::uint64_t base = PW::CharacterDigest(shipped);
@@ -48,23 +48,32 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                       }
                   }) != base,
                   "characterDigest: the clips");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.sets[1].roles[0] = rig.sets[0].roles[0]; }) != base,
-                  "[tp-digest-sets] characterDigest: a set's clips (another weapon table)");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.sets.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the sets' count");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a set's shot span");
+    // What picks the clips (the profile with the weapons' rules), where they are in the pool, the masks, and the equipment and
+    // the weapon a player's holding means.
+    CHECK_MESSAGE(changed([](auto& rig) { rig.profile.rules.front().priority += 1; }) != base, "[tp-digest-sets] characterDigest: a rule");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.profile.rules.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the rules' count");
+    CHECK_MESSAGE(changed([](auto& rig) { std::swap(rig.binding.clips[0], rig.binding.clips[1]); }) != base,
+                  "[tp-digest-sets] characterDigest: a clip's place in the pool");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.binding.masks[0][0] = 0.5F; }) != base, "[tp-digest-masks] characterDigest: a mask's weight");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.slots.equipment.values[1] = rig.slots.equipment.values[0]; }) != base,
+                  "[tp-digest-sets] characterDigest: the equipment a holding means");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.slots.weapon.values.pop_back(); }) != base,
+                  "[tp-digest-sets] characterDigest: the weapon each holding means");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.shotSecondsByHolding[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a holding's shot span");
     // The default weapon and the fists' table (the set 3: HoldingOf the fists, the weapon table's third).
     CHECK_MESSAGE(changed([](auto& rig) { rig.defaultWeapon = "patchwood_ak/weapon.json"; }) != base,
                   "[pvp-default-weapon-digest] characterDigest: the default weapon");
-    REQUIRE(shipped.sets.size() == 4U);
-    const std::size_t shoot = static_cast<std::size_t>(object_fps_pvp::character::Clip::Shoot);
-    REQUIRE(shipped.sets[3].roles[shoot].size() == 2U);
+    const auto fistsShot = GYO::Engine::Animation::FindRule(shipped.profile, "action.unarmed_shoot");
+    REQUIRE(fistsShot.has_value());
+    REQUIRE(shipped.profile.rules[*fistsShot].source.clips.size() == 2U);
     CHECK_MESSAGE(changed([&](auto& rig) {
-                      auto& punches = rig.sets[3].roles[shoot];
+                      auto& punches = rig.profile.rules[*fistsShot].source.clips;
                       std::swap(punches[0], punches[1]);
                   }) != base,
                   "[tp-digest-fists] characterDigest: the fists' punches' order (the shot's clip picks by it)");
-    CHECK_MESSAGE(changed([&](auto& rig) { rig.sets[3].roles[shoot].pop_back(); }) != base, "[tp-digest-fists] characterDigest: one punch fewer");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[3] += 0.1; }) != base, "[tp-digest-fists] characterDigest: the fists' shot span");
+    CHECK_MESSAGE(changed([&](auto& rig) { rig.profile.rules[*fistsShot].source.clips.pop_back(); }) != base,
+                  "[tp-digest-fists] characterDigest: one punch fewer");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.shotSecondsByHolding[3] += 0.1; }) != base, "[tp-digest-fists] characterDigest: the fists' shot span");
     CHECK_MESSAGE(changed([](auto& rig) { rig.rules.walkCycleDistance += 0.1; }) != base, "characterDigest: the animation rules");
     CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
 }
@@ -111,7 +120,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->character->bodySize == ShippedContent()->character->bodySize);
     CHECK(shipped->character->scale == ShippedContent()->character->scale);
-    folder.Character("5", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character("6", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->character->bodySize;
@@ -124,7 +133,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK_MESSAGE(tall->character->scale == doctest::Approx(ShippedContent()->character->scale * 1.5F), "[pvp-character-scale] " << tall->character->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("5", R"({"eye_height": 2})");
+    folder.Character("6", R"({"eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");
@@ -137,6 +146,10 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     // Version 4 had no default weapon (an empty hand fired nothing): not read as version 5.
     folder.Character("4", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 4 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+    // Version 5 named an animation set, not a profile and masks: not read as version 6.
+    folder.Character("5", R"({"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 5 loaded");
     CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
 }
 

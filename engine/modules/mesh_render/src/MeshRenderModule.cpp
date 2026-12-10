@@ -264,6 +264,8 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
             slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(*prepass));
             if (!ssao.empty()) pass->lighting.ambientOcclusion = camera.ssaoPictures->occlusion;
             for (Render::PassCompute& compute : ssao) slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(compute));
+            // The copy of its depth the prepass makes, for a forward decal to sample (E declaration E.6.2 point 4).
+            pass->lighting.prepassDepth = camera.depthCopy;
             pass->clearDepth = false;
         }
         if (camera.ssao && !camera.ssaoPictures) ++ssaoSkipped;

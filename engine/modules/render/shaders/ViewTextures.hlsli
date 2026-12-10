@@ -9,6 +9,8 @@
 //   viewEnvironmentDiffuse   slot 2, the environment's diffuse light (C3)
 //   viewEnvironmentSpecular  slot 3, the environment's specular light (C3)
 //   viewAmbientOcclusion     slot 4, the ambient occlusion (C4), one value per pixel of the view's target
+//   viewPrepassDepth         slot 5, the camera's prepass depth (E3's forward decals), one value per pixel of the view's
+//                            target; no fallback (a draw whose shader reads it on a pass without one is not drawn)
 // A shader reads the ones it needs. The shader tool gives their registers (GYO_VIEW_TEXTURE_<slot> and
 // GYO_VIEW_SAMPLER_<slot>): it reads the shader once, then compiles it with the slots it reads right after its own
 // textures, in slot order with no gap, and the lights' buffers (Lighting.hlsli) right after them; it records those
