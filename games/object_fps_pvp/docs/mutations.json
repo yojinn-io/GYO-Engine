@@ -13310,7 +13310,7 @@
    "find": "        if (plan.into == 0 && BaseWeaponRules(step.rules, item) != nullptr) {",
    "replace": "        if (BaseWeaponRules(step.rules, item) != nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item requests: E picks up a pack*",
+   "cases": "world: item requests: E at a pack*",
    "expect": "pvp-i4m-wield-in-pack"
   },
   {
@@ -13762,8 +13762,8 @@
     "inventory-i4-search-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searched(*rules, ground, holder);",
-   "replace": "Searched(*rules, ground, holder);",
+   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);",
+   "replace": "Searchable(*rules, ground, holder);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops*",
    "expect": "pvp-i4s-no-death-stop"
@@ -13780,19 +13780,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops*",
    "expect": "pvp-i4s-no-reach-stop"
-  },
-  {
-   "id": "pvp-i4s-no-gone-stop",
-   "what": "a search goes on after its holder is picked up (no longer searched)",
-   "guards": [
-    "inventory-i4-search-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searched(*rules, ground, holder);\n        if (stays) {\n",
-   "replace": "        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive;\n        if (stays && Searched(*rules, ground, holder)) {\n",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a search stops*",
-   "expect": "pvp-i4s-no-gone-stop"
   },
   {
    "id": "pvp-i4s-forget",
@@ -13814,7 +13801,7 @@
     "inventory-i4-search-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "            std::erase_if(revealed->items, [&](const auto& entry) { return !Searched(*rules, ground, entry.first) || rootOf(entry.second) != entry.first; });\n",
+   "find": "        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops*",
@@ -13827,8 +13814,8 @@
     "inventory-i4-search-declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? Reach::Revealed : Reach::Unrevealed;\n",
-   "replace": "        return Reach::Revealed;\n",
+   "find": "        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? ItemAccess::Revealed : ItemAccess::Unrevealed;\n",
+   "replace": "        return ItemAccess::Revealed;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: what is revealed moves*",
    "expect": "pvp-i4s-take-unrevealed"
@@ -13918,11 +13905,50 @@
     "inventory-i4-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "    if (Searched(step.rules, ground, target) && step.players.Get<Searching>(used.actor)->holder != target) return;\n",
+   "find": "    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n    }\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a pack*",
    "expect": "pvp-i4s-e-picks"
+  },
+  {
+   "id": "pvp-i4s-no-start",
+   "what": "E at a container on the ground neither picks it up nor begins its search",
+   "guards": [
+    "inventory-i4-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-start"
+  },
+  {
+   "id": "pvp-i4s-drop-taken",
+   "what": "an item E took off the ground in a step is dropped by a request of the same step (left both held and on the ground)",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (step.taken.contains(op.item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up is not dropped*",
+   "expect": "pvp-i4s-drop-taken"
+  },
+  {
+   "id": "pvp-i4s-put-on-unrevealed",
+   "what": "an item put onto a slot of the searched holder whose item is not revealed is merged or told SlotTaken",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (there != nullptr && there->id != op.item && &into != &own && !revealed.Has(into.Holder(), there->id)) {\n        return MoveOutcome{ItemRefusal::NotRevealed, 0};\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp-i4s-put-on-unrevealed"
   }
  ]
 }

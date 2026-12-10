@@ -21,6 +21,7 @@ std::optional<SearchRules> ParseSearchRules(const std::string_view text, std::st
         if (!std::isfinite(rules.seconds) || !(rules.seconds > 0)) throw std::runtime_error("seconds is not a finite positive number");
         const std::string order = data::String(data::Member(json, "order"), "order");
         if (order != "slots") throw std::runtime_error("order: '" + order + "' is no order the game knows");
+        rules.order = SearchOrder::Slots;
         return rules;
     } catch (const std::exception& exception) {
         error = exception.what();

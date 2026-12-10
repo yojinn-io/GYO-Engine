@@ -12,7 +12,8 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-search 任務卡）。分支 `c
 
 - 第 1～3 步一起做（規則與 component、漏斗、可見性互相依賴：漏斗要 `Revealed` 才判得出 `NotRevealed`，可見性要漏斗放進去的件才測得到）。
 - 第 4 步：量測程式與量測。
-- 第 4 步之後**停下**：宣告第 9.2 節第 2 條（第 7 節以外的既有測試要改判定才過）。改判定的檢證寫在下面，交使用者確認後才進第 5 步（突變、設計審查、純淨 Code Review、L1）。
+- 第 4 步之後**停下**：宣告第 9.2 節第 2 條（第 7 節以外的既有測試要改判定才過）。改判定的檢證寫在下面，交使用者確認。使用者確認 B、C（side chat 原話「確認」，主會話轉交，HANDOFF `v8-arch-gyo2-1210-475-judgment-b-c`），進第 5 步。
+- 第 5 步：merge gyo2（`964ff4af5`；含 #469、#468）、相關突變、設計審查與純淨 Code Review、照審查改（宣告修訂 8）、L1。
 
 ## 做了什麼
 
@@ -67,6 +68,49 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-search 任務卡）。分支 `c
 - 宣告 4.8 的拒絕文字 `refusal.item.not_revealed`：gyo2 現在還沒有 Client 的物品拒絕文字表（卡 1 的範圍），本批沒有加。交卡 1／I4-ui。
 - 測試：`ItemRequestTests` 的共用部分搬到 `ItemTestSupport.hpp`（`SearchTests` 共用）；測試自己組的玩家補 `Searching`、`Revealed`（和 Match 生成的玩家一樣）；`Session` 可以帶 `WorldOptions` 的調整（N2 開關）。
 
+### 第 5 步 merge gyo2
+
+衝突兩處：`match_main.cpp` 的 `WorldOptions`（本批的 `spawnBytesPerTick` 與 gyo2 的 `expedition` 照欄位順序並排）；`mutations.json`（兩邊在檔尾各加條目，照 id 合併，1039 條）。之後完整建置、`ctest -L "cpu|shader"` 309/309 通過。
+
+### 第 5 步 審查之後的修正（宣告修訂 8）
+
+設計審查（Opus／high，general-purpose；給宣告與 git 範圍 `640120209..964ff4af5`）沒有 blocker。照改的：
+
+| # | 指出 | 處理 |
+| --- | --- | --- |
+| 1 | 同一步「整個撿起再丟下」：`SearchItems` 在 Last 看不到中間狀態，別人的 `Revealed` 留著，丟回地上後不必重翻 | 先照建議在漏斗清（`ForgetHolder`），補的測試卻顯示：那一步之後背包**同時有 `ItemIn` 和 `OnGround`**。Kernel 的同步點先套所有 Remove 再套所有 Insert（`engine/ecs/kernel/src/World.cpp:1000`、`:1120`），同一步撿起又 `Drop` 的件兩個都留下——I4-move 起就有、任何件都會的缺陷。改成漏斗拒絕「這一步才從地上撿起的件」的 `Drop`（`OutOfReach`），`ForgetHolder` 拿掉（撿起後 `SearchItems` 照舊停、忘）。測試「a pack picked up is not dropped in the same step…」`[pvp-i4s-drop-taken]`，突變 `pvp-i4s-drop-taken`。交主會話：I4-move 的缺陷 |
+| 2 | 放進搜的容器時，格裡原有的件沒翻出也照樣合併（放的人的件併進看不到的疊）或回 `SlotTaken`（透露那格有東西） | 回 `NotRevealed`（排在 `BadCount` 之後、`SlotTaken` 之前）。`[pvp-i4s-put-on-unrevealed]`，突變同名 |
+| 3 | 檔頭註解寫 PostUpdate | 改成 Last，宣告補修訂 8 |
+| 4 | N2 的接線只看資源，沒看行為 | 加：限制設成 256 時進場的 `spawnsDeferred > 0`、不設時 0（`[pvp-i4s-spawn-budget]`）。`match_main` 把 `MatchConfig` 填進 `WorldOptions` 那一行和 `handInTimeoutSeconds` 同寫法，不另抽函式 |
+| 6 | Q1 C 在「持ちきれない」時沒有測試 | 「a second E at the pack searched that does not fit…」`[pvp-i4s-e-no-room]`：不撿、搜照舊、接著翻下一件 |
+| 7 | 宣告第 7 節的位置和實際不一致 | 宣告修訂 8 第 (4) 點 |
+
+不改：5（T3）——要量每 tick 新實體的位元組得動 net Module（宣告第 9.2 節第 5 條）；6 的另外兩項（Client 層看「自己放的」、A 拿走之後的可見性）由 Match 層的 `Revealed` 判定與 I4-move 的可見性測試守，記為缺口。
+
+純淨 Code Review（Fable 5.2／high，`pure-code-reviewer`；prompt 只給範圍 `640120209..964ff4af5`，只從 git 讀）沒有確定的 bug。
+
+本批照改：
+
+| # | 指出 | 處理 |
+| --- | --- | --- |
+| 1 | 「E 對容器是搜還是撿」分寫在 `MoveItems`、`SearchItems`、Client 提示三處，靠 stage 先後成立 | 共用 `EStartsSearch`（`Search.hpp`），E 只由 `MoveItems` 處理：開始搜寫 `Searching{holder, 0}`（`MovePlayers` 的 `Searching` 改成 `Write`），`SearchItems` 不讀 `Interacted`、照 `next == 0` 設時間（時間不變）。不這樣改時，`MoveItems` 撿起的那個 E 會被 `SearchItems` 在下一個 stage 再讀一次（新測試抓到）。突變 `pvp-i4s-no-start` |
+| 3（部分） | `PickUp` 直接解參考 `Get<Searching>`，actor 不一定有 | `EStartsSearch` 收指標，沒有時當成沒在搜 |
+| 4 | `order` 讀檔後沒寫進規則、`SearchOrderOf` 不讀它 | parser 寫入，`SearchOrderOf` 依它分派（現在只有 `Slots`） |
+| 5（部分） | 同一個 predicate 寫兩次、每步先算翻出順序、`rootOf` 沒有層數上限 | 取名 `stale`；時間沒到不算順序；`rootOf` 最多走 `kMaxCarriedDepth` 層 |
+| 6（部分） | `Searched` 讀起來像「已搜過」；`Reach` 和專案裡的距離撞名、帶 flag 參數 | `Searchable`；`ItemAccess`，拆成 `accessToItem`／`accessToHolder` |
+| 11（部分） | `kItemRefusals = 12` 要手動同步；接線測試寫死 2048 | 從最後一個 enumerator 推出；N2 的行為測試用任意值 256 |
+
+交主會話（結構，影響範圍大於本批）：
+
+| # | 指出 | 我的看法 |
+| --- | --- | --- |
+| 2 | GroundItems 與 Search 互相依賴；held tree（`HeldTree` 等）關在 `GroundItems.cpp`，搜的那邊重建一次 | 同意。和 I4-move 純淨 Code Review 第 1、4～6、8、11 點（`PlanMove`、樹的走訪、拆檔）是同一張重構卡：held tree 獨立成最下層 |
+| 3 | 玩家的 component 由兩個生成點與四個測試 fixture 各自手抄 | 同意，一個 player bundle 的出處。不只本批的兩個 component，所有玩家 component 都是這樣，另開 |
+| 8 | `Revealed` 用無名 pair，旁邊 `ShowPlayers` 的 pair 方向相反 | 同意，具名 struct；牽動 codec，和 2 一起 |
+| 9 | `Revealed`、`Searching.next` 複製到 Client，production 沒有讀者；`Revealed` 每次變動整個重送 | I4-ui 用 `Searching`（進度）；`Revealed` 要不要送，交 I4-ui 判斷（Client 可以從「件有沒有送來」知道翻出了什麼） |
+| 10、13 | `Carry` 混三件事；測試的 `Session` 參數過多、`SearchBudget` 的情境分支 | 同 2 的重構卡；測試結構另記 |
+| 12 | `spawn_bytes_per_tick` 不能寫「不限制」 | 宣告 4.7 定「正整數、必填」，照宣告 |
+
 ## 改判定的檢證（交使用者確認；宣告第 9.2 節第 2 條）
 
 ### A. 宣告第 7 節的改判定（宣告寫在 `PickupTests.cpp`，實際在 `ItemRequestTests.cpp`）
@@ -103,7 +147,12 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-search 任務卡）。分支 `c
 ## 驗證（本機 macOS x86_64，`test` preset）
 
 - 完整建置無錯誤；`ctest -L "cpu|shader" -j4`：307/307 通過（含 `object_fps_pvp.world`、`client`，`world: search*` 8 案）。
-- 突變、設計審查、純淨 Code Review、L1：第 5 步，等改判定確認後做。
+- merge gyo2 之後：`ctest -L "cpu|shader" -j4` 309/309。審查修正之後：309/309；核心 PvP 再跑一次（`core_after2.txt`），`res`、coverage、`own`、`land`、`fall`、`lone` 行仍和改前相同。
+- 突變（D184，只跑相關的；log 在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-search/`）：
+  - 第一輪（merge 後，`mut_related.log`）：選出 56 條（新的 15 條、`find` 在本批改動範圍的、殺它的測試被改的）。`pvp-character-not-shown` 的 `cases` 是 `client:*`，整個 client 測試超過 runner 的 300 秒，基準就逾時——它只是因為 `client:*` 也配到本批新的 client 測試才被選進來，拿掉後 55 條：54 killed，`pvp-i4s-no-gone-stop` wrong_failure。
+  - 審查修正之後第一次（57 條）：53 killed。`pvp-i4m-wield-in-pack` no_case（它的 `cases` 指的測試在本批改了名，改 `cases`）；`pvp-i4s-keep-root` survived（「件被別人拿走後忘掉」沒有判定在看，在搶同一件的案例補）；`pvp-i4s-no-gone-stop` survived（撿起後沒有碰撞盒，reach 檢查蓋過 `Searchable`，是等價突變，刪掉）；`pvp-i4s-forget-same-step` survived——查出同步點「先 Remove 後 Insert」的缺陷（上表設計審查第 1 點）。
+  - 修正之後（`mut_review_fixes.log`，56 條：改到的檔的全部突變、`pvp-i4s-*`、`pvp-i4m-wield-in-pack`）：56/56 killed。
+- 交主會話：`pvp-character-not-shown`（`client:*`）在 gyo2 上基準就超過 300 秒，合併前的完整重跑也會卡在基準；本批的完整重跑先排除它。
 
 ## 還沒做的（第 5 步與之後）
 

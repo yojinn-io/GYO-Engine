@@ -273,7 +273,7 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
 // The players as the moves read and write them: where each stands (a drop), whether it lives, what it holds in hand
 // and when it last picked something up; what it searches and what has been revealed to it (world/Search.hpp).
 using MovePlayers =
-    K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<PickupRecord>, K::Read<Searching>, K::Write<Revealed>>;
+    K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
@@ -304,7 +304,7 @@ struct MoveStep final {
 // no longer searched (picked up, in this step too).
 HeldTree* SearchedTree(MoveStep& step, const K::EntityId actor) {
     const K::EntityId holder = step.players.Get<Searching>(actor)->holder;
-    if (holder == 0 || step.taken.contains(holder) || !Searched(step.rules, step.ground, holder)) return nullptr;
+    if (holder == 0 || step.taken.contains(holder) || !Searchable(step.rules, step.ground, holder)) return nullptr;
     auto found = step.searched.find(holder);
     if (found == step.searched.end()) {
         const std::vector<sim::EquipmentSlot>& own = step.rules.items[step.ground.Get<Item>(holder)->definition].container;
@@ -354,8 +354,9 @@ std::uint32_t Merge(MoveStep& step, HeldTree& fromTree, HeldEntry& from, HeldTre
     return added;
 }
 
-// Where an id is for the actor: its own tree, the searched holder's tree (revealed to it or not), or neither.
-enum class Reach : std::uint8_t { Own, Revealed, Unrevealed, None };
+// What the actor may do with an id: it is in its own tree, in the searched holder's tree (revealed to it or not), or
+// in neither.
+enum class ItemAccess : std::uint8_t { Own, Revealed, Unrevealed, None };
 
 // The item and what is inside it go to a slot of a holder in another tree (or the same); what goes into the searched
 // holder's tree from the actor's is revealed to it (it knows what it put there; declaration 4.5).
@@ -384,22 +385,31 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, HeldTree& own, c
                                                 const Walls& walls, const ItemOp& op) {
     HeldTree* searched = SearchedTree(step, actor);
     const Revealed& revealed = *step.players.Get<Revealed>(actor);
-    const auto reach = [&](const K::EntityId id, const bool holder) {
-        if (holder ? own.Holds(id) : own.Find(id) != nullptr) return Reach::Own;
-        if (searched == nullptr || !(holder ? searched->Holds(id) : searched->Find(id) != nullptr)) return Reach::None;
-        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? Reach::Revealed : Reach::Unrevealed;
+    const auto revealedOr = [&](const K::EntityId id) {
+        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? ItemAccess::Revealed : ItemAccess::Unrevealed;
     };
-    const Reach item = reach(op.item, false);
-    if (item == Reach::None) {
+    const auto accessToItem = [&](const K::EntityId id) {
+        if (own.Find(id) != nullptr) return ItemAccess::Own;
+        return searched != nullptr && searched->Find(id) != nullptr ? revealedOr(id) : ItemAccess::None;
+    };
+    const auto accessToHolder = [&](const K::EntityId id) {
+        if (own.Holds(id)) return ItemAccess::Own;
+        return searched != nullptr && searched->Holds(id) ? revealedOr(id) : ItemAccess::None;
+    };
+    const ItemAccess item = accessToItem(op.item);
+    if (item == ItemAccess::None) {
         // Held by another, on the ground or made in this step by another: out of reach; removed or never there: gone.
         const bool there = (step.items.Contains(op.item) || step.ground.Contains(op.item) || step.made.contains(op.item)) &&
                            !step.removed.contains(op.item);
         return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
     }
-    HeldTree& source = item == Reach::Own ? own : *searched;
+    HeldTree& source = item == ItemAccess::Own ? own : *searched;
     const HeldEntry from = *source.Find(op.item);
     if (op.kind == ItemOpKind::Drop) {
-        if (item == Reach::Unrevealed) return MoveOutcome{ItemRefusal::NotRevealed, 0};
+        if (item == ItemAccess::Unrevealed) return MoveOutcome{ItemRefusal::NotRevealed, 0};
+        // Taken off the ground in this step: the sync point applies every remove before every insert, so taking it off
+        // and putting it back in one step would leave it both held and on the ground. Not in the actor's hands until then.
+        if (step.taken.contains(op.item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};
         auto place = DropPlace(walls, step.rules, body);
         if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
         step.commands.Remove<ItemIn>(op.item);
@@ -408,10 +418,10 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, HeldTree& own, c
         if (&source == &own) LeaveHand(step, own, actor, from);
         return MoveOutcome{};
     }
-    const Reach to = reach(op.holder, true);
-    if (to == Reach::None) return MoveOutcome{ItemRefusal::OutOfReach, 0};
-    if (item == Reach::Unrevealed || to == Reach::Unrevealed) return MoveOutcome{ItemRefusal::NotRevealed, 0};
-    HeldTree& into = to == Reach::Own ? own : *searched;
+    const ItemAccess to = accessToHolder(op.holder);
+    if (to == ItemAccess::None) return MoveOutcome{ItemRefusal::OutOfReach, 0};
+    if (item == ItemAccess::Unrevealed || to == ItemAccess::Unrevealed) return MoveOutcome{ItemRefusal::NotRevealed, 0};
+    HeldTree& into = to == ItemAccess::Own ? own : *searched;
     const std::span<const sim::EquipmentSlot> slots = into.SlotsOf(op.holder);
     if (op.slot == 0 || op.slot > slots.size()) return MoveOutcome{ItemRefusal::NoSuchSlot, 0};
     const std::vector<std::string>& kinds = step.rules.items[from.item.definition].slots;
@@ -420,6 +430,10 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, HeldTree& own, c
     if (into.DepthOf(op.holder) + source.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};
     if (op.kind == ItemOpKind::Split && (!from.count || op.count == 0 || op.count >= *from.count)) return MoveOutcome{ItemRefusal::BadCount, 0};
     HeldEntry* there = into.In(op.holder, op.slot);
+    // An item in the slot not revealed to the actor is not touched (not merged onto, nor told of by SlotTaken).
+    if (there != nullptr && there->id != op.item && &into != &own && !revealed.Has(into.Holder(), there->id)) {
+        return MoveOutcome{ItemRefusal::NotRevealed, 0};
+    }
     const bool merges = there != nullptr && there->id != op.item && there->item.definition == from.item.definition && there->count && from.count;
     if (op.kind == ItemOpKind::Move) {
         if (there != nullptr && there->id == op.item) return MoveOutcome{};
@@ -458,23 +472,27 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, HeldTree& own, c
 }
 
 // E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
-// A holder searched (a container on the ground) is picked up only by an actor searching it (its first E starts the
-// search: SearchItems), whole with what is inside it as the step has left it (inventory-i4-search declaration 4.5, the
-// user's Q1 C).
+// E at a container on the ground the actor is not searching begins its search (EStartsSearch; SearchItems goes on with
+// it); the container it searches is picked up whole with what is inside it as the step has left it
+// (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C).
 void PickUp(MoveStep& step, HeldTree& tree, const Interacted& used) {
     K::Query<K::Read<Item>, K::Read<OnGround>>& ground = step.ground;
     const K::EntityId target = used.target;
     if (!ground.Contains(target) || step.taken.contains(target)) return;
-    const auto searched = step.searched.find(target);
-    if (Searched(step.rules, ground, target) && step.players.Get<Searching>(used.actor)->holder != target) return;
     const Item item = *ground.Get<Item>(target);
+    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {
+        // Its search begins (another it was searching stops); SearchItems times the first item.
+        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};
+        return;
+    }
+    const auto searchedTree = step.searched.find(target);
     std::optional<std::uint32_t> count;
     if (const auto found = step.counts.find(target); found != step.counts.end()) {
         count = found->second;
     } else if (const Stack* stack = step.stacks.Get<Stack>(target)) {
         count = stack->count;
     }
-    const std::uint32_t height = searched != step.searched.end() ? searched->second.HeightOf(target) : HeldHeight(step.held, target);
+    const std::uint32_t height = searchedTree != step.searched.end() ? searchedTree->second.HeightOf(target) : HeldHeight(step.held, target);
     const PickupPlan plan = PlanPickup(step.rules, tree.Entries(), item, count, height);
     if (plan.refused) return;
     std::uint32_t merged = 0;
@@ -495,7 +513,7 @@ void PickUp(MoveStep& step, HeldTree& tree, const Interacted& used) {
         // The item and what is inside it join the tree.
         tree.Add(HeldEntry{target, plan.slot, item, merged != 0 ? std::optional{*count - merged} : count, plan.into});
         const std::vector<HeldEntry> contents =
-            searched != step.searched.end() ? searched->second.Entries() : HeldEntries(step.held, step.items, step.stacks, target);
+            searchedTree != step.searched.end() ? searchedTree->second.Entries() : HeldEntries(step.held, step.items, step.stacks, target);
         for (HeldEntry inside : contents) {
             if (inside.in == 0) inside.in = target;
             tree.Add(inside);

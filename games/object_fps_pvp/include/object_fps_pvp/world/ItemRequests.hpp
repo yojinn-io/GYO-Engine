@@ -78,7 +78,7 @@ enum class ItemRefusal : std::uint8_t {
     // Added after the others: the codec's numbers stay (0: done; otherwise the reason + 1).
     NotRevealed = 11,
 };
-inline constexpr std::uint8_t kItemRefusals = 12;
+inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::NotRevealed) + 1;
 
 // Client -> Match: the Client's number for the request (its own: unique for the user, in no order) and the operation.
 struct ItemRequest final {

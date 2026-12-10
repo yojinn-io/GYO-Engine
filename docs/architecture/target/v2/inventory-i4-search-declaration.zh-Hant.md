@@ -20,6 +20,8 @@
 
 修訂 7（2026-12-10）：I4-death 通知 #476 Q2 定 D（#476 修訂 4，`f3e1aa54e`，I4 統合 S11 已照使用者核准的稿改）：新 set `ItemMoveSet`，label 在 `GroundItems.hpp`；成員 `LeaveCorpses` → `MoveItems`。本批的拿與放都在 `MoveItems` 裡，所以已經在這個 set 裡；`SearchItems` 不改物品位置，不入 set。另記：屍體在死亡那一步的同步點才出現，翻找從下一步起才能開始。改第 9.3 節。
 
+修訂 8（2026-12-10）：實作與第 5 步審查之後（設計審查 Opus／high、純淨 Code Review Fable／high；不是新的使用者決定，合併前核准時確認）。(1) `SearchItems` 放在 FixedUpdate 的 `Last`，不是 PostUpdate：Kernel 的指令在 stage 結尾才套用，同在 PostUpdate 會讀到 `MoveItems` 還沒套用的 `ItemIn`，把放的人剛翻出的件清掉；「在 `MoveItems` 之後」的意思不變。(2) 設計審查第 1 點：同一步「整個撿起再丟下」時，`SearchItems` 看不到中間狀態，別人的 `Revealed` 不會被忘掉。查下去是 I4-move 起就有的缺陷：Kernel 的同步點先套所有 Remove、再套所有 Insert（`engine/ecs/kernel/src/World.cpp:1000`、`:1120`），同一步「E 撿起（拿掉 `OnGround`、插 `ItemIn`）再 `Drop`（拿掉 `ItemIn`、插 `OnGround`）」的件最後兩個都有（任何件都會，本批的測試抓到）。漏斗拒絕「這一步才從地上撿起的件」的 `Drop`（`OutOfReach`：它還不在手上）；這一步就不會出現，撿起後由 `SearchItems` 照 4.4 第 2 條停、照 4.2 忘（4.5）。(3) 設計審查第 2 點：放進去的格裡原本有件、而且還沒翻給自己 → `NotRevealed`（不合併、不回 `SlotTaken`；看不到的件不能碰，也不透露那格有東西），排在 `BadCount` 之後、`SlotTaken` 之前（4.5）。(4) 第 7 節照實際：宣告預期的改判定在 `ItemRequestTests.cpp`；另有兩處超出第 7 節（`HandInTests` 拒絕原因的邊界、`PickupTests` 守恆 (f)），使用者已確認（HANDOFF `v8-arch-gyo2-1210-475-judgment-b-c`）。(5) 量測程式的執行檔照同組名字叫 `gyo_object_fps_pvp_search_budget`；T3 沒有直接量（要量每 tick 新實體的位元組得動 net Module，第 9.2 節第 5 條），N2 的逐 tick 上限由 net 的測試守。(6) 4.8 的拒絕文字：gyo2 還沒有 Client 的物品拒絕文字表，本批沒加，交卡 1／I4-ui。(7) 純淨 Code Review 第 1 點：「這個 E 是搜還是撿」原本 `MoveItems` 與 `SearchItems` 各判一次（Client 的提示再判一次），改成共用的 `EStartsSearch`，而且 E 只由 `MoveItems` 處理——E 對沒在搜的地上容器時寫 `Searching{holder, 0}`，`SearchItems` 不讀 `Interacted`，照 `next == 0` 的路徑在同一步設 `next = now + 一件的 tick 數`（時間和原本相同）。不這樣改時，`MoveItems` 撿起的那個 E，`SearchItems` 在下一個 stage 又讀一次（本機測試抓到）。改第 3.1、4.1、4.4、4.5、6、7 節。
+
 ---
 
 ## 0. 結論先講
@@ -88,7 +90,7 @@
 
 - 規則：`search` 種類（共通、兩端必填）、`sim::SearchRules` 與讀檔、`rules/search_rules.json`、`rulesDigest`（格式標籤加一）。
 - 狀態：`Searching`、`Revealed` 兩個 component（權威寫、不回滾、私下送給自己的連線）與 codec。
-- System `SearchItems`（Match 與 Local，FixedUpdate/PostUpdate，在 `MoveItems` 之後）：開始、照順序與時間翻出、打斷、整理 `Revealed`。
+- System `SearchItems`（Match 與 Local，FixedUpdate/Last，在 `MoveItems` 那個 stage 結尾的同步點之後；修訂 8）：開始、照順序與時間翻出、打斷、整理 `Revealed`。
 - 漏斗 `MoveItems` 的擴充：「碰得到」、`NotRevealed`、放進正在搜的 holder、（Q1 C）正在搜時再按 E 撿起整個。
 - 可見性：`ShowPlayers` 加「最外層 holder 不是玩家時只給 `Revealed` 有它的」；自己的 `Searching`、`Revealed` 私下送。
 - N2：`match/match.json` 的 `replication.spawn_bytes_per_tick` → `WorldOptions` → `NetEntry::SpawnBytesPerTick`。
@@ -112,7 +114,7 @@
 ### 4.1 搜的對象與開始
 
 - **搜的對象**：不是玩家的 holder——(a) 地上（`OnGround`）的物品、定義有 `container`；(b) I4-death 的屍體（有 `Corpse` 的實體；I4-death 合併後加一行，交互所需的 component 由本批放，3.1）。沒有內容也是搜的對象（翻不出東西、立刻沒有下一件）。
-- **開始**：`Interacted{actor, target}` 的 target 是搜的對象，而且 actor 沒有正在搜它 → `Searching{target, next}`，next＝這一 tick＋`seconds` 換成的 tick 數（`sim::TicksFor`）。正在搜別的 → 換成搜這個（原來的停下）。焦點與距離就是 `FindInteraction` 的（研究 Q1 A：和提示共用同一個判定），不另寫一套。
+- **開始**：`Interacted{actor, target}` 的 target 是搜的對象，而且 actor 沒有正在搜它 → `Searching{target, next}`，next＝這一 tick＋`seconds` 換成的 tick 數（`sim::TicksFor`）。正在搜別的 → 換成搜這個（原來的停下）。修訂 8：這一步由 `MoveItems` 做（寫 `Searching{target, 0}`，同一步的 `SearchItems` 照 `next == 0` 設成這一 tick＋`seconds`），判斷是共用的 `EStartsSearch`。焦點與距離就是 `FindInteraction` 的（研究 Q1 A：和提示共用同一個判定），不另寫一套。
 - **E 在地上的容器上不再直接撿**：`MoveItems` 的 `PickUp` 碰到搜的對象時不撿（Q1 選 C：actor 正在搜它時才撿；選 A：一律不撿；選 B：照舊撿，搜改由長按 E 開始）。
 
 ### 4.2 狀態（S12 的欄位細節）
@@ -154,7 +156,7 @@ rules/search_rules.json   { "version": 1, "seconds": 0.5, "order": "slots" }
 每一步 `SearchItems` 先檢查，下列任一成立就拿掉 `Searching`（物品不動、`Revealed` 留著）：
 
 1. 搜的人不是活著（`PlayerCombat.life`）。
-2. holder 不在了，或不再是搜的對象（被撿起：有了 `ItemIn`、沒了 `OnGround`）。
+2. holder 不在了，或不再是搜的對象（被撿起：有了 `ItemIn`、沒了 `OnGround`）。同一步撿起又丟下不會發生（修訂 8：漏斗拒絕這一步才撿起的件的 `Drop`），所以 `SearchItems` 一定看得到「被撿起」。
 3. 離開：眼睛（`ViewRay` 的起點）到 holder 的碰撞盒最近點，超過 holder 的交互距離（`InteractionReach`，沒有就用規則的 `interaction.reach`）——和開始時同一個距離。不看視線方向：開著畫面時不瞄準（I4-ui 放開游標）。
 4. 開始搜別的（4.1）。
 
@@ -170,8 +172,8 @@ Q2 定 A（修訂 6）：除了這四條沒有別的停法——不加 `StopSear
   - 從自己拖到正在搜的 holder：`Move{item, holder＝正在搜的 holder，或它樹裡已翻給自己的容器, slot}`。
   - 拒絕：還沒翻出的回 `NotRevealed`。不在正在搜的 holder 下，或搜已經停了，回 `OutOfReach`。搜停了以後 `Revealed` 還在、件也還看得到，但拿不到；所以 I4-ui 的右欄跟著 `Searching.holder` 開關（4.8）。
 - **拒絕原因加一種 `NotRevealed`**（件在正在搜的 holder 下、還沒翻給自己），排在 `OutOfReach` 之後、`NoSuchSlot` 之前；不在正在搜的 holder 下的照舊 `OutOfReach`。enum 的值 11（加在最後，codec 的「0＝成功」不動，I4-move 修訂 5）。
-- **放進正在搜的 holder**：照 I4-move 的搬、拆疊（格的種類、環、層數照舊檢查）；放進去的件同一步加進放的人的 `Revealed`（自己放的自己知道），別人照樣要翻。
-- **丟下**：已翻出的件可以直接丟到腳前（同 I4-move 的 `Drop`）。
+- **放進正在搜的 holder**：照 I4-move 的搬、拆疊（格的種類、環、層數照舊檢查）；放進去的件同一步加進放的人的 `Revealed`（自己放的自己知道），別人照樣要翻。目標格裡原本有件、還沒翻給自己 → `NotRevealed`（修訂 8；排在 `BadCount` 之後、`SlotTaken` 之前）。
+- **丟下**：已翻出的件可以直接丟到腳前（同 I4-move 的 `Drop`）。這一步才從地上撿起的件不能在同一步丟下 → `OutOfReach`（修訂 8）。
 - **（Q1 選 C）再按 E**：actor 正在搜這個地上的容器時，它的 `Interacted` 照 I2 的撿起處理（整個連內容、`PlanPickup`）；撿起後 holder 不再是搜的對象，下一步 `SearchItems` 照 4.4 第 2 條停下。屍體不能撿：再按 E 什麼都不做。
 - 讀 `Searching`、`Revealed` 放進 `MovePlayers` 這個 Query（不加參數：`MoveItems` 已有 15 個，上限 16）。「這一步已經動過的」照 I4-move 的帳本：同一步先拿走的件，後面的人看到 `OutOfReach` 或 `Gone`。
 - 同一步兩人搶同一件（兩人都翻出了）：照 I4-move 的固定順序（id 小的拿到），防複製第 4 條不另寫。
@@ -264,6 +266,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 
 ## 7. 判定與比對值
 
+- 修訂 8：實際的位置與超出本節的兩處見開頭修訂 8 第 (4) 點與 dev_log `2026_12_10_gyo2_inventory_i4_search` 的「改判定的檢證」。
 - **既有測試的判定**：Q1 選 A 或 C 時，`PickupTests.cpp` 裡「E 撿起地上的背包（空的、帶內容的）」要改成先 E 開始搜、再撿（C：再按一次 E；A：送 `Move` 請求）。這是改判定：①守的性質：地上的容器整個連內容到撿的人的樹、內容的 `ItemIn` 不動、放法照 `PlanPickup`；②緩的面：第一次 E 不再撿（改成開始搜）；③緊的面：新增「第一次 E 只開始搜、背包還在地上」；④緩的部分由新的 `SearchTests` 的「第一次 E 開始搜」與原案（第二次 E 之後的判定逐字不變）守；⑤證據：實作時附 diff 與本機結果。照「改判定的檢證」交使用者確認。Q1 選 B 時不改。其他既有判定不改（不搜的時候行為不變）。
 - **核心 PvP**（`object_fps_pvp_core_script`）：沒有人翻找、地上沒有容器；`res` 行與 coverage 行改前改後逐行相同。`rulesDigest` 因 `search` 而變、net 的協議 hash 因新的兩個複製 component 而變（預期）。N2＝2048 若改變了腳本的行 → 停（第 9.2 節）。照「一台機器上比改前改後」，用這台 Mac。
 

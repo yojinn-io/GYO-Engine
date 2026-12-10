@@ -68,8 +68,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.name = definition.id;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) {
-            const PW::Searching* searching = world.Get<PW::Searching>(own);
-            shown.search = !definition.container.empty() && (searching == nullptr || searching->holder != id);
+            shown.search = PW::EStartsSearch(definition, world.Get<PW::Searching>(own), id);
             shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
         }
         ground.push_back(std::move(shown));

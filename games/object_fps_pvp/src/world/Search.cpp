@@ -14,7 +14,6 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
-#include <map>
 #include <string>
 
 namespace object_fps_pvp::world {
@@ -42,9 +41,14 @@ void HashValue(K::Hasher& h, const Revealed& v) {
 
 std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const std::span<const HeldEntry> held, const std::span<const sim::EquipmentSlot> own) {
     std::vector<K::EntityId> order;
-    for (const HeldPlace& place : PlacesInOrder(rules, held, own)) {
-        const auto found = std::find_if(held.begin(), held.end(), [&](const HeldEntry& entry) { return entry.in == place.in && entry.slot == place.slot; });
-        if (found != held.end()) order.push_back(found->id);
+    switch (rules.tables.search.order) {
+    case sim::SearchOrder::Slots:
+        for (const HeldPlace& place : PlacesInOrder(rules, held, own)) {
+            const auto found =
+                std::find_if(held.begin(), held.end(), [&](const HeldEntry& entry) { return entry.in == place.in && entry.slot == place.slot; });
+            if (found != held.end()) order.push_back(found->id);
+        }
+        break;
     }
     return order;
 }
@@ -115,45 +119,39 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
 // The authority, FixedUpdate/Last: after the sync point that ends PostUpdate, so the step's moves (MoveItems' commands)
 // and pickups are applied when it reads where each item is (declaration 4.1-4.4). For each player, by ascending id:
 //   - what is revealed to it is forgotten where the item's outermost holder is no longer the holder it was revealed
-//     under, or that holder is no longer searched (picked up, taken away: dropped again, it is searched anew);
-//   - E at a holder searched that it is not searching starts that search (another one it was searching stops): the
-//     first item after the search rules' seconds (none waits when nothing is left to reveal);
-//   - a search stops when the player is not alive, the holder is no longer searched or the player is out of its reach;
-//     what is revealed stays;
+//     under, or that holder is no longer searchable (a holder picked up: MoveItems forgot it already);
+//   - a search MoveItems began this step (E at a holder searchable: Searching{holder, 0}) waits the search rules' seconds
+//     for its first item (none waits when nothing is left to reveal);
+//   - a search stops when the player is not alive, the holder is no longer searchable or the player is out of its reach;
+//     what is revealed stays (on the step it begins too);
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
 //     none when nothing is left. An item put into the holder later (by another player) waits seconds too.
 // A step reveals at most one item to a player. Nothing about the items themselves changes.
-K::SystemResult SearchItems(K::MessageReader<Interacted> interacted, Searchers searchers, SearchGroundQuery ground, PickupHeldQuery held,
+K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, PickupHeldQuery held,
                             PickupInQuery items, K::Query<K::Read<Stack>> stacks, HolderBoxes boxes, Reaches reaches, K::Res<GameRules> rules,
                             K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t each = sim::TicksFor(rules->tables.search.seconds, static_cast<std::uint64_t>(time->delta));
-    std::map<K::EntityId, K::EntityId> started;
-    for (const Interacted* used : interacted.Read()) {
-        if (Searched(*rules, ground, used->target)) started[used->actor] = used->target;
-    }
+    // An item's outermost holder (a tree is no deeper than kMaxCarriedDepth).
     const auto rootOf = [&](K::EntityId id) {
-        while (const ItemIn* up = items.Get<ItemIn>(id)) id = up->holder;
+        for (std::uint32_t depth = 0; depth <= kMaxCarriedDepth; ++depth) {
+            const ItemIn* up = items.Get<ItemIn>(id);
+            if (up == nullptr) break;
+            id = up->holder;
+        }
         return id;
+    };
+    const auto stale = [&](const std::pair<K::EntityId, K::EntityId>& entry) {
+        return !Searchable(*rules, ground, entry.first) || rootOf(entry.second) != entry.first;
     };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);
-        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), [&](const auto& entry) {
-                return !Searched(*rules, ground, entry.first) || rootOf(entry.second) != entry.first;
-            })) {
-            std::erase_if(revealed->items, [&](const auto& entry) { return !Searched(*rules, ground, entry.first) || rootOf(entry.second) != entry.first; });
-        }
+        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);
         auto searching = searchers.GetMut<Searching>(player);
-        if (const auto start = started.find(player); start != started.end() && start->second != searching.Read().holder) {
-            const K::EntityId holder = start->second;
-            const bool waits = NextUnrevealed(OrderOf(*rules, ground, held, items, stacks, holder), revealed.Read(), holder) != 0;
-            searching.Get() = Searching{holder, waits ? now + each : 0};
-            continue;
-        }
         const K::EntityId holder = searching.Read().holder;
         if (holder == 0) continue;
         const PlayerBody& body = *searchers.Get<PlayerBody>(player);
-        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searched(*rules, ground, holder);
+        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);
         if (stays) {
             auto within = WithinReach(*rules, body, boxes, reaches, holder);
             if (!within) {
@@ -165,14 +163,14 @@ K::SystemResult SearchItems(K::MessageReader<Interacted> interacted, Searchers s
             searching.Get() = Searching{};
             continue;
         }
-        const std::vector<K::EntityId> order = OrderOf(*rules, ground, held, items, stacks, holder);
         const std::uint64_t next = searching.Read().next;
+        if (next != 0 && now < next) continue;
+        const std::vector<K::EntityId> order = OrderOf(*rules, ground, held, items, stacks, holder);
         if (next == 0) {
-            // Something put in since the last was revealed waits its seconds too.
+            // A search begun this step (MoveItems), or something put in since the last was revealed: its seconds.
             if (NextUnrevealed(order, revealed.Read(), holder) != 0) searching->next = now + each;
             continue;
         }
-        if (now < next) continue;
         if (const K::EntityId item = NextUnrevealed(order, revealed.Read(), holder); item != 0) revealed->Add(holder, item);
         searching->next = NextUnrevealed(order, revealed.Read(), holder) != 0 ? next + each : 0;
     }

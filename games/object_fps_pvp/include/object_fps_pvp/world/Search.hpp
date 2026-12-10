@@ -7,11 +7,14 @@
 // Searching (what it searches, when the next item is revealed) and Revealed (what has been revealed to it, under which
 // holder). The authority alone decides them; the Match sends them to the player's own connection only.
 //
-//   FixedUpdate/PostUpdate SearchItems  the authority, after MoveItems: a search starts (E at a holder searched), stops
-//                                       (the searcher dead, the holder gone or no longer searched, the searcher out of
-//                                       its reach, another search begun) and reveals at most one item a step; what is
-//                                       revealed under a holder that is no longer the item's outermost holder, or no
-//                                       longer searched, is forgotten
+//   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
+//                                     stops); a holder searched that is picked up stops every search of it and is
+//                                     forgotten by every player (dropped again, it is searched anew)
+//   FixedUpdate/Last SearchItems      the authority, after the sync point that ends PostUpdate (where MoveItems left the
+//                                     items): a search stops (the searcher dead, the holder gone or no longer
+//                                     searchable, the searcher out of its reach) and reveals at most one item a step;
+//                                     what is revealed under a holder that is no longer the item's outermost holder,
+//                                     or no longer searchable, is forgotten
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
@@ -54,11 +57,18 @@ struct Revealed final {
 };
 void HashValue(K::Hasher& h, const Revealed& v);
 
-// Whether an entity is a holder a player searches: an item lying on the ground whose definition is a container.
+// Whether an entity is a holder a player can search: an item lying on the ground whose definition is a container.
 using SearchGroundQuery = K::Query<K::Read<Item>, K::Read<OnGround>>;
-[[nodiscard]] inline bool Searched(const GameRules& rules, const SearchGroundQuery& ground, const K::EntityId id) {
+[[nodiscard]] inline bool Searchable(const GameRules& rules, const SearchGroundQuery& ground, const K::EntityId id) {
     const Item* item = ground.Get<Item>(id);
     return item != nullptr && item->definition < rules.items.size() && !rules.items[item->definition].container.empty();
+}
+
+// What E at an item lying on the ground (its definition lying) does for a player (searching: its Searching; none: it
+// has none): a container it is not searching is searched; anything else is picked up -- the container it searches,
+// whole with what is inside it (the user's Q1 C). The authority's MoveItems and SearchItems and the Client's prompt.
+[[nodiscard]] inline bool EStartsSearch(const sim::ItemDefinition& lying, const Searching* searching, const K::EntityId target) {
+    return !lying.container.empty() && (searching == nullptr || searching->holder != target);
 }
 
 // The items of a holder no player holds (held: HeldEntries of it, its slot list own), in the order a search reveals
