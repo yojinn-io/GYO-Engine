@@ -1539,7 +1539,7 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
     REQUIRE(std::abs(facing) > 0.99F);
     match.GetMut<PW::PlayerBody>(own)->feet = {14.5F, 0.0F, 4.0F - 0.5F * facing};
-    const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
     const auto shown = [&]() -> const PC::ShownDoor& {
         const auto& doors = setup.Client().Resource<PC::ClientDoors>()->doors;
         const auto found = doors.find(door);
@@ -1615,9 +1615,17 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     const float down = std::atan2(1.6F - 0.12F, 1.0F);
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
     setup.Frame();
-    const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない nail_ammo ×60"; }), "[pu-prompt] four full pockets: " << prompt());
-    CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    // The card (focus-card declaration 3.5): the action on its line, the item's name and count under it.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pu-prompt] four full pockets: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info] its name and count");
+    // The card on the HUD: its action and its info line are two of the HUD's text pictures (gone with the card below).
+    const std::size_t withCard = TextPictures(setup.Client());
+    REQUIRE_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    // Its colour is its file's look (focus-card declaration 3.1), the presentation's: nail_ammo's 0.75, 0.6, 0.2.
+    const auto color = setup.Client().Get<GYO::Engine::Render::Mesh3d>(box)->color;
+    CHECK_MESSAGE((color.r == 191 && color.g == 153 && color.b == 51), "[pvp-item-look-drawn] " << int(color.r) << " " << int(color.g) << " " << int(color.b));
     CHECK_MESSAGE(setup.Client().Get<T::GlobalTransform>(box) != nullptr, "[pu-drawn] the box has its GlobalTransform (mesh_render draws only those)");
     REQUIRE(setup.Client().Get<T::Transform>(box) != nullptr);
     CHECK_MESSAGE(setup.Client().Get<T::Transform>(box)->translation.x == doctest::Approx(7.0F), "[pu-prompt] drawn where it lies");
@@ -1629,7 +1637,8 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     }
     REQUIRE(pockets.size() == 4);
     for (const K::EntityId id : pockets) REQUIRE(match.Despawn(id));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う nail_ammo ×60"; }), "[pu-prompt] room: " << prompt());
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pu-prompt] room: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info]");
     // E: the Match picks it up; nothing on the ground before the player: no prompt.
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
@@ -1639,6 +1648,9 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) == nullptr; }),
                   "[pu-prompt] picked up: no longer drawn on the ground");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pu-prompt] nothing before the player: " << prompt());
+    CHECK_MESSAGE(info().empty(), "[pvp-focus-card-clear] no target: no info");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return TextPictures(setup.Client()) + 2 == withCard; }),
+                  "[pvp-focus-card-drawn] the action and the info line drawn, then not: " << withCard << " " << TextPictures(setup.Client()));
 }
 
 // The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
@@ -1693,7 +1705,7 @@ TEST_CASE("client: the door is the arena's: core PvP on pvp_arena shows it; an a
     setup.Shown();
     setup.Frames(30);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->doors.empty(), "[pvp-door-prompt] no door on an arena without one");
-    CHECK(setup.Client().Resource<PC::InteractionPrompt>()->text.empty());
+    CHECK(setup.Client().Resource<PC::FocusCard>()->action.empty());
 }
 
 // The arena's map drawn region by region (big-map declaration section 15, L5): one Mesh3d per region of the played
@@ -1887,6 +1899,30 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
     const std::uint64_t before = SoundsSubmitted(*setup.client);
     setup.Frames(60);
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
+}
+
+// The interface's texts, the focus card and the items' looks are the presentation's (focus-card declaration 3.3, 3.4,
+// 3.1): the shipped files read whole; without the texts or the card's settings the presentation loads and names each.
+TEST_CASE("client: the presentation reads the interface's texts, the focus card's settings and every item's look") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(object_fps_pvp::present::LeftOut(shipped->lines).empty(), "[pvp-presentation-lines] every line");
+    CHECK_MESSAGE(shipped->focusCard.layout.has_value(), "[pvp-presentation-focus-card]");
+    std::vector<std::string> looked;
+    for (const auto& look : shipped->itemLooks) looked.push_back(look.id);
+    CHECK_MESSAGE(looked == (std::vector<std::string>{"nailer_v2", "nail_ammo", "patchwood_ak", "rifle_ammo", "pack_basic"}),
+                  "[pvp-presentation-item-looks] each item's, in the table's order");
+    for (const char* file : {"lines.json", "focus_card.json"}) {
+        ContentFolder folder;
+        CopyPresentationFiles(folder);
+        std::filesystem::remove(folder.root / "ui" / file);
+        const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+        REQUIRE_MESSAGE(presentation.has_value(), "[pvp-presentation-ui-absent] " << file << ": " << error);
+        REQUIRE_MESSAGE(presentation->leftOut.size() == 1, "[pvp-presentation-ui-absent] " << file);
+        CHECK_MESSAGE(presentation->leftOut.front().find(folder.root.string() + "/ui/" + file + " is not there") == 0,
+                      "[pvp-presentation-ui-absent] " << presentation->leftOut.front());
+    }
 }
 
 // audio/sfx.json not there while the content has weapons (required-assets-fix declaration G5, with the sound-required
@@ -6886,7 +6922,7 @@ std::size_t SafehouseStage() {
     return *stage;
 }
 
-std::string Prompt(Setup& setup) { return setup.Client().Resource<PC::InteractionPrompt>()->text; }
+std::string Prompt(Setup& setup) { return setup.Client().Resource<PC::FocusCard>()->action; }
 
 // A multiplayer game on the safehouse of a content, its save as MultiSave() in directory: the own player (user 1) and
 // the other (user 2) placed at the gate as the S1 case places them.
@@ -7866,7 +7902,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     PC::PlayerSave rest = *given;
     rest.carried.clear();
     CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
-    CHECK_MESSAGE(setup.Binding("result") == "nailer_v2 → primary、nail_ammo 60 → pocket_1、nail_ammo 60 → pocket_2",
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → primary、釘 60 → pocket_1、釘 60 → pocket_2",
                   "[mc-shop-solo] " << setup.Binding("result"));
     // 受け取る again: primary is taken, nothing is given, the merchant says so; the file not written (it is laid out
     // otherwise than WriteSave lays it out: written again, it would change).
@@ -7892,7 +7928,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     // from x 12.6, the view turned down) opens no talk.
     solo.GetMut<PW::PlayerBody>(own)->feet = {12.6F, 0.0F, 10.5F};
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, 0.7F / 0.0025F}, {}});
-    const auto focus = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->target; };
+    const auto focus = [&] { return setup.Client().Resource<PC::FocusCard>()->target; };
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return focus() == PW::SceneEntity(401); }),
                     "[mc-talk-solo] the stash chest in focus: " << (focus() ? *focus() : 0));
     TapE(setup);
@@ -8079,7 +8115,7 @@ const std::string kStashPrompt = "[E] 倉庫を開く";
 // The view turned down (by the mouse) until the stash chest is in focus.
 void LookAtStash(Setup& setup) {
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, 0.7F / 0.0025F}, {}});
-    const auto focus = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->target; };
+    const auto focus = [&] { return setup.Client().Resource<PC::FocusCard>()->target; };
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return focus() == PW::SceneEntity(401); }), "the stash chest in focus: " << (focus() ? *focus() : 0));
 }
 
@@ -8153,7 +8189,7 @@ TEST_CASE("client: departure cutscene: the merchant's talk open as the own playe
     });
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5),
                   "[pvp-depart-pages-close] the talk closes as it sets off: " << Canvas(*setup));
-    REQUIRE_MESSAGE(setup->Client().Resource<PC::InteractionPrompt>()->target == std::optional<K::EntityId>{PW::SceneEntity(301)},
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{PW::SceneEntity(301)},
                     "the merchant is still looked at");
     // The game holding the pointer again (E is the game's only then).
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 20), "the game takes the pointer back as the page closes");
@@ -8176,7 +8212,7 @@ TEST_CASE("client: departure cutscene: the stash page open as the own player set
     });
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5),
                   "[pvp-depart-stash-closes] the stash page closes as it sets off: " << Canvas(*setup));
-    REQUIRE_MESSAGE(setup->Client().Resource<PC::InteractionPrompt>()->target == std::optional<K::EntityId>{PW::SceneEntity(401)},
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{PW::SceneEntity(401)},
                     "the stash chest is still looked at");
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 20), "the game takes the pointer back as the page closes");
     TapE(*setup);
@@ -8189,9 +8225,9 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     Setup& setup = *stage.setup;
     K::World& solo = setup.Solo();
     // The page: the save's lists, the first rows picked; the world goes on.
-    CHECK_MESSAGE((ListLines(setup, "carried") == std::vector<std::string>{"▶ primary: nailer_v2（12）", "　 pocket_1: nail_ammo ×40"}),
+    CHECK_MESSAGE((ListLines(setup, "carried") == std::vector<std::string>{"▶ primary: ネイラー（12）", "　 pocket_1: 釘 ×40"}),
                   "[st-page-open] " << ListLines(setup, "carried").size());
-    CHECK_MESSAGE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×30"}, "[st-page-open]");
+    CHECK_MESSAGE(ListLines(setup, "stash") == std::vector<std::string>{"▶ 釘 ×30"}, "[st-page-open]");
     const std::uint64_t openAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > openAt, "[st-page-open] the single player's game goes on at the stash page");
@@ -8203,23 +8239,23 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     expected.carried = {{"nail_ammo", "pocket_1", 0, 40}};
     expected.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(PC::ReadSave(stage.path).value() == expected, "[st-page-move] put away, written; the record as it was");
-    CHECK_MESSAGE(setup.Binding("result") == "nailer_v2（12） → 倉庫", "[st-page-move] " << setup.Binding("result"));
-    CHECK_MESSAGE(ListLines(setup, "carried") == std::vector<std::string>{"▶ pocket_1: nail_ammo ×40"}, "[st-page-move] the lists read again");
-    CHECK_MESSAGE((ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×30", "　 nailer_v2（12）"}), "[st-page-move]");
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー（12） → 倉庫", "[st-page-move] " << setup.Binding("result"));
+    CHECK_MESSAGE(ListLines(setup, "carried") == std::vector<std::string>{"▶ pocket_1: 釘 ×40"}, "[st-page-move] the lists read again");
+    CHECK_MESSAGE((ListLines(setup, "stash") == std::vector<std::string>{"▶ 釘 ×30", "　 ネイラー（12）"}), "[st-page-move]");
 
     // 取り出す: the box fills pocket_1, the rest to pocket_2.
     PressOn(setup, "stash", 1);
     expected.carried = {{"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 10}};
     expected.stash = {{"nailer_v2", 12, 0}};
     CHECK_MESSAGE(PC::ReadSave(stage.path).value() == expected, "[st-page-move] taken out, written");
-    CHECK_MESSAGE(setup.Binding("result") == "nail_ammo ×30 → pocket_1, pocket_2", "[st-page-move] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("result") == "釘 ×30 → pocket_1, pocket_2", "[st-page-move] " << setup.Binding("result"));
     // ▼ on the stash wraps to its only row; 取り出す again: the Nailer back in primary, the stash empty.
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
     expected.carried.push_back({"nailer_v2", "primary", 12, 0});
     expected.stash.clear();
     CHECK_MESSAGE(PC::ReadSave(stage.path).value() == expected, "[st-page-move] the Nailer taken out");
-    CHECK_MESSAGE(setup.Binding("result") == "nailer_v2（12） → primary", "[st-page-move] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー（12） → primary", "[st-page-move] " << setup.Binding("result"));
     CHECK_MESSAGE(ListLines(setup, "stash").empty(), "[st-page-move] the stash empty");
 
     // 取り出す with nothing in the stash: nothing moves, the file not written (laid out otherwise than WriteSave lays it
@@ -8258,13 +8294,13 @@ TEST_CASE("client: stash: ▲ and ▼ pick the row each list moves, the picked o
     CHECK_MESSAGE(ListLines(setup, "stash").size() == 5, "[st-page-pick] five rows shown");
     // Tab order: 預ける, 取り出す, 戻る, carried ▲, carried ▼, stash ▲, stash ▼. stash ▲ from the first row: the last.
     PressOn(setup, "stash", 5);
-    CHECK_MESSAGE((ListLines(setup, "stash") == std::vector<std::string>{"　 nail_ammo ×2", "　 nail_ammo ×3", "　 nail_ammo ×4", "　 nail_ammo ×5", "▶ nail_ammo ×6"}),
+    CHECK_MESSAGE((ListLines(setup, "stash") == std::vector<std::string>{"　 釘 ×2", "　 釘 ×3", "　 釘 ×4", "　 釘 ×5", "▶ 釘 ×6"}),
                   "[st-page-pick] the last picked, the rows before it shown");
     // carried ▼: pocket_1's box picked.
     for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);  // stash ▲ → carried ▼ (around the order)
     setup.Press(I::KeyCode::Enter);
     setup.Frames(2);
-    CHECK_MESSAGE((ListLines(setup, "carried") == std::vector<std::string>{"　 primary: nailer_v2（12）", "▶ pocket_1: nail_ammo ×40"}), "[st-page-pick]");
+    CHECK_MESSAGE((ListLines(setup, "carried") == std::vector<std::string>{"　 primary: ネイラー（12）", "▶ pocket_1: 釘 ×40"}), "[st-page-pick]");
     // 預ける moves the picked one; 取り出す the picked one (the stash's last).
     for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);  // carried ▼ → 預ける
     setup.Press(I::KeyCode::Enter);
@@ -8290,7 +8326,7 @@ TEST_CASE("client: stash: a save that does not read: the lists empty, the page s
 TEST_CASE("client: stash: a save changed while the page is open: the move is the file's, and what it says and shows is what moved") {
     StashPageStage stage(StashStart());
     Setup& setup = *stage.setup;
-    REQUIRE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×30"});
+    REQUIRE(ListLines(setup, "stash") == std::vector<std::string>{"▶ 釘 ×30"});
     // Written behind the page: pocket_1 holds 40, the other pockets are full, the stash's box is 55.
     PC::PlayerSave behind = StashStart();
     behind.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 40}, {"nail_ammo", "pocket_2", 0, 60},
@@ -8299,8 +8335,8 @@ TEST_CASE("client: stash: a save changed while the page is open: the move is the
     REQUIRE(PC::WriteSave(stage.path, behind).has_value());
     // 取り出す: 20 of the file's 55 fit, 35 stay.
     PressOn(setup, "stash", 1);
-    CHECK_MESSAGE(setup.Binding("result") == "nail_ammo ×20 → pocket_1（倉庫に 35 残り）", "[st-page-behind] " << setup.Binding("result"));
-    CHECK_MESSAGE(ListLines(setup, "stash") == std::vector<std::string>{"▶ nail_ammo ×35"}, "[st-page-behind] the stash the move left");
+    CHECK_MESSAGE(setup.Binding("result") == "釘 ×20 → pocket_1（倉庫に 35 残り）", "[st-page-behind] " << setup.Binding("result"));
+    CHECK_MESSAGE(ListLines(setup, "stash") == std::vector<std::string>{"▶ 釘 ×35"}, "[st-page-behind] the stash the move left");
     CHECK_MESSAGE(ListLines(setup, "carried").size() == 5, "[st-page-behind] the carried list the move left");
 }
 

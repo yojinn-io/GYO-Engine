@@ -1,6 +1,6 @@
 # 事前宣告：互動提示與物品資訊的資料化（焦點卡）（`v8-arch-gyo2-focus-card`）
 
-更新：2026-12-09（初版；同日修訂：回應 I4-ui #474 第 9.3 節，`ui/prompts.json` 改名 `ui/lines.json`，加第 3.7 節；2026-12-10 修訂：對齊 I4-search #475 Q1 C，加第 3.8 節；同日 Q1 定 A、物品名照提案定案，加第 9 節動工前核准頁；同日動工前核准）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：動工前已核准（2026-12-10，第 9 節）；實作要等 #450 的重構卡與安全屋 E2（#469）合併**（兩者都改 `ClientWorld.cpp`，主會話通知後動工）。
+更新：2026-12-09（初版；同日修訂：回應 I4-ui #474 第 9.3 節，`ui/prompts.json` 改名 `ui/lines.json`，加第 3.7 節；2026-12-10 修訂：對齊 I4-search #475 Q1 C，加第 3.8 節；同日 Q1 定 A、物品名照提案定案，加第 9 節動工前核准頁；同日動工前核准）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：動工前已核准（2026-12-10，第 9 節）；實作中**。E2 #469 已合併（`9093e8aec`）；#450 的重構卡（#483）排在 I4-death、I4-search 之後，主會話判本卡不等它（HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`），重構卡動工時 merge gyo2 吸收本卡的改動。
 
 屬上段：動到資料格式（`item.json` 升版、新的 `ui/` 呈現檔）與 `rulesDigest` 的組成。
 
@@ -259,7 +259,7 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 
 ## 7. 先後與協調
 
-- 動工：使用者核准本宣告後，等 #450 重構卡與 E2（#469）合併、主會話通知。
+- 動工：使用者核准本宣告後，主會話通知（2026-12-10「卡 1 可以動工了」）。E2 #469 已合併；#450 的重構卡（#483）不等，由它動工時 merge gyo2 吸收本卡（HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`）。
 - 會碰的 `ClientWorld.cpp` 範圍（照 `e487f7b13`）：`ShowHud` 的提示一行（`:1306`）、HUD 的 sprite 建立（`:3627` 附近）、倉庫頁 `ItemText` 與它的呼叫（`:2312-2371`）、`LoadPresentation`（`:4060-4100`）、互動鍵（`:655`）。另有 `ClientWorld.hpp` 的 `InteractionPrompt` 與 `PresentationContent`。提早動工的話先把這張表交給那兩張卡。
 - I4-ui：tooltip 的欄位與拒絕原因的 line 見第 3.7 節（2026-12-09 已直接回 I4-ui 卡）。核准時若改了欄位，再回報主會話轉交。
 - 卡 2（`gyo.ui` 換行與 binding 位置）：不碰同一批檔；焦點卡走 HUD 的 `TextPicture`，不用 `gyo.ui`。
@@ -294,9 +294,9 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 
 **前置（核准後停下，等主會話通知）**
 
-- #450 的重構卡（純淨 Code Review 的修正，改 `ClientWorld.cpp`）合併。
-- 安全屋 E2 #469（`v8-product-expedition-legs`，2026-12-10 仍 OPEN）合併。
-- 兩者合併、主會話通知後 merge gyo2 再動工（第 7 節的行號屆時重讀）。
+- 安全屋 E2 #469（`v8-product-expedition-legs`）合併：2026-12-10 已合併（`9093e8aec`）。
+- #450 的重構卡（#483）：主會話判本卡不等它（HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`）。
+- 2026-12-10 主會話通知動工，merge gyo2（`167c1d5c0`）後動工，第 7 節的行號照 merge 後重讀。
 
 **估時與停止**：17.5 小時（第 0 節）；3.7、3.8 節的增修不加時（拒絕原因與翻找的 line 由別批加；若 I4-search 先合，本卡把它寫死的提示改成 line，約 0.25 小時，在誤差內）。超過 26 小時或單一問題超過 2 小時就停下回報。
 

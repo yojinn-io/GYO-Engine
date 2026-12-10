@@ -1,0 +1,13 @@
+{ "version": 1,
+  "lines": [
+    { "line": "prompt.door.open", "text": "[{key}] 開ける" },
+    { "line": "prompt.door.close", "text": "[{key}] 閉める" },
+    { "line": "prompt.pickup", "text": "[{key}] 拾う" },
+    { "line": "prompt.pickup.full", "text": "持ちきれない" },
+    { "line": "prompt.merchant", "text": "[{key}] 話しかける" },
+    { "line": "prompt.stash", "text": "[{key}] 倉庫を開く" },
+    { "line": "prompt.deploy", "text": "[{key}] 出発する" },
+    { "line": "prompt.deploy.together", "text": "[{key}] 出発する（{ready}/{needed} 人）" },
+    { "line": "item.count", "text": "{name} ×{count}" },
+    { "line": "item.rounds", "text": "{name}（{rounds}）" }
+  ] }

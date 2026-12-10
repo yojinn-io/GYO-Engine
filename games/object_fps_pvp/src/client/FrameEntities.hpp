@@ -22,10 +22,12 @@ inline constexpr GYO::Kernel::EntityId kViewCamera = 3'000'018;       // the fir
 inline constexpr GYO::Kernel::EntityId kHitDirection = 3'000'019;
 inline constexpr GYO::Kernel::EntityId kOverlay = 3'000'020;          // the pages' UI root (GamePage)
 inline constexpr GYO::Kernel::EntityId kHitMarker = 3'000'021;
-inline constexpr GYO::Kernel::EntityId kPromptText = 3'000'022;
+inline constexpr GYO::Kernel::EntityId kCardAction = 3'000'022;       // the focus card's action line
 inline constexpr GYO::Kernel::EntityId kCutsceneCamera = 3'000'023;   // the departure's cutscene's camera (off until it plays)
 inline constexpr GYO::Kernel::EntityId kCutscenePlayer = 3'000'024;   // ... its timeline's player
-inline constexpr GYO::Kernel::EntityId kSkipText = 3'000'025;         // ... its skip, where the prompt is
+inline constexpr GYO::Kernel::EntityId kSkipText = 3'000'025;         // ... its skip, where the focus card's action is
+inline constexpr GYO::Kernel::EntityId kCardInfo1 = 3'000'026;        // the focus card's info lines
+inline constexpr GYO::Kernel::EntityId kCardInfo2 = 3'000'027;
 
 // ---- Layers (RenderLayers bits).
 inline constexpr std::uint32_t kWorldLayer = 0;        // the world: the world camera's, and the cutscene's

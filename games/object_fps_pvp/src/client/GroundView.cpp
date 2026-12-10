@@ -32,14 +32,15 @@ K::EntityId OwnHolder(K::World& world) {
     return 0;
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what E would do.
-K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::ResMut<InteractionPrompt> prompt) {
-    if (!prompt.Read().target) return {};
-    const ShownGroundItem* item = shown.Get<ShownGroundItem>(*prompt.Read().target);
+// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what the interaction key would do
+// (pick it up, or it does not fit) and what it is (its name and count).
+K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    if (!card.Read().target) return {};
+    const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
     if (item == nullptr) return {};
-    std::string text = item->fits ? "[E] 拾う " + item->name : "持ちきれない " + item->name;
-    if (item->count) text += " ×" + std::to_string(*item->count);
-    if (prompt.Read().text != text) prompt->text = std::move(text);
+    const std::optional<std::string> action = item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", std::string(kInteractKey.name)}})
+                                                         : present::Say(lines->lines, present::UiLine::PickupFull, {});
+    WriteCard(card, action.value_or(std::string()), {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});
     return {};
 }
 
@@ -61,8 +62,8 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.id = id;
         shown.lying = *world.Get<PW::OnGround>(id);
         shown.size = definition.ground.size;
-        shown.color = definition.ground.color;
-        shown.name = definition.id;
+        shown.item = definition.id;
+        shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
         ground.push_back(std::move(shown));
@@ -71,9 +72,13 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     return ground;
 }
 
-void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
+void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std::vector<sim::ItemLook>& looks) {
     std::set<K::EntityId> pictured;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    const auto colorOf = [&](const std::string& item) {
+        const auto found = std::find_if(looks.begin(), looks.end(), [&](const sim::ItemLook& look) { return look.id == item; });
+        return found != looks.end() ? found->color : sim::ItemLook{}.color;
+    };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
         const ShownGroundItem now{item.name, item.count, item.fits};
@@ -86,7 +91,8 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
             world.Insert(item.id, T::GlobalTransform{T::ToMatrix(at)});
             R::Mesh3d mesh;
             mesh.model = BoxModel(item.size, Math::Vec3{0.5F, 0.0F, 0.5F});
-            mesh.color = R::Color8{byte(item.color.x), byte(item.color.y), byte(item.color.z), 255};
+            const Math::Vec3 color = colorOf(item.item);
+            mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
         } else if (had->name != now.name || had->count != now.count || had->fits != now.fits) {

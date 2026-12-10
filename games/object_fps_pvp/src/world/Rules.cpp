@@ -26,7 +26,7 @@ inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
 inline constexpr std::uint8_t kNoEnd = 0;
 
 // What the rules digest says first: its format (a change to what it takes is a new tag).
-inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/11";
+inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/12";
 
 // A rule kind the game knows: its name in a layer's rules, the ends a match must have it at (none: it may be left out,
 // RuleTables' value is played), how its file is read into the tables, how a composition takes it from the layer that
@@ -330,7 +330,7 @@ std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::Weapo
     HashValue(h, static_cast<std::uint64_t>(weapons.size()));
     for (const sim::WeaponDefinition& weapon : weapons) HashValue(h, weapon.rules);
     HashValue(h, static_cast<std::uint64_t>(items.size()));
-    for (const sim::ItemDefinition& item : items) HashValue(h, item);
+    for (const sim::ItemDefinition& item : items) HashValue(h, ItemDigest(item));
     return Digest64(h);
 }
 

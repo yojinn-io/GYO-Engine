@@ -23,6 +23,6 @@
 | `weapons/nailer_v2/world/models/Nailer_TPS.fbx` 與 `textures/Nailer2_D.png` | 使用者在 Blender 做的（2026-10-31；2026-11-28 重新匯出，貼圖路徑改成 `../textures/Nailer2_D.png`；2026-11-29 改成單位公尺、根物件縮放 1）；PNG 由 FBX 內嵌的 JPG 轉成 | 使用者本人製作 |
 | `weapons/patchwood_ak/viewmodel/{models,animations,textures}/`、`weapons/patchwood_ak/world/{models,textures}/` | 使用者交付（`build/art-source/object_fps_pvp/weapons/patchwood_ak/version03/export/`，照原樣放；貼圖兩份照交付）；2026-11-28 回答「全部自己做的」（`v8-arch-gyo2-weapon-switch`）。第一人稱的片段同時帶手臂的骨架（根節點 `Mark23_Root`，和 `Arms.fbx` 同一副） | 槍的網格、貼圖與片段：使用者本人製作；片段裡的手臂骨架：同 `Arms.fbx`，衍生自 Quaternius（套件名未確認），CC0 |
 | `characters/player/*.json`、`weapons/**/*.json` | 產品自己的資料 | 產品的資料 |
-| `rules/movement_rules.json`、`rules/damage_rules.json`、`rules/death_rules.json`、`weapons/weapons.json`、`weapons/*/weapon.json`、`items/**`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`audio/sfx.json` | 產品自己的資料 | 產品的資料 |
+| `rules/movement_rules.json`、`rules/damage_rules.json`、`rules/death_rules.json`、`weapons/weapons.json`、`weapons/*/weapon.json`、`items/**`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`ui/lines.json`、`ui/focus_card.json`、`audio/sfx.json` | 產品自己的資料 | 產品的資料 |
 
 更正（2026-11-29）：舊的一體檔 `Nailer1_FPS.fbx`（2026-11-28 拆檔前，已不在 repo）在移植盤點第 6 節記成「使用者本人製作」。其中的手臂骨架與第一人稱動畫衍生自上面的 Quaternius CC0 模型，不是本人製作；槍與手臂的網格才是本人製作。2026-11-28 至 29 這份表把骨架記成「unrecorded」，也以這次的更正為準。
