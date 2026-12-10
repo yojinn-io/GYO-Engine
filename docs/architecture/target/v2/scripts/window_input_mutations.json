@@ -461,7 +461,7 @@
     "sdl SDL-7"
    ],
    "file": "plugins/sdl_window/src/adapters/sdl/WindowBackend.cpp",
-   "find": "        m.cursorByte = EditingByteOffset(m.text, event.edit.start, editingUnit);",
+   "find": "        m.cursorByte = EditingByteOffset(m.text, event.edit.start);",
    "replace": "        m.cursorByte = event.edit.start;",
    "target": "gyo_sdl_window_tests",
    "cases": "sdl_window: a text editing*",
@@ -475,7 +475,7 @@
     "sdl SDL-7"
    ],
    "file": "plugins/sdl_window/src/adapters/sdl/WindowBackend.cpp",
-   "find": "            m.selectionBytes = EditingByteOffset(m.text, static_cast<std::int32_t>(end), editingUnit) - m.cursorByte;",
+   "find": "            m.selectionBytes = EditingByteOffset(m.text, static_cast<std::int32_t>(end)) - m.cursorByte;",
    "replace": "            m.selectionBytes = event.edit.length;",
    "target": "gyo_sdl_window_tests",
    "cases": "sdl_window: a text editing*",
@@ -496,32 +496,18 @@
    "expect": "\\[sw\\-ime\\-length\\-not\\-given\\]"
   },
   {
-   "id": "sw-ime-utf16-single",
-   "what": "a UTF-16 surrogate pair counted as one unit",
+   "id": "sw-ime-codepoint-as-byte",
+   "what": "a position counted in bytes, not code points (the bytes of a multi-byte code point not skipped)",
    "guards": [
     "input TextComposition",
     "sdl SDL-7"
    ],
    "file": "plugins/sdl_window/src/adapters/sdl/WindowBackend.cpp",
-   "find": "const std::int32_t width = unit == EditingUnit::Utf16 && next - offset == 4 ? 2 : 1;",
-   "replace": "const std::int32_t width = 1;",
+   "find": "        while (offset < utf8.size() && (static_cast<unsigned char>(utf8[offset]) & 0xC0U) == 0x80U) ++offset;\n",
+   "replace": "",
    "target": "gyo_sdl_window_tests",
    "cases": "sdl_window: the input method*",
-   "expect": "\\[sw\\-ime\\-utf16\\]"
-  },
-  {
-   "id": "sw-ime-windows-codepoints",
-   "what": "the Windows driver read as code points",
-   "guards": [
-    "input TextComposition",
-    "sdl SDL-7"
-   ],
-   "file": "plugins/sdl_window/src/adapters/sdl/WindowBackend.cpp",
-   "find": "return videoDriver != nullptr && std::string_view(videoDriver) == \"windows\" ? EditingUnit::Utf16 : EditingUnit::CodePoint;",
-   "replace": "return EditingUnit::CodePoint;",
-   "target": "gyo_sdl_window_tests",
-   "cases": "sdl_window: the input method*",
-   "expect": "\\[sw\\-ime\\-unit\\-windows\\]"
+   "expect": "\\[sw\\-ime\\-codepoints\\]"
   },
   {
    "id": "sw-live-any-expose",

@@ -10,8 +10,8 @@
 #include <ostream>
 #include <string_view>
 
-TEST_CASE("build: the linked SDL is the pinned 3.4.0") {
-    CHECK(SDL_GetVersion() == SDL_VERSIONNUM(3, 4, 0));
+TEST_CASE("build: the linked SDL is the pinned 3.4.22") {
+    CHECK(SDL_GetVersion() == SDL_VERSIONNUM(3, 4, 22));
     CHECK(SDL_GetVersion() == SDL_VERSION);
 }
 

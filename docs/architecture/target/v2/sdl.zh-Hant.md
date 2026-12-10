@@ -1,12 +1,12 @@
 # SDL 的 Plugin（`plugins/sdl*`）
 
-更新：2026-12-08（SDL-1 與第 1 節的守衛換成實際的掃描與連結檢查，`v8-arch-gyo2-sdl-boundary-scans`；`UnattendedAssertions.hpp` 搬出 adapter 目錄，使用者 Q1 選 A）；2026-12-08（`v8-arch-gyo2-windows-warp-ci`，[事前宣告](windows-warp-ci-declaration.zh-Hant.md)修訂 1：「SDL 的補丁」加 `gyo-d3d12-info-callback-cookie`；第 7 節 `sdl_gpu` 的 gpu 測試在 Windows 的 L1 用 WARP 開著驗證層跑）；2026-12-05（macOS 的合成，`v8-arch-gyo2-client-flicker`，[事前宣告](client-flicker-declaration.zh-Hant.md)修訂 1：第 7 節 `sdl_gpu` 的 SDL 所在檔與「macOS 的合成」；「SDL patches」補借原始碼的用法，主會話轉交）；2026-12-01（B2 修訂 3：shader 檔 version 2，參數與貼圖名字提到 `ShaderData` 層，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 18.13 節）；2026-11-30（遊戲 shader，渲染管線線 B2 `v8-arch-gyo2-render-b2`，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 18 節：第 7 節的 `GPUSubmit` 與 shader 工具的處理模式、`sdl_gpu.shader` 處理器、拿掉 `more` 與 `--function`）；2026-11-28（HDR：`Rgba16Float` 的 target、線性 target 上的清除色與 unlit、內建的 tonemapping shader，渲染管線線 A4，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 16 節：第 7 節的 3D pass 與 shader 工具）；2026-11-28（SDL-5 改成「只讀渲染 World，只寫這一幀的收據 `RenderFrameReceipt`」，第 7 節的 `GPUSubmit` 跟著改，A2 宣告第 14.13、14.14 節）；2026-11-27（全畫面 pass、只寫深度的 pass、`Depth` target、RP-3 的斷言、shader 工具的 `--function`，渲染管線線 A2 `v8-arch-gyo2-render-a2`：第 7 節的 `Configure`、`GPUSubmit`、3D pass、shader 工具）；2026-11-27（render target 與貼圖格式，渲染管線線 A1 `v8-arch-gyo2-render-a1`：第 7 節的 `GPUSubmit`、3D pass）；2026-11-25（視窗模式與 VSync `v8-arch-gyo2-window-mode-vsync`，[事前宣告](window-mode-vsync-declaration.zh-Hant.md)：第 5 節的「視窗模式」、SDL-7 對應表的 `ENTER_FULLSCREEN`／`LEAVE_FULLSCREEN` 與例外 (2) 的模式、第 7 節的 present mode）；2026-11-24（SDL-7 表的 `TEXT_EDITING`：起點與長度換成位元組、依 video driver 選單位，第「升版」節加一條重查，`v8-arch-gyo2-sdl-u` 的後續）；2026-11-24（子批 R2a `v8-arch-gyo2-sdl-r2a`：第 1 節 `sdl_gpu` 列、第 7 節 `sdl_gpu` 與 shader 工具、SDL-4 的 `GPUSubmit`、SDL-5）；2026-11-23（子批 A `v8-arch-gyo2-sdl-a`：第 6 節 `sdl_audio`、SDL-3 的音訊一半、Plugin 的名字、SDL 的全域狀態、`GYO::Sdl` 改 `GYO::SDL`）；2026-11-23（子批 W `v8-arch-gyo2-sdl-w`：`sdl` 函式庫的共用型別、第 5 節 `sdl_window`、SDL-3、SDL-4、SDL-7 與對應表、examples 的拿法；**最終文字在 W 的合併前核准**）；2026-11-23（新頁，子批 P `v8-arch-gyo2-sdl-p`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 9.1、10.2、12 節。本頁是 `plugins/sdl*` 的 owner 文件：子批 P 開頁、寫目錄的形、取得、選擇與 SDL-1、SDL-2；W（`sdl_window`）、A（`sdl_audio`）、R2a（`sdl_gpu`）各自補自己那一列與 SDL-3～SDL-7（草案在總宣告第 12 節）。
+更新：2026-12-11（SDL 升到 3.4.22，`v8-arch-gyo2-move-stutter`：3.4.0 的 Metal 後端在 fence 放回池子後收不回做完的 command buffer，全螢幕 vsync 關時每幀多一張 drawable 大小的 texture；第 4 節的版本與補丁表、`TEXT_EDITING` 一律 code point、第 7 節主機工具的 SDL）；2026-12-08（SDL-1 與第 1 節的守衛換成實際的掃描與連結檢查，`v8-arch-gyo2-sdl-boundary-scans`；`UnattendedAssertions.hpp` 搬出 adapter 目錄，使用者 Q1 選 A）；2026-12-08（`v8-arch-gyo2-windows-warp-ci`，[事前宣告](windows-warp-ci-declaration.zh-Hant.md)修訂 1：「SDL 的補丁」加 `gyo-d3d12-info-callback-cookie`；第 7 節 `sdl_gpu` 的 gpu 測試在 Windows 的 L1 用 WARP 開著驗證層跑）；2026-12-05（macOS 的合成，`v8-arch-gyo2-client-flicker`，[事前宣告](client-flicker-declaration.zh-Hant.md)修訂 1：第 7 節 `sdl_gpu` 的 SDL 所在檔與「macOS 的合成」；「SDL patches」補借原始碼的用法，主會話轉交）；2026-12-01（B2 修訂 3：shader 檔 version 2，參數與貼圖名字提到 `ShaderData` 層，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 18.13 節）；2026-11-30（遊戲 shader，渲染管線線 B2 `v8-arch-gyo2-render-b2`，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 18 節：第 7 節的 `GPUSubmit` 與 shader 工具的處理模式、`sdl_gpu.shader` 處理器、拿掉 `more` 與 `--function`）；2026-11-28（HDR：`Rgba16Float` 的 target、線性 target 上的清除色與 unlit、內建的 tonemapping shader，渲染管線線 A4，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 16 節：第 7 節的 3D pass 與 shader 工具）；2026-11-28（SDL-5 改成「只讀渲染 World，只寫這一幀的收據 `RenderFrameReceipt`」，第 7 節的 `GPUSubmit` 跟著改，A2 宣告第 14.13、14.14 節）；2026-11-27（全畫面 pass、只寫深度的 pass、`Depth` target、RP-3 的斷言、shader 工具的 `--function`，渲染管線線 A2 `v8-arch-gyo2-render-a2`：第 7 節的 `Configure`、`GPUSubmit`、3D pass、shader 工具）；2026-11-27（render target 與貼圖格式，渲染管線線 A1 `v8-arch-gyo2-render-a1`：第 7 節的 `GPUSubmit`、3D pass）；2026-11-25（視窗模式與 VSync `v8-arch-gyo2-window-mode-vsync`，[事前宣告](window-mode-vsync-declaration.zh-Hant.md)：第 5 節的「視窗模式」、SDL-7 對應表的 `ENTER_FULLSCREEN`／`LEAVE_FULLSCREEN` 與例外 (2) 的模式、第 7 節的 present mode）；2026-11-24（SDL-7 表的 `TEXT_EDITING`：起點與長度換成位元組、依 video driver 選單位，第「升版」節加一條重查，`v8-arch-gyo2-sdl-u` 的後續）；2026-11-24（子批 R2a `v8-arch-gyo2-sdl-r2a`：第 1 節 `sdl_gpu` 列、第 7 節 `sdl_gpu` 與 shader 工具、SDL-4 的 `GPUSubmit`、SDL-5）；2026-11-23（子批 A `v8-arch-gyo2-sdl-a`：第 6 節 `sdl_audio`、SDL-3 的音訊一半、Plugin 的名字、SDL 的全域狀態、`GYO::Sdl` 改 `GYO::SDL`）；2026-11-23（子批 W `v8-arch-gyo2-sdl-w`：`sdl` 函式庫的共用型別、第 5 節 `sdl_window`、SDL-3、SDL-4、SDL-7 與對應表、examples 的拿法；**最終文字在 W 的合併前核准**）；2026-11-23（新頁，子批 P `v8-arch-gyo2-sdl-p`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 9.1、10.2、12 節。本頁是 `plugins/sdl*` 的 owner 文件：子批 P 開頁、寫目錄的形、取得、選擇與 SDL-1、SDL-2；W（`sdl_window`）、A（`sdl_audio`）、R2a（`sdl_gpu`）各自補自己那一列與 SDL-3～SDL-7（草案在總宣告第 12 節）。
 
 Owner：架構。
 
 ## 一個例子
 
-Match（伺服器）不帶任何 `sdl*` 的列：configure 不加 `plugins/sdl`，SDL 不下載、不建，產品裡沒有 SDL。KeepTool 帶 `sdl_window`、`sdl_gpu`：建置層加這兩個目錄，也沿依賴加 `sdl`（函式庫），由 `sdl` 抓 SDL 3.4.0、上 GYO 的補丁。把整組 `sdl*` 從 repo 拿掉，Engine、所有 Module、headless 的測試照樣建得起、測得過（SDL-2）。
+Match（伺服器）不帶任何 `sdl*` 的列：configure 不加 `plugins/sdl`，SDL 不下載、不建，產品裡沒有 SDL。KeepTool 帶 `sdl_window`、`sdl_gpu`：建置層加這兩個目錄，也沿依賴加 `sdl`（函式庫），由 `sdl` 抓 SDL 3.4.22、上 GYO 的補丁。把整組 `sdl*` 從 repo 拿掉，Engine、所有 Module、headless 的測試照樣建得起、測得過（SDL-2）。
 
 ## 1. 列與依賴
 
@@ -48,9 +48,9 @@ plugins/<名>/
 
 | 項目 | 值 |
 |---|---|
-| 版本 | SDL 3.4.0（tag `release-3.4.0`，commit `a962f40bbba175e9716557a25d5d7965f134a3d3`，2026-01-01 發布） |
-| 來源 | 官方 release 的原始碼 archive `https://github.com/libsdl-org/SDL/releases/download/release-3.4.0/SDL3-3.4.0.tar.gz`（15,567,602 bytes） |
-| 驗證 | `URL_HASH SHA256=082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8`（GitHub 的 asset digest） |
+| 版本 | SDL 3.4.22（tag `release-3.4.22`，commit `4efb4a0d95e8187a77f2574d197e6843e483c5bf`，2026-12-01 發布） |
+| 來源 | 官方 release 的原始碼 archive `https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz`（15,668,511 bytes） |
+| 驗證 | `URL_HASH SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427`（GitHub 的 asset digest，下載後 `shasum -a 256` 對過） |
 | 放哪 | FetchContent，建置輸出的 `_deps/sdl3-*`；不放 `plugins/` 底下、不放 `third_party/`（`third_party/` 在登記檔之前無條件加入，放那裡刪不掉 SDL，總宣告第 9.1 節） |
 | 建法 | 靜態（`SDL_STATIC=ON`、`SDL_SHARED=OFF`）；不建 SDL 自己的測試、examples、install |
 
@@ -65,12 +65,14 @@ plugins/<名>/
 | 補丁 | 缺陷 | 移除條件 |
 |---|---|---|
 | `gyo-cocoa-ime-composing-keydown` | macOS：組字中，輸入法處理一個鍵卻沒改組字時，SDL 照樣送出按下（日文輸入法的第一個 Return 只確定候選字），程式中途收到 Return。補丁讓組字中按下的鍵不送給程式，除非輸入法把它當命令轉出（`doCommandBySelector:`），同 winit。由來：master `f775acb2`（`v8-tool-ui-editor-ime-enter`） | SDL 上游修好；或升版後補丁上不去（先在新版重現缺陷，再移植補丁） |
-| `gyo-cocoa-fullscreen-fail-state` | macOS：進入全螢幕空間被拒時（例如同時有兩個程式要進全螢幕），SDL 沒有清掉「轉換中」的狀態，之後視窗大小的改變都不送 `PIXEL_SIZE_CHANGED`。畫面被拉伸到視窗實際的大小，UI 的命中版面卻停在舊的大小，點擊座標偏移。補丁在 `windowDidFailToEnterFullScreen` 清掉轉換狀態。由來：上游 `1a9801a16`（release-3.4.14 起），GYO2 `v8-arch-gyo2-sdl-fullscreen-fail`（dev_log `2026_12_05_gyo2_client_cursor_ui`） | 升到 3.4.14 以上（上游已含，補丁拿掉） |
-| `gyo-d3d12-info-callback-cookie` | Windows（Direct3D 12）：開著驗證層時，SDL 用 `ID3D12InfoQueue1::RegisterMessageCallback` 把驗證層的訊息轉成 log（`D3D12 ERROR: … [類別 嚴重度 #id]`），但 cookie 傳 `NULL`，呼叫回 `E_INVALIDARG`、SDL 不看回傳值，訊息一筆都沒轉出（WARP 的 runner 與使用者的 GTX 1060 都是）。補丁照上游傳一個 cookie。上游另一個修正 #16328（`ID3D12InfoQueue1` 不可用時改從 info queue 抽訊息）沒帶：只在沒有 `ID3D12InfoQueue1` 時才走到，runner 上有、CI 測不到，改的面也大（7 處）。由來：上游 `67bf94eed5`（libsdl-org/SDL#16327，release-3.4.18 起），GYO2 `v8-arch-gyo2-windows-warp-ci`（[事前宣告](windows-warp-ci-declaration.zh-Hant.md)修訂 1） | 升到 3.4.18 以上（上游已含，補丁拿掉） |
+
+拿掉的補丁（上游已含）：`gyo-cocoa-fullscreen-fail-state`（上游 `1a9801a16`，3.4.14 起）、`gyo-d3d12-info-callback-cookie`（上游 `67bf94eed5`，3.4.18 起），兩個在 3.4.22 都上不去，原始碼已是上游的修法（`SDL_cocoawindow.m` 的 `windowDidFailToEnterFullScreen`、`SDL_gpu_d3d12.c` 的 `&callbackCookie`）。`gyo-cocoa-ime-composing-keydown` 在 3.4.22 照樣上得去（只有行號位移）；上游的 issue libsdl-org/SDL#16838 還開著（里程碑 3.6.0）。
+
+**升到 3.4.22 的理由**（2026-12-11，`v8-arch-gyo2-move-stutter`）：3.4.0 的 Metal 後端，fence 放回池子後，下一個 command buffer 拿到同一個 fence 時把「做完」重設為 0；還沒被 SDL 收回的上一個 command buffer 從此讀不到做完，它用到的資源永遠不還，cycle 的 target 與 buffer 每幀新配一份。`GPUDevice` 每幀先看 fence、放掉做完的，再拿下一個 command buffer，全螢幕（Direct）、vsync 關、幀率高過螢幕更新率時 GPU 剛好在這兩步之間做完，幾秒內吃光 VRAM。上游的修正是 `7e593a2b4`（fence 改看 command buffer 本身）、`6c10cdb6e`、`b79a5e27f`、`39664f3b7`、`51ef86a11`（command buffer 自己持有 fence 的參照），3.4.18 起全部收進來。測試 `sdl_gpu.fence_reuse`（`plugins/sdl_gpu/tests/adapters/sdl/FenceReuseTests.cpp`，label gpu）在 3.4.0 的 Metal 上 32 幀拿到 32 個 buffer。**下載是使用者同意的**（2026-12-11，本人在卡片裡，原話「如果SDL 有修好，就直接升級到 最新版本就好。」）。
 
 ### 升版
 
-改 `plugins/sdl/CMakeLists.txt` 的 URL 與 `URL_HASH`、本節的表、`plugins/sdl/tests/adapters/sdl/SDLBuildTests.cpp` 的版本；每個補丁重新上、上不去時照上表的移除條件。另外重查 `sdl_window` 的 adapter 依賴的 SDL 實作：Windows 的輸入法位置是 UTF-16（`SDL_windowskeyboard.c` 的 `IME_SendEditingEvent`，和 SDL 文件寫的「UTF-8 字元」相反；3.4.0 驗過），其他後端是 code point——改了就改 `EditingUnitOf`（`plugins/sdl_window/src/adapters/sdl/Translate.hpp`）。下載新版本要使用者同意（版本、來源、大小、SHA-256）。
+改 `plugins/sdl/CMakeLists.txt` 的 URL 與 `URL_HASH`、本節的表、`plugins/sdl/tests/adapters/sdl/SDLBuildTests.cpp` 的版本；每個補丁重新上、上不去時照上表的移除條件。另外重查 `sdl_window` 的 adapter 依賴的 SDL 實作：輸入法位置所有後端都是 code point（3.4.22 驗過；3.4.0 的 Windows 給 UTF-16，上游 `7e6378a7cd`〔libsdl-org/SDL#12344〕在 3.4.22 改成 code point，`IME_SendEditingText`），改了就改 `EditingByteOffset`（`plugins/sdl_window/src/adapters/sdl/Translate.hpp`）。下載新版本要使用者同意（版本、來源、大小、SHA-256）。
 
 ## 5. `sdl_window`
 
@@ -98,7 +100,7 @@ plugins/<名>/
 | SDL 事件 | `Message` |
 |---|---|
 | `KEY_DOWN`／`KEY_UP` | `input` `KeyboardInput`（scancode → `KeyCode`〔同為 USB HID 的值，`input` 沒命名的 → `Unidentified`〕、`down`、`repeat`、無修飾時的字〔`SDL_GetKeyFromScancode`〕、SDL 給的 `mod`） |
-| `TEXT_EDITING` | `input` `TextComposition`（`start`、`length` 換成字串的位元組：SDL 文件寫「UTF-8 字元」＝code point，Cocoa、Wayland、X11、IBus、Fcitx 都給 code point，只有 Windows 給 IMM 的 UTF-16 位置〔3.4.0 驗過、升版重查〕——adapter 在建視窗時照 `SDL_GetCurrentVideoDriver()` 選單位換算；起點、長度各自可以是 -1＝沒給） |
+| `TEXT_EDITING` | `input` `TextComposition`（`start`、`length` 換成字串的位元組：SDL 文件寫「UTF-8 字元」＝code point，Cocoa、Wayland、X11、IBus、Fcitx、Windows 都給 code point〔3.4.22 驗過、升版重查〕；起點、長度各自可以是 -1＝沒給） |
 | `TEXT_INPUT` | `input` `TextCommitted` |
 | `MOUSE_MOTION` | `input` `CursorMoved`（`x`、`y` 換成邏輯像素）＋`MouseMotion`（`xrel`、`yrel` 照 SDL 給的；`mouseMotion`＝`LogicalPixels` 時換成邏輯像素），兩個 |
 | `MOUSE_BUTTON_DOWN`／`UP` | `input` `MouseButtonInput`（左、中、右、X1→Back、X2→Forward；其他鍵 → 0 個） |
@@ -208,7 +210,7 @@ plugins/<名>/
 | DXC（macOS） | libsdl-org fork commit `2c84a1c5ab7091608c97df6ba5ccf46e71c322eb`（含 submodule），從原始碼建 | git（官方沒有 Apple 的預建版） |
 | SPIRV-Cross | commit `1a6169566c73d3da552748fc372fe2bbb856e46e` | codeload tarball，SHA256 `0f295b214b164e42a1d21537c8da7b44569806c16220dda9798558edfaacd11e` |
 | SDL_shadercross | commit `e55cf5e31ced6f3d1be5cc6d0c50e99384f9f4ba` | codeload tarball，SHA256 `342bb6a8e734745eb5951f25c87fa7aad62f46b3736def8681d9fa7ad046887f`（只編 `src/SDL_shadercross.c`，不跑上游會抓浮動依賴的安裝程式） |
-| SDL | 3.4.0 | 同第 4 節的 release archive 與 SHA-256（主機專案自己的一份：關掉 video、audio、GPU，不上補丁） |
+| SDL | 3.4.22 | 同第 4 節的 release archive 與 SHA-256（主機專案自己的一份：關掉 video、audio、GPU，不上補丁） |
 
 全部放在主機建置目錄（`GYO_SHADER_HOST_BUILD_DIR`，預設 `<build>/host-tools`）；`FETCHCONTENT_SOURCE_DIR_<名>`（`SDL3`、`GYO_SPIRVCROSS`、`GYO_SHADERCROSS`、`GYO_DXC`、`GYO_DXC_SOURCE`）指定現成的原始碼時照用。CI 的快取（`shader-tools-v4-…`）存整個主機建置目錄：key 先是 pin（`Dependencies.cmake` 的 hash）、再是工具自己的原始碼；只改工具時以 `restore-keys` 取回同一組 pin 的建置，DXC 等已經是新的、只重建工具；pin 改了才全部重建（macOS 從原始碼建 DXC 很久）。**下載這些是使用者同意的**（2026-11-24，經主會話，原話「照建議」：選 (A) 照 master、同意 DXC 兩個預建版、macOS 的 DXC 原始碼、SPIRV-Cross、SDL_shadercross 五項；比過的 (B) 是把編好的 shader 當產生檔放進 repo）。
 
