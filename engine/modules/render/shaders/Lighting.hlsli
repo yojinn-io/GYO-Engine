@@ -70,6 +70,11 @@ struct GpuView
     // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
     GpuFog fog;
     GpuColorGrading grading;
+    // The environment light (C declaration 4.3 point 4; the view's textures 2 and 3): x its intensity, y its specular
+    // cube's last level, z 1 with one (else 0); and the cubes' direction of a world direction, the rows of a rotation
+    // (cubeFromWorld; w 0).
+    float4 environment;
+    float4 environmentRotation[3];
     // The camera's view from clip (its projection's inverse), for mul(float4(ndc, depth, 1), viewFromClip): a depth
     // back in view space (ForwardDecal.hlsli).
     row_major float4x4 viewFromClip;

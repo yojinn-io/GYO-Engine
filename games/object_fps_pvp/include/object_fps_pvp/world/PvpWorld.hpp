@@ -26,7 +26,9 @@
 //                       EndLeg                   Match only: an EndRound for every player that has set off
 //                                                (DepartureRecord) once it is ready to go (kHoldReadyToGo; together:
 //                                                all of them at once), and once the leg has ended (LegEnd) for every
-//                                                player there without a record (each step: one seated later too)
+//                                                player there without a record (each step: one seated later too);
+//                                                with a next leg (NextLeg) none: once every one set off is ready, the
+//                                                next leg is due (the program builds the World again on it)
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
 //                                                seat departs, nothing sent)
@@ -303,6 +305,18 @@ struct AdmissionCheck final {
 inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kMatchIds{1, 1'000'000};
 inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kClientIds{1'000'001, 2'000'000};
 
+// Where a Match is in its expedition (E2-J1), kept by its program across the World's replacements (as Seats are): the
+// expedition (an index into GameContent::expeditions), the leg it plays, the users that leg's start waits for (the
+// first leg: the room's members; a later one: those connected when the leg before it ended, E2-J4) and how many legs
+// the match played before this one. The Match World's description reads it each time the World is built
+// (WorldOptions::expedition); MoveOnToNextLeg moves it on.
+struct ExpeditionProgress final {
+    std::size_t expedition = 0;
+    std::size_t leg = 0;
+    std::vector<std::uint64_t> expectUsers;
+    std::uint32_t legsPlayed = 0;
+};
+
 struct WorldOptions final {
     std::shared_ptr<const GameContent> content{};
     // The arena the World plays (an index into content->arenas): its map is read while the World generates.
@@ -339,6 +353,15 @@ struct WorldOptions final {
     std::uint32_t spawnBytesPerTick = 0;
     // The Match: its id (MatchInfo::matchId).
     std::uint64_t matchId = 0;
+    // The Match: where it is in its expedition (E2-J1; none: it plays arena and stage, and nothing follows them). The
+    // Match World's description reads it each time it builds the World and sets arena, stage, expectUsers, movesOn and
+    // legsPlayed from it (the values given for them are replaced); BuildWorld reads those, not this.
+    std::shared_ptr<const ExpeditionProgress> expedition{};
+    // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
+    // and this leg's stage does not take the carried items (a leg that takes them ends as in the first phase: S2).
+    bool movesOn = false;
+    // The Match: how many legs it played before this one (MatchInfo::legsPlayed).
+    std::uint32_t legsPlayed = 0;
 };
 
 
@@ -368,13 +391,25 @@ struct LocalDeaths final {
 void HashValue(K::Hasher&, const LocalDeaths&);
 
 // Whether this leg of the expedition has ended (safehouse-phase1 declaration S1-J5, J6): written once by what ends it
-// (the deploy gates: world/Fixtures.hpp), at the authority (a Match or a Local World), never taken back. The first
-// phase plays one leg: after it the players leave. At the Match, EndLeg ends the game of every player there from then
-// on; a Local World's product reads it (the single player's game ends).
+// (the deploy gates: world/Fixtures.hpp), at the authority (a Match or a Local World), never taken back. At the Match,
+// with no next leg (NextLeg), EndLeg ends the game of every player there from then on; with one, the Match moves on to
+// it. A Local World's product reads it (the single player's game ends).
 struct LegEnd final {
     bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
+// The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
+// (WorldOptions::movesOn).
+// Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
+// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. The Match's
+// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg).
+struct NextLeg final {
+    static constexpr bool kInSummary = false;
+    bool exists = false;
+    bool due = false;
+    std::vector<std::uint64_t> expect;
+};
+
 // EndLeg as an order target (the Match's Main/Update, before SettleRounds).
 struct EndLegSystem final {
     static constexpr std::string_view kName = "EndLeg";
@@ -387,6 +422,12 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, WorldEnd end)
 
 // The World descriptions of the three ends, named "Game".
 [[nodiscard]] O::WorldDescription MatchWorld(WorldOptions options);
+// The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due),
+// progress moves on to it (LegAfter; its users: NextLeg::expect) and the World "Game" is built again from its
+// description (which reads progress: WorldOptions::expedition). true: it moved on. When the World cannot be built
+// again, progress stays where it was (the error is returned; the older World goes on, its next leg still due).
+[[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content,
+                                                                                     ExpeditionProgress& progress);
 [[nodiscard]] O::WorldDescription ClientWorld(WorldOptions options);
 [[nodiscard]] O::WorldDescription LocalWorld(WorldOptions options);
 

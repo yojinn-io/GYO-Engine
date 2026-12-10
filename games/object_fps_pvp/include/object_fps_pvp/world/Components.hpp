@@ -356,7 +356,8 @@ enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 // The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
 // which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character
 // (11.7), its arena's own values and its scene (interact-door declaration 5.4), whether the match has started, and which
-// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3).
+// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3),
+// and which of its expedition's legs (how many it played before).
 struct MatchInfo final {
     static constexpr bool kInSummary = false;
     std::string arenaId;
@@ -373,6 +374,9 @@ struct MatchInfo final {
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;
+    // How many legs of its expedition the match played before this one (safehouse-phase2 declaration E2-e): it changes
+    // when the Match moves on to its next leg (a Client follows it then).
+    std::uint32_t legsPlayed = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 

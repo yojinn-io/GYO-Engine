@@ -272,6 +272,7 @@ TextureId RenderTextures::Create(const TextureDesc desc, std::vector<std::uint8_
     GYO_ASSERT(desc.width > 0 && desc.height > 0 && "a texture of zero size");
     GYO_ASSERT(desc.levels >= 1 && desc.levels <= TextureMaxLevels(desc.width, desc.height) && "a texture of no levels or more than its size has");
     GYO_ASSERT((!IsCompressed(desc.format) || (desc.width % 4 == 0 && desc.height % 4 == 0)) && "a compressed texture's level 0 of part blocks");
+    GYO_ASSERT((desc.shape == TextureShape::Plane || desc.width == desc.height) && "a cube that is not square");
     GYO_ASSERT(pixels.size() == TextureBytes(desc) && "texture pixels of another size");
     GYO_ASSERT(next_ != 0 && "every texture id has been given");
     const TextureId id{next_++};
@@ -283,7 +284,8 @@ TextureId RenderTextures::Create(const TextureDesc desc, std::vector<std::uint8_
 void RenderTextures::Update(const TextureId id, const TextureRegion region, std::vector<std::uint8_t> pixels) {
     const TextureDesc* desc = Find(id);
     GYO_ASSERT(desc != nullptr && "an update of a texture that is not live or is a target (it has no pixels)");
-    GYO_ASSERT(!IsCompressed(desc->format) && desc->levels == 1 && "an update of a compressed texture or one of levels");
+    GYO_ASSERT((desc->format == TextureFormat::Rgba8Unorm || desc->format == TextureFormat::Rgba8UnormSrgb) && desc->levels == 1 &&
+               desc->shape == TextureShape::Plane && "an update of a texture not of bytes, of levels or a cube");
     GYO_ASSERT(region.width > 0 && region.height > 0 && "an update of zero size");
     GYO_ASSERT(region.x <= desc->width && region.width <= desc->width - region.x && "an update outside the texture");
     GYO_ASSERT(region.y <= desc->height && region.height <= desc->height - region.y && "an update outside the texture");

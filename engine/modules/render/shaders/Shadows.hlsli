@@ -121,14 +121,15 @@ float ViewAmbientOcclusion(float2 pixel)
     return viewAmbientOcclusion.SampleLevel(viewAmbientOcclusionSampler, pixel / float2(width, height), 0.0f);
 }
 
-// The environment's light from the normal's and the reflection's directions (C3 fills the cubes and weighs them as
-// Bevy's environment_map_light; the fallback cubes are black).
-float3 ViewEnvironmentDiffuse(float3 N)
+// The environment's cubes along a direction of the cubes' space (C3; Pbr.hlsli turns a world direction into it and
+// weighs them as Bevy's environment_map_light; the fallback cubes are black): the diffuse cube's level 0, the specular
+// cube's level `level` (between its two nearest levels).
+float3 ViewEnvironmentDiffuse(float3 direction)
 {
-    return viewEnvironmentDiffuse.SampleLevel(viewEnvironmentDiffuseSampler, N, 0.0f).rgb;
+    return viewEnvironmentDiffuse.SampleLevel(viewEnvironmentDiffuseSampler, direction, 0.0f).rgb;
 }
-float3 ViewEnvironmentSpecular(float3 R)
+float3 ViewEnvironmentSpecular(float3 direction, float level)
 {
-    return viewEnvironmentSpecular.SampleLevel(viewEnvironmentSpecularSampler, R, 0.0f).rgb;
+    return viewEnvironmentSpecular.SampleLevel(viewEnvironmentSpecularSampler, direction, level).rgb;
 }
 #endif

@@ -1,6 +1,6 @@
 # 圖片 Module（`engine/modules/image`）
 
-更新：2026-11-23（`v8-arch-gyo2-sdl-i`：SDL 線子批 I 新建；照 [SDL 總宣告](sdl-declaration.zh-Hant.md)第 10 節的 I 與 [asset 宣告](asset-declaration.zh-Hant.md) 5.4、5.11（使用者 2026-11-23「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`；stb_image 走 Module 這一側，`v8-arch-gyo2-sdl-q2-ufbx-stb-module`）。新 AGENTS（#296）下不另寫事前宣告；卡片自己判的取捨在第 5 節，**最終文字在合併前核准時定稿**）。2026-12-03 渲染管線 F1（`v8-arch-gyo2-render-f1`，[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 1 節；使用者 Q-F1-1 A，HANDOFF `v8-arch-gyo2-render-f-q`）：`ImageData` 帶格式與 mip 層（RC-IM2 觸發，決定是修）、`png` 第 2 版的 settings、`ktx2` loader（第 6 節）、mip 的產生（第 7 節）。
+更新：2026-12-09（渲染管線線 C3 `v8-arch-gyo2-render-c3`，[C 段小宣告](render-c-shadow-environment-declaration.zh-Hant.md)第 4.7 節：`ktx2` 第 2 版（cube、`Rgba16Float`）、工具用的 HDR 解碼 `GYO::ImageHdr`，IM-1、IM-2、IM-3 補）；2026-11-23（`v8-arch-gyo2-sdl-i`：SDL 線子批 I 新建；照 [SDL 總宣告](sdl-declaration.zh-Hant.md)第 10 節的 I 與 [asset 宣告](asset-declaration.zh-Hant.md) 5.4、5.11（使用者 2026-11-23「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`；stb_image 走 Module 這一側，`v8-arch-gyo2-sdl-q2-ufbx-stb-module`）。新 AGENTS（#296）下不另寫事前宣告；卡片自己判的取捨在第 5 節，**最終文字在合併前核准時定稿**）。2026-12-03 渲染管線 F1（`v8-arch-gyo2-render-f1`，[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 1 節；使用者 Q-F1-1 A，HANDOFF `v8-arch-gyo2-render-f-q`）：`ImageData` 帶格式與 mip 層（RC-IM2 觸發，決定是修）、`png` 第 2 版的 settings、`ktx2` loader（第 6 節）、mip 的產生（第 7 節）。
 
 ## 一個例子
 
@@ -99,21 +99,22 @@ GYO::Base ◄── GYO::Image ──► GYO::Asset（loader 介面）
 - `type`：`image`。`format`：`ktx2`。`settings`：沒有，或空物件；其他都是 `BadSettings`。
 - **大小**：預設上限 256 MiB（4096×4096 的 `Rgba8` 連 mip 約 90 MiB），產品可用 asset 的 `byteLimits` 覆寫。
 
-**檔案格式（`ktx2` 第 1 版）**：KTX 2.0（Khronos）的一張 2D 圖。loader 讀固定欄位（不加第三方，IM-3 的連結不變），照下表的順序判，回第一條違反的碼（`Ktx2LoaderCode`）：
+**檔案格式（`ktx2` 第 2 版）**：KTX 2.0（Khronos）的一張 2D 圖或一個 cube（六個正方形的面）。loader 讀固定欄位（不加第三方，IM-3 的連結不變），照下表的順序判，回第一條違反的碼（`Ktx2LoaderCode`）：
 
 | # | 規則 | 碼 |
 |---|---|---|
 | 1 | 至少 12 位元組，開頭是 KTX 2.0 的識別碼 `AB 4B 54 58 20 32 30 BB 0D 0A 1A 0A` | `NotKtx2` |
-| 2 | 檔頭、index 與 level index 都在檔案內；`levelCount` ≥ 1；寬、高都不是 0；`pixelDepth` 0、`layerCount` 0、`faceCount` 1 | `BadHeader` |
-| 3 | `vkFormat` 是 `R8G8B8A8_UNORM`(37)、`R8G8B8A8_SRGB`(43)、`BC5_UNORM_BLOCK`(141)、`BC7_UNORM_BLOCK`(145)、`BC7_SRGB_BLOCK`(146) 之一 | `UnsupportedFormat` |
+| 2 | 檔頭、index 與 level index 都在檔案內；`levelCount` ≥ 1；寬、高都不是 0；`pixelDepth` 0、`layerCount` 0、`faceCount` 1 或 6（6 時寬＝高） | `BadHeader` |
+| 3 | `vkFormat` 是 `R8G8B8A8_UNORM`(37)、`R8G8B8A8_SRGB`(43)、`R16G16B16A16_SFLOAT`(97)、`BC5_UNORM_BLOCK`(141)、`BC7_UNORM_BLOCK`(145)、`BC7_SRGB_BLOCK`(146) 之一 | `UnsupportedFormat` |
 | 4 | `supercompressionScheme` 是 0（沒有） | `Supercompressed` |
-| 5 | 層數不超過滿的 mip 鏈；區塊格式的第 0 層寬高是 4 的倍數；每一層的 offset 與長度在檔案內、長度＝該層照格式算的大小（第 2 節） | `BadLevels` |
+| 5 | 層數不超過滿的 mip 鏈；區塊格式的第 0 層寬高是 4 的倍數；每一層的 offset 與長度在檔案內、長度＝該層照格式算的大小乘面數（第 2 節） | `BadLevels` |
 | 6 | 寬、高都不超過 16384 | `TooLarge` |
 
-- 格式與色彩空間只由 `vkFormat` 定（`_SRGB` → `Srgb`，其餘 `Linear`）。data format descriptor、key/value 資料、`typeSize` 不看。
-- **寫法**（`WriteKtx2`）：檔頭、index、level index、基本的 data format descriptor（Khronos Data Format 1.3：RGBSDA、BC5 或 BC7 的模型，BT.709，sRGB 或 linear 的轉換，straight alpha）、沒有 key/value 與 supercompression 資料；各層從最小的那層開始存，每層的 offset 是 lcm(4, 區塊位元組數) 的倍數、中間補 0（KTX 2.0 的 mip padding）。同樣的圖，同樣的位元組。
-- **不收、留給別批的**：cube、array、3D（渲染管線 C3 的 skybox、IBL）；浮點與 BC6H（C3）；zstd 等 supercompression（F 段 RC-F1-2）；BasisLZ、UASTC。要時是放寬（版本加一）。
-- **範例**：`tests/common/image/contract/bc7_srgb_8x8_4levels.ktx2`（`make_ktx2_example.py` 照規格另外寫的，和 `WriteKtx2` 無關）；`Ktx2LoaderTests.cpp` 讀它，也驗 `WriteKtx2` 寫同一張圖得到同樣的位元組；其餘的規則以逐位元組產生的檔逐條驗。
+- 格式與色彩空間只由 `vkFormat` 定（`_SRGB` → `Srgb`，其餘 `Linear`）。`R16G16B16A16_SFLOAT` 是 `Rgba16Float`（每像素 8 位元組、四個 half float、線性的光，C3 的天空與環境光）。cube 的每一層是六面照 +X、−X、+Y、−Y、+Z、−Z 接著放（KTX 2.0 與 Bevy 的 mip-major），`ImageShape::Cube`、`Face(level, face)`。data format descriptor、key/value 資料、`typeSize` 不看。
+- **寫法**（`WriteKtx2`）：檔頭、index、level index、基本的 data format descriptor（Khronos Data Format 1.3：RGBSDA、BC5 或 BC7 的模型，BT.709，sRGB 或 linear 的轉換，straight alpha；half float 的 `typeSize` 2、有號浮點的樣本）、沒有 key/value 與 supercompression 資料；各層從最小的那層開始存，每層的 offset 是 lcm(4, 區塊位元組數) 的倍數、中間補 0（KTX 2.0 的 mip padding）。同樣的圖，同樣的位元組。
+- **第 1 版到第 2 版**（2026-12-09，渲染管線 C3）：多收 cube 與 `R16G16B16A16_SFLOAT`（放寬；規則 2 與 3 跟著改，舊執行檔拒收這兩種）。
+- **不收、留給別批的**：array、3D；BC6H；zstd 等 supercompression（F 段 RC-F1-2）；BasisLZ、UASTC。要時是放寬（版本加一）。
+- **範例**：`tests/common/image/contract/bc7_srgb_8x8_4levels.ktx2`、`rgba16f_cube_4x4_3levels.ktx2`（`make_ktx2_example.py` 照規格另外寫的，和 `WriteKtx2` 無關）；`Ktx2LoaderTests.cpp` 讀它，也驗 `WriteKtx2` 寫同一張圖得到同樣的位元組；其餘的規則以逐位元組產生的檔逐條驗。
 
 ## 7. mip 的產生（`GenerateMips`）
 
@@ -128,9 +129,9 @@ GYO::Base ◄── GYO::Image ──► GYO::Asset（loader 介面）
 
 條號用 IM-（asset 宣告的 RC-IM1 已用這個前綴）。
 
-1. **IM-1 stb_image 只在一個 adapter。** `stb_image.h` 只被 `engine/modules/image/src/adapters/stb_image/` 與 `third_party/stb_image/` 的實作檔 include；`gyo_stb_image` 只被 `gyo_image` **私有**連結，標頭不出現在任何 `include/` 下（AGENTS §1-4）。編譯設定照 asset 宣告 5.11（`STBI_ONLY_PNG`、`STBI_NO_STDIO`、`STBI_NO_HDR`、`STBI_NO_LINEAR`、`STBI_NO_FAILURE_STRINGS`、`STBI_MAX_DIMENSIONS=16384`），放在 `gyo_stb_image` 的 PUBLIC 定義，實作與 adapter 看到同一份。守衛：設定時的檢查 `gyo_expect_image_links`（`tests/common/image/CMakeLists.txt`：連結恰好那四個、`gyo_stb_image` 不在 `gyo_image` 的 INTERFACE 連結裡；照 json 的 J-1、J-6）；別的 target 沒有 stb 的 include 路徑，include 了就編不過；「沒有別的 target 連 `gyo_stb_image`」靠審查。
-2. **IM-2 圖的排法。** `ImageData` 是一種格式（`Rgba8`、`Bc7`、`Bc5`）的 1～N 層，第 0 層最大、每層照格式算大小（第 2 節）；`Rgba8` 的排法照舊（straight alpha、第 0 列在最上面、不翻轉、列距＝寬×4）；區塊格式的第 0 層寬高是 4 的倍數；色彩空間只是標籤，`Bc5` 只有 `Linear`。守衛：「PngLoader gives RGBA8, the top row first, rows packed (section 2)」「reads a file from a real encoder」「ImageData: pixels that do not fill width by height by 4 are a Programmer Error」、`ImageDataTests.cpp` 的五案（每層大小、層的順序與 `Pixels()`、Programmer Error、區塊格式的第 0 層不是整塊、空圖的第 0 層）；突變 `im-size-unchecked`、`tests/common/image/texture_mutations.json` 的 `tx-level-bytes-as-rgba8`、`tx-block-no-ceil`、`tx-pixels-last-level`、`tx-mip-count-short`、`tx-block-part-image`。
-3. **IM-3 中立、沒有裝置。** `GYO::Image` 的連結恰好是 `GYO::Base`、`GYO::Asset`、`GYO::Json`、`gyo_stb_image`：沒有 SDL、渲染、World、產品名。守衛：`gyo_expect_image_links`；中立靠審查。
+1. **IM-1 stb_image 只在一個 adapter。** `stb_image.h` 只被 `engine/modules/image/src/adapters/stb_image/` 與 `third_party/stb_image/` 的實作檔 include；`gyo_stb_image` 只被 `gyo_image` **私有**連結，標頭不出現在任何 `include/` 下（AGENTS §1-4）。編譯設定照 asset 宣告 5.11（`STBI_ONLY_PNG`、`STBI_NO_STDIO`、`STBI_NO_HDR`、`STBI_NO_LINEAR`、`STBI_NO_FAILURE_STRINGS`、`STBI_MAX_DIMENSIONS=16384`），放在 `gyo_stb_image` 的 PUBLIC 定義，實作與 adapter 看到同一份。守衛：設定時的檢查 `gyo_expect_image_links`（`tests/common/image/CMakeLists.txt`：連結恰好那四個、`gyo_stb_image` 不在 `gyo_image` 的 INTERFACE 連結裡；照 json 的 J-1、J-6）；別的 target 沒有 stb 的 include 路徑，include 了就編不過；「沒有別的 target 連 `gyo_stb_image`」靠審查。 **C3 補**：工具（建置時的處理器，如 render 的 `render.ibl`）要讀 Radiance HDR（`.hdr`），另一個單位 `gyo_image_hdr`（`GYO::ImageHdr`，`HdrDecode.hpp` 的 `DecodeHdr`，實作在同一個 adapter 目錄的 `StbHdrDecode.cpp`）自己編一份 stb_image：只開 HDR（`STBI_ONLY_HDR`、`STBI_NO_STDIO`、`STBI_NO_FAILURE_STRINGS`、`STBI_MAX_DIMENSIONS=16384`）、`STB_IMAGE_STATIC`（符號不出檔，和 `gyo_stb_image` 同在一個工具裡也不衝突），include 路徑只借 `gyo_stb_image` 的、不連結它（不拿到它的 `STBI_NO_HDR`）。執行時的單位不連結它（`.hdr` 沒有 loader）。守衛另加 `gyo_expect_links(gyo_image_hdr GYO::Base)`；解碼由 `ibl_bake.process` 的 `[ib-deterministic]`（從 HDR 檔烘）、`[ib-bad-source]` 測。
+2. **IM-2 圖的排法。** `ImageData` 是一種格式（`Rgba8`、`Bc7`、`Bc5`）的 1～N 層，第 0 層最大、每層照格式算大小（第 2 節）；`Rgba8` 的排法照舊（straight alpha、第 0 列在最上面、不翻轉、列距＝寬×4）；區塊格式的第 0 層寬高是 4 的倍數；色彩空間只是標籤，`Bc5` 只有 `Linear`。守衛：「PngLoader gives RGBA8, the top row first, rows packed (section 2)」「reads a file from a real encoder」「ImageData: pixels that do not fill width by height by 4 are a Programmer Error」、`ImageDataTests.cpp` 的五案（每層大小、層的順序與 `Pixels()`、Programmer Error、區塊格式的第 0 層不是整塊、空圖的第 0 層）；突變 `im-size-unchecked`、`tests/common/image/texture_mutations.json` 的 `tx-level-bytes-as-rgba8`、`tx-block-no-ceil`、`tx-pixels-last-level`、`tx-mip-count-short`、`tx-block-part-image`。 **C3 補**：格式多 `Rgba16Float`（每像素 8 位元組、只有 `Linear`）；`ImageShape`（`Plane`／`Cube`），cube 是正方形、每層六面照 +X、−X、+Y、−Y、+Z、−Z 接著放，`Face(level, face)` 取一面。守衛：`ImageDataTests.cpp` 的 cube 與 half float 案、`Ktx2LoaderTests.cpp` 的 cube 範例。
+3. **IM-3 中立、沒有裝置。** `GYO::Image` 的連結恰好是 `GYO::Base`、`GYO::Asset`、`GYO::Json`、`gyo_stb_image`：沒有 SDL、渲染、World、產品名。守衛：`gyo_expect_image_links`；中立靠審查。 **C3 補**：`GYO::ImageHdr` 的連結恰好是 `GYO::Base`（守衛同上）。
 4. **IM-4 圖片的 Data Contract。** `image`／`png` 的規則、先後、轉換、settings 與 Version 在第 3 節；`image`／`ktx2` 的在第 6 節；`GenerateMips` 的規則在第 7 節（處理器與 `PngLoader` 共用）；手寫、腳本、工具產生的一樣有效；loader 是純函式（沒有 World、時鐘、全域可變狀態——不讀 stb 的失敗原因、不設翻轉旗標），只連 `GYO::Image` 就能呼叫。守衛：`PngLoaderTests.cpp` 的每條規則各一案（每個條件）、規則的先後、每種色彩型別與位元深度、濾波、Adam7、不看的 chunk、settings、「gives the same image for the same bytes, on any thread (AS-3)」「through the asset store」兩案；「settings version 2」案；`Ktx2LoaderTests.cpp` 的每條規則各一案、規則的先後、各格式、settings、契約範例與 `WriteKtx2`；`MipTests.cpp`；突變 `texture_mutations.json` 的 `tx-mips-*`、`tx-normals-*`、`tx-odd-edge-dropped`、`tx-png-*`、`tx-normalmap-*`、`tx-ktx2-*`。
 
 ### Replacement Criteria
