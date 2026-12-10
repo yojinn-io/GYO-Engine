@@ -106,6 +106,16 @@ TEST_CASE("sdl_gpu shader data: a shader that reads one of the view's textures h
     }
 }
 
+TEST_CASE("sdl_gpu shader data: an author's shader with the fog and no GYO_VIEW_SHADOWS compiles and reads no view texture") {
+    // test_fog_unshadowed.hlsl includes Fog.hlsli without the flag (render-pipeline D declaration 6.3 point 1, D1-2-4):
+    // the view's buffer alone (the fog's camera and lights), no shadow to take its inscattering away.
+    std::string why;
+    const std::shared_ptr<const R::ShaderData> shader = G::TestShaderData("test_fog_unshadowed", &why);
+    REQUIRE_MESSAGE(shader.get() != nullptr, why);
+    CHECK_MESSAGE((shader->layout.viewTextures == 0 && shader->ResourcesFor(kEncoded) == R::ShaderResourceCounts{0, 0, 1, 0, 0}),
+                  "[gs-fog-unshadowed] no view texture, the view's buffer alone");
+}
+
 TEST_CASE("sdl_gpu shader data: each parameter's offset and type are the cbuffer's, as HLSL packs it") {
     std::string why;
     const std::shared_ptr<const R::ShaderData> allTypes = G::TestShaderData("test_layout", &why);
