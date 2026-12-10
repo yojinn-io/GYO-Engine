@@ -440,6 +440,14 @@ struct ViewLighting final {
     // target of bytes grades before its curve, as the tonemapping pass does).
     ViewFog fog;
     ViewColorGrading grading;
+    // The camera's prepass depth as a material samples it (E declaration E.6.2 points 3 and 4; view texture slot 5;
+    // Bevy's prepass depth texture, bevy_core_pipeline/src/prepass/node.rs:245-253): a render target of format Depth the
+    // size of the pass's target, the copy its prepass made of its depth (PassDepth::depthCopy), read texel by texel;
+    // nullopt: none (a draw whose shader reads it is not drawn, counted). It is not the pass's depth target, which the
+    // pass tests and writes and so cannot sample.
+    std::optional<TextureId> prepassDepth;
+    // The camera's view from clip (its clipFromView's inverse; identity where it has none): a depth back in view space.
+    Math::Matrix4 viewFromClip{};
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera
@@ -518,6 +526,11 @@ struct PassDepth final : MeshGeometry {
     // The layer of target it writes (an Array target's; 0 for a plane). Drawing on any layer is drawing on the target
     // (WritesOf, RP-3). A layer past the target's is a Programmer Error.
     std::uint32_t layer = 0;
+    // Where its depth is copied whole once it is drawn (E declaration E.6.2 point 4; Bevy's prepass node copies the
+    // view's depth to its prepass depth texture, bevy_core_pipeline/src/prepass/node.rs:245-253): a render target of
+    // format Depth of target's size, one sample, a plane; the copy is a write of it (WritesOf). nullopt: none. A plane
+    // target's alone (layer 0).
+    std::optional<TextureId> depthCopy;
     // false: the depth the target has (a target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
     // The materials its draws name, each one once (their textures are not read: a depth-only pass samples nothing).

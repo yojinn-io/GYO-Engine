@@ -11,5 +11,6 @@
     X(1, viewPointShadows, TextureCubeArray<float>, SamplerComparisonState) \
     X(2, viewEnvironmentDiffuse, TextureCube<float4>, SamplerState)       \
     X(3, viewEnvironmentSpecular, TextureCube<float4>, SamplerState)      \
-    X(4, viewAmbientOcclusion, Texture2D<float>, SamplerState)
+    X(4, viewAmbientOcclusion, Texture2D<float>, SamplerState)        \
+    X(5, viewPrepassDepth, Texture2D<float>, SamplerState)
 #endif
