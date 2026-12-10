@@ -1641,6 +1641,43 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pu-prompt] nothing before the player: " << prompt());
 }
 
+// A pack on the ground (inventory-i4-search declaration 4.8): E searches it; while the own player searches it, E picks
+// it up whole, so the prompt says so.
+TEST_CASE("client: a pack on the ground is prompted to search; while searching it, to pick it up") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::EntityId box = 0;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
+    }
+    REQUIRE(box != 0);
+    // The box's place holds a pack instead (a Match-made item: its id the Match's).
+    const PW::OnGround lying = *match.Get<PW::OnGround>(box);
+    const K::EntityId pack = box;
+    match.Remove<PW::Stack>(pack);
+    match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+    match.Insert(pack, lying);
+    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // Down at the pack's middle (eye 1.6 m, middle 0.25 m, 1 m ahead).
+    const float down = std::atan2(1.6F - 0.25F, 1.0F);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる pack_basic"; }), "[pvp-i4s-prompt] not searching it: " << prompt());
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == pack; }), "the Match: the own player searches it");
+    CHECK_MESSAGE(match.Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] still on the ground");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う pack_basic" || prompt() == "持ちきれない pack_basic"; }),
+                  "[pvp-i4s-prompt] searching it: E picks it up: " << prompt());
+}
+
 // The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
 // nothing in hand (the fists) it asks nothing. The Match's ledger keeps each request it was asked, by its number.
 TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand it asks nothing") {

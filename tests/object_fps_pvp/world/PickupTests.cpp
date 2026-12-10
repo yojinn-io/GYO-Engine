@@ -101,6 +101,8 @@ struct PickupMatch : PlayedMatch {
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
         World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
+        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
+        World().Insert(id, PW::Revealed{});
         World().Insert(id, PW::ActiveItem{});
         if (!list.empty()) Equip(World(), id, nextItem, list);
         return id;
@@ -869,12 +871,17 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             else if (roll < 0.40F) input.Press(PW::kPressReload, true);
             inputs[i] = input;
             // A request on its own tree now and then: a move, a split or a drop of one of its items (now and then
-            // another's), into itself or one of its containers (now and then another's), any slot, any count.
+            // another's), into itself or one of its containers (now and then another's), any slot, any count. While
+            // it searches a pack (E at one: inventory-i4-search), now and then one of the pack's items (revealed or
+            // not), and now and then into the pack.
             if (unit() < 0.3F) {
                 const std::vector<K::EntityId> own = treeOf(player);
                 const std::vector<K::EntityId> all = match.Keys<PW::Item>();
+                const K::EntityId searching = match.Get<PW::Searching>(player)->holder;
+                const std::vector<K::EntityId> searched = searching != 0 ? treeOf(searching) : std::vector<K::EntityId>{};
                 const bool reachOut = unit() < 0.1F || own.empty();
-                const std::vector<K::EntityId>& from = reachOut ? all : own;
+                const bool fromSearched = !searched.empty() && unit() < 0.5F;
+                const std::vector<K::EntityId>& from = fromSearched ? searched : reachOut ? all : own;
                 if (from.empty()) continue;
                 PW::ItemOp op;
                 op.item = from[static_cast<std::size_t>(unit() * from.size()) % from.size()];
@@ -885,6 +892,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                     if (!rules.items[match.Get<PW::Item>(id)->definition].container.empty()) holders.push_back(id);
                 }
                 if (unit() < 0.05F) holders.assign(packs.begin(), packs.end());
+                if (searching != 0 && unit() < 0.2F) holders.assign(1, searching);
                 op.holder = holders[static_cast<std::size_t>(unit() * holders.size()) % holders.size()];
                 op.slot = 1 + static_cast<std::uint32_t>(unit() * 7.0F) % 7;
                 op.count = 1 + static_cast<std::uint32_t>(unit() * 60.0F) % 60;
@@ -952,7 +960,12 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     const auto done = std::count_if(results.begin(), results.end(), [](const PW::ItemRequestResult& r) { return !r.refused; });
     CHECK_MESSAGE(done > 20, "[pu-conservation] requests carried out: " << done << " of " << results.size());
     // (f) Both Clients have what the Match has, each item where the Match has it -- save what is inside a container whose
-    // tree is not its player's (inventory-i4-move declaration 4.6).
+    // tree is not its player's (inventory-i4-move declaration 4.6), unless the tree lies on the ground and the item was
+    // revealed to the player under it (inventory-i4-search declaration 4.6). The searches stopped first (as one stops),
+    // so what is revealed holds still while the Clients catch up.
+    for (std::size_t i = 0; i < 2; ++i) {
+        if (const K::EntityId player = PlayerOf(match, i + 1); player != 0) *match.GetMut<PW::Searching>(player) = PW::Searching{};
+    }
     session.Frames(60);
     for (std::size_t i = 0; i < 2; ++i) {
         K::World& client = session.Client(i);
@@ -964,7 +977,8 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             if (in != nullptr && match.Get<PW::Item>(in->holder) != nullptr) {
                 K::EntityId root = in->holder;
                 while (const PW::ItemIn* up = match.Get<PW::ItemIn>(root)) root = up->holder;
-                if (root != own) {
+                const bool revealed = match.Get<PW::OnGround>(root) != nullptr && match.Get<PW::Revealed>(own)->Has(root, id);
+                if (root != own && !revealed) {
                     CHECK_MESSAGE(client.Get<PW::Item>(id) == nullptr, "[pu-conservation] (f) another's container's contents hidden: " << id);
                     continue;
                 }

@@ -69,6 +69,7 @@
     {"id": "object_fps_pvp.client_config", "type": "text", "path": "client/client.json"},
     {"id": "object_fps_pvp.match_config", "type": "text", "path": "match/match.json"},
     {"id": "object_fps_pvp.interaction_rules", "type": "text", "path": "rules/interaction_rules.json"},
+    {"id": "object_fps_pvp.search_rules", "type": "text", "path": "rules/search_rules.json"},
     {"id": "object_fps_pvp.ground_item_rules", "type": "text", "path": "rules/ground_item_rules.json"},
     {"id": "object_fps_pvp.rules.common", "type": "text", "path": "rules/rules.json"},
     {"id": "object_fps_pvp.play.solo", "type": "text", "path": "plays/solo.json"},
