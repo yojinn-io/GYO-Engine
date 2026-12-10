@@ -161,19 +161,18 @@ std::string HitAt(WatchedRoots& roots, WatchedNodes& nodes, const std::optional<
     namespace Ui = GYO::Engine::Ui;
     if (!cursor) return "nothing (the cursor is not known)";
     std::string hits;
-    roots.ForEach([&](const K::EntityId id, const Ui::UiRoot& root, const Ui::UiRootState& state) {
+    roots.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& state) {
         if (!state.runtime || !root.acceptsInput) return;
+        // The root's elements as laid out, in draw order (UiRootState::stack).
         std::vector<Ui::UiEvaluatedElement> layout;
-        nodes.ForEach([&](const K::EntityId entity, const Ui::UiNode& node, const Ui::UiComputedNode& computed) {
-            if (node.root != id || !computed.shown || !node.element) return;
-            const Ui::UiElementType type = node.element->type;
-            layout.push_back({node.element->id, type, computed.boundsPixels, computed.clipPixels, computed.drawOrder,
-                              type == Ui::UiElementType::Button || type == Ui::UiElementType::HorizontalSlider ||
-                                  type == Ui::UiElementType::TextField,
-                              node.listItem, entity});
-        });
-        std::sort(layout.begin(), layout.end(),
-                  [](const Ui::UiEvaluatedElement& a, const Ui::UiEvaluatedElement& b) { return a.drawOrder < b.drawOrder; });
+        for (const K::EntityId entity : state.stack) {
+            const auto* node = nodes.Get<Ui::UiNode>(entity);
+            const auto* computed = nodes.Get<Ui::UiComputedNode>(entity);
+            if (node == nullptr || computed == nullptr) continue;
+            const Ui::UiElementType type = node->element->type;
+            layout.push_back({node->element->id, type, computed->boundsPixels, computed->clipPixels, computed->drawOrder,
+                              Ui::IsInteractive(type), node->listItem, entity});
+        }
         const GYO::Engine::Math::Vec2 point{cursor->x * state.scaleFactor - state.viewportPosition.x,
                                             cursor->y * state.scaleFactor - state.viewportPosition.y};
         const auto* element = Ui::HitTestUiLayout(layout, point, true);

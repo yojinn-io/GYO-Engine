@@ -33,15 +33,6 @@
 
 namespace GYO::Test::UiSupport {
 
-// Each binding at its preview value (an editor's preview: the bindings a tool fills the small World with).
-inline Ui::UiBindingTable PreviewBindings(const Ui::UiDocument& document) {
-    Ui::UiBindingTable bindings;
-    for (const Ui::UiBindingDeclaration& declaration : document.bindings) {
-        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);
-    }
-    return bindings;
-}
-
 class UiWorld final {
 public:
     // json's canvas in a viewport of viewport's size; text is the World's UiText (the fonts the test gives it).
@@ -133,9 +124,7 @@ public:
             const Ui::UiElementType type = node->element->type;
             layout.elements.push_back({node->element->id, type, computed->boundsPixels, computed->clipPixels,
                                        computed->drawOrder,
-                                       type == Ui::UiElementType::Button || type == Ui::UiElementType::HorizontalSlider ||
-                                           type == Ui::UiElementType::TextField,
-                                       node->listItem, id});
+                                       Ui::IsInteractive(type), node->listItem, id});
         }
         std::sort(layout.elements.begin(), layout.elements.end(),
                   [](const Ui::UiEvaluatedElement& a, const Ui::UiEvaluatedElement& b) { return a.drawOrder < b.drawOrder; });

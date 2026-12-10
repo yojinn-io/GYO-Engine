@@ -53,6 +53,12 @@ struct UiCanvasFit final {
 
 // Returns the topmost evaluated element containing point. The caller owns the span and therefore the returned
 // pointer's lifetime.
+// Each binding at its preview value: what a tool's preview fills the bindings with.
+[[nodiscard]] UiBindingTable PreviewBindings(const UiDocument& document);
+
+// Whether an element of this type takes the pointer and the focus (button, slider, text field).
+[[nodiscard]] bool IsInteractive(UiElementType type) noexcept;
+
 [[nodiscard]] const UiEvaluatedElement* HitTestUiLayout(std::span<const UiEvaluatedElement> layout,
                                                         Math::Vec2 pointPixels, bool interactiveOnly = false) noexcept;
 
@@ -102,7 +108,19 @@ struct UiFrame final {
     std::vector<UiSkippedElement> skipped;
 };
 
-struct UiNodeReads;
+// What an element reads from its root's bindings and its row's list item, resolved: its colour (panel: none when not
+// written; image: its tint), its text and the text's colour (text, button, slider; a text field's text colour), its
+// value (slider, list, text field). Resolved once, in the layout: world_ui's layout System writes it on the element's
+// entity (a component; UiNode.hpp) for composition to draw.
+struct UiNodeReads final {
+    static constexpr bool kInSummary = false;
+    std::optional<UiColor> color;
+    std::string text;
+    UiColor textColor{};
+    std::optional<UiBindingValue> value;
+
+    friend bool operator==(const UiNodeReads&, const UiNodeReads&) = default;
+};
 
 // One element laid out outside the runtime (world_ui's element entities, UiNode.hpp), for UiRuntime::ComposeLaidOut.
 struct UiLaidOutElement final {

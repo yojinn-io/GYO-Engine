@@ -47,18 +47,6 @@ struct UiListRow final {
     std::size_t index{};
 };
 
-// What an element reads from its root's bindings and its row's list item, resolved: its colour (panel: none when not
-// written; image: its tint), its text and the text's colour (text, button, slider; a text field's text colour), its
-// value (slider, list, text field). failure: the first read that did not resolve, why the element is left out.
-struct UiNodeReads final {
-    static constexpr bool kInSummary = false;
-    std::optional<UiColor> color;
-    std::string text;
-    UiColor textColor{};
-    std::optional<UiBindingValue> value;
-    std::optional<UiFailure> failure;
-};
-
 // Where an element was laid out in the last layout (Bevy's ComputedNode): world_ui's layout System writes it each
 // frame; composition, hits and authors read it. Pixels are the root's viewport's (UiRootState::viewport). shown
 // false: left out of the last layout (hidden, left out with a failure, under one that is, or its root not laid out).
@@ -80,13 +68,16 @@ struct UiNodeQueries final {
 };
 
 // The layout of root's element entities now (the same-frame query, Design Invariant UI-10): what the layout System
-// would write in UiComputedNode with the bindings as they are, each element with its entity (UiEvaluatedElement::node),
-// in draw order, and the elements left out. A list lays out the rows it has (world_ui adds the rows its binding asks
-// for before the layout System runs). text measures the texts sized by their content; a text whose font is not in
-// text measures as nothing.
+// would write in UiComputedNode and UiNodeReads with the bindings as they are, each element with its entity
+// (UiEvaluatedElement::node), in draw order, and the elements left out. A list lays out the rows it has (world_ui adds
+// the rows its binding asks for before the layout System runs). text measures the texts sized by their content; a
+// text whose font is not in text measures as nothing. reads, when given, gets what each laid-out element read, in the
+// same order (the reads it was sized with are the reads it is drawn with: one resolution, as Bevy's text measure and
+// text draw read one Text).
 [[nodiscard]] UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, Kernel::EntityId root,
                                                const UiDocument& document, const UiBindingTable& bindings,
-                                               UiViewport viewport, UiText& text);
+                                               UiViewport viewport, UiText& text,
+                                               std::vector<UiNodeReads>* reads = nullptr);
 
 // The element as a UiNode holds it: the same without its children and template.
 [[nodiscard]] std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element);

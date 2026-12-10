@@ -136,8 +136,25 @@ Ui::UiList Items(const std::vector<std::string>& names) {
     return list;
 }
 
+// A 2D camera (entity 1) on target 0 of 100 x 100 pixels: the layout System lays the roots out on it (and resolves
+// what their elements read).
+void Camera(K::World& world) {
+    const K::EntityId id{1};
+    world.Insert(id, C::Camera{});
+    world.Insert(id, C::Camera2d{});
+    world.Insert(id, C::CameraTarget{});
+    world.Insert(id, C::Projection{C::OrthographicProjection::Default2d()});
+    world.Insert(id, C::ComputedCamera{});
+    world.Insert(id, C::CameraView{});
+    T::Transform transform;
+    world.Insert(id, transform);
+    world.Insert(id, T::GlobalTransform{T::ToMatrix(transform)});
+    world.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{100, 100}, 1.0F});
+}
+
 K::EntityId Root(K::World& world, const K::EntityId id, std::shared_ptr<const Ui::UiDocument> document,
                  const std::vector<std::string>& names) {
+    Camera(world);
     Ui::UiRoot root;
     root.document = std::move(document);
     root.canvas = "main";
@@ -308,8 +325,17 @@ TEST_CASE("ui_nodes: another document, another canvas or no root spawns the elem
     CHECK_MESSAGE(ChildrenOf(game, root) == onlyBack, "[ui-nodes-canvas]");
 
     // No longer a root: its elements go; the entity stays.
+    const Ui::UiRoot was = *game.Get<Ui::UiRoot>(root);
     game.Remove<Ui::UiRoot>(root);
     Frames(*p);
     CHECK_MESSAGE(!game.Alive(back), "[ui-nodes-unrooted]");
     CHECK(game.Alive(root));
+    CHECK_MESSAGE(StateOf(game, root).nodes.empty(), "[ui-nodes-unrooted]");
+
+    // A root again, with the same document and canvas: its elements are spawned again.
+    game.Insert(root, was);
+    Frames(*p);
+    REQUIRE_MESSAGE(StateOf(game, root).nodes.size() == 1, "[ui-nodes-rooted-again]");
+    CHECK_MESSAGE(game.Alive(NodeOf(game, root, "back")), "[ui-nodes-rooted-again]");
+    CHECK_MESSAGE(ChildrenOf(game, root).size() == 1, "[ui-nodes-rooted-again]");
 }

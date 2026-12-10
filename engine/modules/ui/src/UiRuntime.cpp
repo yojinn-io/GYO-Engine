@@ -411,24 +411,15 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
     return nullptr;
 }
 
-// What an element reads from the bindings and its list item, resolved: its colour (Panel, Image), its text and the
-// text's colour (Text, Button, HorizontalSlider; a TextField's text colour), its value (HorizontalSlider,
-// FixedStepList, TextField). Resolved once in the walk and handed to the visit, which takes them as they are.
-struct ElementReads final {
-    // A panel's colour (none: not written, not drawn) or an image's tint (kUnwrittenColor when not written).
-    std::optional<UiColor> color;
-    std::string text;
-    UiColor textColor = kUnwrittenColor;
-    const UiBindingValue* value{};
-};
-
+// What an element reads (UiNodeReads): resolved once in the walk and handed to the visit, which takes them as they
+// are. A text colour not written is kUnwrittenColor (UiColor's default).
 // The first read that does not resolve is why the element is left out of the frame.
-[[nodiscard]] UiResult<ElementReads> ResolveElementReads(
+[[nodiscard]] UiResult<UiNodeReads> ResolveElementReads(
     const UiElement& element,
     const UiListItem* item,
     const UiDocument& document,
     const UiBindingTable& bindings) {
-    ElementReads reads;
+    UiNodeReads reads;
     // None when the colour is not written.
     const auto resolveColor = [&](const std::optional<UiColorSource>& source) -> UiResult<std::optional<UiColor>> {
         if (!source) return std::optional<UiColor>{};
@@ -451,7 +442,7 @@ struct ElementReads final {
     const auto resolveValue = [&]() -> UiResult<void> {
         auto value = ResolveBinding(document, bindings, element.binding);
         if (!value) return Base::Err(std::move(value).error());
-        reads.value = value.value();
+        reads.value = *value.value();
         return {};
     };
     UiResult<void> resolved;
@@ -507,7 +498,7 @@ struct ListPosition final {
 // What an element shown this frame resolved to before it is sized and placed.
 struct ResolvedElement final {
     Math::Vec2 position;
-    ElementReads reads;
+    UiNodeReads reads;
 };
 
 // Whether the element is shown (version 4's visible; true when not written), its position (a value source per axis,
@@ -753,14 +744,6 @@ struct ElementWalk final {
     }
 };
 
-// Each binding at its preview value (an editor's preview).
-[[nodiscard]] UiBindingTable PreviewBindings(const UiDocument& document) {
-    UiBindingTable bindings;
-    for (const UiBindingDeclaration& declaration : document.bindings) {
-        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);
-    }
-    return bindings;
-}
 
 // The elements at top in tree, laid out in the document's design canvas; fit is the design canvas in the viewport (a
 // text is measured at the size it is drawn at).
@@ -790,8 +773,7 @@ void WalkCanvas(const UiDocument& document, const UiCanvas& canvas, const UiBind
         ToPixels(design, fit),
         ToPixels(clip, fit),
         drawOrder,
-        element.type == UiElementType::Button || element.type == UiElementType::HorizontalSlider ||
-            element.type == UiElementType::TextField,
+        IsInteractive(element.type),
         position.index,
         node,
     };
@@ -1045,7 +1027,7 @@ void AppendFill(const UiDocument& document, UiDrawList& drawList, const Math::Re
 // Composition of one element laid out at pixels, clipped to clipPixels, from what it reads; the walk supplies its list
 // items and children.
 void ComposeElement(const UiElement& element, const Math::Rect pixels, const Math::Rect clipPixels,
-                    const ElementReads& reads, ComposeContext& context) {
+                    const UiNodeReads& reads, ComposeContext& context) {
     UiDrawList& drawList = context.frame.drawList;
     const bool pressed =
         context.interaction.capturedElement == element.id || context.pressedElement == element.id;
@@ -1154,7 +1136,8 @@ std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element) {
 }
 
 UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::EntityId root, const UiDocument& document,
-                                 const UiBindingTable& bindings, const UiViewport viewport, UiText& text) {
+                                 const UiBindingTable& bindings, const UiViewport viewport, UiText& text,
+                                 std::vector<UiNodeReads>* reads) {
     if (!IsValidViewport(viewport)) {
         return Base::Err(RuntimeError(UiFailureCode::RuntimeState, "UI viewport must be finite and positive"));
     }
@@ -1162,8 +1145,9 @@ UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::Ent
     std::size_t drawOrder = 0;
     const UiCanvasFit fit = MakeFit(document, viewport);
     auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
-                        const ElementReads&, const EntityStore::EntityId node) {
+                        const UiNodeReads& read, const EntityStore::EntityId node) {
         result.elements.push_back(Evaluated(element, design, clip, fit, drawOrder++, position, node));
+        if (reads != nullptr) reads->push_back(read);
     };
     const NodeTree tree{queries};
     WalkTree(tree, root, document, bindings, text, fit, evaluate, result.skipped);
@@ -1172,14 +1156,7 @@ UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::Ent
 
 UiResult<UiNodeReads> ResolveUiNodeReads(const UiElement& element, const UiListItem* item, const UiDocument& document,
                                          const UiBindingTable& bindings) {
-    auto reads = ResolveElementReads(element, item, document, bindings);
-    if (!reads) return Base::Err(std::move(reads).error());
-    UiNodeReads result;
-    result.color = reads.value().color;
-    result.text = std::move(reads.value().text);
-    result.textColor = reads.value().textColor;
-    if (reads.value().value != nullptr) result.value = *reads.value().value;
-    return result;
+    return ResolveElementReads(element, item, document, bindings);
 }
 
 std::size_t UiCodePointCount(const std::string_view utf8) noexcept {
@@ -1220,6 +1197,18 @@ std::string UiSingleLineText(const std::string_view utf8) {
         index += length;
     }
     return result;
+}
+
+UiBindingTable PreviewBindings(const UiDocument& document) {
+    UiBindingTable bindings;
+    for (const UiBindingDeclaration& declaration : document.bindings) {
+        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);
+    }
+    return bindings;
+}
+
+bool IsInteractive(const UiElementType type) noexcept {
+    return type == UiElementType::Button || type == UiElementType::HorizontalSlider || type == UiElementType::TextField;
 }
 
 UiCanvasFit FitDesignCanvas(Math::Vec2 designSize, UiViewport viewport) noexcept {
@@ -1318,7 +1307,7 @@ struct UiRuntime::Impl final {
         std::size_t drawOrder = 0;
         const UiCanvasFit fit = MakeFit(*document, viewport);
         auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
-                            const ElementReads&, EntityStore::EntityId) {
+                            const UiNodeReads&, EntityStore::EntityId) {
             result.elements.push_back(Evaluated(element, design, clip, fit, drawOrder++, position, {}));
         };
         WalkCanvas(*document, *canvas, bindings, text, fit, evaluate, result.skipped);
@@ -1363,15 +1352,12 @@ struct UiRuntime::Impl final {
             edit ? &*edit : nullptr};
         if (laidOut != nullptr) {
             for (const UiLaidOutElement& element : *laidOut) {
-                const UiNodeReads& reads = *element.reads;
-                const ElementReads shown{reads.color, reads.text, reads.textColor,
-                                         reads.value ? &*reads.value : nullptr};
-                ComposeElement(*element.element, element.boundsPixels, element.clipPixels, shown, context);
+                ComposeElement(*element.element, element.boundsPixels, element.clipPixels, *element.reads, context);
             }
             return result;
         }
         auto compose = [&context](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition,
-                                  const ElementReads& reads, EntityStore::EntityId) {
+                                  const UiNodeReads& reads, EntityStore::EntityId) {
             ComposeElement(element, ToPixels(design, context.fit), ToPixels(clip, context.fit), reads, context);
         };
         WalkCanvas(*document, *canvas, bindings, text, context.fit, compose, result.skipped);

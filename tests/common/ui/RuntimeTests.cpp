@@ -25,7 +25,6 @@
 namespace GYO::Test::Ui {
 using namespace GYO::Engine::Ui;
 namespace Math = GYO::Engine::Math;
-using GYO::Test::UiSupport::PreviewBindings;
 using GYO::Test::UiSupport::Replace;
 using GYO::Test::UiSupport::UiWorld;
 namespace {
@@ -813,7 +812,7 @@ void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engi
                  std::span<const LG::LayoutRow> layoutRows, std::span<const LG::DrawRow> drawRows) {
     using namespace GYO::Engine::Ui;
     GYO::Test::UiSupport::UiWorld ui(document, canvas, viewport, UiText{});
-    const UiBindingTable previews = GYO::Test::UiSupport::PreviewBindings(*GYO::Test::UiSupport::Parse(document));
+    const UiBindingTable previews = PreviewBindings(*GYO::Test::UiSupport::Parse(document));
     auto layout = ui.EvaluateLayout(previews);
     REQUIRE(layout);
     CHECK(layout.value().skipped.empty());

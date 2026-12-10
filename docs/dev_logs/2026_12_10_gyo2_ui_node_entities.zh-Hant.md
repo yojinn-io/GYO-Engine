@@ -67,3 +67,22 @@
   - `ui-layout-skipped-kept`（survived）：`[ui-world-skipped-this-frame]`：相機拿掉的那一幀什麼都不排，`skipped` 是空的。
 - 第二輪：這 4 條與相關的 2 條全 killed（19/19）。整份 `ui` 的完整重跑在 PR-1 的審查處置之後、合併前跑（第 8.4 節）。
 - `ui.zh-Hant.md`：第 4.5 節（一份排版兩種樹、同一幀查詢、`ComposeLaidOut` 的過渡）、第 4.6 節（元件表加五個元件、`UiRootState` 的新欄位；System 表加 `SyncUiNodes*`、`ResolveUiNodes`、`LayoutUiNodes`，`ComposeUi` 改讀實體）、第 6.1 節（`ui.nodes`、小 World 驅動）、第 6.2 節（PR-1 的突變）；頁首的「實作合併前仍是舊程式」改成 PR-1 的過渡說明。
+
+### PR-1 的審查與處置
+
+- 設計審查：Opus／high，general-purpose，唯讀；給宣告、批次表〈每批的設計審查〉、`ui.zh-Hant.md`、dev_log、git 範圍 `0e15f2386..HEAD`。結論：方向合理，無 blocker；should 三條（A、B、E）。
+- 純淨 Code Review：Fable 5.2／high，`pure-code-reviewer`，只給 git 範圍。高 3、中 5、低 7。
+- 報告：主 checkout 的 `build/evidence/v8-arch-gyo2-ui-node-entities-pr1/`（`design-review.zh-Hant.md`、`pure-code-review.zh-Hant.md`）。
+
+| 項目 | 處置 |
+|---|---|
+| 純淨 H2（`UiRoot` 拿掉後加回同一份文件不重生） | **bug**：先寫失敗的判定（`[ui-nodes-unrooted]` 加「state 不再記生成」、新 `[ui-nodes-rooted-again]`），重現後修——`SyncNodes` 把不再是根的實體的 `spawnedDocument`／`spawnedCanvas`／`nodes` 清掉。突變 `ui-nodes-rerooted-stale` |
+| 設計 A／純淨 M2（「根的元素→照繪製順序→可不可互動」寫了好幾份） | `UiRootState::stack`（這一幀排進版面的元素實體，照繪製順序；Bevy `UiStack`，`bevy_ui/src/stack.rs:27-32`），由 layout System 寫；`ComposeUi` 與 `client_main` 的 `HitAt` 讀它。公開 `IsInteractive(type)`，`UiRuntime`、`HitAt`、測試共用。測試的 `Laid()` 照樣從各實體的 `UiComputedNode` 讀（測試要獨立驗寫進去的值）。突變 `ui-compose-unordered` 改寫到 stack、`ui-compose-hidden-drawn` 換成 `ui-layout-stack-kept` |
+| 設計 E（UI-10 字面與「只排已生成的列」不一致） | UI-10 的最終文字加「同一棵元素實體樹、同一份 binding」與「新的列下一次生成後才在查詢裡」，宣告第 5 節表與 `ui.zh-Hant.md` 第 5 節；PR-1 合併前核准 |
+| 純淨 M4（測試複製 `PreviewBindings`） | 公開 `Ui::PreviewBindings(document)`，測試的副本拿掉（第 3.8 節的工具預覽也會用） |
+| 設計 B／純淨 H3（讀值解兩次、型別互轉、`shown` 但 reads 失敗時解參考） | 偏離宣告第 3.6 節，轉主會話；**主會話判 A：在 PR-1 併**（HANDOFF `v8-arch-gyo2-1211-482-merge-resolve-into-layout-a`（gyo2 `84514abae`））。`ResolveUiNodes`、`ReadsWalk`、`SameReads`、兩個方向的型別轉換、header 的前向宣告拿掉；內部的 `ElementReads` 換成 `UiNodeReads`（定義搬到 `UiRuntime.hpp`、拿掉沒人讀的 `failure`、`operator==` 預設）；`Ui::LayoutUiNodes` 多一個可選的 `reads` 輸出（同一個函式，UI-10 不變），layout System 一次寫 `UiComputedNode`、`UiNodeReads`、`stack`。`UiNodeTests` 的夾具加一台相機（讀值改由 layout 寫，`[ui-nodes-list-reads]` 經 layout 驗；期望值不變）。突變 `ui-nodes-row-reads-unresolved`（`find` 在拿掉的 `ReadsWalk`）換成 `ui-layout-reads-unwritten`。宣告第 3.1、3.6 節與 `ui.zh-Hant.md` 第 4.6、6.2 節照改 |
+| 純淨 H1（互動與繪製兩套模型）、設計 D、純淨 M5、L4 | PR-1 的過渡狀態（宣告第 6 節）；PR-2 的 B3 互動搬到實體、`UiRuntime` 退場、`DocumentTree` 收回、`UiRootState` 的職責跟著拆。template 內互動元素同 id 一起亮是 `UiRuntime` 既有行為，B3 以實體為身分時一起解 |
+| 設計 C／純淨 M3（列數與樣板從文件用 id 反查、`SyncNodes` 每幀全掃、深拷貝） | 留 PR-2：同步改成照變更驅動時一起改（`NodeElementOf` 的副本型別、樣板的取法） |
+| 純淨 M1（列容器的形狀三種讀法、列號兩份） | 留 PR-2（B3 碰同一批程式時抽共用存取函式） |
+| 設計 nit（查詢要的 Query 多，碰 Kernel 16 參數上限） | 轉主會話登記〈後續小事〉（Kernel 沒有 SystemParam 打包） |
+| 命名（`LayoutUiNodes` 同名、`EntityStore`／`Kernel::EntityId` 混用、`FindElement` 同名異義）、L2、L3、L5、L6、L7 | nit；L7 的 slider 常數是 UI-RC4，B4 搬進資料；其餘留 PR-2 收尾時一起看 |

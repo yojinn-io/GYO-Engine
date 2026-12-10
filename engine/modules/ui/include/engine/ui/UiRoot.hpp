@@ -116,6 +116,9 @@ struct UiRootState final {
     // The element entities of the canvas by their ids, in document order: not those in a list's rows (they repeat
     // their template's ids; they are found from their row). A vector for the reason UiBindings has one.
     std::vector<std::pair<std::string, Kernel::EntityId>> nodes;
+    // The element entities laid out this frame (UiComputedNode::shown), in draw order: what is drawn last is on top
+    // (Bevy's UiStack, bevy_ui/src/stack.rs). Written by the layout.
+    std::vector<Kernel::EntityId> stack;
 
     [[nodiscard]] std::optional<Kernel::EntityId> Node(std::string_view id) const {
         for (const auto& entry : nodes) {

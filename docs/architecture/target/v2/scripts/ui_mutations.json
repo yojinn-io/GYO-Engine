@@ -1294,7 +1294,7 @@
         "declaration 3.2"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        if (rooted) continue;\n",
+      "find": "        if (isRoot(node.root)) continue;\n",
       "replace": "        continue;\n",
       "target": "gyo_ui_tests",
       "cases": "ui_nodes:*",
@@ -1327,14 +1327,14 @@
       "expect": "\\[ui\\-nodes\\-reload\\]"
     },
     {
-      "id": "ui-nodes-row-reads-unresolved",
-      "what": "a row's elements do not read their item",
+      "id": "ui-layout-reads-unwritten",
+      "what": "the layout does not write what an element read into its UiNodeReads",
       "guards": [
-        "declaration 3.4"
+        "declaration 3.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "                        Below(row, &list.items[at->index]);",
-      "replace": "                        Below(row, nullptr);",
+      "find": "                nodeReads.GetMut<Ui::UiNodeReads>(element.node).Get() = std::move(reads[i]);\n",
+      "replace": "",
       "target": "gyo_ui_tests",
       "cases": "ui_nodes:*",
       "expect": "\\[ui\\-nodes\\-list\\-reads\\]"
@@ -1354,29 +1354,16 @@
     },
     {
       "id": "ui-compose-unordered",
-      "what": "the entities are drawn in query order, not draw order",
+      "what": "the root's elements are drawn against their draw order",
       "guards": [
         "declaration 3.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "    std::sort(shown.begin(), shown.end(), [](const auto& a, const auto& b) { return a.first < b.first; });\n",
-      "replace": "",
+      "find": "    for (const Kernel::EntityId id : state.stack) {",
+      "replace": "    for (const Kernel::EntityId id : std::vector<Kernel::EntityId>(state.stack.rbegin(), state.stack.rend())) {",
       "target": "gyo_ui_tests",
-      "cases": "ui_runtime: a list's rows added later*",
-      "expect": "\\[ui\\-draw\\-order\\]"
-    },
-    {
-      "id": "ui-compose-hidden-drawn",
-      "what": "an element not shown is drawn",
-      "guards": [
-        "declaration 3.3"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        if (node.root != root || !computed.shown || !node.element) return;\n        shown.push_back(",
-      "replace": "        if (node.root != root || !node.element) return;\n        shown.push_back(",
-      "target": "gyo_ui_tests",
-      "cases": "ui_*",
-      "expect": "."
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-master\\-draws\\]|\\[ui\\-draw\\-order\\]"
     },
     {
       "id": "ui-layout-rows-past-count",
@@ -1398,11 +1385,37 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        Ui::UiRootState& state = stateMut.Get();\n        state.skipped.clear();\n        const std::optional<CameraView> camera",
-      "replace": "        Ui::UiRootState& state = stateMut.Get();\n        const std::optional<CameraView> camera",
+      "find": "        state.skipped.clear();\n        state.stack.clear();\n        const std::optional<CameraView> camera",
+      "replace": "        state.stack.clear();\n        const std::optional<CameraView> camera",
       "target": "gyo_ui_tests",
       "cases": "ui_world: an element whose binding*",
       "expect": "\\[ui\\-world\\-skipped\\-this\\-frame\\]"
+    },
+    {
+      "id": "ui-layout-stack-kept",
+      "what": "the draw-order stack is not cleared before the layout (last frame's elements drawn again)",
+      "guards": [
+        "declaration 3.3"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        state.stack.clear();\n        const std::optional<CameraView> camera",
+      "replace": "        const std::optional<CameraView> camera",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-draw\\-order\\]|\\[ui\\-list\\-items\\]"
+    },
+    {
+      "id": "ui-nodes-rerooted-stale",
+      "what": "a root again with the same document keeps the state of the elements it had",
+      "guards": [
+        "UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (!isRoot(id) && (state.spawnedDocument != nullptr || !state.nodes.empty())) unrooted.push_back(id);",
+      "replace": "        (void)id; (void)state;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-(un)?rooted(\\-again)?\\]"
     }
   ]
 }

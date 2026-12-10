@@ -62,7 +62,7 @@
 |---|---|---|---|
 | `UiRoot`、`UiBindings` | 元件（作者寫） | 作者 | **不變** |
 | `UiNode` | 元件 | `world_ui`（生成時）；作者可以整個換掉 | 這個元素的根實體、元素資料（文件的 `UiElement` 複製，不含子元素與樣板）、清單列（清單項目裡的元素才有）。id 是 `element.id`。對應 Bevy `Node` |
-| `UiNodeReads` | 元件（衍生） | binding System | 解好的 binding 值（現在的 `ElementReads`，`UiRuntime.cpp:405-411`）；解不出時是那個 `UiFailure`（元素被略過） |
+| `UiNodeReads` | 元件（衍生） | layout System（B2 審查後由 binding System 併入，第 3.6 節） | 解好的 binding 值（現在的 `ElementReads`，`UiRuntime.cpp:405-411`）；排進版面的元素才寫，解不出的元素列在 `UiRootState::skipped` |
 | `UiComputedNode` | 元件（衍生） | layout System | `bounds`、`clip`（視區像素）、`order`（繪製順序）、`shown`（這一幀有排到：沒被略過、沒被 `visible` 藏起）。對應 Bevy `ComputedNode`＋`CalculatedClip`＋`ComputedStackIndex` |
 | `UiListItems` | 元件（標記） | `world_ui` | 清單元素下的內部容器（第 3.4 節） |
 | `UiListRow` | 元件 | `world_ui` | 清單的一列（容器的子）：列號。B1 實作時加——列不是文件的元素、沒有 `UiNode`；樣板展開的元素的 `UiNode::listItem` 是同一個列號 |
@@ -100,6 +100,7 @@
 ### 3.6 layout、繪製清單、同一幀的查詢
 
 - **binding System**（`ResolveUiNodes`，`PostUpdate`，`ComposeUi` 前）：根的 `UiBindings` 改了、或子樹有新實體時，走子樹把每個元素的讀值解進 `UiNodeReads`（`ResolveElementReads`，`UiRuntime.cpp:413-476`，原樣用）。
+- **實作時的修正（B2 審查後，2026-12-11）**：binding System 併進 layout System——排版的走訪本來就為了量大小解一次讀值，layout System 把那一份同時寫進 `UiNodeReads`（只在改變時寫），`ResolveUiNodes` 拿掉。理由：分開時讀值解兩次（量的一份、畫的一份），作者在 `PostUpdate` 夾一個沒排序的 System 改 binding 時，會「`shown` 但讀值解不出」而在繪製時解參考空值；設計審查 B 與純淨 Code Review H3 都指出。Bevy 的 `measure_text_system`（`bevy_ui/src/widget/text.rs:286`）與 `text_system`（`:389`）讀同一個 `Text`，單一來源。主會話判 A：HANDOFF `v8-arch-gyo2-1211-482-merge-resolve-into-layout-a`（gyo2 `84514abae`）。代價：沒有相機的根不解讀值（也不畫）；`UiNodeReads` 不再帶 `failure`（略過的元素照舊列在 `UiRootState::skipped`）。
 - **layout System**（`LayoutUiNodes`）：從根前序走 `Children`，算 `ResolveDesignRect`、`fit`、裁切（`Intersection(parentClip, design)`）、#472 的 `visible`、位置 binding、`fit_content`、換行，寫 `UiComputedNode`。略過的元素連子樹一起 `shown = false`，列進 `UiRootState::skipped`（語意同現在）。
 - **繪製清單**（`ComposeUi` 改寫）：照 `order` 走實體，用 `ComposeElement`（`UiRuntime.cpp:792` 起，原樣用）產出每個根的 `UiDrawList` 寫進 `UiRootState::drawList`。**`ui_render` 不動**。
 - **同一幀的版面查詢**（取代 `UiRuntime::EvaluateLayout`）：一個 `ui` 的函式，參數是呼叫的 System 已有的 Query 與 `UiText`，對一個根「現在」跑一次和 layout System 相同的計算，回傳 `UiLayout`（現在的型別：`UiEvaluatedElement` 加 `node` 實體）。layout System 自己也呼叫它——只有一份計算。用途：#472 承諾 I4-ui 的「同一幀讀 tooltip 的實際大小」、`world_performance_overlay` 找圖的框、`client_main.cpp` 的診斷 `HitAt`。`HitTestUiLayout`（純函式）照留。
@@ -161,7 +162,7 @@
 | UI-7 | 不變（渲染 World 只讀；`ui_render` 不動） | 照舊 |
 | **UI-8**（新） | 畫布的每個元素（含清單的每一列與樣板展開的元素）在它顯示期間是一個實體，`ChildOf` 照文件的父子；`Children` 的順序是文件順序（清單：項目容器在前、列照列號）；根是 `UiRoot` 的實體 | 測試 `[ui-nodes-tree]`、`[ui-nodes-list]` |
 | **UI-9**（新） | 換文件、換畫布、拿掉 `UiRoot`：舊的元素實體全部消失、照新的重生；焦點與編輯照元素 id 接回（換畫布時照 `default_focus`）；作者掛在舊實體上的元件不保留 | 測試 `[ui-nodes-reload]` |
-| **UI-10**（新） | 同一幀的版面查詢和 layout System 結果相同（同一個函式） | 測試 `[ui-layout-query]` |
+| **UI-10**（新） | 同一幀的版面查詢和 layout System 在同一棵元素實體樹、同一份 binding 上結果相同（同一個函式）；查詢只排已經生成的元素，清單在 `Update` 變長時新的列下一次生成後才在查詢裡（PR-1 審查 E 後的最終文字，PR-1 合併前核准） | 測試 `[ui-layout-query]`、`[ui-layout-query-rows]` |
 | **UI-11**（新） | 外觀的預設值（第 3.9 節的表）只從資料來：Engine 的預設資料檔寫齊、作者那份逐欄覆蓋；作者那份有錯時回報錯誤、不退回 Engine 的值 | 測試 `[ui-appearance]`；程式碼不寫這些數字由設計審查看（批次表〈每批的設計審查〉第 6 項），不加掃描守衛 |
 
 ---
