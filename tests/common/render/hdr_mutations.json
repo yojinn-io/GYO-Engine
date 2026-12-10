@@ -600,16 +600,16 @@
     },
     {
       "id": "gh-pixel-stretched",
-      "what": "H6: the picture stretched over the pass's viewport, not read at its own pixels",
+      "what": "H6: the picture stretched over the output pass's viewport, not read at its own pixels (D3 revision 1: the tonemapping writes the whole picture, the output pass the viewport, so the property is the output pass's; the same change in the tonemapping shader reads the same texels and is not a mutant)",
       "guards": [
         "render-pipeline-declaration 判定 H6",
         "render RD-14"
       ],
-      "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
+      "file": "engine/modules/render/shaders/output_linear.frag.hlsl",
       "find": "picture.Sample(pictureSampler, input.position.xy / float2(width, height))",
       "replace": "picture.Sample(pictureSampler, input.uv)",
       "target": "gyo_sdl_gpu_tests",
-      "cases": "sdl_gpu hdr: the tonemapping pass reads*",
+      "cases": "sdl_gpu hdr: the output pass reads*",
       "expect": "\\[gh\\-pixel\\-mapped\\]"
     },
     {
