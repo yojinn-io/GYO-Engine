@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -154,7 +155,7 @@ TEST_CASE("ui_contract: a binding without a preview reads, writes without one, a
     REQUIRE_MESSAGE(preview.value().skipped.size() == 1, "[ui-preview-absent-skipped]");
     CHECK(preview.value().skipped.front().id == "gamma_slider");
     CHECK(preview.value().skipped.front().failure.code == UiFailureCode::MissingBinding);
-    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F});
+    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F}, noFonts);
     REQUIRE(layout);
     REQUIRE(layout.value().skipped.size() == 1);
     CHECK(layout.value().skipped.front().id == "gamma_slider");
@@ -207,8 +208,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Versions 2 and 3 are supported; 0, 4 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 4", "\"version\": -1"}) {
+    // Versions 2 to 4 are supported; 0, 5 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 5", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);
@@ -217,6 +218,7 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     }
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 2")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 3")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 4")).has_value());
 }
 
 TEST_CASE("ui_contract: duplicate public ids are rejected") {
@@ -568,6 +570,119 @@ TEST_CASE("ui_contract: version 3 reads, validates and writes text_overflow as i
         REQUIRE_FALSE_MESSAGE(version2, "[ui-overflow-version] version 2 read text_overflow");
         CHECK_MESSAGE(version2.error().code == UiFailureCode::UnsupportedVersion, "[ui-overflow-version]");
         CHECK(version2.error().jsonPointer == "/canvases/0/children/3/template/0/text_overflow");
+    }
+}
+
+TEST_CASE("ui_contract: the golden of version 4 (line_break, visible, position sources, fit_content, size limits)") {
+    CheckGolden("golden_v4.json", "golden_v4_canonical.json");
+
+    const UiDocument parsed = ParseOrFail(ReadContractFile("golden_v4.json"), "golden_v4");
+    CHECK(parsed.version == 4U);
+    const UiElement& name = parsed.canvases[0].children[0].itemTemplate[0];
+    REQUIRE(name.rect.positionSources[0].has_value());
+    CHECK(name.rect.positionSources[0]->kind == UiValueReferenceKind::ItemField);
+    CHECK(name.rect.positionSources[0]->id == "x");
+    CHECK_FALSE(name.rect.positionSources[1].has_value());
+    CHECK(name.rect.position.y == 2.0F);
+    CHECK(name.rect.maxSize[0] == 50.0F);
+    CHECK_FALSE(name.rect.maxSize[1].has_value());
+    REQUIRE(name.visible.has_value());
+    CHECK(name.visible->kind == UiValueReferenceKind::ItemField);
+    CHECK(name.textStyle.lineBreak == UiLineBreak::NoWrap);
+    const UiElement& close = parsed.canvases[0].children[1];
+    CHECK(close.rect.positionSources[1]->id == "row.y");
+    CHECK(close.textStyle.lineBreak == UiLineBreak::WordBoundary);
+    CHECK_FALSE(close.visible.has_value());
+    const UiElement& tooltip = parsed.canvases[0].children[2];
+    REQUIRE(tooltip.rect.fitContent.has_value());
+    CHECK((*tooltip.rect.fitContent)[0]);
+    CHECK((*tooltip.rect.fitContent)[1]);
+    CHECK(tooltip.rect.minSize[0] == 40.0F);
+    CHECK(tooltip.rect.maxSize[0] == 120.0F);
+    CHECK(tooltip.rect.maxSize[1] == 60.0F);
+    CHECK(tooltip.visible->id == "tooltip.open");
+    CHECK_FALSE(tooltip.children[0].rect.fitContent.has_value());
+    CHECK(tooltip.children[0].rect.minSize[1] == 8.0F);
+}
+
+TEST_CASE("ui_contract: version 4 writes line_break, fit_content and the limits only when written") {
+    const std::string canonical = ReadContractFile("golden_v4_canonical.json");
+    // Not written: not written back (no_wrap and not sized by content are what a reader gives).
+    const std::string unwritten = SerializeParsed(Replace(Replace(canonical, R"(,
+              "line_break": "no_wrap")", ""), R"(,
+            "fit_content": [
+              true,
+              true
+            ])", ""));
+    CHECK_MESSAGE(unwritten.find(R"("line_break": "no_wrap")") == std::string::npos, "[ui-line-break-unwritten]");
+    CHECK_MESSAGE(unwritten.find("fit_content") == std::string::npos, "[ui-fit-unwritten]");
+    // Written no_wrap is kept, as text_overflow clip is.
+    CHECK_MESSAGE(canonical.find(R"("line_break": "no_wrap")") != std::string::npos, "[ui-line-break-written]");
+    // One axis sized by its content is written with the other false.
+    const UiDocument oneAxis = ParseOrFail(Replace(canonical, R"("fit_content": [
+              true,
+              true
+            ])", R"("fit_content": [false, true])"), "one-axis");
+    CHECK_FALSE((*oneAxis.canvases[0].children[2].rect.fitContent)[0]);
+    CHECK(SerializeOrFail(oneAxis).find("\"fit_content\": [\n              false,\n              true\n            ]") !=
+          std::string::npos);
+    // Written with neither axis is written back as read, as written no_wrap is.
+    const std::string neither = SerializeParsed(Replace(canonical, R"("fit_content": [
+              true,
+              true
+            ])", R"("fit_content": [false, false])"));
+    CHECK_MESSAGE(neither.find("\"fit_content\": [\n              false,\n              false\n            ]") !=
+                      std::string::npos,
+                  "[ui-fit-written]");
+}
+
+TEST_CASE("ui_contract: a version 4 member in a document of version 3 is a version error at the member") {
+    const std::string document = Replace(ReadContractFile("golden_v4.json"), "\"version\": 4", "\"version\": 3");
+    struct Member final {
+        const char* name;
+        const char* from;
+        const char* to;
+        const char* pointer;
+    };
+    // Each document keeps one version 4 member and drops the others, so the failure is that member's.
+    const std::string bare = Replace(Replace(Replace(Replace(Replace(Replace(Replace(Replace(Replace(
+        document,
+        R"("position": [{ "item_field": "x" }, 2], "size_delta": [60, 16], "max_width": 50 },)", R"("position": [0, 2], "size_delta": [60, 16] },)"),
+        R"("visible": { "item_field": "used" },)", ""),
+        R"(,
+              "line_break": "no_wrap")", ""),
+        R"("position": [0, { "binding": "row.y" }])", R"("position": [0, 0])"),
+        R"("line_break": "word_boundary",
+          "action")", R"("action")"),
+        R"("position": [{ "binding": "tooltip.x" }, 30], "fit_content": [true, true], "min_width": 40, "max_width": 120, "max_height": 60 },)",
+        R"("position": [0, 30], "size_delta": [100, 50] },)"),
+        R"("visible": { "binding": "tooltip.open" },)", ""),
+        R"("size_delta": [-8, -8], "min_height": 8 },)", R"("size_delta": [-8, -8] },)"),
+        R"(,
+              "line_break": "word_boundary")", "");
+    REQUIRE_MESSAGE(UiDocumentCodec::Parse(bare, "bare"), "version 3 without the version 4 members reads");
+    for (const Member& member : std::initializer_list<Member>{
+             {"position source", R"("position": [0, 30], "size_delta": [100, 50] },)",
+              R"("position": [{ "binding": "tooltip.x" }, 30], "size_delta": [100, 50] },)",
+              "/canvases/0/children/2/rect/position/0"},
+             {"fit_content", R"("position": [0, 30], "size_delta": [100, 50] },)",
+              R"("position": [0, 30], "fit_content": [true, false] },)", "/canvases/0/children/2/rect/fit_content"},
+             {"fit_content of neither axis", R"("position": [0, 30], "size_delta": [100, 50] },)",
+              R"("position": [0, 30], "size_delta": [100, 50], "fit_content": [false, false] },)",
+              "/canvases/0/children/2/rect/fit_content"},
+             {"min_width", R"("position": [0, 30], "size_delta": [100, 50] },)",
+              R"("position": [0, 30], "size_delta": [100, 50], "min_width": 1 },)", "/canvases/0/children/2/rect/min_width"},
+             {"max_height", R"("position": [0, 30], "size_delta": [100, 50] },)",
+              R"("position": [0, 30], "size_delta": [100, 50], "max_height": 1 },)", "/canvases/0/children/2/rect/max_height"},
+             {"visible", R"("color": { "color": "panel" },)", R"("visible": { "binding": "tooltip.open" }, "color": { "color": "panel" },)",
+              "/canvases/0/children/2/visible"},
+             {"line_break", R"("action": "close")", R"("line_break": "no_wrap", "action": "close")",
+              "/canvases/0/children/1/line_break"}}) {
+        INFO(member.name);
+        auto parsed = UiDocumentCodec::Parse(Replace(bare, member.from, member.to), "v3");
+        REQUIRE_FALSE_MESSAGE(parsed, "[ui-v4-version] version 3 read a version 4 member");
+        CHECK_MESSAGE(parsed.error().code == UiFailureCode::UnsupportedVersion, "[ui-v4-version]");
+        CHECK(parsed.error().jsonPointer == member.pointer);
     }
 }
 

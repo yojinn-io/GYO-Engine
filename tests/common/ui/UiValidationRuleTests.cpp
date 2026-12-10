@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <functional>
 #include <limits>
 #include <string>
@@ -530,6 +531,112 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
          kInvalid, "/canvases/0/children/0/text"},
         {"text_field without binding", R"("binding": "address",
           "max_length")", R"("max_length")", kInvalid, "/canvases/0/children/0/binding"},
+    });
+}
+
+// golden_v4.json (canvas "inventory", children 0 slot_list > slot_name (its template), 1 close_button, 2 tooltip >
+// tooltip_text; bindings tooltip.open (boolean), tooltip.x (number), row.y (integer), tooltip.text (string), slots
+// (list name/used/x)).
+TEST_CASE("ui_contract: every version 4 validation rule has a reverse case") {
+    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+    const auto binding = [](const std::string& id) { return UiValueReference{UiValueReferenceKind::Binding, id}; };
+    const auto field = [](const std::string& id) { return UiValueReference{UiValueReferenceKind::ItemField, id}; };
+    CheckRules("golden_v4.json", {
+        {"visible of a number binding", [=](UiDocument& d) { Child(d, 2).visible = binding("tooltip.x"); }, kMismatch,
+         "/canvases/0/children/2/visible"},
+        {"visible of a list binding", [=](UiDocument& d) { Child(d, 2).visible = binding("slots"); }, kMismatch,
+         "/canvases/0/children/2/visible"},
+        {"visible of an unknown binding", [=](UiDocument& d) { Child(d, 2).visible = binding("open"); }, kMissing,
+         "/canvases/0/children/2/visible"},
+        {"visible of an item field outside a template", [=](UiDocument& d) { Child(d, 2).visible = field("used"); },
+         kInvalid, "/canvases/0/children/2/visible"},
+        {"visible of a string item field",
+         [=](UiDocument& d) { Child(d, 0).itemTemplate[0].visible = field("name"); }, kMismatch,
+         "/canvases/0/children/0/template/0/visible"},
+        {"visible empty", [=](UiDocument& d) { Child(d, 2).visible = binding(""); }, kInvalid,
+         "/canvases/0/children/2/visible"},
+        {"position of a boolean binding", [=](UiDocument& d) { Child(d, 2).rect.positionSources[1] = binding("tooltip.open"); },
+         kMismatch, "/canvases/0/children/2/rect/position/1"},
+        {"position of a string binding", [=](UiDocument& d) { Child(d, 2).rect.positionSources[0] = binding("tooltip.text"); },
+         kMismatch, "/canvases/0/children/2/rect/position/0"},
+        {"position of a string item field",
+         [=](UiDocument& d) { Child(d, 0).itemTemplate[0].rect.positionSources[1] = field("name"); }, kMismatch,
+         "/canvases/0/children/0/template/0/rect/position/1"},
+        {"position of an item field outside a template",
+         [=](UiDocument& d) { Child(d, 1).rect.positionSources[0] = field("x"); }, kInvalid,
+         "/canvases/0/children/1/rect/position/0"},
+        {"fit_content with stretched anchors",
+         [](UiDocument& d) { Child(d, 2).children[0].rect.fitContent = std::array<bool, 2>{false, true}; }, kInvalid,
+         "/canvases/0/children/2/children/0/rect/fit_content"},
+        {"fit_content on x with anchors apart on x",
+         [](UiDocument& d) { Child(d, 2).rect.anchorMax.x = 0.5F; }, kInvalid, "/canvases/0/children/2/rect/fit_content"},
+        {"min_width negative", [](UiDocument& d) { Child(d, 2).rect.minSize[0] = -1.0F; }, kInvalid,
+         "/canvases/0/children/2/rect/min_width"},
+        {"max_height not finite", [=](UiDocument& d) { Child(d, 2).rect.maxSize[1] = kNaN; }, kInvalid,
+         "/canvases/0/children/2/rect/max_height"},
+        {"min_height negative", [](UiDocument& d) { Child(d, 1).rect.minSize[1] = -0.5F; }, kInvalid,
+         "/canvases/0/children/1/rect/min_height"},
+        {"max_width below min_width", [](UiDocument& d) { Child(d, 2).rect.maxSize[0] = 39.0F; }, kInvalid,
+         "/canvases/0/children/2/rect/max_width"},
+        {"max_height below min_height", [](UiDocument& d) { Child(d, 1).rect.minSize[1] = 5.0F; Child(d, 1).rect.maxSize[1] = 4.0F; },
+         kInvalid, "/canvases/0/children/1/rect/max_height"},
+    });
+    // A version 4 member in a document of version 1 (the version error of each, at the member).
+    CheckRules("document_v1.json", {
+        {"visible in version 1", [=](UiDocument& d) { Child(d, 4).visible = binding("outcome"); }, kVersion,
+         "/canvases/0/children/4/visible"},
+        {"position source in version 1", [=](UiDocument& d) { Child(d, 4).rect.positionSources[1] = binding("gamma"); },
+         kVersion, "/canvases/0/children/4/rect/position/1"},
+        {"fit_content in version 1", [](UiDocument& d) { Child(d, 4).rect.fitContent = std::array<bool, 2>{true, false}; }, kVersion,
+         "/canvases/0/children/4/rect/fit_content"},
+        {"max_width in version 1", [](UiDocument& d) { Child(d, 4).rect.maxSize[0] = 10.0F; }, kVersion,
+         "/canvases/0/children/4/rect/max_width"},
+        {"line_break in version 1", [](UiDocument& d) { Child(d, 4).textStyle.lineBreak = UiLineBreak::WordBoundary; },
+         kVersion, "/canvases/0/children/4/line_break"},
+        // Version 4: only a text's and a button's text breaks to fit.
+        {"line_break on a slider",
+         [](UiDocument& d) { d.version = 4; Child(d, 2).textStyle.lineBreak = UiLineBreak::WordBoundary; }, kInvalid,
+         "/canvases/0/children/2/line_break"},
+    });
+    CheckRules("golden_v2.json", {
+        {"line_break on a text field",
+         [](UiDocument& d) { d.version = 4; Child(d, 0).textStyle.lineBreak = UiLineBreak::NoWrap; }, kInvalid,
+         "/canvases/0/children/0/line_break"},
+    });
+
+    CheckTextRules("golden_v4.json", {
+        {"line_break unknown", R"("line_break": "word_boundary",
+          "action")", R"("line_break": "anywhere",
+          "action")", kInvalid, "/canvases/0/children/1/line_break"},
+        {"line_break not a string", R"("line_break": "word_boundary",
+          "action")", R"("line_break": true,
+          "action")", kInvalid, "/canvases/0/children/1/line_break"},
+        {"position axis a string", R"("position": [0, { "binding": "row.y" }])", R"("position": [0, "row.y"])", kInvalid,
+         "/canvases/0/children/1/rect/position/1"},
+        {"position of three", R"("position": [0, { "binding": "row.y" }])", R"("position": [0, 1, 2])", kInvalid,
+         "/canvases/0/children/1/rect/position"},
+        {"position source with both", R"({ "binding": "row.y" })", R"({ "binding": "row.y", "item_field": "x" })", kInvalid,
+         "/canvases/0/children/1/rect/position/1"},
+        {"position source key unknown", R"({ "binding": "row.y" })", R"({ "binding": "row.y", "scale": 2 })", kInvalid,
+         "/canvases/0/children/1/rect/position/1/scale"},
+        {"fit_content of one", R"("fit_content": [true, true])", R"("fit_content": [true])", kInvalid,
+         "/canvases/0/children/2/rect/fit_content"},
+        {"fit_content not booleans", R"("fit_content": [true, true])", R"("fit_content": [1, 1])", kInvalid,
+         "/canvases/0/children/2/rect/fit_content/0"},
+        {"max_width not a number", R"("max_width": 120)", R"("max_width": "120")", kInvalid,
+         "/canvases/0/children/2/rect/max_width"},
+        {"visible not an object", R"("visible": { "binding": "tooltip.open" })", R"("visible": true)", kInvalid,
+         "/canvases/0/children/2/visible"},
+        {"visible with both", R"("visible": { "binding": "tooltip.open" })",
+         R"("visible": { "binding": "tooltip.open", "item_field": "used" })", kInvalid, "/canvases/0/children/2/visible"},
+    });
+    CheckTextRules("golden_v2.json", {
+        {"text_field with line_break", R"("max_length": 8)", R"("max_length": 8, "line_break": "no_wrap")", kInvalid,
+         "/canvases/0/children/0/line_break"},
+    });
+    CheckTextRules("document_v1.json", {
+        {"slider with line_break", R"("binding": "gamma",)", R"("binding": "gamma", "line_break": "no_wrap",)", kInvalid,
+         "/canvases/0/children/2/line_break"},
     });
 }
 
