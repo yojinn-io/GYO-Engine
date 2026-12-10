@@ -1,6 +1,7 @@
 #include "UiTextEllipsis.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "engine/text/Caret.hpp"
@@ -12,6 +13,16 @@ namespace {
 // U+2026 HORIZONTAL ELLIPSIS, and what stands for it in a font without it (Godot's TextServer does the same).
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
 constexpr std::string_view kFullStops = "...";
+
+// U+3000 IDEOGRAPHIC SPACE: with U+0020, the spaces text hangs at a soft break.
+constexpr std::string_view kIdeographicSpace = "\xE3\x80\x80";
+
+// Whether extent pixels fit in box pixels, both counted in text's 26.6 fixed point (rounded to the nearest 1/64,
+// as text rounds the width it breaks at): a box sized from the text it holds, its size through design units and
+// back, is a float or so off the text's own and still holds it.
+[[nodiscard]] bool Fits(const float extent, const float box) noexcept {
+    return std::nearbyint(static_cast<double>(extent) * 64.0) <= std::nearbyint(static_cast<double>(box) * 64.0);
+}
 
 struct ChosenEllipsis final {
     std::string_view utf8;
@@ -41,17 +52,48 @@ struct ChosenEllipsis final {
 }
 
 // The last grapheme boundary inside the line's text whose caret, from the line's start, is at most room; the line's
-// start when there is none.
+// start when there is none. With wholeLine the end of the line's text is one more: taken when the whole line fits room
+// (measured by the line's width, since at a soft break the caret at the end is the next line's).
 [[nodiscard]] std::uint32_t LastFit(const Text::TextLayout& layout, const Text::LayoutLine& line,
-                                    const std::uint32_t contentEnd, const float room) {
+                                    const std::uint32_t contentEnd, const float room, const bool wholeLine) {
     const std::vector<std::uint32_t>& boundaries = layout.graphemeBoundaries;
     std::uint32_t fit = line.byteBegin;
     for (auto at = std::upper_bound(boundaries.begin(), boundaries.end(), line.byteBegin);
          at != boundaries.end() && *at < contentEnd; ++at) {
-        if (Text::CaretAt(layout, Text::Caret{*at}).x - line.x > room) break;
+        if (!Fits(Text::CaretAt(layout, Text::Caret{*at}).x - line.x, room)) return fit;
         fit = *at;
     }
+    if (wholeLine && Fits(line.width, room)) fit = contentEnd;
     return fit;
+}
+
+// The line's text from its start to fit (a grapheme boundary), then the ellipsis, shaped no wider than maxWidth: one
+// grapheme fewer until it fits, since laid out on its own the cut line may shape a little wider (kerning, ligatures
+// across the cut). trimSpaces drops the spaces before the ellipsis (a line cut at a soft break ends with them).
+void AppendCut(UiText& text, const std::string_view fontId, const float sizePx, const std::string_view utf8,
+               const Text::HorizontalAlign align, const float maxWidth, const Text::TextLayout& whole,
+               const Text::LayoutLine& line, std::uint32_t fit, const ChosenEllipsis& ellipsis, const bool trimSpaces,
+               std::string& result) {
+    std::string piece;
+    for (;;) {
+        piece.assign(utf8.substr(line.byteBegin, fit - line.byteBegin));
+        if (trimSpaces) {
+            for (;;) {
+                if (!piece.empty() && piece.back() == ' ') {
+                    piece.pop_back();
+                } else if (piece.ends_with(kIdeographicSpace)) {
+                    piece.resize(piece.size() - kIdeographicSpace.size());
+                } else {
+                    break;
+                }
+            }
+        }
+        piece.append(ellipsis.utf8);
+        const Text::TextLayout* cut = text.Layout(fontId, sizePx, piece, align);
+        if (cut == nullptr || Fits(cut->width, maxWidth) || fit == line.byteBegin) break;
+        fit = std::max(line.byteBegin, SnapToGrapheme(whole, fit - 1));
+    }
+    result.append(piece);
 }
 
 } // namespace
@@ -66,31 +108,56 @@ std::optional<std::string> EllipsizeLines(UiText& text, const std::string_view f
                                           const std::string_view utf8, const Text::HorizontalAlign align,
                                           const float maxWidth) {
     const Text::TextLayout* layout = text.Layout(fontId, sizePx, utf8, align);
-    if (layout == nullptr || layout->width <= maxWidth) return std::nullopt;
+    if (layout == nullptr || Fits(layout->width, maxWidth)) return std::nullopt;
     // The layouts UiText gives stay valid until its EndFrame, so the ones laid out below leave this one as it is.
     const Text::TextLayout& whole = *layout;
     const ChosenEllipsis ellipsis = ChooseEllipsis(text, fontId, sizePx, align);
     std::string result;
     result.reserve(utf8.size() + ellipsis.utf8.size() * whole.lines.size());
-    std::string piece;
     for (const Text::LayoutLine& line : whole.lines) {
-        if (line.width <= maxWidth) {
+        if (Fits(line.width, maxWidth)) {
             result.append(utf8.substr(line.byteBegin, line.byteEnd - line.byteBegin));
             continue;
         }
         const std::uint32_t contentEnd = ContentEnd(whole, line);
-        std::uint32_t fit = LastFit(whole, line, contentEnd, maxWidth - ellipsis.width);
-        // Laid out on its own the cut line may shape a little wider (kerning, ligatures across the cut): one grapheme
-        // fewer until it fits.
-        for (;;) {
-            piece.assign(utf8.substr(line.byteBegin, fit - line.byteBegin));
-            piece.append(ellipsis.utf8);
-            const Text::TextLayout* cut = text.Layout(fontId, sizePx, piece, align);
-            if (cut == nullptr || cut->width <= maxWidth || fit == line.byteBegin) break;
-            fit = std::max(line.byteBegin, SnapToGrapheme(whole, fit - 1));
-        }
-        result.append(piece);
+        AppendCut(text, fontId, sizePx, utf8, align, maxWidth, whole, line,
+                  LastFit(whole, line, contentEnd, maxWidth - ellipsis.width, false), ellipsis, false, result);
         result.append(utf8.substr(contentEnd, line.byteEnd - contentEnd));
+    }
+    return result;
+}
+
+std::optional<std::string> EllipsizeWrapped(UiText& text, const std::string_view fontId, const float sizePx,
+                                            const std::string_view utf8, const Text::HorizontalAlign align,
+                                            const float maxWidth, const float maxHeight) {
+    const Text::TextLayout* layout = text.Layout(fontId, sizePx, utf8, align, maxWidth);
+    if (layout == nullptr) return std::nullopt;
+    const Text::TextLayout& whole = *layout;
+    std::size_t shown = 0;
+    while (shown < whole.lines.size() && Fits(whole.lines[shown].top + whole.lines[shown].height, maxHeight)) ++shown;
+    shown = std::max<std::size_t>(shown, 1U);
+    const bool cutBelow = shown < whole.lines.size();
+    const bool tooWide = std::any_of(whole.lines.begin(), whole.lines.begin() + static_cast<std::ptrdiff_t>(shown),
+                                     [maxWidth](const Text::LayoutLine& line) { return !Fits(line.width, maxWidth); });
+    if (!cutBelow && !tooWide) return std::nullopt;
+    const ChosenEllipsis ellipsis = ChooseEllipsis(text, fontId, sizePx, align);
+    std::string result;
+    result.reserve(utf8.size() + ellipsis.utf8.size() * shown + shown);
+    for (std::size_t index = 0; index < shown; ++index) {
+        const Text::LayoutLine& line = whole.lines[index];
+        const std::uint32_t contentEnd = ContentEnd(whole, line);
+        const bool last = index + 1U == shown;
+        if (last && cutBelow) {
+            // The text goes on below: the last line shown ends with the ellipsis, cut as far as it needs.
+            AppendCut(text, fontId, sizePx, utf8, align, maxWidth, whole, line,
+                      LastFit(whole, line, contentEnd, maxWidth - ellipsis.width, true), ellipsis, true, result);
+        } else if (!Fits(line.width, maxWidth)) {
+            AppendCut(text, fontId, sizePx, utf8, align, maxWidth, whole, line,
+                      LastFit(whole, line, contentEnd, maxWidth - ellipsis.width, false), ellipsis, false, result);
+        } else {
+            result.append(utf8.substr(line.byteBegin, contentEnd - line.byteBegin));
+        }
+        if (!last) result.push_back('\n');
     }
     return result;
 }

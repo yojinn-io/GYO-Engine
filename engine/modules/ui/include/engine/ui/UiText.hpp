@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -31,11 +32,13 @@ public:
     [[nodiscard]] Text::TextResult<void> AddFont(std::string id, const Text::FontData& data, std::uint32_t faceIndex = 0);
     [[nodiscard]] bool HasFont(std::string_view id) const;
 
-    // The layout of utf8 in the font id at sizePx pixels per em, lines broken only at mandatory breaks, each line
-    // aligned within the widest. Null when the font has not been added (the text is not drawn yet). The pointer
-    // stays valid until the next EndFrame.
+    // The layout of utf8 in the font id at sizePx pixels per em. Without maxWidth its lines break only at mandatory
+    // breaks and each is aligned within the widest; with it they also break to fit maxWidth pixels and each is aligned
+    // within maxWidth (Text::LayoutOptions). Null when the font has not been added (the text is not drawn yet). The
+    // pointer stays valid until the next EndFrame.
     [[nodiscard]] const Text::TextLayout* Layout(std::string_view fontId, float sizePx, std::string_view utf8,
-                                                 Text::HorizontalAlign align = Text::HorizontalAlign::Left);
+                                                 Text::HorizontalAlign align = Text::HorizontalAlign::Left,
+                                                 std::optional<float> maxWidth = std::nullopt);
 
     // Draws the layout's glyphs that are not in the atlas yet (TextContext::Rasterize).
     [[nodiscard]] Text::RasterResult Rasterize(const Text::TextLayout& layout);
@@ -54,10 +57,12 @@ private:
         std::string font;
         std::uint32_t sizeBits = 0;
         Text::HorizontalAlign align = Text::HorizontalAlign::Left;
+        std::optional<std::uint32_t> maxWidthBits;
         std::string text;
 
         friend bool operator<(const Key& a, const Key& b) {
-            return std::tie(a.font, a.sizeBits, a.align, a.text) < std::tie(b.font, b.sizeBits, b.align, b.text);
+            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text) <
+                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text);
         }
     };
     struct Entry {
