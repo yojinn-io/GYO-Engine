@@ -2,11 +2,15 @@
 
 任務卡 2026-12-10（主會話開；決定 HANDOFF `v8-arch-gyo2-1209-approve-450-merge`，使用者原話「#450 照建議，合併，轉給主會話」）。範圍＝#450（背包 I4-move，已合併）純淨 Code Review 的建議 #1、#3～#6、#8、#11，加 #2「`ActiveItem` 改由 `SwitchWeapons` 單獨寫」（動已核准的 I4-move 宣告 4.5 的 S6′，使用者同意），加「記下、不改」裡說要和 #1 一起拿掉的 #7。各項原文的摘要在 [I4-move dev_log](../../../dev_logs/2026_12_08_gyo2_inventory_i4_move.zh-Hant.md)「純粹 Code Review」一節；審查者的原始輸出沒有留存，本份的逐項對照是照 gyo2 現在的程式重新找的（第 1 節）。
 
-本份只寫範圍、改法、怎麼證明行為不變、先後、分批與停止條件。**核准前不寫程式**。作者 Opus 5.5／high。
+本份只寫範圍、改法、怎麼證明行為不變、先後、分批與停止條件。作者 Opus 5.5／high。
+
+**狀態：動工前已核准（2026-12-10，修訂 1 `ba98cd12d` 全部；Q1＝A、Q2＝A，第 10.1 節）。實作等 I4-death #476 與 I4-search #475 都合併、主會話通知後才開始。**
 
 修訂 0（2026-12-10）：初稿。讀的現況：gyo2 `59cfd3e87`（含 #450、#469）；並行卡的分支 I4-death `claude/gyo2-inventory-i4-death-277fd2`（head `f6a39397b`）、I4-search `claude/gyo2-inventory-i4-search-115668`（head `a11416b99`），都只讀不改。
 
 修訂 1（2026-12-10）：照主會話的排程判斷（HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`）改先後：卡 1 #473 先走、不等本卡，本卡動工時 merge gyo2 吸收卡 1 在 `ClientWorld.cpp` 的改動。改第 2、10.3 節。
+
+修訂 2（2026-12-10）：記下動工前核准與 Q1＝A、Q2＝A（HANDOFF `v8-arch-gyo2-1210-approve-483-start`）。只加狀態行與第 10.1 節的決定紀錄，內文不改。
 
 ---
 
@@ -310,6 +314,10 @@ B1 排在最前：移檔越晚，後面每批的 diff 越難讀（記憶「改�
   - 別家：Bevy 生成時用 bundle 給初值（`commands.spawn(bundle)`），重設寫在生命週期的 System；`NextState` 的單一套用者只管轉換，不管實體生成。
 - **B 也移到 `SwitchWeapons`**：`SwitchWeapons` 看到「剛重生」（`lifeTick == now`）時自己設第一格。
   - 代價：重生在 PostUpdate、`SwitchWeapons` 在下一步的 Update，中間一步的 `ActiveItem` 指著舊的格（I4-death 之後東西已經在屍體上）；入場生成時必須先有一個值（元件要先存在），初值還是生成的人給。
+
+**決定紀錄**
+
+- 2026-12-10 使用者（主會話轉，HANDOFF `v8-arch-gyo2-1210-approve-483-start`）。**原話**：「核准，照建議」（回答主會話的「#483 重構卡：核准動工，並選 Q1、Q2（推薦都選 A）」）。→ 動工前核准，範圍＝修訂 1（`ba98cd12d`）全部：九項、第 7.2 節的三個判定（`[pvp-i4m-s6-draw]`；因為 Q1 選 A，另有 `[ws-pickup-ak]`、`[ws-pickup-change]`）、估時 19 h（28.5 h 停）、實作／設計審查／純淨 Code Review 都用 Opus／high。**Q1＝A**（訊息 `WeaponTaken`，`SwitchWeapons` 照它開始換，`since` 是撿起那一步）；**Q2＝A**（重生、入場、`PutCarried` 設初值的地方不動）。先後照第 2 節。
 
 ### 10.2 本卡自己判的（隨本份核准）
 
