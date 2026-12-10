@@ -169,6 +169,8 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::DepthPrepass>({.name = "DepthPrepass"});
     r.Component<Render::NormalPrepass>({.name = "NormalPrepass"});
     r.Component<Render::ScreenSpaceAmbientOcclusion>({.name = "ScreenSpaceAmbientOcclusion"});
+    r.Component<Render::Skybox>({.name = "Skybox"});
+    r.Component<Render::EnvironmentMapLight>({.name = "EnvironmentMapLight"});
     r.Component<Render::TemporalAntiAliasing>({.name = "TemporalAntiAliasing"});
     r.Component<Render::PreviousGlobalTransform>({.name = "PreviousGlobalTransform"});
     r.Component<Render::PreviousSkinPose>({.name = "PreviousSkinPose"});

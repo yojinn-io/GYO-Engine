@@ -37,7 +37,6 @@ struct ExtractCamerasSystem final {
 struct ExtractCameraTaaSystem final {
     static constexpr std::string_view kName = "ExtractCameraTaa";
 };
-constexpr std::string_view kExtractCameraSettings = "ExtractCameraSettings";
 
 SystemResult ExtractRenderTargets(Kernel::ExtractRes<Render::RenderTargets> source, Kernel::ExtractRes<Camera::CameraTargetSizes> sizes,
                                   Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::TargetTextures> mapped) {
@@ -350,7 +349,7 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     taaExtractMount.after.push_back(ExtractCamerasSystem{});
     taaExtract.mounts.push_back(std::move(taaExtractMount));
     r.AddSystem<&ExtractCameraTaa>(std::move(taaExtract));
-    hdrExtract.name = std::string(kExtractCameraSettings);
+    hdrExtract.name = std::string(ExtractCameraSettingsSystem::kName);
     Kernel::Mount hdrMount;
     hdrMount.schedule = std::string(RenderWorld::kExtractSchedule);
     hdrMount.stage = std::string(RenderWorld::kExtractSchedule);

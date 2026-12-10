@@ -12,10 +12,11 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/image/ImageData.hpp"
 
-// The loader of processed images: type "image", format "ktx2" (version 1), the
+// The loader of processed images: type "image", format "ktx2" (version 2), the
 // Data Contract in docs/architecture/target/v2/image.zh-Hant.md section 6. A
-// KTX 2.0 file of one 2D image (no faces, layers or depth), 1 to N mip levels
-// of Rgba8, Bc7 or Bc5, not supercompressed. Its fixed fields are read here (no
+// KTX 2.0 file of one 2D image or a cube (six square faces; no layers or
+// depth), 1 to N mip levels of Rgba8, Bc7, Bc5 or Rgba16Float, not
+// supercompressed (version 1 took no cube and no Rgba16Float). Its fixed fields are read here (no
 // third party); the data format descriptor and the key/value data are not read,
 // since the vkFormat names the format. The colour space comes from the vkFormat
 // (_SRGB is Srgb). No settings, no references. A product registers it with
@@ -29,17 +30,19 @@ enum class Ktx2LoaderCode : std::uint8_t {
     // Fewer than 12 bytes, or not the KTX 2.0 identifier.
     NotKtx2 = 1,
     // The header, the index and the level index are not all in the file; the
-    // width or the height is 0; there is a depth, an array of layers or other
-    // than one face; or no level is named.
+    // width or the height is 0; there is a depth or an array of layers; the
+    // faces are other than 1 or 6, or 6 of a width other than the height; or
+    // no level is named.
     BadHeader = 2,
     // The vkFormat is none of R8G8B8A8_UNORM (37), R8G8B8A8_SRGB (43),
-    // BC5_UNORM_BLOCK (141), BC7_UNORM_BLOCK (145), BC7_SRGB_BLOCK (146).
+    // R16G16B16A16_SFLOAT (97), BC5_UNORM_BLOCK (141), BC7_UNORM_BLOCK (145),
+    // BC7_SRGB_BLOCK (146).
     UnsupportedFormat = 3,
     // A supercompression scheme other than none (0).
     Supercompressed = 4,
     // More levels than a full mip chain; a block-compressed level 0 whose width
     // or height is not a multiple of 4; a level outside the file or of a length
-    // other than its width, height and format give.
+    // other than its width, height, format and faces give.
     BadLevels = 5,
     // The width or the height is above Ktx2Loader::kMaxDimension.
     TooLarge = 6,
@@ -67,18 +70,20 @@ struct Ktx2Settings final {
 // The vkFormat values the loader takes (the Vulkan VkFormat enumeration).
 inline constexpr std::uint32_t kVkFormatR8G8B8A8Unorm = 37;
 inline constexpr std::uint32_t kVkFormatR8G8B8A8Srgb = 43;
+inline constexpr std::uint32_t kVkFormatR16G16B16A16Sfloat = 97;
 inline constexpr std::uint32_t kVkFormatBc5UnormBlock = 141;
 inline constexpr std::uint32_t kVkFormatBc7UnormBlock = 145;
 inline constexpr std::uint32_t kVkFormatBc7SrgbBlock = 146;
 
 // The vkFormat of an image's format and colour space (the one a writer puts in
-// the header; Bc5 is Linear).
+// the header; Bc5 and Rgba16Float are Linear).
 [[nodiscard]] constexpr std::uint32_t VkFormatOf(const ImageFormat format, const ColorSpace space) noexcept {
     const bool srgb = space == ColorSpace::Srgb;
     switch (format) {
     case ImageFormat::Rgba8: return srgb ? kVkFormatR8G8B8A8Srgb : kVkFormatR8G8B8A8Unorm;
     case ImageFormat::Bc7: return srgb ? kVkFormatBc7SrgbBlock : kVkFormatBc7UnormBlock;
     case ImageFormat::Bc5: return kVkFormatBc5UnormBlock;
+    case ImageFormat::Rgba16Float: return kVkFormatR16G16B16A16Sfloat;
     }
     return 0;
 }
@@ -108,12 +113,14 @@ public:
 
 static_assert(Asset::AssetLoader<Ktx2Loader>);
 
-// The KTX 2.0 file of an image: the header, the index, the level index, a basic
-// data format descriptor (Khronos Data Format 1.3: RGBSDA, BC5 or BC7 model,
-// BT.709 primaries, the sRGB or linear transfer, straight alpha), no key/value
-// or supercompression data, and the levels from the smallest to the largest,
-// each at an offset that is a multiple of lcm(4, the texel block's bytes) with
-// zero bytes between them (KTX 2.0's mip padding). A tool writes its output
+// The KTX 2.0 file of an image: the header (a cube's faceCount 6), the index,
+// the level index, a basic data format descriptor (Khronos Data Format 1.3:
+// RGBSDA, BC5 or BC7 model, BT.709 primaries, the sRGB or linear transfer,
+// straight alpha; Rgba16Float's samples signed floats from -1 to 1, as libktx
+// writes them), no key/value or supercompression data, and the levels from the
+// smallest to the largest, a cube's level its faces in order, each level at an
+// offset that is a multiple of lcm(4, the texel block's bytes) with zero bytes
+// between them (KTX 2.0's mip padding). A tool writes its output
 // with it; the same bytes for the same image.
 [[nodiscard]] std::vector<std::byte> WriteKtx2(const ImageData& image);
 

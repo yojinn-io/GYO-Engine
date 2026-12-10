@@ -83,6 +83,10 @@ struct Surface final {
     D3 diffuse;
     D3 F0;
     Fab fab{};
+    // The F0 were it all dielectric and all metal, and how metallic it is (the environment light's multiple scattering).
+    D3 dielectricF0;
+    D3 metallicF0;
+    double metallic = 0.0;
 };
 
 inline Surface SurfaceOf(const D3 position, const D3 N, const D3 V, const D3 base, const double perceptualRoughness, const double metallic,
@@ -98,6 +102,9 @@ inline Surface SurfaceOf(const D3 position, const D3 N, const D3 V, const D3 bas
     const double dielectric = 0.16 * reflectance * reflectance;
     s.F0 = D3{dielectric, dielectric, dielectric} * (1.0 - metallic) + base * metallic;
     s.fab = FAb(perceptualRoughness, s.NdotV);
+    s.dielectricF0 = D3{dielectric, dielectric, dielectric};
+    s.metallicF0 = base;
+    s.metallic = metallic;
     return s;
 }
 
@@ -121,6 +128,38 @@ inline D3 Ambient(const Surface& s, const D3 ambient, const double occlusion) {
     const D3 specularAmbient = EnvBrdfApprox(s.F0, s.fab);
     const double specularOcclusion = Saturate(Dot(s.F0, {50.0 * 0.33, 50.0 * 0.33, 50.0 * 0.33}));
     return (diffuseAmbient + specularAmbient * specularOcclusion) * ambient * occlusion;
+}
+
+// An environment's light at the surface, before the exposure (Pbr.hlsli's PbrEnvironmentLight; Bevy's
+// environment_map.wesl:321-333, 343-394): irradiance the diffuse cube's light along the normal, radiance the specular
+// cube's at its level along the main direction, both times the intensity.
+inline D3 EnvironmentLight(const Surface& s, const D3 irradiance, const D3 radiance, const double diffuseOcclusion, const double specularOcclusion) {
+    const double materialOcclusion = Saturate(Dot(s.F0, {50.0 * 0.33, 50.0 * 0.33, 50.0 * 0.33}));
+    const double Ems = 1.0 - (s.fab.x + s.fab.y);
+    struct Scatter {
+        D3 FssEss;
+        D3 FmsEms;
+        D3 Edss;
+    };
+    const auto scatter = [&](const D3 F0) {
+        const auto lane = [&](const double f0, double& fss, double& fms, double& edss) {
+            fss = (f0 * s.fab.x + s.fab.y) * materialOcclusion;
+            const double favg = f0 + (1.0 - f0) / 21.0;
+            fms = fss * favg / (1.0 - Ems * favg) * Ems;
+            edss = 1.0 - (fss + fms);
+        };
+        Scatter out;
+        lane(F0.x, out.FssEss.x, out.FmsEms.x, out.Edss.x);
+        lane(F0.y, out.FssEss.y, out.FmsEms.y, out.Edss.y);
+        lane(F0.z, out.FssEss.z, out.FmsEms.z, out.Edss.z);
+        return out;
+    };
+    const Scatter dielectric = scatter(s.dielectricF0);
+    const Scatter metal = scatter(s.metallicF0);
+    const D3 FssEss = dielectric.FssEss * (1.0 - s.metallic) + metal.FssEss * s.metallic;
+    const D3 FmsEms = dielectric.FmsEms * (1.0 - s.metallic) + metal.FmsEms * s.metallic;
+    const D3 kD = s.diffuse * dielectric.Edss;
+    return (FmsEms + kD) * irradiance * diffuseOcclusion + FssEss * radiance * specularOcclusion;
 }
 
 // The light a view's lights give the surface, before the exposure (Pbr.hlsli's PbrLight).

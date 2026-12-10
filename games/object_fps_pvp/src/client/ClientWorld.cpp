@@ -396,6 +396,15 @@ struct SimHandIn final {
     bool left = false;
 };
 
+// The Sim World's part of following the Match to its next leg (safehouse-phase2 declaration E2-e): the leg the Match
+// first told this World (MatchInfo::legsPlayed, once it said its arena), and the one it moved on to (the Frame World
+// reads it in the picture: ClientView::movedTo).
+struct SimLegs final {
+    static constexpr bool kInSummary = false;
+    std::optional<std::uint32_t> first;
+    std::optional<ClientView::MatchLeg> movedTo;
+};
+
 // What the sounds have already played for.
 struct ClientSound final {
     static constexpr bool kInSummary = false;
@@ -1794,6 +1803,20 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
     return {};
 }
 
+// Sim World, Main/Update: the Match's MatchInfo, once it says its arena (its new World says it once its walls are
+// built), tells which leg it plays. The first one this World is told is the leg it plays; another one later is the leg
+// the Match moved on to. Until the game is built again on it, this World keeps the older leg; what the new World sends
+// meanwhile is applied here (and counted).
+K::SystemResult NoteLegMove(K::Res<PW::MatchInfo> info, K::ResMut<SimLegs> legs) {
+    if (info->arenaId.empty() || legs.Read().movedTo) return {};
+    if (!legs.Read().first) {
+        legs->first = info->legsPlayed;
+        return {};
+    }
+    if (info->legsPlayed != *legs.Read().first) legs->movedTo = ClientView::MatchLeg{info->arenaId, info->teamRulesId, info->stageId};
+    return {};
+}
+
 // Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the player's
 // save and whether the rules it plays take the carried items from it (sim::EntryRules); multiplayer's hand-in: its seconds
 // (client.json's hand_in), the user it plays as, the Gateway it came through and how long the Match keeps a seat by the
@@ -2812,8 +2835,25 @@ K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::ResMut<ScreenRe
     return {};
 }
 
-// Frame World: a map did not load (this World's picture or the Sim World's walls), the Match's content differs, or the
-// connection ended (the Sim World's picture says so): back to where the game came from with the reason, noted for the
+// Whether the game content has the arena, team rule and stage (all by id).
+bool Installs(const PW::GameContent& game, const std::string& arena, const std::string& teamRules, const std::string& stage) {
+    return game.FindArena(arena) && game.FindTeamRules(teamRules) && game.FindStage(stage);
+}
+
+// The multiplayer game again, on the same connection and room, on another arena, team rule and stage: with its entry
+// (save-loadout declaration 6.3 point 1: the same request and list), its deaths and the ResumeMatch it is an attempt of.
+ScreenChange GameAgainOn(const GameOrigin& from, const std::string& arena, const std::string& teamRules, const std::string& stage,
+                         std::optional<EntryCarried> entry, const MultiDeaths& deaths, const HandInState& handIn, const WT::Nanoseconds elapsed) {
+    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = arena, .teamRules = teamRules,
+                        .expedition = from.expedition, .stage = stage, .entry = std::move(entry)};
+    change.deaths = deaths.count;
+    change.deathSeen = deaths.respawnSeen;
+    if (Attempting(from, handIn)) change.resume = ResumeOf(from, handIn, elapsed);
+    return change;
+}
+
+// Frame World: a map did not load (this World's picture or the Sim World's walls), the Match's content differs, the
+// Match moved on to its next leg, or the connection ended (the Sim World's picture says so): back to where the game came from with the reason, noted for the
 // program (FrameNotes). The Match plays another arena or team rule this Client has (a Match reached by its address): the
 // game again on them, as a World plays one arena and one team rule (big-map declaration 15.3; map-is-map declaration
 // 2.3). The same arena and team rule with other content (walls, rules) cannot be played: back with the reason. The game
@@ -2838,21 +2878,30 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
             request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, real->elapsed, std::move(reason));
             return {};
         }
+    } else if (sim->movedTo && from.screen == Screen::MultiGame && from.connect && from.game) {
+        // The Match moved on to its next leg (safehouse-phase2 declaration E2-e): the game again on it (nothing handed
+        // in on a leg that takes nothing: a leg that takes the carried items hands them in then).
+        const ClientView::MatchLeg& leg = *sim->movedTo;
+        if (Installs(*from.game, leg.arena, leg.teamRules, leg.stage)) {
+            request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);
+            return {};
+        }
+        notes->mismatch = "the Match moved on to a leg this Client does not have: " + leg.arena + ", " + leg.teamRules + ", " + leg.stage;
+        reason = "次の地図がこの Client にありません: " + leg.arena + "（" + leg.stage + "）";
+        if (attempt) {
+            EndAttempt(from, *entry, *deaths, handIn.Get(), request.Get(), std::move(reason));
+            return {};
+        }
     } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {
         // Another team rule, stage or arena (not the same one with other content): played again on the Match's when
         // this Client has them all.
         const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Stage ||
                              mismatch.kind == PW::MismatchKind::Arena;
-        if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
-            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules) && from.game->FindStage(mismatch.matchStage)) {
-                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
-                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .stage = mismatch.matchStage,
-                                            .entry = *entry};
-                request->next->deaths = deaths->count;
-                request->next->deathSeen = deaths->respawnSeen;
-                if (attempt) request->next->resume = ResumeOf(from, handIn.Read(), real->elapsed);
-                return {};
-            }
+        if (from.screen == Screen::MultiGame && from.connect && another && from.game &&
+            Installs(*from.game, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage)) {
+            request->next = GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),
+                                        real->elapsed);
+            return {};
         }
         notes->mismatch = mismatch.reason;
         reason = MismatchText(mismatch);
@@ -3058,6 +3107,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;
     }
+    if (const auto* legs = Find<SimLegs>(world)) view.movedTo = legs->movedTo;
     if (const auto* handIn = Find<SimHandIn>(world)) {
         view.receipt = handIn->receipt;
         view.outcome = handIn->outcome;
@@ -3248,6 +3298,8 @@ void BuildSim(O::WorldSetup& setup) {
     r.AddSystem<&SendHandIn>(InUpdate("object_fps_pvp.SendHandIn"));
     r.AddSystem<&SendLeave>(InUpdate("object_fps_pvp.SendLeave"));
     r.AddSystem<&NoteCarriedReplies>(InUpdate("object_fps_pvp.NoteCarriedReplies"));
+    r.Resource<SimLegs>({.name = "object_fps_pvp.SimLegs"});
+    r.AddSystem<&NoteLegMove>(InUpdate("object_fps_pvp.NoteLegMove"));
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
@@ -3256,6 +3308,7 @@ void BuildSim(O::WorldSetup& setup) {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
         world.SetResource(SimHandIn{});
+        world.SetResource(SimLegs{});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {

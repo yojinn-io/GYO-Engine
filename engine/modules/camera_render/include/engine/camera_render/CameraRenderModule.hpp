@@ -53,6 +53,11 @@ namespace GYO::Engine::CameraRender {
 struct ComposeCameraPassesSystem final {
     static constexpr std::string_view kName = "ComposeCameraPasses";
 };
+// ExtractCameraSettings as an order target: in the extract schedule, after the cameras are extracted with their
+// settings; a pipeline that adds to an ExtractedCamera orders itself `after` it (mesh_render's sky and environment).
+struct ExtractCameraSettingsSystem final {
+    static constexpr std::string_view kName = "ExtractCameraSettings";
+};
 
 // The post-processing Systems as order targets, in the order they run.
 struct QueueTaaPassesSystem final {

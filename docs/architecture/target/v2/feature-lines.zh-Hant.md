@@ -20,14 +20,16 @@
 │  ├─ I4-move #450（2026-12-09）｜ItemRequest：搬、拆、丟、撿進容器
 │  └─ 安全屋 S4 倉庫頁 #448｜▲▼ 與按鈕，不是拖放（I4-ui 改成同一套拖放，`-1210-474-i4-ui-q2-a-stash-drag`）
 ├─ 進行中（2026-12-09 使用者「全部開」）
-│  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，宣告修訂 2 等核准）
-│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，宣告修訂 1 等核准）
-│  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip〔自動大小＋上限，用卡 2 的機制〕（local_83d2c4ed，宣告等核准；實作等 #450 重構卡、卡 1、卡 2、I4-search；拖放與「游標下是哪一格」等 picking 研究 → Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
-│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，宣告等核准；實作等 #450 重構卡與 E2）
-│  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（local_3aa1242d，範圍擴大後修訂宣告、重交動工前核准，`-1210-472-content-size-a`；pointer 那一半拿掉、交 picking 研究，`-1210-472-drop-pointer-half`）
+│  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，2026-12-10 動工前核准，宣告修訂 4 `f3e1aa54e`，實作中）
+│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`，實作中）
+│  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip〔自動大小＋上限，用卡 2 的機制〕（local_83d2c4ed，2026-12-10 動工前核准，宣告修訂 9 `0223fbe29`＋格名翻譯〔`-1210-approve-474-start`〕，PR 選 A 兩段同一個 PR；實作等 #450 重構卡、卡 1、卡 2、I4-search；第二段（拖放與「游標下是哪一格」）等 Kernel 傳播卡 → picking Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，2026-12-10 動工前核准〔`-1210-approve-473-start`〕；實作等 #450 重構卡與 E2）
+│  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（local_3aa1242d，2026-12-10 動工前核准修訂 5〔`-1210-approve-472-start`〕，實作中、無前置；範圍擴大 `-1210-472-content-size-a`；pointer 那一半拿掉、交 picking 研究，`-1210-472-drop-pointer-half`）
 ├─ 排隊
-│  ├─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
-│  └─ picking 研究卡 → picking Module｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用（含主選單等一般 gyo.ui、和 focus 的分工）；I4-ui 拖放的前置（`-1210-picking-module-research`，研究卡 local_450edea3，PR #479 draft，修訂 1 `4bc459491`，Q1～Q7 等使用者；估約 42 h）
+│  ├─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 已於 2026-12-10 合併，待開卡）
+│  └─ picking 研究卡 → picking Module｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用（含主選單等一般 gyo.ui、和 focus 的分工）；I4-ui 拖放的前置（`-1210-picking-module-research`，研究卡 local_450edea3，PR #479 draft，修訂 1 `4bc459491`，Q2＝C 兩種都發〔`-1210-479-q2-c-and-kernel-propagation`〕、Q3＝A〔`-1210-479-q3-a-pressed`〕、Q4＝A hover 與焦點分開〔`-1210-479-q4-a-hover-focus-split`；補充題＝A canvas 的 `hover_moves_focus`，`-1210-479-q4-sup-a-hover-moves-focus`〕、Q5＝A 拖曳門檻＋預設值放在資料〔`-1210-479-q5-a-defaults-in-data`〕、Q6＝A 2D／3D backend 各自獨立單位、做完 P1～P6〔`-1210-479-q6-a-backend-units`〕、Q7＝A 預設放開時觸發〔`-1210-479-q7-a-activate-on-release`〕、Q1 等 UI 節點模型研究；估約 51 h〔修訂 8〕，不含 Kernel 傳播卡）
+│     ├─ Kernel 推送式事件沿 ChildOf 傳播｜picking P2 的前置（先後選 B：P1 與它並行，它合併後才開 P2，`-1210-479-order-b-kernel-first`）；在 I4-ui 第二段的關鍵路徑上；研究卡 local_1513837d（2026-12-10 開）
+│     └─ UI 節點模型研究卡｜重新比較 UI 元素在 runtime 該不該是實體（(甲) 文件樹／(乙) 節點是實體；前提「存儲格式 ≠ runtime 結構」）；picking Q1 的前置（`-1210-ui-node-model-research`，研究卡 local_f00dade8，2026-12-10 開）
 └─ 更後面
    ├─ I5 格子、轉向、重量
    ├─ I6 護甲｜I7 戰利品點
@@ -49,9 +51,10 @@
 │  ├─ S1 #441（2026-12-05）｜安全屋：不受傷、友傷欄、商人／倉庫箱／出發口、全員開門結束一段
 │  ├─ S3 商人 #411（2026-12-05）｜按 E 交流頁 → 取引頁，全部放得下才給（宣告＋實作同一個 PR）
 │  ├─ S4 倉庫頁 #448（2026-12-06）｜身上 ↔ 倉庫放進取出，每次搬動寫存檔（見背包線）
-│  └─ S0 #463（2026-12-09）｜PvP 的 Match 在同一程序換兩次 World 的測試（不出貨）；含第二期宣告
+│  ├─ S0 #463（2026-12-09）｜PvP 的 Match 在同一程序換兩次 World 的測試（不出貨）；含第二期宣告
+│  └─ E2 #469（2026-12-10，`9093e8aec`）｜同一個 Match 換到下一段 World、Client 跟著換、出貨 safehouse_team 改兩段（含過場 B4、B5；`legsPlayed` 暫行）
 ├─ 進行中
-│  └─ E2 #469｜同一個 Match 換到下一段 World、Client 跟著換、出貨 safehouse_team 改兩段（draft；含過場 B4、B5）
+│  └─ （無）
 ├─ 排隊
 │  ├─ GameFlow 3.2 補一句（E2 的 Q-E2-1 A 和 3.2 字面不同；主會話判「補」，文句先給使用者看）
 │  └─ 換掉 `legsPlayed`（小卡；等 Engine 的 World 世代閘門卡〔〈機制層總覽〉net〕合併；E2 先帶 `legsPlayed` 合併）
@@ -100,7 +103,7 @@
 │  ├─ 壞靶修正 #451（2026-12-06）｜打壞掉的靶子不出命中標記
 │  └─ GameFlow 文件（commit adb177f54，2026-12-06）｜安全屋 → 進場 → 戰場 → 撤離 → 安全屋 的節點
 ├─ 進行中
-│  └─ E2 #469｜換到下一段（見安全屋線）
+│  └─ （無；E2 #469 2026-12-10 合併，見安全屋線）
 ├─ 排隊
 │  └─ （無已定未開的卡）
 └─ 更後面
@@ -135,9 +138,10 @@
 │  ├─ 研究 #409（2026-12-02）＋第三人稱持握 #410（2026-12-04）＋#430 測試修正｜依手上的東西換第三人稱姿勢
 │  ├─ 研究 #423（2026-12-04）｜骨骼動畫需求盤點（Q1～Q5：8 方向、依部位受擊、多段死亡、商人、怪物用方塊）
 │  ├─ 研究 #460（2026-12-08）｜動畫統一資源管理與資料驅動組合（Q1～Q5、F1）
+│  ├─ Linux 突變工具 #466（2026-12-10，`1b93a5d7e`）｜Linux 容器跑突變完整重跑
 │  └─ 動畫 Profile #462（2026-12-10，`b297a034d`）｜Engine `animation`＋`animation_model`、PvP 改用 Profile 與骨遮罩、具名持握（M4）、淡入淡出
 ├─ 進行中
-│  └─ Linux 突變工具 #466｜宣告與容器工具（2026-12-10 使用者說合併；draft 期間 L1 被跳過，補跑 run 48491360138，綠了再合）
+│  └─ （無）
 ├─ 排隊
 │  └─ #462 的後續：步槍走路／換彈／舉鏡走路片段（等素材）、淡入值（使用者在場看畫面調）、既有 3 條突變、review 候補（批次表〈後續小事〉）
 └─ 更後面
@@ -233,7 +237,7 @@
 │  ├─ Engine 批 #416（2026-12-04）｜timeline 機制 →〈機制層總覽〉
 │  └─ 產品批 A #443（2026-12-08）｜安全屋出發的過場；「好了」＝loading 完成且過場播完或跳過，權威端只在同步點等
 ├─ 進行中
-│  └─ B4、B5｜進場後換段、生存各自進場時同一個 Match 有兩段的玩家（併在 E2 #469）
+│  └─ （無；B4、B5 併在 E2 #469，2026-12-10 合併）
 ├─ 排隊
 │  └─ loader 宣告引用（Engine，未開卡）→〈機制層總覽〉
 └─ 更後面
@@ -297,8 +301,8 @@
 │  ├─ 文字過長省略號 #454（2026-12-08）｜gyo.ui 的 text_overflow（Engine）
 │  └─ 研究 #471（2026-12-10，`0ca7d14ac`）｜提示、地上物品資訊、背包 tooltip 怎麼判定、放哪、哪一層（Q1～Q5 已定）
 ├─ 進行中
-│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，draft，宣告等動工前核准）
-│  ├─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（draft，範圍擴大後重交動工前核准；pointer 那一半交 picking 研究）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，draft，2026-12-10 動工前核准，實作等 #450 重構卡與 E2）
+│  ├─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（draft，2026-12-10 動工前核准，實作中；pointer 那一半交 picking 研究）
 │  └─ I4-ui 的 hover tooltip（見背包線）
 ├─ 排隊
 │  └─ （無）

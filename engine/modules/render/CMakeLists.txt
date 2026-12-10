@@ -6,6 +6,7 @@ add_library(gyo_render STATIC
     src/Bloom.cpp
     src/Compose.cpp
     src/Effects.cpp
+    src/Environment.cpp
     src/Lights.cpp
     src/Material.cpp
     src/MaterialLoader.cpp
@@ -42,3 +43,22 @@ set_property(TARGET gyo_render PROPERTY GYO_RENDER_SHADER_DIR "${CMAKE_CURRENT_S
 # a processor for it (a backend registers one: sdl_gpu's shader tool), else its assembly fails rather than deploy the
 # source (render-pipeline declaration 18.3 point 1; asset.zh-Hant.md section 10).
 gyo_require_content_processor(TYPE shader FROM hlsl)
+
+# The environment-light processor, render.ibl (C declaration 4.3 point 6; Q-C3-1 A): a recipe ("image"/"ibl") baked from
+# its HDR sky into a cube ("image"/"ktx2"), on the build machine (tools/ibl/IblBake.hpp). Its library, linked by the tool
+# and the tests; image's HDR decoder (GYO::ImageHdr) only here. The library takes the Modules it uses (image, json,
+# asset) through render's own register row (gyo_render's public links, O-6), none written here. The tool and the
+# processor are made and registered by the unit that carries a sky (mesh_render, C declaration 4.8 S2 A): render is a
+# library in no World and names no unit above it.
+find_package(Threads REQUIRED)
+add_library(gyo_render_ibl STATIC tools/ibl/IblBake.cpp)
+target_include_directories(gyo_render_ibl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/ibl)
+target_compile_features(gyo_render_ibl PUBLIC cxx_std_20)
+target_link_libraries(gyo_render_ibl PUBLIC gyo_render GYO::ImageHdr GYO::Base PRIVATE Threads::Threads)
+if(MSVC)
+    target_compile_options(gyo_render_ibl PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(gyo_render_ibl PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+# A recipe has no runtime loader: a product listing one must carry the processor.
+gyo_require_content_processor(TYPE image FROM ibl)

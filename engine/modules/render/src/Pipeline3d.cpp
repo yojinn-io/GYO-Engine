@@ -257,7 +257,9 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     pass.clipFromWorld = ClipFromWorld3d(camera);
     // The camera's GlobalTransform (a valid view's view point has an inverse, CameraView) and its position, for a
     // material's vertex stage (a billboard's axes, a level of detail's distance).
-    if (const std::optional<Math::Matrix4> worldFromView = Math::Inverse(viewFromWorld)) {
+    const std::optional<Math::Matrix4> worldFromView = Math::Inverse(viewFromWorld);
+    const bool hasWorldFromView = worldFromView.has_value();
+    if (worldFromView) {
         pass.worldFromView = *worldFromView;
         pass.lodPosition = Math::TransformPoint(*worldFromView, Math::Vec3{});
     }
@@ -265,6 +267,14 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     pass.clearDepth = camera.clearDepth;
     // The camera's part of the lighting; its lights are mesh_render's (LightsFor).
     pass.lighting = ViewLightingOf(camera);
+    // Its sky (C declaration 4.3 point 3), after the opaque depth-tested draws (group 0 below, drawsBefore at the end).
+    // Without a view to world or a projection to undo, no sky.
+    if (camera.skybox && hasWorldFromView) {
+        if (const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.computed.clipFromView)) {
+            pass.skybox = PassSkybox{camera.skybox->cube, camera.skybox->brightness * camera.exposure, camera.skybox->cubeFromWorld,
+                                     *viewFromClip, 0};
+        }
+    }
 
     // 0: opaque and depth-tested, near to far; 1: blended and depth-tested, far to near; 2: not depth-tested, far to near.
     // An entry is a mesh item (items[index]) or a queued draw (queued[index]), sorted alike (RD-26).
@@ -423,6 +433,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
             geometry(draw, item.mesh, item.indexCount, item.vertices, item.indices, item.previousVertices);
         }
         pass.draws.push_back(draw);
+        if (pass.skybox && e.group == 0) pass.skybox->drawsBefore = pass.draws.size();
     }
     return pass;
 }

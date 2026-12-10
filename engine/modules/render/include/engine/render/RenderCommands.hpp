@@ -36,6 +36,7 @@
 
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/linear/Vec4.hpp"
@@ -408,6 +409,23 @@ struct ViewFog final {
     Math::Vec3 bi{};
 };
 
+// A camera's environment light as its lit materials take it (its EnvironmentMapLight, C declaration 4.3 point 4; Design
+// Invariant RD-30): the view's textures at slots 2 and 3, two cubes filtered beforehand from one sky. A material samples
+// the diffuse cube at level 0 along its normal and the specular cube along its reflection, at level roughness times
+// (specularLevels - 1), each direction turned by cubeFromWorld, and adds intensity times them (Bevy's
+// environment_map.wesl:240-276, 343-394) to its ambient light.
+struct ViewEnvironment final {
+    TextureId diffuse;
+    TextureId specular;
+    // The specular cube's levels: its smoothest is level 0, its roughest the last.
+    std::uint32_t specularLevels = 1;
+    // cd/m^2 (the camera's exposure multiplies it with the rest of the light).
+    float intensity = 0.0F;
+    // The cubes' direction of a world direction: the inverse of EnvironmentMapLight::rotation (Bevy's view_rotation,
+    // bevy_pbr/src/light_probe/mod.rs:540).
+    Math::Quaternion cubeFromWorld{};
+};
+
 // The lights one camera's lit materials see (render-pipeline declaration 19.3 points 3 and 6; Design Invariant RD-17;
 // Bevy's view uniform and its lights' buffers): where the camera is, its exposure (Exposure::Scale; it multiplies the
 // lit light), the ambient light (its colour, linear, times its brightness), the curve a material drawn on a target of
@@ -440,6 +458,9 @@ struct ViewLighting final {
     // target of bytes grades before its curve, as the tonemapping pass does).
     ViewFog fog;
     ViewColorGrading grading;
+    // The camera's environment light (view texture slots 2 and 3); nullopt: none (the backend binds its black cubes and
+    // a material adds none).
+    std::optional<ViewEnvironment> environment;
     // The camera's prepass depth as a material samples it (E declaration E.6.2 points 3 and 4; view texture slot 5;
     // Bevy's prepass depth texture, bevy_core_pipeline/src/prepass/node.rs:245-253): a render target of format Depth the
     // size of the pass's target, the copy its prepass made of its depth (PassDepth::depthCopy), read texel by texel;
@@ -448,6 +469,27 @@ struct ViewLighting final {
     std::optional<TextureId> prepassDepth;
     // The camera's view from clip (its clipFromView's inverse; identity where it has none): a depth back in view space.
     Math::Matrix4 viewFromClip{};
+};
+
+// A 3D pass's sky (its camera's Skybox, C declaration 4.3 point 3; Design Invariant RD-30): drawn in the pass after its
+// first drawsBefore draws, before the rest (Queue3d puts it after the draws that blend nothing and test depth: so only
+// where nothing opaque stands, and under what blends, as Bevy draws it in its opaque pass after the opaque and
+// alpha-mask phases, main_opaque_pass_3d_node.rs:83-110): one
+// triangle over the viewport at the far plane, tested LESS_OR_EQUAL, writing no depth, blending nothing. Each pixel
+// shows the cube along the camera's direction through it (the pass's worldFromView), turned by cubeFromWorld, times
+// brightness; on a target of bytes tonemapped with the pass's curve and grading and encoded, as a lit material's (the
+// pass's lighting).
+struct PassSkybox final {
+    TextureId cube;
+    // cd/m^2 times the camera's exposure (Bevy's, bevy_core_pipeline/src/skybox/mod.rs:79).
+    float brightness = 0.0F;
+    // The inverse of Skybox::rotation (Bevy's transform, skybox/mod.rs:80).
+    Math::Quaternion cubeFromWorld{};
+    // The camera's projection undone (clip to view space): with the pass's worldFromView a pixel's clip position becomes
+    // its world direction (Bevy's skybox.wesl:29-44).
+    Math::Matrix4 viewFromClip{};
+    // The pass's draws before it (past the last: after all of them).
+    std::size_t drawsBefore = 0;
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera
@@ -468,6 +510,8 @@ struct Pass3D final : MeshGeometry {
     std::vector<Draw3D> draws;
     // The lights its lit materials see (its camera's); a material that reads none is drawn as it is.
     ViewLighting lighting;
+    // Its camera's sky; nullopt: none.
+    std::optional<PassSkybox> skybox;
 };
 
 // A full-screen pass (render-pipeline declaration section 14; Bevy's FullscreenShader with a FullscreenMaterial,
