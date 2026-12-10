@@ -253,7 +253,7 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     UiRuntime runtime = Runtime();
     UiText text = GYO::Test::UiSupport::TextWithFont();
     const UiViewport viewport{1000.0F, 1000.0F};
-    auto layout = runtime.EvaluateLayout(Bindings(), viewport);
+    auto layout = runtime.EvaluateLayout(Bindings(), viewport, text);
     REQUIRE(layout);
     auto frame = runtime.Compose(Bindings(), viewport, text);
     REQUIRE(frame);
@@ -343,7 +343,8 @@ TEST_CASE("ui_runtime: UiRuntime reverse hit test honors the nested clip rectang
 
 TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and list instances") {
     UiRuntime runtime = Runtime();
-    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F});
+    UiText noFonts;
+    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F}, noFonts);
     REQUIRE(layout);
 
     const UiEvaluatedElement* outside = HitTestUiLayout(
@@ -441,7 +442,8 @@ TEST_CASE("ui_runtime: an element left out takes its children with it, in the la
                                                            R"("position": [0, 0], "size_delta": [-120, -20])");
     UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
     const UiViewport viewport{100.0F, 100.0F};
-    auto layout = runtime.EvaluateLayout(Bindings(), viewport);
+    UiText noFonts;
+    auto layout = runtime.EvaluateLayout(Bindings(), viewport, noFonts);
     REQUIRE(layout);
     REQUIRE_MESSAGE(layout.value().skipped.size() == 1, "[ui-skip-negative-size]");
     CHECK(layout.value().skipped.front().id == "stretch_parent");
@@ -481,7 +483,8 @@ TEST_CASE("ui_runtime: an element of a list's template left out is told with its
     UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
     UiBindingTable bindings = Bindings();
     bindings.erase("outcome");
-    auto layout = runtime.EvaluateLayout(bindings, {100.0F, 100.0F});
+    UiText noFonts;
+    auto layout = runtime.EvaluateLayout(bindings, {100.0F, 100.0F}, noFonts);
     REQUIRE(layout);
     std::vector<std::pair<std::string, std::optional<std::size_t>>> skipped;
     for (const UiSkippedElement& element : layout.value().skipped) skipped.emplace_back(element.id, element.listItemIndex);
@@ -792,7 +795,8 @@ void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engi
                  std::span<const LG::LayoutRow> layoutRows, std::span<const LG::DrawRow> drawRows) {
     using namespace GYO::Engine::Ui;
     UiRuntime runtime = GYO::Test::UiSupport::Runtime(document, canvas);
-    auto layout = runtime.EvaluatePreviewLayout(viewport);
+    UiText noFonts;
+    auto layout = runtime.EvaluatePreviewLayout(viewport, noFonts);
     REQUIRE(layout);
     CHECK(layout.value().skipped.empty());
     REQUIRE(layout.value().elements.size() == layoutRows.size());
@@ -805,7 +809,6 @@ void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engi
         CHECK_MESSAGE(RectBits(actual.boundsPixels) == layoutRows[i].boundsPixels, "[ui-master-layout]");
         CHECK(RectBits(actual.clipPixels) == layoutRows[i].clipPixels);
     }
-    UiText noFonts;
     auto composed = runtime.ComposePreview(viewport, noFonts);
     REQUIRE(composed);
     std::vector<const LG::DrawRow*> expected;

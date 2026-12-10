@@ -1,5 +1,6 @@
 #include "engine/ui/UiText.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <span>
@@ -9,6 +10,10 @@ namespace GYO::Engine::Ui {
 
 namespace {
 std::atomic<std::uint64_t> nextId{1};
+
+// Text takes a width in 26.6 fixed point (2^23 pixels at most); no line is as wide as this, so a wider box breaks
+// the lines as this one does.
+constexpr float kWidestBreakPx = 4194304.0F;
 } // namespace
 
 UiText::UiText(Text::AtlasOptions atlas) : id_(nextId.fetch_add(1, std::memory_order_relaxed)), atlas_(atlas) {}
@@ -26,10 +31,14 @@ bool UiText::HasFont(const std::string_view id) const {
 }
 
 const Text::TextLayout* UiText::Layout(const std::string_view fontId, const float sizePx, const std::string_view utf8,
-                                       const Text::HorizontalAlign align) {
+                                       const Text::HorizontalAlign align, const std::optional<float> maxWidth) {
     const auto font = fonts_.find(fontId);
     if (font == fonts_.end()) return nullptr;
-    Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, std::string(utf8)};
+    std::optional<float> breakWidth;
+    if (maxWidth) breakWidth = std::min(*maxWidth, kWidestBreakPx);
+    std::optional<std::uint32_t> maxWidthBits;
+    if (breakWidth) maxWidthBits = std::bit_cast<std::uint32_t>(*breakWidth);
+    Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, maxWidthBits, std::string(utf8)};
     if (const auto found = layouts_.find(key); found != layouts_.end()) {
         found->second.used = true;
         return &found->second.layout;
@@ -43,6 +52,7 @@ const Text::TextLayout* UiText::Layout(const std::string_view fontId, const floa
     const Text::ShapedText shaped = context_.Shape(utf8, std::span<const Text::TextSpan>(&span, 1));
     Text::LayoutOptions options;
     options.align = align;
+    options.maxWidth = breakWidth;
     Entry entry{context_.Layout(shaped, options), true};
     const auto [placed, inserted] = layouts_.emplace(std::move(key), std::move(entry));
     (void)inserted;

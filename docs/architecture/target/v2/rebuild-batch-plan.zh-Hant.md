@@ -20,8 +20,20 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
   3. 有沒有更簡單的做法、有沒有堆屎山；能拿掉的是否拿掉。
   4. 會變的規則有沒有被釘死在 Engine 裡；守衛是在守設計的本質，還是在擋誤用。
   5. 和別家成熟設計的取捨是否合理。**主參考**（使用者 2026-11-23「照建議」，`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`；「主要我不想當縫合怪…衝突點太多。會導致膠水代碼爆炸。」）：ECS 相關的機制以 Bevy（含其生態：lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；GYO 自己的設計（編排層、權威策略、異常分級、Module／Plugin）寫清楚和 Bevy 的接合點；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
+  6. **預設值放在資料、Engine 帶預設資料檔**（使用者 2026-12-10「選 B」擴到所有 Module，`v8-arch-gyo2-1210-defaults-in-data-all-modules`；AGENTS §1-10「既定值便利、不束縛作者」的具體做法）：作者可能想換的規則值與外觀值（門檻、時間、顏色、尺寸等）寫在資料檔，Engine 附預設資料檔，建置時嵌入、作者用資產 id 換成自己的（先例：`world_performance_overlay` 的 `data/performance_overlay.ui.json`，`performance-overlay.zh-Hant.md` 第 11 行）；作者沒寫用預設、寫了覆蓋；程式碼不寫這些數字。演算法內部常數（例：數學上的 epsilon）不算。新 Module 一開始就照做；已合併的寫死值列在〈後續小事〉，下次動到該 Module 時一起搬。
 - **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
 - **先例**：第 4 批第 8 步的「整條線的審查」（找出 A3、A5）。
+
+## 開卡 brief 的固定項（2026-12-10 起；主會話開任務卡、研究卡時照這份寫）
+
+使用者 2026-12-10「brief 範本也寫進去」（HANDOFF `v8-arch-gyo2-1210-merge-steps-followups-and-card-notice`）。之前沒有成文的範本，固定項散在各次 brief 裡；這裡收成一份，每張卡的 brief 都帶上，卡片各自的範圍、決定、先後另寫。
+
+- **身分與回報**：主會話是誰（session id）、回報給它；卡片全程正體中文；文件照原語言，commit／PR 用日語（標題 `type(scope): 說明（批次代號）`），commit 結尾 `Co-Authored-By`，PR 說明結尾 Claude Code 的署名。
+- **合併與分支**：合併只在使用者明說「合併」時由主會話做；不 rebase、不 force push；跟上 gyo2 用 fetch＋merge。
+- **先後**：先寫事前宣告、動工前核准後才寫程式（宣告卡）；時間盒子（超過估時 1.5 倍或單一問題 >2 h 停下回報）；模型／檔位照 navigator 與 gearbox 寫明。
+- **驗證**：每批 dev_log 同一變更；突變照 D184（範圍 A，`linux-mutation-declaration.zh-Hant.md` 第 3 節），完整重跑在 Linux 主機（`docker --context gyo-linux`）；L1 只有三平台；改判定寫「改判定的檢證」五點。
+- **工具**：cmake／ninja／gh 用絕對路徑；`gh run watch --interval 60`、同時只開一個；不 sleep 輪詢（背景任務結束會自動通知）；證據放主 checkout `build/evidence/<批次>/`。
+- **最後回報**（新）：PR 合併、主會話通知後，先對 `origin/gyo2` 核對自己列過的殘留與後續（已處理的寫 commit、在〈後續小事〉的寫列、都沒有的列出來），再回報「這張卡做完了，這條線還剩…」；不憑記得的狀態回報。
 
 ## 設計段（2026-11-17 完成）
 
@@ -141,6 +153,9 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| 突變 runner 自身的突變要不要從 5 條加到 8 條（多的 3 條對應 #459 純淨 Code Review 點出的三個決定；測試已守住，卡片看法是不必加）。資料：主會話共享筆記 `gyo2-mutation-crlf.zh-Hant.md` | 換行卡 #459 合併前核准資料（合併時未定；2026-12-10 卡片轉交，使用者原話「剩餘事項轉主會話」） | 和第 153 列「突變 runner 收斂」同一次做；屆時判斷要不要加 |
+| **`FileWatchTests.cpp` 的 `CAPTURE(OS::ToString(backend))` 在失敗 log 印成「1」**（第 153、176、209、225、266、297 行；`ToString` 回 `const char*`，`FileWatch.hpp:43`）：看不出是 Native 還是 Polling。原因未確認（推測 doctest 把 `const char*` 當指標或 bool 字串化，沒查 doctest 源碼、沒重現）；只影響診斷訊息、不影響判定；修法只動測試，先重現再改。證據：主 checkout `build/evidence/v8-arch-gyo2-gw-mut-filewatch/` | gw-mut-filewatch 卡（PR #470 合併後轉交，2026-12-10） | 下一次動 `tests/common/os` 的卡順手做 |
+| **已合併、預設值寫在程式裡的 Module 搬進資料檔**（`-1210-defaults-in-data-all-modules`）：已知一處——`ui.zh-Hant.md` UI-RC4：游標寬、組字底線粗、選取的透明度、文字框內縮、slider 幾何寫在 `UiRuntime.cpp`（照 master 的值）；同時改 UI-RC4 的文字（「有作者要換時才做成樣式」不再成立）。其他 Module 主會話沒有逐一掃，動到時由該卡查 | 使用者 2026-12-10 side chat（「選 B」） | 下次動到該 Module 時（UI 的話：UI 節點模型 B 的實作卡，或之後動 `UiRuntime.cpp` 的卡） |
 | **`PassSkybox::viewFromClip` 與 `ViewLighting::viewFromClip` 重複**：兩處各算一次 view-from-clip，合成一處 | C3 卡（PR #468 合併前核准頁，2026-12-10） | 下一次動 render 的 view 資料（C2 或之後） |
 | **E2 的後續**：換段時等全員、沒有期限；`match_main` 主迴圈的可測性；一段結束時 `SettleRounds` 對還活著、沒撤離的人也送 `EndRound`、等於帶走身上的東西（`PvpWorld.cpp:1382-1384`，side chat 查到、是否為 E2 設計未確認） | E2 卡（PR #469 合併前核准頁）、side chat 2026-12-10 | 使用者決定要不要查 `EndRound`；其餘下一次動遠征換段時 |
 | 突變 runner 不正規化換行：Windows 上 git autocrlf 把檔案轉成 CRLF，多行 `find` 對不到（sdl_mutations.json 8 條在 Windows stale，改成 CRLF 後各命中 1 處、沒有漂移） | D3D12 卡 #455（Windows，2026-12-08） | 使用者決定要不要開卡 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
@@ -153,9 +168,9 @@ Engine 機制
 | 渲染 F2 純淨 Code Review 的結構項目（沒改）：`GPUDevice` 判斷用哪個 stage 的邏輯散在四處；shader 處理器無條件多編 dither variant；visibility range 表在每個 pass 各傳一次（`docs/dev_logs/2026_12_09_gyo2_render_f2_lod_fade.zh-Hant.md`〈後續〉） | #467（`-1209-approve-467-merge`） | 下一個碰 sdl_gpu 後端或 shader 處理器的批 |
 | **SPIRV-Cross 上游回報**：D3D12 的 DXIL 經 HLSL→SPIR-V→SPIRV-Cross→HLSL→DXC（`ShaderTool.cpp:855-864`）；SPIRV-Cross 單獨載入 ByteAddressBuffer 裡的向量陣列成員時，`read_access_chain_array` 多一層迴圈、float4 截成 x（C3 環境光在 GTX 1060 與 WARP 讀錯面）。釘住的 `1a6169566` 與上游 main `41c2648c7` 那段程式相同，看來未修，但沒用上游版實跑。開 issue 是公開發布，動手前先問使用者。證據：主 checkout `build/evidence/v8-arch-gyo2-render-c3/dxil-analysis/` | C3 卡（PR #468；使用者原話「兩個都記進〈後續小事〉」，卡片 transcript `8e3acc80` 11:41 核對） | 使用者決定要不要回報（公開發布要先問） |
 | **shader 工具把 DXC 的「implicit truncation of vector type」警告當失敗**：DXC 編 SPIRV-Cross 產生的 HLSL 時出這個警告就讓處理失敗，同類錯誤在建置時擋下；C3 修正後 Engine 的 37 個 shader 都沒有這個警告 | C3 卡（同上） | 下一個碰 `plugins/sdl_gpu` shader 工具的批 |
-| I4-move 合併前完整突變的三條既有缺口（gateway 與大廳）：`pvp-lobby-ui-not-drawn` stale（`29b557b09` 折行，改 find）、`pvp-gw-kick-same-endpoint-respawns` wrong_failure（expect 加 `players`）、`pvp-gw-kick-old-removes-player` survived（測試要確認接管後玩家沒被放進空座，或跑過保留期） | #450 卡片報告（基點 `99ef8dca5` 重跑結果相同） | 使用者決定合一張小卡現在開（`-1209-gateway-mutations-file-watch-card`，與 `os.file_watch` 同卡；提案卡待啟動） |
+| I4-move 合併前完整突變的三條既有缺口（gateway 與大廳）：`pvp-lobby-ui-not-drawn` stale（`29b557b09` 折行，改 find）、`pvp-gw-kick-same-endpoint-respawns` wrong_failure（expect 加 `players`）、`pvp-gw-kick-old-removes-player` survived（測試要確認接管後玩家沒被放進空座，或跑過保留期） | #450 卡片報告（基點 `99ef8dca5` 重跑結果相同） | 使用者決定合一張小卡現在開（`-1209-gateway-mutations-file-watch-card`，與 `os.file_watch` 同卡；提案卡待啟動） **已處理**：#470 合併（gyo2 `8ff01d8f4`，2026-12-10）——`pvp-gw-kick-same-endpoint-respawns` 的 expect 補上、`pvp-gw-kick-old-removes-player` 補判定；`pvp-lobby-ui-not-drawn` 的 find 已在 #459（`e9256b762`）改好、#470 在 Linux 重跑 5／5 killed（dev_log `2026_12_09_gyo2_gw_mut_filewatch.zh-Hant.md` 第 27、33 行）。 |
 | 安全屋的 Goxel 圖（使用者做）：S2 之前給；換圖時一次重放 scene 三組（`merchants`、`stash`、`deploy`）、出生點、出發過場的相機鍵；E2 先照初稿做完 | 美術缺口研究 #464 Q2 A（`v8-research-art-gap-q1-q5`） | S2 開工前提醒使用者 |
-| 正式地圖的天空（C3 的 `sky.hdr`）：Q5 A 已定——正式地圖那一期下載一張 Poly Haven 的 CC0 HDRI（2026-12-10 比過後選定 `kloofendal_28d_misty_puresky`，4k 已下載到主 checkout `build/art-source/object_fps_pvp/sky/`），照 C3 處理器烘（C3 #468 合併後放 `assets/object_fps_pvp/`＋三份 `ibl` recipe）；解析度進 repo 時定，授權記進 `LICENSES/SOURCES.zh-Hant.md` | 美術缺口研究 #464 Q5 A（`v8-research-art-gap-q5-a`） | 正式地圖那一期 |
+| 正式地圖的天空（C3 的 `sky.hdr`）：Q5 A 已定——正式地圖那一期下載一張 Poly Haven 的 CC0 HDRI（2026-12-10 比過後選定 `kloofendal_28d_misty_puresky`，4k 已下載到主 checkout `build/art-source/object_fps_pvp/sky/`），照 C3 處理器烘；**EV1 那一批的範圍**（`-1210-sky-hdr-into-assets-at-ev1`）：產品相機掛 `Skybox`＋`EnvironmentMapLight`；開發時先讀 `build/art-source/object_fps_pvp/sky/` 的兩張 4k（kloofendal 與 misty_pines），使用者在遊戲裡切換確認後，只把選定的一張放進 `assets/object_fps_pvp/`（例 `sky/sky.hdr`）＋三份 `ibl` recipe（`{"source","map":sky|diffuse|specular,"size"}`，登記 `asset_catalog.json`）＋`LICENSES/SOURCES.zh-Hant.md` 一列（作者、CC0、SHA-256 在同資料夾 README）；不放進 assets 的那張不進 git（歷史刪不掉）。C3 #468 已於 2026-12-10 合併，處理器 `render.ibl` 已在 gyo2 | 美術缺口研究 #464 Q5 A（`v8-research-art-gap-q5-a`）、`-1210-sky-hdr-into-assets-at-ev1` | 正式地圖那一期 |
 | **換掉 `legsPlayed`**：#469（E2）在遊戲層 `MatchInfo.legsPlayed`（`Components.hpp:376`）自加換段計數，代替 Engine 缺的「World 世代」接收端閘門。Engine 的 net 上段卡補完閘門或過濾後，開小卡讓 Client 改用 Engine 的世代訊號（`ServerWorldReplaced`）並拿掉 `legsPlayed`（codec `PvpWorld.cpp:337/343`、三處 `++legsPlayed`、`ClientWorld.cpp:1809-1812`） | 主會話（`v8-arch-gyo2-1210-469-world-generation-a2`，使用者原話「這個照建議就好。」） | net 世代閘門卡合併後 |
 | **翻找的硬核選項 D「移動就停」**：I4-search Q2 定 A（只有打斷才停，轉頭、開關背包照翻）；試玩後若要 Tarkov 式硬核感，在 search 規則表加 D（速度不為 0 就停，不用射線、不加請求），只改資料、不改形狀 | 主會話（`v8-arch-gyo2-1210-475-i4-search-q2-a`，使用者原話「選 A，把 Minecraft 對照和 D 一起轉過去」） | I4-search 合併後試玩時，使用者決定 |
 | **E3（#478）的 7 個後續**：(1) `view_texture_mutations.json` 的 `vt-loader-unread` expect 和實際拒絕訊息不同（wrong_failure，推測 E0 之後沒跟上，未在 HEAD 確認）；(2) `hdr_mutations.json` 的 `tm-colour-space-encoded` find 在 HEAD 上對不到；(3) sdl_gpu 的 view 貼圖綁定改成表驅動（等 #468 合併）；(4) 深度複製改成「有 material 讀第 5 格才複製」；(5) `ViewLighting` 的名字與內容、`ExtractedCamera` 改持有 `PrepassPictures`、`Inverse(clipFromView)` 算一次且不可逆時各效果處理一致；(6) sdl_gpu 測試共用的 `Device()`／`Picture` 抽到共用 header；(7) decal 沒有 dither 變體，設了可見距離淡入淡出的 decal 不交叉淡化 | E3 卡 dev_log `2026_12_09_gyo2_render_e3_forward_decal.zh-Hant.md` 第 109～118 行（#478 合併 `6a85374f8`） | (3) 等 #468；其他另排 |
@@ -287,7 +302,7 @@ Engine 機制
 | JSON Module 加排版輸出（pretty print）：`gyo.ui` 經 JSON Module 寫出變成一行，Editor 回來前要有排版輸出，否則檔案 diff 沒法看（`v8-arch-gyo2-sdl-u-three-judgments` 2） | U #322 | **已開卡**（`v8-arch-gyo2-big-map-and-json-pretty-start`） |
 | `TextComposition.cursor` 改成位元組、由 `sdl_window` 的 adapter 換算（同 winit；`v8-arch-gyo2-sdl-u-three-judgments` 3） | U #322 設計審查 S2 | **已處理**：#326 bec63ca5 |
 | `MeshGeometry` 累積 view 狀態、`worldFromView` 反兩次（#418 E0 審查 B6＝F2；要改 camera，E0 不碰）；另 A2「深度 pass 不用材質的 vertex」（宣告 E.3.9、RC-E0-3）交 C4 留意 | 渲染 E 卡 2026-12-05（設計審查＋純粹 Code Review，報告在主 checkout `build/evidence/v8-arch-gyo2-render-e0/`） | B6：下一次動 camera／`MeshGeometry` 的批（候選 D 卡的相機畫面一般化之後）；A2：C4 實作時 |
-| RC-D1-2 霧的散射照陰影衰減（D1 沒做；條件是 C1 方向光陰影，已隨 #417 合併） | 渲染 D 卡 2026-12-05（D1 回報） | 主會話排：D 卡在 D3 之後做（同一條 D 線、同一批檔） |
+| RC-D1-2 霧的散射照陰影衰減（D1 沒做；條件是 C1 方向光陰影，已隨 #417 合併） | 渲染 D 卡 2026-12-05（D1 回報） | 主會話排：D 卡在 D3 之後做（同一條 D 線、同一批檔）；2026-12-10 小宣告核准、unlit 也衰減（`-1210-rc-d1-2-approve-a`） |
 | #418 E1 審查轉來的後續：(1) M7 的死角——`emitting` 關掉超過一個 lifetime 再打開，one-shot 不會發射，記進 RC-E1-7 的觸發條件；(2) 重構候選 M1（`bool queued` 分兩種輸入）、M4 其餘（blend／深度／cull 的 data clump）；(3) 未確認：正交相機下 `Velocity` 的方向（宣告只寫了透視相機）；(4) H1 補的三個空 `HashValue`（`Queued3dDraws`、`ExtractedEmitters`、`ParticleStore`）在 #433 C2 落地後改成「不進摘要」的型別宣告（`-433-c1-c2-shape`），後合併的一方改 | 渲染 E 卡 2026-12-05（E1 設計審查＋純粹 Code Review，報告在主 checkout `build/evidence/v8-arch-gyo2-render-e1/`） | (1)(3) RC-E1-7 動工時；(2) 下一次動 effect_render 的批；(4) #418／#433 誰後合併 |
 | #439（#433 C1）審查轉來的後續：(1) 標籤當登記的唯一來源（`r.Set<L>()`、System 名字從標籤來，去掉 60 處 `std::string(X::kName)`；登記形狀的改動）；(2) 標籤帶值，讓執行期組名的 System（`Timeline:<name>`、`RollbackRecord:<name>`、`Log<name>`）能當排序目標 | #433 卡 2026-12-05（`-433-c1-review-q`） | (1) 下一次動 Kernel 登記形狀的批；(2) 第一個指向它們的排序出現時 |
 | **已定：移植做完再開**（`v8-arch-gyo2-big-map-after-ports`）**大地圖線**（`v8-arch-gyo2-pvp-playtest-2026-11-24` 3）：master big-map（1 km²、cell 0.5 m、`gyo.voxel_map`＋`gyo.voxel_region`）做到格式、分塊工具、broadphase，scene v1 與 pa-measure 沒做；gyo2 只有單檔 v1、無剔除、無地圖編輯器；約 200 m 見方內現狀可行（未量）。開線要照 gyo2 重對層的歸屬（工具與遊戲只用資料形式交接） | PvP 卡 2026-11-24 | 兩個移植做完後 |
