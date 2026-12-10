@@ -30,8 +30,9 @@ struct PlacedText final {
                                    UiHorizontalAlign horizontal, UiVerticalAlign vertical, Math::Rect bounds,
                                    std::optional<float> wrapWidth = std::nullopt);
 
-// The bounds a text field's text is laid out in: inset like master's.
-[[nodiscard]] Math::Rect FieldTextBounds(Math::Rect pixels) noexcept;
+// The bounds a text field's text is laid out in: insetShare of its width in from its left and right edges (the
+// appearance's text_field.inset).
+[[nodiscard]] Math::Rect FieldTextBounds(Math::Rect pixels, float insetShare) noexcept;
 
 [[nodiscard]] UiFailure RuntimeError(UiFailureCode code, std::string message, std::string path = {});
 

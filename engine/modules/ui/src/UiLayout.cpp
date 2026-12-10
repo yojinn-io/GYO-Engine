@@ -30,10 +30,6 @@ using namespace Detail;
 
 namespace {
 
-// A text's colour and an image's tint when not written: white (an image's tint multiplies its texture, so white
-// draws the texture as it is; Unity's Graphic.color and Bevy's ImageNode::color are white by default).
-constexpr UiColor kUnwrittenColor{1.0F, 1.0F, 1.0F, 1.0F};
-
 [[nodiscard]] bool MatchesScalar(
     const UiScalarValue& value,
     UiScalarType type) noexcept {
@@ -248,13 +244,14 @@ constexpr UiColor kUnwrittenColor{1.0F, 1.0F, 1.0F, 1.0F};
 }
 
 // What an element reads (UiNodeReads): resolved once in the walk and handed to the visit, which takes them as they
-// are. A text colour not written is kUnwrittenColor (UiColor's default).
+// are. A text colour and an image's tint not written are the appearance's.
 // The first read that does not resolve is why the element is left out of the frame.
 [[nodiscard]] UiResult<UiNodeReads> ResolveElementReads(
     const UiElement& element,
     const UiListItem* item,
     const UiDocument& document,
-    const UiBindingTable& bindings) {
+    const UiBindingTable& bindings,
+    const UiAppearance& appearance) {
     UiNodeReads reads;
     // None when the colour is not written.
     const auto resolveColor = [&](const std::optional<UiColorSource>& source) -> UiResult<std::optional<UiColor>> {
@@ -266,7 +263,7 @@ constexpr UiColor kUnwrittenColor{1.0F, 1.0F, 1.0F, 1.0F};
     const auto resolveTextColor = [&]() -> UiResult<void> {
         auto color = resolveColor(element.textStyle.color);
         if (!color) return Base::Err(std::move(color).error());
-        reads.textColor = color.value().value_or(kUnwrittenColor);
+        reads.textColor = color.value().value_or(appearance.text.color);
         return {};
     };
     const auto resolveText = [&]() -> UiResult<void> {
@@ -289,7 +286,7 @@ constexpr UiColor kUnwrittenColor{1.0F, 1.0F, 1.0F, 1.0F};
     case UiElementType::Image: {
         auto color = resolveColor(element.color);
         if (!color) return Base::Err(std::move(color).error());
-        reads.color = element.type == UiElementType::Image ? color.value().value_or(kUnwrittenColor) : color.value();
+        reads.color = element.type == UiElementType::Image ? color.value().value_or(appearance.image.tint) : color.value();
         break;
     }
     case UiElementType::Text:
@@ -331,7 +328,8 @@ struct ResolvedElement final {
     const UiElement& element,
     const UiListItem* item,
     const UiDocument& document,
-    const UiBindingTable& bindings) {
+    const UiBindingTable& bindings,
+    const UiAppearance& appearance) {
     if (element.visible) {
         auto shown = ResolveScalar(document, bindings, *element.visible, item);
         if (!shown) return Base::Err(std::move(shown).error());
@@ -353,7 +351,7 @@ struct ResolvedElement final {
         }
         (axis == 0 ? position.x : position.y) = static_cast<float>(read);
     }
-    auto reads = ResolveElementReads(element, item, document, bindings);
+    auto reads = ResolveElementReads(element, item, document, bindings, appearance);
     if (!reads) return Base::Err(std::move(reads).error());
     return std::optional<ResolvedElement>{ResolvedElement{position, std::move(reads).value()}};
 }
@@ -403,6 +401,7 @@ struct ElementSizer final {
     const NodeTree& tree;
     const UiDocument& document;
     const UiBindingTable& bindings;
+    const UiAppearance& appearance;
     UiText& text;
     float scale;
 
@@ -466,7 +465,7 @@ struct ElementSizer final {
                                         const float width) const {
         float content = 0.0F;
         tree.Children(node, [&](const UiElement& child, const Node childNode) {
-            auto resolved = ResolveElement(child, position.item, document, bindings);
+            auto resolved = ResolveElement(child, position.item, document, bindings, appearance);
             if (!resolved || !resolved.value()) return;
             const ResolvedElement& shown = *resolved.value();
             const float anchorMin = Axis(child.rect.anchorMin, axis);
@@ -503,13 +502,14 @@ struct ElementWalk final {
     const NodeTree& tree;
     const UiDocument& document;
     const UiBindingTable& bindings;
+    const UiAppearance& appearance;
     const ElementSizer& sizer;
     Visit& visit;
     std::vector<UiSkippedElement>& skipped;
 
     void operator()(const Node parentNode, Math::Rect parent, Math::Rect parentClip, ListPosition position) const {
         tree.Children(parentNode, [&](const UiElement& element, const Node node) {
-            auto resolved = ResolveElement(element, position.item, document, bindings);
+            auto resolved = ResolveElement(element, position.item, document, bindings, appearance);
             if (!resolved) {
                 skipped.push_back({element.id, position.index, std::move(resolved).error()});
                 return;
@@ -548,11 +548,11 @@ struct ElementWalk final {
 // text is measured at the size it is drawn at).
 template <class Visit>
 void WalkTree(const NodeTree& tree, const NodeTree::Node top, const UiDocument& document,
-              const UiBindingTable& bindings, UiText& text, const UiCanvasFit fit, Visit& visit,
+              const UiBindingTable& bindings, const UiAppearance& appearance, UiText& text, const UiCanvasFit fit, Visit& visit,
               std::vector<UiSkippedElement>& skipped) {
     const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
-    const ElementSizer sizer{tree, document, bindings, text, fit.scale};
-    ElementWalk<Visit>{tree, document, bindings, sizer, visit, skipped}(top, root, root, {});
+    const ElementSizer sizer{tree, document, bindings, appearance, text, fit.scale};
+    ElementWalk<Visit>{tree, document, bindings, appearance, sizer, visit, skipped}(top, root, root, {});
 }
 
 // What one element laid out at design, clipped to clip, adds to a layout (in pixels of fit's viewport).
@@ -574,9 +574,6 @@ void WalkTree(const NodeTree& tree, const NodeTree::Node top, const UiDocument& 
 } // namespace
 
 namespace Detail {
-
-// A text field's text is inset from its left and right edges by this much of its width (master's).
-constexpr float kFieldInset = 0.04F;
 
 [[nodiscard]] Text::HorizontalAlign ToTextAlign(const UiHorizontalAlign align) noexcept {
     switch (align) {
@@ -600,9 +597,8 @@ constexpr float kFieldInset = 0.04F;
     return {layout, {std::round(aligned.x), std::round(aligned.y)}};
 }
 
-// The bounds a text field's text is laid out in: inset like master's.
-[[nodiscard]] Math::Rect FieldTextBounds(const Math::Rect pixels) noexcept {
-    const float inset = pixels.width * kFieldInset;
+[[nodiscard]] Math::Rect FieldTextBounds(const Math::Rect pixels, const float insetShare) noexcept {
+    const float inset = pixels.width * insetShare;
     return {pixels.x + inset, pixels.y, Math::Max(0.0F, pixels.width - inset * 2.0F), pixels.height};
 }
 
@@ -723,8 +719,8 @@ std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element) {
 }
 
 UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::EntityId root, const UiDocument& document,
-                                 const UiBindingTable& bindings, const UiViewport viewport, UiText& text,
-                                 std::vector<UiNodeReads>* reads) {
+                                 const UiBindingTable& bindings, const UiViewport viewport,
+                                 const UiAppearance& appearance, UiText& text, std::vector<UiNodeReads>* reads) {
     if (!IsValidViewport(viewport)) {
         return Base::Err(RuntimeError(UiFailureCode::RuntimeState, "UI viewport must be finite and positive"));
     }
@@ -737,13 +733,13 @@ UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::Ent
         if (reads != nullptr) reads->push_back(read);
     };
     const NodeTree tree{queries};
-    WalkTree(tree, root, document, bindings, text, fit, evaluate, result.skipped);
+    WalkTree(tree, root, document, bindings, appearance, text, fit, evaluate, result.skipped);
     return result;
 }
 
 UiResult<UiNodeReads> ResolveUiNodeReads(const UiElement& element, const UiListItem* item, const UiDocument& document,
-                                         const UiBindingTable& bindings) {
-    return ResolveElementReads(element, item, document, bindings);
+                                         const UiBindingTable& bindings, const UiAppearance& appearance) {
+    return ResolveElementReads(element, item, document, bindings, appearance);
 }
 
 UiBindingTable PreviewBindings(const UiDocument& document) {

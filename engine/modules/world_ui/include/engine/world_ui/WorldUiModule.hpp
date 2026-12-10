@@ -3,9 +3,12 @@
 // world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui, in the World the UI lives
 // in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the element
 // entities' UiNode, UiNodeReads, UiComputedNode, UiListItems, UiListRow and UiEditing, the Message UiAction and the
-// Resources UiInput and UiText,
+// Resources UiInput, UiText, UiAppearance and UiAppearanceState,
 // declares the public set UiSet and mounts, in it:
 //
+// - LoadUiAppearance (UiOptions::inputSchedule / inputStage, first in UiSet; mounted only with UiOptions::appearance):
+//   the author's appearance file read over the engine's into UiAppearance once it is loaded and again each time it
+//   is reloaded; why it did not load into UiAppearanceState (Design Invariant UI-11: no falling back to the engine's).
 // - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's InputSet): input's Messages and
 //   state -> UiInput, the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
 //   edit keys, Ctrl or Command + A / V). Not mounted with UiOptions::defaultInputMapping off: the author writes
@@ -25,6 +28,11 @@
 //   drawn into the atlas, as Bevy's text_system does in the main world), the pictures requested, input's
 //   TextInputRequest while a field is edited.
 //
+// UiAppearance (ui's, what documents do not write) is the engine's (data/ui_appearance.defaults.json, carried in the
+// program) from the first frame, or the author's file over it once that is read; until then UpdateUi and ComposeUi
+// leave every root out (no input, nothing drawn). The author may change UiAppearance at any time; the next frame
+// draws with it.
+//
 // UiInput's pointer is in logical pixels of the window (as input's CursorPosition); UpdateUi turns it into each root's
 // viewport pixels. Its writer overwrites it whole every frame (its "pressed" flags are this frame's; UpdateUi does not
 // clear them): an author who turns the default mapping off writes it in PreUpdate, before UiSet. It goes to every
@@ -34,9 +42,11 @@
 //
 // The World needs input, window, camera and world_asset (all carried by default).
 
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -52,6 +62,19 @@ struct UiOptions final {
     std::string composeStage = std::string(Orchestration::DefaultSchedules::postUpdate);
     // MapUiInput writes UiInput from input's Messages; off: the author writes it.
     bool defaultInputMapping = true;
+    // The asset id of the author's appearance file (ui's UiAppearanceLoader, asset type "ui_appearance"): the fields it
+    // writes replace the engine's. Empty: the engine's.
+    std::string appearance;
+};
+
+// Whether UiAppearance is what the roots are drawn with.
+struct UiAppearanceState final {
+    static constexpr bool kInSummary = false;
+    // True without UiOptions::appearance; with it, once the author's file is read.
+    bool ready = false;
+    // Why the author's file is not read (its load failed: not there, or not a valid appearance, naming the field);
+    // none once it is.
+    std::optional<Asset::AssetLoadFailure> failure;
 };
 
 // The public set (Bevy's UiSystems): in both schedules.

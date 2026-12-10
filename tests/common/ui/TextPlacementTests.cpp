@@ -357,6 +357,23 @@ TEST_CASE("ui_layout: text_overflow ellipsis is U+2026 when the font has it, not
     CHECK(RightEdge(glyphs) <= Box(0, 0).x + Box(0, 0).width + 1.0F);
 }
 
+TEST_CASE("ui_layout: text_overflow ellipsis is the appearance's (UiAppearance::text)") {
+    // The font has U+2026, but the appearance's ellipsis is three full stops: the line ends with them (the reference
+    // text "dot" is a full stop).
+    Ui::UiText text;
+    REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_ELLIPSIS_FONT)));
+    UiWorld ui(kOverflowDocument, "main", kViewport, std::move(text));
+    ui.World().ResourceMut<Ui::UiAppearance>()->text.ellipsis = "...";
+    auto frame = ui.Compose({});
+    REQUIRE(frame);
+    const Ui::UiDrawList& list = frame.value().drawList;
+    const std::vector<Ui::UiGlyphDraw> dot = GlyphsClippedTo(list, Box(50, 42));
+    REQUIRE(dot.size() == 1);
+    const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsClippedTo(list, Box(0, 0));
+    CHECK_MESSAGE(EndsWithFullStops(glyphs, dot[0]), "[ui-appearance-ellipsis]");
+    CHECK(RightEdge(glyphs) <= Box(0, 0).x + Box(0, 0).width + 1.0F);
+}
+
 TEST_CASE("ui_layout: text_overflow ellipsis in a font without U+2026 or a full stop only cuts") {
     // GyoTextTestKana: kana only, each 1024 units wide (12 pixels here); 6 fit in 80 pixels, the 7th does not.
     const std::string document = GYO::Test::UiSupport::Replace(

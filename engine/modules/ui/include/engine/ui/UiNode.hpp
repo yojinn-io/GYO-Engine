@@ -20,6 +20,7 @@
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Relationship.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/ui/UiAppearance.hpp"
 #include "engine/ui/UiDocument.hpp"
 #include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiText.hpp"
@@ -96,17 +97,18 @@ struct UiNodeQueries final {
 // the rows its binding asks for before the layout System runs). text measures the texts sized by their content; a
 // text whose font is not in text measures as nothing. reads, when given, gets what each laid-out element read, in the
 // same order (the reads it was sized with are the reads it is drawn with: one resolution, as Bevy's text measure and
-// text draw read one Text).
+// text draw read one Text). appearance gives what the document does not write (a text's colour, an image's tint).
 [[nodiscard]] UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, Kernel::EntityId root,
                                                const UiDocument& document, const UiBindingTable& bindings,
-                                               UiViewport viewport, UiText& text,
-                                               std::vector<UiNodeReads>* reads = nullptr);
+                                               UiViewport viewport, const UiAppearance& appearance,
+                                               UiText& text, std::vector<UiNodeReads>* reads = nullptr);
 
 // The element as a UiNode holds it: the same without its children (a list keeps its template).
 [[nodiscard]] std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element);
 
 // What element reads, in item's list item (null outside a list's template); a failure when a read does not resolve.
 [[nodiscard]] UiResult<UiNodeReads> ResolveUiNodeReads(const UiElement& element, const UiListItem* item,
-                                                       const UiDocument& document, const UiBindingTable& bindings);
+                                                       const UiDocument& document, const UiBindingTable& bindings,
+                                                       const UiAppearance& appearance);
 
 } // namespace GYO::Engine::Ui

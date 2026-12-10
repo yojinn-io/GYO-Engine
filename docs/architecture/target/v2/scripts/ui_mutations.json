@@ -63,7 +63,7 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "edit->cursor = CaretFromPointer(document, *hitElement, hit->boundsPixels, edit->text,\n                                                input.pointerPixels, state.viewport, text);",
+      "find": "edit->cursor = CaretFromPointer(document, *hitElement, hit->boundsPixels, edit->text,\n                                                input.pointerPixels, state.viewport,\n                                                appearance.textField.inset, text);",
       "replace": "edit->cursor = edit->text.size();",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
@@ -473,8 +473,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiLayout.cpp",
-      "find": "        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
-      "replace": "        bool ended = false;\n        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            if (ended) return;\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                ended = true;\n                return;",
+      "find": "        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            auto resolved = ResolveElement(element, position.item, document, bindings, appearance);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
+      "replace": "        bool ended = false;\n        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            if (ended) return;\n            auto resolved = ResolveElement(element, position.item, document, bindings, appearance);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                ended = true;\n                return;",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "ui_text_field: a field whose binding is gone"
@@ -668,7 +668,7 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiLayout.cpp",
-      "find": "        reads.textColor = color.value().value_or(kUnwrittenColor);\n",
+      "find": "        reads.textColor = color.value().value_or(appearance.text.color);\n",
       "replace": "        reads.textColor = color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F});\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
@@ -681,7 +681,7 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "                    color.alpha *= kPlaceholderAlpha;",
+      "find": "                    color.alpha *= context.appearance.textField.placeholderAlpha;",
       "replace": "                    color.alpha *= 1.0F;",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
@@ -707,7 +707,7 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiLayout.cpp",
-      "find": "color.value().value_or(kUnwrittenColor) : color.value();",
+      "find": "color.value().value_or(appearance.image.tint) : color.value();",
       "replace": "color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}) : color.value();",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
@@ -812,8 +812,8 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
-      "find": "for (const std::string_view candidate : {kEllipsis, kFullStops}) {",
-      "replace": "for (const std::string_view candidate : {kEllipsis}) {",
+      "find": "for (const std::string_view candidate : {std::string_view(look.ellipsis), std::string_view(look.ellipsisFallback)}) {",
+      "replace": "for (const std::string_view candidate : {std::string_view(look.ellipsis)}) {",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-ellipsis\\]"
@@ -825,8 +825,8 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
-      "find": "for (const std::string_view candidate : {kEllipsis, kFullStops}) {",
-      "replace": "for (const std::string_view candidate : {kFullStops, kEllipsis}) {",
+      "find": "for (const std::string_view candidate : {std::string_view(look.ellipsis), std::string_view(look.ellipsisFallback)}) {",
+      "replace": "for (const std::string_view candidate : {std::string_view(look.ellipsisFallback), std::string_view(look.ellipsis)}) {",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-u2026\\]"
@@ -864,8 +864,8 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiCompose.cpp",
-      "find": "ToTextAlign(align), *fitWidth);",
-      "replace": "ToTextAlign(align), Math::Intersection(pixelBounds, clipPixels).width);",
+      "find": "ToTextAlign(align), *fitWidth,\n                                        context.appearance.text);",
+      "replace": "ToTextAlign(align), Math::Intersection(pixelBounds, clipPixels).width,\n                                        context.appearance.text);",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-own\\-width\\]"
@@ -1416,6 +1416,84 @@
       "target": "gyo_ui_tests",
       "cases": "ui_nodes:*",
       "expect": "\\[ui\\-nodes\\-(un)?rooted(\\-again)?\\]"
+    },
+    {
+      "id": "ui-appearance-engine-missing-passes",
+      "what": "the engine's file read with a field missing still passes (the field keeps a value-initialized zero)",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "    if (base == nullptr) {\n        for (std::size_t index = 0; index < kFields.size(); ++index) {",
+      "replace": "    if (false) {\n        for (std::size_t index = 0; index < kFields.size(); ++index) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-engine\\-missing\\]"
+    },
+    {
+      "id": "ui-appearance-author-replaces-whole",
+      "what": "an author's file replaces the whole appearance, not the fields it writes",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "UiAppearance out = base != nullptr ? *base : UiAppearance{};",
+      "replace": "UiAppearance out{};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-override\\-rest\\]"
+    },
+    {
+      "id": "ui-appearance-error-falls-back",
+      "what": "an author's file that fails to load falls back to the engine's appearance and the roots are drawn",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        state.Get() = UiAppearanceState{.ready = false,\n",
+      "replace": "        state.Get() = UiAppearanceState{.ready = failure != nullptr,\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-no\\-fallback\\]"
+    },
+    {
+      "id": "ui-appearance-pending-drawn",
+      "what": "the roots are drawn while the author's file is not read yet",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (!appearanceState->ready || state.spawnedDocument == nullptr || !state.camera) return;",
+      "replace": "if (state.spawnedDocument == nullptr || !state.camera) return;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-pending\\]"
+    },
+    {
+      "id": "ui-appearance-selection-alpha-ignored",
+      "what": "a selection's shade is not faded by the appearance's selection_alpha",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "shade.alpha *= look.selectionAlpha;",
+      "replace": "shade.alpha *= 1.0F;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-selection\\-shade\\]"
+    },
+    {
+      "id": "ui-appearance-ellipsis-fixed",
+      "what": "the ellipsis is a fixed U+2026, not the appearance's",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
+      "find": "{std::string_view(look.ellipsis), std::string_view(look.ellipsisFallback)}",
+      "replace": "{std::string_view(\"…\"), std::string_view(look.ellipsisFallback)}",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: text_overflow*",
+      "expect": "\\[ui\\-appearance\\-ellipsis\\]"
     }
   ]
 }

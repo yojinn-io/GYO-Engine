@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "engine/text/TextLayout.hpp"
+#include "engine/ui/UiAppearance.hpp"
 #include "engine/ui/UiText.hpp"
 
 namespace GYO::Engine::Ui::Detail {
@@ -18,12 +19,12 @@ namespace GYO::Engine::Ui::Detail {
 [[nodiscard]] std::uint32_t SnapToGrapheme(const Text::TextLayout& layout, std::size_t offset) noexcept;
 
 // utf8 with each line wider than maxWidth pixels (laid out in fontId at sizePx, aligned by align) cut at the last
-// grapheme boundary that leaves room for an ellipsis, and the ellipsis added: U+2026; "..." when the font has no
-// U+2026; nothing when it has no full stop either. A line with no room for any of it is the ellipsis alone. None: every
+// grapheme boundary that leaves room for an ellipsis, and the ellipsis added: look's ellipsis; its fallback when the
+// font lacks a glyph of it; nothing when the font lacks one of the fallback's too. A line with no room for any of it is the ellipsis alone. None: every
 // line fits as it is, or the font is not in text.
 [[nodiscard]] std::optional<std::string> EllipsizeLines(UiText& text, std::string_view fontId, float sizePx,
                                                         std::string_view utf8, Text::HorizontalAlign align,
-                                                        float maxWidth);
+                                                        float maxWidth, const UiAppearance::Text& look);
 
 // utf8 broken to fit maxWidth pixels (word_boundary) and fitted to maxWidth x maxHeight with an ellipsis (Godot's Label
 // with autowrap: label.cpp's OVERRUN_ENFORCE_ELLIPSIS on the last visible line): the lines past the last one whose
@@ -33,6 +34,7 @@ namespace GYO::Engine::Ui::Detail {
 // here. None: every line fits as it is, or the font is not in text.
 [[nodiscard]] std::optional<std::string> EllipsizeWrapped(UiText& text, std::string_view fontId, float sizePx,
                                                           std::string_view utf8, Text::HorizontalAlign align,
-                                                          float maxWidth, float maxHeight);
+                                                          float maxWidth, float maxHeight,
+                                                          const UiAppearance::Text& look);
 
 } // namespace GYO::Engine::Ui::Detail

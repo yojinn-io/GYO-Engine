@@ -3,6 +3,8 @@
 # the text field) and the draw list. No render, no input, no SDL (Design
 # Invariant UI-1). Not part of any World (library_only in config/modules.csv); world_ui and ui_render are its two ends.
 add_library(gyo_ui STATIC
+    src/UiAppearance.cpp
+    src/UiAppearanceLoader.cpp
     src/UiColor.cpp
     src/UiCompose.cpp
     src/UiDocumentCodec.cpp

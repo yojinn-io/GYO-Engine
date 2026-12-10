@@ -14,8 +14,8 @@ endif()
 add_test(NAME ui.contract COMMAND gyo_ui_contract_tests "--test-case=ui_contract:*")
 set_tests_properties(ui.contract PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
-# The runtime, text, world_ui, ui_render, the lobby and the element entities (ui.runtime ... ui.nodes).
-add_executable(gyo_ui_tests TestMain.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
+# The runtime, text, world_ui, ui_render, the lobby, the element entities and the appearance (ui.runtime ... ui.appearance).
+add_executable(gyo_ui_tests TestMain.cpp AppearanceTests.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
     WrapBindingTests.cpp UiNodeTests.cpp)
 target_link_libraries(gyo_ui_tests PRIVATE GYO::Ui GYO::WorldUi GYO::UiRender GYO::Input GYO::Window GYO::WindowCamera GYO::Camera
     GYO::Transform GYO::EntityIds GYO::WorldAsset GYO::WorldRender GYO::RenderWorld GYO::CameraRender
@@ -27,6 +27,7 @@ target_compile_definitions(gyo_ui_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMA
     GYO_UI_TEST_LATIN_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestLatin.ttf"
     GYO_UI_TEST_ELLIPSIS_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestEllipsis.ttf"
     GYO_UI_TEST_LOBBY="${GYO_REPOSITORY_ROOT}/tests/common/ui/contract/pvp_lobby.json"
+    GYO_UI_TEST_APPEARANCE="${GYO_REPOSITORY_ROOT}/engine/modules/world_ui/data/ui_appearance.defaults.json"
     GYO_UI_TEST_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract")
 if(MSVC)
     target_compile_options(gyo_ui_tests PRIVATE /W4 /permissive- /utf-8)
@@ -41,7 +42,8 @@ add_test(NAME ui.world COMMAND gyo_ui_tests "--test-case=ui_world:*")
 add_test(NAME ui.render COMMAND gyo_ui_tests "--test-case=ui_render:*")
 add_test(NAME ui.lobby COMMAND gyo_ui_tests "--test-case=ui_lobby:*")
 add_test(NAME ui.nodes COMMAND gyo_ui_tests "--test-case=ui_nodes:*")
-set_tests_properties(ui.runtime ui.layout ui.text_field ui.world ui.render ui.lobby ui.nodes PROPERTIES LABELS "cpu" TIMEOUT 60
+add_test(NAME ui.appearance COMMAND gyo_ui_tests "--test-case=ui_appearance:*")
+set_tests_properties(ui.runtime ui.layout ui.text_field ui.world ui.render ui.lobby ui.nodes ui.appearance PROPERTIES LABELS "cpu" TIMEOUT 60
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")

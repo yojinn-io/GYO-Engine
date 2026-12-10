@@ -1,6 +1,6 @@
 # UI（`engine/modules/ui`）與 `world_ui`、`ui_render`
 
-更新：2026-12-11（PR-2＝宣告的 B3～B5：第 4.5 節改成元素實體上的互動，`UiRuntime` 退場；第 4.6 節 `UiRootState` 的互動欄位、`UiEditing`、`UiAction::node`、`UpdateUi`；UI-3、UI-7；第 6.1、6.2 節；`v8-arch-gyo2-ui-node-entities`）；2026-12-11（PR-1＝宣告的 B1＋B2：第 4.5、4.6 節改成過渡狀態——元素實體、layout System、同一幀查詢、從實體繪製，互動仍走 `UiRuntime`；第 6.1 節加 `ui.nodes`、第 6.2 節加 PR-1 的突變；`v8-arch-gyo2-ui-node-entities`）；2026-12-10（節點模型改成每個元素一個實體：第 3 節表的節點模型、互動的時點、動作三列，第 3.1 節，UI-RC1，UI-RC4 照「預設值放在資料」改（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）；照 [UI 節點模型研究](research/ui-node-model-research.zh-Hant.md)，使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`；實作照[事前宣告](ui-node-entities-declaration.zh-Hant.md)，**PR-1 合併後第 4.5、4.6 節是過渡狀態（版面算兩次），其餘第 4～9 節到 PR-2 合併前仍是 `UiRuntime` 的程式**）；2026-12-10（文件版本 4：`line_break`、`visible`、`position` 的值來源、`fit_content` 與上下限，`v8-arch-gyo2-ui-wrap-binding`，[宣告](ui-wrap-binding-declaration.zh-Hant.md)）；2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
+更新：2026-12-11（PR-2＝宣告的 B3～B5：第 4.5 節改成元素實體上的互動，`UiRuntime` 退場；第 4.6 節 `UiRootState` 的互動欄位、`UiEditing`、`UiAction::node`、`UpdateUi`；UI-3、UI-7；B4：外觀的預設值放進資料檔——新的第 4.8 節、第 4.5 節的函式多收 `UiAppearance`、第 4.6 節的 `UiAppearance`／`UiAppearanceState`／`UiOptions::appearance`／`LoadUiAppearance`、UI-11、UI-RC4；第 6.1、6.2 節；`v8-arch-gyo2-ui-node-entities`）；2026-12-11（PR-1＝宣告的 B1＋B2：第 4.5、4.6 節改成過渡狀態——元素實體、layout System、同一幀查詢、從實體繪製，互動仍走 `UiRuntime`；第 6.1 節加 `ui.nodes`、第 6.2 節加 PR-1 的突變；`v8-arch-gyo2-ui-node-entities`）；2026-12-10（節點模型改成每個元素一個實體：第 3 節表的節點模型、互動的時點、動作三列，第 3.1 節，UI-RC1，UI-RC4 照「預設值放在資料」改（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）；照 [UI 節點模型研究](research/ui-node-model-research.zh-Hant.md)，使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`；實作照[事前宣告](ui-node-entities-declaration.zh-Hant.md)，**PR-1 合併後第 4.5、4.6 節是過渡狀態（版面算兩次），其餘第 4～9 節到 PR-2 合併前仍是 `UiRuntime` 的程式**）；2026-12-10（文件版本 4：`line_break`、`visible`、`position` 的值來源、`fit_content` 與上下限，`v8-arch-gyo2-ui-wrap-binding`，[宣告](ui-wrap-binding-declaration.zh-Hant.md)）；2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
 
 Owner：架構。程式：`engine/modules/ui/`（`GYO::Engine::Ui`，target `GYO::Ui`，函式庫）、`engine/modules/world_ui/`（`GYO::Engine::WorldUi`，登記單位 `WorldUiModule`，來源側）、`engine/modules/ui_render/`（`GYO::Engine::UiRender`，登記單位 `UiRenderModule`，渲染側）。行為測試：`tests/common/ui/`。
 
@@ -142,9 +142,9 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 
 - 每個元素在走訪時依序：讀 `visible`（false → 連同子元素、清單項目都不排、不畫、不命中、Tab 跳過，正在編輯的文字框結束編輯；**不是失敗**，不進 `skipped`）→ 讀 `position` 的值來源（非有限值 → 單一元素的失敗，`RuntimeState`）→ 讀文字、顏色等 → 定大小 → 擺位置。
 - 大小（[換行宣告](ui-wrap-binding-declaration.zh-Hant.md)第 3.7 節）：沒有 `fit_content` 的軸照錨點與 `size_delta` 算（RectTransform），再用上下限夾住（先 max 後 min）。`fit_content` 的軸＝內容量夾在上下限之間，照 pivot 往外長。先定寬、再用定好的寬量高。內容量：`text`、`button` 是文字排出來的大小（寬用自己的 `max_width` 換行或不換行的最長一行，高用定好的寬換行後的總高）；`panel`、`container` 是讓每個顯示中的子元素放得下的最小大小（錨在起點的子：`position + (1 − pivot) × 子的大小`；撐滿的子：子的內容量 − `size_delta`；其他錨點不算）；其他種類 0。字型不在或文字是空的 → 0。寬算出負值的元素不再量高，直接照負尺寸略過；負尺寸的子元素不算進父的內容量。沒寫 v4 鍵的元素和 v3 算出逐位元相同。
-- **同一幀的版面查詢** `LayoutUiNodes(queries, root, document, bindings, viewport, text)` → `UiLayout`（每個元素帶它的實體 `node`）：走根底下的元素實體，用當下的 binding 算；layout System 與互動都呼叫它（UI-10），所以作者在 `Update` 改了 binding 之後問到的，就是這一幀稍後寫進 `UiComputedNode` 的。只排已經生成的列：清單變長的新列在下一個 `SyncUiNodes*` 才生成。
-- **互動** `InteractUiNodes(queries, root, state, bindings, input, filter, text, edit)` → 這一幀的動作：先用同一幀查詢排一次（只有排進版面的元素參與命中、焦點、事件、編輯），再照順序處理編輯中的取消／輸入／確定、畫布的 `cancel_action`、指標命中（最上面的可互動元素；按下給焦點、按鈕、滑桿抓住與拖、文字框開始編輯並把游標放在按下的地方）、抓住的滑桿、`focus_order` 的前後（從不在順序裡的元素出發時，下一個是第一個、上一個是最後一個）、滑桿的鍵盤調整、Enter。焦點、抓住的滑桿、按下的元素、上一幀的指標位置在 `UiRootState`；編輯（文字、游標、全選、組字、開始時的值）是焦點文字框上的 `UiEditing`，`world_ui` 寫回實體。指標靜止時不搶鍵盤焦點（移動才給）。命中用這一幀的版面：binding 在同一幀改變時，命中的是畫出來的那一份（宣告第 3.7 節原寫上一幀的 `UiComputedNode`，實作時改，理由在 dev_log B3）。
-- **繪製** `ComposeUiNodes(state, elements, text)` → `UiFrame`：背景色，再照 `UiRootState::stack` 畫每個元素（框、裁切、`UiNodeReads`；按下、焦點、編輯的狀態色從 `UiRootState` 與 `UiEditing` 讀）。
+- **同一幀的版面查詢** `LayoutUiNodes(queries, root, document, bindings, viewport, appearance, text)` → `UiLayout`（每個元素帶它的實體 `node`）：走根底下的元素實體，用當下的 binding 算；layout System 與互動都呼叫它（UI-10），所以作者在 `Update` 改了 binding 之後問到的，就是這一幀稍後寫進 `UiComputedNode` 的。只排已經生成的列：清單變長的新列在下一個 `SyncUiNodes*` 才生成。
+- **互動** `InteractUiNodes(queries, root, state, bindings, input, filter, appearance, text, edit)` → 這一幀的動作：先用同一幀查詢排一次（只有排進版面的元素參與命中、焦點、事件、編輯），再照順序處理編輯中的取消／輸入／確定、畫布的 `cancel_action`、指標命中（最上面的可互動元素；按下給焦點、按鈕、滑桿抓住與拖、文字框開始編輯並把游標放在按下的地方）、抓住的滑桿、`focus_order` 的前後（從不在順序裡的元素出發時，下一個是第一個、上一個是最後一個）、滑桿的鍵盤調整、Enter。焦點、抓住的滑桿、按下的元素、上一幀的指標位置在 `UiRootState`；編輯（文字、游標、全選、組字、開始時的值）是焦點文字框上的 `UiEditing`，`world_ui` 寫回實體。指標靜止時不搶鍵盤焦點（移動才給）。命中用這一幀的版面：binding 在同一幀改變時，命中的是畫出來的那一份（宣告第 3.7 節原寫上一幀的 `UiComputedNode`，實作時改，理由在 dev_log B3）。
+- **繪製** `ComposeUiNodes(state, elements, appearance, text)` → `UiFrame`：背景色，再照 `UiRootState::stack` 畫每個元素（框、裁切、`UiNodeReads`；按下、焦點、編輯的狀態色從 `UiRootState` 與 `UiEditing` 讀）。
 - 錯誤回 `UiFailure`，不斷言（E2）。單一元素的尺寸算出負值，或它讀的 binding 沒給、型別不符：版面與繪製照樣成功，那個元素（連同子元素）列進 `skipped`；互動只讓版面裡有的元素參與（同一個走訪，略過的是同一批）。整份的失敗（視區不能用、背景色不在）才回 `Err`。
 - 工具的預覽：帶 `world_ui` 的小 World、binding 用 `PreviewBindings(document)`（每個 binding 的 preview 值；沒有 preview 的 binding 不填，讀它的元素列進 `skipped`）。同 Godot Editor 實例化真的節點，不留第二條走文件的路（宣告第 3.8 節）。
 - `UiInput`（中性的一幀輸入，master 的 `UiInputFrame`）：焦點前／後、調整前／後、確定、取消、文字編輯（插入、組字、退格、刪除、左右、Home／End、全選）、指標（在不在、位置、主鍵按下／按住／放開）。
@@ -165,15 +165,18 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 | `UiAction` | `Message` | 根實體、action、元素 id、payload、動作來自的元素實體 `node`（畫布的 `cancel_action` 沒有） |
 | `UiInput` | Resource | 這一幀的中性輸入；預設由 `MapUiInput` 寫。**寫的一方每幀整個覆寫**（「按下」是這一幀的事；`UpdateUi` 不清它）。給每個 `acceptsInput` 的根（不遮擋，第 3 節） |
 | `UiText` | Resource | 第 4.4 節 |
-| `UiOptions` | `WorldDescription::options` | 各 System 的 schedule／stage、`defaultInputMapping`（預設 true） |
+| `UiAppearance` | Resource（`ui` 的型別） | 文件沒寫的外觀（第 4.8 節）。開 World 時是 Engine 那份；有作者那份時讀好後換成「作者的蓋在 Engine 的上」；作者隨時可改，下一幀生效 |
+| `UiAppearanceState` | Resource | `ready`（沒給作者那份＝true；給了＝讀好後 true）、`failure`（作者那份沒讀成的原因：`Asset::AssetLoadFailure`，detail 指到資產 id、路徑與欄位） |
+| `UiOptions` | `WorldDescription::options` | 各 System 的 schedule／stage、`defaultInputMapping`（預設 true）、`appearance`（作者外觀檔的資產 id；空＝Engine 那份） |
 
 System（都在公開的 set `UiSet`）：
 
+0. `LoadUiAppearance`（`PreUpdate`，`UpdateUi` 前；只在 `UiOptions::appearance` 有值時掛）：要作者那份（`UiAppearanceLoader`），讀好時照 Engine 那份為底讀進 `UiAppearance`；之後只在資產的 revision 變了（重載）才再讀，中間作者自己改的值留著。沒讀成：寫 `UiAppearanceState::failure`、`ready = false`。
 1. `MapUiInput`（`PreUpdate`，`after` `input` 的 set）：把 `KeyboardInput`、`TextCommitted`、`TextComposition` 依時刻合併（兩種 `Message` 的先後不保證，用事件的 `time` 排），加上 `ButtonInput<MouseButton>`、`CursorPosition`，寫成 `UiInput`。預設的鍵：Tab／Shift+Tab＝焦點後／前，↑↓＝焦點前／後，←→＝調整（slider），Enter／小鍵盤 Enter＝確定，Escape＝取消；編輯中：Backspace、Delete、←→、Home、End、Ctrl 或 ⌘＋A＝全選、Ctrl 或 ⌘＋V＝貼上 `window` 的剪貼簿（含 OS 的按鍵重複）。作者可以關掉它、自己寫 `UiInput`（AGENTS §1.10：預設方便、不綁作者）。
 2. `SyncUiNodes`（`PreUpdate`，`UpdateUi` 前）與 `SyncUiNodesForLayout`（`PostUpdate`，`LayoutUi` 前）：同一份實作、兩個 System（同一個 System 不能掛兩處，D-E19）。每個根的畫布生成元素實體（文件驗證不過或畫布不在就不生成，UI-3）；文件或畫布換了就整個重生（舊的消失、作者加的元件不留，Bevy `world_asset_spawner.rs:365-372`）；不再是根的實體，它的元素消失；清單的列照 binding 的長度在尾端加減。換畫布時焦點給 `default_focus`（沒有就 `focus_order` 的第一個）；同一張畫布換了文件（熱重載）時，焦點照元素 id 接回（不在了就給預設），正在編輯的欄位仍是文字框、它的 binding 還是編輯開始時的值就接回編輯（UI-4）。每幀第一個（`SyncUiNodes`）清 `failure`。用 `ExclusiveWorld` 當場生成：stage 裡沒有同步點，同 stage 後面的 System 要讀到（Bevy 是 Kernel 自動插 `ApplyDeferred`；〈後續小事〉有這一列）。
-3. `UpdateUi`（`PreUpdate`，`after` `MapUiInput`）：每個已生成畫布的 `UiRoot`：輸入換到相機的視區，呼叫 `InteractUiNodes`；編輯寫回焦點文字框的 `UiEditing`（`Inserts`／`Removes`，stage 結束時套用，compose stage 讀得到），動作寫成 `UiAction`。
+3. `UpdateUi`（`PreUpdate`，`after` `MapUiInput`）：`UiAppearanceState::ready` 不是 true 時整個跳過（沒畫出的根不收輸入）。每個已生成畫布的 `UiRoot`：輸入換到相機的視區，呼叫 `InteractUiNodes`；編輯寫回焦點文字框的 `UiEditing`（`Inserts`／`Removes`，stage 結束時套用，compose stage 讀得到），動作寫成 `UiAction`。
 4. `LayoutUi`（`PostUpdate`，`after` 相機的 `UpdateSet`）：每個根的相機與視區、字型加進 `UiText`、`Ui::LayoutUiNodes`（上面的同一幀查詢）的結果——位置寫進各元素的 `UiComputedNode`（沒排進的寫成 `shown = false`），讀值寫進 `UiNodeReads`（列裡的元素讀它那一列的項目），排進的元素照繪製順序寫進 `UiRootState::stack`，被略過的寫進 `UiRootState::skipped`。讀值只解一次：量大小與繪製用同一份（Bevy 的 text measure 與 text draw 讀同一個 `Text`）。
-5. `ComposeUi`（`PostUpdate`，`after` `LayoutUi`）：照 `UiRootState::stack` 讀元素實體畫（`ComposeUiNodes`），畫完 `shown = !failure`（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
+5. `ComposeUi`（`PostUpdate`，`after` `LayoutUi`）：`UiAppearanceState::ready` 不是 true 時每個根都不畫（`shown = false`、繪製清單是空的）。照 `UiRootState::stack` 讀元素實體畫（`ComposeUiNodes`），畫完 `shown = !failure`（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
 6. 錯誤：分兩種，**System 都不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件或這個元素沒做成」，E2）。
    - 整份的失敗（文件驗證不過、畫布不在、視區不能用、背景色不在）：寫進 `UiRootState::failure`，那一份文件這一幀不畫。
    - 單一元素的失敗（它讀的 binding 沒給或型別不符、清單項目缺欄位、尺寸算出負值）：只略過那個元素與它的清單項目、子元素，寫進 `UiFrame::skipped`／`UiRootState::skipped`（元素 id、清單位置、`UiFailure`），其餘照畫。被略過的元素這一幀不參與命中、焦點（Tab 跳過它）、事件；正在編輯的欄位被略過時，編輯結束（同 binding 被改，UI-4）。和缺字型、缺圖只略過那一個元素（4.4 節）同一個標準。
@@ -188,6 +191,32 @@ System（都在公開的 set `UiSet`）：
 - 顏色：`UiColor` 是線性的（照 master，從 sRGB 的十六進位解出），寫進 `Vertex2D` 時編回 sRGB 的位元組（2D pass 照存的位元組混合，`render.zh-Hant.md` 第 2 節）。**和 master 的差**：master 在線性空間混合半透明，GYO2 的 2D pass 在 sRGB 位元組上混合（同 Dear ImGui），半透明的顏色會略有不同。
 - 裁切：每個基本形的 `clip` 交給 `Draw2D::clip`；同一個貼圖、同一個裁切的連續基本形合成一個 draw。
 
+### 4.8 外觀（`UiAppearance`，宣告第 3.9 節）
+
+文件沒寫的外觀不寫在程式裡，從資料來（UI-11；規則 `v8-arch-gyo2-1210-defaults-in-data-all-modules`）。型別 `UiAppearance`（`engine/ui/UiAppearance.hpp`）**沒有預設值**，只有「從資料填」一條路。
+
+- **資料契約 `gyo.ui_appearance` 版本 1**：
+
+  | 節 | 欄位 | Engine 的值 | 範圍 |
+  |---|---|---|---|
+  | `text_field` | `caret_width`、`composition_underline` | 0.08、0.06（像素／em） | ≥ 0 |
+  | | `selection_alpha` | 0.35（× 文字的 alpha） | 0～1 |
+  | | `inset` | 0.04（× 寬，左右各一） | 0～1 |
+  | | `placeholder_alpha` | 0.6（沒寫 `placeholder_color` 時，× 文字色的 alpha） | 0～1 |
+  | `text` | `color` | `#FFFFFF`（沒寫 `text_color` 時） | `#RRGGBB[AA]` |
+  | | `ellipsis`、`ellipsis_fallback` | 「…」、「...」（字型缺前者的字形時用後者，都缺就只截） | 字串 |
+  | `image` | `tint` | `#FFFFFF`（沒寫 `tint` 時） | `#RRGGBB[AA]` |
+  | `slider` | `label`、`track` | 框的 [0.04, 0.08, 0.92, 0.48]、[0.04, 0.72, 0.92, 0.10] | 每個 0～1 |
+  | | `track_min_height`、`thumb_min_width` | 2、6（像素） | ≥ 0 |
+  | | `thumb_width`、`thumb_height` | 0.14（× 高）、3（× 軌道高；滑塊置中在軌道上） | ≥ 0 |
+
+  不搬的（宣告第 3.9 節）：游標與底線「至少 1 像素」、置中的 0.5（演算法內部常數）；reader 給的結構性預設（換掉就是換 `gyo.ui`）。
+- **讀法** `ReadUiAppearance(json, source, base)`：沒有 `base`＝Engine 那份，每個欄位都要寫；有 `base`＝作者那份，寫了的欄位換掉、其餘照 `base`。錯誤回 `UiFailure`，`source` 是檔、`jsonPointer` 指到欄位：不是 JSON、別的 schema／版本、不認得的節或欄位、型別不對、超出範圍、Engine 那份缺欄位。欄位只有一張表（`UiAppearance.cpp` 的 `kFields`），讀、寫齊的檢查、範圍都從它來。
+- **Engine 那份**：`engine/modules/world_ui/data/ui_appearance.defaults.json`，建置時嵌入（同 `world_performance_overlay` 的文件）。`world_ui` 建 World 時讀，讀不成是程式的錯（斷言）。
+- **作者那份**：資產類型 `ui_appearance`、格式 `json`，`ui` 的 `UiAppearanceLoader`（產品給 `UiOptions::appearance` 時自己登記，同 `UiDocumentLoader`）。loader 用同一個讀法先查一遍（錯誤的 detail 帶資產 id、路徑、欄位），通過才留下文字；`LoadUiAppearance` 再照 Engine 那份為底讀。**沒讀好或讀失敗時不畫任何根、也不收輸入，不先用 Engine 的值畫**（不退回，UI-11）。
+- **用的地方**：`ResolveUiNodeReads`／版面（文字色、圖片 tint）、`ComposeUiNodes`（游標、底線、選取、placeholder、slider 的幾何）、文字框的內縮（繪製與點擊放游標同一個值）、省略號的排字，都收 `UiAppearance` 當參數，不自己讀檔。執行中改 `UiAppearance` Resource，下一幀用新值（遊戲的設定選單）。
+- 範圍：整個 World 一份（同 Godot 的專案主題）；逐根、逐元素的外觀見 UI-RC4。
+
 ## 5. Design Invariants
 
 | # | 條文 | 守的方式 |
@@ -200,12 +229,13 @@ System（都在公開的 set `UiSet`）：
 | UI-6 | 哪個鍵是什麼操作是 `MapUiInput` 的預設、可關（master DI 7 的「產品的對應」→ 預設＋可換） | 測試 |
 | UI-7 | 渲染 World 只讀：`ui_render` 不寫來源的任何東西，圖集只讀 `ChangesSince` | Kernel 的 `Extract<Read<…>>`（DI-KS 13）；`UiRootState` 只有值（元素實體的 id、繪製清單），const 會傳下去 |
 | UI-10 | 同一幀的版面查詢和 layout System 在同一棵元素實體樹、同一份 binding 上結果相同（同一個函式）；查詢只排已經生成的元素，清單在 `Update` 變長時新的列下一次生成後才在查詢裡（PR-1） | 測試 `[ui-layout-query]`、`[ui-layout-query-rows]` |
+| UI-11 | 外觀的預設值（第 4.8 節的表）只從資料來：Engine 的預設資料檔寫齊、作者那份逐欄覆蓋；作者那份有錯時回報錯誤、不退回 Engine 的值（PR-2） | 測試 `[ui-appearance]`；程式碼不寫這些數字由設計審查看，不加掃描守衛 |
 
 ## Replacement Criteria
 
 - **UI-RC1**（節點模型）：〔`v8-research-ui-node-model`〕元素是實體（第 3.1 節）。出現上千列、只需要選取的清單（Godot `ItemList` 的情境，`scene/gui/item_list.h:124`），或熱重載要保留作者掛在元素上的東西的點名需求時，重比「清單項目不做成實體」與「比對差異的重載」（後者先過 Kernel RC 27）。
 - **UI-RC3**（根之間的輸入）：出現「上層的 UI 要擋住下層」或「只有一個鍵盤焦點」的點名需求時，照 Bevy 的 picking／`InputFocus` 加。
-- **UI-RC4**（外觀）：〔2026-12-10 改，規則 `v8-arch-gyo2-1210-defaults-in-data-all-modules`〕游標寬、組字底線粗、選取的透明度、文字框的內縮、slider 的幾何、`gyo.ui` 沒寫時的文字顏色／圖片 tint／placeholder 透明度、省略號，放在 Engine 的預設資料檔 `world_ui/data/ui_appearance.defaults.json`（建置時嵌入）；作者用 `UiOptions::appearance` 給自己的資產 id，逐欄覆蓋整個 World 的外觀（同 Godot 的專案主題 `gui/theme/custom`，`scene/theme/theme_db.cpp:57`）。實作在 [UI 節點實體的宣告](ui-node-entities-declaration.zh-Hant.md)第 3.9 節（B4）；**合併前，值仍寫在 `ui` 的源碼（`UiLayout.cpp`、`UiCompose.cpp`、`UiTextEllipsis.cpp`）**。換的條件：出現同一個 World 裡要每個根或每個元素用不同外觀的點名需求（例：同一畫面兩種游標）時，照 Godot 逐節點的 `theme` 往上找（`scene/theme/theme_owner.cpp:130`）或 Bevy 逐實體的 `TextCursorStyle`（`bevy_text/src/cursor.rs:14`）重比逐根／逐元素的覆蓋。
+- **UI-RC4**（外觀）：〔2026-12-10 改，規則 `v8-arch-gyo2-1210-defaults-in-data-all-modules`〕游標寬、組字底線粗、選取的透明度、文字框的內縮、slider 的幾何、`gyo.ui` 沒寫時的文字顏色／圖片 tint／placeholder 透明度、省略號，放在 Engine 的預設資料檔 `world_ui/data/ui_appearance.defaults.json`（建置時嵌入）；作者用 `UiOptions::appearance` 給自己的資產 id，逐欄覆蓋整個 World 的外觀（同 Godot 的專案主題 `gui/theme/custom`，`scene/theme/theme_db.cpp:57`）。實作在 [UI 節點實體的宣告](ui-node-entities-declaration.zh-Hant.md)第 3.9 節（B4，第 4.8 節）。換的條件：出現同一個 World 裡要每個根或每個元素用不同外觀的點名需求（例：同一畫面兩種游標）時，照 Godot 逐節點的 `theme` 往上找（`scene/theme/theme_owner.cpp:130`）或 Bevy 逐實體的 `TextCursorStyle`（`bevy_text/src/cursor.rs:14`）重比逐根／逐元素的覆蓋。
 - **UI-RC2**（排字快取）：一幀的排字時間超過幀預算的 10%（量了才算）時，改成以元素為鍵的保留式快取。
 
 ## 6. 測試、突變
@@ -221,6 +251,7 @@ System（都在公開的 set `UiSet`）：
 | `ui.world` | `world_ui`：輸入 `Message` → `UiAction`；`TextInputRequest` 的開關與矩形；文件素材與字型經 `world_asset`；錯誤寫進 `UiRootState`、World 不壞 |
 | `ui.render` | `ui_render`：繪製清單 → `Pass2D`（頂點、顏色、裁切、貼圖）；圖集變更 → `RenderTextures`；多台相機、預設相機 |
 | `ui.lobby` | 第 2.1 節 U8：大廳的整條路 |
+| `ui.appearance` | 外觀（第 4.8 節）：Engine 那份寫齊且等於搬之前的值、缺任一欄位被拒；作者那份只換寫了的欄位（直接讀與經 `world_asset`）；錯誤指到檔與欄位、經 World 時不畫也不退回；作者那份沒讀好前不畫；執行中改 `UiAppearance` 下一幀生效。省略號用外觀的那一案在 `ui.layout` |
 | `ui.nodes` | 元素實體：照文件順序掛在父下、清單容器在前、驗證不過不生成、列在尾端加減且第 i 列是同一個實體、列讀自己的項目、換文件／換畫布／不再是根時重生或消失、作者元件不留 |
 
 版面與繪製的測試（`ui.layout`、`ui.runtime` 的純繪製案、master 的逐位元 golden）PR-1 起、互動與文字框的測試 PR-2 起經小 World 跑（`UiWorldSupport.hpp`：`world_ui` 的全部 System；關掉預設的輸入對應，測試每幀寫 `UiInput`；建構時先跑一幀，相機的視區才算出）；`[ui-layout-query]` 驗同一幀查詢＝layout System 寫進 `UiComputedNode` 的。

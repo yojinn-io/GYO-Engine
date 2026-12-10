@@ -150,6 +150,8 @@
 
 **作者那份還沒讀好、或讀失敗時**：不畫任何根（同「根的文件還沒讀好」的現行處理），不先用 Engine 的值畫一段——那等於多一段備援值（picking 第 4.6 節「未確認」的同一題）。沒給作者那份時，開 World 就用 Engine 那份，第一幀照常畫。
 
+- **實作時的修正（B4，2026-12-11）**：作者那份的載入是 `ui` 的 `UiAppearanceLoader`（資產類型 `ui_appearance`，產品給 `UiOptions::appearance` 時自己登記，同 `UiDocumentLoader`）；loader 先用同一個讀法查一遍，錯誤經 `world_asset` 回來，所以 `UiAppearanceState::failure` 是 `Asset::AssetLoadFailure`（detail 帶資產 id、路徑、欄位），另有 `ready`。沒讀好時 `UpdateUi` 也跳過（沒畫出的根不收輸入，原文只寫不畫）。重載照資產的 revision 再讀，中間作者自己改的 `UiAppearance` 留著。滑塊的縱向寫成「置中在軌道上」（`track.y − track.height × (thumb_height − 1) × 0.5`，0.5 是不搬的置中），值等於原來的 `track.y − track.height`。`LayoutUiNodes`、`ResolveUiNodeReads`、`InteractUiNodes`、`ComposeUiNodes` 的公開簽名多收 `const UiAppearance&`。dev_log B4 有逐項說明。
+
 ---
 
 ## 4. Design Invariants（草案；最終文字在合併前核准定稿）

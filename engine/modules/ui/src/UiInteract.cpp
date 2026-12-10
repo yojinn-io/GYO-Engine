@@ -176,11 +176,11 @@ void ApplyTextInput(UiEditing& edit, const UiTextInput& input, const UiElement& 
 // nearest to it; the end when the font is not in text.
 [[nodiscard]] std::size_t CaretFromPointer(const UiDocument& document, const UiElement& field, const Math::Rect pixels,
                                            const std::string& utf8, const Math::Vec2 pointPixels,
-                                           const UiViewport viewport, UiText& text) {
+                                           const UiViewport viewport, const float insetShare, UiText& text) {
     const float sizePx = field.textStyle.pointSize * MakeFit(document, viewport).scale;
     const PlacedText placed = PlaceText(text, FontAssetOf(field, document), sizePx, utf8,
                                         field.textStyle.horizontalAlign, field.textStyle.verticalAlign,
-                                        FieldTextBounds(pixels));
+                                        FieldTextBounds(pixels, insetShare));
     if (placed.layout == nullptr) return utf8.size();
     const Text::Caret caret =
         Text::HitTest(*placed.layout, pointPixels.x - placed.origin.x, pointPixels.y - placed.origin.y);
@@ -231,7 +231,8 @@ std::string UiSingleLineText(const std::string_view utf8) {
 
 UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, const Kernel::EntityId root,
                                                 UiRootState& state, const UiBindingTable& bindings,
-                                                const UiInput& input, const UiTextFilter& filter, UiText& text,
+                                                const UiInput& input, const UiTextFilter& filter,
+                                                const UiAppearance& appearance, UiText& text,
                                                 std::optional<UiEditing>& edit) {
     // A root is updated once its canvas is spawned (world_ui's SyncUiNodes).
     GYO_ASSERT(state.spawnedDocument != nullptr);
@@ -240,7 +241,7 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
     GYO_ASSERT(canvas != nullptr);
     // This frame's layout first: only the elements it lays out (those composition draws) take part in hits, focus,
     // events and editing.
-    auto evaluated = LayoutUiNodes(queries, root, document, bindings, state.viewport, text);
+    auto evaluated = LayoutUiNodes(queries, root, document, bindings, state.viewport, appearance, text);
     if (!evaluated) return Base::Err(std::move(evaluated).error());
     const std::vector<UiEvaluatedElement>& layouts = evaluated.value().elements;
     const auto elementOf = [&queries](const Kernel::EntityId node) -> const UiElement* {
@@ -333,7 +334,8 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
             // The press puts the caret where it is (master put it at the end); not while the input method composes.
             if (edit->composition.empty()) {
                 edit->cursor = CaretFromPointer(document, *hitElement, hit->boundsPixels, edit->text,
-                                                input.pointerPixels, state.viewport, text);
+                                                input.pointerPixels, state.viewport,
+                                                appearance.textField.inset, text);
                 edit->selectAll = false;
             }
         } else {

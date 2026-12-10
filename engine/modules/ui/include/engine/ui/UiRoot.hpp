@@ -156,13 +156,14 @@ struct UiAction final {
 [[nodiscard]] UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, Kernel::EntityId root,
                                                               UiRootState& state, const UiBindingTable& bindings,
                                                               const UiInput& input, const UiTextFilter& filter,
-                                                              UiText& text, std::optional<UiEditing>& edit);
+                                                              const UiAppearance& appearance, UiText& text,
+                                                              std::optional<UiEditing>& edit);
 
 // The draw list of root's element entities laid out (elements, in draw order, from UiComputedNode and UiNodeReads):
 // the canvas's backdrop, then each element with state's focus, pressed and held elements and its edit; glyphs are
 // drawn into text's atlas, and a text whose font is not in text is left out.
 [[nodiscard]] UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, std::span<const UiLaidOutElement> elements,
-                                               UiText& text);
+                                               const UiAppearance& appearance, UiText& text);
 
 // The canvas of document with this id; null when it has none.
 [[nodiscard]] const UiCanvas* FindCanvas(const UiDocument& document, std::string_view id) noexcept;

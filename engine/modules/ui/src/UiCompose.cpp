@@ -23,15 +23,6 @@ using namespace Detail;
 
 namespace {
 
-// The thickness of a composition's underline and the width of the caret, in pixels per em.
-constexpr float kUnderlineThickness = 0.06F;
-constexpr float kCaretWidth = 0.08F;
-// How opaque a selection's shade is, times the text's alpha.
-constexpr float kSelectionAlpha = 0.35F;
-// A placeholder whose colour is not written is its field's text colour at this much of its alpha (Godot's LineEdit:
-// font_placeholder_color is font_color at 0.6 alpha, scene/theme/default_theme.cpp).
-constexpr float kPlaceholderAlpha = 0.6F;
-
 void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, const Math::Rect clip,
                   UiDrawList& drawList) {
     const Text::RasterResult raster = text.Rasterize(*placed.layout);
@@ -56,6 +47,7 @@ struct ComposeContext final {
     std::optional<Kernel::EntityId> pressed;
     std::optional<Kernel::EntityId> captured;
     UiCanvasFit fit;
+    const UiAppearance& appearance;
     UiFrame& frame;
     UiText& text;
 };
@@ -83,9 +75,10 @@ void AppendText(const UiElement& element, const std::string_view utf8, const UiC
     std::optional<std::string> fitted;
     if (fitWidth && wrapWidth) {
         fitted = Detail::EllipsizeWrapped(context.text, font, sizePx, utf8, ToTextAlign(align), *fitWidth,
-                                          pixelBounds.height);
+                                          pixelBounds.height, context.appearance.text);
     } else if (fitWidth) {
-        fitted = Detail::EllipsizeLines(context.text, font, sizePx, utf8, ToTextAlign(align), *fitWidth);
+        fitted = Detail::EllipsizeLines(context.text, font, sizePx, utf8, ToTextAlign(align), *fitWidth,
+                                        context.appearance.text);
     }
     const PlacedText placed = PlaceText(context.text, font, sizePx, fitted ? std::string_view(*fitted) : utf8, align,
                                         element.textStyle.verticalAlign, pixelBounds, wrapWidth);
@@ -99,16 +92,17 @@ void AppendEditMarks(const PlacedText& placed, const UiEditing& edit, const std:
                      const UiColor color, const Math::Rect clip, const Math::Rect field, ComposeContext& context) {
     const Text::TextLayout& layout = *placed.layout;
     UiDrawList& drawList = context.frame.drawList;
+    const UiAppearance::TextField& look = context.appearance.textField;
     std::vector<Text::Rect> rects;
     if (edit.selectAll && shownSize > 0) {
         Text::RangeRects(layout, 0, Detail::SnapToGrapheme(layout, shownSize), rects);
         UiColor shade = color;
-        shade.alpha *= kSelectionAlpha;
+        shade.alpha *= look.selectionAlpha;
         for (const Text::Rect& r : rects) {
             drawList.commands.emplace_back(UiQuadDraw{{placed.origin.x + r.x, placed.origin.y + r.y, r.width, r.height}, shade, clip});
         }
     }
-    const float thickness = Math::Max(1.0F, std::round(sizePx * kUnderlineThickness));
+    const float thickness = Math::Max(1.0F, std::round(sizePx * look.compositionUnderline));
     const std::uint32_t compositionBegin = Detail::SnapToGrapheme(layout, edit.cursor);
     const std::uint32_t compositionEnd = Detail::SnapToGrapheme(layout, edit.cursor + edit.composition.size());
     if (compositionEnd > compositionBegin) {
@@ -124,10 +118,16 @@ void AppendEditMarks(const PlacedText& placed, const UiEditing& edit, const std:
         ? edit.cursor + edit.composition.size()
         : edit.cursor + Math::Min(static_cast<std::size_t>(edit.compositionCursorByte), edit.composition.size());
     const Text::CaretRect caret = Text::CaretAt(layout, Text::Caret{Detail::SnapToGrapheme(layout, cursor)});
-    const float width = Math::Max(1.0F, std::round(sizePx * kCaretWidth));
+    const float width = Math::Max(1.0F, std::round(sizePx * look.caretWidth));
     drawList.commands.emplace_back(UiQuadDraw{
         {placed.origin.x + caret.x, placed.origin.y + caret.top, width, caret.height}, color, clip});
     context.frame.editArea = UiEditArea{field, placed.origin.x + caret.x - field.x};
+}
+
+// The part of box share names (its x, y, width and height as shares of box's).
+[[nodiscard]] Math::Rect Share(const Math::Rect box, const Math::Rect share) noexcept {
+    return {box.x + box.width * share.x, box.y + box.height * share.y, box.width * share.width,
+            box.height * share.height};
 }
 
 // A quad of the colour named; a name not written draws nothing.
@@ -182,12 +182,8 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
         AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
         const double clamped = Math::Clamp(std::get<double>(*reads.value), element.minimum, element.maximum);
         const float ratio = static_cast<float>((clamped - element.minimum) / (element.maximum - element.minimum));
-        const Math::Rect textBounds{
-            pixels.x + pixels.width * 0.04F,
-            pixels.y + pixels.height * 0.08F,
-            pixels.width * 0.92F,
-            pixels.height * 0.48F,
-        };
+        const UiAppearance::Slider& look = context.appearance.slider;
+        const Math::Rect textBounds = Share(pixels, look.label);
         // The value is shown whole; the label fits in what is left of the line beside it.
         const std::string value = FormatScalar(UiScalarValue{clamped}, element.valueFormat);
         const Text::TextLayout* valueLayout =
@@ -198,19 +194,17 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
                    FitWidth(element, Math::Max(0.0F, textBounds.width - valueWidth)), clipPixels, context);
         AppendText(element, value, reads.textColor, UiHorizontalAlign::Right, textBounds, std::nullopt, clipPixels,
                    context);
-        const Math::Rect track{
-            pixels.x + pixels.width * 0.04F,
-            pixels.y + pixels.height * 0.72F,
-            pixels.width * 0.92F,
-            Math::Max(2.0F, pixels.height * 0.10F),
-        };
+        Math::Rect track = Share(pixels, look.track);
+        track.height = Math::Max(look.trackMinHeight, track.height);
         AppendFill(context.document, drawList, track, element.trackColor, clipPixels);
         AppendFill(context.document, drawList, {track.x, track.y, track.width * ratio, track.height}, element.fillColor,
                    clipPixels);
-        const float thumbWidth = Math::Max(6.0F, pixels.height * 0.14F);
+        // The thumb is centred on the value and on the track.
+        const float thumbWidth = Math::Max(look.thumbMinWidth, pixels.height * look.thumbWidth);
         AppendFill(context.document, drawList,
-                   {track.x + track.width * ratio - thumbWidth * 0.5F, track.y - track.height, thumbWidth,
-                    track.height * 3.0F},
+                   {track.x + track.width * ratio - thumbWidth * 0.5F,
+                    track.y - track.height * ((look.thumbHeight - 1.0F) * 0.5F), thumbWidth,
+                    track.height * look.thumbHeight},
                    element.thumbColor, clipPixels);
         break;
     }
@@ -227,7 +221,7 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
             if (shown.empty() && !element.placeholder.empty()) {
                 shown = element.placeholder;
                 if (element.placeholderColor.empty()) {
-                    color.alpha *= kPlaceholderAlpha;
+                    color.alpha *= context.appearance.textField.placeholderAlpha;
                 } else {
                     color = NamedColor(context.document, element.placeholderColor);
                 }
@@ -240,7 +234,7 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
         // An empty field being edited is laid out too: its caret is a line high.
         const PlacedText placed = PlaceText(context.text, FontAssetOf(element, context.document), sizePx, shown,
                                             element.textStyle.horizontalAlign, element.textStyle.verticalAlign,
-                                            FieldTextBounds(pixels));
+                                            FieldTextBounds(pixels, context.appearance.textField.inset));
         if (placed.layout == nullptr) break;
         if (!shown.empty()) AppendGlyphs(context.text, placed, color, fieldClip, drawList);
         if (editing) AppendEditMarks(placed, *edit, shown.size(), sizePx, color, fieldClip, pixels, context);
@@ -252,7 +246,7 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
 } // namespace
 
 UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, const std::span<const UiLaidOutElement> elements,
-                                 UiText& text) {
+                                 const UiAppearance& appearance, UiText& text) {
     // A root is composed once its canvas is spawned (world_ui's SyncUiNodes).
     GYO_ASSERT(state.spawnedDocument != nullptr);
     const UiDocument& document = *state.spawnedDocument;
@@ -268,8 +262,8 @@ UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, const std::span<const
     UiFrame result;
     const Math::Rect viewportRect{0.0F, 0.0F, state.viewport.width, state.viewport.height};
     result.drawList.commands.emplace_back(UiQuadDraw{viewportRect, backdrop->second, viewportRect});
-    ComposeContext context{document,      state.focused, state.pressed, state.captured,
-                           MakeFit(document, state.viewport), result, text};
+    ComposeContext context{document, state.focused, state.pressed, state.captured, MakeFit(document, state.viewport),
+                           appearance, result, text};
     for (const UiLaidOutElement& element : elements) {
         ComposeElement(*element.element, element.boundsPixels, element.clipPixels, *element.reads, element.node,
                        element.editing, context);

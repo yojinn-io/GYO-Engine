@@ -26,6 +26,8 @@
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/transform/TransformModule.hpp"
+#include "engine/asset/AssetStore.hpp"
+#include "engine/ui/UiAppearanceLoader.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "engine/world_asset/WorldAssetModule.hpp"
@@ -39,6 +41,13 @@ namespace GYO::Test::UiSupport {
 // element entities, takes ids above them (as a Product keeps its fixed ids out of its range).
 [[nodiscard]] inline Engine::EntityIds::EntityIdsOptions TestEntityIds() { return {1'000'000, 0xFFFF'FFFFULL}; }
 
+// An author's appearance file for the World: UiOptions::appearance, and the content it is in (ui's
+// UiAppearanceLoader registered).
+struct UiWorldAppearance final {
+    std::string asset;
+    Engine::WorldAsset::AssetOptions content;
+};
+
 class UiWorld final {
 public:
     // json's canvas in a viewport of viewport's size; text is the World's UiText (the fonts the test gives it).
@@ -46,8 +55,8 @@ public:
         : UiWorld(Parse(json), canvas, viewport, std::move(text)) {}
 
     UiWorld(std::shared_ptr<const Ui::UiDocument> document, std::string_view canvas, Ui::UiViewport viewport,
-            Ui::UiText text)
-        : product_(Make()) {
+            Ui::UiText text, const UiWorldAppearance* appearance = nullptr)
+        : product_(Make(appearance)) {
         Kernel::World& world = World();
         world.SetResource(std::move(text));
         world.SetResource(LayoutAsk{});
@@ -209,7 +218,7 @@ private:
                                           Kernel::Query<Kernel::Read<Ui::UiNode>> nodes,
                                           Kernel::Query<Kernel::Read<Ui::UiListRow>> rows,
                                           Kernel::Query<Kernel::Read<Ui::UiListItems>> listItems,
-                                          Kernel::ResMut<Ui::UiText> text) {
+                                          Kernel::Res<Ui::UiAppearance> appearance, Kernel::ResMut<Ui::UiText> text) {
         if (!ask.Read().bindings) return {};
         const Ui::UiBindingTable bindings = *ask.Read().bindings;
         Ui::UiBindings values;
@@ -217,7 +226,7 @@ private:
         roots.GetMut<Ui::UiBindings>(kRoot).Get() = std::move(values);
         const Ui::UiRootState& state = *states.Get<Ui::UiRootState>(kRoot);
         ask->answer = Ui::LayoutUiNodes(Ui::UiNodeQueries{children, nodes, rows, listItems}, kRoot,
-                                        *state.spawnedDocument, bindings, state.viewport, text.Get());
+                                        *state.spawnedDocument, bindings, state.viewport, *appearance, text.Get());
         ask->bindings.reset();
         return {};
     }
@@ -258,7 +267,7 @@ private:
         units.modules.push_back({std::move(name), std::make_unique<M>()});
     }
 
-    static std::unique_ptr<Engine::Orchestration::Product> Make() {
+    static std::unique_ptr<Engine::Orchestration::Product> Make(const UiWorldAppearance* appearance) {
         namespace O = Engine::Orchestration;
         O::RegisteredUnits units;
         O::RegisterRow ui;
@@ -283,6 +292,10 @@ private:
         // The test writes the frame's UiInput.
         Engine::WorldUi::UiOptions uiOptions;
         uiOptions.defaultInputMapping = false;
+        if (appearance != nullptr) {
+            uiOptions.appearance = appearance->asset;
+            description.options.Set(appearance->content);
+        }
         game.options.Set(std::move(uiOptions));
         game.build = [](O::WorldSetup& setup) {
             setup.Registrar().Resource<LayoutAsk>({.name = "TestLayoutAsk"});
@@ -300,6 +313,11 @@ private:
         description.worlds.push_back(std::move(game));
         auto built = O::Product::Build(std::move(description), std::move(units));
         REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
+        if (appearance != nullptr) {
+            const auto* registry = std::as_const((*built)->Buffer()).Find<Engine::Asset::AssetLoaderRegistry>();
+            REQUIRE(registry != nullptr);
+            REQUIRE(static_cast<bool>(registry->Register<Ui::UiAppearanceLoader>()));
+        }
         return std::move(*built);
     }
 
