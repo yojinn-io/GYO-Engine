@@ -150,43 +150,61 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
     return std::nullopt;
 }
 
+// The shipped content with every layer and rule switching at once: a pose follows the input of its own step alone.
+std::shared_ptr<const PW::GameContent> Unfaded() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
+    for (GYO::Engine::Animation::CompiledLayer& layer : rig->profile.layers) layer.fadeSeconds = 0.0F;
+    for (GYO::Engine::Animation::CompiledRule& rule : rig->profile.rules) rule.fadeSeconds = 0.0F;
+    content->character = rig;
+    return content;
+}
+
 } // namespace
 
 TEST_CASE("world: the Match judges a shot on the pose of the set in the target's hand: the Nailer's head, where the empty hand has none") {
-    // Two Matches alike but for the target's hands: the Nailer and the AK, or nothing.
-    SwitchMatch armed;
-    SwitchMatch empty;
-    const K::EntityId shooter = armed.AddPlayer({5, 0, 3}, 0.0F, Both());
-    const K::EntityId target = armed.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, Both());
-    REQUIRE(empty.AddPlayer({5, 0, 3}, 0.0F, Both()) == shooter);
-    REQUIRE(empty.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, List{}) == target);
-    armed.Run(8);
-    empty.Run(8);
-    REQUIRE(armed.Now() == empty.Now());
-    REQUIRE(PW::HeldWeapon(empty.World(), target) == 0U);
-    // The shapes the Match places this step or the next (the step the shot is judged at), with the Nailer's set
-    // and with the character's own.
-    std::vector<std::vector<object_fps_pvp::character::HitShape>> nailer, own;
-    for (const std::uint64_t tick : {armed.Now(), armed.Now() + 1}) {
-        nailer.push_back(ShapesOf(armed.World(), target, tick, PW::HoldingOf(0U)));
-        own.push_back(ShapesOf(empty.World(), target, tick, PW::HoldingOf(std::nullopt)));
+    // With the shipped fades, and without: from the fades AnimatePlayers keeps, a holding judged wrongly would only
+    // begin to fade in; without them, the holding the shot is judged with is the pose.
+    for (const auto& content : {ShippedContent(), Unfaded()}) {
+        CAPTURE(content == ShippedContent());
+        // Two Matches alike but for the target's hands: the Nailer and the AK, or nothing.
+        SwitchMatch armed(content);
+        SwitchMatch empty(content);
+        const K::EntityId shooter = armed.AddPlayer({5, 0, 3}, 0.0F, Both());
+        const K::EntityId target = armed.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, Both());
+        REQUIRE(empty.AddPlayer({5, 0, 3}, 0.0F, Both()) == shooter);
+        REQUIRE(empty.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, List{}) == target);
+        armed.Run(8);
+        empty.Run(8);
+        REQUIRE(armed.Now() == empty.Now());
+        REQUIRE(PW::HeldWeapon(empty.World(), target) == 0U);
+        // The shapes on the target this step or the next (the step the shot is judged at) as if it had held the Nailer
+        // all along, and nothing: the holding as sim::AnimationInput counts it (0 none, the weapon table's index + 1;
+        // the Nailer is the first), not as the World computes it.
+        constexpr std::uint32_t kNailer = 1;
+        constexpr std::uint32_t kNothing = 0;
+        std::vector<std::vector<object_fps_pvp::character::HitShape>> nailer, own;
+        for (const std::uint64_t tick : {armed.Now(), armed.Now() + 1}) {
+            nailer.push_back(ShapesHeldAlong(armed.World(), target, tick, kNailer));
+            own.push_back(ShapesHeldAlong(empty.World(), target, tick, kNothing));
+        }
+        const std::optional<PW::PlayerInput> aim = AimBetween(armed.World(), shooter, nailer, own);
+        REQUIRE_MESSAGE(aim.has_value(), "[tp-judge-set] a ray through the Nailer's head clear of the empty hand's shapes");
+        PW::PlayerInput fire = *aim;
+        fire.Press(PW::kPressFire, true);
+        for (SwitchMatch* match : {&armed, &empty}) {
+            match->Steer(shooter, fire);
+            match->Run(1);
+            match->Steer(shooter, *aim);
+        }
+        REQUIRE(armed.Combat(shooter).shots == 1U);
+        REQUIRE(empty.Combat(shooter).shots == 1U);
+        const PW::ShotRecord& onArmed = *armed.World().Get<PW::ShotRecord>(shooter);
+        CHECK_MESSAGE(onArmed.kind == sim::ShotHitKind::Player, "[tp-judge-set] the Nailer's head is met");
+        CHECK_MESSAGE(onArmed.part == sim::HitPart::Head, "[tp-judge-set]");
+        CHECK_MESSAGE(empty.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
+                      "[tp-judge-set] the empty hand's pose has nothing there");
     }
-    const std::optional<PW::PlayerInput> aim = AimBetween(armed.World(), shooter, nailer, own);
-    REQUIRE_MESSAGE(aim.has_value(), "[tp-judge-set] a ray through the Nailer's head clear of the empty hand's shapes");
-    PW::PlayerInput fire = *aim;
-    fire.Press(PW::kPressFire, true);
-    for (SwitchMatch* match : {&armed, &empty}) {
-        match->Steer(shooter, fire);
-        match->Run(1);
-        match->Steer(shooter, *aim);
-    }
-    REQUIRE(armed.Combat(shooter).shots == 1U);
-    REQUIRE(empty.Combat(shooter).shots == 1U);
-    const PW::ShotRecord& onArmed = *armed.World().Get<PW::ShotRecord>(shooter);
-    CHECK_MESSAGE(onArmed.kind == sim::ShotHitKind::Player, "[tp-judge-set] the Nailer's head is met");
-    CHECK_MESSAGE(onArmed.part == sim::HitPart::Head, "[tp-judge-set]");
-    CHECK_MESSAGE(empty.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
-                  "[tp-judge-set] the empty hand's pose has nothing there");
 }
 
 TEST_CASE("world: the Match judges a shot on the pose of a player punching: its head where the punch's clip has put it") {

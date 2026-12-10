@@ -24,9 +24,9 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 5：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、presentation.json（含掛點
-│   │                                       sockets：掛點名→骨名）、hitbox.json、animations.animset.json（version 2：
-│   │                                       角色自己的組，role → 片段或片段陣列；不寫 shoot、reload）
+│   ├── player/                             character.json（version 6：身體、移動能力、預設武器 default_weapon、裝備欄、health、動畫的綁定；3.2、3.3 節）、
+│   │                                       presentation.json（version 2：步態的兩支片段、掛點 sockets 等）、hitbox.json、
+│   │                                       animation_profile.json、bone_masks.json（第三人稱的動畫，3.5 節）
 │   │   ├── models/                         Player_V20.fbx
 │   │   ├── animations/                     只有這個角色用的片段：boxing_guard.fbx（空手的拳擊架式，衍生自 UAL1）
 │   │   ├── textures/
@@ -38,9 +38,10 @@ assets/object_fps_pvp/
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
 ├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak、fists（預設武器：空手時用，不是物品）
-│   ├── weapon.json                         這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有 rules.magazine）；
-│   │                                       選填的 third_person：拿這把時第三人稱換掉的 role 與開槍的跨度
-│   │                                       與兩個視角的定義檔路徑
+│   ├── weapon.json                         version 2：這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有
+│   │                                       rules.magazine）；選填的 third_person：持握 hold（角色 animation_profile 的
+│   │                                       equipment 值）、可省的 rules（這把自己的 gyo.animation_rules 的 catalog id）、
+│   │                                       開槍的跨度 shot_seconds；與兩個視角的定義檔路徑
 │   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json（version 2：事件 → 片段的表，3.4 節）／
 │   │                                       anim_events／event_sounds（換彈聲、開槍聲；沒有就不播，fists 沒有）
 │   │   ├── models/                         完整骨架＋槍的網格；剛體的槍沒有骨架與 skin，零件掛在節點上（patchwood_ak）
@@ -169,6 +170,15 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 - 定義檔的 `model_asset_id`、`arms_model_asset_id` 都選填；都沒有＝第一人稱不畫。有模型時要寫 `anchor_node`：錨點取 `Idle` 第一幀，沒有 `Idle` 列時取第一個模型的 rest pose；`offset_meters` 是錨點在鏡頭前的位置。片段若把整副骨架移過（例：`fists` 的根骨頭帶「擺到 Nailer 鏡頭前」的補償），錨點選片段不移動的節點（`fists` 用 `Armature`），補償才會照作者的意思出現在畫面上。
 - 寫了卻讀不到、綁不上的片段仍是錯誤：選填的是「有沒有這一列」，不是「這一列可以寫錯」。
 - 宣告：`docs/architecture/target/v2/unarmed-punch-declaration.zh-Hant.md` 第 14 節（修訂 13，照 Bevy 的 `AnimationGraph`；`seconds` 是修訂 16）。
+
+### 3.5 第三人稱的動畫（動畫 Profile）
+
+- `characters/player/animation_profile.json`（`gyo.animation_profile` version 1）：角色的維度、參數、時鐘、層與規則。遊戲交出維度值（`life`、`jump`、`stance`、`hit`、`reloading`、`firing`、`equipment`、`weapon`）、參數、時鐘與變體，每層選哪條規則、播哪支片段都是這份檔的事。Match 用同一份算命中形狀。
+- `characters/player/bone_masks.json`（`gyo.bone_masks` version 1）：Profile 的層與規則用的具名遮罩（例：`UpperBody`）。
+- `weapons/<weapon>/weapon.json` 的 `third_person`：`hold` 是 Profile 的 `equipment` 值（`unarmed`、`pistol`、`rifle`）；選填的 `rules` 是這把自己的 `gyo.animation_rules` 片段（catalog id），只在拿著這把時生效；選填的 `shot_seconds` 是開槍動作的長度。手上沒有武器是 `equipment: none`。
+- `presentation.json` 的 `locomotion.walk`、`locomotion.jog`：步態的兩支片段（`{ "clip": { "library", "clip" }, "native_speed" }`），片段長度乘原速是一個步態週期走的距離；要和 Profile 的 `gait` 規則用同一支片段。
+- 片段都在角色身上 retarget 一次（同一個片段庫的同一支只一份）；片段庫要涵蓋身體的每個節點，否則照 `character.json` 的 `animation_binding.unanimated_nodes` 列名。
+- 宣告：`docs/architecture/target/v2/animation-profile-declaration.zh-Hant.md`（第 3 節是三份 Data Contract）。
 
 ## 4. 命名
 
