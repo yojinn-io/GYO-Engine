@@ -1,0 +1,410 @@
+# 指標交互（picking）Module：研究（`v8-research-picking`）
+
+2026-12-10 新建。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1210-picking-module-research`、`-1210-474-i4-ui-q1-picking-module`、`-1210-472-drop-pointer-half`）。作者 Opus 5.5／high。**只研究、不實作**；要使用者決定的問題在第 9 節，分批與估時在第 8 節。
+
+查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。**GYO 源碼**：本 worktree，`gyo2` `7cebae38c`；兩張未合併的卡讀各自分支的 head：#474 `claude/gyo2-inventory-i4-ui-c8c61e`、#472 `claude/gyo2-ui-wrap-binding-a584e2`（修訂 1 的指標設計讀 `6ea5b0f72`）。**公開原文**：Unity uGUI 本機沒有，由子代理（Opus／medium）讀 GitHub `Unity-Technologies/uGUI` 的 `main`（2026-12-10 取得，無 commit；行號是數出來的，可能差 1），以及 W3C Pointer Events 3／4、WHATWG HTML；標〔摘要〕的是頁面太長、只讀到抓取工具的摘要，不是逐字讀過。**未確認**：憑記憶。
+
+---
+
+## 0. 用遊戲的例子開頭
+
+**撤離射擊（3D＋UI）**：撤離中按 Tab，背包打開，游標出現。
+
+1. 游標移到口袋第 2 格（釘子）。picking 說：滑鼠這個指標現在 hover 的是「背包那份 UI 文件 → `pocket_list` 第 1 列 → `pocket_cell` → `pocket_label`」這條路徑（最上層是格子上的字，往上是格子、清單）。遊戲看到 hover 換了格子，開始算 tooltip 的 0.5 秒。
+2. 按住左鍵往右移。移不到 10 像素之前什麼都不算；超過門檻，picking 發 `DragStarted{來源＝pocket_cell 第 1 列}`。遊戲把一個跟著游標的小框畫在最上層（這個框標成不可命中，否則放下的目標會是它自己）。
+3. 拖過背包第 3 格：`DragEntered{目標＝pack_cell 第 2 列, 被拖的＝pocket_cell 第 1 列}`，遊戲把那格染成「可放」。
+4. 在那格放開：`Dropped{目標＝pack_cell 第 2 列, 被拖的＝pocket_cell 第 1 列}`、`DragEnded`。遊戲送 `ItemRequest{Move}`。在三欄外放開：沒有 `Dropped`，只有 `DragEnded`，遊戲看「放開時 hover 不在任何格」送 `Drop`。拖到一半按 Esc：`PointerCancelled`／拖取消，什麼都不送，Esc 也不會順便關掉背包。
+5. 關掉背包回到瞄準。同一個 picking 換成 3D 的 backend 就能回答「準星下是哪個門」——但準星互動是焦點卡的事（#473），不必經過 picking（第 6.3 節）。
+
+**另一款 2D 卡牌遊戲**（不用 `gyo.ui`）：牌是 2D sprite 實體，手牌區是父實體。游標移到一張牌上：這張牌 `PointerWentOver`、`PointerEntered`；牌被抬高（遊戲讀 hover 狀態）。按住拖到桌面上的格子實體放開：桌面格收到 `Dropped{被拖的＝那張牌}`。同一套 Pointer、同一套狀態與事件，只是 backend 換成 2D sprite 的。
+
+這兩個例子就是使用者說的「做成 module，能讓 2D 遊戲也可以用，抽象出來，而不是寫死在遊戲或者引擎中」。
+
+---
+
+## 1. 前提表
+
+| 前提 | 誰定的 | 掛在它上面的 |
+|---|---|---|
+| picking 這一系列做成 Module（自己維護、介面是我們的），2D、3D、UI 共用，不寫死在遊戲或 Engine 的 UI 裡；web `<a>` 的狀態是好參考 | 使用者（`-1210-picking-module-research`） | 整份 |
+| #474（I4-ui）Q1＝A，做成 picking Module；拖放、「游標下是哪一格」、hover 等本卡；B（遊戲自己做命中與拖放）不採用 | 使用者（`-1210-474-i4-ui-q1-picking-module`） | 第 7 節遷移、第 8 節分批的先後 |
+| #472 拿掉 pointer 事件那一半，交本卡；換行、binding 照常 | 使用者（`-1210-472-drop-pointer-half`） | 第 6.2 節；`pickable` 欄位與 #472 的版本號協調（第 6.2 節） |
+| Module＝自己維護、介面是我們的；Plugin＝第三方 | 使用者（`module-vs-plugin`） | 本份是 Module，沒有 Plugin |
+| ECS 機制以 Bevy 為主參考；偏離寫衝突點與膠水量 | 使用者（`bevy-primary-reference`） | 第 3、5 節的每一列 |
+| Engine 只提供機制；替得掉的規則作者選（AGENTS §1-1）；預設方便、不綁作者（§1-10） | AGENTS | 第 5 節；所有門檻、對應都可換 |
+| 外部 Component 的型別只在 adapter 裡（§1-4）；依賴單向（§1-3）；刪掉一個 Product 其他照常（§1-8） | AGENTS | 第 4.1 節的切法：`picking` 不依賴 `ui`，backend 是獨立的小單位 |
+| `gyo.ui` 的文件是一棵自己的樹、不是實體（UI 第 3.1 節 (甲)，卡片照 L17 判，可推翻；改的條件 UI-RC1） | 卡片（UI 頁） | 第 9 節 Q1 |
+| 根之間的輸入不遮擋，等「上層擋住下層」的點名需求再照 Bevy picking 加（UI-RC3） | 卡片（UI 頁） | 第 6.1 節：picking 就是這個時點 |
+| 事件名用過去式（N22） | 使用者 | 第 4.4 節的事件名 |
+| 「游標下是哪一格」與拖放的**意思**（送哪種請求、哪格收什麼）是遊戲的 | #474 第 3 節（Engine 還是作者） | 第 5.6 節：Module 不帶 payload、不詢問能不能放 |
+
+**Engine 還是作者**（`premise-engine-or-author`）：手勢的辨認——指標在哪、下面是誰、誰在最上層、按下與放開是不是同一個、移了多少算拖、放在誰身上、取消——任何會被指的東西都用得到，四家（Bevy、Godot、Unity、瀏覽器）都放在引擎。作者自己做也做得到，但每一款都要重做一次排序、進出、拖的狀態機，而且 UI、2D、3D 各做一份就合不起來（UI 擋不住後面的 3D）。所以機制放 Engine 的 Module；意思（拖到哪格送什麼）留給遊戲。
+
+---
+
+## 2. 現況（GYO 源碼）
+
+| 項目 | 現在的做法 | 出處 |
+|---|---|---|
+| 指標的來源 | `input` 有滑鼠：`CursorPosition`（視窗的邏輯像素）、`ButtonInput<MouseButton>`、`CursorMoved`／`CursorEntered`／`CursorLeft`、`MouseWheel`。**沒有觸控、筆、手把** | `engine/modules/input/include/engine/input/Input.hpp:107-232`；`git grep -i "touch\|gamepad" engine` 只有幾何的註解 |
+| UI 的指標輸入 | `world_ui` 的 `MapUiInput` 把滑鼠左鍵與游標寫進 `UiInput` 的五個欄位（在不在、位置、主鍵按下／按住／放開） | `engine/modules/world_ui/src/WorldUiModule.cpp:175-179`；`engine/modules/ui/include/engine/ui/UiTypes.hpp:173-188` |
+| 座標換算 | 只在 `world_ui` 內部：邏輯像素 × `scaleFactor` − 視區原點 | `WorldUiModule.cpp:294-297` |
+| 命中 | `HitTestUiLayout`：走一遍版面，回**最上面的一個**（`drawOrder` 最大），半開區間＋裁切矩形；可只看可互動元素 | `engine/modules/ui/src/UiRuntime.cpp:966-982`；`UiRuntime.hpp:51-54` |
+| hover | **沒有 hover 狀態**：指標移到可互動元素上就把焦點給它（hover＝焦點） | `UiRuntime.cpp:1214-1219` |
+| 按 | 按鈕在**按下**時觸發；文字框按下開始編輯；只有滑桿會「抓住」（`capturedElement`），放開時清 | `UiRuntime.cpp:1231`、`:1245`、`:1282` |
+| 清單 | `fixed_step_list` 的樣板禁止可互動元素（button、slider、text_field） | `engine/modules/ui/src/UiValidation.cpp:334-336`、`:358-360` |
+| 根之間 | 這一幀的輸入給每個 `acceptsInput` 的根，不遮擋 | `WorldUiModule.hpp:17-20`；UI 頁第 3 節「多個根之間的輸入」列、UI-RC3 |
+| 遊戲側的命中 | Client 的診斷用 `HitAt` 自己算一次版面與命中（和 `world_ui` 重複算） | `games/object_fps_pvp/src/client_main.cpp:157-176` |
+| 世界的射線 | `camera` 有 `ViewportToWorld`（射線）、`ViewportToWorld2d`；`physics_3d` 有 `SpatialQuery::CastRay` | `engine/modules/camera/include/engine/camera/Camera.hpp:219-225`；`engine/modules/physics_3d/include/engine/physics_3d/SpatialQuery.hpp:107` |
+| 2D 的東西 | `render` 的 `Sprite`（大小、anchor），來源 World 裡的元件 | `engine/modules/render/include/engine/render/Drawables.hpp:56-71` |
+| Kernel 的事件 | 有 Message（有界的緩衝）與 Trigger／observer（`Trigger(event, target)`），**沒有沿 `ChildOf` 傳播**（無 Traversal） | `engine/ecs/kernel/include/engine/kernel/Declarations.hpp:51-63`；`Params.hpp:589`、`:1183`；`git grep -i "propagat\|Traversal" engine/ecs/kernel/include` 無結果 |
+
+結論：GYO 現在沒有「指標」這個概念，只有「`UiInput` 裡的滑鼠左鍵」；hover 被折進焦點；拖放、清單裡的命中、根之間的遮擋都沒有。
+
+---
+
+## 3. 各家怎麼做
+
+### 3.1 總表
+
+| 項目 | Bevy `bevy_picking`（主參考） | Godot（GUI＋物理 picking） | Unity uGUI EventSystem | 瀏覽器（DOM） |
+|---|---|---|---|---|
+| **分層** | 三層：Pointer → backend → hover 與事件（`crates/bevy_picking/src/lib.rs:100-150`） | GUI 自己一套（`Viewport::_gui_input_event`），沒被 GUI 吃掉的再給物理 picking（`scene/main/viewport.cpp:3573`、`:3580`、`:3676`） | Input Module（指標）→ Raycaster（backend）→ `ExecuteEvents`（分派）（`EventSystem.cs:268-283`） | 規格層：Pointer Events 定指標與事件、HTML 定 `:hover`／`:active`、DnD 另一套 |
+| **指標的身分** | `PointerId{Mouse, Touch(u64), Custom(Uuid)}`，每個指標是一個實體（`pointer.rs:30-40`） | 滑鼠一個；觸控是 `InputEventScreenTouch` 的 index〔未確認細節〕 | 滑鼠三個 id（左 −1、右 −2、中 −3），觸控用 `fingerId`（`PointerInputModule.cs:15-30`、`:97`） | `pointerId`、`pointerType`（mouse／pen／touch）、`isPrimary`（PE3 `#dom-pointerevent-pointerid`、`#dom-pointerevent-pointertype`） |
+| **手把** | 沒內建，寫一個 `Custom` 指標（`lib.rs:28-30`、`pointer.rs:36-39`） | 沒有指標；手把走焦點 | 沒有指標；手把走 selection | 沒有 |
+| **backend** | 只做一件事：讀指標位置，寫 `PointerHits{pointer, picks:[(Entity, HitData)], order: f32}`，不必排序、不必看 `Pickable`（`backend.rs:1-31`、`:93-116`） | GUI：`_gui_find_control_at_pos` 走 CanvasItem 樹；物理：`CollisionObject` 的 shape 查詢（`viewport.cpp:786-1010`、`:1863`） | `BaseRaycaster.Raycast(PointerEventData, List<RaycastResult>)`（`BaseRaycaster.cs:22`）；GraphicRaycaster、PhysicsRaycaster、Physics2DRaycaster | 瀏覽器內部 |
+| **多個 backend 的排序** | 先比 `order`（通常是相機的 order；UI 是相機 order＋0.5，`bevy_ui/src/picking_backend.rs:268-274`），同 order 內比 `depth`（`hover.rs:226-262`） | 分層、不混排：GUI 先，GUI 沒吃掉才輪到物理（`viewport.cpp:3573-3580`） | 一個 comparator：相機 depth → `sortOrderPriority` → `renderOrderPriority` → sortingLayer → sortingOrder → depth → distance → index（`EventSystem.cs:204-259`） | 一棵 DOM 樹，z-order 由排版決定 |
+| **擋住下面** | `Pickable{should_block_lower, is_hoverable}`；沒掛＝擋住＋可 hover；`IGNORE`＝兩者皆否（`lib.rs:199-256`、`hover.rs:265-299`） | `MouseFilter{STOP, PASS, IGNORE}`（`scene/gui/control.h:90-94`） | 只取第一個（`FindFirstRaycast`，`BaseInputModule.cs:147-158`）；`CanvasGroup.blocksRaycasts`〔未確認〕 | `pointer-events: none`〔知〕 |
+| **hover 狀態** | `HoverMap`（每指標 → 被 hover 的實體）；`PickingInteraction{None, Hovered, Pressed}` 元件（`hover.rs:64`、`:304-312`）；`Hovered`＝自己或子孫被 hover（同 CSS `:hover`），`DirectlyHovered`＝只算自己（`hover.rs:400-441`） | `mouse_over` 與 `mouse_over_hierarchy`（`viewport.cpp:2628-2725`） | `pointerEnter` 與 `hovered` 清單（`BaseInputModule.cs:244-341`） | `:hover`：被指的元素**和它的祖先**（HTML `#selector-hover`） |
+| **pressed** | `PickingInteraction::Pressed`＝被 hover **且**這個指標有任何鍵按著（`hover.rs:368-391`）；另外 widget 有自己的 `Pressed`（從它開始按）（`bevy_ui_widgets/src/button.rs:25`、`:63-90`） | `mouse_focus`：按下時游標下的 Control，放開前一直收事件（`viewport.cpp:1960`） | `pointerPress`（按下時處理 down 的那個物件）、`rawPointerPress`（`StandaloneInputModule.cs:378-380`） | `:active`：從按下到放開「被啟動」的元素與祖先；按鈕、連結用「formal activation state」（HTML `#selector-active`） |
+| **進出事件** | Over/Out 沿祖先全部冒泡；Enter/Leave 只給「沒和上一幀共用」的祖先（`events.rs:184-310`），同 web 的 `mouseenter` | `NOTIFICATION_MOUSE_ENTER/EXIT`（含祖先）＋`_SELF`（`control.h:506-514`；`viewport.cpp:2641-2725`） | Enter/Exit 送到從目標到共同祖先（不含）的每一個（`BaseInputModule.cs:291-339`） | over/out 冒泡、enter/leave 不冒泡（PE3 `#attributes-and-default-actions`〔摘要〕） |
+| **click** | 放開時，上一幀 hover 的實體裡、這個指標按過的那個（`events.rs:1085-1112`）；有 `count`（連擊間隔 500 ms，`lib.rs:355`） | 放開送給 `mouse_focus`；連擊是 `double_click` 旗標〔未確認〕 | 放開時游標下的 click handler 和按下時的同一個、而且 `eligibleForClick`（`StandaloneInputModule.cs:174-180`）；連擊 0.3 s（`:27`） | click 的目標是 down 與 up 目標的最近共同祖先（PE4 `#event-dispatch`〔摘要〕） |
+| **冒泡** | 事件沿 `ChildOf` 到根、再到視窗；可 `propagate(false)` 停（`events.rs:115-155`） | `_gui_call_input` 沿父往上，直到 `MOUSE_FILTER_STOP` 或被 handled（`viewport.cpp:1759-1800`） | `ExecuteHierarchy`：沿 parent 找到第一個有 handler 的物件，只給它（`ExecuteEvents.cs:383-395`、`:458-471`） | 捕獲→目標→冒泡〔知〕 |
+| **拖的門檻** | **沒有**：按著時第一次移動就 `PointerDragStart`（`events.rs:1167-1195`） | 10 像素（`viewport.h:415`；`core/config/project_settings.cpp:1867` `gui/common/drag_threshold`），判斷在 `viewport.cpp:2072` | 10 像素（`EventSystem.cs:75`、`:80`），`ShouldStartDrag`（`PointerInputModule.cs:397-403`） | 瀏覽器自己的值〔知〕 |
+| **拖後還有 click 嗎** | 有：放開時照樣檢查按過的實體（`events.rs:1091-1112`，不看拖過沒） | 沒有：拖開始時 `mouse_focus` 清掉（`viewport.cpp:2080-2083`） | 沒有：拖開始時 `eligibleForClick=false`（`PointerInputModule.cs:438-445`） | 沒有：HTML 拖開始時 pointercancel（PE3 `#the-pointercancel-event`〔摘要〕） |
+| **拖的資料** | 沒有：被拖的就是那個實體（`events.rs:483-534` 的 `dragged`／`dropped: Entity`） | `get_drag_data` 回一個 `Variant`；`can_drop_data` 問能不能放；`drop_data` 收（`control.h:718-725`）；沿父找願意給、願意收的（`viewport.cpp:2074-2105`、`:1907-1930`） | 沒有：`pointerDrag` 物件；放下送 `IDropHandler`（`StandaloneInputModule.cs:181-184`） | `DataTransfer`；`dragenter`／`dragover` 要取消才算願意收（HTML `#event-drag`、`#the-drag-data-store`） |
+| **拖的預覽** | 沒有（作者自己畫） | `set_drag_preview(Control)`（`control.h:721`） | 沒有（作者自己畫） | `setDragImage`（`#dom-datatransfer-setdragimage`） |
+| **取消** | `PointerAction::Cancel`（多半是觸控）；之後不再有那個指標的事件（`pointer.rs:278-279`；`events.rs:785-786`） | 拖時按 `ui_cancel` 取消並吃掉這個輸入（`viewport.cpp:2310-2314`）；視窗失焦丟掉 `mouse_focus`（`:766-772`） | 觸控 Canceled 給空的命中（`PointerInputModule.cs:116-118`） | pointercancel：開了對話框、裝置斷開、平移縮放、開始拖（PE3〔摘要〕） |
+| **抓住（capture）** | `PointerCaptureMap`：抓住時 hover 只報那一個，放開或取消自動放（`hover.rs:70-110`、`:183-205`） | `mouse_focus` 就是隱含的抓住 | `pointerPress`／`pointerDrag` 期間事件照送給它 | `setPointerCapture`；觸控是隱含的抓住（PE3 `#implicit-pointer-capture`〔摘要〕） |
+| **焦點** | 另一個 crate `bevy_input_focus`：picking 不知道焦點；焦點那邊**選用**依賴 picking，在 `PointerPress` 時發 `AcquireFocus`（`bevy_input_focus/src/pointer_focus.rs:1-49`；`Cargo.toml:78` optional） | key focus 與 mouse focus 分開；按下時另外 grab focus〔未確認行號〕 | selection 是全域一個，和指標狀態分開；按下時只「取消不相干的 selection」，選中由元件自己做（`EventSystem.cs:161-181`；`PointerInputModule.cs:502-510`） | `:focus` 另一層；`mousedown` 的預設動作給焦點〔知〕 |
+| **排程** | Input 在 `First`；ProcessInput、Backend、Hover、事件在 `PreUpdate`（`lib.rs:259-275`、`:367-458`） | 輸入事件即時分派；物理 picking 在物理幀 | 每幀 `EventSystem.Update` | 事件循環 |
+
+### 3.2 `<a>` 的狀態對到什麼（使用者點名）
+
+| `<a>` | 意思（HTML `#pseudo-classes`） | Bevy | 本份 |
+|---|---|---|---|
+| `:hover` | 指標指著它，**或指著它的子孫** | `Hovered`（含子孫，`hover.rs:400-418`）；`DirectlyHovered`（只自己，`:428-436`） | `Hovered`（沿目標路徑含祖先）＋「直接 hover」的查詢（第 4.3 節） |
+| `:active` | 從按下到放開「被啟動」；按鈕、連結用 formal activation（按下時開始、放開或動作做完結束） | `PickingInteraction::Pressed` 是「被 hover 且有鍵按著」——**不是** `:active`；`bevy_ui_widgets` 的 `Pressed` 才像 `:active` | 第 9 節 Q3（推薦照 `:active`：從它開始按的那個，按住期間） |
+| `mouseover`／`mouseout` | 冒泡 | `PointerOver`／`PointerOut` | `PointerWentOver`／`PointerWentOut`（帶路徑） |
+| `mouseenter`／`mouseleave` | 不冒泡；共用的祖先不收 | `PointerEnter`／`PointerLeave`（`events.rs:203-310`，註解直接說「同 web 的 `mouseenter`」） | `PointerEntered`／`PointerLeft`（每個新進／離開的節點各一則） |
+| `:focus` | 另一層：焦點鏈 | 另一個 crate `bevy_input_focus` | 不在 picking；`gyo.ui` 的焦點照舊，按下時由消費端決定要不要給焦點（第 6.3 節、Q4） |
+| `:visited` | 去過的連結；隱私限制 | 沒有 | 應用層（遊戲記「看過」），不在 Module |
+
+---
+
+## 4. Module 的形狀（提案）
+
+### 4.1 切法與依賴
+
+照 `ui`（函式庫）＋`world_ui`（World 端）的分法，加上每種 backend 一個小單位：
+
+```text
+GYO::Math、GYO::Input（只取型別：KeyModifiers）◄── GYO::Picking（函式庫：型別＋純函式的狀態機）
+GYO::Picking、GYO::Input、GYO::Window ◄── GYO::WorldPicking（來源側：指標、排程、Message）
+GYO::WorldPicking、GYO::WorldUi ◄── GYO::UiPicking（UI 的 backend）
+GYO::WorldPicking、GYO::Render、GYO::Camera ◄── GYO::SpritePicking（2D 的 backend）
+GYO::WorldPicking、GYO::Physics3d、GYO::Camera ◄── GYO::PhysicsPicking（3D 的 backend）
+```
+
+| 單位 | 內容 | 依據 |
+|---|---|---|
+| `picking`（`library_only=yes`） | `PointerId`、`PointerInput`、`PickTarget`、`HitData`、`PointerHits`、`Pickable`、事件型別；**純函式** `StepPicking(state, inputs, hits) → (state', events)`：合併排序、擋住、hover、進出、按、click、拖、取消 | Bevy 的 `PickingPlugin`＋`InteractionPlugin` 的內容；拆成純函式是為了不開 World 就能測（同 `ui` 的 `UiRuntime`） |
+| `world_picking`（來源側，`default=no`） | 指標（預設：滑鼠一個）、`MapPointerInput`（`input` → `PointerInput`）、`PickingSet`（Input → Backend → Hover → Events）、`PickingState` Resource、事件的 Message、可選的 `PickingInteraction` 元件 | Bevy `PickingSystems`（`lib.rs:259-275`）、`PointerInputPlugin`（`input.rs:58-80`） |
+| `ui_picking`、`sprite_picking`、`physics_picking`（來源側，`default=no`） | 各自讀自己的東西、寫 `PointerHits` | Bevy 的 backend 在各 crate、用 feature 開關（`bevy_ui/src/picking_backend.rs`、`bevy_sprite/src/picking_backend.rs`、`bevy_picking/src/mesh_picking`）；GYO 沒有 feature，用小單位代替（第 9 節 Q6） |
+
+`picking` 不依賴 `ui`、`render`、`physics_3d`；`ui` 不依賴 `picking`（UI-1 照舊）。刪掉 `ui_picking`，`ui` 與 `picking` 都照常（§1-8）。
+
+### 4.2 Pointer 層
+
+```cpp
+namespace GYO::Engine::Picking {
+
+// A pointer's stable identity (Bevy's PointerId): the mouse, a touch, or one the author drives (a gamepad's
+// virtual cursor, a test).
+struct PointerId final {
+    enum class Kind : std::uint8_t { Mouse, Touch, Custom };
+    Kind kind = Kind::Mouse;
+    std::uint64_t index = 0;   // Touch: the platform's finger id; Custom: the author's number
+};
+
+enum class PointerButton : std::uint8_t { Primary, Secondary, Middle };
+
+// Where a pointer is: a window (render target) and a position in its logical pixels (input's CursorPosition).
+struct PointerLocation final {
+    Kernel::EntityId window{};
+    Math::Vec2 position{};
+};
+
+// One input to a pointer (Bevy's PointerInput / PointerAction), in order per pointer.
+struct PointerInput final {
+    PointerId pointer;
+    PointerLocation location;               // after the action
+    enum class Action : std::uint8_t { Press, Release, Move, Cancel } action;
+    PointerButton button = PointerButton::Primary;   // Press, Release
+    Math::Vec2 delta{};                     // Move
+    Input::KeyModifiers modifiers{};        // at the time of the action (I4-ui: Shift+drag splits a stack)
+};
+}
+```
+
+- **手把**：不內建。作者寫一個 `Custom` 指標的 `PointerInput`（Bevy 同，`lib.rs:28-30`）。
+- **觸控、筆**：`input` 現在沒有觸控與筆；`input` 加上時，`MapPointerInput` 的預設對應加 `Touch`，形狀不變。筆在 SDL 與 Bevy 都當滑鼠或觸控送〔未確認 SDL 細節〕，先不另設 `Kind`（DOM 的 `pointerType`＝pen 要時再加一個列舉值，不改其他欄位）。
+- **修飾鍵**：Bevy 的 `PointerInput` 沒有，作者讀 `ButtonInput<KeyCode>`；本份放進來，因為拖開始那一刻的 Shift 要和開始的事件綁在一起（#474 第 9.3 節 (4)）。小偏離，膠水 0。
+- **預設對應** `MapPointerInput`：滑鼠 → `Mouse` 指標；`CursorLeft`、視窗失焦（`KeyboardFocusLost`）→ `Cancel`（Godot 失焦丟掉 `mouse_focus`，`viewport.cpp:766-772`）；**拖著時按 Esc → `Cancel`，而且這個 Esc 不再給 `world_ui` 當「取消」**（Godot 拖時 `ui_cancel` 取消並 `set_input_as_handled`，`viewport.cpp:2310-2314`；不吃掉的話 Esc 會同時取消拖與關掉背包）。可關（`PickingOptions::defaultInputMapping`），同 `world_ui` 的 UI-6。
+
+### 4.3 backend 層
+
+```cpp
+// What a pointer is on (a target). An entity, and inside it a part only its backend knows (for a gyo.ui root: the
+// element path from the hit element up to the canvas, each step an element id and its list item index). Empty part:
+// the entity itself (a sprite, a collider).
+struct PickPart final {
+    struct Step { std::string element; std::optional<std::uint32_t> listItem; };
+    std::vector<Step> path;   // leaf first
+};
+struct PickTarget final {
+    Kernel::EntityId entity{};
+    PickPart part;
+};
+
+struct HitData final {
+    Kernel::EntityId camera{};
+    float depth = 0.0F;                    // only compared within one PointerHits group's order
+    std::optional<Math::Vec3> position;    // the backend says which space
+    std::optional<Math::Vec3> normal;
+};
+
+// How a target takes part (Bevy's Pickable). The backend reports it with each pick: a part is no entity to carry
+// a component; an entity backend copies the entity's Pickable component (or the default).
+struct Pickable final {
+    bool blocksLower = true;
+    bool hoverable = true;
+};
+
+// Sorting between groups: the larger first (Bevy's f32 order without its +0.5).
+struct PickOrder final {
+    std::int32_t camera = 0;   // the camera's order
+    std::int32_t layer = 0;    // 0: the camera's world; 1: UI drawn over it
+    std::int32_t within = 0;   // UI: the root's order
+};
+
+struct PointerHits final {   // a Message
+    PointerId pointer;
+    PickOrder order;
+    std::vector<std::tuple<PickTarget, HitData, Pickable>> picks;   // unordered
+};
+```
+
+- **合併排序**：照 Bevy：同一個指標的所有 `PointerHits`，先照 `order` 由大到小，同 `order` 內照 `depth` 由小到大；從最上面往下走，`hoverable` 的進 hover，遇到 `blocksLower` 就停（`hover.rs:226-299`）。
+- **偏離 Bevy 的兩處**：
+  1. `order` 用三個整數，不用 `f32`。Bevy 的 `f32` 是為了讓 UI 排在同一台相機的世界之上而加 0.5，註解自己寫「目前最好的辦法」（`backend.rs:110-115`）。GYO 的 `UiRoot` 還有 `order`（同一台相機上多份 UI 的先後，UI 頁第 4.6 節），一個 0.5 裝不下，用 `(camera, layer, within)` 直接表達。膠水：0；接合點：backend 填三個數。
+  2. `Pickable` 跟著每個 pick 報，不只讀元件。因為 UI 的元素不是實體（UI 第 3.1 節）。實體的 backend 讀 `Pickable` 元件照填，結果和 Bevy 一樣。
+- **為什麼 target 是「實體＋part」**：Bevy 的 target 只有 `Entity`，冒泡走 `ChildOf`。GYO 的 UI 元素在文件樹裡（UI 第 3.1 節），不是實體，所以要在實體之下再一層。Godot 的 GUI 本來就是自己的樹（`_gui_call_input` 沿 CanvasItem 往上，`viewport.cpp:1759-1800`），這一層對應的就是它。第 9 節 Q1。
+- **射線**：Bevy 的 `RayMap` 每台相機每個指標算一條射線給射線類 backend 共用（`backend.rs:231-320`）。GYO 的 `camera` 已有 `ViewportToWorld`；3D、2D backend 各自呼叫即可。第二個射線類 backend 出現時再收成共用的 Resource（現在只有 physics 一個）。
+
+### 4.4 狀態與事件層
+
+**狀態**（`PickingState` Resource，每個指標一份）：
+
+| 欄位 | 內容 | 對照 |
+|---|---|---|
+| `hovered` | 這一幀 hover 的 target（已排序、已擋住），通常一個；有 `blocksLower=false` 時可以多個 | Bevy `HoverMap`（`hover.rs:64`） |
+| `previousHovered` | 上一幀的 | Bevy `PreviousHoverMap`（`hover.rs:69`） |
+| `pressed[button]` | 這個鍵按下時 hover 的 target、按下的位置與時間；放開或取消時清 | Bevy `PointerButtonState::pressing`（`events.rs:622-640`）；uGUI `pointerPress`；Godot `mouse_focus` |
+| `dragging[button]` | 拖的來源、起點、最後位置 | Bevy `DragEntry`（`events.rs:599-618`） |
+| `dragOver[button]` | 正被拖過的 target | Bevy `dragging_over` |
+| `captured` | 抓住的 target（抓住時 hover 只報它） | Bevy `PointerCaptureMap`（`hover.rs:70-110`） |
+
+**查詢**（純函式，UI 與 2D、3D 一樣用）：`Interaction(state, target) → None | Hovered | Pressed`；`IsHovered(state, target)`（含子孫：沿 hover 的路徑往上比，同 `:hover`）；`IsDirectlyHovered`。實體想用一般的變更偵測的，掛可選的 `PickingInteraction` 元件，`world_picking` 只在值變時寫（Bevy `Hovered` 也是作者掛了才更新，`hover.rs:400-418`、`:445-480`）。
+
+**事件**（Message；每則帶 `pointer`、`location`、`target`、`path`、`hit`）：
+
+| 本份 | Bevy | DOM | 何時 |
+|---|---|---|---|
+| `PointerWentOver` / `PointerWentOut` | `PointerOver` / `PointerOut` | `pointerover` / `pointerout` | 最上層的 target 換了；`path` 是整條祖先鏈（冒泡） |
+| `PointerEntered` / `PointerLeft` | `PointerEnter` / `PointerLeave` | `pointerenter` / `pointerleave` | 路徑上新進／離開的每個節點各一則；共用的祖先不收（`events.rs:203-310`） |
+| `PointerPressed` / `PointerReleased` | `PointerPress` / `PointerRelease` | `pointerdown` / `pointerup` | 按、放；`Released` 給上一幀 hover 的（Bevy 的理由：觸控放開那幀 hover 已經沒有，`events.rs:805-809`） |
+| `PointerClicked{count}` | `PointerClick{count}` | `click`（`detail`） | 放開時在按下的那個上、**而且沒有成為拖**（第 9 節 Q5） |
+| `PointerMoved` | `PointerMove` | `pointermove` | 移動且 hover 著 |
+| `DragStarted` / `Dragged{distance, delta}` / `DragEnded{distance}` | `PointerDragStart` / `PointerDrag` / `PointerDragEnd` | `dragstart` / `drag` / `dragend` | 按住、移超過門檻；之後每次移動；放開或取消 |
+| `DragEntered` / `DraggedOver` / `DragLeft`（帶 `dragged`） | `PointerDragEnter` / `PointerDragOver` / `PointerDragLeave` | `dragenter` / `dragover` / `dragleave` | 拖著經過別的 target |
+| `Dropped{dropped}` | `PointerDragDrop{dropped}` | `drop` | 拖著時放開，放在 hover 的 target 上（不在任何 target 上就沒有這則） |
+| `PointerCancelled` | `PointerCancel` | `pointercancel` | 取消（失焦、離開視窗、拖時 Esc、觸控取消）；拖著時另送 `DragEnded`（沒有 `Dropped`） |
+
+- **一幀內的順序**照 Bevy（`events.rs:766-786`）：Out → Left → DragLeft；DragEntered → Entered → Over；每次移動 DragStarted → Dragged → DraggedOver → Moved；每次按放 Pressed／Clicked → Released → Dropped → DragEnded → DragLeft；Cancelled 之後那個指標沒有別的事件。
+- **冒泡**：每則事件帶 `path`＝「part 的路徑往上 → 實體 → `ChildOf` 的祖先」。消費者自己沿 `path` 找誰處理（`for (step : event.path)`）。Kernel 不必有傳播。Bevy 的事件同時是 Message 與 observer 事件（`events.rs:1104-1113` 先 `commands.trigger` 再 `message_writers.write`），本份先只做 Message 那一半。第 9 節 Q2。
+- **滾輪**（`PointerScroll`）：不在本次範圍（沒有點名的需求）；形狀和其他事件同，要時加一個 `Action::Scroll` 與一則事件。
+
+**排程**（`world_picking` 的公開 set `PickingSet`，都在 `PreUpdate`、`input` 的 set 之後）：`Input`（`MapPointerInput`）→ `Backend`（各 backend）→ `Hover`＋`Events`（`StepPicking`）。`world_ui` 的 `UpdateUi` 排在 `PickingSet` 之後（第 6.1 節）。作者在 `Update` 讀得到同一幀的事件（同 `UiAction`）。
+
+### 4.5 作者能換什麼
+
+| 能換的 | 怎麼換 | 預設 |
+|---|---|---|
+| 指標從哪來（加手把游標、測試注入） | 寫 `PointerInput`；或關掉 `defaultInputMapping` 全部自己寫 | 滑鼠 |
+| 用哪些 backend | 帶哪幾個 backend 單位；自己寫一個（讀位置、寫 `PointerHits`，Bevy 說約 100 行，`lib.rs:73-76`） | 不帶任何 backend（同 Bevy，`lib.rs:127-129`） |
+| 誰擋誰、誰不收 | `Pickable`；UI 文件裡 `pickable: false`（第 6.2 節） | 擋住、可 hover |
+| 拖的門檻、連擊間隔 | `PickingSettings` | 第 9 節 Q5；連擊 500 ms（Bevy `lib.rs:355`） |
+| 開關 | `PickingSettings::enabled`、`hoverEnabled`（Bevy `lib.rs:317-357`） | 全開 |
+| 拖放的意思、能不能放、拖的預覽 | 遊戲讀事件與狀態自己做 | —（第 5.6 節） |
+
+---
+
+## 5. 判斷與理由（卡片照 L17 判的部分）
+
+「卡片照 L17 判」＝本卡照命名規範、別家原始碼、已定的原則自己判的，不是使用者的話，可以推翻。
+
+1. **三層照 Bevy**：Pointer → backend → 狀態與事件。四家裡只有 Bevy 與 uGUI 把 backend 抽成介面、可並存；Godot 是「GUI 一套＋物理一套」寫死在 Viewport 裡，加第三種要改引擎。使用者要「2D、3D、UI 共用」，就是 Bevy／uGUI 這一型。
+2. **合併排序照 Bevy，不照 Godot 的分層**：Godot 的「GUI 先、沒吃掉再給物理」等於 UI 永遠在 3D 之上；Bevy 與 uGUI 用相機的 order 讓「畫在上面的先收」，畫中畫、多視窗也成立。
+3. **事件名照 N22 改成過去式**，對照表在第 4.4 節；意思一對一照 Bevy。
+4. **狀態機做成純函式**：Bevy 的 `pointer_events` 是 System，測它要開 App；GYO 的 `ui` 已經是「純 runtime＋World 端」的分法，照同一個分法，`picking` 不開 World 就能測每個事件順序。
+5. **hover 用上一幀畫出來的版面**：Bevy 的 UI backend 讀 `UiStack` 與 `ComputedNode`，那是上一幀 `PostUpdate` 排版的結果（`bevy_ui/src/picking_backend.rs:99-106`）；玩家點的是看到的東西。GYO 的 `ComposeUi` 在 `PostUpdate` 已排好版，`UiRootState` 留下那一份給 UI backend 讀，不必像 `client_main.cpp:157-176` 那樣再算一次。
+6. **拖放不帶資料、不詢問能不能放、不管預覽**：Bevy 與 uGUI 都這樣（被拖的就是那個 target，`events.rs:483-534`；`StandaloneInputModule.cs:181-184`）；Godot（`Variant`＋`can_drop_data`＋`set_drag_preview`）與 DOM（`DataTransfer`＋`dragover` 取消）帶資料，是因為它們的拖要跨 Control、跨程式（DOM 能拖檔案進來）。遊戲裡被拖的東西就在 World 裡，target 就是身分；「能不能放」是遊戲規則（#474 第 4.3 節：Match 才知道放不放得進），放在 Module 裡會變成第二套規則。主參考與 uGUI 一致，所以不列成問題；要改成 Godot 式時，加一個「詢問」的 observer 就好，不推翻其他形狀。
+7. **抓住（capture）照 Bevy 做進來**：滑桿已經在用（`capturedElement`），拖的時候也要（游標出了格子，事件還是那個拖）。
+
+---
+
+## 6. 和現有東西的分界
+
+### 6.1 `world_ui` 與 `HitTestUiLayout`
+
+| 現在 | 之後 | 批 |
+|---|---|---|
+| `HitTestUiLayout` 回最上面一個 | 保留（純函式，`ui` 的命中原語）；加一個回「游標下所有元素，上到下，帶父鏈」的版本給 UI backend；`UiEvaluatedElement` 加父元素的索引（現在沒有父資訊，`UiRuntime.hpp:26-34`） | P3 |
+| `ui_picking` 不存在 | 讀每個 `UiRoot` 的 `UiRootState`（上一幀的版面、視區、`scaleFactor`）→ 把指標換成視區像素（現在只在 `WorldUiModule.cpp:294-297`，搬成 `ui` 的公開函式，兩邊共用）→ 寫 `PointerHits{order=(相機 order, 1, root.order)}`；只報 `acceptsInput` 的根 | P3 |
+| 輸入給每個 `acceptsInput` 的根，不遮擋（UI-RC3） | `UpdateUi` 只把指標給「picking 說最上層 hover 在這份文件裡」的根；其他根這一幀 `pointerAvailable=false`（鍵盤照舊給每個根）。這就是 UI-RC3 寫的「照 Bevy 的 picking 加」 | P4 |
+| `UiRuntime::Update` 自己做命中 | 仍自己做（按鈕、滑桿、文字框的行為不搬），但只在拿到指標的那一份裡做；hover 的元素由 picking 給 | P4 |
+
+### 6.2 `fixed_step_list` 禁互動規則（`UiValidation.cpp:334-336`）與 `pickable`
+
+- **規則不動**。它禁的是「可互動元素」＝會拿焦點、有自己行為的 button／slider／text_field；picking 的 target 不必是可互動元素。清單裡的格是 panel＋text，UI backend 一樣報它們，路徑裡帶 `listItem`。所以 #474 第 9.3 節 (1) 不必放寬這條規則。
+- **`pickable` 欄位**：任何元素可以寫 `"pickable": false`＝它和子元素都不被命中（Bevy `Pickable::IGNORE`，`lib.rs:236-256`；Godot `MOUSE_FILTER_IGNORE`，`control.h:93`）。要它的原因：拖的框、tooltip 畫在最上層、跟著游標，不標的話放下的目標會是它自己（#472 修訂 1 第 3.7 節第 6 條已經推過同一件事，`6ea5b0f72`）。只做 IGNORE 一種；Bevy 的另兩種組合（擋住但不收、收但不擋）沒有點名的需求，要時把欄位換成物件、舊值照讀。
+- **版本**：`gyo.ui` 的資料契約改了，照 v2、v3 的先例升版。#472 正在把版本升到 4（`ui-wrap-binding-declaration.zh-Hant.md` 第 101 行）。**協調事項（交主會話）**：`pickable` 若在 #472 合併前定案，可以併進 4；否則是 5。本卡不改 #472。
+
+### 6.3 焦點（focus）
+
+| 層 | 誰的 | 內容 |
+|---|---|---|
+| hover、pressed、拖 | `picking` | 指標的事 |
+| 焦點（`focus_order`、Tab、方向鍵、Enter） | `ui`（每份文件一個，UI 頁第 4.1、4.5 節） | 鍵盤與手把的事；picking 不讀也不寫 |
+| 「按下時給焦點」 | 消費端（`world_ui`） | 讀 picking 的 `PointerPressed`，在那份文件裡把焦點給被按的可互動元素 |
+| 準星互動（看著門按 E） | 焦點卡（#473）與遊戲 | 不經 picking：它不是指標，是視線；Bevy 也沒有把準星做成指標 |
+
+依據：四家都把焦點和指標分開——Bevy 是兩個 crate、方向是「焦點選用依賴 picking」（`bevy_input_focus/src/pointer_focus.rs:1-49`）；uGUI 的 selection 是全域一個、和指標狀態分開（`EventSystem.cs:161-181`）；Godot 的 key focus 和 mouse focus 是兩個欄位；DOM 的 `:focus` 和 `:hover` 是兩層。**GYO 現在的「指標移過去就給焦點」（`UiRuntime.cpp:1219`）是 master 的行為，四家都不這樣**——第 9 節 Q4。
+
+研究 #471 的 4.3.3「hover＝焦點已在 `gyo.ui`」：對清單裡的格本來就不成立（#474 第 9.3 節已指出）；picking 之後 hover 由 picking 給，這句改成「hover 由 picking 給，焦點由 `ui` 給」。
+
+---
+
+## 7. 遷移路徑
+
+| 現在要等的 | 接上哪一批之後 | 怎麼接 |
+|---|---|---|
+| #474 I4-ui 第二段：拖放（`Move`／`Split`／`Drop`）、Shift 拖、拖著的框、tooltip 接 hover、倉庫頁拖放 | P1＋P2＋P3 | 背包頁讀 `DragStarted`／`Dropped`／`DragEnded`／`PointerCancelled` 與 `PickingState` 的 hover；格＝路徑裡的 `listItem`；Shift 讀事件的 `modifiers`；拖的框寫 `pickable: false`，位置用 #472 的「位置由 binding 決定」；門檻與取消照 picking，I4-ui 不另設（#474 第 4.3 節最後一列已這樣寫） |
+| #472 拿掉的 pointer 那一半 | P3 | `pickable` 欄位與版本號照第 6.2 節協調；#472 第 6 節第 6 項（位置每幀跟著游標）不變 |
+| UI-RC3（根之間遮擋） | P4 | 第 6.1 節；改 UI 頁的 UI-RC3 為「已照 picking 做」 |
+| hover 外觀（按鈕的 `background.hovered`） | P4，視 Q4 | Q4＝A 時加 `hovered` 狀態，`focused` 仍給鍵盤焦點；沒寫 `hovered` 時退回 `normal`（照「前一個狀態」的退回規則，UI 頁第 4.1 節） |
+| Client 的診斷 `HitAt`（`client_main.cpp:157-176`） | P3 之後 | 改讀 `PickingState`，不再自己排版；不急 |
+| 2D 遊戲、3D 物件被指 | P5、P6 | 帶 `sprite_picking`／`physics_picking` 就有；沒有點名的產品使用 |
+
+**I4-ui 的時程**：第一段（頁、Tab、tooltip 的純函式、存檔操作）不依賴 picking，照現在做；第二段等 P1～P3 合併。P4 不擋 I4-ui（背包開著時只有背包那份文件收輸入；HUD 是 `acceptsInput=false`，不需要遮擋），可以排在 I4-ui 第二段之後。
+
+---
+
+## 8. 分批與估時
+
+| 批 | 內容 | 上段／下段 | 模型／檔位（實作、審查） | 估時 |
+|---|---|---|---|---|
+| P1 | `picking` 函式庫：型別、`StepPicking` 純函式（合併排序、擋住、hover、Over/Out/Enter/Leave 的路徑差、按、click 與連擊、門檻、拖、拖過、放下、取消、抓住）；單元測試照 Bevy 的事件順序（`events.rs:766-809`、`:1392-1521` 的 enter/leave 測試） | 上段（公開介面） | Opus／high；純淨 Code Review（機制級，Fable／high） | 10 h |
+| P2 | `world_picking`：`MapPointerInput`（滑鼠、失焦、離開視窗、拖時 Esc）、`PickingSet`、`PickingState`、Message、`Pickable`／`PickingInteraction` 元件、`PickingSettings`；World 的情境測試（假 backend） | 上段 | Opus／high；Opus 審查 | 6 h |
+| P3 | UI backend：`UiEvaluatedElement` 加父索引、回所有命中的 `HitTestUiLayout`、`UiRootState` 留上一幀版面、指標換算搬成公開函式、`gyo.ui` 的 `pickable`（升版）、`ui_picking`；測試含清單裡的列、`pickable: false` 的框、兩份文件的 `order` | 上段（資料契約） | Opus／high；Opus 審查 | 8 h |
+| P4 | `world_ui` 改成消費 picking：根之間遮擋、hover 狀態與外觀（視 Q4）、按下給焦點、拖時 Esc 不當取消；既有測試改判定的照「改判定的檢證」五點 | 上段（行為改變） | Opus／high；純淨 Code Review（Fable／high） | 8 h |
+| P5 | `sprite_picking`（2D）：`Sprite` 的矩形＋`ViewportToWorld2d`，只做矩形（Bevy 預設是 alpha 門檻 0.1，`bevy_sprite/src/picking_backend.rs:44-80`；讀貼圖 alpha 要 CPU 端的像素，GYO 的圖在渲染側，不做） | 下段 | Opus／high | 3 h |
+| P6 | `physics_picking`（3D）：`ViewportToWorld` 射線＋`SpatialQuery::CastRay` | 下段 | Opus／high | 3 h |
+
+合計約 38 h（不含使用者核准與 CI 等待）。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
+
+**先後**：P1 → P2 → P3（I4-ui 第二段可以開始）→ P4 → P5、P6（可並行）。P1 和 P2 可以同一個 PR（同一條功能線，`fewer-prs`）；P3 一個 PR；P4 一個 PR；P5＋P6 一個 PR。
+
+**停止條件**（每批的宣告再細寫）：任一批估時超過 1.5 倍、或發現要改 Kernel（例如必須有事件傳播）時，停下回報。
+
+---
+
+## 9. 要使用者決定的問題
+
+### Q1　UI 元素被指時，target 的身分是什麼
+
+- **A（推薦）：實體＋part 路徑**。target＝`{實體, part}`；UI 的 part 是「元素 id＋清單第幾列」從命中的元素往上到畫布的路徑；sprite、collider 的 part 是空的。冒泡先走 part 的路徑、再走實體的 `ChildOf`。
+- **B：把 UI 元素變成實體**（UI 第 3.1 節的 (乙)，UI-RC1）。之後 target 只有實體，完全照 Bevy。
+- **C：target 只到實體**。UI backend 只報根實體，元素放在附加資料裡；hover／進出／拖只到「這份文件」的粒度，元素那一層由 `gyo.ui` 自己再做一次。
+- **對照**：Bevy 只有實體（`backend.rs:93-99`）；Godot GUI 是自己的樹、物理是物件（`viewport.cpp:1759-1800`、`:786-1010`）；uGUI 全是 GameObject；DOM 全是元素。
+- **取捨**：A 多一個 `PickPart` 型別、事件帶路徑（膠水：路徑的組與比較，估 1～2 h，含在 P1、P3）。B 是 UI 的重寫（UI 第 3.1 節估「多一個同步層與五六個 System」），推翻已合併的節點模型，遠超本線。C 讓清單裡的格拿不到 hover 與拖放，#474 要的 (1)～(3) 都要在 `gyo.ui` 裡重做一次——就是使用者說不要的「寫死在 Engine 的 UI 裡」。
+- **證據**：第 3.1 節、第 4.3 節；UI 頁第 3.1 節。
+
+### Q2　事件怎麼沿父子冒泡
+
+- **A（推薦）：事件是 Message，帶整條路徑；Kernel 不動**。消費者沿 `path` 自己找處理者、自己決定停在哪。
+- **B：Kernel 的 Trigger 加傳播**（Bevy 的 `Traversal`＋`propagate(false)`，`events.rs:115-155`），picking 的事件用 observer 送到 target、自動往父傳。
+- **C：兩者都做**（Bevy 現在就是兩者，`events.rs:1104-1113`）。
+- **取捨**：B、C 改 Kernel（Kernel 的責務是 ECS，事件傳播屬於它，但這是 Kernel 的公開介面，上段＋要另一張卡）；而且 part 那一層（UI 元素不是實體）Kernel 的傳播走不到，還是要 picking 自己沿 part 走一段。A 現在就能做、不擋 I4-ui，之後要 observer 時再加（加 B 不必改 A 的 Message）。A 的代價：作者不能「在一個實體上掛 observer、子孫的事件自動上來」，要自己判斷 `path` 裡有沒有自己。
+- **證據**：Kernel 沒有傳播（第 2 節最後一列）。
+
+### Q3　「pressed」（`<a>` 的 `:active`）是什麼意思
+
+- **A（推薦）：從它開始按的那個，按住期間**。按下時 hover 的 target 進入 Pressed，直到放開或取消；指標移出去仍是 Pressed（但不是 Hovered），所以「按下、移出去、放開」不會觸發 click，按鈕的外觀可以分「按著且在上面」與「按著但移出去」。
+- **B：照 Bevy 的 `PickingInteraction`：被 hover，且這個指標有任何鍵按著**。在別處按下再移進來也算 Pressed。
+- **對照**：`:active` 是「被啟動」的那個，按鈕與連結從按下開始（HTML `#selector-active`）；uGUI `pointerPress`（`StandaloneInputModule.cs:378-380`）；Godot `mouse_focus`（`viewport.cpp:1960`）；Bevy 自己的 widget 也另外做了這種 `Pressed`（`bevy_ui_widgets/src/button.rs:25`、`:63-90`），因為 `PickingInteraction::Pressed`（`hover.rs:368-391`）不夠按鈕用。
+- **取捨**：A 偏離 Bevy 的 `PickingInteraction`，但和 Bevy 的 widget、其他三家、使用者點名的 `<a>` 一致；GYO 沒有 widget 層，這個狀態只能放在 picking。B 的好處是照搬，但按鈕外觀要再做一層。
+- **證據**：第 3.2 節。
+
+### Q4　`gyo.ui` 的 hover 和焦點要不要分開
+
+- **A（推薦）：分開**。指標移動不再給焦點，按下才給（`world_ui` 讀 picking 的 `PointerPressed`）；按鈕多一個 `hovered` 外觀（`background.hovered`，沒寫就用 `normal`）；`focused` 只表示鍵盤／手把的焦點。
+- **B：照現在**：指標移到可互動元素上就給焦點（`UiRuntime.cpp:1219`），hover 的外觀就是 `focused`。
+- **對照**：Bevy、Godot、uGUI、DOM 四家都分開（第 6.3 節）；現在的行為是 master 留下的。
+- **取捨**：A 改變現有行為：滑鼠移過按鈕時，Tab 的起點不再跟著游標跑；鍵盤與滑鼠混用時兩個標記可能同時出現在不同按鈕上（瀏覽器用 `:focus-visible` 解這件事，Bevy 用 `InputFocusVisible`，`bevy_input_focus/src/lib.rs:192`：滑鼠按下時隱藏焦點框——A 照這個做）。要改的測試照「改判定的檢證」寫在 P4。B 不必改，但清單裡的格（不能拿焦點）和按鈕的 hover 會是兩套規則。
+- **證據**：第 2 節「hover」列、第 6.3 節。
+
+### Q5　拖的門檻預設多少；拖過之後還有沒有 click
+
+- **A（推薦）：預設 10 邏輯像素（可改，0＝照 Bevy）；開始拖之後，放開不發 click**。
+- **B：照 Bevy：門檻 0；放開時照樣檢查 click**（`events.rs:1167-1195`、`:1091-1112`）。
+- **對照**：Godot 10（`viewport.h:415`；`project_settings.cpp:1867`）、uGUI 10（`EventSystem.cs:75`）；拖後不發 click：Godot（`viewport.cpp:2080-2083`）、uGUI（`PointerInputModule.cs:438-445`）、HTML DnD（pointercancel〔摘要〕）。
+- **取捨**：偏離主參考 Bevy，但另外三家一致。I4-ui 需要分「點一下」與「拖」（#474 第 4.3 節「沒成為拖（門檻）不送」）；門檻 0 時手抖一下就變拖、點擊會被吃掉。單位用邏輯像素（`CursorPosition` 的單位），Retina 上不會變一半。
+- **證據**：第 3.1 節「拖的門檻」「拖後還有 click 嗎」兩列。
+
+### Q6　backend 放在哪；這條線做到哪
+
+- **A（推薦）：每種 backend 一個獨立小單位**（`ui_picking`、`sprite_picking`、`physics_picking`）；這條線做 P1～P6，順序 P1～P3（解 I4-ui）→ P4 → P5、P6。
+- **B：backend 放進各自的提供者**（`world_ui` 依賴 `world_picking` 並內含 UI backend；2D、3D 同理）。
+- **C：只做 UI**（P1～P4），2D、3D 的 backend 等有點名的產品再做。
+- **對照**：Bevy 的 backend 在各提供者的 crate 裡、用 feature 開關（`bevy_ui` 的 `picking_backend.rs`），等於「放在提供者，但可關」；uGUI 的 Raycaster 是元件、掛了才有。GYO 的單位沒有 feature 開關。
+- **取捨**：A 照 §1-8（不帶 picking 的 World 不付它的成本，`world_ui` 也不必依賴 picking——但 P4 的遮擋要 `world_ui` 讀 picking，所以 P4 起 `world_ui` 會選用 picking 的狀態；做法在 P4 宣告定）。B 少三個單位，但每個帶 `world_ui` 的 World 都要帶 picking。C 省 6 h，但 2D、3D 的 backend 是驗證「介面真的共用」的唯一證據；只做 UI 的話，介面可能長成只適合 UI 的形狀（使用者要的是 2D、3D、UI 共用）。
+- **證據**：第 4.1 節、第 8 節。
+
+---
+
+## 10. 沒查到、未確認的
+
+- Unity uGUI 讀的是 `main`（`2019.1` 分支的路徑 404），行號可能差 1；「按下時選中」在哪裡設定（推測是 `Selectable.OnPointerDown`）沒讀到。
+- Pointer Events 3／4 與 HTML 規格的長頁只讀到前段，標〔摘要〕的是抓取工具的摘要：enter/leave 不冒泡、隱含抓住、pointercancel 的原因、click 的目標是共同祖先。
+- `:active` 在指標移出元素時是否保持：HTML 原文沒有寫移出的條件（`#selector-active`）；瀏覽器的實際行為〔未確認〕。Q3 的 A 不依賴這一點。
+- Godot 觸控指標的 index、連擊旗標的行號沒有查。
+- SDL 的筆與觸控事件、`input` 要不要加觸控：本份沒查，加的時候另一張卡。
+- 游標圖示（Bevy `cursor.rs` 的 `DefaultCursor`／`OverrideCursor`）：不在範圍。
+
+---
+
+## 11. 修訂紀錄
+
+- 2026-12-10：新建。
