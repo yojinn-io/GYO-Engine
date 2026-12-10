@@ -784,7 +784,7 @@ struct GPUDevice::State {
             if (vertexShader == nullptr) return nullptr;
         }
         GYO_ASSERT((secondFormat == SDL_GPU_TEXTUREFORMAT_INVALID || !depthOnly) && "a second colour target after a first");
-        const SDL_GPUColorTargetDescription targets[2]{depthOnly ? SDL_GPUColorTargetDescription{} : ColorTarget(colour->format, colour->blend),
+        const SDL_GPUColorTargetDescription colourDescriptions[2]{depthOnly ? SDL_GPUColorTargetDescription{} : ColorTarget(colour->format, colour->blend),
                                                        ColorTarget(secondFormat, R::BlendMode::Opaque)};
         const std::uint32_t colourTargets = depthOnly ? 0 : (secondFormat != SDL_GPU_TEXTUREFORMAT_INVALID ? 2 : 1);
         // Slot 0 per vertex, slot 1 per instance (ShaderAbi.hpp); the motion vertex stage's slot 2 per instance (the frame
@@ -847,7 +847,7 @@ struct GPUDevice::State {
         info.depth_stencil_state.compare_op = draw.depthTest ? SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPU_COMPAREOP_ALWAYS;
         info.depth_stencil_state.enable_depth_write = writes;
         info.multisample_state.sample_count = samples;
-        info.target_info.color_target_descriptions = depthOnly ? nullptr : targets;
+        info.target_info.color_target_descriptions = depthOnly ? nullptr : colourDescriptions;
         info.target_info.num_color_targets = colourTargets;
         info.target_info.depth_stencil_format = depthFormat;
         info.target_info.has_depth_stencil_target = true;

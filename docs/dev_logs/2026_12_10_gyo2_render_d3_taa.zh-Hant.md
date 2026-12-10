@@ -32,7 +32,7 @@ Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d3`（從 `gyo2`�
 - `render.extract`（`PipelineWorldTests.cpp`）4 案：prepass 與 motion、TAA 在 `PostProcess` 第一個、之後 bloom 與 tonemapping 讀它寫的（`[taa-world-tonemapping-reads]` 本次加）、`reset` 在下一個 First 寫回；MSAA 的相機不畫、拿掉放掉、加回是新的；`world_render` 的前一幀；蒙皮的前一幀。
 - `render.pipeline3d`（`Pipeline3dTests.cpp`）2 案：`Queue3d` 的 jitter 與並列的前一幀；prepass 的 motion。`[pp-write-tonemapping-curve]` 本次加。
 - 新 ctest `sdl_gpu.taa`（gpu）：bytes 與 Hdr 的靜止斜邊各 32 幀對 CPU 參考（`[gt-reference]`、`[gt-reference-hdr]`）、bytes 的覆蓋率（`[gt-coverage]`）、平移的 motion 對 CPU 算的（`[gt-motion]`、`[gt-motion-elsewhere]`）、重設幀等於沒有 TAA 的畫面（`[gt-reset]`、`[gt-reset-history]`）。
-- `sdl_gpu.linkage`：motion 的組合（Engine 的 motion vertex × 4 支 motion fragment，Engine 的 3D vertex × 4 支 static），E3 合併後 415 組。
+- `sdl_gpu.linkage`：motion 的組合（Engine 的 motion vertex × 4 支 motion fragment，Engine 的 3D vertex × 4 支 static），E3 合併後 416 組（fullscreen pixel 13 支）。
 - 突變跑出來後加的判定（宣告第 3.11 節第 5 點）：`sdl_gpu.msaa` 的 `[ga-over-hdr-curve]`；`sdl_gpu fxaa` 的 Hdr 案加暗的邊；TAA 的抽取案加 `Fxaa`（`[taa-world-order]` 多比一段）；前一幀的案的 mesh 移離原點；`[pp-write-tonemapping]` 的 `REQUIRE` 加訊息。
 - 測試本身的錯：`[pp-world-next-frame]` 在下一幀之後還用指向 `seen` 元素的參照，`seen` 伸長搬家後是懸空的；整支跑時容量夠沒搬，單獨跑（突變執行器的 baseline）時 Linux 崩潰、Mac 判錯。改成下一幀重新取。
 
@@ -88,4 +88,4 @@ PR 線合併前的完整重跑另外背景跑（D184）。
 
 - Mac（Intel，Metal）：建置 0 warning；`ctest -L "cpu|shader"` 310/310；`sdl_gpu` 的 gpu 23/23。
 - Linux（docker `gyo-linux`，映像 `gyo-linux-toolchain:l1-20261112`，Xvfb＋Lavapipe）：全部重建 0 warning；`ctest -R "^(render|sdl_gpu)\."` 43/43。
-- L1：PR 上看。
+- L1 第一輪（run 48505052844）：linux-x64 過；windows-x64 兩處是本批的錯：`sdl_gpu.linkage` 的計數算錯（fullscreen pixel 是 7 支內建＋6 支測試＝13，配對 416，原寫 12／415；只有 DXIL 建置會檢查，Mac 與 Linux 看不到），以及 `GPUDevice.cpp` 的區域陣列 `targets` 遮蔽成員（C4458，超出警告基準），改名 `colourDescriptions`。macos-arm64 失敗的是 `object_fps_pvp.client.4` 逾時，和渲染無關。修正後重跑見 PR。

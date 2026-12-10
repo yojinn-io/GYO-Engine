@@ -268,10 +268,10 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     Check(pairs, vertex3D, motionStaticPixel);
 
 #if GYO_SDL_GPU_TEST_DXIL
-    // Every shader was found with DXIL, so no pair was skipped: 1 x 12 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 13 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
     // + 7 x 4 (a material's processed shader has a dithered variant of each).
     CHECK(fullscreenVertex.size() == 1);
-    CHECK(fullscreenPixel.size() == 12);
+    CHECK(fullscreenPixel.size() == 13);
     CHECK(pixel2D.size() == 2);
     CHECK(vertex3D.size() == 7);
     CHECK(material.size() == 48);
@@ -281,7 +281,7 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     CHECK(motionVertex.size() == 2);
     CHECK(motionPixel.size() == 4);
     CHECK(motionStaticPixel.size() == 4);
-    CHECK(pairs.checked == 415);
+    CHECK(pairs.checked == 416);
 #else
     // No DXIL in this build: none embedded, nothing to read.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {
