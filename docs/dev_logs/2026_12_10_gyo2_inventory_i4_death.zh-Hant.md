@@ -1,0 +1,72 @@
+# 2026-12-10 屍體、死亡與離場（`v8-arch-gyo2-inventory-i4-death`）
+
+Owner：Object_FPS_PVP（GYO2 主會話開的 I4-death 任務卡）。分支 `claude/gyo2-inventory-i4-death-277fd2`（開向 `gyo2`，draft PR #476）。模型／檔位：實作 Opus／high（實際 Opus 5.5）；設計審查 Opus／high（general-purpose）；純粹 Code Review Fable／high（`pure-code-reviewer`，prompt 只給 git 範圍）。
+
+## 為什麼
+
+背包 I4 統合（`inventory-i4-integration-declaration.zh-Hant.md`）的 S13（屍體）、S11 的死亡與離場那一半、S12 的「藏」那一半。I4-move（#450）讓樹裡的東西能動；本批決定人死了、人走了，他身上那棵樹去哪裡。使用者在本卡定了：Q1＝A（本批就用角色模型畫屍體）、Q2＝D（`LeaveCorpses` 與漏斗同屬 `ItemMoveSet`）、修訂 6 與更正 1（「如果玩家拒絕重新就等同於死亡，和手動退出一個邏輯」）、Q3＝A（`keep` 在不重生時照字面處理：東西跟人物一起刪）。
+
+## 經過
+
+宣告：[inventory-i4-death-declaration.zh-Hant.md](../architecture/target/v2/inventory-i4-death-declaration.zh-Hant.md)（修訂 1～8）。
+
+- 批次 1（`135bb9fd4`）：`death` 規則第 2 版（`items.on_death`），訓練圖的 `death_training.json`（`corpse`），其餘 `keep`。
+- 批次 2（`10ece7133`）：`Corpse`、`LeaveCorpses`（FixedUpdate/PostUpdate，`ItemMoveSet` 內、`MoveItems` 之前）、`ShowPlayers` 對屍體上的件 `Hide`。
+- 批次 3（`808605e4c`）：Client 用角色模型與死亡片段畫屍體。
+- 3b（修訂 6 核准後，`fe1da81c4`）：手動退出與拒絕重連等同死亡，Main/Update 的新 System `LeaveAsDead`；拿掉 `on_departure`。
+- 審查之後（`0535dd95a`、`c811c0d9d`），merge gyo2 `0f86bf595`（`3f4e52d54`）。
+
+## 做了什麼
+
+### 規則與屍體
+
+- `death` 第 2 版：`items.on_death` 必填，`keep` 或 `corpse`；第 1 版不讀；`on_departure`、`on_settle` 等不認得的鍵被拒。進 `rulesDigest`。
+- `Corpse{character, user, at, yaw, tick}`：死者腳下的地面（往下找面）、死亡那一刻的 tick。身上沒東西就不生成。
+- 轉移只改直屬件的 `ItemIn`（holder 換成屍體、格號不變），容器的內容跟著容器走。死亡與離場共用 `Corpses.cpp` 的 `LeaveOnCorpse`。
+- 死亡偵測用狀態（`Dead && lifeTick == now`），不用訊息：Fixed 寫訊息會被 rollback 的 RB-E8 拒絕。
+
+### 離場（修訂 6～8）
+
+| 情況 | 處理 |
+|---|---|
+| 掉線 | 不變：座位保留到結算 |
+| 到結算還沒回來 | 不變：刪除 |
+| 成功撤離（`EndRound`） | 不變：交 `CarriedOut` 後刪除 |
+| 手動退出（`LeaveMatch`） | 等同死亡：`corpse` 留屍體、`keep` 人物與東西一起刪；`NoteLeft` |
+| 新連線帶別的請求（拒絕回來） | 同上；新連線不入座、關掉 |
+
+- 決定的地方（`LeaveOnRequest`、上繳的處理）只把人物記進 `SeatedPlayers::leavingAsDead` 並 `NoteLeft`；`LeaveAsDead`（after `LeaveOnRequest`、`TakeHandIns`、`SeatHandedIn`，before `SettleRounds`）照規則處理。
+- 同一 frame 才入座、Query 還看不到的人物留在清單到下一個 frame（修訂 8；直接 `Depart` 會讓同一 frame 生成的件失去 holder）。
+- `corpse` 時也停掉換彈，和死亡一致。
+
+### Client
+
+- 屍體在顯示的 tick ≥ `Corpse::tick` 才畫；死者死在**這具屍體的那一次**（顯示的 `lifeTick == Corpse::tick`）時不畫，畫的是玩家本身。死亡片段用 Clamp 取樣，停在最後一格。
+- 屍體上的件不畫（第三人稱只畫手上的武器）。
+
+## 設計審查與純粹 Code Review
+
+兩邊都抓到、已改（修訂 8）：
+
+| 指出 | 處理 |
+|---|---|
+| Client 以 user 為準隱藏屍體：同一個 user 再死時，早先的屍體也消失 | 只隱藏這一次死亡的屍體（`user → lifeTick`）。`ClientTests` `[pvp-i4death-older-corpse]`，突變 `hide-older` |
+| 同一 frame 入座又被拒絕的人物走 `Depart`，件失去 holder（修訂 6 以前就有） | 留到下一個 frame。`HandInTests` `[pvp-i4death-seated-refused]`，突變 `seated-refused-lost` |
+| 離場沒有停換彈 | 加 `StopReload`。`[pvp-i4death-leave-reload]`，突變 `leave-keeps-reload` |
+| `LeaveOnCorpse` 有 template 與 `CorpseAt` 兩段；`FrameMirror` 另記屍體 | 收成一個非 template 函式；`FrameMirror` 用 `Keys<Corpse>` |
+| 宣告第 7.2 節承諾的守恆（死亡、手動退出、結算）沒做到；第 7.1 節「離場後畫」沒有案例 | `HandInTests` 加隨機守恆（`keep`、`corpse` 各一組，seed 固定）；`ClientTests` 加「退出的人的屍體畫在原地」 |
+
+沒採用（理由寫在宣告修訂 8 (7)）：死亡改用訊息通知（RB-E8）；拿掉 `ItemMoveSet`（Q2＝D）；拿掉 `Corpse::character`（多角色預留）；屍體的壽命（範圍外）；`leavingAsDead` 改成訊息（清單要跨 frame）；Client 畫面交換拆檔、`PoseCharacters` 改產出「要畫的身體」、`CorpseMatch` 改用 `PlayedMatch`（之後的整理）。接受：離場那一 frame 直屬件多可見一個 frame（宣告第 4.6 節）；遠端畫面屍體出現與人物移除可能差一個 tick（未確認）。
+
+## 驗證（本機 macOS x86_64，`test` preset）
+
+- `ctest -R '^object_fps_pvp\.(logic|world|core_script|client\.[1-4])$'`：7/7 通過（審查修正後、merge gyo2 後各一次）。全部建置會重建 DXC，只建 pvp 的 target。
+- 核心 PvP 改前改後（base gyo2 `69ffb7285`，after `3f4e52d54`；數據在主 checkout `build/evidence/gyo2-inventory-i4-death/ab/`）：
+  - after vs before：t=1～115 逐位元相同，第一個差異是第一個死亡（`lone t=116`）。
+  - (a′) 訓練圖暫時改成 `keep`：三個 arena 整場逐位元相同。
+  - (b′) 每個 session 的第一個差異＝第一個死亡那一步。
+  - `--report` 只差協議 hash 與 `Corpse`、`LeaveAsDead`、`LeaveCorpses` 的登記。
+  - 第一次對 `9d2b548e8` 量時 (b′) 的正規式漏了 `net …` 的 session，一度誤寫「沒有差異」，已改正重跑。
+- 突變（D184，只跑相關的；log 在 `build/evidence/gyo2-inventory-i4-death/mutations/`）：批次 1～3 31/31、3b 21/21、`pvp-character-not-shown` 1/1、審查修正後 17/17 killed。
+- 既有測試改判定的五點：宣告第 6.1 節（實際改到 7 條）。
+- L1 三平台：`fe1da81c4` 的 run 48556025060 windows-x64 失敗（MSVC C4456：屍體姿勢的 lambda `pose` 遮住內側的 `pose`，警告基準比對不過），linux、macos 通過；改名 `poseOne`（`c811c0d9d`）後 `3f4e52d54` 的 run 48570313435 見 PR。

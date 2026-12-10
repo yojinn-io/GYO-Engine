@@ -255,6 +255,22 @@ struct Corpse final {
 2. **#422 的基準**：(a′) 多人＋生存＠`pvp_corners_v1`（`field`，沒有屍體）權威 digest 逐位元相同。`Corpse` 登記本身會不會改空場的 digest **未確認**；若會，改比結果（位置、命中、血量逐位元，P15 允許 digest 組成變），並寫明。(b′) 訓練圖：第一次死亡之前逐位元相同；之後照設計改變（死者的東西到屍體、重生空手），改成新案例的判定。
 3. 新的判定不碰既有的數值（傷害、秒數、出生點）。
 
+### 6.1 合併前：既有測試改判定的檢證（2026-12-10，`3f4e52d54`）
+
+實際改到的既有測試只有下表 7 條（`git diff` merge-base…HEAD，逐個 `TEST_CASE` 比對本文；另有 4 條只是後面接了新案例、本文沒動：`client: legs: …handed them in…`、`keep seat: a player killed in its vacant seat respawns…`、`hand-in: a settled request handed in again…`、`hand-in: a tree handed in…`）。第 6 節第 1 條預估「14 個檔會變」：實際上其餘會死人的測試判定都不看死者的東西，在訓練圖上照樣通過，不用改。
+
+| 測試 | 守的性質 | 緩的面 | 緊的面 | 緩掉的由誰守 | 證據 |
+|---|---|---|---|---|---|
+| `InventoryRulesTests`：`PvP death rules: the shipped rules respawn after three seconds; each thing the file may not say is refused` | 出貨的復活秒數；檔案不能說的都被拒、錯誤點名 | 「第 2 版被拒」改成「第 1 版被拒」（第 2 版成為唯一讀的版本，第 9.2 節第 1 條）；其餘拒絕案例的輸入補上必填的 `items` | 無 | `items` 的讀與拒由新案 `PvP death rules: items: …`（`[pvp-i4death-items-*]`，含 `on_departure` 被拒） | `tests/object_fps_pvp/InventoryRulesTests.cpp:428-463`、`:465-503`；突變 `pvp-i4death-*` 的規則項 |
+| `RuleLayerTests`：`the rules digest follows each rule value…` | 每個規則值都進 `rulesDigest` | 無（出貨的 death 文字改成第 2 版，判定不動） | 多一條：`on_death` 改變 digest 跟著變 | — | `RuleLayerTests.cpp:132-188`；突變 `pvp-i4death-hash` |
+| `RuleLayerTests`：`stages: … training first, then field, then the safehouse` | 兩個場地都 3 秒復活 | 無 | 多兩條：訓練圖 `corpse`、場地 `keep`（`[pvp-i4death-stage-death]`） | — | `RuleLayerTests.cpp:315-341` |
+| `RuleLayerTests`：`entry: carried is in the rules digest…` | `carried` 進 digest；Client 與 Match 的規則不同是 mismatch | 測試自己寫的 `training.json` 的 `death` 指向 `death_training.json`（和出貨的訓練圖一致，否則「與出貨 digest 相同」這條的前提不成立）；判定不動 | 無 | — | `RuleLayerTests.cpp:428-440` |
+| `InventoryTests`：`a player who dies mid-reload loses the reload` | 死亡時換彈作廢、之後不會裝填 | 不再在訓練圖上跑（改指定 `field`，第 6 節第 1 條「只改場地」） | 無 | 訓練圖：`CorpseTests` `a player shot mid-reload: the weapon on its corpse loses the reload…`（`[pvp-i4death-reload]`）；手動退出：`HandInTests` `a player that leaves mid-reload…`（突變 `leave-keeps-reload`） | `InventoryTests.cpp:976-978`；`CorpseTests.cpp:172-199` |
+| `PickupTests`：`conservation over a random play…`（`[pu-conservation]`） | 每件一處、holder 存在、格對種類、疊數在範圍、子彈總數相符；(f) Client 看不到不屬於自己的容器內容 | (b) holder 的種類多了屍體（訓練圖的死者東西在屍體上） | (f) 屍體上的件任何 Client 都不得看到（新增檢查） | holder 存在仍由 (b) 守（屍體必須活著）；屍體上件的格與數仍在 (c)(d)(e) 裡逐件算 | `PickupTests.cpp` (b)(f) 兩處；`L1` 三平台 |
+| `HandInTests`：`keep seat: a new connection that hands in another request …`（原標題 `…gave the player up: it departs…`） | 帶別的請求的新連線不入座、連線關掉、人物離開、user 記為已離開 | 只改標題措辭（「放棄回來」→「拒絕回來＝帶著東西死」，修訂 6 更正 1）；本文與判定不動（`field` 出貨 `keep`，刪除人物與東西和原本相同） | 無 | 訓練圖／`corpse` 的拒絕：新案 `refusing to come back where the death rules leave a corpse…`（突變 `refuse-deletes`） | `HandInTests.cpp:648-668` |
+
+另外兩項基準（第 6 節第 2 條）：(a′) `on_death = keep` 時三個 arena 整場逐位元相同；(b′) 每個 session 的第一個差異＝第一個死亡那一步。數據與腳本在本機 `build/evidence/gyo2-inventory-i4-death/ab/`（base `69ffb7285`，after `3f4e52d54`）。
+
 ---
 
 ## 7. 測試、守恆、突變
@@ -373,6 +389,6 @@ I4-death
 
 ## 10. 沒查到、未確認的
 
-- `Corpse` 的登記會不會改沒有屍體時的權威 digest（第 6 節第 2 條）：實作時量，結果寫進本份。
+- ~~`Corpse` 的登記會不會改沒有屍體時的權威 digest~~：量過（第 6.1 節末）：不會。每步的 digest 逐位元相同；`--report` 只差協議 hash 與尾端多出的 `Corpse`、`LeaveAsDead`、`LeaveCorpses` 登記。
 - ~~死亡片段播完後的最後姿勢是否穩定~~：修訂 3 讀碼確認是 Clamp（第 4.7 節）；第 3 步的 `ClientTests` 照常驗屍體的畫法。
 - 塔科夫的屍體行為：本機沒有源碼，只取概念。
