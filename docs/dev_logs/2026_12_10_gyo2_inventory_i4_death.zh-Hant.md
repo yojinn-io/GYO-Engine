@@ -69,4 +69,4 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-death 任務卡）。分支 `cl
   - 第一次對 `9d2b548e8` 量時 (b′) 的正規式漏了 `net …` 的 session，一度誤寫「沒有差異」，已改正重跑。
 - 突變（D184，只跑相關的；log 在 `build/evidence/gyo2-inventory-i4-death/mutations/`）：批次 1～3 31/31、3b 21/21、`pvp-character-not-shown` 1/1、審查修正後 17/17 killed。
 - 既有測試改判定的五點：宣告第 6.1 節（實際改到 7 條）。
-- L1 三平台：`fe1da81c4` 的 run 48556025060 windows-x64 失敗（MSVC C4456：屍體姿勢的 lambda `pose` 遮住內側的 `pose`，警告基準比對不過），linux、macos 通過；改名 `poseOne`（`c811c0d9d`）後 `3f4e52d54` 的 run 48570313435 見 PR。
+- L1 三平台：`fe1da81c4` 的 run 48556025060 windows-x64 失敗（MSVC C4456：屍體姿勢的 lambda `pose` 遮住內側的 `pose`，警告基準比對不過），linux、macos 通過；改名 `poseOne`（`c811c0d9d`）後 `3f4e52d54` 的 run 48570313435 三平台與 CI gate 都通過（macos-arm64 第一次因 GitHub 的 runner 容量取不到而 cancelled、沒有執行，只重跑失敗的 job 後通過）。
