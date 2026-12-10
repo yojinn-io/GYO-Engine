@@ -125,3 +125,7 @@ PR 線合併前的完整重跑另外背景跑（D184）。
   - `GPUDevice.cpp` 陣列 target 的深度 pass：斷言保留 D3 的 `!pass.motion`，註解用 C2 的（陣列與 cube 陣列）。
 - 語意衝突 1 處：C2 把 `GPUTarget::array` 換成 `shape`，「是平面」改用 `!Layered()`。D3 的兩處（prepass 的 motion target、全畫面 pass 的其他 target）照同樣的寫法改，否則編不過。
 - D184：find 落在解衝突寫出的行上的突變有 0 個；`decal_mutations.json` 的 `dm-no-depth-copy` 在衝突處的上一行。GPUDevice 的 C2 與 D3 改動自動合併的部分，重跑 `shadow_mutations.json`、`taa_mutations.json`、`decal_mutations.json` 全部（Linux）。結果見下。
+- 驗證（`f75b1eaa4`）：
+  - Mac：建置 0 warning；`sdl_gpu` gpu 24/24；cpu|shader 316/316。
+  - Linux：建置 0 warning；`render.*`、`sdl_gpu.*` 44/44。突變 `shadow` 25/25、`taa` 31/31、`decal` 10/10，全部 killed。
+  - L1（run 48628225521）：三平台綠。
