@@ -982,6 +982,9 @@ TEST_CASE("compose: post-processing writes: each pass reads the current picture 
                    tonemapping->target == second && !tonemapping->viewport && tonemapping->blend == R::BlendMode::Opaque &&
                    R::CurrentPicture(hdrFxaa) == second && pictures.Of(1)->picture.second == second),
                   "[pp-write-tonemapping] tonemapping reads the picture and writes the whole second one, which becomes current");
+    const R::PassFullscreen curve = R::TonemappingPass(shaders, colour, second, std::nullopt, hdrFxaa.tonemapping, hdrFxaa.grading, R::BlendMode::Opaque);
+    CHECK_MESSAGE((hdrFxaa.tonemapping != R::Tonemapping::Method::None && tonemapping->parameters == curve.parameters),
+                  "[pp-write-tonemapping-curve] by the camera's method and grading");
     const std::optional<R::PassFullscreen> fxaa = R::CameraFxaaPass(shaders, hdrFxaa, pictures, textures);
     REQUIRE(fxaa);
     const R::ShaderAbi::FxaaParameters low = R::ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Low),

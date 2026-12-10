@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of MSAA and FXAA (render-pipeline D declaration section 2, v8-arch-gyo2-render-d2; 判定 D2-1 to D2-6; render RD〔MSAA〕, RD〔相機的畫面〕, RD-14, RD-12, RP-3, RD-4, numbers given by the main session). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ga- mutants need a GPU (label gpu, Lavapipe); the shader ones (fxaa.frag.hlsl, copy.frag.hlsl) rebuild the embedded shaders. Kept elsewhere, not repeated: a later camera's output pass replacing (cp-hdr-always-replaces, hdr_mutations.json: the same find and replace for every output pass), the picture read at its nearest texel (tm-sync-filter, hdr_mutations.json, rewritten with D2). Not added (with the reason): TAA run on a multisampled camera and SSAO likewise (neither exists yet: they come with D3 and C4, whose cases add them); the backend's count of fewer samples (whether a device takes 8 is the device's: Metal takes 8, Lavapipe 4 and counts 2, colour and depth; a case that cannot ask the device cannot tell a count left out, so sdl_gpu msaa's 8-sample case prints it and checks that the draws are drawn); the colour and its depth downgraded each by its own format, as before the D2 review (Metal and Lavapipe take the same samples for every target format, so no case here can tell it); the shader's edge threshold and its minimum swapped (no pixel of the GPU case lies between the two thresholds; the thresholds' order is guarded on the data side by aa-fxaa-lanes-swapped and aa-fxaa-thresholds-swapped); a multisampled texture made with the sampler usage (SDL's validation asserts it, SDL_gpu.c:1265-1271); FXAA's luma taken as Bevy takes it (its square root) and the first step of the edge search taken back on the uv2 side (Bevy's uv2 - offset): both survived sdl_gpu fxaa (run 2026-12-04, Lavapipe), every pixel within two of the CPU reference, so they guard nothing the case can see (the two differences from Bevy are written in fxaa.frag.hlsl's header). Added after the D2 review (Q-D2R-1 A, 2026-12-05): a later camera's output pass put on premultiplied, the backend's premultiplied blend, the tonemapping's alpha taken out and put back, FXAA's alpha filtered (ga-over-*). camera_render handing PictureNeedOf no Fxaa is not a mutant of its own: a camera with Hdr and Fxaa then has no bytes for its tonemapping, which ComposePasses asserts before render.extract's tags are reached (wrong_failure, run 2026-12-05); aa-fxaa-alone-no-picture guards the same decision where the case can see it.",
+  "description": "Declared mutants of MSAA and FXAA (render-pipeline D declaration section 2, v8-arch-gyo2-render-d2; 判定 D2-1 to D2-6; render RD〔MSAA〕, RD〔相機的畫面〕, RD-14, RD-12, RP-3, RD-4, numbers given by the main session). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ga- mutants need a GPU (label gpu, Lavapipe); the shader ones (fxaa.frag.hlsl, copy.frag.hlsl) rebuild the embedded shaders. Kept elsewhere, not repeated: a later camera's output pass replacing (cp-hdr-always-replaces, hdr_mutations.json: the same find and replace for every output pass), the picture read at its nearest texel (tm-sync-filter, hdr_mutations.json, rewritten with D2). Retired with D3's revision 1 (3.10), which took out what they broke: aa-sync-tonemapped-not-made (the picture of bytes the tonemapping wrote for FXAA: no such picture now, the tonemapping writes the camera's other picture, pp-second-every-frame and [cp-second-lazy]) and aa-hdr-fxaa-tonemaps-target (Compose's branch for Hdr and Fxaa: the order is the Systems' now, pp-fxaa-before-tonemapping). Not added (with the reason): TAA run on a multisampled camera and SSAO likewise (in their own catalogs: taa-msaa-drawn, taa_mutations.json; ssao-msaa, ssao_mutations.json); the backend's count of fewer samples (whether a device takes 8 is the device's: Metal takes 8, Lavapipe 4 and counts 2, colour and depth; a case that cannot ask the device cannot tell a count left out, so sdl_gpu msaa's 8-sample case prints it and checks that the draws are drawn); the colour and its depth downgraded each by its own format, as before the D2 review (Metal and Lavapipe take the same samples for every target format, so no case here can tell it); the shader's edge threshold and its minimum swapped (no pixel of the GPU case lies between the two thresholds; the thresholds' order is guarded on the data side by aa-fxaa-lanes-swapped and aa-fxaa-thresholds-swapped); a multisampled texture made with the sampler usage (SDL's validation asserts it, SDL_gpu.c:1265-1271); FXAA's luma taken as Bevy takes it (its square root) and the first step of the edge search taken back on the uv2 side (Bevy's uv2 - offset): both survived sdl_gpu fxaa (run 2026-12-04, Lavapipe), every pixel within two of the CPU reference, so they guard nothing the case can see (the two differences from Bevy are written in fxaa.frag.hlsl's header). Added after the D2 review (Q-D2R-1 A, 2026-12-05): a later camera's output pass put on premultiplied, the backend's premultiplied blend, the tonemapping's alpha taken out and put back, FXAA's alpha filtered (ga-over-*). camera_render handing PictureNeedOf no Fxaa is not a mutant of its own: a camera with Hdr and Fxaa then has no bytes for its tonemapping, which ComposePasses asserts before render.extract's tags are reached (wrong_failure, run 2026-12-05); aa-fxaa-alone-no-picture guards the same decision where the case can see it.",
   "mutants": [
     {
       "id": "aa-msaa-default-sample4",
@@ -39,7 +39,7 @@
         "render RD〔相機的畫面〕"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    if (!hdr && samples <= 1 && !fxaa) return std::nullopt;",
+      "find": "    if (!hdr && samples <= 1 && !antiAliased) return std::nullopt;",
       "replace": "    if (false) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Msaa and Fxaa give*",
@@ -68,7 +68,7 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    if (!hdr && samples <= 1 && !fxaa) return std::nullopt;",
+      "find": "    if (!hdr && samples <= 1 && !antiAliased) return std::nullopt;",
       "replace": "    if (!hdr && samples <= 1) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Msaa and Fxaa give*",
@@ -87,20 +87,6 @@
       "target": "gyo_render_tests",
       "cases": "render: camera pictures*",
       "expect": "\\[cp\\-multisampled\\]"
-    },
-    {
-      "id": "aa-sync-tonemapped-not-made",
-      "what": "D2-2: a need of Hdr and Fxaa made no bytes for its tonemapping to write",
-      "guards": [
-        "render-pipeline-d-declaration 判定 D2-2",
-        "render RD〔相機的畫面〕"
-      ],
-      "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "            if (need.hdr && need.fxaa) made.picture.tonemapped = make(need.output, RenderTargetFormat::Rgba8Unorm, 1);\n",
-      "replace": "",
-      "target": "gyo_render_tests",
-      "cases": "render: camera pictures*",
-      "expect": "\\[cp\\-tonemapped\\]"
     },
     {
       "id": "aa-depth-shared-across-samples",
@@ -259,31 +245,17 @@
     },
     {
       "id": "aa-msaa-no-copy",
-      "what": "D2-2: a camera with Msaa alone has no output pass (its picture never on its target)",
+      "what": "D2-2: a camera with a picture of bytes (Msaa alone) has no output pass (its picture never on its target)",
       "guards": [
         "render-pipeline-d-declaration 判定 D2-2",
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "    } else {\n        out.passes.push_back(CopyPass(shaders, picture.colour, camera.target, viewport, blend));\n    }",
-      "replace": "    }",
+      "find": "    const BlendMode blend = first ? BlendMode::Opaque : BlendMode::Premultiplied;\n    const ColourSpace space = camera.hdr ? ColourSpace::Linear : ColourSpace::Encoded;\n",
+      "replace": "    if (!camera.hdr) return;\n    const BlendMode blend = first ? BlendMode::Opaque : BlendMode::Premultiplied;\n    const ColourSpace space = camera.hdr ? ColourSpace::Linear : ColourSpace::Encoded;\n",
       "target": "gyo_render_tests",
       "cases": "compose: a multisampled camera clears*",
       "expect": "\\[aa\\-msaa\\-all\\]"
-    },
-    {
-      "id": "aa-hdr-fxaa-tonemaps-target",
-      "what": "D2-2: with Hdr and Fxaa the tonemapping written on the target (no FXAA)",
-      "guards": [
-        "render-pipeline-d-declaration 判定 D2-2",
-        "render RD-14"
-      ],
-      "file": "engine/modules/render/src/Compose.cpp",
-      "find": "    if (camera.hdr && camera.fxaa) {",
-      "replace": "    if (false) {",
-      "target": "gyo_render_tests",
-      "cases": "compose: the output pass of each*",
-      "expect": "\\[aa\\-output\\-all\\]"
     },
     {
       "id": "aa-fxaa-thresholds-swapped",
@@ -293,11 +265,11 @@
         "render RD-4"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThreshold), static_cast<std::uint8_t>(fxaa.edgeThresholdMin))",
-      "replace": "ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThresholdMin), static_cast<std::uint8_t>(fxaa.edgeThreshold))",
+      "find": "ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThreshold), static_cast<std::uint8_t>(fxaa.edgeThresholdMin),",
+      "replace": "ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThresholdMin), static_cast<std::uint8_t>(fxaa.edgeThreshold),",
       "target": "gyo_render_tests",
-      "cases": "compose: the output pass of each*",
-      "expect": "\\[aa\\-output\\-hdr\\-fxaa\\]"
+      "cases": "compose: post-processing writes*",
+      "expect": "\\[pp\\-write\\-fxaa\\]"
     },
     {
       "id": "aa-fxaa-lanes-swapped",
@@ -307,8 +279,8 @@
         "render RD-4"
       ],
       "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
-      "find": "return FxaaParameters{{FxaaEdgeThreshold(edgeThreshold), FxaaEdgeThresholdMin(edgeThresholdMin), 0.0F, 0.0F}};",
-      "replace": "return FxaaParameters{{FxaaEdgeThresholdMin(edgeThresholdMin), FxaaEdgeThreshold(edgeThreshold), 0.0F, 0.0F}};",
+      "find": "return FxaaParameters{{FxaaEdgeThreshold(edgeThreshold), FxaaEdgeThresholdMin(edgeThresholdMin), linear ? 1.0F : 0.0F, 0.0F}};",
+      "replace": "return FxaaParameters{{FxaaEdgeThresholdMin(edgeThresholdMin), FxaaEdgeThreshold(edgeThreshold), linear ? 1.0F : 0.0F, 0.0F}};",
       "target": "gyo_render_tests",
       "cases": "render: FXAA's parameters*",
       "expect": "\\[aa\\-fxaa\\-parameters\\]"
@@ -419,8 +391,8 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
-      "find": "    return float4(LinearToSrgb(mapped) * alpha, alpha);",
-      "replace": "    return float4(LinearToSrgb(mapped), alpha);",
+      "find": "return float4(mapped * alpha, alpha);",
+      "replace": "return float4(mapped, alpha);",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu msaa: a later camera*",
       "expect": "\\[ga\\-over\\-hdr\\]"

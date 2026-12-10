@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <utility>
 
 #include "engine/base/Assert.hpp"
 
@@ -111,10 +112,7 @@ const CameraPictures::Picture* CameraPictures::Of(const std::uint64_t camera) co
 }
 
 CameraPictures::Picture* CameraPictures::Of(const std::uint64_t camera) noexcept {
-    for (Picture& p : pictures) {
-        if (p.need.camera == camera) return &p;
-    }
-    return nullptr;
+    return const_cast<Picture*>(std::as_const(*this).Of(camera));
 }
 
 std::optional<TextureId> CameraPictures::DepthOf(const std::optional<TextureId>& output, const std::uint32_t samples) const noexcept {

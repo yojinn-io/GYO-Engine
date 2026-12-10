@@ -2087,9 +2087,12 @@ TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in Pos
         if (*name == "bloom_downsample.frag" && bloomAt == first.size()) bloomAt = i;
     }
     CHECK_MESSAGE((taaAt < bloomAt && bloomAt < tonemapAt && tonemapAt < first.size()), "[taa-world-order] TAA, then bloom, then tonemapping");
-    const auto* bloomPass = std::get_if<R::PassFullscreen>(&first[bloomAt]);
+    const auto* bloomPass = bloomAt < first.size() ? std::get_if<R::PassFullscreen>(&first[bloomAt]) : nullptr;
     CHECK_MESSAGE((bloomPass != nullptr && !bloomPass->inputs.empty() && bloomPass->inputs[0] == taa->target),
                   "[taa-world-bloom-reads] bloom reads what TAA wrote (the camera's current picture)");
+    const auto* tonemapPass = tonemapAt < first.size() ? std::get_if<R::PassFullscreen>(&first[tonemapAt]) : nullptr;
+    CHECK_MESSAGE((tonemapPass != nullptr && !tonemapPass->inputs.empty() && tonemapPass->inputs[0] == taa->target),
+                  "[taa-world-tonemapping-reads] tonemapping reads the current picture (TAA's, bloom added onto it), not the scene's");
     CHECK_MESSAGE(!Unwritten(first, seen.back().retained, textures), "[taa-world-rp3-reset] every picture written before it is read");
     CHECK_MESSAGE(game.Get<R::TemporalAntiAliasing>(2)->reset, "[taa-world-reset-kept] still reset at the end of the frame it was extracted in");
 

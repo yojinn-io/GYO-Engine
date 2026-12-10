@@ -55,7 +55,7 @@
     "render-c-shadow-environment-declaration 5.3 point 3",
     "判定 L4"
    ],
-   "file": "engine/modules/render/shaders/prepass_normal.frag.hlsl",
+   "file": "engine/modules/render/shaders/Prepass.hlsli",
    "find": "return float4(normal * 0.5f + 0.5f, 1.0f);",
    "replace": "return float4(normal, 1.0f);",
    "target": "gyo_sdl_gpu_tests",
@@ -87,8 +87,8 @@
     "判定 L2"
    ],
    "file": "engine/modules/render/src/Prepass.cpp",
-   "find": "PrepassNeed need{camera, output, samples, normalPrepass || ssao, std::nullopt};",
-   "replace": "PrepassNeed need{camera, output, samples, normalPrepass, std::nullopt};",
+   "find": "PrepassNeed need{camera, output, samples, normalPrepass || ssao, motion, std::nullopt};",
+   "replace": "PrepassNeed need{camera, output, samples, normalPrepass, motion, std::nullopt};",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a camera's prepass need: SSAO brings the normals; not on a multisampled camera; none without a marker",
    "expect": "\\[pp\\-need\\-ssao\\]"
