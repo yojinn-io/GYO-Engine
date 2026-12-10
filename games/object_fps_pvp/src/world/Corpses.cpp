@@ -28,11 +28,17 @@ void HashValue(K::Hasher& h, const Corpse& v) {
     HashValue(h, v.tick);
 }
 
-Base::Result<Corpse, K::KernelError> CorpseAt(const Walls& walls, const GameRules& rules, const PlayerBody& body, const std::uint64_t user,
-                                             const std::uint64_t tick) {
+Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const PlayerBody& body, const std::uint64_t user, const std::uint64_t tick,
+                                                const Walls& walls, const GameRules& rules, const HeldQuery& held, const ItemQuery& items,
+                                                CorpseSpawn& spawn, CorpseCommands& commands) {
+    const HeldItems* list = held.Get<HeldItems>(dead);
+    if (list == nullptr || list->empty()) return false;
     auto floor = GroundUnder(walls, rules, body.feet, rules.body.radius);
     if (!floor) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a corpse's ray failed: " + floor.error().message));
-    return Corpse{0, user, *floor, body.yaw, tick};
+    auto made = spawn.New(Corpse{.character = 0, .user = user, .at = *floor, .yaw = body.yaw, .tick = tick});
+    if (!made) return Base::Err(std::move(made).error());
+    for (const K::EntityId item : *list) commands.Insert(item, ItemIn{*made, items.Get<ItemIn>(item)->slot});
+    return true;
 }
 
 namespace {
@@ -61,16 +67,14 @@ N::Codec<Corpse> CorpseCodec() {
 // RB-E8). Its commands apply at the stage's end: MoveItems, later in the step, still sees the items on the dead, whose
 // requests it refuses (NotAlive) and whose items no one else reaches.
 K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>, K::Read<Owner>> players, HeldQuery held, ItemQuery items,
-                             Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, CorpseSpawn spawn,
-                             K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>> commands) {
+                             Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, CorpseSpawn spawn, CorpseCommands commands) {
     if (rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse) return {};
     const std::uint64_t now = tick->value;
     for (const K::EntityId id : players.Entities()) {
         const PlayerCombat& combat = *players.Get<PlayerCombat>(id);
         if (combat.life != sim::LifeState::Dead || combat.lifeTick != now) continue;
-        auto corpse = CorpseAt(walls, *rules, *players.Get<PlayerBody>(id), players.Get<Owner>(id)->userId, now);
-        if (!corpse) return Base::Err(std::move(corpse).error());
-        if (auto left = LeaveOnCorpse(id, *corpse, held, items, spawn, commands); !left) return left;
+        auto left = LeaveOnCorpse(id, *players.Get<PlayerBody>(id), players.Get<Owner>(id)->userId, now, walls, *rules, held, items, spawn, commands);
+        if (!left) return Base::Err(std::move(left).error());
     }
     return {};
 }

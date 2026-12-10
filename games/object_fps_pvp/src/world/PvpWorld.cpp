@@ -1415,33 +1415,40 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
 }
 
 // Match, Main/Update after LeaveOnRequest, TakeHandIns and SeatHandedIn, before SettleRounds: each player whose user
-// left the match by itself in this frame (SeatedPlayers::leavingAsDead, in the order noted) dies as a death does
-// (inventory-i4-death declaration 4.8; the user's decision, revision 6): where the death rules leave the items on a
-// corpse (items.on_death) and it holds some, they go to a corpse under its feet at this tick (LeaveOnCorpse, as
-// LeaveCorpses does) and the player alone is removed; else (the rules keep the items on the player, who is not
-// respawned, or it holds nothing) the player and its items are removed (Depart). In Main, where the decision is made:
-// the player is not kept for a fixed step (none may run in a frame), and its commands apply with the decision's, at
-// the stage's end.
+// left the match by itself (SeatedPlayers::leavingAsDead, in the order noted) dies as a death does (inventory-i4-death
+// declaration 4.8; the user's decision, revision 6): where the death rules leave the items on a corpse (items.on_death),
+// what it holds goes to a corpse under its feet at this tick (LeaveOnCorpse, as LeaveCorpses does; the weapon's reload
+// dropped, as a death drops it) and the player alone is removed; else (the rules keep the items on the player, who is
+// not respawned, or it holds nothing) the player and its items are removed (Depart). In Main, where the decision is
+// made: the player is not kept for a fixed step (none may run in a frame), and its commands apply with the decision's,
+// at the stage's end. A player seated in this very frame (SeatHandedIn answered another connection of its user after
+// seating it) is not in the Queries yet: it waits in the list for the next frame, when it and its items are.
 K::SystemResult LeaveAsDead(K::ResMut<SeatedPlayers> seated, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, HeldQuery held,
-                            ItemQuery items, Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, CorpseSpawn spawn,
-                            K::Despawn despawn, K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>> commands) {
+                            ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, Walls walls, K::Res<GameRules> rules,
+                            K::Res<WT::Tick> tick, CorpseSpawn spawn, K::Despawn despawn, CorpseCommands commands) {
     if (seated.Read().leavingAsDead.empty()) return {};
-    const std::vector<K::EntityId> leaving = std::exchange(seated->leavingAsDead, {});
-    for (const K::EntityId player : leaving) {
+    std::vector<K::EntityId> later;
+    for (const K::EntityId player : std::exchange(seated->leavingAsDead, {})) {
         const Owner* owner = players.Get<Owner>(player);
         const PlayerBody* body = players.Get<PlayerBody>(player);
-        const HeldItems* list = held.Get<HeldItems>(player);
-        // A player seated in this very frame (SeatHandedIn answered another connection of its user after seating it) is
-        // not in the Queries yet: it holds nothing they show, and departs.
-        if (owner != nullptr && body != nullptr && rules->tables.death.onDeath == sim::ItemsOnDeath::Corpse && list != nullptr && !list->empty()) {
-            auto corpse = CorpseAt(walls, *rules, *body, owner->userId, tick->value);
-            if (!corpse) return Base::Err(std::move(corpse).error());
-            if (auto left = LeaveOnCorpse(player, *corpse, held, items, spawn, commands); !left) return left;
-            despawn.Entity(player);
+        if (owner == nullptr || body == nullptr) {
+            later.push_back(player);
             continue;
+        }
+        if (rules->tables.death.onDeath == sim::ItemsOnDeath::Corpse) {
+            if (const HeldItems* list = held.Get<HeldItems>(player)) {
+                for (const K::EntityId item : *list) StopReload(timings, item);
+            }
+            auto left = LeaveOnCorpse(player, *body, owner->userId, tick->value, walls, *rules, held, items, spawn, commands);
+            if (!left) return Base::Err(std::move(left).error());
+            if (*left) {
+                despawn.Entity(player);
+                continue;
+            }
         }
         Depart(player, held, despawn);
     }
+    seated->leavingAsDead = std::move(later);
     return {};
 }
 

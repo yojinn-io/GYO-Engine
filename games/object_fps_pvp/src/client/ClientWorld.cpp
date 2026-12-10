@@ -248,7 +248,6 @@ WT::Nanoseconds StaleLimit(const SimControls& state) {
 struct FrameMirror final {
     static constexpr bool kInSummary = false;
     std::set<K::EntityId> players;
-    std::set<K::EntityId> corpses;
     std::uint64_t seen = 0;
 };
 
@@ -960,7 +959,8 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     std::map<K::EntityId, std::vector<Math::Matrix4>> modelSpace;
     std::map<K::EntityId, Placed> bodies;
     std::set<K::EntityId> living;
-    std::set<std::uint64_t> deadHere;
+    // The users whose player lies dead here, each with the tick of that death: the corpse of that death is its body.
+    std::map<std::uint64_t, std::uint64_t> deadSince;
     // Poses the body of a player or a corpse from its input, standing at its feet.
     const auto pose = [&](const K::EntityId id, const sim::AnimationInput& input) {
         PW::PlayerMotion& motion = characters->motions[id];
@@ -971,7 +971,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     };
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
-        if (combat.life == sim::LifeState::Dead) deadHere.insert(owner.userId);
+        if (combat.life == sim::LifeState::Dead) deadSince[owner.userId] = combat.lifeTick;
         if (owner.userId == user->userId && !departure->cutsceneShows) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
         // The weapon in its hand: its change of weapons and what it holds, as the Match poses it (none: no weapon, no
@@ -984,7 +984,10 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     });
     characters->corpses.clear();
     corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
-        if (shownTick < static_cast<double>(corpse.tick) || deadHere.contains(corpse.user)) return;
+        // Not before its death is shown, nor while its player still lies dead of that death (an older corpse of the user
+        // is drawn while the player lies dead again).
+        const auto dead = deadSince.find(corpse.user);
+        if (shownTick < static_cast<double>(corpse.tick) || (dead != deadSince.end() && dead->second == corpse.tick)) return;
         sim::AnimationInput input;
         input.seconds = shownSeconds;
         input.feet = corpse.at;
@@ -3231,14 +3234,11 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyFixtures(world, *snapshot);
     // The corpses, each on the entity of its id (one gone from the picture goes).
     std::set<K::EntityId> corpses;
-    for (const CorpseSnapshot& corpse : snapshot->corpses) {
-        corpses.insert(corpse.id);
-        put(corpse.id, corpse.corpse);
+    for (const CorpseSnapshot& corpse : snapshot->corpses) corpses.insert(corpse.id);
+    for (const K::EntityId shown : world.Keys<PW::Corpse>()) {
+        if (!corpses.contains(shown)) world.Despawn(shown);
     }
-    for (const K::EntityId gone : mirror.corpses) {
-        if (!corpses.contains(gone)) world.Despawn(gone);
-    }
-    mirror.corpses = std::move(corpses);
+    for (const CorpseSnapshot& corpse : snapshot->corpses) put(corpse.id, corpse.corpse);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {

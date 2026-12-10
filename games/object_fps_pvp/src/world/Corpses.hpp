@@ -26,29 +26,16 @@ namespace object_fps_pvp::world {
 namespace O = GYO::Engine::Orchestration;
 
 using CorpseSpawn = K::Spawn<K::Bundle<Corpse>>;
+using CorpseCommands = K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>>;
 
-// The corpse a player at body leaves at tick: on the floor under its feet (GroundUnder), facing as it did; the players'
-// character (0) and its user.
-[[nodiscard]] GYO::Engine::Base::Result<Corpse, K::KernelError> CorpseAt(const Walls& walls, const GameRules& rules, const PlayerBody& body,
-                                                                       std::uint64_t user, std::uint64_t tick);
-
-// Leaves what dead holds itself on a new corpse (the value given): the corpse is spawned, then each such item's ItemIn
-// names it with the item's own slot (commands: any that insert ItemIn), in one batch, so no step sees an item that is
-// nowhere. What is inside a container is not touched: it goes with the container. dead holding nothing: nothing.
-template <class Commands>
-[[nodiscard]] GYO::Engine::Base::Result<void, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const Corpse& corpse, const HeldQuery& held,
-                                                                            const ItemQuery& items, CorpseSpawn& spawn, Commands& commands) {
-    const HeldItems* list = held.Get<HeldItems>(dead);
-    if (list == nullptr || list->empty()) return {};
-    auto made = spawn.New(corpse);
-    if (!made) return GYO::Engine::Base::Err(std::move(made).error());
-    for (const K::EntityId item : *list) {
-        const ItemIn* in = items.Get<ItemIn>(item);
-        if (in == nullptr) continue;
-        commands.Insert(item, ItemIn{*made, in->slot});
-    }
-    return {};
-}
+// Leaves what dead (a player at body, of user) holds itself on a new corpse at tick: on the floor under its feet
+// (GroundUnder), facing as it did, the players' character (0) and its user. The corpse is spawned, then each such item's
+// ItemIn names it with the item's own slot, in one batch, so no step sees an item that is nowhere; what is inside a
+// container goes with the container. Whether a corpse was left: dead holding nothing leaves none.
+[[nodiscard]] GYO::Engine::Base::Result<bool, K::KernelError> LeaveOnCorpse(K::EntityId dead, const PlayerBody& body, std::uint64_t user,
+                                                                            std::uint64_t tick, const Walls& walls, const GameRules& rules,
+                                                                            const HeldQuery& held, const ItemQuery& items, CorpseSpawn& spawn,
+                                                                            CorpseCommands& commands);
 
 // Registers Corpse (decision data, never rolled back; replicated at a net's ends) and LeaveCorpses. After every
 // registration of the core and the scene kinds: their authority numbers and wire ids stay.

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <optional>
+#include <random>
 #include <set>
 
 namespace {
@@ -74,8 +75,10 @@ struct HandInSession {
     std::vector<std::unique_ptr<O::Product>> clients;
 
     explicit HandInSession(const int endpoints, const std::function<void(PW::WorldOptions&)>& adjust = HandInMatch(),
-                           const std::optional<double> holdSeconds = 30.0, std::shared_ptr<const PW::GameContent> given = nullptr)
-        : content(given ? std::move(given) : HoldContent(holdSeconds)) {
+                           const std::optional<double> holdSeconds = 30.0)
+        : HandInSession(endpoints, HoldContent(holdSeconds), adjust) {}
+    HandInSession(const int endpoints, std::shared_ptr<const PW::GameContent> given, const std::function<void(PW::WorldOptions&)>& adjust = HandInMatch())
+        : content(std::move(given)) {
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < endpoints; ++i) {
             N::MemoryLinkSettings settings;
@@ -665,7 +668,7 @@ TEST_CASE("world: keep seat: a new connection that hands in another request refu
 }
 
 TEST_CASE("world: keep seat: refusing to come back where the death rules leave a corpse: the player leaves one under it with what it held") {
-    HandInSession session(1, HandInMatch(), 30.0, FieldLeavesCorpses());
+    HandInSession session(1, FieldLeavesCorpses());
     const K::EntityId player = SeatUser(session, 0, 1, 141);
     K::World& match = session.Match();
     const std::set<K::EntityId> held = HeldSet(match, player);
@@ -745,8 +748,7 @@ TEST_CASE("world: keep seat: on the training ground a player killed in its vacan
     const K::EntityId player = PlayerOf(match, 1);
     K::EntityId nextItem = 7'000'001;
     Equip(match, player, nextItem);
-    std::set<K::EntityId> held;
-    for (const K::EntityId item : *match.Get<PW::HeldItems>(player)) held.insert(item);
+    const std::set<K::EntityId> held = HeldSet(match, player);
     REQUIRE_FALSE(held.empty());
     REQUIRE(session.FramesUntil([&] {
         return std::all_of(held.begin(), held.end(), [&](const K::EntityId item) { return session.Client(0).Get<PW::Item>(item) != nullptr; });
@@ -758,9 +760,7 @@ TEST_CASE("world: keep seat: on the training ground a player killed in its vacan
     REQUIRE(match.Get<PW::PlayerCombat>(player)->life == object_fps_pvp::sim::LifeState::Dead);
     const std::vector<K::EntityId> corpses = match.Keys<PW::Corpse>();
     REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-vacant] the player in its vacant seat leaves a corpse");
-    std::set<K::EntityId> onCorpse;
-    for (const K::EntityId item : *match.Get<PW::HeldItems>(corpses.front())) onCorpse.insert(item);
-    CHECK_MESSAGE(onCorpse == held, "[pvp-i4death-vacant] with what it held");
+    CHECK_MESSAGE(HeldSet(match, corpses.front()) == held, "[pvp-i4death-vacant] with what it held");
     session.Connect(0, 1);
     REQUIRE(session.FramesUntil([&] { return session.Connected(0) && PW::OwnPlayer(session.Client(0)) == player; }, 120));
     session.Frames(30);
@@ -896,7 +896,7 @@ TEST_CASE("world: leave: LeaveMatch: the player departs in that frame, never vac
 }
 
 TEST_CASE("world: leave: LeaveMatch where the death rules leave a corpse: the player leaves one under it with what it held") {
-    HandInSession session(1, HandInMatch(), 30.0, FieldLeavesCorpses());
+    HandInSession session(1, FieldLeavesCorpses());
     const K::EntityId player = SeatUser(session, 0, 1, 241);
     K::World& match = session.Match();
     const std::set<K::EntityId> held = HeldSet(match, player);
@@ -916,8 +916,55 @@ TEST_CASE("world: leave: LeaveMatch where the death rules leave a corpse: the pl
     CHECK(session.FramesUntil([&] { return session.Driver(0).left == 1; }, 30));
 }
 
+TEST_CASE("world: leave: a player that leaves mid-reload: the weapon on its corpse loses the reload, as at a death") {
+    HandInSession session(1, FieldLeavesCorpses());
+    const K::EntityId player = SeatUser(session, 0, 1, 261);
+    K::World& match = session.Match();
+    std::vector<K::EntityId> weapons;
+    for (const K::EntityId item : HeldSet(match, player)) {
+        if (PW::WeaponTiming* timing = match.GetMut<PW::WeaponTiming>(item)) {
+            timing->reloadEndTick = match.Resource<GYO::Engine::WorldTime::Tick>()->value + 100'000;
+            weapons.push_back(item);
+        }
+    }
+    REQUIRE_FALSE(weapons.empty());
+    Leave(match, 1);
+    session.Frames(2);
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    for (const K::EntityId weapon : weapons) {
+        REQUIRE(match.Get<PW::ItemIn>(weapon) != nullptr);
+        CHECK(match.Get<PW::ItemIn>(weapon)->holder == match.Keys<PW::Corpse>().front());
+        CHECK_MESSAGE(match.Get<PW::WeaponTiming>(weapon)->reloadEndTick == 0U, "[pvp-i4death-leave-reload] no reload left on the corpse: " << weapon);
+    }
+}
+
+// Two connections of one user hand in two requests in one frame: the first is seated, the second refused to come back
+// (SeatHandedIn answers it): the player seated in that frame leaves as dead in the next, with the items it was made with.
+TEST_CASE("world: hand-in: two waiting connections of one user hand in two requests at once: the seated player leaves as dead, nothing orphaned") {
+    HandInSession session(2, FieldLeavesCorpses());
+    const std::uint64_t user = 0x5eed0002ULL;
+    session.Connect(0, user);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0); }));
+    session.Connect(1, user);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(1); }));
+    session.Frames(5);
+    K::World& match = session.Match();
+    REQUIRE(Seated(match).waiting.size() == 2);
+    session.HandIn(0, 271);
+    session.HandIn(1, 272);
+    REQUIRE(session.FramesUntil([&] { return !session.Connected(0) && !session.Connected(1); }, 120));
+    session.Frames(2);
+    CHECK_MESSAGE(PlayersOf(match, user) == 0, "[pvp-i4death-seated-refused] the player seated in that frame is gone");
+    CHECK_MESSAGE(OrphanItems(match).empty(), "[pvp-i4death-seated-refused] no item left nowhere");
+    const std::vector<K::EntityId> corpses = match.Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-seated-refused] it leaves a corpse, as a death does");
+    CHECK_MESSAGE(!HeldSet(match, corpses.front()).empty(), "[pvp-i4death-seated-refused] with what it was made with");
+    CHECK(Seated(match).leavingAsDead.empty());
+    CHECK(session.seats->Left(user));
+}
+
 TEST_CASE("world: leave: a dead player that leaves where the death rules leave a corpse: its corpse is the one of its death") {
-    HandInSession session(1, HandInMatch(), 30.0, FieldLeavesCorpses());
+    HandInSession session(1, FieldLeavesCorpses());
     const K::EntityId player = SeatUser(session, 0, 1, 251);
     K::World& match = session.Match();
     const std::set<K::EntityId> held = HeldSet(match, player);
@@ -1080,6 +1127,118 @@ TEST_CASE("world: hand-in: a tree handed in: the receipt numbers in pre-order; a
         Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60),
         Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_3", 4, 0)})};
     CHECK_MESSAGE(out.items == expected, "[pvp-i4d-carried-out-tree]");
+}
+
+namespace {
+
+// The holder at the top of an item's tree (a player or a corpse; 0: on the ground).
+K::EntityId RootOf(K::World& world, K::EntityId item) {
+    K::EntityId root = 0;
+    for (const PW::ItemIn* in = world.Get<PW::ItemIn>(item); in != nullptr; in = world.Get<PW::ItemIn>(in->holder)) root = in->holder;
+    return root;
+}
+
+} // namespace
+
+// Conservation with deaths and departures (inventory-i4-death declaration 7.2): four users on the field play a seeded
+// random sequence of deaths (a fall), LeaveMatch, connections that end and come back with another request (refused to
+// come back), and settlements (EndRound), with the death rules keeping the items on the player or leaving a corpse. Every
+// frame each item is in one place (ItemIn or OnGround), its holder there; an item leaves the World only with its player:
+// settled, or (where the rules keep the items on the player) left as dead; where the rules leave a corpse, an item of a
+// player that left is on a corpse.
+TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and settlements, keeping the items or leaving corpses") {
+    for (const bool corpses : {false, true}) {
+        CAPTURE(corpses);
+        HandInSession session(4, corpses ? FieldLeavesCorpses() : HoldContent(30.0));
+        K::World& match = session.Match();
+        for (std::size_t i = 0; i < 4; ++i) SeatUser(session, i, i + 1, 400 + i);
+        std::mt19937 random(corpses ? 50U : 46U);
+        std::map<std::size_t, std::uint64_t> comingBack;  // endpoint -> the other request it hands in once connected
+        std::set<std::uint64_t> closed;
+        std::uint64_t nextRequest = 500;
+        std::size_t deaths = 0;
+        std::size_t leaves = 0;
+        std::size_t refusals = 0;
+        std::size_t settlements = 0;
+        for (int frame = 0; frame < 900; ++frame) {
+            // Where each item is before the frame.
+            // Where each item is before the frame: the user of the player at the top of its tree (0: a corpse, the
+            // ground).
+            std::map<K::EntityId, std::uint64_t> userBefore;
+            for (const K::EntityId id : match.Keys<PW::Item>()) {
+                const PW::Owner* owner = match.Get<PW::Owner>(RootOf(match, id));
+                userBefore[id] = owner != nullptr ? owner->userId : 0;
+            }
+            const std::size_t endpoint = random() % 4;
+            const std::uint64_t user = endpoint + 1;
+            const K::EntityId player = PlayerOf(match, user);
+            bool controlled = false;
+            for (const auto& [peer, held] : Seated(match).byPeer) controlled = controlled || (player != 0 && held == player);
+            switch (random() % 40) {
+            case 0:
+                if (player != 0 && match.Get<PW::PlayerCombat>(player)->life == object_fps_pvp::sim::LifeState::Alive) {
+                    match.GetMut<PW::PlayerBody>(player)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+                    ++deaths;
+                }
+                break;
+            case 1:
+                if (controlled && !comingBack.contains(endpoint)) {
+                    Leave(match, user);
+                    ++leaves;
+                }
+                break;
+            case 2:
+                if (controlled && !closed.contains(user) && session.clients[endpoint]) {
+                    session.Close(endpoint);
+                    closed.insert(user);
+                }
+                break;
+            case 3:
+                if (closed.contains(user) && !comingBack.contains(endpoint) && Vacant(match, user)) {
+                    session.Connect(endpoint, user);
+                    comingBack[endpoint] = nextRequest++;
+                }
+                break;
+            case 4:
+                if (controlled) {
+                    match.ResourceMut<EndRounds>()->users.push_back(user);
+                    ++settlements;
+                }
+                break;
+            default: break;
+            }
+            for (auto it = comingBack.begin(); it != comingBack.end();) {
+                if (session.clients[it->first] && session.Connected(it->first)) {
+                    session.HandIn(it->first, it->second);
+                    ++refusals;
+                    it = comingBack.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            session.Frame();
+            for (const K::EntityId id : match.Keys<PW::Item>()) {
+                const PW::ItemIn* in = match.Get<PW::ItemIn>(id);
+                const bool ground = match.Get<PW::OnGround>(id) != nullptr;
+                REQUIRE_MESSAGE((in != nullptr) != ground, "[pvp-i4death-conservation] one place, item " << id << ", frame " << frame);
+                if (in != nullptr) REQUIRE_MESSAGE(match.Alive(in->holder), "[pvp-i4death-conservation] its holder there, item " << id << ", frame " << frame);
+            }
+            for (const auto& [id, owner] : userBefore) {
+                if (match.Alive(id)) continue;
+                REQUIRE_MESSAGE(owner != 0, "[pvp-i4death-conservation] only a player's items leave the World, item " << id << ", frame " << frame);
+                const bool settled = Seated(match).settled.contains(owner);
+                const bool leftAsDead = !corpses && session.seats->Left(owner);
+                CHECK_MESSAGE((settled || leftAsDead), "[pvp-i4death-conservation] item " << id << " gone with user " << owner << ", frame " << frame);
+            }
+        }
+        // The sequence did what it is for (seed-fixed: a change of the rules that stops one of these shows here).
+        CHECK(deaths > 0);
+        CHECK(leaves > 0);
+        CHECK(refusals > 0);
+        CHECK(settlements > 0);
+        if (corpses) CHECK_MESSAGE(!match.Keys<PW::Corpse>().empty(), "[pvp-i4death-conservation] corpses left");
+        CHECK(OrphanItems(match).empty());
+    }
 }
 
 TEST_CASE("world: item requests: the codecs read back what they write; an operation or a refusal the reader does not know does not read") {
