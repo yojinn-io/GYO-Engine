@@ -4,7 +4,7 @@
 
 **狀態：等使用者核准。合併要使用者另外說「合併」。**
 
-- PR：（開 PR 後補上）
+- PR：[yojinn-io/GYO-Engine#491](https://github.com/yojinn-io/GYO-Engine/pull/491)
 - 宣告：[ui-node-entities-declaration.zh-Hant.md](ui-node-entities-declaration.zh-Hant.md)（修訂 2 第 6 節：PR-2＝B3～B5）。
 - dev_log：[2026_12_10_gyo2_ui_node_entities.zh-Hant.md](../../../dev_logs/2026_12_10_gyo2_ui_node_entities.zh-Hant.md)。
 
@@ -108,7 +108,7 @@
   - 各批的相關突變全部 killed（B3 9/9、B4 14/14）。
   - 合併前 `ui` 完整重跑：125 條中 121 條 killed，另有 4 條沒殺死：1 條建置失敗、1 條指向搬走的測試、2 條是等價突變。逐條原因與處置在 dev_log B5〈完整重跑〉。
   - 處置後目錄共 123 條。重跑受影響的 30 條，30/30 killed。
-- L1 三平台：（跑完補上）。
+- L1 三平台綠（linux-x64、windows-x64、macos-arm64；手動 dispatch，run 48652384104，`a85e7a59e`；之後只加文件）。
 - 工時：
   - B3：沒有記錄。
   - B4：約 7 h（估 12 h）。

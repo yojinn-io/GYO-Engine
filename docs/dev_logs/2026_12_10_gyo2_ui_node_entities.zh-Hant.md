@@ -343,6 +343,7 @@ PR-1（B1＋B2）合併（`40893ee2b`）。使用者 2026-12-11「合併 #475 #4
 
 - 改完把關後重新建置，沒有新警告。
 - `ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client|world_ui|asset)"` 22/22。
+- **L1 三平台綠**（linux-x64、windows-x64、macos-arm64；手動 dispatch，run 48652384104，`a85e7a59e`；之後只加文件）。
 
 ### 工時
 
