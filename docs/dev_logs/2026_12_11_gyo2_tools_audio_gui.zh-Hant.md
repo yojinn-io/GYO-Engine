@@ -37,7 +37,7 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
     - SDL 三筆（SDL、hidapi、yuv2rgb）記在 `SDL3::SDL3-static`。
   - 實際的告示（macOS、`ci-macos-x64` preset、`-DGYO_TOOLS=audio_editor:gui`、packaging ON）有 12 筆，和連結行的靜態庫一一對得上（宣告第 7.5 節第 9 點第 6 項）。toolchain 包的 `required_files` 是 `bin/gyo_audio_editor` 加上告示。
   - 合成 fixture `cmake.LicenseNotice` 抓到一個錯：generator expression 裡的 `Fixture::C` 被 `:` 切開。
-- toolchain 列與 L1 時間差：見下面「驗證」。
+- toolchain 列與 L1 時間差：見下面「驗證」的 CI 一項。
 
 ## 審查
 
@@ -66,6 +66,18 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
     - `tools-audio-preview-keeps-previous`：原始碼多了兩行，把 find 換成新寫法。
     - `tools-audio-gui-close-not-asked`：關窗的寫法改了，把 find 換成新寫法。
   - `tools-license-private-links-skipped` 第一次跑是 wrong_failure：只走 interface 時一筆都收不到，先斷在 `[license-notice-written]`。是同一個錯，expect 放寬成兩者都接受。
+- 合併 `origin/gyo2` 之後本機 ctest 318 個全過。
+- CI（PR #487，head `29c843dba`）：
+  - L1 run 48599353463 三平台都過。時間和 T1a 的基準（run 48322829065）比，用 job 的開始到結束：
+
+    | 平台 | T1a | T1b | 差 |
+    |---|---|---|---|
+    | linux-x64 | 42m07s | 43m55s | +1m48s |
+    | windows-x64 | 58m53s | 61m23s | +2m30s |
+    | macos-arm64 | 50m52s | 47m08s | −3m44s |
+
+    只有一次的量測，差在 ±4 分鐘以內，看不出登記 release 工具對 L1 的影響。L1 本來就不組包，所以這個結果符合預期。
+  - repo 沒有 `package` label，PR 加不上。改用 `workflow_dispatch` 手動跑 package-trial（run 48599345603）：toolchain 列三平台的組包、包的檢查、安裝後驗收都過（linux 37m40s、windows 47m11s、macos 44m17s）。遊戲包 object_fps_pvp、object_connect 三平台也都過，加了告示沒有弄壞它們。
 
 ## 沒做／之後
 
