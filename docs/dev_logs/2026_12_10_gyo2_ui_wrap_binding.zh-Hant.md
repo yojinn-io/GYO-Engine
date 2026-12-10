@@ -61,4 +61,13 @@ Owner：「任務卡」GYO2 主會話開的卡（#471 第 6 節的「卡 2」）
 
 ## 結果
 
-（待填）
+- 本機（Intel Mac，`test` preset，head `c16fae234` 的程式）：`ctest -L "cpu|shader"` 310／310 通過（`mac-ctest-cpu-shader.log`）。
+- L1（draft，手動 dispatch）：
+  - run 48524706334，head `c0315e03c`（審查前），linux-x64／windows-x64／macos-arm64 三平台 success。
+  - run 48535883752，head `56398972a`（審查修正後），三平台 success。
+- 時數：估 22 h，停止線 33 h；沒有碰到停止條件（`text`、`world_ui`、`ui_render`、遊戲層只在呼叫處加 `UiText&`；既有測試的期望值沒有改；`ClientTests.cpp` 只改 `ElementCentre` 的一行引數，沒碰卡 1 的檔案）。
+
+## 合併前要核准的
+
+1. 卡片判 4～8（審查後的修正與兩處行為差異）。
+2. 純淨 Code Review 的結構建議（3、4、7、8、9、10、11）本批不採、列為後續，第 5 條照宣告不採。
