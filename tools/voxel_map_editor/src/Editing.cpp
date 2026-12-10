@@ -205,7 +205,7 @@ Result<void> EditSession::FillBox(const Vec3i& corner, const Vec3i& other, const
     return {};
 }
 
-Result<void> EditSession::ApplyDocument(GridDocument next) {
+Result<void> EditSession::Replace(GridDocument next) {
     if (auto checked = CheckReadsBack(next); !checked) return checked;
     EndStroke();
     DocumentStep step{document_, next};
@@ -219,14 +219,14 @@ Result<void> EditSession::AddBlock(Block block) {
     if (document_.blocks.size() >= kMaxBlocks) return Refuse(ErrorCode::InvalidGrid, "blocks lists at most 256");
     GridDocument next = document_;
     next.blocks.push_back(std::move(block));
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::UpdateBlock(const std::size_t index, Block block) {
     if (index >= document_.blocks.size()) return Refuse(ErrorCode::InvalidGrid, "no such block");
     GridDocument next = document_;
     next.blocks[index] = std::move(block);
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::RemoveBlock(const std::size_t index) {
@@ -240,21 +240,21 @@ Result<void> EditSession::RemoveBlock(const std::size_t index) {
     for (auto& [at, chunk] : next.chunks)
         for (auto& cell : chunk)
             if (cell.block > removed) --cell.block;
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::AddShape(Shape shape) {
     if (document_.shapes.size() >= kMaxShapes) return Refuse(ErrorCode::InvalidGrid, "shapes lists at most 256");
     GridDocument next = document_;
     next.shapes.push_back(std::move(shape));
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::UpdateShape(const std::size_t index, Shape shape) {
     if (index >= document_.shapes.size()) return Refuse(ErrorCode::InvalidGrid, "no such shape");
     GridDocument next = document_;
     next.shapes[index] = std::move(shape);
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::RemoveShape(const std::size_t index) {
@@ -265,7 +265,7 @@ Result<void> EditSession::RemoveShape(const std::size_t index) {
     next.shapes.erase(next.shapes.begin() + static_cast<std::ptrdiff_t>(index));
     for (auto& block : next.blocks)
         if (block.shape > index) --block.shape;
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 DocumentChanges EditSession::TakeChanges() { return std::exchange(changes_, {}); }

@@ -22,7 +22,8 @@
 | T0 | 已合併（PR #434，2026-12-08，`1c9a7bba2`） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
 | T1a | 已合併（PR #477，2026-12-10，`84d6d2667`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log） |
 | T1b | PR #487、L1 三平台過、toolchain 列三平台過；已合併（#487、`6b677411f`，2026-12-11） | 12-10 主會話轉來開工。<br>寫完：視窗、`gui` 預設變體、`release=true`、`checks.json`。<br>**授權告示**：使用者 12-11 選 A（第 7.5 節）；修訂 3 改成「檔不在只警告」（`v8-arch-gyo2-1211-license-missing-warns`）。<br>審查：設計審查（blocker 0、should 2、nit 7）與純粹 Code Review（Opus，15 點）都做完，處理見第 7.4 節的表。<br>本機（Intel macOS）：ctest 317 全過（doctest 43 案、GUI 3 案），合併 gyo2 後 318；突變 21/21 killed。<br>CI：L1 run 48599353463 三平台過，和 T1a 的時間差在 ±4 分鐘內（dev_log）；package-trial run 48599345603（手動，repo 沒有 `package` label）toolchain 列三平台過。<br>分類與偏離見第 7.4 節 |
-| T2～T5 | 未開始 | — |
+| T2 | 本機做完，已提交；PR 與 L1 進行中 | 12-11 主會話轉來「開始 T2」。<br>寫完：編輯核心（`51bb54f49`）、`plugins/tool_shell`（audio_editor 改用）、`gui` 預設變體、`release=true`、`checks.json`、README（鍵表）。<br>審查：設計審查（blocker 0、should 3、nit 8）；純粹 Code Review 的 tool_shell 用 Fable、voxel＋audio 用 Opus，都沒有 blocker；處理見第 7.6 節的表。工具控制器記成 T5 的第一步。<br>本機（Intel macOS）：ctest 326 全過；突變：tool_shell 8/8、voxel 60/60、audio 40/40 killed。<br>tool_shell 照已核准的位置 `plugins/` 提交（主會話 12-11：只有改放 tools 側才要使用者定；若改，再追加機械式搬移的 commit）。<br>CI：未推 |
+| T3～T5 | 未開始 | — |
 
 ---
 
@@ -514,6 +515,71 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
    6. 實際的連結閉包（`audio_editor` 的 gui 變體，macOS，`ninja -t commands` 的連結行）：`libSDL3.a`、`libgyo_imgui.a`、`libgyo_yyjson.a`、`libgyo_stb_image.a`、`libgyo_ufbx.a`、`libgyo_mikktspace.a`，fast_float 是 header-only。告示的 12 筆和它一一對得上。freetype、harfbuzz、libunibreak 沒有連結，也不在告示裡。
 
 ---
+
+### 7.6 T2：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+第 7.2 節的表，T2 份（設計審查的輸入）。master 出處：`M:tests/voxel_map_editor/`（`VoxelMapEditingTests.cpp`、`VoxelMapToolsTests.cpp`、`VoxelMapChunkedTests.cpp`、`VoxelMapVisibilityTests.cpp`、`VoxelMapPickSmoke.cpp`、`CMakeLists.txt`）。gyo2 的測試在 `tests/voxel_map_editor/`（`EditingTests.cpp`、`ToolsTests.cpp`、`MapTests.cpp`、`VisibilityTests.cpp`、`GuiTests.cpp`、`CliTests.cmake`）與 `plugins/tool_shell/tests/`。
+
+| master 的測試 | 分類 | 理由／gyo2 的做法 |
+|---|---|---|
+| W1 edits（place／erase／paint、refused、box、2^20） | 照搬 | — |
+| W2 undo（一次拖曳一步、新編輯清 redo、設回原值不留步、拖曳中存檔） | 照搬 | 「存檔時有沒有寫地圖」不再從 `SaveResult.mapWritten` 看（gyo2 的 `SaveEditor` 回 `Result<void>`），改看寫出的檔 |
+| W3 pick（沿軸、斜線、負座標與偏移、從格內、平面、maxCells、壞射線） | 照搬 | — |
+| W3 pick: a cell projected to a pixel is picked back through that pixel | 改判定 | master 的 `PixelRay` 是工具自己的；gyo2 用 camera Module 的 `WorldToViewport`／`ViewportToWorld`，判定「投影到的點拾取回同一格」不變 |
+| W5 save（先格子後地圖、FileChanged／覆寫、格子寫不了地圖也不寫、地圖沒寫時下次存不誤判、空格子不存、舊 region 刪不掉時 map.json 的已知位元組跟上）、W5 open | 照搬 | — |
+| W6 preview（畫的是存檔文字經 Module 展開的結果） | 照搬 | 改用 `MapPreview::TakeChanges` 取每個 chunk 的幾何（master 用 `Revision` 比對） |
+| W7 preview（200 序列＝整份重烘、chunk 邊上的格子重畫對面的 chunk） | 照搬 | 同上 |
+| W7 palette／shapes | 照搬 | — |
+| （新）W2 一整份文件（匯入 `.gox`）是一步、讀不回的拒絕 | 新 | `EditSession::Replace`（原本內部的 `ApplyDocument` 公開） |
+| （新）W7 一次格子編輯只重畫碰到的 chunk、不重送調色盤 | 新 | 第 7.2 節 T2 的判定；突變 `tools-map-rebake-all` |
+| Tools：brush、line and stroke、shape、modes、laser、plane、pick 吸附、cancel、平面先到、ve-pick-tie、limits（扣掉擠出） | 照搬 | 線工具 `N` 是 T5，但 `LineCells`／`StrokeCells` 是筆刷 `Shift` 拉線與拖曳不留縫用的，照搬 |
+| Tools：W1 extrude、ve-feel-1 E3（線的拖曳） | 不帶（T5） | 擠出 `F` 與線工具 `N` 在 T5（第 5.2 節） |
+| map:（golden、200 序列重烘、調色盤／形狀重烘、碰到的 chunk、greedy、cullface、空地圖、Module 拒絕、region 名、存到一半、同樣兩次） | 照搬 | 已在 gyo2 的 `MapTests.cpp`（大地圖線帶過來的），重烘部分 51bb54f49 補上 |
+| markers:（三個） | 不帶 | 第 5.2 節：`markers` 不帶 |
+| Visibility（九個） | 照搬 | — |
+| `VoxelMapPickSmoke.cpp`（GPU 讀回 id 的拾取冒煙） | 改判定 | gyo2 的拾取是 CPU 射線（camera Module＋`Pick`），沒有 GPU 讀回：由 W3 的像素來回與 GUI 冒煙（預覽相機把 chunk 畫進 render target）承擔 |
+| `dependency_guard`、`dependency_guard_selftest`、`h7_scan` | 不帶 | 同 T1a：依賴由 `project.json` 與建置的登記決定，AGENTS §3 不加防誤用的守衛 |
+| core（`gyo_voxel_map_editor.core`） | 照搬 | 已在 gyo2 的 `GridTests.cpp`／`GoxImportTests.cpp` |
+| audio_editor 的對話框與關窗測試（T1b） | 搬到 tool_shell | 機制抽到共用 plugin，測試跟著搬到 `plugins/tool_shell/tests/`；audio 只留「每個對話框照目的開、選到的路徑做該做的事」與「`Unsaved` 跟著專案」 |
+| （新）Goxel 的鍵 | 新 | 第 7.2 節 S12：測試寫死 Goxel 的鍵與修飾鍵，另查同一鍵＋修飾鍵不指兩件事；突變 `tools-map-key-swapped` |
+| （新）GUI 冒煙 | 新 | 沒開檔：只畫起始畫面、沒有 3D pass；開 sample：一個進 render target 的 `Pass3D`、兩個 chunk 的 draw，在新 chunk 設一格下一幀多一個 draw、undo 後回去；關窗：沒開、沒改直接關，有沒存的改動時不關 |
+
+實作時的偏離：
+
+1. **共用 plugin `tool_shell`**（`plugins/tool_shell`，第 4.2 節第 8 點；位置待使用者定）：`ToolProduct.hpp` 的 `DescribeToolProduct`（文件 World＋渲染 World 的組法，後端單元由呼叫端傳入）與 `ToolProductUnits.cmake` 的 `gyo_tool_product_units`（同一份單元清單給每個工具的建置）；UI 相機（第一幀從 allotter 生，寫進 world_imgui 的 `ImguiCamera`，N1）；`DialogTags`（整個 World 共用的 tag 計數，兩個發送者不會撞號）；`DialogBook<Purpose>`（只認最新一次；`Failed` 後不再算等待，但同一 tag 再回來的那一次照收）與 `DrawDialogWaiting`；`CloseGuard`＋`ClosePrompt`（有沒存的改動時問；工具自己的 Quit 送 `WindowCloseRequested`；window Module 自己的關窗由 plugin 關掉）。audio_editor 改用它，刪掉自己的那份。
+2. **預覽的 chunk 是實體**：每個烘好的 chunk 留著 model（`shared_ptr<const ModelData>`，不用 `HandedModel`：被剔除後要能再畫）；被選中要畫的才是實體（`Mesh3d`＋`Aabb`），沒選中的沒有實體；只有編輯碰到的 chunk 換 model。剔除留在工具（`Visibility.hpp`，照 master）、不交給 Engine 的 `visibility` Module：工具的選法是「離軌道中心的繪製距離內、在視錐內，取最近的 `kMaxDrawnChunks` 個」，上限要在視錐之後、照離軌道中心的距離排；`CheckVisibility` 只對每個相機剔除，距離從相機量，表達不了這個上限。
+3. **預覽相機與 render target**：相機在第一個有畫面的幀用 `K::Spawn` 生；面板大小變了就重做 render target（`RenderTargets` 沒有 resize）。
+4. **開新的格子要兩步**：先選格子檔、再選地圖資料夾（每次存檔兩個一起寫）；有沒存的改動時「開啟」「新建」不能按（關窗提示只管視窗）。
+5. **`.gox` 匯入**走 `import-gox` 的預設選項，整份取代成一步（`Replace`），可 `Ctrl+Z`。
+6. **CLI 多一個 `edit <grid> <map-dir>`**：`gui` 變體開視窗，`cli` 變體報「沒有視窗」（exit 2）；沒有參數時 `gui` 開空的視窗、`cli` 報用法錯。其他子命令不變。
+7. **預覽重建對照大地圖的研究**（主會話 12-11 轉來）：`docs/architecture/plans/big-map/survey.zh-Hant.md` 第 2.4 節（Godot GridMap 只重建髒的 octant，`grid_map.cpp:512-600, 773-1007`）。GYO 的單位是 chunk（16³），重建的是「髒 chunk＋受影響的鄰接 chunk」：剔面要看隔壁的格子，Godot 的 octant 之間不剔面，所以 GYO 多這一步。`ChunksTouchedBy` 取格子所在的 chunk，再加上它貼著的那幾面的鄰接 chunk；判定是 `MapTests` 的「碰到的 chunk」和「重烘＝整份烘（200＋100 序列，逐位元組）」，加上 W7「chunk 邊上的格子會重畫對面的 chunk」。第 2.9 節的 greedy 用固定的掃描順序（`v8-arch-big-map-greedy`）：重烘和整份烘走同一個 `BakeChunk`，所以同一份格子烘出同樣的位元組。渲染和 Godot 不同：Godot 每種 item 一個 MultiMesh，GYO 烘成面，每個 chunk 一個 `Mesh3d`。分工照大地圖宣告第 48 行：烘焙、greedy、編輯留在工具，`voxel_map` Module 只讀（`ExpandVoxelChunk` 展開成頂點）。
+
+審查的處理（設計審查 Opus／high；純粹 Code Review：tool_shell 用 Fable／high（機制，記憶 12-09 的試行），voxel_map_editor 與 audio_editor 的 GUI 用 Opus／high）。三份都沒有 blocker。
+
+| 發現 | 處理 |
+|---|---|
+| 純粹（voxel）：Shape 開「stay on the start's plane」時，外框用游標的格子，寫進去的用起點平面上的格子 | 修：外框改畫最後一次寫進去的角（`drag.shown`），兩者同一個來源 |
+| 純粹（shell）：`DialogBook` 在 `Failed` 後一直等（SDL 只有 Windows 的退回路徑會再回答，`plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp:38-40`） | 修：`Failed` 後 `Waiting()` 為假，同一 tag 的下一個答案照收一次；新測試「After a failed dialog…」，突變 `tools-shell-dialog-failed-waits`，`-failed-ends` 改成守「退回的答案照收」 |
+| 純粹（shell）：`CloseGuard` 是四個 bool 的隱含狀態機，`Request` 和 `WindowCloseRequested` 重複；`Answer(bool)`；popup 的 id 等於標題 | 修：一個 `State`（Idle／Asking／Closing）；拿掉 `Request`，工具的 Quit 送 `WindowCloseRequested`；`CloseAnswer` 列舉；popup id 加上 `##tool_shell.ClosePrompt`；提示文字由 `ToolShellOptions::closeMessage` 給（不在工具的 Prepare 裡改 Resource） |
+| 純粹（shell）：`closeWhenRequested=false` 只有 `DescribeToolProduct` 設 | 修：plugin 的 Prepare 設 `WindowRequest::closeWhenRequested`；突變 `tools-shell-window-closes-itself` |
+| 純粹（shell）：UI 相機靠 order 1000 被選中，沒寫 `ImguiCamera`；`UiCamera` 與 `UiCameraOrder` 可合併 | 修：生出來就寫 `ImguiCamera::camera`；兩個 Resource 合成一個、移出公開標頭 |
+| 純粹（shell）、設計 S3：`DescribeToolProduct` 靠 `worlds[0]/[1]` 的位置、`windowed` 寫死 SDL、單元清單在 C++ 與每個工具的 CMake 各一份 | 修：`ToolProduct.hpp`（`kDocumentWorld`／`kRenderWorld`、`documentBuild`／`renderBuild`、`documentBackend`／`renderBackend`）；`gyo_tool_product_units`；tool_shell 自己的測試也用它，清單一錯先在 tool_shell 失敗 |
+| 設計 S2：視錐剔除和 `visibility` Module 重複；用 `RenderLayers=0` 當隱藏 | 部分修：不畫的 chunk 不再是實體（`RenderLayers` 是「哪個相機畫」，第二個相機會被連帶藏掉）；剔除留在工具，理由見上面第 2 點 |
+| 設計 S1、純粹（voxel）第 1、6、12 點：工具的拖曳語意散在 `EditorWindow` 的幾個 switch、只有 GUI 冒煙碰得到；跨 System 的旗標（`TakeReplaced`）與 `frame_` | 不在 T2 做，記成 T5 的第一步：抽出與 ImGui 無關的工具控制器（照 Goxel 每個工具一個 `tool_t`，`goxel/src/tools/brush.c:253-259`），拖曳語意在 CPU 上測。T2 的完成條件不需要它；T5 要加六種工具，在那之前抽最划算。主會話或使用者可推翻、改成 T2 收 |
+| 設計 N3：`EditorState` 用 `shared_ptr` | 修：`unique_ptr`（和 audio_editor 一樣） |
+| 設計 N4、純粹（voxel）第 11 點：雷射也能 Ctrl＋點吸方塊；Ctrl＋點只看 `KeyCtrl` | 修：照 Goxel（`laser.c:106` 沒有 `TOOL_ALLOW_PICK_COLOR`）雷射不吸；修飾鍵和快捷鍵同一個 `Command(io)`（Ctrl 或 Cmd） |
+| 設計 N5、純粹（voxel）第 9 點：兩個工具各寫一份「等待系統對話框／Stop waiting」 | 修：tool_shell 的 `DrawDialogWaiting` |
+| 設計 N6、純粹（shell）第 5 點：`ClosePrompt` 寫死在 update，工具要排在它前面 | 寫明在 `ToolShellPlugin.hpp` 與 `ClosePromptSystem` 的說明；不改成相對 world_imgui 的 stage（工具都用預設 stage） |
+| 純粹（shell）第 7 點：`DialogTags` 應屬 window Module | 不做：會加 window 的公開介面，超出第 4.2 節第 9 點（第 8 節的停止條件）；tag 只在同一個 World 的發送者之間要不撞號，放在 tool_shell 夠用 |
+| 純粹（shell）第 12 點：測試的全域變數、subcase 名字、`Find(1)` | 修：收成一個 `Observed`；subcase 改名；`kAtlasTexture`。測試包進 `GYO::Plugins::ToolShell`（naming 守衛 N1） |
+| 純粹（shell）第 10、11、13 點（只跑一次的 System 改用掛載條件、`SystemOptions` 的小函式重複五次、`Open`／`Pending` 的名字） | 名字改成 `Pending`；其他兩點不做（各一處早退與五行的小函式，抽出來不比現在清楚） |
+| 設計 N1、純粹（voxel）第 4 點：「要不要整份重烘」有兩處判（`DocumentChanges.whole` 與 `RebakeChunks` 比調色盤／形狀／原點），`BakedMap` 因此多帶欄位 | 不在 T2 做，登記後續：要先確認 `RebakeChunks` 的比對是不是有 `whole` 沒涵蓋的情況（開另一張圖），確認前不刪 |
+| 設計 N2：`MapPreview` 也是存檔的來源，名字只說了一半 | 不改名，登記後續（和上一列一起看；改名要動核心與測試） |
+| 純粹（voxel）第 2、5、8 點：調色盤／形狀的編輯複製整份文件、`SaveEditor` 不檢查文件與預覽一致、沒用到的 API（`FillBox`、形狀編輯）與兩種越界政策 | 不在 T2 做，登記後續：調色盤與形狀的編輯少且小；一致性與 API 的整理和 T5 的工具控制器一起做 |
+| 純粹（voxel）第 3 點：`Pick` 的平手特例 | 不改：照 master 的 ve-pick-tie（Tools 的照搬列），改成整數的穿面判定要另外驗證 |
+| 純粹（voxel）第 7、10、11 點、設計 N7：方向編碼、常數（64 MiB、相機預設）、`error_` 當成功、平行的名字陣列、鍵位寫在程式碼 | 不在 T2 做：工具內的寫法，不影響行為；鍵位搬到資料檔時第 7.2 節 S12 的測試改比預設檔（T5 以後） |
+| 純粹（voxel）第 12 點：測試名帶 W1～W7 | 不改：master 的名字（照搬列），對照 master 用 |
+| 設計 N8：tool_shell 的位置 | 交使用者（主會話已轉） |
 
 ## 8. 停止條件
 

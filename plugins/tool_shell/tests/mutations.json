@@ -1,0 +1,110 @@
+{
+ "version": 1,
+ "description": "Mutants of tool_shell (plugins/tool_shell: the file dialogs' books, the close prompt, the UI camera from the allotter, the window's own closing turned off); tools-port declaration section 7.2 (T2) and section 4.2, points 5 and 8. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); the dialog and close mutants were the audio editor's (T1b, tools-audio-dialog-*, tools-audio-close-*) before the bookkeeping moved here. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <a build with tool_shell, world_imgui and imgui_render> --cmake <cmake> --catalog plugins/tool_shell/tests/mutations.json.",
+ "mutants": [
+  {
+   "id": "tools-shell-dialog-misrouted",
+   "what": "a book takes any answer while it waits, so one sender takes another's (or an earlier request's)",
+   "guards": [
+    "tools-port-declaration 7.2 T2"
+   ],
+   "file": "plugins/tool_shell/include/plugins/tool_shell/Dialogs.hpp",
+   "find": "if (!pending_ || result.tag != pending_->tag) return std::nullopt;",
+   "replace": "if (!pending_) return std::nullopt;",
+   "target": "gyo_tool_shell_tests",
+   "cases": "A dialog's answer goes back*",
+   "expect": "CHECK_FALSE\\( a\\.Take\\(Result\\(other\\.tag"
+  },
+  {
+   "id": "tools-shell-dialog-failed-ends",
+   "what": "a Failed answer ends the request, so the answer the window's fallback sends next for the same tag is dropped",
+   "guards": [
+    "tools-port-declaration 7.2 T2 (was tools-audio-dialog-failed-ends, T1b)"
+   ],
+   "file": "plugins/tool_shell/include/plugins/tool_shell/Dialogs.hpp",
+   "find": "        if (result.outcome == Engine::Window::FileDialogOutcome::Failed && !pending_->failed) {",
+   "replace": "        if (false) {",
+   "target": "gyo_tool_shell_tests",
+   "cases": "After a failed dialog*",
+   "expect": "REQUIRE\\( chosen \\)"
+  },
+  {
+   "id": "tools-shell-close-unsaved",
+   "what": "a window with unsaved changes closes on a close request without asking",
+   "guards": [
+    "tools-port-declaration 7.2 T2"
+   ],
+   "file": "plugins/tool_shell/include/plugins/tool_shell/CloseGuard.hpp",
+   "find": "        state_ = unsaved_ ? State::Asking : State::Idle;\n        return !unsaved_;\n",
+   "replace": "        state_ = State::Idle;\n        return true;\n",
+   "target": "gyo_tool_shell_tests",
+   "cases": "With unsaved changes a close request asks*",
+   "expect": "CHECK_FALSE\\( Closing\\(\\*product\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-shell-close-unasked-answer",
+   "what": "an answer to a close nobody asked about closes the window",
+   "guards": [
+    "tools-port-declaration 7.2 T2 (was tools-audio-close-unasked-answer, T1b)"
+   ],
+   "file": "plugins/tool_shell/include/plugins/tool_shell/CloseGuard.hpp",
+   "find": "        if (state_ != State::Asking) return;\n",
+   "replace": "",
+   "target": "gyo_tool_shell_tests",
+   "cases": "An answer nobody asked for*",
+   "expect": "CHECK_FALSE\\( guard\\.TakeClosing\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-shell-close-ignored",
+   "what": "the window's close request does not reach the guard, so nothing closes the window",
+   "guards": [
+    "tools-port-declaration 7.2 T2 (was tools-audio-gui-close-ignored, T1b)"
+   ],
+   "file": "plugins/tool_shell/src/ToolShellPlugin.cpp",
+   "find": "if (!closes.Read().empty() && g.CloseRequested()) request.Get().close = true;",
+   "replace": "(void)closes;",
+   "target": "gyo_tool_shell_tests",
+   "cases": "With unsaved changes a close request asks*",
+   "expect": "CHECK\\( Closing\\(\\*product\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-shell-ui-camera-every-frame",
+   "what": "the UI camera is spawned again every frame (a new camera, and the old ones left)",
+   "guards": [
+    "tools-port-declaration 7.2 T2 (N1: the camera from the allotter)"
+   ],
+   "file": "plugins/tool_shell/src/ToolShellPlugin.cpp",
+   "find": "    if (camera.Read().entity) return {};\n",
+   "replace": "",
+   "target": "gyo_tool_shell_tests",
+   "cases": "The UI camera comes from the allotter*",
+   "expect": "CHECK\\( Document\\(\\*product\\)\\.Resource<WorldImgui::ImguiCamera>\\(\\)->camera == camera \\)"
+  },
+  {
+   "id": "tools-shell-dialog-failed-waits",
+   "what": "after a Failed answer the book still says it waits, so a tool shows the waiting line for an answer that never comes (most backends send none after a failure)",
+   "guards": [
+    "tools-port-declaration 7.2 T2 (T2 review: DialogBook)"
+   ],
+   "file": "plugins/tool_shell/include/plugins/tool_shell/Dialogs.hpp",
+   "find": "return pending_.has_value() && !pending_->failed;",
+   "replace": "return pending_.has_value();",
+   "target": "gyo_tool_shell_tests",
+   "cases": "After a failed dialog*",
+   "expect": "CHECK_FALSE\\( book\\.Waiting\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-shell-window-closes-itself",
+   "what": "the window Module's own closing stays on, so a close request closes a window with unsaved changes before the prompt",
+   "guards": [
+    "tools-port-declaration 7.2 T2 (T2 review: closeWhenRequested set by the plugin)"
+   ],
+   "file": "plugins/tool_shell/src/ToolShellPlugin.cpp",
+   "find": "        if (auto* request = world.ResourceMut<W::WindowRequest>()) request->closeWhenRequested = false;\n",
+   "replace": "",
+   "target": "gyo_tool_shell_tests",
+   "cases": "With unsaved changes a close request asks*",
+   "expect": "CHECK_FALSE\\( Closing\\(\\*product\\) \\) is NOT correct"
+  }
+ ]
+}

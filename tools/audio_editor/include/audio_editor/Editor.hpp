@@ -34,8 +34,8 @@ enum class DialogPurpose : std::uint8_t {
     ContentRoot,
 };
 
-// The editor's state behind its window, without Dear ImGui: the project, the source it names, the preview, the file
-// dialog it waits for and whether it may close. The window draws it and calls these; a test calls them directly.
+// The editor's state behind its window, without Dear ImGui: the project, the source it names, the preview, what each
+// file dialog asks for and does with its path, and whether something is unsaved. The window draws it and calls these; a test calls them directly.
 // Every message for the operator goes to Status().
 class Editor final {
 public:
@@ -60,25 +60,18 @@ public:
     void SetPath(std::string path);
 
     // ---- file dialogs
-    // The dialog to send (window's ShowFileDialog) for the purpose, under a tag of its own. Only the latest one's
-    // answer counts.
-    [[nodiscard]] GYO::Engine::Window::ShowFileDialog Ask(DialogPurpose purpose);
-    // Applies the answer to the latest dialog; answers to earlier ones and after StopWaiting are ignored. A Failed
-    // answer keeps waiting (window's FileDialogResult: one more may follow for the same tag).
-    void Answer(const GYO::Engine::Window::FileDialogResult& result);
-    [[nodiscard]] bool Waiting() const noexcept { return dialog_.has_value(); }
-    void StopWaiting() noexcept { dialog_.reset(); }
+    // The dialog to show for the purpose (window's ShowFileDialog, without its tag: the window's DialogBook gives it
+    // one, tool_shell's Dialogs.hpp).
+    [[nodiscard]] GYO::Engine::Window::ShowFileDialog DialogFor(DialogPurpose purpose) const;
+    // The path chosen in the dialog shown for the purpose.
+    void Chose(DialogPurpose purpose, const std::string& path);
+    // The dialog could not be shown; Status() says so (the window keeps waiting: one more answer may follow).
+    void DialogFailed(const std::string& error);
 
     // ---- closing
-    // The project differs from the one last opened or saved (a new editor's is the empty project).
+    // The project differs from the one last opened or saved (a new editor's is the empty project): the window asks
+    // before it closes (tool_shell's CloseGuard).
     [[nodiscard]] bool Unsaved() const;
-    // Somebody asked to close the window: true to close now; false while the operator is asked about unsaved changes
-    // (ClosePending).
-    [[nodiscard]] bool RequestClose();
-    [[nodiscard]] bool ClosePending() const noexcept { return closePending_; }
-    // The operator's answer while ClosePending: true discards the changes and closes, false keeps the window open.
-    // Without a pending request it closes nothing.
-    [[nodiscard]] bool AnswerClose(bool discard);
 
     // ---- editing
     // Keeps at least one frame: end in [1, frames], start below end. The whole source is "no end", so a project keeps
@@ -133,9 +126,6 @@ private:
     std::size_t playedFrames_{};
     std::optional<std::size_t> lastSaturated_;
 
-    std::uint64_t lastTag_{};
-    std::optional<DialogPurpose> dialog_;
-    bool closePending_{};
     std::string status_ = "Open a WAV or a project from the File menu.";
 };
 

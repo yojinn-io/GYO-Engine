@@ -207,6 +207,29 @@ TEST_CASE("W2 undo: saving during a drag saves the drag's cells as one step") {
     CHECK_FALSE(session.Modified());
 }
 
+TEST_CASE("W2 undo: a whole document (an import) replaces the map as one step; one that does not read back is refused") {
+    EditSession session(TwoBlocks());
+    REQUIRE(session.SetCell({0, 0, 0}, kCube));
+    (void)session.TakeChanges();
+    const auto before = Text(session.Document());
+    auto imported = TwoBlocks();
+    imported.Set({3, 1, 3}, kCube);
+    imported.Set({20, 0, 0}, kCube);
+    REQUIRE(session.Replace(imported));
+    CHECK(Text(session.Document()) == Text(imported));
+    CHECK(session.TakeChanges().whole);
+    REQUIRE(session.Undo());
+    CHECK(Text(session.Document()) == before);
+    REQUIRE(session.Redo());
+    CHECK(Text(session.Document()) == Text(imported));
+    // A block that names a shape the document does not have does not read back.
+    auto broken = imported;
+    broken.blocks.push_back({"lost", 99, {1, 2, 3, 255}});
+    const auto kept = Text(session.Document());
+    CHECK_FALSE(session.Replace(broken));
+    CHECK(Text(session.Document()) == kept);
+}
+
 TEST_CASE("W3 pick: along an axis, the first filled cell and the face it entered") {
     auto document = NewGrid();
     document.Set({3, 0, 0}, kCube);
@@ -704,4 +727,21 @@ TEST_CASE("W7 preview: a cell on a chunk's side redraws the chunk across it") {
         // Hidden: one face fewer (6 indices); shown again: as before.
         CHECK(changes.chunks.at({1, 0, 0})->indices.size() == (value.block != 0 ? across - 6 : across));
     }
+}
+
+TEST_CASE("W7 preview: a cell edit redraws only the chunks it touches, and not the palette") {
+    auto document = TwoBlocks();
+    document.Set({5, 5, 5}, kCube);
+    document.Set({53, 2, 53}, kCube); // chunk (3, 0, 3)
+    EditSession session(document);
+    auto preview = MapPreview::Create(document);
+    REQUIRE(preview);
+    REQUIRE(preview->TakeChanges().chunks.size() == 2);
+    REQUIRE(session.SetCell({6, 5, 5}, kCube)); // inside chunk (0, 0, 0), away from its sides
+    REQUIRE(preview->Apply(session.Document(), session.TakeChanges()));
+    const auto changes = preview->TakeChanges();
+    std::vector<Vec3i> redrawn;
+    for (const auto& [at, geometry] : changes.chunks) redrawn.push_back(at);
+    CHECK(redrawn == std::vector<Vec3i>{{0, 0, 0}});
+    CHECK_FALSE(changes.palette);
 }

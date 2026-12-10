@@ -83,6 +83,8 @@ public:
     Result<void> AddShape(Shape shape);
     Result<void> UpdateShape(std::size_t index, Shape shape);
     Result<void> RemoveShape(std::size_t index);              // refused while a block uses it
+    // The whole document as one step (an imported file); refused when it does not read back through ParseGrid.
+    Result<void> Replace(GridDocument next);
 
     [[nodiscard]] bool CanUndo() const noexcept;
     [[nodiscard]] bool CanRedo() const noexcept;
@@ -101,7 +103,6 @@ private:
     using Step = std::variant<CellStep, DocumentStep>;
 
     Result<void> ApplyCell(const Vec3i& cell, Cell value);
-    Result<void> ApplyDocument(GridDocument next);
     void Push(Step step);
 
     GridDocument document_;
