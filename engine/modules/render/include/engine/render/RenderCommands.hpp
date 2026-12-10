@@ -330,16 +330,44 @@ struct ViewCascade final {
     float farBound = 0.0F;
 };
 
+// A shadow's biases as a shader takes them (RC-C1-7): the depth bias in world units towards the light, and the normal
+// bias scaled to its shadow map, worst case on the diagonal (times sqrt 2, as Bevy's): a directional light's in texels
+// of the cascade (light.rs:867; the shader times the cascade's texel size), a point light's 2 / face size and a spot
+// light's 2 tan(outer angle) / layer size (a texel's size at one metre from the light; the shader times the distance
+// to the light, light.rs:453,569-571,689,708-710).
+struct ViewShadowBiases final {
+    float depth = 0.0F;
+    float normal = 0.0F;
+};
+
 // A directional light's shadow in one view (C declaration 2.3 point 6): its cascades (at most kMaxCascadesPerLight,
 // ShaderAbi.hpp), the layer of the view's shadow array the first one is drawn on (the next ones on the layers after
-// it), its biases (the depth bias in world units towards the light, the normal bias in texels of the cascade, already
-// times sqrt 2 as Bevy's, light.rs:867) and the part of a cascade blended with the next one.
+// it), its biases and the part of a cascade blended with the next one.
 struct ViewDirectionalShadow final {
     std::vector<ViewCascade> cascades;
     std::uint32_t firstLayer = 0;
-    float depthBias = 0.0F;
-    float normalBias = 0.0F;
+    ViewShadowBiases biases;
     float overlapProportion = 0.0F;
+};
+
+// A point light's shadow in a view (C declaration 3.3 points 3 and 6; Design Invariant RD-21): the cube of the view's
+// point shadows (ViewLighting::pointShadows; faces cube * 6 to cube * 6 + 5) its six faces are drawn on, its biases,
+// and how a face's depth follows from the distance m along the face's axis: depth = depthOfDistance.x +
+// depthOfDistance.y / m (its faces' projection, a perspective one from its near plane to its range: depth 0 near, 1
+// far; Bevy keeps its reverse-Z projection's terms the same way, shadows.wesl:44-50).
+struct ViewCubeShadow final {
+    std::uint32_t cube = 0;
+    ViewShadowBiases biases;
+    Math::Vec2 depthOfDistance{};
+};
+
+// A spot light's shadow in a view (C declaration 3.3 points 4 and 6): the layer of the view's shadow array
+// (ViewLighting::shadows) it is drawn on, its biases and world to its view's clip space (a perspective projection of
+// twice its outer angle along its direction, from its near plane to its range).
+struct ViewSpotShadow final {
+    std::uint32_t layer = 0;
+    ViewShadowBiases biases;
+    Math::Matrix4 clipFromWorld{};
 };
 
 // A directional light as a view's lighting holds it (Bevy's GpuDirectionalLight, bevy_pbr/src/render/light.rs:210):
@@ -355,7 +383,8 @@ struct ViewDirectionalLight final {
 // times its luminous intensity (candela), 1 / range^2 (its light fades to nothing at its range,
 // pbr_lighting.wesl's getDistanceAttenuation), and the cone: the unit direction it shines along, and the scale and
 // offset of the cosine to the light's axis (spot_scale, spot_offset, light.rs:1335-1336): the cone's falloff is
-// saturate(cos * spotScale + spotOffset) squared. A point light's is scale 0, offset 1: no cone.
+// saturate(cos * spotScale + spotOffset) squared. A point light's is scale 0, offset 1: no cone. Its shadow in this
+// view: none, a point light's cube or a spot light's layer.
 struct ViewPointLight final {
     Math::Vec3 position{};
     float inverseSquareRange = 0.0F;
@@ -363,6 +392,7 @@ struct ViewPointLight final {
     Math::Vec3 spotDirection{};
     float spotScale = 0.0F;
     float spotOffset = 1.0F;
+    std::variant<std::monostate, ViewCubeShadow, ViewSpotShadow> shadow;
 };
 
 // A camera's colour grading as its tonemapping takes it (render-pipeline D declaration 1.3 point 4; Bevy's
@@ -436,9 +466,11 @@ struct ViewEnvironment final {
 //
 // The shadows (C declaration 2.3 point 6): the camera's view-space depth of a world position, dot(viewDepth, (p, 1))
 // (viewFromWorld's third row, as Bevy's view_z, which picks a cascade), how the shadows are filtered (the camera's
-// ShadowFilteringMethod's value, LightingLimits.h), and the view's shadow array (a Depth array target the passes before
-// this one drew its directional lights' cascades on this frame; nullopt: none, the backend's fallback of one layer
-// cleared to far).
+// ShadowFilteringMethod's value, LightingLimits.h), the view's shadow array (a Depth array target the passes before
+// this one drew its directional lights' cascades and its spot lights' shadows on this frame; nullopt: none, the
+// backend's fallback of one layer cleared to far) and its point shadows (C declaration 3.3 point 3; view texture slot
+// 1: a Depth cube array target the passes before this one drew its point lights' cubes on this frame; nullopt: none,
+// the backend's fallback of one cube cleared to far).
 struct ViewLighting final {
     Math::Vec3 cameraPosition{};
     float exposure = 1.0F;
@@ -449,6 +481,7 @@ struct ViewLighting final {
     Math::Vec4 viewDepth{0.0F, 0.0F, 1.0F, 0.0F};
     std::uint8_t shadowFiltering = GYO_SHADOW_FILTER_GAUSSIAN;
     std::optional<TextureId> shadows;
+    std::optional<TextureId> pointShadows;
     // The camera's ambient occlusion (C declaration 5.3 point 5; view texture slot 4): a render target of format R16Float
     // the size of the pass's target, read pixel by pixel, the occlusion of the indirect light at each; nullopt: none
     // (the backend binds its white texture). A draw that does not write depth reads white (Bevy gives it to the

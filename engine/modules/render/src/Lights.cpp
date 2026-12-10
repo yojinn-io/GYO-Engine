@@ -6,6 +6,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -112,7 +113,8 @@ ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& wor
     out.right = r;
     out.up = Math::Cross(out.direction, r);
     if (light.shadowMapsEnabled) {
-        out.shadow = ExtractedShadow{light.shadowDepthBias, light.shadowNormalBias, config != nullptr ? *config : CascadeShadowConfig{}};
+        out.shadow = ExtractedDirectionalShadow{ShadowBiases{light.shadowDepthBias, light.shadowNormalBias},
+                                                config != nullptr ? *config : CascadeShadowConfig{}};
     }
     return out;
 }
@@ -120,6 +122,7 @@ ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& wor
 ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& world, const PointLight& light, const std::uint32_t layers) {
     ExtractedLight out = Punctual(entity, world, light.color, light.intensity, light.range, layers);
     out.kind = LightKind::Point;
+    if (light.shadowMapsEnabled) out.shadow = ExtractedPunctualShadow{ShadowBiases{light.shadowDepthBias, light.shadowNormalBias}, light.shadowMapNearZ};
     return out;
 }
 
@@ -130,6 +133,8 @@ ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& wor
     const float cosOuter = std::cos(light.outerAngle);
     out.spotScale = 1.0F / std::max(std::cos(light.innerAngle) - cosOuter, 1.0e-4F);
     out.spotOffset = -cosOuter * out.spotScale;
+    out.spotOuterAngle = light.outerAngle;
+    if (light.shadowMapsEnabled) out.shadow = ExtractedPunctualShadow{ShadowBiases{light.shadowDepthBias, light.shadowNormalBias}, light.shadowMapNearZ};
     return out;
 }
 
@@ -231,7 +236,8 @@ std::vector<const ExtractedLight*> DirectionalLightsFor(const ExtractedCamera& c
     return directional;
 }
 
-ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped) {
+ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped,
+                       const std::span<const PunctualShadow> shadows) {
     ViewLighting out = ViewLightingOf(camera);
     out.ambient = lights.globalAmbient;
     for (const CameraAmbient& own : lights.cameras) {
@@ -279,7 +285,12 @@ ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lig
         p.spotDirection = light->direction;
         p.spotScale = light->spotScale;
         p.spotOffset = light->spotOffset;
-        out.points.push_back(p);
+        const auto shadow = std::lower_bound(shadows.begin(), shadows.end(), light->entity,
+                                             [](const PunctualShadow& s, const std::uint64_t entity) { return s.entity < entity; });
+        if (shadow != shadows.end() && shadow->entity == light->entity) {
+            std::visit([&](const auto& own) { p.shadow = own; }, shadow->shadow);
+        }
+        out.points.push_back(std::move(p));
     }
     return out;
 }

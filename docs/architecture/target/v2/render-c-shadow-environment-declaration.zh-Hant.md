@@ -178,9 +178,9 @@
 - **RC-C1-2**：要 PCSS（軟陰影的大小隨距離變，Bevy 的 `soft_shadow_size`，feature `experimental_pbr_pcss`）→ 加欄位與 `shadow_sampling.wesl:285-312` 的做法。
 - **RC-C1-3**：陰影貼圖的記憶體或畫陰影的時間成為問題 → 照 RC-RP1（aliasing），或只在畫面裡有投影物時畫、cascade 的快取（Godot 的 shadow atlas 分區）。
 - **RC-C1-4**：要 contact shadows（Bevy 的 `contact_shadows_enabled`）→ 要 C4 的深度 prepass，另加一批。
-- **RC-C1-5**（第三輪純粹審查 S4）：「2D array 不能當深度目標」是 adapter 裡沒有名字的假設（陣列 target 走暫存深度＋複製，備用的 2D array 由 1×1 深度複製填，cube array 卻直接清）→ C2 加 cube array 的深度目標時，把「這種貼圖型別能否直接當深度目標」收成一個具名的判斷（照 `SDL_GPUTextureSupportsFormat` 與 SDL 的限制），兩條路徑由它決定；SDL 解除限制時一起拿掉膠水。
-- **RC-C1-6**（第三輪 S8）：`ExtractedShadow` 只有方向光的內容（cascade 的 config），名字卻是通用的 → C2 加點光與聚光的陰影時，改成各種光自己的部分（例如 `ExtractedDirectionalShadow`，或把各 kind 專屬的欄位做成 `std::variant`）。
-- **RC-C1-7**（第三輪 S10）：bias 經過 `DirectionalLight`、`ExtractedShadow`、`CameraShadows::Light`、`ViewDirectionalShadow`、`GpuDirectionalLight` 逐欄複製，中途 normal bias 乘了 √2 卻不換名 → C2 共用 bias 時收成一個值型別（例如 `ShadowBiases`），縮放後的值換名（例如 `normalBiasTexels`）或縮放放到最後一站。
+- **RC-C1-5**（第三輪純粹審查 S4）：「2D array 不能當深度目標」是 adapter 裡沒有名字的假設（陣列 target 走暫存深度＋複製，備用的 2D array 由 1×1 深度複製填，cube array 卻直接清）→ C2 加 cube array 的深度目標時，把「這種貼圖型別能否直接當深度目標」收成一個具名的判斷（照 `SDL_GPUTextureSupportsFormat` 與 SDL 的限制），兩條路徑由它決定；SDL 解除限制時一起拿掉膠水。 **C2 結案**（第 3.7 節第 2 點）。
+- **RC-C1-6**（第三輪 S8）：`ExtractedShadow` 只有方向光的內容（cascade 的 config），名字卻是通用的 → C2 加點光與聚光的陰影時，改成各種光自己的部分（例如 `ExtractedDirectionalShadow`，或把各 kind 專屬的欄位做成 `std::variant`）。 **C2 結案**（第 3.7 節第 3 點）。
+- **RC-C1-7**（第三輪 S10）：bias 經過 `DirectionalLight`、`ExtractedShadow`、`CameraShadows::Light`、`ViewDirectionalShadow`、`GpuDirectionalLight` 逐欄複製，中途 normal bias 乘了 √2 卻不換名 → C2 共用 bias 時收成一個值型別（例如 `ShadowBiases`），縮放後的值換名（例如 `normalBiasTexels`）或縮放放到最後一站。 **C2 結案**（第 3.7 節第 3 點）。
 - **RC-C1-8**（使用者 Q1 A，2026-12-04；排在 C2 以後）：E0／C4 讓陰影 pass 能讀材質（材質的 prepass variant）之後，補「每個物件投不投影」的開關交作者選（AGENTS §1-10；Bevy 的 `NotShadowCaster` 與材質的 `shadows_enabled`、Godot 的 `depth_prepass_alpha` 都有）。
 
 ### 2.7 停止條件
@@ -421,6 +421,21 @@
 - 停止條件：同 C1（第 2.7 節），另加：cube array 的深度目標或取樣在 Lavapipe／Metal 做不到 → 停下報實測；L4 的六個方向對不上、修兩輪還對不上 → 停下（先查別家）。時間 1.5 倍＝30 h。突變超過 10 個 → 停下。
 - 估時：14～20 h（總宣告第 5.1 節是 12～18 h）。
 - 不做：雙拋物面與 shadow atlas（Godot，RC-C1-3）；軟陰影（Bevy 的 `soft_shadows_enabled`，RC-C1-2）；PvP 開陰影。
+
+### 3.7 實作補充（C2，2026-12-10）
+
+程式和本節不一致時以程式為準；下面是實作時才定、或和第 3.3～3.6 節寫的不同的地方。
+
+1. **`GpuPointLight` 64 → 160 bytes**（第 3.3 節第 6 點寫 144）：原有 64 bytes 之後是 `int4 shadow`（x＝點光的 cube 序號或聚光的 array 層，−1＝沒有；y＝種類，`kPointShadowCube` 0、`kPointShadowSpot` 1）、`float4 shadowBiases`（x depth bias、y 已乘好的 normal bias、z w＝點光的「距離換深度」兩個係數）、`float4 clipFromWorld[4]`（聚光的矩陣，四個 column）。宣告的「近與遠」換成「距離換深度」：點光的深度是 `z + w / m`（m＝面的軸向距離，Chebyshev），由 `DepthOfDistance(near, range)` 在 CPU 算好，shader 不重做投影；多出的 16 bytes 是種類與對齊。256 盞是 40 KB。聚光的矩陣放在 struct 裡（不另開陣列）：SPIRV-Cross 直接載入向量陣列成員會排錯（第 4.8 節 C3 的根因），整個 struct 載入是對的。
+2. **cube array 也走暫存深度＋複製**（第 3.3 節第 3 點）：SDL 3.4 讓 cube array 當深度目標，但 Direct3D 12 後端為每一層做的 DSV 都是 `TEXTURE2D`、第 0 片（`SDL_gpu_d3d12.c:3598-3602`，#538 已記），畫哪一面都落在第一面。所以點光的 cube array 和方向光的 array 一樣只當取樣用，每面先畫在 2D 暫存深度再複製進那一層（`GPUTarget::shape`、`RecordPassDepth`）。RC-C1-5（「有層的 target 直接畫」）因此結案：兩種有層的 target 都不直接畫，SDL 修好之前不再分路。
+3. **RC-C1-6、RC-C1-7 在 C2 做**：抽出的陰影改成依種類的 variant（`ExtractedShadow`＝`monostate`／`ExtractedDirectionalShadow`（bias＋cascade 設定）／`ExtractedPunctualShadow`（bias＋近面））；bias 分成作者單位的 `ShadowBiases` 與 shader 收的 `ViewShadowBiases`（已乘 √2、`2 / size`、`2 tan(outer) / size`），方向光的 `ViewDirectionalShadow` 也改用它（C1 的測試跟著改欄位名，判定的值不變）。
+4. **pass 的 `lodPosition` 是光的位置**：點光與聚光的 view 各相機共用（`beforeCameras`），沒有一台相機可以拿來選 LOD；用光的位置。Bevy 的點光與聚光用主相機的 `lod_view_world_position`（`ShadowLodOrigin` 可改），這裡不跟：共用的 view 若用某一台相機，其他相機看到的影子和它們的網格 LOD 不一致。
+5. **depth clamp 照樣開**（第 3.3 節第 5 點寫「不開」）：C1 之後所有網格 pipeline 都 clamp、`PassDepth` 沒有開關（C1 第 2.12 節）；比近面還近的投影物畫在近面（擋光），在光後面的（clip w < 0）照樣被裁掉。`PointLight` 的近面註解照這個寫。
+6. **哪幾盞有陰影另加一條件**：近面要在 (0, range) 之內（`PlanPunctualShadows`），不然沒有投影可畫；這種燈不算進 `ShadowMapsDropped`（不是沒位置，是設定畫不出來）。
+7. **view 的貼圖格 1 開始用**：內建的 `StandardMaterial`（與 forward decal）讀格 0、1、2、3、4（＋decal 的 5），光移到 t9、t10。`GYO_VIEW_POINT_SHADOWS` 旗標。後端：格 1 綁 pass 的 `pointShadows`，必須是 CubeArray target、格 0 必須是 Array target，不是就跳過並計數（同 C1 的 `[gs-array-plane]`）；沒有 GPU 貼圖時綁備用的並寫原因。
+8. **備用的陰影貼圖改成每一層都是遠面**（缺陷，C2 發現，也影響 C1）：C1 的備用 array 只有 1 層、備用 cube array 只有 1 個 cube；光的層號或 cube 序號 ≥ 1（第二個 cascade 起、聚光、第二盞點光）時讀出界，Metal 讀成 0（全黑）。改成 1×1 的 256 層 array 與 42 個 cube（`kFallbackShadowLayers`、`kFallbackPointShadowLayers`，約 2 KB），不改 shader。重現：`[gps-fallback-lit]`（改前失敗）、`[gs-array-fallback-layer]`；既有判定 `[gs-fallback-layers]` 的層數 1／6 → 256／252（守的性質「備用貼圖每層都是遠面」不變，讀的層變多）。
+9. **突變照第 3.5 節的 10 個**：「範圍球的剔除」的判定原本用超出遠面的物件，遠面已經擋掉，剔除拿掉也抓不到；改成「在面的視錐內、但在範圍球外」（`[ps-casts-range]`）。「遠面不是 range」與「聚光不接在 cascade 後」各加一個判定（`[ps-plan-views]`、`[re-spot-after-cascades]`）。「Chebyshev 換成歐氏距離」在只畫遮擋物的場景裡比不出差別（地面不在 cube 裡），加 `[gps-depth-along-axis]`（地面正後方的一整片投影物不能遮到地面）。備用貼圖的缺陷沒有加突變（門檻 10，超過要停）；改前失敗的 `[gps-fallback-lit]` 是重現的證據。
+10. **L4 的 GPU 場景**：沿用 C1 的 8×8 畫面，地面在 z 0.5、點光離地 1 單位；地面上不同像素落在不同的面（±X、±Y、+Z；−Z 用翻面的地面與另一側的光），每面一個不對稱的遮擋物，判「該面的像素只剩環境光、其他像素（含鏡像位置）都亮」。光與陰影都由 render 的 `ExtractLight`＋`PlanPunctualShadows` 產生（面、view、bias 和產品走同一條）。六面第一次就對齊（±Z 不對調得到確認）；第一次跑失敗是測試自己把畫面的 row 當成世界的 y（row 0 是 y 7.5）。`NotShadowCaster` 與「`range` 外」在 CPU 判（`CastersFor` 共用、`[sh-casts-not-caster]`、`[ps-casts-range]`），GPU 加 `NotShadowReceiver`、cube 序號、聚光的層、Gaussian、備用與錯形狀的 target。
 
 ## 4. C3 小宣告：skybox、IBL（`render-sky-ibl`）
 

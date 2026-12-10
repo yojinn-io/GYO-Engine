@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "engine/render/LightingLimits.h"
 #include "engine/render/ViewTextures.h"
@@ -402,6 +403,9 @@ struct GpuView final {
 };
 static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) +
                                      sizeof(float[4]) + sizeof(float[3][4]) + 16 * sizeof(float));
+// A point or spot light's shadow kinds (GpuPointLight::shadow's y; C declaration 3.3 point 6).
+inline constexpr std::int32_t kPointShadowCube = 0;
+inline constexpr std::int32_t kPointShadowSpot = 1;
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -410,8 +414,16 @@ struct GpuPointLight final {
     float spotDirectionScale[4];
     // x the cone's offset; y, z, w 0.
     float spotOffset[4];
+    // x its shadow's cube of the point shadows or layer of the shadow array (-1: no shadow), y its kind
+    // (kPointShadowCube, kPointShadowSpot); z, w 0.
+    std::int32_t shadow[4];
+    // x the depth bias, y the normal bias (scaled, ViewShadowBiases), z, w a cube's depth of a distance (x + y / m,
+    // ViewCubeShadow::depthOfDistance); a spot light's z, w 0.
+    float shadowBiases[4];
+    // A spot light's world to its view's clip space (ViewSpotShadow::clipFromWorld; a point light's 0).
+    float clipFromWorld[16];
 };
-static_assert(sizeof(GpuPointLight) == 64);
+static_assert(sizeof(GpuPointLight) == 64 + 32 + 64);
 // A view's lighting as its first buffer holds it (at most kMaxDirectionalLights directional lights: the view holds no
 // more, ViewLighting).
 // The rows of a rotation's upper 3 x 3 (w 0), as the shaders turn a direction (three dots): matrix is column-major
@@ -452,8 +464,8 @@ inline void RotationRows(const Math::Matrix4& matrix, float (&rows)[3][4]) noexc
         g.colour[2] = d.colour.z;
         if (!d.shadow) continue;
         const ViewDirectionalShadow& shadow = *d.shadow;
-        g.shadowBiases[0] = shadow.depthBias;
-        g.shadowBiases[1] = shadow.normalBias;
+        g.shadowBiases[0] = shadow.biases.depth;
+        g.shadowBiases[1] = shadow.biases.normal;
         g.shadowBiases[2] = shadow.overlapProportion;
         const std::size_t cascades = shadow.cascades.size() < kMaxCascadesPerLight ? shadow.cascades.size() : kMaxCascadesPerLight;
         g.shadow[0] = static_cast<std::int32_t>(shadow.firstLayer);
@@ -479,10 +491,28 @@ inline void RotationRows(const Math::Matrix4& matrix, float (&rows)[3][4]) noexc
     return out;
 }
 [[nodiscard]] inline GpuPointLight ToGpu(const ViewPointLight& light) noexcept {
-    return GpuPointLight{{light.position.x, light.position.y, light.position.z, light.inverseSquareRange},
-                         {light.colour.x, light.colour.y, light.colour.z, 0.0F},
-                         {light.spotDirection.x, light.spotDirection.y, light.spotDirection.z, light.spotScale},
-                         {light.spotOffset, 0.0F, 0.0F, 0.0F}};
+    GpuPointLight out{{light.position.x, light.position.y, light.position.z, light.inverseSquareRange},
+                      {light.colour.x, light.colour.y, light.colour.z, 0.0F},
+                      {light.spotDirection.x, light.spotDirection.y, light.spotDirection.z, light.spotScale},
+                      {light.spotOffset, 0.0F, 0.0F, 0.0F},
+                      {-1, 0, 0, 0},
+                      {},
+                      {}};
+    if (const auto* cube = std::get_if<ViewCubeShadow>(&light.shadow)) {
+        out.shadow[0] = static_cast<std::int32_t>(cube->cube);
+        out.shadow[1] = kPointShadowCube;
+        out.shadowBiases[0] = cube->biases.depth;
+        out.shadowBiases[1] = cube->biases.normal;
+        out.shadowBiases[2] = cube->depthOfDistance.x;
+        out.shadowBiases[3] = cube->depthOfDistance.y;
+    } else if (const auto* spot = std::get_if<ViewSpotShadow>(&light.shadow)) {
+        out.shadow[0] = static_cast<std::int32_t>(spot->layer);
+        out.shadow[1] = kPointShadowSpot;
+        out.shadowBiases[0] = spot->biases.depth;
+        out.shadowBiases[1] = spot->biases.normal;
+        for (std::size_t v = 0; v < 16; ++v) out.clipFromWorld[v] = spot->clipFromWorld.values[v];
+    }
+    return out;
 }
 
 // ---- The built-in PBR material (render-pipeline declaration 19.3 point 4; Design Invariant RD-18; StandardMaterial.hpp):

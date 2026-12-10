@@ -111,6 +111,11 @@ std::uint32_t GrowTo(const std::uint64_t need) noexcept {
 
 // A cube's faces, its layers in SDL_GPU (SDL_gpu.h:923-927).
 constexpr std::uint32_t kCubeFaces = R::TextureFaces(R::TextureShape::Cube);
+// The layers of the view's shadows' and point shadows' fallbacks: every layer an Array target holds and every whole
+// cube a CubeArray target holds, so a light's layer or cube reads far wherever it is (out of a texture's layers a
+// sample is not defined: Metal's reads 0, shadowed).
+constexpr std::uint32_t kFallbackShadowLayers = R::kMaxTargetLayers;
+constexpr std::uint32_t kFallbackPointShadowLayers = R::kMaxTargetLayers / kCubeFaces * kCubeFaces;
 
 // SDL's format of a render format (SDL_gpu.h:767, :824).
 SDL_GPUTextureFormat SDLTextureFormat(const R::TextureFormat format) noexcept {
@@ -200,12 +205,14 @@ struct GPUTarget {
     std::vector<bool> layerPictures;
     // A Depth target (the device's depth format): drawn on by depth-only passes and as a 3D pass's depth.
     bool isDepth = false;
-    // An Array target's layers (render's TargetShape::Array, a Depth target); a plane's 1. SDL_GPU 3.4 makes no 2D array
-    // a depth target (SDL_gpu.c:1346-1348), so its texture is a 2D array only sampled, and a depth-only pass draws on
-    // depth (a 2D depth of the same size, its scratch) and copies it into its layer (RecordPassDepth). Glue of this
-    // adapter alone: the data side and the shaders see one array (C declaration 2.3 point 8); it goes once SDL takes a
-    // 2D array as a depth target.
-    bool array = false;
+    // How its pictures are laid out (render's TargetShape) and its layers (a plane's 1). An Array or CubeArray target (a
+    // Depth target) is not drawn on as depth by SDL_GPU 3.4 on every backend: it makes no 2D array a depth target
+    // (SDL_gpu.c:1346-1348), and its Direct3D 12 backend makes each layer's depth view of a cube array without its slice
+    // (SDL_gpu_d3d12.c:3598-3602: every layer drawn would land on the first; #538). So its texture is only sampled (a 2D
+    // array, a cube array), and a depth-only pass draws on a 2D depth of the same size (its scratch) and copies it into
+    // its layer (RecordPassDepth). Glue of this adapter alone: the data side and the shaders see one array (C
+    // declaration 2.3 point 8, 3.3 point 3); it goes once SDL draws on a layer of each as a depth target.
+    R::TargetShape shape = R::TargetShape::Plane;
     std::uint32_t layers = 1;
     // What its colours stand for (render's ColourSpaceOf) and whether it samples as linear light (SampledAsLinear).
     R::ColourSpace space = R::ColourSpace::Encoded;
@@ -224,6 +231,9 @@ struct GPUTarget {
     std::uint32_t levels = 1;
     // A compute pass may write it (render's RenderTargetDesc::storage: SDL's COMPUTE_STORAGE_WRITE usage).
     bool storage = false;
+
+    // Its pictures are layers (an Array or a CubeArray target), drawn through its scratch depth.
+    [[nodiscard]] bool Layered() const noexcept { return shape != R::TargetShape::Plane; }
 };
 
 // One of the view's textures where a pass has none (render's ShaderAbi.hpp, kViewTextures; C declaration 1.2 point 1),
@@ -239,12 +249,13 @@ struct Sampled {
     R::TextureFilter filter = R::TextureFilter::Linear;
     // Its texels are linear light (else bytes).
     bool linear = false;
-    // An Array target's (a shader samples it as an array, not as a plane).
-    bool array = false;
+    // A target's shape (an Array target's, a shader samples as an array; a CubeArray target's, as an array of cubes by
+    // a direction).
+    R::TargetShape shape = R::TargetShape::Plane;
     // A cube texture's (sampled by a direction: a view's environment, a pass's sky).
     bool cube = false;
     // One picture a draw, a material or a pass samples by its coordinates.
-    [[nodiscard]] bool Plane() const noexcept { return !array && !cube; }
+    [[nodiscard]] bool Plane() const noexcept { return shape == R::TargetShape::Plane && !cube; }
 };
 
 struct Pipeline {
@@ -514,8 +525,9 @@ struct GPUDevice::State {
     SDL_GPUSampler* comparison = nullptr;
     GPUTexture white;
     // The view's textures where a pass has none (render's ShaderAbi.hpp, kViewTextures; C declaration 1.2 point 1), each
-    // made apart (MakeViewFallbacks): an array of one layer and a cube array of one cube, both cleared to far (lit),
-    // and a black cube (no environment light, its two slots); the white texture stands for no ambient occlusion.
+    // made apart (MakeViewFallbacks): an array and a cube array of 1x1 layers, as many as a target holds
+    // (kFallbackShadowLayers, kFallbackPointShadowLayers), all far (lit), and a black cube (no environment light, its two
+    // slots); the white texture stands for no ambient occlusion.
     ViewFallback fallbackShadows;
     ViewFallback fallbackPointShadows;
     ViewFallback fallbackEnvironment;
@@ -635,12 +647,12 @@ struct GPUDevice::State {
     std::optional<Sampled> SampledOf(const R::TextureId id) const {
         if (id.value == 0) return Sampled{white.texture, R::TextureFilter::Linear, false};
         if (const auto it = textures.find(id.value); it != textures.end()) {
-            return Sampled{it->second.texture, it->second.filter, it->second.linear, false, it->second.cube};
+            return Sampled{it->second.texture, it->second.filter, it->second.linear, R::TargetShape::Plane, it->second.cube};
         }
         if (const auto it = targets.find(id.value);
             it != targets.end() && it->second.texture != nullptr && (it->second.picture || frameDraws.Drew(id.value))) {
             // A Depth target between its texels: the nearest (RenderTargetFormat::Depth).
-            return Sampled{it->second.texture, it->second.isDepth ? R::TextureFilter::Nearest : it->second.filter, it->second.linear, it->second.array};
+            return Sampled{it->second.texture, it->second.isDepth ? R::TextureFilter::Nearest : it->second.filter, it->second.linear, it->second.shape};
         }
         return std::nullopt;
     }
@@ -1072,8 +1084,9 @@ struct GPUDevice::State {
                                        const std::uint32_t layers, const SDL_GPUTextureUsageFlags usage, const SDL_GPUTextureFormat format,
                                        std::string& error, const std::uint32_t levels = 1) const {
         if (!SDL_GPUTextureSupportsFormat(device, format, type, usage)) {
-            error = type == SDL_GPU_TEXTURETYPE_2D_ARRAY ? "the device does not support this texture format for this usage as an array"
-                                                    : "the device does not support this texture format for this usage as a cube";
+            error = type == SDL_GPU_TEXTURETYPE_2D_ARRAY     ? "the device does not support this texture format for this usage as an array"
+                    : type == SDL_GPU_TEXTURETYPE_CUBE_ARRAY ? "the device does not support this texture format for this usage as a cube array"
+                                                             : "the device does not support this texture format for this usage as a cube";
             return nullptr;
         }
         SDL_GPUTextureCreateInfo info{};
@@ -1226,9 +1239,10 @@ struct GPUDevice::State {
                                : (multisampled ? SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : kTargetUsage)) |
                     (t.storage ? SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE : SDL_GPUTextureUsageFlags{0});
                 t.levels = std::min(t.askedLevels, R::TextureMaxLevels(t.size.width, t.size.height));
-                t.texture = t.array ? MakeLayeredTexture(SDL_GPU_TEXTURETYPE_2D_ARRAY, t.size.width, t.size.height, t.layers,
-                                                         SDL_GPU_TEXTUREUSAGE_SAMPLER, t.format, tally.lastRefusal)
-                                    : MakeTexture(t.size.width, t.size.height, usage, t.format, t.samples, tally.lastRefusal, t.levels);
+                t.texture = t.Layered() ? MakeLayeredTexture(t.shape == R::TargetShape::Array ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_CUBE_ARRAY,
+                                                             t.size.width, t.size.height, t.layers, SDL_GPU_TEXTUREUSAGE_SAMPLER, t.format,
+                                                             tally.lastRefusal)
+                                        : MakeTexture(t.size.width, t.size.height, usage, t.format, t.samples, tally.lastRefusal, t.levels);
                 t.picture = false;
                 t.layerPictures.assign(t.layers, false);
                 if (t.texture == nullptr) {
@@ -1244,7 +1258,7 @@ struct GPUDevice::State {
                 made.id = target->id.value;
                 made.filter = target->desc.filter;
                 made.isDepth = target->desc.format == R::RenderTargetFormat::Depth;
-                made.array = target->desc.shape == R::TargetShape::Array;
+                made.shape = target->desc.shape;
                 made.layers = target->desc.layers;
                 made.format = SDLTargetFormat(target->desc.format, depthFormat);
                 made.space = R::ColourSpaceOf(target->desc.format);
@@ -1877,7 +1891,7 @@ struct GPUDevice::State {
     using HeldTexture = std::unique_ptr<SDL_GPUTexture, TextureRelease>;
 
     // The view's fallbacks (ViewFallback), made with their own command buffer: the shadows' and the point shadows' filled
-    // from a cleared 1x1 depth (no 2D array is a depth target, GPUTarget::array; a cube's faces are not cleared one by one
+    // from a cleared 1x1 depth (no 2D array is a depth target, GPUTarget::shape; a cube's faces are not cleared one by one
     // either: SDL 3.4's Direct3D 12 backend makes each face's depth view without its slice, so every face's clear lands on
     // the first, #538; v8-arch-gyo2-d3d12-pipeline B1), the environment's uploaded black. Each the device cannot make (or fill) is refused alone, with what the device could not do; the
     // command buffer refused, all of them.
@@ -1887,9 +1901,10 @@ struct GPUDevice::State {
         std::string shadowsRefused;
         std::string pointShadowsRefused;
         std::string environmentRefused;
-        HeldTexture shadows = hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_2D_ARRAY, 1, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER, depthFormat, shadowsRefused));
-        HeldTexture pointShadows =
-            hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE_ARRAY, 1, 1, kCubeFaces, SDL_GPU_TEXTUREUSAGE_SAMPLER, depthFormat, pointShadowsRefused));
+        HeldTexture shadows = hold(
+            MakeLayeredTexture(SDL_GPU_TEXTURETYPE_2D_ARRAY, 1, 1, kFallbackShadowLayers, SDL_GPU_TEXTUREUSAGE_SAMPLER, depthFormat, shadowsRefused));
+        HeldTexture pointShadows = hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE_ARRAY, 1, 1, kFallbackPointShadowLayers, SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                                                           depthFormat, pointShadowsRefused));
         HeldTexture environment = hold(MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE, 1, 1, kCubeFaces, SDL_GPU_TEXTUREUSAGE_SAMPLER,
                                                           SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, environmentRefused));
         // The far depth the shadows' and the point shadows' layers are copied from, let go when this returns (SDL keeps it
@@ -1945,8 +1960,8 @@ struct GPUDevice::State {
             }
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
             std::vector<std::pair<SDL_GPUTexture*, std::uint32_t>> fills;
-            if (shadows) fills.emplace_back(shadows.get(), 1U);
-            if (pointShadows) fills.emplace_back(pointShadows.get(), kCubeFaces);
+            if (shadows) fills.emplace_back(shadows.get(), kFallbackShadowLayers);
+            if (pointShadows) fills.emplace_back(pointShadows.get(), kFallbackPointShadowLayers);
             for (const auto& [texture, layers] : fills) {
                 for (std::uint32_t layer = 0; layer < layers; ++layer) {
                     SDL_GPUTextureLocation farSource{};
@@ -2000,15 +2015,15 @@ struct GPUDevice::State {
         }
     }
     // The view's textures a shader reads (viewTextures, a set of bits: render's ShaderAbi.hpp, kViewTextures), in
-    // their slot order, each with its sampler: the pass's shadow array for the shadows when it has one to sample, its
-    // ambient occlusion for a draw in its camera's prepass (inPrepass: render's InPrepass; the rest is not in the depth
-    // the occlusion is worked out from, Bevy's mesh.rs:3591-3594), its environment's cubes (linear, between levels too),
-    // else each slot's fallback (no shadow, no point shadow, no environment light, no occlusion), and its prepass depth
-    // (no fallback). false, and why: a slot it reads has neither (the device could not make its fallback; the camera has
-    // no prepass depth, or it has no picture here), or the pass's shadow array is not an array target, or it, the
-    // occlusion or the prepass depth is its own target (the
-    // data's error). A shadow array or an occlusion with no GPU texture or no picture here is not an error of the draw:
-    // the fallback is bound, and why goes in note.
+    // their slot order, each with its sampler: the pass's shadow array and point shadows when it has them to sample,
+    // its ambient occlusion for a draw in its camera's prepass (inPrepass: render's InPrepass; the rest is not in the
+    // depth the occlusion is worked out from, Bevy's mesh.rs:3591-3594), its environment's cubes (linear, between levels
+    // too), else each slot's fallback (no shadow, no point shadow, no environment light, no occlusion), and its prepass
+    // depth (no fallback). false, and why: a slot it reads has neither (the device could not make its fallback; the
+    // camera has no prepass depth, or it has no picture here), or the pass's shadow array is not an array target, its
+    // point shadows not a cube array target, or one of them, the occlusion or the prepass depth is its own target (the
+    // data's error). Shadows or an occlusion with no GPU texture or no picture here are not an error of the draw: the
+    // fallback is bound, and why goes in note.
     bool AppendViewTextures(const std::uint32_t viewTextures, const R::ViewLighting& lighting, const bool inPrepass, const R::PassWrites& writes,
                             std::vector<SDL_GPUTextureSamplerBinding>& out, std::string& note) const {
         for (std::uint32_t slot = 0; slot < Abi::kViewTextures; ++slot) {
@@ -2022,7 +2037,7 @@ struct GPUDevice::State {
                     return false;
                 }
                 const auto target = targets.find(lighting.shadows->value);
-                if (target != targets.end() ? !target->second.array : textures.contains(lighting.shadows->value)) {
+                if (target != targets.end() ? target->second.shape != R::TargetShape::Array : textures.contains(lighting.shadows->value)) {
                     note = "a view's shadow array is a plane, not an array target";
                     return false;
                 }
@@ -2031,6 +2046,22 @@ struct GPUDevice::State {
                     continue;
                 }
                 note = "a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound";
+            }
+            if (slot == Abi::kViewPointShadowsTexture && lighting.pointShadows) {
+                if (SamplesOwnTarget(writes, *lighting.pointShadows)) {
+                    note = "a view's point shadows are its pass's target";
+                    return false;
+                }
+                const auto target = targets.find(lighting.pointShadows->value);
+                if (target != targets.end() ? target->second.shape != R::TargetShape::CubeArray : textures.contains(lighting.pointShadows->value)) {
+                    note = "a view's point shadows are not a cube array target";
+                    return false;
+                }
+                if (const std::optional<Sampled> cubes = SampledOf(*lighting.pointShadows)) {
+                    out.push_back(SDL_GPUTextureSamplerBinding{cubes->texture, sampler});
+                    continue;
+                }
+                note = "a view's point shadows have no GPU texture or no picture here: the fallback (no shadow) is bound";
             }
             if (slot == Abi::kViewAmbientOcclusionTexture && lighting.ambientOcclusion && inPrepass) {
                 if (SamplesOwnTarget(writes, *lighting.ambientOcclusion)) {
@@ -2056,7 +2087,7 @@ struct GPUDevice::State {
                     note = "a view's prepass depth is its pass's target";
                     return false;
                 }
-                if (const std::optional<Sampled> prepassDepth = SampledOf(*lighting.prepassDepth); prepassDepth && !prepassDepth->array) {
+                if (const std::optional<Sampled> prepassDepth = SampledOf(*lighting.prepassDepth); prepassDepth && prepassDepth->Plane()) {
                     out.push_back(SDL_GPUTextureSamplerBinding{prepassDepth->texture, sampler});
                     continue;
                 }
@@ -2112,14 +2143,14 @@ struct GPUDevice::State {
     }
 
     // Records one PassDepth on its Depth target (on): cleared to 1 unless the pass keeps it (or it has no picture
-    // yet), no colour. On an Array target's layer: drawn on its scratch depth (the layer copied there first when the
-    // pass keeps it), then copied into the layer (GPUTarget::array).
+    // yet), no colour. On an Array or CubeArray target's layer: drawn on its scratch depth (the layer copied there first
+    // when the pass keeps it), then copied into the layer (GPUTarget::shape).
     void RecordPassDepth(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const R::PassDepth& pass,
                          SDL_GPUBuffer* ranges, const std::uint32_t vertexBase, const std::uint32_t indexBase, const std::uint32_t instanceBase,
                          FrameTally& tally) {
         GYO_ASSERT(pass.layer < on.target->layers && "a depth-only pass's layer past its target's");
         const std::span<const R::DepthDraw> draws(pass.draws);
-        if (!on.target->array) {
+        if (!on.target->Layered()) {
             // Its normal target (a prepass's), cleared first: of the depth's size and samples on the data side
             // (PassDepth::normals); here one may be without a texture or, for a frame, of another size (made again at a
             // new size): the normals are not drawn (the draws counted as skipped), the depth is.
@@ -2132,7 +2163,7 @@ struct GPUDevice::State {
                     tally.skippedDraws += pass.draws.size();
                     tally.lastRefusal = "a depth-only pass's normal target has no GPU texture or is not of its depth's size and samples";
                 } else {
-                    GYO_ASSERT(!it->second.isDepth && !it->second.array && "a depth-only pass's normals are a colour plane");
+                    GYO_ASSERT(!it->second.isDepth && !it->second.Layered() && "a depth-only pass's normals are a colour plane");
                     static_cast<void>(BeginWrite(it->second));
                     SDL_GPUColorTargetInfo colour{};
                     colour.texture = it->second.texture;
@@ -2151,9 +2182,9 @@ struct GPUDevice::State {
             return;
         }
         GYO_ASSERT(!pass.normals && !pass.depthCopy && "a depth-only pass on an array target writes no normals and no depth copy");
-        // SDL_GPU 3.4 makes no 2D array a depth target (SDL_gpu.c:1346-1348): drawn on the scratch depth, copied into
-        // the layer (and, for a pass that keeps the layer's depth, copied out of it first). Without the scratch nothing
-        // is drawn on the layer: it is not begun.
+        // SDL_GPU 3.4 draws on no layer of an array or a cube array as depth on every backend (GPUTarget::shape): drawn
+        // on the scratch depth, copied into the layer (and, for a pass that keeps the layer's depth, copied out of it
+        // first). Without the scratch nothing is drawn on the layer: it is not begun.
         GPUTarget& t = *on.target;
         if (!EnsureDepth(t.scratch, t.size, SDL_GPU_SAMPLECOUNT_1, tally.lastRefusal)) {
             tally.skippedDraws += pass.draws.size();
@@ -2193,7 +2224,7 @@ struct GPUDevice::State {
             return;
         }
         GPUTarget& copy = it->second;
-        GYO_ASSERT(copy.isDepth && !copy.array && "a depth copy is a Depth plane");
+        GYO_ASSERT(copy.isDepth && !copy.Layered() && "a depth copy is a Depth plane");
         static_cast<void>(BeginWrite(copy));
         SDL_GPUTextureLocation source{};
         source.texture = on.texture;
@@ -2538,7 +2569,7 @@ struct GPUDevice::State {
             if (it == targets.end() || it->second.texture == nullptr || output.level >= it->second.levels) {
                 return skip("a compute pass's output has no GPU texture or not that level here");
             }
-            GYO_ASSERT(it->second.storage && !it->second.array && it->second.samples == SDL_GPU_SAMPLECOUNT_1 &&
+            GYO_ASSERT(it->second.storage && !it->second.Layered() && it->second.samples == SDL_GPU_SAMPLECOUNT_1 &&
                        "a compute pass's output is a storage plane of one sample");
             SDL_GPUStorageTextureReadWriteBinding binding{};
             binding.texture = it->second.texture;
@@ -2949,7 +2980,7 @@ std::optional<std::vector<double>> GPUDevice::ReadViewDepthFallback(const std::u
         why = "the depth format " + std::to_string(static_cast<int>(format)) + " is not read back here (D32_FLOAT and D16_UNORM are)";
         return std::nullopt;
     }
-    const std::uint32_t layers = slot == Abi::kViewPointShadowsTexture ? 6U : 1U;
+    const std::uint32_t layers = slot == Abi::kViewPointShadowsTexture ? kFallbackPointShadowLayers : kFallbackShadowLayers;
     SDL_GPUTransferBufferCreateInfo info{};
     info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
     info.size = layers * texelBytes;

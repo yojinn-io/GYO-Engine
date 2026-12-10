@@ -1,4 +1,4 @@
-// The directional lights' shadows (C declaration section 2; Design Invariant RD-21): Shadows.hpp.
+// The lights' shadows (C declaration sections 2 and 3; Design Invariant RD-21): Shadows.hpp.
 #include "engine/render/Shadows.hpp"
 
 #include <algorithm>
@@ -9,6 +9,7 @@
 #include <optional>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "engine/base/Assert.hpp"
 #include "engine/math/geometry/Aabb.hpp"
@@ -36,6 +37,107 @@ std::optional<std::array<Math::Vec3, 4>> CornersAt(const Math::Matrix4& clipFrom
         out[i] = Math::Vec3{p.x / p.w, p.y / p.w, p.z / p.w};
     }
     return out;
+}
+
+// A view at position with these axes (unit, orthogonal, right x up = forward as a left-handed basis): world to view
+// (the axes as rows, then the position taken away) and back.
+struct Basis final {
+    Math::Matrix4 viewFromWorld{};
+    Math::Matrix4 worldFromView{};
+};
+Basis BasisAt(const Math::Vec3 position, const Math::Vec3 right, const Math::Vec3 up, const Math::Vec3 forward) noexcept {
+    Basis out;
+    const std::array<Math::Vec3, 3> axes{right, up, forward};
+    for (std::size_t row = 0; row < 3; ++row) {
+        out.viewFromWorld.values[0 * 4 + row] = axes[row].x;
+        out.viewFromWorld.values[1 * 4 + row] = axes[row].y;
+        out.viewFromWorld.values[2 * 4 + row] = axes[row].z;
+        out.viewFromWorld.values[3 * 4 + row] = -Math::Dot(axes[row], position);
+        out.worldFromView.values[row * 4 + 0] = axes[row].x;
+        out.worldFromView.values[row * 4 + 1] = axes[row].y;
+        out.worldFromView.values[row * 4 + 2] = axes[row].z;
+    }
+    out.worldFromView.values[12] = position.x;
+    out.worldFromView.values[13] = position.y;
+    out.worldFromView.values[14] = position.z;
+    return out;
+}
+
+// The half angle of a spot light's shadow view: its outer angle, below pi / 2 (Bevy's clamp, light.rs:680-686).
+float SpotViewAngle(const float outerAngle) noexcept { return std::min(outerAngle, std::numbers::pi_v<float> / 2.0F - 1.0e-4F); }
+
+ShadowView ViewOf(const Basis& basis, const Math::Matrix4& clipFromView) noexcept {
+    ShadowView out;
+    out.clipFromWorld = Math::Multiply(clipFromView, basis.viewFromWorld);
+    out.worldFromView = basis.worldFromView;
+    out.frustum = Math::MakeFrustum(out.clipFromWorld);
+    return out;
+}
+
+// The depth-only pass drawing the casters that reach a view (reaches) on one layer of target, as ShadowPassFor says.
+template <class Reaches>
+PassDepth DepthPassOf(const std::span<const ShadowCaster> casters, const std::span<const ExtractedMaterial> materials, const Math::Matrix4& clipFromWorld,
+                      const Math::Matrix4& worldFromView, const TextureId target, const std::uint32_t layer, const Math::Vec3 lodPosition,
+                      const std::span<const Math::Vec4> visibilityRanges, Reaches reaches) {
+    PassDepth pass;
+    pass.target = target;
+    pass.layer = layer;
+    pass.clearDepth = true;
+    pass.clipFromWorld = clipFromWorld;
+    pass.worldFromView = worldFromView;
+    pass.lodPosition = lodPosition;
+    pass.visibilityRanges.assign(visibilityRanges.begin(), visibilityRanges.end());
+    // Each draw's items: a bin per retained mesh, cull, crossfade and, for a material with a vertex stage of its own,
+    // material (the Engine's vertex stage draws every other alike), in the order its first item comes; an item with
+    // geometry of its own alone. ownVertex: the items' material index, or none.
+    constexpr std::uint32_t kEngineVertex = 0xFFFFFFFFu;
+    const auto vertexOf = [&](const Extracted3dItem& item) {
+        GYO_ASSERT(item.material < materials.size() && "an item names a material of the items");
+        GYO_ASSERT((!item.crossfade || item.visibilityRange < visibilityRanges.size()) && "an item that crossfades names a range of its extract");
+        return ShaderIdFor(materials[item.material], VertexKey(ShaderPass::Prepass)) != ShaderId{} ? item.material : kEngineVertex;
+    };
+    std::map<std::tuple<std::uint32_t, CullMode, bool, std::uint32_t>, std::size_t> bins;
+    std::vector<std::vector<const Extracted3dItem*>> batches;
+    for (const ShadowCaster& caster : casters) {
+        GYO_ASSERT(caster.item != nullptr && "a caster names its item");
+        if (!reaches(caster)) continue;
+        const Extracted3dItem& item = *caster.item;
+        if (item.mesh == MeshId{}) {
+            batches.push_back({&item});
+            continue;
+        }
+        const auto [bin, made] = bins.try_emplace(std::tuple{item.mesh.value, item.cull, item.crossfade, vertexOf(item)}, batches.size());
+        if (made) batches.emplace_back();
+        batches[bin->second].push_back(&item);
+    }
+    // The pass's materials: each items' material with a vertex stage of its own once, in the order its first draw comes.
+    std::map<std::uint32_t, std::uint32_t> passMaterials;
+    for (const std::vector<const Extracted3dItem*>& batch : batches) {
+        const Extracted3dItem& first = *batch.front();
+        DepthDraw draw;
+        draw.instanceOffset = static_cast<std::uint32_t>(pass.instances.size());
+        draw.instanceCount = static_cast<std::uint32_t>(batch.size());
+        draw.cull = first.cull;
+        draw.crossfade = first.crossfade;
+        if (const std::uint32_t material = vertexOf(first); material != kEngineVertex) {
+            const auto [at, added] = passMaterials.try_emplace(material, static_cast<std::uint32_t>(pass.materials.size()));
+            if (added) pass.materials.push_back(materials[material]);
+            draw.material = at->second;
+        }
+        for (const Extracted3dItem* item : batch) pass.instances.push_back(Instance3D{item->world, item->color, 0, item->visibilityRange});
+        if (first.mesh != MeshId{}) {
+            draw.mesh = first.mesh;
+            draw.indexCount = first.indexCount;
+        } else {
+            draw.vertexOffset = static_cast<std::uint32_t>(pass.vertices.size());
+            draw.indexOffset = static_cast<std::uint32_t>(pass.indices.size());
+            draw.indexCount = static_cast<std::uint32_t>(first.indices.size());
+            pass.vertices.insert(pass.vertices.end(), first.vertices.begin(), first.vertices.end());
+            pass.indices.insert(pass.indices.end(), first.indices.begin(), first.indices.end());
+        }
+        pass.draws.push_back(draw);
+    }
+    return pass;
 }
 
 } // namespace
@@ -128,65 +230,59 @@ bool Reaches(const ShadowCaster& caster, const ShadowCascade& cascade) noexcept 
 PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::span<const ExtractedMaterial> materials, const ShadowCascade& cascade,
                         const TextureId target, const std::uint32_t layer, const Math::Vec3 lodPosition,
                         const std::span<const Math::Vec4> visibilityRanges) {
-    PassDepth pass;
-    pass.target = target;
-    pass.layer = layer;
-    pass.clearDepth = true;
-    pass.clipFromWorld = cascade.view.clipFromWorld;
-    pass.worldFromView = cascade.worldFromCascade;
-    pass.lodPosition = lodPosition;
-    pass.visibilityRanges.assign(visibilityRanges.begin(), visibilityRanges.end());
-    // Each draw's items: a bin per retained mesh, cull, crossfade and, for a material with a vertex stage of its own,
-    // material (the Engine's vertex stage draws every other alike), in the order its first item comes; an item with
-    // geometry of its own alone. ownVertex: the items' material index, or none.
-    constexpr std::uint32_t kEngineVertex = 0xFFFFFFFFu;
-    const auto vertexOf = [&](const Extracted3dItem& item) {
-        GYO_ASSERT(item.material < materials.size() && "an item names a material of the items");
-        GYO_ASSERT((!item.crossfade || item.visibilityRange < visibilityRanges.size()) && "an item that crossfades names a range of its extract");
-        return ShaderIdFor(materials[item.material], VertexKey(ShaderPass::Prepass)) != ShaderId{} ? item.material : kEngineVertex;
+    return DepthPassOf(casters, materials, cascade.view.clipFromWorld, cascade.worldFromCascade, target, layer, lodPosition, visibilityRanges,
+                       [&](const ShadowCaster& caster) { return Reaches(caster, cascade); });
+}
+
+std::array<ShadowView, 6> CubeFaceViews(const Math::Vec3 position, const float nearZ, const float farZ) {
+    GYO_ASSERT(nearZ > 0.0F && nearZ < farZ && "a cube's near plane past 0 and below its far plane");
+    // Each face's forward, right and up (Shadows.hpp's table).
+    struct Face {
+        Math::Vec3 forward;
+        Math::Vec3 right;
+        Math::Vec3 up;
     };
-    std::map<std::tuple<std::uint32_t, CullMode, bool, std::uint32_t>, std::size_t> bins;
-    std::vector<std::vector<const Extracted3dItem*>> batches;
-    for (const ShadowCaster& caster : casters) {
-        GYO_ASSERT(caster.item != nullptr && "a caster names its item");
-        if (!Reaches(caster, cascade)) continue;
-        const Extracted3dItem& item = *caster.item;
-        if (item.mesh == MeshId{}) {
-            batches.push_back({&item});
-            continue;
-        }
-        const auto [bin, made] = bins.try_emplace(std::tuple{item.mesh.value, item.cull, item.crossfade, vertexOf(item)}, batches.size());
-        if (made) batches.emplace_back();
-        batches[bin->second].push_back(&item);
-    }
-    // The pass's materials: each items' material with a vertex stage of its own once, in the order its first draw comes.
-    std::map<std::uint32_t, std::uint32_t> passMaterials;
-    for (const std::vector<const Extracted3dItem*>& batch : batches) {
-        const Extracted3dItem& first = *batch.front();
-        DepthDraw draw;
-        draw.instanceOffset = static_cast<std::uint32_t>(pass.instances.size());
-        draw.instanceCount = static_cast<std::uint32_t>(batch.size());
-        draw.cull = first.cull;
-        draw.crossfade = first.crossfade;
-        if (const std::uint32_t material = vertexOf(first); material != kEngineVertex) {
-            const auto [at, added] = passMaterials.try_emplace(material, static_cast<std::uint32_t>(pass.materials.size()));
-            if (added) pass.materials.push_back(materials[material]);
-            draw.material = at->second;
-        }
-        for (const Extracted3dItem* item : batch) pass.instances.push_back(Instance3D{item->world, item->color, 0, item->visibilityRange});
-        if (first.mesh != MeshId{}) {
-            draw.mesh = first.mesh;
-            draw.indexCount = first.indexCount;
-        } else {
-            draw.vertexOffset = static_cast<std::uint32_t>(pass.vertices.size());
-            draw.indexOffset = static_cast<std::uint32_t>(pass.indices.size());
-            draw.indexCount = static_cast<std::uint32_t>(first.indices.size());
-            pass.vertices.insert(pass.vertices.end(), first.vertices.begin(), first.vertices.end());
-            pass.indices.insert(pass.indices.end(), first.indices.begin(), first.indices.end());
-        }
-        pass.draws.push_back(draw);
-    }
-    return pass;
+    constexpr std::array<Face, 6> kFaces{{
+        {{1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, -1.0F}, {0.0F, 1.0F, 0.0F}},
+        {{-1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 1.0F, 0.0F}},
+        {{0.0F, 1.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, -1.0F}},
+        {{0.0F, -1.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}},
+        {{0.0F, 0.0F, 1.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},
+        {{0.0F, 0.0F, -1.0F}, {-1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},
+    }};
+    const Math::Matrix4 clipFromView = Math::MakePerspective(std::numbers::pi_v<float> / 2.0F, 1.0F, nearZ, farZ);
+    std::array<ShadowView, 6> out{};
+    for (std::size_t f = 0; f < kFaces.size(); ++f) out[f] = ViewOf(BasisAt(position, kFaces[f].right, kFaces[f].up, kFaces[f].forward), clipFromView);
+    return out;
+}
+
+ShadowView SpotShadowView(const Math::Vec3 position, const Math::Vec3 direction, const float outerAngle, const float nearZ, const float farZ) {
+    GYO_ASSERT(nearZ > 0.0F && nearZ < farZ && "a spot light's near plane past 0 and below its far plane");
+    // Any axis across the direction, then the left-handed basis (right x up = forward), as ExtractLight's.
+    const Math::Vec3 across = std::abs(direction.y) < 0.99F ? Math::Vec3{0.0F, 1.0F, 0.0F} : Math::Vec3{1.0F, 0.0F, 0.0F};
+    const Math::Vec3 right = Math::NormalizeOrZero(Math::Cross(across, direction));
+    const Math::Vec3 up = Math::Cross(direction, right);
+    return ViewOf(BasisAt(position, right, up, direction), Math::MakePerspective(2.0F * SpotViewAngle(outerAngle), 1.0F, nearZ, farZ));
+}
+
+Math::Vec2 DepthOfDistance(const float nearZ, const float farZ) noexcept {
+    // MakePerspective's clip z = values[10] m + values[14], clip w = m.
+    const Math::Matrix4 projection = Math::MakePerspective(std::numbers::pi_v<float> / 2.0F, 1.0F, nearZ, farZ);
+    return Math::Vec2{projection.values[10], projection.values[14]};
+}
+
+bool Reaches(const ShadowCaster& caster, const Math::Vec3 position, const float range, const ShadowView& view) noexcept {
+    if (!caster.lightBounds) return true;
+    const Math::Vec3 nearest = Math::ClosestPoint(position, *caster.lightBounds);
+    const Math::Vec3 apart = nearest - position;
+    return Math::Dot(apart, apart) <= range * range && Math::Intersects(view.frustum, *caster.lightBounds);
+}
+
+PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::span<const ExtractedMaterial> materials, const ShadowView& view,
+                        const Math::Vec3 position, const float range, const TextureId target, const std::uint32_t layer,
+                        const std::span<const Math::Vec4> visibilityRanges) {
+    return DepthPassOf(casters, materials, view.clipFromWorld, view.worldFromView, target, layer, position, visibilityRanges,
+                       [&](const ShadowCaster& caster) { return Reaches(caster, position, range, view); });
 }
 
 CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& lights) {
@@ -195,10 +291,11 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
     const std::vector<const ExtractedLight*> directional = DirectionalLightsFor(camera, lights);
     for (std::size_t i = 0; i < directional.size(); ++i) {
         const ExtractedLight& light = *directional[i];
-        if (!light.shadow) continue;
+        const auto* shadow = std::get_if<ExtractedDirectionalShadow>(&light.shadow);
+        if (shadow == nullptr) continue;
         const Math::Matrix4 lightFromWorld = LightFromWorld(light);
-        std::vector<ShadowCascade> cascades = CascadesFor(camera, lightFromWorld, light.shadow->cascades, lights.shadowMapSize);
-        const std::size_t asked = std::min<std::size_t>(light.shadow->cascades.Bounds().size(), ShaderAbi::kMaxCascadesPerLight);
+        std::vector<ShadowCascade> cascades = CascadesFor(camera, lightFromWorld, shadow->cascades, lights.shadowMapSize);
+        const std::size_t asked = std::min<std::size_t>(shadow->cascades.Bounds().size(), ShaderAbi::kMaxCascadesPerLight);
         out.cascadesDropped += static_cast<std::uint32_t>(asked - cascades.size());
         if (cascades.empty()) continue;
         const auto cascadeLayers = static_cast<std::uint32_t>(cascades.size());
@@ -208,9 +305,8 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
         planned.lightFromWorld = lightFromWorld;
         planned.cascades = std::move(cascades);
         planned.firstLayer = out.layersNeeded;
-        planned.depthBias = light.shadow->depthBias;
-        planned.normalBias = light.shadow->normalBias * std::numbers::sqrt2_v<float>;
-        planned.overlapProportion = light.shadow->cascades.OverlapProportion();
+        planned.biases = ViewShadowBiases{shadow->biases.depth, shadow->biases.normal * std::numbers::sqrt2_v<float>};
+        planned.overlapProportion = shadow->cascades.OverlapProportion();
         out.layersNeeded += cascadeLayers;
         out.lights.push_back(std::move(planned));
     }
@@ -224,12 +320,86 @@ void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, const Te
         ViewDirectionalShadow shadow;
         for (const ShadowCascade& cascade : light.cascades) shadow.cascades.push_back(cascade.view);
         shadow.firstLayer = light.firstLayer;
-        shadow.depthBias = light.depthBias;
-        shadow.normalBias = light.normalBias;
+        shadow.biases = light.biases;
         shadow.overlapProportion = light.overlapProportion;
         lighting.directional[light.directional].shadow = std::move(shadow);
     }
     lighting.shadows = shadowArray;
+}
+
+PunctualShadowPlan PlanPunctualShadows(const ExtractedLights& lights, const std::uint32_t firstSpotLayer) {
+    PunctualShadowPlan out;
+    std::vector<const ExtractedLight*> points;
+    std::vector<const ExtractedLight*> spots;
+    for (const ExtractedLight& light : lights.lights) {
+        const auto* shadow = std::get_if<ExtractedPunctualShadow>(&light.shadow);
+        if (shadow == nullptr || !(shadow->nearZ > 0.0F && shadow->nearZ < light.range)) continue;
+        (light.kind == LightKind::Point ? points : spots).push_back(&light);
+    }
+    const auto byEntity = [](const ExtractedLight* a, const ExtractedLight* b) { return a->entity < b->entity; };
+    std::stable_sort(points.begin(), points.end(), byEntity);
+    std::stable_sort(spots.begin(), spots.end(), byEntity);
+    const std::size_t spotRoom = firstSpotLayer < kMaxTargetLayers ? kMaxTargetLayers - firstSpotLayer : 0;
+    const std::size_t pointsKept = std::min<std::size_t>(points.size(), kMaxPointLightShadows);
+    const std::size_t spotsKept = std::min(spots.size(), spotRoom);
+    out.dropped = (points.size() - pointsKept) + (spots.size() - spotsKept);
+    const auto planned = [](const ExtractedLight& light) {
+        PlannedPunctualShadow p;
+        p.entity = light.entity;
+        p.kind = light.kind;
+        p.renderLayers = light.layers;
+        p.position = light.position;
+        p.range = light.range;
+        return p;
+    };
+    constexpr float kDiagonal = std::numbers::sqrt2_v<float>;
+    constexpr std::uint32_t kFaces = TextureFaces(TextureShape::Cube);
+    for (std::size_t i = 0; i < pointsKept; ++i) {
+        const ExtractedLight& light = *points[i];
+        const ExtractedPunctualShadow& shadow = std::get<ExtractedPunctualShadow>(light.shadow);
+        const auto cube = static_cast<std::uint32_t>(i);
+        PlannedPunctualShadow p = planned(light);
+        const std::array<ShadowView, 6> faces = CubeFaceViews(light.position, shadow.nearZ, light.range);
+        p.views.assign(faces.begin(), faces.end());
+        for (std::uint32_t f = 0; f < kFaces; ++f) p.layers.push_back(cube * kFaces + f);
+        out.lights.push_back(std::move(p));
+        ViewCubeShadow view;
+        view.cube = cube;
+        view.biases = ViewShadowBiases{shadow.biases.depth, shadow.biases.normal * 2.0F / static_cast<float>(lights.pointShadowMapSize) * kDiagonal};
+        view.depthOfDistance = DepthOfDistance(shadow.nearZ, light.range);
+        out.shadows.push_back(PunctualShadow{light.entity, view});
+    }
+    for (std::size_t i = 0; i < spotsKept; ++i) {
+        const ExtractedLight& light = *spots[i];
+        const ExtractedPunctualShadow& shadow = std::get<ExtractedPunctualShadow>(light.shadow);
+        const std::uint32_t layer = firstSpotLayer + static_cast<std::uint32_t>(i);
+        PlannedPunctualShadow p = planned(light);
+        p.views.push_back(SpotShadowView(light.position, light.direction, light.spotOuterAngle, shadow.nearZ, light.range));
+        p.layers.push_back(layer);
+        ViewSpotShadow view;
+        view.layer = layer;
+        view.biases = ViewShadowBiases{shadow.biases.depth, shadow.biases.normal * 2.0F * std::tan(SpotViewAngle(light.spotOuterAngle)) /
+                                                                static_cast<float>(lights.shadowMapSize) * kDiagonal};
+        view.clipFromWorld = p.views.front().clipFromWorld;
+        out.lights.push_back(std::move(p));
+        out.shadows.push_back(PunctualShadow{light.entity, view});
+    }
+    out.cubes = static_cast<std::uint32_t>(pointsKept);
+    out.spotLayers = static_cast<std::uint32_t>(spotsKept);
+    std::stable_sort(out.shadows.begin(), out.shadows.end(), [](const PunctualShadow& a, const PunctualShadow& b) { return a.entity < b.entity; });
+    return out;
+}
+
+void ApplyPunctualShadowMaps(ViewLighting& lighting, const std::optional<TextureId> shadowArray, const std::optional<TextureId> pointShadows) {
+    for (const ViewPointLight& light : lighting.points) {
+        if (std::holds_alternative<ViewSpotShadow>(light.shadow)) {
+            GYO_ASSERT(shadowArray && "a spot light's shadow is a layer of the frame's shadow array");
+            lighting.shadows = shadowArray;
+        } else if (std::holds_alternative<ViewCubeShadow>(light.shadow)) {
+            GYO_ASSERT(pointShadows && "a point light's shadow is a cube of the frame's point shadows");
+            lighting.pointShadows = pointShadows;
+        }
+    }
 }
 
 std::uint32_t ShadowLayersNeeded(const std::span<const CameraShadows> cameras) noexcept {
@@ -245,6 +415,16 @@ RenderTargetDesc ShadowArrayDesc(const std::uint32_t size, const std::uint32_t l
     desc.filter = TextureFilter::Nearest;
     desc.shape = TargetShape::Array;
     desc.layers = layers;
+    return desc;
+}
+
+RenderTargetDesc PointShadowsDesc(const std::uint32_t size, const std::uint32_t cubes) noexcept {
+    RenderTargetDesc desc;
+    desc.size = TargetSize{size, size};
+    desc.format = RenderTargetFormat::Depth;
+    desc.filter = TextureFilter::Nearest;
+    desc.shape = TargetShape::CubeArray;
+    desc.layers = cubes * TextureFaces(TextureShape::Cube);
     return desc;
 }
 

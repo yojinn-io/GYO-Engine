@@ -1,11 +1,14 @@
 #ifndef GYO_RENDER_SHADOWS_INCLUDED
 #define GYO_RENDER_SHADOWS_INCLUDED
-// What the view's textures give a lit surface (C declaration 2.3 point 7; Design Invariant RD-21; ViewTextures.hlsli):
-// the directional lights' shadows as Bevy's (bevy_pbr/src/render/shadows.wesl:134-262: the cascade by view depth, the biases, no shadow
-// outside the cascade's box, the overlap blended with the next cascade; shadow_sampling.wesl:9-25, 101-143: one
-// comparison sample or Castano's nine), the ambient occlusion and the environment's light, which C3 and C4 fill: until a
-// view has them its fallbacks give none (not occluded, black). The point lights' shadows come with C2, each light's
-// own. A shader includes ViewTextures.hlsli and Lighting.hlsli first; Pbr.hlsli's PbrLight reads what its flags say.
+// What the view's textures give a lit surface (C declaration 2.3 point 7, 3.3 point 7; Design Invariant RD-21;
+// ViewTextures.hlsli): the directional lights' shadows as Bevy's (bevy_pbr/src/render/shadows.wesl:134-262: the
+// cascade by view depth, the biases, no shadow outside the cascade's box, the overlap blended with the next cascade;
+// shadow_sampling.wesl:9-25, 101-143: one comparison sample or Castano's nine), the spot lights' on the same array
+// (fetch_spot_shadow, shadows.wesl:69-132, through the light's own clip from world), the point lights' cubes
+// (fetch_point_shadow, :17-67, and sample_shadow_cubemap's 2x2 or eight Gaussian samples, shadow_sampling.wesl:318-
+// 529), the ambient occlusion and the environment's light; where a view has none of a texture its fallback gives
+// none (lit, not occluded, black). A shader includes ViewTextures.hlsli and Lighting.hlsli first; Pbr.hlsli's PbrLight
+// reads what its flags say.
 
 // Whether the reference depth is no farther than the shadow array's layer at uv: 1 lit, 0 in shadow, between them at
 // a shadow's edge (GYO's depth is 0 near, 1 far: LESS_OR_EQUAL, where Bevy's reverse-Z compares GreaterEqual).
@@ -55,15 +58,10 @@ float ShadowGaussian(float2 uv, float depth, float layer)
     return sum * (1.0f / 144.0f);
 }
 
-// The shadow of directional light i's cascade c at a world position (sample_directional_cascade): the position moved
-// along the normal by the normal bias in texels of the cascade and towards the light by the depth bias; outside the
-// cascade's box, lit.
-float DirectionalCascadeShadow(GpuView view, uint i, uint c, float3 position, float3 normal)
+// The shadow array's layer at a position already in a view's clip space (a cascade's, a spot light's), filtered as
+// the view says; outside the view's box, lit.
+float ArrayShadow(GpuView view, float4 clip, float layer)
 {
-    const GpuCascade cascade = view.directional[i].cascades[c];
-    const float4 biases = view.directional[i].shadowBiases;
-    const float3 p = position + biases.y * cascade.texelSizeFarBound.x * normal + biases.x * view.directional[i].towardLight.xyz;
-    const float4 clip = cascade.clipFromWorld[0] * p.x + cascade.clipFromWorld[1] * p.y + cascade.clipFromWorld[2] * p.z + cascade.clipFromWorld[3];
     if (clip.w <= 0.0f)
     {
         return 1.0f;
@@ -75,12 +73,35 @@ float DirectionalCascadeShadow(GpuView view, uint i, uint c, float3 position, fl
     }
     // Clip y is up, a texture's v down.
     const float2 uv = ndc.xy * float2(0.5f, -0.5f) + float2(0.5f, 0.5f);
-    const float layer = (float)(view.directional[i].shadow.x + (int)c);
     if (view.counts.w == GYO_SHADOW_FILTER_HARDWARE_2X2)
     {
         return ShadowSample(uv, ndc.z, layer);
     }
     return ShadowGaussian(uv, ndc.z, layer);
+}
+
+// The shadow of directional light i's cascade c at a world position (sample_directional_cascade): the position moved
+// along the normal by the normal bias in texels of the cascade and towards the light by the depth bias; outside the
+// cascade's box, lit.
+float DirectionalCascadeShadow(GpuView view, uint i, uint c, float3 position, float3 normal)
+{
+    const GpuCascade cascade = view.directional[i].cascades[c];
+    const float4 biases = view.directional[i].shadowBiases;
+    const float3 p = position + biases.y * cascade.texelSizeFarBound.x * normal + biases.x * view.directional[i].towardLight.xyz;
+    const float4 clip = cascade.clipFromWorld[0] * p.x + cascade.clipFromWorld[1] * p.y + cascade.clipFromWorld[2] * p.z + cascade.clipFromWorld[3];
+    return ArrayShadow(view, clip, (float)(view.directional[i].shadow.x + (int)c));
+}
+
+// A spot light's shadow at a world position (fetch_spot_shadow): the position moved towards the light by the depth bias
+// and along the normal by the normal bias times its distance along the light's axis, then into its view's clip space;
+// outside its view, lit.
+float SpotShadow(GpuView view, GpuPointLight light, float3 position, float3 normal)
+{
+    const float3 surfaceToLight = light.positionInverseSquareRange.xyz - position;
+    const float distanceToLight = dot(light.spotDirectionScale.xyz, -surfaceToLight);
+    const float3 p = position + light.shadowBiases.x * normalize(surfaceToLight) + light.shadowBiases.y * distanceToLight * normal;
+    const float4 clip = light.clipFromWorld[0] * p.x + light.clipFromWorld[1] * p.y + light.clipFromWorld[2] * p.z + light.clipFromWorld[3];
+    return ArrayShadow(view, clip, (float)light.shadow.x);
 }
 
 // Directional light i's shadow at a world position (fetch_directional_shadow): the first cascade whose far bound the
@@ -110,6 +131,58 @@ float DirectionalShadow(GpuView view, uint i, float3 position, float3 normal)
         }
     }
     return shadow;
+}
+
+// Whether the reference depth is no farther than the point shadows' cube at a direction from the light (a cube's space
+// is the world's: both left-handed, no z flipped, C declaration 3.3 point 3).
+float PointShadowSample(float3 direction, float depth, float cube)
+{
+    return viewPointShadows.SampleCmpLevelZero(viewPointShadowsSampler, float4(direction, cube), depth);
+}
+
+// Two unit axes across a unit direction (Bevy's orthonormalize, bevy_render/src/maths.wesl:84-91; Duff et al. 2017).
+void PointShadowBasis(float3 z, out float3 x, out float3 y)
+{
+    const float sign = z.z >= 0.0f ? 1.0f : -1.0f;
+    const float a = -1.0f / (sign + z.z);
+    const float b = z.x * z.y * a;
+    x = float3(1.0f + sign * z.x * z.x * a, sign * b, -sign * z.x);
+    y = float3(b, sign + z.y * z.y * a, -z.y);
+}
+
+// A point light's shadow at a world position (fetch_point_shadow): the distance to the light along its greatest axis
+// (the face's: the faces are at 45 degrees), the position moved along the normal by the normal bias times it and
+// towards the light by the depth bias, its depth on the face from the moved position's greatest axis; one comparison
+// sample, or Bevy's Gaussian: eight samples on D3D's 8x MSAA pattern across the direction, 0.003 times the distance
+// apart (sample_shadow_cubemap_gaussian, shadow_sampling.wesl:66-99, 415-453).
+float PointShadow(GpuView view, GpuPointLight light, float3 position, float3 normal)
+{
+    const float3 surfaceToLight = light.positionInverseSquareRange.xyz - position;
+    const float3 a = abs(surfaceToLight);
+    const float distanceToLight = max(a.x, max(a.y, a.z));
+    const float3 p = position + light.shadowBiases.y * distanceToLight * normal + light.shadowBiases.x * normalize(surfaceToLight);
+    const float3 fromLight = p - light.positionInverseSquareRange.xyz;
+    const float3 b = abs(fromLight);
+    const float major = max(b.x, max(b.y, b.z));
+    const float depth = light.shadowBiases.z + light.shadowBiases.w / major;
+    const float cube = (float)light.shadow.x;
+    if (view.counts.w == GYO_SHADOW_FILTER_HARDWARE_2X2)
+    {
+        return PointShadowSample(fromLight, depth, cube);
+    }
+    static const float2 kPositions[8] = {float2(0.125f, -0.375f), float2(-0.125f, 0.375f), float2(0.625f, 0.125f), float2(-0.375f, -0.625f),
+                                         float2(-0.625f, 0.625f), float2(-0.875f, -0.125f), float2(0.375f, 0.875f), float2(0.875f, -0.875f)};
+    static const float kWeights[8] = {0.157112f, 0.157112f, 0.138651f, 0.130251f, 0.114946f, 0.114946f, 0.107982f, 0.079001f};
+    float3 x;
+    float3 y;
+    PointShadowBasis(normalize(fromLight), x, y);
+    const float scale = 0.003f * distanceToLight;
+    float sum = 0.0f;
+    for (uint k = 0; k < 8; ++k)
+    {
+        sum += kWeights[k] * PointShadowSample(fromLight + (kPositions[k].x * x + kPositions[k].y * y) * scale, depth, cube);
+    }
+    return sum;
 }
 
 // The ambient occlusion at a pixel of the view's target (C4; the fallback, one white texel, occludes nothing).

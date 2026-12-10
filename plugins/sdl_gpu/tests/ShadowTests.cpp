@@ -5,8 +5,11 @@
 // that samples them. The world is Pass3DTests.cpp's: x 0..8 and y 0..8 are the picture, one unit a pixel, y 0 at the
 // bottom row; the ground faces -Z at z 0.5. The sun shines along +Z, the cascades' clip from world is the picture's
 // own (depth: z), so a texel of the 8 x 8 array is a pixel. Each picture is compared with the same scene drawn without
-// the shadow (lit) and without the sun (in shadow: the ambient light alone). Tags "[gs-...]" are the mutants'
-// expectations.
+// the shadow (lit) and without the sun (in shadow: the ambient light alone). The point and spot lights' shadows (C
+// declaration 3.4 L4) are drawn from render's own plan (PlanPunctualShadows: the faces' and the spot light's views, the
+// biases): a point light's six faces on a cube of a Depth cube array (drawn through the same scratch depth), a spot
+// light's view on a layer of the array, each face's own occluder darkening the ground where that face is sampled.
+// Tags "[gs-...]" and "[gps-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -18,13 +21,16 @@
 #include <ostream>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/ShaderAbi.hpp"
+#include "engine/render/Shadows.hpp"
 #include "engine/render/StandardMaterial.hpp"
 
 #include "GPUDevice.hpp"
@@ -94,12 +100,14 @@ R::ExtractedMaterial Ground() {
     return out;
 }
 
-// A quad x0..x1, y0..y1 at depth z facing -Z: its vertices and indices appended to g, its draw's range returned.
+// A quad x0..x1, y0..y1 at depth z facing -Z (or +Z, normalZ 1): its vertices and indices appended to g, its draw's
+// range returned.
 template <class Draw>
-Draw QuadOf(R::MeshGeometry& g, const float x0, const float y0, const float x1, const float y1, const float z, const std::uint32_t flags = 0) {
+Draw QuadOf(R::MeshGeometry& g, const float x0, const float y0, const float x1, const float y1, const float z, const std::uint32_t flags = 0,
+            const float normalZ = -1.0F) {
     const auto base = static_cast<std::uint32_t>(g.vertices.size());
     for (const auto& [x, y] : {std::pair{x0, y0}, std::pair{x1, y0}, std::pair{x1, y1}, std::pair{x0, y1}}) {
-        g.vertices.push_back({{x, y, z}, {0, 0, -1}, {0, 0}, {}});
+        g.vertices.push_back({{x, y, z}, {0, 0, normalZ}, {0, 0}, {}});
     }
     Draw draw;
     draw.indexOffset = static_cast<std::uint32_t>(g.indices.size());
@@ -135,6 +143,8 @@ struct Scene {
     ShadowArray array = ShadowArray::Drawn;
     bool groundSamplesArray = false;
     bool keepLastLayer = false;
+    // The sun's first layer (its cascades' layers drawn from 0 all the same).
+    std::uint32_t firstLayer = 0;
 };
 
 // An id no texture or target of the device has (as one SDL refused to make).
@@ -199,6 +209,7 @@ struct ShadowCase {
                 R::ViewDirectionalShadow shadow;
                 for (const float bound : scene.farBounds) shadow.cascades.push_back(R::ViewCascade{PictureClip(), 1.0F, bound});
                 shadow.overlapProportion = scene.overlap;
+                shadow.firstLayer = scene.firstLayer;
                 sun.shadow = std::move(shadow);
                 pass.lighting.shadows = scene.array == Scene::ShadowArray::Unknown ? kUnknownTexture
                                         : scene.array == Scene::ShadowArray::Plane ? *plane
@@ -235,6 +246,149 @@ R::Color8 Between(const R::Color8 a, const R::Color8 b, const float t) {
         return static_cast<std::uint8_t>(std::lround(M::EncodeSrgb(l) * 255.0F));
     };
     return R::Color8{lane(a.r, b.r), lane(a.g, b.g), lane(a.b, b.b), 255};
+}
+
+// ---- The point and spot lights' shadows ----
+
+// An occluder of a point or spot light: x0..x1, y0..y1 at depth z.
+struct Box {
+    float x0 = 0.0F;
+    float y0 = 0.0F;
+    float x1 = 0.0F;
+    float y1 = 0.0F;
+    float z = 0.0F;
+};
+
+// What a scene is: the ground's side (its normal's z: -1 faces the light at z -0.5, +1 the light at z 1.5; the point
+// light one unit from it over the picture's centre, (4, 4)), the light (a point light, a spot light at (4, 4, -3.5)
+// shining along +Z, none), whether it has a shadow, the occluders on its own views and the decoys on the views beside
+// them (a point light's shadow is cube 1: the decoys on cube 0's faces; a spot light's is layer 1: the decoys on layer
+// 0), the filtering method, whether the ground receives shadows, and what the view names as its point shadows and
+// shadow array (its own, an id the device has no texture for, the array as the point shadows, the cubes as the array).
+struct PunctualScene {
+    float side = -1.0F;
+    enum class Light : std::uint8_t { Point, Spot, None };
+    Light light = Light::Point;
+    bool shadowed = true;
+    std::vector<Box> occluders;
+    std::vector<Box> decoys;
+    std::uint8_t filtering = GYO_SHADOW_FILTER_HARDWARE_2X2;
+    bool receives = true;
+    enum class Bound : std::uint8_t { Own, Unknown, ArrayAsCubes, CubesAsArray };
+    Bound bound = Bound::Own;
+};
+
+// The depth halfway between the point light and the ground (where a scene's occluders are).
+float Halfway(const PunctualScene& scene) { return 0.5F + scene.side * 0.5F; }
+
+struct PunctualCase {
+    static constexpr std::uint32_t kMapSize = 64;
+    R::RenderTextures textures;
+    std::optional<R::TextureId> cubes;
+    std::optional<R::TextureId> array;
+
+    Picture Draw(const PunctualScene& scene) {
+        if (!cubes) {
+            R::RenderTargetDesc desc = R::PointShadowsDesc(kMapSize, 2);
+            desc.filter = R::TextureFilter::Nearest;
+            cubes = textures.CreateTarget(desc);
+            R::RenderTargetDesc layers = R::ShadowArrayDesc(kMapSize, 2);
+            layers.filter = R::TextureFilter::Nearest;
+            array = textures.CreateTarget(layers);
+        }
+        // The light as render extracts and plans it: candela 60 (lumens / 4 pi), range 20.
+        R::ExtractedLights lights;
+        lights.pointShadowMapSize = kMapSize;
+        lights.shadowMapSize = kMapSize;
+        constexpr float kLumens = 60.0F * 4.0F * 3.14159265F;
+        if (scene.light == PunctualScene::Light::Point) {
+            R::PointLight point;
+            point.intensity = kLumens;
+            point.shadowMapsEnabled = scene.shadowed;
+            lights.lights.push_back(R::ExtractLight(1, M::MakeTranslation({4.0F, 4.0F, 0.5F + scene.side}), point, 1));
+        } else if (scene.light == PunctualScene::Light::Spot) {
+            R::SpotLight spot;
+            spot.intensity = kLumens;
+            spot.innerAngle = 3.14159265F / 8.0F;
+            spot.shadowMapsEnabled = scene.shadowed;
+            lights.lights.push_back(R::ExtractLight(1, M::MakeTranslation({4.0F, 4.0F, -3.5F}), spot, 1));
+        }
+        const R::PunctualShadowPlan plan = R::PlanPunctualShadows(lights, 1);
+        R::RenderCommands commands;
+        R::Pass2D clear;
+        clear.clear = kBlack;
+        commands.passes.emplace_back(clear);
+        const auto depthPass = [&](const R::TextureId target, const std::uint32_t layer, const M::Matrix4& clip, const std::vector<Box>& boxes) {
+            R::PassDepth depth;
+            depth.target = target;
+            depth.layer = layer;
+            depth.clipFromWorld = clip;
+            for (const Box& b : boxes) depth.draws.push_back(QuadOf<R::DepthDraw>(depth, b.x0, b.y0, b.x1, b.y1, b.z));
+            commands.passes.emplace_back(std::move(depth));
+        };
+        constexpr std::uint32_t kFaces = 6;
+        for (const R::PlannedPunctualShadow& light : plan.lights) {
+            for (std::size_t v = 0; v < light.views.size(); ++v) {
+                if (light.kind == R::LightKind::Point) {
+                    depthPass(*cubes, kFaces + light.layers[v], light.views[v].clipFromWorld, scene.occluders);
+                    depthPass(*cubes, light.layers[v], light.views[v].clipFromWorld, scene.decoys);
+                } else {
+                    depthPass(*array, light.layers[v], light.views[v].clipFromWorld, scene.occluders);
+                    depthPass(*array, 0, light.views[v].clipFromWorld, scene.decoys);
+                }
+            }
+        }
+        R::Pass3D pass;
+        pass.clipFromWorld = PictureClip();
+        pass.lighting.cameraPosition = {4.0F, 4.0F, scene.side * 100.0F};
+        pass.lighting.tonemapping = GYO_TONEMAP_NONE;
+        pass.lighting.ambient = {0.1F, 0.1F, 0.1F};
+        pass.lighting.shadowFiltering = scene.filtering;
+        pass.lighting.viewDepth = {0.0F, 0.0F, 1.0F, 0.0F};
+        for (const R::ExtractedLight& light : lights.lights) {
+            R::ViewPointLight p;
+            p.position = light.position;
+            p.inverseSquareRange = 1.0F / (light.range * light.range);
+            p.colour = light.colour;
+            p.spotDirection = light.direction;
+            p.spotScale = light.spotScale;
+            p.spotOffset = light.spotOffset;
+            if (!plan.shadows.empty()) {
+                std::visit([&](const auto& own) { p.shadow = own; }, plan.shadows.front().shadow);
+                // The point light's cube is cube 1: its faces were drawn on layers 6 to 11.
+                if (auto* cube = std::get_if<R::ViewCubeShadow>(&p.shadow)) cube->cube = 1;
+            }
+            pass.lighting.points.push_back(p);
+        }
+        if (scene.shadowed) {
+            using Bound = PunctualScene::Bound;
+            pass.lighting.pointShadows = scene.bound == Bound::Unknown ? kUnknownTexture : scene.bound == Bound::ArrayAsCubes ? *array : *cubes;
+            pass.lighting.shadows = scene.bound == Bound::CubesAsArray ? *cubes : *array;
+        }
+        pass.materials.push_back(Ground());
+        pass.draws.push_back(QuadOf<R::Draw3D>(pass, 0.0F, 0.0F, 8.0F, 8.0F, 0.5F, scene.receives ? 0U : R::kInstanceNotShadowReceiver, scene.side));
+        commands.passes.emplace_back(std::move(pass));
+        Picture picture;
+        R::RenderFrameReceipt receipt;
+        auto captured = Device().Capture(textures.Pending(), {}, commands, TestShaderNames(), kSize, picture.tally, receipt);
+        REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
+        picture.image = std::move(*captured);
+        textures.EndFrame(commands, receipt);
+        return picture;
+    }
+
+    ~PunctualCase() {
+        if (cubes) textures.Release(*cubes);
+        if (array) textures.Release(*array);
+        G::FrameTally tally;
+        R::RenderFrameReceipt receipt;
+        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt));
+    }
+};
+
+// The pixel at (x, row) within the tolerance of want's; every other pixel within it of rest's.
+bool OnlyAt(const Picture& p, const std::uint32_t x, const std::uint32_t row, const Picture& want, const Picture& rest) {
+    return Matches(p, 0, kSize.width, [&](auto px, auto prow) { return px == x && prow == row ? want.At(px, prow) : rest.At(px, prow); });
 }
 
 } // namespace
@@ -371,6 +525,10 @@ TEST_CASE("sdl_gpu shadow: a shadow array the device has no texture for binds th
     const Picture fallback = c.Draw(unknown);
     CHECK_MESSAGE((fallback.tally.skippedDraws == 0 && !fallback.tally.lastRefusal.empty()), "[gs-array-fallback-said] drawn, and why the fallback is bound");
     CHECK_MESSAGE(Matches(fallback, 0, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gs-array-fallback-lit] the fallback: no shadow, lit");
+    Scene unknownLater = unknown;
+    unknownLater.firstLayer = 1;
+    CHECK_MESSAGE(Matches(c.Draw(unknownLater), 0, 8, [&](auto x, auto row) { return lit.At(x, row); }),
+                  "[gs-array-fallback-layer] a light's layer past the first: the fallback lit there too");
 
     Scene plane;
     plane.array = Scene::ShadowArray::Plane;
@@ -381,9 +539,10 @@ TEST_CASE("sdl_gpu shadow: a shadow array the device has no texture for binds th
     CHECK_MESSAGE(c.Draw(sampled).tally.skippedDraws == 1, "[gs-array-as-texture] an array target as a material's plane texture: skipped and counted");
 }
 
-TEST_CASE("sdl_gpu shadow: the view's shadow fallbacks are far in every layer; each of the point shadows' six faces") {
+TEST_CASE("sdl_gpu shadow: the view's shadow fallbacks are far in every layer a target holds; every face of every cube") {
     // The point shadows' fallback is a cube array: its faces are filled from one cleared depth, not cleared one by one
     // (on Direct3D 12, SDL 3.4 clears every face's depth view at the first face, #538; v8-arch-gyo2-d3d12-pipeline B1, T3).
+    // Each holds every layer a light may name (C2: a spot light's layer after the cascades, a point light's cube).
     for (const std::uint32_t slot : {R::ShaderAbi::kViewShadowsTexture, R::ShaderAbi::kViewPointShadowsTexture}) {
         std::string why;
         const std::optional<std::vector<double>> depths = Device().ReadViewDepthFallback(slot, why);
@@ -393,11 +552,128 @@ TEST_CASE("sdl_gpu shadow: the view's shadow fallbacks are far in every layer; e
             continue;
         }
         REQUIRE_MESSAGE(depths.has_value(), "[gs-fallback-read] slot " << slot << ": " << why);
-        REQUIRE_MESSAGE(depths->size() == (slot == R::ShaderAbi::kViewPointShadowsTexture ? 6U : 1U), "[gs-fallback-layers] slot " << slot);
+        REQUIRE_MESSAGE(depths->size() == (slot == R::ShaderAbi::kViewPointShadowsTexture ? R::kMaxPointLightShadows * 6U : R::kMaxTargetLayers),
+                        "[gs-fallback-layers] slot " << slot);
         for (std::size_t layer = 0; layer < depths->size(); ++layer) {
             CHECK_MESSAGE((*depths)[layer] == 1.0, "[gs-fallback-far] slot " << slot << " layer " << layer << ": " << (*depths)[layer]);
         }
     }
+}
+
+TEST_CASE("sdl_gpu shadow: a point light's six faces each shadow the ground where that face is sampled; the mirrored pixel lit") {
+    PunctualCase c;
+    // A pixel's centre (x + 0.5, y + 0.5) seen from the light (4, 4) one unit from the ground: the face of its greatest
+    // axis. Each face's occluder halfway to the ground shadows one pixel; its mirror across the light's axes (a face's
+    // right or up turned the wrong way would shadow it) stays lit. The picture's row 0 is the top: y 7 is row 0.
+    struct Face {
+        std::string name;
+        float side;
+        Box occluder;
+        std::uint32_t x;
+        std::uint32_t y;
+    };
+    const Face faces[] = {
+        {"+X", -1.0F, Box{4.9F, 4.5F, 5.6F, 5.0F}, 6, 5}, {"-X", -1.0F, Box{2.4F, 4.5F, 3.1F, 5.0F}, 1, 5},
+        {"+Y", -1.0F, Box{4.5F, 4.9F, 5.0F, 5.6F}, 5, 6}, {"-Y", -1.0F, Box{4.5F, 2.4F, 5.0F, 3.1F}, 5, 1},
+        {"+Z", -1.0F, Box{4.0F, 4.0F, 4.4F, 4.4F}, 4, 4}, {"-Z", 1.0F, Box{4.0F, 4.0F, 4.4F, 4.4F}, 4, 4},
+    };
+    for (const Face& f : faces) {
+        PunctualScene plain;
+        plain.side = f.side;
+        plain.shadowed = false;
+        const Picture lit = c.Draw(plain);
+        PunctualScene dark = plain;
+        dark.light = PunctualScene::Light::None;
+        const Picture ambient = c.Draw(dark);
+        const std::uint32_t row = kSize.height - 1 - f.y;
+        REQUIRE_MESSAGE(Off(lit.At(f.x, row), ambient.At(f.x, row)) > 20, "the light lights the face " << f.name << "'s pixel well past the tolerance");
+        PunctualScene shadowed = plain;
+        shadowed.shadowed = true;
+        Box occluder = f.occluder;
+        occluder.z = Halfway(shadowed);
+        shadowed.occluders = {occluder};
+        const Picture p = c.Draw(shadowed);
+        CHECK_MESSAGE(p.tally.skippedDraws == 0, "[gps-drawn] face " << f.name << ": nothing skipped");
+        CHECK_MESSAGE(OnlyAt(p, f.x, row, ambient, lit), "[gps-face] face " << f.name << ": its occluder's pixel the ambient light alone, every other lit");
+    }
+}
+
+TEST_CASE("sdl_gpu shadow: a point light's shadow is its own cube; Gaussian the same deep in it; NotShadowReceiver lit") {
+    PunctualCase c;
+    PunctualScene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    PunctualScene dark = plain;
+    dark.light = PunctualScene::Light::None;
+    const Picture ambient = c.Draw(dark);
+    PunctualScene shadowed;
+    shadowed.occluders = {Box{4.0F, 4.0F, 4.4F, 4.4F, Halfway(shadowed)}};
+    // Cube 0's faces hold an occluder of the mirrored pixel (3, 3): read, it would darken it.
+    shadowed.decoys = {Box{3.6F, 3.6F, 4.0F, 4.0F, Halfway(shadowed)}};
+    // The shadowed pixel: x 4, y 4 (row 3).
+    CHECK_MESSAGE(OnlyAt(c.Draw(shadowed), 4, 3, ambient, lit), "[gps-cube] its cube (1) read, not cube 0");
+    PunctualScene soft = shadowed;
+    soft.filtering = GYO_SHADOW_FILTER_GAUSSIAN;
+    const Picture g = c.Draw(soft);
+    CHECK_MESSAGE((Off(g.At(4, 3), ambient.At(4, 3)) <= kTolerance && Off(g.At(1, 1), lit.At(1, 1)) <= kTolerance && Off(g.At(6, 6), lit.At(6, 6)) <= kTolerance),
+                  "[gps-gaussian] Gaussian: in shadow deep in it, lit far from it");
+    PunctualScene receives = shadowed;
+    receives.receives = false;
+    CHECK_MESSAGE(Matches(c.Draw(receives), 0, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gps-not-receiver] no shadow falls on it");
+}
+
+TEST_CASE("sdl_gpu shadow: a point light's depth is along its face's axis: a caster just behind the ground casts nothing on it") {
+    PunctualCase c;
+    PunctualScene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    // A caster over the whole picture 0.15 behind the ground (the light at z -0.5, the ground at 0.5): along every ray it
+    // is 1.15 times as far as the ground on every axis, so the ground's depth on a face (by its greatest axis) is nearer
+    // than the caster's. Its depth by the distance instead would be farther off the face's axis (up to sqrt 3 times).
+    PunctualScene behind;
+    behind.occluders = {Box{-8.0F, -8.0F, 16.0F, 16.0F, 0.65F}};
+    CHECK_MESSAGE(Matches(c.Draw(behind), 0, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gps-depth-along-axis] the ground lit everywhere");
+}
+
+TEST_CASE("sdl_gpu shadow: a spot light's shadow is its layer of the array through its own view") {
+    PunctualCase c;
+    PunctualScene plain;
+    plain.light = PunctualScene::Light::Spot;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    PunctualScene dark = plain;
+    dark.light = PunctualScene::Light::None;
+    const Picture ambient = c.Draw(dark);
+    REQUIRE_MESSAGE(Off(lit.At(4, 3), ambient.At(4, 3)) > 20, "the spot light lights the ground's centre well past the tolerance");
+    // Halfway between the light (z -3.5) and the ground (z 0.5): its shadow twice its size, from the light's axis.
+    PunctualScene shadowed = plain;
+    shadowed.shadowed = true;
+    shadowed.occluders = {Box{4.0F, 4.0F, 4.6F, 4.6F, -1.5F}};
+    // Layer 0 holds an occluder of the mirrored pixel (3, 3): read, it would darken it.
+    shadowed.decoys = {Box{3.4F, 3.4F, 4.0F, 4.0F, -1.5F}};
+    const Picture p = c.Draw(shadowed);
+    CHECK_MESSAGE(p.tally.skippedDraws == 0, "[gps-spot-drawn] nothing skipped");
+    CHECK_MESSAGE(OnlyAt(p, 4, 3, ambient, lit), "[gps-spot] its occluder's pixel the ambient light alone, every other lit; layer 0 not read");
+}
+
+TEST_CASE("sdl_gpu shadow: point shadows the device has no texture for bind the fallback and say why; an array as the point shadows, or "
+          "the cubes as the array, is skipped and counted") {
+    PunctualCase c;
+    PunctualScene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    PunctualScene unknown;
+    unknown.occluders = {Box{4.0F, 4.0F, 4.4F, 4.4F, Halfway(unknown)}};
+    unknown.bound = PunctualScene::Bound::Unknown;
+    const Picture fallback = c.Draw(unknown);
+    CHECK_MESSAGE((fallback.tally.skippedDraws == 0 && !fallback.tally.lastRefusal.empty()), "[gps-fallback-said] drawn, and why the fallback is bound");
+    CHECK_MESSAGE(Matches(fallback, 0, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gps-fallback-lit] the fallback: no shadow, lit");
+    PunctualScene arrayAsCubes = unknown;
+    arrayAsCubes.bound = PunctualScene::Bound::ArrayAsCubes;
+    CHECK_MESSAGE(c.Draw(arrayAsCubes).tally.skippedDraws == 1, "[gps-array-as-cubes] the array as the point shadows: the lit draw skipped and counted");
+    PunctualScene cubesAsArray = unknown;
+    cubesAsArray.bound = PunctualScene::Bound::CubesAsArray;
+    CHECK_MESSAGE(c.Draw(cubesAsArray).tally.skippedDraws == 1, "[gps-cubes-as-array] the cubes as the shadow array: the lit draw skipped and counted");
 }
 
 } // namespace GYO::Plugins::SDLGPU

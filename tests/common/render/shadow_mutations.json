@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the directional lights' shadows (C declaration section 2, v8-arch-gyo2-render-c1; 判定 L1 to L5; render RD-21 (暫定), RD-4, RD-2). One per independently wrong decision (tests/common/mutation/README.md). The gs- ones need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run); the shader ones rebuild the embedded shaders. Not added, with the reason: the shadow pass using the camera's culling (the declaration's; the shadow pass's function takes no camera, so there is nothing to put it in: [sh-casts-above] and [re-shadow-casters] check what casts); the depth clamp as a pass's switch (PassDepth::depthClamp is gone: every mesh pipeline clamps, sh-depth-clip mutates that); the cycle of the copy into an array (whether SDL cycles inside one command buffer is not something this test can tell apart).",
+ "description": "Declared mutants of the lights' shadows: the directional lights' (C declaration section 2, v8-arch-gyo2-render-c1; 判定 L1 to L5; render RD-21 (暫定), RD-4, RD-2), the point and spot lights' (the ps- ones; C declaration section 3.5, v8-arch-gyo2-render-c2; 判定 L2 to L4). One per independently wrong decision (tests/common/mutation/README.md). The gs- ones need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run); the shader ones rebuild the embedded shaders. Not added, with the reason: the shadow pass using the camera's culling (the declaration's; the shadow pass's function takes no camera, so there is nothing to put it in: [sh-casts-above] and [re-shadow-casters] check what casts); the depth clamp as a pass's switch (PassDepth::depthClamp is gone: every mesh pipeline clamps, sh-depth-clip mutates that); the cycle of the copy into an array (whether SDL cycles inside one command buffer is not something this test can tell apart).",
  "mutants": [
   {
    "id": "sh-bounds-linear",
@@ -131,8 +131,8 @@
     "判定 L2"
    ],
    "file": "engine/modules/render/src/Shadows.cpp",
-   "find": "light.shadow->normalBias * std::numbers::sqrt2_v<float>",
-   "replace": "light.shadow->normalBias",
+   "find": "shadow->biases.normal * std::numbers::sqrt2_v<float>",
+   "replace": "shadow->biases.normal",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a camera's shadowed lights take layers in turn; the view gets them; the array follows the need",
    "expect": "\\[sh\\-apply\\-bias\\]"
@@ -226,6 +226,156 @@
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
    "expect": "\\[gs\\-(layer|cascade)"
+  },
+  {
+   "id": "ps-face-order",
+   "what": "RD-21: two faces of the cube in each other's place (+X drawn on -X's layer and -X on +X's)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "        {{1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, -1.0F}, {0.0F, 1.0F, 0.0F}},\n        {{-1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 1.0F, 0.0F}},\n",
+   "replace": "        {{-1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 1.0F, 0.0F}},\n        {{1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, -1.0F}, {0.0F, 1.0F, 0.0F}},\n",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a point light's cube faces look along +X*",
+   "expect": "\\[ps\\-cube\\-(forward|axes)\\]"
+  },
+  {
+   "id": "ps-z-swapped",
+   "what": "RD-21: the two z faces swapped as Bevy's (its world right-handed; GYO's is left-handed as a cube's space)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "        {{0.0F, 0.0F, 1.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},\n        {{0.0F, 0.0F, -1.0F}, {-1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},\n",
+   "replace": "        {{0.0F, 0.0F, -1.0F}, {-1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},\n        {{0.0F, 0.0F, 1.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},\n",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a point light's cube faces look along +X*",
+   "expect": "\\[ps\\-cube\\-(forward|axes)\\]"
+  },
+  {
+   "id": "ps-far-not-range",
+   "what": "RD-21: a point light's faces end past its range (their depth no longer the shader's depth of a distance)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "CubeFaceViews(light.position, shadow.nearZ, light.range)",
+   "replace": "CubeFaceViews(light.position, shadow.nearZ, light.range * 2.0F)",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's point lights take cubes and its spot lights the array after the cascades*",
+   "expect": "\\[ps\\-plan\\-views\\]"
+  },
+  {
+   "id": "ps-layer-not-times-six",
+   "what": "RD-21: a cube's face on layer cube + face, not cube * 6 + face (the cubes overlap)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "p.layers.push_back(cube * kFaces + f)",
+   "replace": "p.layers.push_back(cube + f)",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's point lights take cubes and its spot lights the array after the cascades*",
+   "expect": "\\[ps\\-plan\\-cube\\-layers\\]"
+  },
+  {
+   "id": "ps-spot-not-after-cascades",
+   "what": "RD-21: the spot lights' layers from 0, on the cameras' cascades",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L3"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "Render::PlanPunctualShadows(*lights, cascadeLayers)",
+   "replace": "Render::PlanPunctualShadows(*lights, 0)",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a shadowed spot light takes the shadow array's layer after the cameras' cascades",
+   "expect": "\\[re\\-spot\\-(after\\-cascades|array\\-layers)\\]"
+  },
+  {
+   "id": "ps-euclidean-depth",
+   "what": "RD-21: a point light's depth from the distance, not the greatest axis's (the face's depth is along its axis: the ground shadows itself)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Shadows.hlsli",
+   "find": "const float major = max(b.x, max(b.y, b.z));",
+   "replace": "const float major = length(fromLight);",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: a point light's depth is along its face's axis*",
+   "expect": "\\[gps\\-depth\\-along\\-axis\\]"
+  },
+  {
+   "id": "ps-normal-bias-unscaled",
+   "what": "RD-21: a point light's normal bias not scaled by 2 / its map's size (a texel one metre away)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "shadow.biases.normal * 2.0F / static_cast<float>(lights.pointShadowMapSize) * kDiagonal",
+   "replace": "shadow.biases.normal * kDiagonal",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's point lights take cubes and its spot lights the array after the cascades*",
+   "expect": "\\[ps\\-plan\\-cube\\-bias\\]"
+  },
+  {
+   "id": "ps-range-unculled",
+   "what": "RD-21: a point or spot light's casters not culled by its range's sphere (the frustum alone)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "return Math::Dot(apart, apart) <= range * range && Math::Intersects(view.frustum, *caster.lightBounds);",
+   "replace": "return Math::Intersects(view.frustum, *caster.lightBounds);",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: what casts into a point light's face: in its range and its face's frustum; its pass on its layer",
+   "expect": "\\[ps\\-casts\\-range\\]"
+  },
+  {
+   "id": "ps-points-dropped-uncounted",
+   "what": "RD-21: the point lights past 42 cubes not counted",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "out.dropped = (points.size() - pointsKept) + (spots.size() - spotsKept);",
+   "replace": "out.dropped = spots.size() - spotsKept;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the frame's point lights take cubes and its spot lights the array after the cascades*",
+   "expect": "\\[ps\\-plan\\-room\\]"
+  },
+  {
+   "id": "ps-spot-half-angle",
+   "what": "RD-21: a spot light's view spans its outer angle, not twice it (its cone's edge outside the view)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 3.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "Math::MakePerspective(2.0F * SpotViewAngle(outerAngle)",
+   "replace": "Math::MakePerspective(SpotViewAngle(outerAngle)",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a spot light's view: along its direction*",
+   "expect": "\\[ps\\-spot\\-cone\\]"
   }
  ]
 }
