@@ -23,8 +23,8 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "    const float sizePx = element.textStyle.pointSize * context.fit.scale;\n    std::optional<std::string> fitted;",
-      "replace": "    const float sizePx = element.textStyle.pointSize;\n    std::optional<std::string> fitted;",
+      "find": "    const float sizePx = element.textStyle.pointSize * context.fit.scale;\n    const std::optional<float> wrapWidth",
+      "replace": "    const float sizePx = element.textStyle.pointSize;\n    const std::optional<float> wrapWidth",
       "target": "gyo_ui_tests",
       "cases": "ui_layout:*",
       "expect": "\\[ui\\-text\\-scaled\\]"
@@ -433,8 +433,8 @@
         "ui 4.5"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "anchorPivotX + transform.position.x - transform.pivot.x * width,",
-      "replace": "anchorPivotX + transform.position.x,",
+      "find": "anchorPivotX + position.x - transform.pivot.x * size.x,",
+      "replace": "anchorPivotX + position.x,",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-master\\-layout\\]"
@@ -473,8 +473,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                continue;",
-      "replace": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                return;",
+      "find": "                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                continue;",
+      "replace": "                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "ui_text_field: a field whose binding is gone"
@@ -486,7 +486,7 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                continue;",
+      "find": "                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                continue;",
       "replace": "                continue;",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
@@ -538,8 +538,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "{element.id, position.index, std::move(reads).error()}",
-      "replace": "{element.id, std::nullopt, std::move(reads).error()}",
+      "find": "{element.id, position.index, std::move(resolved).error()}",
+      "replace": "{element.id, std::nullopt, std::move(resolved).error()}",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: an element of a list's template*",
       "expect": "\\[ui\\-skip\\-list\\-item\\]"
@@ -773,7 +773,7 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
-      "find": "            piece.append(ellipsis.utf8);\n",
+      "find": "        piece.append(ellipsis.utf8);\n",
       "replace": "",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
@@ -973,6 +973,227 @@
       "target": "gyo_ui_tests",
       "cases": "ui_layout: a horizontal slider*",
       "expect": "\\[ui\\-overflow\\-slider\\-label\\]"
+    },
+    {
+      "id": "ui-visible-ignored",
+      "what": "visible false still shows the element",
+      "guards": [
+        "ui-wrap-binding-declaration 3.2"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (!std::get<bool>(shown.value())) return std::optional<ResolvedElement>{};\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: visible false*",
+      "expect": "\\[ui\\-visible\\-false\\]"
+    },
+    {
+      "id": "ui-visible-self-only",
+      "what": "an element hidden leaves its children in (laid out in its parent)",
+      "guards": [
+        "ui-wrap-binding-declaration 3.2"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
+      "replace": "            if (!resolved.value()) {\n                (*this)(element.children, parent, parentClip, position);\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: visible false*",
+      "expect": "\\[ui\\-visible\\-children\\]"
+    },
+    {
+      "id": "ui-visible-skipped",
+      "what": "an element hidden is told as left out",
+      "guards": [
+        "ui-wrap-binding-declaration 3.2"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
+      "replace": "            if (!resolved.value()) {\n                skipped.push_back({element.id, position.index, RuntimeError(UiFailureCode::RuntimeState, \"hidden\")});\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            const float width",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: visible false*",
+      "expect": "\\[ui\\-visible\\-not\\-skipped\\]"
+    },
+    {
+      "id": "ui-position-ignored",
+      "what": "a position read from a binding is not used (the written position is)",
+      "guards": [
+        "ui-wrap-binding-declaration 3.3"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        (axis == 0 ? position.x : position.y) = coordinate;",
+      "replace": "        static_cast<void>(coordinate);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a position read*",
+      "expect": "\\[ui\\-position\\-binding\\]"
+    },
+    {
+      "id": "ui-position-axes-swapped",
+      "what": "a position's x is read into y and y into x",
+      "guards": [
+        "ui-wrap-binding-declaration 3.3"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        (axis == 0 ? position.x : position.y) = coordinate;",
+      "replace": "        (axis == 0 ? position.y : position.x) = coordinate;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a position read*",
+      "expect": "\\[ui\\-position\\-binding"
+    },
+    {
+      "id": "ui-wrap-no-max-width",
+      "what": "a wrapping text is laid out without its box's width (lines break only at line feeds)",
+      "guards": [
+        "ui-wrap-binding-declaration 3.1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "Wraps(element) ? std::optional<float>(pixelBounds.width) : std::nullopt;",
+      "replace": "std::optional<float>{};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: line_break*",
+      "expect": "\\[ui\\-wrap\\-breaks\\]"
+    },
+    {
+      "id": "ui-text-cache-key-no-max-width",
+      "what": "UiText's cache does not tell layouts of other widths apart",
+      "guards": [
+        "ui-wrap-binding-declaration 3.1"
+      ],
+      "file": "engine/modules/ui/include/engine/ui/UiText.hpp",
+      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text);",
+      "replace": "            return std::tie(a.font, a.sizeBits, a.align, a.text) < std::tie(b.font, b.sizeBits, b.align, b.text);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: line_break*",
+      "expect": "\\[ui\\-wrap\\-breaks\\]"
+    },
+    {
+      "id": "ui-wrap-ellipsis-last-not-cut",
+      "what": "with lines left out below, the last line shown gets no ellipsis",
+      "guards": [
+        "ui-wrap-binding-declaration 3.1 Q1 A"
+      ],
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
+      "find": "        if (last && cutBelow) {",
+      "replace": "        if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: word_boundary with ellipsis*",
+      "expect": "\\[ui\\-wrap\\-ellipsis\\-last\\]"
+    },
+    {
+      "id": "ui-line-break-version",
+      "what": "line_break is read in a document of version 3",
+      "guards": [
+        "ui-wrap-binding-declaration 3.4"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "    if (style.lineBreak && context.document.version < 4) {",
+      "replace": "    if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: a version 4 member*",
+      "expect": "\\[ui\\-v4\\-version\\]"
+    },
+    {
+      "id": "ui-line-break-written-unwritten",
+      "what": "line_break not written is written back as no_wrap",
+      "guards": [
+        "ui-wrap-binding-declaration 3.4"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    if (element.textStyle.lineBreak) {\n        writer.Key(\"line_break\");\n        writer.String(LineBreakName(*element.textStyle.lineBreak));\n    }",
+      "replace": "    if (element.type == UiElementType::Text || element.type == UiElementType::Button) {\n        writer.Key(\"line_break\");\n        writer.String(LineBreakName(element.textStyle.lineBreak.value_or(UiLineBreak::NoWrap)));\n    }",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: version 4 writes*",
+      "expect": "\\[ui\\-line\\-break\\-unwritten\\]"
+    },
+    {
+      "id": "ui-fit-ignored",
+      "what": "fit_content is not looked at: the size is size_delta's",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (element.rect.fitContent[axis]) {\n            return Limit(",
+      "replace": "        if (false) {\n            return Limit(",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: fit_content sizes a text*",
+      "expect": "\\[ui\\-fit\\-content\\]"
+    },
+    {
+      "id": "ui-fit-max-not-held",
+      "what": "max_width and max_height do not hold the size",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (element.rect.maxSize[axis]) size = Math::Min(size, *element.rect.maxSize[axis]);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: fit_content sizes a text*",
+      "expect": "\\[ui\\-fit\\-max\\]"
+    },
+    {
+      "id": "ui-fit-min-not-held",
+      "what": "min_width and min_height do not hold the size",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (element.rect.minSize[axis]) size = Math::Max(size, *element.rect.minSize[axis]);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: fit_content sizes a text*",
+      "expect": "\\[ui\\-fit\\-min\\]"
+    },
+    {
+      "id": "ui-fit-pivot-ignored",
+      "what": "a size from content does not grow away from the pivot (placed by size_delta)",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "anchorPivotX + position.x - transform.pivot.x * size.x,",
+      "replace": "anchorPivotX + position.x - transform.pivot.x * transform.sizeDelta.x,",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: fit_content sizes a text*",
+      "expect": "\\[ui\\-fit\\-pivot\\]"
+    },
+    {
+      "id": "ui-fit-stretch-margin-sign",
+      "what": "a stretched child's size_delta is added, not taken off, in its parent's content",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "Limit(child, axis, *own) - Axis(child.rect.sizeDelta, axis)",
+      "replace": "Limit(child, axis, *own) + Axis(child.rect.sizeDelta, axis)",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: fit_content sizes a panel*",
+      "expect": "\\[ui\\-fit\\-panel\\-stretch\\]"
+    },
+    {
+      "id": "ui-fit-hidden-child-counted",
+      "what": "a hidden child counts in its parent's content",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            if (!resolved || !resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();",
+      "replace": "            if (!resolved) continue;\n            const ResolvedElement shown = resolved.value().value_or(ResolvedElement{child.rect.position, {}});",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: fit_content sizes a panel*",
+      "expect": "\\[ui\\-fit\\-panel\\-"
+    },
+    {
+      "id": "ui-fit-height-unwrapped",
+      "what": "a text's height is measured unbroken, not broken at the width its element ended with",
+      "guards": [
+        "ui-wrap-binding-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            if (axis == 1) {\n                wrapWidth = width * scale;",
+      "replace": "            if (false) {\n                wrapWidth = width * scale;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: fit_content sizes a panel*",
+      "expect": "\\[ui\\-fit\\-child\\-wraps\\]"
     }
   ]
 }

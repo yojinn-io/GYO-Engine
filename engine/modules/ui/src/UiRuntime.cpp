@@ -53,13 +53,16 @@ struct PlacedText final {
     Math::Vec2 origin{};
 };
 
-// Null layout: the font is not in text (the text is not drawn this frame).
+// Null layout: the font is not in text (the text is not drawn this frame). With wrapWidth the lines break to fit it
+// and are aligned within it (the text Module aligns them), so the block is wrapWidth wide.
 [[nodiscard]] PlacedText PlaceText(UiText& text, const std::string& fontAsset, const float sizePx,
                                    const std::string_view utf8, const UiHorizontalAlign horizontal,
-                                   const UiVerticalAlign vertical, const Math::Rect bounds) {
-    const Text::TextLayout* layout = text.Layout(fontAsset, sizePx, utf8, ToTextAlign(horizontal));
+                                   const UiVerticalAlign vertical, const Math::Rect bounds,
+                                   const std::optional<float> wrapWidth = std::nullopt) {
+    const Text::TextLayout* layout = text.Layout(fontAsset, sizePx, utf8, ToTextAlign(horizontal), wrapWidth);
     if (layout == nullptr) return {};
-    const Math::Vec2 aligned = AlignUiText(bounds, {layout->width, layout->height}, horizontal, vertical);
+    const Math::Vec2 aligned =
+        AlignUiText(bounds, {wrapWidth.value_or(layout->width), layout->height}, horizontal, vertical);
     return {layout, {std::round(aligned.x), std::round(aligned.y)}};
 }
 
@@ -361,23 +364,29 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
     return FitDesignCanvas(document.designCanvas.size, viewport);
 }
 
+// The element's rect in its parent's: its pivot at its anchors' pivot point moved by position, and size around it (so
+// a size that grows grows away from the pivot: right and down at 0, left and up at 1, Godot's grow direction).
 [[nodiscard]] Math::Rect ResolveDesignRect(
     const UiRectTransform& transform,
-    Math::Rect parent) noexcept {
+    Math::Rect parent,
+    Math::Vec2 position,
+    Math::Vec2 size) noexcept {
     const float anchorWidth = transform.anchorMax.x - transform.anchorMin.x;
     const float anchorHeight = transform.anchorMax.y - transform.anchorMin.y;
-    const float width = parent.width * anchorWidth + transform.sizeDelta.x;
-    const float height = parent.height * anchorHeight + transform.sizeDelta.y;
     const float anchorPivotX = parent.x +
         (transform.anchorMin.x + anchorWidth * transform.pivot.x) * parent.width;
     const float anchorPivotY = parent.y +
         (transform.anchorMin.y + anchorHeight * transform.pivot.y) * parent.height;
     return {
-        anchorPivotX + transform.position.x - transform.pivot.x * width,
-        anchorPivotY + transform.position.y - transform.pivot.y * height,
-        width,
-        height,
+        anchorPivotX + position.x - transform.pivot.x * size.x,
+        anchorPivotY + position.y - transform.pivot.y * size.y,
+        size.x,
+        size.y,
     };
+}
+
+[[nodiscard]] constexpr float Axis(const Math::Vec2 value, const std::size_t axis) noexcept {
+    return axis == 0 ? value.x : value.y;
 }
 
 [[nodiscard]] Math::Rect ToPixels(Math::Rect design, UiCanvasFit fit) noexcept {
@@ -473,6 +482,18 @@ struct ElementReads final {
     return reads;
 }
 
+// The font asset id an element's text uses. Validate guarantees the alias exists.
+[[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document) {
+    const std::string& alias = element.textStyle.font.empty() ? document.defaultFont : element.textStyle.font;
+    const auto font = document.fonts.find(alias);
+    GYO_ASSERT(font != document.fonts.end());
+    return font->second;
+}
+
+[[nodiscard]] bool Wraps(const UiElement& element) noexcept {
+    return element.textStyle.lineBreak.value_or(UiLineBreak::NoWrap) == UiLineBreak::WordBoundary;
+}
+
 // The list item an element is evaluated in: the item for text and the index
 // for the evaluated layout. Both are empty outside fixed-step list templates.
 struct ListPosition final {
@@ -480,24 +501,167 @@ struct ListPosition final {
     std::optional<std::size_t> index;
 };
 
+// What an element shown this frame resolved to before it is sized and placed.
+struct ResolvedElement final {
+    Math::Vec2 position;
+    ElementReads reads;
+};
+
+// Whether the element is shown (version 4's visible; true when not written), its position (a value source per axis,
+// or position) and its reads. None: hidden, which is no failure. A failure: why the element is left out.
+[[nodiscard]] UiResult<std::optional<ResolvedElement>> ResolveElement(
+    const UiElement& element,
+    const UiListItem* item,
+    const UiDocument& document,
+    const UiBindingTable& bindings) {
+    if (element.visible) {
+        auto shown = ResolveScalar(document, bindings, *element.visible, item);
+        if (!shown) return Base::Err(std::move(shown).error());
+        // Validate types the source boolean; ResolveBinding and the item's shape check the value.
+        if (!std::get<bool>(shown.value())) return std::optional<ResolvedElement>{};
+    }
+    Math::Vec2 position = element.rect.position;
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        if (!element.rect.positionSources[axis]) continue;
+        auto value = ResolveScalar(document, bindings, *element.rect.positionSources[axis], item);
+        if (!value) return Base::Err(std::move(value).error());
+        // A number or an integer (Validate).
+        const double read = std::holds_alternative<double>(value.value())
+            ? std::get<double>(value.value())
+            : static_cast<double>(std::get<std::int64_t>(value.value()));
+        const auto coordinate = static_cast<float>(read);
+        if (!std::isfinite(coordinate)) {
+            return Base::Err(RuntimeError(UiFailureCode::RuntimeState,
+                                          "element '" + element.id + "' read a position that is not finite"));
+        }
+        (axis == 0 ? position.x : position.y) = coordinate;
+    }
+    auto reads = ResolveElementReads(element, item, document, bindings);
+    if (!reads) return Base::Err(std::move(reads).error());
+    return std::optional<ResolvedElement>{ResolvedElement{position, std::move(reads).value()}};
+}
+
+// The sizes of elements (version 4's fit_content and size limits; Bevy's Val::Auto with min and max sizes,
+// bevy_ui/src/ui_node.rs). Without them an element's size is its anchors' span of its parent plus size_delta, as
+// before. With fit_content an axis is the element's content: a text's laid out (at the size it is drawn at, then
+// back in design units), a panel's or a container's the least that holds each of its children shown (Godot's
+// PanelContainer, scene/gui/panel_container.cpp): a child anchored at the start needs its position and the part of
+// its size after its pivot, a child stretched across it needs its own content less its size_delta; children anchored
+// elsewhere are placed in whatever size the parent ends with. Other kinds have no content. Width comes first: a text's
+// height is measured broken at the width its element ended with (taffy measures text the same way).
+struct ElementSizer final {
+    const UiDocument& document;
+    const UiBindingTable& bindings;
+    UiText& text;
+    float scale;
+
+    [[nodiscard]] static float Limit(const UiElement& element, const std::size_t axis, float size) noexcept {
+        if (element.rect.maxSize[axis]) size = Math::Min(size, *element.rect.maxSize[axis]);
+        if (element.rect.minSize[axis]) size = Math::Max(size, *element.rect.minSize[axis]);
+        return size;
+    }
+
+    // The size on axis in a parent parentExtent long on it; on y, width is the element's own width.
+    [[nodiscard]] float Size(const UiElement& element, const ResolvedElement& resolved, const ListPosition& position,
+                             const std::size_t axis, const float parentExtent, const float width) const {
+        if (element.rect.fitContent[axis]) {
+            return Limit(element, axis, Content(element, resolved, position, axis, width).value_or(0.0F));
+        }
+        const float span = Axis(element.rect.anchorMax, axis) - Axis(element.rect.anchorMin, axis);
+        return Limit(element, axis, parentExtent * span + Axis(element.rect.sizeDelta, axis));
+    }
+
+    // None: the kind has no content.
+    [[nodiscard]] std::optional<float> Content(const UiElement& element, const ResolvedElement& resolved,
+                                               const ListPosition& position, const std::size_t axis,
+                                               const float width) const {
+        switch (element.type) {
+        case UiElementType::Text:
+        case UiElementType::Button:
+            return TextContent(element, resolved.reads.text, axis, width);
+        case UiElementType::Panel:
+        case UiElementType::Container:
+            return ChildrenContent(element, position, axis, width);
+        case UiElementType::Image:
+        case UiElementType::HorizontalSlider:
+        case UiElementType::FixedStepList:
+        case UiElementType::TextField:
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    // An empty text, or one whose font is not in text, measures as nothing (it is not drawn).
+    [[nodiscard]] float TextContent(const UiElement& element, const std::string& utf8, const std::size_t axis,
+                                    const float width) const {
+        if (utf8.empty()) return 0.0F;
+        std::optional<float> wrapWidth;
+        if (Wraps(element)) {
+            if (axis == 1) {
+                wrapWidth = width * scale;
+            } else if (element.rect.maxSize[0]) {
+                wrapWidth = *element.rect.maxSize[0] * scale;
+            }
+        }
+        const Text::TextLayout* layout = text.Layout(FontAssetOf(element, document), element.textStyle.pointSize * scale,
+                                                     utf8, ToTextAlign(element.textStyle.horizontalAlign), wrapWidth);
+        if (layout == nullptr) return 0.0F;
+        return (axis == 0 ? layout->width : layout->height) / scale;
+    }
+
+    [[nodiscard]] float ChildrenContent(const UiElement& element, const ListPosition& position, const std::size_t axis,
+                                        const float width) const {
+        float content = 0.0F;
+        for (const UiElement& child : element.children) {
+            auto resolved = ResolveElement(child, position.item, document, bindings);
+            if (!resolved || !resolved.value()) continue;
+            const ResolvedElement& shown = *resolved.value();
+            const float anchorMin = Axis(child.rect.anchorMin, axis);
+            const float anchorMax = Axis(child.rect.anchorMax, axis);
+            // On y the child's own width, in this element's width.
+            const float childWidth = axis == 1 ? Size(child, shown, position, 0, width, 0.0F) : 0.0F;
+            if (anchorMin == 0.0F && anchorMax == 0.0F) {
+                const float size = Size(child, shown, position, axis, 0.0F, childWidth);
+                content = Math::Max(content, Axis(shown.position, axis) + (1.0F - Axis(child.rect.pivot, axis)) * size);
+            } else if (anchorMin == 0.0F && anchorMax == 1.0F) {
+                const std::optional<float> own = Content(child, shown, position, axis, childWidth);
+                if (!own) continue;
+                content = Math::Max(content, Limit(child, axis, *own) - Axis(child.rect.sizeDelta, axis));
+            }
+        }
+        return content;
+    }
+};
+
 // The single layout walk shared by evaluation and composition: each element is
-// resolved against its parent, its reads resolved, visited, then its list items
-// (fixed-step lists only) and its children follow in document order. An element
-// of negative size, or whose reads do not resolve, is left out with its list
-// items and children, told in skipped; its siblings go on. Both walks leave out
-// the same elements, so what is drawn is what takes part in hits, focus and
-// events.
+// resolved (shown, its position and reads), sized and placed in its parent,
+// visited, then its list items (fixed-step lists only) and its children follow
+// in document order. An element hidden (visible false) is left out with its
+// list items and children, which is no failure. An element of negative size, or
+// whose position or reads do not resolve, is left out with its list items and
+// children, told in skipped; its siblings go on. Both walks leave out the same
+// elements, so what is drawn is what takes part in hits, focus and events.
 template <class Visit>
 struct ElementWalk final {
     const UiDocument& document;
     const UiBindingTable& bindings;
+    const ElementSizer& sizer;
     Visit& visit;
     std::vector<UiSkippedElement>& skipped;
 
     void operator()(const std::vector<UiElement>& elements, Math::Rect parent, Math::Rect parentClip,
                     ListPosition position) const {
         for (const UiElement& element : elements) {
-            const Math::Rect design = ResolveDesignRect(element.rect, parent);
+            auto resolved = ResolveElement(element, position.item, document, bindings);
+            if (!resolved) {
+                skipped.push_back({element.id, position.index, std::move(resolved).error()});
+                continue;
+            }
+            if (!resolved.value()) continue;
+            const ResolvedElement& shown = *resolved.value();
+            const float width = sizer.Size(element, shown, position, 0, parent.width, 0.0F);
+            const float height = sizer.Size(element, shown, position, 1, parent.height, width);
+            const Math::Rect design = ResolveDesignRect(element.rect, parent, shown.position, {width, height});
             const Math::Rect clip = Math::Intersection(parentClip, design);
             if (design.width < 0.0F || design.height < 0.0F) {
                 skipped.push_back({element.id, position.index,
@@ -505,14 +669,9 @@ struct ElementWalk final {
                                                 "element '" + element.id + "' resolved to a negative size")});
                 continue;
             }
-            auto reads = ResolveElementReads(element, position.item, document, bindings);
-            if (!reads) {
-                skipped.push_back({element.id, position.index, std::move(reads).error()});
-                continue;
-            }
-            visit(element, design, clip, position, reads.value());
+            visit(element, design, clip, position, shown.reads);
             if (element.type == UiElementType::FixedStepList) {
-                const UiList& list = std::get<UiList>(*reads.value().value);
+                const UiList& list = std::get<UiList>(*shown.reads.value);
                 const std::size_t count = Math::Min(element.maxItems, list.items.size());
                 for (std::size_t index = 0; index < count; ++index) {
                     Math::Rect itemRect = design;
@@ -536,11 +695,13 @@ struct ElementWalk final {
     return bindings;
 }
 
+// fit is the design canvas in the viewport: a text is measured at the size it is drawn at.
 template <class Visit>
-void WalkCanvas(const UiDocument& document, const UiCanvas& canvas, const UiBindingTable& bindings, Visit& visit,
-                std::vector<UiSkippedElement>& skipped) {
+void WalkCanvas(const UiDocument& document, const UiCanvas& canvas, const UiBindingTable& bindings, UiText& text,
+                const UiCanvasFit fit, Visit& visit, std::vector<UiSkippedElement>& skipped) {
     const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
-    ElementWalk<Visit>{document, bindings, visit, skipped}(canvas.children, root, root, {});
+    const ElementSizer sizer{document, bindings, text, fit.scale};
+    ElementWalk<Visit>{document, bindings, sizer, visit, skipped}(canvas.children, root, root, {});
 }
 
 [[nodiscard]] double QuantizeSlider(const UiElement& slider, double value) noexcept {
@@ -700,14 +861,6 @@ struct ComposeContext final {
     const TextEdit* edit{};
 };
 
-// The font asset id an element's text uses. Validate guarantees the alias exists.
-[[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document) {
-    const std::string& alias = element.textStyle.font.empty() ? document.defaultFont : element.textStyle.font;
-    const auto font = document.fonts.find(alias);
-    GYO_ASSERT(font != document.fonts.end());
-    return font->second;
-}
-
 // The width an element's text lines are fitted to: none for clip (the default), width for ellipsis.
 [[nodiscard]] std::optional<float> FitWidth(const UiElement& element, const float width) noexcept {
     switch (element.textStyle.overflow.value_or(UiTextOverflow::Clip)) {
@@ -718,17 +871,25 @@ struct ComposeContext final {
 }
 
 // utf8 in element's font and size, aligned in pixelBounds, its lines wider than fitWidth ellipsized (none: left as
-// they are, clipped by clipPixels); an empty text, or one whose font is not in text, draws nothing.
+// they are, clipped by clipPixels); an empty text, or one whose font is not in text, draws nothing. A text that wraps
+// (line_break word_boundary) breaks its lines to fit pixelBounds' width, and with fitWidth the lines below
+// pixelBounds' height are left out and the last one shown ends with the ellipsis (Detail::EllipsizeWrapped).
 void AppendText(const UiElement& element, const std::string_view utf8, const UiColor color,
                 const UiHorizontalAlign align, const Math::Rect pixelBounds, const std::optional<float> fitWidth,
                 const Math::Rect clipPixels, ComposeContext& context) {
     if (utf8.empty()) return;
     const std::string& font = FontAssetOf(element, context.document);
     const float sizePx = element.textStyle.pointSize * context.fit.scale;
+    const std::optional<float> wrapWidth = Wraps(element) ? std::optional<float>(pixelBounds.width) : std::nullopt;
     std::optional<std::string> fitted;
-    if (fitWidth) fitted = Detail::EllipsizeLines(context.text, font, sizePx, utf8, ToTextAlign(align), *fitWidth);
+    if (fitWidth && wrapWidth) {
+        fitted = Detail::EllipsizeWrapped(context.text, font, sizePx, utf8, ToTextAlign(align), *fitWidth,
+                                          pixelBounds.height);
+    } else if (fitWidth) {
+        fitted = Detail::EllipsizeLines(context.text, font, sizePx, utf8, ToTextAlign(align), *fitWidth);
+    }
     const PlacedText placed = PlaceText(context.text, font, sizePx, fitted ? std::string_view(*fitted) : utf8, align,
-                                        element.textStyle.verticalAlign, pixelBounds);
+                                        element.textStyle.verticalAlign, pixelBounds, wrapWidth);
     if (placed.layout == nullptr) return;
     AppendGlyphs(context.text, placed, color, clipPixels, context.frame.drawList);
 }
@@ -1016,7 +1177,8 @@ struct UiRuntime::Impl final {
 
     [[nodiscard]] UiResult<UiLayout> EvaluateInternal(
         const UiBindingTable& bindings,
-        UiViewport viewport) const {
+        UiViewport viewport,
+        UiText& text) const {
         // Evaluating before ActivateCanvas is API misuse.
         GYO_ASSERT(document && canvas != nullptr);
         if (!IsValidViewport(viewport)) {
@@ -1041,7 +1203,7 @@ struct UiRuntime::Impl final {
                 position.index,
             });
         };
-        WalkCanvas(*document, *canvas, bindings, evaluate, result.skipped);
+        WalkCanvas(*document, *canvas, bindings, text, fit, evaluate, result.skipped);
         return result;
     }
 
@@ -1080,7 +1242,7 @@ struct UiRuntime::Impl final {
             edit ? &*edit : nullptr};
         auto compose = [&context](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition,
                                   const ElementReads& reads) { ComposeElement(element, design, clip, reads, context); };
-        WalkCanvas(*document, *canvas, bindings, compose, result.skipped);
+        WalkCanvas(*document, *canvas, bindings, text, context.fit, compose, result.skipped);
         return result;
     }
 };
@@ -1148,7 +1310,7 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
     GYO_ASSERT(impl_->document && impl_->canvas != nullptr);
     // This frame's layout first: only the elements it lays out (those Compose draws) take part in hits, focus,
     // events and editing.
-    auto evaluated = impl_->EvaluateInternal(bindings, viewport);
+    auto evaluated = impl_->EvaluateInternal(bindings, viewport, text);
     if (!evaluated) {
         return Base::Err(std::move(evaluated).error());
     }
@@ -1344,14 +1506,14 @@ UiResult<UiFrame> UiRuntime::ComposePreview(UiViewport viewport, UiText& text) c
     return impl_->ComposeInternal(PreviewBindings(*impl_->document), viewport, text);
 }
 
-UiResult<UiLayout> UiRuntime::EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport) const {
-    return impl_->EvaluateInternal(bindings, viewport);
+UiResult<UiLayout> UiRuntime::EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport, UiText& text) const {
+    return impl_->EvaluateInternal(bindings, viewport, text);
 }
 
-UiResult<UiLayout> UiRuntime::EvaluatePreviewLayout(UiViewport viewport) const {
+UiResult<UiLayout> UiRuntime::EvaluatePreviewLayout(UiViewport viewport, UiText& text) const {
     // Previewing before Initialize is API misuse.
     GYO_ASSERT(impl_->document != nullptr);
-    return impl_->EvaluateInternal(PreviewBindings(*impl_->document), viewport);
+    return impl_->EvaluateInternal(PreviewBindings(*impl_->document), viewport, text);
 }
 
 const UiInteractionState& UiRuntime::InteractionState() const noexcept {

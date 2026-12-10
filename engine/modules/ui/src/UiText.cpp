@@ -26,10 +26,12 @@ bool UiText::HasFont(const std::string_view id) const {
 }
 
 const Text::TextLayout* UiText::Layout(const std::string_view fontId, const float sizePx, const std::string_view utf8,
-                                       const Text::HorizontalAlign align) {
+                                       const Text::HorizontalAlign align, const std::optional<float> maxWidth) {
     const auto font = fonts_.find(fontId);
     if (font == fonts_.end()) return nullptr;
-    Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, std::string(utf8)};
+    std::optional<std::uint32_t> maxWidthBits;
+    if (maxWidth) maxWidthBits = std::bit_cast<std::uint32_t>(*maxWidth);
+    Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, maxWidthBits, std::string(utf8)};
     if (const auto found = layouts_.find(key); found != layouts_.end()) {
         found->second.used = true;
         return &found->second.layout;
@@ -43,6 +45,7 @@ const Text::TextLayout* UiText::Layout(const std::string_view fontId, const floa
     const Text::ShapedText shaped = context_.Shape(utf8, std::span<const Text::TextSpan>(&span, 1));
     Text::LayoutOptions options;
     options.align = align;
+    options.maxWidth = maxWidth;
     Entry entry{context_.Layout(shaped, options), true};
     const auto [placed, inserted] = layouts_.emplace(std::move(key), std::move(entry));
     (void)inserted;

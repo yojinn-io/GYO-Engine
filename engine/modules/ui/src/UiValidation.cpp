@@ -142,6 +142,78 @@ struct ValidationContext final {
     return {};
 }
 
+// A value source standing alone (visible, a position's axis): a binding of one of bindingTypes, or a list item field
+// of one of fieldTypes inside a fixed_step_list template.
+[[nodiscard]] UiResult<void> ValidateTypedReference(
+    const UiValueReference& reference,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path,
+    const std::initializer_list<UiBindingType> bindingTypes,
+    const std::initializer_list<UiScalarType> fieldTypes,
+    const std::string_view expected) {
+    auto validation = ValidateValueReference(reference, context, listBinding, path);
+    if (!validation) return validation;
+    const bool matches = reference.kind == UiValueReferenceKind::Binding
+        ? std::find(bindingTypes.begin(), bindingTypes.end(), context.bindings.at(reference.id)->type) != bindingTypes.end()
+        : std::find(fieldTypes.begin(), fieldTypes.end(), listBinding->itemFields.at(reference.id)) != fieldTypes.end();
+    if (!matches) {
+        return Invalid("the value source must be " + std::string(expected), path, UiFailureCode::BindingTypeMismatch);
+    }
+    return {};
+}
+
+// A rect's version 4 members: the position's value sources, fit_content and the size limits.
+[[nodiscard]] UiResult<void> ValidateRectVersion4(
+    const UiRectTransform& rect,
+    const ValidationContext& context,
+    const UiBindingDeclaration* listBinding,
+    const std::string& path) {
+    const bool written = rect.positionSources[0] || rect.positionSources[1] || rect.fitContent[0] ||
+                         rect.fitContent[1] || rect.minSize[0] || rect.minSize[1] || rect.maxSize[0] ||
+                         rect.maxSize[1];
+    if (!written) return {};
+    const auto versionError = [&](const std::string& member) {
+        return Invalid(member + " needs gyo.ui version 4", path + "/" + member, UiFailureCode::UnsupportedVersion);
+    };
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        const std::string axisPath = "position/" + std::to_string(axis);
+        if (!rect.positionSources[axis]) continue;
+        if (context.document.version < 4) return versionError(axisPath);
+        auto validation = ValidateTypedReference(*rect.positionSources[axis], context, listBinding, path + "/" + axisPath,
+                                                 {UiBindingType::Number, UiBindingType::Integer},
+                                                 {UiScalarType::Number, UiScalarType::Integer}, "a number or an integer");
+        if (!validation) return validation;
+    }
+    if (rect.fitContent[0] || rect.fitContent[1]) {
+        if (context.document.version < 4) return versionError("fit_content");
+        const float anchorMin[] = {rect.anchorMin.x, rect.anchorMin.y};
+        const float anchorMax[] = {rect.anchorMax.x, rect.anchorMax.y};
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            if (rect.fitContent[axis] && anchorMin[axis] != anchorMax[axis]) {
+                return Invalid("an axis sized by its content needs its anchors at one point", path + "/fit_content");
+            }
+        }
+    }
+    constexpr std::string_view kMinNames[] = {"min_width", "min_height"};
+    constexpr std::string_view kMaxNames[] = {"max_width", "max_height"};
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        for (const auto& [limit, name] : {std::pair{rect.minSize[axis], kMinNames[axis]},
+                                          std::pair{rect.maxSize[axis], kMaxNames[axis]}}) {
+            if (!limit) continue;
+            if (context.document.version < 4) return versionError(std::string(name));
+            if (!std::isfinite(*limit) || *limit < 0.0F) {
+                return Invalid(std::string(name) + " must be finite and not negative", path + "/" + std::string(name));
+            }
+        }
+        if (rect.minSize[axis] && rect.maxSize[axis] && *rect.maxSize[axis] < *rect.minSize[axis]) {
+            return Invalid(std::string(kMaxNames[axis]) + " cannot be less than " + std::string(kMinNames[axis]),
+                           path + "/" + std::string(kMaxNames[axis]));
+        }
+    }
+    return {};
+}
+
 [[nodiscard]] UiResult<void> ValidateTextSource(
     const UiTextSource& source,
     const ValidationContext& context,
@@ -250,6 +322,9 @@ struct ValidationContext final {
     if (style.overflow && context.document.version < 3) {
         return Invalid("text_overflow needs gyo.ui version 3", path + "/text_overflow", UiFailureCode::UnsupportedVersion);
     }
+    if (style.lineBreak && context.document.version < 4) {
+        return Invalid("line_break needs gyo.ui version 4", path + "/line_break", UiFailureCode::UnsupportedVersion);
+    }
     return ValidateColorSource(style.color, context, path + "/text_color");
 }
 
@@ -299,6 +374,22 @@ struct CanvasElementState final {
         }
         if (!IsUnit(rect.pivot.x) || !IsUnit(rect.pivot.y)) {
             return Invalid("pivot must be in [0,1]", elementPath + "/rect/pivot");
+        }
+        if (auto validation = ValidateRectVersion4(rect, context, listBinding, elementPath + "/rect"); !validation) {
+            return validation;
+        }
+        if (element.visible) {
+            if (context.document.version < 4) {
+                return Invalid("visible needs gyo.ui version 4", elementPath + "/visible", UiFailureCode::UnsupportedVersion);
+            }
+            auto validation = ValidateTypedReference(*element.visible, context, listBinding, elementPath + "/visible",
+                                                     {UiBindingType::Boolean}, {UiScalarType::Boolean}, "a boolean");
+            if (!validation) return validation;
+        }
+        // Only a text's and a button's text breaks to fit its bounds: a slider's label shares its line with the
+        // value, a text field holds one line.
+        if (element.textStyle.lineBreak && element.type != UiElementType::Text && element.type != UiElementType::Button) {
+            return Invalid("only text and button take line_break", elementPath + "/line_break");
         }
 
         switch (element.type) {
