@@ -24,6 +24,17 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 - **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
 - **先例**：第 4 批第 8 步的「整條線的審查」（找出 A3、A5）。
 
+## 開卡 brief 的固定項（2026-12-10 起；主會話開任務卡、研究卡時照這份寫）
+
+使用者 2026-12-10「brief 範本也寫進去」（HANDOFF `v8-arch-gyo2-1210-merge-steps-followups-and-card-notice`）。之前沒有成文的範本，固定項散在各次 brief 裡；這裡收成一份，每張卡的 brief 都帶上，卡片各自的範圍、決定、先後另寫。
+
+- **身分與回報**：主會話是誰（session id）、回報給它；卡片全程正體中文；文件照原語言，commit／PR 用日語（標題 `type(scope): 說明（批次代號）`），commit 結尾 `Co-Authored-By`，PR 說明結尾 Claude Code 的署名。
+- **合併與分支**：合併只在使用者明說「合併」時由主會話做；不 rebase、不 force push；跟上 gyo2 用 fetch＋merge。
+- **先後**：先寫事前宣告、動工前核准後才寫程式（宣告卡）；時間盒子（超過估時 1.5 倍或單一問題 >2 h 停下回報）；模型／檔位照 navigator 與 gearbox 寫明。
+- **驗證**：每批 dev_log 同一變更；突變照 D184（範圍 A，`linux-mutation-declaration.zh-Hant.md` 第 3 節），完整重跑在 Linux 主機（`docker --context gyo-linux`）；L1 只有三平台；改判定寫「改判定的檢證」五點。
+- **工具**：cmake／ninja／gh 用絕對路徑；`gh run watch --interval 60`、同時只開一個；不 sleep 輪詢（背景任務結束會自動通知）；證據放主 checkout `build/evidence/<批次>/`。
+- **最後回報**（新）：PR 合併、主會話通知後，先對 `origin/gyo2` 核對自己列過的殘留與後續（已處理的寫 commit、在〈後續小事〉的寫列、都沒有的列出來），再回報「這張卡做完了，這條線還剩…」；不憑記得的狀態回報。
+
 ## 設計段（2026-11-17 完成）
 
 | 批 | 做什麼 | 狀態 | 依賴 |
