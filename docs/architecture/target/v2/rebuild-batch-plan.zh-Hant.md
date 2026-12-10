@@ -153,6 +153,7 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **素材授權不進包**：`assets/<遊戲>/LICENSES/`（字型以外的美術、音效素材授權）不在 T1b 的授權告示機制內，遊戲包裡沒有素材的授權告示 | 工具移植卡 T1b 宣告第 7.5 節第 5 點（2026-12-11） | 遊戲第一次做 release 包時；可沿用 T1b 的告示格式，由 asset 登記帶授權檔 |
 | **`voxel_map_editor` 的突變 expect 只指到測試案例名，沒指到守那個決定的斷言** | 工具移植卡 T1a 設計審查（只在 T1a dev_log）；2026-12-11 卡片殘留核對轉來 | 下次動 `voxel_map_editor` 測試或其突變表的卡 |
 | **「同一個檔案」的判定要 `core/os` 提供檔案身分比對**（現在工具用路徑比） | 工具移植卡 T1a（只在 T1a dev_log）；2026-12-11 卡片殘留核對轉來 | 工具 T2 抽共用 plugin 時，或別的 Module 也要判同一檔時；OS 層機制 |
 | **Kernel 在 stage 內沒有同步點**：延遲的 spawn 要到 stage 結束才出現；UI 節點 B1 改用 `ExclusiveWorld` 即時 spawn（`SyncUiNodes`／`SyncUiNodesForLayout`）。Bevy 預設在有先後關係的 System 之間自動插 `ApplyDeferred`（`bevy_ecs/src/schedule/auto_insert_apply_deferred.rs`、`schedule.rs:1913,1956`） | UI 節點 B 卡 B1（2026-12-11） | 再有第二個 Module 需要「同 stage 內看見延遲指令」時，開 Kernel 研究：要不要照 Bevy 自動插同步點；UI 的兩個 exclusive System 屆時改回延遲指令 |
