@@ -1,6 +1,6 @@
 # 作者怎麼寫一個 System（一頁；現況）
 
-更新：2026-11-29（新第 19.1 節「自己的關係」：`v8-arch-gyo2-kernel-relationship-general`——Kernel DI-KS 29～34）；2026-11-23（第 3 節表的 Extract 列、新第 20 節：`v8-arch-gyo2-sdl-extract`——Extract 的讀法；Kernel DI-KS 35～37、編排層 O-12）；2026-11-23（新第 19 節「父子與關係」、第 17 節補讀檔裡的父子：`v8-arch-gyo2-kernel-relationship`——Kernel DI-KS 29～33）；2026-11-23（第 3、15 節、新第 18 節：`v8-arch-gyo2-kernel-res-changed`——Resource 的 `Changed()`；Kernel DI-KS 28）；2026-11-22（新第 17 節「讀檔」、第 13、14 節的讀檔改成指過去：`v8-arch-gyo2-restore-impl`）；2026-11-22（第 5 節「訊息」、第 14 節、新第 15 節：`v8-arch-gyo2-event-cursor-reeval`——帶條件或不常跑的讀者的寫法；Kernel 的規則不變）；2026-11-20（第 1、3、4、5、7、9、10 節、第 11.1、11.4、11.6 節：`v8-arch-gyo2-time-events`——Kernel 沒有時鐘與 tick，事件分保留式 `Message` 與推送式 `Event`；只改被拿掉的東西）；2026-11-18（第 11.5 節、第 12 節、新第 13 節：`v8-arch-gyo2-orchestration-skeleton`——開局與登記單位搬到編排層，加編排層一節）；2026-11-18（第 11.6 節：同一批修正——配發器的 id 還活著時 `Spawn` 不回 id、例外離開當場改讓 World 中斷）；2026-11-18（第 3 節、第 5 節、第 6 節、第 9 節、第 11.2、11.4、11.6 節：`v8-arch-gyo2-kernel-subtract-structure` 第 3 段——`ExclusiveWorld` 當場改成員與增刪 Resource、`Commands` 增刪 Resource）；2026-11-18（第 3～6 節、第 9～11 節：同一批第 1 段——歧義不報錯、執行期不攔 untyped 寫入、`ExclusiveWorld` 讀寫任何值、`KernelSettings` 可讀寫、綁執行緒的 Resource）；2026-11-18（第 6 節末、第 12 節：同一批第 2 段——兩步登記、之後再登記、動態插入的宣告）；2026-11-16（第 3 節 `ExclusiveWorld` 那一列、第 11 節：K0 `v8-arch-gyo2-nested-schedule`）；2026-11-14。Owner：架構（GYO2 重建會話）。**狀態：給使用者確認 System 契約用的說明頁。寫的是 `gyo2` 上已經能跑的程式（機制的骨架在 PR #225 併入；第 8 節的初始值宣告在分支 `claude/gyo2-funnel`），不是新設計。** 例子取自 `tests/common/kernel/SkeletonTests.cpp`。
+更新：2026-12-10（新第 21 節「事件沿關係往上送」、第 5 節訊息那一條連到它：`v8-arch-gyo2-kernel-event-propagation`——Kernel DI-KS 10 的傳播）；2026-11-29（新第 19.1 節「自己的關係」：`v8-arch-gyo2-kernel-relationship-general`——Kernel DI-KS 29～34）；2026-11-23（第 3 節表的 Extract 列、新第 20 節：`v8-arch-gyo2-sdl-extract`——Extract 的讀法；Kernel DI-KS 35～37、編排層 O-12）；2026-11-23（新第 19 節「父子與關係」、第 17 節補讀檔裡的父子：`v8-arch-gyo2-kernel-relationship`——Kernel DI-KS 29～33）；2026-11-23（第 3、15 節、新第 18 節：`v8-arch-gyo2-kernel-res-changed`——Resource 的 `Changed()`；Kernel DI-KS 28）；2026-11-22（新第 17 節「讀檔」、第 13、14 節的讀檔改成指過去：`v8-arch-gyo2-restore-impl`）；2026-11-22（第 5 節「訊息」、第 14 節、新第 15 節：`v8-arch-gyo2-event-cursor-reeval`——帶條件或不常跑的讀者的寫法；Kernel 的規則不變）；2026-11-20（第 1、3、4、5、7、9、10 節、第 11.1、11.4、11.6 節：`v8-arch-gyo2-time-events`——Kernel 沒有時鐘與 tick，事件分保留式 `Message` 與推送式 `Event`；只改被拿掉的東西）；2026-11-18（第 11.5 節、第 12 節、新第 13 節：`v8-arch-gyo2-orchestration-skeleton`——開局與登記單位搬到編排層，加編排層一節）；2026-11-18（第 11.6 節：同一批修正——配發器的 id 還活著時 `Spawn` 不回 id、例外離開當場改讓 World 中斷）；2026-11-18（第 3 節、第 5 節、第 6 節、第 9 節、第 11.2、11.4、11.6 節：`v8-arch-gyo2-kernel-subtract-structure` 第 3 段——`ExclusiveWorld` 當場改成員與增刪 Resource、`Commands` 增刪 Resource）；2026-11-18（第 3～6 節、第 9～11 節：同一批第 1 段——歧義不報錯、執行期不攔 untyped 寫入、`ExclusiveWorld` 讀寫任何值、`KernelSettings` 可讀寫、綁執行緒的 Resource）；2026-11-18（第 6 節末、第 12 節：同一批第 2 段——兩步登記、之後再登記、動態插入的宣告）；2026-11-16（第 3 節 `ExclusiveWorld` 那一列、第 11 節：K0 `v8-arch-gyo2-nested-schedule`）；2026-11-14。Owner：架構（GYO2 重建會話）。**狀態：給使用者確認 System 契約用的說明頁。寫的是 `gyo2` 上已經能跑的程式（機制的骨架在 PR #225 併入；第 8 節的初始值宣告在分支 `claude/gyo2-funnel`），不是新設計。** 例子取自 `tests/common/kernel/SkeletonTests.cpp`。
 
 **本頁例子裡的型別（`Position`、`Velocity`、`Health`、`Arrival`、`Hit`、`Stats` 等）都是範例產品自己定義的，Engine 裡沒有。** Engine 提供的是 `Query`、`Res`、`Spawn`、`Registrar::InitialValue` 這些泛型的機制；元件叫什麼、有哪些、初始值怎麼算，都由產品決定。
 
@@ -81,7 +81,7 @@ r.AddSystem<&ApplyHits>({.name = "ApplyHits", .mounts = {At("Tick", "Simulate", 
 - **排順序**：照 `before`／`after`，不照登記的先後。兩個 System 寫同一個東西又沒寫先後：依登記的先後，並列在一張清單裡（`FrozenRegistry::TieBreaks`，每一對帶 schedule 名）；不論決定性區，都不是錯誤。結果要不受登記順序影響，就自己寫 `before`／`after`（使用者 2026-11-16：「偵測歧義其實是很麻煩的。我個人覺得沒必要。」；嚴格模式 `RequireExplicitOrder` 一起拿掉）。
 - **綁執行緒的 Resource**：標 `threadBound` 的 Resource 記下值放進去的那條執行緒；別的執行緒用 `Res`／`ResMut`、`ExclusiveWorld`、World API 碰它，蓋寫、拿掉它，讀 World 摘要，或在值還在時銷毀 World，都是斷言。拿掉值之後換執行緒放回可以。哪條執行緒跑哪張 schedule 由組裝的人安排，啟動時不再檢查（使用者 2026-11-16：「別人掉過的坑，我沒必要在跳一次。」；照 Bevy 的 `NonSend`）。
 - **同步點**：每個 stage 結束時套用延後的變更。在前一個 stage 生成的實體，下一個 stage 就看得到。
-- **訊息**：每個讀者有自己的游標，讀到上次之後寫的全部；任何 schedule 都能讀寫，被跳過的讀者下次補讀（上限內不漏）——所以被條件長期擋住、或不常跑的讀者會拉住保留、回來補讀舊的，寫法見第 15 節。推送式事件在觸發時跑 observer。全文在 kernel [DI-KS 10](../kernel.zh-Hant.md#di-ks-10)。
+- **訊息**：每個讀者有自己的游標，讀到上次之後寫的全部；任何 schedule 都能讀寫，被跳過的讀者下次補讀（上限內不漏）——所以被條件長期擋住、或不常跑的讀者會拉住保留、回來補讀舊的，寫法見第 15 節。推送式事件在觸發時跑 observer；宣告了 `PropagateAlong` 的事件沿關係往上送，沿路的計算仍交給 System（第 21 節）。全文在 kernel [DI-KS 10](../kernel.zh-Hant.md#di-ks-10)。
 - **hook**：元件被加上或移除時，在同步點呼叫登記的函式（`ExclusiveWorld` 當場改時當場呼叫，第 11.6 節）。hook 記的變更什麼時候生效，見第 9 節。
 - **啟動檢查**：順序成環、獨占的元件有第二個寫者、用到沒登記的型別，啟動時一次全部報出來。
 - **出錯**：見下一節。
@@ -727,3 +727,51 @@ SystemResult CopySprites(Extract<Read<Sprite>> sprites, ExtractRes<Camera> camer
 - **讀到什麼時候的**：呼叫當下的來源——每幀裡是來源這一輪跑完、它的交換函式「出」也跑過之後。渲染 World 裡排在 extract 之前的 schedule，讀到的是上一輪抽的資料。
 - **讀不到的**：沒有 `Changed`／`Added`（不知道「上次抽之後改了什麼」）、不讀來源的 `Message`（來源在自己這一輪結束時已經修剪）、不知道被拿掉的元件。要給渲染 World 的東西放成元件或 Resource；要知道增刪，在渲染 World 自己記（以來源的實體為鍵）。之後的批次會補（Kernel DI-KS 36、RC 28）。
 - **不要寫來源**：型別上只有 const 的讀法；經自己留著的指標去改來源是誤用，Engine 不擋，由審查抓（DI-KS 13）。
+
+## 21. 事件沿關係往上送（`PropagateAlong`）
+
+例子：子彈打中「左臂」這個部位實體。左臂要播受擊動畫，角色本體的血條要閃紅——兩者都想知道「打中了」，但事件只觸發在左臂上。
+
+```cpp
+struct DamageTaken {
+    int amount = 0;
+    using PropagateAlong = GYO::Kernel::ChildOf;   // 沿 ChildOf 往上：左臂 → 上半身 → 角色
+};
+registrar.Event<DamageTaken>({.name = "DamageTaken"});
+
+// 每一跳都叫全部的 observer：Target() 是這一跳的實體，OriginalTarget() 是最初打中的部位
+SystemResult FlashHealthBar(On<DamageTaken> on, Query<Read<Health>> health) {
+    if (health.Contains(*on.Target())) { /* 本體的血條閃紅 */ }
+    return Ok();
+}
+```
+
+- **宣告**：事件型別裡寫 `using PropagateAlong = R;`，`R` 是一種關係的來源型別（`ChildOf`，或自己的關係，第 19.1 節），在登記這個事件的那一輪為止要登記過（沒登記是啟動錯誤 R-E4；`R` 不是關係的來源是編譯錯誤）。沒寫的事件只送目標（和以前一樣）。
+- **送給誰**：觸發時給了目標，就先送目標、再沿 `R` 送到它指向的實體、再往上，直到某一跳的實體沒有 `R`。沒有目標的觸發不傳。observer 是全域的：每一跳都叫這個事件的全部 observer，只想管某些實體的 observer 自己用 `Query` 篩 `Target()`。
+- **先後**：目標 → 父 → 父的父，前一跳的 observer 全部跑完才送下一跳（這個先後有承諾）；同一跳裡 observer 的先後照舊不承諾。同一個同步點裡兩則觸發，第一則整條送完才送第二則。
+- **中途攔下**：`on.StopPropagation()`——這一跳其餘的 observer 照跑，下一跳不送；這一跳只要有一個 observer 呼叫就停。沒宣告傳播的事件不能呼叫（編譯錯誤）。
+- **某一則不傳**：`commands.Trigger(DamageTaken{3}, part, {.propagate = false})`；`ExclusiveWorld::Trigger`、`WorldExecutor::Trigger` 一樣多這個參數。
+- **途中變更不影響這一次的路**：observer 記的換父、刪除都是延後變更，整條送完之後才套用（關係的來源不能當場寫）。延後觸發（`Commands::Trigger`）走的是它那個同步點套用完的階層。
+- **環**：關係繞成一圈時，每個實體最多送一次，走回已經送過的實體就停，Kernel 留一筆 `PropagationCycle`（`World::Diagnostics<PropagationCycle>()`／`TakeDiagnostics` 取）；不是錯誤，觸發照常成功。
+- **錯誤**：某一跳的 observer 回 `Err`，後面的跳不送，錯誤訊息帶這一跳的實體與最初的目標。
+
+**逐層改數值交給 System，傳播只負責通知。** 事件在傳播途中唯讀（`On<E>::Event()` 是 `const`）：同一跳裡 observer 的先後不承諾，兩個 observer 都改的話結果取決於沒承諾的先後。沿路逐層改數值的計算（傷害經護甲減 30%、護盾吸收 10 點）寫成 System：命中寫一則 `Message`，排在 schedule 裡的 System 讀它、自己沿關係走、照程式裡寫死的先後算——`Message` 排在 schedule 裡，先後確定，Match 端每次跑都一樣（決定性）。算完再觸發通知。
+
+```cpp
+// 計算：System（排在 schedule 裡，先後確定）
+SystemResult ApplyDamage(MessageReader<HitLanded> hits, Query<Read<ChildOf>, Read<Armor>, Write<Shield>, Write<Health>> bodies,
+                         Commands commands) {
+    for (const HitLanded* hit : hits.Read()) {
+        int amount = hit->amount;
+        // 從部位往上走到有 Health 的實體：先護甲（-30%），再護盾（吸收 10），最後扣血
+        /* … */
+        commands.Trigger(DamageTaken{amount}, hit->part);   // 通知：沿 ChildOf 傳
+    }
+    return Ok();
+}
+// 通知：observer（各層各自反應：部位播受擊、本體的血條閃紅）
+```
+
+- **observer 當場寫的值下一跳讀得到**：observer 可以用 `Write<T>`、`ResMut<T>` 當場改值，第 k 跳寫的第 k+1 跳讀得到（跳的先後有承諾）。這不是沿路計算的寫法——計算仍放 System。
+- **同一個 observer 被叫好幾次**：傳播讓同一個 observer 在一則觸發裡跑好幾次。`MessageReader` 第一跳讀完就推游標，第二跳起讀不到同一批；同步點裡的觸發，第二跳起 `Changed<T>` 讀不到這個同步點較早的變更（DI-KS 10）。這兩點不承諾，要逐跳知道對象就用 `Target()`／`OriginalTarget()`。
+- 全文在 kernel [DI-KS 10](../kernel.zh-Hant.md#di-ks-10)；為什麼這樣定（和 Bevy、flecs、Unity 的比較）見[研究頁](research/kernel-event-propagation-research.zh-Hant.md)。
