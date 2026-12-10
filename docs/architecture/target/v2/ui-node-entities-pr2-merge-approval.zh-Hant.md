@@ -82,9 +82,12 @@
 - 測試命名的殘留。
 - `UiLayout.hpp` 的 include：`Kernel::EntityId` 只在 Kernel 的 detail 標頭裡，要縮得改 Kernel。
 
-**請主會話判**
+**主會話判維持**
 
-- 純淨 H2：`ui` 直接綁在 `Kernel::Query` 上。這是 PR-1 核准的分層，要不要重新檢討，交主會話判。
+- 純淨 H2：`ui` 直接綁在 `Kernel::Query` 上。主會話判維持（2026-12-11）。
+  - 理由：B 的前提就是 UI 元素是實體；`ui` 的 System 直接拿 `Kernel::Query`，是 ECS 原生 Module 的形狀。
+  - Bevy 的 `ui_layout_system` 也直接取 `Query`（`bevy_ui/src/layout/mod.rs:350-354`）。
+  - PR-1 核准的分層不重開。
 
 ## 5. 和宣告的出入
 

@@ -226,7 +226,7 @@ PR-1（B1＋B2）合併（`40893ee2b`）。使用者 2026-12-11「合併 #475 #4
 | 指摘 | 處置 |
 |---|---|
 | 純淨 H1：`UiRootState` 是 god component | **帶到後續**。`ui_render` 經 Extract 讀它，拆開要動 `ui_render`，會踩停止條件 4（同 PR-1 的 M5）。 |
-| 純淨 H2：`ui` 綁在 `Kernel::Query` 上；佈好的元素有三種表示 | **帶到後續，交主會話判**。分層（`ui` 直接走元素實體）是 PR-1 核准的設計。三種表示是 `UiEvaluatedElement`、`UiComputedNode`、`stack`，分別是查詢的回傳、元件、繪製順序，用途不同，這次不合併。 |
+| 純淨 H2：`ui` 綁在 `Kernel::Query` 上；佈好的元素有三種表示 | **主會話判維持**（2026-12-11）：B 的前提就是 UI 元素是實體，System 直接拿 `Kernel::Query` 是 ECS 原生 Module 的形狀，Bevy 的 `ui_layout_system` 也直接取 `Query`（`bevy_ui/src/layout/mod.rs:350-354`）；PR-1 核准的分層不重開。三種表示是 `UiEvaluatedElement`、`UiComputedNode`、`stack`，分別是查詢的回傳、元件、繪製順序，用途不同，這次不合併。 |
 | 純淨 H3：`InteractUiNodes` 是一長段 in/out 程序 | **部分修**：<br>• 指標位置改由一個在作用域結束時寫回的物件記錄，所有出口都會更新（包括失敗）。<br>• 型別分派的 `else` 改成明確的 `HorizontalSlider` 分支。<br>• 「`BeginEdit` 不設 `editField`」那條路之後不再讀 `editField`，沒有影響。<br>改寫成 reducer 帶到後續。 |
 | 純淨 H4、設計 15：外觀先驗證、丟掉，再讀一次並用斷言保證；`base` 指標有兩種意思 | **修**：<br>• 改成 `ParseUiAppearance` → `UiAppearancePatch`，再用 `ApplyUiAppearance`（作者那份）或 `CompleteUiAppearance`（Engine 那份）。<br>• loader 直接輸出 patch，不讀兩次，`LoadUiAppearance` 裡的斷言拿掉。<br>• `base` 這個參數不存在了。 |
 | 純淨 M1：`SyncNodes` 職責多，用 `Modify` 來讀，每幀全掃，外觀穿過 `RowCount` | **修兩項**：<br>• 改用 `Read`，只在要清 `failure` 時才 `Modify`。<br>• 外觀不再進同步路徑（見設計 7）。<br>每幀全掃已寫在限界。不合法的文件每幀再驗證，帶到後續（PR-1 起的限界「每幀重試」）。 |
