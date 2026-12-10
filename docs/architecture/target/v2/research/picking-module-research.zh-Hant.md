@@ -8,6 +8,8 @@
 
 **修訂 3**（2026-12-10）：**Q2＝C，兩種都發**。使用者原話（side chat，主會話轉交並核對）：「Engine 和 Bevy 一樣的設計，2種都有，你去查一下文檔。這個是特別提過的。」「不是要完全抄，是看別人背後的取捨，再看我們自己。我們已經有了和Bevy的機制，那麼可以參考來完善設計。」「我選C，Kernel 要補「沿 ChildOf 傳播」」（HANDOFF `v8-arch-gyo2-1210-479-q2-c-and-kernel-propagation`）。picking 每則事件發 Message（帶路徑），也發 Trigger 到 target 並沿 `ChildOf` 傳播；Kernel 的傳播由主會話另開卡。第 4.4 節的冒泡改寫、新增「observer 那一路」；P2 加 observer 那一路（6 h → 9 h），P1 +1 h，合計約 46 h；第 8 節加「Kernel 傳播和 picking 的先後」與推薦。
 
+**修訂 4**（2026-12-10）：**第 8 節的先後選 B**（Kernel 傳播當 picking 的前置）。使用者原話：「選 B」（side chat 問「A 還是 B」後的回覆，理由沒有說明；主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-order-b-kernel-first`）。先後改成 P1 與 Kernel 傳播卡並行 → Kernel 卡合併 → P2（含 observer 那一路，不拆）→ P3 → P4 → P5、P6；P2b 與「P4 以 P2b 已合併為開工條件」拿掉；A 留在第 8 節當比過的選項。I4-ui 第二段的前置多一張 Kernel 傳播卡。合計仍約 46 h。
+
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。**GYO 源碼**：本 worktree，`gyo2` `7cebae38c`；兩張未合併的卡讀各自分支的 head：#474 `claude/gyo2-inventory-i4-ui-c8c61e`、#472 `claude/gyo2-ui-wrap-binding-a584e2`（修訂 1 的指標設計讀 `6ea5b0f72`）。**公開原文**：Unity uGUI 本機沒有，由子代理（Opus／medium）讀 GitHub `Unity-Technologies/uGUI` 的 `main`（2026-12-10 取得，無 commit；行號是數出來的，可能差 1），以及 W3C Pointer Events 3／4、WHATWG HTML；標〔摘要〕的是頁面太長、只讀到抓取工具的摘要，不是逐字讀過。**未確認**：憑記憶。
 
 ---
@@ -394,7 +396,7 @@ struct PointerHits final {   // a Message
 
 | 現在要等的 | 接上哪一批之後 | 怎麼接 |
 |---|---|---|
-| #474 I4-ui 第二段：拖放（`Move`／`Split`／`Drop`）、Shift 拖、拖著的框、tooltip 接 hover、倉庫頁拖放 | P1＋P2＋P3 | 背包頁讀 `DragStarted`／`Dropped`／`DragEnded`／`PointerCancelled` 與 `PickingState` 的 hover；格＝路徑裡的 `listItem`；Shift 讀事件的 `modifiers`；拖的框寫 `pickable: false`，位置用 #472 的「位置由 binding 決定」；門檻與取消照 picking，I4-ui 不另設（#474 第 4.3 節最後一列已這樣寫） |
+| #474 I4-ui 第二段：拖放（`Move`／`Split`／`Drop`）、Shift 拖、拖著的框、tooltip 接 hover、倉庫頁拖放 | P1＋Kernel 傳播卡＋P2＋P3（修訂 4） | 背包頁讀 `DragStarted`／`Dropped`／`DragEnded`／`PointerCancelled` 與 `PickingState` 的 hover；格＝路徑裡的 `listItem`；Shift 讀事件的 `modifiers`；拖的框寫 `pickable: false`，位置用 #472 的「位置由 binding 決定」；門檻與取消照 picking，I4-ui 不另設（#474 第 4.3 節最後一列已這樣寫） |
 | #472 拿掉的 pointer 那一半 | P3 | `pickable` 欄位與版本號照第 6.2 節協調；#472 第 6 節第 6 項（位置每幀跟著游標）不變 |
 | UI-RC3（根之間遮擋） | P4 | 第 6.1 節；改 UI 頁的 UI-RC3 為「已照 picking 做」 |
 | 一般畫面（主選單、暫停、設定、商人、倉庫）的按鈕、滑桿、文字框 | P4 | 第 6.4 節；畫面的 `gyo.ui` 檔不必改（`hovered` 沒寫就是 `normal`），遊戲讀的 `UiAction` 不變；只有觸發時點與焦點跟著指標這兩點的行為變（Q4、Q7） |
@@ -402,7 +404,7 @@ struct PointerHits final {   // a Message
 | Client 的診斷 `HitAt`（`client_main.cpp:157-176`） | P3 之後 | 改讀 `PickingState`，不再自己排版；不急 |
 | 2D 遊戲、3D 物件被指 | P5、P6 | 帶 `sprite_picking`／`physics_picking` 就有；沒有點名的產品使用 |
 
-**I4-ui 的時程**：第一段（頁、Tab、tooltip 的純函式、存檔操作）不依賴 picking，照現在做；第二段等 P1～P3 合併。P4 不擋 I4-ui（背包開著時只有背包那份文件收輸入；HUD 是 `acceptsInput=false`，不需要遮擋），可以和 I4-ui 第二段並行或排在它之後。**隨 Q1 而定（修訂 2）**：I4-ui 第二段等 P1～P3，P1、P3 的形狀等 Q1（UI 節點模型研究卡）；第一段不受影響。P3 到 P4 之間有一段時間兩套命中並存（背包的格走 picking、按鈕仍走 `UiRuntime` 自己的），P4 合併後只剩一套；建議 P4 緊接 P3，不要拖。
+**I4-ui 的時程**：第一段（頁、Tab、tooltip 的純函式、存檔操作）不依賴 picking，照現在做；第二段等 P1～P3 合併，修訂 4 起還要等 Kernel 傳播卡（P2 排在它之後）。P4 不擋 I4-ui（背包開著時只有背包那份文件收輸入；HUD 是 `acceptsInput=false`，不需要遮擋），可以和 I4-ui 第二段並行或排在它之後。**隨 Q1 而定（修訂 2）**：I4-ui 第二段等 P1～P3，P1、P3 的形狀等 Q1（UI 節點模型研究卡）；第一段不受影響。P3 到 P4 之間有一段時間兩套命中並存（背包的格走 picking、按鈕仍走 `UiRuntime` 自己的），P4 合併後只剩一套；建議 P4 緊接 P3，不要拖。
 
 ---
 
@@ -411,7 +413,7 @@ struct PointerHits final {   // a Message
 | 批 | 內容 | 上段／下段 | 模型／檔位（實作、審查） | 估時 |
 |---|---|---|---|---|
 | P1 | `picking` 函式庫：型別、`StepPicking` 純函式（合併排序、擋住、hover、Over/Out/Enter/Leave 的路徑差、按、click 與連擊、門檻、拖、拖過、放下、取消、抓住）；單元測試照 Bevy 的事件順序（`events.rs:766-809`、`:1392-1521` 的 enter/leave 測試）。修訂 3：事件型別一開始就做成兩路共用（每則有 target 實體、`path`、「傳不傳播」），不開 World、不依賴 Kernel 的傳播 | 上段（公開介面） | Opus／high；純淨 Code Review（機制級，Fable／high） | 11 h |
-| P2 | `world_picking`：`MapPointerInput`（滑鼠、失焦、離開視窗、拖時 Esc）、`PickingSet`、`PickingState`、Message、`Pickable`／`PickingInteraction` 元件、`PickingSettings`；World 的情境測試（假 backend）。修訂 3 加 **observer 那一路**（可拆成 P2b）：事件型別註冊成可傳播的 Trigger 事件、每則事件先 Trigger 再寫 Message、Entered／Left 不傳播；測試：父實體的 observer 收到子實體的事件、中途停止往上、兩路的順序與內容一致 | 上段 | Opus／high；Opus 審查 | 9 h（Message 6 h＋observer 3 h） |
+| P2 | `world_picking`：`MapPointerInput`（滑鼠、失焦、離開視窗、拖時 Esc）、`PickingSet`、`PickingState`、Message、`Pickable`／`PickingInteraction` 元件、`PickingSettings`；World 的情境測試（假 backend）。修訂 3 加 **observer 那一路**（修訂 4：不拆，Kernel 傳播卡合併後才開 P2）：事件型別註冊成可傳播的 Trigger 事件、每則事件先 Trigger 再寫 Message、Entered／Left 不傳播；測試：父實體的 observer 收到子實體的事件、中途停止往上、兩路的順序與內容一致 | 上段 | Opus／high；Opus 審查 | 9 h（Message 6 h＋observer 3 h） |
 | P3 | UI backend（在 `world_ui` 裡）：`UiEvaluatedElement` 加父索引、回所有命中的 `HitTestUiLayout`、`UiRootState` 留上一幀版面、指標換算搬成公開函式、`gyo.ui` 的 `pickable`（升版）；測試含清單裡的列、`pickable: false` 的框、兩份文件的 `order` | 上段（資料契約） | Opus／high；Opus 審查 | 8 h |
 | P4 | 所有 `gyo.ui` 的指標互動改走 picking（第 6.4 節）：`UiPointerInput` 取代 `UiInput` 的指標欄位、`UiRuntime` 拿掉自己的指標命中、按鈕觸發時點（Q7）、滑桿用 picking 的抓住、文字框照舊在按下時放游標、hover 外觀與 `focusVisible`（Q4）、按下給焦點、根之間遮擋、拖時 Esc 不當取消；既有測試照第 6.4.3 節（改判定 2 個照「改判定的檢證」五點）、突變改 `find` | 上段（行為改變） | Opus／high；純淨 Code Review（Fable／high） | 12 h |
 | P5 | `sprite_picking`（2D）：`Sprite` 的矩形＋`ViewportToWorld2d`，只做矩形（Bevy 預設是 alpha 門檻 0.1，`bevy_sprite/src/picking_backend.rs:44-80`；讀貼圖 alpha 要 CPU 端的像素，GYO 的圖在渲染側，不做） | 下段 | Opus／high | 3 h |
@@ -419,17 +421,13 @@ struct PointerHits final {   // a Message
 
 合計約 46 h（不含使用者核准與 CI 等待；不含 Kernel 傳播卡）。**隨 Q1 而定（修訂 2）**：P1（`PickPart` 與路徑）、P3（UI backend）、P4（`UiRuntime` 改接 picking）的內容與估時都依 (甲) 寫；改成 (乙) 時，P1 少一點（拿掉 part），P3、P4 要等 UI 節點模型的實作，估時重算。P2、P5、P6 不受影響。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
 
-**Kernel 傳播和 picking 的先後（修訂 3）**：
+**Kernel 傳播和 picking 的先後（修訂 3 列選項，修訂 4 定 B）**：
 
-- **A（推薦）：picking 不等 Kernel；P1 和 Kernel 傳播卡並行，observer 那一路接在 Kernel 卡合併之後**。P1 是純函式庫，不開 World，兩種排法都不需要 Kernel。P2 開工時 Kernel 卡已合併，就 9 h 一起做；還沒合併，P2 先做 Message 那一路（6 h），observer 那一路拆成 P2b（3 h），Kernel 卡一合併就做，排在 P4 之前。
-- **B：Kernel 傳播當 picking 的前置**：Kernel 卡合併後才開 P2。
-- **理由**：
-  - I4-ui 第二段只讀 Message（背包頁每幀掃 `DragStarted`／`Dropped`／`DragEnded`），不需要 observer；B 讓它多等一張 Kernel 卡（上段、要宣告與純淨 Code Review）。
-  - 兩路共用同一個事件型別（P1 一開始就定好 target、`path`、傳不傳播），observer 那一路只是 `world_picking` 的發送處多一個呼叫。先做 Message 不會讓型別長成只適合 Message 的形狀。
-  - UI 那一段的 target 本來就等 Q1（UI 節點模型研究）；B 先等 Kernel 也解不掉這一點。
-- **A 的風險與對策**：「之後再加」容易沒人回頭做。所以 P2b 寫成本線的固定一批（不是「需要時」），完成條件寫在本線的宣告裡；P4 的宣告把「P2b 已合併」列為開工條件，這條線收口時兩路都在。
+- **B（已選，修訂 4）：Kernel 傳播當 picking 的前置**。P1 是純函式庫、不需要 Kernel，和 Kernel 傳播卡並行；Kernel 卡合併後才開 P2，P2 一次做 Message 與 observer 兩路（9 h）。使用者原話「選 B」，理由沒有說明。
+- **A（比過、沒選）：picking 不等 Kernel**。P2 開工時 Kernel 卡還沒合併，就先做 Message 那一路（6 h），observer 那一路拆成 P2b（3 h）在 Kernel 卡合併後做，P4 以 P2b 已合併為開工條件。當時推薦 A 的理由：I4-ui 第二段只讀 Message、不需要 observer，B 讓它多等一張上段的 Kernel 卡；兩路共用同一個事件型別，先做 Message 不會讓型別長歪；UI 那一段本來就等 Q1。A 的風險：「之後再加」容易沒人回頭做（拆成固定的 P2b 是對策）。
+- **B 的後果**：I4-ui 第二段的前置是 P1、Kernel 傳播卡、P2、P3；Kernel 卡的時程直接影響 I4-ui 第二段的開始時點。P2 開工時兩路一起寫、一起審查，沒有「只有 Message 的中間版本」。
 
-**先後**：P1（與 Kernel 傳播卡並行）→ P2（或 P2＋P2b）→ P3（I4-ui 第二段可以開始）→ P4 → P5、P6（可並行）。P1 和 P2 可以同一個 PR（同一條功能線，`fewer-prs`）；P3 一個 PR；P4 一個 PR；P5＋P6 一個 PR。
+**先後**：P1（與 Kernel 傳播卡並行）→ Kernel 傳播卡合併 → P2（含 observer 那一路）→ P3（I4-ui 第二段可以開始）→ P4 → P5、P6（可並行）。P1 可以先單獨開 PR、不等 Kernel 卡；Kernel 卡合併得早時，P1＋P2 同一個 PR（同一條功能線，`fewer-prs`）。P3 一個 PR；P4 一個 PR；P5＋P6 一個 PR。
 
 **停止條件**（每批的宣告再細寫）：任一批估時超過 1.5 倍、或發現要改 Kernel（傳播以外；傳播是 Kernel 卡的範圍）時，停下回報。
 
@@ -532,3 +530,4 @@ struct PointerHits final {   // a Message
 - 2026-12-10 修訂 1：使用者追加「一般 UI（主選單等）也要能用」。新增第 6.4 節；UI backend 放進 `world_ui`（第 4.1 節、第 6.1 節）；Q6 改寫、新增 Q7；第 7 節加一般畫面一列；P4 改成「所有 `gyo.ui` 指標互動走 picking」、12 h，合計 42 h。
 - 2026-12-10 修訂 2：Q1 暫停，等 UI 節點模型研究卡（使用者質疑 (甲) 的前提）。標出隨 Q1 而定的地方：第 1 節前提表、第 4.3 節、第 6.4 節、第 7 節、第 8 節、第 9 節開頭的依賴表；Q1 加暫停說明。其他內容不改。
 - 2026-12-10 修訂 3：Q2＝C（兩種都發）。第 4.4 節冒泡改寫；P1 11 h、P2 9 h（可拆 P2b），合計 46 h；第 8 節加 Kernel 傳播與 picking 的先後（推薦 A：不等 Kernel，P2b 固定一批）；Q2 標已定；停止條件改成傳播以外的 Kernel 改動。
+- 2026-12-10 修訂 4：第 8 節先後選 B（Kernel 傳播卡合併後才開 P2，P2 含 observer 那一路、不拆）；拿掉 P2b 與 P4 的開工條件；A 記為比過、沒選；第 7 節 I4-ui 第二段的前置加 Kernel 傳播卡。
