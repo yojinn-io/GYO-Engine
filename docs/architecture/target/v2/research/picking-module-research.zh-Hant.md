@@ -2,6 +2,8 @@
 
 2026-12-10 新建。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1210-picking-module-research`、`-1210-474-i4-ui-q1-picking-module`、`-1210-472-drop-pointer-half`）。作者 Opus 5.5／high。**只研究、不實作**；要使用者決定的問題在第 9 節，分批與估時在第 8 節。
 
+**修訂 1**（2026-12-10）：使用者追加範圍——一般 `gyo.ui` 畫面（主選單、暫停、設定、商人、倉庫）也要能用（原話在第 6.4 節；主會話轉交）。新增第 6.4 節：按鈕、滑桿、文字框全部改走 picking，指標與焦點分兩條路，Tab／Shift+Tab 留在焦點側，列出行為差異與既有測試的影響。因此 UI 的 backend 改放進 `world_ui`（所有 `gyo.ui` 畫面都要它，獨立成單位沒有好處），Q6 改寫；新增 Q7（按鈕在按下還是放開時觸發）；P4 估時 8 h → 12 h，合計約 42 h。
+
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。**GYO 源碼**：本 worktree，`gyo2` `7cebae38c`；兩張未合併的卡讀各自分支的 head：#474 `claude/gyo2-inventory-i4-ui-c8c61e`、#472 `claude/gyo2-ui-wrap-binding-a584e2`（修訂 1 的指標設計讀 `6ea5b0f72`）。**公開原文**：Unity uGUI 本機沒有，由子代理（Opus／medium）讀 GitHub `Unity-Technologies/uGUI` 的 `main`（2026-12-10 取得，無 commit；行號是數出來的，可能差 1），以及 W3C Pointer Events 3／4、WHATWG HTML；標〔摘要〕的是頁面太長、只讀到抓取工具的摘要，不是逐字讀過。**未確認**：憑記憶。
 
 ---
@@ -106,12 +108,12 @@
 
 ### 4.1 切法與依賴
 
-照 `ui`（函式庫）＋`world_ui`（World 端）的分法，加上每種 backend 一個小單位：
+照 `ui`（函式庫）＋`world_ui`（World 端）的分法；UI 的 backend 放進 `world_ui`（修訂 1：所有 `gyo.ui` 畫面都走 picking，第 6.4 節），2D、3D 的 backend 各一個小單位：
 
 ```text
 GYO::Math、GYO::Input（只取型別：KeyModifiers）◄── GYO::Picking（函式庫：型別＋純函式的狀態機）
 GYO::Picking、GYO::Input、GYO::Window ◄── GYO::WorldPicking（來源側：指標、排程、Message）
-GYO::WorldPicking、GYO::WorldUi ◄── GYO::UiPicking（UI 的 backend）
+GYO::Ui、GYO::Input、GYO::Window、GYO::Camera、GYO::WorldAsset、GYO::WorldPicking ◄── GYO::WorldUi（現有，加依賴 world_picking；內含 UI 的 backend）
 GYO::WorldPicking、GYO::Render、GYO::Camera ◄── GYO::SpritePicking（2D 的 backend）
 GYO::WorldPicking、GYO::Physics3d、GYO::Camera ◄── GYO::PhysicsPicking（3D 的 backend）
 ```
@@ -120,9 +122,10 @@ GYO::WorldPicking、GYO::Physics3d、GYO::Camera ◄── GYO::PhysicsPicking�
 |---|---|---|
 | `picking`（`library_only=yes`） | `PointerId`、`PointerInput`、`PickTarget`、`HitData`、`PointerHits`、`Pickable`、事件型別；**純函式** `StepPicking(state, inputs, hits) → (state', events)`：合併排序、擋住、hover、進出、按、click、拖、取消 | Bevy 的 `PickingPlugin`＋`InteractionPlugin` 的內容；拆成純函式是為了不開 World 就能測（同 `ui` 的 `UiRuntime`） |
 | `world_picking`（來源側，`default=no`） | 指標（預設：滑鼠一個）、`MapPointerInput`（`input` → `PointerInput`）、`PickingSet`（Input → Backend → Hover → Events）、`PickingState` Resource、事件的 Message、可選的 `PickingInteraction` 元件 | Bevy `PickingSystems`（`lib.rs:259-275`）、`PointerInputPlugin`（`input.rs:58-80`） |
-| `ui_picking`、`sprite_picking`、`physics_picking`（來源側，`default=no`） | 各自讀自己的東西、寫 `PointerHits` | Bevy 的 backend 在各 crate、用 feature 開關（`bevy_ui/src/picking_backend.rs`、`bevy_sprite/src/picking_backend.rs`、`bevy_picking/src/mesh_picking`）；GYO 沒有 feature，用小單位代替（第 9 節 Q6） |
+| `world_ui` 內的 UI backend | 讀每份文件上一幀的版面、寫 `PointerHits`；把 picking 對這份文件的狀態與事件翻成 `ui` 的 `UiPointerInput`（第 6.4 節） | Bevy 的 UI backend 就在 `bevy_ui` 裡（`bevy_ui/src/picking_backend.rs`），`bevy_ui_widgets` 的按鈕、滑桿是 picking 的消費者 |
+| `sprite_picking`、`physics_picking`（來源側，`default=no`） | 各自讀自己的東西、寫 `PointerHits` | Bevy 的 backend 在各 crate、用 feature 開關（`bevy_sprite/src/picking_backend.rs`、`bevy_picking/src/mesh_picking`）；GYO 沒有 feature，用小單位代替（第 9 節 Q6） |
 
-`picking` 不依賴 `ui`、`render`、`physics_3d`；`ui` 不依賴 `picking`（UI-1 照舊）。刪掉 `ui_picking`，`ui` 與 `picking` 都照常（§1-8）。
+`picking` 不依賴 `ui`、`render`、`physics_3d`；`ui` 不依賴 `picking`（UI-1 照舊：`world_ui` 翻成 `ui` 自己的型別）。`world_ui` 依賴 `world_picking`（帶 `world_ui` 的 World 一定帶 picking）；刪掉 `sprite_picking` 或 `physics_picking`，其他照常（§1-8）。
 
 ### 4.2 Pointer 層
 
@@ -281,9 +284,9 @@ struct PointerHits final {   // a Message
 | 現在 | 之後 | 批 |
 |---|---|---|
 | `HitTestUiLayout` 回最上面一個 | 保留（純函式，`ui` 的命中原語）；加一個回「游標下所有元素，上到下，帶父鏈」的版本給 UI backend；`UiEvaluatedElement` 加父元素的索引（現在沒有父資訊，`UiRuntime.hpp:26-34`） | P3 |
-| `ui_picking` 不存在 | 讀每個 `UiRoot` 的 `UiRootState`（上一幀的版面、視區、`scaleFactor`）→ 把指標換成視區像素（現在只在 `WorldUiModule.cpp:294-297`，搬成 `ui` 的公開函式，兩邊共用）→ 寫 `PointerHits{order=(相機 order, 1, root.order)}`；只報 `acceptsInput` 的根 | P3 |
+| UI 的 backend 不存在 | `world_ui` 裡加一個 backend System：讀每個 `UiRoot` 的 `UiRootState`（上一幀的版面、視區、`scaleFactor`）→ 把指標換成視區像素（現在只在 `WorldUiModule.cpp:294-297`，搬成 `ui` 的公開函式，兩邊共用）→ 寫 `PointerHits{order=(相機 order, 1, root.order)}`；只報 `acceptsInput` 的根 | P3 |
 | 輸入給每個 `acceptsInput` 的根，不遮擋（UI-RC3） | `UpdateUi` 只把指標給「picking 說最上層 hover 在這份文件裡」的根；其他根這一幀 `pointerAvailable=false`（鍵盤照舊給每個根）。這就是 UI-RC3 寫的「照 Bevy 的 picking 加」 | P4 |
-| `UiRuntime::Update` 自己做命中 | 仍自己做（按鈕、滑桿、文字框的行為不搬），但只在拿到指標的那一份裡做；hover 的元素由 picking 給 | P4 |
+| `UiRuntime::Update` 自己做命中（`UiRuntime.cpp:1213-1282`） | 不再自己做指標的命中：收 `world_ui` 翻好的 `UiPointerInput`（hover 的元素、在哪個元素上按下／放開／Click、抓住）；按鈕、滑桿、文字框的**行為**仍在 `UiRuntime`（修訂 1，第 6.4 節） | P4 |
 
 ### 6.2 `fixed_step_list` 禁互動規則（`UiValidation.cpp:334-336`）與 `pickable`
 
@@ -304,6 +307,75 @@ struct PointerHits final {   // a Message
 
 研究 #471 的 4.3.3「hover＝焦點已在 `gyo.ui`」：對清單裡的格本來就不成立（#474 第 9.3 節已指出）；picking 之後 hover 由 picking 給，這句改成「hover 由 picking 給，焦點由 `ui` 給」。
 
+### 6.4 一般 `gyo.ui` 畫面全部走 picking（修訂 1，使用者追加範圍）
+
+使用者原話：「對了剛才的那個picking Module，UI（例如：main menu之類的）是否可用也考慮在內。」（side chat 2026-12-10，主會話轉交並核對過 transcript）。範圍：主選單、暫停、設定、商人、倉庫這一類一般畫面的按鈕、滑桿、文字框、清單，能不能全部改走同一個 picking Module——`gyo.ui` 只當一個 backend，現在的「按下觸發」與滑桿的 `capturedElement`（`UiRuntime.cpp:1213-1282`）改接 picking 的狀態與事件。
+
+**結論：可以，而且應該全部走同一條路。** 只讓背包的拖放走 picking、按鈕仍走 `UiRuntime` 自己的命中，會有兩套命中規則同時存在（同一個游標，背包的格說「在 A 上」，按鈕說「在 B 上」），「上層的 UI 擋住下層」（UI-RC3）也只對一半成立。Bevy 的 `bevy_ui_widgets` 的按鈕、滑桿都是 picking 事件的消費者（`bevy_ui_widgets/src/button.rs:63-90`；`slider.rs:267`、`:383`、`:405`、`:448`、`:560`），沒有第二條指標的路。
+
+#### 6.4.1 拆成兩條路：指標走 picking，鍵盤與手把走焦點
+
+主選單一類畫面同時要滑鼠與鍵盤／手把。兩條路各自獨立、同時存在（DOM 的 `:hover`／`:active` 與 `:focus` 可以同時成立）：
+
+```text
+滑鼠／觸控／手把游標 ─► world_picking ─► PointerHits（world_ui 的 UI backend）─► hover・pressed・事件
+                                                                                  │
+                                                     world_ui 把「這份文件的」指標事件翻成 UiPointerInput
+                                                                                  ▼
+鍵盤／手把方向鍵 ─► MapUiInput ─► UiInput（焦點前後、調整、確定、取消、文字編輯）──► UiRuntime::Update ─► UiAction
+```
+
+| 動作 | 走哪條路 | 誰處理 | 對照 |
+|---|---|---|---|
+| 游標移到按鈕上（hover） | picking | `UiRuntime` 畫 `hovered` 外觀（Q4） | Bevy `Hovered`；`:hover` |
+| 在按鈕上按下、放開 | picking | `UiRuntime` 收「在元素 X 上 Click」→ `UiAction`（觸發時點：Q7） | Bevy `button.rs:63-90`；Godot `BaseButton` |
+| 在滑桿上按下、拖 | picking（按下時抓住，拖時一直給它） | `UiRuntime` 照指標的 x 算值 → `UiAction` | Bevy `slider.rs:267-560`；現在的 `capturedElement` |
+| 在文字框上按下 | picking | `UiRuntime` 開始編輯、游標放在點到的字之間（照現在） | 瀏覽器的 `mousedown` 放游標〔知〕 |
+| Tab／Shift+Tab、↑↓ | 焦點 | `UiRuntime` 的 `focus_order`（照現在） | Bevy `bevy_input_focus/src/tab_navigation.rs:388-401` |
+| ←→ 調滑桿 | 焦點 | `UiRuntime`（照現在） | — |
+| Enter（確定） | 焦點 | 按下有焦點的按鈕、開始／送出編輯（照現在） | Bevy `button.rs:40` 的鍵盤路（`FocusedInput<KeyboardInput>`） |
+| Escape | 焦點（畫布的 `cancel_action`）；**拖著時**是 picking 的取消、而且這個 Esc 不給焦點那邊 | 第 4.2 節 | Godot `viewport.cpp:2310-2314` |
+| 手把方向鍵移焦點 | 焦點（`UiInput` 已是中性的，UI 頁第 2.2 節） | 作者的對應 | Bevy `directional_navigation` |
+| 手把的虛擬游標 | picking（`Custom` 指標） | 作者寫 `PointerInput` | Bevy `lib.rs:28-30` |
+| 按下時給焦點 | picking → 焦點 | `UiRuntime` 收到「在可互動元素 X 上按下」→ 焦點給 X，並把焦點框藏起來 | Bevy `pointer_focus.rs:29-51`（按下發 `AcquireFocus`、`InputFocusVisible=false`）；Godot 點一下藏焦點（`viewport.cpp:1962-1966`） |
+
+**`world_ui` 的 Tab／Shift+Tab（`WorldUiModule.hpp:7-10`）放在焦點那一邊，不搬進 picking。** Tab 是鍵盤導覽，和指標無關；四家都放在焦點側（Bevy 的 Tab 在 `bevy_input_focus`，不在 `bevy_picking`）。`MapUiInput` 的鍵盤對應整段照舊，只拿掉它寫指標的五行（`WorldUiModule.cpp:175-179`）。
+
+**`ui` 仍不依賴 `picking`**（UI-1 照舊）：`world_ui` 把 picking 對這份文件的狀態與事件翻成 `ui` 自己的中性型別（暫名 `UiPointerInput`：hover 的元素＋清單列、這一幀在哪個元素上按下／放開／Click、抓住的元素與指標的位置），取代 `UiInput` 的五個指標欄位。`UiRuntime` 不再自己做指標的命中；`HitTestUiLayout` 只給 UI backend 用。
+
+**焦點框什麼時候畫**：照 Bevy `InputFocusVisible`（`bevy_input_focus/src/lib.rs:192`）與 Godot 的 `hide_focus`：指標按下時藏、焦點鍵（Tab、方向鍵）一按就顯示。`UiInteractionState` 加一個 `focusVisible`；`focused` 外觀只在它為真時畫。這樣「鍵盤焦點在『開始』、滑鼠指著『設定』」時，滑鼠一按，焦點框就跟著消失，不會兩個標記並存造成混淆。
+
+#### 6.4.2 遷移後的行為差異
+
+| 行為 | 現在 | 之後 | 由誰定 |
+|---|---|---|---|
+| 指標移過按鈕 | 焦點移到它，畫 `focused` | 焦點不動，畫 `hovered`（沒寫就是 `normal`） | Q4 |
+| 按鈕觸發 | 按下時 | 預設放開時（在同一個按鈕上放開才算），可逐個元素改成按下 | Q7 |
+| 按下、移出按鈕、放開 | 已經觸發（按下時） | 不觸發（Q7＝A） | Q7 |
+| 滑桿 | 按下時跳到點的位置並抓住，按住移動改值，放開放掉 | 同；抓住改用 picking 的抓住（第 4.4 節），游標移出滑桿仍一直改值 | 照現在 |
+| 文字框 | 按下開始編輯、放游標；在別處按下結束編輯 | 同 | 照現在 |
+| 兩份文件疊著（例：暫停選單蓋在 HUD 上，兩份都 `acceptsInput`） | 一次點擊兩份都收到 | 只有最上面那份收到（picking 的擋住）；鍵盤照舊給每個 `acceptsInput` 的根 | UI-RC3 的條件成立 |
+| 清單裡的格 | 拿不到 hover、不能點 | 有 hover、點擊、拖放事件（picking 的 target）；仍不能拿焦點（禁互動規則不動，第 6.2 節） | 第 6.2 節 |
+| 指標在畫面外、視窗失焦 | `pointerAvailable=false` | picking 的 `PointerCancelled`；抓住的滑桿放掉 | 第 4.2 節 |
+
+#### 6.4.3 對既有測試的影響
+
+照「改判定的檢證」五點，在 P4 的實作 PR 逐條寫；這裡先列範圍（讀 `gyo2` `7cebae38c` 的測試）：
+
+| 測試 | 影響 | 種類 |
+|---|---|---|
+| `RuntimeTests.cpp:309`「static pointer does not steal keyboard focus」 | 現在驗「指標移動把焦點移到另一個按鈕」；Q4＝A 後指標移動不動焦點，**判定反過來** | 改判定（原本守的性質：指標停著不搶焦點——仍守；放寬的面：移動不再給焦點；收緊的面：hover 的外觀另測） |
+| `RuntimeTests.cpp:373`「wraps focus and quantizes typed slider actions」的滑桿後半 | 判定不變（按下跳到最大值 1.5、放開放掉抓住），輸入改成 `UiPointerInput` | 只改輸入的寫法 |
+| `TextFieldTests.cpp:295`「discards its edit when … the pointer leaves」 | 「指標移過別的元素不結束編輯」照舊成立（Q4＝A 下更是如此）；最後「在按鈕上按下結束編輯並觸發 go」——Q7＝A 時 go 要等放開 | 加一個放開；判定不變 |
+| `TextPlacementTests.cpp:126`「a press puts the caret between the glyphs」 | 判定不變（文字框仍在按下時放游標），輸入改寫法 | 只改輸入的寫法 |
+| `WorldUiTests.cpp:309`「a click in logical pixels hits the button」 | 縮放的判定不變；`Click()` 只送按下（`WorldUiTests.cpp:125-128`），Q7＝A 時要加 `Release()` | 改測試的輔助函式；判定不變 |
+| `WorldUiTests.cpp:571`「the frame's input goes to every root … do not occlude」 | **判定反過來**：點擊只到最上面的根（`[ui-world-broadcast]` 改成驗遮擋）；鍵盤那半（`[ui-world-accepts-input]`）照舊 | 改判定（UI-RC3 寫明的條件成立） |
+| `WorldUiTests.cpp:613`「the lobby … keys, clicks and the input method drive it」 | 點擊的部分 Q7＝A 時要放開 | 加放開；判定不變 |
+| `object_fps_pvp` 的 `ClientTests.cpp:645`、`:669` 等的左鍵 | 是射擊（遊戲的指標鎖定），不是 UI；不受影響。其餘點 UI 的 Client 測試在 P4 宣告時逐個查 | 待 P4 宣告列全 |
+| 突變 `ui-pointer-not-scaled`（`find` 指 `WorldUiModule.cpp:296`）、文字框游標的突變（`find` 指 `CaretFromPointer` 那行） | 程式搬家，`find` 要跟著改；照 D184 只重跑 find 在改動範圍的 | 改 `find` |
+
+總數：改判定的 2 個、加放開或改輸入寫法的 5 個；其餘 `ui`／`world_ui` 的測試（版面、文字、繪製、資料契約、失敗）不碰指標，不受影響。
+
 ---
 
 ## 7. 遷移路徑
@@ -313,11 +385,12 @@ struct PointerHits final {   // a Message
 | #474 I4-ui 第二段：拖放（`Move`／`Split`／`Drop`）、Shift 拖、拖著的框、tooltip 接 hover、倉庫頁拖放 | P1＋P2＋P3 | 背包頁讀 `DragStarted`／`Dropped`／`DragEnded`／`PointerCancelled` 與 `PickingState` 的 hover；格＝路徑裡的 `listItem`；Shift 讀事件的 `modifiers`；拖的框寫 `pickable: false`，位置用 #472 的「位置由 binding 決定」；門檻與取消照 picking，I4-ui 不另設（#474 第 4.3 節最後一列已這樣寫） |
 | #472 拿掉的 pointer 那一半 | P3 | `pickable` 欄位與版本號照第 6.2 節協調；#472 第 6 節第 6 項（位置每幀跟著游標）不變 |
 | UI-RC3（根之間遮擋） | P4 | 第 6.1 節；改 UI 頁的 UI-RC3 為「已照 picking 做」 |
+| 一般畫面（主選單、暫停、設定、商人、倉庫）的按鈕、滑桿、文字框 | P4 | 第 6.4 節；畫面的 `gyo.ui` 檔不必改（`hovered` 沒寫就是 `normal`），遊戲讀的 `UiAction` 不變；只有觸發時點與焦點跟著指標這兩點的行為變（Q4、Q7） |
 | hover 外觀（按鈕的 `background.hovered`） | P4，視 Q4 | Q4＝A 時加 `hovered` 狀態，`focused` 仍給鍵盤焦點；沒寫 `hovered` 時退回 `normal`（照「前一個狀態」的退回規則，UI 頁第 4.1 節） |
 | Client 的診斷 `HitAt`（`client_main.cpp:157-176`） | P3 之後 | 改讀 `PickingState`，不再自己排版；不急 |
 | 2D 遊戲、3D 物件被指 | P5、P6 | 帶 `sprite_picking`／`physics_picking` 就有；沒有點名的產品使用 |
 
-**I4-ui 的時程**：第一段（頁、Tab、tooltip 的純函式、存檔操作）不依賴 picking，照現在做；第二段等 P1～P3 合併。P4 不擋 I4-ui（背包開著時只有背包那份文件收輸入；HUD 是 `acceptsInput=false`，不需要遮擋），可以排在 I4-ui 第二段之後。
+**I4-ui 的時程**：第一段（頁、Tab、tooltip 的純函式、存檔操作）不依賴 picking，照現在做；第二段等 P1～P3 合併。P4 不擋 I4-ui（背包開著時只有背包那份文件收輸入；HUD 是 `acceptsInput=false`，不需要遮擋），可以和 I4-ui 第二段並行或排在它之後。P3 到 P4 之間有一段時間兩套命中並存（背包的格走 picking、按鈕仍走 `UiRuntime` 自己的），P4 合併後只剩一套；建議 P4 緊接 P3，不要拖。
 
 ---
 
@@ -327,12 +400,12 @@ struct PointerHits final {   // a Message
 |---|---|---|---|---|
 | P1 | `picking` 函式庫：型別、`StepPicking` 純函式（合併排序、擋住、hover、Over/Out/Enter/Leave 的路徑差、按、click 與連擊、門檻、拖、拖過、放下、取消、抓住）；單元測試照 Bevy 的事件順序（`events.rs:766-809`、`:1392-1521` 的 enter/leave 測試） | 上段（公開介面） | Opus／high；純淨 Code Review（機制級，Fable／high） | 10 h |
 | P2 | `world_picking`：`MapPointerInput`（滑鼠、失焦、離開視窗、拖時 Esc）、`PickingSet`、`PickingState`、Message、`Pickable`／`PickingInteraction` 元件、`PickingSettings`；World 的情境測試（假 backend） | 上段 | Opus／high；Opus 審查 | 6 h |
-| P3 | UI backend：`UiEvaluatedElement` 加父索引、回所有命中的 `HitTestUiLayout`、`UiRootState` 留上一幀版面、指標換算搬成公開函式、`gyo.ui` 的 `pickable`（升版）、`ui_picking`；測試含清單裡的列、`pickable: false` 的框、兩份文件的 `order` | 上段（資料契約） | Opus／high；Opus 審查 | 8 h |
-| P4 | `world_ui` 改成消費 picking：根之間遮擋、hover 狀態與外觀（視 Q4）、按下給焦點、拖時 Esc 不當取消；既有測試改判定的照「改判定的檢證」五點 | 上段（行為改變） | Opus／high；純淨 Code Review（Fable／high） | 8 h |
+| P3 | UI backend（在 `world_ui` 裡）：`UiEvaluatedElement` 加父索引、回所有命中的 `HitTestUiLayout`、`UiRootState` 留上一幀版面、指標換算搬成公開函式、`gyo.ui` 的 `pickable`（升版）；測試含清單裡的列、`pickable: false` 的框、兩份文件的 `order` | 上段（資料契約） | Opus／high；Opus 審查 | 8 h |
+| P4 | 所有 `gyo.ui` 的指標互動改走 picking（第 6.4 節）：`UiPointerInput` 取代 `UiInput` 的指標欄位、`UiRuntime` 拿掉自己的指標命中、按鈕觸發時點（Q7）、滑桿用 picking 的抓住、文字框照舊在按下時放游標、hover 外觀與 `focusVisible`（Q4）、按下給焦點、根之間遮擋、拖時 Esc 不當取消；既有測試照第 6.4.3 節（改判定 2 個照「改判定的檢證」五點）、突變改 `find` | 上段（行為改變） | Opus／high；純淨 Code Review（Fable／high） | 12 h |
 | P5 | `sprite_picking`（2D）：`Sprite` 的矩形＋`ViewportToWorld2d`，只做矩形（Bevy 預設是 alpha 門檻 0.1，`bevy_sprite/src/picking_backend.rs:44-80`；讀貼圖 alpha 要 CPU 端的像素，GYO 的圖在渲染側，不做） | 下段 | Opus／high | 3 h |
 | P6 | `physics_picking`（3D）：`ViewportToWorld` 射線＋`SpatialQuery::CastRay` | 下段 | Opus／high | 3 h |
 
-合計約 38 h（不含使用者核准與 CI 等待）。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
+合計約 42 h（不含使用者核准與 CI 等待）。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
 
 **先後**：P1 → P2 → P3（I4-ui 第二段可以開始）→ P4 → P5、P6（可並行）。P1 和 P2 可以同一個 PR（同一條功能線，`fewer-prs`）；P3 一個 PR；P4 一個 PR；P5＋P6 一個 PR。
 
@@ -383,14 +456,24 @@ struct PointerHits final {   // a Message
 - **取捨**：偏離主參考 Bevy，但另外三家一致。I4-ui 需要分「點一下」與「拖」（#474 第 4.3 節「沒成為拖（門檻）不送」）；門檻 0 時手抖一下就變拖、點擊會被吃掉。單位用邏輯像素（`CursorPosition` 的單位），Retina 上不會變一半。
 - **證據**：第 3.1 節「拖的門檻」「拖後還有 click 嗎」兩列。
 
-### Q6　backend 放在哪；這條線做到哪
+### Q6　2D、3D 的 backend 放在哪；這條線做到哪（修訂 1 改寫）
 
-- **A（推薦）：每種 backend 一個獨立小單位**（`ui_picking`、`sprite_picking`、`physics_picking`）；這條線做 P1～P6，順序 P1～P3（解 I4-ui）→ P4 → P5、P6。
-- **B：backend 放進各自的提供者**（`world_ui` 依賴 `world_picking` 並內含 UI backend；2D、3D 同理）。
+修訂 1 之後所有 `gyo.ui` 畫面都走 picking，`world_ui` 一定依賴 `world_picking`，UI 的 backend 放在 `world_ui` 裡（同 Bevy 的 `bevy_ui`）；這一點不再是選項。剩下的問題是 2D、3D：
+
+- **A（推薦）：`sprite_picking`、`physics_picking` 各一個獨立小單位；這條線做 P1～P6**，順序 P1～P3（解 I4-ui）→ P4（一般畫面）→ P5、P6。
+- **B：放進各自的提供者**（2D 放進帶 `Sprite` 的那一側，3D 放進 `physics_3d` 的 World 端）。
 - **C：只做 UI**（P1～P4），2D、3D 的 backend 等有點名的產品再做。
-- **對照**：Bevy 的 backend 在各提供者的 crate 裡、用 feature 開關（`bevy_ui` 的 `picking_backend.rs`），等於「放在提供者，但可關」；uGUI 的 Raycaster 是元件、掛了才有。GYO 的單位沒有 feature 開關。
-- **取捨**：A 照 §1-8（不帶 picking 的 World 不付它的成本，`world_ui` 也不必依賴 picking——但 P4 的遮擋要 `world_ui` 讀 picking，所以 P4 起 `world_ui` 會選用 picking 的狀態；做法在 P4 宣告定）。B 少三個單位，但每個帶 `world_ui` 的 World 都要帶 picking。C 省 6 h，但 2D、3D 的 backend 是驗證「介面真的共用」的唯一證據；只做 UI 的話，介面可能長成只適合 UI 的形狀（使用者要的是 2D、3D、UI 共用）。
+- **對照**：Bevy 的 backend 在各提供者的 crate 裡、用 feature 開關（`bevy_sprite/src/picking_backend.rs`、`bevy_picking/src/mesh_picking`），等於「放在提供者，但可關」；uGUI 的 Raycaster 是元件、掛了才有。GYO 的單位沒有 feature 開關。
+- **取捨**：A 照 §1-8：不用 2D／3D picking 的 World 不付它的成本，`physics_3d` 不必知道 picking。B 少兩個單位，但每個帶 `physics_3d` 的 World（Match 也是）都要帶 picking，Match 沒有指標。C 省 6 h，但 2D、3D 的 backend 是驗證「介面真的共用」的唯一證據；只做 UI 的話，介面可能長成只適合 UI 的形狀（使用者要的是 2D、3D、UI 共用）。
 - **證據**：第 4.1 節、第 8 節。
+
+### Q7　按鈕在按下時觸發，還是放開時（修訂 1 新增）
+
+- **A（推薦）：預設放開時**（在同一個按鈕上按下又放開才觸發；按下後移出去再放開不觸發）；`gyo.ui` 的按鈕可逐個寫成按下時觸發（暫名 `activate_on: "press"`，給選單列這一類）。
+- **B：照現在，按下時觸發**（master 的行為，`UiRuntime.cpp:1231`）。
+- **對照**：Godot `BaseButton` 預設 `ACTION_MODE_BUTTON_RELEASE`（`scene/gui/base_button.h:67`），可改成按下；Bevy `bevy_ui_widgets` 的 `Button` 在放開時發 `Activate`（`button.rs:24-26`），`ActivateOnPress` 選用、註解說是給選單按鈕（`:34-37`）；uGUI `Button.onClick` 是 click（按下與放開在同一個 handler，`StandaloneInputModule.cs:174-180`）；DOM 的 `click` 在放開時。
+- **取捨**：A 和四家一致，玩家按錯可以移開再放開來反悔；代價是一個按鍵改變：既有測試的 `Click()` 要補放開（第 6.4.3 節，判定不變），`gyo.ui` 加一個選用欄位（和 `pickable` 同一次升版）。B 不必改，但和 Q3 的 pressed（`:active`）組在一起時，「按著時顯示 pressed、其實早就觸發了」外觀與行為不一致。
+- **證據**：第 6.4.2、6.4.3 節。
 
 ---
 
@@ -408,3 +491,4 @@ struct PointerHits final {   // a Message
 ## 11. 修訂紀錄
 
 - 2026-12-10：新建。
+- 2026-12-10 修訂 1：使用者追加「一般 UI（主選單等）也要能用」。新增第 6.4 節；UI backend 放進 `world_ui`（第 4.1 節、第 6.1 節）；Q6 改寫、新增 Q7；第 7 節加一般畫面一列；P4 改成「所有 `gyo.ui` 指標互動走 picking」、12 h，合計 42 h。
