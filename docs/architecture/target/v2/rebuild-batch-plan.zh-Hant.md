@@ -159,6 +159,7 @@ Engine 機制
 | **突變 `pvp-character-not-shown` 在 gyo2 上基準就超過 runner 的 300 秒**（`cases` 是 `client:*`）；這次不在範圍 A 內沒碰到，之後改到 `ClientWorld.cpp` 的線會卡住 | I4-search #475 核准頁第 5 節（2026-12-11） | 下一條改 `ClientWorld.cpp` 的線開工時先縮 `cases` |
 | **I4-search 的測試缺口**：Client 層看「自己放進去的件」、A 拿走之後照 I4-move 可見性，目前由 Match 層判定與 I4-move 的測試守 | I4-search #475 核准頁第 5 節（2026-12-11） | I4-ui 或 I4-net 動到 Client 可見性時補 |
 | **工具 T1b 兩件**：(1) ProggyClean 的 MIT 全文不在上游樹裡（告示只收了上游的三行）；(2) 啟動報告的格式化在 Engine 側重複（純淨 Code Review 15） | 工具 T1b #487 dev_log〈沒做／之後〉（2026-12-11） | (1) 下次動授權告示；(2) 下次動啟動報告 |
+| **Kernel 同步點的套用順序**：先套全部 Remove 再套全部 Insert（照 (EntityId, ComponentId) 排序，`engine/ecs/kernel/src/World.cpp:1000`、`:1120`），不照下指令的順序；Bevy 照下指令的順序（`bevy_ecs/src/world/command_queue.rs:181`）。I4-search 同一步撿起又丟下的件同時在手上和地上，遊戲層用 `OutOfReach` 擋 | I4-search #475 核准頁第 3 節第 4 列；使用者 2026-12-11「現在開研究卡」 | 研究卡 local_83da49c2（`v8-arch-gyo2-kernel-sync-apply-order`）進行中；改不改 Kernel 由使用者看研究後決定 |
 | **picking 沒有拿掉指標的方法**（P1 宣告 D8）：觸控加進 `input` 時要補一個動作或清除函式，估約 1 h | picking P1 卡最後回報（2026-12-11） | 觸控輸入加進 `input` 的那張卡 |
 | **picking D5 只是讀碼推論**（Bevy `hover.rs:231-244`、`events.rs:1294-1311`）：本機沒有 Rust 工具鏈，沒跑 Bevy 最小程式確認；可做可不做 | picking P1 卡最後回報（2026-12-11） | 有 Rust 工具鏈時順手；P2 若行為和推論不符再升級 |
 | **Kernel 沒有 SystemParam 打包**：產品 System 會碰到 16 個參數的上限（`client_main` 的 `WatchFrame` 已碰到）。Bevy 用 `#[derive(SystemParam)]` 把多個參數包成一個結構（`bevy_ecs/macros`） | UI 節點 B 卡 PR-1 審查（2026-12-11） | 開 Kernel 研究卡時（和「stage 內同步點」那列一起看）；在那之前產品 System 自己拆 |
