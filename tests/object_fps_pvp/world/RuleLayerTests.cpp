@@ -250,11 +250,11 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     {
         Tables described = shipped;
         described.items.at(0).description = sim::ItemLine{"item.d", "d"};
-        const auto with = digestOf(shippedMovement, shippedDamage, described);
+        const auto withDescription = digestOf(shippedMovement, shippedDamage, described);
         described.items.at(0).description->text = "e";
-        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != with, "[pvp-rules-digest-item-description] text");
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != withDescription, "[pvp-rules-digest-item-description] text");
         described.items.at(0).description = sim::ItemLine{"item.e", "d"};
-        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != with, "[pvp-rules-digest-item-description] line");
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != withDescription, "[pvp-rules-digest-item-description] line");
     }
     // Each item's own digest (Q1 A): one item's change leaves the others'; the table's order is the rules digest's.
     {
