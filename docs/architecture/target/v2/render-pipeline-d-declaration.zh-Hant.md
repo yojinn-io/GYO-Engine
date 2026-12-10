@@ -557,7 +557,7 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 
 3. **缺口**：上一幀沒交給 GPU 時，讀的那張是兩幀前畫的，仍有畫面，所以不重設（第 3.3 節第 3 點的「上一幀沒交給 GPU」只在那張從沒畫過時成立）。影響是一幀用舊一點的歷史；**RC-D3-7**：要嚴格照宣告 → 歷史記下寫它的幀號，和收據比。
 4. **RC-D3-6**（新）：作者的材質 vertex 階段要有自己的 motion（例如頂點動畫）→ 材質加 motion 的 prepass variant（Bevy 的材質 prepass）。
-5. **為了讓突變看得到而加的判定**：`[taa-world-tonemapping-reads]`（tonemapping 讀目前的畫面；沒有 TAA 時目前的就是第一張，看不出來）、`[pp-write-tonemapping-curve]`（tonemapping 照相機的曲線；修訂 1 後 compose 的案沒比參數）。
+5. **為了讓突變看得到而加的判定**：`[taa-world-tonemapping-reads]`（tonemapping 讀目前的畫面；沒有 TAA 時目前的就是第一張，看不出來）、`[pp-write-tonemapping-curve]`（tonemapping 照相機的曲線；修訂 1 後 compose 的案沒比參數）；`[ga-over-hdr-curve]`（帶曲線的 Hdr 相機疊在前一台上：修訂 1 後 `None` 不跑 tonemapping，原本的 `[ga-over-hdr]` 只看得到輸出 pass）；`sdl_gpu fxaa` 的 Hdr 案加一條暗的邊（luma 的範圍在門檻下、平方根的在門檻上，只有取平方根才平滑）；TAA 的抽取案的相機加 `Fxaa`，`[taa-world-order]` 多比 FXAA 在 tonemapping 之後（`render_extract: post-processing in its Systems' order` 的作者 System 夾在兩者之間，順序反過來是排程的環，啟動就失敗）；前一幀的案的 mesh 移離原點（在原點時現在的位置就是單位矩陣，和預設的前一幀一樣）。
 6. **突變**：新 `tests/common/render/taa_mutations.json` 31 個（門檻 32）：第 3.5 節的候選 16 個、修訂 1 的 9 個、D3-5 的 shader 3 個、另 3 個（TAA 沒寫歷史、沒告訴 shader 是線性的光、`Queue3d` 丟了前一幀的 world）。不加的三個寫在目錄的描述（`Queue2d` jitter：TAA 相機是 3D、`Queue2d` 只畫 2D 的相機，沒有兩者都是的相機；目前的畫面不每幀重設：`ExtractedCamera` 每幀重建；正交用透視的式子：只有一個式子）。D3 與修訂 1 讓既有 29 個突變的 find 對不上：25 個照新的程式改寫，1 個在重複的程式拿掉後恢復，3 個隨被拿掉的機制退役（`aa-sync-tonemapped-not-made`、`aa-hdr-fxaa-tonemaps-target`、`pp-bloom-after-author-post`）。結果見 dev_log。
 7. **和 E3 的合併**：E3（#478）先合併；`Mesh3DVarying` 末尾多了 `instanceScale`（`TEXCOORD7`），`MotionVarying::previousWorldPosition` 改成 `TEXCOORD8`；`PassDepth` 兩邊的欄位（motion、`depthCopy`）、`WritesOf` 兩邊的寫都留。E3 的 `sdl_gpu.decals` Hdr 案的夾具改用輸出 pass（修訂 1 之後 tonemapping 不編碼），判定不變。
 

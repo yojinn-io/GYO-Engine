@@ -33,6 +33,8 @@ Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d3`（從 `gyo2`�
 - `render.pipeline3d`（`Pipeline3dTests.cpp`）2 案：`Queue3d` 的 jitter 與並列的前一幀；prepass 的 motion。`[pp-write-tonemapping-curve]` 本次加。
 - 新 ctest `sdl_gpu.taa`（gpu）：bytes 與 Hdr 的靜止斜邊各 32 幀對 CPU 參考（`[gt-reference]`、`[gt-reference-hdr]`）、bytes 的覆蓋率（`[gt-coverage]`）、平移的 motion 對 CPU 算的（`[gt-motion]`、`[gt-motion-elsewhere]`）、重設幀等於沒有 TAA 的畫面（`[gt-reset]`、`[gt-reset-history]`）。
 - `sdl_gpu.linkage`：motion 的組合（Engine 的 motion vertex × 4 支 motion fragment，Engine 的 3D vertex × 4 支 static），E3 合併後 415 組。
+- 突變跑出來後加的判定（宣告第 3.11 節第 5 點）：`sdl_gpu.msaa` 的 `[ga-over-hdr-curve]`；`sdl_gpu fxaa` 的 Hdr 案加暗的邊；TAA 的抽取案加 `Fxaa`（`[taa-world-order]` 多比一段）；前一幀的案的 mesh 移離原點；`[pp-write-tonemapping]` 的 `REQUIRE` 加訊息。
+- 測試本身的錯：`[pp-world-next-frame]` 在下一幀之後還用指向 `seen` 元素的參照，`seen` 伸長搬家後是懸空的；整支跑時容量夠沒搬，單獨跑（突變執行器的 baseline）時 Linux 崩潰、Mac 判錯。改成下一幀重新取。
 
 ## 改判定的檢證
 
@@ -54,8 +56,36 @@ D3 與修訂 1 改動的行上的既有突變：25 個照新的程式改寫 find
 
 ## 突變
 
-MUT_RESULT
+照 D184 選：新的 `taa_mutations.json` 31 個、find 落在本線改動行上的、殺它的測試被改的（排除 boot_logo、state_machine、reload、file_watch 因共用標籤字串被誤選的），加上 gyo2 上已對不上而改寫的 3 個，共 80 個。Linux（docker `gyo-linux`，Lavapipe）：
+
+| 目錄 | 結果 |
+|---|---|
+| `taa_mutations.json` | 31/31 killed |
+| `render_mutations.json` | 5/5 |
+| `antialias_mutations.json` | 9/9 |
+| `hdr_mutations.json` | 16/16 |
+| `instancing_mutations.json` | 3/3 |
+| `lod_fade_mutations.json` | 3/3 |
+| `material_mutations.json`、`material_shader_mutations.json` | 1/1、1/1 |
+| `phase_mutations.json` | 2/2 |
+| `postprocess_mutations.json` | 4/4 |
+| `ssao_mutations.json` | 4/4 |
+| `lighting_mutations.json` | 1/1 |
+
+第一輪沒殺的與處理：
+- `taa_mutations.json` 整份 baseline 失敗：上面「測試本身的錯」的懸空參照。修好後重跑。
+- `taa-jitter-shifted`（wrong_failure）：被 `[taa-jitter-cycle]` 殺（重設幀不在 jitter 0），expect 改成它；`[taa-jitter-values]` 比的是表本身，這個突變不動表。
+- `taa-reset-settled-same-frame`（survived）：原本把寫回移到 Last，和 Note 同一個 stage 時 Settle 先跑，結果與正確的一樣（等價突變）。改成「寫回不看 render World 有沒有畫過」（拿掉 `SeenTaaResets` 的檢查），被 `[taa-world-reset-again]` 殺（遊戲的重設一次都沒畫到）。
+- `taa-previous-new-identity`（survived）：測試的 mesh 在原點，現在的位置就是單位矩陣。mesh 移離原點。
+- `pp-fxaa-before-tonemapping`、`pp-bloom-after-tonemapping`（wrong_failure）：作者 System 夾在中間的案裡，順序反過來是排程的環。改看 TAA 的抽取案（`[taa-world-order]`，該案加了 `Fxaa`）。
+- `gp-fxaa-linear-luma-as-is`（survived）：亮的邊兩種 luma 都偵測到。加暗的邊。
+- `ga-over-tonemap-not-remultiplied`（survived）：`None` 不跑 tonemapping。加 `[ga-over-hdr-curve]`。
+- `cp-hdr-no-tonemapping`（wrong_failure）：`REQUIRE` 沒有訊息，加上。`cp-hdr-tonemapping-after-overlay`（wrong_failure）：被 `[cp-hdr-output-placed]`（輸出 pass 緊接在 `PostProcess` 之後）殺，expect 改成它。
+
+PR 線合併前的完整重跑另外背景跑（D184）。
 
 ## 驗證
 
-LINUX_RESULT
+- Mac（Intel，Metal）：建置 0 warning；`ctest -L "cpu|shader"` 310/310；`sdl_gpu` 的 gpu 23/23。
+- Linux（docker `gyo-linux`，映像 `gyo-linux-toolchain:l1-20261112`，Xvfb＋Lavapipe）：全部重建 0 warning；`ctest -R "^(render|sdl_gpu)\."` 43/43。
+- L1：PR 上看。

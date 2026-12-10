@@ -2054,13 +2054,14 @@ bool SameMatrix(const M::Matrix4& a, const M::Matrix4& b) { return a.values == b
 
 } // namespace
 
-TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in PostProcess, then bloom and tonemapping; its reset written back in the next First") {
+TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in PostProcess, then bloom, tonemapping and FXAA; its reset written back in the next First") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);
     game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
     Camera3dAt(game, 2, 0);
     game.Insert(2, R::Hdr{});
     game.Insert(2, R::Bloom{});
+    game.Insert(2, R::Fxaa{});
     game.Insert(2, R::TemporalAntiAliasing{});
     R::Mesh3d mesh;
     mesh.model = HeldTriangle(1.0F);
@@ -2086,14 +2087,16 @@ TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in Pos
                   "[taa-world-first-reset] the first frame resets: no history read");
     std::size_t tonemapAt = first.size();
     std::size_t bloomAt = first.size();
+    std::size_t fxaaAt = first.size();
     for (std::size_t i = 0; i < first.size(); ++i) {
         const auto* f = std::get_if<R::PassFullscreen>(&first[i]);
         const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
         if (name == nullptr) continue;
         if (*name == "tonemapping.frag" && tonemapAt == first.size()) tonemapAt = i;
         if (*name == "bloom_downsample.frag" && bloomAt == first.size()) bloomAt = i;
+        if (*name == "fxaa.frag" && fxaaAt == first.size()) fxaaAt = i;
     }
-    CHECK_MESSAGE((taaAt < bloomAt && bloomAt < tonemapAt && tonemapAt < first.size()), "[taa-world-order] TAA, then bloom, then tonemapping");
+    CHECK_MESSAGE((taaAt < bloomAt && bloomAt < tonemapAt && tonemapAt < fxaaAt && fxaaAt < first.size()), "[taa-world-order] TAA, then bloom, then tonemapping, then FXAA");
     const auto* bloomPass = bloomAt < first.size() ? std::get_if<R::PassFullscreen>(&first[bloomAt]) : nullptr;
     CHECK_MESSAGE((bloomPass != nullptr && !bloomPass->inputs.empty() && bloomPass->inputs[0] == taa->target),
                   "[taa-world-bloom-reads] bloom reads what TAA wrote (the camera's current picture)");
@@ -2185,7 +2188,8 @@ TEST_CASE("render_extract: world_render keeps a TAA camera's meshes' frame befor
     R::Mesh3d mesh;
     mesh.model = HeldTriangle(1.0F);
     game.Insert(3, mesh);
-    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    // Off the origin, so its place is not the identity a default frame before would be.
+    Place(game, 3, 0.0F, 0.5F, 0.0F);
     game.Insert(3, R::SkinPose{{M::MakeTranslation(M::Vec3{0.25F, 0.0F, 0.0F})}});
     Frames(*p, 2);
     CHECK_MESSAGE((game.Get<R::PreviousGlobalTransform>(3) == nullptr && game.Get<R::PreviousSkinPose>(3) == nullptr),

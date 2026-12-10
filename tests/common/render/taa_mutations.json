@@ -14,7 +14,7 @@
       "replace": "return kTaaJitter[(frame + 1) % kTaaJitter.size()];",
       "target": "gyo_render_tests",
       "cases": "render: taa: the jitter is*",
-      "expect": "\\[taa\\-jitter\\-values\\]"
+      "expect": "\\[taa\\-jitter\\-cycle\\]"
     },
     {
       "id": "taa-jitter-z-column-only",
@@ -190,18 +190,18 @@
     },
     {
       "id": "taa-reset-settled-same-frame",
-      "what": "D3-3: reset written back at the end of the frame that set it (Last), before the render World extracts it: never drawn reset",
+      "what": "D3-3: reset written back without the render World having drawn it (not only those noted at the last frame's end): written back in the First of the frame that set it, never drawn reset",
       "guards": [
         "render-pipeline-d-declaration 判定 D3-3",
         "render RD-30",
         "render-pipeline-declaration RC-A2-8"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
-      "find": "settleTaaMount.stage = options.settleOnceStage;",
-      "replace": "settleTaaMount.stage = options.noteOnceStage;",
+      "find": "        if (std::find(seen->cameras.begin(), seen->cameras.end(), id) == seen->cameras.end()) return;\n        taa.Get().reset = false;\n",
+      "replace": "        taa.Get().reset = false;\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA: a prepass with motion*",
-      "expect": "\\[taa\\-world\\-reset\\-kept\\]"
+      "expect": "\\[taa\\-world\\-reset\\-again\\]"
     },
     {
       "id": "taa-previous-without-taa",
@@ -358,8 +358,8 @@
       "find": "    tonemappingMount.after.push_back(QueueBloomPassesSystem{});\n    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));\n    Kernel::Mount fxaaMount;\n    fxaaMount.after.push_back(QueueTonemappingPassesSystem{});\n",
       "replace": "    tonemappingMount.after.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));\n    Kernel::Mount fxaaMount;\n    fxaaMount.after.push_back(QueueBloomPassesSystem{});\n",
       "target": "gyo_render_tests",
-      "cases": "render_extract: post-processing in its Systems' order*",
-      "expect": "\\[pp\\-world\\-order\\]"
+      "cases": "render_extract: TAA: a prepass with motion*",
+      "expect": "\\[taa\\-world\\-order\\]"
     },
     {
       "id": "pp-none-tonemaps",

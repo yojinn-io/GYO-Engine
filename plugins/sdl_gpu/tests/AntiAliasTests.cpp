@@ -353,49 +353,55 @@ TEST_CASE("sdl_gpu fxaa: on a Hdr camera's picture of linear light, its luma the
     AaCase c(kSize);
     const R::TextureId picture = c.Target(R::RenderTargetFormat::Rgba16Float);
     const R::TextureId second = c.Target(R::RenderTargetFormat::Rgba16Float);
-    // The edge of the bytes case, its colours as linear light on the picture.
-    constexpr R::Color8 kBack{20, 40, 90, 255};
-    constexpr R::Color8 kFront{200, 120, 30, 255};
-    constexpr std::array<std::array<float, 2>, 3> kShallow{{{-1.0F, 2.3F}, {17.0F, 2.3F}, {-1.0F, 9.1F}}};
-    const auto scene = [&](R::RenderCommands& commands) {
-        commands.passes.push_back(Clear(picture, kBack));
-        commands.passes.push_back(Triangle(picture, std::nullopt, 16.0F, kShallow, kFront));
+    // The edge of the bytes case, its colours as linear light on the picture; and a dark edge (black and 0.021 of light)
+    // whose luma's range is under the threshold, its square root's over it: FXAA smooths it only by the square root.
+    struct Edge {
+        R::Color8 back;
+        R::Color8 front;
+        const char* name;
     };
-    R::RenderCommands plain;
-    scene(plain);
-    plain.passes.push_back(R::OutputPass(TestShaderNames(), picture, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
-    const Picture input = c.Frame(plain);
-    REQUIRE_MESSAGE(input.tally.skippedDraws == 0, "[ga-fxaa-linear-input-drawn] " << input.tally.lastRefusal);
-    const R::Fxaa settings{};
-    R::RenderCommands smoothed;
-    scene(smoothed);
-    smoothed.passes.push_back(R::FxaaPass(TestShaderNames(), picture, R::ColourSpace::Linear, second, std::nullopt, settings, R::BlendMode::Opaque));
-    smoothed.passes.push_back(R::OutputPass(TestShaderNames(), second, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
-    const Picture output = c.Frame(smoothed);
-    REQUIRE_MESSAGE(output.tally.skippedDraws == 0, "[ga-fxaa-linear-drawn] " << output.tally.lastRefusal);
-    // The picture's light: its pixels' bytes decoded (each pixel is one of the two colours, which the output pass encodes
-    // back to their bytes).
-    FxaaReference::Image image{kSize.width, kSize.height, {}, {}};
-    for (const std::uint8_t byte : input.image.pixels) image.light.push_back(image.light.size() % 4 == 3 ? byte / 255.0F : M::DecodeSrgb(byte / 255.0F));
-    const float threshold = R::ShaderAbi::FxaaEdgeThreshold(static_cast<std::uint8_t>(settings.edgeThreshold));
-    const float thresholdMin = R::ShaderAbi::FxaaEdgeThresholdMin(static_cast<std::uint8_t>(settings.edgeThresholdMin));
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    bool reference = true;
-    int between = 0;
-    for (std::uint32_t y = 0; y < kSize.height; ++y) {
-        for (std::uint32_t x = 0; x < kSize.width; ++x) {
-            const std::array<float, 4> light = FxaaReference::ColourAt(image, x, y, threshold, thresholdMin);
-            const R::Color8 expected{byte(M::EncodeSrgb(light[0])), byte(M::EncodeSrgb(light[1])), byte(M::EncodeSrgb(light[2])), byte(light[3])};
-            const R::Color8 got = output.At(x, y);
-            if (!Within(got, expected, 2)) {
-                reference = false;
-                MESSAGE("pixel (" << x << ", " << y << ") is " << Text(got) << ", the CPU's " << Text(expected));
+    for (const Edge& edge : {Edge{{20, 40, 90, 255}, {200, 120, 30, 255}, "bright"}, Edge{{0, 0, 0, 255}, {40, 40, 40, 255}, "dark"}}) {
+        constexpr std::array<std::array<float, 2>, 3> kShallow{{{-1.0F, 2.3F}, {17.0F, 2.3F}, {-1.0F, 9.1F}}};
+        const auto scene = [&](R::RenderCommands& commands) {
+            commands.passes.push_back(Clear(picture, edge.back));
+            commands.passes.push_back(Triangle(picture, std::nullopt, 16.0F, kShallow, edge.front));
+        };
+        R::RenderCommands plain;
+        scene(plain);
+        plain.passes.push_back(R::OutputPass(TestShaderNames(), picture, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
+        const Picture input = c.Frame(plain);
+        REQUIRE_MESSAGE(input.tally.skippedDraws == 0, "[ga-fxaa-linear-input-drawn] " << input.tally.lastRefusal);
+        const R::Fxaa settings{};
+        R::RenderCommands smoothed;
+        scene(smoothed);
+        smoothed.passes.push_back(R::FxaaPass(TestShaderNames(), picture, R::ColourSpace::Linear, second, std::nullopt, settings, R::BlendMode::Opaque));
+        smoothed.passes.push_back(R::OutputPass(TestShaderNames(), second, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
+        const Picture output = c.Frame(smoothed);
+        REQUIRE_MESSAGE(output.tally.skippedDraws == 0, "[ga-fxaa-linear-drawn] " << output.tally.lastRefusal);
+        // The picture's light: its pixels' bytes decoded (each pixel is one of the two colours, which the output pass encodes
+        // back to their bytes).
+        FxaaReference::Image image{kSize.width, kSize.height, {}, {}};
+        for (const std::uint8_t byte : input.image.pixels) image.light.push_back(image.light.size() % 4 == 3 ? byte / 255.0F : M::DecodeSrgb(byte / 255.0F));
+        const float threshold = R::ShaderAbi::FxaaEdgeThreshold(static_cast<std::uint8_t>(settings.edgeThreshold));
+        const float thresholdMin = R::ShaderAbi::FxaaEdgeThresholdMin(static_cast<std::uint8_t>(settings.edgeThresholdMin));
+        const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+        bool reference = true;
+        int between = 0;
+        for (std::uint32_t y = 0; y < kSize.height; ++y) {
+            for (std::uint32_t x = 0; x < kSize.width; ++x) {
+                const std::array<float, 4> light = FxaaReference::ColourAt(image, x, y, threshold, thresholdMin);
+                const R::Color8 expected{byte(M::EncodeSrgb(light[0])), byte(M::EncodeSrgb(light[1])), byte(M::EncodeSrgb(light[2])), byte(light[3])};
+                const R::Color8 got = output.At(x, y);
+                if (!Within(got, expected, 2)) {
+                    reference = false;
+                    MESSAGE("pixel (" << x << ", " << y << ") is " << Text(got) << ", the CPU's " << Text(expected));
+                }
+                if (!Within(got, edge.back, 2) && !Within(got, edge.front, 2)) ++between;
             }
-            if (!Within(got, kBack, 2) && !Within(got, kFront, 2)) ++between;
         }
+        CHECK_MESSAGE(reference, edge.name << ": [ga-fxaa-linear-reference] every pixel the CPU reference's over linear light (the square root of its luma), within two");
+        CHECK_MESSAGE(between > 0, edge.name << ": [ga-fxaa-linear-edge] pixels by the edge come out between the two colours");
     }
-    CHECK_MESSAGE(reference, "[ga-fxaa-linear-reference] every pixel the CPU reference's over linear light (the square root of its luma), within two");
-    CHECK_MESSAGE(between > 0, "[ga-fxaa-linear-edge] pixels by the edge come out between the two colours");
 }
 
 TEST_CASE("sdl_gpu fxaa: an author's pass between a Hdr camera's tonemapping and its FXAA reads what the tonemapping wrote; FXAA reads what it wrote") {
