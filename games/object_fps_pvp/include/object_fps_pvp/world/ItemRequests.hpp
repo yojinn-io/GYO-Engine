@@ -53,7 +53,10 @@ struct ItemOp final {
 //   NotPlaying   the game has not begun
 //   NotAlive     the player is dead
 //   Gone         the item is not there, or is not an item
-//   OutOfReach   the item, or the holder it goes into, is not in the player's own tree
+//   OutOfReach   the item, or the holder it goes into, is in neither the player's own tree nor the tree of the
+//                holder it is searching
+//   NotRevealed  the item, or the holder it goes into, is in the tree of the holder the player is searching and has
+//                not been revealed to it (inventory-i4-search declaration 4.5)
 //   NoSuchSlot   the holder has no such slot
 //   WrongKind    the slot's kind is none the item goes in
 //   Cycle        the holder is the item, or inside it
@@ -72,8 +75,10 @@ enum class ItemRefusal : std::uint8_t {
     TooDeep = 8,
     SlotTaken = 9,
     BadCount = 10,
+    // Added after the others: the codec's numbers stay (0: done; otherwise the reason + 1).
+    NotRevealed = 11,
 };
-inline constexpr std::uint8_t kItemRefusals = 11;
+inline constexpr std::uint8_t kItemRefusals = 12;
 
 // Client -> Match: the Client's number for the request (its own: unique for the user, in no order) and the operation.
 struct ItemRequest final {

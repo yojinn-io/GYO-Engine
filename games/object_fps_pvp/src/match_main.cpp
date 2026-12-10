@@ -332,7 +332,7 @@ int main(int argc, char** argv) {
     O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .teamRules = teamRules, .stage = leg.stage, .seats = seats, .expectUsers = expectUsers,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
                                                 .jobs = &compute,
-                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .matchId = id});
+                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .spawnBytesPerTick = config->spawnBytesPerTick, .matchId = id});
     if (verbose) {
         world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
             inner(setup);

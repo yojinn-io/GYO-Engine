@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "hand_in": {
     "timeout_seconds": 15
   },
@@ -8,5 +8,8 @@
     "interrupt_seconds": 1,
     "timeout_seconds": 10,
     "handshake_timeout_seconds": 15
+  },
+  "replication": {
+    "spawn_bytes_per_tick": 2048
   }
 }
