@@ -14,6 +14,8 @@
 
 **修訂 6**（2026-12-10）：**Q5＝A**，以及 **picking 的預設值都放在資料**。使用者原話：「注意這些預設不要寫死，都放在資料中。」「Q5 選 A，預設照 a」（side chat，主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-q5-a-defaults-in-data`）。a＝數值寫在資料檔，Engine 附一份預設資料檔，作者沒寫就用它、寫了就覆蓋，程式碼裡不寫數字；比過 b（沒寫就報錯）、c（程式碼留備援值）。範圍是 picking 的預設（擴大到其他 Module 由主會話另問）。新增第 4.6 節（設定的資料檔）；第 4.2、4.5 節、Q4-補、Q7、第 8 節照改；P2 +2 h、P4 +1 h，合計約 49 h。
 
+**修訂 7**（2026-12-10）：**Q6＝A、Q7＝A**，Q2～Q7 全部定了。Q1 仍等 UI 節點模型研究（#482）；Q4-補（修訂 5 新增）仍待使用者決定。第 4.6 節的 `ui_pointer.defaults.json` 中 `activate_on` 的預設值定為 `"release"`。
+
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。**GYO 源碼**：本 worktree，`gyo2` `7cebae38c`；兩張未合併的卡讀各自分支的 head：#474 `claude/gyo2-inventory-i4-ui-c8c61e`、#472 `claude/gyo2-ui-wrap-binding-a584e2`（修訂 1 的指標設計讀 `6ea5b0f72`）。**公開原文**：Unity uGUI 本機沒有，由子代理（Opus／medium）讀 GitHub `Unity-Technologies/uGUI` 的 `main`（2026-12-10 取得，無 commit；行號是數出來的，可能差 1），以及 W3C Pointer Events 3／4、WHATWG HTML；標〔摘要〕的是頁面太長、只讀到抓取工具的摘要，不是逐字讀過。**未確認**：憑記憶。
 
 ---
@@ -287,7 +289,7 @@ struct PointerHits final {   // a Message
 | 檔（暫名） | 放在 | 內容 | 預設值 |
 |---|---|---|---|
 | `world_picking/data/picking.settings.json` | `world_picking` | `enabled`、`hover_enabled`、`default_input_mapping`、`drag_threshold`（邏輯像素）、`multi_click_interval`（毫秒）、`cancel_drag_key`（拖時取消的鍵） | `true`、`true`、`true`、10（Q5）、500（Bevy `lib.rs:355`）、`"Escape"`（Godot 的 `ui_cancel`） |
-| `world_ui/data/ui_pointer.defaults.json` | `world_ui` | `gyo.ui` 裡和指標有關、文件沒寫時用的值：canvas 的 `hover_moves_focus`（Q4-補）、按鈕的 `activate_on`（Q7） | 視 Q4-補、Q7 的決定（推薦：`false`、`"release"`） |
+| `world_ui/data/ui_pointer.defaults.json` | `world_ui` | `gyo.ui` 裡和指標有關、文件沒寫時用的值：canvas 的 `hover_moves_focus`（Q4-補）、按鈕的 `activate_on`（Q7） | `hover_moves_focus` 視 Q4-補（推薦 `false`）；`activate_on` 為 `"release"`（Q7 已定） |
 
 **怎麼讀**：
 
@@ -471,7 +473,7 @@ struct PointerHits final {   // a Message
 | Q4-補 選單的 hover 移動焦點 | 否（語意）；做法隨 Q1 | 同 Q4 |
 | Q5 拖的門檻 | 否（**已定 A**） | 純 `StepPicking` 的參數，值來自設定資料檔 |
 | Q6 2D／3D backend 放哪 | 否（**已定 A**） | 2D、3D 的 target 本來就是實體 |
-| Q7 按鈕觸發時點 | 否（語意）；做法隨 Q1 | 同 Q4 |
+| Q7 按鈕觸發時點 | 否（語意，**已定 A**）；做法隨 Q1 | 同 Q4 |
 
 ### Q1　UI 元素被指時，target 的身分是什麼
 
@@ -583,7 +585,9 @@ struct PointerHits final {   // a Message
 
 ### Q7　按鈕在按下時觸發，還是放開時（修訂 1 新增）
 
-- **A（推薦）：預設放開時**（在同一個按鈕上按下又放開才觸發；按下後移出去再放開不觸發）；`gyo.ui` 的按鈕可逐個寫成按下時觸發（暫名 `activate_on: "press"`，給選單列這一類）。修訂 6：沒寫時的值來自 `world_ui` 的預設資料檔（第 4.6 節），程式碼裡不寫。
+**已定：A（修訂 7，2026-12-10）**。使用者原話「選 A」（side chat，主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-q7-a-activate-on-release`）；使用者沒有另外說明理由。side chat 給的理由：放開才觸發可以反悔；Godot、Bevy、DOM、uGUI 都是「預設放開、個別可改」；和 Q3 A 一致；B 是 master 留下的。照 Q5 的預設規則：「放開」寫在 Engine 的預設資料檔（`ui_pointer.defaults.json`，第 4.6 節），作者的預設資料檔可以改整個遊戲的預設，個別按鈕寫 `activate_on` 覆蓋。代價：既有測試的 `Click()` 補放開（判定不變）；`gyo.ui` 的選用欄位和 `pickable` 同一次升版。下面保留決定前的選項與取捨。
+
+- **A（已選）：預設放開時**（在同一個按鈕上按下又放開才觸發；按下後移出去再放開不觸發）；`gyo.ui` 的按鈕可逐個寫成按下時觸發（暫名 `activate_on: "press"`，給選單列這一類）。修訂 6：沒寫時的值來自 `world_ui` 的預設資料檔（第 4.6 節），程式碼裡不寫。
 - **B：照現在，按下時觸發**（master 的行為，`UiRuntime.cpp:1231`）。
 - **對照**：Godot `BaseButton` 預設 `ACTION_MODE_BUTTON_RELEASE`（`scene/gui/base_button.h:67`），可改成按下；Bevy `bevy_ui_widgets` 的 `Button` 在放開時發 `Activate`（`button.rs:24-26`），`ActivateOnPress` 選用、註解說是給選單按鈕（`:34-37`）；uGUI `Button.onClick` 是 click（按下與放開在同一個 handler，`StandaloneInputModule.cs:174-180`）；DOM 的 `click` 在放開時。
 - **取捨**：A 和四家一致，玩家按錯可以移開再放開來反悔；代價是一個按鍵改變：既有測試的 `Click()` 要補放開（第 6.4.3 節，判定不變），`gyo.ui` 加一個選用欄位（和 `pickable` 同一次升版）。B 不必改，但和 Q3 的 pressed（`:active`）組在一起時，「按著時顯示 pressed、其實早就觸發了」外觀與行為不一致。
@@ -614,3 +618,4 @@ struct PointerHits final {   // a Message
 - 2026-12-10 修訂 5：新增 Q4-補（選單 hover 移動焦點，推薦 A：canvas 欄位 `hover_moves_focus`），對照 Godot `PopupMenu`／`ItemList`、APG menubar、uGUI、CommonUI、Bevy；第 6.3 節補例外。（Q3、Q4 的決定與補記見上兩列，與本修訂一起推送。）
 - 2026-12-10 修訂 6：Q5＝A 已定；picking 的預設值放在資料（新增第 4.6 節：`picking.settings.json`、`ui_pointer.defaults.json`，Engine 那份放進程式、作者逐欄覆蓋、程式碼不寫數字）；第 4.2、4.5 節、Q4-補、Q7、第 8 節照改；P2 11 h、P4 13 h，合計約 49 h。
 - 2026-12-10 Q6＝A（`sprite_picking`、`physics_picking` 各自獨立，這條線做完 P1～P6）記為已定。
+- 2026-12-10 修訂 7：Q7＝A 已定（`activate_on` 預設 `"release"`，寫在 `ui_pointer.defaults.json`）；與 Q6＝A（上一列）一起推送。Q2～Q7 全部定了；Q1 等 #482，Q4-補待決定。
