@@ -440,7 +440,7 @@ struct PointerHits final {   // a Message
 | 問題 | 隨 Q1 而定？ | 說明 |
 |---|---|---|
 | Q2 冒泡 | **已定 C（修訂 3）**；UI 那段隨 Q1 | 兩種都發。(甲) 時 Trigger 的傳播從 UI 根開始，元素在 `path` 裡；(乙) 時從元素開始走完整條路。2D、3D 不受影響 |
-| Q3 pressed | 否 | 語意（從它開始按、按住期間），和 target 是不是實體無關 |
+| Q3 pressed | 否（**已定 A**） | 語意（從它開始按、按住期間），和 target 是不是實體無關 |
 | Q4 hover 與焦點分開 | 否（語意）；做法隨 Q1 | 分不分開、`hovered` 外觀、`focusVisible` 不依賴 Q1；放在 `UiRuntime` 還是實體上的 System，隨 Q1 |
 | Q5 拖的門檻 | 否 | 純 `StepPicking` 的參數 |
 | Q6 2D／3D backend 放哪 | 否 | 2D、3D 的 target 本來就是實體 |
@@ -470,7 +470,9 @@ struct PointerHits final {   // a Message
 
 ### Q3　「pressed」（`<a>` 的 `:active`）是什麼意思
 
-- **A（推薦）：從它開始按的那個，按住期間**。按下時 hover 的 target 進入 Pressed，直到放開或取消；指標移出去仍是 Pressed（但不是 Hovered），所以「按下、移出去、放開」不會觸發 click，按鈕的外觀可以分「按著且在上面」與「按著但移出去」。
+**已定：A（2026-12-10）**。使用者原話「選 A」（side chat，主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-q3-a-pressed`）；使用者沒有另外說明理由。side chat 給的理由：Bevy 的 `PickingInteraction` 只是通用旗標，按鈕元件另做 A 式的 Pressed；DOM、uGUI、Godot 都是 A；GYO 沒有 widget 層，picking 直接給 A。下面保留決定前的選項與取捨。
+
+- **A（已選）：從它開始按的那個，按住期間**。按下時 hover 的 target 進入 Pressed，直到放開或取消；指標移出去仍是 Pressed（但不是 Hovered），所以「按下、移出去、放開」不會觸發 click，按鈕的外觀可以分「按著且在上面」與「按著但移出去」。
 - **B：照 Bevy 的 `PickingInteraction`：被 hover，且這個指標有任何鍵按著**。在別處按下再移進來也算 Pressed。
 - **對照**：`:active` 是「被啟動」的那個，按鈕與連結從按下開始（HTML `#selector-active`）；uGUI `pointerPress`（`StandaloneInputModule.cs:378-380`）；Godot `mouse_focus`（`viewport.cpp:1960`）；Bevy 自己的 widget 也另外做了這種 `Pressed`（`bevy_ui_widgets/src/button.rs:25`、`:63-90`），因為 `PickingInteraction::Pressed`（`hover.rs:368-391`）不夠按鈕用。
 - **取捨**：A 偏離 Bevy 的 `PickingInteraction`，但和 Bevy 的 widget、其他三家、使用者點名的 `<a>` 一致；GYO 沒有 widget 層，這個狀態只能放在 picking。B 的好處是照搬，但按鈕外觀要再做一層。
@@ -531,3 +533,4 @@ struct PointerHits final {   // a Message
 - 2026-12-10 修訂 2：Q1 暫停，等 UI 節點模型研究卡（使用者質疑 (甲) 的前提）。標出隨 Q1 而定的地方：第 1 節前提表、第 4.3 節、第 6.4 節、第 7 節、第 8 節、第 9 節開頭的依賴表；Q1 加暫停說明。其他內容不改。
 - 2026-12-10 修訂 3：Q2＝C（兩種都發）。第 4.4 節冒泡改寫；P1 11 h、P2 9 h（可拆 P2b），合計 46 h；第 8 節加 Kernel 傳播與 picking 的先後（推薦 A：不等 Kernel，P2b 固定一批）；Q2 標已定；停止條件改成傳播以外的 Kernel 改動。
 - 2026-12-10 修訂 4：第 8 節先後選 B（Kernel 傳播卡合併後才開 P2，P2 含 observer 那一路、不拆）；拿掉 P2b 與 P4 的開工條件；A 記為比過、沒選；第 7 節 I4-ui 第二段的前置加 Kernel 傳播卡。
+- 2026-12-10 Q3＝A（從它開始按、按住期間）記為已定。
