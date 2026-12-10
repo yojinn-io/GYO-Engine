@@ -60,3 +60,8 @@ AGENTS.md §14.5（ミュータントを加える基準）の具体的な基準�
 ## 改行
 
 find と replace は LF で書く。CRLF だけのファイル（Windows の `core.autocrlf`）では runner が LF を CRLF にして照合する（`find_replace.py`）。
+
+## 完全な再実行（PR 線の合併前、D184）
+
+時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。
+既定の範囲は `changed-files`：PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント（`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節、使用者 2026-12-09 決定）。

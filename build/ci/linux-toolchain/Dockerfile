@@ -2,14 +2,15 @@
 # (.github/workflows/cross-platform.yml with .github/actions/native-setup).
 # Used to measure on Linux where the gate decides (kernel migration plan U8:
 # a Docker Linux container is the gate machine; it runs under the host's VM).
-# Versions are the ones the L1 row used (run 43244933991, 2026-11-12): the
-# hosted ubuntu-24.04 image's cmake 3.31.6 and Python 3.12, apt gcc-14 and
-# ninja-build, setup-go spec 1.23. When the L1 row changes, change this file
-# with it. Nothing in CI uses this file.
+# Versions are the ones the L1 row used (run 48144220737, 2026-12-08): the
+# hosted ubuntu-24.04 image's cmake 3.31.6 and Python 3.12.3, apt gcc-14
+# 14.2.0 and ninja-build 1.11.1, and Go 1.24.13 (setup-go reads go.mod's
+# go 1.24). When the L1 row changes, change this file with it. Nothing in CI
+# uses this file; tests/common/mutation/container_run.py builds its image.
 FROM ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5
 
 ARG CMAKE_VERSION=3.31.6
-ARG GO_VERSION=1.23.12
+ARG GO_VERSION=1.24.13
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The native-setup package list, plus what the hosted image already carries
