@@ -21,7 +21,7 @@
 │  └─ 安全屋 S4 倉庫頁 #448｜▲▼ 與按鈕，不是拖放（I4-ui 改成同一套拖放，`-1210-474-i4-ui-q2-a-stash-drag`）
 ├─ 進行中（2026-12-09 使用者「全部開」）
 │  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，2026-12-10 動工前核准，宣告修訂 4 `f3e1aa54e`，實作中）
-│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`，實作中）
+│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`；**2026-12-11 合併** `58fa26f0a`；剩屍體一案等 I4-death）
 │  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip〔自動大小＋上限，用卡 2 的機制〕（local_83d2c4ed，2026-12-10 動工前核准，宣告修訂 9 `0223fbe29`＋格名翻譯〔`-1210-approve-474-start`〕，PR 選 A 兩段同一個 PR；實作等 #450 重構卡、卡 1、卡 2、I4-search；第二段（拖放與「游標下是哪一格」）等 Kernel 傳播卡 → picking Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
 │  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，2026-12-10 動工前核准〔`-1210-approve-473-start`〕；實作等 #450 重構卡與 E2）
 │  └─ 卡 2 gyo.ui #472（2026-12-10 合併，`d9be46bd9`）｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（`-1210-merge-472`）
@@ -30,9 +30,9 @@
 │  └─ picking 研究卡 → picking Module（研究 #479 2026-12-11 合併 `c34eb5a8e`）｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用（含主選單等一般 gyo.ui、和 focus 的分工）；I4-ui 拖放的前置（`-1210-picking-module-research`，研究卡 local_450edea3，PR #479 已合併，修訂 1 `4bc459491`，Q2＝C 兩種都發〔`-1210-479-q2-c-and-kernel-propagation`〕、Q3＝A〔`-1210-479-q3-a-pressed`〕、Q4＝A hover 與焦點分開〔`-1210-479-q4-a-hover-focus-split`；補充題＝A canvas 的 `hover_moves_focus`，`-1210-479-q4-sup-a-hover-moves-focus`〕、Q5＝A 拖曳門檻＋預設值放在資料〔`-1210-479-q5-a-defaults-in-data`〕、Q6＝A 2D／3D backend 各自獨立單位、做完 P1～P6〔`-1210-479-q6-a-backend-units`〕、Q7＝A 預設放開時觸發〔`-1210-479-q7-a-activate-on-release`〕、Q1＝B（跟 #482）；估約 44 h〔修訂 9：P1 10、P2 11、P3 5、P4 12、P5／P6 各 3〕，不含 Kernel 傳播卡）
 │     ├─ P1 picking 函式庫（型別、`StepPicking`，11 h）｜local_dbb1580b，PR #485 動工前核准、Q1 A（`-1210-approve-485-start-q1-a`）；**2026-12-11 合併**（`ad13ecc90`，DI PK-1～PK-6 與動工後偏離 D9～D12 隨合併核准）
 │     ├─ Kernel 推送式事件沿 ChildOf 傳播｜picking P2 的前置（先後選 B：P1 與它並行，它合併後才開 P2，`-1210-479-order-b-kernel-first`）；在 I4-ui 第二段的關鍵路徑上；研究 #481 定 Q1 D（沿一種關係、可 StopPropagation，約 15 h）、Q2 不可改內容（逐層計算交給 System）、Q3 承諾順序〔`-1210-481-propagation-d-noedit-order`〕；宣告修訂 1 動工前核准（`-1210-approve-481-start`），local_1513837d 實作中
-│     ├─ UI 節點模型（B：每個 UI 元素一個實體，約 60 h；`-1210-482-ui-node-model-b`）｜研究 #482 完成；local_f00dade8 實作宣告 PR #482 修訂 1（78 h）動工前核准（`-1210-approve-482-start`），local_f00dade8 實作中；picking Q1＝B，P3 等它與 P2 合併；拆兩個 PR：PR-1＝B1＋B2、PR-2＝B3～B5（`-1210-482-split-two-prs-b`），P3 等 PR-1＋P2
+│     ├─ UI 節點模型（B：每個 UI 元素一個實體，約 60 h；`-1210-482-ui-node-model-b`）｜研究 #482 完成；local_f00dade8 實作宣告 PR #482 修訂 1（78 h）動工前核准（`-1210-approve-482-start`），local_f00dade8 實作中；picking Q1＝B，P3 等它與 P2 合併；拆兩個 PR：PR-1＝B1＋B2、PR-2＝B3～B5（`-1210-482-split-two-prs-b`）；**PR-1 2026-12-11 合併** `40893ee2b`，PR-2 從 gyo2 開新分支，P3 等 PR-1＋P2
 │     ├─ P2 World 端：`world_picking`、輸入對應、Message／Trigger 登記、`PickingInteraction`、設定資料檔｜等 Kernel 傳播 #481 合併；P2 宣告要先查 `world_asset` 的載入時點——作者設定檔不一定在第一幀前讀完，決定「等讀完再開始」或「先用 Engine 預設值」（研究頁第 4.6、10 節）；事件型別已寫 `using PropagateAlong = Kernel::ChildOf;`，#481 若改名照改（P1 宣告第 4.6 節）
-│     ├─ P3 UI 的 backend｜等 #482 PR-1 與 P2 合併
+│     ├─ P3 UI 的 backend｜等 P2 合併（#482 PR-1 已於 2026-12-11 合併 `40893ee2b`）
 │     ├─ P4 一般 gyo.ui 的指標互動改走 picking（按鈕、滑桿、hover 外觀、UI-RC3 遮擋）｜等 P3
 │     └─ P5 2D sprite、P6 3D 物理的 backend｜照研究 #479 定的先後；I4-ui 第二段（拖放）等 P1、#481、P2、#482、P3
 └─ 更後面
@@ -274,7 +274,7 @@
 ├─ 進行中
 │  └─ （無）
 ├─ 排隊（已核准，依序）
-│  ├─ T1b audio_editor GUI＋第一個 release 工具的打包
+│  ├─ T1b audio_editor GUI＋第一個 release 工具的打包（#487 **2026-12-11 合併** `6b677411f`）
 │  ├─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）
 │  ├─ T3 model_viewer｜預覽、播放、事件與事件聲音
 │  ├─ T4 ui_editor｜先寫子批宣告（編輯模型、預覽畫到 render target、preview 要不要搬出 Engine）
