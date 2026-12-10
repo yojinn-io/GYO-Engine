@@ -12,6 +12,8 @@
 
 **修訂 5**（2026-12-10）：Q3＝A、Q4＝A 記為已定（第 9 節），Q3 補記 Bevy 分兩層的原因。新增 **Q4-補**（選單的 hover 要不要移動焦點、規則放哪）：使用者原話「Q4 做法是A的，但是需要做交互優化，遊戲裡面的操作邏輯和menu的邏輯不太一樣。」「對，就是這個意思，但是交互方式，需要去查一下別人的做法。」（side chat，主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-q4-a-hover-focus-split`〈補充〉）。第 6.3 節「四家都不這樣」補上例外（Godot 的 `PopupMenu`、WAI-ARIA 的 menubar）。
 
+**修訂 6**（2026-12-10）：**Q5＝A**，以及 **picking 的預設值都放在資料**。使用者原話：「注意這些預設不要寫死，都放在資料中。」「Q5 選 A，預設照 a」（side chat，主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-q5-a-defaults-in-data`）。a＝數值寫在資料檔，Engine 附一份預設資料檔，作者沒寫就用它、寫了就覆蓋，程式碼裡不寫數字；比過 b（沒寫就報錯）、c（程式碼留備援值）。範圍是 picking 的預設（擴大到其他 Module 由主會話另問）。新增第 4.6 節（設定的資料檔）；第 4.2、4.5 節、Q4-補、Q7、第 8 節照改；P2 +2 h、P4 +1 h，合計約 49 h。
+
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Bevy `6a911653f`、Godot `94fc09c`。**GYO 源碼**：本 worktree，`gyo2` `7cebae38c`；兩張未合併的卡讀各自分支的 head：#474 `claude/gyo2-inventory-i4-ui-c8c61e`、#472 `claude/gyo2-ui-wrap-binding-a584e2`（修訂 1 的指標設計讀 `6ea5b0f72`）。**公開原文**：Unity uGUI 本機沒有，由子代理（Opus／medium）讀 GitHub `Unity-Technologies/uGUI` 的 `main`（2026-12-10 取得，無 commit；行號是數出來的，可能差 1），以及 W3C Pointer Events 3／4、WHATWG HTML；標〔摘要〕的是頁面太長、只讀到抓取工具的摘要，不是逐字讀過。**未確認**：憑記憶。
 
 ---
@@ -171,7 +173,7 @@ struct PointerInput final {
 - **手把**：不內建。作者寫一個 `Custom` 指標的 `PointerInput`（Bevy 同，`lib.rs:28-30`）。
 - **觸控、筆**：`input` 現在沒有觸控與筆；`input` 加上時，`MapPointerInput` 的預設對應加 `Touch`，形狀不變。筆在 SDL 與 Bevy 都當滑鼠或觸控送〔未確認 SDL 細節〕，先不另設 `Kind`（DOM 的 `pointerType`＝pen 要時再加一個列舉值，不改其他欄位）。
 - **修飾鍵**：Bevy 的 `PointerInput` 沒有，作者讀 `ButtonInput<KeyCode>`；本份放進來，因為拖開始那一刻的 Shift 要和開始的事件綁在一起（#474 第 9.3 節 (4)）。小偏離，膠水 0。
-- **預設對應** `MapPointerInput`：滑鼠 → `Mouse` 指標；`CursorLeft`、視窗失焦（`KeyboardFocusLost`）→ `Cancel`（Godot 失焦丟掉 `mouse_focus`，`viewport.cpp:766-772`）；**拖著時按 Esc → `Cancel`，而且這個 Esc 不再給 `world_ui` 當「取消」**（Godot 拖時 `ui_cancel` 取消並 `set_input_as_handled`，`viewport.cpp:2310-2314`；不吃掉的話 Esc 會同時取消拖與關掉背包）。可關（`PickingOptions::defaultInputMapping`），同 `world_ui` 的 UI-6。
+- **預設對應** `MapPointerInput`：滑鼠 → `Mouse` 指標；`CursorLeft`、視窗失焦（`KeyboardFocusLost`）→ `Cancel`（Godot 失焦丟掉 `mouse_focus`，`viewport.cpp:766-772`）；**拖著時按 Esc → `Cancel`，而且這個 Esc 不再給 `world_ui` 當「取消」**（Godot 拖時 `ui_cancel` 取消並 `set_input_as_handled`，`viewport.cpp:2310-2314`；不吃掉的話 Esc 會同時取消拖與關掉背包）。可關（`defaultInputMapping`），同 `world_ui` 的 UI-6。修訂 6：開關與「拖時取消用哪個鍵」都是設定資料檔裡的值（第 4.6 節），程式碼裡不寫 Esc。
 
 ### 4.3 backend 層
 
@@ -271,9 +273,31 @@ struct PointerHits final {   // a Message
 | 指標從哪來（加手把游標、測試注入） | 寫 `PointerInput`；或關掉 `defaultInputMapping` 全部自己寫 | 滑鼠 |
 | 用哪些 backend | 帶哪幾個 backend 單位；自己寫一個（讀位置、寫 `PointerHits`，Bevy 說約 100 行，`lib.rs:73-76`） | 不帶任何 backend（同 Bevy，`lib.rs:127-129`） |
 | 誰擋誰、誰不收 | `Pickable`；UI 文件裡 `pickable: false`（第 6.2 節） | 擋住、可 hover |
-| 拖的門檻、連擊間隔 | `PickingSettings` | 第 9 節 Q5；連擊 500 ms（Bevy `lib.rs:355`） |
-| 開關 | `PickingSettings::enabled`、`hoverEnabled`（Bevy `lib.rs:317-357`） | 全開 |
+| 拖的門檻、連擊間隔、開關、預設對應 | 作者的設定資料檔（第 4.6 節），只寫要改的欄位；執行中改 `PickingSettings` Resource | Engine 的預設資料檔：門檻 10 邏輯像素（Q5）、連擊 500 ms（照 Bevy `lib.rs:355`）、全開 |
 | 拖放的意思、能不能放、拖的預覽 | 遊戲讀事件與狀態自己做 | —（第 5.6 節） |
+
+### 4.6 設定的資料檔（修訂 6）
+
+使用者的規則：picking 的預設值都放在資料；Engine 附一份預設資料檔，作者沒寫就用它、寫了就覆蓋；程式碼裡不寫數字（理由 AGENTS §1-10）。
+
+**GYO 已有的同型做法**：`world_performance_overlay` 的 Engine 自己的文件 `data/performance_overlay.ui.json`，在建置時轉成位元組放進程式（`engine/modules/world_performance_overlay/CMakeLists.txt:4-9`）；作者在設定裡給自己的資產 id，空的就用 Engine 那份（`engine/modules/performance_overlay/include/engine/performance_overlay/PerformanceOverlay.hpp:30-32`）。picking 照這個做，不另發明。
+
+**兩份檔，各歸各的 Module**（`ui` 不依賴 picking，第 4.1 節）：
+
+| 檔（暫名） | 放在 | 內容 | 預設值 |
+|---|---|---|---|
+| `world_picking/data/picking.settings.json` | `world_picking` | `enabled`、`hover_enabled`、`default_input_mapping`、`drag_threshold`（邏輯像素）、`multi_click_interval`（毫秒）、`cancel_drag_key`（拖時取消的鍵） | `true`、`true`、`true`、10（Q5）、500（Bevy `lib.rs:355`）、`"Escape"`（Godot 的 `ui_cancel`） |
+| `world_ui/data/ui_pointer.defaults.json` | `world_ui` | `gyo.ui` 裡和指標有關、文件沒寫時用的值：canvas 的 `hover_moves_focus`（Q4-補）、按鈕的 `activate_on`（Q7） | 視 Q4-補、Q7 的決定（推薦：`false`、`"release"`） |
+
+**怎麼讀**：
+
+1. 開 World 時先讀 Engine 那份（在程式裡，一定讀得到），再讀作者那份（設定裡給資產 id；空的就沒有），作者寫了的欄位蓋掉 Engine 的。逐欄覆蓋，作者只寫要改的。
+2. Engine 那份必須寫齊所有欄位；寫齊由測試檢查（讀 Engine 那份、每個欄位都有）。程式碼裡的設定型別沒有預設值，只有「從資料填」一條路，所以沒有 c 的備援值。
+3. 作者那份有不認得的欄位、型別不對、值超出範圍（例如門檻是負的）：回 `Result` 的錯誤，說哪個檔哪個欄位（§1-9）；不偷偷退回 Engine 的值。
+4. 讀進來之後放進 `PickingSettings` Resource；執行中要改（例如遊戲的設定選單）就寫這個 Resource。`picking` 函式庫的 `StepPicking` 收設定當參數，不自己讀檔。
+5. `ui_pointer.defaults.json` 同樣的讀法；`gyo.ui` 文件的 canvas、元素沒寫那個欄位時，`world_ui` 用它的值。
+
+**未確認**：作者那份走 `world_asset` 的資產時，第一幀之前是否一定讀完。performance overlay 的文件可以晚一點出現，picking 的設定在第一幀的 `PreUpdate` 就要用；P2 的宣告要先查 `world_asset` 的載入時點，讀不到時是「等讀完才開始 picking」還是「先用 Engine 的」（後者等於多一段備援，要交使用者看）。
 
 ---
 
@@ -415,13 +439,13 @@ struct PointerHits final {   // a Message
 | 批 | 內容 | 上段／下段 | 模型／檔位（實作、審查） | 估時 |
 |---|---|---|---|---|
 | P1 | `picking` 函式庫：型別、`StepPicking` 純函式（合併排序、擋住、hover、Over/Out/Enter/Leave 的路徑差、按、click 與連擊、門檻、拖、拖過、放下、取消、抓住）；單元測試照 Bevy 的事件順序（`events.rs:766-809`、`:1392-1521` 的 enter/leave 測試）。修訂 3：事件型別一開始就做成兩路共用（每則有 target 實體、`path`、「傳不傳播」），不開 World、不依賴 Kernel 的傳播 | 上段（公開介面） | Opus／high；純淨 Code Review（機制級，Fable／high） | 11 h |
-| P2 | `world_picking`：`MapPointerInput`（滑鼠、失焦、離開視窗、拖時 Esc）、`PickingSet`、`PickingState`、Message、`Pickable`／`PickingInteraction` 元件、`PickingSettings`；World 的情境測試（假 backend）。修訂 3 加 **observer 那一路**（修訂 4：不拆，Kernel 傳播卡合併後才開 P2）：事件型別註冊成可傳播的 Trigger 事件、每則事件先 Trigger 再寫 Message、Entered／Left 不傳播；測試：父實體的 observer 收到子實體的事件、中途停止往上、兩路的順序與內容一致 | 上段 | Opus／high；Opus 審查 | 9 h（Message 6 h＋observer 3 h） |
+| P2 | `world_picking`：`MapPointerInput`（滑鼠、失焦、離開視窗、拖時 Esc）、`PickingSet`、`PickingState`、Message、`Pickable`／`PickingInteraction` 元件、`PickingSettings`；設定資料檔（修訂 6，第 4.6 節：Engine 那份放進程式、讀作者那份逐欄覆蓋、錯誤回 `Result`、Engine 那份寫齊的測試）；World 的情境測試（假 backend）。修訂 3 加 **observer 那一路**（修訂 4：不拆，Kernel 傳播卡合併後才開 P2）：事件型別註冊成可傳播的 Trigger 事件、每則事件先 Trigger 再寫 Message、Entered／Left 不傳播；測試：父實體的 observer 收到子實體的事件、中途停止往上、兩路的順序與內容一致 | 上段 | Opus／high；Opus 審查 | 11 h（Message 6 h＋observer 3 h＋設定資料檔 2 h） |
 | P3 | UI backend（在 `world_ui` 裡）：`UiEvaluatedElement` 加父索引、回所有命中的 `HitTestUiLayout`、`UiRootState` 留上一幀版面、指標換算搬成公開函式、`gyo.ui` 的 `pickable`（升版）；測試含清單裡的列、`pickable: false` 的框、兩份文件的 `order` | 上段（資料契約） | Opus／high；Opus 審查 | 8 h |
-| P4 | 所有 `gyo.ui` 的指標互動改走 picking（第 6.4 節）：`UiPointerInput` 取代 `UiInput` 的指標欄位、`UiRuntime` 拿掉自己的指標命中、按鈕觸發時點（Q7）、滑桿用 picking 的抓住、文字框照舊在按下時放游標、hover 外觀與 `focusVisible`（Q4）、按下給焦點、根之間遮擋、拖時 Esc 不當取消；既有測試照第 6.4.3 節（改判定 2 個照「改判定的檢證」五點）、突變改 `find` | 上段（行為改變） | Opus／high；純淨 Code Review（Fable／high） | 12 h |
+| P4 | 所有 `gyo.ui` 的指標互動改走 picking（第 6.4 節）：`UiPointerInput` 取代 `UiInput` 的指標欄位、`UiRuntime` 拿掉自己的指標命中、按鈕觸發時點（Q7）、滑桿用 picking 的抓住、文字框照舊在按下時放游標、hover 外觀與 `focusVisible`（Q4）、按下給焦點、根之間遮擋、拖時 Esc 不當取消；既有測試照第 6.4.3 節（改判定 2 個照「改判定的檢證」五點）、突變改 `find`；`world_ui` 的 `ui_pointer.defaults.json`（修訂 6） | 上段（行為改變） | Opus／high；純淨 Code Review（Fable／high） | 13 h |
 | P5 | `sprite_picking`（2D）：`Sprite` 的矩形＋`ViewportToWorld2d`，只做矩形（Bevy 預設是 alpha 門檻 0.1，`bevy_sprite/src/picking_backend.rs:44-80`；讀貼圖 alpha 要 CPU 端的像素，GYO 的圖在渲染側，不做） | 下段 | Opus／high | 3 h |
 | P6 | `physics_picking`（3D）：`ViewportToWorld` 射線＋`SpatialQuery::CastRay` | 下段 | Opus／high | 3 h |
 
-合計約 46 h（不含使用者核准與 CI 等待；不含 Kernel 傳播卡）。**隨 Q1 而定（修訂 2）**：P1（`PickPart` 與路徑）、P3（UI backend）、P4（`UiRuntime` 改接 picking）的內容與估時都依 (甲) 寫；改成 (乙) 時，P1 少一點（拿掉 part），P3、P4 要等 UI 節點模型的實作，估時重算。P2、P5、P6 不受影響。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
+合計約 49 h（不含使用者核准與 CI 等待；不含 Kernel 傳播卡；修訂 6：P2 +2 h、P4 +1 h 為 `ui_pointer.defaults.json`；Q4-補選 A 時 P4 再 +2 h）。**隨 Q1 而定（修訂 2）**：P1（`PickPart` 與路徑）、P3（UI backend）、P4（`UiRuntime` 改接 picking）的內容與估時都依 (甲) 寫；改成 (乙) 時，P1 少一點（拿掉 part），P3、P4 要等 UI 節點模型的實作，估時重算。P2、P5、P6 不受影響。上段的四批照「上段不用小模型」；P5、P6 判下段的根據：只是在已定的 backend 介面上加一個實作，不碰公開介面。
 
 **Kernel 傳播和 picking 的先後（修訂 3 列選項，修訂 4 定 B）**：
 
@@ -445,7 +469,7 @@ struct PointerHits final {   // a Message
 | Q3 pressed | 否（**已定 A**） | 語意（從它開始按、按住期間），和 target 是不是實體無關 |
 | Q4 hover 與焦點分開 | 否（語意，**已定 A**）；做法隨 Q1 | 分不分開、`hovered` 外觀、`focusVisible` 不依賴 Q1；放在 `UiRuntime` 還是實體上的 System，隨 Q1 |
 | Q4-補 選單的 hover 移動焦點 | 否（語意）；做法隨 Q1 | 同 Q4 |
-| Q5 拖的門檻 | 否 | 純 `StepPicking` 的參數 |
+| Q5 拖的門檻 | 否（**已定 A**） | 純 `StepPicking` 的參數，值來自設定資料檔 |
 | Q6 2D／3D backend 放哪 | 否 | 2D、3D 的 target 本來就是實體 |
 | Q7 按鈕觸發時點 | 否（語意）；做法隨 Q1 | 同 Q4 |
 
@@ -525,8 +549,9 @@ struct PointerHits final {   // a Message
 
 **選項**
 
-- **A（推薦）：canvas 上的選用欄位（暫名 `hover_moves_focus`，預設 false）**。和 `default_focus`、`cancel_action`、`focus_order` 同一層（`UiDocument.hpp:205-211`）；選單的 canvas 寫 true，背包、商人不寫。行為照上面四點，由 `ui` 的焦點邏輯讀 `world_ui` 轉來的「指標移動到哪個可互動元素」；picking 不變。
+- **A（推薦）：canvas 上的選用欄位（暫名 `hover_moves_focus`；沒寫時的值來自 `world_ui` 的預設資料檔，推薦 false，修訂 6、第 4.6 節）**。和 `default_focus`、`cancel_action`、`focus_order` 同一層（`UiDocument.hpp:205-211`）；選單的 canvas 寫 true，背包、商人不寫。行為照上面四點，由 `ui` 的焦點邏輯讀 `world_ui` 轉來的「指標移動到哪個可互動元素」；picking 不變。
 - **B：逐個元素的欄位**（照 Godot 用元件種類分）。一個 canvas 裡可以混用，但選單的每個按鈕都要寫；目前想不到「同一張 canvas 有的按鈕合一、有的不合一」的實際畫面。
+- 修訂 6：A、B 的「沒寫時」都讀 Engine 的預設資料檔，程式碼裡不寫 false。
 - **C：不加資料欄位，作者寫 System**：讀 picking 的 `PointerMoved`，呼叫 `ui` 的焦點 API。要先公開設定焦點的 API（`UiRuntime` 現在只有 `ActivateCanvas`，`UiRuntime.hpp:115`），每個遊戲的選單都要寫一次，第 1～3 點的細節也要每個作者自己做對。
 
 **取捨**：A 是「機制在 Engine、規則由作者選」：合一的做法（四點細節）是機制，哪張 canvas 合一由作者在資料裡選，預設 false 照 Q4 A。粒度選 canvas 而不是文件：一份文件可以有多張 canvas（例如設定頁裡的分頁），canvas 也已經是焦點設定所在的層。B 比 A 細，但沒有點名的需要。C 不動資料格式，但違反「預設方便」（§1-10），而且細節第 1 點（只在移動時搬）每家作者都容易做錯。A 的代價：`gyo.ui` 多一個欄位，和 `pickable`、`activate_on`（Q7）同一次升版；P4 約 +2 h（欄位、驗證、焦點邏輯、測試）。
@@ -535,7 +560,9 @@ struct PointerHits final {   // a Message
 
 ### Q5　拖的門檻預設多少；拖過之後還有沒有 click
 
-- **A（推薦）：預設 10 邏輯像素（可改，0＝照 Bevy）；開始拖之後，放開不發 click**。
+**已定：A（修訂 6，2026-12-10）**。使用者原話「Q5 選 A，預設照 a」。門檻 10 邏輯像素寫在 Engine 的預設資料檔（第 4.6 節），作者的設定檔可以改，寫 0 就和 Bevy 一樣；開始拖之後放開不發 click。B 比過、沒選。下面保留決定前的選項與取捨。
+
+- **A（已選）：預設 10 邏輯像素（可改，0＝照 Bevy）；開始拖之後，放開不發 click**。
 - **B：照 Bevy：門檻 0；放開時照樣檢查 click**（`events.rs:1167-1195`、`:1091-1112`）。
 - **對照**：Godot 10（`viewport.h:415`；`project_settings.cpp:1867`）、uGUI 10（`EventSystem.cs:75`）；拖後不發 click：Godot（`viewport.cpp:2080-2083`）、uGUI（`PointerInputModule.cs:438-445`）、HTML DnD（pointercancel〔摘要〕）。
 - **取捨**：偏離主參考 Bevy，但另外三家一致。I4-ui 需要分「點一下」與「拖」（#474 第 4.3 節「沒成為拖（門檻）不送」）；門檻 0 時手抖一下就變拖、點擊會被吃掉。單位用邏輯像素（`CursorPosition` 的單位），Retina 上不會變一半。
@@ -554,7 +581,7 @@ struct PointerHits final {   // a Message
 
 ### Q7　按鈕在按下時觸發，還是放開時（修訂 1 新增）
 
-- **A（推薦）：預設放開時**（在同一個按鈕上按下又放開才觸發；按下後移出去再放開不觸發）；`gyo.ui` 的按鈕可逐個寫成按下時觸發（暫名 `activate_on: "press"`，給選單列這一類）。
+- **A（推薦）：預設放開時**（在同一個按鈕上按下又放開才觸發；按下後移出去再放開不觸發）；`gyo.ui` 的按鈕可逐個寫成按下時觸發（暫名 `activate_on: "press"`，給選單列這一類）。修訂 6：沒寫時的值來自 `world_ui` 的預設資料檔（第 4.6 節），程式碼裡不寫。
 - **B：照現在，按下時觸發**（master 的行為，`UiRuntime.cpp:1231`）。
 - **對照**：Godot `BaseButton` 預設 `ACTION_MODE_BUTTON_RELEASE`（`scene/gui/base_button.h:67`），可改成按下；Bevy `bevy_ui_widgets` 的 `Button` 在放開時發 `Activate`（`button.rs:24-26`），`ActivateOnPress` 選用、註解說是給選單按鈕（`:34-37`）；uGUI `Button.onClick` 是 click（按下與放開在同一個 handler，`StandaloneInputModule.cs:174-180`）；DOM 的 `click` 在放開時。
 - **取捨**：A 和四家一致，玩家按錯可以移開再放開來反悔；代價是一個按鍵改變：既有測試的 `Click()` 要補放開（第 6.4.3 節，判定不變），`gyo.ui` 加一個選用欄位（和 `pickable` 同一次升版）。B 不必改，但和 Q3 的 pressed（`:active`）組在一起時，「按著時顯示 pressed、其實早就觸發了」外觀與行為不一致。
@@ -583,3 +610,4 @@ struct PointerHits final {   // a Message
 - 2026-12-10 Q3＝A（從它開始按、按住期間）記為已定。
 - 2026-12-10 Q4＝A（hover 與焦點分開）記為已定；Q3 補記 Bevy 分兩層的原因（讀源碼核對，更正「`pressing` 沒公開」為「公開的 Resource，但只是事件系統的快取」）。
 - 2026-12-10 修訂 5：新增 Q4-補（選單 hover 移動焦點，推薦 A：canvas 欄位 `hover_moves_focus`），對照 Godot `PopupMenu`／`ItemList`、APG menubar、uGUI、CommonUI、Bevy；第 6.3 節補例外。（Q3、Q4 的決定與補記見上兩列，與本修訂一起推送。）
+- 2026-12-10 修訂 6：Q5＝A 已定；picking 的預設值放在資料（新增第 4.6 節：`picking.settings.json`、`ui_pointer.defaults.json`，Engine 那份放進程式、作者逐欄覆蓋、程式碼不寫數字）；第 4.2、4.5 節、Q4-補、Q7、第 8 節照改；P2 11 h、P4 13 h，合計約 49 h。
