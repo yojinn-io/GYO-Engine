@@ -4292,7 +4292,8 @@ GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
     const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
     REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
-    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
+    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport,
+                                                 *setup.Client().ResourceMut<GYO::Engine::Ui::UiText>());
     REQUIRE(layout.has_value());
     for (const auto& element : layout->elements) {
         if (element.id != id) continue;

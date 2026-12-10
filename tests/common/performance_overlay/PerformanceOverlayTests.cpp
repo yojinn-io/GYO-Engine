@@ -497,7 +497,7 @@ TEST_CASE("performance_overlay: a line wider than the box is cut to fit it and e
     const Ui::UiRootState* state = w.Get<Ui::UiRootState>(root);
     REQUIRE(state != nullptr);
     REQUIRE(state->runtime.has_value());
-    auto layout = state->runtime->EvaluateLayout(w.Get<Ui::UiBindings>(root)->Table(), state->viewport);
+    auto layout = state->runtime->EvaluateLayout(w.Get<Ui::UiBindings>(root)->Table(), state->viewport, *w.ResourceMut<Ui::UiText>());
     REQUIRE(static_cast<bool>(layout));
     std::optional<GYO::Engine::Math::Rect> bounds;
     for (const Ui::UiEvaluatedElement& element : layout->elements) {
