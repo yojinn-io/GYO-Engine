@@ -32,9 +32,9 @@ struct ItemMatch {
     K::EntityId next = 5'000'001;
     K::EntityId nextItem = 6'000'001;
 
-    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
+    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::function<void(PW::WorldOptions&)>& adjust = {}) {
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; });
+                             [c = clock] { return *c; }, 0, {}, 60, 0, {}, LoadoutForUsers(), adjust);
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }
@@ -974,7 +974,8 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
 }
 
 TEST_CASE("world: a player who dies mid-reload loses the reload") {
-    ItemMatch match;
+    // On the field, where a dead player keeps its items (the training ground leaves them on a corpse: CorpseTests).
+    ItemMatch match(ShippedContent(), [](PW::WorldOptions& options) { options.stage = Field(); });
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>,
                                           {{"nailer_v2", "primary", 5, 0}, {"nail_ammo", "pocket_1", 0, 60}});

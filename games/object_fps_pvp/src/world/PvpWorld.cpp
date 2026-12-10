@@ -4,6 +4,7 @@
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentText.hpp"
+#include "world/Corpses.hpp"
 #include "world/Wielding.hpp"
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
@@ -1477,22 +1478,25 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // start it sees everything. An item follows its holder (ItemIn's registration), so a hidden player's items are hidden
 // with it. What is inside a container (an item whose holder is an item) is seen only by the connection whose player
 // holds the container's tree (its outermost holder): hidden from every other, and from all while the tree lies on the
-// ground (inventory-i4-move declaration 4.6; net N1 hides an item, and what follows it, under a holder that is seen). A
+// ground (inventory-i4-move declaration 4.6; net N1 hides an item, and what follows it, under a holder that is seen).
+// What a corpse holds, and what is inside it, is hidden from all (inventory-i4-death declaration 4.6; the corpse itself
+// is seen: a corpse is no connection's player). A
 // connection sees the private data (Magazine, Stack) of every item of its player's tree, before the start and after.
 // Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
                             K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, ItemQuery items,
-                            K::Query<K::Read<Item>> anyItem, K::Query<K::Read<OnGround>> ground, K::Res<MatchInfo> info,
-                            K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
+                            K::Query<K::Read<Item>> anyItem, K::Query<K::Read<OnGround>> ground, K::Query<K::Read<Corpse>> corpses,
+                            K::Res<MatchInfo> info, K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
     const bool playing = info->phase == MatchPhase::Playing;
-    // Each item inside a container, with its tree's outermost holder (a player, or a container on the ground), by id.
+    // Each item inside a container, and each a corpse holds, with its tree's outermost holder (a player, a corpse, or a
+    // container on the ground), by id.
     std::vector<std::pair<K::EntityId, K::EntityId>> contained;
     for (const K::EntityId id : items.Entities()) {
         K::EntityId root = items.Get<ItemIn>(id)->holder;
-        // The holder an item (held or on the ground: items has only the held ones), or a player.
-        if (!anyItem.Contains(root)) continue;
+        // The holder an item (held or on the ground: items has only the held ones), or a player or a corpse.
+        const bool inside = anyItem.Contains(root);
         while (const ItemIn* up = items.Get<ItemIn>(root)) root = up->holder;
-        contained.emplace_back(id, root);
+        if (inside || corpses.Contains(root)) contained.emplace_back(id, root);
     }
     std::sort(contained.begin(), contained.end());
     peers.ForEach([&](const K::EntityId peer, const N::Peer&) {
@@ -2227,6 +2231,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         r.Component<PlayerName>({.name = "PlayerName"});
         N::NetEntry(setup).Replicate<PlayerName>("PlayerName", PlayerNameCodec());
     }
+    // The corpses (inventory-i4-death declaration 4.2), after the names: every authority number and wire id before them
+    // stays.
+    RegisterCorpses(setup);
     if (end == WorldEnd::Match) {
         r.Resource<PlayerNames>({.name = "PlayerNames"});
         K::SystemOptions name = FrameSystem("NamePlayers", update, N::OnServer());
