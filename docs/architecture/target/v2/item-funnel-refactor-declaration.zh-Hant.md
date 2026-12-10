@@ -6,6 +6,8 @@
 
 修訂 0（2026-12-10）：初稿。讀的現況：gyo2 `59cfd3e87`（含 #450、#469）；並行卡的分支 I4-death `claude/gyo2-inventory-i4-death-277fd2`（head `f6a39397b`）、I4-search `claude/gyo2-inventory-i4-search-115668`（head `a11416b99`），都只讀不改。
 
+修訂 1（2026-12-10）：照主會話的排程判斷（HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`）改先後：卡 1 #473 先走、不等本卡，本卡動工時 merge gyo2 吸收卡 1 在 `ClientWorld.cpp` 的改動。改第 2、10.3 節。
+
 ---
 
 ## 0. 結論先講
@@ -59,13 +61,13 @@
 
 - **本卡實作排在 #476 與 #475 都合併進 gyo2 之後**。兩卡合併後，本卡 `git merge origin/gyo2`（不 rebase）再動工；第 1 節的行號在那時重核一次，對不上的地方在 B0 的紀錄寫明。
 - 若只有其中一張先合，本卡仍等另一張；不在兩卡之間插進來。
+- **卡 1 焦點卡 #473 先走、不等本卡**（主會話判，HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`）。兩卡都改 `src/client/ClientWorld.cpp`；本卡動工時 `git merge origin/gyo2` 一併吸收卡 1 在這個檔的改動（不 rebase），B0 重核行號時連它一起核。本卡在這個檔預計只動 Solo 的登記附近（現在 3347 行 `BuildSoloItemRequests` 一帶，數行）；`StepInputOf` 的 `dropAsked`（709-733）不改。
 
 **等本卡的**：
 
 | 卡 | 依賴本卡的什麼 |
 | --- | --- |
 | I4-ui #474 第一段 | ① `PlanMove`（第 4.1 節的介面）：拖放時提示放不放得進去、被拒的原因，Client 端直接算；② 樹的讀法（第 4.2 節的 `ItemTree::Of`，取代現在的 `HeldEntries`，I4-ui 宣告第 4 節「讀法同 `GroundView`」那一句要跟著改）；③ Client 的送出 System 只剩一個（第 4.4 節），I4-ui 要加的「UI 要送的 op 佇列」只加在一處 |
-| 卡 1 焦點卡 #473 | 只因為兩卡都改 `src/client/ClientWorld.cpp`。本卡在這個檔預計只動 Solo 的登記附近（3347 行 `BuildSoloItemRequests` 一帶，數行）；`StepInputOf` 的 `dropAsked`（709-733）不改。要不要讓卡 1 不等本卡，是主會話排程的事，本卡只提供這個事實 |
 
 ---
 
@@ -324,7 +326,7 @@ B1 排在最前：移檔越晚，後面每批的 diff 越難讀（記憶「改�
 ### 10.3 要轉給其他卡的（主會話轉）
 
 - I4-ui #474：第 2 節「等本卡的」三件介面；I4-ui 宣告第 4 節「讀法同 `GroundView` 的 `HeldEntries`」要改成 `ItemTree::Of`（本卡合併後）。
-- 卡 1 #473：本卡在 `ClientWorld.cpp` 只動 Solo 登記附近的數行（第 2 節），排程由主會話定。
+- 卡 1 #473：先走、不等本卡（主會話判，`v8-arch-gyo2-1210-card1-before-refactor`）；本卡動工時 merge gyo2 吸收它在 `ClientWorld.cpp` 的改動（第 2 節）。卡 1 不需要改什麼。
 - I4-death #476、I4-search #475：不需要它們改什麼；請兩卡合併時通知（主會話轉即可）。
 
 ---
