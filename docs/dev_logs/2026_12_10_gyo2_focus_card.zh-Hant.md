@@ -34,7 +34,7 @@ Owner：任務卡「焦點卡」（主會話開，研究 #471 第 6 節的卡 1�
 - logic 127 案、world 287 案（2 skipped，原本就有）、client 212 案全過（審查後的 head）。
 - 新測試：`FocusCardTests.cpp`（lines 與焦點卡設定的讀檔、組字、`ItemLabel`、`ItemName`）；`InventoryRulesTests` 的 v4 讀檔、`ParseItemLook`、`LineWithTwoTexts`；`InventoryTests` 的載入拒絕；`RuleLayerTests` 的 name／description／`ItemDigest`／表順序；`ClientTests` 的撿起焦點卡（動作、資訊、HUD 兩張圖、換目標清掉）、地上物品顏色來自 look、presentation 讀三樣、倉庫頁與商人結果顯示名字。
 - 突變（D184）：46 個（新增 29、find 失效改寫 11、判定改指向新測試 1、find 落在改動行 1、殺它的測試被改 4）46/46 killed。審查後的修正再跑 8 個（find 改寫 2、新增 2、殺它的測試被改或程式在改動範圍 4）8/8 killed。
-- L1：（待填）
+- L1：run 48574273563（手動 dispatch，head `a16765727`）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success，CI gate success。macOS 第一次在「OS layer with file watching off」下載 SDL tarball 失敗（GitHub 同時段 API 502／503），只重跑失敗的 job 後 success。之前的 run 48564331793 在 Windows 的警告比對失敗（`RuleLayerTests.cpp:253` C4456，變數遮蔽），`a16765727` 修掉。
 
 ## 本機紀錄
 
