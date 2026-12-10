@@ -142,6 +142,7 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **`FileWatchTests.cpp` 的 `CAPTURE(OS::ToString(backend))` 在失敗 log 印成「1」**（第 153、176、209、225、266、297 行；`ToString` 回 `const char*`，`FileWatch.hpp:43`）：看不出是 Native 還是 Polling。原因未確認（推測 doctest 把 `const char*` 當指標或 bool 字串化，沒查 doctest 源碼、沒重現）；只影響診斷訊息、不影響判定；修法只動測試，先重現再改。證據：主 checkout `build/evidence/v8-arch-gyo2-gw-mut-filewatch/` | gw-mut-filewatch 卡（PR #470 合併後轉交，2026-12-10） | 下一次動 `tests/common/os` 的卡順手做 |
 | **已合併、預設值寫在程式裡的 Module 搬進資料檔**（`-1210-defaults-in-data-all-modules`）：已知一處——`ui.zh-Hant.md` UI-RC4：游標寬、組字底線粗、選取的透明度、文字框內縮、slider 幾何寫在 `UiRuntime.cpp`（照 master 的值）；同時改 UI-RC4 的文字（「有作者要換時才做成樣式」不再成立）。其他 Module 主會話沒有逐一掃，動到時由該卡查 | 使用者 2026-12-10 side chat（「選 B」） | 下次動到該 Module 時（UI 的話：UI 節點模型 B 的實作卡，或之後動 `UiRuntime.cpp` 的卡） |
 | **`PassSkybox::viewFromClip` 與 `ViewLighting::viewFromClip` 重複**：兩處各算一次 view-from-clip，合成一處 | C3 卡（PR #468 合併前核准頁，2026-12-10） | 下一次動 render 的 view 資料（C2 或之後） |
 | **E2 的後續**：換段時等全員、沒有期限；`match_main` 主迴圈的可測性；一段結束時 `SettleRounds` 對還活著、沒撤離的人也送 `EndRound`、等於帶走身上的東西（`PvpWorld.cpp:1382-1384`，side chat 查到、是否為 E2 設計未確認） | E2 卡（PR #469 合併前核准頁）、side chat 2026-12-10 | 使用者決定要不要查 `EndRound`；其餘下一次動遠征換段時 |
