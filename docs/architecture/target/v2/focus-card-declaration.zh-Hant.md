@@ -1,6 +1,6 @@
 # 事前宣告：互動提示與物品資訊的資料化（焦點卡）（`v8-arch-gyo2-focus-card`）
 
-更新：2026-12-09（初版；同日修訂：回應 I4-ui #474 第 9.3 節，`ui/prompts.json` 改名 `ui/lines.json`，加第 3.7 節；2026-12-10 修訂：對齊 I4-search #475 Q1 C，加第 3.8 節；同日 Q1 定 A）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：Q1 已定 A；日語物品名（第 3.6 節）定了才算動工前核准；實作要等 #450 的重構卡與安全屋 E2（#469）合併**（兩者都改 `ClientWorld.cpp`，主會話通知後動工）。
+更新：2026-12-09（初版；同日修訂：回應 I4-ui #474 第 9.3 節，`ui/prompts.json` 改名 `ui/lines.json`，加第 3.7 節；2026-12-10 修訂：對齊 I4-search #475 Q1 C，加第 3.8 節；同日 Q1 定 A、物品名照提案定案，加第 9 節動工前核准頁）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：使用者決定點已清完（Q1 A、物品名照提案），等動工前核准（第 9 節）；實作要等 #450 的重構卡與安全屋 E2（#469）合併**（兩者都改 `ClientWorld.cpp`，主會話通知後動工）。
 
 屬上段：動到資料格式（`item.json` 升版、新的 `ui/` 呈現檔）與 `rulesDigest` 的組成。
 
@@ -141,7 +141,7 @@ A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 
 `ItemText` 從物品 id 找物品表裡的 `name.text`，用 `item.count`／`item.rounds` 的樣板組字；表裡沒有那個 id（存檔裡的舊物品）照舊顯示 id。`ItemText` 從 `ClientWorld.cpp`（`:2312`）搬到 `present/UiLines`，倉庫頁、焦點卡、I4-ui 的 tooltip 共用一份。
 
-### 3.6 內容（F6，名字一起請你看）
+### 3.6 內容（F6，名字**照提案定案**）
 
 | id | `name.text`（提案） | 依據 |
 |---|---|---|
@@ -152,6 +152,10 @@ A 在撤離圖裡，準心移到地上的一盒釘子（2.0 m 內）：
 | `pack_basic` | バックパック | id |
 
 `description` 這一批不寫（選填；I4-ui 的 tooltip 有需要時再補內容）。line ID 一律 `item.<id>.name`。
+
+**決定**：照上表。使用者 side chat 2026-12-10「照提案用（先這樣，後續我會加一個物品編輯器來改（要等物品資訊資料化完成））」（主會話核對 transcript 後轉交；HANDOFF `v8-arch-gyo2-1210-473-item-names-and-item-editor`，gyo2 `ac70210ef`）。
+
+名字是資料（`item.json` 的 `name.text`），之後由物品編輯器改（使用者預定、未開卡，前置是本卡）。本卡不為編輯器加任何設計。
 
 ### 3.7 給 I4-ui（回應 #474 第 9.3 節）
 
@@ -263,3 +267,35 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 ## 8. 完成條件
 
 宣告核准 → 前置合併 → 實作 F1～F7 → 測試、D184 突變、L1 三平台綠 → 設計審查與純淨 Code Review 處理完 → dev_log 與本批同一變更 → 把合併前核准要看的項目回報主會話。
+
+## 9. 動工前核准頁
+
+**使用者的決定（已清完）**
+
+| 題 | 決定 | 原話與出處 |
+|---|---|---|
+| Q1 物品部分的合成順序（第 4 節） | A：照物品表的順序（`definition` 編號）。原決定的「依 id 順序」讀作「依 `definition` 編號」，不算推翻 | 「照建議，選 A」（side chat 2026-12-10）；HANDOFF `v8-arch-gyo2-1210-473-focus-card-q1-a` |
+| 五種物品的日語名（第 3.6 節） | 照提案：ネイラー、釘、パッチウッド AK、ライフル弾、バックパック；之後由物品編輯器改 | 「照提案用（先這樣，後續我會加一個物品編輯器來改（要等物品資訊資料化完成））」（side chat 2026-12-10）；HANDOFF `v8-arch-gyo2-1210-473-item-names-and-item-editor` |
+
+**卡片照源碼自己判的（核准時可否決）**
+
+1. `item.json` 版本 4：`name`（必填）、`description`（選填）是 `{line, text}`，進 digest；顏色移到 `look`，不進。程式讀成兩個型別 `ItemDefinition`（規則＋文字，整個 hash）與 `ItemLook`（只有 Client 讀，照 id 對應）；Match 不再載入顏色（第 3.1 節，比過 X、Y）。
+2. 版本 2、3 不再讀，五個物品檔同一個 PR 升版。不加圖示、不加稀有度顏色（第 3.1 節）。
+3. `ItemDigest` 每種一個 hash，`rulesDigest` 物品部分由它照表順序合成，tag 升 `rules/12`（第 3.2 節）。
+4. 介面文字放 `ui/lines.json`（前綴 `prompt.*`／`item.*`／`refusal.*`），讀檔與組字、`ItemText` 放 `present/UiLines`；版面放 `ui/focus_card.json`；兩份都不進 digest（第 3.3、3.5 節）。
+5. 焦點卡 `FocusCard{target, action, info[0..2]}`，走 HUD 的 `TextPicture`，資訊行用 `maxWidth` 換行（第 3.4 節）。
+6. 給 I4-ui：tooltip 欄位與拒絕原因的 line 規則（`refusal.item.<snake_case>`，由 I4-ui 自己的批加）；常體、不加句號（第 3.7 節，I4-ui #474 已照改）。
+7. 翻找兩段提示：各種類 System 讀自己的 `Searching` 選 line；屍體搜中「調べている」不寫鍵；line 由本卡與 I4-search 後合的一方加；「Tab で中身を見る」不加；背包開著不顯示的條件由 I4-ui 在 `ShowHud` 加（第 3.8 節，I4-ui #474 已照改）。
+8. 既有測試 `RuleLayerTests.cpp:243`「顏色不是規則」要改判定（顏色改由型別保證不進 digest），照「改判定的檢證」附在實作 PR（第 5 節）。
+
+**前置（核准後停下，等主會話通知）**
+
+- #450 的重構卡（純淨 Code Review 的修正，改 `ClientWorld.cpp`）合併。
+- 安全屋 E2 #469（`v8-product-expedition-legs`，2026-12-10 仍 OPEN）合併。
+- 兩者合併、主會話通知後 merge gyo2 再動工（第 7 節的行號屆時重讀）。
+
+**估時與停止**：17.5 小時（第 0 節）；3.7、3.8 節的增修不加時（拒絕原因與翻找的 line 由別批加；若 I4-search 先合，本卡把它寫死的提示改成 line，約 0.25 小時，在誤差內）。超過 26 小時或單一問題超過 2 小時就停下回報。
+
+**模型／檔位**：上段。實作 Opus／high；設計審查 Opus／high；純淨 Code Review Fable／high（第 6 節）。
+
+**完成時回報**：第 8 節的條件全部做完後，把合併前核准要看的項目回報主會話。
