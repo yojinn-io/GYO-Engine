@@ -4327,19 +4327,19 @@ namespace {
 // The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
 GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-    REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
-    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport,
-                                                 *setup.Client().ResourceMut<GYO::Engine::Ui::UiText>());
-    REQUIRE(layout.has_value());
-    for (const auto& element : layout->elements) {
-        if (element.id != id) continue;
-        const GYO::Engine::Math::Rect& b = element.boundsPixels;
-        return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
-                (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+    REQUIRE((state != nullptr && state->runtime));
+    // The first element of that id in draw order, where world_ui laid it out (its entity's UiComputedNode).
+    const GYO::Engine::Ui::UiComputedNode* first = nullptr;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->id != id) continue;
+        if (first == nullptr || computed->drawOrder < first->drawOrder) first = computed;
     }
-    FAIL("no element " << id);
-    return {};
+    if (first == nullptr) FAIL("no element " << id);
+    const GYO::Engine::Math::Rect& b = first->boundsPixels;
+    return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+            (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
 }
 
 // Whether the root shows the canvas, laid out.

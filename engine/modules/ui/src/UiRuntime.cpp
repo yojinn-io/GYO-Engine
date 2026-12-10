@@ -1,4 +1,5 @@
 #include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiNode.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +9,7 @@
 #include <locale>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -409,24 +411,15 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
     return nullptr;
 }
 
-// What an element reads from the bindings and its list item, resolved: its colour (Panel, Image), its text and the
-// text's colour (Text, Button, HorizontalSlider; a TextField's text colour), its value (HorizontalSlider,
-// FixedStepList, TextField). Resolved once in the walk and handed to the visit, which takes them as they are.
-struct ElementReads final {
-    // A panel's colour (none: not written, not drawn) or an image's tint (kUnwrittenColor when not written).
-    std::optional<UiColor> color;
-    std::string text;
-    UiColor textColor = kUnwrittenColor;
-    const UiBindingValue* value{};
-};
-
+// What an element reads (UiNodeReads): resolved once in the walk and handed to the visit, which takes them as they
+// are. A text colour not written is kUnwrittenColor (UiColor's default).
 // The first read that does not resolve is why the element is left out of the frame.
-[[nodiscard]] UiResult<ElementReads> ResolveElementReads(
+[[nodiscard]] UiResult<UiNodeReads> ResolveElementReads(
     const UiElement& element,
     const UiListItem* item,
     const UiDocument& document,
     const UiBindingTable& bindings) {
-    ElementReads reads;
+    UiNodeReads reads;
     // None when the colour is not written.
     const auto resolveColor = [&](const std::optional<UiColorSource>& source) -> UiResult<std::optional<UiColor>> {
         if (!source) return std::optional<UiColor>{};
@@ -449,7 +442,7 @@ struct ElementReads final {
     const auto resolveValue = [&]() -> UiResult<void> {
         auto value = ResolveBinding(document, bindings, element.binding);
         if (!value) return Base::Err(std::move(value).error());
-        reads.value = value.value();
+        reads.value = *value.value();
         return {};
     };
     UiResult<void> resolved;
@@ -505,7 +498,7 @@ struct ListPosition final {
 // What an element shown this frame resolved to before it is sized and placed.
 struct ResolvedElement final {
     Math::Vec2 position;
-    ElementReads reads;
+    UiNodeReads reads;
 };
 
 // Whether the element is shown (version 4's visible; true when not written), its position (a value source per axis,
@@ -541,6 +534,61 @@ struct ResolvedElement final {
     return std::optional<ResolvedElement>{ResolvedElement{position, std::move(reads).value()}};
 }
 
+// The trees the layout walks. Each has a Node (a place whose elements are walked), Children(node, visit) calling
+// visit(element, its node) for the elements there in order, Rows(list's node, count, visit) calling visit(index, the
+// row's node) for a fixed-step list's rows below count, and Entity(node).
+//
+// The document's elements (a UiRuntime's own layout, which its interaction hits until it moves onto the element
+// entities): a node is a list of elements and the template its rows repeat.
+struct DocumentTree final {
+    struct Node final {
+        const std::vector<UiElement>* children{};
+        const std::vector<UiElement>* rowTemplate{};
+    };
+
+    template <class Visit>
+    void Children(const Node node, Visit&& visit) const {
+        for (const UiElement& element : *node.children) visit(element, Node{&element.children, &element.itemTemplate});
+    }
+    template <class Visit>
+    void Rows(const Node list, const std::size_t count, Visit&& visit) const {
+        for (std::size_t index = 0; index < count; ++index) visit(index, Node{list.rowTemplate, nullptr});
+    }
+    [[nodiscard]] static EntityStore::EntityId Entity(Node) noexcept { return {}; }
+};
+
+// A root's element entities (UiNode.hpp): a node is an entity; its elements are its children with a UiNode, a list's
+// rows the children of its UiListItems (in attach order, which is row order: rows change only at the tail).
+struct NodeTree final {
+    using Node = Kernel::EntityId;
+    const UiNodeQueries& queries;
+
+    [[nodiscard]] std::span<const Node> ChildrenOf(const Node node) const {
+        const Kernel::Children* children = queries.children.Get<Kernel::Children>(node);
+        if (children == nullptr) return {};
+        return {children->begin(), children->size()};
+    }
+    template <class Visit>
+    void Children(const Node node, Visit&& visit) const {
+        for (const Node child : ChildrenOf(node)) {
+            const UiNode* element = queries.nodes.Get<UiNode>(child);
+            if (element != nullptr && element->element) visit(*element->element, child);
+        }
+    }
+    template <class Visit>
+    void Rows(const Node list, const std::size_t count, Visit&& visit) const {
+        for (const Node child : ChildrenOf(list)) {
+            if (!queries.listItems.Contains(child)) continue;
+            for (const Node row : ChildrenOf(child)) {
+                const UiListRow* at = queries.rows.Get<UiListRow>(row);
+                if (at != nullptr && at->index < count) visit(at->index, row);
+            }
+            return;
+        }
+    }
+    [[nodiscard]] static EntityStore::EntityId Entity(const Node node) noexcept { return node; }
+};
+
 // The sizes of elements (version 4's fit_content and size limits; Bevy's Val::Auto with min and max sizes,
 // bevy_ui/src/ui_node.rs). Without them an element's size is its anchors' span of its parent plus size_delta, as
 // before. With fit_content an axis is the element's content: a text's laid out (at the size it is drawn at, then
@@ -549,7 +597,10 @@ struct ResolvedElement final {
 // its size after its pivot, a child stretched across it needs its own content less its size_delta; children anchored
 // elsewhere are placed in whatever size the parent ends with. Other kinds have no content. Width comes first: a text's
 // height is measured broken at the width its element ended with (taffy measures text the same way).
+template <class Tree>
 struct ElementSizer final {
+    using Node = typename Tree::Node;
+    const Tree& tree;
     const UiDocument& document;
     const UiBindingTable& bindings;
     UiText& text;
@@ -561,27 +612,29 @@ struct ElementSizer final {
         return size;
     }
 
-    // The size on axis in a parent parentExtent long on it; on y, width is the element's own width.
-    [[nodiscard]] float Size(const UiElement& element, const ResolvedElement& resolved, const ListPosition& position,
-                             const std::size_t axis, const float parentExtent, const float width) const {
+    // The size on axis in a parent parentExtent long on it; on y, width is the element's own width. node: where the
+    // element's children are.
+    [[nodiscard]] float Size(const UiElement& element, const Node node, const ResolvedElement& resolved,
+                             const ListPosition& position, const std::size_t axis, const float parentExtent,
+                             const float width) const {
         if (element.rect.fitContent && (*element.rect.fitContent)[axis]) {
-            return Limit(element, axis, Content(element, resolved, position, axis, width).value_or(0.0F));
+            return Limit(element, axis, Content(element, node, resolved, position, axis, width).value_or(0.0F));
         }
         const float span = Axis(element.rect.anchorMax, axis) - Axis(element.rect.anchorMin, axis);
         return Limit(element, axis, parentExtent * span + Axis(element.rect.sizeDelta, axis));
     }
 
     // None: the kind has no content.
-    [[nodiscard]] std::optional<float> Content(const UiElement& element, const ResolvedElement& resolved,
-                                               const ListPosition& position, const std::size_t axis,
-                                               const float width) const {
+    [[nodiscard]] std::optional<float> Content(const UiElement& element, const Node node,
+                                               const ResolvedElement& resolved, const ListPosition& position,
+                                               const std::size_t axis, const float width) const {
         switch (element.type) {
         case UiElementType::Text:
         case UiElementType::Button:
             return TextContent(element, resolved.reads.text, axis, width);
         case UiElementType::Panel:
         case UiElementType::Container:
-            return ChildrenContent(element, position, axis, width);
+            return ChildrenContent(node, position, axis, width);
         case UiElementType::Image:
         case UiElementType::HorizontalSlider:
         case UiElementType::FixedStepList:
@@ -609,29 +662,29 @@ struct ElementSizer final {
         return (axis == 0 ? layout->width : layout->height) / scale;
     }
 
-    [[nodiscard]] float ChildrenContent(const UiElement& element, const ListPosition& position, const std::size_t axis,
+    [[nodiscard]] float ChildrenContent(const Node node, const ListPosition& position, const std::size_t axis,
                                         const float width) const {
         float content = 0.0F;
-        for (const UiElement& child : element.children) {
+        tree.Children(node, [&](const UiElement& child, const Node childNode) {
             auto resolved = ResolveElement(child, position.item, document, bindings);
-            if (!resolved || !resolved.value()) continue;
+            if (!resolved || !resolved.value()) return;
             const ResolvedElement& shown = *resolved.value();
             const float anchorMin = Axis(child.rect.anchorMin, axis);
             const float anchorMax = Axis(child.rect.anchorMax, axis);
             // On y the child's own width, in this element's width. A child of negative size is left out of the walk,
             // so it holds nothing.
-            const float childWidth = axis == 1 ? Size(child, shown, position, 0, width, 0.0F) : 0.0F;
-            if (childWidth < 0.0F) continue;
+            const float childWidth = axis == 1 ? Size(child, childNode, shown, position, 0, width, 0.0F) : 0.0F;
+            if (childWidth < 0.0F) return;
             if (anchorMin == 0.0F && anchorMax == 0.0F) {
-                const float size = Size(child, shown, position, axis, 0.0F, childWidth);
-                if (size < 0.0F) continue;
+                const float size = Size(child, childNode, shown, position, axis, 0.0F, childWidth);
+                if (size < 0.0F) return;
                 content = Math::Max(content, Axis(shown.position, axis) + (1.0F - Axis(child.rect.pivot, axis)) * size);
             } else if (anchorMin == 0.0F && anchorMax == 1.0F) {
-                const std::optional<float> own = Content(child, shown, position, axis, childWidth);
-                if (!own) continue;
+                const std::optional<float> own = Content(child, childNode, shown, position, axis, childWidth);
+                if (!own) return;
                 content = Math::Max(content, Limit(child, axis, *own) - Axis(child.rect.sizeDelta, axis));
             }
-        }
+        });
         return content;
     }
 };
@@ -644,68 +697,86 @@ struct ElementSizer final {
 // whose position or reads do not resolve, is left out with its list items and
 // children, told in skipped; its siblings go on. Both walks leave out the same
 // elements, so what is drawn is what takes part in hits, focus and events.
-template <class Visit>
+template <class Tree, class Visit>
 struct ElementWalk final {
+    using Node = typename Tree::Node;
+    const Tree& tree;
     const UiDocument& document;
     const UiBindingTable& bindings;
-    const ElementSizer& sizer;
+    const ElementSizer<Tree>& sizer;
     Visit& visit;
     std::vector<UiSkippedElement>& skipped;
 
-    void operator()(const std::vector<UiElement>& elements, Math::Rect parent, Math::Rect parentClip,
-                    ListPosition position) const {
-        for (const UiElement& element : elements) {
+    void operator()(const Node parentNode, Math::Rect parent, Math::Rect parentClip, ListPosition position) const {
+        tree.Children(parentNode, [&](const UiElement& element, const Node node) {
             auto resolved = ResolveElement(element, position.item, document, bindings);
             if (!resolved) {
                 skipped.push_back({element.id, position.index, std::move(resolved).error()});
-                continue;
+                return;
             }
-            if (!resolved.value()) continue;
+            if (!resolved.value()) return;
             const ResolvedElement& shown = *resolved.value();
             // A negative width is told before the height is measured at it.
-            const float width = sizer.Size(element, shown, position, 0, parent.width, 0.0F);
-            const float height = width < 0.0F ? 0.0F : sizer.Size(element, shown, position, 1, parent.height, width);
+            const float width = sizer.Size(element, node, shown, position, 0, parent.width, 0.0F);
+            const float height =
+                width < 0.0F ? 0.0F : sizer.Size(element, node, shown, position, 1, parent.height, width);
             if (width < 0.0F || height < 0.0F) {
                 skipped.push_back({element.id, position.index,
                                    RuntimeError(UiFailureCode::RuntimeState,
                                                 "element '" + element.id + "' resolved to a negative size")});
-                continue;
+                return;
             }
             const Math::Rect design = ResolveDesignRect(element.rect, parent, shown.position, {width, height});
             const Math::Rect clip = Math::Intersection(parentClip, design);
-            visit(element, design, clip, position, shown.reads);
+            visit(element, design, clip, position, shown.reads, Tree::Entity(node));
             if (element.type == UiElementType::FixedStepList) {
                 const UiList& list = std::get<UiList>(*shown.reads.value);
                 const std::size_t count = Math::Min(element.maxItems, list.items.size());
-                for (std::size_t index = 0; index < count; ++index) {
+                tree.Rows(node, count, [&](const std::size_t index, const Node row) {
                     Math::Rect itemRect = design;
                     itemRect.x += element.itemStep.x * static_cast<float>(index);
                     itemRect.y += element.itemStep.y * static_cast<float>(index);
-                    (*this)(element.itemTemplate, itemRect, Math::Intersection(clip, itemRect),
-                            ListPosition{&list.items[index], index});
-                }
+                    (*this)(row, itemRect, Math::Intersection(clip, itemRect), ListPosition{&list.items[index], index});
+                });
             }
-            (*this)(element.children, design, clip, position);
-        }
+            (*this)(node, design, clip, position);
+        });
     }
 };
 
-// Each binding at its preview value (an editor's preview).
-[[nodiscard]] UiBindingTable PreviewBindings(const UiDocument& document) {
-    UiBindingTable bindings;
-    for (const UiBindingDeclaration& declaration : document.bindings) {
-        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);
-    }
-    return bindings;
+
+// The elements at top in tree, laid out in the document's design canvas; fit is the design canvas in the viewport (a
+// text is measured at the size it is drawn at).
+template <class Tree, class Visit>
+void WalkTree(const Tree& tree, const typename Tree::Node top, const UiDocument& document,
+              const UiBindingTable& bindings, UiText& text, const UiCanvasFit fit, Visit& visit,
+              std::vector<UiSkippedElement>& skipped) {
+    const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
+    const ElementSizer<Tree> sizer{tree, document, bindings, text, fit.scale};
+    ElementWalk<Tree, Visit>{tree, document, bindings, sizer, visit, skipped}(top, root, root, {});
 }
 
-// fit is the design canvas in the viewport: a text is measured at the size it is drawn at.
 template <class Visit>
 void WalkCanvas(const UiDocument& document, const UiCanvas& canvas, const UiBindingTable& bindings, UiText& text,
                 const UiCanvasFit fit, Visit& visit, std::vector<UiSkippedElement>& skipped) {
-    const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
-    const ElementSizer sizer{document, bindings, text, fit.scale};
-    ElementWalk<Visit>{document, bindings, sizer, visit, skipped}(canvas.children, root, root, {});
+    const DocumentTree tree;
+    WalkTree(tree, DocumentTree::Node{&canvas.children, nullptr}, document, bindings, text, fit, visit, skipped);
+}
+
+// What one element laid out at design, clipped to clip, adds to a layout (in pixels of fit's viewport).
+[[nodiscard]] UiEvaluatedElement Evaluated(const UiElement& element, const Math::Rect design, const Math::Rect clip,
+                                           const UiCanvasFit fit, const std::size_t drawOrder,
+                                           const ListPosition& position, const EntityStore::EntityId node) {
+    return {
+        element.id,
+        element.type,
+        ToPixels(design, fit),
+        ToPixels(clip, fit),
+        drawOrder,
+        IsInteractive(element.type),
+        position.index,
+        node,
+    };
 }
 
 [[nodiscard]] double QuantizeSlider(const UiElement& slider, double value) noexcept {
@@ -953,11 +1024,10 @@ void AppendFill(const UiDocument& document, UiDrawList& drawList, const Math::Re
     return colors.normal;
 }
 
-// Composition of one element from what it reads; ElementWalk supplies its list items and children.
-void ComposeElement(const UiElement& element, const Math::Rect design, const Math::Rect designClip,
-                    const ElementReads& reads, ComposeContext& context) {
-    const Math::Rect pixels = ToPixels(design, context.fit);
-    const Math::Rect clipPixels = ToPixels(designClip, context.fit);
+// Composition of one element laid out at pixels, clipped to clipPixels, from what it reads; the walk supplies its list
+// items and children.
+void ComposeElement(const UiElement& element, const Math::Rect pixels, const Math::Rect clipPixels,
+                    const UiNodeReads& reads, ComposeContext& context) {
     UiDrawList& drawList = context.frame.drawList;
     const bool pressed =
         context.interaction.capturedElement == element.id || context.pressedElement == element.id;
@@ -1058,6 +1128,37 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
 
 } // namespace
 
+std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element) {
+    auto copy = std::make_shared<UiElement>(element);
+    copy->children.clear();
+    copy->itemTemplate.clear();
+    return copy;
+}
+
+UiResult<UiLayout> LayoutUiNodes(const UiNodeQueries& queries, const Kernel::EntityId root, const UiDocument& document,
+                                 const UiBindingTable& bindings, const UiViewport viewport, UiText& text,
+                                 std::vector<UiNodeReads>* reads) {
+    if (!IsValidViewport(viewport)) {
+        return Base::Err(RuntimeError(UiFailureCode::RuntimeState, "UI viewport must be finite and positive"));
+    }
+    UiLayout result;
+    std::size_t drawOrder = 0;
+    const UiCanvasFit fit = MakeFit(document, viewport);
+    auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
+                        const UiNodeReads& read, const EntityStore::EntityId node) {
+        result.elements.push_back(Evaluated(element, design, clip, fit, drawOrder++, position, node));
+        if (reads != nullptr) reads->push_back(read);
+    };
+    const NodeTree tree{queries};
+    WalkTree(tree, root, document, bindings, text, fit, evaluate, result.skipped);
+    return result;
+}
+
+UiResult<UiNodeReads> ResolveUiNodeReads(const UiElement& element, const UiListItem* item, const UiDocument& document,
+                                         const UiBindingTable& bindings) {
+    return ResolveElementReads(element, item, document, bindings);
+}
+
 std::size_t UiCodePointCount(const std::string_view utf8) noexcept {
     std::size_t count = 0;
     for (std::size_t offset = 0; offset < utf8.size(); offset = UiNextCodePoint(utf8, offset)) ++count;
@@ -1096,6 +1197,18 @@ std::string UiSingleLineText(const std::string_view utf8) {
         index += length;
     }
     return result;
+}
+
+UiBindingTable PreviewBindings(const UiDocument& document) {
+    UiBindingTable bindings;
+    for (const UiBindingDeclaration& declaration : document.bindings) {
+        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);
+    }
+    return bindings;
+}
+
+bool IsInteractive(const UiElementType type) noexcept {
+    return type == UiElementType::Button || type == UiElementType::HorizontalSlider || type == UiElementType::TextField;
 }
 
 UiCanvasFit FitDesignCanvas(Math::Vec2 designSize, UiViewport viewport) noexcept {
@@ -1194,18 +1307,8 @@ struct UiRuntime::Impl final {
         std::size_t drawOrder = 0;
         const UiCanvasFit fit = MakeFit(*document, viewport);
         auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition position,
-                            const ElementReads&) {
-            result.elements.push_back({
-                element.id,
-                element.type,
-                ToPixels(design, fit),
-                ToPixels(clip, fit),
-                drawOrder++,
-                element.type == UiElementType::Button ||
-                    element.type == UiElementType::HorizontalSlider ||
-                    element.type == UiElementType::TextField,
-                position.index,
-            });
+                            const UiNodeReads&, EntityStore::EntityId) {
+            result.elements.push_back(Evaluated(element, design, clip, fit, drawOrder++, position, {}));
         };
         WalkCanvas(*document, *canvas, bindings, text, fit, evaluate, result.skipped);
         return result;
@@ -1225,10 +1328,13 @@ struct UiRuntime::Impl final {
         return static_cast<std::size_t>(caret.byteOffset);
     }
 
+    // laidOut: the elements laid out elsewhere, composed in its order (world_ui's element entities); none: the
+    // document's canvas laid out here with bindings.
     [[nodiscard]] UiResult<UiFrame> ComposeInternal(
         const UiBindingTable& bindings,
         UiViewport viewport,
-        UiText& text) const {
+        UiText& text,
+        const std::span<const UiLaidOutElement>* laidOut = nullptr) const {
         // Composing before ActivateCanvas is API misuse.
         GYO_ASSERT(document && canvas != nullptr);
         if (!IsValidViewport(viewport)) {
@@ -1244,8 +1350,16 @@ struct UiRuntime::Impl final {
         ComposeContext context{
             *document, interaction, pressedElement, MakeFit(*document, viewport), result, text,
             edit ? &*edit : nullptr};
+        if (laidOut != nullptr) {
+            for (const UiLaidOutElement& element : *laidOut) {
+                ComposeElement(*element.element, element.boundsPixels, element.clipPixels, *element.reads, context);
+            }
+            return result;
+        }
         auto compose = [&context](const UiElement& element, Math::Rect design, Math::Rect clip, ListPosition,
-                                  const ElementReads& reads) { ComposeElement(element, design, clip, reads, context); };
+                                  const UiNodeReads& reads, EntityStore::EntityId) {
+            ComposeElement(element, ToPixels(design, context.fit), ToPixels(clip, context.fit), reads, context);
+        };
         WalkCanvas(*document, *canvas, bindings, text, context.fit, compose, result.skipped);
         return result;
     }
@@ -1502,6 +1616,11 @@ UiResult<UiFrame> UiRuntime::Compose(
     UiViewport viewport,
     UiText& text) const {
     return impl_->ComposeInternal(bindings, viewport, text);
+}
+
+UiResult<UiFrame> UiRuntime::ComposeLaidOut(const std::span<const UiLaidOutElement> elements, UiViewport viewport,
+                                            UiText& text) const {
+    return impl_->ComposeInternal({}, viewport, text, &elements);
 }
 
 UiResult<UiFrame> UiRuntime::ComposePreview(UiViewport viewport, UiText& text) const {
