@@ -962,7 +962,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     // The users whose player lies dead here, each with the tick of that death: the corpse of that death is its body.
     std::map<std::uint64_t, std::uint64_t> deadSince;
     // Poses the body of a player or a corpse from its input, standing at its feet.
-    const auto pose = [&](const K::EntityId id, const sim::AnimationInput& input) {
+    const auto poseOne = [&](const K::EntityId id, const sim::AnimationInput& input) {
         PW::PlayerMotion& motion = characters->motions[id];
         character::BodyPoser& poser = character::PoserFor(characters->poser, rules->character);
         character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);
@@ -980,7 +980,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         sim::AnimationInput input = PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
                                                          PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
         input.seconds = shownSeconds;
-        pose(id, input);
+        poseOne(id, input);
     });
     characters->corpses.clear();
     corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
@@ -994,7 +994,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         input.yaw = corpse.yaw;
         input.dead = true;
         input.lifeSeconds = static_cast<double>(corpse.tick) * static_cast<double>(step) / 1e9;
-        pose(id, input);
+        poseOne(id, input);
         characters->corpses.insert(id);
     });
     // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
