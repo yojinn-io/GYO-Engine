@@ -24,6 +24,8 @@
 
 修訂 9（2026-12-10）：主會話通知卡 2 #472 範圍擴大（HANDOFF `v8-arch-gyo2-1210-472-content-size-a`）：`gyo.ui` 的框依內容自動決定大小、加 min／max 上下限、到上限才用「…」截斷，和 v4 一起升版。tooltip 改用自動大小加上限，不用固定框（第 4.5 節）；欄位名以卡 2 修訂後的宣告為準。前置仍是卡 2，動工前核准頁其餘不變。
 
+修訂 10（2026-12-10）：**修訂 9（`0223fbe29`）動工前核准**，含第 9.2 節 17 條；PR 選 A（兩段同一個 PR，第一段不先合）。使用者原話：「格名翻譯一起補上，核准 #474 動工，PR 選 A」（side chat 2026-12-10，主會話核對；HANDOFF `v8-arch-gyo2-1210-approve-474-start`）。補上格名翻譯（使用者已定的補充，不再交核准）：第 4.2、4.4 節、第 7 節加一個測試列與一個突變、第 2 步 0.75 → 0.85 天；加第 9.4 節（後續，不擋動工）。
+
 ---
 
 ## 0. 結論先講
@@ -42,8 +44,8 @@
    - **第一段（不依賴 picking）**：頁與輸入、三欄畫面與 binding、等結果與拒絕文字、翻找欄與進度、背包開著時藏互動提示、tooltip 的純函式與內容、存檔的「放到指定格」。前置：#450 的重構卡、卡 1、卡 2 合併；翻找欄另等 I4-search。
    - **第二段（依賴 picking）**：拖放、Shift 拖的數量框、拖出去丟、拖著的框、tooltip 接上 hover、倉庫頁換成同一套拖放。前置：picking Module 的研究卡定形狀、實作合併。
    - 屍體的案例等 I4-death。
-5. 粗估 4.65 天（第一段 2.4、第二段 2.25；第一段先合時 +0.5）；第二段的估時等 picking 的形狀出來再核一次。
-6. **動工前核准要看的**：
+5. 粗估 4.75 天（第一段 2.5、第二段 2.25；PR 選 A，兩段同一個 PR）；第二段的估時等 picking 的形狀出來再核一次。
+6. **動工前核准**：修訂 9 已核准（修訂 10 記錄）；PR 選 A。核准時看的：
    - 第 9.2 節本卡自己判的 17 條（隨本份核准；重點：Tab 不再放開游標、Esc 在背包裡只關背包；開著不暫停；Shift 拖跳數量框；不在 Client 對調；不預測；常體；`ItemLook.color` 當色塊；按 E 不自動開背包；背包開著藏互動提示）。
    - 既有測試只有一處改判定：`ControlsTests` 的 Tab 放開指標（第 6 節，照「改判定的檢證」五點）。
    - 純淨 Code Review 用 Opus／high（普通功能，照 2026-12-09 的試行），和 I4 統合第 3.2 節的「一律 Fable」不同（第 8 節）。
@@ -127,7 +129,7 @@
 ### 4.2 畫面
 
 - **一個 canvas `inventory`**（放在 `ui/pvp_game.json`，和倉庫頁同一份文件；版本照卡 2 升過的）。三欄：自己、穿戴的容器、正在搜的 holder；沒穿背包時中欄寫「背包なし」，沒在搜時右欄不顯示。
-- **格＝`fixed_step_list` 的一列**（面板＋文字；顏色由 binding 選：空、有、等結果、拖的來源、可放／不可放）。每一區的 binding 由遊戲沿 `ItemIn` 的樹算：holder 的格清單（角色資料的裝備欄、物品的 `container`）逐格填，格名用 holder 的格名。
+- **格＝`fixed_step_list` 的一列**（面板＋文字；顏色由 binding 選：空、有、等結果、拖的來源、可放／不可放）。每一區的 binding 由遊戲沿 `ItemIn` 的樹算：holder 的格清單（角色資料的裝備欄、物品的 `container`）逐格填。格的標籤不直接顯示內部格名（`pocket_1`、`backpack`），經 `ui/lines.json` 翻成畫面文字（第 4.4 節的 `slot.*`）。
 - **讀哪個 World**：Client 的 Sim World 是 Match 複製來的（自己的容器內容看得到，I4-move 第 4.6 節）；單機是 Solo World。讀法同 `GroundView` 的「放不放得下」（`HeldEntries`）。
 - **拖著的東西**（第二段）：一個跟著游標的小框（拖的位置來自 picking Module，畫在卡 2 的「位置由 binding 決定」），拖的時候 tooltip 不顯示。
 
@@ -149,7 +151,8 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 
 - 送出後，那件的格標「等結果」（變暗），直到該請求的結果到（`ClientItemRequests::pending` 拿掉它）。樹由複製或 Solo 的執行改，畫面每幀照樹重算，不自己搬。
 - 被拒絕：畫面下方一行，`ItemRefusal` → line `refusal.item.<列舉名 snake_case>`（例 `refusal.item.slot_taken`「その枠は埋まっている」）。沒有佔位符；line 沒寫就不顯示，記 `leftOut`（照卡 1 的規則）。成功但 `left > 0`：`item.left`「{count} 個残り」。只顯示最近一筆（讀 `ClientItemRequests::recent` 的最後一筆，關掉背包時不清）。
-- 這 12 條（`refusal.item.*` 11 條＋`item.left`）由本批加進 `ui/lines.json` 與 `present/UiLines` 的表；文字用卡 1 第 3.7 節的提案，常體、不加句號。卡 1 先改檔名（`ui/prompts.json` → `ui/lines.json`）並把 `ItemText` 搬進 `present/UiLines`，本批排在它之後。
+- **格名**：line ID＝`slot.<格名>`（格名照 holder 的資料原樣：角色資料的 `equipment_slots[].name`、物品的 `container[].name`），沒有佔位符；line 沒寫就不顯示標籤、記 `leftOut`（照卡 1 的規則）。現在要的 13 條：`slot.primary`「メイン武器」、`slot.secondary`「サブ武器」、`slot.pocket_1`～`_4`「ポケット 1」～「ポケット 4」、`slot.backpack`「バックパック」、`slot.pack_1`～`_6`「バッグ 1」～「バッグ 6」。比過的：照種類＋序號用樣板（`slot.pocket`「ポケット {n}」）。理由：格名是 holder 資料裡的識別，序號要從名字拆出來＝在遊戲裡解析作者的命名；照卡 1「每個值一條、沒有佔位符」最直接。I6 加護甲、頭盔格時只補 line。
+- 這 25 條（`refusal.item.*` 11 條＋`item.left`＋`slot.*` 13 條）由本批加進 `ui/lines.json` 與 `present/UiLines` 的表；文字用卡 1 第 3.7 節的提案，常體、不加句號。卡 1 先改檔名（`ui/prompts.json` → `ui/lines.json`）並把 `ItemText` 搬進 `present/UiLines`，本批排在它之後。
 - `NotRevealed`：gyo2 現在沒有這個值（`ItemRequests.hpp:63-76` 只有 11 個），I4-search 加（enum 值 11，#475 第 4.2 節）。照卡 1 的規則由 I4-search 加 `refusal.item.not_revealed`，本批不加；本批的拒絕文字照列舉逐個查表，不寫死 11 個。
 - 結果到得比複製早或晚都可以：格子顯示的是樹，「等結果」只看 `pending`。
 
@@ -221,7 +224,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 |---|---|
 | `tests/object_fps_pvp/ControlsTests.cpp` | Tab 不動指標 |
 | `tests/object_fps_pvp/InventoryTooltipTests.cpp`（新） | 延遲到了才出現；換格、移動超過 5 px 重新計時，沒超過不重來；翻右、翻下、兩邊都放不下貼邊；內容（沒有說明、沒有重量資料時那行不出現） |
-| `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；等結果的標記；開著時互動提示不顯示、關了回來；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；（以上第一段）／（第二段，接 picking）拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格與拖取消不送；hover 一格到延遲後 tooltip 出現、拖的時候不出現 |
+| `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；格名經 `slot.*` 翻譯、line 沒寫時標籤空白並記 `leftOut`；等結果的標記；開著時互動提示不顯示、關了回來；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；（以上第一段）／（第二段，接 picking）拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格與拖取消不送；hover 一格到延遲後 tooltip 出現、拖的時候不出現 |
 | 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄跟著 `Searching.holder` 開關（搜停了就收起，即使件還看得到）；右欄只出現翻出的件；右欄 → 自己送 `Move`、自己 → 右欄送 `Move`（holder＝正在搜的）；進度的純函式（第一件、中間、`next == 0`、Local 與 Match 的 t 各一）；`NotRevealed` 的拒絕顯示 `refusal.item.not_revealed`；關背包不送請求、再開時翻找照常（右欄還在、進度往前） |
 | `tests/object_fps_pvp/client/StashTests.cpp` | 存檔的「放到指定格」：放得下、格的種類不對、格有件、層數超過 |
 
@@ -237,6 +240,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | `pvp-i4u-split-whole`（第二段） | 數量框的上限是疊數 | `Split` 的數量 |
 | `pvp-i4u-drop-inside`（第二段） | 拖到格外不送 `Drop` | 拖出去送 `Drop` |
 | `pvp-i4u-predict`（第二段） | 送出時先在畫面上搬 | 等結果的標記、binding 照樹 |
+| `pvp-i4u-slot-raw-name` | 格的標籤直接用內部格名、不查 `slot.*` | 格名經 `slot.*` 翻譯 |
 | `pvp-i4u-refusal-line` | 列舉名轉 snake_case 時漏掉底線（`slot_taken` → `slottaken`） | 拒絕的文字 |
 | `pvp-i4u-search-sim-tick` | Match 時進度用 Sim World 的 tick | 進度的純函式（Match 的 t） |
 | `pvp-i4u-tip-no-rearm` | 移動超過 5 px 不重新計時 | `InventoryTooltipTests` |
@@ -253,24 +257,24 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - 第一段：#450 的重構卡（純淨 Code Review #1–6、#8、#11，改 `ClientWorld.cpp`）、卡 1（`item.json` 顯示欄位、`ui/lines.json`）、卡 2（`gyo.ui` 換行與 binding 位置）合併；第 5 步另等 I4-search 合併（屍體的案例等 I4-death）。
 - 第二段：picking Module（研究卡定形狀、實作合併）。
 
-**PR**：預設兩段同一個 PR。picking 比第一段晚很多時，第一段可先合（先有唯讀的背包畫面與翻找進度），由主會話定；先合的話第一段多 0.5 天（自己的設計審查、純淨 Code Review、L1）。
+**PR**：選 A，兩段同一個 PR，第一段不先合（使用者 2026-12-10，HANDOFF `v8-arch-gyo2-1210-approve-474-start`）。比過 B（picking 晚很多時第一段先合，+0.5 天）；之後若 picking 確定拖很久，再提出改 B。
 
 | 步 | 內容 | 模型／檔位 | 估時 |
 |---|---|---|---|
 | | **第一段（不依賴 picking）** | | |
 | 1 | 頁與輸入：`GamePage::Inventory`、Tab／Esc、Controls 拿掉 Tab、開著時遊戲輸入全停（現有的路）、不暫停、指標交回；ControlsTests、InventoryScreenTests 的頁段 | Opus／high | 0.4 天 |
-| 2 | 畫面：canvas、三欄的 binding（樹 → 格）、等結果、結果與拒絕文字（`ui/lines.json`）、背包開著藏互動提示 | Opus／high | 0.75 天 |
+| 2 | 畫面：canvas、三欄的 binding（樹 → 格）、格名翻譯（`slot.*`）、等結果、結果與拒絕文字（`ui/lines.json`）、背包開著藏互動提示 | Opus／high | 0.85 天 |
 | 4a | tooltip：計時、翻邊、內容組字的純函式，呈現檔的值 | Opus／high | 0.25 天 |
 | 5 | 翻找的欄與進度（I4-search 合併後） | Opus／high | 0.5 天 |
 | 6a | 存檔操作「放到指定格」、StashTests | Opus／high | 0.5 天 |
-| | 第一段小計 | | 2.4 天 |
+| | 第一段小計 | | 2.5 天 |
 | | **第二段（依賴 picking）** | | |
 | 3 | 操作：接 picking Module 的結果 → 拖放、Shift 拖的數量框、拖出去丟、拖著的框；`ClientItemRequests` 的 op 佇列 | Opus／high | 0.75 天 |
 | 4b | tooltip 接上 picking 的 hover | Opus／high | 0.25 天 |
 | 6b | 倉庫頁換成同一個元件與拖放 | Opus／high | 0.5 天 |
 | 7 | 突變、核心 PvP 改前改後、設計審查、純淨 Code Review、dev_log、實作狀態欄；L1 三平台（自己 dispatch、`gh run watch --interval 60`、只開一個）；合併前完整突變重跑 | 同左 | 0.75 天 |
 | | 第二段小計 | | 2.25 天 |
-| | 合計 | | 4.65 天；第一段先合時 +0.5 天 |
+| | 合計 | | 4.75 天（PR 選 A：兩段同一個 PR） |
 
 第二段的 0.75＋0.25＋0.5 假設 picking Module 給得出「游標下的元素＋清單的第幾列」「拖的開始、放下（含放在任何元素之外）、取消」「hover」；研究卡的形狀出來後重核，不合就照停止條件 5。
 
@@ -283,7 +287,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 3. 既有測試要改判定才過（第 6 節列的以外）→ 停，照「改判定的檢證」寫明再交。
 4. 核心 PvP 的 `res` 行或 coverage 行改前改後不同 → 停，查原因。
 5. 卡 1、卡 2、I4-search、picking 研究卡的定案和本份引用的不合（例：卡 2 的位置 binding 不能跟游標；picking 認不出清單的第幾列）→ 停，交主會話。
-6. 任一步超過自己估時的 1.5 倍，或合計超過 7 天（4.65 × 1.5），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
+6. 任一步超過自己估時的 1.5 倍，或合計超過 7.1 天（4.75 × 1.5），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
 7. 需要 Linux 主機的步驟 → 等使用者說可以。
 
 ### 8.2 和其他卡碰不碰到同一批檔
@@ -364,6 +368,10 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - ~~**給 I4-search**：請求的形狀與進度~~ → I4-search 已回覆（#475 宣告修訂 2，`e0ba99a85`），修訂 2 已照改；不自動開背包已記為第 9.2 節第 16 條。I4-search Q2 定為 A，關背包不送請求（修訂 5）。
 - ~~**給卡 1**：tooltip 讀的欄位與拒絕原因的 line ID 樣板~~ → 卡 1 已回覆（#473 宣告第 3.7 節，`6ab7a0898`），修訂 1 已照改；常體的統一照卡 1（第 9.2 節第 14 條），卡 1 不必改。
 - **給研究 #471**：4.3.3「鍵盤或手把選到一格時…hover＝焦點已在 `gyo.ui`」對清單裡的格不成立（第 9.1 節 Q1 的前提）。
+
+### 9.4 後續（只記錄，不擋動工）
+
+- 左欄是直的清單，I6 加護甲、頭盔等裝備欄後會變長；超出畫面要捲動還是截斷、`fixed_step_list` 的列數上限都未定，等 I6 再處理（主會話 2026-12-10）。
 
 ---
 
