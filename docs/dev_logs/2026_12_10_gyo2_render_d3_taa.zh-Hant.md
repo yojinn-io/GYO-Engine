@@ -116,3 +116,12 @@ PR 線合併前的完整重跑另外背景跑（D184）。
   - `render_mutations.json` 的 4 個 stale（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）：在 gyo2 上本來就找不到。
 - 附帶：E3 後續 (2) 的 `tm-colour-space-encoded`，D3 改過 find，這次是 killed。
 - L1（`adee68da9`，run 48601475563）：linux-x64、windows-x64 綠。macos-arm64 第一次在 58 分鐘時被取消，一個步驟都沒跑（沒分到 runner）；重跑失敗的 job 後綠。
+
+## 合併 gyo2（#475、#487、#482、#484 等，2026-12-11）
+
+- 主會話用 `git merge-tree` 查到和 gyo2（`a67b26189`）有衝突，fetch 後 merge（不 rebase）。
+- 文字衝突 2 個檔：
+  - `render.zh-Hant.md`：開頭的更新紀錄，與 RD-4。兩邊都保留：D3 的條目在 C2 之前；RD-4 的「D3 補」放在原位，「C2 補」照 gyo2 接在最後。
+  - `GPUDevice.cpp` 陣列 target 的深度 pass：斷言保留 D3 的 `!pass.motion`，註解用 C2 的（陣列與 cube 陣列）。
+- 語意衝突 1 處：C2 把 `GPUTarget::array` 換成 `shape`，「是平面」改用 `!Layered()`。D3 的兩處（prepass 的 motion target、全畫面 pass 的其他 target）照同樣的寫法改，否則編不過。
+- D184：find 落在解衝突寫出的行上的突變有 0 個；`decal_mutations.json` 的 `dm-no-depth-copy` 在衝突處的上一行。GPUDevice 的 C2 與 D3 改動自動合併的部分，重跑 `shadow_mutations.json`、`taa_mutations.json`、`decal_mutations.json` 全部（Linux）。結果見下。

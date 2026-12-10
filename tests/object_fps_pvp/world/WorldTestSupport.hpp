@@ -10,6 +10,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/net/Link.hpp"
 #include "engine/net/MemoryLink.hpp"
@@ -564,14 +565,15 @@ struct Session {
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
     // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). teamRules: the team rule
     // every end plays (an index into the content's teamRules). carried: what each user enters with. wrapMatch: the test's own
-    // World around the Match's.
+    // World around the Match's. adjust: the Match's WorldOptions changed (none: as BuildMatch makes them).
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
             std::shared_ptr<const PW::GameContent> matchContent = nullptr, const std::size_t teamRules = 0,
             std::map<std::uint64_t, std::string> playerNames = {},
             std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
-            const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {}) {
+            const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {},
+            const std::function<void(PW::WorldOptions&)>& adjust = {}) {
         seats = std::make_shared<PW::Seats>(capacity);
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < clientCount; ++i) {
@@ -584,7 +586,7 @@ struct Session {
         }
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
-                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), {}, wrapMatch);
+                           std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), adjust, wrapMatch);
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
                                           static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules));
@@ -703,7 +705,8 @@ using RuleFileList = std::vector<std::pair<std::string, std::string>>;
 inline const RuleFileList kShippedRuleFiles = {{"movement", "rules/movement_rules.json"},
                                                {"damage", "rules/damage_rules.json"},
                                                {"interaction", "rules/interaction_rules.json"},
-                                               {"ground_items", "rules/ground_item_rules.json"}};
+                                               {"ground_items", "rules/ground_item_rules.json"},
+                                               {"search", "rules/search_rules.json"}};
 
 // The shipped field stage's rule files (stages/field.json's rules): the kinds a stage owns.
 inline const RuleFileList kShippedStageFiles = {{"death", "rules/death_rules.json"}, {"entry", "rules/entry_carried.json"}};
@@ -885,6 +888,8 @@ struct PlayedMatch {
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
         World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
+        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
+        World().Insert(id, PW::Revealed{});
         Equip(World(), id, nextItem, list);
         return id;
     }

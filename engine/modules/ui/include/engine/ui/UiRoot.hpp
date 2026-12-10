@@ -3,8 +3,8 @@
 // What an author puts in a World to show a gyo.ui document, and what world_ui derives from it
 // (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6). world_ui registers these in the World the UI lives in;
 // ui_render reads UiRoot and UiRootState through Extract (as render's drawables are registered by world_render and
-// read by sprite_render). One document is one entity (section 3.1: the document is a tree of its own, not entities);
-// that entity plays the part of Bevy's UI root node, its camera the part of UiTargetCamera.
+// read by sprite_render). The root is the author's entity and plays the part of Bevy's UI root node, its camera the
+// part of UiTargetCamera; world_ui spawns the elements of its canvas under it as entities (UiNode.hpp).
 //
 // None of these is decided state: the UI is what a player sees, different on every machine (the window's size, the
 // fonts loaded), so the hashes write nothing (as input's and camera's derived values).
@@ -23,6 +23,7 @@
 #include "engine/image/ImageData.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/ui/UiAsset.hpp"
+#include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRuntime.hpp"
 #include "engine/ui/UiText.hpp"
 
@@ -108,6 +109,23 @@ struct UiRootState final {
     std::optional<UiFailure> failure;
     // The elements left out of this frame (UiFrame::skipped); the rest is drawn.
     std::vector<UiSkippedElement> skipped;
+    // The document and canvas whose elements are spawned under the root; none: no elements are (the document is not
+    // loaded). A document that did not validate is held here with no elements spawned (UI-3).
+    std::shared_ptr<const UiDocument> spawnedDocument;
+    std::string spawnedCanvas;
+    // The element entities of the canvas by their ids, in document order: not those in a list's rows (they repeat
+    // their template's ids; they are found from their row). A vector for the reason UiBindings has one.
+    std::vector<std::pair<std::string, Kernel::EntityId>> nodes;
+    // The element entities laid out this frame (UiComputedNode::shown), in draw order: what is drawn last is on top
+    // (Bevy's UiStack, bevy_ui/src/stack.rs). Written by the layout.
+    std::vector<Kernel::EntityId> stack;
+
+    [[nodiscard]] std::optional<Kernel::EntityId> Node(std::string_view id) const {
+        for (const auto& entry : nodes) {
+            if (entry.first == id) return entry.second;
+        }
+        return std::nullopt;
+    }
 };
 
 // An action of a root's document (a button pressed, a slider moved, a text field submitted, the canvas cancelled),

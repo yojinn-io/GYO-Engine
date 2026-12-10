@@ -9,15 +9,18 @@
 //                          "hand_in":   { "resend_seconds", "give_up_seconds" },
 //                          "net":       { "keepalive_seconds", "interrupt_seconds", "timeout_seconds",
 //                                         "handshake_timeout_seconds" } }
-//   match/match.json     { "version": 1, "hand_in": { "timeout_seconds" }, "net": { as above } }
+//   match/match.json     { "version": 2, "hand_in": { "timeout_seconds" }, "net": { as above },
+//                          "replication": { "spawn_bytes_per_tick" } }
 //
-// Every key is required, every value a positive finite number of seconds; a key it does not know fails. The net block
+// Every key is required, every value a positive finite number of seconds (spawn_bytes_per_tick: a positive whole number
+// of bytes); a key it does not know fails. The net block
 // is net's SessionSettings (NetProductOptions::session; its transport stays net's). Whether the two ends' values go
 // together (a keepalive below the other end's timeout...) is the author's to keep (the declaration's table), not
 // checked here.
 
 #include "engine/net/Handshake.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -51,6 +54,9 @@ struct MatchConfig final {
     // How long a connection waits for its hand-in before the Match closes it (WorldOptions::handInTimeoutSeconds).
     double handInTimeoutSeconds = 0.0;
     GYO::Engine::Net::SessionSettings net;
+    // How many bytes of entities newly sent the Match starts sending each Peer per tick (WorldOptions::spawnBytesPerTick;
+    // net's NetEntry::SpawnBytesPerTick). Required and positive: a limit the author's file turns off would hide in it.
+    std::uint32_t spawnBytesPerTick = 0;
 };
 
 // The file's text read; nullopt with error naming the file and the key that was wrong.

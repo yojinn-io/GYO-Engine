@@ -497,11 +497,13 @@ TEST_CASE("performance_overlay: a line wider than the box is cut to fit it and e
     const Ui::UiRootState* state = w.Get<Ui::UiRootState>(root);
     REQUIRE(state != nullptr);
     REQUIRE(state->runtime.has_value());
-    auto layout = state->runtime->EvaluateLayout(w.Get<Ui::UiBindings>(root)->Table(), state->viewport);
-    REQUIRE(static_cast<bool>(layout));
+    // The first row's label where world_ui laid it out (its element entity's UiComputedNode).
     std::optional<GYO::Engine::Math::Rect> bounds;
-    for (const Ui::UiEvaluatedElement& element : layout->elements) {
-        if (element.id == "line_label" && element.listItemIndex == std::size_t{0}) bounds = element.boundsPixels;
+    for (const K::EntityId id : w.Entities()) {
+        const Ui::UiNode* node = w.Get<Ui::UiNode>(id);
+        const Ui::UiComputedNode* computed = w.Get<Ui::UiComputedNode>(id);
+        if (node == nullptr || computed == nullptr || node->root != root || !computed->shown) continue;
+        if (node->element->id == "line_label" && node->listItem == std::size_t{0}) bounds = computed->boundsPixels;
     }
     REQUIRE(bounds.has_value());
     // The glyphs of the line: those whose middle is in its row.

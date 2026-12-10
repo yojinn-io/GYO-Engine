@@ -16,6 +16,8 @@
 
 修訂 6（2026-12-05）：商人批 #411 先合併（gyo2 `5bcc33848`；宣告修訂 3，使用者核准 HANDOFF `v8-arch-gyo2-1204-approve-411-427`），照它的版本改商人的部分（主會話轉交）：S9′ 寫明商人不經 Match、在收「身上」的場地（`GameOrigin::takesCarried`）不給、不寫存檔（[商人宣告](merchant-declaration.zh-Hant.md)第 13 節第 8 點）；第 2.3 節 S9 一列改成物品統合實際的改法（S9 以商人的版本為準，I4 只加保留 `contents` 與樹的輸入；原 I4 那一處的「之後擴充：倉庫」拿掉）；物品統合的 I4 修訂改號成 15、16（商人的修訂 14 先合）；第 3.3 節商人一列與第 9 節照「商人先合」改。I4 的設計不變。
 
+修訂 7（2026-12-11）：I4-search（`v8-arch-gyo2-inventory-i4-search`，#475）合併。(1) 第 0.1 節的例子照該卡 Q1＝C 改（使用者原話「照建議，選 C，操作上實際和B差不多，但是成本卻低了好多。」，主會話轉告）：E 對地上的容器是開始翻找，翻找中再按 E 才整個撿起。Q2＝A（只有打斷會停、不加停止的請求），S11 不改。(2) S12 的「定義者」欄補實作狀態；不改形狀。草稿由 I4-search 卡寫（共用筆記 `gyo2-i4-search-i4-integration-draft.zh-Hant.md`），使用者 2026-12-11「合併 #475 #487 #482」核准（核准頁第 4 節），主會話改檔。
+
 讀的現況：修訂 2 讀 gyo2 `a77ea97cd`（含 #414、#422、#384）；修訂 0～1 讀 gyo2 `f135a30d`（I1、I2 已合併）；存檔批 #404 `claude/gyo2-save-loadout` head `742ede16`（未合併，含併入的 #406 斷線保留座位）；商人批的宣告草稿（工作樹 `gyo2-merchant-af7974`，未 commit，2026-12-02 讀；只當參考，以它核准的版本為準）。
 
 出處：物品統合宣告 [`inventory-integration-declaration.zh-Hant.md`](inventory-integration-declaration.zh-Hant.md)（以下稱「物品統合」，S1～S10）；背包研究 [`inventory-equipment-research.zh-Hant.md`](inventory-equipment-research.zh-Hant.md)（#382）；HANDOFF 的 `-inventory-u1`～`-u6`、`-inventory-u4-search-budget`、`-inventory-i2-q4`、`-inventory-settlement`、`-save-loadout-rules`、`-save-loadout-a`～`-g`、`-disconnect-keep-seat`、`-keep-seat-q2-q4-q5-q7`、`-relationship-mechanism-only`、`-authority-hash-not-fixed-needs`、`-net-relationship-approved`、`-stat-layout-redesign-after-inventory`、`-object-pvp-route-a`、`-tarkov-is-reference`、`-linux-hold-1202`。
@@ -26,7 +28,7 @@
 
 ### 0.1 例子
 
-（訓練圖 `pvp_training_v1`，多人＋生存；死亡留屍體是訓練場地規則的預設值，Q3′）A 撿到一個背包（地上的物品，裡面已經有兩盒釘子），按 E，背包掛到他的「背包欄」。他打開背包畫面，把口袋裡的一盒釘子拖進背包第 3 格，再把一盒拆成 30＋30。B 從旁邊看：看得到 A 背著背包，看不到裡面有什麼。A 被 B 打死，原地留下一具屍體（訓練場地規則的死亡規則，Q3′），A 的槍、背包、背包裡的釘子都在屍體上，A 重生後兩手空空。B 走到屍體前按 E 開始翻：屍體上的東西一件一件「翻出來」，翻出來的才出現在 B 的畫面上；翻到一半 B 被打斷，東西原地不動。B 把翻出來的槍拖到自己的主武器欄。訓練圖不存檔（#422 Q2 B），所以這一局的東西不寫回。換到會寫回的地方（之後的正式地圖）時：B 撤離，B 身上（含背包裡的）被寫回存檔；存檔的「身上」是一棵樹：背包一件，背包下面掛著它裡面的每一件。之後的怪物（怪物線 M4）死了也是同一種屍體，B 用同一套翻找。
+（訓練圖 `pvp_training_v1`，多人＋生存；死亡留屍體是訓練場地規則的預設值，Q3′）A 看著地上的一個背包（裡面已經有兩盒釘子），按 E 開始翻找；正在翻的時候再按一次 E，整個背包連內容撿起來，掛到他的「背包欄」。他打開背包畫面，把口袋裡的一盒釘子拖進背包第 3 格，再把一盒拆成 30＋30。B 從旁邊看：看得到 A 背著背包，看不到裡面有什麼。A 被 B 打死，原地留下一具屍體（訓練場地規則的死亡規則，Q3′），A 的槍、背包、背包裡的釘子都在屍體上，A 重生後兩手空空。B 走到屍體前按 E 開始翻：屍體上的東西一件一件「翻出來」，翻出來的才出現在 B 的畫面上；翻到一半 B 被打斷，東西原地不動。B 把翻出來的槍拖到自己的主武器欄。訓練圖不存檔（#422 Q2 B），所以這一局的東西不寫回。換到會寫回的地方（之後的正式地圖）時：B 撤離，B 身上（含背包裡的）被寫回存檔；存檔的「身上」是一棵樹：背包一件，背包下面掛著它裡面的每一件。之後的怪物（怪物線 M4）死了也是同一種屍體，B 用同一套翻找。
 
 ### 0.2 結論
 
@@ -114,7 +116,7 @@
 | **S8′** | 地上的物品的來源 | 多兩個來源：玩家丟下（I4-move）、容器連內容一起丟下（內容的 `ItemIn` 不動，只有容器換成 `OnGround`）。地上的容器的內容照 S12 的規則看不到 | I4-move | 撿起、翻找、可見性 |
 | **S9′** | 商人給的東西 | （修訂 2 照 `-merchant-rev2-e1-b1` 重寫）商人用**撿起的放法**（`PlanPickup`）算存檔的「身上」放不放得下：全部放得下才寫存檔，放不下就什麼都不給；**永遠不碰倉庫**；不經 Match、不生成物品實體；在收「身上」的場地（`GameOrigin::takesCarried`，例 `field`）不給、不寫存檔（那裡這局的結果會覆寫「身上」，商人宣告第 13 節第 8 點；修訂 6）。I4-move 之後撿起的放法會往穿戴的容器放（順序由 I4-move 定），商人跟著同一個放法，不另寫一套；改「身上」時原樣保留已有件的 `contents`。`PlanPickup` 的輸入（持有的件）在 I4 之後是一棵樹，世界裡的撿起與存檔上的商人用同一個函式 | 商人批 S3（#411，宣告修訂 3，已合併 gyo2 `5bcc33848`）；I4-move 改 `PlanPickup` 的輸入與順序 | 商人、存檔 |
 | **S11** | 物品操作的請求 | 遊戲的 Client 訊息 `ItemRequest{request, op}`（走 `ClientMessage`）：`request` 是 Client 取的編號（同一使用者同一場只執行一次）；`op` 是搬（物品 → holder 的第幾格）、拆疊（拿出 n 個放到某格）、丟下（到腳前的地上）。回覆 `ItemRequestResult{request, 結果或拒絕的原因}`（`ServerMessage`，只給送的人）。**Match 上所有改物品位置的事經同一個漏斗 System**：E 撿起（I2 的 `Interacted`）、請求、死亡與離場的轉移；固定順序（玩家 EntityId 由小到大、同一人照請求順序），自己記「這一步已經動過的」。拒絕只說發生了什麼（來源不在原處、格不收這種、格滿、會變成環、碰不到、還沒翻出…），不替 Client 決定怎麼處理 | I4-move | Client 的背包 UI、翻找、死亡 |
-| **S12** | 翻找 | 玩家開始搜一個 holder（地上的容器、屍體；之後 I7 的箱子）：`Searching{holder}` 在玩家身上（Match 的）；每件對每個搜的人有「已翻出」；翻出的時間與順序在規則的新種類 `search`（修訂 2：放共通規則，第 6.1 節第 10 條）。**可見性規則**（遊戲填 `PeerVisibility`）：在容器或屍體裡的件，只給「最外層 holder 就是自己的玩家」與「已翻出給自己」的 Peer；其他 Peer 藏起來（用 N1）。「已翻出」只管看不看得到、不改位置；被打斷時原地不動。還沒翻出的件不能拿 | I4-search | 漏斗（能不能拿）、UI、可見性 |
+| **S12** | 翻找 | 玩家開始搜一個 holder（地上的容器、屍體；之後 I7 的箱子）：`Searching{holder}` 在玩家身上（Match 的）；每件對每個搜的人有「已翻出」；翻出的時間與順序在規則的新種類 `search`（修訂 2：放共通規則，第 6.1 節第 10 條）。**可見性規則**（遊戲填 `PeerVisibility`）：在容器或屍體裡的件，只給「最外層 holder 就是自己的玩家」與「已翻出給自己」的 Peer；其他 Peer 藏起來（用 N1）。「已翻出」只管看不看得到、不改位置；被打斷時原地不動。還沒翻出的件不能拿 | I4-search〔實作狀態，`v8-arch-gyo2-inventory-i4-search`：`Searching{holder, next}`、`Revealed{(root, 件)}` 在每個玩家身上（`world/Search.hpp`；權威、私有複製、只給自己的連線，`holder == 0`＝沒在搜）；`SearchItems`（FixedUpdate 的 Last，`MoveItems` 的同步點之後）開始、逐件翻出（格序＋前序，一步最多一件）、打斷、整理；規則 `rules/search_rules.json`（`sim/SearchRules.hpp`，共通規則的種類 `search`，進 `rulesDigest`）；漏斗的拒絕原因 `NotRevealed`，放進搜的容器的件同一步翻給放的人；`ShowPlayers`：最外層 holder 不是玩家的件，只給 `Revealed` 有它的連線；N2＝`match/match.json` 第 2 版的 `replication.spawn_bytes_per_tick`（出貨 2048）〕 | 漏斗（能不能拿）、UI、可見性 |
 | **S13** | 屍體 | 一個新實體當 holder：記著死者的角色（用哪份裝備欄清單）、位置、朝向，有複製的 component（Client 上存在，物品才不會被當成「目標不在」扣下）。死者身上的件改插 `ItemIn{屍體, 原格號}`（同一個實體、格號不變）。何時留屍體是 `death` 規則（修訂 2：場地規則，Q3′）；屍體何時消失不在 I4（I7 或撤離模式定）。修訂 2：死者有兩種來源——玩家（I4-death）與怪物（怪物線 M4，第 3.3 節）；兩種是同一種屍體，「用哪份格清單」指死者的角色資料（玩家的裝備欄、怪物種類自己的格清單） | I4-death（形狀）；M4 接怪物 | 翻找、可見性、漏斗 |
 
 **給 net 的契約（I4-net 實作，介面細節由它的宣告定）**：

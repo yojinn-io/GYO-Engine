@@ -1,0 +1,276 @@
+{
+  "schema": "gyo.ui",
+  "version": 4,
+  "design_canvas": {
+    "size": [
+      200.0,
+      100.0
+    ],
+    "scale_mode": "fit"
+  },
+  "fonts": {
+    "ui": "test.font"
+  },
+  "default_font": "ui",
+  "colors": {
+    "background": "#000000FF",
+    "panel": "#202020E0",
+    "white": "#FFFFFFFF"
+  },
+  "actions": [
+    {
+      "id": "close",
+      "payload": "none"
+    }
+  ],
+  "bindings": [
+    {
+      "id": "tooltip.open",
+      "type": "boolean",
+      "preview": true
+    },
+    {
+      "id": "tooltip.x",
+      "type": "number",
+      "preview": 40.5
+    },
+    {
+      "id": "row.y",
+      "type": "integer",
+      "preview": 12
+    },
+    {
+      "id": "tooltip.text",
+      "type": "string",
+      "preview": "A nail box. Hammer them into walls or floors."
+    },
+    {
+      "id": "slots",
+      "type": "list<object>",
+      "item_fields": {
+        "name": "string",
+        "used": "boolean",
+        "x": "number"
+      },
+      "preview": [
+        {
+          "name": "Nails",
+          "used": true,
+          "x": 0.0
+        },
+        {
+          "name": "Rope",
+          "used": false,
+          "x": 8.0
+        }
+      ]
+    }
+  ],
+  "canvases": [
+    {
+      "id": "inventory",
+      "backdrop_color": "background",
+      "focus_order": [
+        "close_button"
+      ],
+      "children": [
+        {
+          "type": "fixed_step_list",
+          "id": "slot_list",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              0.0,
+              0.0
+            ],
+            "size_delta": [
+              60.0,
+              20.0
+            ]
+          },
+          "binding": "slots",
+          "max_items": 4,
+          "item_step": [
+            0.0,
+            20.0
+          ],
+          "template": [
+            {
+              "type": "text",
+              "id": "slot_name",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  0.0,
+                  0.0
+                ],
+                "pivot": [
+                  0.0,
+                  0.0
+                ],
+                "position": [
+                  {
+                    "item_field": "x"
+                  },
+                  2.0
+                ],
+                "size_delta": [
+                  60.0,
+                  16.0
+                ],
+                "max_width": 50.0
+              },
+              "visible": {
+                "item_field": "used"
+              },
+              "text": {
+                "item_field": "name",
+                "format": {
+                  "decimals": 0,
+                  "show_plus": false
+                }
+              },
+              "point_size": 8.0,
+              "horizontal_align": "left",
+              "vertical_align": "top",
+              "text_overflow": "ellipsis",
+              "line_break": "no_wrap"
+            }
+          ]
+        },
+        {
+          "type": "button",
+          "id": "close_button",
+          "rect": {
+            "anchor_min": [
+              1.0,
+              0.0
+            ],
+            "anchor_max": [
+              1.0,
+              0.0
+            ],
+            "pivot": [
+              1.0,
+              0.0
+            ],
+            "position": [
+              0.0,
+              {
+                "binding": "row.y"
+              }
+            ],
+            "size_delta": [
+              30.0,
+              12.0
+            ]
+          },
+          "text": {
+            "literal": "Close the inventory"
+          },
+          "point_size": 16.0,
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "line_break": "word_boundary",
+          "action": "close"
+        },
+        {
+          "type": "panel",
+          "id": "tooltip",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              {
+                "binding": "tooltip.x"
+              },
+              30.0
+            ],
+            "size_delta": [
+              0.0,
+              0.0
+            ],
+            "fit_content": [
+              true,
+              true
+            ],
+            "min_width": 40.0,
+            "max_width": 120.0,
+            "max_height": 60.0
+          },
+          "visible": {
+            "binding": "tooltip.open"
+          },
+          "color": {
+            "color": "panel"
+          },
+          "children": [
+            {
+              "type": "text",
+              "id": "tooltip_text",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  1.0,
+                  1.0
+                ],
+                "pivot": [
+                  0.0,
+                  0.0
+                ],
+                "position": [
+                  4.0,
+                  4.0
+                ],
+                "size_delta": [
+                  -8.0,
+                  -8.0
+                ],
+                "min_height": 8.0
+              },
+              "text": {
+                "binding": "tooltip.text",
+                "format": {
+                  "decimals": 0,
+                  "show_plus": false
+                }
+              },
+              "point_size": 8.0,
+              "horizontal_align": "left",
+              "vertical_align": "top",
+              "text_overflow": "ellipsis",
+              "line_break": "word_boundary"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

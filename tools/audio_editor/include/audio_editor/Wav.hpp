@@ -25,6 +25,9 @@ struct DecodedWav final {
     [[nodiscard]] std::size_t Frames() const noexcept { return planes.empty() ? 0 : planes.front().size(); }
 };
 
+// The largest absolute sample over every channel (1.0 is full scale).
+[[nodiscard]] double Peak(const DecodedWav& wav) noexcept;
+
 // Reads RIFF/WAVE: integer PCM of 8, 16, 24 or 32 bits or 32-bit float, 1 or
 // 2 channels, any sample rate. Samples are scaled as convert_wav.py scales
 // them (8 bits: (b - 128) / 128; n bits: s / 2^(n-1)); a trailing partial
