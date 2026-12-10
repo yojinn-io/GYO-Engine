@@ -25,7 +25,6 @@
 namespace Ui = GYO::Engine::Ui;
 using GYO::Engine::Math::Rect;
 using GYO::Test::UiSupport::All;
-using GYO::Test::UiSupport::Runtime;
 using GYO::Test::UiSupport::UiWorld;
 
 namespace {
@@ -319,45 +318,43 @@ TEST_CASE("ui_runtime: visible false leaves an element out with its children, wh
 }
 
 TEST_CASE("ui_runtime: an element hidden takes no hit, the focus order passes it, and its edit ends") {
-    Ui::UiRuntime runtime = Runtime(kBindingDocument, "main");
-    Ui::UiText text;
+    UiWorld ui(kBindingDocument, "main", kViewport, Ui::UiText{});
     // Pressing where the hidden button would be fires nothing.
-    auto pressed = runtime.Update(Press(50.0F, 5.0F), BindingValues(false), kViewport, text);
+    auto pressed = ui.Update(Press(50.0F, 5.0F), BindingValues(false));
     REQUIRE(pressed);
     CHECK_MESSAGE(pressed.value().empty(), "[ui-visible-no-hit]");
-    auto pressedShown = runtime.Update(Press(50.0F, 5.0F), BindingValues(true), kViewport, text);
+    auto pressedShown = ui.Update(Press(50.0F, 5.0F), BindingValues(true));
     REQUIRE(pressedShown);
     REQUIRE(pressedShown.value().size() == 1);
     CHECK(pressedShown.value()[0].action == "hidden");
 
-    // Focus on first; the next is last while hidden is hidden.
-    REQUIRE(runtime.ActivateCanvas("main"));
+    // Focus on first (the canvas shown anew); the next is last while hidden is hidden.
+    UiWorld again(kBindingDocument, "main", kViewport, Ui::UiText{});
     Ui::UiInput next;
     next.focusNextPressed = true;
-    REQUIRE(runtime.Update(next, BindingValues(false), kViewport, text));
-    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "last", "[ui-visible-focus-order]");
+    REQUIRE(again.Update(next, BindingValues(false)));
+    CHECK_MESSAGE(again.Focused() == "last", "[ui-visible-focus-order]");
 
     // The field being edited is hidden: the edit ends.
-    REQUIRE(runtime.Update(Press(130.0F, 5.0F), BindingValues(true), kViewport, text));
-    REQUIRE(runtime.InteractionState().editingElement == "field");
+    REQUIRE(again.Update(Press(130.0F, 5.0F), BindingValues(true)));
+    REQUIRE(again.Editing() == "field");
     Ui::UiBindingTable hideField = BindingValues(true);
     hideField["edit"] = false;
-    REQUIRE(runtime.Update({}, hideField, kViewport, text));
-    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-visible-edit-ends]");
+    REQUIRE(again.Update({}, hideField));
+    CHECK_MESSAGE(again.Editing().empty(), "[ui-visible-edit-ends]");
 }
 
 TEST_CASE("ui_runtime: an element hidden keeps its focus, which takes no activation until it is shown again") {
-    Ui::UiRuntime runtime = Runtime(kBindingDocument, "main");
-    Ui::UiText text;
-    REQUIRE(runtime.Update(Press(50.0F, 5.0F), BindingValues(true), kViewport, text));
-    REQUIRE(runtime.InteractionState().focusedElement == "hidden");
+    UiWorld ui(kBindingDocument, "main", kViewport, Ui::UiText{});
+    REQUIRE(ui.Update(Press(50.0F, 5.0F), BindingValues(true)));
+    REQUIRE(ui.Focused() == "hidden");
     Ui::UiInput activate;
     activate.activatePressed = true;
-    auto whileHidden = runtime.Update(activate, BindingValues(false), kViewport, text);
+    auto whileHidden = ui.Update(activate, BindingValues(false));
     REQUIRE(whileHidden);
     CHECK_MESSAGE(whileHidden.value().empty(), "[ui-visible-focus-kept] activated while hidden");
-    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "hidden", "[ui-visible-focus-kept]");
-    auto shownAgain = runtime.Update(activate, BindingValues(true), kViewport, text);
+    CHECK_MESSAGE(ui.Focused() == "hidden", "[ui-visible-focus-kept]");
+    auto shownAgain = ui.Update(activate, BindingValues(true));
     REQUIRE(shownAgain);
     REQUIRE_MESSAGE(shownAgain.value().size() == 1, "[ui-visible-focus-kept] not activated when shown again");
     CHECK(shownAgain.value()[0].action == "hidden");

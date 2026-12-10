@@ -18,7 +18,6 @@
 
 namespace Ui = GYO::Engine::Ui;
 using GYO::Test::UiSupport::All;
-using GYO::Test::UiSupport::Runtime;
 using GYO::Test::UiSupport::TextWithFont;
 using GYO::Test::UiSupport::UiWorld;
 
@@ -124,36 +123,34 @@ TEST_CASE("ui_layout: a text whose font is not in UiText is left out, and the re
 }
 
 TEST_CASE("ui_text_field: a press puts the caret between the glyphs it falls between") {
-    Ui::UiRuntime runtime = Runtime(kDocument, "main");
-    Ui::UiText text = TextWithFont();
+    UiWorld ui(kDocument, "main", kViewport, TextWithFont());
     // Where the third glyph of the field's text starts: press just left of it.
-    auto shown = runtime.Compose(Bindings(), kViewport, text);
+    auto shown = ui.Compose(Bindings());
     REQUIRE(shown);
     std::vector<Ui::UiGlyphDraw> glyphs = GlyphsIn(shown.value().drawList, {20.0F, 50.0F, 160.0F, 40.0F});
     REQUIRE(glyphs.size() == 4);
     std::sort(glyphs.begin(), glyphs.end(), [](const auto& a, const auto& b) { return a.rect.x < b.rect.x; });
     const float between = (glyphs[1].rect.x + glyphs[1].rect.width + glyphs[2].rect.x) * 0.5F;
-    REQUIRE(runtime.Update(PressAt(between, 70.0F), Bindings(), kViewport, text));
-    CHECK(runtime.InteractionState().editingElement == "field");
+    REQUIRE(ui.Update(PressAt(between, 70.0F), Bindings()));
+    CHECK(ui.Editing() == "field");
     Ui::UiInput type;
     type.text.push_back({Ui::UiTextInputKind::Insert, "X", -1});
     type.activatePressed = true;
-    auto submitted = runtime.Update(type, Bindings(), kViewport, text);
+    auto submitted = ui.Update(type, Bindings());
     REQUIRE(submitted);
     REQUIRE(submitted.value().size() == 1);
     CHECK_MESSAGE(std::get<std::string>(submitted.value()[0].payload) == "がっXこう", "[ui-press-caret]");
 }
 
 TEST_CASE("ui_text_field: a composition is drawn underlined with the caret in it, and the edit area follows the caret") {
-    Ui::UiRuntime runtime = Runtime(kDocument, "main");
-    Ui::UiText text = TextWithFont();
+    UiWorld ui(kDocument, "main", kViewport, TextWithFont());
     const Ui::UiBindingTable empty = Bindings("");
     Ui::UiInput activate;
     activate.activatePressed = true;
-    REQUIRE(runtime.Update(activate, empty, kViewport, text));
-    REQUIRE(runtime.InteractionState().editingElement == "field");
+    REQUIRE(ui.Update(activate, empty));
+    REQUIRE(ui.Editing() == "field");
 
-    auto before = runtime.Compose(empty, kViewport, text);
+    auto before = ui.Frame();
     REQUIRE(before);
     REQUIRE(before.value().editArea);
     CHECK_MESSAGE(before.value().editArea->field.x == 20.0F, "[ui-edit-area]");
@@ -162,8 +159,8 @@ TEST_CASE("ui_text_field: a composition is drawn underlined with the caret in it
 
     Ui::UiInput compose;
     compose.text.push_back({Ui::UiTextInputKind::Composition, "がっこう", 6});
-    REQUIRE(runtime.Update(compose, empty, kViewport, text));
-    auto frame = runtime.Compose(empty, kViewport, text);
+    REQUIRE(ui.Update(compose, empty));
+    auto frame = ui.Frame();
     REQUIRE(frame);
     const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsIn(frame.value().drawList, {20.0F, 50.0F, 160.0F, 40.0F});
     REQUIRE(glyphs.size() == 4);
@@ -188,7 +185,7 @@ TEST_CASE("ui_text_field: a composition is drawn underlined with the caret in it
     Ui::UiInput commit;
     commit.text.push_back({Ui::UiTextInputKind::Insert, "学校", -1});
     commit.activatePressed = true;
-    auto submitted = runtime.Update(commit, empty, kViewport, text);
+    auto submitted = ui.Update(commit, empty);
     REQUIRE(submitted);
     REQUIRE(submitted.value().size() == 1);
     CHECK(std::get<std::string>(submitted.value()[0].payload) == "学校");

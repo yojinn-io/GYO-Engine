@@ -1,10 +1,12 @@
 #pragma once
 
-// A gyo.ui document laid out and drawn the way a Product shows it (docs/architecture/target/v2/
+// A gyo.ui document laid out, drawn and updated the way a Product shows it (docs/architecture/target/v2/
 // ui-node-entities-declaration.zh-Hant.md, section 8.2 (a)): a Game World with world_ui, the document's canvas on a
-// root, a 2D camera on a target of the viewport's size, the bindings in the root's UiBindings. Each call runs one frame
-// and reads what world_ui left: the draw list from the root's state, the layout from the element entities'
-// UiComputedNode (what the layout System wrote), or from the same-frame query a System of the test asks in Update.
+// root, a 2D camera on a target of the viewport's size, the bindings in the root's UiBindings, the frame's UiInput
+// written by the test (world_ui's default mapping off). Each call runs one frame and reads what world_ui left: the
+// actions it sent, the draw list from the root's state, the focus and the edit from the root's state and the element
+// entities, the layout from their UiComputedNode (what the layout System wrote), or from the same-frame query a
+// System of the test asks in Update.
 
 #include <doctest/doctest.h>
 
@@ -45,6 +47,7 @@ public:
         Kernel::World& world = World();
         world.SetResource(std::move(text));
         world.SetResource(LayoutAsk{});
+        world.SetResource(ActionLog{});
         Resize(viewport);
         Camera(world);
         Ui::UiRoot root;
@@ -53,6 +56,9 @@ public:
         world.Insert(kRoot, root);
         world.Insert(kRoot, Ui::UiRootState{});
         world.Insert(kRoot, Ui::UiBindings{});
+        // One frame without input or bindings: the camera's viewport is computed (in the compose stage) and the
+        // canvas shown, its focus at default_focus, so the first frame the test runs takes its input.
+        Run({});
     }
 
     // The camera's target is viewport's size (whole pixels) from the next frame.
@@ -76,6 +82,13 @@ public:
         World().Insert(kRoot, std::move(root));
     }
 
+    // The root's text fields keep what filter returns (UiRoot::filter) from the next frame.
+    void SetFilter(Ui::UiTextFilter filter) {
+        Ui::UiRoot root = *World().Get<Ui::UiRoot>(kRoot);
+        root.filter = std::move(filter);
+        World().Insert(kRoot, std::move(root));
+    }
+
     [[nodiscard]] Kernel::World& World() { return product_->World("Game").GetWorld(); }
     [[nodiscard]] Ui::UiText& Text() { return *World().ResourceMut<Ui::UiText>(); }
     [[nodiscard]] const Ui::UiRootState& State() {
@@ -84,12 +97,34 @@ public:
         return *state;
     }
 
-    // One frame with bindings; the frame drawn, or the root's failure.
+    // One frame with bindings and no input; the frame drawn, or the root's failure.
     [[nodiscard]] Ui::UiResult<Ui::UiFrame> Compose(const Ui::UiBindingTable& bindings) {
         Run(bindings);
+        return Frame();
+    }
+
+    // One frame with input and bindings; the actions the root sent, in order, or the root's failure.
+    [[nodiscard]] Ui::UiResult<std::vector<Ui::UiAction>> Update(const Ui::UiInput& input,
+                                                                 const Ui::UiBindingTable& bindings) {
+        Run(bindings, input);
+        const Ui::UiRootState& state = State();
+        if (state.failure) return Engine::Base::Err(*state.failure);
+        return std::move(World().ResourceMut<ActionLog>()->actions);
+    }
+
+    // What the last frame drew, or the root's failure (no frame is run).
+    [[nodiscard]] Ui::UiResult<Ui::UiFrame> Frame() {
         const Ui::UiRootState& state = State();
         if (state.failure) return Engine::Base::Err(*state.failure);
         return Ui::UiFrame{state.drawList, state.editArea, state.skipped};
+    }
+
+    // The id of the focused element, of the slider the pointer holds, of the text field being edited; empty: none.
+    [[nodiscard]] std::string Focused() { return IdOf(State().focused); }
+    [[nodiscard]] std::string Captured() { return IdOf(State().captured); }
+    [[nodiscard]] std::string Editing() {
+        const std::optional<Kernel::EntityId> focused = State().focused;
+        return focused && World().Get<Ui::UiEditing>(*focused) != nullptr ? IdOf(focused) : std::string();
     }
 
     // One frame with bindings; the layout of the root's element entities, in draw order, or the root's failure.
@@ -132,9 +167,29 @@ public:
         return layout;
     }
 
+    // The root's entity (the actions' UiAction::root).
+    static constexpr Kernel::EntityId kRoot = 2;
+
 private:
     static constexpr Kernel::EntityId kCamera = 1;
-    static constexpr Kernel::EntityId kRoot = 2;
+
+    [[nodiscard]] std::string IdOf(const std::optional<Kernel::EntityId> node) {
+        if (!node) return {};
+        const Ui::UiNode* element = World().Get<Ui::UiNode>(*node);
+        REQUIRE(element != nullptr);
+        return element->element->id;
+    }
+
+    // The actions of the frame (the test's System reads them in Update).
+    struct ActionLog final {
+        static constexpr bool kInSummary = false;
+        std::vector<Ui::UiAction> actions;
+    };
+
+    static Kernel::SystemResult LogActions(Kernel::MessageReader<Ui::UiAction> actions, Kernel::ResMut<ActionLog> log) {
+        for (const Ui::UiAction* action : actions.Read()) log->actions.push_back(*action);
+        return {};
+    }
 
     // What LayoutNow asks of the test's System, and its answer.
     struct LayoutAsk final {
@@ -163,10 +218,12 @@ private:
         return {};
     }
 
-    void Run(const Ui::UiBindingTable& bindings) {
+    void Run(const Ui::UiBindingTable& bindings, const Ui::UiInput& input = {}) {
         Ui::UiBindings values;
         for (const auto& [id, value] : bindings) values.Set(id, value);
         World().Insert(kRoot, std::move(values));
+        *World().ResourceMut<Ui::UiInput>() = input;
+        World().ResourceMut<ActionLog>()->actions.clear();
         auto ran = product_->RunFrame();
         REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
     }
@@ -219,15 +276,22 @@ private:
         game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "world_ui"};
         // The test's camera and root take small ids; the element entities come from the allotter above them.
         game.options.Set(Engine::EntityIds::EntityIdsOptions{1'000'000, 0xFFFF'FFFFULL});
+        // The test writes the frame's UiInput.
+        Engine::WorldUi::UiOptions uiOptions;
+        uiOptions.defaultInputMapping = false;
+        game.options.Set(std::move(uiOptions));
         game.build = [](O::WorldSetup& setup) {
             setup.Registrar().Resource<LayoutAsk>({.name = "TestLayoutAsk"});
+            setup.Registrar().Resource<ActionLog>({.name = "TestActionLog"});
             Kernel::SystemOptions options;
             options.name = "TestAskLayout";
             Kernel::Mount mount;
             mount.schedule = "Main";
             mount.stage = std::string(O::DefaultSchedules::update);
             options.mounts.push_back(std::move(mount));
-            setup.Registrar().AddSystem<&AskLayout>(std::move(options));
+            setup.Registrar().AddSystem<&AskLayout>(options);
+            options.name = "TestLogActions";
+            setup.Registrar().AddSystem<&LogActions>(std::move(options));
         };
         description.worlds.push_back(std::move(game));
         auto built = O::Product::Build(std::move(description), std::move(units));

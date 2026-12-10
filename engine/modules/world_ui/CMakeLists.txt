@@ -1,5 +1,6 @@
 # world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui. It registers the roots, the
-# actions, the frame's UI input and UiText, maps input to UiInput, runs each root's runtime and composes its draw list.
+# actions, the frame's UI input and UiText, maps input to UiInput, spawns each root's canvas as element entities,
+# updates, lays out and draws them.
 add_library(gyo_world_ui STATIC
     src/WorldUiModule.cpp
 )

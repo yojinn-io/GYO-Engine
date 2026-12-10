@@ -1,9 +1,10 @@
 #pragma once
 
-// A gyo.ui document at run time (docs/architecture/target/v2/ui.zh-Hant.md, section 4.5; Design Invariants UI-3 to
-// UI-5): the active canvas, the focus, the slider being dragged and the text field being edited; layout, interaction
-// and the draw list. Ported from master's engine/ui (UiRuntime); text is measured and placed with the text Module
-// through UiText (layout "measures text synchronously", SDL declaration section 3.3).
+// A gyo.ui document's layout and draw list as values (docs/architecture/target/v2/ui.zh-Hant.md, section 4.5): the
+// layout's results, the canvas fitted into a viewport, hit testing, text editing on UTF-8 and what one frame draws.
+// world_ui lays a root's element entities out with them (UiNode.hpp) and composes and updates them (UiRoot.hpp);
+// text is measured and placed with the text Module through UiText (layout "measures text synchronously", SDL
+// declaration section 3.3).
 //
 // Pixels are those of the area the UI is laid out in (UiViewport), origin at its top-left corner, y down; the design
 // canvas is fitted into it (one uniform scale, centred). world_ui lays a document out in its camera's viewport.
@@ -18,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engine/entity_store/EntityId.hpp"
+#include "engine/kernel/World.hpp"
 #include "engine/ui/UiDocument.hpp"
 #include "engine/ui/UiText.hpp"
 
@@ -32,8 +33,8 @@ struct UiEvaluatedElement final {
     std::size_t drawOrder{};
     bool interactive{};
     std::optional<std::size_t> listItemIndex;
-    // The element's entity (LayoutUiNodes, UiNode.hpp); none from a UiRuntime's own layout.
-    EntityStore::EntityId node{};
+    // The element's entity (LayoutUiNodes, UiNode.hpp).
+    Kernel::EntityId node{};
 };
 
 // The design canvas fitted into a viewport: one uniform scale, centred (letterboxed or pillarboxed).
@@ -51,19 +52,19 @@ struct UiCanvasFit final {
 [[nodiscard]] Math::Vec2 AlignUiText(Math::Rect bounds, Math::Vec2 extent, UiHorizontalAlign horizontal,
                                      UiVerticalAlign vertical) noexcept;
 
-// Returns the topmost evaluated element containing point. The caller owns the span and therefore the returned
-// pointer's lifetime.
 // Each binding at its preview value: what a tool's preview fills the bindings with.
 [[nodiscard]] UiBindingTable PreviewBindings(const UiDocument& document);
 
 // Whether an element of this type takes the pointer and the focus (button, slider, text field).
 [[nodiscard]] bool IsInteractive(UiElementType type) noexcept;
 
+// Returns the topmost evaluated element containing point. The caller owns the span and therefore the returned
+// pointer's lifetime.
 [[nodiscard]] const UiEvaluatedElement* HitTestUiLayout(std::span<const UiEvaluatedElement> layout,
                                                         Math::Vec2 pointPixels, bool interactiveOnly = false) noexcept;
 
 // The product's character rule for a text field: given the field's id and committed text (typed or pasted), it
-// returns the text to keep. ui adds no rule of its own beyond single-line text and max_length.
+// returns the text to keep. ui adds no rule of its own beyond single-line text and max_length (UI-5).
 using UiTextFilter = std::function<std::string(std::string_view element, std::string_view text)>;
 
 // Text editing on UTF-8, by code point: the pieces the text field uses, kept apart so they can be tested on their own.
@@ -91,15 +92,14 @@ struct UiSkippedElement final {
     UiFailure failure;
 };
 
-// What EvaluateLayout produces: the elements laid out, in draw order, and the elements left out (as Compose leaves
-// them out).
+// What a layout produces (LayoutUiNodes): the elements laid out, in draw order, and the elements left out.
 struct UiLayout final {
     std::vector<UiEvaluatedElement> elements;
     // In document order.
     std::vector<UiSkippedElement> skipped;
 };
 
-// What Compose produces.
+// What a composition produces (ComposeUiNodes, UiRoot.hpp).
 struct UiFrame final {
     UiDrawList drawList;
     // A text field is being edited.
@@ -122,59 +122,18 @@ struct UiNodeReads final {
     friend bool operator==(const UiNodeReads&, const UiNodeReads&) = default;
 };
 
-// One element laid out outside the runtime (world_ui's element entities, UiNode.hpp), for UiRuntime::ComposeLaidOut.
+struct UiEditing;
+
+// One element entity as the last layout left it (UiComputedNode, UiNodeReads), for ComposeUiNodes (UiRoot.hpp).
 struct UiLaidOutElement final {
     const UiElement* element{};
     Math::Rect boundsPixels{};
     Math::Rect clipPixels{};
     const UiNodeReads* reads{};
+    Kernel::EntityId node{};
+    // Its edit while it is a text field being edited; null otherwise.
+    const UiEditing* editing{};
 };
 
-class UiRuntime final {
-public:
-    UiRuntime();
-    ~UiRuntime();
-    UiRuntime(UiRuntime&&) noexcept;
-    UiRuntime& operator=(UiRuntime&&) noexcept;
-    UiRuntime(const UiRuntime&) = delete;
-    UiRuntime& operator=(const UiRuntime&) = delete;
-
-    // Validates the document first (UI-3).
-    [[nodiscard]] UiResult<void> Initialize(std::shared_ptr<const UiDocument> document);
-    [[nodiscard]] const std::shared_ptr<const UiDocument>& Document() const noexcept;
-
-    [[nodiscard]] UiResult<void> ActivateCanvas(std::string_view canvasId);
-
-    // Without a filter every committed character is kept.
-    void SetTextFilter(UiTextFilter filter);
-
-    // One frame of input. text places the caret where a text field is pressed (a field whose font is not in text
-    // puts it at the end).
-    [[nodiscard]] UiResult<std::vector<UiActionEvent>> Update(const UiInput& input, const UiBindingTable& bindings,
-                                                             UiViewport viewport, UiText& text);
-
-    // The draw list; text is laid out and its glyphs drawn into text's atlas. A text whose font is not in text is
-    // left out.
-    [[nodiscard]] UiResult<UiFrame> Compose(const UiBindingTable& bindings, UiViewport viewport, UiText& text) const;
-    // The draw list of elements laid out outside the runtime, in draw order, with this runtime's focus, pressed
-    // element and text edit (world_ui composes its element entities with it while the interaction is still the
-    // runtime's). The skipped elements are the layout's, not the frame's.
-    [[nodiscard]] UiResult<UiFrame> ComposeLaidOut(std::span<const UiLaidOutElement> elements, UiViewport viewport,
-                                                   UiText& text) const;
-    // The same with each binding's preview value (an editor's preview).
-    [[nodiscard]] UiResult<UiFrame> ComposePreview(UiViewport viewport, UiText& text) const;
-
-    // The layout Compose draws and Update hits. text measures the texts an element sized by its content holds
-    // (fit_content); a text whose font is not in text measures as nothing.
-    [[nodiscard]] UiResult<UiLayout> EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport,
-                                                    UiText& text) const;
-    [[nodiscard]] UiResult<UiLayout> EvaluatePreviewLayout(UiViewport viewport, UiText& text) const;
-
-    [[nodiscard]] const UiInteractionState& InteractionState() const noexcept;
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
 
 } // namespace GYO::Engine::Ui

@@ -1,6 +1,6 @@
 # The ui Module (docs/architecture/target/v2/ui.zh-Hant.md): the gyo.ui Data Contract (codec, validation, the
-# asset loader), layout with text measured by the text Module, the runtime (focus, controls, the text field) and the
-# draw list. No render, no input, no SDL (Design Invariant UI-1). Not part of any World (library_only in
+# asset loader), layout with text measured by the text Module, interaction on the element entities (focus, controls,
+# the text field) and the draw list. No render, no input, no SDL (Design Invariant UI-1). Not part of any World (library_only in
 # config/modules.csv); world_ui and ui_render are its two ends.
 add_library(gyo_ui STATIC
     src/UiColor.cpp

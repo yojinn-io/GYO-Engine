@@ -95,3 +95,52 @@
 - `9c76a3556` 的 L1（run 48583938861）在 GitHub API 504／503 時跑得很慢，被 `8e425c661` 取代後取消。**L1 三平台綠**（linux-x64、windows-x64、macos-arm64；手動 dispatch，run 48590963118，`8e425c661`；之後只加文件）。
 - 合併前核准頁：[ui-node-entities-pr1-merge-approval.zh-Hant.md](../../architecture/target/v2/ui-node-entities-pr1-merge-approval.zh-Hant.md)。
 - 工時：B2 約 12 h（含審查處置約 3 h；沒有精確計時），在 22 h 內。PR-1 合計約 18 h，在 38 h 內。
+
+## PR-2 開工
+
+PR-1（B1＋B2）合併（`40893ee2b`）。使用者 2026-12-11「合併 #475 #487 #482」，一起核准 UI-10 的最終文字與 overlay／`HitAt` 讀 layout 結果的偏離（主會話轉交，HANDOFF `v8-arch-gyo2-1211-merge-475-487-482`）。PR-2（B3～B5）從 `origin/gyo2` 開新分支 `claude/gyo2-ui-node-entities-pr2`；動工前核准已涵蓋。PR-1 審查留給 PR-2 的項目照上表帶過來，處置寫在各批。
+
+## B3：互動搬到實體、`UiRuntime` 退場
+
+### 做了什麼（第一步：互動與測試）
+
+- `ui`：`UiRuntime` 類別、`UiInteractionState`、`UiActionEvent`、`DocumentTree`／`WalkCanvas`（文件那一份版面）、`UiRuntime::Impl` 拿掉（第 3.8 節）。`UiRuntime.hpp` 改名 `UiLayout.hpp`（留下的是版面、命中、文字編輯的純函式與型別）。新的自由函式：
+  - `InteractUiNodes`：一個根一幀的互動，照 `UiRuntime::Update` 的順序與規則（編輯中的取消／輸入／確定→畫布的 `cancel_action`→指標命中→抓住的滑桿→`focus_order` 前後→滑桿的鍵盤調整→Enter），身分換成元素實體。焦點、抓住的滑桿、按下的元素、上一幀的指標位置在 `UiRootState`；編輯是焦點文字框上的新元件 `UiEditing`。
+  - `ComposeUiNodes`：照 `stack` 畫（背景色先畫），按下／焦點／編輯的狀態從實體讀。
+  - `FindCanvas`（`world_ui` 的本地版本搬進來共用）。
+- `UiAction` 加 `node`（動作來自的元素實體；畫布的 `cancel_action` 沒有）。
+- `UiRootState::runtime` 換成 `bool shown`（這一幀畫出、沒有失敗）；加 `focused`、`captured`、`pressed`、`pointer`。
+- `world_ui`：
+  - `UpdateUi` 改呼叫 `InteractUiNodes`，把編輯寫回焦點欄位的 `UiEditing`（`Inserts`／`Removes`，stage 結束時套用；繪製在 compose stage 讀得到）。`MapUiInput` 改看有沒有 `UiEditing`。
+  - `ComposeUi` 改呼叫 `ComposeUiNodes`，畫完 `shown = !failure`。
+  - `SyncUiNodes`：每幀第一次（`frameStart`）清 `failure`；換畫布時給 `default_focus`（沒有就 `focus_order` 的第一個）；熱重載（同畫布、文件換了）照 id 接回焦點，正在編輯的欄位若仍是文字框、binding 等於編輯開始時的值就接回編輯（第 3.5 節、UI-4）；不再是根時連互動狀態一起清。只有驗證通過的畫布才記 `spawnedDocument`／`spawnedCanvas`。
+- 產品的呼叫處（第 3.8 節的四處）：`ClientWorld.cpp` 兩處、`Screens.cpp` 一處改讀 `shown`；`client_main.cpp` 的 `HitAt` 與文件監看改讀 `spawnedDocument`。
+- 測試改驅動方式（第 8.2 節 (a)）：`UiWorldSupport.hpp` 的小 World 關掉預設的輸入對應、由測試每幀寫 `UiInput`，加 `Update`（一幀、回傳這一幀送出的動作）、`Frame`（不跑幀、讀上一幀畫的）、`Focused`／`Captured`／`Editing`（從 `UiRootState` 與實體讀元素 id）、`SetFilter`；建構時先跑一幀無輸入的幀（見下）。`UiTestSupport.hpp` 的 `Runtime()` 拿掉。
+
+### 和宣告不同的地方
+
+1. **命中用這一幀的版面**：第 3.7 節寫「`HitTestUiLayout` 對上一幀的 `UiComputedNode`」。舊的 `UiRuntime::Update` 是先用這一幀的 binding 排版再命中；用上一幀的版面時，binding 在同一幀改變（例：`visible` 由 false 變 true 的那一幀）命中會差一幀，違反停止條件 6（產品看得到的行為不變）。`InteractUiNodes` 開頭用同一幀查詢（`LayoutUiNodes`，UI-10）排一次再命中。
+2. **`UiRootState` 多一個 `pointer`**：指標「靜止不搶鍵盤焦點」要記上一幀的位置（舊 runtime 的私有狀態）。
+3. **`failure` 在 `SyncUiNodes` 清**：舊程式在 `UpdateUi` 的 `Prepare` 清；現在 `UpdateUi` 在沒有生成畫布時直接跳過，清的位置移到每幀第一個 System。
+4. **不再是根之後再當根**：焦點回到 `default_focus`（舊 runtime 留在根上時保留焦點）。產品沒有這樣用；作者端的邊界。
+5. **`UiRootState` 沒有拆**（純淨 M5 只部分處理）：`ui_render` 透過 Extract 讀它，拆開要動 `ui_render`（停止條件 4）。
+
+### 第 8.2 節 (a) 的實際結果（逐案）
+
+五點整組相同（同 B2）：每案期望值不變，diff 只動驅動（`runtime.Update(x, b, viewport, text)` → `ui.Update(x, b)`、`runtime.Compose` → `ui.Frame()`／`ui.Compose`）與讀法（`InteractionState().focusedElement` → `Focused()`、`UiActionEvent::sourceElement` → `UiAction::element`、`runtime.has_value()` → `shown`）。要說明的驅動差異：
+
+1. **建構時先跑一幀**：相機的 viewport 在 compose stage 才算出（`Camera::UpdateSet`），第一幀的 `UpdateUi` 沒有 viewport、跳過。舊 world_ui 也一樣要相機才更新，產品行為不變；差別只在測試的起點——舊的 `Runtime()` 是「已初始化並啟用畫布」的狀態，對應的是「畫布已經出現過一幀」。
+2. `TextFieldTests`、`TextPlacementTests` 的 `Update` 後讀繪製：舊的是 `Update` 後再 `Compose`（同一幀的狀態），新的 `Frame()` 讀同一幀 `ComposeUi` 畫的，按下的狀態一樣看得到。
+3. `WrapBindingTests`「an element hidden takes no hit ...」中段 `runtime.ActivateCanvas("main")`（重新啟用同一張畫布，焦點回 `default_focus`）改成另開一個同文件的 World（同樣的起點）。
+4. `UiContractTests`「a binding without a preview ...」的預覽部分搬到 `RuntimeTests`「an editor's preview leaves out ...」（`ui.contract` 只連 `ui`＋`json`；預覽改走小 World、binding 用 `PreviewBindings`，第 3.8 節）。判定與標籤 `[ui-preview-absent-skipped]` 不變。
+
+刪：`RuntimeTests`「UiRuntime API misuse is a Programmer Error」（第 8.2 節 (c)：API 拿掉）。
+
+新測試（`TextFieldTests`）：`[ui-action-node]`（動作的 `node` 的 `UiNode` 就是動作寫的元素；cancel 沒有 `node`）；`[ui-reload-focus]`、`[ui-reload-edit]`、`[ui-reload-edit-binding-changed]`（熱重載接回焦點與編輯；焦點的元素不在了回第一個；binding 改了丟棄編輯）。
+
+順帶：`performance_overlay_mutations.json` 兩條的 `find` 還寫著 PR-1 前的 `!state->runtime`（源碼在 PR-1 已改成 `spawnedDocument == nullptr`），照源碼更新。
+
+### 驗證（第一步）
+
+- 本機 macOS arm64（preset `test`）：全量建置通過（含 PvP client；只有第三方 DXC 函式庫重複連結的 ld 警告）。`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client)"` 13/13。
+- 案數：`RuntimeTests` 18→18（刪 1、加 1）、`TextFieldTests` 10→12，其餘不變；`gyo_ui_tests` 共 74 例全過。

@@ -2,7 +2,8 @@
 
 // world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui, in the World the UI lives
 // in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the element
-// entities' UiNode, UiNodeReads, UiComputedNode, UiListItems and UiListRow, the Message UiAction and the Resources UiInput and UiText,
+// entities' UiNode, UiNodeReads, UiComputedNode, UiListItems, UiListRow and UiEditing, the Message UiAction and the
+// Resources UiInput and UiText,
 // declares the public set UiSet and mounts, in it:
 //
 // - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's InputSet): input's Messages and
@@ -12,8 +13,10 @@
 // - SyncUiNodes (same stage, before UpdateUi) and SyncUiNodesForLayout (the compose stage, before LayoutUiNodes):
 //   each root's canvas spawned as element entities under it (ExclusiveWorld: now, so the Systems after it in the stage
 //   read them), spawned again whole when the document or the canvas changes, each list's rows at its binding's length.
-// - UpdateUi (same stage, after MapUiInput): each root's runtime, its input in its camera's viewport, its actions as
-//   UiAction (Bevy's UiSystems::Focus runs in PreUpdate too, so an author's Update reads this frame's actions).
+// - UpdateUi (same stage, after MapUiInput): each root's input in its camera's viewport on its element entities
+//   (Ui::InteractUiNodes: the focus, the slider held and the pressed element in UiRootState, the edit as UiEditing on
+//   the field), its actions as UiAction naming the element entity (Bevy's UiSystems::Focus runs in PreUpdate too, so
+//   an author's Update reads this frame's actions).
 // - LayoutUiNodes (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's UpdateSet): each root's
 //   camera and viewport, fonts into UiText, where each element is and what it reads (Ui::LayoutUiNodes, the same-frame
 //   query an author's System may ask too; one resolution) into its UiComputedNode and UiNodeReads, the elements laid
