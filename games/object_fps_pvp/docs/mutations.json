@@ -2413,8 +2413,8 @@
     "big-map declaration 15.3, 15.6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".room = from.room, .arena = mismatch.matchArena,",
-   "replace": ".room = from.room,",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, std::string{}, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another arena*",
    "expect": "pvp-arena-again"
@@ -3249,8 +3249,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .stage = mismatch.matchStage,",
-   "replace": ".teamRules = {}, .expedition = from.expedition, .stage = mismatch.matchStage,",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, mismatch.matchArena, std::string{}, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
    "expect": "pvp-team-rules-again"
@@ -7320,8 +7320,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                            .entry = *entry};\n                request->next->deaths",
-   "replace": "                                            };\n                request->next->deaths",
+   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "replace": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, std::nullopt, *deaths, handIn.Read(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: built again on the Match's team rule*",
    "expect": "sv-rebuild-keeps-entry"
@@ -8827,23 +8827,17 @@
   },
   {
    "id": "pvp-exp-match-arena-first",
-   "what": "the Match plays the first installed arena, not the expedition's first leg",
+   "what": "the Match plays the first installed arena, not its leg's (the expedition's progress)",
    "guards": [
-    "safehouse-phase1-declaration 1.4"
+    "safehouse-phase1-declaration 1.4",
+    "safehouse-phase2-declaration 3.6"
    ],
-   "file": "games/object_fps_pvp/src/match_main.cpp",
-   "find": "    const std::size_t arena = leg.arena;",
-   "replace": "    const std::size_t arena = 0;",
-   "target": "gyo_object_fps_pvp-match",
-   "command": [
-    "ctest",
-    "--test-dir",
-    "{build}",
-    "-R",
-    "^object_fps_pvp\\.match_process$",
-    "--output-on-failure"
-   ],
-   "expect": "the first leg of pvp_corners_v1"
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    options.arena = leg.arena;\n",
+   "replace": "    options.arena = 0;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-match-leg"
   },
   {
    "id": "pvp-exp-gw-maps-from-arenas",
@@ -13552,6 +13546,188 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room*",
    "expect": "pvp-i4m-drop-solo"
+  },
+  {
+   "id": "pvp-legs-first-ends",
+   "what": "after the last leg of an expedition that goes back to the first, none",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "    if (expedition.afterLast == AfterLast::First) return std::size_t{0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: the leg after each leg*",
+   "expect": "pvp-legs-after"
+  },
+  {
+   "id": "pvp-legs-last-wraps-leave",
+   "what": "after the last leg of an expedition that leaves, the first again",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "    if (expedition.afterLast == AfterLast::First) return std::size_t{0};\n    return std::nullopt;\n",
+   "replace": "    return std::size_t{0};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: the leg after each leg*",
+   "expect": "pvp-legs-after"
+  },
+  {
+   "id": "pvp-legs-end-round-sent",
+   "what": "with a next leg the gate still ends the players' games (EndRound)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (next.Read().exists) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: a gate with a leg after it*",
+   "expect": "pvp-legs-no-end-round"
+  },
+  {
+   "id": "pvp-legs-switch-before-ready",
+   "what": "the next leg is due before the players who set off are ready to go on",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
+   "replace": "        if (next.Read().due || !leg->ended) return {};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: a gate with a leg after it*",
+   "expect": "pvp-legs-ready-wait"
+  },
+  {
+   "id": "pvp-legs-each-first-ready-moves",
+   "what": "each: the next leg is due once the first player is ready, the others not set off",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
+   "replace": "        if (next.Read().due || going == 0) return {};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: a gate with a leg after it*",
+   "expect": "pvp-legs-each-wait"
+  },
+  {
+   "id": "pvp-legs-same-arena",
+   "what": "the Match builds its World again on the same leg",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    progress.leg = *after;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-match-moves"
+  },
+  {
+   "id": "pvp-legs-never-replaces",
+   "what": "the progress moves on but the Match's World is not built again",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (auto replaced = product.ReplaceWorld(\"Game\", {}); !replaced) {\n        progress = std::move(before);\n        return Base::Err(std::move(replaced).error());\n    }\n    return true;\n",
+   "replace": "    return true;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-replaced"
+  },
+  {
+   "id": "pvp-legs-vacant-kept",
+   "what": "a held seat is carried into the next leg (its user counted, no player there)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-vacant-released"
+  },
+  {
+   "id": "pvp-legs-expect-everyone",
+   "what": "the next leg waits for the users in held seats too",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);\n",
+   "replace": "            connected.insert(owner.userId);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the match plays the next leg*",
+   "expect": "pvp-legs-expect-connected"
+  },
+  {
+   "id": "pvp-legs-leg-unsaid",
+   "what": "the Match does not tell which leg it plays (MatchInfo's legsPlayed): the Clients never follow",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            info.legsPlayed = options.legsPlayed;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-client-ignores-leg",
+   "what": "the Client does not heed the leg the Match tells (MatchInfo's legsPlayed): it stays on the older leg",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (info->legsPlayed != *legs.Read().first) legs->movedTo = ClientView::MatchLeg{info->arenaId, info->teamRulesId, info->stageId};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-client-new-connect",
+   "what": "the Client follows on a new connection (its target with another token)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
+   "replace": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect ? std::optional<N::NetConnectTarget>(N::NetConnectTarget{from.connect->server, from.connect->userId, [&] { auto token = from.connect->token; token.push_back(std::byte{0x5a}); return token; }()}) : std::nullopt, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-connection"
+  },
+  {
+   "id": "pvp-legs-client-leaves-to-lobby",
+   "what": "with a next leg the Client goes back to the lobby (as if it did not have the leg)",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (Installs(*from.game, leg.arena, leg.teamRules, leg.stage)) {\n",
+   "replace": "        if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-entry-dropped",
+   "what": "the game again on the next leg without its entry: the leg that takes the carried items gets a new request",
+   "guards": [
+    "safehouse-phase2-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                        .expedition = from.expedition, .stage = stage, .entry = std::move(entry)};\n",
+   "replace": "                        .expedition = from.expedition, .stage = stage};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: the leg that takes the carried items*",
+   "expect": "pvp-legs-hand-in"
   }
  ]
 }
