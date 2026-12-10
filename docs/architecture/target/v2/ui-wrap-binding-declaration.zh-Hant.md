@@ -17,6 +17,8 @@
 
 **修訂 4（2026-12-10，核准前）**：使用者擴大範圍——換行時框依內容自動長大，到作者設的上限才用「…」（side chat 轉交；原話與出處見第 10 節「範圍擴大」）。原本列在第 4 節「不做」的「依內容自動決定框的大小」移進範圍，新的第 3.7 節；文件格式和 v4 一起升一次；`EvaluateLayout` 要多收 `UiText&`（量字），呼叫處照改。動到第 0、1、2、3.4、3.5、3.6、4、5、6、7、10 節。
 
+**修訂 5（2026-12-10，核准前；對齊交界，不是新的使用者決定）**：I4-ui 宣告修訂 9（`0223fbe29`）第 9.3 節要用自動大小的實際大小判斷翻邊。修訂 4 已涵蓋（`EvaluateLayout` 回傳排版後的框）；第 6 節第 3 項點名這個用途，寫明讀法、時點（同一幀）、單位，第 7 節加一條測試。估時不變（在第 3.7 節測試的 3 小時內）。
+
 ## 0. 根據與讀的版本、時間估計
 
 - 程式：`origin/gyo2` `e487f7b13`。
@@ -200,7 +202,15 @@ A 在安全屋按 Tab 打開背包，游標停在第 3 格的「釘子盒」上�
 
 1. **文件**（`version: 4`）：tooltip 放在畫布的最上層、畫在背包格之後（文件順序後＝畫在上面），`anchor_min`／`anchor_max`／`pivot` 都 `[0, 0]`，`position` 兩軸綁 binding；（修訂 4）大小不寫死：`fit_content: [true, true]`＋`max_width`／`max_height`（要最小寬時加 `min_width`）；`visible` 綁一個 boolean。名字：x 方向撐滿（`anchor` x 0～1）、y 固定高度一行、`text_overflow: ellipsis`。說明：x、y 都撐滿、`position`／`size_delta` 讓出邊距和名字的高度、`line_break: word_boundary`＋`text_overflow: ellipsis`。框的寬＝名字與說明需要的寬（加邊距）、最多 `max_width`；高＝說明換好的行數（加邊距與名字）、最多 `max_height`，超過才「…」。tooltip 裡不要放可互動元素（panel、text 不擋命中，`HitTestUiLayout(..., interactiveOnly=true)` 只找可互動的）。
 2. **hover 到哪一格**：`state.runtime->EvaluateLayout(bindings.Table(), state.viewport, text)` → `HitTestUiLayout(layout.elements, 指標像素)`（`interactiveOnly=false`）→ 元素 id、`listItemIndex`、`boundsPixels`。指標像素＝`CursorPosition × scaleFactor − viewportPosition`（同 `world_ui` 的換算）。
-3. **換成設計單位**：`const UiCanvasFit fit = FitDesignCanvas(document.designCanvas.size, state.viewport)`；設計座標＝`(像素 − fit.offset) / fit.scale`。翻邊用 `document.designCanvas.size` 判斷放不放得下。（修訂 4）tooltip 的大小由內容決定，翻邊前要知道它多大：先寫內容的 binding，再呼叫 `EvaluateLayout(bindings, viewport, text)`，讀 tooltip 的 `boundsPixels` 換成設計單位，再決定 `tooltip.x`／`tooltip.y`。位置不影響大小，所以只要算一次。`UiText` 是 `world_ui` 的 Resource（`ResMut<Ui::UiText>`）。
+3. **換成設計單位**：`const UiCanvasFit fit = FitDesignCanvas(document.designCanvas.size, state.viewport)`；設計座標＝`(像素 − fit.offset) / fit.scale`。翻邊用 `document.designCanvas.size` 判斷放不放得下。
+   **讀排版後的實際大小（修訂 4；修訂 5 點名用途：I4-ui 修訂 9 第 9.3 節的翻邊）**：tooltip 的大小由內容決定，翻邊要用自動大小算出的實際大小。
+   - **讀法**：
+     1. 先把這一幀的內容 binding 和 `tooltip.open = true` 寫進 `UiBindings`。`visible` 為 false 的元素不排版，就不在結果裡。
+     2. 呼叫 `state.runtime->EvaluateLayout(bindings.Table(), state.viewport, text)`。
+     3. 在 `UiLayout::elements` 裡找 tooltip 根元素的 id，讀它的 `boundsPixels`。
+   - **時點：同一幀**。`EvaluateLayout` 當場用傳進去的 binding 排版、量字，不讀上一幀的結果。I4-ui 的 System 在 `Update` 寫內容、量、決定 `tooltip.x`／`tooltip.y`；`ComposeUi`（`PostUpdate`）用同一份 binding 畫，畫出來的大小就是量到的大小（第 3.7 節第 6 項）。位置不影響大小，所以一幀量一次就夠。
+   - **單位**：`boundsPixels` 是 UI 排版區的像素（`UiViewport`，左上為原點、y 向下；不含 `world_ui` 的 `viewportPosition`）。換成設計畫布單位：大小＝`boundsPixels.width / fit.scale`、`boundsPixels.height / fit.scale`（排版本來就在設計單位算，`ToPixels` 只乘倍率、加位移，`UiRuntime.cpp` 的 `ToPixels`，所以除回去就是原值）。翻邊和 `document.designCanvas.size` 比，或直接用像素和 `state.viewport` 比，兩種都可以；寫回 `tooltip.x`／`tooltip.y` 用設計單位。
+   - `UiText` 是 `world_ui` 的 Resource（`ResMut<Ui::UiText>`）。
 4. **寫 binding**：在 `Update` 寫 `UiBindings`（`tooltip.open`、`tooltip.x`、`tooltip.y`、內容的字串）；`ComposeUi`（`PostUpdate`）同一幀就用新值畫。
 5. 延遲與重新計時（Godot 的 0.5 s、移動 5 px）、真實時間、鍵盤選到時立刻出現，都在 I4-ui 的 System。
 6. **每幀跟著游標（修訂 1，回應 #474 第 9.3 節）**：做得到，而且是同一幀、不落後一幀。一幀的順序：
@@ -232,6 +242,7 @@ A 在安全屋按 Tab 打開背包，游標停在第 3 格的「釘子盒」上�
      - 父依子長時，子的換行寬是父定下的寬；
      - 沒寫的文件結果和現在相同（現有測試不改）；
      - `EvaluateLayout` 的框等於 `Compose` 畫的框；
+     - （修訂 5）同一幀：改了內容 binding 之後立刻 `EvaluateLayout`，拿到的就是新內容的大小（不是上一幀的），除以 `fit.scale` 等於設計單位的大小；
      - 清單裡每一列各自量；
      - 字型不在時照 `min_*`；
      - 驗證：撐開的錨點＋`fit_content` 拒、上下限負數／max<min 拒、v3 文件寫了拒。
