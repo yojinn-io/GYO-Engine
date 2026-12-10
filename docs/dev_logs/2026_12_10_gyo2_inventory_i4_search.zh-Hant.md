@@ -152,7 +152,9 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-search 任務卡）。分支 `c
   - 第一輪（merge 後，`mut_related.log`）：選出 56 條（新的 15 條、`find` 在本批改動範圍的、殺它的測試被改的）。`pvp-character-not-shown` 的 `cases` 是 `client:*`，整個 client 測試超過 runner 的 300 秒，基準就逾時——它只是因為 `client:*` 也配到本批新的 client 測試才被選進來，拿掉後 55 條：54 killed，`pvp-i4s-no-gone-stop` wrong_failure。
   - 審查修正之後第一次（57 條）：53 killed。`pvp-i4m-wield-in-pack` no_case（它的 `cases` 指的測試在本批改了名，改 `cases`）；`pvp-i4s-keep-root` survived（「件被別人拿走後忘掉」沒有判定在看，在搶同一件的案例補）；`pvp-i4s-no-gone-stop` survived（撿起後沒有碰撞盒，reach 檢查蓋過 `Searchable`，是等價突變，刪掉）；`pvp-i4s-forget-same-step` survived——查出同步點「先 Remove 後 Insert」的缺陷（上表設計審查第 1 點）。
   - 修正之後（`mut_review_fixes.log`，56 條：改到的檔的全部突變、`pvp-i4s-*`、`pvp-i4m-wield-in-pack`）：56/56 killed。
-- 交主會話：`pvp-character-not-shown`（`client:*`）在 gyo2 上基準就超過 300 秒，合併前的完整重跑也會卡在基準；本批的完整重跑先排除它。
+- 交主會話：`pvp-character-not-shown`（`client:*`）在 gyo2 上基準就超過 300 秒。
+- 合併前的完整重跑（主會話指示：用 #466 的 `container_run.py` 在 `docker --context gyo-linux` 上跑，不佔本機 build 目錄）：範圍 A（D184 原文，`linux-mutation-declaration` 第 3 節，使用者 2026-12-09 核准）＝`d07f14b91..8651345d7` 的 299 條（`pvp-character-not-shown` 的 `file` 不在 diff 裡，不在範圍內）。種子建置 15 分鐘，3 段（K＝3），299/299 killed，判定有效；單條秒數 world 73、client 101、logic 82。容器與 volume 已 `clean`，交給 I4-death 接著用。證據：主 checkout `build/evidence/i4s-8651345d7/`。
+- L1：`8651345d7`（run 48570044785）windows-x64 的警告基準擋下 MSVC C4458（`SearchTests.cpp:52` 的區域變數 `next` 遮住成員），linux-x64、macos-arm64 通過 → 改名 `due`（`6de9af9e8`，完整重跑之後只改了這個名字）。`6de9af9e8`（run 48583036059）：windows-x64 通過；linux-x64 的 `client: departure cutscene: multiplayer: seen late` 偶發失敗（rebuild-batch-plan〈後續小事〉，gyo2 `e170a3eef`），macos-arm64 沒分配到 runner（排隊 15 分鐘後 cancelled）；重跑失敗的 job（第 2 次）：三平台與 CI gate 全部通過。
 
 ## 還沒做的（第 5 步與之後）
 
