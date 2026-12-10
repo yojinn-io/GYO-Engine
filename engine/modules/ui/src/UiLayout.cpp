@@ -361,7 +361,8 @@ struct ResolvedElement final {
 // The tree the layout walks: a root's element entities (UiNode.hpp). Children(node, visit) calls visit(element, its
 // entity) for the elements below node in order; Rows(list, count, visit) calls visit(index, the row's entity) for a
 // fixed-step list's rows below count. A node is an entity; its elements are its children with a UiNode, a list's
-// rows the children of its UiListItems (in attach order, which is row order: rows change only at the tail).
+// rows the children of its UiListItems, its first child (in attach order, which is row order: rows change only at the
+// tail).
 struct NodeTree final {
     using Node = Kernel::EntityId;
     const UiNodeQueries& queries;
@@ -380,13 +381,11 @@ struct NodeTree final {
     }
     template <class Visit>
     void Rows(const Node list, const std::size_t count, Visit&& visit) const {
-        for (const Node child : ChildrenOf(list)) {
-            if (!queries.listItems.Contains(child)) continue;
-            for (const Node row : ChildrenOf(child)) {
-                const UiListRow* at = queries.rows.Get<UiListRow>(row);
-                if (at != nullptr && at->index < count) visit(at->index, row);
-            }
-            return;
+        const std::span<const Node> below = ChildrenOf(list);
+        if (below.empty() || !queries.listItems.Contains(below.front())) return;
+        for (const Node row : ChildrenOf(below.front())) {
+            const UiListRow* at = queries.rows.Get<UiListRow>(row);
+            if (at != nullptr && at->index < count) visit(at->index, row);
         }
     }
 };
@@ -399,10 +398,9 @@ struct NodeTree final {
 // its size after its pivot, a child stretched across it needs its own content less its size_delta; children anchored
 // elsewhere are placed in whatever size the parent ends with. Other kinds have no content. Width comes first: a text's
 // height is measured broken at the width its element ended with (taffy measures text the same way).
-template <class Tree>
 struct ElementSizer final {
-    using Node = typename Tree::Node;
-    const Tree& tree;
+    using Node = NodeTree::Node;
+    const NodeTree& tree;
     const UiDocument& document;
     const UiBindingTable& bindings;
     UiText& text;
@@ -499,13 +497,13 @@ struct ElementSizer final {
 // whose position or reads do not resolve, is left out with its list items and
 // children, told in skipped; its siblings go on. Both walks leave out the same
 // elements, so what is drawn is what takes part in hits, focus and events.
-template <class Tree, class Visit>
+template <class Visit>
 struct ElementWalk final {
-    using Node = typename Tree::Node;
-    const Tree& tree;
+    using Node = NodeTree::Node;
+    const NodeTree& tree;
     const UiDocument& document;
     const UiBindingTable& bindings;
-    const ElementSizer<Tree>& sizer;
+    const ElementSizer& sizer;
     Visit& visit;
     std::vector<UiSkippedElement>& skipped;
 
@@ -548,13 +546,13 @@ struct ElementWalk final {
 
 // The elements at top in tree, laid out in the document's design canvas; fit is the design canvas in the viewport (a
 // text is measured at the size it is drawn at).
-template <class Tree, class Visit>
-void WalkTree(const Tree& tree, const typename Tree::Node top, const UiDocument& document,
+template <class Visit>
+void WalkTree(const NodeTree& tree, const NodeTree::Node top, const UiDocument& document,
               const UiBindingTable& bindings, UiText& text, const UiCanvasFit fit, Visit& visit,
               std::vector<UiSkippedElement>& skipped) {
     const Math::Rect root{0.0F, 0.0F, document.designCanvas.size.x, document.designCanvas.size.y};
-    const ElementSizer<Tree> sizer{tree, document, bindings, text, fit.scale};
-    ElementWalk<Tree, Visit>{tree, document, bindings, sizer, visit, skipped}(top, root, root, {});
+    const ElementSizer sizer{tree, document, bindings, text, fit.scale};
+    ElementWalk<Visit>{tree, document, bindings, sizer, visit, skipped}(top, root, root, {});
 }
 
 // What one element laid out at design, clipped to clip, adds to a layout (in pixels of fit's viewport).
@@ -721,7 +719,6 @@ constexpr float kFieldInset = 0.04F;
 std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element) {
     auto copy = std::make_shared<UiElement>(element);
     copy->children.clear();
-    copy->itemTemplate.clear();
     return copy;
 }
 

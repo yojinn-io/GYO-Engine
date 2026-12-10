@@ -150,3 +150,22 @@ PR-1（B1＋B2）合併（`40893ee2b`）。使用者 2026-12-11「合併 #475 #4
 - `UiRuntime.cpp`（1458 行，類別已退場）拆成 `UiLayout.cpp`（binding、版面、命中，820 行）、`UiCompose.cpp`（繪製，288 行）、`UiInteract.cpp`（滑桿、文字編輯、互動，421 行）。跨檔共用的 11 個 helper（`PlaceText`、`ResolveBinding`、`RuntimeError`、`MakeFit` 等）從匿名命名空間移到內部 header `UiDetail.hpp` 的 `Ui::Detail`，預設參數移到宣告；函式本體一字不改（用腳本照行號搬）。include 照各檔實際用到的整理。
 - 突變：`ui_mutations.json` 裡 `file` 是 `UiRuntime.cpp` 的 47 條，42 條照 `find` 所在的新檔改 `file`；5 條是 B3 改寫互動後 `find` 對不上的，照原意改寫到 `UiInteract.cpp`（`ui-press-caret-end`、`ui-binding-change-kept`、`ui-skipped-still-focused`、`ui-skipped-edit-kept`、`ui-update-ignores-layout`）。另外 B3 改寫 `SyncNodes` 後對不上的 2 條（`ui-nodes-invalid-spawned`、`ui-nodes-canvas-change-ignored`）與 PR-1 改 overlay 時漏掉的 `rs-graph-element-ignored`（gyo2 上就對不上）照原意改寫。這 8 條加上 B3 第一步改過 `find` 的 `rs-missing-colour-kept`：9/9 killed（主 checkout `build/evidence/v8-arch-gyo2-ui-node-entities-pr2/b3-rewritten-*.log`）。
 - 驗證：`gyo_ui` 無警告；`gyo_ui_tests` 74/74。
+
+### 第三步：PR-1 審查留給 PR-2 的項目
+
+| 項目 | 處置 |
+|---|---|
+| 純淨 H1（互動與繪製兩套模型）、設計 D | 解：互動也讀實體（第一步），`UiRuntime` 與文件那一份版面（`DocumentTree`）拿掉。template 內的元素以實體為身分，同 id 的列各自是不同實體 |
+| 純淨 M5（`UiRootState` 職責太多） | 部分：互動的狀態是元素實體的 id（焦點、抓住、按下）與欄位上的 `UiEditing`，不再是一個 runtime 物件；`UiRootState` 本身不拆——`ui_render` 經 Extract 讀它，拆要動 `ui_render`（停止條件 4） |
+| 純淨 L4（`Tree` 契約隱式、`DocumentTree::Entity` 回假值、visit 參數多） | 前提變了：`DocumentTree` 拿掉後只剩 `NodeTree`，泛型沒有存在的理由——`ElementSizer`、`ElementWalk`、`WalkTree` 直接用 `NodeTree`（`Visit` 照留） |
+| 設計 C／純淨 M3（列數與樣板從文件用 id 反查、每幀全掃、深拷貝） | 樣板：清單的 `UiNode` 保留 `itemTemplate`（生成列的配方，不是實例；子元素照舊拿掉，元素實體不帶第二棵樹），`SyncRows` 直接用實體上的樣板，熱重載接回編輯也從實體讀元素；`world_ui` 的 `FindElement` 拿掉。`UiNodeTests` 的 `[ui-nodes-tree]` 一案「清單的 `itemTemplate` 是空的」改成「保留樣板（1 個）」——B1 自己寫的判定（第 8.2 節 (b)），隨設計改，不是 (a)。深拷貝只在生成時發生（每個元素一次），不是每幀。每幀掃 `UiNode` 找清單：照留（一份 UI 的元素數十個；改成變更驅動要 Kernel 的 `Changed` 篩選，現在 `ExclusiveWorld` 沒有，寫進限界） |
+| 純淨 M1（列容器的形狀幾種讀法、列號兩份） | 列容器統一成「清單的第一個子實體、帶 `UiListItems`」（`NodeTree::Rows` 原本在子實體裡找，改成和 `SyncRows` 同一個定義）。列號兩份照留：`UiListRow::index` 與 `UiNode::listItem` 在生成時寫一次，列不重編號（第 i 列一直是同一個實體），不會分歧；`listItem` 是產品 `HitAt` 讀的公開欄位（`UiNode` 的註解寫明） |
+| 命名：`LayoutUiNodes` 同名 | `world_ui` 的 layout System 改名 `LayoutUi`（同 `UpdateUi`、`ComposeUi`），`ui` 的函式 `Ui::LayoutUiNodes` 不動。`ui.zh-Hant.md` 照改；宣告是當時的計畫，不改 |
+| 命名：`EntityStore`／`Kernel::EntityId` 混用、`FindElement` 同名異義 | 已隨第一步消失（`UiLayout.hpp` 只用 `Kernel::EntityId`；`world_ui` 的 `FindElement` 拿掉） |
+| 純淨 L2（排程的邊寫兩次） | 每條邊只寫一次，寫在後跑的 System 的 `after`（`SyncUiNodes` → `UpdateUi`、`SyncUiNodesForLayout` → `LayoutUi` → `ComposeUi`）。label struct 是 Kernel 的排序目標，照留 |
+| 純淨 L3（手寫相等與「不同才寫」三份） | `UiNodeReads`、`UiEditing` 用 `operator== = default`；`UiComputedNode` 的 `SameComputed` 照留——`Math::Rect` 沒有 `operator==`（core 的 math，不在本卡範圍） |
+| 純淨 L5（檔案太大） | `UiRuntime.cpp` 拆三檔（第二步）。`WorldUiModule.cpp` 的七個 System 照留在一檔（約 830 行，互相共用 Query 的別名與 helper） |
+| 純淨 L6（測試的重複） | 實體 id 的範圍寫成 `UiWorldSupport.hpp` 的 `TestEntityIds()`，三處共用；`"Main"` 改用 `DefaultSchedules::frame`。三份 Product 的組法照留（各自要的 unit 不同） |
+| L7（slider 幾何的字面值） | B4（外觀預設值放資料） |
+
+驗證（第三步）：全量建置無新警告；`ctest -R "^(ui\.|performance_overlay\.|object_fps_pvp\.client)"` 13/13；兩份突變目錄的 `find` 全部對得上（逐條檢查）。

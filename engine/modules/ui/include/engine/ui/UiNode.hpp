@@ -27,7 +27,9 @@
 namespace GYO::Engine::Ui {
 
 // One element on screen (Bevy's Node): the root it belongs to, a copy of its element in the document without its
-// children and template (those are entities of their own), and, inside a row of a fixed-step list, the row's index.
+// children (those are entities of their own; a list keeps its template, what its rows are spawned from), and, inside a
+// row of a fixed-step list, the row's index (its UiListRow's, written once at the spawn: a row is never renumbered, so
+// an element knows its row without walking up to it).
 // The copy is shared and never written: an author changes an element by putting a whole new UiNode (as Bevy's
 // immutable components are replaced). Its id is element->id.
 struct UiNode final {
@@ -100,7 +102,7 @@ struct UiNodeQueries final {
                                                UiViewport viewport, UiText& text,
                                                std::vector<UiNodeReads>* reads = nullptr);
 
-// The element as a UiNode holds it: the same without its children and template.
+// The element as a UiNode holds it: the same without its children (a list keeps its template).
 [[nodiscard]] std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element);
 
 // What element reads, in item's list item (null outside a list's template); a failure when a read does not resolve.

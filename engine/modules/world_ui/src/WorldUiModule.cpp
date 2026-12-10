@@ -42,8 +42,8 @@ struct SyncUiNodesForLayoutSystem final {
 struct UpdateUiSystem final {
     static constexpr std::string_view kName = "UpdateUi";
 };
-struct LayoutUiNodesSystem final {
-    static constexpr std::string_view kName = "LayoutUiNodes";
+struct LayoutUiSystem final {
+    static constexpr std::string_view kName = "LayoutUi";
 };
 struct ComposeUiSystem final {
     static constexpr std::string_view kName = "ComposeUi";
@@ -379,11 +379,11 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
     std::optional<Input::TextInputRequest> wish;
     roots.ForEach([&](Kernel::EntityId, Kernel::Mut<Ui::UiRootState> stateMut) {
         Ui::UiRootState& state = stateMut.Get();
-        // The skipped elements are the layout's (LayoutUiNodes, this frame).
+        // The skipped elements are the layout's (LayoutUi, this frame).
         state.shown = false;
         state.drawList.commands.clear();
         state.editArea.reset();
-        // No canvas spawned, or LayoutUiNodes found no camera for the root this frame.
+        // No canvas spawned, or LayoutUi found no camera for the root this frame.
         if (state.spawnedDocument == nullptr || !state.camera) return;
         const std::vector<Ui::UiLaidOutElement> elements = LaidOut(nodes, editing, state);
         auto composed = Ui::ComposeUiNodes(state, elements, text);
@@ -411,7 +411,7 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
     return {};
 }
 
-// ---- LayoutUiNodes: where each element is, into its UiComputedNode (one layout: Ui::LayoutUiNodes, the same-frame
+// ---- LayoutUi: where each element is, into its UiComputedNode (one layout: Ui::LayoutUiNodes, the same-frame
 // query, UI-10)
 
 [[nodiscard]] bool SameRect(const Math::Rect a, const Math::Rect b) noexcept {
@@ -423,7 +423,7 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, Laid
            SameRect(a.clipPixels, b.clipPixels);
 }
 
-SystemResult LayoutUiNodes(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
+SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
                            Kernel::Query<Kernel::Read<Ui::UiBindings>> bindings, CameraQuery cameras,
                            TargetQuery targets, Kernel::Res<WorldAsset::AssetView> assets,
                            Kernel::ResMut<Ui::UiText> text, ChildrenQuery children, NodesQuery nodes, RowsQuery rows,
@@ -486,17 +486,6 @@ Base::Result<EntityList, Kernel::KernelError> ChildrenOf(Exclusive& world, const
     });
     if (!read) return Base::Err(std::move(read).error());
     return std::move(read).value().value_or(EntityList{});
-}
-
-// The element of a document's canvas with this id, in the children and the list templates (the ids are unique in a
-// document that validated).
-const Ui::UiElement* FindElement(const std::vector<Ui::UiElement>& elements, const std::string_view id) {
-    for (const Ui::UiElement& element : elements) {
-        if (element.id == id) return &element;
-        if (const Ui::UiElement* found = FindElement(element.itemTemplate, id)) return found;
-        if (const Ui::UiElement* found = FindElement(element.children, id)) return found;
-    }
-    return nullptr;
 }
 
 // The rows a list shows: its binding's items, at most max_items. None when the binding does not resolve: the list is
@@ -570,6 +559,7 @@ SystemResult DespawnElements(Exclusive& world, const Kernel::EntityId root) {
 }
 
 // A list's rows brought to its binding's length: added or despawned at the tail only, so row i stays the same entity.
+// element is the list's own (its UiNode's), which keeps the template.
 SystemResult SyncRows(Spawner& spawner, const Kernel::EntityId list, const Ui::UiElement& element) {
     const std::optional<std::size_t> count = RowCount(element, spawner.document, spawner.bindings);
     if (!count) return {};
@@ -620,7 +610,7 @@ Base::Result<Carried, Kernel::KernelError> CarriedFrom(Exclusive& world, const s
     return carried;
 }
 
-// SyncUiNodes (two Systems, one mount each: SyncUiNodes before UpdateUi, SyncUiNodesForLayout before LayoutUiNodes,
+// SyncUiNodes (two Systems, one mount each: SyncUiNodes before UpdateUi, SyncUiNodesForLayout before LayoutUi,
 // so the rows a list's binding asks for in Update are there when the frame is laid out): each root's elements spawned
 // for its document and canvas, spawned again whole when either changes (the document reloaded included; Bevy's
 // world_asset_spawner despawns and spawns again, bevy_world_serialization/src/world_asset_spawner.rs:365-372),
@@ -643,13 +633,13 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
     struct NodeRef final {
         Kernel::EntityId id{};
         Kernel::EntityId root{};
-        std::string list;
+        std::shared_ptr<const Ui::UiElement> list;  // the element when it is a fixed-step list
     };
     std::vector<NodeRef> nodes;
     world.ReadColumn<Ui::UiNode>([&nodes](const Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp,
                                           const Ui::UiNode& node) {
         const bool list = node.element->type == Ui::UiElementType::FixedStepList;
-        nodes.push_back({id, node.root, list ? node.element->id : std::string()});
+        nodes.push_back({id, node.root, list ? node.element : nullptr});
     });
 
     // The elements of an entity that is no longer a root (its UiRoot removed); a despawned root takes its own.
@@ -704,11 +694,8 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
         if (document != nullptr && document == before.document && root.canvas == before.canvas) {
             Spawner spawner{world, root.id, *document, bindings};
             for (const NodeRef& node : nodes) {
-                if (node.root != root.id || node.list.empty()) continue;
-                const Ui::UiCanvas* canvas = Ui::FindCanvas(*document, before.canvas);
-                const Ui::UiElement* element = canvas != nullptr ? FindElement(canvas->children, node.list) : nullptr;
-                if (element == nullptr) continue;
-                if (auto synced = SyncRows(spawner, node.id, *element); !synced) return synced;
+                if (node.root != root.id || node.list == nullptr) continue;
+                if (auto synced = SyncRows(spawner, node.id, *node.list); !synced) return synced;
             }
             continue;
         }
@@ -745,7 +732,9 @@ SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
             if (!focus) focus = DefaultFocus(*canvas, spawnedNodes);
             // The edit goes on with its field when the field is still a text field whose binding is as it began.
             if (carried.edit && focus && focus == Lookup(spawnedNodes, *carried.focused)) {
-                const Ui::UiElement* field = FindElement(canvas->children, *carried.focused);
+                auto element = world.Read<Ui::UiNode>(*focus, [](const Ui::UiNode& node) { return node.element; });
+                if (!element) return Base::Err(std::move(element).error());
+                const std::shared_ptr<const Ui::UiElement> field = element.value().value_or(nullptr);
                 if (field != nullptr && field->type == Ui::UiElementType::TextField) {
                     auto reads = Ui::ResolveUiNodeReads(*field, nullptr, *document, bindings);
                     const auto* value = reads && reads.value().value ? std::get_if<std::string>(&*reads.value().value) : nullptr;
@@ -820,22 +809,18 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
         r.AddSystem<&MapUiInput>(InSet(std::string(MapUiInputSystem::kName), options.inputSchedule, options.inputStage, afterInput));
         afterInput.push_back(MapUiInputSystem{});
     }
-    // SyncUiNodes before UpdateUi, and again before LayoutUiNodes and ComposeUi.
-    Kernel::SystemOptions sync = InSet(std::string(SyncUiNodesSystem::kName), options.inputSchedule, options.inputStage, {});
-    sync.mounts.front().before.push_back(UpdateUiSystem{});
-    r.AddSystem<&SyncUiNodes>(std::move(sync));
-    Kernel::SystemOptions syncAgain = InSet(std::string(SyncUiNodesForLayoutSystem::kName), options.composeSchedule,
-                                            options.composeStage, {});
-    syncAgain.mounts.front().before.push_back(LayoutUiNodesSystem{});
-    r.AddSystem<&SyncUiNodesForLayout>(std::move(syncAgain));
+    // SyncUiNodes before UpdateUi, and again before LayoutUi and ComposeUi (each edge written once, as the later
+    // System's after).
+    r.AddSystem<&SyncUiNodes>(InSet(std::string(SyncUiNodesSystem::kName), options.inputSchedule, options.inputStage, {}));
+    r.AddSystem<&SyncUiNodesForLayout>(InSet(std::string(SyncUiNodesForLayoutSystem::kName), options.composeSchedule,
+                                             options.composeStage, {}));
+    afterInput.push_back(SyncUiNodesSystem{});
     r.AddSystem<&UpdateUi>(InSet(std::string(UpdateUiSystem::kName), options.inputSchedule, options.inputStage,
                                  std::move(afterInput)));
-    Kernel::SystemOptions layout = InSet(std::string(LayoutUiNodesSystem::kName), options.composeSchedule,
-                                         options.composeStage, {Camera::UpdateSet{}, SyncUiNodesForLayoutSystem{}});
-    layout.mounts.front().before.push_back(ComposeUiSystem{});
-    r.AddSystem<&LayoutUiNodes>(std::move(layout));
+    r.AddSystem<&LayoutUi>(InSet(std::string(LayoutUiSystem::kName), options.composeSchedule, options.composeStage,
+                                 {Camera::UpdateSet{}, SyncUiNodesForLayoutSystem{}}));
     r.AddSystem<&ComposeUi>(InSet(std::string(ComposeUiSystem::kName), options.composeSchedule, options.composeStage,
-                                  {Camera::UpdateSet{}, LayoutUiNodesSystem{}}));
+                                  {Camera::UpdateSet{}, LayoutUiSystem{}}));
     setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent(world, Ui::UiInput{});
         PutIfAbsent(world, Ui::UiText{});

@@ -157,8 +157,8 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 | `UiBindings` | 元件（作者寫） | binding 值的表 |
 | `UiRootState` | 元件（`world_ui` 寫，衍生） | `shown`（這一幀畫出、沒有失敗）、這一幀的繪製清單、畫在哪台相機、最後一次的 `UiFailure`、被略過的元素；生成時的文件與畫布（`spawnedDocument`、`spawnedCanvas`，驗證通過才記）、元素 id → 實體的表（`nodes`、`Node(id)`；清單的列不在表裡）、排進版面的元素（`stack`，繪製順序）；互動：焦點、抓住的滑桿、按下的元素（都是元素實體）、上一幀的指標位置 |
 | `UiNode` | 元件（`world_ui` 生成，`ChildOf` 掛在父元素或根下） | 所屬的根、元素（共用文件裡的那份）、所在的列號（清單的列裡才有） |
-| `UiNodeReads` | 元件（衍生，`LayoutUiNodes` 寫） | 解好的 binding 值（顏色、文字、文字色、值）：排版時量大小用的同一份（只解一次）。排進版面的元素才寫，只在改變時寫 |
-| `UiComputedNode` | 元件（衍生，`LayoutUiNodes` 寫） | 像素框、裁切、繪製順序、`shown`（這一幀排進版面）。只在改變時寫 |
+| `UiNodeReads` | 元件（衍生，`LayoutUi` 寫） | 解好的 binding 值（顏色、文字、文字色、值）：排版時量大小用的同一份（只解一次）。排進版面的元素才寫，只在改變時寫 |
+| `UiComputedNode` | 元件（衍生，`LayoutUi` 寫） | 像素框、裁切、繪製順序、`shown`（這一幀排進版面）。只在改變時寫 |
 | `UiListItems` | 元件（`world_ui` 生成） | 清單的列的容器：清單元素的第一個子實體，列掛在它下面 |
 | `UiListRow` | 元件（`world_ui` 生成） | 列號；只在尾端加減，第 i 列一直是同一個實體 |
 | `UiEditing` | 元件（`world_ui` 寫在焦點的文字框上） | 編輯中的文字、游標、全選、組字與它的游標、開始時的 binding 值；編輯結束（送出、取消、失焦、binding 被改、欄位不在版面裡）時拿掉 |
@@ -170,10 +170,10 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 System（都在公開的 set `UiSet`）：
 
 1. `MapUiInput`（`PreUpdate`，`after` `input` 的 set）：把 `KeyboardInput`、`TextCommitted`、`TextComposition` 依時刻合併（兩種 `Message` 的先後不保證，用事件的 `time` 排），加上 `ButtonInput<MouseButton>`、`CursorPosition`，寫成 `UiInput`。預設的鍵：Tab／Shift+Tab＝焦點後／前，↑↓＝焦點前／後，←→＝調整（slider），Enter／小鍵盤 Enter＝確定，Escape＝取消；編輯中：Backspace、Delete、←→、Home、End、Ctrl 或 ⌘＋A＝全選、Ctrl 或 ⌘＋V＝貼上 `window` 的剪貼簿（含 OS 的按鍵重複）。作者可以關掉它、自己寫 `UiInput`（AGENTS §1.10：預設方便、不綁作者）。
-2. `SyncUiNodes`（`PreUpdate`，`UpdateUi` 前）與 `SyncUiNodesForLayout`（`PostUpdate`，`LayoutUiNodes` 前）：同一份實作、兩個 System（同一個 System 不能掛兩處，D-E19）。每個根的畫布生成元素實體（文件驗證不過或畫布不在就不生成，UI-3）；文件或畫布換了就整個重生（舊的消失、作者加的元件不留，Bevy `world_asset_spawner.rs:365-372`）；不再是根的實體，它的元素消失；清單的列照 binding 的長度在尾端加減。換畫布時焦點給 `default_focus`（沒有就 `focus_order` 的第一個）；同一張畫布換了文件（熱重載）時，焦點照元素 id 接回（不在了就給預設），正在編輯的欄位仍是文字框、它的 binding 還是編輯開始時的值就接回編輯（UI-4）。每幀第一個（`SyncUiNodes`）清 `failure`。用 `ExclusiveWorld` 當場生成：stage 裡沒有同步點，同 stage 後面的 System 要讀到（Bevy 是 Kernel 自動插 `ApplyDeferred`；〈後續小事〉有這一列）。
+2. `SyncUiNodes`（`PreUpdate`，`UpdateUi` 前）與 `SyncUiNodesForLayout`（`PostUpdate`，`LayoutUi` 前）：同一份實作、兩個 System（同一個 System 不能掛兩處，D-E19）。每個根的畫布生成元素實體（文件驗證不過或畫布不在就不生成，UI-3）；文件或畫布換了就整個重生（舊的消失、作者加的元件不留，Bevy `world_asset_spawner.rs:365-372`）；不再是根的實體，它的元素消失；清單的列照 binding 的長度在尾端加減。換畫布時焦點給 `default_focus`（沒有就 `focus_order` 的第一個）；同一張畫布換了文件（熱重載）時，焦點照元素 id 接回（不在了就給預設），正在編輯的欄位仍是文字框、它的 binding 還是編輯開始時的值就接回編輯（UI-4）。每幀第一個（`SyncUiNodes`）清 `failure`。用 `ExclusiveWorld` 當場生成：stage 裡沒有同步點，同 stage 後面的 System 要讀到（Bevy 是 Kernel 自動插 `ApplyDeferred`；〈後續小事〉有這一列）。
 3. `UpdateUi`（`PreUpdate`，`after` `MapUiInput`）：每個已生成畫布的 `UiRoot`：輸入換到相機的視區，呼叫 `InteractUiNodes`；編輯寫回焦點文字框的 `UiEditing`（`Inserts`／`Removes`，stage 結束時套用，compose stage 讀得到），動作寫成 `UiAction`。
-4. `LayoutUiNodes`（`PostUpdate`，`after` 相機的 `UpdateSet`）：每個根的相機與視區、字型加進 `UiText`、`LayoutUiNodes`（上面的同一幀查詢）的結果——位置寫進各元素的 `UiComputedNode`（沒排進的寫成 `shown = false`），讀值寫進 `UiNodeReads`（列裡的元素讀它那一列的項目），排進的元素照繪製順序寫進 `UiRootState::stack`，被略過的寫進 `UiRootState::skipped`。讀值只解一次：量大小與繪製用同一份（Bevy 的 text measure 與 text draw 讀同一個 `Text`）。
-5. `ComposeUi`（`PostUpdate`，`after` `LayoutUiNodes`）：照 `UiRootState::stack` 讀元素實體畫（`ComposeUiNodes`），畫完 `shown = !failure`（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
+4. `LayoutUi`（`PostUpdate`，`after` 相機的 `UpdateSet`）：每個根的相機與視區、字型加進 `UiText`、`Ui::LayoutUiNodes`（上面的同一幀查詢）的結果——位置寫進各元素的 `UiComputedNode`（沒排進的寫成 `shown = false`），讀值寫進 `UiNodeReads`（列裡的元素讀它那一列的項目），排進的元素照繪製順序寫進 `UiRootState::stack`，被略過的寫進 `UiRootState::skipped`。讀值只解一次：量大小與繪製用同一份（Bevy 的 text measure 與 text draw 讀同一個 `Text`）。
+5. `ComposeUi`（`PostUpdate`，`after` `LayoutUi`）：照 `UiRootState::stack` 讀元素實體畫（`ComposeUiNodes`），畫完 `shown = !failure`（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
 6. 錯誤：分兩種，**System 都不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件或這個元素沒做成」，E2）。
    - 整份的失敗（文件驗證不過、畫布不在、視區不能用、背景色不在）：寫進 `UiRootState::failure`，那一份文件這一幀不畫。
    - 單一元素的失敗（它讀的 binding 沒給或型別不符、清單項目缺欄位、尺寸算出負值）：只略過那個元素與它的清單項目、子元素，寫進 `UiFrame::skipped`／`UiRootState::skipped`（元素 id、清單位置、`UiFailure`），其餘照畫。被略過的元素這一幀不參與命中、焦點（Tab 跳過它）、事件；正在編輯的欄位被略過時，編輯結束（同 binding 被改，UI-4）。和缺字型、缺圖只略過那一個元素（4.4 節）同一個標準。
@@ -271,6 +271,7 @@ blocker 0、should 5、nit 8。報告在主 checkout `build/evidence/gyo2-sdl-u/
 - 組字字串裡有控制字元或不完整的序列時，`ui` 把它們去掉（`UiSingleLineText`），組字游標的位元組是對原字串的，會偏那幾個位元組（退到字素邊界、夾在範圍內，不會越界）；輸入法幾乎不送控制字元。
 - 圖集只增不減：`fit` 的倍率是連續值，拖拉視窗大小時每個中間的字級都會點陣化一批字形，沒有清掉的方法（Bevy 有 `FontAtlasSet::clear`）；有量到的壓力時再加。
 - 字型加不進去、文件驗證不過時，每幀重試一次（文件不可變，結果相同）；成本小，沒有記住失敗。
+- `SyncUiNodes*` 每幀掃一次所有 `UiNode` 找清單、照 binding 對齊列數（一份 UI 的元素數十個）；改成只在 binding 改變時做，要 `ExclusiveWorld` 有 `Changed` 的篩選，現在沒有。
 
 ## 9. 留給 PvP 卡的接法
 

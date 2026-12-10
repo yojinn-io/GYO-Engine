@@ -35,6 +35,10 @@
 
 namespace GYO::Test::UiSupport {
 
+// The test's own entities take small ids (put by the test as a host puts them); the allotter, which gives world_ui its
+// element entities, takes ids above them (as a Product keeps its fixed ids out of its range).
+[[nodiscard]] inline Engine::EntityIds::EntityIdsOptions TestEntityIds() { return {1'000'000, 0xFFFF'FFFFULL}; }
+
 class UiWorld final {
 public:
     // json's canvas in a viewport of viewport's size; text is the World's UiText (the fonts the test gives it).
@@ -275,7 +279,7 @@ private:
         game.name = "Game";
         game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "world_ui"};
         // The test's camera and root take small ids; the element entities come from the allotter above them.
-        game.options.Set(Engine::EntityIds::EntityIdsOptions{1'000'000, 0xFFFF'FFFFULL});
+        game.options.Set(TestEntityIds());
         // The test writes the frame's UiInput.
         Engine::WorldUi::UiOptions uiOptions;
         uiOptions.defaultInputMapping = false;
@@ -286,7 +290,7 @@ private:
             Kernel::SystemOptions options;
             options.name = "TestAskLayout";
             Kernel::Mount mount;
-            mount.schedule = "Main";
+            mount.schedule = std::string(O::DefaultSchedules::frame);
             mount.stage = std::string(O::DefaultSchedules::update);
             options.mounts.push_back(std::move(mount));
             setup.Registrar().AddSystem<&AskLayout>(options);
