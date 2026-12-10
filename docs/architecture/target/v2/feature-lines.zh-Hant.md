@@ -20,8 +20,8 @@
 │  ├─ I4-move #450（2026-12-09）｜ItemRequest：搬、拆、丟、撿進容器
 │  └─ 安全屋 S4 倉庫頁 #448｜▲▼ 與按鈕，不是拖放（I4-ui 改成同一套拖放，`-1210-474-i4-ui-q2-a-stash-drag`）
 ├─ 進行中（2026-12-09 使用者「全部開」）
-│  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，宣告修訂 2 等核准）
-│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，宣告修訂 1 等核准）
+│  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，2026-12-10 動工前核准，宣告修訂 4 `f3e1aa54e`，實作中）
+│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`，實作中）
 │  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip〔自動大小＋上限，用卡 2 的機制〕（local_83d2c4ed，宣告等核准；實作等 #450 重構卡、卡 1、卡 2、I4-search；拖放與「游標下是哪一格」等 picking 研究 → Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
 │  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，宣告等核准；實作等 #450 重構卡與 E2）
 │  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（local_3aa1242d，範圍擴大後修訂宣告、重交動工前核准，`-1210-472-content-size-a`；pointer 那一半拿掉、交 picking 研究，`-1210-472-drop-pointer-half`）
