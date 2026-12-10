@@ -74,10 +74,11 @@ Owner：「任務卡」移動後卡頓（主會話 2026-12-11 開，`v8-arch-gyo
 
 - 新增 `sdl_gpu.fence_reuse`（`plugins/sdl_gpu/tests/adapters/sdl/FenceReuseTests.cpp`，label gpu，不開視窗）。
   - 照 GPUDevice 的順序：fence 讀到做完就放掉，再拿下一個 command buffer。看一個 cycle 的 transfer buffer 被 Map 出幾個不同的 buffer。
-  - 判定：32 幀 ≤ 4 個。一次只有一幀在途，正常是兩個輪流用。
+  - 判定：32 幀 ≤ 4 個（具名常數：兩個輪流用＋餘量 2）。一次只有一幀在途，SDL 在下一次 submit 才收回做完的幀，所以正常是兩個輪流用；3.4.22 實測 2 個。
   - 3.4.0 的 Metal：**32 個，失敗**（`fence-reuse-sdl3.4.0.txt`）。3.4.22：通過（`fence-reuse-sdl3.4.22.txt`）。
   - 守的是「我們連結的 SDL 會把做完的幀收回」。保護的對象是 SDL 這個依賴，不是我們的程式，所以沒有我們程式裡的突變可以對應，不加突變。
 - 本機 `ctest -L "cpu|gpu|shader"`（macOS arm64，`ctest-3.4.22.txt`）：先跑出 341/342，失敗的是 `sdl_window.events`（`[sw-request-none-refused]`，dummy 上 `SetWindowResizable` 被拒，見上）。改測試後 `sdl_window.*` 3/3 通過。
+- 新增 `sdl_window: a request SDL refuses is counted and told, and tried again the next frame`（純粹 Code Review 1）：dummy 上 `resizable` 被拒，計數加 1、留下 SDL 的訊息，下一幀再送一次（AppliedRequests 不更新，照 Bevy 的 CachedWindow）。新增突變 `sw-request-refused-not-counted`，killed。
 - 突變（D184，只跑相關的）：`window_input_mutations.json` 的 `sw-ime-units-as-bytes`、`sw-ime-selection-as-length`（find 跟著改）、`sw-ime-length-not-given`、`sw-ime-codepoint-as-byte`（新增），以及被改動的測試殺掉的 `sw-text-input-ignored`，**5/5 killed**。拿掉 `sw-ime-utf16-single`、`sw-ime-windows-codepoints`：它們突變的程式已經不存在。
 
 ### 改判定的檢證
@@ -107,7 +108,16 @@ Owner：「任務卡」移動後卡頓（主會話 2026-12-11 開，`v8-arch-gyo
 
 ## 審查
 
-- 純粹 Code Review：Opus／high（普通功能，照 12-09 的試行規則不用 Fable）。結果見 PR。
+- 純粹 Code Review：Opus／high（普通功能，照 12-09 的試行規則不用 Fable；審查者自己也註明不是 Fable）。範圍是 `FenceReuseTests.cpp`、`Translate.hpp`、`WindowBackend.cpp`、`SDLWindowTests.cpp`、`SDLBuildTests.cpp`（CMake 檔照規則不讀）。
+  - 採用：
+    - 1（resizable 請求與拒絕的路徑失去測試）：加上面那個 test case 與突變。
+    - 3（`FenceReuseTests` 不是 GPUDevice 本身的順序）：定位成 SDL 行為的測試，註解改寫，不再說是 GPUDevice 的順序。
+    - 4（門檻是魔術數字）：改成具名常數。
+    - 5（REQUIRE 失敗會漏掉 device 與 video）：用 RAII 包起來。
+  - 不採用：
+    - 2（被拒的請求每幀重送）：既有的設計（`Service.hpp` 的 `AppliedRequests`，照 Bevy 的 CachedWindow `bevy_winit/src/system.rs:302`）。新測試把這個行為釘住（`[sw-request-refused-retried]`）。
+    - 4 的反向斷言（第 k 幀與 k+2 幀同一個位址）：綁到 SDL 輪替的細節。
+    - 6（`Translate` 的參數多）：範圍外的整理。
 
 ## 不屬於本線（列後續）
 

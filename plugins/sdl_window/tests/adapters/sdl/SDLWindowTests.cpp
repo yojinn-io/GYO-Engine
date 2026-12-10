@@ -472,6 +472,19 @@ TEST_CASE("sdl_window: the requests reach SDL a frame later, only when they chan
     CHECK_MESSAGE(PumpOf(*p).RefusedRequests() == 0, "[sw-request-none-refused] SDL refused nothing; the last: " << PumpOf(*p).LastRefusal());
 }
 
+TEST_CASE("sdl_window: a request SDL refuses is counted and told, and tried again the next frame") {
+    // SDL's dummy driver has no SetWindowResizable: SDL refuses the call as unsupported (SDL_video.c:3137-3143).
+    auto p = Make();
+    Frame(*p);
+    REQUIRE(PumpOf(*p).RefusedRequests() == 0);
+    ResMut<W::WindowRequest>(*p).resizable = false;
+    Frame(*p);
+    CHECK_MESSAGE(PumpOf(*p).RefusedRequests() == 1, "[sw-request-refused-counted] " << PumpOf(*p).RefusedRequests());
+    CHECK_MESSAGE(!PumpOf(*p).LastRefusal().empty(), "[sw-request-refused-told] SDL's text is kept");
+    Frame(*p);
+    CHECK_MESSAGE(PumpOf(*p).RefusedRequests() == 2, "[sw-request-refused-retried] nothing was applied, so it is asked again");
+}
+
 TEST_CASE("sdl_window: a window that cannot be made is the startup error SDL-E1") {
     // Over SDL_VIDEODRIVER (ctest sets it), then back to the dummy driver.
     REQUIRE(SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "gyo-no-such-driver", SDL_HINT_OVERRIDE));
