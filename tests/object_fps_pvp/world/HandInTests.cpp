@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <set>
@@ -684,6 +685,44 @@ TEST_CASE("world: keep seat: a player killed in its vacant seat respawns by the 
     CHECK(match.Get<PW::PlayerCombat>(player)->lifeTick == respawned.lifeTick);
     CHECK(Same(match.Get<PW::PlayerBody>(player)->feet, feet));
     CHECK(Items(match) == items);
+}
+
+// On the training ground the death rules leave a dead player's items on a corpse (inventory-i4-death declaration 4.2,
+// 4.6): killed in its vacant seat too; its user's new connection takes the player over and is sent the corpse, never
+// what is on it.
+TEST_CASE("world: keep seat: on the training ground a player killed in its vacant seat leaves a corpse; taken over, nothing on it is sent") {
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    HandInSession session(1, [stage = *training](PW::WorldOptions& options) { options.stage = stage; });
+    session.Connect(0, 1);
+    REQUIRE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1; }, 120));
+    K::World& match = session.Match();
+    const K::EntityId player = PlayerOf(match, 1);
+    K::EntityId nextItem = 7'000'001;
+    Equip(match, player, nextItem);
+    std::set<K::EntityId> held;
+    for (const K::EntityId item : *match.Get<PW::HeldItems>(player)) held.insert(item);
+    REQUIRE_FALSE(held.empty());
+    REQUIRE(session.FramesUntil([&] {
+        return std::all_of(held.begin(), held.end(), [&](const K::EntityId item) { return session.Client(0).Get<PW::Item>(item) != nullptr; });
+    }, 120));
+    session.Close(0);
+    REQUIRE(session.FramesUntil([&] { return Vacant(match, 1); }, 60));
+    match.GetMut<PW::PlayerBody>(player)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    session.Frames(2);
+    REQUIRE(match.Get<PW::PlayerCombat>(player)->life == object_fps_pvp::sim::LifeState::Dead);
+    const std::vector<K::EntityId> corpses = match.Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-vacant] the player in its vacant seat leaves a corpse");
+    std::set<K::EntityId> onCorpse;
+    for (const K::EntityId item : *match.Get<PW::HeldItems>(corpses.front())) onCorpse.insert(item);
+    CHECK_MESSAGE(onCorpse == held, "[pvp-i4death-vacant] with what it held");
+    session.Connect(0, 1);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0) && PW::OwnPlayer(session.Client(0)) == player; }, 120));
+    session.Frames(30);
+    CHECK_MESSAGE(session.Client(0).Get<PW::Corpse>(corpses.front()) != nullptr, "[pvp-i4death-corpse-seen] the corpse is sent");
+    for (const K::EntityId item : held) {
+        CHECK_MESSAGE(session.Client(0).Get<PW::Item>(item) == nullptr, "[pvp-i4death-corpse-hidden] taken over, the corpse's item is not sent: " << item);
+    }
 }
 
 TEST_CASE("world: keep seat: a seat held for hold_seconds is given up at that tick: its player departs, its user has left") {

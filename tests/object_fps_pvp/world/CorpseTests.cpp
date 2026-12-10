@@ -143,6 +143,61 @@ TEST_CASE("world: corpses: on the training ground a shot player leaves one corps
     CHECK_MESSAGE(match.World().Keys<PW::Corpse>().size() == 1U, "[pvp-i4death-corpse-once] one corpse for one death");
 }
 
+// Two deaths in one step: one shot, one fallen (two players do not shoot each other dead in one step: JudgeShots takes
+// the shots by ascending id and passes a shooter already dead).
+TEST_CASE("world: corpses: two players who die in one step leave a corpse each, by ascending id") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, WithPack());
+    const K::EntityId c = match.AddPlayer({9, 0, 8}, 0.0F);
+    const std::map<K::EntityId, std::uint32_t> heldB = HeldBy(match.World(), b);
+    const std::map<K::EntityId, std::uint32_t> heldC = HeldBy(match.World(), c);
+    // a fires its loadout's weapon: b is shot, c falls.
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.FallOut(c);
+    match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    REQUIRE(match.Combat(c).life == sim::LifeState::Dead);
+    REQUIRE(match.Combat(b).lifeTick == match.Combat(c).lifeTick);
+    std::vector<K::EntityId> corpses = match.World().Keys<PW::Corpse>();
+    std::sort(corpses.begin(), corpses.end());
+    REQUIRE_MESSAGE(corpses.size() == 2, "[pvp-i4death-both] a corpse each");
+    CHECK_MESSAGE(match.World().Get<PW::Corpse>(corpses[0])->user == match.World().Get<PW::Owner>(b)->userId, "[pvp-i4death-both] by ascending id");
+    CHECK_MESSAGE(match.World().Get<PW::Corpse>(corpses[1])->user == match.World().Get<PW::Owner>(c)->userId, "[pvp-i4death-both] by ascending id");
+    CHECK_MESSAGE(HeldBy(match.World(), corpses[0]) == heldB, "[pvp-i4death-both] each with its own items");
+    CHECK_MESSAGE(HeldBy(match.World(), corpses[1]) == heldC, "[pvp-i4death-both] each with its own items");
+}
+
+TEST_CASE("world: corpses: a player shot mid-reload: the weapon on its corpse loses the reload and is never loaded") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 60)});
+    const K::EntityId nailer = PW::ItemInSlot(match.World(), b, 1);
+    const K::EntityId nails = PW::ItemInSlot(match.World(), b, 3);
+    REQUIRE(nailer != 0);
+    REQUIRE(nails != 0);
+    match.Steer(b, Pressing(PW::kPressReload, std::numbers::pi_v<float>));
+    match.Run(1);
+    match.Steer(b, Input(std::numbers::pi_v<float>));
+    const std::uint64_t reloadEnd = match.World().Get<PW::WeaponTiming>(nailer)->reloadEndTick;
+    REQUIRE(reloadEnd != 0U);
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.Run(1);
+    match.Steer(a, Input(0.0F));
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    REQUIRE(match.World().Keys<PW::Corpse>().size() == 1);
+    const K::EntityId corpse = match.World().Keys<PW::Corpse>().front();
+    REQUIRE(match.World().Get<PW::ItemIn>(nailer)->holder == corpse);
+    CHECK_MESSAGE(match.World().Get<PW::WeaponTiming>(nailer)->reloadEndTick == 0U, "[pvp-i4death-reload] the reload is dropped");
+    // Past the reload's end: nothing loaded, the nails where they were.
+    while (TickOf(match.World()) <= reloadEnd + 2) match.Run(1);
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(nailer)->rounds == 5U, "[pvp-i4death-reload] nothing loaded");
+    CHECK(match.World().Get<PW::Stack>(nails)->count == 60U);
+    CHECK(match.World().Get<PW::ItemIn>(nails)->holder == corpse);
+}
+
 TEST_CASE("world: corpses: on the field a dead player keeps its items and leaves no corpse") {
     CorpseMatch match([](PW::WorldOptions& options) { options.stage = Field(); });
     const K::EntityId b = match.AddPlayer({5, 0, 8}, 0.0F, WithPack());
