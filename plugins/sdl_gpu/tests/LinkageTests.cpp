@@ -209,6 +209,8 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     std::vector<Stage> depthPixel;
     std::vector<Stage> depthDitherPixel;
     std::vector<Stage> prepassPixel;
+    std::vector<Stage> skyVertex;
+    std::vector<Stage> skyPixel;
     gPaired.clear();
     AddEmbedded(fullscreenVertex, {Abi::kFullscreenVertexSource});
     AddEmbedded(fullscreenPixel, {Abi::kTonemappingFragmentSource, Abi::kCopyFragmentSource, Abi::kFxaaFragmentSource,
@@ -234,6 +236,8 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     AddEmbedded(depthPixel, {Abi::kDepthFragmentSource});
     AddEmbedded(depthDitherPixel, {Abi::kDepthDitherFragmentSource});
     AddEmbedded(prepassPixel, {Abi::kPrepassNormalFragmentSource, Abi::kPrepassNormalDitherFragmentSource});
+    AddEmbedded(skyVertex, {Abi::kSkyboxVertexSource});
+    AddEmbedded(skyPixel, {Abi::kSkyboxFragmentSource, Abi::kSkyboxLinearFragmentSource});
     // Every embedded shader of a graphics pipeline is in some pair: a new one the table leaves out fails here.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {
         if (shader.stage == ShaderStage::Compute) continue;
@@ -254,9 +258,11 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     // A depth-only pipeline with a normal target takes prepass_normal.frag with the Engine's 3D vertex stage or a
     // material's own (GPUDevice.cpp).
     Check(pairs, vertex3D, prepassPixel);
+    // The sky's triangle with its two variants (GPUDevice.cpp's PipelineSkyboxFor).
+    Check(pairs, skyVertex, skyPixel);
 
 #if GYO_SDL_GPU_TEST_DXIL
-    // Every shader was found with DXIL, so no pair was skipped: 1 x 10 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 (a
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 10 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 1 x 2 (a
     // material's processed shader has a dithered variant of each).
     CHECK(fullscreenVertex.size() == 1);
     CHECK(fullscreenPixel.size() == 10);
@@ -266,7 +272,8 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     CHECK(depthVertices.size() == 8);
     CHECK(depthDitherPixel.size() == 1);
     CHECK(prepassPixel.size() == 2);
-    CHECK(pairs.checked == 377);
+    CHECK(skyPixel.size() == 2);
+    CHECK(pairs.checked == 379);
 #else
     // No DXIL in this build: none embedded, nothing to read.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {

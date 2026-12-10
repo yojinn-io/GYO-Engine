@@ -128,8 +128,11 @@ public:
     // The same with each binding's preview value (an editor's preview).
     [[nodiscard]] UiResult<UiFrame> ComposePreview(UiViewport viewport, UiText& text) const;
 
-    [[nodiscard]] UiResult<UiLayout> EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport) const;
-    [[nodiscard]] UiResult<UiLayout> EvaluatePreviewLayout(UiViewport viewport) const;
+    // The layout Compose draws and Update hits. text measures the texts an element sized by its content holds
+    // (fit_content); a text whose font is not in text measures as nothing.
+    [[nodiscard]] UiResult<UiLayout> EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport,
+                                                    UiText& text) const;
+    [[nodiscard]] UiResult<UiLayout> EvaluatePreviewLayout(UiViewport viewport, UiText& text) const;
 
     [[nodiscard]] const UiInteractionState& InteractionState() const noexcept;
 

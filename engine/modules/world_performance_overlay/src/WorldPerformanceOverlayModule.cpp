@@ -227,7 +227,8 @@ SystemResult WriteOverlayNumbers(Kernel::Res<OverlaySettings> settings, Kernel::
 // pixels of the camera's viewport. The colours the document lacks are told while its root is laid out.
 SystemResult PublishOverlayGraph(Kernel::Res<PerformanceOverlayConfig> config, Kernel::Res<PerformanceOverlayHistory> history,
                                  Kernel::Query<Kernel::With<PerformanceOverlayRoot>, Kernel::Read<Ui::UiRootState>, Kernel::Read<Ui::UiBindings>> roots,
-                                 Kernel::ResMut<PerformanceOverlayFailure> failure, Kernel::ResMut<PerformanceOverlayGraph> graph) {
+                                 Kernel::ResMut<PerformanceOverlayFailure> failure, Kernel::ResMut<PerformanceOverlayGraph> graph,
+                                 Kernel::ResMut<Ui::UiText> text) {
     const auto tellMissing = [&](std::vector<std::string> missing) {
         if (failure.Read().missingColours != missing) failure->missingColours = std::move(missing);
     };
@@ -258,7 +259,8 @@ SystemResult PublishOverlayGraph(Kernel::Res<PerformanceOverlayConfig> config, K
         return hide();
     }
     const Ui::UiBindings* bindings = roots.Get<Ui::UiBindings>(root);
-    auto layout = state->runtime->EvaluateLayout(bindings != nullptr ? bindings->Table() : Ui::UiBindingTable{}, state->viewport);
+    auto layout = state->runtime->EvaluateLayout(bindings != nullptr ? bindings->Table() : Ui::UiBindingTable{}, state->viewport,
+                                                 text.Get());
     if (!layout) return hide();
     const Ui::UiEvaluatedElement* area = nullptr;
     for (const Ui::UiEvaluatedElement& element : layout->elements) {

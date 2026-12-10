@@ -58,7 +58,14 @@ std::optional<TextureFormat> TextureFormatOf(const Image::ImageFormat image, con
     case Image::ImageFormat::Bc5:
         if (decoded) return std::nullopt;
         return TextureFormat::Bc5RgUnorm;
+    case Image::ImageFormat::Rgba16Float: return TextureFormat::Rgba16Float;
     }
+    return std::nullopt;
+}
+
+std::optional<CubeFaces> CubeOf(const Image::ImageData& image) noexcept {
+    if (image.Shape() == Image::ImageShape::Cube) return CubeFaces{image.Width(), image.LevelCount()};
+    if (image.LevelCount() == 1 && Image::IsStackedCube(image.Width(), image.Height())) return CubeFaces{image.Width(), 1};
     return std::nullopt;
 }
 
@@ -85,17 +92,30 @@ std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::Ima
                 }
             }
         }
-        const Math::Vec2 pictureSize{static_cast<float>(data->Width()), static_cast<float>(data->Height())};
+        Math::Vec2 pictureSize{static_cast<float>(data->Width()), static_cast<float>(data->Height())};
         const std::optional<TextureFormat> format = TextureFormatOf(data->Format(), key.format);
+        const std::string name = key.asset.empty() ? std::string("an image the author holds") : key.asset;
+        std::optional<TextureDesc> desc;
+        if (!format) {
+            lastRefusal_ = "a BC5 picture (a normal map's two channels) sampled decoded as colour: " + name;
+        } else if (key.shape == TextureShape::Cube) {
+            if (const std::optional<CubeFaces> cube = CubeOf(*data)) {
+                desc = TextureDesc{cube->size, cube->size, key.filter, *format, cube->levels, TextureShape::Cube};
+                pictureSize = Math::Vec2{static_cast<float>(cube->size), static_cast<float>(cube->size)};
+            } else {
+                lastRefusal_ = "a picture sampled as a cube that is neither a cube nor six faces stacked: " + name;
+            }
+        } else if (data->Shape() != Image::ImageShape::Plane) {
+            lastRefusal_ = "a cube sampled as a plane picture: " + name;
+        } else {
+            desc = TextureDesc{data->Width(), data->Height(), key.filter, *format, data->LevelCount()};
+        }
         std::optional<TextureId> id;
-        if (format) {
+        if (desc) {
             const std::span<const std::uint8_t> bytes = data->Bytes();
-            id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, *format, data->LevelCount()},
-                                 std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
+            id = textures.Create(*desc, std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
         } else {
             ++refused_;
-            lastRefusal_ = "a BC5 picture (a normal map's two channels) sampled decoded as colour: " +
-                           (key.asset.empty() ? std::string("an image the author holds") : key.asset);
         }
         found = entries_.emplace(key, Entry{id, pictureSize, std::move(holder), false}).first;
     }

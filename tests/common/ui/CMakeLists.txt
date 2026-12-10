@@ -15,7 +15,8 @@ add_test(NAME ui.contract COMMAND gyo_ui_contract_tests "--test-case=ui_contract
 set_tests_properties(ui.contract PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 # The runtime, text, world_ui, ui_render and the lobby (ui.runtime ... ui.lobby).
-add_executable(gyo_ui_tests TestMain.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp)
+add_executable(gyo_ui_tests TestMain.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
+    WrapBindingTests.cpp)
 target_link_libraries(gyo_ui_tests PRIVATE GYO::Ui GYO::WorldUi GYO::UiRender GYO::Input GYO::Window GYO::WindowCamera GYO::Camera
     GYO::Transform GYO::EntityIds GYO::WorldAsset GYO::WorldRender GYO::RenderWorld GYO::CameraRender
     gyo_test_support doctest::doctest)

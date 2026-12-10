@@ -39,7 +39,7 @@
         "render RD-15"
       ],
       "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
-      "find": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;",
+      "find": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb || format == TextureFormat::Rgba16Float;",
       "replace": "    return false;",
       "target": "gyo_render_tests",
       "cases": "render: what the colours on a target*",

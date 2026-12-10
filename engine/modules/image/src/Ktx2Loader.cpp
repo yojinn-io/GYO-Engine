@@ -1,5 +1,6 @@
 #include "engine/image/Ktx2Loader.hpp"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,6 +39,7 @@ std::optional<FormatOf> Recognised(const std::uint32_t vkFormat) noexcept {
     switch (vkFormat) {
     case kVkFormatR8G8B8A8Unorm: return FormatOf{ImageFormat::Rgba8, ColorSpace::Linear};
     case kVkFormatR8G8B8A8Srgb: return FormatOf{ImageFormat::Rgba8, ColorSpace::Srgb};
+    case kVkFormatR16G16B16A16Sfloat: return FormatOf{ImageFormat::Rgba16Float, ColorSpace::Linear};
     case kVkFormatBc5UnormBlock: return FormatOf{ImageFormat::Bc5, ColorSpace::Linear};
     case kVkFormatBc7UnormBlock: return FormatOf{ImageFormat::Bc7, ColorSpace::Linear};
     case kVkFormatBc7SrgbBlock: return FormatOf{ImageFormat::Bc7, ColorSpace::Srgb};
@@ -65,7 +67,13 @@ struct Sample final {
     std::uint32_t bitLength;
     std::uint32_t channel;
     std::uint32_t upper;
+    std::uint32_t lower = 0;
 };
+
+// The bytes of one texel block: a pixel, or a block of 4 by 4.
+std::size_t TexelBlockBytes(const ImageFormat format) noexcept {
+    return IsBlockFormat(format) ? 16 : LevelBytes(format, 1, 1);
+}
 
 // Khronos Data Format 1.3, section 5: the basic descriptor block of an image's format.
 std::vector<std::uint32_t> BasicDescriptor(const ImageFormat format, const ColorSpace space) {
@@ -97,6 +105,19 @@ std::vector<std::uint32_t> BasicDescriptor(const ImageFormat format, const Color
         bytesPlane0 = 16;
         samples = {{0, 63, 0, 0xFFFFFFFFu}, {64, 63, 1, 0xFFFFFFFFu}};
         break;
+    case ImageFormat::Rgba16Float: {
+        model = 1;  // KHR_DF_MODEL_RGBSDA
+        bytesPlane0 = 8;
+        // KHR_DF_SAMPLE_DATATYPE_FLOAT | KHR_DF_SAMPLE_DATATYPE_SIGNED; the range 1.0f down to -1.0f.
+        constexpr std::uint32_t kSignedFloat = 0x80u | 0x40u;
+        constexpr std::uint32_t kOne = 0x3F800000u;
+        constexpr std::uint32_t kMinusOne = 0xBF800000u;
+        samples = {{0, 15, 0u | kSignedFloat, kOne, kMinusOne},
+                   {16, 15, 1u | kSignedFloat, kOne, kMinusOne},
+                   {32, 15, 2u | kSignedFloat, kOne, kMinusOne},
+                   {48, 15, 15u | kSignedFloat, kOne, kMinusOne}};
+        break;
+    }
     }
     const std::uint32_t blockBytes = 24 + 16 * static_cast<std::uint32_t>(samples.size());
     const std::uint32_t transfer = space == ColorSpace::Srgb ? kTransferSrgb : kTransferLinear;
@@ -111,7 +132,7 @@ std::vector<std::uint32_t> BasicDescriptor(const ImageFormat format, const Color
     for (const Sample& sample : samples) {
         words.push_back(sample.bitOffset | (sample.bitLength << 16) | (sample.channel << 24));
         words.push_back(0);  // sample position 0, 0, 0, 0
-        words.push_back(0);  // lower
+        words.push_back(sample.lower);
         words.push_back(sample.upper);
     }
     return words;
@@ -164,16 +185,19 @@ Base::Result<ImageData, Asset::LoaderFailure<Ktx2LoaderCode>> Ktx2Loader::Load(c
     if (width == 0 || height == 0) {
         return Fail(Ktx2LoaderCode::BadHeader, "a ktx2 image is at least 1 by 1", context, Size(width, height));
     }
-    if (depth != 0 || layers != 0 || faces != 1) {
-        return Fail(Ktx2LoaderCode::BadHeader, "a ktx2 image is one 2D image: no depth, no layers, one face", context,
+    if (depth != 0 || layers != 0 || (faces != 1 && faces != 6) || (faces == 6 && width != height)) {
+        return Fail(Ktx2LoaderCode::BadHeader,
+                    "a ktx2 image is one 2D image or a cube of six square faces: no depth, no layers", context,
                     "pixelDepth=" + std::to_string(depth) + " layerCount=" + std::to_string(layers) +
-                        " faceCount=" + std::to_string(faces));
+                        " faceCount=" + std::to_string(faces) + " " + Size(width, height));
     }
+    const ImageShape shape = faces == 6 ? ImageShape::Cube : ImageShape::Plane;
     // 3
     const std::optional<FormatOf> format = Recognised(vkFormat);
     if (!format) {
         return Fail(Ktx2LoaderCode::UnsupportedFormat,
-                    "a ktx2 image is R8G8B8A8_UNORM, R8G8B8A8_SRGB, BC5_UNORM, BC7_UNORM or BC7_SRGB", context,
+                    "a ktx2 image is R8G8B8A8_UNORM, R8G8B8A8_SRGB, R16G16B16A16_SFLOAT, BC5_UNORM, BC7_UNORM or BC7_SRGB",
+                    context,
                     "vkFormat=" + std::to_string(vkFormat));
     }
     // 4
@@ -182,7 +206,7 @@ Base::Result<ImageData, Asset::LoaderFailure<Ktx2LoaderCode>> Ktx2Loader::Load(c
                     "supercompressionScheme=" + std::to_string(supercompression));
     }
     // 5
-    const bool blocks = format->format != ImageFormat::Rgba8;
+    const bool blocks = IsBlockFormat(format->format);
     if (levels > FullMipCount(width, height) || (blocks && (width % 4 != 0 || height % 4 != 0))) {
         return Fail(Ktx2LoaderCode::BadLevels,
                     "a ktx2 image has at most a full mip chain, and a block-compressed one a level 0 of whole blocks",
@@ -193,7 +217,8 @@ Base::Result<ImageData, Asset::LoaderFailure<Ktx2LoaderCode>> Ktx2Loader::Load(c
         const std::byte* const entry = p + kIndexEnd + std::size_t{i} * kLevelEntryBytes;
         const std::uint64_t offset = U64(entry);
         const std::uint64_t length = U64(entry + 8);
-        const std::size_t expected = LevelBytes(format->format, LevelExtent(width, i), LevelExtent(height, i));
+        const std::size_t expected =
+            LevelBytes(format->format, LevelExtent(width, i), LevelExtent(height, i)) * FacesOf(shape);
         if (length != expected || offset > n || length > n - offset) {
             return Fail(Ktx2LoaderCode::BadLevels, "each level of a ktx2 image is in the file, of its format's size",
                         context,
@@ -215,7 +240,7 @@ Base::Result<ImageData, Asset::LoaderFailure<Ktx2LoaderCode>> Ktx2Loader::Load(c
         const auto* const first = reinterpret_cast<const std::uint8_t*>(p + U64(entry));
         data.insert(data.end(), first, first + U64(entry + 8));
     }
-    return ImageData(width, height, format->space, format->format, levels, std::move(data));
+    return ImageData(width, height, format->space, format->format, levels, std::move(data), shape);
 }
 
 std::vector<std::byte> WriteKtx2(const ImageData& image) {
@@ -224,7 +249,8 @@ std::vector<std::byte> WriteKtx2(const ImageData& image) {
     const std::size_t dfdOffset = kIndexEnd + std::size_t{levels} * kLevelEntryBytes;
     // dfdTotalSize, then the block.
     const std::size_t dfdBytes = 4 + descriptor.size() * 4;
-    const std::size_t alignment = image.Format() == ImageFormat::Rgba8 ? 4 : 16;
+    // lcm(4, the texel block's bytes): every block's bytes are 4, 8 or 16.
+    const std::size_t alignment = std::max<std::size_t>(4, TexelBlockBytes(image.Format()));
     // The levels from the smallest (the last) to level 0.
     std::vector<std::size_t> offsets(levels);
     std::size_t end = dfdOffset + dfdBytes;
@@ -235,12 +261,13 @@ std::vector<std::byte> WriteKtx2(const ImageData& image) {
     std::vector<std::byte> out(end, std::byte{0});
     for (std::size_t i = 0; i < sizeof(kIdentifier); ++i) out[i] = static_cast<std::byte>(kIdentifier[i]);
     PutU32(out, 12, VkFormatOf(image.Format(), image.GetColorSpace()));
-    PutU32(out, 16, 1);  // typeSize: 1 for 8-bit channels and for block formats
+    // typeSize: 1 for 8-bit channels and for block formats, 2 for half floats.
+    PutU32(out, 16, image.Format() == ImageFormat::Rgba16Float ? 2 : 1);
     PutU32(out, 20, image.Width());
     PutU32(out, 24, image.Height());
     PutU32(out, 28, 0);  // pixelDepth
     PutU32(out, 32, 0);  // layerCount
-    PutU32(out, 36, 1);  // faceCount
+    PutU32(out, 36, image.Faces());  // faceCount
     PutU32(out, 40, levels);
     PutU32(out, 44, 0);  // supercompressionScheme
     PutU32(out, 48, static_cast<std::uint32_t>(dfdOffset));

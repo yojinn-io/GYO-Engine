@@ -334,18 +334,19 @@ N::Codec<MatchInfo> MatchInfoCodec() {
                 w.Value(static_cast<std::uint8_t>(v.phase));
                 w.Value(v.startTick);
                 w.Value(v.matchId);
+                w.Value(v.legsPlayed);
             },
             [](N::NetReader& r, MatchInfo& v) {
                 std::uint8_t phase = 0;
                 if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamRulesId) || !ReadId(r, v.stageId) || !r.Value(v.rulesDigest) ||
                     !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick) ||
-                    !r.Value(v.matchId)) {
+                    !r.Value(v.matchId) || !r.Value(v.legsPlayed)) {
                     return false;
                 }
                 v.phase = static_cast<MatchPhase>(phase);
                 return true;
             },
-            9};
+            10};
 }
 
 // ---- The body's shape and the queries against the walls
@@ -1356,11 +1357,14 @@ struct ItemStates final {
 // only them). Each: every such player goes on its own. Together: they go in one step, once every one of them is ready.
 // Once the leg has ended, a player there without a record (seated after the leg ended) goes at once. Going is an
 // EndRound for its user, in ascending id (one in a vacant seat too: SettleRounds makes it depart). SettleRounds takes a
-// player away in the step it settles it, so each step finds only those not settled yet. The first phase plays one leg:
-// after it the players leave (the next leg is the second phase's, E2).
+// player away in the step it settles it, so each step finds only those not settled yet.
+// With a next leg (NextLeg::exists; safehouse-phase2 declaration E2-J3, Q-E2-1 A): nobody's game ends. Once the leg has
+// ended and every player that set off goes, in either departure rule, the next leg is due (once): the users of the
+// connected players are those it waits for, and an EndRound for each user in a vacant seat makes its player depart (its
+// seat is no longer held, E2-J4). A player seated after the leg ended is not waited for: it comes along.
 K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<SeatedPlayers> seated,
                        K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Query<K::Read<DepartureRecord>> departed,
-                       K::Query<K::Read<PlayerInput>> inputs, K::MessageWriter<EndRound> ends) {
+                       K::Query<K::Read<PlayerInput>> inputs, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends) {
     const auto goes = [&](const K::EntityId id, const Owner& owner) {
         if (seated->vacant.contains(owner.userId)) return true;
         const PlayerInput* input = inputs.Get<PlayerInput>(id);
@@ -1376,6 +1380,18 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
         if (goes(id, owner)) ++going;
     });
     const bool everyone = going == setOff;
+    if (next.Read().exists) {
+        if (next.Read().due || !leg->ended || !everyone) return {};
+        NextLeg& moving = next.Get();
+        moving.due = true;
+        std::set<std::uint64_t> connected;
+        players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) {
+            if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);
+        });
+        moving.expect.assign(connected.begin(), connected.end());
+        for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user});
+        return {};
+    }
     std::set<std::uint64_t> users;
     players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
         if (departed.Contains(id)) {
@@ -2227,6 +2243,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         r.Component<PlayerName>({.name = "PlayerName"});
         N::NetEntry(setup).Replicate<PlayerName>("PlayerName", PlayerNameCodec());
     }
+    // The next leg (E2-J2), after the names: EndLeg (every networked end, run at the Match) reads it.
+    r.Resource<NextLeg>({.name = "NextLeg"});
     if (end == WorldEnd::Match) {
         r.Resource<PlayerNames>({.name = "PlayerNames"});
         K::SystemOptions name = FrameSystem("NamePlayers", update, N::OnServer());
@@ -2256,6 +2274,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
+        world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
         world.SetResource(ActiveRules{options.content->rules.teamRules[played.teamRules].id, options.content->rules.stages[played.stage].id, played.digest});
         // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
         // both ends (net's Placed: the Match attaches them, it never spawns them).
@@ -2281,6 +2300,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
             info.sceneDigest = sceneDigest;
             info.characterDigest = options.content->characterDigest;
             info.matchId = options.matchId;
+            info.legsPlayed = options.legsPlayed;
         }
         if (end == WorldEnd::Match && options.expectUsers.empty()) info.phase = MatchPhase::Playing;
         world.SetResource(std::move(info));
@@ -2296,6 +2316,22 @@ WT::WorldTimeOptions StepsAfterGenerating() {
     WT::WorldTimeOptions time;
     time.fixedStepConditions.push_back(O::AfterGenerating());
     return time;
+}
+
+// The options the Match's World is built with: with an expedition's progress, its leg, the users its start waits for,
+// whether the Match moves on from it and how many legs it played before (WorldOptions::expedition).
+WorldOptions OnProgressLeg(WorldOptions options) {
+    if (!options.expedition) return options;
+    const ExpeditionProgress& progress = *options.expedition;
+    const ExpeditionContent& expedition = options.content->expeditions[progress.expedition];
+    const ExpeditionContent::Leg& leg = expedition.legs[progress.leg];
+    options.arena = leg.arena;
+    options.stage = leg.stage;
+    options.expectUsers = progress.expectUsers;
+    options.movesOn = LegAfter(expedition, progress.leg).has_value() &&
+                      !options.content->RulesOf(WorldEnd::Match, options.teamRules, leg.stage).tables.entry.carried;
+    options.legsPlayed = progress.legsPlayed;
+    return options;
 }
 
 O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
@@ -2315,7 +2351,11 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
         world.options.Set(std::move(rollback));
     }
     world.build = [options = std::move(options), role](O::WorldSetup& setup) {
-        BuildWorld(setup, options, role == N::NetRole::Server ? WorldEnd::Match : WorldEnd::Client);
+        if (role == N::NetRole::Server) {
+            BuildWorld(setup, OnProgressLeg(options), WorldEnd::Match);
+        } else {
+            BuildWorld(setup, options, WorldEnd::Client);
+        }
     };
     return world;
 }
@@ -2323,6 +2363,23 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
 } // namespace
 
 O::WorldDescription MatchWorld(WorldOptions options) { return Describe(std::move(options), N::NetRole::Server); }
+
+Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content, ExpeditionProgress& progress) {
+    const NextLeg* next = std::as_const(product.World("Game").GetWorld()).Resource<NextLeg>();
+    if (next == nullptr || !next->due) return false;
+    const std::optional<std::size_t> after = LegAfter(content.expeditions[progress.expedition], progress.leg);
+    GYO_ASSERT(after.has_value() && "NextLeg is due only when the expedition has a leg after this one");
+    // The description reads progress as it builds the World: moved on first, put back when it cannot be built.
+    ExpeditionProgress before = progress;
+    progress.leg = *after;
+    progress.expectUsers = next->expect;
+    ++progress.legsPlayed;
+    if (auto replaced = product.ReplaceWorld("Game", {}); !replaced) {
+        progress = std::move(before);
+        return Base::Err(std::move(replaced).error());
+    }
+    return true;
+}
 O::WorldDescription ClientWorld(WorldOptions options) { return Describe(std::move(options), N::NetRole::Client); }
 
 O::WorldDescription LocalWorld(WorldOptions options) {

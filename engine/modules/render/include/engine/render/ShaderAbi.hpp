@@ -392,12 +392,16 @@ struct GpuView final {
     // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
     GpuFog fog;
     GpuColorGrading grading;
+    // The environment light (C declaration 4.3 point 4): x its intensity, y its specular cube's last level, z 1 with one
+    // (else 0), w 0; and the rows of its cubeFromWorld rotation (w 0).
+    float environment[4];
+    float environmentRotation[3][4];
     // After them (E declaration E.6.2 point 5): the camera's view from clip (its projection's inverse; Matrix4's
     // values in storage order, HLSL's row_major float4x4 for mul(v, M)), which turns a depth back into view space.
     float viewFromClip[16];
 };
-static_assert(sizeof(GpuView) ==
-              64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) + 16 * sizeof(float));
+static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) +
+                                     sizeof(float[4]) + sizeof(float[3][4]) + 16 * sizeof(float));
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -410,6 +414,15 @@ struct GpuPointLight final {
 static_assert(sizeof(GpuPointLight) == 64);
 // A view's lighting as its first buffer holds it (at most kMaxDirectionalLights directional lights: the view holds no
 // more, ViewLighting).
+// The rows of a rotation's upper 3 x 3 (w 0), as the shaders turn a direction (three dots): matrix is column-major
+// (MakeRotation), row r's column c at values[c * 4 + r].
+inline void RotationRows(const Math::Matrix4& matrix, float (&rows)[3][4]) noexcept {
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) rows[r][c] = matrix.values[c * 4 + r];
+        rows[r][3] = 0.0F;
+    }
+}
+
 [[nodiscard]] inline GpuView ToGpu(const ViewLighting& lighting) noexcept {
     GpuView out{};
     out.cameraPositionExposure[0] = lighting.cameraPosition.x;
@@ -453,6 +466,15 @@ static_assert(sizeof(GpuPointLight) == 64);
     }
     out.fog = ToGpu(lighting.fog);
     out.grading = ToGpu(lighting.grading);
+    if (lighting.environment) {
+        const ViewEnvironment& e = *lighting.environment;
+        out.environment[0] = e.intensity;
+        out.environment[1] = static_cast<float>(e.specularLevels - 1);
+        out.environment[2] = 1.0F;
+        RotationRows(Math::MakeRotation(e.cubeFromWorld), out.environmentRotation);
+    } else {
+        for (std::size_t r = 0; r < 3; ++r) out.environmentRotation[r][r] = 1.0F;
+    }
     for (std::size_t v = 0; v < 16; ++v) out.viewFromClip[v] = lighting.viewFromClip.values[v];
     return out;
 }
@@ -608,6 +630,38 @@ struct TonemappingParameters final {
 static_assert(sizeof(TonemappingParameters) == 16 + sizeof(GpuColorGrading));
 [[nodiscard]] inline TonemappingParameters ToParameters(const std::uint8_t method, const ViewColorGrading& grading) noexcept {
     return TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}, ToGpu(grading)};
+}
+
+// ---- The sky (C declaration 4.3 point 3; Design Invariant RD-30; RenderCommands.hpp's PassSkybox): the Engine's own
+// vertex stage (one triangle over the viewport at the far plane) and fragment stage, by the target's colour space:
+// bytes (tonemapped with the pass's curve and grading and encoded) or linear light. Its one texture the cube (t0 / s0);
+// its parameters the camera's clip to view space by its columns, the rows of the cube's direction of a view direction,
+// a float4 (lane 0 the brightness times the exposure, lane 1 the tonemapping method's value), the colour grading.
+inline constexpr std::string_view kSkyboxVertexSource = "skybox.vert.hlsl";
+inline constexpr std::string_view kSkyboxFragmentSource = "skybox.frag.hlsl";
+inline constexpr std::string_view kSkyboxLinearFragmentSource = "skybox_linear.frag.hlsl";
+// The sky's cube (t0 / s0 in space2) and its parameters (b0 in space3), as Skybox.hlsli declares them.
+inline constexpr std::uint32_t kSkyboxCubeSlot = 0;
+inline constexpr std::uint32_t kSkyboxParametersSlot = 0;
+struct SkyboxParameters final {
+    float viewFromClip[4][4];
+    float cubeFromView[3][4];
+    float brightnessTonemapping[4];
+    GpuColorGrading grading;
+};
+static_assert(sizeof(SkyboxParameters) == 64 + 48 + 16 + sizeof(GpuColorGrading));
+// worldFromView and lighting: the pass's the sky is drawn in (Pass3D's; the lighting's curve and grading).
+[[nodiscard]] inline SkyboxParameters ToParameters(const PassSkybox& sky, const Math::Matrix4& worldFromView, const ViewLighting& lighting) noexcept {
+    SkyboxParameters out{};
+    for (std::size_t c = 0; c < 4; ++c) {
+        for (std::size_t r = 0; r < 4; ++r) out.viewFromClip[c][r] = sky.viewFromClip.values[c * 4 + r];
+    }
+    // cubeFromView = rotation(cubeFromWorld) * worldFromView, its upper 3 x 3 (directions: no translation).
+    RotationRows(Math::Multiply(Math::MakeRotation(sky.cubeFromWorld), worldFromView), out.cubeFromView);
+    out.brightnessTonemapping[0] = sky.brightness;
+    out.brightnessTonemapping[1] = static_cast<float>(lighting.tonemapping);
+    out.grading = ToGpu(lighting.grading);
+    return out;
 }
 
 // ---- The copy pass (render-pipeline D declaration 2.3 point 2; Compose.hpp's CopyPass): a full-screen fragment shader of
