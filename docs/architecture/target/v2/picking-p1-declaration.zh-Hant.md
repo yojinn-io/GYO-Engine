@@ -1,6 +1,6 @@
 # 事前宣告：picking P1——`picking` 函式庫（型別與 `StepPicking` 純函式）（`v8-arch-gyo2-picking-p1`）
 
-更新：2026-12-10（新頁）。Owner：架構（GYO2 主會話開的任務卡，HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。**狀態：實作中（2026-12-10 使用者動工前核准修訂 0，Q1＝A；原話「核准 #485，Q1 選 A；#482 選 B」，主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`）**。
+更新：2026-12-10（新頁）。Owner：架構（GYO2 主會話開的任務卡，HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。**狀態：實作完成、待合併前核准（修訂 2 照兩份審查改了實作與本頁，改動見修訂紀錄與第 4.7 節 D9～D12）。動工前核准：2026-12-10 使用者核准修訂 0，Q1＝A；原話「核准 #485，Q1 選 A；#482 選 B」，主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`）**。
 屬上段（新 Module 的公開介面：指標、命中、事件型別、`StepPicking` 的契約），所以先交宣告、核准後才寫程式。
 
 上層：picking 研究 #479 修訂 9（分支 `claude/angry-proskuriakova-41be18`，`docs/architecture/target/v2/research/picking-module-research.zh-Hant.md`）的收尾摘要與第 8 節 P1 列。Q1～Q7、Q4-補都已由使用者定（研究頁第 9 節；HANDOFF `v8-arch-gyo2-1210-479-*`），本頁不重開。
@@ -199,15 +199,16 @@ struct StepInput final {
    4. 同一指標的命中依 `PickOrder` 分組（相同的併在一起），組內依 `depth` 由小到大、相同時照輸入的先後（穩定排序）（`:242-262`）。
    5. 從 `PickOrder` 最大的組往下走：`pickableOf` 給 `nullopt` 的實體算 hover、擋住；有 `Pickable` 的，`hoverable` 才進 hover，`blocksLower` 就停（`:265-299`）。hover 的結果照走的順序存（最上面的在前）。
    6. 抓住中的指標，hover 換成只有抓住的那一個（`:188-195`）。
-   7. 記下這一幀每個 hover 實體的祖先集合（沿 `parentOf`；上一幀已記的沿用，`events.rs:644-690` 的 `HoveredEntityAncestors`）。
-3. **hover 事件**（`events.rs:846-1043`）。指標依 `PointerId` 由小到大，各自：
-   1. 上一幀 hover、這一幀不 hover 的每個實體（照上一幀的順序）：`PointerWentOut` → 它與它的祖先中、這一幀不再被 hover 也不是這一幀 hover 實體之祖先的，各一則 `PointerLeft`（祖先用**上一幀**記下的集合；由內往外；同一幀同一指標不重複）→ 每個鍵：若它在「拖過」裡，每個被拖的實體一則 `DragLeft`，並從「拖過」移除（Bevy 不看「拖過」一律送，`events.rs:916-931`；D6 之下被拖的本身不在「拖過」，不能收到 `DragLeft`）。
-   2. 這一幀 hover 的每個實體（照 hover 的順序）：若有拖、而且它不在「拖過」裡、而且它不是被拖的實體本身（Q1，第 12 節）→ 每個被拖的實體一則 `DragEntered`，並加進「拖過」。若上一幀沒 hover 它 → 它與它的祖先中、上一幀不被 hover 也不是上一幀 hover 實體之祖先的，各一則 `PointerEntered`（由外往內；不重複）→ `PointerWentOver`。
+   7. 記下這一幀每個 hover 實體的祖先集合（沿 `parentOf`；上一幀已記的沿用，`events.rs:644-690` 的 `HoveredEntityAncestors`）；另記一份照這一幀 `ChildOf` 走的，給 `IsHovered`（第 4.4 節）。
+   還沒收過輸入的指標（只有抓住）不建 hover（修訂 2）。
+3. **hover 事件**（`events.rs:846-1043`）。所有指標先跑完第 1 段，再一起跑第 2 段（`events.rs:768-770`，修訂 2）；同一段裡指標依 `PointerId` 由小到大。這一幀拖要結束的鍵（它的 `Release`，或這個指標的 `Cancel`）在這一步不動「拖過」，留給結束時送 `Dropped`／`DragLeft`（D9）：
+   1. 上一幀 hover、這一幀不 hover 的每個實體（照上一幀的順序）：`PointerWentOut` → 它與它的祖先中、這一幀不再被 hover 也不是這一幀 hover 實體之祖先的，各一則 `PointerLeft`（祖先用**上一幀**記下的集合；由內往外；同一幀同一指標不重複）→ 每個鍵：若它在「拖過」裡，每個被拖的實體一則 `DragLeft`，並從「拖過」移除（Bevy 不看「拖過」一律送，`events.rs:916-931`；D6 之下被拖的本身不收 `DragLeft`）。
+   2. 這一幀 hover 的每個實體（照 hover 的順序）：若有拖：已在「拖過」裡的只換成這一幀的 hit（Bevy 每幀 `insert`，`events.rs:955-960`）；不在的加進「拖過」，每個被拖的實體一則 `DragEntered`，被拖的實體本身除外（Q1，第 12 節）。「拖過」是每個鍵一份的成員集合，可以含被拖的實體本身；排除本身是在每一則拖的事件上做（D6）。若上一幀沒 hover 它 → 它與它的祖先中、上一幀不被 hover 也不是上一幀 hover 實體之祖先的，各一則 `PointerEntered`（由外往內；不重複）→ `PointerWentOver`。
 4. **輸入事件**（`events.rs:1044-1312`），照輸入的順序：
    - `Press`：先丟掉超過連擊間隔的連擊紀錄；對這一幀 hover 的每個實體：`count`＝它的連擊紀錄＋1（沒有就 1），寫回紀錄，`PointerPressed{count}`，記下「從它開始按」（位置、時間、hit）。
    - `Release`：先丟掉超過連擊間隔的連擊紀錄；對**上一幀** hover 的每個實體（Bevy 的理由：觸控放開那一幀已經沒有 hover，`events.rs:805-809`）：若它是「從它開始按」的、**而且它沒有成為拖**（Q5 A）→ `PointerClicked{count, duration}`；然後一律 `PointerReleased`。接著每個被拖的實體：對「拖過」的每個實體一則 `Dropped` → `DragEnded{cancelled=false}` → 對「拖過」的每個實體一則 `DragLeft`。最後清掉這個鍵的按、拖、拖過。
    - `Move`：`delta` 為零就略過（`events.rs:1168-1170`）。每個鍵：對每個「從它開始按」而還沒成為拖的實體，若這一則的位置離按下的位置**超過**門檻（`> dragThreshold`，Godot `viewport.cpp:2072`）→ 成為拖：起點＝按下的位置，`DragStarted{modifiers＝這一則的}`，丟掉它的連擊紀錄，對這一幀 hover 中不是它本身的實體各一則 `DragEntered` 並加進「拖過」。接著對每個被拖的實體：位置相對上次沒變就略過，否則 `Dragged{distance＝離起點, delta＝離上次}`，再對 hover 中不是它本身的實體各一則 `DraggedOver`。最後對 hover 的每個實體一則 `PointerMoved`。
-   - `Cancel`：每個鍵、每個被拖的實體一則 `DragEnded{cancelled=true}`，再對「拖過」的每個實體一則 `DragLeft`（第 3 步已送過的不會再在「拖過」裡）；最後對**上一幀** hover 的每個實體一則 `PointerCancelled`——這一則是這次取消的最後一則（Bevy：「`PointerCancel` 之後那個指標沒有別的事件」，`events.rs:786-787`）；清掉這個指標所有鍵的按、拖、拖過。之後的輸入照常處理（下一則 `Press` 是新的手勢；Bevy 的程式也照常處理）。
+   - `Cancel`：每個鍵、每個被拖的實體一則 `DragEnded{cancelled=true}`，再對「拖過」的每個實體一則 `DragLeft`（第 3 步不動結束中的鍵的「拖過」，所以 `DragLeft` 都在這裡送，順序和 `Release` 一樣是 `DragEnded` → `DragLeft`）；最後對**上一幀** hover 的每個實體一則 `PointerCancelled`——這一則是這次取消的最後一則（Bevy：「`PointerCancel` 之後那個指標沒有別的事件」，`events.rs:786-787`）；清掉這個指標所有鍵的按、拖、拖過。之後的輸入照常處理（下一則 `Press` 是新的手勢；Bevy 的程式也照常處理）。
 5. 每則事件的 `path`：從 `target` 沿 `parentOf` 往上到沒有父為止，走到已經走過的實體就停（`ChildOf` 有環時，和 #481 的傳播走同一條路，第 5.7 節）；`target` 已不存在時 `parentOf` 給 `nullopt`，`path` 是空的。
 
 **Bevy 的跨幀順序**（`events.rs:776-787`）由上面的規則自然成立：Over → Entered → Moved → Left → Out；Pressed → Clicked → Released；DragStarted → Dragged → DragEnded；DragEntered → DraggedOver → Dropped → DragLeft。
@@ -221,12 +222,12 @@ struct StepInput final {
 | 每個指標：位置、這一幀與上一幀的 hover（照順序，含 hit）、祖先集合、抓住 | Bevy `HoverMap`、`PreviousHoverMap`、`PointerCaptureMap`、`PointerLocation` |
 | 每個指標每個鍵：從它開始按（位置、時間、hit）、連擊紀錄（時間、次數）、拖（起點、上次位置）、拖過（hit） | Bevy `PointerButtonState`（`events.rs:619-640`） |
 
-查詢（UI、2D、3D 一樣用；全部指標彙總，同 Bevy 的 `Hovered`）：
+查詢（UI、2D、3D 一樣用；全部指標彙總，Bevy 的 `Hovered`／`DirectlyHovered` 只看滑鼠，D11）：
 
 | 查詢 | 意思 | 對照 |
 |---|---|---|
 | `IsDirectlyHovered(state, e)` | 某個指標這一幀直接 hover `e` | Bevy `DirectlyHovered`（`hover.rs:428-441`） |
-| `IsHovered(state, e)` | `e` 或它的子孫被直接 hover（CSS `:hover`） | Bevy `Hovered`（`hover.rs:400-421`） |
+| `IsHovered(state, e)` | `e` 或它的子孫被直接 hover（CSS `:hover`）；祖先照這一幀的 `ChildOf`（修訂 2） | Bevy `Hovered`（`hover.rs:400-421`） |
 | `IsPressed(state, e)` | 某個指標的某個鍵從 `e` 開始按、還按著（移出去也算；Q3 A，`:active`） | Bevy widget 的 `Pressed`；不是 `PickingInteraction::Pressed` |
 | `Hovered(state, pointer)` | 這個指標這一幀 hover 的實體與 hit（最上面的在前） | Bevy `HoverMap` |
 
@@ -266,12 +267,16 @@ struct GestureSettings final {
 |---|---|---|---|---|---|
 | D1 | 狀態機是純函式 | System（`events.rs:816`） | GYO 的 `ui`／`timeline` 都是「純函式庫＋World 端」；不開 World 就能測每個順序 | P2 要把 Query 包成 `EntityLookup` | P2 約 20 行 |
 | D2 | `PickOrder` 三個整數 | `f32`，UI 加 0.5（`backend.rs:110-115`） | 研究頁第 4.3 節：同一台相機上多份 UI 的先後裝不進 0.5 | backend 填三個數 | 0 |
-| D3 | 事件順序固定：指標依 `PointerId`、hover 實體依排序、Entered 由外往內、Left 由內往外 | `HashMap` 的順序（`hover.rs:64`、`events.rs:861-916`） | 決定性；Entered／Left 的方向照 DOM（`pointerenter` 從祖先往下、`pointerleave` 從目標往上） | 無（Bevy 不保證順序，任何固定順序都和它相容） | 0 |
+| D3 | 事件順序固定：指標依 `PointerId`、hover 實體依排序、Entered 由外往內、Left 由內往外 | `HashMap` 的順序（`hover.rs:64`、`events.rs:861-916`） | 決定性；Entered／Left 的方向照 DOM（`pointerenter` 從祖先往下、`pointerleave` 從目標往上） | 無。Bevy 有固定的只是段落：所有指標的 Out 段在前、Over 段在後（`events.rs:768-770`），這裡照做（修訂 2；修訂 0 寫「任何固定順序都相容」不對，設計審查 S1）；段內的順序 Bevy 不保證 | 0 |
 | D4 | 拖有門檻、拖後不發 click、拖開始時丟掉連擊紀錄 | 無門檻、照樣 click（`events.rs:1091-1112`、`:1167-1195`） | Q5 A（使用者）；連擊紀錄不丟的話，拖完立刻再按會算成第 2 次 | 無 | 0 |
 | D5 | 取消時送 `DragEnded{cancelled=true}` 與 `DragLeft`，最後送 `PointerCancelled` 給**上一幀** hover | 送給當下 hover（同一幀已清空，送不到），拖被清掉卻沒有 `DragEnd`（`hover.rs:231-244`、`events.rs:1294-1311`）〔讀碼推論〕 | 研究頁第 4.4 節要「拖著時另送 `DragEnded`、沒有 `Dropped`」，I4-ui 要分「放在外面」和「取消」（#474 第 4.3 節）；目標用上一幀 hover，理由同 `Release` | 多一個 `cancelled` 欄位 | 0 |
-| D6 | 被拖的實體本身不收 `DragEntered`／`DraggedOver`／`Dropped`（Q1，第 12 節） | 拖開始時與 `DragOver` 排除本身（`events.rs:1197-1201`、`:1236-1240`），但 hover 迴圈不排除（`:955-972`），下一幀起本身會收 `DragEnter`、放開時收 `DragDrop` | Bevy 自己前後不一；照它明寫的兩處排除。連帶：hover 離開時的 `DragLeft` 只送給在「拖過」裡的（Bevy 一律送，`events.rs:916-931`） | 無 | 0 |
+| D6 | 被拖的實體本身不收 `DragEntered`／`DraggedOver`／`Dropped`／`DragLeft`（Q1，第 12 節）；排除在每一則事件上做（一個判斷 `IsDragPair`），「拖過」本身不排除 | 拖開始時與 `DragOver` 排除本身（`events.rs:1197-1201`、`:1236-1240`），但 hover 迴圈不排除（`:955-972`），下一幀起本身會收 `DragEnter`、放開時收 `DragDrop` | Bevy 自己前後不一；照它明寫的兩處排除。連帶：hover 離開時的 `DragLeft` 只送給在「拖過」裡的（Bevy 一律送，`events.rs:916-931`） | 無 | 0 |
 | D7 | `PointerInput` 帶 `modifiers`、`time` | 沒有；時間用 `Instant::now()`（`events.rs:835`） | `modifiers`：研究頁第 4.2 節（Shift 拖）；`time`：D1 的「純」，連擊用輸入的時間 | P2 從 `input` 的事件填 | P2 幾行 |
 | D8 | 指標由第一則輸入產生，P1 沒有「拿掉指標」 | 指標是實體，despawn 時清掉（`hover.rs:197-224`） | 現在只有滑鼠；觸控加進 `input` 時再加（研究頁第 4.2 節） | 觸控那張卡要加一個動作或清除函式 | 那時約 1 h |
+| D9 | 拖在某一幀結束（`Release` 或 `Cancel`）時，`Dropped`／`DragLeft` 送給**上一幀**的「拖過」：那個鍵在第 3 步不剪「拖過」；順序一律 `Dropped` → `DragEnded` → `DragLeft` | 第 3 步先照這一幀 hover 剪「拖過」，`Release` 再對剩下的送 `DragDrop`（`events.rs:916-931`、`:1128-1160`） | Bevy 自己說觸控放開那一幀沒有 hover（`:805-809`），所以 `Release`／`Click` 用上一幀；`DragDrop` 卻用這一幀，觸控拖放就永遠送不出 `DragDrop`，而且同一則 `Release` 用了兩個幀。取消時 Bevy 的順序也因此變成 `DragLeave` 在 `DragEnd` 前（純粹審查 H1、M2；設計審查 N4） | 無 | 0 |
+| D10 | 連擊次數在 `Press` 定，`PointerClicked::count` 用那一次按的 | `Release` 時再算，第二下按超過間隔才放，`PointerPress` 是 2、`PointerClick` 是 1（`events.rs:1087-1100`） | 同一個手勢兩個數字不一致；系統的雙擊看的是兩次按下的間隔（Windows 在第二次按下時就送 `WM_LBUTTONDBLCLK`）〔未逐字確認文件〕（純粹審查 M5） | 無 | 0 |
+| D11 | `IsHovered`／`IsDirectlyHovered` 彙總所有指標 | 只看滑鼠（`hover.rs:470`、`:500`） | 只看滑鼠是寫死的產品規則；要只看某個指標，用 `Hovered(state, pointer)`（設計審查 S2） | 無 | 0 |
+| D12 | 同一個實體在一幀裡被命中多次，留排序最前面的那一次 | 後寫的蓋掉前面的（`hover.rs:265-299` 的 `insert`） | hover 的 hit 應該是最上面那一次的；零膠水（設計審查 N1） | 無 | 0 |
 
 合起來：P1 本身沒有膠水；P2 的接合點是 `EntityLookup`（D1）與 `PointerInput` 的兩個欄位（D7）。
 
@@ -321,7 +326,13 @@ struct GestureSettings final {
 | 19 | 被拖的實體本身不收 `DragEntered`／`DraggedOver`／`Dropped`，連續幾幀都一樣 | D6（Q1） |
 | 20 | `DragStarted::modifiers` 是讓它成為拖的那一則移動的 | D7 |
 | 21 | 從沒收過輸入的指標，命中不算 | `events.rs:858-864` |
-| 22 | 同樣的狀態與輸入跑兩次，事件逐則相同（決定性） | PK-1 |
+| 22 | 同樣的狀態與輸入跑兩次，事件逐則相同；命中的組調換到達的先後也一樣（決定性；修訂 2 加後半，設計審查 N8） | PK-1 |
+| 23 | 觸控拖到某處，放開那一幀沒有命中：仍送 `Dropped` 給上一幀的目標；`DragEnded` 在 `DragLeft` 前 | D9 |
+| 24 | `Dropped`／`DragLeft` 的 hit 是上一幀的，不是進入時的 | D9；`events.rs:955-960` |
+| 25 | 兩個指標一出一進同一個實體：所有指標的 Out 在 Over 前 | D3；`events.rs:768-770` |
+| 26 | hover 中換了父：`IsHovered` 照這一幀的 `ChildOf` | `hover.rs:470-474` |
+| 27 | 第二下按住超過間隔才放：`PointerClicked::count` 仍是 2 | D10 |
+| 28 | 收輸入前就抓住的指標：第一則輸入那一幀才有 hover，`PointerEntered`／`PointerWentOver` 成對 | 純粹審查 M3 |
 
 ## 8. 突變、改判定的檢證、停止條件
 
@@ -390,3 +401,4 @@ PR：本 draft PR（base `gyo2`）同一條線；核准後實作接著推。#481
 
 - 2026-12-10：新頁（修訂 0）。
 - 2026-12-10 修訂 1：動工前核准（範圍＝修訂 0 全部），Q1＝A 定案；狀態改為實作中。內容不變。
+- 2026-12-10 修訂 2：照設計審查（Opus／high）與純粹 Code Review（Fable／high）改實作與本頁：第 4.3 節第 2 步（只有抓住的指標不建 hover、另記當下的祖先）、第 3 步（所有指標先 Out 再 Over；結束中的鍵不剪「拖過」；已在「拖過」的換新 hit）、取消的 `DragLeft` 順序；第 4.4 節 `IsHovered` 照當下的 `ChildOf`；第 4.7 節 D3 改寫、D6 補 `DragLeft` 與做法、加 D9～D12；第 7 節加第 23～28 條、第 22 條加後半。沒改的審查意見與理由在合併前核准頁。
