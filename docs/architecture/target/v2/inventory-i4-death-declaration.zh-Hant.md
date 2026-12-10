@@ -14,6 +14,8 @@
 
 修訂 4（2026-12-10）：Q2 定為 D（使用者在 side chat 選 D，理由：System 該涵蓋的是一大類，不是單一功能，類比微服務治理裡把細粒度服務用 group 組起來；S11 的改寫稿使用者回「S11 照稿」；主會話 HANDOFF `v8-arch-gyo2-1210-476-s11-rewrite-approved`，gyo2 `9954d10bc`）。D：新的「物品搬動」set `ItemMoveSet`，`LeaveCorpses` 與 `MoveItems` 都加入。排法照本卡對 side chat 原稿的更正：set 只宣告 after = {`JudgeShots`}，成員之間明寫 `LeaveCorpses` → `MoveItems`，`MoveItems` 照舊在 `JudgeInteractions` 之後，不加同步點；`Depart` 只共用函式。改第 0、3.1、4.4、4.5、5、7、8、9、10 節與 I4 統合 S11；並更正第 4.5 節原寫的「搜的人同一步看到的是已經在屍體上的件」（C 也錯）：屍體在該步 PostUpdate 結尾的同步點才出現，翻找從下一步起。
 
+修訂 5（2026-12-10，實作中補記；不改形狀）：(1) 第 4.7 節補一個條件：顯示的 tick 還沒到 `Corpse::tick` 不畫屍體。別的玩家照內插的時間軸顯示、比確認的狀態晚幾步，屍體（確認的狀態）會比「玩家顯示成死的」先到，沒有這條件會有幾格同時畫活著的玩家和屍體；`(顯示的 tick − Corpse::tick)` 為負時本來就沒有姿勢可取。(2) 第 7.3 節的 `pvp-i4death-every-tick` 不加：死者在死的那一步已經把直屬的件都交給屍體，之後死著的每一步身上都是空的，`LeaveOnCorpse` 什麼都不做，拿掉 `lifeTick == now` 的行為相同（等價突變）；條件照留（寫明「這一步剛死的」、不每步走一遍死者的清單）。另加 `pvp-i4death-draw-early`（上面 (1) 的條件）與 `pvp-i4death-set-order-move`（`MoveItems` 不在 set 裡）。(3) 既有突變 3 個的 find 跟著搬過的碼改：`pvp-i4m-drop-top` 改指 `Sight.cpp`（往下找地面抽成 `GroundUnder`），`pvp-i4m-show-ground-container` 照 `ShowPlayers` 的新寫法，`pvp-client-fades-dropped` 照 `PoseCharacters` 抽出的擺姿勢函式（玩家與屍體共用）。
+
 ---
 
 ## 0. 結論先講
@@ -176,6 +178,7 @@ struct Corpse final {
 
 - Sim World 的畫面交換（`WorldSnapshot`）帶屍體（`Corpse` 的值）；Frame World 每具屍體用角色模型畫，姿勢是死亡片段在 `(顯示的 tick − Corpse::tick)` 的那一格（和死的玩家同一條時間軸：別的玩家照內插的時間軸，`ClientWorld.cpp:930-934`）。
 - **最後姿勢是穩的**（讀碼確認）：`PlayerAnimation.cpp:211-212` 給的時間不設上限（`now − lifeSeconds`），但 `CharacterRig.cpp:391-393` 用 `Model::Wrap::Clamp` 取樣死亡片段；`Keyframes.hpp:62-66` 的 `WrapTime` 在 Clamp 時不改時間、超過最後一個 key 就取最後一個值。所以屍體放多久都停在片段的最後一格，不會從頭再播。屍體照用同一條取樣路徑，不另寫。
+- **還沒到不畫**（修訂 5）：顯示的 tick 還沒到 `Corpse::tick` → 不畫（屍體比內插顯示的死亡先到 Client）。
 - **不重複畫**：`Corpse::user` 的玩家還在、而且是死的 → 不畫屍體（那時畫的是玩家本身；自己死的時候鏡頭在自己身上，自己的身體本來就不畫，屍體也不畫）。重生後玩家換到出生點，屍體從同一個姿勢接上。離場的人沒有玩家 → 一律畫。
 - 不畫屍體上的件（第三人稱只畫角色手上的武器，`#410`）。
 - 測試照「每層只測自己的」：只測遊戲層的接線（屍體出現在 Frame World、`user` 的玩家活著或不在時畫、死著時不畫）。

@@ -248,6 +248,7 @@ WT::Nanoseconds StaleLimit(const SimControls& state) {
 struct FrameMirror final {
     static constexpr bool kInSummary = false;
     std::set<K::EntityId> players;
+    std::set<K::EntityId> corpses;
     std::uint64_t seen = 0;
 };
 
@@ -292,12 +293,12 @@ RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fr
     return out;
 }
 
-// One mesh of a player's body (its index in the body model), or of the weapon in its hand (mesh: kHeld; weapon: which,
-// an index into GameRules::weapons).
+// One mesh of the body of a player or a corpse (of; its index in the body model), or of the weapon in a player's hand
+// (mesh: kHeld; weapon: which, an index into GameRules::weapons).
 inline constexpr std::uint32_t kHeld = 0xFFFF'FFFFU;
 struct CharacterPart final {
     static constexpr bool kInSummary = false;
-    K::EntityId player = 0;
+    K::EntityId of = 0;
     std::uint32_t mesh = 0;
     std::uint32_t weapon = 0;
 };
@@ -330,6 +331,8 @@ struct ClientCharacters final {
     std::map<K::EntityId, Math::Vec3> heads;
     // This frame's hit shapes of every shown player, as drawn (PoseCharacters): what the crosshair rests on.
     std::vector<AimShape> shapes;
+    // This frame's corpses drawn (PoseCharacters): the ones AddCharacters gives a body.
+    std::set<K::EntityId> corpses;
 };
 
 struct ClientScreen final {
@@ -920,10 +923,13 @@ PW::HeldReload ReloadOf(const HeldView* held) {
 
 // Every other living player's body parts follow its pose (the own player's too while its departure's cutscene shows:
 // the cutscene sees it, cutscene product-deploy-shot J20); the parts of a player gone or dead... stay for the death (the death
-// clip plays), and go with the player.
+// clip plays), and go with the player. A corpse is drawn as its character in the death clip from its tick, once the
+// shown tick reaches it and while its user's player is not here dead (that player is the body drawn then; the own one
+// included: the camera is on it); its parts go with it (inventory-i4-death declaration 4.7).
 K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<DeparturePhase> departure,
                                K::Res<RemoteView> remote,
                                K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
+                               K::Query<K::Read<PW::Corpse>> corpses,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
                                K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
                                K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
@@ -936,12 +942,27 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     const double shownTick = remote->timeline.synced ? std::max(remote->timeline.tick, 0.0)
                                                      : static_cast<double>(sim->latestConfirmed ? *sim->latestConfirmed : sim->tick);
     const auto seen = static_cast<std::uint64_t>(shownTick);
-    // Each shown player's pose this frame.
+    const double shownSeconds = shownTick * static_cast<double>(step) / 1e9;
+    // Each shown player's and corpse's pose this frame, and where it stands.
+    struct Placed final {
+        Math::Vec3 feet{};
+        float yaw = 0.0F;
+    };
     std::map<K::EntityId, std::vector<Math::Matrix4>> modelSpace;
-    std::map<K::EntityId, const PW::PlayerBody*> bodies;
+    std::map<K::EntityId, Placed> bodies;
     std::set<K::EntityId> living;
+    std::set<std::uint64_t> deadHere;
+    // Poses the body of a player or a corpse from its input, standing at its feet.
+    const auto pose = [&](const K::EntityId id, const sim::AnimationInput& input) {
+        PW::PlayerMotion& motion = characters->motions[id];
+        character::BodyPoser& poser = character::PoserFor(characters->poser, rules->character);
+        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);
+        character::PoseBody(rig, poser, modelSpace[id]);
+        bodies[id] = Placed{input.feet, input.yaw};
+    };
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
+        if (combat.life == sim::LifeState::Dead) deadHere.insert(owner.userId);
         if (owner.userId == user->userId && !departure->cutsceneShows) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
         // The weapon in its hand: its change of weapons and what it holds, as the Match poses it (none: no weapon, no
@@ -949,19 +970,29 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         const HeldView* held = helds.Get<HeldView>(id);
         sim::AnimationInput input = PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
                                                          PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
-        input.seconds = shownTick * static_cast<double>(step) / 1e9;
-        PW::PlayerMotion& motion = characters->motions[id];
-        character::BodyPoser& poser = character::PoserFor(characters->poser, rules->character);
-        character::AnimateBody(rig, motion.locomotion, motion.fades, input, poser);
-        character::PoseBody(rig, poser, modelSpace[id]);
-        bodies[id] = &body;
+        input.seconds = shownSeconds;
+        pose(id, input);
+    });
+    characters->corpses.clear();
+    corpses.ForEach([&](const K::EntityId id, const PW::Corpse& corpse) {
+        if (shownTick < static_cast<double>(corpse.tick) || deadHere.contains(corpse.user)) return;
+        sim::AnimationInput input;
+        input.seconds = shownSeconds;
+        input.feet = corpse.at;
+        input.yaw = corpse.yaw;
+        input.dead = true;
+        input.lifeSeconds = static_cast<double>(corpse.tick) * static_cast<double>(step) / 1e9;
+        pose(id, input);
+        characters->corpses.insert(id);
     });
     // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
-    // for the label, a living player's every shape for the crosshair (a shot passes the dead: JudgeShots).
+    // for the label, a living player's every shape for the crosshair (a shot passes the dead: JudgeShots). A corpse has
+    // neither.
     characters->heads.clear();
     characters->shapes.clear();
     for (const auto& [id, nodes] : modelSpace) {
-        for (const character::HitShape& shape : character::PlaceHitShapes(rig, nodes, bodies[id]->feet, bodies[id]->yaw)) {
+        if (characters->corpses.contains(id)) continue;
+        for (const character::HitShape& shape : character::PlaceHitShapes(rig, nodes, bodies[id].feet, bodies[id].yaw)) {
             if (shape.part == sim::HitPart::Head) characters->heads.try_emplace(id, (shape.a + shape.b) * 0.5F);
             if (living.count(id) != 0) characters->shapes.push_back(AimShape{shape.a, shape.b, shape.radius, id});
         }
@@ -971,19 +1002,19 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     }
     for (const K::EntityId part : parts.Entities()) {
         const CharacterPart& which = *parts.Get<CharacterPart>(part);
-        const auto shown = bodies.find(which.player);
+        const auto shown = bodies.find(which.of);
         if (shown == bodies.end()) {
             despawn.Entity(part);
             continue;
         }
         // The weapon in its hand is the one it holds: another weapon's parts go (AddCharacters makes the new one's).
-        const HeldView* held = helds.Get<HeldView>(which.player);
+        const HeldView* held = helds.Get<HeldView>(which.of);
         if (which.mesh == kHeld && (held == nullptr || held->weapon != which.weapon)) {
             despawn.Entity(part);
             continue;
         }
-        const PW::PlayerBody& body = *shown->second;
-        const std::vector<Math::Matrix4>& nodes = modelSpace[which.player];
+        const Placed& body = shown->second;
+        const std::vector<Math::Matrix4>& nodes = modelSpace[which.of];
         T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
         if (which.mesh == kHeld) {
             // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1; the socket
@@ -1003,9 +1034,9 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
 
 // The parts of every other player (and of the own player while its departure's cutscene shows): one entity per body mesh
 // once the body is loaded, and one per mesh of the weapon in its hand once that is loaded (each made once per player; a
-// weapon that fails: the body without it).
+// weapon that fails: the body without it). Each corpse drawn this frame (PoseCharacters) gets a body as well.
 K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<DeparturePhase> departure, K::Res<ClientAssets> assets,
-                              K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests,
+                              K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests, K::Res<ClientCharacters> characters,
                               K::Query<K::Read<PW::Owner>> players, K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts,
                               K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, CharacterPart>> spawnBody,
                               K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, CharacterPart>> spawnHeld) {
@@ -1016,14 +1047,21 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
         return Failed("the body model the store loaded does not have the character's nodes");
     }
     std::set<K::EntityId> withBody, withHeld;
-    parts.ForEach([&](K::EntityId, const CharacterPart& part) { (part.mesh == kHeld ? withHeld : withBody).insert(part.player); });
-    for (const K::EntityId player : players.Entities()) {
-        if (players.Get<PW::Owner>(player)->userId == user->userId && !departure->cutsceneShows) continue;
-        for (std::uint32_t m = 0; withBody.count(player) == 0 && m < body->meshes.size(); ++m) {
+    parts.ForEach([&](K::EntityId, const CharacterPart& part) { (part.mesh == kHeld ? withHeld : withBody).insert(part.of); });
+    const auto giveBody = [&](const K::EntityId of) -> K::SystemResult {
+        for (std::uint32_t m = 0; withBody.count(of) == 0 && m < body->meshes.size(); ++m) {
             auto spawned = spawnBody.New(MeshOf(assets->body, *body, m, *requests), T::Transform{}, T::GlobalTransform{}, R::SkinPose{},
-                                         CharacterPart{player, m});
+                                         CharacterPart{of, m});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
+        return {};
+    };
+    for (const K::EntityId corpse : characters->corpses) {
+        if (K::SystemResult given = giveBody(corpse); !given) return given;
+    }
+    for (const K::EntityId player : players.Entities()) {
+        if (players.Get<PW::Owner>(player)->userId == user->userId && !departure->cutsceneShows) continue;
+        if (K::SystemResult given = giveBody(player); !given) return given;
         // The weapon it holds (none, or one without a third-person model: nothing in its hand).
         const HeldView* holding = helds.Get<HeldView>(player);
         if (holding == nullptr || holding->weapon >= assets->heldWeapons.size()) continue;
@@ -1494,7 +1532,7 @@ K::SystemResult TagPlayerOverheads(K::Res<ClientScreen> screen, K::Res<ClientCha
                                    K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<Overhead>> labels,
                                    K::CommandsFor<K::Inserts<Overhead>, K::Removes<Overhead>> commands) {
     std::set<K::EntityId> drawn;
-    parts.ForEach([&](K::EntityId, const CharacterPart& part) { drawn.insert(part.player); });
+    parts.ForEach([&](K::EntityId, const CharacterPart& part) { drawn.insert(part.of); });
     // Neither a name nor a bar: no label (the ones there go).
     const std::optional<present::OverheadSettings::Label>& labelSettings = screen->presentation->overhead.label;
     std::set<K::EntityId> labelled;
@@ -3008,6 +3046,10 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.targets = TargetsOf(world);
     snapshot.ground = GroundItemsOf(world);
     snapshot.fixtures = FixturesOf(world);
+    if (world.Types().ComponentIdOf<PW::Corpse>()) {
+        for (const K::EntityId id : world.Keys<PW::Corpse>()) snapshot.corpses.push_back(CorpseSnapshot{id, *world.Get<PW::Corpse>(id)});
+        std::sort(snapshot.corpses.begin(), snapshot.corpses.end(), [](const CorpseSnapshot& a, const CorpseSnapshot& b) { return a.id < b.id; });
+    }
     snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
@@ -3137,6 +3179,16 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot);
     ApplyFixtures(world, *snapshot);
+    // The corpses, each on the entity of its id (one gone from the picture goes).
+    std::set<K::EntityId> corpses;
+    for (const CorpseSnapshot& corpse : snapshot->corpses) {
+        corpses.insert(corpse.id);
+        put(corpse.id, corpse.corpse);
+    }
+    for (const K::EntityId gone : mirror.corpses) {
+        if (!corpses.contains(gone)) world.Despawn(gone);
+    }
+    mirror.corpses = std::move(corpses);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -3324,6 +3376,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<PW::ShotRecord>({.name = "ShotRecord"});
     r.Component<PW::PickupRecord>({.name = "PickupRecord"});
     r.Component<PW::PlayerName>({.name = "PlayerName"});
+    r.Component<PW::Corpse>({.name = "Corpse"});
     r.Component<HeldView>({.name = "object_fps_pvp.HeldView"});
     r.Component<EyeCamera>({.name = "object_fps_pvp.EyeCamera"});
     // The scene's targets, as copies (TargetView).

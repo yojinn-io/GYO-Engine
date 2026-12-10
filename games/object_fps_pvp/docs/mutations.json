@@ -13365,8 +13365,8 @@
     "inventory-i4-move-declaration 4.6"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (!anyItem.Contains(root)) continue;",
-   "replace": "        if (items.Get<Item>(root) == nullptr) continue;",
+   "find": "        const bool inside = anyItem.Contains(root);",
+   "replace": "        const bool inside = items.Get<Item>(root) != nullptr;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Match and two Clients*",
    "expect": "pvp-i4m-show-contents"
@@ -13481,7 +13481,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.4"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/Sight.cpp",
    "find": "        if (*face && (!below || (*face)->hit.t < *below)) below = (*face)->hit.t;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13552,6 +13552,162 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room*",
    "expect": "pvp-i4m-drop-solo"
+  },
+  {
+   "id": "pvp-i4death-ignore-on-death",
+   "what": "on_death is taken as keep: nobody leaves a corpse",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    if (rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse) return {};",
+   "replace": "    return {};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: on the training ground*",
+   "expect": "pvp-i4death-corpse"
+  },
+  {
+   "id": "pvp-i4death-slot-first",
+   "what": "an item put on the corpse takes slot 1, not its own",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.hpp",
+   "find": "        commands.Insert(item, ItemIn{*made, in->slot});",
+   "replace": "        commands.Insert(item, ItemIn{*made, 1});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: on the training ground*",
+   "expect": "pvp-i4death-corpse-slots"
+  },
+  {
+   "id": "pvp-i4death-flatten",
+   "what": "what is inside a container is put on the corpse too",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.hpp",
+   "find": "        commands.Insert(item, ItemIn{*made, in->slot});",
+   "replace": "        commands.Insert(item, ItemIn{*made, in->slot});\n        if (const HeldItems* inner = held.Get<HeldItems>(item)) {\n            for (const K::EntityId content : *inner) commands.Insert(content, ItemIn{*made, items.Get<ItemIn>(content)->slot});\n        }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: on the training ground*",
+   "expect": "pvp-i4death-corpse-tree"
+  },
+  {
+   "id": "pvp-i4death-empty-corpse",
+   "what": "a player holding nothing leaves an empty corpse",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.hpp",
+   "find": "    if (list == nullptr || list->empty()) return {};\n    auto made = spawn.New(corpse);\n    if (!made) return GYO::Engine::Base::Err(std::move(made).error());\n",
+   "replace": "    auto made = spawn.New(corpse);\n    if (!made) return GYO::Engine::Base::Err(std::move(made).error());\n    if (list == nullptr) return {};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: a fall leaves*",
+   "expect": "pvp-i4death-empty"
+  },
+  {
+   "id": "pvp-i4death-show-corpse-items",
+   "what": "what a corpse holds is not hidden: the Clients see it",
+   "guards": [
+    "inventory-i4-death-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (inside || corpses.Contains(root)) contained.emplace_back(id, root);",
+   "replace": "        if (inside) contained.emplace_back(id, root);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: every Client sees*",
+   "expect": "pvp-i4death-corpse-hidden"
+  },
+  {
+   "id": "pvp-i4death-parse-v1",
+   "what": "the first version of the death rules is read",
+   "guards": [
+    "inventory-i4-death-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/DeathRules.cpp",
+   "find": "\"version\") != 2) throw",
+   "replace": "\"version\") > 2) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP death rules: the shipped rules respawn*",
+   "expect": "pvp-death-refused"
+  },
+  {
+   "id": "pvp-i4death-parse-default",
+   "what": "items.on_death left out reads as keep",
+   "guards": [
+    "inventory-i4-death-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/DeathRules.cpp",
+   "find": "        rules.onDeath = OnDeath(data::String(data::Member(items, \"on_death\"), \"items.on_death\"));",
+   "replace": "        if (data::HasMember(items, \"on_death\")) rules.onDeath = OnDeath(data::String(data::Member(items, \"on_death\"), \"items.on_death\"));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP death rules: items:*",
+   "expect": "pvp-i4death-items-refused"
+  },
+  {
+   "id": "pvp-i4death-hash",
+   "what": "the rules digest leaves out on_death",
+   "guards": [
+    "inventory-i4-death-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, static_cast<std::uint8_t>(v.onDeath));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows each rule value*",
+   "expect": "pvp-i4death-rules-digest"
+  },
+  {
+   "id": "pvp-i4death-draw-twice",
+   "what": "a corpse is drawn while its player is shown lying dead",
+   "guards": [
+    "inventory-i4-death-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": " || deadHere.contains(corpse.user)) return;",
+   "replace": ") return;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: corpses:*",
+   "expect": "pvp-i4death-draw-twice"
+  },
+  {
+   "id": "pvp-i4death-draw-early",
+   "what": "a corpse is drawn before the shown time reaches its death",
+   "guards": [
+    "inventory-i4-death-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (shownTick < static_cast<double>(corpse.tick) || ",
+   "replace": "if (",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: corpses:*",
+   "expect": "pvp-i4death-draw-twice"
+  },
+  {
+   "id": "pvp-i4death-set-order",
+   "what": "LeaveCorpses is not in ItemMoveSet: nothing puts it after JudgeShots",
+   "guards": [
+    "inventory-i4-death-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    leave.mounts.front().sets.push_back(ItemMoveSet{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: LeaveCorpses and MoveItems*",
+   "expect": "pvp-i4death-set-order"
+  },
+  {
+   "id": "pvp-i4death-set-order-move",
+   "what": "MoveItems is not in ItemMoveSet: nothing puts it after JudgeShots",
+   "guards": [
+    "inventory-i4-death-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    move.mounts.front().sets.push_back(ItemMoveSet{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: LeaveCorpses and MoveItems*",
+   "expect": "pvp-i4death-set-order"
   }
  ]
 }

@@ -8424,3 +8424,60 @@ TEST_CASE("client: legs: the Match replaces its World with another arena's; the 
     MESSAGE("[pvp-leg-client-path] spawns refused by the Sim World "
             << setup->Sim().Resource<N::NetReplicaState>()->drops[static_cast<std::size_t>(N::ReplicaDrop::SpawnRejected)]);
 }
+
+namespace {
+
+// The character body parts in the Frame World (the body model's meshes, not a first-person part): where each stands.
+std::vector<GYO::Engine::Math::Vec3> BodyParts(Setup& setup) {
+    const std::string body = GameWorld(*setup.match).Resource<PW::GameRules>()->character->bodyAssetId;
+    std::vector<GYO::Engine::Math::Vec3> at;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr || setup.Client().Get<R::SkinPose>(id) == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model != nullptr && model->Id().Text() == body) at.push_back(setup.Client().Get<T::Transform>(id)->translation);
+    }
+    return at;
+}
+
+} // namespace
+
+// A corpse drawn (inventory-i4-death declaration 4.7): the character lying where the corpse is, from the frame its player
+// is shown alive again; never while that player is shown dead (or still alive, before the shown time reaches the death).
+TEST_CASE("client: corpses: the other player's corpse is drawn once it is back, never while it is shown lying dead") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    K::World& client = setup.Client();
+    const std::size_t meshes = BodyParts(setup).size();
+    REQUIRE_MESSAGE(meshes > 0, "the other player is drawn");
+    // It falls out of the arena: dead at the next step, its items on a corpse (the training ground).
+    match.GetMut<PW::PlayerBody>(rival)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    bool corpseCame = false;
+    bool shownDead = false;
+    std::size_t twice = 0;
+    for (int i = 0; i < 8 * 64; ++i) {
+        setup.Frame();
+        corpseCame = corpseCame || !client.Keys<PW::Corpse>().empty();
+        const PW::PlayerCombat* shown = client.Get<PW::PlayerCombat>(rival);
+        REQUIRE(shown != nullptr);
+        if (shown->life == sim::LifeState::Dead) shownDead = true;
+        if (shownDead && shown->life == sim::LifeState::Alive) break;
+        if (BodyParts(setup).size() != meshes) ++twice;
+    }
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    REQUIRE_MESSAGE(corpseCame, "[pvp-i4death-corpse-client] the corpse reaches the Frame World");
+    REQUIRE_MESSAGE(shownDead, "the death was shown");
+    CHECK_MESSAGE(twice == 0U, "[pvp-i4death-draw-twice] frames with the corpse drawn as well: " << twice);
+    REQUIRE(client.Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Alive);
+    // Back: the corpse is drawn where it lies, beside the player.
+    setup.Frames(4);
+    const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
+    CHECK_MESSAGE(parts.size() == 2 * meshes, "[pvp-i4death-corpse-drawn] the player and the corpse: " << parts.size());
+    const PW::Corpse& corpse = *client.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->character, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
+    const auto lying = std::count_if(parts.begin(), parts.end(), [&](const GYO::Engine::Math::Vec3 at) { return GYO::Engine::Math::Length(at - expected) < 1e-3F; });
+    CHECK_MESSAGE(static_cast<std::size_t>(lying) == meshes, "[pvp-i4death-corpse-drawn] where the corpse lies: " << lying);
+}

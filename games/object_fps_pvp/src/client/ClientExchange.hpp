@@ -109,6 +109,11 @@ struct FixtureSnapshot final {
     std::string merchant;
     std::optional<PW::DeployState> deploy;
 };
+// A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
+struct CorpseSnapshot final {
+    K::EntityId id = 0;
+    PW::Corpse corpse;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
@@ -116,6 +121,7 @@ struct WorldSnapshot final {
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
     std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest and deploy gate, by ascending id
+    std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
