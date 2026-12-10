@@ -18,6 +18,8 @@
 
 修訂 6（2026-12-10）：Q1 定案（HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q1-picking-module`，gyo2 `7cebae38c`）：方向 A，做成獨立的 picking Module，形狀由「研究卡」指標交互（picking）Module 定；B 不採用。拖放、「游標下是哪一格」、hover 改成「依 picking Module」；本批分成不依賴 picking 的第一段與依賴的第二段，估時、前置、停止條件、測試與突變照分段改。
 
+修訂 7（2026-12-10）：Q2 定為 A（HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q2-a-stash-drag`，gyo2 `3856ce503`）：倉庫頁本批一起改成同一套拖放；倉庫頁的拖放也等 picking，不先做臨時的拖放。「選 B」的分支與估時拿掉。
+
 ---
 
 ## 0. 結論先講
@@ -27,16 +29,16 @@
 **結論**：
 
 1. **全部在遊戲層**（`games/object_fps_pvp/src/client/` 新檔＋`ClientWorld.cpp` 只加登記與 Tab 的接線），不改 S11 的 wire、不改 `PlayerInput` 的 Codec、不改漏斗。
-2. **要使用者決定的**（第 9.1 節）：Q1 已定，Q2、Q3 待答。
+2. **要使用者決定的**（第 9.1 節）：Q1、Q2 已定，Q3 待答。
    - **Q1（定案）**　拖放與「游標下是哪一格」：方向 A，做成獨立的 picking Module（2D 遊戲也能用，不寫死在遊戲或 Engine 的 UI 裡），形狀由 picking 研究卡定；遊戲自己做命中測試（B）不採用。本批的拖放與 hover 都接 picking Module。
-   - **Q2**　倉庫頁（#448 的 ▲▼＋按鈕）改不改成同一套拖放：**推薦 A**，本批一起改（同一個畫面元件，資料來源換成存檔）。
+   - **Q2（定案 A）**　倉庫頁（#448 的 ▲▼＋按鈕）本批一起改成同一套拖放（同一個畫面元件，右欄是倉庫、讀存檔的樹；加存檔操作「放到指定格」）。倉庫頁的拖放也等 picking，不先做臨時的拖放。
    - **Q3**　背包開著時能不能走：**推薦 A**，WASD 與蹲照常、視角與射擊停。
 3. **不預測**：照 I4-move 第 4.7 節，物品等 Match 的結果才動；等的時候那格變暗。
 4. **分兩段**（第 8 節）：
-   - **第一段（不依賴 picking）**：頁與輸入、三欄畫面與 binding、等結果與拒絕文字、翻找欄與進度、背包開著時藏互動提示、tooltip 的純函式與內容、（Q2 選 A）存檔的「放到指定格」。前置：#450 的重構卡、卡 1、卡 2 合併；翻找欄另等 I4-search。
-   - **第二段（依賴 picking）**：拖放、Shift 拖的數量框、拖出去丟、拖著的框、tooltip 接上 hover、（Q2 選 A）倉庫頁換成同一套拖放。前置：picking Module 的研究卡定形狀、實作合併。
+   - **第一段（不依賴 picking）**：頁與輸入、三欄畫面與 binding、等結果與拒絕文字、翻找欄與進度、背包開著時藏互動提示、tooltip 的純函式與內容、存檔的「放到指定格」。前置：#450 的重構卡、卡 1、卡 2 合併；翻找欄另等 I4-search。
+   - **第二段（依賴 picking）**：拖放、Shift 拖的數量框、拖出去丟、拖著的框、tooltip 接上 hover、倉庫頁換成同一套拖放。前置：picking Module 的研究卡定形狀、實作合併。
    - 屍體的案例等 I4-death。
-5. 粗估 4.75 天（第一段 2.5、第二段 2.25；Q2 選 B 時各少 0.5，共 3.75 天）；第二段的估時等 picking 的形狀出來再核一次。
+5. 粗估 4.75 天（第一段 2.5、第二段 2.25）；第二段的估時等 picking 的形狀出來再核一次。
 
 ---
 
@@ -91,7 +93,7 @@
 4. 操作 → S11（第二段，接 picking Module）：拖放＝`Move`；Shift＋拖放＝數量框 → `Split`；拖到格外＝`Drop`。
 5. 等結果時的顯示、拒絕原因的文字、疊只併了一部分時的「N 個残り」。
 6. hover tooltip（研究 Q4 A；純函式與內容在第一段，接上 hover 在第二段）：延遲與重新計時照 Godot、位置翻邊照 Godot／Bevy `Popover`、值放呈現檔；名字與說明讀卡 1 的欄位；重量、價值、效果數值的行留位置（沒有資料就不顯示）。
-7. （Q2 選 A）倉庫頁改用同一個畫面元件與拖放（存檔操作在第一段，拖放在第二段）。
+7. 倉庫頁改用同一個畫面元件與拖放（存檔操作在第一段，拖放在第二段）。
 8. 測試、D184 突變、dev_log、物品統合與 I4 統合的實作狀態欄。
 
 ### 3.2 不碰
@@ -164,10 +166,9 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - **關背包**：什麼都不送。I4-search Q2 定為 A（HANDOFF `v8-arch-gyo2-1210-475-i4-search-q2-a`）：翻找只在打斷時停（死亡、離開 2 公尺、holder 沒了、搜別的），轉頭、開關背包都照樣翻；沒有 `StopSearch`。背包關著時進度照走，再開時右欄照 `Searching` 畫。
 - 屍體的格清單照 S13 的「死者的角色資料」。地上的背包先當案例，屍體等 I4-death。
 
-### 4.7 倉庫頁（Q2）
+### 4.7 倉庫頁（Q2 定案 A）
 
-- **選 A 時**：倉庫頁＝同一個畫面元件，右欄換成「倉庫」。左、中欄讀存檔的「身上」樹（不是 World 的；安全屋的 World 玩家空手進場，`entry_empty`）。拖放的意思：身上 → 倉庫＝`PutAway`；倉庫 → 身上的某格＝新的存檔操作「放到指定格」（`Stash.cpp` 加一個，放不放得下仍用 `CarriedPlacer` 的檢查）；身上 ↔ 身上＝存檔裡搬。結果文字照現在的 `StashMoveText`。▲▼ 與兩個按鈕拿掉。不經 Match 照舊。存檔操作「放到指定格」在第一段（不依賴 picking），換畫面與拖放在第二段；第二段合併前倉庫頁照現在的 ▲▼。
-- **選 B 時**：倉庫頁不動，畫面元件做成不依賴 World（輸入是「格的清單＋件」，輸出是「把 X 放到 Y」），之後另一批接上。
+- 倉庫頁＝同一個畫面元件，右欄換成「倉庫」。左、中欄讀存檔的「身上」樹（不是 World 的；安全屋的 World 玩家空手進場，`entry_empty`）。拖放的意思：身上 → 倉庫＝`PutAway`；倉庫 → 身上的某格＝新的存檔操作「放到指定格」（`Stash.cpp` 加一個，放不放得下仍用 `CarriedPlacer` 的檢查）；身上 ↔ 身上＝存檔裡搬。結果文字照現在的 `StashMoveText`。▲▼ 與兩個按鈕拿掉。不經 Match 照舊。存檔操作「放到指定格」在第一段（不依賴 picking），換畫面與拖放在第二段；第二段合併前倉庫頁照現在的 ▲▼。
 
 ### 4.8 程式放哪
 
@@ -195,7 +196,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 ## 6. 判定與比對值
 
 - **不改既有測試的判定**，除了 Tab：`ControlsTests.cpp` 裡「Tab 放開／拿回指標」的案例要改成「Tab 不動指標」——這是使用者改了 Tab 的意思（`-i4-ui-tab-cursor-drag`），照「改判定的檢證」五點寫在實作 PR：①原本守的性質（Tab 能放開指標）②緩的面（Tab 不再放開）③緊的面（背包頁測 Tab 開關）④放開指標的性質仍由 Esc、失焦、框的案例守住 ⑤證據的測試名。
-- Q2 選 A 時，`StashTests.cpp` 現有的 `PutAway`／`TakeOut` 案例照舊要過（存檔操作不改）；▲▼ 的 action 拿掉，若有測 action id 的案例照上面五點寫。
+- `StashTests.cpp` 現有的 `PutAway`／`TakeOut` 案例照舊要過（存檔操作不改）；▲▼ 的 action 拿掉，若有測 action id 的案例照上面五點寫。
 - **核心 PvP**（`object_fps_pvp_core_script`）：腳本不按 Tab、不開背包；`res` 行與 coverage 行改前改後逐行相同。`rulesDigest`、net 的協議 hash 不變（本批不加規則、不加訊息）。
 
 ---
@@ -210,7 +211,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | `tests/object_fps_pvp/InventoryTooltipTests.cpp`（新） | 延遲到了才出現；換格、移動超過 5 px 重新計時，沒超過不重來；翻右、翻下、兩邊都放不下貼邊；內容（沒有說明、沒有重量資料時那行不出現） |
 | `tests/object_fps_pvp/client/InventoryScreenTests.cpp`（新，headless Client、Solo World） | Tab 開、Tab／Esc 關、開著不暫停、關了指標交回；死亡與出發時關；三欄的 binding 照樹（穿背包／沒穿、背包裡有件）；等結果的標記；開著時互動提示不顯示、關了回來；拒絕的文字（`ItemRefusal` 的每個值都對到 `ui/lines.json` 裡的 `refusal.item.*`）、`left` 的文字；（以上第一段）／（第二段，接 picking）拖放送 `Move`、Shift 拖送 `Split`（數量）、拖出去送 `Drop`、放回原格與拖取消不送；hover 一格到延遲後 tooltip 出現、拖的時候不出現 |
 | 同上（翻找段，I4-search 之後） | 搜地上的背包：右欄跟著 `Searching.holder` 開關（搜停了就收起，即使件還看得到）；右欄只出現翻出的件；右欄 → 自己送 `Move`、自己 → 右欄送 `Move`（holder＝正在搜的）；進度的純函式（第一件、中間、`next == 0`、Local 與 Match 的 t 各一）；`NotRevealed` 的拒絕顯示 `refusal.item.not_revealed`；關背包不送請求、再開時翻找照常（右欄還在、進度往前） |
-| `tests/object_fps_pvp/client/StashTests.cpp`（Q2 選 A） | 存檔的「放到指定格」：放得下、格的種類不對、格有件、層數超過 |
+| `tests/object_fps_pvp/client/StashTests.cpp` | 存檔的「放到指定格」：放得下、格的種類不對、格有件、層數超過 |
 
 ### 7.2 突變（D184：只跑相關的）
 
@@ -229,7 +230,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | `pvp-i4u-tip-no-rearm` | 移動超過 5 px 不重新計時 | `InventoryTooltipTests` |
 | `pvp-i4u-tip-no-flip` | 超出右邊不翻 | `InventoryTooltipTests` |
 | `pvp-i4u-walk-look`（Q3 選 A） | 只通移動時也讀視角 | `ControlsTests` |
-| `pvp-i4u-stash-slot`（Q2 選 A） | 「放到指定格」不查格的種類 | `StashTests` |
+| `pvp-i4u-stash-slot` | 「放到指定格」不查格的種類 | `StashTests` |
 
 改到的既有檔若有既有突變的 `find`，照 D184 一起跑；合併前在背景完整跑一次。
 
@@ -250,15 +251,15 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | 2 | 畫面：canvas、三欄的 binding（樹 → 格）、等結果、結果與拒絕文字（`ui/lines.json`）、背包開著藏互動提示 | Opus／high | 0.75 天 |
 | 4a | tooltip：計時、翻邊、內容組字的純函式，呈現檔的值 | Opus／high | 0.25 天 |
 | 5 | 翻找的欄與進度（I4-search 合併後） | Opus／high | 0.5 天 |
-| 6a | （Q2 選 A）存檔操作「放到指定格」、StashTests | Opus／high | 0.5 天 |
-| | 第一段小計 | | 2.5 天（Q2 選 B：2 天） |
+| 6a | 存檔操作「放到指定格」、StashTests | Opus／high | 0.5 天 |
+| | 第一段小計 | | 2.5 天 |
 | | **第二段（依賴 picking）** | | |
 | 3 | 操作：接 picking Module 的結果 → 拖放、Shift 拖的數量框、拖出去丟、拖著的框；`ClientItemRequests` 的 op 佇列 | Opus／high | 0.75 天 |
 | 4b | tooltip 接上 picking 的 hover | Opus／high | 0.25 天 |
-| 6b | （Q2 選 A）倉庫頁換成同一個元件與拖放 | Opus／high | 0.5 天 |
+| 6b | 倉庫頁換成同一個元件與拖放 | Opus／high | 0.5 天 |
 | 7 | 突變、核心 PvP 改前改後、設計審查、純淨 Code Review、dev_log、實作狀態欄；L1 三平台（自己 dispatch、`gh run watch --interval 60`、只開一個）；合併前完整突變重跑 | 同左 | 0.75 天 |
-| | 第二段小計 | | 2.25 天（Q2 選 B：1.75 天） |
-| | 合計 | | 4.75 天（Q2 選 B：3.75 天）；第一段先合時 +0.5 天 |
+| | 第二段小計 | | 2.25 天 |
+| | 合計 | | 4.75 天；第一段先合時 +0.5 天 |
 
 第二段的 0.75＋0.25＋0.5 假設 picking Module 給得出「游標下的元素＋清單的第幾列」「拖的開始、放下（含放在任何元素之外）、取消」「hover」；研究卡的形狀出來後重核，不合就照停止條件 5。
 
@@ -279,7 +280,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 - `ClientWorld.cpp`：#450 的重構卡、卡 1、安全屋 E2（#469）都改它。本批排在它們之後，只加登記與 Tab 的接線；新邏輯放新檔。
 - `ui/pvp_game.json`：卡 1（倉庫頁顯示名稱）、卡 2（文件版本）會改；本批在它們之後加 canvas。
 - `client/ItemRequestsSent.*`：I4-search 不加新 op（#475 第 4.2 節），只在 Match 端放寬碰得到的範圍；I4-search Q2 定為 A，沒有 `StopSearch`，本批關背包不送請求。後合的一方 merge gyo2（不 rebase）。
-- `Stash.cpp`（Q2 選 A）：卡 1 改倉庫頁的顯示名稱；本批在卡 1 之後。
+- `Stash.cpp`：卡 1 改倉庫頁的顯示名稱；本批在卡 1 之後。
 - `ClientWorld.cpp` 的 `ShowHud`（焦點卡的提示）：本批只在顯示條件加「背包沒開」（第 9.2 節第 17 條），排在卡 1 之後。
 - `ui/lines.json`、`present/UiLines.{hpp,cpp}`：卡 1 建立（改名、搬 `ItemText`）；本批在卡 1 之後加 `refusal.item.*` 與 `item.left`。
 
@@ -302,7 +303,9 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 
 交出時推薦 A。理由：兩家成熟方案都把拖放的手勢放在引擎、意思交給遊戲，和 AGENTS §1-1 的分法一致；B 的膠水正是研究 Q5 不要的那種。使用者再抽一層：不放進 `gyo.ui`，做成獨立的 picking Module（卡 2 #472 的 pointer 那一半也拿掉、交給研究卡，HANDOFF `-1210-472-drop-pointer-half`）。
 
-**Q2　倉庫頁（#448）改不改成同一套拖放**
+**Q2　倉庫頁（#448）改不改成同一套拖放——定案 A**
+
+**定案（2026-12-10）**：A。使用者原話：「照建議，選 A」（side chat 2026-12-10，主會話核對 transcript，緊接在建議 Q2 選 A 之後；HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q2-a-stash-drag`）。附帶：倉庫頁的拖放也依賴 picking Module，和背包的拖放一起等 picking 研究卡，不先做臨時的拖放（第二段合併前倉庫頁照現在的 ▲▼）。下面是交出時的比較，留作紀錄。
 
 | | 選項 | 取捨 |
 |---|---|---|
@@ -310,7 +313,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | B | 本批不動，元件做成不依賴 World，之後另一批接 | 本批小；有一段時間兩種操作並存；後續批容易被往後排 |
 | C | 倉庫頁一直用 ▲▼ | 最省；操作不一致 |
 
-**推薦 A**。理由：使用者要的是「打開、拖過去」這一套操作，倉庫頁是同一件事換資料來源；元件反正要做，接上存檔只多一個存檔操作。
+交出時推薦 A。理由：使用者要的是「打開、拖過去」這一套操作，倉庫頁是同一件事換資料來源；元件反正要做，接上存檔只多一個存檔操作。
 
 **Q3　背包開著時能不能走**
 
