@@ -31,3 +31,14 @@ if(MSVC)
 else()
     target_compile_options(gyo_image PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+# Radiance HDR for the tools that bake from it (HdrDecode.hpp): a unit of its own, linked by no runtime unit. Its
+# stb_image is a copy of the same fetched header, HDR alone and internal (STB_IMAGE_STATIC, so its symbols do not meet
+# gyo_stb_image's in a tool that links both); the decoder's own code is built without warnings, as gyo_stb_image's.
+add_library(gyo_image_hdr STATIC src/adapters/stb_image/StbHdrDecode.cpp)
+add_library(GYO::ImageHdr ALIAS gyo_image_hdr)
+target_include_directories(gyo_image_hdr PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(gyo_image_hdr SYSTEM PRIVATE $<TARGET_PROPERTY:gyo_stb_image,INTERFACE_INCLUDE_DIRECTORIES>)
+target_compile_features(gyo_image_hdr PUBLIC cxx_std_20)
+target_link_libraries(gyo_image_hdr PUBLIC GYO::Base)
+target_compile_options(gyo_image_hdr PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)

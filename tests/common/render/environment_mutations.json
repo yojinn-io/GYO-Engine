@@ -1,0 +1,231 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the sky and environment light (C declaration section 4.5, v8-arch-gyo2-render-c3; render RD-30, RD-4, RD-2). One per independently wrong decision (tests/common/mutation/README.md). The ones on gyo_sdl_gpu_tests need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run); the shader ones rebuild the embedded shaders. Of section 4.5's list, not added, with the reason: the sky writing depth (it is drawn only where the depth is the far plane, 1, and would write 1 there: no picture can tell, an equivalent mutant; its depth test is mutated instead, env-sky-depth-always); the main direction R alone, not mixed with N (in a view along the normal R is N, so no test of this card's geometry can tell; an open gap, to add with a slanted view); the intensity not multiplied by the exposure (the lit material multiplies all its light by the exposure, the environment's within it: the wrong decision left is exposing it twice, env-intensity-exposed-twice). Added in their place: the sky's depth test (env-sky-depth-always), the intensity exposed twice (env-intensity-exposed-twice) and the sky's rotation not inverted (env-sky-rotation-not-inverted).",
+ "mutants": [
+  {
+   "id": "env-sky-not-exposed",
+   "what": "RD-30: the sky's brightness is not multiplied by the camera's exposure (Bevy's skybox/mod.rs:79 multiplies it)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 3",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "camera.skybox->brightness * camera.exposure,",
+   "replace": "camera.skybox->brightness,",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's sky*",
+   "expect": "\\[env\\-sky\\-exposure\\]"
+  },
+  {
+   "id": "env-sky-rotation-not-inverted",
+   "what": "RD-30: the sky's rotation is taken as the cube's of the world, not inverted (Bevy inverts it, skybox/mod.rs:80)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 3",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Environment.cpp",
+   "find": "return CameraSkybox{*cube, skybox.brightness, Math::Inverse(skybox.rotation)};",
+   "replace": "return CameraSkybox{*cube, skybox.brightness, skybox.rotation};",
+   "target": "gyo_render_tests",
+   "cases": "environment: a Skybox as extracted*",
+   "expect": "\\[env\\-sky\\-rotation\\]"
+  },
+  {
+   "id": "env-plane-as-cube",
+   "what": "RD-2: a picture that is neither a cube nor six faces stacked is made a cube texture all the same (Bevy skips such a sky)",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 4.3 point 2",
+    "判定 L1"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "                lastRefusal_ = \"a picture sampled as a cube that is neither a cube nor six faces stacked: \" + name;",
+   "replace": "                desc = TextureDesc{data->Width(), data->Height(), key.filter, *format, data->LevelCount()};",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderImages makes a cube*",
+   "expect": "\\[env\\-plane\\-refused\\]"
+  },
+  {
+   "id": "env-intensity-exposed-twice",
+   "what": "RD-4: the environment's intensity is handed to the lit materials times the exposure, which they multiply in again",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 4.3 point 4",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+   "find": "out.environment[0] = e.intensity;",
+   "replace": "out.environment[0] = e.intensity * lighting.exposure;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the view's environment*",
+   "expect": "\\[env\\-view\\-lanes\\]"
+  },
+  {
+   "id": "env-sky-after-transparent",
+   "what": "RD-30: Queue3d puts the sky after all the pass's draws, over the transparent ones (Bevy draws it after the opaque phase, before the transparent)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 3",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "if (pass.skybox && e.group == 0) pass.skybox->drawsBefore = pass.draws.size();",
+   "replace": "if (pass.skybox) pass.skybox->drawsBefore = pass.draws.size();",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the sky after the opaque*",
+   "expect": "\\[env\\-sky\\-after\\-opaque\\]"
+  },
+  {
+   "id": "env-sky-depth-always",
+   "what": "RD-30: the sky ignores the depth (ALWAYS): it covers the opaque draws",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 3",
+    "判定 L4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;\n        info.depth_stencil_state.enable_depth_write = false;",
+   "replace": "info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_ALWAYS;\n        info.depth_stencil_state.enable_depth_write = false;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu environment: the sky where nothing opaque*",
+   "expect": "\\[ge\\-sky\\-behind\\]"
+  },
+  {
+   "id": "env-cube-faces-swapped",
+   "what": "RD-2: a cube texture's faces are uploaded to each other's layers (+X and -X, +Y and -Y, +Z and -Z)",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 4.3 point 2",
+    "判定 L4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "destination.layer = c.layer;",
+   "replace": "destination.layer = c.layer ^ 1U;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu environment: a sky's six faces*",
+   "expect": "\\[ge\\-sky\\-faces\\]"
+  },
+  {
+   "id": "env-sky-z-mirrored",
+   "what": "RD-30: the sky's direction mirrored in z as Bevy's (its world is right-handed; GYO's is not)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 5",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Skybox.hlsli",
+   "find": "dot(cubeFromView[2].xyz, direction));",
+   "replace": "-dot(cubeFromView[2].xyz, direction));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu environment: a sky's six faces*",
+   "expect": "\\[ge\\-sky\\-faces\\]"
+  },
+  {
+   "id": "env-specular-level-not-rough",
+   "what": "RD-30: the specular cube's level is its last whatever the roughness (not perceptual roughness x its last)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 4",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Pbr.hlsli",
+   "find": "const float level = s.perceptualRoughness * view.environment.y;",
+   "replace": "const float level = view.environment.y;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu environment: a mirror metal*",
+   "expect": "\\[ge\\-specular\\-first\\]"
+  },
+  {
+   "id": "env-diffuse-last-level",
+   "what": "RD-30: the diffuse cube read at a far level, not its level 0 (Bevy's environment_map.wesl:182-186)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 4",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Shadows.hlsli",
+   "find": "return viewEnvironmentDiffuse.SampleLevel(viewEnvironmentDiffuseSampler, direction, 0.0f).rgb;",
+   "replace": "return viewEnvironmentDiffuse.SampleLevel(viewEnvironmentDiffuseSampler, direction, 8.0f).rgb;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu environment: a mirror metal*",
+   "expect": "\\[ge\\-diffuse\\-first\\]"
+  },
+  {
+   "id": "env-replaces-ambient",
+   "what": "RD-30: the environment's light replaces the ambient light (Bevy adds both, pbr_functions.wesl:735-756)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 4",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Pbr.hlsli",
+   "find": "        light += PbrEnvironmentLight(s, view, diffuseOcclusion, specularOcclusion);\n    }\n#endif\n    light += PbrAmbient(s, view.ambient.rgb, diffuseOcclusion);",
+   "replace": "        light += PbrEnvironmentLight(s, view, diffuseOcclusion, specularOcclusion);\n        return light;\n    }\n#endif\n    light += PbrAmbient(s, view.ambient.rgb, diffuseOcclusion);",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu environment: in a uniform white environment*",
+   "expect": "\\[ge\\-ambient\\-kept\\]"
+  },
+  {
+   "id": "env-rotation-ignored",
+   "what": "RD-30: the environment's cubes read along the world direction, its rotation not applied",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 4",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/shaders/Pbr.hlsli",
+   "find": "    return float3(dot(viewBuffer[0].environmentRotation[0].xyz, world), dot(viewBuffer[0].environmentRotation[1].xyz, world),\n                  dot(viewBuffer[0].environmentRotation[2].xyz, world));",
+   "replace": "    return world;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu environment: the environment's cubes are read along the normal*",
+   "expect": "\\[ge\\-env\\-rotation\\]"
+  },
+  {
+   "id": "ib-levels-one-short",
+   "what": "RD-30: the specular map has log2(size) levels, one short of Bevy's mip chain (generate.rs:400-403)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 6",
+    "判定 L5"
+   ],
+   "file": "engine/modules/render/tools/ibl/IblBake.cpp",
+   "find": "return static_cast<std::uint32_t>(std::bit_width(size));",
+   "replace": "return static_cast<std::uint32_t>(std::bit_width(size)) - 1;",
+   "target": "gyo_ibl_bake_tests",
+   "cases": "ibl_bake: a specular map's levels*",
+   "expect": "\\[ib\\-levels\\]"
+  },
+  {
+   "id": "ib-roughness-over-levels",
+   "what": "RD-30: level i's roughness i / levels, so the last level is not of roughness 1 (Bevy's i / (levels - 1), generate.rs:616)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 6",
+    "判定 L5"
+   ],
+   "file": "engine/modules/render/tools/ibl/IblBake.cpp",
+   "find": "return levels > 1 ? static_cast<float>(level) / static_cast<float>(levels - 1) : 0.0F;",
+   "replace": "return levels > 1 ? static_cast<float>(level) / static_cast<float>(levels) : 0.0F;",
+   "target": "gyo_ibl_bake_tests",
+   "cases": "ibl_bake: a specular map's levels*",
+   "expect": "\\[ib\\-roughness\\]"
+  },
+  {
+   "id": "ib-lambert-uniform",
+   "what": "RD-30: the diffuse map averages the hemisphere uniformly, not weighted by the cosine (Lambert)",
+   "guards": [
+    "render RD-30",
+    "render-c-shadow-environment-declaration 4.3 point 6",
+    "判定 L5"
+   ],
+   "file": "engine/modules/render/tools/ibl/IblBake.cpp",
+   "find": "    const V3 direction = normal + V3{sinTheta * std::cos(phi), sinTheta * std::sin(phi), cosTheta};",
+   "replace": "    const V3 sphere{sinTheta * std::cos(phi), sinTheta * std::sin(phi), cosTheta};\n    const V3 direction = Dot(sphere, normal) < 0.0F ? -sphere : sphere;",
+   "target": "gyo_ibl_bake_tests",
+   "cases": "ibl_bake: the diffuse map weighs the sky by the cosine*",
+   "expect": "\\[ib\\-lambert\\]"
+  }
+ ]
+}

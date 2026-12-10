@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the model Module (docs/architecture/target/v2/model.zh-Hant.md; ids md- the model data rules, ma- skeletal animation's first layer, mr- retargeting, mf- the fbx loader and its adapter, mb- build-time link checks). One per independently wrong decision of Design Invariants MD-1 to MD-6 (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added (with the reason): removing the before-the-first-key and after-the-last-key branches of the key search, or the empty-channel checks (each then reads outside a vector, undefined behaviour); the duration-0 branch of Wrap::Loop (without it fmod gives NaN, and a channel of a duration-0 clip has one key, so the value is the same); the unbound-track skip of Retarget (indexes with the unbound marker, undefined behaviour); Validate's BadData rule of the loader and the Unsupported rule (no file Blender writes reaches them); the equal-time key merge of the adapter (Blender's linear keys never collide); one skin per mesh, shared by its material parts (structural: the skin is made once per mesh, before the parts; the shared-skin case shows it); the mesh-skin range check of Validate (without it the check reads skins out of range, undefined behaviour); the PBR base colour fallback of the materials (Blender writes the FBX diffuse colour, so no file of ours reaches it); the importer memory limit following the byte limit (the contract example never nears 256 MiB, so no test sees the limit); in SolveTwoBoneIK, holding the distance between the two lengths' difference and their sum (without it the mid's height is held at 0 and only directions are used, so the chain is straight or folded the same way: an equivalent mutant), and the zero-length and degenerate checks of the bones (without them Normalize divides by 0, the same NaN the target-on-root mutant shows).",
+ "description": "Declared mutants of the model Module (docs/architecture/target/v2/model.zh-Hant.md; ids md- the model data rules, ma- skeletal animation's first layer, mm- masks (BuildMask), mr- retargeting, mf- the fbx loader and its adapter, mb- build-time link checks). One per independently wrong decision of Design Invariants MD-1 to MD-6 (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added (with the reason): removing the before-the-first-key and after-the-last-key branches of the key search, or the empty-channel checks (each then reads outside a vector, undefined behaviour); the duration-0 branch of Wrap::Loop (without it fmod gives NaN, and a channel of a duration-0 clip has one key, so the value is the same); the unbound-track skip of Retarget (indexes with the unbound marker, undefined behaviour); Validate's BadData rule of the loader and the Unsupported rule (no file Blender writes reaches them); the equal-time key merge of the adapter (Blender's linear keys never collide); one skin per mesh, shared by its material parts (structural: the skin is made once per mesh, before the parts; the shared-skin case shows it); the mesh-skin range check of Validate (without it the check reads skins out of range, undefined behaviour); the PBR base colour fallback of the materials (Blender writes the FBX diffuse colour, so no file of ours reaches it); the importer memory limit following the byte limit (the contract example never nears 256 MiB, so no test sees the limit); in SolveTwoBoneIK, holding the distance between the two lengths' difference and their sum (without it the mid's height is held at 0 and only directions are used, so the chain is straight or folded the same way: an equivalent mutant), and the zero-length and degenerate checks of the bones (without them Normalize divides by 0, the same NaN the target-on-root mutant shows).",
  "mutants": [
   {
    "id": "ma-sample-no-rest-first",
@@ -113,8 +113,8 @@
     "model MD-3"
    ],
    "file": "engine/modules/model/src/Animation.cpp",
-   "find": "Math::Multiply(Math::NormalizeOrIdentity(onto.rotation),\n                                                     Math::Slerp(Math::Quaternion{}, change, weight))",
-   "replace": "Math::Multiply(Math::Slerp(Math::Quaternion{}, change, weight),\n                                                     Math::NormalizeOrIdentity(onto.rotation))",
+   "find": "Math::Multiply(Math::NormalizeOrIdentity(onto.rotation),\n                                                                   Math::Slerp(Math::Quaternion{}, change, weight))",
+   "replace": "Math::Multiply(Math::Slerp(Math::Quaternion{}, change, weight),\n                                                                   Math::NormalizeOrIdentity(onto.rotation))",
    "target": "gyo_model_animation_tests",
    "cases": "ApplyAdditive turns the base by the change in the node's own frame",
    "expect": "SameRotation\\(out\\[0\\]\\.rotation, own\\)"
@@ -126,7 +126,7 @@
     "model MD-3"
    ],
    "file": "engine/modules/model/src/Animation.cpp",
-   "find": "Math::Multiply(Math::Conjugate(Math::NormalizeOrIdentity(from.rotation)),\n                                                       Math::NormalizeOrIdentity(moved.rotation))",
+   "find": "Math::Multiply(Math::Conjugate(Math::NormalizeOrIdentity(from.rotation)),\n                                                   Math::NormalizeOrIdentity(moved.rotation))",
    "replace": "Math::NormalizeOrIdentity(moved.rotation)",
    "target": "gyo_model_animation_tests",
    "cases": "ApplyAdditive with motion equal to reference leaves base",
@@ -157,6 +157,123 @@
    "target": "gyo_model_animation_tests",
    "cases": "ApplyAdditive with base equal to reference and weight 1 gives motion",
    "expect": "Near\\(out\\[0\\]\\.scale, motion\\[0\\]\\.scale\\)"
+  },
+  {
+   "id": "ma-additive-nodes-first-weight",
+   "what": "MD-3: per-node ApplyAdditive gives every node the first node's weight",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Animation.cpp",
+   "find": "Add(base[i], motion[i], reference[i], weights[i])",
+   "replace": "Add(base[i], motion[i], reference[i], weights[0])",
+   "target": "gyo_model_animation_tests",
+   "cases": "ApplyAdditive per node: each node takes its own weight",
+   "expect": "SameBits\\(out\\[i\\], single\\[i\\]\\)"
+  },
+  {
+   "id": "ma-additive-nodes-size-unchecked",
+   "what": "MD-3: per-node ApplyAdditive does not check the weights' count",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Animation.cpp",
+   "find": " &&\n               weights.size() == base.size());",
+   "replace": "); (void)weights.size();",
+   "target": "gyo_model_animation_tests",
+   "cases": "ApplyAdditive per node: spans of other sizes are a Programmer Error",
+   "expect": "expected GYO_ASSERT to fail: Model::ApplyAdditive\\(base, two, two, one, out\\)"
+  },
+  {
+   "id": "mm-subtree-root-only",
+   "what": "MD-3: a mask's include takes only the named node, not its descendants",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Mask.cpp",
+   "find": "i == root || (parent != kNoParent && inside[parent])",
+   "replace": "i == root",
+   "target": "gyo_model_animation_tests",
+   "cases": "BuildMask: include takes the node and every descendant",
+   "expect": "MaskOf\\(Body\\(\\), spec\\) == std::vector<float>\\{0, 1, 1, 1, 1, 1, 0\\}"
+  },
+  {
+   "id": "mm-exclude-ignored",
+   "what": "MD-3: a mask's exclude list is read but does not take its subtrees out",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Mask.cpp",
+   "find": "SetSubtree(nodes, *root, 0.0F, weights);",
+   "replace": "(void)*root;",
+   "target": "gyo_model_animation_tests",
+   "cases": "BuildMask: exclude takes a subtree back out after include",
+   "expect": "MaskOf\\(Body\\(\\), spec\\) == std::vector<float>\\{0, 1, 1, 0, 0, 1, 0\\}"
+  },
+  {
+   "id": "mm-ambiguous-first",
+   "what": "MD-3: a mask name on more than one node takes the first such node",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Mask.cpp",
+   "find": "        if (found) {\n            return Fail(MaskCode::AmbiguousNode",
+   "replace": "        if (found) {\n            continue;\n            return Fail(MaskCode::AmbiguousNode",
+   "target": "gyo_model_animation_tests",
+   "cases": "BuildMask: a name on more than one node is AmbiguousNode",
+   "expect": "REQUIRE_FALSE\\( mask\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "mm-weight-negative",
+   "what": "MD-3: a mask weight below 0 is accepted",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Mask.cpp",
+   "find": "weight < 0.0F || ",
+   "replace": "",
+   "target": "gyo_model_animation_tests",
+   "cases": "BuildMask: a weight not finite or outside 0..1 is BadWeight",
+   "expect": "REQUIRE_FALSE\\( mask\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "mm-weight-above-one",
+   "what": "MD-3: a mask weight above 1 is accepted",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Mask.cpp",
+   "find": " || weight > 1.0F",
+   "replace": "",
+   "target": "gyo_model_animation_tests",
+   "cases": "BuildMask: a weight not finite or outside 0..1 is BadWeight",
+   "expect": "REQUIRE_FALSE\\( mask\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "mm-weight-nan",
+   "what": "MD-3: a mask weight that is NaN is accepted",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Mask.cpp",
+   "find": "!std::isfinite(weight) || ",
+   "replace": "",
+   "target": "gyo_model_animation_tests",
+   "cases": "BuildMask: a weight not finite or outside 0..1 is BadWeight",
+   "expect": "REQUIRE_FALSE\\( mask\\.has_value\\(\\) \\)"
+  },
+  {
+   "id": "mm-weight-keeps-larger",
+   "what": "MD-3: a mask's weights entry only raises a node's weight instead of setting it",
+   "guards": [
+    "model MD-3"
+   ],
+   "file": "engine/modules/model/src/Mask.cpp",
+   "find": "weights[*node] = weight;",
+   "replace": "weights[*node] = weights[*node] > weight ? weights[*node] : weight;",
+   "target": "gyo_model_animation_tests",
+   "cases": "BuildMask: weights set one node's own weight last and a later entry wins",
+   "expect": "MaskOf\\(Body\\(\\), spec\\) == std::vector<float>\\{0\\.75F, 1, 0, 0\\.5F, 0, 1, 0\\}"
   },
   {
    "id": "ma-events-forward-closed",

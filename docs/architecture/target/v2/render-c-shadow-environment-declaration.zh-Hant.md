@@ -501,6 +501,61 @@
 - 估時：26～36 h（總宣告第 5.1 節是 16～24 h；多處理器與 cube／浮點的貼圖）。
 - 不做：反射探針（RC-C3-2）、DFG LUT（RC-C3-3）、大氣（RC-C3-4）、lightmap、PvP 開天空。
 
+### 4.7 實作補充（C3，2026-12-09）
+
+程式和本節不一致時以程式為準；下面是實作時才定、或和第 4.3～4.6 節寫的不同的地方。
+
+1. **DI 改號：RD-22 → RD-30**（第 1.2 節第 7 點）：RD-22 已被 D2（MSAA）用，RD-23～RD-28 也都有主人；原先改用 RD-29，2026-12-10 合併 gyo2 時 E3（#478）已先用了 RD-29，再改成 RD-30。`render.zh-Hant.md` 的 RD-30、RD-2 與 RD-4 的「C3 補」、RC-C3-1～RC-C3-4。
+2. **處理器要配方檔**（第 4.3 節第 6 點）：asset 處理的規則 3「同一個來源以同樣的設定只處理一次」（`asset.zh-Hant.md` 第 10 節）讓一張 `sky.hdr` 沒辦法用 settings 烘成三張。改成**配方檔**：`.ibl`（catalog 的 `type` `image`、`format` `ibl`）是 JSON `{"source": "sky.hdr", "map": "sky" | "diffuse" | "specular", "size": 1024}`（`size` 可省：天空與 specular 是不超過全景寬 ÷ 4 的最大 2 的冪次，疊 6 面時是面寬；diffuse 永遠 32），天空經 `--dependencies` 列為依賴（改了天空就重烘）。一張天空要三張圖就寫三個配方。處理器一支：`render.ibl`（`TYPE image FROM ibl TO ktx2`，`VERSION 1`），輸出 `Rgba16Float` 的 cube KTX2（image 的 `ktx2` 第 2 版），寫出後先用 `Ktx2Loader` 讀回比對。
+3. **處理器歸 render、登記在 `mesh_render`**：#399 的規則「誰擁有資料形式，誰寫處理器」——cube 與濾波的式子是 render 的（RD-30），程式在 `engine/modules/render/tools/ibl/`（`IblBake.hpp`、`IblBake.cpp` 是 `gyo_render_ibl`，`IblTool.cpp` 是 `gyo_ibl_tool`；宣告寫 `tools/`，照 #399 放擁有的 Module 底下）。`render` 是 library、不是產品單位，所以登記的 `UNIT` 是抽天空的 `mesh_render`：帶它的產品能用這個處理器。**登記與建工具都寫在 `mesh_render` 的 CMakeLists**（第 4.8 節 S2 定案 A）：render 的 CMake 只建 `gyo_render_ibl` 並宣告 `.ibl` 要處理器（`gyo_require_content_processor`），不指名上層；沒有 mesh_render 的建置不建工具、交叉編譯也不要 host 工具。交叉編譯時給 host 的工具（`GYO_IBL_TOOL_EXECUTABLE`，同 cvtt）。工具的 lib 只連 `gyo_render`，image、json、asset 由 render 的單位表那一列帶進來（O-6）；絕對路徑經 OS 層（`OS::Files::MakeAbsolute`，os.md 的 R4）。
+3a. **抽天空的是 `mesh_render`，不是 `camera_render`**（第 4.3 節的例子寫 `ExtractCameraSettings` 抽）：圖是 asset，要讀 source 的 `AssetView`；`camera_render` 不依賴 world_asset，沒有 world_asset 的產品（`imgui.product`）會在啟動時因 R-6 失敗。天空與環境本來就是 `Queue3dPasses`（mesh_render）放進 `Pass3D` 的，所以 `ExtractCameraEnvironment` 放 mesh_render、排在 `ExtractCameraSettings` 之後（camera_render 的公開標頭多一個排序標籤 `ExtractCameraSettingsSystem`，同 `ComposeCameraPassesSystem`）。
+4. **HDR 解碼歸 image**：`.hdr` 的解碼是 image 的事（IM-1：stb_image 只在 image 的 adapter）。新單位 `gyo_image_hdr`（`GYO::ImageHdr`，`HdrDecode.hpp`），只給工具連結，自己編一份只開 HDR 的 stb_image（`STB_IMAGE_STATIC`），`gyo_stb_image` 的 `STBI_NO_HDR` 不變（`image.zh-Hant.md` IM-1、IM-3 的「C3 補」）。
+5. **image 的 `ktx2` 第 2 版**（前置 commit `1b4387854`）：cube（`faceCount` 6，正方形）與 `R16G16B16A16_SFLOAT`（97）；`ImageData` 多 `ImageFormat::Rgba16Float`、`ImageShape`、`Face(level, face)`。F1 的 reader 一份，形狀對得上（第 4.6 節的停止條件沒碰到）。
+6. **濾波照 Bevy 的 `environment_filter.wesl` 移到 CPU**，逐 texel、多執行緒（每個 texel 只由一條寫，bytes 不隨執行緒數變）。下採樣（2×2 平均，Bevy `downsample.wesl:688` 的 ×0.25）、樣本數、鏡面的捷徑、0.089 的 clamp、noise 不含 face 都和 Bevy 相同。和 Bevy 不同的兩處：
+   - `ggx_vndf_pdf` 用切空間的視線 i＝(0, 0, 1)（radiance 的視線就是法線）。Bevy 傳世界空間的 view（`environment_filter.wesl:117`），而 Listing 2 要切空間的：Bevy 的 pdf 除了法線剛好是 +Z 的 texel 都偏，法線朝 −Z 的 texel 會走進 backfacing 的分支（`pbr_lighting.wesl:211-229`）。
+   - 沒有藍雜訊貼圖：每個 texel 的隨機旋轉只用 Bevy 的 PCG 退路（`environment_filter.wesl:34-39`）。
+   另外，濾波時的取樣是逐面的（面內雙線性、層間線性、面的邊緣夾住），**和 Bevy 一樣**（它也在 `texture_2d_array` 上用 `dir_to_cube_uv` 逐面取，`environment_filter.wesl:14,21-24`），不同的是 GPU 執行時的 cube 取樣（seamless）。粗糙的 mip 在面的接縫可能看得到細線，Bevy 同；量到再換。
+   「同樣的輸入同樣的 bytes」只在同一個 toolchain 上成立（`atan2`、`cos`、`log2` 等在不同的 libm 不保證逐位元相同）；跨平台不比 bytes。
+7. **全景圖的軸**：GYO 的世界左手、和 cube 同手，所以全景圖是 u＝0.5 + atan2(−z, x) / 2π、v＝acos(y) / π（中央一列朝 +X、上緣 +Y、四分之三處 −Z），不照 Bevy `equirectangular.rs` 的右手鏡射（`[ib-axes-*]`）。每個面的 texel 取全景圖 n × n 點（n＝全景 texel 數 ÷ 面 texel 數，1～4）。
+8. **輸入也收疊 6 面的 `.hdr`**（高＝寬 × 6，順序 +X、−X、+Y、−Y、+Z、−Z）：面寬要是 2 的冪次，`size` 要等於面寬。
+9. **強度與曝光**：`ViewEnvironment::intensity` 照原樣（cd/m²）；曝光由 `StandardMaterial` 對全部的光一起乘（B4 的式子），環境光在其中。所以第 4.5 節的突變「強度不乘曝光」換成「強度乘了兩次曝光」（`env-intensity-exposed-twice`）。天空的亮度在 `Pass3D::skybox` 裡已乘曝光（Bevy `skybox/mod.rs:79`）。
+10. **天空的輸出 alpha 是 1**（Bevy 輸出 cube 的 alpha）：天空後面沒有東西。
+11. **畫天空的位置**：`Queue3d` 排好 draw 之後，把「不混合且測深度」那一組的 batch 數寫進 `PassSkybox::drawsBefore`；後端照這個索引，在那個 draw 之前畫（等於 draw 數時畫在最後）。後端不重推分組（設計審查 S1、純淨第 1 項）。邊界：不混合、測深度但**不寫深度**的 draw 也算在天空之前，天空會蓋掉它（深度還是遠面）；Bevy 同（它的 opaque phase 也不看寫不寫深度）。
+12. **突變的替換**（第 4.5 節，15 個，門檻 15）：
+    - 「天空寫深度」是等價突變（天空只畫在深度＝1 的地方，寫的也是 1，畫面看不出），換成天空的深度測試改 `ALWAYS`（`env-sky-depth-always`）。
+    - 「主方向用 R（不混 N）」：本卡的幾何都是正對法線看，R＝N，沒有測試分得出；留作缺口（要斜看的案再加），換成天空的旋轉不取反（`env-sky-rotation-not-inverted`）。
+    - 「強度不乘曝光」見第 9 點。
+13. **L4 的案**：`sdl_gpu.environment` 6 案（宣告約 7 案），其中加了環境的旋轉一案（`[ge-env-rotation]`，z 不反號 `[ge-env-direction]`）；天空的 ABI 一案在 `sdl_gpu.shaders`（`[ge-sky-abi-*]`）。測試用的面是 4×4：Direct3D 12 與 Metal 的 cube 濾波在邊緣會混旁邊的面（seamless），1×1 的面在中心也不是自己的顏色（Metal 實測）。L3 的 `[env-world-*]` 在 `PipelineWorldTests.cpp` 一案（宣告寫兩案，合成一案：同一幀抽兩個元件與疊 6 面的 PNG，再換成平面的圖）。
+
+### 4.8 審查（2026-12-09，範圍 `79a2b4c73..779bd2d18`）
+
+設計審查（Opus／high）blocker 0、should 3、nit 6；純淨 Code Review（Fable／high）沒有擋合併的邏輯錯誤、13 項。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-c3/`。分流：
+
+- **改了**：
+  - 天空的位置（設計 S1、純淨 1）：由 `Queue3d` 寫 `PassSkybox::drawsBefore`，後端照索引畫（第 4.7 節第 11 點）；突變 `env-sky-after-transparent` 改到 `Queue3d`（cpu 可驗），GPU 的 `[ge-sky-before-transparent]` 照給定的索引驗後端。後端畫完天空後要重綁的狀態寫明（vertex 的 storage buffer 不受影響）。
+  - 天空與環境的資料流（純淨 3）：兩者都在抽取時取逆、都叫 `cubeFromWorld`；`PassSkybox` 拿掉和 `Pass3D` 重複的 `worldFromView`（`ToParameters` 從 pass 取）；`viewFromClip` 直接是 `Inverse(clipFromView)`；沒有 view to world 時不畫天空。
+  - `CubeTextureOf` 收進 `Environment.cpp`，specular 的層數從 `RenderTextures::Find` 取，不再重算 `CubeOf`、不再用輸出參數（純淨 2、設計 N2 的一半）。
+  - half float 的換算移到 image（`Image::ToHalf`／`FromHalf`，定義 `Rgba16Float` 的單位），工具與測試共用；IBL 工具改用 `Math::Vec3`、`Image::Ktx2Loader::kMaxDimension`、`Image::kCubeFaces`、`Image::IsStackedCube`（render 的 `CubeOf` 同用）（純淨 5、6、7、8 的一部分）。
+  - `TextureLevelBytes` 改成窮舉的 switch（純淨 7）；sdl_gpu 的天空 slot 改用 `Abi::kSkybox*Slot`、cube 的錯誤訊息（純淨 9）；`RotationRows` 一處打包、`static_assert` 不寫裸數字（純淨 10）；`kDefaultEnvironmentLuminance`（純淨 11）；`Bake` 的 switch 之後 `GYO_UNREACHABLE`（純淨 12）。
+  - 文件：第 4.7 節第 6 點改正（設計 S3）、toolchain 的範圍（設計 N3）、RD-4 的 HLSL 介面（設計 N6）、`Environment.hpp` 的註解（設計 N1）。
+- **不改，理由**：
+  - `GpuView.environment.z` 的旗標（設計 N2、純淨 10）：Bevy 以 view 的 pipeline key `ENVIRONMENT_MAP`（`mesh_view_bindings.rs:112,182`）決定取不取樣，沒有環境時不取樣；GYO 不做 variant，以這個 uniform 的分支省兩次 cube 取樣，作用同 Bevy 的 gating。
+  - specular 層數經 `GetDimensions`（設計 N2）：留在 `GpuView`，沿用 view uniform 帶值的慣例；資料路徑已縮到 `Find` 一處。
+  - 正交相機的天空（純淨 3）：Bevy 的 `skybox.wesl:29-44` 同樣取近平面的點當方向，行為一樣，不另做。
+  - bake 的參數（純淨 6）：diffuse 32、樣本數、0.089 照 Bevy（`generate.rs`、`environment_filter.wesl` 也是常數）；roughness↔level 兩邊各寫，Bevy 同（`generate.rs:616`、`environment_map.wesl`）。
+  - `ImageKey::format` 是「取樣成什麼」（材質的慣例），不是貼圖本身的格式（純淨 2）：既有的意義，不在本卡改名。
+  - specular 雜訊不含 face、逐面 clamp（純淨 12）：和 Bevy 相同（第 4.7 節第 6 點）。
+  - `ImageData` 的 Programmer Error 測試（設計 N4）：既有寫法，本卡不擴大。`env-diffuse-last-level`（設計 N5）：守「diffuse 只取第 0 層」，多層的 diffuse 是外部工具可能給的，留著。
+- **後續小事**（C 線結束後和 C4 的結構整理一起）：
+  - 三個處理器（cvtt、sdl_gpu 的 shader、render.ibl）的命令列外殼抽成共用的一份（純淨 5）。
+  - `ExtractedCamera` 定義在 `Pipeline2d.hpp`、3D 的欄位由多個 Module 回填（純淨 4）；可改成 mesh_render 自己的 resource（Bevy 各 plugin 抽自己的 view component），一起拿掉公開的排序標籤。
+  - `Image::LevelBytes`（一面）和 `ImageData::Level()`（六面）的名字（純淨 7）；`Sampled` 的兩個 bool、`pipelinesSkybox` 借 `PipelineFullscreen`（純淨 9）；半設定的 `EnvironmentMapLight` 沒有計數（純淨 11）；`HdrDecodeCode` 只有一值（純淨 12）；測試的 change-detector 與重複的 helper（純淨 13）。
+  - 合併 E3（#478）後 `PassSkybox::viewFromClip` 與 `ViewLighting::viewFromClip` 是同一個值（都是 `Inverse(clipFromView)`）：天空的參數可改從 pass 的 lighting 取、拿掉 `PassSkybox` 的那一欄（同第 4.8 節拿掉 `worldFromView` 的理由；`[env-sky-*]` 與 `[ge-sky-*]` 的寫法要跟著改）。
+  - D3D12 的 SPIRV-Cross 錯誤（2026-12-09 使用者：「兩個都記進〈後續小事〉」；根因見 dev_log `2026_12_09_gyo2_render_c3_sky_ibl` 與本機證據 `build/evidence/v8-arch-gyo2-render-c3/dxil-analysis/`）：
+    (a) 向 SPIRV-Cross 上游回報：單獨直接載入 ByteAddressBuffer 裡的向量陣列成員時，`read_access_chain_array` 多一層迴圈、float4 截成 x（釘住的 1a6169566 與 main 41c2648c7 該段相同）。開 issue 是公開發布，動手前再問使用者。
+    (b) shader 工具把 DXC 對 SPIRV-Cross 產生的 HLSL 發出的「implicit truncation of vector type」警告當成失敗：同類錯誤在建置時就被擋下（現在 Engine 的 37 個 shader 都沒有這個警告）。
+- **使用者定案（2026-12-10，A；使用者原話「照建議，選 A」，gyo2 HANDOFF `v8-arch-gyo2-1210-468-c3-s2-a`）**：處理器登記在哪裡（設計 S2）。已照 A 實作：`render.ibl` 的程式留在 render 的 `tools/ibl/`，工具的建置、`GYO_IBL_TOOL_EXECUTABLE` 與登記搬到 mesh_render 的 CMakeLists（第 4.7 節第 3 點）。當時的說明：現在 render 的 CMake 以 `UNIT mesh_render` 登記：下層在 CMake 裡指名上層，而且只要配置 render 就建工具，交叉編譯一律要 host 工具。A：工具留在 render、登記搬到 mesh_render 的 CMakeLists（卡片推薦：render 擁有資料形式、mesh_render 是用它的單位，#399 與 `GyoContent.cmake` 的約定都滿足）；B：整支工具搬到 mesh_render；C：維持、寫成例外。
+
 ## 5. C4 小宣告：depth＋normal prepass、SSAO（`render-ssao`）
 
 ### 5.1 查到的事

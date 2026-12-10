@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "rules": {
     "shot_damage": 15,
     "maximum_shot_damage": 30,
@@ -9,14 +9,6 @@
     "draw_seconds": 0.1,
     "automatic": false
   },
-  "third_person": {
-    "clips": {
-      "shoot": [
-        { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Punch_Jab" },
-        { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Punch_Cross" }
-      ]
-    },
-    "shot_seconds": 0.5
-  },
+  "third_person": { "hold": "unarmed", "shot_seconds": 0.5 },
   "viewmodel": "viewmodel/fists_viewmodel.json"
 }

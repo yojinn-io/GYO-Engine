@@ -1844,6 +1844,9 @@ TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three comp
     CHECK_MESSAGE((names(computesAt[0]) == "ssao_preprocess_depth.comp" && names(computesAt[1]) == "ssao.comp" && names(computesAt[2]) == "ssao_spatial_denoise.comp"),
                   "[pp-world-shaders] Bevy's three: the depth chain, the occlusion, the denoise");
     const auto& denoise = std::get<R::PassCompute>(all[computesAt[2]]);
+    CHECK_MESSAGE((camera->depthCopy && prepass.depthCopy == camera->depthCopy && scene.lighting.prepassDepth == camera->depthCopy &&
+                   textures.FindTarget(*camera->depthCopy) != nullptr && textures.FindTarget(*camera->depthCopy)->format == R::RenderTargetFormat::Depth),
+                  "[pp-world-depth-copy] the prepass copies its depth to the camera's copy; the scene's view samples it (E3)");
     CHECK_MESSAGE((scene.lighting.ambientOcclusion == camera->ssaoPictures->occlusion && denoise.outputs.size() == 1 &&
                    denoise.outputs[0].target == camera->ssaoPictures->occlusion),
                   "[pp-world-occlusion] the scene's view reads what the denoise writes");
@@ -1874,14 +1877,16 @@ TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three comp
                    std::none_of(depthOnly.begin(), depthOnly.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassCompute>(pass); }) &&
                    ScenePass() != nullptr && !ScenePass()->clearDepth && !ScenePass()->lighting.ambientOcclusion && status->SsaoSkipped() == 0),
                   "[pp-world-depth-only] DepthPrepass: the depth alone");
+    CHECK_MESSAGE((ScenePass()->lighting.prepassDepth && ScenePass()->lighting.prepassDepth == std::get<R::PassDepth>(*prepassOnly).depthCopy),
+                  "[pp-world-depth-only-copy] DepthPrepass alone: its copy all the same, for the decals");
 
     // None: no prepass, the scene clears its own depth.
     game.Remove<R::DepthPrepass>(2);
     Frames(*p);
     const std::vector<R::RenderPass>& none = seen.back().all;
     CHECK_MESSAGE((std::none_of(none.begin(), none.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); }) &&
-                   ScenePass() != nullptr && ScenePass()->clearDepth),
-                  "[pp-world-none] no marker: no prepass");
+                   ScenePass() != nullptr && ScenePass()->clearDepth && !ScenePass()->lighting.prepassDepth),
+                  "[pp-world-none] no marker: no prepass, no depth to sample");
 }
 
 TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {
@@ -2126,3 +2131,57 @@ TEST_CASE("render_extract: a reloaded material file gives the same MeshMaterial3
 }
 
 #endif
+
+TEST_CASE("render_extract: a camera's Skybox and EnvironmentMapLight: their cubes made textures, the sky on the scene, the environment in its view") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    // The sky: a PNG's six faces of 2 x 2 stacked (2 x 12, bytes, sRGB). The environment: two cubes of half floats.
+    R::Skybox sky;
+    sky.image = std::make_shared<const I::ImageData>(2, 12, I::ColorSpace::Srgb, std::vector<std::uint8_t>(std::size_t{2} * 12 * 4, 90));
+    sky.brightness = 500.0F;
+    game.Insert(2, sky);
+    const auto halfCube = [](const std::uint32_t size, const std::uint32_t levels) {
+        std::size_t bytes = 0;
+        for (std::uint32_t level = 0; level < levels; ++level) bytes += I::LevelBytes(I::ImageFormat::Rgba16Float, size >> level, size >> level) * 6;
+        return std::make_shared<const I::ImageData>(size, size, I::ColorSpace::Linear, I::ImageFormat::Rgba16Float, levels,
+                                                    std::vector<std::uint8_t>(bytes, 0), I::ImageShape::Cube);
+    };
+    R::EnvironmentMapLight light;
+    light.diffuseMap = halfCube(2, 1);
+    light.specularMap = halfCube(4, 3);
+    light.intensity = 250.0F;
+    game.Insert(2, light);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p);
+    const R::Pass3D* scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    REQUIRE_MESSAGE(scene->skybox.has_value(), "[env-world-sky] the camera's Skybox on its scene");
+    const R::TextureDesc* skyTexture = textures.Find(scene->skybox->cube);
+    CHECK_MESSAGE((skyTexture != nullptr && skyTexture->shape == R::TextureShape::Cube && skyTexture->width == 2 && skyTexture->height == 2 &&
+                   skyTexture->format == R::TextureFormat::Rgba8UnormSrgb),
+                  "[env-world-stacked] the six stacked faces a cube of their width, sRGB");
+    CHECK_MESSAGE(scene->skybox->brightness == doctest::Approx(500.0F * camera->exposure), "[env-world-sky-exposure] its brightness times the exposure");
+    REQUIRE_MESSAGE(scene->lighting.environment.has_value(), "[env-world-environment] the camera's EnvironmentMapLight in its scene's view");
+    const R::ViewEnvironment& environment = *scene->lighting.environment;
+    const R::TextureDesc* diffuse = textures.Find(environment.diffuse);
+    const R::TextureDesc* specular = textures.Find(environment.specular);
+    CHECK_MESSAGE((diffuse != nullptr && diffuse->shape == R::TextureShape::Cube && diffuse->format == R::TextureFormat::Rgba16Float &&
+                   specular != nullptr && specular->shape == R::TextureShape::Cube && specular->levels == 3 && environment.specularLevels == 3 &&
+                   environment.intensity == 250.0F),
+                  "[env-world-cubes] two cubes of half floats, the specular's levels, the intensity as it is");
+    const auto* images = p->World("Render").GetWorld().Resource<R::RenderImages>();
+    CHECK_MESSAGE(images->Refused() == 0, "[env-world-none-refused] none refused");
+
+    // The sky a picture of 2 x 2: not a cube, not drawn, counted.
+    sky.image = Picture();
+    game.Insert(2, sky);
+    Frames(*p);
+    CHECK_MESSAGE((ScenePass() != nullptr && !ScenePass()->skybox && images->Refused() == 1), "[env-world-plane-refused] a plane as a sky: none, counted");
+}

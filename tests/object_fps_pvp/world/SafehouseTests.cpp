@@ -5,6 +5,7 @@
 // product-deploy-shot): who sets off, and the sync point that ends a player's game once its Client is ready to go on.
 #include <doctest/doctest.h>
 
+#include "GateSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/sim/CombatRules.hpp"
@@ -37,30 +38,9 @@ namespace T = GYO::Engine::Transform;
 
 constexpr K::EntityId kMerchant = PW::SceneEntity(301);
 constexpr K::EntityId kStash = PW::SceneEntity(401);
-constexpr K::EntityId kGate = PW::SceneEntity(501);
-// Looking along +X (sim::ViewDirection: yaw 0 looks along +Z).
-constexpr float kAlongX = std::numbers::pi_v<float> / 2;
-
-std::size_t Stage(const std::string& id) {
-    const auto stage = ShippedContent()->FindStage(id);
-    REQUIRE_MESSAGE(stage.has_value(), id);
-    return *stage;
-}
 
 std::uint32_t MaximumHp() { return ShippedContent()->character->stats.maximumHp; }
 
-PW::PlayerInput Look(const float yaw, const float pitch = 0.0F) {
-    PW::PlayerInput input;
-    input.present = 1;
-    input.yaw = yaw;
-    input.pitch = pitch;
-    return input;
-}
-
-PW::PlayerInput Pressed(PW::PlayerInput input, const PW::PressKey key) {
-    input.Press(key, true);
-    return input;
-}
 
 // The rules a Match plays with a content's survival on a stage.
 PW::PlayedRules Multi(const PW::GameContent& content, const std::size_t stage = 0) {
@@ -115,13 +95,6 @@ std::string FixtureData(const std::string& extra = "", const std::string& color 
     return R"({"at": [16.8, 0.0, 7.0], "yaw": 0.0, "size": )" + size + R"(, "color": )" + color + extra + "}";
 }
 
-std::string SceneOf(const std::string& kind, const std::string& data) {
-    return R"({"version": 1, "id": "room", "objects": [{"id": 501, "set": ")" + kind + R"(", "data": )" + data + "}]}";
-}
-
-std::optional<PW::SceneContent> ReadScene(const std::string& text, std::string& error) {
-    return PW::ParseScene(text, ShippedContent()->kinds, PW::ItemTables{}, error);
-}
 
 std::uint64_t DigestOf(const std::string& text) {
     std::string error;
@@ -130,35 +103,7 @@ std::uint64_t DigestOf(const std::string& text) {
     return PW::SceneDigest(*scene);
 }
 
-// ---- The deploy gate (S1-f): the shipped content with the safehouse arena furnished by a scene of the test's own, one
-// gate (it stands at x 8.9 to 9.1, z 6.3 to 7.7, on the open floor), and players stood before it looking at it.
-
-std::shared_ptr<const PW::GameContent> GateContent() {
-    static const std::shared_ptr<const PW::GameContent> content = [] {
-        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
-        std::string error;
-        auto scene = ReadScene(SceneOf("deploy", R"({"at": [9.0, 0.0, 7.0], "yaw": 0.0, "size": [0.2, 2.2, 1.4], "color": [0.2, 0.6, 0.3]})"), error);
-        REQUIRE_MESSAGE(scene.has_value(), error);
-        copy->scenes[SafehouseArena()] = std::move(*scene);
-        return std::shared_ptr<const PW::GameContent>(std::move(copy));
-    }();
-    return content;
-}
-constexpr Math::Vec3 kBeforeGate{8.0F, 0.0F, 7.0F};
-
-// Whether a player's input says it is ready to go on (world::kHoldReadyToGo).
-enum class Ready : std::uint8_t { No, Yes };
-
-// The input of a player before the gate: looking at it, ready to go on or not. The cases not about the sync point
-// (cutscene product-deploy-shot revision 3, section 8.8) are ready from the start, so the step they assert is the one
-// the departure alone decides.
-PW::PlayerInput Gaze(const Ready ready = Ready::Yes) {
-    PW::PlayerInput input = Look(kAlongX);
-    input.Hold(PW::kHoldReadyToGo, ready == Ready::Yes);
-    return input;
-}
-// ... and pressing E (using the gate).
-PW::PlayerInput GazeUsing(const Ready ready = Ready::Yes) { return Pressed(Gaze(ready), PW::kPressInteract); }
+// ---- The deploy gate (S1-f): GateContent and the inputs before it (GateSupport.hpp).
 
 // A Local World of a content on the safehouse arena and stage, for user 9, its first frame run.
 struct SafehouseLocal {
@@ -393,10 +338,10 @@ TEST_CASE("world: safehouse: the shipped stage, team rule and expedition") {
     REQUIRE(expedition.has_value());
     const PW::ExpeditionContent& trip = content.expeditions[*expedition];
     CHECK(trip.name == "セーフハウス");
-    REQUIRE(trip.legs.size() == 1);
+    // Its first leg (the legs after it: ExpeditionTests, the shipped ones).
+    REQUIRE(!trip.legs.empty());
     CHECK(trip.legs[0].arena == SafehouseArena());
     CHECK(trip.legs[0].stage == Stage("safehouse"));
-    CHECK(trip.afterLast == PW::AfterLast::Leave);
     // Its scene: one merchant, one stash chest, one gate.
     const PW::SceneContent& scene = content.scenes[SafehouseArena()];
     REQUIRE(scene.objects.size() == 3);

@@ -34,7 +34,6 @@ using SystemResult = Base::Result<void, Kernel::KernelError>;
 struct ExtractCamerasSystem final {
     static constexpr std::string_view kName = "ExtractCameras";
 };
-constexpr std::string_view kExtractCameraSettings = "ExtractCameraSettings";
 
 SystemResult ExtractRenderTargets(Kernel::ExtractRes<Render::RenderTargets> source, Kernel::ExtractRes<Camera::CameraTargetSizes> sizes,
                                   Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::TargetTextures> mapped) {
@@ -213,6 +212,7 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         if (const Render::PrepassTargets::Entry* prepass = prepasses.Read().Of(camera.entity)) {
             camera.normals = prepass->pictures.normals;
             camera.ssaoPictures = prepass->pictures.ssao;
+            camera.depthCopy = prepass->pictures.depthCopy;
         }
     }
     return {};
@@ -256,7 +256,7 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     extract.mounts.push_back(std::move(mount));
     r.AddSystem<&ExtractCameras>(std::move(extract));
     Kernel::SystemOptions hdrExtract;
-    hdrExtract.name = std::string(kExtractCameraSettings);
+    hdrExtract.name = std::string(ExtractCameraSettingsSystem::kName);
     Kernel::Mount hdrMount;
     hdrMount.schedule = std::string(RenderWorld::kExtractSchedule);
     hdrMount.stage = std::string(RenderWorld::kExtractSchedule);

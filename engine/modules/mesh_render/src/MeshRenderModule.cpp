@@ -13,9 +13,11 @@
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/camera_render/CameraRenderModule.hpp"
 #include "engine/model/Animation.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Environment.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
@@ -76,6 +78,25 @@ struct MeshRenderStatusLink final {
 struct ExtractMeshes3dSystem final {
     static constexpr std::string_view kName = "ExtractMeshes3d";
 };
+
+// After camera_render's ExtractCameraSettings: each drawing 3D camera's Skybox and EnvironmentMapLight with their cubes
+// made textures (C declaration 4.3 points 1 to 4; Environment.hpp); Queue3dPasses puts them in its Pass3D. A cube not
+// loaded yet or refused: none this frame. Here, not in camera_render: the sky and the environment are the 3D pass's, and
+// their pictures are assets (the source's AssetView, as ExtractMeshes3d's).
+SystemResult ExtractCameraEnvironment(Kernel::Extract<Kernel::Read<Render::Skybox>> skyboxes,
+                                      Kernel::Extract<Kernel::Read<Render::EnvironmentMapLight>> environments,
+                                      Kernel::ExtractRes<WorldAsset::AssetView> assets, Kernel::ResMut<Render::ExtractedCameras> cameras,
+                                      Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures) {
+    const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
+    for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
+        if (!camera.is3d) continue;
+        if (const Render::Skybox* sky = skyboxes.Get(camera.entity)) camera.skybox = Render::SkyboxOf(*sky, view, images.Get(), textures.Get());
+        if (const Render::EnvironmentMapLight* light = environments.Get(camera.entity)) {
+            camera.environment = Render::EnvironmentOf(*light, view, images.Get(), textures.Get());
+        }
+    }
+    return {};
+}
 
 SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
                              Kernel::Extract<Kernel::Read<Render::MeshMaterial3d>> meshMaterials,
@@ -264,6 +285,8 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
             slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(*prepass));
             if (!ssao.empty()) pass->lighting.ambientOcclusion = camera.ssaoPictures->occlusion;
             for (Render::PassCompute& compute : ssao) slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(compute));
+            // The copy of its depth the prepass makes, for a forward decal to sample (E declaration E.6.2 point 4).
+            pass->lighting.prepassDepth = camera.depthCopy;
             pass->clearDepth = false;
         }
         if (camera.ssao && !camera.ssaoPictures) ++ssaoSkipped;
@@ -309,6 +332,14 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     extract.mounts.push_back(std::move(extractMount));
     r.AddSystem<&ExtractMeshes3d>(std::move(extract));
 
+    Kernel::SystemOptions environmentExtract;
+    environmentExtract.name = "ExtractCameraEnvironment";
+    Kernel::Mount environmentMount;
+    environmentMount.schedule = std::string(RenderWorld::kExtractSchedule);
+    environmentMount.stage = std::string(RenderWorld::kExtractSchedule);
+    environmentMount.after.push_back(CameraRender::ExtractCameraSettingsSystem{});
+    environmentExtract.mounts.push_back(std::move(environmentMount));
+    r.AddSystem<&ExtractCameraEnvironment>(std::move(environmentExtract));
     Kernel::SystemOptions rangesExtract;
     rangesExtract.name = "ExtractVisibilityRanges3d";
     Kernel::Mount rangesMount;

@@ -141,7 +141,7 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
     }
 }
 
-TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in their order, then leave; the training ground's on the training stage, the safehouse's on the safehouse stage") {
+TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in their order, then leave, but the safehouse's; the training ground's on the training stage, the safehouse's on the safehouse stage, then the extraction map on the training stage, then the safehouse again") {
     const PW::GameContent& content = *ShippedContent();
     const auto training = content.FindStage("training");
     const auto field = content.FindStage("field");
@@ -154,14 +154,47 @@ TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in
     REQUIRE_MESSAGE(content.expeditions.size() == content.arenas.size(), "[pvp-exp-shipped]");
     for (std::size_t i = 0; i < content.expeditions.size(); ++i) {
         const PW::ExpeditionContent& expedition = content.expeditions[i];
+        CAPTURE(expedition.id);
         CHECK_MESSAGE(expedition.id == content.arenas[i].id, "[pvp-exp-shipped] " << expedition.id);
-        REQUIRE(expedition.legs.size() == 1);
+        REQUIRE(!expedition.legs.empty());
         CHECK(expedition.legs[0].arena == i);
         // The training ground does not touch the save, nor does the safehouse (safehouse phase 1 declaration S1-b); every
         // other map is a field (map-is-map declaration 4).
         CHECK_MESSAGE(expedition.legs[0].stage == stageOf(expedition.id), "[pvp-stage-shipped] " << expedition.id);
-        CHECK(expedition.afterLast == PW::AfterLast::Leave);
         CHECK(content.FindExpedition(expedition.id) == std::optional<std::size_t>{i});
+        if (expedition.id == "safehouse_team") continue;
+        CHECK(expedition.legs.size() == 1);
+        CHECK(expedition.afterLast == PW::AfterLast::Leave);
     }
+    // The safehouse's (safehouse-phase2 declaration Q-E2-3 B): out to the extraction map, on the training stage (no save
+    // read or written until its extraction points are there: S2), then the safehouse again.
+    const auto trip = content.FindExpedition("safehouse_team");
+    const auto extraction = content.FindArena("kiriyu_extraction_250m");
+    REQUIRE((trip && extraction));
+    const PW::ExpeditionContent& legs = content.expeditions[*trip];
+    REQUIRE_MESSAGE(legs.legs.size() == 2, "[pvp-legs-shipped]");
+    CHECK_MESSAGE(legs.legs[1].arena == *extraction, "[pvp-legs-shipped]");
+    CHECK_MESSAGE(legs.legs[1].stage == *training, "[pvp-legs-shipped]");
+    CHECK_MESSAGE(legs.afterLast == PW::AfterLast::First, "[pvp-legs-shipped]");
     CHECK_FALSE(content.FindExpedition("no_such_trip").has_value());
+}
+
+// ---- E2-a: the leg after each leg (safehouse-phase2 declaration).
+
+TEST_CASE("world: expeditions: the leg after each leg: the next in order; after the last, the first again or none") {
+    const auto trip = [](const std::size_t legs, const PW::AfterLast after) {
+        PW::ExpeditionContent expedition;
+        expedition.id = "trip";
+        expedition.legs.resize(legs);
+        expedition.afterLast = after;
+        return expedition;
+    };
+    using Next = std::optional<std::size_t>;
+    CHECK_MESSAGE(PW::LegAfter(trip(1, PW::AfterLast::Leave), 0) == Next{}, "[pvp-legs-after] one leg, leave");
+    CHECK_MESSAGE(PW::LegAfter(trip(1, PW::AfterLast::First), 0) == Next{0}, "[pvp-legs-after] one leg, first");
+    CHECK_MESSAGE(PW::LegAfter(trip(2, PW::AfterLast::First), 0) == Next{1}, "[pvp-legs-after] two legs, first");
+    CHECK_MESSAGE(PW::LegAfter(trip(2, PW::AfterLast::First), 1) == Next{0}, "[pvp-legs-after] two legs, first");
+    CHECK_MESSAGE(PW::LegAfter(trip(3, PW::AfterLast::Leave), 0) == Next{1}, "[pvp-legs-after] three legs, leave");
+    CHECK_MESSAGE(PW::LegAfter(trip(3, PW::AfterLast::Leave), 1) == Next{2}, "[pvp-legs-after] three legs, leave");
+    CHECK_MESSAGE(PW::LegAfter(trip(3, PW::AfterLast::Leave), 2) == Next{}, "[pvp-legs-after] three legs, leave");
 }

@@ -73,6 +73,9 @@ struct Mesh3DVarying
     // The instance's level of detail's dither level, -16 to 16 (VisibilityRangeDitherLevel): written by a dithered
     // vertex stage (GYO_VISIBILITY_RANGE_DITHER_LEVEL), 0 (drawn whole) by every other; one value for the instance.
     nointerpolation int visibilityRangeDither : TEXCOORD6;
+    // The instance world's three axes' lengths (its scale along its local x, y, z; E declaration E.6.2 point 6): a
+    // forward decal's parallax divides its tangent by them (ForwardDecal.hlsli). One value for the whole instance.
+    nointerpolation float3 instanceScale : TEXCOORD7;
 };
 
 // ---- The crossfade between levels of detail (F declaration 2.3 points 1 to 4; Design Invariants VS-1, VS-4).
@@ -172,6 +175,7 @@ Mesh3DVarying Mesh3DVaryingOf(Mesh3DVertex input)
     output.instanceFlags = input.flags;
     output.visibilityRangeDither = 0;
     GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input);
+    output.instanceScale = float3(length(c0), length(c1), length(c2));
     return output;
 }
 #endif

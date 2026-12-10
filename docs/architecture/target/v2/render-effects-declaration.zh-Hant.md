@@ -460,6 +460,27 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 - 停止條件：X-1 沒有結論（C4 不給可取樣的深度、E3 又不能加複製的 pass）→ 停下回報；Lavapipe 上深度複製做不到 → 停下報實測；`sdl_gpu.lighting`、`sdl_gpu.material` 的像素期待值要改 → 停下；突變超過 10 → 停下；時間超過估計的 1.5 倍（33 h；若 X-1 落到 E3，42 h）或單一問題超過 2 小時 → 停下。
 - 不做：box 投影的 decal（Godot 式）、clustered decal（RC-RP6）、decal 的動畫、2D 的 decal、decal 的生命週期管理（作者刪實體）。
 
+### E.6.7 實作記錄（卡片判，2026-12-09；**合併前核准**）
+
+開工時 C4 已合併（#465）；B4 已合併。和第 E.6.2～E.6.5 節不同的地方：
+
+| 項 | 宣告 | 實作 | 理由 |
+|---|---|---|---|
+| X-2 繫結 | 材質的 sampler 多 1＝讀 view 深度 | C 段的 view 貼圖表（`ViewTextures.h`）多一格：**格 5 `viewPrepassDepth`** | 宣告本來就寫「C 定了表照表」（第 E.6.2 節第 3 點）；shader 工具照名字認出讀的格，不用新的接受規則 |
+| X-1 可取樣的深度 | C4 做，或 E3 加一種複製的 pass（`RenderPass` 多一種） | C4 沒做（#465 記「未決」）。E3 在 `PassDepth` 加 **`depthCopy`**（`std::optional<TextureId>`）：prepass 畫完後後端把深度整張複製過去 | 和 Bevy 一樣在 prepass 的 node 裡複製（`prepass/node.rs:245-253`）；比多一種 pass 小（不改 phase、不改 `TargetOf`）。Lavapipe 的深度到深度複製已有證據：陰影的 `copyLayer` 與遠面的複製在 L1 綠 |
+| 欄位名 | `Pass3D::viewDepth` | **`ViewLighting::prepassDepth`**（和陰影、AO 同在 view 的資料裡） | `ViewLighting::viewDepth` 已是「view 深度的列」（`Vec4`）；view 的貼圖都放 `ViewLighting` |
+| 誰配複製的 target | 未定 | `PrepassTargets`：一個 sample 的 prepass 相機（`PrepassNeed::depthCopy`），Depth、跟著相機 target 的大小；MSAA 的相機沒有（深度的 sample 不能一對一複製） | 法線、SSAO 的 target 都在這裡配 |
+| alpha | 「最後的 alpha 乘上淡出」 | **`min(材質的 alpha, 淡出)`** | Bevy `pbr.wesl:110` 是 `min`；乘會讓半透明貼圖再暗一層 |
+| 視差的式子 | `forward.wesl:23-52` 的移植 | 沿 V 的距離用 `(表面的 view 深度 − 片段的) / dot(viewDepth.xyz, V)` 算（有號）；uv 的變化＝距離 × `(Vt.x / sx, −Vt.y / sz)`（bitangent `w·cross(N, T)` 指向 v 減少的方向，`Tangents.hpp`）；表面在四邊形後方時往反方向移 | Bevy 拿兩個深度的差直接當沿 V 的距離、且一律往相機方向（只在正對時精確）；這裡用已有的 `viewDepth` 列算準。片段自己的 view 深度直接從世界位置算，prepass 的才用 `viewFromClip` |
+| 正交相機（審查後加） | 未提 | 正交相機的 V 取 −forward（`viewFromClip` 的 w 欄判正交），透視的取指向相機位置 | Bevy 兩種都用指向位置（`forward.wesl:27`）；engine 支援正交 3D 相機，表面不在四邊形平面上時會橫移（純粹 Code Review 第 1 項） |
+| decal shader 的寫法（審查後改） | 四個內建 decal shader | 基底的 `standard*.frag.hlsl` 加 `GYO_FORWARD_DECAL` 分支，decal 檔只剩 `#define` 加 `#include`（同 dither 變體） | 不複製 fog、tonemap 的本體（純粹 Code Review 第 7 項） |
+| `instanceScale` | billboard 與帶的是 1 | 每支 vertex 階段都由 `Mesh3DVaryingOf` 算 `world` 三軸的長度（粒子得到自己的大小） | 一個式子；粒子 shader 不讀它 |
+| 突變 | 預定 8 個 | 10 個（`decal_mutations.json`；門檻 10）：「綁在 slot 0」不適用（照表綁），換成 X-1 的接線三個（後端不複製、`PrepassOf` 不帶、`mesh_render` 不填） | X-1 落到 E3 |
+
+**既有判定的改動**（五點的表在 dev_log）：`[rd-abi-view-all]`／`[rd-abi-view-count]` 的 sampler 數 9／8 → 10／9（view 的格從 5 變 6）；`[gs-fallbacks]` 跳過格 5、另加 `[gs-fallbacks-prepass-depth]`（格 5 照設計沒有備用的）；`sdl_gpu.lighting`、`sdl_gpu.material` 的像素期待值沒改。
+
+**限制**（RC 之外）：decal 沒有 dither variant（`VisibilityRange` 的淡入淡出區間裡 decal 不畫、計數）；`ForwardDecal.hlsli` 假設四邊形的 tangent 沿 local x、bitangent 沿 local z（`ForwardDecalModel` 的排法）。
+
 ## E.7 估時、模型與檔位
 
 | 批 | 段別（根據） | 實作者／審查者／驗證者（模型／檔位） | 前置 | 估（粗估、未量） |

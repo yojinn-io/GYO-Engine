@@ -213,9 +213,11 @@ ViewLighting ViewLightingOf(const ExtractedCamera& camera) {
     out.tonemapping = static_cast<std::uint8_t>(camera.tonemapping);
     out.fog = camera.fog;
     out.grading = camera.grading;
+    out.environment = camera.environment;
     // viewFromWorld's third row (column-major: values[c * 4 + 2]).
     const Math::Matrix4& v = camera.view.viewFromWorld;
     out.viewDepth = Math::Vec4{v.values[2], v.values[6], v.values[10], v.values[14]};
+    if (const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.computed.clipFromView)) out.viewFromClip = *viewFromClip;
     return out;
 }
 
