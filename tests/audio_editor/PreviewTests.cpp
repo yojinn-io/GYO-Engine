@@ -153,6 +153,30 @@ TEST_CASE("The preview player plays and stops sounds, and a new play stops the o
     CHECK(rig.mixer->Stats().droppedNoVoice == 0);
 }
 
+TEST_CASE("A play the full queue refuses still stops the sound before it once the queue drains") {
+    Audio::MixerConfig config = PreviewMixerConfig();
+    config.queueCapacity = 3; // play, then stop and play, then a stop that does not fit
+    auto created = Audio::Mixer::Create(config);
+    REQUIRE(created.has_value());
+    Audio::Mixer mixer = std::move(created).value();
+    auto submitter = mixer.CreateSubmitter();
+    REQUIRE(submitter.has_value());
+    PreviewPlayer player(std::move(submitter).value(), &mixer);
+
+    player.Play(Constant(48000, 1), kAnchor);
+    player.Play(Constant(48000, 2), kAnchor);
+    const Audio::SoundHandle second = player.Current();
+    player.Play(Constant(48000, 3), kAnchor);
+    REQUIRE(player.Problem().has_value());
+    (void)RenderBlock(mixer, 480, kAnchor);
+    REQUIRE(mixer.PlayheadOf(second).status == Audio::Playhead::Status::Playing);
+
+    player.Update(kAnchor);
+    const auto after = RenderBlock(mixer, 480, kAnchor);
+    CHECK(mixer.PlayheadOf(second).status == Audio::Playhead::Status::NotPlaying);
+    CHECK(after[0] == 0);
+}
+
 TEST_CASE("Without a mixer the preview says so and plays nothing") {
     PreviewPlayer silent(std::nullopt, nullptr);
     silent.Play(Constant(480, 100), kAnchor);

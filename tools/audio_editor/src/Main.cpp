@@ -1,5 +1,6 @@
 #include "audio_editor/SoundExport.hpp"
 #if GYO_AUDIO_EDITOR_GUI
+#include "audio_editor/Editor.hpp"
 #include "audio_editor/Gui.hpp"
 #endif
 #include "audio_editor/Wav.hpp"
@@ -75,10 +76,7 @@ int Info(const std::string& path) {
         std::cerr << path << ": ";
         return Fail(decoded.error());
     }
-    double peak = 0.0;
-    for (const auto& plane : decoded->planes) {
-        for (const double sample : plane) peak = std::max(peak, sample < 0 ? -sample : sample);
-    }
+    const double peak = Peak(*decoded);
     std::array<char, 64> seconds{};
     std::snprintf(seconds.data(), seconds.size(), "%.3f", static_cast<double>(decoded->Frames()) / decoded->sampleRate);
     std::array<char, 32> peakText{};
@@ -131,24 +129,12 @@ int Convert(const std::span<const std::string> arguments) {
     return 0;
 }
 
-#if GYO_AUDIO_EDITOR_GUI
-// A file the window opens: a source WAV or a project, by its extension in any case.
-bool OpensInWindow(const std::string_view argument) {
-    const std::size_t dot = argument.rfind('.');
-    if (dot == std::string_view::npos) return false;
-    std::string extension(argument.substr(dot + 1));
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](const unsigned char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c); });
-    return extension == "wav" || extension == "wave" || extension == "json";
-}
-#endif
-
 int Run(const std::span<const std::string> arguments) {
 #if GYO_AUDIO_EDITOR_GUI
     // No command, or one source or project: the window. The commands are dispatched before anything touches a window
     // or a device, so they run where there is no display.
     if (arguments.size() < 2) return RunEditorWindow({});
-    if (arguments.size() == 2 && OpensInWindow(arguments[1])) return RunEditorWindow(arguments[1]);
+    if (arguments.size() == 2 && ClassifyPath(arguments[1]) != PathKind::Unknown) return RunEditorWindow(arguments[1]);
 #endif
     if (arguments.size() < 2) return Usage("no command");
     const std::string_view command = arguments[1];

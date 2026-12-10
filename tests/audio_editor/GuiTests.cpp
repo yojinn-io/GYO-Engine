@@ -3,7 +3,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +16,7 @@
 
 #include "AssertTestSupport.hpp"
 #include "audio_editor/Gui.hpp"
+#include "audio_editor/ProjectFile.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -148,5 +152,29 @@ TEST_CASE("A close request closes the window only when nothing is unsaved") {
         CHECK_FALSE(Closing(*product));
         // The prompt is drawn over the window.
         CHECK(uiVertices > before);
+    }
+}
+
+TEST_CASE("A project file whose trim does not fit its source is drawn without a Programmer Error") {
+    const std::filesystem::path work = std::filesystem::path(GYO_AUDIO_EDITOR_WORK) / "trim_unfit";
+    std::filesystem::create_directories(work);
+    struct Trim {
+        const char* name;
+        std::size_t start;
+        std::size_t end;
+    };
+    constexpr std::size_t kHuge = std::numeric_limits<std::size_t>::max();
+    for (const Trim& trim :
+         {Trim{"end 0", 0, 0}, Trim{"end past every slider", 0, kHuge}, Trim{"start past the end", kHuge, 100}}) {
+        CAPTURE(trim.name);
+        audio_editor::AudioProject project;
+        project.request.sourcePath = kSource;
+        project.request.settings.trimStart = trim.start;
+        project.request.settings.trimEnd = trim.end;
+        const std::string path = (work / "unfit.audio.json").string();
+        REQUIRE(static_cast<bool>(audio_editor::SaveProject(path, project)));
+        auto product = Make(path);
+        Frames(*product, 3);
+        CHECK(uiPasses == 1);
     }
 }

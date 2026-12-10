@@ -39,6 +39,8 @@ if(NOT GUI)
     check(2 no_command)
 endif()
 check(2 unknown_command play)
+# One argument that is neither a WAV nor a project is a command in either variant, not a window.
+check(2 unknown_file notes.txt)
 check(0 info info "${source}")
 expect_output(info "22050 Hz, 24-bit integer, 2 ch, 300 frames")
 check(3 info_missing info "${WORK}/missing.wav")

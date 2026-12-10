@@ -12,9 +12,19 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace audio_editor {
+
+// What a path given to the editor is, by its extension in any case: .json a project, .wav or .wave a source.
+enum class PathKind : std::uint8_t {
+    Unknown,
+    Project,
+    Source,
+};
+
+[[nodiscard]] PathKind ClassifyPath(std::string_view path);
 
 // What a file dialog was shown for.
 enum class DialogPurpose : std::uint8_t {
@@ -32,7 +42,7 @@ public:
     explicit Editor(PreviewPlayer player);
 
     // ---- files
-    // A project when the path ends in .json (any case), a source WAV otherwise. UTF-8.
+    // A project or a source by ClassifyPath; another path is refused in Status(). UTF-8.
     void Open(const std::string& path);
     // resetSettings false keeps the project's trim and gain for the source it names.
     void OpenSource(const std::string& path, bool resetSettings);
@@ -41,8 +51,13 @@ public:
     void SaveProjectTo(const std::string& path);
     // ExportSound with the project's request.
     void Export();
-    // The content root the clip goes into; its content.json's catalogs become Catalogs().
+    // The content root the clip goes into; its content.json's catalogs become Catalogs(). A catalog named that the new
+    // root does not list is dropped (a new id then goes to the first one), and Status() says so.
     void SetContentRoot(const std::string& path);
+    // The export's catalog (nullopt: the first content.json lists), id and clip path.
+    void SetCatalog(std::optional<std::string> catalog);
+    void SetId(std::string id);
+    void SetPath(std::string path);
 
     // ---- file dialogs
     // The dialog to send (window's ShowFileDialog) for the purpose, under a tag of its own. Only the latest one's
@@ -61,7 +76,8 @@ public:
     // (ClosePending).
     [[nodiscard]] bool RequestClose();
     [[nodiscard]] bool ClosePending() const noexcept { return closePending_; }
-    // The operator's answer: true discards the changes and closes, false keeps the window open.
+    // The operator's answer while ClosePending: true discards the changes and closes, false keeps the window open.
+    // Without a pending request it closes nothing.
     [[nodiscard]] bool AnswerClose(bool discard);
 
     // ---- editing
@@ -69,6 +85,8 @@ public:
     // following its source.
     void SetTrim(std::uint64_t start, std::uint64_t end);
     void SetGain(double gainDb);
+    // The trim as it applies to the source: end in [1, frames], start below end, whatever the project file said (0
+    // and 0 without a source).
     [[nodiscard]] std::uint64_t TrimStart() const noexcept;
     [[nodiscard]] std::uint64_t TrimEnd() const noexcept;
 
@@ -79,7 +97,6 @@ public:
     void SetVolume(float volume);
 
     // ---- what the window shows
-    [[nodiscard]] AudioProject& Project() noexcept { return project_; }
     [[nodiscard]] const AudioProject& Project() const noexcept { return project_; }
     [[nodiscard]] const std::string& ProjectPath() const noexcept { return projectPath_; }
     [[nodiscard]] const std::optional<DecodedWav>& Source() const noexcept { return source_; }
@@ -97,6 +114,10 @@ public:
 
 private:
     void Saved();
+    // Reads the content root's catalogs into Catalogs(); why it does not read, or empty.
+    [[nodiscard]] std::string ReadCatalogs();
+    // No catalog is named, or Catalogs() lists it.
+    [[nodiscard]] bool CatalogListed() const;
 
     PreviewPlayer player_;
     AudioProject project_;

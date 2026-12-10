@@ -29,6 +29,8 @@ void PreviewPlayer::Play(ConvertedClip clip, const Time::TimePoint at) {
         return;
     }
     if (!Release(at)) {
+        // The sound before still plays: Update keeps asking to stop it.
+        stopPending_ = true;
         problem_ = "the preview's queue is full; play again";
         return;
     }

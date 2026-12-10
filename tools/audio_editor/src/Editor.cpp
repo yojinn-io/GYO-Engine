@@ -21,28 +21,29 @@ namespace Base = GYO::Engine::Base;
 namespace Time = GYO::Engine::Time;
 namespace Window = GYO::Engine::Window;
 
-bool EndsWithJson(const std::string_view text) {
-    constexpr std::string_view kSuffix = ".json";
-    if (text.size() < kSuffix.size()) return false;
-    for (std::size_t index = 0; index < kSuffix.size(); ++index) {
-        const char c = text[text.size() - kSuffix.size() + index];
-        const char lower = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-        if (lower != kSuffix[index]) return false;
-    }
-    return true;
-}
-
 } // namespace
+
+PathKind ClassifyPath(const std::string_view path) {
+    const std::size_t dot = path.rfind('.');
+    if (dot == std::string_view::npos) return PathKind::Unknown;
+    std::string extension(path.substr(dot + 1));
+    for (char& c : extension) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    if (extension == "json") return PathKind::Project;
+    if (extension == "wav" || extension == "wave") return PathKind::Source;
+    return PathKind::Unknown;
+}
 
 Editor::Editor(PreviewPlayer player) : player_(std::move(player)) {}
 
 // ---- files
 
 void Editor::Open(const std::string& path) {
-    if (EndsWithJson(path)) {
-        OpenProject(path);
-    } else {
-        OpenSource(path, true);
+    switch (ClassifyPath(path)) {
+    case PathKind::Project: OpenProject(path); break;
+    case PathKind::Source: OpenSource(path, true); break;
+    case PathKind::Unknown: status_ = "Not a WAV (.wav, .wave) or a project (.json): " + path; break;
     }
 }
 
@@ -51,6 +52,10 @@ void Editor::OpenSource(const std::string& path, const bool resetSettings) {
     project_.request.sourcePath = path;
     source_.reset();
     lanes_.clear();
+    // What was last played is of the source before.
+    lastSaturated_.reset();
+    playedTrimStart_ = 0;
+    playedFrames_ = 0;
     auto bytes = detail::ReadFile(path);
     if (!bytes) {
         status_ = "Cannot read the source: " + Base::Describe(bytes.error());
@@ -62,10 +67,7 @@ void Editor::OpenSource(const std::string& path, const bool resetSettings) {
         return;
     }
     source_ = std::move(decoded).value();
-    sourcePeak_ = 0.0;
-    for (const auto& plane : source_->planes) {
-        for (const double sample : plane) sourcePeak_ = std::max(sourcePeak_, std::abs(sample));
-    }
+    sourcePeak_ = Peak(*source_);
     if (resetSettings) project_.request.settings = {};
     status_ = "Opened " + path;
     if (const auto valid = ValidateSettings(project_.request.settings, source_->Frames()); !valid) {
@@ -81,11 +83,16 @@ void Editor::OpenProject(const std::string& path) {
     }
     project_ = std::move(loaded).value();
     projectPath_ = path;
+    // The project stays as the file has it (opened is saved): what does not fit is told, not changed.
     Saved();
-    SetContentRoot(project_.request.contentRoot);
+    std::string root = ReadCatalogs();
+    if (root.empty() && !CatalogListed() && !catalogs_.empty()) {
+        root = "content.json lists no catalog " + *project_.request.catalog +
+               "; export refuses it until another is chosen";
+    }
     OpenSource(project_.request.sourcePath, false);
     // OpenSource's message says whether the source opened and the settings fit it.
-    status_ = "Opened project " + path + ". " + status_;
+    status_ = "Opened project " + path + ". " + status_ + (root.empty() ? "" : ". " + root);
 }
 
 void Editor::SaveProjectTo(const std::string& path) {
@@ -114,19 +121,33 @@ void Editor::Export() {
 
 void Editor::SetContentRoot(const std::string& path) {
     project_.request.contentRoot = path;
-    catalogs_.clear();
-    if (path.empty()) return;
-    auto content = GYO::Engine::Asset::ReadContent(path);
-    if (!content) {
-        status_ = "The content root does not read: " + Base::Describe(content.error());
-        return;
-    }
-    catalogs_ = content->manifest.catalogs;
-    const auto& named = project_.request.catalog;
-    if (named && std::find(catalogs_.begin(), catalogs_.end(), *named) == catalogs_.end()) {
-        status_ = "content.json lists no catalog " + *named + "; a new id goes to the first one";
+    if (const std::string problem = ReadCatalogs(); !problem.empty()) {
+        status_ = problem;
+    } else if (!CatalogListed()) {
+        status_ = "content.json lists no catalog " + *project_.request.catalog + "; a new id goes to the first one";
         project_.request.catalog.reset();
     }
+}
+
+void Editor::SetCatalog(std::optional<std::string> catalog) { project_.request.catalog = std::move(catalog); }
+
+void Editor::SetId(std::string id) { project_.request.id = std::move(id); }
+
+void Editor::SetPath(std::string path) { project_.request.path = std::move(path); }
+
+std::string Editor::ReadCatalogs() {
+    catalogs_.clear();
+    const std::string& root = project_.request.contentRoot;
+    if (root.empty()) return {};
+    auto content = GYO::Engine::Asset::ReadContent(root);
+    if (!content) return "The content root does not read: " + Base::Describe(content.error());
+    catalogs_ = content->manifest.catalogs;
+    return {};
+}
+
+bool Editor::CatalogListed() const {
+    const auto& named = project_.request.catalog;
+    return !named || std::find(catalogs_.begin(), catalogs_.end(), *named) != catalogs_.end();
 }
 
 // ---- file dialogs
@@ -188,6 +209,7 @@ bool Editor::RequestClose() {
 }
 
 bool Editor::AnswerClose(const bool discard) {
+    if (!closePending_) return false;
     closePending_ = false;
     return discard;
 }
@@ -210,11 +232,15 @@ void Editor::SetGain(const double gainDb) {
     project_.request.settings.gainDb = std::clamp(gainDb, kMinGainDb, kMaxGainDb);
 }
 
-std::uint64_t Editor::TrimStart() const noexcept { return project_.request.settings.trimStart; }
+std::uint64_t Editor::TrimStart() const noexcept {
+    const std::uint64_t end = TrimEnd();
+    return end == 0 ? 0 : std::min<std::uint64_t>(project_.request.settings.trimStart, end - 1);
+}
 
 std::uint64_t Editor::TrimEnd() const noexcept {
-    const std::size_t frames = source_ ? source_->Frames() : 0;
-    return project_.request.settings.trimEnd.value_or(frames);
+    const std::uint64_t frames = source_ ? source_->Frames() : 0;
+    if (frames == 0) return 0;
+    return std::clamp<std::uint64_t>(project_.request.settings.trimEnd.value_or(frames), 1, frames);
 }
 
 // ---- preview

@@ -58,7 +58,6 @@ struct EditorWindowState final {
     static constexpr bool kInSummary = false;
     std::unique_ptr<Editor> editor;
     float volume = 0.8F;
-    bool askClose = false; // open the unsaved-changes popup this frame
 };
 
 std::string Format(const char* format, const double value) {
@@ -111,17 +110,16 @@ public:
             DrawClosePrompt(request);
         }
         ImGui::End();
-        // Space plays from the start, unless a text field takes the typing.
-        if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Space, false)) editor_.Play(Time::Now());
+        // Space plays from the start, unless a text field takes the typing or a popup (the close prompt) is open.
+        if (!ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+            ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+            editor_.Play(Time::Now());
+        }
     }
 
     // Somebody asked to close (the window's close button, the OS, File > Quit).
     void CloseRequested(W::WindowRequest& request) {
-        if (editor_.RequestClose()) {
-            request.close = true;
-        } else {
-            state_.askClose = true;
-        }
+        if (editor_.RequestClose()) request.close = true;
     }
 
 private:
@@ -145,10 +143,7 @@ private:
 
     void DrawClosePrompt(W::WindowRequest& request) {
         constexpr const char* kPrompt = "Unsaved changes";
-        if (state_.askClose) {
-            ImGui::OpenPopup(kPrompt);
-            state_.askClose = false;
-        }
+        if (editor_.ClosePending() && !ImGui::IsPopupOpen(kPrompt)) ImGui::OpenPopup(kPrompt);
         if (!ImGui::BeginPopupModal(kPrompt, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
         ImGui::TextUnformatted("The project has changes that are not saved.");
         if (ImGui::Button("Discard and close")) {
@@ -313,7 +308,7 @@ private:
 
     void DrawExport() {
         ImGui::SeparatorText("Export");
-        ExportRequest& request = editor_.Project().request;
+        const ExportRequest& request = editor_.Project().request;
         ImGui::SetNextItemWidth(520.0F);
         ImGui::BeginDisabled();
         std::string root = request.contentRoot.empty() ? std::string("(none)") : request.contentRoot;
@@ -325,16 +320,18 @@ private:
         ImGui::SetNextItemWidth(520.0F);
         const std::string shown = request.catalog.value_or("(the first content.json lists)");
         if (ImGui::BeginCombo("Catalog", shown.c_str())) {
-            if (ImGui::Selectable("(the first content.json lists)", !request.catalog)) request.catalog.reset();
+            if (ImGui::Selectable("(the first content.json lists)", !request.catalog)) editor_.SetCatalog(std::nullopt);
             for (const std::string& name : editor_.Catalogs()) {
-                if (ImGui::Selectable(name.c_str(), request.catalog == name)) request.catalog = name;
+                if (ImGui::Selectable(name.c_str(), request.catalog == name)) editor_.SetCatalog(name);
             }
             ImGui::EndCombo();
         }
         ImGui::SetNextItemWidth(520.0F);
-        InputString("Id", request.id);
+        if (std::string id = request.id; InputString("Id", id)) editor_.SetId(std::move(id));
         ImGui::SetNextItemWidth(520.0F);
-        InputString("Path in the content root", request.path);
+        if (std::string path = request.path; InputString("Path in the content root", path)) {
+            editor_.SetPath(std::move(path));
+        }
         ImGui::BeginDisabled(!editor_.Source());
         if (ImGui::Button("Export and register")) editor_.Export();
         ImGui::EndDisabled();

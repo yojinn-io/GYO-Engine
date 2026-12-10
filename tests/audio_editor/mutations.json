@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the audio editor (tools/audio_editor: the clip format, the registration in a content root, the commands; the window's editor, preview, project file and close request); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-overwrite-other-asset runs where file names ignore case (macOS, Windows): on Linux the other case is another file. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing and the check that the catalog did not change between its two reads (both differ only when another writer changes the files in between); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
+ "description": "Mutants of the audio editor (tools/audio_editor: the clip format, the registration in a content root, the commands; the window's editor, preview, project file and close request; the package's third-party notice, build/cmake/GyoLicenses.cmake); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-overwrite-other-asset runs where file names ignore case (macOS, Windows): on Linux the other case is another file. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing and the check that the catalog did not change between its two reads (both differ only when another writer changes the files in between); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
  "mutants": [
   {
    "id": "tools-audio-resample-cutoff",
@@ -403,7 +403,7 @@
     "tools-port-declaration 7.2 T1 (T1b)"
    ],
    "file": "tools/audio_editor/src/PreviewPlayer.cpp",
-   "find": "    if (!Release(at)) {\n        problem_ = \"the preview's queue is full; play again\";\n        return;\n    }\n    auto made",
+   "find": "    if (!Release(at)) {\n        // The sound before still plays: Update keeps asking to stop it.\n        stopPending_ = true;\n        problem_ = \"the preview's queue is full; play again\";\n        return;\n    }\n    auto made",
    "replace": "    auto made",
    "target": "gyo_audio_editor_tests",
    "cases": "The preview player plays and stops sounds*",
@@ -442,11 +442,192 @@
     "tools-port-declaration 7.2 T1 (T1b)"
    ],
    "file": "tools/audio_editor/src/gui/EditorWindow.cpp",
-   "find": "        if (editor_.RequestClose()) {",
-   "replace": "        if (editor_.RequestClose() || true) {",
+   "find": "        if (editor_.RequestClose()) request.close = true;",
+   "replace": "        (void)editor_.RequestClose();\n        request.close = true;",
    "target": "gyo_audio_editor_gui_tests",
    "cases": "A close request closes the window*",
    "expect": "CHECK_FALSE\\( Closing\\(\\*product\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-trim-unfit-drawn",
+   "what": "a project file's trim is shown as written, so an end of 0 reaches the slider below its start (the design review's reproduction: Dear ImGui asserts and the editor aborts)",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (T1b)"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    return std::clamp<std::uint64_t>(project_.request.settings.trimEnd.value_or(frames), 1, frames);",
+   "replace": "    return project_.request.settings.trimEnd.value_or(frames);",
+   "target": "gyo_audio_editor_gui_tests",
+   "cases": "A project file whose trim*",
+   "expect": "a Programmer Error in the frame"
+  },
+  {
+   "id": "tools-audio-open-project-untold",
+   "what": "opening a project drops what its content root says about it (the catalog it does not list)",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (T1b)"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    status_ = \"Opened project \" + path + \". \" + status_ + (root.empty() ? \"\" : \". \" + root);",
+   "replace": "    status_ = \"Opened project \" + path + \". \" + status_;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "Opening a project tells*",
+   "expect": "CHECK\\( opened\\.Status\\(\\)\\.find\\(\"lists no catalog gone\\.json\"\\) != std::string::npos \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-open-project-rewrites",
+   "what": "opening a project changes it to fit its content root, so a project just opened is unsaved",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (T1b)"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    Saved();\n    std::string root = ReadCatalogs();",
+   "replace": "    Saved();\n    SetContentRoot(project_.request.contentRoot);\n    std::string root = ReadCatalogs();",
+   "target": "gyo_audio_editor_tests",
+   "cases": "Opening a project tells*",
+   "expect": "CHECK_FALSE\\( opened\\.Unsaved\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-close-unasked-answer",
+   "what": "an answer to a close nobody asked about closes the window",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (T1b)"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    if (!closePending_) return false;\n",
+   "replace": "",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A window with unsaved changes asks*",
+   "expect": "CHECK_FALSE\\( editor\\.AnswerClose\\(true\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-path-unknown-as-source",
+   "what": "a path that is neither a WAV nor a project is taken for a source (and in the gui variant, one such argument opens the window)",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (T1b)"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    return PathKind::Unknown;\n}",
+   "replace": "    return PathKind::Source;\n}",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A path that is neither*",
+   "expect": "CHECK\\( ClassifyPath\\(\"notes\\.txt\"\\) == PathKind::Unknown \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-preview-refused-keeps-playing",
+   "what": "a play the full queue refuses forgets the stop it could not send, so the sound before plays on",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (T1b)"
+   ],
+   "file": "tools/audio_editor/src/PreviewPlayer.cpp",
+   "find": "        stopPending_ = true;\n        problem_ = \"the preview's queue is full; play again\";",
+   "replace": "        problem_ = \"the preview's queue is full; play again\";",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A play the full queue refuses*",
+   "expect": "CHECK\\( mixer\\.PlayheadOf\\(second\\)\\.status == Audio::Playhead::Status::NotPlaying \\) is NOT correct"
+  },
+  {
+   "id": "tools-license-private-links-skipped",
+   "what": "the link closure follows only the interface link libraries, so what an executable or a static library links privately has no notice",
+   "guards": [
+    "tools-port-declaration 7.5"
+   ],
+   "file": "build/cmake/GyoLicenses.cmake",
+   "find": "        foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)",
+   "replace": "        foreach(property INTERFACE_LINK_LIBRARIES)",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}/license-mutation",
+    "-P",
+    "tests/common/cmake/LicenseNoticeTests.cmake"
+   ],
+   "expect": "\\[license-notice-(?:written|text)\\]",
+   "timeout": 300
+  },
+  {
+   "id": "tools-license-scoped-name-split",
+   "what": "a namespaced target (Fixture::C, GYO::Imgui) is split at its '::' and not found, so its license is left out",
+   "guards": [
+    "tools-port-declaration 7.5"
+   ],
+   "file": "build/cmake/GyoLicenses.cmake",
+   "find": "    string(REPLACE \"::\" \"_GYO_SCOPE_\" entry \"${entry}\")\n",
+   "replace": "",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}/license-mutation",
+    "-P",
+    "tests/common/cmake/LicenseNoticeTests.cmake"
+   ],
+   "expect": "\\[license-notice-text\\]",
+   "timeout": 300
+  },
+  {
+   "id": "tools-license-notice-unregistered",
+   "what": "the notice is written but not in the package's required files",
+   "guards": [
+    "tools-port-declaration 7.5"
+   ],
+   "file": "build/cmake/GyoPackaging.cmake",
+   "find": "            list(APPEND required \"${notice}\")",
+   "replace": "            set(notice \"${notice}\")",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}/license-mutation",
+    "-P",
+    "tests/common/cmake/LicenseNoticeTests.cmake"
+   ],
+   "expect": "\\[license-notice-registered\\]",
+   "timeout": 300
+  },
+  {
+   "id": "tools-audio-dialog-failed-ends",
+   "what": "a Failed answer ends the wait, so the answer the window's fallback sends next for the same tag is dropped",
+   "guards": [
+    "tools-port-declaration 7.2 T1 (T1b)"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "        status_ = \"The system dialog failed\" + (result.error.empty() ? std::string() : \": \" + result.error);\n        return;",
+   "replace": "        status_ = \"The system dialog failed\" + (result.error.empty() ? std::string() : \": \" + result.error);\n        dialog_.reset();\n        return;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "Only the latest dialog's answer counts*",
+   "expect": "CHECK\\( editor\\.Waiting\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-license-missing-stops",
+   "what": "a license file that is not there stops the configure instead of being warned about and left out (revision 3)",
+   "guards": [
+    "tools-port-declaration 7.5"
+   ],
+   "file": "build/cmake/GyoLicenses.cmake",
+   "find": "            message(WARNING \"gyo_third_party_license(",
+   "replace": "            message(FATAL_ERROR \"gyo_third_party_license(",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}/license-mutation",
+    "-P",
+    "tests/common/cmake/LicenseNoticeTests.cmake"
+   ],
+   "expect": "\\[license-notice-missing\\]",
+   "timeout": 300
+  },
+  {
+   "id": "tools-license-sorted-by-separator",
+   "what": "the notice is sorted with a separator above ':' so 'SDL: hidapi' comes before 'SDL' (the order the fixture's names check)",
+   "guards": [
+    "tools-port-declaration 7.5"
+   ],
+   "file": "build/cmake/GyoLicenses.cmake",
+   "find": "    string(ASCII 1 separator)\n",
+   "replace": "    set(separator \"|\")\n",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}/license-mutation",
+    "-P",
+    "tests/common/cmake/LicenseNoticeTests.cmake"
+   ],
+   "expect": "\\[license-notice-text\\]",
+   "timeout": 300
   }
  ]
 }

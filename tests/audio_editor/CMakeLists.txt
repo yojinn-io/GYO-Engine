@@ -37,7 +37,8 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     gyo_product_units(gyo_audio_editor_gui_tests MODULES render_world world_render camera_render
                       PLUGINS world_imgui imgui_render)
     target_compile_definitions(gyo_audio_editor_gui_tests PRIVATE
-        GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}")
+        GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}"
+        GYO_AUDIO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/gui-work")
     if(MSVC)
         target_compile_options(gyo_audio_editor_gui_tests PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(gyo_audio_editor_gui_tests PRIVATE NOMINMAX)
