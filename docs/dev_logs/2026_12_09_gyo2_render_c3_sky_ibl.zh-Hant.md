@@ -96,3 +96,11 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（�
   釘住的 SPIRV-Cross 1a6169566 與上游 main 41c2648c7 的相關四個函式逐字相同，上游看來未修（未以上游版本實跑）。
   證據在本機 `build/evidence/v8-arch-gyo2-render-c3/dxil-analysis/`。`Pbr.hlsli` 的註解改成這個原因。
 
+- L1（run 48294024260，head `0f250f669`）：linux-x64、windows-x64、macos-arm64 全綠；Windows WARP 的 `sdl_gpu.environment` 通過（D3D12 ERROR 0）。
+
+## S2 定案：處理器的登記搬到 mesh_render（2026-12-10）
+
+- 使用者定 A（原話「照建議，選 A」，主會話轉交；gyo2 HANDOFF `v8-arch-gyo2-1210-468-c3-s2-a`）。
+- render 的 CMake 只留 `gyo_render_ibl`（工具與測試連結的 library）與 `gyo_require_content_processor(TYPE image FROM ibl)`（`.ibl` 沒有 loader，是 render 擁有的形式）。
+- `GYO_IBL_TOOL_EXECUTABLE`、`gyo_ibl_tool`（原始檔仍是 render 的 `tools/ibl/IblTool.cpp`，經 `gyo_render_ibl` 的 `SOURCE_DIR` 取路徑）與 `gyo_register_content_processor(NAME render.ibl … UNIT mesh_render …)` 搬到 `engine/modules/mesh_render/CMakeLists.txt`。
+- 效果：render 不再在 CMake 裡指名上層；沒有 mesh_render 的建置不建工具，交叉編譯也不要 host 工具。程式、處理器名與版本不變，所以不重烘。
