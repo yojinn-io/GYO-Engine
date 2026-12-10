@@ -282,7 +282,7 @@ struct SsaoSampleCounts final {
 inline constexpr float kDefaultEnvironmentLuminance = 1000.0F;
 
 // On a Camera3d: a sky behind everything (Bevy's Skybox, bevy_light/src/probe.rs:242-271; C declaration 4.3; Design
-// Invariant RD-29): a cube picture drawn where nothing opaque stands, before what blends, seen in the camera's direction
+// Invariant RD-30): a cube picture drawn where nothing opaque stands, before what blends, seen in the camera's direction
 // of each pixel. It lights nothing (an EnvironmentMapLight does). A picture that is not a cube (CubeOf: a cube image, or
 // a PNG of six faces stacked) is not drawn (counted by RenderImages).
 struct Skybox final {
@@ -296,7 +296,7 @@ struct Skybox final {
 };
 
 // On a Camera3d: the light of a far environment from every direction (Bevy's EnvironmentMapLight,
-// bevy_light/src/probe.rs:116-148; C declaration 4.3 point 4; Design Invariant RD-29): two cubes filtered beforehand
+// bevy_light/src/probe.rs:116-148; C declaration 4.3 point 4; Design Invariant RD-30): two cubes filtered beforehand
 // from one sky (ibl_bake, or the KTX2 Khronos's glTF-IBL-Sampler writes), the diffuse (Lambert) and the specular (GGX, a
 // level for each roughness, the smoothest first). Its lit materials add their light to the ambient light's (it does
 // not replace it, probe.rs:52-54). Both cubes, or no light from it.

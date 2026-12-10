@@ -1,4 +1,4 @@
-// render.ibl's baking (C declaration 4.4 L5; Design Invariant RD-29; ctest ibl_bake.process): the recipe, the levels and
+// render.ibl's baking (C declaration 4.4 L5; Design Invariant RD-30; ctest ibl_bake.process): the recipe, the levels and
 // their roughness, the panorama's axes, a uniform sky's maps, one bright point's spread, the cosine weighting, the
 // refusals and the same bytes again. Skies made in memory (a Radiance HDR file written here for Bake). Tags "[ib-...]"
 // are the mutants' expectations.

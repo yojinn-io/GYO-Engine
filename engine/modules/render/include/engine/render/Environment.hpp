@@ -1,7 +1,7 @@
 #pragma once
 
 // A camera's sky and environment light as the render World takes them (C declaration 4.3 points 1 to 4; Design
-// Invariant RD-29): its Skybox's and EnvironmentMapLight's pictures made cube textures (RenderImages, CubeOf), which
+// Invariant RD-30): its Skybox's and EnvironmentMapLight's pictures made cube textures (RenderImages, CubeOf), which
 // mesh_render's extract puts on the ExtractedCamera; Queue3d makes the pass's sky of the first (PassSkybox),
 // ViewLightingOf hands the second to the lit materials (ViewEnvironment). Each picture is sampled linearly with its
 // levels; an image of bytes decoded from sRGB (a sky's colours as a PNG holds them). A picture not loaded yet, or not a

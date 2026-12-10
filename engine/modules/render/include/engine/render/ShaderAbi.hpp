@@ -166,7 +166,8 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
 // after them: the shader tool gives those registers when it compiles (it reads the shader once, then compiles it with
 // them). A backend binds a view's texture where the pass has one (ViewLighting) and its own fallback where it has none:
 // an array of one layer cleared to far (no shadow), a cube array cleared to far, black cubes, a white texture (no
-// occlusion).
+// occlusion). The prepass depth (E declaration E.6.2 point 3) has none: a draw whose shader reads it on a pass without
+// one is not drawn (counted), as its camera has no depth prepass to read (an author's camera, not a fault of the data).
 #define GYO_VIEW_TEXTURE_COUNTED(slot, name, texture, sampler) +1
 inline constexpr std::uint32_t kViewTextures = 0 GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_COUNTED);
 #undef GYO_VIEW_TEXTURE_COUNTED
@@ -178,6 +179,9 @@ inline constexpr std::uint32_t kViewPointShadowsTexture = 1;
 inline constexpr std::uint32_t kViewEnvironmentDiffuseTexture = 2;
 inline constexpr std::uint32_t kViewEnvironmentSpecularTexture = 3;
 inline constexpr std::uint32_t kViewAmbientOcclusionTexture = 4;
+// The camera's prepass depth as a texture a material samples (E3's forward decals; ViewLighting::prepassDepth), one
+// value per pixel of the view's target, read texel by texel.
+inline constexpr std::uint32_t kViewPrepassDepthTexture = 5;
 // Each slot's texture's name in the shaders, by which the shader tool knows it.
 #define GYO_VIEW_TEXTURE_NAMED(slot, name, texture, sampler) #name,
 inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_NAMED)};
@@ -185,7 +189,8 @@ inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{G
 static_assert(kViewTextureNames[kViewShadowsTexture] == "viewShadows" && kViewTextureNames[kViewPointShadowsTexture] == "viewPointShadows" &&
                   kViewTextureNames[kViewEnvironmentDiffuseTexture] == "viewEnvironmentDiffuse" &&
                   kViewTextureNames[kViewEnvironmentSpecularTexture] == "viewEnvironmentSpecular" &&
-                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion",
+                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion" &&
+                  kViewTextureNames[kViewPrepassDepthTexture] == "viewPrepassDepth",
               "the slots' constants name ViewTextures.h's slots");
 // A slot's bit in a set of view textures, and the set of them all.
 [[nodiscard]] constexpr std::uint32_t ViewTextureBit(const std::uint32_t slot) noexcept { return 1U << slot; }
@@ -391,9 +396,12 @@ struct GpuView final {
     // (else 0), w 0; and the rows of its cubeFromWorld rotation (w 0).
     float environment[4];
     float environmentRotation[3][4];
+    // After them (E declaration E.6.2 point 5): the camera's view from clip (its projection's inverse; Matrix4's
+    // values in storage order, HLSL's row_major float4x4 for mul(v, M)), which turns a depth back into view space.
+    float viewFromClip[16];
 };
 static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) +
-                                     sizeof(float[4]) + sizeof(float[3][4]));
+                                     sizeof(float[4]) + sizeof(float[3][4]) + 16 * sizeof(float));
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -467,6 +475,7 @@ inline void RotationRows(const Math::Matrix4& matrix, float (&rows)[3][4]) noexc
     } else {
         for (std::size_t r = 0; r < 3; ++r) out.environmentRotation[r][r] = 1.0F;
     }
+    for (std::size_t v = 0; v < 16; ++v) out.viewFromClip[v] = lighting.viewFromClip.values[v];
     return out;
 }
 [[nodiscard]] inline GpuPointLight ToGpu(const ViewPointLight& light) noexcept {
@@ -502,6 +511,22 @@ struct StandardMaterialParameters final {
     float flags[4];
 };
 static_assert(sizeof(StandardMaterialParameters) == 64);
+
+// ---- The forward decal (E declaration E.6.2 points 1, 2 and 7; Design Invariant RD-29; StandardMaterial.hpp's
+// ForwardDecalMaterialOf): StandardMaterial's four fragment shaders drawn as a decal (shaders/ForwardDecal.hlsli), each
+// reading the view's prepass depth (view texture slot kViewPrepassDepthTexture) after what its plain one reads, and its
+// parameters ForwardDecalParameters (StandardMaterialParameters.hlsli with GYO_FORWARD_DECAL).
+inline constexpr std::string_view kStandardDecalFragmentSource = "standard_decal.frag.hlsl";
+inline constexpr std::string_view kStandardDecalLinearFragmentSource = "standard_decal_linear.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDecalFragmentSource = "standard_unlit_decal.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDecalLinearFragmentSource = "standard_unlit_decal_linear.frag.hlsl";
+struct ForwardDecalParameters final {
+    StandardMaterialParameters standard;
+    // x 1 / the distance along the decal's normal at which it has faded out (Bevy's inv_depth_fade_factor,
+    // bevy_pbr/src/decal/forward.rs:109); y, z, w 0.
+    float decal[4];
+};
+static_assert(sizeof(ForwardDecalParameters) == 80);
 
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
 inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";
@@ -607,7 +632,7 @@ static_assert(sizeof(TonemappingParameters) == 16 + sizeof(GpuColorGrading));
     return TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}, ToGpu(grading)};
 }
 
-// ---- The sky (C declaration 4.3 point 3; Design Invariant RD-29; RenderCommands.hpp's PassSkybox): the Engine's own
+// ---- The sky (C declaration 4.3 point 3; Design Invariant RD-30; RenderCommands.hpp's PassSkybox): the Engine's own
 // vertex stage (one triangle over the viewport at the far plane) and fragment stage, by the target's colour space:
 // bytes (tonemapped with the pass's curve and grading and encoded) or linear light. Its one texture the cube (t0 / s0);
 // its parameters the camera's clip to view space by its columns, the rows of the cube's direction of a view direction,

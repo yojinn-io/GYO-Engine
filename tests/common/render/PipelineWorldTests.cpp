@@ -1844,6 +1844,9 @@ TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three comp
     CHECK_MESSAGE((names(computesAt[0]) == "ssao_preprocess_depth.comp" && names(computesAt[1]) == "ssao.comp" && names(computesAt[2]) == "ssao_spatial_denoise.comp"),
                   "[pp-world-shaders] Bevy's three: the depth chain, the occlusion, the denoise");
     const auto& denoise = std::get<R::PassCompute>(all[computesAt[2]]);
+    CHECK_MESSAGE((camera->depthCopy && prepass.depthCopy == camera->depthCopy && scene.lighting.prepassDepth == camera->depthCopy &&
+                   textures.FindTarget(*camera->depthCopy) != nullptr && textures.FindTarget(*camera->depthCopy)->format == R::RenderTargetFormat::Depth),
+                  "[pp-world-depth-copy] the prepass copies its depth to the camera's copy; the scene's view samples it (E3)");
     CHECK_MESSAGE((scene.lighting.ambientOcclusion == camera->ssaoPictures->occlusion && denoise.outputs.size() == 1 &&
                    denoise.outputs[0].target == camera->ssaoPictures->occlusion),
                   "[pp-world-occlusion] the scene's view reads what the denoise writes");
@@ -1874,14 +1877,16 @@ TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three comp
                    std::none_of(depthOnly.begin(), depthOnly.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassCompute>(pass); }) &&
                    ScenePass() != nullptr && !ScenePass()->clearDepth && !ScenePass()->lighting.ambientOcclusion && status->SsaoSkipped() == 0),
                   "[pp-world-depth-only] DepthPrepass: the depth alone");
+    CHECK_MESSAGE((ScenePass()->lighting.prepassDepth && ScenePass()->lighting.prepassDepth == std::get<R::PassDepth>(*prepassOnly).depthCopy),
+                  "[pp-world-depth-only-copy] DepthPrepass alone: its copy all the same, for the decals");
 
     // None: no prepass, the scene clears its own depth.
     game.Remove<R::DepthPrepass>(2);
     Frames(*p);
     const std::vector<R::RenderPass>& none = seen.back().all;
     CHECK_MESSAGE((std::none_of(none.begin(), none.end(), [](const R::RenderPass& pass) { return std::holds_alternative<R::PassDepth>(pass); }) &&
-                   ScenePass() != nullptr && ScenePass()->clearDepth),
-                  "[pp-world-none] no marker: no prepass");
+                   ScenePass() != nullptr && ScenePass()->clearDepth && !ScenePass()->lighting.prepassDepth),
+                  "[pp-world-none] no marker: no prepass, no depth to sample");
 }
 
 TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {

@@ -409,18 +409,17 @@ struct HeldChange final {
 // putting away and taking out then take no time). The Match and a Client both make it this way.
 [[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand);
 
-// The clip set of the weapon in hand (sim::AnimationInput::holding): 0 none (the character's own), else the weapon
-// table's index + 1.
+// What a player holds (sim::AnimationInput::holding): 0 no weapon, else the weapon table's index + 1.
 [[nodiscard]] std::uint32_t HoldingOf(std::optional<std::uint32_t> weapon);
 
-// Which of its set's shot clips a player's last shot plays (sim::AnimationInput::shotClip; unarmed-punch declaration
+// Which of its shot rule's clips a player's last shot plays (sim::AnimationInput::shotClip; unarmed-punch declaration
 // 4.6): a hash of its user and its shots so far. Both are replicated and a step simulated again restores the shots, so
 // the Match and every Client pick the same clip, which places the hit shapes. It picks a clip, never a value of the shot.
 [[nodiscard]] std::uint32_t ShotClipOf(const Owner& owner, const PlayerCombat& combat);
 
 // What one player is doing for its animation, from its state at tick (seconds are the World's steps of
 // stepNanoseconds). change: its change of weapons (HeldChangeOf; the first person's clips and the body's lowered pose
-// read it); holding: the clip set of the weapon in its hand (HoldingOf); its shot's clip from its owner (ShotClipOf).
+// read it); holding: what it holds (HoldingOf); its shot's clip from its owner (ShotClipOf).
 [[nodiscard]] sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body, const PlayerCombat& combat,
                                                    const HitRecord& hits, const HeldReload& reload, std::uint64_t tick,
                                                    std::uint64_t stepNanoseconds, const HeldChange& change, std::uint32_t holding);

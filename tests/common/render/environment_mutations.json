@@ -1,12 +1,12 @@
 {
  "version": 1,
- "description": "Declared mutants of the sky and environment light (C declaration section 4.5, v8-arch-gyo2-render-c3; render RD-29, RD-4, RD-2). One per independently wrong decision (tests/common/mutation/README.md). The ones on gyo_sdl_gpu_tests need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run); the shader ones rebuild the embedded shaders. Of section 4.5's list, not added, with the reason: the sky writing depth (it is drawn only where the depth is the far plane, 1, and would write 1 there: no picture can tell, an equivalent mutant; its depth test is mutated instead, env-sky-depth-always); the main direction R alone, not mixed with N (in a view along the normal R is N, so no test of this card's geometry can tell; an open gap, to add with a slanted view); the intensity not multiplied by the exposure (the lit material multiplies all its light by the exposure, the environment's within it: the wrong decision left is exposing it twice, env-intensity-exposed-twice). Added in their place: the sky's depth test (env-sky-depth-always), the intensity exposed twice (env-intensity-exposed-twice) and the sky's rotation not inverted (env-sky-rotation-not-inverted).",
+ "description": "Declared mutants of the sky and environment light (C declaration section 4.5, v8-arch-gyo2-render-c3; render RD-30, RD-4, RD-2). One per independently wrong decision (tests/common/mutation/README.md). The ones on gyo_sdl_gpu_tests need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run); the shader ones rebuild the embedded shaders. Of section 4.5's list, not added, with the reason: the sky writing depth (it is drawn only where the depth is the far plane, 1, and would write 1 there: no picture can tell, an equivalent mutant; its depth test is mutated instead, env-sky-depth-always); the main direction R alone, not mixed with N (in a view along the normal R is N, so no test of this card's geometry can tell; an open gap, to add with a slanted view); the intensity not multiplied by the exposure (the lit material multiplies all its light by the exposure, the environment's within it: the wrong decision left is exposing it twice, env-intensity-exposed-twice). Added in their place: the sky's depth test (env-sky-depth-always), the intensity exposed twice (env-intensity-exposed-twice) and the sky's rotation not inverted (env-sky-rotation-not-inverted).",
  "mutants": [
   {
    "id": "env-sky-not-exposed",
-   "what": "RD-29: the sky's brightness is not multiplied by the camera's exposure (Bevy's skybox/mod.rs:79 multiplies it)",
+   "what": "RD-30: the sky's brightness is not multiplied by the camera's exposure (Bevy's skybox/mod.rs:79 multiplies it)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 3",
     "判定 L2"
    ],
@@ -19,9 +19,9 @@
   },
   {
    "id": "env-sky-rotation-not-inverted",
-   "what": "RD-29: the sky's rotation is taken as the cube's of the world, not inverted (Bevy inverts it, skybox/mod.rs:80)",
+   "what": "RD-30: the sky's rotation is taken as the cube's of the world, not inverted (Bevy inverts it, skybox/mod.rs:80)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 3",
     "判定 L2"
    ],
@@ -64,9 +64,9 @@
   },
   {
    "id": "env-sky-after-transparent",
-   "what": "RD-29: Queue3d puts the sky after all the pass's draws, over the transparent ones (Bevy draws it after the opaque phase, before the transparent)",
+   "what": "RD-30: Queue3d puts the sky after all the pass's draws, over the transparent ones (Bevy draws it after the opaque phase, before the transparent)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 3",
     "判定 L4"
    ],
@@ -79,9 +79,9 @@
   },
   {
    "id": "env-sky-depth-always",
-   "what": "RD-29: the sky ignores the depth (ALWAYS): it covers the opaque draws",
+   "what": "RD-30: the sky ignores the depth (ALWAYS): it covers the opaque draws",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 3",
     "判定 L4"
    ],
@@ -109,9 +109,9 @@
   },
   {
    "id": "env-sky-z-mirrored",
-   "what": "RD-29: the sky's direction mirrored in z as Bevy's (its world is right-handed; GYO's is not)",
+   "what": "RD-30: the sky's direction mirrored in z as Bevy's (its world is right-handed; GYO's is not)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 5",
     "判定 L4"
    ],
@@ -124,9 +124,9 @@
   },
   {
    "id": "env-specular-level-not-rough",
-   "what": "RD-29: the specular cube's level is its last whatever the roughness (not perceptual roughness x its last)",
+   "what": "RD-30: the specular cube's level is its last whatever the roughness (not perceptual roughness x its last)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 4",
     "判定 L4"
    ],
@@ -139,9 +139,9 @@
   },
   {
    "id": "env-diffuse-last-level",
-   "what": "RD-29: the diffuse cube read at a far level, not its level 0 (Bevy's environment_map.wesl:182-186)",
+   "what": "RD-30: the diffuse cube read at a far level, not its level 0 (Bevy's environment_map.wesl:182-186)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 4",
     "判定 L4"
    ],
@@ -154,9 +154,9 @@
   },
   {
    "id": "env-replaces-ambient",
-   "what": "RD-29: the environment's light replaces the ambient light (Bevy adds both, pbr_functions.wesl:735-756)",
+   "what": "RD-30: the environment's light replaces the ambient light (Bevy adds both, pbr_functions.wesl:735-756)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 4",
     "判定 L4"
    ],
@@ -169,9 +169,9 @@
   },
   {
    "id": "env-rotation-ignored",
-   "what": "RD-29: the environment's cubes read along the world direction, its rotation not applied",
+   "what": "RD-30: the environment's cubes read along the world direction, its rotation not applied",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 4",
     "判定 L4"
    ],
@@ -184,9 +184,9 @@
   },
   {
    "id": "ib-levels-one-short",
-   "what": "RD-29: the specular map has log2(size) levels, one short of Bevy's mip chain (generate.rs:400-403)",
+   "what": "RD-30: the specular map has log2(size) levels, one short of Bevy's mip chain (generate.rs:400-403)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 6",
     "判定 L5"
    ],
@@ -199,9 +199,9 @@
   },
   {
    "id": "ib-roughness-over-levels",
-   "what": "RD-29: level i's roughness i / levels, so the last level is not of roughness 1 (Bevy's i / (levels - 1), generate.rs:616)",
+   "what": "RD-30: level i's roughness i / levels, so the last level is not of roughness 1 (Bevy's i / (levels - 1), generate.rs:616)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 6",
     "判定 L5"
    ],
@@ -214,9 +214,9 @@
   },
   {
    "id": "ib-lambert-uniform",
-   "what": "RD-29: the diffuse map averages the hemisphere uniformly, not weighted by the cosine (Lambert)",
+   "what": "RD-30: the diffuse map averages the hemisphere uniformly, not weighted by the cosine (Lambert)",
    "guards": [
-    "render RD-29",
+    "render RD-30",
     "render-c-shadow-environment-declaration 4.3 point 6",
     "判定 L5"
    ],

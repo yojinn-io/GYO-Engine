@@ -1,4 +1,4 @@
-// A camera's sky and environment light as data (C declaration section 4; Design Invariants RD-29, RD-2, RD-4): the
+// A camera's sky and environment light as data (C declaration section 4; Design Invariants RD-30, RD-2, RD-4): the
 // components' defaults, a cube texture's bytes, the cube textures RenderImages makes and refuses, the pass's sky
 // (PassSkybox) and the view's environment (ViewEnvironment, GpuView). No World, no backend. Tags "[env-...]" are the
 // mutants' expectations.

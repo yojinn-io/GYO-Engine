@@ -1,4 +1,4 @@
-// A camera's sky and environment light on a GPU (C declaration 4.4 L4; Design Invariant RD-29; label gpu, ctest
+// A camera's sky and environment light on a GPU (C declaration 4.4 L4; Design Invariant RD-30; label gpu, ctest
 // sdl_gpu.environment). sdl_gpu's adapter draws RenderCommands on an 8 by 8 picture and reads it back
 // (GPUDevice::Capture): a 3D pass's sky (Pass3D::skybox) on a cube made in memory, seen along each axis; where it is
 // drawn among the pass's draws; StandardMaterial lit by the view's environment cubes (ViewLighting::environment), each

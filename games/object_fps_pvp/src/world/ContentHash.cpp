@@ -124,7 +124,7 @@ void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
     HashValue(h, v.transitionSeconds);
     HashValue(h, v.maxFrameDeltaSeconds);
     HashValue(h, v.shotSeconds);
-    HashValue(h, v.setShotSeconds);
+    HashValue(h, v.shotSecondsByHolding);
     HashValue(h, v.jumpStartSeconds);
     HashValue(h, v.jumpLandSeconds);
     HashValue(h, v.hitSeconds);
@@ -216,7 +216,7 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
 
 std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.character/6"));
+    HashValue(h, std::string("gyo.object_fps_pvp.character/8"));
     HashValue(h, character.bodyAssetId);
     HashValue(h, character.bodySize);
     HashValue(h, character.movementAbility);
@@ -224,12 +224,14 @@ std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     for (const Model::Node& node : character.body->nodes) HashNode(h, node);
     HashValue(h, static_cast<std::uint64_t>(character.clips.size()));
     for (const Model::AnimationClip& clip : character.clips) HashClip(h, clip);
-    // The sets: each role's clips (indices into the pool).
-    HashValue(h, static_cast<std::uint64_t>(character.sets.size()));
-    for (const character::ClipSet& set : character.sets) {
-        for (const std::vector<std::uint32_t>& role : set.roles) HashValue(h, role);
-    }
-    HashValue(h, character.upperMask);
+    // What picks the clips and how they go onto the body: the compiled profile (the weapons' rules joined), each of its
+    // clips' index in the pool and each of its masks' weights per node, and the equipment's and the weapon's values by what
+    // a player holds.
+    HashValue(h, GYO::Engine::Animation::CanonicalBytes(character.profile));
+    HashValue(h, character.binding.clips);
+    HashValue(h, character.binding.masks);
+    HashValue(h, character.slots.equipment.values);
+    HashValue(h, character.slots.weapon.values);
     HashValue(h, character.rules);
     HashValue(h, character.scale);
     HashVec3(h, character.anchor);

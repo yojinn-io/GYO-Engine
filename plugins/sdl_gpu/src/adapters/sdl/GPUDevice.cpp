@@ -1987,12 +1987,15 @@ struct GPUDevice::State {
     // (MakeViewFallbacks; the white texture for the ambient occlusion), or why the device has none.
     [[nodiscard]] const ViewFallback& ViewFallbackOf(const std::uint32_t slot) const {
         static const ViewFallback kNone{nullptr, "no such view texture"};
+        // None by design: a shader reading the prepass depth on a camera without one has nothing to read.
+        static const ViewFallback kNoPrepassDepth{nullptr, "a shader reads the view's prepass depth and the camera has none (no depth prepass, or a multisampled one)"};
         switch (slot) {
         case Abi::kViewShadowsTexture: return fallbackShadows;
         case Abi::kViewPointShadowsTexture: return fallbackPointShadows;
         case Abi::kViewEnvironmentDiffuseTexture:
         case Abi::kViewEnvironmentSpecularTexture: return fallbackEnvironment;
         case Abi::kViewAmbientOcclusionTexture: return whiteFallback;
+        case Abi::kViewPrepassDepthTexture: return kNoPrepassDepth;
         default: return kNone;
         }
     }
@@ -2000,17 +2003,19 @@ struct GPUDevice::State {
     // their slot order, each with its sampler: the pass's shadow array for the shadows when it has one to sample, its
     // ambient occlusion for a draw in its camera's prepass (inPrepass: render's InPrepass; the rest is not in the depth
     // the occlusion is worked out from, Bevy's mesh.rs:3591-3594), its environment's cubes (linear, between levels too),
-    // else each slot's fallback (no shadow, no point shadow, no environment light, no occlusion). false, and why: a slot it reads has neither (the device could not make its
-    // fallback), or the pass's shadow array is not an array target, or it or the occlusion is its own target (the
+    // else each slot's fallback (no shadow, no point shadow, no environment light, no occlusion), and its prepass depth
+    // (no fallback). false, and why: a slot it reads has neither (the device could not make its fallback; the camera has
+    // no prepass depth, or it has no picture here), or the pass's shadow array is not an array target, or it, the
+    // occlusion or the prepass depth is its own target (the
     // data's error). A shadow array or an occlusion with no GPU texture or no picture here is not an error of the draw:
     // the fallback is bound, and why goes in note.
     bool AppendViewTextures(const std::uint32_t viewTextures, const R::ViewLighting& lighting, const bool inPrepass, const R::PassWrites& writes,
                             std::vector<SDL_GPUTextureSamplerBinding>& out, std::string& note) const {
         for (std::uint32_t slot = 0; slot < Abi::kViewTextures; ++slot) {
             if ((viewTextures & Abi::ViewTextureBit(slot)) == 0) continue;
-            SDL_GPUSampler* const sampler = slot == Abi::kViewShadowsTexture || slot == Abi::kViewPointShadowsTexture ? comparison
-                                            : slot == Abi::kViewAmbientOcclusionTexture                                ? nearest
-                                                                                                                       : linear;
+            SDL_GPUSampler* const sampler = slot == Abi::kViewShadowsTexture || slot == Abi::kViewPointShadowsTexture          ? comparison
+                                            : slot == Abi::kViewAmbientOcclusionTexture || slot == Abi::kViewPrepassDepthTexture ? nearest
+                                                                                                                                 : linear;
             if (slot == Abi::kViewShadowsTexture && lighting.shadows) {
                 if (SamplesOwnTarget(writes, *lighting.shadows)) {
                     note = "a view's shadow array is its pass's target";
@@ -2045,6 +2050,18 @@ struct GPUDevice::State {
                     continue;
                 }
                 note = "a view's environment cube has no GPU texture here, or is not a cube: the fallback (no environment light) is bound";
+            }
+            if (slot == Abi::kViewPrepassDepthTexture && lighting.prepassDepth) {
+                if (SamplesOwnTarget(writes, *lighting.prepassDepth)) {
+                    note = "a view's prepass depth is its pass's target";
+                    return false;
+                }
+                if (const std::optional<Sampled> prepassDepth = SampledOf(*lighting.prepassDepth); prepassDepth && !prepassDepth->array) {
+                    out.push_back(SDL_GPUTextureSamplerBinding{prepassDepth->texture, sampler});
+                    continue;
+                }
+                note = "a view's prepass depth has no GPU texture or no picture here, or is an array target";
+                return false;
             }
             const ViewFallback& fallback = ViewFallbackOf(slot);
             if (fallback.texture == nullptr) {
@@ -2130,9 +2147,10 @@ struct GPUDevice::State {
             const bool undefined = BeginWrite(*on.target);
             RecordMeshes(cmd, on, writes, normals ? &*normals : nullptr, normalsFormat, on.texture, pass.clearDepth || undefined, pass, draws,
                          pass.materials, nullptr, ranges, nullptr, vertexBase, indexBase, instanceBase, tally);
+            if (pass.depthCopy) CopyDepth(cmd, on, *pass.depthCopy, tally);
             return;
         }
-        GYO_ASSERT(!pass.normals && "a depth-only pass on an array target writes no normals");
+        GYO_ASSERT(!pass.normals && !pass.depthCopy && "a depth-only pass on an array target writes no normals and no depth copy");
         // SDL_GPU 3.4 makes no 2D array a depth target (SDL_gpu.c:1346-1348): drawn on the scratch depth, copied into
         // the layer (and, for a pass that keeps the layer's depth, copied out of it first). Without the scratch nothing
         // is drawn on the layer: it is not begun.
@@ -2160,6 +2178,31 @@ struct GPUDevice::State {
         RecordMeshes(cmd, on, writes, nullptr, SDL_GPU_TEXTUREFORMAT_INVALID, t.scratch.texture, clear, pass, draws, pass.materials, nullptr, ranges,
                      nullptr, vertexBase, indexBase, instanceBase, tally);
         copyLayer(t.scratch.texture, 0, on.texture, pass.layer);
+    }
+
+    // Copies a depth-only pass's depth (on, a plane) whole into its copy (PassDepth::depthCopy; Bevy's prepass node,
+    // bevy_core_pipeline/src/prepass/node.rs:245-253), a Depth target of its size and of one sample on the data side;
+    // here one may be without a texture or, for a frame, of another size (made again at a new size): not copied, the
+    // copy keeps no picture of this frame (a draw sampling it is skipped and counted, SampledOf), and why goes in
+    // lastRefusal.
+    void CopyDepth(SDL_GPUCommandBuffer* cmd, const Target& on, const R::TextureId copyId, FrameTally& tally) {
+        const auto it = targets.find(copyId.value);
+        if (it == targets.end() || it->second.texture == nullptr || it->second.size != on.size || it->second.format != on.format ||
+            on.samples != SDL_GPU_SAMPLECOUNT_1 || it->second.samples != SDL_GPU_SAMPLECOUNT_1) {
+            tally.lastRefusal = "a depth-only pass's depth copy has no GPU texture or is not of its depth's size, format and one sample";
+            return;
+        }
+        GPUTarget& copy = it->second;
+        GYO_ASSERT(copy.isDepth && !copy.array && "a depth copy is a Depth plane");
+        static_cast<void>(BeginWrite(copy));
+        SDL_GPUTextureLocation source{};
+        source.texture = on.texture;
+        SDL_GPUTextureLocation destination{};
+        destination.texture = copy.texture;
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmd);
+        // Cycled: the whole texture is written, so a frame still reading the last copy keeps it.
+        SDL_CopyGPUTextureToTexture(pass, &source, &destination, on.size.width, on.size.height, 1, true);
+        SDL_EndGPUCopyPass(pass);
     }
 
     // Records the draws of a pass that draws meshes, geometry its viewport, view, own geometry and instances: a 3D

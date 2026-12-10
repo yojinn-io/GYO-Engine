@@ -80,6 +80,9 @@ struct ExtractedCamera final {
     // not loaded yet or refused (RenderImages).
     std::optional<CameraSkybox> skybox;
     std::optional<ViewEnvironment> environment;
+    // The copy of its prepass depth its prepass makes for the materials to sample (PrepassPictures::depthCopy; nullopt:
+    // none, a multisampled camera's or one without a prepass).
+    std::optional<TextureId> depthCopy;
     Camera::ComputedCamera computed;
     // The camera's view (CameraView): world to clip space and view space, the one value the pipelines take.
     Camera::CameraView view;

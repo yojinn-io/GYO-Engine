@@ -75,6 +75,9 @@ struct GpuView
     // (cubeFromWorld; w 0).
     float4 environment;
     float4 environmentRotation[3];
+    // The camera's view from clip (its projection's inverse), for mul(float4(ndc, depth, 1), viewFromClip): a depth
+    // back in view space (ForwardDecal.hlsli).
+    row_major float4x4 viewFromClip;
 };
 
 struct GpuPointLight

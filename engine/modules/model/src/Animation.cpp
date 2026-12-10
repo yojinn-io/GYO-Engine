@@ -30,6 +30,17 @@ LocalTransform Mix(const LocalTransform from, const LocalTransform to, const flo
                           Math::Lerp(from.scale, to.scale, weight)};
 }
 
+// One node of ApplyAdditive. By value, so out may be any input.
+LocalTransform Add(const LocalTransform onto, const LocalTransform moved, const LocalTransform from,
+                   const float weight) noexcept {
+    const Math::Quaternion change = Math::Multiply(Math::Conjugate(Math::NormalizeOrIdentity(from.rotation)),
+                                                   Math::NormalizeOrIdentity(moved.rotation));
+    return LocalTransform{onto.translation + (moved.translation - from.translation) * weight,
+                          Math::NormalizeOrIdentity(Math::Multiply(Math::NormalizeOrIdentity(onto.rotation),
+                                                                   Math::Slerp(Math::Quaternion{}, change, weight))),
+                          onto.scale + (moved.scale - from.scale) * weight};
+}
+
 // A length at or under this fraction of the lengths it comes from is
 // rounding, not a direction (float's epsilon is about 1.2e-7).
 constexpr float kRelativeZero = 1.0e-6F;
@@ -129,19 +140,15 @@ void ApplyAdditive(const std::span<const LocalTransform> base, const std::span<c
                    const std::span<const LocalTransform> reference, const float weight,
                    const std::span<LocalTransform> out) {
     GYO_ASSERT(motion.size() == base.size() && reference.size() == base.size() && out.size() == base.size());
-    for (std::size_t i = 0; i < out.size(); ++i) {
-        // Read every input before writing: out may be any of them.
-        const LocalTransform onto = base[i];
-        const LocalTransform moved = motion[i];
-        const LocalTransform from = reference[i];
-        const Math::Quaternion change = Math::Multiply(Math::Conjugate(Math::NormalizeOrIdentity(from.rotation)),
-                                                       Math::NormalizeOrIdentity(moved.rotation));
-        out[i] = LocalTransform{
-            onto.translation + (moved.translation - from.translation) * weight,
-            Math::NormalizeOrIdentity(Math::Multiply(Math::NormalizeOrIdentity(onto.rotation),
-                                                     Math::Slerp(Math::Quaternion{}, change, weight))),
-            onto.scale + (moved.scale - from.scale) * weight};
-    }
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = Add(base[i], motion[i], reference[i], weight);
+}
+
+void ApplyAdditive(const std::span<const LocalTransform> base, const std::span<const LocalTransform> motion,
+                   const std::span<const LocalTransform> reference, const std::span<const float> weights,
+                   const std::span<LocalTransform> out) {
+    GYO_ASSERT(motion.size() == base.size() && reference.size() == base.size() && out.size() == base.size() &&
+               weights.size() == base.size());
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = Add(base[i], motion[i], reference[i], weights[i]);
 }
 
 std::size_t CrossedEvents(const std::span<const float> times, const float from, const float to, const float duration,

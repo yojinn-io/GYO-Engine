@@ -104,3 +104,16 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c3-sky-ibl`（�
 - render 的 CMake 只留 `gyo_render_ibl`（工具與測試連結的 library）與 `gyo_require_content_processor(TYPE image FROM ibl)`（`.ibl` 沒有 loader，是 render 擁有的形式）。
 - `GYO_IBL_TOOL_EXECUTABLE`、`gyo_ibl_tool`（原始檔仍是 render 的 `tools/ibl/IblTool.cpp`，經 `gyo_render_ibl` 的 `SOURCE_DIR` 取路徑）與 `gyo_register_content_processor(NAME render.ibl … UNIT mesh_render …)` 搬到 `engine/modules/mesh_render/CMakeLists.txt`。
 - 效果：render 不再在 CMake 裡指名上層；沒有 mesh_render 的建置不建工具，交叉編譯也不要 host 工具。程式、處理器名與版本不變，所以不重烘。
+- L1（run 48491226735，head `6649eeb0e`）：三平台全綠。
+
+## 合併 gyo2（含 E3 #478，2026-12-10）
+
+- 推送 S2 後 PR 和 gyo2 衝突（E3 forward decal 等已合併）。照規則 fetch＋merge、不 rebase。衝突 10 檔，都是兩邊各自接在後面：
+  - `GpuView`（`ShaderAbi.hpp`、`Lighting.hlsli`）：`viewFromClip` 移到 `environmentRotation` 之後（E 卡同意「後合併的一方接在最後」），`static_assert` 的大小加上兩邊。
+  - `ViewLighting`：`environment` 之後接 E3 的 `prepassDepth`、`viewFromClip`；`ExtractedCamera`：天空、環境之後接 `depthCopy`。
+  - `GPUDevice.cpp` 的 `AppendViewTextures`：環境的 cube 與 prepass 深度兩個分支都留。
+  - 測試的 CMake：`DecalTests.cpp`、`EnvironmentTests.cpp` 都列、`sdl_gpu.decals`、`sdl_gpu.environment` 都登記；linkage 的配對數 377＋2＝379（material 48、天空 2）。
+- **既有判定的改動**：E3 的 `[rd-abi-view-from-clip-last]`（`DecalTests.cpp`）原本判「`viewFromClip` 在 grading 之後」，改成「在 `environmentRotation` 之後」。守的性質（`viewFromClip` 接在最後、前面的欄位 offset 不變）不變；E 卡在通知時已說明後合併的一方要這樣改。
+- **既有判定的改動（二）**：E3 的 `[gd-abi-resources]`（`plugins/sdl_gpu/tests/DecalTests.cpp`）期待 `standard_decal*.frag` 讀 view 的格 0、4、5。decal 沿用 StandardMaterial 的打光，合併後也讀環境的格 2、3，期待值補上這兩格（同 C3 對 `[gl-abi-resources]` 的改法）。守的性質（StandardMaterial 的那些格，再加 prepass 深度）不變。
+- **DI 改號**：C3 原先暫定 RD-29，E3 先合併、也用了 RD-29，C3 改成 RD-30（`render.zh-Hant.md`、C 頁第 4.7 節第 1 點、程式與測試的註解、`environment_mutations.json` 的說明文字）。E3 的 RD-29 不動。
+- 合併後 `PassSkybox::viewFromClip` 和 E3 的 `ViewLighting::viewFromClip` 重複，列為後續小事（C 頁第 4.8 節）。

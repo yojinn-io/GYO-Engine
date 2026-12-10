@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "rules": {
     "shot_damage": 20,
     "maximum_shot_damage": 40,
@@ -10,17 +10,7 @@
     "automatic": true,
     "magazine": { "capacity": 30, "reload_seconds": 2.0, "caliber": "rifle" }
   },
-  "third_person": {
-    "clips": {
-      "idle": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Idle_Loop" },
-      "aim_up": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Up" },
-      "aim_neutral": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Neutral" },
-      "aim_down": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Down" },
-      "shoot": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Shoot" },
-      "reload": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Reload" }
-    },
-    "shot_seconds": 0.1666667
-  },
+  "third_person": { "hold": "rifle", "shot_seconds": 0.1666667 },
   "viewmodel": "viewmodel/patchwood_ak_viewmodel.json",
   "world": "world/character.json"
 }

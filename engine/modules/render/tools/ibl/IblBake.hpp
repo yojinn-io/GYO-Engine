@@ -1,6 +1,6 @@
 #pragma once
 
-// render's environment-light processor, render.ibl (C declaration 4.3 point 6; Q-C3-1 A; Design Invariant RD-29): from
+// render's environment-light processor, render.ibl (C declaration 4.3 point 6; Q-C3-1 A; Design Invariant RD-30): from
 // one HDR sky, the three cubes a camera's Skybox and EnvironmentMapLight take, as KTX 2.0 images of half floats
 // (image's Rgba16Float cubes). The filtering is Bevy's environment_filter.wesl moved to the CPU (its
 // GeneratedEnvironmentMapLight runs it on the GPU every frame, bevy_pbr/src/light_probe/generate.rs).

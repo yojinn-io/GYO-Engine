@@ -122,6 +122,12 @@ std::shared_ptr<PW::GameContent> WithWeapon(std::shared_ptr<PW::GameContent> con
     item.weaponPath = weapon.path;
     item.weapon = static_cast<std::uint32_t>(content->weapons.size() - 1);
     content->items.push_back(item);
+    // The character as LoadGameContent makes it: loaded with the weapon table, so the added weapon is a set of it.
+    std::string error;
+    auto rig = object_fps_pvp::character::LoadCharacterRig(PVP_CONTENT_ROOT, content->weapons, error);
+    REQUIRE_MESSAGE(rig.has_value(), error);
+    content->characterDigest = PW::CharacterDigest(*rig);
+    content->character = std::make_shared<const object_fps_pvp::character::CharacterRig>(std::move(*rig));
     return content;
 }
 // ... and an ammunition item of a caliber.
@@ -1362,4 +1368,37 @@ TEST_CASE("world: a tree's items are made with their holders, each container fir
     CHECK_MESSAGE(PW::CarriedOf(rules, world, world, world, pack) == expected[2].contents, "[pvp-i4d-carriedof-tree] a container's own");
     // The entry and CarriedOf are one tree: what goes in comes back (in the slots' order).
     CHECK_MESSAGE(PW::PlanCarried(rules, 1, PW::CarriedOf(world, player)).refused.empty(), "[pvp-i4d-carriedof-tree] it plans again");
+}
+
+// ---- The animation profile's fades at the Match
+
+TEST_CASE("world: the Match keeps each player's fades from step to step: a crouch fades the stand out over its time (pvp-profile)") {
+    // The shipped character with every layer and rule fading over 0.15 s (more than a step).
+    auto content = Shipped();
+    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
+    for (GYO::Engine::Animation::CompiledLayer& layer : rig->profile.layers) layer.fadeSeconds = 0.15F;
+    for (GYO::Engine::Animation::CompiledRule& rule : rig->profile.rules) rule.fadeSeconds = 0.15F;
+    content->character = rig;
+    ItemMatch match(content);
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    match.Steer(a, Input(0.0F));
+    match.Run(2);
+    const auto fades = [&]() -> const GYO::Engine::Animation::LayerFades& { return match.World().Get<PW::PlayerMotion>(a)->fades; };
+    REQUIRE_MESSAGE(fades().started, "[pvp-profile-match-fades] AnimatePlayers resolves each player");
+    const std::uint32_t standing = fades().layers.front().current;
+    CHECK(fades().layers.front().count == 0U);
+    PW::PlayerInput crouch = Input(0.0F);
+    crouch.Hold(PW::kHoldCrouch, true);
+    match.Steer(a, crouch);
+    for (int i = 0; i < 10 && match.World().Get<PW::PlayerBody>(a)->crouched == 0; ++i) match.Run(1);
+    REQUIRE(match.World().Get<PW::PlayerBody>(a)->crouched != 0);
+    // The base layer: the crouch now, the stand fading out from the step the crouch began, kept the next step.
+    const GYO::Engine::Animation::LayerFade& base = fades().layers.front();
+    CHECK(base.current != standing);
+    REQUIRE_MESSAGE(base.count == 1U, "[pvp-profile-match-fades] the stand fades out");
+    CHECK(base.Fading().front().rule == standing);
+    const double since = base.Fading().front().since;
+    match.Run(1);
+    REQUIRE_MESSAGE(fades().layers.front().count == 1U, "[pvp-profile-match-fades] the fade is kept from step to step");
+    CHECK_MESSAGE(fades().layers.front().Fading().front().since == since, "[pvp-profile-match-fades] the fade is kept from step to step");
 }

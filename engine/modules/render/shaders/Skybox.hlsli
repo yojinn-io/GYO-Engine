@@ -1,6 +1,6 @@
 #ifndef GYO_RENDER_SKYBOX_INCLUDED
 #define GYO_RENDER_SKYBOX_INCLUDED
-// The sky's fragment stage (C declaration 4.3 point 3; Design Invariant RD-29; the C++ side is ShaderAbi.hpp's
+// The sky's fragment stage (C declaration 4.3 point 3; Design Invariant RD-30; the C++ side is ShaderAbi.hpp's
 // SkyboxParameters): its cube at t0 / s0 in space2 (linear, between levels too), its parameters at b0 in space3. Each
 // pixel shows the cube along the camera's direction through it (Bevy's skybox.wesl:20-45, 75-82): the pixel's point on
 // the near plane (GYO's clip depth 0) taken back to view space, from the camera at the origin, turned into the cube's
