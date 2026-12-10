@@ -52,6 +52,16 @@
 - `c7b3afe16`，run 48578618619（手動 dispatch）：三平台綠（attempt 3）。attempt 1、2 的 macos-arm64 是 GitHub 沒分到 runner（annotation「The job was not acquired by Runner of type hosted even after multiple attempts」），一步都沒跑就取消，只重跑失敗的 job。`f2700498b` 的 run 48570460333 被新的 dispatch 取代、取消。
 - 同一 commit 在本機 macOS arm64：全量建置＋`ctest -L 'cpu|shader'` 312/312。
 
+## 合併前完整重跑（D184，主會話要求）
+
+- 方式：Linux 主機只經 `docker --context gyo-linux`，`container_run.py plan --scope changed-files`（範圍 A，`linux-mutation-declaration.zh-Hant.md` §3），base＝merge-base `cb9023ae4`、head＝`622a23393`；排在 i4-death 的容器之後才開跑（6 段，開跑 04:52，跑完 07:57）。
+- 結果（VALID）：714 條（kernel 618、authority 70、orchestration 14、rollback 1、trace 11）——killed 709、survived 0、stale 0、wrong_failure 5。
+- 5 條 wrong_failure 用 `classify` 分類，全部是**基點就有的**（整批、head 單跑、base 單跑三次都是 wrong_failure，同一映像）：
+  - `td-adv-onremove-hooks-of-one-component-reversed`、`td-adv-onremove-only-first-hook-of-a-component`：測試從 KR 批（`934f34d83`，2026-11-23）起印 `tag-removed:1/4 …`，突變的 expect 還是 `1/2 … 1/3 … 1/7`（本機手動套用看到的輸出）。
+  - `obs-unregistered-silent`：replace 是 `if (false)`，進 else 對空指標取 `entry->id`，測試 SIGSEGV，標記印不出來（本機手動套用）。
+  - `we-j12-fetch-side-effect`、`ks-diks15-code-without-text`：本機 macOS（clang）killed，Linux（gcc 14）wrong_failure，基點同樣。
+- 證據：主 checkout `build/evidence/gyo2-kernel-event-propagation-full/`（`summary.txt`）、`-full-alone/`、`-full-base/`；容器與 volume 已 `clean`。
+
 ## 時間
 
 實作從 22:37（跟上 gyo2）到審查修改提交約 1 h 40 m（估 16 h）。
