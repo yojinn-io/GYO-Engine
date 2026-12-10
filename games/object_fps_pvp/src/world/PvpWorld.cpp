@@ -687,7 +687,8 @@ K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, K::Despawn de
 K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>, K::Write<ShotRecord>, K::Write<HitRecord>> players,
                            K::Query<K::Read<PlayerMotion>, K::Read<Owner>> motions, ActiveQuery active, HeldQuery held, ItemQuery items,
                            K::Query<K::Write<WeaponTiming>> timings, Walls walls, K::Query<K::Read<Shootable>> shootable,
-                           K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                           K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, K::Local<character::KeptPoser> kept,
+                           K::Local<GYO::Engine::Animation::LayerFades> judged) {
     const std::uint64_t now = tick->value;
     if (!rules->character) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: no character to judge on"));
     const StatView view = ViewOf(*rules, items);
@@ -726,7 +727,11 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
                                  ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->state) : nullptr), now,
                                  StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
             std::vector<Math::Matrix4> modelSpace;
-            character::PoseBody(rig, motion->locomotion, input, modelSpace);
+            character::BodyPoser& poser = character::PoserFor(*kept, rules->character);
+            // The fades as AnimatePlayers left them, on a copy: a shot judged on the pose moves nothing.
+            *judged = motion->fades;
+            character::ResolveBody(rig, motion->locomotion, input, *judged, poser);
+            character::PoseBody(rig, poser, modelSpace);
             std::optional<sim::PlayerHitCandidate> nearest;
             for (const character::HitShape& shape : character::PlaceHitShapes(rig, modelSpace, targetBody.feet, targetBody.yaw)) {
                 const auto hit = P::CastRay(P::Shape{P::Capsule{shape.a, shape.b, shape.radius}}, P::Pose{}, ray, range);
@@ -767,20 +772,23 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
     return {};
 }
 
-// Match: each player's animation moves to this step (its gait and jump), for the hit shapes the next shots meet.
+// Match: each player's animation moves to this step (its gait and jump, the profile's fades), for the hit shapes the
+// next shots meet.
 K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<HitRecord>, K::Write<PlayerMotion>> players,
                                ActiveQuery active, HeldQuery held, ItemQuery items, K::Query<K::Read<WeaponTiming>> timings,
-                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                               K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
+                               K::Local<character::KeptPoser> kept) {
     if (!rules->character) return {};
     const std::uint64_t step = StepNanos(*time);
+    const character::CharacterRig& rig = *rules->character;
+    character::BodyPoser& poser = character::PoserFor(*kept, rules->character);
     players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
                         K::Mut<PlayerMotion> motion) {
         const std::optional<Wielded> weapon = WieldedBy(*rules, active, held, items, id);
         const HeldReload reload = ReloadOf(weapon, weapon ? timings.Get<WeaponTiming>(weapon->state) : nullptr);
-        sim::Advance(motion->locomotion,
-                     AnimationInputOf(owner, body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon),
-                                      HoldingOf(WeaponIndexOf(weapon))),
-                     rules->character->rules);
+        const sim::AnimationInput input = AnimationInputOf(owner, body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon),
+                                                           HoldingOf(WeaponIndexOf(weapon)));
+        character::AnimateBody(rig, motion->locomotion, motion->fades, input, poser);
     });
     return {};
 }
@@ -1891,7 +1899,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         }
         content.arenas.push_back(std::move(*arena));
     }
-    // The weapons before the character: each weapon's third-person table is a clip set of the character's.
+    // The weapons before the character: each weapon's third_person names an equipment of the character's profile.
     if (!LoadWeapons(fs, root, content, error)) return std::nullopt;
     auto rig = character::LoadCharacterRig(root, content.weapons, error);
     if (!rig) return std::nullopt;

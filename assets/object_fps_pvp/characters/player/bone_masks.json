@@ -1,0 +1,7 @@
+{
+  "schema": "gyo.bone_masks",
+  "version": 1,
+  "masks": [
+    { "name": "UpperBody", "include": ["spine_01"] }
+  ]
+}
