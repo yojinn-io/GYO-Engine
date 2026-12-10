@@ -37,7 +37,7 @@ Owner：「任務卡」GYO2 主會話開的卡（#471 第 6 節的「卡 2」）
 
 證據在主 checkout 的 `build/evidence/v8-arch-gyo2-ui-wrap-binding/`（git 不追蹤）。
 
-- **測試**：`ui.*` 7 組（`gyo_ui_tests` 67 案例、`gyo_ui_contract_tests` 33 案例）、`performance_overlay.module`、`object_fps_pvp.client.1`～`4` 本機（Intel Mac，`test` preset）通過。本機 `ctest -L "cpu|shader"` 的結果見「結果」。
+- **測試**：`ui.*` 7 組（`gyo_ui_tests` 66 案例、`gyo_ui_contract_tests` 33 案例）、`performance_overlay.module`、`object_fps_pvp.client.1`～`4` 本機（Intel Mac，`test` preset）通過。本機 `ctest -L "cpu|shader"` 的結果見「結果」。
 - **測試字型的行高**：初版期待值用「行高 1 em」，實際是 `text` 的預設行高（見卡片判 1）；改成量出來再算。
 - **突變（D184）**：ui 目錄 96 條（新增 22 條、改寫 9 條）。相關的 76 條（`ui_render`、`world_ui` 的 20 條不在改動範圍）：75／76 killed（`mutations.log`）。存活的 `ui-fit-negative-child-held`：測試只放了撐滿的負尺寸子元素，補「錨在起點」的一個後 killed（`mutations-rerun.log`，3／3，含兩條會觸發 `text` assert 的 `ui-fit-height-at-negative-width`、`ui-text-break-width-unbounded`）。
 
