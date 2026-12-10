@@ -8411,6 +8411,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     std::optional<int> movedAt;
     std::optional<int> followedAt;
     bool loadingShown = false;
+    bool said = false;
     std::uint64_t rejected = 0;
     const int most = cutscene + kNextLoadFrames + kDepartureMargin + 2000;
     for (int frame = 0; frame < most && !(followedAt && PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready); ++frame) {
@@ -8419,6 +8420,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
         if (!movedAt && game.progress->leg == 1) movedAt = frame;
         if (!followedAt && setup.Screen().arena == corners) followedAt = frame;
         if (followedAt) loadingShown = loadingShown || LoadingShown(setup);
+        if (followedAt) said = said || !setup.Screen().status.empty();
         if (!followedAt) rejected = setup.Sim().Resource<N::NetReplicaState>()->drops[static_cast<std::size_t>(N::ReplicaDrop::SpawnRejected)];
     }
     REQUIRE_MESSAGE(movedAt.has_value(), "[pvp-legs-match-moves] both set off and ready: the Match moves on");
@@ -8427,6 +8429,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
                                                                      << "; spawns refused by the older Sim World " << rejected);
     const std::set<PC::Screen> game1{PC::Screen::MultiGame};
     CHECK_MESSAGE(screens == game1, "[pvp-legs-client-no-lobby] no other screen (no lobby)");
+    CHECK_MESSAGE(!said, "[pvp-legs-client-no-lobby] nothing is said once it follows: " << setup.Screen().status);
     CHECK_MESSAGE(setup.Screen().arena == corners, "[pvp-legs-client-follows] the leg's arena");
     CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-legs-client-follows] the leg's stage");
     CHECK_MESSAGE(game.Connection() == before, "[pvp-legs-client-connection] on its connection");

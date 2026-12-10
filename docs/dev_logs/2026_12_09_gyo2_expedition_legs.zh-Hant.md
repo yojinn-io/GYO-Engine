@@ -53,3 +53,8 @@ pure-code-reviewer（Fable 5.2／high），範圍 `0039a9f60..0a6b0d8cc` 的程�
 ## 本機紀錄
 
 主 checkout 的 `build/evidence/gyo2-expedition-legs/`。
+
+## 合併前核准前的補充（2026-12-10）
+
+- #469 Q1（`legsPlayed`）使用者定 A2：暫行，Engine 的 World 世代閘門補完後換掉（HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2`），宣告第 3.7 節已註記。
+- #469 Q2（S0-h 斷言改寫）使用者定 A：補進宣告第 3.6 節的改判定表（HANDOFF `v8-arch-gyo2-1210-469-s0h-assert-rewrite`）。補表時對照舊案的斷言，發現舊案的「沒有說明文字」（`!said`）沒有被 E2-e 接手，偏離表卻寫它繼續守；在 E2-e 的 client 案補上 `[pvp-legs-client-no-lobby] nothing is said once it follows`（只收緊）。`client: legs:*` 2 案 2945 個斷言全過（`build/evidence/gyo2-expedition-legs/client-legs-said.log`）。

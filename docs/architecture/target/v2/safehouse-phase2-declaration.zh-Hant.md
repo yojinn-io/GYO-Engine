@@ -258,6 +258,7 @@
 |---|---|---|
 | `ExpeditionTests` 出貨遠征：`safehouse_team` 從「一段、`leave`」改成「兩段、`first`」（Q-E2-3 B 時） | 出貨內容變了（Q-E2-3） | 「其他遠征＝arena、id 相同、一段、`leave`」不變（E1-J1）；安全屋遠征的兩段由 E2-g 守 |
 | 第一期用**出貨的** `safehouse_team` 遠征走「全員出發 → 回大廳」的 client 案（若有） | 出貨的安全屋遠征有下一段了 | 「最後一段出發 → 結算回大廳」改用測試自己的一段安全屋遠征守（判定不變，只換輸入）；有下一段的行為由 E2-b、E2-e 守 |
+| S0-h 的 client 案 `[pvp-leg-client-path]`（現況「Client 停在舊遊戲」）換成 E2-e 的 `client: legs: both Clients follow…`（實作時發現，使用者 2026-12-10 核准補進本表，HANDOFF `v8-arch-gyo2-1210-469-s0h-assert-rewrite`） | 出處：第 2.6 節 S0-h（:149）「寫成現況的斷言，E2 改行為時更新」；它斷言的「停在舊 arena、不再比對內容、自己的角色不是 Match 的」正是 E2 要改的行為 | **守的性質**：換 World 之後 Client 留在遊戲畫面、同一條連線、`entry` 還在、沒有說明文字。**拿掉的面**：只拿掉鎖住舊缺陷的那幾行（停在舊 arena、不再比對、`OwnPlayer` 不是 Match 的），不算放寬；新判定反過來要求跟到新 arena、自己的角色是 Match 的（收緊）。**接手的判定**：`[pvp-legs-client-connection]`（connectionId＋握手 salt）、`[pvp-legs-client-entry]`、`[pvp-legs-client-no-lobby]`（只有遊戲畫面；跟上之後沒有說明文字，2026-12-10 補，舊案的 `!said`） |
 
 實作時若發現上表以外的既有判定要改 → 停（第 3.5 節）。
 
@@ -283,7 +284,7 @@
 | 1 | E2-h：Go `TestTheRealMatchMovesToTheNextLeg` 讓真的 `match_main` 換段；突變 `pvp-legs-main-never-replaces` | Go 只加 `TestTheRealMatchStartsTheSafehouseExpedition`（出貨的兩段遠征照第一段起來）。換段這一步由 world 測試經 `MoveOnToNextLeg` 守；突變改名 `pvp-legs-never-replaces`，find 在 `MoveOnToNextLeg` | 換段要玩家在門前按 E、而且「好了」，Go 測試沒有能玩的 Client。`match_main` 裡呼叫 `MoveOnToNextLeg` 的那一行沒有測試守 |
 | 2 | 3.3：有下一段時出發後的文字是「ほかのプレイヤーを待っています…」 | 照舊（`each` 是「出発しています…」） | Client 不知道有沒有下一段（E2-J6：`MatchInfo` 不加段的資訊，P2-4）；既有測試 `[pvp-depart-each-words]` 守現在的字。要改字得先讓 Client 知道，留到有讀者時 |
 | 3 | E2-b 的測試遠征是 `[安全屋, 安全屋]` | `[safehouse/safehouse, safehouse/training]` | 兩段要靠場地分得出來（Client 從 `MatchInfo.stageId` 反查）；同一張圖不同場地 |
-| 4 | 第 3.6 節只列出貨遠征的斷言 | 另改了 S0-h 的 client 案（`[pvp-leg-client-path]`，現況「Client 停在舊遊戲」）：換成 E2-e 的 `client: legs: both Clients follow…` | 第 2.6 節 S0-h 已寫明是「寫成現況的斷言，E2 改行為時更新」；它斷言的正是 E2 要改的行為。守的性質（換 World 後同一條連線、`entry` 還在、沒有錯誤文字）由 E2-e 的 `[pvp-legs-client-connection]`、`[pvp-legs-client-entry]`、`[pvp-legs-client-no-lobby]` 繼續守 |
+| 4 | 第 3.6 節只列出貨遠征的斷言（已補進第 3.6 節，2026-12-10） | 另改了 S0-h 的 client 案（`[pvp-leg-client-path]`，現況「Client 停在舊遊戲」）：換成 E2-e 的 `client: legs: both Clients follow…` | 第 2.6 節 S0-h 已寫明是「寫成現況的斷言，E2 改行為時更新」；它斷言的正是 E2 要改的行為。守的性質（換 World 後同一條連線、`entry` 還在、沒有錯誤文字）由 E2-e 的 `[pvp-legs-client-connection]`、`[pvp-legs-client-entry]`、`[pvp-legs-client-no-lobby]` 繼續守（「沒有說明文字」原先漏接，2026-12-10 補進 `[pvp-legs-client-no-lobby]`） |
 | 5 | E2-d「新一段只等換段當下連著的人」 | `expect` 一律是連著的玩家的 user（保留座位的不算）；換段之後才重連的人照新的連線入座 | 同宣告；寫明「之後重連」是用 S0-c 的路（不收「身上」的段不記 `Left`） |
 | 6 | E2-f 突變 `pvp-legs-hand-in-skipped`（換到收的段不上繳） | `pvp-legs-entry-dropped`（跟著換時不帶 `entry`：收的段收到新的進場編號） | 上繳本身是第一期的機制、E2 沒有改；E2 新寫的只有「把 `entry` 帶到下一段」，突變放在那一行 |
 | 7 | E2-J6：`MatchInfo` 不加「第幾段」；E2-e：Client 收到 `ServerWorldReplaced` 跟著換 | `MatchInfo` 加 `legsPlayed`，Client 照它換；不讀 `ServerWorldReplaced` | 純淨 Code Review 第 2 項：「通知之後 `MatchInfo` 第一次變了」是推斷，不是 Match 說的（同一幀先套用舊 World 的變更、或新舊值相同時會判錯）。現在 Client 跟隨就是讀者（E2-J6 說「沒有讀者」的前提變了）。突變 `pvp-legs-client-ignores-replaced` 換成 `pvp-legs-client-ignores-leg`，加 `pvp-legs-leg-unsaid`。**暫行**（使用者 2026-12-10 核准 A2）：Engine 的 World 世代閘門補完後換掉 `legsPlayed`，見 HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2` |
@@ -302,7 +303,7 @@
 | 8 | 測試：`LegsContent`／`TripContent` 重複；`LegSession` 雙模式、`Current()` 在非遠征時解參考空指標；`LegsGame` 的參數多；魔術數字；`covered` 斷言綁死文字又幾乎不會失敗；出貨內容的特例 | 改：重複的收成 `WorldTestSupport.hpp` 的 `WithExpedition`；`Current()` 先 `REQUIRE(progress)`；`covered` 改成看 loading 頁的根（`LoadingShown`）。不改：`Setup` 的參數形狀是既有的；幀數上限照既有測試的寫法；出貨內容的斷言本來就是出貨內容的測試（第 3.6 節） |
 | 9 | `"Game"` 字面值、玩家看的字寫在邏輯裡、log 字樣當測試介面、固定埠 | 不改：都是既有慣例，E2 照著寫；log 字樣第一段不改是為了既有的 Go 測試 |
 
-**第 3.6 節的檢證**：出貨遠征的斷言（`ExpeditionTests`、`SafehouseTests` 的出貨安全屋只看第一段）照表；第一期用出貨 `safehouse_team` 走「全員出發 → 回大廳」的 client 案沒有（第一期的案用測試自己的內容），不用改。S0-h 見上表第 4 項。
+**第 3.6 節的檢證**：出貨遠征的斷言（`ExpeditionTests`、`SafehouseTests` 的出貨安全屋只看第一段）照表；第一期用出貨 `safehouse_team` 走「全員出發 → 回大廳」的 client 案沒有（第一期的案用測試自己的內容），不用改。S0-h 原先不在表上（偏離第 4 項），2026-12-10 使用者核准後補進第 3.6 節。
 
 **驗證（Mac Intel，`test` preset；審查修正、合併 `gyo2` `684c11f91` 之後）**：world `world: legs:*` 5 案、`world: expeditions:*` 6 案、client `client: legs:*` 2 案全過；CTest `-R object_fps_pvp -LE network` 15/15；`object_fps_pvp.match_process`（network，本機）通過。突變（新 14＋find 在改動範圍的既有 30，以 `origin/gyo2` 為基準重算）44/44 killed；過程中的 wrong_failure 與一個等價突變的處理在 dev_log。既有突變 `pvp-arena-not-again`、`pvp-team-rules-not-followed`、`sv-rebuild-new-entry` 的 find 隨 `LeaveOnEnd` 的重構改指 `GameAgainOn` 的呼叫（判定不變）。L1 三平台通過（run 48299580911，head `107547253`；前一輪 run 48288831426 的 GCC 警告修正記在 dev_log）。
 
