@@ -21,7 +21,7 @@
 | 宣告 | 修訂 1，12-04 核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；12-04 動工前核准（HANDOFF `v8-arch-gyo2-1204-approve-428-416`） |
 | T0 | 已合併（PR #434，2026-12-08，`1c9a7bba2`） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
 | T1a | 已合併（PR #477，2026-12-10，`84d6d2667`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log） |
-| T1b | 實作中（分支 `claude/gyo2-tools-audio-gui`） | 12-10 主會話轉來開工。視窗、`gui` 預設變體、`release=true`、`checks.json` 寫完；本機（Intel macOS）doctest 39 案＋GUI 冒煙 2 案＋CLI 過。**授權告示等使用者定**：gyo2 沒有把授權檔裝進包的機制（第 8 節「缺機制」），A（build 層沿連結收集）／B（工具手寫清單）已轉主會話。分類與偏離見第 7.4 節 |
+| T1b | 實作中（分支 `claude/gyo2-tools-audio-gui`） | 12-10 主會話轉來開工。視窗、`gui` 預設變體、`release=true`、`checks.json` 寫完；本機（Intel macOS）doctest 39 案＋GUI 冒煙 2 案＋CLI 過。**授權告示**：使用者 12-11 選 A（build 層沿連結收集），設計寫在第 7.5 節，等主會話看過再寫程式。分類與偏離見第 7.4 節 |
 | T2～T5 | 未開始 | — |
 
 ---
@@ -268,7 +268,7 @@ v8-arch-gyo2-tools-port
 | 批 | 代號 | 上段／下段 | 依賴 | 估時 | 純粹 Code Review |
 |---|---|---|---|---|---|
 | T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（Q2＝A） | — | 18～26 h（修訂 1：加相機綁定、預覽 id、對話框的 adapter 測試、context 的範圍） | Fable／high |
-| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6） | Fable／high |
+| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6）；**19～27 h**（修訂 2，12-11：授權告示選 A，第 7.5 節第 8 點） | Fable／high |
 | T2 | `v8-arch-gyo2-tools-map` | **上段**（修訂 1）：新的共用 plugin（公開介面）；地圖格式不變 | T1 | 20～30 h | Fable／high |
 | T3 | `v8-arch-gyo2-tools-model` | **上段**：寫 `gyo.anim_events`／`gyo.event_sounds`、catalog | T2 | 14～20 h | Fable／high |
 | T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module | T2；先寫子批宣告交使用者 | 22～30 h | Fable／high |
@@ -441,6 +441,51 @@ v8-arch-gyo2-tools-port
 6. **Windows 維持主控台子系統**（L-10 的結論；主會話 12-11 同意）：gyo2 所有執行檔都是主控台子系統，子命令的輸出照常看得到；雙擊時多開一個主控台視窗，記為已知事項（README）。不需要 `core/os` 的新機制。
 7. **打包驗收不在 L1**：第 6.1 節 T1b 列寫的「L1 toolchain 列」不存在。L1（`cross-platform.yml` 的 `l1` job）只建置與測試；組包、包的檢查與安裝後驗收在 `build-and-validate.yml` 的 toolchain 列，gyo2 的 PR 不會自動跑（`ci_scope.py` 的 `run_quick`）。改給 PR 加 `package` label 觸發 package-trial（主會話 12-11 同意）。
 
+### 7.5 T1b：授權告示的機制（使用者 12-11 選 A；設計，主會話看過再寫程式）
+
+使用者原話「授權告示選 A」（HANDOFF `v8-arch-gyo2-1211-tools-t1b-license-notice-a`）：build 層加機制，各第三方的 CMake target 記下自己的授權檔，打包時沿執行檔的連結關係收集，產生一份告示裝進包裡；遊戲也用同一條。它改 `build/cmake` 與 `plugins`／`third_party` 的 CMake（共用機制），所以先寫設計。
+
+**現況（程式與 git，`origin/gyo2` `d79a0dea0`）**：沒有任何地方把授權檔裝進包（`build/cmake`、`build/ci`、`plugins`、`third_party`、`.github` 的 CMake 與 Python 都沒有授權檔的 `install`）；`assets/<遊戲>/LICENSES/` 只在 repo，不進包（`build/assemble_runtime.py:86-111` 只部署 catalog 列的檔）；包裡沒登記的檔會被擋（`build/acceptance/common/package_contract.py:43-44`）；能登記額外檔案的入口只有 manifest 的 `required_files`（`build/cmake/GyoPackaging.cmake:98-99`，`package_contract.py:227-239`）。
+
+**成熟做法的對照**：
+
+| 做法 | 誰記授權 | 怎麼決定收哪些 | 出處 |
+|---|---|---|---|
+| Godot | 一份中央手寫的 `COPYRIGHT.txt` | 手寫清單，建置時轉成 `license.gen.h` | `~/Code/GitHome/godot/core/SCsub:271`、`COPYRIGHT.txt` |
+| Android（Soong） | 每個模組宣告自己的 license／`NOTICE` | 依「裝進映像的模組」收集成一份 NOTICE | 〔知〕，本機沒有原始碼 |
+| Chromium | 每個 `third_party/*` 目錄的 `README.chromium` 指授權檔 | 沿 GN 的依賴圖收集成 about:credits | 〔知〕 |
+| cargo-about（Rust） | crate 的 metadata | 沿依賴圖 | 〔知〕 |
+
+A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 target 走，收集沿依賴圖**。不取 Godot 的中央清單：它要人記得同步，正是 B 被否決的理由。
+
+1. **記（每個第三方 target）**：新檔 `build/cmake/GyoLicenses.cmake` 提供
+   `gyo_third_party_license(<target> NAME <顯示名> FILES <授權檔…>)`。
+   - 只做記錄：在 target 上 APPEND 屬性 `GYO_LICENSES`（一個 target 可記多筆，例：`imgui` 記 Dear ImGui 與嵌入的 BIZ UDPGothic 字型），每筆的顯示名與檔案（絕對路徑）存成全域屬性。檔案在 configure 時就要在（FetchContent 已下載），不在就 `FATAL_ERROR`，訊息寫 target 與路徑。
+   - 呼叫的地方是擁有那段第三方程式碼的 `CMakeLists.txt`，記在我們包它的 target（`gyo_imgui`、`gyo_sdl`、`gyo_yyjson`、`gyo_fast_float`、`gyo_stb_image`、`gyo_mikktspace`、`gyo_ufbx`、`gyo_freetype`、`gyo_harfbuzz`、`gyo_libunibreak`）。`doctest` 不記：只有測試連結它，`third_party/doctest` 也沒有我們包的 target（用的是上游的 `doctest` target）。
+   - 授權原文的來源：抓下來的原始碼有授權檔就用它（`imgui-src/LICENSE.txt`、`sdl3-src/LICENSE.txt`、`yyjson-src/LICENSE`、`fast_float-src/LICENSE-MIT`、`freetype-src/LICENSE.TXT`＋`docs/FTL.TXT`、`harfbuzz-src/COPYING`、`libunibreak-src/LICENCE`、`plugins/imgui/fonts/BIZUDPGothic-OFL.txt`）。只抓單一檔的三個（`stb_image`、`mikktspace`、`ufbx`）沒有獨立的授權檔：在 `third_party/<名>/LICENSE.txt` 放一份逐字的授權原文（第一行寫來源的 URL 與 commit）。stb 與 mikktspace 從抓下來的檔頭／檔尾的授權段逐字複製；**ufbx** 抓下來的 `.h`／`.c` 沒有授權文字，從上游同一 commit 的 `LICENSE` 取得（取不到就停，回報主會話）。
+   - **SDL 內附的第三方**：SDL3 的原始碼另含 `src/hidapi/LICENSE*.txt`（三擇一：BSD、GPL3、原始）與 `src/video/yuv2rgb/LICENSE`。SDL 一筆記 `LICENSE.txt`，另記 hidapi（選 BSD）與 yuv2rgb 兩筆；不逐平台判斷有沒有編進去（多列無害，少列違反授權）。
+2. **收（打包時）**：`gyo_finalize_product_packages`（`GyoPackaging.cmake:49`；這時所有 Plugin 都已 configure，`GyoBuild.cmake:125-131`）對每個產品的每個執行檔 target 走連結閉包：
+   - 從執行檔出發，逐一讀 `LINK_LIBRARIES` 與 `INTERFACE_LINK_LIBRARIES`；ALIAS 換成 `ALIASED_TARGET`；不是 target 的項（`-framework AppKit`、路徑、旗標）略過；generator expression 取出其中的 target 名（`$<LINK_ONLY:x>`、`$<BUILD_INTERFACE:x>`、條件式的 `$<$<…>:x>` 一律當作會連結，寧多勿少）。
+   - 靜態庫的私有依賴會進最終執行檔，所以每個走到的 target 都讀 `LINK_LIBRARIES`（不只 interface）。
+   - 建置期的主機工具（shader 編譯器 `dxc` 等）不在執行檔的連結裡，自然不收：告示只列「包裡的程式碼含有的」。
+   - 收集在 configure 時做（讀屬性、讀授權檔、寫檔都在 configure；授權檔都是 FetchContent 已下載或 repo 裡的檔）。
+3. **告示格式**：每個產品一份 UTF-8 純文字 `share/gyo/products/<產品>/THIRD_PARTY_NOTICES.txt`：
+   - 開頭：產品名、一句說明（「本包的執行檔含有下列第三方程式碼與字型」）。
+   - 每筆依顯示名排序：`== <顯示名> ==`、`Used by: <owner>.<role>, …`（toolchain 包裡有多個工具時看得出誰用的），然後逐字貼上那筆的每個授權檔，筆與筆之間空一行。
+   - 一個產品的執行檔沒有連到任何記了授權的 target 時不產生、不登記（例：只用 Engine 自己程式碼的產品）。
+   - 用 `file(CONFIGURE …)` 寫（內容不變就不重寫，不觸發重建）。
+4. **包的登記**：`install(FILES … DESTINATION share/gyo/products/<產品> COMPONENT <產品>)`，路徑併進該產品 manifest 的 `required_files`（`GyoPackaging.cmake:98-101` 已有的那條路）。`package_contract.py` 本來就放行 `share/gyo/products/<自己的產品>/` 下登記過的檔（`package_contract.py:37-44`），`run_package_checks.py` 的 `package_files` 檢查會要求它存在且非空。**Python 端不改。**
+5. **遊戲**：同一條路自動生效，遊戲包（`object_connect` 等）會多一份告示（它們連 SDL、yyjson、stb_image 等）。`assets/<遊戲>/LICENSES/`（美術素材的授權）不在這個機制內：那是內容的授權，跟程式碼的連結無關，維持現狀；要不要進包另議（記為後續）。
+6. **測試**（`tests/common/cmake/`，照 `ProductPackagingTests.cmake` 的合成 fixture 的做法，cpu 標籤）：
+   - 合成三個靜態庫 A→B（私有）→C、一個 INTERFACE 庫、一個 ALIAS、一個沒記授權的庫，B 與 C 與 INTERFACE 各記一筆：產品的告示含 B、C、INTERFACE 三筆、不含沒連到的 D；`required_files` 有告示的路徑；排序與 `Used by` 正確。
+   - 兩個執行檔共用一筆時只出現一次、`Used by` 列兩個。
+   - 授權檔不存在 → configure 失敗，訊息含 target 與路徑。
+   - 沒有任何授權的產品：不產生、`required_files` 不變（既有 `ProductPackagingTests.cmake` 的 fixture 正是這種，判定不改）。
+   - 真實的連結：`audio_editor` 的 gui 變體 configure 後，告示含 Dear ImGui、BIZ UDPGothic、SDL（含 hidapi、yuv2rgb）、yyjson、fast_float（實際閉包在實作時用 configure 的結果確認，寫進 dev_log）。
+   - 突變：`tools-license-private-dep-skipped`（只走 interface，不讀 `LINK_LIBRARIES`）、`tools-license-alias-unresolved`（不換 ALIAS）、`tools-license-not-registered`（告示裝了但沒進 `required_files`）。
+7. **停止條件（加在第 8 節）**：要改 `package_contract.py`／`validate_package.py` 的登記規則才放得進包 → 停；既有的打包測試（`cmake.ProductPackaging` 等）判定要改 → 停（第 8 節第 1 條）；遊戲包因告示而在 toolchain 以外的列失敗、且不是告示本身的錯 → 停、回報。
+8. **估時**：機制＋三個單檔的授權原文＋測試＋突變約 5～7 h。T1 從 14～20 h 改為 **19～27 h**（修訂 2）。
+
 ---
 
 ## 8. 停止條件
@@ -450,6 +495,7 @@ v8-arch-gyo2-tools-port
 - ImGui 1.92 的貼圖契約做不到「繪製那半只讀抽出的資料」，或 context 的範圍做不到第 4.2 節第 2 點 → 停，帶版本與原始碼行號回報（SDL 宣告第 6.2 節的例外範圍要重寫）。
 - `window`／`sdl_window` 要加的公開介面超出第 4.2 節第 9 點（兩個 `Message`）→ 停、回報。
 - 移植中發現 gyo2 的 Module 缺一個工具非要不可的機制（例：`json` 沒有可變 DOM、Windows 的主控台要 `core/os` 新機制）→ 不自己補進 Engine，停、列選項交使用者。
+- T1b 的授權告示（第 7.5 節第 7 點）：要改 `package_contract.py`／`validate_package.py` 的登記規則才放得進包 → 停；遊戲包因告示而失敗、且不是告示本身的錯 → 停、回報；ufbx 上游同一 commit 取不到授權原文 → 停。
 - 任何一批超過估時上限 1.5 倍 → 停、回報（記憶 `time-box-and-decision-gate`）。
 
 ---
