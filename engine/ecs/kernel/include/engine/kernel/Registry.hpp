@@ -289,10 +289,10 @@ public:
                           "type (static constexpr RelationshipKind kRelationship and static EntityId TargetOf(const R&), "
                           "registered with Registrar::Relationship<R>)");
             if constexpr (kRelationshipSource<Along>) {
-                return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), KeyOf<Along>());
+                return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), KeyOf<Along>(), Along::kRelationship.source);
             }
         }
-        return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), std::nullopt);
+        return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), std::nullopt, "");
     }
 
     // An observer of E (event cursor declaration 3.3, 5.2): an event type
@@ -447,7 +447,9 @@ private:
                               Detail::RelationshipOps ops);
     ResourceId RegisterResource(TypeKey key, Shape shape, ResourceOptions options, Detail::MakeResourceFn make);
     MessageTypeId RegisterMessage(TypeKey key, Shape shape, MessageOptions options, Detail::MakeMessagesFn make);
-    EventTypeId RegisterEvent(TypeKey key, Shape shape, EventOptions options, std::optional<TypeKey> along);
+    // along, alongName: E::PropagateAlong's key and R::kRelationship.source (none and "" when E does not propagate).
+    EventTypeId RegisterEvent(TypeKey key, Shape shape, EventOptions options, std::optional<TypeKey> along,
+                              const char* alongName);
     void RegisterObserver(TypeKey event, ObserverTrigger trigger, TypeKey observed, ObserverOptions options,
                           Detail::ResolveFn resolve, Detail::RunFn run, std::source_location source);
     SetId RegisterNamedSet(TypeKey key, std::string name);

@@ -606,7 +606,7 @@ public:
         Detail::Record record =
             Detail::Record::Of(Detail::RecordKind::Trigger, target.value_or(0), Detail::EventIdOf(*world_, KeyOf<E>()));
         record.hasTarget = target.has_value();
-        record.propagate = options.propagate;
+        record.options = options;
         record.value = std::make_unique<Detail::EventBox<E>>(std::move(event));
         Detail::Push(call, std::move(record));
     }
@@ -1210,7 +1210,7 @@ public:
             }
         } renewal{*this};
         return Detail::TriggerNow(call, Detail::EventIdOf(*world_, KeyOf<E>()),
-                                  std::make_unique<Detail::EventBox<E>>(std::move(event)), target, options.propagate,
+                                  std::make_unique<Detail::EventBox<E>>(std::move(event)), target, options,
                                   closures_ > 0);
     }
 
@@ -1516,11 +1516,12 @@ public:
     }
     // Sends the trigger no further up (declaration 5.3): the rest of this hop's
     // observers still run. Only for an event type that declares PropagateAlong.
-    void StopPropagation() const noexcept {
+    void StopPropagation() noexcept {
         static_assert(Detail::PropagationOf<E>::kDeclared,
                       "GYO_KERNEL_REJECT_STOP_PROPAGATION: StopPropagation is for an event type that declares "
                       "PropagateAlong (kernel event propagation declaration 5.3)");
-        if (stop_ != nullptr) *stop_ = true;
+        GYO_ASSERT(stop_ != nullptr);
+        *stop_ = true;
     }
 
 private:

@@ -138,6 +138,8 @@ struct RelationshipRecord {
 // of the relationship table.
 struct EventPropagation {
     std::optional<TypeKey> along;
+    // R::kRelationship.source, for the startup error when R is not registered as a relationship.
+    std::string alongName;
     std::optional<std::uint32_t> row;
 };
 

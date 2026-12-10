@@ -73,6 +73,7 @@
 | 某一則不傳 | `trigger_with(event, state)`（`system/commands/mod.rs:1172-1177`、`observer/mod.rs:78-80`） | `Trigger(event, target, TriggerOptions{.propagate = false})` | 無 | 0 |
 | 每跳送給誰 | 全域 observer＋盯著該實體的 observer（`event/trigger.rs:194-241`） | 全域 observer（GYO 只有這種） | GYO 沒有實體範圍的 observer | 作者在 observer 裡用 `Query` 篩 `Target()`（Bevy 自己的測試 `observer_propagating_world_skipping`，`observer/mod.rs:1435-1454`） |
 | 環 | 不查，會卡死（`traversal.rs:14-18`） | 走到走過的實體就停、留一筆診斷紀錄 `PropagationCycle`（不是錯誤） | DI-KS 31「Kernel 不查環，自己的走訪會結束」 | 0 |
+| 錯誤（實作時設計審查補列） | observer 回 Err 交給 error handler（`observer/runner.rs:105-115`）；傳播迴圈只看 `propagate` 旗標（`event/trigger.rs:323-335`），handler 不 panic 時同一跳其餘的 observer 與後面的跳照送 | 停在那一跳，後面的跳不送，錯誤包一層這一跳與原本的目標（5.8） | GYO 的錯誤走 `Result` 往上交（DI-KS 2、16～21），Kernel 沒有 error handler、不在 observer 內吞掉 | 作者要「錯了也繼續傳」：observer 回 Ok，自己用 `DiagnosticsWriter` 記 |
 | 途中變更 | `DeferredWorld` 不做結構變更 | 關係的來源不能就地寫（DI-KS 29），換父、刪除都是延後變更，整條傳播送完才套用 | 無；flecs `script.input` 也是先讀父（`src/addons/script/modules/input.c:201-202`） | 0 |
 
 flecs 核心的 up 方向相反（祖先 → 子孫）、不能停；Unity Entities 沒有推送式事件。兩家都沒有需要照搬的部分。

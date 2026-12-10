@@ -1412,6 +1412,7 @@ TEST_CASE("propagation: Events() gives propagateAlong; a relationship that is no
                              r.Event<Lost>({.name = "Lost"});
                          }}});
     CHECK_MESSAGE(HasRule(lost, StartupCode::RE4, "R-6"), "[prop-registry-unregistered] " << Describe(lost));
+    CHECK_MESSAGE(Describe(lost).find("relationship 'LinkedTo'") != std::string::npos, "[prop-registry-unregistered] " << Describe(lost));
 
     const auto knock = [](bool up) {
         return Finish({{"test", [up](Registrar& r) {

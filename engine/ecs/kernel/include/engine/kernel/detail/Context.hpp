@@ -120,8 +120,8 @@ struct Record {
     bool restore = false;
     // Trigger: the event names a target entity (entity).
     bool hasTarget = false;
-    // Trigger: TriggerOptions::propagate (kernel event propagation declaration 5.4).
-    bool propagate = true;
+    // Trigger: the trigger's options (kernel event propagation declaration 5.4).
+    TriggerOptions options;
     // Who recorded it (spec F-13's RejectedSpawn): the System's or hook's name (the Registry's string).
     std::string_view emitter;
     bool emitterHook = false;
@@ -331,7 +331,7 @@ struct ImmediateOutcome {
 // observer and returns the left error.
 [[nodiscard]] Engine::Base::Result<void, KernelError> TriggerNow(SystemContext& call, EventTypeId id,
                                                                  std::unique_ptr<ValueBox> payload,
-                                                                 std::optional<EntityId> target, bool propagate,
+                                                                 std::optional<EntityId> target, TriggerOptions options,
                                                                  bool inClosure);
 
 // Event cursor declaration 3.2: the cursor of the call's reader in message id

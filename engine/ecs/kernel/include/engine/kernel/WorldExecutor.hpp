@@ -126,7 +126,7 @@ public:
     Engine::Base::Result<void, KernelError> Trigger(E event, std::optional<EntityId> target = std::nullopt,
                                                     TriggerOptions options = {}) {
         return TriggerFromHost(Detail::EventIdOf(world_, KeyOf<E>()),
-                               std::make_unique<Detail::EventBox<E>>(std::move(event)), target, options.propagate);
+                               std::make_unique<Detail::EventBox<E>>(std::move(event)), target, options);
     }
 
 
@@ -151,7 +151,7 @@ private:
                                                                                             bool);
     friend Engine::Base::Result<void, KernelError> Detail::TriggerNow(Detail::SystemContext&, EventTypeId,
                                                                       std::unique_ptr<Detail::ValueBox>,
-                                                                      std::optional<EntityId>, bool, bool);
+                                                                      std::optional<EntityId>, TriggerOptions, bool);
     friend Engine::Base::Result<void, KernelError> Detail::ApplyRestore(Detail::SystemContext&,
                                                                         std::vector<Detail::Record>, ChangeStamp, bool,
                                                                         std::vector<TypeKey>);
@@ -184,10 +184,10 @@ private:
     // Detail::TriggerNow: ExclusiveWorld::Trigger of the running exclusive System call.
     Engine::Base::Result<void, KernelError> TriggerFrom(Detail::SystemContext& call, EventTypeId id,
                                                         std::unique_ptr<Detail::ValueBox> payload,
-                                                        std::optional<EntityId> target, bool propagate,
+                                                        std::optional<EntityId> target, TriggerOptions options,
                                                         bool closureOpen);
     Engine::Base::Result<void, KernelError> TriggerFromHost(EventTypeId id, std::unique_ptr<Detail::ValueBox> payload,
-                                                            std::optional<EntityId> target, bool propagate);
+                                                            std::optional<EntityId> target, TriggerOptions options);
     // The two triggers outside a sync point: the observers of event id
     // (World::DeliverEvent; emitter is who triggered it), each
     // with a stamp of its own, recording into a queue of their own (hookTarget_),
@@ -195,7 +195,7 @@ private:
     // epoch + 1), at most limit rounds (HookRoundLimit past it). The caller
     // sets and resets the World's state and hookTarget_ and fails the World on Err.
     Engine::Base::Result<void, KernelError> RunTriggered(EventTypeId id, const Detail::ValueBox& payload,
-                                                         std::optional<EntityId> target, bool propagate,
+                                                         std::optional<EntityId> target, TriggerOptions options,
                                                          std::string_view emitter, std::uint32_t planPos,
                                                          std::string_view schedule, std::uint32_t limit,
                                                          const std::string& limitSource, const std::string& where);

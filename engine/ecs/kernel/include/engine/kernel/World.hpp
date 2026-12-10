@@ -558,7 +558,7 @@ private:
                                                          EventHop* hop = nullptr);
     // One trigger of event type id (kernel event propagation declaration 5.2
     // to 5.8): the observers at target; then, when it propagates (a target,
-    // propagate, and the type declares PropagateAlong), at each entity up the
+    // options.propagate, and the type declares PropagateAlong), at each entity up the
     // type's relationship, a hop only after the previous hop's observers all
     // ran. It ends at an entity without the relationship, after a hop where an
     // observer called StopPropagation, at an Err (wrapped with the hop's entity
@@ -566,7 +566,7 @@ private:
     // planPos, schedule, stamp and ownStamp are RunObservers'; emitter and
     // emitterIsHook name who triggered it (PropagationCycle).
     Engine::Base::Result<void, KernelError> DeliverEvent(EventTypeId id, const void* payload,
-                                                         std::optional<EntityId> target, bool propagate,
+                                                         std::optional<EntityId> target, TriggerOptions options,
                                                          std::uint32_t planPos, std::string_view schedule,
                                                          ChangeStamp stamp, bool ownStamp, std::string_view emitter,
                                                          bool emitterIsHook);

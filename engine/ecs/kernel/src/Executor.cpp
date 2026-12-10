@@ -864,7 +864,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Det
 // Event cursor declaration 3.3, time-events declaration 4.2: the observers of
 // a trigger outside a sync point, then the rounds of what they recorded.
 Engine::Base::Result<void, KernelError> WorldExecutor::RunTriggered(EventTypeId id, const Detail::ValueBox& payload,
-                                                                    std::optional<EntityId> target, bool propagate,
+                                                                    std::optional<EntityId> target, TriggerOptions options,
                                                                     std::string_view emitter, std::uint32_t planPos,
                                                                     std::string_view schedule, std::uint32_t limit,
                                                                     const std::string& limitSource, const std::string& where) {
@@ -890,7 +890,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunTriggered(EventTypeId 
     // Spec F-5: while the observers run and the records are applied, only observers and hooks record.
     world.state_ = WorldState::Applying;
     Engine::Base::Result<void, KernelError> ran =
-        world.DeliverEvent(id, payload.Payload(), target, propagate, planPos, schedule, 0, true, emitter, false);
+        world.DeliverEvent(id, payload.Payload(), target, options, planPos, schedule, 0, true, emitter, false);
     if (!ran) {
         KernelError error = std::move(ran).error();
         error.Wrap("Executor: trigger of " + event + " by " + where);
@@ -945,7 +945,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunTriggered(EventTypeId 
 // declaration 4.2: hookTarget_ and a round of its own).
 Engine::Base::Result<void, KernelError> WorldExecutor::TriggerFrom(Detail::SystemContext& call, EventTypeId id,
                                                                    std::unique_ptr<Detail::ValueBox> payload,
-                                                                   std::optional<EntityId> target, bool propagate,
+                                                                   std::optional<EntityId> target, TriggerOptions options,
                                                                    bool closureOpen) {
     World& world = world_;
     const Detail::RegistryData& data = *world.data_;
@@ -1029,7 +1029,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::TriggerFrom(Detail::Syste
     const std::string limitSource = std::string(running->options.hookRoundLimit ? "schedule's declaration" : "World's KernelSettings") +
                                     " of schedule '" + std::string(call.schedule) + "'";
     Engine::Base::Result<void, KernelError> ran =
-        RunTriggered(id, *payload, target, propagate, call.name, call.planPos, call.schedule, limit, limitSource, where);
+        RunTriggered(id, *payload, target, options, call.name, call.planPos, call.schedule, limit, limitSource, where);
     // A hook its rounds ran that was refused went through Fail already and left its error: here it only
     // passes through (trace declaration D4 (i)).
     if (!ran) return Fail(std::move(ran).error(), true, !world.leftError_.has_value());
@@ -1042,7 +1042,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::TriggerFrom(Detail::Syste
 // no schedule).
 Engine::Base::Result<void, KernelError> WorldExecutor::TriggerFromHost(EventTypeId id,
                                                                        std::unique_ptr<Detail::ValueBox> payload,
-                                                                       std::optional<EntityId> target, bool propagate) {
+                                                                       std::optional<EntityId> target, TriggerOptions options) {
     World& world = world_;
     GYO_ASSERT(world.State() == WorldState::Ready);
     RunningScope inRun(world.data_->runningWorlds);
@@ -1101,7 +1101,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::TriggerFromHost(EventType
         int uncaught_;
     } settle(world);
     Engine::Base::Result<void, KernelError> ran =
-        RunTriggered(id, *payload, target, propagate, "Host", 0, {}, limit, "World's KernelSettings", "the Host");
+        RunTriggered(id, *payload, target, options, "Host", 0, {}, limit, "World's KernelSettings", "the Host");
     // As in a System's Trigger: a refused hook left its error already (D4 (i)).
     if (!ran) return Fail(std::move(ran).error(), false, !world.leftError_.has_value());
     // The observers' declared writes and the rounds' changes are not changes outside the World API.
@@ -1129,9 +1129,9 @@ Engine::Base::Result<void, KernelError> ApplyRestore(SystemContext& call, std::v
 }
 
 Engine::Base::Result<void, KernelError> TriggerNow(SystemContext& call, EventTypeId id, std::unique_ptr<ValueBox> payload,
-                                                  std::optional<EntityId> target, bool propagate, bool inClosure) {
+                                                  std::optional<EntityId> target, TriggerOptions options, bool inClosure) {
     GYO_ASSERT(call.executor != nullptr);
-    return call.executor->TriggerFrom(call, id, std::move(payload), target, propagate, inClosure);
+    return call.executor->TriggerFrom(call, id, std::move(payload), target, options, inClosure);
 }
 
 } // namespace Detail

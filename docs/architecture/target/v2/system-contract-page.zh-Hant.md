@@ -759,8 +759,9 @@ SystemResult FlashHealthBar(On<DamageTaken> on, Query<Read<Health>> health) {
 
 ```cpp
 // 計算：System（排在 schedule 裡，先後確定）
-SystemResult ApplyDamage(MessageReader<HitLanded> hits, Query<Read<ChildOf>, Read<Armor>, Write<Shield>, Write<Health>> bodies,
-                         Commands commands) {
+// 每種元件各一個 Query：Query 只命中同時有它全部項的實體（部位只有 ChildOf、本體是根沒有 ChildOf）
+SystemResult ApplyDamage(MessageReader<HitLanded> hits, Query<Read<ChildOf>> parents, Query<Read<Armor>> armor,
+                         Query<Write<Shield>> shields, Query<Write<Health>> health, Commands commands) {
     for (const HitLanded* hit : hits.Read()) {
         int amount = hit->amount;
         // 從部位往上走到有 Health 的實體：先護甲（-30%），再護盾（吸收 10），最後扣血

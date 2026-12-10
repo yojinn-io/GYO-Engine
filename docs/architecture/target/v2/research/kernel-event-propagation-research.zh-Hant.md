@@ -83,6 +83,7 @@ Owner：「研究卡」Kernel 事件傳播（GYO2 主會話 2026-12-10 開，回
 | 停止 | 可，最後寫的算數 | 不可 | 可 | — |
 | 環 | 不查 | 快取有上限 | 不查 | — |
 | 途中階層變更 | 不影響（`DeferredWorld`） | 命令延到整條跑完 | 先讀父 | — |
+| observer 的錯誤 | 交給 error handler，傳播照送（`observer/runner.rs:105-115`、`event/trigger.rs:323-335`；實作時設計審查補列） | 未查 | 未查 | — |
 
 ---
 

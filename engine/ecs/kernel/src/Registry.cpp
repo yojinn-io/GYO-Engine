@@ -466,7 +466,8 @@ MessageTypeId Registrar::RegisterMessage(TypeKey key, Shape shape, MessageOption
     return id;
 }
 
-EventTypeId Registrar::RegisterEvent(TypeKey key, Shape shape, EventOptions options, std::optional<TypeKey> along) {
+EventTypeId Registrar::RegisterEvent(TypeKey key, Shape shape, EventOptions options, std::optional<TypeKey> along,
+                                     const char* alongName) {
     GYO_ASSERT(data_->building);
     Detail::RegistryData& data = *data_;
     const auto id = static_cast<EventTypeId>(data.events.size());
@@ -474,8 +475,8 @@ EventTypeId Registrar::RegisterEvent(TypeKey key, Shape shape, EventOptions opti
         const Detail::TypeEntry* existing = data.FindType(key);
         return existing != nullptr ? existing->id : 0;
     }
-    data.events.push_back(EventInfo{std::move(options.name), data.OwnerName(owner_), {}});
-    data.eventPropagation.push_back(Detail::EventPropagation{along, std::nullopt});
+    data.events.push_back(EventInfo{.name = std::move(options.name), .owner = data.OwnerName(owner_), .propagateAlong = {}});
+    data.eventPropagation.push_back(Detail::EventPropagation{.along = along, .alongName = alongName, .row = std::nullopt});
     return id;
 }
 
@@ -1304,17 +1305,20 @@ void ResolveEvents(RegistryData& data) {
         data.events[e].propagateAlong.clear();
         if (!propagation.along) continue;
         const TypeEntry* entry = data.FindType(*propagation.along);
-        const RelationshipRecord* row =
+        const RelationshipRecord* relationship =
             entry != nullptr && entry->role == TypeRole::Component ? RelationshipOfSource(data, entry->id) : nullptr;
-        if (row == nullptr) {
+        if (relationship == nullptr) {
             data.Error(StartupCode::RE4, "R-6",
-                       "event '" + data.events[e].name +
-                           "' propagates along a relationship type that is not registered (E::PropagateAlong)",
+                       "event '" + data.events[e].name + "' propagates along relationship '" + propagation.alongName +
+                           "', which is not registered with Registrar::Relationship" +
+                           (entry != nullptr ? std::string(" (the type is registered as a ") + RoleName(entry->role) + ")"
+                                             : std::string()) +
+                           " (E::PropagateAlong)",
                        {data.events[e].name});
             continue;
         }
-        propagation.row = static_cast<std::uint32_t>(row - data.relationships.data());
-        data.events[e].propagateAlong = data.components[row->source].name;
+        propagation.row = static_cast<std::uint32_t>(relationship - data.relationships.data());
+        data.events[e].propagateAlong = data.components[relationship->source].name;
     }
 }
 

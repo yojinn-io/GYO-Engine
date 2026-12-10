@@ -812,31 +812,32 @@ Engine::Base::Result<void, KernelError> World::RunObservers(ObserverTrigger trig
 }
 
 Engine::Base::Result<void, KernelError> World::DeliverEvent(EventTypeId id, const void* payload,
-                                                            std::optional<EntityId> target, bool propagate,
+                                                            std::optional<EntityId> target, TriggerOptions options,
                                                             std::uint32_t planPos, std::string_view schedule,
                                                             ChangeStamp stamp, bool ownStamp, std::string_view emitter,
                                                             bool emitterIsHook) {
     const std::optional<std::uint32_t> row = data_->eventPropagation[id].row;
-    const Detail::RelationshipRecord* along = propagate && target && row ? &data_->relationships[*row] : nullptr;
     EventHop hop{target, false};
+    if (!options.propagate || !target || !row) {
+        return RunObservers(ObserverTrigger::Event, id, payload, target, planPos, schedule, stamp, ownStamp, &hop);
+    }
+    const Detail::RelationshipRecord& along = data_->relationships[*row];
     // The entities this propagation has passed: each has the event once (declaration 5.7).
     std::vector<EntityId> passed;
-    std::optional<EntityId> at = target;
-    for (;;) {
+    for (EntityId at = *target;;) {
         Engine::Base::Result<void, KernelError> observed =
             RunObservers(ObserverTrigger::Event, id, payload, at, planPos, schedule, stamp, ownStamp, &hop);
-        if (along == nullptr) return observed;
         if (!observed) {
             KernelError error = std::move(observed).error();
             error.Wrap("propagation of event '" + data_->events[id].name + "' along '" +
-                       data_->components[along->source].name + "' at entity " + std::to_string(*at) +
+                       data_->components[along.source].name + "' at entity " + std::to_string(at) +
                        ", triggered on entity " + std::to_string(*target));
             return Engine::Base::Err(std::move(error));
         }
         if (hop.stop) return {};
-        const std::optional<EntityId> next = along->ops.targetOf(*columns_[along->source], *at);
+        const std::optional<EntityId> next = along.ops.targetOf(*columns_[along.source], at);
         if (!next) return {};
-        passed.push_back(*at);
+        passed.push_back(at);
         if (std::find(passed.begin(), passed.end(), *next) != passed.end()) {
             PropagationCycle cycle;
             cycle.event = data_->events[id].name;
@@ -850,7 +851,7 @@ Engine::Base::Result<void, KernelError> World::DeliverEvent(EventTypeId id, cons
             RecordKernelDiagnostics(std::move(cycle));
             return {};
         }
-        at = next;
+        at = *next;
     }
 }
 
@@ -1367,7 +1368,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     auto deliver = [&]() -> Result {
         for (const Record* r : triggers) {
             auto observed = DeliverEvent(r->id, r->value->Payload(),
-                                         r->hasTarget ? std::optional<EntityId>(r->entity) : std::nullopt, r->propagate,
+                                         r->hasTarget ? std::optional<EntityId>(r->entity) : std::nullopt, r->options,
                                          planPos, schedule, stamp, false, r->emitter, r->emitterHook);
             if (!observed) return observed;
         }
