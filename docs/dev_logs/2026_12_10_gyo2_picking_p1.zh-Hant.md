@@ -1,6 +1,6 @@
 # 2026-12-10 picking P1：`picking` 函式庫的事前宣告（`v8-arch-gyo2-picking-p1`）
 
-Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。分支 `claude/gyo2-picking-p1-112ac4`（開向 `gyo2`，draft PR）。作者 Opus 5.5／high。宣告：[picking-p1-declaration](../architecture/target/v2/picking-p1-declaration.zh-Hant.md)（修訂 0）。
+Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。分支 `claude/gyo2-picking-p1-112ac4`（開向 `gyo2`，draft PR）。作者 Opus 5.5／high。宣告：[picking-p1-declaration](../architecture/target/v2/picking-p1-declaration.zh-Hant.md)（修訂 1）。
 
 ## 前提
 
@@ -24,6 +24,6 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1210-open
 
 這一步只有文件，沒有程式、沒有跑測試。
 
-## 下一步
+## 動工前核准
 
-動工前核准（主會話轉使用者）→ 照宣告第 9 節六步實作。
+使用者 2026-12-10 原話「核准 #485，Q1 選 A；#482 選 B」（主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`）：範圍＝宣告修訂 0 與核准頁全部；Q1＝A（被拖的實體本身不算拖過的目標）。主會話另請：D5 是讀碼推論，實作時能確認就順手確認並記下。宣告改為修訂 1（只記決定）；merge 最新 `gyo2`（`0f86bf595`）後實作。

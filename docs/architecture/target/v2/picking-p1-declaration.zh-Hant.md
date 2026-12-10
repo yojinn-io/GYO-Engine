@@ -1,6 +1,6 @@
 # 事前宣告：picking P1——`picking` 函式庫（型別與 `StepPicking` 純函式）（`v8-arch-gyo2-picking-p1`）
 
-更新：2026-12-10（新頁）。Owner：架構（GYO2 主會話開的任務卡，HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。**狀態：等動工前核准**。
+更新：2026-12-10（新頁）。Owner：架構（GYO2 主會話開的任務卡，HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。**狀態：實作中（2026-12-10 使用者動工前核准修訂 0，Q1＝A；原話「核准 #485，Q1 選 A；#482 選 B」，主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`）**。
 屬上段（新 Module 的公開介面：指標、命中、事件型別、`StepPicking` 的契約），所以先交宣告、核准後才寫程式。
 
 上層：picking 研究 #479 修訂 9（分支 `claude/angry-proskuriakova-41be18`，`docs/architecture/target/v2/research/picking-module-research.zh-Hant.md`）的收尾摘要與第 8 節 P1 列。Q1～Q7、Q4-補都已由使用者定（研究頁第 9 節；HANDOFF `v8-arch-gyo2-1210-479-*`），本頁不重開。
@@ -374,7 +374,9 @@ PR：本 draft PR（base `gyo2`）同一條線；核准後實作接著推。#481
 
 ## 12. 要使用者定的
 
-### Q1　被拖的實體本身，算不算拖過的目標
+### Q1　被拖的實體本身，算不算拖過的目標——**定案：A**（修訂 1）
+
+使用者 2026-12-10 原話「核准 #485，Q1 選 A；#482 選 B」（主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`）。被拖的實體本身不收 `DragEntered`、`DraggedOver`、`Dropped`、`DragLeft`。下面保留決定前的選項。
 
 情境：把背包第 2 格拖起來，還沒移出第 2 格（或移出去又移回來）就放開。
 
@@ -387,3 +389,4 @@ PR：本 draft PR（base `gyo2`）同一條線；核准後實作接著推。#481
 ## 修訂紀錄
 
 - 2026-12-10：新頁（修訂 0）。
+- 2026-12-10 修訂 1：動工前核准（範圍＝修訂 0 全部），Q1＝A 定案；狀態改為實作中。內容不變。
