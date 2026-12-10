@@ -155,6 +155,10 @@ Engine 機制
 |---|---|---|
 | **焦點卡（#473）的三件整理候選**：(1) `ItemLine` 與 `MerchantLine` 合成一個型別（要改商人檔的讀法）；(2) 焦點卡的註冊與 `WriteCard` 搬成自己的單元（現在放在門的 view）；(3) lines 的 `{{ }}` 跳脫是否和 gyo.ui 的 Compose 對齊 | 卡 1 焦點卡合併前回報（2026-12-11） | (1) 下次動商人檔的卡；(2)(3) #483 重構卡或 I4-ui 動到焦點卡／文字組字時 |
 | **`client: departure cutscene: multiplayer: seen late` 偶發失敗**：超載下按 E 沒被 Match 收下（推測輸入晚於 Match 的步而被丟，未確認；放寬到 600 幀仍 5／24 失敗，不是窗口問題）。過場卡 dev_log `2026_12_03_gyo2_cutscene` 第 280～284 行記過、沒登記；2026-12-11 I4-search #475 的 L1 linux-x64 又出現一次（`ClientTests.cpp:7588`，120 幀內過場沒出現） | I4-search 卡回報（2026-12-11）；主會話對照過場卡 dev_log 補登 | 再出現一次就開卡查輸入在 Match 端被丟的路徑（延遲 8 的案例）；屬網路／輸入時序，查時加逾時 |
+| **I4-search 純淨 Code Review 的結構項**：held tree 獨立成最下層、player bundle 的單一出處、`Revealed` 具名 struct、`Carry` 拆開（和 I4-move 純淨 Code Review 第 1、4～6、8、11 點同一類） | I4-search #475 核准頁第 5 節（2026-12-11） | #483 物品漏斗重構卡（I4-death、I4-search 合併後開工） |
+| **突變 `pvp-character-not-shown` 在 gyo2 上基準就超過 runner 的 300 秒**（`cases` 是 `client:*`）；這次不在範圍 A 內沒碰到，之後改到 `ClientWorld.cpp` 的線會卡住 | I4-search #475 核准頁第 5 節（2026-12-11） | 下一條改 `ClientWorld.cpp` 的線開工時先縮 `cases` |
+| **I4-search 的測試缺口**：Client 層看「自己放進去的件」、A 拿走之後照 I4-move 可見性，目前由 Match 層判定與 I4-move 的測試守 | I4-search #475 核准頁第 5 節（2026-12-11） | I4-ui 或 I4-net 動到 Client 可見性時補 |
+| **工具 T1b 兩件**：(1) ProggyClean 的 MIT 全文不在上游樹裡（告示只收了上游的三行）；(2) 啟動報告的格式化在 Engine 側重複（純淨 Code Review 15） | 工具 T1b #487 dev_log〈沒做／之後〉（2026-12-11） | (1) 下次動授權告示；(2) 下次動啟動報告 |
 | **picking 沒有拿掉指標的方法**（P1 宣告 D8）：觸控加進 `input` 時要補一個動作或清除函式，估約 1 h | picking P1 卡最後回報（2026-12-11） | 觸控輸入加進 `input` 的那張卡 |
 | **picking D5 只是讀碼推論**（Bevy `hover.rs:231-244`、`events.rs:1294-1311`）：本機沒有 Rust 工具鏈，沒跑 Bevy 最小程式確認；可做可不做 | picking P1 卡最後回報（2026-12-11） | 有 Rust 工具鏈時順手；P2 若行為和推論不符再升級 |
 | **Kernel 沒有 SystemParam 打包**：產品 System 會碰到 16 個參數的上限（`client_main` 的 `WatchFrame` 已碰到）。Bevy 用 `#[derive(SystemParam)]` 把多個參數包成一個結構（`bevy_ecs/macros`） | UI 節點 B 卡 PR-1 審查（2026-12-11） | 開 Kernel 研究卡時（和「stage 內同步點」那列一起看）；在那之前產品 System 自己拆 |
