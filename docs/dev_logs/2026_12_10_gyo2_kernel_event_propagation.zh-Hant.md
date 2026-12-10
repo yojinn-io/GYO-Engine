@@ -36,6 +36,26 @@
 - `authority.zh-Hant.md`：DI-A 5 的 observer 看的對象加 `propagateAlong`；更新紀錄。
 - `system-contract-page.zh-Hant.md`：新第 21 節（宣告、送給誰、先後、停止、某一則不傳、途中變更、環、錯誤、逐層改數值交給 System 的例子、當場寫的值、同一個 observer 被叫好幾次）；第 5 節訊息那一條連過去。
 
+## 權威 A/B（第 4 步）
+
+- 主 checkout `build/evidence/gyo2-mode-config/ab.py`，base＝`cb9023ae4`（實作開始時的 `origin/gyo2`），head＝`f2700498b`，同一台 macOS（arm64）：`gyo_object_fps_pvp_core_script --report --check` 的輸出 base 與 head **逐位元組相同**（1,555,621 bytes，digest 26885 行，report 沒有差異）。證據在主 checkout `build/evidence/gyo2-kernel-event-propagation/ab/`。審查後的修改（`c7b3afe16`）再跑一次，結果見下。
+- Linux 主機沒跑。
+
+## 第 5 步：審查
+
+- 設計審查（Opus／high，唯讀）：沒有 blocker；它另外跑了全量建置與 `ctest -L cpu` 311/311（含依賴 Kernel 的 transform、physics_3d、rollback、authority、ui、`object_fps_pvp.*`，宣告 7.3 那一項），在 `f2700498b`。採納：偏離表補「錯誤」一列（Bevy 交給 error handler、傳播照送；GYO 停在那一跳）；System 契約頁第 21 節的計算例改成每種元件各一個 Query（原本一個 Query 要求同時有全部的項，照抄走不上去）；R-E4 訊息帶關係名與「登記成別的種類」；補突變 `prop-stop-ignored`。不採：`prop-untargeted-propagates` 改成只在找下一跳時用 0——要在正式程式寫 `value_or` 才能一處 find 做到，不值得，現在的突變也殺得掉。
+- 純淨 Code Review（Fable／high，`pure-code-reviewer`，只給 git 範圍）：沒有 bug，意見是設計整潔度。採納：內部也傳 `TriggerOptions`（拿掉相鄰的兩個 bool）、`DeliverEvent` 不傳播時在迴圈前返回、`StopPropagation` 非 const 且空指標用 `GYO_ASSERT`、`EventInfo` 指名初始化、`ResolveEvents` 的變數改名。不採：寫入時擋環（DI-KS 31 允許環，宣告 5.7 已比過；Brent 會讓環上的實體被送不只一次）；`EmitSite` 共用結構（要動既有的 `RejectedSpawn`／`RejectedRelationship`，超出本批）；任意 `Traversal`（選項 A，使用者選 D，有 RC 31）；「事件 id → observer 清單」的快取（不是本批改的程式；量到熱點時屬 RC 32）。
+- 修改在 `c7b3afe16`。之後重跑：`kernel.*`＋`authority.*` 63/63；負向樣本兩個仍以自己的標記失敗；突變 `prop-` 19 個（含新的 `prop-stop-ignored`）＋相關的 `obs-trigger-runs-nothing`、`obs-trigger-no-own-stamp`（這兩個 find 跟著改）、`obs-commands-trigger-target-dropped`——22/22 killed；權威 `au-fp-propagate-dropped`、`au-fp-observer-target-dropped` 2/2 killed；A/B（head＝`c7b3afe16`）仍逐位元組相同（`build/evidence/gyo2-kernel-event-propagation/ab2/`）。
+
+## L1
+
+- `c7b3afe16`，run 48578618619（手動 dispatch）：三平台綠（attempt 3）。attempt 1、2 的 macos-arm64 是 GitHub 沒分到 runner（annotation「The job was not acquired by Runner of type hosted even after multiple attempts」），一步都沒跑就取消，只重跑失敗的 job。`f2700498b` 的 run 48570460333 被新的 dispatch 取代、取消。
+- 同一 commit 在本機 macOS arm64：全量建置＋`ctest -L 'cpu|shader'` 312/312。
+
+## 時間
+
+實作從 22:37（跟上 gyo2）到審查修改提交約 1 h 40 m（估 16 h）。
+
 ## 沒做的
 
 - HANDOFF 由主會話記（本卡不改 `HANDOFF.md`）。
