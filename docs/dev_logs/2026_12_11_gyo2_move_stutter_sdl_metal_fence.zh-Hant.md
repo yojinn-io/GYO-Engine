@@ -106,6 +106,14 @@ Owner：「任務卡」移動後卡頓（主會話 2026-12-11 開，`v8-arch-gyo
 | slow frame（>100 ms） | 使用者 12-11 的 log 有 33 條 | 1 條（開始畫面載入，修前同樣有，192 ms） |
 | 程序結束 | 確認 | 確認 |
 
+### 使用者實機試玩（3.4.22）
+
+- 2026-12-11 03:34，`acceptance_macos.sh`（兩個 Client，全螢幕 borderless、vsync 關；log 在主 checkout `build/evidence/gyo2-pvp-game-flow/20261211-033433/`）。使用者原話：「這個沒問題了。」
+- log 裡剩下的 slow frame：
+  - 開始畫面與 menu 的幾條。
+  - 約 1.0～1.2 秒的 5 條（room、multiplayer game）。這幾條都緊鄰兩個 Client 之間焦點切換（`window: not focused`／`focused`）。這是在全螢幕 Space 之間換來換去時的停頓，和 VRAM 累積無關，未追查。
+  - 遊戲中持續移動的期間沒有 slow frame。
+
 ## 審查
 
 - 純粹 Code Review：Opus／high（普通功能，照 12-09 的試行規則不用 Fable；審查者自己也註明不是 Fable）。範圍是 `FenceReuseTests.cpp`、`Translate.hpp`、`WindowBackend.cpp`、`SDLWindowTests.cpp`、`SDLBuildTests.cpp`（CMake 檔照規則不讀）。
