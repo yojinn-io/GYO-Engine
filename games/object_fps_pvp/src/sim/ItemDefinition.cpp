@@ -19,9 +19,11 @@ namespace {
 // The item.json version read (focus-card declaration 3.1: name came in it, and the colour went from ground to look).
 constexpr std::int64_t kItemVersion = 4;
 
-// The file's version and id (what both its definition and its look begin with).
+// The file's version and id (what both its definition and its look begin with), the file saying nothing else than an
+// item file of its version says (each reader reads its part of the one schema).
 std::string ReadVersionAndId(const Json::ObjectView& json) {
     if (data::Integer(data::Member(json, "version"), "version") != kItemVersion) throw std::runtime_error("unsupported version");
+    data::OnlyMembers(json, {"version", "id", "name", "description", "slots", "weapon", "stack", "ammo", "container", "ground", "look"}, "the item");
     std::string id = data::String(data::Member(json, "id"), "id");
     if (id.empty() || id.size() > kMaxItemIdBytes) throw std::runtime_error("id is 1 to 64 bytes");
     return id;

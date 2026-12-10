@@ -11,29 +11,45 @@ namespace object_fps_pvp::present {
 
 namespace {
 
-// A line the game knows: its id and the placeholders its text may use.
+// A line the game knows: its id and the placeholders its text may use (and the game gives each time it says it).
 struct LineKind final {
     std::string_view id;
-    std::vector<std::string_view> placeholders;
+    std::array<std::string_view, 3> placeholders{};
+    std::size_t placeholderCount = 0;
+
+    [[nodiscard]] constexpr bool Has(const std::string_view name) const {
+        for (std::size_t i = 0; i < placeholderCount; ++i) {
+            if (placeholders[i] == name) return true;
+        }
+        return false;
+    }
 };
 
-const std::array<LineKind, kUiLines>& Kinds() {
-    static const std::array<LineKind, kUiLines> kinds{{
-        {"prompt.door.open", {"key"}},
-        {"prompt.door.close", {"key"}},
-        {"prompt.pickup", {"key"}},
-        {"prompt.pickup.full", {}},
-        {"prompt.merchant", {"key"}},
-        {"prompt.stash", {"key"}},
-        {"prompt.deploy", {"key"}},
-        {"prompt.deploy.together", {"key", "ready", "needed"}},
-        {"item.count", {"name", "count"}},
-        {"item.rounds", {"name", "rounds"}},
-    }};
-    return kinds;
-}
+// In UiLine's order.
+constexpr std::array<LineKind, kUiLines> kKinds{{
+    {"prompt.door.open", {"key"}, 1},
+    {"prompt.door.close", {"key"}, 1},
+    {"prompt.pickup", {"key"}, 1},
+    {"prompt.pickup.full", {}, 0},
+    {"prompt.merchant", {"key"}, 1},
+    {"prompt.stash", {"key"}, 1},
+    {"prompt.deploy", {"key"}, 1},
+    {"prompt.deploy.together", {"key", "ready", "needed"}, 3},
+    {"item.count", {"name", "count"}, 2},
+    {"item.rounds", {"name", "rounds"}, 2},
+}};
 
-const LineKind& KindOf(const UiLine line) { return Kinds()[static_cast<std::size_t>(line)]; }
+constexpr bool EveryLineHasAnId() {
+    for (const LineKind& kind : kKinds) {
+        if (kind.id.empty()) return false;
+    }
+    return true;
+}
+static_assert(EveryLineHasAnId(), "each UiLine has its row in kKinds");
+
+const std::array<LineKind, kUiLines>& Kinds() { return kKinds; }
+
+const LineKind& KindOf(const UiLine line) { return kKinds[static_cast<std::size_t>(line)]; }
 
 // Each placeholder of a text in order ({name}: name), calling each for it; an unmatched brace is an error.
 template <typename Each>
@@ -76,7 +92,7 @@ std::optional<UiLines> ParseUiLines(const std::string& text, std::string& error)
             std::string words = data::String(data::Member(object, "text"), at + ".text");
             if (words.empty() || words.size() > kMaxUiTextBytes) throw std::runtime_error(at + ".text is 1 to 256 bytes");
             ForEachPlaceholder(words, at + ".text", [&](std::size_t, std::size_t, const std::string_view name) {
-                if (std::find(known->placeholders.begin(), known->placeholders.end(), name) == known->placeholders.end()) {
+                if (!known->Has(name)) {
                     throw std::runtime_error(at + ".text: the line '" + id + "' has no placeholder {" + std::string(name) + "}");
                 }
             });
@@ -98,13 +114,16 @@ std::vector<std::string> LeftOut(const UiLines& lines) {
 }
 
 std::optional<std::string> Say(const UiLines& lines, const UiLine line, const std::initializer_list<Filled> values) {
+    // The game gives what the line has, whatever the file's text uses (a program's error otherwise).
+    GYO_ASSERT(values.size() == KindOf(line).placeholderCount && "every placeholder of the line is given, once");
+    for (const Filled& filled : values) GYO_ASSERT(KindOf(line).Has(filled.placeholder) && "only placeholders the line has are given");
     const std::optional<std::string>& text = lines.texts[static_cast<std::size_t>(line)];
     if (!text) return std::nullopt;
     std::string said;
     std::size_t copied = 0;
     ForEachPlaceholder(*text, std::string(LineId(line)), [&](const std::size_t open, const std::size_t close, const std::string_view name) {
         const auto value = std::find_if(values.begin(), values.end(), [&](const Filled& filled) { return filled.placeholder == name; });
-        GYO_ASSERT(value != values.end() && "every placeholder a line has is given");
+        GYO_ASSERT(value != values.end() && "the file's placeholders are the line's (ParseUiLines)");
         said.append(*text, copied, open - copied);
         said += value->value;
         copied = close + 1;

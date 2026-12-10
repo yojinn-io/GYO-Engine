@@ -441,6 +441,15 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
                                      error);
     REQUIRE_MESSAGE(container.has_value(), error);
     CHECK_MESSAGE(container->container == (std::vector<EquipmentSlot>{{"pack_1", "pack"}, {longest, longest}}), "[pvp-item-container-read]");
+    // A member no item file has (a misspelt one) is refused by both readers: each reads its part of the one schema.
+    {
+        std::string misspelt = Text(ItemText{});
+        misspelt.insert(1, R"("lok": {"color": [1, 1, 1]}, )");
+        CHECK_FALSE_MESSAGE(ParseItem(misspelt, error).has_value(), "[pvp-item-unknown-member] " << misspelt);
+        CHECK_MESSAGE(error.find("lok") != std::string::npos, "[pvp-item-unknown-member] " << error);
+        CHECK_FALSE_MESSAGE(ParseItemLook(misspelt, error).has_value(), "[pvp-item-unknown-member] the look's reader");
+        CHECK_MESSAGE(error.find("lok") != std::string::npos, "[pvp-item-unknown-member] " << error);
+    }
     // The look is not the definition's (focus-card declaration 3.1): the same file with another look or none reads the
     // same definition.
     const auto looked = ParseItem(Text(ItemText{.look = R"({"color": [0, 0.25, 1]})"}), error);

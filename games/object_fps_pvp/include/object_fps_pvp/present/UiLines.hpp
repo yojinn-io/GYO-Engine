@@ -32,8 +32,9 @@ enum class UiLine : std::uint8_t {
     DeployTogether,  // prompt.deploy.together: {key}, {ready}, {needed}
     ItemCount,       // item.count: {name}, {count}
     ItemRounds,      // item.rounds: {name}, {rounds}
+    Count,           // not a line: how many there are
 };
-inline constexpr std::size_t kUiLines = 10;
+inline constexpr std::size_t kUiLines = static_cast<std::size_t>(UiLine::Count);
 
 // A line's id (what the file names it by).
 [[nodiscard]] std::string_view LineId(UiLine line) noexcept;

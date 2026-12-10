@@ -259,8 +259,9 @@ std::uint64_t ArenaDigest(const sim::ArenaContent& arena) {
 }
 
 std::uint64_t ItemDigest(const sim::ItemDefinition& item) {
+    static constexpr std::string_view kItemDigestTag = "gyo.object_fps_pvp.item/1";
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.item/1"));
+    HashValue(h, std::string(kItemDigestTag));
     HashValue(h, item);
     return Digest64(h);
 }

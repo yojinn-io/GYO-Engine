@@ -6,6 +6,7 @@
 
 #include "engine/kernel/Kernel.hpp"
 
+#include <array>
 #include <cstdint>
 
 namespace object_fps_pvp::client {
@@ -28,6 +29,8 @@ inline constexpr GYO::Kernel::EntityId kCutscenePlayer = 3'000'024;   // ... its
 inline constexpr GYO::Kernel::EntityId kSkipText = 3'000'025;         // ... its skip, where the focus card's action is
 inline constexpr GYO::Kernel::EntityId kCardInfo1 = 3'000'026;        // the focus card's info lines
 inline constexpr GYO::Kernel::EntityId kCardInfo2 = 3'000'027;
+// The focus card's lines from the top: its action, then its info lines.
+inline constexpr std::array<GYO::Kernel::EntityId, 3> kCardLines{kCardAction, kCardInfo1, kCardInfo2};
 
 // ---- Layers (RenderLayers bits).
 inline constexpr std::uint32_t kWorldLayer = 0;        // the world: the world camera's, and the cutscene's

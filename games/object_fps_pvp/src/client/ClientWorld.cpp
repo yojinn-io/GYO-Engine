@@ -1361,17 +1361,19 @@ K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> scree
     const std::optional<present::FocusCardSettings::Layout>& layout = screen->presentation->focusCard.layout;
     const bool shows = layout && h.cardShows;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    constexpr std::array<K::EntityId, 1 + present::kFocusCardInfoLines> kLines{kCardAction, kCardInfo1, kCardInfo2};
+    static_assert(kCardLines.size() == 1 + present::kFocusCardInfoLines, "a HUD line for the action and each info line");
+    const auto& kLines = kCardLines;
     float top = shows ? -layout->belowCrosshairPixels : 0.0F;
     for (std::size_t i = 0; i < kLines.size(); ++i) {
         const bool action = i == 0;
         std::string text;
         if (shows) text = action ? card->action : i - 1 < card->info.size() ? card->info[i - 1] : std::string();
+        // The sprite first: the cached picture is the one its sprite shows.
+        auto sprite = pieces.GetMut<R::Sprite>(kLines[i]);
+        if (!sprite) continue;
         const present::FocusCardSettings::Text* look = shows ? (action ? &layout->action : &layout->info) : nullptr;
         const auto image = HudImage(h, kLines[i], text, look != nullptr ? look->textPixels : 0.0F,
                                     action || !shows ? std::nullopt : std::optional<float>(layout->maxWidthPixels));
-        auto sprite = pieces.GetMut<R::Sprite>(kLines[i]);
-        if (!sprite) continue;
         if (image) {
             R::Sprite s = sprite.Read();
             PutPicture(s, *image, look != nullptr ? R::Color8{byte(look->color[0]), byte(look->color[1]), byte(look->color[2]), 255} : R::Color8{});
@@ -2259,13 +2261,12 @@ Ui::UiList OfferRows(const Merchant* merchant, const std::size_t picked) {
 }
 
 // Where what was given went: each item, its count (a stack's) and the slots it went to.
-std::string GivenText(const PW::GameRules& rules, const MerchantOffer& offer, const GiveResult& given) {
+std::string GivenText(const PW::GameRules& rules, const present::UiLines& lines, const MerchantOffer& offer, const GiveResult& given) {
     std::string text;
     for (std::size_t i = 0; i < offer.items.size() && i < given.given.size(); ++i) {
         const PW::PickupContent& item = offer.items[i];
         if (!text.empty()) text += "、";
-        text += rules.items[item.definition].name.text;
-        if (item.count != 0) text += " " + std::to_string(item.count);
+        text += present::ItemLabel(lines, rules.items[item.definition].name.text, 0, item.count);
         text += " →";
         for (std::size_t s = 0; s < given.given[i].slots.size(); ++s) text += (s == 0 ? " " : ", ") + given.given[i].slots[s];
     }
@@ -2328,18 +2329,18 @@ K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
 
 // What 受け取る says: where the offer went; the merchant's no_room when it does not fit (nothing written); why the save
 // was not read or written.
-std::string OfferText(const PW::GameRules& rules, const Merchant& merchant, const MerchantOffer& offer,
+std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer,
                       const Base::Result<GiveResult, SaveFailure>& given) {
     if (!given) return SaveText(given.error());
     if (given->refused) return merchant.noRoom.text;
-    return GivenText(rules, offer, *given);
+    return GivenText(rules, lines, offer, *given);
 }
 
 // Shop: ▲ / ▼ pick an offer; 受け取る gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back
 // to the talk; Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
 // takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
+                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
                             K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (controls->escapePressed) {
         page->Request(GamePage::Playing);
@@ -2365,7 +2366,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
             if (!given) LogSaveFailure("a merchant's offer", given.error());
-            v.result = OfferText(*rules, *merchant, offer, given);
+            v.result = OfferText(*rules, lines->lines, *merchant, offer, given);
         } else {
             continue;
         }
@@ -3747,7 +3748,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         text(kAmmoText, {kHudWidth / 2 - 24, -kHudHeight / 2 + 20, 2}, {0.5F, -0.5F});
         text(kStatusText, {0, kHudHeight / 2 - 80, 2}, {0.0F, 0.5F});
         // The focus card's lines (ShowFocusCard places them under the crosshair).
-        for (const K::EntityId line : {kCardAction, kCardInfo1, kCardInfo2}) text(line, {0, -60, 2}, {0.0F, 0.5F});
+        for (const K::EntityId line : kCardLines) text(line, {0, -60, 2}, {0.0F, 0.5F});
         // The cutscene's skip, where the focus card's action is, on the HUD camera's layer while a cutscene shows.
         text(kSkipText, {0, -60, 2}, {0.0F, 0.5F});
         world.Insert(kSkipText, R::RenderLayers{1U << kCutsceneHudLayer});

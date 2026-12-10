@@ -17,17 +17,12 @@ float NotNegative(const Json::ObjectView& object, const std::string& key, const 
     return number;
 }
 
-float Positive(const Json::ObjectView& object, const std::string& key, const std::string& what) {
-    const auto number = static_cast<float>(data::Number(data::Member(object, key), what));
-    if (!std::isfinite(number) || number <= 0) throw std::runtime_error(what + " is positive");
-    return number;
-}
 
 FocusCardSettings::Text ReadText(const Json::ObjectView& json, const std::string& key) {
     const auto object = data::AsObject(data::Member(json, key), key);
     data::OnlyMembers(object, {"text_pixels", "color"}, key);
     FocusCardSettings::Text text;
-    text.textPixels = Positive(object, "text_pixels", key + ".text_pixels");
+    text.textPixels = data::Positive(data::Member(object, "text_pixels"), key + ".text_pixels");
     const auto color = data::Member(object, "color").AsArray();
     if (!color || color.value().Size() != 3) throw std::runtime_error(key + ".color is three components");
     std::size_t i = 0;
@@ -51,7 +46,7 @@ std::optional<FocusCardSettings> ParseFocusCardSettings(const std::string& text,
         FocusCardSettings::Layout layout;
         layout.belowCrosshairPixels = NotNegative(json, "below_crosshair_pixels", "below_crosshair_pixels");
         layout.lineGapPixels = NotNegative(json, "line_gap_pixels", "line_gap_pixels");
-        layout.maxWidthPixels = Positive(json, "max_width_pixels", "max_width_pixels");
+        layout.maxWidthPixels = data::Positive(data::Member(json, "max_width_pixels"), "max_width_pixels");
         layout.action = ReadText(json, "action");
         layout.info = ReadText(json, "info");
         return FocusCardSettings{layout};

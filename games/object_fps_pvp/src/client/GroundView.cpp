@@ -40,7 +40,12 @@ K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<I
     if (item == nullptr) return {};
     const std::optional<std::string> action = item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", std::string(kInteractKey.name)}})
                                                          : present::Say(lines->lines, present::UiLine::PickupFull, {});
-    WriteCard(card, action.value_or(std::string()), {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});
+    // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
+    if (!action) {
+        WriteCard(card, {}, {});
+        return {};
+    }
+    WriteCard(card, *action, {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});
     return {};
 }
 

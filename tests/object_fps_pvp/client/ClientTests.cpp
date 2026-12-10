@@ -1597,9 +1597,10 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
 // (7.0, 0, 5.0). The own player (entering with a Nailer and four full pockets) is put by the Match 1 m before it along
 // its spawn's yaw and looks down at it with the mouse: the box is drawn where it lies and prompted as not fitting; its
 // pockets emptied, as one to pick up; E picks it up and the prompt goes.
-TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting when it would not; E picks it up") {
-    Setup setup;
-    setup.Shown();
+namespace {
+// The own player put 1 m before the box of nail ammunition at (7, 0, 5), looking down at its top (eye 1.6 m, top
+// 0.12 m): the box.
+K::EntityId LookAtGroundBox(Setup& setup) {
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
@@ -1611,10 +1612,19 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
     REQUIRE(std::abs(facing) > 0.99F);
     match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
-    // Down at the box's top (eye 1.6 m, top 0.12 m, 1 m ahead).
     const float down = std::atan2(1.6F - 0.12F, 1.0F);
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
     setup.Frame();
+    return box;
+}
+} // namespace
+
+TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting when it would not; E picks it up") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId box = LookAtGroundBox(setup);
     const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
     const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
     // The card (focus-card declaration 3.5): the action on its line, the item's name and count under it.
@@ -1651,6 +1661,37 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     CHECK_MESSAGE(info().empty(), "[pvp-focus-card-clear] no target: no info");
     CHECK_MESSAGE(FramesUntil(setup, [&] { return TextPictures(setup.Client()) + 2 == withCard; }),
                   "[pvp-focus-card-drawn] the action and the info line drawn, then not: " << withCard << " " << TextPictures(setup.Client()));
+}
+
+// Without the interface's texts or the card's settings (focus-card declaration 3.3, 3.4): the focus is the box all the
+// same; without the texts the card says nothing, without the settings it is written but not drawn.
+TEST_CASE("client: without the interface's texts the focus card says nothing; without its settings it is not drawn") {
+    std::size_t shipped = 0;
+    for (const int variant : {0, 1, 2}) {
+        CAPTURE(variant);
+        if (variant == 1) setupPresentation = [](PC::PresentationContent& presentation) { presentation.lines = {}; };
+        if (variant == 2) setupPresentation = [](PC::PresentationContent& presentation) { presentation.focusCard = {}; };
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Shown();
+        const K::EntityId box = LookAtGroundBox(setup);
+        const auto& card = [&]() -> const PC::FocusCard& { return *setup.Client().Resource<PC::FocusCard>(); };
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return card().target == std::optional<K::EntityId>{box}; }), "the box in focus");
+        setup.Frames(5);
+        if (variant == 0) {
+            CHECK(card().action == "持ちきれない");
+            shipped = TextPictures(setup.Client());
+            continue;
+        }
+        REQUIRE(shipped != 0);
+        if (variant == 1) {
+            CHECK_MESSAGE(card().action.empty(), "[pvp-focus-card-no-lines] " << card().action);
+            CHECK_MESSAGE(card().info.empty(), "[pvp-focus-card-no-lines] no info without the action");
+        } else {
+            CHECK_MESSAGE(card().action == "持ちきれない", "[pvp-focus-card-no-settings] written: " << card().action);
+        }
+        CHECK_MESSAGE(TextPictures(setup.Client()) + 2 == shipped, "[pvp-focus-card-not-drawn] " << shipped << " " << TextPictures(setup.Client()));
+    }
 }
 
 // The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
@@ -7902,7 +7943,7 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     PC::PlayerSave rest = *given;
     rest.carried.clear();
     CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
-    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → primary、釘 60 → pocket_1、釘 60 → pocket_2",
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → primary、釘 ×60 → pocket_1、釘 ×60 → pocket_2",
                   "[mc-shop-solo] " << setup.Binding("result"));
     // 受け取る again: primary is taken, nothing is given, the merchant says so; the file not written (it is laid out
     // otherwise than WriteSave lays it out: written again, it would change).

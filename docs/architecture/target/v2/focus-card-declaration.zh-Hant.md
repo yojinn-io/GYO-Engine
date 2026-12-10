@@ -303,3 +303,39 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 **模型／檔位**：上段。實作 Opus／high；設計審查 Opus／high；純淨 Code Review Fable／high（第 6 節）。
 
 **完成時回報**：第 8 節的條件全部做完後，把合併前核准要看的項目回報主會話。
+
+## 10. 審查處理（實作 `4f2596fcd` 之後）
+
+設計審查：Opus 5.5／high（子 agent，給本宣告與 diff）。純淨 Code Review：`pure-code-reviewer`，Fable 5.2／high，範圍 `167c1d5c0..4f2596fcd`。兩份都沒有 blocker，也沒有確定的 bug。
+
+**設計審查**
+
+| 項 | 處理 |
+|---|---|
+| S1 缺 `prompt.pickup*` 時焦點卡仍寫資訊行 | 改：沒有動作行時整張不寫（第 3.3 節「沒寫的 line 不顯示」）。測試 `[pvp-focus-card-no-lines]`，突變 `fc-pickup-info-without-action` |
+| S2 (a)(b) `lines.json`／`focus_card.json` 不在時的 Client 測試 | 加：同一個看著地上箱子的情境，三種呈現（照出貨、沒有 lines、沒有卡的設定）。`[pvp-focus-card-no-lines]`、`[pvp-focus-card-no-settings]`、`[pvp-focus-card-not-drawn]` |
+| S2 (c) 物品直接換到別的目標 | 不加：`ApplyDoors` 只要目標變了就整張重設（一個敘述，不分目標種類），「物品→無目標」已測（`[pvp-focus-card-clear]`，突變 `fc-card-kept-on-other-target`）；擺出物品與門相鄰的幾何成本高 |
+| S2 HUD 位置沒有直接測 | 不加：HUD 只用圖的數量確認畫了兩行；位置的計算由純淨審查 F5 的整理收窄 |
+| S3 `ShowFocusCard` 先動快取才確認 sprite | 改：先取 sprite，沒有就跳過，不動快取 |
+| nit `GivenText` 自己拼數量 | 改：走 `ItemLabel`（「釘 ×60」，和倉庫頁一致） |
+| nit 根層級不拒絕未知成員 | 改：見純淨審查 F2 |
+| nit `InterfaceLines` 是複本、`LineWithTwoTexts` O(n²)、倉庫的拒絕訊息仍是 id | 不改：見 F13、F12；拒絕訊息是 I4-ui 的 `refusal.*` |
+
+**純淨 Code Review**
+
+| 項 | 處理 |
+|---|---|
+| F1 名字與說明進 digest、`line` 沒有消費者、和 `MerchantLine` 同形 | 不改：「規則與文字進 `rulesDigest`、視覺不進」是使用者的 Q3 A′（HANDOFF `v8-research-ingame-info-q1-q5`）；`line` 是第 3.1 節為翻譯與物品編輯器定的 ID，唯一性就是它的契約。`ItemLine` 與 `MerchantLine` 合成一個型別要改商人檔的讀法，不在本卡範圍，列為後續 |
+| F2 一個檔兩個讀法、根層級不拒絕未知成員 | 改一半：兩個讀法都照同一份 v4 成員表拒絕未知成員（`[pvp-item-unknown-member]`，突變 `fc-item-root-unknown-read`）。兩個型別、Client 另讀 `look`、Match 不驗 `look` 是第 9 節核准的第 1 條，不改 |
+| F3 自製的佔位符、四處平行的表 | 改：`UiLine::Count` 定 `kUiLines`；行表改成 `constexpr`，`static_assert` 每一列都有 ID；`Say` 入口確認給的佔位符正好是那個 line 的（程式的錯，用 assert）。不改：`{{`／`}}` 的跳脫（出貨的文字沒有字面括號）；HUD 不走 `gyo.ui`（第 2 節，HUD 走 `TextPicture`） |
+| F4 `FocusCard` 兼任焦點目標、放在門的 view 裡 | 不改：`FocusCard{target, …}` 是第 9 節核准的第 5 條，沿用 `InteractionPrompt` 的位置；把卡片的註冊與 `WriteCard` 搬成自己的單元列為後續 |
+| F5 `ShowFocusCard` 的常數與控制流 | 改：三個 HUD 實體集中成 `kCardLines`，`static_assert` 它的長度＝1＋`kFocusCardInfoLines`。不改：`cardShows` 旗標（`ShowHud` 已到 16 個參數的上限）、`info` 用 vector＋assert |
+| F6 文字資料化只做一半 | 改：`GivenText` 走 `ItemLabel`。不改：過場的「スキップ」、倉庫的固定字、按鍵讀 `controls.json`（第 2 節「不做」） |
+| F7 快照同時帶 id 與名字 | 不改：名字在 Sim World 解出一次，Frame World 不必再查表；成本是每件一個字串 |
+| F8 重複的小工具 | 改：`FocusCard.cpp` 用 `data::Positive`。顏色讀法與 float→byte 的重複是既有寫法，不在本卡收 |
+| F9 `ItemDigest` 沒有第二個消費者、tag 是字面值 | 不改存在：每種物品一個 hash 是使用者的 Q3-2 A（之後交換明細用）。改：tag 改成具名常數 |
+| F10 `ItemLabel` 兩個 `uint32`、F11 `ItemName` 放在 `present` | 不改：`present` 本來就依賴 `sim`（`HitFeedback.hpp`） |
+| F12 `LineWithTwoTexts` O(n²) | 不改：每加一件就查，錯誤能指出是哪個檔；n＝5 |
+| F13 呈現內容三條路 | 不改：`InterfaceLines` 讓 `FixtureView`／`GroundView` 的 System 不必依賴 `ClientScreen` |
+| F14 小的不一致 | `LineId` 的 `noexcept` 隨 F3 成立（表是 `constexpr`，不再配置）；錯誤訊息的數字照舊 |
+| F15 測試 | 不改：圖的數量差的判定承認它依賴其他 HUD 文字不變 |

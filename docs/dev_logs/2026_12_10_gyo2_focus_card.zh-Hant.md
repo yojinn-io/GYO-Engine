@@ -24,14 +24,18 @@ Owner：任務卡「焦點卡」（主會話開，研究 #471 第 6 節的卡 1�
 - 佔位符表原本用 `std::initializer_list` 當 static 陣列的成員，底層陣列的壽命有疑慮，改成 `std::vector<std::string_view>`。
 - 改判定的檢證（`RuleLayerTests.cpp`「the colour is not a rule」）：守的性質「顏色不進 digest」；緩的面：這條判定拿掉（`ItemDefinition` 已沒有顏色可改）；緊的面：新的 `[pvp-item-look-apart]` 確認只差 `look` 的兩份檔讀出相同的 `ItemDefinition`，digest 只從 `ItemDefinition` 算，所以相等；性質改由型別保證。
 
+## 審查之後
+
+設計審查（Opus 5.5／high）與純淨 Code Review（Fable 5.2／high，範圍 `167c1d5c0..4f2596fcd`）都沒有 blocker 與確定的 bug；處理表在宣告第 10 節。改了的：缺動作行時焦點卡整張不寫；`lines.json`／`focus_card.json` 不在時的 Client 測試；`ShowFocusCard` 先取 sprite 再動快取；`GivenText` 走 `ItemLabel`；兩個物品讀法都拒絕根層級的未知成員；`UiLine::Count`、`constexpr` 行表與 `static_assert`、`Say` 確認給的佔位符；`kCardLines` 與長度的 `static_assert`；`data::Positive`；`ItemDigest` 的 tag 具名。名字進 digest、兩個型別、`FocusCard` 帶目標、每種物品一個 hash 是使用者的決定或第 9 節核准的條目，不改。後續候選：`ItemLine` 與 `MerchantLine` 合成一個型別；焦點卡的註冊與 `WriteCard` 搬成自己的單元。
+
 ## 驗證（Mac Intel，`test` preset）
 
 - 建置：object_fps_pvp 的 logic、world、client 測試，本專案的編譯警告 0。
-- logic 127 案、world 287 案（2 skipped，原本就有）、client 211 案全過。
+- logic 127 案、world 287 案（2 skipped，原本就有）、client 212 案全過（審查後的 head）。
 - 新測試：`FocusCardTests.cpp`（lines 與焦點卡設定的讀檔、組字、`ItemLabel`、`ItemName`）；`InventoryRulesTests` 的 v4 讀檔、`ParseItemLook`、`LineWithTwoTexts`；`InventoryTests` 的載入拒絕；`RuleLayerTests` 的 name／description／`ItemDigest`／表順序；`ClientTests` 的撿起焦點卡（動作、資訊、HUD 兩張圖、換目標清掉）、地上物品顏色來自 look、presentation 讀三樣、倉庫頁與商人結果顯示名字。
-- 突變（D184）：46 個（新增 29、find 失效改寫 11、判定改指向新測試 1、find 落在改動行 1、殺它的測試被改 4）46/46 killed。
+- 突變（D184）：46 個（新增 29、find 失效改寫 11、判定改指向新測試 1、find 落在改動行 1、殺它的測試被改 4）46/46 killed。審查後的修正再跑 8 個（find 改寫 2、新增 2、殺它的測試被改或程式在改動範圍 4）8/8 killed。
 - L1：（待填）
 
 ## 本機紀錄
 
-主 checkout 的 `build/evidence/v8-arch-gyo2-focus-card/`：`tests-world-client.log`、`mut.log`。
+主 checkout 的 `build/evidence/v8-arch-gyo2-focus-card/`：`tests-world-client.log`、`tests-round2.log`、`mut.log`、`mut2.log`。

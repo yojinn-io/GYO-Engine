@@ -13918,8 +13918,8 @@
     "focus-card-declaration 3.3"
    ],
    "file": "games/object_fps_pvp/src/present/UiLines.cpp",
-   "find": "if (std::find(known->placeholders.begin(), known->placeholders.end(), name) == known->placeholders.end()) {",
-   "replace": "if (name.empty() && name.size() == 1) {",
+   "find": "                if (!known->Has(name)) {",
+   "replace": "                if (name.empty() && name.size() == 1) {",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "UI lines: what a lines*",
    "expect": "pvp-ui-lines-refused"
@@ -14009,8 +14009,8 @@
     "focus-card-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "WriteCard(card, action.value_or(std::string()), {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});",
-   "replace": "WriteCard(card, action.value_or(std::string()), {});",
+   "find": "    WriteCard(card, *action, {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});",
+   "replace": "    WriteCard(card, *action, {});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pvp-focus-card-pickup-info"
@@ -14105,6 +14105,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the presentation reads the interface*",
    "expect": "pvp-presentation-item-looks"
+  },
+  {
+   "id": "fc-pickup-info-without-action",
+   "what": "without the pickup's line the card still says the item",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "    if (!action) {\n        WriteCard(card, {}, {});\n        return {};\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: without the interface*",
+   "expect": "pvp-focus-card-no-lines"
+  },
+  {
+   "id": "fc-item-root-unknown-read",
+   "what": "a member no item file has (misspelt) reads",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "    data::OnlyMembers(json, {\"version\", \"id\", \"name\", \"description\", \"slots\", \"weapon\", \"stack\", \"ammo\", \"container\", \"ground\", \"look\"}, \"the item\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing*",
+   "expect": "pvp-item-unknown-member"
   }
  ]
 }
