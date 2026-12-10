@@ -27,7 +27,8 @@
 │  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（local_3aa1242d，2026-12-10 動工前核准修訂 5〔`-1210-approve-472-start`〕，實作中、無前置；範圍擴大 `-1210-472-content-size-a`；pointer 那一半拿掉、交 picking 研究，`-1210-472-drop-pointer-half`）
 ├─ 排隊
 │  ├─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
-│  └─ picking 研究卡 → picking Module｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用（含主選單等一般 gyo.ui、和 focus 的分工）；I4-ui 拖放的前置（`-1210-picking-module-research`，研究卡 local_450edea3，PR #479 draft，修訂 1 `4bc459491`，Q1～Q7 等使用者；估約 42 h）
+│  └─ picking 研究卡 → picking Module｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用（含主選單等一般 gyo.ui、和 focus 的分工）；I4-ui 拖放的前置（`-1210-picking-module-research`，研究卡 local_450edea3，PR #479 draft，修訂 1 `4bc459491`，Q2～Q7 等使用者、Q1 等 UI 節點模型研究；估約 42 h）
+│     └─ UI 節點模型研究卡｜重新比較 UI 元素在 runtime 該不該是實體（(甲) 文件樹／(乙) 節點是實體；前提「存儲格式 ≠ runtime 結構」）；picking Q1 的前置（`-1210-ui-node-model-research`，未開卡）
 └─ 更後面
    ├─ I5 格子、轉向、重量
    ├─ I6 護甲｜I7 戰利品點
