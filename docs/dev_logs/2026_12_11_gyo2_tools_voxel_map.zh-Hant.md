@@ -52,7 +52,7 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
   - audio_editor 40/40 killed。
 - 視窗：在 Mac 上開 `edit` 看過面板、`Mesh3d` 預覽、平面格線與座標軸（截圖只留在暫存區，沒有提交）。
 - `cli` 變體：另建 `build/target/_build/map-cli`，voxel_map_editor 的 2 個測試過（含 `edit_without_window`）。
-- CI：還沒推。
+- CI：PR #490 的 L1（run 48647801680）linux-x64、macos-arm64、windows-x64 全綠。
 
 ## 後續
 
