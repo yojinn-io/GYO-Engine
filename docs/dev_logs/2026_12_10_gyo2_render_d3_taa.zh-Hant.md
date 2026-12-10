@@ -115,3 +115,4 @@ PR 線合併前的完整重跑另外背景跑（D184）。
   - `vt-loader-unread`（wrong_failure）：已經是批次表的 E3 後續 (1)。實際訊息是 `ShaderDataTests.cpp:60` 的 `REQUIRE(loaded.has_value())`，expect 寫的截斷訊息沒出現。
   - `render_mutations.json` 的 4 個 stale（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）：在 gyo2 上本來就找不到。
 - 附帶：E3 後續 (2) 的 `tm-colour-space-encoded`，D3 改過 find，這次是 killed。
+- L1（`adee68da9`，run 48601475563）：linux-x64、windows-x64 綠。macos-arm64 第一次在 58 分鐘時被取消，一個步驟都沒跑（沒分到 runner）；重跑失敗的 job 後綠。
