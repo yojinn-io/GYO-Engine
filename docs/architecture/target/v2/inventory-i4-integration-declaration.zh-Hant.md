@@ -18,7 +18,7 @@
 
 修訂 7（2026-12-10，I4-death 卡改，隨 #476）：照 I4-death 宣告 Q2＝D 改 S11 的一句（使用者原話「S11 照稿」；主會話 HANDOFF `v8-arch-gyo2-1210-476-s11-rewrite-approved`）：死亡的轉移不進漏斗，改成和漏斗同屬「物品搬動」set `ItemMoveSet`、排在漏斗之前的獨立 System；離場在 Main 的 `Depart` 共用同一個函式。形狀的意思不變：只有權威改位置、一套規則、固定順序。
 
-修訂 8（2026-12-10，I4-death 卡改，隨 #476；**待使用者核准**）：照 I4-death 宣告修訂 6（離場照狀態分開，使用者在 side chat 的決定，主會話 HANDOFF `v8-arch-gyo2-1210-476-departure-four-states`）：`death` 的 `items` 只留 `on_death`，`on_departure` 拿掉（手動退出等同死亡、照 `on_death`；掉線類與撤離都刪除；放棄回來照掉線，人物照留）。Q3′ 的決定（留不留屍體寫在規則資料、放 `death`）不變，只是少一個欄位；Q3′ 一列與 I4-death 一列裡的 `on_departure`、「四種離場」照 I4-death 宣告第 4.8 節讀。
+修訂 8（2026-12-10，I4-death 卡改，隨 #476；**待使用者核准**）：照 I4-death 宣告修訂 6（離場照狀態分開，使用者在 side chat 的決定，主會話 HANDOFF `v8-arch-gyo2-1210-476-departure-four-states`）：`death` 的 `items` 只留 `on_death`，`on_departure` 拿掉（手動退出與拒絕重連等同死亡、照 `on_death`；掉線類與撤離都刪除）。Q3′ 的決定（留不留屍體寫在規則資料、放 `death`）不變，只是少一個欄位；Q3′ 一列與 I4-death 一列裡的 `on_departure`、「四種離場」照 I4-death 宣告第 4.8 節讀。
 
 讀的現況：修訂 2 讀 gyo2 `a77ea97cd`（含 #414、#422、#384）；修訂 0～1 讀 gyo2 `f135a30d`（I1、I2 已合併）；存檔批 #404 `claude/gyo2-save-loadout` head `742ede16`（未合併，含併入的 #406 斷線保留座位）；商人批的宣告草稿（工作樹 `gyo2-merchant-af7974`，未 commit，2026-12-02 讀；只當參考，以它核准的版本為準）。
 

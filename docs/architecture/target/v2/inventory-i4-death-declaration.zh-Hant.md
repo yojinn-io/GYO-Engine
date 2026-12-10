@@ -16,7 +16,7 @@
 
 修訂 5（2026-12-10，實作中補記；不改形狀）：(1) 第 4.7 節補一個條件：顯示的 tick 還沒到 `Corpse::tick` 不畫屍體。別的玩家照內插的時間軸顯示、比確認的狀態晚幾步，屍體（確認的狀態）會比「玩家顯示成死的」先到，沒有這條件會有幾格同時畫活著的玩家和屍體；`(顯示的 tick − Corpse::tick)` 為負時本來就沒有姿勢可取。(2) 第 7.3 節的 `pvp-i4death-every-tick` 不加：死者在死的那一步已經把直屬的件都交給屍體，之後死著的每一步身上都是空的，`LeaveOnCorpse` 什麼都不做，拿掉 `lifeTick == now` 的行為相同（等價突變）；條件照留（寫明「這一步剛死的」、不每步走一遍死者的清單）。另加 `pvp-i4death-draw-early`（上面 (1) 的條件）與 `pvp-i4death-set-order-move`（`MoveItems` 不在 set 裡）。(3) 既有突變 3 個的 find 跟著搬過的碼改：`pvp-i4m-drop-top` 改指 `Sight.cpp`（往下找地面抽成 `GroundUnder`），`pvp-i4m-show-ground-container` 照 `ShowPlayers` 的新寫法，`pvp-client-fades-dropped` 照 `PoseCharacters` 抽出的擺姿勢函式（玩家與屍體共用）。
 
-修訂 6（2026-12-10，離場；**待使用者核准，核准前離場不實作**）：主會話轉交使用者在 side chat 的決定（HANDOFF `v8-arch-gyo2-1210-476-departure-four-states`，gyo2 `ce0da1050`）。原話：「離場太范范了，描述準確些（掉線、手動退出、死亡、成功撤離）這4中狀態都不一樣。掉線：人物依然保留到結算為止。手動退出：人物等同於死亡。」「『掉線到結算，人還沒回來』這個直接刪掉沒問題，因為沒有玩家了。『手動退出』應該修改為等同於死亡。放棄回來（第五種，上一則沒列）系統無法知道玩家的抉擇，也無法判斷是網絡問題還是玩家程序崩潰。所以這個就按掉線處理。」本卡原本問的參數上限（`SeatHandedIn` 加生成屍體的參數會到 17 個）推薦的 B（訊息＋新 System）不選。照新分類重寫離場（新增第 4.8 節，第 4.4 節的離場各列改指它）；`items.on_departure` 拿掉，`death` 第 2 版只有 `on_death`（第 4.1 節）；放棄回來改 #404 已定的行為（save-loadout 宣告 6.3 修訂 10、disconnect-keep-seat 宣告 4.5 的「另一個請求」一列）；新增 Q3（field 的手動退出，第 9.1 節）。改第 0、4.1、4.3、4.4、4.8、7、8、9 節。
+修訂 6（2026-12-10，離場；**待使用者核准，核准前離場不實作**）：主會話轉交使用者在 side chat 的決定（HANDOFF `v8-arch-gyo2-1210-476-departure-four-states`，gyo2 `ce0da1050`）。原話：「離場太范范了，描述準確些（掉線、手動退出、死亡、成功撤離）這4中狀態都不一樣。掉線：人物依然保留到結算為止。手動退出：人物等同於死亡。」「『掉線到結算，人還沒回來』這個直接刪掉沒問題，因為沒有玩家了。『手動退出』應該修改為等同於死亡。放棄回來（第五種，上一則沒列）系統無法知道玩家的抉擇，也無法判斷是網絡問題還是玩家程序崩潰。所以這個就按掉線處理。」本卡原本問的參數上限（`SeatHandedIn` 加生成屍體的參數會到 17 個）推薦的 B（訊息＋新 System）不選。照新分類重寫離場（新增第 4.8 節，第 4.4 節的離場各列改指它）；`items.on_departure` 拿掉，`death` 第 2 版只有 `on_death`（第 4.1 節）；拒絕重連（上繳帶另一個請求）的處理改 #404 已定的行為（save-loadout 宣告 6.3 修訂 10、disconnect-keep-seat 宣告 4.5 的「另一個請求」一列）；新增 Q3（field 的手動退出，第 9.1 節）。改第 0、4.1、4.3、4.4、4.8、7、8、9 節。 **更正 1**（同日，HANDOFF 同一列文末〈更正〉，gyo2 `e9a729258`）：原話「如果玩家拒絕重新就等同於死亡，和手動退出一個邏輯。」——上一版「放棄回來照掉線」作廢，拒絕重連與手動退出同樣等同死亡，由 Main 的新 System `LeaveAsDead` 處理（第 4.8 節）。
 
 ---
 
@@ -27,7 +27,7 @@
 1. **規則在資料裡**（Q3′）：`rules/death_rules.json` 升第 2 版，加 `items`：`on_death`（`keep`／`corpse`），必填（修訂 6 拿掉 `on_departure`）。出貨：新增 `rules/death_training.json`（`corpse`），`stages/training.json` 的 `death` 指向它；`field`、`safehouse` 照用 `death_rules.json`（`keep`）。程式只照讀到的值做。
 2. **屍體（S13）**：新 component `Corpse{character, user, at, yaw, tick}`，Match 寫、複製給 Client、不回滾。死者身上**直屬的件**改插 `ItemIn{屍體, 原格號}`；容器裡的件不動，整棵樹跟著容器走。`character` 是死者的角色（現在只有玩家的角色；怪物線 M1 把角色改成表、M4 傳怪物的），屍體的格清單照它取。
 3. **沒有東西就沒有屍體**：屍體是放死者物品的 holder；死者身上什麼都沒有就不生成。這一條同時處理「已經留過屍體的死者再離場」（身上已經空了），不另寫分支。
-4. **離場照狀態分開**（修訂 6，第 4.8 節，待核准）：掉線留到結算、到結算還沒回來刪除、成功撤離交 `CarriedOut` 後刪除（三者不改）；手動退出等同死亡（照 `on_death`）；放棄回來照掉線（人物照留）。
+4. **離場照狀態分開**（修訂 6，第 4.8 節，待核准）：掉線留到結算、到結算還沒回來刪除、成功撤離交 `CarriedOut` 後刪除（三者不改）；手動退出與拒絕重連等同死亡（照 `on_death`，Main 的新 System `LeaveAsDead`）。
 5. **死亡的轉移在哪一步做**（Q2＝D）：Match／Local 的新 System `LeaveCorpses`（FixedUpdate/PostUpdate），找「這一步剛死的」玩家；它和漏斗 `MoveItems` 都屬「物品搬動」set `ItemMoveSet`（set 排在 `JudgeShots` 之後；set 裡 `LeaveCorpses` 在 `MoveItems` 之前）。離場在 `Depart`（Main/Update）呼叫同一個函式。之後新的搬動情境（例：怪物掉落）也進這個 set。
 6. **可見性**：最外層 holder 是屍體的件，對所有 Peer 藏起來（S12 的「藏」那一半；翻出給搜的人在 I4-search）。
 7. **屍體畫出來**（Q1＝A）：Client 用角色模型、死亡片段的姿勢畫屍體；死者的玩家還在、還是死的時候不畫屍體（那時畫的是玩家本身），重生之後換成屍體，同一個姿勢接上。
@@ -186,7 +186,7 @@ struct Corpse final {
 
 ---
 
-### 4.8 離場：照狀態分開（修訂 6，待核准）
+### 4.8 離場：照狀態分開（修訂 6，含更正 1；待核准）
 
 讀碼確認（本卡 head `808605e4c`，`PvpWorld.cpp`；side chat 的分類照 gyo2 查過，行號在本卡的分支上移了約 +3）：
 
@@ -195,28 +195,39 @@ struct Corpse final {
 | **掉線**（連線斷） | 人物留在空座位（`SeatPlayers`，`:1192`）；出貨 `rules/seat_rules.json` 只有 `{"version": 1}`、沒有 `hold_seconds`，`ExpireVacantSeats`（`:1265-1277`）不讓它到期 → 留到結算 | **不改** | 原話「掉線：人物依然保留到結算為止」 |
 | 掉線、作者設了 `hold_seconds` 而到期 | `DepartVacant` 刪人物與東西 | **不改**（同下一列：人沒回來；出貨不會走到） | 本卡判（同類） |
 | **掉線到結算，人還沒回來** | `SettleRounds` → `DepartVacant`（`:1412-1415`）刪人物與東西 | **不改** | 原話「直接刪掉沒問題，因為沒有玩家了」 |
-| **手動退出**（`LeaveMatch` → `LeaveOnRequest`，`:1059-1084`） | `Depart` 刪人物與東西、`NoteLeft`、回 `LeftMatch` | **等同死亡**：照 `on_death`——`corpse` → 在人物腳下留屍體、直屬件改指屍體（`LeaveOnCorpse`，和 `LeaveCorpses` 同一個函式）；`keep` → 東西跟人物一起刪（不重生，沒有「留在身上」的對象）。之後刪人物；`NoteLeft` 照留（(b)）；`LeftMatch` 照回 | 原話「手動退出：人物等同於死亡」；Q3 |
-| **放棄回來**（上繳帶另一個請求：`HandInDesk::Answer`，`:1019-1050`；Client 取消重連、或換機器重進） | 人物 `Depart` 刪除、`NoteLeft`、關新連線，連帶關掉同 user 控制人物的舊連線 | **照掉線**：人物不動（在空座位就照留、有連線在控制就照控制），只關新的這條連線（理由 `"the user's player is in the match under another request"`）；不 `NoteLeft`。之後同一個請求回來照接管；結算時還沒人 → 上面「掉線到結算」那一列刪除 | 原話「放棄回來…系統無法知道玩家的抉擇…所以這個就按掉線處理」 |
+| **手動退出**（`LeaveMatch` → `LeaveOnRequest`，`:1059-1084`） | `Depart` 刪人物與東西、`NoteLeft`、回 `LeftMatch` | **等同死亡**（下面「等同死亡」） | 原話「手動退出：人物等同於死亡」；Q3 |
+| **拒絕重連**（上繳帶另一個請求：`HandInDesk::Answer`，`:1019-1050`） | 人物 `Depart` 刪除、`NoteLeft`、關新連線，連帶關掉同 user 控制人物的舊連線 | **等同死亡**，和手動退出同一個邏輯；新連線照舊關掉（(a)） | 更正 1 原話「如果玩家拒絕重新就等同於死亡，和手動退出一個邏輯。」 |
 | **死亡** | 東西留在身上 | `LeaveCorpses` 照 `on_death`（第 4.4 節，不變） | Q3′ |
 | **成功撤離** | `SettleRounds` 交 `CarriedOut` 後刪除 | **不改** | 防複製第 5 條 |
 
-**(a) 放棄回來照掉線，會不會同一個 user 兩個人物？不會。** 一個 user 在一局只有一筆 entry（`SeatedPlayers::entries`，key 是 user）；entry 的人物還在時，任何上繳都進 `Answer`（`TakeHandIns`，`SeatHandedIn` 裡兩條連線一起等、先入座的建了 entry 那種也一樣），請求不同就不入座。人物不在的情況只有三種：手動退出（`NoteLeft`，之後的連線在 `TakeHandIns` 被「已離開」擋下）、`DepartVacant`（同樣 `NoteLeft`）、結算帶走（`settled`，另一個請求會被關）。沒有「entry 在、人物不在、又沒有記離開」的路徑，所以新的請求不會做出第二個人物。新連線的回覆：不回收據，只關連線（同現在的「left the match」做法，只換理由字串；Client 沒有讀這個字串，`games/object_fps_pvp/src/client` 裡沒有比對它）。舊連線不再被連帶關掉：它若真的還在玩，就繼續玩；若其實已斷，會照一般的掉線變成空座位。Client 端的帳照舊：resume 的「放棄する」本來就記一次死亡、清掉 entry（`ClientTests` 的 resume 組），伺服器在結算時刪人物，兩邊一致（東西沒了）。
-- **改 #404 已定的行為**：save-loadout 宣告 6.3（修訂 10）與 disconnect-keep-seat 宣告 4.5 的「另一個請求：玩家離場、user 記離開、連線關掉（控制中的另一條連線也關）」改成上表。舊的理由是「另一個請求＝使用者放棄了這個人物」；新的理由是原話：伺服器分不出放棄、網路問題、還是程式當掉，所以一律當掉線。兩份宣告在本份核准後各加一行指向這裡（本 PR 內做）。
+更正 1（2026-12-10，主會話轉交，HANDOFF `v8-arch-gyo2-1210-476-departure-four-states` 文末〈更正〉，gyo2 `e9a729258`）：上一版的「放棄回來照掉線（人物照留）」作廢，改成等同死亡。
 
-**(b) 手動退出等同死亡後，`NoteLeft` 留不留：推薦留。** 機制：手動退出時人物（和它的東西或屍體）已經處理完；若不記離開，同一個請求再上繳時 entry 的人物已不在，會被當成新的入座、照清單再做一份東西 → 屍體上一份、新人物身上一份（防複製第 5 條）。`NoteLeft` 只在「上繳才入座」的場地生效（`waitForHandIn`，`:964-967`）；訓練圖不帶東西進來，再進來是空手的新人物，不受影響。別家：Tarkov、Hunt: Showdown 這類撤離射擊，離開一局等同死亡、不能再回同一局——**只有記憶，沒有源碼可查，未確認**；參考引擎（Bevy、lightyear、Unity Netcode）都不管這一層規則，沒有對照。不留的話要另加「entry 的人物不在時拒絕同一請求」的判斷，等於換個地方重寫 `NoteLeft`。
+**等同死亡**（手動退出、拒絕重連共用）：照 `on_death`——`corpse` → 在人物腳下留屍體、直屬件改指屍體（`LeaveOnCorpse`，和 `LeaveCorpses` 同一個函式）；`keep` → 東西跟人物一起刪（不重生，沒有「留在身上」的對象；Q3）。之後刪人物；user 記離開（`NoteLeft`，(b)）。
+
+**「放棄這局」的實際路徑（讀碼，未實際跑過）**：Client 重連畫面按 `pvp.resume_abandon`（確認後）→ `End` → `EndResume`（`client/ResumeScreen.cpp:217-218`、`:233-237`）：只在本機改存檔（`AbandonEntry`，`client/Save.cpp:363-372`：有收據時記一次死亡、清掉 entry），然後回開始畫面。**這一刻不送任何東西給 Match**，Match 照掉線保留人物。拒絕要等到同一個 user 帶**另一個請求**連進同一個 Match 才知道，路徑有兩條：(1) 回大廳再進同一個房間：已開始的房間仍保留成員，成員查房間會拿到同一個 Match 的新票（`services/rooms/rooms.go:204-215`），Client 看到 `started`＋`connect` 就自動進遊戲（`client/RoomScreen.cpp:161-176`），entry 已清，`EnterGame` 做新的請求（`client/Screens.cpp:337-343`）；(2) 同一個 user 從另一台機器（另一份存檔，請求不同）連進來。直連 `--connect` 同理。伺服器分不出 (1) 與 (2)，**兩者都等同死亡**：換機器重進的人，舊人物會死（照 `on_death` 留屍體或刪），新連線不入座。按了放棄、之後再也沒連回來：人物照掉線留到結算，結算時「人還沒回來」那一列刪除（東西沒了，和 Client 已記的死亡一致）。
+
+**(a) 拒絕重連的新連線怎麼處理：照舊不入座、關掉（推薦）。** 和手動退出同一個邏輯：手動退出後 user 記離開、之後的連線在 `TakeHandIns` 被「已離開」擋下；拒絕重連照樣記離開，所以帶新請求的這條連線關掉（理由照舊 `"left the match"`），不回收據、不照它的清單做新人物。不會有同一個 user 兩個人物：一個 user 只有一筆 entry（`SeatedPlayers::entries`），entry 的人物還在時任何上繳都進 `Answer`；人物等同死亡之後 user 已記離開。另一個做法是讓新請求入座成一個新人物（「放棄這局、再開一局」），但那就和手動退出不同邏輯（手動退出不能再回），也要讓一局裡同一個 user 有第二筆 entry；不推薦。控制中的舊連線照舊關掉（人物死了，它沒有東西可控制）。
+- **改 #404 已定的行為**：save-loadout 宣告 6.3（修訂 10）與 disconnect-keep-seat 宣告 4.5 的「另一個請求：玩家離場（刪人物與東西）」改成「玩家等同死亡（照 `on_death`）」；記離開、關連線不變。舊的理由是「另一個請求＝使用者放棄了這個人物」，新的理由是更正 1 的原話（拒絕重連等同死亡，和手動退出一個邏輯）。兩份宣告在本份核准後各加一行指向這裡（本 PR 內做）。
+
+**死亡在哪一步發生：在 Main/Update，不交給 Fixed 的 `LeaveCorpses`。** `Answer`（`TakeHandIns`、`SeatHandedIn` 呼叫）與 `LeaveOnRequest` 都在 Main/Update；`LeaveCorpses` 在 Fixed、找的是「這一步剛死的」（`lifeTick == now`）。交給它要讓人物多留到下一個 fixed step、先設成死的、擋住重生、之後再刪，一個 frame 跑幾個 fixed step 也不固定（0 或多個），等於修訂 3 的 Q2 (B) 被否決的理由（離場的人多留一步、還會被打、座位與結算跟著等）。改成：
+- 兩處只做決定：`LeaveOnRequest` 照舊拿掉控制、回 `LeftMatch`；`Answer` 照舊拿掉控制、關連線、清空座位。兩者把人物記進 `SeatedPlayers` 的「這一 frame 要等同死亡的人」（新欄位，`std::vector<K::EntityId>`），不自己刪。
+- 新 System **`LeaveAsDead`**（Main/Update，after `LeaveOnRequest`、`TakeHandIns`、`SeatHandedIn`，before `SettleRounds`）：照順序處理那一份清單——`CorpseAt`（腳下的地面，`tick` 是這一刻的 `Tick`）→ `on_death == corpse` 且身上有東西時 `LeaveOnCorpse` 然後只刪人物實體；否則 `Depart`（刪人物與東西）；然後 `NoteLeft`。清單清空。
+- 命令在 Update 結尾的同步點一起套用（生成屍體 → 改 `ItemIn`；刪人物在同一批），沒有一步看到件不在任何地方。屍體的 `tick` 就是死亡片段的起點，Client 畫屍體時從頭播（第 4.7 節，`user` 的玩家不在 → 畫）。
+- 函式與手動退出、死亡共用（`LeaveOnCorpse`、`CorpseAt`）；和 Fixed 的 `LeaveCorpses` 隔著同步點，同修訂 4 的 S11（「離場在 Main，不在 Fixed 的 set 裡」）。
+
+**(b) `NoteLeft` 留不留：推薦留**（手動退出、拒絕重連都一樣）。機制：人物（和它的東西或屍體）已處理完；若不記離開，同一個請求再上繳時 entry 的人物已不在，會被當成新的入座、照清單再做一份東西 → 屍體上一份、新人物身上一份（防複製第 5 條）。`NoteLeft` 只在「上繳才入座」的場地生效（`waitForHandIn`，`:964-967`）；訓練圖不帶東西進來，再進來是空手的新人物，不受影響。別家：Tarkov、Hunt: Showdown 這類撤離射擊，離開一局等同死亡、不能再回同一局——**只有記憶，沒有源碼可查，未確認**；參考引擎（Bevy、lightyear、Unity Netcode）都不管這一層規則，沒有對照。
 
 **(c) 參數重算，16 上限不再成立：**
 
-| System | 修訂 5 以前的方案 | 修訂 6 |
+| System | 修訂 5 以前的方案 | 修訂 6（更正 1） |
 |---|---|---|
-| `SeatHandedIn` | 16 → 17（`Answer` 要生成屍體） | 16 → **14**：`Answer` 不再刪人物，`HandInDesk` 拿掉 `held`、`despawn`（`SeatHandedIn` 只為 `Answer` 帶它們） |
+| `SeatHandedIn` | 16 → 17（`Answer` 要生成屍體） | 16 → **14**：`Answer` 只記清單，`HandInDesk` 拿掉 `held`、`despawn`（`SeatHandedIn` 只為 `Answer` 帶它們） |
 | `TakeHandIns` | 13 → 14 | 13 → **11**（同上） |
-| `LeaveOnRequest` | 8 → 13 | 8 → **14**：加人物的 `PlayerBody`（併進 `Owner` 的 Query）、`ItemQuery`、`Walls`、`GameRules`、`Tick`、`CorpseSpawn`；命令併成 `CommandsFor<Inserts<ItemIn>, Removes<PeerControls>>` |
+| `LeaveOnRequest` | 8 → 13 | 8 → **6**（拿掉 `held`、`despawn`） |
+| `LeaveAsDead`（新） | — | **11**：`SeatedPlayers`、`MatchSeats`、`Query<Owner, PlayerBody>`、`HeldQuery`、`ItemQuery`、`Walls`、`GameRules`、`Tick`、`CorpseSpawn`、`Despawn`、`CommandsFor<Inserts<ItemIn>, Removes<>>` |
 | `ExpireVacantSeats`、`SettleRounds` | 各加生成屍體 | **不改** |
 
-`on_departure` 整個不需要：照上表，掉線類與撤離都刪除、手動退出照 `on_death`、放棄回來不動人物，沒有一條路徑讀它。拿掉（第 4.1 節），出貨兩檔各少一個鍵，`HashValue` 少一欄，`kRulesDigestTag` 不另加（本 PR 已加過一次，還沒合併）。I4 統合 Q3′ 的決定（留不留屍體寫在規則資料、放 `death`）不變，只是欄位少一個；I4 統合加一行修訂說明。
-
-**手動退出的實作**（`LeaveOnRequest`，Main/Update）：控制中的人物 → `CorpseAt`（`Corpses.hpp`，腳下的地面、`tick` 用這一刻的 `Tick`）→ `on_death == corpse` 時 `LeaveOnCorpse`（生成屍體、直屬件改指屍體），然後只刪人物實體；`keep`（或身上沒東西）時 `Depart`（照舊刪人物與東西）。命令在 Update 結尾的同步點一起套用（生成 → 改 `ItemIn`；刪人物在同一批），沒有一步看到件不在任何地方。人物不先變成「死的」再等 fixed step：它馬上離開，屍體的 `tick` 就是死亡片段的起點，Client 畫屍體時從頭播死亡片段（第 4.7 節，`user` 的玩家不在 → 畫）。不走 `LeaveCorpses`（那是 Fixed 的 System，手動退出在 Main；隔著同步點，只共用函式，同修訂 4 的 S11）。
+`on_departure` 整個不需要：掉線類與撤離都刪除，手動退出與拒絕重連照 `on_death`，沒有一條路徑讀它。拿掉（第 4.1 節），出貨兩檔各少一個鍵，`HashValue` 少一欄，`kRulesDigestTag` 不另加（本 PR 已加過一次，還沒合併）。I4 統合 Q3′ 的決定（留不留屍體寫在規則資料、放 `death`）不變，只是欄位少一個；I4 統合加一行修訂說明。
 
 ## 5. 別家對照（路徑相對 `~/Code/GitHome`）
 
@@ -251,7 +262,7 @@ struct Corpse final {
 | `tests/object_fps_pvp/InventoryRulesTests.cpp` | `death` 第 2 版：出貨兩個檔的值；缺 `items`、缺任一欄、不認得的值、多的鍵、第 1 版，各一案讀檔錯誤 |
 | `tests/object_fps_pvp/world/RuleLayerTests.cpp` | `rulesDigest` 跟著 `on_death`、`on_departure` 變；`training` 與 `field` 讀到的 `death` 不同 |
 | `tests/object_fps_pvp/world/CorpseTests.cpp`（新） | `corpse`：死的那一步生成一具屍體、直屬件改指屍體且格號不變、背包的內容不動、`Corpse` 的值（character、user、地面上的 at、yaw、tick）；`keep`：東西在身上、沒有屍體；重生後空手（`ActiveItem` 0）；空手的人死了沒有屍體；摔死與被打死同一條；Local World 照規則；保留座位中被打死；同一步兩人互相打死（EntityId 順序、各一具） |
-| `tests/object_fps_pvp/world/HandInTests.cpp`（修訂 6） | 手動退出：訓練圖（`corpse`）留屍體、件在屍體上、人物不在、回 `LeftMatch`；`field`（`keep`）不留屍體、件與人物一起刪；記離開（同一請求再上繳被關）；留過屍體的死者再退出不多一具。放棄回來：另一個請求的連線被關、人物照留（空座位照留、控制中的舊連線不被關）、不記離開，之後原請求回來照接管；結算時還沒人 → 刪除。掉線到結算、結算帶走：照舊（既有案例） |
+| `tests/object_fps_pvp/world/HandInTests.cpp`（修訂 6） | 手動退出：訓練圖（`corpse`）留屍體、件在屍體上、人物不在、回 `LeftMatch`；`field`（`keep`）不留屍體、件與人物一起刪；記離開（同一請求再上繳被關）；留過屍體的死者再退出不多一具。拒絕重連（另一個請求）：人物等同死亡（訓練圖留屍體、`field` 刪）、記離開、新連線被關、不入座。掉線到結算、結算帶走：照舊（既有案例） |
 | 同上 | 可見性：屍體本身每個 Peer 都收得到；屍體上的件（含背包裡的）每個 Peer 都收不到；死者重連後也收不到 |
 | 同上 | （Q2＝D）排序接線：Match 的 Fixed schedule 解出的順序（`Types().OrderGraph`，同 `tests/common/render/VisibilityTests.cpp:300` 的讀法）有 `JudgeShots` → `LeaveCorpses` 與 `LeaveCorpses` → `MoveItems` 兩條 `OrderSource::Declared` 的邊（不是 `TieBreak`） |
 | `tests/object_fps_pvp/client/ClientTests.cpp` | （Q1 A）屍體在 Frame World 出現；`user` 的玩家死著時不畫、重生後畫、離場後畫 |
@@ -267,7 +278,7 @@ I2 起的守恆測試加死亡與離場：隨機的撿、丟、搬、拆、死�
 | `pvp-i4death-ignore-on-death` | `on_death` 一律當 `keep` | `CorpseTests`（訓練圖留屍體） |
 | ~~`pvp-i4death-depart-remove`~~ → `pvp-i4death-leave-deletes`（修訂 6） | 手動退出不看 `on_death`、照舊刪 | `HandInTests`（訓練圖退出留屍體） |
 | ~~`pvp-i4death-settle-corpse`~~ → `pvp-i4death-leave-keep-corpse`（修訂 6） | 手動退出在 `keep` 也留屍體 | `HandInTests`（`field` 退出不留） |
-| `pvp-i4death-giveup-departs`（修訂 6） | 另一個請求仍讓人物離場 | `HandInTests`（放棄回來人物照留） |
+| `pvp-i4death-giveup-departs`（修訂 6） | 另一個請求照舊刪人物（不看 `on_death`） | `HandInTests`（拒絕重連在訓練圖留屍體） |
 | `pvp-i4death-leave-not-noted`（修訂 6） | 手動退出不記離開 | `HandInTests`（同一請求再上繳被關） |
 | `pvp-i4death-slot-first` | 改指屍體時格號一律 1 | `CorpseTests`（格號不變） |
 | `pvp-i4death-flatten` | 容器的內容也改指屍體 | `CorpseTests`（內容不動） |
@@ -291,7 +302,7 @@ I4-death
 ├─ 1  high｜death 第 2 版：讀檔、HashValue、出貨兩個檔、training 指向、讀檔測試
 ├─ 2  high｜Corpse、LeaveItems、LeaveCorpses、ItemMoveSet、Depart 分兩個、ShowPlayers、CorpseTests、守恆
 ├─ 3  high｜Client 的屍體畫法（Q1 A）＋ClientTests
-├─ 3b high｜離場照狀態（修訂 6，核准後）：拿掉 on_departure、手動退出等同死亡、放棄回來照掉線、HandInTests
+├─ 3b high｜離場照狀態（修訂 6，核准後）：拿掉 on_departure、手動退出與拒絕重連等同死亡（LeaveAsDead）、HandInTests
 └─ 4  high｜既有測試的檢證、(a′)(b′)、D184 突變、文件（I4 統合 S11〔Q2 D〕、assets 的規則樹）、dev_log；設計審查；純淨 Code Review
 ```
 
