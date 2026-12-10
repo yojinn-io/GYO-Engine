@@ -12,6 +12,8 @@
 
 修訂 3（2026-12-10）：Q1 已定為 A（使用者在主會話的 side chat 說「照建議，選 A」；主會話 HANDOFF `v8-arch-gyo2-1210-476-i4-death-q1-a`，gyo2 `721af4a41`）。主會話要求確認的「死亡片段的最後姿勢穩不穩」已讀碼確認，寫進第 4.7 節。Q2 未定。
 
+修訂 4（2026-12-10）：Q2 定為 D（使用者在 side chat 選 D，理由：System 該涵蓋的是一大類，不是單一功能，類比微服務治理裡把細粒度服務用 group 組起來；S11 的改寫稿使用者回「S11 照稿」；主會話 HANDOFF `v8-arch-gyo2-1210-476-s11-rewrite-approved`，gyo2 `9954d10bc`）。D：新的「物品搬動」set `ItemMoveSet`，`LeaveCorpses` 與 `MoveItems` 都加入。排法照本卡對 side chat 原稿的更正：set 只宣告 after = {`JudgeShots`}，成員之間明寫 `LeaveCorpses` → `MoveItems`，`MoveItems` 照舊在 `JudgeInteractions` 之後，不加同步點；`Depart` 只共用函式。改第 0、3.1、4.4、4.5、5、7、8、9、10 節與 I4 統合 S11；並更正第 4.5 節原寫的「搜的人同一步看到的是已經在屍體上的件」（C 也錯）：屍體在該步 PostUpdate 結尾的同步點才出現，翻找從下一步起。
+
 ---
 
 ## 0. 結論先講
@@ -22,12 +24,12 @@
 2. **屍體（S13）**：新 component `Corpse{character, user, at, yaw, tick}`，Match 寫、複製給 Client、不回滾。死者身上**直屬的件**改插 `ItemIn{屍體, 原格號}`；容器裡的件不動，整棵樹跟著容器走。`character` 是死者的角色（現在只有玩家的角色；怪物線 M1 把角色改成表、M4 傳怪物的），屍體的格清單照它取。
 3. **沒有東西就沒有屍體**：屍體是放死者物品的 holder；死者身上什麼都沒有就不生成。這一條同時處理「已經留過屍體的死者再離場」（身上已經空了），不另寫分支。
 4. **離場分兩種**：結算帶走（`SettleRounds` 寫了 `CarriedOut`）照舊刪除；其他離場（主動離開、保留的座位到期、上繳時換了請求、結算時還沒回來）照 `on_departure`。
-5. **死亡的轉移在哪一步做**（Q2，推薦 C）：Match／Local 的新 System `LeaveCorpses`（FixedUpdate/PostUpdate，`JudgeShots` 之後、`JudgeInteractions` 與漏斗 `MoveItems` 之前），找「這一步剛死的」玩家；離場在 `Depart`（Main/Update）呼叫同一個函式。
+5. **死亡的轉移在哪一步做**（Q2＝D）：Match／Local 的新 System `LeaveCorpses`（FixedUpdate/PostUpdate），找「這一步剛死的」玩家；它和漏斗 `MoveItems` 都屬「物品搬動」set `ItemMoveSet`（set 排在 `JudgeShots` 之後；set 裡 `LeaveCorpses` 在 `MoveItems` 之前）。離場在 `Depart`（Main/Update）呼叫同一個函式。之後新的搬動情境（例：怪物掉落）也進這個 set。
 6. **可見性**：最外層 holder 是屍體的件，對所有 Peer 藏起來（S12 的「藏」那一半；翻出給搜的人在 I4-search）。
-7. **屍體畫出來**（Q1，推薦 A）：Client 用角色模型、死亡片段的姿勢畫屍體；死者的玩家還在、還是死的時候不畫屍體（那時畫的是玩家本身），重生之後換成屍體，同一個姿勢接上。
+7. **屍體畫出來**（Q1＝A）：Client 用角色模型、死亡片段的姿勢畫屍體；死者的玩家還在、還是死的時候不畫屍體（那時畫的是玩家本身），重生之後換成屍體，同一個姿勢接上。
 8. **既有測試的預設場地是 `training`**：訓練圖改成死亡留屍體後，跑死亡的既有測試會變；每一條照「改判定的檢證」處理（第 6 節），合併前交使用者確認。
 
-上段（權威、防複製：離場與死亡時物品的轉移；資料格式 `death` 第 2 版；新的複製 component）。模型／檔位：實作 Opus／high、設計審查 Opus／high、檢證 Opus／high、純淨 Code Review Fable／high（機制級）。xhigh 不預設，需要調查時先問。估時 3～3.5 天（I4 統合粗估 1.5～2 天；多了屍體的畫法〔Q1〕約 0.75 天、既有測試的檢證約 0.5 天、Local 與四種離場的案例約 0.25 天）。
+上段（權威、防複製：離場與死亡時物品的轉移；資料格式 `death` 第 2 版；新的複製 component）。模型／檔位：實作 Opus／high、設計審查 Opus／high、檢證 Opus／high、純淨 Code Review Fable／high（機制級）。xhigh 不預設，需要調查時先問。估時 3～3.5 天（I4 統合粗估 1.5～2 天；多了屍體的畫法〔Q1〕約 0.75 天、既有測試的檢證約 0.5 天、Local 與四種離場的案例約 0.25 天；Q2＝D 的 set 與排序接線測試約 0.1 天，在原估時的範圍內）。
 
 ---
 
@@ -76,10 +78,11 @@
 - `death` 第 2 版：`items.on_death`、`items.on_departure`（讀檔、`HashValue`、`Rules.cpp` 的 `kRulesDigestTag` 加一、出貨的兩個檔、`stages/training.json` 改指向；測試支援 `WorldTestSupport.hpp` 的 `RulesFolder`／`kShippedStageFiles` 跟著出貨的檔）。
 - `Corpse` component（權威登記 `NoRollback`、net 複製與 codec）。
 - 轉移函式（死亡與離場共用）、`LeaveCorpses` System、`Depart` 分成「結算帶走」與「離場」。
+- `ItemMoveSet`（Q2＝D）：set label（放 `GroundItems.hpp`，和 `MoveItems` 一起；名字照現有的 `CheckSet`、`InputSet`）、`r.Set` 宣告在 Fixed schedule、after = {`JudgeShots`}；`LeaveCorpses` 與 `MoveItems` 的 mount 加入。
 - `ShowPlayers`：最外層 holder 是屍體的件藏起來。
 - Client：屍體的畫法（Q1＝A）。
 - 測試、守恆擴到死亡與離場、D184 突變、既有測試的檢證（第 6 節）、dev_log。
-- Q2 選 C 時：I4 統合 S11 的那一句（本 PR 改）。
+- I4 統合 S11 的那一句（Q2＝D，照使用者核准的改寫稿；本 PR 改，見第 4.5 節末）。
 - `docs/object_fps_pvp/assets.zh-Hant.md` 的規則樹加 `death_training.json`。
 
 ### 3.2 不碰
@@ -153,15 +156,17 @@ struct Corpse final {
 | 已經留過屍體的死者再離場 | — | 身上已空 → 什麼都不留（第 4.3 節第一條） | — |
 | `keep` 的死者在重生前離場 | — | 身上還有 → 照 `on_departure` | — |
 
-**`LeaveCorpses`**：Match 與 Local（`FixedSystem(..., Networked(setup))`，同 `MoveItems`），FixedUpdate/PostUpdate，`JudgeShots` 之後、`JudgeInteractions` 之前（所以也在 `MoveItems` 之前）；`SkipDuringResimulation`（同 `MoveItems`：寫不回滾的決定資料，Match 不回滾、Client 不跑）。找「這一步剛死的」：`life == Dead && lifeTick == now`（`MovePlayers` 與 `JudgeShots` 都在它之前；重生秒數必為正，同一步不會死了又活），照 EntityId 由小到大。不用訊息：Fixed 裡寫訊息會被 rollback 的 RB-E8 拒絕（I4-move 宣告修訂 3 的理由同）。
+**`LeaveCorpses`**：Match 與 Local（`FixedSystem(..., Networked(setup))`，同 `MoveItems`），FixedUpdate/PostUpdate，屬 `ItemMoveSet`（set 的 after = {`JudgeShots`}；`LeaveCorpses` 的 mount 寫 before = {`MoveItems`}；`MoveItems` 照舊 after = {`JudgeInteractions`}）。解出的順序：`JudgeShots` → `LeaveCorpses` → …（`RespawnPlayers`、`JudgeInteractions`）… → `MoveItems`；set 在 plan 裡不是連續的一段（Bevy 的 SystemSet 也只是排序的對象），不影響正確性；`SkipDuringResimulation`（同 `MoveItems`：寫不回滾的決定資料，Match 不回滾、Client 不跑）。找「這一步剛死的」：`life == Dead && lifeTick == now`（`MovePlayers` 與 `JudgeShots` 都在它之前；重生秒數必為正，同一步不會死了又活），照 EntityId 由小到大。不用訊息：Fixed 裡寫訊息會被 rollback 的 RB-E8 拒絕（I4-move 宣告修訂 3 的理由同）。
 
 **`Depart` 分兩個**：`Depart(player, way)` 走 `LeaveItems`；`SettleRounds` 的結算那一條用 `way = remove`，其他四處用 `on_departure`。名字在實作時照現有的寫法定（例：`Settle` 與 `Depart`）。
 
 ### 4.5 和漏斗的先後
 
 - 死的人自己的 E 不會進漏斗（`Interaction.cpp:55`），請求被拒（`NotAlive`）。
-- 別人在 I4-death 碰不到屍體上的件（`MoveItems` 的「碰得到」只認自己的樹）；I4-search 擴這一條時，`LeaveCorpses` 在漏斗之前，搜的人同一步看到的是已經在屍體上的件。
-- 離場在 Main/Update，漏斗在 Fixed；兩者之間有同步點，後跑的讀到先跑的結果。離場的玩家不在了，它之後的請求是 `NoPlayer`。
+- 別人在 I4-death 碰不到屍體上的件（`MoveItems` 的「碰得到」只認自己的樹）。
+- **同一步裡漏斗看到的是轉移前的狀態**（修訂 4 更正）：Kernel 不自動插同步點（和 Bevy 的 `auto_insert_apply_deferred.rs:27-70` 不同），命令只在宣告的同步點與每個 stage 結尾套用（`Scheduler.cpp:3-8`）；遊戲沒有宣告任何同步點。所以 `LeaveCorpses` 的命令（生成屍體、改 `ItemIn`）在 PostUpdate 結尾才套用：屍體在該步結尾出現，翻找（I4-search）從下一步起。這一步漏斗裡件還指著死者，但死者的請求被拒、別人碰不到，所以沒有人動得到。同步點照 (EntityId, ComponentId, planPos, recSeq) 套用、同一件同一 component 後跑的贏（`World.cpp` 同步點第 5 步）；照上面的理由兩邊不會插同一件，而且兩個 System 延後寫同一個 component，Kernel 本來就給固定順序。不加同步點（要改 Host 給的 schedule 形狀，沒有收益）。
+- 離場在 Main/Update，漏斗在 Fixed；兩者之間有同步點，後跑的讀到先跑的結果。離場的玩家不在了，它之後的請求是 `NoPlayer`。`Depart` 進不了 `ItemMoveSet`：set 屬於一個 schedule（`Declarations.hpp:124-130`），`Depart` 也不是 System（是幾個離場 System 呼叫的函式，`PvpWorld.cpp:947`）；只共用轉移函式（和 A、C 相同）。
+- **I4 統合 S11 改成**（使用者核准的稿，只換那一句，「拒絕只說發生了什麼…」以後不動）：「**Match 上改物品位置的 System 都屬『物品搬動』set（`ItemMoveSet`），改位置的規則只有一套**：漏斗 System 處理 E 撿起（I2 的 `Interacted`）與請求，固定順序（玩家 EntityId 由小到大、同一人照請求順序），自己記「這一步已經動過的」；死亡的轉移是 set 裡排在漏斗之前的獨立 System；死亡與離場的轉移用同一個函式（離場在 Main 的 `Depart`，不在 Fixed 的 set 裡，兩者之間隔著同步點）。之後新的搬動情境（例：怪物掉落）進同一個 set。」
 
 ### 4.6 可見性（S12 的「藏」那一半）
 
@@ -183,7 +188,7 @@ struct Corpse final {
 |---|---|---|
 | 屍體是新實體還是原實體 | Source：`CreateServerRagdoll` 生成新的布娃娃實體，名字轉過去，再 `UTIL_Remove` 舊的（`source-sdk-2013-files/src/game/server/hl2/npc_antlionguard.cpp:4384-4389`）；DOOM 3：原實體自己變布娃娃（`doom3-files/neo/game/Actor.cpp:1603`），身上的東西 `DropItems` 掉地上（`:1645`）、附件刪掉（`:1650`、`:1692-1700`），掉落另外生成（`ai/AI.cpp:3394-3401`） | 新實體（P1，已定）：玩家實體要重生、保留座位，跟 Source 一樣分開 |
 | 把件改掛到別的 holder | Bevy：relationship 重新 insert 就換 target，舊 target 的清單在 `on_discard` 移除（`bevy/crates/bevy_ecs/src/relationship/mod.rs:150-245`）；`despawn_related` 是另一條路（`related_methods.rs:305`） | `Insert(ItemIn{屍體, 格})`，Kernel 的關係同形；`Detach` 不改 |
-| 轉移放在哪一個 System（Q2） | Bevy：每件事一個 System，靠排序與自動插入的同步點（`auto_insert_apply_deferred.rs:27-70`）讓後面的 System 讀到前面的命令結果；flecs 的背包範例也是每種操作一條路、結果在同步點合併（`flecs/examples/cpp/game_mechanics/inventory_system/src/main.cpp:158-171`） | Q2 推薦 C：死亡一個 System、排在漏斗前；離場在 `Depart`，共用函式 |
+| 轉移放在哪一個 System（Q2） | Bevy：每件事一個 System，大類用 SystemSet 整組排序（`bevy/crates/bevy_ecs/src/schedule/set.rs:83`、`schedule.rs:252` 的 `configure_sets`），靠自動插入的同步點（`auto_insert_apply_deferred.rs:27-70`）讓後面的 System 讀到前面的命令結果；flecs 的背包範例也是每種操作一條路、結果在同步點合併（`flecs/examples/cpp/game_mechanics/inventory_system/src/main.cpp:158-171`） | Q2＝D：死亡一個 System，和漏斗同屬 `ItemMoveSet`、排在漏斗前；Kernel 的 set（`Declarations.hpp:66-130`）和 Bevy 同類。不同處：Kernel 不自動插同步點，本份也不需要（第 4.5 節）。離場在 `Depart`，共用函式 |
 | 屍體畫成什麼（Q1） | Source、DOOM 3 都用死者自己的模型（布娃娃）畫屍體（同上兩處） | Q1 推薦 A：角色模型＋死亡片段（GYO 沒有布娃娃；已有的死亡片段當最後姿勢） |
 
 本機沒有塔科夫的源碼；「死後留屍體可搜」只是概念（I4 統合第 2.1 節，未確認）。
@@ -211,6 +216,7 @@ struct Corpse final {
 | `tests/object_fps_pvp/world/RuleLayerTests.cpp` | `rulesDigest` 跟著 `on_death`、`on_departure` 變；`training` 與 `field` 讀到的 `death` 不同 |
 | `tests/object_fps_pvp/world/CorpseTests.cpp`（新） | `corpse`：死的那一步生成一具屍體、直屬件改指屍體且格號不變、背包的內容不動、`Corpse` 的值（character、user、地面上的 at、yaw、tick）；`keep`：東西在身上、沒有屍體；重生後空手（`ActiveItem` 0）；空手的人死了沒有屍體；摔死與被打死同一條；Local World 照規則；保留座位中被打死；四種離場各照 `on_departure`（`corpse`、`remove` 各一）；結算帶走不留屍體；留過屍體的死者再離場不多一具；`keep` 的死者重生前離場留屍體；同一步兩人互相打死（EntityId 順序、各一具） |
 | 同上 | 可見性：屍體本身每個 Peer 都收得到；屍體上的件（含背包裡的）每個 Peer 都收不到；死者重連後也收不到 |
+| 同上 | （Q2＝D）排序接線：Match 的 Fixed schedule 解出的順序（`Types().OrderGraph`，同 `tests/common/render/VisibilityTests.cpp:300` 的讀法）有 `JudgeShots` → `LeaveCorpses` 與 `LeaveCorpses` → `MoveItems` 兩條 `OrderSource::Declared` 的邊（不是 `TieBreak`） |
 | `tests/object_fps_pvp/client/ClientTests.cpp` | （Q1 A）屍體在 Frame World 出現；`user` 的玩家死著時不畫、重生後畫、離場後畫 |
 
 ### 7.2 守恆
@@ -233,6 +239,7 @@ I2 起的守恆測試加死亡與離場：隨機的撿、丟、搬、拆、死�
 | `pvp-i4death-parse-default` | 缺欄時用預設值 | `InventoryRulesTests` |
 | `pvp-i4death-hash` | `HashValue` 不算新欄 | `RuleLayerTests` |
 | `pvp-i4death-draw-twice`（Q1 A） | 死著的玩家在時也畫屍體 | `ClientTests` |
+| `pvp-i4death-set-order`（Q2 D） | `LeaveCorpses` 不加入 `ItemMoveSet`（失去 set 的 after `JudgeShots`） | `CorpseTests`（排序接線） |
 
 另跑「突變所在檔在本 PR diff 內的」既有突變（`PvpWorld.cpp` 的 `Depart`、`ShowPlayers`，`DeathRules.cpp`，`GroundItems.cpp` 若動到）。PR 線合併前的完整重跑可交 Linux（`docker --context gyo-linux`，跑完清容器）。
 
@@ -243,15 +250,15 @@ I2 起的守恆測試加死亡與離場：隨機的撿、丟、搬、拆、死�
 ```text
 I4-death
 ├─ 1  high｜death 第 2 版：讀檔、HashValue、出貨兩個檔、training 指向、讀檔測試
-├─ 2  high｜Corpse、LeaveItems、LeaveCorpses、Depart 分兩個、ShowPlayers、CorpseTests、守恆
+├─ 2  high｜Corpse、LeaveItems、LeaveCorpses、ItemMoveSet、Depart 分兩個、ShowPlayers、CorpseTests、守恆
 ├─ 3  high｜Client 的屍體畫法（Q1 A）＋ClientTests
-└─ 4  high｜既有測試的檢證、(a′)(b′)、D184 突變、文件（Q2 C 時 I4 統合 S11、assets 的規則樹）、dev_log；設計審查；純淨 Code Review
+└─ 4  high｜既有測試的檢證、(a′)(b′)、D184 突變、文件（I4 統合 S11〔Q2 D〕、assets 的規則樹）、dev_log；設計審查；純淨 Code Review
 ```
 
 | 步 | 上段／下段（根據） | 實作 | 審查 | 檢證 | 估時 |
 |---|---|---|---|---|---|
 | 1 | 上段：資料格式 | Opus／high | Opus／high | Opus／high | 0.25 天 |
-| 2 | 上段：權威、防複製、新的複製 component | Opus／high | Opus／high | Opus／high | 1.25 天 |
+| 2 | 上段：權威、防複製、新的複製 component | Opus／high | Opus／high | Opus／high | 1.25～1.35 天 |
 | 3 | 下段：畫面（讀的資料由第 2 步定） | Opus／high | Opus／high | Opus／high | 0.75 天 |
 | 4 | 檢驗上段的成果（檢證不用小模型） | Opus／high | — | Opus／high | 0.75～1.25 天 |
 
@@ -271,7 +278,7 @@ I4-death
 
 | 卡 | 同一個檔 | 怎麼分 |
 |---|---|---|
-| I4-search | `PvpWorld.cpp`：權威登記與 net 複製的尾端（登記順序影響 wire id 與 digest 的位置）、`ShowPlayers`（本份加「最外層是屍體就藏」，I4-search 加「翻出給搜的人」）；`GroundItems.cpp` 的 `MoveItems`（本份 Q2 選 C 時不碰；選 A 時加在開頭、參數到 16 個；I4-search 不加參數，兩案都不衝突） | 動工前用 SendMessage 告知要碰的行；後合的 merge gyo2。`Rules.cpp`：本份只改 `kRulesDigestTag`（`death` 不是新種類；I4-search 加 `search` 種類，也改 tag，後合的再加一）；`WorldTestSupport.hpp` 的 `RulesFolder` 兩卡都改；I4-search 的宣告是 draft #475 |
+| I4-search | `PvpWorld.cpp`：權威登記與 net 複製的尾端（登記順序影響 wire id 與 digest 的位置）、`ShowPlayers`（本份加「最外層是屍體就藏」，I4-search 加「翻出給搜的人」）；`GroundItems.cpp`／`GroundItems.hpp`（Q2＝D：本份加 `ItemMoveSet` 的 label 與 `r.Set`，`MoveItems` 的 mount 加 `sets`，簽名不動；I4-search 不加參數，不衝突） | 動工前用 SendMessage 告知要碰的行；後合的 merge gyo2。`Rules.cpp`：本份只改 `kRulesDigestTag`（`death` 不是新種類；I4-search 加 `search` 種類，也改 tag，後合的再加一）；`WorldTestSupport.hpp` 的 `RulesFolder` 兩卡都改；I4-search 的宣告是 draft #475 |
 | I4-ui | 屍體的格清單（`Corpse::character`）、屍體不畫件 | 本份定形狀，I4-ui 照讀 |
 | 卡 1、卡 2 | 不碰 | — |
 
@@ -284,7 +291,7 @@ I4-death
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
 | **Q1**（**已定：A**，2026-12-10） | 屍體要不要在 I4-death 畫出來？I4 統合的六個子批都沒有寫「畫屍體」：I4-ui 是背包畫面、I4-search 只加 E 的目標。例：訓練圖 A 被打死、重生後，原地要看得到一具屍體，B 才知道去哪裡搜 | **(A)** 本批畫：角色模型＋死亡片段的姿勢，死者還死著時不重複畫（第 4.7 節），約 0.75 天<br>(B) 本批畫一個方塊佔位（同地上物品的畫法，`client/GroundView.hpp:3-6`），約 0.3 天，之後換模型要重做<br>(C) 本批不畫，交之後的畫面批；I4-death 合併後到那一批之前，訓練圖的死者東西在看不到的屍體上 | **(A)**。Source 與 DOOM 3 都用死者自己的模型畫屍體（第 5 節）；GYO 已經有角色模型與死亡片段（`PlayerAnimation.cpp:210-214`），不用做暫時的東西。(B) 的方塊之後一定換掉，是暫時方案。(C) 讓訓練圖的出貨行為在兩批之間變差（重生空手、找不到東西），I4-search 的 E 也沒有看得到的目標。取捨：本批多約 0.75 天、多碰 Client 的兩個 System | 第 4.7 節；`ClientWorld.cpp:921-1040`；I4 統合第 3.2 節 |
-| **Q2** | 死亡的轉移在哪一個 System 做？I4 統合 S11 寫「死亡與離場的轉移」也經漏斗 `MoveItems`；但離場從 #404 起就在 Main/Update 的 `Depart`（玩家與座位在那一刻一起處理），漏斗在 Fixed | (A) 死亡進漏斗（`MoveItems` 開頭先做這一步剛死的，再做 E 與請求）；離場在 `Depart` 呼叫同一個函式。`MoveItems` 參數 15 → 16（Kernel 上限） <br>(B) 死亡與離場都進漏斗：`Depart` 只做記號、玩家留到下一個 fixed step 由漏斗轉移再刪<br>**(C)** 死亡一個獨立的 System `LeaveCorpses`，排在 `JudgeShots` 之後、漏斗之前；離場在 `Depart` 呼叫同一個函式。I4 統合 S11 改成「改物品位置的規則只有一套；死亡與離場的轉移用同一個函式，排在漏斗之前或隔著同步點」 | **(C)**。機制：漏斗要的是「同一步搶同一件時有固定順序」；死亡的轉移不讀別人這一步的動作（死的人的 E 不會來〔`Interaction.cpp:55`〕、請求被拒〔`NotAlive`〕、別人碰不到他的件），用 System 的先後與同步點就有固定順序，Bevy 的做法也是每件事一個 System、靠排序與同步點（第 5 節）。(A) 也對：不用改 I4 統合，和 I4-move 宣告第 9.3 節的預期一致；代價是 `MoveItems` 的參數到上限 16（I4-search 不加參數，已確認不衝突，但之後再加東西就得先拆），而且漏斗裡多一段不經任何檢查的轉移。A 與 C 的差距不大，選 A 我照做。(B) 讓離場的玩家多留一個 step（還會被打、還看得到），座位與結算的處理也要跟著等，是為了字面上「同一個 System」多加的狀態。取捨：(C) 要改 I4 統合 S11 的一句（形狀的意思不變：仍然只有權威改位置、一套函式、固定順序） | `GroundItems.cpp:454-521`；I4-move 宣告修訂 3（參數 15 個）、第 9.3 節；`PvpWorld.cpp:931-969` |
+| **Q2**（**已定：D**，2026-12-10） | 死亡的轉移在哪一個 System 做？I4 統合 S11 寫「死亡與離場的轉移」也經漏斗 `MoveItems`；但離場從 #404 起就在 Main/Update 的 `Depart`（玩家與座位在那一刻一起處理），漏斗在 Fixed | (A) 死亡進漏斗（`MoveItems` 開頭先做這一步剛死的，再做 E 與請求）；離場在 `Depart` 呼叫同一個函式。`MoveItems` 參數 15 → 16（Kernel 上限） <br>(B) 死亡與離場都進漏斗：`Depart` 只做記號、玩家留到下一個 fixed step 由漏斗轉移再刪<br>**(C)** 死亡一個獨立的 System `LeaveCorpses`，排在 `JudgeShots` 之後、漏斗之前；離場在 `Depart` 呼叫同一個函式。I4 統合 S11 改成「改物品位置的規則只有一套；死亡與離場的轉移用同一個函式，排在漏斗之前或隔著同步點」<br>**(D)**（使用者提出，修訂 4）：C 的 `LeaveCorpses` 與漏斗同屬「物品搬動」set `ItemMoveSet`；set after = {`JudgeShots`}，成員間 `LeaveCorpses` → `MoveItems`；離場只共用函式；S11 照核准的改寫稿（第 4.5 節末）；比 C 多約 0.1 天 | **定案 (D)**：使用者的理由是 System 該涵蓋一大類，大類放在分組這一層（Bevy SystemSet、Unity SystemGroup、flecs phase），邊界內每個 System 小而專一、新情境進 set。本卡查過可行（第 4.4、4.5 節）。以下是修訂 3 以前的推薦，留作紀錄：**(C)**。機制：漏斗要的是「同一步搶同一件時有固定順序」；死亡的轉移不讀別人這一步的動作（死的人的 E 不會來〔`Interaction.cpp:55`〕、請求被拒〔`NotAlive`〕、別人碰不到他的件），用 System 的先後與同步點就有固定順序，Bevy 的做法也是每件事一個 System、靠排序與同步點（第 5 節）。(A) 也對：不用改 I4 統合，和 I4-move 宣告第 9.3 節的預期一致；代價是 `MoveItems` 的參數到上限 16（I4-search 不加參數，已確認不衝突，但之後再加東西就得先拆），而且漏斗裡多一段不經任何檢查的轉移。A 與 C 的差距不大，選 A 我照做。(B) 讓離場的玩家多留一個 step（還會被打、還看得到），座位與結算的處理也要跟著等，是為了字面上「同一個 System」多加的狀態。取捨：(C) 要改 I4 統合 S11 的一句（形狀的意思不變：仍然只有權威改位置、一套函式、固定順序） | `GroundItems.cpp:454-521`；I4-move 宣告修訂 3（參數 15 個）、第 9.3 節；`PvpWorld.cpp:931-969` |
 
 ### 9.2 本卡自己判的（隨本份核准）
 
@@ -300,7 +307,7 @@ I4-death
 
 ### 9.3 要轉給其他卡的（主會話轉）
 
-- **I4-search**（2026-12-09 已直接用 SendMessage 對過）：本份動 `ShowPlayers`（最外層是屍體就藏；I4-search 再改成「root 不是玩家時只給已翻出的人」，蓋過本份這一條）與權威登記的尾端；屍體的 `Interactable`、碰撞盒與從屍體拿件由 I4-search 加；`MoveItems` Q2 選 C 時不動，選 A 時只加死亡那一段，I4-search 兩案都不衝突。
+- **I4-search**（2026-12-09 已直接用 SendMessage 對過）：本份動 `ShowPlayers`（最外層是屍體就藏；I4-search 再改成「root 不是玩家時只給已翻出的人」，蓋過本份這一條）與權威登記的尾端；屍體的 `Interactable`、碰撞盒與從屍體拿件由 I4-search 加；Q2＝D：`MoveItems` 簽名不動，只加入 `ItemMoveSet`（label 放 `GroundItems.hpp`）；I4-search 若另加會改物品位置的 System，要加入這個 set（修訂 4 後本卡直接通知）。
 - **I4-ui**：屍體的格清單照 `Corpse::character`；屍體上的件 I4-death 不畫。
 - **怪物線 M1／M4**：`Corpse::character` 是角色的索引，M1 改角色表時把「照 `character` 取格清單」一起改；M4 生成怪物屍體呼叫 `LeaveItems` 那一套（擲出的件直接插 `ItemIn{屍體, 格}`），沒有東西時照第 9.2 節第 2 條不生成——怪物要不要「空的也留」由 M4 定。
 
@@ -309,5 +316,5 @@ I4-death
 ## 10. 沒查到、未確認的
 
 - `Corpse` 的登記會不會改沒有屍體時的權威 digest（第 6 節第 2 條）：實作時量，結果寫進本份。
-- 死亡片段播完後的最後姿勢是否穩定（片段的 wrap 是不是 clamp）：第 3 步實作時確認；不是的話用片段長度夾住。
+- ~~死亡片段播完後的最後姿勢是否穩定~~：修訂 3 讀碼確認是 Clamp（第 4.7 節）；第 3 步的 `ClientTests` 照常驗屍體的畫法。
 - 塔科夫的屍體行為：本機沒有源碼，只取概念。
