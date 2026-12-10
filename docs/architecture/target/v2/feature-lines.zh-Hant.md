@@ -23,7 +23,7 @@
 │  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，2026-12-10 動工前核准，宣告修訂 4 `f3e1aa54e`，實作中）
 │  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`，實作中）
 │  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip〔自動大小＋上限，用卡 2 的機制〕（local_83d2c4ed，2026-12-10 動工前核准，宣告修訂 9 `0223fbe29`＋格名翻譯〔`-1210-approve-474-start`〕，PR 選 A 兩段同一個 PR；實作等 #450 重構卡、卡 1、卡 2、I4-search；拖放與「游標下是哪一格」等 picking 研究 → Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
-│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，宣告等核准；實作等 #450 重構卡與 E2）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，2026-12-10 動工前核准〔`-1210-approve-473-start`〕；實作等 #450 重構卡與 E2）
 │  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（local_3aa1242d，範圍擴大後修訂宣告、重交動工前核准，`-1210-472-content-size-a`；pointer 那一半拿掉、交 picking 研究，`-1210-472-drop-pointer-half`）
 ├─ 排隊
 │  ├─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
@@ -298,7 +298,7 @@
 │  ├─ 文字過長省略號 #454（2026-12-08）｜gyo.ui 的 text_overflow（Engine）
 │  └─ 研究 #471（2026-12-10，`0ca7d14ac`）｜提示、地上物品資訊、背包 tooltip 怎麼判定、放哪、哪一層（Q1～Q5 已定）
 ├─ 進行中
-│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，draft，宣告等動工前核准）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，draft，2026-12-10 動工前核准，實作等 #450 重構卡與 E2）
 │  ├─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（draft，範圍擴大後重交動工前核准；pointer 那一半交 picking 研究）
 │  └─ I4-ui 的 hover tooltip（見背包線）
 ├─ 排隊
