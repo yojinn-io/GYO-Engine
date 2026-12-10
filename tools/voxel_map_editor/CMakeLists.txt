@@ -4,6 +4,7 @@
 # through engine/io, JSON through the json Module, PNG through the image Module; no window, no ImGui, no game.
 add_library(gyo_voxel_map_editor_core STATIC
     src/BoxImport.cpp
+    src/Editing.cpp
     src/FileAccess.cpp
     src/GoxImport.cpp
     src/GridDocument.cpp
@@ -11,6 +12,8 @@ add_library(gyo_voxel_map_editor_core STATIC
     src/MergeBoxes.cpp
     src/Orientation.cpp
     src/Synthetic.cpp
+    src/Tools.cpp
+    src/Visibility.cpp
 )
 target_include_directories(gyo_voxel_map_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_voxel_map_editor_core PUBLIC cxx_std_20)
