@@ -48,15 +48,17 @@ Engine 機制
 │  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
-│  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
-├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批等 S1
+│  ├─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
+│  └─ high｜World 世代的接收端閘門或過濾（Client 換 World 前不把新世代的值套到舊 World；參考 Unity InGame 閘門、replicon `Disabled`）··· 已定（`-1210-469-world-generation-a2`），未開卡；補完後換掉 #469 的 `legsPlayed`
+├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批 #443 已合併（`420f91344`，S1 #441 先合）
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
+├─ 指標交互 picking Module（Pointer 抽象、多 backend〔UI／3D 射線／2D sprite〕、hover／pressed、事件冒泡、拖放、和焦點分工；主參考 bevy_picking）··· 研究卡 #479（draft，Q1～Q7 等使用者；`-1210-picking-module-research`，local_450edea3；含一般 gyo.ui 與 focus 分工）；I4-ui 拖放的前置
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
-├─ 大地圖剩的：S5 km² 量測（使用者 11-26 擱著）、S7 代理網格（狀態未確認）
+├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
-└─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
+└─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429，draft、未合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
 ```
 
 | 項目 | 卡／PR | 狀態 | 依據 |
@@ -66,16 +68,20 @@ Engine 機制
 | 渲染 E 效果 | `local_cd56e4e7`／#418 | Q-E1-1 B、Q-E1-2 A 已定（`-render-e-q`），新增 E0；已核准（`-approve-415-420`） | 同上；E3 要 B4、C4 |
 | 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），已核准（`-approve-415-420`） | 同上；F2 和大地圖 S7 的交界 |
 | I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），已核准（`-approve-415-420`）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
-| 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），已核准（`-approve-415-420`） | 研究 #373、`-skill-cutscene-research-held` |
+| 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場），已核准（`-approve-415-420`）；產品批 #443 已合併（`420f91344`） | 研究 #373、`-skill-cutscene-research-held` |
 | loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`） | — | 未開卡；範圍兩層（過場 → 片段素材；場景／關卡 → 過場 timeline）；合併前由產品自己把過場素材列進下一個場景的 Ready 群組；原估約 8 個測試、6～8 條突變（只算第一層，第二層待該批估） | `-cutscene-7b-loader-deps`、`-cutscene-assets-follow-scene`；Bevy `bevy_asset/src/loader.rs:672`、`:735`、`bevy_asset/src/server/mod.rs:1160-1171` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
 | Match 換 World 驗證 | — | 未排（第二期：S0 → E2） | #414 安全屋研究 D2（修訂 5 定 A1：同一個 Match 程序換 World）、S0 |
 | 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
-| 大地圖 S5／S7 | — | S5 擱著；S7 未確認 | `-s5-on-hold`、`-big-map-*` |
+| 大地圖 S5／S7 | — | S5 已量完（#364）；S7 延後（宣告） | `-s5-on-hold`、`-big-map-*` |
 | 地圖 mesh 轉化 | — | 未排；歸屬未判（Engine 的 mesher、地圖工具、還是遊戲） | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
 
 **渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波開頭 E0（材質的 vertex shader 與 `MaterialShader`／`ShaderData` 的形狀，容得下 C4 prepass 與 F2 dither 的 variant 軸，vertex 階段預留相機軸與 LOD 的 range 表、相機位置；`-render-e-q`、`-render-f-q`），之後 C2、C4、D1、D2、E1、E2（D 卡內 D2 的 A4 基盤改動〔相機畫面一般化，Q-D2-1 A〕先於 D1）；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
+
+## 功能線總覽
+
+整條功能線（已合併／進行中／排隊／更後面）在 [`feature-lines.zh-Hant.md`](feature-lines.zh-Hant.md)（2026-12-09 起；使用者「你下次做東西可以先把整條線記下來…」「其他的功能也是一樣的。」）。說某張卡「可以封存」時，一併說它那條線還剩什麼。
 
 ## 實作段（統合核准之後；現在）
 
@@ -146,7 +152,11 @@ Engine 機制
 | **shader 工具把 DXC 的「implicit truncation of vector type」警告當失敗**：DXC 編 SPIRV-Cross 產生的 HLSL 時出這個警告就讓處理失敗，同類錯誤在建置時擋下；C3 修正後 Engine 的 37 個 shader 都沒有這個警告 | C3 卡（同上） | 下一個碰 `plugins/sdl_gpu` shader 工具的批 |
 | I4-move 合併前完整突變的三條既有缺口（gateway 與大廳）：`pvp-lobby-ui-not-drawn` stale（`29b557b09` 折行，改 find）、`pvp-gw-kick-same-endpoint-respawns` wrong_failure（expect 加 `players`）、`pvp-gw-kick-old-removes-player` survived（測試要確認接管後玩家沒被放進空座，或跑過保留期） | #450 卡片報告（基點 `99ef8dca5` 重跑結果相同） | 使用者決定合一張小卡現在開（`-1209-gateway-mutations-file-watch-card`，與 `os.file_watch` 同卡；提案卡待啟動） |
 | 安全屋的 Goxel 圖（使用者做）：S2 之前給；換圖時一次重放 scene 三組（`merchants`、`stash`、`deploy`）、出生點、出發過場的相機鍵；E2 先照初稿做完 | 美術缺口研究 #464 Q2 A（`v8-research-art-gap-q1-q5`） | S2 開工前提醒使用者 |
-| 正式地圖的天空（C3 的 `sky.hdr`）：Q5 A 已定——正式地圖那一期下載一張 Poly Haven 的 CC0 HDRI，照 C3 處理器烘；要挑起霧的（候選 `misty_pines`、`kloofendal_misty_morning_puresky`、`kloofendal_28d_misty_puresky`），挑哪張與解析度在那一期定，下載前要使用者同意（檔名、來源、大小），授權記進 `LICENSES/SOURCES.zh-Hant.md` | 美術缺口研究 #464 Q5 A（`v8-research-art-gap-q5-a`） | 正式地圖那一期 |
+| 正式地圖的天空（C3 的 `sky.hdr`）：Q5 A 已定——正式地圖那一期下載一張 Poly Haven 的 CC0 HDRI（2026-12-10：`misty_pines` 或 `kloofendal_28d_misty_puresky`，兩張 4k 已下載到主 checkout `build/art-source/object_fps_pvp/sky/`，使用者比過效果再定），照 C3 處理器烘；要挑起霧的（候選 `misty_pines`、`kloofendal_misty_morning_puresky`、`kloofendal_28d_misty_puresky`），挑哪張與解析度在那一期定，下載前要使用者同意（檔名、來源、大小），授權記進 `LICENSES/SOURCES.zh-Hant.md` | 美術缺口研究 #464 Q5 A（`v8-research-art-gap-q5-a`） | 正式地圖那一期 |
+| **換掉 `legsPlayed`**：#469（E2）在遊戲層 `MatchInfo.legsPlayed`（`Components.hpp:376`）自加換段計數，代替 Engine 缺的「World 世代」接收端閘門。Engine 的 net 上段卡補完閘門或過濾後，開小卡讓 Client 改用 Engine 的世代訊號（`ServerWorldReplaced`）並拿掉 `legsPlayed`（codec `PvpWorld.cpp:337/343`、三處 `++legsPlayed`、`ClientWorld.cpp:1809-1812`） | 主會話（`v8-arch-gyo2-1210-469-world-generation-a2`，使用者原話「這個照建議就好。」） | net 世代閘門卡合併後 |
+| **翻找的硬核選項 D「移動就停」**：I4-search Q2 定 A（只有打斷才停，轉頭、開關背包照翻）；試玩後若要 Tarkov 式硬核感，在 search 規則表加 D（速度不為 0 就停，不用射線、不加請求），只改資料、不改形狀 | 主會話（`v8-arch-gyo2-1210-475-i4-search-q2-a`，使用者原話「選 A，把 Minecraft 對照和 D 一起轉過去」） | I4-search 合併後試玩時，使用者決定 |
+| **E3（#478）的 7 個後續**：(1) `view_texture_mutations.json` 的 `vt-loader-unread` expect 和實際拒絕訊息不同（wrong_failure，推測 E0 之後沒跟上，未在 HEAD 確認）；(2) `hdr_mutations.json` 的 `tm-colour-space-encoded` find 在 HEAD 上對不到；(3) sdl_gpu 的 view 貼圖綁定改成表驅動（等 #468 合併）；(4) 深度複製改成「有 material 讀第 5 格才複製」；(5) `ViewLighting` 的名字與內容、`ExtractedCamera` 改持有 `PrepassPictures`、`Inverse(clipFromView)` 算一次且不可逆時各效果處理一致；(6) sdl_gpu 測試共用的 `Device()`／`Picture` 抽到共用 header；(7) decal 沒有 dither 變體，設了可見距離淡入淡出的 decal 不交叉淡化 | E3 卡 dev_log `2026_12_09_gyo2_render_e3_forward_decal.zh-Hant.md` 第 109～118 行（#478 合併 `6a85374f8`） | (3) 等 #468；其他另排 |
+| **動畫 Profile（#462）的後續**：步槍的走路、換彈、舉鏡走路片段（等素材）；淡入值（使用者在場看畫面調）；基點就有的 3 條突變（`pvp-gw-kick-old-removes-player`、`pvp-gw-kick-same-endpoint-respawns`、`ei-not-default`〔stale〕）；review 提的整理候補 | #462 卡的合併前核准頁（#462 合併 `b297a034d`） | 素材到位／使用者在場時；突變另排 |
 | 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
 | 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |

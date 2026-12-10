@@ -1,11 +1,14 @@
 {
-  "version": 5,
+  "version": 6,
   "model_asset_id": "object_fps_pvp.model.character.player_v20",
-  "animation_set_asset_id": "object_fps_pvp.player.animations",
+  "animation_profile_asset_id": "object_fps_pvp.player.animation_profile",
+  "bone_masks_asset_id": "object_fps_pvp.player.bone_masks",
   "animation_binding": {
     "mode": "compatible_reference_pose",
     "translation_scale": 0.3125,
-    "ignored_source_nodes": ["Mannequin"]
+    "ignored_source_nodes": ["Mannequin"],
+    "unanimated_nodes": ["Player_LowPoly", "Face brow L", "Face brow R", "Face eye white L", "Face eye white R", "Face neutral mouth",
+                         "Face pupil L", "Face pupil R", "Face upper lid L", "Face upper lid R"]
   },
   "body": {"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0},
   "movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1},

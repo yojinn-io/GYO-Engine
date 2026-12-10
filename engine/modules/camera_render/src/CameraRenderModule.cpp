@@ -213,6 +213,7 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         if (const Render::PrepassTargets::Entry* prepass = prepasses.Read().Of(camera.entity)) {
             camera.normals = prepass->pictures.normals;
             camera.ssaoPictures = prepass->pictures.ssao;
+            camera.depthCopy = prepass->pictures.depthCopy;
         }
     }
     return {};

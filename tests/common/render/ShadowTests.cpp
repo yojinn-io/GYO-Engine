@@ -183,9 +183,9 @@ TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; t
     lit.samplers = 5;
     CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-shadows] its textures and the shadows it reads");
     lit.viewTextures = Abi::kAllViewTextures;
-    lit.samplers = 9;
+    lit.samplers = 10;
     CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-all] its textures and all the view's");
-    lit.samplers = 8;
+    lit.samplers = 9;
     CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) != nullptr, "[rd-abi-view-count] a sampler fewer than its textures and the view's it reads");
     lit.viewTextures = Abi::ViewTextureBit(Abi::kViewTextures);
     lit.samplers = 5;
