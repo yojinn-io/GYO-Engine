@@ -2,6 +2,9 @@
 
 2026-12-10（修訂 1：加第 8 點外觀預設值放資料、B4 批、78 h）。宣告：[ui-node-entities-declaration.zh-Hant.md](ui-node-entities-declaration.zh-Hant.md)。研究：[research/ui-node-model-research.zh-Hant.md](research/ui-node-model-research.zh-Hant.md)（使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`）。上段（`GYO::Ui`／`GYO::WorldUi` 的公開型別、Design Invariants、節點模型）。
 
+- **2026-12-10 核准**：使用者「核准」（主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-482-start`）。
+- **之後的變更（宣告修訂 2）**：使用者「#482 選 B」——拆兩個 PR（PR-1＝B1＋B2、PR-2＝B3～B5），推翻本頁核准的「一個 PR、五批」；審查兩個 PR 各跑一次、突變每個 PR 合併前完整重跑、B2 +2 h，合計約 80 h、停止門檻 120 h（HANDOFF `v8-arch-gyo2-1210-482-split-two-prs-b`）。下面保留核准時的文字，現行以宣告第 6 節為準。
+
 ## 做什麼
 
 1. `gyo.ui` 讀好後，畫布的每個元素（含清單的每一列與樣板展開的元素）spawn 成一個實體，`ChildOf` 照文件、`Children` 照文件順序；根是作者的 `UiRoot` 實體。`gyo.ui` 不改、版本不升。

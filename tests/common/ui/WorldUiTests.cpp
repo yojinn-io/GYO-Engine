@@ -191,6 +191,9 @@ std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine
     // world_render: camera_render extracts the cameras' clear settings from the source (else R-E4).
     // window_camera: the window's size reaches the camera as a backend's WindowResized would bring it (ui.lobby).
     game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui", "world_render"};
+    // The test's own entities take small ids (put by the test as a host puts them); the allotter, which gives world_ui
+    // its element entities, takes ids above them (as a Product keeps its fixed ids out of its range).
+    game.options.Set(GYO::Engine::EntityIds::EntityIdsOptions{1'000'000, 0xFFFF'FFFFULL});
     game.build = [](O::WorldSetup& s) {
         s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {In::InputSet{}}));
         s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {W::WindowSet{}}));

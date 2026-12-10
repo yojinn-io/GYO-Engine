@@ -1,4 +1,5 @@
 #include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiNode.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -1057,6 +1058,25 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
 }
 
 } // namespace
+
+std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element) {
+    auto copy = std::make_shared<UiElement>(element);
+    copy->children.clear();
+    copy->itemTemplate.clear();
+    return copy;
+}
+
+UiResult<UiNodeReads> ResolveUiNodeReads(const UiElement& element, const UiListItem* item, const UiDocument& document,
+                                         const UiBindingTable& bindings) {
+    auto reads = ResolveElementReads(element, item, document, bindings);
+    if (!reads) return Base::Err(std::move(reads).error());
+    UiNodeReads result;
+    result.color = reads.value().color;
+    result.text = std::move(reads.value().text);
+    result.textColor = reads.value().textColor;
+    if (reads.value().value != nullptr) result.value = *reads.value().value;
+    return result;
+}
 
 std::size_t UiCodePointCount(const std::string_view utf8) noexcept {
     std::size_t count = 0;

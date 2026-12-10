@@ -1,15 +1,20 @@
 #pragma once
 
 // world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui, in the World the UI lives
-// in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the Message
-// UiAction and the Resources UiInput and UiText, declares the public set UiSet and mounts, in it:
+// in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the element
+// entities' UiNode, UiNodeReads, UiListItems and UiListRow, the Message UiAction and the Resources UiInput and UiText,
+// declares the public set UiSet and mounts, in it:
 //
 // - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's InputSet): input's Messages and
 //   state -> UiInput, the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
 //   edit keys, Ctrl or Command + A / V). Not mounted with UiOptions::defaultInputMapping off: the author writes
 //   UiInput (AGENTS §1.10: a convenient default that does not bind the author).
+// - SyncUiNodes (same stage, before UpdateUi) and SyncUiNodesForLayout (the compose stage, before ResolveUiNodes):
+//   each root's canvas spawned as element entities under it (ExclusiveWorld: now, so the Systems after it in the stage
+//   read them), spawned again whole when the document or the canvas changes, each list's rows at its binding's length.
 // - UpdateUi (same stage, after MapUiInput): each root's runtime, its input in its camera's viewport, its actions as
 //   UiAction (Bevy's UiSystems::Focus runs in PreUpdate too, so an author's Update reads this frame's actions).
+// - ResolveUiNodes (the compose stage, before ComposeUi): what each element reads from the bindings, into UiNodeReads.
 // - ComposeUi (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's UpdateSet): fonts into
 //   UiText, each root's draw list (glyphs drawn into the atlas, as Bevy's text_system does in the main world), the
 //   pictures requested, input's TextInputRequest while a field is edited.
