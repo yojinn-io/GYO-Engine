@@ -22,11 +22,12 @@
 ├─ 進行中（2026-12-09 使用者「全部開」）
 │  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，宣告修訂 2 等核准）
 │  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，宣告修訂 1 等核准）
-│  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip（local_83d2c4ed，宣告等核准；實作等 #450 重構卡、卡 1、卡 2、I4-search）
+│  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip（local_83d2c4ed，宣告等核准；實作等 #450 重構卡、卡 1、卡 2、I4-search；拖放與「游標下是哪一格」等 picking 研究 → Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
 │  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，宣告等核准；實作等 #450 重構卡與 E2）
-│  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置（local_3aa1242d，宣告等核准）
+│  └─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置（local_3aa1242d，宣告等核准；pointer 那一半拿掉、交 picking 研究，`-1210-472-drop-pointer-half`）
 ├─ 排隊
-│  └─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
+│  ├─ #450 重構卡｜純淨 Code Review #1–6、#8、#11（E2 #469 合併後開）
+│  └─ picking 研究卡 → picking Module｜指標交互（Pointer、backend、hover／pressed、事件與冒泡、拖放），2D／3D／UI 共用；I4-ui 拖放的前置（`-1210-picking-module-research`，未開卡）
 └─ 更後面
    ├─ I5 格子、轉向、重量
    ├─ I6 護甲｜I7 戰利品點
@@ -294,7 +295,7 @@
 ├─ 進行中
 │  ├─ 研究 #471｜提示、地上物品資訊、背包 tooltip 怎麼判定、放哪、哪一層（draft，只有文件；Q1～Q5 已定）
 │  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，draft，宣告等動工前核准）
-│  ├─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置（draft，宣告等動工前核准）
+│  ├─ 卡 2 gyo.ui #472｜文字換行、binding 決定顯示與位置（draft，宣告等動工前核准；pointer 那一半交 picking 研究）
 │  └─ I4-ui 的 hover tooltip（見背包線）
 ├─ 排隊
 │  └─ （無）
