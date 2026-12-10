@@ -159,7 +159,7 @@ TEST_CASE("render shader data: a variant key of a value this Engine does not kno
     CHECK_MESSAGE(with(KeyBytes{3, 1, 1, 0}) == R::ShaderLoaderCode::BadValue, "[e0-key-bad-stage] stage 3");
     CHECK_MESSAGE(with(KeyBytes{2, 2, 1, 0}) == R::ShaderLoaderCode::BadValue, "[e0-key-bad-pass] pass 2 (C4's prepass, not this Engine's yet)");
     CHECK_MESSAGE(with(KeyBytes{2, 1, 3, 0}) == R::ShaderLoaderCode::BadValue, "[e0-key-bad-space] colour space 3");
-    CHECK_MESSAGE(with(KeyBytes{2, 1, 1, 1}) == R::ShaderLoaderCode::BadValue, "[e0-key-bad-dither] dither on (F2's, not this Engine's yet)");
+    CHECK_MESSAGE(with(KeyBytes{2, 1, 1, 2}) == R::ShaderLoaderCode::BadValue, "[e0-key-bad-dither] dither 2 (0 and 1 are F2's)");
     CHECK_MESSAGE(with(KeyBytes{1, 1, 2, 0}) == R::ShaderLoaderCode::BadValue, "[e0-key-vertex-space] a vertex variant of a colour space");
     CHECK_MESSAGE(CodeOf(FileOf(kMaterial, l, {{RenderTest::kEncodedKey, v}, {RenderTest::kEncodedKey, v}})) == R::ShaderLoaderCode::BadValue,
                   "[e0-key-twice] one key twice");

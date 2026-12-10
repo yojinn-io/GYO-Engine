@@ -130,7 +130,20 @@ add_custom_command(OUTPUT "${gyo_embedded_shaders}"
             --shader standard_linear.frag fragment "${gyo_render_shader_dir}/standard_linear.frag.hlsl"
             --shader standard_unlit.frag fragment "${gyo_render_shader_dir}/standard_unlit.frag.hlsl"
             --shader standard_unlit_linear.frag fragment "${gyo_render_shader_dir}/standard_unlit_linear.frag.hlsl"
+            --shader standard_decal.frag fragment "${gyo_render_shader_dir}/standard_decal.frag.hlsl"
+            --shader standard_decal_linear.frag fragment "${gyo_render_shader_dir}/standard_decal_linear.frag.hlsl"
+            --shader standard_unlit_decal.frag fragment "${gyo_render_shader_dir}/standard_unlit_decal.frag.hlsl"
+            --shader standard_unlit_decal_linear.frag fragment "${gyo_render_shader_dir}/standard_unlit_decal_linear.frag.hlsl"
             --shader prepass_normal.frag fragment "${gyo_render_shader_dir}/prepass_normal.frag.hlsl"
+            --shader mesh3d_dither.vert vertex "${gyo_render_shader_dir}/mesh3d_dither.vert.hlsl"
+            --shader mesh3d_dither.frag fragment "${gyo_render_shader_dir}/mesh3d_dither.frag.hlsl"
+            --shader mesh3d_linear_dither.frag fragment "${gyo_render_shader_dir}/mesh3d_linear_dither.frag.hlsl"
+            --shader standard_dither.frag fragment "${gyo_render_shader_dir}/standard_dither.frag.hlsl"
+            --shader standard_linear_dither.frag fragment "${gyo_render_shader_dir}/standard_linear_dither.frag.hlsl"
+            --shader standard_unlit_dither.frag fragment "${gyo_render_shader_dir}/standard_unlit_dither.frag.hlsl"
+            --shader standard_unlit_linear_dither.frag fragment "${gyo_render_shader_dir}/standard_unlit_linear_dither.frag.hlsl"
+            --shader depth_dither.frag fragment "${gyo_render_shader_dir}/depth_dither.frag.hlsl"
+            --shader prepass_normal_dither.frag fragment "${gyo_render_shader_dir}/prepass_normal_dither.frag.hlsl"
             --shader ssao_preprocess_depth.comp compute "${gyo_render_shader_dir}/ssao_preprocess_depth.comp.hlsl"
             --shader ssao.comp compute "${gyo_render_shader_dir}/ssao.comp.hlsl"
             --shader ssao_spatial_denoise.comp compute "${gyo_render_shader_dir}/ssao_spatial_denoise.comp.hlsl"
@@ -141,7 +154,7 @@ add_custom_command(OUTPUT "${gyo_embedded_shaders}"
 # A game's shaders: catalog entries of type "shader" (HLSL in the product's assets), processed by the same tool at
 # assembly into render's shader file, one fragment shader per variant (render-pipeline declaration 18.3; the command
 # line of asset.zh-Hant.md section 10). Only products carrying sdl_gpu use it (UNIT).
-gyo_register_content_processor(NAME sdl_gpu.shader VERSION 3 UNIT sdl_gpu TYPE shader FROM hlsl TO shader
+gyo_register_content_processor(NAME sdl_gpu.shader VERSION 4 UNIT sdl_gpu TYPE shader FROM hlsl TO shader
     COMMAND "${gyo_shader_tool}" --process --include "${gyo_render_shader_dir}" --formats "${gyo_shader_format_list}" ${gyo_metal_args}
     DEPENDS ${gyo_shader_tool_dependency})
 

@@ -415,8 +415,8 @@ TEST_CASE("render: the built-in unlit material: its two shaders, no parameters, 
     const std::shared_ptr<const GYO::Engine::Image::ImageData> picture = std::make_shared<const GYO::Engine::Image::ImageData>();
     const R::Material3d unlit = R::UnlitMaterial(picture, R::TextureFilter::Nearest, R::BlendMode::Alpha, false, true, R::CullMode::Back);
     const auto* names = std::get_if<R::MaterialShader>(&unlit.shader);
-    CHECK_MESSAGE((names != nullptr && names->variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "mesh3d.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "mesh3d_linear.frag"}}),
-                  "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light");
+    CHECK_MESSAGE((names != nullptr && names->variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "mesh3d.frag"}, {R::FragmentKey(R::ColourSpace::Encoded, true), "mesh3d_dither.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "mesh3d_linear.frag"}, {R::FragmentKey(R::ColourSpace::Linear, true), "mesh3d_linear_dither.frag"}}),
+                  "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light, each with its dithered variant (F2)");
     const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&unlit.parameters);
     CHECK_MESSAGE((bytes != nullptr && bytes->empty()), "[rd-unlit-no-parameters] none");
     REQUIRE_MESSAGE(unlit.textures.size() == 1, "[rd-unlit-one-texture] one texture");
@@ -821,6 +821,21 @@ TEST_CASE("render: MaterialShaderOf names the fragment stage's two colour spaces
                   "[e0-shader-of] encoded, then linear");
     CHECK_MESSAGE((R::MaterialShaderOf("a.frag", "").variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "a.frag"}}),
                   "[e0-shader-of-empty] no linear name: no linear variant");
+}
+
+TEST_CASE("render: MaterialShaderOf gives a built-in fragment shader its dithered variant, another none (F2)") {
+    const R::MaterialShader standard = R::MaterialShaderOf("standard.frag", "standard_linear.frag");
+    CHECK_MESSAGE((standard.variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "standard.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Encoded, true), "standard_dither.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Linear), "standard_linear.frag"},
+                                                                           {R::FragmentKey(R::ColourSpace::Linear, true), "standard_linear_dither.frag"}}),
+                  "[lf-builtin-dithered] each colour space's built-in one, then its dithered one");
+    for (const std::string_view name : {"mesh3d.frag", "mesh3d_linear.frag", "standard_unlit.frag", "standard_unlit_linear.frag"}) {
+        CHECK_MESSAGE(R::ShaderAbi::DitheredFragmentOf(name) == std::string(name.substr(0, name.size() - 5)) + "_dither.frag",
+                      "[lf-builtin-dithered-all] " << std::string(name) << ": its dithered one");
+    }
+    CHECK_MESSAGE((R::ShaderAbi::DitheredFragmentOf("depth.frag").empty() && R::ShaderAbi::DitheredFragmentOf("a.frag").empty()),
+                  "[lf-builtin-dithered-none] not a built-in material's fragment shader: none");
 }
 
 TEST_CASE("render: a material's vertex stage takes the view's uniform, the parameters' when it has some, and the ranges; no texture") {

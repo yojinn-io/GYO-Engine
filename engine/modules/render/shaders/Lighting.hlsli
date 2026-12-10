@@ -70,6 +70,9 @@ struct GpuView
     // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
     GpuFog fog;
     GpuColorGrading grading;
+    // The camera's view from clip (its projection's inverse), for mul(float4(ndc, depth, 1), viewFromClip): a depth
+    // back in view space (ForwardDecal.hlsli).
+    row_major float4x4 viewFromClip;
 };
 
 struct GpuPointLight

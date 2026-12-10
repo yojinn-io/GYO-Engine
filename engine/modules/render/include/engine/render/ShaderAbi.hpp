@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 #include "engine/render/LightingLimits.h"
 #include "engine/render/ViewTextures.h"
@@ -89,10 +90,14 @@ inline constexpr std::uint32_t kMesh3DWorldLocation = 2;      // float4 x kMesh3
 inline constexpr std::uint32_t kMesh3DWorldColumns = 4;
 inline constexpr std::uint32_t kMesh3DColorLocation = 6;      // 4 bytes, normalized to 0..1
 inline constexpr std::uint32_t kMesh3DFlagsLocation = 9;      // uint
+// The instance's visibility range (F declaration 2.3 point 2: after the flags, the last location).
+inline constexpr std::uint32_t kMesh3DVisibilityRangeLocation = 10;  // uint
 inline constexpr std::uint32_t kMesh3DWorldOffset = offsetof(Instance3D, world);
 inline constexpr std::uint32_t kMesh3DColorOffset = offsetof(Instance3D, color);
 inline constexpr std::uint32_t kMesh3DFlagsOffset = offsetof(Instance3D, flags);
-static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DInstanceStride == 72);
+inline constexpr std::uint32_t kMesh3DVisibilityRangeOffset = offsetof(Instance3D, visibilityRange);
+static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DVisibilityRangeOffset == 72 &&
+              kMesh3DInstanceStride == 76);
 
 // Vertex uniform slot 0: the pass's view (MeshGeometry), each Matrix4's 16 floats in order (the HLSL side declares
 // row_major float4x4 and computes mul(mul(float4(p, 1), world), clipFromWorld), engine/core/math's Matrix4.hpp): world
@@ -161,7 +166,8 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
 // after them: the shader tool gives those registers when it compiles (it reads the shader once, then compiles it with
 // them). A backend binds a view's texture where the pass has one (ViewLighting) and its own fallback where it has none:
 // an array of one layer cleared to far (no shadow), a cube array cleared to far, black cubes, a white texture (no
-// occlusion).
+// occlusion). The prepass depth (E declaration E.6.2 point 3) has none: a draw whose shader reads it on a pass without
+// one is not drawn (counted), as its camera has no depth prepass to read (an author's camera, not a fault of the data).
 #define GYO_VIEW_TEXTURE_COUNTED(slot, name, texture, sampler) +1
 inline constexpr std::uint32_t kViewTextures = 0 GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_COUNTED);
 #undef GYO_VIEW_TEXTURE_COUNTED
@@ -173,6 +179,9 @@ inline constexpr std::uint32_t kViewPointShadowsTexture = 1;
 inline constexpr std::uint32_t kViewEnvironmentDiffuseTexture = 2;
 inline constexpr std::uint32_t kViewEnvironmentSpecularTexture = 3;
 inline constexpr std::uint32_t kViewAmbientOcclusionTexture = 4;
+// The camera's prepass depth as a texture a material samples (E3's forward decals; ViewLighting::prepassDepth), one
+// value per pixel of the view's target, read texel by texel.
+inline constexpr std::uint32_t kViewPrepassDepthTexture = 5;
 // Each slot's texture's name in the shaders, by which the shader tool knows it.
 #define GYO_VIEW_TEXTURE_NAMED(slot, name, texture, sampler) #name,
 inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_NAMED)};
@@ -180,7 +189,8 @@ inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{G
 static_assert(kViewTextureNames[kViewShadowsTexture] == "viewShadows" && kViewTextureNames[kViewPointShadowsTexture] == "viewPointShadows" &&
                   kViewTextureNames[kViewEnvironmentDiffuseTexture] == "viewEnvironmentDiffuse" &&
                   kViewTextureNames[kViewEnvironmentSpecularTexture] == "viewEnvironmentSpecular" &&
-                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion",
+                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion" &&
+                  kViewTextureNames[kViewPrepassDepthTexture] == "viewPrepassDepth",
               "the slots' constants name ViewTextures.h's slots");
 // A slot's bit in a set of view textures, and the set of them all.
 [[nodiscard]] constexpr std::uint32_t ViewTextureBit(const std::uint32_t slot) noexcept { return 1U << slot; }
@@ -382,8 +392,12 @@ struct GpuView final {
     // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
     GpuFog fog;
     GpuColorGrading grading;
+    // After them (E declaration E.6.2 point 5): the camera's view from clip (its projection's inverse; Matrix4's
+    // values in storage order, HLSL's row_major float4x4 for mul(v, M)), which turns a depth back into view space.
+    float viewFromClip[16];
 };
-static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading));
+static_assert(sizeof(GpuView) ==
+              64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) + 16 * sizeof(float));
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -439,6 +453,7 @@ static_assert(sizeof(GpuPointLight) == 64);
     }
     out.fog = ToGpu(lighting.fog);
     out.grading = ToGpu(lighting.grading);
+    for (std::size_t v = 0; v < 16; ++v) out.viewFromClip[v] = lighting.viewFromClip.values[v];
     return out;
 }
 [[nodiscard]] inline GpuPointLight ToGpu(const ViewPointLight& light) noexcept {
@@ -475,6 +490,22 @@ struct StandardMaterialParameters final {
 };
 static_assert(sizeof(StandardMaterialParameters) == 64);
 
+// ---- The forward decal (E declaration E.6.2 points 1, 2 and 7; Design Invariant RD-29; StandardMaterial.hpp's
+// ForwardDecalMaterialOf): StandardMaterial's four fragment shaders drawn as a decal (shaders/ForwardDecal.hlsli), each
+// reading the view's prepass depth (view texture slot kViewPrepassDepthTexture) after what its plain one reads, and its
+// parameters ForwardDecalParameters (StandardMaterialParameters.hlsli with GYO_FORWARD_DECAL).
+inline constexpr std::string_view kStandardDecalFragmentSource = "standard_decal.frag.hlsl";
+inline constexpr std::string_view kStandardDecalLinearFragmentSource = "standard_decal_linear.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDecalFragmentSource = "standard_unlit_decal.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDecalLinearFragmentSource = "standard_unlit_decal_linear.frag.hlsl";
+struct ForwardDecalParameters final {
+    StandardMaterialParameters standard;
+    // x 1 / the distance along the decal's normal at which it has faded out (Bevy's inv_depth_fade_factor,
+    // bevy_pbr/src/decal/forward.rs:109); y, z, w 0.
+    float decal[4];
+};
+static_assert(sizeof(ForwardDecalParameters) == 80);
+
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
 inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";
 inline constexpr std::string_view kDepthFragmentSource = "depth.frag.hlsl";
@@ -492,6 +523,23 @@ inline constexpr std::uint32_t kDepthFragmentSamplers = 0;
 inline constexpr std::string_view kPrepassNormalFragmentSource = "prepass_normal.frag.hlsl";
 inline constexpr std::uint32_t kPrepassNormalFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kPrepassNormalFragmentSamplers = 0;
+
+// ---- The crossfade's dithered variants (F declaration 2.3 points 3 and 4; Design Invariant VS-4): a draw that
+// crossfades (MeshDraw::crossfade) is drawn with these in place of the ones above. Each is its plain one compiled with
+// GYO_VISIBILITY_RANGE_DITHER_ON (ShaderVariantDefines.h's dither row): its vertex stage writes Mesh3DVarying::visibilityRangeDither by
+// Mesh3D.hlsli's VisibilityRangeDitherLevel, reading the pass's visibility ranges at vertex storage buffer slot
+// kMeshVisibilityRangesSlot (one storage buffer more than the plain one declares); its fragment stage discards by it
+// first (VisibilityRangeDither). The depth-only pass's dithered vertex stage is the 3D pass's (mesh3d_dither.vert, which
+// gives Mesh3DVarying, by the same precise position), its fragment stage depth_dither.frag, which takes Mesh3DVarying.
+inline constexpr std::string_view kMesh3DDitherVertexSource = "mesh3d_dither.vert.hlsl";
+inline constexpr std::string_view kMesh3DDitherFragmentSource = "mesh3d_dither.frag.hlsl";
+inline constexpr std::string_view kMesh3DLinearDitherFragmentSource = "mesh3d_linear_dither.frag.hlsl";
+inline constexpr std::string_view kStandardDitherFragmentSource = "standard_dither.frag.hlsl";
+inline constexpr std::string_view kStandardLinearDitherFragmentSource = "standard_linear_dither.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitDitherFragmentSource = "standard_unlit_dither.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitLinearDitherFragmentSource = "standard_unlit_linear_dither.frag.hlsl";
+inline constexpr std::string_view kDepthDitherFragmentSource = "depth_dither.frag.hlsl";
+inline constexpr std::string_view kPrepassNormalDitherFragmentSource = "prepass_normal_dither.frag.hlsl";
 
 // ---- The full-screen pass (render-pipeline declaration section 14): one triangle, its vertices 0, 1, 2 (no vertex
 // input, no vertex uniform). Its fragment shader (PassFullscreen::shader) samples the pass's inputs at sampler slots
@@ -646,5 +694,22 @@ struct SsaoParameters final {
     std::uint32_t counts[4];
 };
 static_assert(sizeof(SsaoParameters) == 192);
+
+// A built-in material fragment shader's dithered variant by the plain one's name (ShaderName); empty: the name is none
+// of the six (a shader of the game's own, or not a material's), which has no dithered variant here.
+[[nodiscard]] constexpr std::string_view DitheredFragmentOf(const std::string_view name) noexcept {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 6> kDithered{{
+        {kMesh3DFragmentSource, kMesh3DDitherFragmentSource},
+        {kMesh3DLinearFragmentSource, kMesh3DLinearDitherFragmentSource},
+        {kStandardFragmentSource, kStandardDitherFragmentSource},
+        {kStandardLinearFragmentSource, kStandardLinearDitherFragmentSource},
+        {kStandardUnlitFragmentSource, kStandardUnlitDitherFragmentSource},
+        {kStandardUnlitLinearFragmentSource, kStandardUnlitLinearDitherFragmentSource},
+    }};
+    for (const auto& [plain, dithered] : kDithered) {
+        if (ShaderName(plain) == name) return ShaderName(dithered);
+    }
+    return {};
+}
 
 } // namespace GYO::Engine::Render::ShaderAbi

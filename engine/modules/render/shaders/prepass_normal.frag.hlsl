@@ -6,6 +6,7 @@
 
 float4 main(Mesh3DVarying input, bool front : SV_IsFrontFace) : SV_Target0
 {
+    GYO_VISIBILITY_RANGE_DITHER(input);
     float3 normal = dot(input.worldNormal, input.worldNormal) > 0.0f ? normalize(input.worldNormal) : float3(0.0f, 0.0f, 0.0f);
     if (!front) normal = -normal;
     return float4(normal * 0.5f + 0.5f, 1.0f);

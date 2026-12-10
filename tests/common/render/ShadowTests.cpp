@@ -146,8 +146,9 @@ TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its bui
 }
 
 TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads") {
-    CHECK_MESSAGE((sizeof(R::Instance3D) == 72 && Abi::kMesh3DFlagsOffset == 68 && Abi::kMesh3DFlagsLocation == 9 && Abi::kMesh3DColorOffset == 64),
-                  "[rd-abi-instance] world, colour, flags: 72 bytes, the earlier offsets kept, flags at location 9");
+    CHECK_MESSAGE((sizeof(R::Instance3D) == 76 && Abi::kMesh3DFlagsOffset == 68 && Abi::kMesh3DFlagsLocation == 9 && Abi::kMesh3DColorOffset == 64 &&
+                   Abi::kMesh3DVisibilityRangeOffset == 72 && Abi::kMesh3DVisibilityRangeLocation == 10),
+                  "[rd-abi-instance] world, colour, flags, visibility range (F2): 76 bytes, the earlier offsets kept, flags at location 9, the range at 10");
     R::ViewLighting view;
     view.shadowFiltering = GYO_SHADOW_FILTER_HARDWARE_2X2;
     view.viewDepth = {0.0F, 0.0F, 1.0F, 5.0F};
@@ -182,9 +183,9 @@ TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; t
     lit.samplers = 5;
     CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-shadows] its textures and the shadows it reads");
     lit.viewTextures = Abi::kAllViewTextures;
-    lit.samplers = 9;
+    lit.samplers = 10;
     CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-all] its textures and all the view's");
-    lit.samplers = 8;
+    lit.samplers = 9;
     CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) != nullptr, "[rd-abi-view-count] a sampler fewer than its textures and the view's it reads");
     lit.viewTextures = Abi::ViewTextureBit(Abi::kViewTextures);
     lit.samplers = 5;

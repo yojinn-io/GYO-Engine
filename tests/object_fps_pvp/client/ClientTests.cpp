@@ -2577,6 +2577,16 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     table(R"({"version": 2, "clips": {"Idle": {"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle", "clip": "Armature|Nothing"}}})");
     CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-clip-missing]");
     CHECK_MESSAGE(error.find("no clip 'Armature|Nothing'") != std::string::npos, error);
+    // A row neither a clip nor a non-empty array of clips, a clip without its library or its name: not read.
+    for (const auto& [row, named] : std::vector<std::pair<std::string, std::string>>{
+             {"[]", "role 'Idle' is an empty array"},
+             {R"("Armature|Idle")", "role 'Idle'"},
+             {R"({"clip": "Armature|Idle"})", "missing member model_asset_id"},
+             {R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle"})", "missing member clip"}}) {
+        table(R"({"version": 2, "clips": {"Idle": )" + row + "}}");
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-row-refused] " << row);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-viewmodel-row-refused] " << error << " names " << named);
+    }
 }
 
 // A first-person model of rigid parts on nodes (no skin): each part's node, or a node above it, is one the clips drive,
@@ -4929,17 +4939,17 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         }
         return at;
     };
-    // The Match's head at step t, posed with a state (cached: each is asked for many times); own: the character's own set.
+    // The Match's head at step t, posed with a state (cached: each is asked for many times); own: holding no weapon.
     std::map<std::tuple<std::uint64_t, std::size_t, bool>, Math::Vec3> heads;
     const auto headAt = [&](const std::uint64_t t, const std::size_t state, const bool own = false) {
         const auto key = std::make_tuple(t, state, own);
         const auto found = heads.find(key);
         if (found != heads.end()) return found->second;
         const HeldPose& held = states[state].held;
-        return heads[key] = HeadOf(ShapesOf(match, rival, t, own ? 0U : held.holding, held.change));
+        return heads[key] = HeadOf(own ? ShapesHeldAlong(match, rival, t, 0U) : ShapesOf(match, rival, t, held.holding, held.change));
     };
     // How far a head is from the Match's between the steps one either side of t - lag, each step's pose carried on in
-    // its state (stateOf: a step's state; own: the character's own set instead of the weapon's).
+    // its state (stateOf: a step's state; own: holding no weapon instead of the weapon).
     const auto apart = [&](const Math::Vec3 shown, const std::uint64_t t, const std::uint64_t lag, const auto& stateOf, const bool own = false) {
         float nearest = std::numeric_limits<float>::max();
         for (std::uint64_t at = t - lag - 1; at < t - lag + 1; ++at) {
@@ -4986,7 +4996,15 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
     // on its first step) over the steps either side, within one loop of the idle from here.
     const std::uint64_t dropAt = written.front() + 1;
     const Math::Vec3 drop = Math::Normalize(headAt(dropAt, 1) - headAt(dropAt, 0));
-    const double idleSeconds = C::RoleClip(*ShippedContent()->character, steady.holding, C::Clip::Idle)->duration;
+    // The loop of the idle the held set plays under the legs (the profile's first layer, standing still).
+    const C::CharacterRig& character = *ShippedContent()->character;
+    C::BodyPoser poser = C::MakeBodyPoser(character);
+    GYO::Engine::Animation::LayerFades fades;
+    sim::AnimationInput still;
+    still.holding = steady.holding;
+    const GYO::Engine::Animation::PlanSample idle =
+        C::ResolveBody(character, sim::Locomotion{}, still, fades, poser).layers.front().Entries().front().samples[0];
+    const double idleSeconds = character.clips[character.binding.clips[idle.clip]].duration;
     const auto loop = static_cast<std::uint64_t>(std::ceil(idleSeconds * 1e9 / static_cast<double>(kStep)));
     std::uint64_t across = TickOf(match) + 1;
     float most = 0.0F;
@@ -5029,6 +5047,39 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         CHECK_MESSAGE(lowered > kLowered, "[tp-client-lowered] the head goes down while the weapon is taken out");
         CHECK_MESSAGE(apart(seen[end - 1].head, seen[end - 1].tick, lag, standing) < kSame, "[tp-client-lowered] back once out");
     }
+}
+
+// The Client carries each other player's fades of the animation profile from frame to frame, as the Match keeps them
+// from step to step: a crouch brings the head down over several frames of the fade, not in one. (Made afresh each
+// frame, the fades would hold nothing to fade from, and the head would drop at once.)
+TEST_CASE("client: the other player's body fades from one rule to the next over frames, as the Match's does (pvp-profile)") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    const float clearance = setup.presentation->overhead.label->headClearanceMetres;
+    const auto head = [&] { return client.Get<PC::Overhead>(rival)->anchor.y - clearance; };
+    const float standing = head();
+    PW::PlayerInput crouch;
+    crouch.present = 1;
+    crouch.yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw;
+    crouch.Hold(PW::kHoldCrouch, true);
+    setup.otherInput = crouch;
+    std::vector<float> heads;
+    for (int i = 0; i < 120; ++i) {
+        setup.Frame();
+        heads.push_back(head());
+    }
+    const float crouched = heads.back();
+    const float drop = standing - crouched;
+    REQUIRE_MESSAGE(drop > 0.2F, "the crouch lowers the head: " << standing << " to " << crouched);
+    // Frames whose head is well between the two (the idles' own motion is far under a twentieth of the drop).
+    int between = 0;
+    for (const float h : heads) {
+        if (h < standing - 0.05F * drop && h > crouched + 0.05F * drop) ++between;
+    }
+    MESSAGE("the head drops " << drop << " m; frames between standing and crouched: " << between);
+    CHECK_MESSAGE(between >= 3, "[pvp-client-fades-kept] the crouch fades in over frames");
 }
 
 TEST_CASE("client: overhead: the other player hit many times still has no health bar") {
