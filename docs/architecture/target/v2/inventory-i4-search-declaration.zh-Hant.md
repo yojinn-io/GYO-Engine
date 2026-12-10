@@ -14,6 +14,8 @@
 
 修訂 4（2026-12-10）：**Q1 定案 C**（使用者 side chat 2026-12-10「照建議，選 C，操作上實際和B差不多，但是成本卻低了好多。」，主會話轉、HANDOFF `v8-arch-gyo2-1210-475-i4-search-q1-c`）。內文「（Q1 選 C）」的段照做，A、B 的分支不做。記下 I4-death Q2 定 D 的預告（新 set `ItemMoveSet`，待它核准後通知）。改第 0、9.3、10.1 節。
 
+修訂 5（2026-12-10）：對齊卡 1（焦點卡 #473）第 3.8 節的定案：正在搜屍體時，焦點卡顯示「調べている」（不寫鍵：屍體再按 E 不做事）。翻找的提示（`prompt.search`、`prompt.searching`）由本批和卡 1 之中後合併的一方加成 line。不是新的使用者決定。改第 4.8、8.1 節。
+
 ---
 
 ## 0. 結論先講
@@ -193,7 +195,11 @@ rules/search_rules.json   { "version": 1, "seconds": 0.5, "order": "slots" }
 
 ### 4.8 Client
 
-- **提示**（`GroundView.cpp` 的 `PromptPickups`）：焦點是搜的對象 → 「[E] 調べる 名字」；（Q1 選 C）自己的 `Searching.holder` 就是焦點 → 照現在的「[E] 拾う 名字」／「持ちきれない 名字」。Client 看不到容器的內容，「放不放得下」照它自己的子樹高度算（同 I4-move）。
+- **提示**（`GroundView.cpp` 的 `PromptPickups`；照卡 1 #473 第 3.8 節的對照表）：
+  - 焦點是搜的對象，自己沒在搜它 → 「[E] 調べる 名字」（`prompt.search`）。
+  - 焦點是地上的容器，自己的 `Searching.holder` 就是它 → 照現在的「[E] 拾う 名字」／「持ちきれない 名字」（Q1 C：再按 E 整個撿起）。
+  - 焦點是屍體，自己正在搜它 → 「調べている」（`prompt.searching`，不寫鍵：屍體再按 E 不做事，寫鍵會誤導；修訂 5）。屍體的名字那一行由 I4-death 定。
+  - 誰加 line：卡 1 先合，本批把 `prompt.search`、`prompt.searching` 加進 `ui/lines.json` 與 `present/UiLines`；本批先合，先寫死字串，卡 1 後合時改成 line（卡 1 第 3.7、3.8 節）。Client 看不到容器的內容，「放不放得下」照它自己的子樹高度算（同 I4-move）。
 - 給 I4-ui 讀的：自己玩家的 `Searching`、`Revealed`（4.2）；翻出的件本身照一般的複製出現在 Client 上（`ItemIn` 指到 holder）。
 - **右欄什麼時候有**（給 I4-ui）：自己的 `Searching.holder != 0` 時，畫那個 holder。翻出的件和自己放進去的件，照一般的複製出現在 Client 上；沒翻出的件 Client 上根本沒有。`Searching` 不見就收起右欄。`Revealed` 留著只是讓人回來時不必重翻，不代表還拿得到。
 - **關背包時不送任何東西**（Q2 推薦 A）。按 E 開始搜時也不能自動打開背包：背包開著時 E 不讀（I4-ui 第 4.1 節），自動打開會讓 Q1 C 的「再按 E 撿起」按不到。I4-ui 若要自動打開，撿起整個就得改成在畫面上做（另議）。要不要加「Tab で中身を見る」這類提示，由 I4-ui 和卡 1 決定。
@@ -268,7 +274,7 @@ T1、T2 是時間，量在這台 Mac（Intel，與 G-12 不同機器時兩者都
 | `tests/object_fps_pvp/InventoryRulesTests.cpp`、`world/RuleLayerTests.cpp` | `search_rules.json`：缺 `seconds`、非正數、`order` 不認得、多的鍵、版本不對都是讀檔錯誤；兩端必填；進 `rulesDigest` |
 | `tests/object_fps_pvp/ConfigTests.cpp` | `match.json` 第 2 版：缺 `replication`、`spawn_bytes_per_tick` 非正整數、第 1 版都是讀檔錯誤 |
 | `tests/object_fps_pvp/world/HandInTests.cpp`（codec 段） | `NotRevealed` 的來回；（Q2 B）`StopSearch` 的來回；`Searching`、`Revealed` 的 codec 來回 |
-| `tests/object_fps_pvp/client/ClientTests.cpp` | 焦點是地上的背包時提示「[E] 調べる」；（Q1 C）正在搜它時提示「[E] 拾う」 |
+| `tests/object_fps_pvp/client/ClientTests.cpp` | 焦點是地上的背包時提示「[E] 調べる」；（Q1 C）正在搜它時提示「[E] 拾う」；（屍體一案，I4-death 合併後）正在搜屍體時提示「調べている」、沒有鍵 |
 | `PickupTests.cpp` | Q1 選 A／C 時照第 7 節改；守恆（`[pu-conservation]`）的隨機操作加搜、搜中拿 |
 
 ### 8.2 突變（D184：只跑相關的）
