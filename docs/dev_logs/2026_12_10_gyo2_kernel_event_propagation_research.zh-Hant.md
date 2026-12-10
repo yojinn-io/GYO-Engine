@@ -22,3 +22,10 @@ Owner：「研究卡」Kernel 事件傳播（GYO2 主會話 2026-12-10 開）。
 ## 時間
 
 約 2.5 h（估 4–6 h）。
+
+## 決定之後：研究頁修訂 1 與事前宣告修訂 0
+
+- 使用者定 Q1＝D、Q2＝不可、Q3＝承諾（原話「Q1 D、Q2 不可（把交給System處理寫到文檔中。）、Q3 承諾」，HANDOFF `v8-arch-gyo2-1210-481-propagation-d-noedit-order`，主會話轉交）。
+- 研究頁修訂 1：記下決定與比過的選項；第 4 節「逐層改數值」改成交給 System（使用者要求寫進文件）；UI 那一段照 #482 的 B（每個元素一個實體）改寫。
+- 事前宣告 `docs/architecture/target/v2/kernel-event-propagation-declaration.zh-Hant.md` 修訂 0（`v8-arch-gyo2-kernel-event-propagation`）：介面（`PropagateAlong`、`StopPropagation()`、`OriginalTarget()`、`TriggerOptions`）、語意、環回 `PropagationCycle`、沿未登記的關係用既有 R-E4、DI-KS 10 草稿（含「交給 System」一段）、RC 31～33、System 契約說明頁第 21 節（實作時寫）、16 案與 13 條突變、子批 0～5、實作 13 h。
+- 查過：J-18、J-20、`InitialValueTests.cpp:651` 的 golden 登記裡沒有事件，加 `EventInfo::propagateAlong` 預期不改 golden（第 0 步實測）；Engine 的 Module 與遊戲目前沒有登記推送式事件或 observer。

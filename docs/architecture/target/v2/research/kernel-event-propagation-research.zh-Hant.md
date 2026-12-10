@@ -1,8 +1,14 @@
-# Kernel 推送式事件的傳播：研究頁（修訂 0）
+# Kernel 推送式事件的傳播：研究頁（修訂 1，已定）
 
 Owner：「研究卡」Kernel 事件傳播（GYO2 主會話 2026-12-10 開，回報主會話）。分支 `claude/gyo2-kernel-event-propagation-9241d9`，開向 `gyo2`。研究 Opus 5.5／high；flecs 與 Unity Entities 的偵察交給一個子 agent（general-purpose，Opus／high，只讀），結論中的關鍵引用由本卡抽查過（第 1.2 節註）。
 
-**只研究、不實作。** 本頁交使用者選定之後，本卡直接寫事前宣告（第 7 節是範圍草案）。
+**只研究、不實作。** 事前宣告：[`kernel-event-propagation-declaration.zh-Hant.md`](../kernel-event-propagation-declaration.zh-Hant.md)（`v8-arch-gyo2-kernel-event-propagation`）。
+
+**已定（修訂 1，2026-12-10）**：使用者原話（side chat `local_45789bd7`，主會話轉交並在 transcript 核對；之前使用者問過「Q2不能改，還有收益嗎？」）：「Q1 D、Q2 不可（把交給System處理寫到文檔中。）、Q3 承諾」（HANDOFF `v8-arch-gyo2-1210-481-propagation-d-noedit-order`）。
+- **Q1＝D**：事件型別宣告沿一種關係傳播（預設 `ChildOf`，也可用作者登記的關係）；`StopPropagation()` 停；單次觸發可以不傳。比過：A Bevy `Traversal` 泛型（約 20 h）／B 只 `ChildOf`（約 14 h）／C flecs 式 observer 端 up（方向相反，不推薦）。
+- **Q2＝不可**：傳播途中不能改事件內容。side chat 提過的折衷「同一跳只允許一個 observer 改」（+2～3 h）沒採用。**使用者要求寫進文件**：沿路逐層改數值的計算（例：傷害經護甲減 30%、護盾吸收 10 點）交給 System——用 `Message` 排在 schedule 裡，先後確定，Match 端有決定性；傳播只負責通知（每層各自反應、中途攔下、掛在父上收子孫的事件）。寫法見第 4 節「逐層改數值」。
+- **Q3＝承諾**「目標 → 父 → 父的父」的順序；同一跳內照舊不承諾；不算觸發 RC 21（第 5.2 節）。
+- **連帶**：UI 節點模型選 B（`v8-arch-gyo2-1210-482-ui-node-model-b`：載入後每個 UI 元素一個實體、`ChildOf` 接成樹），picking 的 Trigger 從被指的元素開始、走完整條路；第 4 節的 UI 那一段照此改寫。
 
 **起點**（HANDOFF `v8-arch-gyo2-1210-479-q2-c-and-kernel-propagation`、`-1210-479-order-b-kernel-first`）：picking 研究 #479 的 Q2 使用者選 C——picking 的事件兩種都發，`Message`＋路徑，加上 Trigger 到 target 並沿 `ChildOf` 往父傳播。原話：「Engine 和 Bevy 一樣的設計，2種都有，你去查一下文檔。這個是特別提過的。」「不是要完全抄，是看別人背後的取捨，再看我們自己。我們已經有了和Bevy的機制，那麼可以參考來完善設計。」「我選C，Kernel 要補「沿 ChildOf 傳播」」。先後選 B：本卡（與之後的 Kernel 實作批）合併後 picking 才開 P2，在 I4-ui #474 第二段的關鍵路徑上。
 
@@ -15,7 +21,7 @@ Owner：「研究卡」Kernel 事件傳播（GYO2 主會話 2026-12-10 開，回
 - **observer 中途記的變更不影響這一次傳播的路徑**：observer 只能記延後變更（不准帶 `ExclusiveWorld`），所以一次傳播走完之前，階層不動。這和 Bevy（observer 拿 `DeferredWorld`）、flecs `script.input`（送之前先讀父）一樣。
 - **回滾不用新的原語**：推送式事件不進快照、重跑時重新觸發（游標宣告 3.3）；傳播的路徑只由 World 裡的關係與事件決定，重跑走出同一條路。
 - **估時**：D 的實作批約 15 h（第 7 節）；A 約 20 h；B 約 14 h；C 不估（不推薦，第 3 節）。
-- **要使用者判的**：Q1 選項（推薦 D）；Q2 傳播途中可不可以改事件內容（Bevy 可以；推薦不可以）；Q3 確認「一跳一跳的先後」對作者承諾、不算觸發 RC 21（推薦承諾）。第 6 節。
+- **要使用者判的**：Q1 選項（推薦 D）；Q2 傳播途中可不可以改事件內容（Bevy 可以；推薦不可以）；Q3 確認「一跳一跳的先後」對作者承諾、不算觸發 RC 21（推薦承諾）。第 6 節。**修訂 1：三件都照推薦定案**（開頭「已定」）。
 
 ---
 
@@ -235,7 +241,7 @@ picking 研究頁修訂 4（`93c42b795`，第 4.4 節「picking 需要 Kernel �
 picking 其他相關的點：
 
 - 傳播的終點：走到 `ChildOf` 的頂（沒有父）就停；GYO 的視窗不是實體，不需要 Bevy 的視窗一跳（picking 研究 4.4 已寫）。
-- UI 那一段（Q1 甲）：Trigger 的目標是 UI 的根實體，Kernel 從根往上；元素在事件的 `path` 裡。Kernel 的形狀不受 Q1 影響。
+- UI 那一段：修訂 1 起 UI 節點模型是 B（每個元素一個實體、`ChildOf` 接成樹），Trigger 的目標是被指的元素，Kernel 沿 `ChildOf` 走完元素樹再往上到 UI 的根與其祖先。（修訂 0 寫的是 (甲)：從 UI 的根開始、元素在 `path` 裡。）Kernel 的形狀不受 Q1 影響。
 - observer 想知道是哪個子孫被點：`OriginalTarget()`（或 picking 事件自己帶的 `path`）。
 
 **第二個例子：受傷從部位傳到角色**（Bevy 範例 `examples/ecs/observer_propagation.rs` 就是盔甲 → 哥布林）：
@@ -243,7 +249,8 @@ picking 其他相關的點：
 - 部位在角色的 `ChildOf` 下（例：骨架的子實體）：`Damaged` 宣告 `PropagateAlong = ChildOf`；從部位往上經過中間的骨頭到角色。角色的 observer 用 `Query<Health>` 篩 `Target()`，中間沒有 `Health` 的跳過。
 - 部位不在角色的 `ChildOf` 下（例：怪物的 hitbox 是獨立實體，用作者的關係 `HitboxOf` 指向本體）：D 宣告 `PropagateAlong = HitboxOf` 即可；B 做不到，要部位的 observer 自己轉送。
 - 盔甲擋下：部位的 observer 呼叫 `StopPropagation()`。
-- **盔甲減傷再往上**（Bevy 範例改事件的 `damage`）：Q2 推薦事件唯讀，所以寫法是 (a) 角色的 observer 用 `OriginalTarget()` 讀部位的盔甲自己算；或 (b) 部位的 observer 停止、用 `Commands::Trigger` 送一則減過的 `Damaged` 給角色（下一輪送）。
+- **逐層改數值**（Bevy 範例在傳播途中改事件的 `damage`）：**修訂 1，使用者定 Q2＝不可，計算交給 System。** 命中時寫一則 `Message`（例 `HitLanded{part, amount}`），一個排在 schedule 裡的 System（例 `ApplyDamage`）讀它，自己沿 `ChildOf`（或 `HitboxOf`）從部位走到角色，依寫死在程式裡的先後算：護甲減 30%、護盾吸收 10 點、扣血。先後在一個函式裡、看得見；System 排在 schedule 裡，Match 端每次跑都一樣（決定性）。算完要「通知」的，再 Trigger 一則唯讀的事件（例 `DamageTaken{amount}`）沿路傳：部位播受擊、角色的 UI 閃紅、盾牌擋下時 `StopPropagation()`。傳播只負責通知（每層各自反應、中途攔下、掛在父上收子孫的事件），不負責沿路改值。
+  - 修訂 0 寫過的兩種替代（角色的 observer 用 `OriginalTarget()` 自己算；部位的 observer 停止、`Commands::Trigger` 一則減過的事件給角色）技術上可行，但計算散在 observer 裡；照使用者的決定，計算放 System。
 - PvP 權威端：傳播的路徑只由 World 決定，同樣的輸入走同樣的路；重跑重新觸發，observer 讀「重跑中」自己判斷（游標宣告 3.3），不用新的原語。
 
 ---
@@ -264,7 +271,7 @@ picking 其他相關的點：
 | 推送式不進快照、重跑重新觸發 | 游標宣告 3.3、3.4（統合 15.1） | 不用回滾原語 |
 | 關係「不定義內容，只提供機制」，作者可登記多種 | 使用者 2026-11-29（`kernel-relationship-general`） | D 的「作者的關係也可以」 |
 | GYO 的視窗不是實體 | 現況（`engine/modules/window/include/engine/window/Window.hpp:84-128`，事件是 Message） | D 夠用、不需要 A 的視窗一跳 |
-| UI 元素不是實體（Q1 待定） | UI 節點模型研究卡（`-1210-ui-node-model-research`） | 只影響 picking 從哪裡開始 Trigger，不影響 Kernel 的形狀 |
+| UI 元素是實體（修訂 1：Q1＝B） | 使用者 2026-12-10（`-1210-482-ui-node-model-b`） | 只影響 picking 從哪裡開始 Trigger（被指的元素），不影響 Kernel 的形狀 |
 
 ### 5.2 RC 21 的讀法（第 6 節 Q3）
 
@@ -276,7 +283,7 @@ Bevy 的傳播常和「盯著某個實體的 observer」（`EntityWorldMut::obse
 
 ---
 
-## 6. 給使用者的問題
+## 6. 給使用者的問題（修訂 1：Q1＝D、Q2＝不可、Q3＝承諾，已定）
 
 **Q1 選項**：A（Bevy `Traversal` 泛型）／B（只 `ChildOf`）／C（flecs 式 observer 端 up）／**D（沿一種關係，預設 `ChildOf`）——推薦 D**。理由與比較在 3.4、3.5。
 
@@ -356,3 +363,4 @@ Bevy 的傳播常和「盯著某個實體的 observer」（`EntityWorldMut::obse
 ## 8. 修訂紀錄
 
 - 2026-12-10 修訂 0：初版。讀 Bevy、flecs、Unity Entities 的源碼與 GYO Kernel 的程式；四個選項、推薦 D；三個問題；實作批範圍草案。
+- 2026-12-10 修訂 1：記下使用者的決定（Q1＝D、Q2＝不可、Q3＝承諾，HANDOFF `v8-arch-gyo2-1210-481-propagation-d-noedit-order`）；第 4 節「逐層改數值」改寫成交給 System（使用者要求寫進文件）；UI 那一段照 #482 的 B 改寫；連到事前宣告。
