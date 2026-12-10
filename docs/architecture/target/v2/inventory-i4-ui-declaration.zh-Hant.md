@@ -26,6 +26,8 @@
 
 修訂 10（2026-12-10）：**修訂 9（`0223fbe29`）動工前核准**，含第 9.2 節 17 條；PR 選 A（兩段同一個 PR，第一段不先合）。使用者原話：「格名翻譯一起補上，核准 #474 動工，PR 選 A」（side chat 2026-12-10，主會話核對；HANDOFF `v8-arch-gyo2-1210-approve-474-start`）。補上格名翻譯（使用者已定的補充，不再交核准）：第 4.2、4.4 節、第 7 節加一個測試列與一個突變、第 2 步 0.75 → 0.85 天；加第 9.4 節（後續，不擋動工）。
 
+修訂 11（2026-12-11）：I4-search #475 已合併（gyo2 `58fa26f0a`）。它交給 I4-ui 的兩件：(1) `Searching` 每個玩家都有、`holder == 0`＝沒在搜，第 4.6 節本來就照這個讀，不改；(2) `Revealed` 要不要繼續送到 Client，判在新的第 9.1 節 Q4（推薦 A：不送），要使用者決定（改 I4-search 已合併的 wire 與一條測試的判定）。Q4 選 A 時第 5 步 0.5 → 0.75 天。
+
 ---
 
 ## 0. 結論先講
@@ -211,6 +213,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 ## 6. 判定與比對值
 
 - **不改既有測試的判定**，除了 Tab：`ControlsTests.cpp` 裡「Tab 放開／拿回指標」的案例要改成「Tab 不動指標」——這是使用者改了 Tab 的意思（`-i4-ui-tab-cursor-drag`），照「改判定的檢證」五點寫在實作 PR：①原本守的性質（Tab 能放開指標）②緩的面（Tab 不再放開）③緊的面（背包頁測 Tab 開關）④放開指標的性質仍由 Esc、失焦、框的案例守住 ⑤證據的測試名。
+- **（Q4 選 A）** `SearchTests.cpp` 的 `[pvp-i4s-public-state]` 裡 `CHECK(seesA.Get<PW::Revealed>(a) != nullptr)` 改成 `== nullptr`。改判定的檢證：(1) 原本守的性質：自己的搜尋狀態只送給自己的連線、別人的 Client 沒有；(2) 緩的面：自己的 Client 不再有 `Revealed`；(3) 緊的面：無；(4) 原性質由同一案例的其餘行繼續守（自己的 Client 有 `Searching`、別人的 Client 兩樣都沒有），「翻出的件送到、沒翻出的不送」由 `[pvp-i4s-show-revealed]`、`[pvp-i4s-show-all]` 守；(5) 證據：Client 端沒有讀 `Revealed` 的程式（第 9.1 節 Q4）。`HandInTests.cpp` 的 wire round-trip 拿掉 Revealed 那段（codec 刪了，沒有對象）。net 的協議 hash 會變（少一個複製的元件），這是 Q4 本身的後果。
 - `StashTests.cpp` 現有的 `PutAway`／`TakeOut` 案例照舊要過（存檔操作不改）；▲▼ 的 action 拿掉，若有測 action id 的案例照上面五點寫。
 - **核心 PvP**（`object_fps_pvp_core_script`）：腳本不按 Tab、不開背包；`res` 行與 coverage 行改前改後逐行相同。`rulesDigest`、net 的協議 hash 不變（本批不加規則、不加訊息）。
 
@@ -265,16 +268,16 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | 1 | 頁與輸入：`GamePage::Inventory`、Tab／Esc、Controls 拿掉 Tab、開著時遊戲輸入全停（現有的路）、不暫停、指標交回；ControlsTests、InventoryScreenTests 的頁段 | Opus／high | 0.4 天 |
 | 2 | 畫面：canvas、三欄的 binding（樹 → 格）、格名翻譯（`slot.*`）、等結果、結果與拒絕文字（`ui/lines.json`）、背包開著藏互動提示 | Opus／high | 0.85 天 |
 | 4a | tooltip：計時、翻邊、內容組字的純函式，呈現檔的值 | Opus／high | 0.25 天 |
-| 5 | 翻找的欄與進度（I4-search 合併後） | Opus／high | 0.5 天 |
+| 5 | 翻找的欄與進度（I4-search 已合併）；（Q4 選 A）`Revealed` 不送到 Client | Opus／high | 0.5 天（Q4 選 A：0.75 天） |
 | 6a | 存檔操作「放到指定格」、StashTests | Opus／high | 0.5 天 |
-| | 第一段小計 | | 2.5 天 |
+| | 第一段小計 | | 2.5 天（Q4 選 A：2.75 天） |
 | | **第二段（依賴 picking）** | | |
 | 3 | 操作：接 picking Module 的結果 → 拖放、Shift 拖的數量框、拖出去丟、拖著的框；`ClientItemRequests` 的 op 佇列 | Opus／high | 0.75 天 |
 | 4b | tooltip 接上 picking 的 hover | Opus／high | 0.25 天 |
 | 6b | 倉庫頁換成同一個元件與拖放 | Opus／high | 0.5 天 |
 | 7 | 突變、核心 PvP 改前改後、設計審查、純淨 Code Review、dev_log、實作狀態欄；L1 三平台（自己 dispatch、`gh run watch --interval 60`、只開一個）；合併前完整突變重跑 | 同左 | 0.75 天 |
 | | 第二段小計 | | 2.25 天 |
-| | 合計 | | 4.75 天（PR 選 A：兩段同一個 PR） |
+| | 合計 | | 4.75 天（Q4 選 A：5 天；PR 選 A：兩段同一個 PR） |
 
 第二段的 0.75＋0.25＋0.5 假設 picking Module 給得出「游標下的元素＋清單的第幾列」「拖的開始、放下（含放在任何元素之外）、取消」「hover」；研究卡的形狀出來後重核，不合就照停止條件 5。
 
@@ -287,7 +290,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 3. 既有測試要改判定才過（第 6 節列的以外）→ 停，照「改判定的檢證」寫明再交。
 4. 核心 PvP 的 `res` 行或 coverage 行改前改後不同 → 停，查原因。
 5. 卡 1、卡 2、I4-search、picking 研究卡的定案和本份引用的不合（例：卡 2 的位置 binding 不能跟游標；picking 認不出清單的第幾列）→ 停，交主會話。
-6. 任一步超過自己估時的 1.5 倍，或合計超過 7.1 天（4.75 × 1.5），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
+6. 任一步超過自己估時的 1.5 倍，或合計超過 7.1 天（4.75 × 1.5；Q4 選 A 時 7.5 天），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
 7. 需要 Linux 主機的步驟 → 等使用者說可以。
 
 ### 8.2 和其他卡碰不碰到同一批檔
@@ -340,6 +343,28 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | B | 背包開著時所有遊戲輸入停（現在任何框都是這樣） | 最簡單、和倉庫頁與商人一致；開背包＝停下 |
 
 交出時推薦 A（已改判）。當時的理由：撤離射擊的背包是在戰場上開的（倉庫頁、商人在安全屋）；成本只在 `present::Controls`，`PlayerInput` 不變。這題是手感的取捨、別家只有記憶可查，所以交使用者。
+
+**Q4　`Revealed` 要不要繼續送到 Client（I4-search 交來的，2026-12-11）**
+
+現況（gyo2 `ab62079b6`）：
+- `Revealed`（每個玩家一份：翻給它的件，每件記當時的最外層 holder，排序的 `(holder, item)` 清單）是權威端的決定資料。Match 用 `ShowPrivate<Revealed>` 只送給自己的連線（`PvpWorld.cpp:1546`、`Search.cpp:193`），每次變動整份重送（`RevealedCodec`，每筆 16 bytes，`Search.cpp:64-80`）。
+- Match 決定「誰看得到地上容器裡的哪一件」時讀的是 Match 自己的 `Revealed`（`PvpWorld.cpp:1533-1543`）；這條不受影響。
+- Client 端沒有任何程式讀 `Revealed`：`src/client`、`include/object_fps_pvp/client` 只讀 `Searching`（`GroundView.cpp:71`）。I4-ui 的右欄也不讀（第 4.6 節：沒翻出的件 Client 上根本沒有，Client 有的就是翻出的件與自己放進去的件）。
+- 清單會隨一場裡搜過的容器變長（holder 被撿走或不再可搜才忘），每翻出一件就整份重送一次。
+
+別家：
+- Bevy 生態 bevy_replicon：同步的單位是元件，預設變了就送整個值；集合型的元件可以選 `Diffable`，送差分、補不上時退回整份（`bevy_replicon/src/shared/replication/diff.rs:18-37`、`:319-345`）；看不看得到可以按實體或按元件決定（`visibility.rs:424-435`）。lightyear 也有同樣的 `Diffable`（`lightyear_replication::diffable`，`crates/tests/src/protocol.rs:18`）。兩家都是「Client 要用的才送，大集合才考慮差分」，沒有替沒人讀的資料做差分的例子。
+- 塔科夫類：閉源，查不到。記憶裡塔科夫沒搜的格顯示成灰色輪廓加「?」〔知，未確認〕，也就是 Client 知道格被佔、不知道是什麼——和我們的 N1（沒翻出的件整個不送）不同，不能直接對照。
+
+| | 選項 | 取捨 |
+|---|---|---|
+| **A** | 不送：拿掉 `net.Replicate<Revealed>` 與 `ShowPrivate<Revealed>`，`RevealedCodec` 跟著刪；權威端的 `Revealed` 照舊 | Client 沒有讀的人，送了只是頻寬；「翻出了什麼」Client 從件有沒有送來就知道。改 I4-search 已合併的 wire（少一個複製的元件）；`SearchTests` 的 `[pvp-i4s-public-state]` 裡「自己的 Client 有 `Revealed`」那行要改判定（照「改判定的檢證」五點）；I4-search 的 wire round-trip 測試與相關突變跟著拿掉 Revealed 那段 |
+| B | 照舊送整份 | 不動已合併的東西；頻寬隨搜過的容器數變大，換來的是沒人讀的資料 |
+| C | 改成差分（bevy_replicon 的 `Diffable` 那種） | 要在 Engine 的複製機制加差分（上段工作）；為一個沒人讀的元件做，不划算 |
+
+**推薦 A**。理由：別家的做法都是「Client 用得到才送」；我們的 Client 現在、I4-ui 之後都不讀它，「翻出了什麼」已經由件本身的複製表達（Match 讀自己的 `Revealed` 決定送哪些件）。之後若 Client 要顯示「這個容器搜過了」之類，再看那時要的是什麼（每個 holder 一個旗標，還是整份），不先為它送整份。
+- 做在哪：本批第 5 步（翻找欄）一起做，+0.25 天；改的是 `Search.cpp`、`PvpWorld.cpp`、`SearchTests.cpp`、`HandInTests.cpp` 與 `mutations.json` 的 I4-search 段。
+- 選 B 或 C：本批不動；C 要另開 Engine 的卡。
 
 ### 9.2 本卡自己判的（隨本份核准）
 
