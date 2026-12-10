@@ -54,7 +54,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 ```text
 Engine 機制
 ├─ 渲染管線（A 地基、B 材質與光照已合併，B3 是 #403）
-│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 已核准（第 1 波 C1）；C3 #468 2026-12-10 合併（`1f73e3115`），C2 接著做
+│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 已核准（第 1 波 C1）；C3 #468 2026-12-10 合併（`1f73e3115`）；C2 #484 2026-12-11 合併（`1a5d3eca9`）——**C 線四批完成**，剩 RC-C2-1（部分）、RC-C2-3～6 與下面的結構整理
 │  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 已核准（第 2 波，等 C1）
 │  ├─ high｜E 效果（E0 材質 shader 基盤、E1 粒子〔vertex shader 面向相機〕、E2 拖尾、E3 貼花〔等 C4〕）··· **已完成**：E0、E1 #418、E2 拖尾 #440、E2 效果材質 #446、E3 貼花 #478（2026-12-10）；剩的在〈後續小事〉與 RC-E0-4、RC-E1-7（未排）
 │  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
@@ -153,6 +153,7 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **render 突變目錄的三條基點問題**：`sm-linear-tonemapped`（lighting，基點就 stale，find 在 `standard_linear.frag.hlsl`）；`tm-colour-space-encoded`（hdr，基點就 stale，C3 已列）；`rv-array-plane-bound` 在 Metal 是 wrong_failure（驗證層先 abort），要不要加 `platforms` 屬改判定 | 渲染 C2 #484 合併前核准頁（2026-12-11） | 和「突變 runner 收斂」列同一次做，或下次動 render 突變目錄的卡；`platforms` 那條要附改判定的檢證 |
 | **素材授權不進包**：`assets/<遊戲>/LICENSES/`（字型以外的美術、音效素材授權）不在 T1b 的授權告示機制內，遊戲包裡沒有素材的授權告示 | 工具移植卡 T1b 宣告第 7.5 節第 5 點（2026-12-11） | 遊戲第一次做 release 包時；可沿用 T1b 的告示格式，由 asset 登記帶授權檔 |
 | **`voxel_map_editor` 的突變 expect 只指到測試案例名，沒指到守那個決定的斷言** | 工具移植卡 T1a 設計審查（只在 T1a dev_log）；2026-12-11 卡片殘留核對轉來 | 下次動 `voxel_map_editor` 測試或其突變表的卡 |
 | **「同一個檔案」的判定要 `core/os` 提供檔案身分比對**（現在工具用路徑比） | 工具移植卡 T1a（只在 T1a dev_log）；2026-12-11 卡片殘留核對轉來 | 工具 T2 抽共用 plugin 時，或別的 Module 也要判同一檔時；OS 層機制 |
@@ -163,7 +164,7 @@ Engine 機制
 | **Linux L1 工具鏈準備從約 80 秒變成 2123 秒，原因沒查** | #457 合併前核准頁（只記錄）；2026-12-11 稽核補登 | 下次動 `cross-platform.yml` 的 Linux job 或 L1 時間明顯變長時；先量再判 |
 | **gyo.ui 純淨 Code Review 的七條結構建議**：量測做成快取式、量與畫共用同一個文字請求、`EvaluateLayout` 只收窄的量測介面、`position` 改用 variant、版本門檻集中成表、截斷收成一個或下沉到 text、Shape／Layout 兩層快取（第 5 條照宣告 3.7 不採） | 卡 2 #472 合併前核准頁；HANDOFF `-1210-merge-472`；2026-12-11 稽核補登 | 做縱向容器時（目前沒有排批）；UI 節點 B #482 改寫繪製與文字框時先看哪些順手做 |
 | **CAPTURE 同類寫法不只 `FileWatchTests.cpp`**：file_watch 其他案、`world_asset`、`image` 的測試也是 `CAPTURE(ToString(...))` 回 `const char*` | gateway 卡 #470 最後回報；2026-12-11 稽核補登（接 `FileWatchTests.cpp` 那一列） | 和 `FileWatchTests.cpp` 那一列一起做 |
-| **渲染 C4 的結構整理**：照 `-1209-merge-465` 要等 C 線結束才列進來；先在這裡佔一列，C2 合併時由 C 卡把明細補齊 | #465 合併前核准頁；2026-12-11 稽核補登 | C 線（C2 #484）合併時 |
+| **渲染 C4 的結構整理**：照 `-1209-merge-465` 要等 C 線結束才列進來；C 線已於 2026-12-11 隨 C2 #484 結束，明細已請 C 卡對 `origin/gyo2` 補齊（補來前以 #465 核准頁為準） | #465 合併前核准頁；2026-12-11 稽核補登 | C 線（C2 #484）合併時 |
 | 突變 runner 自身的突變要不要從 5 條加到 8 條（多的 3 條對應 #459 純淨 Code Review 點出的三個決定；測試已守住，卡片看法是不必加）。資料：主會話共享筆記 `gyo2-mutation-crlf.zh-Hant.md` | 換行卡 #459 合併前核准資料（合併時未定；2026-12-10 卡片轉交，使用者原話「剩餘事項轉主會話」） | 和第 153 列「突變 runner 收斂」同一次做；屆時判斷要不要加 |
 | **`FileWatchTests.cpp` 的 `CAPTURE(OS::ToString(backend))` 在失敗 log 印成「1」**（第 153、176、209、225、266、297 行；`ToString` 回 `const char*`，`FileWatch.hpp:43`）：看不出是 Native 還是 Polling。原因未確認（推測 doctest 把 `const char*` 當指標或 bool 字串化，沒查 doctest 源碼、沒重現）；只影響診斷訊息、不影響判定；修法只動測試，先重現再改。證據：主 checkout `build/evidence/v8-arch-gyo2-gw-mut-filewatch/` | gw-mut-filewatch 卡（PR #470 合併後轉交，2026-12-10） | 下一次動 `tests/common/os` 的卡順手做 |
 | **已合併、預設值寫在程式裡的 Module 搬進資料檔**（`-1210-defaults-in-data-all-modules`）：已知一處——`ui.zh-Hant.md` UI-RC4：游標寬、組字底線粗、選取的透明度、文字框內縮、slider 幾何寫在 `UiRuntime.cpp`（照 master 的值）；同時改 UI-RC4 的文字（「有作者要換時才做成樣式」不再成立）。其他 Module 主會話沒有逐一掃，動到時由該卡查 | 使用者 2026-12-10 side chat（「選 B」） | 下次動到該 Module 時（UI 的話：UI 節點模型 B 的實作卡，或之後動 `UiRuntime.cpp` 的卡） |
