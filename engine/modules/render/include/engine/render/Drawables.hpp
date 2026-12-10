@@ -575,7 +575,7 @@ struct SkinPose final {
     std::vector<Math::Matrix4> nodes;
 };
 
-// Temporal anti-aliasing (render-pipeline D declaration section 3, Design Invariant RD-30; Bevy's
+// Temporal anti-aliasing (render-pipeline D declaration section 3, Design Invariant RD-31; Bevy's
 // bevy_anti_alias/src/taa).
 //
 // On a Camera3d: temporal anti-aliasing (Bevy's TemporalAntiAliasing, taa/mod.rs:114-130). The camera's 3D passes are

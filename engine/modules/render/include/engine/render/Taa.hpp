@@ -1,6 +1,6 @@
 #pragma once
 
-// A 3D camera's temporal anti-aliasing (render-pipeline D declaration section 3; Design Invariant RD-30), as Bevy's
+// A 3D camera's temporal anti-aliasing (render-pipeline D declaration section 3; Design Invariant RD-31), as Bevy's
 // bevy_anti_alias/src/taa has it (at 6a911653f; line numbers below are of taa/mod.rs unless named): a camera with
 // TemporalAntiAliasing (Drawables.hpp) draws its 3D passes with its projection moved by a subpixel jitter, its prepass
 // writes the motion of each pixel, and a TAA pass first in its PostProcess phase blends its current picture with its
