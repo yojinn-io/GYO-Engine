@@ -470,7 +470,7 @@ struct PointerHits final {   // a Message
 | Q4 hover 與焦點分開 | 否（語意，**已定 A**）；做法隨 Q1 | 分不分開、`hovered` 外觀、`focusVisible` 不依賴 Q1；放在 `UiRuntime` 還是實體上的 System，隨 Q1 |
 | Q4-補 選單的 hover 移動焦點 | 否（語意）；做法隨 Q1 | 同 Q4 |
 | Q5 拖的門檻 | 否（**已定 A**） | 純 `StepPicking` 的參數，值來自設定資料檔 |
-| Q6 2D／3D backend 放哪 | 否 | 2D、3D 的 target 本來就是實體 |
+| Q6 2D／3D backend 放哪 | 否（**已定 A**） | 2D、3D 的 target 本來就是實體 |
 | Q7 按鈕觸發時點 | 否（語意）；做法隨 Q1 | 同 Q4 |
 
 ### Q1　UI 元素被指時，target 的身分是什麼
@@ -572,7 +572,9 @@ struct PointerHits final {   // a Message
 
 修訂 1 之後所有 `gyo.ui` 畫面都走 picking，`world_ui` 一定依賴 `world_picking`，UI 的 backend 放在 `world_ui` 裡（同 Bevy 的 `bevy_ui`）；這一點不再是選項。剩下的問題是 2D、3D：
 
-- **A（推薦）：`sprite_picking`、`physics_picking` 各一個獨立小單位；這條線做 P1～P6**，順序 P1～P3（解 I4-ui）→ P4（一般畫面）→ P5、P6。
+**已定：A（2026-12-10）**。使用者原話「選 A」（side chat，主會話轉交並核對，HANDOFF `v8-arch-gyo2-1210-479-q6-a-backend-units`）；使用者沒有另外說明理由。side chat 給的理由：Bevy 放在提供者並用 feature 開關、uGUI 的 Raycaster 是元件，共同點是不用的人不付成本；GYO 沒有 feature 開關，B 會讓沒有指標的 Match 也帶 picking；A 用獨立單位達到同樣效果（AGENTS §1-8）；C 缺少 2D／3D／UI 共用的證據。下面保留決定前的選項與取捨。
+
+- **A（已選）：`sprite_picking`、`physics_picking` 各一個獨立小單位；這條線做 P1～P6**，順序 P1～P3（解 I4-ui）→ P4（一般畫面）→ P5、P6。
 - **B：放進各自的提供者**（2D 放進帶 `Sprite` 的那一側，3D 放進 `physics_3d` 的 World 端）。
 - **C：只做 UI**（P1～P4），2D、3D 的 backend 等有點名的產品再做。
 - **對照**：Bevy 的 backend 在各提供者的 crate 裡、用 feature 開關（`bevy_sprite/src/picking_backend.rs`、`bevy_picking/src/mesh_picking`），等於「放在提供者，但可關」；uGUI 的 Raycaster 是元件、掛了才有。GYO 的單位沒有 feature 開關。
@@ -611,3 +613,4 @@ struct PointerHits final {   // a Message
 - 2026-12-10 Q4＝A（hover 與焦點分開）記為已定；Q3 補記 Bevy 分兩層的原因（讀源碼核對，更正「`pressing` 沒公開」為「公開的 Resource，但只是事件系統的快取」）。
 - 2026-12-10 修訂 5：新增 Q4-補（選單 hover 移動焦點，推薦 A：canvas 欄位 `hover_moves_focus`），對照 Godot `PopupMenu`／`ItemList`、APG menubar、uGUI、CommonUI、Bevy；第 6.3 節補例外。（Q3、Q4 的決定與補記見上兩列，與本修訂一起推送。）
 - 2026-12-10 修訂 6：Q5＝A 已定；picking 的預設值放在資料（新增第 4.6 節：`picking.settings.json`、`ui_pointer.defaults.json`，Engine 那份放進程式、作者逐欄覆蓋、程式碼不寫數字）；第 4.2、4.5 節、Q4-補、Q7、第 8 節照改；P2 11 h、P4 13 h，合計約 49 h。
+- 2026-12-10 Q6＝A（`sprite_picking`、`physics_picking` 各自獨立，這條線做完 P1～P6）記為已定。
