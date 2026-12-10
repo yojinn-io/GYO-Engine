@@ -7,6 +7,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -258,10 +259,13 @@ std::array<ShadowView, 6> CubeFaceViews(const Math::Vec3 position, const float n
 
 ShadowView SpotShadowView(const Math::Vec3 position, const Math::Vec3 direction, const float outerAngle, const float nearZ, const float farZ) {
     GYO_ASSERT(nearZ > 0.0F && nearZ < farZ && "a spot light's near plane past 0 and below its far plane");
-    // Any axis across the direction, then the left-handed basis (right x up = forward), as ExtractLight's.
-    const Math::Vec3 across = std::abs(direction.y) < 0.99F ? Math::Vec3{0.0F, 1.0F, 0.0F} : Math::Vec3{1.0F, 0.0F, 0.0F};
-    const Math::Vec3 right = Math::NormalizeOrZero(Math::Cross(across, direction));
-    const Math::Vec3 up = Math::Cross(direction, right);
+    // The basis around the direction (right x up = forward) continuous everywhere but straight along -Z: Duff et al.'s
+    // (2017), as Bevy's orthonormalize (spot_light.rs:193-199) and Shadows.hlsli's PointShadowBasis.
+    const float sign = direction.z >= 0.0F ? 1.0F : -1.0F;
+    const float a = -1.0F / (sign + direction.z);
+    const float b = direction.x * direction.y * a;
+    const Math::Vec3 right{1.0F + sign * direction.x * direction.x * a, sign * b, -sign * direction.x};
+    const Math::Vec3 up{b, sign + direction.y * direction.y * a, -direction.y};
     return ViewOf(BasisAt(position, right, up, direction), Math::MakePerspective(2.0F * SpotViewAngle(outerAngle), 1.0F, nearZ, farZ));
 }
 
@@ -271,18 +275,16 @@ Math::Vec2 DepthOfDistance(const float nearZ, const float farZ) noexcept {
     return Math::Vec2{projection.values[10], projection.values[14]};
 }
 
-bool Reaches(const ShadowCaster& caster, const Math::Vec3 position, const float range, const ShadowView& view) noexcept {
+bool Reaches(const ShadowCaster& caster, const Math::Sphere& reach, const ShadowView& view) noexcept {
     if (!caster.lightBounds) return true;
-    const Math::Vec3 nearest = Math::ClosestPoint(position, *caster.lightBounds);
-    const Math::Vec3 apart = nearest - position;
-    return Math::Dot(apart, apart) <= range * range && Math::Intersects(view.frustum, *caster.lightBounds);
+    return Math::Overlaps(reach, *caster.lightBounds) && Math::Intersects(view.frustum, *caster.lightBounds);
 }
 
 PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const std::span<const ExtractedMaterial> materials, const ShadowView& view,
-                        const Math::Vec3 position, const float range, const TextureId target, const std::uint32_t layer,
+                        const Math::Sphere& reach, const TextureId target, const std::uint32_t layer, const Math::Vec3 lodPosition,
                         const std::span<const Math::Vec4> visibilityRanges) {
-    return DepthPassOf(casters, materials, view.clipFromWorld, view.worldFromView, target, layer, position, visibilityRanges,
-                       [&](const ShadowCaster& caster) { return Reaches(caster, position, range, view); });
+    return DepthPassOf(casters, materials, view.clipFromWorld, view.worldFromView, target, layer, lodPosition, visibilityRanges,
+                       [&](const ShadowCaster& caster) { return Reaches(caster, reach, view); });
 }
 
 CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& lights) {
@@ -327,14 +329,28 @@ void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, const Te
     lighting.shadows = shadowArray;
 }
 
-PunctualShadowPlan PlanPunctualShadows(const ExtractedLights& lights, const std::uint32_t firstSpotLayer) {
+PunctualShadowPlan PlanPunctualShadows(const std::span<const ExtractedCamera> cameras, const ExtractedLights& lights, const std::uint32_t firstSpotLayer) {
     PunctualShadowPlan out;
+    std::set<const ExtractedLight*> seen;
+    const ExtractedCamera* lodOrigin = nullptr;
+    for (const ExtractedCamera& camera : cameras) {
+        if (!camera.is3d || !camera.computed.valid || !camera.view.valid) continue;
+        std::uint64_t ignored = 0;
+        for (const ExtractedLight* light : PointLightsFor(camera, lights, ignored)) seen.insert(light);
+        const auto rank = [](const ExtractedCamera& c) { return std::pair{c.target.has_value(), c.entity}; };
+        if (lodOrigin == nullptr || rank(camera) < rank(*lodOrigin)) lodOrigin = &camera;
+    }
+    if (lodOrigin != nullptr) {
+        if (const std::optional<Math::Matrix4> worldFromView = Math::Inverse(lodOrigin->view.viewFromWorld)) {
+            out.lodPosition = Math::TransformPoint(*worldFromView, Math::Vec3{});
+        }
+    }
     std::vector<const ExtractedLight*> points;
     std::vector<const ExtractedLight*> spots;
-    for (const ExtractedLight& light : lights.lights) {
-        const auto* shadow = std::get_if<ExtractedPunctualShadow>(&light.shadow);
-        if (shadow == nullptr || !(shadow->nearZ > 0.0F && shadow->nearZ < light.range)) continue;
-        (light.kind == LightKind::Point ? points : spots).push_back(&light);
+    for (const ExtractedLight* light : seen) {
+        const auto* shadow = std::get_if<ExtractedPunctualShadow>(&light->shadow);
+        if (shadow == nullptr || !(shadow->nearZ > 0.0F && shadow->nearZ < light->range)) continue;
+        (light->kind == LightKind::Point ? points : spots).push_back(light);
     }
     const auto byEntity = [](const ExtractedLight* a, const ExtractedLight* b) { return a->entity < b->entity; };
     std::stable_sort(points.begin(), points.end(), byEntity);

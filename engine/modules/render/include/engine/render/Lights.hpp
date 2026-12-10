@@ -306,9 +306,13 @@ struct PunctualShadow final {
 // :1256-1267: the same lights are kept from frame to frame when there are too many), at most kMaxPointLights; the
 // lights past those are left out and added to dropped. Its camera's position and exposure, its ambient light (its own,
 // else the global one) and its tonemapping curve. A point or spot light with a shadow this frame (shadows, by entity:
-// PlanPunctualShadows's, in entity order) holds it.
+// PlanPunctualShadows's, in entity order; empty: none) holds it.
 [[nodiscard]] ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped,
-                                     std::span<const PunctualShadow> shadows = {});
+                                     std::span<const PunctualShadow> shadows);
+
+// The point and spot lights LightsFor gives one 3D camera, in its order (index i is ViewLighting::points[i]); the ones
+// it leaves out past kMaxPointLights are added to dropped. PlanPunctualShadows draws shadows for these lights only.
+[[nodiscard]] std::vector<const ExtractedLight*> PointLightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped);
 
 // The directional lights LightsFor gives one 3D camera, in its order (those whose layers it shares a bit with, by
 // source entity, at most kMaxDirectionalLights): index i is ViewLighting::directional[i].

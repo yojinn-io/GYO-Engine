@@ -28,6 +28,7 @@
 
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Frustum.hpp"
+#include "engine/math/geometry/Sphere.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -129,15 +130,15 @@ struct ShadowView final {
                                       std::span<const Math::Vec4> visibilityRanges = {});
 
 // Whether a caster of a point or spot light (CastersFor's in world space: lightFromWorld the identity) reaches one of
-// its views: its bounds meet the light's range's sphere around position and the view's frustum (Bevy culls each view
-// by the sphere, then by its frustum, bevy_light/src/lib.rs:589-640,680-728); one without bounds reaches every view.
-[[nodiscard]] bool Reaches(const ShadowCaster& caster, Math::Vec3 position, float range, const ShadowView& view) noexcept;
+// its views: its bounds meet the light's reach (its range's sphere around it) and the view's frustum (Bevy culls each
+// view by the sphere, then by its frustum, bevy_light/src/lib.rs:589-640,680-728); one without bounds reaches every view.
+[[nodiscard]] bool Reaches(const ShadowCaster& caster, const Math::Sphere& reach, const ShadowView& view) noexcept;
 
-// The depth-only pass drawing one view of a point or spot light (at position, of range) on one layer of target: as the
-// cascade's, its draws the casters that reach the view (Reaches), its view the light's; its lodPosition the light's (a
-// view the cameras share has no camera to pick a level of detail by).
+// The depth-only pass drawing one view of a point or spot light (of reach) on one layer of target: as the cascade's,
+// its draws the casters that reach the view (Reaches), its view the light's, and lodPosition the position its meshes
+// pick a level of detail by (PunctualShadowPlan::lodPosition).
 [[nodiscard]] PassDepth ShadowPassFor(std::span<const ShadowCaster> casters, std::span<const ExtractedMaterial> materials, const ShadowView& view,
-                                      Math::Vec3 position, float range, TextureId target, std::uint32_t layer,
+                                      const Math::Sphere& reach, TextureId target, std::uint32_t layer, Math::Vec3 lodPosition,
                                       std::span<const Math::Vec4> visibilityRanges = {});
 
 // One camera's shadowed directional lights this frame: for each, its index in the camera's ViewLighting::directional
@@ -193,24 +194,29 @@ struct PlannedPunctualShadow final {
 
 // The frame's point and spot lights' shadows: the lights drawn (point lights by entity, then spot lights by entity),
 // each light's shadow as a view holds it (LightsFor's, by entity), the cubes and the layers of the shadow array they
-// take, and the lights left without a shadow because there was no room.
+// take, the lights left without a shadow because there was no room, and the position their passes' meshes pick a
+// level of detail by: one camera's, as Bevy's shadow LOD origin (bevy_light/src/lib.rs:751-800; the views are shared,
+// so one camera decides): the valid 3D camera drawing on the main target with the least source entity, else the valid
+// 3D camera with the least source entity.
 struct PunctualShadowPlan final {
     std::vector<PlannedPunctualShadow> lights;
     std::vector<PunctualShadow> shadows;
     std::uint32_t cubes = 0;
     std::uint32_t spotLayers = 0;
     std::uint64_t dropped = 0;
+    Math::Vec3 lodPosition{};
 };
 
 // The frame's point and spot lights' shadows (C declaration 3.3 points 2 to 4): each light whose shadow maps are
-// enabled, with a near plane past 0 and below its range (a projection to draw it with), whichever camera sees it. The
+// enabled, with a near plane past 0 and below its range (a projection to draw it with), that a valid 3D camera of
+// cameras holds (PointLightsFor; Bevy extracts only the lights a view sees, light.rs:469,601). The
 // point lights by source entity take the cubes from 0, at most kMaxPointLightShadows (Bevy's max_texture_array_layers
 // / 6, light.rs:1215-1219); the spot lights by source entity take the shadow array's layers from firstSpotLayer (after
 // every camera's cascades: ShadowLayersNeeded), up to kMaxTargetLayers (Bevy's, :1248-1254). The lights past those
 // are lit without a shadow and counted (dropped). A point light's normal bias is scaled by 2 / pointMapSize, a spot
 // light's by 2 tan(outer angle) / spotMapSize (the size of a texel one metre from the light), both times sqrt 2
 // (Bevy's, light.rs:453,569-571,689,708-710).
-[[nodiscard]] PunctualShadowPlan PlanPunctualShadows(const ExtractedLights& lights, std::uint32_t firstSpotLayer);
+[[nodiscard]] PunctualShadowPlan PlanPunctualShadows(std::span<const ExtractedCamera> cameras, const ExtractedLights& lights, std::uint32_t firstSpotLayer);
 
 // The textures a view's lights sample: the shadow array when one of its point or spot lights holds a spot light's
 // shadow, the point shadows when one holds a cube (ApplyShadows gives the array for the directional lights).

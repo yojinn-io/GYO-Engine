@@ -404,8 +404,8 @@ struct GpuView final {
 static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights + sizeof(GpuFog) + sizeof(GpuColorGrading) +
                                      sizeof(float[4]) + sizeof(float[3][4]) + 16 * sizeof(float));
 // A point or spot light's shadow kinds (GpuPointLight::shadow's y; C declaration 3.3 point 6).
-inline constexpr std::int32_t kPointShadowCube = 0;
-inline constexpr std::int32_t kPointShadowSpot = 1;
+inline constexpr std::int32_t kPointShadowCube = GYO_POINT_SHADOW_CUBE;
+inline constexpr std::int32_t kPointShadowSpot = GYO_POINT_SHADOW_SPOT;
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];

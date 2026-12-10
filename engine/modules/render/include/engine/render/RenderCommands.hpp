@@ -468,9 +468,9 @@ struct ViewEnvironment final {
 // (viewFromWorld's third row, as Bevy's view_z, which picks a cascade), how the shadows are filtered (the camera's
 // ShadowFilteringMethod's value, LightingLimits.h), the view's shadow array (a Depth array target the passes before
 // this one drew its directional lights' cascades and its spot lights' shadows on this frame; nullopt: none, the
-// backend's fallback of one layer cleared to far) and its point shadows (C declaration 3.3 point 3; view texture slot
+// backend's fallback, every layer of kMaxTargetLayers cleared to far) and its point shadows (C declaration 3.3 point 3; view texture slot
 // 1: a Depth cube array target the passes before this one drew its point lights' cubes on this frame; nullopt: none,
-// the backend's fallback of one cube cleared to far).
+// the backend's fallback, kMaxPointLightShadows cubes cleared to far).
 struct ViewLighting final {
     Math::Vec3 cameraPosition{};
     float exposure = 1.0F;

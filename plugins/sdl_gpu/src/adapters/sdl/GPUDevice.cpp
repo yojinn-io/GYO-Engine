@@ -2038,7 +2038,7 @@ struct GPUDevice::State {
                 }
                 const auto target = targets.find(lighting.shadows->value);
                 if (target != targets.end() ? target->second.shape != R::TargetShape::Array : textures.contains(lighting.shadows->value)) {
-                    note = "a view's shadow array is a plane, not an array target";
+                    note = "a view's shadow array is not an array target";
                     return false;
                 }
                 if (const std::optional<Sampled> array = SampledOf(*lighting.shadows)) {

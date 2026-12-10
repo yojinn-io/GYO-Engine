@@ -64,4 +64,21 @@ Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c2-point-spot-s
 
 ## 審查與修正
 
-（審查後填）
+PR #484 開出後兩個審查並行，範圍都是 `497347a16..c99f8b347`，報告在主 checkout `build/evidence/v8-arch-gyo2-render-c2/`：
+
+- 設計審查（Opus 5.5／high，`design-review-c99f8b347.md`）：機制合理，深度重建、cube 面表、bias、Gaussian、剔除都逐條對過 Bevy；0 blocker、4 should、5 nit。
+- 純粹 Code Review（Fable 5.2／high，pure-code-reviewer，prompt 只有範圍，`pure-code-review-c99f8b347.md`）：沒有會直接出錯的 bug；高 2（H1 預算不看可見性、H2 陰影掛到光的兩套機制）、中 6、低 7。
+
+處理寫在宣告第 3.8 節。改了：LOD 原點照 Bevy 用一台相機（推翻第 3.7 節第 4 點：用光的位置時幾乎永遠選最近一級）；只給相機收下的燈分配陰影（`PointLightsFor`，`PlanPunctualShadows` 收相機）；種類常數放進 `LightingLimits.h`；`LightsFor` 的陰影參數不給預設值；範圍球用 `Math::Sphere`；聚光的外角在抽出時夾住；聚光 view 的基底改用 Duff et al.；註解、錯誤訊息、`kPointShadowScale`。記成 RC-C2-3～6：複製的成本、兩套掛法收成一個、cache 的容量取整、adapter 與數學的小整理。
+
+設計審查 S3 的一句不成立：它說 `ApplyShadows` 不論有沒有方向光陰影都設 `shadows`，程式在沒有計畫的燈時先 return。
+
+改判定（宣告沒寫的）：
+
+- `PlanPunctualShadows` 多了相機參數，CPU 與 GPU 測試都給一台看得到燈的相機（CPU 的 `Camera3d({0, 0, -5})`；GPU 的 `PunctualCase` 放一台在 (4, 4, −100) 的相機）。守的性質（順序、層、bias、上限）不變；新加的性質「沒有相機收下的燈不分配」由 `[ps-plan-seen]` 守。
+- `[ps-pass]` 加判「pass 的 `lodPosition` 是給的那個」（原本隱含是光的位置）。
+- `LightsFor` 沒有預設參數後，`LightingTests.cpp` 5 處、`ShadowTests.cpp` 3 處明寫 `{}`，判定不變。
+
+新判定：`[ps-plan-seen]`、`[ps-plan-no-camera]`、`[ps-plan-lod-main]`、`[ps-plan-lod-any]`、`[ps-spot-clamp-light]`、`[ps-spot-basis-smooth]`。四項修正各用暫時改回舊行為的方式確認測試會失敗（全部的燈都分配、LOD 不看 target、外角不夾、舊的 Y／X 基底），沒有加進突變目錄（門檻 10）。
+
+突變目錄的 find 跟著改了 5 條（`ps-spot-not-after-cascades`、`ps-range-unculled`、`lt-cone-angles`、`lt-layers`、`lt-no-range-kept`），replace 留同樣的錯。審查後的重跑（D184：程式與殺它的測試這一輪都改了的兩個目錄全跑，加上錯誤訊息那行改了的 `rv-array-plane-bound`；主 checkout `build/evidence/v8-arch-gyo2-render-c2/mutations_review.txt`）：`shadow_mutations.json` 25/25 killed、`lighting_mutations.json` 30/31 killed（`sm-linear-tonemapped` 是 stale：find 在 `standard_linear.frag.hlsl`，基準點 `497347a16` 就已對不上，本卡沒碰那個檔，列後續小事）、`rv-array-plane-bound` 仍是 Metal 的 wrong_failure（同上）。重建後 `ctest -L 'cpu|shader|gpu'` 340/340（Metal）。

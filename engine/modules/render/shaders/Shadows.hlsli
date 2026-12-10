@@ -140,6 +140,10 @@ float PointShadowSample(float3 direction, float depth, float cube)
     return viewPointShadows.SampleCmpLevelZero(viewPointShadowsSampler, float4(direction, cube), depth);
 }
 
+// The radius of a point light's Gaussian samples per unit of distance to it (Bevy's POINT_SHADOW_SCALE,
+// shadow_sampling.wesl:68).
+static const float kPointShadowScale = 0.003f;
+
 // Two unit axes across a unit direction (Bevy's orthonormalize, bevy_render/src/maths.wesl:84-91; Duff et al. 2017).
 void PointShadowBasis(float3 z, out float3 x, out float3 y)
 {
@@ -176,7 +180,7 @@ float PointShadow(GpuView view, GpuPointLight light, float3 position, float3 nor
     float3 x;
     float3 y;
     PointShadowBasis(normalize(fromLight), x, y);
-    const float scale = 0.003f * distanceToLight;
+    const float scale = kPointShadowScale * distanceToLight;
     float sum = 0.0f;
     for (uint k = 0; k < 8; ++k)
     {

@@ -246,7 +246,7 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
     shadow.cameras.clear();
     for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights));
     const std::uint32_t cascadeLayers = Render::ShadowLayersNeeded(shadow.cameras);
-    shadow.punctual = Render::PlanPunctualShadows(*lights, cascadeLayers);
+    shadow.punctual = Render::PlanPunctualShadows(cameras->cameras, *lights, cascadeLayers);
     const std::uint32_t layers = cascadeLayers + shadow.punctual.spotLayers;
     shadow.array.reset();
     shadow.cubes.reset();
@@ -272,8 +272,8 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
         const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, Math::Matrix4{});
         const Render::TextureId target = light.kind == Render::LightKind::Point ? *shadow.cubes : *shadow.array;
         for (std::size_t v = 0; v < light.views.size(); ++v) {
-            slots.beforeCameras.push_back(Render::ShadowPassFor(casters, items->materials, light.views[v], light.position, light.range, target,
-                                                                light.layers[v], items->visibilityRanges));
+            slots.beforeCameras.push_back(Render::ShadowPassFor(casters, items->materials, light.views[v], Math::Sphere{light.position, light.range},
+                                                                target, light.layers[v], shadow.punctual.lodPosition, items->visibilityRanges));
         }
     }
     return {};

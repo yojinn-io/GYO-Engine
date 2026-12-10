@@ -376,7 +376,7 @@ TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view 
     CHECK_MESSAGE((none.lights.empty() && none.cascadesDropped == 8), "[sh-plan-dropped] the two shadowed lights' four cascades each counted");
 
     std::uint64_t dropped = 0;
-    R::ViewLighting lighting = R::LightsFor(camera, lights, dropped);
+    R::ViewLighting lighting = R::LightsFor(camera, lights, dropped, {});
     R::ApplyShadows(lighting, plan, R::TextureId{42});
     REQUIRE(lighting.directional.size() == 3);
     CHECK_MESSAGE((lighting.shadows == R::TextureId{42} && lighting.directional[2].shadow && lighting.directional[2].shadow->firstLayer == 4 &&
@@ -559,7 +559,8 @@ TEST_CASE("pipeline3d: the frame's point lights take cubes and its spot lights t
     R::ExtractedLight tooNear = PointAt(11, {0.0F, 0.0F, 0.0F}, true, 0.05F);
     lights.lights = {PointAt(9, {1.0F, 0.0F, 0.0F}), PointAt(3, {2.0F, 0.0F, 0.0F}), PointAt(5, {3.0F, 0.0F, 0.0F}, false), SpotAt(7, {0.0F, 1.0F, 0.0F}),
                      Sun(4), tooNear};
-    const R::PunctualShadowPlan plan = R::PlanPunctualShadows(lights, 8);
+    const R::ExtractedCamera seeing[] = {Camera3d({0.0F, 0.0F, -5.0F})};
+    const R::PunctualShadowPlan plan = R::PlanPunctualShadows(seeing, lights, 8);
     REQUIRE_MESSAGE(plan.lights.size() == 3, "[ps-plan-lights] the shadowed point and spot lights with a near plane below their range");
     CHECK_MESSAGE((plan.lights[0].entity == 3 && plan.lights[1].entity == 9 && plan.lights[2].entity == 7 && plan.cubes == 2 && plan.spotLayers == 1 &&
                    plan.dropped == 0),
@@ -596,22 +597,65 @@ TEST_CASE("pipeline3d: the frame's point lights take cubes and its spot lights t
     for (std::uint64_t e = 0; e < R::kMaxPointLightShadows + 1; ++e) many.lights.push_back(PointAt(100 - e, {0.0F, 0.0F, 0.0F}));
     many.lights.push_back(SpotAt(200, {}));
     many.lights.push_back(SpotAt(201, {}));
-    const R::PunctualShadowPlan full = R::PlanPunctualShadows(many, R::kMaxTargetLayers - 1);
+    const R::PunctualShadowPlan full = R::PlanPunctualShadows(seeing, many, R::kMaxTargetLayers - 1);
     CHECK_MESSAGE((R::kMaxPointLightShadows == 42 && full.cubes == 42 && full.spotLayers == 1 && full.dropped == 2 &&
                    full.lights.front().entity == 100 - R::kMaxPointLightShadows && full.lights.back().entity == 200),
                   "[ps-plan-room] 42 cubes, the array's layers left: the rest (the greatest entities) dropped and counted");
-    CHECK_MESSAGE(R::PlanPunctualShadows(many, R::kMaxTargetLayers).spotLayers == 0, "[ps-plan-room-full] no layer left: no spot light's shadow");
+    CHECK_MESSAGE(R::PlanPunctualShadows(seeing, many, R::kMaxTargetLayers).spotLayers == 0, "[ps-plan-room-full] no layer left: no spot light's shadow");
     const R::RenderTargetDesc desc = R::PointShadowsDesc(512, 2);
     CHECK_MESSAGE((desc.shape == R::TargetShape::CubeArray && desc.layers == 12 && desc.format == R::RenderTargetFormat::Depth &&
                    std::get<R::TargetSize>(desc.size) == R::TargetSize{512, 512}),
                   "[ps-cubes-desc] a Depth cube array of six layers a cube, the point map's size");
 }
 
+TEST_CASE("pipeline3d: the frame draws shadows only for the point and spot lights a camera holds; one camera picks their level of detail") {
+    R::ExtractedLights lights;
+    R::ExtractedLight otherLayer = PointAt(4, {0.0F, 0.0F, 5.0F});
+    otherLayer.layers = 2;
+    lights.lights = {PointAt(3, {0.0F, 0.0F, -40.0F}), otherLayer, PointAt(5, {0.0F, 0.0F, 5.0F}), SpotAt(6, {0.0F, 0.0F, -40.0F})};
+    const R::ExtractedCamera seeing[] = {Camera3d({0.0F, 0.0F, -5.0F})};
+    const R::PunctualShadowPlan plan = R::PlanPunctualShadows(seeing, lights, 0);
+    REQUIRE(plan.lights.size() == 1);
+    CHECK_MESSAGE((plan.lights[0].entity == 5 && plan.cubes == 1 && plan.spotLayers == 0 && plan.dropped == 0),
+                  "[ps-plan-seen] the lights a camera holds: behind every camera or on no camera's layer, no shadow and not counted");
+    R::ExtractedCamera flat = Camera3d({0.0F, 0.0F, -5.0F});
+    flat.is3d = false;
+    const R::ExtractedCamera notValid[] = {flat};
+    CHECK_MESSAGE(R::PlanPunctualShadows(notValid, lights, 0).lights.empty(), "[ps-plan-no-camera] no valid 3D camera: no shadow");
+
+    const auto at = [](const M::Vec3 a, const M::Vec3 b) { return Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z); };
+    R::ExtractedCamera offscreen = Camera3d({0.0F, 0.0F, -5.0F}, false, 1);
+    offscreen.target = R::TextureId{77};
+    const R::ExtractedCamera three[] = {offscreen, Camera3d({1.0F, 0.0F, -5.0F}, false, 8), Camera3d({2.0F, 0.0F, -5.0F}, false, 7)};
+    CHECK_MESSAGE(at(R::PlanPunctualShadows(three, lights, 0).lodPosition, {2.0F, 0.0F, -5.0F}),
+                  "[ps-plan-lod-main] the level of detail by the camera on the main target with the least entity (bevy_light/src/lib.rs:751-800)");
+    R::ExtractedCamera offscreen2 = Camera3d({3.0F, 0.0F, -5.0F}, false, 2);
+    offscreen2.target = R::TextureId{78};
+    const R::ExtractedCamera noMain[] = {offscreen2, offscreen};
+    CHECK_MESSAGE(at(R::PlanPunctualShadows(noMain, lights, 0).lodPosition, {0.0F, 0.0F, -5.0F}), "[ps-plan-lod-any] none on the main target: the least entity");
+}
+
+TEST_CASE("render: a spot light's outer angle is clamped below pi / 2 for its light and its shadow; its shadow view turns smoothly") {
+    R::SpotLight wide;
+    wide.outerAngle = 3.0F;
+    const R::ExtractedLight light = R::ExtractLight(1, M::Matrix4{}, wide, 1);
+    const float outer = std::numbers::pi_v<float> / 2.0F - 1.0e-4F;
+    CHECK_MESSAGE((light.spotOuterAngle == outer && Near(light.spotOffset, -std::cos(outer) * light.spotScale)),
+                  "[ps-spot-clamp-light] the cone it lights is the one its shadow covers (light.rs:674-686)");
+    const auto towards = [](const float y) { return M::Vec3{0.0F, y, std::sqrt(1.0F - y * y)}; };
+    const R::ShadowView below = R::SpotShadowView({}, towards(0.9895F), 0.5F, 0.1F, 10.0F);
+    const R::ShadowView above = R::SpotShadowView({}, towards(0.9905F), 0.5F, 0.1F, 10.0F);
+    float apart = 0.0F;
+    for (std::size_t i = 0; i < 16; ++i) apart = std::fmax(apart, std::fabs(below.clipFromWorld.values[i] - above.clipFromWorld.values[i]));
+    CHECK_MESSAGE(apart < 0.05F, "[ps-spot-basis-smooth] a direction turned a little: its view turned a little (Bevy's orthonormalize, spot_light.rs:193-199)");
+}
+
 TEST_CASE("pipeline3d: a view's point and spot lights hold their shadows; the view samples the textures they need") {
     R::ExtractedLights lights;
     lights.lights = {PointAt(3, {0.0F, 0.0F, 5.0F}), PointAt(5, {1.0F, 0.0F, 5.0F}, false), SpotAt(7, {0.0F, 1.0F, 5.0F})};
-    const R::PunctualShadowPlan plan = R::PlanPunctualShadows(lights, 0);
     const R::ExtractedCamera camera = Camera3d({0.0F, 0.0F, 0.0F});
+    const R::ExtractedCamera cameras[] = {camera};
+    const R::PunctualShadowPlan plan = R::PlanPunctualShadows(cameras, lights, 0);
     std::uint64_t dropped = 0;
     R::ViewLighting lighting = R::LightsFor(camera, lights, dropped, plan.shadows);
     REQUIRE(lighting.points.size() == 3);
@@ -621,10 +665,10 @@ TEST_CASE("pipeline3d: a view's point and spot lights hold their shadows; the vi
     CHECK_MESSAGE((cube != nullptr && cube->cube == 0 && std::holds_alternative<std::monostate>(lighting.points[1].shadow) && spot != nullptr &&
                    spot->layer == 0),
                   "[ps-lights-for] the shadowed lights their shadows by entity, the other none");
-    CHECK_MESSAGE(std::holds_alternative<std::monostate>(R::LightsFor(camera, lights, dropped).points[0].shadow), "[ps-lights-for-none] no plan: no shadow");
+    CHECK_MESSAGE(std::holds_alternative<std::monostate>(R::LightsFor(camera, lights, dropped, {}).points[0].shadow), "[ps-lights-for-none] no plan: no shadow");
     R::ApplyPunctualShadowMaps(lighting, R::TextureId{40}, R::TextureId{41});
     CHECK_MESSAGE((lighting.shadows == R::TextureId{40} && lighting.pointShadows == R::TextureId{41}), "[ps-apply] the array and the point shadows");
-    R::ViewLighting none = R::LightsFor(camera, lights, dropped);
+    R::ViewLighting none = R::LightsFor(camera, lights, dropped, {});
     R::ApplyPunctualShadowMaps(none, R::TextureId{40}, R::TextureId{41});
     CHECK_MESSAGE((!none.shadows && !none.pointShadows), "[ps-apply-none] no shadowed light: neither");
     R::ViewLighting needsCubes = R::LightsFor(camera, lights, dropped, plan.shadows);
@@ -639,7 +683,7 @@ TEST_CASE("pipeline3d: what casts into a point light's face: in its range and it
     const auto casts = [&](const R::Extracted3dItem& item, const std::size_t face) {
         const R::Extracted3dItem one[] = {item};
         const std::vector<R::ShadowCaster> casters = R::CastersFor(one, 1, M::Matrix4{});
-        return !casters.empty() && R::Reaches(casters.front(), light, 10.0F, faces[face]);
+        return !casters.empty() && R::Reaches(casters.front(), M::Sphere{light, 10.0F}, faces[face]);
     };
     const R::Extracted3dItem ahead = Item(1, {5.0F, 0.0F, 0.0F});
     CHECK_MESSAGE((casts(ahead, 0) && !casts(ahead, 1)), "[ps-casts-face] in face +X's frustum, not -X's");
@@ -650,10 +694,11 @@ TEST_CASE("pipeline3d: what casts into a point light's face: in its range and it
     CHECK_MESSAGE((casts(unbounded, 0) && casts(unbounded, 1)), "[ps-casts-unbounded] no Aabb: every view");
     const std::vector<R::Extracted3dItem> items{ahead, Item(2, {-5.0F, 0.0F, 0.0F})};
     const std::vector<R::ExtractedMaterial> materials(1);
-    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, M::Matrix4{}), materials, faces[0], light, 10.0F, R::TextureId{43}, 6);
+    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, M::Matrix4{}), materials, faces[0], M::Sphere{light, 10.0F}, R::TextureId{43}, 6, M::Vec3{1.0F, 2.0F, 3.0F});
     CHECK_MESSAGE((pass.target == R::TextureId{43} && pass.layer == 6 && pass.clearDepth && pass.clipFromWorld.values == faces[0].clipFromWorld.values &&
+                   pass.lodPosition.x == 1.0F && pass.lodPosition.y == 2.0F && pass.lodPosition.z == 3.0F &&
                    pass.draws.size() == 1 && pass.instances.size() == 1),
-                  "[ps-pass] on its layer, cleared, the face's clip; the caster in the face drawn, the one behind not");
+                  "[ps-pass] on its layer, cleared, the face's clip, the level of detail's position given; the caster in the face drawn, the one behind not");
 }
 
 TEST_CASE("render: the point and spot lights' shadow ABI; a cube array target; a pass reads its point shadows") {

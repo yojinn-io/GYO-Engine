@@ -24,6 +24,7 @@
 #include <variant>
 #include <vector>
 
+#include "engine/camera/Camera.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
 #include "engine/render/Lights.hpp"
@@ -32,6 +33,7 @@
 #include "engine/render/ShaderAbi.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render/StandardMaterial.hpp"
+#include "engine/transform/Transform.hpp"
 
 #include "GPUDevice.hpp"
 #include "TestMaterials.hpp"
@@ -40,8 +42,10 @@
 namespace GYO::Plugins::SDLGPU {
 
 namespace G = GYO::Plugins::SDLGPU;
+namespace C = GYO::Engine::Camera;
 namespace M = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
+namespace T = GYO::Engine::Transform;
 
 namespace {
 
@@ -313,7 +317,14 @@ struct PunctualCase {
             spot.shadowMapsEnabled = scene.shadowed;
             lights.lights.push_back(R::ExtractLight(1, M::MakeTranslation({4.0F, 4.0F, -3.5F}), spot, 1));
         }
-        const R::PunctualShadowPlan plan = R::PlanPunctualShadows(lights, 1);
+        // A camera behind the scene that holds its light (the frame plans the shadows of the lights a camera holds).
+        const C::TargetSize size{{8, 8}, 1.0F};
+        R::ExtractedCamera camera;
+        camera.computed = C::Compute(C::Camera{}, C::Projection{C::PerspectiveProjection{}}, &size);
+        camera.view = C::ViewOf(camera.computed, T::GlobalTransform{M::MakeTranslation({4.0F, 4.0F, -100.0F})});
+        camera.is3d = true;
+        const R::ExtractedCamera cameras[] = {camera};
+        const R::PunctualShadowPlan plan = R::PlanPunctualShadows(cameras, lights, 1);
         R::RenderCommands commands;
         R::Pass2D clear;
         clear.clear = kBlack;

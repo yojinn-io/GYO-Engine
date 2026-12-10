@@ -296,8 +296,8 @@
     "判定 L3"
    ],
    "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
-   "find": "Render::PlanPunctualShadows(*lights, cascadeLayers)",
-   "replace": "Render::PlanPunctualShadows(*lights, 0)",
+   "find": "Render::PlanPunctualShadows(cameras->cameras, *lights, cascadeLayers)",
+   "replace": "Render::PlanPunctualShadows(cameras->cameras, *lights, 0)",
    "target": "gyo_render_tests",
    "cases": "render_extract: a shadowed spot light takes the shadow array's layer after the cameras' cascades",
    "expect": "\\[re\\-spot\\-(after\\-cascades|array\\-layers)\\]"
@@ -341,7 +341,7 @@
     "判定 L2"
    ],
    "file": "engine/modules/render/src/Shadows.cpp",
-   "find": "return Math::Dot(apart, apart) <= range * range && Math::Intersects(view.frustum, *caster.lightBounds);",
+   "find": "return Math::Overlaps(reach, *caster.lightBounds) && Math::Intersects(view.frustum, *caster.lightBounds);",
    "replace": "return Math::Intersects(view.frustum, *caster.lightBounds);",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: what casts into a point light's face: in its range and its face's frustum; its pass on its layer",

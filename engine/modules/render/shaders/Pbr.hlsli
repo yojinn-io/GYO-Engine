@@ -295,13 +295,13 @@ float3 PbrLight(PbrSurface s, float3 diffuseOcclusion, float specularOcclusion)
         if (s.receivesShadows && p.shadow.x >= 0)
         {
 #ifdef GYO_VIEW_SHADOWS
-            if (p.shadow.y == 1)
+            if (p.shadow.y == GYO_POINT_SHADOW_SPOT)
             {
                 shadow = SpotShadow(view, p, s.position, s.shadowNormal);
             }
 #endif
 #ifdef GYO_VIEW_POINT_SHADOWS
-            if (p.shadow.y == 0)
+            if (p.shadow.y == GYO_POINT_SHADOW_CUBE)
             {
                 shadow = PointShadow(view, p, s.position, s.shadowNormal);
             }
