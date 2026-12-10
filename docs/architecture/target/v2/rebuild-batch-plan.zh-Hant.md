@@ -48,7 +48,8 @@ Engine 機制
 │  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
-│  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
+│  ├─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
+│  └─ high｜World 世代的接收端閘門或過濾（Client 換 World 前不把新世代的值套到舊 World；參考 Unity InGame 閘門、replicon `Disabled`）··· 已定（`-1210-469-world-generation-a2`），未開卡；補完後換掉 #469 的 `legsPlayed`
 ├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批 #443 已合併（`420f91344`，S1 #441 先合）
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
@@ -151,6 +152,7 @@ Engine 機制
 | I4-move 合併前完整突變的三條既有缺口（gateway 與大廳）：`pvp-lobby-ui-not-drawn` stale（`29b557b09` 折行，改 find）、`pvp-gw-kick-same-endpoint-respawns` wrong_failure（expect 加 `players`）、`pvp-gw-kick-old-removes-player` survived（測試要確認接管後玩家沒被放進空座，或跑過保留期） | #450 卡片報告（基點 `99ef8dca5` 重跑結果相同） | 使用者決定合一張小卡現在開（`-1209-gateway-mutations-file-watch-card`，與 `os.file_watch` 同卡；提案卡待啟動） |
 | 安全屋的 Goxel 圖（使用者做）：S2 之前給；換圖時一次重放 scene 三組（`merchants`、`stash`、`deploy`）、出生點、出發過場的相機鍵；E2 先照初稿做完 | 美術缺口研究 #464 Q2 A（`v8-research-art-gap-q1-q5`） | S2 開工前提醒使用者 |
 | 正式地圖的天空（C3 的 `sky.hdr`）：Q5 A 已定——正式地圖那一期下載一張 Poly Haven 的 CC0 HDRI，照 C3 處理器烘；要挑起霧的（候選 `misty_pines`、`kloofendal_misty_morning_puresky`、`kloofendal_28d_misty_puresky`），挑哪張與解析度在那一期定，下載前要使用者同意（檔名、來源、大小），授權記進 `LICENSES/SOURCES.zh-Hant.md` | 美術缺口研究 #464 Q5 A（`v8-research-art-gap-q5-a`） | 正式地圖那一期 |
+| **換掉 `legsPlayed`**：#469（E2）在遊戲層 `MatchInfo.legsPlayed`（`Components.hpp:376`）自加換段計數，代替 Engine 缺的「World 世代」接收端閘門。Engine 的 net 上段卡補完閘門或過濾後，開小卡讓 Client 改用 Engine 的世代訊號（`ServerWorldReplaced`）並拿掉 `legsPlayed`（codec `PvpWorld.cpp:337/343`、三處 `++legsPlayed`、`ClientWorld.cpp:1809-1812`） | 主會話（`v8-arch-gyo2-1210-469-world-generation-a2`，使用者原話「這個照建議就好。」） | net 世代閘門卡合併後 |
 | 突變完整重跑變慢：#443 這次 480 條約 25 小時 22 分（每條約 3 分），上一次 439 條約 6 小時；原因沒查；完整重跑前要先估時 | #443（dev_log，2026-12-08） | 下次完整重跑前 |
 | 4 條既有突變的 `cases` 含逗號，可能一個案例都沒跑到；`pvp-lobby-ui-not-drawn`、`pvp-settings-not-saved` 的 find 在 gyo2 上對不到程式（#445 留下） | #443、#453（dev_log，2026-12-08） | 下一個動 mutations.json 的批 **已處理**：#459 合併（gyo2 `d040409af`，2026-12-08，`-1208-merge-459`）。 |
 | Client 開始時的朝向有時序競爭：Client 第一次看到自己的玩家之前送出的視角 0 可能已被 Match 套用（`812fb3ed7` 的 `ReadControls` 對齊） | #443（dev_log，2026-12-08） | 出生朝向相關的批 |
