@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include "CarriedTestSupport.hpp"
+#include "ItemTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/GroundItems.hpp"
@@ -26,73 +27,6 @@ namespace {
 
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
-
-constexpr std::uint32_t kPrimary = 1;
-constexpr std::uint32_t kPocket1 = 3;
-constexpr std::uint32_t kBackpack = 7;
-
-// A pouch: a container that goes in a pack slot and has one pack slot (so pouches nest), the test's own item.
-std::uint32_t AddPouch(K::World& world) {
-    PW::GameRules& rules = *world.ResourceMut<PW::GameRules>();
-    sim::ItemDefinition pouch = rules.items[*PW::FindItem(rules, "pack_basic")];
-    pouch.id = "pouch";
-    pouch.slots = {"pack"};
-    pouch.container = {sim::EquipmentSlot{"p1", "pack"}};
-    rules.items.push_back(pouch);
-    return static_cast<std::uint32_t>(rules.items.size() - 1);
-}
-
-struct ItemMatch : PlayedMatch {
-    std::uint64_t number = 100;
-
-    ItemMatch() : PlayedMatch(ShippedContent(), Survival(), 0, &WithItemDriver) { Run(3); }
-
-    // A player at feet facing yaw, carrying the list.
-    K::EntityId Carrying(const std::vector<PW::CarriedItem>& list, const Math::Vec3 feet = {6.5F, 0.0F, 4.0F}, const float yaw = 0.0F) {
-        const K::EntityId id = AddPlayer(feet, yaw, list);
-        World().Insert(id, PW::ActiveItem{});
-        return id;
-    }
-    K::EntityId InSlot(const K::EntityId holder, const std::uint32_t slot) {
-        const PW::HeldItems* held = World().Get<PW::HeldItems>(holder);
-        if (held == nullptr) return 0;
-        for (const K::EntityId id : *held) {
-            if (World().Get<PW::ItemIn>(id)->slot == slot) return id;
-        }
-        return 0;
-    }
-    std::uint32_t CountOf(const K::EntityId item) {
-        const PW::Stack* stack = World().Get<PW::Stack>(item);
-        REQUIRE(stack != nullptr);
-        return stack->count;
-    }
-    // Puts the requests (actor, number, op) in one frame; runs until each has its result.
-    std::vector<PW::ItemRequestResult> AskAll(const std::vector<std::tuple<K::EntityId, std::uint64_t, PW::ItemOp>>& asks) {
-        const std::size_t before = World().Resource<ItemDriver>()->results.size();
-        for (const auto& [actor, request, op] : asks) {
-            const PW::Owner* owner = World().Get<PW::Owner>(actor);
-            World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{actor, owner != nullptr ? owner->userId : actor, 0, request, op});
-        }
-        for (int frame = 0; frame < 20 && World().Resource<ItemDriver>()->results.size() < before + asks.size(); ++frame) Run(1);
-        const std::vector<PW::ItemRequestResult>& results = World().Resource<ItemDriver>()->results;
-        REQUIRE_MESSAGE(results.size() == before + asks.size(), "each request is answered");
-        Run(2);  // the commands applied, the counts written
-        return {results.begin() + static_cast<std::ptrdiff_t>(before), results.begin() + static_cast<std::ptrdiff_t>(before + asks.size())};
-    }
-    PW::ItemRequestResult Ask(const K::EntityId actor, const PW::ItemOp& op) { return AskAll({{actor, ++number, op}}).front(); }
-};
-
-PW::ItemOp Move(const K::EntityId item, const K::EntityId holder, const std::uint32_t slot) { return {PW::ItemOpKind::Move, item, holder, slot, 0}; }
-PW::ItemOp Split(const K::EntityId item, const K::EntityId holder, const std::uint32_t slot, const std::uint32_t count) {
-    return {PW::ItemOpKind::Split, item, holder, slot, count};
-}
-PW::ItemOp Drop(const K::EntityId item) { return {PW::ItemOpKind::Drop, item, 0, 0, 0}; }
-
-const std::vector<PW::CarriedItem>& PackAndNails() {
-    static const std::vector<PW::CarriedItem> list = {Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 50),
-                                                      Entry("nail_ammo", "pocket_2", 0, 30), Entry("pack_basic", "backpack", 0, 0)};
-    return list;
-}
 
 // Requests as the net hands a Match a Client's (FromPeer: the connection's Peer and user), put by a test: a Match's own
 // System writes them at PreUpdate, before AskItemRequests reads them.
@@ -456,7 +390,7 @@ TEST_CASE("world: item requests: in one step each request sees what the ones bef
     CHECK(match.CountOf(otherFifty) == 50U);
 }
 
-TEST_CASE("world: item requests: E picks up a pack on the ground with what is inside it; a weapon put in a pack is not wielded") {
+TEST_CASE("world: item requests: E at a pack on the ground searches it; E again while searching picks it up with what is inside it; a weapon put in a pack is not wielded") {
     ItemMatch match;
     const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 60), Entry("nail_ammo", "pocket_2", 0, 60),
                                                Entry("nail_ammo", "pocket_3", 0, 60), Entry("nail_ammo", "pocket_4", 0, 60)},
@@ -482,6 +416,14 @@ TEST_CASE("world: item requests: E picks up a pack on the ground with what is in
     press.yaw = std::atan2(d.x, d.z);
     press.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
     press.Press(PW::kPressInteract, true);
+    // The first E searches the pack (inventory-i4-search declaration 4.1, Q1 C): it stays on the ground.
+    match.Steer(player, press);
+    const std::uint64_t searched = TickOf(match.World());
+    while (TickOf(match.World()) == searched) match.Run(1);
+    match.Steer(player, PW::PlayerInput{.yaw = press.yaw, .pitch = press.pitch, .present = 1});
+    match.Run(3);
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] the first E only searches: the pack stays on the ground");
+    REQUIRE(match.World().Get<PW::Searching>(player)->holder == pack);
     match.Steer(player, press);
     const std::uint64_t tick = TickOf(match.World());
     while (TickOf(match.World()) == tick) match.Run(1);
@@ -640,6 +582,10 @@ TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack 
     session.Frames(10, {std::nullopt, look});
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
+    // The first E searches it (inventory-i4-search declaration 4.1, Q1 C), the second picks it up.
+    session.Frames(1, {std::nullopt, press});
+    session.Frames(30, {std::nullopt, look});
+    REQUIRE_MESSAGE(match.Get<PW::Searching>(b)->holder == pack, "B searches the pack");
     session.Frames(1, {std::nullopt, press});
     session.Frames(30, {std::nullopt, look});
     REQUIRE_MESSAGE(match.Get<PW::ItemIn>(pack) != nullptr, "B picked the pack up");

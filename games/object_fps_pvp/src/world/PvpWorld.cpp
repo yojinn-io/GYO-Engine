@@ -2,6 +2,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentText.hpp"
 #include "world/Corpses.hpp"
@@ -902,8 +903,9 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
 // ---- The Systems of the frame
 
 // A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no item.
-using PlayerSpawn =
-    K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, PickupRecord, Owner, PlayerInput, PlayerMotion, ActiveItem, WeaponTiming>>;
+// Every player carries its search's state (world/Search.hpp) from the start: no search, nothing revealed.
+using PlayerSpawn = K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, PickupRecord, Owner, PlayerInput, PlayerMotion, ActiveItem,
+                                       WeaponTiming, Searching, Revealed>>;
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
 
 // The entry (integration declaration S7): the items of a user's plan (TakeCarried), spawned in the new player's slots
@@ -1164,7 +1166,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     PlayerCombat combat = FreshCombat(rules.stats, 1);
     combat.lifeTick = tick;
     auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{});
+                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
     if (!id) return Base::Err(std::move(id).error());
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
@@ -1540,16 +1542,19 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // would have to join) (net's PeerVisibility: the others' places are not sent, so no Client can show them); from the
 // start it sees everything. An item follows its holder (ItemIn's registration), so a hidden player's items are hidden
 // with it. What is inside a container (an item whose holder is an item) is seen only by the connection whose player
-// holds the container's tree (its outermost holder): hidden from every other, and from all while the tree lies on the
-// ground (inventory-i4-move declaration 4.6; net N1 hides an item, and what follows it, under a holder that is seen).
-// What a corpse holds, and what is inside it, is hidden from all (inventory-i4-death declaration 4.6; the corpse itself
-// is seen: a corpse is no connection's player). A
-// connection sees the private data (Magazine, Stack) of every item of its player's tree, before the start and after.
+// holds the container's tree (its outermost holder): hidden from every other (inventory-i4-move declaration 4.6; net N1
+// hides an item, and what follows it, under a holder that is seen). What a corpse holds, and what is inside it, is as
+// a tree on the ground (inventory-i4-death declaration 4.6; the corpse itself is seen: a corpse is no connection's
+// player). While the tree lies on the ground, or is a corpse's, an item inside it is seen only by the connections whose
+// player it has been revealed to under that outermost holder (Revealed; inventory-i4-search declaration 4.6), with its
+// stack's count. A connection sees the private data (Magazine, Stack) of every item of its player's tree, before the
+// start and after, and its player's search (Searching, Revealed).
 // Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
                             K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, ItemQuery items,
                             K::Query<K::Read<Item>> anyItem, K::Query<K::Read<OnGround>> ground, K::Query<K::Read<Corpse>> corpses,
-                            K::Res<MatchInfo> info, K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
+                            K::Query<K::Read<Revealed>> revealed, K::Res<MatchInfo> info,
+                            K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
     const bool playing = info->phase == MatchPhase::Playing;
     // Each item inside a container, and each a corpse holds, with its tree's outermost holder (a player, a corpse, or a
     // container on the ground), by id.
@@ -1577,10 +1582,21 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         // stays unseen until it is picked up).
         for (const K::EntityId lying : ground.Entities()) own.ShowPrivate<Stack>(lying);
         const K::EntityId player = controls != nullptr ? controls->entity : 0;
+        const Revealed* found = player != 0 ? revealed.Get<Revealed>(player) : nullptr;
         for (const auto& [item, root] : contained) {
-            if (root != player) own.Hide(item);
+            // A player's tree: its own connection's. A tree on the ground, or a corpse's: the connections it was revealed
+            // to.
+            if (!anyItem.Contains(root) && !corpses.Contains(root)) {
+                if (root != player) own.Hide(item);
+            } else if (found != nullptr && found->Has(root, item)) {
+                own.ShowPrivate<Stack>(item);
+            } else {
+                own.Hide(item);
+            }
         }
         if (player != 0) {
+            own.ShowPrivate<Searching>(player);
+            own.ShowPrivate<Revealed>(player);
             std::vector<K::EntityId> mine;
             for (std::vector<K::EntityId> level{player}; !level.empty();) {
                 std::vector<K::EntityId> inner;
@@ -1618,7 +1634,7 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     combat.lifeTick = tick->value;
     const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), user->userId);
     auto id = spawn.New(BodyAt(point), combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user->userId}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{});
+                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
     if (!id) return Base::Err(std::move(id).error());
     return SpawnCarried(plan, *id, spawnItem, commands);
 }
@@ -2228,6 +2244,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         info.codec = MatchInfoCodec();
         net.ReplicateResource<MatchInfo>("MatchInfo", std::move(info));
         net.Input<PlayerInput>(InputOptions());
+        // The Match's limit on newly sent entities a tick (inventory-i4-search declaration 4.7); a Client sends none.
+        net.SpawnBytesPerTick(options.spawnBytesPerTick);
         R::RollbackEntry(setup).StepSchedule();
     }
 
@@ -2315,6 +2333,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         name.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&NamePlayers>(std::move(name));
     }
+    // The search, after the players' names: every wire id and authority number before it stays.
+    RegisterSearch(setup);
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

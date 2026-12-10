@@ -1,0 +1,435 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the picking Module (docs/architecture/target/v2/picking.zh-Hant.md; declaration picking-p1-declaration.zh-Hant.md section 8; ids pk-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/picking/mutations.json --build-dir <build dir>. One per rule of StepPicking and of the queries. Not added (with the reason): the saturation of the click count at 255 (a bound, no rule); the DragLeave on Out only for entities in draggingOver (it follows from the not-onto-itself rule, whose mutants are here); the NaN depth key (an order made strict, no rule of picking).",
+ "mutants": [
+  {
+   "id": "pk-leave-live-ancestors",
+   "what": "Leave walks the ancestors as they are now, not as they were while hovered",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            const auto* known = AncestorsIn(pointer.previousAncestry, previous.entity);",
+   "replace": "            const std::vector<Kernel::EntityId>* known = nullptr;",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave-cached]*",
+   "expect": "\\[pk-leave-cached\\]"
+  },
+  {
+   "id": "pk-leave-shared-parent",
+   "what": "Leave is also sent to an ancestor that stays entered",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "if (Has(sentLeft, e) || Has(staying, e)) {",
+   "replace": "if (Has(sentLeft, e)) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-enter-leave]*",
+   "expect": "\\[pk-enter-leave\\]"
+  },
+  {
+   "id": "pk-enter-shared-parent",
+   "what": "Enter is also sent to an ancestor that was already entered",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "if (Has(sentEntered, *it) || Has(wasEntered, *it)) {",
+   "replace": "if (Has(sentEntered, *it)) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-siblings]*",
+   "expect": "\\[pk-siblings\\]"
+  },
+  {
+   "id": "pk-enter-inner-first",
+   "what": "Enter goes inner to outer",
+   "guards": [
+    "picking-p1-declaration D3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "for (auto it = chain.rbegin(); it != chain.rend(); ++it) {",
+   "replace": "for (auto it = chain.begin(); it != chain.end(); ++it) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-deterministic-order]*",
+   "expect": "\\[pk-deterministic-order\\]"
+  },
+  {
+   "id": "pk-threshold-inclusive",
+   "what": "A press moved exactly the threshold becomes a drag",
+   "guards": [
+    "picking-p1-declaration Q5、第 11 節第 7 項"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "> input_.settings.dragThreshold)) {",
+   "replace": ">= input_.settings.dragThreshold)) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-threshold]*",
+   "expect": "\\[pk-threshold\\]"
+  },
+  {
+   "id": "pk-click-after-drag",
+   "what": "A release after a drag still clicks",
+   "guards": [
+    "研究 Q5 A"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "if (press != button.pressing.end() && !Dragging(button, h.entity)) {",
+   "replace": "if (press != button.pressing.end()) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-threshold]*",
+   "expect": "\\[pk-threshold\\]"
+  },
+  {
+   "id": "pk-clicks-never-forgotten",
+   "what": "The multi-click interval is ignored",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            return now - c.time > input_.settings.multiClickInterval;",
+   "replace": "            return false;",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-multi-click]*",
+   "expect": "\\[pk-multi-click\\]"
+  },
+  {
+   "id": "pk-click-interval-exclusive",
+   "what": "A press exactly the interval after the last click starts over",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            return now - c.time > input_.settings.multiClickInterval;",
+   "replace": "            return now - c.time >= input_.settings.multiClickInterval;",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-multi-click]*",
+   "expect": "\\[pk-multi-click\\]"
+  },
+  {
+   "id": "pk-release-current-hover",
+   "what": "Click and Release go to this frame's hover",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        for (const Hover& h : pointer.previousHovered) {\n            const auto press",
+   "replace": "        for (const Hover& h : pointer.hovered) {\n            const auto press",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-release-previous]*",
+   "expect": "\\[pk-release-previous\\]"
+  },
+  {
+   "id": "pk-capture-not-applied",
+   "what": "A captured pointer keeps its physical hover",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            pointer.hovered.assign(1, *pointer.captured);",
+   "replace": "",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-capture]*",
+   "expect": "\\[pk-capture\\]"
+  },
+  {
+   "id": "pk-capture-survives-release",
+   "what": "A Release does not end the capture",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            released = released || input.action == PointerInput::Action::Release ||\n                       input.action == PointerInput::Action::Cancel;",
+   "replace": "            released = released || input.action == PointerInput::Action::Cancel;",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-capture-ends]*",
+   "expect": "\\[pk-capture-ends\\]"
+  },
+  {
+   "id": "pk-cancel-keeps-hits",
+   "what": "A cancelled pointer's hits still count that frame",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        if (!cancelled) {\n            HoverFromHits(pointer);",
+   "replace": "        {\n            HoverFromHits(pointer);",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel]*",
+   "expect": "\\[pk-cancel\\]"
+  },
+  {
+   "id": "pk-no-blocking",
+   "what": "blocksLower does not stop the walk",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            if (pickable.blocksLower) {\n                break;\n            }",
+   "replace": "",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-block]*",
+   "expect": "\\[pk-block\\]"
+  },
+  {
+   "id": "pk-hoverable-ignored",
+   "what": "hoverable is ignored",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "if (pickable.hoverable) {",
+   "replace": "if (true) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-block]*",
+   "expect": "\\[pk-block\\]"
+  },
+  {
+   "id": "pk-order-camera-only",
+   "what": "PickOrder compares the camera only",
+   "guards": [
+    "picking-p1-declaration D2"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            if (a.order != b.order) {\n                return a.order > b.order;",
+   "replace": "            if (a.order.camera != b.order.camera) {\n                return a.order.camera > b.order.camera;",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-sort]*",
+   "expect": "\\[pk-sort\\]"
+  },
+  {
+   "id": "pk-depth-unsorted",
+   "what": "Depth is not sorted within a group",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            return DepthKey(a.pick->second.depth) < DepthKey(b.pick->second.depth);",
+   "replace": "            return false;",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-sort]*",
+   "expect": "\\[pk-sort\\]"
+  },
+  {
+   "id": "pk-path-back-to-target",
+   "what": "path walks past the target when ChildOf leads back to it",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "while (parent.has_value() && *parent != target && !Has(ancestors, *parent)) {",
+   "replace": "while (parent.has_value() && !Has(ancestors, *parent)) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-path]*",
+   "expect": "\\[pk-path\\]"
+  },
+  {
+   "id": "pk-zero-move-counts",
+   "what": "A move with a zero delta still moves and drags",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        if (input.delta.x == 0.0F && input.delta.y == 0.0F) {\n            return;\n        }\n",
+   "replace": "",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-zero-move]*",
+   "expect": "\\[pk-zero-move\\]"
+  },
+  {
+   "id": "pk-entered-by-itself",
+   "what": "The dragged entity gets DragEntered when it comes back under the pointer",
+   "guards": [
+    "研究 Q1＝A（picking-p1-declaration Q1、D6）"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "                    if (IsDragPair(drag.entity, current.entity)) {",
+   "replace": "                    if (true) {",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-not-onto-itself]*",
+   "expect": "\\[pk-not-onto-itself\\]"
+  },
+  {
+   "id": "pk-dropped-on-itself",
+   "what": "A drag released on itself drops onto itself",
+   "guards": [
+    "研究 Q1＝A（picking-p1-declaration Q1、D6）"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "                if (IsDragPair(drag.entity, over.entity)) {\n                    events_.emplace_back(Dropped",
+   "replace": "                if (true) {\n                    events_.emplace_back(Dropped",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-not-onto-itself]*",
+   "expect": "\\[pk-not-onto-itself\\]"
+  },
+  {
+   "id": "pk-cancel-no-drag-end",
+   "what": "A cancel clears a drag without DragEnded",
+   "guards": [
+    "picking-p1-declaration D5"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "                EndDrag(pointer, input, ButtonAt(b), drag, true);",
+   "replace": "",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel]*",
+   "expect": "\\[pk-cancel\\]"
+  },
+  {
+   "id": "pk-cancel-to-current",
+   "what": "PointerCancelled goes to this frame's (emptied) hover, as in Bevy",
+   "guards": [
+    "picking-p1-declaration D5"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        for (const Hover& h : pointer.previousHovered) {\n            events_.emplace_back(PointerCancelled",
+   "replace": "        for (const Hover& h : pointer.hovered) {\n            events_.emplace_back(PointerCancelled",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel]*",
+   "expect": "\\[pk-cancel\\]"
+  },
+  {
+   "id": "pk-drag-keeps-clicks",
+   "what": "A drag keeps the press's multi-click count",
+   "guards": [
+    "picking-p1-declaration D4"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "                std::erase_if(button.clicking, [&](const ClickCount& c) { return c.entity == press.entity; });\n",
+   "replace": "",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-drag-forgets-clicks]*",
+   "expect": "\\[pk-drag-forgets-clicks\\]"
+  },
+  {
+   "id": "pk-modifiers-dropped",
+   "what": "DragStarted loses the modifiers",
+   "guards": [
+    "picking-p1-declaration D7"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": ".modifiers = input.modifiers});",
+   "replace": ".modifiers = {}});",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-modifiers]*",
+   "expect": "\\[pk-modifiers\\]"
+  },
+  {
+   "id": "pk-hovered-self-only",
+   "what": "IsHovered does not count the descendants",
+   "guards": [
+    "picking-p1-declaration 第 4.4 節"
+   ],
+   "file": "engine/modules/picking/src/PickingState.cpp",
+   "find": "return std::ranges::find(p.hoverTree, e) != p.hoverTree.end();",
+   "replace": "return std::ranges::any_of(p.hovered, [e](const Hover& h) { return h.entity == e; });",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-hovered]*",
+   "expect": "\\[pk-hovered\\]"
+  },
+  {
+   "id": "pk-pressed-never",
+   "what": "IsPressed is never true",
+   "guards": [
+    "研究 Q3 A"
+   ],
+   "file": "engine/modules/picking/src/PickingState.cpp",
+   "find": "return std::ranges::any_of(b.pressing, [e](const detail::Press& press) { return press.entity == e; });",
+   "replace": "return false;",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-pressed]*",
+   "expect": "\\[pk-pressed\\]"
+  },
+  {
+   "id": "pk-drag-pair-any",
+   "what": "The rule that an entity is not its own drag target is gone everywhere",
+   "guards": [
+    "研究 Q1＝A（picking-p1-declaration Q1、D6）"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "bool IsDragPair(Kernel::EntityId dragged, Kernel::EntityId target) { return dragged != target; }",
+   "replace": "bool IsDragPair(Kernel::EntityId dragged, Kernel::EntityId target) { return true; }",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-not-onto-itself]*",
+   "expect": "\\[pk-not-onto-itself\\]"
+  },
+  {
+   "id": "pk-drag-end-prunes",
+   "what": "A drag ending this frame has its targets pruned by this frame's hover first",
+   "guards": [
+    "picking-p1-declaration D9"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        return std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {\n            return input.pointer == pointer.id &&",
+   "replace": "        return false && std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {\n            return input.pointer == pointer.id &&",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-drop-previous]*",
+   "expect": "\\[pk-drop-previous\\]"
+  },
+  {
+   "id": "pk-drop-hit-stale",
+   "what": "A target keeps the hit of the frame it was entered",
+   "guards": [
+    "picking-p1-declaration D9"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "                    over->hit = current.hit;\n",
+   "replace": "",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-drop-hit]*",
+   "expect": "\\[pk-drop-hit\\]"
+  },
+  {
+   "id": "pk-out-over-interleaved",
+   "what": "Each pointer runs its Out and Over steps before the next pointer",
+   "guards": [
+    "picking-p1-declaration D3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        for (PointerState& pointer : state_.pointers_) {\n            OutEvents(pointer);\n        }\n        for (PointerState& pointer : state_.pointers_) {\n            OverEvents(pointer);\n        }",
+   "replace": "        for (PointerState& pointer : state_.pointers_) {\n            OutEvents(pointer);\n            OverEvents(pointer);\n        }",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-out-before-over]*",
+   "expect": "\\[pk-out-before-over\\]"
+  },
+  {
+   "id": "pk-hovered-cached-tree",
+   "what": "IsHovered uses the ancestors cached for Enter and Leave",
+   "guards": [
+    "picking-p1-declaration 第 4.4 節"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            pointer.hoverTree.insert(pointer.hoverTree.end(), ancestors.begin(), ancestors.end());",
+   "replace": "            if (const auto* cached = AncestorsIn(pointer.previousAncestry, h.entity)) {\n                pointer.hoverTree.insert(pointer.hoverTree.end(), cached->begin(), cached->end());\n            } else {\n                pointer.hoverTree.insert(pointer.hoverTree.end(), ancestors.begin(), ancestors.end());\n            }",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-hovered-reparent]*",
+   "expect": "\\[pk-hovered-reparent\\]"
+  },
+  {
+   "id": "pk-click-count-release",
+   "what": "The Click reads the multi-click count at the release",
+   "guards": [
+    "picking-p1-declaration D10"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "                click->time = input.time;\n                click->count = press->count;\n                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),\n                    .button = input.button,\n                    .hit = h.hit,\n                    .duration = input.time - press->time,\n                    .count = press->count});",
+   "replace": "                click->time = input.time;\n                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),\n                    .button = input.button,\n                    .hit = h.hit,\n                    .duration = input.time - press->time,\n                    .count = click->count});",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-click-count-held]*",
+   "expect": "\\[pk-click-count-held\\]"
+  },
+  {
+   "id": "pk-capture-builds-hover",
+   "what": "A pointer captured before its first input hovers before it has a location",
+   "guards": [
+    "picking-p1-declaration 第 4.3 節第 2 步"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        pointer.hoverTree.clear();\n        if (!pointer.location.has_value()) {\n            return;\n        }\n",
+   "replace": "        pointer.hoverTree.clear();\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-capture-unseen]*",
+   "expect": "\\[pk-capture-unseen\\]"
+  }
+ ]
+}

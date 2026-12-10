@@ -125,6 +125,7 @@ std::vector<TextureId> ReadsOf(const RenderPass& pass) {
                            }
                        }
                        if (p.lighting.shadows) reads.push_back(*p.lighting.shadows);
+                       if (p.lighting.pointShadows) reads.push_back(*p.lighting.pointShadows);
                        if (p.lighting.ambientOcclusion) reads.push_back(*p.lighting.ambientOcclusion);
                        if (p.lighting.prepassDepth) reads.push_back(*p.lighting.prepassDepth);
                    },
@@ -312,6 +313,7 @@ TextureId RenderTextures::CreateTarget(const RenderTargetDesc desc) {
     } else {
         GYO_ASSERT(desc.layers >= 1 && desc.layers <= kMaxTargetLayers && "an array target of no layers or more than kMaxTargetLayers");
         GYO_ASSERT(desc.format == RenderTargetFormat::Depth && "an array target of a format other than Depth");
+        GYO_ASSERT((desc.shape != TargetShape::CubeArray || desc.layers % TextureFaces(TextureShape::Cube) == 0) && "a cube array target of layers that are not a multiple of 6");
     }
     GYO_ASSERT((desc.samples == 1 || desc.samples == 2 || desc.samples == 4 || desc.samples == 8) && "a target of samples other than 1, 2, 4 or 8");
     GYO_ASSERT((desc.samples == 1 || desc.shape == TargetShape::Plane) && "a multisampled array target");

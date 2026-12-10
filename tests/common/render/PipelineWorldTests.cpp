@@ -1797,6 +1797,95 @@ TEST_CASE("render_extract: two cameras share the shadow array: each draws its ca
     CHECK_MESSAGE(textures.FindTarget(array) == nullptr, "[re-shadow-array-released] let go when no frame takes it");
 }
 
+TEST_CASE("render_extract: a shadowed point and spot light draw their views once before the cameras; both scenes read them") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    Camera3dAt(game, 8, 1);
+    game.Insert(8, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    // Bounded: culled by each view (one without bounds reaches every face).
+    game.Insert(3, R::Aabb{GYO::Engine::Math::Aabb{{0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}}});
+    R::PointLight point;
+    point.shadowMapsEnabled = true;
+    game.Insert(4, point);
+    Place(game, 4, 0.5F, 3.0F, 0.0F);
+    R::SpotLight spot;
+    spot.shadowMapsEnabled = true;
+    game.Insert(6, spot);
+    Place(game, 6, 0.0F, 0.0F, -2.0F);
+    game.SetResource(R::PointLightShadowMap{300});
+    Frames(*p);
+    // The passes in order: 'D' a depth-only pass, 'S' a scene.
+    std::string order;
+    std::vector<const R::PassDepth*> depths;
+    std::vector<const R::Pass3D*> scenes;
+    for (const R::RenderPass& pass : seen.back().all) {
+        if (const auto* depth = std::get_if<R::PassDepth>(&pass)) {
+            order += 'D';
+            depths.push_back(depth);
+        } else if (const auto* scene = std::get_if<R::Pass3D>(&pass)) {
+            order += 'S';
+            scenes.push_back(scene);
+        }
+    }
+    REQUIRE_MESSAGE(order == "DDDDDDDSS", "[re-punctual-before] the point light's six faces and the spot light's view once, before both cameras");
+    const R::TextureId cubes = depths[0]->target;
+    bool faces = true;
+    for (std::uint32_t f = 0; f < 6; ++f) faces = faces && depths[f]->target == cubes && depths[f]->layer == f;
+    CHECK_MESSAGE((faces && depths[6]->target != cubes && depths[6]->layer == 0), "[re-punctual-layers] the faces on cube 0's layers; the spot on the array's layer 0");
+    CHECK_MESSAGE((depths[3]->draws.size() == 1 && depths[2]->draws.empty()), "[re-punctual-casters] the mesh below the light drawn in face -Y, not in +Y");
+    bool read = scenes.size() == 2;
+    for (const R::Pass3D* scene : scenes) {
+        read = read && scene->lighting.pointShadows == cubes && scene->lighting.shadows == depths[6]->target && scene->lighting.points.size() == 2 &&
+               std::holds_alternative<R::ViewCubeShadow>(scene->lighting.points[0].shadow) &&
+               std::holds_alternative<R::ViewSpotShadow>(scene->lighting.points[1].shadow);
+    }
+    CHECK_MESSAGE(read, "[re-punctual-view] each scene's view: the point shadows, the array, each light its shadow");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderTargetDesc* desc = textures.FindTarget(cubes);
+    CHECK_MESSAGE((desc != nullptr && desc->shape == R::TargetShape::CubeArray && desc->layers == 6 &&
+                   std::get<R::TargetSize>(desc->size) == R::TargetSize{512, 512}),
+                  "[re-punctual-map-size] a cube array of one cube, the PointLightShadowMap's size up to a power of two");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    CHECK_MESSAGE((status != nullptr && status->ShadowMapsDropped() == 0), "[re-punctual-none-dropped] room for both: none counted");
+}
+
+TEST_CASE("render_extract: a shadowed spot light takes the shadow array's layer after the cameras' cascades") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    R::DirectionalLight sun;
+    sun.shadowMapsEnabled = true;
+    game.Insert(4, sun);
+    R::CascadeShadowConfigBuilder two;
+    two.numCascades = 2;
+    game.Insert(4, R::CascadeShadowConfigOf(two));
+    Place(game, 4, 0.0F, 10.0F, 0.0F);
+    R::SpotLight spot;
+    spot.shadowMapsEnabled = true;
+    game.Insert(6, spot);
+    Place(game, 6, 0.0F, 0.0F, -2.0F);
+    Frames(*p);
+    std::vector<const R::PassDepth*> depths;
+    for (const R::RenderPass& pass : seen.back().all) {
+        if (const auto* depth = std::get_if<R::PassDepth>(&pass)) depths.push_back(depth);
+    }
+    REQUIRE_MESSAGE(depths.size() == 3, "[re-spot-passes] the spot light's view, then the sun's two cascades");
+    CHECK_MESSAGE((depths[0]->layer == 2 && depths[1]->layer == 0 && depths[2]->layer == 1 && depths[0]->target == depths[1]->target),
+                  "[re-spot-after-cascades] the spot light on layer 2 of the same array, after the cascades' 0 and 1");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderTargetDesc* array = textures.FindTarget(depths[0]->target);
+    CHECK_MESSAGE((array != nullptr && array->layers == 3), "[re-spot-array-layers] the array holds the cascades and the spot light");
+}
+
 TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three compute passes, then the scene on the prepass depth reading the occlusion") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);

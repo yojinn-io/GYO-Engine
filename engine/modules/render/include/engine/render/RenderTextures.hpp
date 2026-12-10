@@ -212,6 +212,10 @@ enum class TargetShape : std::uint8_t {
     // them as one array (the directional lights' cascades, Bevy's directional_shadow_textures, a Depth32Float 2D array,
     // bevy_pbr/src/render/light.rs:1524-1567).
     Array,
+    // Cubes of six layers each (layer cube * 6 + face, the faces +X, -X, +Y, -Y, +Z, -Z): a depth-only pass draws on one
+    // layer as an Array's, a shader samples them as an array of cubes by a direction (the point lights' shadows, C
+    // declaration 3.3 point 3; Bevy's point_light_depth_texture, a Depth32Float cube array, light.rs:1476-1522).
+    CubeArray,
 };
 
 // The layers a render target holds at most: what every GPU API SDL_GPU runs on gives a 2D array (Vulkan's
@@ -225,8 +229,9 @@ struct RenderTargetDesc final {
     RenderTargetFormat format = RenderTargetFormat::Rgba8Unorm;
     // How a draw that samples a colour target reads between its pixels (a Depth target: always the nearest).
     TextureFilter filter = TextureFilter::Linear;
-    // Plane: one picture (layers 1). Array: layers pictures, 1 to kMaxTargetLayers; only a Depth target is an array.
-    // Another number of layers is another target (made anew, with no picture).
+    // Plane: one picture (layers 1). Array: layers pictures, 1 to kMaxTargetLayers. CubeArray: layers a multiple of 6,
+    // 6 to kMaxTargetLayers. Only a Depth target is an array or a cube array. Another number of layers is another
+    // target (made anew, with no picture).
     TargetShape shape = TargetShape::Plane;
     std::uint32_t layers = 1;
     // The samples of each pixel: 1, 2, 4 or 8 (render-pipeline D declaration 2.3 point 3; SDL_GPUSampleCount). Above 1
@@ -337,9 +342,10 @@ public:
     // until the backend draws on it (RenderFrameReceipt, EndFrame): the first pass that draws on it then starts from
     // transparent black (a Depth target: cleared to 1). A pass samples it only after a pass of the same frame drew on
     // it, or the frame retains it after a frame drew on it at its size (WasDrawn; RenderCommands.hpp, RP-3). A fixed
-    // size of zero width or height, following an id that is not a live target, a plane of other than one layer, or an
-    // array of no layers, more than kMaxTargetLayers or a format other than Depth, samples other than 1, 2, 4 or 8, or
-    // a multisampled array, is a Programmer Error.
+    // size of zero width or height, following an id that is not a live target, a plane of other than one layer, an
+    // array of no layers, more than kMaxTargetLayers or a format other than Depth, a cube array of layers that are not
+    // a multiple of 6 (or as an array's), samples other than 1, 2, 4 or 8, or a multisampled array, is a Programmer
+    // Error.
     TextureId CreateTarget(RenderTargetDesc desc);
     // The main target's size this frame (the window's, as the source World's cameras computed with it; camera_render
     // sets it in the extract; a render World without cameras sets it itself): targets that follow it take it.

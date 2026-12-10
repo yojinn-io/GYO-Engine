@@ -70,8 +70,11 @@ struct HeldPlace final {
 // The places of a holder in the one order items are put into them and taken from them (inventory-i4-move declaration
 // 4.4; the user's Q1 B): the holder's own slots in their order; then its containers in pre-order -- at each level by
 // slot, a container's own slots (in its container list's order) before the containers inside it. A container whose
-// definition the rules do not know has no places; none deeper than kMaxCarriedDepth.
+// definition the rules do not know has no places; none deeper than kMaxCarriedDepth. The holder's own slots are the
+// character's (a player); own gives another holder's (a container on the ground: its definition's container list).
 [[nodiscard]] std::vector<HeldPlace> PlacesInOrder(const GameRules& rules, std::span<const HeldEntry> held);
+[[nodiscard]] std::vector<HeldPlace> PlacesInOrder(const GameRules& rules, std::span<const HeldEntry> held,
+                                                   std::span<const sim::EquipmentSlot> own);
 
 // Why an item stays on the ground: a weapon (an item that does not stack) has no free slot of its kinds; a stack fits
 // in no stack of its own kind and no free slot.

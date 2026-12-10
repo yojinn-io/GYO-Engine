@@ -54,6 +54,8 @@ struct ItemMatch {
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
         World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
+        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
+        World().Insert(id, PW::Revealed{});
         Equip(World(), id, nextItem, list);
         return id;
     }

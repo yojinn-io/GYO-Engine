@@ -1,11 +1,12 @@
-// The weapons, the items and the death rules as their files say them (sim/WeaponRules.hpp, sim/ItemDefinition.hpp,
-// sim/DeathRules.hpp; inventory-i1 declaration 2.3, 2.6, 3.1): the shipped files read, and each thing a file may not
+// The weapons, the items, the death and the search rules as their files say them (sim/WeaponRules.hpp, sim/ItemDefinition.hpp,
+// sim/DeathRules.hpp, sim/SearchRules.hpp; inventory-i1 declaration 2.3, 2.6, 3.1): the shipped files read, and each thing a file may not
 // say is refused, naming what was wrong.
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/SearchRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include <bit>
@@ -499,6 +500,37 @@ TEST_CASE("PvP death rules: items: the shipped values, each word read, and each 
         CAPTURE(text);
         CHECK_FALSE_MESSAGE(ParseDeathRules(text, error).has_value(), "[pvp-i4death-items-refused] " << text);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4death-items-refused] " << error << " names " << named);
+    }
+}
+
+TEST_CASE("PvP search rules: the shipped rules reveal an item each half second in slot order; each thing the file may not say is refused") {
+    std::string error;
+    const auto shipped = ParseSearchRules(ReadShipped("rules/search_rules.json"), error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->seconds == 0.5, "[pvp-i4s-rules-read]");
+    CHECK(shipped->order == SearchOrder::Slots);
+    const auto other = ParseSearchRules(R"({"version": 1, "seconds": 2, "order": "slots"})", error);
+    REQUIRE_MESSAGE(other.has_value(), error);
+    CHECK_MESSAGE(other->seconds == 2.0, "[pvp-i4s-rules-read]");
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {R"({"version": 2, "seconds": 0.5, "order": "slots"})", "unsupported version"},
+        {R"({"seconds": 0.5, "order": "slots"})", "version"},
+        {R"({"version": 1, "order": "slots"})", "missing member seconds"},
+        {R"({"version": 1, "seconds": 0.5})", "missing member order"},
+        {R"({"version": 1, "seconds": 0, "order": "slots"})", "seconds is not a finite positive number"},
+        {R"({"version": 1, "seconds": -1, "order": "slots"})", "seconds is not a finite positive number"},
+        {R"({"version": 1, "seconds": "0.5", "order": "slots"})", "seconds"},
+        {R"({"version": 1, "seconds": 0.5, "order": "random"})", "order: 'random' is no order the game knows"},
+        {R"({"version": 1, "seconds": 0.5, "order": 1})", "order"},
+        {R"({"version": 1, "seconds": 0.5, "order": "slots", "each": 1})", "each"},
+        {"[]", "the search rules"},
+    };
+    for (const auto& pair : refused) {
+        const auto& text = pair.first;
+        const std::string& named = pair.second;
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseSearchRules(text, error).has_value(), "[pvp-i4s-rules-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4s-rules-refused] " << error << " names " << named);
     }
 }
 

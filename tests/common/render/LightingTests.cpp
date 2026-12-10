@@ -131,7 +131,7 @@ TEST_CASE("pipeline3d: a view's lights are those of its layers; the point and sp
     lights.lights.push_back(Directional(5));
     lights.lights.push_back(Directional(6, 2));
     std::uint64_t dropped = 0;
-    const R::ViewLighting view = R::LightsFor(camera, lights, dropped);
+    const R::ViewLighting view = R::LightsFor(camera, lights, dropped, {});
     const auto has = [&](const float z) {
         return std::count_if(view.points.begin(), view.points.end(), [&](const R::ViewPointLight& p) { return Near(p.position.z, z); });
     };
@@ -166,7 +166,7 @@ TEST_CASE("pipeline3d: a view's lights in order; point lights before spot lights
     lights.lights.push_back(Point(30, {1.0F, 0.0F, 5.0F}));
     lights.lights.push_back(Point(20, {1.0F, 0.0F, 6.0F}));
     std::uint64_t dropped = 0;
-    R::ViewLighting view = R::LightsFor(camera, lights, dropped);
+    R::ViewLighting view = R::LightsFor(camera, lights, dropped, {});
     REQUIRE(view.points.size() == 3);
     CHECK_MESSAGE((Near(view.points[0].position.z, 6.0F) && Near(view.points[1].position.z, 5.0F) && view.points[2].spotScale > 0.0F),
                   "[lt-order] the point lights by entity (20, 30), then the spot light");
@@ -174,7 +174,7 @@ TEST_CASE("pipeline3d: a view's lights in order; point lights before spot lights
     for (std::uint64_t e = 0; e < Abi::kMaxPointLights + 3; ++e) lights.lights.push_back(Point(1000 - e, {1.0F, 0.0F, 5.0F + 0.01F * e}));
     for (std::uint64_t e = 0; e < Abi::kMaxDirectionalLights + 2; ++e) lights.lights.push_back(Directional(5000 + e));
     dropped = 0;
-    view = R::LightsFor(camera, lights, dropped);
+    view = R::LightsFor(camera, lights, dropped, {});
     CHECK_MESSAGE(view.points.size() == Abi::kMaxPointLights, "[lt-limit-points] at most kMaxPointLights point and spot lights");
     CHECK_MESSAGE(view.directional.size() == Abi::kMaxDirectionalLights, "[lt-limit-directional] at most kMaxDirectionalLights directional lights");
     CHECK_MESSAGE(dropped == 5, "[lt-dropped] the lights left out are counted (3 + 2)");
@@ -189,13 +189,13 @@ TEST_CASE("pipeline3d: a view's lighting has its camera's position; exposure and
     R::ExtractedLights lights;
     lights.globalAmbient = {1.0F, 2.0F, 3.0F};
     std::uint64_t dropped = 0;
-    R::ViewLighting view = R::LightsFor(camera, lights, dropped);
+    R::ViewLighting view = R::LightsFor(camera, lights, dropped, {});
     CHECK_MESSAGE(Near(view.cameraPosition, {1.0F, 0.0F, -2.0F}), "[lt-camera-position] where the camera is");
     CHECK_MESSAGE((view.exposure == 0.25F && view.tonemapping == GYO_TONEMAP_ACES_FITTED), "[lt-camera-exposure-curve] its exposure and its curve");
     CHECK_MESSAGE(Near(view.ambient, {1.0F, 2.0F, 3.0F}), "[lt-ambient-global] the global ambient light");
     lights.cameras.push_back(R::CameraAmbient{8, {7.0F, 7.0F, 7.0F}});
     lights.cameras.push_back(R::CameraAmbient{9, {4.0F, 5.0F, 6.0F}});
-    view = R::LightsFor(camera, lights, dropped);
+    view = R::LightsFor(camera, lights, dropped, {});
     CHECK_MESSAGE(Near(view.ambient, {4.0F, 5.0F, 6.0F}), "[lt-ambient-own] its own AmbientLight, not another camera's");
 }
 

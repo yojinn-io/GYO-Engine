@@ -351,6 +351,9 @@ struct WorldOptions final {
     // take the carried items (TakeHandIns; otherwise a connection is seated at once with nothing): match.json's
     // hand_in.timeout_seconds (the program gives it; no value of its own here).
     double handInTimeoutSeconds = 0.0;
+    // The Match: how many bytes of newly sent entities it starts sending each Peer per tick (net's
+    // NetEntry::SpawnBytesPerTick; 0: no limit): match.json's replication.spawn_bytes_per_tick (the program gives it).
+    std::uint32_t spawnBytesPerTick = 0;
     // The Match: its id (MatchInfo::matchId).
     std::uint64_t matchId = 0;
     // The Match: where it is in its expedition (E2-J1; none: it plays arena and stage, and nothing follows them). The

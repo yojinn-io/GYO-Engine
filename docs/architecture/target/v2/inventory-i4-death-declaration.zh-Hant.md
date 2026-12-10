@@ -22,6 +22,8 @@
 
 修訂 8（2026-12-10，設計審查〔Opus／high〕與純淨 Code Review〔Fable／high〕之後）：(1) Client 只在玩家死在**那一次**時不畫該屍體（`user → 顯示的 lifeTick`）；原本以 user 為準，同一個 user 再死時早先的屍體也消失（兩邊審查都抓到；第 4.7 節改寫，`ClientTests` 加「死兩次」、突變 `pvp-i4death-hide-older`）。(2) `LeaveAsDead` 遇到這一 frame 才入座的人物，留在清單到下一個 frame 再照規則處理；修訂 7 (3) 的 `Depart` 會讓同一 frame 生成的件失去 holder（修訂 6 以前的 `Depart` 也一樣），作廢（`HandInTests` 加案、突變 `pvp-i4death-seated-refused-lost`）。(3) 離場在 `corpse` 時也停掉換彈，和死亡一致（`HandInTests` 加案、突變 `pvp-i4death-leave-keeps-reload`）；`LeaveAsDead` 11 個參數。(4) `LeaveOnCorpse` 收成 `Corpses.cpp` 裡的一個非 template 函式（先看空手、再打射線、生成、改指），回傳有沒有留屍體；Client 的 `FrameMirror` 不另記屍體，用 `Keys<Corpse>`。(5) 第 7.2 節的守恆：`HandInTests` 加隨機的死亡、手動退出、拒絕重連、結算（`keep` 與 `corpse` 各一組，seed 固定），每 frame 檢查每件只有一處、holder 存在、件只隨結算（`keep` 也隨離場）離開 World。(6) 修訂 7 (2) 的理由更正：重複記時是後一次 `Insert` 蓋掉前一次——`corpse` 會留一具空屍體、件在第二具；`keep` 同一批實體刪兩次。(7) 沒採用的指出與理由：死亡改用訊息通知（Fixed 不寫訊息，RB-E8，修訂 3）；`ItemMoveSet` 拿掉（Q2＝D，使用者決定）；`Corpse::character` 拿掉（第 4.2 節為多角色預留）；屍體沒有結束條件（不在本份範圍，I4-search 與之後）；離場的 `keep` 意思和死亡不同（Q3＝A）；`leavingAsDead` 改成訊息（清單要跨 frame 留人，見 (2)）；Client 畫面交換拆檔、`PoseCharacters` 改成產出一份「要畫的身體」、`CorpseMatch` 改用 `PlayedMatch` 等整理（範圍外，記為之後的整理）。(8) 已知、接受：離場那一個 frame 直屬件多可見一個 frame（第 4.6 節）；遠端畫面屍體出現與人物移除可能差一個 tick（未確認，畫面上至多一 tick）。
 
+修訂 9（2026-12-11，merge `origin/gyo2`〔含 #475 I4-search `58fa26f0a`〕；主會話轉交 I4-search 核准頁第 5 節的三件）：(1) `ShowPlayers` 的屍體一條由 I4-search 的規則取代：最外層 holder 是屍體的件，和地上的樹一樣，只給 `Revealed` 有它的連線（翻出時連 `Stack` 的數量）。翻找現在還不認屍體（屍體一案排在本線合併後），所以實際上仍對所有 Peer 藏，第 4.6 節的行為不變。(2) `Rules.cpp` 的 digest 標籤兩卡都從 `rules/11` 改成 `rules/12`，本線後合，再加一成 `rules/13`。(3) `SearchItems` 在 FixedUpdate 的 Last：死的玩家（`life != Alive`）的翻找在那一步停（I4-search 本來就這樣寫），`LeaveAsDead` 刪人物時 `Searching`、`Revealed` 跟著刪，本線不用改。(4) I4 統合的修訂號：I4-search 先占了修訂 7，本線的原修訂 7（S11）、8（`on_departure`）改號成 8、9。衝突的解法：統合宣告 S11 取本線、S12 取 I4-search；`InventoryRulesTests` 的死亡規則與翻找規則兩個案例並列；`PickupTests` 守恆案 (f) 的藏起條件合成「容器裡或屍體上、不是自己的樹、沒翻出」。
+
 ---
 
 ## 0. 結論先講
@@ -177,7 +179,7 @@ struct Corpse final {
 
 ### 4.6 可見性（S12 的「藏」那一半）
 
-`ShowPlayers` 現在只把「直接 holder 是物品」的件算進「容器裡的」。改成：沿 `ItemIn` 走到最外層 holder，**最外層是屍體**的件也算——對所有 Peer `Hide`（屍體沒有「自己的玩家」）。手動退出、拒絕重連（Main 的 `LeaveAsDead`）那一個 frame，`ShowPlayers` 還看到件在人物身上（命令在 stage 結尾才套用），直屬件會多可見一個 frame；這些件本來就掛在那個人物身上、誰都看得到，容器的內容與私人資料不變，不洩漏新資訊，接受（修訂 8）。死亡（Fixed）沒有這一 frame。屍體上的容器的內容本來就因最外層不是自己而藏。私人資料（`Magazine`、`Stack`）不給任何人。I4-search 再加「翻出給搜的人」。
+`ShowPlayers` 現在只把「直接 holder 是物品」的件算進「容器裡的」。改成：沿 `ItemIn` 走到最外層 holder，**最外層是屍體**的件也算——對所有 Peer `Hide`（屍體沒有「自己的玩家」）。手動退出、拒絕重連（Main 的 `LeaveAsDead`）那一個 frame，`ShowPlayers` 還看到件在人物身上（命令在 stage 結尾才套用），直屬件會多可見一個 frame；這些件本來就掛在那個人物身上、誰都看得到，容器的內容與私人資料不變，不洩漏新資訊，接受（修訂 8）。死亡（Fixed）沒有這一 frame。屍體上的容器的內容本來就因最外層不是自己而藏。私人資料（`Magazine`、`Stack`）不給任何人。I4-search 再加「翻出給搜的人」（修訂 9：合併後已照 I4-search 的規則寫成「只給 `Revealed` 有它的連線」；翻找還不認屍體，所以目前仍對所有 Peer 藏）。
 
 ### 4.7 Client：屍體的畫法（Q1＝A，2026-12-10 定）
 
