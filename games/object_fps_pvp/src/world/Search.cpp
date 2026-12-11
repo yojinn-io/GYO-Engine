@@ -39,15 +39,11 @@ void HashValue(K::Hasher& h, const Revealed& v) {
     }
 }
 
-std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const std::span<const HeldEntry> held, const std::span<const sim::EquipmentSlot> own) {
+std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree) {
     std::vector<K::EntityId> order;
     switch (rules.tables.search.order) {
     case sim::SearchOrder::Slots:
-        for (const HeldPlace& place : PlacesInOrder(rules, held, own)) {
-            const auto found =
-                std::find_if(held.begin(), held.end(), [&](const HeldEntry& entry) { return entry.in == place.in && entry.slot == place.slot; });
-            if (found != held.end()) order.push_back(found->id);
-        }
+        for (const HeldEntry* entry : tree.InPlaceOrder()) order.push_back(entry->id);
         break;
     }
     return order;
@@ -90,8 +86,9 @@ using HolderBoxes = K::Query<K::Read<P::Collider>, K::Read<T::Transform>>;
 // The holder's items in the order the search reveals them (a container on the ground: its definition's slots).
 std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchGroundQuery& ground, const PickupHeldQuery& held, const PickupInQuery& items,
                                  const K::Query<K::Read<Stack>>& stacks, const K::EntityId holder) {
-    const std::vector<HeldEntry> entries = HeldEntries(held, items, stacks, holder);
-    return SearchOrderOf(rules, entries, rules.items[ground.Get<Item>(holder)->definition].container);
+    // The holder's depth when it is picked up (MoveItems reads its tree the same way).
+    const std::vector<sim::EquipmentSlot>& own = rules.items[ground.Get<Item>(holder)->definition].container;
+    return SearchOrderOf(rules, ItemTree::Of(rules, held, items, stacks, holder, own, 1));
 }
 
 // The first of the holder's items not revealed to the searcher yet (0: none).

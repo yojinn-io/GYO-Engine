@@ -110,6 +110,55 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 - `ctest -L "cpu|shader" -j4`：318/318（`b1_ctest.log`；這次沒有逾時）。
 - 突變（D184：純搬檔批只跑 `file` 變了的）：41/41 killed（`b1_mut.log`）。
 
+## B2（2026-12-11）：`ItemTree`（一個走訪、一種深度、沒有哨兵）
+
+模型／檔位 Opus 5.5／high。處理純淨 Code Review 的 #4、#5、#6 前半與 #7。
+
+| 改了什麼 | 前 | 後 |
+| --- | --- | --- |
+| 走訪 | `HeldEntries`（列出）、`HeldHeight`（高度）、`PlacesInOrder`（位置）各走一次 `HeldItems`；`MoveItems.cpp` 的 `HeldTree` 再包一層 | `ItemTree::Of` 走一次，`Places`／`InPlaceOrder`／`DepthOf`／`HeightOf`／`Within` 都讀同一份 `entries_`；`HeldTree` 拿掉 |
+| `HeldEntry::in` | 根上的件寫 `0`（哨兵），`HeldTree::InOf` 在 0 與真 id 之間換 | 一律寫 holder 的真 id，根也一樣 |
+| 深度 | `PlacesInOrder` 的 depth 是「放進這格的件的深度」，從 1 起；地上容器另算相對深度 | flecs 式：根的深度給定（玩家 0、地上容器 1），`HeldPlace::depth` 存 holder 的深度；判定一律 `DepthOf(holder) + HeightOf(item) <= kMaxCarriedDepth` |
+| 跨樹移動 | 子樹的件逐件改 `in`（哨兵要換） | `Take` 取出（件在前）、`Graft` 接上：只改最上面那件的 holder 與 slot，裡面的件不必改寫 |
+| `PlanPickup` | `(rules, span<const HeldEntry>, item, count, height = 1)` | `(rules, const ItemTree&, item, count, height)`，height 沒有預設值（#7） |
+
+- 呼叫端全部改讀 `ItemTree`：`MoveItems.cpp`（`PickUp` 的子樹也用 `Graft` 接上）、`Search.cpp`（`SearchOrderOf(rules, tree)`）、`Wielding.hpp`（`RoundStacks`）、`GroundView.cpp`、`CarriedPlacer.*`（沒有 Kernel 實體，根用 `kRoot = EntityId 最大值`）。
+- `GroundView` 的「放得下」：height 改成照地上那件的樹算（`lying.HeightOf(id)`），包含翻給自己看的內容。這是 #7 要的修正；之前一律當 1。
+
+### 宣告第 7.2 節「介面改變導致寫法改變」（判定沒變）
+
+| 測試 | 前 | 後 |
+| --- | --- | --- |
+| `PickupTests` 三個 `PlanPickup` 的 TEST_CASE | `PlanPickup(rules, entries, item, count)` | 測試自己的根 `kWearer`，`Worn(rules, entries)` 建 `ItemTree` 傳入；height 明寫 `1`（原本吃預設值，同值） |
+| 同上 | `HeldEntry{id, slot, item, count}`（根上的件 `in` 省略＝0） | 明寫 `in = kWearer` |
+| 同上 | `plan.into == 0` | `plan.into == kWearer` |
+| `[i4m-places]` | `places[6].in == 0 … depth == 1`、`places[7].in == kPack … depth == 2` | `places[6].holder == kWearer … depth == 0`、`places[7].holder == kPack … depth == 1`（depth 改存 holder 的深度，同一個位置差 1） |
+
+斷言的對象（哪個位置、哪個 holder、哪一格、排在第幾）都沒變；`[i4m-plan-depth]` 的深度鏈（上限 8、height 1／2）一字未改仍然通過。
+
+### 行為上的差別（都在不正常資料或極端深度，核心 PvP 不受影響）
+
+1. 搜地上容器的順序：`Places` 用絕對深度（地上容器是 1），所以地上容器裡巢狀到第 8 層的容器，它的格子不再列入搜的順序（以前地上容器另算相對深度，多列一層）。那一層的件本來就撿不起來（撿起來會超過 `kMaxCarriedDepth`），所以搜的範圍和撿得到的範圍現在一致。
+2. `HeightOf` 只算樹裡有的件；`HeldHeight` 直接讀 `HeldItems`，會把沒有 `Item` 或 `ItemIn` 的件也算進去。差別只在這種不正常資料。
+
+### 這批抓到的錯
+
+`Wielding.hpp` 第一版寫成 `for (const HeldEntry* entry : ItemTree::Of(...).InPlaceOrder())`：暫時的 `ItemTree` 在迴圈開始前就解構，指標懸空（C++20 的 range-for 只延長最外層回傳值的壽命）。單元測試沒抓到，核心 PvP 比對抓到（`lone` 在 t=260 換彈讀到垃圾，`held=0,259,356` 變成 `0,259,0`，`--report --check` 報「did not go through reload」）。改成先把樹存進區域變數。其他呼叫端用 `git grep` 查過，沒有同樣的寫法。
+
+### 突變
+
+- 15 條既有突變的 `find` 對不上新程式，改成在新程式上做同一個變異（`what` 與 `expect` 不變）：`pvp-reload-caliber-ignored`、`pvp-reload-held-order`、`pu-merge-no-cap`、`pu-merge-by-caliber`、`pu-prompt-fits-ignored`、`mc-give-unseen-stacks`、`mc-give-contents-dropped`、`pvp-i4m-no-ledger`、`pvp-i4m-place-order`、`pvp-i4m-plan-flat`、`pvp-i4m-wield-in-pack`、`pvp-i4s-order`、`pvp-i4s-take-unrevealed`、`pvp-i4s-put-unrevealed`、`pvp-i4s-put-on-unrevealed`。
+- 新增 5 條（新測試 `ItemTreeTests.cpp` 與深度判定）：`i4t-depth-root-zero`（根深度不照給定的）、`i4t-graft-keeps-holder`（`Graft` 不改最上面那件的 holder）、`i4t-of-root-sentinel`（根上的件又寫回 0）、`i4t-place-item-depth`（位置存件的深度而不是 holder 的）、`i4t-plan-depth-strict`（深度判定差一）。
+- 全部 1097 條的 `find` 在各自檔裡恰好出現一次（腳本檢查）。
+
+### 驗證
+
+- 建置（`test` preset，`-k 0`）：沒有錯誤與警告。
+- 新測試 `ItemTreeTests.cpp` 兩個 TEST_CASE：`Of` 走訪（真 holder、深度從給定的根深度起算、高度、`Within`、`Places` 的 depth、`InPlaceOrder`、地上容器根深度 1），以及 `Take`／`Graft`（件在前、只改最上面那件、裡面的件原樣）。
+- 核心 PvP：一般輸出與 `--report --check` 都和 B0 基準**逐位元組相同**（`core_b2.txt`、`core_b2_report.txt`）。
+- `ctest -L "cpu|shader" -j4`：318/318（`b2_ctest.log`）。
+- 突變（D184：新增、`find` 落在改過的檔、殺它的測試被改）：69/69 killed（`b2_mutations.log`、`b2_mutations_rerun.log`）。第一輪 67/69：`i4t-graft-keeps-holder`、`i4t-of-root-sentinel` 逾時（突變後的樹有找不到的 holder，後面的 `DepthOf` 對 `nullptr` 解參照而卡住）。新測試的那三處斷言改成 `REQUIRE_MESSAGE`，判定失敗就停在那個 TEST_CASE，重跑 2/2 killed，兩個 TEST_CASE 仍通過。逾時不算 killed。
+
 ## 下一步
 
-B2：`ItemTree`（一個走訪、根深度 0、沒有哨兵）。`Revealed` 具名 struct 等使用者決定（主會話轉）。
+B3：`PlanMove`／`CheckPlace`／`ApplyToTree`，設計審查 1。`Revealed` 具名 struct 等使用者決定（主會話轉）。

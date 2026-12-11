@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -45,13 +46,15 @@ public:
 
 private:
     // The tree as PlanPickup reads it again (after a change): each entry's id is its pre-order number plus one, its
-    // path the indices that reach it.
+    // path the indices that reach it; the character (the root) is kRoot.
     void Index();
     [[nodiscard]] world::CarriedItem& At(std::size_t id);
 
+    static constexpr GYO::Kernel::EntityId kRoot = std::numeric_limits<GYO::Kernel::EntityId>::max();
+
     const world::GameRules& rules_;
     std::vector<world::CarriedItem> carried_;
-    std::vector<world::HeldEntry> held_;
+    world::ItemTree tree_;
     std::vector<std::vector<std::size_t>> paths_;
 };
 

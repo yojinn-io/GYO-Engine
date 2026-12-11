@@ -1,16 +1,19 @@
 #pragma once
 
-// The tree of what a holder carries (a player, or a container on the ground), as the item rules read it: each item
-// with its slot and the container it is in, the places in their one order, and how deep a tree goes. The bottom of
-// the item rules: the plans (world/ItemPlans.hpp), the moves (MoveItems), the search (world/Search.hpp) and a reload's
-// rounds read it.
+// The tree of what a holder carries (a player, a corpse, a container on the ground), as the item rules read it: each
+// item with its slot and the holder it is in, the places in their one order, how deep a holder is and how deep an
+// item's own tree goes. The bottom of the item rules: the plans (world/ItemPlans.hpp), the moves (MoveItems), the
+// search (world/Search.hpp) and a reload's rounds read it; none of them walks HeldItems itself.
+//
+// Depth (flecs' ecs_get_depth): the root is the depth it is given (a player 0; a container on the ground 1, where it
+// goes when it is picked up); an item is one deeper than the holder it is in. A tree may go no deeper than
+// kMaxCarriedDepth: an item of height h fits in a holder of depth d when d + h <= kMaxCarriedDepth.
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -19,9 +22,8 @@
 
 namespace object_fps_pvp::world {
 
-// One item a holder has, as PlanPickup reads it: its entity, its slot, its item, its stack's count (none: it does not
-// stack) and what holds it: in, the container among the holder's items it is inside (0: the holder itself), whose
-// slot list slot numbers (inventory-i4-move declaration 4.4).
+// One item of a tree: its entity, its slot, its item, its stack's count (none: it does not stack) and the holder it is
+// in (the root, or a container in the tree), whose slot list numbers slot.
 struct HeldEntry final {
     K::EntityId id = 0;
     std::uint32_t slot = 0;
@@ -30,58 +32,92 @@ struct HeldEntry final {
     K::EntityId in = 0;
 };
 
-// A place an item can be put in: a slot (from 1) of the holder itself (in 0) or of a container among its items, the
-// slot's kind, and how deep an item put there is (1: the holder's own slot; what is inside a container one deeper).
+// A place an item can be put in: a slot (from 1) of a holder (the root, or a container in the tree), the slot's kind
+// and the holder's depth.
 struct HeldPlace final {
-    K::EntityId in = 0;
+    K::EntityId holder = 0;
     std::uint32_t slot = 0;
     std::string_view kind;
-    std::uint32_t depth = 1;
+    std::uint32_t depth = 0;
 };
 
-// The places of a holder in the one order items are put into them and taken from them (inventory-i4-move declaration
-// 4.4; the user's Q1 B): the holder's own slots in their order; then its containers in pre-order -- at each level by
-// slot, a container's own slots (in its container list's order) before the containers inside it. A container whose
-// definition the rules do not know has no places; none deeper than kMaxCarriedDepth. The holder's own slots are the
-// character's (a player); own gives another holder's (a container on the ground: its definition's container list).
-[[nodiscard]] std::vector<HeldPlace> PlacesInOrder(const GameRules& rules, std::span<const HeldEntry> held);
-[[nodiscard]] std::vector<HeldPlace> PlacesInOrder(const GameRules& rules, std::span<const HeldEntry> held,
-                                                   std::span<const sim::EquipmentSlot> own);
-
-// The holder's items as PlanPickup reads them -- its own and, down its containers, what is inside them (each with the
-// container it is in) -- through whatever reads them (a System's Queries, or a World): held gives HeldItems, items
-// gives Item and ItemIn, stacks gives Stack (each a Get<T>(id)). No deeper than kMaxCarriedDepth.
+// The Queries a tree is read through by a System (a World reads it as well: each a Get<T>(id)).
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
+
+class ItemTree final {
+public:
+    // root: the holder; own: its slot list (a player's: the character's; a container's: its definition's); depth: the
+    // root's; entries: its items, each in the root or in another of them.
+    ItemTree(const GameRules& rules, K::EntityId root, std::span<const sim::EquipmentSlot> own, std::uint32_t depth,
+             std::vector<HeldEntry> entries);
+
+    // The root's items, read once down its HeldItems in pre-order: held gives HeldItems, items gives Item and ItemIn,
+    // stacks gives Stack. An item without Item or ItemIn is not in the tree; none more than kMaxCarriedDepth below the
+    // root.
+    template <class Held, class Items, class Stacks>
+    [[nodiscard]] static ItemTree Of(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, K::EntityId root,
+                                     std::span<const sim::EquipmentSlot> own, std::uint32_t depth);
+
+    [[nodiscard]] K::EntityId Root() const noexcept { return root_; }
+    [[nodiscard]] const std::vector<HeldEntry>& Entries() const noexcept { return entries_; }
+    [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
+    [[nodiscard]] HeldEntry* Find(K::EntityId id);
+    // Whether the holder is the root or an item in the tree.
+    [[nodiscard]] bool Holds(K::EntityId holder) const { return holder == root_ || Find(holder) != nullptr; }
+    // A holder's slot list (empty: an item that is no container).
+    [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(K::EntityId holder) const;
+    // The item in a holder's slot (none: the slot is free).
+    [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;
+    [[nodiscard]] HeldEntry* In(K::EntityId holder, std::uint32_t slot);
+    // How deep a holder in the tree is.
+    [[nodiscard]] std::uint32_t DepthOf(K::EntityId holder) const;
+    // How deep an item's own tree goes (1: it holds nothing); the root's: its whole tree.
+    [[nodiscard]] std::uint32_t HeightOf(K::EntityId item) const;
+    // Whether the holder is the item or inside it.
+    [[nodiscard]] bool Within(K::EntityId holder, K::EntityId item) const;
+    // The places in the one order items are put into them and taken from them (inventory-i4-move declaration 4.4; the
+    // user's Q1 B): the root's own slots in their order; then its containers in pre-order -- at each level by slot, a
+    // container's own slots (in its container list's order) before the containers inside it. A container whose
+    // definition the rules do not know has no places; no place an item would go deeper than kMaxCarriedDepth from.
+    [[nodiscard]] std::vector<HeldPlace> Places() const;
+    // The items in the places' order.
+    [[nodiscard]] std::vector<const HeldEntry*> InPlaceOrder() const;
+
+    void Add(const HeldEntry& entry) { entries_.push_back(entry); }
+    // The item and what is inside it leave the tree: they are returned, the item first.
+    std::vector<HeldEntry> Take(K::EntityId item);
+    // An item and what is inside it (subtree, the item first, as Take returns it) join the tree in a holder's slot: only
+    // the item's holder and slot change.
+    void Graft(std::vector<HeldEntry> subtree, K::EntityId holder, std::uint32_t slot);
+
+private:
+    const GameRules* rules_;
+    K::EntityId root_;
+    std::span<const sim::EquipmentSlot> own_;
+    std::uint32_t depth_;
+    std::vector<HeldEntry> entries_;
+};
+
 template <class Held, class Items, class Stacks>
-[[nodiscard]] std::vector<HeldEntry> HeldEntries(const Held& held, const Items& items, const Stacks& stacks, const K::EntityId holder) {
+ItemTree ItemTree::Of(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const K::EntityId root,
+                      const std::span<const sim::EquipmentSlot> own, const std::uint32_t depth) {
     std::vector<HeldEntry> entries;
-    const auto walk = [&](const auto& self, const K::EntityId at, const K::EntityId in, const std::uint32_t depth) -> void {
-        const HeldItems* list = held.template Get<HeldItems>(at);
-        if (list == nullptr || depth > kMaxCarriedDepth) return;
+    const auto walk = [&](const auto& self, const K::EntityId holder, const std::uint32_t below) -> void {
+        const HeldItems* list = held.template Get<HeldItems>(holder);
+        if (list == nullptr || below > kMaxCarriedDepth) return;
         for (const K::EntityId id : *list) {
             const Item* item = items.template Get<Item>(id);
             const ItemIn* place = items.template Get<ItemIn>(id);
             if (item == nullptr || place == nullptr) continue;
-            HeldEntry entry{id, place->slot, *item, std::nullopt, in};
+            HeldEntry entry{id, place->slot, *item, std::nullopt, holder};
             if (const Stack* stack = stacks.template Get<Stack>(id)) entry.count = stack->count;
             entries.push_back(entry);
-            self(self, id, id, depth + 1);
+            self(self, id, below + 1);
         }
     };
-    walk(walk, holder, 0, 1);
-    return entries;
-}
-
-// How deep an item's own tree goes (1: it holds nothing), down its HeldItems; no deeper than kMaxCarriedDepth + 1 (a
-// tree that deep fits nowhere anyway).
-template <class Held>
-[[nodiscard]] std::uint32_t HeldHeight(const Held& held, const K::EntityId item, const std::uint32_t depth = 1) {
-    std::uint32_t height = 1;
-    const HeldItems* list = held.template Get<HeldItems>(item);
-    if (list == nullptr || depth > kMaxCarriedDepth) return height;
-    for (const K::EntityId inner : *list) height = std::max(height, 1 + HeldHeight(held, inner, depth + 1));
-    return height;
+    walk(walk, root, 1);
+    return ItemTree(rules, root, own, depth, std::move(entries));
 }
 
 } // namespace object_fps_pvp::world

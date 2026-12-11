@@ -78,20 +78,18 @@ inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::u
     if (inHand != 0) StopReload(timings, inHand);
 }
 
-// The stacks a holder carries of a caliber, in the one order items are put in and taken from (PlacesInOrder: the
+// The stacks a player carries of a caliber, in the one order items are put in and taken from (ItemTree::Places: the
 // character's slots, then the worn containers'; inventory-i4-move declaration 4.8, the user's Q1 B): what a reload of a
 // weapon of that caliber takes from. Stacks: any source of Stack.
 template <class Held, class Items, class Stacks>
 std::vector<K::EntityId> RoundStacks(const GameRules& rules, Held& held, Items& items, Stacks& stacks, const K::EntityId holder,
                                      const std::string& caliber) {
-    const std::vector<HeldEntry> entries = HeldEntries(held, items, stacks, holder);
     std::vector<K::EntityId> found;
-    for (const HeldPlace& place : PlacesInOrder(rules, entries)) {
-        for (const HeldEntry& entry : entries) {
-            if (entry.in != place.in || entry.slot != place.slot || !entry.count || entry.item.definition >= rules.items.size()) continue;
-            const std::optional<std::string>& ammo = rules.items[entry.item.definition].ammoCaliber;
-            if (ammo && *ammo == caliber) found.push_back(entry.id);
-        }
+    const ItemTree tree = ItemTree::Of(rules, held, items, stacks, holder, rules.slots, 0);
+    for (const HeldEntry* entry : tree.InPlaceOrder()) {
+        if (!entry->count || entry->item.definition >= rules.items.size()) continue;
+        const std::optional<std::string>& ammo = rules.items[entry->item.definition].ammoCaliber;
+        if (ammo && *ammo == caliber) found.push_back(entry->id);
     }
     return found;
 }

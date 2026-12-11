@@ -71,11 +71,10 @@ using SearchGroundQuery = K::Query<K::Read<Item>, K::Read<OnGround>>;
     return !lying.container.empty() && (searching == nullptr || searching->holder != target);
 }
 
-// The items of a holder no player holds (held: HeldEntries of it, its slot list own), in the order a search reveals
-// them (sim::SearchOrder::Slots): the item in each place, the places in PlacesInOrder's order -- the holder's own slots,
-// then its containers in pre-order.
-[[nodiscard]] std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, std::span<const HeldEntry> held,
-                                                     std::span<const sim::EquipmentSlot> own);
+// The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the
+// item in each place, the places in ItemTree::Places' order -- the holder's own slots, then its containers in
+// pre-order.
+[[nodiscard]] std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree);
 
 // The wire forms of the two (sent to the player's own connection only): a Revealed that does not read back sorted and
 // without repeats does not read.
