@@ -38,6 +38,12 @@
 //                                       schedule) -> GYO_KERNEL_REJECT_OBSERVER_EXCLUSIVE_WORLD
 //   GYO_KERNEL_SAMPLE_OBSERVER_ON       an observer of one event with On of another
 //                                       -> GYO_KERNEL_REJECT_OBSERVER_ON
+// Added by v8-arch-gyo2-kernel-event-propagation (declaration 5.1, 5.3; the control also registers an event
+// that propagates along ChildOf, an observer that stops it and a System that triggers it with TriggerOptions):
+//   GYO_KERNEL_SAMPLE_PROPAGATE_ALONG   an event whose PropagateAlong is not a relationship's source
+//                                       -> GYO_KERNEL_REJECT_EVENT_PROPAGATE_ALONG
+//   GYO_KERNEL_SAMPLE_STOP_PROPAGATION  StopPropagation in an observer of an event that does not propagate
+//                                       -> GYO_KERNEL_REJECT_STOP_PROPAGATION
 #include "engine/kernel/Kernel.hpp"
 
 #include <type_traits>
@@ -71,6 +77,28 @@ struct SampleClosed {
 SystemResult ObserverReads(On<SampleOpened>, MessageReader<SampleMessage>, Commands) { return {}; }
 SystemResult ObserverExclusive(ExclusiveWorld<>) { return {}; }
 SystemResult ObserverOfOther(On<SampleClosed>) { return {}; }
+struct SampleHit {
+    int amount;
+    using PropagateAlong = ChildOf;
+};
+SystemResult ObserverStops(On<SampleHit> on) {
+    if (on.OriginalTarget() != on.Target()) on.StopPropagation();
+    return {};
+}
+SystemResult TriggersHit(Commands commands) {
+    commands.Trigger(SampleHit{1}, EntityId{1}, {.propagate = false});
+    return {};
+}
+#if defined(GYO_KERNEL_SAMPLE_PROPAGATE_ALONG)
+struct SampleBadHit {
+    using PropagateAlong = SamplePos;
+};
+#elif defined(GYO_KERNEL_SAMPLE_STOP_PROPAGATION)
+SystemResult ObserverStopsOpened(On<SampleOpened> on) {
+    on.StopPropagation();
+    return {};
+}
+#endif
 struct Holder {
     SystemResult Member(Query<Read<SamplePos>>) { return {}; }
 };
@@ -90,12 +118,17 @@ void KernelSampleRegistration(Registrar& registrar, int value) {
     (void)&ObserverReads;
     (void)&ObserverExclusive;
     (void)&ObserverOfOther;
+    (void)&ObserverStops;
+    (void)&TriggersHit;
 #if defined(GYO_KERNEL_SAMPLE_ACCEPTED)
     const auto system = [](Query<Read<SamplePos>>) -> SystemResult { return {}; };
     registrar.AddSystem<decltype(system)>({.name = "Lambda"});
     registrar.AddSystem<&ReadSample>({.name = "Function"});
     registrar.Observer<SampleOpened, &ObserverReads>({.name = "Observer"});
     (void)Condition<&ConditionWithValue>("WithValue", 3);
+    registrar.Event<SampleHit>({.name = "SampleHitLanded"});
+    registrar.Observer<SampleHit, &ObserverStops>({.name = "ObserverStops"});
+    registrar.AddSystem<&TriggersHit>({.name = "TriggersHit"});
 #elif defined(GYO_KERNEL_SAMPLE_CAPTURE)
     const auto system = [value](Query<Read<SamplePos>>) -> SystemResult { return value > 0 ? SystemResult{} : SystemResult{}; };
     registrar.AddSystem<decltype(system)>({.name = "Capturing"});
@@ -128,6 +161,10 @@ void KernelSampleRegistration(Registrar& registrar, int value) {
                       std::is_copy_constructible_v<Res<SamplePos>> || std::is_move_constructible_v<Res<SamplePos>> ||
                       std::is_copy_constructible_v<Commands> || std::is_move_constructible_v<Commands>,
                   "GYO_KERNEL_SAMPLE_HANDLE_NOT_COPYABLE: kernel handles are neither copyable nor movable");
+#elif defined(GYO_KERNEL_SAMPLE_PROPAGATE_ALONG)
+    registrar.Event<SampleBadHit>({.name = "SampleBadHitLanded"});
+#elif defined(GYO_KERNEL_SAMPLE_STOP_PROPAGATION)
+    registrar.Observer<SampleOpened, &ObserverStopsOpened>({.name = "ObserverStopsOpened"});
 #elif defined(GYO_KERNEL_SAMPLE_KERNEL_DIAGNOSTICS)
     const auto system = [](DiagnosticsWriter<RejectedSpawn>) -> SystemResult { return {}; };
     registrar.AddSystem<decltype(system)>({.name = "WritesKernelRecords"});

@@ -1,8 +1,9 @@
 #pragma once
 
-// The tests' CPU reference of the FXAA pass (render's shaders/fxaa.frag.hlsl, step for step): over a picture of bytes,
-// sampled as sdl_gpu samples it (linear between texels, clamped to the edge), its thresholds as ShaderAbi's
-// FxaaParameters gives them. sdl_gpu.fxaa compares the GPU's pixels with it (render-pipeline D declaration 2.4, D2-6).
+// The tests' CPU reference of the FXAA pass (render's shaders/fxaa.frag.hlsl, step for step): over a picture of bytes or
+// of linear light, sampled as sdl_gpu samples it (linear between texels, clamped to the edge), its thresholds as
+// ShaderAbi's FxaaParameters gives them, its luma the square root of a linear picture's (Bevy's fxaa.wesl:60-61). sdl_gpu.fxaa
+// compares the GPU's pixels with it (render-pipeline D declaration 2.4, D2-6; 3.10, D3-8).
 
 #include <algorithm>
 #include <array>
@@ -17,11 +18,15 @@ struct Image final {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::vector<std::uint8_t> pixels;  // RGBA bytes, rows from the top
+    // A picture of linear light instead (RGBA, rows from the top), when not empty.
+    std::vector<float> light;
 
+    [[nodiscard]] bool Linear() const { return !light.empty(); }
     [[nodiscard]] std::array<float, 4> Texel(const int x, const int y) const {
         const int cx = std::clamp(x, 0, static_cast<int>(width) - 1);
         const int cy = std::clamp(y, 0, static_cast<int>(height) - 1);
         const std::size_t i = (static_cast<std::size_t>(cy) * width + static_cast<std::size_t>(cx)) * 4;
+        if (Linear()) return {light[i], light[i + 1], light[i + 2], light[i + 3]};
         return {pixels[i] / 255.0F, pixels[i + 1] / 255.0F, pixels[i + 2] / 255.0F, pixels[i + 3] / 255.0F};
     }
     // Linear between the four nearest texels, clamped to the edge (SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE).
@@ -46,7 +51,10 @@ struct Image final {
     }
 };
 
-inline float Luma(const std::array<float, 4>& c) { return c[0] * 0.299F + c[1] * 0.587F + c[2] * 0.114F; }
+inline float Luma(const std::array<float, 4>& c, const bool linear = false) {
+    const float luma = c[0] * 0.299F + c[1] * 0.587F + c[2] * 0.114F;
+    return linear ? std::sqrt(std::max(luma, 0.0F)) : luma;
+}
 
 inline float Quality(const int q) {
     if (q == 5) return 1.5F;
@@ -56,24 +64,19 @@ inline float Quality(const int q) {
     return 1.0F;
 }
 
-// The pass's bytes at pixel (px, py) of a target as large as image.
-inline std::array<std::uint8_t, 4> At(const Image& image, const std::uint32_t px, const std::uint32_t py, const float threshold, const float thresholdMin) {
+// The pass's colour at pixel (px, py) of a target as large as image, as the picture holds it (bytes over 255, or light).
+inline std::array<float, 4> ColourAt(const Image& image, const std::uint32_t px, const std::uint32_t py, const float threshold, const float thresholdMin) {
     constexpr int kIterations = 12;
     constexpr float kSubpixelQuality = 0.75F;
     const float invW = 1.0F / static_cast<float>(image.width);
     const float invH = 1.0F / static_cast<float>(image.height);
     const float tu = (static_cast<float>(px) + 0.5F) * invW;
     const float tv = (static_cast<float>(py) + 0.5F) * invH;
-    const auto lumaAt = [&](const float u, const float v) { return Luma(image.Sample(u, v)); };
+    const bool linear = image.Linear();
+    const auto lumaAt = [&](const float u, const float v) { return Luma(image.Sample(u, v), linear); };
     const auto lumaOff = [&](const int dx, const int dy) { return lumaAt(tu + static_cast<float>(dx) * invW, tv + static_cast<float>(dy) * invH); };
-    const auto bytes = [](const std::array<float, 4>& c) {
-        std::array<std::uint8_t, 4> out{};
-        for (std::size_t k = 0; k < 4; ++k) out[k] = static_cast<std::uint8_t>(std::lround(std::clamp(c[k], 0.0F, 1.0F) * 255.0F));
-        return out;
-    };
-
     const std::array<float, 4> center = image.Sample(tu, tv);
-    const float lumaCenter = Luma(center);
+    const float lumaCenter = Luma(center, linear);
     const float lumaDown = lumaOff(0, -1);
     const float lumaUp = lumaOff(0, 1);
     const float lumaLeft = lumaOff(-1, 0);
@@ -81,7 +84,7 @@ inline std::array<std::uint8_t, 4> At(const Image& image, const std::uint32_t px
     const float lumaMin = std::min(lumaCenter, std::min(std::min(lumaDown, lumaUp), std::min(lumaLeft, lumaRight)));
     const float lumaMax = std::max(lumaCenter, std::max(std::max(lumaDown, lumaUp), std::max(lumaLeft, lumaRight)));
     const float lumaRange = lumaMax - lumaMin;
-    if (lumaRange < std::max(thresholdMin, lumaMax * threshold)) return bytes(center);
+    if (lumaRange < std::max(thresholdMin, lumaMax * threshold)) return center;
 
     const float lumaDownLeft = lumaOff(-1, -1);
     const float lumaUpRight = lumaOff(1, 1);
@@ -186,7 +189,15 @@ inline std::array<std::uint8_t, 4> At(const Image& image, const std::uint32_t px
     } else {
         fu += finalOffset * stepLength;
     }
-    return bytes(image.Sample(fu, fv));
+    return image.Sample(fu, fv);
+}
+
+// The pass's bytes at pixel (px, py) over a picture of bytes.
+inline std::array<std::uint8_t, 4> At(const Image& image, const std::uint32_t px, const std::uint32_t py, const float threshold, const float thresholdMin) {
+    const std::array<float, 4> c = ColourAt(image, px, py, threshold, thresholdMin);
+    std::array<std::uint8_t, 4> out{};
+    for (std::size_t k = 0; k < 4; ++k) out[k] = static_cast<std::uint8_t>(std::lround(std::clamp(c[k], 0.0F, 1.0F) * 255.0F));
+    return out;
 }
 
 } // namespace GYO::Plugins::SDLGPU::FxaaReference

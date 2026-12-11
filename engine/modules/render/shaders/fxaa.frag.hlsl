@@ -2,9 +2,10 @@
 // over a picture of bytes as large as the target, ported from Bevy's bevy_anti_alias/src/fxaa/fxaa.wesl (itself from
 // Simon Rodriguez's cleaned version in Rendu, resources/common/shaders/screens/fxaa.frag, with mrDIMAS's tweaks in
 // Fyrox), step for step but for two differences. One (marked below) is a step of the edge search Bevy takes back where
-// Rendu takes it on. The other: the picture's texels are sRGB-encoded bytes read as stored, so the luma is
-// taken of them as they are (FXAA 3.11 asks for a non-linear luma); Bevy reads an sRGB view's linear values and takes
-// their square root.
+// Rendu takes it on. The other: a picture of bytes has sRGB-encoded texels read as stored, so the luma is taken of them
+// as they are (FXAA 3.11 asks for a non-linear luma); a picture of linear light (a Hdr camera's, after its
+// tonemapping) has its luma's square root taken, as Bevy does for its linear values (fxaa.wesl:60-61). Which, the
+// parameters' lane 2 says (D declaration 3.10 point 2).
 //
 // MIT License
 //
@@ -52,7 +53,8 @@ SamplerState pictureSampler : register(s0, space2);
 
 cbuffer FxaaParameters : register(b0, space3)
 {
-    // x: the edge threshold (EDGE_THRESHOLD_MAX); y: its minimum (EDGE_THRESHOLD_MIN); z, w: 0.
+    // x: the edge threshold (EDGE_THRESHOLD_MAX); y: its minimum (EDGE_THRESHOLD_MIN); z: 1 for a picture of linear
+    // light, 0 for one of bytes; w: 0.
     float4 thresholds;
 };
 
@@ -70,7 +72,8 @@ float Quality(int q)
 
 float Luma(float3 rgb)
 {
-    return dot(rgb, float3(0.299f, 0.587f, 0.114f));
+    const float luma = dot(rgb, float3(0.299f, 0.587f, 0.114f));
+    return thresholds.z > 0.5f ? sqrt(max(luma, 0.0f)) : luma;
 }
 
 float LumaAt(float2 uv)

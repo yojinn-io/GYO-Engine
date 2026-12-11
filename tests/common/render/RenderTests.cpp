@@ -716,9 +716,10 @@ TEST_CASE("render: Msaa's values are its sample counts, its default 4; Fxaa's th
 
 TEST_CASE("render: FXAA's parameters are fxaa.wesl's thresholds, each from its own sensitivity") {
     const R::ShaderAbi::FxaaParameters p = R::ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Low),
-                                                                          static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Extreme));
+                                                                          static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Extreme), false);
     CHECK_MESSAGE((p.lanes[0] == 0.250F && p.lanes[1] == 0.0078F && p.lanes[2] == 0.0F && p.lanes[3] == 0.0F),
-                  "[aa-fxaa-parameters] lane 0 the edge threshold of the first, lane 1 the minimum of the second");
+                  "[aa-fxaa-parameters] lane 0 the edge threshold of the first, lane 1 the minimum of the second, lane 2 0 for bytes");
+    CHECK_MESSAGE(R::ShaderAbi::ToFxaaParameters(3, 3, true).lanes[2] == 1.0F, "[aa-fxaa-parameters-linear] lane 2 1 for a picture of linear light");
     CHECK_MESSAGE((R::ShaderAbi::FxaaEdgeThreshold(3) == 0.125F && R::ShaderAbi::FxaaEdgeThresholdMin(3) == 0.0312F &&
                    R::ShaderAbi::FxaaEdgeThreshold(5) == 0.031F && R::ShaderAbi::FxaaEdgeThresholdMin(1) == 0.0833F),
                   "[aa-fxaa-thresholds] the five levels' values");

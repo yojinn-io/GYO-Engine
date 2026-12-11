@@ -60,6 +60,12 @@ struct Extracted3dItem final {
     std::uint32_t indexCount = 0;
     std::vector<Vertex3D> vertices;
     std::vector<std::uint32_t> indices;
+    // Where it was the frame before, for a TAA camera's motion prepass (render-pipeline D declaration 3.3 point 5),
+    // while the source has a camera with TemporalAntiAliasing: its world by its PreviousGlobalTransform (as world by the
+    // GlobalTransform; nullopt: none, the frame before taken as this one), and a skinned mesh's vertices by its
+    // PreviousSkinPose (empty: none, the frame before's vertices taken as this one's).
+    std::optional<Math::Matrix4> previousWorld;
+    std::vector<Vertex3D> previousVertices;
 };
 
 // render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order, the materials
@@ -269,6 +275,19 @@ private:
 // mesh has no skin; the GlobalTransform alone for a skinned mesh (its vertices are in model space once skinned).
 [[nodiscard]] Math::Matrix4 PlaceMesh(const Math::Matrix4& global, const Model::Mesh& mesh, std::span<const Math::Matrix4> nodes);
 
+// The world to clip space a camera's 3D passes draw with (its 3D pass, its prepass): a TAA camera's jittered one
+// (CameraTaa::jitteredClipFromWorld, render-pipeline D declaration 3.3 point 4), else its view's. Its 2D passes and
+// visibility take its view's, unjittered.
+[[nodiscard]] Math::Matrix4 ClipFromWorld3d(const ExtractedCamera& camera) noexcept;
+
+// What a TAA camera's motion prepass needs of the 3D pass Queue3d made, beside it (PassDepth::previousInstances,
+// previousVertices): each of its instances and each of its own vertices as the frame before left them, in its order.
+// A queued draw's (Queued3dDraws) are taken as this frame's: their producers keep no frame before.
+struct PreviousGeometry final {
+    std::vector<Instance3D> instances;
+    std::vector<Vertex3D> vertices;
+};
+
 // The 3D pass one camera draws: its viewport, its clip-from-world, and the items whose layers it draws: first the
 // opaque, depth-tested ones near to far (fewer pixels shaded behind nearer ones; Bevy bins its Opaque3d by pipeline,
 // material and mesh instead, bevy_core_pipeline/src/core_3d/mod.rs:172-188), then the blended, depth-tested ones far
@@ -286,10 +305,12 @@ private:
 // the pass is as without them. visibilityRanges: the ones the items that crossfade name (Extracted3dItems'), the pass's
 // as they are; an item that crossfades and one that does not are never one draw (IN-1), and the first's draw
 // crossfades. No level of detail is computed here: the pass carries the camera's position (lodPosition) and the ranges,
-// the same whatever the distance (VS-1). Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the
-// camera is not valid or not a 3D camera.
+// the same whatever the distance (VS-1). Its lighting has the camera's part (ViewLightingOf), no lights. Its clip from
+// world is ClipFromWorld3d's. previous: filled for a camera with TemporalAntiAliasing, each instance with the item's
+// previousWorld (else its world) and each vertex of an item's own with its previousVertices (else its vertices), left
+// as it is for another. nullopt: the camera is not valid or not a 3D camera.
 [[nodiscard]] std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, std::span<const Extracted3dItem> items,
                                             std::span<const ExtractedMaterial> materials, std::span<const Queued3dDraw> queued,
-                                            std::span<const Math::Vec4> visibilityRanges = {});
+                                            std::span<const Math::Vec4> visibilityRanges = {}, PreviousGeometry* previous = nullptr);
 
 } // namespace GYO::Engine::Render

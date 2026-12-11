@@ -66,7 +66,8 @@ struct BloomTargets final {
 // chain made anew (a target's size is fixed when it is made).
 void SyncBloomTargets(std::span<const BloomNeed> needs, RenderTextures& textures, BloomTargets& targets);
 
-// A camera's bloom passes (camera.bloom and camera.bloomMips, its picture): the first downsample, reading the
+// A camera's bloom passes (camera.bloom and camera.bloomMips, its current picture: CurrentPicture, Compose.hpp; camera_render
+// puts them in its PostProcess phase after its TAA and before its tonemapping): the first downsample, reading the
 // picture's viewport into level 0 (Bevy's 13 taps with Karis's average, the threshold when bloom has one); a downsample
 // into each next level from the one above it; an upsample of each level, from the last, put over the level above it;
 // the last upsample, of level 0, put over the picture's viewport. Each upsample is Premultiplied, its shader writing the
