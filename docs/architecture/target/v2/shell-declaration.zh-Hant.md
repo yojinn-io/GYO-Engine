@@ -1,6 +1,6 @@
 # 事前宣告：命令層 `shell` Module 與兩個工具的操作表（`v8-arch-gyo2-shell`）
 
-更新：2026-12-11（新頁，修訂 0）。Owner：架構（GYO2 重建主會話 local_cb825af5 開的任務卡，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。**狀態：等動工前核准。** 屬上段（新 Module 的公開介面），所以先交宣告，核准後才寫程式。
+更新：2026-12-11（修訂 1：第 1～4 步實作與宣告的差異，見第 13 節）。Owner：架構（GYO2 重建主會話 local_cb825af5 開的任務卡，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。**狀態：動工前已核准**（使用者「shell Q1 選 A，核准動工」，HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`；第 11 節 12 條未被推翻）。第 1～4 步實作中，第 5～8 步等 #490 合併。 屬上段（新 Module 的公開介面），所以先交宣告，核准後才寫程式。
 
 上層：研究頁 [`research/tool-ops-mcp-research.zh-Hant.md`](research/tool-ops-mcp-research.zh-Hant.md)（#492，修訂 1、2）。已定的事（下面第 2 節）本頁不重開。研究頁寫 `operation` 的地方，本頁一律讀成 `shell`（使用者「叫 shell」）。
 
@@ -84,6 +84,7 @@ namespace GYO::Engine::Shell {
 enum class ShellFailureCode : std::uint8_t {
     UnknownOperation = 1, // no operation has this name; detail: the name
     InvalidArguments,     // the arguments do not fit the parameters; detail: the JSON Pointer of the value and why
+    WriteFailed,          // 修訂 1: JSON text could not be written (not UTF-8, no memory); detail: the json Module's cause
 };
 using ShellFailure = Base::Error<ShellFailureCode>;
 
@@ -94,7 +95,8 @@ public:
     enum class Kind : std::uint8_t { Boolean = 1, Integer, Number, String, Choice, Array };
 
     [[nodiscard]] static ValueShape Boolean();
-    // An integer literal ("1", not "1.0" or "1e0") that fits int64, within [minimum, maximum] when given.
+    // 修訂 1: a number whose value is whole ("1", and as JSON Schema's integer also "1.0", "1e3") and fits int64,
+    // within [minimum, maximum] when given.
     [[nodiscard]] static ValueShape Integer(std::optional<std::int64_t> minimum = {}, std::optional<std::int64_t> maximum = {});
     // Any number, within [minimum, maximum] when given.
     [[nodiscard]] static ValueShape Number(std::optional<double> minimum = {}, std::optional<double> maximum = {});
@@ -129,7 +131,7 @@ struct OperationInfo final {
     std::string name; // "voxel.fill_shape"; not checked: the tool chooses its names
     std::string description;
     std::vector<Parameter> parameters;
-    Effect effect;
+    Effect effect = Effect::ReadOnly;
 };
 
 // What a handler answers: text for people (the command line prints it) and data for programs (a JSON object as text,
@@ -173,7 +175,8 @@ public:
 // ---- Schema.hpp
 // The JSON Schema (draft 2020-12 keywords that draft-07 reads the same) of an operation's arguments, as one line of
 // JSON: an object with properties, required, additionalProperties false.
-[[nodiscard]] std::string InputSchema(const OperationInfo& info);
+// 修訂 1: WriteFailed when a name, a description or a choice is not UTF-8.
+[[nodiscard]] Base::Result<std::string, ShellFailure> InputSchema(const OperationInfo& info);
 
 // ---- CommandLine.hpp
 // The words after the command (the subcommand already taken) as the arguments object's JSON text, for Json::Parse and
@@ -190,7 +193,7 @@ public:
 ### 4.3 `Call` 的契約
 
 1. 用名字找操作；沒有 → 外層 `UnknownOperation`（detail＝名字），處理函式不跑。
-2. 檢查參數（第 4.4 節）；不合 → 外層 `InvalidArguments`（detail＝第一個不合的值的 JSON Pointer 與原因，例 `/from/1: not an integer literal`），處理函式不跑。
+2. 檢查參數（第 4.4 節）；不合 → 外層 `InvalidArguments`（detail＝第一個不合的值的 JSON Pointer 與原因，例 `/from/1: not a whole number`；參數本身不是 object 時寫 `(top)`，修訂 1），處理函式不跑。
 3. 跑處理函式，**原樣**把它的 `Base::Result<Reply, E>` 放進外層的成功值。`shell` 不轉換、不包裝、不記日誌、不重試。
 4. 同步：在呼叫端的執行緒跑完才回；`shell` 沒有執行緒、沒有全域狀態、不讀檔。表在 `Add` 與 `Call` 之間不加鎖（要跨執行緒的前端自己排隊，像 Bevy 的佇列；第 6 節）。
 
@@ -201,10 +204,10 @@ public:
 | 參數描述 | 檢查（`Call` 的第 2 步） | JSON Schema（`InputSchema`） | CLI（`ArgumentsFromCommandLine`） |
 |---|---|---|---|
 | 參數表本身 | 參數必須是 object；有描述以外的鍵 → 不合 | `{"type":"object","properties":{…},"additionalProperties":false}` | 不認得的 `--選項` → 不合 |
-| `required` | 缺 → 不合 | `"required":[…]`（照參數順序；沒有必填就不寫） | 缺位置參數或必填選項 → 不合 |
+| `required` | 缺 → 不合 | `"required":[…]`（照參數順序；沒有必填就不寫） | 不檢查：缺的交給 `Call` 擋（修訂 1；同一件事只在一處判） |
 | `Boolean` | JSON `true`／`false` | `"type":"boolean"` | `--name` 不帶值＝`true`；位置參數寫 `true`／`false` |
-| `Integer(min,max)` | 整數字面（`Value::IsIntegerLiteral`、`AsInt64`），範圍含端點 | `"type":"integer"`、`"minimum"`、`"maximum"` | 十進位整數；`1.5`、`1e3` 不合 |
-| `Number(min,max)` | 任何數字（`AsDouble`），範圍含端點 | `"type":"number"`、`"minimum"`、`"maximum"` | `std::from_chars` 讀得完整的數 |
+| `Integer(min,max)` | 值是整數的數字（修訂 1：照 JSON Schema 的 integer，`1.0`、`1e3` 也收），在 int64 內，範圍含端點 | `"type":"integer"`、`"minimum"`、`"maximum"` | JSON 的整數字面（`Json::Parse`）；`1.5`、`1e3`、`+1`、`01` 不合；超出 int64 照寫、交 `Call` 擋 |
+| `Number(min,max)` | 任何數字（`AsDouble`），範圍含端點 | `"type":"number"`、`"minimum"`、`"maximum"` | JSON 的數字文法（修訂 1，取代 `std::from_chars`）；`inf`、`nan`、`.5`、`1.` 不合；原字寫出 |
 | `String` | JSON 字串 | `"type":"string"` | 原字 |
 | `Choice(choices)` | 字串且在 choices 裡 | `"type":"string","enum":[…]` | 原字，同左檢查 |
 | `ArrayOf(item,min,max)` | 陣列，個數在範圍內，每個 item 照 item 檢查（Pointer 帶索引） | `"type":"array","items":{…},"minItems","maxItems"` | 非位置參數：選項出現一次是一個 item；item 是純量陣列時寫成逗號分隔。更深的巢狀 → 不合（命令列寫不出，detail 寫明） |
@@ -319,10 +322,10 @@ context：`Editor`（headless 時用 `PreviewPlayer({}, nullptr)` 建，`tools/a
 |---|---|
 | 1 | `Add` 的順序；同名取代：位置不變、回傳 true、舊的 handler 不再被呼叫 |
 | 2 | 找不到名字 → 外層 `UnknownOperation`（detail＝名字），handler 沒跑 |
-| 3 | 參數不是 object → `InvalidArguments`（Pointer 空字串） |
+| 3 | 參數不是 object → `InvalidArguments`（detail 寫 `(top)`，修訂 1） |
 | 4 | 缺必填 → `InvalidArguments`，Pointer `/name`；選填缺了 → 成功、`Has` 為 false |
 | 5 | 多一個鍵 → `InvalidArguments` |
-| 6 | 每一種形的錯型別（6 種 × 典型的錯）；`Integer` 收 `1.0`、`1e0` 不合；`Number` 收整數字面 |
+| 6 | 每一種形的錯型別（6 種 × 典型的錯）；`Integer` 收 `1.0`、`1e0`（修訂 1，照 JSON Schema）、`1.5` 與超出 int64 不合；`Number` 收整數字面 |
 | 7 | 範圍含端點：min、max 剛好成功；差一不合（Integer 與 Number 各一） |
 | 8 | `Choice` 不在列表 |
 | 9 | 陣列個數的上下限；巢狀錯誤的 Pointer `/cells/2/1` |
@@ -418,6 +421,22 @@ PR：本 draft PR（base `gyo2`）同一條線，核准後實作接著推（`few
 
 若有要推翻的，請在核准時一起說；沒有的話照第 11 節做。
 
+## 13. 修訂 1：第 1～4 步實作與宣告的差異
+
+都是卡片判（可推翻）；公開介面的形、第 2 節的前提、第 11 節 12 條都沒動。
+
+| # | 宣告（修訂 0） | 實作 | 為什麼 |
+|---|---|---|---|
+| R1 | `Integer` 只收整數字面（`1.0`、`1e0` 不合） | 收值是整數的任何數字、在 int64 內（`src/WholeNumber.cpp`） | JSON Schema 的 `integer` 收 `1.0`；只收字面的話檢查和 Schema 說的不一樣，違反 SH-2。CLI 那邊照舊只寫整數字面（人打的字） |
+| R2 | `ShellFailureCode` 兩個值 | 加 `WriteFailed` | `Json::Writer` 碰到非 UTF-8 的字或沒記憶體會失敗；不能吞掉，也不是 `InvalidArguments`（參數的形沒錯）。CLI 的字非 UTF-8 時算 `InvalidArguments`（`a word: not UTF-8`，那是使用者給的字） |
+| R3 | `InputSchema` 回 `std::string` | 回 `Base::Result<std::string, ShellFailure>` | 同 R2：操作的名字、說明、choice 是工具給的文字，可能不是 UTF-8 |
+| R4 | 參數不是 object 時 Pointer 是空字串 | detail 寫 `(top)` | 空字串在 `pointer: why` 的 detail 裡讀不出來 |
+| R5 | CLI 的 `Number` 用 `std::from_chars` | 用 `Json::Parse` 讀、`Json::WriteValue` 原字寫出 | 一份文法：CLI 收的數字和 `Call` 讀的 JSON 數字是同一套規則，不另寫一個解析器 |
+| R6 | CLI 檢查缺位置參數、必填選項 | CLI 不檢查，`Call` 擋（`Usage` 照樣標必填） | 同一件事只在一處判；CLI 的結果一定接著 `Call`（第 1 節第 2 步） |
+| R7 | 突變約 22 條 | 28 條（`tests/common/shell/mutations.json`） | 多的是 R1 的整數界線（`sh-integer-truncates`、`sh-integer-limit`）、Pointer 跳脫、CLI 數字 |
+| R8 | 第 7 節第 13 條本機另跑 Python `jsonschema` | **還沒跑**：本機沒有 `jsonschema`，安裝要使用者同意（下載）。案例表 `tests/common/shell/schema_cases.json`（40 案）與腳本 `check_schema_cases.py` 已備好；CI 那邊 `Call` 跑同一張表 | 待使用者定：裝或不裝 |
+
 ## 修訂紀錄
 
 - 2026-12-11：新頁（修訂 0）。
+- 2026-12-11：修訂 1。動工前核准（Q1＝A）；第 1～4 步實作與宣告的差異（第 13 節），第 4.2、4.3、4.4、7 節就地改、標「修訂 1」。
