@@ -26,7 +26,7 @@
 #include "engine/window/Window.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
-#include "plugins/tool_shell/ToolProduct.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
 namespace {
@@ -81,7 +81,7 @@ std::unique_ptr<O::Product> Make(const std::string& file) {
     O::ProductDescription description = audio_editor::DescribeEditor(file, false);
     REQUIRE(description.worlds.size() == 2);
     O::WorldDescription& document = description.worlds[0];
-    REQUIRE(document.name == GYO::Plugins::ToolShell::kDocumentWorld);
+    REQUIRE(document.name == GYO::Plugins::ImguiToolWindow::kDocumentWorld);
     // No imgui.ini from a test.
     GYO::Plugins::WorldImgui::WorldImguiOptions imgui;
     imgui.settingsDirectory.reset();

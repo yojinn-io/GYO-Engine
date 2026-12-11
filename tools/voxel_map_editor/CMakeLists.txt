@@ -30,7 +30,7 @@ target_compile_features(gyo_voxel_map_editor PRIVATE cxx_std_20)
 target_link_libraries(gyo_voxel_map_editor PRIVATE gyo_voxel_map_editor_core GYO::OS GYO::Json)
 set(_gyo_voxel_map_editor_targets gyo_voxel_map_editor_core gyo_voxel_map_editor)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
-    # The window (plugins/imgui's README): the editor's Systems on world_imgui in tool_shell's Product, the preview a
+    # The window (plugins/imgui's README): the editor's Systems on world_imgui in imgui_tool_window's Product, the preview a
     # 3D camera drawing the chunks' Mesh3ds into a render target (mesh_render in the render World). The library has no
     # backend; the executable carries sdl_window and sdl_gpu, the GUI test none (tests/voxel_map_editor).
     add_library(gyo_voxel_map_editor_gui STATIC
@@ -42,11 +42,11 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     target_include_directories(gyo_voxel_map_editor_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(gyo_voxel_map_editor_gui
         PUBLIC gyo_voxel_map_editor_core GYO::Orchestration GYO::Imgui GYO::Camera GYO::Transform GYO::Kernel
-        PRIVATE GYO::ToolShell GYO::Render GYO::Model GYO::Image GYO::Window)
+        PRIVATE GYO::ImguiToolWindow GYO::Render GYO::Model GYO::Image GYO::Window)
     target_sources(gyo_voxel_map_editor PRIVATE src/gui/RunEditor.cpp)
     target_compile_definitions(gyo_voxel_map_editor PRIVATE GYO_VOXEL_MAP_EDITOR_GUI=1)
     target_link_libraries(gyo_voxel_map_editor PRIVATE gyo_voxel_map_editor_gui)
-    include("${GYO_REPOSITORY_ROOT}/plugins/tool_shell/ToolProductUnits.cmake")
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_voxel_map_editor MODULES mesh_render PLUGINS sdl_window sdl_gpu)
     list(APPEND _gyo_voxel_map_editor_targets gyo_voxel_map_editor_gui)
 endif()

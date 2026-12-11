@@ -1,17 +1,17 @@
 #pragma once
 
 // The prompt before a tool's window closes with unsaved changes (docs/architecture/target/v2/tools-port-declaration
-// .zh-Hant.md, section 4.2, point 8). tool_shell's Resource: the tool says whether something is unsaved; tool_shell's
+// .zh-Hant.md, section 4.2, point 8). imgui_tool_window's Resource: the tool says whether something is unsaved; imgui_tool_window's
 // ClosePrompt System reads window's WindowCloseRequested (the window's close button, or the tool's own Quit, which
 // sends one) and closes the window (WindowRequest::close) when nothing is unsaved; otherwise it asks with a Dear ImGui
-// modal. tool_shell turns the window Module's own closing off (WindowRequest::closeWhenRequested), so only this
+// modal. imgui_tool_window turns the window Module's own closing off (WindowRequest::closeWhenRequested), so only this
 // decides.
 
 #include <cstdint>
 #include <string>
 #include <utility>
 
-namespace GYO::Plugins::ToolShell {
+namespace GYO::Plugins::ImguiToolWindow {
 
 enum class CloseAnswer : std::uint8_t {
     Discard,     // close and drop the changes
@@ -57,4 +57,4 @@ private:
     State state_ = State::Idle;
 };
 
-} // namespace GYO::Plugins::ToolShell
+} // namespace GYO::Plugins::ImguiToolWindow

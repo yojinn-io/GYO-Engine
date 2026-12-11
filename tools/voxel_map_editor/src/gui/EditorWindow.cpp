@@ -27,11 +27,11 @@
 #include "engine/transform/Transform.hpp"
 #include "engine/window/Window.hpp"
 #include "plugins/imgui/ImguiFrame.hpp"
-#include "plugins/tool_shell/CloseGuard.hpp"
-#include "plugins/tool_shell/DialogWidgets.hpp"
-#include "plugins/tool_shell/Dialogs.hpp"
-#include "plugins/tool_shell/ToolProduct.hpp"
-#include "plugins/tool_shell/ToolShellPlugin.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/DialogWidgets.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
+#include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 
 #include <imgui.h>
 
@@ -57,7 +57,7 @@ namespace Math = GYO::Engine::Math;
 namespace O = GYO::Engine::Orchestration;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
-namespace TS = GYO::Plugins::ToolShell;
+namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
 
 // Goxel's tools of T2, in the order of their keys in Shortcuts.cpp. Markers are not placed here: the map editor edits
@@ -155,7 +155,7 @@ public:
 
     struct Frame final {
         K::MessageWriter<W::ShowFileDialog>& dialogs;
-        TS::DialogTags& tags;
+        TW::DialogTags& tags;
         K::MessageWriter<W::WindowCloseRequested>& closes;
         const PreviewEntities& preview;
     };
@@ -480,7 +480,7 @@ private:
             if (ImGui::MenuItem("Save", "Ctrl+S", false, session_.has_value())) Save();
             if (keep) ImGui::TextDisabled("Save or undo the edits to open another grid.");
             ImGui::Separator();
-            // As the window's close button: tool_shell asks first when something is unsaved.
+            // As the window's close button: imgui_tool_window asks first when something is unsaved.
             if (ImGui::MenuItem("Quit")) frame_->closes.Send(W::WindowCloseRequested{});
             ImGui::EndMenu();
         }
@@ -498,7 +498,7 @@ private:
     }
 
     void DrawWaiting() {
-        if (TS::DrawDialogWaiting(dialogs_)) pendingGrid_.reset();
+        if (TW::DrawDialogWaiting(dialogs_)) pendingGrid_.reset();
     }
 
     void DrawFile() {
@@ -1038,7 +1038,7 @@ private:
     }
 
     Frame* frame_ = nullptr;
-    TS::DialogBook<DialogPurpose> dialogs_;
+    TW::DialogBook<DialogPurpose> dialogs_;
     std::optional<PendingGrid> pendingGrid_;
     bool askFolder_ = false;
 
@@ -1094,8 +1094,8 @@ EditSession* SessionOf(EditorState& state) noexcept { return state.window ? stat
 namespace {
 
 K::SystemResult EditorUi(K::ResMut<EditorState> state, K::MessageReader<W::FileDialogResult> answers,
-                         K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TS::DialogTags> tags,
-                         K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TS::CloseGuard> guard) {
+                         K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
+                         K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
     EditorState& s = state.Get();
     EditorWindow& window = *s.window;
     for (const W::FileDialogResult* answer : answers.Read()) window.Answer(*answer);
@@ -1247,25 +1247,25 @@ GYO::Engine::Orchestration::ProductDescription DescribeEditor(const EditorPaths&
     namespace G = gui;
     namespace K = GYO::Kernel;
     namespace O = GYO::Engine::Orchestration;
-    namespace TS = GYO::Plugins::ToolShell;
-    TS::ToolProductOptions shell;
-    shell.name = "voxel_map_editor";
-    shell.title = "GYO Voxel Map Editor";
-    shell.size = {1500, 900};
-    shell.settingsApplication = "voxel_map_editor";
-    shell.closeMessage = "The map has changes that are not saved.";
+    namespace TW = GYO::Plugins::ImguiToolWindow;
+    TW::ToolProductOptions toolWindow;
+    toolWindow.name = "voxel_map_editor";
+    toolWindow.title = "GYO Voxel Map Editor";
+    toolWindow.size = {1500, 900};
+    toolWindow.settingsApplication = "voxel_map_editor";
+    toolWindow.closeMessage = "The map has changes that are not saved.";
     // mesh_render extracts the document's AssetView (a Mesh3d may name its pictures by asset id).
-    shell.documentUnits = {"world_asset"};
-    shell.renderUnits = {"mesh_render"};
+    toolWindow.documentUnits = {"world_asset"};
+    toolWindow.renderUnits = {"mesh_render"};
     if (windowed) {
-        shell.documentBackend = {"sdl_window"};
-        shell.renderBackend = {"sdl_gpu"};
+        toolWindow.documentBackend = {"sdl_window"};
+        toolWindow.renderBackend = {"sdl_gpu"};
     }
-    shell.documentBuild = [paths](O::WorldSetup& setup) {
+    toolWindow.documentBuild = [paths](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Resource<G::EditorState>({.name = "voxel_map_editor.EditorState"});
         // The close prompt sees this frame's unsaved state; the preview this frame's view.
-        r.AddSystem<&G::EditorUi>(G::InUpdate(std::string(G::EditorUiSystem::kName), {}, {TS::ClosePromptSystem{}}));
+        r.AddSystem<&G::EditorUi>(G::InUpdate(std::string(G::EditorUiSystem::kName), {}, {TW::ClosePromptSystem{}}));
         r.AddSystem<&G::PlacePreviewCamera>(G::InUpdate("voxel_map_editor.PlacePreviewCamera", {G::EditorUiSystem{}}, {}));
         r.AddSystem<&G::ShowChunks>(G::InUpdate("voxel_map_editor.ShowChunks", {G::EditorUiSystem{}}, {}));
         setup.Prepare([paths](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -1276,7 +1276,7 @@ GYO::Engine::Orchestration::ProductDescription DescribeEditor(const EditorPaths&
             return {};
         });
     };
-    return TS::DescribeToolProduct(shell);
+    return TW::DescribeToolProduct(toolWindow);
 }
 
 } // namespace voxel_map_editor

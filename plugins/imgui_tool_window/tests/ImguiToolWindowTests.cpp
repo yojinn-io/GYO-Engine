@@ -1,4 +1,4 @@
-// tool_shell: the file dialogs' books, and the plugin in a tool's Product without a backend.
+// imgui_tool_window: the file dialogs' books, and the plugin in a tool's Product without a backend.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -22,13 +22,13 @@
 #include "engine/window/Window.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
-#include "plugins/tool_shell/CloseGuard.hpp"
-#include "plugins/tool_shell/Dialogs.hpp"
-#include "plugins/tool_shell/ToolProduct.hpp"
-#include "plugins/tool_shell/ToolShellPlugin.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
+#include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
-namespace GYO::Plugins::ToolShell {
+namespace GYO::Plugins::ImguiToolWindow {
 namespace {
 
 namespace C = Engine::Camera;
@@ -107,8 +107,8 @@ K::SystemOptions At(std::string name, const std::string_view stage, std::vector<
 std::unique_ptr<O::Product> Make(const std::string& closeMessage = {}) {
     observed = Observed{};
     ToolProductOptions options;
-    options.name = "tool_shell_test";
-    options.title = "tool_shell test";
+    options.name = "imgui_tool_window_test";
+    options.title = "imgui_tool_window test";
     options.closeMessage = closeMessage;
     options.documentBuild = [](O::WorldSetup& setup) {
         setup.Registrar().AddSystem<&SendClose>(At("TestSendClose", O::DefaultSchedules::preUpdate, {W::WindowSet{}}));
@@ -296,7 +296,7 @@ TEST_CASE("The UI camera comes from the allotter, beside the tool's own entities
     REQUIRE(observed.spawned.size() == 2);
     CHECK(std::find(observed.spawned.begin(), observed.spawned.end(), *camera) == observed.spawned.end());
     REQUIRE(Document(*product).Get<C::Camera>(*camera) != nullptr);
-    CHECK(Document(*product).Get<C::Camera>(*camera)->order == ToolShellOptions{}.uiCameraOrder);
+    CHECK(Document(*product).Get<C::Camera>(*camera)->order == ImguiToolWindowOptions{}.uiCameraOrder);
     CHECK(Document(*product).Get<C::Camera2d>(*camera) != nullptr);
     // Something to draw: the prompt.
     Guard(*product).SetUnsaved(true);
@@ -309,4 +309,4 @@ TEST_CASE("The UI camera comes from the allotter, beside the tool's own entities
     CHECK(Document(*product).Resource<WorldImgui::ImguiCamera>()->camera == camera);
 }
 
-} // namespace GYO::Plugins::ToolShell
+} // namespace GYO::Plugins::ImguiToolWindow

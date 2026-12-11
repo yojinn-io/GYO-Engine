@@ -31,9 +31,9 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     add_executable(gyo_voxel_map_editor_gui_tests GuiTests.cpp TestMain.cpp)
     target_include_directories(gyo_voxel_map_editor_gui_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tools/voxel_map_editor/src")
     target_link_libraries(gyo_voxel_map_editor_gui_tests PRIVATE
-        gyo_voxel_map_editor_gui GYO::ToolShell GYO::Camera GYO::Window GYO::Render GYO::RenderWorld GYO::WorldImgui
+        gyo_voxel_map_editor_gui GYO::ImguiToolWindow GYO::Camera GYO::Window GYO::Render GYO::RenderWorld GYO::WorldImgui
         GYO::ImguiRender GYO::Imgui gyo_test_support doctest::doctest)
-    include("${GYO_REPOSITORY_ROOT}/plugins/tool_shell/ToolProductUnits.cmake")
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_voxel_map_editor_gui_tests MODULES mesh_render)
     target_compile_definitions(gyo_voxel_map_editor_gui_tests PRIVATE
         GYO_VOXEL_MAP_FIXTURES="${_gyo_voxel_map_editor_fixtures}"

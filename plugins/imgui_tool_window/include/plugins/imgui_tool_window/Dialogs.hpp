@@ -2,7 +2,7 @@
 
 // The tools' file dialog bookkeeping (docs/architecture/target/v2/tools-port-declaration.zh-Hant.md, section 4.2,
 // point 8): which request is open and whose its answer is. window's ShowFileDialog and FileDialogResult carry a tag;
-// DialogTags (tool_shell's Resource) hands out tags no other request of the World has, and each sender keeps a
+// DialogTags (imgui_tool_window's Resource) hands out tags no other request of the World has, and each sender keeps a
 // DialogBook of its own, which takes only the answer to its latest request. Two senders in one World (two panels,
 // a tool and a plugin) never take each other's answers, and an answer to a request given up on is dropped.
 
@@ -13,9 +13,9 @@
 
 #include "engine/window/Window.hpp"
 
-namespace GYO::Plugins::ToolShell {
+namespace GYO::Plugins::ImguiToolWindow {
 
-// tool_shell's Resource: the World's dialog tags, from 1, never twice.
+// imgui_tool_window's Resource: the World's dialog tags, from 1, never twice.
 class DialogTags final {
 public:
     static constexpr bool kInSummary = false;
@@ -78,4 +78,4 @@ private:
     std::optional<Pending> pending_;
 };
 
-} // namespace GYO::Plugins::ToolShell
+} // namespace GYO::Plugins::ImguiToolWindow

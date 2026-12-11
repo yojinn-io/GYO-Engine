@@ -5,9 +5,9 @@
 
 #include <imgui.h>
 
-#include "plugins/tool_shell/Dialogs.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
 
-namespace GYO::Plugins::ToolShell {
+namespace GYO::Plugins::ImguiToolWindow {
 
 // Draws nothing while the book is not waiting. True when the operator stopped waiting this frame.
 template <class Purpose>
@@ -20,4 +20,4 @@ bool DrawDialogWaiting(DialogBook<Purpose>& book) {
     return true;
 }
 
-} // namespace GYO::Plugins::ToolShell
+} // namespace GYO::Plugins::ImguiToolWindow

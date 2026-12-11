@@ -1,13 +1,13 @@
-#include "plugins/tool_shell/ToolProduct.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <string>
 #include <utility>
 
 #include "engine/window/Window.hpp"
-#include "plugins/tool_shell/ToolShellPlugin.hpp"
+#include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
-namespace GYO::Plugins::ToolShell {
+namespace GYO::Plugins::ImguiToolWindow {
 
 namespace O = Engine::Orchestration;
 
@@ -18,15 +18,15 @@ O::ProductDescription DescribeToolProduct(const ToolProductOptions& options) {
     O::WorldDescription document;
     document.name = std::string(kDocumentWorld);
     document.units = {"entity_ids", "world_time", "transform", "camera",      "input",
-                      "window",     "window_camera", "world_render", "world_imgui", "tool_shell"};
+                      "window",     "window_camera", "world_render", "world_imgui", "imgui_tool_window"};
     append(document.units, options.documentUnits);
     append(document.units, options.documentBackend);
     WorldImgui::WorldImguiOptions imgui;
     imgui.settingsApplication = options.settingsApplication;
     document.options.Set(std::move(imgui));
-    ToolShellOptions shell;
-    shell.closeMessage = options.closeMessage;
-    document.options.Set(std::move(shell));
+    ImguiToolWindowOptions toolWindow;
+    toolWindow.closeMessage = options.closeMessage;
+    document.options.Set(std::move(toolWindow));
     document.build = options.documentBuild;
 
     O::WorldDescription render;
@@ -48,4 +48,4 @@ O::ProductDescription DescribeToolProduct(const ToolProductOptions& options) {
     return description;
 }
 
-} // namespace GYO::Plugins::ToolShell
+} // namespace GYO::Plugins::ImguiToolWindow

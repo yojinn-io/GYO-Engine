@@ -1,5 +1,5 @@
 // The editor's window on world_imgui: playback, waveform, trim, gain, the project file and export (master's
-// AudioEditorWindow.cpp, its panels as they were; the shell, the dialogs and the output now the Engine's: tool_shell's
+// AudioEditorWindow.cpp, its panels as they were; the window, the dialogs and the output now shared: imgui_tool_window's
 // Product, dialog books and close prompt over window's ShowFileDialog and FileDialogResult, the Product's mixer).
 #include "audio_editor/Gui.hpp"
 
@@ -15,11 +15,11 @@
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/time/MonotonicClock.hpp"
 #include "engine/window/Window.hpp"
-#include "plugins/tool_shell/CloseGuard.hpp"
-#include "plugins/tool_shell/DialogWidgets.hpp"
-#include "plugins/tool_shell/Dialogs.hpp"
-#include "plugins/tool_shell/ToolProduct.hpp"
-#include "plugins/tool_shell/ToolShellPlugin.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/DialogWidgets.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
+#include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 
 #include <imgui.h>
 
@@ -42,7 +42,7 @@ namespace Base = GYO::Engine::Base;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 namespace Time = GYO::Engine::Time;
-namespace TS = GYO::Plugins::ToolShell;
+namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
 
 // The preview's submitter, made in the Product's Configure from the Product's mixer (sdl_audio's); taken once by the
@@ -56,7 +56,7 @@ struct PreviewPort final {
 struct EditorWindowState final {
     static constexpr bool kInSummary = false;
     std::unique_ptr<Editor> editor;
-    TS::DialogBook<DialogPurpose> dialogs;
+    TW::DialogBook<DialogPurpose> dialogs;
     float volume = 0.8F;
 };
 
@@ -83,7 +83,7 @@ bool InputString(const char* label, std::string& text) {
 
 class Window final {
 public:
-    Window(Editor& editor, EditorWindowState& state, TS::DialogTags& tags, K::MessageWriter<W::ShowFileDialog>& dialogs,
+    Window(Editor& editor, EditorWindowState& state, TW::DialogTags& tags, K::MessageWriter<W::ShowFileDialog>& dialogs,
            K::MessageWriter<W::WindowCloseRequested>& closes)
         : editor_(editor), state_(state), tags_(tags), dialogs_(dialogs), closes_(closes) {}
 
@@ -102,7 +102,7 @@ public:
             DrawPreview();
             DrawExport();
             ImGui::Separator();
-            TS::DrawDialogWaiting(state_.dialogs);
+            TW::DrawDialogWaiting(state_.dialogs);
             ImGui::TextWrapped("%s", editor_.Status().c_str());
         }
         ImGui::End();
@@ -126,7 +126,7 @@ private:
             }
             if (ImGui::MenuItem("Save Project As...")) Ask(DialogPurpose::SaveProject);
             ImGui::Separator();
-            // As the window's close button: tool_shell asks first when something is unsaved.
+            // As the window's close button: imgui_tool_window asks first when something is unsaved.
             if (ImGui::MenuItem("Quit")) closes_.Send(W::WindowCloseRequested{});
             ImGui::EndMenu();
         }
@@ -316,14 +316,14 @@ private:
 
     Editor& editor_;
     EditorWindowState& state_;
-    TS::DialogTags& tags_;
+    TW::DialogTags& tags_;
     K::MessageWriter<W::ShowFileDialog>& dialogs_;
     K::MessageWriter<W::WindowCloseRequested>& closes_;
 };
 
 K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W::FileDialogResult> answers,
-                         K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TS::DialogTags> tags,
-                         K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TS::CloseGuard> guard) {
+                         K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
+                         K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
     EditorWindowState& s = state.Get();
     Editor& editor = *s.editor;
     for (const W::FileDialogResult* result : answers.Read()) {
@@ -345,7 +345,7 @@ K::SystemOptions InUpdate(std::string name) {
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
     // The close prompt sees this frame's unsaved state.
-    mount.before = {TS::ClosePromptSystem{}};
+    mount.before = {TW::ClosePromptSystem{}};
     options.mounts.push_back(std::move(mount));
     return options;
 }
@@ -369,17 +369,17 @@ void ConfigurePreview(O::ProductSetup& setup) {
 } // namespace
 
 O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
-    TS::ToolProductOptions shell;
-    shell.name = "audio_editor";
-    shell.title = "GYO Audio Editor";
-    shell.size = {1200, 820};
-    shell.settingsApplication = "audio_editor";
-    shell.closeMessage = "The project has changes that are not saved.";
+    TW::ToolProductOptions toolWindow;
+    toolWindow.name = "audio_editor";
+    toolWindow.title = "GYO Audio Editor";
+    toolWindow.size = {1200, 820};
+    toolWindow.settingsApplication = "audio_editor";
+    toolWindow.closeMessage = "The project has changes that are not saved.";
     if (windowed) {
-        shell.documentBackend = {"sdl_window"};
-        shell.renderBackend = {"sdl_gpu"};
+        toolWindow.documentBackend = {"sdl_window"};
+        toolWindow.renderBackend = {"sdl_gpu"};
     }
-    shell.documentBuild = [file](O::WorldSetup& setup) {
+    toolWindow.documentBuild = [file](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Resource<EditorWindowState>({.name = "audio_editor.EditorWindowState"});
         r.AddSystem<&EditorUi>(InUpdate("audio_editor.EditorUi"));
@@ -400,7 +400,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             return {};
         });
     };
-    O::ProductDescription description = TS::DescribeToolProduct(shell);
+    O::ProductDescription description = TW::DescribeToolProduct(toolWindow);
     description.configure = [](O::ProductSetup& setup) { ConfigurePreview(setup); };
     return description;
 }

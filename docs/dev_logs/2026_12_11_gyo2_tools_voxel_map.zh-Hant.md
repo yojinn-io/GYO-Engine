@@ -1,10 +1,10 @@
-# 2026-12-11 工具移植 T2：voxel_map_editor 最小可用版與共用 plugin `tool_shell`（`v8-arch-gyo2-tools-map`）
+# 2026-12-11 工具移植 T2：voxel_map_editor 最小可用版與共用 plugin `imgui_tool_window`（原名 `tool_shell`；`v8-arch-gyo2-tools-map`）
 
 Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `claude/gyo2-tools-voxel-map`（開向 `gyo2`）。作者 Opus 5.5／high。宣告：[tools-port-declaration.zh-Hant.md](../architecture/target/v2/tools-port-declaration.zh-Hant.md) 第 5.2 節、第 6.1 節 T2 列、第 7.2 節、第 7.6 節。
 
 ## 前提
 
-1. 動工：主會話 12-11 轉來「開始 T2」（12-04 的動工前核准 `v8-arch-gyo2-1204-approve-428-416` 之內）。`package` label 仍待使用者定，T2 不依賴它。
+1. 動工：主會話 12-11 轉來「開始 T2」（12-04 的動工前核准 `v8-arch-gyo2-1204-approve-428-416` 之內）。`package` label 當時仍待使用者定，T2 不依賴它（12-11 使用者選 B、主會話已建；#490 不貼）。
 2. 基底：`origin/gyo2` `969ec95b8`（T1b #487 已合併）。
 3. 共用 plugin 的名字：主會話判 A `tool_shell`。位置照已核准的 `plugins/`（plugin 不是 Engine；宣告第 4.2 節第 8 點排除了 `tools/tool_common/` 的形）；只有改放 `tools/` 側才要使用者定。
 4. 預覽重建的對照：主會話轉來大地圖的研究（survey 第 2.4、2.9 節，大地圖宣告第 48 行），對照寫在宣告第 7.6 節第 7 點。
@@ -54,8 +54,22 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - `cli` 變體：另建 `build/target/_build/map-cli`，voxel_map_editor 的 2 個測試過（含 `edit_without_window`）。
 - CI：PR #490 的 L1（run 48647801680）linux-x64、macos-arm64、windows-x64 全綠。
 
+## 改名（12-11）
+
+- 起因：使用者 12-11 先讓 #490 不合併（HANDOFF `v8-arch-gyo2-1211-490-hold-tool-ops-research`），研究工具的操作層與 MCP 後定：`shell` 留給 Engine 的命令層 Module（另開卡，`v8-arch-gyo2-1211-tool-shell-command-layer`）；這個共用 plugin 改名 `imgui_tool_window`，放 `plugins/imgui_tool_window/`，和 `imgui`、`world_imgui`、`imgui_render` 並排，是獨立 target，不併進 `imgui` 或 `world_imgui`（`v8-arch-gyo2-1211-imgui-tool-window`）。
+- 做了：
+  - 目錄、target（`GYO::ImguiToolWindow`、`gyo_imgui_tool_window`）、namespace（`GYO::Plugins::ImguiToolWindow`）、類別（`ImguiToolWindowPlugin`、`ImguiToolWindowOptions`）、登記名與 Resource／System 的名字、`config/plugins.csv` 的列，都照新名字改。內容沒動。
+  - 突變 ID 改成 `tools-window-*`（find 與 expect 沒變）。
+  - 工具裡的別名 `TS` 改 `TW`、`ToolProductOptions shell` 改 `toolWindow`；audio_editor `EditorWindow.cpp` 開頭註解的「the shell」改掉。
+  - 用詞表（`rebuild-vocabulary.zh-Hant.md`）4.1 的 Plugin 列補通用規則：建在某個 Plugin 上的共用件，和那個 Plugin 放在一起、用它的名字開頭。
+- 驗證（本機 Intel macOS，合併 `origin/gyo2` 之後）：
+  - ctest 全部 329 個過（含 `imgui_tool_window.product`、`naming.guard`）。
+  - 突變（D184：搬了檔、改了 ID 的只有這份目錄；find 都沒變）：`plugins/imgui_tool_window/tests/mutations.json` 8/8 killed。voxel 與 audio 的目錄，find 與殺它的測試都沒變，不重跑。
+  - `cli` 變體（`build/target/_build/map-cli`）重建，voxel_map_editor 的 2 個測試過。
+  - CI：見宣告的現況 T2 列。
+
 ## 後續
 
-- tool_shell 的位置：照已核准的位置 `plugins/` 提交（主會話 12-11：只有改放 tools 側才要使用者定，不必讓整批留在未提交）。使用者若選改放 tools 側，再追加機械式搬移的 commit。
+- 共用 plugin 的名字與位置：已定（見〈改名〉）。
 - 工具控制器：T5 的第一步（宣告第 7.6 節）。
 - 重烘的兩個判定者、`MapPreview` 的名字等：宣告第 7.6 節「登記後續」的列，合併後請主會話搬進〈後續小事〉。

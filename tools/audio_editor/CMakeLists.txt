@@ -33,17 +33,17 @@ target_compile_features(gyo_audio_editor PRIVATE cxx_std_20)
 # The UTF-8 command line and console come from the OS layer.
 target_link_libraries(gyo_audio_editor PRIVATE gyo_audio_editor_core GYO::OS)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
-    # The window (plugins/imgui's README): the editor's System on world_imgui in tool_shell's Product, imgui_render in
+    # The window (plugins/imgui's README): the editor's System on world_imgui in imgui_tool_window's Product, imgui_render in
     # the render World. The library has no backend; the executable carries sdl_window, sdl_gpu and sdl_audio, the GUI
     # test none (tests/audio_editor).
     add_library(gyo_audio_editor_gui STATIC src/gui/EditorWindow.cpp)
     target_link_libraries(gyo_audio_editor_gui
         PUBLIC gyo_audio_editor_core GYO::Orchestration
-        PRIVATE GYO::ToolShell GYO::Imgui GYO::Kernel)
+        PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel)
     target_sources(gyo_audio_editor PRIVATE src/gui/RunEditor.cpp)
     target_compile_definitions(gyo_audio_editor PRIVATE GYO_AUDIO_EDITOR_GUI=1)
     target_link_libraries(gyo_audio_editor PRIVATE gyo_audio_editor_gui GYO::SDLAudio)
-    include("${GYO_REPOSITORY_ROOT}/plugins/tool_shell/ToolProductUnits.cmake")
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_audio_editor PLUGINS sdl_window sdl_audio sdl_gpu)
     list(APPEND _gyo_audio_editor_targets gyo_audio_editor_gui)
 endif()

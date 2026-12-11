@@ -1,4 +1,4 @@
-#include "plugins/tool_shell/ToolShellPlugin.hpp"
+#include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 
 #include <optional>
 #include <string>
@@ -13,11 +13,11 @@
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/window/Window.hpp"
-#include "plugins/tool_shell/CloseGuard.hpp"
-#include "plugins/tool_shell/Dialogs.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
-namespace GYO::Plugins::ToolShell {
+namespace GYO::Plugins::ImguiToolWindow {
 
 namespace {
 
@@ -28,7 +28,7 @@ namespace W = Engine::Window;
 
 using SystemResult = Engine::Base::Result<void, Kernel::KernelError>;
 
-// The UI camera: its order (ToolShellOptions) and, once spawned, its entity.
+// The UI camera: its order (ImguiToolWindowOptions) and, once spawned, its entity.
 struct UiCamera final {
     static constexpr bool kInSummary = false;
     std::int32_t order = 0;
@@ -54,7 +54,7 @@ SystemResult SpawnUiCamera(Kernel::ResMut<UiCamera> camera, Kernel::ResMut<World
 
 void DrawPrompt(CloseGuard& guard) {
     // The title, and an id of its own: a tool's popup of the same title is another popup.
-    constexpr const char* kPrompt = "Unsaved changes##tool_shell.ClosePrompt";
+    constexpr const char* kPrompt = "Unsaved changes##imgui_tool_window.ClosePrompt";
     if (guard.Asking() && !ImGui::IsPopupOpen(kPrompt)) ImGui::OpenPopup(kPrompt);
     if (!ImGui::BeginPopupModal(kPrompt, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::TextUnformatted(guard.Message().c_str());
@@ -87,14 +87,14 @@ Kernel::SystemOptions MountedAt(std::string name, const std::string_view stage) 
 
 } // namespace
 
-void ToolShellPlugin::Build(O::WorldSetup& setup) {
-    const ToolShellOptions* given = setup.Options<ToolShellOptions>();
-    const ToolShellOptions options = given != nullptr ? *given : ToolShellOptions{};
+void ImguiToolWindowPlugin::Build(O::WorldSetup& setup) {
+    const ImguiToolWindowOptions* given = setup.Options<ImguiToolWindowOptions>();
+    const ImguiToolWindowOptions options = given != nullptr ? *given : ImguiToolWindowOptions{};
     Kernel::Registrar& r = setup.Registrar();
-    r.Resource<UiCamera>({.name = "tool_shell.UiCamera"});
-    r.Resource<DialogTags>({.name = "tool_shell.DialogTags"});
-    r.Resource<CloseGuard>({.name = "tool_shell.CloseGuard"});
-    r.AddSystem<&SpawnUiCamera>(MountedAt("tool_shell.SpawnUiCamera", O::DefaultSchedules::first));
+    r.Resource<UiCamera>({.name = "imgui_tool_window.UiCamera"});
+    r.Resource<DialogTags>({.name = "imgui_tool_window.DialogTags"});
+    r.Resource<CloseGuard>({.name = "imgui_tool_window.CloseGuard"});
+    r.AddSystem<&SpawnUiCamera>(MountedAt("imgui_tool_window.SpawnUiCamera", O::DefaultSchedules::first));
     r.AddSystem<&ClosePrompt>(MountedAt(std::string(ClosePromptSystem::kName), O::DefaultSchedules::update));
     setup.Prepare([options](Kernel::World& world) -> Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(UiCamera{options.uiCameraOrder, std::nullopt});
@@ -108,4 +108,4 @@ void ToolShellPlugin::Build(O::WorldSetup& setup) {
     });
 }
 
-} // namespace GYO::Plugins::ToolShell
+} // namespace GYO::Plugins::ImguiToolWindow

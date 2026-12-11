@@ -13,7 +13,7 @@ struct EditorPaths final {
     std::string mapDirectory;
 };
 
-// The editor's Product (tool_shell's DescribeToolProduct): the document World with world_imgui, the editor's Systems,
+// The editor's Product (imgui_tool_window's DescribeToolProduct): the document World with world_imgui, the editor's Systems,
 // the preview camera drawing the map's chunks (Mesh3d) into a render target the panel shows; the render World with
 // imgui_render and mesh_render. windowed adds sdl_window and sdl_gpu; without them the Product runs headless (the GUI
 // test).

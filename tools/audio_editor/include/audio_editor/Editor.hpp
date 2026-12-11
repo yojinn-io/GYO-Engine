@@ -61,7 +61,7 @@ public:
 
     // ---- file dialogs
     // The dialog to show for the purpose (window's ShowFileDialog, without its tag: the window's DialogBook gives it
-    // one, tool_shell's Dialogs.hpp).
+    // one, imgui_tool_window's Dialogs.hpp).
     [[nodiscard]] GYO::Engine::Window::ShowFileDialog DialogFor(DialogPurpose purpose) const;
     // The path chosen in the dialog shown for the purpose.
     void Chose(DialogPurpose purpose, const std::string& path);
@@ -70,7 +70,7 @@ public:
 
     // ---- closing
     // The project differs from the one last opened or saved (a new editor's is the empty project): the window asks
-    // before it closes (tool_shell's CloseGuard).
+    // before it closes (imgui_tool_window's CloseGuard).
     [[nodiscard]] bool Unsaved() const;
 
     // ---- editing

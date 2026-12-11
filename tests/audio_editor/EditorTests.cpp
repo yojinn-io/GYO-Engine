@@ -1,5 +1,5 @@
 // The editor's state behind its window: opening, what each file dialog asks for and does with its path, and whether
-// something is unsaved (the dialogs' bookkeeping and the close prompt are tool_shell's, tested in its own tests).
+// something is unsaved (the dialogs' bookkeeping and the close prompt are imgui_tool_window's, tested in its own tests).
 #include "TestSupport.hpp"
 
 #include "audio_editor/Editor.hpp"
