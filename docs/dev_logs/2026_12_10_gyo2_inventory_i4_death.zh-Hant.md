@@ -15,6 +15,11 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-death 任務卡）。分支 `cl
 - 批次 3（`808605e4c`）：Client 用角色模型與死亡片段畫屍體。
 - 3b（修訂 6 核准後，`fe1da81c4`）：手動退出與拒絕重連等同死亡，Main/Update 的新 System `LeaveAsDead`；拿掉 `on_departure`。
 - 審查之後（`0535dd95a`、`c811c0d9d`），merge gyo2 `0f86bf595`（`3f4e52d54`）。
+- merge gyo2 `ab62079b6`（含 #475 I4-search，`955d749de`；宣告修訂 9）。I4-search 交來的三件：
+  - `ShowPlayers` 的屍體一條改用 I4-search 的規則：最外層 holder 是屍體的件，和地上的樹一樣只給 `Revealed` 有它的連線。翻找還不認屍體，實際上仍全藏。
+  - `kRulesDigestTag` 兩卡都改成 `rules/12`，本線後合，改成 `rules/13`。
+  - `SearchItems` 在 FixedUpdate/Last，死者的翻找在那一步停；`LeaveAsDead` 刪人物時 `Searching`、`Revealed` 跟著刪。本線不用改。
+  - 其他衝突：統合宣告 S11 取本線、S12 取 I4-search，本線的統合修訂 7、8 改號成 8、9；`InventoryRulesTests` 兩個案例並列；`PickupTests` 守恆 (f) 合成「容器裡或屍體上、不是自己的樹、沒翻出 → 藏」；`RuleLayerTests` 的 digest 案例加 `shippedSearch`；`mutations.json` 兩邊尾端加的都留（1060 條，id 不重複，每條 find 剛好出現一次）。
 
 ## 做了什麼
 
@@ -68,5 +73,14 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-death 任務卡）。分支 `cl
   - `--report` 只差協議 hash 與 `Corpse`、`LeaveAsDead`、`LeaveCorpses` 的登記。
   - 第一次對 `9d2b548e8` 量時 (b′) 的正規式漏了 `net …` 的 session，一度誤寫「沒有差異」，已改正重跑。
 - 突變（D184，只跑相關的；log 在 `build/evidence/gyo2-inventory-i4-death/mutations/`）：批次 1～3 31/31、3b 21/21、`pvp-character-not-shown` 1/1、審查修正後 17/17 killed。
+- 合併前的完整重跑（D184 範圍 A，`linux-mutation-declaration.zh-Hant.md` 第 3 節；Linux 主機，`container_run.py`，`docker --context gyo-linux`）：
+  - head `1b140189f`、base `0f86bf595`。plan 選出 489 條，其中 `object_fps_pvp` 488 條、`performance_overlay` 1 條。
+  - 排除 `pvp-character-not-shown`：它的 `client:*` 基準在 gyo2 上超過 runner 的 300 秒，I4-search 的完整重跑也排除了它。本機用 1800 秒逾時跑過，killed（上一條）。
+  - 實際跑 488 條：**488/488 killed，有效**（survived、wrong_failure、stale 都是 0）。
+  - 6 段，每段 2.3 CPU、4 GiB。映像 `gyo-linux-toolchain:df-78d82e7e3e43`（g++ 14.2.0、cmake 3.31.6、ninja 1.11.1、Python 3.12.3、go 1.24.13）。
+  - 分段從 2026-12-10 17:16 UTC 跑到 19:30 UTC，約 2 小時 14 分；種子另外約 14 分鐘。每條平均：client 99 秒、world 80 秒、logic 44 秒。
+  - 為了不和 I4-search 的完整重跑搶 CPU，等它的三段都結束才啟動。
+  - 跑完後容器與 volume 已清掉。
+  - 證據在主 checkout 的 `build/evidence/gyo2-inventory-i4-death/full/i4-death-full/`（`summary.txt`、各段 log）。排除用的清單是 `full-only.txt`。
 - 既有測試改判定的五點：宣告第 6.1 節（實際改到 7 條）。
 - L1 三平台：`fe1da81c4` 的 run 48556025060 windows-x64 失敗（MSVC C4456：屍體姿勢的 lambda `pose` 遮住內側的 `pose`，警告基準比對不過），linux、macos 通過；改名 `poseOne`（`c811c0d9d`）後 `3f4e52d54` 的 run 48570313435 三平台與 CI gate 都通過（macos-arm64 第一次因 GitHub 的 runner 容量取不到而 cancelled、沒有執行，只重跑失敗的 job 後通過）。
