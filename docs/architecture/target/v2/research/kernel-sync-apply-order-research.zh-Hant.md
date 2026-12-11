@@ -4,6 +4,8 @@
 
 這是 Kernel 機制，屬上段（navigator：觸及 Design Invariants）。改不改 Kernel 由使用者看完這份研究後決定。
 
+> **修訂 1（2026-12-11，使用者已決定）**：使用者看過這份研究，先改開決策卡（#494，決策頁 `research/kernel-sync-apply-order-decision.zh-Hant.md`）整合取捨，再決定 **Q1 C、Q2 A、Q3 B、Q4 A**（HANDOFF `v8-arch-gyo2-1211-kernel-sync-net-result`，gyo2 `fa313bfcd`）。對應本頁第 7 節：Q1＝C 採用；Q-C1 照建議（淨變化為零不跑 hook／observer、不補初始值）；**Q-C2 和本頁建議不同**——「先生成再刪除→活下來」這次一起改，實體層也照同一條淨結果規則；Q-C3＝`step.taken`→`OutOfReach` 留成遊戲規則。理由（使用者 11-30「一個 tick＝一次 commit，只送淨結果、不寫特例」，只改格層會留下兩條規則）與代價（估時改成約 2.5～4 天、停止條件多一條）以 HANDOFF 那一列與決策頁為準。下面第 0～7 節保留當時的研究原文；和決定不同的地方在原處加了「修訂 1」註記。
+
 ## 0. 結論先講
 
 - **原設計的理由找得到**：spec F.8 取捨 1、entity-store DI 4——「照記錄順序套用，結果會依規則跑的先後而定」，所以改成「階段＋id」，讓結果不依 System **之間**的記錄先後。出處在第 2 節。
@@ -159,7 +161,7 @@ HANDOFF `v8-arch-gyo2-sync-order-keep`（`docs/architecture/target/v2/HANDOFF.md
 - 最後一筆是 Remove：比它早的 Insert 不寫入（不算 `DroppedMissingEntity`，是被蓋掉）。這格在窗開始時存在，照今天的第 3 步 OnRemove 後拿掉；不存在，就什麼都不發生（不跑 OnAdd 也不跑 OnRemove）。
 - 最後一筆是 Insert：和今天相同（Remove 照第 3 步先拿掉，Insert 在第 5 步寫回並 OnAdd；只有 Insert 就是覆寫或新增）。
 - spawn 的 bundle 也算這格的一筆 Insert（鍵＝那筆 spawn 的 (planPos, recSeq)）：同一窗生成後又 Remove 其中一個元件，那格不寫。
-- despawn、spawn 與 despawn 的關係不動（今天的「生成勝出」等規則照舊；要不要一起改是 Q-C2）。
+- despawn、spawn 與 despawn 的關係不動（今天的「生成勝出」等規則照舊；要不要一起改是 Q-C2）。**修訂 1**：使用者在 Q-C2 選一起改，實體層也照淨結果規則（同一窗先生成再刪除→不存在），工時跟著變大，以決策頁與 HANDOFF `v8-arch-gyo2-1211-kernel-sync-net-result` 為準；下面「要改的」「工時」只算元件格那一部分。
 
 - **決定性**：只多用一個本來就唯一的鍵；排序與去重的方式不變。
 - **權威／回滾**：Restore 對一格只記一筆 Insert 或 Remove（`Params.hpp` 的 `RestoreSet::Column`，每個實體一格），不受影響；當場改（`ApplyImmediate`）一次一筆，不受影響。最後狀態只在「Insert 之後有 Remove」時和今天不同——也就是今天會出雙重狀態的情況。兩端跑不同版本的 Kernel 會分歧，所以照 F-12 的前例升一致性指紋的版本號（`ServerAuthorityStrategy.cpp:255` `kConsistencyVersion`），讓新舊版本連不上、錯得早。
@@ -193,6 +195,17 @@ C 推翻 2026-11-14 決定的 Remove／Insert 那一半（第 2.3 節）；那�
 5. **決定性與回滾不受影響**：C 只多用 (planPos, recSeq)，它本來就唯一；Restore 不會對同一格同時記 Insert 與 Remove。
 
 ## 7. 要使用者決定的問題
+
+**修訂 1：四題都已決定**（2026-12-11，HANDOFF `v8-arch-gyo2-1211-kernel-sync-net-result`；決策頁的題號 Q1～Q4 依序對應本節的 Q1、Q-C1、Q-C2、Q-C3）：
+
+| 本頁 | 決策頁 | 決定 | 和本頁建議 |
+|---|---|---|---|
+| Q1 | Q1 | C | 相同 |
+| Q-C1 | Q2 | A：淨變化為零不跑 hook／observer、不補初始值 | 相同 |
+| Q-C2 | Q3 | B：「先生成再刪除」也照淨結果規則一起改 | **不同**（本頁建議這次不改） |
+| Q-C3 | Q4 | A：`step.taken`→`OutOfReach` 留成遊戲規則 | 本頁建議交 I4 的卡判，結果由使用者直接定 |
+
+以下是當時的原文。
 
 - **Q1（主問題）**：選 **A**（維持，作者避開）、**B**（照記錄順序重寫）、**C**（保留階段、同格照記錄先後合成；建議）、或 D1／D2？注意：A 以外的選項都推翻 2026-11-14 的 `v8-arch-gyo2-sync-order-keep`（C、D1 只推翻 Remove／Insert 那一半，despawn 的位置與「刪除排在生成前面」不動；B 全部推翻）。第 2.3 節列了當時的理由現在還成不成立。
 - **Q-C1（選 C 時）**：同一窗裡「這格原本不在，Insert 後又 Remove」——C 的做法是什麼 hook 都不跑（淨變化為零，和關係第 5b 步「這一階段加上又被取代的格不通知」同一個原則）；Bevy、Unity 是逐筆套用，會先 OnAdd 再 OnRemove；flecs 是批次合成，會不會觸發未確認。這是 C 和別家在 hook 上唯一不同的地方。建議照 GYO 的淨變化原則，不跑：hook 在 GYO 是同步點的通知（看得到的是淨結果），沒有一個時刻這格真的存在過。
