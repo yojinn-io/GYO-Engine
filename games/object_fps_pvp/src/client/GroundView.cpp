@@ -5,6 +5,7 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/render/Drawables.hpp"
@@ -33,13 +34,16 @@ K::EntityId OwnHolder(K::World& world) {
 }
 
 // Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what the interaction key would do
-// (pick it up, or it does not fit) and what it is (its name and count).
+// (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or it does not fit: a
+// holder the own player is searching is picked up whole) and what it is (its name and count).
 K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
     const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
     if (item == nullptr) return {};
-    const std::optional<std::string> action = item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", std::string(kInteractKey.name)}})
-                                                         : present::Say(lines->lines, present::UiLine::PickupFull, {});
+    const std::string key(kInteractKey.name);
+    const std::optional<std::string> action = item->search ? present::Say(lines->lines, present::UiLine::Search, {{"key", key}})
+                                              : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
+                                                           : present::Say(lines->lines, present::UiLine::PickupFull, {});
     // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
     if (!action) {
         WriteCard(card, {}, {});
@@ -70,7 +74,10 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.item = definition.id;
         shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
-        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
+        if (focus == id && own != 0) {
+            shown.search = PW::EStartsSearch(definition, world.Get<PW::Searching>(own), id);
+            shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
+        }
         ground.push_back(std::move(shown));
     }
     std::sort(ground.begin(), ground.end(), [](const GroundItemSnapshot& a, const GroundItemSnapshot& b) { return a.id < b.id; });
@@ -86,7 +93,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
     };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
-        const ShownGroundItem now{item.name, item.count, item.fits};
+        const ShownGroundItem now{item.name, item.count, item.fits, item.search};
         const ShownGroundItem* had = world.Get<ShownGroundItem>(item.id);
         if (had == nullptr) {
             // Its box from its bottom's centre, where it lies (an item on the ground does not move). A World's own insert
@@ -100,7 +107,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
-        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits) {
+        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->search != now.search) {
             world.Insert(item.id, now);
         }
     }

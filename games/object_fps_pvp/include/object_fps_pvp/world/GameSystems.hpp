@@ -24,6 +24,9 @@ struct RespawnPlayersSystem final {
 struct JudgeShotsSystem final {
     static constexpr std::string_view kName = "JudgeShots";
 };
+struct MoveItemsSystem final {
+    static constexpr std::string_view kName = "MoveItems";
+};
 
 // Whether the World being built is an end of a net (a Match or a Client: it has the net Module's NetWorldOptions); a
 // Local World is not.

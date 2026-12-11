@@ -25,8 +25,8 @@
         "render RD-15"
       ],
       "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
-      "find": "return format == RenderTargetFormat::Rgba16Float ? ColourSpace::Linear : ColourSpace::Encoded;",
-      "replace": "return ColourSpace::Encoded;",
+      "find": "    case RenderTargetFormat::Depth: return ColourSpace::Encoded;\n    case RenderTargetFormat::Rgba16Float:\n",
+      "replace": "    case RenderTargetFormat::Rgba16Float:\n    case RenderTargetFormat::Depth: return ColourSpace::Encoded;\n",
       "target": "gyo_render_tests",
       "cases": "render: what the colours on a target*",
       "expect": "\\[tm\\-colour\\-space\\]"
@@ -359,32 +359,32 @@
     },
     {
       "id": "cp-hdr-no-tonemapping",
-      "what": "H2: a Hdr camera without Fxaa put on its target by another output pass than its tonemapping",
+      "what": "H2: a Hdr camera without its tonemapping pass (its light put on its target by the output pass alone)",
       "guards": [
         "render-pipeline-declaration 判定 H2",
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "    } else if (camera.hdr) {\n        out.passes.push_back(TonemappingPass(",
-      "replace": "    } else if (false) {\n        out.passes.push_back(TonemappingPass(",
+      "find": "if (!camera.hdr || camera.tonemapping == Tonemapping::Method::None) return std::nullopt;",
+      "replace": "if (true) return std::nullopt;",
       "target": "gyo_render_tests",
-      "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
+      "cases": "compose: post-processing writes*",
+      "expect": "\\[pp\\-write\\-tonemapping\\]"
     },
     {
       "id": "cp-hdr-tonemapping-after-overlay",
-      "what": "H2: the Overlay before the tonemapping (the UI tonemapped over)",
+      "what": "H2: the Overlay before the output pass (the UI put through the picture)",
       "guards": [
         "render-pipeline-declaration 判定 H2",
         "render RD-14",
         "render-pipeline-declaration RP-4"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            if (phase == CameraPhase::PostProcess) {\n                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }\n            Append(phases[phase], out);",
-      "replace": "            Append(phases[phase], out);\n            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            if (phase == CameraPhase::PostProcess) {\n                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }",
+      "find": "            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            Append(phases[phase], out);\n",
+      "replace": "            Append(phases[phase], out);\n            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-tonemap\\-placed\\]"
+      "expect": "\\[cp\\-hdr\\-output\\-placed\\]"
     },
     {
       "id": "cp-hdr-tonemapping-curve",
@@ -394,25 +394,25 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, camera.grading, blend)",
-      "replace": "TonemappingPass(shaders, picture.colour, camera.target, viewport, Tonemapping::Method::None, camera.grading, blend)",
+      "find": "write->destination, std::nullopt, camera.tonemapping, camera.grading, BlendMode::Opaque);",
+      "replace": "write->destination, std::nullopt, Tonemapping::Method::None, camera.grading, BlendMode::Opaque);",
       "target": "gyo_render_tests",
-      "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
+      "cases": "compose: post-processing writes*",
+      "expect": "\\[pp\\-write\\-tonemapping\\-curve\\]"
     },
     {
       "id": "cp-hdr-tonemapping-whole",
-      "what": "H2: the tonemapping pass over the whole target, not the camera's viewport",
+      "what": "H2: the output pass over the whole target, not the camera's viewport (D3 revision 1: the tonemapping writes the whole picture, the output pass the viewport)",
       "guards": [
         "render-pipeline-declaration 判定 H2",
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, camera.grading, blend)",
-      "replace": "TonemappingPass(shaders, picture.colour, camera.target, std::nullopt, camera.tonemapping, camera.grading, blend)",
+      "find": "space, camera.target, PixelsOf(camera.computed.viewport), blend));",
+      "replace": "space, camera.target, std::nullopt, blend));",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
-      "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
+      "expect": "\\[cp\\-hdr\\-output\\-pass\\]"
     },
     {
       "id": "re-hdr-no-picture",
@@ -422,8 +422,8 @@
         "render RD-13"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    if (!hdr && samples <= 1 && !fxaa) return std::nullopt;",
-      "replace": "    if (samples <= 1 && !fxaa) return std::nullopt;",
+      "find": "    if (!hdr && samples <= 1 && !antiAliased) return std::nullopt;",
+      "replace": "    if (samples <= 1 && !antiAliased) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Hdr 3D cameras*",
       "expect": "\\[re\\-hdr\\-picture\\]"
@@ -600,16 +600,16 @@
     },
     {
       "id": "gh-pixel-stretched",
-      "what": "H6: the picture stretched over the pass's viewport, not read at its own pixels",
+      "what": "H6: the picture stretched over the output pass's viewport, not read at its own pixels (D3 revision 1: the tonemapping writes the whole picture, the output pass the viewport, so the property is the output pass's; the same change in the tonemapping shader reads the same texels and is not a mutant)",
       "guards": [
         "render-pipeline-declaration 判定 H6",
         "render RD-14"
       ],
-      "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
+      "file": "engine/modules/render/shaders/output_linear.frag.hlsl",
       "find": "picture.Sample(pictureSampler, input.position.xy / float2(width, height))",
       "replace": "picture.Sample(pictureSampler, input.uv)",
       "target": "gyo_sdl_gpu_tests",
-      "cases": "sdl_gpu hdr: the tonemapping pass reads*",
+      "cases": "sdl_gpu hdr: the output pass reads*",
       "expect": "\\[gh\\-pixel\\-mapped\\]"
     },
     {
@@ -734,8 +734,8 @@
         "render RD-14"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "        const SDL_GPUColorTargetDescription target = ColorTarget(format, blend);\n        SDL_GPUGraphicsPipelineCreateInfo info{};\n        info.vertex_shader = fullscreenVertex;",
-      "replace": "        const SDL_GPUColorTargetDescription target = ColorTarget(format, R::BlendMode::Opaque);\n        SDL_GPUGraphicsPipelineCreateInfo info{};\n        info.vertex_shader = fullscreenVertex;",
+      "find": "std::vector<SDL_GPUColorTargetDescription> targetDescriptions{ColorTarget(format, blend)};",
+      "replace": "std::vector<SDL_GPUColorTargetDescription> targetDescriptions{ColorTarget(format, R::BlendMode::Opaque)};",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: composed*",
       "expect": "\\[gh\\-blend\\-over\\]"

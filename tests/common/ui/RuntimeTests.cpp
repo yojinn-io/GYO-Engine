@@ -17,14 +17,15 @@
 #include <variant>
 #include <vector>
 
-#include "AssertTestSupport.hpp"
 #include "UiLayoutGolden.hpp"
 #include "UiTestSupport.hpp"
+#include "UiWorldSupport.hpp"
 
 namespace GYO::Test::Ui {
 using namespace GYO::Engine::Ui;
 namespace Math = GYO::Engine::Math;
 using GYO::Test::UiSupport::Replace;
+using GYO::Test::UiSupport::UiWorld;
 namespace {
 
 constexpr std::string_view kDocument = R"json({
@@ -186,11 +187,6 @@ constexpr std::string_view kDocument = R"json({
 })json";
 
 // A UiText without fonts (text left out) for the cases that do not look at text.
-UiText& Text() {
-    static UiText text;
-    return text;
-}
-
 [[nodiscard]] std::shared_ptr<const UiDocument> Document() { return GYO::Test::UiSupport::Parse(kDocument); }
 
 [[nodiscard]] UiBindingTable Bindings() {
@@ -208,13 +204,6 @@ UiText& Text() {
     UiInput input;
     input.activatePressed = true;
     return input;
-}
-
-[[nodiscard]] UiRuntime Runtime() {
-    UiRuntime runtime;
-    REQUIRE(runtime.Initialize(Document()));
-    REQUIRE(runtime.ActivateCanvas("screen"));
-    return runtime;
 }
 
 [[nodiscard]] UiEvaluatedElement Evaluated(std::string id, std::size_t drawOrder, std::array<float, 4> bounds,
@@ -250,12 +239,10 @@ std::size_t GlyphsIn(const UiDrawList& list, const Math::Rect bounds) {
 } // namespace
 
 TEST_CASE("ui_runtime: compose and select text and list items are evaluated with the bindings") {
-    UiRuntime runtime = Runtime();
-    UiText text = GYO::Test::UiSupport::TextWithFont();
-    const UiViewport viewport{1000.0F, 1000.0F};
-    auto layout = runtime.EvaluateLayout(Bindings(), viewport);
+    UiWorld ui(Document(), "screen", {1000.0F, 1000.0F}, GYO::Test::UiSupport::TextWithFont());
+    auto layout = ui.EvaluateLayout(Bindings());
     REQUIRE(layout);
-    auto frame = runtime.Compose(Bindings(), viewport, text);
+    auto frame = ui.Compose(Bindings());
     REQUIRE(frame);
     std::vector<std::size_t> rows;
     std::size_t outcome = 0;
@@ -268,7 +255,7 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     CHECK_MESSAGE((rows[0] == 2 && rows[1] == 2), "[ui-list-items] " << rows[0] << " " << rows[1]);
     UiBindingTable lose = Bindings();
     lose["outcome"] = std::string{"lose"};
-    auto losing = runtime.Compose(lose, viewport, text);
+    auto losing = ui.Compose(lose);
     REQUIRE(losing);
     // The outcome's box also holds part of button_one's centred text; "LOSE" is one glyph more than "WIN".
     for (const UiEvaluatedElement& element : layout.value().elements) {
@@ -278,18 +265,32 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     }
 }
 
-TEST_CASE("ui_runtime: UiRuntime API misuse is a Programmer Error") {
-    UiRuntime runtime;
-    GYO_CHECK_ASSERTS(runtime.Initialize(nullptr));
-    GYO_CHECK_ASSERTS(runtime.ActivateCanvas("screen"));
-    GYO_CHECK_ASSERTS(runtime.ComposePreview({200.0F, 100.0F}, Text()));
-    REQUIRE(runtime.Initialize(Document()));
-    GYO_CHECK_ASSERTS(runtime.Compose(Bindings(), {200.0F, 100.0F}, Text()));
+// Each draw's rectangle, in the draw list's order.
+std::vector<std::array<float, 4>> DrawRects(const UiDrawList& list) {
+    std::vector<std::array<float, 4>> rects;
+    for (const UiDrawCommand& command : list.commands) {
+        std::visit([&rects](const auto& draw) { rects.push_back({draw.rect.x, draw.rect.y, draw.rect.width, draw.rect.height}); },
+                   command);
+    }
+    return rects;
+}
+
+TEST_CASE("ui_runtime: a list's rows added later are drawn in the document's order, not in the order they were made") {
+    UiBindingTable one = Bindings();
+    std::get<UiList>(one.at("rooms")).items.pop_back();
+    UiWorld grown(Document(), "screen", {1000.0F, 1000.0F}, GYO::Test::UiSupport::TextWithFont());
+    REQUIRE(grown.Compose(one));
+    auto later = grown.Compose(Bindings());
+    REQUIRE(later);
+    UiWorld whole(Document(), "screen", {1000.0F, 1000.0F}, GYO::Test::UiSupport::TextWithFont());
+    auto atOnce = whole.Compose(Bindings());
+    REQUIRE(atOnce);
+    CHECK_MESSAGE(DrawRects(later.value().drawList) == DrawRects(atOnce.value().drawList), "[ui-draw-order]");
 }
 
 TEST_CASE("ui_runtime: UiRuntime applies nested stretch layout and parent clipping") {
-    UiRuntime runtime = Runtime();
-    auto composed = runtime.ComposePreview({200.0F, 100.0F}, Text());
+    UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
+    auto composed = ui.Compose(PreviewBindings(*Document()));
     REQUIRE(composed);
 
     // The rows and the outcome text are checked with a font in "compose and select text ..." above.
@@ -307,34 +308,34 @@ TEST_CASE("ui_runtime: UiRuntime applies nested stretch layout and parent clippi
 }
 
 TEST_CASE("ui_runtime: UiRuntime static pointer does not steal keyboard focus") {
-    UiRuntime runtime = Runtime();
+    UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
     UiInput input{};
     input.pointerAvailable = true;
     input.pointerPixels = {120.0F, 10.0F};
-    REQUIRE(runtime.Update(input, Bindings(), {200.0F, 100.0F}, Text()));
-    CHECK(runtime.InteractionState().focusedElement == "button_one");
+    REQUIRE(ui.Update(input, Bindings()));
+    CHECK(ui.Focused() == "button_one");
 
-    REQUIRE(runtime.Update(input, Bindings(), {200.0F, 100.0F}, Text()));
-    CHECK(runtime.InteractionState().focusedElement == "button_one");
+    REQUIRE(ui.Update(input, Bindings()));
+    CHECK(ui.Focused() == "button_one");
 
     input.pointerPixels.x = 121.0F;
-    REQUIRE(runtime.Update(input, Bindings(), {200.0F, 100.0F}, Text()));
-    CHECK(runtime.InteractionState().focusedElement == "button_two");
+    REQUIRE(ui.Update(input, Bindings()));
+    CHECK(ui.Focused() == "button_two");
 }
 
 TEST_CASE("ui_runtime: UiRuntime reverse hit test honors the nested clip rectangle") {
-    UiRuntime runtime = Runtime();
+    UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
     UiInput outsideClip{};
     outsideClip.pointerAvailable = true;
     outsideClip.pointerPrimaryPressed = true;
     outsideClip.pointerPixels = {55.0F, 40.0F};
-    auto outside = runtime.Update(outsideClip, Bindings(), {200.0F, 100.0F}, Text());
+    auto outside = ui.Update(outsideClip, Bindings());
     REQUIRE(outside);
     CHECK(outside.value().empty());
 
     UiInput insideClip = outsideClip;
     insideClip.pointerPixels = {65.0F, 40.0F};
-    auto inside = runtime.Update(insideClip, Bindings(), {200.0F, 100.0F}, Text());
+    auto inside = ui.Update(insideClip, Bindings());
     REQUIRE(inside);
     REQUIRE(inside.value().size() == 1);
     CHECK(inside.value()[0].action == "one");
@@ -342,8 +343,8 @@ TEST_CASE("ui_runtime: UiRuntime reverse hit test honors the nested clip rectang
 }
 
 TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and list instances") {
-    UiRuntime runtime = Runtime();
-    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F});
+    UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
+    auto layout = ui.EvaluateLayout(PreviewBindings(*Document()));
     REQUIRE(layout);
 
     const UiEvaluatedElement* outside = HitTestUiLayout(
@@ -371,16 +372,16 @@ TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and
 }
 
 TEST_CASE("ui_runtime: UiRuntime wraps focus and quantizes typed slider actions") {
-    UiRuntime runtime = Runtime();
+    UiWorld ui(Document(), "screen", {100.0F, 100.0F}, UiText{});
     UiInput next{};
     next.focusNextPressed = true;
-    REQUIRE(runtime.Update(next, Bindings(), {100.0F, 100.0F}, Text()));
-    REQUIRE(runtime.Update(next, Bindings(), {100.0F, 100.0F}, Text()));
-    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "gamma_slider", "[ui-focus-wrap]");
+    REQUIRE(ui.Update(next, Bindings()));
+    REQUIRE(ui.Update(next, Bindings()));
+    CHECK_MESSAGE(ui.Focused() == "gamma_slider", "[ui-focus-wrap]");
 
     UiInput adjust{};
     adjust.adjustNextPressed = true;
-    auto adjusted = runtime.Update(adjust, Bindings(), {100.0F, 100.0F}, Text());
+    auto adjusted = ui.Update(adjust, Bindings());
     REQUIRE(adjusted);
     REQUIRE(adjusted.value().size() == 1);
     CHECK(adjusted.value()[0].action == "set_gamma");
@@ -390,34 +391,34 @@ TEST_CASE("ui_runtime: UiRuntime wraps focus and quantizes typed slider actions"
     pointer.pointerAvailable = true;
     pointer.pointerPrimaryPressed = true;
     pointer.pointerPixels = {89.0F, 80.0F};
-    auto maximum = runtime.Update(pointer, Bindings(), {100.0F, 100.0F}, Text());
+    auto maximum = ui.Update(pointer, Bindings());
     REQUIRE(maximum);
     REQUIRE(maximum.value().size() == 1);
     CHECK_MESSAGE(std::get<double>(maximum.value()[0].payload) == doctest::Approx(1.5), "[ui-slider-clamp]");
-    CHECK(runtime.InteractionState().capturedElement == "gamma_slider");
+    CHECK(ui.Captured() == "gamma_slider");
 
     UiInput release{};
     release.pointerAvailable = true;
     release.pointerPrimaryReleased = true;
     release.pointerPixels = pointer.pointerPixels;
-    REQUIRE(runtime.Update(release, Bindings(), {100.0F, 100.0F}, Text()));
-    CHECK(runtime.InteractionState().capturedElement.empty());
+    REQUIRE(ui.Update(release, Bindings()));
+    CHECK(ui.Captured().empty());
 }
 
 TEST_CASE("ui_runtime: UiRuntime gives cancel priority and never falls back to previews") {
-    UiRuntime runtime = Runtime();
+    UiWorld ui(Document(), "screen", {100.0F, 100.0F}, UiText{});
     UiInput input{};
     input.cancelPressed = true;
     input.activatePressed = true;
-    auto events = runtime.Update(input, Bindings(), {100.0F, 100.0F}, Text());
+    auto events = ui.Update(input, Bindings());
     REQUIRE(events);
     REQUIRE(events.value().size() == 1);
     CHECK_MESSAGE(events.value()[0].action == "back", "[ui-cancel-first]");
 
     // No binding supplied: the elements that read one are left out (never drawn from their previews), told.
-    auto missing = runtime.Compose({}, {100.0F, 100.0F}, Text());
+    auto missing = ui.Compose({});
     REQUIRE(missing);
-    auto whole = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
+    auto whole = ui.Compose(Bindings());
     REQUIRE(whole);
     CHECK(whole.value().skipped.empty());
     std::vector<std::string> ids;
@@ -439,9 +440,8 @@ TEST_CASE("ui_runtime: an element left out takes its children with it, in the la
     // The parent's width comes to 100 - 120 = -20 design units.
     const std::string text = Replace(std::string(kDocument), R"("position": [0, 0], "size_delta": [-20, -20])",
                                                            R"("position": [0, 0], "size_delta": [-120, -20])");
-    UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
-    const UiViewport viewport{100.0F, 100.0F};
-    auto layout = runtime.EvaluateLayout(Bindings(), viewport);
+    UiWorld ui(text, "screen", {100.0F, 100.0F}, UiText{});
+    auto layout = ui.EvaluateLayout(Bindings());
     REQUIRE(layout);
     REQUIRE_MESSAGE(layout.value().skipped.size() == 1, "[ui-skip-negative-size]");
     CHECK(layout.value().skipped.front().id == "stretch_parent");
@@ -450,14 +450,14 @@ TEST_CASE("ui_runtime: an element left out takes its children with it, in the la
         CHECK_MESSAGE(element.id != "stretch_parent", "[ui-skip-negative-size]");
         CHECK_MESSAGE(element.id != "button_one", "[ui-skip-takes-children]");
     }
-    auto frame = runtime.Compose(Bindings(), viewport, Text());
+    auto frame = ui.Compose(Bindings());
     REQUIRE(frame);
     REQUIRE(frame.value().skipped.size() == 1);
     CHECK(frame.value().skipped.front().id == "stretch_parent");
 
     // button_one has the focus from default_focus; it is not drawn, so activate fires nothing.
-    REQUIRE(runtime.InteractionState().focusedElement == "button_one");
-    auto activated = runtime.Update(Activate(), Bindings(), viewport, Text());
+    REQUIRE(ui.Focused() == "button_one");
+    auto activated = ui.Update(Activate(), Bindings());
     REQUIRE(activated);
     CHECK_MESSAGE(activated.value().empty(), "[ui-skipped-child-no-event]");
     // The focus goes round the elements drawn only: two, the slider, two again.
@@ -465,8 +465,8 @@ TEST_CASE("ui_runtime: an element left out takes its children with it, in the la
     next.focusNextPressed = true;
     std::vector<std::string> visited;
     for (int step = 0; step < 3; ++step) {
-        REQUIRE(runtime.Update(next, Bindings(), viewport, Text()));
-        visited.push_back(runtime.InteractionState().focusedElement);
+        REQUIRE(ui.Update(next, Bindings()));
+        visited.push_back(ui.Focused());
     }
     CHECK_MESSAGE((visited == std::vector<std::string>{"button_two", "gamma_slider", "button_two"}),
                   "[ui-skipped-child-no-focus]");
@@ -478,10 +478,10 @@ TEST_CASE("ui_runtime: an element of a list's template left out is told with its
     const std::string text = Replace(
         std::string(kDocument), R"("text_color": { "color": "gray" })",
         R"("text_color": { "select": { "binding": "outcome", "cases": { "lose": "white", "win": "gray" } } })");
-    UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+    UiWorld ui(text, "screen", {100.0F, 100.0F}, UiText{});
     UiBindingTable bindings = Bindings();
     bindings.erase("outcome");
-    auto layout = runtime.EvaluateLayout(bindings, {100.0F, 100.0F});
+    auto layout = ui.EvaluateLayout(bindings);
     REQUIRE(layout);
     std::vector<std::pair<std::string, std::optional<std::size_t>>> skipped;
     for (const UiSkippedElement& element : layout.value().skipped) skipped.emplace_back(element.id, element.listItemIndex);
@@ -556,12 +556,10 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
     CHECK(children[3].background.normal.empty());
     CHECK(children[5].placeholderColor.empty());
 
-    UiRuntime runtime;
-    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
-    REQUIRE(runtime.ActivateCanvas("main"));
+    UiWorld ui(std::make_shared<const UiDocument>(document), "main", {100.0F, 100.0F},
+               GYO::Test::UiSupport::TextWithFont());
     const UiBindingTable bindings{{"gamma", 1.0}, {"address", std::string()}};
-    UiText text = GYO::Test::UiSupport::TextWithFont();
-    auto frame = runtime.Compose(bindings, {100.0F, 100.0F}, text);
+    auto frame = ui.Compose(bindings);
     REQUIRE(frame);
     REQUIRE(frame.value().skipped.empty());
     // The backdrop and the field's background; the panel, the button's and the slider's fills are not written, so not
@@ -630,10 +628,8 @@ TEST_CASE("ui_runtime: a background state left empty is the state before it, dra
     one.background.pressed.clear();
     const UiColor normal = built.colors.at("normal");
     const auto normalFills = [&](const UiDocument& document) {
-        UiRuntime runtime;
-        REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
-        REQUIRE(runtime.ActivateCanvas("screen"));
-        auto frame = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
+        UiWorld ui(std::make_shared<const UiDocument>(document), "screen", {100.0F, 100.0F}, UiText{});
+        auto frame = ui.Compose(Bindings());
         REQUIRE(frame);
         std::size_t count = 0;
         for (const UiQuadDraw& quad : GYO::Test::UiSupport::All<UiQuadDraw>(frame.value().drawList)) {
@@ -660,25 +656,25 @@ TEST_CASE("ui_runtime: from an element the focus order does not list, the next i
                                      R"("focus_order": ["button_one", "gamma_slider"])");
     for (const bool forward : {true, false}) {
         CAPTURE(forward);
-        UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+        UiWorld ui(text, "screen", {100.0F, 100.0F}, UiText{});
         // The pointer focuses button_two, which the order does not list.
         UiInput press{};
         press.pointerAvailable = true;
         press.pointerPrimaryPressed = true;
         press.pointerPixels = {80.0F, 15.0F};
-        REQUIRE(runtime.Update(press, Bindings(), {100.0F, 100.0F}, Text()));
-        REQUIRE(runtime.InteractionState().focusedElement == "button_two");
+        REQUIRE(ui.Update(press, Bindings()));
+        REQUIRE(ui.Focused() == "button_two");
         UiInput release{};
         release.pointerAvailable = true;
         release.pointerPrimaryReleased = true;
         release.pointerPixels = press.pointerPixels;
-        REQUIRE(runtime.Update(release, Bindings(), {100.0F, 100.0F}, Text()));
+        REQUIRE(ui.Update(release, Bindings()));
         UiInput step{};
         step.focusNextPressed = forward;
         step.focusPreviousPressed = !forward;
-        REQUIRE(runtime.Update(step, Bindings(), {100.0F, 100.0F}, Text()));
-        CHECK_MESSAGE(runtime.InteractionState().focusedElement == (forward ? "button_one" : "gamma_slider"),
-                      "[ui-focus-from-unlisted] " << runtime.InteractionState().focusedElement);
+        REQUIRE(ui.Update(step, Bindings()));
+        CHECK_MESSAGE(ui.Focused() == (forward ? "button_one" : "gamma_slider"),
+                      "[ui-focus-from-unlisted] " << ui.Focused());
     }
 }
 
@@ -791,8 +787,9 @@ std::string Contract(const char* name) {
 void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engine::Ui::UiViewport viewport,
                  std::span<const LG::LayoutRow> layoutRows, std::span<const LG::DrawRow> drawRows) {
     using namespace GYO::Engine::Ui;
-    UiRuntime runtime = GYO::Test::UiSupport::Runtime(document, canvas);
-    auto layout = runtime.EvaluatePreviewLayout(viewport);
+    GYO::Test::UiSupport::UiWorld ui(document, canvas, viewport, UiText{});
+    const UiBindingTable previews = PreviewBindings(*GYO::Test::UiSupport::Parse(document));
+    auto layout = ui.EvaluateLayout(previews);
     REQUIRE(layout);
     CHECK(layout.value().skipped.empty());
     REQUIRE(layout.value().elements.size() == layoutRows.size());
@@ -805,8 +802,7 @@ void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engi
         CHECK_MESSAGE(RectBits(actual.boundsPixels) == layoutRows[i].boundsPixels, "[ui-master-layout]");
         CHECK(RectBits(actual.clipPixels) == layoutRows[i].clipPixels);
     }
-    UiText noFonts;
-    auto composed = runtime.ComposePreview(viewport, noFonts);
+    auto composed = ui.Compose(previews);
     REQUIRE(composed);
     std::vector<const LG::DrawRow*> expected;
     for (const LG::DrawRow& row : drawRows) {
@@ -849,14 +845,33 @@ TEST_CASE("ui_runtime: the layout and the quad and image draws match master's ge
 }
 
 TEST_CASE("ui_runtime: the focus wraps round the focus order both ways") {
-    GYO::Engine::Ui::UiRuntime runtime = GYO::Test::UiSupport::Runtime(Contract("document_v1.json"), "screen");
-    GYO::Engine::Ui::UiText none;
+    GYO::Test::UiSupport::UiWorld ui(Contract("document_v1.json"), "screen", {100.0F, 100.0F},
+                                     GYO::Engine::Ui::UiText{});
     GYO::Engine::Ui::UiInput previous;
     previous.focusPreviousPressed = true;
-    REQUIRE(runtime.Update(previous, GYO::Test::Ui::Bindings(), {100.0F, 100.0F}, none));
-    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "gamma_slider", "[ui-focus-wrap] back from the first");
+    REQUIRE(ui.Update(previous, GYO::Test::Ui::Bindings()));
+    CHECK_MESSAGE(ui.Focused() == "gamma_slider", "[ui-focus-wrap] back from the first");
     GYO::Engine::Ui::UiInput next;
     next.focusNextPressed = true;
-    REQUIRE(runtime.Update(next, GYO::Test::Ui::Bindings(), {100.0F, 100.0F}, none));
-    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "button_one", "[ui-focus-wrap] on from the last");
+    REQUIRE(ui.Update(next, GYO::Test::Ui::Bindings()));
+    CHECK_MESSAGE(ui.Focused() == "button_one", "[ui-focus-wrap] on from the last");
+}
+
+// An editor's preview (each binding at its preview value, Ui::PreviewBindings; declaration 3.8: a small World with the
+// preview values, as Godot's editor instances real nodes) leaves out the elements that read a binding without one.
+TEST_CASE("ui_runtime: an editor's preview leaves out the elements that read a binding without a preview") {
+    const std::string text = GYO::Test::UiSupport::Replace(Contract("document_v1.json"),
+                                                           R"({ "id": "gamma", "type": "number", "preview": 1.0 })",
+                                                           R"({ "id": "gamma", "type": "number" })");
+    const auto document = GYO::Test::UiSupport::Parse(text);
+    GYO::Test::UiSupport::UiWorld ui(document, document->canvases[0].id, {200.0F, 100.0F}, GYO::Engine::Ui::UiText{});
+    auto preview = ui.Compose(GYO::Engine::Ui::PreviewBindings(*document));
+    REQUIRE(preview);
+    REQUIRE_MESSAGE(preview.value().skipped.size() == 1, "[ui-preview-absent-skipped]");
+    CHECK(preview.value().skipped.front().id == "gamma_slider");
+    CHECK(preview.value().skipped.front().failure.code == GYO::Engine::Ui::UiFailureCode::MissingBinding);
+    auto layout = ui.Laid();
+    REQUIRE(layout);
+    REQUIRE(layout.value().skipped.size() == 1);
+    CHECK(layout.value().skipped.front().id == "gamma_slider");
 }

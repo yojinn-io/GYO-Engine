@@ -1,6 +1,7 @@
 # The command line's success and failure paths, run with cmake -P: master's cases
 # (tests/audio_editor/AudioEditorCliTests.cmake) with --content in place of --asset-root and --asset-catalog, and
-# --catalog. Inputs: EDITOR (the executable), WORK (a scratch folder), FIXTURES.
+# --catalog. Inputs: EDITOR (the executable), WORK (a scratch folder), FIXTURES, GUI (true for the gui variant's
+# executable, which opens its window without a command).
 get_filename_component(FIXTURES "${FIXTURES}" ABSOLUTE)
 get_filename_component(WORK "${WORK}" ABSOLUTE)
 file(REMOVE_RECURSE "${WORK}")
@@ -33,8 +34,13 @@ macro(expect_file name path pattern)
 endmacro()
 
 check(0 help --help)
-check(2 no_command)
+if(NOT GUI)
+    # The gui variant opens its window without a command.
+    check(2 no_command)
+endif()
 check(2 unknown_command play)
+# One argument that is neither a WAV nor a project is a command in either variant, not a window.
+check(2 unknown_file notes.txt)
 check(0 info info "${source}")
 expect_output(info "22050 Hz, 24-bit integer, 2 ch, 300 frames")
 check(3 info_missing info "${WORK}/missing.wav")

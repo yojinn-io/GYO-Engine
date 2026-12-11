@@ -315,6 +315,26 @@ struct OnGround final {
 };
 void HashValue(K::Hasher& h, const OnGround& v);
 
+// A dead character's items, left where it fell (inventory-i4-integration S13; inventory-i4-death declaration 4.2): a new
+// entity the authority spawns when a death or a departure leaves the items (the death rules' items), holding what the
+// dead held itself -- each such item's ItemIn names the corpse with the slot it had, and what is inside a container
+// stays in it. character: the dead's character, whose equipment slots are the corpse's (0: the players'); user: the dead
+// player's user (0: not a player), so a Client draws no corpse while that player still lies dead; at: on the floor
+// under the dead body; yaw: which way it lay; tick: the step it was left, where its death clip starts. Decision data,
+// written once, never rolled back, replicated to everyone (what is on it is hidden: ShowPlayers).
+struct Corpse final {
+    std::uint32_t character = 0;
+    std::uint64_t user = 0;
+    Math::Vec3 at{};
+    float yaw = 0.0F;
+    std::uint64_t tick = 0;
+    friend bool operator==(const Corpse& a, const Corpse& b) noexcept {
+        return a.character == b.character && a.user == b.user && a.at.x == b.at.x && a.at.y == b.at.y && a.at.z == b.at.z &&
+               a.yaw == b.yaw && a.tick == b.tick;
+    }
+};
+void HashValue(K::Hasher& h, const Corpse& v);
+
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
 // its character's body, the same at the Match and every Client (MatchInfo tells the Client which team rule and arena). The
 // simulation reads the body here; the character carries the pose and the hit shapes.

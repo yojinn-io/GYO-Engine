@@ -31,6 +31,7 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"prompt.door.close", {"key"}, 1},
     {"prompt.pickup", {"key"}, 1},
     {"prompt.pickup.full", {}, 0},
+    {"prompt.search", {"key"}, 1},
     {"prompt.merchant", {"key"}, 1},
     {"prompt.stash", {"key"}, 1},
     {"prompt.deploy", {"key"}, 1},

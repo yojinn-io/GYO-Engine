@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "engine/render/Pipeline2d.hpp"
+#include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
@@ -30,6 +31,8 @@ struct PrepassNeed final {
     std::uint32_t samples = 1;
     // With a normal prepass: its normal target (Rgb10a2Unorm, of output's size and samples).
     bool normals = false;
+    // With TemporalAntiAliasing drawn: its motion target (Rg16Float, of output's size, one sample).
+    bool motion = false;
     // With SSAO drawn: its viewport's size (the SSAO targets'); nullopt: none.
     std::optional<TargetSize> ssaoViewport;
     // Of one sample: the copy of its depth a material samples (E declaration E.6.2 point 4; Depth, of output's size).
@@ -40,21 +43,28 @@ struct PrepassNeed final {
 };
 
 // The need of a 3D camera with these components (depthPrepass, normalPrepass: their markers; ssao: a
-// ScreenSpaceAmbientOcclusion), drawing on output with samples over a viewport of this size: SSAO brings both prepasses
-// (Bevy's require(DepthPrepass, NormalPrepass), ssao/mod.rs:113) and a normal prepass the depth one; SSAO is drawn on
-// a camera of one sample and a viewport of some size alone (a multisampled camera's is not: SsaoSkipped), and so is the
-// copy of its depth a material samples (depthCopy). nullopt: no prepass.
+// ScreenSpaceAmbientOcclusion; taa: TemporalAntiAliasing drawn, TaaSkipped not), drawing on output with samples over a
+// viewport of this size: SSAO brings both prepasses (Bevy's require(DepthPrepass, NormalPrepass), ssao/mod.rs:113), a
+// normal prepass the depth one, and TAA the depth one and its motion (Bevy's require(DepthPrepass, MotionVectorPrepass),
+// bevy_anti_alias/src/taa/mod.rs:114); SSAO is drawn on a camera of one sample and a viewport of some size alone (a
+// multisampled camera's is not: SsaoSkipped), and so is the copy of its depth a material samples (depthCopy). nullopt:
+// no prepass.
 [[nodiscard]] std::optional<PrepassNeed> PrepassNeedOf(std::uint64_t camera, const std::optional<TextureId>& output, std::uint32_t samples,
-                                                       bool depthPrepass, bool normalPrepass, bool ssao, TargetSize viewport);
+                                                       bool depthPrepass, bool normalPrepass, bool ssao, TargetSize viewport, bool taa = false);
+
+// Whether a camera with TemporalAntiAliasing (taa) on these samples does not draw it (Msaa above Off: Bevy asks for
+// Msaa::Off, bevy_anti_alias/src/taa/mod.rs:102,153-154; here counted, MeshRenderStatus::TaaSkipped).
+[[nodiscard]] constexpr bool TaaSkipped(const bool taa, const std::uint32_t samples) noexcept { return taa && samples > 1; }
 
 // Whether a camera with SSAO (ssao) on these samples does not draw it (Msaa above Off: Bevy leaves it out with an
 // error, ssao/mod.rs:510-516; here counted, MeshRenderStatus::SsaoSkipped).
 [[nodiscard]] constexpr bool SsaoSkipped(const bool ssao, const std::uint32_t samples) noexcept { return ssao && samples > 1; }
 
-// A camera's prepass targets besides its depth: its normals, its SSAO targets (RenderTargets.hpp's SsaoPictures) and the
-// copy of its depth (PassDepth::depthCopy, ViewLighting::prepassDepth).
+// A camera's prepass targets besides its depth: its normals, its motion, its SSAO targets (RenderTargets.hpp's
+// SsaoPictures) and the copy of its depth (PassDepth::depthCopy, ViewLighting::prepassDepth).
 struct PrepassPictures final {
     std::optional<TextureId> normals;
+    std::optional<TextureId> motion;
     std::optional<SsaoPictures> ssao;
     std::optional<TextureId> depthCopy;
 
@@ -87,8 +97,11 @@ void SyncPrepassTargets(std::span<const PrepassNeed> needs, RenderTextures& text
 // view and geometry, its opaque, depth-testing, depth-writing draws in its order (the same culling and instances as
 // the 3D pass: Bevy's prepass draws the opaque and alpha-masked phases, prepass/node.rs:188-251), each with its material
 // for the material's vertex stage, into pass's depth (camera.depth; cleared as the 3D pass would clear it) and the
-// camera's normals (camera.normals). nullopt: the camera has no prepass or no depth of its own.
-[[nodiscard]] std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& pass);
+// camera's normals (camera.normals). A TAA camera's (camera.taa and camera.motion) also writes its motion (PassDepth::motion,
+// render-pipeline D declaration 3.3 point 8) by its unjittered views (camera.view's this frame, CameraTaa's the frame
+// before) and previous, the frame before's instances and vertices Queue3d gave beside pass. nullopt: the camera has no
+// prepass or no depth of its own.
+[[nodiscard]] std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& pass, PreviousGeometry previous = {});
 
 // A camera's three SSAO passes (camera.ssao and camera.ssaoPictures, its depth and normals): the depth chain from its
 // depth, the noisy occlusion and depth differences from the chain and its normals, the occlusion from those (Bevy's

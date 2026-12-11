@@ -733,6 +733,35 @@ K::SystemResult QueueEarly(K::ResMut<R::CameraPasses> passes, K::ResMut<R::Rende
     return {};
 }
 
+// An author's post-processing pass on the first camera, by its System's place among camera_render's (D declaration 3.10
+// point 2): a pass that writes nothing of the camera's pictures (a read of them, as an effect's).
+K::SystemResult QueuePost(K::ResMut<R::CameraPasses> passes, K::ResMut<R::RenderShaders> shaders) {
+    R::CameraPasses& slots = passes.Get();
+    if (slots.byCamera.empty()) return {};
+    R::PassFullscreen post;
+    post.shader = shaders.Get().Named("post");
+    slots.byCamera[0][R::CameraPhase::PostProcess].push_back(std::move(post));
+    return {};
+}
+
+// An author's read-and-write post-processing pass on the first camera (D declaration 3.10 point 2): it takes a write of
+// its pictures (render's TakePostProcessWrite) and writes the whole destination with its own shader; the write it took
+// is kept for the case to check.
+std::optional<R::PostProcessWrite> authorWrite;
+K::SystemResult QueueAuthorWrite(K::ResMut<R::ExtractedCameras> cameras, K::ResMut<R::CameraPasses> passes, K::ResMut<R::RenderShaders> shaders,
+                                 K::ResMut<R::CameraPictures> pictures, K::ResMut<R::RenderTextures> textures) {
+    authorWrite.reset();
+    if (cameras.Get().cameras.empty() || passes.Get().byCamera.empty()) return {};
+    authorWrite = R::TakePostProcessWrite(cameras.Get().cameras[0], pictures.Get(), textures.Get());
+    if (!authorWrite) return {};
+    R::PassFullscreen crt;
+    crt.shader = shaders.Get().Named("crt");
+    crt.inputs = {authorWrite->source};
+    crt.target = authorWrite->destination;
+    passes.Get().byCamera[0][R::CameraPhase::PostProcess].push_back(std::move(crt));
+    return {};
+}
+
 } // namespace
 
 TEST_CASE("render_extract: a pass queued before the pipelines' Systems is composed by its phase; a view of no camera first") {
@@ -1456,17 +1485,18 @@ TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth i
     const auto desc = [&](const std::optional<R::TextureId> id) { return id ? textures.FindTarget(*id) : nullptr; };
     const auto colour = [](const R::ExtractedCamera* c) { return c->picture ? std::optional<R::TextureId>{c->picture->colour} : std::nullopt; };
     const auto multisampledOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->multisampled : std::nullopt; };
-    const auto tonemappedOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->tonemapped : std::nullopt; };
-    REQUIRE_MESSAGE((msaa->picture && multisampledOf(msaa) && !tonemappedOf(msaa) && !msaa->hdr), "[aa-extract-msaa] Msaa alone: a picture and a multisampled one");
+    const auto secondOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->second : std::nullopt; };
+    REQUIRE_MESSAGE((msaa->picture && multisampledOf(msaa) && !secondOf(msaa) && !msaa->hdr), "[aa-extract-msaa] Msaa alone: a picture and a multisampled one, no second (no post-processing)");
     CHECK_MESSAGE((desc(colour(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(colour(msaa))->samples == 1 &&
                    desc(multisampledOf(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(multisampledOf(msaa))->samples == 4),
                   "[aa-extract-msaa-formats] bytes without Hdr; the multisampled one of Msaa's samples");
     REQUIRE_MESSAGE((fxaa->picture && !multisampledOf(fxaa) && fxaa->fxaa), "[aa-extract-fxaa] Fxaa alone: a picture, none multisampled");
     CHECK_MESSAGE((fxaa->fxaa->edgeThreshold == R::Fxaa::Sensitivity::Low && fxaa->fxaa->edgeThresholdMin == R::Fxaa::Sensitivity::Extreme),
                   "[aa-extract-fxaa-values] its thresholds as put");
-    REQUIRE_MESSAGE((both->picture && tonemappedOf(both) && both->hdr), "[aa-extract-hdr-fxaa] Hdr and Fxaa: a picture and a picture of bytes for FXAA");
-    CHECK_MESSAGE((desc(colour(both))->format == R::RenderTargetFormat::Rgba16Float && desc(tonemappedOf(both))->format == R::RenderTargetFormat::Rgba8Unorm),
-                  "[aa-extract-hdr-fxaa-formats] the linear picture, then bytes");
+    REQUIRE_MESSAGE((both->picture && secondOf(both) && both->hdr), "[aa-extract-hdr-fxaa] Hdr and Fxaa: a picture and a second its post-processing writes");
+    CHECK_MESSAGE((desc(colour(both))->format == R::RenderTargetFormat::Rgba16Float && desc(secondOf(both))->format == R::RenderTargetFormat::Rgba16Float &&
+                   R::CurrentPicture(*both) == colour(both)),
+                  "[aa-extract-hdr-fxaa-formats] both of linear light; after its tonemapping and its FXAA the first is current again");
     CHECK_MESSAGE((!off->picture && !multisampledOf(off)), "[aa-extract-off] Msaa Off is no picture");
     CHECK_MESSAGE((!flat->picture && !flat->fxaa && !flat->depth), "[aa-extract-2d-ignored] Msaa and Fxaa on a 2D camera are not looked at");
     REQUIRE((msaa->depth && fxaa->depth));
@@ -1494,13 +1524,90 @@ TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth i
                   "[aa-extract-msaa-removed] no Msaa: no picture, the depth of one sample");
 }
 
-TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the resolve, before the author's PostProcess and the tonemapping") {
+TEST_CASE("render_extract: post-processing in its Systems' order: tonemapping, an author's pass after it, FXAA, each reading what the one before wrote; the output reads the last") {
     O::WorldDescription render = Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"});
     render.build = [](O::WorldSetup& s) {
         Backend(s.Registrar());
-        K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
-        early.mounts[0].before = {GYO::Engine::MeshRender::Queue3dPassesSystem{}, GYO::Engine::SpriteRender::Queue2dPassesSystem{}};
-        s.Registrar().AddSystem<&QueueEarly>(std::move(early));
+        K::SystemOptions crt = In("TestQueueAuthorWrite", "Main", O::DefaultSchedules::postUpdate);
+        crt.mounts[0].after = {GYO::Engine::CameraRender::QueueTonemappingPassesSystem{}};
+        crt.mounts[0].before = {GYO::Engine::CameraRender::QueueFxaaPassesSystem{}};
+        s.Registrar().AddSystem<&QueueAuthorWrite>(std::move(crt));
+    };
+    auto p = Make(std::move(render));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{16, 16}, 1.0F});
+    // 1: Hdr (its default curve) and Fxaa, the author's pass after its tonemapping; 2: Hdr, Tonemapping None and Fxaa;
+    // 3: Msaa alone (no post-processing pass).
+    Camera3dAt(game, 1, 0);
+    game.Insert(1, R::Hdr{});
+    game.Insert(1, R::Fxaa{});
+    Camera3dAt(game, 2, 1);
+    game.Insert(2, R::Hdr{});
+    game.Insert(2, R::Tonemapping{R::Tonemapping::Method::None});
+    game.Insert(2, R::Fxaa{});
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Camera3dAt(game, 3, 2);
+    game.Insert(3, R::Msaa{});
+    game.Insert(3, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Frames(*p);
+    const R::ExtractedCamera* graded = ExtractedOf(*p, 1);
+    const R::ExtractedCamera* none = ExtractedOf(*p, 2);
+    const R::ExtractedCamera* msaa = ExtractedOf(*p, 3);
+    REQUIRE((graded != nullptr && none != nullptr && msaa != nullptr && graded->picture && none->picture && msaa->picture));
+    REQUIRE_MESSAGE((graded->picture->second && none->picture->second), "[pp-world-second] a camera a pass takes a write of has a second picture");
+    CHECK_MESSAGE(!msaa->picture->second, "[pp-world-no-second] none for a camera no pass takes a write of");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    CHECK_MESSAGE((textures.FindTarget(graded->picture->colour)->format == textures.FindTarget(*graded->picture->second)->format),
+                  "[pp-world-same-format] the two pictures of one format");
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    const auto findIn = [&](const std::vector<R::RenderPass>& passes, const std::string_view name, const R::TextureId input) -> const R::PassFullscreen* {
+        for (const R::RenderPass& pass : passes) {
+            const auto* f = std::get_if<R::PassFullscreen>(&pass);
+            const std::string* n = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+            if (n != nullptr && *n == name && f->inputs == std::vector<R::TextureId>{input}) return f;
+        }
+        return nullptr;
+    };
+    const auto find = [&](const std::string_view name, const R::TextureId input) { return findIn(all, name, input); };
+    const R::TextureId a = graded->picture->colour;
+    const R::TextureId b = *graded->picture->second;
+    const R::PassFullscreen* tonemapping = find("tonemapping.frag", a);
+    const R::PassFullscreen* crt = find("crt", b);
+    const R::PassFullscreen* fxaa = find("fxaa.frag", a);
+    const R::PassFullscreen* output = find("output_linear.frag", b);
+    CHECK_MESSAGE((tonemapping != nullptr && tonemapping->target == b), "[pp-world-tonemapping] tonemapping reads the first picture, writes the second");
+    CHECK_MESSAGE((crt != nullptr && crt->target == a && authorWrite == R::PostProcessWrite{b, a}),
+                  "[pp-world-author] the author's pass after it takes what the tonemapping wrote and writes the first");
+    CHECK_MESSAGE((fxaa != nullptr && fxaa->target == b), "[pp-world-fxaa] FXAA reads what the author's pass wrote");
+    CHECK_MESSAGE((output != nullptr && !output->target && R::CurrentPicture(*graded) == b), "[pp-world-output] the output pass reads what FXAA wrote");
+    const auto at = [&](const R::PassFullscreen* f) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            if (std::get_if<R::PassFullscreen>(&all[i]) == f) return i;
+        }
+        return all.size();
+    };
+    CHECK_MESSAGE((at(tonemapping) < at(crt) && at(crt) < at(fxaa) && at(fxaa) < at(output)), "[pp-world-order] in that order");
+    const R::TextureId noneA = none->picture->colour;
+    const R::TextureId noneB = *none->picture->second;
+    const R::PassFullscreen* noneFxaa = find("fxaa.frag", noneA);
+    CHECK_MESSAGE((find("tonemapping.frag", noneA) == nullptr && noneFxaa != nullptr && noneFxaa->target == noneB && find("output_linear.frag", noneB) != nullptr),
+                  "[pp-world-none] Tonemapping None: no tonemapping; FXAA reads the first, writes the second, the output reads that");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[pp-world-rp3] every picture written before it is read");
+    Frames(*p);
+    // The next frame's passes: seen may have grown (and moved) since all was taken.
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->picture->second == b && findIn(seen.back().all, "tonemapping.frag", a) != nullptr),
+                  "[pp-world-next-frame] the next frame starts again from the first picture, the second kept");
+}
+
+TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the resolve, then an author's pass placed after it, then the tonemapping") {
+    O::WorldDescription render = Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"});
+    render.build = [](O::WorldSetup& s) {
+        Backend(s.Registrar());
+        K::SystemOptions post = In("TestQueuePost", "Main", O::DefaultSchedules::postUpdate);
+        post.mounts[0].after = {GYO::Engine::CameraRender::QueueBloomPassesSystem{}};
+        post.mounts[0].before = {GYO::Engine::CameraRender::QueueTonemappingPassesSystem{}};
+        s.Registrar().AddSystem<&QueuePost>(std::move(post));
     };
     auto p = Make(std::move(render));
     K::World& game = GameOf(*p);
@@ -1559,7 +1666,7 @@ TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the re
     }
     REQUIRE_MESSAGE(blooms.size() == 16, "[bloom-passes-count] eight downsamples, seven upsamples, the last onto the picture: the one camera's");
     CHECK_MESSAGE((resolve < blooms.front() && blooms.back() < post && post < tonemap && blooms.back() - blooms.front() == 15),
-                  "[bloom-order] after the resolve, together, before the author's PostProcess pass and the tonemapping");
+                  "[bloom-order] after the resolve, together, before the author's pass placed after its System, then the tonemapping");
     const auto& firstDown = std::get<R::PassFullscreen>(all[blooms.front()]);
     const auto& last = std::get<R::PassFullscreen>(all[blooms.back()]);
     CHECK_MESSAGE((firstDown.inputs == std::vector<R::TextureId>{world->picture->colour} && firstDown.target == world->bloomMips[0]),
@@ -1797,6 +1904,95 @@ TEST_CASE("render_extract: two cameras share the shadow array: each draws its ca
     CHECK_MESSAGE(textures.FindTarget(array) == nullptr, "[re-shadow-array-released] let go when no frame takes it");
 }
 
+TEST_CASE("render_extract: a shadowed point and spot light draw their views once before the cameras; both scenes read them") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    Camera3dAt(game, 8, 1);
+    game.Insert(8, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    // Bounded: culled by each view (one without bounds reaches every face).
+    game.Insert(3, R::Aabb{GYO::Engine::Math::Aabb{{0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}}});
+    R::PointLight point;
+    point.shadowMapsEnabled = true;
+    game.Insert(4, point);
+    Place(game, 4, 0.5F, 3.0F, 0.0F);
+    R::SpotLight spot;
+    spot.shadowMapsEnabled = true;
+    game.Insert(6, spot);
+    Place(game, 6, 0.0F, 0.0F, -2.0F);
+    game.SetResource(R::PointLightShadowMap{300});
+    Frames(*p);
+    // The passes in order: 'D' a depth-only pass, 'S' a scene.
+    std::string order;
+    std::vector<const R::PassDepth*> depths;
+    std::vector<const R::Pass3D*> scenes;
+    for (const R::RenderPass& pass : seen.back().all) {
+        if (const auto* depth = std::get_if<R::PassDepth>(&pass)) {
+            order += 'D';
+            depths.push_back(depth);
+        } else if (const auto* scene = std::get_if<R::Pass3D>(&pass)) {
+            order += 'S';
+            scenes.push_back(scene);
+        }
+    }
+    REQUIRE_MESSAGE(order == "DDDDDDDSS", "[re-punctual-before] the point light's six faces and the spot light's view once, before both cameras");
+    const R::TextureId cubes = depths[0]->target;
+    bool faces = true;
+    for (std::uint32_t f = 0; f < 6; ++f) faces = faces && depths[f]->target == cubes && depths[f]->layer == f;
+    CHECK_MESSAGE((faces && depths[6]->target != cubes && depths[6]->layer == 0), "[re-punctual-layers] the faces on cube 0's layers; the spot on the array's layer 0");
+    CHECK_MESSAGE((depths[3]->draws.size() == 1 && depths[2]->draws.empty()), "[re-punctual-casters] the mesh below the light drawn in face -Y, not in +Y");
+    bool read = scenes.size() == 2;
+    for (const R::Pass3D* scene : scenes) {
+        read = read && scene->lighting.pointShadows == cubes && scene->lighting.shadows == depths[6]->target && scene->lighting.points.size() == 2 &&
+               std::holds_alternative<R::ViewCubeShadow>(scene->lighting.points[0].shadow) &&
+               std::holds_alternative<R::ViewSpotShadow>(scene->lighting.points[1].shadow);
+    }
+    CHECK_MESSAGE(read, "[re-punctual-view] each scene's view: the point shadows, the array, each light its shadow");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderTargetDesc* desc = textures.FindTarget(cubes);
+    CHECK_MESSAGE((desc != nullptr && desc->shape == R::TargetShape::CubeArray && desc->layers == 6 &&
+                   std::get<R::TargetSize>(desc->size) == R::TargetSize{512, 512}),
+                  "[re-punctual-map-size] a cube array of one cube, the PointLightShadowMap's size up to a power of two");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    CHECK_MESSAGE((status != nullptr && status->ShadowMapsDropped() == 0), "[re-punctual-none-dropped] room for both: none counted");
+}
+
+TEST_CASE("render_extract: a shadowed spot light takes the shadow array's layer after the cameras' cascades") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    R::DirectionalLight sun;
+    sun.shadowMapsEnabled = true;
+    game.Insert(4, sun);
+    R::CascadeShadowConfigBuilder two;
+    two.numCascades = 2;
+    game.Insert(4, R::CascadeShadowConfigOf(two));
+    Place(game, 4, 0.0F, 10.0F, 0.0F);
+    R::SpotLight spot;
+    spot.shadowMapsEnabled = true;
+    game.Insert(6, spot);
+    Place(game, 6, 0.0F, 0.0F, -2.0F);
+    Frames(*p);
+    std::vector<const R::PassDepth*> depths;
+    for (const R::RenderPass& pass : seen.back().all) {
+        if (const auto* depth = std::get_if<R::PassDepth>(&pass)) depths.push_back(depth);
+    }
+    REQUIRE_MESSAGE(depths.size() == 3, "[re-spot-passes] the spot light's view, then the sun's two cascades");
+    CHECK_MESSAGE((depths[0]->layer == 2 && depths[1]->layer == 0 && depths[2]->layer == 1 && depths[0]->target == depths[1]->target),
+                  "[re-spot-after-cascades] the spot light on layer 2 of the same array, after the cascades' 0 and 1");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderTargetDesc* array = textures.FindTarget(depths[0]->target);
+    CHECK_MESSAGE((array != nullptr && array->layers == 3), "[re-spot-array-layers] the array holds the cascades and the spot light");
+}
+
 TEST_CASE("render_extract: SSAO draws the opaque meshes' prepass, its three compute passes, then the scene on the prepass depth reading the occlusion") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);
@@ -1917,6 +2113,261 @@ TEST_CASE("render_extract: a material's picture sampled decoded and as stored is
     const R::Pass3D* scene = ScenePass();
     REQUIRE(scene != nullptr);
     CHECK_MESSAGE((scene->draws.size() == 1 && scene->draws[0].instanceCount == 2), "[re-standard-batched] one material's two meshes: one draw");
+}
+
+// ---- Temporal anti-aliasing (render-pipeline D declaration section 3, D3-2 and D3-3).
+
+namespace {
+
+// The TAA pass of a frame's passes (the full-screen pass with another target), or nullptr; at its index.
+const R::PassFullscreen* TaaPassOf(const std::vector<R::RenderPass>& passes, std::size_t* at = nullptr) {
+    for (std::size_t i = 0; i < passes.size(); ++i) {
+        const auto* f = std::get_if<R::PassFullscreen>(&passes[i]);
+        if (f != nullptr && !f->moreTargets.empty()) {
+            if (at != nullptr) *at = i;
+            return f;
+        }
+    }
+    return nullptr;
+}
+
+template <class Pass>
+const Pass* FirstOf(const std::vector<R::RenderPass>& passes) {
+    for (const R::RenderPass& pass : passes) {
+        if (const auto* p = std::get_if<Pass>(&pass)) return p;
+    }
+    return nullptr;
+}
+
+bool SameMatrix(const M::Matrix4& a, const M::Matrix4& b) { return a.values == b.values; }
+
+} // namespace
+
+TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in PostProcess, then bloom, tonemapping and FXAA; its reset written back in the next First") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::Hdr{});
+    game.Insert(2, R::Bloom{});
+    game.Insert(2, R::Fxaa{});
+    game.Insert(2, R::TemporalAntiAliasing{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p);
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value() && camera->motion.has_value()));
+    const std::vector<R::RenderPass>& first = seen.back().all;
+    const auto* prepass = FirstOf<R::PassDepth>(first);
+    REQUIRE_MESSAGE(prepass != nullptr, "[taa-world-prepass] TAA brings a depth prepass (Bevy's required DepthPrepass)");
+    CHECK_MESSAGE((prepass->motion == camera->motion && textures.FindTarget(*camera->motion) != nullptr &&
+                   textures.FindTarget(*camera->motion)->format == R::RenderTargetFormat::Rg16Float && !prepass->normals),
+                  "[taa-world-motion] its motion target, Rg16Float; no normals asked");
+    CHECK_MESSAGE((prepass->previousInstances.size() == prepass->instances.size() && SameMatrix(prepass->motionClipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-motion-views] the frame before's instances beside its own; this frame's view unjittered");
+    std::size_t taaAt = first.size();
+    const R::PassFullscreen* taa = TaaPassOf(first, &taaAt);
+    REQUIRE_MESSAGE(taa != nullptr, "[taa-world-pass] a TAA pass");
+    CHECK_MESSAGE((camera->taa->reset && taa->inputs[1] == taa->inputs[0] && taa->moreTargets == std::vector<R::TextureId>{camera->taa->write}),
+                  "[taa-world-first-reset] the first frame resets: no history read");
+    std::size_t tonemapAt = first.size();
+    std::size_t bloomAt = first.size();
+    std::size_t fxaaAt = first.size();
+    for (std::size_t i = 0; i < first.size(); ++i) {
+        const auto* f = std::get_if<R::PassFullscreen>(&first[i]);
+        const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+        if (name == nullptr) continue;
+        if (*name == "tonemapping.frag" && tonemapAt == first.size()) tonemapAt = i;
+        if (*name == "bloom_downsample.frag" && bloomAt == first.size()) bloomAt = i;
+        if (*name == "fxaa.frag" && fxaaAt == first.size()) fxaaAt = i;
+    }
+    CHECK_MESSAGE((taaAt < bloomAt && bloomAt < tonemapAt && tonemapAt < fxaaAt && fxaaAt < first.size()), "[taa-world-order] TAA, then bloom, then tonemapping, then FXAA");
+    const auto* bloomPass = bloomAt < first.size() ? std::get_if<R::PassFullscreen>(&first[bloomAt]) : nullptr;
+    CHECK_MESSAGE((bloomPass != nullptr && !bloomPass->inputs.empty() && bloomPass->inputs[0] == taa->target),
+                  "[taa-world-bloom-reads] bloom reads what TAA wrote (the camera's current picture)");
+    const auto* tonemapPass = tonemapAt < first.size() ? std::get_if<R::PassFullscreen>(&first[tonemapAt]) : nullptr;
+    CHECK_MESSAGE((tonemapPass != nullptr && !tonemapPass->inputs.empty() && tonemapPass->inputs[0] == taa->target),
+                  "[taa-world-tonemapping-reads] tonemapping reads the current picture (TAA's, bloom added onto it), not the scene's");
+    CHECK_MESSAGE(!Unwritten(first, seen.back().retained, textures), "[taa-world-rp3-reset] every picture written before it is read");
+    CHECK_MESSAGE(game.Get<R::TemporalAntiAliasing>(2)->reset, "[taa-world-reset-kept] still reset at the end of the frame it was extracted in");
+
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value()));
+    const std::vector<R::RenderPass>& second = seen.back().all;
+    const R::PassFullscreen* taa2 = TaaPassOf(second);
+    REQUIRE(taa2 != nullptr);
+    CHECK_MESSAGE((!game.Get<R::TemporalAntiAliasing>(2)->reset && !camera->taa->reset), "[taa-world-reset-settled] false from the next First on");
+    CHECK_MESSAGE((taa2->inputs[1] == camera->taa->read &&
+                   std::find(seen.back().retained.begin(), seen.back().retained.end(), camera->taa->read) != seen.back().retained.end()),
+                  "[taa-world-retained] the history the frame before wrote is read, retained");
+    CHECK_MESSAGE(!Unwritten(second, seen.back().retained, textures), "[taa-world-rp3] every picture written before it is read");
+    const auto* scene = FirstOf<R::Pass3D>(second);
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE((SameMatrix(scene->clipFromWorld, camera->taa->jitteredClipFromWorld) && !SameMatrix(scene->clipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-jittered] the scene is drawn jittered (jitter 1); the camera's view is not");
+    const auto* prepass2 = FirstOf<R::PassDepth>(second);
+    REQUIRE(prepass2 != nullptr);
+    CHECK_MESSAGE((SameMatrix(prepass2->clipFromWorld, scene->clipFromWorld) && SameMatrix(prepass2->motionClipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-prepass-jittered] the prepass's depth jittered as the scene's; its motion by the unjittered views");
+
+    game.Insert(2, R::TemporalAntiAliasing{true});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value()));
+    CHECK_MESSAGE(camera->taa->reset, "[taa-world-reset-again] the game's reset (a cut): the history starts again");
+    Frames(*p);
+    CHECK_MESSAGE(!game.Get<R::TemporalAntiAliasing>(2)->reset, "[taa-world-reset-again-settled] and is written back");
+}
+
+TEST_CASE("render_extract: TAA on a multisampled camera is not drawn, counted; taken off, its histories are let go; back, new ones") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::TemporalAntiAliasing{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p, 2);
+    const auto* histories = p->World("Render").GetWorld().Resource<R::TaaHistories>();
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    REQUIRE((histories != nullptr && histories->Of(2) != nullptr));
+    const R::TaaHistories::Entry drawn = *histories->Of(2);
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE(status->TaaSkipped() == 0, "[taa-world-none-skipped] drawn, none skipped");
+
+    game.Insert(2, R::Msaa{});
+    Frames(*p);
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((!camera->taa && camera->taaSkipped && status->TaaSkipped() == 1 && TaaPassOf(seen.back().all) == nullptr &&
+                   FirstOf<R::PassDepth>(seen.back().all) == nullptr),
+                  "[taa-world-msaa-skipped] Msaa: no TAA, no prepass of its own (Bevy asks for Msaa::Off), counted");
+    CHECK_MESSAGE((histories->Of(2) == nullptr && textures.FindTarget(drawn.histories[0]) == nullptr), "[taa-world-msaa-let-go] its histories let go");
+
+    game.Remove<R::Msaa>(2);
+    game.Remove<R::TemporalAntiAliasing>(2);
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    const auto* scene = FirstOf<R::Pass3D>(seen.back().all);
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE((!camera->taa && !camera->taaSkipped && status->TaaSkipped() == 0 && !camera->picture && SameMatrix(scene->clipFromWorld, camera->view.clipFromWorld)),
+                  "[taa-world-off] no TAA: no picture of its own, the scene unjittered");
+
+    game.Insert(2, R::TemporalAntiAliasing{false});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->taa.has_value()));
+    CHECK_MESSAGE((camera->taa->reset && histories->Of(2) != nullptr), "[taa-world-back] back: new histories, reset whatever its reset says");
+}
+
+TEST_CASE("render_extract: world_render keeps a TAA camera's meshes' frame before in First; none without a TAA camera; a skinned mesh's pose too") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    // Off the origin, so its place is not the identity a default frame before would be.
+    Place(game, 3, 0.0F, 0.5F, 0.0F);
+    game.Insert(3, R::SkinPose{{M::MakeTranslation(M::Vec3{0.25F, 0.0F, 0.0F})}});
+    Frames(*p, 2);
+    CHECK_MESSAGE((game.Get<R::PreviousGlobalTransform>(3) == nullptr && game.Get<R::PreviousSkinPose>(3) == nullptr),
+                  "[taa-world-previous-none] no TAA camera: nothing kept (a World without one pays nothing)");
+
+    game.Insert(2, R::TemporalAntiAliasing{});
+    Frames(*p);
+    const R::PreviousGlobalTransform* kept = game.Get<R::PreviousGlobalTransform>(3);
+    const R::PreviousSkinPose* pose = game.Get<R::PreviousSkinPose>(3);
+    REQUIRE_MESSAGE((kept != nullptr && pose != nullptr), "[taa-world-previous-made] a TAA camera: each Mesh3d gets its frame before");
+    CHECK_MESSAGE((SameMatrix(kept->matrix, game.Get<T::GlobalTransform>(3)->matrix) && pose->nodes.size() == 1 &&
+                   SameMatrix(pose->nodes[0], M::MakeTranslation(M::Vec3{0.25F, 0.0F, 0.0F}))),
+                  "[taa-world-previous-current] new: the value it had (not zeros)");
+
+    // It moves (its Transform, propagated after First, as a game's Update moves it): this frame's prepass draws it where
+    // it is and where it was.
+    T::Transform moved;
+    moved.translation = {1.0F, 0.0F, 0.0F};
+    game.Insert(3, moved);
+    Frames(*p);
+    CHECK_MESSAGE(game.Get<R::PreviousGlobalTransform>(3)->matrix.values[12] == 0.0F, "[taa-world-previous-kept] at the frame's end, the frame before's place");
+    const auto* prepass = FirstOf<R::PassDepth>(seen.back().all);
+    REQUIRE((prepass != nullptr && prepass->previousInstances.size() == 1 && prepass->instances.size() == 1));
+    // Its node posed 0.25 along x (its SkinPose, kept as its PreviousSkinPose) on top of its place.
+    CHECK_MESSAGE((prepass->instances[0].world.values[12] == 1.25F && prepass->previousInstances[0].world.values[12] == 0.25F),
+                  "[taa-world-previous-instance] the prepass's instance and the frame before's, side by side");
+    Frames(*p);
+    CHECK_MESSAGE(game.Get<R::PreviousGlobalTransform>(3)->matrix.values[12] == 1.0F, "[taa-world-previous-copied] copied each First");
+}
+
+
+namespace {
+
+// The pose a game's animation puts on entity 3 in its Update (after world_render's First kept the frame before's).
+std::vector<M::Matrix4> gAnimatedPose;
+
+K::SystemResult Animate(K::Query<K::Write<R::SkinPose>> poses) {
+    if (K::Mut<R::SkinPose> pose = poses.GetMut<R::SkinPose>(3)) pose.Get().nodes = gAnimatedPose;
+    return {};
+}
+
+// Two nodes, joint 1 at y 1 at bind time; a triangle whose second vertex follows joint 1 (Pipeline3dTests' skin).
+std::shared_ptr<const GYO::Engine::Model::ModelData> HeldSkinned() {
+    namespace Md = GYO::Engine::Model;
+    Md::ModelData model;
+    model.nodes.resize(2);
+    model.nodes[1].parent = 0;
+    Md::Skin skin;
+    skin.joints = {0, 1};
+    skin.inverseBindMatrices = {M::MakeTranslation(M::Vec3{0.0F, 0.0F, 0.0F}), M::MakeTranslation(M::Vec3{0.0F, -1.0F, 0.0F})};
+    model.skins.push_back(skin);
+    Md::Mesh mesh;
+    mesh.skin = 0;
+    mesh.positions = {{0, 0, 0}, {0, 1, 0}, {1, 1, 0}};
+    mesh.indices = {0, 1, 2};
+    mesh.vertexJoints = {{0, 0, 0, 0}, {1, 0, 0, 0}, {0, 1, 0, 0}};
+    mesh.vertexWeights = {{1, 0, 0, 0}, {1, 0, 0, 0}, {0.5F, 0.5F, 0, 0}};
+    model.meshes.push_back(std::move(mesh));
+    return std::make_shared<const Md::ModelData>(std::move(model));
+}
+
+} // namespace
+
+TEST_CASE("render_extract: a skinned mesh's frame before in a TAA camera's prepass is skinned by its PreviousSkinPose") {
+    O::WorldDescription game = Game();
+    game.build = [](O::WorldSetup& s) {
+        s.Registrar().AddSystem<&Animate>(In("TestAnimate", "Main", O::DefaultSchedules::update));
+    };
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), nullptr, std::move(game));
+    K::World& source = GameOf(*p);
+    source.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(source, 2, 0);
+    source.Insert(2, R::TemporalAntiAliasing{});
+    R::Mesh3d mesh;
+    mesh.model = HeldSkinned();
+    source.Insert(3, mesh);
+    Place(source, 3, 0.0F, 0.0F, 0.0F);
+    const M::Matrix4 still = M::MakeTranslation(M::Vec3{0.0F, 0.0F, 0.0F});
+    gAnimatedPose = {still, M::MakeTranslation(M::Vec3{2.0F, 1.0F, 0.0F})};
+    source.Insert(3, R::SkinPose{gAnimatedPose});
+    Frames(*p);
+    // Joint 1 moves on to x 4 in the next frame's Update; its First kept x 2.
+    gAnimatedPose = {still, M::MakeTranslation(M::Vec3{4.0F, 1.0F, 0.0F})};
+    Frames(*p);
+    const auto* prepass = FirstOf<R::PassDepth>(seen.back().all);
+    REQUIRE((prepass != nullptr && prepass->vertices.size() == 3 && prepass->previousVertices.size() == 3));
+    CHECK_MESSAGE((prepass->vertices[1].position.x == 4.0F && prepass->previousVertices[1].position.x == 2.0F &&
+                   prepass->vertices[0].position.x == 0.0F && prepass->previousVertices[0].position.x == 0.0F),
+                  "[taa-world-previous-skin] this frame's vertices by its SkinPose, the frame before's by its PreviousSkinPose");
 }
 
 // ---- Hot reload (render-pipeline declaration section 20, judgement R2): the content watched, a file replaced as the

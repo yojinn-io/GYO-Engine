@@ -37,6 +37,17 @@ Owner：任務卡「焦點卡」（主會話開，研究 #471 第 6 節的卡 1�
 - L1：run 48574273563（手動 dispatch，head `a16765727`）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success，CI gate success。macOS 第一次在「OS layer with file watching off」下載 SDL tarball 失敗（GitHub 同時段 API 502／503），只重跑失敗的 job 後 success。之前的 run 48564331793 在 Windows 的警告比對失敗（`RuleLayerTests.cpp:253` C4456，變數遮蔽），`a16765727` 修掉。
 - 合併前完整重跑（D184 範圍 A，2026-12-11）：Linux 主機（`docker --context gyo-linux`，`container_run.py plan --scope changed-files`），head `0dd604509`、base `640120209`，6 段，collect 判 VALID，**477/477 killed**（survived、wrong_failure、stale 都是 0），不必 classify。範圍原本是 478 條，排除 `pvp-character-not-shown`：它的 `client:*` 基準在 gyo2 上就超過 300 秒，#475、#476 也照同樣理由排除。
 
+## 跟上 gyo2（2026-12-11）
+
+merge `origin/gyo2`（`802cba616`，含 I4-search #475、I4-death #476 等）。衝突四處：
+- `Rules.cpp` 的 digest 標籤：gyo2 是 `rules/13`（I4-search、I4-death 各加一），本卡後合，再加一成 `rules/14`。
+- `GroundView.cpp` 的 `PromptPickups`：I4-search 寫死「[E] 調べる 名字」。照宣告第 3.8 節「I4-search 先合，本卡把它寫死的提示改成 line」，加 `prompt.search`「[{key}] 調べる」（`ui/lines.json`、`UiLine::Search`），名字照地上物品放資訊行。`prompt.searching` 不加：翻找還不認屍體（I4-death 修訂 9），由屍體那一批加。
+- `mutations.json`：照 id 三方合併，沒有兩邊都改的突變；合併後每條的 `find` 都只命中一次。
+- `SOURCES.zh-Hant.md`：兩邊各加的檔名併成一行。
+
+I4-search 的測試「a pack on the ground」改看 `FocusCard`（動作行「[E] 調べる」、資訊行「バックパック」）。
+驗證（Mac Intel，`test` preset）：logic 129、world 313（1 skipped）、client 215 全過。突變（D184，只跑解衝突碰到的）：新增 `fc-search-prompt-not-chosen`，加上 `find` 落在解衝突那段的 `fc-pickup-no-info`、`fc-pickup-info-without-action`，3/3 killed。其他突變的 `find` 都不在解衝突改過的行。
+
 ## 本機紀錄
 
-主 checkout 的 `build/evidence/v8-arch-gyo2-focus-card/`：`tests-world-client.log`、`tests-round2.log`、`mut.log`、`mut2.log`。合併前完整重跑在 `build/evidence/focus-card-a/`：`plan.json`、`run.json`、`summary.json`、`summary.txt`、各段的 log。
+主 checkout 的 `build/evidence/v8-arch-gyo2-focus-card/`：`tests-world-client.log`、`tests-round2.log`、`mut.log`、`mut2.log`。跟上 gyo2 之後：`tests-merge-{logic,world,client}.log`、`mut-merge.log`。合併前完整重跑在 `build/evidence/focus-card-a/`：`plan.json`、`run.json`、`summary.json`、`summary.txt`、各段的 log。

@@ -343,3 +343,5 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 ## 11. 合併前完整重跑（D184 範圍 A）
 
 2026-12-11 在 Linux 主機跑（`container_run.py plan --scope changed-files`，`docker --context gyo-linux`）：head `0dd604509`、base `640120209`，6 段，collect 判 VALID，**477/477 killed**，survived、wrong_failure、stale 都是 0，不必 classify。範圍原本是 478 條，排除 `pvp-character-not-shown`：它的 `client:*` 基準在 gyo2 上就超過 300 秒，#475、#476 也照同樣理由排除。容器與 volume 已清掉。結果在主 checkout 的 `build/evidence/focus-card-a/`。
+
+跟上 gyo2（2026-12-11，merge `802cba616`）：digest 標籤 `rules/14`（gyo2 是 13，本卡後合再加一）；I4-search 寫死的翻找提示照第 3.8 節換成 `prompt.search`（`prompt.searching` 由屍體那一批加，翻找還不認屍體）。只重跑解衝突碰到的突變 3 條（新增 `fc-search-prompt-not-chosen`），3/3 killed；細節見 dev_log〈跟上 gyo2〉。

@@ -1,0 +1,438 @@
+// A player searching a holder that is no player (world/Search.hpp, MoveItems in world/GroundItems.hpp, ShowPlayers;
+// inventory-i4-search declaration 4), from outside: a Match with the shipped content, a pack laid on the ground before a
+// player, E at it, the items revealed by the search rules; the requests a test puts in the ledger's inbox; a Match and
+// two Clients for what each connection is sent. The shipped pack has six pack slots; nails stack to 60.
+#include <doctest/doctest.h>
+
+#include "ItemTestSupport.hpp"
+#include "WorldTestSupport.hpp"
+
+#include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/Config.hpp"
+#include "object_fps_pvp/world/Search.hpp"
+
+#include "engine/net/Replication.hpp"
+#include "engine/world_time/TimeTypes.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+using namespace object_fps_pvp::test;
+namespace sim = object_fps_pvp::sim;
+
+namespace {
+
+namespace WT = GYO::Engine::WorldTime;
+
+constexpr Math::Vec3 kFeet{4.5F, 0.0F, 4.0F};
+constexpr Math::Vec3 kBefore{4.5F, 0.0F, 5.0F};
+
+struct SearchMatch : ItemMatch {
+    std::uint32_t pack = 0;
+    std::uint32_t nails = 0;
+    std::uint32_t gun = 0;
+
+    SearchMatch() {
+        const PW::GameRules& rules = *World().Resource<PW::GameRules>();
+        pack = *PW::FindItem(rules, "pack_basic");
+        nails = *PW::FindItem(rules, "nail_ammo");
+        gun = *PW::FindItem(rules, "nailer_v2");
+    }
+    // How many steps each item takes to be revealed (the shipped search rules' seconds).
+    std::uint64_t Each() {
+        return sim::TicksFor(World().Resource<PW::GameRules>()->tables.search.seconds,
+                             static_cast<std::uint64_t>(World().Resource<WT::FixedTime>()->accumulator.Step()));
+    }
+    PW::Searching SearchOf(const K::EntityId player) { return *World().Get<PW::Searching>(player); }
+    const PW::Revealed& RevealedTo(const K::EntityId player) { return *World().Get<PW::Revealed>(player); }
+    // Runs until the step the player's next item is revealed at has passed (its next is 0 or later); none waiting
+    // (revealed already, or nothing left), at once.
+    void UntilRevealed(const K::EntityId player) {
+        const std::uint64_t due = SearchOf(player).next;
+        if (due == 0) return;
+        while (TickOf(World()) <= due) Run(1);
+        Run(1);
+    }
+};
+
+std::vector<K::EntityId> ItemsOf(const PW::Revealed& revealed) {
+    std::vector<K::EntityId> items;
+    for (const auto& [root, item] : revealed.items) items.push_back(item);
+    return items;
+}
+
+} // namespace
+
+TEST_CASE("world: search: E at a pack on the ground starts a search; its items are revealed one by one, each its seconds apart, in slot order with a container's inside after the pack's own slots") {
+    SearchMatch match;
+    const std::uint32_t pouch = AddPouch(match.World());
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId inner = match.Put(pouch, bag, 1);
+    const K::EntityId fifty = match.Put(match.nails, bag, 2, 50);
+    const K::EntityId deep = match.Put(match.nails, inner, 1, 10);
+    match.Run(3);
+    match.Use(player, bag);
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "[pvp-i4s-e-picks] a first E only starts the search: the pack stays");
+    const PW::Searching started = match.SearchOf(player);
+    CHECK_MESSAGE(started.holder == bag, "[pvp-i4s-start] the player searches the pack");
+    CHECK_MESSAGE(match.RevealedTo(player).items.empty(), "[pvp-i4s-reveal-all] nothing is revealed at once");
+    const std::uint64_t each = match.Each();
+    std::vector<std::uint64_t> at;
+    std::vector<K::EntityId> order;
+    for (int step = 0; step < 400 && order.size() < 3; ++step) {
+        match.Run(1);
+        const std::vector<K::EntityId> now = ItemsOf(match.RevealedTo(player));
+        if (now.size() > order.size()) {
+            CHECK_MESSAGE(now.size() == order.size() + 1, "[pvp-i4s-reveal-all] one item a step at most");
+            for (const K::EntityId item : now) {
+                if (std::find(order.begin(), order.end(), item) == order.end()) order.push_back(item);
+            }
+            at.push_back(TickOf(match.World()));
+        }
+    }
+    REQUIRE(order.size() == 3U);
+    CHECK_MESSAGE((order == std::vector<K::EntityId>{inner, fifty, deep}), "[pvp-i4s-order] the pack's slots, then the pouch's");
+    CHECK_MESSAGE((at[1] - at[0] == each && at[2] - at[1] == each), "[pvp-i4s-reveal-all] each its seconds apart");
+    CHECK_MESSAGE(match.SearchOf(player).next == 0U, "nothing left: none waits");
+    for (const K::EntityId item : order) CHECK(match.RevealedTo(player).Has(bag, item));
+    CHECK_MESSAGE((match.World().Get<PW::ItemIn>(fifty)->holder == bag && match.World().Get<PW::ItemIn>(deep)->holder == inner),
+                  "[pvp-i4s-items-stay] a search moves nothing");
+    CHECK(match.World().Get<PW::Stack>(fifty)->count == 50U);
+
+    // An empty pack: searched, nothing waits.
+    const K::EntityId empty = match.Lay(match.pack, {5.5F, 0.0F, 5.0F});
+    match.Run(3);
+    match.Use(player, empty);
+    CHECK_MESSAGE((match.SearchOf(player).holder == empty && match.SearchOf(player).next == 0U), "[pvp-i4s-start] an empty pack: searched, none waits");
+}
+
+TEST_CASE("world: search: a search stops when the searcher dies, walks out of reach, begins another or the pack is picked up; what was revealed stays") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    const K::EntityId second = match.Put(match.nails, bag, 2, 20);
+    const K::EntityId third = match.Put(match.nails, bag, 3, 30);
+    const K::EntityId other = match.Lay(match.pack, {5.3F, 0.0F, 5.0F});
+    match.Run(3);
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    REQUIRE(match.RevealedTo(player).Has(bag, first));
+
+    // Out of reach: stopped, the revealed item stays; back and E again, the search goes on from the next.
+    match.World().GetMut<PW::PlayerBody>(player)->feet = {4.5F, 0.0F, 1.0F};
+    match.Run(2);
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-reach-stop] out of reach");
+    CHECK_MESSAGE(match.RevealedTo(player).Has(bag, first), "[pvp-i4s-forget] what was revealed stays");
+    match.World().GetMut<PW::PlayerBody>(player)->feet = kFeet;
+    match.Run(2);
+    CHECK_MESSAGE(match.Ask(player, Move(first, player, kPocket1)).refused == PW::ItemRefusal::OutOfReach,
+                  "[pvp-i4s-reach-any-search] the search stopped: what was revealed is seen, not reached");
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    CHECK_MESSAGE((match.RevealedTo(player).Has(bag, second) && !match.RevealedTo(player).Has(bag, third)), "[pvp-i4s-forget] it goes on from the next");
+
+    // Another search begun: this one stops.
+    match.Use(player, other);
+    CHECK_MESSAGE(match.SearchOf(player).holder == other, "[pvp-i4s-switch] E at another pack searches that one");
+    match.Use(player, bag);
+    REQUIRE(match.SearchOf(player).holder == bag);
+
+    // Dead: stopped.
+    match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
+    match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};  // no respawn in the meantime
+    match.Run(2);
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-death-stop] dead");
+    match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Alive;
+    match.Run(2);
+
+    // Picked up by another (its second E): stopped, and what was revealed under it forgotten.
+    match.Use(player, bag);
+    REQUIRE(match.SearchOf(player).holder == bag);
+    const K::EntityId taker = match.Carrying({}, {4.0F, 0.0F, 4.2F});
+    match.Run(2);
+    match.Use(taker, bag);
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "[pvp-i4s-e-picks] the taker's first E only searches");
+    match.Use(taker, bag);
+    REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(bag) != nullptr, "[pvp-i4s-e-picks-whole] the second E picks the pack up");
+    CHECK_MESSAGE((match.World().Get<PW::ItemIn>(bag)->holder == taker && match.World().Get<PW::ItemIn>(first)->holder == bag),
+                  "[pvp-i4s-e-picks-whole] whole, with what is inside it");
+    match.Run(2);
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-gone-stop] the pack picked up: the search stops");
+    CHECK_MESSAGE(!match.RevealedTo(player).Has(bag, first), "[pvp-i4s-keep-root] what was revealed under it is forgotten");
+    CHECK(match.SearchOf(taker).holder == 0U);
+
+    // Dropped again: searched anew from its first item.
+    REQUIRE_FALSE(match.Ask(taker, Drop(bag)).refused);
+    match.World().GetMut<PW::PlayerBody>(taker)->feet = {4.0F, 0.0F, 1.0F};
+    match.Run(2);
+    match.Use(player, bag);
+    REQUIRE(match.SearchOf(player).holder == bag);
+    match.UntilRevealed(player);
+    CHECK_MESSAGE(ItemsOf(match.RevealedTo(player)) == std::vector<K::EntityId>{first}, "[pvp-i4s-keep-root] dropped again: from the start");
+}
+
+TEST_CASE("world: search: a pack picked up is not dropped in the same step (the sync point removes before it inserts); every search of it stops") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId taker = match.Carrying({}, {4.0F, 0.0F, 4.2F});
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    match.Put(match.nails, bag, 2, 20);
+    match.Run(3);
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    REQUIRE(match.RevealedTo(player).Has(bag, first));
+    match.Use(taker, bag);
+    REQUIRE(match.SearchOf(taker).holder == bag);
+
+    // The taker's second E and its Drop of the pack, in the same step (its E first, then its requests).
+    const PW::PlayerInput look = match.LookAt(taker, bag);
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    const std::size_t before = match.World().Resource<ItemDriver>()->results.size();
+    const PW::Owner* owner = match.World().Get<PW::Owner>(taker);
+    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{taker, owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
+    match.Steer(taker, press);
+    const std::uint64_t tick = TickOf(match.World());
+    while (TickOf(match.World()) == tick) match.Run(1);
+    match.Steer(taker, look);
+    match.Run(2);
+    const std::vector<PW::ItemRequestResult>& results = match.World().Resource<ItemDriver>()->results;
+    REQUIRE(results.size() == before + 1);
+    CHECK_MESSAGE(results.back().refused == PW::ItemRefusal::OutOfReach, "[pvp-i4s-drop-taken] the drop of what the step took off the ground");
+    CHECK_MESSAGE((match.World().Get<PW::ItemIn>(bag) != nullptr && match.World().Get<PW::ItemIn>(bag)->holder == taker &&
+                   match.World().Get<PW::OnGround>(bag) == nullptr),
+                  "[pvp-i4s-drop-taken] the pack is held, not also on the ground");
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-gone-stop] the search of it stops");
+    CHECK_MESSAGE(!match.RevealedTo(player).Has(bag, first), "[pvp-i4s-keep-root] what was revealed under it is forgotten");
+    CHECK(match.SearchOf(taker).holder == 0U);
+}
+
+TEST_CASE("world: search: a second E at the pack searched that does not fit picks nothing up; the search goes on") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({Entry("pack_basic", "backpack", 0, 0)}, kFeet);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    const K::EntityId second = match.Put(match.nails, bag, 2, 20);
+    match.Run(3);
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    REQUIRE(match.RevealedTo(player).Has(bag, first));
+    match.Use(player, bag);
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "the backpack slot is taken: the pack does not fit");
+    CHECK_MESSAGE(match.SearchOf(player).holder == bag, "[pvp-i4s-e-no-room] the search goes on");
+    CHECK_MESSAGE(match.RevealedTo(player).Has(bag, first), "[pvp-i4s-e-no-room] what was revealed stays");
+    match.UntilRevealed(player);
+    CHECK_MESSAGE(match.RevealedTo(player).Has(bag, second), "[pvp-i4s-e-no-room] and reveals the next");
+}
+
+TEST_CASE("world: search: what is revealed moves, splits and drops; what is not is NotRevealed; another's search reaches nothing of it") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, kFeet);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId fifty = match.Put(match.nails, bag, 1, 50);
+    const K::EntityId thirty = match.Put(match.nails, bag, 2, 30);
+    const K::EntityId hidden = match.Put(match.gun, bag, 3);
+    match.World().Insert(hidden, PW::Magazine{12});
+    match.World().Insert(hidden, PW::WeaponTiming{});
+    match.Run(3);
+    const K::EntityId stranger = match.Carrying({}, {9.0F, 0.0F, 4.0F});
+    CHECK_MESSAGE(match.Ask(player, Move(fifty, player, kPocket1)).refused == PW::ItemRefusal::OutOfReach, "[pvp-i4s-reach-any-search] not searching it");
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    match.UntilRevealed(player);
+    REQUIRE((match.RevealedTo(player).Has(bag, fifty) && match.RevealedTo(player).Has(bag, thirty) && !match.RevealedTo(player).Has(bag, hidden)));
+
+    CHECK_MESSAGE(match.Ask(player, Move(hidden, player, kPrimary)).refused == PW::ItemRefusal::NotRevealed, "[pvp-i4s-take-unrevealed] not revealed");
+    CHECK_MESSAGE(match.Ask(player, Drop(hidden)).refused == PW::ItemRefusal::NotRevealed, "[pvp-i4s-take-unrevealed] not revealed: not dropped either");
+    CHECK_MESSAGE(match.Ask(stranger, Move(fifty, stranger, kPocket1)).refused == PW::ItemRefusal::OutOfReach,
+                  "[pvp-i4s-reach-any-search] revealed to another: out of reach");
+    CHECK_MESSAGE(!match.Ask(player, Move(fifty, player, kPocket1)).refused, "[pvp-i4s-take] a revealed item moves into the own tree");
+    CHECK((match.World().Get<PW::ItemIn>(fifty)->holder == player && match.World().Get<PW::ItemIn>(fifty)->slot == kPocket1));
+    CHECK_MESSAGE(match.Ask(player, Move(fifty, bag, 3)).refused == PW::ItemRefusal::NotRevealed,
+                  "[pvp-i4s-put-on-unrevealed] the slot holds an item not revealed: not SlotTaken (nothing told of it)");
+    CHECK(match.World().Get<PW::ItemIn>(fifty)->holder == player);
+    CHECK_MESSAGE(!match.Ask(player, Split(thirty, player, kPocket1 + 1, 10)).refused, "[pvp-i4s-take] a revealed stack splits into the own tree");
+    CHECK(match.CountOf(thirty) == 20U);
+    CHECK(match.CountOf(match.InSlot(player, kPocket1 + 1)) == 10U);
+    CHECK_MESSAGE(!match.Ask(player, Drop(thirty)).refused, "[pvp-i4s-take] a revealed item drops");
+    CHECK(match.World().Get<PW::OnGround>(thirty) != nullptr);
+}
+
+TEST_CASE("world: search: what a player puts into the pack it searches is revealed to it, not to another searcher, whose search reveals it in turn; one item asked by two in one step goes to the smaller id") {
+    SearchMatch match;
+    const K::EntityId a = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 40)}, kFeet);
+    const K::EntityId b = match.Carrying({}, {4.0F, 0.0F, 4.2F});
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId shared = match.Put(match.nails, bag, 1, 25);
+    match.Run(3);
+    match.Use(a, bag);
+    match.Use(b, bag);
+    match.UntilRevealed(a);
+    match.UntilRevealed(b);
+    REQUIRE((match.RevealedTo(a).Has(bag, shared) && match.RevealedTo(b).Has(bag, shared)));
+    REQUIRE((match.SearchOf(a).next == 0U && match.SearchOf(b).next == 0U));
+
+    const K::EntityId forty = match.InSlot(a, kPocket1);
+    REQUIRE_FALSE_MESSAGE(match.Ask(a, Move(forty, bag, 4)).refused, "[pvp-i4s-put] a puts its nails into the pack");
+    CHECK(match.World().Get<PW::ItemIn>(forty)->holder == bag);
+    CHECK_MESSAGE(match.RevealedTo(a).Has(bag, forty), "[pvp-i4s-put-unrevealed] what a put is revealed to a");
+    CHECK_MESSAGE(!match.RevealedTo(b).Has(bag, forty), "[pvp-i4s-reveal-shared] not to b");
+    CHECK_MESSAGE(match.Ask(b, Move(forty, b, kPocket1)).refused == PW::ItemRefusal::NotRevealed, "[pvp-i4s-reveal-shared] b cannot take it yet");
+    match.Run(1);
+    REQUIRE_MESSAGE(match.SearchOf(b).next != 0U, "[pvp-i4s-new-item] b's search waits for the new item");
+    match.UntilRevealed(b);
+    CHECK_MESSAGE(match.RevealedTo(b).Has(bag, forty), "[pvp-i4s-new-item] b's search reveals it in turn");
+
+    // b asks first, a (the smaller id) second; the step carries out the actors by ascending id.
+    REQUIRE(a < b);
+    const std::vector<PW::ItemRequestResult> results = match.AskAll({{b, 900, Move(shared, b, kPocket1)}, {a, 901, Move(shared, a, kPocket1)}});
+    const auto resultOf = [&](const std::uint64_t request) {
+        const auto found = std::find_if(results.begin(), results.end(), [&](const PW::ItemRequestResult& r) { return r.request == request; });
+        REQUIRE(found != results.end());
+        return *found;
+    };
+    CHECK_MESSAGE(!resultOf(901).refused, "[pvp-i4s-race] the smaller id takes it");
+    CHECK_MESSAGE(resultOf(900).refused == PW::ItemRefusal::OutOfReach, "[pvp-i4s-race] the other finds it gone from the pack");
+    CHECK(match.World().Get<PW::ItemIn>(shared)->holder == a);
+    CHECK_MESSAGE(!match.RevealedTo(b).Has(bag, shared), "[pvp-i4s-keep-root] taken out of the pack: b forgets it under the pack");
+}
+
+TEST_CASE("world: search: a Local World searches in the same way") {
+    O::ProductDescription description;
+    description.name = "pvp-solo-search";
+    ReadShippedMaps(description);
+    description.worlds.push_back(WithItemDriver(Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = 0, .localUser = 9, .spawn = 0}))));
+    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+    auto product = std::move(built).value();
+    Generate(*product);
+    K::World& world = GameWorld(*product);
+    for (int i = 0; i < 4; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(player != 0);
+    PW::PlayerInput ready;
+    ready.present = 1;
+    ready.Hold(PW::kHoldReady, true);
+    for (int i = 0; i < 6; ++i) {
+        world.Insert(player, ready);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    }
+    REQUIRE(world.Get<PW::Searching>(player) != nullptr);
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    const PW::PlayerBody body = *world.Get<PW::PlayerBody>(player);
+    const Math::Vec3 ahead = sim::ViewDirection(body.yaw, 0.0F);
+    const K::EntityId bag = 7'000'001;
+    world.Insert(bag, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    world.Insert(bag, PW::OnGround{body.feet + ahead * 1.0F, 0.0F});
+    const K::EntityId nails = 7'000'002;
+    world.Insert(nails, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    world.Insert(nails, PW::ItemIn{bag, 1});
+    world.Insert(nails, PW::Stack{20});
+    for (int i = 0; i < 3; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
+    const Math::Vec3 centre = world.Get<PW::OnGround>(bag)->position + Math::Vec3{0.0F, 0.5F * rules.items[world.Get<PW::Item>(bag)->definition].ground.size.y, 0.0F};
+    const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::atan2(d.x, d.z);
+    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    world.Insert(player, press);
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    for (int i = 0; i < 120 && !world.Get<PW::Revealed>(player)->Has(bag, nails); ++i) {
+        world.Insert(player, look);
+        REQUIRE(static_cast<bool>(product->RunFrame()));
+    }
+    CHECK_MESSAGE(world.Get<PW::Searching>(player)->holder == bag, "[pvp-i4s-local] the local player searches the pack");
+    CHECK_MESSAGE(world.Get<PW::Revealed>(player)->Has(bag, nails), "[pvp-i4s-local] and its item is revealed");
+}
+
+TEST_CASE("world: search: a Match and two Clients: what is revealed reaches only the searcher's Client, with its count; the search's state only its own") {
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, {}}, {2, {}}};
+    Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried, &WithItemDriver);
+    session.Frames(60);
+    K::World& match = session.Match();
+    const K::EntityId a = PlayerOf(match, 1);
+    const K::EntityId b = PlayerOf(match, 2);
+    REQUIRE((a != 0 && b != 0));
+    match.GetMut<PW::PlayerBody>(a)->feet = kFeet;
+    match.GetMut<PW::PlayerBody>(b)->feet = {5.3F, 0.0F, 4.2F};
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const K::EntityId bag = 6'500'001;
+    const K::EntityId first = 6'500'002;
+    const K::EntityId second = 6'500'003;
+    match.Insert(bag, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(bag, PW::OnGround{kBefore, 0.0F});
+    match.Insert(first, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(first, PW::ItemIn{bag, 1});
+    match.Insert(first, PW::Stack{25});
+    match.Insert(second, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(second, PW::ItemIn{bag, 2});
+    match.Insert(second, PW::Stack{35});
+    session.Frames(20);
+    K::World& seesA = session.Client(0);
+    K::World& seesB = session.Client(1);
+    REQUIRE(seesA.Get<PW::OnGround>(bag) != nullptr);
+    CHECK_MESSAGE((seesA.Get<PW::Item>(first) == nullptr && seesB.Get<PW::Item>(first) == nullptr), "[pvp-i4s-show-all] on the ground: no one has its items");
+
+    // A searches (E at it from its Client) until the first item is revealed to it.
+    const PW::OnGround lying = *match.Get<PW::OnGround>(bag);
+    const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(a);
+    const Math::Vec3 centre = lying.position + Math::Vec3{0.0F, 0.5F * rules.items[match.Get<PW::Item>(bag)->definition].ground.size.y, 0.0F};
+    const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::atan2(d.x, d.z);
+    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    session.Frames(10, {look});
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    session.Frames(1, {press});
+    for (int i = 0; i < 200 && !match.Get<PW::Revealed>(a)->Has(bag, first); ++i) session.Frames(1, {look});
+    REQUIRE_MESSAGE(match.Get<PW::Revealed>(a)->Has(bag, first), "a's search revealed the first item");
+    REQUIRE(!match.Get<PW::Revealed>(a)->Has(bag, second));
+    // The next item is a search's seconds later (the shipped 0.5 s: far more steps than the link's delay).
+    session.Frames(10, {look});
+    REQUIRE(!match.Get<PW::Revealed>(a)->Has(bag, second));
+    CHECK_MESSAGE((seesA.Get<PW::ItemIn>(first) != nullptr && seesA.Get<PW::ItemIn>(first)->holder == bag),
+                  "[pvp-i4s-show-revealed] the searcher's Client has the revealed item");
+    CHECK_MESSAGE((seesA.Get<PW::Stack>(first) != nullptr && seesA.Get<PW::Stack>(first)->count == 25U), "[pvp-i4s-show-revealed] with its count");
+    CHECK_MESSAGE(seesA.Get<PW::Item>(second) == nullptr, "[pvp-i4s-show-all] not what is not revealed");
+    CHECK_MESSAGE(seesB.Get<PW::Item>(first) == nullptr, "[pvp-i4s-reveal-shared] another's Client has nothing of it");
+    REQUIRE_MESSAGE(seesA.Get<PW::Searching>(a) != nullptr, "[pvp-i4s-public-state] the searcher's Client has its search");
+    CHECK(seesA.Get<PW::Searching>(a)->holder == bag);
+    CHECK(seesA.Get<PW::Revealed>(a) != nullptr);
+    CHECK_MESSAGE((seesB.Get<PW::Searching>(a) == nullptr && seesB.Get<PW::Revealed>(a) == nullptr), "[pvp-i4s-public-state] another's Client has none of it");
+}
+
+TEST_CASE("world: search: the Match's limit on newly sent entities is match.json's") {
+    std::string error;
+    const auto config = PW::ReadMatchConfig(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(config.has_value(), error);
+    CHECK_MESSAGE(config->spawnBytesPerTick == 2048U, "[pvp-i4s-spawn-budget] the shipped value");
+    const auto adjust = [&](PW::WorldOptions& options) { options.spawnBytesPerTick = config->spawnBytesPerTick; };
+    std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
+    auto clock = std::make_shared<N::NetTime>(0);
+    auto product = BuildMatch(ShippedContent(), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(), [clock] { return *clock; }, 0,
+                              {}, 60, Survival(), {}, LoadoutForUsers(), adjust);
+    const N::NetWorldLink* link = GameWorld(*product).Resource<N::NetWorldLink>();
+    REQUIRE(link != nullptr);
+    CHECK_MESSAGE(link->spawnBytesPerTick == config->spawnBytesPerTick, "[pvp-i4s-spawn-budget] the Match's net is given it");
+
+    // A limit set (any value; this one below what entering sends), entering's new entities wait for later ticks; none set,
+    // none waits.
+    const auto deferredWith = [](const std::uint32_t budget) {
+        Session session(2, 2, 0, ShippedContent(), {}, 60, std::nullopt, ShippedContent(), Survival(), {}, {{1, {}}, {2, {}}}, {},
+                        [budget](PW::WorldOptions& options) { options.spawnBytesPerTick = budget; });
+        session.Frames(60);
+        std::uint64_t deferred = 0;
+        for (const K::EntityId id : session.Match().Keys<N::PeerLedger>()) deferred += session.Match().Get<N::PeerLedger>(id)->spawnsDeferred;
+        return deferred;
+    };
+    CHECK_MESSAGE(deferredWith(256) > 0U, "[pvp-i4s-spawn-budget] with a limit, entering is sent over several ticks");
+    CHECK(deferredWith(0) == 0U);
+}

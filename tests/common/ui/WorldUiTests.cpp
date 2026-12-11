@@ -40,6 +40,7 @@
 
 #include "StoreSupport.hpp"
 #include "UiTestSupport.hpp"
+#include "UiWorldSupport.hpp"
 #include "WorldAssetSupport.hpp"
 
 namespace C = GYO::Engine::Camera;
@@ -171,7 +172,7 @@ K::SystemOptions In_(std::string name, std::string_view stage, std::vector<K::Or
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
-    m.schedule = "Main";
+    m.schedule = std::string(O::DefaultSchedules::frame);
     m.stage = std::string(stage);
     m.before = std::move(before);
     o.mounts.push_back(std::move(m));
@@ -191,6 +192,7 @@ std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine
     // world_render: camera_render extracts the cameras' clear settings from the source (else R-E4).
     // window_camera: the window's size reaches the camera as a backend's WindowResized would bring it (ui.lobby).
     game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui", "world_render"};
+    game.options.Set(GYO::Test::UiSupport::TestEntityIds());
     game.build = [](O::WorldSetup& s) {
         s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {In::InputSet{}}));
         s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {W::WindowSet{}}));
@@ -279,6 +281,21 @@ const Ui::UiRootState& StateOf(K::World& world, const K::EntityId id) {
     return *state;
 }
 
+// The id of the root's focused element; empty: none.
+std::string FocusedId(K::World& world, const K::EntityId root) {
+    const std::optional<K::EntityId> focused = StateOf(world, root).focused;
+    if (!focused) return {};
+    const Ui::UiNode* node = world.Get<Ui::UiNode>(*focused);
+    REQUIRE(node != nullptr);
+    return node->element->id;
+}
+
+// The id of the root's text field being edited (the focused one, with its UiEditing); empty: none.
+std::string EditingId(K::World& world, const K::EntityId root) {
+    const std::optional<K::EntityId> focused = StateOf(world, root).focused;
+    return focused && world.Get<Ui::UiEditing>(*focused) != nullptr ? FocusedId(world, root) : std::string();
+}
+
 const Ui::UiAction* LastAction() { return actions.empty() ? nullptr : &actions.back(); }
 
 } // namespace
@@ -290,7 +307,7 @@ TEST_CASE("ui_world: Tab moves the focus, Enter presses the focused button as a 
     CameraAt(game, 1);
     const K::EntityId root = Menu(game, 2);
     Frames(*p);
-    CHECK(StateOf(game, root).runtime->InteractionState().focusedElement == "one");
+    CHECK(FocusedId(game, root) == "one");
     Key(In::KeyCode::Tab);
     Key(In::KeyCode::Enter);
     Frames(*p);
@@ -355,7 +372,7 @@ TEST_CASE("ui_world: the input method's Enter commits, it does not submit; the n
     Frames(*p);
     Click(50.0F, 60.0F);
     Frames(*p);
-    REQUIRE(StateOf(game, root).runtime->InteractionState().editingElement == "field");
+    REQUIRE(EditingId(game, root) == "field");
     pending.composition.push_back({"がっこう", -1, -1, Next()});
     Frames(*p);
     // The Enter that ends the composition comes with its commit (the key at the same time as the commit).
@@ -426,10 +443,16 @@ TEST_CASE("ui_world: an element whose binding is missing is left out and told; t
     // The field takes no part in the focus: from two, Tab goes round to one.
     Key(In::KeyCode::Tab);
     Frames(*p);
-    REQUIRE(StateOf(game, root).runtime->InteractionState().focusedElement == "two");
+    REQUIRE(FocusedId(game, root) == "two");
     Key(In::KeyCode::Tab);
     Frames(*p);
-    CHECK_MESSAGE(StateOf(game, root).runtime->InteractionState().focusedElement == "one", "[ui-skipped-no-focus]");
+    CHECK_MESSAGE(FocusedId(game, root) == "one", "[ui-skipped-no-focus]");
+    // With no camera nothing is laid out: none is told left out.
+    REQUIRE(!StateOf(game, root).skipped.empty());
+    game.Remove<C::Camera>(K::EntityId{1});
+    Frames(*p);
+    CHECK_MESSAGE(StateOf(game, root).skipped.empty(), "[ui-world-skipped-this-frame]");
+    CameraAt(game, 1);
     game.Insert(root, Ui::UiBindings{{{"name", std::string()}}});
     Frames(*p);
     CHECK(StateOf(game, root).skipped.empty());
@@ -591,8 +614,8 @@ TEST_CASE("ui_world: the frame's input goes to every root that accepts it; roots
     game.Insert(under, deaf);
     Key(In::KeyCode::Tab);
     Frames(*p);
-    CHECK_MESSAGE(StateOf(game, under).runtime->InteractionState().focusedElement == "two", "[ui-world-accepts-input]");
-    CHECK(StateOf(game, over).runtime->InteractionState().focusedElement == "field");
+    CHECK_MESSAGE(FocusedId(game, under) == "two", "[ui-world-accepts-input]");
+    CHECK(FocusedId(game, over) == "field");
 }
 
 // ---- PvP's lobby (porting inventory PV12).
@@ -638,17 +661,17 @@ TEST_CASE("ui_lobby: the lobby loads through world_asset with its font, and keys
     game.Insert(lobby, Ui::UiRootState{});
     game.Insert(lobby, LobbyBindings());
     Frames(*p);
-    CHECK_MESSAGE(!StateOf(game, lobby).runtime, "[ui-lobby-wait] not loaded yet");
+    CHECK_MESSAGE(!StateOf(game, lobby).shown, "[ui-lobby-wait] not loaded yet");
     for (int i = 0; i < 4; ++i) {
         executor.RunAll();
         Frames(*p);
     }
     const Ui::UiRootState& state = StateOf(game, lobby);
-    REQUIRE_MESSAGE(state.runtime.has_value(), "[ui-lobby-loaded]");
+    REQUIRE_MESSAGE(state.shown, "[ui-lobby-loaded]");
     CHECK(!state.failure.has_value());
     CHECK_MESSAGE(game.Resource<Ui::UiText>()->HasFont(kLobbyFont), "[ui-lobby-font]");
     CHECK_MESSAGE(!All<Ui::UiGlyphDraw>(state.drawList).empty(), "[ui-lobby-text-drawn]");
-    CHECK(state.runtime->InteractionState().focusedElement == "refresh");
+    CHECK(FocusedId(game, lobby) == "refresh");
 
     // focus_order: refresh -> create; Enter presses it.
     Key(In::KeyCode::Tab);
@@ -667,7 +690,7 @@ TEST_CASE("ui_lobby: the lobby loads through world_asset with its font, and keys
     // The address field: a click edits it and asks for the input method over it.
     Click(640.0F, 262.0F);
     Frames(*p);
-    REQUIRE(state.runtime->InteractionState().editingElement == "address");
+    REQUIRE(EditingId(game, lobby) == "address");
     const In::TextInputRequest request = *game.Resource<In::TextInputRequest>();
     CHECK(request.enabled);
     CHECK_MESSAGE((request.areaPosition.x == 220.0F && request.areaPosition.y == 238.0F && request.areaSize.x == 840.0F &&

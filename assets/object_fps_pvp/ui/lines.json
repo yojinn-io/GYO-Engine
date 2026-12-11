@@ -4,6 +4,7 @@
     { "line": "prompt.door.close", "text": "[{key}] 閉める" },
     { "line": "prompt.pickup", "text": "[{key}] 拾う" },
     { "line": "prompt.pickup.full", "text": "持ちきれない" },
+    { "line": "prompt.search", "text": "[{key}] 調べる" },
     { "line": "prompt.merchant", "text": "[{key}] 話しかける" },
     { "line": "prompt.stash", "text": "[{key}] 倉庫を開く" },
     { "line": "prompt.deploy", "text": "[{key}] 出発する" },

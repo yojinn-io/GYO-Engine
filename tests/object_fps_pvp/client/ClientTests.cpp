@@ -514,7 +514,7 @@ struct Setup final {
         for (int i = 0; i < 400; ++i) {
             Frames(1);
             const auto* state = Client().Get<GYO::Engine::Ui::UiRootState>(Root());
-            if (state != nullptr && state->runtime) return;
+            if (state != nullptr && state->shown) return;
         }
     }
     void Press(const I::KeyCode code) {
@@ -1692,6 +1692,47 @@ TEST_CASE("client: without the interface's texts the focus card says nothing; wi
         }
         CHECK_MESSAGE(TextPictures(setup.Client()) + 2 == shipped, "[pvp-focus-card-not-drawn] " << shipped << " " << TextPictures(setup.Client()));
     }
+}
+
+// A pack on the ground (inventory-i4-search declaration 4.8): E searches it; while the own player searches it, E picks
+// it up whole, so the prompt says so.
+TEST_CASE("client: a pack on the ground is prompted to search; while searching it, to pick it up") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::EntityId box = 0;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
+    }
+    REQUIRE(box != 0);
+    // The box's place holds a pack instead (a Match-made item: its id the Match's).
+    const PW::OnGround lying = *match.Get<PW::OnGround>(box);
+    const K::EntityId pack = box;
+    match.Remove<PW::Stack>(pack);
+    match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+    match.Insert(pack, lying);
+    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // Down at the pack's middle (eye 1.6 m, middle 0.25 m, 1 m ahead).
+    const float down = std::atan2(1.6F - 0.25F, 1.0F);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    // The card (focus-card declaration 3.8): the action from its line, the pack's name under it.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-i4s-prompt] not searching it: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == pack; }), "the Match: the own player searches it");
+    CHECK_MESSAGE(match.Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] still on the ground");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う" || prompt() == "持ちきれない"; }),
+                  "[pvp-i4s-prompt] searching it: E picks it up: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
 }
 
 // The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
@@ -3240,7 +3281,7 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
         CHECK_MESSAGE(TickOf(setup.Solo()) == pausedAt, "[pvp-pause-stops] the single player's game stands still");
         for (int i = 0; i < 400; ++i) {
             const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-            if (state != nullptr && state->runtime) break;
+            if (state != nullptr && state->shown) break;
             setup.Frames(1);
         }
         // Enter on the focused button (撤退する) evacuates.
@@ -3286,7 +3327,7 @@ void EvacuateSolo(Setup& setup) {
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
@@ -3875,7 +3916,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     // loads): the room is left and the lobby comes back.
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     setup.Press(I::KeyCode::Enter);
@@ -4367,24 +4408,25 @@ namespace {
 // The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
 GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
-    REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
-    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
-    REQUIRE(layout.has_value());
-    for (const auto& element : layout->elements) {
-        if (element.id != id) continue;
-        const GYO::Engine::Math::Rect& b = element.boundsPixels;
-        return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
-                (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+    REQUIRE((state != nullptr && state->shown));
+    // The first element of that id in draw order, where world_ui laid it out (its entity's UiComputedNode).
+    const GYO::Engine::Ui::UiComputedNode* first = nullptr;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->id != id) continue;
+        if (first == nullptr || computed->drawOrder < first->drawOrder) first = computed;
     }
-    FAIL("no element " << id);
-    return {};
+    if (first == nullptr) FAIL("no element " << id);
+    const GYO::Engine::Math::Rect& b = first->boundsPixels;
+    return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+            (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
 }
 
 // Whether the root shows the canvas, laid out.
 bool CanvasShown(Setup& setup, const std::string_view canvas) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    return state != nullptr && state->runtime && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
+    return state != nullptr && state->shown && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
 }
 
 // A left click at a point of the window: the cursor moves there, the button goes down, then up.
@@ -4591,7 +4633,7 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     REQUIRE_MESSAGE(FramesUntil(setup, [&] {
         const GYO::Engine::Ui::UiRootState* now = nullptr;
         const auto* root = OverlayRootOf(setup, &now);
-        return root != nullptr && now != nullptr && now->runtime.has_value();
+        return root != nullptr && now != nullptr && now->shown;
     }, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
     const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
     CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
@@ -4809,7 +4851,7 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     // 中止 on the loading screen (its focused button): back to the room, on the same map.
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
@@ -4857,7 +4899,7 @@ TEST_CASE("client: expeditions: the single player's room lists the expeditions b
     // 中止 on the loading screen: back to the room, on the same expedition.
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
@@ -5402,7 +5444,7 @@ struct NetworkClient final {
     bool Loaded() {
         for (const K::EntityId e : Frame().Entities()) {
             const auto* state = Frame().Get<GYO::Engine::Ui::UiRootState>(e);
-            if (state != nullptr && state->runtime) return true;
+            if (state != nullptr && state->shown) return true;
         }
         return false;
     }
@@ -6020,7 +6062,7 @@ void AskLeave(Setup& setup) {
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
@@ -6029,7 +6071,7 @@ void AskLeave(Setup& setup) {
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
 }
@@ -8595,4 +8637,103 @@ TEST_CASE("client: legs: the leg that takes the carried items is handed them in 
     CHECK_MESSAGE(save.carried.empty(), "[pvp-legs-hand-in] the carried list is the Match's now");
     CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-legs-hand-in] seated at the Match");
     CHECK(MatchItems(setup) >= 5);
+}
+
+namespace {
+
+// The character body parts in the Frame World (the body model's meshes, not a first-person part): where each stands.
+std::vector<GYO::Engine::Math::Vec3> BodyParts(Setup& setup) {
+    const std::string body = GameWorld(*setup.match).Resource<PW::GameRules>()->character->bodyAssetId;
+    std::vector<GYO::Engine::Math::Vec3> at;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr || setup.Client().Get<R::SkinPose>(id) == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model != nullptr && model->Id().Text() == body) at.push_back(setup.Client().Get<T::Transform>(id)->translation);
+    }
+    return at;
+}
+
+} // namespace
+
+// A player that leaves the match (LeaveMatch) leaves as dead (inventory-i4-death declaration 4.8): on the training ground
+// its corpse is drawn where it stood, the player no longer.
+TEST_CASE("client: corpses: the other player that leaves the match: its corpse is drawn where it stood") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    K::World& client = setup.Client();
+    const std::size_t meshes = BodyParts(setup).size();
+    REQUIRE(meshes > 0);
+    K::EntityId peer = 0;
+    for (const K::EntityId id : match.Keys<N::Peer>()) {
+        if (match.Get<N::Peer>(id)->userId == 2) peer = id;
+    }
+    REQUIRE(peer != 0);
+    match.ResourceMut<Leaves>()->sent.push_back(N::FromPeer<PW::LeaveMatch>{peer, 2, {}});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return client.Get<PW::PlayerCombat>(rival) == nullptr; }, 600), "the player is gone from the Frame World");
+    setup.Frames(4);
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    const PW::Corpse& corpse = *match.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
+    const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
+    REQUIRE_MESSAGE(parts.size() == meshes, "[pvp-i4death-corpse-left] the corpse alone: " << parts.size());
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->character, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
+    for (const GYO::Engine::Math::Vec3 at : parts) CHECK_MESSAGE(GYO::Engine::Math::Length(at - expected) < 1e-3F, "[pvp-i4death-corpse-left] where it stood");
+}
+
+// A corpse drawn (inventory-i4-death declaration 4.7): the character lying where the corpse is, from the frame its player
+// is shown alive again; never while that player is shown dead (or still alive, before the shown time reaches the death).
+TEST_CASE("client: corpses: the other player's corpse is drawn once it is back, never while it is shown lying dead of that death") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    K::World& client = setup.Client();
+    const std::size_t meshes = BodyParts(setup).size();
+    REQUIRE_MESSAGE(meshes > 0, "the other player is drawn");
+    // It falls out of the arena: dead at the next step, its items on a corpse (the training ground).
+    match.GetMut<PW::PlayerBody>(rival)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    bool corpseCame = false;
+    bool shownDead = false;
+    std::size_t twice = 0;
+    for (int i = 0; i < 8 * 64; ++i) {
+        setup.Frame();
+        corpseCame = corpseCame || !client.Keys<PW::Corpse>().empty();
+        const PW::PlayerCombat* shown = client.Get<PW::PlayerCombat>(rival);
+        REQUIRE(shown != nullptr);
+        if (shown->life == sim::LifeState::Dead) shownDead = true;
+        if (shownDead && shown->life == sim::LifeState::Alive) break;
+        if (BodyParts(setup).size() != meshes) ++twice;
+    }
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    REQUIRE_MESSAGE(corpseCame, "[pvp-i4death-corpse-client] the corpse reaches the Frame World");
+    REQUIRE_MESSAGE(shownDead, "the death was shown");
+    CHECK_MESSAGE(twice == 0U, "[pvp-i4death-draw-twice] frames with the corpse drawn as well: " << twice);
+    REQUIRE(client.Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Alive);
+    // Back: the corpse is drawn where it lies, beside the player.
+    setup.Frames(4);
+    const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
+    CHECK_MESSAGE(parts.size() == 2 * meshes, "[pvp-i4death-corpse-drawn] the player and the corpse: " << parts.size());
+    const PW::Corpse& corpse = *client.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->character, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
+    const auto lying = std::count_if(parts.begin(), parts.end(), [&](const GYO::Engine::Math::Vec3 at) { return GYO::Engine::Math::Length(at - expected) < 1e-3F; });
+    CHECK_MESSAGE(static_cast<std::size_t>(lying) == meshes, "[pvp-i4death-corpse-drawn] where the corpse lies: " << lying);
+    // It dies again (respawned empty-handed: no second corpse): the first corpse is drawn all the while, beside the player
+    // standing, then lying dead, then standing again.
+    match.GetMut<PW::PlayerBody>(rival)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    bool againDead = false;
+    std::size_t hidden = 0;
+    for (int i = 0; i < 8 * 64; ++i) {
+        setup.Frame();
+        const sim::LifeState life = client.Get<PW::PlayerCombat>(rival)->life;
+        if (life == sim::LifeState::Dead) againDead = true;
+        if (againDead && life == sim::LifeState::Alive) break;
+        if (BodyParts(setup).size() != 2 * meshes) ++hidden;
+    }
+    REQUIRE(againDead);
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    CHECK_MESSAGE(hidden == 0U, "[pvp-i4death-older-corpse] frames without the first corpse while its player died again: " << hidden);
 }

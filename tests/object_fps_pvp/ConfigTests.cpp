@@ -17,7 +17,7 @@ const std::string kClient = R"({"version": 1,
   "hand_in": {"resend_seconds": 1, "give_up_seconds": 10},
   "net": {"keepalive_seconds": 0.1, "interrupt_seconds": 1, "timeout_seconds": 10, "handshake_timeout_seconds": 15}})";
 
-const std::string kMatch = R"({"version": 1, "hand_in": {"timeout_seconds": 15},
+const std::string kMatch = R"({"version": 2, "hand_in": {"timeout_seconds": 15}, "replication": {"spawn_bytes_per_tick": 2048},
   "net": {"keepalive_seconds": 0.1, "interrupt_seconds": 1, "timeout_seconds": 10, "handshake_timeout_seconds": 15}})";
 
 std::string Replaced(std::string text, const std::string& from, const std::string& to) {
@@ -58,6 +58,7 @@ TEST_CASE("config: the shipped client.json and match.json read with their values
     CHECK_MESSAGE(match->handInTimeoutSeconds == 15.0, "[sv-config-match] hand_in.timeout_seconds");
     CHECK(match->net.timeoutAfter == std::chrono::seconds(10));
     CHECK(match->net.keepaliveInterval == std::chrono::milliseconds(100));
+    CHECK_MESSAGE(match->spawnBytesPerTick == 2048U, "[sv-config-match] replication.spawn_bytes_per_tick");
 }
 
 TEST_CASE("config: a missing key, an unknown key, a value that is not a positive finite number or another version fails, naming the file and the key") {
@@ -88,4 +89,15 @@ TEST_CASE("config: a missing key, an unknown key, a value that is not a positive
     CHECK_MESSAGE(text.find("resend_seconds") != std::string::npos, "[sv-config-unknown-key] " << text);
     text = MatchError(Replaced(kMatch, R"("handshake_timeout_seconds": 15)", R"("handshake_seconds": 15)"));
     CHECK_MESSAGE(text.find("handshake_seconds") != std::string::npos, text);
+    // The replication block: a positive whole number of bytes, required; the version it came in with.
+    text = MatchError(Replaced(kMatch, R"("spawn_bytes_per_tick": 2048)", R"("spawn_bytes_per_tick": 0)"));
+    CHECK_MESSAGE(text.find("replication.spawn_bytes_per_tick") != std::string::npos, "[sv-config-positive] " << text);
+    text = MatchError(Replaced(kMatch, R"("spawn_bytes_per_tick": 2048)", R"("spawn_bytes_per_tick": 20.5)"));
+    CHECK_MESSAGE(text.find("replication.spawn_bytes_per_tick") != std::string::npos, "[sv-config-number] " << text);
+    text = MatchError(Replaced(kMatch, R"("spawn_bytes_per_tick": 2048)", R"("spawn_bytes_per_tick": 4294967296)"));
+    CHECK_MESSAGE(text.find("replication.spawn_bytes_per_tick") != std::string::npos, text);
+    text = MatchError(Replaced(kMatch, R"( "replication": {"spawn_bytes_per_tick": 2048},)", ""));
+    CHECK_MESSAGE(text.find("replication") != std::string::npos, "[sv-config-required] " << text);
+    text = MatchError(Replaced(kMatch, R"("version": 2)", R"("version": 1)"));
+    CHECK_MESSAGE(text.find("version") != std::string::npos, "[sv-config-version] " << text);
 }

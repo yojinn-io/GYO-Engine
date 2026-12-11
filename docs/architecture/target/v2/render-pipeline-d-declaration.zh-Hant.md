@@ -138,7 +138,7 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
 ### 1.7 RC
 
 - **RC-D1-1**：bloom 的記憶體成問題 → `RenderTargetFormat::Rg11b10Ufloat`（Bevy 的格式；SDL 有 `R11G11B10_UFLOAT`）。
-- **RC-D1-2**：C1 的方向光陰影合併後 → 霧的散射乘陰影（Bevy `apply_fog` 裡的陰影取樣，`pbr_functions.wesl:866` 起的同一個函式）。
+- **RC-D1-2**：C1 的方向光陰影合併後 → 霧的散射乘陰影（Bevy `apply_fog` 裡的陰影取樣，`pbr_functions.wesl:866` 起的同一個函式）。**已做**（第 6 節，2026-12-10）。
 - **RC-D1-3**：8-bit 輸出的漸層出現色帶 → `DebandDither`（Bevy 的 `screen_space_dither`，`tonemapping.wesl:305`）。
 - **RC-D1-4**：作者要用「能見距離」設霧 → Bevy 的 `FogFalloff::from_visibility*`。
 - **RC-D1-5**：產品要 `camera_render` 而不要後處理、或後處理的 System 多到 `camera_render` 太大 → 分出後處理的 Module（Bevy 的 `bevy_post_process`）。
@@ -527,6 +527,40 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 
 **估時**：加 9～13 h〔估，未量〕（第一稿 8～12 h，多出的是輸出 pass 的線性分支、FXAA 的 luma 分支、`sdl_gpu.hdr` 測試改寫）。D3 合計 35～49 h。
 
+### 3.11 實作後的對照（2026-12-10）
+
+1. **D3-5 改判定的檢證**（主會話轉使用者的決定：A，「照建議，選 A」，HANDOFF `v8-arch-gyo2-1210-render-d3-taa-reference-a`）：
+
+| 項目 | 內容 |
+|---|---|
+| 改了什麼 | 原判定「靜止的斜邊 16 幀內收斂到 4× MSAA 的 ±8 byte」改成：bytes 與 Hdr 各一案，32 幀每幀每像素對 CPU 參考（`plugins/sdl_gpu/tests/TaaReference.hpp`，照 `taa.wesl` 逐步：中心一個樣本的光柵化、3×3 YCoCg 方差裁切、confidence、bytes／half float 的量化）±2（`[gt-reference]`、`[gt-reference-hdr]`）；另加弱判定：bytes 案最後 8 幀的平均落在 8 個 jitter 的覆蓋率 ±10 內（`[gt-coverage]`）。4× MSAA 的參考拿掉。 |
+| 守的性質 | 移植照 Bevy：GPU 上跑的 TAA 就是 Bevy 的那套步驟，jitter 的覆蓋在時間上平均出邊緣的中間值。 |
+| 原判定達不到的證據 | 停止時的實測（Metal，`e023c98ba`）：每幀離 4× MSAA 最遠的像素 `1:128 2:128 3:60 4:66 5:48 6:32 7:41 8:49 9:56 10:63 11:46 12:53 13:37 14:22 15:32 16:41 … 30:15 31:25 32:34`。原因在式子本身：對角線像素的 8 個 jitter 只有 3 個在三角形裡（覆蓋率 3/8，≒ 96），4× MSAA 的 4 個樣本有 2 個（≒ 128），兩者的目標值就差 32；bytes 的歷史 confidence 最多 1，混合率固定 1/11，方差裁切讓值每幀擺 ±15 左右，不會停在一個值上。邊緣像素 (3, 3) 的紅照手算 Bevy 的式子是 0、0、68、62、80、96、87…，和 GPU 一致。 |
+| 緊的面 | 每幀、每像素、兩種畫面都比；原判定只看第 16 幀的最大差、只有 bytes。 |
+| 緩的面 | 不再對「另一種反鋸齒的結果」比；參考和 shader 若錯在同一處（兩邊照同一份 `taa.wesl`），每幀比對抓不到。 |
+| 緩的性質誰接著守 | 「時間平均出邊緣的中間值」由弱判定 `[gt-coverage]` 對理論值（jitter 的覆蓋率）守，不經參考；shader 的逐步行為另有突變（`gt-history-not-clipped`、`gt-still-as-moving`、`gt-reset-confidence-one`）確認參考比對抓得到。 |
+| 容差的實測 | Lavapipe（docker `gyo-linux`）：bytes 每幀最大差 0、Hdr 1；Metal：bytes 1、Hdr 1。覆蓋率：內側 2.0（Metal、Lavapipe 都是）、四角 8.6（鄰域在邊上被夾住，CPU 參考同樣 8.6），容差取 10。 |
+
+   Hdr 案不做弱判定：Bevy 的重設幀寫 confidence 1/0.015，之後每幀加 10，混合率從第 2 幀起就是下限 0.015，32 幀遠沒到穩態（約要 300 幀）。
+
+2. **偏離第 3.3 節的地方**（實作時對出）：
+
+| 宣告 | 實作 | 理由 | 膠水 |
+|---|---|---|---|
+| 第 6 點：TAA 寫歷史、設成目前的畫面，不用 MRT | TAA 以 MRT 同時寫另一張畫面與這一幀的歷史（`PassFullscreen::moreTargets`），同 Bevy | 修訂 1（第 3.10 節）把「目前的畫面」做成兩張互換之後，歷史若當目前的畫面，後面的 pass（bloom 加在畫面上、tonemapping 寫另一張）會改到下一幀要讀的歷史；Bevy 用 MRT 正是為此（`taa.wesl` 的兩個輸出） | `moreTargets` 一個欄位，後端的全畫面 pipeline 以格式列表為鍵 |
+| 第 3 點：前一幀的 view 由誰留沒寫 | `TaaHistories` 的每台留前一幀沒有 jitter 的 `clipFromWorld`（`CameraTaa::previousClipFromWorld`） | 相機每幀重建；歷史已是每台跨幀的狀態，同一份放 | 一個欄位 |
+| 第 8 點：motion 接在 C4 的 prepass shader 上 | Engine 的 motion vertex 階段（`prepass_motion.vert`）配 motion 的 fragment；材質自己的 vertex 階段的 draw 配 `prepass_motion_static*.frag`（寫 0） | 材質的 vertex 階段只輸出 `Mesh3DVarying`，沒有前一幀的位置；Bevy 的材質 prepass 自己寫 motion。作者要材質動的 motion 時是新的 RC（下面 RC-D3-6） | 四支包裝檔 |
+| 第 4 點：透視與正交兩支 | 一個式子套在每一行（`JitterProjection`） | Bevy 的兩支是它右手系的兩個特例；同一個式子給 Bevy 的兩個值，也給 GYO 左手系透視同樣的移動（`[taa-jitter-*]`） | 無 |
+| （沒寫）bytes 的畫面怎麼混 | 在編碼後的值上混，歷史 `Rgba8Unorm` 的 confidence 最多 1 | Bevy 的 sRGB 視圖讀成線性；GYO 的 bytes 畫面照存的值讀（RD-15），歷史同格式，Bevy 同格式時也一樣夾到 1 | 無 |
+| 第 1 點：一個 System 抽 | `ExtractCameraTaa`（camera_render）、`ExtractPreviousMeshes3d`（mesh_render）兩個新 System | 既有的抽取 System 參數已到 Kernel 的 16 個上限 | 兩個 System |
+| （沒寫）`world_render` 的依賴 | `world_render` 多依賴 `transform`（讀 `GlobalTransform`） | 前一幀的 transform 要讀 | CMake 一行 |
+
+3. **缺口**：上一幀沒交給 GPU 時，讀的那張是兩幀前畫的，仍有畫面，所以不重設（第 3.3 節第 3 點的「上一幀沒交給 GPU」只在那張從沒畫過時成立）。影響是一幀用舊一點的歷史；**RC-D3-7**：要嚴格照宣告 → 歷史記下寫它的幀號，和收據比。
+4. **RC-D3-6**（新）：作者的材質 vertex 階段要有自己的 motion（例如頂點動畫）→ 材質加 motion 的 prepass variant（Bevy 的材質 prepass）。
+5. **為了讓突變看得到而加的判定**：`[taa-world-tonemapping-reads]`（tonemapping 讀目前的畫面；沒有 TAA 時目前的就是第一張，看不出來）、`[pp-write-tonemapping-curve]`（tonemapping 照相機的曲線；修訂 1 後 compose 的案沒比參數）；`[ga-over-hdr-curve]`（帶曲線的 Hdr 相機疊在前一台上：修訂 1 後 `None` 不跑 tonemapping，原本的 `[ga-over-hdr]` 只看得到輸出 pass）；`sdl_gpu fxaa` 的 Hdr 案加一條暗的邊（luma 的範圍在門檻下、平方根的在門檻上，只有取平方根才平滑）；TAA 的抽取案的相機加 `Fxaa`，`[taa-world-order]` 多比 FXAA 在 tonemapping 之後（`render_extract: post-processing in its Systems' order` 的作者 System 夾在兩者之間，順序反過來是排程的環，啟動就失敗）；前一幀的案的 mesh 移離原點（在原點時現在的位置就是單位矩陣，和預設的前一幀一樣）。
+6. **突變**：新 `tests/common/render/taa_mutations.json` 31 個（門檻 32）：第 3.5 節的候選 16 個、修訂 1 的 9 個、D3-5 的 shader 3 個、另 3 個（TAA 沒寫歷史、沒告訴 shader 是線性的光、`Queue3d` 丟了前一幀的 world）。不加的三個寫在目錄的描述（`Queue2d` jitter：TAA 相機是 3D、`Queue2d` 只畫 2D 的相機，沒有兩者都是的相機；目前的畫面不每幀重設：`ExtractedCamera` 每幀重建；正交用透視的式子：只有一個式子）。D3 與修訂 1 讓既有 29 個突變的 find 對不上：25 個照新的程式改寫，1 個在重複的程式拿掉後恢復，3 個隨被拿掉的機制退役（`aa-sync-tonemapped-not-made`、`aa-hdr-fxaa-tonemaps-target`、`pp-bloom-after-author-post`）。結果見 dev_log。
+7. **和 E3 的合併**：E3（#478）先合併；`Mesh3DVarying` 末尾多了 `instanceScale`（`TEXCOORD7`），`MotionVarying::previousWorldPosition` 改成 `TEXCOORD8`；`PassDepth` 兩邊的欄位（motion、`depthCopy`）、`WritesOf` 兩邊的寫都留。E3 的 `sdl_gpu.decals` Hdr 案的夾具改用輸出 pass（修訂 1 之後 tonemapping 不編碼），判定不變。
+
 ## 4. 已定：交使用者的四題（2026-12-03，全部 A）
 
 **決定**：使用者 2026-12-03 在 side chat「btw: 一件件來」決定、轉主會話記錄（HANDOFF `v8-arch-gyo2-render-d-q`，gyo2 `c2a6ee8d`）。**原話**：「#420 照建議」。四題都選 A；比過、沒選的選項與理由照下面原樣留著。題目的答案不等於動工前核准。
@@ -580,3 +614,60 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 - **D1 其次**：只改加法的介面（`BlendMode` 一個值、`GpuView` 後面的欄位）。`GpuView` 的欄位順序和 C 段先講好：各自加在後面，後合併的接在前一個後面。
 - **D3 最後**：等 C4、D2 都合併；D1 也先合併，因為 D3 的「目前的畫面」要把 bloom 的輸入換掉（第 3.3 節第 6 點）。
 - 每批動工前先 fetch＋merge `gyo2`（不 rebase、不強推）。卡片沒有理由要排成別的順序。
+
+## 6. RC-D1-2 小宣告：霧的散射照方向光陰影衰減（`v8-arch-gyo2-render-d1-2`；2026-12-10 動工前核准，Q-RC-D1-2-1＝A，使用者「選 A」，HANDOFF `v8-arch-gyo2-1210-rc-d1-2-approve-a`）
+
+Opus／high（上段：ABI——unlit 的 fragment 階段多宣告 view 的貼圖格）。前置：D1（已合併）、C1 的方向光陰影（#417，已合併）、D3（本 PR）。估時 6～9 h。
+
+### 6.1 查到的事
+
+**〔源〕Bevy**（`6a911653f`）：`apply_fog`（`bevy_pbr/src/render/pbr_functions.wesl:865-920`）對每盞方向光的散射乘 `fetch_directional_shadow(i, 片段的世界位置, 視線方向當法線, view_z, frag_coord)`，只在那盞燈開陰影時（`DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT`）取樣；法線用 `normalize(-view_to_world)`（表面法線拿不到時的近似，給 normal bias 用）；**不看 mesh 的 `NotShadowReceiver`**（陰影衰減的是燈到相機之間空氣的散射，不是表面的受光）。unlit 的 `StandardMaterial` 也走同一個 `apply_fog`（`pbr.wesl:83-89`），陰影貼圖在 view 的 bind group 裡一直綁著。
+
+**〔源〕GYO**：`Fog.hlsli` 的 `ApplyFog` 已照 Bevy 算散射，沒乘陰影（檔頭寫 RC-D1-2）；`Shadows.hlsli` 的 `DirectionalShadow(view, i, position, normal)` 就是 `fetch_directional_shadow`（C1）；`standard*.frag` 定義 `GYO_VIEW_SHADOWS` 並宣告 view 的貼圖表（`ViewTextures.hlsli`）；`standard_unlit*.frag` 只宣告底色貼圖與 view 的 buffer，**沒有 view 的貼圖**。
+
+### 6.2 前提：誰要解決
+
+Engine 的 `StandardMaterial` shader 與 `Fog.hlsli`（作者 include 的同一份），只有 Engine 改得到；作者的 shader include `Fog.hlsli` 時照自己有沒有宣告陰影拿到同一個行為（RP-1）。
+
+### 6.3 設計（卡片判，一題交主會話）
+
+1. `ApplyFog` 的散射迴圈在 `GYO_VIEW_SHADOWS` 下乘 `DirectionalShadow(view, i, worldPosition, normalize(-viewToWorld))`；沒有陰影的燈（`shadow.y` 為 0）`DirectionalShadow` 本來就回 1，不另判。不看 `receivesShadows`（照 Bevy）。沒定義 `GYO_VIEW_SHADOWS` 的 shader（作者自己的、沒宣告陰影貼圖的）照現在不衰減。
+2. **Q-RC-D1-2-1：unlit 也衰減嗎？**（定：A）
+   - **A（建議）**：照 Bevy，`standard_unlit*.frag`（含 dither、decal 的變體）也定義 `GYO_VIEW_SHADOWS`，宣告 view 的貼圖表。代價：unlit 的 ABI 多 view 的貼圖格（`ShaderAbi` 的 unlit 資源數、`[gl-abi-resources]` 跟著改、後端綁 view 的貼圖），`sdl_gpu.linkage` 組數不變（只改 fragment 的資源）。理由：同一片霧裡，lit 和 unlit 的物體後面散射一亮一暗，作者看到的是 Engine 的不一致；Bevy 的 unlit 也是這樣。
+   - B：只有 lit 衰減，unlit 不動（偏離 Bevy，寫進偏離表）。代價小，unlit 在陰影裡的霧比 lit 亮。
+3. CPU 參考 `FogReference.hpp` 加陰影係數（每盞一個，測試給定）。
+
+### 6.4 判定（合併前）
+
+- **D1-2-1**：方向光開陰影、遮擋物把片段和燈隔開時，片段的霧色＝不含那盞燈散射的參考；沒遮擋時＝含散射的參考（逐像素 ±2，Lavapipe）；燈沒開陰影時兩者相同。
+- **D1-2-2**：`receivesShadows` 為 false 的 mesh（Bevy 的 `NotShadowReceiver`）也衰減（照 Bevy）。
+- **D1-2-3**（A 時）：unlit 同 D1-2-1。
+- **D1-2-4**：沒有 `GYO_VIEW_SHADOWS` 的作者 shader 編得過、不衰減（shader 案）。
+
+### 6.5 測試與突變
+
+`sdl_gpu.fog` 加一案（方向光、陰影、一塊遮擋的板子、霧 `directionalLightColour.a > 0`）；突變候選：陰影不乘、乘在霧色而非散射、看 `receivesShadows`、unlit 沒衰減（A 時）、法線用表面法線以外的錯值看不出來的不加（寫原因）。門檻 4～6 個。
+
+### 6.6 DI 與 RC
+
+- RD-24（霧）補「方向光的陰影衰減散射」，拿掉 RC-D1-2；A 時 RD-4 補 unlit 的 view 貼圖。
+- RC：無新增。
+
+### 6.7 停止條件
+
+估時 1.5 倍（13.5 h）、或陰影取樣在 unlit 的 ABI 改動波及 C 段以外的 shader 表時停下回報。
+
+### 6.8 實作後的對照（2026-12-10）
+
+1. **照設計做的**：`Fog.hlsli` 在 `GYO_VIEW_SHADOWS` 下 include `ViewTextures.hlsli` 與 `Shadows.hlsli`，散射每盞乘 `DirectionalShadow(view, i, worldPosition, -direction)`（`-direction`＝`normalize(-viewToWorld)`）；`StandardUnlit.hlsli` 定義 `GYO_VIEW_SHADOWS`，unlit 的六支（含 dither、decal、linear）都讀 view 的陰影。lit 的 `StandardMaterial.hlsli` 本來就定義。
+2. **ABI**：unlit 多讀 view 貼圖格 0（陰影），格位由 shader 工具照讀到的名字給（底色貼圖之後：t1），後端照 `viewTextures` 的位元綁，**沒有改後端或 `ShaderAbi`**；改的是兩個 ABI 判定的期望值（`[gl-abi-resources]`、`[gd-abi-resources]` 的 unlit）。`sdl_gpu.linkage` 的組數不變（只改 fragment 的資源）。第 6.7 節的停止條件（波及 C 段以外的 shader 表）沒碰到。
+3. **判定**：
+   - D1-2-1：`sdl_gpu.fog` 新案，一層的陰影貼圖、遮擋板蓋左半：左半＝陰影 0 的參考（`[gf-shadow-taken]`）、右半＝陰影 1 的參考（`[gf-shadow-lit]`）；燈沒開陰影時全畫面＝陰影 1（`[gf-shadow-none]`）。逐像素 ±2，Mac Metal 實測過；Lavapipe 看 L1。
+   - D1-2-2：`kInstanceNotShadowReceiver` 的 mesh 左半同樣＝陰影 0（`[gf-shadow-not-receiver]`）。
+   - D1-2-3：unlit 同 D1-2-1（`[gf-shadow-unlit]`）。
+   - D1-2-4：測試 shader `test_fog_unshadowed`（include `Fog.hlsli`、不定義旗標）編得過、不讀 view 貼圖、只有 view 的 buffer（`sdl_gpu.shader_data` 的 `[gs-fog-unshadowed]`）。「不衰減」由「不讀陰影」推出，不另畫一案。
+   - 陰影貼圖的 bias 為 0：陰影只由貼圖決定，光的方向只管散射的對齊（測試的前提，寫在案的註解）。
+4. **CPU 參考**：`FogReference.hpp` 的 `Light` 加 `shadow`（預設 1，測試給定），散射乘它。
+5. **突變**（`postprocess_mutations.json`，門檻 4～6，加 4 個，Mac Metal 上全部在預期的判定上殺掉）：`pp-fog-shadow-not-taken`、`pp-fog-shadow-at-camera`、`pp-fog-shadowless-light-dark`、`pp-fog-unlit-unshadowed`。不加的與原因寫在目錄的 description：法線（bias 0 時看不出，有 bias 的場景測的是 C1 的 bias）、看 `receivesShadows`（`ApplyFog` 不拿 instance，錯法要多一個參數，不是一行錯；`[gf-shadow-not-receiver]` 守）、錯燈的索引（案只有一盞燈）。
+6. **DI**：RD-24 補（拿掉 RC-D1-2）、RD-4 補 unlit 讀 view 的陰影。RC 無新增。
+

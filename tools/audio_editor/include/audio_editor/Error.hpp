@@ -17,6 +17,7 @@ enum class ErrorCode : std::uint8_t {
     InvalidCatalog,      // the content root's content.json or a catalog breaks the catalog's rules
     InvalidRegistration, // the id, path or catalog cannot be registered in that content
     InvalidSettings,     // a trim or gain the editor does not apply
+    InvalidProject,      // a project file this editor does not read, or a place it may not be saved
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
@@ -28,6 +29,7 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::InvalidCatalog: return "InvalidCatalog";
     case ErrorCode::InvalidRegistration: return "InvalidRegistration";
     case ErrorCode::InvalidSettings: return "InvalidSettings";
+    case ErrorCode::InvalidProject: return "InvalidProject";
     }
     return "Unknown";
 }

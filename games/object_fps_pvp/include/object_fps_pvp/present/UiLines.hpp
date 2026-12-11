@@ -26,6 +26,7 @@ enum class UiLine : std::uint8_t {
     DoorClose,       // prompt.door.close: {key}
     Pickup,          // prompt.pickup: {key}
     PickupFull,      // prompt.pickup.full
+    Search,          // prompt.search: {key}
     Merchant,        // prompt.merchant: {key}
     Stash,           // prompt.stash: {key}
     Deploy,          // prompt.deploy: {key}

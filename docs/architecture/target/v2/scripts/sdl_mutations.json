@@ -701,7 +701,7 @@
     "win32"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "if (pointShadows) fills.emplace_back(pointShadows.get(), kCubeFaces);",
+   "find": "if (pointShadows) fills.emplace_back(pointShadows.get(), kFallbackPointShadowLayers);",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "command": [

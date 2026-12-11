@@ -4,6 +4,7 @@
     "movement": "rules/movement_rules.json",
     "damage": "rules/damage_rules.json",
     "interaction": "rules/interaction_rules.json",
-    "ground_items": "rules/ground_item_rules.json"
+    "ground_items": "rules/ground_item_rules.json",
+    "search": "rules/search_rules.json"
   }
 }

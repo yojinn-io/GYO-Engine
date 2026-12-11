@@ -27,3 +27,6 @@ target_compile_definitions(gyo_yyjson PUBLIC
     YYJSON_DISABLE_FILE=1
     YYJSON_DISABLE_NON_STANDARD=1
 )
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake).
+gyo_third_party_license(gyo_yyjson NAME "yyjson" FILES "${yyjson_SOURCE_DIR}/LICENSE")
