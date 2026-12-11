@@ -61,7 +61,7 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
 ### Linux 主機的突變重跑（`docker --context gyo-linux`）
 
 - head `8db7afd73`（merge gyo2 後、審查修正前），base `b2bb05446`，範圍 changed-files：62 條（`pk-` 33、`wpk-` 23，加上 find 落在 `config/modules.csv` 等改到的檔的 6 條）。**VALID，61 killed、1 build_failed**（`build/evidence/v8-arch-gyo2-picking-p2/p2-full/summary.txt`）。
-- build_failed 的是 `ei-not-default`（`entity_ids_mutations.json`，find 在 `config/modules.csv`）。`classify` 在 head 單獨、在 base 單獨都 build_failed：**base 就已如此，不是本 PR 造成**（`p2-full-alone`、`p2-full-base`）。只記錄，不在本卡處理。
+- build_failed 的是 `ei-not-default`（`entity_ids_mutations.json`，find 在 `config/modules.csv`）。`classify` 在 head 單獨、在 base 單獨都 build_failed：**base 就已如此，不是本 PR 造成**（`p2-full-alone`、`p2-full-base`）。已記在批次表 `rebuild-batch-plan.zh-Hant.md`〈後續小事〉（主會話 2026-12-11 說是第 216 列），不在本卡處理。
 - 容器與 volume 已清。
 - 審查修正（`86cf6e6fe`）之後的 `wpk-`、`in-key-name-*` 在本機重跑（見「修正後的突變」）；Q2～Q5 決定後再跑一次完整重跑。
 
