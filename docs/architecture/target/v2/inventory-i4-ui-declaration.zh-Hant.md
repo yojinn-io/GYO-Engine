@@ -28,6 +28,8 @@
 
 修訂 11（2026-12-11）：I4-search #475 已合併（gyo2 `58fa26f0a`）。它交給 I4-ui 的兩件：(1) `Searching` 每個玩家都有、`holder == 0`＝沒在搜，第 4.6 節本來就照這個讀，不改；(2) `Revealed` 要不要繼續送到 Client，判在新的第 9.1 節 Q4（推薦 A：不送），要使用者決定（改 I4-search 已合併的 wire 與一條測試的判定）。Q4 選 A 時第 5 步 0.5 → 0.75 天。
 
+修訂 12（2026-12-11）：Q4 定為 A（HANDOFF `v8-arch-gyo2-1211-i4ui-q4-revealed-not-sent`，gyo2 `3ec6e80e5`）：`Revealed` 不送到 Client，codec 一起刪，做在第 5 步。「Q4 選 A 時」的分支改成定案的值：第 5 步 0.75 天、第一段 2.75 天、合計 5 天、停止條件的上限 7.5 天；第 6 節的改判定與 net 協議 hash 的變動改成定案（PR 說明與 dev_log 寫明 hash 變動）；第 0 節、第 4.6 節跟著改。
+
 ---
 
 ## 0. 結論先講
@@ -37,19 +39,20 @@
 **結論**：
 
 1. **全部在遊戲層**（`games/object_fps_pvp/src/client/` 新檔＋`ClientWorld.cpp` 只加登記與 Tab 的接線），不改 S11 的 wire、不改 `PlayerInput` 的 Codec、不改漏斗。
-2. **要使用者決定的**（第 9.1 節）：Q1～Q3 全部定案。
+2. **要使用者決定的**（第 9.1 節）：Q1～Q4 全部定案。
    - **Q1（定案）**　拖放與「游標下是哪一格」：方向 A，做成獨立的 picking Module（2D 遊戲也能用，不寫死在遊戲或 Engine 的 UI 裡），形狀由 picking 研究卡定；遊戲自己做命中測試（B）不採用。本批的拖放與 hover 都接 picking Module。
    - **Q2（定案 A）**　倉庫頁（#448 的 ▲▼＋按鈕）本批一起改成同一套拖放（同一個畫面元件，右欄是倉庫、讀存檔的樹；加存檔操作「放到指定格」）。倉庫頁的拖放也等 picking，不先做臨時的拖放。
    - **Q3（定案 B）**　背包開著時所有遊戲輸入都停（不能移動、不能射擊），和倉庫頁、商人一致；`present::Controls` 不加新狀態。
+   - **Q4（定案 A）**　`Revealed`（I4-search 加的，權威端記「翻給誰哪些件」）不送到 Client，codec 一起刪；Client 沒有讀的人。改 I4-search 已合併的 wire，net 協議 hash 會變。做在第 5 步。
 3. **不預測**：照 I4-move 第 4.7 節，物品等 Match 的結果才動；等的時候那格變暗。
 4. **分兩段**（第 8 節）：
    - **第一段（不依賴 picking）**：頁與輸入、三欄畫面與 binding、等結果與拒絕文字、翻找欄與進度、背包開著時藏互動提示、tooltip 的純函式與內容、存檔的「放到指定格」。前置：#450 的重構卡、卡 1、卡 2 合併；翻找欄另等 I4-search。
    - **第二段（依賴 picking）**：拖放、Shift 拖的數量框、拖出去丟、拖著的框、tooltip 接上 hover、倉庫頁換成同一套拖放。前置：picking Module 的研究卡定形狀、實作合併。
    - 屍體的案例等 I4-death。
-5. 粗估 4.75 天（第一段 2.5、第二段 2.25；PR 選 A，兩段同一個 PR）；第二段的估時等 picking 的形狀出來再核一次。
+5. 粗估 5 天（第一段 2.75、第二段 2.25；PR 選 A，兩段同一個 PR）；第二段的估時等 picking 的形狀出來再核一次。
 6. **動工前核准**：修訂 9 已核准（修訂 10 記錄）；PR 選 A。核准時看的：
    - 第 9.2 節本卡自己判的 17 條（隨本份核准；重點：Tab 不再放開游標、Esc 在背包裡只關背包；開著不暫停；Shift 拖跳數量框；不在 Client 對調；不預測；常體；`ItemLook.color` 當色塊；按 E 不自動開背包；背包開著藏互動提示）。
-   - 既有測試只有一處改判定：`ControlsTests` 的 Tab 放開指標（第 6 節，照「改判定的檢證」五點）。
+   - 既有測試只有一處改判定：`ControlsTests` 的 Tab 放開指標（第 6 節，照「改判定的檢證」五點）。修訂 12 的 Q4 定案另加一處：`SearchTests` 的 `[pvp-i4s-public-state]`（第 6 節）。
    - 純淨 Code Review 用 Opus／high（普通功能，照 2026-12-09 的試行），和 I4 統合第 3.2 節的「一律 Fable」不同（第 8 節）。
    - 主會話定：兩段同一個 PR（預設），或 picking 晚很多時第一段先合（第 8 節）。
    - 對齊卡 2（修訂 9）：tooltip 用 `gyo.ui` 的自動大小加上限，不用固定框；前置仍是卡 2。
@@ -176,7 +179,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 
 照 I4-search #475 第 4.2、4.5、4.8 節：
 
-- **開關**：右欄跟著自己玩家的 `Searching.holder`：不是 0 才畫，`Searching` 不見就收起來。搜停了以後 `Revealed` 還在、件也還看得到，但已經拿不到，所以不看 `Revealed` 決定開關。
+- **開關**：右欄跟著自己玩家的 `Searching.holder`：不是 0 才畫，`Searching` 不見就收起來。搜停了以後件還看得到（Match 那份 `Revealed` 還在），但已經拿不到，所以開關只看 `Searching`（`Revealed` 不送到 Client，Q4 定案 A）。
 - **畫什麼**：holder 底下 Client 有的件就是翻出的件與自己放進去的件（照一般的複製）；沒翻出的件 Client 上沒有，所以不讀 `Revealed`、不畫佔位。
 - **進度**：讀 `Searching{holder, next}`；`per = sim::TicksFor(search.seconds, 一步的長度)`（共通規則，Client 有同一份）。`next != 0`：進度＝clamp((t − (next − per)) ÷ per, 0, 1)，第一件也照這條；`next == 0`：翻完了，進度條收起、「搜索中」不顯示。「還有東西」只看 `next != 0`（剩幾件不送）。
 - **t**：Local 用 `ClientView::tick`；Match 用 `ClientView::remoteTick − rttTicks / 2`（`Replication.hpp:1359-1364`，Client 這時能收到的最新 Match 狀態），不用 Sim World 的 tick（預測的時間線比 Match 快）。進度是純函式（輸入 `Searching`、`per`、t），放 `client/InventoryScreen`，單元測試直接測。
@@ -213,9 +216,9 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 ## 6. 判定與比對值
 
 - **不改既有測試的判定**，除了 Tab：`ControlsTests.cpp` 裡「Tab 放開／拿回指標」的案例要改成「Tab 不動指標」——這是使用者改了 Tab 的意思（`-i4-ui-tab-cursor-drag`），照「改判定的檢證」五點寫在實作 PR：①原本守的性質（Tab 能放開指標）②緩的面（Tab 不再放開）③緊的面（背包頁測 Tab 開關）④放開指標的性質仍由 Esc、失焦、框的案例守住 ⑤證據的測試名。
-- **（Q4 選 A）** `SearchTests.cpp` 的 `[pvp-i4s-public-state]` 裡 `CHECK(seesA.Get<PW::Revealed>(a) != nullptr)` 改成 `== nullptr`。改判定的檢證：(1) 原本守的性質：自己的搜尋狀態只送給自己的連線、別人的 Client 沒有；(2) 緩的面：自己的 Client 不再有 `Revealed`；(3) 緊的面：無；(4) 原性質由同一案例的其餘行繼續守（自己的 Client 有 `Searching`、別人的 Client 兩樣都沒有），「翻出的件送到、沒翻出的不送」由 `[pvp-i4s-show-revealed]`、`[pvp-i4s-show-all]` 守；(5) 證據：Client 端沒有讀 `Revealed` 的程式（第 9.1 節 Q4）。`HandInTests.cpp` 的 wire round-trip 拿掉 Revealed 那段（codec 刪了，沒有對象）。net 的協議 hash 會變（少一個複製的元件），這是 Q4 本身的後果。
+- **（Q4 定案 A，HANDOFF `v8-arch-gyo2-1211-i4ui-q4-revealed-not-sent`）** `SearchTests.cpp` 的 `[pvp-i4s-public-state]` 裡 `CHECK(seesA.Get<PW::Revealed>(a) != nullptr)` 改成 `== nullptr`。改判定的檢證：(1) 原本守的性質：自己的搜尋狀態只送給自己的連線、別人的 Client 沒有；(2) 緩的面：自己的 Client 不再有 `Revealed`；(3) 緊的面：無；(4) 原性質由同一案例的其餘行繼續守（自己的 Client 有 `Searching`、別人的 Client 兩樣都沒有），「翻出的件送到、沒翻出的不送」由 `[pvp-i4s-show-revealed]`、`[pvp-i4s-show-all]` 守；(5) 證據：Client 端沒有讀 `Revealed` 的程式（第 9.1 節 Q4）。`HandInTests.cpp` 的 wire round-trip 拿掉 Revealed 那段（codec 刪了，沒有對象）。net 的協議 hash 會變（少一個複製的元件），這是 Q4 本身的後果；實作 PR 的說明與 dev_log 寫明改前改後的值。
 - `StashTests.cpp` 現有的 `PutAway`／`TakeOut` 案例照舊要過（存檔操作不改）；▲▼ 的 action 拿掉，若有測 action id 的案例照上面五點寫。
-- **核心 PvP**（`object_fps_pvp_core_script`）：腳本不按 Tab、不開背包；`res` 行與 coverage 行改前改後逐行相同。`rulesDigest`、net 的協議 hash 不變（本批不加規則、不加訊息）。
+- **核心 PvP**（`object_fps_pvp_core_script`）：腳本不按 Tab、不開背包；`res` 行與 coverage 行改前改後逐行相同。`rulesDigest` 不變（本批不加規則）；net 的協議 hash 只因 Q4 改變（少複製 `Revealed`），本批其餘不加訊息。
 
 ---
 
@@ -268,16 +271,16 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | 1 | 頁與輸入：`GamePage::Inventory`、Tab／Esc、Controls 拿掉 Tab、開著時遊戲輸入全停（現有的路）、不暫停、指標交回；ControlsTests、InventoryScreenTests 的頁段 | Opus／high | 0.4 天 |
 | 2 | 畫面：canvas、三欄的 binding（樹 → 格）、格名翻譯（`slot.*`）、等結果、結果與拒絕文字（`ui/lines.json`）、背包開著藏互動提示 | Opus／high | 0.85 天 |
 | 4a | tooltip：計時、翻邊、內容組字的純函式，呈現檔的值 | Opus／high | 0.25 天 |
-| 5 | 翻找的欄與進度（I4-search 已合併）；（Q4 選 A）`Revealed` 不送到 Client | Opus／high | 0.5 天（Q4 選 A：0.75 天） |
+| 5 | 翻找的欄與進度（I4-search 已合併）；`Revealed` 不送到 Client（Q4 定案 A） | Opus／high | 0.75 天 |
 | 6a | 存檔操作「放到指定格」、StashTests | Opus／high | 0.5 天 |
-| | 第一段小計 | | 2.5 天（Q4 選 A：2.75 天） |
+| | 第一段小計 | | 2.75 天 |
 | | **第二段（依賴 picking）** | | |
 | 3 | 操作：接 picking Module 的結果 → 拖放、Shift 拖的數量框、拖出去丟、拖著的框；`ClientItemRequests` 的 op 佇列 | Opus／high | 0.75 天 |
 | 4b | tooltip 接上 picking 的 hover | Opus／high | 0.25 天 |
 | 6b | 倉庫頁換成同一個元件與拖放 | Opus／high | 0.5 天 |
 | 7 | 突變、核心 PvP 改前改後、設計審查、純淨 Code Review、dev_log、實作狀態欄；L1 三平台（自己 dispatch、`gh run watch --interval 60`、只開一個）；合併前完整突變重跑 | 同左 | 0.75 天 |
 | | 第二段小計 | | 2.25 天 |
-| | 合計 | | 4.75 天（Q4 選 A：5 天；PR 選 A：兩段同一個 PR） |
+| | 合計 | | 5 天（PR 選 A：兩段同一個 PR） |
 
 第二段的 0.75＋0.25＋0.5 假設 picking Module 給得出「游標下的元素＋清單的第幾列」「拖的開始、放下（含放在任何元素之外）、取消」「hover」；研究卡的形狀出來後重核，不合就照停止條件 5。
 
@@ -290,7 +293,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 3. 既有測試要改判定才過（第 6 節列的以外）→ 停，照「改判定的檢證」寫明再交。
 4. 核心 PvP 的 `res` 行或 coverage 行改前改後不同 → 停，查原因。
 5. 卡 1、卡 2、I4-search、picking 研究卡的定案和本份引用的不合（例：卡 2 的位置 binding 不能跟游標；picking 認不出清單的第幾列）→ 停，交主會話。
-6. 任一步超過自己估時的 1.5 倍，或合計超過 7.1 天（4.75 × 1.5；Q4 選 A 時 7.5 天），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
+6. 任一步超過自己估時的 1.5 倍，或合計超過 7.5 天（5 × 1.5），或單一問題查超過 2 小時 → 停，回報（`time-box-and-decision-gate`）。
 7. 需要 Linux 主機的步驟 → 等使用者說可以。
 
 ### 8.2 和其他卡碰不碰到同一批檔
@@ -344,7 +347,9 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 
 交出時推薦 A（已改判）。當時的理由：撤離射擊的背包是在戰場上開的（倉庫頁、商人在安全屋）；成本只在 `present::Controls`，`PlayerInput` 不變。這題是手感的取捨、別家只有記憶可查，所以交使用者。
 
-**Q4　`Revealed` 要不要繼續送到 Client（I4-search 交來的，2026-12-11）**
+**Q4　`Revealed` 要不要繼續送到 Client——定案 A**
+
+**定案（2026-12-11）**：A，不送。使用者原話：「A，不送」（side chat 2026-12-11，主會話核對 transcript；HANDOFF `v8-arch-gyo2-1211-i4ui-q4-revealed-not-sent`，gyo2 `3ec6e80e5`）。`[pvp-i4s-public-state]` 那一行照第 6 節的「改判定的檢證」改；net 協議 hash 的變動在實作 PR 的說明與 dev_log 寫明。下面是交出時的比較，留作紀錄（I4-search 交來的，2026-12-11）。
 
 現況（gyo2 `ab62079b6`）：
 - `Revealed`（每個玩家一份：翻給它的件，每件記當時的最外層 holder，排序的 `(holder, item)` 清單）是權威端的決定資料。Match 用 `ShowPrivate<Revealed>` 只送給自己的連線（`PvpWorld.cpp:1546`、`Search.cpp:193`），每次變動整份重送（`RevealedCodec`，每筆 16 bytes，`Search.cpp:64-80`）。
@@ -363,7 +368,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | C | 改成差分（bevy_replicon 的 `Diffable` 那種） | 要在 Engine 的複製機制加差分（上段工作）；為一個沒人讀的元件做，不划算 |
 
 **推薦 A**。理由：別家的做法都是「Client 用得到才送」；我們的 Client 現在、I4-ui 之後都不讀它，「翻出了什麼」已經由件本身的複製表達（Match 讀自己的 `Revealed` 決定送哪些件）。之後若 Client 要顯示「這個容器搜過了」之類，再看那時要的是什麼（每個 holder 一個旗標，還是整份），不先為它送整份。
-- 做在哪：本批第 5 步（翻找欄）一起做，+0.25 天；改的是 `Search.cpp`、`PvpWorld.cpp`、`SearchTests.cpp`、`HandInTests.cpp` 與 `mutations.json` 的 I4-search 段。
+- 做在哪：本批第 5 步（翻找欄）一起做，+0.25 天（已計入第 8 節）；改的是 `Search.cpp`、`PvpWorld.cpp`、`SearchTests.cpp`、`HandInTests.cpp` 與 `mutations.json` 的 I4-search 段。
 - 選 B 或 C：本批不動；C 要另開 Engine 的卡。
 
 ### 9.2 本卡自己判的（隨本份核准）
