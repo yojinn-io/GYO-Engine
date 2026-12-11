@@ -6604,7 +6604,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (!ground.Contains(target) || step.taken.contains(target)) return;",
    "replace": "    if (!ground.Contains(target)) return;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6617,7 +6617,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        step.commands.Remove<OnGround>(target);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6630,7 +6630,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (merged != 0) step.counts[target] = *count - merged;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6643,7 +6643,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
    "find": "                const std::uint32_t added = std::min(rest, *definition.stack - *entry.count);",
    "replace": "                const std::uint32_t added = rest;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6656,7 +6656,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
    "find": "        if (std::find(definition.slots.begin(), definition.slots.end(), place.kind) == definition.slots.end()) return false;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6669,7 +6669,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
    "find": "if (entry.in != in || entry.slot != place->slot || entry.item.definition != item.definition || !entry.count) continue;",
    "replace": "if (entry.in != in || entry.slot != place->slot || rules.items[entry.item.definition].ammoCaliber != definition.ammoCaliber || !entry.count) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6734,7 +6734,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding.Get() = begun;\n",
    "replace": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -9147,7 +9147,7 @@
    "guards": [
     "sound-fill-declaration 5.2"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (plan.refused) return;",
    "replace": "    if (plan.refused) {\n        if (auto record = step.players.GetMut<PickupRecord>(used.actor)) record->tick = used.tick;\n        return;\n    }",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -9160,7 +9160,7 @@
    "guards": [
     "sound-fill-declaration 5.2"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (merged != 0 || plan.slot != 0) {",
    "replace": "    if (plan.slot != 0) {",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -10226,7 +10226,7 @@
    "guards": [
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding.Get() = begun;\n",
    "replace": "                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding->slot = plan.slot;\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -10434,7 +10434,7 @@
    "guards": [
     "unarmed-punch-declaration 13.1 (K3′)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "holding && holding.Read().slot == 0 && !holding.Read().Changing()) {",
    "replace": "holding && holding.Read().slot == 0) {",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -10473,7 +10473,7 @@
    "guards": [
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "                ActiveItem begun = holding.Read();\n                // The default weapon in hand keeps its state on the player.\n                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);\n                holding.Get() = begun;\n",
    "replace": "                holding.Get() = ActiveItem::Holding(plan.slot);\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -10486,7 +10486,7 @@
    "guards": [
     "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "BeginChange(begun, plan.slot, used.tick,",
    "replace": "BeginChange(begun, plan.slot, begun.since,",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -12247,7 +12247,7 @@
    "guards": [
     "unarmed-punch-declaration revision 21 (v8-arch-gyo2-unarmed-punch-review-fixes) 3 (v8-arch-gyo2-unarmed-punch-review-fixes, the user's A)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "holding && holding.Read().slot == 0 && !holding.Read().Changing()",
    "replace": "holding && holding.Read().slot == 0 && !holding.Read().Changing() && step.held.Get<HeldItems>(used.actor) == nullptr",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13176,7 +13176,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.2"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "            if (const ItemRequestLedger::Kept* kept = ledger.Read().Find(request.user, request.request)) {",
    "replace": "            if (const ItemRequestLedger::Kept* kept = nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13189,7 +13189,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.4, 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        step.commands.Insert(op.item, *place);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13202,7 +13202,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    std::map<K::EntityId, Work> work;",
    "replace": "    std::map<K::EntityId, Work, std::greater<>> work;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13215,7 +13215,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        moved->in = into.InOf(holder);\n        moved->slot = slot;\n",
    "replace": "        (void)moved;\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13228,7 +13228,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (op.holder == op.item || (&into == &source && into.Within(op.holder, op.item))) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13241,7 +13241,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (into.DepthOf(op.holder) + source.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13254,7 +13254,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3, 9.2 (5)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};",
    "replace": "        return MoveOutcome{ItemRefusal::Gone, 0};",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13267,7 +13267,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.2"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "op.count >= *from.count)) return MoveOutcome{ItemRefusal::BadCount, 0};",
    "replace": "op.count > *from.count)) return MoveOutcome{ItemRefusal::BadCount, 0};",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13280,7 +13280,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.4, 9.2 (7)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
    "find": "    for (const HeldEntry* container : containersIn(0)) visit(visit, *container, 2);\n    return places;",
    "replace": "    for (const HeldEntry* container : containersIn(0)) visit(visit, *container, 2);\n    std::rotate(places.begin(), places.begin() + static_cast<std::ptrdiff_t>(rules.slots.size()), places.end());\n    return places;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13293,7 +13293,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.4, 4.8"
    ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/world/GroundItems.hpp",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
    "find": "            self(self, id, id, depth + 1);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13306,7 +13306,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.3, 9.2 (10)"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        if (plan.into == 0 && BaseWeaponRules(step.rules, item) != nullptr) {",
    "replace": "        if (BaseWeaponRules(step.rules, item) != nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13319,7 +13319,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    BeginChange(begun, 0, step.now, from.id, step.timings);\n    holding.Get() = begun;\n",
    "replace": "    BeginChange(begun, 0, step.now, from.id, step.timings);\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13371,7 +13371,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.4"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        blocked = wall->has_value();",
    "replace": "        blocked = false;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13423,7 +13423,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.1"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "(step.items.Contains(op.item) || step.ground.Contains(op.item) || step.made.contains(op.item))",
    "replace": "(step.items.Contains(op.item))",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13436,7 +13436,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "} else if (was.target == 0 ||",
    "replace": "} else if (true ||",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13449,7 +13449,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.6"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "if (outcome.refused != ItemRefusal::NoPlayer) ledger->Keep(",
    "replace": "ledger->Keep(",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13462,7 +13462,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.4"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "bool blocked = at.x < 0.0F || at.x > rules.arena.width || at.z < 0.0F || at.z > rules.arena.depth;",
    "replace": "bool blocked = false;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13488,7 +13488,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    BeginChange(begun, 0, step.now, from.id, step.timings);\n    holding.Get() = begun;",
    "replace": "    begun.slot = begun.target = 0;\n    holding.Get() = begun;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13514,7 +13514,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.4"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (blocked) at = body.feet;\n",
    "replace": "    if (blocked) return OnGround{body.feet, body.yaw};\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13696,7 +13696,7 @@
    "guards": [
     "inventory-i4-death-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    move.mounts.front().sets.push_back(ItemMoveSet{});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -14476,7 +14476,7 @@
    "guards": [
     "inventory-i4-search-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? ItemAccess::Revealed : ItemAccess::Unrevealed;\n",
    "replace": "        return ItemAccess::Revealed;\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -14489,7 +14489,7 @@
    "guards": [
     "inventory-i4-search-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    const K::EntityId holder = step.players.Get<Searching>(actor)->holder;\n",
    "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    const K::EntityId holder = step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().first;\n",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -14554,7 +14554,7 @@
    "guards": [
     "inventory-i4-search-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        if (searched) step.players.GetMut<Revealed>(actor)->Add(into.Holder(), entry.id);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -14567,7 +14567,7 @@
    "guards": [
     "inventory-i4-search-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n    }\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -14580,7 +14580,7 @@
    "guards": [
     "inventory-i4-search-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -14593,7 +14593,7 @@
    "guards": [
     "inventory-i4-search-declaration 4.4"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "        if (step.taken.contains(op.item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -14606,7 +14606,7 @@
    "guards": [
     "inventory-i4-search-declaration 4.5"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    if (there != nullptr && there->id != op.item && &into != &own && !revealed.Has(into.Holder(), there->id)) {\n        return MoveOutcome{ItemRefusal::NotRevealed, 0};\n    }\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",

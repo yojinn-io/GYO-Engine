@@ -84,6 +84,32 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 | 162 | Client 畫面交換拆檔、`PoseCharacters` 產出「要畫的身體」 | **不做**：Client 畫面，不是漏斗；`ClientWorld.cpp` 又是 #473 大改的檔。交下次動 Client 畫面交換的卡 |
 | 162 | `CorpseMatch` 改用 `PlayedMatch` | **不做**：測試 fixture 的整理，和 player bundle 同一類，建議併同一張卡 |
 
+## B1（2026-12-11）：拆檔（純搬移）
+
+模型／檔位 Opus 5.5／medium。行為零變化：只搬程式、改 include 與 `mutations.json` 的 `file`。
+
+| 新檔 | 從哪裡搬來 |
+| --- | --- |
+| `include/object_fps_pvp/world/ItemTree.hpp` | `GroundItems.hpp` 的 `HeldEntry`、`HeldPlace`、`PlacesInOrder` 宣告、`PickupHeldQuery`／`PickupInQuery`、`HeldEntries`、`HeldHeight` |
+| `src/world/ItemTree.cpp` | `GroundItems.cpp` 的 `PlacesInOrder`（兩個多載） |
+| `include/object_fps_pvp/world/ItemPlans.hpp` | `GroundItems.hpp` 的 `PickupRefusal`、`PickupPlan`、`PlanPickup` 宣告 |
+| `src/world/ItemPlans.cpp` | `GroundItems.cpp` 的 `PlanPickup` |
+| `src/world/MoveItems.hpp`／`.cpp`（不公開） | `GroundItems.cpp` 匿名 namespace 裡 `HeldTree` 到 `MoveItems` 的全部（含 `DropPlace`）；登記抽成 `RegisterMoveItems`（`ItemMoveSet` 的 `Set` 與 `MoveItems` 的 `AddSystem`，原樣） |
+| `src/world/GroundDerived.hpp`（不公開） | `GroundDerived` 與 `TakeGroundDerived`（`PoseGroundItems` 與 `PickUp` 共用） |
+
+- `GroundItems.*` 只留 `GroundBox`、`GroundPose`、`ItemMoveSet`、`PoseGroundItems`、`RegisterGroundItems`。`RegisterGroundItems` 仍是唯一入口，順序不變：`RegisterItemRequests` → `PoseGroundItems` → `RegisterMoveItems`。
+- 第 4.5 節列的 `CheckPlace`、`PlanMove`、`ApplyToTree`、`ItemTree` 本體分別在 B2、B3 才寫，B1 只把現有的東西放進這些檔。
+- include 照「用什麼就 include 什麼」改：`Search.hpp`、`Wielding.hpp` 改 include `ItemTree.hpp`；`CarriedPlacer.hpp`、`Merchants.hpp`、`GroundView.cpp`、`Stash.cpp`、`MerchantTests.cpp`、`PickupTests.cpp` 改 include 或補 include `ItemPlans.hpp`。`Search.hpp` 原本借用 `GroundItems.hpp` 的 `O` 別名，改寫全名。依賴方向變成 `ItemTree` ← `ItemPlans` ← `MoveItems`，`Search` 只依賴 `ItemTree`（#475 純淨 Code Review 指出的 GroundItems 與 Search 互相依賴，這裡斷開）。
+- `mutations.json`：42 條原本指 `GroundItems.*` 的，41 條改 `file`（`MoveItems.cpp` 36、`ItemPlans.cpp` 3、`ItemTree.cpp` 1、`ItemTree.hpp` 1），1 條留在 `GroundItems.cpp`；`find` 一字未改。全部 1092 條的 `find` 都在各自檔裡恰好出現一次（腳本檢查）。
+- 守衛與腳本沒有用目錄 glob 指這些檔（`git grep`）。`Fixtures.cpp:253` 的註解改指 `world/MoveItems.cpp`。
+
+### 驗證
+
+- 建置（`test` preset，`-k 0`）：沒有錯誤與警告。
+- 核心 PvP：一般輸出與 `--report --check` 都和 B0 基準**逐位元組相同**（`core_b1.txt`、`core_b1_report.txt`）。
+- `ctest -L "cpu|shader" -j4`：318/318（`b1_ctest.log`；這次沒有逾時）。
+- 突變（D184：純搬檔批只跑 `file` 變了的）：41/41 killed（`b1_mut.log`）。
+
 ## 下一步
 
-等主會話回覆 `Revealed` 具名 struct 要不要併進 → B1 拆檔。B1 不受這個決定影響，先開始。
+B2：`ItemTree`（一個走訪、根深度 0、沒有哨兵）。`Revealed` 具名 struct 等使用者決定（主會話轉）。

@@ -17,7 +17,7 @@
 //                                     or no longer searchable, is forgotten
 
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/net/Codec.hpp"
@@ -87,6 +87,6 @@ using SearchGroundQuery = K::Query<K::Read<Item>, K::Read<OnGround>>;
 struct SearchItemsSystem final {
     static constexpr std::string_view kName = "SearchItems";
 };
-void RegisterSearch(O::WorldSetup& setup);
+void RegisterSearch(GYO::Engine::Orchestration::WorldSetup& setup);
 
 } // namespace object_fps_pvp::world

@@ -18,7 +18,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 

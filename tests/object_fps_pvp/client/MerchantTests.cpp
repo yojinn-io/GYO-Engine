@@ -9,6 +9,7 @@
 #include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/json/Document.hpp"

@@ -6,7 +6,7 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
-#include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 
 #include <algorithm>
 #include <optional>
