@@ -1135,6 +1135,7 @@ GYO2 線的持續記錄（使用者 2026-11-14：GYO2 的文件放 `docs/archite
 | `v8-arch-gyo2-1211-kernel-net-result-card-wait` | 2026-12-11（使用者本人，side chat「逐項決策」local_1a08d757 轉主會話）。**原話**：「A，轉給主會話，下一件」（回應 side chat 的 4-3：A＝等決策卡查證完，主會話再拿給使用者決定開不開卡／B＝現在開卡、宣告等查證）。**決定**：A。**現況**：決策卡 #494 的查證已在 `df0822ed4`（決策頁第 9 節）交回，兩點都「部分成立」；主會話已把結果（查證一第二層 A／B、查證二三種情境是否進宣告、估時要重估）與開卡提案交給使用者，等使用者決定。**出處**：side chat 轉來的訊息（side chat 之後已封存，原話依轉來的四樣記錄）。 |
 | `v8-arch-gyo2-1211-shell-sync-diff-cards-opened` | 2026-12-11（使用者本人，主會話）。**原話**：「開 shell 和同步差分兩張卡」。**開卡**（決定見 `-1211-open-shell-and-sync-diff-cards`）：「任務卡」shell 命令層（先寫宣告）local_f86327c1（`gyo2-shell-module`，實作等 #490 合併）；「任務卡」同步差分 Diffable＋HitLog（先寫宣告）local_2a57d7a5（`gyo2-sync-diff`）。兩張都從 gyo2 切 worktree，Opus／high。**規則對照**：上一輪由 side chat 訊息觸發時 app 不允許開卡；使用者在主會話說了才開。 |
 | `v8-arch-gyo2-1211-scene-editor-added` | 2026-12-11（使用者本人，主會話）。**原話**：「工具上再加一個場景編輯器。」**記錄**：工具線加「場景編輯器」，放 `feature-lines.zh-Hant.md` 工具線〈更後面〉；範圍、和 voxel_map_editor（地圖）／ui_editor 的分界、排在 T3～T5 的哪裡都未定，未開卡。 |
+| `v8-arch-gyo2-1211-archive-three-research` | 2026-12-11（使用者本人，主會話）。**原話**：「封存三張研究卡」。**封存**：「研究卡」Kernel 同步點的套用順序 local_83da49c2（#489）、「研究卡」Engine 的同步差分機制 local_84702ba8（#493）、「研究卡」工具的操作層與 MCP local_38cd49a6（#492）；三張的 PR 都已合併（`-1211-merge-489-493-492`），最後回報都已對 origin/gyo2 核對。 |
 
 ## 經過
 
