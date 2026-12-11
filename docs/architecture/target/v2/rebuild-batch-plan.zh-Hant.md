@@ -34,6 +34,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 - **驗證**：每批 dev_log 同一變更；突變照 D184（範圍 A，`linux-mutation-declaration.zh-Hant.md` 第 3 節），完整重跑在 Linux 主機（`docker --context gyo-linux`）；L1 只有三平台；改判定寫「改判定的檢證」五點。
 - **工具**：cmake／ninja／gh 用絕對路徑；`gh run watch --interval 60`、同時只開一個；不 sleep 輪詢（背景任務結束會自動通知）；證據放主 checkout `build/evidence/<批次>/`。
 - **最後回報**（新）：PR 合併、主會話通知後，先對 `origin/gyo2` 核對自己列過的殘留與後續（已處理的寫 commit、在〈後續小事〉的寫列、都沒有的列出來），再回報「這張卡做完了，這條線還剩…」；不憑記得的狀態回報。
+- **測試包**（2026-12-11 起，`-1211-package-label`）：PR 貼 `package` label 時，`package-trial.yml` 在 opened／synchronize／reopened／labeled 自動出測試包（Actions artifacts，不建 tag／release、不是必過檢查，新推送取消同 PR 舊的那次）。每次推送都多跑一次打包、吃 API 額度，**只在真的要拿包測的 PR 貼**（工具線、遊戲包），不預設全貼；不貼時照舊 workflow_dispatch。
 
 ## 設計段（2026-11-17 完成）
 
