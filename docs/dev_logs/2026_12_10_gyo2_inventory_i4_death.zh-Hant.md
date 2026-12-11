@@ -8,7 +8,7 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-death 任務卡）。分支 `cl
 
 ## 經過
 
-宣告：[inventory-i4-death-declaration.zh-Hant.md](../architecture/target/v2/inventory-i4-death-declaration.zh-Hant.md)（修訂 1～8）。
+宣告：[inventory-i4-death-declaration.zh-Hant.md](../architecture/target/v2/inventory-i4-death-declaration.zh-Hant.md)（修訂 1～9）；合併前核准：[inventory-i4-death-merge-approval.zh-Hant.md](../architecture/target/v2/inventory-i4-death-merge-approval.zh-Hant.md)。
 
 - 批次 1（`135bb9fd4`）：`death` 規則第 2 版（`items.on_death`），訓練圖的 `death_training.json`（`corpse`），其餘 `keep`。
 - 批次 2（`10ece7133`）：`Corpse`、`LeaveCorpses`（FixedUpdate/PostUpdate，`ItemMoveSet` 內、`MoveItems` 之前）、`ShowPlayers` 對屍體上的件 `Hide`。
@@ -83,4 +83,19 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-death 任務卡）。分支 `cl
   - 跑完後容器與 volume 已清掉。
   - 證據在主 checkout 的 `build/evidence/gyo2-inventory-i4-death/full/i4-death-full/`（`summary.txt`、各段 log）。排除用的清單是 `full-only.txt`。
 - 既有測試改判定的五點：宣告第 6.1 節（實際改到 7 條）。
+- merge gyo2 `ab62079b6` 之後（`955d749de`）：
+  - 本機：logic 122/122、world 313/313（1 skipped）、client 213/213。
+  - 核心 PvP 改前改後（before `ab62079b6`、after `955d749de`；主 checkout `build/evidence/gyo2-inventory-i4-death/ab-merged/`）：
+    - 權威 digest 從第一步就不同。原因是 `Corpse` 排在 `RegisterSearch` 之前，`Searching`、`Revealed` 的登記序號從 19、20 移成 20、21，值沒有變（digest 是 hash(序號, 值) 的和，`Registrations.hpp:249-260`）。這是宣告第 6 節第 2 條預先寫的情況，所以改比結果。
+    - `on_death = keep` 對 before：拿掉 digest 後，三個 arena 整場逐位元相同。
+    - 同一個 binary 的 keep 對 after：每個 session 的第一個差異＝第一個死亡那一步（fall 69、lone 116、net m 225、net c1／c2 231）。
+    - after 對 before 拿掉 digest 時，net c1 的行只有 digest，沒有東西可比，腳本顯示 MISMATCH，實際上不是差異；net c1 由上一項確認。
+  - 突變（D184 的 merge 後重跑；Linux 主機，`container_run.py`）：
+    - 選法：(範圍 A ∩ merge 改到的) 293 條，加上殺它的 `TEST_CASE` 本文被 merge 改到的 4 條（`pvp-i4death-parse-default`、`pvp-loading-no-wait-start`、`pvp-loading-not-shown`、`pvp-loading-not-told`），共 297 條。範圍 A 其餘的沿用上面 488/488 的結果。
+    - head `955d749de`、base `969ec95b8`（與 `origin/gyo2` 的 merge-base）：**297/297 killed，有效**。
+    - 3 段，每段 4.7 CPU、8 GiB，映像同上。種子 2026-12-10 22:58～23:23 UTC；分段 23:23～01:12 UTC，約 1 小時 49 分。每條平均：client 100 秒、world 63 秒、logic 8 秒。
+    - 期間 kernel 卡的 `gyo2-kernel-event-propagation-full-alone` 也在主機上跑，兩邊分 CPU。
+    - 02:55 UTC 這台 Mac 換了網路、連不到主機，等待的程序斷線；容器是背景啟動的，不受影響。主機恢復連線後才取回結果，取回後容器與 volume 已清掉。
+    - 證據在主 checkout 的 `build/evidence/gyo2-inventory-i4-death/full/i4-death-merge/`，清單在 `full/merge-rerun-all.txt`。
+  - L1 三平台：`955d749de` 的 run 48624033661，linux-x64、windows-x64、macos-arm64 與 CI gate 全部通過。
 - L1 三平台：`fe1da81c4` 的 run 48556025060 windows-x64 失敗（MSVC C4456：屍體姿勢的 lambda `pose` 遮住內側的 `pose`，警告基準比對不過），linux、macos 通過；改名 `poseOne`（`c811c0d9d`）後 `3f4e52d54` 的 run 48570313435 三平台與 CI gate 都通過（macos-arm64 第一次因 GitHub 的 runner 容量取不到而 cancelled、沒有執行，只重跑失敗的 job 後通過）。
