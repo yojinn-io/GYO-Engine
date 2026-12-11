@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "engine/base/Assert.hpp"
-#include "engine/render/Bloom.hpp"
 #include "engine/render/ShaderAbi.hpp"
 
 namespace GYO::Engine::Render {
@@ -37,27 +36,14 @@ void Append(std::vector<RenderPass>& phase, RenderCommands& out) {
     phase.clear();
 }
 
-// The passes that put a camera's picture on its target over its viewport, replacing what is there when it is the first
-// camera on the target and blending over it when it is not (Bevy's upscaling, bevy_core_pipeline/src/upscaling/mod.rs:70-78;
-// premultiplied, as the picture holds: its draws start on transparent black, so a resolved or filtered edge is colour
-// times coverage, which straight alpha would darken again; Q-D2R-1 A): Hdr, its tonemapping; Hdr and Fxaa, its tonemapping into its picture of
-// bytes (whole: FXAA reads around each pixel), then its FXAA pass; Fxaa alone, its FXAA pass; else (Msaa alone) the copy
-// pass (render-pipeline D declaration 2.3 point 2).
+// The pass that puts a camera's current picture on its target over its viewport, replacing what is there when it is
+// the first camera on the target and blending over it when it is not (Bevy's upscaling,
+// bevy_core_pipeline/src/upscaling/mod.rs:70-78; premultiplied, as the picture holds: its draws start on transparent
+// black, so a resolved or filtered edge is colour times coverage, which straight alpha would darken again; Q-D2R-1 A).
 void AppendOutput(const ExtractedCamera& camera, const bool first, RenderShaders& shaders, RenderCommands& out) {
-    const CameraPicture& picture = *camera.picture;
-    const PixelRect viewport = PixelsOf(camera.computed.viewport);
     const BlendMode blend = first ? BlendMode::Opaque : BlendMode::Premultiplied;
-    if (camera.hdr && camera.fxaa) {
-        GYO_ASSERT(picture.tonemapped && "a camera with Hdr and Fxaa has the bytes its tonemapping writes (CameraPictures)");
-        out.passes.push_back(TonemappingPass(shaders, picture.colour, *picture.tonemapped, std::nullopt, camera.tonemapping, camera.grading, BlendMode::Opaque));
-        out.passes.push_back(FxaaPass(shaders, *picture.tonemapped, camera.target, viewport, *camera.fxaa, blend));
-    } else if (camera.hdr) {
-        out.passes.push_back(TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, camera.grading, blend));
-    } else if (camera.fxaa) {
-        out.passes.push_back(FxaaPass(shaders, picture.colour, camera.target, viewport, *camera.fxaa, blend));
-    } else {
-        out.passes.push_back(CopyPass(shaders, picture.colour, camera.target, viewport, blend));
-    }
+    const ColourSpace space = camera.hdr ? ColourSpace::Linear : ColourSpace::Encoded;
+    out.passes.push_back(OutputPass(shaders, *CurrentPicture(camera), space, camera.target, PixelsOf(camera.computed.viewport), blend));
 }
 
 // The passes between a camera's phases where what it draws on changes (SurfaceOf): leaving its multisampled picture,
@@ -131,9 +117,6 @@ void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, Render
             const auto phase = static_cast<CameraPhase>(k);
             AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);
             on = SurfaceOf(phase);
-            if (phase == CameraPhase::PostProcess) {
-                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));
-            }
             Append(phases[phase], out);
         }
         AppendSurfaceChange(camera, on, PhaseSurface::Target, first, shaders, out);
@@ -144,10 +127,27 @@ std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, const Camera
     if (!camera.picture) return camera.target;
     switch (SurfaceOf(phase)) {
     case PhaseSurface::Multisampled: return camera.picture->multisampled.value_or(camera.picture->colour);
-    case PhaseSurface::Picture: return camera.picture->colour;
+    case PhaseSurface::Picture: return CurrentPicture(camera);
     case PhaseSurface::Target: return camera.target;
     }
     return camera.target;
+}
+
+std::optional<TextureId> CurrentPicture(const ExtractedCamera& camera) noexcept {
+    if (!camera.picture) return std::nullopt;
+    if (camera.secondCurrent) return camera.picture->second;
+    return camera.picture->colour;
+}
+
+std::optional<PostProcessWrite> TakePostProcessWrite(ExtractedCamera& camera, CameraPictures& pictures, RenderTextures& textures) {
+    if (!camera.picture) return std::nullopt;
+    CameraPictures::Picture* held = pictures.Of(camera.entity);
+    GYO_ASSERT(held != nullptr && held->picture.colour == camera.picture->colour && "a camera's picture is the one CameraPictures holds for it");
+    const TextureId second = TakeSecondPicture(*held, textures);
+    camera.picture->second = second;
+    const PostProcessWrite write = camera.secondCurrent ? PostProcessWrite{second, camera.picture->colour} : PostProcessWrite{camera.picture->colour, second};
+    camera.secondCurrent = !camera.secondCurrent;
+    return write;
 }
 
 PassFullscreen TonemappingPass(RenderShaders& shaders, const TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
@@ -157,16 +157,38 @@ PassFullscreen TonemappingPass(RenderShaders& shaders, const TextureId picture, 
     return pass;
 }
 
-PassFullscreen FxaaPass(RenderShaders& shaders, const TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
-                        const Fxaa& fxaa, const BlendMode blend) {
+PassFullscreen FxaaPass(RenderShaders& shaders, const TextureId picture, const ColourSpace space, std::optional<TextureId> output,
+                        std::optional<PixelRect> viewport, const Fxaa& fxaa, const BlendMode blend) {
     PassFullscreen pass = FullscreenPass(shaders, ShaderAbi::kFxaaFragmentSource, picture, std::move(output), std::move(viewport), blend);
-    SetParameters(pass, ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThreshold), static_cast<std::uint8_t>(fxaa.edgeThresholdMin)));
+    SetParameters(pass, ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThreshold), static_cast<std::uint8_t>(fxaa.edgeThresholdMin),
+                                                    space == ColourSpace::Linear));
     return pass;
 }
 
 PassFullscreen CopyPass(RenderShaders& shaders, const TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
                         const BlendMode blend) {
     return FullscreenPass(shaders, ShaderAbi::kCopyFragmentSource, picture, std::move(output), std::move(viewport), blend);
+}
+
+PassFullscreen OutputPass(RenderShaders& shaders, const TextureId picture, const ColourSpace space, std::optional<TextureId> output,
+                          std::optional<PixelRect> viewport, const BlendMode blend) {
+    if (space == ColourSpace::Encoded) return CopyPass(shaders, picture, std::move(output), std::move(viewport), blend);
+    return FullscreenPass(shaders, ShaderAbi::kOutputLinearFragmentSource, picture, std::move(output), std::move(viewport), blend);
+}
+
+std::optional<PassFullscreen> CameraTonemappingPass(RenderShaders& shaders, ExtractedCamera& camera, CameraPictures& pictures, RenderTextures& textures) {
+    if (!camera.hdr || camera.tonemapping == Tonemapping::Method::None) return std::nullopt;
+    const std::optional<PostProcessWrite> write = TakePostProcessWrite(camera, pictures, textures);
+    if (!write) return std::nullopt;
+    return TonemappingPass(shaders, write->source, write->destination, std::nullopt, camera.tonemapping, camera.grading, BlendMode::Opaque);
+}
+
+std::optional<PassFullscreen> CameraFxaaPass(RenderShaders& shaders, ExtractedCamera& camera, CameraPictures& pictures, RenderTextures& textures) {
+    if (!camera.fxaa) return std::nullopt;
+    const std::optional<PostProcessWrite> write = TakePostProcessWrite(camera, pictures, textures);
+    if (!write) return std::nullopt;
+    const ColourSpace space = camera.hdr ? ColourSpace::Linear : ColourSpace::Encoded;
+    return FxaaPass(shaders, write->source, space, write->destination, std::nullopt, *camera.fxaa, BlendMode::Opaque);
 }
 
 } // namespace GYO::Engine::Render

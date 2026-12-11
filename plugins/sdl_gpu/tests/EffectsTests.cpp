@@ -276,8 +276,7 @@ TEST_CASE("sdl_gpu effects: Add on a Hdr camera's picture adds light: two overla
     Quad(pass, 0, 0, 6, 8, kGrey, R::BlendMode::Add);
     Quad(pass, 2, 0, 8, 8, kGrey, R::BlendMode::Add);
     commands.passes.push_back(std::move(pass));
-    commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::None, R::ViewColorGrading{},
-                                                 R::BlendMode::Opaque));
+    AppendTonemapped(commands, picture, picture, R::Tonemapping::Method::None, R::ViewColorGrading{});
     const Picture p = c.Frame(commands);
     REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
     const std::uint8_t sum = Byte(M::EncodeSrgb(2.0F * M::DecodeSrgb(64.0F / 255.0F)));

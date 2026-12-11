@@ -161,6 +161,7 @@ struct Curve {
 TEST_CASE("sdl_gpu hdr: light past 1 on a Rgba16Float picture comes out of each curve as the CPU's bytes, within one") {
     HdrCase c;
     const R::TextureId picture = c.HdrPicture();
+    const R::TextureId mapped = c.HdrPicture();
     // 4.0 grey (the acceptance's stimulus), a bright saturated colour, a dark one; all exact in 16-bit floats.
     constexpr std::array<std::array<float, 4>, 3> kLight{{{4.0F, 4.0F, 4.0F, 1.0F}, {4.0F, 1.0F, 0.25F, 1.0F}, {0.5F, 0.25F, 0.125F, 1.0F}}};
     constexpr std::array<Curve, 6> kCurves{{{Method::None, "[gh-curve-none]"},
@@ -173,7 +174,7 @@ TEST_CASE("sdl_gpu hdr: light past 1 on a Rgba16Float picture comes out of each 
         for (const std::array<float, 4>& light : kLight) {
             R::RenderCommands commands;
             commands.passes.push_back(Light(picture, light));
-            commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, curve.method, R::ViewColorGrading{}, R::BlendMode::Opaque));
+            AppendTonemapped(commands, picture, mapped, curve.method, R::ViewColorGrading{});
             const Picture p = c.Frame(commands);
             const R::Color8 expected = GYO::Test::Tonemapping::TonemapToBytes(curve.method, {light[0], light[1], light[2]}, light[3]);
             CHECK_MESSAGE(p.tally.skippedDraws == 0, std::string(curve.tag) << " drawn: " << p.tally.lastRefusal);
@@ -182,7 +183,7 @@ TEST_CASE("sdl_gpu hdr: light past 1 on a Rgba16Float picture comes out of each 
     }
 }
 
-TEST_CASE("sdl_gpu hdr: the tonemapping pass reads the picture at its own pixels, inside its viewport only") {
+TEST_CASE("sdl_gpu hdr: the output pass reads the picture at its own pixels, inside its viewport only") {
     HdrCase c;
     const R::TextureId picture = c.HdrPicture();
     R::RenderCommands commands;
@@ -192,7 +193,8 @@ TEST_CASE("sdl_gpu hdr: the tonemapping pass reads the picture at its own pixels
     commands.passes.push_back(std::move(into));
     commands.passes.push_back(On(std::nullopt, R::Color8{0, 255, 0, 255}));
     // Over the right half: pixel x shows the picture's x (stretched over the viewport, x 6 would show the picture's 5).
-    commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, R::PixelRect{4, 0, 4, 8}, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
+    // Method None: the output pass alone (the tonemapping writes the whole picture, so only the output pass has a viewport).
+    AppendTonemapped(commands, picture, picture, Method::None, R::ViewColorGrading{}, R::PixelRect{4, 0, 4, 8});
     const Picture p = c.Frame(commands);
     CHECK_MESSAGE(p.Near(0, 0, 4, 8, R::Color8{0, 255, 0, 255}), "[gh-viewport-only] outside its viewport the target is as it was");
     CHECK_MESSAGE((p.Near(4, 0, 6, 8, R::Color8{255, 0, 0, 255}) && p.Near(6, 0, 8, 8, R::Color8{0, 0, 255, 255})),
@@ -215,7 +217,7 @@ TEST_CASE("sdl_gpu hdr: the unlit 3D pass and a clear on a picture, through no c
     R::RenderCommands hdr;
     hdr.passes.push_back(On(picture, kClear));
     hdr.passes.push_back(Scene(picture, kColour));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
+    AppendTonemapped(hdr, picture, picture, Method::None, R::ViewColorGrading{});
     const Picture through = c.Frame(hdr);
     CHECK_MESSAGE(through.tally.skippedDraws == 0, "[gh-unlit-drawn] " << through.tally.lastRefusal);
     CHECK_MESSAGE(through.Near(0, 0, 4, 8, kColour), "[gh-unlit-linear] the unlit colour stands on the picture for its light");
@@ -232,7 +234,7 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
     R::Pass2D into = On(picture, R::Color8{0, 0, 0, 255});
     Quad2D(into, Rect{0, 0, 8, 8}, kColour);
     flat.passes.push_back(std::move(into));
-    flat.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
+    AppendTonemapped(flat, picture, picture, Method::None, R::ViewColorGrading{});
     const Picture p = c.Frame(flat);
     CHECK_MESSAGE(p.Near(0, 0, 8, 8, kColour), "[gh-2d-linear] a 2D pass's colour stands on the picture for its light");
     // The same bytes in an sRGB texture (sampled as linear light) and in a bytes texture, each times white in a 2D pass
@@ -247,7 +249,7 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
         R::RenderCommands solid;
         solid.passes.push_back(On(picture, R::Color8{0, 0, 0, 255}));
         solid.passes.push_back(Scene(picture, R::Color8{255, 255, 255, 255}, texture));
-        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
+        AppendTonemapped(solid, picture, picture, Method::None, R::ViewColorGrading{});
         const Picture q = c.Frame(solid);
         CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
         CHECK_MESSAGE(q.Near(0, 0, 4, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
@@ -258,7 +260,7 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
         R::Pass2D sampled = On(picture, R::Color8{0, 0, 0, 255});
         Quad2D(sampled, Rect{0, 0, 8, 8}, R::Color8{255, 255, 255, 255}, texture);
         solid.passes.push_back(std::move(sampled));
-        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::ViewColorGrading{}, R::BlendMode::Opaque));
+        AppendTonemapped(solid, picture, picture, Method::None, R::ViewColorGrading{});
         const Picture q = c.Frame(solid);
         CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
         CHECK_MESSAGE(q.Near(0, 0, 8, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
@@ -392,10 +394,19 @@ TEST_CASE("sdl_gpu hdr: the tonemapping pass grades as Bevy's ColorGrading befor
     }
     HdrCase c;
     const R::TextureId picture = c.HdrPicture();
+    const R::TextureId mapped = c.HdrPicture();
     for (const GradingCase& g : cases) {
         R::RenderCommands commands;
         commands.passes.push_back(Light(picture, g.light));
-        commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, g.method, R::ViewColorGradingOf(g.grading), R::BlendMode::Opaque));
+        if (g.method == Method::None) {
+            // A camera runs no tonemapping pass for None (AppendTonemapped), but the curve's None branch is every
+            // shader's that tonemaps (a material's tonemapping in its shader): the pass given None takes it.
+            commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, mapped, std::nullopt, g.method, R::ViewColorGradingOf(g.grading),
+                                                         R::BlendMode::Opaque));
+            commands.passes.push_back(R::OutputPass(TestShaderNames(), mapped, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
+        } else {
+            AppendTonemapped(commands, picture, mapped, g.method, R::ViewColorGradingOf(g.grading));
+        }
         const Picture p = c.Frame(commands);
         REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
         const R::Color8 expected = CG::GradeToBytes(g.method, {g.light[0], g.light[1], g.light[2]}, g.grading);

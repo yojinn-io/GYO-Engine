@@ -117,6 +117,10 @@ enum class RenderTargetFormat : std::uint8_t {
     // One 16-bit float: data a compute pass writes and samples (SSAO's depth chain and its occlusion, C declaration 5.3
     // point 4; Bevy's R16Float, bevy_pbr/src/ssao/mod.rs:306-315,553-555). Sampled as stored.
     R16Float,
+    // Two 16-bit floats: a camera's motion prepass (render-pipeline D declaration 3.3 point 8; Bevy's
+    // MOTION_VECTOR_PREPASS_FORMAT, bevy_core_pipeline/src/prepass/mod.rs:60), each pixel's motion in uv units. Data:
+    // sampled as stored.
+    Rg16Float,
 };
 
 // What the colours on a target stand for (render-pipeline declaration 16.8): the one rule every pass on it follows, a
@@ -140,7 +144,8 @@ enum class ColourSpace : std::uint8_t {
     case RenderTargetFormat::Depth: return ColourSpace::Encoded;
     case RenderTargetFormat::Rgba16Float:
     case RenderTargetFormat::Rgb10a2Unorm:
-    case RenderTargetFormat::R16Float: return ColourSpace::Linear;
+    case RenderTargetFormat::R16Float:
+    case RenderTargetFormat::Rg16Float: return ColourSpace::Linear;
     }
     return ColourSpace::Encoded;
 }

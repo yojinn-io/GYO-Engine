@@ -6839,8 +6839,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;",
-   "replace": "        if (focus == id && own != 0) shown.fits = true;",
+   "find": "            shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;",
+   "replace": "            shown.fits = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pu-prompt"
@@ -7411,7 +7411,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/Config.cpp",
-   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != 1) throw std::runtime_error(\"version is not 1\");\n",
+   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != version) throw std::runtime_error(\"version is not \" + std::to_string(version));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "config: a missing key*",
@@ -13216,8 +13216,8 @@
     "inventory-i4-move-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "            moved->in = tree.InOf(op.holder);\n            moved->slot = op.slot;\n",
-   "replace": "",
+   "find": "        moved->in = into.InOf(holder);\n        moved->slot = slot;\n",
+   "replace": "        (void)moved;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: in one step each request sees*",
    "expect": "pvp-i4m-ledger"
@@ -13229,7 +13229,7 @@
     "inventory-i4-move-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "    if (op.holder == op.item || tree.Within(op.holder, op.item)) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
+   "find": "    if (op.holder == op.item || (&into == &source && into.Within(op.holder, op.item))) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a container is not put into itself*",
@@ -13242,7 +13242,7 @@
     "inventory-i4-move-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "    if (tree.DepthOf(op.holder) + tree.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
+   "find": "    if (into.DepthOf(op.holder) + source.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a container is not put into itself*",
@@ -13310,7 +13310,7 @@
    "find": "        if (plan.into == 0 && BaseWeaponRules(step.rules, item) != nullptr) {",
    "replace": "        if (BaseWeaponRules(step.rules, item) != nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item requests: E picks up a pack*",
+   "cases": "world: item requests: E at a pack*",
    "expect": "pvp-i4m-wield-in-pack"
   },
   {
@@ -13728,6 +13728,227 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: the leg that takes the carried items*",
    "expect": "pvp-legs-hand-in"
+  },
+  {
+   "id": "pvp-i4s-reveal-all",
+   "what": "a search reveals every item left at its first step, not one a step",
+   "guards": [
+    "inventory-i4-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (const K::EntityId item = NextUnrevealed(order, revealed.Read(), holder); item != 0) revealed->Add(holder, item);\n",
+   "replace": "        for (const K::EntityId item : order) {\n            if (!revealed.Read().Has(holder, item)) revealed->Add(holder, item);\n        }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-reveal-all"
+  },
+  {
+   "id": "pvp-i4s-order",
+   "what": "the search reveals the holder's items in the reverse of slot order",
+   "guards": [
+    "inventory-i4-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (found != held.end()) order.push_back(found->id);\n",
+   "replace": "        if (found != held.end()) order.insert(order.begin(), found->id);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-order"
+  },
+  {
+   "id": "pvp-i4s-no-death-stop",
+   "what": "a dead player's search goes on",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);",
+   "replace": "Searchable(*rules, ground, holder);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-no-death-stop"
+  },
+  {
+   "id": "pvp-i4s-no-reach-stop",
+   "what": "a search goes on out of the holder's reach",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            stays = *within;\n",
+   "replace": "            (void)*within;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-no-reach-stop"
+  },
+  {
+   "id": "pvp-i4s-forget",
+   "what": "a search that stops forgets what it revealed",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            searching.Get() = Searching{};\n",
+   "replace": "            searching.Get() = Searching{};\n            revealed->items.clear();\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-forget"
+  },
+  {
+   "id": "pvp-i4s-keep-root",
+   "what": "what was revealed is kept after the item leaves its holder or the holder is picked up",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-i4s-take-unrevealed",
+   "what": "an item of the searched holder is reached whether revealed or not",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? ItemAccess::Revealed : ItemAccess::Unrevealed;\n",
+   "replace": "        return ItemAccess::Revealed;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp-i4s-take-unrevealed"
+  },
+  {
+   "id": "pvp-i4s-reach-any-search",
+   "what": "an actor not searching reaches the tree of a holder something was revealed to it under",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    const K::EntityId holder = step.players.Get<Searching>(actor)->holder;\n",
+   "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    const K::EntityId holder = step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().first;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-reach-any-search"
+  },
+  {
+   "id": "pvp-i4s-show-all",
+   "what": "what lies in a holder on the ground is shown to every connection",
+   "guards": [
+    "inventory-i4-search-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            } else if (found != nullptr && found->Has(root, item)) {\n",
+   "replace": "            } else if (true) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-show-all"
+  },
+  {
+   "id": "pvp-i4s-reveal-shared",
+   "what": "a connection is shown what was revealed to any player",
+   "guards": [
+    "inventory-i4-search-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const Revealed* found = player != 0 ? revealed.Get<Revealed>(player) : nullptr;\n",
+   "replace": "        const Revealed* found = nullptr;\n        for (const K::EntityId any : revealed.Entities()) {\n            if (!revealed.Get<Revealed>(any)->items.empty()) found = revealed.Get<Revealed>(any);\n        }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-reveal-shared"
+  },
+  {
+   "id": "pvp-i4s-public-state",
+   "what": "Searching is sent to every connection, not only its player's",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        net.Replicate<Searching>(\"Searching\", SearchingCodec(), {.privateComponent = true});\n",
+   "replace": "        net.Replicate<Searching>(\"Searching\", SearchingCodec());\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-public-state"
+  },
+  {
+   "id": "pvp-i4s-no-spawn-budget",
+   "what": "the Match's net is not given match.json's spawn bytes",
+   "guards": [
+    "inventory-i4-search-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        net.SpawnBytesPerTick(options.spawnBytesPerTick);\n",
+   "replace": "        (void)options.spawnBytesPerTick;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the Match's limit*",
+   "expect": "pvp-i4s-spawn-budget"
+  },
+  {
+   "id": "pvp-i4s-put-unrevealed",
+   "what": "what an actor puts into the holder it searches is not revealed to it",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (searched) step.players.GetMut<Revealed>(actor)->Add(into.Holder(), entry.id);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what a player puts*",
+   "expect": "pvp-i4s-put-unrevealed"
+  },
+  {
+   "id": "pvp-i4s-e-picks",
+   "what": "E at a container on the ground picks it up though the actor is not searching it",
+   "guards": [
+    "inventory-i4-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-e-picks"
+  },
+  {
+   "id": "pvp-i4s-no-start",
+   "what": "E at a container on the ground neither picks it up nor begins its search",
+   "guards": [
+    "inventory-i4-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-start"
+  },
+  {
+   "id": "pvp-i4s-drop-taken",
+   "what": "an item E took off the ground in a step is dropped by a request of the same step (left both held and on the ground)",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (step.taken.contains(op.item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up is not dropped*",
+   "expect": "pvp-i4s-drop-taken"
+  },
+  {
+   "id": "pvp-i4s-put-on-unrevealed",
+   "what": "an item put onto a slot of the searched holder whose item is not revealed is merged or told SlotTaken",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (there != nullptr && there->id != op.item && &into != &own && !revealed.Has(into.Holder(), there->id)) {\n        return MoveOutcome{ItemRefusal::NotRevealed, 0};\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp-i4s-put-on-unrevealed"
   }
  ]
 }

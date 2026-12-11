@@ -230,8 +230,7 @@ TEST_CASE("sdl_gpu fog: fogEnabled off, or no DistanceFog, draws as without fog;
         Quad(pass, 0);
         commands.passes.push_back(std::move(pass));
         if (picture) {
-            commands.passes.push_back(R::TonemappingPass(TestShaderNames(), *picture, std::nullopt, std::nullopt, R::Tonemapping::Method::None,
-                                                         R::ViewColorGrading{}, R::BlendMode::Opaque));
+            AppendTonemapped(commands, *picture, *picture, R::Tonemapping::Method::None, R::ViewColorGrading{});
         }
         return c.Frame(commands);
     };
@@ -354,8 +353,7 @@ BloomRun RunBloom(const R::Bloom& bloom, const float light, const R::PixelRect v
     commands.passes.push_back(Clear(picture));
     commands.passes.push_back(Constant(picture, {light, light, light, 1.0F}, R::PixelRect{8, 8, 1, 1}));
     for (R::PassFullscreen& pass : R::BloomPasses(TestShaderNames(), camera)) commands.passes.push_back(std::move(pass));
-    commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::None, R::ViewColorGrading{},
-                                                 R::BlendMode::Opaque));
+    AppendTonemapped(commands, picture, picture, R::Tonemapping::Method::None, R::ViewColorGrading{});
     BloomRun run;
     run.drawn = c.Frame(commands, kBloomSize);
     REQUIRE_MESSAGE(run.drawn.tally.skippedDraws == 0, run.drawn.tally.lastRefusal);

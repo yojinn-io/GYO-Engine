@@ -29,6 +29,7 @@ inline Engine::Render::RenderFrameReceipt AllDoneReceipt(const Engine::Render::R
         const R::PassWrites writes = R::WritesOf(pass);
         if (writes.colour && writes.colourTarget) receipt.RecordDrawn(*writes.colourTarget);
         if (writes.depthTarget) receipt.RecordDrawn(*writes.depthTarget);
+        for (const R::TextureId other : writes.others) receipt.RecordDrawn(other);
     }
     return receipt;
 }

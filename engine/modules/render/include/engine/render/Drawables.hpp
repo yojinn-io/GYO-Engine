@@ -609,6 +609,40 @@ struct SkinPose final {
     std::vector<Math::Matrix4> nodes;
 };
 
+// Temporal anti-aliasing (render-pipeline D declaration section 3, Design Invariant RD-31; Bevy's
+// bevy_anti_alias/src/taa).
+//
+// On a Camera3d: temporal anti-aliasing (Bevy's TemporalAntiAliasing, taa/mod.rs:114-130). The camera's 3D passes are
+// drawn with its projection moved by a subpixel offset that changes every frame (Halton(2, 3), 8 of them), its prepass
+// writes each pixel's motion, and a TAA pass first in its PostProcess phase blends its picture with the history of the
+// frames before, reprojected by the motion. It stands for Bevy's required TemporalJitter, MipBias, DepthPrepass and
+// MotionVectorPrepass: the camera draws a depth prepass. Not drawn on a camera with Msaa above Off (counted: Bevy asks
+// for Msaa::Off).
+struct TemporalAntiAliasing final {
+    static constexpr bool kInSummary = false;
+    // true: the history is let go and this frame starts it again (a camera cut; Bevy's reset). world_render sets it back
+    // to false at the start of the frame after the one that drew with it (as TargetUpdate::Once). A camera given the
+    // component starts with it.
+    bool reset = true;
+};
+
+// The entity's GlobalTransform as the frame before left it (Bevy's PreviousGlobalTransform,
+// bevy_pbr/src/prepass/mod.rs:221): world_render writes it at the start of each frame, on every entity with a Mesh3d,
+// while a camera of the World has TemporalAntiAliasing (one with none yet is given the current one). A TAA camera's
+// prepass takes the motion of each instance from it. Not the author's to write.
+struct PreviousGlobalTransform final {
+    static constexpr bool kInSummary = false;
+    Math::Matrix4 matrix{};
+};
+
+// The entity's SkinPose as the frame before left it, written as PreviousGlobalTransform is, on every entity with a
+// Mesh3d and a SkinPose: a TAA camera's prepass skins the mesh with it a second time for its motion (Bevy keeps the
+// joints of the frame before, bevy_pbr/src/render/skin.rs:69-85; GYO skins on the CPU).
+struct PreviousSkinPose final {
+    static constexpr bool kInSummary = false;
+    std::vector<Math::Matrix4> nodes;
+};
+
 // Visibility (big-map declaration section 13; after bevy_camera's visibility: Aabb in primitives.rs, NoFrustumCulling
 // in visibility/mod.rs:318, VisibilityRange in visibility/range.rs:80). The visibility Module's CheckVisibility decides,
 // per camera, which entities with an Aabb or a VisibilityRange it does not see and writes them into the camera's

@@ -473,8 +473,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                continue;",
-      "replace": "                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
+      "find": "        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
+      "replace": "        bool ended = false;\n        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            if (ended) return;\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                ended = true;\n                return;",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "ui_text_field: a field whose binding is gone"
@@ -486,8 +486,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                continue;",
-      "replace": "                continue;",
+      "find": "            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
+      "replace": "            if (!resolved) {\n                return;",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-no\\-preview\\-fallback\\]"
@@ -564,7 +564,7 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.skipped = std::move(frame.skipped);\n",
+      "find": "        state.skipped = std::move(layout.value().skipped);\n",
       "replace": "",
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
@@ -994,8 +994,8 @@
         "ui-wrap-binding-declaration 3.2"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
-      "replace": "            if (!resolved.value()) {\n                (*this)(element.children, parent, parentClip, position);\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
+      "find": "            if (!resolved.value()) return;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
+      "replace": "            if (!resolved.value()) {\n                (*this)(node, parent, parentClip, position);\n                return;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: visible false*",
       "expect": "\\[ui\\-visible\\-children\\]"
@@ -1007,8 +1007,8 @@
         "ui-wrap-binding-declaration 3.2"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            if (!resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
-      "replace": "            if (!resolved.value()) {\n                skipped.push_back({element.id, position.index, RuntimeError(UiFailureCode::RuntimeState, \"hidden\")});\n                continue;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
+      "find": "            if (!resolved.value()) return;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
+      "replace": "            if (!resolved.value()) {\n                skipped.push_back({element.id, position.index, RuntimeError(UiFailureCode::RuntimeState, \"hidden\")});\n                return;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: visible false*",
       "expect": "\\[ui\\-visible\\-not\\-skipped\\]"
@@ -1176,8 +1176,8 @@
         "ui-wrap-binding-declaration 3.7"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            if (!resolved || !resolved.value()) continue;\n            const ResolvedElement& shown = *resolved.value();",
-      "replace": "            if (!resolved) continue;\n            const ResolvedElement shown = resolved.value().value_or(ResolvedElement{child.rect.position, {}});",
+      "find": "            if (!resolved || !resolved.value()) return;\n            const ResolvedElement& shown = *resolved.value();",
+      "replace": "            if (!resolved) return;\n            const ResolvedElement shown = resolved.value().value_or(ResolvedElement{child.rect.position, {}});",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: fit_content sizes a panel*",
       "expect": "\\[ui\\-fit\\-panel\\-"
@@ -1215,7 +1215,7 @@
         "ui-wrap-binding-declaration 3.7"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "                if (size < 0.0F) continue;\n",
+      "find": "                if (size < 0.0F) return;\n",
       "replace": "",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: a breaking text of a width below zero*",
@@ -1241,8 +1241,8 @@
         "ui-wrap-binding-declaration 3.7"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            const float height = width < 0.0F ? 0.0F : sizer.Size(element, shown, position, 1, parent.height, width);",
-      "replace": "            const float height = sizer.Size(element, shown, position, 1, parent.height, width);",
+      "find": "                width < 0.0F ? 0.0F : sizer.Size(element, node, shown, position, 1, parent.height, width);",
+      "replace": "                sizer.Size(element, node, shown, position, 1, parent.height, width);",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: a breaking text of a width below zero*",
       "expect": "a breaking text of a width below zero"
@@ -1259,6 +1259,163 @@
       "target": "gyo_ui_tests",
       "cases": "ui_layout: a breaking text of a width below zero*",
       "expect": "a breaking text of a width below zero"
+    },
+    {
+      "id": "ui-nodes-rows-not-trimmed",
+      "what": "a list's rows past its binding's length are kept",
+      "guards": [
+        "ui 4.6",
+        "declaration 3.4"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "    for (std::size_t index = *count; index < have; ++index) {",
+      "replace": "    for (std::size_t index = have; index < have; ++index) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-list\\-tail\\]"
+    },
+    {
+      "id": "ui-nodes-invalid-spawned",
+      "what": "a document that does not validate spawns its canvas",
+      "guards": [
+        "UI-3"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (document != nullptr && Ui::UiDocumentCodec::Validate(*document)) canvas = FindCanvas(*document, root.canvas);",
+      "replace": "if (document != nullptr) canvas = FindCanvas(*document, root.canvas);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-invalid\\]"
+    },
+    {
+      "id": "ui-nodes-unrooted-kept",
+      "what": "the elements of an entity that is no longer a root stay",
+      "guards": [
+        "declaration 3.2"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (isRoot(node.root)) continue;\n",
+      "replace": "        continue;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-unrooted\\]"
+    },
+    {
+      "id": "ui-nodes-canvas-change-ignored",
+      "what": "another canvas does not spawn the elements again",
+      "guards": [
+        "declaration 3.2"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "(document == nullptr || root.canvas == spawnedCanvas)",
+      "replace": "(document == nullptr || true)",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-canvas\\]"
+    },
+    {
+      "id": "ui-nodes-reload-old-kept",
+      "what": "spawning again leaves the old elements",
+      "guards": [
+        "declaration 3.2"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (auto gone = DespawnElements(world, root.id); !gone) return gone;\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-reload\\]"
+    },
+    {
+      "id": "ui-layout-reads-unwritten",
+      "what": "the layout does not write what an element read into its UiNodeReads",
+      "guards": [
+        "declaration 3.6"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "                nodeReads.GetMut<Ui::UiNodeReads>(element.node).Get() = std::move(reads[i]);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-list\\-reads\\]"
+    },
+    {
+      "id": "ui-layout-computed-stale",
+      "what": "an element no longer laid out keeps its last UiComputedNode",
+      "guards": [
+        "declaration 3.3"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        const Ui::UiComputedNode next = found != laidOut.end() ? found->second : Ui::UiComputedNode{};",
+      "replace": "        if (found == laidOut.end()) return;\n        const Ui::UiComputedNode next = found->second;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_*",
+      "expect": "."
+    },
+    {
+      "id": "ui-compose-unordered",
+      "what": "the root's elements are drawn against their draw order",
+      "guards": [
+        "declaration 3.3"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "    for (const Kernel::EntityId id : state.stack) {",
+      "replace": "    for (const Kernel::EntityId id : std::vector<Kernel::EntityId>(state.stack.rbegin(), state.stack.rend())) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-master\\-draws\\]|\\[ui\\-draw\\-order\\]"
+    },
+    {
+      "id": "ui-layout-rows-past-count",
+      "what": "the same-frame query lays out rows past the list's length",
+      "guards": [
+        "UI-10"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "if (at != nullptr && at->index < count) visit(at->index, row);",
+      "replace": "if (at != nullptr) visit(at->index, row);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: the same-frame query*",
+      "expect": "\\[ui\\-layout\\-query\\-rows\\]|ui_layout: the same\\-frame query gives"
+    },
+    {
+      "id": "ui-layout-skipped-kept",
+      "what": "a root's skipped elements are not cleared before the layout",
+      "guards": [
+        "ui 4.6"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        state.skipped.clear();\n        state.stack.clear();\n        const std::optional<CameraView> camera",
+      "replace": "        state.stack.clear();\n        const std::optional<CameraView> camera",
+      "target": "gyo_ui_tests",
+      "cases": "ui_world: an element whose binding*",
+      "expect": "\\[ui\\-world\\-skipped\\-this\\-frame\\]"
+    },
+    {
+      "id": "ui-layout-stack-kept",
+      "what": "the draw-order stack is not cleared before the layout (last frame's elements drawn again)",
+      "guards": [
+        "declaration 3.3"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        state.stack.clear();\n        const std::optional<CameraView> camera",
+      "replace": "        const std::optional<CameraView> camera",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-draw\\-order\\]|\\[ui\\-list\\-items\\]"
+    },
+    {
+      "id": "ui-nodes-rerooted-stale",
+      "what": "a root again with the same document keeps the state of the elements it had",
+      "guards": [
+        "UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (!isRoot(id) && (state.spawnedDocument != nullptr || !state.nodes.empty())) unrooted.push_back(id);",
+      "replace": "        (void)id; (void)state;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_nodes:*",
+      "expect": "\\[ui\\-nodes\\-(un)?rooted(\\-again)?\\]"
     }
   ]
 }
