@@ -1,6 +1,6 @@
 # 事前宣告：Kernel 同步點照淨結果套用（`v8-arch-gyo2-kernel-net-result`）
 
-**修訂 0**（2026-12-11）。Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話 `local_cb825af5` 開出，回報主會話）。分支 `claude/gyo2-kernel-net-result-449edd`，draft PR 開向 `gyo2`；宣告與之後的實作同一條功能線、同一張 PR。
+**修訂 1**（2026-12-11；修訂 0 的敵對式檢查的處理在第 13 節，主會話補充的〈後續小事〉三列在第 9.1 節）。Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話 `local_cb825af5` 開出，回報主會話）。分支 `claude/gyo2-kernel-net-result-449edd`，draft PR 開向 `gyo2`；宣告與之後的實作同一條功能線、同一張 PR。
 
 **上段**（`agents/navigator.md`）：改 Kernel 同步點的套用語意，碰 Design Invariants（DI-KS 9）、已決定的規格條文（spec F.2、F-13、K.3 第 4、12 項）、entity-store DI 4。
 
@@ -42,7 +42,7 @@
 | P4 | **Q4＝A**：I4 的 `step.taken`→`OutOfReach` 留著，當遊戲規則 | 同上 | 本卡不動遊戲層 |
 | P5 | **查證一第二層＝A**：A 只 Spawn(X)、B 只 Despawn(X)、沒寫先後時，結果看登記順序、不列 TieBreaks；寫成已知限制；不給 Despawn 加衝突邊 | 使用者 2026-12-11（HANDOFF `:1139`） | 第 5.9 節、第 6 節 LIM-10 |
 | P6 | 一個 tick＝一次 commit，只送淨結果，不寫特例 | 使用者 2026-11-30（`v8-arch-gyo2-net-tick-as-commit`，HANDOFF `:585`） | P1、P3 的理由；本卡用它判斷沒有被決定到的邊角（第 10 節） |
-| P7 | 同一個同步點裡「先刪再生」同 id＝重新加入（替換） | 使用者 2026-11-11（`-sync-order-keep`，HANDOFF `:47`） | 淨結果下照舊成立（決策頁 9.3 #1） |
+| P7 | 同一個同步點裡「先刪再生」同 id＝重新加入（替換） | 使用者 2026-11-11 定（HANDOFF `:47` `-sync-order-keep`，該列 2026-11-14 記、帶 11-11 的原話） | 淨結果下照舊成立（決策頁 9.3 #1） |
 | P8 | 生成拒絕：丟那一筆、留計數、給理由；同一個記錄者留第一筆、兩個記錄者全丟 | 使用者 2026-11-15（HANDOFF `:79`、`:83`、`:89`） | 第 5.4 節（本卡要補定義的地方） |
 | P9 | 連帶刪除（DI-KS 32）、關係批 Q3（本階段拿掉或覆寫來源的實體，不由目標的 despawn 處理） | 使用者 2026-11-29 | 本卡**不改**（第 5.5 節）；要改就停（第 12 節） |
 | P10 | Serial（LIM-2）；(planPos, recSeq) 一次套用內唯一 | K.3 第 14 項；spec F.1 | 走法是全序、三平台相同 |
@@ -88,7 +88,11 @@ flecs 與 bevy_replicon 的行號抽查過；Bevy 的行號本文讀過（`6a911
 
 ### 5.1 單位與範圍
 
-- **一次套用**：同步點的第 0 步、第 1～7 步、清空輪的每一輪、一次當場改、一次 `Restore`，各是一次套用，各走一次。跨套用不合併（現況：「同步點的兩次套用各自判」，DI-KS 9；P6 的「一次 commit」在 Kernel 裡就是一次套用）。
+- **一次套用**：同步點的第 0 步、第 1～7 步、清空輪的每一輪、一次當場改、一次 `Restore`，各是一次套用，各走一次。跨套用不合併（現況：「同步點的兩次套用各自判」，DI-KS 9）。
+- **這把使用者「一個 tick＝一次 commit」在 Kernel 裡落成「一次套用＝一次 commit」**（N7）。一個 tick 裡有不只一次套用的地方，跨套用的「先生再刪」照舊是兩次 commit：
+  - **巢狀 run**（DI-KS 19：記下的變更在記它的那張 schedule 的同步點套用）。例（`NestedRunTests.cpp:362` 的形狀）：外層 Early 記 `SpawnWithId(5)`、Driver 跑內層 Tick、內層 Kill 記 `Despawn(5)` → 內層同步點先套 Despawn（5 還不存在，沒有作用），外層同步點後套 Spawn，5 活著。
+  - **hook 佇列**（第 0 步屬上一窗，spec F.8 取捨 2）與**清空輪**（每一輪一次完整的套用，F-12）。
+  - 不合併的理由：各個同步點、各輪的先後是使用者定過的（DI-KS 19、F-12；巢狀同 id 的重新加入，使用者 11-15 定「不是 Engine 應該考慮的事」，`-nested-same-id-respawn-not-engine`）；要合併就得讓內層同步點等外層，等於改 DI-KS 19。本卡不做；寫進第 6 節的條文（範圍）。
 - **鍵**：每個實體 id 的紀錄（Spawn、Despawn、Insert、Remove）照 (planPos, recSeq) 排成一列。Resource（第 7 步）本來就照記錄先後，不動。`Trigger` 不動。
 - **第 2 步不動**（第 5.5 節說明為什麼可以）。走法放在第 2 步之後、第 3 步之前。
 
@@ -102,7 +106,7 @@ flecs 與 bevy_replicon 的行號抽查過；Bevy 的行號本文讀過（`6a911
 | E2 | **Despawn**：活著 → 變成不存在，那個身分上還沒套用的格紀錄全部作廢。不存在 → 沒有作用（冪等，照舊）。舊身分被刪的，照舊在第 2 步銷毀（OnRemove 先全部再銷毀，連帶刪除照舊）。 |
 | E3 | **Spawn**：不存在 → 接受，成為新身分，格的起點是 bundle；之前那個身分的格紀錄不帶過來。活著 → 拒絕，理由照第 5.4 節。 |
 | E4 | **Insert／Remove**：活著 → 記到那一格（第 5.3 節）。不存在 → Insert 丟棄並計入 `DroppedMissingEntity`；Remove 沒有作用。 |
-| E5 | **終點**：最後是舊身分 → 照第 5.3 節的格淨結果套用。最後是某個新身分 → 第 4 步生成它（bundle 依格淨結果過濾），格的後續紀錄在第 5 步。最後不存在、而途中的新身分都被刪掉（幽靈）→ 什麼都不做：不生成、不取 stamp、不跑 hook／observer、不補初始值、不算「這個同步點生成過」、不留拒絕紀錄（照 Q2＝A 的同一個道理：沒有人看過它）。 |
+| E5 | **終點**：最後是舊身分 → 照第 5.3 節的格淨結果套用。最後是某個新身分 → 第 4 步生成它（bundle 依格淨結果過濾），格的後續紀錄在第 5 步。最後不存在、而途中的新身分都被刪掉（幽靈）→ 什麼都不做：不生成、不取 stamp、不跑 hook／observer、不補初始值、不算「這個同步點生成過」；幽靈自己那筆 Spawn 不留拒絕紀錄（照 Q2＝A 的同一個道理：沒有人看過它）。走到時因為 id 活著而被拒的**其他** Spawn 照第 5.4 節留紀錄——例：新 id，同一個記錄者 Spawn{a}、Spawn{b}、Despawn → {a} 是幽靈、不留；{b} 留 `IdSpawnedTwice`（它被記下時 {a} 活著，是重複生成的訊號）。 |
 
 **四種情形**（決策頁 9.3 的表；同一個記錄者、同一次套用）：
 
@@ -130,6 +134,7 @@ flecs 與 bevy_replicon 的行號抽查過；Bevy 的行號本文讀過（`6a911
 - **「替換」保留今天的 hook 次數**：今天 Remove→Insert 同一格（格原本在）會跑 OnRemove 再 OnAdd（第 3 步拿掉、第 5 步當新格加上）。只取「最後一筆」會把它變成覆寫、少掉兩次 hook——那是本批沒被決定的行為改變，所以分出「替換」。這和 11-30 的四種（生成、刪除、改了、替換）同形。
 - 新身分的格：bundle 那一格被後面的 Remove 拿掉 → bundle 不寫那一格（Q1＝C「含 spawn 的 bundle 裡那一格」）；被後面的 Insert 蓋過 → 照今天，第 4 步寫 bundle、第 5 步覆寫（同一個 stamp，只算一次加上）。新身分的格沒有被通知過，所以 Remove→Insert 也是「加上」，不是「替換」。
 - 關係的來源格（DI-KS 31、5b）走同一條：被淨結果作廢的 Insert 不進 `attaches`；留下來的照現行 5b。
+- **初始值 5a 照舊在淨結果之後跑**，規則不改：這次套用新加上的請求格會補它的目標格，目標格已經在就不動。所以「格原本有 T、同一窗 Insert 一個新的請求格 R（宣告 R→T）、再 Remove(T)」→ 第 3 步拿掉 T、5a 又補回 T 的初始值（OnRemove、OnAdd 各一次）。這和今天相同，不是本批造成的；照記錄先後看，T 應該不在。要改就是改初始值的規則（Q2 只定了「淨結果為零的格不補」），不在本卡（第 10 節第 7 點；登記〈後續小事〉）。
 
 ### 5.4 生成拒絕 F-13 的範圍（決策頁 9.4；要使用者看的三種情境）
 
@@ -183,7 +188,7 @@ flecs 與 bevy_replicon 的行號抽查過；Bevy 的行號本文讀過（`6a911
 
 - 計：Insert 走到時實體不存在（E4）。包含「Despawn 之後的 Insert」（今天也計，`WorldTests.cpp:541`）、「id 從沒存在過」（`SpawnRejectTests.cpp:670`）、**「先 Insert、後 Spawn 同一個新 id」**（今天 Insert 會落在生成的實體上，本批之後丟棄並計數——第 10 節第 3 點）。
 - 不計：Insert 之後被同一個身分的 Despawn 作廢（「先加後刪」）。今天這種會計（第 2 步先刪、第 5 步找不到）；本批之後它和「先加後拿」同類，是淨結果，不是「找不到實體」。
-- 既有的五個計數案（`HookFlushTests.cpp:749`、`ExecutorTests.cpp:1083`、`SpawnRejectTests.cpp:670`、`WorldTests.cpp:541`、`NestedRunTests.cpp:374`）都是「刪除在前、或不同的套用」，讀起來判定不變（未執行）。
+- 既有的六個計數案（`HookFlushTests.cpp:749`、`ExecutorTests.cpp:1083`、`SpawnRejectTests.cpp:670`、`WorldTests.cpp:541`、`NestedRunTests.cpp:374`、`ImmediateChangeTests.cpp:565`）都是「刪除在前、不同的套用、或當場改的單筆」，讀起來判定不變（未執行）。
 
 ### 5.8 決定性、指紋、摘要、回滾、複製
 
@@ -200,9 +205,10 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 | 情形 | 今天 | 本批之後 |
 |---|---|---|
 | A 只 Spawn(X)、B 只 Despawn(X)（使用者核准的那一種） | 不論先後都相同 | B 在前：替換或存在；A 在前：舊 id 不存在（`IdAlive`）、新 id 不存在（幽靈） |
-| A 記 Insert(X)、B 記 Despawn(X)、Spawn(X)（重新加入） | 不論先後，Insert 都落在新的 X | A 在前：Insert 作廢；B 在前：落在新的 X |
+| A 記 Insert(X, c)、B 記 Despawn(X)、`SpawnWithId(X)`（重新加入），c 不在 B 的 bundle 型別裡（在的話兩者衝突、列 TieBreaks） | 不論先後，Insert 都落在新的 X | A 在前：Insert 作廢；B 在前：落在新的 X |
+| A 記 Insert(X)、B 只記 Despawn(X)（舊 X） | 不論先後：X 不在，計 `DroppedMissingEntity` 一次 | X 都不在（摘要相同）；只有計數不同：A 在前不計（先加後刪，第 5.7 節）、B 在前計一次 |
 
-第二列是同一個原因（Despawn 沒有衝突邊）帶出的，使用者核准時看的是第一列；本卡把它併進同一條限制，不另外加衝突邊（理由同 P5）。
+第二、三列是同一個原因（Despawn 沒有衝突邊）帶出的，使用者核准時看的是第一列；本卡把它們併進同一條限制，不另外加衝突邊（理由同 P5）。第三列只影響診斷計數，不影響 World。
 
 另有一種不是 Despawn 造成、但形狀相同的：A 記 Insert(Y, c)、B 記 `SpawnWithId(Y)`、c 不在 B 的 bundle 型別裡。兩者不衝突，A 在前時 Insert 丟棄（E4）、B 在前時落在 Y。今天 `games/`、`engine/modules/` 沒有延後的 `SpawnWithId`（`git grep` 過），沒有實例。一併寫進 LIM-10。
 
@@ -249,6 +255,7 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 - C-8 Spawn{c:1}→Remove(c)→Insert(c:2) → c＝2，一次 OnAdd。
 - C-9 關係來源格：Insert(`ChildOf`)→Remove → 目標側沒有變（stamp 不動，DI-KS 30）。
 - C-10 I4 的形狀（拿掉 A、加上 B、拿掉 B、加上 A）→ 只有 A。
+- C-11 **分階段仍在**：同一個 System 依序記 Insert(E1, c)、Remove(E2, c)、Despawn(E3)（三個不同的實體，記錄順序和階段順序相反）→ hook 的紀錄是 E3 的 OnRemove、E2 的 OnRemove、E1 的 OnAdd（照階段，不照記錄）。守「淨結果只收斂同一個鍵，不把套用變成逐筆」。
 
 實體層：
 - E-1～E-4 第 5.2 節四種情形（含 hook 的紀錄與 `RejectedSpawns()`）。
@@ -268,7 +275,7 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 限制（LIM-10，`[net-limit-…]`）：
 - L-1 A 只 Spawn(X)、B 只 Despawn(X)：兩種登記順序的結果不同，`TieBreaks` 不列這一對——釘住限制本身，限制解除時改判定。
 
-既有測試不改判定、但標題要改字面的：`SpawnRejectTests.cpp:772`「the despawn applies first」→「recorded first」（判定不變）。
+既有測試 `SpawnRejectTests.cpp:772`（`ZoneBDespawnsE`、`ZoneCSpawnsE` 兩個 System 沒寫先後、不衝突，`:285`～`:292`）：本批之後它就是 LIM-10 第一列的實例——現在的登記順序是 Despawn 在前，所以判定不變，但它守的是「登記順序剛好是這樣時的替換」。做法：判定不改，案名改成「…: recorded first by registration order, the despawn applies, then the spawn」，並在同一個變更裡把突變 `ks-s8-sync-despawn-vs-zone-c-insert-dropped` 的 `cases`（`mutations.json:5146`，現在綁舊案名）改成新案名；「先刪再生＝替換」本身改由同一個 System 的 `:346` 與 E-1 守。
 
 ### 7.2 改判定的檢證：`SkeletonTests.cpp:330`～`:348`
 
@@ -284,16 +291,18 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 1. **守的性質**：骨架層級的「一個同步點怎麼套用同一個 System 裡相反的兩筆紀錄」。今天守的是「分階段，不照記錄先後」（11-14 決定的驗證案）；之後守的是「照記錄先後取淨結果」（Q1＝C、Q3＝B）。
 2. **放鬆的面**：「Insert 永遠贏 Remove」「Spawn 永遠贏 Despawn」不再被任何案例守——這兩條是被使用者 12-11 的決定取代的性質，不是要繼續守的。
 3. **收緊的面**：多斷言「沒有 hook」（幽靈與先加後拿的格不被通知，Q2＝A 與 E5）；前半多斷言「沒有拒絕紀錄」（新 id 的幽靈不是錯誤）。
-4. **放鬆的性質由誰繼續守**：分階段本身（despawn → remove → spawn → insert 的 hook 先後）由 J-32 的「despawn then spawn with the same id」子案（`WorldTests.cpp:521`～`:543`，hook 的紀錄 `remove-mode:3 … add-tag:8`）與 C-3、E-1 繼續守；「先刪再生＝替換」由 `SpawnRejectTests.cpp:346`、`:772` 與 E-1 守。
+4. **放鬆的性質由誰繼續守**：分階段本身（不同的鍵照 despawn → remove → spawn → insert 的階段套用，不照記錄先後）由新案 C-11 守（記錄順序和階段順序相反，斷言 hook 照階段）；J-32 的「despawn then spawn with the same id」子案（`WorldTests.cpp:521`～`:543`）只守「despawn 依 EntityId 升冪」，記錄順序和階段順序一致，守不住分階段（敵對式檢查 S3）。「先刪再生＝替換」由同一個 System 的 `SpawnRejectTests.cpp:346` 與 E-1 守（`:772` 是 LIM-10 的實例，不拿來守，第 7.1 節末）。
 5. **依據與證據位置**：HANDOFF `v8-arch-gyo2-1211-kernel-sync-net-result`（使用者原話在那一列）；決策頁第 9.2 節第 4 點（「前後兩半一次改判定，不改兩次」）。證據放主 checkout `build/evidence/v8-arch-gyo2-kernel-net-result/`（新舊判定的 diff、跑的測試名與結果、相關突變的結果）。
 
 **實跑後若發現預期外要改判定的案例**（決策頁 5.2 第 5 點的風險）：實作第 1 步改完先跑 `kernel.*` 全部與 `object_fps_pvp` 的 world 測試；每一個預期外的改判定都停下，照上面五點寫好交主會話，核准後才改。
 
 ### 7.3 突變（D184 範圍 A；`docs/architecture/plans/kernel/scripts/mutations.json`）
 
-- **find 落在要改的範圍的既有突變**：第 3 步 4 個、第 4 步 55 個、第 5 步 11 個，共 70 個（`World.cpp:1047`～`:1232`；本文實數，決策頁的「18 個」只數了第 3、5 步與第 4 步寫 bundle 那幾行）。逐一對照：find 字串仍在且語意相同 → 留；字串變了 → 改 find，`expect` 仍要命中原本的案例；原本守的那一行不存在了 → 退役並寫理由（退役清單放證據資料夾）。第 2 步的 35 個與 5b 以後的不動（程式不動），照 D184 不重跑。
+- **find 落在要改的範圍的既有突變**：70 個突變（第 3 步 4、第 4 步 55、第 5 步 11，以 find 第一次出現的行歸步；去掉相同的 find 字串是 65 個，敵對式檢查的數法）。範圍 `World.cpp:1047`～`:1232`；決策頁的「18 個」只數了第 3、5 步與第 4 步寫 bundle 那幾行。實作時以改完後 find 的實際落點重數一次。逐一對照：find 字串仍在且語意相同 → 留；字串變了 → 改 find，`expect` 仍要命中原本的案例；原本守的那一行不存在了 → 退役並寫理由（退役清單放證據資料夾）。第 2 步的 35 個與 5b 以後的不動（程式不動），照 D184 不重跑。
 - **新增**（前綴 `net-`，約 10 個）：格淨結果改回「Remove 先」；「替換」當成覆寫（少 OnRemove／OnAdd）；幽靈照樣生成；幽靈跑 OnAdd；Despawn 不作廢之前的格紀錄（Insert 落在新身分）；走法用窗開始時的活著（不是走到那一筆時）；兩個記錄者改成照位置；N1 不留紀錄；`DroppedMissingEntity` 把作廢的也算進去；連帶刪除的實體起點當成活著。
-- 本機跑：新增的、改過 find 的、殺它的測試被改的（`SkeletonTests.cpp` 那一案）。合併前在 Linux 主機背景完整重跑一次（`docker --context gyo-linux`）。
+- **改 `cases` 的**：`ks-s8-sync-despawn-vs-zone-c-insert-dropped`（第 7.1 節末，案名改字面）。
+- **〈後續小事〉第 173 列的 5 條 wrong_failure**（第 9.1 節）。
+- 本機跑：新增的、改過 find 或 `cases` 的、殺它的測試被改的（`SkeletonTests.cpp` 那一案）、第 173 列的 5 條。合併前在 Linux 主機背景完整重跑一次（`docker --context gyo-linux`）。
 
 ### 7.4 受け入れ判定
 
@@ -309,16 +318,16 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 
 | 子批 | 內容 | 實作者 | 審查／檢證 | 估時 |
 |---|---|---|---|---|
-| K1 | 淨化一段、第 3～5 步改讀（第 5.10 節）；先跑既有全套看有沒有預期外的改判定 | Opus／high（本卡） | — | 1.5 天 |
+| K1 | 淨化一段、第 3～5 步改讀（第 5.10 節）；先跑既有全套看有沒有預期外的改判定；〈後續小事〉第 266 列（第 9.1 節） | Opus／high（本卡） | — | 1.75 天 |
 | K2 | 第 7.1 節新案例、第 7.2 節改判定 | Opus／high | 改判定的檢證：Opus／high（本卡自己寫五點，主會話核對） | 1 天 |
-| K3 | 第 7.3 節：70 個既有突變的對照與更新、約 10 個新增、本機範圍 A | Opus／high | — | 1.5 天 |
+| K3 | 第 7.3 節：70 個既有突變的對照與更新、約 10 個新增、本機範圍 A；〈後續小事〉第 173 列的 5 條 | Opus／high | — | 2 天 |
 | K4 | 第 6 節條文與文件、dev_log、合併前核准頁 | Opus／medium | — | 0.5 天 |
 | K5 | L1 三平台、Linux 完整重跑突變（背景）、設計審查、純淨 Code Review、修正一輪 | — | 設計審查 Opus／high（唯讀子 agent）；純淨 Code Review **Fable／high**（`pure-code-reviewer`，機制級，`agents/navigator.md`） | 1 天 |
-| | | | **合計** | **5.5 天（範圍 5～7 天）** |
+| | | | **合計** | **6.25 天（範圍 5.5～7.5 天）** |
 
 - **上段**：全部子批都在上段（Kernel 核心、DI-KS 9）。不用小模型。xhigh 本卡不預定使用；若 K1 的決定性需要局部調查，先問主會話。
-- **為什麼比 2.5～4 天多**：(1) F-13 的判定改寫（第 5.4 節）——第 4 步有 55 個突變，決策頁沒數到；(2) 格層多出「替換」一種（保留 hook 次數）；(3) 實體層的計數規則、連帶刪除的起點、`Restore` 與當場改的確認；(4) 條文多了 entity-store DI 4、world 頁、LIM-10。
-- **時間盒子**：任一子批超過它估時的 1.5 倍，或單一問題超過 2 h，停下回報。全卡以 7 天為上緣，超過 10.5 天必停。
+- **為什麼比 2.5～4 天多**：(1) F-13 的判定改寫（第 5.4 節）——第 4 步有 55 個突變，決策頁沒數到；(2) 格層多出「替換」一種（保留 hook 次數）；(3) 實體層的計數規則、連帶刪除的起點、`Restore` 與當場改的確認；(4) 條文多了 entity-store DI 4、world 頁、LIM-10；(5) 主會話補進來的〈後續小事〉兩列（+0.75 天）。
+- **時間盒子**：任一子批超過它估時的 1.5 倍，或單一問題超過 2 h，停下回報。全卡照估時 6.25 天算，超過約 9.4 天（1.5 倍）停下回報。
 
 ---
 
@@ -327,6 +336,14 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 - **同步差分卡**（`local_2a57d7a5`，net Module 的 `Diffable`，研究頁 `research/net-sync-diff-research.zh-Hant.md` 修訂 1；它的宣告在寫，本卡沒讀到）：**沒有互相依賴的設計**。它接的是 net Module 的帳本（`PeerLedger`、`changedMask` 看 stamp）與 `Net::ApplyDiff`（System 當場寫值，不經同步點的紀錄），研究頁第 5.2 節也寫明 Kernel 不加網路專用的東西。本卡改的只是「哪些延後紀錄會被套用」：幽靈與先加後拿的格不留 stamp（不會被送，正是 11-30 的「先生再刪不送」），「替換」照舊更新 `added`（它的 `DiffHistory` 會照 replicon 的規則清歷史、送整份，和今天相同）。單向的關係：net 依賴 Kernel 的 stamp 規則，本卡不改 stamp 規則。這一段會轉給同步差分卡核對。
 - **I4 卡**：Q4＝A，遊戲層不動。`OutOfReach` 那一案（`SearchTests.cpp:177`～`:208`）判定不變。
 - **picking P2、shell Module、工具線**：不碰 Kernel 的套用路徑，沒有關係。
+
+### 9.1 〈後續小事〉裡寫著「下一次動 Kernel 的批」的三列（主會話 2026-12-11 補充 brief）
+
+| 列 | 內容 | 這次做不做 | 理由與做法 |
+|---|---|---|---|
+| 第 173 列 | #481 完整重跑的 5 條 wrong_failure（基點就有）：`td-adv-onremove-hooks-of-one-component-reversed`、`td-adv-onremove-only-first-hook-of-a-component`（expect 是舊值）；`obs-unregistered-silent`（SIGSEGV）；`we-j12-fetch-side-effect`、`ks-diks15-code-without-text`（macOS clang killed、Linux gcc 14 wrong_failure） | **做**（K3） | 原文就寫「下次動 kernel 突變目錄的卡」，K3 正是。前兩條先重現 `1/4` 再改 expect；`obs-unregistered-silent` 改 replace，讓突變體不取空指標，改不成就退役並寫理由；後兩條各給 1 h 查 clang／gcc 的差，查不出就照現況記下、不加 `platforms`。改 expect、`platforms` 或退役都算改判定，五點寫在證據資料夾，合併前核准頁列表。+0.5 天 |
+| 第 266 列 | `RejectedSpawn` 的當場回傳值（`ImmediateOutcome::rejected`，`Executor.cpp:641`、`:654`～`:660`；`rejectedSpawns_` 在 `ApplyImmediateRecords` 跑完 hook 輪之後才比）把 hook 輪也算進去 | **做**（K1） | 和本卡的生成拒絕在同一條路上。照 KR 對 `ChildOf` 的做法（`Executor.cpp:816` 的 `relationshipsAfterChange`：變更本身套完、hook 輪之前取值），改成只看這一筆。照 AGENTS §2-5：先寫重現的失敗測試（當場生成被接受、它的 OnAdd hook 在 hook 輪生成一個活著的 id → 今天回傳值錯報 `IdAlive`），再修。+0.25 天 |
+| 第 267 列 | `Detail::Relationships` 和 `Derive` 的旗標重疊（`Context.hpp:71`～`:86`：`Derive::Nothing` 與 `Relationships::Mode::Restore` 說的是同一件事） | **不做** | 拿掉其中一個要改第 2 步的 `expandLinked`（`World.cpp:973`）、`path`（`:939`～`:941`）與 Executor 的三個呼叫點；本卡宣告第 2 步不動（第 5.5 節），是為了不重開連帶刪除、不重跑第 2 步的 35 個突變。純重構併進行為變更，審查也難讀。留在〈後續小事〉，交下一張動 Kernel 的卡 |
 
 ---
 
@@ -338,6 +355,7 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 4. **「先加後刪」不計入 `DroppedMissingEntity`**（第 5.7 節）。
 5. **OnRemove 讀到原本的值**（C-2）：被淨結果作廢的 Insert 沒有寫過。
 6. 新測試檔名、突變名、`kConsistencyVersion` 加一（決策頁 5.3 末：「實作批自己判的」）。
+7. **初始值 5a 不改**（第 5.3 節末）：淨結果之後照舊補目標格，「新請求格＋拿掉目標格」時目標格被補回。登記〈後續小事〉，觸發條件：第一個依賴「拿掉被宣告補值的格」的功能。
 
 ## 11. 要使用者決定的（動工前核准時一起看）
 
@@ -348,20 +366,42 @@ Despawn 不產生衝突邊（`Params.hpp:717`～`:729`；K.3 第 4 項）。所�
 | N3 | 兩個記錄者、其中一個先刪再生（第 5.4 節） | A 照舊全丟／B 照位置判 | **A** |
 | N4 | 關係的目標是同一次套用的幽靈：子實體（第 5.5 節） | A 照 5b 留下＋拒絕紀錄／B 跟著消失（重開 DI-KS 32）／C＝A＋另開卡 | **C** |
 | N5 | LIM-10 的範圍：查證一第二層核准的那一列，加上同原因的兩列（第 5.9 節） | 同意併成一條／只寫核准的那一列 | **同意** |
-| N6 | 估時 5～7 天、子批與停止條件（第 8、12 節） | 核准／調整 | — |
+| N6 | 估時 6.25 天（5.5～7.5 天）、子批與停止條件（第 8、12 節）、〈後續小事〉三列的處理（第 9.1 節） | 核准／調整 | — |
+| N7 | 淨結果的單位是「一次套用」：巢狀 run、hook 佇列（第 0 步）、清空輪之間不合併，跨同步點的「先生再刪」照舊活著（第 5.1 節） | A 一次套用（推薦；不改 DI-KS 19、F-12）／B 一個 tick 內全部合併（要改 DI-KS 19，超出本卡、另開卡） | **A** |
 
 第 10 節的六點不另外問；有不同意的，核准時指出即可。
 
 ## 12. 停止條件
 
 1. 要改連帶刪除（`World.cpp:955`～`:1045`）或關係批 Q3（`:957`～`:959`、`rewired`）的規則 → 停下回報，不硬做。第 5.5 節的兩點就是為了不碰它們；N4 選 B 時本卡也不做。
-2. 生成拒絕 F-13（`:1067`～`:1154`）：範圍就是第 5.4 節的判定順序與 N1～N3。實作時要改的超出這個範圍（例：明細的形狀、拒絕的理由種類、第 0 步與第 1～7 步的跨套用規則）→ 停下回報。
+2. 生成拒絕 F-13（`:1067`～`:1154`）：範圍就是第 5.4 節的判定順序與 N1～N3。實作時要改的超出這個範圍（例：明細的形狀、拒絕的理由種類、第 0 步與第 1～7 步的跨套用規則本身——「第 0 步生成、仍活著 → 後者丟」不變）→ 停下回報。E-8（第 0 步裡的幽靈不算這個同步點生成過）不是改跨套用規則，是一次套用內淨結果的後果：幽靈從沒活過，所以不進 `spawnedHere`。
 3. 實跑既有測試發現預期外的改判定 → 停，照第 7.2 節五點寫好交核准。
 4. 時間盒子（第 8 節）。
 5. 發現某個 Module 或遊戲層依賴「Insert 贏」「生成勝出」當功能 → 停下回報（決策頁 5.2 第 5 點）。
 
 ---
 
+## 13. 修訂 0 的敵對式檢查怎麼處理
+
+檢查者 Opus／high（general-purpose，唯讀；只給宣告、原要求與程式），沒有 blocker，should 6、nit 7。報告原文放主 checkout `build/evidence/v8-arch-gyo2-kernel-net-result/declaration-check-r0-opus.md`。
+
+| # | 指摘 | 處理 |
+|---|---|---|
+| S1 | 巢狀 run 仍是生成勝出；「一次套用」縮了使用者的「一個 tick」 | 採。第 5.1 節寫明範圍與理由，交使用者 N7 |
+| S2 | 5a 會在淨結果之後補回拿掉的目標格 | 採（寫明）。今天相同、規則不改；第 5.3 節末、第 10 節第 7 點、登記後續 |
+| S3 | 第 7.2 節第 4 點引用的案例守不住分階段 | 採。加 C-11；第 4 點改寫 |
+| S4 | `:772` 本身是 LIM-10 的實例 | 採。不拿它守替換；改案名、寫明 |
+| S5 | 改 `:772` 案名會讓 `ks-s8-…` 選不到案例 | 採。同一個變更改 `cases`（第 7.3 節） |
+| S6 | LIM-10 漏了只影響計數的一種 | 採。第 5.9 節加第三列 |
+| nit | 突變數 70 對 65 | 兩種數法都寫（突變 70、相異 find 65） |
+| nit | 漏了 `ImmediateChangeTests.cpp:565` | 補 |
+| nit | 第 5.9 節第二列漏了 bundle 型別的條件 | 補 |
+| nit | Spawn{a}、Spawn{b}、Despawn 的 {b} 留不留 | E5 寫明：留 `IdSpawnedTwice` |
+| nit | E-8 與停止條件 2 看似矛盾 | 第 12 節第 2 點寫明不是改跨套用規則 |
+| nit | 時間盒子該用估時乘 1.5 | 改（6.25 天 × 1.5 ≈ 9.4 天） |
+| nit | P7 的日期 | 寫明 11-11 定、11-14 記 |
+
 ## 修訂紀錄
 
+- 修訂 1（2026-12-11）：敵對式檢查的處理（第 13 節）；主會話補充的〈後續小事〉三列（第 9.1 節）；N7；估時 6.25 天。
 - 修訂 0（2026-12-11）：初稿。
