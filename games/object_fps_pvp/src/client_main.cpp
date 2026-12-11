@@ -31,7 +31,7 @@
 #include "engine/base/Log.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/ui/UiRoot.hpp"
-#include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/mesh_render/MeshRenderModule.hpp"
 #include "engine/net/NetModule.hpp"
@@ -162,7 +162,7 @@ std::string HitAt(WatchedRoots& roots, WatchedNodes& nodes, const std::optional<
     if (!cursor) return "nothing (the cursor is not known)";
     std::string hits;
     roots.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& state) {
-        if (!state.runtime || !root.acceptsInput) return;
+        if (state.spawnedDocument == nullptr || !root.acceptsInput) return;
         // The root's elements as laid out, in draw order (UiRootState::stack).
         std::vector<Ui::UiEvaluatedElement> layout;
         for (const K::EntityId entity : state.stack) {
@@ -216,12 +216,12 @@ K::SystemResult WatchFrame(K::Res<WT::RealTime> time, K::MessageReader<W::Window
         Log(GYO::Engine::Base::LogLevel::Info, line + at);
     }
     for (const GYO::Engine::Ui::UiAction* action : actions.Read()) Log(GYO::Engine::Base::LogLevel::Info, "ui: " + action->action + at);
-    // A root seen with its runtime last frame and not now (taken away, or its runtime dropped) is forgotten: when it
-    // comes back, its new runtime is told again.
+    // A root seen with its canvas spawned last frame and not now (taken away, or its document dropped) is forgotten:
+    // when it comes back, it is told again.
     std::vector<FrameWatch::Seen> now;
     roots.ForEach([&](const K::EntityId id, const GYO::Engine::Ui::UiRoot& root, const GYO::Engine::Ui::UiRootState& state) {
-        if (!state.runtime) return;
-        const void* document = state.runtime->Document().get();
+        if (state.spawnedDocument == nullptr) return;
+        const void* document = state.spawnedDocument.get();
         const auto seen = std::find_if(watch.Read().laidOut.begin(), watch.Read().laidOut.end(),
                                        [&](const FrameWatch::Seen& s) { return s.root == id && s.canvas == root.canvas; });
         if (seen == watch.Read().laidOut.end()) {

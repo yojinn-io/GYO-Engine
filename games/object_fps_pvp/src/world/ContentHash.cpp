@@ -81,7 +81,10 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
 }
 
-void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) { HashValue(h, v.respawnSeconds); }
+void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) {
+    HashValue(h, v.respawnSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.onDeath));
+}
 
 void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
 

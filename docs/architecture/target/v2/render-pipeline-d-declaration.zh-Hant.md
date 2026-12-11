@@ -138,7 +138,7 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
 ### 1.7 RC
 
 - **RC-D1-1**：bloom 的記憶體成問題 → `RenderTargetFormat::Rg11b10Ufloat`（Bevy 的格式；SDL 有 `R11G11B10_UFLOAT`）。
-- **RC-D1-2**：C1 的方向光陰影合併後 → 霧的散射乘陰影（Bevy `apply_fog` 裡的陰影取樣，`pbr_functions.wesl:866` 起的同一個函式）。
+- **RC-D1-2**：C1 的方向光陰影合併後 → 霧的散射乘陰影（Bevy `apply_fog` 裡的陰影取樣，`pbr_functions.wesl:866` 起的同一個函式）。**已做**（第 6 節，2026-12-10）。
 - **RC-D1-3**：8-bit 輸出的漸層出現色帶 → `DebandDither`（Bevy 的 `screen_space_dither`，`tonemapping.wesl:305`）。
 - **RC-D1-4**：作者要用「能見距離」設霧 → Bevy 的 `FogFalloff::from_visibility*`。
 - **RC-D1-5**：產品要 `camera_render` 而不要後處理、或後處理的 System 多到 `camera_render` 太大 → 分出後處理的 Module（Bevy 的 `bevy_post_process`）。
@@ -615,7 +615,7 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 - **D3 最後**：等 C4、D2 都合併；D1 也先合併，因為 D3 的「目前的畫面」要把 bloom 的輸入換掉（第 3.3 節第 6 點）。
 - 每批動工前先 fetch＋merge `gyo2`（不 rebase、不強推）。卡片沒有理由要排成別的順序。
 
-## 6. RC-D1-2 小宣告：霧的散射照方向光陰影衰減（`v8-arch-gyo2-render-d1-2`，草稿，待主會話核准）
+## 6. RC-D1-2 小宣告：霧的散射照方向光陰影衰減（`v8-arch-gyo2-render-d1-2`；2026-12-10 動工前核准，Q-RC-D1-2-1＝A，使用者「選 A」，HANDOFF `v8-arch-gyo2-1210-rc-d1-2-approve-a`）
 
 Opus／high（上段：ABI——unlit 的 fragment 階段多宣告 view 的貼圖格）。前置：D1（已合併）、C1 的方向光陰影（#417，已合併）、D3（本 PR）。估時 6～9 h。
 
@@ -632,7 +632,7 @@ Engine 的 `StandardMaterial` shader 與 `Fog.hlsli`（作者 include 的同一�
 ### 6.3 設計（卡片判，一題交主會話）
 
 1. `ApplyFog` 的散射迴圈在 `GYO_VIEW_SHADOWS` 下乘 `DirectionalShadow(view, i, worldPosition, normalize(-viewToWorld))`；沒有陰影的燈（`shadow.y` 為 0）`DirectionalShadow` 本來就回 1，不另判。不看 `receivesShadows`（照 Bevy）。沒定義 `GYO_VIEW_SHADOWS` 的 shader（作者自己的、沒宣告陰影貼圖的）照現在不衰減。
-2. **Q-RC-D1-2-1：unlit 也衰減嗎？**
+2. **Q-RC-D1-2-1：unlit 也衰減嗎？**（定：A）
    - **A（建議）**：照 Bevy，`standard_unlit*.frag`（含 dither、decal 的變體）也定義 `GYO_VIEW_SHADOWS`，宣告 view 的貼圖表。代價：unlit 的 ABI 多 view 的貼圖格（`ShaderAbi` 的 unlit 資源數、`[gl-abi-resources]` 跟著改、後端綁 view 的貼圖），`sdl_gpu.linkage` 組數不變（只改 fragment 的資源）。理由：同一片霧裡，lit 和 unlit 的物體後面散射一亮一暗，作者看到的是 Engine 的不一致；Bevy 的 unlit 也是這樣。
    - B：只有 lit 衰減，unlit 不動（偏離 Bevy，寫進偏離表）。代價小，unlit 在陰影裡的霧比 lit 亮。
 3. CPU 參考 `FogReference.hpp` 加陰影係數（每盞一個，測試給定）。
@@ -656,3 +656,18 @@ Engine 的 `StandardMaterial` shader 與 `Fog.hlsli`（作者 include 的同一�
 ### 6.7 停止條件
 
 估時 1.5 倍（13.5 h）、或陰影取樣在 unlit 的 ABI 改動波及 C 段以外的 shader 表時停下回報。
+
+### 6.8 實作後的對照（2026-12-10）
+
+1. **照設計做的**：`Fog.hlsli` 在 `GYO_VIEW_SHADOWS` 下 include `ViewTextures.hlsli` 與 `Shadows.hlsli`，散射每盞乘 `DirectionalShadow(view, i, worldPosition, -direction)`（`-direction`＝`normalize(-viewToWorld)`）；`StandardUnlit.hlsli` 定義 `GYO_VIEW_SHADOWS`，unlit 的六支（含 dither、decal、linear）都讀 view 的陰影。lit 的 `StandardMaterial.hlsli` 本來就定義。
+2. **ABI**：unlit 多讀 view 貼圖格 0（陰影），格位由 shader 工具照讀到的名字給（底色貼圖之後：t1），後端照 `viewTextures` 的位元綁，**沒有改後端或 `ShaderAbi`**；改的是兩個 ABI 判定的期望值（`[gl-abi-resources]`、`[gd-abi-resources]` 的 unlit）。`sdl_gpu.linkage` 的組數不變（只改 fragment 的資源）。第 6.7 節的停止條件（波及 C 段以外的 shader 表）沒碰到。
+3. **判定**：
+   - D1-2-1：`sdl_gpu.fog` 新案，一層的陰影貼圖、遮擋板蓋左半：左半＝陰影 0 的參考（`[gf-shadow-taken]`）、右半＝陰影 1 的參考（`[gf-shadow-lit]`）；燈沒開陰影時全畫面＝陰影 1（`[gf-shadow-none]`）。逐像素 ±2，Mac Metal 實測過；Lavapipe 看 L1。
+   - D1-2-2：`kInstanceNotShadowReceiver` 的 mesh 左半同樣＝陰影 0（`[gf-shadow-not-receiver]`）。
+   - D1-2-3：unlit 同 D1-2-1（`[gf-shadow-unlit]`）。
+   - D1-2-4：測試 shader `test_fog_unshadowed`（include `Fog.hlsli`、不定義旗標）編得過、不讀 view 貼圖、只有 view 的 buffer（`sdl_gpu.shader_data` 的 `[gs-fog-unshadowed]`）。「不衰減」由「不讀陰影」推出，不另畫一案。
+   - 陰影貼圖的 bias 為 0：陰影只由貼圖決定，光的方向只管散射的對齊（測試的前提，寫在案的註解）。
+4. **CPU 參考**：`FogReference.hpp` 的 `Light` 加 `shadow`（預設 1，測試給定），散射乘它。
+5. **突變**（`postprocess_mutations.json`，門檻 4～6，加 4 個，Mac Metal 上全部在預期的判定上殺掉）：`pp-fog-shadow-not-taken`、`pp-fog-shadow-at-camera`、`pp-fog-shadowless-light-dark`、`pp-fog-unlit-unshadowed`。不加的與原因寫在目錄的 description：法線（bias 0 時看不出，有 bias 的場景測的是 C1 的 bias）、看 `receivesShadows`（`ApplyFog` 不拿 instance，錯法要多一個參數，不是一行錯；`[gf-shadow-not-receiver]` 守）、錯燈的索引（案只有一盞燈）。
+6. **DI**：RD-24 補（拿掉 RC-D1-2）、RD-4 補 unlit 讀 view 的陰影。RC 無新增。
+

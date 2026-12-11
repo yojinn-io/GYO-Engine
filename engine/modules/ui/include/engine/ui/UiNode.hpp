@@ -12,6 +12,7 @@
 // None of these is decided state (UiRoot.hpp's reason).
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,13 +21,15 @@
 #include "engine/kernel/Relationship.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/ui/UiDocument.hpp"
-#include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiText.hpp"
 
 namespace GYO::Engine::Ui {
 
 // One element on screen (Bevy's Node): the root it belongs to, a copy of its element in the document without its
-// children and template (those are entities of their own), and, inside a row of a fixed-step list, the row's index.
+// children (those are entities of their own; a list keeps its template, what its rows are spawned from), and, inside a
+// row of a fixed-step list, the row's index (its UiListRow's, written once at the spawn: a row is never renumbered, so
+// an element knows its row without walking up to it).
 // The copy is shared and never written: an author changes an element by putting a whole new UiNode (as Bevy's
 // immutable components are replaced). Its id is element->id.
 struct UiNode final {
@@ -48,7 +51,7 @@ struct UiListRow final {
 };
 
 // Where an element was laid out in the last layout (Bevy's ComputedNode): world_ui's layout System writes it each
-// frame; composition, hits and authors read it. Pixels are the root's viewport's (UiRootState::viewport). shown
+// frame; composition and authors read it (the interaction lays the frame out again with the same query: UiRoot.hpp). Pixels are the root's viewport's (UiRootState::viewport). shown
 // false: left out of the last layout (hidden, left out with a failure, under one that is, or its root not laid out).
 struct UiComputedNode final {
     static constexpr bool kInSummary = false;
@@ -56,6 +59,26 @@ struct UiComputedNode final {
     Math::Rect clipPixels{};
     std::size_t drawOrder{};
     bool shown{};
+};
+
+// The text field being edited (Design Invariant UI-4), on the field's entity while it is edited (Bevy's EditableText
+// is on its text input's entity, bevy_text/src/editing.rs): a copy of the field's binding that lives until it is
+// submitted, cancelled, unfocused, left out of a frame or overtaken by a change of the binding. Only the focused
+// element of a root is edited. Written by world_ui's UpdateUi; composition draws it.
+struct UiEditing final {
+    static constexpr bool kInSummary = false;
+    std::string text;
+    // Bytes, at a code point boundary.
+    std::size_t cursor{};
+    bool selectAll{};
+    // An input method's composition: shown only, never edited or submitted (UI-5).
+    std::string composition;
+    // The composition's caret in bytes of the composition (input's unit); -1 at its end.
+    std::int32_t compositionCursorByte{-1};
+    // The binding's value when the edit began.
+    std::string startValue;
+
+    friend bool operator==(const UiEditing&, const UiEditing&) = default;
 };
 
 // The Queries the layout reads a root's element entities with: the System that asks for a layout passes its own (the
@@ -79,7 +102,7 @@ struct UiNodeQueries final {
                                                UiViewport viewport, UiText& text,
                                                std::vector<UiNodeReads>* reads = nullptr);
 
-// The element as a UiNode holds it: the same without its children and template.
+// The element as a UiNode holds it: the same without its children (a list keeps its template).
 [[nodiscard]] std::shared_ptr<const UiElement> NodeElementOf(const UiElement& element);
 
 // What element reads, in item's list item (null outside a list's template); a failure when a read does not resolve.

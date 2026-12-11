@@ -1,0 +1,27 @@
+{
+  "schema": "gyo.ui_appearance",
+  "version": 1,
+  "text_field": {
+    "caret_width": 0.08,
+    "composition_underline": 0.06,
+    "selection_alpha": 0.35,
+    "inset": 0.04,
+    "placeholder_alpha": 0.6
+  },
+  "text": {
+    "color": "#FFFFFF",
+    "ellipsis": "…",
+    "ellipsis_fallback": "..."
+  },
+  "image": {
+    "tint": "#FFFFFF"
+  },
+  "slider": {
+    "label": [0.04, 0.08, 0.92, 0.48],
+    "track": [0.04, 0.72, 0.92, 0.10],
+    "track_min_height": 2,
+    "thumb_width": 0.14,
+    "thumb_min_width": 6,
+    "thumb_height": 3
+  }
+}

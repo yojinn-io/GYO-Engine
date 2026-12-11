@@ -1,0 +1,44 @@
+#pragma once
+
+// A dead or departing player's items left on a corpse (inventory-i4-death declaration 4.2 to 4.4; integration S13).
+// The death rules say where the items go (sim::DeathRules: items.on_death); a corpse is a new entity
+// holding what the dead held itself, each item in the slot it had, what is inside a container staying in it. One with
+// nothing of its own leaves no corpse.
+//
+//   FixedUpdate/PostUpdate LeaveCorpses  the authority (Match, Local), in ItemMoveSet (after JudgeShots), before
+//                                        MoveItems: each player that died in this step, by ascending id, where the
+//                                        rules say corpse
+// A player that leaves the match by itself dies by the same rule at Main/Update (LeaveAsDead, world/PvpWorld.cpp).
+
+#include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
+#include "world/Wielding.hpp"
+
+#include "engine/base/Result.hpp"
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+
+#include <cstdint>
+#include <string>
+
+namespace object_fps_pvp::world {
+
+namespace O = GYO::Engine::Orchestration;
+
+using CorpseSpawn = K::Spawn<K::Bundle<Corpse>>;
+using CorpseCommands = K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>>;
+
+// Leaves what dead (a player at body, of user) holds itself on a new corpse at tick: on the floor under its feet
+// (GroundUnder), facing as it did, the players' character (0) and its user. The corpse is spawned, then each such item's
+// ItemIn names it with the item's own slot, in one batch, so no step sees an item that is nowhere; what is inside a
+// container goes with the container. Whether a corpse was left: dead holding nothing leaves none.
+[[nodiscard]] GYO::Engine::Base::Result<bool, K::KernelError> LeaveOnCorpse(K::EntityId dead, const PlayerBody& body, std::uint64_t user,
+                                                                            std::uint64_t tick, const Walls& walls, const GameRules& rules,
+                                                                            const HeldQuery& held, const ItemQuery& items, CorpseSpawn& spawn,
+                                                                            CorpseCommands& commands);
+
+// Registers Corpse (decision data, never rolled back; replicated at a net's ends) and LeaveCorpses. After every
+// registration of the core and the scene kinds: their authority numbers and wire ids stay.
+void RegisterCorpses(O::WorldSetup& setup);
+
+} // namespace object_fps_pvp::world

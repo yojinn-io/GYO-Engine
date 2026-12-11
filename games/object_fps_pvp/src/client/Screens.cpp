@@ -57,7 +57,7 @@ K::SystemResult FollowPerformanceOverlay(K::Res<ClientSettings> settings, K::Res
 K::SystemResult WatchDocument(K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> roots, K::Res<WA::AssetView> view,
                               K::ResMut<FrameNotes> notes) {
     roots.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& state) {
-        if (state.runtime && !state.failure && !notes.Read().shown) notes->shown = true;
+        if (state.shown && !state.failure && !notes.Read().shown) notes->shown = true;
         if (!notes.Read().failure.empty()) return;
         if (state.failure) {
             notes->failure = "the document of canvas '" + root.canvas + "': " + state.failure->message;

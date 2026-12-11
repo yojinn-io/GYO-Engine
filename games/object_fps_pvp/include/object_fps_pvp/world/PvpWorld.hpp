@@ -259,7 +259,9 @@ struct PendingHandIn final {
 // other), each user's entry, and the settlements made (by user and request: what was sent, to send it again). And the
 // vacant seats (disconnect-keep-seat declaration 4.2), by user: a player nobody controls, kept for the seat rules'
 // hold_seconds (ExpireVacantSeats), taken over by a connection of its user (with waitForHandIn, once its hand-in names
-// the player's entry: TakeHandIns).
+// the player's entry: TakeHandIns). And the players that leave as dead (their users left the match by themselves:
+// LeaveOnRequest, HandInDesk::Answer), for LeaveAsDead, which takes each in the frame it is noted (one seated in that
+// frame, in the next).
 struct SeatedPlayers final {
     static constexpr bool kInSummary = false;
     std::map<K::EntityId, K::EntityId> byPeer;
@@ -270,6 +272,7 @@ struct SeatedPlayers final {
     std::map<K::EntityId, PendingHandIn> pending;
     std::map<std::uint64_t, HandInEntry> entries;
     std::map<std::uint64_t, std::map<std::uint64_t, CarriedOut>> settled;
+    std::vector<K::EntityId> leavingAsDead;
 };
 
 struct MatchSeats final {
