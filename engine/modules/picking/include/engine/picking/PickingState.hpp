@@ -68,6 +68,8 @@ class StepRun;
 
 class PickingState final {
 public:
+    static constexpr bool kInSummary = false; // built from local input (PointerInput)
+
     // The entities the pointer hovers this frame, topmost first (empty for a pointer never seen).
     [[nodiscard]] std::span<const Hover> Hovered(PointerId pointer) const;
 
@@ -78,6 +80,9 @@ public:
     [[nodiscard]] bool IsHovered(Kernel::EntityId e) const;
     // CSS :active: a button of some pointer was pressed on e and is still held, wherever the pointer is now.
     [[nodiscard]] bool IsPressed(Kernel::EntityId e) const;
+
+    // Some button of the pointer is dragging (Bevy's PointerButtonState::dragging not empty, events.rs:619-640).
+    [[nodiscard]] bool IsDragging(PointerId pointer) const;
 
     // Bevy's PointerCaptureMap (hover.rs:85-110): while captured the pointer hovers e alone; a Release or a Cancel
     // of the pointer ends it.

@@ -1,6 +1,6 @@
 # 事前宣告：picking P2——World 端 `world_picking`（`v8-arch-gyo2-picking-p2`）
 
-更新：2026-12-11（修訂 1：Q1 使用者定「B＋事件共用欄位改繼承」，HANDOFF `v8-arch-gyo2-1211-picking-p2-q1-inherit`；第 4.5 節、PK-4、W7、第 12 節改成已定，P1 `Events.hpp` 改繼承算進本卡）。Owner：架構（GYO2 主會話開的任務卡，使用者 2026-12-11 在主會話說「picking P2 開卡」）。**狀態：等動工前核准；核准前不寫程式。**
+更新：2026-12-11（修訂 1：Q1 使用者定「B＋事件共用欄位改繼承」，HANDOFF `v8-arch-gyo2-1211-picking-p2-q1-inherit`；第 4.5 節、PK-4、W7、第 12 節改成已定，P1 `Events.hpp` 改繼承算進本卡）。Owner：架構（GYO2 主會話開的任務卡，使用者 2026-12-11 在主會話說「picking P2 開卡」）。**狀態：使用者 2026-12-11 動工前核准（HANDOFF `v8-arch-gyo2-1211-picking-p2-start`，原話「核准動工，轉給主會話，下一件」），實作中。**
 屬上段（新 Module 的公開介面、Message／Trigger 的登記、新的資料契約 `gyo.picking_settings`），所以先交宣告。
 
 上層：picking 研究 #479 修訂 9（`research/picking-module-research.zh-Hant.md`）第 4.1～4.6、8 節的 P2 列；P1 宣告（`picking-p1-declaration.zh-Hant.md`，#485 `ad13ecc90`）第 4.5、4.6 節寫給 P2 的部分；Kernel 傳播 #481（`fc46b3666`）。Q1～Q7、Q4-補已由使用者定，本頁不重開。

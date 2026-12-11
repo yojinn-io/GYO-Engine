@@ -35,6 +35,7 @@ struct PointerLocation final {
 
 // One thing a pointer did (Bevy's PointerInput, pointer.rs:284), in the order it happened.
 struct PointerInput final {
+    static constexpr bool kInSummary = false; // a local device's input, as input's Messages (IN-5)
     enum class Action : std::uint8_t { Press, Release, Move, Cancel };
     PointerId pointer;
     PointerLocation location;                       // after the action

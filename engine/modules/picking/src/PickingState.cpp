@@ -54,6 +54,12 @@ bool PickingState::IsPressed(Kernel::EntityId e) const {
     });
 }
 
+bool PickingState::IsDragging(const PointerId pointer) const {
+    const detail::PointerState* state = Find(pointer);
+    return state != nullptr &&
+           std::ranges::any_of(state->buttons, [](const detail::ButtonState& b) { return !b.dragging.empty(); });
+}
+
 void PickingState::Capture(PointerId pointer, Kernel::EntityId e, const HitData& hit) {
     Get(pointer).captured = Hover{.entity = e, .hit = hit};
 }
