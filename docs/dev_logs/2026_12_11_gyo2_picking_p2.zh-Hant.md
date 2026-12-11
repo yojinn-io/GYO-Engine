@@ -134,3 +134,7 @@ macos-arm64、windows-x64 通過（Windows 的重載測試修好了）；linux-x
 
 - 修法照 Kernel 的 `ResourceOptions`（`kernel/Declarations.hpp:33-39`，`{.name = …}` 省略的 `threadBound` 有 `= false`）：`Place` 的三個成員加上 `= {}`。GCC 對有預設初值的成員不警告。
 - 行為不變，突變的 find 都還在，不重跑突變。
+
+## L1 第三次（`ebae3f63b`，run 48774760755）
+
+linux-x64、macos-arm64、windows-x64 全部通過，CI gate success。Q2～Q5 決定後的修改會再跑一次。
