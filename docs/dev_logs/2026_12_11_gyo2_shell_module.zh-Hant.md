@@ -35,8 +35,8 @@ Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開
 
 - 本機（Intel macOS，preset `core`）：`gyo_shell_tests` doctest 24 案、438 條全過；clang 警告 0（測試自己的 `ToString` 原本只在 concept 裡用到而被報 `-Wunneeded-internal-declaration`，加一條 `Base::Describe` 的斷言用到它）。
 - 突變（D184 範圍 A：新 Module 全是新突變、全跑）：`run_mutations.py --catalog tests/common/shell/mutations.json`，**28／28 killed**，每條只在預期的測試失敗時算 killed。證據：主 checkout `build/evidence/v8-arch-gyo2-shell/mutations-step1-4.log`。
-- 本機 `ctest -L cpu`：（結果填在下一個 commit）
-- L1 三平台：（結果填在下一個 commit）
+- 本機 `ctest -L cpu -j8`（全部建置後）：293 個中 291 個過，`gyo_shell_tests` 過。沒過的 2 個是 `gyo_os_tests`、`os.wake_fallback` 的逾時（60 s），單獨重跑也一樣，卡在 OS 的案例 “OS wake signal loses no signal sent while the waiter checks its flag”；當時機器負載 45～59（別的會話在跑）。本 PR 沒改 `engine/core`、`engine/modules/os`，`shell` 也不連 OS；Intel Mac 的事照平台優先順序只記錄、不追。證據：`ctest-cpu-step1-4.log`、`ctest-os-rerun-step1-4.log`。
+- L1 三平台（`5b25a6cf2`，dispatch run 48749552376）：linux-x64、windows-x64、macos-arm64 全綠，CI gate success。
 - Python `jsonschema` 對照（宣告第 7 節第 13 條的本機部分）：**沒跑**（R8）。
 
 ## 剩下的
