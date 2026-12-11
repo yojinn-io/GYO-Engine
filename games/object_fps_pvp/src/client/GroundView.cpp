@@ -33,16 +33,23 @@ K::EntityId OwnHolder(K::World& world) {
     return 0;
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what E would do: start a search
-// of a holder searched (inventory-i4-search declaration 4.8), else pick it up (a holder the own player is searching:
-// picked up whole).
-K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::ResMut<InteractionPrompt> prompt) {
-    if (!prompt.Read().target) return {};
-    const ShownGroundItem* item = shown.Get<ShownGroundItem>(*prompt.Read().target);
+// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what the interaction key would do
+// (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or it does not fit: a
+// holder the own player is searching is picked up whole) and what it is (its name and count).
+K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    if (!card.Read().target) return {};
+    const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
     if (item == nullptr) return {};
-    std::string text = item->search ? "[E] 調べる " + item->name : item->fits ? "[E] 拾う " + item->name : "持ちきれない " + item->name;
-    if (item->count) text += " ×" + std::to_string(*item->count);
-    if (prompt.Read().text != text) prompt->text = std::move(text);
+    const std::string key(kInteractKey.name);
+    const std::optional<std::string> action = item->search ? present::Say(lines->lines, present::UiLine::Search, {{"key", key}})
+                                              : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
+                                                           : present::Say(lines->lines, present::UiLine::PickupFull, {});
+    // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
+    if (!action) {
+        WriteCard(card, {}, {});
+        return {};
+    }
+    WriteCard(card, *action, {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});
     return {};
 }
 
@@ -64,8 +71,8 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.id = id;
         shown.lying = *world.Get<PW::OnGround>(id);
         shown.size = definition.ground.size;
-        shown.color = definition.ground.color;
-        shown.name = definition.id;
+        shown.item = definition.id;
+        shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) {
             shown.search = PW::EStartsSearch(definition, world.Get<PW::Searching>(own), id);
@@ -77,9 +84,13 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     return ground;
 }
 
-void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
+void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std::vector<sim::ItemLook>& looks) {
     std::set<K::EntityId> pictured;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    const auto colorOf = [&](const std::string& item) {
+        const auto found = std::find_if(looks.begin(), looks.end(), [&](const sim::ItemLook& look) { return look.id == item; });
+        return found != looks.end() ? found->color : sim::ItemLook{}.color;
+    };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
         const ShownGroundItem now{item.name, item.count, item.fits, item.search};
@@ -92,7 +103,8 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
             world.Insert(item.id, T::GlobalTransform{T::ToMatrix(at)});
             R::Mesh3d mesh;
             mesh.model = BoxModel(item.size, Math::Vec3{0.5F, 0.0F, 0.5F});
-            mesh.color = R::Color8{byte(item.color.x), byte(item.color.y), byte(item.color.z), 255};
+            const Math::Vec3 color = colorOf(item.item);
+            mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
         } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->search != now.search) {

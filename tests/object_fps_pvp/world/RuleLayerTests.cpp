@@ -7,6 +7,7 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include <filesystem>
@@ -242,12 +243,39 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
-    // The slots inside (inventory-i4-data declaration 4.1): their count, a name, a kind; the colour on the ground is
-    // the picture's, not the rules'.
+    // The slots inside (inventory-i4-data declaration 4.1): their count, a name, a kind.
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.container.push_back({"pack_1", "pack"}); }) != base, "[pvp-rules-digest-item-container] count");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().name = "pack_9"; }) != base, "[pvp-rules-digest-item-container] a name");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().kind = "pouch"; }) != base, "[pvp-rules-digest-item-container] a kind");
-    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.ground.color.x = 0.9F; }) == base, "[pvp-rules-digest-item] the colour is not a rule");
+    // What it reads as (focus-card declaration 3.2): the name's line and text, whether it has a description, the
+    // description's line and text. (Its colour is the look's, which the definition does not hold: InventoryRulesTests
+    // [pvp-item-look-apart].)
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.text = "other"; }) != base, "[pvp-rules-digest-item-name] text");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.line = "item.other.name"; }) != base, "[pvp-rules-digest-item-name] line");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.description = sim::ItemLine{"item.d", "d"}; }) != base,
+                  "[pvp-rules-digest-item-description] whether it has one");
+    {
+        Tables described = shipped;
+        described.items.at(0).description = sim::ItemLine{"item.d", "d"};
+        const auto withDescription = digestOf(shippedMovement, shippedDamage, described);
+        described.items.at(0).description->text = "e";
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != withDescription, "[pvp-rules-digest-item-description] text");
+        described.items.at(0).description = sim::ItemLine{"item.e", "d"};
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != withDescription, "[pvp-rules-digest-item-description] line");
+    }
+    // Each item's own digest (Q1 A): one item's change leaves the others'; the table's order is the rules digest's.
+    {
+        std::vector<std::uint64_t> before;
+        for (const sim::ItemDefinition& each : shipped.items) before.push_back(PW::ItemDigest(each));
+        sim::ItemDefinition changed = shipped.items.at(0);
+        changed.name.text = "other";
+        CHECK_MESSAGE(PW::ItemDigest(changed) != before.at(0), "[pvp-item-digest] its own change");
+        CHECK_MESSAGE(PW::ItemDigest(shipped.items.at(1)) == before.at(1), "[pvp-item-digest] another's stays");
+        CHECK_MESSAGE(before.at(0) != before.at(1), "[pvp-item-digest] two items, two digests");
+        Tables swapped = shipped;
+        std::swap(swapped.items.at(0), swapped.items.at(1));
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, swapped) != base, "[pvp-rules-digest-item-order]");
+    }
     // The shipped survival on the shipped field is these tables (which layer names a kind does not change the digest).
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);

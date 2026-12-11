@@ -1866,6 +1866,7 @@ bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& roo
             item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());
         }
         content.items.push_back(std::move(*item));
+        if (const auto line = sim::LineWithTwoTexts(content.items)) return fail(path, "the line '" + *line + "' has another text in another place");
     }
     // Each kind an item names has a slot to go in: the character's, or one inside any item (inventory-i4-data
     // declaration 4.1). After the whole table: a container may come after the items that go in it.

@@ -2,6 +2,7 @@
 
 #include "client/BoxModel.hpp"
 #include "client/GroundView.hpp"
+#include "client/InteractionView.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/NetModule.hpp"
@@ -21,9 +22,11 @@ namespace N = GYO::Engine::Net;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-std::string DeployPrompt(const world::DeployState& state, const sim::DepartureRules& departure) {
-    if (!departure.together) return "[E] 出発する";
-    return "[E] 出発する（" + std::to_string(state.ready) + "/" + std::to_string(state.needed) + " 人）";
+std::optional<std::string> DeployPrompt(const present::UiLines& lines, const world::DeployState& state, const sim::DepartureRules& departure) {
+    const std::string key(kInteractKey.name);
+    if (!departure.together) return present::Say(lines, present::UiLine::Deploy, {{"key", key}});
+    return present::Say(lines, present::UiLine::DeployTogether,
+                        {{"key", key}, {"ready", std::to_string(state.ready)}, {"needed", std::to_string(state.needed)}});
 }
 
 namespace {
@@ -33,34 +36,39 @@ R::Color8 FixtureColor(const PW::FixtureShape& shape) {
     return R::Color8{byte(shape.color.x), byte(shape.color.y), byte(shape.color.z), 255};
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a deploy gate the Match is sending, what E would do.
-K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::GameRules> rules, K::ResMut<InteractionPrompt> prompt) {
-    if (!prompt.Read().target) return {};
-    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
+// Frame World, Main/Update, before ShowHud: when the focus is a deploy gate the Match is sending, what the interaction key
+// would do.
+K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines,
+                             K::ResMut<FocusCard> card) {
+    if (!card.Read().target) return {};
+    const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);
     if (found == nullptr || found->fixture.kind != FixtureKind::Deploy) return {};
-    const std::string text = found->fixture.deploy ? DeployPrompt(*found->fixture.deploy, rules->tables.departure) : std::string();
-    if (prompt.Read().text != text) prompt->text = text;
+    const std::optional<std::string> action =
+        found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure) : std::nullopt;
+    WriteCard(card, action.value_or(std::string()), {});
     return {};
 }
 
-// When the focus is a fixture of the kind, the prompt says text (what E does there).
-void PromptAt(K::Query<K::Read<ShownFixture>>& shown, K::ResMut<InteractionPrompt>& prompt, const FixtureKind kind, const std::string_view text) {
-    if (!prompt.Read().target) return;
-    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);
+// When the focus is a fixture of the kind, the card's action is the line (what the interaction key does there).
+void PromptAt(K::Query<K::Read<ShownFixture>>& shown, const InterfaceLines& lines, K::ResMut<FocusCard>& card, const FixtureKind kind,
+              const present::UiLine line) {
+    if (!card.Read().target) return;
+    const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);
     if (found == nullptr || found->fixture.kind != kind) return;
-    if (prompt.Read().text != text) prompt->text = std::string(text);
+    WriteCard(card, present::Say(lines.lines, line, {{"key", std::string(kInteractKey.name)}}).value_or(std::string()), {});
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a merchant, what E does (opens its talk: OpenTalk).
-K::SystemResult PromptMerchants(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
-    PromptAt(shown, prompt, FixtureKind::Merchant, kMerchantPrompt);
+// Frame World, Main/Update, before ShowHud: when the focus is a merchant, what the interaction key does (opens its talk:
+// OpenTalk).
+K::SystemResult PromptMerchants(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    PromptAt(shown, *lines, card, FixtureKind::Merchant, present::UiLine::Merchant);
     return {};
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a stash chest, what E does (opens the stash page:
-// OpenStash).
-K::SystemResult PromptStash(K::Query<K::Read<ShownFixture>> shown, K::ResMut<InteractionPrompt> prompt) {
-    PromptAt(shown, prompt, FixtureKind::Stash, kStashPrompt);
+// Frame World, Main/Update, before ShowHud: when the focus is a stash chest, what the interaction key does (opens the
+// stash page: OpenStash).
+K::SystemResult PromptStash(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    PromptAt(shown, *lines, card, FixtureKind::Stash, present::UiLine::Stash);
     return {};
 }
 
