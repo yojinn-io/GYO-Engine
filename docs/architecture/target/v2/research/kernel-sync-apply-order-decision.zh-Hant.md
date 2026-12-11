@@ -4,6 +4,7 @@
 
 - **研究依據**：PR #489 的研究頁 `kernel-sync-apply-order-research.zh-Hant.md`，head `5cf702ead`（尚未合併；研究分支從 `91e90e2f3` 分出，不含 #480、#481）。
 - **程式依據**：`gyo2` 的 `4bcdcd48a`（本 worktree 的 HEAD 是 `3ec6e80e5`，只比它多一個改 `HANDOFF.md` 的 commit）。**本文的行號一律以這個版本為準**；研究頁的行號和它不同的地方列在第 6 節。
+- **第 9 節的依據**（2026-12-11 補）：`origin/gyo2` 的 `fa313bfcd`，已 merge 進本 worktree（HEAD `c4c1f38c9`）。第 9 節的行號以這個版本為準；第 0～8 節的行號仍是 `4bcdcd48a` 的，兩者不同的地方列在第 9.7 節。寫第 9 節時本機的 `origin/gyo2` ref 已在 `6bb3d4d16`（沒有重新 fetch、沒有 merge 進來）；它比 `fa313bfcd` 多的兩個 commit，在 `engine/ecs`、`tests/common/kernel`、`GroundItems.cpp`、`PvpWorld.cpp` 沒有差異，`HANDOFF.md` 多兩行。
 - **起因**（使用者 2026-12-11，HANDOFF `v8-arch-gyo2-1211-kernel-sync-decision-card`，`docs/architecture/target/v2/HANDOFF.md:1121`；錯字已修）：「這個是重大決策，目前我沒有足夠的資訊做，你讓主會話開一個決策卡，整合一下各家的核心思想，取捨。以及 GYO 的現狀，改動會影響什麼，代價是什麼，付出的代價有什麼好處，這個好處是機制還是功能上的，以擴展性來說的話，能走多遠」。
 - 沒有執行任何建置或測試。凡是「從程式讀出、沒有跑過」的判斷，文中標「未確認」，彙整在第 7 節。
 
@@ -347,6 +348,8 @@ I4 的撿起與丟下是同一個 System、同一次呼叫（`GroundItems.cpp:47
 4. **工時低估**。I4 的 `ItemIn` 是關係的來源格，C 的第一個使用者就走在關係的路徑上（`rewired`、`attaches`、5b）。如果事前宣告寫到這幾種組合時發現要改到關係批 Q3 的規則（本階段拿掉或覆寫來源的實體，不由目標的 despawn 處理；`World.cpp:957`～`:959`），C 會從「改三步」變成「重開關係的決定」，那時應該停下回報，不是硬做。
 5. **有程式依賴「Insert 贏」而本文沒看出來**。靜態讀過遊戲層全部延後 Remove 的呼叫點，沒有執行。`kernel.*` 與遊戲的 world 測試是這一項的實際檢查；C 的實作批改完第 3～5 步就該先跑完整套，看有沒有預期之外要改判定的案例。
 
+> 2026-12-11 補：使用者已經決定（Q1 C、Q2 A、Q3 B、Q4 A）。Q3 和本節的推薦不同；決定、使用者的理由、兩點查證與新的停止條件見第 9 節。第 5 節原文不改。
+
 ### 5.3 要使用者決定的問題
 
 **Q1（主問題）：同步點對同一格的 Remove 與 Insert 怎麼套用？**
@@ -425,3 +428,141 @@ I4 的撿起與丟下是同一個 System、同一次呼叫（`GroundItems.cpp:47
 ## 8. 撰寫方式
 
 本文由 Fable／high 撰寫（Fable 5.2，單一 agent，沒有再開子 agent），是使用者 2026-12-11 對這一案的指定（「這個 case 可以用 fable/high」）。這和 `agents/navigator.md`「Fable 只用在純淨 Code Review 和失敗後換模型」不同；依據是 `AGENTS.md` §2-6（使用者決定），本案單次例外，不改 `agents/navigator.md`（`HANDOFF.md:1121`）。
+
+## 9. 使用者的決定（2026-12-11）
+
+本節在使用者決定之後補寫；第 0～8 節是決定之前的材料，原文不改。行號以第 9 節的依據（頁首）為準。沒有執行任何建置或測試；「從程式讀出、沒有跑過」的地方照舊標「未確認」。
+
+### 9.1 決定
+
+出處：HANDOFF `v8-arch-gyo2-1211-kernel-sync-net-result`（`docs/architecture/target/v2/HANDOFF.md:1126`；使用者本人，side chat 轉主會話，主會話核對過原話）。
+
+| 問題 | 本頁第 5 節的推薦 | 使用者的決定 | 相同嗎 |
+|---|---|---|---|
+| Q1 套用順序 | C | **C**：保留分階段；同一格照 (planPos, recSeq) 取淨結果，同一個 System 與跨 System 都照 | 相同 |
+| Q2（Q-C1）原本不在的格，同一窗先加後拿 | A：不跑 hook | **A**：不跑 hook／observer、不補初始值 | 相同 |
+| Q3（Q-C2）「先生成再刪除→活下來」 | A：這次不改，登記 | **B**：這次一起改，實體層照同一條淨結果規則 | **不同** |
+| Q4（Q-C3）I4 的 `step.taken`→`OutOfReach` | A：留著 | **A**：留著，當遊戲規則 | 相同 |
+
+實作另開卡；寫本節時使用者還沒有說開卡。
+
+### 9.2 Q3 和推薦不同的地方，與使用者的理由
+
+本頁推薦 A 的依據是「功能上目前沒有實例」加上「這是 2026-11-11 明確接受過的代價」（第 4 節 Q-C2 的 (b)、(d)）。使用者選 B，理由（HANDOFF `:1126`）：
+
+1. 使用者 2026-11-30 已經定過同一形狀的原則：`v8-arch-gyo2-net-tick-as-commit`（`HANDOFF.md:585`）「一個 tick＝一次 commit，只送淨結果，不寫特例」。同步點是同一個形狀；C 是把這條原則補到 Kernel。
+2. 只做格這一層，會留下兩條規則：「先加後拿→不在」與「先生成後刪→活著」。後者就是一個特例。
+3. 同一步生成又消失的實例（投射物、怪物掉落）正是接下來要做的功能——第 5.2 節第 3 點寫的「只修一半，很快要修另一半」成立。
+4. `tests/common/kernel/SkeletonTests.cpp:330`～`:348` 的前後兩半一次改判定，不改兩次。
+5. 11-11 接受過的代價（K.3 第 12 項，`docs/architecture/plans/kernel/spec.zh-Hant.md:1220`）被使用者自己 11-30 的原則取代；HANDOFF 寫明是取代，不是默默推翻。
+
+本頁推薦 A 時沒有翻到 11-30 這一筆（第 2.1 節的歷史只列到 11-11、11-14、12-10），這是推薦錯的原因：把「以前接受過」當成現在仍成立的前提，沒有查它之後有沒有被更一般的原則蓋過。
+
+### 9.3 查證一：11-11「先刪再生」照淨結果＝替換，仍成立嗎
+
+**結論：部分成立。** 成立的層次：同一次套用裡，Despawn 記在 Spawn 之前（同一個 System 內，或兩個有先後的 System）——現在是替換，淨結果也是替換。不成立的層次有兩個：(1) 現在的替換不看先後，淨結果之後看先後；(2) 跨 System 而兩邊沒有衝突邊時，結果改由登記順序決定，而且不列在 `TieBreaks`。
+
+**先回答「生成會不會拒絕活著的 id，讓替換走不到」**：不會。拒絕（`IdAlive`）是在第 4 步判的（`engine/ecs/kernel/src/World.cpp:1122`），那時第 2 步的 despawn（`:1001` 的迴圈）已經套完；同一次套用裡有 Despawn(X) 與 Spawn(X)，X 在第 4 步已經不在，Spawn 被接受。守著它的測試：`tests/common/kernel/SpawnRejectTests.cpp:346`～`:359`（同一個 System 先刪再生是 rejoin，`RejectedSpawns() == 0`，hook 看到 `remove:7 add:7`）、`:772`～`:786`（兩個 System）、`tests/common/kernel/WorldTests.cpp:521` 起的 subcase。只有 Spawn、沒有同一次套用的 Despawn 時才是 `IdAlive`（`SpawnRejectTests.cpp:296`）。
+
+**四種情形**（「舊 id」＝窗開始時活著；「新 id」＝窗開始時不存在；兩筆在同一次套用、同一個記錄者）：
+
+| # | 情形 | 現行程式 | 實體層的淨結果規則 | 變了嗎 |
+|---|---|---|---|---|
+| 1 | 舊 id，Despawn→Spawn | 替換：舊實體在第 2 步銷毀（跑 OnRemove），新實體在第 4 步生成 | 替換 | 不變 |
+| 2 | 舊 id，Spawn→Despawn | **替換**（和 #1 相同：第 2 步先套 Despawn，第 4 步 X 已不在、Spawn 被接受；不看記錄先後） | **不存在**：最後一筆是 Despawn。11-30 的說法是「先生再刪不送（原本有就送刪除）」 | **變** |
+| 3 | 新 id，Spawn→Despawn | **活著**（第 2 步的 Despawn 對不存在的 id 沒有作用，`World.cpp:1001`；第 4 步生成）——就是「生成勝出」 | **不存在**；照 Q2 的同一個道理，沒有人看過它，不跑 OnAdd、不補初始值 | **變**（Q3＝B 要改的就是這一格） |
+| 4 | 新 id，Despawn→Spawn | 存在（Despawn 沒有作用） | 存在 | 不變 |
+
+#1、#3 有測試（`SpawnRejectTests.cpp:346`、`SkeletonTests.cpp:342`～`:344`）；#2、#4 的「現行」是從 `World.cpp:955`～`:1165` 讀出來的，沒有找到直接守著的測試，未確認。
+
+所以 11-11 `v8-arch-gyo2-sync-order-keep`（`HANDOFF.md:47`）要保住的那個用法——同 id 重新加入，作者先記 Despawn 再記 Spawn——**照舊成立**（#1），也和 11-30 的「先刪再生＝替換」一致；`HANDOFF.md:77`（`-nested-same-id-respawn-not-engine`）給作者的寫法也是「同一個 System 先 despawn 再以同 id spawn」，不受影響。hook 佇列那一段（第 0 步）和窗內紀錄（第 1～7 步）本來就是先後兩次套用（`World.cpp:1386`、`:1395`），已經照先後，不受影響（`SpawnRejectTests.cpp:361`、`:501`）。
+
+**不成立的兩層：**
+
+- **(1) 先後開始有意義（#2）。** 今天 Spawn(X)、Despawn(X) 不論誰先記都是替換；之後只有「先刪再生」是替換，「先生再刪」是刪除。這是 Q3＝B 的本意，不是副作用，但 `spec.zh-Hant.md:687`（F.2 的「結果」段）與 `system-contract-page.zh-Hant.md` 第 5 點要改寫成「看先後」；`docs/architecture/target/kernel.zh-Hant.md:48`（DI-KS 9 併入的「despawn……對窗開始時不存在的 id 無作用」）與 `spec.zh-Hant.md:1209`（K.3 第 4 項同一句）在 #3 之後不再是真的，要一起改——這兩處是 Design Invariants 與已決定的規格條文，實作卡的事前宣告要列出來。
+- **(2) 跨 System 且沒有衝突邊。** `Despawn` 參數不是寫者、不產生衝突邊（`engine/ecs/kernel/include/engine/kernel/Params.hpp:717`～`:729`；`engine/ecs/kernel/src/Scheduler.cpp:104`～`:122` 的 `ConflictBetween` 只看 writes／reads／effects／deferredWrites；K.3 第 4 項，`spec.zh-Hant.md:1209`）。System A 只記 Spawn(X)、System B 只記 Despawn(X)，兩邊沒寫先後：
+  - 今天：不論登記順序，結果相同（#1、#2 都是替換；#3、#4 都是存在）。
+  - 淨結果之後：B 在前是 #1／#4，A 在前是 #2／#3——X 在不在由登記順序決定，而這一對不衝突，所以**不會列在 `TieBreaks`**。
+  - 這和現有的一條性質相反：「兩個不衝突的 System 換登記順序，World 不變」（`WorldTests.cpp:500`～`:502`；DI-KS 5，`kernel.zh-Hant.md:34`；`HANDOFF.md:83` 當初改規則的理由也是它）。
+  - 權威的一致性 fingerprint 也看不到這一對的先後：它只收「寫決策資料」的 System（`engine/modules/authority/src/Consistency.cpp:105`～`:112`），而「寫」是 writes＋deferredWrites＋annotatedWrites＋初始值的連鎖（`Consistency.cpp:83`～`:103`），Despawn 不在裡面；只有 Despawn 的 System 不會被收進去（`ServerAuthorityStrategy.cpp:313`～`:315`）。兩端登記順序不同時，fingerprint 相同、X 在不在卻不同（從程式讀出，未確認）。
+  - 性質上和 Q1＝C 已經接受的「跨 System 看登記順序、未型別化的 `Commands` 不列 `TieBreaks`」（第 5.2 節第 1 點）是同一類，但後果從「一格在不在」變成「一個實體在不在」，而且 Despawn **永遠**不列（型別化的 Insert／Remove 至少會列）。要補的話是給 Despawn 加衝突邊，那是重開 K.3 第 4 項（使用者 11-11 的決定）。
+  - 走得到的條件：B 要知道 X。今天 `games/`、`engine/modules/` 沒有延後的 `SpawnWithId<…>` 參數（`git grep`；net 的 Client 端是 `world.SpawnWithId` 當場生成，`engine/modules/net/include/engine/net/Replication.hpp:998`，不經同步點的紀錄）；配發器配的 id 只有生成者當場拿得到，要交給另一個 System 得經 `Message` 或 Resource（第 7 節第 10 項，仍未確認、沒有實例）。「投射物同一步生成、同一步命中後被另一個 System 刪掉」就是這個形狀。
+
+**對實作卡停止條件的影響**：(1) 不碰任何一條停止條件，但把兩處條文（DI-KS 9、K.3 第 4 項的後半句）列進要改的範圍。(2) 不在主會話列的兩條停止條件（關係的連帶刪除、F-13）裡——它碰的是「Despawn 不產生衝突邊」。建議實作卡的事前宣告把它寫成一個要使用者看的點：A. 接受（和 Q1 的未型別化 `Commands` 同樣處理，寫進規格的已知限制）；B. 給 Despawn 加衝突邊（重開 K.3 第 4 項，範圍會超出這張卡）。本頁不替使用者選。
+
+### 9.4 查證二：11-15 的生成拒絕和淨結果衝突嗎
+
+**結論：部分成立。** 成立的層次：一個 id 在一次套用裡只有一筆 Spawn 時不衝突。不成立的層次：(1) 「看窗開始時活不活著」這句話和程式不同，淨結果之後判定點還要再換一次；(2) 一個 id 有兩筆以上 Spawn、中間夾著 Despawn 時，`HANDOFF.md:83` 的「同一個記錄者留第一筆」和淨結果給出不同的答案，**要改範圍**；(3) 兩個記錄者時，照位置判會把 `HANDOFF.md:83` 當初拿掉的「結果看登記順序」帶回來。
+
+**先更正前提**：現行程式看的不是「窗開始時」，是「這一次套用的第 2 步（despawn）之後」（`World.cpp:1122`；`spec.zh-Hant.md:732` 的 F-13 寫的也是「id 還活著」）。照「窗開始時」判的話，舊 id 的先刪再生會被拒，和 11-15 自己保留的「『先刪除、再生成』配成一對照舊有效」（`HANDOFF.md:79`）相反。三種判定點：
+
+| 判定點 | 單獨 Spawn 到活著的 id | 舊 id Despawn→Spawn | 舊 id Spawn→Despawn |
+|---|---|---|---|
+| 窗開始時（side chat 的說法） | 拒絕 `IdAlive` | 拒絕（和 `HANDOFF.md:79` 相反） | 拒絕，X 被刪 |
+| 第 2 步之後（現行，`World.cpp:1122`） | 拒絕 `IdAlive` | 接受＝替換 | 接受＝替換 |
+| 照記錄先後走到這一筆時（淨結果） | 拒絕 `IdAlive` | 接受＝替換 | Spawn 不成立，X 被刪 |
+
+**不衝突的部分**（一個 id 一筆 Spawn）：
+
+- 單獨往活著的 id 生成 → 仍是 `IdAlive`、留紀錄、給理由（`SpawnRejectTests.cpp:296`）。使用者 11-15 的兩個要求（「我只要發送一個不存在的編號，就能把服務給炸了」→ 不停 World；「拒絕的話，需要明確給出理由」）不受影響。
+- 先刪再生 → 仍接受（`:346`、`:772`）。
+- 落在配發器範圍 → 仍先判（`World.cpp:1108`～`:1110`；`SpawnRejectTests.cpp:648`「despawn 照做、spawn 丟掉」在淨結果下結果相同）。
+
+**衝突或要補定義的情境：**
+
+1. **舊 id，同一個 System：Spawn(X)→Despawn(X)**（上表右下）。淨結果下這筆 Spawn 不成立。要定義它算不算一筆 `RejectedSpawn`：照記錄先後看，它就是「往活著的 id 生成」，應該留 `IdAlive`（使用者 11-15 要理由，是為了查得到內部的 bug；這一筆正是那種 bug）。若實作成「被後面的 Despawn 蓋掉、不留紀錄」，就把今天查得到的訊號吃掉了。新 id 的 Spawn→Despawn（第 9.3 節 #3）則是正當用法，不該留拒絕紀錄。兩者要分開。
+2. **`HANDOFF.md:83` 的「同一個記錄者留第一筆」要改範圍。** 新 id X，同一個 System 依序：Spawn(X){a}、Despawn(X)、Spawn(X){b}。
+   - 現行（`World.cpp:1130`～`:1137`）：第 2 步 Despawn 沒有作用；第 4 步同一個記錄者留第一筆 → X 帶 {a}，{b} 被記成 `IdSpawnedTwice`。
+   - 淨結果：生成、刪除、再生成 → X 帶 **{b}**，沒有東西該被拒。
+   - 所以「留第一筆」要改成只在**這個 id 最後一筆 Despawn 之後**的 Spawn 之間比。沒有 Despawn 夾在中間時（`SpawnRejectTests.cpp:390`、`:484`）結果不變。
+3. **兩個記錄者，其中一個先刪再生**。A：Spawn(X)；B：Despawn(X)、Spawn(X)；X 是新 id。
+   - 現行：兩個記錄者 → 全部丟掉，不論登記順序（`World.cpp:1138`～`:1149`；`SpawnRejectTests.cpp:435`、`:899`～`:915`；同形狀而 X 由第 0 步生成的是 `:988`～`:1003`，結果「11 不在、兩筆都丟」）。
+   - 若照情境 2 的改法也套到兩個記錄者（只比最後一筆 Despawn 之後的 Spawn）：A 在前 → A 的 Spawn 在 Despawn 之前、不算，只剩 B 的一筆 → 接受，X 存在；B 在前 → Despawn 之後有兩個記錄者的兩筆 → 全丟，X 不存在。**結果看登記順序**；A、B 的 bundle 不相交時兩者不衝突（`SpawnRejectTests.cpp:1007`），不列 `TieBreaks`——正是 `HANDOFF.md:83` 記的 B-1（「留前面的」會讓 World 摘要依賴兩個不衝突 System 的登記順序）。
+   - 一個不把它帶回來的寫法（本頁的建議，未經審查）：**兩個以上記錄者照舊不看位置、全部丟掉**；只有同一個記錄者的才以最後一筆 Despawn 為界。這樣 `:435`、`:899`、`:988` 三案的判定都不變。
+4. **A 只 Spawn(X)、B 只 Despawn(X)**：就是第 9.3 節的 (2)，不重複。
+
+**對實作卡停止條件的影響**：情境 1～3 都要動 F-13 的定義——判定點從「第 2 步之後」換成「照先後走到這一筆時」，以及「生成了兩次」的比較範圍——落在 `World.cpp:1067`～`:1154` 與 `spec.zh-Hant.md:732`（F-13 列）、`:687`。這**直接碰到主會話加的停止條件**「若要重開……生成拒絕 F-13（`:1067`～`:1154`）的規則，停下回報」。換句話說，Q3＝B 之下這條停止條件不是「可能碰到」，是事前就知道會碰到。建議不要等實作到一半才停：把情境 1～3 的答案寫進實作卡的事前宣告，在動工前核准時一起看；`HANDOFF.md:83` 的改範圍（情境 2）要寫成「補充 11-15 的決定」，不是默默改。11-15 決定的三件事本身——丟掉那一筆、留計數、給理由（`HANDOFF.md:79`）與細節的形狀（`:89`）——不用改。
+
+### 9.5 查證時另外看到的三件事
+
+1. **關係的目標在同一窗生成又刪除。** 同一窗生成 Y、生成 C（帶 `ChildOf(Y)`）、再 Despawn(Y)。今天 Y 活著，C 掛在 Y 底下。淨結果之後 Y 不存在；C 的關係在 5b 會因為目標不成立被拒、來源格被拿掉（`World.cpp:1249`～`:1256`），C 自己留下來、沒有父。這和今天「Y 是舊實體、同一窗被刪、同一窗生成的 C 指向它」的結果相同（第 2 步的連帶刪除只展開當時已存在的來源；從程式讀出，未確認），所以**照現行 5b 的規則走就不必重開**。只有想要「C 跟著 Y 一起消失」（`ChildOf` 的 `OnTargetDespawn::Despawn`，`engine/ecs/kernel/include/engine/kernel/Relationship.hpp:197`；Bevy 逐筆套用時是這個結果）才要改第 2 步的展開（`World.cpp:955`～`:1045`），那就碰到另一條停止條件。例：投射物 Y 帶一個尾跡子實體 C，同一步生成、同一步命中——C 會留下來變孤兒。事前宣告要寫明選哪一個。
+2. **格的淨結果要不要以實體的最後一筆 Despawn 為界。** 舊 id X，同一窗依序：Insert(X, c)、Despawn(X)、Spawn(X){bundle}。今天第 5 步的 Insert 在第 4 步之後，會落在**新的** X 上（從 `World.cpp:1167`～`:1232` 讀出，未確認；沒有找到測試）。照先後，這筆 Insert 是給舊 X 的，應該跟舊 X 一起沒了。Q1（格）與 Q3（實體）合起來才有這個問題，兩邊單獨看都看不到。
+3. **遊戲層有一個形狀上相同的地方。** `games/object_fps_pvp/src/world/GroundItems.cpp` 的 Split 生成新的一疊（`:454`～`:456`，`step.made`），同一步若有另一筆把那一疊整疊併走，會 Despawn 它（`:445`～`:447`）。今天那個實體會活下來（生成勝出），步尾的 `Stack` 補寫因為 `step.counts.erase` 不會發生（`:587`）。走不走得到未確認——Client 要先知道新 id 才送得出第二筆，照規矩的 Client 拿不到。Q3＝B 之後這條路自動變成「不存在」，不用另外修。
+
+### 9.6 估時與停止條件
+
+- **估時**：主會話記的是從 1.5～2 天變約 2.5～4 天（`HANDOFF.md:1126`）。本節不重估，只指出這個數字**沒有含**的項目：第 9.4 節情境 1～3 的 F-13 定義改寫與 J-55 相關測試的對照、第 9.3 節 (1) 的兩處條文（DI-KS 9、K.3 第 4 項）、第 9.5 節第 1、2 點的定義。若第 9.3 節 (2) 選「給 Despawn 加衝突邊」，範圍超出這張卡，要另估。
+- **停止條件**（實作卡）：
+  1. 第 5.2 節第 4 點原有的：寫到關係的組合（`rewired`、`attaches`、5b）時若要改關係批 Q3 的規則（`World.cpp:957`～`:959`），停下回報。
+  2. 主會話新加的：若要重開關係的連帶刪除（`World.cpp:955`～`:1045`）或生成拒絕 F-13（`:1067`～`:1154`）的規則，停下回報不硬做。兩段行號在現在的 worktree 核對過，正確（`:955` 是第 2 步的開頭、`:1045` 是它的結尾；`:1067` 是第 4 步的註解開頭、`:1154` 是拒絕迴圈的最後一句，迴圈的右括號在 `:1155`，`:1156`～`:1165` 是接受的那幾筆）。
+  3. 本節的查證結果對照：F-13 那一半**事前就會碰到**（第 9.4 節）；連帶刪除那一半**看第 9.5 節第 1 點選哪一個**；另有一點不在這兩條裡（第 9.3 節 (2)，Despawn 沒有衝突邊）。
+- **建議的處理**：這三點都在設計段解決——寫進實作卡的事前宣告、動工前核准時給使用者看——不要留到實作段才照停止條件停下。
+
+### 9.7 行號重新核對（`4bcdcd48a` → 第 9 節的依據）
+
+`git diff --stat 4bcdcd48a HEAD` 核對：`engine/` 底下本頁引用的檔、`tests/common/kernel/`、`tests/object_fps_pvp/world/SearchTests.cpp`、`spec.zh-Hant.md`、`kernel.zh-Hant.md`、I4-search 的宣告與 dev_log **沒有變**，第 0～8 節對它們的行號仍然正確（`World.cpp` 各步的行號另外逐一對過）。變了的是遊戲層三個檔；第 0～8 節的原文不改，對照如下：
+
+| 檔 | 第 0～8 節寫的 | 現在 | 出現在 |
+|---|---|---|---|
+| `GroundItems.cpp` | `:139`～`:146` | 不變 | 0.1 |
+| `GroundItems.cpp` | `:293`～`:299` | `:288`～`:295` | 2.6 第 5 列 |
+| `GroundItems.cpp` | `:384`（`Carry`） | `:379` | 2.3 |
+| `GroundItems.cpp` | `:408`～`:419`（Drop） | `:403`～`:414` | 6 第 5 列 |
+| `GroundItems.cpp` | `:410`～`:412`（`step.taken`→`OutOfReach`） | `:405`～`:407` | 0.1、2.6、4、5.3 |
+| `GroundItems.cpp` | `:415`、`:416` | `:410`、`:411` | 0.1 |
+| `GroundItems.cpp` | `:478`（`PickUp`）、`:478`～`:539` | `:473`、`:473`～`:534` | 2.3、6 |
+| `GroundItems.cpp` | `:508`、`:509`、`:511` | `:503`、`:504`、`:506` | 0.1、6 |
+| `PvpWorld.cpp` | `:1035`（`TakeHandIns` 的 Insert） | `:1045` | 2.6、5.3 |
+| `PvpWorld.cpp` | `:1072`（`LeaveOnRequest` 的 Remove） | `:1083` | 2.6 |
+| `PvpWorld.cpp` | `:1231`、`:1250`（`SeatPlayers`） | `:1241`、`:1260` | 2.6、5.3 |
+| `PvpWorld.cpp` | `:1445`（`SettleRounds` 的 Remove） | `:1493` | 2.6、5.3 |
+| `PvpWorld.cpp` | `:2208`～`:2226`（登記） | `:2267`～`:2289` | 2.6 |
+| `ClientWorld.cpp` | `:1516`～`:1525`（`Overhead`） | `:1557`～`:1566` | 2.6 |
+| `ClientWorld.cpp` | `:2045`～`:2049`（`TakeOverlay`） | `:2086`～`:2090` | 2.6 |
+| `ClientWorld.cpp` | `:3231`～`:3236` | `:3284`～`:3289` | 2.6 |
+| `Screens.cpp`、`ResumeScreen.cpp`、`Targets.cpp` | `:131`～`:135`、`:196`～`:198`、`:103`～`:104` | 不變 | 2.6 |
+| `HANDOFF.md` | `:47`、`:138`、`:1117`、`:1121` | 不變；本節新引用 `:77`、`:79`、`:83`、`:89`、`:585`、`:1126` | 多處 |
+
+主會話訊息裡的行號：`World.cpp:955`～`:1045`、`:1067`～`:1154`、`SkeletonTests.cpp:330`～`:348`、`HANDOFF.md:47`、`:79`、`:83`、`:89`、`:585`、`:1126` 都對；`HANDOFF.md` 活動紀錄裡生成拒絕那張卡的一筆現在在 `:1264`（訊息寫「≈」）。
+
+本頁全部由 Fable／high 撰寫（使用者對本卡的指定，AGENTS §2-6）。
