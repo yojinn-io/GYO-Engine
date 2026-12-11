@@ -238,9 +238,13 @@ std::uint32_t AddVisibilityRange(std::vector<Math::Vec4>& ranges, const Visibili
     return static_cast<std::uint32_t>(ranges.size() - 1);
 }
 
+Math::Matrix4 ClipFromWorld3d(const ExtractedCamera& camera) noexcept {
+    return camera.taa ? camera.taa->jitteredClipFromWorld : camera.view.clipFromWorld;
+}
+
 std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<const Extracted3dItem> items,
                               const std::span<const ExtractedMaterial> materials, const std::span<const Queued3dDraw> queued,
-                              const std::span<const Math::Vec4> visibilityRanges) {
+                              const std::span<const Math::Vec4> visibilityRanges, PreviousGeometry* previous) {
     if (!camera.is3d || !camera.computed.valid || !camera.view.valid) return std::nullopt;
     // The camera's view (camera's CM-7): world to clip space for the pass, view space for the distances.
     const Math::Matrix4& viewFromWorld = camera.view.viewFromWorld;
@@ -250,7 +254,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     const Camera::Viewport& vp = camera.computed.viewport;
     pass.viewport = PixelRect{static_cast<std::uint32_t>(vp.position.x), static_cast<std::uint32_t>(vp.position.y),
                               static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
-    pass.clipFromWorld = camera.view.clipFromWorld;
+    pass.clipFromWorld = ClipFromWorld3d(camera);
     // The camera's GlobalTransform (a valid view's view point has an inverse, CameraView) and its position, for a
     // material's vertex stage (a billboard's axes, a level of detail's distance).
     const std::optional<Math::Matrix4> worldFromView = Math::Inverse(viewFromWorld);
@@ -349,15 +353,25 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     for (std::size_t b = 0; b < firstOf.size(); ++b) offsetOf[b + 1] += offsetOf[b];
     std::vector<std::uint32_t> cursor(offsetOf.begin(), offsetOf.end() - 1);
     pass.instances.resize(offsetOf.back());
+    const bool motion = previous != nullptr && camera.taa.has_value();
+    if (motion) previous->instances.resize(offsetOf.back());
     for (std::size_t k = 0; k < order.size(); ++k) {
         std::uint32_t& at = cursor[batchOf[k]];
         if (order[k].queued) {
-            for (const Instance3D& instance : queued[order[k].index].instances) pass.instances[at++] = instance;
+            for (const Instance3D& instance : queued[order[k].index].instances) {
+                if (motion) previous->instances[at] = instance;
+                pass.instances[at++] = instance;
+            }
             continue;
         }
         const Extracted3dItem& item = items[order[k].index];
         GYO_ASSERT((!item.crossfade || item.visibilityRange < visibilityRanges.size()) && "an item that crossfades names a range of its extract");
-        pass.instances[at++] = Instance3D{item.world, item.color, item.receivesShadows ? 0U : kInstanceNotShadowReceiver, item.visibilityRange};
+        const Instance3D instance{item.world, item.color, item.receivesShadows ? 0U : kInstanceNotShadowReceiver, item.visibilityRange};
+        if (motion) {
+            previous->instances[at] = instance;
+            previous->instances[at].world = item.previousWorld.value_or(item.world);
+        }
+        pass.instances[at++] = instance;
     }
 
     // The materials the draws name, each once, in the order they are first named: passOf[m] is item material m's index
@@ -376,8 +390,8 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
         }
         return named->second;
     };
-    const auto geometry = [&pass](Draw3D& draw, const MeshId mesh, const std::uint32_t indexCount, const std::vector<Vertex3D>& vertices,
-                                  const std::vector<std::uint32_t>& indices) {
+    const auto geometry = [&pass, motion, previous](Draw3D& draw, const MeshId mesh, const std::uint32_t indexCount, const std::vector<Vertex3D>& vertices,
+                                                   const std::vector<std::uint32_t>& indices, const std::vector<Vertex3D>& previousVertices) {
         if (mesh != MeshId{}) {
             draw.mesh = mesh;
             draw.indexCount = indexCount;
@@ -388,6 +402,10 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
         draw.indexCount = static_cast<std::uint32_t>(indices.size());
         pass.vertices.insert(pass.vertices.end(), vertices.begin(), vertices.end());
         pass.indices.insert(pass.indices.end(), indices.begin(), indices.end());
+        if (motion) {
+            const std::vector<Vertex3D>& before = previousVertices.size() == vertices.size() ? previousVertices : vertices;
+            previous->vertices.insert(previous->vertices.end(), before.begin(), before.end());
+        }
     };
     pass.draws.reserve(firstOf.size());
     for (std::size_t b = 0; b < firstOf.size(); ++b) {
@@ -402,7 +420,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
             draw.depthTest = q.depthTest;
             draw.depthWrite = q.depthWrite;
             draw.cull = q.cull;
-            geometry(draw, q.mesh, q.indexCount, q.vertices, q.indices);
+            geometry(draw, q.mesh, q.indexCount, q.vertices, q.indices, q.vertices);
         } else {
             const Extracted3dItem& item = items[e.index];
             GYO_ASSERT(item.material < materials.size() && "an item names a material of its extract");
@@ -412,7 +430,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
             draw.depthWrite = item.depthWrite;
             draw.cull = item.cull;
             draw.crossfade = item.crossfade;
-            geometry(draw, item.mesh, item.indexCount, item.vertices, item.indices);
+            geometry(draw, item.mesh, item.indexCount, item.vertices, item.indices, item.previousVertices);
         }
         pass.draws.push_back(draw);
         if (pass.skybox && e.group == 0) pass.skybox->drawsBefore = pass.draws.size();

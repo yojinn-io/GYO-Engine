@@ -55,7 +55,7 @@
     "render-c-shadow-environment-declaration 5.3 point 3",
     "判定 L4"
    ],
-   "file": "engine/modules/render/shaders/prepass_normal.frag.hlsl",
+   "file": "engine/modules/render/shaders/Prepass.hlsli",
    "find": "return float4(normal * 0.5f + 0.5f, 1.0f);",
    "replace": "return float4(normal, 1.0f);",
    "target": "gyo_sdl_gpu_tests",

@@ -19,6 +19,14 @@
 // depth of that target and samples (render's CameraPictures, made by the render World itself); ComposeCameraPasses puts
 // that camera's resolve after its Transparent phase and its output pass after its PostProcess phase.
 //
+// Post-processing (render-pipeline D declaration 3.10; Bevy's post_process_write): in the compose stage, before
+// ComposeCameraPasses, one System each puts a camera's post-processing passes in its PostProcess phase, in this order:
+// QueueBloomPasses (a Hdr camera with Bloom: over its current picture), QueueTonemappingPasses (a Hdr camera whose
+// method is not None) and QueueFxaaPasses (a camera with Fxaa), the last two reading the current picture and writing
+// the other (render's TakePostProcessWrite). An author's post-processing System orders itself between them by their
+// names (a HDR effect before QueueTonemappingPassesSystem, one on the curve's output after it) and takes its writes the
+// same way.
+//
 // The pipelines (sprite_render, mesh_render, ui_render) put each camera's passes in a phase of its slot of render's
 // CameraPasses (its slots made by ExtractCameras), and the passes of views that are no camera's in its beforeCameras;
 // ComposeCameraPasses, in CameraRenderOptions::schedule / composeStage (Main / PostUpdate, after the pipelines'
@@ -49,6 +57,20 @@ struct ComposeCameraPassesSystem final {
 // settings; a pipeline that adds to an ExtractedCamera orders itself `after` it (mesh_render's sky and environment).
 struct ExtractCameraSettingsSystem final {
     static constexpr std::string_view kName = "ExtractCameraSettings";
+};
+
+// The post-processing Systems as order targets, in the order they run.
+struct QueueTaaPassesSystem final {
+    static constexpr std::string_view kName = "QueueTaaPasses";
+};
+struct QueueBloomPassesSystem final {
+    static constexpr std::string_view kName = "QueueBloomPasses";
+};
+struct QueueTonemappingPassesSystem final {
+    static constexpr std::string_view kName = "QueueTonemappingPasses";
+};
+struct QueueFxaaPassesSystem final {
+    static constexpr std::string_view kName = "QueueFxaaPasses";
 };
 
 struct CameraRenderOptions final {

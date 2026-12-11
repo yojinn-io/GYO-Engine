@@ -324,8 +324,7 @@ TEST_CASE("sdl_gpu material: on a Hdr picture the material's linear variant, thr
     Quad(scene, 0, 0, 4, 8, 0, kWhite);
     Quad(scene, 4, 0, 8, 8, 1, kWhite);
     hdr.passes.push_back(std::move(scene));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::None, R::ViewColorGrading{},
-                                            R::BlendMode::Opaque));
+    AppendTonemapped(hdr, picture, picture, R::Tonemapping::Method::None, R::ViewColorGrading{});
     const Picture through = c.Frame(hdr);
     REQUIRE_MESSAGE(through.tally.skippedDraws == 0, "[gm-linear-drawn] " << through.tally.lastRefusal);
     CHECK_MESSAGE(through.Near(0, 0, 4, 8, R::Color8{128, 255, 0, 255}), "[gm-linear-variant] the linear variant's light is the bytes' picture");
@@ -345,8 +344,7 @@ TEST_CASE("sdl_gpu material: a material with no shader of the target's colour sp
     scene.materials = {bytesOnly};
     Quad(scene, 0, 0, 8, 8, 0, kWhite);
     hdr.passes.push_back(std::move(scene));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::None, R::ViewColorGrading{},
-                                            R::BlendMode::Opaque));
+    AppendTonemapped(hdr, picture, picture, R::Tonemapping::Method::None, R::ViewColorGrading{});
     const Picture p = c.Frame(hdr);
     CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.Near(0, 0, 8, 8, kBlue)), "[gm-no-variant-counted] no linear variant: not drawn, counted once");
     R::ExtractedMaterial unknown = bytesOnly;

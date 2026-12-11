@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "engine/render/Compose.hpp"
 #include "engine/render/ShaderAbi.hpp"
 
 namespace GYO::Engine::Render {
@@ -86,6 +87,8 @@ void SyncBloomTargets(const std::span<const BloomNeed> needs, RenderTextures& te
 std::vector<PassFullscreen> BloomPasses(RenderShaders& shaders, const ExtractedCamera& camera) {
     std::vector<PassFullscreen> passes;
     if (!camera.bloom || camera.bloomMips.empty() || !camera.picture) return passes;
+    // The current picture (Compose.hpp): what the passes before it in the PostProcess phase left (its TAA's).
+    const TextureId picture = *CurrentPicture(camera);
     const Bloom& bloom = *camera.bloom;
     const std::vector<TextureId>& mips = camera.bloomMips;
     const auto count = static_cast<std::uint32_t>(mips.size());
@@ -110,7 +113,7 @@ std::vector<PassFullscreen> BloomPasses(RenderShaders& shaders, const ExtractedC
     first.viewport[3] = static_cast<float>(c.viewport.size.y) / targetHeight;
     first.flags[0] = 1.0F;
     first.flags[1] = threshold > 0.0F ? 1.0F : 0.0F;
-    passes.push_back(BloomPass(shaders, ShaderAbi::kBloomDownsampleFragmentSource, camera.picture->colour, mips[0], first));
+    passes.push_back(BloomPass(shaders, ShaderAbi::kBloomDownsampleFragmentSource, picture, mips[0], first));
     down.viewport[2] = 1.0F;
     down.viewport[3] = 1.0F;
     for (std::uint32_t mip = 1; mip < count; ++mip) {
@@ -133,7 +136,7 @@ std::vector<PassFullscreen> BloomPasses(RenderShaders& shaders, const ExtractedC
         pass.blend = BlendMode::Premultiplied;
         passes.push_back(std::move(pass));
     }
-    PassFullscreen last = BloomPass(shaders, ShaderAbi::kBloomUpsampleFragmentSource, mips[0], camera.picture->colour, up(0));
+    PassFullscreen last = BloomPass(shaders, ShaderAbi::kBloomUpsampleFragmentSource, mips[0], picture, up(0));
     last.viewport = PixelRect{static_cast<std::uint32_t>(c.viewport.position.x), static_cast<std::uint32_t>(c.viewport.position.y),
                               static_cast<std::uint32_t>(c.viewport.size.x), static_cast<std::uint32_t>(c.viewport.size.y)};
     last.blend = BlendMode::Premultiplied;

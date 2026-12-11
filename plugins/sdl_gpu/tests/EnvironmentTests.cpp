@@ -440,7 +440,7 @@ TEST_CASE("sdl_gpu environment: the environment's cubes are read along the norma
                   "[ge-env-rotation] turned: the -X face");
 }
 
-TEST_CASE("sdl_gpu environment: on a Hdr picture the sky and the environment's light are linear, the tonemapping pass encodes them: as on bytes") {
+TEST_CASE("sdl_gpu environment: on a Hdr picture the sky and the environment's light are linear, the tonemapping and output passes encode them: as on bytes") {
     EnvironmentCase c;
     const R::TextureId picture = c.HdrPicture();
     const R::TextureId sky = c.FacesCube({kBlue, kBlue, kBlue, kBlue, kBlue, kBlue});
@@ -465,13 +465,12 @@ TEST_CASE("sdl_gpu environment: on a Hdr picture the sky and the environment's l
     R::RenderCommands hdr;
     hdr.passes.push_back(Clear(picture));
     hdr.passes.push_back(scene(picture));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::Reinhard, R::ViewColorGrading{},
-                                            R::BlendMode::Opaque));
+    AppendTonemapped(hdr, picture, c.HdrPicture(), R::Tonemapping::Method::Reinhard, R::ViewColorGrading{});
     const Picture throughPass = c.Frame(hdr);
     REQUIRE_MESSAGE(throughPass.tally.skippedDraws == 0, throughPass.tally.lastRefusal);
     const R::Color8 skyBytes = T::TonemapToBytes(T::Method::Reinhard, M::Vec3{0.0F, 0.0F, 2.0F}, 1.0F);
     CHECK_MESSAGE((Close(bytes.At(6, 4), skyBytes) && Close(throughPass.At(6, 4), skyBytes)),
-                  "[ge-sky-curve] the sky through the camera's curve once: in its shader on bytes, in the pass on a Hdr picture");
+                  "[ge-sky-curve] the sky through the camera's curve once: in its shader on bytes, in the tonemapping pass on a Hdr picture");
     CHECK_MESSAGE(Matches(throughPass, 0, 0, 8, 8, [&](const std::uint32_t x, const std::uint32_t row) { return bytes.At(x, row); }),
                   "[ge-hdr-as-bytes] the same picture both ways");
 }
