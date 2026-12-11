@@ -1,6 +1,6 @@
 # 事前宣告：picking P2——World 端 `world_picking`（`v8-arch-gyo2-picking-p2`）
 
-更新：2026-12-11（新頁，修訂 0）。Owner：架構（GYO2 主會話開的任務卡，使用者 2026-12-11 在主會話說「picking P2 開卡」）。**狀態：等動工前核准；核准前不寫程式。**
+更新：2026-12-11（修訂 1：Q1 使用者定「B＋事件共用欄位改繼承」，HANDOFF `v8-arch-gyo2-1211-picking-p2-q1-inherit`；第 4.5 節、PK-4、W7、第 12 節改成已定，P1 `Events.hpp` 改繼承算進本卡）。Owner：架構（GYO2 主會話開的任務卡，使用者 2026-12-11 在主會話說「picking P2 開卡」）。**狀態：等動工前核准；核准前不寫程式。**
 屬上段（新 Module 的公開介面、Message／Trigger 的登記、新的資料契約 `gyo.picking_settings`），所以先交宣告。
 
 上層：picking 研究 #479 修訂 9（`research/picking-module-research.zh-Hant.md`）第 4.1～4.6、8 節的 P2 列；P1 宣告（`picking-p1-declaration.zh-Hant.md`，#485 `ad13ecc90`）第 4.5、4.6 節寫給 P2 的部分；Kernel 傳播 #481（`fc46b3666`）。Q1～Q7、Q4-補已由使用者定，本頁不重開。
@@ -16,7 +16,7 @@
   - `world_asset`：資產是 executor 上的非同步工作（`engine/modules/world_asset/include/engine/world_asset/WorldAssetModule.hpp:38-62`）。作者那份檔**不保證第一幀前讀完**（研究頁第 4.6、10 節的未確認，到此確認）。
   - **同型先例**：`world_ui` 的 `UiAppearance`（#491 PR-2 B4，`9f6b87ab5`）——Engine 的 `data/ui_appearance.defaults.json` 嵌入程式、作者那份（資產類型 `ui_appearance`）讀完後逐欄套上、讀完前不收輸入也不畫（UI-11「不退回 Engine 的」）、重載再套一次、重載失敗留舊值並回報（`engine/modules/world_ui/include/engine/world_ui/WorldUiModule.hpp:9-13`、`:32-35`、`:50-71`；`src/WorldUiModule.cpp:820-860`；`ui.zh-Hant.md` 第 196、216、234 行；`engine/modules/ui/include/engine/ui/UiAppearance.hpp:60-95`、`UiAppearanceLoader.hpp`）。
 - Bevy：事件型別同一個 struct 同時 derive `EntityEvent` 與 `Message`（`events.rs:170`、`:189`、`:229`、`:253`、`:293` 等）；`pointer_events` 先 `commands.trigger` 再 `MessageWriter::write`，16 個 `MessageWriter` 各寫各的（`:746-763`、`:873`）；`PickingSettings{is_enabled, is_input_enabled, is_hover_enabled, is_window_picking_enabled, multi_click_interval}` 與 run condition（`lib.rs:317-358`）；`PickingSystems` 的 Input → PostInput（First）、ProcessInput → Backend → Hover → PostHover → Last（PreUpdate）（`lib.rs:259-277`、`:394-411`）；`PointerInputPlugin` 讀單一的 `WindowEvent` 流（`input.rs:58-80`、`:102-150`）；`PointerInputSettings::is_mouse_enabled` 是 run condition（`input.rs:50-72`）；`PickingInteraction` 自動插在被 hover 的實體上，`Pressed`＝被 hover 且那個指標有鍵按著（`hover.rs:300-400`）。
-- **估時**：宣告約 3 h（本頁）；實作 **15 h**（研究估 11 h；加第 4.7 節的公開介面補充與時間合併 1.5 h、設定照 UI 先例含重載 +1 h、`PickingInteraction` 照 Q3 A 改定義與測試 +0.5 h、審查與核准頁 +1 h；Q1 選 A 另加約 4～6 h，第 9 節）。**停止條件**：實作超過 22.5 h（1.5 倍），或單一問題超過 2 h。
+- **估時**：宣告約 3 h（本頁）；實作 **16.5 h**（研究估 11 h；加第 4.7 節的公開介面補充與時間合併 1.5 h、設定照 UI 先例含重載 +1 h、`PickingInteraction` 照 Q3 A 改定義與測試 +0.5 h、審查與核准頁 +1 h；Q1＝B 本身 0；P1 `Events.hpp` 改繼承與 `StepPicking.cpp` 的 18 個建立處、P1 測試的讀法、P1 突變重跑 +1.5 h；第 9 節。修訂 0 是 15 h）。**停止條件**：實作超過 24.75 h（1.5 倍），或單一問題超過 2 h。
 
 ## 1. 先用遊戲講
 
@@ -35,6 +35,7 @@
 | 兩路都發：Message 與 Trigger（沿 `ChildOf`），Entered／Left 不傳播（Q2＝C） | 使用者（`-1210-479-q2-c-and-kernel-propagation`） | 第 4.5 節、Q1 |
 | Kernel 傳播是 P2 的前置、P2 兩路一起做（先後 B） | 使用者（`-1210-479-order-b-kernel-first`） | 第 4.5 節 |
 | 傳播途中不改事件內容、順序承諾「目標 → 父 → 父的父」（#481 Q2 不可、Q3 承諾） | 使用者（`-1210-481-propagation-d-noedit-order`） | 第 4.5 節 |
+| Message 路用一個 `PickingMessage{PickingEvent}`、Trigger 路用 16 個 struct 本身；共用欄位改繼承 `PointerEventHead`（本頁 Q1＝B＋繼承） | 使用者（`-1211-picking-p2-q1-inherit`） | 第 4.5 節、PK-4、W7、W8、P1 `Events.hpp` |
 | pressed＝從它開始按、按住期間（Q3＝A） | 使用者（`-1210-479-q3-a-pressed`） | 第 4.6 節 `PickingInteraction` |
 | 預設值全部在資料、Engine 帶預設資料檔、作者逐欄覆蓋、程式碼不寫數字；所有 Module | 使用者（`-1210-479-q5-a-defaults-in-data`、`-1210-defaults-in-data-all-modules`） | 第 4.3 節 |
 | 作者那份有錯 → 回報錯誤、不退回 Engine 的值（研究頁第 4.6 節第 3 點；UI-11 同） | 研究 #479 修訂 6（使用者核准合併）；#491 UI-11 | 第 4.3 節 |
@@ -50,7 +51,7 @@
 | 離開視窗、失焦 | 不取消滑鼠指標（只有觸控的 `Canceled`，`input.rs:268-272`） | 失焦丟掉 `mouse_focus`（`viewport.cpp:766-772`） | — | `pointercancel` | 照研究頁第 4.2 節：都送 `Cancel` |
 | 拖時取消鍵 | 無 | `ui_cancel` 取消拖（`viewport.cpp:2310-2314`） | — | Esc 取消 HTML DnD | 資料檔的 `cancel_drag_key` |
 | 設定 | `PickingSettings` Resource＋run condition，預設值寫在程式（`lib.rs:317-358`） | 專案設定 | 元件上序列化的欄位 | — | Resource＋run condition（照 Bevy），值只從資料（第 4.3 節） |
-| 事件怎麼寫 | 同一個 struct 兩種 derive；每型別一個 Message（`events.rs:170`、`:746-763`） | 一條 `_gui_input(InputEvent)` 多型流 | `ExecuteEvents` 照 handler 介面直接呼叫，不排隊 | 一條事件流，`type` 區分 | **Q1** |
+| 事件怎麼寫 | 同一個 struct 兩種 derive；每型別一個 Message（`events.rs:170`、`:746-763`） | 一條 `_gui_input(InputEvent)` 多型流 | `ExecuteEvents` 照 handler 介面直接呼叫，不排隊 | 一條事件流，`type` 區分 | Q1＝B：Message 一條有序的流（同 Godot／DOM），Trigger 照型別（同 Bevy） |
 | 三值互動元件 | `PickingInteraction` 自動插、`Pressed`＝被 hover 且有鍵按著（`hover.rs:300-400`） | `Control` 的 hover／pressed 狀態 | `Selectable` 的狀態 | `:hover`／`:active` | 作者掛了才寫、`Pressed` 照 Q3 A（第 4.6 節） |
 
 ## 4. 設計
@@ -118,9 +119,33 @@ struct PickingHoverSet final : Kernel::SetLabel { ... };    // StepPicking, the 
 
 class WorldPickingModule final : public Orchestration::Module { ... };
 }
+
+// engine/modules/picking/include/engine/picking/Events.hpp (P1, changed by this card; Q1 = B + inheritance)
+namespace GYO::Engine::Picking {
+struct PointerEventHead {  // no longer final: the 16 events derive from it
+    PointerId pointer;
+    PointerLocation location;
+    Kernel::EntityId target = 0;
+    std::vector<Kernel::EntityId> path;
+};
+struct Dropped final : PointerEventHead {  // was: PointerEventHead head;
+    using PropagateAlong = Kernel::ChildOf;
+    static constexpr bool kInSummary = false;
+    PointerButton button = PointerButton::Primary;
+    Kernel::EntityId dropped = 0;
+    HitData hit;
+};
+// ... the other 15 the same way; PointerEntered and PointerLeft declare no PropagateAlong
+
+// The Message road: one type, the events in StepPicking's order.
+struct PickingMessage final {
+    static constexpr bool kInSummary = false;
+    PickingEvent event;
+};
+}
 ```
 
-**登記**（每個帶它的 World）：Resource `PickingState`、`PickingSettings`、`PickingSettingsState`、`PointerLocations`；元件 `Pickable`、`PickingInteraction`；Message `PointerInput`、`PointerHits`；事件（第 4.5 節，依 Q1）；三個 Set 依序 `after` `Input::InputSet`。
+**登記**（每個帶它的 World）：Resource `PickingState`、`PickingSettings`、`PickingSettingsState`、`PointerLocations`；元件 `Pickable`、`PickingInteraction`；Message `PointerInput`、`PointerHits`、`PickingMessage`；事件：16 個事件 struct 各自登記成 Event（第 4.5 節）；三個 Set 依序 `after` `Input::InputSet`。
 
 **System**（都在 `schedule`／`stage`）：
 
@@ -174,14 +199,27 @@ class WorldPickingModule final : public Orchestration::Module { ... };
 - **Esc 同時被 `world_ui` 當「取消」**：P2 不處理（研究頁第 4.2 節「這個 Esc 不再給 `world_ui`」是 P4 讓 `world_ui` 讀同一幀的 `DragEnded{cancelled}`）。
 - **作者寫的指標**（手把游標、測試）：在 `PickingInputSet` 裡寫 `PointerInput` Message（`Custom` 指標）；`defaultInputMapping=false` 時全部自己寫。
 
-### 4.5 事件的兩路（Q2＝C；**Message 那一路的型別待 Q1**）
+### 4.5 事件的兩路（Q2＝C；Q1＝B＋繼承，使用者 2026-12-11）
 
 - `StepPicking` System：`EntityLookup{parentOf ← Query<const ChildOf>, pickableOf ← Query<const Pickable>}`（P1 D1 的膠水），`StepPicking(state, {這一幀的 PointerInput, 這一幀的 PointerHits, lookup, settings.gestures})`。
-- 每則事件照 `StepPicking` 給的順序：先 `Commands::Trigger(事件, head.target)`，再寫 Message（照 Bevy `events.rs:873` 一帶：先 trigger 再 write）。
-  - **observer 那一路**：會傳播的 14 個型別宣告 `PropagateAlong = Kernel::ChildOf`（P1 已寫；**和 #481 合併後的名字一致**，`Params.hpp:205-218`，不必改），`PointerEntered`／`PointerLeft` 不宣告。Observer 在這個 stage 的同步點最後一步收到，依記錄先後；一則傳播完才送下一則（#481）。`OriginalTarget()`＝`target`；observer 可以 `StopPropagation()`。
-  - **Message 那一路**：Q1。
+- 每則事件照 `StepPicking` 給的順序：先把**事件 struct 本身** `Commands::Trigger(事件, 事件.target)`，再寫一則 `PickingMessage{事件}`（照 Bevy `events.rs:873` 一帶：先 trigger 再 write）。送出是一個迴圈：`std::visit` 一個泛型 lambda 對每個型別做同一件事（`Trigger` 的 `E` 從具體型別推導，不經 base），沒有逐型別的程式。
+  - **observer 那一路**：16 個 struct 各自登記成 Event。會傳播的 14 個型別宣告 `PropagateAlong = Kernel::ChildOf`（P1 已寫；**和 #481 合併後的名字一致**，`Params.hpp:205-218`，不必改），`PointerEntered`／`PointerLeft` 不宣告。Observer 在這個 stage 的同步點最後一步收到，依記錄先後；一則傳播完才送下一則（#481）。`OriginalTarget()`＝`target`；observer 可以 `StopPropagation()`。
+  - **Message 那一路**：一個型別 `PickingMessage{PickingEvent event}`。讀的人用一個 reader，照 `StepPicking` 的先後看到這一幀所有指標的所有事件（`std::get_if<Dropped>(&m.event)`）。Message 與 Event 是不同型別，Kernel 不動，不碰 R-6（第 12 節 Q1）。
   - **`path` 與傳播走的階層**：`path` 是 `StepPicking` 那一刻的 `ChildOf`；傳播走同步點套用完的 `ChildOf`。同一個 stage 裡有人在 `StepPicking` 之前改了父子（Commands）才會不同；寫進 Module 頁，不另處理（Bevy 的 Message 沒有 `path`，沒有對照）。
 - `ready` 前與 `enabled=false`：讀掉這一幀的 `PointerInput` 與 `PointerHits`、不呼叫 `StepPicking`、不寫事件；狀態凍結（Bevy 的 run condition 同樣讓狀態停在原地）。讀掉是為了重新開啟時不把關掉期間的輸入補送（卡片判）。
+
+**事件 struct 的寫法：繼承（使用者定；P1 的 `Events.hpp` 由本卡改）**
+
+- 16 個事件的共用欄位，從成員 `PointerEventHead head;`（組合）改成繼承：`struct Dropped final : PointerEventHead { using PropagateAlong = Kernel::ChildOf; …自己的欄位 };`。`PointerEventHead` 拿掉 `final`。讀的地方從 `e.head.target` 變成 `e.target`。
+- 使用者要的性質：改共用欄位，只動 base；改一個事件，只動那個 struct；新增事件，只寫 struct、再加進 `PickingEvent` 的 variant。`PickingMessage`、送出迴圈、讀的人都不動。
+- 對 Kernel 沒有影響：登記、Trigger 都照具體型別；`PropagateAlong`、`kInSummary` 各自寫在 struct 裡，base 沒有，所以 `PointerEntered`／`PointerLeft` 照舊不傳播。
+- 已告知使用者的代價：位置式的 aggregate 初始化，base 要寫在最前（`Dropped{{head…}, …}`）；以值傳 base 會 slicing，所以一律傳具體型別或 `PickingEvent`。
+- **補充的代價（C++20 的規則，修訂 1 查到）**：designated initializer 只能指名這個 class 自己的成員，不能指名 base 或 base 的欄位。P1 `StepPicking.cpp` 現在有 18 處 `E{.head = Head(…), .button = …}`，都要改寫。
+  - 卡片判：不改成純位置式。例如 `Dragged{head, button, distance, delta}` 裡 `distance` 與 `delta` 都是 `Vec2`，寫反照樣編得過。
+  - 改用 `StepPicking.cpp` 內的私有 helper `template <class E> E With(PointerEventHead head, E event)`，在 helper 裡設 base；自己的欄位照樣用名字寫：`With(Head(…), Dropped{.button = …, .dropped = …, .hit = …})`。base 在 designated 初始化裡不寫時是值初始化，接著由 helper 設好。這個 helper 只在 `StepPicking.cpp` 內，不進公開介面。
+  - Apple clang 21 以 `-std=c++20 -Wall -Wextra -Wpedantic` 編過示意碼，沒有警告；指名 base 的欄位會報錯。示意碼在本卡 scratchpad，未入庫。
+  - 未確認：GCC 14 與 MSVC `/W4` 對「designated 初始化省略 base」會不會警告。如果會，改成先 `E e{}` 再逐欄設值，同樣保留欄位名；L1 三平台會看到結果。
+- **偏離 Bevy（W8）**：Bevy 用組合。每個事件有成員 `entity` 與 `pointer: Pointer`（`events.rs:74-84`、`:173-185`），共用的存取由 `impl_pointer_event!` 巨集補上（`:159-167`）。舊版 Bevy 的 `Pointer<E>` 包法在這個版本已經沒有了。偏離的只是寫法，膠水 0。
 
 ### 4.6 `PickingInteraction`（研究頁第 4.4 節；P1 宣告第 11 節第 10 項留給 P2）
 
@@ -194,6 +232,7 @@ class WorldPickingModule final : public Orchestration::Module { ... };
 | 單位 | 加什麼 | 為什麼 |
 |---|---|---|
 | `picking` | `PointerInput`、`Pickable`、`PickingState` 加 `static constexpr bool kInSummary = false;` | 登記成 Message／元件／Resource 要嗎有 hash、要嗎宣告不在摘要（`Hash.hpp:33-41`）；指標是本機的輸入，同 `input` 的 IN-5；`PointerHits`、事件已是 `false` |
+| `picking` | 16 個事件改繼承 `PointerEventHead`（base 拿掉 `final`）；加 `PickingMessage{PickingEvent event}`（和 `PointerInput`、`PointerHits` 這兩個 Message 放在同一個單位） | Q1＝B＋繼承（第 4.5 節）；放 `picking` 而不放 `world_picking`：P1 的 Message 型別都在 `picking`，讀的人只需要 `picking` 的 header（卡片判） |
 | `picking` | `PickingState::IsDragging(PointerId) const` | `MapPointerInput` 判「正在拖才取消」；Bevy 是 `PointerButtonState::dragging` 非空、Godot `gui.dragging` |
 | `input` | `KeyCodeFromName(std::string_view) → std::optional<KeyCode>`、`KeyCodeName(KeyCode) → std::string_view`；名字＝列舉的識別字（W3C UI Events 的 `code` 名，Bevy `KeyCode` 的 serde 名也是這套） | `cancel_drag_key` 要從資料讀鍵；之後任何「鍵寫在資料」都用同一張表，不各自寫一份（卡片判；比過「表放在 `world_picking` 私有」：第二個讀鍵的 Module 出現時就重複） |
 
@@ -207,11 +246,12 @@ class WorldPickingModule final : public Orchestration::Module { ... };
 | W4 | 設定只從資料、作者那份讀完才跑 | `Default` 寫在程式 | 使用者規則；UI-11 | `ready` 這個 run condition | 約 30 行（照 UI） |
 | W5 | 沒有 `is_hover_enabled`、`is_window_picking_enabled` | 有 | 第 4.3 節；GYO 沒有「視窗 backend」（研究頁第 4.4 節，視窗不是實體） | 無 | 0 |
 | W6 | `PickingInteraction` 的 `Pressed` 照 Q3 A、不自動插 | 第 4.6 節 | 第 4.6 節 | 無 | 0 |
-| W7 | （Q1 選 B 或 C 時）Message 不是每個事件型別本身 | 同一 struct 兩種 derive | Kernel 一個型別一種角色（R-6） | Q1 | B：0；C：約 30 行 |
+| W7 | Message 是一個 `PickingMessage{PickingEvent}`，不是每個事件型別本身（Q1＝B） | 同一 struct 兩種 derive、16 個 Message buffer | Kernel 一個型別一種角色（R-6）；一個 reader 看得到跨型別的先後 | 讀的人用 `std::get_if` | 0 |
+| W8 | 事件的共用欄位用繼承（使用者定） | 組合：成員 `pointer: Pointer`＋`impl_pointer_event!`（`events.rs:74-84`、`:159-167`） | 改共用欄位只動 base（第 4.5 節） | 建立處不能用 designated initializer 指名 base（第 4.5 節的 helper） | 0（helper 約 5 行，在 P1 內部） |
 
 ## 5. Design Invariants（草稿；定稿在合併前核准時，寫進 `picking.zh-Hant.md`）
 
-- **PK-4 改寫（依 Q1）**：A 照舊；B／C 改成「事件的 struct 兩路共用：Trigger 送 struct 本身，Message 包著它（B：一個 `PickingMessage{PickingEvent}`；C：每型別一個包裝）」。
+- **PK-4 改寫（Q1＝B＋繼承）**：「事件的 struct 兩路共用：Trigger 送 struct 本身；Message 是一個 `PickingMessage{PickingEvent}`，包著同一個 struct，照 `StepPicking` 的先後。16 個事件繼承 `PointerEventHead`，共用欄位只寫在 base；新增事件只寫 struct、加進 variant。」
 - **PK-7 設定只從資料、不退回**：`PickingSettings` 沒有預設值；Engine 那份寫齊（測試）、作者那份逐欄覆蓋；作者那份讀不了時 picking 不跑並回報，不用 Engine 的值代替。
 - **PK-8 一幀的先後**：`InputSet` → `PickingInputSet` → 指標位置 → `PickingBackendSet` → `PickingHoverSet`；同一幀的事件在 `Update` 讀得到，observer 在 `PickingHoverSet` 那個 stage 的同步點收到。
 - **PK-9 兩路同序**：observer 收到的與 Message 讀到的，是同一串事件、同樣的先後。
@@ -248,33 +288,35 @@ class WorldPickingModule final : public Orchestration::Module { ... };
 | 12 | `default_input_mapping=false`：`MapPointerInput` 不寫；作者在 `PickingInputSet` 寫的 `Custom` 指標照常有事件 | 研究頁第 4.5 節 |
 | 13 | backend 在 `PickingBackendSet` 讀到這一幀的位置（同一幀的移動） | PK-8 |
 | 14 | 父實體的 observer 收到子實體的 `PointerClicked`（傳播）、`OriginalTarget` 是子；中途 `StopPropagation` 父的父收不到；`PointerEntered` 不傳到父 | #481；PK-4 |
-| 15 | 兩路同序：一個 observer 記下的事件序列＝`Update` 讀 Message 的序列（型別、target、順序） | PK-9 |
+| 15 | 兩路同序：observer 記下的事件序列＝`Update` 讀 `PickingMessage` 的序列（型別、target、順序，跨型別交錯，例如 `DragLeft`、`Dropped`、`DragEnded` 在同一幀） | PK-9；Q1＝B |
 | 16 | `Pickable` 元件與 `ChildOf` 經 Query 進到 `StepPicking`（`hoverable=false` 的子不收、`path` 有祖先） | P1 D1 |
 | 17 | `PickingInteraction`：只寫已掛的；在上面 `Hovered`；按下 `Pressed`；按著移出去仍 `Pressed`；在別處按下再移進來是 `Hovered`；值不變時不寫（變更偵測不觸發） | Q3 A；W6 |
 | 18 | `enabled=false` 期間的輸入，重新開啟後不補送 | 第 4.5 節 |
 | 19 | 作者的 System 在 `PickingHoverSet` 之前 `Capture`：生效 | P1 抓住 |
 
-（Q1 選 A 時另加 Kernel 的測試：同一型別登記成 Message 與 Event、各自讀寫；同一角色兩次仍是 R-6。）
+P1 的 `tests/common/picking/StepPickingTests.cpp` 有 4 處讀 `e.head.*`，改成 `e.*`。這只改讀法，不改任何判定。
 
 ## 8. 突變、改判定的檢證、停止條件
 
 - **突變**（`tests/common/world_picking/mutations.json`，前綴 `wpk-`；D184 範圍 A：新 Module 全部是新的，全跑；`picking` 與 `input` 只動到加的部分，跑 `find` 落在改動範圍的既有突變）：約 16～18 條，例：不依 `time` 合併、`CursorLeft` 不取消、失焦不取消、沒在拖也取消、`repeat` 也取消、作者欄位沒蓋上、負門檻收下、作者檔讀失敗退回 Engine、讀完前就跑、只寫 Message 不 Trigger、Entered 也傳播、Message 與 Trigger 順序不同、`PickingInteraction` 每幀都寫、`Pressed` 要求 hover、停用時不讀掉、`CursorLeft` 後位置還在、`Back` 鍵也對應。只在預期的測試失敗時算 killed。完整重跑在 Linux 主機（`docker --context gyo-linux`）。
-- **改判定的檢證**：不改任何既有測試的判定（新 Module；`picking`、`input` 只加型別旗標與函式），五點不適用。實作中若要改既有判定，停下照五點寫。
-- **停止條件**：超過 22.5 h；單一問題超過 2 h；發現要改 Kernel（Q1 選 A 那部分除外）、`input` 的既有介面、P1 已定的事件語意；P1 宣告的 D5 推論在實作中和 GYO 的行為衝突。都停下回報主會話。
+- **P1 的突變**（`tests/common/picking/mutations.json`，33 條）：`StepPicking.cpp` 的 18 個建立處都改寫，所以 33 條全跑，不只挑 `find` 落在改動範圍的。其中 `pk-click-count-release` 的 `find`／`replace` 含 `PointerClicked{.head = …}`，要跟著改寫；只改文字，不改它變異的東西（multi-click 次數讀按下時的還是放開時的）。
+- **改判定的檢證**：不改任何既有測試的判定。新 Module 的部分是新加的；`picking`、`input` 只加型別旗標與函式；P1 事件改繼承只改讀法（`e.head.x` → `e.x`）和一條突變的 `find` 文字。五點不適用。實作中若要改既有判定，停下照五點寫。
+- **停止條件**：超過 24.75 h；單一問題超過 2 h；發現要改 Kernel、`input` 的既有介面、P1 已定的事件語意（改繼承不改語意：欄位、值、順序都照舊）；P1 宣告的 D5 推論在實作中和 GYO 的行為衝突。都停下回報主會話。
 
 ## 9. 分批、模型／檔位、估時
 
 ```text
 picking P2（上段：新 Module 的公開介面、Message／Trigger 登記、資料契約）
-├─ 第 1 步  high｜骨架：modules.csv、CMake、資料檔嵌入、Options、Set、登記、P1 的三個 kInSummary 與 IsDragging     1.5 h
+├─ 第 0 步  high｜P1 事件改繼承：Events.hpp、StepPicking.cpp 18 個建立處（helper With）、P1 測試讀法、一條突變的 find；P1 突變 33 條重跑  1.5 h
+├─ 第 1 步  high｜骨架：modules.csv、CMake、資料檔嵌入、Options、Set、登記、P1 的三個 kInSummary、IsDragging、PickingMessage  1.5 h
 ├─ 第 2 步  high｜設定：gyo.picking_settings 的 Parse／Apply／Complete、loader、LoadPickingSettings、input 的鍵名表（測試 1-5） 3.0 h
 ├─ 第 3 步  high｜輸入：MapPointerInput（時間合併、取消的四個來源、modifiers）、UpdatePointerLocations（測試 6-13）          2.5 h
-├─ 第 4 步  high｜事件：StepPicking System、兩路（依 Q1）、PickingInteraction、停用（測試 14-19）                             3.0 h
+├─ 第 4 步  high｜事件：StepPicking System、兩路（Q1＝B）、PickingInteraction、停用（測試 14-19）                               3.0 h
 ├─ 第 5 步  high｜Module 頁的 World 端一節與 DI、README、dev_log                                                              1.0 h
 ├─ 第 6 步  medium｜突變（約 17 條）全跑、Linux 主機完整重跑                                                                  1.0 h
 └─ 第 7 步  high｜設計審查、純淨 Code Review、修正、合併前核准頁                                                              3.0 h
-                                                                                                                       合計 15.0 h
-（Q1 選 A：第 4 步前加「Kernel：一型別可兼 Message 與 Event」約 4～6 h〔未確認：`FindType(key)` 的呼叫處有幾處假設一種角色〕）
+                                                                                                                       合計 16.5 h
+（修訂 0 是 15.0 h；+1.5 h 是第 0 步。Q1＝B 本身 0 h。）
 ```
 
 | 角色 | 模型／檔位 | 理由 |
@@ -307,26 +349,28 @@ PR：本 draft PR（base `gyo2`），核准後實作接著推（`fewer-prs`）�
 12. **鍵名表放 `input`、名字照列舉識別字**（第 4.7 節）。
 13. **不依賴 `window`**（第 4.1 節；研究頁第 4.1 節有寫，用不到）。
 14. **三個公開 Set**（Input／Backend／Hover），照 Bevy `PickingSystems` 取用得到的三段；Bevy 的 PostInput、PostHover、Last 沒有使用者，不建（要時加）。
+15. **`PickingMessage` 放 `picking`**（第 4.7 節）：P1 的 Message 型別（`PointerInput`、`PointerHits`）都在 `picking`。修訂 1 加。
+16. **建立處用私有 helper `With` 設 base，不改純位置式**（第 4.5 節）：保住欄位名，同型別欄位寫反時才看得出來。修訂 1 加。
 
 ## 12. 要使用者定的
 
-### Q1　Message 那一路，用什麼型別寫
+### Q1　Message 那一路，用什麼型別寫（**已定：B＋繼承**，使用者 2026-12-11，HANDOFF `v8-arch-gyo2-1211-picking-p2-q1-inherit`）
 
-**情境**：背包頁讀拖放。同一幀裡可能有 `DragStarted`、`Dragged`、`PointerMoved`、`Dropped`、`DragEnded`、`DragLeft`。研究定了「兩種都發」（Q2＝C）、P1 把每個事件做成一個 struct，打算「同一個型別」同時當 Message 與 Trigger 的事件（PK-4，照 Bevy）。**但 GYO 的 Kernel 一個型別只能登記一種角色**：`Registrar::Message<E>` 與 `Registrar::Event<E>` 都經 `ClaimType`，同一個 `TypeKey` 第二次登記是 R-6「type registered twice」（`engine/ecs/kernel/src/Registry.cpp:215-242`、`:449-480`）。#479、P1、#481 的宣告都沒查到這一點。
+**決定**：Message 那一路用一個 `PickingMessage{PickingEvent event}`，Trigger 那一路用 16 個事件 struct 本身（B）。另外，事件的共用欄位改成繼承 `PointerEventHead`，取代 P1 的成員 `head`。寫法、代價與補充的代價都在第 4.5 節。
 
-- **A：Kernel 改成一個型別可以兼 Message 與 Event**（完全照 Bevy：`#[derive(EntityEvent, Message)]`，`events.rs:170` 等）。16 個型別各自登記兩次；讀的人 `MessageReader<Dropped>`。
-  - 機制：`TypeEntry` 以（key, 角色）找；只放寬 Message＋Event 這一對，其他組合（元件兼 Resource 等）仍是 R-6。
-  - 代價：動 Kernel 公開規則（研究頁第 8 節的停止條件「要改 Kernel（傳播以外）」），約 4～6 h〔未確認：`FindType(key)` 有幾處假設一種角色〕；Kernel 宣告與測試、突變。讀的人跨型別的先後看不到（16 個 buffer，各自有序；Bevy 也一樣）。
-- **B（推薦）：Message 用一個型別 `PickingMessage{PickingEvent event}`，Trigger 用 16 個 struct 本身**。
-  - 機制：P1 的 `StepPicking` 已經回 `PickingEvent`（16 個 struct 的 `variant`），每則照樣 Trigger struct 本身、再寫一則 `PickingMessage`。讀的人一個 reader 看到這一幀所有指標的所有事件、照 `StepPicking` 的先後（`std::get_if<Dropped>(&m.event)`）。
-  - 代價：Kernel 不動；PK-4 的字面改成「struct 兩路共用、Message 包著它」；和 Bevy 的讀法不同（膠水 0：值就是 `StepPicking` 的輸出）。只要一種事件的讀者也要掃整串（每幀幾十則，代價可忽略）。
-  - 為什麼推薦：研究頁第 4.4 節寫的 Message 那一路是「讀的人一次看到這一幀所有指標的所有事件」，P1 宣告第 4.6 節寫「`StepPicking` 吐出的順序就是寫的順序」——兩句都只有單一型別做得到。背包的拖放要知道 `Dropped` 在 `DragEnded` 前、同一幀先拖進又離開哪一格，跨型別的先後是它需要的資訊。
-- **C：每個事件型別一個 Message 包裝 `PointerMessage<E>`**（16 個包裝型別）。Kernel 不動，讀法接近 Bevy（按型別讀）；但跨型別的先後一樣看不到，又多 16 個型別。約 +1 h。不推薦：同時有 A 的缺點（看不到先後）與 B 的缺點（不是同一個型別）。
+**情境**：背包頁讀拖放。同一幀裡可能有 `DragStarted`、`Dragged`、`PointerMoved`、`Dropped`、`DragEnded`、`DragLeft`。研究定了「兩種都發」（Q2＝C），P1 把每個事件做成一個 struct，打算讓「同一個型別」同時當 Message 與 Trigger 的事件（PK-4，照 Bevy）。**但 GYO 的 Kernel 一個型別只能登記一種角色**：`Registrar::Message<E>` 與 `Registrar::Event<E>` 都經 `ClaimType`，同一個 `TypeKey` 第二次登記會報 R-6「type registered twice」（`engine/ecs/kernel/src/Registry.cpp:215-242`、`:449-480`）。#479、P1、#481 的宣告都沒查到這一點。
 
-**別家對照**：Bevy 同一個 struct 兩種 derive、16 個 Message buffer（`events.rs:746-763`），跨型別先後看不到。Godot 的 GUI 輸入是一條 `_gui_input(InputEvent)` 的多型流，一個入口、照發生順序。DOM 是一條事件流、`type` 區分。Unity uGUI 不排隊，`ExecuteEvents` 照 handler 介面直接呼叫（同 observer 那一路）。flecs 只有 observer（`ecs_emit`），沒有保留式那一路。B 的 Message 那一路和 Godot／DOM 同型（一條有序的流），observer 那一路和 Bevy、uGUI、flecs 同型。
+**比過的選項**（修訂 0 交給使用者的內容）：
+- A：Kernel 改成一個型別可以兼 Message 與 Event（完全照 Bevy）。要動 Kernel 公開規則，約 +4～6 h；讀的人看不到跨型別的先後。
+- **B（選）**：一個 `PickingMessage`。Kernel 不動，膠水 0；一個 reader 照先後看到一幀全部事件。研究頁第 4.4 節、P1 宣告第 4.6 節要的就是這個，背包的拖放也需要跨型別的先後。
+- C：每個事件型別一個包裝（+1 h）。同時有 A 與 B 的缺點，不推薦。
+- 主會話另記了兩個沒選的：Message 路用 template `AsMessage<E>`（會失去跨型別的先後）；Trigger 自動登記（使用者說「不是自動登記」）。
 
-**影響**：第 4.5 節、PK-4、W7、測試 15、估時（A +4～6 h；B 0；C +1 h）。P3／P4／I4-ui 的讀法：B 時讀 `PickingMessage`、A／C 時讀各型別。
+**別家對照**：Bevy 同一個 struct 兩種 derive，16 個 Message buffer（`events.rs:746-763`），跨型別的先後看不到。Godot 的 GUI 輸入是一條 `_gui_input(InputEvent)` 的多型流。DOM 是一條事件流，用 `type` 區分。Unity uGUI 經 `ExecuteEvents` 直接呼叫。flecs 只有 observer。B 的 Message 那一路和 Godot、DOM 同型，observer 那一路和 Bevy、uGUI、flecs 同型。
+
+**影響**（已改）：第 4.2、4.5、4.7、4.8（W7、W8）節，PK-4，測試 15，第 8 節（P1 突變），第 9 節（第 0 步，+1.5 h）。P3、P4、I4-ui 讀 `PickingMessage`。
 
 ## 修訂紀錄
 
 - 2026-12-11：新頁（修訂 0）。
+- 2026-12-11：修訂 1。Q1 使用者定「B＋事件共用欄位改繼承」（主會話轉來）。改第 4.2 節（`PickingMessage`、`Events.hpp` 示意）、第 4.5 節（兩路與繼承；補充 designated initializer 的代價與 helper，卡片判）、第 4.7 節、W7、新 W8、PK-4、測試 15、第 8 節（P1 突變 33 條全跑、一條 `find` 改寫）、第 9 節（第 0 步 +1.5 h，合計 16.5 h，停止 24.75 h）、第 12 節（Q1 已定）。Bevy 的組合寫法照 `6a911653f` 更正為成員 `pointer: Pointer`（`events.rs:74-84`）。
