@@ -20,8 +20,70 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 
 ## 驗證
 
-沒有改程式，沒有跑建置與測試。
+宣告階段沒有改程式。B0 的建置與測試見下面 B0 一節。
+
+## B0（2026-12-11）：merge gyo2、重核行號、核心 PvP 基準
+
+主會話通知 #475、#476（`5306448d2`）都已合併（HANDOFF `v8-arch-gyo2-1211-refactor-450-start`）。`git merge origin/gyo2`（`dda1308d4`）→ `e7dc8a56d`，沒有衝突。之後主會話通知卡 1 焦點卡 #473 已合併（`5c2293bbd`），以它之後的 gyo2 為準再 merge 一次（`ffed5c8c2`）→ `6187f497c`，也沒有衝突；基準在這個點上重取。模型／檔位 Opus 5.5／low（重核行號用 high 讀）。
+
+### 重核第 1 節（gyo2 `ffed5c8c2`，路徑以 `games/object_fps_pvp/` 起算）
+
+九項都還成立。I4-search 合併後的形和宣告第 2 節預期的一致（`HeldTree`、`ItemAccess{Own, Revealed, Unrevealed, None}`、`NotRevealed`、`Place`／`Take`），沒有「差很多」的情形，不停。新行號：
+
+| # | 現在在哪裡 |
+| --- | --- |
+| 1 | `Carry`：`src/world/GroundItems.cpp:379-470`（檢查與寫 ECS 交錯，現在多了第二棵樹與 `Revealed` 的寫入）；`PlanPickup` 73-130；`PickUp` 473-532 |
+| 2 | `SwitchWeapons` `src/world/PvpWorld.cpp:576-604`；`LeaveHand` `GroundItems.cpp:321-335`（`Carry` 的 Drop 413、Move 438 呼叫）；`PickUp` 的空手自動拔出 517-527；`BeginChange` `src/world/Wielding.hpp:74-79`。初值寫者（Q2＝A 不動）：`PvpWorld.cpp:897`、`1169`、`1637`，`Carried.cpp:140` |
+| 3 | `SendItemRequests` `src/client/ItemRequestsSent.cpp:54-78`；`AskLocalItemRequests` 88-98（95 直接 `inbox.push_back`）；`AskItemRequests` `src/world/ItemRequests.cpp:51-68`；`NoPlayer`：`ItemRequests.cpp:62` 與 `GroundItems.cpp:568-570`。登記：`ItemRequestsSent.cpp:107`（Sim）、`126`（Solo），`ClientWorld.cpp:3421`、`3462` 呼叫 |
+| 4 | `HeldEntries` `include/object_fps_pvp/world/GroundItems.hpp:110-127`；`HeldHeight` 130-138；`PlacesInOrder` `GroundItems.cpp:45-71`（多了帶 `own` 的多載）；`HeldTree::HeightOf`／`Take`／`DepthOf`／`Within` 173-245；`RoundStacks` `Wielding.hpp:84-97`。**新增的同類**：`SearchOrderOf`（`src/world/Search.cpp:42-54`，和 `RoundStacks` 一樣在 `PlacesInOrder` 的結果上再找一次）、`Search.cpp:93` 與 `SearchedTree`（`GroundItems.cpp:300-309`）的 `HeldEntries`。B2 一起改用 `ItemTree` |
+| 5 | ① `HeldPlace::depth`（hpp 63-68，`PlacesInOrder` 從 2 數容器，cpp 70）；② `HeldEntries` 的 depth（hpp 114）；③ `HeldHeight`（hpp 132-138）；④ `HeldTree::DepthOf`（cpp 207-211，現在帶 `depth_`：玩家 0、地上容器 1），判定 `DepthOf + HeightOf > kMax`（425）；⑤ `PlanPickup`：`place.depth + height - 1 > kMax`（81） |
+| 6 | 哨兵：`HeldEntry::in` 的 0（hpp 50-59），`HeldTree::InOf`／`HolderOf`（cpp 188-189）、`PickUp` 的 `if (inside.in == 0) inside.in = target`（513）、`Place` 的 `into.InOf(holder)`（362、367）。兩種編碼：`PlanPickup` 的 `free`（cpp 80-84）與 `Carry` 的 `NoSuchSlot → WrongKind → Cycle → TooDeep → BadCount → NotRevealed → SlotTaken`（421-433） |
+| 7 | `GroundItems.hpp:101-102`；不傳的是 `src/client/GroundView.cpp:79` |
+| 8 | `inbox`／`outbox`：寫入 `ItemRequests.cpp:62、65`、`ItemRequestsSent.cpp:95`、`GroundItems.cpp:561、580、582`；讀取 `GroundItems.cpp:552`（`std::exchange`）、`ItemRequests.cpp:72-74`（`clear`） |
+| 11 | `ItemRequestLedger` `include/object_fps_pvp/world/ItemRequests.hpp:115-128`；`GroundItems.*` 仍混著地上物品、持有樹、規劃、`MoveItems`、`DropPlace` |
+
+第 7.2 節的判定位置：`[pvp-i4m-s6-draw]` `tests/object_fps_pvp/world/ItemRequestTests.cpp:281`（判定 297）；`[ws-pickup-ak]` `PickupTests.cpp:1005`（1015）；`[ws-pickup-change]` `PickupTests.cpp:1052`（1064-1066，`ready` 1069）；`[pu-client-change-kept]` `PickupTests.cpp:609-641`。測試的入列：`ItemTestSupport.hpp:64`（`ItemMatch`）、`ItemRequestTests.cpp:486、552`。
+
+### 卡 1 焦點卡 #473（已合併 `5c2293bbd`）和本卡的重疊
+
+第二次 merge 帶進來的、在本卡範圍附近的改動（`git diff e7dc8a56d 6187f497c`）：本卡的 world 檔（`GroundItems.*`、`ItemRequests.*`、`Wielding.hpp`、`Search.*`、`Carried.*`）與 `ItemRequestsSent.cpp`、`CarriedPlacer.cpp` 都沒變。和本卡會碰的地方：
+
+- `src/client/GroundView.cpp`：卡 1 改 `PromptPickups`（35-53）與 `GroundItemsOf` 的 `shown.item`／`shown.name`（67-68）；本卡改 79 行（`PlanPickup` 補高度、讀法換 `ItemTree`）。已合併，之後由本卡在它上面改，不會衝突。
+- `src/client/ClientWorld.cpp`：卡 1 改很多處，但不碰登記呼叫（現 3421、3462）與 `StepInputOf`（現 740）。Sim／Solo 的登記函式現在在 `ItemRequestsSent.cpp`，本卡預計不改 `ClientWorld.cpp`。
+- `include/object_fps_pvp/sim/ItemDefinition.hpp`：卡 1 把 `GroundLook` 改名 `GroundShape`（拿掉 `color`）、加 `name`；本卡只讀 `ground.size`、`container`、`slots`、`stack`，不碰。
+- `docs/mutations.json`：卡 1 的條目已在 gyo2；本卡 B1 改 `GroundItems.cpp` 那些條目的 `file`／`find` 時照現在的檔改。
+- `PvpWorld.cpp`（卡 1 只在 `LoadItems` 加一行，1866 附近；`SwitchWeapons` 與初值寫者的行號不變）、`Rules.cpp` 的 digest 標籤（現 `rules/14`；本卡不改規則資料，不動它）、`ContentHash.*`、`ui/lines.json`、`UiLines`、`InventoryTests.cpp`、`RuleLayerTests.cpp`：不重疊。
+
+### 核心 PvP 改前基準
+
+`gyo_object_fps_pvp_core_script`（`test` preset，本機 Intel Mac），輸出在主 checkout `build/evidence/gyo2-item-funnel-refactor/`：
+
+- 一般輸出 `core_before.txt`：exit 0，`res` 16868 行。
+- `--report --check` `core_before_report.txt`：exit 0，protocol `9b164f167dd51f9c`。
+- 兩次 merge 的點（`e7dc8a56d`、`6187f497c`）各取一次，`res` 行數與 protocol 相同；留下的是 `6187f497c` 的。
+- 第 11 節的未確認項查到了：`--report` 只列複製的 component／resource（`r MatchInfo`）／訊息與「寫決策資料的 System」（`dataset system`），**不列 `ItemRequestLedger`、也不列查詢的存取**。所以第 7.1 節預期的「帳本改名、`ActiveItem` 存取」不會出現在 report；入列 System 不寫決策資料，也不會出現。改後的 `--report` 預期**完全相同**；出現任何差別就照第 9.2 節停。
+
+### ctest（`6187f497c`，`-L "cpu|shader" -j4`）
+
+315/318 通過；3 個逾時：`gyo_os_tests`、`os.wake_fallback`、`object_fps_pvp.world`（`b0_ctest.log`）。單獨重跑（`-j1`，`b0_ctest_rerun.log`）：`os.wake_fallback` 43 秒、`object_fps_pvp.world` 61 秒，都通過；`gyo_os_tests` 仍在 60 秒上限逾時，不設上限直接跑是 88/88 通過、96.5 秒。所以是這台 Intel Mac 在 60 秒上限內跑不完，不是失敗；本卡沒有改 Engine OS。之後每批照這個基準比。
+
+### Kernel 訊息的保留（第 11 節，Q1 A 要用）
+
+`World::TrimMessages`（`engine/ecs/kernel/src/World.cpp:1548-1560`）只剪掉每個讀者的游標都讀過的紀錄；緩衝滿時才丟最舊的（`DroppedMessages`）。所以 `MoveItems`（PostUpdate）送的 `WeaponTaken` 會留到下一步 `SwitchWeapons`（Update）讀。Client 不跑 `MoveItems`、不會有這則訊息，照舊由複製拿到 `ActiveItem`。
+
+### 批次表〈後續小事〉交給本卡的三列（主會話 2026-12-11 問）
+
+| 列 | 項 | 處理 |
+| --- | --- | --- |
+| 158 | 焦點卡 (2) 註冊與 `WriteCard` 搬成自己的單元 | **不做**：本卡不碰焦點卡（`GroundView.cpp` 只改 `PlanPickup` 那一行）。交 I4-ui（它動焦點卡） |
+| 158 | 焦點卡 (3) lines 的 `{{ }}` 跳脫與 gyo.ui Compose 對齊 | **不做**：文字組字，和物品漏斗無關。交 I4-ui 或動組字的卡 |
+| 160 | held tree 獨立成最下層 | **已在範圍**（B1 拆檔、B2 `ItemTree`）；Search 的 `SearchOrderOf`、`HeldEntries` 一起換 |
+| 160 | `Carry` 拆開 | **已在範圍**（B3 `PlanMove`） |
+| 160 | `Revealed` 具名 struct | **提議併進 B3**（`Carry` 寫它）：pair 換成具名的 `{holder, item}`，codec 照同順序寫同兩個欄，wire 位元組與 protocol hash 不變（變了就停）。約 +0.5 h。是範圍擴大，等使用者決定 |
+| 160 | player bundle 的單一出處 | **不做**：審查原文就說「另開」；牽動所有玩家 component、兩個生成點（`PvpWorld.cpp:1169`、`1637`）與四個測試 fixture。建議和下一列的 `CorpseMatch` 併成一張卡 |
+| 162 | Client 畫面交換拆檔、`PoseCharacters` 產出「要畫的身體」 | **不做**：Client 畫面，不是漏斗；`ClientWorld.cpp` 又是 #473 大改的檔。交下次動 Client 畫面交換的卡 |
+| 162 | `CorpseMatch` 改用 `PlayedMatch` | **不做**：測試 fixture 的整理，和 player bundle 同一類，建議併同一張卡 |
 
 ## 下一步
 
-等 I4-death #476、I4-search #475 合併 → B0 merge gyo2、重核行號、取核心 PvP 基準。
+等主會話回覆 `Revealed` 具名 struct 要不要併進 → B1 拆檔。B1 不受這個決定影響，先開始。
