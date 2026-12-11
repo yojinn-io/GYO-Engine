@@ -120,6 +120,7 @@
 - [save-loadout-declaration.zh-Hant.md](save-loadout-declaration.zh-Hant.md)：`v8-arch-gyo2-save-loadout` 的事前宣告（存檔批：Client 存檔分「身上」「倉庫」、單機讀寫、聯機上繳等 Match 回覆才刪、結算回傳；net 補遊戲登記的 Client → Match 可靠訊息；撤掉 Gateway D7 的存檔服務）
 - [disconnect-keep-seat-declaration.zh-Hant.md](disconnect-keep-seat-declaration.zh-Hant.md)：`v8-arch-gyo2-disconnect-keep-seat` 的事前宣告（斷線保留座位：連線結束不刪角色、同一 userId 在模式規則表 `seat` 的保留時間內重連接回原本的角色、逾時才算中途退出；Engine 不加機制；Client 自動重連與當掉重開的入口；存檔批 #404 與統合宣告的牽動）。修訂 3：Q1～Q7 與主動退出都已定（`-keep-seat-q1-q3-q6`、`-keep-seat-voluntary-leave`、`-voluntary-leave-fix`、`-keep-seat-q2-q4-q5-q7`）；Q7 併進存檔批 #404，照 #404 第 6.11 節另交核准。修訂 5：秒數與 net 連線設定放設定檔（`-keep-seat-seconds-in-config`、`-keep-seat-net-settings-and-tradeoff`）、敵對式檢查已處理。
 - [map-is-map-declaration.zh-Hant.md](map-is-map-declaration.zh-Hant.md)：`v8-arch-gyo2-map-is-map` 的事前宣告（地圖就是地圖：scene 的物件一律照地圖放、System 不帶模式條件，#367 的玩法組機制刪除；一局的規則＝共通＋「單人／多人」端軸＋「生存／合作」隊伍軸，模式清單 `modes/` 拆成 `rules/`、`plays/`、`teams/`；單人只有生存、地圖不限；`MatchInfo` 的 `modeId` 改 `teamId`；訓練圖的「不存檔、無限重生」推薦由遠征的段帶「場地規則」；修訂 1）。
+- [shell-declaration.zh-Hant.md](shell-declaration.zh-Hant.md)：`v8-arch-gyo2-shell` 的事前宣告（命令層 `shell`：Engine 的選用 Module，每個操作登記一次〔名字＋參數描述＋處理函式〕，參數描述推出檢查、JSON Schema、CLI 轉換；錯誤兩層；voxel_map_editor 與 audio_editor 的操作表；MCP 不做；修訂 0，等動工前核准）。
 
 ## dev_log
 
