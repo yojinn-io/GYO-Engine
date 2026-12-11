@@ -28,3 +28,7 @@ Q1 推薦 B（replicon 型操作記錄，機制約 30 h）；A 不做元件內�
 ## 時間
 
 約 2.5 h（估 5 h）。
+
+## 修訂 1：使用者已定 Q1 B、Q2 A
+
+同日使用者在 side chat 回「照建議」，主會話核對原話後轉來：Q1＝B（replicon 型操作記錄）、Q2＝A（`HitRecord` → `HitLog`），合計約 38 h、停止門檻 57 h。記在 HANDOFF `v8-arch-gyo2-1211-sync-diff-q1b-q2a`，研究頁末尾加「修訂 1」，研究原文不改寫。實作要不要開卡，由使用者另外決定。
