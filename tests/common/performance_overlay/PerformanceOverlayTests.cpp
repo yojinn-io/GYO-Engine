@@ -496,7 +496,7 @@ TEST_CASE("performance_overlay: a line wider than the box is cut to fit it and e
     const K::EntityId root = OverlayRoot(w);
     const Ui::UiRootState* state = w.Get<Ui::UiRootState>(root);
     REQUIRE(state != nullptr);
-    REQUIRE(state->runtime.has_value());
+    REQUIRE(state->shown);
     // The first row's label where world_ui laid it out (its element entity's UiComputedNode).
     std::optional<GYO::Engine::Math::Rect> bounds;
     for (const K::EntityId id : w.Entities()) {

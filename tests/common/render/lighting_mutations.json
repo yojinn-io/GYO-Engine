@@ -311,8 +311,8 @@
     "render-pipeline-declaration 判定 L6"
    ],
    "file": "engine/modules/render/shaders/standard_linear.frag.hlsl",
-   "find": "    return float4(light.rgb, saturate(light.a));",
-   "replace": "    return float4(light.rgb / (1.0f + light.rgb), saturate(light.a));",
+   "find": "    return float4(light.rgb, min(saturate(light.a), decalAlpha));",
+   "replace": "    return float4(light.rgb / (1.0f + light.rgb), min(saturate(light.a), decalAlpha));",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once",
    "expect": "\\[gl\\-tonemap\\-once\\]"

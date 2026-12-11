@@ -26,7 +26,7 @@ inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
 inline constexpr std::uint8_t kNoEnd = 0;
 
 // What the rules digest says first: its format (a change to what it takes is a new tag).
-inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/12";
+inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/13";
 
 // A rule kind the game knows: its name in a layer's rules, the ends a match must have it at (none: it may be left out,
 // RuleTables' value is played), how its file is read into the tables, how a composition takes it from the layer that

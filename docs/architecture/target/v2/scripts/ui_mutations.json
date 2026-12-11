@@ -8,7 +8,7 @@
       "guards": [
         "ui 4.4"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "return {layout, {std::round(aligned.x), std::round(aligned.y)}};",
       "replace": "return {layout, aligned};",
       "target": "gyo_ui_tests",
@@ -22,7 +22,7 @@
         "ui 4.3",
         "ui 4.4"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "    const float sizePx = element.textStyle.pointSize * context.fit.scale;\n    const std::optional<float> wrapWidth",
       "replace": "    const float sizePx = element.textStyle.pointSize;\n    const std::optional<float> wrapWidth",
       "target": "gyo_ui_tests",
@@ -35,7 +35,7 @@
       "guards": [
         "ui 4.4"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "position.x += (bounds.width - extent.x) * 0.5F;",
       "replace": "position.x += (bounds.width - extent.x);",
       "target": "gyo_ui_tests",
@@ -49,7 +49,7 @@
         "ui 4.4",
         "ui 4.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "drawList.commands.emplace_back(UiGlyphDraw{rect, placement.page, placement.rect.x, placement.rect.y, color, clip});",
       "replace": "drawList.commands.emplace_back(UiGlyphDraw{rect, placement.page, placement.rect.y, placement.rect.x, color, clip});",
       "target": "gyo_ui_tests",
@@ -62,9 +62,9 @@
       "guards": [
         "ui 4.4"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "impl_->edit->cursor = impl_->CaretFromPointer(*hitElement, hit->boundsPixels, impl_->edit->text,\n                                                              input.pointerPixels, viewport, text);",
-      "replace": "impl_->edit->cursor = impl_->edit->text.size();",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "edit->cursor = CaretFromPointer(document, *hitElement, hit->boundsPixels, edit->text,\n                                                input.pointerPixels, state.viewport,\n                                                appearance.textField.inset, text);",
+      "replace": "edit->cursor = edit->text.size();",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "\\[ui\\-press\\-caret\\]"
@@ -76,7 +76,7 @@
         "ui 4.4",
         "UI-5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "{placed.origin.x + r.x, placed.origin.y + r.y + r.height - thickness, r.width, thickness}, color, clip});",
       "replace": "{placed.origin.x + r.x, placed.origin.y + r.y, r.width, r.height}, color, clip});",
       "target": "gyo_ui_tests",
@@ -89,7 +89,7 @@
       "guards": [
         "ui 4.4"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": ": edit.cursor + Math::Min(static_cast<std::size_t>(edit.compositionCursorByte), edit.composition.size());",
       "replace": ": edit.cursor + edit.composition.size();",
       "target": "gyo_ui_tests",
@@ -102,9 +102,9 @@
       "guards": [
         "ui 4.6"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "context.frame.editArea = UiEditArea{field, placed.origin.x + caret.x - field.x};",
-      "replace": "context.frame.editArea = UiEditArea{FieldTextBounds(field), placed.origin.x + caret.x - field.x};",
+      "replace": "context.frame.editArea = UiEditArea{FieldTextBounds(field, look.inset), placed.origin.x + caret.x - field.x};",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "\\[ui\\-edit\\-area\\]"
@@ -339,7 +339,7 @@
       "guards": [
         "ui 4.5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
       "find": "            index = (index + stride) % order.size();",
       "replace": "            index = input.focusPreviousPressed ? (index + stride) % order.size() : Math::Min(index + 1U, order.size() - 1U);",
       "target": "gyo_ui_tests",
@@ -352,7 +352,7 @@
       "guards": [
         "ui 4.5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
       "find": "const double steps = std::round((value - slider.minimum) / slider.step);",
       "replace": "const double steps = (value - slider.minimum) / slider.step;",
       "target": "gyo_ui_tests",
@@ -366,7 +366,7 @@
         "UI-4",
         "ui 4.5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
       "find": "const std::size_t room = field.maxLength > used ? field.maxLength - used : 0;",
       "replace": "const std::size_t room = used + 1000;",
       "target": "gyo_ui_tests",
@@ -379,8 +379,8 @@
       "guards": [
         "UI-4"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "if (editing == nullptr || FieldValue(*impl_->document, bindings, *editing).value() != impl_->edit->startValue) {",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "if (editing == nullptr || FieldValue(document, bindings, *editing).value() != edit->startValue) {",
       "replace": "if (editing == nullptr) {",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
@@ -392,7 +392,7 @@
       "guards": [
         "ui 4.5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "point.x < rect.x + rect.width && point.y < rect.y + rect.height;",
       "replace": "point.x <= rect.x + rect.width && point.y < rect.y + rect.height;",
       "target": "gyo_ui_tests",
@@ -432,7 +432,7 @@
         "UI-2",
         "ui 4.5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "anchorPivotX + position.x - transform.pivot.x * size.x,",
       "replace": "anchorPivotX + position.x,",
       "target": "gyo_ui_tests",
@@ -472,7 +472,7 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
       "replace": "        bool ended = false;\n        tree.Children(parentNode, [&](const UiElement& element, const Node node) {\n            if (ended) return;\n            auto resolved = ResolveElement(element, position.item, document, bindings);\n            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                ended = true;\n                return;",
       "target": "gyo_ui_tests",
@@ -485,7 +485,7 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "            if (!resolved) {\n                skipped.push_back({element.id, position.index, std::move(resolved).error()});\n                return;",
       "replace": "            if (!resolved) {\n                return;",
       "target": "gyo_ui_tests",
@@ -498,9 +498,9 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "if (present(order[index]) != nullptr) {",
-      "replace": "if (true) {",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "if (present(candidate) != nullptr) {",
+      "replace": "if (candidate) {",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "\\[ui\\-skipped\\-no\\-focus\\]"
@@ -511,9 +511,9 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "        editing = present(impl_->edit->element);",
-      "replace": "        editing = FindElement(impl_->canvas->children, impl_->edit->element);",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "        editing = present(editField);",
+      "replace": "        editing = elementOf(*editField);",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field: an edit ends when its field is left out for another binding",
       "expect": "\\[ui\\-skipped\\-edit\\-ends\\] left out for its colour"
@@ -524,7 +524,7 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "            if (width < 0.0F || height < 0.0F) {",
       "replace": "            if (false) {",
       "target": "gyo_ui_tests",
@@ -537,7 +537,7 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "{element.id, position.index, std::move(resolved).error()}",
       "replace": "{element.id, std::nullopt, std::move(resolved).error()}",
       "target": "gyo_ui_tests",
@@ -550,9 +550,9 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "        return laidOut ? FindElement(impl_->canvas->children, id) : nullptr;",
-      "replace": "        return FindElement(impl_->canvas->children, id);",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "        return laidOut ? elementOf(*node) : nullptr;",
+      "replace": "        return elementOf(*node);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: an element left out takes its children*",
       "expect": "\\[ui\\-skipped\\-child\\-no\\-event\\]"
@@ -602,11 +602,11 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M3"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);",
       "replace": "        bindings.emplace(declaration.id, declaration.preview.value_or(UiBindingValue{1.0}));",
-      "target": "gyo_ui_contract_tests",
-      "cases": "ui_contract: a binding without a preview*",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an editor's preview*",
       "expect": "\\[ui\\-preview\\-absent\\-skipped\\]"
     },
     {
@@ -654,7 +654,7 @@
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "        if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});",
       "replace": "        drawList.commands.emplace_back(UiQuadDraw{pixels, reads.color.value_or(UiColor{}), clipPixels});",
       "target": "gyo_ui_tests",
@@ -667,9 +667,9 @@
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "        reads.textColor = color.value().value_or(kUnwrittenColor);\n",
-      "replace": "        reads.textColor = color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F});\n",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "    const UiColor textColor = reads.textColor.value_or(context.appearance.text.color);\n",
+      "replace": "    const UiColor textColor = reads.textColor.value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F});\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-text\\-color\\-default\\-white\\]"
@@ -680,8 +680,8 @@
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "                    color.alpha *= kPlaceholderAlpha;",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "                    color.alpha *= context.appearance.textField.placeholderAlpha;",
       "replace": "                    color.alpha *= 1.0F;",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
@@ -706,9 +706,9 @@
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "color.value().value_or(kUnwrittenColor) : color.value();",
-      "replace": "color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}) : color.value();",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "reads.color.value_or(context.appearance.image.tint), clipPixels});",
+      "replace": "reads.color.value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}), clipPixels});",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-image\\-tint\\-default\\-white\\]"
@@ -732,7 +732,7 @@
       "guards": [
         "required-assets-fix-declaration 4.4 B5"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "    const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;",
       "replace": "    const std::string_view whenFocused = colors.focused;",
       "target": "gyo_ui_tests",
@@ -745,7 +745,7 @@
       "guards": [
         "required-assets-fix-declaration 4.3 M2"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiInteract.cpp",
       "find": "                            : input.focusPreviousPressed ? 0U\n                                                         : order.size() - 1U;",
       "replace": "                            : 0U;",
       "target": "gyo_ui_tests",
@@ -812,8 +812,8 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
-      "find": "for (const std::string_view candidate : {kEllipsis, kFullStops}) {",
-      "replace": "for (const std::string_view candidate : {kEllipsis}) {",
+      "find": "for (const std::string_view candidate : {std::string_view(look.ellipsis), std::string_view(look.ellipsisFallback)}) {",
+      "replace": "for (const std::string_view candidate : {std::string_view(look.ellipsis)}) {",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-ellipsis\\]"
@@ -825,8 +825,8 @@
         "ui-text-overflow-declaration 3.1"
       ],
       "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
-      "find": "for (const std::string_view candidate : {kEllipsis, kFullStops}) {",
-      "replace": "for (const std::string_view candidate : {kFullStops, kEllipsis}) {",
+      "find": "for (const std::string_view candidate : {std::string_view(look.ellipsis), std::string_view(look.ellipsisFallback)}) {",
+      "replace": "for (const std::string_view candidate : {std::string_view(look.ellipsisFallback), std::string_view(look.ellipsis)}) {",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-u2026\\]"
@@ -863,9 +863,9 @@
       "guards": [
         "ui-text-overflow-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "ToTextAlign(align), *fitWidth);",
-      "replace": "ToTextAlign(align), Math::Intersection(pixelBounds, clipPixels).width);",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "ToTextAlign(align), *fitWidth,\n                                        context.appearance.text);",
+      "replace": "ToTextAlign(align), Math::Intersection(pixelBounds, clipPixels).width,\n                                        context.appearance.text);",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: text_overflow*",
       "expect": "\\[ui\\-overflow\\-own\\-width\\]"
@@ -876,7 +876,7 @@
       "guards": [
         "ui-text-overflow-declaration 3.3"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "switch (element.textStyle.overflow.value_or(UiTextOverflow::Clip)) {",
       "replace": "switch (element.textStyle.overflow.value_or(UiTextOverflow::Ellipsis)) {",
       "target": "gyo_ui_tests",
@@ -967,7 +967,7 @@
       "guards": [
         "ui-text-overflow-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "FitWidth(element, Math::Max(0.0F, textBounds.width - valueWidth))",
       "replace": "FitWidth(element, textBounds.width)",
       "target": "gyo_ui_tests",
@@ -980,7 +980,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.2"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        if (!std::get<bool>(shown.value())) return std::optional<ResolvedElement>{};\n",
       "replace": "",
       "target": "gyo_ui_tests",
@@ -993,7 +993,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.2"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "            if (!resolved.value()) return;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "replace": "            if (!resolved.value()) {\n                (*this)(node, parent, parentClip, position);\n                return;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "target": "gyo_ui_tests",
@@ -1006,7 +1006,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.2"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "            if (!resolved.value()) return;\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "replace": "            if (!resolved.value()) {\n                skipped.push_back({element.id, position.index, RuntimeError(UiFailureCode::RuntimeState, \"hidden\")});\n                return;\n            }\n            const ResolvedElement& shown = *resolved.value();\n            // A negative width",
       "target": "gyo_ui_tests",
@@ -1019,7 +1019,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.3"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        (axis == 0 ? position.x : position.y) = static_cast<float>(read);",
       "replace": "        static_cast<void>(read);",
       "target": "gyo_ui_tests",
@@ -1032,7 +1032,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.3"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        (axis == 0 ? position.x : position.y) = static_cast<float>(read);",
       "replace": "        (axis == 0 ? position.y : position.x) = static_cast<float>(read);",
       "target": "gyo_ui_tests",
@@ -1045,7 +1045,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.1"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiCompose.cpp",
       "find": "Wraps(element) ? std::optional<float>(pixelBounds.width) : std::nullopt;",
       "replace": "std::optional<float>{};",
       "target": "gyo_ui_tests",
@@ -1110,7 +1110,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        if (element.rect.fitContent && (*element.rect.fitContent)[axis]) {\n            return Limit(",
       "replace": "        if (false) {\n            return Limit(",
       "target": "gyo_ui_tests",
@@ -1123,7 +1123,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        if (element.rect.maxSize[axis]) size = Math::Min(size, *element.rect.maxSize[axis]);\n",
       "replace": "",
       "target": "gyo_ui_tests",
@@ -1136,7 +1136,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "        if (element.rect.minSize[axis]) size = Math::Max(size, *element.rect.minSize[axis]);\n",
       "replace": "",
       "target": "gyo_ui_tests",
@@ -1149,7 +1149,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "anchorPivotX + position.x - transform.pivot.x * size.x,",
       "replace": "anchorPivotX + position.x - transform.pivot.x * transform.sizeDelta.x,",
       "target": "gyo_ui_tests",
@@ -1162,7 +1162,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "Limit(child, axis, *own) - Axis(child.rect.sizeDelta, axis)",
       "replace": "Limit(child, axis, *own) + Axis(child.rect.sizeDelta, axis)",
       "target": "gyo_ui_tests",
@@ -1175,7 +1175,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "            if (!resolved || !resolved.value()) return;\n            const ResolvedElement& shown = *resolved.value();",
       "replace": "            if (!resolved) return;\n            const ResolvedElement shown = resolved.value().value_or(ResolvedElement{child.rect.position, {}});",
       "target": "gyo_ui_tests",
@@ -1188,7 +1188,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "            if (axis == 1) {\n                wrapWidth = width * scale;",
       "replace": "            if (false) {\n                wrapWidth = width * scale;",
       "target": "gyo_ui_tests",
@@ -1214,7 +1214,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "                if (size < 0.0F) return;\n",
       "replace": "",
       "target": "gyo_ui_tests",
@@ -1240,7 +1240,7 @@
       "guards": [
         "ui-wrap-binding-declaration 3.7"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "                width < 0.0F ? 0.0F : sizer.Size(element, node, shown, position, 1, parent.height, width);",
       "replace": "                sizer.Size(element, node, shown, position, 1, parent.height, width);",
       "target": "gyo_ui_tests",
@@ -1281,8 +1281,8 @@
         "UI-3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "if (document != nullptr && Ui::UiDocumentCodec::Validate(*document)) canvas = FindCanvas(*document, root.canvas);",
-      "replace": "if (document != nullptr) canvas = FindCanvas(*document, root.canvas);",
+      "find": "if (auto validated = Ui::UiDocumentCodec::Validate(*document); !validated) {",
+      "replace": "if (auto validated = Ui::UiDocumentCodec::Validate(*document); false) {",
       "target": "gyo_ui_tests",
       "cases": "ui_nodes:*",
       "expect": "\\[ui\\-nodes\\-invalid\\]"
@@ -1307,8 +1307,8 @@
         "declaration 3.2"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "(document == nullptr || root.canvas == spawnedCanvas)",
-      "replace": "(document == nullptr || true)",
+      "find": "if (document != nullptr && document == before.document && root.canvas == before.canvas) {",
+      "replace": "if (document != nullptr && document == before.document) {",
       "target": "gyo_ui_tests",
       "cases": "ui_nodes:*",
       "expect": "\\[ui\\-nodes\\-canvas\\]"
@@ -1371,7 +1371,7 @@
       "guards": [
         "UI-10"
       ],
-      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "file": "engine/modules/ui/src/UiLayout.cpp",
       "find": "if (at != nullptr && at->index < count) visit(at->index, row);",
       "replace": "if (at != nullptr) visit(at->index, row);",
       "target": "gyo_ui_tests",
@@ -1385,8 +1385,8 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.skipped.clear();\n        state.stack.clear();\n        const std::optional<CameraView> camera",
-      "replace": "        state.stack.clear();\n        const std::optional<CameraView> camera",
+      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "replace": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_world: an element whose binding*",
       "expect": "\\[ui\\-world\\-skipped\\-this\\-frame\\]"
@@ -1398,8 +1398,8 @@
         "declaration 3.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.stack.clear();\n        const std::optional<CameraView> camera",
-      "replace": "        const std::optional<CameraView> camera",
+      "find": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "replace": "        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-draw\\-order\\]|\\[ui\\-list\\-items\\]"
@@ -1416,6 +1416,205 @@
       "target": "gyo_ui_tests",
       "cases": "ui_nodes:*",
       "expect": "\\[ui\\-nodes\\-(un)?rooted(\\-again)?\\]"
+    },
+    {
+      "id": "ui-appearance-engine-missing-passes",
+      "what": "the engine's file read with a field missing still passes (the field keeps a value-initialized zero)",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "        if (!written[index]) {",
+      "replace": "        if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-engine\\-missing\\]"
+    },
+    {
+      "id": "ui-appearance-author-replaces-whole",
+      "what": "an author's file replaces the whole appearance, not the fields it writes",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "    UiAppearance out = base;",
+      "replace": "    UiAppearance out{};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-override\\-rest\\]"
+    },
+    {
+      "id": "ui-appearance-error-falls-back",
+      "what": "an author's file that fails to load falls back to the engine's appearance and the roots are drawn",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        state.Get() = UiAppearanceState{.ready = false,\n",
+      "replace": "        state.Get() = UiAppearanceState{.ready = failure != nullptr,\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-no\\-fallback\\]"
+    },
+    {
+      "id": "ui-appearance-selection-alpha-ignored",
+      "what": "a selection's shade is not faded by the appearance's selection_alpha",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "shade.alpha *= look.selectionAlpha;",
+      "replace": "shade.alpha *= 1.0F;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-selection\\-shade\\]"
+    },
+    {
+      "id": "ui-appearance-ellipsis-fixed",
+      "what": "the ellipsis is a fixed U+2026, not the appearance's",
+      "guards": [
+        "ui-node-entities-declaration 3.9 UI-11"
+      ],
+      "file": "engine/modules/ui/src/UiTextEllipsis.cpp",
+      "find": "{std::string_view(look.ellipsis), std::string_view(look.ellipsisFallback)}",
+      "replace": "{std::string_view(\"…\"), std::string_view(look.ellipsisFallback)}",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout: text_overflow*",
+      "expect": "\\[ui\\-appearance\\-ellipsis\\]"
+    },
+    {
+      "id": "ui-reload-focus-dropped",
+      "what": "a document shown again gives the focus to default_focus, not back to the element it was on",
+      "guards": [
+        "ui-node-entities-declaration 3.5 UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "            if (carried.focused) focus = Lookup(spawnedNodes, *carried.focused);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-reload\\-focus\\]"
+    },
+    {
+      "id": "ui-reload-edit-dropped",
+      "what": "a document shown again ends the edit of the field still there",
+      "guards": [
+        "ui-node-entities-declaration 3.5 UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (carried.edit && focus && focus == Lookup(spawnedNodes, *carried.focused)) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-reload\\-edit\\]"
+    },
+    {
+      "id": "ui-reload-edit-binding-ignored",
+      "what": "a document shown again keeps the edit though its binding changed since it began",
+      "guards": [
+        "ui-node-entities-declaration 3.5 UI-9"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (value != nullptr && *value == carried.edit->startValue) {",
+      "replace": "if (value != nullptr) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-reload\\-edit\\-binding\\-changed\\]"
+    },
+    {
+      "id": "ui-action-node-root",
+      "what": "an action names the root, not the element entity it came from",
+      "guards": [
+        "ui-node-entities-declaration 3.7"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "return UiAction{root, element.action, element.id, std::move(payload), node};",
+      "replace": "return UiAction{root, element.action, element.id, std::move(payload), root};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-action\\-node\\]"
+    },
+    {
+      "id": "ui-appearance-pending-input",
+      "what": "input is taken while the author's appearance is not read",
+      "guards": [
+        "ui.zh-Hant.md 4.8",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "    if (!appearanceState->ready) return {};\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-pending\\-input\\]"
+    },
+    {
+      "id": "ui-appearance-pending-layout",
+      "what": "the roots are laid out and drawn while the author's appearance is not read",
+      "guards": [
+        "ui.zh-Hant.md 4.8",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "            appearanceState->ready ? CameraOf(root, cameras, targets) : std::nullopt;",
+      "replace": "            CameraOf(root, cameras, targets);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-pending\\-layout\\]|\\[ui\\-appearance\\-pending\\]"
+    },
+    {
+      "id": "ui-appearance-reload-ignored",
+      "what": "a reload of the author's file is not applied",
+      "guards": [
+        "ui.zh-Hant.md 4.8",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "revision != load.revision) {",
+      "replace": "load.revision == 0) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-reload\\]"
+    },
+    {
+      "id": "ui-appearance-reload-failure-silent",
+      "what": "a reload of the author's file that fails is not told",
+      "guards": [
+        "ui-node-entities-declaration 3.9",
+        "UI-11"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (reload != reloads.end()) {",
+      "replace": "        if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-reload\\-failure\\]"
+    },
+    {
+      "id": "ui-appearance-control-char-taken",
+      "what": "a string field with a control character is taken",
+      "guards": [
+        "ui.zh-Hant.md 4.8"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "                if (control) {",
+      "replace": "                if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-error\\]"
+    },
+    {
+      "id": "ui-appearance-json-detail-dropped",
+      "what": "a file that is not JSON loses the parser's detail",
+      "guards": [
+        "ui.zh-Hant.md 4.8"
+      ],
+      "file": "engine/modules/ui/src/UiAppearance.cpp",
+      "find": "source, {}, document.error().detail));",
+      "replace": "source, {}));",
+      "target": "gyo_ui_tests",
+      "cases": "ui_appearance:*",
+      "expect": "\\[ui\\-appearance\\-error\\-json\\]"
     }
   ]
 }

@@ -431,15 +431,16 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
     const auto shipped = ParseDeathRules(ReadShipped("rules/death_rules.json"), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK_MESSAGE(shipped->respawnSeconds == 3.0, "[pvp-death-read]");
-    const auto other = ParseDeathRules(R"({"version": 1, "after_death": {"respawn": {"seconds": 0.25}}})", error);
+    const auto other = ParseDeathRules(R"({"version": 2, "after_death": {"respawn": {"seconds": 0.25}}, "items": {"on_death": "corpse"}})", error);
     REQUIRE_MESSAGE(other.has_value(), error);
     CHECK_MESSAGE(other->respawnSeconds == 0.25, "[pvp-death-read]");
-    const auto death = [](const std::string& after, const std::string& version = "1") {
-        return R"({"version": )" + version + R"(, "after_death": )" + after + "}";
+    const std::string items = R"({"on_death": "keep"})";
+    const auto death = [&items](const std::string& after, const std::string& version = "2") {
+        return R"({"version": )" + version + R"(, "after_death": )" + after + R"(, "items": )" + items + "}";
     };
     const std::vector<std::pair<std::string, std::string>> refused = {
-        {death(R"({"respawn": {"seconds": 3}})", "2"), "unsupported version"},
-        {R"({"version": 1})", "missing member after_death"},
+        {death(R"({"respawn": {"seconds": 3}})", "1"), "unsupported version"},
+        {R"({"version": 2, "items": )" + items + "}", "missing member after_death"},
         {death("3"), "after_death"},
         {death("[]"), "after_death"},
         {death("{}"), "after_death names 0 ways, not one"},
@@ -457,6 +458,48 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
         CAPTURE(text);
         CHECK_FALSE_MESSAGE(ParseDeathRules(text, error).has_value(), "[pvp-death-refused] " << text);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-death-refused] " << error << " names " << named);
+    }
+}
+
+// ---- Where a dead player's items go (inventory-i4-death declaration 4.1): items.on_death, required, one of two words
+// (a player that leaves by itself dies by the same rule: there is no on_departure, revision 6).
+TEST_CASE("PvP death rules: items: the shipped values, each word read, and each thing items may not say is refused") {
+    std::string error;
+    // The field and the safehouse keep the items at a death; the training ground leaves a corpse.
+    const auto shipped = ParseDeathRules(ReadShipped("rules/death_rules.json"), error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->onDeath == ItemsOnDeath::Keep, "[pvp-i4death-items-shipped] death_rules.json on_death");
+    const auto training = ParseDeathRules(ReadShipped("rules/death_training.json"), error);
+    REQUIRE_MESSAGE(training.has_value(), error);
+    CHECK(training->respawnSeconds == 3.0);
+    CHECK_MESSAGE(training->onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-shipped] death_training.json on_death");
+    const auto rules = [](const std::string& items, const std::string& more = "") {
+        return R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}, "items": )" + items + more + "}";
+    };
+    const auto read = [&](const std::string& onDeath) {
+        std::string why;
+        const auto parsed = ParseDeathRules(rules(R"({"on_death": ")" + onDeath + R"("})"), why);
+        REQUIRE_MESSAGE(parsed.has_value(), why);
+        return *parsed;
+    };
+    CHECK_MESSAGE(read("keep").onDeath == ItemsOnDeath::Keep, "[pvp-i4death-items-read]");
+    CHECK_MESSAGE(read("corpse").onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-read]");
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}})", "missing member items"},
+        {rules("[]"), "items"},
+        {rules("{}"), "missing member on_death"},
+        {rules(R"({"on_death": "drop"})"), "items.on_death is neither 'keep' nor 'corpse': 'drop'"},
+        {rules(R"({"on_death": true})"), "items.on_death"},
+        {rules(R"({"on_death": "keep", "on_departure": "corpse"})"), "on_departure"},
+        {rules(R"({"on_death": "keep", "on_settle": "remove"})"), "on_settle"},
+        {rules(R"({"on_death": "keep"})", R"(, "corpse_seconds": 60)"), "corpse_seconds"},
+    };
+    for (const auto& pair : refused) {
+        const auto& text = pair.first;
+        const std::string& named = pair.second;
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(ParseDeathRules(text, error).has_value(), "[pvp-i4death-items-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4death-items-refused] " << error << " names " << named);
     }
 }
 

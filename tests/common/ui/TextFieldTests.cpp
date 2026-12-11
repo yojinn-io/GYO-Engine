@@ -1,8 +1,9 @@
 #include <doctest/doctest.h>
 
 #include "UiTestSupport.hpp"
+#include "UiWorldSupport.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
-#include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiLayout.hpp"
 
 #include <memory>
 #include <optional>
@@ -80,21 +81,12 @@ constexpr std::string_view kTextFieldDocument = R"json({
 
 constexpr UiViewport kViewport{100.0F, 100.0F};
 
-// The test font under the document's font id: the field's text is laid out and drawn.
-UiText& Text() {
-    static UiText text = GYO::Test::UiSupport::TextWithFont();
-    return text;
-}
-
 using GYO::Test::UiSupport::Replace;
+using GYO::Test::UiSupport::UiWorld;
 
-[[nodiscard]] UiRuntime Runtime() {
-    auto parsed = UiDocumentCodec::Parse(kTextFieldDocument, "text-field-test");
-    REQUIRE(parsed);
-    UiRuntime runtime;
-    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(std::move(parsed).value())));
-    REQUIRE(runtime.ActivateCanvas("main"));
-    return runtime;
+// The document shown with the test font under its font id: the field's text is laid out and drawn.
+[[nodiscard]] UiWorld World(std::string_view document = kTextFieldDocument) {
+    return UiWorld(document, "main", kViewport, GYO::Test::UiSupport::TextWithFont());
 }
 
 [[nodiscard]] UiBindingTable Bindings(std::string address = {}) {
@@ -123,16 +115,16 @@ using GYO::Test::UiSupport::Replace;
 
 // Starts editing the focused field, applies text, submits, and returns what
 // was submitted (nullopt when nothing was).
-[[nodiscard]] std::optional<std::string> EditAndSubmit(UiRuntime& runtime, const UiBindingTable& bindings,
+[[nodiscard]] std::optional<std::string> EditAndSubmit(UiWorld& ui, const UiBindingTable& bindings,
                                                        std::vector<UiTextInput> text) {
-    REQUIRE(runtime.Update(Activate(), bindings, kViewport, Text()));
-    REQUIRE(runtime.InteractionState().editingElement == "address_field");
-    REQUIRE(runtime.Update(Typed(std::move(text)), bindings, kViewport, Text()));
-    auto submitted = runtime.Update(Activate(), bindings, kViewport, Text());
+    REQUIRE(ui.Update(Activate(), bindings));
+    REQUIRE(ui.Editing() == "address_field");
+    REQUIRE(ui.Update(Typed(std::move(text)), bindings));
+    auto submitted = ui.Update(Activate(), bindings);
     REQUIRE(submitted);
-    for (const UiActionEvent& event : submitted.value()) {
+    for (const UiAction& event : submitted.value()) {
         if (event.action == "submit_address") {
-            CHECK(event.sourceElement == "address_field");
+            CHECK(event.element == "address_field");
             const auto* submittedText = std::get_if<std::string>(&event.payload);
             REQUIRE(submittedText != nullptr);
             return *submittedText;
@@ -215,36 +207,36 @@ TEST_CASE("ui_text_field: gyo.ui rejects a text field outside its contract") {
 }
 
 TEST_CASE("ui_text_field: A text field edits a copy of its binding and submits it as a string action") {
-    UiRuntime runtime = Runtime();
+    UiWorld ui = World();
     const UiBindingTable bindings = Bindings("10.0");
-    CHECK(EditAndSubmit(runtime, bindings, {Insert(".1"), Key(UiTextInputKind::MoveHome), Insert("1")}) == "110.0.1");
-    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "a submit ends the edit");
+    CHECK(EditAndSubmit(ui, bindings, {Insert(".1"), Key(UiTextInputKind::MoveHome), Insert("1")}) == "110.0.1");
+    CHECK_MESSAGE(ui.Editing().empty(), "a submit ends the edit");
 
-    CHECK(EditAndSubmit(runtime, Bindings("ab"), {Key(UiTextInputKind::Backspace)}) == "a");
-    CHECK(EditAndSubmit(runtime, Bindings("ab"), {Key(UiTextInputKind::MoveLeft), Key(UiTextInputKind::MoveLeft),
+    CHECK(EditAndSubmit(ui, Bindings("ab"), {Key(UiTextInputKind::Backspace)}) == "a");
+    CHECK(EditAndSubmit(ui, Bindings("ab"), {Key(UiTextInputKind::MoveLeft), Key(UiTextInputKind::MoveLeft),
                                                    Key(UiTextInputKind::Delete)}) == "b");
-    CHECK(EditAndSubmit(runtime, Bindings("ab"), {Key(UiTextInputKind::MoveHome), Key(UiTextInputKind::MoveEnd),
+    CHECK(EditAndSubmit(ui, Bindings("ab"), {Key(UiTextInputKind::MoveHome), Key(UiTextInputKind::MoveEnd),
                                                    Insert("c")}) == "abc");
-    CHECK_MESSAGE(EditAndSubmit(runtime, Bindings("a\xE6\x97\xA5"), {Key(UiTextInputKind::Backspace)}) == "a",
+    CHECK_MESSAGE(EditAndSubmit(ui, Bindings("a\xE6\x97\xA5"), {Key(UiTextInputKind::Backspace)}) == "a",
                   "Backspace removes a whole code point");
-    CHECK_MESSAGE(EditAndSubmit(runtime, Bindings("ab"), {Key(UiTextInputKind::SelectAll), Insert("z")}) == "z",
+    CHECK_MESSAGE(EditAndSubmit(ui, Bindings("ab"), {Key(UiTextInputKind::SelectAll), Insert("z")}) == "z",
                   "typing replaces a selection");
-    CHECK(EditAndSubmit(runtime, Bindings("ab"), {Key(UiTextInputKind::SelectAll), Key(UiTextInputKind::Backspace)}) == "");
-    CHECK_MESSAGE(EditAndSubmit(runtime, Bindings(), {Insert("123456789")}) == "12345678",
+    CHECK(EditAndSubmit(ui, Bindings("ab"), {Key(UiTextInputKind::SelectAll), Key(UiTextInputKind::Backspace)}) == "");
+    CHECK_MESSAGE(EditAndSubmit(ui, Bindings(), {Insert("123456789")}) == "12345678",
                   "max_length counts code points and stops insertion");
-    CHECK(EditAndSubmit(runtime, Bindings(), {Insert("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC"
+    CHECK(EditAndSubmit(ui, Bindings(), {Insert("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC"
                                                      "\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E")}) ==
           "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC");
-    CHECK_MESSAGE(EditAndSubmit(runtime, Bindings(), {Insert("a\tb\n")}) == "ab", "a field is one line");
+    CHECK_MESSAGE(EditAndSubmit(ui, Bindings(), {Insert("a\tb\n")}) == "ab", "a field is one line");
 }
 
 // Design Invariant 5 (guard): which characters are kept is the product's
 // check function; the same document keeps different text under another one.
 TEST_CASE("ui_text_field: A text field keeps only what the product's check function returns") {
-    UiRuntime runtime = Runtime();
-    CHECK_MESSAGE(EditAndSubmit(runtime, Bindings(), {Insert("a1b2")}) == "a1b2", "without a filter all is kept");
+    UiWorld ui = World();
+    CHECK_MESSAGE(EditAndSubmit(ui, Bindings(), {Insert("a1b2")}) == "a1b2", "without a filter all is kept");
     std::vector<std::string> seen;
-    runtime.SetTextFilter([&seen](const std::string_view element, const std::string_view text) {
+    ui.SetFilter([&seen](const std::string_view element, const std::string_view text) {
         seen.emplace_back(std::string(element) + ":" + std::string(text));
         std::string digits;
         for (const char c : text) {
@@ -252,22 +244,22 @@ TEST_CASE("ui_text_field: A text field keeps only what the product's check funct
         }
         return digits;
     });
-    CHECK(EditAndSubmit(runtime, Bindings(), {Insert("a1b2")}) == "12");
+    CHECK(EditAndSubmit(ui, Bindings(), {Insert("a1b2")}) == "12");
     CHECK(seen == std::vector<std::string>{"address_field:a1b2"});
 }
 
 // Design Invariant 6 (guard): a composition is shown, never edited or submitted.
 TEST_CASE("ui_text_field: A text field shows a composition but never submits it") {
-    UiRuntime runtime = Runtime();
+    UiWorld ui = World();
     const UiBindingTable bindings = Bindings("ab");
     const UiTextInput composing{UiTextInputKind::Composition, "\xE3\x81\xAB\xE3\x81\xBB", 3};
 
-    CHECK_MESSAGE(EditAndSubmit(runtime, bindings, {Key(UiTextInputKind::MoveLeft), composing}) == "ab",
+    CHECK_MESSAGE(EditAndSubmit(ui, bindings, {Key(UiTextInputKind::MoveLeft), composing}) == "ab",
                   "Enter during a composition submits only the committed text");
 
-    REQUIRE(runtime.Update(Activate(), bindings, kViewport, Text()));
-    REQUIRE(runtime.Update(Typed({Key(UiTextInputKind::MoveLeft), composing}), bindings, kViewport, Text()));
-    auto composed = runtime.Compose(bindings, kViewport, Text());
+    REQUIRE(ui.Update(Activate(), bindings));
+    REQUIRE(ui.Update(Typed({Key(UiTextInputKind::MoveLeft), composing}), bindings));
+    auto composed = ui.Frame();
     REQUIRE(composed);
     // "a", the composition's two kana at the cursor, "b": four glyphs, the caret inside the composition.
     CHECK_MESSAGE(FieldGlyphs(composed.value()).size() == 4U, "[ui-composition-shown]");
@@ -275,61 +267,61 @@ TEST_CASE("ui_text_field: A text field shows a composition but never submits it"
 
     UiInput cancel;
     cancel.cancelPressed = true;
-    auto cancelled = runtime.Update(cancel, bindings, kViewport, Text());
+    auto cancelled = ui.Update(cancel, bindings);
     REQUIRE(cancelled);
     CHECK_MESSAGE(cancelled.value().empty(), "cancel discards the edit and is not the canvas cancel action");
-    CHECK(runtime.InteractionState().editingElement.empty());
+    CHECK(ui.Editing().empty());
 
-    REQUIRE(runtime.Update(Activate(), bindings, kViewport, Text()));
-    REQUIRE(runtime.Update(Typed({composing}), bindings, kViewport, Text()));
+    REQUIRE(ui.Update(Activate(), bindings));
+    REQUIRE(ui.Update(Typed({composing}), bindings));
     UiInput next;
     next.focusNextPressed = true;
-    auto moved = runtime.Update(next, bindings, kViewport, Text());
+    auto moved = ui.Update(next, bindings);
     REQUIRE(moved);
     CHECK_MESSAGE(moved.value().empty(), "losing focus submits nothing");
-    CHECK(runtime.InteractionState().editingElement.empty());
-    CHECK(runtime.InteractionState().focusedElement == "go_button");
+    CHECK(ui.Editing().empty());
+    CHECK(ui.Focused() == "go_button");
 }
 
 // Design Invariant 4: the edit is a copy that a change of the binding overtakes.
 TEST_CASE("ui_text_field: A text field discards its edit when the binding changes or the pointer leaves") {
-    UiRuntime runtime = Runtime();
-    REQUIRE(runtime.Update(Activate(), Bindings("old"), kViewport, Text()));
-    REQUIRE(runtime.Update(Typed({Insert("x")}), Bindings("old"), kViewport, Text()));
-    auto overtaken = runtime.Update(Activate(), Bindings("new"), kViewport, Text());
+    UiWorld ui = World();
+    REQUIRE(ui.Update(Activate(), Bindings("old")));
+    REQUIRE(ui.Update(Typed({Insert("x")}), Bindings("old")));
+    auto overtaken = ui.Update(Activate(), Bindings("new"));
     REQUIRE(overtaken);
     CHECK_MESSAGE(overtaken.value().empty(), "an edit of a value that changed is not submitted");
-    CHECK(runtime.InteractionState().editingElement.empty());
+    CHECK(ui.Editing().empty());
 
     UiInput pressField;
     pressField.pointerAvailable = true;
     pressField.pointerPrimaryPressed = true;
     pressField.pointerPixels = {10.0F, 10.0F};
-    REQUIRE(runtime.Update(pressField, Bindings(), kViewport, Text()));
-    CHECK_MESSAGE(runtime.InteractionState().editingElement == "address_field", "a press on the field starts editing");
+    REQUIRE(ui.Update(pressField, Bindings()));
+    CHECK_MESSAGE(ui.Editing() == "address_field", "a press on the field starts editing");
 
     UiInput hoverButton;
     hoverButton.pointerAvailable = true;
     hoverButton.pointerPixels = {10.0F, 60.0F};
-    REQUIRE(runtime.Update(hoverButton, Bindings(), kViewport, Text()));
+    REQUIRE(ui.Update(hoverButton, Bindings()));
     hoverButton.pointerPixels = {12.0F, 60.0F};
-    REQUIRE(runtime.Update(hoverButton, Bindings(), kViewport, Text()));
-    CHECK_MESSAGE(runtime.InteractionState().editingElement == "address_field",
+    REQUIRE(ui.Update(hoverButton, Bindings()));
+    CHECK_MESSAGE(ui.Editing() == "address_field",
                   "moving the pointer over another element does not end the edit");
-    CHECK(runtime.InteractionState().focusedElement == "address_field");
+    CHECK(ui.Focused() == "address_field");
 
     UiInput pressButton = hoverButton;
     pressButton.pointerPrimaryPressed = true;
-    auto pressed = runtime.Update(pressButton, Bindings(), kViewport, Text());
+    auto pressed = ui.Update(pressButton, Bindings());
     REQUIRE(pressed);
-    CHECK(runtime.InteractionState().editingElement.empty());
+    CHECK(ui.Editing().empty());
     REQUIRE(pressed.value().size() == 1U);
     CHECK_MESSAGE(pressed.value()[0].action == "go", "a press elsewhere ends the edit and acts as usual");
 }
 
 TEST_CASE("ui_text_field: A text field shows its binding, or its placeholder when empty") {
-    UiRuntime runtime = Runtime();
-    auto empty = runtime.Compose(Bindings(), kViewport, Text());
+    UiWorld ui = World();
+    auto empty = ui.Compose(Bindings());
     REQUIRE(empty);
     const std::vector<UiGlyphDraw> placeholder = FieldGlyphs(empty.value());
     // "host:port": nine glyphs (the test font has no ':' and draws its .notdef).
@@ -339,16 +331,16 @@ TEST_CASE("ui_text_field: A text field shows its binding, or its placeholder whe
     CHECK_MESSAGE(placeholder[0].color.red < 0.5F, "[ui-placeholder-color]");
     CHECK_FALSE(empty.value().editArea.has_value());
 
-    auto filled = runtime.Compose(Bindings("10.0.0.1"), kViewport, Text());
+    auto filled = ui.Compose(Bindings("10.0.0.1"));
     REQUIRE(filled);
     const std::vector<UiGlyphDraw> value = FieldGlyphs(filled.value());
     REQUIRE(value.size() == 8U);
     CHECK(value[0].color.red == doctest::Approx(1.0F));
     CHECK_MESSAGE(value[0].clip.width <= 80.0F, "[ui-field-clip] the text is clipped to the field");
 
-    REQUIRE(runtime.Update(Activate(), Bindings("ab"), kViewport, Text()));
-    REQUIRE(runtime.Update(Typed({Key(UiTextInputKind::SelectAll)}), Bindings("ab"), kViewport, Text()));
-    auto editing = runtime.Compose(Bindings("ab"), kViewport, Text());
+    REQUIRE(ui.Update(Activate(), Bindings("ab")));
+    REQUIRE(ui.Update(Typed({Key(UiTextInputKind::SelectAll)}), Bindings("ab")));
+    auto editing = ui.Frame();
     REQUIRE(editing);
     // The selection: a shade of the text's colour at 0.35 of its alpha over the two glyphs.
     bool shade = false;
@@ -361,15 +353,15 @@ TEST_CASE("ui_text_field: A text field shows its binding, or its placeholder whe
 // A field whose binding is not supplied is left out (UiFrame::skipped): the edit on it ends, a press on it does nothing,
 // the focus passes it, and the button beside it still works.
 TEST_CASE("ui_text_field: a field whose binding is gone is left out: no edit, no hit, no focus; the rest works") {
-    UiRuntime runtime = Runtime();
-    REQUIRE(runtime.Update(Activate(), Bindings("ab"), kViewport, Text()));
-    REQUIRE(runtime.InteractionState().editingElement == "address_field");
+    UiWorld ui = World();
+    REQUIRE(ui.Update(Activate(), Bindings("ab")));
+    REQUIRE(ui.Editing() == "address_field");
     const UiBindingTable none;
-    auto updated = runtime.Update(UiInput{}, none, kViewport, Text());
+    auto updated = ui.Update(UiInput{}, none);
     REQUIRE_MESSAGE(updated, "[ui-skipped-edit-ends] an element's binding gone is no failure of the update");
-    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-skipped-edit-ends]");
+    CHECK_MESSAGE(ui.Editing().empty(), "[ui-skipped-edit-ends]");
 
-    auto frame = runtime.Compose(none, kViewport, Text());
+    auto frame = ui.Frame();
     REQUIRE(frame);
     REQUIRE(frame.value().skipped.size() == 1);
     CHECK(frame.value().skipped.front().id == "address_field");
@@ -381,16 +373,16 @@ TEST_CASE("ui_text_field: a field whose binding is gone is left out: no edit, no
     press.pointerAvailable = true;
     press.pointerPrimaryPressed = true;
     press.pointerPixels = {40.0F, 10.0F};
-    REQUIRE(runtime.Update(press, none, kViewport, Text()));
-    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-skipped-no-hit]");
+    REQUIRE(ui.Update(press, none));
+    CHECK_MESSAGE(ui.Editing().empty(), "[ui-skipped-no-hit]");
 
     UiInput next;
     next.focusNextPressed = true;
-    REQUIRE(runtime.Update(next, none, kViewport, Text()));
-    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "go_button", "[ui-skipped-no-focus]");
-    REQUIRE(runtime.Update(next, none, kViewport, Text()));
-    CHECK_MESSAGE(runtime.InteractionState().focusedElement == "go_button", "[ui-skipped-no-focus] it does not come round to the field");
-    auto pressed = runtime.Update(Activate(), none, kViewport, Text());
+    REQUIRE(ui.Update(next, none));
+    CHECK_MESSAGE(ui.Focused() == "go_button", "[ui-skipped-no-focus]");
+    REQUIRE(ui.Update(next, none));
+    CHECK_MESSAGE(ui.Focused() == "go_button", "[ui-skipped-no-focus] it does not come round to the field");
+    auto pressed = ui.Update(Activate(), none);
     REQUIRE(pressed);
     REQUIRE(pressed.value().size() == 1);
     CHECK(pressed.value().front().action == "go");
@@ -406,27 +398,114 @@ TEST_CASE("ui_text_field: an edit ends when its field is left out for another bi
           "action": "submit_address")",
                    R"("text_color": { "select": { "binding": "lit", "cases": { "true": "white", "false": "gray" } } },
           "action": "submit_address")");
-    auto parsed = UiDocumentCodec::Parse(text, "text-field-lit");
-    REQUIRE_MESSAGE(parsed, parsed.error().message);
-    UiRuntime runtime;
-    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(std::move(parsed).value())));
-    REQUIRE(runtime.ActivateCanvas("main"));
+    UiWorld ui = World(text);
     UiBindingTable both = Bindings("ab");
     both.emplace("lit", UiBindingValue{true});
-    REQUIRE(runtime.Update(Activate(), both, kViewport, Text()));
-    REQUIRE(runtime.InteractionState().editingElement == "address_field");
-    REQUIRE(runtime.Update(UiInput{}, Bindings("ab"), kViewport, Text()));
-    CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-skipped-edit-ends] left out for its colour");
+    REQUIRE(ui.Update(Activate(), both));
+    REQUIRE(ui.Editing() == "address_field");
+    REQUIRE(ui.Update(UiInput{}, Bindings("ab")));
+    CHECK_MESSAGE(ui.Editing().empty(), "[ui-skipped-edit-ends] left out for its colour");
 
     // In the frame it is left out, what is typed and an activate do not reach it: nothing is submitted.
-    REQUIRE(runtime.Update(Activate(), both, kViewport, Text()));
-    REQUIRE(runtime.InteractionState().editingElement == "address_field");
+    REQUIRE(ui.Update(Activate(), both));
+    REQUIRE(ui.Editing() == "address_field");
     UiInput typedAndActivated = Typed({Insert("c")});
     typedAndActivated.activatePressed = true;
-    auto submitted = runtime.Update(typedAndActivated, Bindings("ab"), kViewport, Text());
+    auto submitted = ui.Update(typedAndActivated, Bindings("ab"));
     REQUIRE(submitted);
     CHECK_MESSAGE(submitted.value().empty(), "[ui-skipped-edit-no-submit]");
-    CHECK(runtime.InteractionState().editingElement.empty());
+    CHECK(ui.Editing().empty());
+}
+
+
+// An action names the element entity it came from (UiAction::node, whose UiNode is the element the action names); the
+// canvas's cancel comes from no element.
+TEST_CASE("ui_text_field: an action names the element entity it came from") {
+    UiWorld ui = World();
+    UiInput next;
+    next.focusNextPressed = true;
+    REQUIRE(ui.Update(next, Bindings()));
+    auto activated = ui.Update(Activate(), Bindings());
+    REQUIRE(activated);
+    REQUIRE(activated.value().size() == 1);
+    const UiAction& go = activated.value()[0];
+    CHECK(go.action == "go");
+    CHECK(go.root == UiWorld::kRoot);
+    REQUIRE_MESSAGE(go.node.has_value(), "[ui-action-node]");
+    const UiNode* node = ui.World().Get<UiNode>(*go.node);
+    REQUIRE_MESSAGE(node != nullptr, "[ui-action-node]");
+    CHECK_MESSAGE(node->element->id == "go_button", "[ui-action-node]");
+
+    UiInput cancel;
+    cancel.cancelPressed = true;
+    auto cancelled = ui.Update(cancel, Bindings());
+    REQUIRE(cancelled);
+    REQUIRE(cancelled.value().size() == 1);
+    CHECK(cancelled.value()[0].action == "back");
+    CHECK_MESSAGE(!cancelled.value()[0].node.has_value(), "[ui-action-node] the cancel comes from no element");
+}
+
+// A document shown again on the same canvas (a hot reload) spawns its elements again; the focus goes back to the
+// element of the same id, and the edit goes on in the field of the same id while its binding is what the edit began
+// from (declaration v8-arch-gyo2-ui-node-entities, section 3.5).
+TEST_CASE("ui_text_field: a document shown again keeps the focus and the edit by the elements' ids") {
+    const std::string reloaded = Replace(std::string(kTextFieldDocument), R"("placeholder": "host:port")",
+                                         R"("placeholder": "address")");
+    SUBCASE("the focus") {
+        UiWorld ui = World();
+        UiInput next;
+        next.focusNextPressed = true;
+        REQUIRE(ui.Update(next, Bindings()));
+        REQUIRE(ui.Focused() == "go_button");
+        ui.Show(reloaded);
+        REQUIRE(ui.Update({}, Bindings()));
+        CHECK_MESSAGE(ui.Focused() == "go_button", "[ui-reload-focus]");
+    }
+    SUBCASE("the focused element gone: default focus") {
+        UiWorld ui = World();
+        UiInput next;
+        next.focusNextPressed = true;
+        REQUIRE(ui.Update(next, Bindings()));
+        REQUIRE(ui.Focused() == "go_button");
+        std::string renamed = Replace(reloaded, R"("id": "go_button")", R"("id": "go_next")");
+        renamed = Replace(renamed, R"(["address_field", "go_button"])", R"(["address_field", "go_next"])");
+        ui.Show(renamed);
+        REQUIRE(ui.Update({}, Bindings()));
+        CHECK_MESSAGE(ui.Focused() == "address_field", "[ui-reload-focus] not there: the first of the focus order");
+    }
+    SUBCASE("the edit, its binding unchanged") {
+        UiWorld ui = World();
+        REQUIRE(ui.Update(Activate(), Bindings()));
+        REQUIRE(ui.Update(Typed({Insert("ab")}), Bindings()));
+        ui.Show(reloaded);
+        REQUIRE(ui.Update({}, Bindings()));
+        REQUIRE_MESSAGE(ui.Editing() == "address_field", "[ui-reload-edit]");
+        auto submitted = ui.Update(Activate(), Bindings());
+        REQUIRE(submitted);
+        REQUIRE(submitted.value().size() == 1);
+        CHECK_MESSAGE(std::get<std::string>(submitted.value()[0].payload) == "ab", "[ui-reload-edit]");
+    }
+    SUBCASE("the edit, its binding changed meanwhile") {
+        UiWorld ui = World();
+        REQUIRE(ui.Update(Activate(), Bindings()));
+        REQUIRE(ui.Update(Typed({Insert("ab")}), Bindings()));
+        ui.Show(reloaded);
+        REQUIRE(ui.Update({}, Bindings("10.0.0.1")));
+        CHECK_MESSAGE(ui.Editing().empty(), "[ui-reload-edit-binding-changed]");
+        CHECK(ui.Focused() == "address_field");
+    }
+    SUBCASE("the edit, shown again and its binding changed by a System after the update") {
+        // The second sync (before the layout) is the one that meets the new document: the edit is not drawn.
+        UiWorld ui = World();
+        REQUIRE(ui.Update(Activate(), Bindings()));
+        REQUIRE(ui.Update(Typed({Insert("ab")}), Bindings()));
+        REQUIRE(ui.Frame().value().editArea.has_value());
+        ui.ShowInUpdate(reloaded, Bindings("10.0.0.1"));
+        auto frame = ui.Frame();
+        REQUIRE(frame);
+        CHECK_MESSAGE(!frame.value().editArea.has_value(), "[ui-reload-edit-binding-changed] not drawn");
+        CHECK_MESSAGE(ui.Editing().empty(), "[ui-reload-edit-binding-changed]");
+    }
 }
 
 } // namespace GYO::Test::Ui

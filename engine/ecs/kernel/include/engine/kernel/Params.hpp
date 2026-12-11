@@ -202,6 +202,20 @@ struct ObservedOf<Remove<T>> {
     using Type = T;
 };
 
+// An event type's propagation (kernel event propagation declaration 5.1): the
+// optional member alias E::PropagateAlong names the relationship's source type
+// its targeted triggers go up along.
+template <class E>
+struct PropagationOf {
+    static constexpr bool kDeclared = false;
+};
+template <class E>
+    requires requires { typename E::PropagateAlong; }
+struct PropagationOf<E> {
+    static constexpr bool kDeclared = true;
+    using Along = typename E::PropagateAlong;
+};
+
 } // namespace Detail
 
 // ---- Bundles and typed command lists
@@ -586,12 +600,13 @@ public:
     // the resource step), in record order (time-events declaration 4.2). A
     // hook's or an observer's goes into the hook queue, like its other records.
     template <class E>
-    void Trigger(E event, std::optional<EntityId> target = std::nullopt) {
+    void Trigger(E event, std::optional<EntityId> target = std::nullopt, TriggerOptions options = {}) {
         Check("Commands");
         Detail::SystemContext& call = Detail::RequireCall(*world_);
         Detail::Record record =
             Detail::Record::Of(Detail::RecordKind::Trigger, target.value_or(0), Detail::EventIdOf(*world_, KeyOf<E>()));
         record.hasTarget = target.has_value();
+        record.options = options;
         record.value = std::make_unique<Detail::EventBox<E>>(std::move(event));
         Detail::Push(call, std::move(record));
     }
@@ -753,6 +768,9 @@ class DiagnosticsWriter final : Detail::Handle {
                   "GYO_KERNEL_REJECT_KERNEL_DIAGNOSTICS: DroppedMessages is the kernel's own diagnostics record");
     static_assert(!std::is_same_v<Record, RejectedRelationship>,
                   "GYO_KERNEL_REJECT_KERNEL_DIAGNOSTICS: RejectedRelationship is the kernel's own diagnostics record (DI-KS 31)");
+    static_assert(!std::is_same_v<Record, PropagationCycle>,
+                  "GYO_KERNEL_REJECT_KERNEL_DIAGNOSTICS: PropagationCycle is the kernel's own diagnostics record "
+                  "(kernel event propagation declaration 5.7)");
     GYO_KERNEL_HANDLE(DiagnosticsWriter) : Handle(call) {}
 
 public:
@@ -1180,8 +1198,8 @@ public:
     // the refusals and errors). Afterwards the handle takes the World's sync
     // epoch and a new stamp, like after RunSchedule.
     template <class E>
-    [[nodiscard]] Engine::Base::Result<void, KernelError> Trigger(E event,
-                                                                  std::optional<EntityId> target = std::nullopt) {
+    [[nodiscard]] Engine::Base::Result<void, KernelError> Trigger(E event, std::optional<EntityId> target = std::nullopt,
+                                                                  TriggerOptions options = {}) {
         Check("ExclusiveWorld");
         Detail::SystemContext& call = Detail::RequireCall(*world_);
         struct Renewal {
@@ -1192,7 +1210,8 @@ public:
             }
         } renewal{*this};
         return Detail::TriggerNow(call, Detail::EventIdOf(*world_, KeyOf<E>()),
-                                  std::make_unique<Detail::EventBox<E>>(std::move(event)), target, closures_ > 0);
+                                  std::make_unique<Detail::EventBox<E>>(std::move(event)), target, options,
+                                  closures_ > 0);
     }
 
     // Runs another schedule of this World, whole, now (K0; spec E.2). Err, the
@@ -1470,7 +1489,9 @@ struct ParamTraits<HookCtx> : Detail::HandleTraits<HookCtx, TypeList<>, true> {}
 // Error (GYO_ASSERT).
 template <class E>
 class On final : Detail::Handle {
-    GYO_KERNEL_HANDLE(On) : Handle(call), payload_(call.eventPayload), target_(call.eventTarget) {
+    GYO_KERNEL_HANDLE(On)
+        : Handle(call), payload_(call.eventPayload), target_(call.eventTarget), original_(call.eventOriginalTarget),
+          stop_(call.eventStop) {
         GYO_ASSERT(call.observer && call.eventKey == KeyOf<E>());
     }
 
@@ -1483,12 +1504,31 @@ public:
         return *static_cast<const E*>(payload_);
     }
     // The entity the event is about: the entity of the cell for Add<T> and
-    // Remove<T>; for an event type, the target given to Trigger, if any.
+    // Remove<T>; for an event type, the target given to Trigger, if any, or,
+    // while the trigger propagates, the entity of this hop.
     [[nodiscard]] std::optional<EntityId> Target() const noexcept { return target_; }
+    // The target given to Trigger (kernel event propagation declaration 5.2):
+    // Target() of the first hop, the same at every hop.
+    [[nodiscard]] std::optional<EntityId> OriginalTarget() const noexcept
+        requires(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event)
+    {
+        return original_;
+    }
+    // Sends the trigger no further up (declaration 5.3): the rest of this hop's
+    // observers still run. Only for an event type that declares PropagateAlong.
+    void StopPropagation() noexcept {
+        static_assert(Detail::PropagationOf<E>::kDeclared,
+                      "GYO_KERNEL_REJECT_STOP_PROPAGATION: StopPropagation is for an event type that declares "
+                      "PropagateAlong (kernel event propagation declaration 5.3)");
+        GYO_ASSERT(stop_ != nullptr);
+        *stop_ = true;
+    }
 
 private:
     const void* payload_;
     std::optional<EntityId> target_;
+    std::optional<EntityId> original_;
+    bool* stop_;
 };
 template <class E>
 struct ParamTraits<On<E>> : Detail::HandleTraits<On<E>, TypeList<>, true> {};

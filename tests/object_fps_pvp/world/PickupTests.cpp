@@ -931,7 +931,10 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             if (in != nullptr) {
                 REQUIRE_MESSAGE(slots.insert({in->holder, in->slot}).second, "[pu-conservation] (b) two in one slot, frame " << frame);
                 const PW::Item* holderItem = match.Get<PW::Item>(in->holder);
-                REQUIRE_MESSAGE((holderItem != nullptr || match.Get<PW::Owner>(in->holder) != nullptr), "[pu-conservation] (b) no such holder, frame " << frame);
+                // A holder is an item, a player or a corpse (a dead player's items on the training ground: its slots are
+                // its character's, the players').
+                REQUIRE_MESSAGE((holderItem != nullptr || match.Get<PW::Owner>(in->holder) != nullptr || match.Get<PW::Corpse>(in->holder) != nullptr),
+                                "[pu-conservation] (b) no such holder, frame " << frame);
                 const std::vector<sim::EquipmentSlot>& list = holderItem != nullptr ? rules.items[holderItem->definition].container : rules.slots;
                 REQUIRE(in->slot >= 1);
                 REQUIRE(in->slot <= list.size());
@@ -960,9 +963,10 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
     const auto done = std::count_if(results.begin(), results.end(), [](const PW::ItemRequestResult& r) { return !r.refused; });
     CHECK_MESSAGE(done > 20, "[pu-conservation] requests carried out: " << done << " of " << results.size());
     // (f) Both Clients have what the Match has, each item where the Match has it -- save what is inside a container whose
-    // tree is not its player's (inventory-i4-move declaration 4.6), unless the tree lies on the ground and the item was
-    // revealed to the player under it (inventory-i4-search declaration 4.6). The searches stopped first (as one stops),
-    // so what is revealed holds still while the Clients catch up.
+    // tree is not its player's (inventory-i4-move declaration 4.6) and what a corpse holds (inventory-i4-death
+    // declaration 4.6), unless the tree lies on the ground or is a corpse's and the item was revealed to the player under
+    // it (inventory-i4-search declaration 4.6). The searches stopped first (as one stops), so what is revealed holds
+    // still while the Clients catch up.
     for (std::size_t i = 0; i < 2; ++i) {
         if (const K::EntityId player = PlayerOf(match, i + 1); player != 0) *match.GetMut<PW::Searching>(player) = PW::Searching{};
     }
@@ -974,12 +978,14 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         std::size_t visible = 0;
         for (const K::EntityId id : match.Keys<PW::Item>()) {
             const PW::ItemIn* in = match.Get<PW::ItemIn>(id);
-            if (in != nullptr && match.Get<PW::Item>(in->holder) != nullptr) {
+            if (in != nullptr) {
                 K::EntityId root = in->holder;
                 while (const PW::ItemIn* up = match.Get<PW::ItemIn>(root)) root = up->holder;
-                const bool revealed = match.Get<PW::OnGround>(root) != nullptr && match.Get<PW::Revealed>(own)->Has(root, id);
-                if (root != own && !revealed) {
-                    CHECK_MESSAGE(client.Get<PW::Item>(id) == nullptr, "[pu-conservation] (f) another's container's contents hidden: " << id);
+                const bool corpse = match.Get<PW::Corpse>(root) != nullptr;
+                const bool revealed = (match.Get<PW::OnGround>(root) != nullptr || corpse) && match.Get<PW::Revealed>(own)->Has(root, id);
+                if ((corpse || match.Get<PW::Item>(in->holder) != nullptr) && root != own && !revealed) {
+                    CHECK_MESSAGE(client.Get<PW::Item>(id) == nullptr, "[pu-conservation] (f) " << (corpse ? "a corpse's items" : "another's container's contents")
+                                                                       << " hidden: " << id);
                     continue;
                 }
             }

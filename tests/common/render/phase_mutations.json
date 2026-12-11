@@ -207,8 +207,8 @@
         "render-pipeline-declaration RP-3"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "            const bool undefined = BeginWrite(*on.target);\n            RecordMeshes(cmd, on, writes, normals ? &*normals : nullptr,",
-      "replace": "            const bool undefined = !on.target->picture;\n            RecordMeshes(cmd, on, writes, normals ? &*normals : nullptr,",
+      "find": "            const bool undefined = BeginWrite(*on.target);\n            RecordMeshes(cmd, on, writes, colourCount > 0 ? colours.data() : nullptr,",
+      "replace": "            const bool undefined = !on.target->picture;\n            RecordMeshes(cmd, on, writes, colourCount > 0 ? colours.data() : nullptr,",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu phases: a depth-only*",
       "expect": "\\[gd\\-tested\\]"
@@ -477,8 +477,8 @@
         "render RD-12"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
-      "find": "        if (std::find(seen->cameras.begin(), seen->cameras.end(), id) == seen->cameras.end()) return;\n",
-      "replace": "",
+      "find": "        if (update.Read().mode != Render::TargetUpdate::Mode::Once) return;\n        if (std::find(seen->cameras.begin(), seen->cameras.end(), id) == seen->cameras.end()) return;\n",
+      "replace": "        if (update.Read().mode != Render::TargetUpdate::Mode::Once) return;\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: a camera that does not update*",
       "expect": "\\[re\\-update\\-once\\-drawn\\]"

@@ -8,9 +8,11 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "engine/render/Compose.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
@@ -55,6 +57,23 @@ namespace GYO::Plugins::SDLGPU {
 // puts each one once).
 [[nodiscard]] inline std::uint32_t Use(Engine::Render::Pass3D& pass, const Engine::Render::ExtractedMaterial& material) {
     return Engine::Render::AddMaterial(pass.materials, material);
+}
+
+// A Hdr camera's tonemapping and output pass as camera_render queues them (render-pipeline D declaration 3.10): picture
+// through method and grading into mapped (a picture of linear light of picture's size; render's CameraTonemappingPass
+// writes it whole), then mapped encoded onto the main target over viewport (render's OutputPass). Method None runs no
+// tonemapping (render's CameraTonemappingPass): picture is encoded as it is, and mapped is not drawn.
+inline void AppendTonemapped(Engine::Render::RenderCommands& commands, const Engine::Render::TextureId picture, const Engine::Render::TextureId mapped,
+                             const Engine::Render::Tonemapping::Method method, const Engine::Render::ViewColorGrading& grading,
+                             const std::optional<Engine::Render::PixelRect> viewport = std::nullopt,
+                             const Engine::Render::BlendMode blend = Engine::Render::BlendMode::Opaque) {
+    namespace R = Engine::Render;
+    R::TextureId current = picture;
+    if (method != R::Tonemapping::Method::None) {
+        commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, mapped, std::nullopt, method, grading, R::BlendMode::Opaque));
+        current = mapped;
+    }
+    commands.passes.push_back(R::OutputPass(TestShaderNames(), current, R::ColourSpace::Linear, std::nullopt, viewport, blend));
 }
 
 } // namespace GYO::Plugins::SDLGPU

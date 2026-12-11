@@ -207,7 +207,7 @@ struct Scene {
     bool unlit = true;
     // The camera has a depth prepass (and its copy): the decal reads it.
     bool prepass = true;
-    // On a Hdr picture through the tonemapping pass (no curve), not on the main target.
+    // On a Hdr picture put on the main target by the output pass (no curve), not on the main target itself.
     bool hdr = false;
     float ambient = 1.0F;
     bool orthographic = false;
@@ -244,8 +244,7 @@ Picture Draw(DecalCase& c, const Scene& s) {
     pass.draws.push_back(Decal(pass, DecalWorld(s.offset), 1, R::BlendMode::Alpha));
     commands.passes.push_back(std::move(pass));
     if (picture) {
-        commands.passes.push_back(R::TonemappingPass(TestShaderNames(), *picture, std::nullopt, std::nullopt, R::Tonemapping::Method::None, R::ViewColorGrading{},
-                                                     R::BlendMode::Opaque));
+        commands.passes.push_back(R::OutputPass(TestShaderNames(), *picture, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
     }
     return c.Frame(commands);
 }
@@ -266,8 +265,10 @@ TEST_CASE("sdl_gpu shaders: the forward decal's shaders read StandardMaterial's 
     constexpr std::uint32_t kLit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewPointShadowsTexture) |
                                    Abi::ViewTextureBit(Abi::kViewEnvironmentDiffuseTexture) | Abi::ViewTextureBit(Abi::kViewEnvironmentSpecularTexture) |
                                    Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture) | kDepth;
+    // Unlit: the view's shadows too, for the fog's inscattering (render-pipeline D declaration 6.3, Q-RC-D1-2-1 A).
+    constexpr std::uint32_t kUnlit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | kDepth;
     for (const Expected& e : {Expected{"standard_decal.frag", Abi::kStandardTextures, kLit, 2}, Expected{"standard_decal_linear.frag", Abi::kStandardTextures, kLit, 2},
-                              Expected{"standard_unlit_decal.frag", 1, kDepth, 1}, Expected{"standard_unlit_decal_linear.frag", 1, kDepth, 1}}) {
+                              Expected{"standard_unlit_decal.frag", 1, kUnlit, 1}, Expected{"standard_unlit_decal_linear.frag", 1, kUnlit, 1}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gd-abi-carried] " << e.name);
         CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == Abi::MaterialSamplers(e.textures, e.viewTextures) &&
