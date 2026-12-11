@@ -46,3 +46,17 @@ Owner：研究卡「工具的操作層與 MCP」（GYO2 重建主會話開出，
 - Q4 待定。
 - 這一輪的新程式估計從 38～54 h 降到 23～33 h（沒寫程式，未驗證）。
 - `shell` 是公開介面，要另開卡寫事前宣告；使用者還沒說要開卡。
+
+## 修訂 2（2026-12-11）
+
+**前提**：主會話轉來 Q4 的決定，並更正改名目標（HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`，`gyo2` `f23bcc425`）。原話：「直接把tool放到ImGui下面如何？tool正常就一定會用到。」→「照這個轉給主會話，下一件」。
+
+**做了什麼**：修訂 1 已推送並回報過，所以另起「修訂 2」，不改寫修訂 1，只在修訂 1 開頭加一行更正註記。對照 `config/plugins.csv` 的 imgui 家族三列（`:7`～`:9`）。
+
+**發現**：`world_imgui`、`imgui_render` 本來就是「自己寫、建在 `imgui` 上、用它開頭」，新規則是把既有的形寫成通用規則，不是為 `tool_shell` 開例外。研究第 2.3 節說的詞義缺口因此不用改 Plugin 的定義。
+
+**結論**：
+- `tool_shell` 改名 `imgui_tool_window`，放 `plugins/imgui_tool_window/`，獨立 target，不併進 `imgui`、`world_imgui`。
+- 用詞表補通用規則，由工具卡在同一 PR 做。
+- 改名不必再等；工時估計不變（未驗證）。
+- 還沒定的只剩 `shell` 的開卡。

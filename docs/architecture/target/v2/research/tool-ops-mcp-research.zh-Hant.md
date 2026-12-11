@@ -1,6 +1,6 @@
 # 工具的操作層、MCP 服務與 `tool_shell` 的形狀：研究（`v8-arch-gyo2-tool-ops-mcp`）
 
-2026-12-11 新建；同日**修訂 1**（使用者對第 10 節的決定，見文末；第 0～11 節是研究原文，不改寫）。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1211-490-hold-tool-ops-research`）。作者 Opus 5.5／high。**只研究、不改程式**；要使用者決定的問題在第 10 節。
+2026-12-11 新建；同日**修訂 1**、**修訂 2**（使用者對第 10 節的決定，見文末；第 0～11 節是研究原文，不改寫；修訂 1 只加更正註記）。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1211-490-hold-tool-ops-research`）。作者 Opus 5.5／high。**只研究、不改程式**；要使用者決定的問題在第 10 節。
 
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Godot `94fc09c`、Bevy `6a911653f`、Goxel `33be5c8e`。**GYO 源碼**：本 worktree，`gyo2` `4bcdcd48a`；PR #490 讀分支 `claude/gyo2-tools-voxel-map` 的 head `e65d82955`（寫 `#490:` 開頭）；master 寫 `M:`（`git show origin/master:<path>`）。**公開文件**：Blender、Unreal、MCP 規格與 SDK，附 URL 與查證日期，標「未讀源碼」。
 
@@ -454,6 +454,8 @@ Result<void, GYO::Engine::Operation::OperationError> AddOperations(GYO::Engine::
 
 ## 修訂 1（2026-12-11，使用者的決定）
 
+> **更正（修訂 2）**：改名目標是 **`imgui_tool_window`**，不是下文寫的 `tool_window`；Q4 也已定。見修訂 2。下文保留原樣。
+
 **出處**：使用者本人，side chat「逐項決策」轉主會話，主會話讀 side chat transcript 核對原話；HANDOFF `v8-arch-gyo2-1211-tool-shell-command-layer`（`gyo2` `6bb3d4d16`）。
 
 **原話**（依序）：「MCP先不急，我想的是做一個shell 可以對接 工具也可以對接MCP」→（side chat 整理：#490 的 `tool_shell` 改名 `tool_window`、命令層這一輪做、MCP 之後；問了名字、Q2、「工具之間可否共用函式庫」）→「叫 shell，放 Engine，可以共用函式庫」。
@@ -496,3 +498,36 @@ Result<void, GYO::Engine::Operation::OperationError> AddOperations(GYO::Engine::
 
 - **Q4**：`tool_window` 放哪（第 10 節 A／B／C）。
 - **`shell` Module 的開卡**：誰寫事前宣告、何時開，使用者還沒說。
+
+---
+
+## 修訂 2（2026-12-11，Q4 與改名目標的更正）
+
+**出處**：使用者本人，side chat「逐項決策」轉主會話，主會話讀 transcript 核對原話與 side chat 前一則的提案；HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`（`gyo2` `f23bcc425`）。這一列補 `-1211-tool-shell-command-layer` 的 Q4，並更正它 (b) 的改名目標。
+
+**原話**（依序）：「A，tool_window」（被打斷）→「我先問一下ImGui放哪？」→「直接把tool放到ImGui下面如何？tool正常就一定會用到。」→「照這個轉給主會話，下一件」。「照這個」指 side chat 前一則的提案：名字 `imgui_tool_window`、獨立 target。
+
+### 修訂 2.1 決定
+
+| 題 | 決定 | 來源 | 和第 10 節、修訂 1 的差別 |
+|---|---|---|---|
+| 改名目標 | #490 的 `tool_shell` 改名 **`imgui_tool_window`**（取代修訂 1 的 `tool_window`）；target `GYO::ImguiToolWindow`，namespace `GYO::Plugins::ImguiToolWindow`（細節照命名規範） | 方向「放到 ImGui 下面」是使用者提的；名字與獨立 target 是 side chat 的提案，使用者說「照這個」 | 修訂 1 的 `tool_window` 作廢 |
+| Q4 位置 | **`plugins/imgui_tool_window/`**，和 `imgui`、`world_imgui`、`imgui_render` 並排（平面目錄，`config/plugins.csv` 多一列） | 同上 | 第 10 節 A／B／C 都沒採；採使用者提的第四個 |
+| 要不要併進 `imgui` 或 `world_imgui` | **不併**，獨立 target | side chat 的提案，使用者「照這個」 | — |
+| 用詞表 | 補一條通用規則：「**建在某個 Plugin 上的共用件，和那個 Plugin 放在一起、用它的名字開頭**」（不是為它開例外）；由工具卡在改名的同一 PR 補 | 主會話記錄的決定（HANDOFF 該列） | 取代 Q4 A 的「`plugins/` 也收自己維護的共用件」 |
+
+比過的選項：Q4 的 A（留 `plugins/`，用詞表補「自己維護的共用件」，卡片推薦）／B（`tools/` 側，推翻 L-3）／C（不共用；修訂 1 已定可以共用，不適用）。
+
+### 修訂 2.2 對研究原文與修訂 1 的影響（卡片判，可推翻）
+
+- **第 2.3 節「詞義的缺口」怎麼補**：研究原文說 `tool_shell` 自己維護、又依賴 ImGui，Module（在 Engine 裡）和 Plugin（第三方）兩個詞都放不下它。修訂 2 的規則把它歸成「ImGui 這個 Plugin 的家族」：位置和名字都說明它依賴誰。和 A 比，不用改 Plugin 的定義，也不另開一類「自己維護的共用件」。已有前例：`world_imgui`、`imgui_render` 也是自己寫、建在 `imgui` 上、用 `imgui` 開頭（`config/plugins.csv:8`、`:9`；`gyo2` `f23bcc425`）。
+- **為什麼不併進 `imgui`、`world_imgui`**：這兩個是 Dear ImGui 的 adapter，遊戲的除錯畫面也可能選；`imgui_tool_window` 的三件事（選擇窗的記帳、關窗提示、工具視窗的 Product，第 3.1 節）只有工具要。分開後，選了 ImGui 的遊戲不必連上工具視窗。這和第 9 節第 2 點「依賴方向不同就拆開」是同一個理由。
+- **CLI 變體**：照舊不連它（第 3.1 節；#490 `tools/voxel_map_editor/CMakeLists.txt:32-48` 只有 gui 變體連結）。使用者說的「一定會用到」指 GUI 變體。
+- **修訂 1 裡的 `tool_window`**：一律讀成 `imgui_tool_window`。命令層 `shell` 的部分（名字、`engine/modules/shell`、Q3＝C、JSON Schema）不受影響。
+- **撞名**：修訂 1.2 說的 `tools/audio_editor/src/gui/EditorWindow.cpp:2` 註解，改名時一併改（主會話已交辦工具卡）。
+- **工時**：改名加搬目錄仍約 2～3 h；多出 `config/plugins.csv` 一列和用詞表一句，量很小。修訂 1 的合計 23～33 h 不變（沒寫程式，未驗證）。
+- **先後**：Q4 定了，#490 的改名不必再等，修訂 1.2 的先後裡「等 Q4」那一步可以直接做。T3～T5 用 `imgui_tool_window`。
+
+### 修訂 2.3 還沒定的
+
+- **`shell` Module 的開卡**：誰寫事前宣告、何時開，使用者還沒說（同修訂 1.3）。
