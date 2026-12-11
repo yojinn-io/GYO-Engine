@@ -7,6 +7,7 @@
 
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/Search.hpp"
 
 #include <chrono>
 #include <optional>
@@ -963,7 +964,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     const PW::ItemRequest request{0xFEDCBA9876543210ULL, PW::ItemOp{PW::ItemOpKind::Split, 41, 42, 3, 7}};
     PW::ItemRequest back;
     CHECK_MESSAGE((RoundTrip(PW::ItemRequestCodec(), request, back) && back == request), "[pvp-i4m-wire-round-trip] the request");
-    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount}) {
+    for (const PW::ItemRefusal refused : {PW::ItemRefusal::NoPlayer, PW::ItemRefusal::BadCount, PW::ItemRefusal::NotRevealed}) {
         const PW::ItemRequestResult result{0, 9, refused, 0};
         PW::ItemRequestResult resultBack;
         CHECK_MESSAGE((RoundTrip(PW::ItemRequestResultCodec(), result, resultBack) && resultBack == result), "[pvp-i4m-wire-round-trip] a refusal");
@@ -976,7 +977,7 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     REQUIRE(RoundTrip(PW::ItemRequestResultCodec(), PW::ItemRequestResult{77, 1, std::nullopt, 0}, peerBack));
     CHECK(peerBack.peer == 0);
 
-    // A kind past the three, a refusal past the eleven (0 says none, a refusal is its value plus one), do not read.
+    // A kind past the three, a refusal past the twelve (0 says none, a refusal is its value plus one), do not read.
     const auto withByte = [](const auto& codec, const auto& message, const std::size_t at, const std::byte value) {
         std::vector<std::byte> bytes;
         N::NetWriter writer(bytes);
@@ -988,8 +989,9 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     };
     CHECK_MESSAGE(withByte(PW::ItemRequestCodec(), request, 8, std::byte{2}), "the byte after the number is the kind");
     CHECK_MESSAGE(!withByte(PW::ItemRequestCodec(), request, 8, std::byte{3}), "[pvp-i4m-wire-unknown] an unknown kind");
-    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{11}), "the byte after the number is the refusal");
-    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{12}), "[pvp-i4m-wire-unknown] an unknown refusal");
+    CHECK_MESSAGE(withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{12}), "the byte after the number is the refusal");
+    CHECK_MESSAGE(!withByte(PW::ItemRequestResultCodec(), done, 8, std::byte{13}), "[pvp-i4m-wire-unknown] an unknown refusal");
+    CHECK_MESSAGE(static_cast<unsigned>(PW::ItemRefusal::NotRevealed) == 11U, "[pvp-i4s-wire-refusal] NotRevealed came after the others");
     // None is the byte 0, whatever refusals there are.
     std::vector<std::byte> bytes;
     N::NetWriter writer(bytes);
@@ -999,6 +1001,38 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     bytes.clear();
     PW::ItemRequestResultCodec().encode(writer, first);
     CHECK_MESSAGE(bytes.at(8) == std::byte{1}, "[pvp-i4m-wire-done-zero] the first refusal: 1");
+}
+
+TEST_CASE("world: search: the codecs read back what they write; a Revealed not sorted, with a repeat or longer than its bytes does not read") {
+    const PW::Searching searching{0x0102030405060708ULL, 0x1112131415161718ULL};
+    PW::Searching searchingBack;
+    CHECK_MESSAGE((RoundTrip(PW::SearchingCodec(), searching, searchingBack) && searchingBack == searching), "[pvp-i4s-wire-round-trip] Searching");
+    PW::Revealed revealed;
+    revealed.Add(7, 30);
+    revealed.Add(5, 40);
+    revealed.Add(7, 10);
+    PW::Revealed revealedBack;
+    CHECK_MESSAGE((RoundTrip(PW::RevealedCodec(), revealed, revealedBack) && revealedBack == revealed), "[pvp-i4s-wire-round-trip] Revealed");
+    CHECK(revealedBack.Has(7, 10));
+    CHECK(RoundTrip(PW::RevealedCodec(), PW::Revealed{}, revealedBack));
+    CHECK(revealedBack.items.empty());
+    const auto reads = [](const std::vector<std::pair<K::EntityId, K::EntityId>>& items, const std::uint32_t count) {
+        std::vector<std::byte> bytes;
+        N::NetWriter writer(bytes);
+        writer.Value(count);
+        for (const auto& [root, item] : items) {
+            writer.Value(root);
+            writer.Value(item);
+        }
+        N::NetReader reader(bytes);
+        PW::Revealed back;
+        return PW::RevealedCodec().decode(reader, back);
+    };
+    CHECK(reads({{1, 2}, {1, 3}}, 2));
+    CHECK_MESSAGE(!reads({{1, 3}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] not sorted");
+    CHECK_MESSAGE(!reads({{1, 2}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] a repeat");
+    CHECK_MESSAGE(!reads({{1, 2}}, 2), "[pvp-i4s-wire-count] more than its bytes hold");
+    CHECK_MESSAGE(!reads({}, 0xFFFFFFFFU), "[pvp-i4s-wire-count] a count past the bytes is not allocated");
 }
 
 TEST_CASE("world: item requests: the ledger keeps each user's latest 256 results, the oldest dropped first") {

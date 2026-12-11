@@ -17,3 +17,6 @@ FetchContent_MakeAvailable(fast_float)
 add_library(gyo_fast_float INTERFACE)
 target_include_directories(gyo_fast_float SYSTEM INTERFACE ${fast_float_SOURCE_DIR}/include)
 target_compile_features(gyo_fast_float INTERFACE cxx_std_20)
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake).
+gyo_third_party_license(gyo_fast_float NAME "fast_float" FILES "${fast_float_SOURCE_DIR}/LICENSE-MIT")

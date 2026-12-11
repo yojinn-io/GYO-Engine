@@ -183,7 +183,7 @@ TEST_CASE("sdl_gpu hdr: light past 1 on a Rgba16Float picture comes out of each 
     }
 }
 
-TEST_CASE("sdl_gpu hdr: the tonemapping pass reads the picture at its own pixels, inside its viewport only") {
+TEST_CASE("sdl_gpu hdr: the output pass reads the picture at its own pixels, inside its viewport only") {
     HdrCase c;
     const R::TextureId picture = c.HdrPicture();
     R::RenderCommands commands;
@@ -193,6 +193,7 @@ TEST_CASE("sdl_gpu hdr: the tonemapping pass reads the picture at its own pixels
     commands.passes.push_back(std::move(into));
     commands.passes.push_back(On(std::nullopt, R::Color8{0, 255, 0, 255}));
     // Over the right half: pixel x shows the picture's x (stretched over the viewport, x 6 would show the picture's 5).
+    // Method None: the output pass alone (the tonemapping writes the whole picture, so only the output pass has a viewport).
     AppendTonemapped(commands, picture, picture, Method::None, R::ViewColorGrading{}, R::PixelRect{4, 0, 4, 8});
     const Picture p = c.Frame(commands);
     CHECK_MESSAGE(p.Near(0, 0, 4, 8, R::Color8{0, 255, 0, 255}), "[gh-viewport-only] outside its viewport the target is as it was");
@@ -397,7 +398,15 @@ TEST_CASE("sdl_gpu hdr: the tonemapping pass grades as Bevy's ColorGrading befor
     for (const GradingCase& g : cases) {
         R::RenderCommands commands;
         commands.passes.push_back(Light(picture, g.light));
-        AppendTonemapped(commands, picture, mapped, g.method, R::ViewColorGradingOf(g.grading));
+        if (g.method == Method::None) {
+            // A camera runs no tonemapping pass for None (AppendTonemapped), but the curve's None branch is every
+            // shader's that tonemaps (a material's tonemapping in its shader): the pass given None takes it.
+            commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, mapped, std::nullopt, g.method, R::ViewColorGradingOf(g.grading),
+                                                         R::BlendMode::Opaque));
+            commands.passes.push_back(R::OutputPass(TestShaderNames(), mapped, R::ColourSpace::Linear, std::nullopt, std::nullopt, R::BlendMode::Opaque));
+        } else {
+            AppendTonemapped(commands, picture, mapped, g.method, R::ViewColorGradingOf(g.grading));
+        }
         const Picture p = c.Frame(commands);
         REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
         const R::Color8 expected = CG::GradeToBytes(g.method, {g.light[0], g.light[1], g.light[2]}, g.grading);

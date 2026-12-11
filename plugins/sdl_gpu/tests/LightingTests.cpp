@@ -224,11 +224,12 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
         std::uint32_t viewTextures;
         std::uint32_t storageBuffers;
     };
-    // Lit: its four textures and the view's shadows, environment cubes and ambient occlusion, the view textures it reads
-    // (C declaration 1.2 point 1; the user's Q3 C; C3 4.3 point 4; C4 5.3), the lights' two buffers. Unlit: its base colour texture, the view's shadows and the
-    // view's buffer alone, for the camera's fog and its shadowed inscattering (D declaration 1.3 point 3, Q-D1-1 A; 6.3, Q-RC-D1-2-1 A; the view's buffer
-    // without the point lights, Q-B4-4).
-    constexpr std::uint32_t kLit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewEnvironmentDiffuseTexture) |
+    // Lit: its four textures and the view's shadows, point shadows, environment cubes and ambient occlusion, the view
+    // textures it reads (C declaration 1.2 point 1; the user's Q3 C; C2 3.3 point 7; C3 4.3 point 4; C4 5.3), the lights' two buffers.
+    // Unlit: its base colour texture, the view's (directional) shadows and the view's buffer alone, for the camera's fog and its
+    // shadowed inscattering (D declaration 1.3 point 3, Q-D1-1 A; 6.3, Q-RC-D1-2-1 A; the view's buffer without the point lights, Q-B4-4).
+    constexpr std::uint32_t kLit = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewPointShadowsTexture) |
+                                   Abi::ViewTextureBit(Abi::kViewEnvironmentDiffuseTexture) |
                                    Abi::ViewTextureBit(Abi::kViewEnvironmentSpecularTexture) | Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture);
     constexpr std::uint32_t kUnlit = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
     for (const Expected& e : {Expected{"standard.frag", Abi::kStandardTextures, kLit, 2}, Expected{"standard_linear.frag", Abi::kStandardTextures, kLit, 2},
@@ -239,7 +240,7 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
         CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == Abi::MaterialSamplers(textures, e.viewTextures) &&
                        shader->resources.viewTextures == e.viewTextures && shader->resources.uniformBuffers == 1 &&
                        shader->resources.storageTextures == 0 && shader->resources.storageBuffers == e.storageBuffers),
-                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows, with the environment and occlusion when lit), its parameters, the lights when lit (the view's alone when unlit), no linear colour");
+                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows, with its point shadows, environment and occlusion when lit), its parameters, the lights when lit (the view's alone when unlit), no linear colour");
     }
     CHECK_MESSAGE((Abi::LightingStorageBuffersAccepted(0) && Abi::LightingStorageBuffersAccepted(1) && Abi::LightingStorageBuffersAccepted(2) &&
                    !Abi::LightingStorageBuffersAccepted(3)),

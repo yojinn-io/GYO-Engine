@@ -8,8 +8,11 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <initializer_list>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace object_fps_pvp::world {
@@ -36,11 +39,20 @@ J::ObjectView Block(const J::ObjectView& root, const std::string_view name, cons
     return block;
 }
 
-// The file's root: an object of version 1 with exactly these blocks.
-J::ObjectView Root(const J::Document& document, const std::initializer_list<std::string_view> keys) {
+// The block's key, a positive whole number below 2^32; its name in an error is block.key.
+std::uint32_t PositiveCount(const J::ObjectView& block, const std::string_view blockName, const std::string_view key) {
+    const std::string name = std::string(blockName) + "." + std::string(key);
+    if (!data::HasMember(block, key)) throw std::runtime_error("missing " + name);
+    const std::int64_t value = data::Integer(data::Member(block, key), name);
+    if (value <= 0 || value > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(name + " is not a positive whole number");
+    return static_cast<std::uint32_t>(value);
+}
+
+// The file's root: an object of the version with exactly these blocks.
+J::ObjectView Root(const J::Document& document, const std::int64_t version, const std::initializer_list<std::string_view> keys) {
     const J::ObjectView root = data::AsObject(document.Root(), "the file");
     if (!data::HasMember(root, "version")) throw std::runtime_error("missing version");
-    if (data::Integer(data::Member(root, "version"), "version") != 1) throw std::runtime_error("version is not 1");
+    if (data::Integer(data::Member(root, "version"), "version") != version) throw std::runtime_error("version is not " + std::to_string(version));
     data::OnlyMembers(root, keys, "the file");
     return root;
 }
@@ -96,7 +108,7 @@ std::string Under(const std::string& root, const char* path) {
 std::optional<ClientConfig> ParseClientConfig(const std::string& text, const std::string& file, std::string& error) {
     return Parsed(file, error, [&text] {
         const J::Document document = data::ParseDocument(text);
-        const J::ObjectView root = Root(document, {"version", "reconnect", "hand_in", "net"});
+        const J::ObjectView root = Root(document, 1, {"version", "reconnect", "hand_in", "net"});
         ClientConfig config;
         const J::ObjectView reconnect = Block(root, "reconnect", {"retry_seconds", "leave_resend_seconds", "leave_wait_seconds"});
         config.reconnect.retry = Seconds(reconnect, "reconnect", "retry_seconds");
@@ -113,10 +125,12 @@ std::optional<ClientConfig> ParseClientConfig(const std::string& text, const std
 std::optional<MatchConfig> ParseMatchConfig(const std::string& text, const std::string& file, std::string& error) {
     return Parsed(file, error, [&text] {
         const J::Document document = data::ParseDocument(text);
-        const J::ObjectView root = Root(document, {"version", "hand_in", "net"});
+        const J::ObjectView root = Root(document, 2, {"version", "hand_in", "net", "replication"});
         MatchConfig config;
         const J::ObjectView handIn = Block(root, "hand_in", {"timeout_seconds"});
         config.handInTimeoutSeconds = Seconds(handIn, "hand_in", "timeout_seconds");
+        const J::ObjectView replication = Block(root, "replication", {"spawn_bytes_per_tick"});
+        config.spawnBytesPerTick = PositiveCount(replication, "replication", "spawn_bytes_per_tick");
         config.net = NetBlock(root);
         return config;
     });

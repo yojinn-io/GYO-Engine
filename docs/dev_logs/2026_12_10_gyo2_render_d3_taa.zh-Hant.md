@@ -101,3 +101,31 @@ PR 線合併前的完整重跑另外背景跑（D184）。
   - 語意衝突：C3 的 `sdl_gpu environment` Hdr 案假設 tonemapping pass 會編碼。修訂 1 之後它寫線性光，改用 `AppendTonemapped`（tonemapping 加輸出 pass）。`PipelineFullscreen` 多了 `moreFormats`，天空的初始化補 `{}`。
 - D184：find 落在解衝突寫出的行上的突變：0 個。`render_mutations.json` 的 4 個 find（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）在 gyo2 上本來就找不到，不是這次造成。
 - Mac：建置 0 warning；cpu|shader 312/312；sdl_gpu 的 gpu 24/24。L1 見 PR。
+
+## D184 合併前完整突變重跑（2026-12-11）
+
+- 範圍：`tests/common/render/*_mutations.json` 的 23 個目錄，加 `docs/architecture/target/v2/scripts/render_mutations.json`，共 689 個。head `4ea469dbb`，Linux（`gyo-linux` docker、Lavapipe、Xvfb），用 `run_mutations.py` 逐目錄跑。基線：全部重建 0 warning；`render.*`、`sdl_gpu.*` 44/44。
+- 結果：680 killed，3 survived，2 wrong_failure，4 stale。
+- 本批造成的 3 個，在本批修好（Linux 上用 `--only` 重跑，3/3 killed）：
+  - `ga-over-tonemap-coverage-curved`（wrong_failure）：其實被修訂 1 加的 `[ga-over-hdr-curve]` 殺掉了，是 expect 沒跟上。把 expect 改成這個判定。
+  - `gh-pixel-stretched`（survived）：修訂 1 之後，tonemapping 寫整張畫面，只有輸出 pass 有 viewport。`[gh-pixel-mapped]` 的案用 None，只跑輸出 pass。所以把突變改指 `output_linear.frag.hlsl`，案名改成「the output pass reads …」。在 tonemapping 的 shader 裡做同樣的改法，讀到的 texel 相同，不算突變。
+  - `pp-grading-none-grades`（survived）：修訂 1 讓相機在 None 時不跑 tonemapping pass，`[gg-none]` 那一列改走 `AppendTonemapped` 後，就沒走到 curve 的 None 分支。但 material 在 shader 裡做 tonemapping 時仍會走到。把這一列改成直接給 tonemapping pass None，再接輸出 pass。
+- 不是本批造成的，列為後續：
+  - `cp-phase-order-reversed`（survived）：`Compose.hpp` 的 `operator[]` 寫和讀走同一個，反轉兩邊一起換，是等價突變。gyo2（`497347a16`）的 `Compose.cpp` 同樣用 `phases[phase]`，本來就是這樣。要守相位順序，突變要改到 `ComposePasses` 的相位迴圈。
+  - `vt-loader-unread`（wrong_failure）：已經是批次表的 E3 後續 (1)。實際訊息是 `ShaderDataTests.cpp:60` 的 `REQUIRE(loaded.has_value())`，expect 寫的截斷訊息沒出現。
+  - `render_mutations.json` 的 4 個 stale（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）：在 gyo2 上本來就找不到。
+- 附帶：E3 後續 (2) 的 `tm-colour-space-encoded`，D3 改過 find，這次是 killed。
+- L1（`adee68da9`，run 48601475563）：linux-x64、windows-x64 綠。macos-arm64 第一次在 58 分鐘時被取消，一個步驟都沒跑（沒分到 runner）；重跑失敗的 job 後綠。
+
+## 合併 gyo2（#475、#487、#482、#484 等，2026-12-11）
+
+- 主會話用 `git merge-tree` 查到和 gyo2（`a67b26189`）有衝突，fetch 後 merge（不 rebase）。
+- 文字衝突 2 個檔：
+  - `render.zh-Hant.md`：開頭的更新紀錄，與 RD-4。兩邊都保留：D3 的條目在 C2 之前；RD-4 的「D3 補」放在原位，「C2 補」照 gyo2 接在最後。
+  - `GPUDevice.cpp` 陣列 target 的深度 pass：斷言保留 D3 的 `!pass.motion`，註解用 C2 的（陣列與 cube 陣列）。
+- 語意衝突 1 處：C2 把 `GPUTarget::array` 換成 `shape`，「是平面」改用 `!Layered()`。D3 的兩處（prepass 的 motion target、全畫面 pass 的其他 target）照同樣的寫法改，否則編不過。
+- D184：find 落在解衝突寫出的行上的突變有 0 個；`decal_mutations.json` 的 `dm-no-depth-copy` 在衝突處的上一行。GPUDevice 的 C2 與 D3 改動自動合併的部分，重跑 `shadow_mutations.json`、`taa_mutations.json`、`decal_mutations.json` 全部（Linux）。結果見下。
+- 驗證（`f75b1eaa4`）：
+  - Mac：建置 0 warning；`sdl_gpu` gpu 24/24；cpu|shader 316/316。
+  - Linux：建置 0 warning；`render.*`、`sdl_gpu.*` 44/44。突變 `shadow` 25/25、`taa` 31/31、`decal` 10/10，全部 killed。
+  - L1（run 48628225521）：三平台綠。

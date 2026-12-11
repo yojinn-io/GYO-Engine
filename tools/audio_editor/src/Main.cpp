@@ -1,4 +1,8 @@
 #include "audio_editor/SoundExport.hpp"
+#if GYO_AUDIO_EDITOR_GUI
+#include "audio_editor/Editor.hpp"
+#include "audio_editor/Gui.hpp"
+#endif
 #include "audio_editor/Wav.hpp"
 
 #include "FileAccess.hpp"
@@ -23,11 +27,18 @@ namespace Base = GYO::Engine::Base;
 
 constexpr std::string_view kHelp =
     "Usage:\n"
+#if GYO_AUDIO_EDITOR_GUI
+    "  gyo_audio_editor [<project.json> | <source.wav>]\n"
+#endif
     "  gyo_audio_editor info <source.wav>\n"
     "  gyo_audio_editor convert <source.wav> --content <content root> --id <asset id>\n"
     "                            --path <content path> [--catalog <catalog>]\n"
     "  gyo_audio_editor --help\n"
     "\n"
+#if GYO_AUDIO_EDITOR_GUI
+    "Without a command the editor opens its window, with the project or source WAV given\n"
+    "(a path ending in .json is a project). The commands below need no window.\n"
+#endif
     "info prints a WAV's rate, sample format, channels, length and peak.\n"
     "convert writes the source as a clip the audio Module plays (48000 Hz PCM16, the\n"
     "same dither for the same id) at <content path> under the content root, and adds\n"
@@ -65,10 +76,7 @@ int Info(const std::string& path) {
         std::cerr << path << ": ";
         return Fail(decoded.error());
     }
-    double peak = 0.0;
-    for (const auto& plane : decoded->planes) {
-        for (const double sample : plane) peak = std::max(peak, sample < 0 ? -sample : sample);
-    }
+    const double peak = Peak(*decoded);
     std::array<char, 64> seconds{};
     std::snprintf(seconds.data(), seconds.size(), "%.3f", static_cast<double>(decoded->Frames()) / decoded->sampleRate);
     std::array<char, 32> peakText{};
@@ -122,6 +130,12 @@ int Convert(const std::span<const std::string> arguments) {
 }
 
 int Run(const std::span<const std::string> arguments) {
+#if GYO_AUDIO_EDITOR_GUI
+    // No command, or one source or project: the window. The commands are dispatched before anything touches a window
+    // or a device, so they run where there is no display.
+    if (arguments.size() < 2) return RunEditorWindow({});
+    if (arguments.size() == 2 && ClassifyPath(arguments[1]) != PathKind::Unknown) return RunEditorWindow(arguments[1]);
+#endif
     if (arguments.size() < 2) return Usage("no command");
     const std::string_view command = arguments[1];
     if (command == "--help") {

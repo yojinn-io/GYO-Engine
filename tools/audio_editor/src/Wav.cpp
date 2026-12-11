@@ -1,6 +1,8 @@
 #include "audio_editor/Wav.hpp"
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <string>
 
@@ -151,6 +153,14 @@ std::vector<std::byte> EncodePcm16Wav(const std::uint16_t channels, const std::u
         put(static_cast<std::uint16_t>(sample), 2);
     }
     return out;
+}
+
+double Peak(const DecodedWav& wav) noexcept {
+    double peak = 0.0;
+    for (const auto& plane : wav.planes) {
+        for (const double sample : plane) peak = std::max(peak, std::abs(sample));
+    }
+    return peak;
 }
 
 } // namespace audio_editor

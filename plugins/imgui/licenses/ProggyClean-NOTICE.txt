@@ -1,0 +1,5 @@
+Source: https://github.com/ocornut/imgui/blob/6d910d5487d11ca567b61c7824b0c78c569d62f0/imgui_draw.cpp (lines 6164-6166, verbatim: the upstream tree carries this notice and no other license text for the font)
+
+// ProggyClean.ttf
+// Copyright (c) 2004, 2005 Tristan Grimmer
+// MIT license (see License.txt in http://www.proggyfonts.net/index.php?menu=download)

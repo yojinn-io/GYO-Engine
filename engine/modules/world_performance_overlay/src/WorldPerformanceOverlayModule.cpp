@@ -224,9 +224,11 @@ SystemResult WriteOverlayNumbers(Kernel::Res<OverlaySettings> settings, Kernel::
 
 // What performance_overlay_render draws: shown while the root's document (the one world_ui laid out) has a "graph"
 // element and the graph's colours, and the root is laid out on a camera. The element's place is its layout's, in
-// pixels of the camera's viewport. The colours the document lacks are told while its root is laid out.
+// pixels of the camera's viewport (its element entity's UiComputedNode: world_ui laid it out this frame, in
+// PostUpdate). The colours the document lacks are told while its root is laid out.
 SystemResult PublishOverlayGraph(Kernel::Res<PerformanceOverlayConfig> config, Kernel::Res<PerformanceOverlayHistory> history,
-                                 Kernel::Query<Kernel::With<PerformanceOverlayRoot>, Kernel::Read<Ui::UiRootState>, Kernel::Read<Ui::UiBindings>> roots,
+                                 Kernel::Query<Kernel::With<PerformanceOverlayRoot>, Kernel::Read<Ui::UiRootState>> roots,
+                                 Kernel::Query<Kernel::Read<Ui::UiComputedNode>> nodes,
                                  Kernel::ResMut<PerformanceOverlayFailure> failure, Kernel::ResMut<PerformanceOverlayGraph> graph) {
     const auto tellMissing = [&](std::vector<std::string> missing) {
         if (failure.Read().missingColours != missing) failure->missingColours = std::move(missing);
@@ -235,17 +237,13 @@ SystemResult PublishOverlayGraph(Kernel::Res<PerformanceOverlayConfig> config, K
         if (graph.Read().shown) graph->shown = false;
         return {};
     };
-    Kernel::EntityId root = 0;
     const Ui::UiRootState* state = nullptr;
-    for (const Kernel::EntityId id : roots.Entities()) {
-        root = id;
-        state = roots.Get<Ui::UiRootState>(id);
-    }
-    if (!config->visible || state == nullptr || !state->runtime) {
+    for (const Kernel::EntityId id : roots.Entities()) state = roots.Get<Ui::UiRootState>(id);
+    if (!config->visible || state == nullptr || state->spawnedDocument == nullptr) {
         tellMissing({});
         return hide();
     }
-    const Ui::UiDocument& document = *state->runtime->Document();
+    const Ui::UiDocument& document = *state->spawnedDocument;
     if (!Detail::HasElement(document, kGraphElement)) {
         tellMissing({});
         return hide();
@@ -257,14 +255,9 @@ SystemResult PublishOverlayGraph(Kernel::Res<PerformanceOverlayConfig> config, K
     if (!state->camera.has_value() || state->failure.has_value() || !(state->viewport.width > 0.0F) || !(state->viewport.height > 0.0F)) {
         return hide();
     }
-    const Ui::UiBindings* bindings = roots.Get<Ui::UiBindings>(root);
-    auto layout = state->runtime->EvaluateLayout(bindings != nullptr ? bindings->Table() : Ui::UiBindingTable{}, state->viewport);
-    if (!layout) return hide();
-    const Ui::UiEvaluatedElement* area = nullptr;
-    for (const Ui::UiEvaluatedElement& element : layout->elements) {
-        if (element.id == kGraphElement && !element.listItemIndex) area = &element;
-    }
-    if (area == nullptr) return hide();
+    const std::optional<Kernel::EntityId> element = state->Node(kGraphElement);
+    const Ui::UiComputedNode* area = element ? nodes.Get<Ui::UiComputedNode>(*element) : nullptr;
+    if (area == nullptr || !area->shown) return hide();
     PerformanceOverlayGraph& out = *graph;
     out.shown = true;
     out.camera = *state->camera;
