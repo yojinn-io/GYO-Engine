@@ -47,6 +47,7 @@ merge `origin/gyo2`（`802cba616`，含 I4-search #475、I4-death #476 等）。
 
 I4-search 的測試「a pack on the ground」改看 `FocusCard`（動作行「[E] 調べる」、資訊行「バックパック」）。
 驗證（Mac Intel，`test` preset）：logic 129、world 313（1 skipped）、client 215 全過。突變（D184，只跑解衝突碰到的）：新增 `fc-search-prompt-not-chosen`，加上 `find` 落在解衝突那段的 `fc-pickup-no-info`、`fc-pickup-info-without-action`，3/3 killed。其他突變的 `find` 都不在解衝突改過的行。
+L1：run 48739614988（手動 dispatch，head `40acc24b0`）三平台與 CI gate 都 success。
 
 ## 本機紀錄
 

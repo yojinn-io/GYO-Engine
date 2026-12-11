@@ -1,6 +1,6 @@
 # 事前宣告：互動提示與物品資訊的資料化（焦點卡）（`v8-arch-gyo2-focus-card`）
 
-更新：2026-12-09（初版；同日修訂：回應 I4-ui #474 第 9.3 節，`ui/prompts.json` 改名 `ui/lines.json`，加第 3.7 節；2026-12-10 修訂：對齊 I4-search #475 Q1 C，加第 3.8 節；同日 Q1 定 A、物品名照提案定案，加第 9 節動工前核准頁；同日動工前核准）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：動工前已核准（2026-12-10，第 9 節）；實作與審查處理完成（第 10 節），L1 三平台綠，合併前完整重跑 477/477 killed（第 11 節），等合併前核准**。E2 #469 已合併（`9093e8aec`）；#450 的重構卡（#483）排在 I4-death、I4-search 之後，主會話判本卡不等它（HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`），重構卡動工時 merge gyo2 吸收本卡的改動。
+更新：2026-12-09（初版；同日修訂：回應 I4-ui #474 第 9.3 節，`ui/prompts.json` 改名 `ui/lines.json`，加第 3.7 節；2026-12-10 修訂：對齊 I4-search #475 Q1 C，加第 3.8 節；同日 Q1 定 A、物品名照提案定案，加第 9 節動工前核准頁；同日動工前核准）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的卡 1）。**狀態：動工前已核准（2026-12-10，第 9 節）；實作與審查處理完成（第 10 節），L1 三平台綠，合併前完整重跑 477/477 killed（第 11 節）；2026-12-11 跟上 gyo2（merge `40acc24b0`）後 L1 三平台綠（run 48739614988），等合併前核准**。E2 #469 已合併（`9093e8aec`）；#450 的重構卡（#483）排在 I4-death、I4-search 之後，主會話判本卡不等它（HANDOFF `v8-arch-gyo2-1210-card1-before-refactor`），重構卡動工時 merge gyo2 吸收本卡的改動。
 
 屬上段：動到資料格式（`item.json` 升版、新的 `ui/` 呈現檔）與 `rulesDigest` 的組成。
 
@@ -344,4 +344,4 @@ HANDOFF `v8-research-ingame-info-q1-q5` 記的是「`rulesDigest` 的物品部�
 
 2026-12-11 在 Linux 主機跑（`container_run.py plan --scope changed-files`，`docker --context gyo-linux`）：head `0dd604509`、base `640120209`，6 段，collect 判 VALID，**477/477 killed**，survived、wrong_failure、stale 都是 0，不必 classify。範圍原本是 478 條，排除 `pvp-character-not-shown`：它的 `client:*` 基準在 gyo2 上就超過 300 秒，#475、#476 也照同樣理由排除。容器與 volume 已清掉。結果在主 checkout 的 `build/evidence/focus-card-a/`。
 
-跟上 gyo2（2026-12-11，merge `802cba616`）：digest 標籤 `rules/14`（gyo2 是 13，本卡後合再加一）；I4-search 寫死的翻找提示照第 3.8 節換成 `prompt.search`（`prompt.searching` 由屍體那一批加，翻找還不認屍體）。只重跑解衝突碰到的突變 3 條（新增 `fc-search-prompt-not-chosen`），3/3 killed；細節見 dev_log〈跟上 gyo2〉。
+跟上 gyo2（2026-12-11，merge `802cba616`）：digest 標籤 `rules/14`（gyo2 是 13，本卡後合再加一）；I4-search 寫死的翻找提示照第 3.8 節換成 `prompt.search`（`prompt.searching` 由屍體那一批加，翻找還不認屍體）。只重跑解衝突碰到的突變 3 條（新增 `fc-search-prompt-not-chosen`），3/3 killed；細節見 dev_log〈跟上 gyo2〉。L1：run 48739614988（head `40acc24b0`），`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64`、CI gate 都 success。
