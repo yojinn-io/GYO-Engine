@@ -70,11 +70,11 @@ public:
     // The item in a holder's slot (none: the slot is free).
     [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;
     [[nodiscard]] HeldEntry* In(K::EntityId holder, std::uint32_t slot);
-    // How deep a holder in the tree is.
+    // How deep a holder in the tree is (the holder: the root or an item in the tree, as Holds says).
     [[nodiscard]] std::uint32_t DepthOf(K::EntityId holder) const;
     // How deep an item's own tree goes (1: it holds nothing); the root's: its whole tree.
     [[nodiscard]] std::uint32_t HeightOf(K::EntityId item) const;
-    // Whether the holder is the item or inside it.
+    // Whether the holder is the item or inside it (the holder: as DepthOf's).
     [[nodiscard]] bool Within(K::EntityId holder, K::EntityId item) const;
     // The places in the one order items are put into them and taken from them (inventory-i4-move declaration 4.4; the
     // user's Q1 B): the root's own slots in their order; then its containers in pre-order -- at each level by slot, a

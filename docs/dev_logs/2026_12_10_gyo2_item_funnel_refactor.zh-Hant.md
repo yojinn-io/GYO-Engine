@@ -159,6 +159,57 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 - `ctest -L "cpu|shader" -j4`：318/318（`b2_ctest.log`）。
 - 突變（D184：新增、`find` 落在改過的檔、殺它的測試被改）：69/69 killed（`b2_mutations.log`、`b2_mutations_rerun.log`）。第一輪 67/69：`i4t-graft-keeps-holder`、`i4t-of-root-sentinel` 逾時（突變後的樹有找不到的 holder，後面的 `DepthOf` 對 `nullptr` 解參照而卡住）。新測試的那三處斷言改成 `REQUIRE_MESSAGE`，判定失敗就停在那個 TEST_CASE，重跑 2/2 killed，兩個 TEST_CASE 仍通過。逾時不算 killed。
 
+## B3（2026-12-11）：`CheckPlace`＋`PlanMove`＋`ApplyToTree`，`MoveItems` 只套用
+
+模型／檔位 Opus 5.5／high。處理純淨 Code Review 的 #1、#6 後半。
+
+| 改了什麼 | 前 | 後 |
+| --- | --- | --- |
+| 「能不能放進某格」 | `Carry` 裡五個 if，`PlanPickup` 的 `free` 另寫一份 | `CheckPlace(rules, tree, Placing, holder, slot)` 依序回第一個 `PlaceProblem`（`NoSuchSlot`→`WrongKind`→`Cycle`→`TooDeep`→`Taken`）；`PlanPickup` 的 `free` 就是「`CheckPlace` 沒有問題」 |
+| 規則 | `MoveItems.cpp` 的 `Carry` 邊判定邊寫指令、邊改樹 | `PlanMove(rules, MoveReach, op) → MoveDecision`（`NotHeld`／`ItemRefusal`／`MovePlan`），純函式，不讀 World |
+| 套到樹上 | `Place`、`Merge`、`SetCount` 散在 `Carry` 各分支 | `ApplyToTree(plan, from, into, made)`，回傳新加入 `into` 的件（給 `Revealed` 用） |
+| `MoveItems` 的 `Carry` | 判定＋套用 | 只剩 World 才知道的：`Gone`／`OutOfReach` 的分辨、當步撿起的件不能丟、丟的射線；然後寫指令 → `ApplyToTree` → 從樹讀數量 → `Revealed` → `LeaveHand` |
+| 當步的變更 | `MoveStep` 的 `taken`／`removed`／`made`／`counts` 四個欄位，各處自己改 | `StepChanges`（`Count`、`Remove`），`MoveStep::changes` |
+
+### 和宣告第 4.1 節草圖的差別
+
+| 草圖 | 實作 | 理由 |
+| --- | --- | --- |
+| `MovePlan{refused, effect, left}`，「不在」放在 `refused` 裡 | `MoveDecision = variant<NotHeld, ItemRefusal, MovePlan>` | 設計審查 1 S2：「不在」和「拒絕」同時有值的狀態寫不出來 |
+| `MoveReach{own, searched*, revealed*}` | `MoveReach{own, optional<SearchedReach{tree, revealed}>}` | 設計審查 1 S3：有搜的樹卻沒有 `Revealed` 的狀態寫不出來（Client 預覽不會因此解參照 null） |
+| `Merge{…, emptied}` 與 `SplitMerge` 兩種 | 一種 `MoveCount{from, onto, count}` | 套到樹上做的事一樣；疊到 0 就離開樹，由 `ApplyToTree` 決定，不另帶 `emptied` |
+| （沒寫） | `MovePlan::from`／`into` 是 `Reached::Own`／`Searched` | 呼叫端要知道計畫的兩端在哪棵樹 |
+| `CheckPlace(rules, tree, item, holder, slot)` | `Placing{item, id, height}` | `Cycle` 要件的 id、`TooDeep` 要件的高度；地上的件沒有 id（`nullopt`） |
+
+拒絕的順序和之前完全相同（設計審查 1 逐步對照 `565a73316` 的 `Carry`）：`Cycle` 拿掉了 `&into == &source` 的條件，結果不變，因為另一棵樹的件不可能在 `Within` 的路上。
+
+### 設計審查 1（Opus／high，唯讀子 Agent）
+
+範圍 `565a73316` 到工作樹，四件檢查：(1) 規則與套用分開、(2) 樹只有一種走訪、(3) 拒絕順序不變、(4) 計畫的形適合 I4-ui 的預覽。四件都通過，沒有 blocker。
+
+| 編號 | 指出 | 處理 |
+| --- | --- | --- |
+| S1 should | `Carry` 自己再算一次數量，也自己判斷「疊到 0 要刪」，和 `ApplyToTree` 重複 | 改：先 spawn，再 `ApplyToTree`，數量與「還在不在」從樹讀回來 |
+| S2 should | `notHeld` 和 `refused` 可以同時有值 | 改：`MoveDecision` variant |
+| S3 should | 有 `searched` 卻沒有 `revealed` 時會解參照 null | 改：`SearchedReach` 把兩者綁在一起 |
+| S4 should（未確認） | GroundView 的高度會讀到翻開的內容，和宣告第 4.1 節「算出來就是 1、結果和現在一樣」不符 | 查了：`ShowPlayers`（`PvpWorld.cpp:1540-1600`）只把翻給自己的內容送給 Client，GroundView 的註解是對的。宣告那句寫在 I4-search 之前；現在翻開的內容裡有巢狀容器時，高度大於 1，提示更接近權威的判定（B2 已記）。核心 PvP 不受影響 |
+| N1 nit | `HeldPlace::depth`／`kind` 只剩測試在讀 | 不改：拿掉會刪 `[i4m-places]` 的斷言（第 7.2 節以外的判定改動），而且 I4-ui 列位置時要用 kind；留給 I4-ui 決定 |
+| N2 nit | `DepthOf`／`Within` 對不在樹裡的 holder 是未定義行為 | 改：註解寫明前提（holder 是根或樹裡的件）；不加 assert（不加防誤用的守衛） |
+| N3 nit | `PickUp` 子樹最上面那件寫 `slot 0`、`in 0`，看起來像哨兵 | 改：直接寫 `plan.slot`、`plan.into` |
+| N4 nit | `made` 非拆疊時也要傳；撿起沒有對應的 `ApplyToTree` | 不改：預覽拆疊本來就要一個暫用 id；撿起的套用要不要共用，等 I4-ui 真的要預覽撿起時再看 |
+
+### 測試與突變
+
+- 新測試 `ItemPlanTests.cpp`（不起 World）四個 TEST_CASE：`PlanMove` 每個拒絕原因（含 `NotRevealed` 三種、`NotHeld`、沒在搜時地上的容器碰不到）；`TooDeep` 用整棵子樹的高度、`Cycle` 先於 `TooDeep`；四種效果與 `ApplyToTree`（同一棵樹、兩棵樹、疊到 0 離開、拆疊、丟掉整棵子樹、子樹在兩棵樹間移動）；`CheckPlace` 對 `PlanPickup` 與 `PlanMove` 給同一答案。
+- `mutations.json`：14 條既有突變的 `find` 改到新程式的同一處（`pu-taken-set-dropped`、`pu-merge-ground-kept`、`pu-slot-kind-ignored`、`pvp-i4m-drop-two-steps`、`pvp-i4m-no-ledger`、`pvp-i4m-no-cycle`、`pvp-i4m-no-depth`、`i4t-plan-depth-strict`、`pvp-i4m-split-whole`、`pvp-i4m-ground-gone`、`pvp-i4s-take-unrevealed`、`pvp-i4s-put-unrevealed`、`pvp-i4s-drop-taken`、`pvp-i4s-put-on-unrevealed`），`what` 與 `expect` 不變；`pu-slot-kind-ignored`、`pvp-i4m-no-ledger`、`pvp-i4m-no-cycle`、`pvp-i4m-no-depth` 等的 `file` 跟著規則搬到 `ItemPlans.cpp`。新增 8 條：`i4p-check-order`、`i4p-merge-uncapped`、`i4p-not-held-as-gone`、`i4p-split-onto-itself`、`i4p-into-always-own`、`i4p-apply-empty-kept`、`i4p-apply-split-whole`、`i4p-apply-joined-none`。全部 1105 條的 `find` 都恰好出現一次。
+
+### 驗證
+
+- 建置（`test` preset，`-k 0`）：沒有錯誤與警告。
+- 核心 PvP：一般輸出與 `--report --check` 都和 B0 基準**逐位元組相同**（`core_b3.txt`、`core_b3_report.txt`）。
+- `ctest -L "cpu|shader" -j4`：318/318（`b3_ctest.log`，設計審查修正後）。修正前那一輪 `os.file_watch` 失敗一次（0.43 秒，OS 的檔案監看，和本卡無關），修正後重跑通過。
+- 突變（D184：`file` 是 `MoveItems.cpp`／`ItemPlans.*`，或殺它的是 `ItemPlanTests`）：48/48 killed（`b3_mutations.log`，設計審查修正後）。
+
 ## 下一步
 
-B3：`PlanMove`／`CheckPlace`／`ApplyToTree`，設計審查 1。`Revealed` 具名 struct 等使用者決定（主會話轉）。
+B4：`SwitchWeapons` 單獨寫 `ActiveItem` 的「換武器」（Q1 A：`WeaponTaken`），第 7.2 節的三個改判定。`Revealed` 具名 struct 等使用者決定（主會話轉）。

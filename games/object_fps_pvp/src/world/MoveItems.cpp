@@ -23,9 +23,10 @@
 #include <algorithm>
 #include <limits>
 #include <map>
-#include <utility>
 #include <set>
 #include <string>
+#include <utility>
+#include <variant>
 
 namespace object_fps_pvp::world {
 
@@ -66,6 +67,21 @@ using MovePlayers =
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
+// What the step has changed so far, as MoveItems writes it at the end: the items taken off the ground (an item taken whole
+// is not there for a later actor), removed, and made (their Stack is inserted at the end), and the counts changed.
+struct StepChanges final {
+    std::set<K::EntityId> taken;
+    std::set<K::EntityId> removed;
+    std::set<K::EntityId> made;
+    std::map<K::EntityId, std::uint32_t> counts;
+
+    void Count(const K::EntityId id, const std::uint32_t count) { counts[id] = count; }
+    void Remove(const K::EntityId id) {
+        removed.insert(id);
+        counts.erase(id);
+    }
+};
+
 // What MoveItems works with for one step.
 struct MoveStep final {
     const GameRules& rules;
@@ -79,12 +95,7 @@ struct MoveStep final {
     K::Spawn<K::Bundle<Item, ItemIn>>& spawn;
     K::Despawn& despawn;
     MoveCommands& commands;
-    // Items the step took off the ground or removed (an item taken whole is not there for a later actor), the items it
-    // made (their Stack is inserted at the end), and the counts it changed.
-    std::set<K::EntityId> taken;
-    std::set<K::EntityId> removed;
-    std::set<K::EntityId> made;
-    std::map<K::EntityId, std::uint32_t> counts;
+    StepChanges changes;
     // The trees of the holders searched, as the step has changed them (made when a searcher first reaches one): every
     // searcher of a holder sees the moves before its own (inventory-i4-search declaration 4.5).
     std::map<K::EntityId, ItemTree> searched;
@@ -94,7 +105,7 @@ struct MoveStep final {
 // no longer searched (picked up, in this step too).
 ItemTree* SearchedTree(MoveStep& step, const K::EntityId actor) {
     const K::EntityId holder = step.players.Get<Searching>(actor)->holder;
-    if (holder == 0 || step.taken.contains(holder) || !Searchable(step.rules, step.ground, holder)) return nullptr;
+    if (holder == 0 || step.changes.taken.contains(holder) || !Searchable(step.rules, step.ground, holder)) return nullptr;
     auto found = step.searched.find(holder);
     if (found == step.searched.end()) {
         const std::vector<sim::EquipmentSlot>& own = step.rules.items[step.ground.Get<Item>(holder)->definition].container;
@@ -129,133 +140,66 @@ void LeaveHand(MoveStep& step, ItemTree& tree, const K::EntityId actor, const He
     holding.Get() = begun;
 }
 
-void SetCount(MoveStep& step, ItemTree& tree, const K::EntityId id, const std::uint32_t count) {
-    tree.Find(id)->count = count;
-    step.counts[id] = count;
-}
-
-// Count of a stack onto another of the same item, up to the item's stack: how many went (0: none fits).
-std::uint32_t Merge(MoveStep& step, ItemTree& fromTree, HeldEntry& from, ItemTree& ontoTree, HeldEntry& onto, const std::uint32_t count) {
-    const std::uint32_t most = *step.rules.items[onto.item.definition].stack;
-    const std::uint32_t added = std::min(count, most - std::min(most, *onto.count));
-    if (added == 0) return 0;
-    SetCount(step, ontoTree, onto.id, *onto.count + added);
-    SetCount(step, fromTree, from.id, *from.count - added);
-    return added;
-}
-
-// What the actor may do with an id: it is in its own tree, in the searched holder's tree (revealed to it or not), or
-// in neither.
-enum class ItemAccess : std::uint8_t { Own, Revealed, Unrevealed, None };
-
-// The item and what is inside it go to a slot of a holder in another tree (or the same); what goes into the searched
-// holder's tree from the actor's is revealed to it (it knows what it put there; declaration 4.5).
-void Place(MoveStep& step, ItemTree& from, ItemTree& into, const K::EntityId actor, const K::EntityId item, const K::EntityId holder,
-           const std::uint32_t slot) {
-    if (&from == &into) {
-        HeldEntry* moved = into.Find(item);
-        moved->in = holder;
-        moved->slot = slot;
-        return;
-    }
-    std::vector<HeldEntry> moved = from.Take(item);
-    if (into.Root() != actor) {
-        for (const HeldEntry& entry : moved) step.players.GetMut<Revealed>(actor)->Add(into.Root(), entry.id);
-    }
-    into.Graft(std::move(moved), holder, slot);
-}
-
-// One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): the checks in their order,
-// then the operation. The actor reaches its own tree and, in the tree of the holder it searches, what has been revealed
-// to it (and that holder itself, to put into).
+// One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): PlanMove decides, then its
+// effect is written as commands and applied to the step's trees. The actor reaches its own tree and the tree of the
+// holder it searches.
 Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, const K::EntityId actor, const PlayerBody& body,
                                                 const Walls& walls, const ItemOp& op) {
     ItemTree* searched = SearchedTree(step, actor);
-    const Revealed& revealed = *step.players.Get<Revealed>(actor);
-    const auto revealedOr = [&](const K::EntityId id) {
-        return id == searched->Root() || revealed.Has(searched->Root(), id) ? ItemAccess::Revealed : ItemAccess::Unrevealed;
-    };
-    const auto accessToItem = [&](const K::EntityId id) {
-        if (own.Find(id) != nullptr) return ItemAccess::Own;
-        return searched != nullptr && searched->Find(id) != nullptr ? revealedOr(id) : ItemAccess::None;
-    };
-    const auto accessToHolder = [&](const K::EntityId id) {
-        if (own.Holds(id)) return ItemAccess::Own;
-        return searched != nullptr && searched->Holds(id) ? revealedOr(id) : ItemAccess::None;
-    };
-    const ItemAccess item = accessToItem(op.item);
-    if (item == ItemAccess::None) {
+    std::optional<SearchedReach> reach;
+    if (searched != nullptr) reach.emplace(*searched, *step.players.Get<Revealed>(actor));
+    const MoveDecision decision = PlanMove(step.rules, MoveReach{own, reach}, op);
+    if (std::holds_alternative<NotHeld>(decision)) {
         // Held by another, on the ground or made in this step by another: out of reach; removed or never there: gone.
-        const bool there = (step.items.Contains(op.item) || step.ground.Contains(op.item) || step.made.contains(op.item)) &&
-                           !step.removed.contains(op.item);
+        const bool there = (step.items.Contains(op.item) || step.ground.Contains(op.item) || step.changes.made.contains(op.item)) &&
+                           !step.changes.removed.contains(op.item);
         return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
     }
-    ItemTree& source = item == ItemAccess::Own ? own : *searched;
-    const HeldEntry from = *source.Find(op.item);
-    if (op.kind == ItemOpKind::Drop) {
-        if (item == ItemAccess::Unrevealed) return MoveOutcome{ItemRefusal::NotRevealed, 0};
+    if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused, 0};
+    const MovePlan& plan = std::get<MovePlan>(decision);
+    ItemTree& from = plan.from == Reached::Own ? own : *searched;
+    ItemTree& into = plan.into == Reached::Own ? own : *searched;
+    const HeldEntry was = *from.Find(op.item);
+    // The commands (and what only the World tells) first; then the trees; then the counts as the trees have them.
+    K::EntityId made = 0;
+    if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) {
+        step.commands.Insert(place->item, ItemIn{place->holder, place->slot});
+    } else if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
+        auto spawned = step.spawn.New(split->item, ItemIn{split->holder, split->slot});
+        if (!spawned) return Base::Err(std::move(spawned).error());
+        made = *spawned;
+        step.changes.made.insert(made);
+    } else if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) {
         // Taken off the ground in this step: the sync point applies every remove before every insert, so taking it off
         // and putting it back in one step would leave it both held and on the ground. Not in the actor's hands until then.
-        if (step.taken.contains(op.item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};
+        if (step.changes.taken.contains(detach->item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};
         auto place = DropPlace(walls, step.rules, body);
         if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
-        step.commands.Remove<ItemIn>(op.item);
-        step.commands.Insert(op.item, *place);
-        source.Take(op.item);
-        if (&source == &own) LeaveHand(step, own, actor, from);
-        return MoveOutcome{};
+        step.commands.Remove<ItemIn>(detach->item);
+        step.commands.Insert(detach->item, *place);
     }
-    const ItemAccess to = accessToHolder(op.holder);
-    if (to == ItemAccess::None) return MoveOutcome{ItemRefusal::OutOfReach, 0};
-    if (item == ItemAccess::Unrevealed || to == ItemAccess::Unrevealed) return MoveOutcome{ItemRefusal::NotRevealed, 0};
-    ItemTree& into = to == ItemAccess::Own ? own : *searched;
-    const std::span<const sim::EquipmentSlot> slots = into.SlotsOf(op.holder);
-    if (op.slot == 0 || op.slot > slots.size()) return MoveOutcome{ItemRefusal::NoSuchSlot, 0};
-    const std::vector<std::string>& kinds = step.rules.items[from.item.definition].slots;
-    if (std::find(kinds.begin(), kinds.end(), slots[op.slot - 1].kind) == kinds.end()) return MoveOutcome{ItemRefusal::WrongKind, 0};
-    if (op.holder == op.item || (&into == &source && into.Within(op.holder, op.item))) return MoveOutcome{ItemRefusal::Cycle, 0};
-    if (into.DepthOf(op.holder) + source.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};
-    if (op.kind == ItemOpKind::Split && (!from.count || op.count == 0 || op.count >= *from.count)) return MoveOutcome{ItemRefusal::BadCount, 0};
-    HeldEntry* there = into.In(op.holder, op.slot);
-    // An item in the slot not revealed to the actor is not touched (not merged onto, nor told of by SlotTaken).
-    if (there != nullptr && there->id != op.item && &into != &own && !revealed.Has(into.Root(), there->id)) {
-        return MoveOutcome{ItemRefusal::NotRevealed, 0};
-    }
-    const bool merges = there != nullptr && there->id != op.item && there->item.definition == from.item.definition && there->count && from.count;
-    if (op.kind == ItemOpKind::Move) {
-        if (there != nullptr && there->id == op.item) return MoveOutcome{};
-        if (there == nullptr) {
-            step.commands.Insert(op.item, ItemIn{op.holder, op.slot});
-            Place(step, source, into, actor, op.item, op.holder, op.slot);
-            if (&source == &own) LeaveHand(step, own, actor, from);
-            return MoveOutcome{};
+    const std::vector<K::EntityId> joined = ApplyToTree(plan, from, into, made);
+    if (const MoveCount* count = std::get_if<MoveCount>(&plan.effect)) {
+        step.changes.Count(count->onto, *into.Find(count->onto)->count);
+        if (const HeldEntry* left = from.Find(count->from)) {
+            step.changes.Count(count->from, *left->count);
+        } else {
+            step.despawn.Entity(count->from);
+            step.changes.Remove(count->from);
         }
-        if (!merges) return MoveOutcome{ItemRefusal::SlotTaken, 0};
-        if (Merge(step, source, *source.Find(op.item), into, *there, *from.count) == 0) return MoveOutcome{ItemRefusal::SlotTaken, 0};
-        const std::uint32_t left = *source.Find(op.item)->count;
-        if (left == 0) {
-            step.despawn.Entity(op.item);
-            step.removed.insert(op.item);
-            step.counts.erase(op.item);
-            source.Take(op.item);
-        }
-        return MoveOutcome{std::nullopt, left};
+    } else if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
+        step.changes.Count(made, *into.Find(made)->count);
+        step.changes.Count(split->from, *from.Find(split->from)->count);
     }
-    // Split.
-    if (there == nullptr) {
-        auto made = step.spawn.New(from.item, ItemIn{op.holder, op.slot});
-        if (!made) return Base::Err(std::move(made).error());
-        step.made.insert(*made);
-        into.Add(HeldEntry{*made, op.slot, from.item, op.count, op.holder});
-        if (&into != &own) step.players.GetMut<Revealed>(actor)->Add(into.Root(), *made);
-        step.counts[*made] = op.count;
-        SetCount(step, source, op.item, *from.count - op.count);
-        return MoveOutcome{};
+    // What goes into the searched holder's tree from the actor's (or is made there) is revealed to it: it knows what it
+    // put there (declaration 4.5).
+    for (const K::EntityId id : joined) {
+        if (plan.into == Reached::Searched) step.players.GetMut<Revealed>(actor)->Add(into.Root(), id);
     }
-    if (!merges) return MoveOutcome{ItemRefusal::SlotTaken, 0};
-    const std::uint32_t added = Merge(step, source, *source.Find(op.item), into, *there, op.count);
-    if (added == 0) return MoveOutcome{ItemRefusal::SlotTaken, 0};
-    return MoveOutcome{std::nullopt, op.count - added};
+    if (plan.from == Reached::Own && (std::holds_alternative<PlaceItem>(plan.effect) || std::holds_alternative<DetachItem>(plan.effect))) {
+        LeaveHand(step, own, actor, was);
+    }
+    return MoveOutcome{std::nullopt, plan.left};
 }
 
 // E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
@@ -265,7 +209,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
 void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     K::Query<K::Read<Item>, K::Read<OnGround>>& ground = step.ground;
     const K::EntityId target = used.target;
-    if (!ground.Contains(target) || step.taken.contains(target)) return;
+    if (!ground.Contains(target) || step.changes.taken.contains(target)) return;
     const Item item = *ground.Get<Item>(target);
     if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {
         // Its search begins (another it was searching stops); SearchItems times the first item.
@@ -274,7 +218,7 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     }
     const auto searchedTree = step.searched.find(target);
     std::optional<std::uint32_t> count;
-    if (const auto found = step.counts.find(target); found != step.counts.end()) {
+    if (const auto found = step.changes.counts.find(target); found != step.changes.counts.end()) {
         count = found->second;
     } else if (const Stack* stack = step.stacks.Get<Stack>(target)) {
         count = stack->count;
@@ -287,10 +231,12 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     if (plan.refused) return;
     std::uint32_t merged = 0;
     for (const auto& [into, added] : plan.merges) {
-        SetCount(step, tree, into, *tree.Find(into)->count + added);
+        HeldEntry& onto = *tree.Find(into);
+        *onto.count += added;
+        step.changes.Count(into, *onto.count);
         merged += added;
     }
-    if (merged != 0) step.counts[target] = *count - merged;
+    if (merged != 0) step.changes.Count(target, *count - merged);
     if (merged != 0 || plan.slot != 0) {
         if (auto record = step.players.GetMut<PickupRecord>(used.actor); record && record.Read().tick != used.tick) record->tick = used.tick;
     }
@@ -300,7 +246,7 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
         step.commands.Insert(target, ItemIn{plan.into, plan.slot});
         if (step.timings.Get<WeaponTiming>(target) != nullptr) step.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
         // The item and what is inside it join the tree.
-        std::vector<HeldEntry> subtree{HeldEntry{target, 0, item, merged != 0 ? std::optional{*count - merged} : count, 0}};
+        std::vector<HeldEntry> subtree{HeldEntry{target, plan.slot, item, merged != 0 ? std::optional{*count - merged} : count, plan.into}};
         subtree.insert(subtree.end(), inside.Entries().begin(), inside.Entries().end());
         tree.Graft(std::move(subtree), plan.into, plan.slot);
         // Only into the actor's own slot: ActiveItem names the character's slots (a weapon put in a container is not
@@ -315,12 +261,11 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
                 holding.Get() = begun;
             }
         }
-        step.taken.insert(target);
+        step.changes.taken.insert(target);
     } else if (plan.left == 0) {
         step.despawn.Entity(target);
-        step.removed.insert(target);
-        step.counts.erase(target);
-        step.taken.insert(target);
+        step.changes.Remove(target);
+        step.changes.taken.insert(target);
     }
 }
 
@@ -344,7 +289,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
         for (ItemAsked& request : std::exchange(ledger->inbox, {})) work[request.actor].requests.push_back(std::move(request));
     }
     if (work.empty()) return {};
-    MoveStep step{*rules, tick->value, held, items, stacks, timings, ground, players, spawn, despawn, commands, {}, {}, {}, {}, {}};
+    MoveStep step{*rules, tick->value, held, items, stacks, timings, ground, players, spawn, despawn, commands, {}, {}};
     const bool playing = info->phase == MatchPhase::Playing && tick->value >= info->startTick;
     for (const auto& [actor, todo] : work) {
         ItemTree tree = ItemTree::Of(*rules, held, items, stacks, actor, rules->slots, 0);
@@ -373,8 +318,8 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
         }
     }
     // The counts the step changed: an item it made gets its Stack, the others' are written.
-    for (const auto& [id, count] : step.counts) {
-        if (step.made.contains(id)) {
+    for (const auto& [id, count] : step.changes.counts) {
+        if (step.changes.made.contains(id)) {
             commands.Insert(id, Stack{count});
         } else if (auto stack = stacks.GetMut<Stack>(id); stack && stack.Read().count != count) {
             stack->count = count;
