@@ -156,6 +156,7 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| **Kernel 淨結果卡（#498 宣告）留給後續的兩件**：(1) 「新加請求格、同時拿掉它的目標格」時初始值會把目標格補回來（今天也是，本卡不改）；(2) 「先 Insert、後 Spawn 同一個新 id」淨結果下會丟棄並計數（今天落在生成的實體上；目前遊戲與 Module 沒有這種寫法） | Kernel 淨結果卡宣告修訂 1（#498 `b2fdeb601`，2026-12-11） | (1) 下一次動 Kernel 請求格／初始值的批；(2) 有產品寫出這種順序時 |
 | **焦點卡（#473）的三件整理候選**：(1) `ItemLine` 與 `MerchantLine` 合成一個型別（要改商人檔的讀法）；(2) 焦點卡的註冊與 `WriteCard` 搬成自己的單元（現在放在門的 view）；(3) lines 的 `{{ }}` 跳脫是否和 gyo.ui 的 Compose 對齊 | 卡 1 焦點卡合併前回報（2026-12-11） | (1) 下次動商人檔的卡；(2)(3) #483 重構卡或 I4-ui 動到焦點卡／文字組字時 |
 | **`client: departure cutscene: multiplayer: seen late` 偶發失敗**：超載下按 E 沒被 Match 收下（推測輸入晚於 Match 的步而被丟，未確認；放寬到 600 幀仍 5／24 失敗，不是窗口問題）。過場卡 dev_log `2026_12_03_gyo2_cutscene` 第 280～284 行記過、沒登記；2026-12-11 I4-search #475 的 L1 linux-x64 又出現一次（`ClientTests.cpp:7588`，120 幀內過場沒出現） | I4-search 卡回報（2026-12-11）；主會話對照過場卡 dev_log 補登 | 再出現一次就開卡查輸入在 Match 端被丟的路徑（延遲 8 的案例）；屬網路／輸入時序，查時加逾時 |
 | **I4-search 純淨 Code Review 的結構項**：held tree 獨立成最下層、player bundle 的單一出處、`Revealed` 具名 struct、`Carry` 拆開（和 I4-move 純淨 Code Review 第 1、4～6、8、11 點同一類） | I4-search #475 核准頁第 5 節（2026-12-11） | #483 物品漏斗重構卡（I4-death、I4-search 合併後開工） |
