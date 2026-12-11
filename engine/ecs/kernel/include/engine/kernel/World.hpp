@@ -153,6 +153,28 @@ struct DroppedMessages {
     std::vector<MessageReaderInfo> readers;
 };
 
+// Kernel event propagation declaration 5.7: one propagation that came back to
+// an entity it had passed (a cycle of the relationship, which DI-KS 31 allows):
+// it stopped there, each entity having had the event once. A diagnostics
+// record of the kernel's own like RejectedRelationship: read with
+// World::Diagnostics<PropagationCycle>() and taken with TakeDiagnostics. Not an
+// error: the trigger returns Ok. A product System may not write this type.
+struct PropagationCycle {
+    // The event type's name.
+    std::string event;
+    // The target given to Trigger.
+    EntityId origin = 0;
+    // The entity the next hop would have gone back to.
+    EntityId revisited = 0;
+    // The System, observer or hook that triggered it; "Host" for WorldExecutor::Trigger.
+    std::string emitter;
+    bool emitterIsHook = false;
+    // The schedule and step of the trigger (empty and 0 for the Host).
+    std::string schedule;
+    std::uint32_t step = 0;
+    std::uint64_t syncEpoch = 0;
+};
+
 class World {
 public:
     // registry must have built its Plans, have no pending round (GYO_ASSERT)
@@ -524,9 +546,30 @@ private:
     // (hookTarget_, or the schedule's hook queue). stamp: the call's stamp, or,
     // when ownStamp, a new stamp for each call (a trigger outside a sync point:
     // each is like one System step). Err from an observer, wrapped once.
+    // hop: an event type's trigger (DeliverEvent): its own target and the flag On<E>::StopPropagation sets;
+    // nullptr for Add<T> and Remove<T>.
+    struct EventHop {
+        std::optional<EntityId> origin;
+        bool stop = false;
+    };
     Engine::Base::Result<void, KernelError> RunObservers(ObserverTrigger trigger, std::uint32_t id, const void* payload,
                                                          std::optional<EntityId> target, std::uint32_t planPos,
-                                                         std::string_view schedule, ChangeStamp stamp, bool ownStamp);
+                                                         std::string_view schedule, ChangeStamp stamp, bool ownStamp,
+                                                         EventHop* hop = nullptr);
+    // One trigger of event type id (kernel event propagation declaration 5.2
+    // to 5.8): the observers at target; then, when it propagates (a target,
+    // options.propagate, and the type declares PropagateAlong), at each entity up the
+    // type's relationship, a hop only after the previous hop's observers all
+    // ran. It ends at an entity without the relationship, after a hop where an
+    // observer called StopPropagation, at an Err (wrapped with the hop's entity
+    // and the target), or before an entity it passed (PropagationCycle, Ok).
+    // planPos, schedule, stamp and ownStamp are RunObservers'; emitter and
+    // emitterIsHook name who triggered it (PropagationCycle).
+    Engine::Base::Result<void, KernelError> DeliverEvent(EventTypeId id, const void* payload,
+                                                         std::optional<EntityId> target, TriggerOptions options,
+                                                         std::uint32_t planPos, std::string_view schedule,
+                                                         ChangeStamp stamp, bool ownStamp, std::string_view emitter,
+                                                         bool emitterIsHook);
 
     const Registry* registry_;
     const FrozenRegistry* frozen_;

@@ -273,12 +273,26 @@ public:
 
     // A pushed event type (event cursor declaration 3.3, 5.2): Trigger runs its
     // observers; nothing is kept. Add<T> and Remove<T> are the kernel's own.
+    // E::PropagateAlong, when E declares it, names the source type R of a
+    // relationship registered by this round (kernel event propagation
+    // declaration 5.1; R-E4 when it is not): a targeted trigger then goes up
+    // along R after its target's observers.
     template <class E>
     EventTypeId Event(EventOptions options) {
         static_assert(std::is_object_v<E> && !std::is_const_v<E>, "an event is a non-const object type");
         static_assert(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event,
                       "Add<T> and Remove<T> are the kernel's own events; they are not registered");
-        return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options));
+        if constexpr (Detail::PropagationOf<E>::kDeclared) {
+            using Along = typename Detail::PropagationOf<E>::Along;
+            static_assert(kRelationshipSource<Along>,
+                          "GYO_KERNEL_REJECT_EVENT_PROPAGATE_ALONG: E::PropagateAlong names a relationship's source "
+                          "type (static constexpr RelationshipKind kRelationship and static EntityId TargetOf(const R&), "
+                          "registered with Registrar::Relationship<R>)");
+            if constexpr (kRelationshipSource<Along>) {
+                return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), KeyOf<Along>(), Along::kRelationship.source);
+            }
+        }
+        return RegisterEvent(KeyOf<E>(), Shape::Of<E>(), std::move(options), std::nullopt, "");
     }
 
     // An observer of E (event cursor declaration 3.3, 5.2): an event type
@@ -433,7 +447,9 @@ private:
                               Detail::RelationshipOps ops);
     ResourceId RegisterResource(TypeKey key, Shape shape, ResourceOptions options, Detail::MakeResourceFn make);
     MessageTypeId RegisterMessage(TypeKey key, Shape shape, MessageOptions options, Detail::MakeMessagesFn make);
-    EventTypeId RegisterEvent(TypeKey key, Shape shape, EventOptions options);
+    // along, alongName: E::PropagateAlong's key and R::kRelationship.source (none and "" when E does not propagate).
+    EventTypeId RegisterEvent(TypeKey key, Shape shape, EventOptions options, std::optional<TypeKey> along,
+                              const char* alongName);
     void RegisterObserver(TypeKey event, ObserverTrigger trigger, TypeKey observed, ObserverOptions options,
                           Detail::ResolveFn resolve, Detail::RunFn run, std::source_location source);
     SetId RegisterNamedSet(TypeKey key, std::string name);
@@ -601,6 +617,10 @@ struct MessageInfo {
 struct EventInfo {
     std::string name;
     std::string owner;
+    // The source component of the relationship its triggers propagate along
+    // (E::PropagateAlong; kernel event propagation declaration 5.1); empty when
+    // they do not propagate.
+    std::string propagateAlong;
 };
 
 // One observer (Registrar::Observer; event cursor declaration 5.2): what it

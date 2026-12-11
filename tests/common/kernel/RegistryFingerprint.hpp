@@ -211,6 +211,7 @@ inline void LimitBytes(Bytes& out, const std::optional<std::uint32_t>& limit) {
     for (const EventInfo& info : registry.Events()) {
         out.Str(info.name);
         out.Str(info.owner);
+        out.Str(info.propagateAlong);
     }
     out.U32(registry.Observers().size());
     for (const ObserverInfo& observer : registry.Observers()) {
