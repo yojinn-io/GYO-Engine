@@ -43,3 +43,22 @@ Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d1-2`（從 D3 的
 
 - Mac（Intel，Metal）：全部重建 0 warning；`sdl_gpu` 的 gpu 24/24；`ctest -L "cpu|shader" -R "render|sdl_gpu|shader"` 22/22。
 - Linux（Lavapipe）與 Windows：還沒跑，PR 開了以後看 L1。
+
+## 合併 gyo2（#480、C2 #484 等，2026-12-11）
+
+#480 合併後（`4b1a2a840`），把 `origin/gyo2`（`86fcf2204`）merge 進來（不 rebase）。三處衝突：
+
+- `render.zh-Hant.md` 的「更新」行與 RD-4：兩邊都是插入（RC-D1-2 的 unlit 讀陰影、C2 的 `GpuPointLight` 與格 1），都留。
+- `LightingTests.cpp`、`DecalTests.cpp` 的 ABI 期望值：lit 用 C2 的（多 point shadows，格 1），unlit 用 RC-D1-2 的（只多 directional 的陰影，格 0）。
+
+和 C2 的對照：
+
+- C2 開始用 view 貼圖格 1（`viewPointShadows`），開關是 `GYO_VIEW_POINT_SHADOWS`，只有 `StandardMaterial.hlsli` 定義；unlit 只定義 `GYO_VIEW_SHADOWS`，所以仍只讀格 0（底色貼圖之後：t1），宣告 §6.8 與上面的 ABI 說明不用改。
+- `Shadows.hlsli` 被 C2 改寫（`ArrayShadow` 抽出來、加聚光與點光），`DirectionalShadow(view, i, position, normal)` 的簽名沒變；point shadow 的函式 unlit 不呼叫，反射不會多出格 1（`[gl-abi-resources]`、`[gd-abi-resources]` 通過即為證）。
+
+驗證：
+
+- Mac（Intel，Metal）：0 warning；`sdl_gpu` 的 gpu 24/24；`ctest -L "cpu|shader"` 全部 316/316。
+- 突變（D184：`Fog.hlsli`、`StandardUnlit.hlsli` 上的全部 7 個，含 RC-D1-2 新加的 4 個；`[gl-abi-resources]`、`[gd-abi-resources]` 沒有突變以它們為 expect）：Mac 上用 `run_mutations.py` 跑，6 killed、1 stale。
+  - stale 的是 `pp-fog-scattering-no-exposure`：RC-D1-2 自己在散射那行後面加了 `* shadow`，`find` 對不上（和合併無關，是 RC-D1-2 當時只跑新加的 4 個而漏掉的）。`find`／`replace` 跟著補上 `* shadow`，重跑 killed（`[gf-scattering]`）。
+- Linux（Lavapipe）：這次沒跑。`docker --context gyo-linux` 連不上主機（`192.168.3.20:22` Connection refused），看 L1 的 linux-x64。

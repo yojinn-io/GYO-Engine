@@ -277,8 +277,8 @@
         "render RD〔霧〕"
       ],
       "file": "engine/modules/render/shaders/Fog.hlsli",
-      "find": "* d.colour.rgb * view.cameraPositionExposure.w;",
-      "replace": "* d.colour.rgb;",
+      "find": "* d.colour.rgb * view.cameraPositionExposure.w * shadow;",
+      "replace": "* d.colour.rgb * shadow;",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu fog: a lit surface's*",
       "expect": "\\[gf\\-scattering\\]"
