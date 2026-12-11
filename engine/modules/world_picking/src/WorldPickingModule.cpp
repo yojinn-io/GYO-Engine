@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -62,8 +63,8 @@ struct MapPointerInputSystem final {
 struct UpdatePointerLocationsSystem final {
     static constexpr std::string_view kName = "UpdatePointerLocations";
 };
-struct StepPickingSystem final {
-    static constexpr std::string_view kName = "StepPicking";
+struct StepPickingEventsSystem final {
+    static constexpr std::string_view kName = "StepPickingEvents";
 };
 struct UpdatePickingInteractionSystem final {
     static constexpr std::string_view kName = "UpdatePickingInteraction";
@@ -144,20 +145,26 @@ SystemResult LoadPickingSettings(Kernel::Res<SettingsSource> source, Kernel::Res
 
 // ---- MapPointerInput
 
-// One of input's Messages of the frame. rank: the order of events that happened at the same time (the place first,
-// then a press, then a key, then what cancels).
+// One of input's mouse Messages of the frame. The alternatives are in the order of events that happened at the same
+// time: the place first, then a press, then a key, then what cancels.
+using InputMessage = std::variant<const Input::CursorMoved*, const Input::MouseButtonInput*, const Input::KeyboardInput*,
+                                  const Input::CursorLeft*, const Input::KeyboardFocusLost*,
+                                  const Input::InputEventsDropped*>;
+
 struct TimedInput final {
     Time::TimePoint time{};
-    int rank = 0;
-    std::variant<const Input::CursorMoved*, const Input::MouseButtonInput*, const Input::KeyboardInput*,
-                 const Input::CursorLeft*, const Input::KeyboardFocusLost*, const Input::InputEventsDropped*>
-        message;
+    InputMessage message;
 };
 
 template <class M>
-void Collect(Kernel::MessageReader<M>& reader, const int rank, std::vector<TimedInput>& out) {
-    for (const M* message : reader.Read()) out.push_back({message->time, rank, message});
+void Collect(Kernel::MessageReader<M>& reader, std::vector<TimedInput>& out) {
+    for (const M* message : reader.Read()) out.push_back({message->time, message});
 }
+
+template <class... F>
+struct Overloaded final : F... {
+    using F::operator()...;
+};
 
 std::optional<Picking::PointerButton> ButtonOf(const Input::MouseButton button) {
     switch (button) {
@@ -182,15 +189,15 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
                              Kernel::Res<Picking::PickingState> picking, Kernel::ResMut<MouseState> mouseState,
                              Kernel::MessageWriter<PointerInput> out) {
     std::vector<TimedInput> events;
-    Collect(moves, 0, events);
-    Collect(buttons, 1, events);
-    Collect(keys, 2, events);
-    Collect(lefts, 3, events);
-    Collect(focusLosses, 4, events);
-    Collect(drops, 5, events);
+    Collect(moves, events);
+    Collect(buttons, events);
+    Collect(keys, events);
+    Collect(lefts, events);
+    Collect(focusLosses, events);
+    Collect(drops, events);
     std::stable_sort(events.begin(), events.end(), [](const TimedInput& a, const TimedInput& b) {
         if (a.time != b.time) return a.time < b.time;
-        return a.rank < b.rank;
+        return a.message.index() < b.message.index();
     });
 
     const bool write = Runs(*settings, *settingsState) && settings->defaultInputMapping;
@@ -211,31 +218,42 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
                               .modifiers = mouse.modifiers,
                               .time = time});
     };
+    // A focus loss, or events dropped (what was dropped is unknown: as a focus loss, IN-3).
+    const auto lost = [&](const Time::TimePoint time) {
+        mouse.modifiers = {};
+        send(PointerInput::Action::Cancel, time);
+    };
     for (const TimedInput& event : events) {
-        if (const auto* move = std::get_if<const Input::CursorMoved*>(&event.message)) {
-            // The first place after none moves by nothing: it only puts the pointer there.
-            const Math::Vec2 delta = mouse.position ? (*move)->position - *mouse.position : Math::Vec2{};
-            mouse.position = (*move)->position;
-            send(PointerInput::Action::Move, event.time, delta);
-        } else if (const auto* press = std::get_if<const Input::MouseButtonInput*>(&event.message)) {
-            const std::optional<Picking::PointerButton> button = ButtonOf((*press)->button);
-            if (!button) continue;
-            mouse.position = (*press)->position;
-            send((*press)->state == Input::ButtonState::Pressed ? PointerInput::Action::Press : PointerInput::Action::Release,
-                 event.time, {}, *button);
-        } else if (const auto* key = std::get_if<const Input::KeyboardInput*>(&event.message)) {
-            mouse.modifiers = (*key)->modifiers;
-            const bool cancel = settings->cancelDragKey && (*key)->keyCode == *settings->cancelDragKey &&
-                                (*key)->state == Input::ButtonState::Pressed && !(*key)->repeat;
-            if (cancel && dragging) send(PointerInput::Action::Cancel, event.time);
-        } else if (std::holds_alternative<const Input::CursorLeft*>(event.message)) {
-            send(PointerInput::Action::Cancel, event.time);
-            mouse.position.reset();
-        } else {
-            // A focus loss, or events dropped (what was dropped is unknown: as a focus loss, IN-3).
-            mouse.modifiers = {};
-            send(PointerInput::Action::Cancel, event.time);
-        }
+        std::visit(
+            Overloaded{
+                [&](const Input::CursorMoved* move) {
+                    // The first place after none moves by nothing: it only puts the pointer there.
+                    const Math::Vec2 delta = mouse.position ? move->position - *mouse.position : Math::Vec2{};
+                    mouse.position = move->position;
+                    send(PointerInput::Action::Move, event.time, delta);
+                },
+                [&](const Input::MouseButtonInput* press) {
+                    mouse.position = press->position;
+                    const std::optional<Picking::PointerButton> button = ButtonOf(press->button);
+                    if (!button) return;
+                    send(press->state == Input::ButtonState::Pressed ? PointerInput::Action::Press
+                                                                     : PointerInput::Action::Release,
+                         event.time, {}, *button);
+                },
+                [&](const Input::KeyboardInput* key) {
+                    mouse.modifiers = key->modifiers;
+                    const bool cancel = settings->cancelDragKey && key->keyCode == *settings->cancelDragKey &&
+                                        key->state == Input::ButtonState::Pressed && !key->repeat;
+                    if (cancel && dragging) send(PointerInput::Action::Cancel, event.time);
+                },
+                [&](const Input::CursorLeft* /*left*/) {
+                    send(PointerInput::Action::Cancel, event.time);
+                    mouse.position.reset();
+                },
+                [&](const Input::KeyboardFocusLost* /*lost*/) { lost(event.time); },
+                [&](const Input::InputEventsDropped* /*dropped*/) { lost(event.time); },
+            },
+            event.message);
     }
     return {};
 }
@@ -255,7 +273,7 @@ SystemResult UpdatePointerLocations(Kernel::MessageReader<PointerInput> inputs, 
     return {};
 }
 
-// ---- StepPicking
+// ---- StepPickingEvents
 
 // One frame of picking: each event triggered at its target (up ChildOf where its type declares it), then written as
 // a PickingMessage, in StepPicking's order (PK-9). While picking does not run, the inputs and hits are read and
@@ -311,23 +329,30 @@ SystemResult UpdatePickingInteraction(Kernel::Query<Kernel::Write<PickingInterac
     return {};
 }
 
-Kernel::SystemOptions At(std::string_view name, const PickingOptions& options, std::vector<Kernel::SetTarget> sets,
-                         std::vector<Kernel::OrderTarget> after, std::vector<Kernel::OrderTarget> before = {}) {
+// Where a System of the module runs, in the schedule and stage of PickingOptions.
+struct Place final {
+    std::vector<Kernel::SetTarget> sets;
+    std::vector<Kernel::OrderTarget> after;
+    std::vector<Kernel::OrderTarget> before;
+};
+
+Kernel::SystemOptions At(std::string_view name, const PickingOptions& options, Place place) {
     Kernel::SystemOptions system;
     system.name = std::string(name);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.sets = std::move(sets);
-    mount.after = std::move(after);
-    mount.before = std::move(before);
+    mount.sets = std::move(place.sets);
+    mount.after = std::move(place.after);
+    mount.before = std::move(place.before);
     system.mounts.push_back(std::move(mount));
     return system;
 }
 
-template <class E>
-void Event(Kernel::Registrar& r, std::string name) {
-    r.Event<E>({.name = std::move(name)});
+// Every event of PickingEvent, under its own name: an event added to the variant is registered with it.
+template <class... E>
+void RegisterEvents(Kernel::Registrar& r, std::type_identity<std::variant<E...>> /*events*/) {
+    (r.Event<E>({.name = std::string(E::kName)}), ...);
 }
 
 template <class T>
@@ -353,43 +378,28 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
     r.Message<PointerInput>({.name = "PointerInput"});
     r.Message<Picking::PointerHits>({.name = "PointerHits"});
     r.Message<Picking::PickingMessage>({.name = "PickingMessage"});
-    Event<Picking::PointerWentOver>(r, "PointerWentOver");
-    Event<Picking::PointerWentOut>(r, "PointerWentOut");
-    Event<Picking::PointerEntered>(r, "PointerEntered");
-    Event<Picking::PointerLeft>(r, "PointerLeft");
-    Event<Picking::PointerPressed>(r, "PointerPressed");
-    Event<Picking::PointerReleased>(r, "PointerReleased");
-    Event<Picking::PointerClicked>(r, "PointerClicked");
-    Event<Picking::PointerMoved>(r, "PointerMoved");
-    Event<Picking::DragStarted>(r, "DragStarted");
-    Event<Picking::Dragged>(r, "Dragged");
-    Event<Picking::DragEnded>(r, "DragEnded");
-    Event<Picking::DragEntered>(r, "DragEntered");
-    Event<Picking::DraggedOver>(r, "DraggedOver");
-    Event<Picking::DragLeft>(r, "DragLeft");
-    Event<Picking::Dropped>(r, "Dropped");
-    Event<Picking::PointerCancelled>(r, "PointerCancelled");
+    RegisterEvents(r, std::type_identity<Picking::PickingEvent>{});
 
     r.Set({.name = std::string(PickingInputSet::kName), .schedule = options.schedule, .after = {Input::InputSet{}}});
     r.Set({.name = std::string(PickingBackendSet::kName), .schedule = options.schedule, .after = {PickingInputSet{}}});
     r.Set({.name = std::string(PickingHoverSet::kName), .schedule = options.schedule, .after = {PickingBackendSet{}}});
 
     // The engine's settings: its own file, which writes every field.
-    auto parsed = ParsePickingSettings(Detail::EngineSettingsText(), "world_picking/data/picking.settings.json");
+    auto parsed = ParsePickingSettings(Detail::EngineSettingsText(), "world_picking/data/picking_settings.defaults.json");
     GYO_ASSERT(parsed.has_value() && "world_picking's own settings file is a valid gyo.picking_settings file");
     auto engine = CompletePickingSettings(*parsed);
     GYO_ASSERT(engine.has_value() && "world_picking's own settings file writes every field");
 
     if (!options.settings.empty()) {
         r.Resource<SettingsSource>({.name = "PickingSettingsSource"});
-        r.AddSystem<&LoadPickingSettings>(At(LoadPickingSettingsSystem::kName, options, {}, {}, {PickingInputSet{}}));
+        r.AddSystem<&LoadPickingSettings>(At(LoadPickingSettingsSystem::kName, options, {.before = {PickingInputSet{}}}));
     }
-    r.AddSystem<&MapPointerInput>(At(MapPointerInputSystem::kName, options, {PickingInputSet{}}, {}));
+    r.AddSystem<&MapPointerInput>(At(MapPointerInputSystem::kName, options, {.sets = {PickingInputSet{}}}));
     r.AddSystem<&UpdatePointerLocations>(
-        At(UpdatePointerLocationsSystem::kName, options, {}, {PickingInputSet{}}, {PickingBackendSet{}}));
-    r.AddSystem<&StepPickingEvents>(At(StepPickingSystem::kName, options, {PickingHoverSet{}}, {}));
+        At(UpdatePointerLocationsSystem::kName, options, {.after = {PickingInputSet{}}, .before = {PickingBackendSet{}}}));
+    r.AddSystem<&StepPickingEvents>(At(StepPickingEventsSystem::kName, options, {.sets = {PickingHoverSet{}}}));
     r.AddSystem<&UpdatePickingInteraction>(
-        At(UpdatePickingInteractionSystem::kName, options, {PickingHoverSet{}}, {StepPickingSystem{}}));
+        At(UpdatePickingInteractionSystem::kName, options, {.sets = {PickingHoverSet{}}, .after = {StepPickingEventsSystem{}}}));
 
     setup.Prepare([settings = std::move(engine).value(), asset = options.settings](
                       Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {

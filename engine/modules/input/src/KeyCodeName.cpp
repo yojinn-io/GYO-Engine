@@ -8,9 +8,9 @@ namespace GYO::Engine::Input {
 
 namespace {
 
-// Every enumerator of KeyCode with its name, in the enumeration's order.
+// Every enumerator of KeyCode with its name, in the enumeration's order, but Unidentified: a key a backend does not
+// know is not one data can name (W3C gives it no code name either), so no file can pick every unknown key at once.
 constexpr auto kNames = std::to_array<std::pair<KeyCode, std::string_view>>({
-    {KeyCode::Unidentified, "Unidentified"},
     {KeyCode::A, "A"},
     {KeyCode::B, "B"},
     {KeyCode::C, "C"},

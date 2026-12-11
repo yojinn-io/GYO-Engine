@@ -16,11 +16,11 @@
 //   does not run or PickingSettings::defaultInputMapping is off; an author's PointerInput writers are in this set too.
 // - UpdatePointerLocations (after PickingInputSet, before PickingBackendSet): where each pointer is after this frame's
 //   PointerInput, for the backends; the mouse has no place once the cursor left the window.
-// - StepPickingSystem (PickingHoverSet): Picking::StepPicking on the frame's PointerInput and PointerHits, each event
+// - StepPickingEvents (PickingHoverSet): Picking::StepPicking on the frame's PointerInput and PointerHits, each event
 //   triggered at its target (going up ChildOf where its type declares it), then written as a PickingMessage, both in
 //   the order StepPicking returned them. While picking does not run (not ready, or not enabled) the inputs and hits
 //   are read and dropped: nothing is sent later.
-// - UpdatePickingInteraction (PickingHoverSet, after StepPickingSystem): PickingInteraction on the entities that
+// - UpdatePickingInteraction (PickingHoverSet, after StepPickingEvents): PickingInteraction on the entities that
 //   carry it, written only when its value changes.
 //
 // The World needs input, world_asset (with a settings file) and the ChildOf relationship (the Kernel's).

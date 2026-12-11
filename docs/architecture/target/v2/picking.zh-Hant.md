@@ -47,7 +47,7 @@ bool active = state.IsPressed(button) && state.IsDirectlyHovered(button);   // �
 16 個型別，名字是 Bevy 的過去式（N22）：`PointerWentOver`、`PointerWentOut`、`PointerEntered`、`PointerLeft`、`PointerPressed{count}`、`PointerReleased`、`PointerClicked{duration, count}`、`PointerMoved`、`DragStarted{modifiers}`、`Dragged{distance, delta}`、`DragEnded{distance, cancelled}`、`DragEntered`、`DraggedOver`、`DragLeft`（三者帶 `dragged`）、`Dropped{dropped}`、`PointerCancelled`；`PickingEvent` 是它們的 `variant`。
 
 - 每個事件繼承 `PointerEventHead{pointer, location, target, path}`（共用欄位只寫在 base；P2 由成員 `head` 改成繼承，使用者定）；`path` 是 `target` 沿 `ChildOf` 的祖先（父在前、根在後），走到重複的祖先就停（`ChildOf` 可以有環，和 Kernel 的傳播停在同一處），`target` 不存在時是空的。
-- 兩路（PK-4）：事件的 struct 本身 Trigger 到 `target`；Message 是一個 `PickingMessage{PickingEvent event}`，包著同一個 struct（Kernel 一個型別只能登記一種角色，P2 宣告 Q1＝B）。以值傳 `PointerEventHead` 只會複製 base：一律傳具體型別或 `PickingEvent`。`PointerEntered`／`PointerLeft` 不宣告 `PropagateAlong`（不傳播；要傳給哪些祖先已由 `StepPicking` 算好），其他都宣告 `PropagateAlong = ChildOf`。所有型別 `kInSummary = false`。
+- 兩路（PK-4）：事件的 struct 本身 Trigger 到 `target`；Message 是一個 `PickingMessage{PickingEvent event}`，包著同一個 struct（Kernel 一個型別只能登記一種角色，P2 宣告 Q1＝B）。以值傳 `PointerEventHead` 只會複製 base：一律傳具體型別或 `PickingEvent`。`PointerEntered`／`PointerLeft` 不宣告 `PropagateAlong`（不傳播；要傳給哪些祖先已由 `StepPicking` 算好），其他都宣告 `PropagateAlong = ChildOf`。`kInSummary = false` 寫在 base，所有事件都是。每個事件帶 `kName`（登記的名字）：`world_picking` 照 `PickingEvent` 的 variant 逐一登記，加進 variant 的事件就會登記。
 
 ### 2.4 `StepPicking`（`StepPicking.hpp`）
 
@@ -83,7 +83,7 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 
 ## 4. World 端 `world_picking`（`engine/modules/world_picking`）
 
-`GYO::WorldPicking`，`default=no`；依賴 `picking`、`input`、`asset`、`world_asset`，私有 `json`；不依賴 `ui`、`render`、`physics_3d`、`window`（PK-10，連結由 `tests/common/world_picking/CMakeLists.txt` 的 `gyo_expect_links` 查）。
+`GYO::WorldPicking`，`default=no`；依賴 `picking`、`input`、`camera`（`kMainTarget`）、`asset`、`world_asset`，私有 `json`；不依賴 `ui`、`render`、`physics_3d`、`window`（PK-10，連結由 `tests/common/world_picking/CMakeLists.txt` 的 `gyo_expect_links` 查）。
 
 **一幀**（`PickingOptions::schedule`／`stage`，預設 Main／PreUpdate；三個公開 Set 依序接在 `input` 的 `InputSet` 之後，PK-8）：
 
@@ -93,8 +93,8 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 | `MapPointerInput` | `PickingInputSet` | `input` 的滑鼠 Message 依 `time` 合併（同時間：位置 → 按鍵 → 鍵盤 → 離開 → 失焦 → 丟事件），寫成滑鼠（`PointerId{Mouse, 0}`、`kMainTarget`）的 `PointerInput` |
 | `UpdatePointerLocations` | `PickingInputSet` 之後、`PickingBackendSet` 之前 | 每個指標這一幀最後的位置寫進 `PointerLocations`（含作者寫的指標）；游標離開視窗後拿掉滑鼠的位置 |
 | （backend） | `PickingBackendSet` | 讀 `PointerLocations`，寫 `PointerHits`（P3、P5、P6） |
-| `StepPicking` | `PickingHoverSet` | 呼叫 `Picking::StepPicking`；每則事件先 Trigger、再寫 `PickingMessage`，同一個順序（PK-9） |
-| `UpdatePickingInteraction` | `PickingHoverSet`，`StepPicking` 之後 | 只寫作者掛了 `PickingInteraction` 的實體，值變了才寫 |
+| `StepPickingEvents` | `PickingHoverSet` | 呼叫 `Picking::StepPicking`；每則事件先 Trigger、再寫 `PickingMessage`，同一個順序（PK-9） |
+| `UpdatePickingInteraction` | `PickingHoverSet`，`StepPickingEvents` 之後 | 只寫作者掛了 `PickingInteraction` 的實體，值變了才寫 |
 
 - **輸入的對應**：`CursorMoved` → `Move`（第一次、或離開後第一次，delta 為 0）；`MouseButtonInput` 左、右、中 → `Press`／`Release` 的 Primary、Secondary、Middle，`Back`／`Forward` 略過（同 Bevy）；`CursorLeft`、`KeyboardFocusLost`、`InputEventsDropped` → `Cancel`；`PickingSettings::cancelDragKey` 的按下（不是 repeat）→ 滑鼠**正在拖**時 `Cancel`。「正在拖」讀上一幀的 `PickingState`：同一幀才開始的拖，這一則取消鍵不取消。修飾鍵照最近一則 `KeyboardInput`，失焦與丟事件時清掉。
 - **作者寫的指標**：在 `PickingInputSet` 寫 `PointerInput`（`Custom` 指標）。`defaultInputMapping` 關掉時 `MapPointerInput` 什麼都不寫，指標全由作者寫。
@@ -102,7 +102,7 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 - **`path` 與傳播**：`path` 是 `StepPicking` 那一刻的 `ChildOf`；傳播走同步點套用完的 `ChildOf`。同一個 stage 裡有人在 `StepPicking` 之前用 Commands 改了父子，兩者才會不同。
 - **`PickingInteraction`**：`Pressed`＝`IsPressed(e)`（從它開始按、還按著，移出去也算）；否則 `Hovered`＝`IsDirectlyHovered(e)`；否則 `None`。不自動插到被 hover 的實體上（Bevy 會插），只寫作者掛了的。是包著列舉的 struct：列舉不能宣告 `kInSummary`。
 
-**設定 `gyo.picking_settings` v1**（`PickingSettings.hpp`）：Engine 那份是 `data/picking.settings.json`，建置時嵌進程式，寫齊所有欄位；作者那份（資產類型 `picking_settings`，`PickingSettingsLoader`，給了 `settings` 的產品自己登記）只寫要改的欄位。
+**設定 `gyo.picking_settings` v1**（`PickingSettings.hpp`）：Engine 那份是 `data/picking_settings.defaults.json`，建置時嵌進程式，寫齊所有欄位；作者那份（資產類型 `picking_settings`，`PickingSettingsLoader`，給了 `settings` 的產品自己登記）只寫要改的欄位。
 
 | 欄位 | 型別、範圍 | Engine 的值 |
 |---|---|---|
@@ -110,7 +110,7 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 | `default_input_mapping` | bool | `true` |
 | `drag_threshold` | 數字，有限、≥ 0，邏輯像素 | `10` |
 | `multi_click_interval` | 整數，≥ 0，毫秒 | `500` |
-| `cancel_drag_key` | `input` 的鍵名（`KeyCodeName.hpp`，列舉的識別字，W3C `code` 名），或 `null`（不用鍵取消） | `"Escape"` |
+| `cancel_drag_key` | `input` 的鍵名（`KeyCodeName.hpp`，列舉的識別字；`Unidentified` 不能寫），或 `null`（不用鍵取消） | `"Escape"` |
 
 錯誤說哪個檔、哪個欄位（JSON pointer）：不是 JSON、schema、version、不認得的欄位、型別、超出範圍、不認得的鍵名。`PickingSettings` 執行中可以直接改，下一幀生效。
 
@@ -125,4 +125,4 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 - **PK-7 設定只從資料、不退回**：`PickingSettings` 沒有預設值；Engine 那份寫齊（測試）、作者那份逐欄覆蓋；作者那份讀不了時 picking 不跑並回報，不用 Engine 的值代替。
 - **PK-8 一幀的先後**：`InputSet` → `PickingInputSet` → 指標位置 → `PickingBackendSet` → `PickingHoverSet`；同一幀的事件在 `Update` 讀得到，observer 在 `PickingHoverSet` 那個 stage 的同步點收到。
 - **PK-9 兩路同序**：observer 收到的與 `PickingMessage` 讀到的，是同一串事件、同樣的先後。
-- **PK-10 依賴**：`world_picking` 只依賴 `picking`、`input`、`asset`、`world_asset`、`json`；不依賴 `ui`、`render`、`physics_3d`、`window`、任何 backend。
+- **PK-10 依賴**：`world_picking` 只依賴 `picking`、`input`、`camera`、`asset`、`world_asset`、`json`；不依賴 `ui`、`render`、`physics_3d`、`window`、任何 backend。

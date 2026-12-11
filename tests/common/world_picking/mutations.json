@@ -9,8 +9,8 @@
         "picking-p2-declaration 第 4.4 節"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "        if (a.time != b.time) return a.time < b.time;\n        return a.rank < b.rank;",
-      "replace": "        return a.rank < b.rank;",
+      "find": "        if (a.time != b.time) return a.time < b.time;\n        return a.message.index() < b.message.index();",
+      "replace": "        return a.message.index() < b.message.index();",
       "target": "gyo_world_picking_tests",
       "cases": "*merged by the time*",
       "expect": "\\[wpk-merge-by-time\\]"
@@ -22,8 +22,8 @@
         "picking-p2-declaration 第 4.4 節"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "            send(PointerInput::Action::Cancel, event.time);\n            mouse.position.reset();",
-      "replace": "            mouse.position.reset();",
+      "find": "                    send(PointerInput::Action::Cancel, event.time);\n                    mouse.position.reset();",
+      "replace": "                    mouse.position.reset();",
       "target": "gyo_world_picking_tests",
       "cases": "*leaving the window*",
       "expect": "\\[wpk-left-cancels\\]"
@@ -49,8 +49,8 @@
         "picking-p2-declaration 第 4.4 節"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "            mouse.modifiers = {};\n            send(PointerInput::Action::Cancel, event.time);",
-      "replace": "            mouse.modifiers = {};",
+      "find": "        mouse.modifiers = {};\n        send(PointerInput::Action::Cancel, time);",
+      "replace": "        mouse.modifiers = {};",
       "target": "gyo_world_picking_tests",
       "cases": "*focus loss and dropped*",
       "expect": "\\[wpk-focus-cancels\\]"
@@ -75,7 +75,7 @@
         "picking-p2-declaration 第 4.4 節"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": " && !(*key)->repeat;",
+      "find": " && !key->repeat;",
       "replace": ";",
       "target": "gyo_world_picking_tests",
       "cases": "*cancel key ends a drag*",
@@ -88,8 +88,21 @@
         "picking-p2-declaration 第 4.4 節"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "            mouse.modifiers = (*key)->modifiers;\n",
+      "find": "                    mouse.modifiers = key->modifiers;\n",
       "replace": "",
+      "target": "gyo_world_picking_tests",
+      "cases": "*modifiers are those*",
+      "expect": "\\[wpk-modifiers\\]"
+    },
+    {
+      "id": "wpk-modifiers-not-cleared",
+      "what": "a focus loss or dropped events leave the modifiers as they were",
+      "guards": [
+        "picking-p2-declaration 第 4.4 節"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "    const auto lost = [&](const Time::TimePoint time) {\n        mouse.modifiers = {};\n",
+      "replace": "    const auto lost = [&](const Time::TimePoint time) {\n",
       "target": "gyo_world_picking_tests",
       "cases": "*modifiers are those*",
       "expect": "\\[wpk-modifiers\\]"
@@ -101,8 +114,8 @@
         "picking-p2-declaration 第 4.4 節"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "mouse.position ? (*move)->position - *mouse.position : Math::Vec2{}",
-      "replace": "(*move)->position - mouse.position.value_or(Math::Vec2{})",
+      "find": "mouse.position ? move->position - *mouse.position : Math::Vec2{}",
+      "replace": "move->position - mouse.position.value_or(Math::Vec2{})",
       "target": "gyo_world_picking_tests",
       "cases": "*CursorMoved and the buttons*",
       "expect": "\\[wpk-first-move\\]"
@@ -277,14 +290,14 @@
       "expect": "\\[wpk-file-errors\\]"
     },
     {
-      "id": "wpk-unknown-key-taken",
-      "what": "a key name input does not have reads as Escape",
+      "id": "wpk-unknown-key-null",
+      "what": "a key name input does not have reads as null (no cancel key) instead of an error",
       "guards": [
         "picking-p2-declaration 第 4.7 節"
       ],
-      "file": "engine/modules/input/src/KeyCodeName.cpp",
-      "find": "    if (found == kNames.end()) return std::nullopt;",
-      "replace": "    if (found == kNames.end()) return KeyCode::Escape;",
+      "file": "engine/modules/world_picking/src/PickingSettings.cpp",
+      "find": "                if (!key) return Base::Err(Invalid(\"is not a key name of input\", source, pointer));\n",
+      "replace": "",
       "target": "gyo_world_picking_tests",
       "cases": "*wrong file is told*",
       "expect": "\\[wpk-file-errors\\]"

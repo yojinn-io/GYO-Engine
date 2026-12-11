@@ -2,7 +2,7 @@
 
 // The values picking runs with and their data contract "gyo.picking_settings" (docs/architecture/target/v2/
 // picking.zh-Hant.md, section World end). No value is written in the program (Design Invariant PK-5): the engine's file
-// (world_picking/data/picking.settings.json, carried in the program) writes every field, an author's file the fields
+// (world_picking/data/picking_settings.defaults.json, carried in the program) writes every field, an author's file the fields
 // it changes. Read once (ParsePickingSettings), then completed (the engine's) or applied over the engine's (an
 // author's), as ui's UiAppearance.
 
@@ -80,7 +80,6 @@ public:
     using Value = std::variant<bool, float, Time::Duration, std::optional<Input::KeyCode>>;
 
     // The asset or file it was read from (what a failure of CompletePickingSettings names).
-    [[nodiscard]] const std::string& Source() const noexcept { return source_; }
 
 private:
     struct Entry final {

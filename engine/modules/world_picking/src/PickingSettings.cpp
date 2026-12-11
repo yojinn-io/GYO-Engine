@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -88,11 +89,18 @@ using Value = PickingSettingsPatch::Value;
                     return Base::Err(Invalid("must be a number", source, pointer));
                 }
                 if (number.value() < 0.0) return Base::Err(Invalid("must not be negative", source, pointer));
+                if (number.value() > std::numeric_limits<float>::max()) {
+                    return Base::Err(Invalid("is too large", source, pointer));
+                }
                 return Value{static_cast<float>(number.value())};
             } else if constexpr (std::is_same_v<Target, IntervalTarget>) {
                 auto milliseconds = value.AsInt64();
                 if (!milliseconds) return Base::Err(Invalid("must be a whole number of milliseconds", source, pointer));
                 if (milliseconds.value() < 0) return Base::Err(Invalid("must not be negative", source, pointer));
+                // The most milliseconds Time::Duration holds.
+                constexpr auto kMost =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(Time::Duration::max()).count();
+                if (milliseconds.value() > kMost) return Base::Err(Invalid("is too large", source, pointer));
                 return Value{std::chrono::duration_cast<Time::Duration>(
                     std::chrono::milliseconds(milliseconds.value()))};
             } else {

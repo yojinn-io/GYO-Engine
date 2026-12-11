@@ -30,7 +30,7 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
 ### 第 1～4 步：`world_picking`
 
 - **新 Module `world_picking`**（`config/modules.csv` 一列，`default=no`，依賴 `picking;input;asset;world_asset`，私有 `json`）：
-  - `PickingSettings.hpp`／`.cpp`：`gyo.picking_settings` v1 的解析、逐欄覆蓋、補齊檢查、`PickingSettingsLoader`。Engine 那份 `data/picking.settings.json` 用 `.cpp.in` 嵌進程式（照 `world_ui` 的外觀檔）。
+  - `PickingSettings.hpp`／`.cpp`：`gyo.picking_settings` v1 的解析、逐欄覆蓋、補齊檢查、`PickingSettingsLoader`。Engine 那份 `data/picking_settings.defaults.json` 用 `.cpp.in` 嵌進程式（照 `world_ui` 的外觀檔）。
   - `WorldPickingModule.hpp`／`.cpp`：`PickingOptions`、`PickingSettingsState`、`PointerLocations`、`PickingInteraction`、三個公開 Set；System `LoadPickingSettings`、`MapPointerInput`、`UpdatePointerLocations`、`StepPicking`、`UpdatePickingInteraction`。
 - **`picking` 加的**：`PointerInput`、`Pickable`、`PickingState` 加 `kInSummary = false`（Resource／Message／Component 要登記）；`PickingState::IsDragging(pointer)`（取消鍵只在拖時取消）。
 - **`input` 加的**：`KeyCodeName.hpp`（`KeyCodeFromName`、`KeyCodeName`；119 個鍵，名字＝列舉的識別字）。設定檔的鍵名由 `input` 定，`world_picking` 不自己列鍵。
@@ -61,3 +61,50 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
 ### 本機驗證
 
 - macOS x86_64，`core` preset，全部建置（沒有新警告）後 `ctest -L cpu`：**293/293 通過**（`build/evidence/v8-arch-gyo2-picking-p2/ctest-cpu-1.txt`）。
+
+## 審查與修正
+
+兩份審查都只讀碼，沒有建置或跑測試（範圍 `b2bb05446..8db7afd73`）：
+
+- 設計審查：Opus／high；blocker 0、should 4、nit 7。報告 `build/evidence/v8-arch-gyo2-picking-p2/design-review.zh-Hant.md`。
+- 純粹 Code Review：`pure-code-reviewer`，Fable／high（機制級別的新 Module）；高 2、中 9、低 3。報告 `pure-code-review.md`。
+- 子 agent 不能寫檔，兩份都由卡片存入（結論照原文，全文在卡片會話）。
+
+### 交使用者定的（Q2～Q5，2026-12-11 轉主會話）
+
+動到 P1 已定的語意或已核准的宣告，碰到宣告第 8 節的停止條件：
+
+- **Q2 取消鍵**：現在借用 P1 的整個指標 `Cancel`。後果：hover 閃一幀、游標下的實體收到 `PointerCancelled`；「正在拖」讀的是上一幀，所以同幀開始的拖不會被取消，同幀已放開的仍送 Cancel。推薦 P1 加 `CancelDrag`。
+- **Q3 指標離開**：只有滑鼠能離開（私有 `MouseState` 側通道、(0,0) 假位置）；作者的 Touch／Custom 指標無法表示不在了。推薦 P1 加 `Leave`、加公開的 PostInput set。
+- **Q4 執行時開關**：`enabled`、`default_input_mapping` 寫在資料檔，重載時整份蓋掉執行中的修改；`world_ui` 的 `defaultInputMapping` 是掛載選項。推薦搬出資料檔。
+- **Q5 停用的邊緣**：凍結時放開被丟，重新開啟後鍵卡在 pressed。推薦停用那幀取消、開啟那幀補位置。
+
+### 卡片自己改的
+
+- S2：依賴加 `camera`（`modules.csv`、PK-10、`gyo_expect_links`）。
+- S3：`input` 的測試守鍵名表（每個有名字的值讀回自己、名字不重複、數量＝列舉數減 1、未知名字與大小寫）；`input` 頁加「資料裡的鍵名」。鍵名的突變移到 `input` 的 catalog（`in-key-name-*` 3 條）；world_picking 這邊改守自己的錯誤路徑（`wpk-unknown-key-null`）。
+- N1：`drag_threshold` 超過 float 上限、`multi_click_interval` 超過 `Time::Duration` 上限，都回「is too large」。
+- N2：`Unidentified` 從資料用的鍵名表拿掉。
+- N3：補「同一幀離開後又移動」的測試。「同一幀才開始的拖」等 Q2。
+- N4：補 `wpk-modifiers-not-cleared`。
+- N5：資料檔改名 `picking_settings.defaults.json`，和同組的 `*.defaults.json` 一致（宣告寫的是 `picking.settings.json`）。
+- N6／純粹 13：System 統一叫 `StepPickingEvents`（函式、標籤、kName），避開 `Picking::StepPicking`；拿掉沒人呼叫的 `PickingSettingsPatch::Source()`。
+- 純粹 6：每個事件帶 `kName`，`world_picking` 與測試照 `PickingEvent` 的 variant 展開登記，不再手寫 16 行。
+- 純粹 7（部分）：`kInSummary` 收到 base 寫一次。繼承本身是使用者 Q1 定的，不改。
+- 純粹 8：`MapPointerInput` 改 `std::visit`＋overloaded（窮舉）；同時間的先後＝variant 的順序，拿掉 `rank`。沒對應的鍵（Back／Forward）也更新滑鼠位置。
+- 純粹 12：`At()` 改用 designated initializer 的 `Place`（不再三個同型別的位置參數）；測試的 `Mounted` 同。
+- 純粹 14：每個 `PickWorld` 建立時清空全域的 `pending`（前一個案例停在 REQUIRE 時留下的輸入不會流到下一個）；Entered 的檢查先數到 3 則，不會空轉通過。
+- 寫錯的說明：`KeyCodeName.hpp` 原寫「名字是 W3C `code` 名」，但字母是 `"A"`（W3C `"KeyA"`）、`"SuperLeft"`（W3C `"MetaLeft"`）；已改。宣告第 4.7 節那句同錯，記在合併前核准頁。
+
+### 記為後續（不在本 PR）
+
+- 純粹 1／設計 S4：讀設定檔整段照抄 world_ui（第三份 hex 嵌入）。抽 `gyo_embed_text` 與 world_asset 的「Engine 值＋作者檔＋重載」模板 System，排在 P4 前；`{ready, failure}` 改成明確的狀態列舉一起做。
+- 純粹 9：`PickingSettings.cpp` 兩個平行 variant；和上一條一起整理。
+- 純粹 10：`KeyCode` 與鍵名表用同一份清單產生（X-macro），改 `input` 的公開標頭。
+- 純粹 12 的效率項（每幀深拷貝、`UpdatePickingInteraction` 的 O(N×P)）：目前量級小，沒量過。
+
+### 修正後的突變（D184）
+
+- `wpk-` 全跑（find 大多跟著改寫）：**24/24 killed**（`mutations-wpk-3.txt`）。
+- `input` 的新突變 `in-key-name-*`：**3/3 killed**（`mutations-in-1.txt`）。
+- P1 的 `pk-` 沒有 find 在 `Events.hpp`（本輪只改了它），不重跑。

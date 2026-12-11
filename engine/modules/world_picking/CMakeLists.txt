@@ -2,9 +2,9 @@
 # input's Messages to PointerInput, keeps where each pointer is for the backends, steps picking and sends its events
 # twice, triggered at their targets and as PickingMessage, and keeps PickingInteraction. Its settings are data
 # (Design Invariant PK-5): the engine's file below, the author's over it.
-# The engine's settings (data/picking.settings.json), carried in the program as bytes: the engine has no catalog of
+# The engine's settings (data/picking_settings.defaults.json), carried in the program as bytes: the engine has no catalog of
 # its own. An edit to the file configures again.
-set(settings_file "${CMAKE_CURRENT_SOURCE_DIR}/data/picking.settings.json")
+set(settings_file "${CMAKE_CURRENT_SOURCE_DIR}/data/picking_settings.defaults.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${settings_file}")
 file(READ "${settings_file}" settings_hex HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," settings_bytes "${settings_hex}")

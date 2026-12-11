@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -179,9 +180,10 @@ SystemResult Observe(K::On<E> on, K::ResMut<Log> log) {
     return {};
 }
 
-template <class E>
-void AddObserver(K::Registrar& r, const std::string& name) {
-    r.Observer<E, &Observe<E>>({.name = "TestObserve" + name});
+// An observer on every event of PickingEvent.
+template <class... E>
+void AddObservers(K::Registrar& r, std::type_identity<std::variant<E...>> /*events*/) {
+    (r.Observer<E, &Observe<E>>({.name = "TestObserve" + std::string(E::kName)}), ...);
 }
 
 O::RegisterRow ModuleRow(std::string name, std::vector<std::string> depends = {}) {
@@ -194,16 +196,22 @@ O::RegisterRow ModuleRow(std::string name, std::vector<std::string> depends = {}
     return row;
 }
 
-K::SystemOptions Mounted(std::string name, std::string stage, std::vector<K::SetTarget> sets,
-                         std::vector<K::OrderTarget> before = {}, std::vector<K::OrderTarget> after = {}) {
+// Where a test System runs in the frame schedule.
+struct Place final {
+    std::vector<K::SetTarget> sets;
+    std::vector<K::OrderTarget> after;
+    std::vector<K::OrderTarget> before;
+};
+
+K::SystemOptions Mounted(std::string name, std::string stage, Place place) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
     m.schedule = std::string(O::DefaultSchedules::frame);
     m.stage = std::move(stage);
-    m.sets = std::move(sets);
-    m.before = std::move(before);
-    m.after = std::move(after);
+    m.sets = std::move(place.sets);
+    m.before = std::move(place.before);
+    m.after = std::move(place.after);
     o.mounts.push_back(std::move(m));
     return o;
 }
@@ -249,7 +257,8 @@ struct AuthorFile final {
 // A Game World with world_asset, input and world_picking and the test's Systems; each Frame runs one frame.
 class PickWorld final {
 public:
-    explicit PickWorld(AuthorFile* author = nullptr) : author_(author), product_(Make(author)) {}
+    // What a case left queued (one that stopped on a REQUIRE) does not reach the next case's World.
+    explicit PickWorld(AuthorFile* author = nullptr) : author_(author), product_(Make(author)) { pending = {}; }
 
     K::World& World() { return product_->World("Game").GetWorld(); }
     Log& Record() { return *World().ResourceMut<Log>(); }
@@ -305,29 +314,14 @@ private:
             K::Registrar& r = setup.Registrar();
             r.Resource<Log>({.name = "TestLog"});
             const std::string pre(O::DefaultSchedules::preUpdate);
-            r.AddSystem<&WriteInput>(Mounted("TestWriteInput", pre, {}, {I::InputSet{}}));
-            r.AddSystem<&WriteAuthorPointers>(Mounted("TestWriteAuthorPointers", pre, {WP::PickingInputSet{}}));
-            r.AddSystem<&Backend>(Mounted("TestBackend", pre, {WP::PickingBackendSet{}}));
-            r.AddSystem<&Capture>(Mounted("TestCapture", pre, {}, {WP::PickingHoverSet{}}, {WP::PickingBackendSet{}}));
+            r.AddSystem<&WriteInput>(Mounted("TestWriteInput", pre, {.before = {I::InputSet{}}}));
+            r.AddSystem<&WriteAuthorPointers>(Mounted("TestWriteAuthorPointers", pre, {.sets = {WP::PickingInputSet{}}}));
+            r.AddSystem<&Backend>(Mounted("TestBackend", pre, {.sets = {WP::PickingBackendSet{}}}));
+            r.AddSystem<&Capture>(Mounted("TestCapture", pre, {.after = {WP::PickingBackendSet{}}, .before = {WP::PickingHoverSet{}}}));
             const std::string update(O::DefaultSchedules::update);
             r.AddSystem<&LogFrame>(Mounted("TestLogFrame", update, {}));
             r.AddSystem<&LogChanged>(Mounted("TestLogChanged", update, {}));
-            AddObserver<P::PointerWentOver>(r, "PointerWentOver");
-            AddObserver<P::PointerWentOut>(r, "PointerWentOut");
-            AddObserver<P::PointerEntered>(r, "PointerEntered");
-            AddObserver<P::PointerLeft>(r, "PointerLeft");
-            AddObserver<P::PointerPressed>(r, "PointerPressed");
-            AddObserver<P::PointerReleased>(r, "PointerReleased");
-            AddObserver<P::PointerClicked>(r, "PointerClicked");
-            AddObserver<P::PointerMoved>(r, "PointerMoved");
-            AddObserver<P::DragStarted>(r, "DragStarted");
-            AddObserver<P::Dragged>(r, "Dragged");
-            AddObserver<P::DragEnded>(r, "DragEnded");
-            AddObserver<P::DragEntered>(r, "DragEntered");
-            AddObserver<P::DraggedOver>(r, "DraggedOver");
-            AddObserver<P::DragLeft>(r, "DragLeft");
-            AddObserver<P::Dropped>(r, "Dropped");
-            AddObserver<P::PointerCancelled>(r, "PointerCancelled");
+            AddObservers(r, std::type_identity<P::PickingEvent>{});
             setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
                 world.SetResource(Log{});
                 return {};
@@ -592,6 +586,12 @@ TEST_CASE("world_picking: the cursor leaving the window cancels the mouse and ta
     world.Frame();
     REQUIRE(world.Record().backendSawMouse.has_value());
     CHECK(Same(world.Record().backendSawMouse->position, Vec2{50, 50}));
+    // A leave then a move in one frame: on the window, where it moved.
+    pending.left.push_back({.time = At(6)});
+    Move(60, 60, 7);
+    world.Frame();
+    REQUIRE_MESSAGE(world.Record().backendSawMouse.has_value(), "[wpk-left-no-place] back after the leave");
+    CHECK(Same(world.Record().backendSawMouse->position, Vec2{60, 60}));
 }
 
 TEST_CASE("world_picking: a focus loss and dropped events cancel the mouse") {
@@ -697,9 +697,13 @@ TEST_CASE("world_picking: events go up ChildOf from their target; Entered and Le
     world.World().Insert(11, K::ChildOf{12});
     world.World().Insert(10, K::ChildOf{11});
     OverBox(world);
+    int entered = 0;
     for (const Observed& o : world.Record().observed) {
-        if (o.type == TypeOf<P::PointerEntered>()) CHECK_MESSAGE(o.hop == o.original, "[wpk-entered-not-propagated]");
+        if (o.type != TypeOf<P::PointerEntered>()) continue;
+        ++entered;
+        CHECK_MESSAGE(o.hop == o.original, "[wpk-entered-not-propagated]");
     }
+    CHECK(entered == 3);  // 10 and its ancestors 11 and 12, each its own
     Press(50, 50, 2);
     Release(50, 50, 3);
     world.Frame();

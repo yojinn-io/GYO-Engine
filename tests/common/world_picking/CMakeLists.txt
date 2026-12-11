@@ -7,7 +7,7 @@ target_link_libraries(gyo_world_picking_tests PRIVATE GYO::WorldPicking GYO::Wor
 target_include_directories(gyo_world_picking_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset"
     "${GYO_REPOSITORY_ROOT}/tests/common/world_asset")
 target_compile_definitions(gyo_world_picking_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}"
-    GYO_WORLD_PICKING_SETTINGS="${GYO_REPOSITORY_ROOT}/engine/modules/world_picking/data/picking.settings.json")
+    GYO_WORLD_PICKING_SETTINGS="${GYO_REPOSITORY_ROOT}/engine/modules/world_picking/data/picking_settings.defaults.json")
 if(MSVC)
     target_compile_options(gyo_world_picking_tests PRIVATE /W4 /permissive- /utf-8)
     target_compile_definitions(gyo_world_picking_tests PRIVATE NOMINMAX)
@@ -18,10 +18,10 @@ add_test(NAME world_picking.module COMMAND gyo_world_picking_tests "--test-case=
 set_tests_properties(world_picking.module PROPERTIES LABELS "cpu" TIMEOUT 120)
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
-# Design Invariant PK-10: world_picking links picking, input, asset, world_asset and json only (and the core it is
-# built on); no ui, render, physics or window.
+# Design Invariant PK-10: world_picking links picking, input, camera, asset, world_asset and json only (and the core
+# it is built on); no ui, render, physics or window.
 function(gyo_expect_world_picking_links)
     gyo_expect_links(gyo_world_picking GYO::Base GYO::Kernel GYO::Orchestration GYO::Time GYO::Picking GYO::Input
-        GYO::Asset GYO::WorldAsset GYO::Json)
+        GYO::Camera GYO::Asset GYO::WorldAsset GYO::Json)
 endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_world_picking_links)
