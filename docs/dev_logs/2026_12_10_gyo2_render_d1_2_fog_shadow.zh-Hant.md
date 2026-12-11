@@ -62,3 +62,4 @@ Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d1-2`（從 D3 的
 - 突變（D184：`Fog.hlsli`、`StandardUnlit.hlsli` 上的全部 7 個，含 RC-D1-2 新加的 4 個；`[gl-abi-resources]`、`[gd-abi-resources]` 沒有突變以它們為 expect）：Mac 上用 `run_mutations.py` 跑，6 killed、1 stale。
   - stale 的是 `pp-fog-scattering-no-exposure`：RC-D1-2 自己在散射那行後面加了 `* shadow`，`find` 對不上（和合併無關，是 RC-D1-2 當時只跑新加的 4 個而漏掉的）。`find`／`replace` 跟著補上 `* shadow`，重跑 killed（`[gf-scattering]`）。
 - Linux（Lavapipe）：這次沒跑。`docker --context gyo-linux` 連不上主機（`192.168.3.20:22` Connection refused），看 L1 的 linux-x64。
+- L1（PR #495，run 48694487631，head `045f2e0f0`）：linux-x64（含 Lavapipe 的 GPU 測試）、windows-x64、macos-arm64 全綠。
