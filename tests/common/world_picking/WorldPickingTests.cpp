@@ -198,9 +198,9 @@ O::RegisterRow ModuleRow(std::string name, std::vector<std::string> depends = {}
 
 // Where a test System runs in the frame schedule.
 struct Place final {
-    std::vector<K::SetTarget> sets;
-    std::vector<K::OrderTarget> after;
-    std::vector<K::OrderTarget> before;
+    std::vector<K::SetTarget> sets = {};
+    std::vector<K::OrderTarget> after = {};
+    std::vector<K::OrderTarget> before = {};
 };
 
 K::SystemOptions Mounted(std::string name, std::string stage, Place place) {

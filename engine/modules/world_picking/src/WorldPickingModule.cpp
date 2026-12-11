@@ -331,9 +331,9 @@ SystemResult UpdatePickingInteraction(Kernel::Query<Kernel::Write<PickingInterac
 
 // Where a System of the module runs, in the schedule and stage of PickingOptions.
 struct Place final {
-    std::vector<Kernel::SetTarget> sets;
-    std::vector<Kernel::OrderTarget> after;
-    std::vector<Kernel::OrderTarget> before;
+    std::vector<Kernel::SetTarget> sets = {};
+    std::vector<Kernel::OrderTarget> after = {};
+    std::vector<Kernel::OrderTarget> before = {};
 };
 
 Kernel::SystemOptions At(std::string_view name, const PickingOptions& options, Place place) {

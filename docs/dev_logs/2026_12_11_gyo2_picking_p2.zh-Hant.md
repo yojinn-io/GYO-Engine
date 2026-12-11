@@ -127,3 +127,10 @@ macos-arm64 通過，linux-x64、windows-x64 失敗：
 - **windows-x64**：`[wpk-reload]` 失敗，重載 8 幀內沒生效。原因是 world_asset 用「修改時間＋大小」判斷檔案有沒有變（`asset/src/AssetStore.cpp:160-172`、`:838-848`）；測試把 `6` 改成 `7`，大小不變，Windows 上兩次寫入又落在同一個時間刻度，就被當成沒變。
   - 這是測試的錯，不是實作的錯：改成每次重寫時大小也不同（`7.5`、`8`），並在測試裡寫明原因。world_asset 的這個判斷是既有的機制，不在本卡範圍。
 - 修正後的突變：P1 `pk-` 33 條全跑 **33/33 killed**（`mutations-pk-2.txt`）；`wpk-reload-not-applied`、`wpk-author-not-applied` **2/2 killed**（`mutations-wpk-4.txt`）。
+
+## L1 第二次（`412d7144e`，run 48763987412）
+
+macos-arm64、windows-x64 通過（Windows 的重載測試修好了）；linux-x64 的警告基線又擋下 9 個 `-Wmissing-field-initializers`：`Place`（模組裡 5 處、測試裡 4 處）用 `{.before = …}` 這類 designated initializer，省略的成員沒有預設初值。第一次沒出現，是因為那次 `StepPicking.cpp` 的錯誤先讓 build 停下來。
+
+- 修法照 Kernel 的 `ResourceOptions`（`kernel/Declarations.hpp:33-39`，`{.name = …}` 省略的 `threadBound` 有 `= false`）：`Place` 的三個成員加上 `= {}`。GCC 對有預設初值的成員不警告。
+- 行為不變，突變的 find 都還在，不重跑突變。
