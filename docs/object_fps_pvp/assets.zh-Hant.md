@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-10（第 2 節的規則樹加 `rules/death_training.json`：`v8-arch-gyo2-inventory-i4-death`）；2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -60,7 +60,7 @@ assets/object_fps_pvp/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
 │   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
 ├── rules/                                  共通規則：rules.json（種類→檔案）與各種類的表 <topic>.json（movement_rules.json：世界的重力與 hold_jump、
-│                                           damage_rules.json、death_rules.json、interaction_rules.json、ground_item_rules.json）
+│                                           damage_rules.json、death_rules.json、death_training.json〔訓練圖的死亡規則〕、interaction_rules.json、ground_item_rules.json）
 ├── plays/                                  端的規則：solo.json、multi.json（種類→檔案；端不是選的，World 的端決定）
 ├── team_rules/                             隊伍規則：team_rules.json 列出每個的檔（survival.json：id、name、solo、rules）；
 │                                           房間選的就是它；一個規則種類只在一層（共通、端、隊伍規則）

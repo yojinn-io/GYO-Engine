@@ -260,14 +260,9 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
         blocked = wall->has_value();
     }
     if (blocked) at = body.feet;
-    const Math::Ray down{Math::Vec3{at.x, raised.y, at.z}, Math::Vec3{0.0F, -1.0F, 0.0F}};
-    std::optional<float> below = FloorAlong(rules, down);
-    if (const float range = raised.y - rules.arena.killHeight; range > 0.0F) {
-        auto face = P::CastRay(walls, down, range);
-        if (!face) return Base::Err(std::move(face).error());
-        if (*face && (!below || (*face)->hit.t < *below)) below = (*face)->hit.t;
-    }
-    return OnGround{Math::Vec3{at.x, below ? raised.y - *below : body.feet.y, at.z}, body.yaw};
+    auto floor = GroundUnder(walls, rules, Math::Vec3{at.x, body.feet.y, at.z}, rules.body.radius);
+    if (!floor) return Base::Err(std::move(floor).error());
+    return OnGround{*floor, body.yaw};
 }
 
 // The players as the moves read and write them: where each stands (a drop), whether it lives, what it holds in hand
@@ -609,7 +604,9 @@ void RegisterGroundItems(O::WorldSetup& setup) {
     // says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated schedule unless
     // it is skipped while resimulating; it is truly never resimulated (the Match does not roll back, a Client does not
     // run it), so it says so.
-    K::SystemOptions move = FixedSystem("MoveItems", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
+    r.Set({.name = std::string(ItemMoveSet::kName), .schedule = std::string(O::DefaultSchedules::fixed), .after = {JudgeShotsSystem{}}});
+    K::SystemOptions move = FixedSystem(std::string(MoveItemsSystem::kName), std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));
+    move.mounts.front().sets.push_back(ItemMoveSet{});
     RB::RollbackEntry(setup).SkipDuringResimulation(move);
     r.AddSystem<&MoveItems>(std::move(move));
 }

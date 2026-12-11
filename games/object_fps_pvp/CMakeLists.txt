@@ -83,6 +83,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp
+    src/world/Corpses.cpp
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
