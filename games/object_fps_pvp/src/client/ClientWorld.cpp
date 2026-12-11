@@ -651,7 +651,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     // its clicks (PlayOnCapture).
     bool boxShown = false;
     boxes.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& shown) {
-        boxShown = boxShown || (root.acceptsInput && shown.runtime.has_value() && !shown.failure);
+        boxShown = boxShown || (root.acceptsInput && shown.shown && !shown.failure);
     });
     present::ControlsFrame frame;
     frame.seconds = static_cast<double>(real->elapsed) / 1e9;
@@ -1920,7 +1920,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
                                K::ResMut<GameReadiness> readiness) {
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
-    next.covered = next.covered || (roots.Get<Ui::UiRootState>(kOverlay) != nullptr && roots.Get<Ui::UiRootState>(kOverlay)->runtime.has_value());
+    next.covered = next.covered || (roots.Get<Ui::UiRootState>(kOverlay) != nullptr && roots.Get<Ui::UiRootState>(kOverlay)->shown);
     // The assets: the game's (the scene's cutscenes and the sounds of their segments too: cutscene product-deploy-shot J2)
     // and the overlay's document, and the map: this World's picture of it (its regions count in the bar) and the Sim (or
     // Solo) World's walls.

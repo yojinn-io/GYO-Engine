@@ -20,7 +20,6 @@
 
 #include "UiContractSupport.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
-#include "engine/ui/UiRuntime.hpp"
 
 namespace GYO::Test::Ui {
 namespace {
@@ -127,7 +126,7 @@ TEST_CASE("ui_contract: unknown properties are rejected; a focus order need not 
 }
 
 // A binding's preview is the editor's sample: it may be left out. Written, it is checked as before; the writer writes
-// it only when there is one; an editor's preview leaves out the elements that read a binding without one.
+// it only when there is one.
 TEST_CASE("ui_contract: a binding without a preview reads, writes without one, and is left out of the preview") {
     const std::string text = Replace(Document(), R"({ "id": "gamma", "type": "number", "preview": 1.0 })",
                                      R"({ "id": "gamma", "type": "number" })");
@@ -146,19 +145,8 @@ TEST_CASE("ui_contract: a binding without a preview reads, writes without one, a
     // Written, it is still checked.
     CHECK(Rejected(Replace(Document(), R"("preview": 1.0)", R"("preview": "one")")) == UiFailureCode::ValidationFailed);
 
-    UiRuntime runtime;
-    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
-    REQUIRE(runtime.ActivateCanvas(document.canvases[0].id));
-    UiText noFonts;
-    auto preview = runtime.ComposePreview({200.0F, 100.0F}, noFonts);
-    REQUIRE(preview);
-    REQUIRE_MESSAGE(preview.value().skipped.size() == 1, "[ui-preview-absent-skipped]");
-    CHECK(preview.value().skipped.front().id == "gamma_slider");
-    CHECK(preview.value().skipped.front().failure.code == UiFailureCode::MissingBinding);
-    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F}, noFonts);
-    REQUIRE(layout);
-    REQUIRE(layout.value().skipped.size() == 1);
-    CHECK(layout.value().skipped.front().id == "gamma_slider");
+    // The editor's preview leaving the element out is checked where a document is shown (RuntimeTests.cpp, "an
+    // editor's preview leaves out ...").
 }
 
 TEST_CASE("ui_contract: an interactive list template child is rejected") {

@@ -514,7 +514,7 @@ struct Setup final {
         for (int i = 0; i < 400; ++i) {
             Frames(1);
             const auto* state = Client().Get<GYO::Engine::Ui::UiRootState>(Root());
-            if (state != nullptr && state->runtime) return;
+            if (state != nullptr && state->shown) return;
         }
     }
     void Press(const I::KeyCode code) {
@@ -3200,7 +3200,7 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
         CHECK_MESSAGE(TickOf(setup.Solo()) == pausedAt, "[pvp-pause-stops] the single player's game stands still");
         for (int i = 0; i < 400; ++i) {
             const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-            if (state != nullptr && state->runtime) break;
+            if (state != nullptr && state->shown) break;
             setup.Frames(1);
         }
         // Enter on the focused button (撤退する) evacuates.
@@ -3246,7 +3246,7 @@ void EvacuateSolo(Setup& setup) {
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
@@ -3835,7 +3835,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     // loads): the room is left and the lobby comes back.
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     setup.Press(I::KeyCode::Enter);
@@ -4327,7 +4327,7 @@ namespace {
 // The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
 GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    REQUIRE((state != nullptr && state->runtime));
+    REQUIRE((state != nullptr && state->shown));
     // The first element of that id in draw order, where world_ui laid it out (its entity's UiComputedNode).
     const GYO::Engine::Ui::UiComputedNode* first = nullptr;
     for (const K::EntityId entity : setup.Client().Entities()) {
@@ -4345,7 +4345,7 @@ GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
 // Whether the root shows the canvas, laid out.
 bool CanvasShown(Setup& setup, const std::string_view canvas) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-    return state != nullptr && state->runtime && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
+    return state != nullptr && state->shown && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
 }
 
 // A left click at a point of the window: the cursor moves there, the button goes down, then up.
@@ -4552,7 +4552,7 @@ TEST_CASE("client: the pause's switch shows or hides the engine's performance ov
     REQUIRE_MESSAGE(FramesUntil(setup, [&] {
         const GYO::Engine::Ui::UiRootState* now = nullptr;
         const auto* root = OverlayRootOf(setup, &now);
-        return root != nullptr && now != nullptr && now->runtime.has_value();
+        return root != nullptr && now != nullptr && now->shown;
     }, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
     const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
     CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
@@ -4770,7 +4770,7 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     // 中止 on the loading screen (its focused button): back to the room, on the same map.
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
@@ -4818,7 +4818,7 @@ TEST_CASE("client: expeditions: the single player's room lists the expeditions b
     // 中止 on the loading screen: back to the room, on the same expedition.
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
@@ -5363,7 +5363,7 @@ struct NetworkClient final {
     bool Loaded() {
         for (const K::EntityId e : Frame().Entities()) {
             const auto* state = Frame().Get<GYO::Engine::Ui::UiRootState>(e);
-            if (state != nullptr && state->runtime) return true;
+            if (state != nullptr && state->shown) return true;
         }
         return false;
     }
@@ -5981,7 +5981,7 @@ void AskLeave(Setup& setup) {
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
     REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
@@ -5990,7 +5990,7 @@ void AskLeave(Setup& setup) {
     setup.Frames(2);
     for (int i = 0; i < 400; ++i) {
         const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
+        if (state != nullptr && state->shown) break;
         setup.Frames(1);
     }
 }

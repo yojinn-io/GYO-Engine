@@ -10,10 +10,6 @@ namespace GYO::Engine::Ui::Detail {
 
 namespace {
 
-// U+2026 HORIZONTAL ELLIPSIS, and what stands for it in a font without it (Godot's TextServer does the same).
-constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
-constexpr std::string_view kFullStops = "...";
-
 // U+3000 IDEOGRAPHIC SPACE: with U+0020, the spaces text hangs at a soft break.
 constexpr std::string_view kIdeographicSpace = "\xE3\x80\x80";
 
@@ -29,11 +25,12 @@ struct ChosenEllipsis final {
     float width = 0.0F;
 };
 
-// The first of U+2026 and "..." the font has every glyph of; none of them: an empty ellipsis. A character the font
+// The first of the appearance's ellipsis and its fallback the font has every glyph of (Godot's TextServer falls back
+// the same way); none of them: an empty ellipsis. A character the font
 // does not have is shaped as glyph 0, which is .notdef in every TrueType and OpenType font.
 [[nodiscard]] ChosenEllipsis ChooseEllipsis(UiText& text, const std::string_view fontId, const float sizePx,
-                                            const Text::HorizontalAlign align) {
-    for (const std::string_view candidate : {kEllipsis, kFullStops}) {
+                                            const Text::HorizontalAlign align, const UiAppearance::Text& look) {
+    for (const std::string_view candidate : {std::string_view(look.ellipsis), std::string_view(look.ellipsisFallback)}) {
         const Text::TextLayout* layout = text.Layout(fontId, sizePx, candidate, align);
         if (layout == nullptr || layout->glyphs.empty()) continue;
         const bool present = std::all_of(layout->glyphs.begin(), layout->glyphs.end(),
@@ -106,12 +103,12 @@ std::uint32_t SnapToGrapheme(const Text::TextLayout& layout, const std::size_t o
 
 std::optional<std::string> EllipsizeLines(UiText& text, const std::string_view fontId, const float sizePx,
                                           const std::string_view utf8, const Text::HorizontalAlign align,
-                                          const float maxWidth) {
+                                          const float maxWidth, const UiAppearance::Text& look) {
     const Text::TextLayout* layout = text.Layout(fontId, sizePx, utf8, align);
     if (layout == nullptr || Fits(layout->width, maxWidth)) return std::nullopt;
     // The layouts UiText gives stay valid until its EndFrame, so the ones laid out below leave this one as it is.
     const Text::TextLayout& whole = *layout;
-    const ChosenEllipsis ellipsis = ChooseEllipsis(text, fontId, sizePx, align);
+    const ChosenEllipsis ellipsis = ChooseEllipsis(text, fontId, sizePx, align, look);
     std::string result;
     result.reserve(utf8.size() + ellipsis.utf8.size() * whole.lines.size());
     for (const Text::LayoutLine& line : whole.lines) {
@@ -129,7 +126,8 @@ std::optional<std::string> EllipsizeLines(UiText& text, const std::string_view f
 
 std::optional<std::string> EllipsizeWrapped(UiText& text, const std::string_view fontId, const float sizePx,
                                             const std::string_view utf8, const Text::HorizontalAlign align,
-                                            const float maxWidth, const float maxHeight) {
+                                            const float maxWidth, const float maxHeight,
+                                            const UiAppearance::Text& look) {
     const Text::TextLayout* layout = text.Layout(fontId, sizePx, utf8, align, maxWidth);
     if (layout == nullptr) return std::nullopt;
     const Text::TextLayout& whole = *layout;
@@ -140,7 +138,7 @@ std::optional<std::string> EllipsizeWrapped(UiText& text, const std::string_view
     const bool tooWide = std::any_of(whole.lines.begin(), whole.lines.begin() + static_cast<std::ptrdiff_t>(shown),
                                      [maxWidth](const Text::LayoutLine& line) { return !Fits(line.width, maxWidth); });
     if (!cutBelow && !tooWide) return std::nullopt;
-    const ChosenEllipsis ellipsis = ChooseEllipsis(text, fontId, sizePx, align);
+    const ChosenEllipsis ellipsis = ChooseEllipsis(text, fontId, sizePx, align, look);
     std::string result;
     result.reserve(utf8.size() + ellipsis.utf8.size() * shown + shown);
     for (std::size_t index = 0; index < shown; ++index) {

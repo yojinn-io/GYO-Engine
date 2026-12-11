@@ -147,14 +147,6 @@ using UiBindingTable = std::unordered_map<std::string, UiBindingValue>;
 
 using UiActionPayload = std::variant<std::monostate, double, std::string>;
 
-struct UiActionEvent final {
-    std::string action;
-    std::string sourceElement;
-    UiActionPayload payload;
-
-    friend bool operator==(const UiActionEvent&, const UiActionEvent&) = default;
-};
-
 // One edit of the text field being edited. Which key means which edit is the input mapping's (world_ui's default
 // MapUiInput, or the author's); what each edit does is ui's.
 enum class UiTextInputKind : std::uint8_t {
@@ -238,14 +230,6 @@ using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw>;
 
 struct UiDrawList final {
     std::vector<UiDrawCommand> commands;
-};
-
-struct UiInteractionState final {
-    std::string activeCanvas;
-    std::string focusedElement;
-    std::string capturedElement;
-    // The text field being edited; text input is wanted while it is not empty.
-    std::string editingElement;
 };
 
 [[nodiscard]] UiResult<UiColor> DecodeSrgbHexColor(std::string_view value, std::string_view source = {},
