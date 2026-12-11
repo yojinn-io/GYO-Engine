@@ -508,12 +508,14 @@ TEST_CASE("world_picking: a reload is applied; a reload that fails keeps the set
     PickWorld world(&author);
     world.Load();
     REQUIRE(world.State().ready);
-    author.Change(AuthorJson(R"("drag_threshold": 7)"));
-    CHECK_MESSAGE(world.Until([&] { return world.Settings().gestures.dragThreshold == 7.0F; }), "[wpk-reload]");
+    // world_asset sees a change by the file's time and size: each rewrite here changes the size too, so two writes in
+    // one tick of the file system's clock (seen on Windows) still read as a change.
+    author.Change(AuthorJson(R"("drag_threshold": 7.5)"));
+    CHECK_MESSAGE(world.Until([&] { return world.Settings().gestures.dragThreshold == 7.5F; }), "[wpk-reload]");
     author.Change(std::nullopt);
     REQUIRE(world.Until([&] { return world.State().failure.has_value(); }));
     CHECK(world.State().ready);
-    CHECK_MESSAGE(world.Settings().gestures.dragThreshold == 7.0F, "[wpk-reload-failure] the settings read before");
+    CHECK_MESSAGE(world.Settings().gestures.dragThreshold == 7.5F, "[wpk-reload-failure] the settings read before");
     author.Change(AuthorJson(R"("drag_threshold": 8)"));
     CHECK(world.Until([&] { return world.Settings().gestures.dragThreshold == 8.0F; }));
     CHECK_FALSE(world.State().failure.has_value());

@@ -115,3 +115,15 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
 - `wpk-` 全跑（find 大多跟著改寫）：**24/24 killed**（`mutations-wpk-3.txt`）。
 - `input` 的新突變 `in-key-name-*`：**3/3 killed**（`mutations-in-1.txt`）。
 - P1 的 `pk-` 沒有 find 在 `Events.hpp`（本輪只改了它），不重跑。
+
+## L1 第一次（`8db7afd73`，run 48753501234）
+
+macos-arm64 通過，linux-x64、windows-x64 失敗：
+
+- **linux-x64（GCC 14）**：警告基線擋下 18 個新的 `-Wmissing-field-initializers`，全在 `StepPicking.cpp`。原因是 `With(head, Type{.欄位 = …})` 的 designated initializer 沒初始化 base，GCC 會對跳過的 base 發警告。這是宣告第 4.5 節標「待 L1 確認」的那一項，Apple clang 不警告。
+  - 修法照專案的先例 `render/src/Material.cpp:61-63`：成員逐一設定，不用 pragma。`With` 改成 `Make<E>(head, [&](E& event) { event.欄位 = …; })`：先值初始化，再設 head，最後由 lambda 逐一設自己的欄位。
+  - 順帶解決純粹審查 7 的一半：head 變成必填參數，不會「忘了包 `With`、帶著 `target = 0` 送出」。
+  - P1 的 4 條突變（`pk-dropped-on-itself`、`pk-cancel-to-current`、`pk-modifiers-dropped`、`pk-click-count-release`）的 find 跟著改寫。宣告第 4.5 節寫的 `With` 形狀，記在合併前核准頁。
+- **windows-x64**：`[wpk-reload]` 失敗，重載 8 幀內沒生效。原因是 world_asset 用「修改時間＋大小」判斷檔案有沒有變（`asset/src/AssetStore.cpp:160-172`、`:838-848`）；測試把 `6` 改成 `7`，大小不變，Windows 上兩次寫入又落在同一個時間刻度，就被當成沒變。
+  - 這是測試的錯，不是實作的錯：改成每次重寫時大小也不同（`7.5`、`8`），並在測試裡寫明原因。world_asset 的這個判斷是既有的機制，不在本卡範圍。
+- 修正後的突變：P1 `pk-` 33 條全跑 **33/33 killed**（`mutations-pk-2.txt`）；`wpk-reload-not-applied`、`wpk-author-not-applied` **2/2 killed**（`mutations-wpk-4.txt`）。
