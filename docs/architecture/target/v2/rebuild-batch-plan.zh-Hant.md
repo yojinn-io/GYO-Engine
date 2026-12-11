@@ -62,6 +62,7 @@ Engine 機制
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
 │  ├─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
+│  ├─ high｜同步差分（元件內差分：作者定義的操作記錄＋每 Peer 每元件確認游標＋超窗退回整份；照 replicon `Diffable`；第一個使用者候選 HitLog）··· 研究 #493（`v8-arch-gyo2-net-sync-diff`），等使用者定 Q1～Q2
 │  └─ high｜World 世代的接收端閘門或過濾（Client 換 World 前不把新世代的值套到舊 World；參考 Unity InGame 閘門、replicon `Disabled`）··· 已定（`-1210-469-world-generation-a2`），未開卡；補完後換掉 #469 的 `legsPlayed`
 ├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批 #443 已合併（`420f91344`，S1 #441 先合）
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
@@ -161,7 +162,8 @@ Engine 機制
 | **I4-search 的測試缺口**：Client 層看「自己放進去的件」、A 拿走之後照 I4-move 可見性，目前由 Match 層判定與 I4-move 的測試守 | I4-search #475 核准頁第 5 節（2026-12-11） | I4-ui 或 I4-net 動到 Client 可見性時補 |
 | **工具 T1b 兩件**：(1) ProggyClean 的 MIT 全文不在上游樹裡（告示只收了上游的三行）；(2) 啟動報告的格式化在 Engine 側重複（純淨 Code Review 15） | 工具 T1b #487 dev_log〈沒做／之後〉（2026-12-11） | (1) 下次動授權告示；(2) 下次動啟動報告 |
 | **Kernel 同步點的套用順序**：先套全部 Remove 再套全部 Insert（照 (EntityId, ComponentId) 排序，`engine/ecs/kernel/src/World.cpp:1000`、`:1120`），不照下指令的順序；Bevy 照下指令的順序（`bevy_ecs/src/world/command_queue.rs:181`）。I4-search 同一步撿起又丟下的件同時在手上和地上，遊戲層用 `OutOfReach` 擋 | I4-search #475 核准頁第 3 節第 4 列；使用者 2026-12-11「現在開研究卡」 | 研究卡 local_83da49c2（`v8-arch-gyo2-kernel-sync-apply-order`）已交 #489（推薦 C）；2026-12-11 使用者暫不決定，要「決策卡」整合取捨（Fable／high，`-1211-kernel-sync-decision-card`），看完再定 |
-| **Engine 的同步差分機制（集合複製）**：使用者核心「把底層機制建立起來」，不為單一 case；現在 Component 的同步方式、ack／基準 tick 由研究核實 | 使用者 2026-12-11（I4-ui Q4 續，`-1211-i4ui-q4-revealed-not-sent` 補充） | 研究卡（task_a4331d0a）提出，等使用者開始；不參考 master 網路算法與數據 |
+| **Engine 的同步差分機制（集合複製）**：使用者核心「把底層機制建立起來」，不為單一 case；現在 Component 的同步方式、ack／基準 tick 由研究核實 | 使用者 2026-12-11（I4-ui Q4 續，`-1211-i4ui-q4-revealed-not-sent` 補充） | 研究卡 local_84702ba8 已交 #493（推薦 Q1＝B 操作記錄、Q2＝A HitLog，約 38 h），等使用者定；不參考 master 網路算法與數據 |
+| **net 結構更新帶全部複製元件**：結構有變的實體會帶全部複製元件，replicon 只帶有變的；是否有意未查 | 同步差分研究 #493 第 3.6 節（2026-12-11） | 下次動 net 複製的卡先查是否有意 |
 | **渲染 D3 #480 完整重跑留下的（和 D3 無關）**：(1) `cp-phase-order-reversed` 等價突變（`Compose.hpp` 的 `operator[]` 讀寫同一個，反轉兩邊一起換；要守相位順序得把突變改到 `ComposePasses` 的相位迴圈）；(2) `vt-loader-unread` wrong_failure＝E3 後續 (1)（實際失敗在 `ShaderDataTests.cpp:60` 的 `REQUIRE(loaded.has_value())`）；(3) `render_mutations.json` 的 4 個 stale：`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`（gyo2 上本來就找不到） | 渲染 D 卡 D184 補充（2026-12-11），#480 合併時登記 | 下次動 render 突變目錄的卡一起整理 |
 | **Kernel 事件傳播 #481 完整重跑的 5 條 wrong_failure（基點就有）**：`td-adv-onremove-hooks-of-one-component-reversed`、`td-adv-onremove-only-first-hook-of-a-component`（測試從 KR 批 `934f34d83` 起印 `1/4`，expect 還是舊值）；`obs-unregistered-silent`（`if (false)` 進 else 取空指標 `entry->id`，SIGSEGV）；`we-j12-fetch-side-effect`、`ks-diks15-code-without-text`（macOS clang killed、Linux gcc 14 wrong_failure）。證據主 checkout `build/evidence/gyo2-kernel-event-propagation-full*/` | Kernel 事件傳播卡（2026-12-11），#481 合併時登記 | 下次動 kernel 突變目錄的卡（例：同步點順序若選 C 的實作卡） |
 | **Kernel 事件傳播卡建議的兩件**：(1) 三種 Kernel 診斷紀錄重複帶「從哪裡發出」的同一組欄位；(2) observer 查找每一跳都掃全部 observer | #481 合併前核准頁（2026-12-11） | (1) 下次動 Kernel 診斷；(2) 量到傳播成本時 |
