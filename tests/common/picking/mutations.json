@@ -256,8 +256,8 @@
     "研究 Q1＝A（picking-p1-declaration Q1、D6）"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "                if (IsDragPair(drag.entity, over.entity)) {\n                    events_.emplace_back(Dropped",
-   "replace": "                if (true) {\n                    events_.emplace_back(Dropped",
+   "find": "                if (IsDragPair(drag.entity, over.entity)) {\n                    events_.emplace_back(With(Head(pointer.id, input.location, over.entity),\n                        Dropped",
+   "replace": "                if (true) {\n                    events_.emplace_back(With(Head(pointer.id, input.location, over.entity),\n                        Dropped",
    "target": "gyo_picking_tests",
    "cases": "*[pk-not-onto-itself]*",
    "expect": "\\[pk-not-onto-itself\\]"
@@ -282,8 +282,8 @@
     "picking-p1-declaration D5"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "        for (const Hover& h : pointer.previousHovered) {\n            events_.emplace_back(PointerCancelled",
-   "replace": "        for (const Hover& h : pointer.hovered) {\n            events_.emplace_back(PointerCancelled",
+   "find": "        for (const Hover& h : pointer.previousHovered) {\n            events_.emplace_back(With(Head(pointer.id, input.location, h.entity),\n                PointerCancelled",
+   "replace": "        for (const Hover& h : pointer.hovered) {\n            events_.emplace_back(With(Head(pointer.id, input.location, h.entity),\n                PointerCancelled",
    "target": "gyo_picking_tests",
    "cases": "*[pk-cancel]*",
    "expect": "\\[pk-cancel\\]"
@@ -308,8 +308,8 @@
     "picking-p1-declaration D7"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": ".modifiers = input.modifiers});",
-   "replace": ".modifiers = {}});",
+   "find": ".modifiers = input.modifiers}));",
+   "replace": ".modifiers = {}}));",
    "target": "gyo_picking_tests",
    "cases": "*[pk-modifiers]*",
    "expect": "\\[pk-modifiers\\]"
@@ -412,8 +412,8 @@
     "picking-p1-declaration D10"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "                click->time = input.time;\n                click->count = press->count;\n                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),\n                    .button = input.button,\n                    .hit = h.hit,\n                    .duration = input.time - press->time,\n                    .count = press->count});",
-   "replace": "                click->time = input.time;\n                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),\n                    .button = input.button,\n                    .hit = h.hit,\n                    .duration = input.time - press->time,\n                    .count = click->count});",
+   "find": "                click->time = input.time;\n                click->count = press->count;\n                events_.emplace_back(With(Head(pointer.id, input.location, h.entity),\n                    PointerClicked{.button = input.button,\n                        .hit = h.hit,\n                        .duration = input.time - press->time,\n                        .count = press->count}));",
+   "replace": "                click->time = input.time;\n                events_.emplace_back(With(Head(pointer.id, input.location, h.entity),\n                    PointerClicked{.button = input.button,\n                        .hit = h.hit,\n                        .duration = input.time - press->time,\n                        .count = click->count}));",
    "target": "gyo_picking_tests",
    "cases": "*[pk-click-count-held]*",
    "expect": "\\[pk-click-count-held\\]"

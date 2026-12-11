@@ -58,6 +58,14 @@ bool IsDragPair(Kernel::EntityId dragged, Kernel::EntityId target) { return drag
 // The smaller depth first; a NaN depth sorts last, so the order stays strict (Bevy's FloatOrd).
 float DepthKey(float depth) { return std::isnan(depth) ? std::numeric_limits<float>::infinity() : depth; }
 
+// The event with its head: an event's own fields are set by name at the call, the head here, since a designated
+// initializer cannot name a base.
+template <class E>
+[[nodiscard]] E With(PointerEventHead head, E event) {
+    static_cast<PointerEventHead&>(event) = std::move(head);
+    return event;
+}
+
 } // namespace
 
 namespace detail {
@@ -196,7 +204,8 @@ private:
             if (HoversEntity(pointer.hovered, previous.entity)) {
                 continue;
             }
-            events_.emplace_back(PointerWentOut{.head = Head(pointer.id, location, previous.entity), .hit = previous.hit});
+            events_.emplace_back(With(Head(pointer.id, location, previous.entity),
+                PointerWentOut{.hit = previous.hit}));
             // Inner to outer, with the ancestors as they were when it was hovered.
             std::vector<Kernel::EntityId> chain{previous.entity};
             const auto* known = AncestorsIn(pointer.previousAncestry, previous.entity);
@@ -206,9 +215,9 @@ private:
                 if (Has(sentLeft, e) || Has(staying, e)) {
                     continue;
                 }
-                events_.emplace_back(PointerLeft{.head = Head(pointer.id, location, e),
-                    .hit = previous.hit,
-                    .directlyHovered = HoversEntity(pointer.previousHovered, e)});
+                events_.emplace_back(With(Head(pointer.id, location, e),
+                    PointerLeft{.hit = previous.hit,
+                        .directlyHovered = HoversEntity(pointer.previousHovered, e)}));
                 sentLeft.push_back(e);
             }
             for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
@@ -220,10 +229,10 @@ private:
                 button.draggingOver.erase(over);
                 for (const Drag& drag : button.dragging) {
                     if (IsDragPair(drag.entity, previous.entity)) {
-                        events_.emplace_back(DragLeft{.head = Head(pointer.id, location, previous.entity),
-                            .button = ButtonAt(b),
-                            .dragged = drag.entity,
-                            .hit = previous.hit});
+                        events_.emplace_back(With(Head(pointer.id, location, previous.entity),
+                            DragLeft{.button = ButtonAt(b),
+                                .dragged = drag.entity,
+                                .hit = previous.hit}));
                     }
                 }
             }
@@ -254,10 +263,10 @@ private:
                 button.draggingOver.push_back(current);
                 for (const Drag& drag : button.dragging) {
                     if (IsDragPair(drag.entity, current.entity)) {
-                        events_.emplace_back(DragEntered{.head = Head(pointer.id, location, current.entity),
-                            .button = ButtonAt(b),
-                            .dragged = drag.entity,
-                            .hit = current.hit});
+                        events_.emplace_back(With(Head(pointer.id, location, current.entity),
+                            DragEntered{.button = ButtonAt(b),
+                                .dragged = drag.entity,
+                                .hit = current.hit}));
                     }
                 }
             }
@@ -272,12 +281,13 @@ private:
                 if (Has(sentEntered, *it) || Has(wasEntered, *it)) {
                     continue;
                 }
-                events_.emplace_back(PointerEntered{.head = Head(pointer.id, location, *it),
-                    .hit = current.hit,
-                    .directlyHovered = HoversEntity(pointer.hovered, *it)});
+                events_.emplace_back(With(Head(pointer.id, location, *it),
+                    PointerEntered{.hit = current.hit,
+                        .directlyHovered = HoversEntity(pointer.hovered, *it)}));
                 sentEntered.push_back(*it);
             }
-            events_.emplace_back(PointerWentOver{.head = Head(pointer.id, location, current.entity), .hit = current.hit});
+            events_.emplace_back(With(Head(pointer.id, location, current.entity),
+                PointerWentOver{.hit = current.hit}));
         }
     }
 
@@ -319,10 +329,10 @@ private:
             if (click->count < std::numeric_limits<std::uint8_t>::max()) {
                 ++click->count;
             }
-            events_.emplace_back(PointerPressed{.head = Head(pointer.id, input.location, h.entity),
-                .button = input.button,
-                .hit = h.hit,
-                .count = click->count});
+            events_.emplace_back(With(Head(pointer.id, input.location, h.entity),
+                PointerPressed{.button = input.button,
+                    .hit = h.hit,
+                    .count = click->count}));
             const detail::Press press{
                 .entity = h.entity, .location = input.location, .time = input.time, .hit = h.hit, .count = click->count};
             auto pressing = std::ranges::find(button.pressing, h.entity, &detail::Press::entity);
@@ -348,22 +358,22 @@ private:
                 }
                 click->time = input.time;
                 click->count = press->count;
-                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),
-                    .button = input.button,
-                    .hit = h.hit,
-                    .duration = input.time - press->time,
-                    .count = press->count});
+                events_.emplace_back(With(Head(pointer.id, input.location, h.entity),
+                    PointerClicked{.button = input.button,
+                        .hit = h.hit,
+                        .duration = input.time - press->time,
+                        .count = press->count}));
             }
-            events_.emplace_back(PointerReleased{
-                .head = Head(pointer.id, input.location, h.entity), .button = input.button, .hit = h.hit});
+            events_.emplace_back(With(Head(pointer.id, input.location, h.entity),
+                PointerReleased{.button = input.button, .hit = h.hit}));
         }
         for (const Drag& drag : button.dragging) {
             for (const Hover& over : button.draggingOver) {
                 if (IsDragPair(drag.entity, over.entity)) {
-                    events_.emplace_back(Dropped{.head = Head(pointer.id, input.location, over.entity),
-                        .button = input.button,
-                        .dropped = drag.entity,
-                        .hit = over.hit});
+                    events_.emplace_back(With(Head(pointer.id, input.location, over.entity),
+                        Dropped{.button = input.button,
+                            .dropped = drag.entity,
+                            .hit = over.hit}));
                 }
             }
             EndDrag(pointer, input, input.button, drag, false);
@@ -386,10 +396,10 @@ private:
                 const Math::Vec2 start = press.location.position;
                 button.dragging.push_back({.entity = press.entity, .start = start, .latest = start});
                 std::erase_if(button.clicking, [&](const ClickCount& c) { return c.entity == press.entity; });
-                events_.emplace_back(DragStarted{.head = Head(pointer.id, input.location, press.entity),
-                    .button = ButtonAt(b),
-                    .hit = press.hit,
-                    .modifiers = input.modifiers});
+                events_.emplace_back(With(Head(pointer.id, input.location, press.entity),
+                    DragStarted{.button = ButtonAt(b),
+                        .hit = press.hit,
+                        .modifiers = input.modifiers}));
                 // The hovered entities become targets now, so the Over step sends no second DragEnter (Bevy
                 // events.rs:1197-1206).
                 for (const Hover& h : pointer.hovered) {
@@ -400,10 +410,10 @@ private:
                         *over = h;
                     }
                     if (IsDragPair(press.entity, h.entity)) {
-                        events_.emplace_back(DragEntered{.head = Head(pointer.id, input.location, h.entity),
-                            .button = ButtonAt(b),
-                            .dragged = press.entity,
-                            .hit = h.hit});
+                        events_.emplace_back(With(Head(pointer.id, input.location, h.entity),
+                            DragEntered{.button = ButtonAt(b),
+                                .dragged = press.entity,
+                                .hit = h.hit}));
                     }
                 }
             }
@@ -412,24 +422,24 @@ private:
                 if (delta.x == 0.0F && delta.y == 0.0F) {
                     continue;
                 }
-                events_.emplace_back(Dragged{.head = Head(pointer.id, input.location, drag.entity),
-                    .button = ButtonAt(b),
-                    .distance = position - drag.start,
-                    .delta = delta});
+                events_.emplace_back(With(Head(pointer.id, input.location, drag.entity),
+                    Dragged{.button = ButtonAt(b),
+                        .distance = position - drag.start,
+                        .delta = delta}));
                 drag.latest = position;
                 for (const Hover& h : pointer.hovered) {
                     if (IsDragPair(drag.entity, h.entity)) {
-                        events_.emplace_back(DraggedOver{.head = Head(pointer.id, input.location, h.entity),
-                            .button = ButtonAt(b),
-                            .dragged = drag.entity,
-                            .hit = h.hit});
+                        events_.emplace_back(With(Head(pointer.id, input.location, h.entity),
+                            DraggedOver{.button = ButtonAt(b),
+                                .dragged = drag.entity,
+                                .hit = h.hit}));
                     }
                 }
             }
         }
         for (const Hover& h : pointer.hovered) {
             events_.emplace_back(
-                PointerMoved{.head = Head(pointer.id, input.location, h.entity), .hit = h.hit, .delta = input.delta});
+                With(Head(pointer.id, input.location, h.entity), PointerMoved{.hit = h.hit, .delta = input.delta}));
         }
     }
 
@@ -445,23 +455,24 @@ private:
             ClearGesture(button);
         }
         for (const Hover& h : pointer.previousHovered) {
-            events_.emplace_back(PointerCancelled{.head = Head(pointer.id, input.location, h.entity), .hit = h.hit});
+            events_.emplace_back(With(Head(pointer.id, input.location, h.entity),
+                PointerCancelled{.hit = h.hit}));
         }
     }
 
     // DragEnd, then a DragLeave to each target (Bevy events.rs:1140-1160).
     void EndDrag(const PointerState& pointer, const PointerInput& input, PointerButton buttonId, const Drag& drag,
         bool cancelled) {
-        events_.emplace_back(DragEnded{.head = Head(pointer.id, input.location, drag.entity),
-            .button = buttonId,
-            .distance = drag.latest - drag.start,
-            .cancelled = cancelled});
+        events_.emplace_back(With(Head(pointer.id, input.location, drag.entity),
+            DragEnded{.button = buttonId,
+                .distance = drag.latest - drag.start,
+                .cancelled = cancelled}));
         for (const Hover& over : ButtonOf(pointer, buttonId).draggingOver) {
             if (IsDragPair(drag.entity, over.entity)) {
-                events_.emplace_back(DragLeft{.head = Head(pointer.id, input.location, over.entity),
-                    .button = buttonId,
-                    .dragged = drag.entity,
-                    .hit = over.hit});
+                events_.emplace_back(With(Head(pointer.id, input.location, over.entity),
+                    DragLeft{.button = buttonId,
+                        .dragged = drag.entity,
+                        .hit = over.hit}));
             }
         }
     }

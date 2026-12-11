@@ -37,7 +37,7 @@ std::string Word(const PickingEvent& event) {
     return std::visit(
         [](const auto& e) -> std::string {
             using T = std::decay_t<decltype(e)>;
-            const std::string t = Id(e.head.target);
+            const std::string t = Id(e.target);
             if constexpr (std::is_same_v<T, PointerWentOver>) {
                 return "Over(" + t + ")";
             } else if constexpr (std::is_same_v<T, PointerWentOut>) {
@@ -162,9 +162,9 @@ TEST_CASE("[pk-enter-leave] Enter and Leave follow Bevy's enter_leave_events ste
         std::vector<std::string> out;
         for (const PickingEvent& event : events) {
             if (const auto* enter = std::get_if<PointerEntered>(&event)) {
-                out.push_back("Enter(" + Id(enter->head.target) + (enter->directlyHovered ? " in)" : " out)"));
+                out.push_back("Enter(" + Id(enter->target) + (enter->directlyHovered ? " in)" : " out)"));
             } else if (const auto* leave = std::get_if<PointerLeft>(&event)) {
-                out.push_back("Leave(" + Id(leave->head.target) + (leave->directlyHovered ? " in)" : " out)"));
+                out.push_back("Leave(" + Id(leave->target) + (leave->directlyHovered ? " in)" : " out)"));
             }
         }
         return out;
@@ -209,8 +209,8 @@ TEST_CASE("[pk-siblings] Between siblings the parent gets no Enter or Leave, but
             .lookup = rig.lookup,
             .settings = rig.settings});
     CHECK(Words(events) == W{"Out(1)", "Leave(1)", "Enter(2)", "Over(2)"});
-    CHECK(std::get<PointerWentOut>(events[0]).head.path == std::vector<Kernel::EntityId>{3, 9});
-    CHECK(std::get<PointerWentOver>(events[3]).head.path == std::vector<Kernel::EntityId>{3, 9});
+    CHECK(std::get<PointerWentOut>(events[0]).path == std::vector<Kernel::EntityId>{3, 9});
+    CHECK(std::get<PointerWentOver>(events[3]).path == std::vector<Kernel::EntityId>{3, 9});
 }
 
 TEST_CASE("[pk-hover-order] In a frame: Out, Leave, DragLeave, then DragEnter, Enter, Over") {
@@ -462,7 +462,7 @@ TEST_CASE("[pk-path] path: parent first, root last; it ends where an ancestor re
                 .hits = std::vector<PointerHits>{Rig::HitsOf(kMouse, {}, {e})},
                 .lookup = rig.lookup,
                 .settings = rig.settings});
-        return std::get<PointerWentOver>(events.back()).head.path;
+        return std::get<PointerWentOver>(events.back()).path;
     };
     CHECK(overPath(1) == std::vector<Kernel::EntityId>{2, 3});
     rig.parent[3] = 2; // 2 and 3 name each other
