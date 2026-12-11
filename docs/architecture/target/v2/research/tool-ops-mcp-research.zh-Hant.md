@@ -1,6 +1,6 @@
 # 工具的操作層、MCP 服務與 `tool_shell` 的形狀：研究（`v8-arch-gyo2-tool-ops-mcp`）
 
-2026-12-11 新建。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1211-490-hold-tool-ops-research`）。作者 Opus 5.5／high。**只研究、不改程式**；要使用者決定的問題在第 10 節。
+2026-12-11 新建；同日**修訂 1**（使用者對第 10 節的決定，見文末；第 0～11 節是研究原文，不改寫）。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1211-490-hold-tool-ops-research`）。作者 Opus 5.5／high。**只研究、不改程式**；要使用者決定的問題在第 10 節。
 
 查證等級分三種。**源碼**：本機 `~/Code/GitHome`，附檔名與行號，路徑從各 repo 的根算起；Godot `94fc09c`、Bevy `6a911653f`、Goxel `33be5c8e`。**GYO 源碼**：本 worktree，`gyo2` `4bcdcd48a`；PR #490 讀分支 `claude/gyo2-tools-voxel-map` 的 head `e65d82955`（寫 `#490:` 開頭）；master 寫 `M:`（`git show origin/master:<path>`）。**公開文件**：Blender、Unreal、MCP 規格與 SDK，附 URL 與查證日期，標「未讀源碼」。
 
@@ -449,3 +449,50 @@ Result<void, GYO::Engine::Operation::OperationError> AddOperations(GYO::Engine::
 - 主視窗的 runner 閒置時會不會阻塞（影響「有視窗」模式的請求要不要喚醒），未確認（第 6.3 節）。
 - 工時是估計：沒有寫任何程式，沒有建置或跑測試。
 - 遊戲端目前沒有除錯主控台；「遊戲也用得上」是依別家（Godot `UndoRedo`、Bevy BRP）推的需求，不是 gyo2 已有的 Feature。
+
+---
+
+## 修訂 1（2026-12-11，使用者的決定）
+
+**出處**：使用者本人，side chat「逐項決策」轉主會話，主會話讀 side chat transcript 核對原話；HANDOFF `v8-arch-gyo2-1211-tool-shell-command-layer`（`gyo2` `6bb3d4d16`）。
+
+**原話**（依序）：「MCP先不急，我想的是做一個shell 可以對接 工具也可以對接MCP」→（side chat 整理：#490 的 `tool_shell` 改名 `tool_window`、命令層這一輪做、MCP 之後；問了名字、Q2、「工具之間可否共用函式庫」）→「叫 shell，放 Engine，可以共用函式庫」。
+
+使用者說的只有這兩句。下表把「使用者說的」和「side chat 整理、使用者接著回答時沒有異議的」分開寫（照 HANDOFF 該列的規則對照）。
+
+### 修訂 1.1 決定
+
+| 題 | 決定 | 來源 | 和第 9、10 節的差別 |
+|---|---|---|---|
+| 附帶確認（第 2.2 節） | 卡片的讀法成立：**工具之間可以共用函式庫**；P-c 保留，#490 的共用外殼成立 | 使用者說的（「可以共用函式庫」） | 無 |
+| Q1 | **B 的變形**：#490 的 `tool_shell` 改名 `tool_window`（內容不動）＋命令層；MCP adapter 不在這一輪 | 改名是 side chat 的整理，使用者以它為前提選了名字，沒有異議 | B 原本是三塊，這一輪只做兩塊 |
+| 命令層的名字 | **`shell`**，不用卡片的 `operation` | 使用者說的（「叫 shell」） | 第 5.2 節的名字作廢 |
+| Q2 | **A**：Engine 的選用 Module **`engine/modules/shell`**（`library_only`、`default=no`，依賴 `base`、`json`） | 使用者說的（「放 Engine」）；路徑與屬性照第 5.2 節 | 位置同推薦，目錄名改 `shell` |
+| Q3 | **C**：MCP 先不做；命令層的參數描述做成**能轉 JSON Schema** 的形，之後接 MCP 只加 adapter | 「MCP先不急」是使用者說的；「參數描述要能轉 JSON Schema」是 side chat 的整理，沒有異議 | 推薦是 A（先做 stdio），改成 C |
+| Q4 | **待定**：`tool_window` 放哪、Plugin 的詞怎麼補，使用者未答（side chat 在問） | — | 第 10 節 Q4 的三個選項照舊 |
+
+### 修訂 1.2 對研究原文的影響（卡片判，照決定推，可推翻）
+
+- **使用者的核心**（開頭那句）不變。使用者的「shell」＝命令直譯器：每個操作登記一次（名字＋參數描述＋處理函式），鍵盤、CLI、測試都經它，MCP 之後只是再接一個前端。這正是第 5 節的「操作層」，第 1 節例子裡的「ShellModule」也指它，不是 #490 的視窗外殼。
+- **名字**：第 5.2、5.3、8 節的 `operation` 一律讀成 `shell`：目錄 `engine/modules/shell`、namespace `GYO::Engine::Shell`、target `GYO::Shell`（照 `rebuild-naming.zh-Hant.md` N14、N17 從目錄名推）。撞名查過：`gyo2` `6bb3d4d16` 的 `engine/`、`plugins/`、`tools/` 裡，「shell」只出現在 Windows 的系統函式庫（`engine/core/os/CMakeLists.txt:32` 的 `shell32`、`src/sys/windows/Console.cpp:20` 的 `<shellapi.h>`、`Platform.cpp:41` 的註解），以及 `tools/audio_editor/src/gui/EditorWindow.cpp:2` 註解裡的「the shell」（指 `window` 的視窗外殼）。沒有型別或目錄同名。#490 改名後，「shell」在 gyo2 只指命令層；那行註解在 #490 改名時一併改。
+- **第 5.3 節的草案**：形狀不變，namespace 換成 `GYO::Engine::Shell`。`InputSchema`（參數描述 → JSON Schema 2020-12）**這一輪要做**，是 Q3＝C 的條件，不是 MCP 的一部分；`Parameter` 的欄位（型別、必填、choices、預設值）已經夠轉 JSON Schema，第 6.1 節列的 MCP tool 欄位（`name`、`inputSchema`、`annotations`）可以從 `OperationInfo`（型別名在事前宣告時定）一對一推出，`Effect` 對 `annotations` 的 `readOnlyHint`／`destructiveHint`。
+- **第 6 節（MCP）**：保留為之後接 adapter 時的參考，這一輪不做。第 6.4 節的 `engine/modules/mcp` 不建。第 11 節裡三條 MCP 的未確認事項（client 的協議版本、conformance 套件、stdio 頁的 stdout 規則）留到那時再查。
+- **第 7 節的選項表**：B 欄的「MCP adapter」那一列移到之後。
+- **第 8 節（voxel 示範）**：操作表照舊（名字前綴 `voxel.` 不變），前端這一輪是 GUI、CLI、測試三個；第 8.3 節「AI 經 MCP 畫一面牆」是之後的樣子。第 8.4 節「測試：…MCP 逐行」那項拿掉。
+- **工時**（第 9 節的估計，沒寫程式，未驗證）：
+
+| 項目 | 研究原文 | 修訂 1 |
+|---|---|---|
+| #490 改名 `tool_window` | 2～3 h | 2～3 h（等 Q4 定了一起做） |
+| `shell` Module（原 `operation`，含 JSON Schema 轉換） | 12～16 h | 12～16 h |
+| `mcp` Module | 14～20 h | 這一輪不做 |
+| voxel_map_editor 的命令表 | 8～12 h | 7～11 h（少 MCP 的測試） |
+| audio_editor 的命令表 | 4～6 h | 4～6 h |
+| 合計（新程式） | 38～54 h | 23～33 h |
+
+- **先後**（卡片判）：#490 改名（等 Q4）→ `shell` 的事前宣告與動工前核准（公開介面，上段；要另開卡，使用者還沒說開卡）→ voxel、audio 的命令表 → MCP 之後。T3 在 #490 合併後就可以開工，`shell` 合併後再補表。
+
+### 修訂 1.3 還沒定的
+
+- **Q4**：`tool_window` 放哪（第 10 節 A／B／C）。
+- **`shell` Module 的開卡**：誰寫事前宣告、何時開，使用者還沒說。

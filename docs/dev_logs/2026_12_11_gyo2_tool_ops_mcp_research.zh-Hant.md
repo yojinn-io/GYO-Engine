@@ -29,3 +29,20 @@ Owner：研究卡「工具的操作層與 MCP」（GYO2 重建主會話開出，
 ## 時間
 
 約 3 h（估 4～6 h）。
+
+## 修訂 1（2026-12-11）
+
+**前提**：主會話轉來使用者對研究頁第 10 節的決定（HANDOFF `v8-arch-gyo2-1211-tool-shell-command-layer`，`gyo2` `6bb3d4d16`）。原話：「MCP先不急，我想的是做一個shell 可以對接 工具也可以對接MCP」→「叫 shell，放 Engine，可以共用函式庫」。
+
+**做了什麼**：在研究頁文末加「修訂 1」，第 0～11 節原文不改寫，只在開頭加一句指向修訂。修訂裡把「使用者說的」和「side chat 整理、使用者沒有異議的」分開寫。查了 `shell` 在 `gyo2` 的 `engine/`、`plugins/`、`tools/` 有沒有撞名。
+
+**發現**：只有 Windows 系統函式庫（`shell32`、`<shellapi.h>`）和 audio_editor 一行註解裡的「the shell」（指視窗外殼）；沒有同名的型別或目錄。#490 改名 `tool_window` 後，「shell」在 gyo2 只指命令層。
+
+**結論**：
+- 共用函式庫可以。
+- Q1＝B 的變形：`tool_shell` 改名 `tool_window`，命令層叫 `shell`。
+- Q2＝A：放 `engine/modules/shell`。
+- Q3＝C：MCP 先不做，參數描述要能轉 JSON Schema。
+- Q4 待定。
+- 這一輪的新程式估計從 38～54 h 降到 23～33 h（沒寫程式，未驗證）。
+- `shell` 是公開介面，要另開卡寫事前宣告；使用者還沒說要開卡。
