@@ -42,9 +42,10 @@ const MeshRenderOptions& OptionsOf(const MeshRenderOptions* given) {
     return given != nullptr ? *given : defaults;
 }
 
-// The model-space matrix of every node: the entity's SkinPose when it fits the model, else the rest pose.
-std::vector<Math::Matrix4> NodesOf(const Model::ModelData& model, const Render::SkinPose* pose) {
-    if (pose != nullptr && pose->nodes.size() == model.nodes.size()) return pose->nodes;
+// The model-space matrix of every node: posed (a SkinPose's or a PreviousSkinPose's nodes) when it fits the model, else
+// the rest pose.
+std::vector<Math::Matrix4> NodesOf(const Model::ModelData& model, const std::vector<Math::Matrix4>* posed) {
+    if (posed != nullptr && posed->size() == model.nodes.size()) return *posed;
     std::vector<Model::LocalTransform> local(model.nodes.size());
     Model::RestPose(model.nodes, local);
     std::vector<Math::Matrix4> nodes(model.nodes.size());
@@ -147,7 +148,8 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         item.castsShadows = notCasters.Get(id) == nullptr;
         item.receivesShadows = notReceivers.Get(id) == nullptr;
         if (const Render::Aabb* box = bounds.Get(id)) item.worldBounds = Math::TransformBox(g->matrix, box->local);
-        const std::vector<Math::Matrix4> nodes = NodesOf(*model, poses.Get(id));
+        const Render::SkinPose* pose = poses.Get(id);
+        const std::vector<Math::Matrix4> nodes = NodesOf(*model, pose != nullptr ? &pose->nodes : nullptr);
         item.world = Render::PlaceMesh(g->matrix, mesh, nodes);
         if (mesh.skin != Model::kNoSkin && mesh.skin < model->skins.size()) {
             item.vertices = Render::SkinVertices(*model, mesh, nodes);
@@ -170,6 +172,38 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
     if (link->status != nullptr) {
         link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());
         link->status->SetMaterials(std::move(report));
+    }
+    return {};
+}
+
+// Where this frame's mesh items were the frame before, for a TAA camera's motion prepass (render-pipeline D declaration
+// 3.3 point 5; Extracted3dItem::previousWorld, previousVertices), only while the source has a camera with
+// TemporalAntiAliasing (world_render keeps the Previous* components in step then alone): an item's world by its
+// entity's PreviousGlobalTransform, its nodes by its PreviousSkinPose (else its SkinPose's), and a skinned item's
+// vertices by that pose. A System of its own after the meshes, as Bevy reads PreviousGlobalTransform beside them
+// (bevy_pbr/src/render/mesh.rs:1816-1827, extract_meshes_for_cpu_building).
+SystemResult ExtractPreviousMeshes3d(Kernel::Extract<Kernel::Read<Render::TemporalAntiAliasing>> taas,
+                                     Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
+                                     Kernel::Extract<Kernel::Read<Render::SkinPose>> poses,
+                                     Kernel::Extract<Kernel::Read<Render::PreviousGlobalTransform>> previousGlobals,
+                                     Kernel::Extract<Kernel::Read<Render::PreviousSkinPose>> previousPoses,
+                                     Kernel::ExtractRes<WorldAsset::AssetView> assets, Kernel::ResMut<Render::Extracted3dItems> out) {
+    if (taas.Count() == 0) return {};
+    const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
+    for (Render::Extracted3dItem& item : out.Get().items) {
+        const Kernel::EntityId id{item.entity};
+        const Render::PreviousGlobalTransform* previous = previousGlobals.Get(id);
+        const Render::PreviousSkinPose* previousPose = previousPoses.Get(id);
+        const Render::Mesh3d* m = meshes.Get(id);
+        if ((previous == nullptr && previousPose == nullptr) || m == nullptr) continue;
+        const Model::ModelData* model = Render::ResolveModel(m->model, view).data;
+        if (model == nullptr || m->mesh >= model->meshes.size()) continue;
+        const Model::Mesh& mesh = model->meshes[m->mesh];
+        const Render::SkinPose* pose = poses.Get(id);
+        const std::vector<Math::Matrix4> previousNodes =
+            NodesOf(*model, previousPose != nullptr ? &previousPose->nodes : (pose != nullptr ? &pose->nodes : nullptr));
+        if (previous != nullptr) item.previousWorld = Render::PlaceMesh(previous->matrix, mesh, previousNodes);
+        if (previousPose != nullptr && item.mesh == Render::MeshId{}) item.previousVertices = Render::SkinVertices(*model, mesh, previousNodes);
     }
     return {};
 }
@@ -202,7 +236,8 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
                            Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers, Kernel::ExtractRes<Render::GlobalAmbientLight> global,
                            Kernel::Extract<Kernel::Read<Render::CascadeShadowConfig>> cascadeConfigs,
                            Kernel::Extract<Kernel::Read<Render::ShadowFilteringMethod>> filtering,
-                           Kernel::ExtractRes<Render::DirectionalLightShadowMap> shadowMap, Kernel::ResMut<Render::ExtractedLights> out) {
+                           Kernel::ExtractRes<Render::DirectionalLightShadowMap> shadowMap,
+                           Kernel::ExtractRes<Render::PointLightShadowMap> pointShadowMap, Kernel::ResMut<Render::ExtractedLights> out) {
     Render::ExtractedLights lights;
     const auto layersOf = [&](const Kernel::EntityId id) {
         const Render::RenderLayers* l = layers.Get(id);
@@ -224,6 +259,7 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
         lights.cameras.push_back(Render::CameraAmbient{id, Render::AmbientOf(light.color, light.brightness)});
     });
     lights.shadowMapSize = Render::ShadowMapSizeOf(shadowMap.Present() ? shadowMap->size : Render::DirectionalLightShadowMap{}.size);
+    lights.pointShadowMapSize = Render::ShadowMapSizeOf(pointShadowMap.Present() ? pointShadowMap->size : Render::PointLightShadowMap{}.size);
     filtering.ForEach([&](const Kernel::EntityId id, const Render::ShadowFilteringMethod& method) {
         lights.filtering.push_back(Render::CameraShadowFiltering{id, method.method});
     });
@@ -231,9 +267,10 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
     return {};
 }
 
-// The directional lights' shadows (C declaration 2.3 points 4 and 5; Shadows.hpp): each 3D camera's plan, the shadow
-// array the frame needs (taken from render_world's RenderTargetCache), and one depth-only pass per cascade in the
-// camera's Prepass.
+// The lights' shadows (C declaration 2.3 points 4 and 5, 3.3 points 2 to 5; Shadows.hpp): each 3D camera's plan of its
+// directional lights and the frame's plan of its point and spot lights, the shadow array and the point shadows the
+// frame needs (taken from render_world's RenderTargetCache), one depth-only pass per cascade in the camera's Prepass,
+// and one per point light's face and spot light before the cameras (the cameras share them).
 SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
                                Kernel::Res<Render::ExtractedLights> lights, Kernel::ResMut<Render::ShadowMaps> maps,
                                Kernel::ResMut<Render::RenderTargetCache> cache, Kernel::ResMut<Render::RenderTextures> textures,
@@ -242,10 +279,15 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
     Render::CameraPasses& slots = passes.Get();
     shadow.cameras.clear();
     for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights));
-    const std::uint32_t layers = Render::ShadowLayersNeeded(shadow.cameras);
-    shadow.directional.reset();
-    if (layers == 0) return {};
-    shadow.directional = cache.Get().Take(textures.Get(), Render::ShadowArrayDesc(lights->shadowMapSize, layers));
+    const std::uint32_t cascadeLayers = Render::ShadowLayersNeeded(shadow.cameras);
+    shadow.punctual = Render::PlanPunctualShadows(cameras->cameras, *lights, cascadeLayers);
+    const std::uint32_t layers = cascadeLayers + shadow.punctual.spotLayers;
+    shadow.array.reset();
+    shadow.cubes.reset();
+    if (layers != 0) shadow.array = cache.Get().Take(textures.Get(), Render::ShadowArrayDesc(lights->shadowMapSize, layers));
+    if (shadow.punctual.cubes != 0) {
+        shadow.cubes = cache.Get().Take(textures.Get(), Render::PointShadowsDesc(lights->pointShadowMapSize, shadow.punctual.cubes));
+    }
     for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size(); ++i) {
         // The camera's position: the level of detail its meshes' shadows pick (ShadowPassFor).
         const std::optional<Math::Matrix4> worldFromView = Math::Inverse(cameras->cameras[i].view.viewFromWorld);
@@ -254,9 +296,18 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
             const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, light.lightFromWorld);
             for (std::uint32_t c = 0; c < light.cascades.size(); ++c) {
                 slots.byCamera[i][Render::CameraPhase::Prepass].push_back(
-                    Render::ShadowPassFor(casters, items->materials, light.cascades[c], *shadow.directional, light.firstLayer + c, lodPosition,
+                    Render::ShadowPassFor(casters, items->materials, light.cascades[c], *shadow.array, light.firstLayer + c, lodPosition,
                                           items->visibilityRanges));
             }
+        }
+    }
+    for (const Render::PlannedPunctualShadow& light : shadow.punctual.lights) {
+        // In the world's space: a point or spot light's views are culled by its range's sphere and their frusta.
+        const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, Math::Matrix4{});
+        const Render::TextureId target = light.kind == Render::LightKind::Point ? *shadow.cubes : *shadow.array;
+        for (std::size_t v = 0; v < light.views.size(); ++v) {
+            slots.beforeCameras.push_back(Render::ShadowPassFor(casters, items->materials, light.views[v], Math::Sphere{light.position, light.range},
+                                                                target, light.layers[v], shadow.punctual.lodPosition, items->visibilityRanges));
         }
     }
     return {};
@@ -270,17 +321,21 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
     Render::Queued3dDraws& handed = queued.Get();
     std::uint64_t dropped = 0;
     std::uint64_t ssaoSkipped = 0;
+    std::uint64_t taaSkipped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
         const Render::ExtractedCamera& camera = cameras->cameras[i];
+        if (camera.taaSkipped) ++taaSkipped;
         const std::span<const Render::Queued3dDraw> forCamera =
             i < handed.byCamera.size() ? std::span<const Render::Queued3dDraw>(handed.byCamera[i]) : std::span<const Render::Queued3dDraw>{};
-        std::optional<Render::Pass3D> pass = Render::Queue3d(camera, items->items, items->materials, forCamera, items->visibilityRanges);
+        Render::PreviousGeometry previous;
+        std::optional<Render::Pass3D> pass = Render::Queue3d(camera, items->items, items->materials, forCamera, items->visibilityRanges, &previous);
         if (!pass) continue;
-        pass->lighting = Render::LightsFor(camera, *lights, dropped);
-        if (maps->directional && i < maps->cameras.size()) Render::ApplyShadows(pass->lighting, maps->cameras[i], *maps->directional);
+        pass->lighting = Render::LightsFor(camera, *lights, dropped, maps->punctual.shadows);
+        if (maps->array && i < maps->cameras.size()) Render::ApplyShadows(pass->lighting, maps->cameras[i], *maps->array);
+        Render::ApplyPunctualShadowMaps(pass->lighting, maps->array, maps->cubes);
         // The prepass and SSAO (C declaration 5.3 points 3 and 4; Prepass.hpp): in the Prepass phase after the shadows,
         // the 3D pass keeping the prepass's depth and reading the occlusion.
-        if (std::optional<Render::PassDepth> prepass = Render::PrepassOf(camera, *pass)) {
+        if (std::optional<Render::PassDepth> prepass = Render::PrepassOf(camera, *pass, std::move(previous))) {
             std::vector<Render::PassCompute> ssao = Render::SsaoPasses(shaders.Get(), camera);
             slots.byCamera[i][Render::CameraPhase::Prepass].push_back(std::move(*prepass));
             if (!ssao.empty()) pass->lighting.ambientOcclusion = camera.ssaoPictures->occlusion;
@@ -299,7 +354,9 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
     if (link->status != nullptr) {
         link->status->SetLightsDropped(dropped);
         link->status->SetShadowCascadesDropped(cascadesDropped);
+        link->status->SetShadowMapsDropped(maps->punctual.dropped);
         link->status->SetSsaoSkipped(ssaoSkipped);
+        link->status->SetTaaSkipped(taaSkipped);
     }
     return {};
 }
@@ -348,6 +405,14 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     rangesMount.after.push_back(ExtractMeshes3dSystem{});
     rangesExtract.mounts.push_back(std::move(rangesMount));
     r.AddSystem<&ExtractVisibilityRanges3d>(std::move(rangesExtract));
+    Kernel::SystemOptions previousExtract;
+    previousExtract.name = "ExtractPreviousMeshes3d";
+    Kernel::Mount previousMount;
+    previousMount.schedule = std::string(RenderWorld::kExtractSchedule);
+    previousMount.stage = std::string(RenderWorld::kExtractSchedule);
+    previousMount.after.push_back(ExtractMeshes3dSystem{});
+    previousExtract.mounts.push_back(std::move(previousMount));
+    r.AddSystem<&ExtractPreviousMeshes3d>(std::move(previousExtract));
 
     Kernel::SystemOptions lightsExtract;
     lightsExtract.name = "ExtractLights";

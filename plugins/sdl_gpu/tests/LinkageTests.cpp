@@ -209,13 +209,16 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     std::vector<Stage> depthPixel;
     std::vector<Stage> depthDitherPixel;
     std::vector<Stage> prepassPixel;
+    std::vector<Stage> motionVertex;
+    std::vector<Stage> motionPixel;
+    std::vector<Stage> motionStaticPixel;
     std::vector<Stage> skyVertex;
     std::vector<Stage> skyPixel;
     gPaired.clear();
     AddEmbedded(fullscreenVertex, {Abi::kFullscreenVertexSource});
-    AddEmbedded(fullscreenPixel, {Abi::kTonemappingFragmentSource, Abi::kCopyFragmentSource, Abi::kFxaaFragmentSource,
+    AddEmbedded(fullscreenPixel, {Abi::kTonemappingFragmentSource, Abi::kCopyFragmentSource, Abi::kOutputLinearFragmentSource, Abi::kFxaaFragmentSource, Abi::kTaaFragmentSource,
                                   Abi::kBloomDownsampleFragmentSource, Abi::kBloomUpsampleFragmentSource});
-    AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position", "test_depth_equal"}, Fragment);
+    AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position", "test_depth_equal", "test_motion_bytes"}, Fragment);
     AddEmbedded(vertex2D, {Abi::kPass2DVertexSource});
     AddEmbedded(pixel2D, {Abi::kPass2DFragmentSource, Abi::kPass2DLinearFragmentSource});
     AddEmbedded(vertex3D, {Abi::kMesh3DVertexSource, Abi::kParticleBillboardVertexSource, Abi::kParticleVelocityVertexSource, Abi::kTrailVertexSource,
@@ -236,6 +239,11 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     AddEmbedded(depthPixel, {Abi::kDepthFragmentSource});
     AddEmbedded(depthDitherPixel, {Abi::kDepthDitherFragmentSource});
     AddEmbedded(prepassPixel, {Abi::kPrepassNormalFragmentSource, Abi::kPrepassNormalDitherFragmentSource});
+    AddEmbedded(motionVertex, {Abi::kPrepassMotionVertexSource, Abi::kPrepassMotionDitherVertexSource});
+    AddEmbedded(motionPixel, {Abi::PrepassMotionFragmentSource(false, false, false), Abi::PrepassMotionFragmentSource(false, false, true),
+                              Abi::PrepassMotionFragmentSource(true, false, false), Abi::PrepassMotionFragmentSource(true, false, true)});
+    AddEmbedded(motionStaticPixel, {Abi::PrepassMotionFragmentSource(false, true, false), Abi::PrepassMotionFragmentSource(false, true, true),
+                                    Abi::PrepassMotionFragmentSource(true, true, false), Abi::PrepassMotionFragmentSource(true, true, true)});
     AddEmbedded(skyVertex, {Abi::kSkyboxVertexSource});
     AddEmbedded(skyPixel, {Abi::kSkyboxFragmentSource, Abi::kSkyboxLinearFragmentSource});
     // Every embedded shader of a graphics pipeline is in some pair: a new one the table leaves out fails here.
@@ -258,22 +266,29 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     // A depth-only pipeline with a normal target takes prepass_normal.frag with the Engine's 3D vertex stage or a
     // material's own (GPUDevice.cpp).
     Check(pairs, vertex3D, prepassPixel);
+    // A TAA camera's prepass (GPUDevice.cpp): the Engine's motion vertex stage with the motion fragment stages, a
+    // material's own vertex stage with the static ones (Mesh3DVarying alone; the Engine's 3D stages pair with them too).
+    Check(pairs, motionVertex, motionPixel);
+    Check(pairs, vertex3D, motionStaticPixel);
     // The sky's triangle with its two variants (GPUDevice.cpp's PipelineSkyboxFor).
     Check(pairs, skyVertex, skyPixel);
 
 #if GYO_SDL_GPU_TEST_DXIL
-    // Every shader was found with DXIL, so no pair was skipped: 1 x 10 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 1 x 2 (a
-    // material's processed shader has a dithered variant of each).
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 13 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
+    // + 7 x 4 + 1 x 2 (a material's processed shader has a dithered variant of each).
     CHECK(fullscreenVertex.size() == 1);
-    CHECK(fullscreenPixel.size() == 10);
+    CHECK(fullscreenPixel.size() == 13);
     CHECK(pixel2D.size() == 2);
     CHECK(vertex3D.size() == 7);
     CHECK(material.size() == 48);
     CHECK(depthVertices.size() == 8);
     CHECK(depthDitherPixel.size() == 1);
     CHECK(prepassPixel.size() == 2);
+    CHECK(motionVertex.size() == 2);
+    CHECK(motionPixel.size() == 4);
+    CHECK(motionStaticPixel.size() == 4);
     CHECK(skyPixel.size() == 2);
-    CHECK(pairs.checked == 379);
+    CHECK(pairs.checked == 418);
 #else
     // No DXIL in this build: none embedded, nothing to read.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {

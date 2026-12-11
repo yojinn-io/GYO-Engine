@@ -18,7 +18,7 @@
 namespace GYO::Engine::Ui {
 
 struct UiAsset final {
-    // Shared and immutable: a UiRuntime keeps it alive.
+    // Shared and immutable: the root showing it (UiRootState::spawnedDocument) keeps it alive.
     std::shared_ptr<const UiDocument> document;
     // By font asset id (the values of the document's "fonts").
     std::map<std::string, Asset::AssetRef<Text::FontData>, std::less<>> fonts;

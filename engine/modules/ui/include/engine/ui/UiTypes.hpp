@@ -112,6 +112,15 @@ enum class UiTextOverflow : std::uint8_t {
     Ellipsis,
 };
 
+// Where a text's lines break (gyo.ui's line_break, version 4; Bevy's LineBreak, bevy_text/src/text.rs).
+enum class UiLineBreak : std::uint8_t {
+    // Only at mandatory breaks (a line feed and the like).
+    NoWrap,
+    // Also at the text Module's break opportunities (UAX #14), to fit the bounds' width; a word with no opportunity
+    // that does not fit runs past it.
+    WordBoundary,
+};
+
 struct UiNumberFormat final {
     std::uint8_t decimals{};
     bool showPlus{};
@@ -137,14 +146,6 @@ using UiBindingValue = std::variant<std::string, std::int64_t, double, bool, UiL
 using UiBindingTable = std::unordered_map<std::string, UiBindingValue>;
 
 using UiActionPayload = std::variant<std::monostate, double, std::string>;
-
-struct UiActionEvent final {
-    std::string action;
-    std::string sourceElement;
-    UiActionPayload payload;
-
-    friend bool operator==(const UiActionEvent&, const UiActionEvent&) = default;
-};
 
 // One edit of the text field being edited. Which key means which edit is the input mapping's (world_ui's default
 // MapUiInput, or the author's); what each edit does is ui's.
@@ -229,14 +230,6 @@ using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw>;
 
 struct UiDrawList final {
     std::vector<UiDrawCommand> commands;
-};
-
-struct UiInteractionState final {
-    std::string activeCanvas;
-    std::string focusedElement;
-    std::string capturedElement;
-    // The text field being edited; text input is wanted while it is not empty.
-    std::string editingElement;
 };
 
 [[nodiscard]] UiResult<UiColor> DecodeSrgbHexColor(std::string_view value, std::string_view source = {},

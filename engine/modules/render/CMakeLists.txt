@@ -19,6 +19,7 @@ add_library(gyo_render STATIC
     src/Shadows.cpp
     src/ShaderLoader.cpp
     src/StandardMaterial.cpp
+    src/Taa.cpp
 )
 add_library(GYO::Render ALIAS gyo_render)
 

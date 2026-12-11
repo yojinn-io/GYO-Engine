@@ -86,7 +86,7 @@
     "render-pipeline-declaration 判定 L1"
    ],
    "file": "engine/modules/render/src/Lights.cpp",
-   "find": "    const float cosOuter = std::cos(light.outerAngle);",
+   "find": "    const float cosOuter = std::cos(outer);",
    "replace": "    const float cosOuter = std::cos(light.innerAngle);",
    "target": "gyo_render_tests",
    "cases": "render: a light is extracted along its entity's forward; its colour linear times its strength",
@@ -101,8 +101,8 @@
     "render-pipeline-declaration 判定 L2"
    ],
    "file": "engine/modules/render/src/Lights.cpp",
-   "find": "        if ((light.layers & camera.layers) == 0) continue;\n",
-   "replace": "",
+   "find": "(light.layers & camera.layers) != 0 && light.kind != LightKind::Directional",
+   "replace": "light.kind != LightKind::Directional",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum",
    "expect": "\\[lt\\-layers\\]"
@@ -311,8 +311,8 @@
     "render-pipeline-declaration 判定 L6"
    ],
    "file": "engine/modules/render/shaders/standard_linear.frag.hlsl",
-   "find": "    return float4(light.rgb, saturate(light.a));",
-   "replace": "    return float4(light.rgb / (1.0f + light.rgb), saturate(light.a));",
+   "find": "    return float4(light.rgb, min(saturate(light.a), decalAlpha));",
+   "replace": "    return float4(light.rgb / (1.0f + light.rgb), min(saturate(light.a), decalAlpha));",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once",
    "expect": "\\[gl\\-tonemap\\-once\\]"
@@ -446,8 +446,8 @@
     "render-pipeline-declaration 判定 L2"
    ],
    "file": "engine/modules/render/src/Lights.cpp",
-   "find": "        } else if (light.range > 0.0F && inFrustum(light)) {",
-   "replace": "        } else if (inFrustum(light)) {",
+   "find": "light.kind != LightKind::Directional && light.range > 0.0F && inFrustum(light)",
+   "replace": "light.kind != LightKind::Directional && inFrustum(light)",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum",
    "expect": "\\[lt\\-no\\-range\\]"

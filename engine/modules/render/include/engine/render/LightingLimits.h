@@ -12,6 +12,10 @@
 /* ShadowFilteringMethod's values (Lights.hpp; Bevy's bevy_light/src/lib.rs:291-318, Temporal not yet: RC-C1-1). */
 #define GYO_SHADOW_FILTER_HARDWARE_2X2 1
 #define GYO_SHADOW_FILTER_GAUSSIAN 2
+/* GpuPointLight::shadow[1] (ShaderAbi.hpp): the kind of a point or spot light's shadow, a cube of the point shadows or
+   a layer of the shadow array (C declaration 3.3 point 6). */
+#define GYO_POINT_SHADOW_CUBE 0
+#define GYO_POINT_SHADOW_SPOT 1
 /* Instance3D::flags (RenderCommands.hpp): bit 0, the mesh receives no shadow (NotShadowReceiver). */
 #define GYO_INSTANCE_NOT_SHADOW_RECEIVER 1u
 #endif

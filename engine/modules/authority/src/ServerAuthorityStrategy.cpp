@@ -400,9 +400,14 @@ Kernel::Fingerprint ServerAuthorityStrategy::ConsistencyFingerprint(FingerprintC
             if (observer.name != name) continue;
             out.Str(observer.name);
             out.U64(static_cast<std::uint64_t>(observer.trigger));
-            // What it watches: the event type, or the component of an Add / Remove.
-            out.Str(observer.trigger == Kernel::ObserverTrigger::Event ? registry.Events()[observer.id].name
-                                                                      : registry.Components()[observer.id].name);
+            // What it watches: the event type and the relationship its triggers propagate along (which
+            // entities they reach the observer at), or the component of an Add / Remove.
+            if (observer.trigger == Kernel::ObserverTrigger::Event) {
+                out.Str(registry.Events()[observer.id].name);
+                out.Str(registry.Events()[observer.id].propagateAlong);
+            } else {
+                out.Str(registry.Components()[observer.id].name);
+            }
             AccessByName(out, registry, observer.access);
         }
     }

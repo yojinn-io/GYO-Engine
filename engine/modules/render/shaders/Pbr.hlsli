@@ -5,8 +5,9 @@
 // parts StandardMaterial has (no clearcoat, anisotropy, transmission, light radius, lightmaps). The C++ side is the
 // tests' reference (tests/common/render/PbrReference.hpp, the same formulas; Design Invariant RD-4). It reads the
 // view's lights (Lighting.hlsli): a shader includes that first. Its light is shadowed and lit by the environment as
-// the flags a shader defines before it includes this say (C declaration 2.3 point 7; Shadows.hlsli): GYO_VIEW_SHADOWS
-// (the view's shadows), GYO_VIEW_ENVIRONMENT; each reads those of the view's textures (ViewTextures.hlsli), and the
+// the flags a shader defines before it includes this say (C declaration 2.3 point 7, 3.3 point 7; Shadows.hlsli):
+// GYO_VIEW_SHADOWS (the view's shadow array: the directional and spot lights' shadows), GYO_VIEW_POINT_SHADOWS (the
+// point lights' cubes), GYO_VIEW_ENVIRONMENT; each reads those of the view's textures (ViewTextures.hlsli), and the
 // shader sets the surface's shadow inputs (PbrSurface) after PbrSurfaceOf. PbrLight takes the indirect light's
 // occlusion (diffuse, specular) from the shader: its material's own, and with GYO_VIEW_AMBIENT_OCCLUSION the view's
 // as PbrViewAmbientOcclusion folds it in (C declaration 5.3 point 5; StandardMaterial.hlsli calls it).
@@ -289,7 +290,24 @@ float3 PbrLight(PbrSurface s, float3 diffuseOcclusion, float specularOcclusion)
         const float attenuation = PbrDistanceAttenuation(distanceSquare, p.positionInverseSquareRange.w);
         // pbr_lighting.wesl:816-820: the cone (a point light's scale 0, offset 1: 1).
         const float cone = saturate(dot(-p.spotDirectionScale.xyz, L) * p.spotDirectionScale.w + p.spotOffset.x);
-        pointLight += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
+        // Its shadow, on the direct light alone (as the directional lights').
+        float shadow = 1.0f;
+        if (s.receivesShadows && p.shadow.x >= 0)
+        {
+#ifdef GYO_VIEW_SHADOWS
+            if (p.shadow.y == GYO_POINT_SHADOW_SPOT)
+            {
+                shadow = SpotShadow(view, p, s.position, s.shadowNormal);
+            }
+#endif
+#ifdef GYO_VIEW_POINT_SHADOWS
+            if (p.shadow.y == GYO_POINT_SHADOW_CUBE)
+            {
+                shadow = PointShadow(view, p, s.position, s.shadowNormal);
+            }
+#endif
+        }
+        pointLight += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone * shadow);
     }
     light += pointLight;
     // The environment's light (C declaration 4.3 point 4), and the ambient light besides it (Bevy adds both,

@@ -106,7 +106,7 @@ TEST_CASE("render: Hdr cameras' targets: a picture each, one depth per camera ta
     const R::TextureId monitor = textures.CreateTarget(R::RenderTargetDesc{R::TargetSize{4, 4}});
     R::CameraPictures targets;
     const auto hdr = [](const std::uint64_t camera, const std::optional<R::TextureId> output) {
-        return R::CameraPictureNeed{camera, output, true, 1, false};
+        return R::CameraPictureNeed{camera, output, true, 1};
     };
     const auto pictureOf = [&](const std::uint64_t camera) {
         const R::CameraPictures::Picture* p = targets.Of(camera);
@@ -152,19 +152,19 @@ TEST_CASE("render: a 3D camera draws on a picture of its own with Hdr, Msaa abov
     const auto msaa = R::PictureNeedOf(1, std::nullopt, false, 4, false);
     const auto fxaa = R::PictureNeedOf(1, std::nullopt, false, 1, true);
     CHECK_MESSAGE((hdr && hdr->hdr && hdr->output == R::TextureId{9}), "[cp-need-hdr] Hdr alone: a picture of linear light, of its target");
-    CHECK_MESSAGE((msaa && msaa->samples == 4 && !msaa->hdr && !msaa->fxaa), "[cp-need-msaa] Msaa alone: a picture of its samples");
-    CHECK_MESSAGE((fxaa && fxaa->fxaa && fxaa->samples == 1), "[cp-need-fxaa] Fxaa alone: a picture for its FXAA pass");
+    CHECK_MESSAGE((msaa && msaa->samples == 4 && !msaa->hdr), "[cp-need-msaa] Msaa alone: a picture of its samples");
+    CHECK_MESSAGE((fxaa && !fxaa->hdr && fxaa->samples == 1), "[cp-need-fxaa] an anti-aliasing pass alone (Fxaa, TAA): a picture of bytes for it");
 }
 
-TEST_CASE("render: camera pictures: bytes without Hdr, a multisampled picture with Msaa, bytes for FXAA after Hdr, a depth per target and samples") {
+TEST_CASE("render: camera pictures: bytes without Hdr, a multisampled picture with Msaa, a second picture when a pass takes it, a depth per target and samples") {
     R::RenderTextures textures;
     textures.SetMainSize(R::TargetSize{8, 8});
     R::CameraPictures pictures;
     // 1: Msaa 4 alone; 2: Hdr and Fxaa; 3: Fxaa alone; 4: Hdr with Msaa 4, on the same target as 1.
-    const std::vector<R::CameraPictureNeed> needs{{1, std::nullopt, false, 4, false},
-                                                  {2, std::nullopt, true, 1, true},
-                                                  {3, std::nullopt, false, 1, true},
-                                                  {4, std::nullopt, true, 4, false}};
+    const std::vector<R::CameraPictureNeed> needs{{1, std::nullopt, false, 4},
+                                                  {2, std::nullopt, true, 1},
+                                                  {3, std::nullopt, false, 1},
+                                                  {4, std::nullopt, true, 4}};
     R::SyncCameraPictures(needs, textures, pictures);
     const R::CameraPictures::Picture* msaa = pictures.Of(1);
     const R::CameraPictures::Picture* hdrFxaa = pictures.Of(2);
@@ -179,9 +179,15 @@ TEST_CASE("render: camera pictures: bytes without Hdr, a multisampled picture wi
     CHECK_MESSAGE((desc(*msaa->picture.multisampled).samples == 4 && desc(*msaa->picture.multisampled).format == R::RenderTargetFormat::Rgba8Unorm &&
                    desc(*hdrMsaa->picture.multisampled).format == R::RenderTargetFormat::Rgba16Float && !fxaa->picture.multisampled && !hdrFxaa->picture.multisampled),
                   "[cp-multisampled] with Msaa a multisampled picture of its format and samples, without none");
-    CHECK_MESSAGE((hdrFxaa->picture.tonemapped && desc(*hdrFxaa->picture.tonemapped).format == R::RenderTargetFormat::Rgba8Unorm && !fxaa->picture.tonemapped && !msaa->picture.tonemapped),
-                  "[cp-tonemapped] Hdr with Fxaa has bytes its tonemapping writes for the FXAA pass; Fxaa without Hdr reads its picture");
-    CHECK_MESSAGE((desc(msaa->picture.colour).filter == R::TextureFilter::Linear && desc(*hdrFxaa->picture.tonemapped).filter == R::TextureFilter::Linear),
+    CHECK_MESSAGE((!msaa->picture.second && !hdrFxaa->picture.second && !fxaa->picture.second && !hdrMsaa->picture.second),
+                  "[cp-second-lazy] no second picture until a pass takes one");
+    const R::TextureId second2 = R::TakeSecondPicture(*pictures.Of(2), textures);
+    const R::TextureId second3 = R::TakeSecondPicture(*pictures.Of(3), textures);
+    CHECK_MESSAGE((R::TakeSecondPicture(*pictures.Of(2), textures) == second2 && desc(second2).format == R::RenderTargetFormat::Rgba16Float &&
+                   desc(second3).format == R::RenderTargetFormat::Rgba8Unorm && desc(second3).samples == 1 &&
+                   std::holds_alternative<R::FollowTarget>(desc(second2).size)),
+                  "[cp-second-format] the second picture is of the first's format, one sample, following the same target; the same one all frame");
+    CHECK_MESSAGE((desc(msaa->picture.colour).filter == R::TextureFilter::Linear && desc(second2).filter == R::TextureFilter::Linear),
                   "[cp-linear] the pictures are read between their texels linearly (FXAA, bloom)");
     const std::optional<R::TextureId> depth4 = pictures.DepthOf(std::nullopt, 4);
     const std::optional<R::TextureId> depth1 = pictures.DepthOf(std::nullopt, 1);
@@ -189,7 +195,18 @@ TEST_CASE("render: camera pictures: bytes without Hdr, a multisampled picture wi
     CHECK_MESSAGE((pictures.depths.size() == 2 && *depth4 != *depth1 && desc(*depth4).samples == 4 && desc(*depth1).samples == 1),
                   "[cp-depth-samples] one depth per target and samples: cameras of other samples do not share it");
     const R::TextureId multisampled = *msaa->picture.multisampled;
-    R::SyncCameraPictures(std::vector<R::CameraPictureNeed>{{1, std::nullopt, false, 2, false}}, textures, pictures);
+    R::SyncCameraPictures(std::vector<R::CameraPictureNeed>{{1, std::nullopt, false, 4}, {2, std::nullopt, true, 1}, {3, std::nullopt, false, 1}},
+                          textures, pictures);
+    REQUIRE((pictures.Of(2) != nullptr && pictures.Of(3) != nullptr));
+    CHECK_MESSAGE((pictures.Of(2)->picture.second == second2 && pictures.Of(3)->picture.second == second3),
+                  "[cp-second-kept] a second picture taken the frame before is kept");
+    static_cast<void>(R::TakeSecondPicture(*pictures.Of(3), textures));
+    R::SyncCameraPictures(std::vector<R::CameraPictureNeed>{{1, std::nullopt, false, 4}, {2, std::nullopt, true, 1}, {3, std::nullopt, false, 1}},
+                          textures, pictures);
+    CHECK_MESSAGE((!pictures.Of(2)->picture.second && textures.FindTarget(second2) == nullptr && pictures.Of(3)->picture.second == second3),
+                  "[cp-second-let-go] a frame that took none lets it go; one that took it keeps it");
+    R::SyncCameraPictures(std::vector<R::CameraPictureNeed>{{1, std::nullopt, false, 2}}, textures, pictures);
+    CHECK_MESSAGE(textures.FindTarget(second3) == nullptr, "[cp-second-released] a camera no longer drawing lets its second picture go");
     REQUIRE(pictures.Of(1) != nullptr);
     CHECK_MESSAGE((pictures.Of(1)->picture.multisampled && *pictures.Of(1)->picture.multisampled != multisampled && textures.FindTarget(multisampled) == nullptr &&
                    textures.FindTarget(*depth4) == nullptr && pictures.DepthOf(std::nullopt, 2)),

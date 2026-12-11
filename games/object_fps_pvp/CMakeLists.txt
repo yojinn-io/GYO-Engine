@@ -60,6 +60,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/EntryRules.cpp
     src/sim/HarmRules.cpp
     src/sim/ReachRules.cpp
+    src/sim/SearchRules.cpp
     src/sim/SeatRules.cpp
     src/sim/TeammateRules.cpp
     src/sim/WeaponRules.cpp)
@@ -82,6 +83,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp
+    src/world/Corpses.cpp
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
@@ -90,6 +92,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
     src/world/Expeditions.cpp

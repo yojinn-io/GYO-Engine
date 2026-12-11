@@ -129,30 +129,33 @@ TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's o
     }
 }
 
-TEST_CASE("world: the rules digest follows each rule value: the movement, damage, death, interaction and ground item rules, the weapons and the items") {
+TEST_CASE("world: the rules digest follows each rule value: the movement, damage, death, interaction, ground item and search rules, the weapons and the items") {
     // The common layer read with one rule value changed at a time: each gives another digest.
     const auto& content = *ShippedContent();
     const std::string shippedMovement = R"({"version": 4, "gravity": 18, "hold_jump": true})";
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
-    const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
+    const std::string shippedDeath = R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}, "items": {"on_death": "keep"}})";
     const std::string shippedInteraction = R"({"version": 1, "reach": 1.5})";
     const std::string shippedGroundItems = R"({"version": 2, "reach": 2.0, "drop_distance": 0.6})";
+    const std::string shippedSearch = R"({"version": 1, "seconds": 0.5, "order": "slots"})";
     struct Tables {
         std::vector<sim::WeaponDefinition> weapons;
         std::vector<sim::ItemDefinition> items;
         std::string death;
         std::string interaction;
         std::string groundItems;
+        std::string search;
     };
-    const Tables shipped{content.weapons, content.items, shippedDeath, shippedInteraction, shippedGroundItems};
+    const Tables shipped{content.weapons, content.items, shippedDeath, shippedInteraction, shippedGroundItems, shippedSearch};
     const auto digestOf = [&](const std::string& movement, const std::optional<std::string>& damage, const Tables& tables) {
         RulesFolder folder;
         folder.Write("rules/movement.json", movement);
         folder.Write("rules/death.json", tables.death);
         folder.Write("rules/interaction.json", tables.interaction);
         folder.Write("rules/ground_items.json", tables.groundItems);
+        folder.Write("rules/search.json", tables.search);
         std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "interaction": "rules/interaction.json",)"
-                            R"( "ground_items": "rules/ground_items.json")";
+                            R"( "ground_items": "rules/ground_items.json", "search": "rules/search.json")";
         if (damage) {
             folder.Write("rules/damage.json", *damage);
             rules += R"(, "damage": "rules/damage.json")";
@@ -181,14 +184,18 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's points");
     CHECK_MESSAGE(digestOf(shippedMovement, std::nullopt, shipped) != base, "[pvp-rules-digest-fall] rulesDigest: no damage rules");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}"), shippedInteraction, shippedGroundItems}) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}"), shippedInteraction, shippedGroundItems, shippedSearch}) != base,
                   "[pvp-rules-digest-death] rulesDigest: the death rules' respawn seconds");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "1.5", "1.6"), shippedGroundItems}) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "\"on_death\": \"keep\"", "\"on_death\": \"corpse\""), shippedInteraction, shippedGroundItems, shippedSearch}) != base,
+                  "[pvp-i4death-rules-digest] rulesDigest: where the items go at a death");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "1.5", "1.6"), shippedGroundItems, shippedSearch}) != base,
                   "[pvp-rules-digest-interaction] rulesDigest: the interaction reach");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "2.0", "2.5")}) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "2.0", "2.5"), shippedSearch}) != base,
                   "[pvp-rules-digest-ground-items] rulesDigest: the ground item reach");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "0.6", "0.7")}) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "0.6", "0.7"), shippedSearch}) != base,
                   "[pvp-i4m-rules-digest-drop] rulesDigest: the ground item drop distance");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, shippedGroundItems, with(shippedSearch, "0.5", "0.75")}) != base,
+                  "[pvp-i4s-rules-digest] rulesDigest: the search seconds");
     // Each weapon value, the magazine's presence, the weapons' count; each item value.
     const auto weapon = [&](const auto& change) {
         Tables tables = shipped;
@@ -278,7 +285,7 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
     using F = const RulesFolder&;
     refused([](F f) { f.TeamRules({{"a.json", TeamRulesFileText("a", R"({"weapons": "rules/movement_rules.json"})")}}); }, "team_rules/a.json: the game knows no rule kind 'weapons'");
     refused([](F f) { f.Write("plays/solo.json", LayerText(R"({"seats": "rules/movement_rules.json"})")); }, "plays/solo.json: the game knows no rule kind 'seats'");
-    for (const char* kind : {"movement", "interaction", "ground_items"}) {
+    for (const char* kind : {"movement", "interaction", "ground_items", "search"}) {
         refused([&](F f) { f.Write("rules/rules.json", LayerText(CommonWithout(kind))); },
                 std::string("no layer names ") + kind + " rules");
     }
@@ -327,9 +334,15 @@ TEST_CASE("world: stages: a list and its files read; the shipped ones are traini
     CHECK(content.FindStage("field") == std::optional<std::size_t>{1});
     CHECK(content.rules.stages[2].id == "safehouse");
     CHECK_FALSE(content.FindStage("no_such_stage").has_value());
-    // The same death rules on both: 3 s and back (map-is-map declaration 4: the field is the behaviour before stages).
-    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, 0).tables.death.respawnSeconds == 3.0);
-    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, 1).tables.death.respawnSeconds == 3.0);
+    // Back after 3 s on both (map-is-map declaration 4: the field is the behaviour before stages); the items differ
+    // (inventory-i4-death declaration 4.1): the training ground leaves a corpse at a death, the field keeps them on
+    // the player.
+    const sim::DeathRules training = content.RulesOf(PW::WorldEnd::Match, 0, 0).tables.death;
+    const sim::DeathRules field = content.RulesOf(PW::WorldEnd::Match, 0, 1).tables.death;
+    CHECK(training.respawnSeconds == 3.0);
+    CHECK(field.respawnSeconds == 3.0);
+    CHECK_MESSAGE(training.onDeath == sim::ItemsOnDeath::Corpse, "[pvp-i4death-stage-death] the training ground leaves a corpse");
+    CHECK_MESSAGE(field.onDeath == sim::ItemsOnDeath::Keep, "[pvp-i4death-stage-death] the field keeps the items on the player");
 }
 
 TEST_CASE("world: stages: a list or a stage file that says what the game does not take does not load, saying what") {
@@ -421,7 +434,7 @@ TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage tha
     const auto contentWith = [](const bool carried) {
         RulesFolder folder;
         folder.Write("rules/entry.json", std::string(R"({"version": 1, "carried": )") + (carried ? "true" : "false") + "}");
-        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_rules.json", "entry": "rules/entry.json"})"));
+        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_training.json", "entry": "rules/entry.json"})"));
         std::string error;
         auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);

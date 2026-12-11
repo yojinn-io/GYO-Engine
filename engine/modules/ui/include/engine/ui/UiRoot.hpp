@@ -3,16 +3,16 @@
 // What an author puts in a World to show a gyo.ui document, and what world_ui derives from it
 // (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6). world_ui registers these in the World the UI lives in;
 // ui_render reads UiRoot and UiRootState through Extract (as render's drawables are registered by world_render and
-// read by sprite_render). One document is one entity (section 3.1: the document is a tree of its own, not entities);
-// that entity plays the part of Bevy's UI root node, its camera the part of UiTargetCamera.
+// read by sprite_render). The root is the author's entity and plays the part of Bevy's UI root node, its camera the
+// part of UiTargetCamera; world_ui spawns the elements of its canvas under it as entities (UiNode.hpp).
 //
 // None of these is decided state: the UI is what a player sees, different on every machine (the window's size, the
 // fonts loaded), so the hashes write nothing (as input's and camera's derived values).
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,8 +22,10 @@
 #include "engine/asset/Handle.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/ui/UiAppearance.hpp"
 #include "engine/ui/UiAsset.hpp"
-#include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiLayout.hpp"
+#include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiText.hpp"
 
 namespace GYO::Engine::Ui {
@@ -45,7 +47,7 @@ struct UiRoot final {
     std::int32_t order = 0;
     // False: the frame's input is not given to this root (a HUD under a menu).
     bool acceptsInput = true;
-    // The text fields' character rule (UiRuntime::SetTextFilter); empty: every committed character.
+    // The text fields' character rule (UI-5); empty: every committed character.
     UiTextFilter filter;
 };
 
@@ -72,16 +74,16 @@ struct UiBindings final {
         }
         return nullptr;
     }
-    // The values as UiRuntime takes them.
+    // The values as the layout and the interaction take them.
     [[nodiscard]] UiBindingTable Table() const { return UiBindingTable(values.begin(), values.end()); }
 };
 
 // What world_ui derives for a root each frame (written only by world_ui).
 struct UiRootState final {
     static constexpr bool kInSummary = false;
-    // The runtime of the document shown; none until the document is loaded. Held by value, so a reader through
-    // Extract<Read<UiRootState>> gets it const (UI-7).
-    std::optional<UiRuntime> runtime;
+    // The document is shown: its canvas spawned and drawn this frame (ComposeUi); false while it is not loaded, did
+    // not validate, has no camera or failed.
+    bool shown = false;
     // The camera the root was laid out in this frame; none: no valid camera (nothing is drawn).
     std::optional<Kernel::EntityId> camera;
     // That camera's viewport: its top-left corner on the target and its size, in physical pixels, and the physical
@@ -108,16 +110,63 @@ struct UiRootState final {
     std::optional<UiFailure> failure;
     // The elements left out of this frame (UiFrame::skipped); the rest is drawn.
     std::vector<UiSkippedElement> skipped;
+    // The document and canvas whose elements are spawned under the root; none: no elements are (the document is not
+    // loaded). A document that did not validate is held here with no elements spawned (UI-3).
+    std::shared_ptr<const UiDocument> spawnedDocument;
+    std::string spawnedCanvas;
+    // The element entities of the canvas by their ids, in document order: not those in a list's rows (they repeat
+    // their template's ids; they are found from their row). A vector for the reason UiBindings has one.
+    std::vector<std::pair<std::string, Kernel::EntityId>> nodes;
+    // The element entities laid out this frame (UiComputedNode::shown), in draw order: what is drawn last is on top
+    // (Bevy's UiStack, bevy_ui/src/stack.rs). Written by the layout.
+    std::vector<Kernel::EntityId> stack;
+    // The interaction (UI-4 to UI-6; Bevy keeps the focus as an entity, bevy_input_focus/src/lib.rs): the element
+    // entity with the focus (the canvas's default_focus, or the first of its focus_order, when it is spawned), the
+    // slider the pointer holds, the element pressed this frame (drawn pressed), and where the pointer was at the end
+    // of the last update (none: not available). The text field being edited is the focused one (UiEditing).
+    std::optional<Kernel::EntityId> focused;
+    std::optional<Kernel::EntityId> captured;
+    std::optional<Kernel::EntityId> pressed;
+    std::optional<Math::Vec2> pointer;
+
+    [[nodiscard]] std::optional<Kernel::EntityId> Node(std::string_view id) const {
+        for (const auto& entry : nodes) {
+            if (entry.first == id) return entry.second;
+        }
+        return std::nullopt;
+    }
 };
 
 // An action of a root's document (a button pressed, a slider moved, a text field submitted, the canvas cancelled),
-// as a Message.
+// as a Message: the element by its id and as its entity (none for the canvas's cancel).
 struct UiAction final {
     static constexpr bool kInSummary = false;
     Kernel::EntityId root{};
     std::string action;
     std::string element;
     UiActionPayload payload;
+    std::optional<Kernel::EntityId> node;
 };
+
+// One frame of input for root's element entities (world_ui's UpdateUi; Design Invariants UI-4 to UI-6): the frame laid
+// out first with the bindings as they are (LayoutUiNodes: only the elements it lays out take part in hits, focus,
+// events and editing), then the edit, the canvas's cancel, the pointer (hits the topmost interactive element), the
+// focus order, a slider's adjustment and activate, in that order. state is the root's (its spawned document and canvas,
+// its viewport, its focus); edit is the focused field's edit, in and out. Returns the frame's actions in order. The
+// input is in pixels of state.viewport; filter is the root's text rule.
+[[nodiscard]] UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, Kernel::EntityId root,
+                                                              UiRootState& state, const UiBindingTable& bindings,
+                                                              const UiInput& input, const UiTextFilter& filter,
+                                                              const UiAppearance& appearance, UiText& text,
+                                                              std::optional<UiEditing>& edit);
+
+// The draw list of root's element entities laid out (elements, in draw order, from UiComputedNode and UiNodeReads):
+// the canvas's backdrop, then each element with state's focus, pressed and held elements and its edit; glyphs are
+// drawn into text's atlas, and a text whose font is not in text is left out.
+[[nodiscard]] UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, std::span<const UiLaidOutElement> elements,
+                                               const UiAppearance& appearance, UiText& text);
+
+// The canvas of document with this id; null when it has none.
+[[nodiscard]] const UiCanvas* FindCanvas(const UiDocument& document, std::string_view id) noexcept;
 
 } // namespace GYO::Engine::Ui

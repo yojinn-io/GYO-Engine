@@ -106,25 +106,28 @@ struct CameraPictureNeed final {
     bool hdr = false;
     // Its Msaa's samples (1: Off).
     std::uint32_t samples = 1;
-    // It has Fxaa: its output pass is the FXAA pass, which reads bytes (after its tonemapping, with Hdr).
-    bool fxaa = false;
 
     friend bool operator==(const CameraPictureNeed&, const CameraPictureNeed&) = default;
 };
 
 // What a 3D camera with these settings draws on (render-pipeline D declaration 2.3 point 2): a picture of its own when
-// it has Hdr, Msaa above Off (samples above 1) or Fxaa; nullopt: it draws on its target.
+// it has Hdr, Msaa above Off (samples above 1) or a pass that reads the picture around a pixel (antiAliased: Fxaa, or
+// TemporalAntiAliasing, D declaration 3.3 point 1); nullopt: it draws on its target.
 [[nodiscard]] std::optional<CameraPictureNeed> PictureNeedOf(std::uint64_t camera, const std::optional<TextureId>& output, bool hdr,
-                                                             std::uint32_t samples, bool fxaa);
+                                                             std::uint32_t samples, bool antiAliased);
 
-// A camera's picture and the targets that go with it (CameraPictures makes them from its CameraPictureNeed).
+// A camera's pictures and the targets that go with them (CameraPictures makes them from its CameraPictureNeed). Two
+// pictures of one format and size (Bevy's main_texture_a and main_texture_b, bevy_render/src/view/mod.rs:1453-1483):
+// its scene ends on colour; a post-processing pass reads the current one and writes the other, which then becomes the
+// current one (TakePostProcessWrite, Compose.hpp; Bevy's post_process_write, :1043-1065).
 struct CameraPicture final {
-    // What its phases up to PostProcess end on and its output pass reads: Rgba16Float with Hdr, else Rgba8Unorm.
+    // What its phases up to Transparent end on (resolved into, with Msaa): Rgba16Float with Hdr, else Rgba8Unorm.
     TextureId colour{};
     // With Msaa: the multisampled picture of colour's format its phases up to Transparent draw on, resolved into colour.
     std::optional<TextureId> multisampled;
-    // With Hdr and Fxaa: the bytes (Rgba8Unorm) its tonemapping writes and its FXAA pass reads.
-    std::optional<TextureId> tonemapped;
+    // The second picture, of colour's format, made the first time a post-processing pass takes one (TakePostProcessWrite)
+    // and let go after a frame in which none took it; nullopt: none yet.
+    std::optional<TextureId> second;
 
     friend bool operator==(const CameraPicture&, const CameraPicture&) = default;
 };
@@ -153,7 +156,8 @@ struct SsaoPictures final {
 //   on the target (RP-4).
 // - with Msaa: a multisampled picture of the same format, which its phases up to Transparent draw on and a PassResolve
 //   then averages into the picture; never sampled.
-// - with Hdr and Fxaa: a picture of bytes (Rgba8Unorm) its tonemapping writes and its FXAA pass reads.
+// - a second picture of the same format, made when a post-processing pass first takes one (TakePostProcessWrite: its
+//   tonemapping, its FXAA, its TAA, an author's pass) and kept while one takes it every frame.
 // - a depth per camera target and samples with such a camera, or a camera with a prepass, on it (Depth), which every 3D
 //   camera on that target with those samples tests and writes (Pass3D::depth), with a picture or not: one depth per target and samples, as Bevy's
 //   ViewDepthTexture keyed by (target, msaa) (bevy_core_pipeline/src/core_3d/mod.rs:699-700), so a viewmodel camera
@@ -163,6 +167,8 @@ struct CameraPictures final {
     struct Picture {
         CameraPictureNeed need;
         CameraPicture picture;
+        // A post-processing pass took the second picture since the last SyncCameraPictures.
+        bool secondTaken = false;
     };
     struct Depth {
         std::optional<TextureId> output;
@@ -174,8 +180,12 @@ struct CameraPictures final {
 
     // The camera's targets, or nullptr (it draws on no picture of its own this frame).
     [[nodiscard]] const Picture* Of(std::uint64_t camera) const noexcept;
+    [[nodiscard]] Picture* Of(std::uint64_t camera) noexcept;
     [[nodiscard]] std::optional<TextureId> DepthOf(const std::optional<TextureId>& output, std::uint32_t samples) const noexcept;
 };
+
+// The picture's second picture (CameraPicture::second), made on textures the first time, and marks it taken this frame.
+TextureId TakeSecondPicture(CameraPictures::Picture& picture, RenderTextures& textures);
 
 // A camera target and samples a 3D camera draws a prepass on (Prepass.hpp): it needs the depth of that target and
 // samples, with a picture or not (Bevy's prepass writes the ViewDepthTexture, bevy_core_pipeline/src/prepass/node.rs).
@@ -189,6 +199,7 @@ struct CameraDepthNeed final {
 // Keeps the targets of each of needs (made the first time, kept while the camera draws on the same target with the same
 // need) and a depth for each camera target and samples they or depths draw with, and lets go of the others: a camera
 // that does not draw this frame, or draws with another need, a target and samples no such camera draws with, has none.
+// A kept picture's second picture is let go when no pass took it since the last call.
 void SyncCameraPictures(std::span<const CameraPictureNeed> needs, RenderTextures& textures, CameraPictures& pictures,
                         std::span<const CameraDepthNeed> depths = {});
 

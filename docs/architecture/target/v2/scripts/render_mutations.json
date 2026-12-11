@@ -1009,8 +1009,8 @@
     "render-pipeline-declaration 判定 T4"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "    pass.clipFromWorld = camera.view.clipFromWorld;",
-   "replace": "    pass.clipFromWorld = camera.computed.clipFromView;",
+   "find": "    return camera.taa ? camera.taa->jitteredClipFromWorld : camera.view.clipFromWorld;",
+   "replace": "    return camera.taa ? camera.taa->jitteredClipFromWorld : camera.computed.clipFromView;",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a 3D camera*",
    "expect": "\\[p3\\-clip\\-from\\-world\\]"
@@ -1276,8 +1276,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "p.dither == dither && p.depthTest == draw.depthTest &&",
-   "replace": "p.dither == dither &&",
+   "find": "p.motionVertex == motionVertex && p.depthTest == draw.depthTest && p.depthWrite == writes",
+   "replace": "p.motionVertex == motionVertex && p.depthWrite == writes",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-test\\-over\\]"
@@ -1289,8 +1289,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                p.depthWrite == writes && p.cull == draw.cull) {",
-   "replace": "                p.cull == draw.cull) {",
+   "find": "p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) {",
+   "replace": "p.depthTest == draw.depthTest && p.cull == draw.cull) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-write\\]"
@@ -1548,7 +1548,7 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "            vertexBase += static_cast<std::uint32_t>(g.vertexBytes);\n",
+   "find": "            vertexBase += static_cast<std::uint32_t>(g.AllVertexBytes());\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: drawn among*",

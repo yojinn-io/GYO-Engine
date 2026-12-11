@@ -19,11 +19,13 @@ namespace GYO::Test::Fog {
 
 using ColorGrading::V3;
 
-// A directional light as the fog's scattering sees it: the unit direction towards it and its colour (linear) times its
-// illuminance.
+// A directional light as the fog's scattering sees it: the unit direction towards it, its colour (linear) times its
+// illuminance, and its shadow at the point (1 lit, 0 in its shadow; the test's, as the light's shadow map gives it:
+// Bevy's fetch_directional_shadow in apply_fog, pbr_functions.wesl:900-905).
 struct Light {
     V3 towardLight;
     V3 colour;
+    double shadow = 1.0;
 };
 
 namespace detail {
@@ -33,7 +35,7 @@ inline double Decode(const std::uint8_t b) noexcept { return Engine::Math::Decod
 } // namespace detail
 
 // The light at a point distance from the camera along the unit direction viewToWorld, with the fog: the colour towards
-// each directional light added by its alignment (pbr_functions.wesl:888-905, no shadow), times exposure; then the
+// each directional light added by its alignment and times its shadow (pbr_functions.wesl:888-907), times exposure; then the
 // falloff's formula. Alpha is the caller's.
 inline V3 Apply(const Engine::Render::DistanceFog& fog, const V3 light, const double distance, const V3 viewToWorld,
                 const std::vector<Light>& lights = {}, const double exposure = 1.0) noexcept {
@@ -44,7 +46,7 @@ inline V3 Apply(const Engine::Render::DistanceFog& fog, const V3 light, const do
         V3 scattering{};
         for (const Light& l : lights) {
             const double align = std::max(viewToWorld.x * l.towardLight.x + viewToWorld.y * l.towardLight.y + viewToWorld.z * l.towardLight.z, 0.0);
-            const double k = std::pow(align, static_cast<double>(fog.directionalLightExponent)) * exposure;
+            const double k = std::pow(align, static_cast<double>(fog.directionalLightExponent)) * exposure * l.shadow;
             scattering = {scattering.x + k * l.colour.x, scattering.y + k * l.colour.y, scattering.z + k * l.colour.z};
         }
         // fog.wesl:12-25.

@@ -5,6 +5,7 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/render/Drawables.hpp"
@@ -32,12 +33,14 @@ K::EntityId OwnHolder(K::World& world) {
     return 0;
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what E would do.
+// Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what E would do: start a search
+// of a holder searched (inventory-i4-search declaration 4.8), else pick it up (a holder the own player is searching:
+// picked up whole).
 K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::ResMut<InteractionPrompt> prompt) {
     if (!prompt.Read().target) return {};
     const ShownGroundItem* item = shown.Get<ShownGroundItem>(*prompt.Read().target);
     if (item == nullptr) return {};
-    std::string text = item->fits ? "[E] 拾う " + item->name : "持ちきれない " + item->name;
+    std::string text = item->search ? "[E] 調べる " + item->name : item->fits ? "[E] 拾う " + item->name : "持ちきれない " + item->name;
     if (item->count) text += " ×" + std::to_string(*item->count);
     if (prompt.Read().text != text) prompt->text = std::move(text);
     return {};
@@ -64,7 +67,10 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.color = definition.ground.color;
         shown.name = definition.id;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
-        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
+        if (focus == id && own != 0) {
+            shown.search = PW::EStartsSearch(definition, world.Get<PW::Searching>(own), id);
+            shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
+        }
         ground.push_back(std::move(shown));
     }
     std::sort(ground.begin(), ground.end(), [](const GroundItemSnapshot& a, const GroundItemSnapshot& b) { return a.id < b.id; });
@@ -76,7 +82,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
-        const ShownGroundItem now{item.name, item.count, item.fits};
+        const ShownGroundItem now{item.name, item.count, item.fits, item.search};
         const ShownGroundItem* had = world.Get<ShownGroundItem>(item.id);
         if (had == nullptr) {
             // Its box from its bottom's centre, where it lies (an item on the ground does not move). A World's own insert
@@ -89,7 +95,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
             mesh.color = R::Color8{byte(item.color.x), byte(item.color.y), byte(item.color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
-        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits) {
+        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->search != now.search) {
             world.Insert(item.id, now);
         }
     }

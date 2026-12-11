@@ -14,11 +14,12 @@
 #include <vector>
 
 #include "UiTestSupport.hpp"
+#include "UiWorldSupport.hpp"
 
 namespace Ui = GYO::Engine::Ui;
 using GYO::Test::UiSupport::All;
-using GYO::Test::UiSupport::Runtime;
 using GYO::Test::UiSupport::TextWithFont;
+using GYO::Test::UiSupport::UiWorld;
 
 namespace {
 
@@ -76,9 +77,8 @@ Ui::UiInput PressAt(const float x, const float y) {
 } // namespace
 
 TEST_CASE("ui_layout: a text's glyphs are laid out at point_size times the fit, centred in its box, on whole pixels") {
-    Ui::UiRuntime runtime = Runtime(kDocument, "main");
-    Ui::UiText text = TextWithFont();
-    auto frame = runtime.Compose(Bindings(), kViewport, text);
+    UiWorld ui(kDocument, "main", kViewport, TextWithFont());
+    auto frame = ui.Compose(Bindings());
     REQUIRE(frame);
     const std::vector<Ui::UiGlyphDraw> title = GlyphsIn(frame.value().drawList, {0.0F, 0.0F, 200.0F, 40.0F});
     REQUIRE(title.size() == 4);
@@ -99,7 +99,7 @@ TEST_CASE("ui_layout: a text's glyphs are laid out at point_size times the fit, 
     // 20 px per em: four full-width kana are about 80 px wide (not 40, the unscaled size).
     CHECK_MESSAGE((right - left > 60.0F && right - left <= 84.0F), "[ui-text-scaled] width " << right - left);
     // Each glyph is in the atlas where its draw says, with ink there.
-    const GYO::Engine::Text::GlyphAtlas& atlas = text.Atlas();
+    const GYO::Engine::Text::GlyphAtlas& atlas = ui.Text().Atlas();
     REQUIRE(atlas.PageCount() >= 1);
     for (const Ui::UiGlyphDraw& g : title) {
         const auto page = atlas.Page(g.page);
@@ -114,9 +114,8 @@ TEST_CASE("ui_layout: a text's glyphs are laid out at point_size times the fit, 
 }
 
 TEST_CASE("ui_layout: a text whose font is not in UiText is left out, and the rest is drawn") {
-    Ui::UiRuntime runtime = Runtime(kDocument, "main");
-    Ui::UiText empty;
-    auto frame = runtime.Compose(Bindings(), kViewport, empty);
+    UiWorld ui(kDocument, "main", kViewport, Ui::UiText{});
+    auto frame = ui.Compose(Bindings());
     REQUIRE(frame);
     CHECK(All<Ui::UiGlyphDraw>(frame.value().drawList).empty());
     // Backdrop, the field's background and the button's.
@@ -124,36 +123,34 @@ TEST_CASE("ui_layout: a text whose font is not in UiText is left out, and the re
 }
 
 TEST_CASE("ui_text_field: a press puts the caret between the glyphs it falls between") {
-    Ui::UiRuntime runtime = Runtime(kDocument, "main");
-    Ui::UiText text = TextWithFont();
+    UiWorld ui(kDocument, "main", kViewport, TextWithFont());
     // Where the third glyph of the field's text starts: press just left of it.
-    auto shown = runtime.Compose(Bindings(), kViewport, text);
+    auto shown = ui.Compose(Bindings());
     REQUIRE(shown);
     std::vector<Ui::UiGlyphDraw> glyphs = GlyphsIn(shown.value().drawList, {20.0F, 50.0F, 160.0F, 40.0F});
     REQUIRE(glyphs.size() == 4);
     std::sort(glyphs.begin(), glyphs.end(), [](const auto& a, const auto& b) { return a.rect.x < b.rect.x; });
     const float between = (glyphs[1].rect.x + glyphs[1].rect.width + glyphs[2].rect.x) * 0.5F;
-    REQUIRE(runtime.Update(PressAt(between, 70.0F), Bindings(), kViewport, text));
-    CHECK(runtime.InteractionState().editingElement == "field");
+    REQUIRE(ui.Update(PressAt(between, 70.0F), Bindings()));
+    CHECK(ui.Editing() == "field");
     Ui::UiInput type;
     type.text.push_back({Ui::UiTextInputKind::Insert, "X", -1});
     type.activatePressed = true;
-    auto submitted = runtime.Update(type, Bindings(), kViewport, text);
+    auto submitted = ui.Update(type, Bindings());
     REQUIRE(submitted);
     REQUIRE(submitted.value().size() == 1);
     CHECK_MESSAGE(std::get<std::string>(submitted.value()[0].payload) == "がっXこう", "[ui-press-caret]");
 }
 
 TEST_CASE("ui_text_field: a composition is drawn underlined with the caret in it, and the edit area follows the caret") {
-    Ui::UiRuntime runtime = Runtime(kDocument, "main");
-    Ui::UiText text = TextWithFont();
+    UiWorld ui(kDocument, "main", kViewport, TextWithFont());
     const Ui::UiBindingTable empty = Bindings("");
     Ui::UiInput activate;
     activate.activatePressed = true;
-    REQUIRE(runtime.Update(activate, empty, kViewport, text));
-    REQUIRE(runtime.InteractionState().editingElement == "field");
+    REQUIRE(ui.Update(activate, empty));
+    REQUIRE(ui.Editing() == "field");
 
-    auto before = runtime.Compose(empty, kViewport, text);
+    auto before = ui.Frame();
     REQUIRE(before);
     REQUIRE(before.value().editArea);
     CHECK_MESSAGE(before.value().editArea->field.x == 20.0F, "[ui-edit-area]");
@@ -162,8 +159,8 @@ TEST_CASE("ui_text_field: a composition is drawn underlined with the caret in it
 
     Ui::UiInput compose;
     compose.text.push_back({Ui::UiTextInputKind::Composition, "がっこう", 6});
-    REQUIRE(runtime.Update(compose, empty, kViewport, text));
-    auto frame = runtime.Compose(empty, kViewport, text);
+    REQUIRE(ui.Update(compose, empty));
+    auto frame = ui.Frame();
     REQUIRE(frame);
     const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsIn(frame.value().drawList, {20.0F, 50.0F, 160.0F, 40.0F});
     REQUIRE(glyphs.size() == 4);
@@ -188,7 +185,7 @@ TEST_CASE("ui_text_field: a composition is drawn underlined with the caret in it
     Ui::UiInput commit;
     commit.text.push_back({Ui::UiTextInputKind::Insert, "学校", -1});
     commit.activatePressed = true;
-    auto submitted = runtime.Update(commit, empty, kViewport, text);
+    auto submitted = ui.Update(commit, empty);
     REQUIRE(submitted);
     REQUIRE(submitted.value().size() == 1);
     CHECK(std::get<std::string>(submitted.value()[0].payload) == "学校");
@@ -273,9 +270,8 @@ std::vector<Ui::UiGlyphDraw> GlyphsClippedTo(const Ui::UiDrawList& list, const G
 } // namespace
 
 TEST_CASE("ui_layout: text_overflow ellipsis cuts a line wider than its box to fit, ending it with an ellipsis") {
-    Ui::UiRuntime runtime = Runtime(kOverflowDocument, "main");
-    Ui::UiText text = TextWithFont();
-    auto frame = runtime.Compose({}, kViewport, text);
+    UiWorld ui(kOverflowDocument, "main", kViewport, TextWithFont());
+    auto frame = ui.Compose({});
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
     const std::vector<Ui::UiGlyphDraw> dot = GlyphsClippedTo(list, Box(50, 42));
@@ -310,9 +306,8 @@ TEST_CASE("ui_layout: text_overflow ellipsis cuts a line wider than its box to f
 }
 
 TEST_CASE("ui_layout: text_overflow ellipsis keeps the alignment and cuts each line on its own") {
-    Ui::UiRuntime runtime = Runtime(kOverflowDocument, "main");
-    Ui::UiText text = TextWithFont();
-    auto frame = runtime.Compose({}, kViewport, text);
+    UiWorld ui(kOverflowDocument, "main", kViewport, TextWithFont());
+    auto frame = ui.Compose({});
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
     const std::vector<Ui::UiGlyphDraw> dot = GlyphsClippedTo(list, Box(50, 42));
@@ -345,10 +340,10 @@ TEST_CASE("ui_layout: text_overflow ellipsis is U+2026 when the font has it, not
     // shows U+2026 instead of a full stop.
     const std::string document = GYO::Test::UiSupport::Replace(
         std::string(kOverflowDocument), R"("text": {"literal": "."})", "\"text\": {\"literal\": \"\xE2\x80\xA6\"}");
-    Ui::UiRuntime runtime = Runtime(document, "main");
     Ui::UiText text;
     REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_ELLIPSIS_FONT)));
-    auto frame = runtime.Compose({}, kViewport, text);
+    UiWorld ui(document, "main", kViewport, std::move(text));
+    auto frame = ui.Compose({});
     REQUIRE(frame);
     const Ui::UiDrawList& list = frame.value().drawList;
     const std::vector<Ui::UiGlyphDraw> ellipsis = GlyphsClippedTo(list, Box(50, 42));
@@ -362,15 +357,32 @@ TEST_CASE("ui_layout: text_overflow ellipsis is U+2026 when the font has it, not
     CHECK(RightEdge(glyphs) <= Box(0, 0).x + Box(0, 0).width + 1.0F);
 }
 
+TEST_CASE("ui_layout: text_overflow ellipsis is the appearance's (UiAppearance::text)") {
+    // The font has U+2026, but the appearance's ellipsis is three full stops: the line ends with them (the reference
+    // text "dot" is a full stop).
+    Ui::UiText text;
+    REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_ELLIPSIS_FONT)));
+    UiWorld ui(kOverflowDocument, "main", kViewport, std::move(text));
+    ui.World().ResourceMut<Ui::UiAppearance>()->text.ellipsis = "...";
+    auto frame = ui.Compose({});
+    REQUIRE(frame);
+    const Ui::UiDrawList& list = frame.value().drawList;
+    const std::vector<Ui::UiGlyphDraw> dot = GlyphsClippedTo(list, Box(50, 42));
+    REQUIRE(dot.size() == 1);
+    const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsClippedTo(list, Box(0, 0));
+    CHECK_MESSAGE(EndsWithFullStops(glyphs, dot[0]), "[ui-appearance-ellipsis]");
+    CHECK(RightEdge(glyphs) <= Box(0, 0).x + Box(0, 0).width + 1.0F);
+}
+
 TEST_CASE("ui_layout: text_overflow ellipsis in a font without U+2026 or a full stop only cuts") {
     // GyoTextTestKana: kana only, each 1024 units wide (12 pixels here); 6 fit in 80 pixels, the 7th does not.
     const std::string document = GYO::Test::UiSupport::Replace(
         std::string(kOverflowDocument), R"("literal": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}, "point_size": 6, "text_overflow")",
         R"("literal": "あいうえおかきくけこさしすせそ"}, "point_size": 6, "text_overflow")");
-    Ui::UiRuntime runtime = Runtime(document, "main");
     Ui::UiText text;
     REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));
-    auto frame = runtime.Compose({}, kViewport, text);
+    UiWorld ui(document, "main", kViewport, std::move(text));
+    auto frame = ui.Compose({});
     REQUIRE(frame);
     const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsClippedTo(frame.value().drawList, Box(0, 0));
     CHECK_MESSAGE(glyphs.size() == 6, "[ui-overflow-no-ellipsis] " << glyphs.size());
@@ -393,10 +405,10 @@ TEST_CASE("ui_layout: text_overflow ellipsis lays the cut line out again and cut
          "text": {"literal": "AVAVAVAV"}, "point_size": 32, "text_overflow": "ellipsis"}
       ]}]
     })json";
-    Ui::UiRuntime runtime = Runtime(kKerned, "main");
     Ui::UiText text;
     REQUIRE(text.AddFont("test.font", GYO::Test::UiSupport::Font(GYO_UI_TEST_LATIN_FONT)));
-    auto frame = runtime.Compose({}, {200.0F, 50.0F}, text);
+    UiWorld ui(kKerned, "main", {200.0F, 50.0F}, std::move(text));
+    auto frame = ui.Compose({});
     REQUIRE(frame);
     const std::vector<Ui::UiGlyphDraw> glyphs = GlyphsClippedTo(frame.value().drawList, {0.0F, 0.0F, 89.0F, 40.0F});
     CHECK_MESSAGE(glyphs.size() == 5, "[ui-overflow-shaped-again] " << glyphs.size());
@@ -428,19 +440,19 @@ TEST_CASE("ui_layout: a horizontal slider's value is shown whole and its label i
     })json";
     const Ui::UiBindingTable bindings{{"level", 42.0}};
     const GYO::Engine::Math::Rect slider{0.0F, 0.0F, 200.0F, 40.0F};
-    const auto glyphsWith = [&](const std::string_view label, Ui::UiText& text) {
-        const std::string document = GYO::Test::UiSupport::Replace(std::string(kSlider), "LABEL", label);
-        Ui::UiRuntime runtime = Runtime(document, "main");
-        auto frame = runtime.Compose(bindings, kViewport, text);
+    // One World for both labels: the glyphs are compared by their place in the same atlas.
+    UiWorld ui(GYO::Test::UiSupport::Replace(std::string(kSlider), "LABEL", ""), "main", kViewport, TextWithFont());
+    const auto glyphsWith = [&](const std::string_view label) {
+        ui.Show(GYO::Test::UiSupport::Replace(std::string(kSlider), "LABEL", label));
+        auto frame = ui.Compose(bindings);
         REQUIRE(frame);
         return std::pair{LeftToRight(GlyphsClippedTo(frame.value().drawList, slider)),
                          GlyphsClippedTo(frame.value().drawList, Box(0, 30))};
     };
-    Ui::UiText text = TextWithFont();
-    const auto [value, dot] = glyphsWith("", text);
+    const auto [value, dot] = glyphsWith("");
     REQUIRE(value.size() == 5); // "42.00"
     REQUIRE(dot.size() == 1);
-    const auto [both, unused] = glyphsWith("ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ", text);
+    const auto [both, unused] = glyphsWith("ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ");
     REQUIRE(both.size() > value.size() + 3);
 
     // The value, last on the line, is drawn whole where it is drawn alone.

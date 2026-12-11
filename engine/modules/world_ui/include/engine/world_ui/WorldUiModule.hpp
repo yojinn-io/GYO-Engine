@@ -1,18 +1,38 @@
 #pragma once
 
 // world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui, in the World the UI lives
-// in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the Message
-// UiAction and the Resources UiInput and UiText, declares the public set UiSet and mounts, in it:
+// in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the element
+// entities' UiNode, UiNodeReads, UiComputedNode, UiListItems, UiListRow and UiEditing, the Message UiAction and the
+// Resources UiInput, UiText, UiAppearance and UiAppearanceState,
+// declares the public set UiSet and mounts, in it:
 //
+// - LoadUiAppearance (UiOptions::inputSchedule / inputStage, before UpdateUi; mounted only with
+//   UiOptions::appearance): the author's appearance file applied over the engine's into UiAppearance once it is
+//   loaded and again each time it is reloaded; why it did not load, or why a reload failed (the appearance read before
+//   is kept), into UiAppearanceState (Design Invariant UI-11: no falling back to the engine's).
 // - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's InputSet): input's Messages and
 //   state -> UiInput, the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
 //   edit keys, Ctrl or Command + A / V). Not mounted with UiOptions::defaultInputMapping off: the author writes
 //   UiInput (AGENTS §1.10: a convenient default that does not bind the author).
-// - UpdateUi (same stage, after MapUiInput): each root's runtime, its input in its camera's viewport, its actions as
-//   UiAction (Bevy's UiSystems::Focus runs in PreUpdate too, so an author's Update reads this frame's actions).
-// - ComposeUi (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's UpdateSet): fonts into
-//   UiText, each root's draw list (glyphs drawn into the atlas, as Bevy's text_system does in the main world), the
-//   pictures requested, input's TextInputRequest while a field is edited.
+// - SyncUiNodes (same stage, before UpdateUi) and SyncUiNodesForLayout (the compose stage, before LayoutUi):
+//   each root's canvas spawned as element entities under it (ExclusiveWorld: now, so the Systems after it in the stage
+//   read them), spawned again whole when the document or the canvas changes, each list's rows at its binding's length.
+// - UpdateUi (same stage, after MapUiInput): each root's input in its camera's viewport on its element entities
+//   (Ui::InteractUiNodes: the focus, the slider held and the pressed element in UiRootState, the edit as UiEditing on
+//   the field), its actions as UiAction naming the element entity (Bevy's UiSystems::Focus runs in PreUpdate too, so
+//   an author's Update reads this frame's actions).
+// - LayoutUi (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's UpdateSet): each root's
+//   camera and viewport, fonts into UiText, where each element is and what it reads (Ui::LayoutUiNodes, the same-frame
+//   query an author's System may ask too; one resolution) into its UiComputedNode and UiNodeReads, the elements laid
+//   out in draw order (UiRootState::stack) and those left out into the root's state.
+// - ComposeUi (same stage, after LayoutUi): each root's draw list from its element entities in draw order (glyphs
+//   drawn into the atlas, as Bevy's text_system does in the main world), the pictures requested, input's
+//   TextInputRequest while a field is edited.
+//
+// UiAppearance (ui's, what documents do not write) is the engine's (data/ui_appearance.defaults.json, carried in the
+// program) from the first frame, or the author's file over it once that is read; until then UpdateUi leaves every root
+// out (no input) and LayoutUi lays none out, on no camera (so ComposeUi draws none). The author may change UiAppearance at any time; the next frame
+// draws with it.
 //
 // UiInput's pointer is in logical pixels of the window (as input's CursorPosition); UpdateUi turns it into each root's
 // viewport pixels. Its writer overwrites it whole every frame (its "pressed" flags are this frame's; UpdateUi does not
@@ -23,9 +43,11 @@
 //
 // The World needs input, window, camera and world_asset (all carried by default).
 
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -41,6 +63,19 @@ struct UiOptions final {
     std::string composeStage = std::string(Orchestration::DefaultSchedules::postUpdate);
     // MapUiInput writes UiInput from input's Messages; off: the author writes it.
     bool defaultInputMapping = true;
+    // The asset id of the author's appearance file (ui's UiAppearanceLoader, asset type "ui_appearance"): the fields it
+    // writes replace the engine's. Empty: the engine's.
+    std::string appearance;
+};
+
+// Whether UiAppearance is what the roots are drawn with.
+struct UiAppearanceState final {
+    static constexpr bool kInSummary = false;
+    // True without UiOptions::appearance; with it, once the author's file is read.
+    bool ready = false;
+    // Why the author's file is not read (its load failed: not there, or not a valid appearance, naming the field);
+    // none once it is.
+    std::optional<Asset::AssetLoadFailure> failure;
 };
 
 // The public set (Bevy's UiSystems): in both schedules.

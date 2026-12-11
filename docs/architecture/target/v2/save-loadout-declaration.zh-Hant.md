@@ -329,6 +329,8 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 | 其他（U 沒有角色、沒離開過） | 存成 P 的待用清單 |
 | U 已離開這一局（保留逾時、主動離開） | 到不了這裡：admission 就拒絕「left the match」（Q2 A，第 17.2 節） |
 
+**I4-death 宣告修訂 6（2026-12-10，含更正 1）改了上表「U 有角色、R 不同」一列**：使用者決定「拒絕重連等同死亡，和手動退出一個邏輯」——舊行為 `Depart(P)`（刪人物與物品）改成 P **等同死亡**（照 `death` 規則的 `items.on_death`：`corpse` 在腳下留屍體，`keep` 跟人物一起刪；Main 的 `LeaveAsDead`），記「已離開」、拒絕並關連線不變。詳見 [inventory-i4-death-declaration.zh-Hant.md](inventory-i4-death-declaration.zh-Hant.md) 第 4.8 節；手動退出（`LeaveMatch`）同樣改成等同死亡。
+
 - `SeatPlayers` 改這幾處（第 17.2 節的座位規則一起看）：
   - **接手等上繳確認**（修訂 10 推翻本卡原本自判的「接手不等」，#406 第 4.5 節、敵對式檢查 blocker 2）：同一 userId 的新連線要接手既有角色 P 時（同一幀結束的、還開著的舊連線、空座位三條路），**先不交控制**：P 放進或留在空座位、輸入歸零，等新連線的 `HandInCarried{R}`，照上表判。舊連線照 11-25 的決定立刻被關（P6 不變）。`waitForHandIn = false` 時照現在立刻接手（`ReplaceTests.cpp:82` 照舊）。
   - **新入座**：`waitForHandIn = false` 照現在（`byUser` 的清單或空手）。`true` 時，P 有待用清單才入座、生成物品；沒有就記成等著，等清單到的那一幀入座。等超過 `match.json` 的 `hand_in.timeout_seconds` → Match 關掉這條連線（理由寫明；Client 回去，存檔沒動；接手中的角色留在空座位，保留照算）。偏離 Unity 的只有「連線照舊建立、等的是入座」，逾時照 Unity 的核准逾時（`NetworkStreamConnectionComponent.cs:121`）。

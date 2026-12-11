@@ -94,7 +94,7 @@
     "render-c-shadow-environment-declaration 2.15 S6"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                if (target != targets.end() ? !target->second.array : textures.contains(lighting.shadows->value)) {",
+   "find": "                if (target != targets.end() ? target->second.shape != R::TargetShape::Array : textures.contains(lighting.shadows->value)) {",
    "replace": "                if (false) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",

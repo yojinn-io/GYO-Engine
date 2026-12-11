@@ -1,4 +1,4 @@
-foreach(suite GameRegistry ToolRegistry UnitRegistry AcceptanceToken Component MsvcRuntime ProjectComposition ProductPackaging GoService ProcessCodePage ContentProcessor)
+foreach(suite GameRegistry ToolRegistry UnitRegistry AcceptanceToken Component MsvcRuntime ProjectComposition ProductPackaging LicenseNotice GoService ProcessCodePage ContentProcessor)
     add_test(NAME "cmake.${suite}"
         COMMAND "${CMAKE_COMMAND}"
             "-DGENERATOR=${CMAKE_GENERATOR}"

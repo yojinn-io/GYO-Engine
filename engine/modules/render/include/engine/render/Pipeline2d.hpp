@@ -26,6 +26,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/Taa.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
 namespace GYO::Engine::Render {
@@ -45,13 +46,16 @@ struct ExtractedCamera final {
     std::int32_t order = 0;
     // The pass target its CameraTarget maps to (nullopt: the main target).
     std::optional<TextureId> target;
-    // A 3D camera with Hdr, Msaa above Off or Fxaa: its picture (CameraPictures, RenderTargets.hpp), on which its
-    // phases up to PostProcess draw (PhaseTarget, Compose.hpp); its output pass then puts it on target (ComposePasses).
-    // nullopt: it draws on target.
+    // A 3D camera with Hdr, Msaa above Off, Fxaa or TemporalAntiAliasing: its pictures (CameraPictures,
+    // RenderTargets.hpp), on which its phases up to PostProcess draw (PhaseTarget, Compose.hpp); its output pass then
+    // puts the current one on target (ComposePasses). nullopt: it draws on target.
     std::optional<CameraPicture> picture;
-    // A 3D camera with Hdr: its picture is linear light, which its tonemapping pass encodes (else its picture is bytes).
+    // Which of its pictures is the current one this frame: colour until a post-processing pass takes a write
+    // (TakePostProcessWrite), then the one each such pass wrote last.
+    bool secondCurrent = false;
+    // A 3D camera with Hdr: its pictures are linear light, which its output pass encodes (else its pictures are bytes).
     bool hdr = false;
-    // A 3D camera with Fxaa: its output pass is the FXAA pass (after its tonemapping, when it has Hdr).
+    // A 3D camera with Fxaa: a FXAA pass in its PostProcess phase (after its tonemapping, when it has Hdr).
     std::optional<Fxaa> fxaa;
     // The depth its 3D passes test and write (Pass3D::depth): the one of its target and samples when a camera with a
     // picture draws there with those samples (CameraPictures); nullopt: the target's own.
@@ -72,6 +76,13 @@ struct ExtractedCamera final {
     // depth, and with a normal prepass into normals (its normal target, PrepassTargets).
     bool prepass = false;
     std::optional<TextureId> normals;
+    // A 3D camera with TemporalAntiAliasing drawing it this frame (Taa.hpp; none on a camera with Msaa above Off): its
+    // histories, its jitter and its views (CameraTaa), and the motion target its prepass writes (PrepassTargets).
+    std::optional<CameraTaa> taa;
+    std::optional<TextureId> motion;
+    // A 3D camera with TemporalAntiAliasing that does not draw it this frame (Msaa above Off: TaaSkipped, Prepass.hpp),
+    // for mesh_render's count (MeshRenderStatus::TaaSkipped).
+    bool taaSkipped = false;
     // Its ScreenSpaceAmbientOcclusion (nullopt: none), and the targets SSAO draws on this frame (nullopt: not drawn, a
     // multisampled camera's: SsaoSkipped).
     std::optional<ScreenSpaceAmbientOcclusion> ssao;

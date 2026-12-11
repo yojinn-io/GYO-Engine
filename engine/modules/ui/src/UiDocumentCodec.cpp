@@ -1,4 +1,4 @@
-// Reading gyo.ui v1/v2 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
+// Reading gyo.ui v1 to v4 (ported from master's engine/ui/src/UiDocumentCodec.cpp). The text is parsed by the JSON
 // Module (strict RFC 8259: a repeated key, a byte order mark or invalid UTF-8 is InvalidJson); the tree is then read
 // into a UiDocument with master's rules: the same required and optional keys, defaults, unknown keys rejected, and
 // failures located by the same JSON Pointers. Parse validates what it read (UiValidation.cpp).
@@ -211,15 +211,71 @@ private:
     return {x, y};
 }
 
+[[nodiscard]] UiValueReference ParseValueReference(Reader& reader, const OptionalValue& value, const std::string& path);
+
+// A value source standing alone (a position's axis, visible): exactly one of binding or item_field.
+[[nodiscard]] UiValueReference ParseValueSource(Reader& reader, const OptionalValue& value, const std::string& path) {
+    static_cast<void>(reader.ObjectWithKeys(value, {"binding", "item_field"}, path));
+    return ParseValueReference(reader, value, path);
+}
+
+// A position: per axis a number or (version 4) a value source.
+void ParsePosition(Reader& reader, const OptionalValue& value, const std::string& path, UiRectTransform& rect) {
+    const OptionalArray array = reader.Array(value, "expected a two-element array", path);
+    if (!array) return;
+    if (array->Size() != 2) {
+        reader.Invalid("expected a two-element array", path);
+        return;
+    }
+    std::size_t axis = 0;
+    for (const Json::Value element : *array) {
+        const std::string axisPath = path + "/" + std::to_string(axis);
+        if (element.AsObject()) {
+            rect.positionSources[axis] = ParseValueSource(reader, element, axisPath);
+        } else {
+            const float number = ToFloat(reader.Number(element, axisPath));
+            if (axis == 0) {
+                rect.position.x = number;
+            } else {
+                rect.position.y = number;
+            }
+        }
+        ++axis;
+    }
+}
+
 [[nodiscard]] UiRectTransform ParseRectTransform(Reader& reader, const OptionalValue& value, const std::string& path) {
-    const OptionalObject object =
-        reader.ObjectWithKeys(value, {"anchor_min", "anchor_max", "pivot", "position", "size_delta"}, path);
+    const OptionalObject object = reader.ObjectWithKeys(
+        value, {"anchor_min", "anchor_max", "pivot", "position", "size_delta", "fit_content", "min_width", "max_width",
+                "min_height", "max_height"},
+        path);
     // A member not written keeps UiRectTransform's (the element fills its parent).
     UiRectTransform result;
     for (const auto& [key, member] : {std::pair{"anchor_min", &result.anchorMin}, std::pair{"anchor_max", &result.anchorMax},
-                                      std::pair{"pivot", &result.pivot}, std::pair{"position", &result.position},
-                                      std::pair{"size_delta", &result.sizeDelta}}) {
+                                      std::pair{"pivot", &result.pivot}, std::pair{"size_delta", &result.sizeDelta}}) {
         if (const OptionalValue found = Reader::Find(object, key)) *member = ParseFloat2(reader, found, path + "/" + key);
+    }
+    if (const OptionalValue position = Reader::Find(object, "position")) {
+        ParsePosition(reader, position, path + "/position", result);
+    }
+    if (const OptionalValue fit = Reader::Find(object, "fit_content")) {
+        const std::string fitPath = path + "/fit_content";
+        const OptionalArray array = reader.Array(fit, "expected a two-boolean array", fitPath);
+        if (array && array->Size() != 2) reader.Invalid("expected a two-boolean array", fitPath);
+        if (array && !reader.Failed()) {
+            std::array<bool, 2> axes{};
+            std::size_t axis = 0;
+            for (const Json::Value element : *array) {
+                axes[axis] = reader.Bool(element, fitPath + "/" + std::to_string(axis));
+                ++axis;
+            }
+            result.fitContent = axes;
+        }
+    }
+    for (const auto& [key, member] : {std::pair{"min_width", &result.minSize[0]}, std::pair{"max_width", &result.maxSize[0]},
+                                      std::pair{"min_height", &result.minSize[1]},
+                                      std::pair{"max_height", &result.maxSize[1]}}) {
+        if (const OptionalValue found = Reader::Find(object, key)) *member = ToFloat(reader.Number(found, path + "/" + key));
     }
     return result;
 }
@@ -368,6 +424,14 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
     return UiTextOverflow::Clip;
 }
 
+[[nodiscard]] UiLineBreak ParseLineBreak(Reader& reader, const OptionalValue& value, const std::string& path) {
+    const std::string text = reader.String(value, path);
+    if (text == "no_wrap") return UiLineBreak::NoWrap;
+    if (text == "word_boundary") return UiLineBreak::WordBoundary;
+    reader.Invalid("unknown line break", path);
+    return UiLineBreak::NoWrap;
+}
+
 [[nodiscard]] UiVerticalAlign ParseVerticalAlign(Reader& reader, const OptionalValue& value, const std::string& path) {
     const std::string text = reader.String(value, path);
     if (text == "top") return UiVerticalAlign::Top;
@@ -417,6 +481,9 @@ void ParseTextStyle(Reader& reader, const OptionalObject& object, UiElement& res
     if (const OptionalValue overflow = Reader::Find(object, "text_overflow")) {
         result.textStyle.overflow = ParseTextOverflow(reader, overflow, path + "/text_overflow");
     }
+    if (const OptionalValue lineBreak = Reader::Find(object, "line_break")) {
+        result.textStyle.lineBreak = ParseLineBreak(reader, lineBreak, path + "/line_break");
+    }
 }
 
 void ParseTextVisual(Reader& reader, const OptionalObject& object, UiElement& result, const std::string& path,
@@ -458,23 +525,26 @@ void ParseTextVisual(Reader& reader, const OptionalObject& object, UiElement& re
 }
 
 // The keys each element type allows (master's per-type RejectUnknownKeys lists).
-constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "children"};
-constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "color", "children"};
-constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "texture_asset", "source_uv", "tint", "children"};
-constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "children", "text", "font", "point_size",
-                                          "text_color", "horizontal_align", "vertical_align", "text_overflow"};
-constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "children", "text", "font", "point_size",
+constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "visible", "children"};
+constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "visible", "color", "children"};
+constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "visible", "texture_asset", "source_uv", "tint",
+                                           "children"};
+constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
+                                          "text_color", "horizontal_align", "vertical_align", "text_overflow",
+                                          "line_break"};
+constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
-                                            "action", "background"};
-constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "children", "text", "font", "point_size",
+                                            "line_break", "action", "background"};
+constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
                                             "action", "background", "binding", "minimum", "maximum", "step",
                                             "value_format", "track_color", "fill_color", "thumb_color"};
-constexpr std::string_view kListKeys[] = {"type", "id", "rect", "children", "binding", "max_items", "item_step",
-                                          "template"};
-constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "children", "font", "point_size", "text_color",
-                                               "horizontal_align", "vertical_align", "action", "background",
-                                               "binding", "max_length", "placeholder", "placeholder_color"};
+constexpr std::string_view kListKeys[] = {"type", "id", "rect", "visible", "children", "binding", "max_items",
+                                          "item_step", "template"};
+constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "visible", "children", "font", "point_size",
+                                               "text_color", "horizontal_align", "vertical_align", "action",
+                                               "background", "binding", "max_length", "placeholder",
+                                               "placeholder_color"};
 
 [[nodiscard]] std::span<const std::string_view> ElementKeys(const UiElementType type) noexcept {
     switch (type) {
@@ -499,6 +569,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
 
     result.id = reader.String(reader.Required(object, "id", path), path + "/id");
     if (const OptionalValue rect = Reader::Find(object, "rect")) result.rect = ParseRectTransform(reader, rect, path + "/rect");
+    if (const OptionalValue visible = Reader::Find(object, "visible")) {
+        result.visible = ParseValueSource(reader, visible, path + "/visible");
+    }
     if (const OptionalValue children = Reader::Find(object, "children")) {
         result.children = ParseElements(reader, children, path + "/children");
     }

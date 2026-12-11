@@ -29,3 +29,7 @@ set_target_properties(gyo_ufbx PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES)
 # stdio (reading files is asset's, and a loader opens no path written in a
 # file).
 target_compile_definitions(gyo_ufbx PUBLIC UFBX_NO_STDIO)
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake). The fetched
+# files carry no license text; LICENSE.txt is the repository's LICENSE at the same commit, verbatim.
+gyo_third_party_license(gyo_ufbx NAME "ufbx" FILES LICENSE.txt)

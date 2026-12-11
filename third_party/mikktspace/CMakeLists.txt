@@ -34,3 +34,7 @@ if(MSVC)
 else()
     target_compile_options(gyo_mikktspace PRIVATE -w)
 endif()
+
+# The license the code above ships under, for the package notices (build/cmake/GyoLicenses.cmake). The fetched
+# files carry it in their header comment; LICENSE.txt is that text, verbatim.
+gyo_third_party_license(gyo_mikktspace NAME "MikkTSpace" FILES LICENSE.txt)

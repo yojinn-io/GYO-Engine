@@ -6839,8 +6839,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;",
-   "replace": "        if (focus == id && own != 0) shown.fits = true;",
+   "find": "            shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;",
+   "replace": "            shown.fits = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pu-prompt"
@@ -7411,7 +7411,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/Config.cpp",
-   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != 1) throw std::runtime_error(\"version is not 1\");\n",
+   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != version) throw std::runtime_error(\"version is not \" + std::to_string(version));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "config: a missing key*",
@@ -7545,14 +7545,14 @@
   },
   {
    "id": "ks-abandoned-kept",
-   "what": "another request from a user whose player waits does not let the player depart",
+   "what": "another request from a user whose player waits does not make the player leave as dead (it stays)",
    "guards": [
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {\n            DepartVacant(state, seats, user, held, despawn);\n        } else {\n            Depart(player, held, despawn);\n            NoteLeft(state, seats, user);\n        }\n",
-   "replace": "",
+   "find": "        LeaveAsDeadLater(state, player);\n        NoteLeft(state, seats, user);\n        CloseConnection(link, connection, \"left the match\");",
+   "replace": "        NoteLeft(state, seats, user);\n        CloseConnection(link, connection, \"left the match\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: a new connection that hands in another request*",
    "expect": "ks-abandoned-kept"
@@ -7593,7 +7593,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            Depart(player, held, despawn);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "find": "            LeaveAsDeadLater(state, player);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
    "replace": "            state.vacant[user] = VacantSeat{player, 0};\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: leave: LeaveMatch: the player departs*",
@@ -13216,8 +13216,8 @@
     "inventory-i4-move-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "            moved->in = tree.InOf(op.holder);\n            moved->slot = op.slot;\n",
-   "replace": "",
+   "find": "        moved->in = into.InOf(holder);\n        moved->slot = slot;\n",
+   "replace": "        (void)moved;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: in one step each request sees*",
    "expect": "pvp-i4m-ledger"
@@ -13229,7 +13229,7 @@
     "inventory-i4-move-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "    if (op.holder == op.item || tree.Within(op.holder, op.item)) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
+   "find": "    if (op.holder == op.item || (&into == &source && into.Within(op.holder, op.item))) return MoveOutcome{ItemRefusal::Cycle, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a container is not put into itself*",
@@ -13242,7 +13242,7 @@
     "inventory-i4-move-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "    if (tree.DepthOf(op.holder) + tree.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
+   "find": "    if (into.DepthOf(op.holder) + source.HeightOf(op.item) > kMaxCarriedDepth) return MoveOutcome{ItemRefusal::TooDeep, 0};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a container is not put into itself*",
@@ -13310,7 +13310,7 @@
    "find": "        if (plan.into == 0 && BaseWeaponRules(step.rules, item) != nullptr) {",
    "replace": "        if (BaseWeaponRules(step.rules, item) != nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item requests: E picks up a pack*",
+   "cases": "world: item requests: E at a pack*",
    "expect": "pvp-i4m-wield-in-pack"
   },
   {
@@ -13359,8 +13359,8 @@
     "inventory-i4-move-declaration 4.6"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (!anyItem.Contains(root)) continue;",
-   "replace": "        if (items.Get<Item>(root) == nullptr) continue;",
+   "find": "        const bool inside = anyItem.Contains(root);",
+   "replace": "        const bool inside = items.Get<Item>(root) != nullptr;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Match and two Clients*",
    "expect": "pvp-i4m-show-contents"
@@ -13475,7 +13475,7 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.4"
    ],
-   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "file": "games/object_fps_pvp/src/world/Sight.cpp",
    "find": "        if (*face && (!below || (*face)->hit.t < *below)) below = (*face)->hit.t;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13546,6 +13546,162 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room*",
    "expect": "pvp-i4m-drop-solo"
+  },
+  {
+   "id": "pvp-i4death-ignore-on-death",
+   "what": "on_death is taken as keep: nobody leaves a corpse",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    if (rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse) return {};",
+   "replace": "    return {};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: on the training ground*",
+   "expect": "pvp-i4death-corpse"
+  },
+  {
+   "id": "pvp-i4death-slot-first",
+   "what": "an item put on the corpse takes slot 1, not its own",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    for (const K::EntityId item : *list) commands.Insert(item, ItemIn{*made, items.Get<ItemIn>(item)->slot});\n",
+   "replace": "    for (const K::EntityId item : *list) commands.Insert(item, ItemIn{*made, 1});\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: on the training ground*",
+   "expect": "pvp-i4death-corpse-slots"
+  },
+  {
+   "id": "pvp-i4death-flatten",
+   "what": "what is inside a container is put on the corpse too",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    for (const K::EntityId item : *list) commands.Insert(item, ItemIn{*made, items.Get<ItemIn>(item)->slot});\n",
+   "replace": "    for (const K::EntityId item : *list) {\n        commands.Insert(item, ItemIn{*made, items.Get<ItemIn>(item)->slot});\n        if (const HeldItems* inner = held.Get<HeldItems>(item)) {\n            for (const K::EntityId content : *inner) commands.Insert(content, ItemIn{*made, items.Get<ItemIn>(content)->slot});\n        }\n    }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: on the training ground*",
+   "expect": "pvp-i4death-corpse-tree"
+  },
+  {
+   "id": "pvp-i4death-empty-corpse",
+   "what": "a player holding nothing leaves an empty corpse",
+   "guards": [
+    "inventory-i4-death-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    if (list == nullptr || list->empty()) return false;\n",
+   "replace": "    if (list == nullptr || list->empty()) {\n        auto none = spawn.New(Corpse{.character = 0, .user = user, .at = body.feet, .yaw = body.yaw, .tick = tick});\n        return static_cast<bool>(none);\n    }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: a fall leaves*",
+   "expect": "pvp-i4death-empty"
+  },
+  {
+   "id": "pvp-i4death-show-corpse-items",
+   "what": "what a corpse holds is not hidden: the Clients see it",
+   "guards": [
+    "inventory-i4-death-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (inside || corpses.Contains(root)) contained.emplace_back(id, root);",
+   "replace": "        if (inside) contained.emplace_back(id, root);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: every Client sees*",
+   "expect": "pvp-i4death-corpse-hidden"
+  },
+  {
+   "id": "pvp-i4death-parse-v1",
+   "what": "the first version of the death rules is read",
+   "guards": [
+    "inventory-i4-death-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/DeathRules.cpp",
+   "find": "\"version\") != 2) throw",
+   "replace": "\"version\") > 2) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP death rules: the shipped rules respawn*",
+   "expect": "pvp-death-refused"
+  },
+  {
+   "id": "pvp-i4death-parse-default",
+   "what": "items.on_death left out reads as keep",
+   "guards": [
+    "inventory-i4-death-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/DeathRules.cpp",
+   "find": "        rules.onDeath = OnDeath(data::String(data::Member(items, \"on_death\"), \"items.on_death\"));",
+   "replace": "        if (data::HasMember(items, \"on_death\")) rules.onDeath = OnDeath(data::String(data::Member(items, \"on_death\"), \"items.on_death\"));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP death rules: items:*",
+   "expect": "pvp-i4death-items-refused"
+  },
+  {
+   "id": "pvp-i4death-hash",
+   "what": "the rules digest leaves out on_death",
+   "guards": [
+    "inventory-i4-death-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, static_cast<std::uint8_t>(v.onDeath));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows each rule value*",
+   "expect": "pvp-i4death-rules-digest"
+  },
+  {
+   "id": "pvp-i4death-draw-twice",
+   "what": "a corpse is drawn while its player is shown lying dead",
+   "guards": [
+    "inventory-i4-death-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": " || (dead != deadSince.end() && dead->second == corpse.tick)) return;",
+   "replace": ") return;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: corpses:*",
+   "expect": "pvp-i4death-draw-twice"
+  },
+  {
+   "id": "pvp-i4death-draw-early",
+   "what": "a corpse is drawn before the shown time reaches its death",
+   "guards": [
+    "inventory-i4-death-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (shownTick < static_cast<double>(corpse.tick) || ",
+   "replace": "if (",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: corpses:*",
+   "expect": "pvp-i4death-draw-twice"
+  },
+  {
+   "id": "pvp-i4death-set-order",
+   "what": "LeaveCorpses is not in ItemMoveSet: nothing puts it after JudgeShots",
+   "guards": [
+    "inventory-i4-death-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    leave.mounts.front().sets.push_back(ItemMoveSet{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: LeaveCorpses and MoveItems*",
+   "expect": "pvp-i4death-set-order"
+  },
+  {
+   "id": "pvp-i4death-set-order-move",
+   "what": "MoveItems is not in ItemMoveSet: nothing puts it after JudgeShots",
+   "guards": [
+    "inventory-i4-death-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    move.mounts.front().sets.push_back(ItemMoveSet{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: corpses: LeaveCorpses and MoveItems*",
+   "expect": "pvp-i4death-set-order"
   },
   {
    "id": "pvp-legs-first-ends",
@@ -13728,6 +13884,318 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: the leg that takes the carried items*",
    "expect": "pvp-legs-hand-in"
+  },
+  {
+   "id": "pvp-i4death-leave-deletes",
+   "what": "a player that leaves as dead is removed with its items where the death rules leave a corpse",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (rules->tables.death.onDeath == sim::ItemsOnDeath::Corpse) {\n",
+   "replace": "        if (rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch where the death rules leave a corpse*",
+   "expect": "pvp-i4death-leave"
+  },
+  {
+   "id": "pvp-i4death-leave-keep-corpse",
+   "what": "a player that leaves as dead leaves a corpse where the death rules keep the items on it (Q3 A)",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6, Q3 A)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (rules->tables.death.onDeath == sim::ItemsOnDeath::Corpse) {\n",
+   "replace": "        if (true) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch: the player departs*",
+   "expect": "Items\\(match\\) == 0"
+  },
+  {
+   "id": "pvp-i4death-refuse-deletes",
+   "what": "a user who refused to come back: its player is removed with its items where the death rules leave a corpse (LeaveAsDead not run)",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6, correction 1)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        asDead.mounts.front().before = {SettleRoundsSystem{}};\n        r.AddSystem<&LeaveAsDead>(std::move(asDead));",
+   "replace": "        asDead.mounts.front().before = {SettleRoundsSystem{}};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: refusing to come back where the death rules leave a corpse*",
+   "expect": "pvp-i4death-refuse"
+  },
+  {
+   "id": "pvp-i4death-leave-not-noted",
+   "what": "a player that leaves by LeaveMatch: its user is not noted as left",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 6, (b))"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            LeaveAsDeadLater(state, player);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "replace": "            LeaveAsDeadLater(state, player);\n            replies.Send(LeftMatch{leave->peer});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch where the death rules leave a corpse*",
+   "expect": "Left\\(1\\)"
+  },
+  {
+   "id": "pvp-i4death-hide-older",
+   "what": "every corpse of a user is hidden while its player lies dead (not only the corpse of that death)",
+   "guards": [
+    "inventory-i4-death declaration 4.7 (revision 8)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": " || (dead != deadSince.end() && dead->second == corpse.tick)) return;",
+   "replace": " || dead != deadSince.end()) return;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: corpses:*",
+   "expect": "pvp-i4death-older-corpse"
+  },
+  {
+   "id": "pvp-i4death-leave-keeps-reload",
+   "what": "a player that leaves as dead mid-reload leaves the reload on its corpse's weapon",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 8)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                for (const K::EntityId item : *list) StopReload(timings, item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: a player that leaves mid-reload*",
+   "expect": "pvp-i4death-leave-reload"
+  },
+  {
+   "id": "pvp-i4death-seated-refused-lost",
+   "what": "a player seated in the frame it is refused is dropped from the list, never handled",
+   "guards": [
+    "inventory-i4-death declaration 4.8 (revision 8)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            later.push_back(player);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: two waiting connections of one user hand in two requests at once*",
+   "expect": "pvp-i4death-seated-refused"
+  },
+  {
+   "id": "pvp-i4s-reveal-all",
+   "what": "a search reveals every item left at its first step, not one a step",
+   "guards": [
+    "inventory-i4-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (const K::EntityId item = NextUnrevealed(order, revealed.Read(), holder); item != 0) revealed->Add(holder, item);\n",
+   "replace": "        for (const K::EntityId item : order) {\n            if (!revealed.Read().Has(holder, item)) revealed->Add(holder, item);\n        }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-reveal-all"
+  },
+  {
+   "id": "pvp-i4s-order",
+   "what": "the search reveals the holder's items in the reverse of slot order",
+   "guards": [
+    "inventory-i4-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (found != held.end()) order.push_back(found->id);\n",
+   "replace": "        if (found != held.end()) order.insert(order.begin(), found->id);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-order"
+  },
+  {
+   "id": "pvp-i4s-no-death-stop",
+   "what": "a dead player's search goes on",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);",
+   "replace": "Searchable(*rules, ground, holder);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-no-death-stop"
+  },
+  {
+   "id": "pvp-i4s-no-reach-stop",
+   "what": "a search goes on out of the holder's reach",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            stays = *within;\n",
+   "replace": "            (void)*within;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-no-reach-stop"
+  },
+  {
+   "id": "pvp-i4s-forget",
+   "what": "a search that stops forgets what it revealed",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "            searching.Get() = Searching{};\n",
+   "replace": "            searching.Get() = Searching{};\n            revealed->items.clear();\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-forget"
+  },
+  {
+   "id": "pvp-i4s-keep-root",
+   "what": "what was revealed is kept after the item leaves its holder or the holder is picked up",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        if (std::any_of(revealed.Read().items.begin(), revealed.Read().items.end(), stale)) std::erase_if(revealed->items, stale);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-i4s-take-unrevealed",
+   "what": "an item of the searched holder is reached whether revealed or not",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        return id == searched->Holder() || revealed.Has(searched->Holder(), id) ? ItemAccess::Revealed : ItemAccess::Unrevealed;\n",
+   "replace": "        return ItemAccess::Revealed;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp-i4s-take-unrevealed"
+  },
+  {
+   "id": "pvp-i4s-reach-any-search",
+   "what": "an actor not searching reaches the tree of a holder something was revealed to it under",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    const K::EntityId holder = step.players.Get<Searching>(actor)->holder;\n",
+   "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    const K::EntityId holder = step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().first;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a search stops*",
+   "expect": "pvp-i4s-reach-any-search"
+  },
+  {
+   "id": "pvp-i4s-show-all",
+   "what": "what lies in a holder on the ground is shown to every connection",
+   "guards": [
+    "inventory-i4-search-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            } else if (found != nullptr && found->Has(root, item)) {\n",
+   "replace": "            } else if (true) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-show-all"
+  },
+  {
+   "id": "pvp-i4s-reveal-shared",
+   "what": "a connection is shown what was revealed to any player",
+   "guards": [
+    "inventory-i4-search-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const Revealed* found = player != 0 ? revealed.Get<Revealed>(player) : nullptr;\n",
+   "replace": "        const Revealed* found = nullptr;\n        for (const K::EntityId any : revealed.Entities()) {\n            if (!revealed.Get<Revealed>(any)->items.empty()) found = revealed.Get<Revealed>(any);\n        }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-reveal-shared"
+  },
+  {
+   "id": "pvp-i4s-public-state",
+   "what": "Searching is sent to every connection, not only its player's",
+   "guards": [
+    "inventory-i4-search-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        net.Replicate<Searching>(\"Searching\", SearchingCodec(), {.privateComponent = true});\n",
+   "replace": "        net.Replicate<Searching>(\"Searching\", SearchingCodec());\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a Match and two Clients*",
+   "expect": "pvp-i4s-public-state"
+  },
+  {
+   "id": "pvp-i4s-no-spawn-budget",
+   "what": "the Match's net is not given match.json's spawn bytes",
+   "guards": [
+    "inventory-i4-search-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        net.SpawnBytesPerTick(options.spawnBytesPerTick);\n",
+   "replace": "        (void)options.spawnBytesPerTick;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the Match's limit*",
+   "expect": "pvp-i4s-spawn-budget"
+  },
+  {
+   "id": "pvp-i4s-put-unrevealed",
+   "what": "what an actor puts into the holder it searches is not revealed to it",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (searched) step.players.GetMut<Revealed>(actor)->Add(into.Holder(), entry.id);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what a player puts*",
+   "expect": "pvp-i4s-put-unrevealed"
+  },
+  {
+   "id": "pvp-i4s-e-picks",
+   "what": "E at a container on the ground picks it up though the actor is not searching it",
+   "guards": [
+    "inventory-i4-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-e-picks"
+  },
+  {
+   "id": "pvp-i4s-no-start",
+   "what": "E at a container on the ground neither picks it up nor begins its search",
+   "guards": [
+    "inventory-i4-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a pack*",
+   "expect": "pvp-i4s-start"
+  },
+  {
+   "id": "pvp-i4s-drop-taken",
+   "what": "an item E took off the ground in a step is dropped by a request of the same step (left both held and on the ground)",
+   "guards": [
+    "inventory-i4-search-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (step.taken.contains(op.item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up is not dropped*",
+   "expect": "pvp-i4s-drop-taken"
+  },
+  {
+   "id": "pvp-i4s-put-on-unrevealed",
+   "what": "an item put onto a slot of the searched holder whose item is not revealed is merged or told SlotTaken",
+   "guards": [
+    "inventory-i4-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "    if (there != nullptr && there->id != op.item && &into != &own && !revealed.Has(into.Holder(), there->id)) {\n        return MoveOutcome{ItemRefusal::NotRevealed, 0};\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp-i4s-put-on-unrevealed"
   }
  ]
 }

@@ -16,6 +16,7 @@
 #include "engine/render/Effects.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/RenderTargets.hpp"
+#include "engine/transform/Transform.hpp"
 
 namespace GYO::Engine::WorldRender {
 
@@ -76,6 +77,64 @@ SystemResult SettleOnceUpdates(Kernel::Query<Kernel::Write<Render::TargetUpdate>
     return {};
 }
 
+// The cameras whose TemporalAntiAliasing had reset at the end of the last frame (render-pipeline D declaration 3.3
+// point 2): the render World drew them reset, as it does a TargetUpdate::Once (SeenOnce).
+struct SeenTaaResets final {
+    static constexpr bool kInSummary = false;
+    std::vector<Kernel::EntityId> cameras;
+};
+
+// At the end of the frame (Last): which cameras reset their TAA now.
+SystemResult NoteTaaResets(Kernel::Query<Kernel::Read<Render::TemporalAntiAliasing>> taas, Kernel::ResMut<SeenTaaResets> seen) {
+    std::vector<Kernel::EntityId> cameras;
+    taas.ForEach([&](const Kernel::EntityId id, const Render::TemporalAntiAliasing& taa) {
+        if (taa.reset) cameras.push_back(id);
+    });
+    seen.Get().cameras = std::move(cameras);
+    return {};
+}
+
+// At the start of the next frame (First): those still reset drew reset; their reset is false from now on (Bevy writes
+// it back while extracting, bevy_anti_alias/src/taa/mod.rs:151-160; here the source's own System, as an extract only
+// reads).
+SystemResult SettleTaaResets(Kernel::Query<Kernel::Write<Render::TemporalAntiAliasing>> taas, Kernel::Res<SeenTaaResets> seen) {
+    taas.ForEach([&](const Kernel::EntityId id, Kernel::Mut<Render::TemporalAntiAliasing> taa) {
+        if (!taa.Read().reset) return;
+        if (std::find(seen->cameras.begin(), seen->cameras.end(), id) == seen->cameras.end()) return;
+        taa.Get().reset = false;
+    });
+    return {};
+}
+
+// At the start of the frame (First), while the World has a camera with TemporalAntiAliasing: each Mesh3d's
+// GlobalTransform and SkinPose as the last frame left them, into its PreviousGlobalTransform and PreviousSkinPose
+// (inserted where it has none; D declaration 3.3 point 5; Bevy's update_previous_view_data and
+// update_mesh_previous_global_transforms, bevy_render/src/camera/mod.rs and bevy_pbr/src/prepass/mod.rs, in PreUpdate).
+// Without a TAA camera nothing is copied: a World without one pays nothing for it.
+SystemResult KeepPreviousMeshes(Kernel::Query<Kernel::With<Render::TemporalAntiAliasing>> taas,
+                                Kernel::Query<Kernel::Read<Transform::GlobalTransform>, Kernel::With<Render::Mesh3d>> globals,
+                                Kernel::Query<Kernel::Read<Render::SkinPose>, Kernel::With<Render::Mesh3d>> poses,
+                                Kernel::Query<Kernel::Write<Render::PreviousGlobalTransform>> previousGlobals,
+                                Kernel::Query<Kernel::Write<Render::PreviousSkinPose>> previousPoses,
+                                Kernel::CommandsFor<Kernel::Inserts<Render::PreviousGlobalTransform, Render::PreviousSkinPose>, Kernel::Removes<>> commands) {
+    if (taas.Count() == 0) return {};
+    globals.ForEach([&](const Kernel::EntityId id, const Transform::GlobalTransform& global) {
+        if (Kernel::Mut<Render::PreviousGlobalTransform> previous = previousGlobals.GetMut<Render::PreviousGlobalTransform>(id)) {
+            previous.Get().matrix = global.matrix;
+        } else {
+            commands.Insert(id, Render::PreviousGlobalTransform{global.matrix});
+        }
+    });
+    poses.ForEach([&](const Kernel::EntityId id, const Render::SkinPose& pose) {
+        if (Kernel::Mut<Render::PreviousSkinPose> previous = previousPoses.GetMut<Render::PreviousSkinPose>(id)) {
+            previous.Get().nodes = pose.nodes;
+        } else {
+            commands.Insert(id, Render::PreviousSkinPose{pose.nodes});
+        }
+    });
+    return {};
+}
+
 const WorldRenderOptions& OptionsOf(const WorldRenderOptions* given) {
     static const WorldRenderOptions defaults{};
     return given != nullptr ? *given : defaults;
@@ -112,6 +171,9 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::ScreenSpaceAmbientOcclusion>({.name = "ScreenSpaceAmbientOcclusion"});
     r.Component<Render::Skybox>({.name = "Skybox"});
     r.Component<Render::EnvironmentMapLight>({.name = "EnvironmentMapLight"});
+    r.Component<Render::TemporalAntiAliasing>({.name = "TemporalAntiAliasing"});
+    r.Component<Render::PreviousGlobalTransform>({.name = "PreviousGlobalTransform"});
+    r.Component<Render::PreviousSkinPose>({.name = "PreviousSkinPose"});
     r.Component<Render::Bloom>({.name = "Bloom"});
     r.Component<Render::DistanceFog>({.name = "DistanceFog"});
     r.Component<Render::ColorGrading>({.name = "ColorGrading"});
@@ -124,10 +186,12 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::NotShadowReceiver>({.name = "NotShadowReceiver"});
     r.Component<Render::ShadowFilteringMethod>({.name = "ShadowFilteringMethod"});
     r.Resource<Render::DirectionalLightShadowMap>({.name = "DirectionalLightShadowMap"});
+    r.Resource<Render::PointLightShadowMap>({.name = "PointLightShadowMap"});
     r.Resource<Render::ClearColor>({.name = "ClearColor"});
     r.Resource<Render::GlobalAmbientLight>({.name = "GlobalAmbientLight"});
     r.Resource<Render::RenderTargets>({.name = "RenderTargets"});
     r.Resource<SeenOnce>({.name = "SeenOnce"});
+    r.Resource<SeenTaaResets>({.name = "SeenTaaResets"});
     Kernel::SystemOptions write;
     write.name = "WriteRenderTargetSizes";
     Kernel::Mount mount;
@@ -150,11 +214,33 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     noteMount.stage = options.noteOnceStage;
     note.mounts.push_back(std::move(noteMount));
     r.AddSystem<&NoteOnceUpdates>(std::move(note));
+    Kernel::SystemOptions settleTaa;
+    settleTaa.name = "SettleTaaResets";
+    Kernel::Mount settleTaaMount;
+    settleTaaMount.schedule = options.schedule;
+    settleTaaMount.stage = options.settleOnceStage;
+    settleTaa.mounts.push_back(std::move(settleTaaMount));
+    r.AddSystem<&SettleTaaResets>(std::move(settleTaa));
+    Kernel::SystemOptions noteTaa;
+    noteTaa.name = "NoteTaaResets";
+    Kernel::Mount noteTaaMount;
+    noteTaaMount.schedule = options.schedule;
+    noteTaaMount.stage = options.noteOnceStage;
+    noteTaa.mounts.push_back(std::move(noteTaaMount));
+    r.AddSystem<&NoteTaaResets>(std::move(noteTaa));
+    Kernel::SystemOptions keep;
+    keep.name = "KeepPreviousMeshes";
+    Kernel::Mount keepMount;
+    keepMount.schedule = options.schedule;
+    keepMount.stage = options.settleOnceStage;
+    keep.mounts.push_back(std::move(keepMount));
+    r.AddSystem<&KeepPreviousMeshes>(std::move(keep));
     setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         if (world.Resource<Render::ClearColor>() == nullptr) world.SetResource(Render::ClearColor{});
         if (world.Resource<Render::GlobalAmbientLight>() == nullptr) world.SetResource(Render::GlobalAmbientLight{});
         if (world.Resource<Render::RenderTargets>() == nullptr) world.SetResource(Render::RenderTargets{});
         if (world.Resource<SeenOnce>() == nullptr) world.SetResource(SeenOnce{});
+        if (world.Resource<SeenTaaResets>() == nullptr) world.SetResource(SeenTaaResets{});
         return {};
     });
 }
