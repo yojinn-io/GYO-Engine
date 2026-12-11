@@ -58,6 +58,13 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
   - 改完單獨重跑 **23/23 killed**（`mutations-wpk-2.txt`；第一次那份和 P1 突變同時跑過，所以整份重跑）。
 - 數量對照（README 第 8 項）：本批改的 DI 是 PK-4 與新的 PK-7～PK-10，共 5 條，上限 25；加 23 條。每條寫了 `guards`。宣告第 8 節的「不加」兩項寫在 catalog 的 `description`。
 
+### Linux 主機的突變重跑（`docker --context gyo-linux`）
+
+- head `8db7afd73`（merge gyo2 後、審查修正前），base `b2bb05446`，範圍 changed-files：62 條（`pk-` 33、`wpk-` 23，加上 find 落在 `config/modules.csv` 等改到的檔的 6 條）。**VALID，61 killed、1 build_failed**（`build/evidence/v8-arch-gyo2-picking-p2/p2-full/summary.txt`）。
+- build_failed 的是 `ei-not-default`（`entity_ids_mutations.json`，find 在 `config/modules.csv`）。`classify` 在 head 單獨、在 base 單獨都 build_failed：**base 就已如此，不是本 PR 造成**（`p2-full-alone`、`p2-full-base`）。只記錄，不在本卡處理。
+- 容器與 volume 已清。
+- 審查修正（`86cf6e6fe`）之後的 `wpk-`、`in-key-name-*` 在本機重跑（見「修正後的突變」）；Q2～Q5 決定後再跑一次完整重跑。
+
 ### 本機驗證
 
 - macOS x86_64，`core` preset，全部建置（沒有新警告）後 `ctest -L cpu`：**293/293 通過**（`build/evidence/v8-arch-gyo2-picking-p2/ctest-cpu-1.txt`）。
