@@ -70,7 +70,7 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
 - 純粹 Code Review：`pure-code-reviewer`，Fable／high（機制級別的新 Module）；高 2、中 9、低 3。報告 `pure-code-review.md`。
 - 子 agent 不能寫檔，兩份都由卡片存入（結論照原文，全文在卡片會話）。
 
-### 交使用者定的（Q2～Q5，2026-12-11 轉主會話）
+### 交使用者定的（Q2～Q5，2026-12-11 轉主會話，等使用者）
 
 動到 P1 已定的語意或已核准的宣告，碰到宣告第 8 節的停止條件：
 
@@ -90,7 +90,7 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
 - N5：資料檔改名 `picking_settings.defaults.json`，和同組的 `*.defaults.json` 一致（宣告寫的是 `picking.settings.json`）。
 - N6／純粹 13：System 統一叫 `StepPickingEvents`（函式、標籤、kName），避開 `Picking::StepPicking`；拿掉沒人呼叫的 `PickingSettingsPatch::Source()`。
 - 純粹 6：每個事件帶 `kName`，`world_picking` 與測試照 `PickingEvent` 的 variant 展開登記，不再手寫 16 行。
-- 純粹 7（部分）：`kInSummary` 收到 base 寫一次。繼承本身是使用者 Q1 定的，不改。
+- 純粹 7（部分）：`kInSummary` 收到 base 寫一次。繼承本身是使用者 Q1 定的，不改（主會話 2026-12-11 同意）。
 - 純粹 8：`MapPointerInput` 改 `std::visit`＋overloaded（窮舉）；同時間的先後＝variant 的順序，拿掉 `rank`。沒對應的鍵（Back／Forward）也更新滑鼠位置。
 - 純粹 12：`At()` 改用 designated initializer 的 `Place`（不再三個同型別的位置參數）；測試的 `Mounted` 同。
 - 純粹 14：每個 `PickWorld` 建立時清空全域的 `pending`（前一個案例停在 REQUIRE 時留下的輸入不會流到下一個）；Entered 的檢查先數到 3 則，不會空轉通過。
@@ -98,7 +98,7 @@ Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merg
 
 ### 記為後續（不在本 PR）
 
-- 純粹 1／設計 S4：讀設定檔整段照抄 world_ui（第三份 hex 嵌入）。抽 `gyo_embed_text` 與 world_asset 的「Engine 值＋作者檔＋重載」模板 System，排在 P4 前；`{ready, failure}` 改成明確的狀態列舉一起做。
+- 純粹 1／設計 S4：讀設定檔整段照抄 world_ui（第三份 hex 嵌入）。抽 `gyo_embed_text` 與 world_asset 的「Engine 值＋作者檔＋重載」模板 System，排在 P4 前；`{ready, failure}` 改成明確的狀態列舉一起做。主會話已登記進〈後續小事〉（gyo2 那一列，觸發：P4 開卡之前）。
 - 純粹 9：`PickingSettings.cpp` 兩個平行 variant；和上一條一起整理。
 - 純粹 10：`KeyCode` 與鍵名表用同一份清單產生（X-macro），改 `input` 的公開標頭。
 - 純粹 12 的效率項（每幀深拷貝、`UpdatePickingInteraction` 的 O(N×P)）：目前量級小，沒量過。
