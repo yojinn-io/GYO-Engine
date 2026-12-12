@@ -18,7 +18,7 @@
 
 ## 2. 修訂 2 與修訂 3：路徑規則（宣告第 15、16 節）
 
-修訂 2（12-12，主會話已核過）照 T3 修訂 4 (c) 加了中間文件的路徑寫法檢查。12-13 你推翻了修訂 4 (c)（主會話轉來，HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`）：引用路徑合不合法一律交給 Engine 的 `ContentPath`。主會話要我查 AssetBuilder 有沒有在 `ContentPath` 之外另寫路徑規則。
+修訂 2（12-12，主會話已核過）照 T3 修訂 4 (c) 加了中間文件的路徑寫法檢查。12-13 你推翻了修訂 4 (c)（主會話轉來，HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`，gyo2 `1d609f306`）：引用路徑合不合法一律交給 Engine 的 `ContentPath`。主會話要我查 AssetBuilder 有沒有在 `ContentPath` 之外另寫路徑規則。
 
 **查到一處，已拿掉（修訂 3）：**
 
@@ -71,8 +71,8 @@
 - `tests/asset_builder/mutations.json` 33 個：從 audio_editor 搬來 11 個（判定不變），新增 22 個（第 1～7 步 19 個、審查後 3 個：`source-not-kept`、`no-groups-refused`、`sound-settings-outside`）。新增的在門檻內。
 - `tests/audio_editor/mutations.json` 38 個：審查後撤 1 個（`audio-editor-failure-writes-status`：`Editor` 沒有訊息了），加 1 個（`export-path-kept-on-failure`）。
 - 結果：全量重跑 asset_builder 30／33、audio_editor 38／38；沒殺的三個是目錄的寫法（期待的斷言、`replace` 跟著改名、案例名的逗號），改後 3／3 killed。判定都沒動（dev_log〈突變（第 8 步）〉）。
-- Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。
-- 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）。修訂 3 之後的 Linux 完整重跑要不要再跑一次，由主會話定（見第 6 節：修訂 5 還會再改同一個檔）。
+- ~~Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。~~ **已被修訂 3、修訂 5 取代，不當合併的依據。** 修訂 5 改完後在最後的 HEAD 再跑一次（開跑前先問主會話排主機）：（待補）
+- 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）。修訂 3 之後的 Linux 完整重跑，主會話定在修訂 5 改完後一起跑。
 
 ## 6. 等 T3 修訂 5 核准：`(model, clip)` 不重複的判定改比解析後的路徑
 

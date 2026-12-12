@@ -506,7 +506,7 @@ T3 宣告修訂 4 使用者核准（HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`
 
 ## 16. 修訂 3：路徑只照 `ContentPath`（2026-12-13）
 
-使用者推翻 T3 修訂 4 (c) 的路徑規則（主會話 2026-12-13 轉來，HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`；本卡 12-13 查時 origin/gyo2 還沒有這一列）：工具寫的引用路徑合不合法，一律由 Engine 的 `ContentPath`（`ResolveReferencePath`、`IsRelativeContentPath`）判斷，只留一套規則；`a/../b` 收或拒由 T3 卡查別家後定。修訂 4 的 (a) 不受影響。
+使用者推翻 T3 修訂 4 (c) 的路徑規則（主會話 2026-12-13 轉來，HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`，gyo2 `1d609f306`；使用者在 side chat `local_442e0203` 說「可以就照這樣做。」）：工具寫的引用路徑合不合法，一律由 Engine 的 `ContentPath`（`ResolveReferencePath`、`IsRelativeContentPath`）判斷，只留一套規則；`a/../b` 收或拒由 T3 卡查別家後定。修訂 4 的 (a) 不受影響。
 
 | 第 15 節做的 | 修訂 3 |
 |---|---|

@@ -143,7 +143,7 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 
 ## 修訂 3：路徑只照 `ContentPath`（2026-12-13）
 
-- 主會話轉來：使用者推翻 T3 修訂 4 (c) 的路徑規則，工具的引用路徑一律交給 Engine 的 `ContentPath`（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`；查時 origin/gyo2 與各工作樹都還沒有這一列，照主會話的轉述做）。要我查 AssetBuilder 有沒有另寫規則。
+- 主會話轉來：使用者推翻 T3 修訂 4 (c) 的路徑規則，工具的引用路徑一律交給 Engine 的 `ContentPath`（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`，gyo2 `1d609f306`；第一次查時還沒 fetch 到，照主會話的轉述做，之後對過原文一致）。要我查 AssetBuilder 有沒有另寫規則。
 - 查到 `ModelEvents.cpp` 的 `IsDocumentPath`（修訂 2 加的），拿掉；`model`、`sound` 只經 `ResolveReferencePath`。`preview_mesh` 原本只查寫法，改成經同一個解析（新的 `ConvertInput::Path`，`Reference` 也改用它），解析不了 → `InvalidReference`。查過的其他地方列在合併前核准頁第 2 節。
 - 改判定（宣告第 16 節）：
   - `AB-5` 文件那組拿掉 6 個寫法子案例（原本期待 `InvalidDocument`）。守的性質「一個檔只有一種寫法」整條撤掉，是使用者的決定。`ContentPath` 仍拒的寫法（空段、絕對路徑、`:`、`\`、超出根）改由引用解析拒，碼由 `InvalidDocument` 變成 `InvalidReference`；`./a`、`a/../b` 現在照 `ContentPath` 收，由 T3 卡定。
@@ -151,4 +151,5 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - 突變 `tools-ab-document-path-form` 撤除，加 `tools-ab-preview-mesh-unresolved`。
 - 本機：`ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過。突變：本機重跑 `find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp` 的 15 個（含新的），15／15 killed（`mutations-round5-content-path.log`）。
 - 同日主會話再轉來 T3 修訂 5（待核准）：`(model, clip)` 不重複要比解析後的路徑（`ModelEvents.cpp:206-207` 比的是寫出的字串）。照指示先不改程式，記在合併前核准頁第 6 節，等核准。
+- Linux 完整重跑：`a248cf5c3` 那次已被修訂 3（與之後的修訂 5）取代，不當合併的依據；主會話定在修訂 5 改完後的最後 HEAD 再跑一次，開跑前先問主會話排主機。
 
