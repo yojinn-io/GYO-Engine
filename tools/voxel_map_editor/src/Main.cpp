@@ -3,6 +3,10 @@
 #include "voxel_map_editor/Grid.hpp"
 #include "voxel_map_editor/Synthetic.hpp"
 
+#if GYO_VOXEL_MAP_EDITOR_GUI
+#include "voxel_map_editor/Gui.hpp"
+#endif
+
 #include "engine/base/Sha256.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
@@ -22,6 +26,7 @@ namespace Base = GYO::Engine::Base;
 
 constexpr std::string_view kHelp =
     "Usage:\n"
+    "  gyo_voxel_map_editor edit        <grid> <map-dir>\n"
     "  gyo_voxel_map_editor build-map   <grid> <map-dir>\n"
     "  gyo_voxel_map_editor verify-map  <grid> <map-dir>\n"
     "  gyo_voxel_map_editor inspect     <grid>\n"
@@ -33,6 +38,9 @@ constexpr std::string_view kHelp =
     "  gyo_voxel_map_editor synthesize building|km2-ground|km2-building <map-dir> [--size <cells>] [--grid <grid>]\n"
     "  gyo_voxel_map_editor --help\n"
     "\n"
+    "edit opens the window (the gui variant; with no command it opens with nothing\n"
+    "open): <grid> is a new grid when it does not exist, and each save writes it and\n"
+    "the map in <map-dir> together. The keys are Goxel's (README).\n"
     "build-map bakes a gyo.voxel_grid into the chunked map: <map-dir>/map.json and its\n"
     "region files under <map-dir>/regions (region files of the old map that the new\n"
     "index does not list are removed). Every text is read back with the voxel_map\n"
@@ -304,11 +312,24 @@ int Synthesize(const std::span<const std::string> arguments) {
 }
 
 int Run(const std::span<const std::string> arguments) {
+#if GYO_VOXEL_MAP_EDITOR_GUI
+    // No command: the window with nothing open. The commands are dispatched before anything touches a window or a
+    // device, so they run where there is no display.
+    if (arguments.size() < 2) return RunEditorWindow({});
+#endif
     if (arguments.size() < 2) return Usage("a command is required");
     const std::string& command = arguments[1];
     if (command == "--help" || command == "-h") {
         std::cout << kHelp;
         return 0;
+    }
+    if (command == "edit") {
+        if (arguments.size() != 4) return Usage("edit takes <grid> <map-dir>");
+#if GYO_VOXEL_MAP_EDITOR_GUI
+        return RunEditorWindow({arguments[2], arguments[3]});
+#else
+        return Usage("this build has no window (the cli variant): edit needs the gui variant");
+#endif
     }
     if (command == "build-map" || command == "verify-map") {
         if (arguments.size() != 4) return Usage(command + " takes <grid> <map-dir>");

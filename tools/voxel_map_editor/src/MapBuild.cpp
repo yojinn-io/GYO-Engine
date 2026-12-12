@@ -211,6 +211,13 @@ std::optional<VM::VoxelChunkDocument> BakeChunk(const GridDocument& grid, ShapeC
     return chunk;
 }
 
+std::vector<std::uint32_t> BlockShapes(const GridDocument& grid) {
+    std::vector<std::uint32_t> shapes;
+    shapes.reserve(grid.blocks.size());
+    for (const auto& block : grid.blocks) shapes.push_back(block.shape);
+    return shapes;
+}
+
 std::vector<VM::VoxelPaletteEntry> PaletteOf(const GridDocument& grid) {
     std::vector<VM::VoxelPaletteEntry> palette;
     for (const auto& block : grid.blocks) {
@@ -338,7 +345,63 @@ Result<BakedMap> BakeMap(const GridDocument& grid) {
     if (!index) return Base::Err(std::move(index).error());
     for (const auto& [at, chunk] : chunks)
         if (auto valid = VM::ValidateVoxelChunk(chunk, *index); !valid) return Base::Err(Refused("a chunk", valid.error()));
-    return BakedMap{std::move(index).value(), std::move(chunks)};
+    return BakedMap{std::move(index).value(), std::move(chunks), grid.shapes, BlockShapes(grid)};
+}
+
+Result<void> RebakeChunks(const GridDocument& grid, BakedMap& map, const std::span<const Vec3i> keys) {
+    auto palette = PaletteOf(grid);
+    if (palette != map.index.palette || grid.shapes != map.shapes || BlockShapes(grid) != map.blockShapes ||
+        grid.cellSize != map.index.cellSize || grid.origin[0] != map.index.origin.x ||
+        grid.origin[1] != map.index.origin.y || grid.origin[2] != map.index.origin.z) {
+        auto whole = BakeMap(grid);
+        if (!whole) return Base::Err(std::move(whole).error());
+        map = std::move(whole).value();
+        return {};
+    }
+    ShapeCache shapes(grid);
+    std::map<Vec3i, std::optional<VM::VoxelChunkDocument>> baked;
+    for (const auto& key : keys) baked[key] = BakeChunk(grid, shapes, key);
+    // The chunks after the change, for the bounds and the regions.
+    std::vector<Vec3i> after;
+    for (const auto& [at, chunk] : map.chunks)
+        if (!baked.contains(at)) after.push_back(at);
+    for (const auto& [at, chunk] : baked)
+        if (chunk) after.push_back(at);
+    std::sort(after.begin(), after.end());
+    auto index = PlaceholderIndex(grid, palette, after);
+    if (!index) return Base::Err(std::move(index).error());
+    for (const auto& [at, chunk] : baked)
+        if (chunk)
+            if (auto valid = VM::ValidateVoxelChunk(*chunk, *index); !valid) return Base::Err(Refused("a chunk", valid.error()));
+    map.index = std::move(index).value();
+    for (auto& [at, chunk] : baked) {
+        if (chunk) {
+            map.chunks.insert_or_assign(at, std::move(*chunk));
+        } else {
+            map.chunks.erase(at);
+        }
+    }
+    return {};
+}
+
+std::set<Vec3i> ChunksTouchedBy(const std::span<const Vec3i> cells) {
+    std::set<Vec3i> keys;
+    for (const auto& cell : cells) {
+        const Vec3i key = ChunkOf(cell);
+        keys.insert(key);
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const std::int32_t local = cell[axis] - key[axis] * kChunkSize;
+            Vec3i across = key;
+            if (local == 0) {
+                across[axis] -= 1;
+                keys.insert(across);
+            } else if (local == kChunkSize - 1) {
+                across[axis] += 1;
+                keys.insert(across);
+            }
+        }
+    }
+    return keys;
 }
 
 Result<MapText> WriteMap(const BakedMap& map, const std::span<const std::byte> sourceBytes) {

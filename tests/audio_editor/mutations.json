@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the audio editor (tools/audio_editor: the clip format, the registration in a content root, the commands; the window's editor, preview, project file and close request; the package's third-party notice, build/cmake/GyoLicenses.cmake); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-overwrite-other-asset runs where file names ignore case (macOS, Windows): on Linux the other case is another file. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing and the check that the catalog did not change between its two reads (both differ only when another writer changes the files in between); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
+ "description": "Mutants of the audio editor (tools/audio_editor: the clip format, the registration in a content root, the commands; the window's editor, preview, project file and its unsaved state; the dialogs' bookkeeping and the close prompt are imgui_tool_window's, plugins/imgui_tool_window/tests/mutations.json; the package's third-party notice, build/cmake/GyoLicenses.cmake); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-overwrite-other-asset runs where file names ignore case (macOS, Windows): on Linux the other case is another file. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing and the check that the catalog did not change between its two reads (both differ only when another writer changes the files in between); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
  "mutants": [
   {
    "id": "tools-audio-resample-cutoff",
@@ -345,30 +345,17 @@
    "timeout": 120
   },
   {
-   "id": "tools-audio-close-unsaved",
-   "what": "a window with unsaved changes closes without asking",
+   "id": "tools-audio-gui-unsaved-unreported",
+   "what": "the window does not tell imgui_tool_window's close prompt that the project is unsaved, so a close request closes it",
    "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
+    "tools-port-declaration 7.2 T2 (the close prompt moved to imgui_tool_window)"
    ],
-   "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "    if (!Unsaved()) return true;\n    closePending_ = true;",
-   "replace": "    return true;\n    closePending_ = true;",
-   "target": "gyo_audio_editor_tests",
-   "cases": "A window with unsaved changes asks*",
-   "expect": "CHECK_FALSE\\( editor\\.RequestClose\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-dialog-stale-answer",
-   "what": "the answer to an older dialog is taken",
-   "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
-   ],
-   "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "if (!dialog_ || result.tag != lastTag_) return;",
-   "replace": "if (!dialog_) return;",
-   "target": "gyo_audio_editor_tests",
-   "cases": "Only the latest dialog's answer counts*",
-   "expect": "CHECK_FALSE\\( editor\\.Source\\(\\)\\.has_value\\(\\) \\) is NOT correct"
+   "file": "tools/audio_editor/src/gui/EditorWindow.cpp",
+   "find": "    guard.Get().SetUnsaved(editor.Unsaved());\n",
+   "replace": "",
+   "target": "gyo_audio_editor_gui_tests",
+   "cases": "A close request closes the window*",
+   "expect": "CHECK_FALSE\\( Closing\\(\\*product\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-project-version",
@@ -423,32 +410,6 @@
    "expect": "CHECK\\( RenderBlock\\(\\*rig\\.mixer, 480, kAnchor\\)\\[0\\] == 10 \\) is NOT correct"
   },
   {
-   "id": "tools-audio-gui-close-ignored",
-   "what": "the window's close request does not reach the editor",
-   "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
-   ],
-   "file": "tools/audio_editor/src/gui/EditorWindow.cpp",
-   "find": "for ([[maybe_unused]] const W::WindowCloseRequested* close : closes.Read()) window.CloseRequested(request.Get());",
-   "replace": "(void)closes;",
-   "target": "gyo_audio_editor_gui_tests",
-   "cases": "A close request closes the window*",
-   "expect": "CHECK\\( Closing\\(\\*product\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-gui-close-not-asked",
-   "what": "the window closes on a request whatever is unsaved",
-   "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
-   ],
-   "file": "tools/audio_editor/src/gui/EditorWindow.cpp",
-   "find": "        if (editor_.RequestClose()) request.close = true;",
-   "replace": "        (void)editor_.RequestClose();\n        request.close = true;",
-   "target": "gyo_audio_editor_gui_tests",
-   "cases": "A close request closes the window*",
-   "expect": "CHECK_FALSE\\( Closing\\(\\*product\\) \\) is NOT correct"
-  },
-  {
    "id": "tools-audio-trim-unfit-drawn",
    "what": "a project file's trim is shown as written, so an end of 0 reaches the slider below its start (the design review's reproduction: Dear ImGui asserts and the editor aborts)",
    "guards": [
@@ -486,19 +447,6 @@
    "target": "gyo_audio_editor_tests",
    "cases": "Opening a project tells*",
    "expect": "CHECK_FALSE\\( opened\\.Unsaved\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-close-unasked-answer",
-   "what": "an answer to a close nobody asked about closes the window",
-   "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
-   ],
-   "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "    if (!closePending_) return false;\n",
-   "replace": "",
-   "target": "gyo_audio_editor_tests",
-   "cases": "A window with unsaved changes asks*",
-   "expect": "CHECK_FALSE\\( editor\\.AnswerClose\\(true\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-path-unknown-as-source",
@@ -579,19 +527,6 @@
    ],
    "expect": "\\[license-notice-registered\\]",
    "timeout": 300
-  },
-  {
-   "id": "tools-audio-dialog-failed-ends",
-   "what": "a Failed answer ends the wait, so the answer the window's fallback sends next for the same tag is dropped",
-   "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
-   ],
-   "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "        status_ = \"The system dialog failed\" + (result.error.empty() ? std::string() : \": \" + result.error);\n        return;",
-   "replace": "        status_ = \"The system dialog failed\" + (result.error.empty() ? std::string() : \": \" + result.error);\n        dialog_.reset();\n        return;",
-   "target": "gyo_audio_editor_tests",
-   "cases": "Only the latest dialog's answer counts*",
-   "expect": "CHECK\\( editor\\.Waiting\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-license-missing-stops",
