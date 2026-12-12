@@ -588,6 +588,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 
 - **修訂 1（12-12，D1）**：使用者定 Q-T3＝D1（HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`，gyo2 `49e8de8dc`）：工具不寫 catalog，只有 AssetBuilder（未開卡）碰 catalog；model_viewer 不做共用的登記程式；audio_editor 現有的寫 catalog 這次不動。原本的 Q-T3（A 工具側共用庫／B 放進 `asset`／C 複製）、共用登記的搬移、登記的判定與突變都拿掉。
 - **修訂 2（12-12，中間文件）**：使用者定 Q-T3′（HANDOFF `v8-arch-gyo2-1212-t3-model-viewer-intermediate-doc`，gyo2 `e3cdc5c32`；原話「不讀，讓model_viewer，自己生成一個中間文檔。給AssetsBuilder自己解析成遊戲用的資料」）：model_viewer **不讀也不寫 catalog**，輸出自己的中間文件；模型、聲音由作者選檔、寫成路徑。中間文件轉成遊戲的 `gyo.anim_events`／`gyo.event_sounds` v2（id 化等）是 AssetBuilder 的事。修訂 1 的 Q-T3′（R1 只讀／R2 不讀）、M-1「寫 v2、fixture 從出貨檔複製」、M-2「檢查照遊戲的讀法」都由本修訂取代。ui_editor 走不走中間文件，T4 開工前另問。
+- **修訂 3（12-12，接 shell）**：使用者定「T3 選 A，直接接 shell」（HANDOFF `v8-arch-gyo2-1212-t3-shell-a`）。#497 已合併，M-7 的前提（`shell` 還沒合併）不再成立：T3 直接接 shell 的操作表，CLI、GUI 的選單與按鈕、對話框的回答都經操作表呼叫（照 audio_editor 的 `Operations.hpp`）。M-7 改寫；第 7.7.9 節的「接 shell 操作表」那一列拿掉。估時約 +2 h，仍在 18～25 h 內，停止線 37.5 h 不變。〈後續小事〉#497 那一列的 (1) `CallCommandLine` 不受影響，觸發照舊是「#497 與 #501 都合併後」。
 
 #### 7.7.1 前提事實（照 `origin/gyo2` 與 `origin/master` 的原始碼查過）
 
@@ -614,7 +615,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | M-4 | **不讀也不寫 catalog、`content.json`**：模型、聲音、網格模型都用檔案對話框選檔（T0-g）；CLI 收檔案路徑 | 使用者 12-12 D1、Q-T3′ |
 | M-5 | 預覽：開一個模型看它的 clip（同 master）；**另外可選一個「顯示用的網格模型」**（照路徑開），用 `BindByName`＋`Retarget` 把選中的 clip 套上去。骨架開關畫細方塊 | 前提 2、4；主會話 12-12「M-5 不變，只是改成照路徑開檔」 |
 | M-6 | 時間用 Engine 的 float 與 `Model::CrossedEvents`；事件的秒數在文件裡照編輯的 double 寫（最短表示），不捨入到幀 | 前提 5；突變 `tools-model-time-rounded` |
-| M-7 | **T3 不接 shell 的操作表**：`shell` 還沒合併，接了要等 #497。核心照 #497 的形寫（文件型別＋回傳 `Result` 的操作函式，GUI 與 CLI 都呼叫它們），#497 合併後接表是機械的；列進第 7.7.9 節的待開卡清單 | 前提 8；主會話 12-12 要求在子批宣告寫明 |
+| M-7 | **T3 直接接 shell 的操作表**（修訂 3）：`model.*` 操作（`model.info`、`model.roundtrip` 給 CLI；開檔、存檔、選 clip、事件與聲音的編輯、undo／redo、`model.inspect` 給 GUI 與測試），GUI 與 CLI 都經表呼叫 `Viewer`。播放（播放、暫停、跳轉、速度、循環）不是操作：它的結果是看到聽到的，不是文件（同 audio_editor 的試聽）。拖曳中的標記只畫在滑鼠處，放開時呼叫一次 `model.move_event`（一次拖曳一步 undo）。原判「不接、列待開卡」由修訂 3 取代 | 使用者 12-12「T3 選 A，直接接 shell」（`v8-arch-gyo2-1212-t3-shell-a`）；#497 已合併 |
 | M-8 | `cli` 變體的 `window` 照 T2 回 2（master 是 3）；`measure-preview` 不帶；CLI `models` 不帶（要掃內容根） | 第 7.6 節第 6 點；第 5.3 節；M-4 |
 | M-9 | **試聽的時間照遊戲現在的公式**（`ClientWorld.cpp:1217` 的 `eventAt`＋`SoundCues.cpp:160-166` 的 `StartOf`），`sync_seconds` 的意思和 v2 相同，這樣預覽聽到的就是進遊戲後的樣子。公式由工具持有；遊戲改公式時預覽會不同，但不影響資料（對應表把欄位原樣交給 AssetBuilder） | 前提 1、6 |
 
@@ -650,7 +651,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | `clips[]` | 陣列，可空；同一組 `(model, clip)` 只出現一次 | `anim_events.clips[]`，順序照原樣 |
 | `clips[].model` | 路徑，必填 | 路徑 → catalog 的模型 id（`model_asset_id`）；登記或查既有條目、`settings`（只有骨架的動畫模型要 `meshes: false`）由 AssetBuilder 決定 |
 | `clips[].clip` | 字串，非空 | `clip` 原樣 |
-| `clips[].events[]` | 陣列；`seconds` 有限、≥ 0；`event` 非空字串；照 `seconds` 排（同秒保持編輯的順序）；clip 沒有事件時整條拿掉 | `events[]` 原樣；`seconds` 照 double 寫（遊戲讀成 float） |
+| `clips[].events[]` | 陣列，不可空；`seconds` 有限、≥ 0；`event` 非空字串；照 `seconds` 排（同秒保持編輯的順序）。編輯時 clip 的最後一個事件刪掉，整條 clip 就拿掉，所以檔裡 `events` 是空的 clip 拒絕 | `events[]` 原樣；`seconds` 照 double 寫（遊戲讀成 float） |
 | `sounds` | 物件，可空；鍵是事件名（非空）；不要求鍵在 `clips` 的事件裡（遊戲也不要求，前提 1 的 `shoot`） | `event_sounds.events`，鍵原樣 |
 | `sounds.*.sound` | 路徑，必填 | 路徑 → catalog 的聲音 id（`sound_asset_id`）；檔要是遊戲的聲音格式由 AssetBuilder 查 |
 | `sounds.*.sync_seconds` | 可省略；有限、≥ 0 | 原樣；省略就省略 |
@@ -661,6 +662,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 - **路徑的寫法**：相對於這份文件所在的資料夾、分隔符一律 `/`；作者選的檔和文件不在同一個磁碟（Windows）時寫不成相對路徑 → 拒絕存檔並說明。這樣整個資料夾搬家或換電腦都還能開；AssetBuilder 也照同一條規則解析。
 - **引用的檔不在**：照樣開文件，在介面標出哪幾個找不到（模型、聲音、網格模型），可以重選；存檔不因此拒絕（檔可能還沒放好）。找不到是 AssetBuilder 拒絕的理由。
 - **不認得的欄位**：拒絕（版本 1 只有上表的欄位；要加欄位就升版本）。
+- **排版**（12-12 實作）：存檔用 `Json::Writer` 縮排 2、每個物件與陣列都展開（`tests/model_viewer/fixtures/nailer_v2.model_events.json` 是同一份資料的實際排版）；上例為了短，把事件與聲音壓成一行。讀的一方不依賴排版；「逐位元組寫回」只對照這個工具寫出的排版。
 - **放在哪裡**（回應物品編輯器 #502 的 F-9，12-12）：**model_viewer 不定位置**——文件存在作者在對話框選的地方，路徑都相對於文件，放哪都開得了；工具不掃資料夾、不認得 `assets/`。repo 裡的慣例位置是 AssetBuilder 的輸入規則（它要從哪裡找中間文件），**由 AssetBuilder 開卡時在它的宣告裡定、交使用者核准**（和 #502 的 `.item_db.json` 一起定）。T3 本身不需要這個決定：T3 不在 `assets/` 寫任何檔，nailer_v2 的改寫例只放在 `tests/model_viewer/fixtures/`。卡片的建議（給 AssetBuilder 開卡時參考）：放在它要產生的遊戲資料旁邊（例 `assets/object_fps_pvp/weapons/nailer_v2/viewmodel/viewmodel.model_events.json`），引用的 FBX 與 wav 本來就在那附近、相對路徑短；打包只部署 catalog 列出的檔（`build/assemble_runtime.py:86-111`），沒登記的中間文件不會進包。另一個做法是另開一棵來源樹（例 `assets-src/<遊戲>/`），來源與產物分開，代價是引用要跨樹（`../../..`）。
 - **格式的 owner 是 model_viewer**（P6）：AssetBuilder 是讀者。版本與對應表以本節為準；AssetBuilder 開卡時從這裡抄去它的宣告，之後改中間格式的卡同一變更更新對應表。
 
@@ -672,7 +674,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | 秒數、`sync_seconds` 有限且 ≥ 0；`gain` 有限且在 [0, 8] | ✔（試聽與時間軸要用） | — |
 | 事件名、clip 名非空；同 clip 內照秒數排；`(model, clip)` 不重複 | ✔ | — |
 | 事件在 clip 長度內、clip 存在於那個模型 | ✔（模型開得了時；開不了就標出、不拒絕） | ✔（建置時模型一定要開得了） |
-| 路徑是相對、用 `/` | ✔（存檔時） | — |
+| 路徑是相對、用 `/` | ✔（開檔與存檔時） | — |
 | 引用的檔存在 | 只標出，不拒絕 | ✔ 拒絕 |
 | `gain` 在 [0, 4]、`group` 必填 | — | ✔（遊戲的規則） |
 | `group` 是不是遊戲 `sfx.json` 的 group | — | 由 AssetBuilder 的宣告決定（M-3） |
@@ -718,12 +720,12 @@ master 出處：`M:tests/model_viewer/`。doctest 33 個（Core 14、EventEditin
 T3 model_viewer
 ├─ 第 1 步  high｜核心：中間文件（讀寫、檢查、路徑）、模型照路徑開、EventDocument／History、Playback、FileAccess   6.5 h
 ├─ 第 2 步  high｜事件聲音：併進同一份文件、排程公式、SoundPlayback、試聽                                      3 h
-├─ 第 3 步  high｜CLI（info／roundtrip）與 CliTests、project.json、tools.csv、checks.json、README              2.5 h
+├─ 第 3 步  high｜shell 操作表（修訂 3）、CLI（info／roundtrip）與 CliTests、project.json、tools.csv、checks.json、README   4.5 h
 ├─ 第 4 步  high｜GUI：imgui_tool_window、選檔與「找不到」的標示、預覽（render target、Mesh3d＋SkinPose、骨架、網格模型）、時間軸、事件、聲音面板  7.5 h
 └─ 第 5 步  high｜突變、設計審查、純粹 Code Review（Fable）、修正、L1 三平台、dev_log                         4 h
 ```
 
-- **估時 18～25 h**（原 14～20 h；子批宣告第一版 20～28 h；修訂 1 改 18～25 h）。修訂 2 重算：少了 v2 的對齊與內容根、`models`（約 −2 h），多了中間格式的設計與路徑規則、每個引用的選檔與「找不到」的標示（約 +2 h），合計不變。這是修訂，隨子批宣告一起核准。
+- **估時 18～25 h**（原 14～20 h；子批宣告第一版 20～28 h；修訂 1 改 18～25 h）。修訂 2 重算：少了 v2 的對齊與內容根、`models`（約 −2 h），多了中間格式的設計與路徑規則、每個引用的選檔與「找不到」的標示（約 +2 h），合計不變。這是修訂，隨子批宣告一起核准。修訂 3：第 3 步多接 shell 操作表約 +2 h，仍在 18～25 h 內（主會話轉來的核准）。
 - **停止條件**（第 8 節之外）：超過 37.5 h（25 h 的 1.5 倍）；要改 Engine 的公開介面（`model`、`asset`、`render`、`audio`）才做得到 M-5 或試聽；中間文件的欄位不夠表達出貨的資料（nailer_v2、patchwood_ak 改寫成中間文件時缺東西）→ 停、回報；要動 `plugins/imgui_tool_window` 的公開介面（先回報主會話）。
 
 #### 7.7.8 〈後續小事〉catalog 工具那一列
@@ -736,9 +738,7 @@ T3 model_viewer
 
 照批次表〈後續的觸發與開卡〉第 1 項（2026-12-12 起）：T3 留給另一張卡的項目列在這裡，核准時由主會話寫進 `feature-lines.zh-Hant.md` 的「待開卡」。
 
-| 項目 | 觸發條件 | 範圍 | 出處 |
-|---|---|---|---|
-| model_viewer 接 shell 的操作表（GUI 與 CLI 改經 `shell` 的操作表呼叫第 1、2 步寫好的操作函式） | #497 與 #501 都合併後（後合併的那個合併時觸發） | `tools/model_viewer/`；照 #497 第 5、6 步接 audio_editor 與 voxel_map_editor 的做法 | M-7 |
+目前沒有項目。原本的「model_viewer 接 shell 的操作表」由修訂 3 在 T3 裡做掉，拿掉（`v8-arch-gyo2-1212-t3-shell-a`）。
 
 其他留到後面的事不另開卡：AssetBuilder 已在 feature-lines 第 7 節「待開卡」（不重列）；它開卡時要帶第 7.7.3 節的對應表與第 7.7.4 節的右欄——這件請主會話在那一行補上「brief 帶 #501 第 7.7.3、7.7.4 節」。ui_editor 是 T4（第 5.4 節，已排）。
 
