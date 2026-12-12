@@ -51,7 +51,12 @@ Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開
 - 突變（範圍 A，以 `6b7d00437` 為基準的新突變與 `find` 在改動檔案上的）：audio 12／12、voxel 10／10 killed；shell 18 條中 16 killed、2 條因 `OperationTable.hpp` 改寫而 `find` 失效（stale），改 `find`（期待值不變）後重跑 2／2 killed。新加 4 條：`sh-integer-of-literal-only`、`sh-object-text-unchecked`、`audio-dialog-save-opens`、`vme-ops-block-number-as-index`；`audio-ops-trim-without-source` 搬到 `Editor.cpp`。證據 `mutations-step8-*.log`。
 - `mutations.json` 三份回到原本的縮排（設計審查第 13 項；第 7 步整檔改成 2 格縮排）。
 
+- commit `eee751276`。
+- Linux 完整重跑（D184，`container_run.py`，名稱 `shell-eee751276`，`docker --context gyo-linux`，3 段，基點 `85cad7a21`，改動檔案上的全部突變）：61 條，60 killed、survived 0、stale 0、build_failed 1。build_failed 的是 `ei-not-default`（`config/modules.csv` 上 `entity_ids` 那一列；本線改了這個檔案的 `shell` 列，所以被選進來）。它在 `gyo2` 上本來就是 build_failed，已記在批次表〈後續小事〉#462 那一列，本線不處理。摘要在主 checkout `build/evidence/shell-eee751276/summary.txt`；跑完用 `clean` 刪了容器與 volume。
+- L1 dispatch run 48937122424（`eee751276`）：macos-arm64、windows-x64 成功；linux-x64 在「Compare compiler warnings with the baseline」失敗，新增警告 5 條，GCC `-Wmissing-field-initializers`：沒有參數的 5 個操作（`audio.export`、`audio.inspect`、`voxel.inspect`、`voxel.undo`、`voxel.redo`）的 `OperationInfo` 沒寫 `.parameters`。本機的 Clang 對指定初始化不報這個警告，所以本機的「警告 0」沒抓到。修法：寫上 `.parameters = {}`（commit `0ef1288be`）。行為不變，突變的 `find` 全部仍只出現一次，所以 Linux 重跑不再跑一次。
+
+- L1 dispatch run 48942005775（`0ef1288be`）：linux-x64、windows-x64、macos-arm64 都成功，CI gate 成功。
+
 ## 剩下的
 
-- 第 8 步修正後的 L1 三平台、Linux 完整重跑（只經 `docker --context gyo-linux`）。
 - 合併前核准（核准頁四件）；R8 的 `jsonschema` 對照：等使用者定。

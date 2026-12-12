@@ -59,9 +59,18 @@ R8（Python `jsonschema` 對照）：等你定裝不裝。
 
 ## 驗證
 
-（第 8 步修正後的數字，見 dev_log `2026_12_12_gyo2_shell_tools.zh-Hant.md`〈第 8 步〉）
+細節見 dev_log `2026_12_12_gyo2_shell_tools.zh-Hant.md`〈第 8 步〉。
 
-- 本機（Intel macOS，preset `test`，兩個工具的 gui 變體）：建置警告 0；`ctest -R "audio_editor|voxel_map_editor|gyo_shell"` 7／7。
-- 突變：第 7 步 51／51 killed；第 8 步修正後重跑（範圍 A）見 dev_log。
-- L1 三平台、Linux 主機的完整重跑：見 dev_log。
-- 審查報告：主 checkout `build/evidence/v8-arch-gyo2-shell/design-review-step8.md`（Opus 5.5／high）、`pure-code-review-step8.md`（Fable 5.2／high；新的 Engine Module，機制級，照 `pure-review-fable-only-for-mechanism` 試行用 Fable）。
+- **本機**（Intel macOS，preset `test`，兩個工具的 gui 變體）：建置警告 0；`ctest -R "audio_editor|voxel_map_editor|gyo_shell"` 7／7。證據：`ctest-tools-step8.log`。
+- **本機突變**（範圍 A）：
+  - 第 7 步：51／51 killed。
+  - 第 8 步修正後：audio 12／12、voxel 10／10、shell 18／18 killed。其中 2 條的 `find` 失效，改 `find` 後重跑 killed，期待值不變。
+- **Linux 完整重跑**（`eee751276`，`docker --context gyo-linux`）：61 條，60 killed，survived 0。
+  - 剩下 1 條 build_failed：`ei-not-default`。這條在 `gyo2` 上本來就是 build_failed，已記在批次表〈後續小事〉，本線不處理。
+  - `0ef1288be` 只補 `.parameters = {}`，行為不變，沒有再跑 Linux。
+- **L1**：
+  - `eee751276`：linux-x64 的警告閘出現 5 條新的 GCC `-Wmissing-field-initializers`，已在 `0ef1288be` 修掉。
+  - `0ef1288be`：run 48942005775，三平台都成功，CI gate 成功。
+- **審查報告**（主 checkout `build/evidence/v8-arch-gyo2-shell/`）：
+  - `design-review-step8.md`：Opus 5.5／high。
+  - `pure-code-review-step8.md`：Fable 5.2／high。新的 Engine Module 屬於機制級，照 `pure-review-fable-only-for-mechanism` 的試行用 Fable。
