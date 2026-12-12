@@ -19,6 +19,8 @@
 
 修訂 4（2026-12-12）：使用者定 Q1＝A（HANDOFF `v8-arch-gyo2-1212-503-q1-a`，gyo2 `acfbbc41e`；原話「A，下一件」）。範圍、分批、估時、停止門檻、突變範圍改成選 A 的版本；第 10.3 節刪掉只在選 B 時成立的那一列。Q2 仍在等使用者。
 
+修訂 5（2026-12-12）：使用者定 Q2＝A（HANDOFF `v8-arch-gyo2-1212-503-q2-a`，gyo2 `8213e114c`）：順序 #483 → #503 → 翻找認屍體；I4-ui 不排先後。第 10.1 節已無待定題，剩動工前核准。
+
 ---
 
 ## 0. 結論先講
@@ -27,7 +29,7 @@
 - (1) 玩家的 12 個 component 只寫一次（新標頭 `world/Player.hpp`），兩個生成點與全部測試 fixture 都從它拿；做法照 Bevy 的 `#[derive(Bundle)]` 結構，放在遊戲層，Kernel 不改。
 - (2) `CorpseMatch` 改成 `PlayedMatch` 的子類（照 `SwitchMatch`、`PickupMatch` 的先例），只留它自己的 `FallOut`、`Combat`。
 - 同類的 `LoneMatch`、`InventoryTests` 的 `ItemMatch` 也一起改用 `PlayedMatch`（Q1＝A，使用者 2026-12-12 定）；它和 `ItemTestSupport.hpp` 的 `ItemMatch` 同名不同物的情形一併消掉（`ItemTestSupport.hpp` 那個不動，第 3.2 節）。
-- 要使用者定的（第 10.1 節）：Q2 和翻找認屍體卡的先後（推薦本卡先）。
+- 和翻找認屍體卡的先後：本卡先（Q2＝A，使用者 2026-12-12 定），順序 #483 → #503 → 翻找認屍體；I4-ui 不排先後。
 - 估時 6 h，停止門檻 9 h。
 
 ---
@@ -77,7 +79,7 @@
 | `docs/mutations.json` | 不預期改（第 7.4 節） | 大量 | 加條目 | 加條目 |
 
 - #483：衝突只在 `PickupTests.cpp` 的 `AddBare` 呼叫端，fetch＋merge 時照它的新案例一起換。`Revealed` 改具名 struct 只改內部的 pair，`Revealed{}` 的寫法不變。
-- 翻找認屍體：它的玩家要能翻（要有 `Searching`、`Revealed`），現在的 `CorpseMatch` 沒有。本卡先合併，它就直接用 `PlayedMatch`；它先合併，它得在 `CorpseMatch` 補兩個 component（就是本卡要消掉的手抄），本卡再改回來。所以推薦本卡先（Q2）。
+- 翻找認屍體：它的玩家要能翻（要有 `Searching`、`Revealed`），現在的 `CorpseMatch` 沒有。本卡先合併，它就直接用 `PlayedMatch`；它先合併，它得在 `CorpseMatch` 補兩個 component（就是本卡要消掉的手抄），本卡再改回來。所以本卡先（Q2＝A，已定）。
 - I4-ui：`PvpWorld.cpp` 不同段，沒有先後需要。
 
 ---
@@ -263,7 +265,7 @@ B2 之後一次（全卡只有一個設計面：bundle 的出處放哪、fixture
 - **A（推薦）一起改**：同一個原因、同一種改法，留著就是下一次 review 再點一次。`InventoryTests` 的 `ItemMatch` 和 `ItemTestSupport.hpp` 的 `ItemMatch` 同名不同物，也一併消掉。代價：+1 h；`WorldTests.cpp`（23 處）與 `InventoryTests.cpp` 的 fixture 換掉，突變範圍 A 從 55 條變 196 條（機器時間，不算工時）。
 - **B 只改 `CorpseMatch`**：照原本的範圍。代價：兩個複本留著，記進〈後續小事〉。
 
-**Q2：和翻找認屍體卡（local_94cf412c）的先後？**
+**Q2：和翻找認屍體卡（local_94cf412c）的先後？**——**已定：A**（使用者 2026-12-12；HANDOFF `v8-arch-gyo2-1212-503-q2-a`，gyo2 `8213e114c`）：#483 → #503 → 翻找認屍體。以下保留當時的選項。
 
 背景：兩張卡都等 #483 合併才寫程式，重疊在 `CorpseTests.cpp`（第 2 節）。翻找認屍體的玩家要有 `Searching`、`Revealed`，現在的 `CorpseMatch` 沒有。
 
