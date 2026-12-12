@@ -68,22 +68,19 @@ std::uint64_t Index(const Shell::Reply& reply) {
     return *number;
 }
 
-// A folder with the triangle at models/t.fbx.
-std::string Triangle(const std::string& name) {
-    const auto root = WorkDirectory(name);
-    std::filesystem::create_directories(root / "models");
-    std::filesystem::copy_file(kTriangle, root / "models" / "t.fbx");
-    return Utf8(root / "models" / "t.fbx");
-}
 
 } // namespace
 
 TEST_CASE("[model-ops-same] a call through the table leaves the viewer as the Viewer's own call does") {
     const OperationTable table = MakeOperationTable();
-    const std::string model = Triangle("ops_same");
+    const Content content = WithTriangle("ops_same");
+    const std::string model = content.File("models/t.fbx");
     Viewer called = Silent();
     Viewer direct = Silent();
 
+    Called(table, called, "model.set_content_root", PathArgument(content.Root()));
+    REQUIRE(direct.SetContentRoot(content.Root()));
+    CHECK(called.ContentRoot() == direct.ContentRoot());
     Called(table, called, "model.open", PathArgument(model));
     REQUIRE(direct.OpenModel(model));
     CHECK(called.ModelPath() == direct.ModelPath());
@@ -101,9 +98,11 @@ TEST_CASE("[model-ops-same] a call through the table leaves the viewer as the Vi
     REQUIRE(direct.MoveEvent(0, 0.06));
     Called(table, called, "model.rename_event", R"({"index": 0, "event": "renamed"})");
     REQUIRE(direct.RenameEvent(0, "renamed"));
+    const std::string sound = content.File("audio/a.wav");
     Called(table, called, "model.set_sound",
-           R"({"event": "renamed", "sound": "/audio/a.wav", "sync_seconds": 0.25, "gain": 0.5, "group": "effects"})");
-    REQUIRE(direct.SetSound("renamed", {.sound = "/audio/a.wav", .syncSeconds = 0.25, .gain = 0.5, .group = "effects"}));
+           R"({"event": "renamed", "sound": )" + Quoted(sound) +
+               R"(, "sync_seconds": 0.25, "gain": 0.5, "group": "effects"})");
+    REQUIRE(direct.SetSound("renamed", {.sound = sound, .syncSeconds = 0.25, .gain = 0.5, .group = "effects"}));
     CHECK(called.Events() == direct.Events());
 
     Called(table, called, "model.remove_sound", R"({"event": "renamed"})");
@@ -125,10 +124,11 @@ TEST_CASE("[model-ops-same] a call through the table leaves the viewer as the Vi
 
 TEST_CASE("[model-ops-save] model.save writes to a path, then to the document's own file") {
     const OperationTable table = MakeOperationTable();
-    const std::string model = Triangle("ops_save");
-    const auto document = std::filesystem::path(model).parent_path().parent_path() / "t.model_events.json";
+    const Content content = WithTriangle("ops_save");
+    const auto document = content.root / "t.model_events.json";
     Viewer viewer = Silent();
-    Called(table, viewer, "model.open", PathArgument(model));
+    Called(table, viewer, "model.set_content_root", PathArgument(content.Root()));
+    Called(table, viewer, "model.open", PathArgument(content.File("models/t.fbx")));
     Called(table, viewer, "model.add_event", R"({"event": "step", "seconds": 0.05})");
     // No file yet: the Viewer's own refusal.
     CHECK(HandlerError(table, viewer, "model.save", "{}").code == ErrorCode::InvalidDocument);
@@ -143,6 +143,8 @@ TEST_CASE("[model-ops-errors] the Viewer's failures are its errors; values outsi
     const OperationTable table = MakeOperationTable();
     Viewer viewer = Silent();
     CHECK(HandlerError(table, viewer, "model.open", PathArgument("/none/a.txt")).code == ErrorCode::UnknownFileKind);
+    CHECK(HandlerError(table, viewer, "model.open", PathArgument("/none/a.fbx")).code == ErrorCode::InvalidReference);
+    CHECK(HandlerError(table, viewer, "model.set_content_root", PathArgument("")).code == ErrorCode::InvalidReference);
     CHECK(HandlerError(table, viewer, "model.add_event", R"({"event": "e", "seconds": 0.0})").code ==
           ErrorCode::InvalidDocument); // no clip shown
     CHECK(HandlerError(table, viewer, "model.select_clip", R"({"clip": "Take"})").code == ErrorCode::InvalidModel);
@@ -156,11 +158,21 @@ TEST_CASE("[model-ops-info] model.info and model.roundtrip say what the command 
     Viewer viewer = Silent();
     const std::string model = Utf8(kTriangle);
     const auto info = Called(table, viewer, "model.info", R"({"file": )" + Quoted(model) + "}");
-    CHECK(info.text == *InfoText(model));
+    CHECK(info.text == *InfoText(model, {}));
     CHECK(info.data == R"({"kind":"model"})");
-    const std::string document = Utf8(kFixtures / "nailer_v2.model_events.json");
-    const auto roundtrip = Called(table, viewer, "model.roundtrip", R"({"document": )" + Quoted(document) + "}");
+    // The fixture names ../../../audio: three folders under the content root.
+    const auto root = WorkDirectory("ops_info");
+    const auto document = root / "weapons" / "nailer" / "viewmodel" / "nailer_v2.model_events.json";
+    WriteText(document, ReadText(kFixtures / "nailer_v2.model_events.json"));
+    const auto roundtrip = Called(table, viewer, "model.roundtrip",
+                                  R"({"document": )" + Quoted(Utf8(document)) + R"(, "content": )" + Quoted(Utf8(root)) + "}");
     CHECK(roundtrip.text.find("byte for byte the same") != std::string::npos);
+    // Two folders under the root, its sounds would leave it.
+    const auto shallow = root / "weapons" / "nailer_v2.model_events.json";
+    WriteText(shallow, ReadText(kFixtures / "nailer_v2.model_events.json"));
+    CHECK(HandlerError(table, viewer, "model.roundtrip",
+                       R"({"document": )" + Quoted(Utf8(shallow)) + R"(, "content": )" + Quoted(Utf8(root)) + "}")
+              .code == ErrorCode::InvalidReference);
 }
 
 TEST_CASE("[model-ops-schema] every operation's arguments have a JSON Schema that reads back") {
@@ -175,7 +187,7 @@ TEST_CASE("[model-ops-schema] every operation's arguments have a JSON Schema tha
     CHECK(OperationForCommand("info") == "model.info");
     CHECK(OperationForCommand("roundtrip") == "model.roundtrip");
     CHECK(OperationForCommand("play").empty());
-    for (const DialogPurpose purpose : {DialogPurpose::OpenDocument, DialogPurpose::OpenModel,
+    for (const DialogPurpose purpose : {DialogPurpose::ContentRoot, DialogPurpose::OpenDocument, DialogPurpose::OpenModel,
                                         DialogPurpose::SaveDocumentAs, DialogPurpose::PreviewMesh}) {
         REQUIRE(table.Find(OperationForDialog(purpose)) != nullptr);
     }

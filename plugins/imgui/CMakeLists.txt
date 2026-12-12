@@ -34,6 +34,8 @@ add_library(gyo_imgui STATIC
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    # ImGui::InputText over a std::string (misc/cpp/imgui_stdlib.h).
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
     src/ImguiFont.cpp
     src/ImguiCurrentContext.cpp
     "${gyo_imgui_font_embedded}"
@@ -57,7 +59,7 @@ gyo_third_party_license(gyo_imgui NAME "Dear ImGui: ProggyClean (font)" FILES li
 gyo_third_party_license(gyo_imgui NAME "BIZ UDPGothic (font)" FILES fonts/BIZUDPGothic-OFL.txt)
 # Warnings in Dear ImGui's own sources are not GYO's to fix; GYO's files keep the usual ones.
 set_source_files_properties(${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
     PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
 if(MSVC)
     set_source_files_properties(src/ImguiFont.cpp src/ImguiCurrentContext.cpp PROPERTIES COMPILE_OPTIONS "/W4;/permissive-")

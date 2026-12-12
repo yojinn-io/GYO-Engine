@@ -76,7 +76,7 @@ namespace {
 
 Reply Info(Viewer&, const Shell::Arguments& arguments) {
     const std::string path(arguments.String(key::kFile));
-    auto text = InfoText(path);
+    auto text = InfoText(path, arguments.Has(key::kContent) ? std::string(arguments.String(key::kContent)) : std::string());
     if (!text) return Base::Err(std::move(text).error());
     return Answer(std::move(text).value(), [&](Json::Writer& writer) {
         writer.Key("kind");
@@ -85,12 +85,17 @@ Reply Info(Viewer&, const Shell::Arguments& arguments) {
 }
 
 Reply Roundtrip(Viewer&, const Shell::Arguments& arguments) {
-    auto text = RoundtripText(std::string(arguments.String(key::kDocument)));
+    auto text = RoundtripText(std::string(arguments.String(key::kDocument)), std::string(arguments.String(key::kContent)));
     if (!text) return Base::Err(std::move(text).error());
     return Answer(std::move(text).value(), [](Json::Writer&) {});
 }
 
 // ---- the viewer
+
+Reply SetContentRoot(Viewer& viewer, const Shell::Arguments& arguments) {
+    const std::string path(arguments.String(key::kPath));
+    return ChangedBy(viewer, viewer.SetContentRoot(path), "Content root " + path);
+}
 
 Reply Open(Viewer& viewer, const Shell::Arguments& arguments) {
     const std::string path(arguments.String(key::kPath));
@@ -205,6 +210,8 @@ Reply Inspect(Viewer& viewer, const Shell::Arguments&) {
                        std::to_string(shown != nullptr ? shown->events.size() : 0) + " events shown, " +
                        std::to_string(events.sounds.size()) + " sounds" + (viewer.Unsaved() ? "; unsaved" : "");
     return Answer(std::move(text), [&](Json::Writer& writer) {
+        writer.Key("content_root");
+        writer.String(viewer.ContentRoot());
         writer.Key("document_path");
         writer.String(viewer.DocumentPath());
         writer.Key("model_path");
@@ -252,15 +259,23 @@ void AddOperations(OperationTable& table) {
     table.Add({.name = std::string(op::kInfo),
                .description = "Describe a model (nodes, meshes, materials, clips) or a document (its clips checked "
                               "against their models, its sounds, the files it names that are not there).",
-               .parameters = {Positional(std::string(key::kFile), "The model (.fbx) or document (.model_events.json); only read")},
+               .parameters = {Positional(std::string(key::kFile), "The model (.fbx) or document (.model_events.json); only read"),
+                              Optional(std::string(key::kContent), ValueShape::String(),
+                                       "The content root the document is under (a model needs none)")},
                .effect = Effect::ReadOnly},
               &handlers::Info);
     table.Add({.name = std::string(op::kRoundtrip),
                .description = "Read a document, check it against its models and write it again in memory: whether "
                               "the text comes back byte for byte.",
-               .parameters = {Positional(std::string(key::kDocument), "The document (.model_events.json); only read")},
+               .parameters = {Positional(std::string(key::kDocument), "The document (.model_events.json); only read"),
+                              Required(std::string(key::kContent), ValueShape::String(), "The content root the document is under")},
                .effect = Effect::ReadOnly},
               &handlers::Roundtrip);
+    table.Add({.name = std::string(op::kSetContentRoot),
+               .description = "Set the content root, the folder the files are under; the document and the model shown go.",
+               .parameters = {Required(std::string(key::kPath), ValueShape::String(), "The content root")},
+               .effect = Effect::ChangesState},
+              &handlers::SetContentRoot);
     table.Add({.name = std::string(op::kOpen),
                .description = "Open a document (.model_events.json) or a model (.fbx).",
                .parameters = {Required(std::string(key::kPath), ValueShape::String(), "The document or model")},
@@ -351,6 +366,7 @@ OperationTable MakeOperationTable() {
 
 std::string_view OperationForDialog(const DialogPurpose purpose) {
     switch (purpose) {
+    case DialogPurpose::ContentRoot: return op::kSetContentRoot;
     case DialogPurpose::OpenDocument:
     case DialogPurpose::OpenModel: return op::kOpen;
     case DialogPurpose::SaveDocumentAs: return op::kSave;

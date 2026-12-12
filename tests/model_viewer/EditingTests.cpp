@@ -15,22 +15,13 @@ using namespace model_viewer_tests;
 
 namespace {
 
-constexpr const char* kModel = "/assets/a.fbx";
+constexpr const char* kModel = "assets/a.fbx";
 
-Viewer MakeViewer() { return Viewer(PreviewSounds(std::nullopt)); }
-
-// A folder with the triangle at models/t.fbx; the Viewer shows it with its clip "Take".
-struct Folder final {
-    std::filesystem::path root;
-    std::string model;
-};
-
-Folder WithTriangle(const std::string& name) {
-    Folder folder{.root = WorkDirectory(name), .model = {}};
-    std::filesystem::create_directories(folder.root / "models");
-    std::filesystem::copy_file(kTriangle, folder.root / "models" / "t.fbx");
-    folder.model = Utf8(folder.root / "models" / "t.fbx");
-    return folder;
+// A viewer working under the content root.
+Viewer MakeViewer(const Content& content) {
+    Viewer viewer{PreviewSounds(std::nullopt)};
+    REQUIRE(viewer.SetContentRoot(content.Root()));
+    return viewer;
 }
 
 } // namespace
@@ -74,10 +65,10 @@ TEST_CASE("A clip that loses its last event goes; a sound is set, replaced and r
     history.AddEvent(kModel, "Take", {.seconds = 0.5, .name = "a"});
     history.RemoveEvent(kModel, "Take", 0);
     CHECK(history.Events().clips.empty());
-    history.SetSound("a", {.sound = "/assets/a.wav", .gain = 0.5});
-    history.SetSound("a", {.sound = "/assets/b.wav", .gain = 0.5});
+    history.SetSound("a", {.sound = "assets/a.wav", .gain = 0.5});
+    history.SetSound("a", {.sound = "assets/b.wav", .gain = 0.5});
     REQUIRE(history.Events().sounds.size() == 1);
-    CHECK(history.Events().sounds[0].sound.sound == "/assets/b.wav");
+    CHECK(history.Events().sounds[0].sound.sound == "assets/b.wav");
     history.RemoveSound("a");
     CHECK(history.Events().sounds.empty());
 }
@@ -112,9 +103,9 @@ TEST_CASE("A dragged marker stays within the clip") {
 }
 
 TEST_CASE("A saved document names its files relative to itself and opens again the same") {
-    const Folder folder = WithTriangle("save");
-    Viewer viewer = MakeViewer();
-    REQUIRE(viewer.OpenModel(folder.model));
+    const Content folder = WithTriangle("save");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     REQUIRE(viewer.Clip());
     CHECK(viewer.Clip()->name == "Take");
     REQUIRE(viewer.AddEvent("step", 0.05));
@@ -128,24 +119,25 @@ TEST_CASE("A saved document names its files relative to itself and opens again t
     for (const auto& entry : std::filesystem::recursive_directory_iterator(folder.root)) files += entry.is_regular_file();
     CHECK(files == 2);
 
-    Viewer again = MakeViewer();
+    Viewer again = MakeViewer(folder);
     REQUIRE(again.OpenDocument(path));
     CHECK(again.Events() == viewer.Events());
-    CHECK(again.ModelPath() == folder.model);
+    CHECK(again.ModelPath() == "models/t.fbx");
+    CHECK(again.DocumentPath() == "events/t.model_events.json");
     REQUIRE(again.ShownEvents());
     CHECK(again.ShownEvents()->events.at(0).name == "step");
 }
 
 TEST_CASE("A document moved with its files still opens") {
-    const Folder folder = WithTriangle("move");
-    Viewer viewer = MakeViewer();
-    REQUIRE(viewer.OpenModel(folder.model));
+    const Content folder = WithTriangle("move");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     REQUIRE(viewer.AddEvent("step", 0.05));
     REQUIRE(viewer.SaveDocumentAs(Utf8(folder.root / "t.model_events.json")));
     const auto moved = WorkDirectory("moved") / "inside";
     std::filesystem::create_directories(moved.parent_path());
     std::filesystem::rename(folder.root, moved);
-    Viewer again = MakeViewer();
+    Viewer again = MakeViewer(Content{.root = moved});
     REQUIRE(again.OpenDocument(Utf8(moved / "t.model_events.json")));
     CHECK(again.Model() != nullptr);
     CHECK(again.MissingFiles().empty());
@@ -160,12 +152,12 @@ std::string OneEvent(const std::string& clip, const double seconds) {
 }
 
 TEST_CASE("A document that does not fit its model opens with the problem told; its save is refused, nothing written") {
-    const Folder folder = WithTriangle("refuse");
+    const Content folder = WithTriangle("refuse");
     WriteText(folder.root / "late.model_events.json", OneEvent("Take", 0.5)); // the clip is 2/30 s
     WriteText(folder.root / "other.model_events.json", OneEvent("Walk", 0.0)); // the model has no such clip
     for (const auto& [name, where] : {std::pair{"late", "clips[0].events[0].seconds"}, std::pair{"other", "clips[0].clip"}}) {
         CAPTURE(name);
-        Viewer viewer = MakeViewer();
+        Viewer viewer = MakeViewer(folder);
         REQUIRE(viewer.OpenDocument(Utf8(folder.root / (std::string(name) + ".model_events.json"))));
         REQUIRE(viewer.Problems().size() == 1);
         CHECK(viewer.Problems()[0].find(where) != std::string::npos);
@@ -180,9 +172,9 @@ TEST_CASE("A document that does not fit its model opens with the problem told; i
 }
 
 TEST_CASE("An edit is refused when the document could not hold it: an empty name, a time outside the clip") {
-    const Folder folder = WithTriangle("edit_refused");
-    Viewer viewer = MakeViewer();
-    REQUIRE(viewer.OpenModel(folder.model));
+    const Content folder = WithTriangle("edit_refused");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     // Where the refusal points (the error's detail), or the test stops when it was not refused.
     const auto refusedAt = [](Result<std::size_t> added) {
         REQUIRE_FALSE(added);
@@ -203,11 +195,11 @@ TEST_CASE("An edit is refused when the document could not hold it: an empty name
 }
 
 TEST_CASE("A model opened alone shows its first clip, ready to play") {
-    const Folder folder = WithTriangle("alone");
-    Viewer viewer = MakeViewer();
+    const Content folder = WithTriangle("alone");
+    Viewer viewer = MakeViewer(folder);
     viewer.SetLoop(false);
     viewer.SetSpeed(0.5);
-    REQUIRE(viewer.OpenModel(folder.model));
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     REQUIRE(viewer.Clip());
     CHECK(viewer.Clock().durationSeconds == viewer.Clip()->duration);
     CHECK_FALSE(viewer.Clock().loop);  // the author's choices stay
@@ -218,15 +210,15 @@ TEST_CASE("A model opened alone shows its first clip, ready to play") {
 }
 
 TEST_CASE("One file is one path however it is named") {
-    const Folder folder = WithTriangle("one_path");
-    Viewer viewer = MakeViewer();
-    REQUIRE(viewer.OpenModel(folder.model));
+    const Content folder = WithTriangle("one_path");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     REQUIRE(viewer.AddEvent("step", 0.05));
     const std::string path = Utf8(folder.root / "t.model_events.json");
     REQUIRE(viewer.SaveDocumentAs(path));
     // The same model again, by a path with "." and "..": the clip's events are still the ones shown.
     REQUIRE(viewer.OpenModel(Utf8(folder.root / "models" / "." / ".." / "models" / "t.fbx")));
-    CHECK(viewer.ModelPath() == folder.model);
+    CHECK(viewer.ModelPath() == "models/t.fbx");
     REQUIRE(viewer.ShownEvents());
     REQUIRE(viewer.AddEvent("again", 0.06));
     CHECK(viewer.Events().clips.size() == 1);
@@ -234,10 +226,10 @@ TEST_CASE("One file is one path however it is named") {
 }
 
 TEST_CASE("A model that did not load is read again once it is put right") {
-    const Folder folder = WithTriangle("put_right");
+    const Content folder = WithTriangle("put_right");
     const auto bad = folder.root / "models" / "later.fbx";
     WriteText(bad, "not an fbx");
-    Viewer viewer = MakeViewer();
+    Viewer viewer = MakeViewer(folder);
     REQUIRE_FALSE(viewer.OpenModel(Utf8(bad)));
     std::filesystem::copy_file(kTriangle, bad, std::filesystem::copy_options::overwrite_existing);
     REQUIRE(viewer.OpenModel(Utf8(bad)));
@@ -248,9 +240,9 @@ TEST_CASE("A model that did not load is read again once it is put right") {
 }
 
 TEST_CASE("A document's name ends in .model_events.json") {
-    const Folder folder = WithTriangle("suffix");
-    Viewer viewer = MakeViewer();
-    REQUIRE(viewer.OpenModel(folder.model));
+    const Content folder = WithTriangle("suffix");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     REQUIRE(viewer.AddEvent("step", 0.05));
     auto saved = viewer.SaveDocumentAs(Utf8(folder.root / "t.json"));
     REQUIRE_FALSE(saved);
@@ -259,25 +251,26 @@ TEST_CASE("A document's name ends in .model_events.json") {
 }
 
 TEST_CASE("A model that is not there does not stop a save; the file is told as missing") {
-    const auto root = WorkDirectory("missing");
+    const Content folder{.root = WorkDirectory("missing")};
+    const auto& root = folder.root;
     const std::string text = "{\n  \"schema\": \"gyo.model_events\",\n  \"version\": 1,\n  \"clips\": [\n    {\n"
                              "      \"model\": \"models/none.fbx\",\n      \"clip\": \"Take\",\n      \"events\": [\n"
                              "        {\n          \"seconds\": 9.0,\n          \"event\": \"e\"\n        }\n      ]\n"
                              "    }\n  ],\n  \"sounds\": {}\n}\n";
     WriteText(root / "a.model_events.json", text);
-    Viewer viewer = MakeViewer();
+    Viewer viewer = MakeViewer(folder);
     REQUIRE(viewer.OpenDocument(Utf8(root / "a.model_events.json")));
     REQUIRE(viewer.MissingFiles().size() == 1);
-    CHECK(viewer.MissingFiles()[0] == Utf8(root / "models" / "none.fbx"));
+    CHECK(viewer.MissingFiles()[0] == "models/none.fbx");
     CHECK(viewer.Model() == nullptr);
     REQUIRE(viewer.SaveDocumentAs(Utf8(root / "b.model_events.json")));
     CHECK(ReadText(root / "b.model_events.json") == text);
 }
 
 TEST_CASE("A file changed by someone else is not saved over") {
-    const Folder folder = WithTriangle("stale");
-    Viewer viewer = MakeViewer();
-    REQUIRE(viewer.OpenModel(folder.model));
+    const Content folder = WithTriangle("stale");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     REQUIRE(viewer.AddEvent("step", 0.05));
     const auto path = folder.root / "t.model_events.json";
     REQUIRE(viewer.SaveDocumentAs(Utf8(path)));
@@ -290,9 +283,9 @@ TEST_CASE("A file changed by someone else is not saved over") {
 }
 
 TEST_CASE("A document that does not open leaves the one before; a model that does not open leaves none") {
-    const Folder folder = WithTriangle("keep");
-    Viewer viewer = MakeViewer();
-    REQUIRE(viewer.OpenModel(folder.model));
+    const Content folder = WithTriangle("keep");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
     REQUIRE(viewer.AddEvent("step", 0.05));
     WriteText(folder.root / "bad.model_events.json", "{}");
     auto opened = viewer.OpenDocument(Utf8(folder.root / "bad.model_events.json"));
@@ -309,16 +302,54 @@ TEST_CASE("A document that does not open leaves the one before; a model that doe
 }
 
 TEST_CASE("A sound the document cannot hold is refused before it is set") {
-    Viewer viewer = MakeViewer();
-    auto set = viewer.SetSound("e", {.sound = "/assets/a.wav", .gain = kMaxGain * 2});
+    const Content folder = WithTriangle("sound_refused");
+    const std::string sound = folder.File("assets/a.wav");
+    Viewer viewer = MakeViewer(folder);
+    auto set = viewer.SetSound("e", {.sound = sound, .gain = kMaxGain * 2});
     REQUIRE_FALSE(set);
     CHECK(set.error().code == ErrorCode::InvalidDocument);
     CHECK(viewer.Events().sounds.empty());
-    REQUIRE(viewer.SetSound("e", {.sound = "/assets/a.wav", .gain = 0.8}));
+    REQUIRE(viewer.SetSound("e", {.sound = sound, .gain = 0.8}));
     CHECK(viewer.Events().sounds.size() == 1);
     CHECK(viewer.MissingFiles().size() == 1);
     // The same sound again is no step: one undo takes the sound away.
-    REQUIRE(viewer.SetSound("e", {.sound = "/assets/a.wav", .gain = 0.8}));
+    REQUIRE(viewer.SetSound("e", {.sound = sound, .gain = 0.8}));
     REQUIRE(viewer.Undo());
     CHECK(viewer.Events().sounds.empty());
+}
+
+TEST_CASE("A file outside the content root is refused, and nothing is written there") {
+    const Content folder = WithTriangle("outside");
+    const auto elsewhere = WorkDirectory("outside_elsewhere");
+    std::filesystem::copy_file(kTriangle, elsewhere / "t.fbx");
+    Viewer viewer = MakeViewer(folder);
+    auto model = viewer.OpenModel(Utf8(elsewhere / "t.fbx"));
+    REQUIRE_FALSE(model);
+    CHECK(model.error().code == ErrorCode::InvalidReference);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
+    REQUIRE(viewer.AddEvent("step", 0.05));
+    auto saved = viewer.SaveDocumentAs(Utf8(elsewhere / "t.model_events.json"));
+    REQUIRE_FALSE(saved);
+    CHECK(saved.error().code == ErrorCode::InvalidReference);
+    CHECK_FALSE(std::filesystem::exists(elsewhere / "t.model_events.json"));
+    auto sound = viewer.SetSound("step", {.sound = Utf8(elsewhere / "a.wav"), .gain = 1.0});
+    REQUIRE_FALSE(sound);
+    CHECK(sound.error().code == ErrorCode::InvalidReference);
+    // Without a content root nothing is under one.
+    Viewer none{PreviewSounds(std::nullopt)};
+    auto opened = none.OpenModel(folder.File("models/t.fbx"));
+    REQUIRE_FALSE(opened);
+    CHECK(opened.error().code == ErrorCode::InvalidReference);
+}
+
+TEST_CASE("A new content root lets the document and the model shown go") {
+    const Content folder = WithTriangle("new_root");
+    Viewer viewer = MakeViewer(folder);
+    REQUIRE(viewer.OpenModel(folder.File("models/t.fbx")));
+    REQUIRE(viewer.AddEvent("step", 0.05));
+    REQUIRE(viewer.SetContentRoot(Utf8(WorkDirectory("new_root_other"))));
+    CHECK(viewer.Events().clips.empty());
+    CHECK(viewer.Model() == nullptr);
+    CHECK(viewer.ModelPath().empty());
+    CHECK_FALSE(viewer.Unsaved());
 }

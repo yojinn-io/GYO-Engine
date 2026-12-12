@@ -49,8 +49,8 @@ struct NamedSound final {
     EventSound sound{};
 };
 
-// A document. The paths (model, sound, previewMesh) are written relative to the document's folder with '/' (see
-// References.hpp); the Viewer holds them as absolute paths while it edits.
+// A document. The paths (model, sound, previewMesh) are written as references relative to the document (see
+// References.hpp); the Viewer holds them as content paths while it edits.
 struct ModelEvents final {
     std::optional<std::string> previewMesh{}; // a model to show the clips on; the preview's only
     std::vector<ClipEvents> clips{};
@@ -88,10 +88,10 @@ Result<void> ForEachPath(Events& events, Visit&& visit) {
 // finite and in [0, kMaxGain], a group not empty when given. InvalidDocument at where (sounds.<event>) or a member.
 [[nodiscard]] Result<void> CheckEventSound(std::string_view event, const EventSound& sound, const std::string& where);
 
-// The rules a document keeps on its own (no file is opened): CheckEvent and CheckEventSound, every path a relative
-// reference (CheckReference), a clip name not empty, one entry per (model, clip) and per sound event, a clip with at
-// least one event and its events in order. InvalidDocument naming the first value that breaks one, as
-// clips[0].events[1].seconds, or InvalidReference for a path.
+// The rules a document keeps on its own (no file is opened): CheckEvent and CheckEventSound, a clip name not empty,
+// one entry per (model, clip) and per sound event (the paths compared as they are: resolved, one file is one path),
+// a clip with at least one event and its events in order. InvalidDocument naming the first value that breaks one, as
+// clips[0].events[1].seconds. Whether a path names a file is ResolveReferences' (References.hpp).
 [[nodiscard]] Result<void> CheckModelEvents(const ModelEvents& events);
 
 // The text of version 1: two-space indentation, members in the order above, numbers in the shortest form that reads

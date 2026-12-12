@@ -68,32 +68,6 @@
    "expect": "CHECK\\( DetailOf\\(SampleWith\\(\"\\\\\"clips\\\\\": \\[\""
   },
   {
-   "id": "tools-model-path-absolute",
-   "what": "an absolute path is kept",
-   "guards": [
-    "tools-port-declaration 7.7.6 T3"
-   ],
-   "file": "tools/model_viewer/src/References.cpp",
-   "find": "if (reference.front() == '/' || drive)",
-   "replace": "if (false && (reference.front() == '/' || drive))",
-   "target": "gyo_model_viewer_tests",
-   "cases": "*A path is refused when it is absolute*",
-   "expect": "REQUIRE_FALSE\\( drive \\) is NOT correct"
-  },
-  {
-   "id": "tools-model-path-backslash",
-   "what": "a path with '\\' is kept",
-   "guards": [
-    "tools-port-declaration 7.7.6 T3"
-   ],
-   "file": "tools/model_viewer/src/References.cpp",
-   "find": "if (reference.find('\\\\') != std::string_view::npos)",
-   "replace": "if (false)",
-   "target": "gyo_model_viewer_tests",
-   "cases": "*A path is refused when it is absolute*",
-   "expect": "CHECK_FALSE\\( CheckModelEvents\\(events\\) \\) is NOT correct"
-  },
-  {
    "id": "tools-model-missing-file-refused",
    "what": "a model that does not load refuses the save",
    "guards": [
@@ -172,19 +146,6 @@
    "expect": "CHECK\\( viewer\\.Clock\\(\\)\\.durationSeconds == viewer\\.Clip\\(\\)->duration \\) is NOT correct"
   },
   {
-   "id": "tools-model-path-not-normal",
-   "what": "a model is held by the path given, so one file may be two paths",
-   "guards": [
-    "tools-port-declaration 7.7 revision-4 fixes (design review: paths)"
-   ],
-   "file": "tools/model_viewer/src/Viewer.cpp",
-   "find": "Result<void> Viewer::OpenModel(const std::string& given) {\n    auto path = NormalPath(given);",
-   "replace": "Result<void> Viewer::OpenModel(const std::string& given) {\n    Result<std::string> path = given;",
-   "target": "gyo_model_viewer_tests",
-   "cases": "*one path however*",
-   "expect": "CHECK\\( viewer\\.ModelPath\\(\\) == folder\\.model \\) is NOT correct"
-  },
-  {
    "id": "tools-model-leading-sound-dropped",
    "what": "a sound that starts before the round it plays in is not joined (the game's StartOf joins it)",
    "guards": [
@@ -250,45 +211,6 @@
    ]
   },
   {
-   "id": "tools-model-path-dot-kept",
-   "what": "an empty or \".\" name is kept in a path",
-   "guards": [
-    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
-   ],
-   "file": "tools/model_viewer/src/References.cpp",
-   "find": "if (name.empty() || name == \".\") return",
-   "replace": "if (false) return",
-   "target": "gyo_model_viewer_tests",
-   "cases": "*one way to write it*",
-   "expect": "REQUIRE_FALSE\\( refused \\) is NOT correct"
-  },
-  {
-   "id": "tools-model-path-inner-up-kept",
-   "what": "\"..\" after a name is kept in a path",
-   "guards": [
-    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
-   ],
-   "file": "tools/model_viewer/src/References.cpp",
-   "find": "} else if (!leading) {",
-   "replace": "} else if (false) {",
-   "target": "gyo_model_viewer_tests",
-   "cases": "*one way to write it*",
-   "expect": "REQUIRE_FALSE\\( refused \\) is NOT correct"
-  },
-  {
-   "id": "tools-model-path-above-root",
-   "what": "\"..\" above the root stays at the root",
-   "guards": [
-    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
-   ],
-   "file": "tools/model_viewer/src/References.cpp",
-   "find": "if (up > path->names.size()) return",
-   "replace": "if (false) return",
-   "target": "gyo_model_viewer_tests",
-   "cases": "*above the root*",
-   "expect": "REQUIRE_FALSE\\( above \\) is NOT correct"
-  },
-  {
    "id": "tools-model-negative-zero-refused",
    "what": "-0 is refused as below 0",
    "guards": [
@@ -300,6 +222,71 @@
    "target": "gyo_model_viewer_tests",
    "cases": "*-0.0 is 0*",
    "expect": "CHECK\\( CheckModelEvents\\(events\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-root-itself-taken",
+   "what": "a file given is taken as named by whatever follows the content root, the root itself and names that are not a content path too",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "    if (!Asset::IsRelativeContentPath(*within)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*named by its content path*",
+   "expect": "REQUIRE_FALSE\\(\\ refused\\ \\)\\ is\\ NOT\\ correct"
+  },
+  {
+   "id": "tools-model-resolved-unchecked",
+   "what": "a document is not checked once its paths are resolved, so one model written two ways has two entries",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "    if (auto checked = CheckModelEvents(*resolved); !checked) return Base::Err(std::move(checked).error());\n    return resolved;",
+   "replace": "    return resolved;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*written two ways*",
+   "expect": "REQUIRE_FALSE\\(\\ resolved\\ \\)\\ is\\ NOT\\ correct"
+  },
+  {
+   "id": "tools-model-model-outside-root",
+   "what": "a model given is held by the path given, under the content root or not",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "    auto path = ContentPath(given);\n    if (!path) return Base::Err(std::move(path).error());\n    return ShowModel(std::move(path).value());",
+   "replace": "    return ShowModel(given);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*outside the content root*",
+   "expect": "CHECK\\(\\ model\\.error\\(\\)\\.code\\ ==\\ ErrorCode::InvalidReference\\ \\)\\ is\\ NOT\\ correct"
+  },
+  {
+   "id": "tools-model-stamp-not-under-root",
+   "what": "a save checks the document's content path as a file of its own, not its file under the content root, so it is always taken as changed",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "    auto now = detail::StampOf(File(documentPath_));",
+   "replace": "    auto now = detail::StampOf(documentPath_);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*one path however*",
+   "expect": "CHECK\\( viewer\\.SaveDocument\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-root-keeps-document",
+   "what": "a new content root keeps the document and the model of the root before",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "    contentRoot_ = std::move(root);\n    history_ = EventHistory();\n    documentPath_.clear();\n    stamp_ = {};\n    models_ = ModelCache(contentRoot_);\n    modelPath_.clear();\n    model_.reset();\n    clip_.reset();",
+   "replace": "    contentRoot_ = std::move(root);\n    models_ = ModelCache(contentRoot_);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*new content root*",
+   "expect": "is NOT correct"
   }
  ]
 }

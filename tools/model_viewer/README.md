@@ -2,7 +2,8 @@
 
 Shows a model's animation clips, places events on a clip's timeline, and gives
 event names the sounds they play. It saves them in its own document
-(`gyo.model_events`), which names the model and sound files by path. It reads
+(`gyo.model_events`), which names the model and sound files by path under a
+content root (the folder AssetBuilder's `--content` names). It reads
 no catalog and writes nothing a game reads: AssetBuilder turns the document
 into the game's data. One executable has the window and the command line
 (`info`, `roundtrip`).
@@ -22,12 +23,17 @@ window, SDL or Dear ImGui.
 ## Window
 
 ```sh
-gyo_model_viewer                              # nothing open
-gyo_model_viewer weapon.fbx                   # a model (a path ending in .fbx)
-gyo_model_viewer viewmodel.model_events.json  # a document (a path ending in .json)
+gyo_model_viewer                                     # nothing open, no content root
+gyo_model_viewer --content assets/object_fps_pvp     # the content root
+gyo_model_viewer --content assets/object_fps_pvp assets/object_fps_pvp/weapons/weapon.fbx
+gyo_model_viewer --content assets/object_fps_pvp assets/object_fps_pvp/weapons/viewmodel.model_events.json
 ```
 
-- **File**: New document, Open document, Open model, Save, Save as, Preview
+The files the viewer opens and saves are under the content root; one outside
+it is refused. Choosing another content root lets the document and the model
+shown go.
+
+- **File**: Content root, New document, Open document, Open model, Save, Save as, Preview
   mesh, No preview mesh, Quit. Files are chosen in the system's dialog; "Stop
   waiting" lets a dialog that never answers go.
 - **Clips** (left): the model's clips with their lengths, and the rest pose.
@@ -80,9 +86,14 @@ gyo_model_viewer viewmodel.model_events.json  # a document (a path ending in .js
 }
 ```
 
-- Paths are relative to the document's folder, with `/`; a folder moved with
-  its files still opens. Absolute paths and `\` are refused.
-- A clip appears once per model; its events are in order of their seconds,
+- Paths are relative to the document, with `/`, and are resolved as the
+  Engine resolves a content path's references (engine/asset's
+  `ResolveReferencePath`): `.` and `..` are taken out, and a path that leaves
+  the content root is refused, as are absolute paths, `\`, `:`, empty names and
+  control characters. The viewer writes the shortest form
+  (`ReferencePathTo`). A content root moved with its files still opens.
+- A clip appears once per model (models compared once their paths are
+  resolved); its events are in order of their seconds,
   finite and not below 0, and within the clip's length when its model loads.
 - `gain` is from 0 to 8 (the audio Module's limit). `sync_seconds` is not
   below 0; `group` is optional. What the game further requires (a gain of at
@@ -97,8 +108,8 @@ gyo_model_viewer viewmodel.model_events.json  # a document (a path ending in .js
 
 ```sh
 gyo_model_viewer info weapon.fbx
-gyo_model_viewer info viewmodel.model_events.json
-gyo_model_viewer roundtrip viewmodel.model_events.json
+gyo_model_viewer info viewmodel.model_events.json --content <content root>
+gyo_model_viewer roundtrip viewmodel.model_events.json --content <content root>
 ```
 
 - `info` on a model: its nodes, meshes, materials and clips. On a document: its
@@ -106,6 +117,8 @@ gyo_model_viewer roundtrip viewmodel.model_events.json
   files it names that are not there.
 - `roundtrip` reads a document, checks it against its models, writes it again
   in memory and says whether the text comes back byte for byte.
+- A document's commands need `--content`, the content root it is under; a
+  model's do not.
 - Files are only read.
 
 Exit status: 0 done, 2 usage, 3 a file could not be read, 4 an invalid

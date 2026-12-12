@@ -43,6 +43,24 @@ inline std::filesystem::path WorkDirectory(const std::string& name) {
     return path;
 }
 
+// A content root: the folder the viewer's files are under.
+struct Content final {
+    std::filesystem::path root;
+    [[nodiscard]] std::string Root() const { return Utf8(root); }
+    // The native file of a content path.
+    [[nodiscard]] std::string File(const std::string& contentPath) const {
+        return Utf8(root / std::filesystem::path(std::u8string(contentPath.begin(), contentPath.end())));
+    }
+};
+
+// A fresh content root under the build tree with the triangle at models/t.fbx.
+inline Content WithTriangle(const std::string& name) {
+    Content content{.root = WorkDirectory(name)};
+    std::filesystem::create_directories(content.root / "models");
+    std::filesystem::copy_file(kTriangle, content.root / "models" / "t.fbx");
+    return content;
+}
+
 inline std::uint64_t Bits(const double value) { return std::bit_cast<std::uint64_t>(value); }
 
 } // namespace model_viewer_tests

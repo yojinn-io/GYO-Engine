@@ -39,16 +39,36 @@ std::vector<std::string> PathsOf(const ModelEvents& events) {
     return paths;
 }
 
-bool Exists(const std::string& path) {
-    const auto exists = GYO::Engine::OS::Files::Exists(path);
-    return exists && *exists;
-}
-
 } // namespace
 
 Viewer::Viewer(PreviewSounds sounds) : sounds_(std::move(sounds)) {}
 
 // ---- files
+
+Result<void> Viewer::SetContentRoot(std::string root) {
+    if (root.empty()) return Base::Err(Error::Make(ErrorCode::InvalidReference, "an empty content root"));
+    soundPlayback_.Stop(sounds_, lastUpdate_);
+    sounds_.Clear(lastUpdate_);
+    contentRoot_ = std::move(root);
+    history_ = EventHistory();
+    documentPath_.clear();
+    stamp_ = {};
+    models_ = ModelCache(contentRoot_);
+    modelPath_.clear();
+    model_.reset();
+    clip_.reset();
+    SelectClip(std::nullopt);
+    return {};
+}
+
+std::string Viewer::File(const std::string_view contentPath) const { return FileOf(contentRoot_, contentPath); }
+
+Result<std::string> Viewer::ContentPath(const std::string_view file) const { return ContentPathOf(contentRoot_, file); }
+
+bool Viewer::Exists(const std::string_view contentPath) const {
+    const auto exists = GYO::Engine::OS::Files::Exists(File(contentPath));
+    return exists && *exists;
+}
 
 Result<void> Viewer::Open(const std::string& path) {
     switch (ClassifyPath(path)) {
@@ -60,26 +80,27 @@ Result<void> Viewer::Open(const std::string& path) {
 }
 
 Result<void> Viewer::OpenDocument(const std::string& given) {
-    auto path = NormalPath(given);
+    auto path = ContentPath(given);
     if (!path) return Base::Err(std::move(path).error());
-    auto stamp = detail::StampOf(*path);
+    const std::string file = File(*path);
+    auto stamp = detail::StampOf(file);
     if (!stamp) return Base::Err(std::move(stamp).error());
-    auto bytes = detail::ReadFile(*path);
+    auto bytes = detail::ReadFile(file);
     if (!bytes) return Base::Err(std::move(bytes).error());
     auto parsed = ParseModelEvents(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
     if (!parsed) return Base::Err(At(*path, std::move(parsed).error()));
-    auto absolute = ResolveReferences(std::move(parsed).value(), *path);
-    if (!absolute) return Base::Err(At(*path, std::move(absolute).error()));
+    auto resolved = ResolveReferences(std::move(parsed).value(), *path);
+    if (!resolved) return Base::Err(At(*path, std::move(resolved).error()));
 
     soundPlayback_.Stop(sounds_, lastUpdate_);
     sounds_.Clear(lastUpdate_);
-    history_ = EventHistory(std::move(absolute).value(), true);
+    history_ = EventHistory(std::move(resolved).value(), true);
     documentPath_ = std::move(path).value();
     stamp_ = *stamp;
-    models_ = ModelCache(); // its models are read anew
+    models_ = ModelCache(contentRoot_); // its models are read anew
     if (!Events().clips.empty()) {
         const ClipEvents& first = Events().clips.front();
-        if (OpenModel(first.model) && model_) {
+        if (ShowModel(first.model) && model_) {
             if (const auto index = model_->FindClip(first.clip)) SelectClip(*index);
         }
     }
@@ -88,9 +109,13 @@ Result<void> Viewer::OpenDocument(const std::string& given) {
 }
 
 Result<void> Viewer::OpenModel(const std::string& given) {
-    auto path = NormalPath(given);
+    auto path = ContentPath(given);
     if (!path) return Base::Err(std::move(path).error());
-    modelPath_ = std::move(path).value();
+    return ShowModel(std::move(path).value());
+}
+
+Result<void> Viewer::ShowModel(std::string path) {
+    modelPath_ = std::move(path);
     ModelCache::Entry entry = models_.Reload(modelPath_);
     model_ = std::move(entry.model);
     clip_.reset();
@@ -109,20 +134,20 @@ void Viewer::NewDocument() {
 
 Result<void> Viewer::SaveDocument() {
     if (documentPath_.empty()) return Base::Err(InvalidDocument("the document has no file yet"));
-    auto now = detail::StampOf(documentPath_);
+    auto now = detail::StampOf(File(documentPath_));
     if (!now) return Base::Err(std::move(now).error());
     if (*now != stamp_) {
         return Base::Err(Error::Make(ErrorCode::ChangedOnDisk, "the file changed since it was opened or saved",
                                      documentPath_));
     }
-    return SaveDocumentAs(documentPath_);
+    return SaveDocumentAs(File(documentPath_));
 }
 
 Result<void> Viewer::SaveDocumentAs(const std::string& given) {
     if (!EndsWith(given, kDocumentSuffix)) {
         return Base::Err(InvalidDocument("a document's name ends in " + std::string(kDocumentSuffix), given));
     }
-    auto path = NormalPath(given);
+    auto path = ContentPath(given);
     if (!path) return Base::Err(std::move(path).error());
     if (auto checked = CheckAgainstModels(Events(), models_); !checked) return Base::Err(std::move(checked).error());
     auto relative = ReferencesTo(Events(), *path);
@@ -130,11 +155,11 @@ Result<void> Viewer::SaveDocumentAs(const std::string& given) {
     if (auto checked = CheckModelEvents(*relative); !checked) return Base::Err(std::move(checked).error());
     auto text = ModelEventsText(*relative);
     if (!text) return Base::Err(std::move(text).error());
-    if (auto written = detail::WriteFileReplacing(*path, std::as_bytes(std::span(text->data(), text->size())));
-        !written) {
+    const std::string file = File(*path);
+    if (auto written = detail::WriteFileReplacing(file, std::as_bytes(std::span(text->data(), text->size()))); !written) {
         return Base::Err(std::move(written).error());
     }
-    auto stamp = detail::StampOf(*path);
+    auto stamp = detail::StampOf(file);
     if (!stamp) return Base::Err(std::move(stamp).error());
     documentPath_ = std::move(path).value();
     stamp_ = *stamp;
@@ -158,9 +183,9 @@ void Viewer::SelectClip(const std::optional<std::size_t> clip) {
 Result<void> Viewer::SetPreviewMesh(std::optional<std::string> given) {
     std::optional<std::string> path;
     if (given) {
-        auto normal = NormalPath(*given);
-        if (!normal) return Base::Err(std::move(normal).error());
-        path = std::move(normal).value();
+        auto content = ContentPath(*given);
+        if (!content) return Base::Err(std::move(content).error());
+        path = std::move(content).value();
         static_cast<void>(models_.Reload(*path));
     }
     history_.SetPreviewMesh(std::move(path));
@@ -203,7 +228,7 @@ void Viewer::LoadSounds() {
     for (const NamedSound& named : Events().sounds) {
         const std::string& path = named.sound.sound;
         if (sounds_.Loaded(path) || !Exists(path)) continue;
-        if (auto loaded = sounds_.Load(path); !loaded) {
+        if (auto loaded = sounds_.Load(path, File(path)); !loaded) {
             previewProblems_.push_back("sound " + path + ": " + Base::Describe(loaded.error()));
         }
     }
@@ -319,7 +344,7 @@ Result<void> Viewer::RemoveEvent(const std::size_t index) {
 Result<void> Viewer::SetSound(std::string event, EventSound sound) {
     if (auto checked = CheckEventSound(event, sound, "sound"); !checked) return checked;
     if (sound.sound.empty()) return Base::Err(InvalidDocument("no sound file", "sound.sound"));
-    auto path = NormalPath(sound.sound);
+    auto path = ContentPath(sound.sound);
     if (!path) return Base::Err(std::move(path).error());
     sound.sound = std::move(path).value();
     history_.SetSound(event, std::move(sound));

@@ -104,8 +104,9 @@ class PreviewSounds final : public SoundSink {
 public:
     explicit PreviewSounds(std::optional<GYO::Engine::Audio::Submitter> submitter) noexcept;
 
-    // Loads the sound once per path; ReadFailed or InvalidSound when it does not load (nothing is kept then).
-    [[nodiscard]] Result<void> Load(const std::string& path);
+    // Loads the sound named path (the name a ScheduledSound plays) from file, once per path; ReadFailed or
+    // InvalidSound when it does not load (nothing is kept then).
+    [[nodiscard]] Result<void> Load(const std::string& path, const std::string& file);
     [[nodiscard]] bool Loaded(std::string_view path) const;
     // Stops everything and lets every sound go (the files may have changed).
     void Clear(GYO::Engine::Time::TimePoint now);

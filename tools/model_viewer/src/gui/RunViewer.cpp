@@ -23,8 +23,8 @@ void LogError(const std::string& text) { Base::Log(Base::LogLevel::Error, "model
 
 } // namespace
 
-int RunViewerWindow(const std::string& file) {
-    O::ProductDescription description = DescribeViewer(file, true);
+int RunViewerWindow(const std::string& contentRoot, const std::string& file) {
+    O::ProductDescription description = DescribeViewer(contentRoot, file, true);
     GYO::Plugins::SDLAudio::AudioOutputOptions audio;
     audio.mixer = PreviewMixerConfig();
     description.options.Set(audio);

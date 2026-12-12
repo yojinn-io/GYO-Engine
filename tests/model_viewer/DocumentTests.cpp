@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
 
 using namespace model_viewer;
 using namespace model_viewer_tests;
@@ -174,31 +175,30 @@ TEST_CASE("A sound's event need not be an event of a clip") {
     CHECK(CheckModelEvents(events));
 }
 
-TEST_CASE("A path is refused when it is absolute, has a backslash, or is not the one way to write it") {
+TEST_CASE("A path is resolved by engine/asset: '.' and '..' taken out, refused when it is not under the content root") {
+    // Revision 5 (tools-port-declaration 7.7): the document three folders under the root, where its sounds'
+    // ../../../audio stay inside.
+    const std::string document = "weapons/nailer/viewmodel/x.model_events.json";
     ModelEvents events = Sample();
-    events.clips[0].model = "/assets/a.fbx";
-    auto checked = CheckModelEvents(events);
-    REQUIRE_FALSE(checked);
-    CHECK(checked.error().code == ErrorCode::InvalidReference);
-    CHECK(checked.error().detail.starts_with("clips[0].model"));
-    // A drive is absolute only by the absolute rule; "/" also starts with an empty name.
-    events.clips[0].model = "C:/assets/a.fbx";
-    auto drive = CheckModelEvents(events);
-    REQUIRE_FALSE(drive);
-    CHECK(drive.error().code == ErrorCode::InvalidReference);
-    events.clips[0].model = "animations\\a.fbx";
-    CHECK_FALSE(CheckModelEvents(events));
-    events.clips[0].model = "../shared/a.fbx";
-    CHECK(CheckModelEvents(events));
-    events.clips[0].model = "../../a.fbx";
-    CHECK(CheckModelEvents(events));
-    // An empty or "." name, or ".." after a name: the same file has a shorter way to be written.
-    for (const char* other : {"animations//a.fbx", "./a.fbx", "animations/./a.fbx", "animations/", "animations/../a.fbx",
-                              "../x/../a.fbx", "a.fbx/.."}) {
-        CAPTURE(other);
-        events.clips[0].model = other;
-        auto refused = CheckModelEvents(events);
-        REQUIRE_FALSE(refused);
-        CHECK(refused.error().code == ErrorCode::InvalidReference);
+    const auto resolved = [&](const char* model) {
+        events.clips[0].model = model;
+        return ResolveReferences(events, document);
+    };
+    for (const auto& [written, path] :
+         {std::pair{"a.fbx", "weapons/nailer/viewmodel/a.fbx"}, std::pair{"./a.fbx", "weapons/nailer/viewmodel/a.fbx"},
+          std::pair{"x/./a.fbx", "weapons/nailer/viewmodel/x/a.fbx"}, std::pair{"x/../a.fbx", "weapons/nailer/viewmodel/a.fbx"},
+          std::pair{"../x/../a.fbx", "weapons/nailer/a.fbx"}, std::pair{"../../../a.fbx", "a.fbx"}}) {
+        CAPTURE(written);
+        auto accepted = resolved(written);
+        REQUIRE(accepted);
+        CHECK(accepted->clips[0].model == path);
+    }
+    for (const char* refused : {"", "/assets/a.fbx", "C:/assets/a.fbx", "animations\\a.fbx", "animations//a.fbx",
+                                "animations/", "sfx/a:b.fbx", "a\x01.fbx", "../../../../a.fbx", "../../.."}) {
+        CAPTURE(refused);
+        auto result = resolved(refused);
+        REQUIRE_FALSE(result);
+        CHECK(result.error().code == ErrorCode::InvalidReference);
+        CHECK(result.error().detail.starts_with("clips[0].model"));
     }
 }

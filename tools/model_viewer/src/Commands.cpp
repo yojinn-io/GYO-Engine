@@ -18,28 +18,34 @@ namespace {
 namespace Base = GYO::Engine::Base;
 
 struct ReadDocument final {
+    std::string contentRoot;
+    std::string path; // its content path
     std::string text;
     ModelEvents events;   // as written
-    ModelEvents absolute; // the references resolved against the file
+    ModelEvents resolved; // the references resolved: content paths
+
+    [[nodiscard]] bool Exists(const std::string& contentPath) const {
+        const auto exists = GYO::Engine::OS::Files::Exists(FileOf(contentRoot, contentPath));
+        return exists && *exists;
+    }
 };
 
-Result<ReadDocument> Read(const std::string& path) {
-    auto bytes = detail::ReadFile(path);
+// The document at file, under contentRoot.
+Result<ReadDocument> Read(const std::string& file, const std::string& contentRoot) {
+    ReadDocument document{.contentRoot = contentRoot};
+    auto path = ContentPathOf(contentRoot, file);
+    if (!path) return Base::Err(std::move(path).error());
+    document.path = std::move(path).value();
+    auto bytes = detail::ReadFile(FileOf(contentRoot, document.path));
     if (!bytes) return Base::Err(std::move(bytes).error());
-    ReadDocument document;
     document.text.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     auto parsed = ParseModelEvents(document.text);
-    if (!parsed) return Base::Err(At(path, std::move(parsed).error()));
+    if (!parsed) return Base::Err(At(document.path, std::move(parsed).error()));
     document.events = std::move(parsed).value();
-    auto absolute = ResolveReferences(document.events, path);
-    if (!absolute) return Base::Err(At(path, std::move(absolute).error()));
-    document.absolute = std::move(absolute).value();
+    auto resolved = ResolveReferences(document.events, document.path);
+    if (!resolved) return Base::Err(At(document.path, std::move(resolved).error()));
+    document.resolved = std::move(resolved).value();
     return document;
-}
-
-bool Exists(const std::string& path) {
-    const auto exists = GYO::Engine::OS::Files::Exists(path);
-    return exists && *exists;
 }
 
 std::string DocumentInfo(const std::string& path, const ReadDocument& document) {
@@ -48,10 +54,10 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     for (const ClipEvents& clip : events.clips) count += clip.events.size();
     std::string out = path + ": " + std::to_string(count) + " events in " + std::to_string(events.clips.size()) +
                       " clips, " + std::to_string(events.sounds.size()) + " sounds\n";
-    ModelCache models;
+    ModelCache models(document.contentRoot);
     for (std::size_t c = 0; c < events.clips.size(); ++c) {
         const ClipEvents& clip = events.clips[c];
-        const ClipEvents& resolved = document.absolute.clips[c];
+        const ClipEvents& resolved = document.resolved.clips[c];
         out += "  " + clip.model + " " + clip.clip + ": " + std::to_string(clip.events.size()) + " events";
         const ModelCache::Entry entry = models.Get(resolved.model);
         if (!entry.model) {
@@ -67,17 +73,18 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     for (std::size_t s = 0; s < events.sounds.size(); ++s) {
         const NamedSound& named = events.sounds[s];
         out += "  sound " + named.event + ": " + named.sound.sound +
-               (Exists(document.absolute.sounds[s].sound.sound) ? "\n" : " (not found)\n");
+               (document.Exists(document.resolved.sounds[s].sound.sound) ? "\n" : " (not found)\n");
     }
     if (events.previewMesh) {
-        out += "  preview mesh: " + *events.previewMesh + (Exists(*document.absolute.previewMesh) ? "\n" : " (not found)\n");
+        out += "  preview mesh: " + *events.previewMesh +
+               (document.Exists(*document.resolved.previewMesh) ? "\n" : " (not found)\n");
     }
     return out;
 }
 
 } // namespace
 
-Result<std::string> InfoText(const std::string& path) {
+Result<std::string> InfoText(const std::string& path, const std::string& contentRoot) {
     switch (ClassifyPath(path)) {
     case PathKind::Model: {
         auto model = LoadModel(path);
@@ -85,7 +92,7 @@ Result<std::string> InfoText(const std::string& path) {
         return path + "\n" + DescribeModel(*model);
     }
     case PathKind::Document: {
-        auto document = Read(path);
+        auto document = Read(path, contentRoot);
         if (!document) return Base::Err(std::move(document).error());
         return DocumentInfo(path, *document);
     }
@@ -97,11 +104,11 @@ Result<std::string> InfoText(const std::string& path) {
                                  path));
 }
 
-Result<std::string> RoundtripText(const std::string& path) {
-    auto document = Read(path);
+Result<std::string> RoundtripText(const std::string& path, const std::string& contentRoot) {
+    auto document = Read(path, contentRoot);
     if (!document) return Base::Err(std::move(document).error());
-    ModelCache models;
-    if (auto checked = CheckAgainstModels(document->absolute, models); !checked) {
+    ModelCache models(contentRoot);
+    if (auto checked = CheckAgainstModels(document->resolved, models); !checked) {
         return Base::Err(At(path, std::move(checked).error()));
     }
     auto written = ModelEventsText(document->events);

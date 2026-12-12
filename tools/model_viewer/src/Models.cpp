@@ -1,6 +1,7 @@
 #include "model_viewer/Models.hpp"
 
 #include "model_viewer/Files.hpp"
+#include "model_viewer/References.hpp"
 
 #include <utility>
 
@@ -22,7 +23,7 @@ ModelCache::Entry ModelCache::Get(const std::string& path) {
 }
 
 ModelCache::Entry ModelCache::Reload(const std::string& path) {
-    auto model = LoadModel(path);
+    auto model = LoadModel(FileOf(contentRoot_, path));
     if (!model) {
         loaded_.erase(path);
         return {.model = nullptr, .problem = Base::Describe(model.error())};

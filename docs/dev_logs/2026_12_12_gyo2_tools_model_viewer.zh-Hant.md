@@ -195,6 +195,43 @@ Linux 完整重跑（D184，`tests/common/mutation/container_run.py`，`docker -
    - 改後兩條只重跑這兩個突變（`--only`）：2/2 killed。
    - 程式碼與突變清單是 `b80d6bdff` 的 `tests/model_viewer/DocumentTests.cpp:104-137` 與 `tests/model_viewer/mutations.json`。
 
+## 修訂 5 的實作（路徑全交 Engine）
+
+使用者推翻修訂 4 (c) 的路徑部分（`v8-arch-gyo2-1213-tools-use-content-path`），修訂 5 第二版核准（`v8-arch-gyo2-1213-t3-rev5-e1-e2`；使用者在 side chat 判「這裡不用所有都參考，看看那一個做法適合我們」後回「可以。」，E2 照使用者的判定改形狀）。中間有一次主會話誤核准又撤回：`5a431c907` 在撤回前已 push，`1d4cea954` 把宣告標回「待核准」，核准後由 `497fc559a` 接著改，沒有 revert。
+
+Engine（先寫、先過，commit `5a431c907`、`497fc559a`）：
+
+- E1 `Asset::ReferencePathTo`：`ResolveReferencePath` 的反向，最短的引用。測試：例子表、不是內容路徑時為空、往返性質。突變 3 條。
+- E2 `IO::FS::NativePathWithin`：`IsNativePathWithin` 的解析抽成這個函式，回傳根下的名字，不在根下時回 `PathEscapesRoot`。`IsNativePathWithin` 改成呼叫它，對外行為與原有測試不變。第一版做成平行的 `NativePathBelow`，依使用者的判定改掉。
+- 本機（macOS）：`gyo_asset_tests` 的 `path:*`、`gyo_io_tests` 全過；asset 突變 11/11、io 突變 16/16 killed（io-within-case 只在 Windows 跑）。
+
+工具：
+
+- `References`：刪掉 `CheckReference`、`NormalPath`、`ReferenceTo`、`ResolveReference` 與 `Split`、`Append`、`Join`、`SameName`、`MadeAbsolute`。留下 `ContentPathOf`（`NativePathWithin`＋`IsRelativeContentPath`）、`FileOf`（`JoinContentRoot`）、`ResolveReferences`／`ReferencesTo`（逐欄位交給 `ResolveReferencePath`／`ReferencePathTo`）。`ResolveReferences` 解析後再跑一次 `CheckModelEvents`，同一個模型寫成兩種寫法時拒絕。
+- `CheckModelEvents` 不再檢查路徑的寫法（要知道文件的位置才能判，交給 `ResolveReferences`）。
+- `Viewer`：多了內容根（`SetContentRoot`）；作者給的檔在入口轉成內容路徑，內部只有內容路徑；讀寫檔經 `FileOf`。`ModelCache` 帶內容根；`PreviewSounds::Load` 分開「名字」與「檔」。
+- CLI：`info <文件> --content <根>`（模型不必給）、`roundtrip <文件> --content <根>`（必填）。視窗：`--content`、File > Content root（資料夾對話框）、操作 `model.set_content_root`。
+- 測試：都放在內容根下；新增「根外的檔拒絕、不寫」「換內容根丟掉文件與模型」「同一個模型兩種寫法」「作者給的檔換成內容路徑」；CLI 測試加 `--content`、根外的文件、缺 `--content`。
+
+## 改判定的檢證：修訂 5 改掉的路徑判定
+
+`tests/model_viewer/DocumentTests.cpp` 的〈A path is refused when it is absolute, …〉改成〈A path is resolved by engine/asset …〉；突變 `tools-model-path-absolute`、`-path-backslash`、`-path-not-normal`、`-path-dot-kept`、`-path-inner-up-kept`、`-path-above-root` 拿掉，換成守工具接線的 5 條。
+
+1. **原本守的性質**：一個檔只有一種寫法（拒絕 `./`、中間的 `..`、空段），絕對路徑與 `\` 拒絕，`..` 不超過磁碟的根；工具自己的路徑演算法照這些規則運作。
+2. **放寬的**：`./a.fbx`、`x/./a.fbx`、`x/../a.fbx`、`../x/../a.fbx` 改成收（修訂 5 已核准的格式變更，宣告 §7.7 修訂 5 的清單）。「一種寫法」不再由讀檔守；改由「解析後比內容路徑」守同一個檔不重複。
+3. **收緊的**：含 `:`、控制字元、`..` 超過內容根（不是磁碟的根）改成拒絕；根外的檔不能開、不能存。
+4. **放寬的性質是否仍有別的判定守住**：絕對路徑、`\`、空段、超過根，仍在新測試的拒絕清單裡（`DocumentTests.cpp` 新測試），由 Engine 的 `ResolveReferencePath` 判；Engine 那邊有自己的突變（`ar-ref-absolute`、`ar-ref-above-root`、`ar-ref-dotdot`、`as-path-backslash` 等）。拿掉的 6 條突變守的是已刪掉的工具程式碼，那些程式碼不存在了。同一個檔不重複由 `tools-model-resolved-unchecked` 守。
+5. **根據與證據**：宣告 §7.7 修訂 5；突變記錄在主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/`（`mutations-e1-asset.log`、`mutations-e2-io-within.log`、`mutations-rev5-tool.log`）。
+
+另外兩條 Engine io 突變（`io-within-any-name`、`io-within-root-not-utf8`）只是因為函式搬動改了 `find`／`replace`，守的性質與 `expect` 不變。
+
+新寫的 `tools-model-model-outside-root` 第一輪判成 `wrong_failure`：突變讓 `OpenModel` 直接用作者給的路徑，那個路徑接在內容根後面讀不到，回 `InvalidModel`，所以 `REQUIRE_FALSE( model )` 照樣成立，失敗的是下一句錯誤碼的比對。`expect` 是本批寫的、第一輪前沒跑過，改成錯誤碼那一句（`CHECK( model.error().code == ErrorCode::InvalidReference )`）。它守的性質（根外的檔以 `InvalidReference` 拒絕）不變；重跑 1/1 killed（`mutations-rev5-outside-rerun.log`）。工具突變合計 21/21 killed。
+
+其他：
+
+- 主會話轉來（依使用者「Engine 有就用」，Plugin 本身有的也一樣）：`plugins/imgui` 的 `gyo_imgui` 加進 Dear ImGui 內建的 `misc/cpp/imgui_stdlib.cpp`（和 Dear ImGui 其他原始碼一樣關掉警告），model_viewer 自寫的 `InputString`／`ResizeString` 換成 `ImGui::InputText(label, std::string*)`。audio_editor 的那份由物品編輯器卡換。
+- 本機（macOS，`build/target/_build/model`）：`ctest -L "cpu|shader"` 300/300 通過。
+
 ## 後續
 
 - 預覽的 orbit 相機：voxel_map_editor 與 model_viewer 各有一份；ui_editor（T4）也要時，再判要不要放進 `imgui_tool_window`。
@@ -202,8 +239,8 @@ Linux 完整重跑（D184，`tests/common/mutation/container_run.py`，`docker -
 - 審查指出、本批沒做的：
   - `Viewer` 拆成文件 session 與預覽兩部分（純 8）。現在的 `Refresh()` 已把衍生狀態收在一處，拆分是結構整理，不改行為。
   - 中間文件的兩種路徑形態（檔內的相對、記憶體裡的絕對）用兩個型別表示（純 1）。現在由 `ForEachPath` 一處列舉、讀寫時轉換。
-  - 路徑的文法（分隔字元、磁碟代號）放進 OS 層（純 12）：要改 Engine，是本批的停止條件，不在這批做。
-  - Windows 上大小寫不同的路徑仍算兩個（設 2）：要 OS 層的路徑比較才能做對，同上。
+  - 路徑的文法放進 Engine（純 12）：修訂 5 已做（路徑全交 Engine）。
+  - Windows 上大小寫不同的路徑仍算兩個（設 2）：內容路徑照 Engine 逐位元組比；要不要改由 Engine 定（〈後續〉T3-1）。
   - `ViewerWindow.cpp` 太長，可拆面板（純 8）。
   - New／Open 不問就丟掉沒存的改動：和 audio_editor 一起，在 `imgui_tool_window` 層處理比較一致。
   - 聲音時間的預期值是照遊戲的算式寫在測試裡（純 15）：遊戲的算式改了，測試不會自動跟著改；這是兩邊各自持有知識、以測試對齊的做法（工具與遊戲只以資料交接）。

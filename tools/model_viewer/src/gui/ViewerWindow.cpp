@@ -38,6 +38,7 @@
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>
@@ -102,7 +103,7 @@ struct PreviewEntities final {
 // The sound fields being edited for one event, applied with "Set sound".
 struct SoundDraft final {
     std::string event{};
-    std::string sound{}; // absolute path
+    std::string sound{}; // a native file under the content root
     bool sync = false;
     double syncSeconds = 0.0; // as the document holds them: applying an unchanged draft changes nothing
     double gain = 1.0;
@@ -139,21 +140,6 @@ std::string Format(const char* format, const double value) {
     std::array<char, 64> text{};
     std::snprintf(text.data(), text.size(), format, value);
     return text.data();
-}
-
-// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
-int ResizeString(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* text = static_cast<std::string*>(data->UserData);
-        text->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = text->data();
-    }
-    return 0;
-}
-
-bool InputString(const char* label, std::string& text) {
-    return ImGui::InputText(label, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, ResizeString,
-                            &text);
 }
 
 void LogRefused(const std::string_view operation, const std::string& why) {
@@ -283,24 +269,30 @@ private:
         const W::FileDialogFilter model{"FBX model", {std::string(kModelSuffix.substr(1))}};
         W::ShowFileDialog request;
         request.kind = purpose == DialogPurpose::SaveDocumentAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
+        // A content path's file, or the content root when there is none.
+        const auto at = [this](const std::string& path) { return path.empty() ? viewer_.ContentRoot() : viewer_.File(path); };
         switch (purpose) {
+        case DialogPurpose::ContentRoot:
+            request.kind = W::FileDialogKind::OpenFolder;
+            request.defaultLocation = viewer_.ContentRoot();
+            break;
         case DialogPurpose::OpenDocument:
         case DialogPurpose::SaveDocumentAs:
             request.filters = {document};
-            request.defaultLocation = viewer_.DocumentPath();
+            request.defaultLocation = at(viewer_.DocumentPath());
             break;
         case DialogPurpose::OpenModel:
             request.filters = {model};
-            request.defaultLocation = viewer_.ModelPath();
+            request.defaultLocation = at(viewer_.ModelPath());
             break;
         case DialogPurpose::PreviewMesh:
             request.filters = {model};
-            request.defaultLocation = viewer_.Events().previewMesh.value_or(viewer_.ModelPath());
+            request.defaultLocation = at(viewer_.Events().previewMesh.value_or(viewer_.ModelPath()));
             break;
         case DialogPurpose::Sound:
             request.filters = {{"WAV (" + std::to_string(Audio::kSampleRate) + " Hz PCM16)",
                                 {std::string(kSoundSuffix.substr(1))}}};
-            request.defaultLocation = s_.sound.sound.empty() ? viewer_.DocumentPath() : s_.sound.sound;
+            request.defaultLocation = s_.sound.sound.empty() ? at(viewer_.DocumentPath()) : s_.sound.sound;
             break;
         }
         return request;
@@ -309,6 +301,8 @@ private:
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
+            if (ImGui::MenuItem("Content root...")) Ask(DialogPurpose::ContentRoot);
+            ImGui::Separator();
             if (ImGui::MenuItem("New document")) Replace([this] { Call(op::kNew, NoArguments()); });
             if (ImGui::MenuItem("Open document...", "Ctrl+O")) Ask(DialogPurpose::OpenDocument);
             if (ImGui::MenuItem("Open model...")) Ask(DialogPurpose::OpenModel);
@@ -428,6 +422,8 @@ private:
 
     void Clips() {
         const std::shared_ptr<const Model::ModelData> model = viewer_.Model();
+        ImGui::TextWrapped("Content root: %s", viewer_.ContentRoot().empty() ? "(none: File > Content root)"
+                                                                               : viewer_.ContentRoot().c_str());
         if (!model) {
             ImGui::TextWrapped("No model. File > Open model, or open a document.");
             return;
@@ -633,7 +629,7 @@ private:
             return;
         }
         ImGui::SetNextItemWidth(160.0F);
-        InputString("##new", s_.newEvent);
+        ImGui::InputText("##new", &s_.newEvent);
         ImGui::SameLine();
         if (ImGui::Button("Add at playhead")) {
             const auto added = IndexOf(Call(op::kAddEvent, ArgumentsOf([&](Json::Writer& writer) {
@@ -673,7 +669,7 @@ private:
         events = viewer_.ShownEvents();
         if (events == nullptr || !s_.selected || *s_.selected >= events->events.size()) return;
         ImGui::SetNextItemWidth(160.0F);
-        InputString("##rename", s_.rename);
+        ImGui::InputText("##rename", &s_.rename);
         ImGui::SameLine();
         double seconds = events->events[*s_.selected].seconds;
         if (ImGui::Button("Rename")) {
@@ -696,7 +692,7 @@ private:
         s_.sound = SoundDraft{.event = event};
         if (const NamedSound* named = viewer_.Events().FindSound(event)) {
             const EventSound& sound = named->sound;
-            s_.sound.sound = sound.sound;
+            s_.sound.sound = viewer_.File(sound.sound); // a file, as the dialog gives it
             s_.sound.sync = sound.syncSeconds.has_value();
             s_.sound.syncSeconds = sound.syncSeconds.value_or(0.0);
             s_.sound.gain = sound.gain;
@@ -734,7 +730,7 @@ private:
         ImGui::Separator();
         ImGui::SetNextItemWidth(160.0F);
         std::string event = s_.sound.event;
-        if (InputString("event", event)) LoadSoundDraft(event);
+        if (ImGui::InputText("event", &event)) LoadSoundDraft(event);
         if (s_.sound.event.empty()) return;
         ImGui::TextWrapped("%s", s_.sound.sound.empty() ? "(no file)" : s_.sound.sound.c_str());
         if (ImGui::Button("Choose WAV...")) Ask(DialogPurpose::Sound);
@@ -748,7 +744,7 @@ private:
         constexpr double kNoGain = 0.0;
         ImGui::SliderScalar("gain", ImGuiDataType_Double, &s_.sound.gain, &kNoGain, &kMaxGain, "%.3f");
         ImGui::SetNextItemWidth(160.0F);
-        InputString("group", s_.sound.group);
+        ImGui::InputText("group", &s_.sound.group);
         // The groups the document already uses, to pick from; any other may be typed (the game's are AssetBuilder's).
         std::vector<std::string> groups;
         for (const NamedSound& named : viewer_.Events().sounds) {
@@ -946,7 +942,7 @@ Viewer* ViewerOf(K::World& world) {
 
 } // namespace gui
 
-O::ProductDescription DescribeViewer(const std::string& file, const bool windowed) {
+O::ProductDescription DescribeViewer(const std::string& contentRoot, const std::string& file, const bool windowed) {
     TW::ToolProductOptions toolWindow;
     toolWindow.name = "model_viewer";
     toolWindow.title = "GYO Model Viewer";
@@ -959,7 +955,7 @@ O::ProductDescription DescribeViewer(const std::string& file, const bool windowe
         toolWindow.documentBackend = {"sdl_window"};
         toolWindow.renderBackend = {"sdl_gpu"};
     }
-    toolWindow.documentBuild = [file](O::WorldSetup& setup) {
+    toolWindow.documentBuild = [contentRoot, file](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Resource<ViewerState>({.name = "model_viewer.ViewerState"});
         // The close prompt sees this frame's unsaved state; the preview this frame's view and pose.
@@ -967,12 +963,13 @@ O::ProductDescription DescribeViewer(const std::string& file, const bool windowe
         r.AddSystem<&PlacePreviewCamera>(InUpdate("model_viewer.PlacePreviewCamera", {ViewerUiSystem{}}, {}));
         r.AddSystem<&ShowModel>(InUpdate("model_viewer.ShowModel", {ViewerUiSystem{}}, {}));
         PreviewPort* port = setup.ProductBuffer().Find<PreviewPort>();
-        setup.Prepare([file, port](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        setup.Prepare([contentRoot, file, port](K::World& w) -> Base::Result<void, O::OrchestrationError> {
             // A World built again (replaced) finds the submitter taken: its sounds are silent.
             std::optional<Audio::Submitter> submitter = port != nullptr ? std::exchange(port->submitter, std::nullopt)
                                                                         : std::nullopt;
             ViewerState state;
             state.viewer = std::make_unique<Viewer>(PreviewSounds(std::move(submitter)));
+            if (!contentRoot.empty()) Run(state, op::kSetContentRoot, PathArgument(contentRoot));
             if (!file.empty()) Run(state, op::kOpen, PathArgument(file));
             w.SetResource(std::move(state));
             return {};

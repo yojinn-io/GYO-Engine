@@ -9,14 +9,18 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 
 // The models a document names, and the rules the document keeps against them.
 namespace model_viewer {
 
-// Each model loaded by path (LoadModel). One that loads is kept until Reload; one that does not is tried again at
-// the next Get (the author may put it right meanwhile), so its failure is never stale.
+// Each model loaded by its content path, from its file under the content root (FileOf, LoadModel). One that loads is
+// kept until Reload; one that does not is tried again at the next Get (the author may put it right meanwhile), so its
+// failure is never stale.
 class ModelCache final {
 public:
+    explicit ModelCache(std::string contentRoot = {}) : contentRoot_(std::move(contentRoot)) {}
+
     struct Entry final {
         std::shared_ptr<const GYO::Engine::Model::ModelData> model; // null when it did not load
         std::string problem;                                         // why, when it did not
@@ -26,6 +30,7 @@ public:
     [[nodiscard]] Entry Reload(const std::string& path);
 
 private:
+    std::string contentRoot_;
     std::map<std::string, std::shared_ptr<const GYO::Engine::Model::ModelData>, std::less<>> loaded_;
 };
 
@@ -35,8 +40,8 @@ private:
                                                  const std::string& where);
 
 // CheckClipAgainstModel for each clip whose model loads; the first that breaks it. A model that does not load is not
-// a reason to refuse (the document may be saved before its files are in place). The document's paths are absolute
-// (the Viewer's form).
+// a reason to refuse (the document may be saved before its files are in place). The document's paths are content
+// paths (the Viewer's form).
 [[nodiscard]] Result<void> CheckAgainstModels(const ModelEvents& events, ModelCache& models);
 
 } // namespace model_viewer

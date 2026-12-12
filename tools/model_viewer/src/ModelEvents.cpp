@@ -1,7 +1,5 @@
 #include "model_viewer/ModelEvents.hpp"
 
-#include "model_viewer/References.hpp"
-
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
@@ -206,11 +204,6 @@ Result<void> CheckEventSound(const std::string_view event, const EventSound& sou
 }
 
 Result<void> CheckModelEvents(const ModelEvents& events) {
-    const auto paths = ForEachPath(events, [](const std::string& path, const std::string& where) -> Result<void> {
-        if (auto checked = CheckReference(path); !checked) return Base::Err(At(where, std::move(checked).error()));
-        return {};
-    });
-    if (!paths) return paths;
     for (std::size_t c = 0; c < events.clips.size(); ++c) {
         const ClipEvents& clip = events.clips[c];
         const std::string where = At("clips", c);

@@ -20,6 +20,7 @@ using OperationTable = GYO::Engine::Shell::OperationTable<Viewer, Error>;
 namespace op {
 inline constexpr std::string_view kInfo = "model.info";
 inline constexpr std::string_view kRoundtrip = "model.roundtrip";
+inline constexpr std::string_view kSetContentRoot = "model.set_content_root";
 inline constexpr std::string_view kOpen = "model.open";
 inline constexpr std::string_view kNew = "model.new";
 inline constexpr std::string_view kSave = "model.save";
@@ -37,6 +38,7 @@ inline constexpr std::string_view kInspect = "model.inspect";
 } // namespace op
 namespace key {
 inline constexpr std::string_view kFile = "file";
+inline constexpr std::string_view kContent = "content";
 inline constexpr std::string_view kDocument = "document";
 inline constexpr std::string_view kPath = "path";
 inline constexpr std::string_view kClip = "clip";
@@ -51,16 +53,18 @@ inline constexpr std::string_view kGroup = "group";
 
 // What a file dialog was shown for.
 enum class DialogPurpose : std::uint8_t {
-    OpenDocument = 1,
+    ContentRoot = 1, // a folder
+    OpenDocument,
     OpenModel,
     SaveDocumentAs,
     PreviewMesh,
     Sound,
 };
 
-// model.info and model.roundtrip (the command line's commands, on files only); model.open, model.new, model.save,
-// model.select_clip, model.set_preview_mesh, model.add_event, model.move_event, model.rename_event,
-// model.remove_event, model.set_sound, model.remove_sound, model.undo, model.redo and model.inspect (on the Viewer).
+// model.info and model.roundtrip (the command line's commands, on files only); model.set_content_root, model.open,
+// model.new, model.save, model.select_clip, model.set_preview_mesh, model.add_event, model.move_event,
+// model.rename_event, model.remove_event, model.set_sound, model.remove_sound, model.undo, model.redo and
+// model.inspect (on the Viewer).
 // Reply::text is what the command line prints, or what the window's status line shows after the call (the change
 // and the Viewer's files not found and problems); Reply::data is a JSON object.
 void AddOperations(OperationTable& table);
