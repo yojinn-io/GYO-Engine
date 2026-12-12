@@ -27,34 +27,34 @@ inline constexpr double kMaxGain = GYO::Engine::Audio::kMaxGain;
 
 struct Event final {
     double seconds = 0.0; // into the clip, finite and not negative
-    std::string name;     // not empty
+    std::string name{};   // not empty
 };
 
 // The events of one clip of one model, in the order of their seconds (equal seconds keep the order they were added).
 struct ClipEvents final {
-    std::string model; // the model file
-    std::string clip;  // the clip's name in it, not empty
-    std::vector<Event> events;
+    std::string model{}; // the model file
+    std::string clip{};  // the clip's name in it, not empty
+    std::vector<Event> events{};
 };
 
 struct EventSound final {
-    std::string sound;                 // the sound file
-    std::optional<double> syncSeconds; // the moment of the sound that meets the event; none: its start
-    double gain = 1.0;                 // in [0, kMaxGain]
-    std::optional<std::string> group;  // not empty when given
+    std::string sound{};                 // the sound file
+    std::optional<double> syncSeconds{}; // the moment of the sound that meets the event; none: its start
+    double gain = 1.0;                   // in [0, kMaxGain]
+    std::optional<std::string> group{};  // not empty when given
 };
 
 struct NamedSound final {
-    std::string event; // not empty; need not be an event of a clip
-    EventSound sound;
+    std::string event{}; // not empty; need not be an event of a clip
+    EventSound sound{};
 };
 
 // A document. The paths (model, sound, previewMesh) are written relative to the document's folder with '/' (see
 // References.hpp); the Viewer holds them as absolute paths while it edits.
 struct ModelEvents final {
-    std::optional<std::string> previewMesh; // a model to show the clips on; the preview's only
-    std::vector<ClipEvents> clips;
-    std::vector<NamedSound> sounds; // one per event name, in the order written
+    std::optional<std::string> previewMesh{}; // a model to show the clips on; the preview's only
+    std::vector<ClipEvents> clips{};
+    std::vector<NamedSound> sounds{}; // one per event name, in the order written
 
     [[nodiscard]] const ClipEvents* FindClip(std::string_view model, std::string_view clip) const noexcept;
     [[nodiscard]] const NamedSound* FindSound(std::string_view event) const noexcept;

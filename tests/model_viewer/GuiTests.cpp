@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -182,13 +183,12 @@ TEST_CASE("A document whose model is not there opens and is drawn without a Prog
     std::filesystem::create_directories(work);
     const auto path = work / "a.model_events.json";
     {
-        std::FILE* file = std::fopen(path.string().c_str(), "wb");
-        REQUIRE(file != nullptr);
+        std::ofstream file(path, std::ios::binary);
         const std::string text = "{\"schema\": \"gyo.model_events\", \"version\": 1, \"clips\": [{\"model\": "
                                  "\"none.fbx\", \"clip\": \"Take\", \"events\": [{\"seconds\": 0.5, \"event\": \"e\"}]}], "
                                  "\"sounds\": {\"e\": {\"sound\": \"e.wav\", \"gain\": 1.0}}}";
-        std::fwrite(text.data(), 1, text.size(), file);
-        std::fclose(file);
+        file << text;
+        REQUIRE(file.good());
     }
     auto product = Make(path.string());
     Frames(*product, 3);

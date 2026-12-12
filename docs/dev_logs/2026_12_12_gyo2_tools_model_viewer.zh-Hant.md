@@ -63,9 +63,9 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 | 設 3、純 5：GUI 用指標比較判斷模型換了沒，而且每次換模型都整份複製 | 修。`Viewer::Model()`、`DrawnModel()` 回傳 `shared_ptr`；預覽與鏡頭持有同一份，不再複製 |
 | 設 4、純 7：聲音草稿用 float，原樣按 Set sound 也會改值、多一步 undo | 修。草稿改成 double（`InputDouble`、`SliderScalar`）；值相同時，`EventHistory::SetSound` 本來就不記成一步。測試：〈A sound the document cannot hold…〉的最後一段 |
 | 設 5：sync 比事件秒數長的聲音，從頭播放時被丟掉（遊戲會從中途接上） | 修。`SoundPlayback` 改寫：只送 horizon 內到期的聲音，和遊戲的 lookahead 一樣。開始一段播放時，那一輪裡開始點在它之前的聲音，從中途接上（同 `StartOf`）；跳轉進中段才套 lateness。測試：〈A sound that starts before the clip…〉 |
-| 設 6：開檔時不對照模型 | 開檔時只標出（`Problems()`），存檔時拒絕：修訂 4 (b)，待核准。實作先照 (b) 做，因為不改格式 |
-| 設 7、純 12（`..` 超過根）：格式規則不夠細 | 修訂 4 (c)，待核准，未實作 |
-| 設 8：核准後改了格式規則，沒標修訂 | 修訂 4 (a) 追認，待核准 |
+| 設 6：開檔時不對照模型 | 開檔時只標出（`Problems()`），存檔時拒絕：修訂 4 (b)，已核准（`v8-arch-gyo2-1212-t3-rev4-approved`）。實作在核准前先照 (b) 做，因為不改格式 |
+| 設 7、純 12（`..` 超過根）：格式規則不夠細 | 修訂 4 (c)，核准（`v8-arch-gyo2-1212-t3-rev4-approved`）後實作，見〈修訂 4 (c) 的實作〉 |
+| 設 8：核准後改了格式規則，沒標修訂 | 修訂 4 (a) 追認，已核准（`v8-arch-gyo2-1212-t3-rev4-approved`）。之後改到中間格式，一律先停下、交核准，再寫程式 |
 | 純 1：一個型別同時代表兩種路徑形態；「哪些欄位是路徑」寫了三份 | 修一半。`ForEachPath`（`ModelEvents.hpp`）是路徑欄位唯一的列舉處；`CheckEvent`、`CheckEventSound` 是元素層級的檢查，拿掉了假文件 `alone`。沒拆成兩個型別，理由見〈後續〉 |
 | 純 3：錯誤與狀態訊息走兩條路，回覆的文字可能是舊的 | 修。拿掉 `Viewer::Status()`；每個操作自己寫回覆，加上找不到的檔與問題數（`Notes`）；GUI 的狀態列顯示最後一個操作的回覆或拒絕 |
 | 純 4：值在什麼時候檢查不一致（事件存檔時才查、聲音當場查） | 修。事件也當場查（`CheckEvent`、在 clip 長度內）。測試：〈An edit is refused…〉 |
@@ -126,7 +126,18 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - `ctest -R "gyo_model_viewer|naming"`：gui 變體 5/5、cli 變體 4/4 通過。`gyo_model_viewer_tests` 48 個 case、511 個斷言。
 - 突變：22/22 killed（`mutations-all-22.log`）。
 
-L1：（push 之後補）
+L1，第一次（run 48967923282，`aa9b240ce`）：macos-arm64 通過；linux-x64、windows-x64 失敗。
+
+- linux-x64：測試全部通過，但編譯警告和 baseline 比多了 11 個 `-Wmissing-field-initializers`（GCC 14）。designated initializer 省略了沒有預設成員初始化的欄位（`EventSound::syncSeconds`、`group`，`ClipEvents::events`，`SoundDraft::sound` 等）。本機的 Apple Clang 對 designated initializer 不報這個警告，所以本機沒看到。
+- windows-x64：`gyo_model_viewer_tests` 兩個 case 失敗，都是同一個原因。fixture `nailer_v2.model_events.json` 被 checkout 轉成 CRLF，和 viewer 寫出的 LF 逐 byte 比較時不同（〈The fixture in the viewer's layout comes back byte for byte〉、〈model.info and model.roundtrip…〉）。另有一個新警告 C4996：`GuiTests.cpp` 的 `fopen`。
+- 修正：
+  - `ModelEvents.hpp` 的 aggregate 成員與 `ViewerWindow.cpp` 的 `SoundDraft`，照 repo 既有的 `float x{};` 寫法加上 `{}`。在 `gyo-linux` 的 GCC 14（`gyo-linux-toolchain:l1-20261203-go124`）以最小重現確認：改前報警告，改後沒有。中間格式不變。
+  - `tests/model_viewer/fixtures/.gitattributes` 設 `* -text`，同 `tests/voxel_map_editor/fixtures`。
+  - `GuiTests.cpp` 改用 `std::ofstream`（binary）。
+- 這不是改判定：沒改任何測試的斷言或突變的 `expect`。
+- 修正後，本機 macOS arm64：gui 變體 5/5、cli 變體 4/4；`gyo_model_viewer_tests` 48 個 case、511 個斷言；改到的標頭裡的突變 `tools-model-doc-version` 1/1 killed。
+
+L1，第二次：（push 之後補）
 
 ## 改判定的檢證：兩條突變的 `expect`
 
@@ -170,7 +181,7 @@ L1：（push 之後補）
 ## 後續
 
 - 預覽的 orbit 相機：voxel_map_editor 與 model_viewer 各有一份；ui_editor（T4）也要時，再判要不要放進 `imgui_tool_window`。
-- 修訂 4 (c)：核准後實作（路徑段的規則、`..` 超過根、`clips`／`sounds` 必填、`(model, clip)` 以字串比對、`-0` 當 0），並轉給 AssetBuilder 卡。
+- 修訂 4 (a)(c) 轉給 AssetBuilder 卡：主會話負責（`v8-arch-gyo2-1212-t3-rev4-approved`）。(c) 本批已實作。
 - 審查指出、本批沒做的：
   - `Viewer` 拆成文件 session 與預覽兩部分（純 8）。現在的 `Refresh()` 已把衍生狀態收在一處，拆分是結構整理，不改行為。
   - 中間文件的兩種路徑形態（檔內的相對、記憶體裡的絕對）用兩個型別表示（純 1）。現在由 `ForEachPath` 一處列舉、讀寫時轉換。

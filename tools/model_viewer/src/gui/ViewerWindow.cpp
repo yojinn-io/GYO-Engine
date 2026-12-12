@@ -101,12 +101,12 @@ struct PreviewEntities final {
 
 // The sound fields being edited for one event, applied with "Set sound".
 struct SoundDraft final {
-    std::string event;
-    std::string sound; // absolute path
+    std::string event{};
+    std::string sound{}; // absolute path
     bool sync = false;
     double syncSeconds = 0.0; // as the document holds them: applying an unchanged draft changes nothing
     double gain = 1.0;
-    std::string group;
+    std::string group{};
 };
 
 // The document World's Resource: the viewer and what only the window keeps.
