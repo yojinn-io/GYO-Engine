@@ -1771,19 +1771,6 @@
       "expect": "\\[ui\\-pick\\-shown\\]"
     },
     {
-      "id": "ui-pick-after-update-ui",
-      "what": "the UI backend not ordered before UpdateUi: it reads the camera UpdateUi wrote this frame, not the one last drawn on",
-      "guards": [
-        "picking-p3-declaration 4.1"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "pickMount.before.push_back(UpdateUiSystem{});",
-      "replace": "",
-      "target": "gyo_ui_tests",
-      "cases": "ui_picking:*",
-      "expect": "\\[ui\\-pick\\-last\\-frame\\]"
-    },
-    {
       "id": "ui-activate-on-press-default",
       "what": "a button that does not write activate_on acts on its press (the default not read)",
       "guards": [

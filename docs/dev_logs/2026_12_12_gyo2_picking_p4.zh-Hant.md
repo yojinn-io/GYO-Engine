@@ -94,6 +94,12 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 - `test` preset：`object_fps_pvp.client` 4 段、`gateway_client`（`network:`、`network-room:`）**5/5**（`ctest-client-2.txt`）。
 - L1 第一次（手動 dispatch，run 48994628034，`7026d9b59`）：三個平台的建置與測試都通過。但 linux-x64 與 macos-arm64 的 warning gate 擋下一個新警告：`UiContractTests.cpp:157` 的 `-Wmissing-field-initializers`，`UiButtonColors` 多了 `hovered`，測試的大括號初始化只給三個欄位。本機的 Apple clang 不開這個警告，沒看到。改成指定初始化子。
 - L1 第二次（手動 dispatch，run 49003720312，`c3459777c`）：linux-x64、windows-x64、macos-arm64、CI gate **都通過**。
+- 設計 S2 的修正（`2b2aaca56`）後，L1 第三次（run 49011728022）：三平台、CI gate **都通過**。
+- **Linux 完整重跑**（D184，主會話排隊；`container_run.py`，`docker info` 由包裝程式回報 10 CPU／20 GiB：4 段，每段 2 CPU／4 GiB、`--network none`，seed 8 個 job；head `2b2aaca56`，scope changed-files，base `ead531522`）：189 條、11 個目錄，**VALID**，殺 186。object_fps_pvp 的目錄沒被選到（照 P3 的例子本來就排除）。沒殺的 3 條：
+  - `ui-pick-after-update-ui`（P3 的突變，拿掉 UI backend 的 `before UpdateUi`）：**存活，等價**，本機重跑也存活。P4 加的 `CollectUiPointer` 排在 `PickingHoverSet`（在 `PickingBackendSet` 之後）之後、`UpdateUi` 排在 `CollectUiPointer` 之後，同一個 stage 時 backend 在 `UpdateUi` 之前已經遞移成立。從目錄拿掉（ui 頁第 6.2 節寫了理由）；程式的邊留著寫明意圖，同 `ui-update-before-picking`。
+  - `sdlp-every-plugin-added`：**wrong_failure，和 P4 無關**。P4 改了 `GyoBuild.cmake`（接上 `GyoEmbedText`）才第一次被選進 Linux 重跑。在同一個容器（`--network none`）重現：突變有被抓到，輸出是「Plugins added with none selected: [」後換行列出 `"sdl"`（cmake 3.31 把 JSON 展開成多行），expect 寫的 `\[ "sdl"` 只認一個空格，對不上。本機 cmake 4.4 則在更早就因 inkcpp 沒有 source（`FETCHCONTENT_FULLY_DISCONNECTED`）失敗，碰巧對上 expect 的另一半「did not configure」。expect 的寫法是 `sdl_mutations.json` 原本就有的，記為後續（改成 `\[\s*"sdl"`），不在本 PR。證據 `sdlp-linux-mutated.txt`、`sdlp-mutated.txt`。
+  - `ei-not-default`：build_failed，P3 的完整重跑同樣，已在〈後續小事〉。
+  - 記錄在主 checkout 的 `build/evidence/picking-p4-full/`（`summary.txt`）與 `build/evidence/v8-arch-gyo2-picking-p4/`（`container-*.txt`、`container-inspect.txt`）。
 
 ### 不修，有理由（合併前核准頁列出）
 
@@ -102,3 +108,4 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 - 純淨 L5：滑鼠的 `PointerId{Mouse, 0}` 由 picking 公開是動 picking 的公開介面（宣告停止條件 2），記為後續。
 - 純淨 L6（其餘）：`UiPointerDefaultsLoader` 和型別同一個頭，跟著 `UiAppearanceLoader` 拆開時 M1 一起整理。
 - 純淨 L7（其餘）：測試 World 兩個作者檔不能同時給——現在沒有案需要。
+- Linux 完整重跑的 `sdlp-every-plugin-added`：expect 不認多行的 JSON（見上），`sdl_mutations.json` 原本的寫法，記為後續。
