@@ -385,6 +385,9 @@ struct CanvasElementState final {
                                                      {UiBindingType::Boolean}, {UiScalarType::Boolean}, "a boolean");
             if (!validation) return validation;
         }
+        if (element.pickable && context.document.version < 5) {
+            return Invalid("pickable needs gyo.ui version 5", elementPath + "/pickable", UiFailureCode::UnsupportedVersion);
+        }
         // Only a text's and a button's text breaks to fit its bounds: a slider's label shares its line with the
         // value, a text field holds one line.
         if (element.textStyle.lineBreak && element.type != UiElementType::Text && element.type != UiElementType::Button) {

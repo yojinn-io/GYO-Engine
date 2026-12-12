@@ -107,7 +107,7 @@ target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURR
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
     doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
+    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
 if(MSVC)

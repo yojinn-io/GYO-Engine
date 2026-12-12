@@ -37,6 +37,7 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 #include "engine/world_render/WorldRenderModule.hpp"
 #include "engine/world_ui/WorldUiModule.hpp"
+#include "engine/world_picking/WorldPickingModule.hpp"
 
 #include "StoreSupport.hpp"
 #include "UiTestSupport.hpp"
@@ -160,7 +161,8 @@ O::RegisteredUnits Units() {
     Add<In::InputModule>(units, "input");
     Add<W::WindowModule>(units, "window");
     Add<GYO::Engine::WindowCamera::WindowCameraModule>(units, "window_camera", {"window", "camera"});
-    Add<WU::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset"});
+    Add<GYO::Engine::WorldPicking::WorldPickingModule>(units, "world_picking", {"input", "world_asset"});
+    Add<WU::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset", "world_picking"});
     Add<GYO::Engine::WorldRender::WorldRenderModule>(units, "world_render", {"render"});
     Add<RW::RenderWorldModule>(units, "render_world", {"render"});
     Add<GYO::Engine::CameraRender::CameraRenderModule>(units, "camera_render", {"render", "render_world"});
@@ -191,7 +193,8 @@ std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine
     game.name = "Game";
     // world_render: camera_render extracts the cameras' clear settings from the source (else R-E4).
     // window_camera: the window's size reaches the camera as a backend's WindowResized would bring it (ui.lobby).
-    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui", "world_render"};
+    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_picking", "world_ui",
+                  "world_render"};
     game.options.Set(GYO::Test::UiSupport::TestEntityIds());
     game.build = [](O::WorldSetup& s) {
         s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {In::InputSet{}}));

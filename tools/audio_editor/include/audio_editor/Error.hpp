@@ -18,6 +18,7 @@ enum class ErrorCode : std::uint8_t {
     InvalidRegistration, // the id, path or catalog cannot be registered in that content
     InvalidSettings,     // a trim or gain the editor does not apply
     InvalidProject,      // a project file this editor does not read, or a place it may not be saved
+    UnknownFileKind,     // a path that is neither a project nor a source WAV by its extension
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
@@ -30,6 +31,7 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::InvalidRegistration: return "InvalidRegistration";
     case ErrorCode::InvalidSettings: return "InvalidSettings";
     case ErrorCode::InvalidProject: return "InvalidProject";
+    case ErrorCode::UnknownFileKind: return "UnknownFileKind";
     }
     return "Unknown";
 }

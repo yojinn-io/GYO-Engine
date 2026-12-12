@@ -1,6 +1,6 @@
 # UI（`engine/modules/ui`）與 `world_ui`、`ui_render`
 
-更新：2026-12-11（PR-2＝宣告的 B3～B5：第 4.5 節改成元素實體上的互動，`UiRuntime` 退場；第 4.6 節 `UiRootState` 的互動欄位、`UiEditing`、`UiAction::node`、`UpdateUi`；UI-3、UI-7；B4：外觀的預設值放進資料檔——新的第 4.8 節、第 4.5 節的函式多收 `UiAppearance`、第 4.6 節的 `UiAppearance`／`UiAppearanceState`／`UiOptions::appearance`／`LoadUiAppearance`、UI-11、UI-RC4；第 6.1、6.2 節；B5：審查處置——外觀改成「解析成 patch → 套用」、讀值保留「沒寫」、繪製時才套外觀（第 4.5、4.8 節）、沒讀好時也不排版、重載失敗回報、輸入與繪製同 stage 時的順序（第 4.6 節）、第 4.1、4.4 節的預設值指向外觀、第 5 節補 UI-8、UI-9、第 6.1、6.2、8 節；`v8-arch-gyo2-ui-node-entities`）；2026-12-11（PR-1＝宣告的 B1＋B2：第 4.5、4.6 節改成過渡狀態——元素實體、layout System、同一幀查詢、從實體繪製，互動仍走 `UiRuntime`；第 6.1 節加 `ui.nodes`、第 6.2 節加 PR-1 的突變；`v8-arch-gyo2-ui-node-entities`）；2026-12-10（節點模型改成每個元素一個實體：第 3 節表的節點模型、互動的時點、動作三列，第 3.1 節，UI-RC1，UI-RC4 照「預設值放在資料」改（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）；照 [UI 節點模型研究](research/ui-node-model-research.zh-Hant.md)，使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`；實作照[事前宣告](ui-node-entities-declaration.zh-Hant.md)，**PR-1 合併後第 4.5、4.6 節是過渡狀態（版面算兩次），其餘第 4～9 節到 PR-2 合併前仍是 `UiRuntime` 的程式**）；2026-12-10（文件版本 4：`line_break`、`visible`、`position` 的值來源、`fit_content` 與上下限，`v8-arch-gyo2-ui-wrap-binding`，[宣告](ui-wrap-binding-declaration.zh-Hant.md)）；2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
+更新：2026-12-12（picking P3：文件版本 5 的 `pickable`（第 4.1 節）、指標換算的公開函式 `ToViewportPixels`（第 4.3 節）、`world_ui` 是 picking 的 UI backend `PickUiNodes`、依賴 `world_picking`、生成時掛 `Pickable`（第 4.6 節）、UI-1 補一句、UI-12、UI-13、第 6.1、6.2 節；`v8-arch-gyo2-picking-p3`，[宣告](picking-p3-declaration.zh-Hant.md)）；2026-12-11（PR-2＝宣告的 B3～B5：第 4.5 節改成元素實體上的互動，`UiRuntime` 退場；第 4.6 節 `UiRootState` 的互動欄位、`UiEditing`、`UiAction::node`、`UpdateUi`；UI-3、UI-7；B4：外觀的預設值放進資料檔——新的第 4.8 節、第 4.5 節的函式多收 `UiAppearance`、第 4.6 節的 `UiAppearance`／`UiAppearanceState`／`UiOptions::appearance`／`LoadUiAppearance`、UI-11、UI-RC4；第 6.1、6.2 節；B5：審查處置——外觀改成「解析成 patch → 套用」、讀值保留「沒寫」、繪製時才套外觀（第 4.5、4.8 節）、沒讀好時也不排版、重載失敗回報、輸入與繪製同 stage 時的順序（第 4.6 節）、第 4.1、4.4 節的預設值指向外觀、第 5 節補 UI-8、UI-9、第 6.1、6.2、8 節；`v8-arch-gyo2-ui-node-entities`）；2026-12-11（PR-1＝宣告的 B1＋B2：第 4.5、4.6 節改成過渡狀態——元素實體、layout System、同一幀查詢、從實體繪製，互動仍走 `UiRuntime`；第 6.1 節加 `ui.nodes`、第 6.2 節加 PR-1 的突變；`v8-arch-gyo2-ui-node-entities`）；2026-12-10（節點模型改成每個元素一個實體：第 3 節表的節點模型、互動的時點、動作三列，第 3.1 節，UI-RC1，UI-RC4 照「預設值放在資料」改（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）；照 [UI 節點模型研究](research/ui-node-model-research.zh-Hant.md)，使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`；實作照[事前宣告](ui-node-entities-declaration.zh-Hant.md)，**PR-1 合併後第 4.5、4.6 節是過渡狀態（版面算兩次），其餘第 4～9 節到 PR-2 合併前仍是 `UiRuntime` 的程式**）；2026-12-10（文件版本 4：`line_break`、`visible`、`position` 的值來源、`fit_content` 與上下限，`v8-arch-gyo2-ui-wrap-binding`，[宣告](ui-wrap-binding-declaration.zh-Hant.md)）；2026-12-07（`text_overflow` 審查後：寫了就寫回、slider 數值不截）；2026-12-06（`text_overflow` 與文件版本 3，`v8-arch-gyo2-ui-text-overrun`，[宣告](ui-text-overflow-declaration.zh-Hant.md)）；2026-11-24（組字游標改成位元組，`v8-arch-gyo2-sdl-u` 的後續小 PR）；2026-11-24（新頁，SDL 線子批 U `v8-arch-gyo2-sdl-u`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」，HANDOFF `v8-arch-gyo2-sdl-declaration-approved`）第 3.2 節 `GYO::Ui`、`UiRenderer` 兩列、第 3.3 節 `ui`、`world_ui`、`ui_render` 三列、第 6.6 節「`gyo.ui` 的節點模型」一列、第 10.2 節 U 列；前提 P17（ui 留 Engine，使用者 2026-11-13）。新 AGENTS（#296）之後，事前宣告寫完就動手；Design Invariants 沒有推翻使用者決定的條文，不逐條核准（照 R2b 的先例）。
 
 Owner：架構。程式：`engine/modules/ui/`（`GYO::Engine::Ui`，target `GYO::Ui`，函式庫）、`engine/modules/world_ui/`（`GYO::Engine::WorldUi`，登記單位 `WorldUiModule`，來源側）、`engine/modules/ui_render/`（`GYO::Engine::UiRender`，登記單位 `UiRenderModule`，渲染側）。行為測試：`tests/common/ui/`。
 
@@ -88,9 +88,9 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 
 ## 4. 設計（Contract）
 
-### 4.1 資料契約 `gyo.ui`（v1～v4）
+### 4.1 資料契約 `gyo.ui`（v1～v5）
 
-- 照 master（`engine/ui/include/engine/ui/UiDocument.hpp`、`UiDocumentCodec.cpp`、`UiValidation.cpp`、`UiSerialization.cpp`）：`schema`＝`"gyo.ui"`，`version` 1～4（v2 加 `text_field` 與字串 payload；v3 加 `text_overflow`，`v8-arch-gyo2-ui-text-overrun`；v4 加 `line_break`、`visible`、`position` 的值來源、`fit_content` 與上下限，`v8-arch-gyo2-ui-wrap-binding`）；元素八種（container、panel、image、text、button、horizontal_slider、fixed_step_list、text_field）；顏色 `#RRGGBBAA`（sRGB）；文字來源 literal／binding／item_field／compose／select；顏色來源 color／select；binding 六種型別；`design_canvas` 的 `scale_mode` 只有 `fit`。
+- 照 master（`engine/ui/include/engine/ui/UiDocument.hpp`、`UiDocumentCodec.cpp`、`UiValidation.cpp`、`UiSerialization.cpp`）：`schema`＝`"gyo.ui"`，`version` 1～5（v2 加 `text_field` 與字串 payload；v3 加 `text_overflow`，`v8-arch-gyo2-ui-text-overrun`；v4 加 `line_break`、`visible`、`position` 的值來源、`fit_content` 與上下限，`v8-arch-gyo2-ui-wrap-binding`；v5 加 `pickable`，`v8-arch-gyo2-picking-p3`）；元素八種（container、panel、image、text、button、horizontal_slider、fixed_step_list、text_field）；顏色 `#RRGGBBAA`（sRGB）；文字來源 literal／binding／item_field／compose／select；顏色來源 color／select；binding 六種型別；`design_canvas` 的 `scale_mode` 只有 `fit`。
 - **讀**經 JSON Module 的 `Parse`（RFC 8259 嚴格：BOM、註解、重複鍵、數字溢位都拒）。master 用 nlohmann 時這些多半也拒或未定義；**版本不升**（卡片照 L17 判：合法的 v1／v2 文件讀出的值不變；只有本來就不合規的文件從「未定義」變成「拒」）。JSON 宣告第 452 行要求「各契約回到 gyo2 時寫明經 JSON Module 讀的行為、版本升不升，交使用者」——寫在這裡，回報主會話（第 10 節）。
 - **寫**經 `Json::Writer`，排版 `Layout{.indent = 2}`：欄位順序固定、顏色大寫 `#RRGGBBAA`、兩格縮排、結尾一個換行——master（nlohmann `dump(2)`）的排版。master 寫的檔案寫回時，排版不變，改動在 diff 裡只出現在改到的行；唯一的差別是指數的寫法（master `1e+300`、`2.5e-07`，現在 `1e300`、`2.5e-7`，J-5 的數字文字），一般的 UI 檔沒有指數，`document_v1` 寫回逐位元組相同（`v8-arch-gyo2-json-pretty`；之前 JSON Module 只有緊湊一種，寫出的是一行）。排版不屬資料契約，版本維持 2。
 - 驗證照 master 的規則（id 唯一、引用存在、binding 型別、`focus_order` 只列可互動元素等），錯誤帶 JSON Pointer。兩處比 master 寬（#433 寫死必填的修正 M2、M3；只放寬讀的一方，版本不升，合法的 v1／v2 文件結果相同、三個 golden 不動）：
@@ -114,6 +114,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
   - `visible`（每種元素）：值來源 `{"binding": …}` 或 `{"item_field": …}`（只在清單樣板裡），型別必須是 `boolean`，不符 → `BindingTypeMismatch`。C++ `UiElement::visible`。
   - rect 的 `position` 每一軸是數字或值來源，型別 `number`／`integer`。C++ `UiRectTransform::positionSources`（有值的那一軸讀它，`position` 的那一軸不用）。
   - rect 的 `fit_content`（`[x, y]` 兩個 boolean）與 `min_width`、`max_width`、`min_height`、`max_height`（設計單位）。C++ `fitContent`（`std::optional<std::array<bool, 2>>`，沒寫＝空）、`minSize`、`maxSize`。`fit_content` 的軸錨點要是一點（撐開 → `ValidationFailed`，指到 `/rect/fit_content`）；上下限負數、非有限值、max 比 min 小 → `ValidationFailed`（指到那個鍵；max 比 min 小時指到 max）。
+- version 5 的 `pickable`（每種元素；[picking P3 宣告](picking-p3-declaration.zh-Hant.md)第 4.2 節）：`false`＝這個元素和它所有的子孫（含清單的列容器、列、樣板展開的元素）不被 picking 命中，也不擋住下面的東西（只對 picking；P4 之前 `UpdateUi` 的互動不看它，第 8 節）；`true` 等於沒寫，寫在 `false` 的子孫上不會恢復（只做 Godot 的 IGNORE 一種；要「子孫再打開」時把欄位換成字串列舉，舊的布林照讀）。C++ `UiElement::pickable`（`std::optional<bool>`，沒寫＝空）；writer 寫了才寫回。v1～v4 文件寫了（不論值）→ `UnsupportedVersion`，指到 `/…/pickable`；不是布林 → 型別錯誤。不寫時讀出的值、畫出的結果和 v4 相同。生成時怎麼掛見第 4.6 節。
 - 錯誤型別 `UiFailure`（N25：E2，這一份文件沒讀成，其他都健康），欄位 `code`、`message`、`detail`、`source`、`jsonPointer`。
 
 ### 4.2 Loader
@@ -123,7 +124,7 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 ### 4.3 座標與縮放
 
 - UI 排在**相機視區的實體像素**裡（`ComputedCamera::viewport`，原點在視區左上、y 向下）。設計畫布照 `fit` 放進視區：一個等比的倍率、置中。倍率裡已經含 DPI（Retina 上視區是 2 倍的像素），字照 `point_size × 倍率` 點陣化，所以 Retina 上字是清楚的。
-- 指標：`input` 的 `CursorPosition` 是視窗的邏輯像素 → 乘 `scaleFactor`、減視區原點。
+- 指標：`input` 的 `CursorPosition`、picking 的 `PointerLocation` 是 render target（視窗）的邏輯像素 → 乘 `scaleFactor`、減視區原點：`ui` 的公開函式 `ToViewportPixels(state, logicalPixels)`（`UiRoot.hpp`；只讀 `UiRootState`，不夾在視區裡，夾不夾由呼叫的一方定：抓住的滑桿要讀視區外的 x）。`UpdateUi` 與 UI backend（第 4.6 節的 `PickUiNodes`）都用它。
 - `TextInputRequest` 的矩形：反過來，換回視窗的邏輯像素。
 - **偏離 Bevy**：Bevy 的 UI 用邏輯像素＋`UiScale`，渲染時乘縮放；GYO 的 `gyo.ui` 有設計畫布，倍率由 `fit` 決定，直接排在實體像素裡少一次換算（膠水：0；接合點：指標與 `TextInputRequest` 的兩個換算）。
 
@@ -159,7 +160,8 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 | `UiNode` | 元件（`world_ui` 生成，`ChildOf` 掛在父元素或根下） | 所屬的根、元素（從文件複製的一份，不含子元素；清單保留它的樣板）、所在的列號（清單的列裡才有） |
 | `UiNodeReads` | 元件（衍生，`LayoutUi` 寫） | 解好的 binding 值（顏色、文字、文字色、值）：排版時量大小用的同一份（只解一次）。文件沒寫的文字色與圖片 tint 留成「沒寫」，繪製時才用外觀（第 4.8 節）。排進版面的元素才寫，只在改變時寫 |
 | `UiComputedNode` | 元件（衍生，`LayoutUi` 寫） | 像素框、裁切、繪製順序、`shown`（這一幀排進版面）。只在改變時寫 |
-| `UiListItems` | 元件（`world_ui` 生成） | 清單的列的容器：清單元素的第一個子實體，列掛在它下面 |
+| `UiListItems` | 元件（`world_ui` 生成） | 清單的列的容器：清單元素的第一個子實體，列掛在它下面；`pickable`（清單或它的祖先寫了 `pickable: false` 時為假：之後長出來的列照它掛 `Pickable`） |
+| `Picking::Pickable` | 元件（picking 的，`world_picking` 登記；`world_ui` 生成時掛） | 寫了 `pickable: false` 的元素與它的子孫掛 `{blocksLower = false, hoverable = false}`；其他元素不掛（沒有＝收、擋，PK-3）；列容器與列不是元素，不掛。作者可以自己 insert／remove（Bevy 的寫法）；重生時不保留（UI-9） |
 | `UiListRow` | 元件（`world_ui` 生成） | 列號；只在尾端加減，第 i 列一直是同一個實體 |
 | `UiEditing` | 元件（`world_ui` 寫在焦點的文字框上） | 編輯中的文字、游標、全選、組字與它的游標、開始時的 binding 值；編輯結束（送出、取消、失焦、binding 被改、欄位不在版面裡）時拿掉 |
 | `UiAction` | `Message` | 根實體、action、元素 id、payload、動作來自的元素實體 `node`（畫布的 `cancel_action` 沒有） |
@@ -180,6 +182,8 @@ System（都在公開的 set `UiSet`）：
 6. 錯誤：分兩種，**System 都不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件或這個元素沒做成」，E2）。
    - 整份的失敗（文件驗證不過、畫布不在、視區不能用、背景色不在）：寫進 `UiRootState::failure`，那一份文件這一幀不畫。
    - 單一元素的失敗（它讀的 binding 沒給或型別不符、清單項目缺欄位、尺寸算出負值）：只略過那個元素與它的清單項目、子元素，寫進 `UiFrame::skipped`／`UiRootState::skipped`（元素 id、清單位置、`UiFailure`），其餘照畫。被略過的元素這一幀不參與命中、焦點（Tab 跳過它）、事件；正在編輯的欄位被略過時，編輯結束（同 binding 被改，UI-4）。和缺字型、缺圖只略過那一個元素（4.4 節）同一個標準。
+
+7. `PickUiNodes`（picking 的 UI backend，Bevy `ui_picking`；掛在 `PickingOptions::schedule`／`stage` 的 `PickingBackendSet`，不在 `UiSet`；[picking P3 宣告](picking-p3-declaration.zh-Hant.md)第 4.1、4.3 節）：每個有位置的指標（`PointerLocations`），找 `acceptsInput`、`shown`、相機還在（有 `Camera` 元件）、相機的 `CameraTarget`（沒掛＝目標 0）等於指標的 render target 的根；位置用 `ToViewportPixels` 換到視區，從 `stack` 的最後一個往前，框與裁切框都含這一點（半開區間）就命中。同一台相機、同一個 `order` 的根是一組（`(order, entity)` 大的畫在上面、排在前面），depth 是名次（0、1、2…，跨根接著數），每組寫一份 `PointerHits{order = {相機的 order, 1, 根的 order}}`；`HitData::camera` 是根的相機，`position` 是相對元素框的正規化座標（左上 (-0.5, -0.5)、右下 (0.5, 0.5)，Bevy）。報全部命中，不看 `Pickable`、不排序（擋住只在 `StepPicking` 一處）。讀的是上一次 `LayoutUi` 寫的版面與 `stack`（玩家看到的那一幀；這一幀改的 binding 下一幀才算）。和 `world_ui` 的先後：和輸入同 stage（預設）時排在 `SyncUiNodes` 之後（這一幀重生的元素不會被報成已經不在的實體）、`UpdateUi` 之前（它重寫根的相機與視區）；只和繪製同 stage 時排在 `ComposeUi` 之後（讀這一幀剛畫的）；都不同時不加（這時 `stack`、`UiComputedNode` 仍是上一次排的，相機與視區則可能是 `UpdateUi` 這一幀寫的：只在換相機時不同）。不另查視區：裁切從設計畫布起算，`scale_mode` 只有 `fit`、`fit` 把設計畫布整個放進視區，視區外的點不在任何裁切框裡（宣告第 4.3 節第 2 點的檢查因此沒有寫，dev_log 記這個偏離；加了讓畫布超出視區的 `scale_mode` 時要把檢查加回來）。`SyncUiNodes` 生成元素時照 `pickable` 掛 `Pickable`（上面的表）。
 
 `TextInputRequest` 兩個寫者（`world_ui`、ImGui）：照 IN-4，後跑的贏、作者排。`world_ui` 只在自己的意思改變時寫，不每幀蓋掉。
 
@@ -221,7 +225,7 @@ System（都在公開的 set `UiSet`）：
 
 | # | 條文 | 守的方式 |
 |---|---|---|
-| UI-1 | `ui` 不依賴 `render`、`input`、`window`、任何 Plugin 與 SDL；`world_ui` 不依賴 `render`；`ui_render` 不依賴 `input`、`window` | 連結的期待（`ExpectLinks`）、`naming`／`os` 守衛 |
+| UI-1 | `ui` 不依賴 `render`、`input`、`window`、`picking`、任何 Plugin 與 SDL；`world_ui` 不依賴 `render`（依賴 `world_picking`：它是 picking 的 UI backend）；`ui_render` 不依賴 `input`、`window` | 連結的期待（`ExpectLinks`）、`naming`／`os` 守衛 |
 | UI-2 | `gyo.ui` v1、v2 的文件讀出寫回、再讀出的值相同；master 的 golden 文件照讀 | 資料契約測試 |
 | UI-3 | 驗證不過的文件不生成元素實體（`SyncUiNodes` 先驗證）；版面、互動、繪製的錯誤回 `UiFailure`，不斷言、不讓 World 壞 | 測試 |
 | UI-4 | 編輯中的文字只活到送出、取消、失焦、或它的 binding 被改（master DI 4） | 測試 |
@@ -232,6 +236,8 @@ System（都在公開的 set `UiSet`）：
 | UI-9 | 換文件、換畫布、拿掉 `UiRoot`：舊的元素實體全部消失、照新的重生；作者掛在舊實體上的元件不保留（PR-1）。同一張畫布換文件時焦點照元素 id 接回（不在了給預設），正在編輯的欄位仍是文字框、它的 binding 還是編輯開始時的值就接回編輯；換畫布時焦點照 `default_focus`（PR-2） | 測試 `[ui-nodes-reload]`、`[ui-reload-focus]`、`[ui-reload-edit]`、`[ui-reload-edit-binding-changed]` |
 | UI-10 | 同一幀的版面查詢和 layout System 在同一棵元素實體樹、同一份 binding 上結果相同（同一個函式）；查詢只排已經生成的元素，清單在 `Update` 變長時新的列下一次生成後才在查詢裡（PR-1） | 測試 `[ui-layout-query]`、`[ui-layout-query-rows]` |
 | UI-11 | 外觀的預設值（第 4.8 節的表）只從資料來：Engine 的預設資料檔寫齊、作者那份逐欄覆蓋；作者那份有錯時回報錯誤、不退回 Engine 的值（PR-2） | 測試 `[ui-appearance]`；程式碼不寫這些數字由設計審查看，不加掃描守衛 |
+| UI-12 | UI 的命中（`PickUiNodes`）：只報 `acceptsInput`、上一次畫出來（`shown`）、相機還在的根；指標要在那台相機的 render target 上，換到視區後在元素的框與裁切框裡（半開區間），元素是上一次版面排進的（`stack`）。同一台相機、同一個 `order` 的根是一組，畫在上面的元素 depth 小（picking P3） | 測試 `[ui-pick-*]`、`[ui-viewport-pixels]` |
+| UI-13 | v5 的 `pickable: false` 讓元素和它所有的子孫（含之後長出來的列）掛 `Pickable{blocksLower = false, hoverable = false}`；沒寫的元素不掛（收、擋）；v1～v4 寫了是 `UnsupportedVersion`（picking P3） | 測試 `[ui-pick-pickable]`、`[ui-v5-pickable]` |
 
 ## Replacement Criteria
 
@@ -246,7 +252,7 @@ System（都在公開的 set `UiSet`）：
 
 | ctest | 內容 |
 |---|---|
-| `ui.contract` | master 的 golden 文件（v1、v2）與 `golden_v4` 讀、寫、再讀相同，v1～v3 寫了 v4 的鍵被拒（指到該欄位），`document_v1` 的寫出和 master 凍結的輸出逐位元組相同，`golden_v1` 只差指數的寫法；每條驗證規則的反例與 JSON Pointer；`pvp_lobby.json` 讀得進來 |
+| `ui.contract` | master 的 golden 文件（v1、v2）與 `golden_v4`、`golden_v5` 讀、寫、再讀相同，v1～v3 寫了 v4 的鍵、v1～v4 寫了 `pickable` 被拒（指到該欄位），`document_v1` 的寫出和 master 凍結的輸出逐位元組相同，`golden_v1` 只差指數的寫法；每條驗證規則的反例與 JSON Pointer；`pvp_lobby.json` 讀得進來 |
 | `ui.runtime` | 焦點（Tab、Shift+Tab、指標、`default_focus`）、button、slider（指標拖曳、鍵盤調整、量化）、`fixed_step_list`、`cancel_action`、binding 錯誤；`visible`（不畫、不命中、Tab 跳過、編輯結束、不進 `skipped`、焦點留著且隱藏時確定鍵無效）、`position` 讀 binding 與 item_field（非有限值進 `skipped`） |
 | `ui.text_field` | 插入、退格、刪除、移動、全選、`max_length`、過濾函式、組字只畫不進、確定、送出、取消、binding 被改時丟棄、點擊放游標；動作帶元素實體；熱重載時焦點與編輯照 id 接回（binding 改了丟棄；`Update` 裡的 System 換文件時，排版前的那次同步也丟棄、這一幀不畫） |
 | `ui.layout` | anchor／pivot／`fit`、裁切、對齊、字形的精確位置（真的字型）；`text_overflow` 的截斷、省略號與退路、每行各自截、重新排一次（BIZ UDPGothic 子集、`GyoTextTestKana`、`GyoTextTestLatin` 的字距、有 U+2026 的 `GyoTextTestEllipsis`）；換行、換行＋省略號、`fit_content` 與上下限、負寬與極大寬、倍率 1.01～3.99 下內容大小的框不誤截（`WrapBindingTests.cpp`） |
@@ -255,6 +261,7 @@ System（都在公開的 set `UiSet`）：
 | `ui.lobby` | 第 2.1 節 U8：大廳的整條路 |
 | `ui.appearance` | 外觀（第 4.8 節）：Engine 那份寫齊且等於搬之前的值、缺任一欄位被拒；作者那份只換寫了的欄位（直接讀與經 `world_asset`）；錯誤指到檔與欄位、經 World 時不畫也不退回；作者那份沒讀好前不畫、不排版、不收輸入；重載套用、重載失敗時留著舊的並回報、之後成功就清掉；字串的控制字元與不是 JSON（帶 parser 的 detail）被拒；執行中改 `UiAppearance` 下一幀生效；輸入與繪製同 stage 時這一幀的按下畫在這一幀（`ui_world:` 那一案）。省略號用外觀的那一案在 `ui.layout` |
 | `ui.nodes` | 元素實體：照文件順序掛在父下、清單容器在前、驗證不過不生成、列在尾端加減且第 i 列是同一個實體、列讀自己的項目、換文件／換畫布／不再是根時重生或消失、作者元件不留 |
+| `ui.picking` | UI backend（`UiPickingTests.cpp`，`world_ui`＋`world_picking`，測試寫 `PointerInput`、讀 `PointerHits` 與 `PickingMessage`）：`ToViewportPixels`；命中的組、順序、depth、`HitData`；`scaleFactor` 與視區原點的換算、視區外不命中；別的 render target；裁切；沒畫的不命中（`visible` 假、根沒有相機、相機被 despawn、外觀沒讀好）；`acceptsInput` 假的根不命中也不擋；兩個根的組與同 `order` 的先後；清單的列（hover、拖放的目標是列的元素）；`pickable: false` 的掛法與 hover 穿過、長出來的列；上一次畫的版面與相機（兩幀之間換相機）；picking 在繪製 stage 時讀這一幀畫的；重生那一幀不報已經不在的實體 |
 
 版面與繪製的測試（`ui.layout`、`ui.runtime` 的純繪製案、master 的逐位元 golden）PR-1 起、互動與文字框的測試 PR-2 起經小 World 跑（`UiWorldSupport.hpp`：`world_ui` 的全部 System；關掉預設的輸入對應，測試每幀寫 `UiInput`；建構時先跑一幀，相機的視區才算出）；`[ui-layout-query]` 驗同一幀查詢＝layout System 寫進 `UiComputedNode` 的。
 
@@ -271,6 +278,8 @@ System（都在公開的 set `UiSet`）：
 PR-1（`v8-arch-gyo2-ui-node-entities` B1＋B2）的突變 12 條：元素實體（五條：列不在尾端減、驗證不過也生成、不再是根時留著、換畫布不重生、重生時舊的留著）、版面與繪製（五條：沒排進的留著舊的 `UiComputedNode`、不照繪製順序畫、同一幀查詢排出超過長度的列、`skipped` 不先清、讀值沒寫進 `UiNodeReads`）；審查處置後加兩條（繪製順序清單不先清、拿掉根後再加回時留著舊的生成記錄）；排版走訪改成泛型後 `find` 對不上的既有 8 條照原意改寫（`ui-skip-ends-walk`、`ui-skip-untold`、`ui-world-skipped-unwritten`、`ui-visible-self-only`、`ui-visible-skipped`、`ui-fit-hidden-child-counted`、`ui-fit-negative-child-held`、`ui-fit-height-at-negative-width`）。
 
 PR-2（`v8-arch-gyo2-ui-node-entities` B3～B5）的突變 15 條：B3 四條（熱重載不接回焦點、不接回編輯、binding 改了仍接回編輯、`UiAction::node` 給根）；B4 五條（Engine 那份缺欄位也通過、作者那份整份換掉、錯誤時退回 Engine、選取的 alpha 不用外觀、省略號寫死；「沒讀好也畫」在 B5 把關收成 `LayoutUi` 一處後併進下面的「沒讀好也排版」）；B5 審查處置六條（沒讀好也收輸入、沒讀好也排版與畫、重載不套用、重載失敗不回報、字串收控制字元、不是 JSON 時丟掉 detail）。「同 stage 時排版在互動之前」拿掉順序邊的突變是等價的（Kernel 的 Plan 照登記順序排沒有邊的 System，`UpdateUi` 先登記），不放進目錄；邊照留（寫明的契約，不靠登記順序），測試 `[ui-world-one-stage]` 照留。改程式後 `find` 對不上的既有條目照原意改寫：B3 的 `ui-press-caret-end`、`ui-skip-ends-walk`；B4 的 `ui-text-color-default-black`、`ui-placeholder-default-opaque`、`ui-image-tint-default-black`、`ui-overflow-fallback-dropped`、`ui-overflow-full-stops-first`、`ui-overflow-clip-width`；B5 的 `ui-skip-ends-walk`、`ui-text-color-default-black`、`ui-image-tint-default-black`（改到繪製）、`ui-layout-skipped-kept`、`ui-layout-stack-kept`、`ui-appearance-engine-missing-passes`、`ui-appearance-author-replaces-whole`（改到 patch 的補齊與套用）。B3 搬走的預覽那一案，`ui-preview-absent-filled` 的 `target`／`cases` 跟著改到 `gyo_ui_tests`；B4 改了 `FieldTextBounds` 的參數，`ui-edit-area-inset` 的 `replace` 跟著改。合併前整份目錄重跑（D184），結果在 dev_log B5。
+
+picking P3（`v8-arch-gyo2-picking-p3`）的突變 16 條：換算（`ui-viewport-no-offset`；backend 不換算 `ui-pick-not-converted`）、根的條件（不比 render target、相機被 despawn 也報、不看 `acceptsInput`、不看 `shown`）、裁切、排程（不排在 `UpdateUi` 之前）、組與順序（depth 反了、`within` 不寫根的 order、`layer` 寫 0、同 order 不照 entity）、`pickable`（子孫不掛、長出來的列不掛、v4 也收、不寫回）。既有的 `ui-pointer-not-scaled` 的 `find` 搬到 `ToViewportPixels`。宣告列的「不查視區」沒有放：檢查沒有寫（第 4.6 節的 `PickUiNodes`）；`[ui-pick-viewport]` 用畫布外的元素守「裁切代替視區」。「`shown` 假而 `stack` 不空」在正常路徑上只發生在 `AddFonts` 加字型失敗（`FontData::FromBytes` 已用兩個 adapter 檢查過，剩記憶體不足），測試在兩幀之間直接把 `shown` 設成假來造。排程的另兩條邊（`SyncUiNodes` 之後、`ComposeUi` 之後）拿掉時 Kernel 照登記順序排出同樣的先後，突變是等價的，不放（同 PR-2 的先例）；繪製 stage 那一支由 `[ui-pick-compose-stage]` 測行為。
 
 ## 7. 判定
 
@@ -307,7 +316,7 @@ blocker 0、should 5、nit 8。報告在主 checkout `build/evidence/gyo2-sdl-u/
 - 圖集只增不減：`fit` 的倍率是連續值，拖拉視窗大小時每個中間的字級都會點陣化一批字形，沒有清掉的方法（Bevy 有 `FontAtlasSet::clear`）；有量到的壓力時再加。
 - 字型加不進去、文件驗證不過時，每幀重試一次（文件不可變，結果相同）；成本小，沒有記住失敗。
 - 作者把輸入與繪製設在同一個 stage 時，開始或結束的編輯晚一幀畫出：`UiEditing` 用 `Inserts`／`Removes` 寫，Kernel 在 stage 結束才套用（Bevy 會在有順序的兩個 System 之間自動插 `ApplyDeferred`）。按下、焦點等 `UiRootState` 裡的狀態同一幀就畫。預設的兩個 stage（`PreUpdate`／`PostUpdate`）沒有這個差；沒有產品用同一個 stage。要同一幀，得 Kernel 有 stage 內的同步點（〈後續小事〉已有那一列）。
-- 互動的命中用這一幀的版面（第 4.5 節）；Bevy 的 `ui_picking`（`bevy_ui/src/picking_backend.rs:101` 起）在 `PreUpdate` 讀上一幀的 `UiStack` 與 `ComputedNode`。接 picking 的卡（P3、P4）照 Bevy 讀 `UiComputedNode` 時，命中會差一幀；要選哪一幀由那張卡定，選上一幀時 `[ui-visible-*]` 等判定要寫改判定的檢證。
+- 互動的命中用這一幀的版面（第 4.5 節）；picking 的 UI backend（P3，第 4.6 節的 `PickUiNodes`）照 Bevy 的 `ui_picking`（`bevy_ui/src/picking_backend.rs:101` 起）讀上一次畫的版面。**P3 到 P4 之間兩套命中並存**：picking 的 hover 與事件用上一次畫的版面、跨根看遮擋、照 `pickable`；`UpdateUi` 的互動（焦點、按下、滑桿、`UiAction`）用這一幀的版面、只看可互動元素、每個根各自判、不看 `pickable`——同一個指標可能 hover 上層的面板、同時按到下層根的按鈕。互動改收 picking、用哪一幀由 P4 定，選上一幀時 `[ui-visible-*]` 等判定要寫改判定的檢證。
 - 外觀的字串欄（`ellipsis`、`ellipsis_fallback`）只拒控制字元；空字串照收（畫出來的樣子沒有測試）。
 - `SyncUiNodes*` 每幀掃一次所有 `UiNode` 找清單、照 binding 對齊列數（一份 UI 的元素數十個）；改成只在 binding 改變時做，要 `ExclusiveWorld` 有 `Changed` 的篩選，現在沒有。
 

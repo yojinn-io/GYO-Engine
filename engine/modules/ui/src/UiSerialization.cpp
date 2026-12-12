@@ -316,6 +316,10 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
         writer.Key("visible");
         WriteValueSource(writer, *element.visible);
     }
+    if (element.pickable) {
+        writer.Key("pickable");
+        writer.Bool(*element.pickable);
+    }
 
     switch (element.type) {
     case UiElementType::Container:

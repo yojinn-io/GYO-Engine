@@ -32,6 +32,7 @@
 #include "engine/window/WindowModule.hpp"
 #include "engine/world_asset/WorldAssetModule.hpp"
 #include "engine/world_ui/WorldUiModule.hpp"
+#include "engine/world_picking/WorldPickingModule.hpp"
 
 #include "UiTestSupport.hpp"
 
@@ -315,12 +316,13 @@ private:
         Add<Engine::Camera::CameraModule>(units, "camera", {"transform"});
         Add<Engine::Input::InputModule>(units, "input");
         Add<Engine::Window::WindowModule>(units, "window");
-        Add<Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset"});
+        Add<Engine::WorldPicking::WorldPickingModule>(units, "world_picking", {"input", "world_asset"});
+        Add<Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset", "world_picking"});
         O::ProductDescription description;
         description.name = "ui_world";
         O::WorldDescription game;
         game.name = "Game";
-        game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "world_ui"};
+        game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "world_picking", "world_ui"};
         // The test's camera and root take small ids; the element entities come from the allotter above them.
         game.options.Set(TestEntityIds());
         // The test writes the frame's UiInput.
