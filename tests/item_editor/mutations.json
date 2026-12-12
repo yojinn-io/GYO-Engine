@@ -1,0 +1,129 @@
+{
+ "version": 1,
+ "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration section 16.6 (revision 2). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window, the operation table's wiring and the command line have no mutant here: they call the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "mutants": [
+  {
+   "id": "item-db-version",
+   "what": "the document's version 2 is read as version 1",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "!number || *number != kVersion)",
+   "replace": "!number || *number < kVersion)",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := \\{\"schema\": \"gyo\\.item_db\", \"version\": 2,"
+  },
+  {
+   "id": "item-db-unknown-field-kept",
+   "what": "a record's member the format does not have is skipped instead of refused",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "if (info == nullptr) return Base::Err(Invalid(\"a member this version does not have\", At(index, member.key)));",
+   "replace": "if (info == nullptr) continue;",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weight\": 2"
+  },
+  {
+   "id": "item-db-id-duplicate",
+   "what": "a second record with an id already used is taken",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "if (!ids.insert(fields.id).second)",
+   "replace": "if (!ids.insert(fields.id).second && fields.id.empty())",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"id\": \"rock\"[^\\n]*\"id\": \"rock\""
+  },
+  {
+   "id": "item-db-color-range",
+   "what": "a colour channel up to 2 is taken (the document's range is 0 to 1)",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/ItemRecord.cpp",
+   "find": "channel >= 0.0 && channel <= 1.0",
+   "replace": "channel >= 0.0 && channel <= 2.0",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"color\": \\[2, 0, 0\\]"
+  },
+  {
+   "id": "item-db-path-absolute",
+   "what": "a weapon path from the root (/…) is taken; only a drive letter is refused",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/References.cpp",
+   "find": "if (reference.front() == '/' || drive)",
+   "replace": "if (drive)",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weapon\": \"/weapons/w\\.json\""
+  },
+  {
+   "id": "item-db-path-backslash",
+   "what": "a weapon path written with \\ is taken",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/References.cpp",
+   "find": "if (reference.find('\\\\') != std::string_view::npos)",
+   "replace": "if (false)",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weapon\": \"\\.\\.\\\\\\\\weapons"
+  },
+  {
+   "id": "item-db-missing-weapon-refused",
+   "what": "saving is refused while a weapon file is not there (the editor tells, it does not refuse)",
+   "guards": [
+    "item-editor-declaration IE-3′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    auto text = ItemDocumentText(*relative);\n",
+   "replace": "    if (!MissingFiles().empty()) return Base::Err(Error::Make(ErrorCode::InvalidReference, \"a weapon file is not there\", path));\n    auto text = ItemDocumentText(*relative);\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon file that is not there is shown\\, and saving goes on",
+   "expect": "REQUIRE\\( saved\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-undo-short",
+   "what": "a change drops the history before it: only the last change can be undone",
+   "guards": [
+    "item-editor-declaration IE-4"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    states_.resize(done_ + 1);\n",
+   "replace": "    states_.erase(states_.begin(), states_.begin() + static_cast<std::ptrdiff_t>(done_));\n    done_ = 0;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "each change is one step: undo takes it back*",
+   "expect": "CHECK\\( database\\.Undo\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-write-other-file",
+   "what": "saving also writes a copy next to the document",
+   "guards": [
+    "item-editor-declaration IE-5′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (auto written = detail::WriteTextReplacing(path, *text); !written)",
+   "replace": "    static_cast<void>(detail::WriteTextReplacing(path + \".bak\", *text));\n    if (auto written = detail::WriteTextReplacing(path, *text); !written)",
+   "target": "gyo_item_editor_tests",
+   "cases": "saving writes the document byte for byte as it was when nothing changed\\, and only the document",
+   "expect": "CHECK\\( Files\\(folder\\) == before \\) is NOT correct!"
+  }
+ ]
+}

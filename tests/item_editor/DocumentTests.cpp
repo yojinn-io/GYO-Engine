@@ -41,6 +41,7 @@ std::string PlainWith(const std::string_view member) {
 }
 
 void Refused(const std::string& text, const ErrorCode code, const std::string_view where) {
+    CAPTURE(text);
     const auto items = ParseItemDocument(text);
     REQUIRE_FALSE(items.has_value());
     CHECK(items.error().code == code);
