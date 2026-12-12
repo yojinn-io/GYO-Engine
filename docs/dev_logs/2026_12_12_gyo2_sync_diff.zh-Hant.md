@@ -192,6 +192,18 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
   - GCC：`Options` 的 `placed` 沒有預設值，指定初始化時漏掉就警告（`-Wmissing-field-initializers`）。用 L1 的 Linux 工具鏈映像（GCC 14）確認過：成員有預設值時不警告。
   - MSVC：`Converged()` 的區域變數 `server` 遮蔽了成員（C4458）。
   - 修法：`placed = std::nullopt`；區域變數改名 `serverTrails`。只改測試檔，行為不變，所以完整重跑（以 `8ddc70d3d` 為 head）的結果仍適用。
+- run 48950535246（`6628cad4d`）：三平台都過。
+- 之後的 `dc286271d` 只改宣告、突變清單的 description 與 dev_log，沒有再跑 L1。
+
+### 合併前的完整重跑
+
+- 在 Linux 主機上跑（`container_run.py`，`docker --context gyo-linux`，L1 的 Linux 工具鏈映像 g++-14）。head `8ddc70d3d`，base `b91ce04eb`，範圍 changed-files，6 段。
+- 結果 VALID：654 個突變裡 653 個 killed，survived 0，wrong_failure 1（`we-j12-fetch-side-effect`）。證據在 `build/evidence/v8-arch-gyo2-sync-diff/sync-diff-full/`（`summary.txt`、`classification.txt`）。
+- `we-j12-fetch-side-effect`（Kernel 清單，改 `ResMut` 的建構子）：
+  - 整批重跑、在 head 單獨重跑、在 base 單獨重跑，三次都是 wrong_failure，所以不是本批造成的。本批 S1 只改了 `Mut<T>`。
+  - 它在 07:44:55Z 結束，不在主機被搶 CPU 的時段（11:13～11:42 UTC）。在那個時段結束的突變都是 killed。
+  - 不在本卡處理，列入下面的待開卡清單。
+- `8ddc70d3d` 之後的 `6628cad4d`（只改測試檔的警告）與 `dc286271d`（只改文件與 description）不影響這次的結果。
 
 ## 待開卡清單
 
@@ -201,13 +213,10 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
 |---|---|---|
 | 伺服器換 World 而 Client 不換時：(1) 舊 World 的實體留在 Client；(2) 換代那一幀有 1～2 個實體「`written` 記新世代的 tick，World 裡還是舊值」（S4 的「觀察到的既有行為」；整份複製也一樣，不是本批造成） | #499 合併後 | 可能併入「World 世代接收端閘門」卡（主會話 2026-12-12 回覆 S4 時指出），主會話核准時對照那張卡的 brief 判斷。程式在 `engine/modules/net/src/Replication.cpp` 的世代處理 |
 | 同步差分的結構整理（純淨 Code Review S1、S2、S3、S7、S8）：Client 的 diff 狀態改成 component、值的 part 先 parse 成結構再套用、入口包成一個 SystemParam、`DiffHistory` 收成有名字的方法、選形式抽成純函式 | #499 合併後，下一次動 `engine/modules/net/include/engine/net/Diff.hpp` 或 `engine/modules/net/src/Replication.cpp` 值路徑的批 | 審查者提的整理，不是缺陷；要不要開卡由主會話判斷 |
+| Kernel 突變 `we-j12-fetch-side-effect` 是 wrong_failure（被殺了，但失敗訊息不符合 expect `world\.Stamps<Tag>\(1\)\->second\ ==\ 1`）。在 base `b91ce04eb` 也一樣，不是本批造成的 | #499 合併後，或下一次動 `docs/architecture/plans/kernel/scripts/mutations.json` 的批（例 #498） | 要查現在是哪個斷言殺了它，再改 expect 或 cases。證據 `build/evidence/v8-arch-gyo2-sync-diff/sync-diff-full/classification.txt` |
 
 ## 收尾
 
-- 估時 44 h，到 S6 為止在估時內；未碰停止條件。
-- 還沒做：
-  - L1 三平台（draft PR 要手動 dispatch）；
-  - 純淨 Code Review（Fable／high，只給 git 範圍）；
-  - 改判定的檢證者（Opus／high）；
-  - Linux 主機上突變的完整重跑（`docker --context gyo-linux`）；
-  - 更新 PR 本文。
+- 估時 44 h，在估時內；未碰停止條件。
+- 已完成：L1 三平台、純淨 Code Review、改判定的檢證、Linux 主機上的完整重跑、PR 本文改成實作的內容。
+- 等使用者說「合併」；合併後對照 `origin/gyo2` 核對有沒有殘留。
