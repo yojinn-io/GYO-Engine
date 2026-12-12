@@ -4,9 +4,12 @@
 
 #include "WorldTestSupport.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -502,4 +505,42 @@ TEST_CASE("PK-T18: a hook's and an observer's ParamSet list a write only, not al
 TEST_CASE("PK-T19: a pack holding only ExclusiveWorld is ExclusiveWorld alone") {
     CHECK_MESSAGE(SystemRejectionOfFunction<&WorldInTupleAlone>() == Rejection::None, "[pk-t19] alone in a tuple");
     CHECK_MESSAGE(SystemRejectionOfFunction<&WorldBesideEmptyTuple>() == Rejection::None, "[pk-t19] beside an empty tuple");
+}
+
+namespace {
+
+// ---- T20: nested packs are fetched: a named struct in a named struct, an empty tuple as a field, a tuple in a set.
+
+struct Moves {
+    using ParamFields = TypeList<Counter, ParamTuple<>, ParamTuple<Res<TickCount>>>;
+    Counter counter;
+    ParamTuple<> nothing;
+    ParamTuple<Res<TickCount>> tick;
+};
+
+SystemResult NestedRun(ParamTuple<Moves, ParamSet<ParamTuple<Query<Write<Pos>>>, Query<Read<Pos>>>> all) {
+    auto& [moves, set] = all;
+    moves.counter.Add();
+    auto& [positions] = set.Get<0>();
+    const auto& [tick] = moves.tick;
+    for (EntityId id : positions.Entities()) {
+        if (Mut<Pos> pos = positions.GetMut<Pos>(id)) pos->x += static_cast<std::int32_t>(tick->value);
+    }
+    return Ok();
+}
+
+} // namespace
+
+TEST_CASE("PK-T20: nested packs are fetched and reach the World") {
+    CHECK_MESSAGE(ParamTraits<Moves>::valid, "[pk-t20] an empty tuple as a field is taken for a reference");
+    auto rig = MakeRig([](Registrar& r) {
+        Data(r);
+        r.AddSystem<&NestedRun>(B("NestedRun", "A"));
+    });
+    rig->world().SetResource(Out{0});
+    rig->world().SetResource(Flag{3});
+    rig->world().Insert(1, Pos{10});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(rig->world().Get<Pos>(1)->x == 11, "[pk-t20] a query in a tuple in a set did not reach the World");
+    CHECK_MESSAGE(rig->world().Resource<Out>()->value == 3, "[pk-t20] a named struct in a named struct did not reach the World");
 }

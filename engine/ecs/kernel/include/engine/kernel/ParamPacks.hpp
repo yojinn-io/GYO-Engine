@@ -4,6 +4,7 @@
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/TypeList.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <tuple>
 #include <type_traits>
@@ -48,10 +49,21 @@ const P& SlotValue(const PackSlot<I, P>& slot) noexcept {
     return slot.value;
 }
 
+// Neither copied nor moved, like a handle, so a pack with no member (ParamTuple<>) does not move either. The
+// last base, so the members' braces come first and this one is initialized from none.
+struct Pinned {
+    Pinned() = default;
+    Pinned(const Pinned&) = delete;
+    Pinned(Pinned&&) = delete;
+    Pinned& operator=(const Pinned&) = delete;
+    Pinned& operator=(Pinned&&) = delete;
+    ~Pinned() = default;
+};
+
 template <class Indices, class... P>
 struct PackSlots;
 template <std::size_t... I, class... P>
-struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>... {
+struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>..., Pinned {
     template <std::size_t K>
     [[nodiscard]] auto& Get() noexcept {
         return SlotValue<K>(*this);
@@ -90,7 +102,10 @@ concept NamedParamPack = requires { typename T::ParamFields; };
 // A pack: its ParamTraits lists the Members (a valid ParamTuple, named struct or ParamSet). A handle, and a
 // pack that is no parameter, is a leaf.
 template <class P>
-concept ParamPack = requires { typename ParamTraits<P>::Members; };
+concept ParamPack = requires {
+    typename ParamTraits<P>::Members;
+    { ParamTraits<P>::overlapping } -> std::convertible_to<bool>;
+};
 
 // ---- Leaves: the parameters left when every pack is opened.
 
@@ -134,6 +149,9 @@ struct CollapseT<TypeList<E...>> {
     struct Covered<Access::ComponentRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ComponentWrite<T>>> {};
     template <class T>
     struct Covered<Access::ResourceRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ResourceWrite<T>>> {};
+    // Never covered: a write of M invalidates the records a read of M handed out, so S-3 sees both.
+    template <class T>
+    struct Covered<Access::MessageRead<T>> : std::false_type {};
     using Kept = Concat<std::conditional_t<Covered<E>::value, TypeList<>, TypeList<E>>...>;
 };
 template <class Entries>
@@ -196,8 +214,9 @@ struct XvalueBindsT<T, I, TypeList<F...>, std::index_sequence<K...>> {
     static constexpr bool value = requires { T{MadeForCheck<ArgAt<K, I, F>>()...}; };
 };
 
-// True when field I can be initialized from an xvalue. A handle taken by value cannot (it does not move), so
-// the field is a reference: it would bind to a handle that dies when Fetch returns (spec S-2).
+// True when field I can be initialized from an xvalue. A handle or a ParamTuple or ParamSet taken by value
+// cannot (none moves), so the field is a reference: it would bind to a parameter that dies when Fetch returns
+// (spec S-2). A named struct with no listed field may move, so as a field it is taken for a reference.
 template <class T, class Fields, class Indices>
 struct AnyReferenceFieldT;
 template <class T, class... F, std::size_t... I>

@@ -69,3 +69,23 @@ Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_c
 3. **`sole`**：宣告第 5.1 節寫打包的 `sole`＝false。實作的打包沒有 `sole` 成員（S-10 只讀葉子的 `sole`，打包的值沒有人讀；設計審查 N2）。
 4. **具名 struct 的 traits** 繼承 tuple 的，只換 `Fetch`（設計審查 N3）；宣告沒寫到這層，行為相同。
 
+## 純淨 Code Review（Fable 5.2／high，`pure-code-reviewer`，對象 `57c689aba..fd7f41a25` 的五個程式檔）
+
+使用者指定這批的純淨 Code Review 用 Fable（HANDOFF `v8-arch-gyo2-1212-approve-506-start`）。prompt 只寫範圍。結論：無阻擋級；報告存檔：主 checkout `build/evidence/v8-arch-gyo2-kernel-systemparam/pure-review-fable-fd7f41a25.md`。處理：
+
+| 項 | 指出 | 處理 |
+|---|---|---|
+| 1 | S-3 拆成「`ParamSet` 有損的 Contribution」＋「`HiddenConflictT` 補回」，用 `overlapping` 接；建議每個節點自己回答 `selfConflict` | 不採納。這個形狀是設計審查 S1、S2 剛收斂出來的；建議的形狀要在 set 那一層再寫一次訊息讀寫規則（S2 拿掉的那條）。擔心的「新打包忘了標 `overlapping`」：打包只由 Engine 定義，新增時會帶自己的測試，不為誤用加守衛 |
+| 2 | 讀寫配對寫兩份；訊息的例外靠「少寫一個特化」表達 | 部分採納：`Covered<MessageRead>` 寫成明確的 `false` 特化並註明理由。把配對放到 `Access` 的條目上要改 `Access.hpp`，超出這批，列後續候選 |
+| 3 | 簽名本身不是 Composite 的節點，`ParamFacts`／`ValidParamFacts`／`PackFacts` 重複 fold | 同設計審查 N4，這批不做，列後續候選 |
+| 4 | 具名 struct 的參考欄位用 xvalue 代理偵測，前提「參數都不可移動」對空打包不成立，空打包當欄位會被誤判 | **錯誤，採納**。照「重現→失敗的測試→修正」：先加 PK-T20（具名套具名、`ParamTuple<>` 當欄位、tuple 套在 set 裡，實際執行 `Fetch`），編譯以 `GYO_KERNEL_REJECT_PARAMETER` 失敗；修正：`PackSlots` 最後加不可複製、不可移動的底層 `Detail::Pinned`，`ParamTuple<>` 也不可移動。剩下「沒有列任何欄位的具名 struct 當欄位」仍會被當成參考（它什麼都不持有，作者拿掉即可），寫在註解。改用成員指標列欄位＝推翻 Q1＝A，不做 |
+| 5 | 打包的各種失敗都是 `Rejection::Parameter`，訊息誤導 | 部分採納：`GYO_KERNEL_REJECT_PARAMETER` 的訊息補上打包的條件（標記不變）。加新的 `Rejection` 種類會改宣告（Q1 的拒絕種類），不做，列後續候選 |
+| 6 | `kMaxParameters` 只數外層，看不出在保護什麼 | 不做：Q2＝A 是使用者核准的；16 是 spec B.4 第 5 點、B.6 風險 3 的既有上限（呼叫路徑的展開）。合併前核准頁列出這個意見 |
+| 7 | R-E4 的錯誤定位只到外層位置 | 列後續候選 |
+| 8 | `ParamSet` 與 `ParamTuple` 是同一資料型別；`ParamSet<>` 用 `static_assert` | 不做：兩個名字照 Bevy，差別（成員可重疊、沒有結構化綁定）是有意的 |
+| 9 | 零碎整潔 | 採納：`ParamPack` concept 同時要求 `overlapping`。其他（bool 模板參數、`UniqueT` 搬到 `TypeList.hpp`、hook／observer 謂詞重複、`ExclusiveWorld` 兩種辨識）不做：不影響正確性，或屬既有程式 |
+| 10 | 測試：巢狀 `Fetch` 沒有實例化、缺具名套具名與空打包當欄位、間接 include 等 | 採納：PK-T20；`ParamPackTests.cpp` 補 `<algorithm>`、`<optional>`、`<utility>`。`SameAccess` 手列欄位（`AccessSet` 沒有 `==`，改它要動 `Registry.hpp`）、`run != nullptr` 的寫法不做 |
+
+修正後：`gyo_kernel_tests`、`gyo_kernel_tests_reversed` 539／539 通過；`kernel_guard.py`、`naming_guard.py` clean；configure 的負向編譯樣本照舊各自拒絕。新突變 `pk-empty-pack-moves`（拿掉 `Pinned`；預期建置失敗、訊息含 `GYO_KERNEL_REJECT_PARAMETER`）。
+- 突變（範圍 A，27 條＝既有 11＋`pk-` 16）：26 條 killed；`pk-set-message-unjudged` build_failed——第 2 項把 `Covered<MessageRead>` 寫成明確特化後，這條突變仍是「另加一個特化」，成了重複定義。改成把那個 `false` 特化換成蓋過的版本，單獨重跑 killed（PK-T16）。合計 27／27 killed；之後重建 539／539（正序、反序）。
+

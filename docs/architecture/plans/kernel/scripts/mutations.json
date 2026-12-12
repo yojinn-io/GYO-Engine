@@ -9392,8 +9392,8 @@
       "id": "pk-set-message-unjudged",
       "what": "PK-T16: a ParamSet's collapse covers a message read with a write of the same message, so one member reading M beside another writing M is accepted",
       "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
-      "find": "    struct Covered<Access::ResourceRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ResourceWrite<T>>> {};\n",
-      "replace": "    struct Covered<Access::ResourceRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ResourceWrite<T>>> {};\n    template <class T>\n    struct Covered<Access::MessageRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::MessageWrite<T>>> {};\n",
+      "find": "    struct Covered<Access::MessageRead<T>> : std::false_type {};",
+      "replace": "    struct Covered<Access::MessageRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::MessageWrite<T>>> {};",
       "target": "gyo_kernel_tests",
       "cases": "PK-T*",
       "expect": "\\[pk-t16\\]"
@@ -9467,6 +9467,16 @@
       "target": "gyo_kernel_tests",
       "cases": "PK-T*",
       "expect": "\\[pk-t15\\]"
+    },
+    {
+      "id": "pk-empty-pack-moves",
+      "what": "PK-T20: a pack with no member moves, so an empty ParamTuple as a named struct's field is taken for a reference (Fable pure Code Review 4)",
+      "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
+      "find": "struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>..., Pinned {",
+      "replace": "struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>... {",
+      "target": "gyo_kernel_tests",
+      "expect": "GYO_KERNEL_REJECT_PARAMETER",
+      "expect_build_failure": true
     },
     {
       "id": "pk-invalid-member-unguarded",

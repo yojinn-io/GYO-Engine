@@ -322,7 +322,8 @@ constexpr void RequireAccepted() {
                   "GYO_KERNEL_REJECT_RETURN: a System returns Result<void, KernelError> (DI-KS 2, spec S-2)");
     static_assert(R != Rejection::Parameter,
                   "GYO_KERNEL_REJECT_PARAMETER: every System parameter is a kernel handle with ParamTraits, "
-                  "taken by value; not World&, T&, a pointer or int (spec S-2)");
+                  "taken by value; not World&, T&, a pointer or int (spec S-2); a pack whose members are all "
+                  "parameters, and a named struct whose ParamFields lists its fields in order, by value");
     static_assert(R != Rejection::TooManyParameters,
                   "GYO_KERNEL_REJECT_TOO_MANY: at most 16 parameters (spec B.4); group parameters into a "
                   "ParamTuple, a named struct with ParamFields, or a ParamSet");
