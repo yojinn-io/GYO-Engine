@@ -400,6 +400,14 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 - 建置：沒有錯誤也沒有警告。world 測試 325／325，client 測試 215／215；`ctest -L "cpu|shader" -j4` 318／318（`b6_ctest.log`）。
 - 核心 PvP：一般輸出和 B0 逐位元組相同，`--report --check` 和 `core_b4_report_accepted.txt` 逐位元組相同（`core_b6.txt`、`core_b6_report.txt`）。
 
+### L1 與完整突變
+
+- L1：`2f94a7c1b` 手動 dispatch（draft PR 的推送不跑 L1），run 48959141176，linux-x64、windows-x64、macos-arm64 與 CI gate 全部通過。
+- 完整突變（範圍 A）：照 `linux-mutation-declaration` 用 `container_run.py` 在 `docker --context gyo-linux` 上跑。`plan` 已做：`ifr-2f94a7c1b`，`ffed5c8c2..2f94a7c1b` 的 508 條，其中 `mutations.json` 507 條、`performance_overlay` 1 條。
+  - 主機要排隊，不和其他卡並行（主會話排程：#499 → #498 → 本卡 → #488）。
+  - 我一開始在本機起了全部 1113 條的重跑，發現不符合核准的做法（範圍 A、在 Linux 上跑）就停掉了。停的時候確認過原始碼沒有留下突變，也刪掉了不完整的 log。
+- 合併前核准頁：[item-funnel-refactor-merge-approval.zh-Hant.md](../architecture/target/v2/item-funnel-refactor-merge-approval.zh-Hant.md)。
+
 ## 下一步
 
-B6 後半：ctest 全跑、完整突變（背景）、L1 三平台、合併前核准頁、dev_log 收尾。
+主會話通知輪到本卡時，`container_run.py start` → `wait` → `collect`（有沒 killed 的再 `classify`）→ `clean`，結果填進核准頁第 1 節，再交主會話。
