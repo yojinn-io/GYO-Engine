@@ -5,9 +5,11 @@
 // (docs/architecture/target/v2/scripts/window_input_mutations.json).
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <ostream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +19,7 @@
 #include "engine/camera/CameraModule.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
+#include "engine/input/KeyCodeName.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/transform/TransformModule.hpp"
@@ -170,6 +173,26 @@ constexpr I::ButtonState kUp = I::ButtonState::Released;
 TimePoint At(int ms) { return TimePoint{} + std::chrono::milliseconds(ms); }
 
 } // namespace
+
+TEST_CASE("input: each key's name reads back as that key, the names differ, Unidentified has none") {
+    std::set<std::string_view> names;
+    int named = 0;
+    for (std::uint32_t value = 0; value <= 0xFFFF; ++value) {
+        const auto key = static_cast<I::KeyCode>(value);
+        const std::string_view name = I::KeyCodeName(key);
+        if (name.empty()) continue;
+        ++named;
+        CHECK_MESSAGE(I::KeyCodeFromName(name) == key, "[in-key-name-round-trip] " << name);
+        CHECK_MESSAGE(names.insert(name).second, "[in-key-name-unique] " << name);
+    }
+    // Every enumerator of KeyCode but Unidentified has a name: one more key in KeyCode needs one more row in the table.
+    CHECK_MESSAGE(named == 118, "[in-key-name-every]");
+    CHECK_MESSAGE(I::KeyCodeName(I::KeyCode::Unidentified).empty(), "[in-key-name-unidentified]");
+    CHECK_MESSAGE(!I::KeyCodeFromName("Unidentified").has_value(), "[in-key-name-unidentified]");
+    CHECK(I::KeyCodeFromName("Escape") == I::KeyCode::Escape);
+    CHECK_FALSE_MESSAGE(I::KeyCodeFromName("escape").has_value(), "[in-key-name-unknown] names are case sensitive");
+    CHECK_FALSE_MESSAGE(I::KeyCodeFromName("NoSuchKey").has_value(), "[in-key-name-unknown]");
+}
 
 TEST_CASE("input: a key press is seen the same frame, just pressed once, held until released") {
     auto p = Make();

@@ -1,6 +1,6 @@
 # 輸入（`engine/modules/input`）
 
-更新：2026-11-24（`TextComposition`／`TextInput` 的組字游標改成位元組、欄位改名 `cursorByte`／`selectionBytes`，HANDOFF `v8-arch-gyo2-sdl-u-three-judgments` 第 3 件）；2026-11-23（新頁，SDL 線子批 W `v8-arch-gyo2-sdl-w`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」）第 3.3、6.2、6.3、10.2 節的 W 列。照新 AGENTS（#296）不另寫事前宣告；設計取捨寫在本頁與 PR 說明。**Design Invariants 的最終文字在合併前核准定**。
+更新：2026-12-11（加 `KeyCodeName.hpp`：資料用的鍵名，`v8-arch-gyo2-picking-p2`）；2026-11-24（`TextComposition`／`TextInput` 的組字游標改成位元組、欄位改名 `cursorByte`／`selectionBytes`，HANDOFF `v8-arch-gyo2-sdl-u-three-judgments` 第 3 件）；2026-11-23（新頁，SDL 線子批 W `v8-arch-gyo2-sdl-w`）。由來：[SDL 總宣告](sdl-declaration.zh-Hant.md)修訂 21（使用者 2026-11-23 動工前核准「SDL 照建議核准」）第 3.3、6.2、6.3、10.2 節的 W 列。照新 AGENTS（#296）不另寫事前宣告；設計取捨寫在本頁與 PR 說明。**Design Invariants 的最終文字在合併前核准定**。
 
 Owner：架構。程式：`engine/modules/input/`（`GYO::Engine::Input`，target `GYO::Input`，登記單位 `InputModule`）。行為測試：`tests/common/input/`（ctest `input.module`）；後端寫進來的路徑在 `plugins/sdl_window/tests/`（ctest `sdl_window.events`）。
 
@@ -26,6 +26,7 @@ GYO::Base、GYO::Math、GYO::Time ◄── GYO::Kernel ◄── GYO::Orchestra
 - **跨型別的先後**：每種 `Message` 各自依序讀，兩種之間的先後看不到。失焦照 Bevy 在處理完這一幀的按鍵之後才放開（同一幀「失焦→回焦→再按」的鍵也會被放開，下一次按下才回來；這是 Bevy 也有的取捨）。游標的離開與移動、組字與確定用**時刻**比：離開（確定）的時刻不早於最後的移動（組字）就算離開（清空）。這要求後端給的時刻照送達的順序：`sdl_window` 在同一次泵裡讓時刻嚴格遞增（SDL 有的事件蓋 OS 的時刻、有的在入列時蓋，`SDL_events.c:1802`，兩種之間會倒過來）。
 - **游標在視窗外的位置**：按著滑鼠鍵拖出視窗時，OS 讓視窗捕獲滑鼠，SDL 不送離開、`CursorMoved` 照送，位置可以是負的或超過視窗大小；放開鍵之後才離開。要視窗內的位置就自己夾（Bevy 在 `Window::cursor_position` 濾掉，`bevy_window/src/window.rs:631-646`；`input` 不知道視窗大小）。
 - **`Unidentified` 的鍵**合成同一個（例：JIS 的 Yen、変換）：按住兩個、放開一個，就算兩個都放開。有點名的 Feature 時照 Bevy 的 `NativeKeyCode` 加原生碼（RC-IN 2）。
+- **資料裡的鍵名**（`KeyCodeName.hpp`）：檔案寫 `KeyCode` 時用列舉的識別字（大多同 W3C UI Events 的 `code` 名，例 `"Escape"`、`"Digit1"`；字母寫 `"A"`〔W3C `"KeyA"`〕、`"SuperLeft"`〔W3C `"MetaLeft"`，同 Bevy〕）；`KeyCodeFromName`／`KeyCodeName` 互轉，大小寫有別。`Unidentified` 沒有名字：認不出的鍵不能寫進資料（不然「任何認不出的鍵」都會對上）。所有從資料讀鍵的 Module 共用這一張表（第一個是 `world_picking` 的取消鍵）；表和列舉的對照由 `input` 的測試守（每個有名字的值讀回自己、名字不重複）。
 - **`TextInputRequest`**（請求，由 `world_ui`、ImGui 寫；後端在 `Main`／`Last` 讀、晚一幀生效）：要不要文字輸入、文字框的位置與大小（候選窗放在旁邊）、游標在框內的位置。**兩個寫者在同一個 World 時，後跑的蓋掉先跑的**——它是一般的 Resource，作者排先後（同 Bevy 的 `Window.ime_enabled` 也是誰最後寫算誰）。
 - **新的 World**：準備函式放空的狀態（帶過去的值 O-7 留著）；後端在那個 World 的第一輪先寫目前的游標位置（SDL-7 例外 (2)）。換 World 時按住的鍵不補（OS 不會再送按下；它的放開是「沒按住的鍵放開」，什麼都不變）。
 - **生成世界期間**（O-14）：照常寫、照常更新——輸入不因載入而丟（按住的鍵在載入後仍是按住的）；載入畫面要不要理會輸入由作者決定。
