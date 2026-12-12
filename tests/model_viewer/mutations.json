@@ -225,7 +225,7 @@
   },
   {
    "id": "tools-model-roundtrip-layout-accepted",
-   "what": "roundtrip succeeds when the text written differs (the cli variant: run with --build-dir build/target/_build/<cli build>)",
+   "what": "roundtrip succeeds when the text written differs (the gui variant, the default: its executable is in the toolchain output)",
    "guards": [
     "tools-port-declaration 7.7.5 (CLI roundtrip byte for byte)"
    ],
@@ -235,10 +235,10 @@
    "target": "gyo_model_viewer",
    "command": [
     "{cmake}",
-    "-DVIEWER={build}/../../_tools/model_viewer/bin/gyo_model_viewer",
+    "-DVIEWER={build}/../../toolchain/bin/gyo_model_viewer",
     "-DWORK={build}/model-mutation-cli",
     "-DFIXTURES=tests/model_viewer/fixtures",
-    "-DGUI=false",
+    "-DGUI=true",
     "-P",
     "tests/model_viewer/CliTests.cmake"
    ],

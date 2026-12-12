@@ -119,7 +119,7 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 審查修正後（修訂 4 (c) 之前），本機 macOS arm64：
 
 - `ctest -R "gyo_model_viewer|naming"`：gui 變體 5/5、cli 變體 4/4 通過。doctest：`gyo_model_viewer_tests` 46 個 case、471 個斷言；`gyo_model_viewer_gui_tests` 4 個 case、57 個斷言。
-- 突變（`build/target/_build/model-cli`）：18/18 killed。證據：主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/mutations-review-fixes.log`。`tools-model-roundtrip-layout-accepted` 跑 CLI 測試腳本，要用 cli 變體的建置目錄；只在 darwin／linux 跑。
+- 突變（`build/target/_build/model-cli`）：18/18 killed。證據：主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/mutations-review-fixes.log`。`tools-model-roundtrip-layout-accepted` 跑 CLI 測試腳本，那時要用 cli 變體的建置目錄（Linux 重跑後改成用預設變體，見下面），只在 darwin／linux 跑。
 
 修訂 4 (c) 之後，本機 macOS arm64：
 
@@ -138,6 +138,23 @@ L1，第一次（run 48967923282，`aa9b240ce`）：macos-arm64 通過；linux-x
 - 修正後，本機 macOS arm64：gui 變體 5/5、cli 變體 4/4；`gyo_model_viewer_tests` 48 個 case、511 個斷言；改到的標頭裡的突變 `tools-model-doc-version` 1/1 killed。
 
 L1，第二次（run 48975376069，`bf5902e51`）：linux-x64、windows-x64、macos-arm64 全部通過，CI gate 通過。
+
+Linux 完整重跑（D184，`tests/common/mutation/container_run.py`，`docker --context gyo-linux`）：
+
+- 範圍：`plan --scope changed-files`，base `f76de99c0`（和 `origin/gyo2` 的 merge base）。23 條：`tests/model_viewer/mutations.json` 22 條（`gyo_model_viewer_tests` 21、命令型 1），`tests/common/ci/r0b3_mutations.json` 1 條 `ci-broken-release-selection`（本 PR 改了 `config/tools.csv`）。
+- 資源（主會話 12-12 定）：主機上同時有 #498 與 AssetBuilder 的 run。`container_run.py start` 沒有 CPU、記憶體的參數，照 `docker info` 回報的主機大小分配：seed 的並行數＝CPU − 2，一段拿 CPU − 2 與記憶體 − 4 GiB。照預設會吃掉整台主機。所以用包裝程式 `limited_container_run.py`（從 AssetBuilder 卡的那支複製，只改說明）：import `container_run`，只把 `docker info` 的回答換成 4 CPU／8 GiB。送進容器的 `container_run.py` 是 repo 原檔（`tool_sha256` 照記）。結果是 seed 並行 2，一段 `--cpus 2.0 --memory 4g --network none`（`docker inspect` 確認過）。`classify`、`clean` 也經包裝程式跑。
+- 第一次（head `2661114da`）：**NOT VALID**。r0b3 的 1 條 killed；model_viewer 那份的 baseline 失敗（exit 2），22 條沒有結果。原因是命令型突變 `tools-model-roundtrip-layout-accepted` 把 cli 變體的執行檔路徑（`{build}/../../_tools/model_viewer/bin`）寫死了。那個路徑只在我本機另建的 cli 建置成立；容器用 `test` preset，是預設的 gui 變體，沒有那個檔（`help: expected 0, got no such file or directory`）。跑完 `clean`，證據改名留在主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/tools-model-not-valid-1/`。
+- 修正：這條突變改用預設變體的執行檔 `{build}/../../toolchain/bin/gyo_model_viewer`，加 `-DGUI=true`。release 工具的執行檔放在 `${GYO_OUTPUT_ROOT}/toolchain/bin`（`build/cmake/GyoTools.cmake`），從任何 preset 的建置目錄看都是這個相對位置。本機 gui 建置（`build/target/_build/model`）上 baseline 通過，1/1 killed。
+
+改判定的檢證（`tools-model-roundtrip-layout-accepted` 的 `command`）：替換與 `expect` 沒改，但看過結果才改了跑法，所以照五點寫。
+
+1. 原本守的性質：`roundtrip` 寫回的文字和原檔不同時，退出碼是 4（`roundtrip_other_layout`）。
+2. 放寬：`-DGUI=true` 時 `CliTests.cmake` 不跑 `no_command`（gui 變體不帶命令會開視窗）。
+3. 收緊：沒有。
+4. 放寬的那一項仍有別的判定守住：`no_command` 和這條突變守的性質無關；cli 變體的 `gyo_model_viewer.cli`（`-DGUI=false`）照常跑它。突變仍由 `roundtrip_other_layout` 殺掉，`expect` 指的就是這一句。
+5. 根據與證據：`tools-model-not-valid-1/seg0/out/tests_model_viewer_mutations_json.log`（改前的 baseline 失敗）；`tests/model_viewer/CMakeLists.txt` 的 `gyo_model_viewer.cli` 以 `-DGUI=$<STREQUAL:${GYO_TOOL_VARIANT},gui>` 登記，gui 變體的 ctest 本來就是這個跑法。
+
+第二次：（跑完補）
 
 ## 改判定的檢證：兩條突變的 `expect`
 
