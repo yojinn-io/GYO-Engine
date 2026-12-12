@@ -137,7 +137,7 @@ L1，第一次（run 48967923282，`aa9b240ce`）：macos-arm64 通過；linux-x
 - 這不是改判定：沒改任何測試的斷言或突變的 `expect`。
 - 修正後，本機 macOS arm64：gui 變體 5/5、cli 變體 4/4；`gyo_model_viewer_tests` 48 個 case、511 個斷言；改到的標頭裡的突變 `tools-model-doc-version` 1/1 killed。
 
-L1，第二次：（push 之後補）
+L1，第二次（run 48975376069，`bf5902e51`）：linux-x64、windows-x64、macos-arm64 全部通過，CI gate 通過。
 
 ## 改判定的檢證：兩條突變的 `expect`
 
