@@ -135,5 +135,6 @@ Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39b
   - 結果（證據 `gcc-maybe-uninit-probe.md`）：K1 前的樹 0 條；K1 後 1 條。GCC 指的是 `Column<T>::Put` 建新格的暫存 `Cell<UiRootState>`，讀的是它 `optional<UiFailure>` 的搬移。改 `Cell` 的欄位順序、拿掉預設值、建完再設號、先建具名格：都還是 1 條。不建暫存格、在 vector 裡就地建構：0 條。
   - 主會話判（選項 1 的變形）：給 `EntityStore::InsertEntity` 加就地建構的 overload，不另取名，契約不改。實作：`InsertEntity(column, id, args...)` 用 `id` 找位置、留唯一性 assert、`emplace`、再 assert 鍵等於 `id`；收 `T value` 的版本委派給它；`Put` 用 `InsertEntity(cells, id, id, stamp, stamp, std::move(value), ++writeSeq)`（聚合以括號就地建構）。
   - 測試：`EntityStoreTests.cpp` 加一案（就地建構的位置與鍵、重複的鍵 assert、鍵不符 assert）。
-  - 突變：`es-row2-insert-appends`、`we-seq-put-new-zero` 的 find 改寫；新增 `es-row7-insert-in-place-key-unchecked`。GCC_FIX_RESULT
+  - 突變：`es-row2-insert-appends`、`we-seq-put-new-zero` 的 find 改寫；新增 `es-row7-insert-in-place-key-unchecked`。本機（Mac）core 的 ctest 297/297、受影響的突變 6/6 killed（`gcc-fix-*.log`）。
+  - 在 Linux 主機的 gcc-14 上以 `cfda3985c` 重建 `WorldUiModule.cpp.o`、`gyo_kernel`、`gyo_entity_store_tests`：警告 0 條，`gyo_entity_store_tests` 全過。容器用完已刪。
 - 規則對照：L1 該抓到、也抓到了。本機只有 Clang，GCC 的警告與 MSVC 的語法只有 L1 看得到；K1 之後到 R 都沒觸發 L1（draft 推送不跑），所以晚了三個 commit 才發現。下次動 Kernel 的批，第一個 commit 就手動觸發 L1。
