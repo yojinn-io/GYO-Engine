@@ -58,7 +58,7 @@ struct SearchMatch : ItemMatch {
 
 std::vector<K::EntityId> ItemsOf(const PW::Revealed& revealed) {
     std::vector<K::EntityId> items;
-    for (const auto& [root, item] : revealed.items) items.push_back(item);
+    for (const PW::RevealedItem& entry : revealed.items) items.push_back(entry.item);
     return items;
 }
 
@@ -194,7 +194,7 @@ TEST_CASE("world: search: a pack picked up is not dropped in the same step (the 
     press.Press(PW::kPressInteract, true);
     const std::size_t before = match.World().Resource<ItemDriver>()->results.size();
     const PW::Owner* owner = match.World().Get<PW::Owner>(taker);
-    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{taker, owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
+    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
     match.Steer(taker, press);
     const std::uint64_t tick = TickOf(match.World());
     while (TickOf(match.World()) == tick) match.Run(1);

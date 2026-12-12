@@ -38,7 +38,8 @@ struct MoveItemsSystem final {
 [[nodiscard]] K::SystemOptions FixedSystem(std::string name, std::string stage, std::vector<K::OrderTarget> after = {},
                                            bool onServer = false);
 
-// A System of the frame schedule, in the stage, under the condition.
+// A System of the frame schedule, in the stage; with a condition, under it.
+[[nodiscard]] K::SystemOptions FrameSystem(std::string name, std::string stage);
 [[nodiscard]] K::SystemOptions FrameSystem(std::string name, std::string stage, K::ConditionRef condition);
 
 } // namespace object_fps_pvp::world

@@ -61,7 +61,7 @@ struct ItemMatch : PlayedMatch {
         const std::size_t before = World().Resource<ItemDriver>()->results.size();
         for (const auto& [actor, request, op] : asks) {
             const PW::Owner* owner = World().Get<PW::Owner>(actor);
-            World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{actor, owner != nullptr ? owner->userId : actor, 0, request, op});
+            World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{owner != nullptr ? owner->userId : actor, 0, request, op});
         }
         for (int frame = 0; frame < 20 && World().Resource<ItemDriver>()->results.size() < before + asks.size(); ++frame) Run(1);
         const std::vector<PW::ItemRequestResult>& results = World().Resource<ItemDriver>()->results;

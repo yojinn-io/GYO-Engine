@@ -3418,7 +3418,7 @@ void BuildSim(O::WorldSetup& setup) {
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    BuildSimItemRequests(setup, *exchange);
+    BuildItemRequests(setup, exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
@@ -3459,7 +3459,7 @@ void BuildSolo(O::WorldSetup& setup) {
     Mount(write, O::DefaultSchedules::fixed, O::DefaultSchedules::first);
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
-    BuildSoloItemRequests(setup);
+    BuildItemRequests(setup, nullptr);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
