@@ -5,8 +5,8 @@
 // item's own tree goes. The bottom of the item rules: the plans (world/ItemPlans.hpp), the moves (MoveItems), the
 // search (world/Search.hpp) and a reload's rounds read it; none of them walks HeldItems itself.
 //
-// Depth (flecs' ecs_get_depth): the root is the depth it is given (a player 0; a container on the ground 1, where it
-// goes when it is picked up); an item is one deeper than the holder it is in. A tree may go no deeper than
+// Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), a container on the ground's 1, where it goes when it
+// is picked up (OfGround); an item is one deeper than the holder it is in. A tree may go no deeper than
 // kMaxCarriedDepth: an item of height h fits in a holder of depth d when d + h <= kMaxCarriedDepth.
 
 #include "object_fps_pvp/world/Carried.hpp"
@@ -52,12 +52,19 @@ public:
     ItemTree(const GameRules& rules, K::EntityId root, std::span<const sim::EquipmentSlot> own, std::uint32_t depth,
              std::vector<HeldEntry> entries);
 
-    // The root's items, read once down its HeldItems in pre-order: held gives HeldItems, items gives Item and ItemIn,
-    // stacks gives Stack. An item without Item or ItemIn is not in the tree; none more than kMaxCarriedDepth below the
-    // root.
+    // A player's tree, read once down its HeldItems in pre-order: held gives HeldItems, items gives Item and ItemIn,
+    // stacks gives Stack. An item without Item or ItemIn is not in the tree; none deeper than kMaxCarriedDepth.
     template <class Held, class Items, class Stacks>
-    [[nodiscard]] static ItemTree Of(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, K::EntityId root,
-                                     std::span<const sim::EquipmentSlot> own, std::uint32_t depth);
+    [[nodiscard]] static ItemTree OfPlayer(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
+                                           K::EntityId player) {
+        return Of(rules, held, items, stacks, player, rules.slots, 0);
+    }
+    // A container on the ground's tree (definition: the container's, which the rules know), read as OfPlayer's.
+    template <class Held, class Items, class Stacks>
+    [[nodiscard]] static ItemTree OfGround(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
+                                           K::EntityId holder, std::uint32_t definition) {
+        return Of(rules, held, items, stacks, holder, rules.items[definition].container, 1);
+    }
 
     [[nodiscard]] K::EntityId Root() const noexcept { return root_; }
     [[nodiscard]] const std::vector<HeldEntry>& Entries() const noexcept { return entries_; }
@@ -92,6 +99,10 @@ public:
     void Graft(std::vector<HeldEntry> subtree, K::EntityId holder, std::uint32_t slot);
 
 private:
+    template <class Held, class Items, class Stacks>
+    [[nodiscard]] static ItemTree Of(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, K::EntityId root,
+                                     std::span<const sim::EquipmentSlot> own, std::uint32_t depth);
+
     const GameRules* rules_;
     K::EntityId root_;
     std::span<const sim::EquipmentSlot> own_;
@@ -103,9 +114,10 @@ template <class Held, class Items, class Stacks>
 ItemTree ItemTree::Of(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const K::EntityId root,
                       const std::span<const sim::EquipmentSlot> own, const std::uint32_t depth) {
     std::vector<HeldEntry> entries;
-    const auto walk = [&](const auto& self, const K::EntityId holder, const std::uint32_t below) -> void {
+    // at: the depth of the holder's items.
+    const auto walk = [&](const auto& self, const K::EntityId holder, const std::uint32_t at) -> void {
         const HeldItems* list = held.template Get<HeldItems>(holder);
-        if (list == nullptr || below > kMaxCarriedDepth) return;
+        if (list == nullptr || at > kMaxCarriedDepth) return;
         for (const K::EntityId id : *list) {
             const Item* item = items.template Get<Item>(id);
             const ItemIn* place = items.template Get<ItemIn>(id);
@@ -113,10 +125,10 @@ ItemTree ItemTree::Of(const GameRules& rules, const Held& held, const Items& ite
             HeldEntry entry{id, place->slot, *item, std::nullopt, holder};
             if (const Stack* stack = stacks.template Get<Stack>(id)) entry.count = stack->count;
             entries.push_back(entry);
-            self(self, id, below + 1);
+            self(self, id, at + 1);
         }
     };
-    walk(walk, root, 1);
+    walk(walk, root, depth + 1);
     return ItemTree(rules, root, own, depth, std::move(entries));
 }
 

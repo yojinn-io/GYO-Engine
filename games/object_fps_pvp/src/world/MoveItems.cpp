@@ -14,14 +14,11 @@
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
-#include "engine/math/linear/Quaternion.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/SpatialQuery.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
-#include <algorithm>
-#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -109,8 +106,8 @@ ItemTree* SearchedTree(MoveStep& step, const K::EntityId actor) {
     if (holder == 0 || step.changes.taken.contains(holder) || !Searchable(step.rules, step.ground, holder)) return nullptr;
     auto found = step.searched.find(holder);
     if (found == step.searched.end()) {
-        const std::vector<sim::EquipmentSlot>& own = step.rules.items[step.ground.Get<Item>(holder)->definition].container;
-        found = step.searched.emplace(holder, ItemTree::Of(step.rules, step.held, step.items, step.stacks, holder, own, 1)).first;
+        const std::uint32_t definition = step.ground.Get<Item>(holder)->definition;
+        found = step.searched.emplace(holder, ItemTree::OfGround(step.rules, step.held, step.items, step.stacks, holder, definition)).first;
     }
     return &found->second;
 }
@@ -119,10 +116,6 @@ struct MoveOutcome final {
     std::optional<ItemRefusal> refused;
     std::uint32_t left = 0;
 };
-
-// An item leaves the actor's tree (a move or a drop): a weapon's reload stops (a weapon that reloads is the one in hand;
-// declaration 4.3). What the hand does then is SwitchWeapons' (the slot in hand holds no weapon any more).
-void LeavesTree(MoveStep& step, const K::EntityId item) { StopReload(step.timings, item); }
 
 // One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): PlanMove decides, then its
 // effect is written as commands and applied to the step's trees. The actor reaches its own tree and the tree of the
@@ -143,44 +136,66 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     const MovePlan& plan = std::get<MovePlan>(decision);
     ItemTree& from = plan.from == Reached::Own ? own : *searched;
     ItemTree& into = plan.into == Reached::Own ? own : *searched;
-    // The commands (and what only the World tells) first; then the trees; then the counts as the trees have them.
-    K::EntityId made = 0;
-    if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) {
-        step.commands.Insert(place->item, ItemIn{place->holder, place->slot});
-    } else if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
-        auto spawned = step.spawn.New(split->item, ItemIn{split->holder, split->slot});
-        if (!spawned) return Base::Err(std::move(spawned).error());
-        made = *spawned;
-        step.changes.made.insert(made);
-    } else if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) {
-        // Taken off the ground in this step: the sync point applies every remove before every insert, so taking it off
-        // and putting it back in one step would leave it both held and on the ground. Not in the actor's hands until then.
-        if (step.changes.taken.contains(detach->item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};
-        auto place = DropPlace(walls, step.rules, body);
-        if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
-        step.commands.Remove<ItemIn>(detach->item);
-        step.commands.Insert(detach->item, *place);
+    // Taken off the ground in this step: the sync point applies every remove before every insert, so taking it off and
+    // putting it back in one step would leave it both held and on the ground. Not in the actor's hands until then.
+    if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect); detach != nullptr && step.changes.taken.contains(detach->item)) {
+        return MoveOutcome{ItemRefusal::OutOfReach, 0};
     }
-    const std::vector<K::EntityId> joined = ApplyToTree(plan, from, into, made);
-    if (const MoveCount* count = std::get_if<MoveCount>(&plan.effect)) {
-        step.changes.Count(count->onto, *into.Find(count->onto)->count);
-        if (const HeldEntry* left = from.Find(count->from)) {
-            step.changes.Count(count->from, *left->count);
-        } else {
-            step.despawn.Entity(count->from);
-            step.changes.Remove(count->from);
-        }
-    } else if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
-        step.changes.Count(made, *into.Find(made)->count);
-        step.changes.Count(split->from, *from.Find(split->from)->count);
-    }
+    // Each kind of effect, at each of three: the commands (and what only the World tells: a new stack's entity); then the
+    // trees; then what the step keeps, as the trees have it.
+    using Made = Base::Result<K::EntityId, K::KernelError>;
+    Made made = std::visit(
+        EachEffect{[](const std::monostate&) -> Made { return K::EntityId{0}; },
+                   [&](const PlaceItem& place) -> Made {
+                       step.commands.Insert(place.item, ItemIn{place.holder, place.slot});
+                       return K::EntityId{0};
+                   },
+                   [](const MoveCount&) -> Made { return K::EntityId{0}; },
+                   [&](const SplitNew& split) -> Made {
+                       auto spawned = step.spawn.New(split.item, ItemIn{split.holder, split.slot});
+                       if (!spawned) return Base::Err(std::move(spawned).error());
+                       return *spawned;
+                   },
+                   [&](const DetachItem& detach) -> Made {
+                       auto place = DropPlace(walls, step.rules, body);
+                       if (!place) {
+                           return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
+                       }
+                       step.commands.Remove<ItemIn>(detach.item);
+                       step.commands.Insert(detach.item, *place);
+                       return K::EntityId{0};
+                   }},
+        plan.effect);
+    if (!made) return Base::Err(std::move(made).error());
+    const std::vector<K::EntityId> joined = ApplyToTree(plan, from, into, *made);
+    // An item moved or dropped from the actor's own tree stops its reload (a weapon that reloads is the one in hand;
+    // declaration 4.3). What the hand does then is SwitchWeapons' (the slot in hand holds no weapon any more).
+    std::visit(EachEffect{[](const std::monostate&) {},
+                          [&](const PlaceItem& place) {
+                              if (plan.from == Reached::Own) StopReload(step.timings, place.item);
+                          },
+                          [&](const MoveCount& count) {
+                              step.changes.Count(count.onto, *into.Find(count.onto)->count);
+                              if (const HeldEntry* left = from.Find(count.from)) {
+                                  step.changes.Count(count.from, *left->count);
+                              } else {
+                                  step.despawn.Entity(count.from);
+                                  step.changes.Remove(count.from);
+                              }
+                          },
+                          [&](const SplitNew& split) {
+                              step.changes.made.insert(*made);
+                              step.changes.Count(*made, *into.Find(*made)->count);
+                              step.changes.Count(split.from, *from.Find(split.from)->count);
+                          },
+                          [&](const DetachItem& detach) {
+                              if (plan.from == Reached::Own) StopReload(step.timings, detach.item);
+                          }},
+               plan.effect);
     // What goes into the searched holder's tree from the actor's (or is made there) is revealed to it: it knows what it
     // put there (declaration 4.5).
     for (const K::EntityId id : joined) {
         if (plan.into == Reached::Searched) step.players.GetMut<Revealed>(actor)->Add(into.Root(), id);
-    }
-    if (plan.from == Reached::Own && (std::holds_alternative<PlaceItem>(plan.effect) || std::holds_alternative<DetachItem>(plan.effect))) {
-        LeavesTree(step, op.item);
     }
     return MoveOutcome{std::nullopt, plan.left};
 }
@@ -209,7 +224,7 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     // The item's own tree: the one the step keeps while it is searched, else as it is.
     const ItemTree inside = searchedTree != step.searched.end()
                                 ? searchedTree->second
-                                : ItemTree::Of(step.rules, step.held, step.items, step.stacks, target, step.rules.items[item.definition].container, 1);
+                                : ItemTree::OfGround(step.rules, step.held, step.items, step.stacks, target, item.definition);
     const PickupPlan plan = PlanPickup(step.rules, tree, item, count, inside.HeightOf(target));
     if (plan.refused) return;
     std::uint32_t merged = 0;
@@ -277,7 +292,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
     MoveStep step{*rules, held, items, stacks, timings, ground, players, spawn, despawn, commands, weapons, {}, {}};
     const bool playing = info->phase == MatchPhase::Playing && tick->value >= info->startTick;
     for (const auto& [actor, todo] : work) {
-        ItemTree tree = ItemTree::Of(*rules, held, items, stacks, actor, rules->slots, 0);
+        ItemTree tree = ItemTree::OfPlayer(*rules, held, items, stacks, actor);
         for (const Interacted* used : todo.uses) PickUp(step, tree, *used);
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = ledger.Read().record.Find(request.user, request.request)) {

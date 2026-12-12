@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <span>
 #include <string>
+#include <variant>
 
 namespace object_fps_pvp::world {
 
@@ -74,6 +75,22 @@ PickupPlan PlanPickup(const GameRules& rules, const ItemTree& tree, const Item& 
     return plan;
 }
 
+namespace {
+
+// The refusal a place's problem is told as.
+ItemRefusal RefusalOf(const PlaceProblem problem) {
+    switch (problem) {
+    case PlaceProblem::NoSuchSlot: return ItemRefusal::NoSuchSlot;
+    case PlaceProblem::WrongKind: return ItemRefusal::WrongKind;
+    case PlaceProblem::Cycle: return ItemRefusal::Cycle;
+    case PlaceProblem::TooDeep: return ItemRefusal::TooDeep;
+    case PlaceProblem::Taken: return ItemRefusal::SlotTaken;
+    }
+    GYO_UNREACHABLE();
+}
+
+} // namespace
+
 MoveDecision PlanMove(const GameRules& rules, const MoveReach& reach, const ItemOp& op) {
     MovePlan plan;
     const auto refuse = [](const ItemRefusal refusal) { return MoveDecision{refusal}; };
@@ -107,10 +124,8 @@ MoveDecision PlanMove(const GameRules& rules, const MoveReach& reach, const Item
     plan.into = to == Access::Own ? Reached::Own : Reached::Searched;
     const ItemTree& into = to == Access::Own ? reach.own : *searched;
     const std::optional<PlaceProblem> problem = CheckPlace(rules, into, Placing{from.item, op.item, source.HeightOf(op.item)}, op.holder, op.slot);
-    if (problem == PlaceProblem::NoSuchSlot) return refuse(ItemRefusal::NoSuchSlot);
-    if (problem == PlaceProblem::WrongKind) return refuse(ItemRefusal::WrongKind);
-    if (problem == PlaceProblem::Cycle) return refuse(ItemRefusal::Cycle);
-    if (problem == PlaceProblem::TooDeep) return refuse(ItemRefusal::TooDeep);
+    // A taken slot may still take a merge (below); any other problem is refused at once.
+    if (problem && *problem != PlaceProblem::Taken) return refuse(RefusalOf(*problem));
     if (op.kind == ItemOpKind::Split && (!from.count || op.count == 0 || op.count >= *from.count)) return refuse(ItemRefusal::BadCount);
     const HeldEntry* there = into.In(op.holder, op.slot);
     // An item in the slot not revealed to the actor is not touched (not merged onto, nor told of by SlotTaken).
@@ -138,28 +153,31 @@ MoveDecision PlanMove(const GameRules& rules, const MoveReach& reach, const Item
 
 std::vector<K::EntityId> ApplyToTree(const MovePlan& plan, ItemTree& from, ItemTree& into, const K::EntityId made) {
     std::vector<K::EntityId> joined;
-    if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) {
-        if (&from == &into) {
-            HeldEntry* moved = into.Find(place->item);
-            moved->in = place->holder;
-            moved->slot = place->slot;
-            return joined;
-        }
-        std::vector<HeldEntry> moved = from.Take(place->item);
-        for (const HeldEntry& entry : moved) joined.push_back(entry.id);
-        into.Graft(std::move(moved), place->holder, place->slot);
-    } else if (const MoveCount* count = std::get_if<MoveCount>(&plan.effect)) {
-        *into.Find(count->onto)->count += count->count;
-        HeldEntry& left = *from.Find(count->from);
-        *left.count -= count->count;
-        if (*left.count == 0) from.Take(count->from);
-    } else if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
-        *from.Find(split->from)->count -= split->count;
-        into.Add(HeldEntry{made, split->slot, split->item, split->count, split->holder});
-        joined.push_back(made);
-    } else if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) {
-        from.Take(detach->item);
-    }
+    std::visit(EachEffect{[](const std::monostate&) {},
+                          [&](const PlaceItem& place) {
+                              if (&from == &into) {
+                                  HeldEntry* moved = into.Find(place.item);
+                                  moved->in = place.holder;
+                                  moved->slot = place.slot;
+                                  return;
+                              }
+                              std::vector<HeldEntry> moved = from.Take(place.item);
+                              for (const HeldEntry& entry : moved) joined.push_back(entry.id);
+                              into.Graft(std::move(moved), place.holder, place.slot);
+                          },
+                          [&](const MoveCount& count) {
+                              *into.Find(count.onto)->count += count.count;
+                              HeldEntry& left = *from.Find(count.from);
+                              *left.count -= count.count;
+                              if (*left.count == 0) from.Take(count.from);
+                          },
+                          [&](const SplitNew& split) {
+                              *from.Find(split.from)->count -= split.count;
+                              into.Add(HeldEntry{made, split.slot, split.item, split.count, split.holder});
+                              joined.push_back(made);
+                          },
+                          [&](const DetachItem& detach) { from.Take(detach.item); }},
+               plan.effect);
     return joined;
 }
 

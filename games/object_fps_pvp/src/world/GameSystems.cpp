@@ -22,14 +22,19 @@ K::SystemOptions FixedSystem(std::string name, std::string stage, std::vector<K:
     return options;
 }
 
-K::SystemOptions FrameSystem(std::string name, std::string stage, K::ConditionRef condition) {
+K::SystemOptions FrameSystem(std::string name, std::string stage) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::move(stage);
-    mount.conditions.push_back(std::move(condition));
     options.mounts.push_back(std::move(mount));
+    return options;
+}
+
+K::SystemOptions FrameSystem(std::string name, std::string stage, K::ConditionRef condition) {
+    K::SystemOptions options = FrameSystem(std::move(name), std::move(stage));
+    options.mounts.front().conditions.push_back(std::move(condition));
     return options;
 }
 

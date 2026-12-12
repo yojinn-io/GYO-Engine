@@ -343,6 +343,63 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
   - `HeldPlace::depth`／`kind` 在產品程式碼裡沒人讀，只剩測試在讀。
 - 漏斗以外不經 `ItemTree` 的走訪（`PvpWorld.cpp` 三處、`Search.cpp` 的 `rootOf`）：不在宣告 #4 的範圍，只記下。
 
+## B6（2026-12-12）：純淨 Code Review 與修正
+
+### 純淨 Code Review
+
+- 審查者：`pure-code-reviewer`，Opus 5.5／high。宣告第 9.3 節核准用 Opus，和實作者**同模型**。
+- 給的資料只有範圍：`git diff 565a73316..HEAD`。
+- 結果：沒有正確性錯誤，提了 16 項建議。我照「契約要補／該拿掉／只記下」自己分類。
+
+### 本批修了
+
+- **#1 每種 effect 都要處理到**：
+  - `Carry` 和 `ApplyToTree` 的 `get_if` 連鎖改成 `std::visit`，加小型別 `EachEffect`（`ItemPlans.hpp`）。新增一種 effect 時，沒處理到的地方編譯不過。
+  - `Carry` 分成兩次 visit：先寫 commands（與新疊的 entity），再寫步內留下的東西（數量、`made`、停止換彈）。
+  - `PlaceProblem` 轉成 `ItemRefusal` 改用 `RefusalOf` 的 `switch`。
+  - 只做窮舉這一層，沒有改成一個 executor（見 #2、#4）。
+- **#3 建樹的慣例只寫一次**：
+  - `ItemTree::Of` 改成私有，對外只有 `OfPlayer`（根 0）和 `OfGround`（根 1，取定義的容器格）。六個呼叫處都改用它們。
+  - 截斷改用絕對深度（`depth + 1` 起算，超過 `kMaxCarriedDepth` 就停），和 `Places`、`CheckPlace` 用同一條不等式。設計審查 2 也指出過這一點。
+  - 行為差別只在地上容器底下第 8 層：以前會進樹，現在不會。照放入規則做不出這麼深的樹，核心 PvP 也沒有差別。
+  - 新判定 `[tree-max-depth]`。
+- **#6 `LeavesTree`**：名字和行為不符（在自己的樹裡移動也會呼叫），而且只包了一行，所以拿掉，直接在 visit 裡呼叫 `StopReload`。
+- **#11 重複的 builder**：拿掉 B5 新加的 `InFrame`，`FrameSystem` 加不帶條件的版本。
+- **#16 殘留**：`MoveItems.cpp` 沒用到的 `<algorithm>`、`<limits>`、`Quaternion.hpp`，以及 `ItemRequests.cpp` 的 `<string_view>`。
+  - 沒照做的部分：`SendItemResults` 的 `Empty()` 檢查保留。它先用 `Read()` 看，空的時候就不經 `->` 寫入，也就不留變更標記，和 `MoveItems` 的寫法一樣。審查者把它看成多餘，是因為只看程式碼看不出變更偵測的作用。
+  - 沒照做的部分：查詢型別的名字 `PickupHeldQuery`／`PickupInQuery` 沒改。
+
+### 查過，不成立
+
+- **#12「非網路 World 一律假設有 `LocalUser`」**：`RegisterItemRequests` 只經 `RegisterGroundItems`，由 `PvpWorld` 的建置呼叫，而那裡的 `Prepare` 對每個 World 都設 `LocalUser`（`PvpWorld.cpp:2379`）。「非網路＝Local World」也是 `GameSystems.hpp:35-37` 既有的慣例。
+
+### 記下、不改（寫進合併前核准頁，由使用者決定要不要開卡）
+
+- **#2** 撿起不走 plan→apply：`PickupPlan` 用哨兵欄位（`slot == 0`、`left` 有兩種意思），`MovePlan` 用 variant，同一個檔案裡有兩種風格；`CarriedPlacer` 也有自己的合併迴圈。
+- **#4** 步內的數量有三份：樹、`StepChanges::counts`、`Stack`。撿起整個搜尋中的容器後，`searched` 裡那份樹還留著，只靠 `taken` 擋住。審查者建議把步內的樹當成唯一來源（Unit of Work）。
+- 以上兩項會重寫套用的架構，超出本卡核准的範圍（宣告第 4.1 節只要求「規則與套用分開」）。#5、#6 也會隨之變簡單。
+- **#5** 同一步撿起又丟下的件回 `OutOfReach`，是因為同步點先做所有 remove 再做 insert。理由對玩家不實；要改就要讓 commands 按 entity 合併，或給專用的拒絕原因。
+- **#7** 規則層的函式另收一份 `rules`，和樹持有的那份可能不是同一份；未知定義的防衛只在樹裡有。
+- **#8** `DepthOf`／`Within` 的前提（holder 在樹裡）只靠 `CheckPlace` 的檢查順序保證。照 AGENTS §3「誤用不加守衛」，沒有加 Assert。
+- **#9** `ItemPlans.hpp` 經 `ItemRequests.hpp` 帶進 net 與 orchestration 的 header；純型別可以拆到沒有依賴的 header。
+- **#10** 沒有玩家的請求用 actor 0 走一般流程，而且替 entity 0 建一棵空樹。
+- **#13** `BuildItemRequests` 用可為 null 的指標區分 Sim 和 Solo。
+- **#14** `SwitchWeapons` 退回預設武器的分支，重複了「拿出武器」的計算。
+- **#15** `ItemTree` 用平面的 vector，`HeightOf` 約 O(n²)；`SlotItem`、`rootOf` 還是自己走。背包很小，目前不構成問題。
+
+### 測試與突變
+
+- 新判定 `[tree-max-depth]`（`ItemTreeTests.cpp`）。
+- 突變：
+  - `find` 對不上的 6 條，改到新程式的同一處：`pvp-i4m-drop-two-steps`、`pvp-i4m-no-ledger`、`pvp-i4m-plan-flat`、`pvp-i4s-drop-taken`、`i4p-apply-empty-kept`、`i4p-apply-split-whole`。
+  - 新增 3 條：`i4t-of-relative-depth`、`i4p-refusal-cycle-told-deep`、`i4p-move-keeps-reload`。現在共 1113 條。
+  - 相關的 12 條（D184：新增或改過的、`find` 落在改動範圍的、殺它的測試被改到的）：12／12 killed（`b6_mutations.log`）。
+
+### 驗證
+
+- 建置：沒有錯誤也沒有警告。world 測試 325／325，client 測試 215／215；`ctest -L "cpu|shader" -j4` 318／318（`b6_ctest.log`）。
+- 核心 PvP：一般輸出和 B0 逐位元組相同，`--report --check` 和 `core_b4_report_accepted.txt` 逐位元組相同（`core_b6.txt`、`core_b6_report.txt`）。
+
 ## 下一步
 
-B6：純淨 Code Review 與修正、完整突變（背景）、L1 三平台、dev_log 收尾。
+B6 後半：ctest 全跑、完整突變（背景）、L1 三平台、合併前核准頁、dev_log 收尾。

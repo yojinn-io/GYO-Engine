@@ -13190,7 +13190,7 @@
     "inventory-i4-move-declaration 4.3.4, 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "        step.commands.Insert(detach->item, *place);\n",
+   "find": "                       step.commands.Insert(detach.item, *place);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: conservation*",
@@ -13216,8 +13216,8 @@
     "inventory-i4-move-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "            moved->in = place->holder;\n            moved->slot = place->slot;\n",
-   "replace": "            (void)moved;\n",
+   "find": "                                  moved->in = place.holder;\n                                  moved->slot = place.slot;\n",
+   "replace": "                                  (void)moved;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: in one step each request sees*",
    "expect": "pvp-i4m-ledger"
@@ -13294,7 +13294,7 @@
     "inventory-i4-move-declaration 4.4, 4.8"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
-   "find": "            self(self, id, below + 1);\n",
+   "find": "            self(self, id, at + 1);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload takes from the stacks on the body first*",
@@ -14596,8 +14596,8 @@
     "inventory-i4-search-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "        if (step.changes.taken.contains(detach->item)) return MoveOutcome{ItemRefusal::OutOfReach, 0};\n",
-   "replace": "",
+   "find": "detach != nullptr && step.changes.taken.contains(detach->item)) {",
+   "replace": "detach != nullptr && false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a pack picked up is not dropped*",
    "expect": "pvp-i4s-drop-taken"
@@ -14752,7 +14752,7 @@
     "item-funnel-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "        if (*left.count == 0) from.Take(count->from);\n",
+   "find": "                              if (*left.count == 0) from.Take(count.from);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove's effects*",
@@ -14765,7 +14765,7 @@
     "item-funnel-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "        *from.Find(split->from)->count -= split->count;\n",
+   "find": "                              *from.Find(split.from)->count -= split.count;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove's effects*",
@@ -14848,6 +14848,45 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: the codecs read back*",
    "expect": "pvp-i4s-wire-sorted"
+  },
+  {
+   "id": "i4t-of-relative-depth",
+   "what": "a tree is cut kMaxCarriedDepth below its root, not at kMaxCarriedDepth from depth 0",
+   "guards": [
+    "item-funnel-refactor-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
+   "find": "    walk(walk, root, depth + 1);",
+   "replace": "    walk(walk, root, 1);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: Of reads*",
+   "expect": "tree-max-depth"
+  },
+  {
+   "id": "i4p-refusal-cycle-told-deep",
+   "what": "a cycle is told as TooDeep",
+   "guards": [
+    "item-funnel-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "    case PlaceProblem::Cycle: return ItemRefusal::Cycle;",
+   "replace": "    case PlaceProblem::Cycle: return ItemRefusal::TooDeep;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item plans*",
+   "expect": "plan-cycle"
+  },
+  {
+   "id": "i4p-move-keeps-reload",
+   "what": "a weapon moved from the actor's own tree goes on reloading",
+   "guards": [
+    "item-funnel-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "                              if (plan.from == Reached::Own) StopReload(step.timings, place.item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: the weapon in hand moved away or dropped*",
+   "expect": "pvp-i4m-s6"
   }
  ]
 }

@@ -86,7 +86,7 @@ template <class Held, class Items, class Stacks>
 std::vector<K::EntityId> RoundStacks(const GameRules& rules, Held& held, Items& items, Stacks& stacks, const K::EntityId holder,
                                      const std::string& caliber) {
     std::vector<K::EntityId> found;
-    const ItemTree tree = ItemTree::Of(rules, held, items, stacks, holder, rules.slots, 0);
+    const ItemTree tree = ItemTree::OfPlayer(rules, held, items, stacks, holder);
     for (const HeldEntry* entry : tree.InPlaceOrder()) {
         if (!entry->count || entry->item.definition >= rules.items.size()) continue;
         const std::optional<std::string>& ammo = rules.items[entry->item.definition].ammoCaliber;

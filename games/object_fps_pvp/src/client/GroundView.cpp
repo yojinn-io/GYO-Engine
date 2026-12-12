@@ -79,8 +79,8 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
             shown.search = PW::EStartsSearch(definition, world.Get<PW::Searching>(own), id);
             // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
             // container's contents is sent).
-            const auto tree = PW::ItemTree::Of(*rules, world, world, world, own, rules->slots, 0);
-            const auto lying = PW::ItemTree::Of(*rules, world, world, world, id, definition.container, 1);
+            const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
+            const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
             shown.fits = !PW::PlanPickup(*rules, tree, *item, shown.count, lying.HeightOf(id)).refused;
         }
         ground.push_back(std::move(shown));

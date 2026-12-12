@@ -103,6 +103,13 @@ struct DetachItem final {
     K::EntityId item = 0;
 };
 using MoveEffect = std::variant<std::monostate, PlaceItem, MoveCount, SplitNew, DetachItem>;
+// One function for each kind of MoveEffect, for std::visit: a kind no function takes does not compile.
+template <class... Each>
+struct EachEffect final : Each... {
+    using Each::operator()...;
+};
+template <class... Each>
+EachEffect(Each...) -> EachEffect<Each...>;
 
 // What a request does: its effect, the trees the item comes from and goes into, and left (a merge: the count that did
 // not go).

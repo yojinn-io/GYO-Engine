@@ -32,7 +32,7 @@ TEST_CASE("world: item tree: Of reads a player's tree once, each item in its rea
     const K::EntityId nails = match.Put(*PW::FindItem(rules, "nail_ammo"), inner, 1, 30);
     match.Run(2);
     K::World& world = match.World();
-    const PW::ItemTree tree = PW::ItemTree::Of(rules, world, world, world, player, rules.slots, 0);
+    const PW::ItemTree tree = PW::ItemTree::OfPlayer(rules, world, world, world, player);
     REQUIRE(tree.Entries().size() == 3);
     REQUIRE_MESSAGE(tree.Find(pack)->in == player, "[tree-real-holder] the pack is in the player itself, by its id");
     REQUIRE_MESSAGE(tree.Find(inner)->in == pack, "[tree-real-holder] the pouch in the pack");
@@ -53,9 +53,20 @@ TEST_CASE("world: item tree: Of reads a player's tree once, each item in its rea
     const K::EntityId lying = match.Lay(*PW::FindItem(rules, "pack_basic"), {7.5F, 0.0F, 6.0F});
     const K::EntityId inside = match.Put(*PW::FindItem(rules, "nail_ammo"), lying, 1, 5);
     match.Run(2);
-    const PW::ItemTree ground = PW::ItemTree::Of(rules, world, world, world, lying, rules.items[*PW::FindItem(rules, "pack_basic")].container, 1);
-    CHECK_MESSAGE((ground.DepthOf(lying) == 1 && ground.DepthOf(inside) == 2), "[tree-depth] a root starts at the depth it is given");
+    const PW::ItemTree ground = PW::ItemTree::OfGround(rules, world, world, world, lying, *PW::FindItem(rules, "pack_basic"));
+    CHECK_MESSAGE((ground.DepthOf(lying) == 1 && ground.DepthOf(inside) == 2), "[tree-depth] a container on the ground starts at 1");
     CHECK(ground.Find(inside)->in == lying);
+    // No deeper than kMaxCarriedDepth, counted from the root's depth: below a container on the ground, one level fewer
+    // than below a player.
+    const std::uint32_t packDefinition = *PW::FindItem(rules, "pack_basic");
+    const K::EntityId deep = match.Lay(packDefinition, {7.5F, 0.0F, 7.5F});
+    std::vector<K::EntityId> chain;
+    K::EntityId holder = deep;
+    for (std::uint32_t at = 2; at <= PW::kMaxCarriedDepth + 1; ++at) chain.push_back(holder = match.Put(packDefinition, holder, 1));
+    match.Run(2);
+    const PW::ItemTree deepTree = PW::ItemTree::OfGround(rules, world, world, world, deep, packDefinition);
+    CHECK_MESSAGE(deepTree.Find(chain[chain.size() - 2]) != nullptr, "[tree-max-depth] an item at kMaxCarriedDepth is in the tree");
+    CHECK_MESSAGE(deepTree.Find(chain.back()) == nullptr, "[tree-max-depth] one deeper is not");
 }
 
 TEST_CASE("world: item tree: a subtree taken from one tree joins another by its top item alone") {

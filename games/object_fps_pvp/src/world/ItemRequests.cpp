@@ -7,7 +7,6 @@
 #include "engine/net/Replication.hpp"
 
 #include <string>
-#include <string_view>
 #include <utility>
 
 namespace object_fps_pvp::world {
@@ -66,17 +65,6 @@ K::SystemResult AskLocalItemRequests(K::MessageReader<ItemRequest> requests, K::
     return {};
 }
 
-// A System in the frame schedule's stage, with no condition.
-K::SystemOptions InFrame(std::string name, const std::string_view stage) {
-    K::SystemOptions options;
-    options.name = std::move(name);
-    K::Mount mount;
-    mount.schedule = std::string(GYO::Engine::Orchestration::DefaultSchedules::frame);
-    mount.stage = std::string(stage);
-    options.mounts.push_back(std::move(mount));
-    return options;
-}
-
 // Every World, Main/Update: the results waiting in the outbox, in order.
 K::SystemResult SendItemResults(K::ResMut<ItemRequestLedger> ledger, K::MessageWriter<ItemRequestResult> results) {
     if (ledger.Read().outbox.Empty()) return {};
@@ -129,10 +117,10 @@ void RegisterItemRequests(GYO::Engine::Orchestration::WorldSetup& setup) {
     } else {
         // After Main/Update, where the own Client sends: the request reaches the next fixed step, in the frame it was
         // asked (the fixed step runs before Main/Update).
-        r.AddSystem<&AskLocalItemRequests>(InFrame("AskLocalItemRequests", GYO::Engine::Orchestration::DefaultSchedules::postUpdate));
+        r.AddSystem<&AskLocalItemRequests>(FrameSystem("AskLocalItemRequests", std::string(GYO::Engine::Orchestration::DefaultSchedules::postUpdate)));
     }
     // SendItemResults at every end (a Client's outbox stays empty: it carries nothing out).
-    r.AddSystem<&SendItemResults>(InFrame("SendItemResults", GYO::Engine::Orchestration::DefaultSchedules::update));
+    r.AddSystem<&SendItemResults>(FrameSystem("SendItemResults", std::string(GYO::Engine::Orchestration::DefaultSchedules::update)));
 }
 
 } // namespace object_fps_pvp::world

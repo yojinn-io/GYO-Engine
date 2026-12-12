@@ -86,9 +86,8 @@ using HolderBoxes = K::Query<K::Read<P::Collider>, K::Read<T::Transform>>;
 // The holder's items in the order the search reveals them (a container on the ground: its definition's slots).
 std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchGroundQuery& ground, const PickupHeldQuery& held, const PickupInQuery& items,
                                  const K::Query<K::Read<Stack>>& stacks, const K::EntityId holder) {
-    // The holder's depth when it is picked up (MoveItems reads its tree the same way).
-    const std::vector<sim::EquipmentSlot>& own = rules.items[ground.Get<Item>(holder)->definition].container;
-    return SearchOrderOf(rules, ItemTree::Of(rules, held, items, stacks, holder, own, 1));
+    // Read as MoveItems reads it.
+    return SearchOrderOf(rules, ItemTree::OfGround(rules, held, items, stacks, holder, ground.Get<Item>(holder)->definition));
 }
 
 // The first of the holder's items not revealed to the searcher yet (0: none).
