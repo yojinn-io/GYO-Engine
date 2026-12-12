@@ -23,7 +23,8 @@
 | T1a | 已合併（PR #477，2026-12-10，`84d6d2667`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log） |
 | T1b | PR #487、L1 三平台過、toolchain 列三平台過；已合併（#487、`6b677411f`，2026-12-11） | 12-10 主會話轉來開工。<br>寫完：視窗、`gui` 預設變體、`release=true`、`checks.json`。<br>**授權告示**：使用者 12-11 選 A（第 7.5 節）；修訂 3 改成「檔不在只警告」（`v8-arch-gyo2-1211-license-missing-warns`）。<br>審查：設計審查（blocker 0、should 2、nit 7）與純粹 Code Review（Opus，15 點）都做完，處理見第 7.4 節的表。<br>本機（Intel macOS）：ctest 317 全過（doctest 43 案、GUI 3 案），合併 gyo2 後 318；突變 21/21 killed。<br>CI：L1 run 48599353463 三平台過，和 T1a 的時間差在 ±4 分鐘內（dev_log）；package-trial run 48599345603（手動，repo 沒有 `package` label）toolchain 列三平台過。<br>分類與偏離見第 7.4 節 |
 | T2 | 已合併（#490、`4ca33b1f6`，2026-12-12） | 12-11 主會話轉來「開始 T2」。<br>寫完：編輯核心（`51bb54f49`）、`plugins/imgui_tool_window`（原名 `tool_shell`；audio_editor 改用）、`gui` 預設變體、`release=true`、`checks.json`、README（鍵表）。<br>審查：設計審查（blocker 0、should 3、nit 8）；純粹 Code Review 的共用 plugin 用 Fable、voxel＋audio 用 Opus，都沒有 blocker；處理見第 7.6 節的表。工具控制器記成 T5 的第一步。<br>本機（Intel macOS）：ctest 326 全過；突變：共用 plugin 8/8、voxel 60/60、audio 40/40 killed。<br>共用 plugin 先以 `plugins/tool_shell` 提交；使用者 12-11 定名 `imgui_tool_window`（HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`），同一 PR 改名搬到 `plugins/imgui_tool_window/`，突變 ID 改成 `tools-window-*`，用詞表 4.1 的 Plugin 列補通用規則。<br>CI：L1 run 48647801680 三平台全綠（linux-x64、macos-arm64、windows-x64）；改名後 run 48743975953 三平台全綠 |
-| T3～T5 | 未開始 | — |
+| T3 | 子批宣告（第 7.7 節）交主會話；Q-T3 待使用者定；draft PR | 12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）。基底 `origin/gyo2` `8dee674cb`。估時改 20～28 h（第 7.7.6 節）。核准前不寫程式 |
+| T4～T5 | 未開始 | — |
 
 ---
 
@@ -231,7 +232,7 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 | 片段播放、時間軸 | `:812`；`Playback.cpp` | 邏輯照搬；取樣用 `model` 的 `Animation` |
 | 事件編輯（新增、在播放頭加、刪、復原、關閉） | `:723-900`；`EventDocument`、`EventHistory` | 照搬 |
 | 事件聲音（新、存、另存、刪） | `:439-550`；`EventSoundFiles.cpp` | 照搬邏輯；試聽走 `sdl_audio` |
-| `gyo.anim_events`（v2）、`gyo.event_sounds` 的讀寫 | master 在 Engine（`M:engine/model/…/AnimationEvents.hpp:18-41`）與 framework | **改寫**：gyo2 這兩個格式的讀者是遊戲，解析寫在 `ClientWorld.cpp` 裡、不是可呼叫的函式（`games/object_fps_pvp/src/client/ClientWorld.cpp:2607-2608`、`:2680-2690`、`:2706`）。照 P6，**工具自己持有寫法＋對齊測試**，不搬進 Engine（卡片判，L-5）。fixture **複製**到 `tests/model_viewer/fixtures/`（註明來源路徑與複製時的 commit），不直接讀 `assets/object_*`——刪掉遊戲不弄壞工具的測試（AGENTS §1.8）。格式的 owner 照 P14 對照：沒有 plugin 讀它，今天唯一的讀者是遊戲，所以**格式改版由改遊戲讀法的那張卡在同一變更更新 model_viewer 的寫法與 fixture**（對齊測試只抓得到 fixture 沒更新，抓不到遊戲改了讀法，所以要靠這條分工）；要不要登記成跨組件規則交主會話（第 13.3 節） |
+| `gyo.anim_events`（v2）、`gyo.event_sounds` 的讀寫 | master 在 Engine（`M:engine/model/…/AnimationEvents.hpp:18-41`）與 framework | **改寫**：gyo2 這兩個格式的讀者是遊戲，解析寫在 `ClientWorld.cpp` 裡、不是可呼叫的函式（`games/object_fps_pvp/src/client/ClientWorld.cpp:3924-3925`、`:4026-4079`；`games/object_fps_pvp/src/present/SoundCues.cpp:130-151`；12-12 依 `8dee674cb` 更新行號）。照 P6，**工具自己持有寫法＋對齊測試**，不搬進 Engine（卡片判，L-5）。fixture **複製**到 `tests/model_viewer/fixtures/`（註明來源路徑與複製時的 commit），不直接讀 `assets/object_*`——刪掉遊戲不弄壞工具的測試（AGENTS §1.8）。格式的 owner 照 P14 對照：沒有 plugin 讀它，今天唯一的讀者是遊戲，所以**格式改版由改遊戲讀法的那張卡在同一變更更新 model_viewer 的寫法與 fixture**（對齊測試只抓得到 fixture 沒更新，抓不到遊戲改了讀法，所以要靠這條分工）；要不要登記成跨組件規則交主會話（第 13.3 節） |
 | 新事件檔、新事件聲音檔登記進 catalog（type `text`） | `M:src/EventFiles.cpp:83-126` | 改寫（Q4＝A，新增或更新的語意同第 5.1 節）。批次表「catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）…」那列不準：model_viewer 也寫 catalog |
 | `measure-preview` | `PreviewMeasure.cpp` | 不帶（量測工具，要時再帶） |
 
@@ -581,6 +582,103 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | 純粹（voxel）第 12 點：測試名帶 W1～W7 | 不改：master 的名字（照搬列），對照 master 用 |
 | 設計 N8：tool_shell 的位置 | 使用者 12-11 定：改名 `imgui_tool_window`、放 `plugins/imgui_tool_window/`（獨立 target；HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`） |
 
+### 7.7 T3：子批宣告（model_viewer；卡片判，可推翻；第 3 點的 Q 要使用者定）
+
+2026-12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）。基底 `origin/gyo2` `8dee674cb`（含 #490、#473）。這一節是動工前的子批宣告：第 3 點的 Q 定了、主會話轉來核准才實作。實作者、審查者 Opus／high；純粹 Code Review 照第 6 節的表用 Fable／high（寫兩個資料格式與 catalog，屬上段）。
+
+#### 7.7.1 前提事實（照 `origin/gyo2` 與 `origin/master` 的原始碼查過）
+
+1. **Engine 沒有這兩個格式的讀法**：`engine/modules/model` 只有 `Animation`、`FbxLoader`、`Mask`、`ModelData`、`Retarget`、`Tangents`；讀者是遊戲。`gyo.anim_events` 在 `games/object_fps_pvp/src/client/ClientWorld.cpp:3924-3925`、`:4026-4054`，`gyo.event_sounds` 在 `:4055-4079` 與 `games/object_fps_pvp/src/present/SoundCues.cpp:130-151`（`ParseEventSound`）。第 5.3 節與 L-5 原本引的 `:2607-2608`、`:2680-2690`、`:2706` 已過時，本次一起改。
+2. **master 寫 v1，遊戲讀 v2**（`M:engine/model/include/engine/model/AnimationEvents.hpp:19`；`ClientWorld.cpp:3925`、`SoundCues.cpp:27`）。逐欄的差：
+   - `gyo.anim_events` v2：`clips` 是陣列，每條 `{model_asset_id, clip, events:[{seconds, event}]}`；最上層沒有 `model_asset_id`（master 有）；遊戲把 `seconds` 讀成 float（`:4051`），只認 `magazine_in`（`:4050`）。出貨的檔：`assets/object_fps_pvp/weapons/{nailer_v2,patchwood_ak}/viewmodel/viewmodel.anim_events.json`。
+   - `gyo.event_sounds` v2：每個事件 `{sound_asset_id, sync_seconds（可省略、≥ 0）, gain（[0, 4]）, group（必填）}`（`SoundCues.cpp:141-145`）；master 是 `sync_seconds` 必填、`gain` [0, 8]、沒有 `group`、欄位剛好那幾個。`animation_events_asset_id` 遊戲不讀。事件名不必是動畫事件（出貨的檔有 `shoot`，`ClientWorld.cpp:4078`）——master 的「事件名必須在 anim_events 裡」會拒絕現在出貨的檔。
+3. **模型**：catalog 的 type `"model"`（`engine/modules/model/include/engine/model/ModelData.hpp:215-218`），用 `FbxLoader::ParseSettings`＋`Load` 讀（`FbxLoader.hpp:86-91`）；條目的 `settings` 要照讀（動畫模型是 `{"meshes": false, "textures": false}`）。內容根只能整份讀（`engine/modules/asset/include/engine/asset/Catalog.hpp:114-116` 的 `ReadContent`），CLI 照 T1a 改 `--content`。
+4. **遊戲把動畫與網格分成兩個模型**：anim_events 指的是只有骨架的動畫模型（`viewmodel.anim_events.json:6`），網格在另一個模型。master 的 viewer 只播模型自己的 clip，用 gyo2 的資料只會看到骨架。Engine 已有 `Model::BindByName`＋`Retarget`（`Retarget.hpp:65`、`:96`），不必改 Engine 就能把 clip 套到網格模型上。
+5. **預覽**：有骨架動畫的模型今天就畫得出來——`Mesh3d.model` 帶自己持有的 `ModelData`、實體掛 `SkinPose`（`engine/modules/render/include/engine/render/Drawables.hpp:456-480`、`:607-610`），mesh_render 在 CPU 蒙皮（`engine/modules/mesh_render/src/MeshRenderModule.cpp:151-158`）。預覽照 T2：相機畫進 render target、`ImGui::Image`。Engine 沒有線段圖元，骨架用工具自己建的細方塊網格畫。
+6. **時間**：Model API 是 float 秒（`Animation.hpp:44`、`:92`）；`Model::CrossedEvents` 的區間是 `[from, to)`，master 是 `(previous, current]`（`M:engine/model/include/engine/model/Animation.hpp:67-69`）。用 Engine 的，偏離寫進測試的理由。
+7. **catalog 登記的程式只在 audio_editor**：`PlanRegistration`／`EditCatalogText`（`tools/audio_editor/include/audio_editor/Registration.hpp:36-49`），在 `namespace audio_editor`、編進 `gyo_audio_editor_core`。model_viewer 要的是同一份機制（type `"text"`，新增或更新）。
+8. **試聽**：audio_editor 的 `PreviewPlayer` 一次只放一個聲音（`tools/audio_editor/src/PreviewPlayer.cpp:14-21`），model_viewer 要照時間排多個；照它的做法用 `Submitter::Play`／`Stop`（`engine/modules/audio/include/engine/audio/Mixer.hpp:159-171`），聲音用 `WavLoader`（48 kHz PCM16）。
+9. **shell 卡 #497**：`engine/modules/shell` 還在 draft PR（第 1～4 步），第 5、6 步要改 `tools/audio_editor`（`Editor` 改回傳 `Result`、`Main.cpp`、CMake）與 `tools/voxel_map_editor`。
+
+#### 7.7.2 卡片判（可推翻）
+
+| # | 判了什麼 | 根據 |
+|---|---|---|
+| M-1 | **寫 v2**（遊戲讀的版本），不寫 master 的 v1。fixture 從出貨的兩份檔複製到 `tests/model_viewer/fixtures/`（註明來源路徑與 commit） | 第 5.3 節、L-5；前提 2 |
+| M-2 | **檢查照讀者，加上編輯器自己的不變量**：拒絕遊戲會拒的（版本、結構、`gain` [0, 4]、`sync_seconds` ≥ 0、`group` 非空、`sound_asset_id` 非空、秒數有限）；編輯器自己的（事件在 clip 長度內、同 clip 內照秒數排、clip 存在於指名的模型）在開檔與存檔時查。**不帶** master 的「event_sounds 的事件名必須是動畫事件」（會拒絕出貨的 `shoot`）、名字長度 64 與字元集（遊戲不查；要加交主會話） | 前提 1、2；記憶 engine-not-tool-duties（工具持有寫法＋對齊測試） |
+| M-3 | `group` 不驗證是不是遊戲 `audio/sfx.json` 裡的 group（那是遊戲的設定，讀它等於工具認得遊戲；AGENTS §1.7）。介面上給同一份檔裡已用過的 group 當候選，可自由輸入 | 前提 2 |
+| M-4 | 登記照第 5.3 節的「新增或更新」（Q4＝A，語意同第 5.1 節）；master 的「已登記就拒絕」（`M:tools/model_viewer/src/EventFiles.cpp:90-94`）改判定 | 已核准的第 5.3 節；〈後續小事〉第 327 列 |
+| M-5 | 預覽：開一個模型看它的 clip（同 master）；**另外可選一個「顯示用的網格模型」**，用 `BindByName`＋`Retarget` 把選中的 clip 套上去（第 1 節的例子「選武器的模型、播 Reload」用 gyo2 的資料非這樣不可）。骨架開關畫細方塊 | 前提 4、5 |
+| M-6 | 時間用 Engine 的 float 與 `Model::CrossedEvents`；事件的秒數在檔裡照編輯的 double 寫（最短表示），不捨入到幀 | 前提 6；突變 `tools-model-time-rounded` |
+| M-7 | **T3 不接 shell 的操作表**：`shell` 還沒合併，接了要等 #497 而且和它的第 5、6 步搶 audio_editor 的檔。核心照 #497 的形寫（文件型別＋回傳 `Result` 的操作函式，GUI 與 CLI 都呼叫它們），#497 合併後接表是機械的；登記〈後續小事〉「model_viewer 的操作表（#497 合併後）」 | 前提 9；主會話 12-12 要求在子批宣告寫明 |
+| M-8 | `cli` 變體的 `window` 照 T2 回 2（master 是 3）；`measure-preview` 不帶 | 第 7.6 節第 6 點；第 5.3 節 |
+
+#### 7.7.3 待使用者定
+
+**Q-T3　audio_editor 和 model_viewer 共用的 catalog 登記程式放哪？**
+
+兩個工具要同一份「在內容根登記一條（新增或更新），catalog 其他位元組不動」的程式（前提 7）。使用者 12-11 已定「工具之間可以共用函式庫」（HANDOFF `v8-arch-gyo2-1211-tool-shell-command-layer` (a)），但用詞表的位置規則只寫了「建在 Plugin 上的共用件」；這份是建在 `asset` Module 上、只有工具用的，規則沒涵蓋。
+
+| 選項 | 做法 | 取捨 |
+|---|---|---|
+| **A（推薦）** 工具側的共用函式庫 `tools/asset_registration/`（只有函式庫，不進 `config/tools.csv`），audio_editor 與 model_viewer 都連它 | 從 audio_editor 搬出 `Registration`（改自己的 namespace 與錯誤型別），audio_editor 改用它 | 合「Engine 不承擔工具職能」與 Q4＝A（排版是工具的知識）；位置比照用詞表的規則「和它建在其上的東西並排、用它的名字開頭」，只是放在 tools 側。要在用詞表補一句「建在 Module 上、只有工具用的共用件放 `tools/<Module 名>_…/`」。會改 audio_editor 的檔（和 #497 第 5 步同一批檔，見下） |
+| B 放進 `asset` Module | `asset` 加「保留排版的新增或更新一條」；哪一份 catalog、拒絕規則留在工具 | 成熟引擎常把資產寫入放在引擎（Godot `ResourceSaver`、Unity `AssetDatabase`）；但推翻 Q4＝A 的「不動 Engine」，Engine 多一份工具才用的知識 |
+| C model_viewer 複製一份 | 不動 audio_editor | 不碰 #497 的檔；但兩份會各自走樣，違反 P13（兩個以上產品同樣做法先共用） |
+
+不列「model_viewer 連 audio_editor 的函式庫」：刪掉 audio_editor 會弄壞 model_viewer（AGENTS §1.8）。
+
+**和 #497 的重疊（主會話要求先回報）**：選 A 或 B，T3 都要改 `tools/audio_editor` 的 `CMakeLists.txt`、`Registration.*`（搬走或改呼叫）、`SoundExport.cpp`／`Editor.cpp`／`Main.cpp` 的 include 與呼叫；#497 第 5 步也改 `Editor`、`Main.cpp`、CMake。卡片建議：T3 把搬移放在**最後一個 commit**、只做機械式的搬移與改名，哪邊先合併另一邊就 merge `gyo2` 解衝突（各自的測試照跑）；要排先後由主會話定。
+
+#### 7.7.4 master 測試的分類（第 7.2 節的表，T3 份；設計審查的輸入）
+
+master 出處：`M:tests/model_viewer/`。doctest 33 個（Core 14、EventEditing 6、Playback 5、EventSounds 8），CLI 1 個 ctest（16 次 `check()`＋2 個檔案判定），GPU smoke 1、依賴守衛 1、守衛的 selftest 1、h7_scan 1。
+
+| master 的測試 | 分類 | 理由／gyo2 的做法 |
+|---|---|---|
+| Core：寫出的事件讀回相同、逐欄相等、手寫檔逐位元組寫回、-0.0 保留／非有限值拒絕 | 改判定 | 改成 v2（M-1）；讀回用工具自己的讀法＋從出貨檔複製的 fixture；拒絕改由工具判（M-2） |
+| Core：Engine 決定拒絕什麼、路徑指到出錯的值 | 改判定 | 規則照 M-2；路徑改成 v2 的 `clips[0].events[0].seconds` |
+| Core：編輯保持順序、clip 失去最後一個事件就刪掉；只寫開著的檔、檔被別人改過拒絕；只改那一個事件；catalog 寫不了時新檔留著不登記 | 照搬 | `FileStamp`／`ProbeFileStamp`（`engine/core/io/include/engine/io/helpers/UserFiles.hpp:11-25`） |
+| Core：拒絕別的模型的事件、綁不上的事件 | 改判定 | v2 每條 clip 各指一個模型；「綁得上」用 `ModelData::FindClip` 與 `duration` 判 |
+| Core：新事件檔寫出並登記成 text、拒絕的不寫 | 改判定 | 「已登記的 id」改成更新（M-4）；登記走共用的程式（Q-T3） |
+| Core：`DescribeModel`；ufbx 讀 fixture | 照搬 | 資料改讀 `ModelData`；「1 tracks」在 gyo2 的 bake 下的數目實作時確認，不同就照實改判定並寫理由 |
+| Core：掛載的內容列出模型與指名它的事件檔 | 改判定 | `ReadContent`＋type `"model"`；事件檔照 v2 每條 clip 的 `model_asset_id` 找 |
+| EventEditing E1～E4（移動重排、undo／redo、同一時間不算一步、復原名字、拖曳夾在兩端、越過時亮一次） | 照搬 | E1、E3 的「Engine 接受／拒絕」改成工具的檢查；E4 改呼叫 `Model::CrossedEvents`（前提 6；這個測試的端點沒有落在事件上，判定值不變） |
+| Playback V1、V3（取樣、速度、loop／clamp／pause、沒有 clip 時是靜止姿勢、開檔失敗不留舊模型） | 照搬 | `SampleClip`＋`ComputeModelSpace`、`RestPose`；測試準備改寫 `content.json` |
+| EventSounds S1：開了不改就存逐位元組相同；拒絕的規則；檔被改過 | 改判定 | v2（`group`、可省略的 `sync_seconds`、gain [0, 4]）；`ChangedOnDisk` 照搬 |
+| EventSounds S2：聲音開始時間逐位元等於公式 | 改判定 | gyo2 沒有 Engine 的公式；照遊戲的（`ClientWorld.cpp:1217` 的 `eventAt`＋`SoundCues.cpp:160-166` 的 `StartOf`）由工具持有，測試把遊戲的公式寫成期望值（對齊） |
+| EventSounds S3、S2 的 loop／停止與重送／提前與延遲 | 照搬 | 純邏輯 |
+| EventSounds：新事件聲音檔只在通過檢查時寫出並登記 | 改判定 | 同 Core 的登記 |
+| PreviewSmoke（離屏畫出、讀回、換尺寸） | 不帶 | 離屏讀回不帶（P5，第 12 節）；「沒有模型時只有背景」「只有骨架時畫骨頭」改寫進新的 GUI smoke（render target、`Mesh3d` 的數目、`SkinPose`） |
+| CLI：`help`、用法錯（沒有命令、未知命令、缺必填、重複選項、多餘參數）、`models`、`info`、`roundtrip`、內容根沒被寫 | 照搬 | 選項改 `--content`；結束碼同 master 與 audio_editor（0／2／3／4） |
+| CLI：`info` 的事件數、Engine 的拒絕理由；`roundtrip` 逐位元組；`roundtrip_late` 回 4 且檔不變 | 改判定 | v2；拒絕理由由工具給 |
+| 依賴守衛、它的 selftest、`h7-hosts.json`／h7_scan | 不帶 | 同第 7.3、7.6 節：依賴由 `project.json` 與建置的登記決定；AGENTS §3 不加防誤用的守衛 |
+| `fixtures/animated_triangle.fbx` | 照搬 | 另加從遊戲複製的 v2 fixture（M-1） |
+
+#### 7.7.5 判定與突變
+
+- 第 7.2 節 T3 的判定：v2 的兩個格式用複製的 fixture 讀→寫→讀一致、逐位元組寫回。
+- 新增的判定：網格模型套 clip（M-5：綁定的節點取樣後等於來源 clip 在同名節點的姿勢）；登記的新增或更新（同第 7.2 節 T1 的 catalog 判定，跑在共用的程式上）；試聽的排程等於遊戲的公式；GUI smoke（不開視窗跑 N 輪，預覽相機的 pass 有 `Mesh3d`、ImGui 相機收到 `Pass2D`）。
+- 突變（D184）：`tools-model-events-version`、`tools-model-time-rounded`（第 7.2 節）；另加 `tools-model-events-unsorted-kept`、`tools-model-gain-range`、`tools-model-group-optional`、`tools-model-sound-start`、`tools-model-crossed-edge`、`tools-model-retarget-unbound`、`tools-model-registration-refuses-update`、`tools-model-save-stale-accepted`。共用登記若照 Q-T3 搬了檔，audio_editor 裡 find 在那些檔的突變（`tools-audio-catalog-reformat`、`-dup-id-accepted`、`-update-drops-fields`、`-new-in-wrong-catalog`）照 D184 重跑。
+
+#### 7.7.6 估時、步驟、停止條件
+
+```text
+T3 model_viewer
+├─ 第 1 步  high｜核心：ModelContent／Summary、v2 讀寫＋檢查、EventDocument／History、Playback、FileAccess   7 h
+├─ 第 2 步  high｜事件聲音：v2、排程公式、SoundPlayback、試聽                                            3 h
+├─ 第 3 步  high｜CLI（models／info／roundtrip）與 CliTests、project.json、tools.csv、checks.json、README    3 h
+├─ 第 4 步  high｜GUI：imgui_tool_window、預覽（render target、Mesh3d＋SkinPose、骨架、網格模型）、時間軸、事件、聲音面板  7 h
+├─ 第 5 步  medium｜共用登記（照 Q-T3；最後一個 commit，機械式）                                          1.5 h
+└─ 第 6 步  high｜突變、設計審查、純粹 Code Review（Fable）、修正、L1 三平台、dev_log                         4 h
+```
+
+- **估時改成 20～28 h**（原 14～20 h）：多出的是 v2 格式（master 寫 v1）、網格模型套 clip（M-5）、共用登記的搬移。這是修訂，隨子批宣告一起核准。
+- **停止條件**（第 8 節之外）：超過 42 h（28 h 的 1.5 倍）；要改 Engine 的公開介面（`model`、`asset`、`render`、`audio`）才做得到 M-5 或試聽；遊戲的讀法和前提 2 不符（例：出貨的檔讀不過 M-2 的檢查）；要動 `plugins/imgui_tool_window` 的公開介面（和 #497 可能同檔，先回報主會話）。
+
+#### 7.7.7 〈後續小事〉第 327 列
+
+這次做：model_viewer 的事件檔與事件聲音檔登記照新契約（格式歸 asset，讀回用 `ParseCatalog`／`ValidateContent`；Q4＝A 只插入那一行；新增或更新，M-4）。登記程式放哪照 Q-T3。ui_editor（讀 catalog）是 T4 的事。
+
 ## 8. 停止條件
 
 - 既有測試（gyo2 現有的；master 搬來的不算，第 7.2 節）的判定要改才過（不是輸入資料）→ 停、回報。
@@ -613,7 +711,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | L-2 | **撤回**（修訂 1）。原判「3D 預覽＝整窗場景＋ImGui 疊上」的根據「master 的地圖編輯器本來就是整窗」不屬實（master 是左面板＋子視窗 `ImGui::Image`），而且和使用者 11-11 的 runtime-composition §3b 不同。改照 §3b（P4b，第 4.2 節第 7 點）；不另立題問使用者——§3b 已是使用者的決定，照它做也和 master 的版面一致，卡片沒有「整窗更好」的證據 | `M:tools/voxel_map_editor/src/window/EditorWindow.cpp:122`、`:134-136`、`:580-603`；`runtime-composition.zh-Hant.md:41` |
 | L-3 | **改**（修訂 1）：T0 不建共用程式；選擇窗記帳與關窗提示 T1 先寫、**T2 抽成共用 plugin**（不是 `tools/tool_common/`）；名字與位置交主會話 | P13（架構師保留，`runtime-composition.zh-Hant.md:61`）；記憶 `no-shit-mountain` |
 | L-4 | **改**（修訂 1）：工具的 CJK 字型（`BIZUDPGothic-Regular.ttf`，OFL，OFL 全文一起放，同 `assets/object_connect/LICENSES/` 的做法）放 `plugins/imgui/fonts/`、**建置時嵌進 `imgui` 函式庫**；不走資產（原判的 `assets/tools/` 不合 P7 的 `assets/<產品>/`，而且工具沒有掛內容的路，S6）；不讀遊戲的資產、不找系統字型 | Goxel `src/gui.cpp:385-414`＋`tools/create_assets.py`；`build/cmake/GyoContent.cmake:52-79`、`GyoGameProject.cmake:176`（只有遊戲掛內容） |
-| L-5 | `gyo.anim_events`／`gyo.event_sounds` 的寫法放 model_viewer，fixture 複製進 `tests/model_viewer/fixtures/`；格式改版由改遊戲讀法的卡同步；不搬進 Engine | P6、P14；gyo2 讀者是遊戲（`ClientWorld.cpp:2607-2608`、`:2680-2690`） |
+| L-5 | `gyo.anim_events`／`gyo.event_sounds` 的寫法放 model_viewer，fixture 複製進 `tests/model_viewer/fixtures/`；格式改版由改遊戲讀法的卡同步；不搬進 Engine | P6、P14；gyo2 讀者是遊戲（`ClientWorld.cpp:3924-3925`、`:4026-4079`，12-12 更新行號） |
 | L-6 | 每批一個 PR，T1 兩個（T1a、T1b） | P2「要盡快能用」優先於「少開 PR」；T0 之後每批都獨立可用 |
 | L-7 | 批次表「待使用者定：`voxel_map_editor`…」那列已由 `-decisions-2026-11-26-night` (3) 定了（#354 合併），不再問；批次表那列由主會話改 | gyo2 HANDOFF `v8-arch-gyo2-decisions-2026-11-26-night` |
 | L-8 | ImGui 只畫在一個相機：`ImGuiCamera` 指定的，沒指定就主視窗上 order 最大的 | 第 4.2 節第 6 點；`ui_render` 的 `UiRoot.camera`（`UiRenderModule.cpp:213-224`）；Bevy `UiTargetCamera`〔知〕 |
