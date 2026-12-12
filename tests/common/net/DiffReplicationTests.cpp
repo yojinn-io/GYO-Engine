@@ -992,36 +992,42 @@ TEST_CASE("diff: T13 a server that replicates Trail whole and a client that repl
 }
 
 TEST_CASE("diff: T14 T17 the entry: an empty history only applies; a refused operation changes nothing and is not recorded") {
-    // The cells a System's Mut would point at.
-    K::Detail::Cell<Trail> trail{1, 0, 0, Trail{}};
-    K::Detail::Cell<N::DiffHistory<Trail>> history{1, 0, 0, N::DiffHistory<Trail>{}};
+    // The columns a System's Mut would point into, one cell each.
+    K::Detail::Column<Trail> trails;
+    trails.Put(1, Trail{}, 0);
+    K::Detail::Column<N::DiffHistory<Trail>> histories;
+    histories.Put(1, N::DiffHistory<Trail>{}, 0);
+    K::Detail::Cell<Trail>& trail = *trails.Find(1);
+    K::Detail::Cell<N::DiffHistory<Trail>>& history = *histories.Find(1);
+    const auto value = [&](K::ChangeStamp stamp) { return K::Mut<Trail>(trails, &trail, stamp); };
+    const auto kept = [&](K::ChangeStamp stamp) { return K::Mut<N::DiffHistory<Trail>>(histories, &history, stamp); };
     const Trail::Diff push{Trail::Diff::Op::Push, 4};
     Trail viaType;
     CHECK(Trail::ApplyDiff(viaType, push));
     // No history (a World without the net Module, a client): Net::ApplyDiff is T::ApplyDiff.
-    CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 5), K::Mut<N::DiffHistory<Trail>>(), push));
+    CHECK(N::ApplyDiff(value(5), K::Mut<N::DiffHistory<Trail>>(), push));
     CHECK(trail.value == viaType);
     // With a history that saw the cell last: a refused operation leaves the value and the history as they were.
     history.value.lastStamp = trail.changed;
-    CHECK_FALSE(N::ApplyDiff(K::Mut<Trail>(&trail, 6), K::Mut<N::DiffHistory<Trail>>(&history, 6), Trail::Diff{Trail::Diff::Op::PopFront, 9}));
+    CHECK_FALSE(N::ApplyDiff(value(6), kept(6), Trail::Diff{Trail::Diff::Op::PopFront, 9}));
     CHECK(trail.value == viaType);
     CHECK(history.value.index == 0);
     CHECK(history.value.Held() == 0);
     CHECK(history.value.directWrites == 0);
     // An applied one is recorded.
-    CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 7), K::Mut<N::DiffHistory<Trail>>(&history, 7), push));
+    CHECK(N::ApplyDiff(value(7), kept(7), push));
     CHECK(history.value.index == 1);
     CHECK(history.value.Held() == 1);
     // The cell written by someone else since: found, the history cleared, the operation not recorded.
-    trail.changed = 8;
-    CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 9), K::Mut<N::DiffHistory<Trail>>(&history, 9), push));
+    K::Detail::MarkWritten(trails, trail, 8);
+    CHECK(N::ApplyDiff(value(9), kept(9), push));
     CHECK(history.value.index == 3);
     CHECK(history.value.base == 3);
     CHECK(history.value.Held() == 0);
     CHECK(history.value.directWrites == 1);
     // The history keeps the newest kHistoryLength operations, the oldest first.
     for (std::int32_t i = 0; i < 10; ++i) {
-        CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 9), K::Mut<N::DiffHistory<Trail>>(&history, 9), Trail::Diff{Trail::Diff::Op::Push, 100 + i}));
+        CHECK(N::ApplyDiff(value(9), kept(9), Trail::Diff{Trail::Diff::Op::Push, 100 + i}));
     }
     REQUIRE(history.value.Held() == Trail::kHistoryLength);
     CHECK(history.value.At(0).a == 102);

@@ -240,9 +240,10 @@ bool World::Despawn(EntityId id) {
 
 World::Detached World::DetachSource(const Detail::RelationshipRecord& row, EntityId source, EntityId target,
                                     ChangeStamp stamp) {
-    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], target);
+    Detail::ColumnBase& targets = *columns_[row.target];
+    const Detail::TargetCell cell = row.ops.cellOf(targets, target);
     if (cell.list == nullptr || !Detail::RelationshipStore::Erase(*cell.list, source)) return Detached::No;
-    *cell.changed = stamp;
+    Detail::MarkWritten(targets, *cell.changed, *cell.written, stamp);
     return cell.list->empty() ? Detached::Emptied : Detached::Yes;
 }
 
@@ -250,7 +251,7 @@ bool World::AttachSource(const Detail::RelationshipRecord& row, EntityId source,
     Detail::ColumnBase& targets = *columns_[row.target];
     if (const Detail::TargetCell cell = row.ops.cellOf(targets, target); cell.list != nullptr) {
         Detail::RelationshipStore::Append(*cell.list, source);
-        *cell.changed = stamp;
+        Detail::MarkWritten(targets, *cell.changed, *cell.written, stamp);
         return false;
     }
     row.ops.make(targets, target, source, stamp);
@@ -903,9 +904,15 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             bool keep = true;
             // The targets whose list became empty in this phase (removed at step 5b if still empty: the net change).
             std::vector<EntityId> emptied;
-            // Each target cell this phase touches, as it was when first touched, with its changed stamp: one that
-            // ends the phase as it began keeps its stamp (DI-KS 30: the stamp moves only when the list changes).
-            std::map<EntityId, std::pair<ChangeStamp, Detail::SourceList>> before;
+            // Each target cell this phase touches, as it was when first touched, with its changed stamp and write
+            // number: one that ends the phase as it began keeps both (DI-KS 30: the stamp moves only when the list
+            // changes; W-11: the number goes back with it).
+            struct Before {
+                ChangeStamp changed;
+                std::uint64_t written;
+                Detail::SourceList list;
+            };
+            std::map<EntityId, Before> before;
             // The source cells this phase added or gave a new target, attached at step 5b in (planPos, recSeq)
             // order (the user's Q1 (A')).
             std::map<EntityId, Attach> attaches;
@@ -927,7 +934,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         auto touch = [&](Kind& kind, EntityId target) {
             if (kind.before.contains(target)) return;
             if (const Detail::TargetCell cell = kind.row->ops.cellOf(*columns_[kind.row->target], target); cell.list != nullptr) {
-                kind.before.emplace(target, std::make_pair(*cell.changed, *cell.list));
+                kind.before.emplace(target, Kind::Before{*cell.changed, *cell.written, *cell.list});
             }
         };
         auto detach = [&](Kind& kind, EntityId source, EntityId target) {
@@ -1296,10 +1303,13 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 if (!hooked) return hooked;
                 targets.Erase(target);
             }
-            // A target that ends the phase as it began keeps its changed stamp.
+            // A target that ends the phase as it began keeps its changed stamp and write number.
             for (const auto& [target, was] : kind.before) {
                 const Detail::TargetCell cell = ops.cellOf(targets, target);
-                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;
+                if (cell.list != nullptr && *cell.list == was.list) {
+                    *cell.changed = was.changed;
+                    *cell.written = was.written;
+                }
             }
         }
 

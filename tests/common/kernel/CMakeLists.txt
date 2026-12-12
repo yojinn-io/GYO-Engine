@@ -32,6 +32,7 @@ set(GYO_KERNEL_TEST_SOURCES
     RelationshipTests.cpp
     ExtractTests.cpp
     ConditionValueTests.cpp
+    WriteNumberTests.cpp
 )
 function(gyo_kernel_test_executable name)
     add_executable(${name} ${ARGN})

@@ -768,6 +768,37 @@ TEST_CASE("relationship: a Children that ends a phase as it began keeps its chan
     CHECK_MESSAGE(!Logged("children~:10"), Joined());
 }
 
+TEST_CASE("relationship: attaching and detaching take a new write number of Children; a phase that ends as it began keeps it [kr-write-number]") {
+    // Spec W-11 (v8-arch-gyo2-diff-write-detection): the target cell is written like any other, and put back with its
+    // stamp when the phase leaves its list as it was.
+    static std::vector<std::uint64_t> numbers;
+    numbers.clear();
+    auto rig = Start();
+    Early()[1] = [](Act& a) {
+        Items(a, {10});
+        a.spawnChild.New(20, ChildOf{10});
+    };
+    Early()[2] = [](Act& a) { a.spawnChild.New(21, ChildOf{10}); };  // attach to a target that has a cell
+    Early()[3] = [](Act& a) { a.commands.Remove<ChildOf>(21); };     // detach, the list stays
+    Early()[4] = [](Act& a) {                                         // off and back on: [20] before and after
+        a.commands.Remove<ChildOf>(20);
+        a.commands.Insert(20, ChildOf{10});
+    };
+    for (std::uint64_t tick = 1; tick <= 4; ++tick) {
+        Exclusive()[tick] = [](ExclusiveWorld<>& world) {
+            numbers.push_back(world.LastWrite<Children>(10).value_or(0));
+            return Ok();
+        };
+    }
+    for (int run = 0; run < 4; ++run) KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(numbers.size() == 4);
+    CHECK(numbers[0] > 0);
+    CHECK(numbers[1] > numbers[0]);
+    CHECK(numbers[2] > numbers[1]);
+    CHECK(numbers[3] == numbers[2]);
+    CHECK(Kids(rig->world(), 10) == std::vector<EntityId>{20});
+}
+
 TEST_CASE("relationship: a weapon handed over in the phase its owner dies is an overwrite, with no hook [kr-handover-while-owner-dies]") {
     auto rig = Start([](Registrar& r) {
         r.Hook<ChildOf, &ChildOfAdded>(HookTrigger::OnAdd, {.name = "ChildOfAdded"});

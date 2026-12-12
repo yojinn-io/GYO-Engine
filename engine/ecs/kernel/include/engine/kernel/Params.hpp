@@ -111,24 +111,28 @@ template <class T> struct TermOf<Changed<T>> { using Type = T; static constexpr 
 template <class T> struct TermOf<Added<T>> { using Type = T; static constexpr TermKind kind = TermKind::Added; };
 
 // Mutable access to one cell (spec A.6 "change stamp"): taking the value for
-// writing (Get, non-const ->, *) sets the cell's changed stamp to the step's
-// stamp (W-11); reading through Read() does not. LastChanged() reads that
-// stamp (as Bevy's DetectChanges::last_changed): before a Get it tells whether
-// someone else wrote the cell since a stamp the caller kept. Empty when the cell
-// is absent.
+// writing (Get, non-const ->, *) is a write (W-11): the cell's changed stamp
+// becomes the step's stamp and the cell takes its column's next write number;
+// reading through Read() is not. LastChanged() reads that stamp (as Bevy's
+// DetectChanges::last_changed): before a Get it tells whether someone else
+// wrote the cell since a stamp the caller kept. LastWrite() reads the write
+// number: equal to a number the caller kept means no write since, in this same
+// call too. Empty when the cell is absent.
 template <class T>
 class Mut {
 public:
     Mut() = default;
-    Mut(Detail::Cell<T>* cell, ChangeStamp stamp) noexcept : cell_(cell), stamp_(stamp) {}
+    Mut(Detail::ColumnBase& column, Detail::Cell<T>* cell, ChangeStamp stamp) noexcept
+        : column_(&column), cell_(cell), stamp_(stamp) {}
 
     explicit operator bool() const noexcept { return cell_ != nullptr; }
     [[nodiscard]] EntityId Entity() const { GYO_ASSERT(cell_ != nullptr); return cell_->id; }
     [[nodiscard]] const T& Read() const { GYO_ASSERT(cell_ != nullptr); return cell_->value; }
     [[nodiscard]] ChangeStamp LastChanged() const { GYO_ASSERT(cell_ != nullptr); return cell_->changed; }
+    [[nodiscard]] std::uint64_t LastWrite() const { GYO_ASSERT(cell_ != nullptr); return cell_->written; }
     [[nodiscard]] T& Get() {
         GYO_ASSERT(cell_ != nullptr);
-        cell_->changed = stamp_;
+        Detail::MarkWritten(*column_, *cell_, stamp_);
         return cell_->value;
     }
     T& operator*() { return Get(); }
@@ -136,6 +140,7 @@ public:
     const T* operator->() const { return &Read(); }
 
 private:
+    Detail::ColumnBase* column_ = nullptr;
     Detail::Cell<T>* cell_ = nullptr;
     ChangeStamp stamp_ = 0;
 };
@@ -339,7 +344,8 @@ public:
         constexpr std::size_t index = Detail::TermIndex<T, Terms...>();
         Check("Query");
         if (!Matches(id)) return {};
-        return Mut<T>(static_cast<Detail::Column<T>&>(Detail::ColumnAt(*world_, ids_[index])).Find(id), stamp_);
+        auto& column = static_cast<Detail::Column<T>&>(Detail::ColumnAt(*world_, ids_[index]));
+        return Mut<T>(column, column.Find(id), stamp_);
     }
 
     // Calls fn(EntityId, values...) for every matching entity in ascending order;
@@ -391,7 +397,7 @@ private:
         if constexpr (TermOf<Term>::kind == TermKind::Read) {
             return std::tuple<const T&>(column.Find(id)->value);
         } else if constexpr (TermOf<Term>::kind == TermKind::Write) {
-            return std::tuple<Mut<T>>(Mut<T>(column.Find(id), stamp_));
+            return std::tuple<Mut<T>>(Mut<T>(column, column.Find(id), stamp_));
         } else {
             return std::tuple<>();
         }
@@ -1034,17 +1040,19 @@ public:
         return Call<const T&>(f, cell->value);
     }
 
-    // Writes entity's T through f(T&), any component. The cell's changed stamp
-    // is set when f is called (whether or not f changes the value).
+    // Writes entity's T through f(T&), any component. The cell is written (its
+    // changed stamp and write number, W-11) when f is called, whether or not f
+    // changes the value.
     template <class T, class F>
         requires Detail::ExclusiveClosure<F, T&>
     [[nodiscard]] VisitResult<std::invoke_result_t<F&, T&>> Modify(EntityId entity, F&& f) {
         static_assert(!kNoInPlaceWrite<T>,
                       "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_MODIFY: a relationship's source and target are not written in place (DI-KS 29)");
         Check("ExclusiveWorld");
-        auto* cell = Column<T>().Find(entity);
+        auto& column = Column<T>();
+        auto* cell = column.Find(entity);
         if (cell == nullptr) return Absent<std::invoke_result_t<F&, T&>>();
-        cell->changed = stamp_;
+        Detail::MarkWritten(column, *cell, stamp_);
         return Call<T&>(f, cell->value);
     }
 
@@ -1266,6 +1274,16 @@ public:
     // writes with a larger one (the rollback Module records it to keep only the
     // cells changed after, declaration 2.4 G5).
     [[nodiscard]] ChangeStamp Stamp() const noexcept { return stamp_; }
+
+    // Entity's T's write number (spec W-11; Mut::LastWrite); nothing when the
+    // entity has no T. A number kept before and equal now means no write since.
+    template <class T>
+    [[nodiscard]] std::optional<std::uint64_t> LastWrite(EntityId entity) {
+        Check("ExclusiveWorld");
+        const auto* cell = Column<T>().Find(entity);
+        if (cell == nullptr) return std::nullopt;
+        return cell->written;
+    }
 
     // Primitive 4: resource T's changed stamp; nothing when absent.
     template <class T>

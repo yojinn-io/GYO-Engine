@@ -227,17 +227,19 @@ public:
 
     // A pointer to write through: the Host in Ready (the column is then left
     // out of the next boundary comparison: a write through the World API) or a
-    // System through the World API (checked as a write, W-5). The changed stamp
-    // becomes the current stamp.
+    // System through the World API (checked as a write, W-5). The cell is
+    // written: its changed stamp becomes the current stamp and it takes the
+    // column's next write number (W-11).
     template <class T>
     [[nodiscard]] T* GetMut(EntityId id) {
         static_assert(!kNoInPlaceWrite<T>,
                       "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_GET_MUT: a relationship's source and target are not written in place (DI-KS 29)");
         const ComponentId component = Detail::ComponentIdOf(*this, KeyOf<T>());
         Access(Detail::EntryKind::Component, component, Detail::kModeWrite, false);
-        auto* cell = TypedColumn<T>(component).Find(id);
+        auto& column = TypedColumn<T>(component);
+        auto* cell = column.Find(id);
         if (cell == nullptr) return nullptr;
-        cell->changed = WriteStamp();
+        Detail::MarkWritten(column, *cell, WriteStamp());
         return &cell->value;
     }
 

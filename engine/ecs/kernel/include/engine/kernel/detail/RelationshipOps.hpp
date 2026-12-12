@@ -8,6 +8,7 @@
 #include "engine/kernel/detail/Storage.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <utility>
 
@@ -19,10 +20,11 @@ struct RelationshipStore {
     static bool Erase(SourceList& list, EntityId source) noexcept { return list.Erase(source); }
 };
 
-// A target cell: its list and its changed stamp; both nullptr when the entity has none.
+// A target cell: its list, its changed stamp and its write number (spec W-11); all nullptr when the entity has none.
 struct TargetCell {
     SourceList* list = nullptr;
     ChangeStamp* changed = nullptr;
+    std::uint64_t* written = nullptr;
 };
 
 struct RelationshipOps {
@@ -56,7 +58,7 @@ RelationshipOps RelationshipOpsOf() {
     ops.cellOf = [](ColumnBase& targets, EntityId entity) {
         Cell<Target>* cell = static_cast<Column<Target>&>(targets).Find(entity);
         if (cell == nullptr) return TargetCell{};
-        return TargetCell{&cell->value, &cell->changed};
+        return TargetCell{&cell->value, &cell->changed, &cell->written};
     };
     ops.listAt = [](const ColumnBase& targets, std::size_t index) -> const SourceList& {
         return static_cast<const Column<Target>&>(targets).cells[index].value;

@@ -72,6 +72,8 @@ World
 │     ├── values  : 對齊的位元組緩衝，第 i 格 = keys[i] 的元件
 │     ├── added   : vector<ChangeStamp>  與 keys 同長
 │     ├── changed : vector<ChangeStamp>  與 keys 同長
+│     ├── written : vector<uint64>  與 keys 同長：那一格最後一次被寫時取到的寫入序號（W-11；`v8-arch-gyo2-diff-write-detection`）
+│     ├── writeSeq: uint64（這一欄給出的最後一個寫入序號，只增不減；不進摘要、不回滾）
 │     └── epoch   : uint64（成員每變一次 +1；W-3 的 GYO_ASSERT 與句柄失效驗證都用它，所以**開關關閉時仍維護**）
 ├── resources[ResourceId] : { present, bytes, changed: ChangeStamp }
 ├── events[EventTypeId]   : 見 F.3
@@ -169,7 +171,7 @@ ownerPlugin
 | W-8 | 元件型別 nothrow move 且 nothrow destroy | 登記時 `static_assert` |
 | W-9 | World 不配發 id；只有 `EntityAllotter` Resource 配發，單調、不重用、用盡時回報錯誤不回繞；World 內沒有把配發器歸零的操作（世代的切換＝重建 World，A.1；修訂：S4） | J-8，含突變「用盡時回繞」「加 Reset 歸零」 |
 | W-10 | World、Scheduler、Executor 中會影響結果或 Plan 的程式碼，不疊代雜湊容器、不比較指標、不讀時鐘或亂數。排序鍵只有 EntityId、ComponentId（登記順序）、Plan 位置、登記序 | 文字掃描（照 entity-store 守衛列 5、6、8）：Kernel 目錄不出現 `unordered_`、`std::hash` 疊代、`<random>`、`<chrono>`；Parallel 模組之外無 `<thread>`、`<atomic>`；附自測；J-9 |
-| W-11 | 經可變句柄取可變存取時，那格的 `changed` 設為目前 stamp；唯讀存取不寫 | J-30 |
+| W-11 | 經可變句柄取可變存取時，那格的 `changed` 設為目前 stamp；唯讀存取不寫。元件格的 `changed` 每一次被設成目前 stamp、或建新格時，`written` 取欄計數器的下一號；還原 `changed` 時一起還原。一欄裡的號碼只增不減（`v8-arch-gyo2-diff-write-detection`；Resource 沒有號碼） | J-30；`W-11:` 各案（`WriteNumberTests.cpp`）、`[kr-write-number]` |
 
 ### A.6 C++ 實現手段
 
