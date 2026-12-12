@@ -296,6 +296,7 @@ void AddOperations(OperationTable& table) {
               &handlers::SaveProject);
     table.Add({.name = "audio.export",
                .description = "Write the project's clip into its content root and register it.",
+               .parameters = {},
                .effect = Effect::WritesOutside},
               &handlers::Export);
     table.Add({.name = "audio.set_content_root",
@@ -332,6 +333,7 @@ void AddOperations(OperationTable& table) {
               &handlers::SetGain);
     table.Add({.name = "audio.inspect",
                .description = "The project: source, content root, registration, trim, gain and whether it is unsaved.",
+               .parameters = {},
                .effect = Effect::ReadOnly},
               &handlers::Inspect);
 }

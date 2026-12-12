@@ -632,6 +632,7 @@ void AddOperations(OperationTable& table) {
               &handlers::Open);
     table.Add({.name = "voxel.inspect",
                .description = "The open grid: its shapes, blocks, chunks and filled cells, and whether it is saved.",
+               .parameters = {},
                .effect = Effect::ReadOnly},
               &handlers::Inspect);
     table.Add({.name = "voxel.set_cells",
@@ -653,9 +654,9 @@ void AddOperations(OperationTable& table) {
                                        Required("shape", ChoiceOf(kBrushShapes), "The brush's shape")}),
                .effect = Effect::ChangesState},
               &handlers::BrushStroke);
-    table.Add({.name = "voxel.undo", .description = "Take back the last step.", .effect = Effect::ChangesState},
+    table.Add({.name = "voxel.undo", .description = "Take back the last step.", .parameters = {}, .effect = Effect::ChangesState},
               &handlers::Undo);
-    table.Add({.name = "voxel.redo", .description = "Do again the step last taken back.", .effect = Effect::ChangesState},
+    table.Add({.name = "voxel.redo", .description = "Do again the step last taken back.", .parameters = {}, .effect = Effect::ChangesState},
               &handlers::Redo);
     table.Add({.name = "voxel.save",
                .description = "Write the grid and its map (FileChanged when a file changed on disk since it was read).",
