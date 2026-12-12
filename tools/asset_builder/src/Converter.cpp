@@ -31,11 +31,17 @@ Result<std::span<const std::byte>> FileCache::Read(const std::string& contentPat
     return std::span<const std::byte>(found->second);
 }
 
+Result<std::string> ConvertInput::Path(const std::string_view reference, const std::string& where) const {
+    // The resolution a loader's references get (LoadContext::ReferencePath): against the source's folder.
+    std::optional<std::string> path = Asset::ResolveReferencePath(build.source, reference);
+    if (!path) return Base::Err(Unusable("not a path to a file of the content root", where, reference));
+    return std::move(*path);
+}
+
 Result<const Asset::CatalogEntry*> ConvertInput::Reference(const std::string_view reference, const std::string_view typeName,
                                                            const std::string& where) const {
-    // The resolution a loader's references get (LoadContext::ReferencePath): against the source's folder.
-    const std::optional<std::string> path = Asset::ResolveReferencePath(build.source, reference);
-    if (!path) return Base::Err(Unusable("not a path to a file of the content root", where, reference));
+    auto path = Path(reference, where);
+    if (!path) return Base::Err(std::move(path).error());
     const std::span<const Asset::CatalogEntry* const> entries = index.At(*path);
     if (entries.empty()) return Base::Err(Unusable("no catalog entry has this file", where, *path));
     if (entries.size() > 1) return Base::Err(Unusable("two catalog entries have this file", where, *path));

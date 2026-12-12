@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); EditCatalogText's comparison of the edited text with the planned catalog (as the audio editor's catalog said: an equivalent mutant).",
+ "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); EditCatalogText's comparison of the edited text with the planned catalog (as the audio editor's catalog said: an equivalent mutant). tools-ab-document-path-form was retired with the document's own path form (revision 4 (c) overturned, HANDOFF v8-arch-gyo2-1213-tools-use-content-path): a written path is held to asset's ContentPath only.",
  "mutants": [
   {
    "id": "tools-ab-catalog-reformat",
@@ -410,20 +410,6 @@
    "expect": "CHECK\\( checked->different == std::vector<std::string>\\{\"weapons/w/w\\.event_sounds\\.json\"\\} \\) is NOT correct"
   },
   {
-   "id": "tools-ab-document-path-form",
-   "what": "a '..' after a name in a document's path is read (two spellings of one file; T3 7.7.3 revision 4)",
-   "guards": [
-    "asset-builder-declaration AB-5",
-    "tools-port-declaration 7.7.3"
-   ],
-   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
-   "find": "            if (!leading) return false;\n",
-   "replace": "",
-   "target": "gyo_asset_builder_tests",
-   "cases": "AB-5: a document its converter does not read*",
-   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
    "id": "tools-ab-source-not-kept",
    "what": "an output may replace a build's source reached by another spelling of its path",
    "guards": [
@@ -464,6 +450,20 @@
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: a parameter the converter does not take*",
    "expect": "CHECK\\( Refusal\\(fixture\\)\\.code == ErrorCode::InvalidManifest \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-preview-mesh-unresolved",
+   "what": "the preview mesh's path is not resolved, so a path that names no content file passes (the one path of the document no reference resolves)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "tools-port-declaration 7.7.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        if (auto mesh = input.Path(*document->previewMesh, \"preview_mesh\"); !mesh) return Base::Err(std::move(mesh).error());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a path that names no registered file*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
   }
  ]
 }

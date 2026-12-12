@@ -2,7 +2,7 @@
 
 更新：2026-12-12。**狀態：等使用者合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
 
-要你看的有五件。
+要你看的有五件，另有一件等 T3 修訂 5 核准（第 6 節）。
 
 ## 1. Design Invariants 與 Replacement Criteria 的最終文字（架構頁第 3、6 節）
 
@@ -16,9 +16,35 @@
 - **AB-DI6** 清單與 catalog 對同一個輸出說法不同時拒絕，不改 catalog 去配合清單（AS-12：catalog 是 id↔path 的契約）。
 - Replacement Criteria：RC-AB1（手改產物或忘了 build 反覆發生 → 產物改成建置時產生）、RC-AB2（清單太大或常衝突 → 每個來源一個旁檔）、RC-AB3（依平台或要快取 → 組裝的處理器）、RC-AB4（重複的遊戲規則追不上 → 轉換器由遊戲提供，先問 §1-7）。文字同草稿。
 
-## 2. 修訂 2：對齊 T3 修訂 4（宣告第 15 節）
+## 2. 修訂 2 與修訂 3：路徑規則（宣告第 15、16 節）
 
-主會話 12-12 已核過，說合併前一起確認。內容：中間文件的路徑寫法照 T3 修訂 4（`..` 只在開頭、沒有空段與 `.`、不是絕對路徑），不符回 `InvalidDocument`；`\` 留給 asset 的解析拒絕（`InvalidReference`）。
+修訂 2（12-12，主會話已核過）照 T3 修訂 4 (c) 加了中間文件的路徑寫法檢查。12-13 你推翻了修訂 4 (c)（主會話轉來，HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`）：引用路徑合不合法一律交給 Engine 的 `ContentPath`。主會話要我查 AssetBuilder 有沒有在 `ContentPath` 之外另寫路徑規則。
+
+**查到一處，已拿掉（修訂 3）：**
+
+- `tools/asset_builder/src/converters/ModelEvents.cpp` 的 `IsDocumentPath`／`PathAt`（`model`、`sound`、`preview_mesh` 三個欄位）：段不可空或 `.`、`..` 只在開頭、`/` 開頭或第二字元 `:` 算絕對路徑，不合 → `InvalidDocument`。
+- 測試：`tests/asset_builder/BuildTests.cpp`「AB-5: a document its converter does not read…」的 6 個子案例（空段、`.` 段、名字後的 `..`、`/` 開頭、磁碟代號、`preview_mesh` 的 `a//b`）。
+- 突變：`tests/asset_builder/mutations.json` 的 `tools-ab-document-path-form`。
+
+**改成：**
+
+- `model`、`sound` 只經 `ResolveReferencePath`。
+- `preview_mesh` 原本只查寫法；現在經同一個解析（`ConvertInput::Path`，不讀檔），解析不了 → `InvalidReference`。
+- 6 個子案例拿掉；引用那組加 2 個接線子案例：`/` 開頭、`preview_mesh` 超出內容根，都期待 `InvalidReference`。`a/../b`、`./a` 收不收不在 AssetBuilder 測，留給 `ContentPath` 與 T3 卡定。
+- 撤 `tools-ab-document-path-form`，加 `tools-ab-preview-mesh-unresolved`。
+
+**查過、只用 `ContentPath` 的地方（沒有另寫規則）：**
+
+- `src/Converter.cpp` `ConvertInput::Path`／`Reference`：`ResolveReferencePath`。
+- `src/Manifest.cpp` `PathAt`（清單的 `source`、輸出的 `path`）：`IsRelativeContentPath`，加上「不是 `content.json`、`asset_build.json`」（檔名的保留，不是路徑寫法）。
+- `src/Registration.cpp`（`import --path`、catalog 項目的路徑）：`IsRelativeContentPath`；`RegistrationTests.cpp:118` 列的 `a/../b.wav`、`./a.wav`、`a//b.wav` 等被拒，是 `IsRelativeContentPath` 自己的判定（catalog 的路徑），不是工具另寫的。
+- `src/converters/ModelEvents.cpp` 的 `sound_settings` 參數：`IsRelativeContentPath`。
+- `src/ContentAccess.cpp`、`src/ContentWrite.cpp`：只用 `JoinContentRoot` 組路徑、`ResolvedPath` 比檔案系統上的同一檔，沒有寫法判斷。
+- `src/Build.cpp`：只用 `JoinContentRoot`、`CatalogIndex::At`（照 catalog 的路徑字串查），沒有寫法判斷。
+- `src/Loaders.cpp`：格式用 asset 的 `EffectiveFormat`，沒有路徑判斷。`src/Import.cpp`：`--path` 交給 `Registration`（上面那條）；`--file` 是本機路徑，不是引用路徑。
+- `tools/audio_editor/`：專案檔的 `source`、`output` 是本機檔案路徑（作者選的檔），不是內容路徑，修訂 4 (c) 本來就不適用；副檔名判斷 `detail::Extension` 只看最後一段的 `.`。
+
+驗證：本機 `ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過；相關突變見第 5 節。
 
 ## 3. 審查後改了判定的三處（dev_log〈改判定（第 8 步）〉）
 
@@ -45,6 +71,19 @@
 - `tests/asset_builder/mutations.json` 33 個：從 audio_editor 搬來 11 個（判定不變），新增 22 個（第 1～7 步 19 個、審查後 3 個：`source-not-kept`、`no-groups-refused`、`sound-settings-outside`）。新增的在門檻內。
 - `tests/audio_editor/mutations.json` 38 個：審查後撤 1 個（`audio-editor-failure-writes-status`：`Editor` 沒有訊息了），加 1 個（`export-path-kept-on-failure`）。
 - 結果：全量重跑 asset_builder 30／33、audio_editor 38／38；沒殺的三個是目錄的寫法（期待的斷言、`replace` 跟著改名、案例名的逗號），改後 3／3 killed。判定都沒動（dev_log〈突變（第 8 步）〉）。
+- Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。
+- 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）。修訂 3 之後的 Linux 完整重跑要不要再跑一次，由主會話定（見第 6 節：修訂 5 還會再改同一個檔）。
+
+## 6. 等 T3 修訂 5 核准：`(model, clip)` 不重複的判定改比解析後的路徑
+
+**狀態：等 T3 修訂 5 核准，程式還沒改。**
+
+- 現況：`tools/asset_builder/src/converters/ModelEvents.cpp:206-207`（`ReadDocument` 裡），同一份文件 `clips[]` 的 `(model, clip)` 不可重複，`model` 比的是文件裡寫的字串。
+- 問題：修訂 3 之後路徑由 `ContentPath` 正規化，同一個檔可能有好幾種寫法（例 `x/../a.fbx` 與 `a.fbx`），只比字串會漏掉。
+- 修訂 5 核准後要做：
+  - 判定改成比 `ConvertInput::Path` 解析後的內容路徑。比較要移到能拿到來源路徑的地方（`Convert`；`ReadDocument` 只有 JSON），`clip` 照舊比寫出的字串。
+  - 補 `AB-5` 子案例（兩種寫法指同一個模型、同一個 clip → `InvalidDocument`）與一個突變。
+  - 宣告加修訂 4、dev_log 記改判定，再交主會話。
 
 ## 不需要你核准、事後報告的
 

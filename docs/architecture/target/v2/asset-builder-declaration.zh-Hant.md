@@ -498,9 +498,22 @@ T3 宣告修訂 4 使用者核准（HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`
 | (a) `events` 是空的 clip 拒絕 | 第一版已拒（`InvalidDocument`） | 無 |
 | (b) 開檔時和模型對不上只標出、存檔時拒絕 | 不適用：`build` 一定要讀模型，對不上就拒（第 4.7 節，T3 第 7.7.4 節右欄不變） | 無 |
 | (c) `clips`、`sounds` 必填、可空 | 第一版已如此 | 無 |
-| (c) 路徑：段不可空、不可是 `.`；`..` 只能連續放在開頭；`/` 開頭或第二字元 `:` 是絕對路徑；不可含 `\`（`\` 第一版已由 asset 的解析拒絕，`InvalidReference`，不變） | **第一版沒查**：asset 的 `ResolveReferencePath` 把 `a//b`、`./a`、`a/../b` 正規化後照樣解析 | 加文件路徑的寫法檢查（`model`、`sound`、`preview_mesh`），不合 → `InvalidDocument`。之後的解析（超過根、登記、型別）仍是 asset 的，第 4.7 節「不另寫解析規則」不變：這一條查的是文件的寫法，不是解析 |
+| (c) 路徑（**已由修訂 3 推翻，見第 16 節**）：段不可空、不可是 `.`；`..` 只能連續放在開頭；`/` 開頭或第二字元 `:` 是絕對路徑；不可含 `\`（`\` 第一版已由 asset 的解析拒絕，`InvalidReference`，不變） | **第一版沒查**：asset 的 `ResolveReferencePath` 把 `a//b`、`./a`、`a/../b` 正規化後照樣解析 | 加文件路徑的寫法檢查（`model`、`sound`、`preview_mesh`），不合 → `InvalidDocument`。之後的解析（超過根、登記、型別）仍是 asset 的，第 4.7 節「不另寫解析規則」不變：這一條查的是文件的寫法，不是解析 |
 | (c) `(model, clip)` 照寫出的字串比，大小寫不同算不同 | 第一版已如此 | 無 |
 | (c) `-0` 視為 0、原樣寫回 | 第一版已如此（`>= 0.0`；數字照原文寫） | 無 |
 
 測試：`AB-5` 加 6 個子案例（空段、`.` 段、名字後的 `..`、`/` 開頭、磁碟代號、`preview_mesh`）。突變 `tools-ab-document-path-form`（名字後的 `..` 被接受）。
+
+## 16. 修訂 3：路徑只照 `ContentPath`（2026-12-13）
+
+使用者推翻 T3 修訂 4 (c) 的路徑規則（主會話 2026-12-13 轉來，HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`；本卡 12-13 查時 origin/gyo2 還沒有這一列）：工具寫的引用路徑合不合法，一律由 Engine 的 `ContentPath`（`ResolveReferencePath`、`IsRelativeContentPath`）判斷，只留一套規則；`a/../b` 收或拒由 T3 卡查別家後定。修訂 4 的 (a) 不受影響。
+
+| 第 15 節做的 | 修訂 3 |
+|---|---|
+| `IsDocumentPath`（`converters/ModelEvents.cpp`）：段不可空或 `.`、`..` 只在開頭、不是絕對路徑，不合 → `InvalidDocument`（`model`、`sound`、`preview_mesh`） | 拿掉。`model`、`sound` 只經 `ResolveReferencePath`（第 4.7 節的引用解析），解析不了 → `InvalidReference` |
+| `preview_mesh` 只查寫法，不解析 | 同樣經 `ResolveReferencePath`（不讀檔、不查登記），解析不了 → `InvalidReference` |
+| `AB-5` 的 6 個寫法子案例（`InvalidDocument`） | 拿掉。引用那組加 2 個接線子案例（`/` 開頭、`preview_mesh` 超出內容根，`InvalidReference`）；`a/../b`、`./a` 收不收不在這裡測，是 `ContentPath` 的判定 |
+| 突變 `tools-ab-document-path-form` | 撤除；加 `tools-ab-preview-mesh-unresolved` |
+
+查過的地方與結果寫在合併前核准頁第 2 節。
 

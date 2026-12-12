@@ -257,15 +257,6 @@ TEST_CASE("AB-5: a document its converter does not read is refused and nothing i
     }
     SUBCASE("a clip the model does not have") { fixture.Edit(path, "\"clip\": \"" + fixture.clip, "\"clip\": \"Run"); }
     SUBCASE("an event after the clip's end") { fixture.Edit(path, "\"seconds\": 0.50", "\"seconds\": 1.5"); }
-    // The path form of T3 revision 4: one spelling per file.
-    SUBCASE("a path with an empty segment") { fixture.Edit(path, "\"../../audio/a.wav\"", "\"../..//audio/a.wav\""); }
-    SUBCASE("a path with a '.' segment") { fixture.Edit(path, "\"../../audio/a.wav\"", "\"./../../audio/a.wav\""); }
-    SUBCASE("a '..' after a name") { fixture.Edit(path, "\"../../audio/a.wav\"", "\"../../audio/../audio/a.wav\""); }
-    SUBCASE("an absolute path") { fixture.Edit(path, "\"model\": \"../../models/bar.fbx\"", "\"model\": \"/models/bar.fbx\""); }
-    SUBCASE("a drive") { fixture.Edit(path, "\"model\": \"../../models/bar.fbx\"", "\"model\": \"C:/models/bar.fbx\""); }
-    SUBCASE("a preview mesh not in the form") {
-        fixture.Edit(path, "\"preview_mesh\": \"../../models/bar.fbx\"", "\"preview_mesh\": \"a//b.fbx\"");
-    }
     CHECK(Refusal(fixture).code == ErrorCode::InvalidDocument);
 }
 
@@ -306,6 +297,12 @@ TEST_CASE("AB-5: a path that names no registered file of the type needed is refu
     SUBCASE("a model registered as a sound") { fixture.Edit(path, "\"model\": \"../../models/bar.fbx\"", "\"model\": \"../../audio/a.wav\""); }
     SUBCASE("above the content root") { fixture.Edit(path, "\"sound\": \"../../audio/a.wav\"", "\"sound\": \"../../../audio/a.wav\""); }
     SUBCASE("with a backslash") { fixture.Edit(path, "\"sound\": \"../../audio/a.wav\"", "\"sound\": \"..\\\\..\\\\audio\\\\a.wav\""); }
+    // Whether a written path names a content file is asset's resolution alone (ResolveReferencePath), for every path
+    // of the document: these only show it is the one asked.
+    SUBCASE("an absolute path") { fixture.Edit(path, "\"model\": \"../../models/bar.fbx\"", "\"model\": \"/models/bar.fbx\""); }
+    SUBCASE("a preview mesh that names no content file") {
+        fixture.Edit(path, "\"preview_mesh\": \"../../models/bar.fbx\"", "\"preview_mesh\": \"../../../bar.fbx\"");
+    }
     SUBCASE("two entries have the file") {
         fixture.Edit("asset_catalog.json", "{\"id\": \"game.audio.b\"", "{\"id\": \"game.audio.a2\", \"type\": \"sound\", \"path\": \"audio/a.wav\"},\n    {\"id\": \"game.audio.b\"");
     }

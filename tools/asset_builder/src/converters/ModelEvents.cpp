@@ -71,6 +71,7 @@ struct EventSound final {
 };
 
 struct Document final {
+    std::optional<std::string> previewMesh; // the viewer's preview only: its path is resolved, the file not read
     std::vector<ClipEvents> clips;
     std::vector<EventSound> sounds;
 };
@@ -124,39 +125,11 @@ Result<Number> NumberAt(const Json::ObjectView object, const std::string_view na
     return Number{*number, std::string(*text)};
 }
 
-// A path in the document's form (T3 7.7.3, revision 4): '/'-separated segments, none empty or ".", ".." only as a
-// run at the start, not absolute ('/' first, or ':' second). One file has one spelling; where it leads (not above the
-// content root, a registered file, no '\\') is the reference's resolution.
-bool IsDocumentPath(const std::string_view path) noexcept {
-    if (path.empty() || path.front() == '/' || (path.size() >= 2 && path[1] == ':')) return false;
-    bool leading = true;
-    std::size_t start = 0;
-    while (true) {
-        const std::size_t slash = path.find('/', start);
-        const std::string_view segment = path.substr(start, slash == std::string_view::npos ? slash : slash - start);
-        if (segment.empty() || segment == ".") return false;
-        if (segment == "..") {
-            if (!leading) return false;
-        } else {
-            leading = false;
-        }
-        if (slash == std::string_view::npos) return true;
-        start = slash + 1;
-    }
-}
-
-Result<std::string> PathAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
-    auto path = NameAt(object, name, where);
-    if (!path) return Base::Err(std::move(path).error());
-    if (!IsDocumentPath(*path)) return Base::Err(Invalid("not a path in the document's form", At(where, name) + ": " + *path));
-    return path;
-}
-
 Result<ClipEvents> ReadClip(const Json::Value value, const std::string& where) {
     auto object = ObjectWith(value, where, {"model", "clip", "events"}, {});
     if (!object) return Base::Err(std::move(object).error());
     ClipEvents clip;
-    auto model = PathAt(*object, "model", where);
+    auto model = NameAt(*object, "model", where);
     if (!model) return Base::Err(std::move(model).error());
     clip.model = std::move(model).value();
     auto name = NameAt(*object, "clip", where);
@@ -190,7 +163,7 @@ Result<EventSound> ReadSound(const std::string_view event, const Json::Value val
     if (!object) return Base::Err(std::move(object).error());
     EventSound sound;
     sound.event = std::string(event);
-    auto path = PathAt(*object, "sound", where);
+    auto path = NameAt(*object, "sound", where);
     if (!path) return Base::Err(std::move(path).error());
     sound.sound = std::move(path).value();
     auto gain = NumberAt(*object, "gain", where);
@@ -216,11 +189,12 @@ Result<EventSound> ReadSound(const std::string_view event, const Json::Value val
 Result<Document> ReadDocument(const Json::Value root) {
     auto object = ObjectWith(root, "", {"schema", "version", "clips", "sounds"}, {"preview_mesh"});
     if (!object) return Base::Err(std::move(object).error());
-    if (object->Find("preview_mesh")) {
-        // Only the viewer's preview: a path, not read here.
-        if (auto mesh = PathAt(*object, "preview_mesh", ""); !mesh) return Base::Err(std::move(mesh).error());
-    }
     Document document;
+    if (object->Find("preview_mesh")) {
+        auto mesh = NameAt(*object, "preview_mesh", "");
+        if (!mesh) return Base::Err(std::move(mesh).error());
+        document.previewMesh = std::move(mesh).value();
+    }
     const auto clips = object->Find("clips")->AsArray();
     if (!clips) return Base::Err(Invalid("not an array", "clips"));
     std::size_t index = 0;
@@ -366,6 +340,10 @@ Result<std::string> EventSoundsText(const Document& document, const std::vector<
 Result<std::vector<ConvertedOutput>> Convert(ConvertInput& input) {
     auto document = ReadDocument(input.source.Root());
     if (!document) return Base::Err(std::move(document).error());
+    // A path written in the document is held to asset's rules only, as the model and the sounds' are below.
+    if (document->previewMesh) {
+        if (auto mesh = input.Path(*document->previewMesh, "preview_mesh"); !mesh) return Base::Err(std::move(mesh).error());
+    }
     std::map<std::string, Model::ModelData, std::less<>> models; // by content path: a model several clips name, loaded once
 
     // Every clip's model: registered as a model, loading under its settings, with the clip, the events in its length.

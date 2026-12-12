@@ -51,10 +51,14 @@ struct ConvertInput final {
     const GYO::Engine::Json::Document& source; // the build's source document, parsed
     FileCache& files;
 
-    // The entry a path written in the source names: resolved against the source's folder by asset's rules
-    // (ResolveReferencePath), found in the catalogs at exactly one entry, registered with the type typeName.
-    // InvalidReference naming `where` otherwise: a path that cannot name a content file, one no entry has, one two
-    // entries have, or an entry of another type.
+    // The content path a path written in the source names: resolved against the source's folder by asset's rules
+    // (ResolveReferencePath), the only rules a written path is held to. InvalidReference naming `where` when it
+    // names no content file.
+    [[nodiscard]] Result<std::string> Path(std::string_view reference, const std::string& where) const;
+
+    // The entry a path written in the source names: resolved as Path does, found in the catalogs at exactly one
+    // entry, registered with the type typeName. InvalidReference naming `where` otherwise: a path that cannot name a
+    // content file, one no entry has, one two entries have, or an entry of another type.
     [[nodiscard]] Result<const GYO::Engine::Asset::CatalogEntry*> Reference(std::string_view reference,
                                                                             std::string_view typeName,
                                                                             const std::string& where) const;

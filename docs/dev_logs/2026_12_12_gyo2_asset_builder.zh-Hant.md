@@ -131,11 +131,24 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - `os.boundary_guard`（三平台）：`BuildTests.cpp` 為了「superuser 不受權限限制」而 include `unistd.h`、用 `_WIN32` 與 `geteuid`（第 1 版就有，draft 期間 L1 沒跑過，所以這時才抓到）。測試也不可以直接碰平台。改成看結果：拿掉內容根的寫入權限後試寫一個檔，寫得進去（Windows 的唯讀資料夾、superuser）就用 `MESSAGE` 略過。這個案例在 Windows 上也會建、會跑到略過那一步，原本是整段不建。
   - `gyo_asset_builder.alignment`（只有 Windows）：runner 的 Git `core.autocrlf=true`，出貨檔與 fixture checkout 成 CRLF，(b) 表的置換字串含 `\n`，找不到（`TestSupport.hpp:67`）。測試要改寫的文字先轉成 LF（`Lf`；JSON 的意思不變）。本機把四個檔暫時轉成 CRLF 跑過，過了，檔已還原。
   - 兩處都只改測試，判定不變。
-- 第二次：（待補）
+- 第二次（`a248cf5c3`，[run 48987269175](https://github.com/yojinn-io/GYO-Engine/actions/runs/48987269175)）：三平台全過，CI gate success。
+- 第三次（修訂 3 之後）：（待補）
 
 ## Linux 完整重跑（D184）
 
 - 範圍：`container_run.py plan --scope changed-files`（對 `origin/gyo2` 的 merge base），61 條：asset_builder 33、audio_editor 27、`r0b3_mutations.json` 1（`ci-broken-release-selection`，因為 `config/tools.csv` 在 diff 裡）。
 - 經包裝程式 `limited_container_run.py`（證據目錄 `asset-builder/`）：`start` 依 `docker info` 的 CPU 與記憶體決定 seed 的並行數與一段的資源，沒有參數能壓低；主機同時在跑 #498 的 505 條（5 段、每段 2 CPU／4 GiB），主會話的條件是讓 `docker info` 回 4 CPU／8 GiB，於是 seed 並行 2、一段 2 CPU／4 GiB。送進容器的 `container_run.py` 是 repo 的原檔。`classify` 也經包裝程式。
 - 第一次開跑（`261aad56d`）在 seed 階段被我停掉並 `clean`：L1 的兩個失敗要改測試，HEAD 會變，舊 HEAD 的結果不能當合併前的重跑。
-- 第二次：（待補）
+- 第二次（`a248cf5c3`，同樣 61 條）：1 段、2 CPU／4 GiB，段起來後確認容器裡 `run_mutations.py` 在跑。`collect` 判 **VALID**，**61／61 killed**（asset_builder 33／33、audio_editor 27／27、r0b3 1／1），survived、wrong_failure、stale 都是 0，所以不需要 `classify`。跑完 `clean`，容器與 volume 都沒有殘留；主機上別的容器沒有碰。證據：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/asset-builder/`（`plan.json`、`run.json`、`summary.txt`、`seg0/`、`limited_container_run.py`；停掉那次的是 `plan-261aad56d.json`、`start-261aad56d-stopped.log`）。
+
+## 修訂 3：路徑只照 `ContentPath`（2026-12-13）
+
+- 主會話轉來：使用者推翻 T3 修訂 4 (c) 的路徑規則，工具的引用路徑一律交給 Engine 的 `ContentPath`（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`；查時 origin/gyo2 與各工作樹都還沒有這一列，照主會話的轉述做）。要我查 AssetBuilder 有沒有另寫規則。
+- 查到 `ModelEvents.cpp` 的 `IsDocumentPath`（修訂 2 加的），拿掉；`model`、`sound` 只經 `ResolveReferencePath`。`preview_mesh` 原本只查寫法，改成經同一個解析（新的 `ConvertInput::Path`，`Reference` 也改用它），解析不了 → `InvalidReference`。查過的其他地方列在合併前核准頁第 2 節。
+- 改判定（宣告第 16 節）：
+  - `AB-5` 文件那組拿掉 6 個寫法子案例（原本期待 `InvalidDocument`）。守的性質「一個檔只有一種寫法」整條撤掉，是使用者的決定。`ContentPath` 仍拒的寫法（空段、絕對路徑、`:`、`\`、超出根）改由引用解析拒，碼由 `InvalidDocument` 變成 `InvalidReference`；`./a`、`a/../b` 現在照 `ContentPath` 收，由 T3 卡定。
+  - 引用那組加 2 個接線子案例：`/` 開頭的 `model`、超出內容根的 `preview_mesh`，期待 `InvalidReference`。`preview_mesh` 這條是收緊（原本 `../../../x` 只要寫法合就過）。
+  - 突變 `tools-ab-document-path-form` 撤除，加 `tools-ab-preview-mesh-unresolved`。
+- 本機：`ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過。突變：本機重跑 `find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp` 的 15 個（含新的），15／15 killed（`mutations-round5-content-path.log`）。
+- 同日主會話再轉來 T3 修訂 5（待核准）：`(model, clip)` 不重複要比解析後的路徑（`ModelEvents.cpp:206-207` 比的是寫出的字串）。照指示先不改程式，記在合併前核准頁第 6 節，等核准。
+
