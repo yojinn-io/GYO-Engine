@@ -17,6 +17,8 @@
 
 修訂 3（2026-12-12）：第 10.3 節 (2) 的觸發條件改回檔名寫法，和〈後續小事〉（gyo2 `b91ce04eb`）一致。
 
+修訂 4（2026-12-12）：使用者定 Q1＝A（HANDOFF `v8-arch-gyo2-1212-503-q1-a`，gyo2 `acfbbc41e`；原話「A，下一件」）。範圍、分批、估時、停止門檻、突變範圍改成選 A 的版本；第 10.3 節刪掉只在選 B 時成立的那一列。Q2 仍在等使用者。
+
 ---
 
 ## 0. 結論先講
@@ -24,8 +26,9 @@
 - 純重構，下段：只動遊戲層 `object_fps_pvp` 的兩個生成點與測試 fixture，不碰 Engine、wire、codec、規則資料。
 - (1) 玩家的 12 個 component 只寫一次（新標頭 `world/Player.hpp`），兩個生成點與全部測試 fixture 都從它拿；做法照 Bevy 的 `#[derive(Bundle)]` 結構，放在遊戲層，Kernel 不改。
 - (2) `CorpseMatch` 改成 `PlayedMatch` 的子類（照 `SwitchMatch`、`PickupMatch` 的先例），只留它自己的 `FallOut`、`Combat`。
-- 要使用者定的兩題（第 10.1 節）：Q1 同類的 `LoneMatch`、`InventoryTests` 的 `ItemMatch` 要不要一起改用 `PlayedMatch`（推薦一起，+1 h）；Q2 和翻找認屍體卡的先後（推薦本卡先）。
-- 估時 5 h（Q1 選 A 則 6 h），停止門檻 7.5 h（9 h）。
+- 同類的 `LoneMatch`、`InventoryTests` 的 `ItemMatch` 也一起改用 `PlayedMatch`（Q1＝A，使用者 2026-12-12 定）；它和 `ItemTestSupport.hpp` 的 `ItemMatch` 同名不同物的情形一併消掉（`ItemTestSupport.hpp` 那個不動，第 3.2 節）。
+- 要使用者定的（第 10.1 節）：Q2 和翻找認屍體卡的先後（推薦本卡先）。
+- 估時 6 h，停止門檻 9 h。
 
 ---
 
@@ -86,7 +89,7 @@
 - (1) 新標頭 `include/object_fps_pvp/world/Player.hpp`：玩家的 component 只寫一次（第 4.1 節）。`PlayerSpawn` 由它推出；P1、P2、T1～T6 都從它拿。
 - (2) `CorpseMatch` 改成 `PlayedMatch` 的子類（第 4.2 節）。
 - `PickupMatch::AddBare` 改成呼叫 `AddPlayer`（第 4.2 節）。
-- Q1 選 A 時：`LoneMatch`、`InventoryTests` 的 `ItemMatch` 也改用 `PlayedMatch`。
+- `LoneMatch`、`InventoryTests` 的 `ItemMatch` 也改用 `PlayedMatch`（Q1＝A）。
 - dev_log、批次表〈後續小事〉兩列的狀態。
 
 ### 3.2 不碰
@@ -127,7 +130,7 @@ using PlayerBundle = /* PlayerParts 的 tuple 型別換成 K::Bundle<…> */;
 
 - `struct CorpseMatch : PlayedMatch`：建構子 `CorpseMatch(std::size_t stage = 0) : PlayedMatch(ShippedContent(), 0, 0, {}, stage)`；`CorpseTests.cpp:202` 改傳 `Field()`。留 `FallOut`、`Combat`，其餘刪除。`AddPlayer` 用 `PlayedMatch` 的（空清單也 `Equip`，等價見第 1.2 節）。
 - `PickupMatch::AddBare(feet, list)` 改成 `AddPlayer(feet, 0.0F, list)`（等價同上）。
-- Q1 選 A：`LoneMatch` 改成 `PlayedMatch(content, 0)` 的別名或薄子類；`InventoryTests` 的 `ItemMatch` 同樣處理，並改一個和 `ItemTestSupport.hpp` 不撞的名字（或直接用 `PlayedMatch`）。
+- `LoneMatch`（Q1＝A）改成 `PlayedMatch(content, 0)` 的別名或薄子類；`InventoryTests` 的 `ItemMatch` 同樣處理，並改一個和 `ItemTestSupport.hpp` 不撞的名字（或直接用 `PlayedMatch`）。
 
 ---
 
@@ -183,7 +186,7 @@ using PlayerBundle = /* PlayerParts 的 tuple 型別換成 K::Bundle<…> */;
 ### 7.4 突變（D184：只跑相關的）
 
 - find 在改動範圍：0 條（`mutations.json` 沒有條目的 `find` 落在 P1、P2、`PlayerSpawn`；`PlayedMatch` 等 fixture 不在任何 `find` 裡）。
-- 殺它的測試被改：fixture 換了，測試名與判定沒換。照 `cases` 對測試名數：只算 `CorpseTests.cpp` 55 條；四個 fixture 檔（Q1 選 A 的範圍）196 條；連 `PlayedMatch` 的使用者一起 286 條（含 48 條沒寫 `cases` 的）。
+- 殺它的測試被改：fixture 換了，測試名與判定沒換。照 `cases` 對測試名數：只算 `CorpseTests.cpp` 55 條；四個 fixture 檔（Q1＝A 的範圍，本卡採用）196 條；連 `PlayedMatch` 的使用者一起 286 條（含 48 條沒寫 `cases` 的）。
 - 做法：B0 用腳本列出範圍 A（`cases` 命中被改 fixture 的測試），放證據目錄；在 Linux 主機背景跑（`docker --context gyo-linux`），本機繼續做審查。判讀：fixture 換成更完整的玩家後，原本 killed 的變 survived 就停下回報。
 - 不跑完整重跑：本卡一張 PR 就是整條線，改動是 fixture 與兩行生成點，照 D184「純改名批不跑完整重跑」的同一理由（判定與 find 都沒動）。主會話若要照「PR 線合併前完整跑一次」，在 Linux 主機另跑，+約 2 h 機器時間（不算進本卡工時）。
 
@@ -212,7 +215,7 @@ using PlayerBundle = /* PlayerParts 的 tuple 型別換成 K::Bundle<…> */;
 player bundle（一張 PR，開向 gyo2）
 ├─ B0  medium｜merge gyo2（含 #483）、重新數第 1 節的行號、核心 PvP 基準、範圍 A 清單
 ├─ B1  high  ｜Player.hpp＋PlayerSpawn 推出＋P1 P2＋InsertPlayer＋T1～T6
-├─ B2  high  ｜CorpseMatch → PlayedMatch、AddBare → AddPlayer（Q1 A：LoneMatch、ItemMatch）
+├─ B2  high  ｜CorpseMatch、LoneMatch、ItemMatch → PlayedMatch、AddBare → AddPlayer
 └─ B3  high  ｜核心 PvP 比對、突變範圍 A、設計審查、純淨 Code Review、dev_log、PR、L1、合併前核准頁
 ```
 
@@ -220,9 +223,9 @@ player bundle（一張 PR，開向 gyo2）
 |---|---|---|---|
 | B0 | merge、行號、基準、範圍 A 清單 | Opus／medium | 0.5 h |
 | B1 | (1) 全部；本機 `object_fps_pvp` 測試全跑 | Opus／high | 1.5 h |
-| B2 | (2)；Q1 A 時加 `LoneMatch`、`ItemMatch` | Opus／high | 0.5 h（Q1 A：1.5 h） |
+| B2 | (2)＋`LoneMatch`、`ItemMatch`（Q1＝A） | Opus／high | 1.5 h |
 | B3 | 第 7 節的證據、審查、收尾 | Opus／high | 2.5 h |
-| 合計 | | | **5 h**（Q1 A：**6 h**） |
+| 合計 | | | **6 h** |
 
 - 上下段：下段（遊戲層的結構整理，不碰 Design Invariants、wire、公開介面）。
 - 每批的 dev_log 和那批同一個 commit。
@@ -237,7 +240,7 @@ B2 之後一次（全卡只有一個設計面：bundle 的出處放哪、fixture
 - 核心 PvP 的 `net` 行，或 `lone` 的 `d=`／`rest` 以外的行有差別。
 - 任何既有測試失敗（不改測試讓它過）；或必須改判定。
 - 範圍 A 的突變由 killed 變 survived。
-- 時間：超過估時 1.5 倍（7.5 h；Q1 A 為 9 h），或單一問題超過 2 h。
+- 時間：超過估時 1.5 倍（9 h），或單一問題超過 2 h。
 - merge #483 後發現它加了新的玩家組裝點或改了 `PlayerSpawn`：照實數入，超出 2 處就停下重估。
 
 ### 9.3 模型／檔位與理由
@@ -253,7 +256,7 @@ B2 之後一次（全卡只有一個設計面：bundle 的出處放哪、fixture
 
 ### 10.1 要使用者決定的
 
-**Q1：`LoneMatch`（`WorldTests.cpp`）與 `InventoryTests.cpp` 的 `ItemMatch` 要不要一起改用 `PlayedMatch`？**
+**Q1：`LoneMatch`（`WorldTests.cpp`）與 `InventoryTests.cpp` 的 `ItemMatch` 要不要一起改用 `PlayedMatch`？**——**已定：A**（使用者 2026-12-12「A，下一件」；HANDOFF `v8-arch-gyo2-1212-503-q1-a`，gyo2 `acfbbc41e`）。以下保留當時的選項。
 
 背景：兩者和 `CorpseMatch` 是同一種複本（建法、時鐘、`Run`、`Steer` 逐行相同，第 1.2 節）。原本的兩件只點名 `CorpseMatch`。本卡做完 (1) 之後，它們的 `AddPlayer` 已經只剩一行，剩下的重複是建構子與 `Run`。
 
@@ -285,7 +288,6 @@ I4-ui #474：`PvpWorld.cpp` 不同段，不需要排先後。
 
 | 項目 | 出處 | 觸發條件 |
 |---|---|---|
-| `LoneMatch`（`tests/object_fps_pvp/world/WorldTests.cpp`）與 `InventoryTests.cpp` 的 `ItemMatch` 改用 `PlayedMatch`（**只在 Q1 選 B 時**；選 A 時本卡做，這列不成立） | 本份第 10.1 節 Q1 | #503 合併後；或下一次動 `tests/object_fps_pvp/world/WorldTests.cpp`、`tests/object_fps_pvp/world/InventoryTests.cpp` 的 fixture 的批 |
 | I4-search 純淨 Code Review 第 10、13 點：測試的 `Session` 參數過多、`SearchBudget` 的情境分支（I4-search dev_log 第 111 行「測試結構另記」；主會話已登記〈後續小事〉，gyo2 `db41337d7`） | I4-search #475 dev_log | 下一次動 `tests/object_fps_pvp/world/WorldTestSupport.hpp` 的 `Session` 或 `tests/object_fps_pvp/SearchBudget.cpp` 的批（和〈後續小事〉gyo2 `b91ce04eb` 一致） |
 | Kernel 的 Required Components（照 Bevy `bevy_ecs/src/component/mod.rs:101`）：怪物與玩家若共用一組必備 component，再判要不要在 Kernel 做；本卡只做遊戲層的玩家一種 | 本份第 5 節 | 怪物線 M1 開卡時（帶進 brief，由 M1 的宣告判；主會話已登記〈後續小事〉，gyo2 `db41337d7`） |
 
@@ -297,5 +299,5 @@ I4-ui #474：`PvpWorld.cpp` 不同段，不需要排先後。
 
 - 翻找認屍體卡會改哪些檔：它的分支還沒推，第 2 節是推定。
 - #483 B5 之後會不會再加玩家組裝點：B0 merge 後重新 `git grep`。
-- 範圍 A 的突變在 Linux 主機要跑多久：沒量；55／196 條的時間在 B0 列清單時一起估。
+- 範圍 A 的突變在 Linux 主機要跑多久：沒量；196 條的時間在 B0 列清單時一起估。
 - T5、T6 的玩家補上 component 後，`MoveItems`／`SearchItems` 會不會在既有案例裡碰到它們：讀過 `CorpseTests.cpp` 的案例沒看到 E 撿或翻的操作、核心 PvP 腳本也沒有，但沒跑過，B1 的測試與第 7.1 節的比對會確認。
