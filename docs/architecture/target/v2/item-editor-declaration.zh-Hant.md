@@ -2,6 +2,8 @@
 
 任務卡（物品編輯器，工具線）2026-12-12。作者 Opus 5.5／high。只寫宣告；**動工前核准**由使用者在主會話說，核准前不實作。
 
+**修訂 2（2026-12-12，上段）**：使用者定「和model_viewer的實現一樣。讓這個編輯器自己做一個中間文檔，匯入交給AssetsBuilder」（HANDOFF `v8-arch-gyo2-1212-502-item-editor-intermediate-doc`）。編輯器不讀寫遊戲的 `item.json`／`items.json`、不碰 catalog，只輸出自己的中間文件 `gyo.item_db`；轉成遊戲資料由 AssetBuilder（未開卡）做。**第 16 節取代**第 3.2、4、7～9 節與第 13 節 Q1′ 的 catalog、Q2、第 15 節 F-6；其他節照舊。動工前核准失效，修訂 2 再交核准。
+
 **使用者原話**（2026-12-10，HANDOFF `v8-arch-gyo2-1210-473-item-names-and-item-editor`）：「照提案用（先這樣，後續我會加一個物品編輯器來改（要等物品資訊資料化完成））」。開卡：2026-12-12「4張卡開了」（`-1212-open-four-followup-cards` (4)）。
 
 **範圍的決定**（2026-12-12，使用者本人，本卡會話；修訂 1）：「首先，你要改的是整個物品的信息，包括文字，視覺表現，數值。而不是單一只改名字，你就是把item的文檔當成數據庫，你則是數據庫編輯器。」前一則：「有一個研究卡做過物品資訊資料化，你要處理的就是去編輯哪個資料」。→ 編的是研究 #471 Q3 A′ 定的整份物品紀錄（規則、文字、視覺表現合在一份 `item.json`；研究頁 `research/ingame-info-display-research.zh-Hant.md` 第 4.1 節、Q3），不是只改名字。初版的 Q1 推薦 A（只改顯示欄位）作廢；比過的 A／B／C 見第 13 節。卡片初版讀錯的原因：只看了 HANDOFF 的「改名」一句，沒先讀研究頁 Q3 的使用者補充（「如果item Edit改了這個檔案，整個hash重算」）。
@@ -18,11 +20,12 @@
 
 | 步 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 修訂 1，等動工前核准 | 12-12 照主會話追加的 brief 加第 15 節「待開卡清單」；12-12 使用者定範圍＝整份物品紀錄（修訂 1，第 3 節）；12-12 使用者定 Q1′＝A（能新增、刪除紀錄）、Q2＝A（對齊測試連遊戲的讀法）；沒有待定的題（估 35～47 h，超過 62 h 停）。**2026-12-12 動工前核准**（使用者本人，本卡會話，原話「核准動工」；基底 `f1472aded` 之後的 `075adcbdc`） |
+| 宣告 | **修訂 2（第 16 節），等動工前核准**；修訂 1 的核准已失效 | 12-12 照主會話追加的 brief 加第 15 節「待開卡清單」；12-12 使用者定範圍＝整份物品紀錄（修訂 1，第 3 節）；12-12 使用者定 Q1′＝A（能新增、刪除紀錄）、Q2＝A（對齊測試連遊戲的讀法）；沒有待定的題（估 35～47 h，超過 62 h 停）。**2026-12-12 動工前核准**（使用者本人，本卡會話，原話「核准動工」；基底 `f1472aded` 之後的 `075adcbdc`） |
 | S1 | 完成（12-12） | `ItemRecord`（欄位表、限制、讀寫）、`ItemDatabase`（開、改、清單加刪排序、undo、整批檢查、只寫改過的檔）；單元測試 25 案；dev_log `2026_12_12_gyo2_item_editor` |
 | S1′ | catalog 以外完成（12-12） | `AddItem`（複製一筆或最小的一筆）、`RemoveItem`、存檔時寫新檔與 `items.json`、刪檔；undo 改成整個狀態的快照（memento）。catalog 部分不做，等使用者回覆：12-12 Q-T3 定 D1「工具不寫 catalog，只有 AssetBuilder 碰」（HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`），和本卡 Q1′＝A 的 catalog 一行衝突，主會話已交使用者確認本卡是否照 D1。刪除不列引用者（卡片判，F-7） |
 | S2 | 完成（12-12） | 讀回測試 `gyo_item_editor.alignment`（只在選了 `object_fps_pvp` 時建，連 `object_fps_pvp_logic`）6 案；5 個出貨檔用工具重排一次，遊戲的 `ParseItem`／`ParseItemLook` 前後 `==`（證據 `build/evidence/v8-arch-gyo2-item-editor/reformat.log`） |
 | S3 | **停：等 #497 合併** | 12-12 S2 做完時 #497 仍是 draft（OPEN）。照第 9 節停下，回報主會話 |
+| 修訂 2 | **停：等核准**（12-12） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
 ---
 
@@ -86,6 +89,8 @@
 
 ### 3.2 規則欄位的檢查放哪
 
+> **修訂 2**：本節由第 16 節取代（輸出改成中間文件）。下文是修訂 1 的紀錄。
+
 整份紀錄都能改，就得在存之前擋住遊戲會拒的組合（例：彈藥沒有 `stack`）。三種做法：
 
 | | 做法 | 取捨 |
@@ -99,6 +104,8 @@
 ---
 
 ## 4. 經資料契約交接（P3）
+
+> **修訂 2**：本節由第 16 節取代（輸出改成中間文件）。下文是修訂 1 的紀錄。
 
 ### 4.1 工具持有什麼知識
 
@@ -180,6 +187,8 @@ master 沒有物品編輯器；照 master ui_editor 的「左清單、右檢視�
 
 ## 7. 拆步與估時
 
+> **修訂 2**：本節由第 16 節取代（輸出改成中間文件）。下文是修訂 1 的紀錄。
+
 ```text
 v8-arch-gyo2-item-editor（一個 PR）
 ├─ S1 核心 ············ 物品資料庫：讀 items.json／item.json v4、欄位表（文字、視覺、規則）、改、檢查、寫、undo ··· Opus／high
@@ -211,6 +220,8 @@ v8-arch-gyo2-item-editor（一個 PR）
 
 ## 8. 判定、測試、突變
 
+> **修訂 2**：本節由第 16 節取代（輸出改成中間文件）。下文是修訂 1 的紀錄。
+
 | # | 判定 | 怎麼量 |
 |---|---|---|
 | IE-1 | 改一個欄位只改那個值：寫出的檔用工具讀回，那個欄位是新值，其餘每個頂層成員的 JSON 值和原檔相同（數字照原文字） | 單元測試，每個可改欄位各一次 |
@@ -231,6 +242,8 @@ v8-arch-gyo2-item-editor（一個 PR）
 ---
 
 ## 9. 停止條件
+
+> **修訂 2**：本節由第 16 節取代（輸出改成中間文件）。下文是修訂 1 的紀錄。
 
 - 超過估時 1.5 倍（**62 h**，以中間值 41 h 算），或單一問題超過 2 小時 → 停下回報。
 - S2 做完時 #497 還沒合併 → 停下回報、等（第 6.3 節）。
@@ -291,6 +304,8 @@ v8-arch-gyo2-item-editor（一個 PR）
 
 ### Q1′　資料庫的紀錄能不能新增、刪除？——**已定：A**
 
+> **修訂 2**：新增、刪除照舊，改在中間文件裡做；catalog 插入／拿掉一行取消（D1；第 16 節）。
+
 **決定**（2026-12-12，使用者本人，本卡會話）：原話「Q1′ A，Q2 A」。→ 能新增、刪除紀錄（下表 A 的內容）；估時取 35～47 h（第 7 節），停止門檻 62 h（第 9 節）；〈後續小事〉第 327 列由這張卡做（第 10 節）；第 15 節 F-1 刪除。
 
 | 選項 | 內容 | 估時影響 | 取捨 |
@@ -299,6 +314,8 @@ v8-arch-gyo2-item-editor（一個 PR）
 | B 不能，只改既有紀錄 | 新增、刪除仍手改 | 0 | 範圍小；但「資料庫編輯器」不能加紀錄，加新物品仍要手改三個地方（資料夾、`items.json`、catalog） |
 
 ### Q2　對齊測試要不要連結遊戲的讀法？——**已定：A**
+
+> **修訂 2**：前提不在（工具不寫遊戲讀的檔），讀回測試移到 AssetBuilder（第 16.4 節）。
 
 **決定**（2026-12-12，使用者本人，本卡會話）：原話「Q1′ A，Q2 A」。→ `tests/item_editor` 加只在選了 `object_fps_pvp` 時才建的讀回 target（第 4.3 節、第 8 節 IE-7）；工具本身不連遊戲。這是「工具的測試連結遊戲的讀法」的第一例，要不要寫進工具宣告 P6 或跨組件規則頁交主會話（第 14 節第 2 點）。
 
@@ -332,3 +349,205 @@ v8-arch-gyo2-item-editor（一個 PR）
 | F-6 | 判「工具的對齊測試連結遊戲函式庫」要不要登記到 `docs/cross-component-rules.md` | #502 合併後：圖書管理員判 | 主會話 2026-12-12 判不違反 AGENTS §1.7，條款寫進 `tools-port-declaration.zh-Hant.md` 的 P6；合併前核准頁的待開卡清單也列這一項 |
 
 本卡內部的等待不是另開卡，不列在上表：S3 起等 #497 合併（第 6.3 節）。第 14 節的三件是交主會話判的事，也不是待開卡。
+
+---
+
+## 16. 修訂 2：輸出改成中間文件（2026-12-12；**上段：新的資料格式**）
+
+**使用者原話**（2026-12-12，side chat 轉主會話，HANDOFF `v8-arch-gyo2-1212-502-item-editor-intermediate-doc`，gyo2 `ebf3c7ec4`）：「和model_viewer的實現一樣。讓這個編輯器自己做一個中間文檔，匯入交給AssetsBuilder」。前一則決定：工具不碰 catalog，只有 AssetBuilder 碰（`-1212-t3-tools-no-catalog-d1`）；model_viewer 輸出自己的中間文件（`-1212-t3-model-viewer-intermediate-doc`）。
+
+**這一節取代的**：第 3.2 節（檢查全由工具持有）、第 4 節（直接讀寫 `item.json`、對齊測試）、第 7～9 節的步驟、估時與停止條件、第 10 節第 327 列（catalog）、第 13 節 Q1′ 的 catalog 一行與 Q2、第 15 節 F-6。動工前核准（第 0 節）失效，這一節隨修訂一起再交核准。**不變的**：要編的內容（第 3.1 節的文字、視覺表現、數值）、能新增與刪除紀錄、`id` 建立後不能改、操作表的形（第 6.3 節）、視窗（第 6.2、6.5 節）、和場景編輯器的分界（第 6.4 節）。
+
+### 16.1 前提（修訂 2 加的）
+
+| # | 前提 | 誰定的 | 掛在它上面的 |
+|---|---|---|---|
+| P9 | 工具各自獨立，只管自己的輸入輸出；轉成遊戲資料、id 化、catalog 登記是 AssetBuilder（未開卡）的事 | 使用者 12-12（`-1212-t3-tools-no-catalog-d1`、`-1212-t3-model-viewer-intermediate-doc`） | 第 16.2～16.4 節 |
+| P10 | 物品編輯器和 model_viewer 走同一條路：輸出自己的中間文件，匯入交 AssetBuilder | 使用者 12-12（`-1212-502-item-editor-intermediate-doc`） | 格式寫法對齊 T3 的 `gyo.model_events`（`tools-port-declaration.zh-Hant.md` 第 7.7.3、7.7.4 節，工具卡分支 `claude/gyo2-tools-model-viewer` `adc1a046a`） |
+| P11 | 中間格式的 owner 是物品編輯器；AssetBuilder 是讀者 | 工具宣告 P6、P14 的同一讀法（T3 也這樣寫） | 第 16.3 節的對應表由這張卡持有 |
+
+P8（`item.json` 的格式 owner 是遊戲）不變；改的是：物品編輯器不再寫 `item.json`，所以不再需要持有 v4 的規則。
+
+### 16.2 中間文件 `gyo.item_db`（提案；新格式，上段）
+
+**一份文件＝一個物品資料庫的全部紀錄**（卡片判 IR-1，下面比過）。副檔名 `.item_db.json`，UTF-8，存檔照 T1／T2 的原子替換。下例是出貨的 5 個物品改寫成中間文件、放在內容資料夾的 `items/` 底下時的樣子：
+
+```json
+{
+  "schema": "gyo.item_db",
+  "version": 1,
+  "items": [
+    {
+      "id": "nailer_v2",
+      "name": "ネイラー",
+      "slots": ["primary", "pack"],
+      "weapon": "../weapons/nailer_v2/weapon.json",
+      "ground_size": [0.5, 0.12, 0.2],
+      "color": [0.35, 0.35, 0.4]
+    },
+    {
+      "id": "nail_ammo",
+      "name": "釘",
+      "slots": ["pocket", "pack"],
+      "stack": 60,
+      "caliber": "nail",
+      "ground_size": [0.2, 0.12, 0.15],
+      "color": [0.75, 0.6, 0.2]
+    },
+    {
+      "id": "pack_basic",
+      "name": "バックパック",
+      "slots": ["backpack"],
+      "container": [
+        { "name": "pack_1", "kind": "pack" },
+        { "name": "pack_2", "kind": "pack" }
+      ],
+      "ground_size": [0.4, 0.5, 0.25],
+      "color": [0.3, 0.35, 0.25]
+    }
+  ]
+}
+```
+
+（`patchwood_ak`、`rifle_ammo` 與 `pack_basic` 的另外 4 格同形，例子省略。）
+
+| 欄位 | 型別與規則（中間文件自己的） | 對應遊戲（AssetBuilder 做；第 16.3 節） |
+|---|---|---|
+| `schema`、`version` | `"gyo.item_db"`、整數 1；別的拒絕 | 輸出 `items/items.json` v1 一份＋每筆紀錄一份 `items/<id>/item.json` v4 |
+| `items[]` | 陣列，可空；順序＝作者排的順序 | `items.json` 的 `items` 照同一順序 |
+| `items[].id` | 非空字串；整份文件內不重複；建立後工具不讓改（第 11 節） | `id`；也是輸出資料夾名 `<id>` |
+| `items[].name` | 字串，必填 | `name: { "line": "item.<id>.name", "text": <name> }` |
+| `items[].description` | 可省略；有寫就是字串 | `description: { "line": "item.<id>.description", "text": … }`；省略就省略 |
+| `items[].slots` | 字串陣列，可空 | `slots` 原樣 |
+| `items[].weapon` | 可省略；路徑（規則同 T3：相對於這份文件的資料夾、分隔符 `/`） | 換成相對於 `weapons/` 的路徑（例 `nailer_v2/weapon.json`），要列在 `weapons/weapons.json` |
+| `items[].stack` | 可省略；非負整數 | `stack` 原樣 |
+| `items[].caliber` | 可省略；字串 | `ammo: { "caliber": … }` |
+| `items[].container` | 可省略；陣列，每格 `{ "name": 字串, "kind": 字串 }`，只有這兩個成員 | `container` 原樣 |
+| `items[].ground_size` | 三個數，必填 | `ground: { "size": … }` |
+| `items[].color` | 可省略；三個數，各在 [0, 1]（色塊與取色器要用，同 T3 的 `gain` 留給試聽用的那一條） | `look: { "color": … }`；省略就省略（遊戲讀成中灰 0.5） |
+| （無） | — | 每個 `item.json` 的 `"version": 4`；line id；兩種輸出的路徑：AssetBuilder 產生 |
+
+- **攤平**（卡片判 IR-2）：遊戲把 `caliber`、`size`、`color` 包在 `ammo`、`ground`、`look` 裡，中間文件寫成一層，欄位名就是作者在檢視器看到的那一格（第 3.1 節的欄位表）。包法是遊戲的結構，留在對應表；遊戲改包法時只改對應表。
+- **line id 不寫進中間文件**（卡片判 IR-3）：出貨資料全照 `item.<id>.name` 的慣例（L-2），AssetBuilder 照 id 產生。因為 id 不重複，產生的 line id 不會撞，遊戲的 `LineWithTwoTexts`（`ItemDefinition.cpp:140`）自然成立。代價：兩個物品共用一條文字（同一 line id）寫不出來——現在沒有這種資料；要時升版加欄位。
+- **路徑、引用的檔不在、不認得的欄位**：照 T3 第 7.7.3 節同樣三條（相對路徑、`/`；檔不在照樣開、標出、不拒存；不認得的欄位拒絕，要加欄位就升版本）。物品只有 `weapon` 一個路徑。
+- **排版**（工具的知識）：頂層一行一個成員，每筆紀錄一個物件、一個欄位一行，陣列與 `container` 的每格寫在一行。手寫成這個排版的檔，讀了再寫逐位元組相同（第 16.6 節 IE-1′）。
+- **格式的 owner 是物品編輯器**（P11）：版本與對應表以本節與第 16.3 節為準；AssetBuilder 開卡時從這裡抄去它的宣告，之後改中間格式的卡同一變更更新對應表。
+
+**IR-1 一份文件放整個資料庫，還是一筆一份**：
+
+| | 一份放全部（採用） | 一筆一份（照遊戲的 `items/<id>/item.json`） |
+|---|---|---|
+| 新增、刪除紀錄 | 改一份文件；不建資料夾、不刪檔 | 建資料夾與檔、刪檔，還要一份清單記順序（＝再做一次 `items.json`） |
+| 存檔 | 一次原子替換，整個資料庫一致 | 多個檔，中途失敗會一半新一半舊（S1′ 的存檔順序就是在處理這個） |
+| 「資料庫編輯器」（使用者 12-12 原話） | 文件就是資料庫 | 資料庫散在多個檔 |
+| 版本控制的 diff | 一個欄位一行，改一格只有一行 | 同左 |
+| 多人同時改不同物品 | 同一個檔，可能要合併（目前單人用，F-4） | 不同檔，不衝突 |
+| 別家 | Unreal 的 DataTable：一個資產多列、列名是鍵，從 CSV／JSON 匯入〔知〕 | Godot、Unity 的一個資源一個檔（`ScriptableObject`）〔知〕 |
+
+### 16.3 到 `item.json`／`items.json` 的對應（給 AssetBuilder）
+
+1. 讀中間文件，照第 16.4 節右欄檢查；有一項不過就不輸出（說出哪筆紀錄、哪個欄位、為什麼）。
+2. `items/items.json` ＝ `{ "version": 1, "items": ["<id>/item.json", …] }`，順序照 `items[]`。
+3. 每筆紀錄寫 `items/<id>/item.json`：`version` 4、`id`、`name`、`description`（有才寫）、`slots`、`weapon`（有才寫，第 16.2 節的換法）、`stack`、`ammo`、`container`、`ground`、`look`（`color` 有才寫；沒有就不寫 `look`）。成員照遊戲 `OnlyMembers` 的順序（`ItemDefinition.cpp:26`）。
+4. 中間文件拿掉的紀錄，輸出裡也沒有那個資料夾（怎麼清舊輸出是 AssetBuilder 的事）。
+5. catalog：`object_fps_pvp.item.<id>` 這一類條目的登記與拿掉，是 AssetBuilder 的事（D1）。
+6. 數字照讀到的值寫；遊戲把 `ground.size`、`look.color` 讀成 float（`ItemDefinition.cpp:108`、`:129`）。
+
+### 16.4 檢查的分工（照 T3 第 7.7.4 節的分法）
+
+| 檢查 | 中間文件（物品編輯器，開檔與存檔時） | AssetBuilder | 遊戲的出處 |
+|---|---|---|---|
+| `schema`、`version`、型別、不認得的欄位 | ✔ | 讀中間文件時同樣查 | — |
+| `id` 非空、文件內不重複 | ✔（id 是清單與操作的鍵） | ✔ | `PvpWorld.cpp:1859-1861` |
+| `color` 三個、各在 [0, 1] | ✔（色塊與取色器要用） | ✔（照 float 判） | `ItemDefinition.cpp:129-131` |
+| `stack` 是非負整數、`ground_size` 是三個數 | ✔（型別） | — | — |
+| `weapon` 是相對路徑、用 `/` | ✔（存檔時） | — | — |
+| `weapon` 指的檔存在 | 只標出，不拒絕 | ✔ 拒絕；還要列在 `weapons/weapons.json` | `PvpWorld.cpp:1862-1866` |
+| `id` 1～64 位元組、能當資料夾名 | — | ✔ | `ItemDefinition.cpp:28` |
+| 名稱 1～128、說明 1～1024、槽與口徑 1～32 位元組；`slots` 至少一個 | — | ✔ | `ItemDefinition.cpp:77-83`、`:96` |
+| `stack` 1～2³²−1 | — | ✔ | `ItemDefinition.cpp:90` |
+| 彈藥要有 `stack`；武器、容器不能有 `stack`；`container` 至少一格 | — | ✔ | `ItemDefinition.cpp:99-104` |
+| `ground_size` 三個正數（照 float 判） | — | ✔ | `ItemDefinition.cpp:108-110` |
+| 每個槽種類有地方放（角色的槽或某個容器的格） | — | ✔（要讀角色檔） | `PvpWorld.cpp:1871-1882` |
+| 容器的格名不重複 | — | ✔ | `EquipmentSlotsJson.cpp:25-27`（`ItemDefinition.cpp:102` 呼叫） |
+
+- 左欄只留「文件本身有意義、工具用得了」的；遊戲的值域與跨欄位規則全歸 AssetBuilder（T3 的 M-2 同一分法）。**後果**：作者在編輯器裡能存遊戲會拒的組合（例：彈藥沒有 `stack`），要到 AssetBuilder 匯入時才知道。這是使用者選「所有工具走同一條路」的代價，Godot 的匯入錯誤也在匯入時報〔知〕。
+- 比過的：編輯器另外把遊戲規則當「提醒」顯示（不擋存檔）——工具和 AssetBuilder 各持一份遊戲規則，又回到第 3.2 節要靠對齊測試守的兩份規則。不採用。
+- **對齊**（原 Q2）：工具不再寫遊戲讀的檔，「工具寫的遊戲讀不讀得進」這個問題整個移到 AssetBuilder——它的輸出要用遊戲的 `ParseItem` 讀回才算對齊。那個測試連不連遊戲的函式庫，是 AssetBuilder 開卡時判（第 16.8 節 F-6′）。這張卡的工具測試只管中間文件自己：讀→寫→讀一致、手寫檔逐位元組寫回、左欄的每個拒絕。
+- 主會話 12-12 請寫進工具宣告 P6 的「對齊測試可以連結格式 owner（遊戲）的函式庫」條款：照主會話 12-12 修訂後的指示**先不寫**，這次的修訂把已寫的那段拿掉（P6 回到原文）。
+
+### 16.5 S1、S2 已寫的程式：留與丟
+
+已提交的 4 個 commit（`dd1c2a0fd` S1、`dde25e802` S1′、`c1e7d0981` S2、`eda3cbb8e` 關掉 packageable）。核准後的第一步（S1″）照下表處理；核准前不動程式。
+
+| 檔 | 處理 | 理由 |
+|---|---|---|
+| `tools/item_editor/include/item_editor/Error.hpp` | **留**；錯誤碼改名對齊中間文件（`InvalidTable`→`InvalidDocument` 一類，`ReadFailed`、`WriteFailed`、`UnknownItem`、`UnknownField`、`InvalidValue` 留） | 錯誤的形不變 |
+| `tools/item_editor/src/FileAccess.hpp/.cpp` | **留**（`ReadText`、`WriteTextReplacing`）；`RemoveFile`、`Exists` 的用處變了：不再刪檔，`Exists` 改給「引用的檔不在」的標示用 | 原子替換照舊 |
+| `ItemRecord.hpp/.cpp` 的欄位表（`Field`、`FieldInfo`、`Fields()`、`FindField`、`SetField`、`FieldText`、`ItemFields`） | **留，改寫**：欄位名改成中間文件的（`caliber`、`ground_size`、`color`）；每欄的檢查只留第 16.4 節左欄 | 欄位表是操作表與檢視器的骨架（第 6.3 節） |
+| `ItemRecord.cpp` 的 v4 讀寫（`ReadItem`、`WriteItem`、`RawMember`、`ItemFile`、`kMemberOrder`、`OnlyMembers` 一類的成員檢查、`kMax*` 上限、float 判法、跨欄位條件） | **丟** | 工具不讀寫 `item.json`；這些規則搬到第 16.4 節右欄，給 AssetBuilder |
+| `ItemDatabase.hpp/.cpp`：狀態快照的 undo／redo（`State`、`Step`、`states_`、`done_`）、`Set`、`InsertElement`／`RemoveElement`／`MoveElement`、`AddItem`（複製一筆或空白一筆）、`RemoveItem`、`Unsaved`、`Check` | **留，改寫**：`State` 從「表＋紀錄」變成「一份文件的紀錄」；新增空白紀錄的預設改成名稱＝id、其他欄位空（不再讀角色檔拿第一個槽種類）；`AddItem` 的「磁碟上已有檔」檢查拿掉 | memento undo、清單操作、複製一筆都和格式無關 |
+| `ItemDatabase` 的 `ReadPathTable`、`WriteTable`、`ReadCharacterKinds`、`Weapons`（讀 `weapons.json`）、`savedFiles_`、多檔存檔順序、刪檔、`FolderName` | **丟** | 一份文件一次存（IR-1）；不讀遊戲的檔（P9）；武器改成選檔（第 16.2 節） |
+| `tests/item_editor/RecordTests.cpp`、`DatabaseTests.cpp`（31 案） | **改寫**：undo、清單操作、新增刪除、未存標記的案例照留（換成中間文件的 fixture）；v4 的上限、跨欄位條件、成員順序的案例丟 | 第 16.6 節 |
+| `tests/item_editor/AlignmentTests.cpp`、`CMakeLists.txt` 的條件式 target `gyo_item_editor.alignment`（連 `object_fps_pvp_logic`） | **丟** | 對齊移到 AssetBuilder（第 16.4 節） |
+| `tests/item_editor/fixtures/content/`（從出貨複製的 `item.json`、`items.json`、`weapons.json`、角色檔） | **丟**；換成手寫的中間文件 fixture，含一份「出貨 5 筆改寫成中間文件」給 AssetBuilder 當對照例（T3 的 M-1 同一做法） | 工具只讀自己的格式 |
+| `assets/object_fps_pvp/items/*/item.json` 的重排（`c1e7d0981`） | **還原**成 `origin/gyo2` 的位元組 | 工具不再寫它們，重排沒有用處；不留無關的 diff |
+| `config/tools.csv` 的一行、`tools/item_editor/project.json` | **留**；說明文字改成「物品資料庫的中間文件」；`packageable` 在 S5 有執行檔後打開 | 登記的形不變 |
+| `docs/architecture/target/v2/tools-port-declaration.zh-Hant.md` 的 P6 條款 | **拿掉**（這次的 docs commit 就做） | 主會話 12-12 修訂後的指示 |
+| dev_log `2026_12_12_gyo2_item_editor` | **留**，加修訂 2 一段 | 紀錄 |
+| L1 第二次（run 48950857043，`eda3cbb8e`）的兩個新警告：`ItemRecord.cpp:178` C4457（`value` 遮住參數）、`DatabaseTests.cpp:320` `-Wdangling-reference`（範圍 for 迴圈接在暫時的 `optional` 上） | **不修**：兩處都在要丟或改寫的程式裡；修法已記下（S1″ 改寫時照修：換變數名、先把 `AsArray()` 存進變數） | 主會話指示停下、不提交新程式；測試三平台都過（linux 322＋278 案全過、macos 綠），紅的只是警告門檻 |
+
+粗算：S1、S2 寫的約 3,000 行裡，留下（含改寫）的約四成——欄位表、undo、清單與新增刪除、檔案存取；丟的是 v4 的讀寫與規則、多檔存檔、對齊測試、複製的 fixture。
+
+### 16.6 判定（取代第 8 節的 IE-1～IE-7；IE-8～IE-10 不變）
+
+| # | 判定 | 怎麼量 |
+|---|---|---|
+| IE-1′ | 讀→寫→讀一致：每個欄位改一次，寫出的文件讀回，那個欄位是新值、其他紀錄與欄位不變；照第 16.2 節排版手寫的 fixture 讀了再寫逐位元組相同 | 單元測試 |
+| IE-2′ | 第 16.4 節左欄每一項的拒絕：拒絕時說出哪筆紀錄、哪個欄位、為什麼，檔案位元組不變 | 單元測試 |
+| IE-3′ | `weapon` 指的檔不在：照樣開、能存、被標出；改成存在的檔後標示消失 | 單元測試 |
+| IE-4 | undo／redo（含新增、刪除紀錄、清單操作）；存檔後未存標記清掉 | 單元測試（沿用） |
+| IE-5′ | 存檔只寫這一份文件（T3 的「存檔只寫這一個檔」同一條）：內容資料夾的其他檔位元組不變 | 單元測試 |
+| IE-6′ | 出貨 5 筆改寫成的中間文件 fixture，照第 16.3 節對應回去，遊戲的 `ParseItem`／`ParseItemLook` 讀出的值和出貨檔相同 | **一次性證據**（不進 repo 的測試；`build/evidence/v8-arch-gyo2-item-editor/`），證明對應表寫得出出貨的資料；AssetBuilder 開卡時接手成測試 |
+
+- 突變（D184 範圍 A）：`item-db-version`、`item-db-unknown-field-kept`、`item-db-id-duplicate`、`item-db-color-range`、`item-db-path-absolute`、`item-db-path-backslash`、`item-db-missing-weapon-refused`（「不在就拒存」的突變要被殺）、`item-db-undo-short`、`item-db-write-other-file`。
+- 沒有改既有判定，沒有「改判定的檢證」。
+
+### 16.7 拆步與重估（取代第 7 節的表）
+
+```text
+v8-arch-gyo2-item-editor（一個 PR，#502）
+├─ ✔ S1、S1′、S2（舊格式；第 16.5 節處理）···················· 已用約 2 h
+├─ S1″ 核心改寫 ······ 中間文件的讀寫與檢查、路徑規則、引用不在的標示、新增刪除改在文件裡、undo 沿用 ··· Opus／high
+├─ S2″ 測試與收拾 ···· 測試改寫、手寫 fixture＋出貨改寫的對照例、丟對齊 target、還原出貨檔、IE-6′ 證據 ··· Opus／high
+├─ S3 操作表＋CLI ···· 同第 7 節（等 #497 合併）；CLI 的 `add`／`remove` 說明刪除的後果（F-7） ··· Opus／high
+├─ S4 視窗 ··········· 同第 7 節；武器改成選檔對話框、引用不在的標示 ································ Opus／high
+├─ S5 登記與打包 ····· 同第 7 節 ································································· Opus／high
+└─ S6 審查與收尾 ····· 同第 7 節；設計審查加「中間格式和 T3 的寫法一致」一項 ························ 見下
+```
+
+| 步 | 估時 | 和第 7 節比 |
+|---|---|---|
+| S1″ | 4～6 h | 原 S1＋S1′ 14～19 h 已做；改寫比從零寫少，但檢查與存檔的形要重做 |
+| S2″ | 2～3 h | 原 S2 4～6 h；少了對齊 target，多了對照例與證據 |
+| S3 | 3～4 h | 不變 |
+| S4 | 8～10 h | +1 h（選檔對話框、引用不在的標示） |
+| S5 | 2～3 h | 不變 |
+| S6 | 5～6 h | 不變 |
+| **剩下** | **24～32 h** | |
+| **計（含已用約 2 h）** | **26～34 h**（中間值 30 h） | 原 35～47 h：少了 v4 的規則與對齊、catalog、多檔存檔；多了中間格式的設計與路徑 |
+
+- **停止條件**（取代第 9 節第 1 點；第 9 節其他點照舊，`item.json` 升版那一點改成「不影響這張卡，交 AssetBuilder 的對應表」）：超過 **45 h**（中間值 30 h 的 1.5 倍）或單一問題超過 2 小時；S2″ 做完時 #497 還沒合併 → 停下回報；中間文件寫不出出貨的資料（IE-6′ 不相等）→ 停、回報；T3 的中間格式寫法（路徑、版本、不認得的欄位）在核准時改了 → 照改，影響超過 2 h 就停下回報。
+- **上段／下段：上段**（原判下段，第 7 節）。根據：定一個新的資料格式（navigator 的上段第 1 條「資料形式」）。
+- **模型／檔位**：實作者 Opus／high；設計審查 Opus／high；檢驗者跟實作者。**純淨 Code Review：提 Fable／high**——brief 原定 Opus／high（記憶 `pure-review-fable-only-for-mechanism` 的「普通功能」），但修訂 2 起這張卡定新的資料格式、屬上段，T3 同一性質用 Fable／high（工具宣告第 6 節的表）。要不要換交主會話與使用者定；不換就照 brief 用 Opus，報告寫明不是 Fable。
+- 這次的修訂只提交文件（這份宣告、dev_log、P6 還原），不提交程式。
+
+### 16.8 待開卡清單的變動（第 15 節）
+
+| # | 變動 |
+|---|---|
+| F-6 | **改成 F-6′**：「AssetBuilder 的對齊測試（輸出用遊戲的 `ParseItem` 讀回）連不連遊戲的函式庫；要不要登記到 `docs/cross-component-rules.md`」——觸發：AssetBuilder 開卡時（feature-lines 工具線「待開卡：AssetBuilder」）。原本的「#502 合併後圖書管理員判」不再需要：這張卡不再連遊戲 |
+| F-5 | 觸發改成：讓 `item.json` 升版的卡合併後，先改第 16.3 節的對應表與 AssetBuilder；中間文件要不要加欄位（升 `gyo.item_db` 版本）由那時判。工具不再有會自然變紅的讀回測試 |
+| F-7 | 不變（刪除不列引用者）。補：引用者壞掉的時機從「存檔後」變成「AssetBuilder 匯入後」 |
+| F-8（新） | AssetBuilder 開卡時把第 16.2～16.4 節抄進它的宣告（對應表、檢查右欄、IE-6′ 的對照例）——觸發：AssetBuilder 開卡（已在 feature-lines 的待開卡；這一項是提醒那張卡要帶的東西） |
+| F-9（新） | 作者的中間文件放哪（內容資料夾裡和遊戲輸出並排，還是另一個來源資料夾）——AssetBuilder 開卡時和 T3 的 `.model_events.json` 一起定。在那之前這張卡**不在 `assets/` 放中間文件**：出貨的 `item.json` 仍由作者手改，放一份中間文件會變成兩個出處 |

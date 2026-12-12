@@ -101,3 +101,10 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 突變還沒跑。
 - L1 第一次（run 48948266713，`c1e7d0981`）三平台 configure 失敗：`project.json` 的 gui 變體寫了 `packageable: true`，CI 開打包時要求工具登記執行檔（`GyoPackaging.cmake:59`），但執行檔要到 S3／S4 才有。本機建置沒開打包，所以沒抓到。改成兩個變體都 `packageable: false`，打包在 S5 再開；本機用 `-DGYO_ENABLE_PACKAGING=ON` 重跑 configure 通過。
 - 12-12 主會話通知 Q-T3 定 D1（工具不寫 catalog，只有 AssetBuilder 碰），和本卡 Q1′＝A 的 catalog 一行衝突；主會話交使用者確認，回覆前 S1′ 的 catalog 部分不做。
+
+## 修訂 2：輸出改成中間文件（12-12）
+
+- 使用者決定（主會話轉，HANDOFF `v8-arch-gyo2-1212-502-item-editor-intermediate-doc`）：「和model_viewer的實現一樣。讓這個編輯器自己做一個中間文檔，匯入交給AssetsBuilder」。編輯器不寫 `item.json`／`items.json`、不碰 catalog；動工前核准失效。
+- 主會話指示停下 S1、S2、不再提交程式。當時 L1 第二次（run 48950857043，`eda3cbb8e`）剛跑完：macos-arm64 綠；linux-x64、windows-x64 的測試全過（linux 322、12、29、278 案），紅在警告門檻各一個新警告——`ItemRecord.cpp:178` C4457（變數 `value` 遮住參數）、`DatabaseTests.cpp:320` `-Wdangling-reference`（範圍 for 接在暫時的 `optional` 上）。已在本機改好但沒提交，照指示還原；兩處都在要丟或改寫的程式裡，S1″ 照同樣的修法寫。
+- 宣告加第 16 節（修訂 2）：中間格式 `gyo.item_db` v1（一份文件放整個資料庫、欄位攤平、line id 由 AssetBuilder 照 id 產生、`weapon` 用相對路徑；寫法對齊 T3 的 `gyo.model_events`）、到 `item.json`／`items.json` 的對應、檢查的分工（遊戲規則全歸 AssetBuilder）、S1／S2 程式的留與丟、重估（計 26～34 h，含已用約 2 h；停在 45 h）、上段。
+- 工具宣告 P6 的「對齊測試可以連結遊戲函式庫」條款照主會話指示拿掉（回到原文）。
