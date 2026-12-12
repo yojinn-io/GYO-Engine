@@ -589,6 +589,15 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 - **修訂 1（12-12，D1）**：使用者定 Q-T3＝D1（HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`，gyo2 `49e8de8dc`）：工具不寫 catalog，只有 AssetBuilder（未開卡）碰 catalog；model_viewer 不做共用的登記程式；audio_editor 現有的寫 catalog 這次不動。原本的 Q-T3（A 工具側共用庫／B 放進 `asset`／C 複製）、共用登記的搬移、登記的判定與突變都拿掉。
 - **修訂 2（12-12，中間文件）**：使用者定 Q-T3′（HANDOFF `v8-arch-gyo2-1212-t3-model-viewer-intermediate-doc`，gyo2 `e3cdc5c32`；原話「不讀，讓model_viewer，自己生成一個中間文檔。給AssetsBuilder自己解析成遊戲用的資料」）：model_viewer **不讀也不寫 catalog**，輸出自己的中間文件；模型、聲音由作者選檔、寫成路徑。中間文件轉成遊戲的 `gyo.anim_events`／`gyo.event_sounds` v2（id 化等）是 AssetBuilder 的事。修訂 1 的 Q-T3′（R1 只讀／R2 不讀）、M-1「寫 v2、fixture 從出貨檔複製」、M-2「檢查照遊戲的讀法」都由本修訂取代。ui_editor 走不走中間文件，T4 開工前另問。
 - **修訂 3（12-12，接 shell）**：使用者定「T3 選 A，直接接 shell」（HANDOFF `v8-arch-gyo2-1212-t3-shell-a`）。#497 已合併，M-7 的前提（`shell` 還沒合併）不再成立：T3 直接接 shell 的操作表，CLI、GUI 的選單與按鈕、對話框的回答都經操作表呼叫（照 audio_editor 的 `Operations.hpp`）。M-7 改寫；第 7.7.9 節的「接 shell 操作表」那一列拿掉。估時約 +2 h，仍在 18～25 h 內，停止線 37.5 h 不變。〈後續小事〉#497 那一列的 (1) `CallCommandLine` 不受影響，觸發照舊是「#497 與 #501 都合併後」。
+- **修訂 4（12-12，審查後；待核准）**：設計審查（Opus／high）與純粹 Code Review（Fable／high）指出中間文件的規則寫得不夠細，而且有兩條是實作時改的、沒標修訂。上段的格式變更，交主會話核准；核准前不實作 (c)。
+  - (a) **追認**實作 commit `bdd9e824e` 改的兩條（當時應標修訂、沒標）：檔裡 `events` 是空的 clip 拒絕（原寫「整條拿掉」）；路徑規則在開檔時也查（原寫「存檔時」）。
+  - (b) **開檔時和模型對不上只標出**：格式與路徑的規則，開檔時拒絕；clip 不在那個模型、事件超過 clip 長度，開檔時只標出、不拒絕（模型可能在文件之外被改短，作者要開得了才能修）；存檔時照舊拒絕。第 7.7.4 節第 4 列照改。
+  - (c) **規則寫細**（第 7.7.3 節的表），讓 AssetBuilder 照表就做得出同樣的判斷：
+    - `clips`、`sounds` 必填，可以是空的。
+    - 路徑的每一段不可空、不可是 `.`；`..` 只能連續放在開頭；以 `/` 開頭、或第二個字元是 `:` 的算絕對路徑，拒絕。這樣一個檔只有一種寫法（工具寫出的就是這種）。解析：從文件所在的資料夾起，每個 `..` 往上一層，超過根就拒絕（原本默默忽略）。
+    - `(model, clip)` 不重複：照寫出的字串比，大小寫不同算不同。
+    - `seconds`、`sync_seconds` 寫 `-0` 視為 0，通過「≥ 0」，原樣寫回。
+  - 不改格式、卡片自己判的修正（`OpenModel` 不選 clip、路徑統一成絕對、試聽的提前聲音、`roundtrip` 不一致時回 4 等）記在 dev_log。估時：審查後的修正約 4～5 h，算在第 5 步；牆鐘時間從核准（18:43）起算，離停止線 37.5 h 還很遠。
 
 #### 7.7.1 前提事實（照 `origin/gyo2` 與 `origin/master` 的原始碼查過）
 
