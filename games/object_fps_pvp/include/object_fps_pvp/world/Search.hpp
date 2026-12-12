@@ -24,6 +24,7 @@
 #include "engine/orchestration/Orchestration.hpp"
 
 #include <algorithm>
+#include <compare>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -41,15 +42,22 @@ struct Searching final {
 };
 void HashValue(K::Hasher& h, const Searching& v);
 
-// On every player: the items revealed to it, each with the holder it was revealed under -- that item's outermost
-// holder then (an item on the ground) -- sorted by (holder, item). Only the authority writes it; it does not roll back.
+// An item revealed to a player, with the holder it was revealed under: that item's outermost holder then (an item on
+// the ground). Ordered by (holder, item).
+struct RevealedItem final {
+    K::EntityId holder = 0;
+    K::EntityId item = 0;
+    friend auto operator<=>(const RevealedItem&, const RevealedItem&) = default;
+};
+
+// On every player: the items revealed to it, sorted. Only the authority writes it; it does not roll back.
 struct Revealed final {
-    std::vector<std::pair<K::EntityId, K::EntityId>> items;
-    [[nodiscard]] bool Has(const K::EntityId root, const K::EntityId item) const {
-        return std::binary_search(items.begin(), items.end(), std::pair{root, item});
+    std::vector<RevealedItem> items;
+    [[nodiscard]] bool Has(const K::EntityId holder, const K::EntityId item) const {
+        return std::binary_search(items.begin(), items.end(), RevealedItem{holder, item});
     }
-    void Add(const K::EntityId root, const K::EntityId item) {
-        const std::pair entry{root, item};
+    void Add(const K::EntityId holder, const K::EntityId item) {
+        const RevealedItem entry{holder, item};
         const auto at = std::lower_bound(items.begin(), items.end(), entry);
         if (at == items.end() || *at != entry) items.insert(at, entry);
     }

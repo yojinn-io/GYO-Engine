@@ -68,9 +68,10 @@ inline void StopReload(K::Query<K::Write<WeaponTiming>>& timings, const K::Entit
     if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
 }
 
-// A change of weapons begins at now toward slot to: the one way a change begins (a select, SwitchWeapons; a weapon
-// picked up empty-handed or one in hand moved away, MoveItems). The weapon in hand stops its reload (inHand: what keeps its state, Wielded's
-// state; 0: none in hand); SwitchWeapons puts it away and takes the new one out.
+// A change of weapons begins at now toward slot to: the one way a change begins, and only SwitchWeapons begins one (a
+// select, a weapon picked up empty-handed, the slot in hand holding no weapon any more). The weapon in hand stops its
+// reload (inHand: what keeps its state, Wielded's state; 0: none in hand); SwitchWeapons puts it away and takes the new
+// one out.
 inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::uint64_t now, const K::EntityId inHand,
                         K::Query<K::Write<WeaponTiming>>& timings) {
     active.target = to;

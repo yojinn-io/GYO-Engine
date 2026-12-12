@@ -33,9 +33,9 @@ void HashValue(K::Hasher& h, const Searching& v) {
 
 void HashValue(K::Hasher& h, const Revealed& v) {
     HashValue(h, static_cast<std::uint64_t>(v.items.size()));
-    for (const auto& [root, item] : v.items) {
-        HashValue(h, root);
-        HashValue(h, item);
+    for (const RevealedItem& entry : v.items) {
+        HashValue(h, entry.holder);
+        HashValue(h, entry.item);
     }
 }
 
@@ -60,17 +60,17 @@ N::Codec<Searching> SearchingCodec() {
 N::Codec<Revealed> RevealedCodec() {
     return {[](N::NetWriter& w, const Revealed& v) {
                 w.Value(static_cast<std::uint32_t>(v.items.size()));
-                for (const auto& [root, item] : v.items) {
-                    w.Value(root);
-                    w.Value(item);
+                for (const RevealedItem& entry : v.items) {
+                    w.Value(entry.holder);
+                    w.Value(entry.item);
                 }
             },
             [](N::NetReader& r, Revealed& v) {
                 std::uint32_t count = 0;
                 if (!r.Value(count) || r.Remaining() / (2 * sizeof(K::EntityId)) < count) return false;
                 v.items.assign(count, {});
-                for (auto& [root, item] : v.items) {
-                    if (!r.Value(root) || !r.Value(item)) return false;
+                for (RevealedItem& entry : v.items) {
+                    if (!r.Value(entry.holder) || !r.Value(entry.item)) return false;
                 }
                 return std::is_sorted(v.items.begin(), v.items.end()) &&
                        std::adjacent_find(v.items.begin(), v.items.end()) == v.items.end();
@@ -138,8 +138,8 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
         }
         return id;
     };
-    const auto stale = [&](const std::pair<K::EntityId, K::EntityId>& entry) {
-        return !Searchable(*rules, ground, entry.first) || rootOf(entry.second) != entry.first;
+    const auto stale = [&](const RevealedItem& entry) {
+        return !Searchable(*rules, ground, entry.holder) || rootOf(entry.item) != entry.holder;
     };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);

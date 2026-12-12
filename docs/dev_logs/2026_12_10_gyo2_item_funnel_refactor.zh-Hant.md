@@ -257,6 +257,87 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 - 我新加的 `i4w-taken-other-item`、`i4w-both-ends-stay` 和上面兩條改的是同一處、同樣的替換，刪掉。
 - 重跑 42 條，全部 killed（`b4_mutations.log`）。現在共 1106 條，`find` 全部對得上。
 
+## B5（2026-12-12）：入列一條路、`StepQueue`、帳本分三部分、`Revealed` 具名 struct
+
+模型／檔位 Opus 5.5／high。宣告修訂 3 記下這批的兩個使用者決定和實作時發現的事。
+
+### 做了什麼
+
+- `ItemAsked` 拿掉 `actor`，改成 `{user, peer, request, op}`。入列不再查玩家：
+  - Match 的 `AskItemRequests` 只把請求和連線的 user 放進 `inbox`。
+  - Local World 新增 `AskLocalItemRequests`（Main/PostUpdate）：讀自己 Client 送的 `ItemRequest`，和本地 user 一起放進 `inbox`。
+  - `MoveItems` 收工作時，從 `MovePlayers`（加了 `Read<Owner>`）建出 user→玩家的對照，找不到就是玩家 0，走原本的 `NoPlayer` 路徑。`NoPlayer` 只剩這一處。
+- Client：Solo 的 `AskLocalItemRequests` 拿掉，`BuildSimItemRequests` 和 `BuildSoloItemRequests` 合成 `BuildItemRequests(setup, exchange)`。Solo 傳 nullptr，表示沒有交接。Solo 和 Sim 都經 `SendItemRequests` 送 `ItemRequest`、經 `NoteItemResults` 讀結果。
+- `StepQueue<T>`（`Put`／`TakeAll`／`Empty`）：`inbox` 和 `outbox` 都用它。
+- 帳本：照使用者的選擇 A（下一小節），仍是一個 Resource，分成 `record`（`ItemRequestRecord`：`Find`／`Keep`／`KeptOf`，存放私有）、`inbox`、`outbox` 三部分。
+- `SendItemResults` 拿掉「排在 `AskItemRequests` 之後」：那個順序是為了讓 `NoPlayer` 的回覆在同一幀送出，入列不再回覆之後就沒有用了。
+- `Revealed`：pair 換成 `RevealedItem{holder, item}`，排序用預設的 `<=>`（先比 holder 再比 item）；hash 和 codec 照原本順序寫同樣兩個欄位。
+
+### 帳本拆不成三個 Resource（使用者選 A）
+
+宣告第 4.5 節原本要把帳本拆成三個 Resource，讓每個 System 只宣告自己碰的。動手後發現 `MoveItems` 原本已有 16 個參數，再多兩個 Resource 就到 18 個，超過 Kernel 的上限 16 個（`SystemTraits.hpp:296`）。Kernel 也沒有把參數組合起來的機制。Bevy 的上限同樣是 16 個，但它可以用 tuple 或 `#[derive(SystemParam)]` 把參數組合起來，所以不會卡在這裡。
+
+停下問主會話，使用者選 A，之後再拆（HANDOFF `v8-arch-gyo2-1212-483-b5-a-and-systemparam-card`，原話「A＋之後拆，轉給主會話」）：
+
+- 帳本仍是一個 Resource，內部分成三個有型別的部分。
+- `Owner` 併進 `MovePlayers`，`MoveItems` 剛好 16 個參數。
+- 「各 System 只宣告自己碰的」做不到，寫成宣告修訂 3。
+- Kernel 另開「任務卡」Kernel SystemParam 打包。那張卡合併後，再做「帳本拆成三個 Resource、`MoveItems` 簽名整理」（宣告第 10.4 節的待開卡清單）。
+
+### 和宣告的差別
+
+- Local 的入列放 Main/PostUpdate：Client 的送出在 Main/Update，入列在它之後，請求在同一幀入列、下一個固定步執行，和以前的時間相同。`[pvp-i4m-drop-solo]` 判定不變。
+- 已記下的編號、玩家不在時再送一次：以前 Match 先回 `NoPlayer`，Local 先回記下的結果；現在兩條路都先回記下的結果。既有判定沒有改，核心 PvP 也沒有差別。
+- Local World 的 `NoPlayer` 測試做不出來：Local World 在處理第一個請求前就生成本地玩家。Local 的測試改成經 `ItemRequest` 訊息入列，並確認結果記在本地 user 名下（`[pvp-i4m-local]`）。
+
+### 測試
+
+- 寫法因介面改變而改，判定不變：`ItemAsked` 去掉第一個參數；`inbox.push_back` → `inbox.Put`；`ledger->Find` → `ledger->record.Find`；`ItemsOf` 改讀 `entry.item`；保留測試的型別改成 `ItemRequestRecord`。
+- 新增：
+  - `[i4q-step-queue]`：照放入的順序取出，取完就空，不會取第二次。
+  - `[pvp-i4s-wire-sorted] by holder, then item`：`{1,3},{2,1}` 可以讀。先比 item 的話，這組會被當成沒排好。
+  - `[pvp-i4m-local] kept for the local user`。
+
+### 突變
+
+- 4 條的 `find` 對不上，改到新程式的同一處：
+  - `pvp-i4m-no-idempotency`、`pvp-i4m-noplayer-kept`：改用 `record`。
+  - `pvp-i4m-ask-user`：從 `AskItemRequests` 的找玩家，移到 `MoveItems` 的 `owned.find(request.user)`（改成 `owned.begin()`）。
+  - `pvp-i4m-solo-not-asked`：從 Client 的 Solo 入列，移到 World 的 `AskLocalItemRequests`。
+- `pvp-i4s-reach-any-search` 的 `replace` 用了 pair 的 `.first`，改成 `.holder`（`find` 沒變，不改的話這條會編不過）。
+- 新增 4 條：`i4q-ask-peer-as-user`、`i4q-local-user-dropped`、`i4q-take-all-kept`、`i4q-revealed-item-first`。現在共 1110 條，`find` 全部恰好出現一次。
+- 相關的突變（D184：新增或改過的、`find` 落在改動範圍的、殺它的測試被改到的）共 23 條，23／23 killed（`b5_mutations.log`）。
+
+### 驗證
+
+- 建置：沒有錯誤也沒有警告。world 測試 325／325，client 測試 215／215。
+- 核心 PvP：一般輸出和 B0 逐位元組相同，`--report` 和 `core_b4_report_accepted.txt` 逐位元組相同（`core_b5.txt`、`core_b5_report.txt`）。宣告第 7.1 節預告的三項差別都沒有出現。protocol hash 不變，`Revealed` 的 wire 也沒變。
+
+### 設計審查 2（Opus 5.5／high，唯讀子 Agent）
+
+給的資料：`git diff 565a73316`（含 B5 未提交的改動）和宣告第 4 節。只讀程式碼，沒有建置。
+
+- 第 9.1 節的四件：
+  - 規則與套用分開：成立。`PlanMove` 等只讀傳進來的資料；`MoveItems` 留下的判斷（`Gone`／`OutOfReach`、`NoPlayer`、`NotPlaying`、`NotAlive`）都要看 World，宣告允許。
+  - 樹只有一種走訪：大致成立，有兩個 nit（見下）。
+  - `ActiveItem` 的換武器只由 `SwitchWeapons` 寫：成立。其他寫者都是設初值（重生、入場、`PutCarried`）。
+  - 入列與 `NoPlayer` 各只有一處：成立。
+- 我另加的一題「`MoveItems` 的 16 個參數是不是同一個職責」：
+  - 13 個是物品移動本身，共用同一步的順序和當步的變更，應該留在同一個 System。
+  - 3 個（帳本，以及只用來算 `playing` 的 `info`、`tick`）加上 `Owner`，是「請求的生命週期」：查重、記錄、回覆、三道關。
+  - 拆成獨立的 System 會動到順序的語意（同一批重複的編號要看到稍早記下的結果、`NoPlayer` 不記），不在本批做。
+  - 建議 Kernel SystemParam 卡合併後，先用參數組合收成三組，再判要不要拆。我把這個建議記進宣告第 10.4 節那一項的參考。
+- **should（B4 帶進來的行為差別）**：同一步先把手上的武器移走、再把另一把放進同一格，新放進的那把直接在手上，不用拔槍時間。原因：規則 (a) 只看「那格有沒有武器」，不看是不是同一把。B4 之前的 `LeaveHand`（`2a814ee49` 的 `MoveItems.cpp:127-141`）在移走那一步就開始換到預設武器。
+  - 已寫測試重現：`[sw-swap-same-step]` 失敗，`ActiveItem` 是 `slot 1, target 1`，預期 `slot 0`。
+  - 出貨的 Client 只送 Drop，但 Match 從 wire 接受 Move，改過的 Client 可以用它跳過拔槍時間。
+  - 修法要動使用者核准過的第 4.3 節，所以停下問主會話。測試等修正一起提交，沒有放進 B5。
+- nit，本批做了：兩處過時註解（`Wielding.hpp` 的 `BeginChange` 還寫 `MoveItems` 會開始換武器；`SearchRules.hpp` 還引用 `PlacesInOrder`）；宣告第 4.1 節「`GroundView` 算出來就是 1」改成精確的說法；撿起武器自動拔出的邊角補進宣告第 7.1 節。
+- nit，留到 B6 和純淨 Code Review 一起看：
+  - `PickUp` 把撿起的計畫套到樹上時沒有經 `ApplyToTree`，套用的寫法有兩條。
+  - 深度上限：`ItemTree::Of` 用相對深度截斷，`Places`／`CheckPlace` 用絕對深度。地上容器的根深度是 1，所以兩者差一層。照現在的放入規則做不出那麼深的樹，只是不一致。
+  - `HeldPlace::depth`／`kind` 在產品程式碼裡沒人讀，只剩測試在讀。
+- 漏斗以外不經 `ItemTree` 的走訪（`PvpWorld.cpp` 三處、`Search.cpp` 的 `rootOf`）：不在宣告 #4 的範圍，只記下。
+
 ## 下一步
 
-B5：入列一條路、`StepQueue`、帳本拆三個 Resource，加上 `Revealed` 具名 struct（使用者 2026-12-12 選 A，HANDOFF `v8-arch-gyo2-1212-483-revealed-named`）；設計審查 2。
+先等主會話轉來 `[sw-swap-same-step]` 的修法決定，修好後再做 B6：純淨 Code Review 與修正、完整突變（背景）、L1 三平台、dev_log 收尾。

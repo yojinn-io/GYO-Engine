@@ -60,10 +60,11 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
     return OnGround{*floor, body.yaw};
 }
 
-// The players as the moves read and write them: where each stands (a drop), whether it lives, when it last picked
-// something up; what it searches and what has been revealed to it (world/Search.hpp). What it holds in hand is
+// The players as the moves read and write them: whose each is (a request is its user's), where it stands (a drop),
+// whether it lives, when it last picked something up; what it searches and what has been revealed to it
+// (world/Search.hpp). What it holds in hand is
 // SwitchWeapons' (declaration 4.3): a move does not touch ActiveItem.
-using MovePlayers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
+using MovePlayers = K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
@@ -245,11 +246,13 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
-// (Interacted) and the players' requests (the ledger's inbox, all taken) -- in one order: the actors by ascending id, each
-// its E first, then its requests in the order they were put. Each move reads where the step's earlier moves left the items (ItemTree,
-// the step's counts), and is one batch of commands (an item is held or on the ground, never between). A request is
-// carried out once: one the ledger kept is answered with its kept result. Each request is answered (its result goes
-// into the ledger's outbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
+// (Interacted) and the users' requests (the ledger's inbox, all taken; each for the player its user owns) -- in one order: the
+// actors by ascending id, each its E first, then its requests in the order they were put. Each move reads where the
+// step's earlier moves left the items (ItemTree, the step's counts), and is one batch of commands (an item is held or on
+// the ground, never between). A request is carried out once: one the ledger's record kept is answered with its kept result; a
+// user with no player is answered NoPlayer, not kept (the same number is carried out once it has one). Each request is
+// answered (its result goes into the ledger's outbox: SendItemResults sends it to its peer); E is not (the Client's prompt said
+// whether it fits).
 K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
                           PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks, K::Query<K::Write<WeaponTiming>> timings,
                           MovePlayers players, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
@@ -261,8 +264,14 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
     };
     std::map<K::EntityId, Work> work;
     for (const Interacted* used : interacted.Read()) work[used->actor].uses.push_back(used);
-    if (!ledger.Read().inbox.empty()) {
-        for (ItemAsked& request : std::exchange(ledger->inbox, {})) work[request.actor].requests.push_back(std::move(request));
+    if (!ledger.Read().inbox.Empty()) {
+        // The player each user owns (0: none).
+        std::map<std::uint64_t, K::EntityId> owned;
+        for (const K::EntityId id : players.Entities()) owned.emplace(players.Get<Owner>(id)->userId, id);
+        for (ItemAsked& request : ledger->inbox.TakeAll()) {
+            const auto found = owned.find(request.user);
+            work[found == owned.end() ? 0 : found->second].requests.push_back(std::move(request));
+        }
     }
     if (work.empty()) return {};
     MoveStep step{*rules, held, items, stacks, timings, ground, players, spawn, despawn, commands, weapons, {}, {}};
@@ -271,8 +280,8 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
         ItemTree tree = ItemTree::Of(*rules, held, items, stacks, actor, rules->slots, 0);
         for (const Interacted* used : todo.uses) PickUp(step, tree, *used);
         for (const ItemAsked& request : todo.requests) {
-            if (const ItemRequestLedger::Kept* kept = ledger.Read().Find(request.user, request.request)) {
-                ledger->outbox.push_back(ItemRequestResult{request.peer, request.request, kept->refused, kept->left});
+            if (const ItemRequestRecord::Kept* kept = ledger.Read().record.Find(request.user, request.request)) {
+                ledger->outbox.Put(ItemRequestResult{request.peer, request.request, kept->refused, kept->left});
                 continue;
             }
             MoveOutcome outcome;
@@ -287,10 +296,9 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;
             }
-            // No player is not a request carried out (AskItemRequests does not keep it either): the same number is carried
-            // out once the user has a player.
-            if (outcome.refused != ItemRefusal::NoPlayer) ledger->Keep(request.user, ItemRequestLedger::Kept{request.request, outcome.refused, outcome.left});
-            ledger->outbox.push_back(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
+            // No player is not a request carried out: the same number is carried out once the user has a player.
+            if (outcome.refused != ItemRefusal::NoPlayer) ledger->record.Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
+            ledger->outbox.Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
         }
     }
     // The counts the step changed: an item it made gets its Stack, the others' are written.

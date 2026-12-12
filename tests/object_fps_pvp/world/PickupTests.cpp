@@ -902,7 +902,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                 op.holder = holders[static_cast<std::size_t>(unit() * holders.size()) % holders.size()];
                 op.slot = 1 + static_cast<std::uint32_t>(unit() * 7.0F) % 7;
                 op.count = 1 + static_cast<std::uint32_t>(unit() * 60.0F) % 60;
-                match.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{player, i + 1, 0, ++requestNumber, op});
+                match.ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{i + 1, 0, ++requestNumber, op});
             }
         }
         session.Frame(inputs);
@@ -1081,8 +1081,8 @@ TEST_CASE("world: pickups: a weapon picked up and moved away in the same step is
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
     match.Steer(player, press);
-    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(
-        PW::ItemAsked{player, match.World().Get<PW::Owner>(player)->userId, 0, 1, PW::ItemOp{PW::ItemOpKind::Move, ak, pack, 1, 0}});
+    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(
+        PW::ItemAsked{match.World().Get<PW::Owner>(player)->userId, 0, 1, PW::ItemOp{PW::ItemOpKind::Move, ak, pack, 1, 0}});
     std::uint64_t tick = TickOf(match.World());
     while (TickOf(match.World()) == tick) match.Run(1);
     REQUIRE_MESSAGE(match.InSlot(pack, 1) == ak, "picked up into the secondary slot, then moved into the pack");

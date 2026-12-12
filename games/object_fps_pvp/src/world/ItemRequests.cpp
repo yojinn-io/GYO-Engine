@@ -7,25 +7,31 @@
 #include "engine/net/Replication.hpp"
 
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace object_fps_pvp::world {
 
 namespace N = GYO::Engine::Net;
 
-const ItemRequestLedger::Kept* ItemRequestLedger::Find(const std::uint64_t user, const std::uint64_t request) const {
-    const auto found = users.find(user);
-    if (found == users.end()) return nullptr;
-    for (const Kept& kept : found->second) {
+const ItemRequestRecord::Kept* ItemRequestRecord::Find(const std::uint64_t user, const std::uint64_t request) const {
+    const std::deque<Kept>* list = KeptOf(user);
+    if (list == nullptr) return nullptr;
+    for (const Kept& kept : *list) {
         if (kept.request == request) return &kept;
     }
     return nullptr;
 }
 
-void ItemRequestLedger::Keep(const std::uint64_t user, Kept kept) {
-    std::deque<Kept>& list = users[user];
+void ItemRequestRecord::Keep(const std::uint64_t user, Kept kept) {
+    std::deque<Kept>& list = users_[user];
     list.push_back(kept);
     if (list.size() > kItemRequestsKept) list.pop_front();
+}
+
+const std::deque<ItemRequestRecord::Kept>* ItemRequestRecord::KeptOf(const std::uint64_t user) const {
+    const auto found = users_.find(user);
+    return found == users_.end() ? nullptr : &found->second;
 }
 
 namespace {
@@ -46,38 +52,37 @@ bool ReadOp(N::NetReader& r, ItemOp& op) {
     return r.Value(op.item) && r.Value(op.holder) && r.Value(op.slot) && r.Value(op.count);
 }
 
-// Match, Main/Update: each request into the inbox, for the player of the connection's user (the user is the
-// connection's, never a value the Client sends); a user without a player is answered NoPlayer at once.
-K::SystemResult AskItemRequests(K::MessageReader<N::FromPeer<ItemRequest>> requests, K::Query<K::Read<Owner>> players,
-                                K::ResMut<ItemRequestLedger> ledger) {
+// Match, Main/Update: each request into the inbox, with the connection's user (never a value the Client sends).
+K::SystemResult AskItemRequests(K::MessageReader<N::FromPeer<ItemRequest>> requests, K::ResMut<ItemRequestLedger> ledger) {
     for (const N::FromPeer<ItemRequest>* request : requests.Read()) {
-        K::EntityId actor = 0;
-        for (const K::EntityId id : players.Entities()) {
-            if (players.Get<Owner>(id)->userId == request->userId) {
-                actor = id;
-                break;
-            }
-        }
-        if (actor == 0) {
-            ledger->outbox.push_back(ItemRequestResult{request->peer, request->message.request, ItemRefusal::NoPlayer, 0});
-            continue;
-        }
-        ledger->inbox.push_back(ItemAsked{actor, request->userId, request->peer, request->message.request, request->message.op});
+        ledger->inbox.Put(ItemAsked{request->userId, request->peer, request->message.request, request->message.op});
     }
     return {};
 }
 
-// Every World, Main/Update: the results waiting in the outbox, in order.
-K::SystemResult SendItemResults(K::ResMut<ItemRequestLedger> ledger, K::MessageWriter<ItemRequestResult> results) {
-    if (ledger.Read().outbox.empty()) return {};
-    for (const ItemRequestResult& result : ledger.Read().outbox) results.Send(result);
-    ledger->outbox.clear();
+// Local World, Main/PostUpdate: each request its own Client sent (Main/Update) into the inbox, with the local user.
+K::SystemResult AskLocalItemRequests(K::MessageReader<ItemRequest> requests, K::Res<LocalUser> user, K::ResMut<ItemRequestLedger> ledger) {
+    for (const ItemRequest* request : requests.Read()) ledger->inbox.Put(ItemAsked{user->userId, 0, request->request, request->op});
     return {};
 }
 
-struct AskItemRequestsSystem final {
-    static constexpr std::string_view kName = "AskItemRequests";
-};
+// A System in the frame schedule's stage, with no condition.
+K::SystemOptions InFrame(std::string name, const std::string_view stage) {
+    K::SystemOptions options;
+    options.name = std::move(name);
+    K::Mount mount;
+    mount.schedule = std::string(GYO::Engine::Orchestration::DefaultSchedules::frame);
+    mount.stage = std::string(stage);
+    options.mounts.push_back(std::move(mount));
+    return options;
+}
+
+// Every World, Main/Update: the results waiting in the outbox, in order.
+K::SystemResult SendItemResults(K::ResMut<ItemRequestLedger> ledger, K::MessageWriter<ItemRequestResult> results) {
+    if (ledger.Read().outbox.Empty()) return {};
+    for (const ItemRequestResult& result : ledger->outbox.TakeAll()) results.Send(result);
+    return {};
+}
 
 } // namespace
 
@@ -115,24 +120,19 @@ void RegisterItemRequests(GYO::Engine::Orchestration::WorldSetup& setup) {
         world.SetResource(ItemRequestLedger{});
         return {};
     });
-    // SendItemResults at every end (a Client's outbox stays empty: it carries nothing out); at the Match after
-    // AskItemRequests, whose NoPlayer answers go in the same frame.
-    K::Mount send;
-    send.schedule = std::string(GYO::Engine::Orchestration::DefaultSchedules::frame);
-    send.stage = std::string(GYO::Engine::Orchestration::DefaultSchedules::update);
     if (Networked(setup)) {
         N::NetEntry net(setup);
         net.ClientMessage<ItemRequest>("ItemRequest", ItemRequestCodec());
         net.ServerMessage<ItemRequestResult>("ItemRequestResult", ItemRequestResultCodec(),
                                              [](const ItemRequestResult& m) -> std::optional<K::EntityId> { return m.peer; });
-        r.AddSystem<&AskItemRequests>(
-            FrameSystem(std::string(AskItemRequestsSystem::kName), std::string(GYO::Engine::Orchestration::DefaultSchedules::update), N::OnServer()));
-        send.after.push_back(AskItemRequestsSystem{});
+        r.AddSystem<&AskItemRequests>(FrameSystem("AskItemRequests", std::string(GYO::Engine::Orchestration::DefaultSchedules::update), N::OnServer()));
+    } else {
+        // After Main/Update, where the own Client sends: the request reaches the next fixed step, in the frame it was
+        // asked (the fixed step runs before Main/Update).
+        r.AddSystem<&AskLocalItemRequests>(InFrame("AskLocalItemRequests", GYO::Engine::Orchestration::DefaultSchedules::postUpdate));
     }
-    K::SystemOptions options;
-    options.name = "SendItemResults";
-    options.mounts.push_back(std::move(send));
-    r.AddSystem<&SendItemResults>(std::move(options));
+    // SendItemResults at every end (a Client's outbox stays empty: it carries nothing out).
+    r.AddSystem<&SendItemResults>(InFrame("SendItemResults", GYO::Engine::Orchestration::DefaultSchedules::update));
 }
 
 } // namespace object_fps_pvp::world

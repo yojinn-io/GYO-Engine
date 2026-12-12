@@ -13177,8 +13177,8 @@
     "inventory-i4-move-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            if (const ItemRequestLedger::Kept* kept = ledger.Read().Find(request.user, request.request)) {",
-   "replace": "            if (const ItemRequestLedger::Kept* kept = nullptr) {",
+   "find": "            if (const ItemRequestRecord::Kept* kept = ledger.Read().record.Find(request.user, request.request)) {",
+   "replace": "            if (const ItemRequestRecord::Kept* kept = nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a request is carried out once*",
    "expect": "pvp-i4m-idempotent"
@@ -13452,8 +13452,8 @@
     "inventory-i4-move-declaration 4.6"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "if (outcome.refused != ItemRefusal::NoPlayer) ledger->Keep(",
-   "replace": "ledger->Keep(",
+   "find": "if (outcome.refused != ItemRefusal::NoPlayer) ledger->record.Keep(",
+   "replace": "ledger->record.Keep(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: each refusal*",
    "expect": "pvp-i4m-noplayer-unkept"
@@ -13499,13 +13499,13 @@
   },
   {
    "id": "pvp-i4m-ask-user",
-   "what": "a Match asks a connection's request for a player that is not its user's",
+   "what": "a request is carried out for a player that is not its user's",
    "guards": [
     "inventory-i4-move-declaration 4.2"
    ],
-   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
-   "find": "players.Get<Owner>(id)->userId == request->userId",
-   "replace": "players.Get<Owner>(id)->userId != 0",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            const auto found = owned.find(request.user);",
+   "replace": "            const auto found = owned.begin();",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Match asks a connection*",
    "expect": "pvp-i4m-ask-noplayer"
@@ -13538,12 +13538,12 @@
   },
   {
    "id": "pvp-i4m-solo-not-asked",
-   "what": "a Solo World does not put its own drop into its ledger",
+   "what": "a Local World does not put the requests its own Client sends into its inbox",
    "guards": [
     "inventory-i4-move-declaration 4.7"
    ],
-   "file": "games/object_fps_pvp/src/client/ItemRequestsSent.cpp",
-   "find": "        ledger->inbox.push_back(PW::ItemAsked{player, user->userId, 0, requests->next++, *drop});\n",
+   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
+   "find": "    for (const ItemRequest* request : requests.Read()) ledger->inbox.Put(ItemAsked{user->userId, 0, request->request, request->op});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room*",
@@ -14493,7 +14493,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
    "find": "    const K::EntityId holder = step.players.Get<Searching>(actor)->holder;\n",
-   "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    const K::EntityId holder = step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().first;\n",
+   "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    const K::EntityId holder = step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().holder;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops*",
    "expect": "pvp-i4s-reach-any-search"
@@ -14796,6 +14796,58 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: SwitchWeapons: the slot in hand*",
    "expect": "sw-empty-hand"
+  },
+  {
+   "id": "i4q-ask-peer-as-user",
+   "what": "a Match puts a connection's request into the inbox with the peer, not the connection's user",
+   "guards": [
+    "item-funnel-refactor-declaration 4.4, 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
+   "find": "        ledger->inbox.Put(ItemAsked{request->userId, request->peer, request->message.request, request->message.op});",
+   "replace": "        ledger->inbox.Put(ItemAsked{request->peer, request->peer, request->message.request, request->message.op});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a Match asks a connection*",
+   "expect": "pvp-i4m-ask-user"
+  },
+  {
+   "id": "i4q-local-user-dropped",
+   "what": "a Local World puts its own Client's requests into the inbox with no user",
+   "guards": [
+    "item-funnel-refactor-declaration 4.4, 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
+   "find": "ledger->inbox.Put(ItemAsked{user->userId, 0, request->request, request->op});",
+   "replace": "ledger->inbox.Put(ItemAsked{0, 0, request->request, request->op});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a Local World takes*",
+   "expect": "pvp-i4m-local"
+  },
+  {
+   "id": "i4q-take-all-kept",
+   "what": "a step queue gives what was put but keeps it (taken again)",
+   "guards": [
+    "item-funnel-refactor-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemRequests.hpp",
+   "find": "    [[nodiscard]] std::vector<T> TakeAll() { return std::exchange(waiting_, {}); }",
+   "replace": "    [[nodiscard]] std::vector<T> TakeAll() { return waiting_; }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a step queue*",
+   "expect": "i4q-step-queue"
+  },
+  {
+   "id": "i4q-revealed-item-first",
+   "what": "what was revealed is ordered by item, then holder (the wire's order is holder, then item)",
+   "guards": [
+    "item-funnel-refactor-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
+   "find": "    friend auto operator<=>(const RevealedItem&, const RevealedItem&) = default;",
+   "replace": "    friend auto operator<=>(const RevealedItem& a, const RevealedItem& b) { return a.item != b.item ? a.item <=> b.item : a.holder <=> b.holder; }\n    friend bool operator==(const RevealedItem&, const RevealedItem&) = default;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: the codecs read back*",
+   "expect": "pvp-i4s-wire-sorted"
   }
  ]
 }

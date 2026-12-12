@@ -61,6 +61,39 @@ O::WorldDescription WithPeerAsks(O::WorldDescription world) {
     return world;
 }
 
+// Requests as a Local World's own Client sends them (ItemRequest), put by a test: written at Main/Update, as the
+// Client's SendItemRequests does.
+struct LocalAsks final {
+    static constexpr bool kInSummary = false;
+    std::vector<PW::ItemRequest> waiting;
+};
+
+K::SystemResult WriteLocalAsks(K::ResMut<LocalAsks> asks, K::MessageWriter<PW::ItemRequest> writer) {
+    if (asks.Read().waiting.empty()) return {};
+    for (const PW::ItemRequest& ask : std::exchange(asks->waiting, {})) writer.Send(ask);
+    return {};
+}
+
+O::WorldDescription WithLocalAsks(O::WorldDescription world) {
+    world = WithItemDriver(std::move(world));
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<LocalAsks>({.name = "test.LocalAsks"});
+        K::SystemOptions write;
+        write.name = "test.WriteLocalAsks";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::update);
+        write.mounts.push_back(std::move(mount));
+        setup.Registrar().AddSystem<&WriteLocalAsks>(std::move(write));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(LocalAsks{});
+            return {};
+        });
+    };
+    return world;
+}
+
 } // namespace
 
 TEST_CASE("world: item requests: a move puts an item whole into a free slot of the player or a worn container") {
@@ -139,7 +172,7 @@ TEST_CASE("world: item requests: each refusal says what happened, and nothing mo
     const K::EntityId otherPack = match.InSlot(other, kBackpack);
     const K::EntityId otherNails = match.InSlot(other, kPocket1);
     CHECK_MESSAGE(match.Ask(nails, Move(nails, pack, 1)).refused == PW::ItemRefusal::NoPlayer, "[pvp-i4m-refuse] NoPlayer: the actor is no player");
-    CHECK_MESSAGE(match.World().Resource<PW::ItemRequestLedger>()->Find(nails, match.number) == nullptr,
+    CHECK_MESSAGE(match.World().Resource<PW::ItemRequestLedger>()->record.Find(nails, match.number) == nullptr,
                   "[pvp-i4m-noplayer-unkept] no player: not a request carried out, not kept");
     CHECK_MESSAGE(match.Ask(player, Move(9'999'999, pack, 1)).refused == PW::ItemRefusal::Gone, "[pvp-i4m-refuse] Gone");
     // An item on the ground is there, but not the player's: out of reach (E picks it up), not gone.
@@ -287,8 +320,8 @@ TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a cha
     match.World().GetMut<PW::WeaponTiming>(gun)->reloadEndTick = TickOf(match.World()) + 1000;
     match.Run(1);
     // The move a frame at a time (a frame runs one fixed step at most): moved, the step that carries it out.
-    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(
-        PW::ItemAsked{player, match.World().Get<PW::Owner>(player)->userId, 0, ++match.number, Move(gun, pack, 1)});
+    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(
+        PW::ItemAsked{match.World().Get<PW::Owner>(player)->userId, 0, ++match.number, Move(gun, pack, 1)});
     std::uint64_t moved = 0;
     for (int frame = 0; frame < 10 && moved == 0; ++frame) {
         match.Run(1);
@@ -378,7 +411,7 @@ TEST_CASE("world: item requests: a Match and a Client: the weapon in hand droppe
     }
     REQUIRE(gun != 0);
     REQUIRE_MESSAGE(session.Client(0).Get<PW::ActiveItem>(player)->slot == kPrimary, "the gun in hand from the start");
-    match.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{player, 1, 0, 1, Drop(gun)});
+    match.ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{1, 0, 1, Drop(gun)});
     std::string seen;
     int stuck = 0;
     for (int i = 0; i < 60; ++i) {
@@ -543,11 +576,11 @@ TEST_CASE("world: item requests: E at a pack on the ground searches it; E again 
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->target == 0U, "[pvp-i4m-wield-in-pack] a weapon put in the pack is not wielded");
 }
 
-TEST_CASE("world: item requests: a Local World carries the requests out in the same way") {
+TEST_CASE("world: item requests: a Local World takes its own Client's requests itself and carries them out in the same way") {
     O::ProductDescription description;
     description.name = "pvp-solo-items";
     ReadShippedMaps(description);
-    description.worlds.push_back(WithItemDriver(Stepped(PW::LocalWorld(
+    description.worlds.push_back(WithLocalAsks(Stepped(PW::LocalWorld(
         {.content = ShippedContent(), .arena = 0, .localUser = 9, .spawn = 0, .carried = {{9, PackAndNails()}}}))));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
@@ -572,10 +605,12 @@ TEST_CASE("world: item requests: a Local World carries the requests out in the s
         if (world.Get<PW::ItemIn>(id)->slot == kBackpack) pack = id;
     }
     REQUIRE((nails != 0 && pack != 0));
-    world.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{player, 9, 0, 1, Move(nails, pack, 1)});
+    // As its own Client sends it: an ItemRequest message, which the World puts in its own inbox (with the local user).
+    world.ResourceMut<LocalAsks>()->waiting.push_back(PW::ItemRequest{1, Move(nails, pack, 1)});
     for (int i = 0; i < 10 && world.Resource<ItemDriver>()->results.empty(); ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     REQUIRE_MESSAGE(world.Resource<ItemDriver>()->results.size() == 1U, "[pvp-i4m-local] answered in the same World");
     CHECK(!world.Resource<ItemDriver>()->results.front().refused);
+    CHECK_MESSAGE(world.Resource<PW::ItemRequestLedger>()->record.Find(9, 1) != nullptr, "[pvp-i4m-local] kept for the local user");
     for (int i = 0; i < 2; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     CHECK_MESSAGE(world.Get<PW::ItemIn>(nails)->holder == pack, "[pvp-i4m-local] moved");
 }
@@ -611,8 +646,8 @@ TEST_CASE("world: item requests: a Match asks a connection's request for its use
     CHECK_MESSAGE(!resultFor(kPeer)->refused, "[pvp-i4m-ask-user] user 1's request, for user 1's player, back to its peer");
     CHECK_MESSAGE((match.Get<PW::ItemIn>(nails)->holder == pack && match.Get<PW::ItemIn>(nails)->slot == 1U), "[pvp-i4m-ask-user] carried out");
     CHECK_MESSAGE(resultFor(kPeer + 1)->refused == PW::ItemRefusal::NoPlayer, "[pvp-i4m-ask-noplayer] a user with no player");
-    CHECK_MESSAGE(match.Resource<PW::ItemRequestLedger>()->Find(9, 5) == nullptr, "[pvp-i4m-noplayer-unkept] not kept");
-    CHECK(match.Resource<PW::ItemRequestLedger>()->Find(1, 5) != nullptr);
+    CHECK_MESSAGE(match.Resource<PW::ItemRequestLedger>()->record.Find(9, 5) == nullptr, "[pvp-i4m-noplayer-unkept] not kept");
+    CHECK(match.Resource<PW::ItemRequestLedger>()->record.Find(1, 5) != nullptr);
 }
 
 TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack only its holder's Client sees; on the ground, no one") {
@@ -638,7 +673,7 @@ TEST_CASE("world: item requests: a Match and two Clients: what is inside a pack 
     const K::EntityId nails = inSlot(a, kPocket1);
     REQUIRE((pack != 0 && nails != 0));
     const auto ask = [&](const std::uint64_t request, const PW::ItemOp& op) {
-        match.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{a, 1, 0, request, op});
+        match.ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{1, 0, request, op});
         session.Frames(30);
     };
     ask(1, Move(nails, pack, 1));
