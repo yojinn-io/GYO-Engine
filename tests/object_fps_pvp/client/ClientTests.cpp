@@ -1052,10 +1052,8 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         combat->life = sim::LifeState::Dead;
         combat->lifeTick = tick;
         combat->respawnTick = tick + 100'000;  // no respawn while this case looks
-        auto* hits = match.GetMut<PW::HitRecord>(rival);
-        hits->tick = tick;
-        ++hits->hits;
-        hits->attacker = own;
+        // Written directly from outside a System (no Net::ApplyDiff): the Match sends the log whole (the approved path).
+        match.GetMut<PW::HitLog>(rival)->hits.push_back(PW::Hit{tick, own, sim::HitPart::Head});
     };
     const auto until = [&](const auto& want) {
         for (int i = 0; i < 20; ++i) {
@@ -2883,11 +2881,7 @@ TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, 
     // The Match records a hit on the own player by the other one (as JudgeShots does).
     {
         K::World& match = GameWorld(*setup.match);
-        auto hits = match.GetMut<PW::HitRecord>(own);
-        hits->tick = TickOf(match);
-        ++hits->hits;
-        hits->attacker = rival;
-        hits->part = object_fps_pvp::sim::HitPart::Body;
+        match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), rival, object_fps_pvp::sim::HitPart::Body});
         match.GetMut<PW::PlayerCombat>(own)->hp -= 25'000;
     }
     const auto arc = [&setup]() -> const R::Shape2d* {
@@ -2917,7 +2911,7 @@ TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, 
     CHECK_FALSE(hpRed());
     CHECK(cameraRoll() < 1e-5F);
     setup.Frames(4);
-    REQUIRE(setup.Client().Get<PW::HitRecord>(own)->hits == 1);
+    REQUIRE(setup.Client().Get<PW::HitLog>(own)->Count() == 1);
     const R::Shape2d* shown = arc();
     REQUIRE_MESSAGE(shown != nullptr, "[pvp-hit-direction] the arc of dots is drawn");
     // Its middle points from the crosshair toward the attacker, relative to where the player looks.

@@ -477,7 +477,7 @@ TEST_CASE("world: the holster puts the weapon in hand away, then takes the defau
         const HeldPose hiding = HeldPoseOf(match.World(), a);
         CHECK_MESSAGE(hiding.change.changing, "[ws-holster-changing] changing to slot 0 is changing");
         const sim::AnimationInput posed = PW::AnimationInputOf(*match.World().Get<PW::Owner>(a), *match.World().Get<PW::PlayerBody>(a),
-                                                               match.Combat(a), *match.World().Get<PW::HitRecord>(a), {}, match.Now(),
+                                                               match.Combat(a), *match.World().Get<PW::HitLog>(a), {}, match.Now(),
                                                                static_cast<std::uint64_t>(kStep), hiding.change, hiding.holding);
         CHECK_MESSAGE(posed.hideStart.has_value(), "[ws-holster-changing] the clips put the Nailer away");
         // Putting the Nailer away: no shot.

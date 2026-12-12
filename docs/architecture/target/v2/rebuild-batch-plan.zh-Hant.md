@@ -72,7 +72,7 @@ Engine 機制
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
 │  ├─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
-│  ├─ high｜同步差分（元件內差分：作者定義的操作記錄＋每 Peer 每元件確認游標＋超窗退回整份；照 replicon `Diffable`；第一個使用者候選 HitLog）··· 研究 #493（`v8-arch-gyo2-net-sync-diff`）；使用者 2026-12-11 定 Q1＝B、Q2＝A（`v8-arch-gyo2-1211-sync-diff-q1b-q2a`），約 38 h，實作未開卡
+│  ├─ high｜同步差分（元件內差分：作者定義的操作記錄＋每 Peer 每元件確認游標＋超窗退回整份；照 replicon `Diffable`；第一個使用者候選 HitLog）··· 研究 #493（`v8-arch-gyo2-net-sync-diff`）；使用者 2026-12-11 定 Q1＝B、Q2＝A（`v8-arch-gyo2-1211-sync-diff-q1b-q2a`）；宣告 #499 修訂 1 使用者 2026-12-12 動工前核准（Q1 A、Q2 A，約 44 h，停止門檻 57 h），**實作中** `v8-arch-gyo2-sync-diff`（PR #499，HitRecord → HitLog）
 │  └─ high｜World 世代的接收端閘門或過濾（Client 換 World 前不把新世代的值套到舊 World；參考 Unity InGame 閘門、replicon `Disabled`）··· 已定（`-1210-469-world-generation-a2`），未開卡；補完後換掉 #469 的 `legsPlayed`
 ├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ Engine 批 #416 已合併（`1b2dc93f9`）；產品批 #443 已合併（`420f91344`，S1 #441 先合）
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
@@ -192,8 +192,8 @@ Engine 機制
 | **I4-search 的測試缺口**：Client 層看「自己放進去的件」、A 拿走之後照 I4-move 可見性，目前由 Match 層判定與 I4-move 的測試守 | I4-search #475 核准頁第 5 節（2026-12-11） | I4-ui 或 I4-net 動到 Client 可見性時補 |
 | **工具 T1b 兩件**：(1) ProggyClean 的 MIT 全文不在上游樹裡（告示只收了上游的三行）；(2) 啟動報告的格式化在 Engine 側重複（純淨 Code Review 15） | 工具 T1b #487 dev_log〈沒做／之後〉（2026-12-11） | (1) 下次動授權告示；(2) 下次動啟動報告 |
 | **Kernel 同步點的套用順序**：先套全部 Remove 再套全部 Insert（照 (EntityId, ComponentId) 排序，`engine/ecs/kernel/src/World.cpp:1047`、`:1167`（#481 合併後的行號；原記 :1000／:1120）），不照下指令的順序；Bevy 照下指令的順序（`bevy_ecs/src/world/command_queue.rs:181`）。I4-search 同一步撿起又丟下的件同時在手上和地上，遊戲層用 `OutOfReach` 擋 | I4-search #475 核准頁第 3 節第 4 列；使用者 2026-12-11「現在開研究卡」 | #489（`56b1432d9`）、#494（`37842ee61`）已合併；使用者定 Q1 C、Q2 A、Q3 B、Q4 A，查證一第二層 A（`-1211-kernel-verify-a-decl-merge-494`）；**實作卡 local_e01900f6 已開**（先寫宣告，2026-12-11） |
-| **Engine 的同步差分機制（集合複製）**：使用者核心「把底層機制建立起來」，不為單一 case；現在 Component 的同步方式、ack／基準 tick 由研究核實 | 使用者 2026-12-11（I4-ui Q4 續，`-1211-i4ui-q4-revealed-not-sent` 補充） | 研究卡 local_84702ba8 的 #493 已合併（`1f5dad7ca`）；使用者 2026-12-11「照建議」定 Q1＝B 操作記錄、Q2＝A HitLog（約 38 h，停止門檻 57 h），**實作卡 local_2a57d7a5 已開**（先寫宣告，2026-12-11）；不參考 master 網路算法與數據 |
-| **net 結構更新帶全部複製元件**：結構有變的實體會帶全部複製元件，replicon 只帶有變的；是否有意未查 | 同步差分研究 #493 第 3.6 節（2026-12-11） | 下次動 net 複製的卡先查是否有意 |
+| **Engine 的同步差分機制（集合複製）**：使用者核心「把底層機制建立起來」，不為單一 case；現在 Component 的同步方式、ack／基準 tick 由研究核實 | 使用者 2026-12-11（I4-ui Q4 續，`-1211-i4ui-q4-revealed-not-sent` 補充） | 研究卡 local_84702ba8 的 #493 已合併（`1f5dad7ca`）；使用者 2026-12-11「照建議」定 Q1＝B 操作記錄、Q2＝A HitLog（約 38 h，停止門檻 57 h），**實作卡 local_2a57d7a5 已開**（先寫宣告，2026-12-11）；宣告 2026-12-12 核准，實作在 PR #499（`v8-arch-gyo2-sync-diff`）；不參考 master 網路算法與數據 |
+| **net 結構更新帶全部複製元件**：結構有變的實體會帶全部複製元件，replicon 只帶有變的；是否有意未查 | 同步差分研究 #493 第 3.6 節（2026-12-11） | **已查**（同步差分宣告 4.11a，`v8-arch-gyo2-sync-diff`）：有意，現在的帳本需要（確認點每實體一個，`Replication.cpp` 結構更新設 `confirmedStamp` 那處）；可安全收窄成 replicon「確認點之後變了的」，但那是省 bytes 的改動，要改帳本前推規則與結構路徑的測試，不混進同步差分。之後：量到結構更新的大小成了問題，或下一次改 `engine/modules/net/src/Replication.cpp` 結構更新路徑（`ReplicateOut` 的結構那條）的批 |
 | **渲染 D3 #480 完整重跑留下的（和 D3 無關）**：(1) `cp-phase-order-reversed` 等價突變（`Compose.hpp` 的 `operator[]` 讀寫同一個，反轉兩邊一起換；要守相位順序得把突變改到 `ComposePasses` 的相位迴圈）；(2) `vt-loader-unread` wrong_failure＝E3 後續 (1)（實際失敗在 `ShaderDataTests.cpp:60` 的 `REQUIRE(loaded.has_value())`）；(3) `render_mutations.json` 的 4 個 stale：`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`（gyo2 上本來就找不到） | 渲染 D 卡 D184 補充（2026-12-11），#480 合併時登記 | 下次動 render 突變目錄的卡一起整理 |
 | **Kernel 事件傳播 #481 完整重跑的 5 條 wrong_failure（基點就有）**：`td-adv-onremove-hooks-of-one-component-reversed`、`td-adv-onremove-only-first-hook-of-a-component`（測試從 KR 批 `934f34d83` 起印 `1/4`，expect 還是舊值）；`obs-unregistered-silent`（`if (false)` 進 else 取空指標 `entry->id`，SIGSEGV）；`we-j12-fetch-side-effect`、`ks-diks15-code-without-text`（macOS clang killed、Linux gcc 14 wrong_failure）。證據主 checkout `build/evidence/gyo2-kernel-event-propagation-full*/` | Kernel 事件傳播卡（2026-12-11），#481 合併時登記 | 下次動 kernel 突變目錄的卡（例：同步點順序若選 C 的實作卡） |
 | **Kernel 事件傳播卡建議的兩件**：(1) 三種 Kernel 診斷紀錄重複帶「從哪裡發出」的同一組欄位；(2) observer 查找每一跳都掃全部 observer | #481 合併前核准頁（2026-12-11） | (1) 下次動 Kernel 診斷；(2) 量到傳播成本時 |
@@ -323,7 +323,7 @@ Engine 機制
 | 實樹陽性對照重疊：`wt-guard-real` 與 `nm-real-acronym` | #269 | 下一次碰 naming 的批 |
 | 作者寫 `WorldGeneration` 就能結束或重新進入生成，`Product::Regenerate` 不必做 | 生成世界 PR #272 的設計審查 | 有產品需要重新生成時再看 |
 | 預設都帶 `entity_ids` 與回滾時，配發器沒有登記成可回滾 | 同上 | 回滾與 entity_ids 一起動的批 |
-| 網路複製的外來編號也要先動配發器的範圍 | 同上 | 網路複製那批 |
+| 網路複製的外來編號也要先動配發器的範圍 | 同上 | **已完成**：net Module 在 D-4 處理（握手比對兩端配發器範圍，重疊就拒絕：`Handshake.cpp` 的 `IdRangeOverlap`；怎麼分開由產品決定，LIM-7）；同步差分宣告 4.11a 查證（2026-12-12） |
 | 「條件擋住的讀者拉住保留」是事件游標契約的問題 | 同上 | 狀態機那一批提 |
 | 私有常數 `kSkeletonOwner` 的名字已過時 | 同上 | 下一次動 orchestration 的批 |
 | 權威突變 `au-z6-skipped-counted` 存活（find 在 `ServerAuthorityStrategy.cpp` 的 `RunsWhileResimulating` 那行，replace 換成 `MountedIn`）：突變過時（fadaeb55 之後兩者可能等價），或測試在 #269 之後失去檢出力；不是第 5 批造成 | 交換點卡的合併前完整突變（0bca189d；證據 主 checkout `build/evidence/gyo2-exchange/full-mutation-0bca189d/authority_mutations.log`） | 2026-11-22 開卡查，PR #273（原因：61d6f72c 起測試失去檢出力；修正：expect 改指既有 CHECK `[au-z6-mount-added-after-skip]`，不放寬判定）|

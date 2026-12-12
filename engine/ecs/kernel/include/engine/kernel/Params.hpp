@@ -112,7 +112,10 @@ template <class T> struct TermOf<Added<T>> { using Type = T; static constexpr Te
 
 // Mutable access to one cell (spec A.6 "change stamp"): taking the value for
 // writing (Get, non-const ->, *) sets the cell's changed stamp to the step's
-// stamp (W-11); reading through Read() does not. Empty when the cell is absent.
+// stamp (W-11); reading through Read() does not. LastChanged() reads that
+// stamp (as Bevy's DetectChanges::last_changed): before a Get it tells whether
+// someone else wrote the cell since a stamp the caller kept. Empty when the cell
+// is absent.
 template <class T>
 class Mut {
 public:
@@ -122,6 +125,7 @@ public:
     explicit operator bool() const noexcept { return cell_ != nullptr; }
     [[nodiscard]] EntityId Entity() const { GYO_ASSERT(cell_ != nullptr); return cell_->id; }
     [[nodiscard]] const T& Read() const { GYO_ASSERT(cell_ != nullptr); return cell_->value; }
+    [[nodiscard]] ChangeStamp LastChanged() const { GYO_ASSERT(cell_ != nullptr); return cell_->changed; }
     [[nodiscard]] T& Get() {
         GYO_ASSERT(cell_ != nullptr);
         cell_->changed = stamp_;

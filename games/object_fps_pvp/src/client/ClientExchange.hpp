@@ -67,7 +67,7 @@ struct PlayerSnapshot final {
     std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
-    std::optional<PW::HitRecord> hits;
+    std::optional<PW::HitLog> hits;
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PickupRecord> pickup;
     std::optional<PW::PlayerName> name;

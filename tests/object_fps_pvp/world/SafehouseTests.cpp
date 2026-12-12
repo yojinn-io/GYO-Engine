@@ -79,7 +79,7 @@ Shot ShootOnce(std::shared_ptr<const PW::GameContent> content, const std::size_t
     match.Steer(a, Look(0.0F, chest));
     match.Run(2);
     REQUIRE(match.World().Get<PW::ShotRecord>(a)->target == b);
-    return Shot{match.World().Get<PW::PlayerCombat>(b)->hp, *match.World().Get<PW::ShotRecord>(a), match.World().Get<PW::HitRecord>(b)->hits};
+    return Shot{match.World().Get<PW::PlayerCombat>(b)->hp, *match.World().Get<PW::ShotRecord>(a), match.World().Get<PW::HitLog>(b)->Count()};
 }
 
 // The shipped content with the survival team rule's teammates rules said.
