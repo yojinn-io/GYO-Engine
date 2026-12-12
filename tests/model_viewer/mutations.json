@@ -1,0 +1,162 @@
+{
+ "version": 1,
+ "description": "Mutants of the model viewer (tools/model_viewer: its document gyo.model_events, the document's paths, the checks against the models, playback, the sounds' timing and saving); tools-port declaration section 7.7.6 (T3). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/model_viewer/mutations.json. The window's dialogs and close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "mutants": [
+  {
+   "id": "tools-model-doc-version",
+   "what": "the document's version becomes 2",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3 (7.2's tools-model-events-version, now the document's)"
+   ],
+   "file": "tools/model_viewer/include/model_viewer/ModelEvents.hpp",
+   "find": "inline constexpr std::uint64_t kVersion = 1;",
+   "replace": "inline constexpr std::uint64_t kVersion = 2;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*byte for byte*",
+   "expect": "REQUIRE\\( parsed \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-time-rounded",
+   "what": "an event's seconds are written rounded to the millisecond",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3 (7.2's mutant, the judgment carried)"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "writer.Double(event.seconds);",
+   "replace": "writer.Double(std::round(event.seconds * 1000.0) / 1000.0);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*bit for bit*",
+   "expect": "CHECK\\( \\*parsed == events \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-events-unsorted-kept",
+   "what": "events out of order are kept",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "if (e > 0 && event.seconds < clip.events[e - 1].seconds) {",
+   "replace": "if (false) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*rules of a document on its own*",
+   "expect": "CHECK\\( refused\\(events\\) == \"clips\\[0\\]\\.events\\[1\\]\\.seconds\" \\) THREW"
+  },
+  {
+   "id": "tools-model-gain-range",
+   "what": "the gain may go to twice the mixer's limit",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "gain < 0.0 || gain > kMaxGain)",
+   "replace": "gain < 0.0 || gain > kMaxGain * 2.0)",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*rules of a document on its own*",
+   "expect": "CHECK\\( refused\\(events\\) == \"sounds\\.magazine_in\\.gain\" \\) THREW"
+  },
+  {
+   "id": "tools-model-unknown-field-kept",
+   "what": "a member the format does not have is passed over",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "if (!known) return",
+   "replace": "if (false && !known) return",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*member is refused*",
+   "expect": "CHECK\\( DetailOf\\(SampleWith\\(\"\\\\\"clips\\\\\": \\[\""
+  },
+  {
+   "id": "tools-model-path-absolute",
+   "what": "an absolute path is kept",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "if (reference.front() == '/' || drive)",
+   "replace": "if (false && (reference.front() == '/' || drive))",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*absolute or has a backslash*",
+   "expect": "REQUIRE_FALSE\\( checked \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-path-backslash",
+   "what": "a path with '\\' is kept",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "if (reference.find('\\\\') != std::string_view::npos)",
+   "replace": "if (false)",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*absolute or has a backslash*",
+   "expect": "CHECK_FALSE\\( CheckModelEvents\\(events\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-missing-file-refused",
+   "what": "a model that does not load refuses the save",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "if (!entry.model) continue;",
+   "replace": "if (!entry.model) return Base::Err(InvalidDocument(\"no model\", clip.model));",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*not there does not stop a save*",
+   "expect": "REQUIRE\\( viewer\\.SaveDocumentAs\\("
+  },
+  {
+   "id": "tools-model-sound-start",
+   "what": "a sound starts its sync seconds after the event, not before",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Sounds.cpp",
+   "find": "durationSeconds - sync;",
+   "replace": "durationSeconds + sync;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*where the game starts it*",
+   "expect": "CHECK\\( Bits\\(schedule\\[0\\]\\.offsetSeconds\\) =="
+  },
+  {
+   "id": "tools-model-crossed-edge",
+   "what": "an event at the clip's end is left out of crossing",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Playback.cpp",
+   "find": "if (seconds > duration) break;",
+   "replace": "if (seconds >= duration) break;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*crosses the events in*",
+   "expect": "CHECK\\( CrossedEvents\\(Events\\(\\{2\\.0\\}\\)"
+  },
+  {
+   "id": "tools-model-retarget-unbound",
+   "what": "the last node's binding is dropped before the clip is moved",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Playback.cpp",
+   "find": "clip, binding->bindings);",
+   "replace": "clip, std::span(binding->bindings).first(binding->bindings.size() - 1));",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*moved onto a mesh model*",
+   "expect": "CHECK\\( target\\[2\\]\\.translation\\.y == doctest::Approx\\(source\\[1\\]\\.translation\\.y\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-save-stale-accepted",
+   "what": "a file changed on disk is saved over",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "if (*now != stamp_) {",
+   "replace": "if (false && *now != stamp_) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*changed by someone else*",
+   "expect": "REQUIRE_FALSE\\( saved \\) is NOT correct"
+  }
+ ]
+}
