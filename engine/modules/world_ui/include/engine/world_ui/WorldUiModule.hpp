@@ -17,6 +17,8 @@
 // - SyncUiNodes (same stage, before UpdateUi) and SyncUiNodesForLayout (the compose stage, before LayoutUi):
 //   each root's canvas spawned as element entities under it (ExclusiveWorld: now, so the Systems after it in the stage
 //   read them), spawned again whole when the document or the canvas changes, each list's rows at its binding's length.
+//   An element that wrote "pickable": false, and everything under it (the rows a list grows later too), is spawned
+//   with picking's Pickable that neither hovers nor blocks.
 // - UpdateUi (same stage, after MapUiInput): each root's input in its camera's viewport on its element entities
 //   (Ui::InteractUiNodes: the focus, the slider held and the pressed element in UiRootState, the edit as UiEditing on
 //   the field), its actions as UiAction naming the element entity (Bevy's UiSystems::Focus runs in PreUpdate too, so
@@ -28,6 +30,14 @@
 // - ComposeUi (same stage, after LayoutUi): each root's draw list from its element entities in draw order (glyphs
 //   drawn into the atlas, as Bevy's text_system does in the main world), the pictures requested, input's
 //   TextInputRequest while a field is edited.
+//
+// Not in UiSet, picking's UI backend (Bevy's ui_picking):
+//
+// - PickUiNodes (WorldPicking::PickingOptions::schedule / stage, in PickingBackendSet; on the input stage after
+//   SyncUiNodes and before UpdateUi, on the compose stage only after ComposeUi): for each pointer with a place, the
+//   elements under it of the roots that take input, were drawn and are on a camera on its render target, from the
+//   layout last drawn (UiComputedNode, UiRootState::stack), as PointerHits: one per camera and root order, the element
+//   drawn on top first.
 //
 // UiAppearance (ui's, what documents do not write) is the engine's (data/ui_appearance.defaults.json, carried in the
 // program) from the first frame, or the author's file over it once that is read; until then UpdateUi leaves every root
@@ -41,7 +51,7 @@
 // A failure of a root goes into its UiRootState; no System returns an error for it (E2: that root, not the World,
 // O-11).
 //
-// The World needs input, window, camera and world_asset (all carried by default).
+// The World needs input, window, camera, world_asset (carried by default) and world_picking.
 
 #include <optional>
 #include <string>

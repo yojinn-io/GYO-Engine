@@ -1,6 +1,6 @@
 #pragma once
 
-// The gyo.ui Data Contract, versions 1 to 4, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// The gyo.ui Data Contract, versions 1 to 5, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
 // from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
 // and writing are UiDocumentCodec.hpp.
 
@@ -21,8 +21,8 @@ namespace GYO::Engine::Ui {
 inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // The newest version this reader reads and writes, and the oldest it reads.
 // Version 2 adds text_field and the string action payload; version 3, text_overflow; version 4, line_break, visible,
-// a rect's position read from a value source, fit_content and the size limits.
-inline constexpr std::uint32_t kUiSchemaVersion = 4;
+// a rect's position read from a value source, fit_content and the size limits; version 5, pickable.
+inline constexpr std::uint32_t kUiSchemaVersion = 5;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
 enum class UiScaleMode : std::uint8_t {
@@ -180,6 +180,10 @@ struct UiElement final {
     // Version 4: a boolean binding or list item field; false leaves the element, its list items and its children out
     // of the frame. None: always shown.
     std::optional<UiValueReference> visible;
+    // Version 5: false keeps the element and everything under it out of the pointer's hits (picking's Pickable that
+    // neither hovers nor blocks); true is what an element that does not write it is. A true under a false does not
+    // bring the pointer back. None: not written.
+    std::optional<bool> pickable;
 
     // panel (its colour), image (its tint); none: not drawn
     std::optional<UiColorSource> color;

@@ -43,6 +43,7 @@
 #include "engine/world_time/TimeTypes.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
 #include "engine/world_ui/WorldUiModule.hpp"
+#include "engine/world_picking/WorldPickingModule.hpp"
 
 namespace A = GYO::Engine::Asset;
 namespace C = GYO::Engine::Camera;
@@ -107,7 +108,8 @@ O::RegisteredUnits Units() {
     Add<C::CameraModule>(units, "camera", {"transform"});
     Add<GYO::Engine::Input::InputModule>(units, "input");
     Add<GYO::Engine::Window::WindowModule>(units, "window");
-    Add<GYO::Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset"});
+    Add<GYO::Engine::WorldPicking::WorldPickingModule>(units, "world_picking", {"input", "world_asset"});
+    Add<GYO::Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset", "world_picking"});
     Add<GYO::Engine::WorldRender::WorldRenderModule>(units, "world_render", {"render"});
     Add<RW::RenderWorldModule>(units, "render_world", {"render"});
     Add<GYO::Engine::CameraRender::CameraRenderModule>(units, "camera_render", {"render", "render_world"});
@@ -168,7 +170,8 @@ O::ProductDescription Describe(const Setup& setup) {
     d.options.Set(assets);
     O::WorldDescription game;
     game.name = "Game";
-    game.units = {"entity_ids", "world_time", "world_asset", "transform", "camera", "input", "window", "world_ui", "world_render"};
+    game.units = {"entity_ids", "world_time", "world_asset", "transform", "camera", "input", "window", "world_picking", "world_ui",
+                  "world_render"};
     if (setup.listed) game.units.push_back("world_performance_overlay");
     // The allotter's range starts above the camera the test puts.
     game.options.Set(GYO::Engine::EntityIds::EntityIdsOptions{1000, 0xFFFF'FFFFULL});
