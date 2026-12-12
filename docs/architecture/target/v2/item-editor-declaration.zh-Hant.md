@@ -20,12 +20,12 @@
 
 | 步 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | **修訂 2（第 16 節），等動工前核准**；修訂 1 的核准已失效 | 12-12 照主會話追加的 brief 加第 15 節「待開卡清單」；12-12 使用者定範圍＝整份物品紀錄（修訂 1，第 3 節）；12-12 使用者定 Q1′＝A（能新增、刪除紀錄）、Q2＝A（對齊測試連遊戲的讀法）；沒有待定的題（估 35～47 h，超過 62 h 停）。**2026-12-12 動工前核准**（使用者本人，本卡會話，原話「核准動工」；基底 `f1472aded` 之後的 `075adcbdc`） |
+| 宣告 | 修訂 2（第 16 節）。**2026-12-12 動工前核准**（使用者本人，side chat 轉主會話，HANDOFF `v8-arch-gyo2-1212-approve-502-rev2-start`；第 16.9 節）；修訂 1 的核准已失效 | 12-12 照主會話追加的 brief 加第 15 節「待開卡清單」；12-12 使用者定範圍＝整份物品紀錄（修訂 1，第 3 節）；12-12 使用者定 Q1′＝A（能新增、刪除紀錄）、Q2＝A（對齊測試連遊戲的讀法）；沒有待定的題（估 35～47 h，超過 62 h 停）。**2026-12-12 動工前核准**（使用者本人，本卡會話，原話「核准動工」；基底 `f1472aded` 之後的 `075adcbdc`） |
 | S1 | 完成（12-12） | `ItemRecord`（欄位表、限制、讀寫）、`ItemDatabase`（開、改、清單加刪排序、undo、整批檢查、只寫改過的檔）；單元測試 25 案；dev_log `2026_12_12_gyo2_item_editor` |
 | S1′ | catalog 以外完成（12-12） | `AddItem`（複製一筆或最小的一筆）、`RemoveItem`、存檔時寫新檔與 `items.json`、刪檔；undo 改成整個狀態的快照（memento）。catalog 部分不做，等使用者回覆：12-12 Q-T3 定 D1「工具不寫 catalog，只有 AssetBuilder 碰」（HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`），和本卡 Q1′＝A 的 catalog 一行衝突，主會話已交使用者確認本卡是否照 D1。刪除不列引用者（卡片判，F-7） |
 | S2 | 完成（12-12） | 讀回測試 `gyo_item_editor.alignment`（只在選了 `object_fps_pvp` 時建，連 `object_fps_pvp_logic`）6 案；5 個出貨檔用工具重排一次，遊戲的 `ParseItem`／`ParseItemLook` 前後 `==`（證據 `build/evidence/v8-arch-gyo2-item-editor/reformat.log`） |
-| S3 | **停：等 #497 合併** | 12-12 S2 做完時 #497 仍是 draft（OPEN）。照第 9 節停下，回報主會話 |
-| 修訂 2 | **停：等核准**（12-12） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
+| S3 | 等的 #497 已合併（主會話 12-12 通知） | 12-12 S2 做完時 #497 仍是 draft（OPEN），照第 9 節停下過 |
+| 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
 ---
 
@@ -551,3 +551,13 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 | F-7 | 不變（刪除不列引用者）。補：引用者壞掉的時機從「存檔後」變成「AssetBuilder 匯入後」 |
 | F-8（新） | AssetBuilder 開卡時把第 16.2～16.4 節抄進它的宣告（對應表、檢查右欄、IE-6′ 的對照例）——觸發：AssetBuilder 開卡（已在 feature-lines 的待開卡；這一項是提醒那張卡要帶的東西） |
 | F-9（新） | ~~作者的中間文件放哪~~ **已定**（使用者 12-12，AssetBuilder Q-AB-2＝A，HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`）：中間文件放在它產生的遊戲資料旁，也就是 `assets/<遊戲>/`，部署時由組裝排除；T3 的 `.model_events.json` 同一條。物品的就是 `assets/object_fps_pvp/items/` 底下、和 `items.json` 並排（第 16.2 節的例子正是這個位置，`weapon` 寫 `../weapons/…`）。**這張卡仍不放出貨的中間文件**：把出貨資料改成中間文件、改由 AssetBuilder 產生遊戲資料，是 AssetBuilder 的 AB-adopt（等 #501、#502 合併）；這張卡只交 fixture 裡的對照例（第 16.5 節）。在 AB-adopt 之前出貨的 `item.json` 仍由作者手改，不會有兩個出處 |
+
+### 16.9 修訂 2 的核准（2026-12-12）
+
+**使用者原話**（side chat 轉主會話，HANDOFF `v8-arch-gyo2-1212-approve-502-rev2-start`）：「核准動工，2a 一份，2b Opus/high，這個夠用了，首先數據類型和格式都是通用的，就是單純的json，甚至，json的CRUD都有專門lib來做，為何要Fable來跑？」
+
+1. **動工前核准**：第 16 節（修訂 2）。估 26～34 h（含已用約 2 h），超過 45 h 停（第 16.7 節）。中間文件放 `assets/<遊戲>/`（AssetBuilder Q-AB-2＝A，`-1212-approve-508-ab-core-start`；第 16.8 節 F-9）。
+2. **2a**：一份文件放整個資料庫（IR-1，第 16.2 節）。
+3. **2b**：純淨 Code Review **Opus／high**，不用 Fable（維持 brief）。報告寫明和實作者同模型。理由（使用者）：資料類型與格式是通用的 JSON，判準是「格式本身是不是通用的」，不是「有沒有新定一份格式」。第 16.7 節「提 Fable／high」那一點作廢。
+
+照第 16.7 節的先後做 S1″～S6；動工前已 fetch 並 merge `origin/gyo2`（`aa058502b`）。S3 等的 #497 已合併。
