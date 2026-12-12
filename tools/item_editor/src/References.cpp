@@ -29,4 +29,10 @@ Result<std::string> ContentPathOf(const std::string_view contentRoot, const std:
     return std::move(names).value();
 }
 
+bool IsContentRoot(const std::string_view contentRoot, const std::string_view folder) {
+    if (contentRoot.empty()) return false;
+    const auto names = Io::FS::NativePathWithin(folder, contentRoot);
+    return names && names->empty();
+}
+
 } // namespace item_editor

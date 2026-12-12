@@ -134,7 +134,7 @@ TEST_CASE("an operation's failure is the database's error, and nothing changes")
     CHECK_FALSE(table.CallText(database, "item.move", R"j({"id": "nail_ammo", "index": -1})j").has_value());
 }
 
-TEST_CASE("files of this machine are named by content paths at the operations; new keeps the content root") {
+TEST_CASE("files of this machine are named by content paths at the operations; new and the same root keep it") {
     const auto folder = CopyOfShipped("operations-paths");
     const OperationTable table = MakeOperationTable();
     ItemDatabase database;
@@ -166,8 +166,15 @@ TEST_CASE("files of this machine are named by content paths at the operations; n
     Called(table, database, "item.save", "{\"path\":" + Quoted(Utf8(folder / "items" / "new.item_db.json")) + "}");
     CHECK(database.Path() == "items/new.item_db.json");
 
-    // content_root: a new database under the new root, nothing of the one before kept.
+    // content_root: the root it works under already, written another way, keeps the database and its changes.
     Called(table, database, "item.set", R"j({"id": "rock", "field": "stack", "value": "3"})j");
+    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(folder / "items" / "..")) + "}");
+    CHECK(database.ContentRoot() == Utf8(folder));
+    CHECK(database.Path() == "items/new.item_db.json");
+    CHECK(database.Unsaved());
+    CHECK(database.CanUndo());
+
+    // Another root: a new database under it, nothing of the one before kept.
     const auto other = WorkFolder("operations-other-root");
     Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(other)) + "}");
     CHECK(database.ContentRoot() == Utf8(other));

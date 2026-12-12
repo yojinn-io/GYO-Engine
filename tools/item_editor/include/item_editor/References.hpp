@@ -16,4 +16,8 @@ namespace item_editor {
 // the path is not one, or its names there are not a content path; the cause is kept in the detail.
 [[nodiscard]] Result<std::string> ContentPathOf(std::string_view contentRoot, std::string_view file);
 
+// Whether folder (a path of this machine) is the content root itself, however either is written
+// (IO::FS::NativePathWithin gives no names); false when there is no content root or either is no path.
+[[nodiscard]] bool IsContentRoot(std::string_view contentRoot, std::string_view folder);
+
 } // namespace item_editor

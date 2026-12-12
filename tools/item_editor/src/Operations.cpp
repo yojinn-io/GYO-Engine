@@ -231,6 +231,10 @@ Reply FileRemove(ItemDatabase&, const Shell::Arguments& arguments) {
 // ---- on the database
 
 Reply ContentRoot(ItemDatabase& database, const Shell::Arguments& arguments) {
+    // The root it already works under: the database is kept as it is.
+    if (IsContentRoot(database.ContentRoot(), arguments.String(key::kContent))) {
+        return Done(database, "Content root " + database.ContentRoot() + " already");
+    }
     database = ItemDatabase(Text(arguments, key::kContent));
     return Done(database, "Content root " + database.ContentRoot() + "; a new database");
 }
@@ -406,7 +410,8 @@ void AddOperations(OperationTable& table) {
                .effect = Effect::WritesOutside},
               &FileRemove);
     table.Add({.name = std::string(op::kContentRoot),
-               .description = "Work under a content root: a new database there (the one open is let go, as item.new does).",
+               .description = "Work under a content root: a new database there (the one open is let go, as item.new does); "
+                              "the root it already works under keeps the database.",
                .parameters = {Required(std::string(key::kContent), ValueShape::String(), "The content root (a folder)")},
                .effect = Effect::ChangesState},
               &ContentRoot);

@@ -204,7 +204,7 @@
    "find": "    if (info == nullptr || info->field != Field::Weapon || !file) return value;\n",
    "replace": "    return value;\n",
    "target": "gyo_item_editor_tests",
-   "cases": "files of this machine are named by content paths at the operations; new keeps the content root",
+   "cases": "files of this machine are named by content paths at the operations; new and the same root keep it",
    "expect": "CHECK\\( database\\.Find\\(\"patchwood_ak\"\\)->weapon == \"weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
   },
   {
@@ -217,7 +217,7 @@
    "find": "    database = ItemDatabase(database.ContentRoot());\n",
    "replace": "    database = ItemDatabase();\n",
    "target": "gyo_item_editor_tests",
-   "cases": "files of this machine are named by content paths at the operations; new keeps the content root",
+   "cases": "files of this machine are named by content paths at the operations; new and the same root keep it",
    "expect": "CHECK\\( database\\.ContentRoot\\(\\) == Utf8\\(folder\\) \\) is NOT correct!"
   },
   {
@@ -232,6 +232,19 @@
    "target": "gyo_item_editor_tests",
    "cases": "a file changed on disk since it was opened is not saved over",
    "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-same-root-cleared",
+   "what": "choosing the content root it already works under lets the database and its changes go",
+   "guards": [
+    "item-editor-declaration 17.8"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    if (IsContentRoot(database.ContentRoot(), arguments.String(key::kContent))) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "files of this machine are named by content paths at the operations; new and the same root keep it",
+   "expect": "CHECK\\( database\\.Path\\(\\) == \"items/new\\.item_db\\.json\" \\) is NOT correct!"
   }
  ]
 }
