@@ -80,8 +80,8 @@ gyo_audio_editor convert source.wav --output clip.wav
   `docs/architecture/plans/audio/scripts/convert_wav.py`; the dither is seeded
   by the output's file name, so one source and file name always give the same
   bytes, wherever the file is written.
-- The source is only read. An output that is the source (as the file system
-  resolves it) is refused.
+- The source is only read. An output not ending in `.wav`, or that is the
+  source (as the file system resolves it), is refused.
 - To use the clip in a game:
   `gyo_asset_builder import --content assets/<product> --file clip.wav --path audio/reload.wav --id <product>.audio.reload --type sound`.
 

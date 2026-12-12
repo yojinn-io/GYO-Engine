@@ -17,7 +17,7 @@
 | 步 | 狀態 | 備註 |
 |---|---|---|
 | 宣告 | **2026-12-12 動工前核准**（使用者本人在主會話：「AssetBuilder 照推薦，核准 AB-core 動工」，HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`，gyo2 `f7be99ae7`；核准的版本 `b0526e977`） | 初版 `9e0f33f13`；修訂 1 `c4f2b2869`（敵對式檢查 12 項，第 14 節）；Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D（第 11 節）；AB-core 估時 26～34 h，超過 45 h 停 |
-| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。下一步：突變搬家與新增、第 7 步對齊測試、第 8 步文件與審查 |
+| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4。下一步：第 7 步對齊測試、第 8 步審查 |
 
 ---
 
@@ -192,7 +192,7 @@ AssetBuilder 產生的遊戲資料寫在內容根（`assets/<遊戲>/`），**�
 
 ### 4.7 `gyo.model_events` → `gyo.anim_events` v2＋`gyo.event_sounds` v2（AB-core）
 
-對應表照 T3 第 7.7.3 節（owner＝model_viewer；以 #501 的那一節為準，下面是 `23b6c23c3` 的抄本）：
+對應表照 T3 第 7.7.3 節（owner＝model_viewer；以 #501 的那一節為準，下面是 `23b6c23c3` 的抄本；T3 修訂 4 的對齊見第 15 節）：
 
 | 中間文件 | 遊戲資料 |
 |---|---|
@@ -488,4 +488,19 @@ AB-core
 | 12 | nit | AB-DI3「什麼都不寫」和「中途 I/O 失敗留下部分」衝突 | 分成「檢查不過」與「寫入中途 I/O 失敗」兩種寫（第 4.5 節、AB-DI3） |
 
 **沒有新增使用者題**；Q-AB-3 的推薦由 A 改成 D。估時不變（AB-core 26～34 h）：第 3、4 點省掉重寫反查，第 7 點多了 `import` 的格式檢查，大致抵銷。
+
+## 15. 修訂 2：對齊 T3 修訂 4（2026-12-12）
+
+T3 宣告修訂 4 使用者核准（HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`；PR #501 分支 `claude/gyo2-tools-model-viewer` `aa9b240ce`，第 7.7.3、7.7.4 節），主會話轉來 (a)(c)，要 AssetBuilder 讀 `gyo.model_events` 時照新規則。逐條對照：
+
+| T3 修訂 4 | AssetBuilder | 改了什麼 |
+|---|---|---|
+| (a) `events` 是空的 clip 拒絕 | 第一版已拒（`InvalidDocument`） | 無 |
+| (b) 開檔時和模型對不上只標出、存檔時拒絕 | 不適用：`build` 一定要讀模型，對不上就拒（第 4.7 節，T3 第 7.7.4 節右欄不變） | 無 |
+| (c) `clips`、`sounds` 必填、可空 | 第一版已如此 | 無 |
+| (c) 路徑：段不可空、不可是 `.`；`..` 只能連續放在開頭；`/` 開頭或第二字元 `:` 是絕對路徑；不可含 `\`（`\` 第一版已由 asset 的解析拒絕，`InvalidReference`，不變） | **第一版沒查**：asset 的 `ResolveReferencePath` 把 `a//b`、`./a`、`a/../b` 正規化後照樣解析 | 加文件路徑的寫法檢查（`model`、`sound`、`preview_mesh`），不合 → `InvalidDocument`。之後的解析（超過根、登記、型別）仍是 asset 的，第 4.7 節「不另寫解析規則」不變：這一條查的是文件的寫法，不是解析 |
+| (c) `(model, clip)` 照寫出的字串比，大小寫不同算不同 | 第一版已如此 | 無 |
+| (c) `-0` 視為 0、原樣寫回 | 第一版已如此（`>= 0.0`；數字照原文寫） | 無 |
+
+測試：`AB-5` 加 6 個子案例（空段、`.` 段、名字後的 `..`、`/` 開頭、磁碟代號、`preview_mesh`）。突變 `tools-ab-document-path-form`（名字後的 `..` 被接受）。
 

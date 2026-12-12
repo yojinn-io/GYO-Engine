@@ -88,20 +88,24 @@ TEST_CASE("A version 2 project is read as version 3: the output is its content r
 TEST_CASE("A project of another version or with other fields is refused") {
     const auto root = WorkDirectory("project-refused");
     const AudioProject project = Shutter(root);
-    // Master's version 1 (asset_root, asset_catalog) and any later version are not read.
-    for (const char* version : {"\"version\": 1", "\"version\": 4"}) {
-        CAPTURE(version);
-        std::string text = ProjectText(project);
-        const auto at = text.find("\"version\": 3");
-        REQUIRE(at != std::string::npos);
-        text.replace(at, 12, version);
-        const auto other = ParseProject(text);
-        REQUIRE_FALSE(other.has_value());
-        CHECK(other.error().code == ErrorCode::InvalidProject);
-    }
-
+    // Master's version 1 (asset_root, asset_catalog) and any later version are not read, whether the fields are
+    // version 3's or version 2's: the version decides, not the fields.
     const std::string text = ProjectText(project);
     const std::string old = Version2("/c", "a.wav", "null");
+    for (const auto& [fields, written] : {std::pair{&text, "\"version\": 3"}, std::pair{&old, "\"version\": 2"}}) {
+        for (const char* version : {"\"version\": 1", "\"version\": 4"}) {
+            CAPTURE(version);
+            std::string other_text = *fields;
+            const auto at = other_text.find(written);
+            REQUIRE(at != std::string::npos);
+            other_text.replace(at, 12, version);
+            CAPTURE(other_text);
+            const auto other = ParseProject(other_text);
+            REQUIRE_FALSE(other.has_value());
+            CHECK(other.error().code == ErrorCode::InvalidProject);
+        }
+    }
+
     for (const std::string& broken :
          {std::string("[]"), std::string("not json"), std::string(R"({"format": "gyo.audio_editor.project"})"),
           std::string(text).replace(text.find("\"gain_db\""), 9, "\"gain\""),

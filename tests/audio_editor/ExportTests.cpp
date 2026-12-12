@@ -101,6 +101,17 @@ TEST_CASE("ExportSound refuses no output and its source as output, and writes no
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().code == ErrorCode::InvalidOutput);
 
+    // Not a name the sound loader takes.
+    for (const char* name : {"clip.ogg", "clip", "clip.wav.txt"}) {
+        CAPTURE(name);
+        refused = ExportSound(Request(workspace, workspace.out / name));
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error().code == ErrorCode::InvalidOutput);
+    }
+    CHECK(FilesIn(workspace.out) == 0);
+    REQUIRE(ExportSound(Request(workspace, workspace.out / "CLIP.WAV")).has_value());
+    std::filesystem::remove(workspace.out / "CLIP.WAV");
+
     refused = ExportSound(Request(workspace, workspace.source));
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().code == ErrorCode::InvalidOutput);

@@ -1,0 +1,85 @@
+# AssetBuilder（`tools/asset_builder`）
+
+更新：2026-12-12（新頁，`v8-arch-gyo2-asset-builder` 的 AB-core）。由來：[事前宣告](asset-builder-declaration.zh-Hant.md)修訂 1（使用者 2026-12-12 動工前核准：「AssetBuilder 照推薦，核准 AB-core 動工」，Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D）。**Design Invariants 與 Replacement Criteria 的最終文字在合併前核准定**（下面是宣告第 8 節的草稿）。
+
+Owner：AssetBuilder 卡（工具）。程式：`tools/asset_builder/`（核心靜態庫 `gyo_asset_builder_core`，執行檔 `gyo_asset_builder`，只有 `cli` 變體；`config/tools.csv` 的 `asset_builder`）。行為測試：`tests/asset_builder/`（ctest `gyo_asset_builder_tests`、`gyo_asset_builder.cli`；選了 `object_fps_pvp` 時另有 `gyo_asset_builder.alignment`）。使用說明：`tools/asset_builder/README.md`。
+
+## 一個例子
+
+作者在 model_viewer 改了釘槍換彈的聲音，存成 `weapons/nailer_v2/viewmodel/viewmodel.model_events.json`（model_viewer 的中間文件，路徑相對於文件，不知道 catalog id）。他跑 `gyo_asset_builder build --content assets/object_fps_pvp`：AssetBuilder 讀內容根旁的 `asset_build.json`，找到這份文件那一筆，把文件裡的模型與聲音路徑換成 catalog 的 id，查遊戲的規則（增益在 [0, 4]、`group` 是 `audio/sfx.json` 有的、WAV 是 48 kHz PCM16、clip 在模型裡、事件在 clip 長度內），全部通過才寫 `viewmodel.anim_events.json` 與 `viewmodel.event_sounds.json`，catalog 沒有的輸出登記成 `text`。新的 WAV 還沒登記時，它拒絕並說出是哪個檔；作者先 `gyo_asset_builder import --content assets/object_fps_pvp --file ~/Downloads/gun_reload_v2.wav --path audio/gun_reload_v2.wav --id object_fps_pvp.audio.gun_reload_v2 --type sound`，再 `build`。遊戲照舊以 id 讀這兩份 JSON，不知道有 AssetBuilder。
+
+## 1. 位置與依賴
+
+```text
+GYO::Base、GYO::Asset、GYO::Shell、GYO::Json（PUBLIC）
+GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_builder_core ◄── gyo_asset_builder
+```
+
+- 只讀寫檔：`content.json`、它列的 catalog、catalog 列的檔、`asset_build.json`。catalog 的格式與規則是 asset 的（`ReadContent`、`ParseCatalog`、`ResolveReferencePath`、`ContentPathIndex`）；聲音與模型照遊戲的讀法查，用 audio 的 `WavLoader`、model 的 `FbxLoader`。
+- **不連結任何遊戲**（AGENTS §1-7）。遊戲規則在轉換器裡寫一份，和遊戲的一致由對齊測試保證（第 4 節）。
+- 命令經 `shell` 的操作表（`asset.import`、`asset.build`、`asset.check`）：每個操作登記一次，CLI 與測試都經它。
+- catalog 的文字編輯（`Registration`）從 audio_editor 搬來（宣告第 4.10 節）；audio_editor 不再碰內容根，只把剪好的 WAV 寫到作者選的檔。
+
+## 2. 用法與後果
+
+### 2.1 `import`
+
+- 把檔複製到內容根的那個路徑（已經是那個檔就不複製），登記或更新那個 id。新的 id 放進 `--catalog` 或 `content.json` 列的第一個 catalog；已登記的 id 留在原本的 catalog，只改 `path` 與 `settings`，catalog 其他位元組照原樣。
+- `--type` 必填，不從副檔名猜。`sound` 必須是 48 kHz PCM16、`model` 必須照 `--settings` 讀得開（遊戲的讀法）；其他型別只照 catalog 的規則登記。
+- 拒絕且什麼都不寫：id 不合 asset 的規則、id 已以別的型別登記、路徑已屬別的 id、catalog 規則拒絕的任何情況；檔會蓋掉 `content.json`、`asset_build.json`、catalog 或別的資產的檔（照檔案系統解析的結果比，所以別的拼法、連結也算）。
+
+### 2.2 建置清單 `gyo.asset_build` v1
+
+每個內容根一份 `asset_build.json`，放在 `content.json` 旁邊，**不列在 catalog**（組裝不部署、打包不帶）。每一筆 `builds[]` 有 `source`（中間文件的內容路徑）、`outputs`（角色 → `{id, path, format, version}`）、`params`（字串值）。不認得的欄位、重複的 `source`、輸出路徑或 id 重複、輸出路徑是某個 `source`，都拒絕並說出哪一筆哪個欄位。
+
+### 2.3 `build` 與 `check`
+
+- 轉換器照（中間文件的 `schema`＋`version`，每個輸出的角色、`format`＋`version`）完全吻合選出；沒有那個組合拒絕（`NoConverter`）。參數全部必填，轉換器不認得的拒絕。
+- 清單的 `{id, path}` 和 catalog 對：兩邊都沒有 → 登記成 `text`（第一個 catalog）；catalog 裡那個 id 就指著那個路徑、型別是 `text` → 不動；id 指著別的路徑、路徑屬別的 id、或型別不是 `text` → 拒絕（`CatalogMismatch`），不改 catalog 配合清單。
+- **全部先算、再寫**：每一筆都算完、所有檢查過才開始寫；位元組相同的輸出不重寫；寫的順序是輸出、然後 catalog，每個檔原子替換；寫完讀回，必須等於預期。寫入中途的 I/O 失敗回 `WriteFailed`，說出之前已寫了哪些；再跑一次 `build` 會補齊。
+- `check` 照 `build` 算一次但不寫，列出 `missing`、`differs`、`unregistered`；CLI 有任何一項時回 4。遊戲、建置、CI 都不跑 `check`。
+- 結束碼：0 成功（`check`：一致）、2 用法錯、3 讀寫失敗、4 拒絕（`check`：有不一致）。
+
+### 2.4 `gyo.model_events` v1 → `gyo.anim_events` v2＋`gyo.event_sounds` v2
+
+- 中間文件的規則是 model_viewer 的（T3 `tools-port-declaration` 第 7.7.3、7.7.4 節），AssetBuilder 讀時同樣查，不符回 `InvalidDocument`。
+- 文件裡的路徑相對於文件，經 asset 的 `LoadContext`（`ResolveReferencePath`＋以讀到的 catalog 建的 `ContentPathIndex`）換成恰好一個 id；沒登記、兩個 id 都有這個檔、解析不了、型別不對（模型要 `model`、聲音要 `sound`）都回 `InvalidReference`，不猜。
+- 模型照 catalog 項目的 `settings` 用 `FbxLoader` 讀；clip 要在模型裡，事件的秒數不可超過 clip 長度。聲音用 `WavLoader` 查格式。
+- 遊戲的規則（`GameRule`）：增益照 float 讀在 [0, 4]；`group` 必填且是 `params.sound_settings` 那個檔的 `groups` 鍵之一，不補預設；`sync_seconds` 照 float 讀要有限。
+- 輸出的排版照出貨檔：頂層一個成員一行，一個事件、一個聲音一行；數字照中間文件的原文寫；空的寫成 `"clips": []`、`"events": {}`；`event_sounds` 的 `animation_events_asset_id` 是清單 `anim_events` 那個輸出的 id。
+
+## 3. Design Invariants（草稿，合併前核准定稿）
+
+- **AB-DI1** 遊戲、它的建置與 CI 不呼叫 AssetBuilder；AssetBuilder 的產物是內容根裡一般的檔與 catalog 項目，手寫的同樣有效（AS-12）。
+- **AB-DI2** AssetBuilder 不連結任何遊戲；遊戲規則的一致由只在選了遊戲時建的對齊測試保證。
+- **AB-DI3** `build` 的檢查有一項不過就什麼都不寫；全部過了才寫，順序是產物、catalog，每個檔原子替換。寫入中途的 I/O 失敗會留下已寫的部分（跨檔沒有交易），回報已寫了哪些，重跑會補齊。
+- **AB-DI4** 中間文件的格式歸各工具；AssetBuilder 只讀，自己解析。
+- **AB-DI5** 一個檔換位元組、和平台有關的轉換不在 AssetBuilder（歸組裝的處理器，AS-14）；AssetBuilder 最多驅動組裝（AB-bake），不另做一套。
+- **AB-DI6** 清單與 catalog 對同一個輸出說法不同時拒絕，不改 catalog 去配合清單（AS-12：catalog 是 id↔path 的契約）。
+
+守衛：`gyo_asset_builder_tests`（`AB-1`～`AB-6`、`AB-DI3` 的案例，`C2`～`E4` 等登記案例）、`gyo_asset_builder.cli`、`gyo_asset_builder.alignment`（選了 `object_fps_pvp` 時）；突變 `tests/asset_builder/mutations.json`。
+
+## 4. 工具的對齊測試（宣告第 4.11 節、F-AB7）
+
+工具和遊戲各寫一份同樣的規則時（工具不連遊戲，AB-DI2），一致靠對齊測試：
+
+- 測試 target 只在那個遊戲在 `GYO_ACTIVE_GAMES` 時建，連遊戲的邏輯函式庫（`gyo_get_game_target(<game> logic …)`）；工具本身不連。不選遊戲時工具與它的其他測試照樣建得起來、全過（AGENTS §1-8）。
+- 工具在 `config/tools.csv` 寫 `default=true`，L1 的 `AUTO` 才會同時有遊戲與工具，對齊測試在三平台都建、都跑。
+- 正向：工具的產物用遊戲的讀法讀，等於出貨檔讀出的。反向：工具拒絕的每一種遊戲規則，把那個值強行寫進產物，遊戲的讀法也拒。
+- 寫法照 item_editor 的 `tests/item_editor/CMakeLists.txt`（#502）。這一條不登記到 `docs/cross-component-rules.md`（那一頁收 Engine 契約推出的規則；這是工具與遊戲之間的測試慣例）；圖書管理員判要登記時照他的判。
+
+## 5. 範圍的界限
+
+- AB-core 只有命令列，沒有視窗。
+- 轉換器只有 `gyo.model_events` v1。物品（`gyo.item_db`，AB-items）、出貨資料改成「中間文件＋清單＋產物」（AB-adopt）、驅動組裝的 bake（AB-bake）各自另批，先交子宣告。
+- 不做：清單的「新增一筆」命令、輸出的刪除（AB-items 定）、依平台的轉換、建置快取。
+- `check` 不分辨「產物被手改」與「忘了 `build`」：兩者都是來源與產物對不上。
+
+## 6. Replacement Criteria（草稿，合併前核准定稿）
+
+| # | 條件 | 那時看 |
+|---|---|---|
+| RC-AB1 | 手改產物或忘了 `build` 造成的不一致反覆發生（審查與 `check` 命令抓不住）；或中間文件多到 repo 的重複成問題 | 產物改成建置時產生（Q-AB-1 的 B）：轉換器變組裝的處理器，要先改 #399 的契約（一對多、id） |
+| RC-AB2 | 一個內容根的中間文件多到一份清單難以審查，或同一份清單常有多人衝突 | 清單拆成每個來源一個旁檔（Godot `.import`、Bevy `.meta`） |
+| RC-AB3 | 某個轉換要依平台輸出，或重做的成本要進建置的快取 | 那個轉換寫成組裝的處理器（宣告第 4.1 節） |
+| RC-AB4 | 轉換器重複的遊戲規則多到對齊測試追不上（每次遊戲改規則都要改兩處） | 轉換器改由遊戲提供（Q-AB-1 的 C），先問使用者 §1-7 的讀法 |

@@ -33,10 +33,10 @@ struct ExportReport final {
 [[nodiscard]] std::uint64_t OutputDitherSeed(std::string_view outputPath) noexcept;
 
 // Renders the source with the settings (RenderClip, as the preview does) and writes the clip to the output by atomic
-// replace. The output may not be (as the file system resolves paths) the source. Bringing the clip into a game's
+// replace. The output's name ends in .wav (any case), and it may not be (as the file system resolves paths) the source. Bringing the clip into a game's
 // content is AssetBuilder's import, which checks it as the game reads it and registers it.
 // ReadFailed for a source that cannot be read; WriteFailed for an output that cannot be written; InvalidOutput for no
-// output or the source as output; InvalidWav, UnsupportedFormat, InvalidSettings for the source.
+// output, an output not ending in .wav or the source as output; InvalidWav, UnsupportedFormat, InvalidSettings for the source.
 [[nodiscard]] Result<ExportReport> ExportSound(const ExportRequest& request);
 
 } // namespace audio_editor
