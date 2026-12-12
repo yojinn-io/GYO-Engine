@@ -525,23 +525,23 @@ void ParseTextVisual(Reader& reader, const OptionalObject& object, UiElement& re
 }
 
 // The keys each element type allows (master's per-type RejectUnknownKeys lists).
-constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "visible", "children"};
-constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "visible", "color", "children"};
-constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "visible", "texture_asset", "source_uv", "tint",
+constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "visible", "pickable", "children"};
+constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "visible", "pickable", "color", "children"};
+constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "visible", "pickable", "texture_asset", "source_uv", "tint",
                                            "children"};
-constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
+constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                           "text_color", "horizontal_align", "vertical_align", "text_overflow",
                                           "line_break"};
-constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
+constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
                                             "line_break", "action", "background"};
-constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
+constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
                                             "action", "background", "binding", "minimum", "maximum", "step",
                                             "value_format", "track_color", "fill_color", "thumb_color"};
-constexpr std::string_view kListKeys[] = {"type", "id", "rect", "visible", "children", "binding", "max_items",
+constexpr std::string_view kListKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "binding", "max_items",
                                           "item_step", "template"};
-constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "visible", "children", "font", "point_size",
+constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "font", "point_size",
                                                "text_color", "horizontal_align", "vertical_align", "action",
                                                "background", "binding", "max_length", "placeholder",
                                                "placeholder_color"};
@@ -571,6 +571,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     if (const OptionalValue rect = Reader::Find(object, "rect")) result.rect = ParseRectTransform(reader, rect, path + "/rect");
     if (const OptionalValue visible = Reader::Find(object, "visible")) {
         result.visible = ParseValueSource(reader, visible, path + "/visible");
+    }
+    if (const OptionalValue pickable = Reader::Find(object, "pickable")) {
+        result.pickable = reader.Bool(pickable, path + "/pickable");
     }
     if (const OptionalValue children = Reader::Find(object, "children")) {
         result.children = ParseElements(reader, children, path + "/children");

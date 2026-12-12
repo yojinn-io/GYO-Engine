@@ -16,7 +16,7 @@ set_tests_properties(ui.contract PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR
 
 # The runtime, text, world_ui, ui_render, the lobby, the element entities and the appearance (ui.runtime ... ui.appearance).
 add_executable(gyo_ui_tests TestMain.cpp AppearanceTests.cpp RuntimeTests.cpp TextFieldTests.cpp TextPlacementTests.cpp UiPassTests.cpp WorldUiTests.cpp
-    WrapBindingTests.cpp UiNodeTests.cpp)
+    WrapBindingTests.cpp UiNodeTests.cpp UiPickingTests.cpp)
 target_link_libraries(gyo_ui_tests PRIVATE GYO::Ui GYO::WorldUi GYO::UiRender GYO::Input GYO::Window GYO::WindowCamera GYO::Camera
     GYO::Transform GYO::EntityIds GYO::WorldAsset GYO::WorldRender GYO::RenderWorld GYO::CameraRender
     gyo_test_support doctest::doctest)
@@ -43,7 +43,8 @@ add_test(NAME ui.render COMMAND gyo_ui_tests "--test-case=ui_render:*")
 add_test(NAME ui.lobby COMMAND gyo_ui_tests "--test-case=ui_lobby:*")
 add_test(NAME ui.nodes COMMAND gyo_ui_tests "--test-case=ui_nodes:*")
 add_test(NAME ui.appearance COMMAND gyo_ui_tests "--test-case=ui_appearance:*")
-set_tests_properties(ui.runtime ui.layout ui.text_field ui.world ui.render ui.lobby ui.nodes ui.appearance PROPERTIES LABELS "cpu" TIMEOUT 60
+add_test(NAME ui.picking COMMAND gyo_ui_tests "--test-case=ui_picking:*")
+set_tests_properties(ui.runtime ui.layout ui.text_field ui.world ui.render ui.lobby ui.nodes ui.appearance ui.picking PROPERTIES LABELS "cpu" TIMEOUT 60
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
@@ -52,7 +53,8 @@ include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 # reads; ui_render links ui and the render World's units, not input or window.
 function(gyo_expect_ui_links)
     gyo_expect_links(gyo_ui GYO::Asset GYO::Base GYO::Image GYO::Json GYO::Kernel GYO::Math GYO::Text)
-    gyo_expect_links(gyo_world_ui GYO::Base GYO::Camera GYO::Input GYO::Kernel GYO::Orchestration GYO::Ui GYO::Window GYO::WorldAsset)
+    gyo_expect_links(gyo_world_ui GYO::Base GYO::Camera GYO::Input GYO::Kernel GYO::Orchestration GYO::Picking GYO::Ui GYO::Window GYO::WorldAsset
+        GYO::WorldPicking)
     gyo_expect_links(gyo_ui_render GYO::Base GYO::CameraRender GYO::Kernel GYO::Orchestration GYO::Render GYO::RenderWorld GYO::Ui)
 endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_ui_links)

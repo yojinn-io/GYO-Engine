@@ -196,8 +196,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Versions 2 to 4 are supported; 0, 5 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 5", "\"version\": -1"}) {
+    // Versions 2 to 5 are supported; 0, 6 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 6", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);
@@ -207,6 +207,7 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 2")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 3")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 4")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 5")).has_value());
 }
 
 TEST_CASE("ui_contract: duplicate public ids are rejected") {
@@ -672,6 +673,51 @@ TEST_CASE("ui_contract: a version 4 member in a document of version 3 is a versi
         CHECK_MESSAGE(parsed.error().code == UiFailureCode::UnsupportedVersion, "[ui-v4-version]");
         CHECK(parsed.error().jsonPointer == member.pointer);
     }
+}
+
+TEST_CASE("ui_contract: the golden of version 5 (pickable)") {
+    CheckGolden("golden_v5.json", "golden_v5_canonical.json");
+
+    const UiDocument parsed = ParseOrFail(ReadContractFile("golden_v5.json"), "golden_v5");
+    CHECK(parsed.version == 5U);
+    const UiElement& list = parsed.canvases[0].children[0];
+    CHECK_FALSE(list.pickable.has_value());
+    REQUIRE(list.itemTemplate[0].pickable.has_value());
+    CHECK(*list.itemTemplate[0].pickable);
+    const UiElement& frame = parsed.canvases[0].children[1];
+    REQUIRE(frame.pickable.has_value());
+    CHECK_FALSE(*frame.pickable);
+    CHECK_FALSE(frame.children[0].pickable.has_value());
+}
+
+TEST_CASE("ui_contract: pickable is written back only when written, needs version 5 and is a boolean") {
+    const std::string canonical = ReadContractFile("golden_v5_canonical.json");
+    // [ui-v5-pickable] not written: not written back; written true is kept (as written no_wrap is).
+    const std::string unwritten = SerializeParsed(Replace(canonical, R"(,
+          "pickable": false)", ""));
+    CHECK_MESSAGE(unwritten.find(R"("pickable": false)") == std::string::npos, "[ui-v5-pickable]");
+    CHECK_MESSAGE(unwritten.find(R"("pickable": true)") != std::string::npos, "[ui-v5-pickable]");
+
+    // A version 4 document writing it, true or false, is a version error at the member.
+    const std::string version4 = Replace(ReadContractFile("golden_v5.json"), "\"version\": 5", "\"version\": 4");
+    const std::string withoutTrue = Replace(version4, R"("pickable": true,)", "");
+    auto falseIn4 = UiDocumentCodec::Parse(withoutTrue, "v4");
+    REQUIRE_FALSE_MESSAGE(falseIn4, "[ui-v5-pickable] version 4 read pickable");
+    CHECK(falseIn4.error().code == UiFailureCode::UnsupportedVersion);
+    CHECK(falseIn4.error().jsonPointer == "/canvases/0/children/1/pickable");
+    auto trueIn4 = UiDocumentCodec::Parse(Replace(version4, R"("pickable": false,)", ""), "v4");
+    REQUIRE_FALSE_MESSAGE(trueIn4, "[ui-v5-pickable] version 4 read pickable");
+    CHECK(trueIn4.error().code == UiFailureCode::UnsupportedVersion);
+    CHECK(trueIn4.error().jsonPointer == "/canvases/0/children/0/template/0/pickable");
+    CHECK_MESSAGE(UiDocumentCodec::Parse(Replace(withoutTrue, R"("pickable": false,)", ""), "v4"),
+                  "version 4 without pickable reads");
+
+    // Not a boolean.
+    auto number = UiDocumentCodec::Parse(Replace(ReadContractFile("golden_v5.json"), R"("pickable": false)",
+                                                 R"("pickable": 0)"), "number");
+    REQUIRE_FALSE(number);
+    CHECK(number.error().code == UiFailureCode::ValidationFailed);
+    CHECK(number.error().jsonPointer == "/canvases/0/children/1/pickable");
 }
 
 TEST_CASE("ui_contract: a text field outside its contract is rejected") {
