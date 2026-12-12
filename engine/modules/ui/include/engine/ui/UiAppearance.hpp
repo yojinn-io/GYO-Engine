@@ -19,7 +19,6 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 #include "engine/math/geometry/Rect.hpp"
@@ -64,23 +63,17 @@ struct UiAppearance final {
 // apply: the engine's file is completed, an author's applied over the engine's).
 class UiAppearancePatch final {
 public:
-    using Value = std::variant<float, UiColor, std::string, Math::Rect>;
-
     // The asset or file it was read from (what a failure of CompleteUiAppearance names).
     [[nodiscard]] const std::string& Source() const noexcept { return source_; }
 
 private:
-    struct Entry final {
-        std::size_t field;  // its place in the data contract's field list
-        Value value;
-    };
-
     friend UiResult<UiAppearancePatch> ParseUiAppearance(std::string_view json, std::string_view source);
     friend UiAppearance ApplyUiAppearance(const UiAppearance& base, const UiAppearancePatch& patch);
     friend UiResult<UiAppearance> CompleteUiAppearance(const UiAppearancePatch& patch);
 
     std::string source_;
-    std::vector<Entry> entries_;
+    UiAppearance values_{};  // the fields it writes hold the file's values; the others are not read
+    std::vector<std::size_t> written_;  // the fields it writes: their places in the data contract's field list
 };
 
 // json read as a "gyo.ui_appearance" file. A failure names source and the field (its JSON pointer): not JSON (with the

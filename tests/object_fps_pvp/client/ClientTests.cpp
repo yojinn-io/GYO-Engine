@@ -5605,12 +5605,16 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     };
     for (int round = 0; round < 6; ++round) {
         const bool want = round % 2 == 0;
-        // From the press (the UI acts on it): A's ready call, as A kept it, and the room as B reads it.
+        // From the click (the UI acts on the release): A's ready call, as A kept it, and the room as B reads it.
         (void)a.Frame().ResourceMut<PC::GatewayClient>()->TakeCalls();
         // The player comes to A's window from B's.
         b.Focus(false);
         a.Focus(true);
+        // Pressed in one frame, released in the next (picking's click goes to the hover of the frame before).
         a.Mouse(300.0F, 610.0F, true);
+        a.Step();
+        b.Step();
+        a.Mouse(300.0F, 610.0F, false);
         std::optional<std::int64_t> readyCall;
         const auto sent = [&] {
             for (const PC::GatewayCallRecord& call : a.Frame().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
@@ -5624,7 +5628,6 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         REQUIRE_MESSAGE(RunBoth(a, b, sent, 5).has_value(), "[pvp-room-ready-quick] round " << round << ": A's ready call was not answered");
         MESSAGE("round " << round << ": A's ready call answered " << static_cast<double>(*readyCall) / 1e9 << " s after it was asked");
         CHECK_MESSAGE(*readyCall < 500'000'000, "[pvp-room-ready-quick] round " << round);
-        a.Mouse(300.0F, 610.0F, false);
         const auto took = RunBoth(a, b, [&] { return a.Binding("ready") == (want ? "準備をやめる" : "準備する") && aReady() == want; }, 10);
         REQUIRE_MESSAGE(took.has_value(), "[pvp-room-ready-quick] round " << round << ": A's choice never reached the room: A shows '"
                                                                           << a.Binding("ready") << "', status '" << a.Binding("status") << "'");

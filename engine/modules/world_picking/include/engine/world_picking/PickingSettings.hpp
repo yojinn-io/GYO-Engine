@@ -14,7 +14,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "engine/asset/AssetLoader.hpp"
@@ -73,22 +72,14 @@ using PickingSettingsResult = Base::Result<T, PickingSettingsFailure>;
 
 // A "gyo.picking_settings" file read: the fields it writes, not yet over anything.
 class PickingSettingsPatch final {
-public:
-    using Value = std::variant<float, Time::Duration, std::optional<Input::KeyCode>>;
-
-private:
-    struct Entry final {
-        std::size_t field; // its place in the data contract's field list
-        Value value;
-    };
-
     friend PickingSettingsResult<PickingSettingsPatch> ParsePickingSettings(std::string_view json,
                                                                             std::string_view source);
     friend PickingSettings ApplyPickingSettings(const PickingSettings& base, const PickingSettingsPatch& patch);
     friend PickingSettingsResult<PickingSettings> CompletePickingSettings(const PickingSettingsPatch& patch);
 
     std::string source_; // the asset or file it was read from (what a failure of CompletePickingSettings names)
-    std::vector<Entry> entries_;
+    PickingSettings values_{}; // the fields it writes hold the file's values; the others are not read
+    std::vector<std::size_t> written_; // the fields it writes: their places in the data contract's field list
 };
 
 // json read as a "gyo.picking_settings" file. A failure names source and the field: not JSON (with the parser's

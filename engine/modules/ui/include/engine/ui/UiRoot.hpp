@@ -120,14 +120,15 @@ struct UiRootState final {
     // The element entities laid out this frame (UiComputedNode::shown), in draw order: what is drawn last is on top
     // (Bevy's UiStack, bevy_ui/src/stack.rs). Written by the layout.
     std::vector<Kernel::EntityId> stack;
-    // The interaction (UI-4 to UI-6; Bevy keeps the focus as an entity, bevy_input_focus/src/lib.rs): the element
-    // entity with the focus (the canvas's default_focus, or the first of its focus_order, when it is spawned), the
-    // slider the pointer holds, the element pressed this frame (drawn pressed), and where the pointer was at the end
-    // of the last update (none: not available). The text field being edited is the focused one (UiEditing).
+    // The interaction (UI-4 to UI-6, UI-14; Bevy keeps the focus as an entity, bevy_input_focus/src/lib.rs): the
+    // element entity with the focus (the canvas's default_focus, or the first of its focus_order, when it is spawned),
+    // whether the focus is drawn (Bevy's InputFocusVisible: shown by the keys and when the canvas is spawned, hidden
+    // by a pointer's press), and the element activated by the keys this frame (drawn pressed for that frame). What
+    // the pointer holds is picking's (PickingState::IsPressed). The text field being edited is the focused one
+    // (UiEditing).
     std::optional<Kernel::EntityId> focused;
-    std::optional<Kernel::EntityId> captured;
-    std::optional<Kernel::EntityId> pressed;
-    std::optional<Math::Vec2> pointer;
+    bool focusVisible = true;
+    std::optional<Kernel::EntityId> activated;
 
     [[nodiscard]] std::optional<Kernel::EntityId> Node(std::string_view id) const {
         for (const auto& entry : nodes) {
@@ -148,20 +149,53 @@ struct UiAction final {
     std::optional<Kernel::EntityId> node;
 };
 
-// One frame of input for root's element entities (world_ui's UpdateUi; Design Invariants UI-4 to UI-6): the frame laid
-// out first with the bindings as they are (LayoutUiNodes: only the elements it lays out take part in hits, focus,
-// events and editing), then the edit, the canvas's cancel, the pointer (hits the topmost interactive element), the
-// focus order, a slider's adjustment and activate, in that order. state is the root's (its spawned document and canvas,
-// its viewport, its focus); edit is the focused field's edit, in and out. Returns the frame's actions in order. The
-// input is in pixels of state.viewport; filter is the root's text rule.
+// A pointer's event of this frame on one of a root's interactive elements, as world_ui gives it from picking's events
+// (Design Invariant UI-14; ui does not see picking's types, UI-1). node is the first interactive element found going
+// up from the event's target; the place and the bounds are the element's as last drawn (the hits' own), in pixels of
+// the root's viewport.
+enum class UiPointerEventKind : std::uint8_t {
+    Pressed, // the primary button pressed on it (picking's PointerPressed)
+    Clicked, // pressed and released on it, not dragged (PointerClicked)
+    Moved,   // the pointer moved on it (PointerMoved; a captured slider gets every move of its pointer)
+};
+struct UiPointerEvent final {
+    UiPointerEventKind kind{};
+    Kernel::EntityId node{};
+    Math::Vec2 pixels{};
+    Math::Rect boundsPixels{};
+    // The element (or one under it) is still pressed once this frame's picking ran (PickingState::IsPressed).
+    bool held{};
+};
+
+// A root's pointer for one frame.
+struct UiPointerFrame final {
+    // In the order picking sent them.
+    std::vector<UiPointerEvent> events;
+    // A primary press this frame on nothing interactive of this root: an edit ends.
+    bool pressedElsewhere{};
+    // A drag was cancelled this frame (by the cancel key): this frame's cancel is not the canvas's, nor the edit's.
+    bool dragCancelled{};
+};
+
+struct UiPointerDefaults;
+
+// One frame of input for root's element entities (world_ui's UpdateUi; Design Invariants UI-4 to UI-6, UI-14): the
+// frame laid out first with the bindings as they are (LayoutUiNodes: only the elements it lays out take part in focus,
+// events and editing), then the edit, the canvas's cancel, the pointer's events in order, the focus order, a slider's
+// adjustment and activate, in that order. state is the root's (its spawned document and canvas, its viewport, its
+// focus); edit is the focused field's edit, in and out. Returns the frame's actions in order. filter is the root's
+// text rule; pointerDefaults are what the document's pointer fields are when it does not write them.
 [[nodiscard]] UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, Kernel::EntityId root,
                                                               UiRootState& state, const UiBindingTable& bindings,
-                                                              const UiInput& input, const UiTextFilter& filter,
+                                                              const UiInput& input, const UiPointerFrame& pointer,
+                                                              const UiPointerDefaults& pointerDefaults,
+                                                              const UiTextFilter& filter,
                                                               const UiAppearance& appearance, UiText& text,
                                                               std::optional<UiEditing>& edit);
 
 // The draw list of root's element entities laid out (elements, in draw order, from UiComputedNode and UiNodeReads):
-// the canvas's backdrop, then each element with state's focus, pressed and held elements and its edit; glyphs are
+// the canvas's backdrop, then each element with state's focus and the element activated, its own pointer state
+// (UiLaidOutElement) and its edit; glyphs are
 // drawn into text's atlas, and a text whose font is not in text is left out.
 [[nodiscard]] UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, std::span<const UiLaidOutElement> elements,
                                                const UiAppearance& appearance, UiText& text);

@@ -16,6 +16,7 @@
 #include "engine/math/scalar/Scalar.hpp"
 #include "engine/text/Caret.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
+#include "engine/ui/UiPointerDefaults.hpp"
 #include "UiDetail.hpp"
 #include "UiTextEllipsis.hpp"
 
@@ -63,16 +64,15 @@ namespace {
     return std::optional<double>{quantized};
 }
 
+// The slider's value where the pointer is along its box; none when that is its value, or when the box has no width
+// (nothing to point along: no change, as a slider laid out empty is no failure of the document).
 [[nodiscard]] UiResult<std::optional<double>> SliderPointerEvent(
     const UiDocument& document,
     const UiBindingTable& bindings,
     const UiElement& slider,
     Math::Rect sliderPixels,
     float pointerX) {
-    if (sliderPixels.width <= 0.0F) {
-        return Base::Err(RuntimeError(
-            UiFailureCode::RuntimeState, "slider resolved to a non-positive width"));
-    }
+    if (sliderPixels.width <= 0.0F) return std::optional<double>{};
     const double ratio = Math::Clamp(
         static_cast<double>((pointerX - sliderPixels.x) / sliderPixels.width), 0.0, 1.0);
     return SliderEvent(
@@ -231,26 +231,25 @@ std::string UiSingleLineText(const std::string_view utf8) {
 
 UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, const Kernel::EntityId root,
                                                 UiRootState& state, const UiBindingTable& bindings,
-                                                const UiInput& input, const UiTextFilter& filter,
-                                                const UiAppearance& appearance, UiText& text,
-                                                std::optional<UiEditing>& edit) {
+                                                const UiInput& input, const UiPointerFrame& pointer,
+                                                const UiPointerDefaults& pointerDefaults,
+                                                const UiTextFilter& filter, const UiAppearance& appearance,
+                                                UiText& text, std::optional<UiEditing>& edit) {
     // A root is updated once its canvas is spawned (world_ui's SyncUiNodes).
     GYO_ASSERT(state.spawnedDocument != nullptr);
     const UiDocument& document = *state.spawnedDocument;
     const UiCanvas* canvas = FindCanvas(document, state.spawnedCanvas);
     GYO_ASSERT(canvas != nullptr);
-    const bool pointerMoved = input.pointerAvailable && state.pointer &&
-        (input.pointerPixels.x != state.pointer->x || input.pointerPixels.y != state.pointer->y);
-    // The pointer as this frame leaves it, on every way out, a failure's too (the next frame tells a move from it).
-    struct PointerTrack final {
-        UiRootState& state;
-        const UiInput& input;
-        ~PointerTrack() {
-            state.pointer = input.pointerAvailable ? std::optional<Math::Vec2>(input.pointerPixels) : std::nullopt;
-        }
-    } const track{state, input};
-    // This frame's layout first: only the elements it lays out (those composition draws) take part in hits, focus,
-    // events and editing.
+    // The keys show the focus (Bevy's tab navigation sets InputFocusVisible, bevy_input_focus/src/tab_navigation.rs);
+    // a pointer's press hides it below.
+    if (input.focusPreviousPressed || input.focusNextPressed || input.adjustPreviousPressed ||
+        input.adjustNextPressed || input.activatePressed) {
+        state.focusVisible = true;
+    }
+    // A cancel that cancelled a drag this frame is picking's (its cancel key), not the canvas's nor the edit's.
+    const bool cancelPressed = input.cancelPressed && !pointer.dragCancelled;
+    // This frame's layout first: only the elements it lays out (those composition draws) take part in focus, events
+    // and editing; a pointer's event on an element not laid out now (hidden since it was drawn) does nothing.
     auto evaluated = LayoutUiNodes(queries, root, document, bindings, state.viewport, text);
     if (!evaluated) return Base::Err(std::move(evaluated).error());
     const std::vector<UiEvaluatedElement>& layouts = evaluated.value().elements;
@@ -268,7 +267,7 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
     const auto act = [root](const UiElement& element, const Kernel::EntityId node, UiActionPayload payload) {
         return UiAction{root, element.action, element.id, std::move(payload), node};
     };
-    state.pressed.reset();
+    state.activated.reset();
     std::vector<UiAction> events;
 
     // The text field being edited (Design Invariant 4): left out of this frame, or a change of its binding, discards
@@ -288,7 +287,7 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
         }
     }
     if (editing != nullptr) {
-        if (input.cancelPressed) {
+        if (cancelPressed) {
             edit.reset();
             return events;
         }
@@ -296,75 +295,77 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
         // An activate submits the committed text only (UI-5: the composition is shown, never submitted). That the
         // input method's own Enter is no activate is the input mapping's (world_ui's MapUiInput).
         if (input.activatePressed) {
-            state.pressed = editField;
+            state.activated = editField;
             events.push_back(act(*editing, *editField, std::move(edit->text)));
             edit.reset();
             return events;
         }
     }
 
-    if (input.cancelPressed) {
-        state.captured.reset();
+    if (cancelPressed) {
         if (canvas->cancelAction) events.push_back(UiAction{root, *canvas->cancelAction, {}, std::monostate{}, {}});
         return events;
     }
 
-    const UiEvaluatedElement* hit = input.pointerAvailable ? HitTestUiLayout(layouts, input.pointerPixels, true) : nullptr;
-    // While a field is being edited only a press moves the focus, so moving the pointer across the canvas does not
-    // end the edit.
-    if (hit != nullptr && (input.pointerPrimaryPressed || (pointerMoved && !edit))) state.focused = hit->node;
-    if (input.pointerPrimaryPressed && edit && (hit == nullptr || hit->node != editField)) {
+    // The pointer's events in order (UI-14): a press focuses the element and hides the focus (Bevy's click_to_focus,
+    // bevy_input_focus/src/pointer_focus.rs), save on a canvas whose focus follows the pointer, where the focus is what
+    // is drawn under it (Godot's PopupMenu keeps the item under the pointer lit), and acts on it; a button acts on its click unless it acts on the press;
+    // a slider follows its pointer while it is held; a canvas whose focus follows the pointer moves it on a move only
+    // (not when the layout moves an element under a still pointer), never while a field is edited.
+    const auto endEdit = [&] {
         edit.reset();
         editField.reset();
-    }
-
-    bool pointerSliderProcessed = false;
-    if (input.pointerPrimaryPressed && hit != nullptr) {
-        const UiElement* hitElement = elementOf(hit->node);
-        // Hits come from this frame's layout of the root's element entities.
-        GYO_ASSERT(hitElement != nullptr);
-        state.pressed = hit->node;
-        if (hitElement->type == UiElementType::Button) {
-            events.push_back(act(*hitElement, hit->node, std::monostate{}));
-        } else if (hitElement->type == UiElementType::TextField) {
-            if (!edit) {
-                auto begun = BeginEdit(document, bindings, *hitElement);
-                if (!begun) return Base::Err(std::move(begun).error());
-                edit = std::move(begun).value();
-                editField = hit->node;
+    };
+    const auto activateOn = [&pointerDefaults](const UiElement& button) { return ActivateOn(button, pointerDefaults); };
+    const bool hoverMovesFocus = HoverMovesFocus(*canvas, pointerDefaults);
+    if (pointer.pressedElsewhere && edit) endEdit();
+    for (const UiPointerEvent& event : pointer.events) {
+        const UiElement* element = present(event.node);
+        if (element == nullptr) continue;
+        switch (event.kind) {
+        case UiPointerEventKind::Pressed:
+            if (edit && editField != event.node) endEdit();
+            state.focused = event.node;
+            state.focusVisible = hoverMovesFocus;
+            if (element->type == UiElementType::Button) {
+                if (activateOn(*element) == UiActivateOn::Press) events.push_back(act(*element, event.node, std::monostate{}));
+            } else if (element->type == UiElementType::TextField) {
+                if (!edit) {
+                    auto begun = BeginEdit(document, bindings, *element);
+                    if (!begun) return Base::Err(std::move(begun).error());
+                    edit = std::move(begun).value();
+                    editField = event.node;
+                }
+                // The press puts the caret where it is (master put it at the end); not while the input method
+                // composes.
+                if (edit->composition.empty()) {
+                    edit->cursor = CaretFromPointer(document, *element, event.boundsPixels, edit->text, event.pixels,
+                                                    state.viewport, appearance.textField.inset, text);
+                    edit->selectAll = false;
+                }
+            } else if (element->type == UiElementType::HorizontalSlider) {
+                auto moved = SliderPointerEvent(document, bindings, *element, event.boundsPixels, event.pixels.x);
+                if (!moved) return Base::Err(std::move(moved).error());
+                if (moved.value()) events.push_back(act(*element, event.node, *moved.value()));
             }
-            // The press puts the caret where it is (master put it at the end); not while the input method composes.
-            if (edit->composition.empty()) {
-                edit->cursor = CaretFromPointer(document, *hitElement, hit->boundsPixels, edit->text,
-                                                input.pointerPixels, state.viewport,
-                                                appearance.textField.inset, text);
-                edit->selectAll = false;
+            break;
+        case UiPointerEventKind::Clicked:
+            if (element->type == UiElementType::Button && activateOn(*element) == UiActivateOn::Release) {
+                events.push_back(act(*element, event.node, std::monostate{}));
             }
-        } else if (hitElement->type == UiElementType::HorizontalSlider) {
-            state.captured = hit->node;
-            auto moved = SliderPointerEvent(document, bindings, *hitElement, hit->boundsPixels, input.pointerPixels.x);
-            if (!moved) return Base::Err(std::move(moved).error());
-            if (moved.value()) events.push_back(act(*hitElement, hit->node, *moved.value()));
-            pointerSliderProcessed = true;
+            break;
+        case UiPointerEventKind::Moved:
+            if (element->type == UiElementType::HorizontalSlider && event.held) {
+                auto moved = SliderPointerEvent(document, bindings, *element, event.boundsPixels, event.pixels.x);
+                if (!moved) return Base::Err(std::move(moved).error());
+                if (moved.value()) events.push_back(act(*element, event.node, *moved.value()));
+            } else if (hoverMovesFocus && !edit) {
+                state.focused = event.node;
+                state.focusVisible = true;
+            }
+            break;
         }
     }
-
-    if (state.captured && input.pointerAvailable && !pointerSliderProcessed &&
-        (input.pointerPrimaryHeld || input.pointerPrimaryReleased)) {
-        const Kernel::EntityId held = *state.captured;
-        const auto captured = std::find_if(layouts.begin(), layouts.end(),
-                                           [held](const UiEvaluatedElement& layout) { return layout.node == held; });
-        if (captured != layouts.end()) {
-            const UiElement* capturedElement = elementOf(held);
-            // Captures come from this frame's layout of the root's element entities.
-            GYO_ASSERT(capturedElement != nullptr);
-            auto moved =
-                SliderPointerEvent(document, bindings, *capturedElement, captured->boundsPixels, input.pointerPixels.x);
-            if (!moved) return Base::Err(std::move(moved).error());
-            if (moved.value()) events.push_back(act(*capturedElement, held, *moved.value()));
-        }
-    }
-    if (input.pointerPrimaryReleased) state.captured.reset();
 
     if (input.focusPreviousPressed != input.focusNextPressed && !canvas->focusOrder.empty()) {
         const std::vector<std::string>& order = canvas->focusOrder;
@@ -402,7 +403,7 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
         if (moved.value()) events.push_back(act(*focused, *state.focused, *moved.value()));
     }
     if (input.activatePressed && focused != nullptr && focused->type == UiElementType::Button) {
-        state.pressed = state.focused;
+        state.activated = state.focused;
         events.push_back(act(*focused, *state.focused, std::monostate{}));
     }
     if (input.activatePressed && focused != nullptr && focused->type == UiElementType::TextField && !edit &&

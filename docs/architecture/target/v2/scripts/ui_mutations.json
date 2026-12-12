@@ -63,7 +63,7 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "edit->cursor = CaretFromPointer(document, *hitElement, hit->boundsPixels, edit->text,\n                                                input.pointerPixels, state.viewport,\n                                                appearance.textField.inset, text);",
+      "find": "edit->cursor = CaretFromPointer(document, *element, event.boundsPixels, edit->text, event.pixels,\n                                                    state.viewport, appearance.textField.inset, text);",
       "replace": "edit->cursor = edit->text.size();",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
@@ -460,8 +460,8 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "if (root.acceptsInput) {",
-      "replace": "if (true) {",
+      "find": "const Ui::UiInput local = root.acceptsInput ? *input : Ui::UiInput{};",
+      "replace": "const Ui::UiInput local = *input;",
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
       "expect": "\\[ui\\-world\\-accepts\\-input\\]"
@@ -1385,8 +1385,8 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
-      "replace": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
+      "replace": "        state.stack.clear();\n        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_world: an element whose binding*",
       "expect": "\\[ui\\-world\\-skipped\\-this\\-frame\\]"
@@ -1398,8 +1398,8 @@
         "declaration 3.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
-      "replace": "        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "find": "        state.stack.clear();\n        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
+      "replace": "        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-draw\\-order\\]|\\[ui\\-list\\-items\\]"
@@ -1442,19 +1442,6 @@
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-override\\-rest\\]"
-    },
-    {
-      "id": "ui-appearance-error-falls-back",
-      "what": "an author's file that fails to load falls back to the engine's appearance and the roots are drawn",
-      "guards": [
-        "ui-node-entities-declaration 3.9 UI-11"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.Get() = UiAppearanceState{.ready = false,\n",
-      "replace": "        state.Get() = UiAppearanceState{.ready = failure != nullptr,\n",
-      "target": "gyo_ui_tests",
-      "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-no\\-fallback\\]"
     },
     {
       "id": "ui-appearance-selection-alpha-ignored",
@@ -1542,8 +1529,8 @@
         "UI-11"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "    if (!appearanceState->ready) return {};\n",
-      "replace": "",
+      "find": "    return DataUsable(*appearance, *pointer);\n",
+      "replace": "    return pointer->Usable();\n",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-pending\\-input\\]"
@@ -1556,39 +1543,11 @@
         "UI-11"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "            appearanceState->ready ? CameraOf(root, cameras, targets) : std::nullopt;",
-      "replace": "            CameraOf(root, cameras, targets);",
+      "find": "            DataUsable(*appearanceState, *pointerState) ? CameraOf(root, cameras, targets) : std::nullopt;\n",
+      "replace": "            pointerState->Usable() ? CameraOf(root, cameras, targets) : std::nullopt;\n",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-pending\\-layout\\]|\\[ui\\-appearance\\-pending\\]"
-    },
-    {
-      "id": "ui-appearance-reload-ignored",
-      "what": "a reload of the author's file is not applied",
-      "guards": [
-        "ui.zh-Hant.md 4.8",
-        "UI-11"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "revision != load.revision) {",
-      "replace": "load.revision == 0) {",
-      "target": "gyo_ui_tests",
-      "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-reload\\]"
-    },
-    {
-      "id": "ui-appearance-reload-failure-silent",
-      "what": "a reload of the author's file that fails is not told",
-      "guards": [
-        "ui-node-entities-declaration 3.9",
-        "UI-11"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        if (reload != reloads.end()) {",
-      "replace": "        if (false) {",
-      "target": "gyo_ui_tests",
-      "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-reload\\-failure\\]"
     },
     {
       "id": "ui-appearance-control-char-taken",
@@ -1823,6 +1782,449 @@
       "target": "gyo_ui_tests",
       "cases": "ui_picking:*",
       "expect": "\\[ui\\-pick\\-last\\-frame\\]"
+    },
+    {
+      "id": "ui-activate-on-press-default",
+      "what": "a button that does not write activate_on acts on its press (the default not read)",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "{ return ActivateOn(button, pointerDefaults); };",
+      "replace": "{ return button.activateOn.value_or(UiActivateOn::Press); };",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-activate\\-on\\-press\\]|\\[ui\\-press\\-release\\-click\\]"
+    },
+    {
+      "id": "ui-activate-on-ignored",
+      "what": "a button's own activate_on is not read",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "{ return ActivateOn(button, pointerDefaults); };",
+      "replace": "{ return pointerDefaults.activateOn; };",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-activate\\-on\\-press\\]"
+    },
+    {
+      "id": "ui-press-no-focus",
+      "what": "a press does not focus the element",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "            state.focused = event.node;\n            state.focusVisible = hoverMovesFocus;",
+      "replace": "            state.focusVisible = hoverMovesFocus;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-focus\\]"
+    },
+    {
+      "id": "ui-press-focus-visible-kept",
+      "what": "a press does not hide the focus",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "            state.focusVisible = hoverMovesFocus;\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-focus\\]"
+    },
+    {
+      "id": "ui-key-focus-not-visible",
+      "what": "a focus key does not show the focus",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "        state.focusVisible = true;\n    }\n    // A cancel",
+      "replace": "    }\n    // A cancel",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-focus\\]"
+    },
+    {
+      "id": "ui-canvas-focus-not-visible",
+      "what": "a canvas shown anew keeps the focus hidden",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "            // A canvas shown anew shows its focus (a menu called up by the keys shows where it is).\n            state.focusVisible = true;\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-focus\\]"
+    },
+    {
+      "id": "ui-hover-moves-focus-ignored",
+      "what": "a canvas whose focus follows the pointer does not move it",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "} else if (hoverMovesFocus && !edit) {",
+      "replace": "} else if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-moves\\-focus\\]|\\[ui\\-pointer\\-defaults\\]"
+    },
+    {
+      "id": "ui-hover-moves-focus-on-over",
+      "what": "the focus moves when an element comes under the pointer (PointerWentOver), not on a move",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "} else if constexpr (std::is_same_v<Event, Picking::PointerMoved>) {",
+      "replace": "} else if constexpr (std::is_same_v<Event, Picking::PointerMoved> || std::is_same_v<Event, Picking::PointerWentOver>) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-moves\\-focus\\]"
+    },
+    {
+      "id": "ui-hover-moves-focus-while-editing",
+      "what": "the focus follows the pointer while a field is edited",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "} else if (hoverMovesFocus && !edit) {",
+      "replace": "} else if (hoverMovesFocus) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-moves\\-focus\\]"
+    },
+    {
+      "id": "ui-hover-moves-focus-press-hides",
+      "what": "a press on a canvas whose focus follows the pointer hides the focus (nothing under the pointer is lit)",
+      "guards": [
+        "picking-p4-declaration 4.4"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "            state.focusVisible = hoverMovesFocus;\n",
+      "replace": "            state.focusVisible = false;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-moves\\-focus\\-press\\]"
+    },
+    {
+      "id": "ui-path-not-walked",
+      "what": "an event on an element under a button is not the button's (the target only, not its path)",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (Ui::IsInteractive(node->element->type)) return at;",
+      "replace": "        return Ui::IsInteractive(node->element->type) ? at : std::nullopt;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-child\\]"
+    },
+    {
+      "id": "ui-hidden-target-acts",
+      "what": "an event acts on an element not laid out this frame",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "        const UiElement* element = present(event.node);",
+      "replace": "        const UiElement* element = elementOf(event.node);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-pointer\\-last\\-frame\\]"
+    },
+    {
+      "id": "ui-slider-not-captured",
+      "what": "a held slider is not captured: off its box it is not followed",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "            picking.Get().Capture(head.pointer, *element, hit);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-capture\\]"
+    },
+    {
+      "id": "ui-slider-captured-after-release",
+      "what": "a slider pressed and released in one frame is captured all the same",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (kind == Ui::UiPointerEventKind::Pressed && stillHeld &&",
+      "replace": "if (kind == Ui::UiPointerEventKind::Pressed &&",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-capture\\]"
+    },
+    {
+      "id": "ui-slider-follows-unpressed",
+      "what": "a slider follows the pointer's moves without being held",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "if (element->type == UiElementType::HorizontalSlider && event.held) {",
+      "replace": "if (element->type == UiElementType::HorizontalSlider) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-capture\\]|\\[ui\\-esc\\-drag\\]"
+    },
+    {
+      "id": "ui-esc-drag-cancels-canvas",
+      "what": "Escape that cancelled a drag also cancels the canvas",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "const bool cancelPressed = input.cancelPressed && !pointer.dragCancelled;",
+      "replace": "const bool cancelPressed = input.cancelPressed;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-esc\\-drag\\]"
+    },
+    {
+      "id": "ui-press-elsewhere-keeps-edit",
+      "what": "a press where no element is keeps the edit",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "    if (pointer.pressedElsewhere && edit) endEdit();\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-elsewhere\\-ends\\-edit\\]"
+    },
+    {
+      "id": "ui-slider-zero-width-fails",
+      "what": "a slider with no width is pointed along all the same",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "    if (sliderPixels.width <= 0.0F) return std::optional<double>{};\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-zero\\-width\\]"
+    },
+    {
+      "id": "ui-hovered-not-drawn",
+      "what": "the hovered element is not drawn hovered",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "editing.Get<Ui::UiEditing>(id), hovered && !pointer.hoverMovesFocus,",
+      "replace": "editing.Get<Ui::UiEditing>(id), false,",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-look\\]"
+    },
+    {
+      "id": "ui-hovered-in-merged-canvas",
+      "what": "a canvas whose focus follows the pointer draws the hover too",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "editing.Get<Ui::UiEditing>(id), hovered && !pointer.hoverMovesFocus,",
+      "replace": "editing.Get<Ui::UiEditing>(id), hovered,",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-moves\\-focus\\]"
+    },
+    {
+      "id": "ui-hovered-fallback-focused",
+      "what": "a hovered colour not written falls back to the focused one, not the normal one",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "case DrawnState::Hovered: return colors.hovered.empty() ? std::string_view(colors.normal) : colors.hovered;",
+      "replace": "case DrawnState::Hovered: return colors.hovered.empty() ? whenFocused : colors.hovered;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-look\\]"
+    },
+    {
+      "id": "ui-pressed-outside",
+      "what": "an element held is drawn pressed with the pointer off it",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "hovered && pointer.held.contains(id)});",
+      "replace": "pointer.held.contains(id)});",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-look\\]"
+    },
+    {
+      "id": "ui-focused-drawn-hidden",
+      "what": "the focus is drawn while it is hidden",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "const bool focused = context.focusVisible && context.focused == laid.node;",
+      "replace": "const bool focused = context.focused == laid.node;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-focus\\]"
+    },
+    {
+      "id": "ui-editing-not-pressed",
+      "what": "the field being edited is not drawn pressed",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiCompose.cpp",
+      "find": "StateColor(element, StateOf(editing || pressed, focused, laid.hovered))",
+      "replace": "StateColor(element, StateOf(pressed, focused, laid.hovered))",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-press\\-focus\\]"
+    },
+    {
+      "id": "ui-v6-hovered-v5-accepted",
+      "what": "version 5 reads a hovered background",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (!element.background.hovered.empty() && context.document.version < 6) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v6\\-version\\]"
+    },
+    {
+      "id": "ui-v6-activate-on-v5-accepted",
+      "what": "version 5 reads activate_on",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "        if (element.activateOn) {\n            if (context.document.version < 6) {",
+      "replace": "        if (element.activateOn) {\n            if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v6\\-version\\]"
+    },
+    {
+      "id": "ui-v6-hover-moves-focus-v5-accepted",
+      "what": "version 5 reads hover_moves_focus",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "if (canvas.hoverMovesFocus && document.version < 6) {",
+      "replace": "if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v6\\-version\\]"
+    },
+    {
+      "id": "ui-v6-not-written",
+      "what": "a hovered background is not written back",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    WriteNameIfWritten(writer, \"hovered\", colors.hovered);\n",
+      "replace": "",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-v6\\-written\\-back\\]"
+    },
+    {
+      "id": "ui-pointer-defaults-engine-missing-passes",
+      "what": "the engine's pointer defaults may leave a field out",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiPointerDefaults.cpp",
+      "find": "if (!written[index]) return Base::Err(",
+      "replace": "if (false) return Base::Err(",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-pointer\\-defaults\\]"
+    },
+    {
+      "id": "ui-pointer-defaults-replaces-whole",
+      "what": "an author's pointer file replaces every field, not only those it writes",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/ui/src/UiPointerDefaults.cpp",
+      "find": "    UiPointerDefaults out = base;\n",
+      "replace": "    UiPointerDefaults out{};\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-pointer\\-defaults\\]"
+    },
+    {
+      "id": "ui-pointer-defaults-pending-input",
+      "what": "input is taken while the author's pointer defaults are not read",
+      "guards": [
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "    return DataUsable(*appearance, *pointer);\n",
+      "replace": "    return appearance->Usable();\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-pointer\\-defaults\\]"
+    },
+    {
+      "id": "ui-event-other-root",
+      "what": "the pointer's events are not split by root: every root takes the first root's",
+      "guards": [
+        "UI-14",
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "                                            : found != pointers->roots.end() ? found->second\n",
+      "replace": "                                            : !pointers->roots.empty() ? pointers->roots.begin()->second\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_world:*",
+      "expect": "\\[ui\\-world\\-press\\-other\\-root\\]"
+    },
+    {
+      "id": "ui-slider-release-move-ignored",
+      "what": "the release of a held slider is not its last move (the move of the release frame is lost)",
+      "guards": [
+        "UI-14"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "                        put(Ui::UiPointerEventKind::Moved, event, event.hit, true);\n",
+      "replace": "                        (void)event;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-release\\-move\\]"
+    },
+    {
+      "id": "ui-slider-release-move-not-held",
+      "what": "a release moves a slider that was not held",
+      "guards": [
+        "UI-14"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (released && !heldBefore.contains(*element)) return;\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-release\\-move\\]"
     }
   ]
 }

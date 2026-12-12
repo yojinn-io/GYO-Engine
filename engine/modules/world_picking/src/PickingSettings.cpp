@@ -48,8 +48,6 @@ constexpr auto kFields = std::to_array<Field>({
     {"cancel_drag_key", KeyTarget{[](PickingSettings& s) -> std::optional<Input::KeyCode>& { return s.cancelDragKey; }}},
 });
 
-using Value = PickingSettingsPatch::Value;
-
 [[nodiscard]] PickingSettingsFailure Failure(const PickingSettingsFailureCode code, std::string message,
                                              const std::string_view source, std::string pointer,
                                              std::string detail = {}) {
@@ -68,11 +66,12 @@ using Value = PickingSettingsPatch::Value;
     return std::nullopt;
 }
 
-// value read as the field's kind.
-[[nodiscard]] PickingSettingsResult<Value> ReadValue(const Field& field, const Json::Value value,
-                                                     const std::string_view source, const std::string& pointer) {
+// value read as the field's kind into its place in out.
+[[nodiscard]] PickingSettingsResult<void> ReadInto(const Field& field, const Json::Value value,
+                                                   const std::string_view source, const std::string& pointer,
+                                                   PickingSettings& out) {
     return std::visit(
-        [&](const auto& target) -> PickingSettingsResult<Value> {
+        [&](const auto& target) -> PickingSettingsResult<void> {
             using Target = std::decay_t<decltype(target)>;
             if constexpr (std::is_same_v<Target, DistanceTarget>) {
                 auto number = value.AsDouble();
@@ -83,7 +82,8 @@ using Value = PickingSettingsPatch::Value;
                 if (number.value() > std::numeric_limits<float>::max()) {
                     return Base::Err(Invalid("is too large", source, pointer));
                 }
-                return Value{static_cast<float>(number.value())};
+                target.at(out) = static_cast<float>(number.value());
+                return {};
             } else if constexpr (std::is_same_v<Target, IntervalTarget>) {
                 auto milliseconds = value.AsInt64();
                 if (!milliseconds) return Base::Err(Invalid("must be a whole number of milliseconds", source, pointer));
@@ -92,34 +92,28 @@ using Value = PickingSettingsPatch::Value;
                 constexpr auto kMost =
                     std::chrono::duration_cast<std::chrono::milliseconds>(Time::Duration::max()).count();
                 if (milliseconds.value() > kMost) return Base::Err(Invalid("is too large", source, pointer));
-                return Value{std::chrono::duration_cast<Time::Duration>(
-                    std::chrono::milliseconds(milliseconds.value()))};
+                target.at(out) =
+                    std::chrono::duration_cast<Time::Duration>(std::chrono::milliseconds(milliseconds.value()));
+                return {};
             } else {
-                if (value.GetKind() == Json::Kind::Null) return Value{std::optional<Input::KeyCode>()};
+                if (value.GetKind() == Json::Kind::Null) {
+                    target.at(out) = std::nullopt;
+                    return {};
+                }
                 auto name = value.AsString();
                 if (!name) return Base::Err(Invalid("must be a key name or null", source, pointer));
                 const std::optional<Input::KeyCode> key = Input::KeyCodeFromName(name.value());
                 if (!key) return Base::Err(Invalid("is not a key name of input", source, pointer));
-                return Value{key};
+                target.at(out) = key;
+                return {};
             }
         },
         field.target);
 }
 
-// value put in its field's place in out.
-void Put(const Field& field, const Value& value, PickingSettings& out) {
-    std::visit(
-        [&](const auto& target) {
-            using Target = std::decay_t<decltype(target)>;
-            if constexpr (std::is_same_v<Target, DistanceTarget>) {
-                target.at(out) = std::get<float>(value);
-            } else if constexpr (std::is_same_v<Target, IntervalTarget>) {
-                target.at(out) = std::get<Time::Duration>(value);
-            } else {
-                target.at(out) = std::get<std::optional<Input::KeyCode>>(value);
-            }
-        },
-        field.target);
+// The field's value in from put in its place in out.
+void Copy(const Field& field, PickingSettings& from, PickingSettings& out) {
+    std::visit([&](const auto& target) { target.at(out) = target.at(from); }, field.target);
 }
 
 } // namespace
@@ -154,22 +148,23 @@ PickingSettingsResult<PickingSettingsPatch> ParsePickingSettings(const std::stri
         const std::string pointer = "/" + std::string(member.key);
         const std::optional<std::size_t> index = FindField(member.key);
         if (!index) return Base::Err(Invalid("unknown member", source, pointer));
-        auto value = ReadValue(kFields[*index], member.value, source, pointer);
-        if (!value) return Base::Err(std::move(value).error());
-        patch.entries_.push_back({*index, std::move(value).value()});
+        auto read = ReadInto(kFields[*index], member.value, source, pointer, patch.values_);
+        if (!read) return Base::Err(std::move(read).error());
+        patch.written_.push_back(*index);
     }
     return patch;
 }
 
 PickingSettings ApplyPickingSettings(const PickingSettings& base, const PickingSettingsPatch& patch) {
     PickingSettings out = base;
-    for (const PickingSettingsPatch::Entry& entry : patch.entries_) Put(kFields[entry.field], entry.value, out);
+    PickingSettings from = patch.values_;
+    for (const std::size_t field : patch.written_) Copy(kFields[field], from, out);
     return out;
 }
 
 PickingSettingsResult<PickingSettings> CompletePickingSettings(const PickingSettingsPatch& patch) {
     std::array<bool, kFields.size()> written{};
-    for (const PickingSettingsPatch::Entry& entry : patch.entries_) written[entry.field] = true;
+    for (const std::size_t field : patch.written_) written[field] = true;
     for (std::size_t index = 0; index < kFields.size(); ++index) {
         if (!written[index]) return Base::Err(Invalid("missing", patch.source_, "/" + std::string(kFields[index].key)));
     }

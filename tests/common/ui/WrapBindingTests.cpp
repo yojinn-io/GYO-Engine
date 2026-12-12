@@ -268,15 +268,6 @@ Ui::UiBindingTable BindingValues(const bool show, const double x = -10.0, const 
     return {{"show", show}, {"edit", true}, {"x", x}, {"y", y}, {"name", std::string("abc")}, {"rows", Rows3()}};
 }
 
-Ui::UiInput Press(const float x, const float y) {
-    Ui::UiInput input;
-    input.pointerAvailable = true;
-    input.pointerPixels = {x, y};
-    input.pointerPrimaryPressed = true;
-    input.pointerPrimaryHeld = true;
-    return input;
-}
-
 } // namespace
 
 TEST_CASE("ui_runtime: visible false leaves an element out with its children, which is no failure") {
@@ -319,11 +310,18 @@ TEST_CASE("ui_runtime: visible false leaves an element out with its children, wh
 
 TEST_CASE("ui_runtime: an element hidden takes no hit, the focus order passes it, and its edit ends") {
     UiWorld ui(kBindingDocument, "main", kViewport, Ui::UiText{});
-    // Pressing where the hidden button would be fires nothing.
-    auto pressed = ui.Update(Press(50.0F, 5.0F), BindingValues(false));
+    // Clicking where the hidden button would be fires nothing.
+    auto pressed = ui.Click(50.0F, 5.0F, BindingValues(false));
     REQUIRE(pressed);
     CHECK_MESSAGE(pressed.value().empty(), "[ui-visible-no-hit]");
-    auto pressedShown = ui.Update(Press(50.0F, 5.0F), BindingValues(true));
+    // The frame it is shown the pointer still hits the layout drawn, where it was hidden; from the next it is hit.
+    ui.Press(50.0F, 5.0F);
+    auto pressedShowing = ui.Update({}, BindingValues(true));
+    REQUIRE(pressedShowing);
+    CHECK_MESSAGE(pressedShowing.value().empty(), "[ui-visible-no-hit] the layout drawn hides it");
+    ui.Release(50.0F, 5.0F);
+    REQUIRE(ui.Update({}, BindingValues(true)));
+    auto pressedShown = ui.Click(50.0F, 5.0F, BindingValues(true));
     REQUIRE(pressedShown);
     REQUIRE(pressedShown.value().size() == 1);
     CHECK(pressedShown.value()[0].action == "hidden");
@@ -336,7 +334,7 @@ TEST_CASE("ui_runtime: an element hidden takes no hit, the focus order passes it
     CHECK_MESSAGE(again.Focused() == "last", "[ui-visible-focus-order]");
 
     // The field being edited is hidden: the edit ends.
-    REQUIRE(again.Update(Press(130.0F, 5.0F), BindingValues(true)));
+    REQUIRE(again.Click(130.0F, 5.0F, BindingValues(true)));
     REQUIRE(again.Editing() == "field");
     Ui::UiBindingTable hideField = BindingValues(true);
     hideField["edit"] = false;
@@ -346,7 +344,9 @@ TEST_CASE("ui_runtime: an element hidden takes no hit, the focus order passes it
 
 TEST_CASE("ui_runtime: an element hidden keeps its focus, which takes no activation until it is shown again") {
     UiWorld ui(kBindingDocument, "main", kViewport, Ui::UiText{});
-    REQUIRE(ui.Update(Press(50.0F, 5.0F), BindingValues(true)));
+    // Drawn once shown, then pressed where it is drawn.
+    REQUIRE(ui.Update({}, BindingValues(true)));
+    REQUIRE(ui.Click(50.0F, 5.0F, BindingValues(true)));
     REQUIRE(ui.Focused() == "hidden");
     Ui::UiInput activate;
     activate.activatePressed = true;
@@ -389,10 +389,21 @@ TEST_CASE("ui_runtime: a position read from a binding or a list item field place
     CHECK_MESSAGE(row->boundsPixels.x == 15.0F, "[ui-position-item] " << row->boundsPixels.x);
     CHECK(row->boundsPixels.y == 80.0F);
 
-    // Hits follow the element where it is placed.
-    const Ui::UiEvaluatedElement* hit = Ui::HitTestUiLayout(layout.value().elements, {150.0F, 75.0F});
-    REQUIRE(hit != nullptr);
-    CHECK(hit->id == "tip_inner");
+    // Hits follow the element where it was drawn: there once drawn there, elsewhere once drawn moved (the frame its
+    // binding moves it, the pointer still hits where the player saw it).
+    REQUIRE(ui.EvaluateLayout(BindingValues(true, -10.0, -5)));
+    ui.Move(150.0F, 75.0F);
+    REQUIRE(ui.Update({}, BindingValues(true, -10.0, -5)));
+    REQUIRE_FALSE(ui.Hovered().empty());
+    CHECK(ui.Hovered().front() == "tip_inner");
+    ui.Move(151.0F, 75.0F);
+    REQUIRE(ui.Update({}, BindingValues(true, -30.0, -5)));
+    REQUIRE_FALSE(ui.Hovered().empty());
+    CHECK_MESSAGE(ui.Hovered().front() == "tip_inner", "[ui-pointer-last-frame] the layout drawn");
+    ui.Move(150.0F, 75.0F);
+    REQUIRE(ui.Update({}, BindingValues(true, -30.0, -5)));
+    const std::vector<std::string> after = ui.Hovered();
+    CHECK_MESSAGE(std::find(after.begin(), after.end(), "tip_inner") == after.end(), "[ui-pointer-last-frame] moved");
 
     // A position that is not finite leaves the element out, told.
     auto notFinite = ui.EvaluateLayout(BindingValues(true, std::numeric_limits<double>::quiet_NaN(), -5));
