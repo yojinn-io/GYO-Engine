@@ -1,12 +1,13 @@
 # 事前宣告：同步差分（作者定義的操作記錄）與第一個使用者 HitLog（`v8-arch-gyo2-sync-diff`）
 
-更新：2026-12-11（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的任務卡 local_2a57d7a5）。**狀態：動工前核准前（核准前不實作）**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的 wire、Kernel 的公開介面一處）。
+更新：2026-12-12（動工前核准：Q1＝A、Q2＝A）；2026-12-11（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的任務卡 local_2a57d7a5）。**狀態：動工前已核准（修訂 1 `e6c9b6bb5`），實作中；最終文字在合併前核准定稿**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的 wire、Kernel 的公開介面一處）。
 
 - 開卡：使用者 2026-12-11「開 shell 和同步差分兩張卡」（HANDOFF `v8-arch-gyo2-1211-shell-sync-diff-cards-opened`）。
 - 已定的決定（本份不重開）：HANDOFF `v8-arch-gyo2-1211-sync-diff-q1b-q2a`——Q1＝B 照 bevy_replicon `Diffable`；Q2＝A 第一個使用者 `HitRecord` → `HitLog`；合計約 38 h、停止門檻 57 h。研究頁 `research/net-sync-diff-research.zh-Hant.md`（#493，`1f5dad7ca`，含修訂 1）。
 - 本份要定的（研究頁第 5.2 節風險 1、第 8 節末）：**寫入入口的形狀**與名字。另外查出兩件要使用者定的（第 10 節 Q1、Q2）。
 - 讀的程式：`gyo2` `4358837f4`。下面的行號都是這個版本的。參考實作：bevy_replicon 本機 `d80c849`（0.45.5）、lightyear 本機 `736e1695`（0.31.0）。主筆自己讀了 replicon 的 `diff.rs`、`server.rs` 相關段落；lightyear 只讀了第 2 節引的兩處，其餘引研究頁的抽查。
 - **不參考 master**（`gyo2-no-master-algorithms-data`）：本份沒有引用 master 的網路算法、常數、數據。
+- **動工前核准**（2026-12-12，HANDOFF `v8-arch-gyo2-1212-approve-499-start`）：使用者「Q1 A，Q2 A，下一件」（side chat 轉主會話）。估時 44 h、停止門檻 57 h。使用者問過 Q2＝A 會不會違反「守機制，不防誤用」：不會——直接寫是已核准的正規路徑（第 4.3 節），`LastChanged()` 讓這條路徑算得對，是機制本身；「同一次呼叫裡，入口之後又直接寫」是 RC-NT15 已列的限界，不加防護。
 
 **修訂紀錄**
 - 初版：送出前自查改了兩處（Q2＝B 時入口拿不到戳記、歷史在 `T` 拿掉又加回時索引不能倒退）。
@@ -207,7 +208,7 @@ directWrites u64 偵測到直接寫的次數
 
 - `LedgerEntity` 加 `cursors`：這個實體每個 diff 型 wire 的游標（`(wire u16, index u32)` 的小陣列；沒有 diff 型 wire 的實體是空的，W-8 照舊）。
 - `PendingPart` 加 `diffs`：這一則帶的 `(entity, wire, index)`（`Diffs` 的 `to` 或 `Snapshot` 的 `index`）。
-- `Confirm(tick, part)`：和 `confirmedStamp` 同一處（`Replication.cpp:279-284`），每一筆 `cursor = max(cursor, index)`（實體還在帳本、那個 wire 還在遮罩裡才寫）。
+- `Confirm(tick, part)`：和 `confirmedStamp` 同一處（`Replication.cpp:279-284`），每一筆 `cursor = max(cursor, index)`（實體還在帳本、那個 wire 還在遮罩裡才寫）。**沒有游標時，只有整份的確認會建立游標；操作的確認不建**（實作時補，2026-12-12）：`DiffReset` 之後，在途的 `Diffs` 在 Client 因「沒有基準」被丟掉、那則照常確認；若讓它建游標，伺服器以為 Client 有那個索引，之後一直送 Client 套不上的操作。
 - 實體從帳本拿掉（刪除、藏起、看不到）→ 游標一起沒了；那個 wire 從帳本的遮罩拿掉（元件被拿掉）→ 那個游標拿掉；resync → 整個帳本清空（`:237-248`）。
 - pending 超過 256 tick 丟掉（`kPendingTicks`）和歷史長度無關：丟掉的 pending 只是「那則的確認不再算」，游標停在舊的地方，下次照 4.4 選形式。
 
@@ -235,7 +236,7 @@ Diffs:    u32 to, u16 count（≥ 1）, 然後 count 個 Diff 的 codec bytes（
 | 收到 | 條件 | 做什麼 |
 |---|---|---|
 | 結構更新裡的 `Snapshot{i, bytes}` | 一律 | 基準 ＝ `{i, bytes}`（結構可靠、有序，不會比已處理的值舊；作者換了會重用編號的配發器時也對，修訂 1 S4） |
-| 值裡的 `Snapshot{i, bytes}` | 沒有基準 | 丟，計 `MissingTarget`（實體或元件已經不在：刪除、藏起、拿掉之後晚到的；基準只由結構建立，修訂 1 S2、S4） |
+| 值裡的 `Snapshot{i, bytes}` | 沒有基準 | 丟，計 `MissingTarget`（實體或元件已經不在：刪除、藏起、拿掉之後晚到的；基準只由結構建立，修訂 1 S2、S4）。例外：Client 送過 `DiffReset`、還沒收到整份的那個（實體, wire）→ 基準 ＝ `{i, bytes}`（實作時補，2026-12-12；不然 `DiffReset` 之後的整份也會被丟，修不好） |
 | | `i ≤ 基準.index` | 舊值：K1 丟（`StaleValue`）；K3 照舊送進 inbox（那一 tick 的完整值，MC-1） |
 | | 其他 | 基準 ＝ `{i, bytes}` |
 | `Diffs{to, n, ops}` | 沒有基準 | 丟，計 `MissingTarget`（同上） |

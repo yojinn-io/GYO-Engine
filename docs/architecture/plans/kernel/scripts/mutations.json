@@ -9327,6 +9327,19 @@
       "target": "gyo_kernel_tests",
       "cases": "propagation: Add<T> does not propagate*",
       "expect": "\\[prop\\-lifecycle\\]"
+    },
+    {
+      "id": "sd-last-changed-returns-call-stamp",
+      "what": "Mut::LastChanged returns this call's stamp instead of the cell's changed stamp (net-sync-diff declaration 4.3, Q2 A)",
+      "guards": [
+        "net-sync-diff 4.3"
+      ],
+      "file": "engine/ecs/kernel/include/engine/kernel/Params.hpp",
+      "find": "    [[nodiscard]] ChangeStamp LastChanged() const { GYO_ASSERT(cell_ != nullptr); return cell_->changed; }\n",
+      "replace": "    [[nodiscard]] ChangeStamp LastChanged() const { GYO_ASSERT(cell_ != nullptr); return stamp_; }\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-30: Mut::LastChanged*",
+      "expect": "J\\-30: Mut::LastChanged"
     }
   ]
 }
