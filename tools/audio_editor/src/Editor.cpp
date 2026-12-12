@@ -39,15 +39,17 @@ Editor::Editor(PreviewPlayer player) : player_(std::move(player)) {}
 
 // ---- files
 
-void Editor::Open(const std::string& path) {
+Result<void> Editor::Open(const std::string& path) {
     switch (ClassifyPath(path)) {
-    case PathKind::Project: OpenProject(path); break;
-    case PathKind::Source: OpenSource(path, true); break;
-    case PathKind::Unknown: status_ = "Not a WAV (.wav, .wave) or a project (.json): " + path; break;
+    case PathKind::Project: return OpenProject(path);
+    case PathKind::Source: return OpenSource(path, true);
+    case PathKind::Unknown: break;
     }
+    status_ = "Not a WAV (.wav, .wave) or a project (.json): " + path;
+    return Base::Err(Error::Make(ErrorCode::UnknownFileKind, "not a WAV (.wav, .wave) or a project (.json)", path));
 }
 
-void Editor::OpenSource(const std::string& path, const bool resetSettings) {
+Result<void> Editor::OpenSource(const std::string& path, const bool resetSettings) {
     Stop(Time::Now());
     project_.request.sourcePath = path;
     source_.reset();
@@ -59,12 +61,12 @@ void Editor::OpenSource(const std::string& path, const bool resetSettings) {
     auto bytes = detail::ReadFile(path);
     if (!bytes) {
         status_ = "Cannot read the source: " + Base::Describe(bytes.error());
-        return;
+        return Base::Err(std::move(bytes).error());
     }
     auto decoded = DecodeWav(*bytes);
     if (!decoded) {
         status_ = "Not a WAV the editor reads: " + Base::Describe(decoded.error());
-        return;
+        return Base::Err(std::move(decoded).error());
     }
     source_ = std::move(decoded).value();
     sourcePeak_ = Peak(*source_);
@@ -73,43 +75,48 @@ void Editor::OpenSource(const std::string& path, const bool resetSettings) {
     if (const auto valid = ValidateSettings(project_.request.settings, source_->Frames()); !valid) {
         status_ += ". The project's trim or gain does not fit this source: " + Base::Describe(valid.error());
     }
+    return {};
 }
 
-void Editor::OpenProject(const std::string& path) {
+Result<void> Editor::OpenProject(const std::string& path) {
     auto loaded = LoadProject(path);
     if (!loaded) {
         status_ = "Cannot open the project: " + Base::Describe(loaded.error());
-        return;
+        return Base::Err(std::move(loaded).error());
     }
     project_ = std::move(loaded).value();
     projectPath_ = path;
     // The project stays as the file has it (opened is saved): what does not fit is told, not changed.
     Saved();
-    std::string root = ReadCatalogs();
-    if (root.empty() && !CatalogListed() && !catalogs_.empty()) {
+    std::string root;
+    if (const auto read = ReadCatalogs(); !read) {
+        root = "The content root does not read: " + read.error().detail;
+    } else if (!CatalogListed() && !catalogs_.empty()) {
         root = "content.json lists no catalog " + *project_.request.catalog +
                "; export refuses it until another is chosen";
     }
-    OpenSource(project_.request.sourcePath, false);
-    // OpenSource's message says whether the source opened and the settings fit it.
+    // OpenSource's message says whether the source opened and the settings fit it; its failure is not the project's.
+    static_cast<void>(OpenSource(project_.request.sourcePath, false));
     status_ = "Opened project " + path + ". " + status_ + (root.empty() ? "" : ". " + root);
+    return {};
 }
 
-void Editor::SaveProjectTo(const std::string& path) {
-    if (const auto saved = SaveProject(path, project_); !saved) {
+Result<void> Editor::SaveProjectTo(const std::string& path) {
+    if (auto saved = SaveProject(path, project_); !saved) {
         status_ = "Cannot save the project: " + Base::Describe(saved.error());
-        return;
+        return Base::Err(std::move(saved).error());
     }
     projectPath_ = path;
     Saved();
     status_ = "Saved project " + path;
+    return {};
 }
 
-void Editor::Export() {
-    const auto report = ExportSound(project_.request);
+Result<ExportReport> Editor::Export() {
+    auto report = ExportSound(project_.request);
     if (!report) {
         status_ = "Export failed: " + Base::Describe(report.error());
-        return;
+        return report;
     }
     status_ = std::string(report->added ? "Added " : "Updated ") + project_.request.id + " in " + report->catalog + ": " +
               report->outputPath + ", " + std::to_string(report->frames) + " frames, saturated " +
@@ -117,16 +124,20 @@ void Editor::Export() {
     if (report->previousPath) {
         status_ += " " + *report->previousPath + " is no longer registered; remove it if nothing else uses it.";
     }
+    return report;
 }
 
-void Editor::SetContentRoot(const std::string& path) {
+Result<void> Editor::SetContentRoot(const std::string& path) {
     project_.request.contentRoot = path;
-    if (const std::string problem = ReadCatalogs(); !problem.empty()) {
-        status_ = problem;
-    } else if (!CatalogListed()) {
+    if (auto read = ReadCatalogs(); !read) {
+        status_ = "The content root does not read: " + read.error().detail;
+        return read;
+    }
+    if (!CatalogListed()) {
         status_ = "content.json lists no catalog " + *project_.request.catalog + "; a new id goes to the first one";
         project_.request.catalog.reset();
     }
+    return {};
 }
 
 void Editor::SetCatalog(std::optional<std::string> catalog) { project_.request.catalog = std::move(catalog); }
@@ -135,12 +146,17 @@ void Editor::SetId(std::string id) { project_.request.id = std::move(id); }
 
 void Editor::SetPath(std::string path) { project_.request.path = std::move(path); }
 
-std::string Editor::ReadCatalogs() {
+Result<void> Editor::ReadCatalogs() {
     catalogs_.clear();
     const std::string& root = project_.request.contentRoot;
     if (root.empty()) return {};
     auto content = GYO::Engine::Asset::ReadContent(root);
-    if (!content) return "The content root does not read: " + Base::Describe(content.error());
+    if (!content) {
+        const ErrorCode code = content.error().code == GYO::Engine::Asset::CatalogFailureCode::Unreadable
+                                   ? ErrorCode::ReadFailed
+                                   : ErrorCode::InvalidCatalog;
+        return Base::Err(Error::Make(code, "the content root does not read", Base::Describe(content.error())));
+    }
     catalogs_ = content->manifest.catalogs;
     return {};
 }
@@ -180,11 +196,12 @@ Window::ShowFileDialog Editor::DialogFor(const DialogPurpose purpose) const {
 }
 
 void Editor::Chose(const DialogPurpose purpose, const std::string& path) {
+    // The operator reads the outcome in Status().
     switch (purpose) {
-    case DialogPurpose::OpenSource: OpenSource(path, true); break;
-    case DialogPurpose::OpenProject: OpenProject(path); break;
-    case DialogPurpose::SaveProject: SaveProjectTo(path); break;
-    case DialogPurpose::ContentRoot: SetContentRoot(path); break;
+    case DialogPurpose::OpenSource: static_cast<void>(OpenSource(path, true)); break;
+    case DialogPurpose::OpenProject: static_cast<void>(OpenProject(path)); break;
+    case DialogPurpose::SaveProject: static_cast<void>(SaveProjectTo(path)); break;
+    case DialogPurpose::ContentRoot: static_cast<void>(SetContentRoot(path)); break;
     }
 }
 

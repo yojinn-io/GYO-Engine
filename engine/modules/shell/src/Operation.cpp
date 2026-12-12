@@ -155,6 +155,10 @@ ShellFailure UnknownOperation(const std::string_view name) {
     return ShellFailure::Make(ShellFailureCode::UnknownOperation, "no operation has this name", std::string(name));
 }
 
+ShellFailure NotJson(const Json::JsonError& error) {
+    return ShellFailure::Make(ShellFailureCode::InvalidArguments, "the arguments are not JSON", Base::CauseDetail(error));
+}
+
 ShellResult<Arguments> CheckArguments(const OperationInfo& info, const Json::Value arguments) {
     const auto values = arguments.AsObject();
     if (!values) return Base::Err(Invalid(info, {}, "not an object"));

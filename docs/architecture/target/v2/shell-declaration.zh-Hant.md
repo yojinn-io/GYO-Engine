@@ -1,6 +1,6 @@
 # 事前宣告：命令層 `shell` Module 與兩個工具的操作表（`v8-arch-gyo2-shell`）
 
-更新：2026-12-11（修訂 1：第 1～4 步實作與宣告的差異，見第 13 節）。Owner：架構（GYO2 重建主會話 local_cb825af5 開的任務卡，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。**狀態：動工前已核准**（使用者「shell Q1 選 A，核准動工」，HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`；第 11 節 12 條未被推翻）。第 1～4 步實作中，第 5～8 步等 #490 合併。 屬上段（新 Module 的公開介面），所以先交宣告，核准後才寫程式。
+更新：2026-12-12（修訂 2：第 5～7 步實作與宣告的差異，見第 14 節）。Owner：架構（GYO2 重建主會話 local_cb825af5 開的任務卡，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。**狀態：動工前已核准**（使用者「shell Q1 選 A，核准動工」，HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`；第 11 節 12 條未被推翻）。第 1～4 步已推（`5b25a6cf2`）；#490 合併（`4ca33b1f6`）後接著做第 5～8 步。 屬上段（新 Module 的公開介面），所以先交宣告，核准後才寫程式。
 
 上層：研究頁 [`research/tool-ops-mcp-research.zh-Hant.md`](research/tool-ops-mcp-research.zh-Hant.md)（#492，修訂 1、2）。已定的事（下面第 2 節）本頁不重開。研究頁寫 `operation` 的地方，本頁一律讀成 `shell`（使用者「叫 shell」）。
 
@@ -436,7 +436,25 @@ PR：本 draft PR（base `gyo2`）同一條線，核准後實作接著推（`few
 | R7 | 突變約 22 條 | 28 條（`tests/common/shell/mutations.json`） | 多的是 R1 的整數界線（`sh-integer-truncates`、`sh-integer-limit`）、Pointer 跳脫、CLI 數字 |
 | R8 | 第 7 節第 13 條本機另跑 Python `jsonschema` | **還沒跑**：本機沒有 `jsonschema`，安裝要使用者同意（下載）。案例表 `tests/common/shell/schema_cases.json`（40 案）與腳本 `check_schema_cases.py` 已備好；CI 那邊 `Call` 跑同一張表 | 待使用者定：裝或不裝 |
 
+## 14. 修訂 2：第 5～7 步實作與宣告的差異
+
+基底：`origin/gyo2` 的 #490 合併（`4ca33b1f6`，merge 進本分支 `771ea73bc`）。第 5.1 節的假設（`EditSession`、`SaveEditor`、`OpenEditor`、`MapPreview` 的形）和合併後的程式相同，第 8 節的停止條件沒碰到。
+
+| # | 宣告（修訂 1） | 實作 | 為什麼 |
+|---|---|---|---|
+| R9 | audio：`SetTrim`、`SetGain` 改回 `Result<void>`；`Export` 回 `Result<void>`；「選單與欄位改成呼叫表」 | `SetTrim`、`SetGain` 照舊 `void`；`Export` 回 `Result<ExportReport>`。GUI：選單、按鈕（Save Project、Whole source、0 dB、Export）與啟動時開的檔呼叫表；拖曳、逐字輸入、對話框的回答（`Editor::Chose`）照舊直接呼叫 `Editor` | `SetTrim`、`SetGain` 把值夾進範圍、不會失敗，回 `Result` 只會多一個永遠成功的分支；範圍外的值由表擋（`audio.set_trim` 沒有來源 → `InvalidSettings`，`audio.set_gain` 的 `gain_db` 是 `Number(kMinGainDb, kMaxGainDb)`）。`Export` 的報告是 `audio.export` 的 `data`。前端的分法照研究頁第 250、377 行：每格都在變的拖曳與打字不是一次操作 |
+| R10 | `OperationTable` 只有 `Call(context, name, Json::Value)` | 加 `CallText(context, name, jsonText)`：先找名字，再 `Json::Parse`；不是 JSON → 外層 `InvalidArguments`（`the arguments are not JSON`，detail＝`json` 的原因） | `Json::Value` 是 `Json::Document` 的視圖（第 4.7 節 D7），前端得自己持有文件；兩個工具的 CLI、GUI、測試都是「一段 JSON 文字 → 呼叫」，不加的話每個前端各寫一次。先找名字：名字錯時報 `UnknownOperation`，不被參數的錯蓋過。測試 `[sh-call-text]`、突變 `sh-call-text-parse-first` |
+| R11 | 錯誤碼照舊 | audio 加 `UnknownFileKind`（副檔名既不是專案也不是 WAV）；voxel 加 `InvalidOption`（選項的值不合：`--block`、`catalog` 的名字、`--size`、太大的盒子）、`NotOpen`（文件類操作時沒有開著的格子） | 這些原本只寫 `Status()` 或 `std::cerr`，處理函式要回錯誤才分得出成敗。`InvalidOption` 在 voxel CLI 對結束碼 2（和原本一樣是用法錯），`CliTests.cmake` 不改、照樣通過 |
+| R12 | `voxel.open` 的參數 `grid`、`map_dir` | 加選填 `fresh`（Boolean） | GUI 的「New」是同一件事（不管檔案內容、從空格子開始），不加的話 New 得繞過表 |
+| R13 | context 是「搬出來的 `session_`、`files_`、`preview_`」 | `VoxelDocument`（`include/voxel_map_editor/Document.hpp`，core 函式庫）：`Open`、`Save`、`ImportGoxFile`、`SyncPreview`、`Generation()`；GUI 的 Resource `EditorState` 用 `unique_ptr<VoxelDocument>` 持有，`EditorWindow` 拿它的參照 | `Generation()`（預覽跟上文件的次數）是 GUI 的草稿與縮放範圍要的，跟著預覽走；`unique_ptr` 讓 Resource 被搬動時位址不變（第 11 節第 2 點的理由） |
+| R14 | `verify-map` 不同時回成功、`data` 寫 `{"same":false}` | 同宣告；文字照舊印到 stderr | 原本「不同」的報告就在 stderr；`CliTests.cmake` 不改 |
+| R15 | 工具的突變各約 4～6 條 | audio 新 6 條、voxel 新 7 條；既有 3 條改 `find`（`tools-audio-open-project-rewrites`、`vme-cli-verify-different`、`vme-cli-exclude-layer`：程式搬進 `Operations.cpp`／`Editor.cpp` 改寫，期待值與判定不變） | 每條對一個獨立的錯判（undo 對到 redo、一筆畫變成多步、`overwrite` 被忽略、存檔沒先跟上預覽等） |
+
+- **改判定**：沒有。兩個工具的 `CliTests.cmake`、GUI 測試、`EditingTests` 不改；audio `EditorTests.cpp` 只在 20 處呼叫加 `static_cast<void>(…)` 接住 `[[nodiscard]]`，期待值不動（第 8 節）。
+- 處理函式放在 `Operations.cpp` 的 `namespace handlers`：`Open`、`Save`、`Export` 等和核心函式同名，取位址時多載解析不出來。
+
 ## 修訂紀錄
 
 - 2026-12-11：新頁（修訂 0）。
 - 2026-12-11：修訂 1。動工前核准（Q1＝A）；第 1～4 步實作與宣告的差異（第 13 節），第 4.2、4.3、4.4、7 節就地改、標「修訂 1」。
+- 2026-12-12：修訂 2。#490 合併後第 5～7 步（audio、voxel 的操作表、工具的突變）實作與宣告的差異（第 14 節）。第 4、5 節不就地改，以第 14 節為準。

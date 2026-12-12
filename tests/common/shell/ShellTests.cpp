@@ -165,6 +165,29 @@ TEST_CASE("[sh-unknown] a name no operation has is UnknownOperation, and no hand
     CHECK(book.calls.empty());
 }
 
+TEST_CASE("[sh-call-text] CallText parses the arguments after it found the name") {
+    Table table;
+    table.Add(Info("count", {Param("n", ValueShape::Integer())}),
+              [](Notebook& book, const Shell::Arguments& arguments) -> Table::HandlerResult {
+                  book.total += arguments.Integer("n");
+                  return Shell::Reply{};
+              });
+    Notebook book;
+    const auto unknown = table.CallText(book, "other", "not json");
+    REQUIRE_FALSE(unknown.has_value());
+    CHECK(unknown.error().code == Shell::ShellFailureCode::UnknownOperation);
+    const auto notJson = table.CallText(book, "count", "{\"n\":");
+    REQUIRE_FALSE(notJson.has_value());
+    CHECK(notJson.error().code == Shell::ShellFailureCode::InvalidArguments);
+    CHECK(notJson.error().message == "the arguments are not JSON");
+    CHECK_FALSE(notJson.error().detail.empty());
+    CHECK(InvalidDetail(table.CallText(book, "count", "{}")) == "/n: missing");
+    const auto called = table.CallText(book, "count", R"({"n":5})");
+    REQUIRE(called.has_value());
+    CHECK(called->has_value());
+    CHECK(book.total == 5);
+}
+
 TEST_CASE("[sh-handler-error] the handler's own failure comes back untouched, inside a successful call") {
     Table table;
     table.Add(Info("fails"), [](Notebook& book, const Shell::Arguments&) -> Table::HandlerResult {

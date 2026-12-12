@@ -5,12 +5,14 @@
 
 #include "audio_editor/Edit.hpp"
 #include "audio_editor/Editor.hpp"
+#include "audio_editor/Operations.hpp"
 #include "audio_editor/PreviewPlayer.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/json/Writer.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/time/MonotonicClock.hpp"
@@ -31,6 +33,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -39,6 +42,7 @@ namespace {
 
 namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
+namespace Json = GYO::Engine::Json;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 namespace Time = GYO::Engine::Time;
@@ -52,10 +56,11 @@ struct PreviewPort final {
     Audio::Mixer* mixer = nullptr;
 };
 
-// The document World's editor and what only the window keeps.
+// The document World's editor, its operations and what only the window keeps.
 struct EditorWindowState final {
     static constexpr bool kInSummary = false;
     std::unique_ptr<Editor> editor;
+    OperationTable operations = MakeOperationTable();
     TW::DialogBook<DialogPurpose> dialogs;
     float volume = 0.8F;
 };
@@ -74,6 +79,27 @@ int ResizeString(ImGuiInputTextCallbackData* data) {
         data->Buf = text->data();
     }
     return 0;
+}
+
+// One string member as the arguments' JSON text ({} when it cannot be written: the call then says what is missing).
+std::string StringArgument(const std::string_view key, const std::string_view value) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.BeginObject();
+    writer.Key(key);
+    writer.String(value);
+    writer.EndObject();
+    return writer.Finish() ? text : std::string("{}");
+}
+
+// The menu's and the buttons' calls. The operator reads what the operation did in the Editor's Status(); a call the
+// shell refuses is the window's mistake, logged.
+void Run(const OperationTable& table, Editor& editor, const std::string_view name, const std::string_view arguments) {
+    const auto called = table.CallText(editor, name, arguments);
+    if (!called) {
+        Base::Log(Base::LogLevel::Error, "audio_editor",
+                  std::string(name) + ": " + Base::Describe(called.error()));
+    }
 }
 
 bool InputString(const char* label, std::string& text) {
@@ -122,7 +148,7 @@ private:
             if (ImGui::MenuItem("Open WAV...")) Ask(DialogPurpose::OpenSource);
             if (ImGui::MenuItem("Open Project...")) Ask(DialogPurpose::OpenProject);
             if (ImGui::MenuItem("Save Project", nullptr, false, !editor_.ProjectPath().empty())) {
-                editor_.SaveProjectTo(editor_.ProjectPath());
+                Run(state_.operations, editor_, "audio.save_project", StringArgument("path", editor_.ProjectPath()));
             }
             if (ImGui::MenuItem("Save Project As...")) Ask(DialogPurpose::SaveProject);
             ImGui::Separator();
@@ -239,7 +265,10 @@ private:
         ImGui::SameLine();
         ImGui::Text("%s s", Format("%.3f", static_cast<double>(end) / rate).c_str());
         if (startMoved || endMoved) editor_.SetTrim(start, end);
-        if (ImGui::Button("Whole source")) editor_.SetTrim(0, frames);
+        if (ImGui::Button("Whole source")) {
+            Run(state_.operations, editor_, "audio.set_trim",
+                "{\"start\":0,\"end\":" + std::to_string(frames) + "}");
+        }
         double gain = editor_.Project().request.settings.gainDb;
         const double minDb = kMinGainDb;
         const double maxDb = kMaxGainDb;
@@ -248,7 +277,7 @@ private:
             editor_.SetGain(gain);
         }
         ImGui::SameLine();
-        if (ImGui::Button("0 dB")) editor_.SetGain(0.0);
+        if (ImGui::Button("0 dB")) Run(state_.operations, editor_, "audio.set_gain", R"({"gain_db":0})");
         if (editor_.LastSaturated()) {
             ImGui::Text("Last render: %zu samples clamped at full scale", *editor_.LastSaturated());
         }
@@ -308,7 +337,7 @@ private:
             editor_.SetPath(std::move(path));
         }
         ImGui::BeginDisabled(!editor_.Source());
-        if (ImGui::Button("Export and register")) editor_.Export();
+        if (ImGui::Button("Export and register")) Run(state_.operations, editor_, "audio.export", "{}");
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::TextDisabled("Writes the clip and its sound entry; the source is only read.");
@@ -395,7 +424,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             EditorWindowState state;
             state.editor = std::make_unique<Editor>(PreviewPlayer(std::move(submitter), mixer));
             state.editor->SetVolume(state.volume);
-            if (!file.empty()) state.editor->Open(file);
+            if (!file.empty()) Run(state.operations, *state.editor, "audio.open", StringArgument("path", file));
             w.SetResource(std::move(state));
             return {};
         });

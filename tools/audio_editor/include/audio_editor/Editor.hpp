@@ -1,7 +1,9 @@
 #pragma once
 
+#include "audio_editor/Error.hpp"
 #include "audio_editor/PreviewPlayer.hpp"
 #include "audio_editor/ProjectFile.hpp"
+#include "audio_editor/SoundExport.hpp"
 #include "audio_editor/Wav.hpp"
 #include "audio_editor/Waveform.hpp"
 
@@ -36,24 +38,30 @@ enum class DialogPurpose : std::uint8_t {
 
 // The editor's state behind its window, without Dear ImGui: the project, the source it names, the preview, what each
 // file dialog asks for and does with its path, and whether something is unsaved. The window draws it and calls these; a test calls them directly.
-// Every message for the operator goes to Status().
+// Every message for the operator goes to Status(); what can fail also returns its error, for a caller that is not the
+// operator (operations, tests).
 class Editor final {
 public:
     explicit Editor(PreviewPlayer player);
 
     // ---- files
-    // A project or a source by ClassifyPath; another path is refused in Status(). UTF-8.
-    void Open(const std::string& path);
-    // resetSettings false keeps the project's trim and gain for the source it names.
-    void OpenSource(const std::string& path, bool resetSettings);
-    void OpenProject(const std::string& path);
+    // A project or a source by ClassifyPath; UnknownFileKind for another path. UTF-8.
+    [[nodiscard]] Result<void> Open(const std::string& path);
+    // resetSettings false keeps the project's trim and gain for the source it names. The project names the source
+    // whether it opens or not; ReadFailed, InvalidWav or UnsupportedFormat when it does not. Trim and gain that do not
+    // fit the source are kept and told in Status(), not an error.
+    [[nodiscard]] Result<void> OpenSource(const std::string& path, bool resetSettings);
+    // The project is opened once its file loads (LoadProject's ReadFailed or InvalidProject otherwise); a source or a
+    // content root it names that does not open is told in Status(), not an error.
+    [[nodiscard]] Result<void> OpenProject(const std::string& path);
     // SaveProject; the project is then the saved one (Unsaved() false).
-    void SaveProjectTo(const std::string& path);
+    [[nodiscard]] Result<void> SaveProjectTo(const std::string& path);
     // ExportSound with the project's request.
-    void Export();
-    // The content root the clip goes into; its content.json's catalogs become Catalogs(). A catalog named that the new
-    // root does not list is dropped (a new id then goes to the first one), and Status() says so.
-    void SetContentRoot(const std::string& path);
+    [[nodiscard]] Result<ExportReport> Export();
+    // The content root the clip goes into, kept even when it does not read (ReadFailed or InvalidCatalog then); its
+    // content.json's catalogs become Catalogs(). A catalog named that the new root does not list is dropped (a new id
+    // then goes to the first one), and Status() says so.
+    [[nodiscard]] Result<void> SetContentRoot(const std::string& path);
     // The export's catalog (nullopt: the first content.json lists), id and clip path.
     void SetCatalog(std::optional<std::string> catalog);
     void SetId(std::string id);
@@ -107,8 +115,9 @@ public:
 
 private:
     void Saved();
-    // Reads the content root's catalogs into Catalogs(); why it does not read, or empty.
-    [[nodiscard]] std::string ReadCatalogs();
+    // Reads the content root's catalogs into Catalogs() (none without a content root); the detail of the error is why
+    // it does not read.
+    [[nodiscard]] Result<void> ReadCatalogs();
     // No catalog is named, or Catalogs() lists it.
     [[nodiscard]] bool CatalogListed() const;
 

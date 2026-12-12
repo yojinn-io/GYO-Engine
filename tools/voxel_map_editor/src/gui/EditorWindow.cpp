@@ -3,21 +3,26 @@
 // and tools as they were, without T5's (the line, extrude, the free camera); the preview is the Engine's now: each
 // baked chunk a Mesh3d of the voxel_map Module's expansion (ChunkModel.hpp), the camera the camera Module's, picking a
 // CPU ray from the camera Module's ViewportToWorld. Everything that changes the grid goes through EditSession; this
-// file draws, forwards input and keeps the World's preview entities in step.
+// file draws, forwards input and keeps the World's preview entities in step. Opening, saving, importing, undo and
+// redo are the document's operations (Operations.hpp), called as the command line and tests call them; a drag edits
+// the session directly, frame by frame.
 #include "gui/ChunkModel.hpp"
 #include "gui/EditorState.hpp"
 #include "gui/OrbitView.hpp"
 #include "gui/Shortcuts.hpp"
 
+#include "voxel_map_editor/Document.hpp"
 #include "voxel_map_editor/Editing.hpp"
 #include "voxel_map_editor/GoxImport.hpp"
 #include "voxel_map_editor/Gui.hpp"
+#include "voxel_map_editor/Operations.hpp"
 #include "voxel_map_editor/Tools.hpp"
 #include "voxel_map_editor/Visibility.hpp"
 
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/camera/Camera.hpp"
+#include "engine/json/Writer.hpp"
 #include "engine/math/linear/VecInt.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -44,6 +49,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -52,10 +58,12 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
+namespace Json = GYO::Engine::Json;
 namespace K = GYO::Kernel;
 namespace Math = GYO::Engine::Math;
 namespace O = GYO::Engine::Orchestration;
 namespace R = GYO::Engine::Render;
+namespace Shell = GYO::Engine::Shell;
 namespace T = GYO::Engine::Transform;
 namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
@@ -77,10 +85,21 @@ constexpr float kTurnPerFrame = 0.05F; // arrow keys, radians per frame
 constexpr float kTurnPerPixel = 0.01F; // a middle drag
 constexpr float kZoomPerNotch = 0.1F;  // the wheel
 constexpr int kLaserReach = 256;       // cells a laser cut walks
-constexpr std::size_t kMaxGoxBytes = 64U * 1024U * 1024U;
 constexpr R::Color8 kBackground{40, 44, 52, 255};
 
 void LogError(const std::string& text) { Base::Log(Base::LogLevel::Error, "voxel_map_editor", text); }
+
+// The arguments of a call as JSON text: the members write writes ({} when they cannot be written; the call then says
+// what is missing).
+template <class Write>
+std::string ObjectText(Write&& write) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.BeginObject();
+    std::forward<Write>(write)(writer);
+    writer.EndObject();
+    return writer.Finish() ? text : std::string("{}");
+}
 
 // A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
 int ResizeString(ImGuiInputTextCallbackData* data) {
@@ -149,7 +168,8 @@ struct PreviewEntities final {
 
 class EditorWindow final {
 public:
-    explicit EditorWindow(const EditorPaths& paths) {
+    // The document lives in the Resource beside the window (EditorState); the window calls its operations.
+    EditorWindow(VoxelDocument& document, const EditorPaths& paths) : document_(document) {
         if (!paths.grid.empty()) Open(paths.grid, paths.mapDirectory, false);
     }
 
@@ -160,10 +180,9 @@ public:
         const PreviewEntities& preview;
     };
 
-    EditSession* Session() noexcept { return session_ ? &*session_ : nullptr; }
-    MapPreview* Preview() noexcept { return preview_ ? &*preview_ : nullptr; }
+    MapPreview* Preview() noexcept { return document_.Preview(); }
     [[nodiscard]] const std::optional<PreviewView>& View() const noexcept { return view_; }
-    [[nodiscard]] bool Unsaved() const noexcept { return session_ && session_->Modified(); }
+    [[nodiscard]] bool Unsaved() const noexcept { return document_.Modified(); }
     // The map was replaced (opened anew): the preview's chunks go, taken once.
     [[nodiscard]] bool TakeReplaced() noexcept { return std::exchange(replaced_, false); }
 
@@ -210,10 +229,10 @@ public:
         view_.reset();
         if (ImGui::Begin("Voxel Map Editor", nullptr, kFlags)) {
             DrawMenu();
-            if (!session_) {
+            if (!document_.IsOpen()) {
                 DrawStart();
             } else {
-                if (generation_ != draftsGeneration_) ReconcileDrafts();
+                if (document_.Generation() != draftsGeneration_) ReconcileDrafts();
                 Shortcuts();
                 ImGui::BeginChild("side", ImVec2(380, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX,
                                   ImGuiWindowFlags_NoNavInputs);
@@ -265,33 +284,40 @@ private:
         W::ShowFileDialog request;
         request.kind = purpose == DialogPurpose::NewGrid ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
         request.filters = {{"Voxel grid (gyo.voxel_grid)", {"json"}}};
-        request.defaultLocation = files_.grid.path;
+        request.defaultLocation = document_.Files().grid.path;
         Ask(purpose, std::move(request));
+    }
+
+    // An operation the window calls: the handler's result. The shell refusing the window's own arguments is the
+    // window's mistake, reported as an error.
+    Result<Shell::Reply> Call(const std::string_view name, const std::string_view arguments) {
+        auto called = operations_.CallText(document_, name, arguments);
+        if (!called) {
+            return Base::Err(Error::Make(ErrorCode::InvalidOption, "the window's call was refused",
+                                         std::string(name) + ": " + Base::Describe(called.error())));
+        }
+        return std::move(called).value();
     }
 
     // Reads the files; the session, the preview and the drafts start again. fresh: an empty grid (New).
     bool Open(const std::string& gridPath, const std::string& mapDirectory, const bool fresh) {
-        if (session_) CancelDrag();
-        auto opened = OpenEditor(gridPath, mapDirectory);
+        if (document_.IsOpen()) CancelDrag();
+        auto opened = Call("voxel.open", ObjectText([&](Json::Writer& writer) {
+            writer.Key("grid");
+            writer.String(gridPath);
+            writer.Key("map_dir");
+            writer.String(mapDirectory);
+            writer.Key("fresh");
+            writer.Bool(fresh);
+        }));
         if (!opened) {
             Report(Base::Describe(opened.error()));
             return false;
         }
-        if (fresh) opened->document = NewGrid();
-        auto preview = MapPreview::Create(opened->document);
-        if (!preview) {
-            Report(Base::Describe(preview.error()));
-            return false;
-        }
-        files_ = std::move(opened->files);
-        session_.emplace(std::move(opened->document));
-        preview_ = std::move(*preview);
         replaced_ = true;
-        previewStale_ = false;
         drag_.reset();
         lastStamp_.reset();
-        ++generation_;
-        status_ = files_.grid.known && !fresh ? "opened " + gridPath : "new grid: " + gridPath;
+        status_ = opened->text;
         error_.clear();
         LoadDrafts();
         FrameCamera();
@@ -301,14 +327,14 @@ private:
     // A Goxel file's layers as the whole document, one step (Ctrl+Z puts the map back); the options are import-gox's
     // defaults.
     void ImportGoxFile(const std::string& path) {
-        if (!session_) return;
+        if (!document_.IsOpen()) return;
         CancelDrag();
-        auto bytes = ReadFile(path, kMaxGoxBytes);
-        if (!bytes) return Report(Base::Describe(bytes.error()));
-        auto imported = ImportGox(*bytes, GoxImportOptions{});
+        auto imported = Call("voxel.import_gox", ObjectText([&](Json::Writer& writer) {
+            writer.Key("file");
+            writer.String(path);
+        }));
         if (!imported) return Report(Base::Describe(imported.error()));
-        if (auto replaced = session_->Replace(std::move(imported->grid)); !replaced) return Report(Base::Describe(replaced.error()));
-        status_ = "imported " + std::to_string(imported->cells) + " cells from " + path + " (Ctrl+Z puts the map back)";
+        status_ = imported->text;
         error_.clear();
         LoadDrafts();
         FrameCamera();
@@ -327,34 +353,20 @@ private:
 
     // Brings the preview's map up to the document (saving writes its chunks).
     bool SyncPreview() {
-        if (previewStale_) {
-            if (auto rebuilt = preview_->Apply(Document(), {{}, true}); !rebuilt) {
-                previewError_ = Base::Describe(rebuilt.error());
-                return false;
-            }
-            previewStale_ = false;
-        }
-        const auto changes = session_->TakeChanges();
-        if (changes.cells.empty() && !changes.whole) return true;
-        ++generation_;
-        if (auto applied = preview_->Apply(Document(), changes); !applied) {
-            // The changes are used up: the whole map is baked again next time.
-            previewError_ = Base::Describe(applied.error());
-            previewStale_ = true;
+        auto synced = document_.SyncPreview();
+        if (!synced) {
+            previewError_ = Base::Describe(synced.error());
             return false;
         }
-        previewError_.clear();
+        if (*synced) previewError_.clear();
         return true;
     }
 
     void Save(const SaveMode mode = SaveMode::Checked) {
         // A drag in progress is put back first: a save keeps what was released, not half a drag.
         CancelDrag();
-        if (!SyncPreview()) {
-            Report(previewError_);
-            return;
-        }
-        if (auto saved = SaveEditor(files_, Document(), *preview_, mode); !saved) {
+        auto saved = Call("voxel.save", mode == SaveMode::Overwrite ? R"({"overwrite":true})" : "{}");
+        if (!saved) {
             if (saved.error().code == ErrorCode::FileChanged) {
                 changedFile_ = saved.error().message;
                 openChanged_ = true;
@@ -362,12 +374,12 @@ private:
             Report(Base::Describe(saved.error()));
             return;
         }
-        session_->MarkSaved();
         error_.clear();
-        status_ = "saved " + files_.grid.path + " and " + files_.mapDirectory;
+        status_ = saved->text;
     }
 
-    [[nodiscard]] const GridDocument& Document() const { return session_->Document(); }
+    [[nodiscard]] const GridDocument& Document() const { return document_.Session()->Document(); }
+    [[nodiscard]] EditSession& Session() { return *document_.Session(); }
 
     // ---- keys
 
@@ -414,11 +426,11 @@ private:
         // During a drag, undo and redo put the drag back and do nothing else.
         case Action::Undo:
             if (drag_) CancelDrag();
-            else (void)session_->Undo();
+            else static_cast<void>(Call("voxel.undo", "{}"));
             break;
         case Action::Redo:
             if (drag_) CancelDrag();
-            else (void)session_->Redo();
+            else static_cast<void>(Call("voxel.redo", "{}"));
             break;
         case Action::Save: Save(); break;
         case Action::Cancel: CancelDrag(); break;
@@ -456,9 +468,9 @@ private:
 
     // The zoom range, kept until the document changes (walking every chunk each frame costs on a km^2 map).
     ZoomRange Zoom() {
-        if (zoomGeneration_ != generation_) {
+        if (zoomGeneration_ != document_.Generation()) {
             zoomRange_ = ZoomLimits(ChunkBounds(Document()), Document().cellSize);
-            zoomGeneration_ = generation_;
+            zoomGeneration_ = document_.Generation();
         }
         return zoomRange_;
     }
@@ -472,12 +484,12 @@ private:
             const bool keep = Unsaved();
             if (ImGui::MenuItem("Open grid...", nullptr, false, !keep)) AskGrid(DialogPurpose::OpenGrid);
             if (ImGui::MenuItem("New grid...", nullptr, false, !keep)) AskGrid(DialogPurpose::NewGrid);
-            if (ImGui::MenuItem("Import .gox...", nullptr, false, session_.has_value())) {
+            if (ImGui::MenuItem("Import .gox...", nullptr, false, document_.IsOpen())) {
                 W::ShowFileDialog request;
                 request.filters = {{"Goxel", {"gox"}}};
                 Ask(DialogPurpose::ImportGox, std::move(request));
             }
-            if (ImGui::MenuItem("Save", "Ctrl+S", false, session_.has_value())) Save();
+            if (ImGui::MenuItem("Save", "Ctrl+S", false, document_.IsOpen())) Save();
             if (keep) ImGui::TextDisabled("Save or undo the edits to open another grid.");
             ImGui::Separator();
             // As the window's close button: imgui_tool_window asks first when something is unsaved.
@@ -502,18 +514,18 @@ private:
     }
 
     void DrawFile() {
-        ImGui::TextWrapped("grid: %s", files_.grid.path.c_str());
-        ImGui::TextWrapped("map: %s", files_.mapDirectory.c_str());
+        ImGui::TextWrapped("grid: %s", document_.Files().grid.path.c_str());
+        ImGui::TextWrapped("map: %s", document_.Files().mapDirectory.c_str());
         if (ImGui::Button("Save (Ctrl+S)")) Save();
         ImGui::SameLine();
-        ImGui::BeginDisabled(!session_->CanUndo());
-        if (ImGui::Button("Undo")) (void)session_->Undo();
+        ImGui::BeginDisabled(!Session().CanUndo());
+        if (ImGui::Button("Undo")) static_cast<void>(Call("voxel.undo", "{}"));
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::BeginDisabled(!session_->CanRedo());
-        if (ImGui::Button("Redo")) (void)session_->Redo();
+        ImGui::BeginDisabled(!Session().CanRedo());
+        if (ImGui::Button("Redo")) static_cast<void>(Call("voxel.redo", "{}"));
         ImGui::EndDisabled();
-        if (session_->Modified()) ImGui::TextColored(ImVec4(1, 0.8F, 0.3F, 1), "* unsaved");
+        if (Session().Modified()) ImGui::TextColored(ImVec4(1, 0.8F, 0.3F, 1), "* unsaved");
         DrawWaiting();
         if (!status_.empty()) ImGui::TextWrapped("%s", status_.c_str());
         if (!error_.empty()) ImGui::TextColored(ImVec4(1, 0.4F, 0.4F, 1), "%s", error_.c_str());
@@ -582,7 +594,7 @@ private:
         const auto& blocks = Document().blocks;
         const bool gone = block_ == 0 || block_ > blocks.size() || !(blocks[block_ - 1u] == blockSource_);
         if (gone) LoadDrafts();
-        draftsGeneration_ = generation_;
+        draftsGeneration_ = document_.Generation();
     }
 
     // The fields of the selected block, applied as one edit.
@@ -593,7 +605,7 @@ private:
             blockDraft_ = blockSource_ = blocks[block_ - 1u];
             for (std::size_t c = 0; c < 4; ++c) blockColor_[c] = static_cast<float>(blockDraft_.color[c]) / 255.0F;
         }
-        draftsGeneration_ = generation_;
+        draftsGeneration_ = document_.Generation();
     }
 
     void DrawBlocks() {
@@ -616,7 +628,7 @@ private:
         }
         ImGui::EndChild();
         if (ImGui::Button("Add block")) {
-            Apply(session_->AddBlock(Block{FreeName(document.blocks), 0, {160, 160, 160, 255}}));
+            Apply(Session().AddBlock(Block{FreeName(document.blocks), 0, {160, 160, 160, 255}}));
             if (error_.empty()) {
                 block_ = static_cast<std::uint16_t>(Document().blocks.size());
                 LoadDrafts();
@@ -624,7 +636,7 @@ private:
         }
         if (block_ == 0) return;
         ImGui::SameLine();
-        if (ImGui::Button("Remove block")) Apply(session_->RemoveBlock(block_ - 1u));
+        if (ImGui::Button("Remove block")) Apply(Session().RemoveBlock(block_ - 1u));
         InputString("name##block", blockDraft_.name);
         ImGui::ColorEdit4("color", blockColor_.data(), ImGuiColorEditFlags_Uint8);
         const char* shapeName =
@@ -642,7 +654,7 @@ private:
                 blockDraft_.color[c] =
                     static_cast<std::uint8_t>(std::lround(std::clamp(blockColor_[c], 0.0F, 1.0F) * 255.0F));
             }
-            Apply(session_->UpdateBlock(block_ - 1u, blockDraft_));
+            Apply(Session().UpdateBlock(block_ - 1u, blockDraft_));
         }
     }
 
@@ -782,10 +794,10 @@ private:
             drag.start = *target;
             drag.normal = hover_ ? hover_->normal : Vec3i{};
         }
-        session_->BeginStroke();
+        Session().BeginStroke();
         // Shift+click with the brush: a line from the last stamp of the previous stroke.
         if (tool_ == Tool::Brush && io.KeyShift && lastStamp_ && target) {
-            Apply(ApplyCells(*session_, StrokeCells(*lastStamp_, *target, brushSize_, brushShape_), mode_, Brush()));
+            Apply(ApplyCells(Session(), StrokeCells(*lastStamp_, *target, brushSize_, brushShape_), mode_, Brush()));
         }
         drag_ = std::move(drag);
     }
@@ -805,7 +817,7 @@ private:
         case Tool::Brush: {
             if (!target || (drag.last && *drag.last == *target)) return;
             const Vec3i from = drag.last ? *drag.last : *target;
-            Apply(ApplyCells(*session_, StrokeCells(from, *target, brushSize_, brushShape_), mode_, Brush()));
+            Apply(ApplyCells(Session(), StrokeCells(from, *target, brushSize_, brushShape_), mode_, Brush()));
             drag.last = target;
             break;
         }
@@ -818,9 +830,9 @@ private:
             }
             if (!corner || (drag.shown && *drag.shown == *corner)) return;
             // The shape follows the mouse: put back the last one, make the new one.
-            session_->CancelStroke();
-            session_->BeginStroke();
-            Apply(ApplyCells(*session_, ShapeCells(drag.start, *corner, brushShape_), mode_, Brush()));
+            Session().CancelStroke();
+            Session().BeginStroke();
+            Apply(ApplyCells(Session(), ShapeCells(drag.start, *corner, brushShape_), mode_, Brush()));
             drag.shown = corner;
             break;
         }
@@ -828,7 +840,7 @@ private:
             // Always taking away (Laser in Add or Paint acts as Sub), once per position of the mouse.
             if (!ray_ || (io.MousePos.x == drag.laserAt.x && io.MousePos.y == drag.laserAt.y)) return;
             drag.laserAt = io.MousePos;
-            Apply(ApplyCells(*session_, LaserCells(Document(), *ray_, brushSize_, kLaserReach), EditMode::Sub, {}));
+            Apply(ApplyCells(Session(), LaserCells(Document(), *ray_, brushSize_, kLaserReach), EditMode::Sub, {}));
             break;
         default: break;
         }
@@ -838,13 +850,13 @@ private:
         if (!drag_) return;
         if (drag_->tool == Tool::Brush && drag_->last) lastStamp_ = drag_->last;
         drag_.reset();
-        if (session_->InStroke()) session_->EndStroke();
+        if (Session().InStroke()) Session().EndStroke();
     }
 
     void CancelDrag() {
         if (!drag_) return;
         drag_.reset();
-        session_->CancelStroke();
+        Session().CancelStroke();
     }
 
     // One line of what the left button does now (Goxel's hints, in our words).
@@ -1022,8 +1034,8 @@ private:
         ImGui::TextUnformatted(changedFile_.c_str());
         if (ImGui::Button("Reload from disk")) {
             // The edits are dropped; what is on disk is opened again.
-            const std::string grid = files_.grid.path;
-            const std::string map = files_.mapDirectory;
+            const std::string grid = document_.Files().grid.path;
+            const std::string map = document_.Files().mapDirectory;
             (void)Open(grid, map, false);
             ImGui::CloseCurrentPopup();
         }
@@ -1042,13 +1054,10 @@ private:
     std::optional<PendingGrid> pendingGrid_;
     bool askFolder_ = false;
 
-    EditorFiles files_;
-    std::optional<EditSession> session_;
-    std::optional<MapPreview> preview_;
-    bool previewStale_ = false;
+    VoxelDocument& document_;
+    OperationTable operations_ = MakeOperationTable();
     bool replaced_ = false;
-    // Counts the document's changes the preview took (the drafts and the zoom range are kept until it moves).
-    std::uint64_t generation_ = 0;
+    // The document's generation the drafts and the zoom range were made at (kept until it moves).
     std::uint64_t draftsGeneration_ = 0;
     std::optional<std::uint64_t> zoomGeneration_;
     ZoomRange zoomRange_{};
@@ -1089,7 +1098,7 @@ EditorState::EditorState(EditorState&&) noexcept = default;
 EditorState& EditorState::operator=(EditorState&&) noexcept = default;
 EditorState::~EditorState() = default;
 
-EditSession* SessionOf(EditorState& state) noexcept { return state.window ? state.window->Session() : nullptr; }
+EditSession* SessionOf(EditorState& state) noexcept { return state.document ? state.document->Session() : nullptr; }
 
 namespace {
 
@@ -1270,7 +1279,8 @@ GYO::Engine::Orchestration::ProductDescription DescribeEditor(const EditorPaths&
         r.AddSystem<&G::ShowChunks>(G::InUpdate("voxel_map_editor.ShowChunks", {G::EditorUiSystem{}}, {}));
         setup.Prepare([paths](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             G::EditorState state;
-            state.window = std::make_unique<G::EditorWindow>(paths);
+            state.document = std::make_unique<VoxelDocument>();
+            state.window = std::make_unique<G::EditorWindow>(*state.document, paths);
             state.entities = std::make_unique<G::PreviewEntities>();
             w.SetResource(std::move(state));
             return {};

@@ -1,377 +1,390 @@
 {
- "version": 1,
- "description": "Declared mutants of the shell Module (docs/architecture/target/v2/shell.zh-Hant.md; declaration shell-declaration.zh-Hant.md section 8; ids sh-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/shell/mutations.json --build-dir <build dir>. One per rule of the table, the checks of a call, the JSON Schema and the command line. Not added (with the reason): the deeper-than-two items on the command line (one branch, whose refusal sh-cli-arrays checks; no rule beside it); a positional Array (a Programmer Error, asserted); the shortest number text in a bound's message (people's text, no rule).",
- "mutants": [
-  {
-   "id": "sh-add-append",
-   "what": "Adding a name again appends a second entry instead of replacing the first in place",
-   "guards": [
-    "shell 3.1"
-   ],
-   "file": "engine/modules/shell/include/engine/shell/OperationTable.hpp",
-   "find": "        if (const auto index = Detail::IndexOf(infos_, info.name)) {",
-   "replace": "        if (const auto index = std::optional<std::size_t>{}) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-add-order]*",
-   "expect": "\\[sh-add-order\\]"
-  },
-  {
-   "id": "sh-handler-error-outer",
-   "what": "A handler's failure becomes the shell's own failure instead of coming back untouched",
-   "guards": [
-    "shell SH-3"
-   ],
-   "file": "engine/modules/shell/include/engine/shell/OperationTable.hpp",
-   "find": "        return CallResult(handlers_[*index](context, *checked));",
-   "replace": "        auto result = handlers_[*index](context, *checked);\n        if (!result) return Base::Err(Detail::UnknownOperation(name));\n        return CallResult(std::move(result));",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-handler-error]*",
-   "expect": "\\[sh-handler-error\\]"
-  },
-  {
-   "id": "sh-unknown-runs",
-   "what": "An unknown name runs the first operation instead of failing",
-   "guards": [
-    "shell 3.1"
-   ],
-   "file": "engine/modules/shell/include/engine/shell/OperationTable.hpp",
-   "find": "        if (!index) return Base::Err(Detail::UnknownOperation(name));",
-   "replace": "        if (!index) return CallResult(handlers_[0](context, *Detail::CheckArguments(infos_[0], arguments)));",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-unknown]*",
-   "expect": "\\[sh-unknown\\]"
-  },
-  {
-   "id": "sh-required-skipped",
-   "what": "A missing required parameter is taken",
-   "guards": [
-    "shell SH-2",
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        if (parameter.required && !values->Find(parameter.name)) {",
-   "replace": "        if (false && parameter.required && !values->Find(parameter.name)) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-required]*",
-   "expect": "\\[sh-check-required\\]"
-  },
-  {
-   "id": "sh-unknown-key-taken",
-   "what": "A member that is no parameter is skipped instead of refused",
-   "guards": [
-    "shell SH-2",
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        if (!parameter) return Base::Err(Invalid(info, pointer, \"not a parameter of this operation\"));",
-   "replace": "        if (!parameter) continue;",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-unknown-key]*",
-   "expect": "\\[sh-check-unknown-key\\]"
-  },
-  {
-   "id": "sh-null-kind",
-   "what": "null is reported as the kind it is not, instead of as null (leave the member out)",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "    if (value.GetKind() == Json::Kind::Null) return \"null is not a value (leave the member out)\";",
-   "replace": "",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-kinds]*",
-   "expect": "\\[sh-check-kinds\\]"
-  },
-  {
-   "id": "sh-integer-literal-only",
-   "what": "An integer must be written as an integer literal: 1.0 and 1e3 are refused, unlike JSON Schema's integer",
-   "guards": [
-    "shell SH-2",
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/WholeNumber.cpp",
-   "find": "    // A literal with '.', 'e' or 'E': its double, which Parse keeps finite.",
-   "replace": "    return {WholeNumberRead::NotWhole, 0};",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-integer]*",
-   "expect": "\\[sh-check-integer\\]"
-  },
-  {
-   "id": "sh-integer-truncates",
-   "what": "A number with a fraction is taken as an integer, truncated",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/WholeNumber.cpp",
-   "find": "    if (std::trunc(number) != number) return {WholeNumberRead::NotWhole, 0};",
-   "replace": "",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-kinds]*",
-   "expect": "\\[sh-check-kinds\\]"
-  },
-  {
-   "id": "sh-integer-limit",
-   "what": "2^63 written as a double is taken as int64",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/WholeNumber.cpp",
-   "find": "    if (number < -kLimit || number >= kLimit) return {WholeNumberRead::OutOfRange, 0};",
-   "replace": "    if (number < -kLimit || number > kLimit) return {WholeNumberRead::OutOfRange, 0};",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-integer]*",
-   "expect": "\\[sh-check-integer\\]"
-  },
-  {
-   "id": "sh-integer-minimum-exclusive",
-   "what": "The integer minimum excludes its end",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        if (shape.IntegerMinimum() && number.value < *shape.IntegerMinimum()) {",
-   "replace": "        if (shape.IntegerMinimum() && number.value <= *shape.IntegerMinimum()) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-bounds]*",
-   "expect": "\\[sh-check-bounds\\]"
-  },
-  {
-   "id": "sh-integer-maximum-ignored",
-   "what": "The integer maximum is not checked",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        if (shape.IntegerMaximum() && number.value > *shape.IntegerMaximum()) {",
-   "replace": "        if (false && shape.IntegerMaximum() && number.value > *shape.IntegerMaximum()) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-bounds]*",
-   "expect": "\\[sh-check-bounds\\]"
-  },
-  {
-   "id": "sh-number-maximum-exclusive",
-   "what": "The number maximum excludes its end",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        if (shape.NumberMaximum() && number > *shape.NumberMaximum()) {",
-   "replace": "        if (shape.NumberMaximum() && number >= *shape.NumberMaximum()) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-bounds]*",
-   "expect": "\\[sh-check-bounds\\]"
-  },
-  {
-   "id": "sh-number-minimum-ignored",
-   "what": "The number minimum is not checked",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        if (shape.NumberMinimum() && number < *shape.NumberMinimum()) {",
-   "replace": "        if (false && shape.NumberMinimum() && number < *shape.NumberMinimum()) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-bounds]*",
-   "expect": "\\[sh-check-bounds\\]"
-  },
-  {
-   "id": "sh-choice-any",
-   "what": "Any string is taken as a choice",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        return \"not one of \" + Join(shape.Choices());",
-   "replace": "        return std::nullopt;",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-choice]*",
-   "expect": "\\[sh-check-choice\\]"
-  },
-  {
-   "id": "sh-min-items-ignored",
-   "what": "An array with fewer items than its minimum is taken",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "        if (shape.MinItems() && items.Size() < *shape.MinItems()) {",
-   "replace": "        if (shape.MinItems() && items.Size() + 1 < *shape.MinItems()) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-array]*",
-   "expect": "\\[sh-check-array\\]"
-  },
-  {
-   "id": "sh-items-unchecked",
-   "what": "The items of an array are not checked",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "            if (auto why = Misfit(shape.Item(), item, pointer)) return why;",
-   "replace": "            (void)item;",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-array]*",
-   "expect": "\\[sh-check-array\\]"
-  },
-  {
-   "id": "sh-pointer-unescaped",
-   "what": "A '/' in a key is not escaped as ~1 in the pointer",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "            pointer += \"~1\";",
-   "replace": "            pointer += '/';",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-check-unknown-key]*",
-   "expect": "\\[sh-check-unknown-key\\]"
-  },
-  {
-   "id": "sh-has-always",
-   "what": "Has says an absent optional parameter is there",
-   "guards": [
-    "shell 3.2"
-   ],
-   "file": "engine/modules/shell/src/Operation.cpp",
-   "find": "    return values_.Find(name).has_value();",
-   "replace": "    return true;",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-reply]*",
-   "expect": "\\[sh-reply\\]"
-  },
-  {
-   "id": "sh-schema-additional",
-   "what": "The schema allows members that are no parameter",
-   "guards": [
-    "shell SH-2",
-    "shell 3.3"
-   ],
-   "file": "engine/modules/shell/src/Schema.cpp",
-   "find": "    writer.Bool(false);",
-   "replace": "    writer.Bool(true);",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-schema-empty]*",
-   "expect": "\\[sh-schema-empty\\]"
-  },
-  {
-   "id": "sh-schema-required",
-   "what": "The schema leaves out required",
-   "guards": [
-    "shell SH-2",
-    "shell 3.3"
-   ],
-   "file": "engine/modules/shell/src/Schema.cpp",
-   "find": "    if (anyRequired) {",
-   "replace": "    if (false) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-schema-cases]*",
-   "expect": "\\[sh-schema-cases\\]"
-  },
-  {
-   "id": "sh-schema-min-items",
-   "what": "The schema misnames minItems",
-   "guards": [
-    "shell SH-2",
-    "shell 3.3"
-   ],
-   "file": "engine/modules/shell/src/Schema.cpp",
-   "find": "            writer.Key(\"minItems\");",
-   "replace": "            writer.Key(\"minimumItems\");",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-schema-cases]*",
-   "expect": "\\[sh-schema-cases\\]"
-  },
-  {
-   "id": "sh-schema-number-bound",
-   "what": "The schema writes the number maximum as the minimum",
-   "guards": [
-    "shell SH-2",
-    "shell 3.3"
-   ],
-   "file": "engine/modules/shell/src/Schema.cpp",
-   "find": "            writer.Double(*shape.NumberMaximum());",
-   "replace": "            writer.Double(*shape.NumberMinimum());",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-schema-cases]*",
-   "expect": "\\[sh-schema-cases\\]"
-  },
-  {
-   "id": "sh-cli-underscore",
-   "what": "The command line does not write '_' as '-'",
-   "guards": [
-    "shell 3.4"
-   ],
-   "file": "engine/modules/shell/src/CommandLine.cpp",
-   "find": "        if (c == '_') c = '-';",
-   "replace": "        if (c == '\\x01') c = '-';",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-cli-options]*",
-   "expect": "\\[sh-cli-options\\]"
-  },
-  {
-   "id": "sh-cli-twice",
-   "what": "A scalar option given twice is taken (the last wins in the JSON, which Parse then refuses as a repeated key)",
-   "guards": [
-    "shell 3.4"
-   ],
-   "file": "engine/modules/shell/src/CommandLine.cpp",
-   "find": "        if (shape.GetKind() != Kind::Array && !given[*found].empty()) {",
-   "replace": "        if (false && shape.GetKind() != Kind::Array && !given[*found].empty()) {",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-cli-options]*",
-   "expect": "\\[sh-cli-options\\]"
-  },
-  {
-   "id": "sh-cli-option-as-value",
-   "what": "An option word is taken as the value of the option before it",
-   "guards": [
-    "shell 3.4"
-   ],
-   "file": "engine/modules/shell/src/CommandLine.cpp",
-   "find": "        if (at + 1 == words.size() || IsOption(words[at + 1])) return Base::Err(Invalid(info, word, \"needs a value\"));",
-   "replace": "        if (at + 1 == words.size()) return Base::Err(Invalid(info, word, \"needs a value\"));",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-cli-options]*",
-   "expect": "\\[sh-cli-options\\]"
-  },
-  {
-   "id": "sh-cli-no-comma",
-   "what": "An item of scalars is not split at commas",
-   "guards": [
-    "shell 3.4"
-   ],
-   "file": "engine/modules/shell/src/CommandLine.cpp",
-   "find": "        const std::size_t comma = word.find(',', start);",
-   "replace": "        const std::size_t comma = std::string_view::npos;",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-cli-arrays]*",
-   "expect": "\\[sh-cli-arrays\\]"
-  },
-  {
-   "id": "sh-cli-fraction-integer",
-   "what": "A number with a fraction is written for an Integer",
-   "guards": [
-    "shell 3.4"
-   ],
-   "file": "engine/modules/shell/src/CommandLine.cpp",
-   "find": "    if (value.GetKind() != Json::Kind::Number || (whole && !value.IsIntegerLiteral())) return false;",
-   "replace": "    if (value.GetKind() != Json::Kind::Number) return false;",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-cli-numbers]*",
-   "expect": "\\[sh-cli-numbers\\]"
-  },
-  {
-   "id": "sh-usage-brackets",
-   "what": "An optional positional parameter is not bracketed in the usage line",
-   "guards": [
-    "shell 3.4"
-   ],
-   "file": "engine/modules/shell/src/CommandLine.cpp",
-   "find": "        append(parameter.required ? word : \"[\" + word + \"]\");",
-   "replace": "        append(word);",
-   "target": "gyo_shell_tests",
-   "cases": "*[sh-usage]*",
-   "expect": "\\[sh-usage\\]"
-  }
- ]
+  "version": 1,
+  "description": "Declared mutants of the shell Module (docs/architecture/target/v2/shell.zh-Hant.md; declaration shell-declaration.zh-Hant.md section 8; ids sh-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/shell/mutations.json --build-dir <build dir>. One per rule of the table, the checks of a call, the JSON Schema and the command line. Not added (with the reason): the deeper-than-two items on the command line (one branch, whose refusal sh-cli-arrays checks; no rule beside it); a positional Array (a Programmer Error, asserted); the shortest number text in a bound's message (people's text, no rule).",
+  "mutants": [
+    {
+      "id": "sh-add-append",
+      "what": "Adding a name again appends a second entry instead of replacing the first in place",
+      "guards": [
+        "shell 3.1"
+      ],
+      "file": "engine/modules/shell/include/engine/shell/OperationTable.hpp",
+      "find": "        if (const auto index = Detail::IndexOf(infos_, info.name)) {",
+      "replace": "        if (const auto index = std::optional<std::size_t>{}) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-add-order]*",
+      "expect": "\\[sh-add-order\\]"
+    },
+    {
+      "id": "sh-handler-error-outer",
+      "what": "A handler's failure becomes the shell's own failure instead of coming back untouched",
+      "guards": [
+        "shell SH-3"
+      ],
+      "file": "engine/modules/shell/include/engine/shell/OperationTable.hpp",
+      "find": "        return CallResult(handlers_[*index](context, *checked));",
+      "replace": "        auto result = handlers_[*index](context, *checked);\n        if (!result) return Base::Err(Detail::UnknownOperation(name));\n        return CallResult(std::move(result));",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-handler-error]*",
+      "expect": "\\[sh-handler-error\\]"
+    },
+    {
+      "id": "sh-unknown-runs",
+      "what": "An unknown name runs the first operation instead of failing",
+      "guards": [
+        "shell 3.1"
+      ],
+      "file": "engine/modules/shell/include/engine/shell/OperationTable.hpp",
+      "find": "        if (!index) return Base::Err(Detail::UnknownOperation(name));",
+      "replace": "        if (!index) return CallResult(handlers_[0](context, *Detail::CheckArguments(infos_[0], arguments)));",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-unknown]*",
+      "expect": "\\[sh-unknown\\]"
+    },
+    {
+      "id": "sh-required-skipped",
+      "what": "A missing required parameter is taken",
+      "guards": [
+        "shell SH-2",
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        if (parameter.required && !values->Find(parameter.name)) {",
+      "replace": "        if (false && parameter.required && !values->Find(parameter.name)) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-required]*",
+      "expect": "\\[sh-check-required\\]"
+    },
+    {
+      "id": "sh-unknown-key-taken",
+      "what": "A member that is no parameter is skipped instead of refused",
+      "guards": [
+        "shell SH-2",
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        if (!parameter) return Base::Err(Invalid(info, pointer, \"not a parameter of this operation\"));",
+      "replace": "        if (!parameter) continue;",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-unknown-key]*",
+      "expect": "\\[sh-check-unknown-key\\]"
+    },
+    {
+      "id": "sh-null-kind",
+      "what": "null is reported as the kind it is not, instead of as null (leave the member out)",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "    if (value.GetKind() == Json::Kind::Null) return \"null is not a value (leave the member out)\";",
+      "replace": "",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-kinds]*",
+      "expect": "\\[sh-check-kinds\\]"
+    },
+    {
+      "id": "sh-integer-literal-only",
+      "what": "An integer must be written as an integer literal: 1.0 and 1e3 are refused, unlike JSON Schema's integer",
+      "guards": [
+        "shell SH-2",
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/WholeNumber.cpp",
+      "find": "    // A literal with '.', 'e' or 'E': its double, which Parse keeps finite.",
+      "replace": "    return {WholeNumberRead::NotWhole, 0};",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-integer]*",
+      "expect": "\\[sh-check-integer\\]"
+    },
+    {
+      "id": "sh-integer-truncates",
+      "what": "A number with a fraction is taken as an integer, truncated",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/WholeNumber.cpp",
+      "find": "    if (std::trunc(number) != number) return {WholeNumberRead::NotWhole, 0};",
+      "replace": "",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-kinds]*",
+      "expect": "\\[sh-check-kinds\\]"
+    },
+    {
+      "id": "sh-integer-limit",
+      "what": "2^63 written as a double is taken as int64",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/WholeNumber.cpp",
+      "find": "    if (number < -kLimit || number >= kLimit) return {WholeNumberRead::OutOfRange, 0};",
+      "replace": "    if (number < -kLimit || number > kLimit) return {WholeNumberRead::OutOfRange, 0};",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-integer]*",
+      "expect": "\\[sh-check-integer\\]"
+    },
+    {
+      "id": "sh-integer-minimum-exclusive",
+      "what": "The integer minimum excludes its end",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        if (shape.IntegerMinimum() && number.value < *shape.IntegerMinimum()) {",
+      "replace": "        if (shape.IntegerMinimum() && number.value <= *shape.IntegerMinimum()) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-bounds]*",
+      "expect": "\\[sh-check-bounds\\]"
+    },
+    {
+      "id": "sh-integer-maximum-ignored",
+      "what": "The integer maximum is not checked",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        if (shape.IntegerMaximum() && number.value > *shape.IntegerMaximum()) {",
+      "replace": "        if (false && shape.IntegerMaximum() && number.value > *shape.IntegerMaximum()) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-bounds]*",
+      "expect": "\\[sh-check-bounds\\]"
+    },
+    {
+      "id": "sh-number-maximum-exclusive",
+      "what": "The number maximum excludes its end",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        if (shape.NumberMaximum() && number > *shape.NumberMaximum()) {",
+      "replace": "        if (shape.NumberMaximum() && number >= *shape.NumberMaximum()) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-bounds]*",
+      "expect": "\\[sh-check-bounds\\]"
+    },
+    {
+      "id": "sh-number-minimum-ignored",
+      "what": "The number minimum is not checked",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        if (shape.NumberMinimum() && number < *shape.NumberMinimum()) {",
+      "replace": "        if (false && shape.NumberMinimum() && number < *shape.NumberMinimum()) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-bounds]*",
+      "expect": "\\[sh-check-bounds\\]"
+    },
+    {
+      "id": "sh-choice-any",
+      "what": "Any string is taken as a choice",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        return \"not one of \" + Join(shape.Choices());",
+      "replace": "        return std::nullopt;",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-choice]*",
+      "expect": "\\[sh-check-choice\\]"
+    },
+    {
+      "id": "sh-min-items-ignored",
+      "what": "An array with fewer items than its minimum is taken",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "        if (shape.MinItems() && items.Size() < *shape.MinItems()) {",
+      "replace": "        if (shape.MinItems() && items.Size() + 1 < *shape.MinItems()) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-array]*",
+      "expect": "\\[sh-check-array\\]"
+    },
+    {
+      "id": "sh-items-unchecked",
+      "what": "The items of an array are not checked",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "            if (auto why = Misfit(shape.Item(), item, pointer)) return why;",
+      "replace": "            (void)item;",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-array]*",
+      "expect": "\\[sh-check-array\\]"
+    },
+    {
+      "id": "sh-pointer-unescaped",
+      "what": "A '/' in a key is not escaped as ~1 in the pointer",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "            pointer += \"~1\";",
+      "replace": "            pointer += '/';",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-check-unknown-key]*",
+      "expect": "\\[sh-check-unknown-key\\]"
+    },
+    {
+      "id": "sh-has-always",
+      "what": "Has says an absent optional parameter is there",
+      "guards": [
+        "shell 3.2"
+      ],
+      "file": "engine/modules/shell/src/Operation.cpp",
+      "find": "    return values_.Find(name).has_value();",
+      "replace": "    return true;",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-reply]*",
+      "expect": "\\[sh-reply\\]"
+    },
+    {
+      "id": "sh-schema-additional",
+      "what": "The schema allows members that are no parameter",
+      "guards": [
+        "shell SH-2",
+        "shell 3.3"
+      ],
+      "file": "engine/modules/shell/src/Schema.cpp",
+      "find": "    writer.Bool(false);",
+      "replace": "    writer.Bool(true);",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-schema-empty]*",
+      "expect": "\\[sh-schema-empty\\]"
+    },
+    {
+      "id": "sh-schema-required",
+      "what": "The schema leaves out required",
+      "guards": [
+        "shell SH-2",
+        "shell 3.3"
+      ],
+      "file": "engine/modules/shell/src/Schema.cpp",
+      "find": "    if (anyRequired) {",
+      "replace": "    if (false) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-schema-cases]*",
+      "expect": "\\[sh-schema-cases\\]"
+    },
+    {
+      "id": "sh-schema-min-items",
+      "what": "The schema misnames minItems",
+      "guards": [
+        "shell SH-2",
+        "shell 3.3"
+      ],
+      "file": "engine/modules/shell/src/Schema.cpp",
+      "find": "            writer.Key(\"minItems\");",
+      "replace": "            writer.Key(\"minimumItems\");",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-schema-cases]*",
+      "expect": "\\[sh-schema-cases\\]"
+    },
+    {
+      "id": "sh-schema-number-bound",
+      "what": "The schema writes the number maximum as the minimum",
+      "guards": [
+        "shell SH-2",
+        "shell 3.3"
+      ],
+      "file": "engine/modules/shell/src/Schema.cpp",
+      "find": "            writer.Double(*shape.NumberMaximum());",
+      "replace": "            writer.Double(*shape.NumberMinimum());",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-schema-cases]*",
+      "expect": "\\[sh-schema-cases\\]"
+    },
+    {
+      "id": "sh-cli-underscore",
+      "what": "The command line does not write '_' as '-'",
+      "guards": [
+        "shell 3.4"
+      ],
+      "file": "engine/modules/shell/src/CommandLine.cpp",
+      "find": "        if (c == '_') c = '-';",
+      "replace": "        if (c == '\\x01') c = '-';",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-cli-options]*",
+      "expect": "\\[sh-cli-options\\]"
+    },
+    {
+      "id": "sh-cli-twice",
+      "what": "A scalar option given twice is taken (the last wins in the JSON, which Parse then refuses as a repeated key)",
+      "guards": [
+        "shell 3.4"
+      ],
+      "file": "engine/modules/shell/src/CommandLine.cpp",
+      "find": "        if (shape.GetKind() != Kind::Array && !given[*found].empty()) {",
+      "replace": "        if (false && shape.GetKind() != Kind::Array && !given[*found].empty()) {",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-cli-options]*",
+      "expect": "\\[sh-cli-options\\]"
+    },
+    {
+      "id": "sh-cli-option-as-value",
+      "what": "An option word is taken as the value of the option before it",
+      "guards": [
+        "shell 3.4"
+      ],
+      "file": "engine/modules/shell/src/CommandLine.cpp",
+      "find": "        if (at + 1 == words.size() || IsOption(words[at + 1])) return Base::Err(Invalid(info, word, \"needs a value\"));",
+      "replace": "        if (at + 1 == words.size()) return Base::Err(Invalid(info, word, \"needs a value\"));",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-cli-options]*",
+      "expect": "\\[sh-cli-options\\]"
+    },
+    {
+      "id": "sh-cli-no-comma",
+      "what": "An item of scalars is not split at commas",
+      "guards": [
+        "shell 3.4"
+      ],
+      "file": "engine/modules/shell/src/CommandLine.cpp",
+      "find": "        const std::size_t comma = word.find(',', start);",
+      "replace": "        const std::size_t comma = std::string_view::npos;",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-cli-arrays]*",
+      "expect": "\\[sh-cli-arrays\\]"
+    },
+    {
+      "id": "sh-cli-fraction-integer",
+      "what": "A number with a fraction is written for an Integer",
+      "guards": [
+        "shell 3.4"
+      ],
+      "file": "engine/modules/shell/src/CommandLine.cpp",
+      "find": "    if (value.GetKind() != Json::Kind::Number || (whole && !value.IsIntegerLiteral())) return false;",
+      "replace": "    if (value.GetKind() != Json::Kind::Number) return false;",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-cli-numbers]*",
+      "expect": "\\[sh-cli-numbers\\]"
+    },
+    {
+      "id": "sh-usage-brackets",
+      "what": "An optional positional parameter is not bracketed in the usage line",
+      "guards": [
+        "shell 3.4"
+      ],
+      "file": "engine/modules/shell/src/CommandLine.cpp",
+      "find": "        append(parameter.required ? word : \"[\" + word + \"]\");",
+      "replace": "        append(word);",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-usage]*",
+      "expect": "\\[sh-usage\\]"
+    },
+    {
+      "id": "sh-call-text-parse-first",
+      "what": "CallText parses the text before it looks for the name, so an unknown name with text that is not JSON is InvalidArguments",
+      "guards": [
+        "shell 3.1"
+      ],
+      "file": "engine/modules/shell/include/engine/shell/OperationTable.hpp",
+      "find": "        if (!Detail::IndexOf(infos_, name)) return Base::Err(Detail::UnknownOperation(name));\n        const auto document",
+      "replace": "        const auto document",
+      "target": "gyo_shell_tests",
+      "cases": "*[sh-call-text]*",
+      "expect": "\\[sh-call-text\\]"
+    }
+  ]
 }

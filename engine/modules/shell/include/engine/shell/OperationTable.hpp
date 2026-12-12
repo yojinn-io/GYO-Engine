@@ -10,6 +10,7 @@
 
 #include "engine/base/Result.hpp"
 #include "engine/json/Document.hpp"
+#include "engine/json/JsonError.hpp"
 #include "engine/shell/Operation.hpp"
 #include "engine/shell/ShellFailure.hpp"
 
@@ -30,6 +31,7 @@ namespace GYO::Engine::Shell {
 namespace Detail {
 [[nodiscard]] std::optional<std::size_t> IndexOf(std::span<const OperationInfo> infos, std::string_view name) noexcept;
 [[nodiscard]] ShellFailure UnknownOperation(std::string_view name);
+[[nodiscard]] ShellFailure NotJson(const Json::JsonError& error);
 } // namespace Detail
 
 // Context is the state the handlers work on (the tool's own); the table does not know what it is. E is the handlers'
@@ -70,6 +72,16 @@ public:
         auto checked = Detail::CheckArguments(infos_[*index], arguments);
         if (!checked) return Base::Err(std::move(checked).error());
         return CallResult(handlers_[*index](context, *checked));
+    }
+
+    // Call with the arguments as JSON text (ArgumentsFromCommandLine's, a window's, a test's): InvalidArguments when
+    // the text is not JSON (detail: the json Module's cause), after the name was found.
+    [[nodiscard]] CallResult CallText(Context& context, const std::string_view name,
+                                      const std::string_view arguments) const {
+        if (!Detail::IndexOf(infos_, name)) return Base::Err(Detail::UnknownOperation(name));
+        const auto document = Json::Parse(arguments);
+        if (!document) return Base::Err(Detail::NotJson(document.error()));
+        return Call(context, name, document->Root());
     }
 
 private:
