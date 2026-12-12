@@ -5,7 +5,7 @@ Owner：任務卡「同步差分」（主會話開，local_2a57d7a5）。分支 
 ## 前提
 
 1. 動工前核准：使用者 2026-12-12「Q1 A，Q2 A，下一件」（side chat 轉主會話，主會話對過 transcript；HANDOFF `v8-arch-gyo2-1212-approve-499-start`）。依據宣告修訂 1 `e6c9b6bb5`。估時 44 h、停止門檻 57 h。
-2. Q2＝A 與「守機制，不防誤用」：直接寫是已核准的正規路徑，`Mut<T>::LastChanged()` 讓這條路徑算得對；「同一次呼叫裡，入口之後又直接寫」是 RC-NT15 已列的限界，不加防護（宣告開頭也記了）。
+2. Q2＝A 與「守機制，不防誤用」：直接寫是已核准的正規路徑，`Mut<T>::LastChanged()` 讓這條路徑算得對；「同一次呼叫裡，入口之後又直接寫」是 RC-NT15 已列的限界，不加防護（宣告開頭也記了）。**2026-12-13 改判**：使用者在合併前核准時判定 RC-NT15 是機制的缺口，見〈缺陷版〉。
 3. 動工時 merge `origin/gyo2`（`dc6ac896e`），不 rebase。
 4. 和 #498（Kernel 淨結果卡，同日動工）的檔案：它的宣告改 `World.cpp`（`ApplySync` 第 3～5 步）與 `Executor.cpp:641` 一帶，`Params.hpp` 只引用不改；本卡 S1 只改 `Params.hpp` 的 `Mut`。共用的只有 Kernel 的突變清單（`docs/architecture/plans/kernel/scripts/mutations.json`），兩邊都是加條目，合併時一般 merge 處理。
 5. 算力：Mac（Intel，`test` preset）；L1 三平台由 CI 跑。
@@ -155,7 +155,7 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
 
 | 指摘 | 處置 |
 |---|---|
-| B1 同一次 System 呼叫裡、入口之後的直接寫偵測不到（戳記每次呼叫一個） | **不改**：使用者在 Q2 核准的限界 RC-NT15，宣告與 net 頁寫明。審查者不讀文件，所以當 blocker 報。它提的替代（A 只准經操作改；B 每格寫入計數）會推翻 Q2＝A 或改 Kernel |
+| B1 同一次 System 呼叫裡、入口之後的直接寫偵測不到（戳記每次呼叫一個） | **本批不改**：當時視為使用者在 Q2 核准的限界 RC-NT15。審查者不讀文件，所以當 blocker 報。它提的替代（A 只准經操作改；B 每格寫入計數）會推翻 Q2＝A 或改 Kernel。**2026-12-13 使用者改判為缺陷，另開修正卡，見〈缺陷版〉** |
 | S1 Client 的 diff 狀態在 side map；`ForgetDiff`／`ForgetDiffs` 不清 `diffAsked` | 漏清的那一處**修了**。side map 的設計照宣告 4.7，不改；改成 component 列入下面的候選 |
 | S2 `ReadableValuePart` 和 `ApplyValues` 各讀一次 part | 不改：宣告 4.7「讀不完不確認」的做法。改成「先 parse 成結構再套用」列入候選 |
 | S3 `DiffHistory` 出現在遊戲 System 的簽名 | 不改：宣告 4.1，照 replicon（歷史是 component、入口要兩個存取）。包成一個 SystemParam 列入候選 |
@@ -204,6 +204,18 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
   - 它在 07:44:55Z 結束，不在主機被搶 CPU 的時段（11:13～11:42 UTC）。在那個時段結束的突變都是 killed。
   - 不在本卡處理，列入下面的待開卡清單。
 - `8ddc70d3d` 之後的 `6628cad4d`（只改測試檔的警告）與 `dc286271d`（只改文件與 description）不影響這次的結果。
+
+## 缺陷版（2026-12-13）
+
+- **PR #499 以缺陷版合併**。使用者在合併前的逐件核准中，看到純淨 Code Review B1（RC-NT15），判定這是**機制的缺口，不是可接受的限界**，決定另開修正卡（HANDOFF `v8-arch-gyo2-1213-diff-write-detection-card`）。
+- **缺陷**：同一次 System 呼叫裡，先經 `Net::ApplyDiff`、再直接寫同一個元件時，兩次寫入拿到同一個戳記，伺服器偵測不到那次直接寫。
+  - 程式位置：入口把 `lastStamp` 設成這次呼叫的戳記（`Diff.hpp` 的 `ApplyDiff`），送出前的驗證比較 `lastStamp` 和格子的戳記，相等就跳過（`Replication.hpp` 的 `ReplicateDiff` 裡的 `check`）。
+  - 伺服器只送那筆操作，Client 的值就少了那次直接寫的改動，沒有錯誤也沒有計數。
+  - 之後經入口的操作套在少了改動的值上，也補不回來。只有因為別的原因送整份時才補上：之後在另一次呼叫裡直接寫、超窗、結構更新、`DiffReset`。
+  - 以前寫的「值會錯到下一次整份」不對：下一次整份可能永遠不會來。
+- **現況**：遊戲寫 `HitLog` 的只有 `JudgeShots`、`RespawnPlayers` 兩處，都經 `N::ApplyDiff`，所以現在的遊戲踩不到。
+- **修正卡**：`v8-arch-gyo2-diff-write-detection`。
+- **本卡的處理**：只改文件，不動程式。改了 net 頁的 RC-NT15 與〈元件內差分〉的直接寫那一點、本 dev_log、PR 本文、合併前核准頁的 ★1。宣告 4.12 是當時核准的文字，不改。
 
 ## 待開卡清單
 
