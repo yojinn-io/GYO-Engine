@@ -48,7 +48,7 @@
 4. **改了 `expect` 或 `cases` 的既有突變**：`sr-dropped-made-alive` 少了 J-55 range-insert 那半邊（新程式碰不到），交新增的 `net-dropped-spawn-begins-identity`；`ks-s8-sync-despawn-vs-zone-c-insert-dropped` 同一案、斷言從 `CPos` 換成 `Tag`。五點在證據 `k3-retired-and-changed.md`。
 5. **改寫的突變**：kernel 目錄 40 個、orchestration 目錄 2 個的 find 跟著新程式改寫，`expect` 命中原本的案例；其中 `we-j32-drop-recseq`、`sr-key-id-only`、`sr-allotter-collision-asserts` 三個的 `expect` 改成新的斷言字面（斷言的式子變了，命中的案例不變）。屬 `tests/common/mutation/README.md`「尋ねずに行い、事後に報告するもの」的範圍，列在 dev_log。
 6. **K5 的 Linux 完整重跑後改 `expect` 的 2 條**：`hf-recseq-constant`（斷言從第 3～5 步的 `insertKey` 搬到 `NetOf` 的 `key(walk[i - 1]) != key(walk[i])`，守的都是 F.1 鍵唯一；find／replace 不動）；`we-j12-fetch-side-effect`（第 3 點）。兩條在本機 clang killed，前者在 Linux gcc 經 run_mutations killed，後者在 gcc 容器的重現輸出比對到新的 expect（沒有再經 run_mutations 跑）。
-7. **F-1 的修正（D-7）**：新增的 4 案（`[kr-net-back-then-despawn]`、`[kr-net-replace-then-despawn]`、`[kr-net-last-decides]`、`[krg-net-detach-records]`）在修正前只有第一案失敗（先換到 Q 再換回 P：C 活著、拒絕 1，應為 C 被刪、拒絕 0；證據 `f1-fix-red.txt`），其餘三案在修正前後都通過，釘住現在的結果。Detach 型「先換到 Q 再換回 P」（D2）的拒絕紀錄數修正前後都是 1，和「只有再插入同一個 holder」相同（holder 的 despawn 拆開關係，之後那筆 Insert 遇到死掉的 holder 被拒）——沒有改判定。既有測試的判定都沒變。突變 `kr-same-parent-rewired` 的 find 跟著新程式改寫（replace 的意思不變）。
+7. **F-1 的修正（D-7）**：新增的 4 案（`[kr-net-back-then-despawn]`、`[kr-net-replace-then-despawn]`、`[kr-net-last-decides]`、`[krg-net-detach-records]`）在修正前只有第一案失敗（先換到 Q 再換回 P：C 活著、拒絕 1，應為 C 被刪、拒絕 0；證據 `f1-fix-red.txt`），其餘三案在修正前後都通過，釘住現在的結果。Detach 型「先換到 Q 再換回 P」（D2）的拒絕紀錄數修正前後都是 1，和「只有再插入同一個 holder」相同（holder 的 despawn 拆開關係，之後那筆 Insert 遇到死掉的 holder 被拒）——沒有改判定。既有測試的判定都沒變。突變 `kr-same-parent-rewired` 的 find 跟著新程式改寫（replace 的意思不變）。本機第 2 步的突變 36/36（`kr-net-replace-as-same` 改過一次 find，見 dev_log），Linux gcc 36/36。
 
 ---
 
@@ -68,7 +68,7 @@
   - 4（多個記錄者全丟 vs LIM-10 看登記順序，兩種立場）：兩者都是使用者的決定（N3＝A、查證一第二層＝A），不改；第 5 節記下這個不一致。
   - 7（Restore 的發出順序）：`[net-e16-restore]` 守，列第 5 節。
   - 8（測試整潔）：標記編號的一處隨 N-3 改；其餘不改。
-- **L1**：K1＋K2 `43ef230b6` 三平台綠（run 48933720589）；審查修正後 `abe397c0c` 三平台綠（run 48946063213）；merge gyo2（含 #507 picking P3）後的 `9576d20a6` 三平台綠（run 48989621222）。
+- **L1**：K1＋K2 `43ef230b6` 三平台綠（run 48933720589）；審查修正後 `abe397c0c` 三平台綠（run 48946063213）；merge gyo2（含 #507 picking P3）後的 `9576d20a6` 三平台綠（run 48989621222）。F-1 修正後 `84925596f` 三平台綠（run 49005590584）。
 - **突變**：本機 kernel 76/76、審查後 4/4、orchestration 6/6、rollback 1/1。Linux 完整重跑（gcc 14，`7c0420ba3`，5 段，經 12 CPU／24 GiB 的包裝程式）：505 個裡 504 killed、survived 0、wrong_failure 1（`hf-recseq-constant`：K1 把鍵唯一的斷言搬進 `NetOf`，expect 還寫 `insertKey`，K3 改寫時漏了；改 expect）。`ddf1dc1c3` 在 Linux 再跑這條與第 173 列的 `we-j12-fetch-side-effect`：前者 killed，後者 wrong_failure 並已重現原因、改 expect（見第 3 節第 3 點）。第 173 列的另外 3 條與 `ks-diks15` 在 gcc 上都 killed。
 
 ## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）

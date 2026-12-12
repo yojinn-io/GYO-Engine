@@ -127,3 +127,5 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 - 修正前：新 4 案只有 `[kr-net-back-then-despawn]` 失敗（`f1-fix-red.txt`：C 活著、拒絕 1）。修正後 5/5（含名字相近的 `[kr-net-diff]`），`ctest -L cpu` 322/322（`f1-fix-green.txt`）。
 - D2（Detach 型先換到 Q 再換回 P）的拒絕紀錄數修正前後都是 1：沒有改判定。
 - 突變（find 在第 2 步的 34 條＋新的 2 條，本機 clang）：第一次 35/36，`kr-net-replace-as-same` wrong_failure——它讓 `removed` 恆為 false，只有 Remove 的格子去讀空的 `last.value`，在 `[kr-detach]` 先 SIGSEGV。改成突變 `sameTarget` 那一行（只看最後一筆，即不採用的 A），重跑 3/3 killed（`f1-fix-mutants.txt`）。
+- Linux（gcc 14，`84925596f`）：那 36 條（`--scope all --only-file`）36/36 killed，VALID（`f1-linux-summary.txt`）。主會話同意和 #483、AssetBuilder 並行；包裝程式的上限壓到 4 CPU／8 GiB（`GYO_CAP_CPUS`／`GYO_CAP_GIB`），1 段，`docker inspect` 確認那一段 2 CPU／4 GiB、`--network none`，seed 並行 2；`wait` 上限 2 h。seed 容器在 `container_run` 裡沒有名字，包裝程式補成 `gyo-mut-kernel-net-result-f1-seed`（seed 要 clone，網路是 bridge、沒有 CPU／記憶體上限，照 `container_run` 原樣）。跑完 clean，主機上沒有留下這張卡的容器或 volume。
+- L1：`84925596f` 三平台綠（run 49005590584）。
