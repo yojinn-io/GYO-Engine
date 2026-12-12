@@ -281,7 +281,7 @@
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
 └─ 更後面
    ├─ 場景編輯器｜使用者 2026-12-11「工具上再加一個場景編輯器。」；範圍、和 voxel_map_editor／ui_editor 的分界、排在哪裡都未定，未開卡（`-1211-scene-editor-added`）
-   └─ 物品編輯器｜**2026-12-12 開卡**「任務卡」物品編輯器（先寫宣告，`-1212-open-four-followup-cards`）；改物品名等顯示資料（`item.json`），經資料契約交接；前置：卡 1 #473 的物品資訊資料化完成（`-1210-473-item-names-and-item-editor`）
+   └─ 物品資料庫（item.json 整份紀錄）的編輯器｜**2026-12-12 動工前核准**（「任務卡」物品編輯器 local_0f541509，PR #502，`-1212-502-item-editor-scope-and-start`；先做 S1、S1′、S2〔不靠 shell〕，#497 沒合併就停）；原構想：改物品名等顯示資料（`item.json`），經資料契約交接；前置：卡 1 #473 的物品資訊資料化完成（`-1210-473-item-names-and-item-editor`）
 ```
 
 依據：
