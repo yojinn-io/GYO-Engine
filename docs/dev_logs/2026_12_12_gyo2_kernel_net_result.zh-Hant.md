@@ -102,3 +102,4 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 - **`we-j12-fetch-side-effect` 的原因**：run_mutations 不留輸出，在 gcc 容器（2 CPU／4 GiB，只建 `gyo_kernel_tests`）手動重現：J-12 案例停在 `world.Stamps<Mode>(1)->second == 3`（值 4）。突變讓 `ResMut` 建構時多加一次 stamp；這個案例兩個 System 的參數順序相反，gcc 由右到左建構參數，壞在 `QueryThenRes` 的 Mode，clang 由左到右，壞在 `ResThenQuery` 的 Tag。兩個 CHECK 是案例對稱的兩半，expect 改成兩半都收。本機 clang killed；gcc 拿重現輸出比對新的 expect 命中，沒有再經 run_mutations 跑。證據 `k5-j12-gcc-repro.txt`。
 - 都 `clean` 過；主機上這張卡沒有留下容器或 volume。
 - 證據（主 checkout `build/evidence/v8-arch-gyo2-kernel-net-result/`）：`k5-design-review-opus.md`、`k5-pure-code-review-fable.md`（兩份審查的原文）、`k5-linux-full-summary.txt`、`k5-linux-two-summary.txt`、`k5-j12-gcc-repro.txt`、`k5-review-mutants.txt`。
+- 最後：merge `origin/gyo2`（#507 picking P3 等，不碰 Kernel 的檔，沒有衝突），`9576d20a6` 的 L1 三平台綠（run 48989621222）；新進的 picking／UI Module 在淨結果下也通過。

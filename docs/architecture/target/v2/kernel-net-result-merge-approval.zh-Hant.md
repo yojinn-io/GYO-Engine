@@ -1,6 +1,6 @@
 # 合併前核准：Kernel 同步點照淨結果套用（`v8-arch-gyo2-kernel-net-result`）
 
-更新：2026-12-12。**狀態：草稿，等審查（K5）之後交使用者核准。合併要使用者另外說「合併」。**
+更新：2026-12-13。**狀態：K1～K5 完成（審查、修正一輪、L1、Linux 完整重跑），交使用者核准。合併要使用者另外說「合併」。**
 
 宣告：[kernel-net-result-declaration.zh-Hant.md](kernel-net-result-declaration.zh-Hant.md)（修訂 1，`b2fdeb601`；使用者 2026-12-12 動工前核准，HANDOFF `v8-arch-gyo2-1212-approve-498-start`）。dev_log：[2026_12_12_gyo2_kernel_net_result.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_kernel_net_result.zh-Hant.md)。PR：yojinn-io/GYO-Engine#498（draft，base `gyo2`）。
 
@@ -66,7 +66,7 @@
   - 4（多個記錄者全丟 vs LIM-10 看登記順序，兩種立場）：兩者都是使用者的決定（N3＝A、查證一第二層＝A），不改；第 5 節記下這個不一致。
   - 7（Restore 的發出順序）：`[net-e16-restore]` 守，列第 5 節。
   - 8（測試整潔）：標記編號的一處隨 N-3 改；其餘不改。
-- **L1**：K1＋K2 `43ef230b6` 三平台綠（run 48933720589）；審查修正後 `abe397c0c` 三平台綠（run 48946063213）。
+- **L1**：K1＋K2 `43ef230b6` 三平台綠（run 48933720589）；審查修正後 `abe397c0c` 三平台綠（run 48946063213）；merge gyo2（含 #507 picking P3）後的 `9576d20a6` 三平台綠（run 48989621222）。
 - **突變**：本機 kernel 76/76、審查後 4/4、orchestration 6/6、rollback 1/1。Linux 完整重跑（gcc 14，`7c0420ba3`，5 段，經 12 CPU／24 GiB 的包裝程式）：505 個裡 504 killed、survived 0、wrong_failure 1（`hf-recseq-constant`：K1 把鍵唯一的斷言搬進 `NetOf`，expect 還寫 `insertKey`，K3 改寫時漏了；改 expect）。`ddf1dc1c3` 在 Linux 再跑這條與第 173 列的 `we-j12-fetch-side-effect`：前者 killed，後者 wrong_failure 並已重現原因、改 expect（見第 3 節第 3 點）。第 173 列的另外 3 條與 `ks-diks15` 在 gcc 上都 killed。
 
 ## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）
