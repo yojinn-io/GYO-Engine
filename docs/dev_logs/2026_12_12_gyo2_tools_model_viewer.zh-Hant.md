@@ -50,6 +50,45 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 （審查與 L1 之後補）
 
+## 改判定的檢證：兩條突變的 `expect`
+
+第一輪突變（`build/target/_build/model-cli`）裡，`tools-model-events-unsorted-kept` 與 `tools-model-gain-range` 判成 `wrong_failure`：測試失敗了，但失敗的訊息不是 `expect` 寫的那一句。這兩條 `expect` 是本批寫的，在第一輪之前沒有跑過。看了輸出之後改寫（commit `b80d6bdff` 裡是改後的版本）。
+
+改前與改後：
+
+| 突變 | 改前的 `expect` | 改後的 `expect` |
+|---|---|---|
+| unsorted-kept | `CHECK( refused(events) == "clips[0].events[1].seconds" ) is NOT correct` | 同一句 `CHECK(...)` 的 `THREW` |
+| gain-range | `CHECK( refused(events) == "sounds.magazine_in.gain" ) is NOT correct` | 同一句 `CHECK(...)` 的 `THREW` |
+
+突變下實際的輸出（重現檔見第 5 點）：
+
+- 突變讓文件不被拒絕，所以 `tests/model_viewer/DocumentTests.cpp:106` 那個 lambda 裡的 `REQUIRE_FALSE(checked)` 失敗並拋出。
+- 外面那一句 `CHECK(refused(events) == …)`（unsorted 在 `:113`，gain 在 `:135`）因此回報 `THREW`，不是 `is NOT correct`。
+
+五點：
+
+1. **原本守的性質**：
+   - unsorted：順序錯的事件要被拒絕，而且錯誤指到 `clips[0].events[1].seconds`。
+   - gain：增益超過 `kMaxGain` 要被拒絕，而且錯誤指到 `sounds.magazine_in.gain`。
+   - 不過改前那一句只有在「拒絕了，但位置寫錯」時才會出現。這兩個突變都是讓檢查不拒絕，所以改前的 `expect` 本來就對不上這兩個突變。這是寫的時候的錯，不是行為變了。
+2. **放寬的**：
+   - 改後只認「這一句因為裡面拋出而失敗」，不再要求是位置比對不符。
+   - gain 有兩句文字相同的 `CHECK`（`:135` 上限、`:137` 下限）。正規式分不出是哪一句。實際上 `:106` 的 `REQUIRE_FALSE` 是 fatal，在 `:135` 就結束這個測試案例，`:137` 不會跑到，所以只可能對到 `:135`。
+3. **收緊的**：
+   - 改後的 `expect` 只對到 `THREW`。`refused` 這個 lambda 只有一個地方會拋出：`REQUIRE_FALSE(checked)`，也就是文件沒被拒絕的時候。
+   - 「不拒絕」這件事指到了確切的那一句，比對 `:106` 的 `REQUIRE_FALSE` 更具體：`:106` 是同一個測試案例裡所有 `refused(...)` 共用的。
+4. **原本那條斷言是否仍有別的判定守住**：
+   - 「錯誤的位置」這一半，由同一句 `CHECK` 在正常（沒有突變）的執行裡守住：正常執行時它比對 detail 字串。
+   - 但沒有任何突變會讓檢查「拒絕了卻指錯位置」，所以位置字串的正確性沒有突變在檢驗。
+   - 這是突變覆蓋的缺口，不是測試的缺口：測試有斷言，只是沒有突變去證明它抓得到。第 7.7.6 節沒有把「錯誤位置」列成獨立的決定，所以本批不加突變。如果要補，例如把 `At(eventAt, "seconds")` 改成指上一個事件的突變，交主會話判。
+5. **根據與證據**：
+   - 主 checkout（不進 git）的 `build/evidence/v8-arch-gyo2-tools-model/`：
+     - `mutations-first-run.log`：第一輪 10/12 的輸出。
+     - `wrong-failure-reproduction.log`：兩個突變各自套上後，只跑 `*rules of a document on its own*` 的輸出，有 `:106` 的 FATAL 與 `:113`／`:135` 的 `THREW`。
+   - 改後兩條只重跑這兩個突變（`--only`）：2/2 killed。
+   - 程式碼與突變清單是 `b80d6bdff` 的 `tests/model_viewer/DocumentTests.cpp:104-137` 與 `tests/model_viewer/mutations.json`。
+
 ## 後續
 
 - 預覽的 orbit 相機：voxel_map_editor 與 model_viewer 各有一份；ui_editor（T4）也要時，再判要不要放進 `imgui_tool_window`。
