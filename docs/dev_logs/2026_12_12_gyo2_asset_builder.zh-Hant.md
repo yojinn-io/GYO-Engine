@@ -125,4 +125,17 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - 修正後重跑這三個：3／3 killed（`mutations-round4-asset_builder.log`）。
 - 本機（macOS arm64）：`gyo_asset_builder_tests` 50 案例 2782 斷言、`gyo_audio_editor_tests` 35 案例 9582 斷言全過；`ctest -R "audio_editor|asset_builder"` 5／5；`-DGYO_GAMES=object_fps_pvp` 的 `gyo_asset_builder.alignment` 過。
 
-（以下待補：L1。）
+## L1
+
+- 第一次（`261aad56d`，[run 48978285473](https://github.com/yojinn-io/GYO-Engine/actions/runs/48978285473)，手動 dispatch）：三平台都失敗。
+  - `os.boundary_guard`（三平台）：`BuildTests.cpp` 為了「superuser 不受權限限制」而 include `unistd.h`、用 `_WIN32` 與 `geteuid`（第 1 版就有，draft 期間 L1 沒跑過，所以這時才抓到）。測試也不可以直接碰平台。改成看結果：拿掉內容根的寫入權限後試寫一個檔，寫得進去（Windows 的唯讀資料夾、superuser）就用 `MESSAGE` 略過。這個案例在 Windows 上也會建、會跑到略過那一步，原本是整段不建。
+  - `gyo_asset_builder.alignment`（只有 Windows）：runner 的 Git `core.autocrlf=true`，出貨檔與 fixture checkout 成 CRLF，(b) 表的置換字串含 `\n`，找不到（`TestSupport.hpp:67`）。測試要改寫的文字先轉成 LF（`Lf`；JSON 的意思不變）。本機把四個檔暫時轉成 CRLF 跑過，過了，檔已還原。
+  - 兩處都只改測試，判定不變。
+- 第二次：（待補）
+
+## Linux 完整重跑（D184）
+
+- 範圍：`container_run.py plan --scope changed-files`（對 `origin/gyo2` 的 merge base），61 條：asset_builder 33、audio_editor 27、`r0b3_mutations.json` 1（`ci-broken-release-selection`，因為 `config/tools.csv` 在 diff 裡）。
+- 經包裝程式 `limited_container_run.py`（證據目錄 `asset-builder/`）：`start` 依 `docker info` 的 CPU 與記憶體決定 seed 的並行數與一段的資源，沒有參數能壓低；主機同時在跑 #498 的 505 條（5 段、每段 2 CPU／4 GiB），主會話的條件是讓 `docker info` 回 4 CPU／8 GiB，於是 seed 並行 2、一段 2 CPU／4 GiB。送進容器的 `container_run.py` 是 repo 的原檔。`classify` 也經包裝程式。
+- 第一次開跑（`261aad56d`）在 seed 階段被我停掉並 `clean`：L1 的兩個失敗要改測試，HEAD 會變，舊 HEAD 的結果不能當合併前的重跑。
+- 第二次：（待補）

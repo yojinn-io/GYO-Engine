@@ -23,6 +23,13 @@ using namespace asset_builder_tests;
 
 namespace {
 
+// The text with line ends as "\n": a checkout may give the repository's files "\r\n" (Git's autocrlf on Windows), and
+// the edits below name the lines of the files as committed. JSON reads the same either way.
+std::string Lf(std::string text) {
+    std::erase(text, '\r');
+    return text;
+}
+
 namespace Asset = GYO::Engine::Asset;
 namespace Json = GYO::Engine::Json;
 namespace Game = object_fps_pvp::present;
@@ -83,7 +90,7 @@ struct Fixture final {
         REQUIRE(text.has_value());
         WriteContent(root, {{"asset_catalog.json", *text}});
         WriteText(root / "asset_build.json", Manifest());
-        WriteText(root / (std::string(kViewmodel) + "viewmodel.model_events.json"), ReadText(kExample));
+        WriteText(root / (std::string(kViewmodel) + "viewmodel.model_events.json"), Lf(ReadText(kExample)));
     }
 
     [[nodiscard]] BuildRequest Request() const { return BuildRequest{Utf8(root), std::nullopt}; }
@@ -96,7 +103,9 @@ struct Fixture final {
     }
 };
 
-std::string Shipped(const std::string_view name) { return ReadText(kShipped / (std::string(kViewmodel) + std::string(name))); }
+std::string Shipped(const std::string_view name) {
+    return Lf(ReadText(kShipped / (std::string(kViewmodel) + std::string(name))));
+}
 
 // The JSON as data: written again without layout, numbers as their text.
 std::string Compact(const std::string& text) {

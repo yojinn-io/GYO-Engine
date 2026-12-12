@@ -10,14 +10,11 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifndef _WIN32
-#include <unistd.h>
-#endif
 
 using namespace asset_builder;
 using namespace asset_builder_tests;
@@ -453,16 +450,19 @@ TEST_CASE("AB-6: check is up to date after a build and names every difference af
     }
 }
 
-#ifndef _WIN32
 TEST_CASE("AB-DI3: a write that fails part way names what it wrote, and building again completes it") {
-    if (geteuid() == 0) {
-        MESSAGE("skipped: permissions do not stop the superuser");
-        return;
-    }
     const Fixture fixture("io");
     // The outputs' folder can be written, the content root (the catalog's folder) cannot.
     fs::create_directories(fixture.root / "weapons/w");
     fs::permissions(fixture.root, fs::perms::owner_write, fs::perm_options::remove);
+    // Where permissions do not stop this process (Windows' read-only folders, a superuser), a write to the root
+    // succeeds and there is no part-way failure to make.
+    const bool writable = std::ofstream(fixture.root / "probe.txt").good();
+    if (writable) {
+        fs::permissions(fixture.root, fs::perms::owner_write, fs::perm_options::add);
+        MESSAGE("skipped: permissions do not stop this process from writing the content root");
+        return;
+    }
     const auto built = Build(fixture.Request());
     fs::permissions(fixture.root, fs::perms::owner_write, fs::perm_options::add);
     REQUIRE_FALSE(built.has_value());
@@ -476,4 +476,3 @@ TEST_CASE("AB-DI3: a write that fails part way names what it wrote, and building
     CHECK(again->written == std::vector<std::string>{"asset_catalog.json"});
     CHECK(Check(fixture.Request())->UpToDate());
 }
-#endif
