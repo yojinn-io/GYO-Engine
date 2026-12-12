@@ -186,6 +186,13 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
 - 突變：`sd-confirm-max` 放回；`sd-check-direct-write` 的 find 改成新的驗證；加 `pvp-kill-not-last`。結果：`sd-confirm-max`、`sd-check-direct-write` 2/2 killed；`pvp-kill-not-last`、`pvp-kill-any-attacker` 2/2 killed（證據 `review-*-mutations.txt`）。
 - 驗證：建置無警告；`ctest -R '^net\.|object_fps_pvp|pvp'` 42 個群組全過（Mac Intel）。
 
+### L1
+
+- run 48945935135（`8ddc70d3d`）：macos-arm64 過；linux-x64 與 windows-x64 都因測試檔的警告失敗（CI 把警告當錯誤）。
+  - GCC：`Options` 的 `placed` 沒有預設值，指定初始化時漏掉就警告（`-Wmissing-field-initializers`）。用 L1 的 Linux 工具鏈映像（GCC 14）確認過：成員有預設值時不警告。
+  - MSVC：`Converged()` 的區域變數 `server` 遮蔽了成員（C4458）。
+  - 修法：`placed = std::nullopt`；區域變數改名 `serverTrails`。只改測試檔，行為不變，所以完整重跑（以 `8ddc70d3d` 為 head）的結果仍適用。
+
 ## 待開卡清單
 
 （批次表〈後續的觸發與開卡〉第 1 項，2026-12-12 起）

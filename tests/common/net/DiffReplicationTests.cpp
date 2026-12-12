@@ -294,7 +294,7 @@ struct Options {
     // The server's value bytes per tick and Peer (0: no limit).
     std::uint32_t valueBudget = 0;
     // T9: a Placed Trail at both ends, with this rule when hidden.
-    std::optional<N::HiddenRule> placed;
+    std::optional<N::HiddenRule> placed = std::nullopt;
 };
 
 // The server's end of the memory link, counting the bytes it sends (T15).
@@ -646,10 +646,10 @@ struct Trails {
     }
     // Every client's Trails against the server's now (after the server stopped writing and the clients caught up).
     bool Converged() {
-        const auto server = TrailsOf(ServerWorld());
-        if (server.empty()) return false;
+        const auto serverTrails = TrailsOf(ServerWorld());
+        if (serverTrails.empty()) return false;
         for (std::size_t i = 0; i < clientProducts.size(); ++i) {
-            if (TrailsOf(ClientWorld(i)) != server) return false;
+            if (TrailsOf(ClientWorld(i)) != serverTrails) return false;
         }
         return true;
     }
