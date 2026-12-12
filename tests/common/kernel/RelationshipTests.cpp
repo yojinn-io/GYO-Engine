@@ -2026,3 +2026,105 @@ TEST_CASE("relationship: with verification on, an author's source and target tha
         CHECK_MESSAGE(text.find("Occupant lists 2 sources, and it takes one") != std::string::npos, text);
     }
 }
+
+// ---- Q3 read on the net result (v8-arch-gyo2-kernel-net-result, the pure Code Review's item 1; HANDOFF
+// v8-arch-gyo2-1213-498-f1-fix-in-card): whether a source is left alone by its target's despawn follows the net
+// result of its cell, not each record. P = 10, Q = 11, C = 20; DriveEarly records first and despawns P, DriveSecond
+// records second, in the same stage.
+
+namespace {
+
+struct Rewire {
+    std::unique_ptr<Rig> rig;
+    World& world() { return rig->world(); }
+};
+Rewire RewireRun(bool item, std::function<void(Act&)> first, std::function<void(Act&)> second) {
+    Rewire run{StartKrg()};
+    Early()[1] = [item](Act& a) {
+        Items(a, {10, 11, 20});
+        if (item) a.commands.Insert(20, ItemIn{10, 0});
+        else a.commands.Insert(20, ChildOf{10});
+    };
+    Early()[2] = [first](Act& a) {
+        first(a);
+        a.despawn.Entity(10);
+    };
+    Second()[2] = [second](Act& a) { second(a); };
+    KERNEL_REQUIRE_RUN_OK(run.rig->Run());
+    KERNEL_REQUIRE_RUN_OK(run.rig->Run());
+    return run;
+}
+void Nothing(Act&) {}
+
+} // namespace
+
+TEST_CASE("relationship: a new parent and back again in the phase the parent dies: the child goes with it, as with the same parent once [kr-net-back-then-despawn]") {
+    // The net of Q then P is P, the same parent: as kr-same-parent-then-despawn, not a handover.
+    Rewire back = RewireRun(false, [](Act& a) { a.commands.Insert(20, ChildOf{11}); },
+                            [](Act& a) { a.commands.Insert(20, ChildOf{10}); });
+    Rewire once = RewireRun(false, Nothing, [](Act& a) { a.commands.Insert(20, ChildOf{10}); });
+    for (Rewire* run : {&back, &once}) {
+        CHECK_FALSE(run->world().Alive(10));
+        CHECK_FALSE(run->world().Alive(20));
+        CHECK(run->world().RejectedRelationships() == 0U);
+        CHECK(Kids(run->world(), 11).empty());
+    }
+}
+
+TEST_CASE("relationship: a remove then the same parent in the phase it dies is a replacement: the child stays without a parent [kr-net-replace-then-despawn]") {
+    // Two Systems, and one System: a replacement (DI-KS 9) rewires the child (Q3); the insert finds its parent dead.
+    Rewire two = RewireRun(false, [](Act& a) { a.commands.Remove<ChildOf>(20); },
+                           [](Act& a) { a.commands.Insert(20, ChildOf{10}); });
+    Rewire one = RewireRun(false, [](Act& a) {
+        a.commands.Remove<ChildOf>(20);
+        a.commands.Insert(20, ChildOf{10});
+    }, Nothing);
+    for (Rewire* run : {&two, &one}) {
+        CHECK(run->world().Alive(20));
+        CHECK(ParentOf(run->world(), 20) == std::nullopt);
+        const auto rejected = run->world().Diagnostics<RejectedRelationship>();
+        REQUIRE(rejected.size() == 1U);
+        CHECK(rejected[0].entity == 20U);
+        CHECK(rejected[0].target == 10U);
+        CHECK(rejected[0].reason == RelationshipRejectReason::TargetNotAlive);
+    }
+}
+
+TEST_CASE("relationship: the same parent then a remove, or then a new parent, in the phase it dies: the last decides [kr-net-last-decides]") {
+    Rewire dropped = RewireRun(false, [](Act& a) { a.commands.Insert(20, ChildOf{10}); },
+                               [](Act& a) { a.commands.Remove<ChildOf>(20); });
+    CHECK(dropped.world().Alive(20));
+    CHECK(ParentOf(dropped.world(), 20) == std::nullopt);
+    CHECK(dropped.world().RejectedRelationships() == 0U);
+    Rewire moved = RewireRun(false, [](Act& a) { a.commands.Insert(20, ChildOf{10}); },
+                             [](Act& a) { a.commands.Insert(20, ChildOf{11}); });
+    CHECK(moved.world().Alive(20));
+    CHECK(Kids(moved.world(), 11) == std::vector<EntityId>{20});
+    CHECK(moved.world().RejectedRelationships() == 0U);
+}
+
+TEST_CASE("relationship: a Detach source's records in the phase its target dies: the net decides, the source lives [krg-net-detach-records]") {
+    // The same holder once, and a new holder and back: no detach at the records; the holder's despawn takes the
+    // relationship (OnRemove reads it), then the insert finds the holder dead.
+    Rewire once = RewireRun(true, Nothing, [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); });
+    Rewire back = RewireRun(true, [](Act& a) { a.commands.Insert(20, ItemIn{11, 0}); },
+                            [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); });
+    Rewire replaced = RewireRun(true, [](Act& a) { a.commands.Remove<ItemIn>(20); },
+                                [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); });
+    for (Rewire* run : {&once, &back, &replaced}) {
+        CHECK(run->world().Alive(20));
+        CHECK(run->world().Get<ItemIn>(20) == nullptr);
+        CHECK(Held(run->world(), 11).empty());
+        CHECK(run->world().RejectedRelationships() == 1U);
+    }
+    Rewire dropped = RewireRun(true, [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); },
+                               [](Act& a) { a.commands.Remove<ItemIn>(20); });
+    CHECK(dropped.world().Alive(20));
+    CHECK(dropped.world().Get<ItemIn>(20) == nullptr);
+    CHECK(dropped.world().RejectedRelationships() == 0U);
+    Rewire moved = RewireRun(true, [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); },
+                             [](Act& a) { a.commands.Insert(20, ItemIn{11, 0}); });
+    CHECK(moved.world().Alive(20));
+    CHECK(Held(moved.world(), 11) == std::vector<EntityId>{20});
+    CHECK(moved.world().RejectedRelationships() == 0U);
+}
