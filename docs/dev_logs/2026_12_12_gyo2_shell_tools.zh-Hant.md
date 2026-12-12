@@ -57,6 +57,15 @@ Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開
 
 - L1 dispatch run 48942005775（`0ef1288be`）：linux-x64、windows-x64、macos-arm64 都成功，CI gate 成功。
 
+## R8：`jsonschema` 對照
+
+- 使用者選 B，在 Docker 裡跑，不裝進 Mac 本機（HANDOFF `v8-arch-gyo2-1212-497-r8-jsonschema-docker`，主會話轉來）。
+- 第一次試：在現有的 `gyo-linux-toolchain` 映像裡建 venv 再用 pip 裝，venv 建不起來（映像裡沒有 `ensurepip`）。
+- 改法：在用完就刪的容器裡，用 apt 裝 Ubuntu 套件庫的 `python3-jsonschema` 4.10.3。檔案用 tar 從 stdin 送進去，沒有 bind mount，也沒有 volume；`--rm` 刪掉容器，查過沒有殘留。
+- 結果：draft 2020-12、draft-07 各 40 案（接受 15、拒收 25）都和 `Call` 一致，結束碼 0。證據在主 checkout `build/evidence/v8-arch-gyo2-shell/r8-jsonschema-linux.log`。
+- `check_schema_cases.py` 讀版本號原本用 `jsonschema.__version__`，跑的時候出現棄用警告，改成 `importlib.metadata.version`，改完重跑一次。
+- 合併前核准頁的第 4 節照 gyo2 `9aacfaa95` 改成「待開卡清單」，觸發條件寫成 PR 號碼或檔名。
+
 ## 剩下的
 
-- 合併前核准（核准頁四件）；R8 的 `jsonschema` 對照：等使用者定。
+- 合併前核准（核准頁三件）。

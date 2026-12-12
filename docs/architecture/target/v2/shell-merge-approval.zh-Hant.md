@@ -2,7 +2,7 @@
 
 更新：2026-12-12。**狀態：等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#497](https://github.com/yojinn-io/GYO-Engine/pull/497)（draft，base `gyo2`）。宣告：[shell-declaration.zh-Hant.md](shell-declaration.zh-Hant.md) 修訂 3（R1～R22）。Module 頁：[shell.zh-Hant.md](shell.zh-Hant.md)。dev_log：[2026_12_11_gyo2_shell_module.zh-Hant.md](../../../dev_logs/2026_12_11_gyo2_shell_module.zh-Hant.md)、[2026_12_12_gyo2_shell_tools.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_shell_tools.zh-Hant.md)。
 
-要你看的有四件。
+要你看的有三件（R8 已照你的決定在 Docker 裡跑完，見第 5 節）。
 
 ## 1. Design Invariants 的最終文字（[shell.zh-Hant.md](shell.zh-Hant.md) 第 4 節）
 
@@ -12,7 +12,7 @@
 - **SH-3**：寫明三種錯誤是哪三種，`CallText` 的「不是 JSON」算 `InvalidArguments`。
 - **SH-4 同步、不留呼叫之間的狀態**（草稿是「無狀態」）：表本身存著登記的操作，「無狀態」不準確。
 
-SH-1、SH-5、SH-6 照草稿。SH-2 的 Python `jsonschema` 那一半還沒跑（R8，等你定裝不裝）；頁上寫明在那之前證據只有 `Call` 這一邊。
+SH-1、SH-5、SH-6 照草稿。SH-2 的另一半（Python `jsonschema` 用同一張案例表）已經跑了，40 案和 `Call` 一致（第 5 節）。
 
 ## 2. 和宣告的出入（修訂 2、3）
 
@@ -44,18 +44,33 @@ SH-1、SH-5、SH-6 照草稿。SH-2 的 Python `jsonschema` 那一半還沒跑�
 
 這三項如果你要改，我會開成之後的項目，不在本 PR 改。
 
-## 4. 留到之後的（不擋合併）
+## 4. 待開卡清單（不擋合併）
 
-| 項 | 出處 | 為什麼之後 |
+照批次表〈後續的觸發與開卡〉（gyo2 `9aacfaa95`）：觸發條件寫成搜得到的形式。
+
+| 項 | 出處 | 觸發條件 |
 |---|---|---|
-| `CallCommandLine`（`ArgumentsFromCommandLine`＋`CallText` 合成一步，兩個 `Main.cpp` 的 `Command()` 合一） | 設計審查第 5 項 | 兩個工具的結束碼對照不同，合一要先定共用的形；第三個工具（T3）開工前做 |
-| `VoxelDocument` 改成獨立的 Resource（Bevy 的形） | 設計審查第 7 項 | 現在的 `unique_ptr`＋參照和 #490 的視窗一致、膠水少 |
-| `ValueShape` 改 `std::variant`＋`std::visit`；`Add` 時一次驗完 `Parameter` 的組合 | 純淨審查第 7、8 項 | 結構重寫，不影響行為；放進之後的整理 |
-| CLI 文法（`--` 終止符、`--name=value`、Boolean 給 false） | 純淨審查第 9 項 | 兩個工具今天的命令都不需要 |
-| `Usage`、`Effect`、`InputSchema` 沒有非測試的使用者；`kHelp` 手寫 | 純淨審查第 6 項 | `InputSchema`、`Effect` 是給 MCP 的（使用者「MCP先不急」）；`kHelp` 的形 `CliTests.cmake` 有比，改成由表產生要和 MCP 一起 |
-| 錯誤通道的慣例（`optional<string>` 當失敗原因、`Add` 回 true＝取代） | 純淨審查第 10 項 | 內部寫法；`Add` 照 Bevy 的 `insert`（回有沒有舊的） |
+| `CallCommandLine`：把 `ArgumentsFromCommandLine`＋`CallText` 合成一步，兩個工具 `Main.cpp` 的 `Command()` 合一（結束碼的對照要先定共用的形） | 設計審查第 5 項 | #497 與 #501（工具 T3）都合併後；或下一次動 `tools/*/src/Main.cpp` 的批 |
+| `VoxelDocument` 改成獨立的 Resource（Bevy 的形） | 設計審查第 7 項 | 下一次動 `tools/voxel_map_editor/src/gui/` 的批 |
+| `ValueShape` 改成 `std::variant`＋`std::visit`；`Add` 時一次驗完 `Parameter` 的組合 | 純淨審查第 7、8 項 | 下一次動 `engine/modules/shell/` 的批 |
+| CLI 文法：`--` 終止符、`--name=value`、Boolean 給 false | 純淨審查第 9 項 | 有工具的命令需要這些寫法時；改在 `engine/modules/shell/src/CommandLine.cpp` |
+| `kHelp` 改由表產生（`Usage`），`InputSchema`、`Effect` 有第一個非測試的使用者 | 純淨審查第 6 項 | MCP 開卡時（研究 #492 的 MCP 段，使用者「MCP先不急」） |
 
-R8（Python `jsonschema` 對照）：等你定裝不裝。
+不開卡：錯誤通道的慣例（純淨審查第 10 項：`optional<string>` 當失敗原因、`Add` 回 true 表示取代）。這是內部寫法，`Add` 照 Bevy 的 `insert`，回傳有沒有舊的。
+
+第 3 節的三項你如果要改，也照這個表加一列。
+
+## 5. R8：`jsonschema` 對照
+
+照你的決定（HANDOFF `v8-arch-gyo2-1212-497-r8-jsonschema-docker`）在 Linux 主機的 Docker 裡跑，Mac 本機什麼都沒裝。
+
+- 容器：`docker --context gyo-linux run -i --rm --name gyo-shell-r8`，映像是 `gyo-linux-toolchain:df-78d82e7e3e43`（Ubuntu 24.04.5，Python 3.12.3）。
+  - 檔案用 tar 從 stdin 送進去，沒有 bind mount，也沒有 volume。
+  - 容器裡用 apt 裝 Ubuntu 套件庫的 `python3-jsonschema` 4.10.3。
+  - 跑完由 `--rm` 刪掉，`docker ps -a` 查過，沒有殘留。
+- 結果：draft 2020-12、draft-07 各 40 案（接受 15、拒收 25），validator 和 `Call` 全部一致，結束碼 0。
+- 證據：主 checkout `build/evidence/v8-arch-gyo2-shell/r8-jsonschema-linux.log`，內含兩個檔案的 sha256。
+- 順手改了 `check_schema_cases.py` 讀版本號的方式：`jsonschema.__version__` 已經棄用，換成 `importlib.metadata`。
 
 ## 驗證
 
@@ -71,6 +86,7 @@ R8（Python `jsonschema` 對照）：等你定裝不裝。
 - **L1**：
   - `eee751276`：linux-x64 的警告閘出現 5 條新的 GCC `-Wmissing-field-initializers`，已在 `0ef1288be` 修掉。
   - `0ef1288be`：run 48942005775，三平台都成功，CI gate 成功。
+- **R8**：見第 5 節。
 - **審查報告**（主 checkout `build/evidence/v8-arch-gyo2-shell/`）：
   - `design-review-step8.md`：Opus 5.5／high。
   - `pure-code-review-step8.md`：Fable 5.2／high。新的 Engine Module 屬於機制級，照 `pure-review-fable-only-for-mechanism` 的試行用 Fable。

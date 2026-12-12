@@ -85,7 +85,7 @@ else { print((*called)->text); }
 - **SH-5 決定性**：同樣的表與同樣的參數，`Infos()` 的順序、`InputSchema`、`Usage`、`ArgumentsFromCommandLine` 的輸出逐位元組相同。
 - **SH-6 依賴**：只依賴 `Base` 與 `json`。
 
-SH-2 的另一半（Python `jsonschema` 用同一張案例表跑）還沒跑（宣告 R8，等使用者定裝不裝）；在那之前，「檢查與 Schema 一致」的證據只有 `Call` 這一邊。
+SH-2 的另一半：Python `jsonschema` 用同一張案例表跑（`tests/common/shell/check_schema_cases.py`，CI 沒有 `jsonschema`，要手動在容器裡跑）。2026-12-12 在 Linux 主機的 Docker 跑過，draft 2020-12、draft-07 各 40 案都和 `Call` 一致（宣告 R8）。
 
 ## 5. 不在這裡
 

@@ -435,7 +435,7 @@ PR：本 draft PR（base `gyo2`）同一條線，核准後實作接著推（`few
 | R5 | CLI 的 `Number` 用 `std::from_chars` | 用 `Json::Parse` 讀、`Json::WriteValue` 原字寫出 | 一份文法：CLI 收的數字和 `Call` 讀的 JSON 數字是同一套規則，不另寫一個解析器 |
 | R6 | CLI 檢查缺位置參數、必填選項 | CLI 不檢查，`Call` 擋（`Usage` 照樣標必填） | 同一件事只在一處判；CLI 的結果一定接著 `Call`（第 1 節第 2 步） |
 | R7 | 突變約 22 條 | 28 條（`tests/common/shell/mutations.json`） | 多的是 R1 的整數界線（`sh-integer-truncates`、`sh-integer-limit`）、Pointer 跳脫、CLI 數字 |
-| R8 | 第 7 節第 13 條本機另跑 Python `jsonschema` | **還沒跑**：本機沒有 `jsonschema`，安裝要使用者同意（下載）。案例表 `tests/common/shell/schema_cases.json`（40 案）與腳本 `check_schema_cases.py` 已備好；CI 那邊 `Call` 跑同一張表 | 待使用者定：裝或不裝 |
+| R8 | 第 7 節第 13 條本機另跑 Python `jsonschema` | **還沒跑**：本機沒有 `jsonschema`，安裝要使用者同意（下載）。案例表 `tests/common/shell/schema_cases.json`（40 案）與腳本 `check_schema_cases.py` 已備好；CI 那邊 `Call` 跑同一張表 | 修訂 3：使用者選 B（HANDOFF `v8-arch-gyo2-1212-497-r8-jsonschema-docker`），在 Linux 主機的 Docker 裡跑；draft 2020-12、draft-07 各 40 案一致（核准頁第 5 節） |
 
 ## 14. 修訂 2：第 5～7 步實作與宣告的差異
 

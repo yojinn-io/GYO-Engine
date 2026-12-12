@@ -74,7 +74,7 @@
 - [text-merge-approval.zh-Hant.md](text-merge-approval.zh-Hant.md)：`v8-arch-gyo2-sdl-t` 的合併前核准頁。
 - [logging-declaration.zh-Hant.md](logging-declaration.zh-Hant.md)：`v8-arch-gyo2-logging` 的事前宣告（第 6 組：日誌機制；修訂 1，使用者 2026-11-20 動工前核准「照建議，全部核准」；修訂 2 記日誌後退出、不去重；修訂 3 異常分級之後的改寫、日誌和 trace 分成兩個 Module）。
 - [logging-merge-approval.zh-Hant.md](logging-merge-approval.zh-Hant.md)：`v8-arch-gyo2-logging` 的合併前核准頁。
-- [shell-merge-approval.zh-Hant.md](shell-merge-approval.zh-Hant.md)：`v8-arch-gyo2-shell` 的合併前核准頁（DI 定稿、和宣告的出入、審查提出但建議不改的三項、留到之後的）。
+- [shell-merge-approval.zh-Hant.md](shell-merge-approval.zh-Hant.md)：`v8-arch-gyo2-shell` 的合併前核准頁（DI 定稿、和宣告的出入、審查提出但建議不改的三項、待開卡清單、R8 的 `jsonschema` 對照）。
 - [trace-declaration.zh-Hant.md](trace-declaration.zh-Hant.md)：`v8-arch-gyo2-trace` 的事前宣告（修訂 1，使用者 2026-11-21 動工前核准「照建議，全部核准」）。
 - [cutscene-merge-approval.zh-Hant.md](cutscene-merge-approval.zh-Hant.md)：`v8-arch-gyo2-cutscene` Engine 五批的合併前核准頁（和宣告的偏差、DI 的最終文字、設計審查與驗證；等使用者核准）。
 - [cutscene-product-deploy-shot-declaration.zh-Hant.md](cutscene-product-deploy-shot-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 產品批 `product-deploy-shot`（安全屋出發的過場）的小宣告——S1 合併後的接線點、出發規則（U5 B：「生存」各顧各的，`departure` 規則種類）；U1～U8 已定，2026-12-05 動工前核准。修訂 3（2026-12-06，待核准）：第 8 節「過場與 loading 原則」——推翻 J4、拿掉過場長度與出發 tick、Client 回報「好了」、R1 B 的紀錄只留 `gate`；A（#443 做的）與 B（另開批）；待決 V1～V4。

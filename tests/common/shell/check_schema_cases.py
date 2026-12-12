@@ -11,6 +11,7 @@ not have: run it by hand, and keep its output as evidence.
 Exit status: 0 every case agrees, 1 some case does not, 2 jsonschema is not installed.
 """
 
+import importlib.metadata
 import json
 import pathlib
 import sys
@@ -39,7 +40,7 @@ def main() -> int:
                 disagreements += 1
                 print(f"{name}: {json.dumps(case['arguments'], ensure_ascii=False)}: "
                       f"the validator says {fits}, the call {case['fits']}")
-        print(f"{name}: {len(data['cases'])} cases checked (jsonschema {jsonschema.__version__})")
+        print(f"{name}: {len(data['cases'])} cases checked (jsonschema {importlib.metadata.version('jsonschema')})")
     return 1 if disagreements else 0
 
 
