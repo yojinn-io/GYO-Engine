@@ -11,9 +11,9 @@ namespace model_viewer {
 // (CheckAgainstModels), and the files it names that are not there. UnknownFileKind for another path.
 [[nodiscard]] Result<std::string> InfoText(const std::string& path);
 
-// Reads the document and writes it again in memory: says whether the text comes back byte for byte (the layout this
-// viewer writes) or not. The file is only read. InvalidDocument when the document, or one of its clips against its
-// model, is refused.
+// Reads the document and writes it again in memory; succeeds when the text comes back byte for byte (the layout this
+// viewer writes). The file is only read. InvalidDocument when the document, or one of its clips against its model, is
+// refused, or when the text written differs.
 [[nodiscard]] Result<std::string> RoundtripText(const std::string& path);
 
 } // namespace model_viewer

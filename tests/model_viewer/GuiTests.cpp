@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "AssertTestSupport.hpp"
+#include "gui/ViewerAccess.hpp"
 #include "model_viewer/Gui.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -127,6 +128,12 @@ void Frames(O::Product& product, const int count) {
 
 bool Closing(O::Product& product) { return product.World("Document").GetWorld().Resource<W::WindowRequest>()->close; }
 
+model_viewer::Viewer& ViewerIn(O::Product& product) {
+    model_viewer::Viewer* viewer = model_viewer::gui::ViewerOf(product.World("Document").GetWorld());
+    REQUIRE(viewer != nullptr);
+    return *viewer;
+}
+
 } // namespace
 
 TEST_CASE("The viewer draws a model into its preview and the window over it") {
@@ -134,8 +141,14 @@ TEST_CASE("The viewer draws a model into its preview and the window over it") {
     Frames(*product, 5);
     CHECK(uiPasses == 1);
     CHECK(previewPasses == 1);
-    CHECK(previewDraws >= 1); // the triangle's mesh
+    REQUIRE(ViewerIn(*product).DrawnModel());
+    CHECK(previewDraws == ViewerIn(*product).DrawnModel()->meshes.size()); // one draw per mesh
     CHECK_FALSE(Closing(*product));
+    SUBCASE("the model opened again replaces the meshes drawn") {
+        REQUIRE(ViewerIn(*product).OpenModel(kTriangle));
+        Frames(*product, 3);
+        CHECK(previewDraws == ViewerIn(*product).DrawnModel()->meshes.size());
+    }
 }
 
 TEST_CASE("Without a model the preview draws nothing") {
@@ -146,11 +159,22 @@ TEST_CASE("Without a model the preview draws nothing") {
 }
 
 TEST_CASE("A close request closes the window only when nothing is unsaved") {
-    auto product = Make(kTriangle); // a model opened, the empty document untouched
-    Frames(*product, 2);
-    closesToSend = 1;
-    Frames(*product, 1);
-    CHECK(Closing(*product));
+    SUBCASE("a model opened, the empty document untouched") {
+        auto product = Make(kTriangle);
+        Frames(*product, 2);
+        closesToSend = 1;
+        Frames(*product, 1);
+        CHECK(Closing(*product));
+    }
+    SUBCASE("an event added and not saved: the viewer asks") {
+        auto product = Make(kTriangle);
+        Frames(*product, 2);
+        REQUIRE(ViewerIn(*product).AddEvent("e", 0.01));
+        Frames(*product, 1);
+        closesToSend = 1;
+        Frames(*product, 2);
+        CHECK_FALSE(Closing(*product));
+    }
 }
 
 TEST_CASE("A document whose model is not there opens and is drawn without a Programmer Error") {

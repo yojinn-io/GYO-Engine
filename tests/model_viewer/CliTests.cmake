@@ -19,6 +19,9 @@ set(document_text "{\n  \"schema\": \"gyo.model_events\",\n  \"version\": 1,\n  
 file(CONFIGURE OUTPUT "${WORK}/t.model_events.json" CONTENT "${document_text}" @ONLY NEWLINE_STYLE LF)
 string(REPLACE "0.05" "0.5" late_text "${document_text}")
 file(CONFIGURE OUTPUT "${WORK}/late.model_events.json" CONTENT "${late_text}" @ONLY NEWLINE_STYLE LF)
+# The same document in another layout: it reads, but does not come back byte for byte.
+string(REPLACE "\n" "" compact_text "${document_text}")
+file(CONFIGURE OUTPUT "${WORK}/compact.model_events.json" CONTENT "${compact_text}\n" @ONLY NEWLINE_STYLE LF)
 file(GLOB before RELATIVE "${WORK}" "${WORK}/*" "${WORK}/models/*")
 
 check(0 help --help)
@@ -54,6 +57,8 @@ if(NOT last_output MATCHES "byte for byte the same")
     message(FATAL_ERROR "roundtrip: the layout did not come back\n${last_output}")
 endif()
 check(4 roundtrip_late roundtrip "${WORK}/late.model_events.json")
+check(4 roundtrip_other_layout roundtrip "${WORK}/compact.model_events.json")
+check(0 info_other_layout info "${WORK}/compact.model_events.json")
 check(4 roundtrip_not_a_document roundtrip "${WORK}/models/t.fbx")
 # Nothing the viewer did wrote a file.
 file(GLOB after RELATIVE "${WORK}" "${WORK}/*" "${WORK}/models/*")

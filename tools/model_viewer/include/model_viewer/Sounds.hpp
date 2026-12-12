@@ -2,6 +2,7 @@
 
 #include "model_viewer/Error.hpp"
 #include "model_viewer/ModelEvents.hpp"
+#include "model_viewer/Playback.hpp"
 
 #include "engine/audio/Clip.hpp"
 #include "engine/audio/Mixer.hpp"
@@ -17,7 +18,7 @@
 
 // The sounds of a clip's events in the preview, timed as the game times them (games/object_fps_pvp: the event at
 // its share of the clip's wall length, the sound's sync point on it, a sound whose start has passed joined part way
-// through). The formula is the viewer's own copy; a test holds it to the game's.
+// through). The formula is the viewer's own copy of the game's.
 namespace model_viewer {
 
 struct ScheduledSound final {
@@ -52,39 +53,45 @@ public:
     virtual void StopAll(GYO::Engine::Time::TimePoint now) = 0;
 };
 
-// The clip being played, as the preview's clock has it this frame.
-struct SoundClock final {
-    bool playing = false;
-    bool loop = false;
-    double speed = 0.0;           // clip seconds per wall second
-    double seconds = 0.0;         // clip seconds, in [0, durationSeconds]
-    double durationSeconds = 0.0;
-    bool wrapped = false;         // the clock went past the end and round again this frame
+// The sounds of the clip shown, and a new version for each change of them.
+struct SoundSchedule final {
+    std::vector<ScheduledSound> sounds;
+    std::uint64_t version = 0;
 };
 
-// The sounds of a clip as it plays: each round of the clip sends its sounds once, at the times ScheduleSounds gives
-// from the round's start. A looping clip has as many rounds ahead sent as the longest lead needs, so a sound that
-// starts before its event is on time. A seek, a change of speed, of loop or of the schedule (a new version) stops
-// what was sent and starts over; pausing stops; a clamped clip that reached its end lets its sounds ring out. A
-// sound due more than `lateness` ago when it is sent is left out (a seek into the middle does not replay the
-// sounds behind it); one due less is joined part way through (StartOf).
+// How the preview sends its sounds.
+struct SoundTiming final {
+    GYO::Engine::Time::Duration horizon;  // sounds due this far ahead are sent (the mixer holds them till due)
+    GYO::Engine::Time::Duration lateness; // a seek does not replay a sound due longer ago than this
+    std::size_t mostPerUpdate = 0;        // the most sounds one Update sends (the mixer's queue)
+};
+
+// The sounds of a clip as it plays. A course starts when the clip starts playing at a point (a play, a seek, a change
+// of speed, loop or schedule): what was sent is stopped and each sound is sent once per round of the clip, when it is
+// due within the horizon. As the game's StartOf: in the round a course starts with, a sound whose start lies before
+// that round is joined part way through at once; a sound due longer than `lateness` before the course started (a seek
+// into the middle) is left out. A looping clip's later rounds have their sounds sent on time, before the round when
+// they lead it. Pausing stops; a clamped clip that reached its end lets its sounds ring out.
 class SoundPlayback final {
 public:
-    void Update(SoundSink& sink, const std::vector<ScheduledSound>& schedule, std::uint64_t scheduleVersion,
-                const SoundClock& clock, GYO::Engine::Time::TimePoint now, GYO::Engine::Time::Duration lateness);
-    // Stops what was sent; the next Update starts over.
+    void Update(SoundSink& sink, const SoundSchedule& schedule, const PlaybackClock& clock,
+                GYO::Engine::Time::TimePoint now, const SoundTiming& timing);
+    // Stops what was sent; the next Update starts a course.
     void Stop(SoundSink& sink, GYO::Engine::Time::TimePoint now);
 
 private:
-    void SendRound(SoundSink& sink, const std::vector<ScheduledSound>& schedule, GYO::Engine::Time::TimePoint roundStart,
-                   GYO::Engine::Time::TimePoint now, GYO::Engine::Time::Duration lateness);
+    // Whether the clock is where this course has it at now.
+    [[nodiscard]] bool OnCourse(const SoundSchedule& schedule, const PlaybackClock& clock,
+                                GYO::Engine::Time::TimePoint now) const;
+    void Send(SoundSink& sink, const SoundSchedule& schedule, const PlaybackClock& clock,
+              GYO::Engine::Time::TimePoint now, const SoundTiming& timing);
 
-    bool scheduled_ = false;
+    bool course_ = false;
     std::uint64_t version_ = 0;
     double speed_ = 0.0;
     bool loop_ = false;
-    GYO::Engine::Time::TimePoint roundStart_{};
-    GYO::Engine::Time::TimePoint lastSent_{}; // the start of the last round sent
+    GYO::Engine::Time::TimePoint start_{};     // when the clip's 0 of the course's first round is
+    GYO::Engine::Time::TimePoint sentUntil_{}; // sounds due before this are sent
 };
 
 // The mixer the preview plays on (the viewer gives it to sdl_audio): a few sounds at once and no schedule delay, so a

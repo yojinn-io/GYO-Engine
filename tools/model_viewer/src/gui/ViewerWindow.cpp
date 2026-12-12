@@ -5,7 +5,9 @@
 // the document is one of the Viewer's operations (Operations.hpp), called as the command line and tests call them;
 // playback calls the Viewer directly. This file draws, forwards input and keeps the World's preview entities in step.
 #include "gui/OrbitView.hpp"
+#include "gui/ViewerAccess.hpp"
 
+#include "model_viewer/Files.hpp"
 #include "model_viewer/Gui.hpp"
 #include "model_viewer/Operations.hpp"
 #include "model_viewer/Sounds.hpp"
@@ -93,8 +95,7 @@ struct PreviewEntities final {
     std::optional<K::EntityId> camera;
     std::optional<C::CameraTarget> target;
     Math::Vec2i targetSize{};
-    const Model::ModelData* model = nullptr; // the model the meshes are of
-    std::shared_ptr<const Model::ModelData> held;
+    std::shared_ptr<const Model::ModelData> model; // the model the meshes are of (held: its address stays its own)
     std::vector<K::EntityId> meshes;
 };
 
@@ -103,8 +104,8 @@ struct SoundDraft final {
     std::string event;
     std::string sound; // absolute path
     bool sync = false;
-    float syncSeconds = 0.0F;
-    float gain = 1.0F;
+    double syncSeconds = 0.0; // as the document holds them: applying an unchanged draft changes nothing
+    double gain = 1.0;
     std::string group;
 };
 
@@ -115,7 +116,8 @@ struct ViewerState final {
     OperationTable operations = MakeOperationTable();
     TW::DialogBook<DialogPurpose> dialogs;
     gui::OrbitView camera;
-    const Model::ModelData* framed = nullptr; // the model the camera was last framed on
+    std::shared_ptr<const Model::ModelData> framed; // the model the camera was last framed on (held, so not reused)
+    std::string status = "Open a document or a model from the File menu."; // the last operation's reply or refusal
     std::optional<PreviewView> view;
     std::vector<Math::Matrix4> pose; // the drawn model's nodes in model space this frame
     bool skeleton = true;            // the skeleton drawn over the picture
@@ -158,23 +160,20 @@ void LogRefused(const std::string_view operation, const std::string& why) {
     Base::Log(Base::LogLevel::Warning, "model_viewer", std::string(operation) + " refused: " + why);
 }
 
-// Calls an operation with its arguments; a refusal is logged (the Viewer's Status() says it to the operator). The
-// reply's data when it was done.
-std::optional<std::string> Run(const OperationTable& table, Viewer& viewer, const std::string_view name,
+// Calls an operation with its arguments. Its reply's text, or why it was refused, is the status line (a refusal is
+// also logged); the reply's data when it was done.
+std::optional<std::string> Run(ViewerState& state, const std::string_view name,
                                const Shell::ShellResult<std::string>& arguments) {
-    if (!arguments) {
-        LogRefused(name, Base::Describe(arguments.error()));
+    const auto refused = [&](const std::string& why) -> std::optional<std::string> {
+        LogRefused(name, why);
+        state.status = std::string(name) + " refused: " + why;
         return std::nullopt;
-    }
-    auto called = table.CallText(viewer, name, *arguments);
-    if (!called) {
-        LogRefused(name, Base::Describe(called.error()));
-        return std::nullopt;
-    }
-    if (!*called) {
-        LogRefused(name, Base::Describe(called->error()));
-        return std::nullopt;
-    }
+    };
+    if (!arguments) return refused(Base::Describe(arguments.error()));
+    auto called = state.operations.CallText(*state.viewer, name, *arguments);
+    if (!called) return refused(Base::Describe(called.error()));
+    if (!*called) return refused(Base::Describe(called->error()));
+    state.status = std::move((*called)->text);
     return std::move((*called)->data);
 }
 
@@ -190,7 +189,7 @@ Shell::ShellResult<std::string> NoArguments() {
 
 Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
     return ArgumentsOf([&](Json::Writer& writer) {
-        writer.Key("path");
+        writer.Key(key::kPath);
         writer.String(path);
     });
 }
@@ -202,7 +201,7 @@ std::optional<std::size_t> IndexOf(const std::optional<std::string>& data) {
     if (!document) return std::nullopt;
     const auto object = document->Root().AsObject();
     if (!object) return std::nullopt;
-    const auto index = object->Find("index");
+    const auto index = object->Find(key::kIndex);
     if (!index) return std::nullopt;
     const auto value = index->AsUint64();
     if (!value) return std::nullopt;
@@ -241,7 +240,7 @@ public:
 
     // An operation on the Viewer; the reply's data when it was done.
     std::optional<std::string> Call(const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
-        return Run(s_.operations, viewer_, name, arguments);
+        return Run(s_, name, arguments);
     }
 
     void Draw() {
@@ -255,7 +254,7 @@ public:
         Menu();
         Shortcuts();
         static_cast<void>(TW::DrawDialogWaiting(s_.dialogs));
-        ImGui::TextUnformatted(viewer_.Status().c_str());
+        ImGui::TextUnformatted(s_.status.c_str());
         const float side = 360.0F;
         ImGui::BeginChild("clips", ImVec2(260.0F, 0.0F), ImGuiChildFlags_Borders);
         Clips();
@@ -276,14 +275,41 @@ public:
     }
 
 private:
-    void Ask(const DialogPurpose purpose) {
-        dialogs_.Send(s_.dialogs.Ask(tags_, purpose, viewer_.DialogFor(purpose)));
+    void Ask(const DialogPurpose purpose) { dialogs_.Send(s_.dialogs.Ask(tags_, purpose, DialogFor(purpose))); }
+
+    // The system dialog for purpose, starting where the file it replaces is.
+    W::ShowFileDialog DialogFor(const DialogPurpose purpose) const {
+        const W::FileDialogFilter document{"Model events", {"json"}};
+        const W::FileDialogFilter model{"FBX model", {std::string(kModelSuffix.substr(1))}};
+        W::ShowFileDialog request;
+        request.kind = purpose == DialogPurpose::SaveDocumentAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
+        switch (purpose) {
+        case DialogPurpose::OpenDocument:
+        case DialogPurpose::SaveDocumentAs:
+            request.filters = {document};
+            request.defaultLocation = viewer_.DocumentPath();
+            break;
+        case DialogPurpose::OpenModel:
+            request.filters = {model};
+            request.defaultLocation = viewer_.ModelPath();
+            break;
+        case DialogPurpose::PreviewMesh:
+            request.filters = {model};
+            request.defaultLocation = viewer_.Events().previewMesh.value_or(viewer_.ModelPath());
+            break;
+        case DialogPurpose::Sound:
+            request.filters = {{"WAV (" + std::to_string(Audio::kSampleRate) + " Hz PCM16)",
+                                {std::string(kSoundSuffix.substr(1))}}};
+            request.defaultLocation = s_.sound.sound.empty() ? viewer_.DocumentPath() : s_.sound.sound;
+            break;
+        }
+        return request;
     }
 
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New document")) Replace([this] { Call("model.new", NoArguments()); });
+            if (ImGui::MenuItem("New document")) Replace([this] { Call(op::kNew, NoArguments()); });
             if (ImGui::MenuItem("Open document...", "Ctrl+O")) Ask(DialogPurpose::OpenDocument);
             if (ImGui::MenuItem("Open model...")) Ask(DialogPurpose::OpenModel);
             ImGui::Separator();
@@ -292,7 +318,7 @@ private:
             ImGui::Separator();
             if (ImGui::MenuItem("Preview mesh...")) Ask(DialogPurpose::PreviewMesh);
             if (ImGui::MenuItem("No preview mesh", nullptr, false, viewer_.Events().previewMesh.has_value())) {
-                Call("model.set_preview_mesh", NoArguments());
+                Call(op::kSetPreviewMesh, NoArguments());
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Quit")) closes_.Send(W::WindowCloseRequested{});
@@ -327,8 +353,20 @@ private:
     template <class F>
     void Replace(F&& change) {
         change();
-        s_.selected.reset();
+        Select(std::nullopt);
         s_.dragging.reset();
+    }
+
+    // The event selected; its name is what the rename field starts from, and its sound is the one being edited.
+    void Select(const std::optional<std::size_t> index) {
+        s_.selected = index;
+        const ClipEvents* events = viewer_.ShownEvents();
+        if (!index || events == nullptr || *index >= events->events.size()) {
+            s_.selected.reset();
+            return;
+        }
+        s_.rename = events->events[*index].name;
+        LoadSoundDraft(s_.rename);
     }
 
     void Save() {
@@ -336,11 +374,11 @@ private:
             Ask(DialogPurpose::SaveDocumentAs);
             return;
         }
-        Call("model.save", NoArguments());
+        Call(op::kSave, NoArguments());
     }
 
-    void Undo() { Replace([this] { Call("model.undo", NoArguments()); }); }
-    void Redo() { Replace([this] { Call("model.redo", NoArguments()); }); }
+    void Undo() { Replace([this] { Call(op::kUndo, NoArguments()); }); }
+    void Redo() { Replace([this] { Call(op::kRedo, NoArguments()); }); }
 
     void PlayOrPause() {
         if (viewer_.Clock().playing) {
@@ -351,15 +389,15 @@ private:
     }
 
     void Remove(const std::size_t index) {
-        Call("model.remove_event", IndexArgument(index, [](Json::Writer&) {}));
-        s_.selected.reset();
+        Call(op::kRemoveEvent, IndexArgument(index, [](Json::Writer&) {}));
+        Select(std::nullopt);
     }
 
     // model.*_event's arguments: the event's index and the members more writes.
     template <class More>
     static Shell::ShellResult<std::string> IndexArgument(const std::size_t index, More&& more) {
         return ArgumentsOf([&](Json::Writer& writer) {
-            writer.Key("index");
+            writer.Key(key::kIndex);
             writer.Uint(index);
             more(writer);
         });
@@ -367,20 +405,20 @@ private:
 
     static Shell::ShellResult<std::string> SecondsArgument(const std::size_t index, const double seconds) {
         return IndexArgument(index, [&](Json::Writer& writer) {
-            writer.Key("seconds");
+            writer.Key(key::kSeconds);
             writer.Double(seconds);
         });
     }
 
     void Move(const std::size_t index, const double seconds) {
-        if (const auto moved = IndexOf(Call("model.move_event", SecondsArgument(index, seconds)))) s_.selected = *moved;
+        if (const auto moved = IndexOf(Call(op::kMoveEvent, SecondsArgument(index, seconds)))) Select(*moved);
     }
 
     void SelectClip(const Model::AnimationClip* clip) {
         Replace([&] {
-            Call("model.select_clip", ArgumentsOf([&](Json::Writer& writer) {
+            Call(op::kSelectClip, ArgumentsOf([&](Json::Writer& writer) {
                      if (clip == nullptr) return;
-                     writer.Key("clip");
+                     writer.Key(key::kClip);
                      writer.String(clip->name);
                  }));
         });
@@ -389,8 +427,8 @@ private:
     // ---- the clips of the model shown
 
     void Clips() {
-        const Model::ModelData* model = viewer_.Model();
-        if (model == nullptr) {
+        const std::shared_ptr<const Model::ModelData> model = viewer_.Model();
+        if (!model) {
             ImGui::TextWrapped("No model. File > Open model, or open a document.");
             return;
         }
@@ -408,6 +446,11 @@ private:
             ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "Files not found:");
             for (const std::string& file : viewer_.MissingFiles()) ImGui::TextWrapped("%s", file.c_str());
         }
+        if (!viewer_.Problems().empty()) {
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(1.0F, 0.5F, 0.4F, 1.0F), "Problems (the save refuses those of the clips):");
+            for (const std::string& problem : viewer_.Problems()) ImGui::TextWrapped("%s", problem.c_str());
+        }
     }
 
     // ---- the preview
@@ -416,7 +459,7 @@ private:
         const ImVec2 available = ImGui::GetContentRegionAvail();
         const float height = std::max(available.y - kTimelineHeight - ImGui::GetFrameHeightWithSpacing() * 2.0F, 16.0F);
         const ImVec2 area(std::max(available.x, 16.0F), height);
-        const Model::ModelData* model = viewer_.DrawnModel();
+        const std::shared_ptr<const Model::ModelData> model = viewer_.DrawnModel();
         if (model != s_.framed) Frame(model);
         const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
         const auto width = static_cast<std::int32_t>(std::max(area.x * scale.x, 16.0F));
@@ -426,7 +469,7 @@ private:
         view.transform = gui::TransformOf(s_.camera);
         view.projection = gui::ProjectionOf(s_.camera);
         s_.view = model != nullptr ? std::optional<PreviewView>(view) : std::nullopt;
-        Pose(model);
+        Pose(model.get());
 
         const ImVec2 size(static_cast<float>(width) / std::max(scale.x, 1e-3F),
                           static_cast<float>(pixels) / std::max(scale.y, 1e-3F));
@@ -447,9 +490,9 @@ private:
         if (model != nullptr && s_.skeleton) Skeleton(*model, view, at, size);
     }
 
-    void Frame(const Model::ModelData* model) {
+    void Frame(const std::shared_ptr<const Model::ModelData>& model) {
         s_.framed = model;
-        if (model == nullptr) return;
+        if (!model) return;
         const Math::Aabb box = RestBounds(*model);
         const Math::Vec3 extent = box.maximum - box.minimum;
         const float radius = std::max(0.5F * std::sqrt(Math::Dot(extent, extent)), 0.01F);
@@ -544,7 +587,7 @@ private:
                 for (std::size_t e = 0; e < events->events.size(); ++e) {
                     if (std::abs(io.MousePos.x - xOf(events->events[e].seconds)) <= kMarkerHalfWidth) {
                         s_.dragging = ViewerState::Drag{.event = e, .seconds = events->events[e].seconds};
-                        s_.selected = e;
+                        Select(e);
                     }
                 }
             }
@@ -593,13 +636,13 @@ private:
         InputString("##new", s_.newEvent);
         ImGui::SameLine();
         if (ImGui::Button("Add at playhead")) {
-            const auto added = IndexOf(Call("model.add_event", ArgumentsOf([&](Json::Writer& writer) {
-                                                writer.Key("event");
+            const auto added = IndexOf(Call(op::kAddEvent, ArgumentsOf([&](Json::Writer& writer) {
+                                                writer.Key(key::kEvent);
                                                 writer.String(s_.newEvent);
-                                                writer.Key("seconds");
+                                                writer.Key(key::kSeconds);
                                                 writer.Double(viewer_.Clock().seconds);
                                             })));
-            if (added) s_.selected = *added;
+            if (added) Select(*added);
         }
         const ClipEvents* events = viewer_.ShownEvents();
         if (events == nullptr) return;
@@ -615,8 +658,7 @@ private:
                 ImGui::TableSetColumnIndex(0);
                 if (ImGui::Selectable(Format("%.4f", event.seconds).c_str(), s_.selected == e,
                                       ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) {
-                    s_.selected = e;
-                    s_.rename = event.name;
+                    Select(e);
                     viewer_.Seek(event.seconds);
                 }
                 ImGui::TableSetColumnIndex(1);
@@ -633,19 +675,19 @@ private:
         ImGui::SetNextItemWidth(160.0F);
         InputString("##rename", s_.rename);
         ImGui::SameLine();
+        double seconds = events->events[*s_.selected].seconds;
         if (ImGui::Button("Rename")) {
-            Call("model.rename_event", IndexArgument(*s_.selected, [&](Json::Writer& writer) {
-                     writer.Key("event");
+            Call(op::kRenameEvent, IndexArgument(*s_.selected, [&](Json::Writer& writer) {
+                     writer.Key(key::kEvent);
                      writer.String(s_.rename);
                  }));
+            Select(s_.selected); // the event's new name: its sound is edited
+            return;              // the events changed: drawn again next frame
         }
-        double seconds = events->events[*s_.selected].seconds;
         ImGui::SetNextItemWidth(160.0F);
         if (ImGui::InputDouble("seconds", &seconds, 0.0, 0.0, "%.6f", ImGuiInputTextFlags_EnterReturnsTrue)) {
             Move(*s_.selected, seconds);
         }
-        const std::string& name = events->events[*s_.selected].name;
-        if (s_.sound.event != name) LoadSoundDraft(name);
     }
 
     // ---- the sounds of event names
@@ -656,8 +698,8 @@ private:
             const EventSound& sound = named->sound;
             s_.sound.sound = sound.sound;
             s_.sound.sync = sound.syncSeconds.has_value();
-            s_.sound.syncSeconds = static_cast<float>(sound.syncSeconds.value_or(0.0));
-            s_.sound.gain = static_cast<float>(sound.gain);
+            s_.sound.syncSeconds = sound.syncSeconds.value_or(0.0);
+            s_.sound.gain = sound.gain;
             s_.sound.group = sound.group.value_or("");
         }
     }
@@ -665,18 +707,18 @@ private:
     // model.set_sound's arguments from the fields being edited.
     Shell::ShellResult<std::string> DraftSound() const {
         return ArgumentsOf([&](Json::Writer& writer) {
-            writer.Key("event");
+            writer.Key(key::kEvent);
             writer.String(s_.sound.event);
-            writer.Key("sound");
+            writer.Key(key::kSound);
             writer.String(s_.sound.sound);
             if (s_.sound.sync) {
-                writer.Key("sync_seconds");
+                writer.Key(key::kSyncSeconds);
                 writer.Double(s_.sound.syncSeconds);
             }
-            writer.Key("gain");
+            writer.Key(key::kGain);
             writer.Double(s_.sound.gain);
             if (!s_.sound.group.empty()) {
-                writer.Key("group");
+                writer.Key(key::kGroup);
                 writer.String(s_.sound.group);
             }
         });
@@ -700,10 +742,11 @@ private:
         if (s_.sound.sync) {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(120.0F);
-            ImGui::DragFloat("sync seconds", &s_.sound.syncSeconds, 0.001F, 0.0F, 10.0F, "%.3f");
+            ImGui::InputDouble("sync seconds", &s_.sound.syncSeconds, 0.001, 0.01, "%.4f");
         }
         ImGui::SetNextItemWidth(160.0F);
-        ImGui::SliderFloat("gain", &s_.sound.gain, 0.0F, static_cast<float>(kMaxGain), "%.2f");
+        constexpr double kNoGain = 0.0;
+        ImGui::SliderScalar("gain", ImGuiDataType_Double, &s_.sound.gain, &kNoGain, &kMaxGain, "%.3f");
         ImGui::SetNextItemWidth(160.0F);
         InputString("group", s_.sound.group);
         // The groups the document already uses, to pick from; any other may be typed (the game's are AssetBuilder's).
@@ -724,13 +767,13 @@ private:
             }
         }
         ImGui::BeginDisabled(s_.sound.sound.empty());
-        if (ImGui::Button("Set sound")) Call("model.set_sound", DraftSound());
+        if (ImGui::Button("Set sound")) Call(op::kSetSound, DraftSound());
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(viewer_.Events().FindSound(s_.sound.event) == nullptr);
         if (ImGui::Button("Remove sound")) {
-            Call("model.remove_sound", ArgumentsOf([&](Json::Writer& writer) {
-                     writer.Key("event");
+            Call(op::kRemoveSound, ArgumentsOf([&](Json::Writer& writer) {
+                     writer.Key(key::kEvent);
                      writer.String(s_.sound.event);
                  }));
             LoadSoundDraft(s_.sound.event);
@@ -741,7 +784,9 @@ private:
 public:
     // An answer to one of this window's dialogs.
     void Answer(const TW::DialogAnswer<DialogPurpose>& answer) {
-        if (answer.outcome == W::FileDialogOutcome::Failed) viewer_.DialogFailed(answer.error);
+        if (answer.outcome == W::FileDialogOutcome::Failed) {
+            s_.status = "The system dialog failed" + (answer.error.empty() ? std::string() : ": " + answer.error);
+        }
         if (answer.outcome != W::FileDialogOutcome::Chosen) return;
         if (answer.purpose == DialogPurpose::Sound) {
             s_.sound.sound = answer.path;
@@ -829,17 +874,16 @@ K::SystemResult ShowModel(K::ResMut<ViewerState> state,
                           K::Query<K::Write<R::SkinPose>> posed, K::Despawn despawn) {
     ViewerState& s = state.Get();
     PreviewEntities& preview = *s.entities;
-    const Model::ModelData* model = s.viewer->DrawnModel();
+    std::shared_ptr<const Model::ModelData> model = s.viewer->DrawnModel();
     if (model != preview.model) {
         for (const K::EntityId entity : preview.meshes) despawn.Entity(entity);
         preview.meshes.clear();
+        // The Mesh3d shares the model with the Viewer: it stays alive while the entities are.
         preview.model = model;
-        // The Mesh3d shares the model; a copy keeps it alive while the entities are (the Viewer may let it go first).
-        preview.held = model != nullptr ? std::make_shared<const Model::ModelData>(*model) : nullptr;
-        if (model == nullptr) return {};
+        if (!model) return {};
         for (std::uint32_t m = 0; m < model->meshes.size(); ++m) {
             R::Mesh3d mesh;
-            mesh.model = preview.held;
+            mesh.model = model;
             mesh.mesh = m;
             const std::uint32_t material = model->meshes[m].material;
             if (material < model->materials.size()) {
@@ -893,6 +937,15 @@ void ConfigurePreview(O::ProductSetup& setup) {
 
 } // namespace
 
+namespace gui {
+
+Viewer* ViewerOf(K::World& world) {
+    ViewerState* state = world.ResourceMut<ViewerState>();
+    return state != nullptr ? state->viewer.get() : nullptr;
+}
+
+} // namespace gui
+
 O::ProductDescription DescribeViewer(const std::string& file, const bool windowed) {
     TW::ToolProductOptions toolWindow;
     toolWindow.name = "model_viewer";
@@ -920,7 +973,7 @@ O::ProductDescription DescribeViewer(const std::string& file, const bool windowe
                                                                         : std::nullopt;
             ViewerState state;
             state.viewer = std::make_unique<Viewer>(PreviewSounds(std::move(submitter)));
-            if (!file.empty()) Run(state.operations, *state.viewer, "model.open", PathArgument(file));
+            if (!file.empty()) Run(state, op::kOpen, PathArgument(file));
             w.SetResource(std::move(state));
             return {};
         });

@@ -2,8 +2,8 @@
 
 #include "model_viewer/Files.hpp"
 #include "model_viewer/ModelEvents.hpp"
+#include "model_viewer/Models.hpp"
 #include "model_viewer/References.hpp"
-#include "model_viewer/Viewer.hpp"
 
 #include "FileAccess.hpp"
 
@@ -29,14 +29,10 @@ Result<ReadDocument> Read(const std::string& path) {
     ReadDocument document;
     document.text.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     auto parsed = ParseModelEvents(document.text);
-    if (!parsed) {
-        Error error = std::move(parsed).error();
-        error.detail = path + ": " + error.detail;
-        return Base::Err(std::move(error));
-    }
+    if (!parsed) return Base::Err(At(path, std::move(parsed).error()));
     document.events = std::move(parsed).value();
     auto absolute = ResolveReferences(document.events, path);
-    if (!absolute) return Base::Err(std::move(absolute).error());
+    if (!absolute) return Base::Err(At(path, std::move(absolute).error()));
     document.absolute = std::move(absolute).value();
     return document;
 }
@@ -57,14 +53,12 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
         const ClipEvents& clip = events.clips[c];
         const ClipEvents& resolved = document.absolute.clips[c];
         out += "  " + clip.model + " " + clip.clip + ": " + std::to_string(clip.events.size()) + " events";
-        const ModelCache::Entry& entry = models.Get(resolved.model);
+        const ModelCache::Entry entry = models.Get(resolved.model);
         if (!entry.model) {
             out += ", model not loaded: " + entry.problem + "\n";
             continue;
         }
-        ModelEvents alone;
-        alone.clips.push_back(resolved);
-        if (auto checked = CheckAgainstModels(alone, models); !checked) {
+        if (auto checked = CheckClipAgainstModel(resolved, *entry.model, "clips[" + std::to_string(c) + "]"); !checked) {
             out += ", refused: " + Base::Describe(checked.error()) + "\n";
         } else {
             out += "\n";
@@ -97,7 +91,10 @@ Result<std::string> InfoText(const std::string& path) {
     }
     case PathKind::Unknown: break;
     }
-    return Base::Err(Error::Make(ErrorCode::UnknownFileKind, "neither a document (.json) nor a model (.fbx)", path));
+    return Base::Err(Error::Make(ErrorCode::UnknownFileKind,
+                                 "neither a document (" + std::string(kDocumentSuffix) + ") nor a model (" +
+                                     std::string(kModelSuffix) + ")",
+                                 path));
 }
 
 Result<std::string> RoundtripText(const std::string& path) {
@@ -105,13 +102,15 @@ Result<std::string> RoundtripText(const std::string& path) {
     if (!document) return Base::Err(std::move(document).error());
     ModelCache models;
     if (auto checked = CheckAgainstModels(document->absolute, models); !checked) {
-        Error error = std::move(checked).error();
-        error.detail = path + ": " + error.detail;
-        return Base::Err(std::move(error));
+        return Base::Err(At(path, std::move(checked).error()));
     }
-    const std::string written = ModelEventsText(document->events);
-    if (written == document->text) return path + ": written again byte for byte the same\n";
-    return path + ": read and written again; the text differs from this viewer's layout\n";
+    auto written = ModelEventsText(document->events);
+    if (!written) return Base::Err(At(path, std::move(written).error()));
+    if (*written != document->text) {
+        return Base::Err(Error::Make(ErrorCode::InvalidDocument, "written again, the text differs from this viewer's layout",
+                                     path));
+    }
+    return path + ": written again byte for byte the same\n";
 }
 
 } // namespace model_viewer

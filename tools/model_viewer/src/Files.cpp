@@ -6,7 +6,9 @@
 #include "engine/audio/WavLoader.hpp"
 #include "engine/model/FbxLoader.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdio>
 #include <utility>
 #include <vector>
@@ -37,6 +39,20 @@ Asset::LoadContext ContextFor(const std::string& path, const std::size_t bytes) 
 }
 
 } // namespace
+
+bool EndsWith(const std::string_view path, const std::string_view suffix) noexcept {
+    if (path.size() < suffix.size()) return false;
+    return std::equal(suffix.begin(), suffix.end(), path.end() - static_cast<std::ptrdiff_t>(suffix.size()),
+                      [](const char a, const char b) {
+                          return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+                      });
+}
+
+PathKind ClassifyPath(const std::string_view path) {
+    if (EndsWith(path, kDocumentSuffix)) return PathKind::Document;
+    if (EndsWith(path, kModelSuffix)) return PathKind::Model;
+    return PathKind::Unknown;
+}
 
 Result<Model::ModelData> LoadModel(const std::string& path) {
     auto bytes = detail::ReadFile(path);

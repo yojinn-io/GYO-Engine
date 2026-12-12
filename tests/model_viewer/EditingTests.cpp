@@ -5,6 +5,8 @@
 #include "model_viewer/Viewer.hpp"
 
 #include <filesystem>
+#include <limits>
+#include <utility>
 #include <optional>
 #include <string>
 
@@ -149,18 +151,111 @@ TEST_CASE("A document moved with its files still opens") {
     CHECK(again.MissingFiles().empty());
 }
 
-TEST_CASE("A save is refused for an event after the clip's end or a clip its model has not; nothing is written") {
+// A document whose clip of models/t.fbx has its one event at seconds.
+std::string OneEvent(const std::string& clip, const double seconds) {
+    return "{\n  \"schema\": \"gyo.model_events\",\n  \"version\": 1,\n  \"clips\": [\n    {\n"
+           "      \"model\": \"models/t.fbx\",\n      \"clip\": \"" + clip + "\",\n      \"events\": [\n"
+           "        {\n          \"seconds\": " + std::to_string(seconds) + ",\n          \"event\": \"e\"\n        }\n"
+           "      ]\n    }\n  ],\n  \"sounds\": {}\n}\n";
+}
+
+TEST_CASE("A document that does not fit its model opens with the problem told; its save is refused, nothing written") {
     const Folder folder = WithTriangle("refuse");
+    WriteText(folder.root / "late.model_events.json", OneEvent("Take", 0.5)); // the clip is 2/30 s
+    WriteText(folder.root / "other.model_events.json", OneEvent("Walk", 0.0)); // the model has no such clip
+    for (const auto& [name, where] : {std::pair{"late", "clips[0].events[0].seconds"}, std::pair{"other", "clips[0].clip"}}) {
+        CAPTURE(name);
+        Viewer viewer = MakeViewer();
+        REQUIRE(viewer.OpenDocument(Utf8(folder.root / (std::string(name) + ".model_events.json"))));
+        REQUIRE(viewer.Problems().size() == 1);
+        CHECK(viewer.Problems()[0].find(where) != std::string::npos);
+        CHECK(viewer.Clip() != nullptr); // the model's first clip is shown: the author can put it right
+        const std::string path = Utf8(folder.root / "saved.model_events.json");
+        auto saved = viewer.SaveDocumentAs(path);
+        REQUIRE_FALSE(saved);
+        CHECK(saved.error().code == ErrorCode::InvalidDocument);
+        CHECK(saved.error().detail == where);
+        CHECK_FALSE(std::filesystem::exists(path));
+    }
+}
+
+TEST_CASE("An edit is refused when the document could not hold it: an empty name, a time outside the clip") {
+    const Folder folder = WithTriangle("edit_refused");
     Viewer viewer = MakeViewer();
     REQUIRE(viewer.OpenModel(folder.model));
-    REQUIRE(viewer.AddEvent("late", 0.5)); // the clip is 2/30 s
+    // Where the refusal points (the error's detail), or the test stops when it was not refused.
+    const auto refusedAt = [](Result<std::size_t> added) {
+        REQUIRE_FALSE(added);
+        CHECK(added.error().code == ErrorCode::InvalidDocument);
+        return added.error().detail;
+    };
+    CHECK(refusedAt(viewer.AddEvent("", 0.0)) == "event.event");
+    CHECK(refusedAt(viewer.AddEvent("e", -0.5)) == "event.seconds");
+    CHECK(refusedAt(viewer.AddEvent("e", std::numeric_limits<double>::quiet_NaN())) == "event.seconds");
+    CHECK(refusedAt(viewer.AddEvent("late", 0.5)) == "event.seconds"); // the clip is 2/30 s
+    CHECK_FALSE(viewer.CanUndo());
+    REQUIRE(viewer.AddEvent("e", 0.05));
+    CHECK_FALSE(viewer.MoveEvent(0, 0.5));
+    CHECK_FALSE(viewer.RenameEvent(0, ""));
+    REQUIRE(viewer.ShownEvents());
+    CHECK(viewer.ShownEvents()->events.at(0).name == "e");
+    CHECK(viewer.ShownEvents()->events.at(0).seconds == 0.05);
+}
+
+TEST_CASE("A model opened alone shows its first clip, ready to play") {
+    const Folder folder = WithTriangle("alone");
+    Viewer viewer = MakeViewer();
+    viewer.SetLoop(false);
+    viewer.SetSpeed(0.5);
+    REQUIRE(viewer.OpenModel(folder.model));
+    REQUIRE(viewer.Clip());
+    CHECK(viewer.Clock().durationSeconds == viewer.Clip()->duration);
+    CHECK_FALSE(viewer.Clock().loop);  // the author's choices stay
+    CHECK(viewer.Clock().speed == 0.5);
+    viewer.Play();
+    viewer.Update(GYO::Engine::Time::MonotonicClock::now(), 0.02);
+    CHECK(viewer.Clock().seconds > 0.0);
+}
+
+TEST_CASE("One file is one path however it is named") {
+    const Folder folder = WithTriangle("one_path");
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenModel(folder.model));
+    REQUIRE(viewer.AddEvent("step", 0.05));
     const std::string path = Utf8(folder.root / "t.model_events.json");
-    auto saved = viewer.SaveDocumentAs(path);
+    REQUIRE(viewer.SaveDocumentAs(path));
+    // The same model again, by a path with "." and "..": the clip's events are still the ones shown.
+    REQUIRE(viewer.OpenModel(Utf8(folder.root / "models" / "." / ".." / "models" / "t.fbx")));
+    CHECK(viewer.ModelPath() == folder.model);
+    REQUIRE(viewer.ShownEvents());
+    REQUIRE(viewer.AddEvent("again", 0.06));
+    CHECK(viewer.Events().clips.size() == 1);
+    CHECK(viewer.SaveDocument());
+}
+
+TEST_CASE("A model that did not load is read again once it is put right") {
+    const Folder folder = WithTriangle("put_right");
+    const auto bad = folder.root / "models" / "later.fbx";
+    WriteText(bad, "not an fbx");
+    Viewer viewer = MakeViewer();
+    REQUIRE_FALSE(viewer.OpenModel(Utf8(bad)));
+    std::filesystem::copy_file(kTriangle, bad, std::filesystem::copy_options::overwrite_existing);
+    REQUIRE(viewer.OpenModel(Utf8(bad)));
+    CHECK(viewer.Clip() != nullptr);
+    // Opened again, it is read again: a file broken since does not open from what was read before.
+    WriteText(bad, "not an fbx");
+    CHECK_FALSE(viewer.OpenModel(Utf8(bad)));
+}
+
+TEST_CASE("A document's name ends in .model_events.json") {
+    const Folder folder = WithTriangle("suffix");
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenModel(folder.model));
+    REQUIRE(viewer.AddEvent("step", 0.05));
+    auto saved = viewer.SaveDocumentAs(Utf8(folder.root / "t.json"));
     REQUIRE_FALSE(saved);
     CHECK(saved.error().code == ErrorCode::InvalidDocument);
-    CHECK(saved.error().detail == "clips[0].events[0].seconds");
-    CHECK_FALSE(std::filesystem::exists(path));
-    CHECK(viewer.Unsaved());
+    CHECK_FALSE(std::filesystem::exists(folder.root / "t.json"));
 }
 
 TEST_CASE("A model that is not there does not stop a save; the file is told as missing") {
@@ -219,7 +314,11 @@ TEST_CASE("A sound the document cannot hold is refused before it is set") {
     REQUIRE_FALSE(set);
     CHECK(set.error().code == ErrorCode::InvalidDocument);
     CHECK(viewer.Events().sounds.empty());
-    REQUIRE(viewer.SetSound("e", {.sound = "/assets/a.wav", .gain = 1.0}));
+    REQUIRE(viewer.SetSound("e", {.sound = "/assets/a.wav", .gain = 0.8}));
     CHECK(viewer.Events().sounds.size() == 1);
     CHECK(viewer.MissingFiles().size() == 1);
+    // The same sound again is no step: one undo takes the sound away.
+    REQUIRE(viewer.SetSound("e", {.sound = "/assets/a.wav", .gain = 0.8}));
+    REQUIRE(viewer.Undo());
+    CHECK(viewer.Events().sounds.empty());
 }

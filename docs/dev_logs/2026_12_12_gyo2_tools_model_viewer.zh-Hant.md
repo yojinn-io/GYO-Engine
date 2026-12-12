@@ -38,6 +38,7 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 - 排版：存檔用 `Json::Writer` 縮排 2、每個物件都展開；宣告的例子把事件壓成一行。讀的一方不依賴排版（第 7.7.3 節已補）。
 - 骨架：M-5 寫「畫細方塊」；實作畫節點的點和接到父節點的線，疊在預覽圖上（ImGui 的 draw list，不另加 `Mesh3d`）。
+- CLI：第 7.7.5 節寫 `info --model <檔>`、`roundtrip --events <檔>`；實作照 audio_editor 的 shell 寫法，收位置參數 `info <檔>`、`roundtrip <檔>`，由副檔名判斷是模型還是中間文件。
 - 預覽相機的 orbit 從 voxel_map_editor 的 `OrbitView` 複製一份精簡版（只有轉與縮放）。工具之間不互相依賴；要不要放進 `imgui_tool_window` 是第三個使用者出現時再判的事，見〈後續〉。
 
 ## 停止條件
@@ -46,9 +47,58 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - 沒改 Engine 的公開介面，也沒改 `imgui_tool_window`。
 - 時間：本會話的牆鐘時間從核准（18:43）起算。
 
+## 審查與修正
+
+兩份審查都以 `bdd9e824e` 為對象：
+
+- 設計審查：Opus／high，`general-purpose`，只讀。
+- 純粹 Code Review：Fable／high，`pure-code-reviewer`，只給範圍。
+
+兩份都沒有 blocker。改到中間文件規則的三件寫成宣告修訂 4，交主會話核准；那三件在核准前不實作。其餘照下表處理。編號：「設」是設計審查，「純」是純粹 Code Review。
+
+| 指出的 | 處理 |
+|---|---|
+| 設 1、純 2：單獨開模型時沒選 clip，長度是 0，播不動；衍生狀態靠各方法自己挑著刷新 | 修。`OpenModel` 經 `SelectClip`，迴圈與速度保留；所有變更後都呼叫同一個 `Refresh()`。測試：〈A model opened alone…〉 |
+| 設 2：路徑沒統一，同一個模型被當成兩個，存不了檔 | 修。收到的路徑都經 `NormalPath`（`References.hpp`），轉成和 `ResolveReference` 同一種寫法。測試：〈One file is one path…〉。Windows 上大小寫不同的寫法仍算兩個（見〈後續〉） |
+| 設 3、純 5：GUI 用指標比較判斷模型換了沒，而且每次換模型都整份複製 | 修。`Viewer::Model()`、`DrawnModel()` 回傳 `shared_ptr`；預覽與鏡頭持有同一份，不再複製 |
+| 設 4、純 7：聲音草稿用 float，原樣按 Set sound 也會改值、多一步 undo | 修。草稿改成 double（`InputDouble`、`SliderScalar`）；值相同時，`EventHistory::SetSound` 本來就不記成一步。測試：〈A sound the document cannot hold…〉的最後一段 |
+| 設 5：sync 比事件秒數長的聲音，從頭播放時被丟掉（遊戲會從中途接上） | 修。`SoundPlayback` 改寫：只送 horizon 內到期的聲音，和遊戲的 lookahead 一樣。開始一段播放時，那一輪裡開始點在它之前的聲音，從中途接上（同 `StartOf`）；跳轉進中段才套 lateness。測試：〈A sound that starts before the clip…〉 |
+| 設 6：開檔時不對照模型 | 開檔時只標出（`Problems()`），存檔時拒絕：修訂 4 (b)，待核准。實作先照 (b) 做，因為不改格式 |
+| 設 7、純 12（`..` 超過根）：格式規則不夠細 | 修訂 4 (c)，待核准，未實作 |
+| 設 8：核准後改了格式規則，沒標修訂 | 修訂 4 (a) 追認，待核准 |
+| 純 1：一個型別同時代表兩種路徑形態；「哪些欄位是路徑」寫了三份 | 修一半。`ForEachPath`（`ModelEvents.hpp`）是路徑欄位唯一的列舉處；`CheckEvent`、`CheckEventSound` 是元素層級的檢查，拿掉了假文件 `alone`。沒拆成兩個型別，理由見〈後續〉 |
+| 純 3：錯誤與狀態訊息走兩條路，回覆的文字可能是舊的 | 修。拿掉 `Viewer::Status()`；每個操作自己寫回覆，加上找不到的檔與問題數（`Notes`）；GUI 的狀態列顯示最後一個操作的回覆或拒絕 |
+| 純 4：值在什麼時候檢查不一致（事件存檔時才查、聲音當場查） | 修。事件也當場查（`CheckEvent`、在 clip 長度內）。測試：〈An edit is refused…〉 |
+| 純 6、設 nit：模型讀失敗的結果被記住 | 修。`ModelCache` 只記讀成功的；作者再開同一個檔時一律重讀（`Reload`）。不用 `FileStamp` 自動判斷，因為它要讀整個檔算 hash，每次編輯都會重讀 FBX。測試：〈A model that did not load is read again…〉 |
+| 純 7：改名欄與選取不同步；聲音草稿每格被蓋回 | 修。GUI 的 `Select()` 同時設定選取、改名欄與聲音草稿 |
+| 純 8：`Viewer` 職責太多 | 修一部分。`DialogFor` 搬到 GUI；`ClassifyPath` 與檔名後綴搬到 `Files.hpp`；`ModelCache` 與 `CheckAgainstModels` 搬到 `Models.hpp`；core 不再連 `GYO::Window`；停止聲音用最後一次 `Update` 的時間。沒拆成 session 與 preview，見〈後續〉 |
+| 純 9、設 nit：`ModelEventsText` 失敗時回空字串；`roundtrip` 不一致時回 0 | 修。改回傳 `Result<std::string>`；`roundtrip` 不一致時回 4（CLI 測試 `roundtrip_other_layout`） |
+| 純 10：聲音的 wrap 靠外部推斷；`LeadRounds` 沒有上限；回到靜止姿勢時聲音不停 | 修。由 course 的起點與時鐘推算該在的位置，不再用 wrapped；每次更新最多送 `mostPerUpdate` 個（mixer 的佇列）；長度是 0 時一律停。測試：〈However far a sound leads…〉〈…the rest pose stops〉 |
+| 純 11：操作名稱與參數名稱散在各處；`Find` 沒檢查；`ExitCode` 用了 `default` | 修。名稱集中在 `Operations.hpp` 的 `op::`、`key::`；`Find` 找不到時回用法錯；`ExitCode` 逐一列出 |
+| 純 13：寫死的值 | 取樣率改用 `Audio::kSampleRate`；檔名後綴改用常數；`group` 的說明不提遊戲。版面數字與顏色沒改 |
+| 純 14：重複程式 | `At()`（錯誤前面加位置）一處；`Exists` 只剩 Commands 與 Viewer 各一個小包裝 |
+| 純 15、設（測試）：GUI 測試沒驗「有沒存的改動時不關」，也沒驗 mesh 數目 | 補。測試從 `src/gui/ViewerAccess.hpp` 取得 viewer，照 voxel 的 `SessionOf` 做法；加上「沒存時不關」「每個 mesh 一個 draw」「換模型後換掉 entity」 |
+| 設 nit：New／Open 不問就丟掉沒存的改動 | 不改。audio_editor 也只在關窗時問（`imgui_tool_window` 的 `CloseGuard`） |
+| 設 nit：骨架不是 M-5 的細方塊 | 已記在〈和宣告不同的地方〉 |
+| 設（測試）：第 7.7.5 節的「只有骨架的模型」GUI 案例 | 沒做：沒有只有骨架的 FBX fixture，也不能自己做一個 |
+
+本批自己寫的測試，以下因為 API 或作法改了而改寫；判定的性質不變：
+
+- 〈A save is refused for an event after the clip's end…〉：事件現在加的時候就被拒，沒辦法再經 `AddEvent` 做出超過長度的事件。改成從檔案開一份對不上模型的文件（開得了、`Problems()` 有一條），再確認存檔被拒、沒寫檔。加上「模型沒有這個 clip」的情形。
+- 〈-0.0 keeps its sign…〉：`ModelEventsText` 改回 `Result`，原本的 `.empty()` 改成檢查錯誤碼。
+- `SoundPlayback` 的兩個測試：API 改了（`SoundSchedule`、`PlaybackClock`、`SoundTiming`），聲音也改成進入 horizon 才送，所以改寫成多次 `Update`；「一輪送一次」「跳轉重來、太晚不送」「迴圈提前送」「暫停停、clamp 到底不停」都保留。
+- 突變：`tools-model-gain-range` 的 `find` 跟著變數名改；`tools-model-missing-file-refused` 跟著程式搬到 `Models.cpp`。兩條的替換與 `expect` 都沒改。
+
+新增 6 條突變，每條守一項上面的修正：`tools-model-open-model-no-clip`、`-path-not-normal`、`-leading-sound-dropped`、`-model-not-reread`、`-edit-past-end`、`-roundtrip-layout-accepted`。
+
 ## 驗證
 
-（審查與 L1 之後補）
+審查修正後（修訂 4 (c) 之前），本機 macOS arm64：
+
+- `ctest -R "gyo_model_viewer|naming"`：gui 變體 5/5、cli 變體 4/4 通過。doctest：`gyo_model_viewer_tests` 46 個 case、471 個斷言；`gyo_model_viewer_gui_tests` 4 個 case、57 個斷言。
+- 突變（`build/target/_build/model-cli`）：18/18 killed。證據：主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/mutations-review-fixes.log`。`tools-model-roundtrip-layout-accepted` 跑 CLI 測試腳本，要用 cli 變體的建置目錄；只在 darwin／linux 跑。
+
+（修訂 4 (c) 與 L1 之後補）
 
 ## 改判定的檢證：兩條突變的 `expect`
 
@@ -92,3 +142,12 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 ## 後續
 
 - 預覽的 orbit 相機：voxel_map_editor 與 model_viewer 各有一份；ui_editor（T4）也要時，再判要不要放進 `imgui_tool_window`。
+- 修訂 4 (c)：核准後實作（路徑段的規則、`..` 超過根、`clips`／`sounds` 必填、`(model, clip)` 以字串比對、`-0` 當 0），並轉給 AssetBuilder 卡。
+- 審查指出、本批沒做的：
+  - `Viewer` 拆成文件 session 與預覽兩部分（純 8）。現在的 `Refresh()` 已把衍生狀態收在一處，拆分是結構整理，不改行為。
+  - 中間文件的兩種路徑形態（檔內的相對、記憶體裡的絕對）用兩個型別表示（純 1）。現在由 `ForEachPath` 一處列舉、讀寫時轉換。
+  - 路徑的文法（分隔字元、磁碟代號）放進 OS 層（純 12）：要改 Engine，是本批的停止條件，不在這批做。
+  - Windows 上大小寫不同的路徑仍算兩個（設 2）：要 OS 層的路徑比較才能做對，同上。
+  - `ViewerWindow.cpp` 太長，可拆面板（純 8）。
+  - New／Open 不問就丟掉沒存的改動：和 audio_editor 一起，在 `imgui_tool_window` 層處理比較一致。
+  - 聲音時間的預期值是照遊戲的算式寫在測試裡（純 15）：遊戲的算式改了，測試不會自動跟著改；這是兩邊各自持有知識、以測試對齊的做法（工具與遊戲只以資料交接）。

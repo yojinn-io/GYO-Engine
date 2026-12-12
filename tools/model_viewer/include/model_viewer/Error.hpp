@@ -35,6 +35,12 @@ enum class ErrorCode : std::uint8_t {
 }
 
 using Error = GYO::Engine::Base::Error<ErrorCode>;
+
+// The error with where it happened (a file, a member) put before its detail.
+[[nodiscard]] inline Error At(std::string_view where, Error error) {
+    error.detail = std::string(where) + ": " + error.detail;
+    return error;
+}
 static_assert(GYO::Engine::Base::CodedError<Error>);
 
 template <class T>

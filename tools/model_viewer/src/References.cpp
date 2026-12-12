@@ -81,24 +81,16 @@ Result<AbsolutePath> MadeAbsolute(const std::string_view path) {
     return Split(*absolute);
 }
 
-// Every path of the document through convert; the first error stops it.
+// Every path of the document through convert (ForEachPath); the first error stops it, with where it is.
 template <class Convert>
 Result<ModelEvents> WithPaths(ModelEvents events, Convert&& convert) {
-    const auto apply = [&](std::string& path) -> Result<void> {
+    auto done = ForEachPath(events, [&](std::string& path, const std::string& where) -> Result<void> {
         auto converted = convert(path);
-        if (!converted) return Base::Err(std::move(converted).error());
+        if (!converted) return Base::Err(At(where, std::move(converted).error()));
         path = std::move(converted).value();
         return {};
-    };
-    if (events.previewMesh) {
-        if (auto done = apply(*events.previewMesh); !done) return Base::Err(std::move(done).error());
-    }
-    for (ClipEvents& clip : events.clips) {
-        if (auto done = apply(clip.model); !done) return Base::Err(std::move(done).error());
-    }
-    for (NamedSound& named : events.sounds) {
-        if (auto done = apply(named.sound.sound); !done) return Base::Err(std::move(done).error());
-    }
+    });
+    if (!done) return Base::Err(std::move(done).error());
     return events;
 }
 
@@ -111,6 +103,12 @@ Result<void> CheckReference(const std::string_view reference) {
     const bool drive = reference.size() >= 2 && reference[1] == ':';
     if (reference.front() == '/' || drive) return Base::Err(BadReference("an absolute path", reference));
     return {};
+}
+
+Result<std::string> NormalPath(const std::string_view path) {
+    auto absolute = MadeAbsolute(path);
+    if (!absolute) return Base::Err(std::move(absolute).error());
+    return Join(*absolute);
 }
 
 Result<std::string> ReferenceTo(const std::string_view document, const std::string_view file) {

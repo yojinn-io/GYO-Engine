@@ -42,7 +42,7 @@ std::string DetailOf(const std::string& text) {
 
 // The sample's text with one piece replaced.
 std::string SampleWith(const std::string& from, const std::string& to) {
-    std::string text = ModelEventsText(Sample());
+    std::string text = *ModelEventsText(Sample());
     const auto at = text.find(from);
     REQUIRE(at != std::string::npos);
     return text.replace(at, from.size(), to);
@@ -52,7 +52,7 @@ std::string SampleWith(const std::string& from, const std::string& to) {
 
 TEST_CASE("A document reads back as written, every number bit for bit") {
     const ModelEvents events = Sample();
-    const std::string text = ModelEventsText(events);
+    const std::string text = *ModelEventsText(events);
     auto parsed = ParseModelEvents(text);
     REQUIRE(parsed);
     CHECK(*parsed == events);
@@ -68,18 +68,20 @@ TEST_CASE("The fixture in the viewer's layout comes back byte for byte") {
     const std::string text = ReadText(kFixtures / "nailer_v2.model_events.json");
     auto parsed = ParseModelEvents(text);
     REQUIRE(parsed);
-    CHECK(ModelEventsText(*parsed) == text);
+    CHECK(*ModelEventsText(*parsed) == text);
     CHECK(*parsed == Sample());
 }
 
 TEST_CASE("-0.0 keeps its sign; a number JSON has no text for is not written") {
     ModelEvents events = Sample();
     events.clips[0].events[0].seconds = -0.0;
-    auto parsed = ParseModelEvents(ModelEventsText(events));
+    auto parsed = ParseModelEvents(*ModelEventsText(events));
     REQUIRE(parsed);
     CHECK(std::signbit(parsed->clips[0].events[0].seconds));
     events.clips[0].events[0].seconds = std::numeric_limits<double>::quiet_NaN();
-    CHECK(ModelEventsText(events).empty());
+    auto written = ModelEventsText(events);
+    REQUIRE_FALSE(written);
+    CHECK(written.error().code == ErrorCode::InvalidDocument);
 }
 
 TEST_CASE("Another format, version or member is refused") {

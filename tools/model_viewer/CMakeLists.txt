@@ -9,6 +9,7 @@ add_library(gyo_model_viewer_core STATIC
     src/FileAccess.cpp
     src/Files.cpp
     src/ModelEvents.cpp
+    src/Models.cpp
     src/Operations.cpp
     src/Playback.cpp
     src/References.cpp
@@ -18,7 +19,7 @@ add_library(gyo_model_viewer_core STATIC
 target_include_directories(gyo_model_viewer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_model_viewer_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_model_viewer_core
-    PUBLIC GYO::Base GYO::Model GYO::Audio GYO::Time GYO::Window GYO::IO GYO::Shell
+    PUBLIC GYO::Base GYO::Model GYO::Audio GYO::Time GYO::IO GYO::Shell
     PRIVATE GYO::Asset GYO::Json GYO::OS
 )
 
@@ -35,7 +36,7 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     target_include_directories(gyo_model_viewer_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(gyo_model_viewer_gui
         PUBLIC gyo_model_viewer_core GYO::Orchestration
-        PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel GYO::Camera GYO::Render GYO::Transform GYO::Json)
+        PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel GYO::Camera GYO::Render GYO::Transform GYO::Json GYO::Window)
     target_sources(gyo_model_viewer PRIVATE src/gui/RunViewer.cpp)
     target_compile_definitions(gyo_model_viewer PRIVATE GYO_MODEL_VIEWER_GUI=1)
     target_link_libraries(gyo_model_viewer PRIVATE gyo_model_viewer_gui GYO::SDLAudio)

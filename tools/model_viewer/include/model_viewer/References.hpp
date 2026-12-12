@@ -13,6 +13,10 @@ namespace model_viewer {
 // InvalidReference for an empty path, an absolute one, or one with a '\'.
 [[nodiscard]] Result<void> CheckReference(std::string_view reference);
 
+// The path as the viewer holds a file it edits: absolute, with '/', '.' and '..' taken out (the form ResolveReference
+// gives), so one file has one path whichever way it was named. ReadFailed when it cannot be made absolute.
+[[nodiscard]] Result<std::string> NormalPath(std::string_view path);
+
 // The path of file relative to the folder of document, '.' and '..' taken out where the folders meet. Both paths are
 // made absolute first. InvalidReference when there is no relative path from one to the other (another drive or
 // share on Windows); ReadFailed when a path cannot be made absolute.

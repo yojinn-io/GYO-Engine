@@ -48,8 +48,8 @@
     "tools-port-declaration 7.7.6 T3"
    ],
    "file": "tools/model_viewer/src/ModelEvents.cpp",
-   "find": "gain < 0.0 || gain > kMaxGain)",
-   "replace": "gain < 0.0 || gain > kMaxGain * 2.0)",
+   "find": "sound.gain < 0.0 || sound.gain > kMaxGain)",
+   "replace": "sound.gain < 0.0 || sound.gain > kMaxGain * 2.0)",
    "target": "gyo_model_viewer_tests",
    "cases": "*rules of a document on its own*",
    "expect": "CHECK\\( refused\\(events\\) == \"sounds\\.magazine_in\\.gain\" \\) THREW"
@@ -99,7 +99,7 @@
    "guards": [
     "tools-port-declaration 7.7.6 T3"
    ],
-   "file": "tools/model_viewer/src/Viewer.cpp",
+   "file": "tools/model_viewer/src/Models.cpp",
    "find": "if (!entry.model) continue;",
    "replace": "if (!entry.model) return Base::Err(InvalidDocument(\"no model\", clip.model));",
    "target": "gyo_model_viewer_tests",
@@ -157,6 +157,97 @@
    "target": "gyo_model_viewer_tests",
    "cases": "*changed by someone else*",
    "expect": "REQUIRE_FALSE\\( saved \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-open-model-no-clip",
+   "what": "a model opened alone has its first clip marked without its duration and schedule",
+   "guards": [
+    "tools-port-declaration 7.7 revision-4 fixes (design review: OpenModel)"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "SelectClip(model_ && !model_->clips.empty() ? std::optional<std::size_t>(0) : std::nullopt);",
+   "replace": "clip_ = model_ && !model_->clips.empty() ? std::optional<std::size_t>(0) : std::nullopt;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*opened alone*",
+   "expect": "CHECK\\( viewer\\.Clock\\(\\)\\.durationSeconds == viewer\\.Clip\\(\\)->duration \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-path-not-normal",
+   "what": "a model is held by the path given, so one file may be two paths",
+   "guards": [
+    "tools-port-declaration 7.7 revision-4 fixes (design review: paths)"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "Result<void> Viewer::OpenModel(const std::string& given) {\n    auto path = NormalPath(given);",
+   "replace": "Result<void> Viewer::OpenModel(const std::string& given) {\n    Result<std::string> path = given;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*one path however*",
+   "expect": "CHECK\\( viewer\\.ModelPath\\(\\) == folder\\.model \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-leading-sound-dropped",
+   "what": "a sound that starts before the round it plays in is not joined (the game's StartOf joins it)",
+   "guards": [
+    "tools-port-declaration 7.7.2 M-9"
+   ],
+   "file": "tools/model_viewer/src/Sounds.cpp",
+   "find": "const double first = std::max(offset, 0.0);",
+   "replace": "const double first = offset;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*starts before the clip*",
+   "expect": "REQUIRE\\( sink\\.plays\\.size\\(\\) == 1 \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-model-not-reread",
+   "what": "a model opened again is taken from what was read before",
+   "guards": [
+    "tools-port-declaration 7.7 revision-4 fixes (pure review: the cache)"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "ModelCache::Entry entry = models_.Reload(modelPath_);",
+   "replace": "ModelCache::Entry entry = models_.Get(modelPath_);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*put right*",
+   "expect": "CHECK_FALSE\\( viewer\\.OpenModel\\(Utf8\\(bad\\)\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-edit-past-end",
+   "what": "an event may be added or moved past the clip's end",
+   "guards": [
+    "tools-port-declaration 7.7 revision-4 fixes (pure review: when values are checked)"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "if (seconds > Clip()->duration) return",
+   "replace": "if (seconds > Clip()->duration * 100.0) return",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*could not hold it*",
+   "expect": "REQUIRE_FALSE\\( added \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-roundtrip-layout-accepted",
+   "what": "roundtrip succeeds when the text written differs (the cli variant: run with --build-dir build/target/_build/<cli build>)",
+   "guards": [
+    "tools-port-declaration 7.7.5 (CLI roundtrip byte for byte)"
+   ],
+   "file": "tools/model_viewer/src/Commands.cpp",
+   "find": "if (*written != document->text) {",
+   "replace": "if (false) {",
+   "target": "gyo_model_viewer",
+   "command": [
+    "{cmake}",
+    "-DVIEWER={build}/../../_tools/model_viewer/bin/gyo_model_viewer",
+    "-DWORK={build}/model-mutation-cli",
+    "-DFIXTURES=tests/model_viewer/fixtures",
+    "-DGUI=false",
+    "-P",
+    "tests/model_viewer/CliTests.cmake"
+   ],
+   "expect": "roundtrip_other_layout: expected 4, got 0",
+   "timeout": 300,
+   "platforms": [
+    "darwin",
+    "linux"
+   ]
   }
  ]
 }

@@ -33,6 +33,8 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         GYO::ImguiRender gyo_test_support doctest::doctest)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_model_viewer_gui_tests MODULES mesh_render)
+    # The window's state, as the window's operations change it (src/gui/ViewerAccess.hpp).
+    target_include_directories(gyo_model_viewer_gui_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tools/model_viewer/src")
     target_compile_definitions(gyo_model_viewer_gui_tests PRIVATE
         GYO_MODEL_VIEWER_FIXTURES="${_gyo_model_viewer_fixtures}"
         GYO_MODEL_VIEWER_WORK="${CMAKE_CURRENT_BINARY_DIR}/gui-work")

@@ -35,14 +35,6 @@ std::string At(const std::string& where, const std::string_view member) { return
 
 std::string At(const std::string& where, const std::size_t index) { return where + "[" + std::to_string(index) + "]"; }
 
-Result<void> CheckPath(const std::string_view path, const std::string& where) {
-    if (auto checked = CheckReference(path); !checked) {
-        Error error = std::move(checked).error();
-        error.detail = where + ": " + error.detail;
-        return Base::Err(std::move(error));
-    }
-    return {};
-}
 
 // ---- reading
 
@@ -193,14 +185,35 @@ bool operator==(const ModelEvents& left, const ModelEvents& right) noexcept {
            std::equal(left.sounds.begin(), left.sounds.end(), right.sounds.begin(), right.sounds.end(), sameSound);
 }
 
-Result<void> CheckModelEvents(const ModelEvents& events) {
-    if (events.previewMesh) {
-        if (auto checked = CheckPath(*events.previewMesh, "preview_mesh"); !checked) return checked;
+Result<void> CheckEvent(const Event& event, const std::string& where) {
+    if (!Seconds(event.seconds)) {
+        return Base::Err(Invalid("not a finite number of seconds at or after 0", At(where, "seconds")));
     }
+    if (event.name.empty()) return Base::Err(Invalid("an empty event name", At(where, "event")));
+    return {};
+}
+
+Result<void> CheckEventSound(const std::string_view event, const EventSound& sound, const std::string& where) {
+    if (event.empty()) return Base::Err(Invalid("an empty event name", where));
+    if (sound.syncSeconds && !Seconds(*sound.syncSeconds)) {
+        return Base::Err(Invalid("not a finite number of seconds at or after 0", At(where, "sync_seconds")));
+    }
+    if (!std::isfinite(sound.gain) || sound.gain < 0.0 || sound.gain > kMaxGain) {
+        return Base::Err(Invalid("a gain below 0 or above what the mixer plays", At(where, "gain")));
+    }
+    if (sound.group && sound.group->empty()) return Base::Err(Invalid("an empty group", At(where, "group")));
+    return {};
+}
+
+Result<void> CheckModelEvents(const ModelEvents& events) {
+    const auto paths = ForEachPath(events, [](const std::string& path, const std::string& where) -> Result<void> {
+        if (auto checked = CheckReference(path); !checked) return Base::Err(At(where, std::move(checked).error()));
+        return {};
+    });
+    if (!paths) return paths;
     for (std::size_t c = 0; c < events.clips.size(); ++c) {
         const ClipEvents& clip = events.clips[c];
         const std::string where = At("clips", c);
-        if (auto checked = CheckPath(clip.model, At(where, "model")); !checked) return checked;
         if (clip.clip.empty()) return Base::Err(Invalid("an empty clip name", At(where, "clip")));
         if (events.FindClip(clip.model, clip.clip) != &clip) {
             return Base::Err(Invalid("the model's clip has an entry before", where));
@@ -209,35 +222,21 @@ Result<void> CheckModelEvents(const ModelEvents& events) {
         for (std::size_t e = 0; e < clip.events.size(); ++e) {
             const Event& event = clip.events[e];
             const std::string eventAt = At(At(where, "events"), e);
-            if (!Seconds(event.seconds)) {
-                return Base::Err(Invalid("not a finite number of seconds at or after 0", At(eventAt, "seconds")));
-            }
+            if (auto checked = CheckEvent(event, eventAt); !checked) return checked;
             if (e > 0 && event.seconds < clip.events[e - 1].seconds) {
                 return Base::Err(Invalid("before the event above it", At(eventAt, "seconds")));
             }
-            if (event.name.empty()) return Base::Err(Invalid("an empty event name", At(eventAt, "event")));
         }
     }
     for (const NamedSound& named : events.sounds) {
         const std::string where = At(std::string("sounds"), named.event);
-        if (named.event.empty()) return Base::Err(Invalid("an empty event name", where));
+        if (auto checked = CheckEventSound(named.event, named.sound, where); !checked) return checked;
         if (events.FindSound(named.event) != &named) return Base::Err(Invalid("the event has a sound before", where));
-        if (auto checked = CheckPath(named.sound.sound, At(where, "sound")); !checked) return checked;
-        if (named.sound.syncSeconds && !Seconds(*named.sound.syncSeconds)) {
-            return Base::Err(Invalid("not a finite number of seconds at or after 0", At(where, "sync_seconds")));
-        }
-        const double gain = named.sound.gain;
-        if (!std::isfinite(gain) || gain < 0.0 || gain > kMaxGain) {
-            return Base::Err(Invalid("a gain below 0 or above what the mixer plays", At(where, "gain")));
-        }
-        if (named.sound.group && named.sound.group->empty()) {
-            return Base::Err(Invalid("an empty group", At(where, "group")));
-        }
     }
     return {};
 }
 
-std::string ModelEventsText(const ModelEvents& events) {
+Result<std::string> ModelEventsText(const ModelEvents& events) {
     std::string text;
     Json::Writer writer(text, {.indent = 2});
     writer.BeginObject();
@@ -261,7 +260,9 @@ std::string ModelEventsText(const ModelEvents& events) {
     }
     writer.EndObject();
     writer.EndObject();
-    if (!writer.Finish()) return {};
+    if (auto finished = writer.Finish(); !finished) {
+        return Base::Err(Invalid("the document cannot be written", Base::Describe(finished.error())));
+    }
     return text + "\n";
 }
 
