@@ -546,8 +546,8 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 
 | # | 變動 |
 |---|---|
-| F-6 | **改成 F-6′**：「AssetBuilder 的對齊測試（輸出用遊戲的 `ParseItem` 讀回）連不連遊戲的函式庫；要不要登記到 `docs/cross-component-rules.md`」——觸發：AssetBuilder 開卡時（feature-lines 工具線「待開卡：AssetBuilder」）。原本的「#502 合併後圖書管理員判」不再需要：這張卡不再連遊戲 |
+| F-6 | **改成 F-6′**：「AssetBuilder 的對齊測試（輸出用遊戲的 `ParseItem` 讀回）連不連遊戲的函式庫；要不要登記到 `docs/cross-component-rules.md`」——觸發：AssetBuilder 開卡時。原本的「#502 合併後圖書管理員判」不再需要：這張卡不再連遊戲。**12-12 已定**（`-1212-approve-508-ab-core-start`）：AssetBuilder 的對齊測試只在選了遊戲時建、連 `object_fps_pvp_logic`、不登記 CCR |
 | F-5 | 觸發改成：讓 `item.json` 升版的卡合併後，先改第 16.3 節的對應表與 AssetBuilder；中間文件要不要加欄位（升 `gyo.item_db` 版本）由那時判。工具不再有會自然變紅的讀回測試 |
 | F-7 | 不變（刪除不列引用者）。補：引用者壞掉的時機從「存檔後」變成「AssetBuilder 匯入後」 |
 | F-8（新） | AssetBuilder 開卡時把第 16.2～16.4 節抄進它的宣告（對應表、檢查右欄、IE-6′ 的對照例）——觸發：AssetBuilder 開卡（已在 feature-lines 的待開卡；這一項是提醒那張卡要帶的東西） |
-| F-9（新） | 作者的中間文件放哪（內容資料夾裡和遊戲輸出並排，還是另一個來源資料夾）——AssetBuilder 開卡時和 T3 的 `.model_events.json` 一起定。在那之前這張卡**不在 `assets/` 放中間文件**：出貨的 `item.json` 仍由作者手改，放一份中間文件會變成兩個出處 |
+| F-9（新） | ~~作者的中間文件放哪~~ **已定**（使用者 12-12，AssetBuilder Q-AB-2＝A，HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`）：中間文件放在它產生的遊戲資料旁，也就是 `assets/<遊戲>/`，部署時由組裝排除；T3 的 `.model_events.json` 同一條。物品的就是 `assets/object_fps_pvp/items/` 底下、和 `items.json` 並排（第 16.2 節的例子正是這個位置，`weapon` 寫 `../weapons/…`）。**這張卡仍不放出貨的中間文件**：把出貨資料改成中間文件、改由 AssetBuilder 產生遊戲資料，是 AssetBuilder 的 AB-adopt（等 #501、#502 合併）；這張卡只交 fixture 裡的對照例（第 16.5 節）。在 AB-adopt 之前出貨的 `item.json` 仍由作者手改，不會有兩個出處 |
