@@ -90,6 +90,7 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 - 本機 `core` preset 全部建置；`ctest -L cpu` **297/297**（`ctest-cpu-2.txt`）。
 - `test` preset：`object_fps_pvp.client` 4 段、`gateway_client`（`network:`、`network-room:`）**5/5**（`ctest-client-2.txt`）。
 - L1 第一次（手動 dispatch，run 48994628034，`7026d9b59`）：三個平台的建置與測試都通過。但 linux-x64 與 macos-arm64 的 warning gate 擋下一個新警告：`UiContractTests.cpp:157` 的 `-Wmissing-field-initializers`，`UiButtonColors` 多了 `hovered`，測試的大括號初始化只給三個欄位。本機的 Apple clang 不開這個警告，沒看到。改成指定初始化子。
+- L1 第二次（手動 dispatch，run 49003720312，`c3459777c`）：linux-x64、windows-x64、macos-arm64、CI gate **都通過**。
 
 ### 不修，有理由（合併前核准頁列出）
 
