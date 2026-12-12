@@ -13,6 +13,8 @@
 
 修訂 1（2026-12-12）：照主會話追加的 brief（gyo2 `9aacfaa95`，批次表〈後續的觸發與開卡〉）把第 10.3 節改成「待開卡清單」，每項寫 PR 號碼、批次代號或檔名形式的觸發條件；內容不變，Q1 選 B 時的殘留也列進去。
 
+修訂 2（2026-12-12）：第 10.3 節兩項的觸發條件照主會話登記的寫法（gyo2 `db41337d7`）；dev_log 行號更正為第 111 行。
+
 ---
 
 ## 0. 結論先講
@@ -197,7 +199,7 @@ using PlayerBundle = /* PlayerParts 的 tuple 型別換成 K::Bundle<…> */;
 再搜一次〈後續小事〉補漏：
 
 - 「I4-search 的測試缺口」（Client 層看自己放進去的件）：不動 Client 可見性，**不做**。
-- I4-search 純淨 Code Review 第 10、13 點的「測試的 `Session` 參數過多、`SearchBudget` 的情境分支」：dev_log 寫「測試結構另記」，但**〈後續小事〉沒有這一列**（只在 dev_log 第 112 行）。本卡不碰 `Session`、`SearchBudget`，**不做**；轉主會話判斷要不要登記（第 10.3 節）。
+- I4-search 純淨 Code Review 第 10、13 點的「測試的 `Session` 參數過多、`SearchBudget` 的情境分支」：dev_log 寫「測試結構另記」，但**〈後續小事〉當時沒有這一列**（只在 dev_log 第 111 行；主會話 2026-12-12 已登記，gyo2 `db41337d7`）。本卡不碰 `Session`、`SearchBudget`，**不做**；轉主會話判斷要不要登記（第 10.3 節）。
 - 其他列都和玩家生成、測試 fixture 無關。
 
 ---
@@ -282,8 +284,8 @@ I4-ui #474：`PvpWorld.cpp` 不同段，不需要排先後。
 | 項目 | 出處 | 觸發條件 |
 |---|---|---|
 | `LoneMatch`（`tests/object_fps_pvp/world/WorldTests.cpp`）與 `InventoryTests.cpp` 的 `ItemMatch` 改用 `PlayedMatch`（**只在 Q1 選 B 時**；選 A 時本卡做，這列不成立） | 本份第 10.1 節 Q1 | #503 合併後；或下一次動 `tests/object_fps_pvp/world/WorldTests.cpp`、`tests/object_fps_pvp/world/InventoryTests.cpp` 的 fixture 的批 |
-| I4-search 純淨 Code Review 第 10、13 點：測試的 `Session` 參數過多、`SearchBudget` 的情境分支（只在 I4-search dev_log 第 112 行「測試結構另記」，〈後續小事〉沒有登記） | I4-search #475 dev_log | 下一次動 `tests/object_fps_pvp/world/WorldTestSupport.hpp` 的 `Session`，或 `tests/object_fps_pvp/SearchBudget.cpp` 的批 |
-| Kernel 的 Required Components（照 Bevy `bevy_ecs/src/component/mod.rs:101`）：怪物與玩家若共用一組必備 component，再判要不要在 Kernel 做；本卡只做遊戲層的玩家一種 | 本份第 5 節 | 怪物線 M1 開卡時（帶進 brief，由 M1 的宣告判） |
+| I4-search 純淨 Code Review 第 10、13 點：測試的 `Session` 參數過多、`SearchBudget` 的情境分支（I4-search dev_log 第 111 行「測試結構另記」；主會話已登記〈後續小事〉，gyo2 `db41337d7`） | I4-search #475 dev_log | 下一次動 `tests/object_fps_pvp/` 的翻找測試的批（例：翻找認屍體卡）——照主會話登記的寫法 |
+| Kernel 的 Required Components（照 Bevy `bevy_ecs/src/component/mod.rs:101`）：怪物與玩家若共用一組必備 component，再判要不要在 Kernel 做；本卡只做遊戲層的玩家一種 | 本份第 5 節 | 怪物線 M1 開卡時（帶進 brief，由 M1 的宣告判；主會話已登記〈後續小事〉，gyo2 `db41337d7`） |
 
 本卡判「不做」、但觸發條件已在原列的（第 8 節）：166 `pvp-character-not-shown`、167 的畫面交換拆檔與 `PoseCharacters`。它們的觸發條件建議改寫成搜得到的形式：「下一次動 `games/object_fps_pvp/src/client/ClientWorld.cpp` 的批開工時」（166）、「下一次動 `games/object_fps_pvp/src/client/ClientWorld.cpp` 的 Client 畫面交換的批」（167），由主會話決定要不要改。
 
