@@ -1,9 +1,11 @@
 #include "item_editor/Operations.hpp"
 
 #include "item_editor/ItemDocument.hpp"
+#include "item_editor/References.hpp"
 
 #include "FileAccess.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
@@ -135,10 +137,33 @@ std::string RecordText(const ItemFields& fields) {
     return text;
 }
 
+// The value of a field as the database holds it: a weapon, given as a file of this machine, as its content path under
+// the root (ContentPathOf); anything else as given (SetField judges it).
+Result<Json::Document> HeldValue(const Shell::Arguments& arguments, const std::string& contentRoot) {
+    auto value = ValueOf(arguments, key::kValue);
+    if (!value) return value;
+    const FieldInfo* info = FindField(arguments.String(key::kField));
+    const auto file = value->Root().AsString();
+    if (info == nullptr || info->field != Field::Weapon || !file) return value;
+    auto path = ContentPathOf(contentRoot, *file);
+    if (!path) return Base::Err(std::move(path).error());
+    std::string text;
+    Json::Writer writer(text);
+    writer.String(*path);
+    auto written = writer.Finish();
+    GYO_ASSERT(written.has_value());
+    auto held = Json::Parse(text);
+    GYO_ASSERT(held.has_value());
+    return std::move(held).value();
+}
+
 // ---- on files
 
 Result<ItemDatabase> OpenFile(const Shell::Arguments& arguments) {
-    return ItemDatabase::Open(Text(arguments, key::kContent), Text(arguments, key::kDocument));
+    const std::string root = Text(arguments, key::kContent);
+    auto path = ContentPathOf(root, arguments.String(key::kDocument));
+    if (!path) return Base::Err(std::move(path).error());
+    return ItemDatabase::Open(root, std::move(path).value());
 }
 
 Reply Info(ItemDatabase&, const Shell::Arguments& arguments) {
@@ -177,7 +202,7 @@ Reply EditFile(const Shell::Arguments& arguments, Change&& change) {
 
 Reply FileSet(ItemDatabase&, const Shell::Arguments& arguments) {
     return EditFile(arguments, [&](ItemDatabase& database) -> Result<std::string> {
-        auto value = ValueOf(arguments, key::kValue);
+        auto value = HeldValue(arguments, database.ContentRoot());
         if (!value) return Base::Err(std::move(value).error());
         auto set = database.Set(arguments.String(key::kId), arguments.String(key::kField), value->Root());
         if (!set) return Base::Err(std::move(set).error());
@@ -206,12 +231,14 @@ Reply FileRemove(ItemDatabase&, const Shell::Arguments& arguments) {
 // ---- on the database
 
 Reply ContentRoot(ItemDatabase& database, const Shell::Arguments& arguments) {
-    database = ItemDatabase(Text(arguments, key::kPath));
+    database = ItemDatabase(Text(arguments, key::kContent));
     return Done(database, "Content root " + database.ContentRoot() + "; a new database");
 }
 
 Reply Open(ItemDatabase& database, const Shell::Arguments& arguments) {
-    auto opened = ItemDatabase::Open(database.ContentRoot(), Text(arguments, key::kPath));
+    auto path = ContentPathOf(database.ContentRoot(), arguments.String(key::kPath));
+    if (!path) return Base::Err(std::move(path).error());
+    auto opened = ItemDatabase::Open(database.ContentRoot(), std::move(path).value());
     if (!opened) return Base::Err(std::move(opened).error());
     database = std::move(opened).value();
     return Done(database, "Opened " + database.Path());
@@ -223,7 +250,12 @@ Reply New(ItemDatabase& database, const Shell::Arguments&) {
 }
 
 Reply Save(ItemDatabase& database, const Shell::Arguments& arguments) {
-    auto saved = arguments.Has(key::kPath) ? database.SaveAs(Text(arguments, key::kPath)) : database.Save();
+    std::optional<Result<std::string>> path;
+    if (arguments.Has(key::kPath)) {
+        path = ContentPathOf(database.ContentRoot(), arguments.String(key::kPath));
+        if (!*path) return Base::Err(std::move(*path).error());
+    }
+    auto saved = path ? database.SaveAs(**path) : database.Save();
     if (!saved) return Base::Err(std::move(saved).error());
     return Done(database, "Saved " + database.Path());
 }
@@ -248,7 +280,7 @@ Reply Move(ItemDatabase& database, const Shell::Arguments& arguments) {
 }
 
 Reply Set(ItemDatabase& database, const Shell::Arguments& arguments) {
-    auto value = ValueOf(arguments, key::kValue);
+    auto value = HeldValue(arguments, database.ContentRoot());
     if (!value) return Base::Err(std::move(value).error());
     return Changed(database, database.Set(arguments.String(key::kId), arguments.String(key::kField), value->Root()),
                    "Set " + Where(arguments));
@@ -375,7 +407,7 @@ void AddOperations(OperationTable& table) {
               &FileRemove);
     table.Add({.name = std::string(op::kContentRoot),
                .description = "Work under a content root: a new database there (the one open is let go, as item.new does).",
-               .parameters = {Required(std::string(key::kPath), ValueShape::String(), "The content root (a folder)")},
+               .parameters = {Required(std::string(key::kContent), ValueShape::String(), "The content root (a folder)")},
                .effect = Effect::ChangesState},
               &ContentRoot);
     table.Add({.name = std::string(op::kOpen),

@@ -245,14 +245,15 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 ### 卡片判
 
 - 換內容根照 `item.open`、`item.new` 直接換掉資料庫，不另加未存提問（宣告第 17.2 節；三者一起加提問交主會話，第 17.7 節第 4 點）。
-- `voxel_map_editor` 也有同一份 `InputString`，不在主會話的指示內，沒有改，回報主會話。
+- `voxel_map_editor` 也有同一份 `InputString`：回報後主會話 12-13 判「這次一起換掉」（理由同上：ImGui 有的就用，不留第三份）。`tools/voxel_map_editor/src/gui/EditorWindow.cpp` 的 `InputString`、`ResizeString` 刪掉，改用 `ImGui::InputText(label, &text)`。`tests/voxel_map_editor/mutations.json` 沒有 find 落在這個檔的突變，Linux 重跑不加條數。
 
 ### 突變（本機，範圍 A）
 
 - `tests/item_editor/mutations.json` 從 16 個改成 14 個；本機 14／14 killed（證據：主 checkout `build/evidence/v8-arch-gyo2-item-editor/s8/mutations.log`）。
 - **拿掉 6 個**：`item-db-path-absolute`、`-path-backslash`、`-path-dot-kept`、`-path-inner-up-kept`、`-path-above-root`、`-path-not-normal`。
 - **改寫 1 個並改名**：`item-db-weapon-relative-to-cwd` → `item-db-weapon-read-from-root`，判斷是「解析時的 `parentPath` 用錯」。
-- **find 換位置、判斷不變的 3 個**：`-missing-not-refreshed`（殺它的案例換成新測試）、`-missing-weapon-refused`、`-write-other-file`。
+- **find 不變、殺它的案例換成新測試的 1 個**：`-missing-not-refreshed`。
+- **find 換位置、判斷不變的 2 個**：`-missing-weapon-refused`、`-write-other-file`。
 - **新加 4 個**：`item-db-outside-root-accepted`、`-host-name-accepted`、`-weapon-written-from-root`、`-missing-not-joined`。
 
 **改判定的檢證**（拿掉 6 個路徑突變，並拿掉 `DocumentTests` 的路徑寫法逐例）：
@@ -275,3 +276,18 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - audio_editor 的 `gyo_audio_editor_tests`、`.cli`、`.gui`。
 - 以上全部通過。item_editor、audio_editor、plugins/imgui 自己的檔案零警告。
 - 第一次跑時，`Open` 的錯誤訊息拿了已經 move 掉的路徑，`detail` 前面變成空的，被測試「a document that does not read is refused with its path」抓到；已修正。
+
+## S9：兩份審查與修正（12-13）
+
+- 範圍：`196a16271..64580ed1c`（merge `497fc559a` 之後；不審 T3 的檔）。
+- 設計審查：Opus／high。
+- 純淨 Code Review：Opus／high；報告寫明和實作者同模型、不是 Fable。
+- 逐條處理寫在宣告第 17.8 節，大的有三件：
+  1. **宿主路徑換內容路徑的地方移到操作層**：`ItemDatabase` 只收內容路徑（純淨 1）。
+  2. **補測試與突變**：`item.set` 的 `weapon` 轉換、`item.new` 保留根、`item.content_root` 換新資料庫（設計 1、2）。
+  3. **視窗參數改用 Shell 的命令列解析**（純淨 6、設計 8）。
+- 不改的有四件：純淨 2、純淨 5／設計 12、設計 11、設計 6。設計 16 屬 E2 的契約，轉主會話。理由都在第 17.8 節。
+- 修正中途 CLI 測試 `unknown_command play` 逾時：`ArgumentsFromCommandLine` 不查必填參數（必填是在 `CallText` 查），`play` 被當成視窗的文件，視窗就開起來了。改成沒有 `--content` 時報「unknown command」，並加兩個 CLI 檢查（`window_two_documents`、`window_content_without_value`）。
+- 突變 14 → 17，新加 3 個：`item-op-weapon-held-as-given`、`item-op-new-drops-root`、`item-db-save-as-own-unchecked`。
+  - `-weapon-read-from-root`、`-weapon-written-from-root` 的 find 跟著新程式換位置，判斷不變。
+  - `-missing-not-refreshed` 的殺它案例改名。- 本機：突變 17／17 killed（主 checkout `build/evidence/v8-arch-gyo2-item-editor/s8/mutations-review.log`）。`GYO_TOOLS=item_editor;audio_editor;voxel_map_editor` 的 9 個測試全過（`gyo_item_editor_tests` 28 案 840 條），零警告。

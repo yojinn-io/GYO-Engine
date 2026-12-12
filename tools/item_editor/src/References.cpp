@@ -21,9 +21,10 @@ Result<std::string> ContentPathOf(const std::string_view contentRoot, const std:
         return refuse(outside ? "not under the content root " + std::string(contentRoot) : "not a path",
                       Base::CauseDetail(names.error(), file));
     }
+    if (names->empty()) return refuse("the content root itself, not a file under it", std::string(file));
     if (!GYO::Engine::Asset::IsRelativeContentPath(*names)) {
-        return refuse("not a file under the content root by a content path (no '\\', ':' or control character)",
-                      std::string(file));
+        return refuse("its names under the content root are no content path (no '\\', ':' or control character)",
+                      std::string(file) + " -> " + *names);
     }
     return std::move(names).value();
 }

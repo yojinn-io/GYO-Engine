@@ -4,7 +4,7 @@
 # game's files.
 set(_gyo_item_editor_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
-add_executable(gyo_item_editor_tests DatabaseTests.cpp DocumentTests.cpp OperationsTests.cpp TestMain.cpp)
+add_executable(gyo_item_editor_tests DatabaseTests.cpp DocumentTests.cpp OperationsTests.cpp ReferenceTests.cpp TestMain.cpp)
 target_link_libraries(gyo_item_editor_tests PRIVATE gyo_item_editor_core GYO::Json doctest::doctest)
 target_compile_definitions(gyo_item_editor_tests PRIVATE
     GYO_ITEM_EDITOR_FIXTURES="${_gyo_item_editor_fixtures}"

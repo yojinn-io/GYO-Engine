@@ -39,6 +39,12 @@ namespace R = GYO::Engine::Render;
 namespace RW = GYO::Engine::RenderWorld;
 namespace W = GYO::Engine::Window;
 
+// A path as the editor takes it: UTF-8, as the command line gives it on every platform.
+std::string Utf8(const std::filesystem::path& path) {
+    const auto text = path.generic_u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
 const std::string kContentRoot = std::string(GYO_ITEM_EDITOR_FIXTURES) + "/shipped";
 const std::string kDocument = kContentRoot + "/items/items.item_db.json";
 
@@ -176,14 +182,14 @@ TEST_CASE("A close request with changes not saved asks instead of closing") {
 TEST_CASE("A document that does not open is drawn without a Programmer Error") {
     const std::filesystem::path work = std::filesystem::path(GYO_ITEM_EDITOR_WORK) / "gui";
     std::filesystem::create_directories(work);
-    const std::string bad = (work / "bad.item_db.json").string();
+    const std::string bad = Utf8(work / "bad.item_db.json");
     {
         std::ofstream file(work / "bad.item_db.json", std::ios::binary);
         file << "{\"schema\": \"gyo.item_db\", \"version\": 2, \"items\": []}";
         REQUIRE(file.good());
     }
     // Refused as a document, as no file, and as a file outside the content root.
-    for (const auto& [root, file] : {std::pair{work.string(), bad}, std::pair{work.string(), (work / "none.item_db.json").string()},
+    for (const auto& [root, file] : {std::pair{Utf8(work), bad}, std::pair{Utf8(work), Utf8(work / "none.item_db.json")},
                                      std::pair{kContentRoot, bad}}) {
         CAPTURE(file);
         auto product = Make(root, file);

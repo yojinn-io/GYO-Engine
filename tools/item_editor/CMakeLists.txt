@@ -16,7 +16,7 @@ target_include_directories(gyo_item_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_D
 target_compile_features(gyo_item_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_item_editor_core
     PUBLIC GYO::Base GYO::Json GYO::IO GYO::Shell
-    PRIVATE GYO::Asset GYO::OS
+    PRIVATE GYO::Asset
 )
 
 set(_gyo_item_editor_targets gyo_item_editor_core gyo_item_editor)

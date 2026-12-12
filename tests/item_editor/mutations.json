@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration sections 16.6 (revision 2) and 17.4 (revision 3: paths are the Engine's, so the tool keeps no mutant of the path rules). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window and the command line have no mutant here: they call the operations and the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration sections 16.6 (revision 2) and 17.4 (revision 3: paths are the Engine's, so the tool keeps no mutant of the path rules; item-op-* are the operations', where a file of this machine becomes a content path). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window and the command line have no mutant here: they call the operations and the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
  "mutants": [
   {
    "id": "item-db-version",
@@ -66,10 +66,10 @@
     "item-editor-declaration 17.4"
    ],
    "file": "tools/item_editor/src/ItemDatabase.cpp",
-   "find": "return Asset::ResolveReferencePath(database.path_, reference);",
-   "replace": "return Asset::ResolveReferencePath(\"x\", reference);",
+   "find": "    auto held = ResolvedWeapons(std::move(items).value(), database.path_);",
+   "replace": "    auto held = ResolvedWeapons(std::move(items).value(), \"x\");",
    "target": "gyo_item_editor_tests",
-   "cases": "a weapon reference is read from the document's content path\\, in any form that names a file under the root",
+   "cases": "a weapon reference is read from the document's content path\\, and refused above the content root",
    "expect": "REQUIRE\\( opened\\.has_value\\(\\) \\) is NOT correct!"
   },
   {
@@ -82,7 +82,7 @@
    "find": "    ++done_;\n    Refresh();\n}\n\nvoid ItemDatabase::Refresh",
    "replace": "    ++done_;\n}\n\nvoid ItemDatabase::Refresh",
    "target": "gyo_item_editor_tests",
-   "cases": "a weapon is given as a file of this machine and held as its content path",
+   "cases": "a weapon is held as its content path\\, with or without a file",
    "expect": "CHECK\\( database\\.MissingFiles\\(\\)\\.empty\\(\\) \\) is NOT correct!"
   },
   {
@@ -153,7 +153,7 @@
   },
   {
    "id": "item-db-host-name-accepted",
-   "what": "a file's names under the content root are taken without being a content path (the root itself, a ':')",
+   "what": "a file's names under the content root are taken without being a content path (a ':')",
    "guards": [
     "item-editor-declaration IE-7″",
     "item-editor-declaration 17.4"
@@ -173,8 +173,8 @@
     "item-editor-declaration 17.4"
    ],
    "file": "tools/item_editor/src/ItemDatabase.cpp",
-   "find": "        return Asset::ReferencePathTo(documentPath, weapon);\n",
-   "replace": "        return std::optional<std::string>(weapon);\n",
+   "find": "        if (fields.weapon) fields.weapon = ReferenceFrom(documentPath, *fields.weapon);\n",
+   "replace": "        static_cast<void>(documentPath);\n",
    "target": "gyo_item_editor_tests",
    "cases": "saved to another folder\\, a weapon is written relative to the new file",
    "expect": "CHECK\\( written\\[0\\]\\.weapon == \"\\.\\./\\.\\./weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
@@ -192,6 +192,46 @@
    "target": "gyo_item_editor_tests",
    "cases": "a weapon file that is not there is shown\\, and saving goes on",
    "expect": "REQUIRE\\( missing\\.size\\(\\) == 1 \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-weapon-held-as-given",
+   "what": "item.set holds a weapon as the file of this machine it is given, not as its content path",
+   "guards": [
+    "item-editor-declaration 17.7 (3)",
+    "item-editor-declaration 17.4"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    if (info == nullptr || info->field != Field::Weapon || !file) return value;\n",
+   "replace": "    return value;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "files of this machine are named by content paths at the operations; new keeps the content root",
+   "expect": "CHECK\\( database\\.Find\\(\"patchwood_ak\"\\)->weapon == \"weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-new-drops-root",
+   "what": "item.new lets the content root go: the new database cannot be saved anywhere",
+   "guards": [
+    "item-editor-declaration 17.2"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    database = ItemDatabase(database.ContentRoot());\n",
+   "replace": "    database = ItemDatabase();\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "files of this machine are named by content paths at the operations; new keeps the content root",
+   "expect": "CHECK\\( database\\.ContentRoot\\(\\) == Utf8\\(folder\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-save-as-own-unchecked",
+   "what": "saving as its own file writes over what changed on disk since it was opened",
+   "guards": [
+    "item-editor-declaration IE-5′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (path == path_) return Save();\n",
+   "replace": "",
+   "target": "gyo_item_editor_tests",
+   "cases": "a file changed on disk since it was opened is not saved over",
+   "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!"
   }
  ]
 }

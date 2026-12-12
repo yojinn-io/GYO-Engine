@@ -66,7 +66,7 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
     // No content root yet: nothing can be opened.
     CHECK(HandlerError(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}").code ==
           ErrorCode::InvalidReference);
-    Called(table, database, "item.content_root", "{\"path\":" + Quoted(Utf8(folder)) + "}");
+    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(folder)) + "}");
     CHECK(database.ContentRoot() == Utf8(folder));
     Called(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}");
     CHECK(database.Items().size() == 5);
@@ -109,7 +109,7 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
 TEST_CASE("an operation's failure is the database's error, and nothing changes") {
     const auto folder = CopyOfShipped("operations-failing");
     const OperationTable table = MakeOperationTable();
-    ItemDatabase database = ItemDatabase::Open(Utf8(folder), DocumentOf(folder)).value();
+    ItemDatabase database = ItemDatabase::Open(Utf8(folder), "items/items.item_db.json").value();
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "none", "field": "stack", "value": "1"})j").code == ErrorCode::UnknownItem);
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "weight", "value": "1"})j").code == ErrorCode::UnknownField);
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "color", "value": "[2, 0, 0]"})j").code == ErrorCode::InvalidValue);
@@ -132,6 +132,48 @@ TEST_CASE("an operation's failure is the database's error, and nothing changes")
     CHECK_FALSE(table.CallText(database, "item.insert_element",
                                R"j({"id": "nail_ammo", "field": "name", "index": 0, "element": "1"})j").has_value());
     CHECK_FALSE(table.CallText(database, "item.move", R"j({"id": "nail_ammo", "index": -1})j").has_value());
+}
+
+TEST_CASE("files of this machine are named by content paths at the operations; new keeps the content root") {
+    const auto folder = CopyOfShipped("operations-paths");
+    const OperationTable table = MakeOperationTable();
+    ItemDatabase database;
+    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(folder)) + "}");
+    Called(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}");
+    // A weapon given as a file of this machine is held as its content path; null takes it away.
+    const std::string walked = Utf8(folder / "items" / ".." / "weapons" / "nailer_v2" / "weapon.json");
+    Called(table, database, "item.set",
+           "{\"id\": \"patchwood_ak\", \"field\": \"weapon\", \"value\":" + Quoted(Quoted(walked)) + "}");
+    CHECK(database.Find("patchwood_ak")->weapon == "weapons/nailer_v2/weapon.json");
+    Called(table, database, "item.set", R"j({"id": "patchwood_ak", "field": "weapon", "value": "null"})j");
+    CHECK_FALSE(database.Find("patchwood_ak")->weapon.has_value());
+
+    // Outside the content root: saving there and opening from there are refused, nothing written.
+    const auto outside = WorkFolder("operations-outside-root");
+    CHECK(HandlerError(table, database, "item.save", "{\"path\":" + Quoted(Utf8(outside / "copy.item_db.json")) + "}").code ==
+          ErrorCode::InvalidReference);
+    CHECK(HandlerError(table, database, "item.open", "{\"path\":" + Quoted(Utf8(outside / "x.item_db.json")) + "}").code ==
+          ErrorCode::InvalidReference);
+    CHECK(std::filesystem::is_empty(outside));
+    CHECK(database.Path() == "items/items.item_db.json");
+
+    // new: an empty database under the same root, saved where a file under it is named.
+    Called(table, database, "item.new", "{}");
+    CHECK(database.ContentRoot() == Utf8(folder));
+    CHECK(database.Items().empty());
+    CHECK(database.Path().empty());
+    Called(table, database, "item.add", R"j({"id": "rock"})j");
+    Called(table, database, "item.save", "{\"path\":" + Quoted(Utf8(folder / "items" / "new.item_db.json")) + "}");
+    CHECK(database.Path() == "items/new.item_db.json");
+
+    // content_root: a new database under the new root, nothing of the one before kept.
+    Called(table, database, "item.set", R"j({"id": "rock", "field": "stack", "value": "3"})j");
+    const auto other = WorkFolder("operations-other-root");
+    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(other)) + "}");
+    CHECK(database.ContentRoot() == Utf8(other));
+    CHECK(database.Items().empty());
+    CHECK(database.Path().empty());
+    CHECK_FALSE(database.CanUndo());
 }
 
 TEST_CASE("a file command is the database's edit saved: the same bytes as the operations on an open database") {

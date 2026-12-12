@@ -3,6 +3,8 @@
 #endif
 #include "item_editor/Operations.hpp"
 
+#include "engine/base/Assert.hpp"
+#include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
 #include "engine/shell/CommandLine.hpp"
 
@@ -19,7 +21,7 @@ namespace Base = GYO::Engine::Base;
 constexpr std::string_view kHelp =
     "Usage:\n"
 #if GYO_ITEM_EDITOR_GUI
-    "  gyo_item_editor [--content <content root> [<document.json>]]\n"
+    "  gyo_item_editor [[<document>] --content <content root>]\n"
 #endif
     "  gyo_item_editor info <document> --content <content root>\n"
     "  gyo_item_editor roundtrip <document> --content <content root>\n"
@@ -90,14 +92,41 @@ int Command(const std::string_view operation, const std::span<const std::string>
     return 0;
 }
 
+#if GYO_ITEM_EDITOR_GUI
+// The window, its words read as a command's are: --content <content root> and, if given, a document under it.
+int Window(const std::span<const std::string> words) {
+    namespace Shell = GYO::Engine::Shell;
+    Shell::Parameter document = Shell::Positional(std::string(key::kDocument), "The document to open");
+    document.required = false;
+    const Shell::OperationInfo info{
+        .name = "window",
+        .description = "The editor's window.",
+        .parameters = {document, Shell::Required(std::string(key::kContent), Shell::ValueShape::String(), "The content root")}};
+    auto text = Shell::ArgumentsFromCommandLine(info, words);
+    if (!text) return Usage(Base::Describe(text.error()));
+    // The JSON the command line was turned into: an object of strings.
+    const auto parsed = GYO::Engine::Json::Parse(*text);
+    GYO_ASSERT(parsed.has_value());
+    const auto object = parsed->Root().AsObject();
+    GYO_ASSERT(object.has_value());
+    const auto member = [&](const std::string_view name) {
+        const auto value = object->Find(name);
+        if (!value) return std::string();
+        const auto string = value->AsString();
+        GYO_ASSERT(string.has_value());
+        return std::string(*string);
+    };
+    // The window is named by its --content; a first word without one is a command this editor does not have.
+    if (!object->Find(key::kContent)) return Usage("unknown command " + words.front());
+    return RunEditorWindow(member(key::kContent), member(key::kDocument));
+}
+#endif
+
 int Run(const std::span<const std::string> arguments) {
 #if GYO_ITEM_EDITOR_GUI
-    // No command, or a content root and a document (a .json file): the window. The commands are dispatched before anything
-    // touches a window or a device, so they run where there is no display.
+    // No command: the window. The commands are dispatched before anything touches a window or a device, so they run where
+    // there is no display.
     if (arguments.size() < 2) return RunEditorWindow({}, {});
-    if (arguments[1] == "--content" && (arguments.size() == 3 || (arguments.size() == 4 && arguments[3].ends_with(".json")))) {
-        return RunEditorWindow(arguments[2], arguments.size() == 4 ? arguments[3] : std::string());
-    }
 #endif
     if (arguments.size() < 2) return Usage("no command");
     const std::string_view command = arguments[1];
@@ -108,7 +137,11 @@ int Run(const std::span<const std::string> arguments) {
     if (const std::string_view operation = OperationForCommand(command); !operation.empty()) {
         return Command(operation, arguments.subspan(2));
     }
+#if GYO_ITEM_EDITOR_GUI
+    return Window(arguments.subspan(1));
+#else
     return Usage("unknown command " + std::string(command));
+#endif
 }
 
 } // namespace

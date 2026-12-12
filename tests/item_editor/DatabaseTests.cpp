@@ -5,7 +5,6 @@
 
 #include "item_editor/ItemDatabase.hpp"
 #include "item_editor/ItemDocument.hpp"
-#include "item_editor/References.hpp"
 
 #include <map>
 #include <string>
@@ -16,13 +15,16 @@ namespace {
 
 using namespace item_editor;
 
+// The shipped document's content path, and its file in a copy of the fixture.
+constexpr std::string_view kDocument = "items/items.item_db.json";
+
 std::string DocumentOf(const std::filesystem::path& folder) {
     return Utf8(folder / "items" / "items.item_db.json");
 }
 
-// The document at path, under the content root root (a copy of the shipped fixture, or a work folder).
-ItemDatabase Open(const std::filesystem::path& root, const std::string& path) {
-    auto database = ItemDatabase::Open(Utf8(root), path);
+// The document at path (a content path) under the content root root (a copy of the shipped fixture, or a work folder).
+ItemDatabase Open(const std::filesystem::path& root, const std::string_view path) {
+    auto database = ItemDatabase::Open(Utf8(root), std::string(path));
     REQUIRE_MESSAGE(database.has_value(), (database.has_value() ? "" : database.error().detail));
     return std::move(database).value();
 }
@@ -58,7 +60,7 @@ std::vector<std::string> Ids(const ItemDatabase& database) {
 
 TEST_CASE("a document opens with its records in order, its weapons as content paths, and nothing unsaved") {
     const auto folder = CopyOfShipped("open");
-    const ItemDatabase database = Open(folder, DocumentOf(folder));
+    const ItemDatabase database = Open(folder, kDocument);
     CHECK(database.ContentRoot() == Utf8(folder));
     CHECK(database.Path() == "items/items.item_db.json");
     CHECK(std::filesystem::equivalent(std::filesystem::path(database.File()), DocumentOf(folder)));
@@ -73,42 +75,20 @@ TEST_CASE("a document opens with its records in order, its weapons as content pa
 
 TEST_CASE("a document that does not read is refused with its path") {
     const auto folder = WorkFolder("refused");
-    const auto missing = ItemDatabase::Open(Utf8(folder), Utf8(folder / "none.item_db.json"));
+    const auto missing = ItemDatabase::Open(Utf8(folder), "none.item_db.json");
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error().code == ErrorCode::ReadFailed);
     WriteText(folder / "bad.item_db.json", R"j({"schema": "gyo.item_db", "version": 2, "items": []})j");
-    const auto bad = ItemDatabase::Open(Utf8(folder), Utf8(folder / "bad.item_db.json"));
+    const auto bad = ItemDatabase::Open(Utf8(folder), "bad.item_db.json");
     REQUIRE_FALSE(bad.has_value());
     CHECK(bad.error().code == ErrorCode::InvalidDocument);
     CHECK(bad.error().detail.starts_with("bad.item_db.json"));
 }
 
-TEST_CASE("a file is named by its content path under the content root, and refused when it has none") {
-    const auto folder = CopyOfShipped("content-paths");
-    const std::string root = Utf8(folder / "items");
-    CHECK(ContentPathOf(root, Utf8(folder / "items" / "items.item_db.json")).value() == "items.item_db.json");
-    CHECK(ContentPathOf(root, Utf8(folder / "items" / "." / "a" / ".." / "b.json")).value() == "b.json");
-    const auto refused = [&](const std::string_view contentRoot, const std::filesystem::path& file) {
-        const auto named = ContentPathOf(contentRoot, Utf8(file));
-        REQUIRE_FALSE(named.has_value());
-        CHECK(named.error().code == ErrorCode::InvalidReference);
-    };
-    refused(root, folder / "weapons" / "nailer_v2" / "weapon.json"); // not under it
-    refused(root, folder / "items");                                 // the root itself
-    refused("", folder / "items" / "items.item_db.json");            // no content root
-#if !defined(_WIN32)
-    refused(root, folder / "items" / "a:b.json"); // a name no content path has
-#endif
-    // Opening a document outside the root is refused the same way, before it is read.
-    const auto outside = ItemDatabase::Open(root, Utf8(folder / "weapons" / "nailer_v2" / "weapon.json"));
-    REQUIRE_FALSE(outside.has_value());
-    CHECK(outside.error().code == ErrorCode::InvalidReference);
-}
-
 TEST_CASE("saving writes the document byte for byte as it was when nothing changed, and only the document") {
     const auto folder = CopyOfShipped("save-same");
     const auto before = Files(folder);
-    ItemDatabase database = Open(folder, DocumentOf(folder));
+    ItemDatabase database = Open(folder, kDocument);
     Saved(database);
     CHECK(Files(folder) == before);
 
@@ -127,7 +107,7 @@ TEST_CASE("saving writes the document byte for byte as it was when nothing chang
             CHECK(after.at(path) == text);
         }
     }
-    const ItemDatabase read = Open(folder, DocumentOf(folder));
+    const ItemDatabase read = Open(folder, kDocument);
     CHECK(read.Find("rifle_ammo")->stack == 90U);
     CHECK(read.Find("rifle_ammo")->name == "ライフル弾 (箱)");
     CHECK(read.Find("nail_ammo")->stack == 60U);
@@ -135,7 +115,7 @@ TEST_CASE("saving writes the document byte for byte as it was when nothing chang
 
 TEST_CASE("each change is one step: undo takes it back, redo does it again, a new change drops what was undone") {
     const auto folder = CopyOfShipped("undo");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
+    ItemDatabase database = Open(folder, kDocument);
     CHECK(Set(database, "nail_ammo", "stack", "90"));
     CHECK(Set(database, "nail_ammo", "color", "null"));
     CHECK_FALSE(Set(database, "nail_ammo", "color", "null")); // already that: no step
@@ -156,7 +136,7 @@ TEST_CASE("each change is one step: undo takes it back, redo does it again, a ne
 
 TEST_CASE("a refused change changes nothing and is no step") {
     const auto folder = CopyOfShipped("refused-change");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
+    ItemDatabase database = Open(folder, kDocument);
     const auto unknownItem = database.Set("nothing", "name", JsonValue(R"j("x")j").Get());
     REQUIRE_FALSE(unknownItem.has_value());
     CHECK(unknownItem.error().code == ErrorCode::UnknownItem);
@@ -172,7 +152,7 @@ TEST_CASE("a refused change changes nothing and is no step") {
 
 TEST_CASE("a list field changes an element at a time, each one step") {
     const auto folder = CopyOfShipped("lists");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
+    ItemDatabase database = Open(folder, kDocument);
     REQUIRE(database.InsertElement("nail_ammo", "slots", 0, JsonValue(R"j("backpack")j").Get()).value());
     CHECK(database.Find("nail_ammo")->slots == std::vector<std::string>{"backpack", "pocket", "pack"});
     REQUIRE(database.MoveElement("nail_ammo", "slots", 0, 2).value());
@@ -206,7 +186,7 @@ TEST_CASE("a list field changes an element at a time, each one step") {
 
 TEST_CASE("records are added, copied, moved and removed in the document, each one step") {
     const auto folder = CopyOfShipped("records");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
+    ItemDatabase database = Open(folder, kDocument);
     REQUIRE(database.AddItem("bolt_ammo", "nail_ammo").has_value());
     REQUIRE(database.AddItem("rock").has_value());
     const ItemFields& bolt = *database.Find("bolt_ammo");
@@ -223,7 +203,7 @@ TEST_CASE("records are added, copied, moved and removed in the document, each on
     CHECK(Ids(database) == std::vector<std::string>{"rock", "nailer_v2", "nail_ammo", "rifle_ammo", "pack_basic", "bolt_ammo"});
 
     Saved(database);
-    CHECK(Ids(Open(folder, DocumentOf(folder))) == Ids(database));
+    CHECK(Ids(Open(folder, kDocument)) == Ids(database));
     CHECK(Files(folder).size() == Files(kShipped).size()); // no file made or removed for a record
 
     for (int step = 0; step < 4; ++step) CHECK(database.Undo());
@@ -244,21 +224,21 @@ TEST_CASE("records are added, copied, moved and removed in the document, each on
 
 TEST_CASE("a weapon file that is not there is shown, and saving goes on") {
     const auto folder = CopyOfShipped("missing");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
+    ItemDatabase database = Open(folder, kDocument);
     const std::vector<MissingFile> missing = database.MissingFiles();
     REQUIRE(missing.size() == 1);
     CHECK(missing[0].id == "patchwood_ak");
     CHECK(missing[0].path == "weapons/patchwood_ak/weapon.json");
 
     // Pointed at a file that is there: nothing missing; the document holds it relative to itself.
-    CHECK(Set(database, "patchwood_ak", "weapon", "\"" + Utf8(folder / "weapons" / "nailer_v2" / "weapon.json") + "\""));
+    CHECK(Set(database, "patchwood_ak", "weapon", R"j("weapons/nailer_v2/weapon.json")j"));
     CHECK(database.MissingFiles().empty());
     Saved(database);
     const std::vector<ItemFields> written = ParseItemDocument(ReadText(DocumentOf(folder))).value();
     CHECK(written[2].weapon == "../weapons/nailer_v2/weapon.json");
 
     // A file not there yet is held and saved all the same.
-    CHECK(Set(database, "patchwood_ak", "weapon", "\"" + Utf8(folder / "weapons" / "later" / "weapon.json") + "\""));
+    CHECK(Set(database, "patchwood_ak", "weapon", R"j("weapons/later/weapon.json")j"));
     CHECK(database.MissingFiles().size() == 1);
     Saved(database);
     CHECK(ParseItemDocument(ReadText(DocumentOf(folder))).value()[2].weapon == "../weapons/later/weapon.json");
@@ -266,27 +246,19 @@ TEST_CASE("a weapon file that is not there is shown, and saving goes on") {
 
 TEST_CASE("saved to another folder, a weapon is written relative to the new file") {
     const auto folder = CopyOfShipped("save-as");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
-    const std::string elsewhere = Utf8(folder / "elsewhere" / "deeper" / "copy.item_db.json");
+    ItemDatabase database = Open(folder, kDocument);
+    const std::string elsewhere = "elsewhere/deeper/copy.item_db.json";
     REQUIRE(database.SaveAs(elsewhere).has_value());
-    CHECK(database.Path() == "elsewhere/deeper/copy.item_db.json");
+    CHECK(database.Path() == elsewhere);
     CHECK_FALSE(database.Unsaved());
-    const std::vector<ItemFields> written = ParseItemDocument(ReadText(elsewhere)).value();
+    const std::vector<ItemFields> written = ParseItemDocument(ReadText(folder / "elsewhere" / "deeper" / "copy.item_db.json")).value();
     CHECK(written[0].weapon == "../../weapons/nailer_v2/weapon.json");
     CHECK(Open(folder, elsewhere).Find("nailer_v2")->weapon == database.Find("nailer_v2")->weapon);
-
-    // Not under the content root: refused, nothing written, the database's file as it was.
-    const auto outsideFolder = WorkFolder("save-as-outside");
-    const auto outside = database.SaveAs(Utf8(outsideFolder / "copy.item_db.json"));
-    REQUIRE_FALSE(outside.has_value());
-    CHECK(outside.error().code == ErrorCode::InvalidReference);
-    CHECK(std::filesystem::is_empty(outsideFolder));
-    CHECK(database.Path() == "elsewhere/deeper/copy.item_db.json");
 }
 
 TEST_CASE("a file changed on disk since it was opened is not saved over") {
     const auto folder = CopyOfShipped("changed");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
+    ItemDatabase database = Open(folder, kDocument);
     CHECK(Set(database, "nail_ammo", "stack", "90"));
     const std::string theirs = R"j({"schema": "gyo.item_db", "version": 1, "items": []})j";
     WriteText(DocumentOf(folder), theirs);
@@ -295,17 +267,15 @@ TEST_CASE("a file changed on disk since it was opened is not saved over") {
     CHECK(saved.error().code == ErrorCode::ChangedOnDisk);
     CHECK(ReadText(DocumentOf(folder)) == theirs);
     CHECK(database.Unsaved());
+    // Saved as its own file, the same.
+    const auto savedAs = database.SaveAs(std::string(kDocument));
+    REQUIRE_FALSE(savedAs.has_value());
+    CHECK(savedAs.error().code == ErrorCode::ChangedOnDisk);
+    CHECK(ReadText(DocumentOf(folder)) == theirs);
 }
 
 TEST_CASE("a new database has no file until it is saved to one under its content root") {
     const auto folder = WorkFolder("new");
-    ItemDatabase none;
-    REQUIRE(none.AddItem("rock").has_value());
-    const auto noRoot = none.SaveAs(Utf8(folder / "items" / "new.item_db.json"));
-    REQUIRE_FALSE(noRoot.has_value());
-    CHECK(noRoot.error().code == ErrorCode::InvalidReference);
-    CHECK(std::filesystem::is_empty(folder));
-
     ItemDatabase database(Utf8(folder));
     CHECK(database.Items().empty());
     CHECK(database.Path().empty());
@@ -315,52 +285,45 @@ TEST_CASE("a new database has no file until it is saved to one under its content
     const auto noFile = database.Save();
     REQUIRE_FALSE(noFile.has_value());
     CHECK(noFile.error().code == ErrorCode::InvalidDocument);
-    const std::string path = Utf8(folder / "items" / "new.item_db.json");
+    const std::string path = "items/new.item_db.json";
     REQUIRE(database.SaveAs(path).has_value());
     CHECK_FALSE(database.Unsaved());
-    CHECK(database.Path() == "items/new.item_db.json");
+    CHECK(database.Path() == path);
+    CHECK(std::filesystem::exists(folder / "items" / "new.item_db.json"));
     CHECK(Ids(Open(folder, path)) == std::vector<std::string>{"rock"});
 }
 
-TEST_CASE("a weapon is given as a file of this machine and held as its content path") {
+TEST_CASE("a weapon is held as its content path, with or without a file") {
     const auto folder = CopyOfShipped("weapon-paths");
-    ItemDatabase database = Open(folder, DocumentOf(folder));
-    // A path that walks there with . and ..: the same file, no change.
-    const std::string walked = Utf8(folder / "items" / "." / ".." / "weapons" / "nailer_v2" / "weapon.json");
-    CHECK_FALSE(Set(database, "nailer_v2", "weapon", "\"" + walked + "\""));
+    ItemDatabase database = Open(folder, kDocument);
+    CHECK_FALSE(Set(database, "nailer_v2", "weapon", R"j("weapons/nailer_v2/weapon.json")j"));
     CHECK_FALSE(database.CanUndo());
-    CHECK(Set(database, "patchwood_ak", "weapon", "\"" + walked + "\""));
+    CHECK(Set(database, "patchwood_ak", "weapon", R"j("weapons/nailer_v2/weapon.json")j"));
     CHECK(database.Find("patchwood_ak")->weapon == "weapons/nailer_v2/weapon.json");
     CHECK(database.MissingFiles().empty());
+    // Written as the document names it: a reference from its file.
+    CHECK(database.WeaponReference("weapons/nailer_v2/weapon.json") == "../weapons/nailer_v2/weapon.json");
 
-    // A file outside the content root has no content path: refused, no step.
-    const auto outside = database.Set("patchwood_ak", "weapon", JsonValue("\"" + Utf8(WorkFolder("weapon-outside") / "w.json") + "\"").Get());
-    REQUIRE_FALSE(outside.has_value());
-    CHECK(outside.error().code == ErrorCode::InvalidReference);
-    CHECK(database.Find("patchwood_ak")->weapon == "weapons/nailer_v2/weapon.json");
-
-    // A database with no file yet holds a weapon all the same: a content path needs only the root.
+    // A database with no file yet holds a weapon all the same, and shows it as its content path.
     ItemDatabase fresh(Utf8(folder));
     REQUIRE(fresh.AddItem("rock").has_value());
-    CHECK(Set(fresh, "rock", "weapon", "\"" + Utf8(folder / "weapons" / "w.json") + "\""));
+    CHECK(Set(fresh, "rock", "weapon", R"j("weapons/w.json")j"));
     CHECK(fresh.Find("rock")->weapon == "weapons/w.json");
+    CHECK(fresh.WeaponReference("weapons/w.json") == "weapons/w.json");
 }
 
-TEST_CASE("a weapon reference is read from the document's content path, in any form that names a file under the root") {
+TEST_CASE("a weapon reference is read from the document's content path, and refused above the content root") {
     const auto folder = WorkFolder("references");
     const auto document = [&](const std::string& weapon) {
         WriteText(folder / "items" / "a.item_db.json",
                   R"j({"schema": "gyo.item_db", "version": 1, "items": [{"id": "rock", "name": "Rock", "slots": [], "weapon": ")j" +
                       weapon + R"j(", "ground_size": [1, 1, 1]}]})j");
-        return ItemDatabase::Open(Utf8(folder), Utf8(folder / "items" / "a.item_db.json"));
+        return ItemDatabase::Open(Utf8(folder), "items/a.item_db.json");
     };
-    for (const std::string weapon : {"../weapons/w.json", "../weapons/./w.json", "../x/../weapons/w.json"}) {
-        CAPTURE(weapon);
-        const auto opened = document(weapon);
-        REQUIRE(opened.has_value());
-        CHECK(opened->Find("rock")->weapon == "weapons/w.json");
-        CHECK(opened->Text().value().find(R"j("weapon": "../weapons/w.json")j") != std::string::npos);
-    }
+    const auto opened = document("../weapons/w.json");
+    REQUIRE(opened.has_value());
+    CHECK(opened->Find("rock")->weapon == "weapons/w.json");
+    CHECK(opened->Text().value().find(R"j("weapon": "../weapons/w.json")j") != std::string::npos);
     // Above the content root: refused, with the record named.
     const auto above = document("../../w.json");
     REQUIRE_FALSE(above.has_value());

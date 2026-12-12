@@ -65,7 +65,7 @@ struct EditorState final {
     ItemDatabase database;
     OperationTable operations = MakeOperationTable();
     TW::DialogBook<DialogPurpose> dialogs;
-    std::string status = "No document: File > Content root, then Open, or edit a new one and Save as.";
+    std::string status;
     std::string selected;     // the id of the record shown
     std::string weaponFor;    // the record a weapon dialog was asked for
     std::string newId;
@@ -82,11 +82,15 @@ Shell::ShellResult<std::string> NoArguments() {
     return ArgumentsOf([](Json::Writer&) {});
 }
 
-Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
+Shell::ShellResult<std::string> ArgumentOf(const std::string_view name, const std::string_view text) {
     return ArgumentsOf([&](Json::Writer& writer) {
-        writer.Key("path");
-        writer.String(path);
+        writer.Key(name);
+        writer.String(text);
     });
+}
+
+Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
+    return ArgumentOf(key::kPath, path);
 }
 
 // The value item.set takes for field: the record's own, after edit changed a copy of it.
@@ -95,6 +99,25 @@ std::string EditedValue(const ItemFields& item, const Field field, Edit&& edit) 
     ItemFields copy = item;
     edit(copy);
     return FieldText(copy, field);
+}
+
+// A text as a JSON value.
+std::string JsonText(const std::string_view text) {
+    std::string json;
+    Json::Writer writer(json);
+    writer.String(text);
+    static_cast<void>(writer.Finish());
+    return json;
+}
+
+// A one-line text field, or a few lines high when multiline.
+void TextInput(const std::string& label, std::string& text, const bool multiline) {
+    constexpr float kLinesHigh = 80.0F;
+    if (multiline) {
+        ImGui::InputTextMultiline(label.c_str(), &text, ImVec2(-1.0F, kLinesHigh));
+    } else {
+        ImGui::InputText(label.c_str(), &text);
+    }
 }
 
 class Window final {
@@ -147,13 +170,14 @@ public:
         }
         if (answer.outcome != W::FileDialogOutcome::Chosen) return;
         switch (answer.purpose) {
-        case DialogPurpose::ContentRoot: Call(op::kContentRoot, PathArgument(answer.path)); break;
+        case DialogPurpose::ContentRoot: Call(op::kContentRoot, ArgumentOf(key::kContent, answer.path)); break;
         case DialogPurpose::Open: Call(op::kOpen, PathArgument(answer.path)); break;
         case DialogPurpose::SaveAs: Call(op::kSave, PathArgument(answer.path)); break;
         case DialogPurpose::Weapon: {
             const ItemFields* item = s_.database.Find(s_.weaponFor);
             if (item == nullptr) break;
-            Set(*item, Field::Weapon, [&](ItemFields& copy) { copy.weapon = answer.path; });
+            // A file of this machine: item.set holds it as its content path.
+            SetValue(*item, Field::Weapon, JsonText(answer.path));
             break;
         }
         }
@@ -169,7 +193,11 @@ private:
     // item.set with the field's value after edit changed a copy of the record.
     template <class Edit>
     bool Set(const ItemFields& item, const Field field, Edit&& edit) {
-        const std::string value = EditedValue(item, field, std::forward<Edit>(edit));
+        return SetValue(item, field, EditedValue(item, field, std::forward<Edit>(edit)));
+    }
+
+    // item.set with value, the field's value as JSON.
+    bool SetValue(const ItemFields& item, const Field field, const std::string& value) {
         return Call(op::kSet, ArgumentsOf([&](Json::Writer& writer) {
                         writer.Key(key::kId);
                         writer.String(item.id);
@@ -362,11 +390,7 @@ private:
         const std::string label = item.id + "." + std::string(Fields()[static_cast<std::size_t>(field)].name);
         Draft draft = DraftFor(label, item.*text);
         ImGui::SetNextItemWidth(-1.0F);
-        if (multiline) {
-            ImGui::InputTextMultiline(("##" + label).c_str(), &draft.text, ImVec2(-1.0F, 80.0F));
-        } else {
-            ImGui::InputText(("##" + label).c_str(), &draft.text);
-        }
+        TextInput("##" + label, draft.text, multiline);
         if (Finished(draft)) Set(item, field, [&](ItemFields& copy) { copy.*text = draft.text; });
     }
 
@@ -380,11 +404,7 @@ private:
         ImGui::SameLine();
         Draft draft = DraftFor(label, *(item.*text));
         ImGui::SetNextItemWidth(-1.0F);
-        if (multiline) {
-            ImGui::InputTextMultiline(("##" + label).c_str(), &draft.text, ImVec2(-1.0F, 80.0F));
-        } else {
-            ImGui::InputText(("##" + label).c_str(), &draft.text);
-        }
+        TextInput("##" + label, draft.text, multiline);
         if (Finished(draft)) Set(item, field, [&](ItemFields& copy) { copy.*text = draft.text; });
     }
 
@@ -478,11 +498,7 @@ private:
         if (!item.weapon) {
             ImGui::TextDisabled("(none)");
         } else {
-            // Shown as the document writes it when it has a file (a reference from it); its content path otherwise.
-            std::string shown = *item.weapon;
-            if (!s_.database.Path().empty()) {
-                if (auto reference = GYO::Engine::Asset::ReferencePathTo(s_.database.Path(), *item.weapon)) shown = *reference;
-            }
+            const std::string shown = s_.database.WeaponReference(*item.weapon);
             if (Missing(item.id)) {
                 ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "%s (not found)", shown.c_str());
             } else {
@@ -621,6 +637,9 @@ O::ProductDescription DescribeEditor(const std::string& contentRoot, const std::
         setup.Prepare([contentRoot, file](K::World& w) -> Base::Result<void, O::OrchestrationError> {
             EditorState state;
             state.database = ItemDatabase(contentRoot);
+            state.status = contentRoot.empty()
+                               ? "No content root: File > Content root, then Open, or edit a new one and Save as."
+                               : "No document: File > Open, or edit a new one and Save as.";
             if (!file.empty()) {
                 if (const auto arguments = PathArgument(file); arguments) {
                     auto opened = state.operations.CallText(state.database, op::kOpen, *arguments);

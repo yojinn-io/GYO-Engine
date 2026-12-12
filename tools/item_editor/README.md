@@ -24,14 +24,21 @@ SDL or Dear ImGui.
 ```sh
 gyo_item_editor                                    # no content root yet
 gyo_item_editor --content assets/object_fps_pvp     # an empty database under it
-gyo_item_editor --content assets/object_fps_pvp assets/object_fps_pvp/items/items.item_db.json
+gyo_item_editor assets/object_fps_pvp/items/items.item_db.json --content assets/object_fps_pvp
 ```
+
+The window's words are read as a command's (the document by position,
+`--content` anywhere); a first word that is no command and has no `--content`
+is refused as an unknown command. The examples name a document
+(`items/items.item_db.json`) that is there once one is saved.
 
 - **File**: Content root, New database, Open, Save, Save as, Quit. Files are
   chosen in the system's dialog; "Stop waiting" lets a dialog that never
   answers go. Every file is under the content root (the folder AssetBuilder's
   `--content` names): one outside it is refused when it is opened, chosen or
-  saved to. Choosing a content root starts a new database there.
+  saved to. Choosing a content root starts a new database there, the same
+  root or another, as New database does: changes not saved are let go
+  without asking (closing asks).
 - **Records** (left): each record's id and name; a record whose weapon file is
   not there is marked. Add a record (a plain one, or a copy of the one
   selected), move it up or down, or remove it. Removing asks first: what else
@@ -90,8 +97,9 @@ gyo_item_editor --content assets/object_fps_pvp assets/object_fps_pvp/items/item
   read and written by the Engine's content paths
   (`engine/modules/asset/include/engine/asset/ContentPath.hpp`), as AssetBuilder
   and the game read them: relative to the document's folder, with `/`; `.` and
-  `..` are taken out; absolute paths, `\`, `:`, empty names and `..` above the
-  content root are refused. The editor writes the shortest form (`..` first,
+  `..` are taken out; absolute paths, `\`, `:`, control characters, empty
+  names, `..` above the content root and a reference to the content root
+  itself are refused. The editor writes the shortest form (`..` first,
   then names), so a content root moved with its files still opens. A weapon
   file that is not there is told, not refused.
 - `color` is three numbers from 0 to 1; `ground_size` three finite numbers;
@@ -116,7 +124,6 @@ gyo_item_editor remove items/items.item_db.json rifle_ammo --content .
 ```
 
 - Every command is given the content root (`--content`); the document is under it.
-
 - `info` lists the records and the files the document names that are not
   there; `roundtrip` reads the document and writes it again in memory: done
   when the text comes back byte for byte, exit status 4 when it does not.
