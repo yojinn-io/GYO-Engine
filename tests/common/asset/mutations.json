@@ -1144,6 +1144,45 @@
    "target": "gyo_asset_tests",
    "cases": "depend: a diamond reads its shared dependency once*",
    "expect": "\\[as\\-store\\-edge\\-holds\\]"
+  },
+  {
+   "id": "ar-refto-swallows-last",
+   "what": "(E1): the shared folders may take the target's last name, so a folder of the parent's path is written as nothing",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5 (E1)"
+   ],
+   "file": "engine/modules/asset/src/ContentPath.cpp",
+   "find": "shared + 1 < target.size() && folders[shared]",
+   "replace": "shared < target.size() && folders[shared]",
+   "target": "gyo_asset_tests",
+   "cases": "path: the reference*,path: no reference*,path: every reference*",
+   "expect": "a\\-folder\\-of\\-the\\-parent"
+  },
+  {
+   "id": "ar-refto-keeps-parent-name",
+   "what": "(E1): the parent's own file name counts as a folder, so a sibling is written one '..' too far",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5 (E1)"
+   ],
+   "file": "engine/modules/asset/src/ContentPath.cpp",
+   "find": "    folders.pop_back(); // the parent's own file name\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "path: the reference*,path: no reference*,path: every reference*",
+   "expect": "same\\-folder"
+  },
+  {
+   "id": "ar-refto-unchecked",
+   "what": "(E1): paths that are not relative content paths still get a reference",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5 (E1)"
+   ],
+   "file": "engine/modules/asset/src/ContentPath.cpp",
+   "find": "    if (!IsRelativeContentPath(parentPath) || !IsRelativeContentPath(targetPath)) return std::nullopt;\n    std::vector<std::string_view> folders",
+   "replace": "    std::vector<std::string_view> folders",
+   "target": "gyo_asset_tests",
+   "cases": "path: the reference*,path: no reference*,path: every reference*",
+   "expect": "ReferencePathTo\\(\"a\\.png\",\\ text\\)"
   }
  ]
 }
