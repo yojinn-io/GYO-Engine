@@ -142,3 +142,11 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - 未存時關窗會問的那條路徑沒有在本卡測（測試碰不到視窗的狀態去造出未存）；`CloseGuard` 本身由 imgui_tool_window 測。
 - 驗證（本機 Intel macOS，`build/target/_build/item-editor`，`GYO_TOOLS=item_editor`、gui 變體）：`gyo_item_editor_tests` 24 案 764 條、`gyo_item_editor.cli`、`gyo_item_editor.gui` 3 案 47 條全過；item_editor 自己的檔案零警告。cli 變體只把 `Main.cpp` 去掉 `GYO_ITEM_EDITOR_GUI` 單獨編過，沒有整個 cli 建置（交給 L1）。
 - 中途：第一次建置沒指定目標，整個 repo（含 DXC 與全部測試）重編，跑了一段後停掉，改成只建 item_editor 的三個目標。
+
+## S5：登記與打包（12-12）
+
+- `config/tools.csv`：`item_editor` 的 `release` 改成 `true`（照 T1b／T3 的形）。
+- `tools/item_editor/project.json`：gui 變體 `packageable: true`（S1 的 L1 第一次紅在這裡：當時還沒有執行檔；現在有了）。cli 變體維持 `false`。
+- `build/acceptance/item_editor/`：`checks.json`（`--help`、`info`、`roundtrip`，不開視窗，三平台＋macos-x64）與 `sample.item_db.json`（1 筆，編輯器的排版）。本機執行檔對它跑 `info`、`roundtrip` 都是 0、逐位元組相同。
+- `tools/item_editor/README.md`：照 T3 的 README 的節（建置、視窗、文件、命令列、退出碼）。範例文件取出來跑 `roundtrip` 逐位元組相同。
+- 驗證：本機 `GYO_ENABLE_PACKAGING=ON` 重跑 configure 通過。打包本身還沒驗：要在 PR 貼 `package` label 跑一次。
