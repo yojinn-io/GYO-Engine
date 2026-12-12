@@ -1,6 +1,6 @@
 # 合併前核准：AssetBuilder AB-core（`v8-arch-gyo2-asset-builder`）
 
-更新：2026-12-13。**狀態：等使用者合併前核准（最後的 HEAD `d6abd6e54`：L1 三平台過、Linux 完整重跑 63／63）。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
+更新：2026-12-13。**狀態：等使用者定 P7（第 4 節）；之後再交合併前核准（目前程式 HEAD `d6abd6e54`：L1 三平台過、Linux 完整重跑 63／63）。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
 
 要你看的有六件。
 
@@ -57,7 +57,7 @@
 | 項 | 內容 | 不改的理由 |
 |---|---|---|
 | P2-A | 遊戲規則做成資料（遊戲出一份規則檔，工具與遊戲都讀），取代對齊測試 | 推翻 Q-AB-1／AB-DI2（你選的 A）。RC-AB4 是它的觸發條件 |
-| P7、P9 的一部分 | `Registration` 的手寫 JSON 掃描換成 Engine json 的編輯 API；`Writer` 公開「照原文寫數字」 | 要改 Engine 的 json，不是這張卡 |
+| P7、P9 的一部分 | `Registration` 的手寫 JSON 掃描換成 Engine json 的編輯 API；`Writer` 公開「照原文寫數字」 | ~~要改 Engine 的 json，不是這張卡~~ **P7 撤回此理由**（主會話 12-13：和 `-1213-tools-paths-engine-only`「Engine 有就用」衝突），**待使用者定**。保留原文排版的出處是 #428 Q4＝A（HANDOFF `v8-arch-gyo2-tools-port-q4-insert-line`，理由「不動 Engine」）；Engine 的 asset 已有 `WriteCatalog`。查證與別家對照交主會話 |
 | P8 | audio_editor 與 AssetBuilder 的 CLI 骨架、檔案存取共用 | 跨工具的 shell 模組，另一張卡 |
 | P1 的一部分 | 非 JSON 的來源、二進位輸出 | 宣告範圍外；AB-bake 時再看 |
 | N11 | build 之間的依賴（一筆的來源引用另一筆的輸出要跑兩次） | AB-core 不會發生；AB-items 的子宣告判 |
