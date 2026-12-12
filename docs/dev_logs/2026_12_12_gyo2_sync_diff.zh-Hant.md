@@ -83,3 +83,48 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
   - 宣告列了、沒做成突變的兩個：「拿掉 `T` 時歷史留著」沒有對應的程式行（歷史跟著實體，拿掉 `T` 時由下一次驗證的戳記比較處理），行為由 T19 與上面「taken off for good」守；「基準先更新的順序」不是一處 find／replace 改得出來的，由 DI-1 的基準 bytes 檢查守。
   - 本批的改動讓 3 個既有突變的 find 對不上（`nt-ledger-at-send`、`nt-first-message-epoch-unchecked`、`nr-relationship-stamp-unset`：帳本與 `LedgerEntity` 多了游標、世代換時多清 diff 狀態）。find 改成現在的程式，replace 的意思不變，3/3 killed。
 - 驗證：`gyo_net_tests` 的 diff 群組 25 個測試案例全過；`ctest -R '^net\.'` 23 個群組全過（Mac Intel）。
+
+## S5 遊戲：`HitRecord` → `HitLog`
+
+- **型別**（`world/Components.hpp`）：`Hit{tick, attacker, part}`；`HitLog{vector<Hit> hits}`，操作 `Diff{Add, Clear}`，`ApplyDiff` 兩種都回 true；`Count()`、`Last()`（沒有命中時 `nullptr`）。歷史長度用預設 64（一命的命中數遠少於 64，超窗只在 Client 很久沒確認時出現，退整份）。
+- **codec**（`PvpWorld.cpp`）：整份＝`u32 筆數`＋每筆 17 bytes（tick u32、attacker u64、part u8）；讀之前比剩下的長度，筆數不合就 false。操作＝`u8 op`＋一筆（`Clear` 也帶一筆、內容不用，讓長度固定）。版本都是 1。
+- **寫入**：`JudgeShots` 每次命中 `Net::ApplyDiff(…, Add)`；`RespawnPlayers` 新一命 `Net::ApplyDiff(…, Clear)`。兩個 System 各多一個 `Query<Write<DiffHistory<HitLog>>>`。生成時 `HitLog{}`。
+- **登記**：authority 照舊登記 `HitLog`（進 digest）；有網路的 World `ReplicateDiff<HitLog>("HitLog", …)`，沒有網路的（Local World）`RegisterDiffHistory<HitLog>`（入口在歷史是空的時只套用）。
+- **讀的地方**：
+  - `AnimationInputOf` 讀 `Last()`（受擊動畫看最後一次命中）。
+  - `HitMarks::KilledBy` 讀被害者 `Last()` 的 tick 與攻擊者（擊殺標記，判定照舊）。
+  - `match_main` 的統計用 `Count()`。
+- **受擊回饋**（`present/HitFeedback`）：
+  - `LifeHitRecord` 改成 `{lifeGeneration, attackers}`：每一筆命中一個（攻擊者的位置，可能沒有）。
+  - `Observe` 對每一筆新的命中各開一個方向；`HitFeedbackSample::directions` 是清單。
+  - `ClientWorld` 的 `HitDirection` 畫每一個方向。
+  - 原本一個 `HitRecord` 只留最後一個攻擊者，同一 tick 兩人命中只會畫一個方向；現在各畫一個。這是本批要的行為（宣告第 5 節）。
+- **新的測試**：
+  - `WorldTests`「each hit of a life is added to the HitLog through Net::ApplyDiff…」：`Session(2, 4)`，4 次身體命中。
+    - `[pvp-hitlog-add]` 一命 4 筆；攻擊者、部位、tick 遞增；
+    - `[pvp-hitlog-entry]` Match 的 `DiffHistory<HitLog>::directWrites == 0`（`JudgeShots` 經入口）；
+    - `[pvp-hitlog-client]` 兩個 Client 的清單＝Match 的；
+    - `[pvp-hitlog-clear]` 復活後清空，`RespawnPlayers` 也經入口，Client 跟著清空。
+  - `WorldTests`「two shooters hit one player in the same step…」：`Session(3, 4)`。
+    - 目標選「到另外兩人距離和最小」的玩家。出生點三人在同一條線上，第一版選錯目標，另一發被中間的人擋下，只命中一次；這樣選，兩發都不經過另一名射手。
+    - 另外兩人同一步開火：`[pvp-hitlog-two]` 兩筆、同一 tick、攻擊者是那兩人；`[pvp-hitlog-two-client]` 三個 Client 都有兩筆。
+  - `LocalTests`：Local World 的玩家死掉、清單裡有一筆，復活後 `[pvp-local-hitlog-clear]` 清空；沒有 `DiffHistory`（沒有網路就不記）。
+  - `HitFeedbackTests`「each new hit points at its own attacker」：`[pvp-hit-direction-each]` 一個狀態帶兩筆新的命中，畫兩個方向（東與北）。
+  - `HitMarkTests`：`[pvp-kill-last-hit]` 擊殺看最後一筆；空的清單不是擊殺。
+
+### 改判定的檢證（宣告第 8 節）
+
+| 項目 | 守的性質 | 緩的面 | 緊的面 | 誰接著守 | 證據 |
+|---|---|---|---|---|---|
+| `HitMarkTests.cpp` 的 `HitBy` | 擊殺標記看「最後一次命中」的 tick 與攻擊者（照舊） | 無 | 造 3 筆，只有最後一筆是擊殺的那一擊（原本只能造一筆） | 原斷言＋`[pvp-kill-last-hit]`；突變 `pvp-kill-any-attacker`（find 改成 `last->…`） | 本節突變結果 |
+| `HitFeedbackTests.cpp`（24 處 `Observe`） | 新的命中開始一次效果、新一命不重播、死了不播、重複或晚到的狀態不重播（斷言照舊，輸入改成清單） | 無：`Observe` 不再收「一個攻擊者」，改從每一筆讀；舊的方向斷言改讀 `directions[0]`，值不變 | 每一筆新的命中各一個方向（`[pvp-hit-direction-each]`） | 原斷言；突變 `pvp-hit-direction-last-only`、`pvp-hit-direction-not-drawn` | 本節突變結果 |
+| `ClientTests.cpp` 的兩處 Match 寫入、Client `Count() == 1` | Match 的命中到得了 Client（照舊） | **和宣告不同**：宣告寫「改經入口加一筆」，實作是測試從 System 外直接 `push_back`（World 的 `GetMut` 不是 `Mut<T>`，沒有入口可用）。直接寫是核准的路徑（Q2），伺服器偵測後送整份，所以這兩個測試改成守「直接寫的值到得了 Client」；「經入口」由 `[pvp-hitlog-entry]` 守 | 無 | `[pvp-hitlog-client]`（經入口的那條）；net 的 T5、T6（直接寫） | 測試名與標籤 |
+| 機械改名（`CorePvpScript`、`Corpse`、`Inventory`、`Pickup`、`Safehouse`、`Switch`、`WorldTestSupport`、`WorldTests`） | 判定不變：`hits` 計數→`Count()`，`tick`／`attacker`→`Last()->…`（先 `REQUIRE(Last())`） | 無 | 多了 `REQUIRE(Last() != nullptr)` | 原斷言 | git diff |
+
+### 突變與驗證
+
+- `games/object_fps_pvp/docs/mutations.json`（證據 `build/evidence/v8-arch-gyo2-sync-diff/s5-pvp-mutations.txt`），7/7 killed：
+  - 新的 5 個：`pvp-hitlog-add-nothing`（加的那一筆沒放進去）、`pvp-hitlog-clear-nothing`（清空沒清）、`pvp-judge-direct-write`（`JudgeShots` 直接寫、不經入口）、`pvp-respawn-direct-write`（`RespawnPlayers` 直接寫）、`pvp-hit-direction-last-only`（受擊回饋只指向最新一筆的攻擊者）。
+  - 本批改動讓 2 個既有突變的 find 對不上，find 改成現在的程式，replace 的意思不變：`pvp-hit-direction-not-drawn`（`HitDirection` 改收方向的清單）、`pvp-kill-any-attacker`（改讀 `Last()`）。
+- `Clear` 的操作補上 `Hit{}`（`-Wmissing-field-initializers` 警告）。
+- 驗證：全建置無警告；`ctest -R 'object_fps_pvp|pvp'` 19 個群組全過（Mac Intel）。

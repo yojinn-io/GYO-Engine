@@ -423,7 +423,7 @@
   {
    "id": "pvp-hit-direction-not-drawn",
    "what": "the arc toward the attacker is never drawn",
-   "find": "        arc.Get() = settings ? HitDirection(*settings, feedback.directionRadians, feedback.directionAlpha) : R::Shape2d{};",
+   "find": "        arc.Get() = settings ? HitDirection(*settings, feedback.directions) : R::Shape2d{};",
    "replace": "        arc.Get() = R::Shape2d{};",
    "expect": "pvp-hit-direction",
    "guards": [
@@ -6449,8 +6449,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
-   "find": "victimHits->tick == shot.tick && victimHits->attacker == shooter;",
-   "replace": "victimHits->tick == shot.tick;",
+   "find": "               last->tick == shot.tick && last->attacker == shooter;",
+   "replace": "               last->tick == shot.tick;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hit marks: a player that died*",
    "expect": "pvp-kill-attacker"
@@ -14612,6 +14612,71 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: what is revealed moves*",
    "expect": "pvp-i4s-put-on-unrevealed"
+  },
+  {
+   "id": "pvp-hitlog-add-nothing",
+   "what": "an added hit is not put in the HitLog",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        log.hits.push_back(diff.hit);\n        return true;",
+   "replace": "        return true;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: each hit of a life*",
+   "expect": "pvp\\-hitlog\\-add"
+  },
+  {
+   "id": "pvp-hitlog-clear-nothing",
+   "what": "a cleared HitLog keeps its hits",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        log.hits.clear();\n        return true;",
+   "replace": "        return true;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: each hit of a life*,world: a Local World is its own authority*",
+   "expect": "pvp\\-hitlog\\-clear|pvp\\-local\\-hitlog\\-clear"
+  },
+  {
+   "id": "pvp-judge-direct-write",
+   "what": "JudgeShots adds the hit by writing the HitLog directly, not through Net::ApplyDiff",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            (void)N::ApplyDiff(players.GetMut<HitLog>(target), hitHistories.GetMut<N::DiffHistory<HitLog>>(target),\n                               HitLog::Diff{HitLog::Diff::Op::Add, Hit{now, shooter, outcome.part}});",
+   "replace": "            players.GetMut<HitLog>(target)->hits.push_back(Hit{now, shooter, outcome.part});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: each hit of a life*",
+   "expect": "pvp\\-hitlog\\-entry"
+  },
+  {
+   "id": "pvp-respawn-direct-write",
+   "what": "RespawnPlayers empties the HitLog by writing it directly, not through Net::ApplyDiff",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        (void)N::ApplyDiff(players.GetMut<HitLog>(id), hitHistories.GetMut<N::DiffHistory<HitLog>>(id), HitLog::Diff{HitLog::Diff::Op::Clear, Hit{}});",
+   "replace": "        players.GetMut<HitLog>(id)->hits.clear();",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: each hit of a life*",
+   "expect": "RespawnPlayers writes through the entry"
+  },
+  {
+   "id": "pvp-hit-direction-last-only",
+   "what": "the hit feedback points only at the newest hit's attacker of a state that brings several",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
+   "find": "    for (std::uint32_t i = damageCount_; i < count; ++i) {",
+   "replace": "    for (std::uint32_t i = count - 1; i < count; ++i) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Hit direction: each new hit*",
+   "expect": "pvp\\-hit\\-direction\\-each"
   }
  ]
 }
