@@ -152,7 +152,7 @@ struct FrameWatch final {
     std::vector<Seen> laidOut;
 };
 
-using WatchedRoots = K::Query<K::Read<GYO::Engine::Ui::UiRoot>>;
+using WatchedRoots = K::Query<K::Read<GYO::Engine::Ui::UiRoot>, K::Read<GYO::Engine::Ui::UiRootState>>;
 using WatchedNodes = K::Query<K::Read<GYO::Engine::Ui::UiNode>>;
 
 // What the cursor is on: the UI elements picking's hover holds for the mouse (what a press goes to), the one on top

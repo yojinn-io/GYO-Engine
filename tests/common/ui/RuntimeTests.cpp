@@ -640,8 +640,9 @@ TEST_CASE("ui_runtime: shared UI layout rules: canvas fit, half-open containment
 
     const GYO::Engine::Math::Rect rect{10.0F, 20.0F, 30.0F, 40.0F};
     CHECK(ContainsUiPoint(rect, {10.0F, 20.0F}));
-    CHECK_FALSE(ContainsUiPoint(rect, {40.0F, 30.0F}));   // right edge excluded
-    CHECK_FALSE(ContainsUiPoint(rect, {20.0F, 60.0F}));   // bottom edge excluded
+    // The one hit test (picking's UI backend uses it): half-open, the right and bottom edges excluded.
+    CHECK_FALSE_MESSAGE(ContainsUiPoint(rect, {40.0F, 30.0F}), "[ui-half-open] right edge excluded");
+    CHECK_FALSE_MESSAGE(ContainsUiPoint(rect, {20.0F, 60.0F}), "[ui-half-open] bottom edge excluded");
     CHECK_FALSE(ContainsUiPoint({5.0F, 5.0F, 0.0F, 10.0F}, {5.0F, 6.0F}));  // empty never hit
 
     const GYO::Engine::Math::Rect bounds{100.0F, 50.0F, 200.0F, 80.0F};

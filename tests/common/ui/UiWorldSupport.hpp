@@ -181,6 +181,8 @@ public:
     }
     // The mouse leaves the window in the next frame.
     void Leave() { Queue(Picking::PointerInput::Action::Leave, last_.x, last_.y); }
+    // The mouse's drags cancelled in the next frame where it is (picking's default mapping does this on Escape).
+    void CancelDrag() { Queue(Picking::PointerInput::Action::CancelDrag, last_.x, last_.y); }
 
     // The id of the focused element, of the slider the mouse holds (picking hovers it alone while it holds it), of the
     // text field being edited; empty: none.

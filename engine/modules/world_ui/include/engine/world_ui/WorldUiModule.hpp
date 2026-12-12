@@ -3,15 +3,16 @@
 // world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui, in the World the UI lives
 // in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the element
 // entities' UiNode, UiNodeReads, UiComputedNode, UiListItems, UiListRow and UiEditing, the Message UiAction and the
-// Resources UiInput, UiText, UiAppearance and UiAppearanceState,
+// Resources UiInput, UiText, UiAppearance, UiAppearanceState, UiPointerDefaults and UiPointerDefaultsState,
 // declares the public set UiSet and mounts, in it:
 //
-// - LoadUiAppearance (UiOptions::inputSchedule / inputStage, before UpdateUi; mounted only with
-//   UiOptions::appearance): the author's appearance file applied over the engine's into UiAppearance once it is
-//   loaded and again each time it is reloaded; why it did not load, or why a reload failed (the appearance read before
-//   is kept), into UiAppearanceState (Design Invariant UI-11: no falling back to the engine's).
+// - LoadUiAppearance and LoadUiPointerDefaults (UiOptions::inputSchedule / inputStage, before UpdateUi; each mounted
+//   only with UiOptions::appearance / pointerDefaults; world_asset's LoadAuthorOverlay): the author's file applied
+//   over the engine's into UiAppearance / UiPointerDefaults once it is loaded and again each time it is reloaded; why
+//   it did not load, or why a reload failed (the values read before are kept), into the state (Design Invariant
+//   UI-11: no falling back to the engine's). Until both are usable no root is laid out and no input is taken.
 // - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's InputSet): input's Messages and
-//   state -> UiInput, the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
+//   state -> UiInput (the keys only: the pointer comes from picking), the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
 //   edit keys, Ctrl or Command + A / V). Not mounted with UiOptions::defaultInputMapping off: the author writes
 //   UiInput (AGENTS §1.10: a convenient default that does not bind the author).
 // - SyncUiNodes (same stage, before UpdateUi) and SyncUiNodesForLayout (the compose stage, before LayoutUi):
@@ -19,15 +20,21 @@
 //   read them), spawned again whole when the document or the canvas changes, each list's rows at its binding's length.
 //   An element that wrote "pickable": false, and everything under it (the rows a list grows later too), is spawned
 //   with picking's Pickable that neither hovers nor blocks.
-// - UpdateUi (same stage, after MapUiInput): each root's input in its camera's viewport on its element entities
-//   (Ui::InteractUiNodes: the focus, the slider held and the pressed element in UiRootState, the edit as UiEditing on
-//   the field), its actions as UiAction naming the element entity (Bevy's UiSystems::Focus runs in PreUpdate too, so
-//   an author's Update reads this frame's actions).
+// - CollectUiPointer (same stage, after MapUiInput; on picking's stage after PickingHoverSet): this frame's
+//   PickingMessage, each event given to the first interactive element up its target's ChildOf path and to that
+//   element's root, the position in that root's viewport; a slider pressed and still held is captured
+//   (Picking::Capture). Kept for UpdateUi in UiPointerFrames (two Systems: one would pass the Kernel's parameter limit).
+// - UpdateUi (same stage, after CollectUiPointer): each root's keys and pointer events in its camera's viewport on
+//   its element entities (Ui::InteractUiNodes: the focus, whether it is shown and the button Enter acted on in
+//   UiRootState, held and hovered read from picking, the edit as UiEditing on the field), its actions as UiAction
+//   naming the element entity (Bevy's UiSystems::Focus runs in PreUpdate too, so an author's Update reads this
+//   frame's actions).
 // - LayoutUi (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's UpdateSet): each root's
 //   camera and viewport, fonts into UiText, where each element is and what it reads (Ui::LayoutUiNodes, the same-frame
 //   query an author's System may ask too; one resolution) into its UiComputedNode and UiNodeReads, the elements laid
 //   out in draw order (UiRootState::stack) and those left out into the root's state.
-// - ComposeUi (same stage, after LayoutUi): each root's draw list from its element entities in draw order (glyphs
+// - ComposeUi (same stage, after LayoutUi): each root's draw list from its element entities in draw order, with
+//   picking's hover and press (no hover on a canvas whose focus follows the pointer) (glyphs
 //   drawn into the atlas, as Bevy's text_system does in the main world), the pictures requested, input's
 //   TextInputRequest while a field is edited.
 //
@@ -37,7 +44,7 @@
 //   SyncUiNodes and before UpdateUi, on the compose stage only after ComposeUi): for each pointer with a place, the
 //   elements under it of the roots that take input, were drawn and are on a camera on its render target, from the
 //   layout last drawn (UiComputedNode, UiRootState::stack), as PointerHits: one per camera and root order, the element
-//   drawn on top first.
+//   drawn on top first. The only hit test of the UI: the interaction reads picking's events from these hits.
 //
 // UiAppearance (ui's, what documents do not write) is the engine's (data/ui_appearance.defaults.json, carried in the
 // program) from the first frame, or the author's file over it once that is read; until then UpdateUi leaves every root

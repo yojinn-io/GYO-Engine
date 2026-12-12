@@ -359,6 +359,32 @@ TEST_CASE("ui_appearance: no root is drawn until the author's file is read") {
     REQUIRE(StateOf(ui).Usable());
     REQUIRE(ui.Click(field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F, kBindings));
     CHECK_MESSAGE(ui.Editing() == "field", "[ui-appearance-pending-input] taken once read");
+
+    // The keys too: a button focused by default does not act on Enter until the file is read (no picking hit can
+    // reach a root not laid out, so the keys are what the gate holds).
+    constexpr std::string_view kFocused = R"json({
+      "schema": "gyo.ui", "version": 2,
+      "design_canvas": { "size": [100, 100], "scale_mode": "fit" },
+      "fonts": { "ui": "test.font" }, "default_font": "ui",
+      "colors": { "background": "#000000FF", "normal": "#202020FF" },
+      "actions": [ { "id": "go", "payload": "none" } ], "bindings": [],
+      "canvases": [ { "id": "main", "backdrop_color": "background", "focus_order": ["go"], "children": [
+        { "type": "button", "id": "go", "text": { "literal": "" }, "action": "go", "background": { "normal": "normal" } }
+      ] } ]
+    })json";
+    AuthorWorld keys("ui-appearance-pending-keys", AuthorFile(R"("image": {"tint": "#00FF00"})"));
+    UiWorld focused(UiSupport::Parse(kFocused), "main", {100.0F, 100.0F}, UiSupport::TextWithFont(), &keys.appearance);
+    REQUIRE(focused.Focused() == "go");
+    UiInput enter;
+    enter.activatePressed = true;
+    auto before = focused.Update(enter, {});
+    REQUIRE(before);
+    CHECK_MESSAGE(before.value().empty(), "[ui-appearance-pending-input] no key while not read");
+    keys.Load(focused);
+    REQUIRE(StateOf(focused).Usable());
+    auto after = focused.Update(enter, {});
+    REQUIRE(after);
+    CHECK_MESSAGE(after.value().size() == 1, "[ui-appearance-pending-input] the key once read");
     Frame(ui);
     CHECK_MESSAGE(ui.State().shown, "[ui-appearance-pending] drawn once read");
     const std::vector<UiImageDraw> images = UiSupport::All<UiImageDraw>(ui.State().drawList);

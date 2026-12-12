@@ -1,0 +1,37 @@
+{
+  "schema": "gyo.ui",
+  "version": 6,
+  "design_canvas": { "size": [200, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF", "normal": "#202020FF", "hover": "#404040FF" },
+  "actions": [ { "id": "start", "payload": "none" }, { "id": "quit", "payload": "none" } ],
+  "bindings": [],
+  "canvases": [
+    {
+      "id": "menu",
+      "backdrop_color": "background",
+      "focus_order": ["start_button", "quit_button"],
+      "hover_moves_focus": true,
+      "children": [
+        {
+          "type": "button",
+          "id": "start_button",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [80, 20] },
+          "text": { "literal": "Start" },
+          "action": "start",
+          "activate_on": "press",
+          "background": { "normal": "normal", "hovered": "hover" }
+        },
+        {
+          "type": "button",
+          "id": "quit_button",
+          "rect": { "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 30], "size_delta": [80, 20] },
+          "text": { "literal": "Quit" },
+          "action": "quit",
+          "background": { "normal": "normal" }
+        }
+      ]
+    }
+  ]
+}
