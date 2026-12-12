@@ -92,16 +92,34 @@ public:
         for (const PointerInput& input : input_.inputs) {
             InputEvents(state_.Get(input.pointer), input);
         }
+        for (PointerState& pointer : state_.pointers_) {
+            if (Gone(pointer)) {
+                pointer.location.reset();
+            }
+        }
         return std::move(events_);
     }
 
 private:
-    // Step 1: a pointer is where its last input of this frame put it. Adds every pointer first, so the pointers do
-    // not move in memory afterwards.
+    // Step 1: a pointer is where its last input of this frame put it (a Leave: where it left, until the frame ends).
+    // Adds every pointer first, so the pointers do not move in memory afterwards.
     void TakeLocations() {
         for (const PointerInput& input : input_.inputs) {
             state_.Get(input.pointer).location = input.location;
         }
+    }
+
+    // The pointer's last input of this frame is a Leave: it hovers nothing, and is nowhere once the frame ends.
+    [[nodiscard]] bool Gone(const PointerState& pointer) const {
+        const auto last = std::ranges::find_if(input_.inputs.rbegin(), input_.inputs.rend(),
+            [&](const PointerInput& input) { return input.pointer == pointer.id; });
+        return last != input_.inputs.rend() && last->action == PointerInput::Action::Leave;
+    }
+
+    [[nodiscard]] bool Did(const PointerState& pointer, PointerInput::Action action) const {
+        return std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {
+            return input.pointer == pointer.id && input.action == action;
+        });
     }
 
     // Step 2 (Bevy generate_hovermap, hover.rs:141-299). A pointer hovers from its first input on (Bevy needs its
@@ -116,20 +134,13 @@ private:
             return;
         }
 
-        bool released = false;
-        bool cancelled = false;
-        for (const PointerInput& input : input_.inputs) {
-            if (input.pointer != pointer.id) {
-                continue;
-            }
-            released = released || input.action == PointerInput::Action::Release ||
-                       input.action == PointerInput::Action::Cancel;
-            cancelled = cancelled || input.action == PointerInput::Action::Cancel;
-        }
-        if (released) {
+        // A capture ends with a Release, a Cancel or a Leave; a Cancel, or a Leave that is the last input, empties
+        // the hover of the frame.
+        if (Did(pointer, PointerInput::Action::Release) || Did(pointer, PointerInput::Action::Cancel) ||
+            Did(pointer, PointerInput::Action::Leave)) {
             pointer.captured.reset();
         }
-        if (!cancelled) {
+        if (!Did(pointer, PointerInput::Action::Cancel) && !Gone(pointer)) {
             HoverFromHits(pointer);
         }
         if (pointer.captured.has_value()) {
@@ -182,14 +193,26 @@ private:
         }
     }
 
-    // The button's drags end this frame: its Release, or the pointer's Cancel. Their targets stay as they were last
-    // frame, so that the end sends the Drop and the DragLeave to them, as Release and Click go to last frame's hover.
+    // The button's drags end this frame: its Release, or the pointer's Cancel, CancelDrag or Leave. Their targets
+    // stay as they were last frame, so that the end sends the Drop and the DragLeave to them, as Release and Click go
+    // to last frame's hover.
     [[nodiscard]] bool DragEnds(const PointerState& pointer, std::size_t button) const {
         return std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {
-            return input.pointer == pointer.id &&
-                   (input.action == PointerInput::Action::Cancel ||
-                       (input.action == PointerInput::Action::Release &&
-                           static_cast<std::size_t>(input.button) == button));
+            if (input.pointer != pointer.id) {
+                return false;
+            }
+            switch (input.action) {
+            case PointerInput::Action::Cancel:
+            case PointerInput::Action::CancelDrag:
+            case PointerInput::Action::Leave:
+                return true;
+            case PointerInput::Action::Release:
+                return static_cast<std::size_t>(input.button) == button;
+            case PointerInput::Action::Press:
+            case PointerInput::Action::Move:
+                return false;
+            }
+            return false;
         });
     }
 
@@ -317,6 +340,12 @@ private:
             break;
         case PointerInput::Action::Cancel:
             Cancel(pointer, input);
+            break;
+        case PointerInput::Action::CancelDrag:
+            CancelDrag(pointer, input);
+            break;
+        case PointerInput::Action::Leave:
+            EndGestures(pointer, input);
             break;
         }
     }
@@ -478,6 +507,17 @@ private:
     // without a PointerDragEnd; here the drags end (cancelled) and PointerCancelled, last, goes to the previous
     // frame's hover, as Release does.
     void Cancel(PointerState& pointer, const PointerInput& input) {
+        EndGestures(pointer, input);
+        for (const Hover& h : pointer.previousHovered) {
+            events_.emplace_back(Make<PointerCancelled>(Head(pointer.id, input.location, h.entity),
+                [&](PointerCancelled& event) {
+                    event.hit = h.hit;
+                }));
+        }
+    }
+
+    // Each button's drags end cancelled and its presses are forgotten (a Cancel, a Leave).
+    void EndGestures(PointerState& pointer, const PointerInput& input) {
         for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
             ButtonState& button = pointer.buttons[b];
             for (const Drag& drag : button.dragging) {
@@ -485,11 +525,20 @@ private:
             }
             ClearGesture(button);
         }
-        for (const Hover& h : pointer.previousHovered) {
-            events_.emplace_back(Make<PointerCancelled>(Head(pointer.id, input.location, h.entity),
-                [&](PointerCancelled& event) {
-                    event.hit = h.hit;
-                }));
+    }
+
+    // The drags going at this input end cancelled; a button that drags forgets its presses, so its release makes no
+    // click. A button that does not drag, and the hover, are left as they are.
+    void CancelDrag(PointerState& pointer, const PointerInput& input) {
+        for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
+            ButtonState& button = pointer.buttons[b];
+            if (button.dragging.empty()) {
+                continue;
+            }
+            for (const Drag& drag : button.dragging) {
+                EndDrag(pointer, input, ButtonAt(b), drag, true);
+            }
+            ClearGesture(button);
         }
     }
 

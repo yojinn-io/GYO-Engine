@@ -34,11 +34,20 @@ struct PointerLocation final {
 };
 
 // One thing a pointer did (Bevy's PointerInput, pointer.rs:284), in the order it happened.
+//
+// - Cancel: the whole pointer is cancelled (Bevy's PointerAction::Cancel): its drags end cancelled, its presses are
+//   forgotten, it hovers nothing this frame and PointerCancelled goes to what it hovered.
+// - CancelDrag: only its drags end, cancelled (Godot's ui_cancel, viewport.cpp:2310-2314); the press that began one
+//   makes no click when released; the hover stays.
+// - Leave: the pointer is no longer anywhere (a cursor left the window, a touch ended; Bevy's PointerLocation of
+//   None, pointer.rs:184-189, and its touch pointer despawned, input.rs:285-303). Its drags end cancelled, its presses
+//   are forgotten, and from this frame it hovers nothing until its next input; no PointerCancelled: a writer that
+//   means one sends Cancel (or Release) before it.
 struct PointerInput final {
     static constexpr bool kInSummary = false; // a local device's input, as input's Messages (IN-5)
-    enum class Action : std::uint8_t { Press, Release, Move, Cancel };
+    enum class Action : std::uint8_t { Press, Release, Move, Cancel, CancelDrag, Leave };
     PointerId pointer;
-    PointerLocation location;                       // after the action
+    PointerLocation location;                       // after the action; Leave: where it left
     Action action = Action::Move;
     PointerButton button = PointerButton::Primary;  // Press, Release
     Math::Vec2 delta{};                             // Move

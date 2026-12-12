@@ -54,10 +54,12 @@ bool PickingState::IsPressed(Kernel::EntityId e) const {
     });
 }
 
-bool PickingState::IsDragging(const PointerId pointer) const {
-    const detail::PointerState* state = Find(pointer);
-    return state != nullptr &&
-           std::ranges::any_of(state->buttons, [](const detail::ButtonState& b) { return !b.dragging.empty(); });
+std::vector<std::pair<PointerId, PointerLocation>> PickingState::Pointers() const {
+    std::vector<std::pair<PointerId, PointerLocation>> located;
+    for (const detail::PointerState& p : pointers_) {
+        if (p.location.has_value()) located.emplace_back(p.id, *p.location);
+    }
+    return located;
 }
 
 void PickingState::Capture(PointerId pointer, Kernel::EntityId e, const HitData& hit) {

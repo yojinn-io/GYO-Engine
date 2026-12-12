@@ -7,6 +7,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "engine/picking/Hits.hpp"
@@ -52,7 +53,7 @@ struct Ancestry final {
 
 struct PointerState final {
     PointerId id;
-    std::optional<PointerLocation> location; // none until the pointer's first input
+    std::optional<PointerLocation> location; // none until the pointer's first input, and after a Leave
     std::vector<Hover> hovered;              // this frame's, topmost first
     std::vector<Hover> previousHovered;
     std::vector<Ancestry> ancestry;          // of this frame's hovered entities
@@ -81,8 +82,8 @@ public:
     // CSS :active: a button of some pointer was pressed on e and is still held, wherever the pointer is now.
     [[nodiscard]] bool IsPressed(Kernel::EntityId e) const;
 
-    // Some button of the pointer is dragging (Bevy's PointerButtonState::dragging not empty, events.rs:619-640).
-    [[nodiscard]] bool IsDragging(PointerId pointer) const;
+    // Each pointer that is somewhere, by id, with where it is (Bevy's pointers with a PointerLocation).
+    [[nodiscard]] std::vector<std::pair<PointerId, PointerLocation>> Pointers() const;
 
     // Bevy's PointerCaptureMap (hover.rs:85-110): while captured the pointer hovers e alone; a Release or a Cancel
     // of the pointer ends it.

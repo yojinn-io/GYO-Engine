@@ -26,14 +26,11 @@
 
 namespace GYO::Engine::WorldPicking {
 
-// What picking runs with (Bevy's PickingSettings and PointerInputSettings). The author may change it at any time; the
-// next frame runs with it.
+// The tuned values picking runs with, which its data file writes (Bevy's PointerInputSettings and the thresholds of
+// its PickingSettings). The author may change it at any time; the next frame runs with it, until a reload of the
+// author's file writes it again. Whether picking runs is PickingSwitch, which no file writes.
 struct PickingSettings final {
     static constexpr bool kInSummary = false;
-    // Off: picking reads its inputs and hits and drops them; no event, the state as it was.
-    bool enabled;
-    // Off: MapPointerInput writes nothing; the author writes every PointerInput.
-    bool defaultInputMapping;
     Picking::GestureSettings gestures;
     // While the mouse drags, this key's press cancels it; none: no key does.
     std::optional<Input::KeyCode> cancelDragKey;
@@ -77,9 +74,7 @@ using PickingSettingsResult = Base::Result<T, PickingSettingsFailure>;
 // A "gyo.picking_settings" file read: the fields it writes, not yet over anything.
 class PickingSettingsPatch final {
 public:
-    using Value = std::variant<bool, float, Time::Duration, std::optional<Input::KeyCode>>;
-
-    // The asset or file it was read from (what a failure of CompletePickingSettings names).
+    using Value = std::variant<float, Time::Duration, std::optional<Input::KeyCode>>;
 
 private:
     struct Entry final {
@@ -92,7 +87,7 @@ private:
     friend PickingSettings ApplyPickingSettings(const PickingSettings& base, const PickingSettingsPatch& patch);
     friend PickingSettingsResult<PickingSettings> CompletePickingSettings(const PickingSettingsPatch& patch);
 
-    std::string source_;
+    std::string source_; // the asset or file it was read from (what a failure of CompletePickingSettings names)
     std::vector<Entry> entries_;
 };
 

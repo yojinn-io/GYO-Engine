@@ -1,6 +1,6 @@
 # 事前宣告：picking P2——World 端 `world_picking`（`v8-arch-gyo2-picking-p2`）
 
-更新：2026-12-11（修訂 1：Q1 使用者定「B＋事件共用欄位改繼承」，HANDOFF `v8-arch-gyo2-1211-picking-p2-q1-inherit`；第 4.5 節、PK-4、W7、第 12 節改成已定，P1 `Events.hpp` 改繼承算進本卡）。Owner：架構（GYO2 主會話開的任務卡，使用者 2026-12-11 在主會話說「picking P2 開卡」）。**狀態：使用者 2026-12-11 動工前核准（HANDOFF `v8-arch-gyo2-1211-picking-p2-start`，原話「核准動工，轉給主會話，下一件」），實作中。**
+更新：2026-12-11（修訂 1：Q1 使用者定「B＋事件共用欄位改繼承」，HANDOFF `v8-arch-gyo2-1211-picking-p2-q1-inherit`；第 4.5 節、PK-4、W7、第 12 節改成已定，P1 `Events.hpp` 改繼承算進本卡）；2026-12-12（修訂 2：實作中審查提出的 Q2～Q5，使用者定四件都選 B，HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`；第 12 節加 Q2～Q5，第 4.3、4.4 節的開關、對應、取消鍵、離開由第 12 節取代）。Owner：架構（GYO2 主會話開的任務卡，使用者 2026-12-11 在主會話說「picking P2 開卡」）。**狀態：使用者 2026-12-11 動工前核准（HANDOFF `v8-arch-gyo2-1211-picking-p2-start`，原話「核准動工，轉給主會話，下一件」），實作中。**
 屬上段（新 Module 的公開介面、Message／Trigger 的登記、新的資料契約 `gyo.picking_settings`），所以先交宣告。
 
 上層：picking 研究 #479 修訂 9（`research/picking-module-research.zh-Hant.md`）第 4.1～4.6、8 節的 P2 列；P1 宣告（`picking-p1-declaration.zh-Hant.md`，#485 `ad13ecc90`）第 4.5、4.6 節寫給 P2 的部分；Kernel 傳播 #481（`fc46b3666`）。Q1～Q7、Q4-補已由使用者定，本頁不重開。
@@ -370,7 +370,19 @@ PR：本 draft PR（base `gyo2`），核准後實作接著推（`fewer-prs`）�
 
 **影響**（已改）：第 4.2、4.5、4.7、4.8（W7、W8）節，PK-4，測試 15，第 8 節（P1 突變），第 9 節（第 0 步，+1.5 h）。P3、P4、I4-ui 讀 `PickingMessage`。
 
+### Q2～Q5　實作中審查提出、動到 P1 語意或本頁設計的四件（**已定：都選 B**，使用者 2026-12-12，HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`）
+
+實作後的設計審查（Opus／high）與純淨 Code Review（Fable／high）提出四件。每件都動到 P1 的語意或本頁已核准的設計，碰到第 8 節的停止條件，所以卡片停下、交使用者定。使用者在 side chat 選「A＝四件都選 B（建議）」（另一個選項是逐件討論），原話「A，下一件」。每件卡片原本另有「維持現狀、寫成限制」一個選項。合計 +5 h，總估約 22 h，在停止條件 24.75 h 內。
+
+- **Q2 取消鍵 → P1 加 `CancelDrag`**。原本借用整個指標的 `Cancel`：hover 閃一幀、游標下的實體收到 `PointerCancelled`；「正在拖」讀上一幀的 `PickingState::IsDragging`，同一幀才開始的拖取消不到。改成 P1 的輸入動作 `CancelDrag`：`StepPicking` 照輸入順序判斷有沒有在拖，有就 `DragEnded{cancelled}`＋`DragLeft`，忘掉那個鍵的按下（之後放開不算 click）；hover 不動、不送 `PointerCancelled`。拿掉 `IsDragging`。對照：Godot `ui_cancel` 只收掉拖放（`viewport.cpp:2310-2314`）；Bevy 沒有取消鍵。
+- **Q3 指標離開 → P1 加 `Leave`、公開 `PickingPostInputSet`**。原本只有滑鼠能離開（私有 `MouseState` 側通道告訴 `UpdatePointerLocations`），作者的 `Touch`／`Custom` 指標沒辦法說「不在了」；離開後的取消鍵、失焦還會用 (0,0) 的假位置送 `Cancel`，把滑鼠放回 (0,0)。改成 `PointerInput` 的 `Leave`，所有指標一視同仁：拖與按下收掉、這一幀 hover 離開、幀末沒有位置；不送 `PointerCancelled`（要的話先送 `Cancel` 或 `Release`，同 Bevy 觸控結束）。`UpdatePointerLocations` 遇到 `Leave` 拿掉位置，放進公開的 `PickingPostInputSet`。拿掉 `MouseState`（滑鼠的記憶改成 `MapPointerInput` 的 `Local`），滑鼠不在視窗上時不寫任何輸入。P1 加 `PickingState::Pointers()`（給 Q5 用）。對照：Bevy `PointerLocation{location: Option<Location>}`（`pointer.rs:184-189`）、觸控結束移除指標（`input.rs:285-303`）、`PickingSystems::PostInput`。
+- **Q4 開關搬出資料檔**。原本 `enabled`、`default_input_mapping` 寫在 `gyo.picking_settings`，作者的檔重載時整份蓋掉執行中改過的開關。改成：資料檔只留調校值（`drag_threshold`、`multi_click_interval`、`cancel_drag_key`），寫 `enabled` 或 `default_input_mapping` 是不認得的欄位；`enabled` 改成執行時的 Resource `PickingSwitch{enabled = true}`，重載不碰；`defaultInputMapping` 改成 `PickingOptions` 的掛載選項，false 時不掛 `MapPointerInput`（和 `world_ui` 的 `UiOptions::defaultInputMapping` 一致）。對照：Bevy `PickingSettings` 是執行時的 Resource（`lib.rs:308-351`）。名字 `PickingSwitch` 是卡片判（Engine 沒有執行時開關 Resource 的先例）。
+- **Q5 停用與重新開啟的那一幀**。原本凍結：停用期間放開被丟，重新開啟後鍵卡在按下、hover 停在舊位置。改成：停用的那一幀，`StepPickingEvents` 對每個有位置的指標送一則 `Cancel`（拖照常收尾、按下清掉、hover 離開），不處理那一幀本來的輸入；重新開啟的那一幀，`MapPointerInput` 先補一則滑鼠現在位置的 `Move`（delta 0）。卡片補的一處：停用期間游標離開了視窗、picking 還記著滑鼠的位置時，補的是 `Leave`，不然 hover 會照舊位置重建。
+
+**影響**（已改）：P1 的 `Pointer.hpp`、`PickingState`、`StepPicking`（`picking.zh-Hant.md` 第 2.1、2.4、2.5 節）；World 端的設定欄位、`PickingOptions`、`PickingSwitch`、`PickingPostInputSet`、`MapPointerInput`、`UpdatePointerLocations`、`StepPickingEvents`（`picking.zh-Hant.md` 第 4 節、PK-8）；P1 宣告的修訂紀錄。測試與突變記在 dev_log。
+
 ## 修訂紀錄
 
 - 2026-12-11：新頁（修訂 0）。
+- 2026-12-12：修訂 2。Q2～Q5 使用者定四件都選 B（主會話轉來，HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`）。第 12 節加 Q2～Q5（含卡片補的「重新開啟時補 `Leave`」與名字 `PickingSwitch`）；第 4.3、4.4 節的開關、輸入對應、取消鍵、離開，以第 12 節為準。
 - 2026-12-11：修訂 1。Q1 使用者定「B＋事件共用欄位改繼承」（主會話轉來）。改第 4.2 節（`PickingMessage`、`Events.hpp` 示意）、第 4.5 節（兩路與繼承；補充 designated initializer 的代價與 helper，卡片判）、第 4.7 節、W7、新 W8、PK-4、測試 15、第 8 節（P1 突變 33 條全跑、一條 `find` 改寫）、第 9 節（第 0 步 +1.5 h，合計 16.5 h，停止 24.75 h）、第 12 節（Q1 已定）。Bevy 的組合寫法照 `6a911653f` 更正為成員 `pointer: Pointer`（`events.rs:74-84`）。

@@ -24,9 +24,6 @@ constexpr std::string_view kSchema = "gyo.picking_settings";
 constexpr std::int64_t kVersion = 1;
 
 // Where a field's value goes in PickingSettings, by its kind.
-struct BoolTarget final {
-    bool& (*at)(PickingSettings&);
-};
 struct DistanceTarget final { // a number, finite, 0 or more (logical pixels)
     float& (*at)(PickingSettings&);
 };
@@ -41,12 +38,10 @@ struct KeyTarget final { // a key name of input, or null
 // that the engine's file writes every field come from.
 struct Field final {
     std::string_view key;
-    std::variant<BoolTarget, DistanceTarget, IntervalTarget, KeyTarget> target;
+    std::variant<DistanceTarget, IntervalTarget, KeyTarget> target;
 };
 
 constexpr auto kFields = std::to_array<Field>({
-    {"enabled", BoolTarget{[](PickingSettings& s) -> bool& { return s.enabled; }}},
-    {"default_input_mapping", BoolTarget{[](PickingSettings& s) -> bool& { return s.defaultInputMapping; }}},
     {"drag_threshold", DistanceTarget{[](PickingSettings& s) -> float& { return s.gestures.dragThreshold; }}},
     {"multi_click_interval",
      IntervalTarget{[](PickingSettings& s) -> Time::Duration& { return s.gestures.multiClickInterval; }}},
@@ -79,11 +74,7 @@ using Value = PickingSettingsPatch::Value;
     return std::visit(
         [&](const auto& target) -> PickingSettingsResult<Value> {
             using Target = std::decay_t<decltype(target)>;
-            if constexpr (std::is_same_v<Target, BoolTarget>) {
-                auto flag = value.AsBool();
-                if (!flag) return Base::Err(Invalid("must be true or false", source, pointer));
-                return Value{flag.value()};
-            } else if constexpr (std::is_same_v<Target, DistanceTarget>) {
+            if constexpr (std::is_same_v<Target, DistanceTarget>) {
                 auto number = value.AsDouble();
                 if (!number || !std::isfinite(number.value())) {
                     return Base::Err(Invalid("must be a number", source, pointer));
@@ -120,9 +111,7 @@ void Put(const Field& field, const Value& value, PickingSettings& out) {
     std::visit(
         [&](const auto& target) {
             using Target = std::decay_t<decltype(target)>;
-            if constexpr (std::is_same_v<Target, BoolTarget>) {
-                target.at(out) = std::get<bool>(value);
-            } else if constexpr (std::is_same_v<Target, DistanceTarget>) {
+            if constexpr (std::is_same_v<Target, DistanceTarget>) {
                 target.at(out) = std::get<float>(value);
             } else if constexpr (std::is_same_v<Target, IntervalTarget>) {
                 target.at(out) = std::get<Time::Duration>(value);
@@ -184,9 +173,7 @@ PickingSettingsResult<PickingSettings> CompletePickingSettings(const PickingSett
     for (std::size_t index = 0; index < kFields.size(); ++index) {
         if (!written[index]) return Base::Err(Invalid("missing", patch.source_, "/" + std::string(kFields[index].key)));
     }
-    return ApplyPickingSettings(PickingSettings{.enabled = false,
-                                                .defaultInputMapping = false,
-                                                .gestures = {.dragThreshold = 0.0F, .multiClickInterval = {}},
+    return ApplyPickingSettings(PickingSettings{.gestures = {.dragThreshold = 0.0F, .multiClickInterval = {}},
                                                 .cancelDragKey = std::nullopt},
                                 patch);
 }

@@ -138,3 +138,23 @@ macos-arm64、windows-x64 通過（Windows 的重載測試修好了）；linux-x
 ## L1 第三次（`ebae3f63b`，run 48774760755）
 
 linux-x64、macos-arm64、windows-x64 全部通過，CI gate success。Q2～Q5 決定後的修改會再跑一次。
+
+## Q2～Q5 的實作（2026-12-12）
+
+使用者定四件都選 B（side chat 原話「A，下一件」，A＝四件都選 B；HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`，主會話轉來）。宣告修訂 2（第 12 節）、`picking.zh-Hant.md`、P1 宣告修訂 3 一起改。
+
+- **Q2**：P1 `PointerInput::Action` 加 `CancelDrag`。`StepPicking` 照輸入順序處理：已在拖的鍵 `DragEnded{cancelled}`＋`DragLeft`，清掉那個鍵的按下；hover 不動、不送 `PointerCancelled`。`DragEnds` 也算它，所以同一幀 hover 變了，`DragLeft` 仍送給上一幀的目標、排在 `DragEnded` 之後，和 Release／Cancel 一致。拿掉 `IsDragging`（P2 自己加的，`f1e7d2a35`）。取消鍵改寫 `CancelDrag`，不再讀上一幀的狀態。
+- **Q3**：P1 加 `Leave`。這一幀最後一則是 `Leave` 的指標：命中不算、抓住放掉、hover 離開（Out 段照送），幀末沒有位置；`Leave` 本身照 `Cancel` 收掉拖與按下，但不送 `PointerCancelled`。`Leave` 之後同一幀又有輸入，指標就回來了（照命中建 hover）。P1 加 `PickingState::Pointers()`。World 端：`CursorLeft` → `Leave`（離開的地方）；`UpdatePointerLocations` 遇 `Leave` 拿掉位置，放進新的公開 `PickingPostInputSet`；`MouseState` Resource 改成 `MapPointerInput` 的 `Local<MouseMemory>`；滑鼠不在視窗上時 `Cancel`／`CancelDrag` 不寫，(0,0) 的假位置沒了。
+- **Q4**：資料檔拿掉 `enabled`、`default_input_mapping`（寫了是不認得的欄位）。`PickingSwitch{enabled = true}` 是新的執行時 Resource；`PickingOptions::defaultInputMapping`（預設 true）為 false 時不掛 `MapPointerInput`。`PickingSettings` 只剩 `gestures`、`cancelDragKey`；`PickingSettingsPatch::Value` 拿掉 bool。順帶把 `PickingSettings.hpp` 裡拿掉 `Source()` 時留下的孤立註解移到 `source_` 上。
+- **Q5**：`StepPickingEvents` 用 `Local<StepMemory>` 記上一幀有沒有跑。停用的那一幀丟掉本來的輸入與命中，改為 `PickingState::Pointers()` 每個指標一則 `Cancel`（時間用讀過的最新輸入時間；`Cancel` 不讀時間）。`MapPointerInput` 用 `MouseMemory::ran` 記上一幀有沒有寫；重新開啟的那一幀先補 `Move`（現在位置、delta 0），游標已離開而 picking 還記著滑鼠位置時補 `Leave`（卡片補：不然 hover 照舊位置重建）。
+- **名字（卡片判）**：`PickingSwitch`（Engine 沒有執行時開關 Resource 的先例；Bevy 是 `PickingSettings::is_enabled`）、`PickingPostInputSet`（Bevy `PickingSystems::PostInput`）、`CancelDrag`、`Leave`、`Pointers`。
+
+測試：P1 加 `[pk-cancel-drag]`、`[pk-cancel-drag-targets]`、`[pk-cancel-drag-no-drag]`、`[pk-cancel-drag-in-order]`（N3「同一幀才開始的拖」在這裡）、`[pk-leave]`、`[pk-leave-then-back]`、`[pk-pointers]`（39 個 case）。World 端改寫離開、取消鍵、對應關閉、停用的測試，加 `[wpk-out-sends-nothing]`、`[wpk-cancel-same-frame]`、`[wpk-switch-kept]`、停用那一幀（`[wpk-off-cancels]`）、重新開啟那一幀（`[wpk-on-resync]`、`[wpk-on-left-meanwhile]`），檔的錯誤加 `enabled`／`default_input_mapping` 兩列（21 個 case）。
+
+突變（本機，`mutations-pk-3.txt`、`mutations-wpk-5.txt`）：新加 P1 12 條（`pk-cancel-drag-*` 5、`pk-leave-*` 6、`pk-pointers-nowhere`）、World 端 7 條（離開、離開後不寫、取消鍵、開關、停用那幀、重新開啟兩種），拿掉不再成立的 `wpk-left-no-cancel`、`wpk-cancel-not-dragging`，改寫 `find` 7 條。第一次全跑 P1 44／45、World 端 27／29，三條沒殺都是目錄的錯，不是測試的洞：
+- `pk-drag-end-prunes` survived：`DragEnds` 改寫後，舊的 `find` 剛好落在形狀相同的新函式 `Did()`，突變打錯了地方（「`find` 只出現一次」的檢查抓不到）。改釘回 `DragEnds`。之後用「`find` 所在的函式，HEAD 與現在是否相同」比對全部既有突變，只有 `pk-cancel-no-drag-end`（`Cancel` → `EndGestures`）與 `wpk-mapping-off-ignored`（改成掛載條件）換了函式，兩者都是有意的。
+- `wpk-off-not-drained` build_failed：`replace` 還在呼叫舊的 `Runs(*settings, …)`。
+- `wpk-cancel-on-repeat` no_case：測試改名，`cases` 沒跟上。
+修好後這三條重跑 **3／3 killed**（`mutations-pk-4.txt`、`mutations-wpk-6.txt`）。目錄共 P1 45 條、World 端 29 條。`guards` 指向宣告第 12 節。
+
+本機 `ctest -L cpu`：**293／293 通過**（`ctest-cpu-2.txt`）。

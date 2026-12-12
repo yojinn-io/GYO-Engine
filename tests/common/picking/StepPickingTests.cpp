@@ -139,6 +139,8 @@ struct Rig {
     PointerInput Press(PointerId pointer = kMouse) const { return At(PointerInput::Action::Press, pointer); }
     PointerInput Release(PointerId pointer = kMouse) const { return At(PointerInput::Action::Release, pointer); }
     PointerInput Cancel(PointerId pointer = kMouse) const { return At(PointerInput::Action::Cancel, pointer); }
+    PointerInput CancelDrag(PointerId pointer = kMouse) const { return At(PointerInput::Action::CancelDrag, pointer); }
+    PointerInput Leave(PointerId pointer = kMouse) const { return At(PointerInput::Action::Leave, pointer); }
     PointerInput MoveTo(Math::Vec2 to, PointerId pointer = kMouse) {
         const Math::Vec2 from = position;
         position = to;
@@ -609,4 +611,92 @@ TEST_CASE("[pk-capture-unseen] A pointer captured before its first input hovers 
     CHECK(rig.Step({}, {Rig::HitsOf(kMouse, {}, {2})}).empty());
     CHECK(rig.state.Hovered(kMouse).empty());
     CHECK(rig.Frame({rig.Place()}, {2}) == W{"Enter(1)", "Over(1)"});
+}
+
+TEST_CASE("[pk-cancel-drag] CancelDrag ends the drag cancelled and leaves the hover; the release then clicks nothing") {
+    // Q2 B (Godot's ui_cancel, viewport.cpp:2310-2314): no PointerCancelled, no Out or Leave.
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {1, 2});
+    CHECK(rig.Frame({rig.CancelDrag()}, {1, 2}) == W{"DragEnd(1 cancel)", "DragLeave(2<1)"});
+    CHECK(rig.state.IsDirectlyHovered(1));
+    CHECK(rig.state.IsDirectlyHovered(2));
+    CHECK_FALSE(rig.state.IsPressed(1));
+    CHECK(rig.Frame({rig.Release()}, {1, 2}) == W{"Release(1)", "Release(2)"});
+}
+
+TEST_CASE("[pk-cancel-drag-targets] The drag that CancelDrag ends leaves last frame's targets, after its DragEnd") {
+    // As a Release or a Cancel (DragEnds): the hover changing in the same frame sends no DragLeave of its own.
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {1, 2});
+    CHECK(rig.Frame({rig.CancelDrag()}, {1}) == W{"Out(2)", "Leave(2)", "DragEnd(1 cancel)", "DragLeave(2<1)"});
+}
+
+TEST_CASE("[pk-cancel-drag-no-drag] CancelDrag with no drag does nothing; the held press still clicks") {
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    CHECK(rig.Frame({rig.CancelDrag()}, {1}).empty());
+    CHECK(rig.state.IsPressed(1));
+    CHECK(rig.Frame({rig.Release()}, {1}) == W{"Click(1 1)", "Release(1)"});
+}
+
+TEST_CASE("[pk-cancel-drag-in-order] CancelDrag ends the drags going at it, in the order of the frame's inputs") {
+    // A drag that starts earlier in the same frame ends; one that starts after it goes on.
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    CHECK(rig.Frame({rig.MoveTo({30.0F, 0.0F}), rig.CancelDrag()}, {1}) ==
+          W{"DragStart(1)", "Drag(1)", "Move(1)", "DragEnd(1 cancel)"});
+    rig.Frame({rig.Release()}, {1});
+    rig.Frame({rig.MoveTo({0.0F, 0.0F})}, {1});
+    rig.Frame({rig.Press()}, {1});
+    CHECK(rig.Frame({rig.CancelDrag(), rig.MoveTo({30.0F, 0.0F})}, {1}) ==
+          W{"DragStart(1)", "Drag(1)", "Move(1)"});
+}
+
+TEST_CASE("[pk-leave] Leave: the hover ends and the drag ends cancelled, no PointerCancelled; then the pointer is nowhere") {
+    // Q3 B (Bevy's PointerLocation of None, pointer.rs:184-189; its touch pointer despawned, input.rs:285-303).
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    rig.state.Capture(kMouse, 1, HitData{});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {2});
+    CHECK(rig.Frame({rig.Leave()}, {2}) == W{"Out(1)", "Leave(1)", "DragEnd(1 cancel)"});
+    CHECK_FALSE(rig.state.IsPressed(1));
+    CHECK(rig.state.Pointers().empty());
+    // Nowhere: its hits do not count, its capture is gone.
+    CHECK(rig.Frame({}, {2}).empty());
+    CHECK(rig.state.Hovered(kMouse).empty());
+    // Its next input puts it back, hovering from the hits.
+    CHECK(rig.Frame({rig.Place()}, {2}) == W{"Enter(2)", "Over(2)"});
+    REQUIRE(rig.state.Pointers().size() == 1);
+}
+
+TEST_CASE("[pk-leave-then-back] A Leave then another input in one frame: the pointer is back, hovering from the hits") {
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    CHECK(rig.Frame({rig.Leave(), rig.Place()}, {1}).empty());
+    CHECK(rig.state.IsDirectlyHovered(1));
+    CHECK(rig.state.Pointers().size() == 1);
+}
+
+TEST_CASE("[pk-pointers] Pointers: each pointer that is somewhere, by id, with where it is") {
+    Rig rig;
+    rig.position = {5.0F, 6.0F};
+    rig.Frame({rig.Place(kTouch), rig.Place()}, {});
+    const auto pointers = rig.state.Pointers();
+    REQUIRE(pointers.size() == 2);
+    CHECK(pointers[0].first == kMouse);
+    CHECK(pointers[1].first == kTouch);
+    CHECK(pointers[1].second.position.x == 5.0F);
+    CHECK(pointers[1].second.position.y == 6.0F);
+    rig.Frame({rig.Leave()}, {});
+    REQUIRE(rig.state.Pointers().size() == 1);
+    CHECK(rig.state.Pointers()[0].first == kTouch);
 }

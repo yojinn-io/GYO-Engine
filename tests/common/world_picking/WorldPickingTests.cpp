@@ -258,11 +258,15 @@ struct AuthorFile final {
 class PickWorld final {
 public:
     // What a case left queued (one that stopped on a REQUIRE) does not reach the next case's World.
-    explicit PickWorld(AuthorFile* author = nullptr) : author_(author), product_(Make(author)) { pending = {}; }
+    explicit PickWorld(AuthorFile* author = nullptr, const bool mapping = true)
+        : author_(author), product_(Make(author, mapping)) {
+        pending = {};
+    }
 
     K::World& World() { return product_->World("Game").GetWorld(); }
     Log& Record() { return *World().ResourceMut<Log>(); }
     WP::PickingSettings& Settings() { return *World().ResourceMut<WP::PickingSettings>(); }
+    WP::PickingSwitch& Switch() { return *World().ResourceMut<WP::PickingSwitch>(); }
     const WP::PickingSettingsState& State() { return *World().Resource<WP::PickingSettingsState>(); }
     const P::PickingState& Picking() { return *World().Resource<P::PickingState>(); }
 
@@ -290,7 +294,7 @@ public:
     }
 
 private:
-    static std::unique_ptr<O::Product> Make(AuthorFile* author) {
+    static std::unique_ptr<O::Product> Make(AuthorFile* author, const bool mapping) {
         pending = Pending{};
         O::RegisteredUnits units;
         units.rows.push_back(ModuleRow("world_asset"));
@@ -304,12 +308,13 @@ private:
         O::WorldDescription game;
         game.name = "Game";
         game.units = {"world_asset", "input", "world_picking"};
+        WP::PickingOptions options;
+        options.defaultInputMapping = mapping;
         if (author != nullptr) {
-            WP::PickingOptions options;
             options.settings = std::string(kAuthor);
-            game.options.Set(std::move(options));
             description.options.Set(author->options);
         }
+        game.options.Set(std::move(options));
         game.build = [](O::WorldSetup& setup) {
             K::Registrar& r = setup.Registrar();
             r.Resource<Log>({.name = "TestLog"});
@@ -362,7 +367,7 @@ using Action = P::PointerInput::Action;
 std::string Text(const std::vector<P::PointerInput>& inputs) {
     std::ostringstream out;
     for (const P::PointerInput& input : inputs) {
-        const char* names[] = {"Press", "Release", "Move", "Cancel"};
+        const char* names[] = {"Press", "Release", "Move", "Cancel", "CancelDrag", "Leave"};
         out << names[static_cast<int>(input.action)] << "(" << input.location.position.x << "," << input.location.position.y
             << ") ";
     }
@@ -406,8 +411,6 @@ TEST_CASE("world_picking: the engine's file writes every field with the values p
     REQUIRE(patch.has_value());
     auto settings = WP::CompletePickingSettings(*patch);
     REQUIRE_MESSAGE(settings.has_value(), "[wpk-engine-file] " << (settings ? "" : settings.error().jsonPointer));
-    CHECK(settings->enabled);
-    CHECK(settings->defaultInputMapping);
     CHECK(settings->gestures.dragThreshold == 10.0F);
     CHECK(settings->gestures.multiClickInterval == std::chrono::milliseconds(500));
     CHECK(settings->cancelDragKey == I::KeyCode::Escape);
@@ -418,11 +421,11 @@ TEST_CASE("world_picking: the engine's file writes every field with the values p
     CHECK(world.Settings().gestures.dragThreshold == 10.0F);
 
     // A file without one field is not whole.
-    auto partial = WP::ParsePickingSettings(AuthorJson(R"("enabled": true)"), "partial");
+    auto partial = WP::ParsePickingSettings(AuthorJson(R"("drag_threshold": 10)"), "partial");
     REQUIRE(partial.has_value());
     auto incomplete = WP::CompletePickingSettings(*partial);
     REQUIRE_FALSE_MESSAGE(incomplete.has_value(), "[wpk-complete-missing]");
-    CHECK_MESSAGE(incomplete.error().jsonPointer == "/default_input_mapping", "[wpk-complete-missing]");
+    CHECK_MESSAGE(incomplete.error().jsonPointer == "/multi_click_interval", "[wpk-complete-missing]");
 }
 
 TEST_CASE("world_picking: an author's file replaces the fields it writes") {
@@ -433,7 +436,7 @@ TEST_CASE("world_picking: an author's file replaces the fields it writes") {
     CHECK_MESSAGE(world.Settings().gestures.dragThreshold == 6.0F, "[wpk-author-applied]");
     CHECK_FALSE(world.Settings().cancelDragKey.has_value());
     CHECK_MESSAGE(world.Settings().gestures.multiClickInterval == std::chrono::milliseconds(500), "[wpk-author-keeps-engine]");
-    CHECK(world.Settings().enabled);
+    CHECK(world.Switch().enabled);
 }
 
 TEST_CASE("world_picking: a wrong file is told with its source and field") {
@@ -448,7 +451,9 @@ TEST_CASE("world_picking: a wrong file is told with its source and field") {
         {R"({"schema": "gyo.ui_appearance", "version": 1})", Code::UnsupportedSchema, "/schema"},
         {R"({"schema": "gyo.picking_settings", "version": 2})", Code::UnsupportedVersion, "/version"},
         {AuthorJson(R"("hover_enabled": true)"), Code::ValidationFailed, "/hover_enabled"},
-        {AuthorJson(R"("enabled": 1)"), Code::ValidationFailed, "/enabled"},
+        // Whether picking runs and the mapping are not the file's (PickingSwitch, PickingOptions).
+        {AuthorJson(R"("enabled": true)"), Code::ValidationFailed, "/enabled"},
+        {AuthorJson(R"("default_input_mapping": true)"), Code::ValidationFailed, "/default_input_mapping"},
         {AuthorJson(R"("drag_threshold": -1)"), Code::ValidationFailed, "/drag_threshold"},
         {AuthorJson(R"("drag_threshold": "far")"), Code::ValidationFailed, "/drag_threshold"},
         {AuthorJson(R"("multi_click_interval": -5)"), Code::ValidationFailed, "/multi_click_interval"},
@@ -510,8 +515,11 @@ TEST_CASE("world_picking: a reload is applied; a reload that fails keeps the set
     REQUIRE(world.State().ready);
     // world_asset sees a change by the file's time and size: each rewrite here changes the size too, so two writes in
     // one tick of the file system's clock (seen on Windows) still read as a change.
+    world.Switch().enabled = false;
     author.Change(AuthorJson(R"("drag_threshold": 7.5)"));
     CHECK_MESSAGE(world.Until([&] { return world.Settings().gestures.dragThreshold == 7.5F; }), "[wpk-reload]");
+    CHECK_MESSAGE(!world.Switch().enabled, "[wpk-switch-kept] a reload does not switch picking on");
+    world.Switch().enabled = true;
     author.Change(std::nullopt);
     REQUIRE(world.Until([&] { return world.State().failure.has_value(); }));
     CHECK(world.State().ready);
@@ -562,22 +570,31 @@ TEST_CASE("world_picking: input's Messages are merged by the time they happened"
     Press(40, 40, 5);
     pending.left.push_back({.time = At(5)});
     world.Frame();
-    CHECK_MESSAGE(Text(world.Record().inputs) == "Move(20,20) Press(20,20) Move(30,30) Move(40,40) Press(40,40) Cancel(40,40) ",
+    CHECK_MESSAGE(Text(world.Record().inputs) == "Move(20,20) Press(20,20) Move(30,30) Move(40,40) Press(40,40) Leave(40,40) ",
                   "[wpk-merge-by-time] " << Text(world.Record().inputs));
 }
 
-TEST_CASE("world_picking: the cursor leaving the window cancels the mouse and takes its place away") {
+TEST_CASE("world_picking: the cursor leaving the window is the mouse's Leave and takes its place away") {
     PickWorld world;
     OverBox(world);
     CHECK(world.Picking().IsDirectlyHovered(10));
     pending.left.push_back({.time = At(2)});
     world.Frame();
-    REQUIRE_MESSAGE(world.Record().inputs.size() == 1, "[wpk-left-cancels]");
-    CHECK_MESSAGE(world.Record().inputs[0].action == Action::Cancel, "[wpk-left-cancels]");
+    REQUIRE_MESSAGE(world.Record().inputs.size() == 1, "[wpk-left-leaves]");
+    CHECK_MESSAGE(world.Record().inputs[0].action == Action::Leave, "[wpk-left-leaves]");
+    CHECK_MESSAGE(Same(world.Record().inputs[0].location.position, Vec2{50, 50}), "[wpk-left-leaves] where it left");
+    CHECK(All<P::PointerWentOut>(world.Record().messages).size() == 1);
+    CHECK(All<P::PointerCancelled>(world.Record().messages).empty());
     CHECK_MESSAGE(!world.Record().backendSawMouse.has_value(), "[wpk-left-no-place] the backend sees no mouse");
     CHECK_FALSE(world.World().Resource<WP::PointerLocations>()->Of(kMouse).has_value());
     world.Frame();
     CHECK_MESSAGE(!world.Picking().IsDirectlyHovered(10), "[wpk-left-no-place] nothing hovered while it is out");
+    // Out of the window there is nothing to cancel: no input, no place (not one at 0,0).
+    pending.focusLost.push_back({.time = At(2)});
+    Key(I::KeyCode::Escape, 2);
+    world.Frame();
+    CHECK_MESSAGE(world.Record().inputs.empty(), "[wpk-out-sends-nothing] " << Text(world.Record().inputs));
+    CHECK_MESSAGE(!world.Record().backendSawMouse.has_value(), "[wpk-out-sends-nothing] no place");
     // A move then a leave in one frame: out.
     Move(50, 50, 3);
     pending.left.push_back({.time = At(4)});
@@ -609,17 +626,19 @@ TEST_CASE("world_picking: a focus loss and dropped events cancel the mouse") {
     CHECK_MESSAGE(world.Record().inputs[0].action == Action::Cancel, "[wpk-dropped-cancels]");
 }
 
-TEST_CASE("world_picking: the cancel key ends a drag; not without one, not on a repeat, not with no key") {
+TEST_CASE("world_picking: the cancel key is the mouse's CancelDrag; not on a repeat, not with no key") {
     PickWorld world;
     OverBox(world);
     Key(I::KeyCode::Escape, 2);
     world.Frame();
-    CHECK_MESSAGE(world.Record().inputs.empty(), "[wpk-cancel-only-dragging] no drag: nothing");
+    REQUIRE_MESSAGE(world.Record().inputs.size() == 1, "[wpk-cancel-key] " << Text(world.Record().inputs));
+    CHECK_MESSAGE(world.Record().inputs[0].action == Action::CancelDrag, "[wpk-cancel-key]");
+    CHECK_MESSAGE(world.Record().messages.empty(), "[wpk-cancel-key] no drag: no event, the hover stays");
 
     Press(50, 50, 3);
     Move(80, 50, 4);
     world.Frame();
-    REQUIRE(world.Picking().IsDragging(kMouse));
+    REQUIRE(All<P::DragStarted>(world.Record().messages).size() == 1);
     Key(I::KeyCode::Escape, 5, true);
     world.Frame();
     CHECK_MESSAGE(world.Record().inputs.empty(), "[wpk-cancel-not-repeat]");
@@ -628,15 +647,22 @@ TEST_CASE("world_picking: the cancel key ends a drag; not without one, not on a 
     const std::vector<P::DragEnded> ended = All<P::DragEnded>(world.Record().messages);
     REQUIRE_MESSAGE(ended.size() == 1, "[wpk-cancel-key]");
     CHECK(ended[0].cancelled);
-    CHECK(All<P::PointerCancelled>(world.Record().messages).size() == 1);
+    CHECK_MESSAGE(All<P::PointerCancelled>(world.Record().messages).empty(), "[wpk-cancel-key] only the drag");
+    CHECK(world.Picking().IsDirectlyHovered(10));
 
-    world.Settings().cancelDragKey.reset();
+    // A drag that starts in the same frame as the key, before it, ends too (the frame's inputs in order).
     Release(80, 50, 7);
     Press(50, 50, 8);
     Move(80, 50, 9);
-    world.Frame();
-    REQUIRE(world.Picking().IsDragging(kMouse));
     Key(I::KeyCode::Escape, 10);
+    world.Frame();
+    REQUIRE(All<P::DragStarted>(world.Record().messages).size() == 1);
+    CHECK_MESSAGE(All<P::DragEnded>(world.Record().messages).size() == 1, "[wpk-cancel-same-frame]");
+
+    world.Settings().cancelDragKey.reset();
+    Release(80, 50, 11);
+    world.Frame();
+    Key(I::KeyCode::Escape, 12);
     world.Frame();
     CHECK_MESSAGE(world.Record().inputs.empty(), "[wpk-cancel-null-key]");
 }
@@ -661,8 +687,7 @@ TEST_CASE("world_picking: the modifiers are those of the last key event") {
 }
 
 TEST_CASE("world_picking: with the default mapping off only the author's pointers move") {
-    PickWorld world;
-    world.Settings().defaultInputMapping = false;
+    PickWorld world(nullptr, false);
     world.Record().boxes = {{10, 0, 0, 100, 100, 1}};
     Move(50, 50, 1);
     world.Frame();
@@ -806,7 +831,8 @@ TEST_CASE("world_picking: PickingInteraction on the entities that carry it, writ
 TEST_CASE("world_picking: inputs while picking is off are not sent when it is on again") {
     PickWorld world;
     OverBox(world);
-    world.Settings().enabled = false;
+    world.Switch().enabled = false;
+    world.Frame();
     // While off the default mapping writes nothing; an author's pointer still writes, and that input is dropped.
     const P::PointerId custom{P::PointerId::Kind::Custom, 7};
     pending.author.push_back({.pointer = custom,
@@ -819,10 +845,64 @@ TEST_CASE("world_picking: inputs while picking is off are not sent when it is on
     Press(50, 50, 2);
     world.Frame();
     CHECK(world.Record().messages.empty());
-    world.Settings().enabled = true;
+    world.Switch().enabled = true;
     world.Frame();
     CHECK_MESSAGE(All<P::PointerPressed>(world.Record().messages).empty(), "[wpk-off-drops]");
     CHECK_FALSE(world.Picking().IsPressed(10));
+}
+
+TEST_CASE("world_picking: the frame picking goes off cancels every pointer; nothing stays pressed or hovered") {
+    using State = WP::PickingInteraction::State;
+    PickWorld world;
+    world.World().Insert(10, WP::PickingInteraction{});
+    OverBox(world);
+    Press(50, 50, 2);
+    Move(80, 50, 3);
+    world.Frame();
+    REQUIRE(All<P::DragStarted>(world.Record().messages).size() == 1);
+    world.Switch().enabled = false;
+    world.Frame();
+    const std::vector<P::PickingEvent>& messages = world.Record().messages;
+    CHECK_MESSAGE(All<P::DragEnded>(messages).size() == 1, "[wpk-off-cancels]");
+    CHECK_MESSAGE(All<P::PointerCancelled>(messages).size() == 1, "[wpk-off-cancels]");
+    CHECK_MESSAGE(All<P::PointerWentOut>(messages).size() == 1, "[wpk-off-cancels]");
+    CHECK_FALSE(world.Picking().IsPressed(10));
+    CHECK_FALSE(world.Picking().IsDirectlyHovered(10));
+    CHECK_MESSAGE(world.World().Get<WP::PickingInteraction>(10)->state == State::None, "[wpk-off-cancels]");
+    // Off: the release is dropped, and nothing is sent the frames after.
+    Release(80, 50, 4);
+    world.Frame();
+    CHECK(world.Record().messages.empty());
+}
+
+TEST_CASE("world_picking: the frame picking is on again it is told where the mouse is, or that it left") {
+    PickWorld world;
+    world.Record().boxes = {{10, 0, 0, 50, 100, 1}, {20, 50, 0, 100, 100, 1}};
+    Move(25, 50, 1);
+    world.Frame();
+    world.Switch().enabled = false;
+    world.Frame();
+    Move(75, 50, 2);
+    world.Frame();
+    world.Switch().enabled = true;
+    world.Frame();
+    REQUIRE_MESSAGE(world.Record().inputs.size() == 1, "[wpk-on-resync] " << Text(world.Record().inputs));
+    CHECK(world.Record().inputs[0].action == Action::Move);
+    CHECK_MESSAGE(Same(world.Record().inputs[0].location.position, Vec2{75, 50}), "[wpk-on-resync] where it is now");
+    CHECK(Same(world.Record().inputs[0].delta, Vec2{0, 0}));
+    CHECK_MESSAGE(world.Picking().IsDirectlyHovered(20), "[wpk-on-resync] hovered where it is now");
+
+    // Off, the cursor leaves, on again: a Leave, and the mouse is nowhere.
+    world.Switch().enabled = false;
+    world.Frame();
+    pending.left.push_back({.time = At(3)});
+    world.Frame();
+    world.Switch().enabled = true;
+    world.Frame();
+    REQUIRE_MESSAGE(world.Record().inputs.size() == 1, "[wpk-on-left-meanwhile] " << Text(world.Record().inputs));
+    CHECK(world.Record().inputs[0].action == Action::Leave);
+    CHECK_MESSAGE(!world.Record().backendSawMouse.has_value(), "[wpk-on-left-meanwhile]");
+    CHECK(world.Picking().Pointers().empty());
 }
 
 TEST_CASE("world_picking: an author's System before PickingHoverSet captures the pointer") {

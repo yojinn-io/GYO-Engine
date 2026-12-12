@@ -1,8 +1,6 @@
 {
   "schema": "gyo.picking_settings",
   "version": 1,
-  "enabled": true,
-  "default_input_mapping": true,
   "drag_threshold": 10,
   "multi_click_interval": 500,
   "cancel_drag_key": "Escape"

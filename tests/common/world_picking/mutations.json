@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of world_picking (docs/architecture/target/v2/picking.zh-Hant.md section 4; declaration picking-p2-declaration.zh-Hant.md section 8; ids wpk-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_picking/mutations.json --build-dir <build dir>. One per rule of the World end: the mapping, the places, the settings, the two roads and PickingInteraction. Not added (with the reason): the order of UpdatePointerLocations against PickingBackendSet (an order edge removed leaves the registration order, which runs it first anyway; no mutant can fail reliably); the type order at the same time inside each rank (one test covers the ranks together).",
+  "description": "Declared mutants of world_picking (docs/architecture/target/v2/picking.zh-Hant.md section 4; declaration picking-p2-declaration.zh-Hant.md section 8; ids wpk-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_picking/mutations.json --build-dir <build dir>. One per rule of the World end: the mapping, the places, the settings, the two roads and PickingInteraction. Not added (with the reason): the order of PickingPostInputSet against PickingBackendSet (an order edge removed leaves the registration order, which runs it first anyway; no mutant can fail reliably); the type order at the same time inside each rank (one test covers the ranks together).",
   "mutants": [
     {
       "id": "wpk-merge-by-type",
@@ -16,28 +16,15 @@
       "expect": "\\[wpk-merge-by-time\\]"
     },
     {
-      "id": "wpk-left-no-cancel",
-      "what": "CursorLeft does not cancel the mouse",
-      "guards": [
-        "picking-p2-declaration 第 4.4 節"
-      ],
-      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "                    send(PointerInput::Action::Cancel, event.time);\n                    mouse.position.reset();",
-      "replace": "                    mouse.position.reset();",
-      "target": "gyo_world_picking_tests",
-      "cases": "*leaving the window*",
-      "expect": "\\[wpk-left-cancels\\]"
-    },
-    {
       "id": "wpk-left-keeps-place",
       "what": "the mouse keeps its place after the cursor left",
       "guards": [
-        "picking-p2-declaration 第 4.4 節",
+        "picking-p2-declaration 第 12 節 Q3",
         "picking PK-8"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "    if (mapped && !mouse->position) places.Remove(kMouse);\n",
-      "replace": "",
+      "find": "        if (input->action == PointerInput::Action::Leave) {\n            places.Remove(input->pointer);\n        } else {\n            places.Set(input->pointer, input->location);\n        }",
+      "replace": "        places.Set(input->pointer, input->location);",
       "target": "gyo_world_picking_tests",
       "cases": "*leaving the window*",
       "expect": "\\[wpk-left-no-place\\]"
@@ -49,24 +36,11 @@
         "picking-p2-declaration 第 4.4 節"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "        mouse.modifiers = {};\n        send(PointerInput::Action::Cancel, time);",
+      "find": "        mouse.modifiers = {};\n        sendHere(PointerInput::Action::Cancel, time);",
       "replace": "        mouse.modifiers = {};",
       "target": "gyo_world_picking_tests",
       "cases": "*focus loss and dropped*",
       "expect": "\\[wpk-focus-cancels\\]"
-    },
-    {
-      "id": "wpk-cancel-not-dragging",
-      "what": "the cancel key cancels without a drag",
-      "guards": [
-        "picking-p2-declaration 第 4.4 節"
-      ],
-      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "if (cancel && dragging) send(",
-      "replace": "if (cancel) send(",
-      "target": "gyo_world_picking_tests",
-      "cases": "*cancel key ends a drag*",
-      "expect": "\\[wpk-cancel-only-dragging\\]"
     },
     {
       "id": "wpk-cancel-on-repeat",
@@ -78,7 +52,7 @@
       "find": " && !key->repeat;",
       "replace": ";",
       "target": "gyo_world_picking_tests",
-      "cases": "*cancel key ends a drag*",
+      "cases": "*cancel key*",
       "expect": "\\[wpk-cancel-not-repeat\\]"
     },
     {
@@ -137,11 +111,11 @@
       "id": "wpk-mapping-off-ignored",
       "what": "the default mapping writes while it is off",
       "guards": [
-        "picking-p2-declaration 第 4.3 節"
+        "picking-p2-declaration 第 12 節 Q4"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "    const bool write = Runs(*settings, *settingsState) && settings->defaultInputMapping;",
-      "replace": "    const bool write = Runs(*settings, *settingsState);",
+      "find": "    if (options.defaultInputMapping) {\n        r.AddSystem<&MapPointerInput>",
+      "replace": "    if (true) {\n        r.AddSystem<&MapPointerInput>",
       "target": "gyo_world_picking_tests",
       "cases": "*default mapping off*",
       "expect": "\\[wpk-mapping-off\\]"
@@ -153,8 +127,8 @@
         "picking PK-7"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "return state.ready && settings.enabled;",
-      "replace": "return settings.enabled;",
+      "find": "return state.ready && on.enabled;",
+      "replace": "return on.enabled;",
       "target": "gyo_world_picking_tests",
       "cases": "*waits for the author*",
       "expect": "\\[wpk-wait-for-author\\]"
@@ -245,7 +219,7 @@
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
       "find": "    std::vector<PointerInput> inputs;\n    for (const PointerInput* input : inputReader.Read())",
-      "replace": "    if (!Runs(*settings, *settingsState)) return {};\n    std::vector<PointerInput> inputs;\n    for (const PointerInput* input : inputReader.Read())",
+      "replace": "    if (!Runs(*on, *settingsState)) return {};\n    std::vector<PointerInput> inputs;\n    for (const PointerInput* input : inputReader.Read())",
       "target": "gyo_world_picking_tests",
       "cases": "*picking is off*",
       "expect": "\\[wpk-off-drops\\]"
@@ -314,6 +288,97 @@
       "target": "gyo_world_picking_tests",
       "cases": "*engine's file writes every field*",
       "expect": "\\[wpk-complete-missing\\]"
+    },
+    {
+      "id": "wpk-left-no-leave",
+      "what": "CursorLeft is not the mouse's Leave",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q3"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "                    sendHere(PointerInput::Action::Leave, event.time);\n                    mouse.position.reset();",
+      "replace": "                    mouse.position.reset();",
+      "target": "gyo_world_picking_tests",
+      "cases": "*leaving the window*",
+      "expect": "\\[wpk-left-leaves\\]"
+    },
+    {
+      "id": "wpk-out-sends-anyway",
+      "what": "a mouse that is nowhere is cancelled at 0,0",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q3"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "        if (mouse.position) send(action, *mouse.position, time);",
+      "replace": "        send(action, mouse.position.value_or(Math::Vec2{}), time);",
+      "target": "gyo_world_picking_tests",
+      "cases": "*leaving the window*",
+      "expect": "\\[wpk-out-sends-nothing\\]"
+    },
+    {
+      "id": "wpk-cancel-key-cancels-all",
+      "what": "the cancel key cancels the whole mouse",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q2"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "sendHere(PointerInput::Action::CancelDrag, event.time)",
+      "replace": "sendHere(PointerInput::Action::Cancel, event.time)",
+      "target": "gyo_world_picking_tests",
+      "cases": "*cancel key*",
+      "expect": "\\[wpk-cancel-key\\]"
+    },
+    {
+      "id": "wpk-switch-ignored",
+      "what": "picking runs with PickingSwitch off",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q4"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "return state.ready && on.enabled;",
+      "replace": "return state.ready;",
+      "target": "gyo_world_picking_tests",
+      "cases": "*goes off cancels*",
+      "expect": "\\[wpk-off-cancels\\]"
+    },
+    {
+      "id": "wpk-off-no-cancel",
+      "what": "the frame picking goes off cancels nothing",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q5"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "    const bool stops = step.ran && !runs;",
+      "replace": "    const bool stops = false;",
+      "target": "gyo_world_picking_tests",
+      "cases": "*goes off cancels*",
+      "expect": "\\[wpk-off-cancels\\]"
+    },
+    {
+      "id": "wpk-on-no-resync",
+      "what": "the frame picking is on again it is not told where the mouse is",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q5"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "    if (write && !mouse.ran) {",
+      "replace": "    if (false) {",
+      "target": "gyo_world_picking_tests",
+      "cases": "*on again it is told*",
+      "expect": "\\[wpk-on-resync\\]"
+    },
+    {
+      "id": "wpk-on-no-leave",
+      "what": "the frame picking is on again it is not told the mouse left",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q5"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "            if (held != pointers.end()) send(PointerInput::Action::Leave, held->second.position, mouse.time);\n",
+      "replace": "",
+      "target": "gyo_world_picking_tests",
+      "cases": "*on again it is told*",
+      "expect": "\\[wpk-on-left-meanwhile\\]"
     }
   ]
 }
