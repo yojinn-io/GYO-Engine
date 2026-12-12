@@ -89,3 +89,8 @@ Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_c
 修正後：`gyo_kernel_tests`、`gyo_kernel_tests_reversed` 539／539 通過；`kernel_guard.py`、`naming_guard.py` clean；configure 的負向編譯樣本照舊各自拒絕。新突變 `pk-empty-pack-moves`（拿掉 `Pinned`；預期建置失敗、訊息含 `GYO_KERNEL_REJECT_PARAMETER`）。
 - 突變（範圍 A，27 條＝既有 11＋`pk-` 16）：26 條 killed；`pk-set-message-unjudged` build_failed——第 2 項把 `Covered<MessageRead>` 寫成明確特化後，這條突變仍是「另加一個特化」，成了重複定義。改成把那個 `false` 特化換成蓋過的版本，單獨重跑 killed（PK-T16）。合計 27／27 killed；之後重建 539／539（正序、反序）。
 
+## L1
+
+- `014d4fea4`（run 49006034777）：windows-x64、macos-arm64 成功；linux-x64 的建置與測試成功，但警告閘失敗：`ParamPacks.hpp:188`、`:197` 兩條 GCC `-Wmissing-field-initializers`——`Fetch` 的大括號省略了最後的底層 `Pinned`（本機 Apple clang 不警告）。修正：兩個 `Fetch` 明寫 `{}` 給 `Pinned`。
+- 修正前在 Linux 主機的 Docker（`docker --context gyo-linux`，映像 `gyo-linux-toolchain:df-78d82e7e3e43`，`g++-14` 14.2.0；檔案用 tar 從 stdin 送入，不 bind mount，`--rm`）用真的標頭編一個實例化 `TupleTraits`／`SetTraits` 的 `Fetch` 的翻譯單元：舊寫法 2 條 `-Wmissing-field-initializers`（和 CI 一致），新寫法 0 條。另一個只模仿形狀的最小探針，舊寫法也不警告，重現不了，所以不當證據。
+

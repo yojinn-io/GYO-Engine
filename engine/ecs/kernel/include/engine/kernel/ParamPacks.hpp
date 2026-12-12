@@ -50,7 +50,7 @@ const P& SlotValue(const PackSlot<I, P>& slot) noexcept {
 }
 
 // Neither copied nor moved, like a handle, so a pack with no member (ParamTuple<>) does not move either. The
-// last base, so the members' braces come first and this one is initialized from none.
+// last base, so the members' braces come first; it is initialized from {}.
 struct Pinned {
     Pinned() = default;
     Pinned(const Pinned&) = delete;
@@ -185,7 +185,7 @@ struct TupleTraits : PackFacts<false, P...> {
     using Contribution = Concat<typename ParamTraits<P>::Contribution...>;
 
     static ParamTuple<P...> Fetch([[maybe_unused]] SystemContext& call) {
-        return ParamTuple<P...>{{{ParamTraits<P>::Fetch(call)}...}};
+        return ParamTuple<P...>{{{ParamTraits<P>::Fetch(call)}..., {}}};
     }
 };
 
@@ -194,7 +194,7 @@ struct SetTraits : PackFacts<true, P...> {
     using Contribution = Collapse<Concat<typename ParamTraits<P>::Contribution...>>;
 
     // Every member at once: Fetch has no side effect, so fetching one before another changes nothing.
-    static ParamSet<P...> Fetch(SystemContext& call) { return ParamSet<P...>{{{ParamTraits<P>::Fetch(call)}...}}; }
+    static ParamSet<P...> Fetch(SystemContext& call) { return ParamSet<P...>{{{ParamTraits<P>::Fetch(call)}..., {}}}; }
 };
 
 // ---- Named struct: T is initialized from its listed fields, in order, each by value.
