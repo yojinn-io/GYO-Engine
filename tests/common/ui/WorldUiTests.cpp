@@ -312,6 +312,34 @@ K::EntityId Cover(K::World& world, const K::EntityId id, const bool pickable) {
     return id;
 }
 
+// Two buttons over the menu's (logical 0..50 and 50..100, 0..20 in a 100 x 100 window), in a root of its own drawn
+// over the others.
+K::EntityId Bar(K::World& world, const K::EntityId id) {
+    constexpr std::string_view kBar = R"json({
+  "schema": "gyo.ui", "version": 2,
+  "design_canvas": {"size": [100, 100], "scale_mode": "fit"},
+  "fonts": {"ui": "test.font"}, "default_font": "ui", "colors": {"bg": "#00000000", "n": "#202020FF"},
+  "actions": [{"id": "left", "payload": "none"}, {"id": "right", "payload": "none"}], "bindings": [],
+  "canvases": [{
+    "id": "main", "backdrop_color": "bg", "focus_order": ["left", "right"],
+    "children": [
+      {"type": "button", "id": "left", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [0, 0], "size_delta": [50, 20]},
+       "text": {"literal": ""}, "action": "left", "background": {"normal": "n"}},
+      {"type": "button", "id": "right", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [50, 0], "size_delta": [50, 20]},
+       "text": {"literal": ""}, "action": "right", "background": {"normal": "n"}}
+    ]
+  }]
+})json";
+    Ui::UiRoot root;
+    root.document = GYO::Test::UiSupport::Parse(kBar);
+    root.canvas = "main";
+    root.order = 1;
+    world.Insert(id, root);
+    world.Insert(id, Ui::UiRootState{});
+    world.Insert(id, Ui::UiBindings{});
+    return id;
+}
+
 // The id of the root's focused element; empty: none.
 std::string FocusedId(K::World& world, const K::EntityId root) {
     const std::optional<K::EntityId> focused = StateOf(world, root).focused;
@@ -657,6 +685,37 @@ TEST_CASE("ui_world: the pointer goes to the root on top unless it lets it throu
     Key(In::KeyCode::Tab);
     Frames(*p);
     CHECK_MESSAGE(FocusedId(game, under) == before, "[ui-world-accepts-input]");
+}
+
+TEST_CASE("ui_world: the keys go to each root that takes input; a press on another root's element ends an edit") {
+    auto p = Make(false);
+    K::World& game = GameOf(*p);
+    WindowOf(game, 200, 200, 2.0F);
+    CameraAt(game, 1);
+    const K::EntityId menu = Menu(game, 2);
+    const K::EntityId bar = Bar(game, 3);
+    Frames(*p);
+    REQUIRE(FocusedId(game, menu) == "one");
+    REQUIRE(FocusedId(game, bar) == "left");
+    Key(In::KeyCode::Tab);
+    Frames(*p);
+    CHECK_MESSAGE(FocusedId(game, menu) == "two", "[ui-world-keys-every-root] the menu");
+    CHECK_MESSAGE(FocusedId(game, bar) == "right", "[ui-world-keys-every-root] the bar");
+    // The menu's field edited, then a press on the bar's button (drawn on top): the menu's edit ends.
+    Click(50.0F, 60.0F);
+    Frames(*p);
+    Release(50.0F, 60.0F);
+    Frames(*p);
+    REQUIRE(EditingId(game, menu) == "field");
+    actions.clear();
+    Click(25.0F, 10.0F);
+    Frames(*p);
+    CHECK_MESSAGE(EditingId(game, menu).empty(), "[ui-world-press-other-root] the edit ends");
+    Release(25.0F, 10.0F);
+    Frames(*p);
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].root == bar);
+    CHECK(actions[0].action == "left");
 }
 
 // ---- PvP's lobby (porting inventory PV12).

@@ -110,7 +110,7 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 - **停用與等待**：`PickingSettingsState::Usable()` 為假（作者的檔還沒讀到或讀不了）或 `PickingSwitch::enabled` 為 false 時，`StepPicking`、`UpdatePointerLocations` 讀掉這一幀的輸入與命中、不處理、狀態停在原地；重新開啟後不補送。跑不跑由 `UpdatePickingRun` 在 `PickingInputSet` 之前判一次，這一幀所有 System 看到的一樣；在那之後才改的 `PickingSwitch` 從下一幀算。`PickingSwitch` 是執行時的 Resource，沒有檔寫它，重載設定不會把它改回去（Bevy `PickingSettings::is_enabled`，`lib.rs:308-351`）。
   - **停用的那一幀**：`StepPickingEvents` 不處理這一幀的輸入，改為呼叫 `Picking::CancelPointers`，每個有位置的指標都取消：拖照常收尾、按下清掉、hover 離開。停用期間不會有東西卡在按下或 hover。
   - **重新開啟的那一幀**：`MapPointerInput` 先補一則滑鼠現在位置的 `Move`（delta 0），hover 照現在的位置重建；停用期間游標離開了視窗、而 picking 還記著滑鼠的位置時，改補一則 `Leave`（在 picking 記著的位置）。補的這一則帶最後一則 Message 的時間（picking 不讀時鐘）。作者的檔第一次讀到的那一幀也算開始，一樣補。作者的指標由作者自己補。
-  - `MapPointerInput` 每幀都讀，只在 picking 執行時寫。這些判斷寫在 System 裡，不用 run condition（Kernel 沒有 run condition）：讀掉才不會在重新開啟時讀到關掉期間留下的 Message（Kernel 的 Message 留到讀了為止）。
+  - `MapPointerInput` 每幀都讀，只在 picking 執行時寫。這些判斷寫在 System 裡，不用 run condition（run condition 為假時 System 不跑，也就不讀）：讀掉才不會在重新開啟時讀到關掉期間留下的 Message（Kernel 的 Message 留到讀了為止）。
 - **`path` 與傳播**：`path` 是 `StepPicking` 那一刻的 `ChildOf`；傳播走同步點套用完的 `ChildOf`。同一個 stage 裡有人在 `StepPicking` 之前用 Commands 改了父子，兩者才會不同。
 - **`PickingInteraction`**：`Pressed`＝`IsPressed(e)`（從它開始按、還按著，移出去也算）；否則 `Hovered`＝`IsDirectlyHovered(e)`；否則 `None`。不自動插到被 hover 的實體上（Bevy 會插），只寫作者掛了的。是包著列舉的 struct：列舉不能宣告 `kInSummary`。
 

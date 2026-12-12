@@ -175,21 +175,20 @@ struct UiPointerFrame final {
     bool pressedElsewhere{};
     // A drag was cancelled this frame (by the cancel key): this frame's cancel is not the canvas's, nor the edit's.
     bool dragCancelled{};
-    // The canvas's hover_moves_focus, the default of ui_pointer's data when it does not write it.
-    bool hoverMovesFocus{};
-    // When a button that does not write activate_on acts: the default of ui_pointer's data.
-    UiActivateOn activateOn{};
 };
+
+struct UiPointerDefaults;
 
 // One frame of input for root's element entities (world_ui's UpdateUi; Design Invariants UI-4 to UI-6, UI-14): the
 // frame laid out first with the bindings as they are (LayoutUiNodes: only the elements it lays out take part in focus,
 // events and editing), then the edit, the canvas's cancel, the pointer's events in order, the focus order, a slider's
 // adjustment and activate, in that order. state is the root's (its spawned document and canvas, its viewport, its
 // focus); edit is the focused field's edit, in and out. Returns the frame's actions in order. filter is the root's
-// text rule.
+// text rule; pointerDefaults are what the document's pointer fields are when it does not write them.
 [[nodiscard]] UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, Kernel::EntityId root,
                                                               UiRootState& state, const UiBindingTable& bindings,
                                                               const UiInput& input, const UiPointerFrame& pointer,
+                                                              const UiPointerDefaults& pointerDefaults,
                                                               const UiTextFilter& filter,
                                                               const UiAppearance& appearance, UiText& text,
                                                               std::optional<UiEditing>& edit);

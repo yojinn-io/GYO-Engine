@@ -25,25 +25,18 @@ Greeting ApplyGreeting(const Greeting& base, const Text& patch) { return Greetin
 
 using Status = WA::AuthorOverlayStatus;
 using GreetingState = WA::AuthorOverlayState<Greeting>;
-using GreetingSource = WA::AuthorOverlaySource<Greeting, Text>;
 
 const Greeting kEngine{"engine head", "engine body"};
 
 // A World reading Greeting: from the engine's alone (asset empty), or with the author's file of that id over it.
 O::WorldDescription GreetingWorld(std::string asset) {
     O::WorldDescription world = AuthorWorld("W", [asset](O::WorldSetup& s) {
-        K::Registrar& r = s.Registrar();
-        r.Resource<Greeting>({.name = "Greeting"});
-        r.Resource<GreetingState>({.name = "GreetingState"});
-        if (asset.empty()) return;
-        r.Resource<GreetingSource>({.name = "GreetingSource"});
-        r.AddSystem<&WA::LoadAuthorOverlay<Greeting, Text, &ApplyGreeting>>(
+        WA::RegisterAuthorOverlay<Greeting, Text, &ApplyGreeting>(
+            s.Registrar(), {.value = "Greeting", .state = "GreetingState", .source = "GreetingSource"}, asset,
             InMain("LoadGreeting", O::DefaultSchedules::update));
     });
     world.prepare.push_back([asset](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-        w.SetResource(kEngine);
-        w.SetResource(GreetingState{.status = asset.empty() ? Status::EngineOnly : Status::Waiting, .failure = {}});
-        if (!asset.empty()) w.SetResource(GreetingSource{kEngine, asset});
+        WA::PutAuthorOverlay(w, kEngine, asset);
         return {};
     });
     return world;

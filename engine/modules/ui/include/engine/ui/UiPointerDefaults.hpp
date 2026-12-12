@@ -32,6 +32,16 @@ struct UiPointerDefaults final {
     UiActivateOn activateOn;
 };
 
+// Whether canvas moves its focus with the pointer: what it writes, else the defaults.
+[[nodiscard]] inline bool HoverMovesFocus(const UiCanvas& canvas, const UiPointerDefaults& defaults) noexcept {
+    return canvas.hoverMovesFocus.value_or(defaults.hoverMovesFocus);
+}
+
+// When button acts: what it writes, else the defaults.
+[[nodiscard]] inline UiActivateOn ActivateOn(const UiElement& button, const UiPointerDefaults& defaults) noexcept {
+    return button.activateOn.value_or(defaults.activateOn);
+}
+
 // A "gyo.ui_pointer" file read: the fields it writes, not yet over anything.
 class UiPointerDefaultsPatch final {
 private:

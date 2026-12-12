@@ -33,10 +33,10 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 4. **第 0 步的範圍**：三個 `*Text.hpp`（嵌入資料的宣告頭）留著，各 Module 一個；`UiAppearance` 一併改成「值的結構＋寫了哪些欄」（宣告只點名 picking 的設定）。
 5. **拖時 Esc 之後的抓住**：picking 的 `CancelDrag` 清掉按下但不放 `Capture`（`Release`／`Cancel`／`Leave` 才放），所以放開前別的元素不 hover。宣告第 4.6 節只寫「滑桿停住、沒有 `cancel_action`」，這兩點成立；放開前不 hover 記進 `ui.zh-Hant.md` 第 8 節。改 `CancelDrag` 也放抓住要動 picking（停止條件 2），不做。
 6. **未知的 `hovered` 顏色名**：回 `MissingReference`（和 `normal`、`focused` 寫了不存在的名字相同），宣告第 7.1 節只寫「被拒」。
-7. **突變**：新增 30 條（宣告估約 34）。拿掉三條等價的：
-   - `ui-event-other-root`（事件不分根）：`InteractUiNodes` 只處理自己的根排進版面的元素（`present`），事件給錯根也不會被處理。
-   - `ui-skip-keeps-events`（沒讀好時不讀掉事件、之後晚送）：沒讀好時 `LayoutUi` 也不排任何根，UI backend 沒有命中，picking 不會產生落在 UI 元素上的事件；剩下的「按在別處」只結束編輯，而第一次讀好前不可能開始編輯。
-   - `ui-update-before-picking`（拿掉 `after PickingHoverSet`）：`world_picking` 登記在 `world_ui` 之前，Kernel 照登記順序排出同樣的先後（同 P3 拿掉的兩條邊）。邊仍寫著，作者改 Module 順序時才有作用。
+7. **突變**：第一版新增 31 條（宣告估約 34），跑過後拿掉兩條等價的；審查後放回一條、加兩條，最後 33 條：
+   - `ui-skip-keeps-events`（沒讀好時不讀掉事件、之後晚送）：等價。沒讀好時 `LayoutUi` 也不排任何根，UI backend 沒有命中，picking 不會產生落在 UI 元素上的事件；剩下的「按在別處」只結束編輯，而第一次讀好前不可能開始編輯。
+   - `ui-update-before-picking`（拿掉 `after PickingHoverSet`）：等價。`CollectUiPointer` 與 `StepPicking` 都寫 `PickingState`，Kernel 對同寫的兩個 System 照登記序補一條邊（`Scheduler.cpp:17-21`、`:400-410`）；`world_ui` 依賴 `world_picking`，一定後登記，作者也不能調換 Module 順序（O-E3，`Product.cpp:226-228`）。邊只寫明意圖（設計審查 N1 更正了第一版的理由）。
+   - `ui-event-other-root`（事件不分根）：第一版判成等價（只看了 `present`），**不成立**（設計審查 S3）：事件給錯根也會讓收到的根算成「按在這裡」，別的根的編輯不結束。改寫成「每個根都拿第一個根的 frame」，由新案 `[ui-world-press-other-root]` 殺。
    跑突變時另外補了兩處判定：`ui-appearance-pending-input` 原本只靠指標（外觀沒讀好時根不排版，指標本來就點不到），改成也查鍵盤（預設焦點的按鈕在沒讀好時按 Enter 不觸發）；新增 `ui-pointer-defaults-pending-input`（指標預設沒讀好時鍵盤也不收）。`ui-hover-moves-focus-on-over` 的替換寫錯型別名，build_failed，改成 `PointerWentOver`。第 0 步拿掉的六條（`ui-appearance-reload-ignored`、`ui-appearance-reload-failure-silent`、`ui-appearance-error-falls-back`、`wpk-author-not-applied`、`wpk-reload-not-applied`、`wpk-fallback-engine`）：邏輯搬進模板，由 `world_asset` 的 `author-overlay-*` 六條守。`ui-hit-closed-right` 的 `[ui-half-open]` 原在拿掉的 `HitTestUiLayout` 案，改標在 `ContainsUiPoint` 的既有判定上（宣告第 8 節 (4)）。
 
 ### 寫測試時踩到的（測試的錯，不是實作的錯）
@@ -56,4 +56,46 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 
 ## 審查與修正
 
-**待補**（設計審查 Opus／high、純淨 Code Review Fable／high）。
+兩份都只讀碼，範圍 `c2677361c..7026d9b59`；子 agent 不能寫檔，由卡片照原文的結論存入主 checkout `build/evidence/v8-arch-gyo2-picking-p4/`（`design-review.zh-Hant.md`、`pure-code-review.md`）。
+
+- 設計審查：general-purpose，Opus／high。
+- 純淨 Code Review：`pure-code-reviewer`，**以 Opus／high 執行（Fable 停用，2026-12-13）**。原本以 Fable／high 啟動，使用者因 token 量不足停用 Fable（主會話轉，原話「token量不足，fable先停用。」），中途停掉、改用 Opus 重跑；照 navigator.md，Fable 不能用時以 Opus 進行並寫明。
+
+- 設計審查：blocker 0、should 5、nit 6。
+- 純淨 Code Review：高 0、中 5、低 8。
+
+### 修了
+
+- 設計 S1：放開那一幀的最後一段拖動，滑桿收不到。原因是同一幀有 Release 時，picking 先放掉抓住，放開前的移動送到指標下的別的元素；P4 前在放開那一幀會更新。`UiPointerFrames` 記住上一幀被按著的滑桿，這一幀主鍵的 `PointerReleased` 落在它上面時，當成最後一次移動（值是放開的位置）。沒用 picking 的 `Dragged`，因為它要超過 `drag_threshold` 才開始，小幅拖動會不跟（Bevy 沒有門檻）。加案 `[ui-slider-release-move]`，突變兩條。
+- 設計 S3：「B 編輯中、點 A 的按鈕，B 結束編輯」加兩根的案 `[ui-world-press-other-root]`（`WorldUiTests.cpp`，新的 `Bar` 根），`ui-event-other-root` 放回目錄。
+- 設計 S4：同一案先按 Tab，兩個收輸入的根的焦點都移動（`[ui-world-keys-every-root]`）。
+- 設計 S5、N1：`ui.zh-Hant.md` 第 6.2 節的突變段與 dev_log 第 7 點照目錄改。
+- 設計 N2、純淨 M3：指標預設改在 `ui` 一層解析。`UiPointerFrame` 拿掉 `hoverMovesFocus`、`activateOn`，`none` 不再帶假的值。`InteractUiNodes` 多收 `const UiPointerDefaults&`，用 `ui` 的公開函式 `HoverMovesFocus(canvas, defaults)`、`ActivateOn(button, defaults)`；`world_ui` 的繪製也用同一個。`UpdateUi` 因此 16 個參數（上限）。
+- 純淨 M4：「能不能用」收成一個判斷 `DataUsable`。`UpdateUi` 改用 run condition `UiDataUsable`（Bevy 的 `run_if`），不再讀 `CollectUiPointer` 寫的旗標；`CollectUiPointer`（要讀掉事件，照跑）與 `LayoutUi` 呼叫同一個函式。順帶改正 `picking.zh-Hant.md` 裡「Kernel 沒有 run condition」的舊說法：Kernel 現在有，那裡不用是因為不跑的 System 也不讀。
+- 純淨 M2、L8：`world_asset` 加 `RegisterAuthorOverlay`（登記 Value、State；有作者檔時登記 Source 並掛 System）與 `PutAuthorOverlay`（Prepare：Value、State 的 `EngineOnly`／`Waiting`、Source）。`world_ui` 兩份、`world_picking`、`AuthorOverlayTests` 改用它們。`AuthorOverlaySource` 拿掉只當型別標籤的 `Patch` 參數。
+- 純淨 L2：`UiActivateOnName` 在 switch 之後改成 assert（程式的錯）。
+- 純淨 L4：`UpdateUi` 選 frame 時不再每個根複製一份。
+- 純淨 L6（部分）：`WorldUiModule.cpp`、`WorldPickingModule.cpp` 刪掉的宣告留下的註解與連續空行。
+- 設計 N3、純淨 L7（部分）：測試輔助 `Captured()` 改名 `HeldSlider()`。它判的是「按著、而且只 hover 那個滑桿」，不是抓住；抓住由「框外也跟」「別的按鈕不 hover」守。
+- 設計 N4、N5、N6，純淨 M5：寫進 `ui.zh-Hant.md`（第 4.5 節「按在別處」讀 `PointerInput`；第 8 節：跨 stage 時拖時 Esc 的那一幀、重新生成時焦點框顯示、按在這一幀藏起的元素上編輯不結束）。
+
+### 修正後的突變
+
+- 相關的突變（D184 範圍 A，以 `7026d9b59` 為基準：新的 3 條、`find` 在改動處的 12 條、`AuthorOverlayTests` 接線改了的 `author-overlay-*` 6 條）。改動後 `find` 過時的 7 條（`usable` 旗標、`UiPointerFrame` 的兩個欄位）先照新程式改寫，四個目錄都沒有過時的 `find`。
+- 第一次：ui 14/15、world_asset 6/6（`mutations-review-ui.log`、`mutations-review-asset.log`）。`ui-slider-release-move-not-held` 是 `wrong_failure`：被「同一幀按下放開」那段殺，新寫的「沒按著的滑桿放開不動」反而通過。原因是測試的放開位置 x = 25 換算成 0.5，正好是 binding 的值，值沒變就不送動作。同樣的空判定還有兩處（「放開後就停」用的也是 x = 25），一起改成 x = 40（0.8）。
+- 改測試後滑桿相關的 5 條 5/5（`mutations-review-ui-2.log`）。
+
+### 修正後的驗證
+
+- 本機 `core` preset 全部建置；`ctest -L cpu` **297/297**（`ctest-cpu-2.txt`）。
+- `test` preset：`object_fps_pvp.client` 4 段、`gateway_client`（`network:`、`network-room:`）**5/5**（`ctest-client-2.txt`）。
+- L1 第一次（手動 dispatch，run 48994628034，`7026d9b59`）：三個平台的建置與測試都通過。但 linux-x64 與 macos-arm64 的 warning gate 擋下一個新警告：`UiContractTests.cpp:157` 的 `-Wmissing-field-initializers`，`UiButtonColors` 多了 `hovered`，測試的大括號初始化只給三個欄位。本機的 Apple clang 不開這個警告，沒看到。改成指定初始化子。
+
+### 不修，有理由（合併前核准頁列出）
+
+- **設計 S2（交使用者定）**：合一的畫布（`hover_moves_focus: true`）按下放開後，指標下的選項畫成 `normal`。原因是按下藏焦點框（宣告第 4.4 節，Bevy `click_to_focus`），而合一的畫布不畫 hover（第 4.5 節），兩條合起來沒被檢查；Godot `PopupMenu` 按下後照樣亮。改法有兩個：合一的畫布按下不藏焦點框；或焦點框藏著時改畫 hover。這要改宣告第 4.4 節的表，交使用者定。現在沒有遊戲檔寫 `true`。
+- 純淨 M1、L1：三個 Patch 型別同形（欄位表、`Apply`、`Complete`、`Copy`、Loader）；建議做成欄位表驅動的泛型 partial record。要動 `world_picking` 的公開型別 `PickingSettingsPatch`，並把三個 Module 的讀檔重寫一次，記為後續。觸發：第四份「作者可覆蓋的資料」出現時。L1 的成員指標併在同一件。
+- 純淨 L3：`HeldElements` 在 `CollectUiPointer`（picking 跑完）與 `ComposeUi`（繪製時）各算一次，兩次讀的是不同時點的 `PickingState`，不能共用。`InteractiveOf` 的 set 每個事件配一次；一幀事件最多 5 則（上面的量測），不改。
+- 純淨 L5：滑鼠的 `PointerId{Mouse, 0}` 由 picking 公開是動 picking 的公開介面（宣告停止條件 2），記為後續。
+- 純淨 L6（其餘）：`UiPointerDefaultsLoader` 和型別同一個頭，跟著 `UiAppearanceLoader` 拆開時 M1 一起整理。
+- 純淨 L7（其餘）：測試 World 兩個作者檔不能同時給——現在沒有案需要。

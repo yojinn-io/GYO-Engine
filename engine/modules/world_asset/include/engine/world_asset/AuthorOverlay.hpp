@@ -10,13 +10,15 @@
 #include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/asset/Handle.hpp"
 #include "engine/kernel/Params.hpp"
+#include "engine/kernel/Registry.hpp"
 #include "engine/kernel/SystemTraits.hpp"
+#include "engine/kernel/World.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
 // A value a Module reads from data: the engine's file, carried in the program, and the author's file (an asset whose
-// value is a Patch: the fields it writes) applied over it, again after each reload. The Module registers the Source
-// and the State as Resources, puts them in its Prepare, and mounts LoadAuthorOverlay when the author gave a file.
+// value is a Patch: the fields it writes) applied over it, again after each reload. The Module calls RegisterAuthorOverlay
+// in its Build and PutAuthorOverlay in its Prepare.
 
 namespace GYO::Engine::WorldAsset {
 
@@ -45,7 +47,7 @@ struct AuthorOverlayState final {
 };
 
 // What the author's file is applied over (the engine's, complete) and its asset id.
-template <class Value, class Patch>
+template <class Value>
 struct AuthorOverlaySource final {
     static constexpr bool kInSummary = false;
     Value engine;
@@ -65,7 +67,7 @@ struct AuthorOverlayLoad final {
 // (a new revision); the Value is left as it is in between, so the author's own changes to it hold. A reload that
 // failed keeps the value read before (world_asset keeps it) and is told once per attempt.
 template <class Value, class Patch, Value (*Apply)(const Value&, const Patch&)>
-Kernel::SystemResult LoadAuthorOverlay(Kernel::Res<AuthorOverlaySource<Value, Patch>> source,
+Kernel::SystemResult LoadAuthorOverlay(Kernel::Res<AuthorOverlaySource<Value>> source,
                                        Kernel::Res<AssetRequests> requests, Kernel::Res<AssetView> assets,
                                        Kernel::Local<AuthorOverlayLoad<Patch>> loadMemory, Kernel::ResMut<Value> value,
                                        Kernel::ResMut<AuthorOverlayState<Value>> state) {
@@ -103,6 +105,36 @@ Kernel::SystemResult LoadAuthorOverlay(Kernel::Res<AuthorOverlaySource<Value, Pa
                                                 .failure = failure != nullptr ? std::optional(*failure) : std::nullopt};
     }
     return {};
+}
+
+// The names a Value read this way registers its Resources under.
+struct AuthorOverlayNames final {
+    std::string value;
+    std::string state;
+    std::string source;
+};
+
+// In the Module's Build: Value and its State registered; with an author's file (asset not empty) its Source too and
+// LoadAuthorOverlay mounted as system says.
+template <class Value, class Patch, Value (*Apply)(const Value&, const Patch&)>
+void RegisterAuthorOverlay(Kernel::Registrar& r, const AuthorOverlayNames& names, const std::string& asset,
+                           Kernel::SystemOptions system) {
+    r.Resource<Value>({.name = names.value});
+    r.Resource<AuthorOverlayState<Value>>({.name = names.state});
+    if (asset.empty()) return;
+    r.Resource<AuthorOverlaySource<Value>>({.name = names.source});
+    r.AddSystem<&LoadAuthorOverlay<Value, Patch, Apply>>(std::move(system));
+}
+
+// In the Module's Prepare: the Value is the engine's from the first frame unless one was put before (an author's
+// stays); the State says the engine's alone without an author's file, else waiting for it; the Source holds what the
+// file is applied over.
+template <class Value>
+void PutAuthorOverlay(Kernel::World& world, const Value& engine, const std::string& asset) {
+    if (world.Resource<Value>() == nullptr) world.SetResource(engine);
+    world.SetResource(AuthorOverlayState<Value>{
+        .status = asset.empty() ? AuthorOverlayStatus::EngineOnly : AuthorOverlayStatus::Waiting, .failure = {}});
+    if (!asset.empty()) world.SetResource(AuthorOverlaySource<Value>{engine, asset});
 }
 
 } // namespace GYO::Engine::WorldAsset

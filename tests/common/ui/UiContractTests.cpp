@@ -154,7 +154,7 @@ TEST_CASE("ui_contract: an interactive list template child is rejected") {
     UiElement& list = document.canvases[0].children[3];
     list.itemTemplate[0].type = UiElementType::Button;
     list.itemTemplate[0].action = "one";
-    list.itemTemplate[0].background = {"normal", "focused", "pressed"};
+    list.itemTemplate[0].background = {.normal = "normal", .focused = "focused", .pressed = "pressed", .hovered = {}};
     auto validation = UiDocumentCodec::Validate(document);
     REQUIRE_FALSE(validation);
     CHECK(validation.error().code == UiFailureCode::ValidationFailed);

@@ -76,10 +76,6 @@ struct UpdatePickingInteractionSystem final {
 // The mouse: the one pointer input's Messages are mapped to (input has one window, the main target).
 constexpr Picking::PointerId kMouse{Picking::PointerId::Kind::Mouse, 0};
 
-
-// What the author's settings file is read over (the engine's) and its asset id.
-using SettingsSource = WorldAsset::AuthorOverlaySource<PickingSettings, PickingSettingsPatch>;
-
 // MapPointerInput's memory (a Local): the mouse as input told it, read every frame whether picking runs or not.
 struct MouseMemory final {
     std::optional<Math::Vec2> position; // where the cursor is; none: never on the window, or it left
@@ -106,7 +102,6 @@ SystemResult UpdatePickingRun(Kernel::Res<PickingSwitch> on, Kernel::Res<Picking
     run.Get() = PickingRun{.runs = runs, .started = runs && !ran, .stopped = !runs && ran};
     return {};
 }
-
 
 // ---- MapPointerInput
 
@@ -360,8 +355,6 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Registrar& r = setup.Registrar();
 
     r.Resource<Picking::PickingState>({.name = "PickingState"});
-    r.Resource<PickingSettings>({.name = "PickingSettings"});
-    r.Resource<PickingSettingsState>({.name = "PickingSettingsState"});
     r.Resource<PickingSwitch>({.name = "PickingSwitch"});
     r.Resource<PickingRun>({.name = "PickingRun"});
     r.Resource<PointerLocations>({.name = "PointerLocations"});
@@ -383,11 +376,10 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
     auto engine = CompletePickingSettings(*parsed);
     GYO_ASSERT(engine.has_value() && "world_picking's own settings file writes every field");
 
-    if (!options.settings.empty()) {
-        r.Resource<SettingsSource>({.name = "PickingSettingsSource"});
-        r.AddSystem<&WorldAsset::LoadAuthorOverlay<PickingSettings, PickingSettingsPatch, &ApplyPickingSettings>>(At(LoadPickingSettingsSystem::kName, options,
-                                             {.before = {PickingInputSet{}, UpdatePickingRunSystem{}}}));
-    }
+    WorldAsset::RegisterAuthorOverlay<PickingSettings, PickingSettingsPatch, &ApplyPickingSettings>(
+        r, {.value = "PickingSettings", .state = "PickingSettingsState", .source = "PickingSettingsSource"},
+        options.settings,
+        At(LoadPickingSettingsSystem::kName, options, {.before = {PickingInputSet{}, UpdatePickingRunSystem{}}}));
     r.AddSystem<&UpdatePickingRun>(At(UpdatePickingRunSystem::kName, options, {.before = {PickingInputSet{}}}));
     if (options.defaultInputMapping) {
         r.AddSystem<&MapPointerInput>(At(MapPointerInputSystem::kName, options, {.sets = {PickingInputSet{}}}));
@@ -406,11 +398,7 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
         world.SetResource(PickingRun{});
         // Without an author's file the engine's settings run from the first frame (ones the author put before stay);
         // the state and the source follow the options.
-        PutIfAbsent(world, settings);
-        world.SetResource(PickingSettingsState{
-            .status = asset.empty() ? WorldAsset::AuthorOverlayStatus::EngineOnly : WorldAsset::AuthorOverlayStatus::Waiting,
-            .failure = {}});
-        if (!asset.empty()) world.SetResource(SettingsSource{settings, asset});
+        WorldAsset::PutAuthorOverlay(world, settings, asset);
         return {};
     });
 }

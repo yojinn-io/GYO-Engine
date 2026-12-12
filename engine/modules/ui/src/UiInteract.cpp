@@ -16,6 +16,7 @@
 #include "engine/math/scalar/Scalar.hpp"
 #include "engine/text/Caret.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
+#include "engine/ui/UiPointerDefaults.hpp"
 #include "UiDetail.hpp"
 #include "UiTextEllipsis.hpp"
 
@@ -231,6 +232,7 @@ std::string UiSingleLineText(const std::string_view utf8) {
 UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, const Kernel::EntityId root,
                                                 UiRootState& state, const UiBindingTable& bindings,
                                                 const UiInput& input, const UiPointerFrame& pointer,
+                                                const UiPointerDefaults& pointerDefaults,
                                                 const UiTextFilter& filter, const UiAppearance& appearance,
                                                 UiText& text, std::optional<UiEditing>& edit) {
     // A root is updated once its canvas is spawned (world_ui's SyncUiNodes).
@@ -313,7 +315,8 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
         edit.reset();
         editField.reset();
     };
-    const auto activateOn = [&pointer](const UiElement& button) { return button.activateOn.value_or(pointer.activateOn); };
+    const auto activateOn = [&pointerDefaults](const UiElement& button) { return ActivateOn(button, pointerDefaults); };
+    const bool hoverMovesFocus = HoverMovesFocus(*canvas, pointerDefaults);
     if (pointer.pressedElsewhere && edit) endEdit();
     for (const UiPointerEvent& event : pointer.events) {
         const UiElement* element = present(event.node);
@@ -355,7 +358,7 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
                 auto moved = SliderPointerEvent(document, bindings, *element, event.boundsPixels, event.pixels.x);
                 if (!moved) return Base::Err(std::move(moved).error());
                 if (moved.value()) events.push_back(act(*element, event.node, *moved.value()));
-            } else if (pointer.hoverMovesFocus && !edit) {
+            } else if (hoverMovesFocus && !edit) {
                 state.focused = event.node;
                 state.focusVisible = true;
             }

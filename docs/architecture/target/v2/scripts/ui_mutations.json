@@ -1529,8 +1529,8 @@
         "UI-11"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "    frames.usable = appearanceState->Usable() && pointerState->Usable();\n",
-      "replace": "    frames.usable = pointerState->Usable();\n",
+      "find": "    return DataUsable(*appearance, *pointer);\n",
+      "replace": "    return pointer->Usable();\n",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-pending\\-input\\]"
@@ -1543,8 +1543,8 @@
         "UI-11"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "appearanceState->Usable() && pointerState->Usable()\n                                                     ? CameraOf(root, cameras, targets)",
-      "replace": "pointerState->Usable()\n                                                     ? CameraOf(root, cameras, targets)",
+      "find": "            DataUsable(*appearanceState, *pointerState) ? CameraOf(root, cameras, targets) : std::nullopt;\n",
+      "replace": "            pointerState->Usable() ? CameraOf(root, cameras, targets) : std::nullopt;\n",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-pending\\-layout\\]|\\[ui\\-appearance\\-pending\\]"
@@ -1790,7 +1790,7 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "{ return button.activateOn.value_or(pointer.activateOn); };",
+      "find": "{ return ActivateOn(button, pointerDefaults); };",
       "replace": "{ return button.activateOn.value_or(UiActivateOn::Press); };",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
@@ -1803,8 +1803,8 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "{ return button.activateOn.value_or(pointer.activateOn); };",
-      "replace": "{ return pointer.activateOn; };",
+      "find": "{ return ActivateOn(button, pointerDefaults); };",
+      "replace": "{ return pointerDefaults.activateOn; };",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-activate\\-on\\-press\\]"
@@ -1868,7 +1868,7 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "} else if (pointer.hoverMovesFocus && !edit) {",
+      "find": "} else if (hoverMovesFocus && !edit) {",
       "replace": "} else if (false) {",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
@@ -1894,8 +1894,8 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "} else if (pointer.hoverMovesFocus && !edit) {",
-      "replace": "} else if (pointer.hoverMovesFocus) {",
+      "find": "} else if (hoverMovesFocus && !edit) {",
+      "replace": "} else if (hoverMovesFocus) {",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-hover\\-moves\\-focus\\]"
@@ -2167,11 +2167,51 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "    frames.usable = appearanceState->Usable() && pointerState->Usable();\n",
-      "replace": "    frames.usable = appearanceState->Usable();\n",
+      "find": "    return DataUsable(*appearance, *pointer);\n",
+      "replace": "    return appearance->Usable();\n",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-pointer\\-defaults\\]"
+    },
+    {
+      "id": "ui-event-other-root",
+      "what": "the pointer's events are not split by root: every root takes the first root's",
+      "guards": [
+        "UI-14",
+        "picking-p4-declaration 8"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "                                            : found != pointers->roots.end() ? found->second\n",
+      "replace": "                                            : !pointers->roots.empty() ? pointers->roots.begin()->second\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_world:*",
+      "expect": "\\[ui\\-world\\-press\\-other\\-root\\]"
+    },
+    {
+      "id": "ui-slider-release-move-ignored",
+      "what": "the release of a held slider is not its last move (the move of the release frame is lost)",
+      "guards": [
+        "UI-14"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "                        put(Ui::UiPointerEventKind::Moved, event, event.hit, true);\n",
+      "replace": "                        (void)event;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-release\\-move\\]"
+    },
+    {
+      "id": "ui-slider-release-move-not-held",
+      "what": "a release moves a slider that was not held",
+      "guards": [
+        "UI-14"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        if (released && !heldBefore.contains(*element)) return;\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-slider\\-release\\-move\\]"
     }
   ]
 }

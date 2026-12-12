@@ -354,11 +354,11 @@ TEST_CASE("ui_runtime: UiRuntime wraps focus and quantizes typed slider actions"
     REQUIRE(maximum);
     REQUIRE(maximum.value().size() == 1);
     CHECK_MESSAGE(std::get<double>(maximum.value()[0].payload) == doctest::Approx(1.5), "[ui-slider-clamp]");
-    CHECK(ui.Captured() == "gamma_slider");
+    CHECK(ui.HeldSlider() == "gamma_slider");
 
     ui.Release(89.0F, 80.0F);
     REQUIRE(ui.Update({}, Bindings()));
-    CHECK(ui.Captured().empty());
+    CHECK(ui.HeldSlider().empty());
 }
 
 TEST_CASE("ui_runtime: UiRuntime gives cancel priority and never falls back to previews") {

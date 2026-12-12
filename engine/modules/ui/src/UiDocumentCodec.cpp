@@ -962,7 +962,8 @@ std::string_view UiActivateOnName(const UiActivateOn value) noexcept {
     case UiActivateOn::Press: return "press";
     case UiActivateOn::Release: return "release";
     }
-    return "release";
+    GYO_ASSERT(false && "UiActivateOn holds one of its values");
+    return {};
 }
 
 } // namespace GYO::Engine::Ui

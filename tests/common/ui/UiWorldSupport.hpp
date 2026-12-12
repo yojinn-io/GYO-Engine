@@ -198,7 +198,9 @@ public:
         }
         return ids;
     }
-    [[nodiscard]] std::string Captured() {
+    // The slider the mouse holds: pressed, and the one element it hovers (whether picking captured it is told by the
+    // hover staying on it off its box).
+    [[nodiscard]] std::string HeldSlider() {
         const auto* picking = World().Resource<Picking::PickingState>();
         REQUIRE(picking != nullptr);
         const auto hovered = picking->Hovered(kMouse);

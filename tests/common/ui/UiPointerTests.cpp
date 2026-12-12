@@ -507,7 +507,7 @@ TEST_CASE("ui_pointer: a held slider follows the pointer outside its box and hol
     std::vector<UiAction> pressed = Step(ui);
     REQUIRE_MESSAGE(pressed.size() == 1, "[ui-slider-capture] the press sets the value");
     CHECK(Number(pressed.front()) == doctest::Approx(0.2));
-    CHECK_MESSAGE(ui.Captured() == "s", "[ui-slider-capture]");
+    CHECK_MESSAGE(ui.HeldSlider() == "s", "[ui-slider-capture] held");
 
     ui.Move(80.0F, 40.0F);
     std::vector<UiAction> outside = Step(ui);
@@ -519,8 +519,27 @@ TEST_CASE("ui_pointer: a held slider follows the pointer outside its box and hol
 
     ui.Release(65.0F, 5.0F);
     (void)Step(ui);
-    ui.Move(25.0F, 40.0F);
+    ui.Move(40.0F, 40.0F);  // 0.8: a value the binding (0.5) does not hold
     CHECK_MESSAGE(Step(ui).empty(), "[ui-slider-capture] released: it stops");
+
+    // Moved off its box and released in one frame: the release is its last move (picking lets the capture go first).
+    ui.Press(10.0F, 40.0F);
+    REQUIRE(Step(ui).size() == 1);
+    ui.Move(80.0F, 5.0F);
+    ui.Release(80.0F, 5.0F);
+    std::vector<UiAction> last = Step(ui);
+    REQUIRE_MESSAGE(last.size() == 1, "[ui-slider-release-move] the move of the release frame is taken");
+    CHECK_MESSAGE(Number(last.front()) == doctest::Approx(1.0), "[ui-slider-release-move] where it was let go");
+    ui.Move(40.0F, 40.0F);  // 0.8: a value the binding (0.5) does not hold
+    CHECK_MESSAGE(Step(ui).empty(), "[ui-slider-release-move] then it stops");
+    // A release on a slider not held (pressed elsewhere, released on it) moves nothing.
+    ui.Press(80.0F, 5.0F);
+    (void)Step(ui);
+    ui.Move(40.0F, 40.0F);
+    (void)Step(ui);
+    REQUIRE(ui.Hovered() == Names_{"s"});
+    ui.Release(40.0F, 40.0F);
+    CHECK_MESSAGE(Step(ui).empty(), "[ui-slider-release-move] not held: the release moves nothing");
 
     // Pressed and released in one frame: the value jumps and nothing stays held.
     ui.Press(10.0F, 40.0F);
@@ -528,7 +547,7 @@ TEST_CASE("ui_pointer: a held slider follows the pointer outside its box and hol
     std::vector<UiAction> once = Step(ui);
     REQUIRE_MESSAGE(once.size() == 1, "[ui-slider-capture] a press and release in one frame");
     CHECK(Number(once.front()) == doctest::Approx(0.2));
-    CHECK_MESSAGE(ui.Captured().empty(), "[ui-slider-capture] nothing held after one frame's press and release");
+    CHECK_MESSAGE(ui.HeldSlider().empty(), "[ui-slider-capture] nothing held after one frame's press and release");
     ui.Press(65.0F, 5.0F);
     CHECK_MESSAGE(Names(Step(ui)) == Names_{"c"}, "[ui-slider-capture] the next press goes to the button");
 }
@@ -588,7 +607,7 @@ TEST_CASE("ui_pointer: a held slider laid out with no width keeps its value and 
     REQUIRE(width > 4.0F);
     ui.Press(1.0F, 5.0F);
     REQUIRE(Step(ui).size() == 1);
-    REQUIRE(ui.Captured() == "zs");
+    REQUIRE(ui.HeldSlider() == "zs");
     Values empty;
     empty.label.clear();
     (void)Step(ui, empty);
