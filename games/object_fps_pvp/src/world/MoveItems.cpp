@@ -60,10 +60,10 @@ Base::Result<OnGround, P::Physics3dError> DropPlace(const Walls& walls, const Ga
     return OnGround{*floor, body.yaw};
 }
 
-// The players as the moves read and write them: where each stands (a drop), whether it lives, what it holds in hand
-// and when it last picked something up; what it searches and what has been revealed to it (world/Search.hpp).
-using MovePlayers =
-    K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<ActiveItem>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
+// The players as the moves read and write them: where each stands (a drop), whether it lives, when it last picked
+// something up; what it searches and what has been revealed to it (world/Search.hpp). What it holds in hand is
+// SwitchWeapons' (declaration 4.3): a move does not touch ActiveItem.
+using MovePlayers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<PickupRecord>, K::Write<Searching>, K::Write<Revealed>>;
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
@@ -85,7 +85,6 @@ struct StepChanges final {
 // What MoveItems works with for one step.
 struct MoveStep final {
     const GameRules& rules;
-    std::uint64_t now = 0;
     PickupHeldQuery& held;
     PickupInQuery& items;
     K::Query<K::Write<Stack>>& stacks;
@@ -95,6 +94,7 @@ struct MoveStep final {
     K::Spawn<K::Bundle<Item, ItemIn>>& spawn;
     K::Despawn& despawn;
     MoveCommands& commands;
+    K::MessageWriter<WeaponTaken>& weapons;
     StepChanges changes;
     // The trees of the holders searched, as the step has changed them (made when a searcher first reaches one): every
     // searcher of a holder sees the moves before its own (inventory-i4-search declaration 4.5).
@@ -119,26 +119,9 @@ struct MoveOutcome final {
     std::uint32_t left = 0;
 };
 
-// An item leaves its place in the actor's tree (the tree already without it there): if the actor holds it in hand (its
-// ActiveItem's slot, no change under way), a change to the default weapon begins (#384's BeginChange: the reload stops;
-// SwitchWeapons finds no weapon to put away and takes the default weapon out at once over its draw). Declaration 4.5.
-// Under a change, it was one end of it and the other end is empty too: the change would end on the empty slot it began
-// at (SwitchWeapons), so it goes to the default weapon instead.
-void LeaveHand(MoveStep& step, ItemTree& tree, const K::EntityId actor, const HeldEntry& from) {
-    if (from.in != actor) return;
-    auto holding = step.players.GetMut<ActiveItem>(actor);
-    if (!holding || holding.Read().slot == 0) return;
-    const ActiveItem& was = holding.Read();
-    if (!was.Changing()) {
-        if (was.slot != from.slot) return;
-    } else if (was.target == 0 || (from.slot != was.slot && from.slot != was.target) || tree.In(actor, was.slot) != nullptr ||
-               tree.In(actor, was.target) != nullptr) {
-        return;
-    }
-    ActiveItem begun = was;
-    BeginChange(begun, 0, step.now, from.id, step.timings);
-    holding.Get() = begun;
-}
+// An item leaves the actor's tree (a move or a drop): a weapon's reload stops (a weapon that reloads is the one in hand;
+// declaration 4.3). What the hand does then is SwitchWeapons' (the slot in hand holds no weapon any more).
+void LeavesTree(MoveStep& step, const K::EntityId item) { StopReload(step.timings, item); }
 
 // One request on the actor's trees (declaration 4.3; inventory-i4-search declaration 4.5): PlanMove decides, then its
 // effect is written as commands and applied to the step's trees. The actor reaches its own tree and the tree of the
@@ -159,7 +142,6 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     const MovePlan& plan = std::get<MovePlan>(decision);
     ItemTree& from = plan.from == Reached::Own ? own : *searched;
     ItemTree& into = plan.into == Reached::Own ? own : *searched;
-    const HeldEntry was = *from.Find(op.item);
     // The commands (and what only the World tells) first; then the trees; then the counts as the trees have them.
     K::EntityId made = 0;
     if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) {
@@ -197,7 +179,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
         if (plan.into == Reached::Searched) step.players.GetMut<Revealed>(actor)->Add(into.Root(), id);
     }
     if (plan.from == Reached::Own && (std::holds_alternative<PlaceItem>(plan.effect) || std::holds_alternative<DetachItem>(plan.effect))) {
-        LeaveHand(step, own, actor, was);
+        LeavesTree(step, op.item);
     }
     return MoveOutcome{std::nullopt, plan.left};
 }
@@ -249,17 +231,10 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
         std::vector<HeldEntry> subtree{HeldEntry{target, plan.slot, item, merged != 0 ? std::optional{*count - merged} : count, plan.into}};
         subtree.insert(subtree.end(), inside.Entries().begin(), inside.Entries().end());
         tree.Graft(std::move(subtree), plan.into, plan.slot);
-        // Only into the actor's own slot: ActiveItem names the character's slots (a weapon put in a container is not
-        // in hand; declaration 4.3.3).
-        if (plan.into == used.actor && BaseWeaponRules(step.rules, item) != nullptr) {
-            // Empty-handed (the default weapon in hand, no change under way): a change to the weapon picked up
-            // begins as a select begins one (BeginChange) -- the default weapon is put away, then the new one taken out.
-            if (auto holding = step.players.GetMut<ActiveItem>(used.actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
-                ActiveItem begun = holding.Read();
-                // The default weapon in hand keeps its state on the player.
-                BeginChange(begun, plan.slot, used.tick, used.actor, step.timings);
-                holding.Get() = begun;
-            }
+        // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
+        // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).
+        if (BaseWeaponRules(step.rules, item) != nullptr) {
+            step.weapons.Send(WeaponTaken{used.actor, target, used.tick});
         }
         step.changes.taken.insert(target);
     } else if (plan.left == 0) {
@@ -278,7 +253,8 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
 K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
                           PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks, K::Query<K::Write<WeaponTiming>> timings,
                           MovePlayers players, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
-                          K::ResMut<ItemRequestLedger> ledger, K::Spawn<K::Bundle<Item, ItemIn>> spawn, K::Despawn despawn, MoveCommands commands) {
+                          K::ResMut<ItemRequestLedger> ledger, K::Spawn<K::Bundle<Item, ItemIn>> spawn, K::Despawn despawn, MoveCommands commands,
+                          K::MessageWriter<WeaponTaken> weapons) {
     struct Work final {
         std::vector<const Interacted*> uses;
         std::vector<ItemAsked> requests;
@@ -289,7 +265,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
         for (ItemAsked& request : std::exchange(ledger->inbox, {})) work[request.actor].requests.push_back(std::move(request));
     }
     if (work.empty()) return {};
-    MoveStep step{*rules, tick->value, held, items, stacks, timings, ground, players, spawn, despawn, commands, {}, {}};
+    MoveStep step{*rules, held, items, stacks, timings, ground, players, spawn, despawn, commands, weapons, {}, {}};
     const bool playing = info->phase == MatchPhase::Playing && tick->value >= info->startTick;
     for (const auto& [actor, todo] : work) {
         ItemTree tree = ItemTree::Of(*rules, held, items, stacks, actor, rules->slots, 0);

@@ -194,6 +194,7 @@ void ApplyToTree(ItemTree& tree, ...);
 
 - 一般輸出逐位元組相同；`--check` 通過。核心 PvP 的換彈從 `RoundStacks` 拿子彈（`PlacesInOrder` 的格序），所以樹與格序的改動會被它照到。
 - `--report` 預期只差：帳本拆成三個 Resource 的名字（若 report 列 Resource）、`MovePlayers` 查詢對 `ActiveItem` 的存取（若 report 列存取）、Local World 多一個入列 System（核心 PvP 若含 Local World）。protocol hash **不變**（訊息與 codec 都沒改）。**其他任何差別＝停**（第 9.2 節）。
+- B4 補（使用者 2026-12-12 接受，HANDOFF `v8-arch-gyo2-1212-483-b4-report-accept`）：Q1 A 的決定訊息 `WeaponTaken` 經 authority 登記，三端的 dataset 清單最後各多一行 `message WeaponTaken`。登記排在最後，前面的序號與 digest 不動。B4 之後，`--report` 以 B4 結束時的輸出（`core_b4_report_accepted.txt`）為基準逐位元組比對；一般輸出仍以 B0 為基準。
 - Match 的 `NoPlayer` 由同一幀回覆變成下一個固定步回覆（第 4.4 節）：時間差，不改判定。
 
 ### 7.2 既有測試：判定不改，預告要改的三個

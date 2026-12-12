@@ -12,6 +12,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
+#include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -1033,6 +1034,61 @@ TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is cha
     match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep))) + 4);
     CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == 30, "[ws-pickup-ak] reloaded");
     CHECK_MESSAGE(CountOf(match.World(), rounds) == 59, "[ws-pickup-ak] from the rifle rounds");
+}
+
+// item-funnel-refactor declaration 4.3, the user's Q1 A: MoveItems tells SwitchWeapons of the weapon picked up
+// (WeaponTaken); the step after, SwitchWeapons begins the change as of the pickup's step.
+TEST_CASE("world: pickups: a weapon picked up empty-handed: the hand is SwitchWeapons' the step after, as of the pickup's step") {
+    PickupMatch match;
+    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F});
+    const K::EntityId ak = PointItem(match.World(), kRiflePoint);
+    REQUIRE(ak != 0);
+    const auto [yaw, pitch] = Aim(match.World(), match.Body(player), TopOf(match.World(), ak));
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = yaw;
+    look.pitch = pitch;
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    match.Steer(player, press);
+    std::uint64_t tick = TickOf(match.World());
+    while (TickOf(match.World()) == tick) match.Run(1);
+    REQUIRE_MESSAGE(match.InSlot(player, 2) == ak, "picked up in that step");
+    const std::uint64_t picked = match.World().Get<PW::PickupRecord>(player)->tick;
+    CHECK(picked == TickOf(match.World()));
+    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == PW::ActiveItem{}, "[ws-taken-next-step] the pickup's step leaves the hand alone");
+    match.Steer(player, look);
+    tick = TickOf(match.World());
+    while (TickOf(match.World()) == tick) match.Run(1);
+    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == (PW::ActiveItem{0, 2, picked, 0}),
+                  "[ws-taken-next-step] the step after: a change to it, as of the pickup's step");
+}
+
+// The weapon picked up is moved out of its slot by a request of the same step (E first, then the requests): the step
+// after, SwitchWeapons finds that slot no longer holds it and leaves the hand alone.
+TEST_CASE("world: pickups: a weapon picked up and moved away in the same step is not taken out") {
+    PickupMatch match;
+    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F}, {{"pack_basic", "backpack", 0, 0}});
+    const K::EntityId pack = match.InSlot(player, 7);
+    REQUIRE(pack != 0);
+    const K::EntityId ak = PointItem(match.World(), kRiflePoint);
+    REQUIRE(ak != 0);
+    const auto [yaw, pitch] = Aim(match.World(), match.Body(player), TopOf(match.World(), ak));
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = yaw;
+    look.pitch = pitch;
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    match.Steer(player, press);
+    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(
+        PW::ItemAsked{player, match.World().Get<PW::Owner>(player)->userId, 0, 1, PW::ItemOp{PW::ItemOpKind::Move, ak, pack, 1, 0}});
+    std::uint64_t tick = TickOf(match.World());
+    while (TickOf(match.World()) == tick) match.Run(1);
+    REQUIRE_MESSAGE(match.InSlot(pack, 1) == ak, "picked up into the secondary slot, then moved into the pack");
+    match.Steer(player, look);
+    match.Run(4);
+    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == PW::ActiveItem{}, "[ws-taken-moved] its slot no longer holds it: no change");
 }
 
 // The default weapon in hand while changing to the Nailer: the AK picked up goes to its slot, the change goes on.

@@ -286,15 +286,28 @@ TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a cha
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
     match.World().GetMut<PW::WeaponTiming>(gun)->reloadEndTick = TickOf(match.World()) + 1000;
     match.Run(1);
-    REQUIRE(!match.Ask(player, Move(gun, pack, 1)).refused);
+    // The move a frame at a time (a frame runs one fixed step at most): moved, the step that carries it out.
+    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(
+        PW::ItemAsked{player, match.World().Get<PW::Owner>(player)->userId, 0, ++match.number, Move(gun, pack, 1)});
+    std::uint64_t moved = 0;
+    for (int frame = 0; frame < 10 && moved == 0; ++frame) {
+        match.Run(1);
+        if (match.World().Get<PW::ItemIn>(gun)->holder == pack) moved = TickOf(match.World());
+    }
+    REQUIRE_MESSAGE(moved != 0, "the move is carried out");
+    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == PW::ActiveItem::Holding(kPrimary),
+                  "[pvp-i4m-s6-draw] the move itself leaves the hand to SwitchWeapons");
+    match.Run(3);
     const PW::ActiveItem& active = *match.World().Get<PW::ActiveItem>(player);
     CHECK_MESSAGE(active.slot == 0U, "[pvp-i4m-s6] the gun gone from hand: the default weapon (no hide: nothing to put away): " << active.slot);
     CHECK(active.target == 0U);
     const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
-    const double draw = rules.weapons.at(rules.defaultWeapon).rules.drawSeconds;
-    // The change begins at the step's end (MoveItems, after SwitchWeapons); the next step takes the default weapon out.
-    CHECK_MESSAGE(active.readyTick == active.since + 1 + sim::TicksFor(draw, static_cast<std::uint64_t>(kStep)),
-                  "[pvp-i4m-s6-draw] taken out over the default weapon's draw: " << active.readyTick << " since " << active.since);
+    const std::uint64_t draw = sim::TicksFor(rules.weapons.at(rules.defaultWeapon).rules.drawSeconds, static_cast<std::uint64_t>(kStep));
+    // The step after the move (MoveItems runs after SwitchWeapons), SwitchWeapons finds the slot in hand empty: the change
+    // begins and ends that step (nothing to put away), the default weapon taken out over its draw.
+    CHECK_MESSAGE(active.readyTick == active.since + draw, "[pvp-i4m-s6-draw] taken out over the default weapon's draw: " << active.readyTick << " since " << active.since);
+    CHECK_MESSAGE(active.since == moved + 1, "[pvp-i4m-s6-draw] begun the step after the move: since " << active.since << ", moved " << moved);
+    CHECK_MESSAGE(active.readyTick == moved + 1 + draw, "[pvp-i4m-s6-draw] ready the step it was before: " << active.readyTick);
     CHECK_MESSAGE(match.World().Get<PW::WeaponTiming>(gun)->reloadEndTick == 0U, "[pvp-i4m-s6] the reload stopped");
     // Back into primary: not taken into hand by the move.
     REQUIRE(!match.Ask(player, Move(gun, player, kPrimary)).refused);
@@ -304,6 +317,82 @@ TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a cha
     match.Run(1);
     REQUIRE(!match.Ask(player, Drop(gun)).refused);
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == 0U, "[pvp-i4m-s6] dropped: the default weapon");
+}
+
+// item-funnel-refactor declaration 4.3: SwitchWeapons alone writes a change, from the state it reads -- however the slot in
+// hand came to be empty (here the test moves the items itself, no request).
+TEST_CASE("world: item requests: SwitchWeapons: the slot in hand holding no weapon any more, the default weapon is taken out") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(PackAndNails());
+    const K::EntityId gun = match.InSlot(player, kPrimary);
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.Run(1);
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    const std::uint64_t draw = sim::TicksFor(rules.weapons.at(rules.defaultWeapon).rules.drawSeconds, static_cast<std::uint64_t>(kStep));
+    match.World().Insert(gun, PW::ItemIn{pack, 1});
+    // A frame at a time (a frame runs one fixed step at most) until the hand changes.
+    for (int frame = 0; frame < 10 && match.World().Get<PW::ActiveItem>(player)->slot == kPrimary; ++frame) match.Run(1);
+    const std::uint64_t now = TickOf(match.World());
+    const PW::ActiveItem active = *match.World().Get<PW::ActiveItem>(player);
+    CHECK_MESSAGE((active.slot == 0U && active.target == 0U), "[sw-empty-hand] the default weapon in hand: " << active.slot << "," << active.target);
+    CHECK_MESSAGE((active.since == now && active.readyTick == now + draw), "[sw-empty-hand] begun and put in hand that step, taken out over its draw: "
+                                                                               << active.since << "," << active.readyTick << " at " << now);
+}
+
+TEST_CASE("world: item requests: SwitchWeapons: a change whose two ends both hold no weapon any more goes to the default weapon") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 12, 0), Entry("patchwood_ak", "secondary", 30, 0),
+                                               Entry("pack_basic", "backpack", 0, 0)});
+    const K::EntityId nailer = match.InSlot(player, kPrimary);
+    const K::EntityId ak = match.InSlot(player, kPrimary + 1);
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    PW::ActiveItem changing = PW::ActiveItem::Holding(kPrimary);
+    changing.target = kPrimary + 1;
+    changing.since = TickOf(match.World());
+    *match.World().GetMut<PW::ActiveItem>(player) = changing;
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    const std::uint64_t draw = sim::TicksFor(rules.weapons.at(rules.defaultWeapon).rules.drawSeconds, static_cast<std::uint64_t>(kStep));
+    match.World().Insert(nailer, PW::ItemIn{pack, 1});
+    match.World().Insert(ak, PW::ItemIn{pack, 2});
+    for (int frame = 0; frame < 10 && match.World().Get<PW::ActiveItem>(player)->Changing(); ++frame) match.Run(1);
+    const std::uint64_t now = TickOf(match.World());
+    const PW::ActiveItem active = *match.World().Get<PW::ActiveItem>(player);
+    CHECK_MESSAGE((active.slot == 0U && active.target == 0U), "[sw-both-ends-gone] the default weapon in hand: " << active.slot << "," << active.target);
+    CHECK_MESSAGE((active.since == now && active.readyTick == now + draw), "[sw-both-ends-gone] from that step, over its draw: "
+                                                                               << active.since << "," << active.readyTick << " at " << now);
+}
+
+// The own Client predicts SwitchWeapons too: the weapon in hand dropped, it is never seen held in a slot that no longer
+// holds it (the Match changes the hand the step after the drop; the Client's own step finds the slot empty as well).
+TEST_CASE("world: item requests: a Match and a Client: the weapon in hand dropped, the own Client never sees the hand stay on the empty slot") {
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, PackAndNails()}};
+    Session session(1, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried, &WithItemDriver);
+    session.Frames(60);
+    K::World& match = session.Match();
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE(player != 0);
+    K::EntityId gun = 0;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(player)) {
+        if (match.Get<PW::ItemIn>(id)->slot == kPrimary) gun = id;
+    }
+    REQUIRE(gun != 0);
+    REQUIRE_MESSAGE(session.Client(0).Get<PW::ActiveItem>(player)->slot == kPrimary, "the gun in hand from the start");
+    match.ResourceMut<PW::ItemRequestLedger>()->inbox.push_back(PW::ItemAsked{player, 1, 0, 1, Drop(gun)});
+    std::string seen;
+    int stuck = 0;
+    for (int i = 0; i < 60; ++i) {
+        session.Frame({std::nullopt});
+        K::World& client = session.Client(0);
+        const PW::ActiveItem now = *client.Get<PW::ActiveItem>(player);
+        const PW::ItemIn* in = client.Get<PW::ItemIn>(gun);
+        const bool held = in != nullptr && in->holder == player && in->slot == kPrimary;
+        seen += "{" + std::to_string(now.slot) + "," + std::to_string(now.target) + "," + (held ? "held" : "-") + "} ";
+        if (now.slot == kPrimary && !now.Changing() && !held) ++stuck;
+    }
+    CHECK_MESSAGE(match.Get<PW::OnGround>(gun) != nullptr, "dropped");
+    CHECK_MESSAGE(session.Client(0).Get<PW::ActiveItem>(player)->slot == 0U, "[sw-client-no-stuck] the default weapon in hand at the end; " << seen);
+    CHECK_MESSAGE(stuck == 0, "[sw-client-no-stuck] frames the hand was seen on the emptied slot: " << stuck << "; " << seen);
 }
 
 TEST_CASE("world: item requests: a change between two weapons that both move away goes to the default weapon") {

@@ -210,6 +210,53 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 - `ctest -L "cpu|shader" -j4`：318/318（`b3_ctest.log`，設計審查修正後）。修正前那一輪 `os.file_watch` 失敗一次（0.43 秒，OS 的檔案監看，和本卡無關），修正後重跑通過。
 - 突變（D184：`file` 是 `MoveItems.cpp`／`ItemPlans.*`，或殺它的是 `ItemPlanTests`）：48/48 killed（`b3_mutations.log`，設計審查修正後）。
 
+## B4（2026-12-11～12）：`ActiveItem` 的「換武器」只由 `SwitchWeapons` 寫
+
+模型／檔位 Opus 5.5／high。
+
+### 做了什麼
+
+- `MoveItems` 拿掉 `LeaveHand`，`MovePlayers` 查詢不再有 `ActiveItem`；離開自己樹的件只停換彈（`LeavesTree` → `StopReload`）。
+- `SwitchWeapons` 加三條，全部從讀到的狀態算：
+  - 撿起（Q1 A）：`MoveItems` 撿到武器就送 `WeaponTaken{actor, item, tick}`。下一步，玩家仍空手、沒在換，而且那把武器在玩家自己的格（`ItemIn::holder == actor`），就換到那一格，`since` 是撿起那一步。
+  - (a)：沒在換、手上那格（非 0）沒有武器了 → 換到預設武器，同一步完成。
+  - (b)：換的途中放下時間到了，要去的格沒有武器，原本那格也沒有 → 換到預設武器，`since = now`。
+- `WeaponTaken` 用 `AuthorityEntry::Message` 登記，位置在 `RegisterSearch` 之後，照 `PvpWorld.cpp` 這一段的慣例「新的加在後面，前面的編號不動」。
+- 測試：
+  - `[pvp-i4m-s6-draw]` 照第 7.2 節 (1) 改：`readyTick == since + draw`，另加 `since == 搬走那一步 + 1`、`readyTick == 搬走那一步 + 1 + draw`，以及「搬走那一步的 `ActiveItem` 不變」。實測：搬走 6、`since` 7、`readyTick` 14。`WT::Tick` 在每一步開頭加一（`FixedStep.hpp:43`），所以幀結束後讀到的 Tick 就是那一步的值。
+  - `[ws-pickup-ak]`、`[ws-pickup-change]`：**不必改**。`PickAt` 按完那一步後還會 `Run(3)`，觀察本來就在幾步之後。第 7.2 節 (2)(3) 用不到。
+  - 新增：`[sw-empty-hand]`、`[sw-both-ends-gone]`（測試直接改 World，證明規則從狀態算）、`[sw-client-no-stuck]`（Match＋Client，丟下手上武器，Client 看不到停在空格）、`[ws-taken-next-step]`（撿起那一步不變，下一步才開始，`since == picked`）、`[ws-taken-moved]`（同一步撿起又放進背包，下一步不拔出）。
+  - world 測試 324／324；全建置沒有錯誤與警告；`ctest -L "cpu|shader" -j4` 318／318（`b4_ctest.log`，拿掉 `slot` 之後）。
+
+### `WeaponTaken` 的欄位
+
+宣告的草圖是 `{actor, slot, tick}`。第一版加了 `item`，`MoveItems` 只在「放進玩家自己的格」時送，`SwitchWeapons` 再查「那格還是那把武器」。
+
+突變 `pvp-i4m-wield-in-pack`（拿掉 `MoveItems` 的「自己的格」條件）存活，原因是 `SwitchWeapons` 的查核已經擋下放進背包的情形，兩處在判斷同一件事。改成只留 `SwitchWeapons` 一處：訊息只說「誰在哪一步撿到哪把武器」，在不在自己的格、在哪一格，由 `SwitchWeapons` 從 `ItemIn` 讀。`slot` 因此拿掉。
+
+行為上的一個邊角：同一步撿起、又搬到自己的另一格，下一步會從新的那一格拔出。沒有測試涵蓋這個情形。
+
+### 核心 PvP（第 9.2 節停過一次，使用者已接受）
+
+- 一般輸出：和 B0 基準逐位元組相同。
+- `--report`：match、client、local 三端的 dataset 清單最後各多一行 `type 22 message WeaponTaken capacity=1024`。protocol hash 不變（`9b164f167dd51f9c`），其他行都相同。
+
+第 7.1 節沒有列這一行，所以停下回報。它來自 Q1 A 核准的新決定訊息：要經 authority 登記，才能是決定資料。使用者選 A，接受（HANDOFF `v8-arch-gyo2-1212-483-b4-report-accept`）。之後各批的比對標準：一般輸出和 B0 逐位元組相同；`--report` 和 `core_b4_report_accepted.txt` 逐位元組相同。
+
+第一版把登記放在 `SwitchWeapons` 旁邊，結果插在 `Interacted` 前面，後面每個型別的序號都加一。`CellDigest`（`engine/modules/authority/src/Registrations.cpp:74`）會把序號一起 hash，所以每一步的 digest 都變了，World 的內容本身沒變（`res`／`held`／`input` 這些不是 digest 的行全部相同）。改到最後登記之後，digest 回到原樣。
+
+拿掉 `slot` 之後再比一次：一般輸出和 `--report` 都和上面的基準逐位元組相同（`core_b4b.txt`、`core_b4b_report.txt`）。
+
+### 突變
+
+- 9 條的 `find` 改到新程式的同一處，其中 5 條（`pvp-k3-pickup-not-holding`、`pvp-pickup-changing-replaced`、`pvp-pickup-held-at-once`、`pvp-pickup-since-kept`、`pvp-pickup-holstered-kept`）拿掉 `slot` 後又改了一次。
+- 新增 `i4w-empty-hand-kept`。
+- 第一次跑 44 條，42 條 killed，存活 2 條：
+  - `pvp-i4m-wield-in-pack`：等價突變，見上一小節。改成指到 `SwitchWeapons` 的 `in->holder != id`。
+  - `pvp-i4m-change-both-gone`：舊測試只看 5 步後的結果，現在 (a) 在下一步也會換到預設武器，所以殺不了。改由 `[sw-both-ends-gone]` 殺（它看 `since`）。
+- 我新加的 `i4w-taken-other-item`、`i4w-both-ends-stay` 和上面兩條改的是同一處、同樣的替換，刪掉。
+- 重跑 42 條，全部 killed（`b4_mutations.log`）。現在共 1106 條，`find` 全部對得上。
+
 ## 下一步
 
-B4：`SwitchWeapons` 單獨寫 `ActiveItem` 的「換武器」（Q1 A：`WeaponTaken`），第 7.2 節的三個改判定。`Revealed` 具名 struct 等使用者決定（主會話轉）。
+B5：入列一條路、`StepQueue`、帳本拆三個 Resource，加上 `Revealed` 具名 struct（使用者 2026-12-12 選 A，HANDOFF `v8-arch-gyo2-1212-483-revealed-named`）；設計審查 2。
