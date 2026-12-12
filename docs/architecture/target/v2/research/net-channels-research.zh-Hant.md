@@ -189,6 +189,12 @@
 - **B：兩條雙向通道**（現在的 0、1 號拿掉產品訊息）。最少改動；但一條通道在兩個方向承擔不同的業務（S→C 結構、C→S 確認），正是使用者原話 2 指的「一路承擔不同業務」，只是方向不同所以不互擋。
 - 優先度照現在：可靠的兩條 1、不可靠的兩條 0。lightyear 給輸入與 ping 最高優先度，但 GYO 的優先度只決定一個封包裡片的先後，每次 `Collect` 所有到期的片都會送出（`Connection.hpp:162-164`），不會餓死，所以不調。
 
+**兩條本卡必須守的不變式**（主會話 2026-12-13 補 brief；使用者看 #499 第 5 件「讀不完就不確認」時問「如果改成多通道之後，會不會有影響」，同意分析）。「讀不完就不確認」本身不受通道數影響；會受影響的是通道之間沒有先後保證：
+1. **同一個（實體, wire）的差分固定走同一條通道**：拆到兩條會亂序到達，Client 的基準套不上，一直重送或觸發 `DiffReset`；要拆就得每條通道各一個游標，等於改 #499 的 DI-4，要先問使用者。replicon 的值全走 `Mutations` 一條（`channels.rs:135-140`）。4.3 A 的 `Values` 一條滿足它。
+2. **`Confirm` 和 `DiffReset` 留在同一條有序可靠通道**：分開的話，伺服器可能先收到 `DiffReset` 再收到它之前的舊確認，游標被推回去；要分開，確認就要帶序號或世代。replicon 的確認只走 `MutationAcks` 一條（`channels.rs:164-169`）。4.3 A 的 `Confirm` 一條滿足它。
+
+產品訊息搬出 0 號通道，不影響這兩條。宣告寫成 NT-12 (5)、(6)，由測試 C7、C8 守。
+
 **方向是通道的屬性**（lightyear `add_direction`）。產品通道也有方向：`ServerToClient`、`ClientToServer`、`Both`。訊息選的通道方向不含它的方向，就是登記錯了，在 World 的 Check 報（新 NT-E 代號），不在送的時候擋。
 
 ### 4.4 怎麼接到 transport adapter
@@ -209,7 +215,7 @@
 
 1. **通道在 Product 層登記**：`NetProductOptions::channels`（名字、可靠性、方向、優先度）。同步的四條固定在最前面（4.3 A），產品的照順序接在後面。
 2. **訊息在 World 層用名字選通道**：`ServerMessage`、`ClientMessage` 多一個必填的通道名；replicon 與 lightyear 都要求作者明寫通道（或可靠性），不設預設。找不到通道、方向不合，在 `NetModule::Check` 報。
-3. **同步只留自己的四條**：`Structure`、`Values`、`Confirm`、`Inputs`；拿掉 `kClientMessageChannel`；`ServerMessage` 離開結構的通道，靠現有的結構 tick 等待（3.3）。
+3. **同步只留自己的四條**：`Structure`、`Values`、`Confirm`、`Inputs`（值與差分只走 `Values` 一條；`Confirm`、`Resync`、`DiffReset` 同在 `Confirm` 一條，4.3 的兩條不變式）；拿掉 `kClientMessageChannel`；`ServerMessage` 離開結構的通道，靠現有的結構 tick 等待（3.3）。
 4. **可靠性五種**（4.2 C，第 6 節 Q1）。
 5. **協議**：`kNetProtocolVersion` 6 → 7；產品的通道表與每則訊息的通道名進協議 hash，優先度不進；沒登記產品通道與訊息時 hash 文字不變。
 6. **`Link` 不改**；`Connection` 只改收方的交出規則（新種類）。
@@ -251,3 +257,19 @@
 - lightyear 的通道 hash 在握手的哪裡比對，本機源碼沒找到。
 - Unity 的使用者能不能換掉 `DefaultDriverConstructor` 而讓 RPC 走自訂 pipeline：`RpcSystem.cs:491` 寫死 `reliablePipeline`，看起來不能，但沒有讀完 driver 換掉的路徑。
 - 沒有量測 head-of-line 的實際延遲。這是機制問題（原話 3），不用量測決定要不要做；宣告的測試用「丟掉產品通道的片時結構照常套用」證明機制（先寫會失敗的測試）。
+
+---
+
+## 修訂 1（2026-12-13）：宣告的敵對式檢查帶回來的研究結論
+
+宣告（`../net-channels-declaration.zh-Hant.md`）的敵對式檢查（Opus／high，只給宣告與使用者原話）指出幾件屬於研究層的事，結論改在這裡，細節在宣告修訂 1：
+
+- **第 6 節多兩題**：
+  - Q2：伺服器訊息能不能登記成「不等結構」（replicon `make_message_independent`，`server_message.rs:128-153`，進 hash `protocol.rs:112-115`）。拆通道後結構丟片時，所有伺服器訊息都要等，包括不指向實體的；原本把它寫成「有需求再做」，是用需求當機制的觸發，改成交使用者，推薦本卡做。
+  - Q3：`object_fps_pvp` 的 7 個訊息。第 4.5 節原本推薦「一條通道、行為不變」，是在遊戲層重現「一條路承擔不同業務」；改成交使用者，推薦按業務兩條（撤離與比賽流程一條、物品請求一條）。
+- **每條通道各自的重送設定**（lightyear `ReliableSettings`，`builder.rs:586-620`）：本卡做，只影響送方、不進 hash。`reliableWindow` 與佇列上限仍整條連線共用。
+- **協議 hash 要多收傳輸的 wire 設定**（mtu、`maxMessageBytes`、`reliableWindow`）：不一致時 `Connection` 拒收整個 datagram、一直重送，錯而不報（`Connection.cpp:62-69`、`:273-284`）。第 4.1 節「通道表進 hash」的理由同樣適用。
+- **第 3.3 節的修正**：「伺服器訊息搬到別的通道，C-MS1 照樣成立」要加兩個條件。
+  1. 結構被拒送時，訊息帶的是舊的結構 tick（`Replication.cpp:952-956`、`:985`），拆通道後會比它要的結構早交出 → 所需結構改成本 tick。
+  2. 換世代時清掉的保留訊息要計數（`:1849`）。現在的等待分支實際上用不到，拆通道後才第一次承重。
+- **既有缺陷**：Client World 替換後第一幀、和 `Resync` 同時到的 Client 訊息被當成 `StaleEpoch` 丟掉（`:2180-2183` 在 First，`ReadClient` 在 Last）。不同通道之間本來就沒有先後，所以在本卡修：比 ledger 新的 epoch 先保留。
