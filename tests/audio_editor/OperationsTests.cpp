@@ -5,13 +5,16 @@
 
 #include "audio_editor/Editor.hpp"
 #include "audio_editor/Operations.hpp"
+#include "audio_editor/Wav.hpp"
 
 #include "engine/base/Error.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/Schema.hpp"
 
+#include <array>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -89,7 +92,7 @@ TEST_CASE("[audio-ops-same] a call through the table leaves the editor as the Ed
     CHECK(called.Project() == direct.Project());
     CHECK(called.Status() == direct.Status());
 
-    direct.SetTrim(10, 200);
+    REQUIRE(direct.SetTrim(10, 200).has_value());
     const Shell::Reply trim = Called(table, called, "audio.set_trim", R"({"start":10,"end":200})");
     CHECK(called.Project() == direct.Project());
     CHECK(Integer(Data(trim), "start") == 10);
@@ -195,9 +198,15 @@ TEST_CASE("[audio-ops-info] audio.info says what the command line prints, and th
     Editor editor = Silent();
     const std::string source = Utf8(kReference / "stereo_22050_pcm24.wav");
     const Shell::Reply reply = Called(table, editor, "audio.info", "{\"source\":" + Quoted(source) + "}");
-    CHECK(reply.text == source + ": 22050 Hz, 24-bit integer, 2 ch, 300 frames (0.014 s), peak " +
-                            reply.text.substr(reply.text.rfind(' ') + 1));
+    const auto decoded = DecodeWav(ReadBytes(kReference / "stereo_22050_pcm24.wav"));
+    REQUIRE(decoded.has_value());
+    const double peak = Peak(*decoded);
+    std::array<char, 32> peakText{};
+    std::snprintf(peakText.data(), peakText.size(), "%.3f", peak);
+    CHECK(reply.text == source + ": 22050 Hz, 24-bit integer, 2 ch, 300 frames (0.014 s), peak " + peakText.data() +
+                            "\n");
     const Json::Document data = Data(reply);
+    CHECK(*data.Root().AsObject()->Find("peak")->AsDouble() == peak);
     CHECK(Integer(data, "sample_rate") == 22050);
     CHECK(Integer(data, "bits") == 24);
     CHECK(Integer(data, "channels") == 2);
@@ -209,7 +218,6 @@ TEST_CASE("[audio-ops-info] audio.info says what the command line prints, and th
 
 TEST_CASE("[audio-ops-schema] every operation's arguments have a JSON Schema that reads back") {
     const OperationTable table = MakeOperationTable();
-    REQUIRE(table.Infos().size() == 12);
     for (const Shell::OperationInfo& info : table.Infos()) {
         CAPTURE(info.name);
         CHECK(info.name.rfind("audio.", 0) == 0);
@@ -220,6 +228,10 @@ TEST_CASE("[audio-ops-schema] every operation's arguments have a JSON Schema tha
     CHECK(OperationForCommand("info") == "audio.info");
     CHECK(OperationForCommand("convert") == "audio.convert");
     CHECK(OperationForCommand("play").empty());
+    for (const DialogPurpose purpose :
+         {DialogPurpose::OpenSource, DialogPurpose::OpenProject, DialogPurpose::SaveProject, DialogPurpose::ContentRoot}) {
+        REQUIRE(table.Find(OperationForDialog(purpose)) != nullptr);
+    }
     REQUIRE(table.Find(OperationForCommand("info")) != nullptr);
     REQUIRE(table.Find(OperationForCommand("convert")) != nullptr);
 }

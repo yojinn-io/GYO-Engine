@@ -1,6 +1,6 @@
 # 命令層（shell）Module（`engine/modules/shell`）
 
-更新：2026-12-11（`v8-arch-gyo2-shell`：新建；照 [shell 的事前宣告](shell-declaration.zh-Hant.md)，使用者 2026-12-11 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`〕；上層是研究 #492 `research/tool-ops-mcp-research.zh-Hant.md`）。**最終文字在合併前核准時定**。
+更新：2026-12-12（`CallText`，宣告修訂 2 R10；`IntegerOf`、參數的工廠、`ObjectText` 與 DI 定稿案，修訂 3 R16、R19）。2026-12-11（`v8-arch-gyo2-shell`：新建；照 [shell 的事前宣告](shell-declaration.zh-Hant.md)，使用者 2026-12-11 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`〕；上層是研究 #492 `research/tool-ops-mcp-research.zh-Hant.md`）。**最終文字在合併前核准時定**。
 
 ## 一個例子
 
@@ -37,9 +37,10 @@ else { print((*called)->text); }
 |---|---|
 | `ShellFailure.hpp` | `ShellFailureCode`：`UnknownOperation`、`InvalidArguments`、`WriteFailed`；`ShellFailure`、`ShellResult<T>` |
 | `ValueShape.hpp` | 一個值的形：`Boolean`、`Integer(min,max)`、`Number(min,max)`、`String`、`Choice(choices)`、`ArrayOf(item,minItems,maxItems)` |
-| `Operation.hpp` | `Parameter`（名字、形、說明、`required`、`positional`）、`Effect`（`ReadOnly`／`ChangesState`／`WritesOutside`）、`OperationInfo`、`Reply`（`text`、`data`）、`Arguments`（檢查過的參數的讀法） |
-| `OperationTable.hpp` | `OperationTable<Context, E>`：`Add`、`Infos`、`Find`、`Call` |
+| `Operation.hpp` | `Parameter`（名字、形、說明、`required`、`positional`）與工廠 `Required`、`Optional`、`Positional`；`Effect`（`ReadOnly`／`ChangesState`／`WritesOutside`）、`OperationInfo`、`Reply`（`text`、`data`）、`Arguments`（檢查過的參數的讀法）、`IntegerOf`（檢查過的整數，含陣列的 item） |
+| `OperationTable.hpp` | `OperationTable<Context, E>`：`Add`、`Infos`、`Find`、`Call`、`CallText` |
 | `Schema.hpp` | `InputSchema(info)`：參數的 JSON Schema（一行） |
+| `ObjectText.hpp` | `ObjectText(write)`：一個 JSON object 的文字（呼叫的參數、回覆的 `data`）；寫不出 → `WriteFailed` |
 | `CommandLine.hpp` | `ArgumentsFromCommandLine(info, words)`、`Usage(info)` |
 
 ## 3. 契約
@@ -52,6 +53,7 @@ else { print((*called)->text); }
   1. 找不到名字 → 外層 `UnknownOperation`（detail＝名字），處理函式不跑。
   2. 參數不合（第 3.2 節）→ 外層 `InvalidArguments`，處理函式不跑。
   3. 跑處理函式，它的 `Result<Reply, E>` **原樣**放進外層的成功值。
+- `CallText(context, name, text)`：參數是 JSON 文字（命令列、GUI、測試都是這樣給的）。先找名字（找不到 → `UnknownOperation`），再讀 JSON（不是 JSON → `InvalidArguments`，message `the arguments are not JSON`，detail＝`json` 的原因），之後同 `Call`。
 - 同步、無狀態：在呼叫端的執行緒跑完；表不加鎖（要跨執行緒的前端自己排隊）。
 
 ### 3.2 參數的檢查
@@ -60,6 +62,7 @@ else { print((*called)->text); }
 - detail 是 `<JSON Pointer>: <原因>`（參數本身寫 `(top)`），例 `/cells/2/1: above the maximum 9`。
 - 各形：`Boolean`＝true／false；`Integer`＝值是整數的數字（照 JSON Schema 的 integer，`1.0`、`1e3` 也是）且在 int64 內、在範圍內（含端點）；`Number`＝任何數字、在範圍內；`String`＝字串；`Choice`＝字串且在列表裡；`ArrayOf`＝陣列、個數在範圍內、每個 item 照 item 的形。
 - `Arguments` 只在檢查過後由 `Call` 交給處理函式；讀沒有描述的名字、讀成別的形、讀不在的參數（先用 `Has`）是 Programmer Error。
+- 陣列的 item 由處理函式自己走；`Integer` 的 item 用 `IntegerOf` 讀，和檢查同一套讀法（`1.0` 讀成 1）。用 `json` 的 `AsInt64` 讀會在 `1.0` 失敗。
 
 ### 3.3 JSON Schema
 
@@ -73,14 +76,16 @@ else { print((*called)->text); }
 - 位置參數是 `ArrayOf`＝Programmer Error。
 - `Usage(info)`：`<file> <grid> [--exclude-layer <string>]... [--cell-size <number>]` 這種一行，給工具的說明文字用。
 
-## 4. Design Invariants（草稿）
+## 4. Design Invariants（定稿案，待合併前核准）
 
 - **SH-1 不知道 context**：`shell` 不知道處理函式改的是什麼；context 型別是工具的。
-- **SH-2 一份描述推三樣**：參數檢查、JSON Schema、命令列轉換都只從 `OperationInfo` 推；檢查收的值與 Schema 描述的值相同（第 3.3 節的 int64 例外）。`tests/common/shell/schema_cases.json` 是兩邊共用的案例表。
-- **SH-3 錯誤兩層、原樣傳**：`shell` 只報自己的三種；處理函式的錯誤原樣放內層，不轉換、不記日誌。
-- **SH-4 同步、無狀態的機制**：`Call` 在呼叫端執行緒跑完；`shell` 沒有執行緒、全域狀態、I/O、undo。
+- **SH-2 一份描述推四樣**：參數檢查、JSON Schema、命令列轉換，以及處理函式讀檢查過的值（`Arguments` 與 `IntegerOf`），都只從 `OperationInfo` 推、照同一套規則。檢查收的值與 Schema 描述的值相同，只有超出 int64 的整數例外（Schema 不寫這個上下限，檢查不收）。`tests/common/shell/schema_cases.json` 是兩邊共用的案例表。
+- **SH-3 錯誤兩層、原樣傳**：`shell` 只報自己的三種：`UnknownOperation`、`InvalidArguments`（含 `CallText` 的「不是 JSON」）、`WriteFailed`。處理函式的 `Result<Reply, E>` 原樣放在外層的成功值裡，不轉換、不包裝、不記日誌。
+- **SH-4 同步、不留呼叫之間的狀態**：`Call`、`CallText` 在呼叫端的執行緒跑完；`shell` 沒有執行緒、全域狀態、I/O、undo；表只存登記的操作。
 - **SH-5 決定性**：同樣的表與同樣的參數，`Infos()` 的順序、`InputSchema`、`Usage`、`ArgumentsFromCommandLine` 的輸出逐位元組相同。
 - **SH-6 依賴**：只依賴 `Base` 與 `json`。
+
+SH-2 的另一半（Python `jsonschema` 用同一張案例表跑）還沒跑（宣告 R8，等使用者定裝不裝）；在那之前，「檢查與 Schema 一致」的證據只有 `Call` 這一邊。
 
 ## 5. 不在這裡
 

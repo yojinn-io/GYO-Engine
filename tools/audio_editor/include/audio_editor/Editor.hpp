@@ -71,8 +71,6 @@ public:
     // The dialog to show for the purpose (window's ShowFileDialog, without its tag: the window's DialogBook gives it
     // one, imgui_tool_window's Dialogs.hpp).
     [[nodiscard]] GYO::Engine::Window::ShowFileDialog DialogFor(DialogPurpose purpose) const;
-    // The path chosen in the dialog shown for the purpose.
-    void Chose(DialogPurpose purpose, const std::string& path);
     // The dialog could not be shown; Status() says so (the window keeps waiting: one more answer may follow).
     void DialogFailed(const std::string& error);
 
@@ -83,8 +81,8 @@ public:
 
     // ---- editing
     // Keeps at least one frame: end in [1, frames], start below end. The whole source is "no end", so a project keeps
-    // following its source.
-    void SetTrim(std::uint64_t start, std::uint64_t end);
+    // following its source. InvalidSettings without a source (nothing to trim).
+    [[nodiscard]] Result<void> SetTrim(std::uint64_t start, std::uint64_t end);
     void SetGain(double gainDb);
     // The trim as it applies to the source: end in [1, frames], start below end, whatever the project file said (0
     // and 0 without a source).

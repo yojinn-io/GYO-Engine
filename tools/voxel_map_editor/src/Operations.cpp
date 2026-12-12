@@ -5,17 +5,21 @@
 #include "voxel_map_editor/Synthetic.hpp"
 #include "voxel_map_editor/Tools.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Sha256.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
+#include "engine/shell/ObjectText.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -31,35 +35,65 @@ using Reply = Result<Shell::Reply>;
 
 // ---- parameters
 
-Shell::Parameter Required(std::string name, ValueShape shape, std::string description) {
-    return {.name = std::move(name), .shape = std::move(shape), .description = std::move(description),
-            .required = true, .positional = false};
-}
-
-Shell::Parameter Optional(std::string name, ValueShape shape, std::string description) {
-    return {.name = std::move(name), .shape = std::move(shape), .description = std::move(description),
-            .required = false, .positional = false};
-}
-
-Shell::Parameter Positional(std::string name, std::string description) {
-    return {.name = std::move(name), .shape = ValueShape::String(), .description = std::move(description),
-            .required = true, .positional = true};
-}
+using Shell::Optional;
+using Shell::Positional;
+using Shell::Required;
 
 ValueShape CellShape() {
     return ValueShape::ArrayOf(
         ValueShape::Integer(std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()), 3, 3);
 }
 
-ValueShape ModeShape() { return ValueShape::Choice({"add", "sub", "paint"}); }
+// A Choice parameter's words and what each means: the shape and the reading come from the same list.
+template <class T>
+struct Named final {
+    std::string_view name;
+    T value;
+};
 
-ValueShape BrushShapeShape() { return ValueShape::Choice({"cube", "sphere", "cylinder"}); }
+constexpr std::array<Named<EditMode>, 3> kModes{{{"add", EditMode::Add}, {"sub", EditMode::Sub}, {"paint", EditMode::Paint}}};
+constexpr std::array<Named<BrushShape>, 3> kBrushShapes{
+    {{"cube", BrushShape::Cube}, {"sphere", BrushShape::Sphere}, {"cylinder", BrushShape::Cylinder}}};
+
+template <class T, std::size_t N>
+ValueShape ChoiceOf(const std::array<Named<T>, N>& names) {
+    std::vector<std::string> choices;
+    for (const Named<T>& named : names) choices.emplace_back(named.name);
+    return ValueShape::Choice(std::move(choices));
+}
+
+// The value of a word the call checked against ChoiceOf(names).
+template <class T, std::size_t N>
+T ChosenOf(const std::array<Named<T>, N>& names, const std::string_view word) {
+    for (const Named<T>& named : names)
+        if (named.name == word) return named.value;
+    GYO_ASSERT(false);
+    return names.front().value;
+}
+
+// The colour of the cubes import-boxes makes.
+constexpr std::array<std::uint8_t, 4> kImportedBoxColor{128, 128, 128, 255};
 
 // The parameters every cell edit has: what it does and the block it sets.
 std::vector<Shell::Parameter> WithEdit(std::vector<Shell::Parameter> parameters) {
-    parameters.push_back(Required("mode", ModeShape(), "add sets the block, sub empties, paint recolours filled cells"));
-    parameters.push_back(Required("block", ValueShape::Integer(0, 65535), "The block (1 and up; add and paint)"));
-    parameters.push_back(Required("orientation", ValueShape::Integer(0, 23), "The block's orientation (add)"));
+    parameters.push_back(Required("mode", ChoiceOf(kModes), "add sets the block, sub empties, paint recolours filled cells"));
+    parameters.push_back(Required("block", ValueShape::Integer(0, std::numeric_limits<std::uint16_t>::max()), "The block (1 and up; add and paint)"));
+    parameters.push_back(Required("orientation", ValueShape::Integer(0, static_cast<std::int64_t>(kOrientationCount) - 1), "The block's orientation (add)"));
+    return parameters;
+}
+
+Shell::Parameter BlockNumber() {
+    return Required("block", ValueShape::Integer(1, std::numeric_limits<std::uint16_t>::max()),
+                    "The block's number (1 and up)");
+}
+
+// The parameters of a block: what the block list holds.
+std::vector<Shell::Parameter> BlockParameters(std::vector<Shell::Parameter> parameters) {
+    parameters.push_back(Required("name", ValueShape::String(), "The block's name"));
+    parameters.push_back(Required("shape", ValueShape::Integer(0, std::numeric_limits<std::uint32_t>::max()),
+                                  "The index of the block's shape in the shape list"));
+    parameters.push_back(Required("color", ValueShape::ArrayOf(ValueShape::Integer(0, 255), 4, 4),
+                                  "The block's sRGB colour [r, g, b, a]"));
     return parameters;
 }
 
@@ -79,35 +113,18 @@ Error InvalidOption(std::string message, std::string detail = {}) {
     return Error::Make(ErrorCode::InvalidOption, std::move(message), std::move(detail));
 }
 
-Vec3i CellOf(const Json::Value value) {
+// A cell [x, y, z] the call checked: three Integers within int32.
+Vec3i CellOf(const Json::ArrayView coordinates) {
     Vec3i cell{};
     std::size_t axis = 0;
-    // The shell checked three integers within int32.
-    for (const Json::Value coordinate : *value.AsArray()) cell[axis++] = static_cast<std::int32_t>(*coordinate.AsInt64());
+    for (const Json::Value coordinate : coordinates) cell[axis++] = static_cast<std::int32_t>(Shell::IntegerOf(coordinate));
     return cell;
 }
 
-Vec3i CellArgument(const Shell::Arguments& arguments, const std::string_view name) {
-    Vec3i cell{};
-    std::size_t axis = 0;
-    for (const Json::Value coordinate : arguments.Array(name)) {
-        cell[axis++] = static_cast<std::int32_t>(*coordinate.AsInt64());
-    }
-    return cell;
-}
-
-EditMode ModeArgument(const Shell::Arguments& arguments) {
-    const std::string_view mode = arguments.String("mode");
-    if (mode == "sub") return EditMode::Sub;
-    if (mode == "paint") return EditMode::Paint;
-    return EditMode::Add;
-}
+EditMode ModeArgument(const Shell::Arguments& arguments) { return ChosenOf(kModes, arguments.String("mode")); }
 
 BrushShape ShapeArgument(const Shell::Arguments& arguments) {
-    const std::string_view shape = arguments.String("shape");
-    if (shape == "sphere") return BrushShape::Sphere;
-    if (shape == "cylinder") return BrushShape::Cylinder;
-    return BrushShape::Cube;
+    return ChosenOf(kBrushShapes, arguments.String("shape"));
 }
 
 Cell ValueArgument(const Shell::Arguments& arguments) {
@@ -141,16 +158,12 @@ Result<GoxImportOptions> GoxOptionsArgument(const Shell::Arguments& arguments) {
 
 template <class Write>
 Reply Answer(std::string text, Write&& write) {
-    std::string data;
-    Json::Writer writer(data);
-    writer.BeginObject();
-    std::forward<Write>(write)(writer);
-    writer.EndObject();
-    if (auto finished = writer.Finish(); !finished) {
+    auto data = Shell::ObjectText(std::forward<Write>(write));
+    if (!data) {
         return Base::Err(Error::Make(ErrorCode::WriteFailed, "the reply's data could not be written",
-                                     Base::CauseDetail(finished.error())));
+                                     Base::Describe(data.error())));
     }
-    return Shell::Reply{.text = std::move(text), .data = std::move(data)};
+    return Shell::Reply{.text = std::move(text), .data = std::move(data).value()};
 }
 
 Reply TextOnly(std::string text) {
@@ -249,14 +262,14 @@ Reply SetCells(VoxelDocument& document, const Shell::Arguments& arguments) {
     auto session = OpenSession(document);
     if (!session) return Base::Err(std::move(session).error());
     std::vector<Vec3i> cells;
-    for (const Json::Value cell : arguments.Array("cells")) cells.push_back(CellOf(cell));
+    for (const Json::Value cell : arguments.Array("cells")) cells.push_back(CellOf(*cell.AsArray()));
     return ApplyAsOneStep(**session, {cells}, ModeArgument(arguments), ValueArgument(arguments));
 }
 
 Reply FillShape(VoxelDocument& document, const Shell::Arguments& arguments) {
     auto session = OpenSession(document);
     if (!session) return Base::Err(std::move(session).error());
-    auto cells = ShapeCells(CellArgument(arguments, "from"), CellArgument(arguments, "to"), ShapeArgument(arguments));
+    auto cells = ShapeCells(CellOf(arguments.Array("from")), CellOf(arguments.Array("to")), ShapeArgument(arguments));
     if (cells.empty()) {
         return Base::Err(InvalidOption("the box has more cells than one edit may change",
                                        std::to_string(kMaxBoxCells) + " at most"));
@@ -268,7 +281,7 @@ Reply BrushStroke(VoxelDocument& document, const Shell::Arguments& arguments) {
     auto session = OpenSession(document);
     if (!session) return Base::Err(std::move(session).error());
     std::vector<Vec3i> points;
-    for (const Json::Value point : arguments.Array("points")) points.push_back(CellOf(point));
+    for (const Json::Value point : arguments.Array("points")) points.push_back(CellOf(*point.AsArray()));
     const int size = static_cast<int>(arguments.Integer("size"));
     const BrushShape shape = ShapeArgument(arguments);
     // The first stamp, then each stamp from the one before (the window's drag).
@@ -311,6 +324,53 @@ Reply ImportGoxIntoDocument(VoxelDocument& document, const Shell::Arguments& arg
                       writer.Key("cells");
                       writer.Uint(*cells);
                   });
+}
+
+// The block a call names: its number in set_cells' block, 1 and up.
+std::size_t BlockIndex(const Shell::Arguments& arguments) { return static_cast<std::size_t>(arguments.Integer("block")) - 1; }
+
+Block BlockArgument(const Shell::Arguments& arguments) {
+    Block block{.name = std::string(arguments.String("name")),
+                .shape = static_cast<std::uint32_t>(arguments.Integer("shape")),
+                .color = {}};
+    std::size_t channel = 0;
+    for (const Json::Value value : arguments.Array("color")) {
+        block.color[channel++] = static_cast<std::uint8_t>(Shell::IntegerOf(value));
+    }
+    return block;
+}
+
+Reply BlockCount(const EditSession& session) {
+    const std::size_t blocks = session.Document().blocks.size();
+    return Answer(std::to_string(blocks) + " blocks", [&](Json::Writer& writer) {
+        writer.Key("blocks");
+        writer.Uint(blocks);
+    });
+}
+
+Reply AddBlock(VoxelDocument& document, const Shell::Arguments& arguments) {
+    auto session = OpenSession(document);
+    if (!session) return Base::Err(std::move(session).error());
+    if (auto added = (*session)->AddBlock(BlockArgument(arguments)); !added) return Base::Err(std::move(added).error());
+    return BlockCount(**session);
+}
+
+Reply UpdateBlock(VoxelDocument& document, const Shell::Arguments& arguments) {
+    auto session = OpenSession(document);
+    if (!session) return Base::Err(std::move(session).error());
+    if (auto updated = (*session)->UpdateBlock(BlockIndex(arguments), BlockArgument(arguments)); !updated) {
+        return Base::Err(std::move(updated).error());
+    }
+    return BlockCount(**session);
+}
+
+Reply RemoveBlock(VoxelDocument& document, const Shell::Arguments& arguments) {
+    auto session = OpenSession(document);
+    if (!session) return Base::Err(std::move(session).error());
+    if (auto removed = (*session)->RemoveBlock(BlockIndex(arguments)); !removed) {
+        return Base::Err(std::move(removed).error());
+    }
+    return BlockCount(**session);
 }
 
 // ---- files only
@@ -490,7 +550,7 @@ Reply ImportBoxesFile(VoxelDocument&, const Shell::Arguments& arguments) {
     const std::string grid(arguments.String("grid"));
     auto bytes = ReadFile(std::string(arguments.String("json")), kMaxFileBytes);
     if (!bytes) return Base::Err(std::move(bytes).error());
-    auto imported = ImportBoxes(AsText(*bytes), arguments.String("pointer"), {128, 128, 128, 255});
+    auto imported = ImportBoxes(AsText(*bytes), arguments.String("pointer"), kImportedBoxColor);
     if (!imported) return Base::Err(std::move(imported).error());
     if (auto written = WriteFileReplacing(grid, WriteGrid(*imported)); !written) {
         return Base::Err(std::move(written).error());
@@ -532,12 +592,10 @@ Reply ImportGoxFileToGrid(VoxelDocument&, const Shell::Arguments& arguments) {
 
 Reply Synthesize(VoxelDocument&, const Shell::Arguments& arguments) {
     const std::string directory(arguments.String("map_dir"));
-    const std::int64_t size = arguments.Has("size") ? arguments.Integer("size") : kKm2Cells;
+    // Within int32: the parameter's bounds.
+    const auto size = static_cast<std::int32_t>(arguments.Has("size") ? arguments.Integer("size") : kKm2Cells);
     const auto start = std::chrono::steady_clock::now();
-    std::optional<GridDocument> grid;
-    if (size >= std::numeric_limits<std::int32_t>::min() && size <= std::numeric_limits<std::int32_t>::max()) {
-        grid = SyntheticByName(arguments.String("kind"), static_cast<std::int32_t>(size));
-    }
+    std::optional<GridDocument> grid = SyntheticByName(arguments.String("kind"), size);
     if (!grid) {
         return Base::Err(InvalidOption("synthesize takes a --size of whole chunks from 16 to " +
                                        std::to_string(kMaxSyntheticCells) + " cells"));
@@ -585,14 +643,14 @@ void AddOperations(OperationTable& table) {
                .description = "Edit the cells of a box, or the sphere or cylinder inscribed in it, one undo step.",
                .parameters = WithEdit({Required("from", CellShape(), "One corner cell [x, y, z]"),
                                        Required("to", CellShape(), "The other corner cell [x, y, z]"),
-                                       Required("shape", BrushShapeShape(), "The shape in the box")}),
+                                       Required("shape", ChoiceOf(kBrushShapes), "The shape in the box")}),
                .effect = Effect::ChangesState},
               &handlers::FillShape);
     table.Add({.name = "voxel.brush_stroke",
                .description = "Stamp the brush from point to point, leaving no gap, one undo step.",
                .parameters = WithEdit({Required("points", ValueShape::ArrayOf(CellShape(), 1), "The stamps' centres"),
                                        Required("size", ValueShape::Integer(1, kMaxBrushSize), "The brush size in cells"),
-                                       Required("shape", BrushShapeShape(), "The brush's shape")}),
+                                       Required("shape", ChoiceOf(kBrushShapes), "The brush's shape")}),
                .effect = Effect::ChangesState},
               &handlers::BrushStroke);
     table.Add({.name = "voxel.undo", .description = "Take back the last step.", .effect = Effect::ChangesState},
@@ -609,6 +667,21 @@ void AddOperations(OperationTable& table) {
                .parameters = GoxOptions({Required("file", ValueShape::String(), "The .gox file")}),
                .effect = Effect::ChangesState},
               &handlers::ImportGoxIntoDocument);
+    table.Add({.name = "voxel.add_block",
+               .description = "Add a block at the end of the block list, one undo step.",
+               .parameters = BlockParameters({}),
+               .effect = Effect::ChangesState},
+              &handlers::AddBlock);
+    table.Add({.name = "voxel.update_block",
+               .description = "Replace a block's name, shape and colour, one undo step.",
+               .parameters = BlockParameters({BlockNumber()}),
+               .effect = Effect::ChangesState},
+              &handlers::UpdateBlock);
+    table.Add({.name = "voxel.remove_block",
+               .description = "Remove a block no cell uses, one undo step.",
+               .parameters = {BlockNumber()},
+               .effect = Effect::ChangesState},
+              &handlers::RemoveBlock);
 
     // ---- files only
     table.Add({.name = "voxel.build_map",
@@ -651,10 +724,9 @@ void AddOperations(OperationTable& table) {
               &handlers::ImportGoxFileToGrid);
     table.Add({.name = "voxel.synthesize",
                .description = "Make a synthetic grid in memory and bake it into a map folder.",
-               .parameters = {{.name = "kind", .shape = ValueShape::Choice({"building", "km2-ground", "km2-building"}),
-                               .description = "What to make", .required = true, .positional = true},
+               .parameters = {Positional("kind", "What to make", ValueShape::Choice({"building", "km2-ground", "km2-building"})),
                               Positional("map_dir", "The map folder"),
-                              Optional("size", ValueShape::Integer(), "Cells on a side for km2 (2000 by default)"),
+                              Optional("size", ValueShape::Integer(16, kMaxSyntheticCells), "Cells on a side for km2, whole chunks (2000 by default)"),
                               Optional("grid", ValueShape::String(), "Also write the grid to this file")},
                .effect = Effect::WritesOutside},
               &handlers::Synthesize);

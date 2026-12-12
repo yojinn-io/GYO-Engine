@@ -23,6 +23,12 @@ struct Parameter final {
     bool positional = false;
 };
 
+// A parameter given as a member of the arguments (--name value on the command line), required or not.
+[[nodiscard]] Parameter Required(std::string name, ValueShape shape, std::string description);
+[[nodiscard]] Parameter Optional(std::string name, ValueShape shape, std::string description);
+// A required parameter given by position on the command line.
+[[nodiscard]] Parameter Positional(std::string name, std::string description, ValueShape shape = ValueShape::String());
+
 // What a call may change, for a front end to tell its user.
 enum class Effect : std::uint8_t {
     ReadOnly = 1,  // changes nothing
@@ -53,6 +59,11 @@ namespace Detail {
 [[nodiscard]] ShellResult<Arguments> CheckArguments(const OperationInfo& info, Json::Value arguments);
 } // namespace Detail
 
+// The integer of a value a call checked as an Integer: a parameter, or an item of an array parameter. The same reading
+// as the check (a whole number written 1, 1.0 or 1e0); a value that was not checked as an Integer is a Programmer
+// Error.
+[[nodiscard]] std::int64_t IntegerOf(Json::Value checked);
+
 // The arguments of one call, after they were checked against the operation's parameters: every value has its
 // parameter's shape. Reading a name the operation has no parameter for, a parameter of another kind, or one that is
 // not there (see Has) is a Programmer Error. Valid while the info and the Document the arguments came from live.
@@ -64,6 +75,7 @@ public:
     [[nodiscard]] double Number(std::string_view name) const;
     // A String or a Choice.
     [[nodiscard]] std::string_view String(std::string_view name) const;
+    // The items as the call checked them: read an Integer item with IntegerOf.
     [[nodiscard]] Json::ArrayView Array(std::string_view name) const;
 
 private:

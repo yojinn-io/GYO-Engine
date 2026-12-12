@@ -98,6 +98,23 @@ TEST_CASE("[voxel-ops-same] fill_shape, set_cells and brush_stroke edit as the c
     CHECK(document.SyncPreview().has_value());
 }
 
+TEST_CASE("[voxel-ops-whole-number] a cell written 1.0 or 1e0 is the cell 1, as the shell's check reads it") {
+    const auto folder = Work("ops-whole-number");
+    const OperationTable table = MakeOperationTable();
+    VoxelDocument document;
+    Called(table, document, "voxel.open", OpenArguments(folder));
+    Called(table, document, "voxel.set_cells",
+           R"({"cells":[[1.0,0,2e0],[3,0.0,-1.0]],"mode":"add","block":1,"orientation":0})");
+    EditSession direct(NewGrid());
+    const std::vector<Vec3i> cells{{1, 0, 2}, {3, 0, -1}};
+    REQUIRE(ApplyCells(direct, cells, EditMode::Add, {1, 0}));
+    CHECK(document.Session()->Document() == direct.Document());
+    Called(table, document, "voxel.fill_shape",
+           R"({"from":[0.0,1,0],"to":[1e0,1,1],"shape":"cube","mode":"add","block":1,"orientation":0})");
+    REQUIRE(ApplyCells(direct, ShapeCells({0, 1, 0}, {1, 1, 1}, BrushShape::Cube), EditMode::Add, {1, 0}));
+    CHECK(document.Session()->Document() == direct.Document());
+}
+
 TEST_CASE("[voxel-ops-undo] each edit is one undo step, and voxel.undo takes back that step") {
     const auto folder = Work("ops-undo");
     const OperationTable table = MakeOperationTable();
@@ -126,6 +143,44 @@ TEST_CASE("[voxel-ops-undo] each edit is one undo step, and voxel.undo takes bac
     CHECK(refused.code == ErrorCode::InvalidGrid);
     CHECK(document.Session()->Document() == filled);
     CHECK(DataBool(Called(table, document, "voxel.redo", "{}"), "done"));
+}
+
+TEST_CASE("[voxel-ops-blocks] the block list's operations edit it as the session's calls do, one undo step each") {
+    const auto folder = Work("ops-blocks");
+    const OperationTable table = MakeOperationTable();
+    VoxelDocument document;
+    Called(table, document, "voxel.open", OpenArguments(folder));
+    EditSession direct(NewGrid());
+    const std::size_t before = direct.Document().blocks.size();
+
+    Called(table, document, "voxel.add_block", R"({"name":"brick","shape":1,"color":[200,10,20,255]})");
+    REQUIRE(direct.AddBlock(Block{"brick", 1, {200, 10, 20, 255}}));
+    CHECK(document.Session()->Document() == direct.Document());
+    const std::string added = std::to_string(before + 1);
+
+    Called(table, document, "voxel.update_block",
+           "{\"block\":" + added + R"(,"name":"brick2","shape":0,"color":[1,2,3,4]})");
+    REQUIRE(direct.UpdateBlock(before, Block{"brick2", 0, {1, 2, 3, 4}}));
+    CHECK(document.Session()->Document() == direct.Document());
+
+    // A block a cell uses stays; the session's refusal comes back as it is.
+    Called(table, document, "voxel.set_cells",
+           "{\"cells\":[[0,0,0]],\"mode\":\"add\",\"block\":" + added + ",\"orientation\":0}");
+    REQUIRE(ApplyCells(direct, std::vector<Vec3i>{{0, 0, 0}}, EditMode::Add,
+                       {static_cast<std::uint16_t>(before + 1), 0}));
+    CHECK(HandlerError(table, document, "voxel.remove_block", "{\"block\":" + added + "}").code ==
+          ErrorCode::InvalidGrid);
+    CHECK(DataBool(Called(table, document, "voxel.undo", "{}"), "done"));
+    Called(table, document, "voxel.remove_block", "{\"block\":" + added + "}");
+    CHECK(document.Session()->Document().blocks.size() == before);
+    CHECK(DataBool(Called(table, document, "voxel.undo", "{}"), "done"));
+    CHECK(document.Session()->Document().blocks.size() == before + 1);
+    CHECK(document.Session()->Document().blocks.back() == Block{"brick2", 0, {1, 2, 3, 4}});
+
+    // Block 0 is the empty cell, not a block of the list.
+    const auto zero = table.CallText(document, "voxel.remove_block", R"({"block":0})");
+    REQUIRE_FALSE(zero.has_value());
+    CHECK(zero.error().code == Shell::ShellFailureCode::InvalidArguments);
 }
 
 TEST_CASE("[voxel-ops-save] voxel.save stops on a changed file; overwrite writes it") {
@@ -185,7 +240,6 @@ TEST_CASE("[voxel-ops-options] a box too large and a --block that is not <RRGGBB
 
 TEST_CASE("[voxel-ops-schema] every operation's arguments have a JSON Schema that reads back; the commands' names") {
     const OperationTable table = MakeOperationTable();
-    REQUIRE(table.Infos().size() == 17);
     for (const Shell::OperationInfo& info : table.Infos()) {
         CAPTURE(info.name);
         CHECK(info.name.rfind("voxel.", 0) == 0);

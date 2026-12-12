@@ -17,6 +17,7 @@
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/CommandLine.hpp"
+#include "engine/shell/ObjectText.hpp"
 #include "engine/shell/OperationTable.hpp"
 #include "engine/shell/Schema.hpp"
 
@@ -233,6 +234,49 @@ TEST_CASE("[sh-reply] the handler's reply and its reading of the arguments") {
     CHECK((*called)->text == "seven");
     CHECK((*called)->data == "{\"count\":7}");
     CHECK(book.total == 7);
+}
+
+TEST_CASE("[sh-integer-of] an Integer item of an array reads as the check read it") {
+    Table table;
+    table.Add(Info("cells", {Param("cells", ValueShape::ArrayOf(ValueShape::ArrayOf(ValueShape::Integer(), 3, 3)))}),
+              [](Notebook& book, const Shell::Arguments& arguments) -> Table::HandlerResult {
+                  for (const Json::Value cell : arguments.Array("cells"))
+                      for (const Json::Value coordinate : *cell.AsArray()) book.total += Shell::IntegerOf(coordinate);
+                  return Shell::Reply{};
+              });
+    Notebook book;
+    const auto called = CallText(table, book, "cells", R"({"cells": [[1.0, 2e0, -3], [4, 0.5e1, 6E0]]})");
+    REQUIRE(called.has_value());
+    REQUIRE(called->has_value());
+    CHECK(book.total == 15);
+}
+
+TEST_CASE("[sh-object-text] ObjectText writes the members as one object, and a text that is not UTF-8 is WriteFailed") {
+    const auto written = Shell::ObjectText([](Json::Writer& writer) {
+        writer.Key("path");
+        writer.String("a \"b\".json");
+        writer.Key("n");
+        writer.Int(-2);
+    });
+    REQUIRE(written.has_value());
+    CHECK(*written == R"({"path":"a \"b\".json","n":-2})");
+    const auto bad = Shell::ObjectText([](Json::Writer& writer) {
+        writer.Key("path");
+        writer.String("\xff");
+    });
+    REQUIRE_FALSE(bad.has_value());
+    CHECK(bad.error().code == Shell::ShellFailureCode::WriteFailed);
+}
+
+TEST_CASE("[sh-parameter-makers] Required, Optional and Positional say how the parameter is given") {
+    const Shell::Parameter required = Shell::Required("a", ValueShape::Integer(), "A");
+    CHECK((required.required && !required.positional && required.shape.GetKind() == ValueShape::Kind::Integer));
+    CHECK(required.description == "A");
+    const Shell::Parameter optional = Shell::Optional("b", ValueShape::Boolean(), "B");
+    CHECK((!optional.required && !optional.positional));
+    const Shell::Parameter word = Shell::Positional("c", "C");
+    CHECK((word.required && word.positional && word.shape.GetKind() == ValueShape::Kind::String));
+    CHECK(Shell::Positional("d", "D", ValueShape::Choice({"x"})).shape.GetKind() == ValueShape::Kind::Choice);
 }
 
 // ---- the checks of a call

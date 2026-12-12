@@ -8,6 +8,7 @@
 
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
+#include "engine/shell/ObjectText.hpp"
 
 #include <array>
 #include <cstdio>
@@ -25,20 +26,9 @@ using Shell::Effect;
 using Shell::ValueShape;
 using Reply = Result<Shell::Reply>;
 
-Shell::Parameter Required(std::string name, ValueShape shape, std::string description) {
-    return {.name = std::move(name), .shape = std::move(shape), .description = std::move(description),
-            .required = true, .positional = false};
-}
-
-Shell::Parameter Optional(std::string name, ValueShape shape, std::string description) {
-    return {.name = std::move(name), .shape = std::move(shape), .description = std::move(description),
-            .required = false, .positional = false};
-}
-
-Shell::Parameter Positional(std::string name, std::string description) {
-    return {.name = std::move(name), .shape = ValueShape::String(), .description = std::move(description),
-            .required = true, .positional = true};
-}
+using Shell::Optional;
+using Shell::Positional;
+using Shell::Required;
 
 std::string Fixed3(const double value) {
     std::array<char, 64> text{};
@@ -49,16 +39,12 @@ std::string Fixed3(const double value) {
 // The reply: the text, and the members write writes into the data object.
 template <class Write>
 Reply Answer(std::string text, Write&& write) {
-    std::string data;
-    Json::Writer writer(data);
-    writer.BeginObject();
-    std::forward<Write>(write)(writer);
-    writer.EndObject();
-    if (auto finished = writer.Finish(); !finished) {
+    auto data = Shell::ObjectText(std::forward<Write>(write));
+    if (!data) {
         return Base::Err(Error::Make(ErrorCode::WriteFailed, "the reply's data could not be written",
-                                     Base::CauseDetail(finished.error())));
+                                     Base::Describe(data.error())));
     }
-    return Shell::Reply{.text = std::move(text), .data = std::move(data)};
+    return Shell::Reply{.text = std::move(text), .data = std::move(data).value()};
 }
 
 void OptionalString(Json::Writer& writer, const std::string_view key, const std::optional<std::string>& value) {
@@ -216,12 +202,12 @@ Reply SetPath(Editor& editor, const Shell::Arguments& arguments) {
 }
 
 Reply SetTrim(Editor& editor, const Shell::Arguments& arguments) {
-    if (!editor.Source() || editor.Source()->Frames() == 0) {
-        return Base::Err(Error::Make(ErrorCode::InvalidSettings, "no source to trim"));
-    }
     // Kept within the source (the window's sliders do the same): the reply says what applies.
-    editor.SetTrim(static_cast<std::uint64_t>(arguments.Integer("start")),
-                   static_cast<std::uint64_t>(arguments.Integer("end")));
+    if (auto trimmed = editor.SetTrim(static_cast<std::uint64_t>(arguments.Integer("start")),
+                                      static_cast<std::uint64_t>(arguments.Integer("end")));
+        !trimmed) {
+        return Base::Err(std::move(trimmed).error());
+    }
     return Answer("Trim " + std::to_string(editor.TrimStart()) + ".." + std::to_string(editor.TrimEnd()),
                   [&](Json::Writer& writer) {
                       writer.Key("start");
@@ -354,6 +340,16 @@ OperationTable MakeOperationTable() {
     OperationTable table;
     AddOperations(table);
     return table;
+}
+
+std::string_view OperationForDialog(const DialogPurpose purpose) {
+    switch (purpose) {
+    case DialogPurpose::OpenSource:
+    case DialogPurpose::OpenProject: return "audio.open";
+    case DialogPurpose::SaveProject: return "audio.save_project";
+    case DialogPurpose::ContentRoot: return "audio.set_content_root";
+    }
+    return "audio.open";
 }
 
 std::string_view OperationForCommand(const std::string_view command) {

@@ -3,6 +3,10 @@
 #include "TestSupport.hpp"
 
 #include "audio_editor/Editor.hpp"
+#include "audio_editor/Operations.hpp"
+
+#include "engine/json/Writer.hpp"
+#include "engine/shell/ObjectText.hpp"
 
 #include "engine/window/Window.hpp"
 
@@ -23,6 +27,17 @@ namespace Window = GYO::Engine::Window;
 Editor Silent() { return Editor(PreviewPlayer(std::nullopt, nullptr)); }
 
 const std::string kSource = Utf8(kReference / "mono_44100_pcm16.wav");
+
+// What the window does with a dialog's answer: the purpose's operation, with the path.
+void Choose(Editor& editor, const DialogPurpose purpose, const std::string& path) {
+    const OperationTable table = MakeOperationTable();
+    const auto arguments = GYO::Engine::Shell::ObjectText([&](GYO::Engine::Json::Writer& writer) {
+        writer.Key("path");
+        writer.String(path);
+    });
+    REQUIRE(arguments.has_value());
+    REQUIRE(table.CallText(editor, OperationForDialog(purpose), *arguments).has_value());
+}
 
 // The project file's text with the number after key replaced (the editor writes what it keeps; a file edited by hand
 // may say anything).
@@ -46,7 +61,7 @@ TEST_CASE("Each dialog asks for its purpose's file, and the path chosen does wha
     CHECK(editor.DialogFor(DialogPurpose::SaveProject).kind == Window::FileDialogKind::SaveFile);
     CHECK(editor.DialogFor(DialogPurpose::ContentRoot).kind == Window::FileDialogKind::OpenFolder);
 
-    editor.Chose(DialogPurpose::OpenSource, kSource);
+    Choose(editor, DialogPurpose::OpenSource, kSource);
     REQUIRE(editor.Source().has_value());
     CHECK(editor.Project().request.sourcePath == kSource);
     // The next dialog starts where the last file was.
@@ -54,7 +69,7 @@ TEST_CASE("Each dialog asks for its purpose's file, and the path chosen does wha
 
     const auto root = WorkDirectory("editor_dialogs");
     const std::string project = Utf8(root / "a.audio.json");
-    editor.Chose(DialogPurpose::SaveProject, project);
+    Choose(editor, DialogPurpose::SaveProject, project);
     CHECK(editor.ProjectPath() == project);
     CHECK(editor.DialogFor(DialogPurpose::SaveProject).defaultLocation == project);
 
@@ -81,11 +96,11 @@ TEST_CASE("The editor opens a project by its extension, keeps its settings and e
     Editor editor = Silent();
     static_cast<void>(editor.OpenSource(kSource, true));
     const std::uint64_t frames = editor.Source()->Frames();
-    editor.SetTrim(frames + 10, frames + 10);
+    static_cast<void>(editor.SetTrim(frames + 10, frames + 10));
     CHECK(editor.TrimEnd() == frames);
     CHECK(editor.TrimStart() == frames - 1);
     CHECK_FALSE(editor.Project().request.settings.trimEnd.has_value());
-    editor.SetTrim(10, 200);
+    static_cast<void>(editor.SetTrim(10, 200));
     CHECK(editor.Project().request.settings.trimEnd == std::optional<std::size_t>(200));
     editor.SetGain(99.0);
     CHECK(editor.Project().request.settings.gainDb == kMaxGainDb);
@@ -122,7 +137,7 @@ TEST_CASE("A project whose trim does not fit its source opens as written and edi
     Editor editor = Silent();
     static_cast<void>(editor.OpenSource(kSource, true));
     const std::uint64_t frames = editor.Source()->Frames();
-    editor.SetTrim(10, 200);
+    static_cast<void>(editor.SetTrim(10, 200));
     static_cast<void>(editor.SaveProjectTo(Utf8(root / "a.audio.json")));
     const std::string written = ReadText(root / "a.audio.json");
     const std::string huge = std::to_string(std::numeric_limits<std::uint64_t>::max());

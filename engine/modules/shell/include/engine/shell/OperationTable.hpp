@@ -69,22 +69,27 @@ public:
     [[nodiscard]] CallResult Call(Context& context, const std::string_view name, const Json::Value arguments) const {
         const auto index = Detail::IndexOf(infos_, name);
         if (!index) return Base::Err(Detail::UnknownOperation(name));
-        auto checked = Detail::CheckArguments(infos_[*index], arguments);
-        if (!checked) return Base::Err(std::move(checked).error());
-        return CallResult(handlers_[*index](context, *checked));
+        return CallAt(context, *index, arguments);
     }
 
     // Call with the arguments as JSON text (ArgumentsFromCommandLine's, a window's, a test's): InvalidArguments when
     // the text is not JSON (detail: the json Module's cause), after the name was found.
     [[nodiscard]] CallResult CallText(Context& context, const std::string_view name,
                                       const std::string_view arguments) const {
-        if (!Detail::IndexOf(infos_, name)) return Base::Err(Detail::UnknownOperation(name));
+        const auto index = Detail::IndexOf(infos_, name);
+        if (!index) return Base::Err(Detail::UnknownOperation(name));
         const auto document = Json::Parse(arguments);
         if (!document) return Base::Err(Detail::NotJson(document.error()));
-        return Call(context, name, document->Root());
+        return CallAt(context, *index, document->Root());
     }
 
 private:
+    [[nodiscard]] CallResult CallAt(Context& context, const std::size_t index, const Json::Value arguments) const {
+        auto checked = Detail::CheckArguments(infos_[index], arguments);
+        if (!checked) return Base::Err(std::move(checked).error());
+        return CallResult(handlers_[index](context, *checked));
+    }
+
     std::vector<OperationInfo> infos_;
     std::vector<Handler> handlers_; // handlers_[i] is infos_[i]'s
 };

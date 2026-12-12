@@ -77,7 +77,7 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
-// Whether the reply's data says same false (verify-map found a different map).
+// Whether voxel.verify_map's data says same false (it found a different map).
 bool Different(const std::string& data) {
     const auto document = GYO::Engine::Json::Parse(data);
     if (!document) return false;
@@ -88,7 +88,7 @@ bool Different(const std::string& data) {
 }
 
 // A command: its words through the operation's parameters, then the call. Usage (2) when the words do not fit; the
-// operation's own error by Fail; its text on stdout, or on stderr with 4 for a different map.
+// operation's own error by Fail; its text on stdout, or verify-map's different map on stderr with 4.
 int Command(const std::string_view operation, const std::span<const std::string> words) {
     const OperationTable table = MakeOperationTable();
     const GYO::Engine::Shell::OperationInfo* info = table.Find(operation);
@@ -100,7 +100,7 @@ int Command(const std::string_view operation, const std::span<const std::string>
     if (!called) return Usage(Base::Describe(called.error()));
     if (!*called) return Fail(called->error());
     const auto& reply = **called;
-    if (Different(reply.data)) {
+    if (operation == "voxel.verify_map" && Different(reply.data)) {
         std::cerr << reply.text;
         return 4;
     }

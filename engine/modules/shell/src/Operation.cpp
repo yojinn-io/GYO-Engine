@@ -1,9 +1,12 @@
 #include "engine/shell/Operation.hpp"
 
+#include <cstddef>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "engine/base/Assert.hpp"
 #include "engine/shell/OperationTable.hpp"
@@ -199,9 +202,28 @@ bool Arguments::Has(const std::string_view name) const {
 
 bool Arguments::Boolean(const std::string_view name) const { return *Get(name, Kind::Boolean).AsBool(); }
 
-std::int64_t Arguments::Integer(const std::string_view name) const {
-    return Detail::ReadWholeNumber(Get(name, Kind::Integer)).value;
+Parameter Required(std::string name, ValueShape shape, std::string description) {
+    return {.name = std::move(name), .shape = std::move(shape), .description = std::move(description), .required = true,
+            .positional = false};
 }
+
+Parameter Optional(std::string name, ValueShape shape, std::string description) {
+    return {.name = std::move(name), .shape = std::move(shape), .description = std::move(description), .required = false,
+            .positional = false};
+}
+
+Parameter Positional(std::string name, std::string description, ValueShape shape) {
+    return {.name = std::move(name), .shape = std::move(shape), .description = std::move(description), .required = true,
+            .positional = true};
+}
+
+std::int64_t IntegerOf(const Json::Value checked) {
+    const Detail::WholeNumber number = Detail::ReadWholeNumber(checked);
+    GYO_ASSERT(number.read == Detail::WholeNumberRead::Fits);
+    return number.value;
+}
+
+std::int64_t Arguments::Integer(const std::string_view name) const { return IntegerOf(Get(name, Kind::Integer)); }
 
 double Arguments::Number(const std::string_view name) const { return *Get(name, Kind::Number).AsDouble(); }
 

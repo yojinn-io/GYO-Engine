@@ -1,6 +1,6 @@
 # 事前宣告：命令層 `shell` Module 與兩個工具的操作表（`v8-arch-gyo2-shell`）
 
-更新：2026-12-12（修訂 2：第 5～7 步實作與宣告的差異，見第 14 節）。Owner：架構（GYO2 重建主會話 local_cb825af5 開的任務卡，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。**狀態：動工前已核准**（使用者「shell Q1 選 A，核准動工」，HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`；第 11 節 12 條未被推翻）。第 1～4 步已推（`5b25a6cf2`）；#490 合併（`4ca33b1f6`）後接著做第 5～8 步。 屬上段（新 Module 的公開介面），所以先交宣告，核准後才寫程式。
+更新：2026-12-12（修訂 3：第 8 步兩種審查後的修正，見第 15 節；修訂 2：第 5～7 步，第 14 節）。Owner：架構（GYO2 重建主會話 local_cb825af5 開的任務卡，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。**狀態：動工前已核准**（使用者「shell Q1 選 A，核准動工」，HANDOFF `v8-arch-gyo2-1211-shell-q1a-start`；第 11 節 12 條未被推翻）。第 1～4 步已推（`5b25a6cf2`）；#490 合併（`4ca33b1f6`）後接著做第 5～8 步。 屬上段（新 Module 的公開介面），所以先交宣告，核准後才寫程式。
 
 上層：研究頁 [`research/tool-ops-mcp-research.zh-Hant.md`](research/tool-ops-mcp-research.zh-Hant.md)（#492，修訂 1、2）。已定的事（下面第 2 節）本頁不重開。研究頁寫 `operation` 的地方，本頁一律讀成 `shell`（使用者「叫 shell」）。
 
@@ -241,6 +241,7 @@ public:
 | D5 | 同名取代**照 Bevy**；Godot 是拒絕 | — | — |
 | D6 | 沒有 `default` | Godot 有 `default_arguments`；`json` 沒有可持有的值（第 0 節），存 JSON 文字又要再檢查一次。沒給的參數不在 `Arguments` 裡，處理函式自己決定（Bevy 的 handler 也是自己處理缺的參數） | 無；處理函式用 `Has` |
 | D7 | `Reply::data` 是 JSON 文字，不是 `Json::Value` | `json` 只有指向 `Document` 的 view（第 0 節） | 處理函式用 `Json::Writer` 寫；測試 `Json::Parse` 後比 |
+| D8（修訂 3） | 工具的 GUI 也經表呼叫（選單、按鈕、對話框的回答）；Bevy 的 BRP 只給遠端，App 內的 UI 直接改 World | 研究頁 #492 的決定：同一個操作只有一個入口，測試、CLI、之後的 MCP 與 GUI 走同一條路 | GUI 的每個呼叫點寫參數的 JSON（`Shell::ObjectText`）；逐幀的拖曳與打字照舊直接呼叫核心（設計審查第 5 項指出宣告漏寫） |
 
 ### 4.8 Design Invariants（草稿；定稿在合併前核准時，寫進 `shell.zh-Hant.md`）
 
@@ -453,8 +454,26 @@ PR：本 draft PR（base `gyo2`）同一條線，核准後實作接著推（`few
 - **改判定**：沒有。兩個工具的 `CliTests.cmake`、GUI 測試、`EditingTests` 不改；audio `EditorTests.cpp` 只在 20 處呼叫加 `static_cast<void>(…)` 接住 `[[nodiscard]]`，期待值不動（第 8 節）。
 - 處理函式放在 `Operations.cpp` 的 `namespace handlers`：`Open`、`Save`、`Export` 等和核心函式同名，取位址時多載解析不出來。
 
+## 15. 修訂 3：第 8 步兩種審查後的修正
+
+審查：設計審查（Opus／high）、純淨 Code Review（Fable／high），範圍 `85cad7a21..6b7d00437`。報告在主 checkout `build/evidence/v8-arch-gyo2-shell/design-review-step8.md`、`pure-code-review-step8.md`。兩份都指出第 1 項；其餘是各自的。
+
+| # | 修訂 2 | 修正後 | 出處與理由 |
+|---|---|---|---|
+| R16 | 處理函式用 `Json` 的 `AsInt64` 讀陣列裡的整數 | `shell` 公開 `IntegerOf(Json::Value)`，和檢查同一套讀法；voxel 的格子、方塊顏色都用它 | 兩份審查第 1 項：`{"cells":[[1.0,0,0]]}` 通過檢查、在處理函式裡碰到 assert 中止（先寫 `[voxel-ops-whole-number]` 重現：SIGABRT，修後通過）。根因是檢查與讀值不在同一出口，違反 SH-2；SH-2 定稿改成「推四樣」 |
+| R17 | R9：GUI 的對話框回答、catalog 下拉直接呼叫 `Editor`；voxel 方塊表沒有操作 | audio：`Editor::Chose` 拿掉，改成 `OperationForDialog(purpose)`，對話框的回答、catalog 下拉經表；voxel：加 `voxel.add_block`、`update_block`、`remove_block`（方塊號碼和 `set_cells` 的 `block` 一樣從 1 起），方塊表的按鈕經表。不經表的只剩逐幀的拖曳、逐字輸入、介面狀態 | 設計審查第 1、2 項，純淨審查第 3、6 項：研究頁只排除逐幀互動與介面狀態（研究頁第 250、377 行），R9 把例外放寬到沒寫的地方 |
+| R18 | R9：`SetTrim` 留 `void`，處理函式自己判「沒有來源」 | `Editor::SetTrim` 回 `Result<void>`（沒有來源 → `InvalidSettings`），處理函式不再判 | 設計審查第 3 項：同一條規則兩處、核心把失敗吞掉。`SetGain` 只夾範圍，照舊 `void` |
+| R19 | 兩個工具各寫參數工廠、`Answer`、GUI 的 JSON 組法（寫不出時退回 `{}`） | `shell` 公開 `Required`、`Optional`、`Positional`（`Operation.hpp`）與 `ObjectText`（`ObjectText.hpp`，寫不出 → `WriteFailed`）；工具的 `Answer` 是 `ObjectText` 上的薄層（錯誤碼換成工具的 `WriteFailed`） | 兩份審查：同一份膠水兩份；退回 `{}` 讓錯誤變成「缺參數」，誤導 |
+| R20 | voxel CLI 對每個命令都看 `same:false` | 只對 `voxel.verify_map` 看 | 設計審查第 3 項 |
+| R21 | voxel 視窗把 `shell` 的拒絕換成工具的 `InvalidOption` | 原樣報告 `ShellFailure`（記日誌、顯示），不借工具的錯誤碼 | 設計審查有疑慮第 10 點 |
+| R22 | 小處 | `CallText` 只找一次名字；`mode`、`shape` 的選項與讀法出自同一張表；`synthesize` 的 `size` 範圍寫進形（`16..kMaxSyntheticCells`，超出由 `shell` 擋，結束碼同為 2）；`orientation`、`block` 的上限用常數；audio `[audio-ops-info]` 的 peak 改成和 `Peak` 比（原本拿自己比自己）；個數檢查拿掉；`mutations.json` 回到原本的縮排 | 兩份審查的小項 |
+
+- **改判定**：沒有。audio `EditorTests.cpp` 的對話框案例原本呼叫 `editor.Chose(...)`，改成照視窗的做法經表（`OperationForDialog`），期待值不動；`SetTrim` 的三處呼叫加 `static_cast<void>`。
+- 留到之後、或要使用者定的：見合併前核准頁。
+
 ## 修訂紀錄
 
 - 2026-12-11：新頁（修訂 0）。
 - 2026-12-11：修訂 1。動工前核准（Q1＝A）；第 1～4 步實作與宣告的差異（第 13 節），第 4.2、4.3、4.4、7 節就地改、標「修訂 1」。
 - 2026-12-12：修訂 2。#490 合併後第 5～7 步（audio、voxel 的操作表、工具的突變）實作與宣告的差異（第 14 節）。第 4、5 節不就地改，以第 14 節為準。
+- 2026-12-12：修訂 3。第 8 步兩種審查後的修正（第 15 節，R16～R22）。

@@ -14,6 +14,7 @@
 #include "engine/base/Log.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/kernel/Kernel.hpp"
+#include "engine/shell/ObjectText.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/time/MonotonicClock.hpp"
 #include "engine/window/Window.hpp"
@@ -45,6 +46,7 @@ namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
+namespace Shell = GYO::Engine::Shell;
 namespace Time = GYO::Engine::Time;
 namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
@@ -81,25 +83,23 @@ int ResizeString(ImGuiInputTextCallbackData* data) {
     return 0;
 }
 
-// One string member as the arguments' JSON text ({} when it cannot be written: the call then says what is missing).
-std::string StringArgument(const std::string_view key, const std::string_view value) {
-    std::string text;
-    Json::Writer writer(text);
-    writer.BeginObject();
-    writer.Key(key);
-    writer.String(value);
-    writer.EndObject();
-    return writer.Finish() ? text : std::string("{}");
+void LogRefused(const std::string_view name, const Shell::ShellFailure& failure) {
+    Base::Log(Base::LogLevel::Error, "audio_editor", std::string(name) + ": " + Base::Describe(failure));
 }
 
-// The menu's and the buttons' calls. The operator reads what the operation did in the Editor's Status(); a call the
-// shell refuses is the window's mistake, logged.
-void Run(const OperationTable& table, Editor& editor, const std::string_view name, const std::string_view arguments) {
-    const auto called = table.CallText(editor, name, arguments);
-    if (!called) {
-        Base::Log(Base::LogLevel::Error, "audio_editor",
-                  std::string(name) + ": " + Base::Describe(called.error()));
-    }
+// The menu's, the buttons' and the dialogs' calls. The operator reads what the operation did in the Editor's
+// Status(); arguments the window cannot write, or a call the shell refuses, are the window's mistake, logged.
+void Run(const OperationTable& table, Editor& editor, const std::string_view name,
+         const Shell::ShellResult<std::string>& arguments) {
+    if (!arguments) return LogRefused(name, arguments.error());
+    if (const auto called = table.CallText(editor, name, *arguments); !called) LogRefused(name, called.error());
+}
+
+Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
+    return Shell::ObjectText([&](Json::Writer& writer) {
+        writer.Key("path");
+        writer.String(path);
+    });
 }
 
 bool InputString(const char* label, std::string& text) {
@@ -148,7 +148,7 @@ private:
             if (ImGui::MenuItem("Open WAV...")) Ask(DialogPurpose::OpenSource);
             if (ImGui::MenuItem("Open Project...")) Ask(DialogPurpose::OpenProject);
             if (ImGui::MenuItem("Save Project", nullptr, false, !editor_.ProjectPath().empty())) {
-                Run(state_.operations, editor_, "audio.save_project", StringArgument("path", editor_.ProjectPath()));
+                Run(state_.operations, editor_, "audio.save_project", PathArgument(editor_.ProjectPath()));
             }
             if (ImGui::MenuItem("Save Project As...")) Ask(DialogPurpose::SaveProject);
             ImGui::Separator();
@@ -195,8 +195,12 @@ private:
         const std::uint64_t end = editor_.TrimEnd();
         if (ImGui::IsItemHovered()) {
             const float x = ImGui::GetIO().MousePos.x;
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) editor_.SetTrim(std::min(frameAt(x), end - 1), end);
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) editor_.SetTrim(start, std::max(frameAt(x), start + 1));
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                static_cast<void>(editor_.SetTrim(std::min(frameAt(x), end - 1), end));
+            }
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                static_cast<void>(editor_.SetTrim(start, std::max(frameAt(x), start + 1)));
+            }
         }
         ImDrawList* draw = ImGui::GetWindowDrawList();
         draw->AddRectFilled(origin, {origin.x + width, origin.y + height}, IM_COL32(18, 20, 26, 255));
@@ -264,10 +268,15 @@ private:
         const bool endMoved = ImGui::SliderScalar("Trim end (frames)", ImGuiDataType_U64, &end, &firstEnd, &frames);
         ImGui::SameLine();
         ImGui::Text("%s s", Format("%.3f", static_cast<double>(end) / rate).c_str());
-        if (startMoved || endMoved) editor_.SetTrim(start, end);
+        // A drag sets the trim frame by frame, directly; it only runs while there is a source.
+        if (startMoved || endMoved) static_cast<void>(editor_.SetTrim(start, end));
         if (ImGui::Button("Whole source")) {
-            Run(state_.operations, editor_, "audio.set_trim",
-                "{\"start\":0,\"end\":" + std::to_string(frames) + "}");
+            Run(state_.operations, editor_, "audio.set_trim", Shell::ObjectText([&](Json::Writer& writer) {
+                    writer.Key("start");
+                    writer.Uint(0);
+                    writer.Key("end");
+                    writer.Uint(frames);
+                }));
         }
         double gain = editor_.Project().request.settings.gainDb;
         const double minDb = kMinGainDb;
@@ -277,7 +286,7 @@ private:
             editor_.SetGain(gain);
         }
         ImGui::SameLine();
-        if (ImGui::Button("0 dB")) Run(state_.operations, editor_, "audio.set_gain", R"({"gain_db":0})");
+        if (ImGui::Button("0 dB")) Run(state_.operations, editor_, "audio.set_gain", std::string(R"({"gain_db":0})"));
         if (editor_.LastSaturated()) {
             ImGui::Text("Last render: %zu samples clamped at full scale", *editor_.LastSaturated());
         }
@@ -324,9 +333,16 @@ private:
         ImGui::SetNextItemWidth(520.0F);
         const std::string shown = request.catalog.value_or("(the first content.json lists)");
         if (ImGui::BeginCombo("Catalog", shown.c_str())) {
-            if (ImGui::Selectable("(the first content.json lists)", !request.catalog)) editor_.SetCatalog(std::nullopt);
+            if (ImGui::Selectable("(the first content.json lists)", !request.catalog)) {
+                Run(state_.operations, editor_, "audio.set_catalog", std::string("{}"));
+            }
             for (const std::string& name : editor_.Catalogs()) {
-                if (ImGui::Selectable(name.c_str(), request.catalog == name)) editor_.SetCatalog(name);
+                if (ImGui::Selectable(name.c_str(), request.catalog == name)) {
+                    Run(state_.operations, editor_, "audio.set_catalog", Shell::ObjectText([&](Json::Writer& writer) {
+                            writer.Key("catalog");
+                            writer.String(name);
+                        }));
+                }
             }
             ImGui::EndCombo();
         }
@@ -337,7 +353,7 @@ private:
             editor_.SetPath(std::move(path));
         }
         ImGui::BeginDisabled(!editor_.Source());
-        if (ImGui::Button("Export and register")) Run(state_.operations, editor_, "audio.export", "{}");
+        if (ImGui::Button("Export and register")) Run(state_.operations, editor_, "audio.export", std::string("{}"));
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::TextDisabled("Writes the clip and its sound entry; the source is only read.");
@@ -359,7 +375,9 @@ K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W:
         const auto answer = s.dialogs.Take(*result);
         if (!answer) continue;
         if (answer->outcome == W::FileDialogOutcome::Failed) editor.DialogFailed(answer->error);
-        if (answer->outcome == W::FileDialogOutcome::Chosen) editor.Chose(answer->purpose, answer->path);
+        if (answer->outcome == W::FileDialogOutcome::Chosen) {
+            Run(s.operations, editor, OperationForDialog(answer->purpose), PathArgument(answer->path));
+        }
     }
     editor.Update(Time::Now());
     Window(editor, s, tags.Get(), dialogs, closes).Draw();
@@ -424,7 +442,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             EditorWindowState state;
             state.editor = std::make_unique<Editor>(PreviewPlayer(std::move(submitter), mixer));
             state.editor->SetVolume(state.volume);
-            if (!file.empty()) Run(state.operations, *state.editor, "audio.open", StringArgument("path", file));
+            if (!file.empty()) Run(state.operations, *state.editor, "audio.open", PathArgument(file));
             w.SetResource(std::move(state));
             return {};
         });

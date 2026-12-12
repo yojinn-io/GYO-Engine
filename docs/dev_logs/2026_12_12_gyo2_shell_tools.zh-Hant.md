@@ -1,6 +1,6 @@
-# 2026-12-12 命令層 `shell`：兩個工具的操作表（第 5～7 步，`v8-arch-gyo2-shell`）
+# 2026-12-12 命令層 `shell`：兩個工具的操作表與審查（第 5～8 步，`v8-arch-gyo2-shell`）
 
-Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開）。分支 `claude/gyo2-shell-module`（draft PR #497，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[shell-declaration.zh-Hant.md](../architecture/target/v2/shell-declaration.zh-Hant.md)（修訂 2，第 14 節）。前一批：[2026_12_11_gyo2_shell_module.zh-Hant.md](2026_12_11_gyo2_shell_module.zh-Hant.md)。
+Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開）。分支 `claude/gyo2-shell-module`（draft PR #497，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[shell-declaration.zh-Hant.md](../architecture/target/v2/shell-declaration.zh-Hant.md)（修訂 2 第 14 節、修訂 3 第 15 節）。合併前核准頁：[shell-merge-approval.zh-Hant.md](../architecture/target/v2/shell-merge-approval.zh-Hant.md)。前一批：[2026_12_11_gyo2_shell_module.zh-Hant.md](2026_12_11_gyo2_shell_module.zh-Hant.md)。
 
 ## 前提
 
@@ -32,10 +32,26 @@ Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開
 - 本機（Intel macOS，preset `test`，`GYO_TOOLS=audio_editor;voxel_map_editor`，gui 變體）：建置警告 0；`ctest -R "audio_editor|voxel_map_editor|gyo_shell"` 7／7 過（`gyo_shell_tests`、兩個工具的 unit、`.cli`、`.gui`）。證據：主 checkout `build/evidence/v8-arch-gyo2-shell/ctest-tools-step5-7.log`。
 - 突變（D184 範圍 A：新突變、`find` 在改動檔案上的既有突變、殺它的測試被改過的）：audio 12／12、voxel 10／10、shell 29／29 killed（shell 因 `OperationTable.hpp` 改了全跑）。證據：`mutations-step7-{audio_editor,voxel_map_editor,shell}.log`。
 - cli 變體（`GYO_TOOL_VARIANT=cli`）本機沒建，交 L1。
-- L1 三平台、Linux 主機的完整重跑：見下一次更新。
+- commit `6b7d00437`。L1 dispatch run 48934719123；Linux 完整重跑（`container_run.py`，名稱 `shell-6b7d00437`）在種子建置時停掉、`clean` 刪了容器與 volume：第 8 步的修正要改 head，跑舊 head 沒有用。
+
+## 第 8 步：兩種審查與修正
+
+- 設計審查：general-purpose 子 agent，Opus 5.5／high，範圍 `85cad7a21..6b7d00437`，標準是批次表〈每批的設計審查〉5 項。純淨 Code Review：`pure-code-reviewer`，Fable 5.2／high，只給範圍。報告：主 checkout `build/evidence/v8-arch-gyo2-shell/design-review-step8.md`、`pure-code-review-step8.md`。
+- 兩份都抓到同一個缺陷：`{"cells":[[1.0,0,0]]}` 通過 `shell` 的檢查（R1 收 `1.0`），voxel 的處理函式用 `json` 的 `AsInt64` 讀而碰到 assert。先寫 `[voxel-ops-whole-number]` 重現（SIGABRT），再修（R16：`shell` 公開 `IntegerOf`）；`shell` 側補 `[sh-integer-of]`。
+- 其他修正（宣告第 15 節）：
+  - R17：audio 拿掉 `Editor::Chose`，對話框的回答與 catalog 下拉經表；voxel 加三個方塊表的操作（共 20 個）。
+  - R18：`SetTrim` 回 `Result`。
+  - R19：參數工廠與 `ObjectText` 進 `shell`，拿掉「寫不出時退回 `{}`」。
+  - R20：`same:false` 只看 `verify_map`。
+  - R21：voxel 視窗不借工具的錯誤碼。
+  - R22：小處。
+- 判斷：純淨審查第 2、3、5 項（拆表、GUI 改收 struct、`Reply` 的型別）要推翻已核准的決定（宣告第 11 節第 6、7 點、研究頁 #492），我建議照舊，交核准頁第 3 節由使用者定；其他留到之後的列在核准頁第 4 節。
+- 改判定：沒有。audio `EditorTests.cpp` 對話框案例的呼叫改成經表（`OperationForDialog`），期待值不動。
+- 本機：建置警告 0；`ctest -R "audio_editor|voxel_map_editor|gyo_shell"` 7／7。證據 `ctest-tools-step8.log`。
+- 突變（範圍 A，以 `6b7d00437` 為基準的新突變與 `find` 在改動檔案上的）：audio 12／12、voxel 10／10 killed；shell 18 條中 16 killed、2 條因 `OperationTable.hpp` 改寫而 `find` 失效（stale），改 `find`（期待值不變）後重跑 2／2 killed。新加 4 條：`sh-integer-of-literal-only`、`sh-object-text-unchecked`、`audio-dialog-save-opens`、`vme-ops-block-number-as-index`；`audio-ops-trim-without-source` 搬到 `Editor.cpp`。證據 `mutations-step8-*.log`。
+- `mutations.json` 三份回到原本的縮排（設計審查第 13 項；第 7 步整檔改成 2 格縮排）。
 
 ## 剩下的
 
-- 第 7 步的 L1 三平台、Linux 完整重跑（只經 `docker --context gyo-linux`）。
-- 第 8 步：設計審查（Opus／high）、純淨 Code Review（Fable／high）、修正、合併前核准頁、Module 頁 DI 定稿。
-- R8 的 `jsonschema` 對照：等使用者定。
+- 第 8 步修正後的 L1 三平台、Linux 完整重跑（只經 `docker --context gyo-linux`）。
+- 合併前核准（核准頁四件）；R8 的 `jsonschema` 對照：等使用者定。

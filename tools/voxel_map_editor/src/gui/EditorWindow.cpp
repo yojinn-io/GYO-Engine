@@ -29,6 +29,7 @@
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderTargets.hpp"
+#include "engine/shell/ObjectText.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/window/Window.hpp"
 #include "plugins/imgui/ImguiFrame.hpp"
@@ -89,16 +90,25 @@ constexpr R::Color8 kBackground{40, 44, 52, 255};
 
 void LogError(const std::string& text) { Base::Log(Base::LogLevel::Error, "voxel_map_editor", text); }
 
-// The arguments of a call as JSON text: the members write writes ({} when they cannot be written; the call then says
-// what is missing).
-template <class Write>
-std::string ObjectText(Write&& write) {
-    std::string text;
-    Json::Writer writer(text);
-    writer.BeginObject();
-    std::forward<Write>(write)(writer);
-    writer.EndObject();
-    return writer.Finish() ? text : std::string("{}");
+// The colour of a block the window adds.
+constexpr std::array<std::uint8_t, 4> kNewBlockColor{160, 160, 160, 255};
+
+// voxel.add_block's arguments, or voxel.update_block's with the block's number.
+Shell::ShellResult<std::string> BlockArguments(const std::optional<std::uint16_t> number, const Block& block) {
+    return Shell::ObjectText([&](Json::Writer& writer) {
+        if (number) {
+            writer.Key("block");
+            writer.Uint(*number);
+        }
+        writer.Key("name");
+        writer.String(block.name);
+        writer.Key("shape");
+        writer.Uint(block.shape);
+        writer.Key("color");
+        writer.BeginArray();
+        for (const std::uint8_t channel : block.color) writer.Uint(channel);
+        writer.EndArray();
+    });
 }
 
 // A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
@@ -288,21 +298,38 @@ private:
         Ask(purpose, std::move(request));
     }
 
-    // An operation the window calls: the handler's result. The shell refusing the window's own arguments is the
-    // window's mistake, reported as an error.
-    Result<Shell::Reply> Call(const std::string_view name, const std::string_view arguments) {
-        auto called = operations_.CallText(document_, name, arguments);
+    // An operation the window calls: the handler's result. Arguments the window cannot write, or a call the shell
+    // refuses, are the window's own mistake: reported as they are, and nullopt.
+    std::optional<Result<Shell::Reply>> Call(const std::string_view name,
+                                             const Shell::ShellResult<std::string>& arguments) {
+        if (!arguments) {
+            Report(std::string(name) + ": " + Base::Describe(arguments.error()));
+            return std::nullopt;
+        }
+        auto called = operations_.CallText(document_, name, *arguments);
         if (!called) {
-            return Base::Err(Error::Make(ErrorCode::InvalidOption, "the window's call was refused",
-                                         std::string(name) + ": " + Base::Describe(called.error())));
+            Report(std::string(name) + ": " + Base::Describe(called.error()));
+            return std::nullopt;
         }
         return std::move(called).value();
+    }
+
+    // An edit through an operation (the block list's buttons): its error reported, as Apply does.
+    bool Edit(const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
+        auto called = Call(name, arguments);
+        if (!called) return false;
+        if (!*called) {
+            Report(Base::Describe(called->error()));
+            return false;
+        }
+        error_.clear();
+        return true;
     }
 
     // Reads the files; the session, the preview and the drafts start again. fresh: an empty grid (New).
     bool Open(const std::string& gridPath, const std::string& mapDirectory, const bool fresh) {
         if (document_.IsOpen()) CancelDrag();
-        auto opened = Call("voxel.open", ObjectText([&](Json::Writer& writer) {
+        auto opened = Call("voxel.open", Shell::ObjectText([&](Json::Writer& writer) {
             writer.Key("grid");
             writer.String(gridPath);
             writer.Key("map_dir");
@@ -310,14 +337,15 @@ private:
             writer.Key("fresh");
             writer.Bool(fresh);
         }));
-        if (!opened) {
-            Report(Base::Describe(opened.error()));
+        if (!opened) return false;
+        if (!*opened) {
+            Report(Base::Describe(opened->error()));
             return false;
         }
         replaced_ = true;
         drag_.reset();
         lastStamp_.reset();
-        status_ = opened->text;
+        status_ = (*opened)->text;
         error_.clear();
         LoadDrafts();
         FrameCamera();
@@ -329,12 +357,13 @@ private:
     void ImportGoxFile(const std::string& path) {
         if (!document_.IsOpen()) return;
         CancelDrag();
-        auto imported = Call("voxel.import_gox", ObjectText([&](Json::Writer& writer) {
+        auto imported = Call("voxel.import_gox", Shell::ObjectText([&](Json::Writer& writer) {
             writer.Key("file");
             writer.String(path);
         }));
-        if (!imported) return Report(Base::Describe(imported.error()));
-        status_ = imported->text;
+        if (!imported) return;
+        if (!*imported) return Report(Base::Describe(imported->error()));
+        status_ = (*imported)->text;
         error_.clear();
         LoadDrafts();
         FrameCamera();
@@ -366,16 +395,17 @@ private:
         // A drag in progress is put back first: a save keeps what was released, not half a drag.
         CancelDrag();
         auto saved = Call("voxel.save", mode == SaveMode::Overwrite ? R"({"overwrite":true})" : "{}");
-        if (!saved) {
-            if (saved.error().code == ErrorCode::FileChanged) {
-                changedFile_ = saved.error().message;
+        if (!saved) return;
+        if (!*saved) {
+            if (saved->error().code == ErrorCode::FileChanged) {
+                changedFile_ = saved->error().message;
                 openChanged_ = true;
             }
-            Report(Base::Describe(saved.error()));
+            Report(Base::Describe(saved->error()));
             return;
         }
         error_.clear();
-        status_ = saved->text;
+        status_ = (*saved)->text;
     }
 
     [[nodiscard]] const GridDocument& Document() const { return document_.Session()->Document(); }
@@ -627,16 +657,19 @@ private:
             }
         }
         ImGui::EndChild();
-        if (ImGui::Button("Add block")) {
-            Apply(Session().AddBlock(Block{FreeName(document.blocks), 0, {160, 160, 160, 255}}));
-            if (error_.empty()) {
-                block_ = static_cast<std::uint16_t>(Document().blocks.size());
-                LoadDrafts();
-            }
+        if (ImGui::Button("Add block") &&
+            Edit("voxel.add_block", BlockArguments(std::nullopt, Block{FreeName(document.blocks), 0, kNewBlockColor}))) {
+            block_ = static_cast<std::uint16_t>(Document().blocks.size());
+            LoadDrafts();
         }
         if (block_ == 0) return;
         ImGui::SameLine();
-        if (ImGui::Button("Remove block")) Apply(Session().RemoveBlock(block_ - 1u));
+        if (ImGui::Button("Remove block")) {
+            static_cast<void>(Edit("voxel.remove_block", Shell::ObjectText([&](Json::Writer& writer) {
+                writer.Key("block");
+                writer.Uint(block_);
+            })));
+        }
         InputString("name##block", blockDraft_.name);
         ImGui::ColorEdit4("color", blockColor_.data(), ImGuiColorEditFlags_Uint8);
         const char* shapeName =
@@ -654,7 +687,7 @@ private:
                 blockDraft_.color[c] =
                     static_cast<std::uint8_t>(std::lround(std::clamp(blockColor_[c], 0.0F, 1.0F) * 255.0F));
             }
-            Apply(Session().UpdateBlock(block_ - 1u, blockDraft_));
+            static_cast<void>(Edit("voxel.update_block", BlockArguments(block_, blockDraft_)));
         }
     }
 

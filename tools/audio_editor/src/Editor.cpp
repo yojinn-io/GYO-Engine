@@ -195,16 +195,6 @@ Window::ShowFileDialog Editor::DialogFor(const DialogPurpose purpose) const {
     return request;
 }
 
-void Editor::Chose(const DialogPurpose purpose, const std::string& path) {
-    // The operator reads the outcome in Status().
-    switch (purpose) {
-    case DialogPurpose::OpenSource: static_cast<void>(OpenSource(path, true)); break;
-    case DialogPurpose::OpenProject: static_cast<void>(OpenProject(path)); break;
-    case DialogPurpose::SaveProject: static_cast<void>(SaveProjectTo(path)); break;
-    case DialogPurpose::ContentRoot: static_cast<void>(SetContentRoot(path)); break;
-    }
-}
-
 void Editor::DialogFailed(const std::string& error) {
     status_ = "The system dialog failed" + (error.empty() ? std::string() : ": " + error);
 }
@@ -217,14 +207,15 @@ void Editor::Saved() { saved_ = project_; }
 
 // ---- editing
 
-void Editor::SetTrim(std::uint64_t start, std::uint64_t end) {
-    if (!source_ || source_->Frames() == 0) return;
+Result<void> Editor::SetTrim(std::uint64_t start, std::uint64_t end) {
+    if (!source_ || source_->Frames() == 0) return Base::Err(Error::Make(ErrorCode::InvalidSettings, "no source to trim"));
     const std::uint64_t frames = source_->Frames();
     end = std::clamp<std::uint64_t>(end, 1, frames);
     start = std::min(start, end - 1);
     EditSettings& settings = project_.request.settings;
     settings.trimStart = static_cast<std::size_t>(start);
     settings.trimEnd = end == frames ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(end));
+    return {};
 }
 
 void Editor::SetGain(const double gainDb) {
