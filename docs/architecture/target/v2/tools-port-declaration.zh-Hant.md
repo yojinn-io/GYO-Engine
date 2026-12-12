@@ -598,17 +598,22 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
     - `(model, clip)` 不重複：照寫出的字串比，大小寫不同算不同。
     - `seconds`、`sync_seconds` 寫 `-0` 視為 0，通過「≥ 0」，原樣寫回。
   - 不改格式、卡片自己判的修正（`OpenModel` 不選 clip、路徑統一成絕對、試聽的提前聲音、`roundtrip` 不一致時回 4 等）記在 dev_log。估時：審查後的修正約 4～5 h，算在第 5 步；牆鐘時間從核准（18:43）起算，離停止線 37.5 h 還很遠。
-- **修訂 5（12-13，路徑照 Engine；待核准）**：使用者推翻修訂 4 (c) 的**路徑部分**（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`，主會話轉達；原話「可以就照這樣做。」）。Engine 已有內容路徑的機制（`engine/modules/asset/include/engine/asset/ContentPath.hpp` 的 `ResolveReferencePath`、`IsRelativeContentPath`），AssetBuilder 用它解析中間文件的引用（`tools/asset_builder/src/Converter.cpp` 的 `ConvertInput::Reference`）；工具另寫一份規則，兩邊對同一個字串的判斷不同。引用的寫法是工具與 AssetBuilder 之間的資料契約，只能有一份：**寫法合不合法、怎麼正規化，一律由 Engine 的 `ResolveReferencePath` 判**；工具只留宿主檔案系統的部分（文件的絕對路徑、磁碟與分享的根、`ReferenceTo` 算相對路徑、Windows 的名稱比較）。修訂 4 的 (a)(b) 與 (c) 的其他三項（`clips`／`sounds` 必填可空、`-0`）不變。
+- **修訂 5（12-13，路徑照 Engine；待核准）**：使用者推翻修訂 4 (c) 的**路徑部分**（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`，主會話轉達；原話「可以就照這樣做。」）。Engine 已有內容路徑的機制（`engine/modules/asset/include/engine/asset/ContentPath.hpp` 的 `ResolveReferencePath`、`IsRelativeContentPath`），AssetBuilder 用它解析中間文件的引用（`tools/asset_builder/src/Converter.cpp` 的 `ConvertInput::Reference`）；工具另寫一份規則，兩邊對同一個字串的判斷不同。引用的寫法是工具與 AssetBuilder 之間的資料契約，只能有一份：**寫法合不合法、怎麼正規化，一律由 Engine 的 `ResolveReferencePath` 判**；工具只留宿主檔案系統的部分（找內容根、文件的絕對路徑與它在內容根下的路徑、`ReferenceTo` 算相對路徑、Windows 的名稱比較）。修訂 4 的 (a)(b) 與 (c) 的其他三項（`clips`／`sounds` 必填可空、`-0`）不變。
   - **別家**（`a/../b` 收還是拒）：Bevy 的 `AssetPath::resolve` 串接後正規化 `.`、`..`（`~/Code/GitHome/bevy` `6a911653f`，`crates/bevy_asset/src/path.rs:366`、`:381`、`normalize_path` `:699`；測試 `test_resolve_canonicalize` `:967`），只把超過根的 `..` 與絕對路徑判成 unapproved（`is_unapproved` `:577-592`）。Godot 的資源引用以所在檔的資料夾 `path_join` 後 `simplify_path()`（`~/Code/GitHome/godot` `94fc09c`，`scene/resources/resource_format_text.cpp:1063`、`core/io/resource_format_binary.cpp:1371`；`simplify_path` 在 `core/string/ustring.cpp:4164`，`.` 去掉、`..` 退一段 `:4220-4236`；測試 `res://folder/../folder/../texture.png` → `res://texture.png`，`tests/core/string/test_string.cpp:1879`），超過 `res://` 的 `..` 保留、原始碼標 FIXME（`:4218`）。兩家都收 `a/../b`；超過根 Bevy 拒、Godot 自認是缺陷。**結論：Engine 現在的規則（收、正規化、超過根拒）是對的，不改 Engine，工具照 Engine。**
-  - **工具怎麼用 Engine**：開檔解析時，把文件的絕對路徑拆成根（`/`、`C:`、`//server/share`）與其下的名字，以「根下的名字串成的路徑」當 `parentPath` 呼叫 `ResolveReferencePath`；成功就接回根，得到絕對路徑；失敗就是 `InvalidReference`。存檔時 `ReferenceTo` 照舊算出最短的相對路徑（開頭的 `..` 加名字），寫出前再經 `ResolveReferencePath` 確認收得下，收不下就拒絕存檔。文件自己的檢查（`CheckModelEvents`）不再查路徑：引用要相對於文件所在的位置才判得了。修訂 4 (c) 的 `CheckReference`（一個檔只有一種寫法）拿掉。
+  - **內容根**（主會話 12-13 指出：工具若以宿主路徑當根，「超過根」和 AssetBuilder 會給不同答案）：工具從文件所在的資料夾往上找，**第一個含 `content.json`（Engine 的 `GYO::Engine::Asset::kContentManifestName`）的資料夾就是內容根**。這就是 AssetBuilder 的 `--content` 指的資料夾：AssetBuilder 以它讀 `content.json`、在它旁邊讀 `asset_build.json`（`tools/asset_builder/src/ContentAccess.cpp` 的 `ReadContentRoot`、`include/asset_builder/Manifest.hpp` 的 `kManifestName`），`build.source` 是相對於它的內容路徑。工具只查這個檔在不在，不讀它（工具不讀 catalog，修訂 1）；不用 AssetBuilder 的 `asset_build.json` 當標記（工具之間不互相依賴）。
+    - 別家：Godot 從給的資料夾往上找第一個 `project.godot`（`~/Code/GitHome/godot` `94fc09c`，`core/config/project_settings.cpp:830-865`，`p_upwards` 時）；Bevy 不找，由 `BEVY_ASSET_ROOT`、`CARGO_MANIFEST_DIR` 或執行檔的資料夾定（`crates/bevy_asset/src/io/file/mod.rs:25-34`）。GYO 的內容根本來就以 `content.json` 認，照 Godot 往上找，作者不必另外指定；不加 `--content` 之類的指定入口（自動找的就是 AssetBuilder 要的那一個，兩個入口反而會不一致）。
+    - 找不到內容根：**開檔拒絕、存檔拒絕**（`InvalidReference`，說明「文件所在的資料夾與以上都沒有 `content.json`」）。引用不知道根就判不了，和修訂 4 (b)「格式與路徑的規則，開檔時拒絕」一致。只開模型預覽（沒有文件）、新文件還沒存時不受影響。
+    - 巢狀的內容根（內容根裡又有 `content.json`）：取最近的那一個。AssetBuilder 的 `--content` 指外層時，內層的 `content.json` 只是一個檔，兩邊的根會不同；這種擺法不支援，宣告記下、不另加檢查。
+  - **工具怎麼用 Engine**：開檔時把文件的路徑換成「相對於內容根的內容路徑」，當 `parentPath` 呼叫 `ResolveReferencePath`——和 AssetBuilder 傳的 `build.source` 是同一個字串。成功就接回內容根，得到絕對路徑；失敗就是 `InvalidReference`。存檔時 `ReferenceTo` 照舊算出最短的相對路徑（開頭的 `..` 加名字），寫出前再經 `ResolveReferencePath` 確認收得下（檔在內容根外、在另一個磁碟、名字含下面列的字元都收不下），收不下就拒絕存檔。文件自己的檢查（`CheckModelEvents`）不再查路徑：引用要知道文件在內容根下的位置才判得了。修訂 4 (c) 的 `CheckReference`（一個檔只有一種寫法）拿掉。
   - **對同一個字串，判斷改變的寫法**（左：修訂 4 (c)；右：修訂 5）：
     - 拒絕 → 收：`./a.fbx`、`animations/./a.fbx`（`.` 去掉）；`animations/../a.fbx`、`../x/../a.fbx`（`..` 退一段）；`a.fbx/..`（解析成文件所在的資料夾，之後當成讀不了的模型標出，不在路徑這一關拒絕）。
     - 收 → 拒絕：含 `:` 的（修訂 4 只把第二個字元是 `:` 的當磁碟代號，例 `sfx/a:b.wav`、`models/C:/a.fbx` 原本收）；含控制字元（0x00–0x1F）的。
-    - 不變（兩邊都拒）：空字串、以 `/` 開頭、含 `\`、有空段（`a//b`、結尾 `/`）、`C:/…`、`..` 超過根。
-    - 工具寫出的形式不變（開頭的 `..` 加名字）；檔名或資料夾名含 `:`、`\`、控制字元的檔（macOS、Linux 上存在得了）寫不成引用，存檔拒絕。修訂 4 時含 `:`、控制字元的名字會照寫。
+    - 不變（兩邊都拒）：空字串、以 `/` 開頭、含 `\`、有空段（`a//b`、結尾 `/`）、`C:/…`。
+    - `..` 超過根：修訂 4 (c) 查到文件所在磁碟的根；修訂 5 查到內容根，和 AssetBuilder 相同。例：`assets/object_fps_pvp/weapons/x.model_events.json`（內容根 `assets/object_fps_pvp`）引用 `../../outside.wav`，修訂 4 收、修訂 5 拒。
+    - 工具寫出的形式不變（開頭的 `..` 加名字）。寫不成引用、存檔拒絕的：內容根外的檔（修訂 4 時照寫）；內容根下名字含 `:`、`\`、控制字元的檔（macOS、Linux 上存在得了；修訂 4 時含 `:`、控制字元的照寫）。
   - **`(model, clip)` 不重複改成比解析後的路徑**：同一個檔現在可以有幾種寫法，照寫出的字串比會漏掉重複（`a.fbx` 與 `./a.fbx`）。工具在開檔解析後比絕對路徑；AssetBuilder 要改成比 `ResolveReferencePath` 的結果（現在是比寫出的字串，`tools/asset_builder/src/converters/ModelEvents.cpp:232`）。比法照 Engine 的內容路徑：逐位元組、大小寫不同算不同（Windows 上大小寫不同的寫法仍算兩個，〈後續〉的 T3-1 不變）。
-  - **超過根**：工具不知道內容根，只能查到文件所在磁碟或分享的根；超過內容根由 AssetBuilder（Engine）拒絕。和修訂 4 相同。
-  - **一個限制**：工具以文件所在資料夾的宿主名字當 `parentPath`，`ResolveReferencePath` 會把整條結果再查一次（`IsRelativeContentPath`）。所以文件放在名字含 `:`、`\`、控制字元的資料夾底下時（macOS、Linux），它的引用全都解析不了，開檔拒絕並說明。內容樹裡本來就不會有這種資料夾；內容根以上的資料夾有這種名字時才會碰到。
+  - **名字的限制只在內容根以內**：`ResolveReferencePath` 會把整條結果再查一次（`IsRelativeContentPath`），所以文件本身、或它到內容根之間的資料夾，名字含 `:`、`\`、控制字元時，它的引用全都解析不了，開檔拒絕並說明。這種文件本來就當不了 AssetBuilder 的 `source`（`Manifest.cpp` 的 `PathAt` 要求 `IsRelativeContentPath`），兩邊一致。內容根以上的資料夾叫什麼都不影響。
+  - 測試與 fixture：開檔、存檔的測試要在工作資料夾放 `content.json`；`nailer_v2.model_events.json` 的引用（`../../../audio/…`）放進一個內容根下三層的位置再開。只解析文字的測試不受影響。
   - 第 7.7.3 節的表與「路徑的寫法」、第 7.7.4 節的兩列照改。中間文件的 `version` 不升：修訂 4 (c) 的路徑規則還沒有出貨的文件（#501、AssetBuilder 都未合併）。
 
 #### 7.7.1 前提事實（照 `origin/gyo2` 與 `origin/master` 的原始碼查過）
@@ -680,7 +685,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | `sounds.*.group` | 可省略；有寫就是非空字串 | 原樣；遊戲要求必填，省略時由 AssetBuilder 拒絕或補（AssetBuilder 的決定） |
 | （無） | — | `event_sounds.animation_events_asset_id`、兩份輸出的 id 與路徑：AssetBuilder 產生 |
 
-- **路徑的寫法**（修訂 5）：相對於這份文件，照 Engine 的 `GYO::Engine::Asset::ResolveReferencePath`（`engine/modules/asset/include/engine/asset/ContentPath.hpp`）解析與判斷：分隔符 `/`；不可空、不可以 `/` 開頭、不可有空段；不可含 `\`、`:`、控制字元；`.` 去掉、`..` 退一段，超過根拒絕。工具與 AssetBuilder 都呼叫這一個函式，不各寫一份。工具寫出的是最短的形式（開頭的 `..` 加名字）；讀的時候其他寫法也收。作者選的檔和文件不在同一個磁碟（Windows）、或檔名含上述字元時寫不成引用 → 拒絕存檔並說明。這樣整個資料夾搬家或換電腦都還能開。
+- **路徑的寫法**（修訂 5）：相對於這份文件，照 Engine 的 `GYO::Engine::Asset::ResolveReferencePath`（`engine/modules/asset/include/engine/asset/ContentPath.hpp`）解析與判斷，`parentPath` 是文件相對於內容根的路徑（內容根＝從文件往上第一個含 `content.json` 的資料夾，找不到就開檔、存檔都拒絕）：分隔符 `/`；不可空、不可以 `/` 開頭、不可有空段；不可含 `\`、`:`、控制字元；`.` 去掉、`..` 退一段，超過內容根拒絕。工具與 AssetBuilder 都呼叫這一個函式，不各寫一份。工具寫出的是最短的形式（開頭的 `..` 加名字）；讀的時候其他寫法也收。作者選的檔在內容根外、和文件不在同一個磁碟（Windows）、或名字含上述字元時寫不成引用 → 拒絕存檔並說明。這樣整個資料夾搬家或換電腦都還能開。
 - **引用的檔不在**：照樣開文件，在介面標出哪幾個找不到（模型、聲音、網格模型），可以重選；存檔不因此拒絕（檔可能還沒放好）。找不到是 AssetBuilder 拒絕的理由。
 - **不認得的欄位**：拒絕（版本 1 只有上表的欄位；要加欄位就升版本）。
 - **排版**（12-12 實作）：存檔用 `Json::Writer` 縮排 2、每個物件與陣列都展開（`tests/model_viewer/fixtures/nailer_v2.model_events.json` 是同一份資料的實際排版）；上例為了短，把事件與聲音壓成一行。讀的一方不依賴排版；「逐位元組寫回」只對照這個工具寫出的排版。
@@ -696,7 +701,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | 秒數、`sync_seconds` 有限且 ≥ 0；`gain` 有限且在 [0, 8] | ✔（試聽與時間軸要用） | — |
 | 事件名、clip 名非空；同 clip 內照秒數排；`(model, clip)` 不重複（`model` 比解析後的路徑，修訂 5） | ✔ | `(model, clip)` 不重複：比 `ResolveReferencePath` 的結果（修訂 5） |
 | 事件在 clip 長度內、clip 存在於那個模型 | 開檔時只標出；存檔時拒絕（模型開得了時；開不了就標出、不拒絕；修訂 4 (b)） | ✔（建置時模型一定要開得了） |
-| 路徑的寫法與解析（`ResolveReferencePath`） | ✔（開檔時解析、存檔時確認；`..` 只查到文件所在磁碟的根；修訂 5） | ✔（同一個函式；`..` 查到內容根） |
+| 路徑的寫法與解析（`ResolveReferencePath`，`parentPath`＝文件相對於內容根的路徑） | ✔（開檔時解析、存檔時確認；內容根＝往上第一個含 `content.json` 的資料夾，找不到就拒絕；修訂 5） | ✔（同一個函式、同一個 `parentPath`；內容根＝`--content`） |
 | 引用的檔存在 | 只標出，不拒絕 | ✔ 拒絕 |
 | `gain` 在 [0, 4]、`group` 必填 | — | ✔（遊戲的規則） |
 | `group` 是不是遊戲 `sfx.json` 的 group | — | 由 AssetBuilder 的宣告決定（M-3） |
