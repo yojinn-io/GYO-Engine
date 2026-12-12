@@ -32,7 +32,7 @@
 │     ├─ Kernel 推送式事件沿 ChildOf 傳播（#481 **2026-12-11 合併** `fc46b3666`）｜picking P2 的前置（先後選 B：P1 與它並行，它合併後才開 P2，`-1210-479-order-b-kernel-first`）；在 I4-ui 第二段的關鍵路徑上；研究 #481 定 Q1 D（沿一種關係、可 StopPropagation，約 15 h）、Q2 不可改內容（逐層計算交給 System）、Q3 承諾順序〔`-1210-481-propagation-d-noedit-order`〕；宣告修訂 1 動工前核准（`-1210-approve-481-start`），local_1513837d 已封存（2026-12-11）
 │     ├─ UI 節點模型（B：每個 UI 元素一個實體，約 60 h；`-1210-482-ui-node-model-b`）｜研究 #482 完成；local_f00dade8 實作宣告 PR #482 修訂 1（78 h）動工前核准（`-1210-approve-482-start`），local_f00dade8 實作中；picking Q1＝B，P3 等它與 P2 合併；拆兩個 PR：PR-1＝B1＋B2、PR-2＝B3～B5（`-1210-482-split-two-prs-b`）；**PR-1 2026-12-11 合併** `40893ee2b`，**PR-2 #491 2026-12-11 合併** `31b0bb85b`（`shown` 新意思接受）；P3 只等 P2
 │     ├─ P2 World 端：`world_picking`、輸入對應、Message／Trigger 登記、`PickingInteraction`、設定資料檔｜前置 #481 已合併（2026-12-11）；**2026-12-12 合併**（PR #496，`c75c6827d`，`-1212-merge-496`；Q2～Q5＝B）；（local_7f1c9a06）P2 宣告要先查 `world_asset` 的載入時點——作者設定檔不一定在第一幀前讀完，決定「等讀完再開始」或「先用 Engine 預設值」（研究頁第 4.6、10 節）；事件型別已寫 `using PropagateAlong = Kernel::ChildOf;`，#481 若改名照改（P1 宣告第 4.6 節）
-│     ├─ P3 UI 的 backend｜**前置到齊**（P2 #496 2026-12-12 合併；#482 PR-1 2026-12-11 合併 `40893ee2b`）；待開卡，等使用者說開
+│     ├─ P3 UI 的 backend｜**前置到齊**（P2 #496 2026-12-12 合併；#482 PR-1 2026-12-11 合併 `40893ee2b`）；**2026-12-12 開卡**（使用者「P3 開卡」，「任務卡」picking P3 UI backend local_5073cf83，Opus／high，先寫宣告；上段，純淨 Code Review Fable／high）
 │     ├─ P4 一般 gyo.ui 的指標互動改走 picking（按鈕、滑桿、hover 外觀、UI-RC3 遮擋）｜等 P3
 │     └─ P5 2D sprite、P6 3D 物理的 backend｜照研究 #479 定的先後；I4-ui 第二段（拖放）等 P1、#481、P2、#482、P3
 └─ 更後面
