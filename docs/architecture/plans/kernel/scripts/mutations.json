@@ -9472,8 +9472,8 @@
       "id": "pk-empty-pack-moves",
       "what": "PK-T20: a pack with no member moves, so an empty ParamTuple as a named struct's field is taken for a reference (Fable pure Code Review 4)",
       "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
-      "find": "struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>..., Pinned {",
-      "replace": "struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>... {",
+      "find": "    Pinned(Pinned&&) = delete;",
+      "replace": "    Pinned(Pinned&&) = default;",
       "target": "gyo_kernel_tests",
       "expect": "GYO_KERNEL_REJECT_PARAMETER",
       "expect_build_failure": true

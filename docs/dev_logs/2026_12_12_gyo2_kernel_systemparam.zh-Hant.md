@@ -93,4 +93,5 @@ Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_c
 
 - `014d4fea4`（run 49006034777）：windows-x64、macos-arm64 成功；linux-x64 的建置與測試成功，但警告閘失敗：`ParamPacks.hpp:188`、`:197` 兩條 GCC `-Wmissing-field-initializers`——`Fetch` 的大括號省略了最後的底層 `Pinned`（本機 Apple clang 不警告）。修正：兩個 `Fetch` 明寫 `{}` 給 `Pinned`。
 - 修正前在 Linux 主機的 Docker（`docker --context gyo-linux`，映像 `gyo-linux-toolchain:df-78d82e7e3e43`，`g++-14` 14.2.0；檔案用 tar 從 stdin 送入，不 bind mount，`--rm`）用真的標頭編一個實例化 `TupleTraits`／`SetTraits` 的 `Fetch` 的翻譯單元：舊寫法 2 條 `-Wmissing-field-initializers`（和 CI 一致），新寫法 0 條。另一個只模仿形狀的最小探針，舊寫法也不警告，重現不了，所以不當證據。
-
+- 修正後 `pk-empty-pack-moves` 原本的改法（拿掉 `Pinned` 底層）會因多出的 `{}` 成為別的編譯錯誤，改成「`Pinned` 可移動」（同樣讓空打包可移動），連同 `find` 在 `Fetch` 旁的 `pk-tuple-no-access` 單獨重跑：2／2 killed；其他 `pk-`／`SystemTraits.hpp` 突變的 `find` 逐條確認仍唯一。
+- `557921019`（run 49012431447）：三平台成功，CI gate 成功。

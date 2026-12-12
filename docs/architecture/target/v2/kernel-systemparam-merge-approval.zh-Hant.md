@@ -58,9 +58,11 @@ S-10、hook 的 `MessageReader`、observer 的 `ExclusiveWorld` 與 `On<E>` 都�
 細節見 dev_log。
 
 - **本機**（Intel macOS，core 建置）：`gyo_kernel_tests`、`gyo_kernel_tests_reversed` 539／539（原 519 案＋PK-T1～T20）；`kernel_guard.py`、`naming_guard.py` clean；configure 的 kernel 負向編譯樣本照舊各自拒絕。
-- **本機突變**（D184 範圍 A，`SystemTraits.hpp` 既有 11 條＋`pk-` 16 條）：27／27 killed（`014d4fea4`）。過程中 5 條的判定改成「預期建置失敗」（突變讓測試登記的 System 在編譯期被拒），1 條的 `find` 跟著修正改寫；理由逐條在 dev_log。
+- **本機突變**（D184 範圍 A，`SystemTraits.hpp` 既有 11 條＋`pk-` 16 條）：27／27 killed（`014d4fea4`）；`557921019` 之後受影響的 2 條重跑 2／2 killed。過程中 5 條的判定改成「預期建置失敗」（突變讓測試登記的 System 在編譯期被拒），1 條的 `find` 跟著修正改寫；理由逐條在 dev_log。
 - **Linux 完整重跑**：未跑。照 D184 合併前要在 Linux 主機經 `docker --context gyo-linux` 跑一次；主機排程問主會話。
-- **L1**：（待填）
+- **L1**：
+  - `014d4fea4`：run 49006034777，windows-x64、macos-arm64 成功；linux-x64 的建置與測試成功，警告閘多出 2 條 GCC `-Wmissing-field-initializers`（`ParamPacks.hpp` 的 `Fetch` 省略了 `Pinned` 的初始值），已在 `557921019` 修掉（修前在 Linux 主機 Docker 用 g++-14 確認舊 2 條、新 0 條）。
+  - `557921019`：run 49012431447，三平台都成功，CI gate 成功。PK-T12（256 個葉子）在三平台（含 MSVC）都編過（第 3.1 節）。
 - **審查報告**（主 checkout `build/evidence/v8-arch-gyo2-kernel-systemparam/`）：
   - `design-review-c23083f47.md`：Opus 5.5／high。
   - `pure-review-fable-fd7f41a25.md`：Fable 5.2／high（使用者指定；之後 Fable 停用，這張卡不再開 Fable）。
