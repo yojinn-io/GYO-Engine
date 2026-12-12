@@ -5,6 +5,7 @@
 add_library(gyo_ui STATIC
     src/UiAppearance.cpp
     src/UiAppearanceLoader.cpp
+    src/UiPointerDefaults.cpp
     src/UiColor.cpp
     src/UiCompose.cpp
     src/UiDocumentCodec.cpp

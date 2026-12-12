@@ -2,20 +2,15 @@
 # input's Messages to PointerInput, keeps where each pointer is for the backends, steps picking and sends its events
 # twice, triggered at their targets and as PickingMessage, and keeps PickingInteraction. Its settings are data
 # (Design Invariant PK-5): the engine's file below, the author's over it.
-# The engine's settings (data/picking_settings.defaults.json), carried in the program as bytes: the engine has no catalog of
-# its own. An edit to the file configures again.
-set(settings_file "${CMAKE_CURRENT_SOURCE_DIR}/data/picking_settings.defaults.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${settings_file}")
-file(READ "${settings_file}" settings_hex HEX)
-string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," settings_bytes "${settings_hex}")
-configure_file(src/SettingsText.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/SettingsText.cpp" @ONLY)
-
 add_library(gyo_world_picking STATIC
     src/PickingSettings.cpp
     src/WorldPickingModule.cpp
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/SettingsText.cpp"
 )
 add_library(GYO::WorldPicking ALIAS gyo_world_picking)
+# The engine's settings (data/picking_settings.defaults.json), carried in the program as bytes: the engine has no catalog of
+# its own.
+gyo_embed_text(gyo_world_picking FILE data/picking_settings.defaults.json NAMESPACE GYO::Engine::WorldPicking::Detail
+    FUNCTION EngineSettingsText HEADER SettingsText.hpp)
 
 target_include_directories(gyo_world_picking
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include

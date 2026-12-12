@@ -21,8 +21,9 @@ namespace GYO::Engine::Ui {
 inline constexpr std::string_view kUiSchemaName = "gyo.ui";
 // The newest version this reader reads and writes, and the oldest it reads.
 // Version 2 adds text_field and the string action payload; version 3, text_overflow; version 4, line_break, visible,
-// a rect's position read from a value source, fit_content and the size limits; version 5, pickable.
-inline constexpr std::uint32_t kUiSchemaVersion = 5;
+// a rect's position read from a value source, fit_content and the size limits; version 5, pickable; version 6, a
+// background's hovered colour, a button's activate_on and a canvas's hover_moves_focus.
+inline constexpr std::uint32_t kUiSchemaVersion = 6;
 inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
 
 enum class UiScaleMode : std::uint8_t {
@@ -157,7 +158,21 @@ struct UiButtonColors final {
     std::string normal;
     std::string focused;
     std::string pressed;
+    // Version 6: under the pointer. Not filled when not written (a version 5 document written back stays one); drawn
+    // as normal then.
+    std::string hovered;
 };
+
+// When a button acts on the pointer (version 6): on the press, or on the release over the button it was pressed on
+// (a click: picking's PointerClicked).
+enum class UiActivateOn : std::uint8_t {
+    Press,
+    Release,
+};
+
+// "press" / "release"; none for another name.
+[[nodiscard]] std::optional<UiActivateOn> UiActivateOnFromName(std::string_view name) noexcept;
+[[nodiscard]] std::string_view UiActivateOnName(UiActivateOn value) noexcept;
 
 enum class UiElementType : std::uint8_t {
     Container,
@@ -199,6 +214,8 @@ struct UiElement final {
     // button / horizontal_slider
     std::string action;
     UiButtonColors background;
+    // button, version 6; none: not written, the default of ui_pointer's data (world_ui's ui_pointer.defaults.json).
+    std::optional<UiActivateOn> activateOn;
 
     // horizontal_slider
     std::string binding;
@@ -228,6 +245,9 @@ struct UiCanvas final {
     std::optional<std::string> defaultFocus;
     std::optional<std::string> cancelAction;
     std::vector<std::string> focusOrder;
+    // Version 6: true moves the focus to the element the pointer moves onto (a menu); none: not written, the default
+    // of ui_pointer's data.
+    std::optional<bool> hoverMovesFocus;
     std::vector<UiElement> children;
 };
 

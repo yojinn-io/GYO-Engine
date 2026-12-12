@@ -186,7 +186,7 @@ struct AuthorWorld final {
     }
     // Frames until the author's file is read or failed, at most four.
     void Load(UiWorld& ui) {
-        for (int i = 0; i < 4 && !StateOf(ui).ready && !StateOf(ui).failure; ++i) {
+        for (int i = 0; i < 4 && !StateOf(ui).Usable() && !StateOf(ui).failure; ++i) {
             executor.RunAll();
             Frame(ui);
         }
@@ -241,7 +241,7 @@ TEST_CASE("ui_appearance: the engine's file writes every field, with the values 
     // Without an author's file the World draws with the engine's from the first frame.
     UiWorld ui = World();
     CHECK_MESSAGE(Same(AppearanceOf(ui), values), "[ui-appearance-engine-world]");
-    CHECK(StateOf(ui).ready);
+    CHECK(StateOf(ui).Usable());
     CHECK(ui.State().shown);
 
     // Read as the engine's, a file without any one field is refused at that field.
@@ -269,7 +269,7 @@ TEST_CASE("ui_appearance: an author's file replaces the fields it writes and kee
     AuthorWorld author("ui-appearance-author", AuthorFile(R"("text": {"color": "#FF0000"})"));
     UiWorld ui = World(&author.appearance);
     author.Load(ui);
-    REQUIRE_MESSAGE(StateOf(ui).ready, "[ui-appearance-author-world]");
+    REQUIRE_MESSAGE(StateOf(ui).Usable(), "[ui-appearance-author-world]");
     CHECK_FALSE(StateOf(ui).failure.has_value());
     expected = engine;
     expected.text.color = UiColor{1.0F, 0.0F, 0.0F, 1.0F};
@@ -321,7 +321,7 @@ TEST_CASE("ui_appearance: an author's file that is wrong is refused at the field
     const std::string detail = StateOf(ui).failure->detail;
     CHECK_MESSAGE(detail.find(std::string(kAuthor)) != std::string::npos, "[ui-appearance-error-world] " << detail);
     CHECK_MESSAGE(detail.find("/text_field/selection_alpha") != std::string::npos, "[ui-appearance-error-world] " << detail);
-    CHECK_FALSE(StateOf(ui).ready);
+    CHECK_FALSE(StateOf(ui).Usable());
     Frame(ui);
     CHECK_MESSAGE(!ui.State().shown, "[ui-appearance-no-fallback]");
     CHECK_MESSAGE(ui.State().drawList.commands.empty(), "[ui-appearance-no-fallback]");
@@ -339,7 +339,7 @@ TEST_CASE("ui_appearance: no root is drawn until the author's file is read") {
     UiWorld ui = World(&author.appearance);
     // The file is not loaded yet (the executor holds its job).
     Frame(ui);
-    CHECK_FALSE(StateOf(ui).ready);
+    CHECK_FALSE(StateOf(ui).Usable());
     CHECK_MESSAGE(!ui.State().shown, "[ui-appearance-pending]");
     CHECK_MESSAGE(ui.State().drawList.commands.empty(), "[ui-appearance-pending]");
     // Nothing is laid out (the element entities are not shown) and no input is taken: a press on the text field
@@ -353,15 +353,11 @@ TEST_CASE("ui_appearance: no root is drawn until the author's file is read") {
     const auto field = std::find_if(plainLayout.value().elements.begin(), plainLayout.value().elements.end(),
                                     [](const UiEvaluatedElement& element) { return element.id == "field"; });
     REQUIRE(field != plainLayout.value().elements.end());
-    UiInput press;
-    press.pointerAvailable = true;
-    press.pointerPixels = {field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F};
-    press.pointerPrimaryPressed = true;
-    REQUIRE(ui.Update(press, kBindings));
+    REQUIRE(ui.Click(field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F, kBindings));
     CHECK_MESSAGE(ui.Editing().empty(), "[ui-appearance-pending-input]");
     author.Load(ui);
-    REQUIRE(StateOf(ui).ready);
-    REQUIRE(ui.Update(press, kBindings));
+    REQUIRE(StateOf(ui).Usable());
+    REQUIRE(ui.Click(field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F, kBindings));
     CHECK_MESSAGE(ui.Editing() == "field", "[ui-appearance-pending-input] taken once read");
     Frame(ui);
     CHECK_MESSAGE(ui.State().shown, "[ui-appearance-pending] drawn once read");
@@ -401,18 +397,18 @@ TEST_CASE("ui_appearance: a reload of the author's file is applied; a reload tha
     AuthorWorld author("ui-appearance-reload", AuthorFile(R"("image": {"tint": "#00FF00"})"));
     UiWorld ui = World(&author.appearance);
     author.Load(ui);
-    REQUIRE(StateOf(ui).ready);
+    REQUIRE(StateOf(ui).Usable());
     CHECK(AppearanceOf(ui).image.tint == green);
 
     author.Change(AuthorFile(R"("image": {"tint": "#0000FF"})"));
     CHECK_MESSAGE(author.Until(ui, [&] { return AppearanceOf(ui).image.tint == blue; }), "[ui-appearance-reload]");
-    CHECK(StateOf(ui).ready);
+    CHECK(StateOf(ui).Usable());
     CHECK_FALSE(StateOf(ui).failure.has_value());
 
     // The file gone: the reload fails; the look read before stays and is drawn, the failure is told.
     author.Change(std::nullopt);
     REQUIRE_MESSAGE(author.Until(ui, [&] { return StateOf(ui).failure.has_value(); }), "[ui-appearance-reload-failure]");
-    CHECK(StateOf(ui).ready);
+    CHECK(StateOf(ui).Usable());
     CHECK_MESSAGE(StateOf(ui).failure->detail.find(std::string(kAuthor)) != std::string::npos,
                   "[ui-appearance-reload-failure] " << StateOf(ui).failure->detail);
     CHECK(AppearanceOf(ui).image.tint == blue);
@@ -442,11 +438,8 @@ TEST_CASE("ui_world: input in composition's stage is taken before the layout of 
     const auto field = std::find_if(laid.value().elements.begin(), laid.value().elements.end(),
                                     [](const UiEvaluatedElement& element) { return element.id == "field"; });
     REQUIRE(field != laid.value().elements.end());
-    UiInput press;
-    press.pointerAvailable = true;
-    press.pointerPixels = {field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F};
-    press.pointerPrimaryPressed = true;
-    REQUIRE(ui.Update(press, kBindings));
+    ui.Press(field->boundsPixels.x + 1.0F, field->boundsPixels.y + 1.0F);
+    REQUIRE(ui.Update({}, kBindings));
     CHECK(ui.Editing() == "field");
     auto frame = ui.Frame();
     REQUIRE(frame);

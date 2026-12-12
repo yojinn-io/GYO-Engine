@@ -62,6 +62,9 @@
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
+#include "engine/ui/UiAppearance.hpp"
+#include "engine/ui/UiPointerDefaults.hpp"
+#include "engine/world_asset/AuthorOverlay.hpp"
 
 namespace GYO::Engine::WorldUi {
 
@@ -76,17 +79,20 @@ struct UiOptions final {
     // The asset id of the author's appearance file (ui's UiAppearanceLoader, asset type "ui_appearance"): the fields it
     // writes replace the engine's. Empty: the engine's.
     std::string appearance;
+    // The asset id of the author's ui_pointer file (ui's UiPointerDefaultsLoader, asset type "ui_pointer"): what a
+    // document's pointer fields are when it does not write them; the fields it writes replace the engine's. Empty:
+    // the engine's (data/ui_pointer.defaults.json).
+    std::string pointerDefaults;
 };
 
-// Whether UiAppearance is what the roots are drawn with.
-struct UiAppearanceState final {
-    static constexpr bool kInSummary = false;
-    // True without UiOptions::appearance; with it, once the author's file is read.
-    bool ready = false;
-    // Why the author's file is not read (its load failed: not there, or not a valid appearance, naming the field);
-    // none once it is.
-    std::optional<Asset::AssetLoadFailure> failure;
-};
+// Whether UiAppearance is what the roots are drawn with: EngineOnly without UiOptions::appearance; with it, Ready
+// once the author's file is read (ReloadFailed after a reload that failed: the appearance read before is kept),
+// Failed when it cannot be read (the roots stay out, no falling back to the engine's, UI-11).
+using UiAppearanceState = WorldAsset::AuthorOverlayState<Ui::UiAppearance>;
+
+// Whether UiPointerDefaults is what the roots read, as UiAppearanceState for UiOptions::pointerDefaults: until it is
+// usable UpdateUi takes no input (it still reads the frame's pointer events, so none is acted on late).
+using UiPointerDefaultsState = WorldAsset::AuthorOverlayState<Ui::UiPointerDefaults>;
 
 // The public set (Bevy's UiSystems): in both schedules.
 struct UiSet final : Kernel::SetLabel {

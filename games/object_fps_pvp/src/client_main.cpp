@@ -30,8 +30,9 @@
 
 #include "engine/base/Log.hpp"
 #include "engine/input/Input.hpp"
+#include "engine/picking/PickingState.hpp"
+#include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
-#include "engine/ui/UiLayout.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/mesh_render/MeshRenderModule.hpp"
 #include "engine/net/NetModule.hpp"
@@ -151,34 +152,22 @@ struct FrameWatch final {
     std::vector<Seen> laidOut;
 };
 
-using WatchedRoots = K::Query<K::Read<GYO::Engine::Ui::UiRoot>, K::Read<GYO::Engine::Ui::UiRootState>>;
-using WatchedNodes = K::Query<K::Read<GYO::Engine::Ui::UiNode>, K::Read<GYO::Engine::Ui::UiComputedNode>>;
+using WatchedRoots = K::Query<K::Read<GYO::Engine::Ui::UiRoot>>;
+using WatchedNodes = K::Query<K::Read<GYO::Engine::Ui::UiNode>>;
 
-// What the cursor is on: the topmost interactive element of each root that takes input (world_ui gives a press to every
-// such root), where world_ui last laid it out (its element entity's UiComputedNode: what is on screen), in that root's
-// viewport's physical pixels; "nothing" when none is there, or the cursor is not known.
-std::string HitAt(WatchedRoots& roots, WatchedNodes& nodes, const std::optional<GYO::Engine::Math::Vec2>& cursor) {
+// What the cursor is on: the UI elements picking's hover holds for the mouse (what a press goes to), the one on top
+// first; "nothing" when it hovers none of them.
+std::string HitAt(const GYO::Engine::Picking::PickingState& picking, WatchedRoots& roots, WatchedNodes& nodes) {
     namespace Ui = GYO::Engine::Ui;
-    if (!cursor) return "nothing (the cursor is not known)";
+    namespace P = GYO::Engine::Picking;
     std::string hits;
-    roots.ForEach([&](K::EntityId, const Ui::UiRoot& root, const Ui::UiRootState& state) {
-        if (state.spawnedDocument == nullptr || !root.acceptsInput) return;
-        // The root's elements as laid out, in draw order (UiRootState::stack).
-        std::vector<Ui::UiEvaluatedElement> layout;
-        for (const K::EntityId entity : state.stack) {
-            const auto* node = nodes.Get<Ui::UiNode>(entity);
-            const auto* computed = nodes.Get<Ui::UiComputedNode>(entity);
-            if (node == nullptr || computed == nullptr) continue;
-            const Ui::UiElementType type = node->element->type;
-            layout.push_back({node->element->id, type, computed->boundsPixels, computed->clipPixels, computed->drawOrder,
-                              Ui::IsInteractive(type), node->listItem, entity});
-        }
-        const GYO::Engine::Math::Vec2 point{cursor->x * state.scaleFactor - state.viewportPosition.x,
-                                            cursor->y * state.scaleFactor - state.viewportPosition.y};
-        const auto* element = Ui::HitTestUiLayout(layout, point, true);
-        if (element == nullptr) return;
-        hits += (hits.empty() ? "" : ", ") + std::string("'") + element->id + "' of canvas '" + root.canvas + "'";
-    });
+    for (const P::Hover& hover : picking.Hovered(P::PointerId{P::PointerId::Kind::Mouse, 0})) {
+        const auto* node = nodes.Get<Ui::UiNode>(hover.entity);
+        if (node == nullptr) continue;
+        const auto* root = roots.Get<Ui::UiRoot>(node->root);
+        hits += (hits.empty() ? "" : ", ") + std::string("'") + node->element->id + "' of canvas '" +
+                (root != nullptr ? root->canvas : std::string()) + "'";
+    }
     return hits.empty() ? "nothing" : hits;
 }
 
@@ -191,7 +180,7 @@ K::SystemResult WatchFrame(K::Res<WT::RealTime> time, K::MessageReader<W::Window
                            K::MessageReader<I::InputEventsDropped> dropped,
                            K::MessageReader<I::MouseButtonInput> buttons, K::Res<I::ButtonInput<I::MouseButton>> pressed,
                            K::Res<I::CursorPosition> cursor, K::MessageReader<GYO::Engine::Ui::UiAction> actions,
-                           WatchedRoots roots, WatchedNodes nodes,
+                           WatchedRoots roots, WatchedNodes nodes, K::Res<GYO::Engine::Picking::PickingState> picking,
                            K::ResMut<PC::GatewayClient> gateway, K::ResMut<FrameWatch> watch) {
     const std::string at = " (" + watch.Read().screen + ")";
     if (time->delta > kSlowFrame) Log(GYO::Engine::Base::LogLevel::Info, "slow frame: " + Milliseconds(time->delta) + at);
@@ -211,7 +200,7 @@ K::SystemResult WatchFrame(K::Res<WT::RealTime> time, K::MessageReader<W::Window
                            "," + std::to_string(static_cast<int>(button->position.y));
         if (down) {
             line += std::string(", just pressed ") + (pressed->JustPressed(I::MouseButton::Left) ? "yes" : "no") + ", cursor " +
-                    (cursor->position ? "known" : "unknown") + ", hits " + HitAt(roots, nodes, cursor->position);
+                    (cursor->position ? "known" : "unknown") + ", hits " + HitAt(*picking, roots, nodes);
         }
         Log(GYO::Engine::Base::LogLevel::Info, line + at);
     }

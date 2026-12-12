@@ -196,8 +196,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Versions 2 to 5 are supported; 0, 6 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 6", "\"version\": -1"}) {
+    // Versions 2 to 6 are supported; 0, 7 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 7", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);

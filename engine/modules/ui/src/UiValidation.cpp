@@ -388,6 +388,19 @@ struct CanvasElementState final {
         if (element.pickable && context.document.version < 5) {
             return Invalid("pickable needs gyo.ui version 5", elementPath + "/pickable", UiFailureCode::UnsupportedVersion);
         }
+        if (!element.background.hovered.empty() && context.document.version < 6) {
+            return Invalid("a hovered background needs gyo.ui version 6", elementPath + "/background/hovered",
+                           UiFailureCode::UnsupportedVersion);
+        }
+        if (element.activateOn) {
+            if (context.document.version < 6) {
+                return Invalid("activate_on needs gyo.ui version 6", elementPath + "/activate_on",
+                               UiFailureCode::UnsupportedVersion);
+            }
+            if (element.type != UiElementType::Button) {
+                return Invalid("only button takes activate_on", elementPath + "/activate_on");
+            }
+        }
         // Only a text's and a button's text breaks to fit its bounds: a slider's label shares its line with the
         // value, a text field holds one line.
         if (element.textStyle.lineBreak && element.type != UiElementType::Text && element.type != UiElementType::Button) {
@@ -444,6 +457,8 @@ struct CanvasElementState final {
             if (!validation) return validation;
             validation = ValidateNamedColor(element.background.pressed, context, elementPath + "/background/pressed");
             if (!validation) return validation;
+            validation = ValidateNamedColor(element.background.hovered, context, elementPath + "/background/hovered");
+            if (!validation) return validation;
             state.interactive.push_back(element.id);
             break;
         }
@@ -477,6 +492,7 @@ struct CanvasElementState final {
                      {"background/normal", element.background.normal},
                      {"background/focused", element.background.focused},
                      {"background/pressed", element.background.pressed},
+                     {"background/hovered", element.background.hovered},
                      {"track_color", element.trackColor},
                      {"fill_color", element.fillColor},
                      {"thumb_color", element.thumbColor}}) {
@@ -518,7 +534,8 @@ struct CanvasElementState final {
             for (const auto& [name, color] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
                      {"background/normal", element.background.normal},
                      {"background/focused", element.background.focused},
-                     {"background/pressed", element.background.pressed}}) {
+                     {"background/pressed", element.background.pressed},
+                     {"background/hovered", element.background.hovered}}) {
                 validation = ValidateNamedColor(color, context, elementPath + "/" + std::string(name));
                 if (!validation) return validation;
             }
@@ -672,6 +689,10 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         const std::string path = "/canvases/" + std::to_string(index);
         if (canvas.id.empty() || !canvasIds.emplace(canvas.id).second) {
             return Invalid("canvas ids must be non-empty and unique", path + "/id");
+        }
+        if (canvas.hoverMovesFocus && document.version < 6) {
+            return Invalid("hover_moves_focus needs gyo.ui version 6", path + "/hover_moves_focus",
+                           UiFailureCode::UnsupportedVersion);
         }
         if (!context.colors.contains(canvas.backdropColor)) {
             return Invalid("unknown backdrop color '" + canvas.backdropColor + "'", path + "/backdrop_color", UiFailureCode::MissingReference);

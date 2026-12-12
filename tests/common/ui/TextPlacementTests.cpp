@@ -65,15 +65,6 @@ std::vector<Ui::UiGlyphDraw> GlyphsIn(const Ui::UiDrawList& list, const GYO::Eng
     return out;
 }
 
-Ui::UiInput PressAt(const float x, const float y) {
-    Ui::UiInput input;
-    input.pointerAvailable = true;
-    input.pointerPixels = {x, y};
-    input.pointerPrimaryPressed = true;
-    input.pointerPrimaryHeld = true;
-    return input;
-}
-
 } // namespace
 
 TEST_CASE("ui_layout: a text's glyphs are laid out at point_size times the fit, centred in its box, on whole pixels") {
@@ -131,7 +122,8 @@ TEST_CASE("ui_text_field: a press puts the caret between the glyphs it falls bet
     REQUIRE(glyphs.size() == 4);
     std::sort(glyphs.begin(), glyphs.end(), [](const auto& a, const auto& b) { return a.rect.x < b.rect.x; });
     const float between = (glyphs[1].rect.x + glyphs[1].rect.width + glyphs[2].rect.x) * 0.5F;
-    REQUIRE(ui.Update(PressAt(between, 70.0F), Bindings()));
+    ui.Press(between, 70.0F);
+    REQUIRE(ui.Update({}, Bindings()));
     CHECK(ui.Editing() == "field");
     Ui::UiInput type;
     type.text.push_back({Ui::UiTextInputKind::Insert, "X", -1});

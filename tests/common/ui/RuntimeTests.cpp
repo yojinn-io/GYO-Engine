@@ -4,6 +4,7 @@
 // expectations.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -206,25 +207,6 @@ constexpr std::string_view kDocument = R"json({
     return input;
 }
 
-[[nodiscard]] UiEvaluatedElement Evaluated(std::string id, std::size_t drawOrder, std::array<float, 4> bounds,
-                                           std::array<float, 4> clip) {
-    UiEvaluatedElement element;
-    element.id = std::move(id);
-    element.type = UiElementType::Button;
-    element.boundsPixels = {bounds[0], bounds[1], bounds[2], bounds[3]};
-    element.clipPixels = {clip[0], clip[1], clip[2], clip[3]};
-    element.drawOrder = drawOrder;
-    element.interactive = true;
-    return element;
-}
-
-[[nodiscard]] float Below(float value) noexcept { return std::nextafter(value, -std::numeric_limits<float>::infinity()); }
-
-[[nodiscard]] std::string_view HitId(std::span<const UiEvaluatedElement> layout, float x, float y) {
-    const UiEvaluatedElement* hit = HitTestUiLayout(layout, {x, y}, true);
-    return hit == nullptr ? std::string_view{} : std::string_view{hit->id};
-}
-
 // The glyphs drawn inside an evaluated element's bounds.
 std::size_t GlyphsIn(const UiDrawList& list, const Math::Rect bounds) {
     std::size_t n = 0;
@@ -307,35 +289,13 @@ TEST_CASE("ui_runtime: UiRuntime applies nested stretch layout and parent clippi
     CHECK(foundStretchedButton);
 }
 
-TEST_CASE("ui_runtime: UiRuntime static pointer does not steal keyboard focus") {
-    UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
-    UiInput input{};
-    input.pointerAvailable = true;
-    input.pointerPixels = {120.0F, 10.0F};
-    REQUIRE(ui.Update(input, Bindings()));
-    CHECK(ui.Focused() == "button_one");
-
-    REQUIRE(ui.Update(input, Bindings()));
-    CHECK(ui.Focused() == "button_one");
-
-    input.pointerPixels.x = 121.0F;
-    REQUIRE(ui.Update(input, Bindings()));
-    CHECK(ui.Focused() == "button_two");
-}
-
 TEST_CASE("ui_runtime: UiRuntime reverse hit test honors the nested clip rectangle") {
     UiWorld ui(Document(), "screen", {200.0F, 100.0F}, UiText{});
-    UiInput outsideClip{};
-    outsideClip.pointerAvailable = true;
-    outsideClip.pointerPrimaryPressed = true;
-    outsideClip.pointerPixels = {55.0F, 40.0F};
-    auto outside = ui.Update(outsideClip, Bindings());
+    auto outside = ui.Click(55.0F, 40.0F, Bindings());
     REQUIRE(outside);
     CHECK(outside.value().empty());
 
-    UiInput insideClip = outsideClip;
-    insideClip.pointerPixels = {65.0F, 40.0F};
-    auto inside = ui.Update(insideClip, Bindings());
+    auto inside = ui.Click(65.0F, 40.0F, Bindings());
     REQUIRE(inside);
     REQUIRE(inside.value().size() == 1);
     CHECK(inside.value()[0].action == "one");
@@ -347,18 +307,20 @@ TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and
     auto layout = ui.EvaluateLayout(PreviewBindings(*Document()));
     REQUIRE(layout);
 
-    const UiEvaluatedElement* outside = HitTestUiLayout(
-        layout.value().elements,
-        {55.0F, 40.0F},
-        true);
-    CHECK(outside == nullptr);
-    const UiEvaluatedElement* inside = HitTestUiLayout(
-        layout.value().elements,
-        {65.0F, 40.0F},
-        true);
-    REQUIRE(inside != nullptr);
-    CHECK(inside->id == "button_one");
-    CHECK(inside->clipPixels.x == doctest::Approx(60.0F));
+    // The pointer's hits (picking's, on the layout drawn): outside the nested clip no button, inside it button_one.
+    ui.Move(55.0F, 40.0F);
+    REQUIRE(ui.Update({}, PreviewBindings(*Document())));
+    const std::vector<std::string> outside = ui.Hovered();
+    CHECK(std::find(outside.begin(), outside.end(), "button_one") == outside.end());
+    ui.Move(65.0F, 40.0F);
+    REQUIRE(ui.Update({}, PreviewBindings(*Document())));
+    const std::vector<std::string> inside = ui.Hovered();
+    REQUIRE_FALSE(inside.empty());
+    CHECK(inside.front() == "button_one");
+    const auto button = std::find_if(layout.value().elements.begin(), layout.value().elements.end(),
+                                     [](const UiEvaluatedElement& element) { return element.id == "button_one"; });
+    REQUIRE(button != layout.value().elements.end());
+    CHECK(button->clipPixels.x == doctest::Approx(60.0F));
 
     std::size_t rowInstances = 0;
     for (const UiEvaluatedElement& element : layout.value().elements) {
@@ -387,21 +349,15 @@ TEST_CASE("ui_runtime: UiRuntime wraps focus and quantizes typed slider actions"
     CHECK(adjusted.value()[0].action == "set_gamma");
     CHECK_MESSAGE(std::get<double>(adjusted.value()[0].payload) == doctest::Approx(1.05), "[ui-slider-step]");
 
-    UiInput pointer{};
-    pointer.pointerAvailable = true;
-    pointer.pointerPrimaryPressed = true;
-    pointer.pointerPixels = {89.0F, 80.0F};
-    auto maximum = ui.Update(pointer, Bindings());
+    ui.Press(89.0F, 80.0F);
+    auto maximum = ui.Update({}, Bindings());
     REQUIRE(maximum);
     REQUIRE(maximum.value().size() == 1);
     CHECK_MESSAGE(std::get<double>(maximum.value()[0].payload) == doctest::Approx(1.5), "[ui-slider-clamp]");
     CHECK(ui.Captured() == "gamma_slider");
 
-    UiInput release{};
-    release.pointerAvailable = true;
-    release.pointerPrimaryReleased = true;
-    release.pointerPixels = pointer.pointerPixels;
-    REQUIRE(ui.Update(release, Bindings()));
+    ui.Release(89.0F, 80.0F);
+    REQUIRE(ui.Update({}, Bindings()));
     CHECK(ui.Captured().empty());
 }
 
@@ -658,74 +614,17 @@ TEST_CASE("ui_runtime: from an element the focus order does not list, the next i
         CAPTURE(forward);
         UiWorld ui(text, "screen", {100.0F, 100.0F}, UiText{});
         // The pointer focuses button_two, which the order does not list.
-        UiInput press{};
-        press.pointerAvailable = true;
-        press.pointerPrimaryPressed = true;
-        press.pointerPixels = {80.0F, 15.0F};
-        REQUIRE(ui.Update(press, Bindings()));
+        ui.Press(80.0F, 15.0F);
+        REQUIRE(ui.Update({}, Bindings()));
         REQUIRE(ui.Focused() == "button_two");
-        UiInput release{};
-        release.pointerAvailable = true;
-        release.pointerPrimaryReleased = true;
-        release.pointerPixels = press.pointerPixels;
-        REQUIRE(ui.Update(release, Bindings()));
+        ui.Release(80.0F, 15.0F);
+        REQUIRE(ui.Update({}, Bindings()));
         UiInput step{};
         step.focusNextPressed = forward;
         step.focusPreviousPressed = !forward;
         REQUIRE(ui.Update(step, Bindings()));
         CHECK_MESSAGE(ui.Focused() == (forward ? "button_one" : "gamma_slider"),
                       "[ui-focus-from-unlisted] " << ui.Focused());
-    }
-}
-
-TEST_CASE("ui_runtime: HitTestUiLayout uses half-open bounds and clip rectangles") {
-    SUBCASE("bounds: left and top edges hit, right and bottom edges miss") {
-        const std::vector<UiEvaluatedElement> layout{
-            Evaluated("box", 0, {10.0F, 20.0F, 30.0F, 40.0F}, {0.0F, 0.0F, 1000.0F, 1000.0F}),
-        };
-        CHECK(HitId(layout, 10.0F, 20.0F) == "box");
-        CHECK(HitId(layout, 10.0F, 59.5F) == "box");
-        CHECK(HitId(layout, 39.5F, 20.0F) == "box");
-        CHECK(HitId(layout, Below(40.0F), Below(60.0F)) == "box");
-        CHECK_MESSAGE(HitId(layout, 40.0F, 30.0F).empty(), "[ui-half-open]");
-        CHECK(HitId(layout, 20.0F, 60.0F).empty());
-        CHECK(HitId(layout, 40.0F, 60.0F).empty());
-        CHECK(HitId(layout, Below(10.0F), 30.0F).empty());
-        CHECK(HitId(layout, 20.0F, Below(20.0F)).empty());
-    }
-    SUBCASE("clip: right and bottom clip edges miss inside the bounds") {
-        const std::vector<UiEvaluatedElement> layout{
-            Evaluated("clipped", 0, {0.0F, 0.0F, 100.0F, 100.0F}, {5.0F, 5.0F, 45.0F, 45.0F}),
-        };
-        CHECK(HitId(layout, 5.0F, 5.0F) == "clipped");
-        CHECK(HitId(layout, Below(50.0F), Below(50.0F)) == "clipped");
-        CHECK(HitId(layout, 50.0F, 10.0F).empty());
-        CHECK(HitId(layout, 10.0F, 50.0F).empty());
-        CHECK(HitId(layout, Below(5.0F), 10.0F).empty());
-        CHECK(HitId(layout, 75.0F, 75.0F).empty());
-    }
-    SUBCASE("a fully clipped element is never hit") {
-        const std::vector<UiEvaluatedElement> layout{
-            Evaluated("zero_clip", 0, {0.0F, 0.0F, 100.0F, 100.0F}, {25.0F, 25.0F, 0.0F, 0.0F}),
-            Evaluated("zero_width", 1, {0.0F, 0.0F, 100.0F, 100.0F}, {25.0F, 25.0F, 0.0F, 50.0F}),
-            Evaluated("zero_height", 2, {0.0F, 0.0F, 100.0F, 100.0F}, {25.0F, 25.0F, 50.0F, 0.0F}),
-        };
-        for (const float x : {0.0F, 24.0F, 25.0F, 26.0F, 50.0F, 99.0F}) {
-            for (const float y : {0.0F, 24.0F, 25.0F, 26.0F, 50.0F, 99.0F}) {
-                CAPTURE(x);
-                CAPTURE(y);
-                CHECK(HitId(layout, x, y).empty());
-            }
-        }
-    }
-    SUBCASE("shared edges resolve to the element that owns the left or top edge") {
-        const std::vector<UiEvaluatedElement> layout{
-            Evaluated("left", 0, {0.0F, 0.0F, 50.0F, 50.0F}, {0.0F, 0.0F, 50.0F, 50.0F}),
-            Evaluated("right", 1, {50.0F, 0.0F, 50.0F, 50.0F}, {50.0F, 0.0F, 50.0F, 50.0F}),
-        };
-        CHECK(HitId(layout, 50.0F, 10.0F) == "right");
-        CHECK(HitId(layout, Below(50.0F), 10.0F) == "left");
-        CHECK(HitId(layout, 100.0F, 10.0F).empty());
     }
 }
 

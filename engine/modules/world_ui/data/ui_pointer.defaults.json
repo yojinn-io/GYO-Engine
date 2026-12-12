@@ -1,0 +1,6 @@
+{
+  "schema": "gyo.ui_pointer",
+  "version": 1,
+  "hover_moves_focus": false,
+  "activate_on": "release"
+}

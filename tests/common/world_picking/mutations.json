@@ -127,50 +127,11 @@
         "picking PK-7"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "    const bool runs = settingsState->ready && on->enabled;\n",
+      "find": "    const bool runs = settingsState->Usable() && on->enabled;\n",
       "replace": "    const bool runs = on->enabled;\n",
       "target": "gyo_world_picking_tests",
       "cases": "*waits for the author*",
       "expect": "\\[wpk-wait-for-author\\]"
-    },
-    {
-      "id": "wpk-fallback-engine",
-      "what": "a file that does not load counts as read (the engine's settings run)",
-      "guards": [
-        "picking PK-7"
-      ],
-      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "        state.Get() = PickingSettingsState{.ready = false,",
-      "replace": "        state.Get() = PickingSettingsState{.ready = true,",
-      "target": "gyo_world_picking_tests",
-      "cases": "*waits for the author*",
-      "expect": "\\[wpk-no-fallback\\]"
-    },
-    {
-      "id": "wpk-author-not-applied",
-      "what": "the author's file is not applied over the engine's",
-      "guards": [
-        "picking PK-7"
-      ],
-      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "            settings.Get() = ApplyPickingSettings(source->engine, *patch);",
-      "replace": "            settings.Get() = source->engine;",
-      "target": "gyo_world_picking_tests",
-      "cases": "*replaces the fields it writes*",
-      "expect": "\\[wpk-author-applied\\]"
-    },
-    {
-      "id": "wpk-reload-not-applied",
-      "what": "a reload is not applied",
-      "guards": [
-        "picking PK-7"
-      ],
-      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "revision != load.revision) {",
-      "replace": "load.revision == 0) {",
-      "target": "gyo_world_picking_tests",
-      "cases": "*reload is applied*",
-      "expect": "\\[wpk-reload\\]"
     },
     {
       "id": "wpk-message-only",
@@ -335,8 +296,8 @@
         "picking-p2-declaration 第 12 節 Q4"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "    const bool runs = settingsState->ready && on->enabled;\n",
-      "replace": "    const bool runs = settingsState->ready;\n",
+      "find": "    const bool runs = settingsState->Usable() && on->enabled;\n",
+      "replace": "    const bool runs = settingsState->Usable();\n",
       "target": "gyo_world_picking_tests",
       "cases": "*goes off cancels*",
       "expect": "\\[wpk-off-cancels\\]"

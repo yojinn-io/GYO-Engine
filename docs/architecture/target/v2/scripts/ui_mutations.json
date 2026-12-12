@@ -63,7 +63,7 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "edit->cursor = CaretFromPointer(document, *hitElement, hit->boundsPixels, edit->text,\n                                                input.pointerPixels, state.viewport,\n                                                appearance.textField.inset, text);",
+      "find": "edit->cursor = CaretFromPointer(document, *element, event.boundsPixels, edit->text, event.pixels,\n                                                    state.viewport, appearance.textField.inset, text);",
       "replace": "edit->cursor = edit->text.size();",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
@@ -460,8 +460,8 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "if (root.acceptsInput) {",
-      "replace": "if (true) {",
+      "find": "const Ui::UiInput local = root.acceptsInput ? *input : Ui::UiInput{};",
+      "replace": "const Ui::UiInput local = *input;",
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
       "expect": "\\[ui\\-world\\-accepts\\-input\\]"
@@ -1385,8 +1385,8 @@
         "ui 4.6"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
-      "replace": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "find": "        state.skipped.clear();\n        state.stack.clear();\n        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
+      "replace": "        state.stack.clear();\n        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_world: an element whose binding*",
       "expect": "\\[ui\\-world\\-skipped\\-this\\-frame\\]"
@@ -1398,8 +1398,8 @@
         "declaration 3.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.stack.clear();\n        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
-      "replace": "        // The author's appearance not read yet: nothing is laid out and the root is drawn on no camera (UI-11).\n",
+      "find": "        state.stack.clear();\n        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
+      "replace": "        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no\n        // camera (UI-11).\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-draw\\-order\\]|\\[ui\\-list\\-items\\]"
@@ -1442,19 +1442,6 @@
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-override\\-rest\\]"
-    },
-    {
-      "id": "ui-appearance-error-falls-back",
-      "what": "an author's file that fails to load falls back to the engine's appearance and the roots are drawn",
-      "guards": [
-        "ui-node-entities-declaration 3.9 UI-11"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        state.Get() = UiAppearanceState{.ready = false,\n",
-      "replace": "        state.Get() = UiAppearanceState{.ready = failure != nullptr,\n",
-      "target": "gyo_ui_tests",
-      "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-no\\-fallback\\]"
     },
     {
       "id": "ui-appearance-selection-alpha-ignored",
@@ -1542,8 +1529,8 @@
         "UI-11"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "    if (!appearanceState->ready) return {};\n",
-      "replace": "",
+      "find": "    frames.usable = appearanceState->Usable() && pointerState->Usable();\n",
+      "replace": "    frames.usable = pointerState->Usable();\n",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-pending\\-input\\]"
@@ -1556,39 +1543,11 @@
         "UI-11"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "            appearanceState->ready ? CameraOf(root, cameras, targets) : std::nullopt;",
-      "replace": "            CameraOf(root, cameras, targets);",
+      "find": "appearanceState->Usable() && pointerState->Usable()\n                                                     ? CameraOf(root, cameras, targets)",
+      "replace": "pointerState->Usable()\n                                                     ? CameraOf(root, cameras, targets)",
       "target": "gyo_ui_tests",
       "cases": "ui_appearance:*",
       "expect": "\\[ui\\-appearance\\-pending\\-layout\\]|\\[ui\\-appearance\\-pending\\]"
-    },
-    {
-      "id": "ui-appearance-reload-ignored",
-      "what": "a reload of the author's file is not applied",
-      "guards": [
-        "ui.zh-Hant.md 4.8",
-        "UI-11"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "revision != load.revision) {",
-      "replace": "load.revision == 0) {",
-      "target": "gyo_ui_tests",
-      "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-reload\\]"
-    },
-    {
-      "id": "ui-appearance-reload-failure-silent",
-      "what": "a reload of the author's file that fails is not told",
-      "guards": [
-        "ui-node-entities-declaration 3.9",
-        "UI-11"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "        if (reload != reloads.end()) {",
-      "replace": "        if (false) {",
-      "target": "gyo_ui_tests",
-      "cases": "ui_appearance:*",
-      "expect": "\\[ui\\-appearance\\-reload\\-failure\\]"
     },
     {
       "id": "ui-appearance-control-char-taken",
