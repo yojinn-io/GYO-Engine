@@ -3683,14 +3683,14 @@
   },
   {
    "id": "re-hook-spawn-lost",
-   "what": "a spawn a hook recorded is never applied: the phase shared by step 0, the hook rounds and immediate changes skips hook spawn records (restore-entry declaration 18.3 case 6: an OnAdd that spawns a blood bar while a load is put back; Bevy #14300's shape). No other mutant drops hook spawns",
+   "what": "a spawn a hook recorded is never applied: the phase shared by step 0, the hook rounds and immediate changes skips hook spawn records (restore-entry declaration 18.3 case 6: an OnAdd that spawns a blood bar while a load is put back; Bevy #14300's shape). No other mutant drops hook spawns (find rewritten by v8-arch-gyo2-kernel-net-result: the walk (NetOf) collects the spawns)",
    "guards": [
     "restore-entry-declaration 18.3",
     "restore-entry-declaration 5.3"
    ],
    "file": "engine/ecs/kernel/src/World.cpp",
-   "find": "            if (r.kind == RecordKind::Spawn) spawns.push_back(&r);",
-   "replace": "            if (r.kind == RecordKind::Spawn && !r.emitterHook) spawns.push_back(&r);",
+   "find": "        if (r.kind == RecordKind::Spawn || r.kind == RecordKind::Despawn || r.kind == RecordKind::Insert ||\n            r.kind == RecordKind::Remove) {\n",
+   "replace": "        if ((r.kind == RecordKind::Spawn && !r.emitterHook) || r.kind == RecordKind::Despawn || r.kind == RecordKind::Insert ||\n            r.kind == RecordKind::Remove) {\n",
    "target": "gyo_orchestration_tests",
    "cases": "restore:*",
    "expect": "\\[or\\-restore\\-hook\\-spawn\\]"
@@ -3711,13 +3711,13 @@
   },
   {
    "id": "re-insert-before-spawn",
-   "what": "step 5 acts as if inserts were applied before step 4's spawns (simulated with a condition, not by moving the two steps): an insert into an entity spawned in the same phase is dropped as missing (restore-entry declaration 18.3 case 8, a load while generating). we-j32-spawn-before-despawn moves step 4 before step 3; sr-same-call-inserts-dropped edits the same line but drops the inserts of a call whose spawn was dropped (kernel J-55), another executable and another error",
+   "what": "step 5 acts as if inserts were applied before step 4's spawns (simulated with a condition, not by moving the two steps): an insert into an entity spawned in the same phase is dropped as missing (restore-entry declaration 18.3 case 8, a load while generating). we-j32-spawn-before-despawn moves step 4 before step 3; sr-same-call-inserts-dropped edits the same line but drops the inserts of a call whose spawn was dropped (kernel J-55), another executable and another error (find rewritten by v8-arch-gyo2-kernel-net-result: the walk judges an insert's entity; an insert into the identity spawned in the same application is treated as one that found no entity)",
    "guards": [
     "restore-entry-declaration 18.3"
    ],
    "file": "engine/ecs/kernel/src/World.cpp",
-   "find": "            if (!std::binary_search(entities_.begin(), entities_.end(), winner.entity)) {\n                droppedMissingEntity_ += end - i;",
-   "replace": "            if (!std::binary_search(entities_.begin(), entities_.end(), winner.entity) ||\n                std::any_of(accepted.begin(), accepted.end(), [&](const Record* a) { return a->entity == winner.entity; })) {\n                droppedMissingEntity_ += end - i;",
+   "find": "            case RecordKind::Insert:\n                if (who == Who::Nobody) {\n",
+   "replace": "            case RecordKind::Insert:\n                if (who != Who::Before) {\n",
    "target": "gyo_orchestration_tests",
    "cases": "restore:*",
    "expect": "\\[or\\-restore\\-spawn\\-insert\\]"
