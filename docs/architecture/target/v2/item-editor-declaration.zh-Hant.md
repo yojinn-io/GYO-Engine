@@ -2,7 +2,7 @@
 
 任務卡（物品編輯器，工具線）2026-12-12。作者 Opus 5.5／high。只寫宣告；**動工前核准**由使用者在主會話說，核准前不實作。
 
-**修訂 3（2026-12-13，上段；待動工前核准）**：路徑全交 Engine，工具不留自己的路徑演算法（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`、`-1213-tools-paths-engine-only`、`-1213-t3-rev5-e1-e2`；第 17 節）。內容根由外面給（`--content`、資料夾對話框），讀用 `ResolveReferencePath`、寫用 E1、開檔用 `JoinContentRoot`、宿主路徑只經 E2＋`IsRelativeContentPath` 進來。**第 17 節取代**第 16.2、16.4、16.6 節的路徑部分與第 16.10 節 F-10。基礎 E1、E2 在 #501，#502 在 #501 之後合併。
+**修訂 3（2026-12-13，上段；待動工前核准）**：路徑全交 Engine，工具不留自己的路徑演算法（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`、`-1213-tools-paths-engine-only`、`-1213-t3-rev5-e1-e2`；第 17 節）。內容根由外面給（`--content`、資料夾對話框），讀用 `ResolveReferencePath`、寫用 E1 `ReferencePathTo`、開檔用 `JoinContentRoot`、宿主路徑只經 E2 `NativePathWithin`＋`IsRelativeContentPath` 進來（E1、E2 在 T3 `497fc559a`）。**第 17 節取代**第 16.2、16.4、16.6 節的路徑部分與第 16.10 節 F-10。基礎 E1、E2 在 #501，#502 在 #501 之後合併。
 
 **修訂 2（2026-12-12，上段）**：使用者定「和model_viewer的實現一樣。讓這個編輯器自己做一個中間文檔，匯入交給AssetsBuilder」（HANDOFF `v8-arch-gyo2-1212-502-item-editor-intermediate-doc`）。編輯器不讀寫遊戲的 `item.json`／`items.json`、不碰 catalog，只輸出自己的中間文件 `gyo.item_db`；轉成遊戲資料由 AssetBuilder（未開卡）做。**第 16 節取代**第 3.2、4、7～9 節與第 13 節 Q1′ 的 catalog、Q2、第 15 節 F-6；其他節照舊。動工前核准失效，修訂 2 再交核准。
 
@@ -29,7 +29,7 @@
 | S3 | 等的 #497 已合併（主會話 12-12 通知） | 12-12 S2 做完時 #497 仍是 draft（OPEN），照第 9 節停下過 |
 | 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 |
 | S3～S6 | 完成（12-12） | 合併前核准頁 `item-editor-merge-approval.zh-Hant.md`；L1、打包、Linux 完整重跑都過 |
-| 修訂 3 | **待動工前核准**（12-13，第 17 節）；程式不動 | 12-13 使用者推翻 T3 修訂 4 (c) 的路徑規則，#502 先不合併；S7-base 等主會話轉 T3 的 E1／E2 commit hash |
+| 修訂 3 | **待動工前核准**（12-13，第 17 節）；程式不動 | 12-13 使用者推翻 T3 修訂 4 (c) 的路徑規則，#502 先不合併；E1／E2 已在 T3 `497fc559a`（12-13 主會話轉）；S7-base 等核准 |
 | S1″ | 完成（12-12） | 中間文件 `gyo.item_db` 的讀寫與檢查（`ItemDocument`）、欄位表改寫（`ItemRecord`）、相對路徑（`References`，照 T3）、`ItemDatabase` 改成一份文件（undo 沿用、新增複製移動刪除紀錄、引用不在的標示、存檔前比對磁碟、另存）；v4 的讀寫、多檔存檔、讀遊戲的表全部拿掉。L1 第二次的兩個警告照修法寫進新程式（不再有遮住參數的變數、範圍 for 不接暫時物件） |
 | S2″ | 完成（12-12） | 測試 19 案、550 條（`DocumentTests`、`DatabaseTests`）；fixture 換成出貨 5 筆改寫的中間文件；對齊 target 與複製的遊戲資料拿掉；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組；IE-6′ 證據 `build/evidence/v8-arch-gyo2-item-editor/ie6/`（5 筆 `ParseItem`／`ParseItemLook` 與 `ParseItemList` 都 `==`） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
@@ -587,12 +587,13 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 
 | 用到路徑的地方 | 用的 Engine 函式 | 現在的程式（拿掉） |
 |---|---|---|
-| **宿主路徑進來（唯一一處）**：開檔、另存、選武器檔時作者給的檔（對話框或命令列） | **E2**（`IsNativePathWithin` 抽出的共用解析，回傳根下的相對名字；`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`，形以 T3 push 的為準），再過 `IsRelativeContentPath` | `NormalPath`、`ItemDatabase.cpp` 的 `IsAbsolute` |
+| **宿主路徑進來（唯一一處）**：開檔、另存、選武器檔時作者給的檔（對話框或命令列） | **E2** `GYO::Engine::IO::FS::NativePathWithin(utf8Candidate, utf8Root) -> IOResult<std::string>`（`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`，T3 `497fc559a`；`IsNativePathWithin` 抽出的同一份解析），再過 `IsRelativeContentPath` | `NormalPath`、`ItemDatabase.cpp` 的 `IsAbsolute` |
 | 讀：文件裡的 `weapon` 換成內容路徑（`parentPath`＝文件的內容路徑） | `ResolveReferencePath` | `ResolveReference`、`CheckReference`（`ItemDocument.cpp:78` 的呼叫也拿掉） |
 | 寫：內容路徑換成文件裡的 `weapon` | **E1** `ReferencePathTo` | `ReferenceTo` |
 | 讀寫檔、查檔在不在（`MissingFile`） | `JoinContentRoot` | 直接用宿主路徑 |
 | 判斷是不是同一個檔（未存標記、undo 的比較） | 比內容路徑（逐位元組） | 比 `NormalPath` 的結果 |
 
+- **E2 的結果與錯誤**（`497fc559a` 的契約）：在根下回傳 `/` 串起的名字；根本身回傳空字串，由 `IsRelativeContentPath` 擋掉；根外回 `IOErrorCode::PathEscapesRoot`；空路徑、命名空間前綴、沒有 UTF-8 形的名字回 `InvalidPath`。工具把三種都換成 `InvalidReference` 並說明（「不在內容根下」「不是路徑」「名字不是內容路徑或是內容根本身」），原因保留在 `detail`（AGENTS §1.9：只說發生了什麼）。
 - **`References` 留下的**只有格式知識與內容根的取得，不是路徑演算法：`WithWeapons`（把每筆紀錄的 `weapon` 交給 `ResolveReferencePath`／E1，錯誤加上紀錄 id 與欄位名；「哪些欄位是路徑」是中間文件格式的知識，owner 是本工具，P11）；把作者給的宿主路徑交 E2＋`IsRelativeContentPath`、失敗時說明的一個入口函式（只組合 Engine 的兩個呼叫）。`Split`、`Append`、`Join`、`SameName`、`MadeAbsolute`、`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath` 全刪。
 - `gyo_item_editor_core` 連 Engine 的 asset 與 io 函式庫（AssetBuilder 已這樣用；工具依賴 Engine 不違反層方向，AGENTS §1.3）。
 
@@ -633,14 +634,14 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
   - **新加 4 個**（工具自己的判斷）：`item-db-outside-root-accepted`（入口不擋根外的檔）、`item-db-host-name-accepted`（入口不過 `IsRelativeContentPath`）、`item-db-weapon-written-from-root`（存檔寫內容路徑而不是 E1）、`item-db-missing-not-joined`（查檔在不在時不接內容根）。
   - **不變 8 個**：`item-db-version`、`-unknown-field-kept`、`-id-duplicate`、`-color-range`、`-roundtrip-layout-accepted`、`-missing-weapon-refused`、`-undo-short`、`-write-other-file`（測試換成內容根下的 fixture，find 不變也重跑）。
   - 計 14 個，本機全跑。拿掉的 6 個與改寫的 2 個照「改判定的檢證」五點寫進 dev_log。
-  - **Linux 完整重跑**（合併前）：照 `run_mutations.py` 的範圍判斷；merge T3 的 E1／E2 後，Engine 的 `ContentPath`、`NativeFileSystem` 若有突變的 find 落在 diff 內也會選入，條數到時算出，**開跑前先問主會話**（條數、段數、資源）。
+  - **Linux 完整重跑**（合併前）：範圍從 merge `497fc559a` 之後的 diff 判（第 17.5 節），E1／E2 的突變屬 #501；條數到時算出，**開跑前先問主會話**（條數、段數、資源）。
 - **重跑**：L1、打包（`package` label）、Linux 完整重跑都在修正後重跑；合併前核准頁第 2、3 節連改好的程式重看。審查：設計審查與純淨 Code Review（Opus／high，同 2b）只看修訂 3 的 diff。
 
 ### 17.5 拆步、估時、停止條件
 
 ```text
 v8-arch-gyo2-item-editor 修訂 3（同一個 PR，#502；在 #501 之後合併）
-├─ S7-base 接基礎 ······ fetch＋merge T3 的 E1／E2 commit（主會話轉 hash）＋origin/gyo2 ············ Opus／high
+├─ S7-base 接基礎 ······ fetch＋一般 merge T3 的 `497fc559a`（E1／E2） ···································· Opus／high
 ├─ S7 路徑改寫 ········· 內容根、入口、讀寫改用 Engine、References 刪路徑演算法、CLI／操作表／視窗 ··· Opus／high
 ├─ S8 測試與突變 ······· fixture 當內容根、CLI 與 GUI 測試、打包驗收、突變 6 刪 2 改 4 加 ············ Opus／high
 └─ S9 審查與重驗 ······· 兩份審查（diff）、L1、打包、Linux 完整重跑、合併前核准頁重寫 ················ Opus／high
@@ -648,17 +649,18 @@ v8-arch-gyo2-item-editor 修訂 3（同一個 PR，#502；在 #501 之後合併�
 
 | 步 | 估時 |
 |---|---|
-| S7-base | 0.5 h |
+| S7-base | 0.5 h（試合：只有 `config/tools.csv` 衝突，`item_editor` 與 `model_viewer` 兩行都留） |
 | S7 | 3～4 h |
 | S8 | 2～3 h |
 | S9 | 3～4 h（含等 CI 與 Linux） |
 | **修訂 3 計** | **8.5～11.5 h** |
 | **卡片總計** | 修訂 2 的 26～34 h ＋ 修訂 3 ＝ **34.5～45.5 h**（中間值 40 h）；實際牆鐘至今約 10 h（12-12 15:06～12-13 01:00，含等 CI） |
 
-- **停止條件**：卡片總計超過 **60 h**（中間值的 1.5 倍）或單一問題超過 2 小時；E1／E2 以外還要改 Engine 的公開介面 → 停、回報（同 T3 第 8 節）；T3 調整後的 E2 形狀讓第 17.1 節的入口不成立（例如不回傳根下的名字）→ 停、回報；merge T3 的 commit 有衝突且不在 item_editor 的檔案 → 停、回報。
+- **停止條件**：卡片總計超過 **60 h**（中間值的 1.5 倍）或單一問題超過 2 小時；E1／E2 以外還要改 Engine 的公開介面 → 停、回報（同 T3 第 8 節）；merge `497fc559a` 除了 `config/tools.csv` 還有衝突，或衝突在 item_editor 以外要判內容 → 停、回報。
 - **上段／下段：上段**。根據：資料形式（中間文件 `weapon` 收與拒的寫法改變）、用到 Engine 新公開介面。
 - **模型／檔位**：實作者、設計審查、純淨 Code Review 都是 Opus／high（2b）；純淨 Code Review 報告寫明和實作者同模型。
-- **先後**：基礎（E1、E2）在 #501；T3 改好 E2、push 後，主會話轉 commit hash，S7-base 才開始。**#502 在 #501 之後合併。**
+- **先後**：基礎（E1、E2）在 #501 的 `497fc559a`（主會話 12-13 轉）；S7-base 用一般 merge 接（不 rebase、不 cherry-pick）。這個 commit 帶著 T3 的 model_viewer 全部程式，**#501 合併前 #502 的 diff 會連 T3 一起顯示**；#501 合併後再 merge 一次 `origin/gyo2`，diff 只剩本卡。**#502 在 #501 之後合併。**
+- **審查與突變的範圍**：一律從 merge `497fc559a` 之後算（`git diff <merge commit>..HEAD`），不審 T3 的檔；本機突變只跑 `tests/item_editor/mutations.json`。Linux 完整重跑的選入範圍也以 merge 之後的 diff 判（E1／E2 的突變屬 #501），條數到時算出、開跑前先問主會話。
 
 ### 17.6 待開卡清單的變動
 
