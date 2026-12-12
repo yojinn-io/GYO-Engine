@@ -330,7 +330,12 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 - **should（B4 帶進來的行為差別）**：同一步先把手上的武器移走、再把另一把放進同一格，新放進的那把直接在手上，不用拔槍時間。原因：規則 (a) 只看「那格有沒有武器」，不看是不是同一把。B4 之前的 `LeaveHand`（`2a814ee49` 的 `MoveItems.cpp:127-141`）在移走那一步就開始換到預設武器。
   - 已寫測試重現：`[sw-swap-same-step]` 失敗，`ActiveItem` 是 `slot 1, target 1`，預期 `slot 0`。
   - 出貨的 Client 只送 Drop，但 Match 從 wire 接受 Move，改過的 Client 可以用它跳過拔槍時間。
-  - 修法要動使用者核准過的第 4.3 節，所以停下問主會話。測試等修正一起提交，沒有放進 B5。
+  - 修法要動使用者核准過的第 4.3 節，所以停下問主會話。
+  - **使用者決定：不修，記成已知差別**（HANDOFF `v8-arch-gyo2-1212-483-swap-same-step-known`）。原話「問題不成立。人類的操作做不到。你自己想想這個流程」；side chat 說明「只有改過的 Client 才做得到」之後，又答「原型先不考慮這麼複雜」。宣告第 4.3 節不動，重現測試不提交。
+  - 誰能觸發：正常操作做不到，因為 UI 一次只拖一件；出貨的 Client 也做不到，因為它只送 Drop。只有改過的 Client 在同一步從 wire 送兩個 Move 才會觸發。核心 PvP 與既有判定都不受影響。
+  - 比過的選項：A 加決定訊息 `HeldItemLeft`，恢復「一離手就換」（+1.5 h，本卡和主會話原本推薦）；B `ActiveItem` 記住手上的件（改 wire 與 digest）；C 不修。
+  - 規則對照：我推薦 A 時沒先問「誰能觸發」。只有假造 wire 的請求才觸發，而原型不防作弊，這個前提應該先列出來。
+  - 之後在批次表〈後續小事〉的「防作弊：同一步換同型槍跳過拔槍時間」一列處理，觸發條件是開「Match 不信任 Client 輸入（防作弊）」的卡時。
 - nit，本批做了：兩處過時註解（`Wielding.hpp` 的 `BeginChange` 還寫 `MoveItems` 會開始換武器；`SearchRules.hpp` 還引用 `PlacesInOrder`）；宣告第 4.1 節「`GroundView` 算出來就是 1」改成精確的說法；撿起武器自動拔出的邊角補進宣告第 7.1 節。
 - nit，留到 B6 和純淨 Code Review 一起看：
   - `PickUp` 把撿起的計畫套到樹上時沒有經 `ApplyToTree`，套用的寫法有兩條。
@@ -340,4 +345,4 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 
 ## 下一步
 
-先等主會話轉來 `[sw-swap-same-step]` 的修法決定，修好後再做 B6：純淨 Code Review 與修正、完整突變（背景）、L1 三平台、dev_log 收尾。
+B6：純淨 Code Review 與修正、完整突變（背景）、L1 三平台、dev_log 收尾。

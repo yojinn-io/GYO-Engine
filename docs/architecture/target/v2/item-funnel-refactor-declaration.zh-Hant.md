@@ -212,6 +212,7 @@ void ApplyToTree(ItemTree& tree, ...);
 - B4 補（使用者 2026-12-12 接受，HANDOFF `v8-arch-gyo2-1212-483-b4-report-accept`）：Q1 A 的決定訊息 `WeaponTaken` 經 authority 登記，三端的 dataset 清單最後各多一行 `message WeaponTaken`。登記排在最後，前面的序號與 digest 不動。B4 之後，`--report` 以 B4 結束時的輸出（`core_b4_report_accepted.txt`）為基準逐位元組比對；一般輸出仍以 B0 為基準。
 - Match 的 `NoPlayer` 由同一幀回覆變成下一個固定步回覆（第 4.4 節）：時間差，不改判定。
 - 修訂 3（設計審查 2 指出的 B4 邊角，核心 PvP 不受影響）：撿起武器的自動拔出，改在下一步用當時的 `ItemIn::slot` 判斷。同一步撿起又移進容器時，以前會有一小段「換武器中、不能開火」的時間，現在沒有；同一步撿起又移到自己的另一格時，現在從新的那一格拔出（B4 dev_log 已記）。
+- 修訂 3（已知差別，使用者不修，HANDOFF `v8-arch-gyo2-1212-483-swap-same-step-known`）：同一步先把手上的槍移進背包、再把另一把同型槍放進同一格，新那把直接在手上，不用拔槍時間。規則 (a) 只看那格有沒有武器，不看是不是同一把。正常操作和出貨的 Client 都做不到，只有改過的 Client 從 wire 送 Move 才能觸發。第 10.4 節引用〈後續小事〉的那一列。
 - 修訂 3（B5 實際結果）：B5 結束時，一般輸出和 B0 逐位元組相同，`--report` 和 `core_b4_report_accepted.txt` 逐位元組相同（`core_b5.txt`、`core_b5_report.txt`）。上面預告的三項都沒有出現：帳本的名字沒變（仍是 `ItemRequestLedger`），report 不列 System 的存取，核心 PvP 也沒有 Local World 的入列。protocol hash 不變，所以 `Revealed` 的 wire 也沒變。
 
 ### 7.2 既有測試：判定不改，預告要改的三個
@@ -360,6 +361,7 @@ B1 排在最前：移檔越晚，後面每批的 diff 越難讀（記憶「改�
 
 | 項目 | 觸發條件 | 決定 |
 | --- | --- | --- |
+| 防作弊：同一步換同型槍跳過拔槍時間（B4 帶進的已知差別，設計審查 2 找到）。記在批次表〈後續小事〉的同名一列，本份只引用 | 開「Match 不信任 Client 輸入（防作弊）」的卡時 | HANDOFF `v8-arch-gyo2-1212-483-swap-same-step-known`，使用者不修 |
 | 帳本拆成三個 Resource（`ItemRequestRecord`、`StepQueue<ItemAsked>`、`StepQueue<ItemRequestResult>`），`MoveItems` 簽名整理（用參數組合把相關的參數收在一起） | 「任務卡」Kernel SystemParam 打包（照 Bevy 的 tuple、具名 struct、`ParamSet` 三種方式）合併後 | HANDOFF `v8-arch-gyo2-1212-483-b5-a-and-systemparam-card`，使用者原話「A＋之後拆，轉給主會話」 |
 
 參考（設計審查 2 的建議，不是決定）：`MoveItems` 的 16 個參數裡，13 個是物品移動本身（同一步的順序與當步的變更），帳本、`MatchInfo`、`Tick` 加上 `Owner` 是請求的生命週期（查重、記錄、回覆、三道關）。審查者建議那張卡先用參數組合收成三組，例如樹的讀寫、效果、請求，再判要不要把生命週期拆成獨立的 System。拆的時候要守住兩件事：同一批重複的編號要看到稍早記下的結果；`NoPlayer` 不記進紀錄。
