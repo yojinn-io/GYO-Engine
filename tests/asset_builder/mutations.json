@@ -130,17 +130,17 @@
   },
   {
    "id": "tools-ab-overwrite-catalog",
-   "what": "an imported file may replace a catalog (moved from tools-audio-overwrite-catalog, ExportSound to import)",
+   "what": "an imported file may replace a catalog (moved from tools-audio-overwrite-catalog, ExportSound to import) (the shared write's read-back still refuses it, as WriteFailed, but only after the file and the catalog are written: what breaks is \"refused, nothing written\")",
    "guards": [
     "tools-port-declaration 7.2 T1",
     "asset-builder-declaration AB-2"
    ],
    "file": "tools/asset_builder/src/ContentAccess.cpp",
-   "find": "for (const std::string& name : content.manifest.catalogs) kept.push_back(Asset::JoinContentRoot(root, name));",
-   "replace": "for (const std::string& name : content.manifest.catalogs) static_cast<void>(name);",
+   "find": "    named.insert(named.end(), content.manifest.catalogs.begin(), content.manifest.catalogs.end());\n",
+   "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-2: a file that would replace content.json*",
-   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+   "expect": "CHECK\\( Snapshot\\(fixture\\.root\\) == before \\) is NOT correct"
   },
   {
    "id": "tools-ab-overwrite-other-asset",
@@ -150,8 +150,8 @@
     "asset-builder-declaration AB-2"
    ],
    "file": "tools/asset_builder/src/ContentAccess.cpp",
-   "find": "                kept.push_back(Asset::JoinContentRoot(root, entry.path));",
-   "replace": "                static_cast<void>(entry);",
+   "find": "            if (auto kept = keep(entry.path, entry.id.Text()); !kept) return Base::Err(std::move(kept).error());",
+   "replace": "            static_cast<void>(entry);",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-2: a file that would replace content.json*",
    "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
@@ -200,14 +200,14 @@
   },
   {
    "id": "tools-ab-unregistered-ref-accepted",
-   "what": "a file no catalog entry has is mapped to an id anyway (a guess) instead of UnlistedReference (the guess also reaches the outputs' paths, so the refusal comes with another code)",
+   "what": "a file no catalog entry has is mapped to an entry anyway (a guess) instead of UnlistedReference (the index is shared: the guess also reaches the outputs' paths, so AB-4's plain build fails too, and the refused reference comes back as CatalogMismatch)",
    "guards": [
     "asset-builder-declaration AB-5",
     "asset-builder-declaration 4.7"
    ],
    "file": "tools/asset_builder/src/ContentAccess.cpp",
-   "find": "    if (found == ids_.end()) return {};",
-   "replace": "    if (found == ids_.end()) return ids_.begin()->second;",
+   "find": "    if (found == entries_.end()) return {};",
+   "replace": "    if (found == entries_.end()) return entries_.begin()->second;",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: a path that names no registered file*",
    "expect": "CHECK\\( Refusal\\(fixture\\)\\.code == ErrorCode::InvalidReference \\) is NOT correct"
@@ -234,8 +234,8 @@
     "asset-builder-declaration 4.7"
    ],
    "file": "tools/asset_builder/src/ContentAccess.cpp",
-   "find": "ids_[entry.path].push_back(entry.id);",
-   "replace": "static_cast<void>(entry);",
+   "find": "for (const Asset::CatalogEntry& entry : catalog.assets) entries_[entry.path].push_back(&entry);",
+   "replace": "for (const Asset::CatalogEntry& entry : catalog.assets) static_cast<void>(entry);",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-4: a build writes both outputs*",
    "expect": "REQUIRE\\( built\\.has_value\\(\\) \\) is NOT correct"
@@ -245,11 +245,12 @@
    "what": "an id the catalog has at another path is re-registered at the manifest's path instead of refused",
    "guards": [
     "asset-builder-declaration AB-5",
-    "asset-builder-declaration 4.4"
+    "asset-builder-declaration 4.4",
+    "asset-builder AB-DI6"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
    "find": "    if (entry->path != output.path) {",
-   "replace": "    if (entry->path != output.path) {\n        return std::optional<RegistrationRequest>(RegistrationRequest{output.id, std::string(kOutputType), output.path});\n    }\n    if (false) {",
+   "replace": "    if (entry->path != output.path) {\n        return std::optional<RegistrationRequest>(RegistrationRequest{output.id, std::string(type), output.path});\n    }\n    if (false) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: the manifest and the catalog disagreeing*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
@@ -275,8 +276,8 @@
     "asset-builder-declaration 4.7"
    ],
    "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
-   "find": "        if (!index) return Base::Err(Invalid(\"the model has no such clip\", At(where, \"clip\") + \": \" + clip.clip));\n        const double duration = (*model)->clips[*index].duration;",
-   "replace": "        const double duration = index ? (*model)->clips[*index].duration : 1e9;",
+   "find": "        if (!index) return Base::Err(Invalid(\"the model has no such clip\", At(where, \"clip\") + \": \" + clip.clip));\n        const double duration = model.clips[*index].duration;",
+   "replace": "        const double duration = index ? model.clips[*index].duration : 1e9;",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: a document its converter does not read*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
@@ -317,7 +318,7 @@
     "asset-builder-declaration 4.7"
    ],
    "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
-   "find": "    if (!(gain >= 0.0F && gain <= kGameMaxGain)) {",
+   "find": "    if (!(gain >= 0.0F && gain <= static_cast<float>(kGameMaxGain))) {",
    "replace": "    if (!(gain >= 0.0F)) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: an event sound the game does not take*",
@@ -345,7 +346,7 @@
     "asset-builder-declaration 4.7"
    ],
    "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
-   "find": "    if (!groups.contains(*sound.group)) {",
+   "find": "    if (groups && !groups->contains(*sound.group)) {",
    "replace": "    if (false) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: an event sound the game does not take*",
@@ -359,8 +360,8 @@
     "asset-builder-declaration 4.7"
    ],
    "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
-   "find": "input.build.Output(\"anim_events\")->id",
-   "replace": "input.build.Output(\"event_sounds\")->id",
+   "find": "input.build.Output(kAnimEvents.role)->id",
+   "replace": "input.build.Output(kEventSounds.role)->id",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-4: a build writes both outputs*",
    "expect": "CHECK\\( ReadText\\(fixture\\.root / \"weapons/w/w\\.event_sounds\\.json\"\\) == kExpectedEventSounds \\) is NOT correct"
@@ -370,25 +371,27 @@
    "what": "a build writes its outputs while it is still checking, so a later refused build leaves an earlier one written",
    "guards": [
     "asset-builder-declaration AB-5",
-    "asset-builder-declaration 4.5"
+    "asset-builder-declaration 4.5",
+    "asset-builder AB-DI3"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "            plan.outputs.push_back({output->path, std::move((*texts)[index])});",
-   "replace": "            static_cast<void>(detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, output->path), detail::AsBytes((*texts)[index])));\n            plan.outputs.push_back({output->path, std::move((*texts)[index])});",
+   "find": "            plan.outputs.push_back({output->path, converted->Take(format.role)});",
+   "replace": "            std::string text = converted->Take(format.role);\n            static_cast<void>(detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, output->path), detail::AsBytes(text)));\n            plan.outputs.push_back({output->path, std::move(text)});",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: one build refused writes no other build*",
    "expect": "CHECK\\( Snapshot\\(fixture\\.root\\) == before \\) is NOT correct"
   },
   {
    "id": "tools-ab-catalog-before-outputs",
-   "what": "the catalog is written before the outputs, so a failure part way leaves entries naming files not written",
+   "what": "the catalog is written before the outputs, so a failure part way leaves entries naming files not written (guarded through the order of the report's written list: the direct case, AB-DI3's part-way failure, is skipped as the superuser, which a container's full run is)",
    "guards": [
     "asset-builder-declaration AB-4",
-    "asset-builder-declaration 4.5"
+    "asset-builder-declaration 4.5",
+    "asset-builder AB-DI3"
    ],
-   "file": "tools/asset_builder/src/Build.cpp",
-   "find": "    for (const PlannedOutput& planned : plan->outputs) {\n        const std::string path = Asset::JoinContentRoot(request.contentRoot, planned.path);\n        auto existing = Existing(path);\n        if (!existing) return failed(std::move(existing).error());\n        if (Same(*existing, planned.text)) {\n            report.unchanged.push_back(planned.path);\n            continue;\n        }\n        if (auto written = detail::WriteFileReplacing(path, detail::AsBytes(planned.text)); !written) {\n            return failed(std::move(written).error());\n        }\n        report.written.push_back(planned.path);\n    }\n    if (!plan->registrations.empty()) {\n        const std::string& name = plan->content.manifest.catalogs[plan->catalog];\n        if (auto written = detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, name),\n                                                      detail::AsBytes(plan->editedCatalogText));\n            !written) {\n            return failed(std::move(written).error());\n        }\n        report.written.push_back(name);\n        for (const RegistrationRequest& registration : plan->registrations) report.registered.push_back(registration.id);\n    }\n",
-   "replace": "    if (!plan->registrations.empty()) {\n        const std::string& name = plan->content.manifest.catalogs[plan->catalog];\n        if (auto written = detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, name),\n                                                      detail::AsBytes(plan->editedCatalogText));\n            !written) {\n            return failed(std::move(written).error());\n        }\n        report.written.push_back(name);\n        for (const RegistrationRequest& registration : plan->registrations) report.registered.push_back(registration.id);\n    }\n    for (const PlannedOutput& planned : plan->outputs) {\n        const std::string path = Asset::JoinContentRoot(request.contentRoot, planned.path);\n        auto existing = Existing(path);\n        if (!existing) return failed(std::move(existing).error());\n        if (Same(*existing, planned.text)) {\n            report.unchanged.push_back(planned.path);\n            continue;\n        }\n        if (auto written = detail::WriteFileReplacing(path, detail::AsBytes(planned.text)); !written) {\n            return failed(std::move(written).error());\n        }\n        report.written.push_back(planned.path);\n    }\n",
+   "file": "tools/asset_builder/src/ContentWrite.cpp",
+   "find": "    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n",
+   "replace": "    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-4: a build writes both outputs*",
    "expect": "CHECK\\( built->written == std::vector<std::string>\\{\"weapons/w/w\\.anim_events\\.json\""
@@ -419,6 +422,48 @@
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: a document its converter does not read*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-source-not-kept",
+   "what": "an output may replace a build's source reached by another spelling of its path",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    for (const BuildEntry& build : manifest->builds) sources.push_back(build.source);\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: an output that would replace a catalog*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-no-groups-refused",
+   "what": "sound settings without groups refuse every group, though the game then reads none of the event sounds (stricter than the game)",
+   "guards": [
+    "asset-builder-declaration 4.7",
+    "asset-builder AB-DI2"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "    if (!value) return std::optional<Groups>();",
+   "replace": "    if (!value) return std::optional<Groups>(Groups{});",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: sound settings without groups*",
+   "expect": "REQUIRE\\( Build\\(fixture\\.Request\\(\\)\\)\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-sound-settings-outside",
+   "what": "the sound settings parameter is read wherever it points, outside the content root too",
+   "guards": [
+    "asset-builder-declaration 4.4",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "    if (!Asset::IsRelativeContentPath(path)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a parameter the converter does not take*",
+   "expect": "CHECK\\( Refusal\\(fixture\\)\\.code == ErrorCode::InvalidManifest \\) is NOT correct"
   }
  ]
 }

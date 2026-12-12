@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the audio editor (tools/audio_editor: the clip format, writing the clip to a file, the commands; the window's editor, preview, project file and its unsaved state; the dialogs' bookkeeping and the close prompt are imgui_tool_window's, plugins/imgui_tool_window/tests/mutations.json; the package's third-party notice, build/cmake/GyoLicenses.cmake); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. The registration's mutants moved to tests/asset_builder/mutations.json (tools-ab-) with Registration.cpp; tools-audio-project-in-content and audio-content-root-unread-succeeds were retired with the content root (asset-builder-declaration 6). Not added (with the reason): master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
+ "description": "Mutants of the audio editor (tools/audio_editor: the clip format, writing the clip to a file, the commands; the window's editor, preview, project file and its unsaved state; the dialogs' bookkeeping and the close prompt are imgui_tool_window's, plugins/imgui_tool_window/tests/mutations.json; the package's third-party notice, build/cmake/GyoLicenses.cmake); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. The registration's mutants moved to tests/asset_builder/mutations.json (tools-ab-) with Registration.cpp; tools-audio-project-in-content and audio-content-root-unread-succeeds were retired with the content root (asset-builder-declaration 6). audio-editor-failure-writes-status was retired when the window took the status line from the Editor (design review step 8): the Editor has no message to write. Not added (with the reason): master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
  "mutants": [
   {
    "id": "tools-audio-resample-cutoff",
@@ -161,13 +161,13 @@
   },
   {
    "id": "tools-audio-not-wav-accepted",
-   "what": "an output not ending in .wav, which the sound loader would not take, is written",
+   "what": "an output of an extension the sound loader does not take (WavLoader::kFormats) is written",
    "guards": [
     "tools-port-declaration 7.2 T1",
     "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/SoundExport.cpp",
-   "find": "    if (!IsWavName(FileName(request.outputPath))) {",
+   "find": "    if (!IsSoundName(request.outputPath)) {",
    "replace": "    if (false) {",
    "target": "gyo_audio_editor_tests",
    "cases": "ExportSound refuses no output*",
@@ -220,7 +220,7 @@
     "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/ProjectFile.cpp",
-   "find": "    if (!version || (*version != kProjectVersion && *version != 2)) {",
+   "find": "    if (!version || (*version != kProjectVersion && *version != kVersion2)) {",
    "replace": "    if (!version) {",
    "target": "gyo_audio_editor_tests",
    "cases": "A project of another version*",
@@ -447,7 +447,7 @@
    "replace": "    if (!bytes) return std::string(\"Cannot read the source\");\n    auto decoded",
    "target": "gyo_audio_editor_tests",
    "cases": "*[audio-ops-errors]*",
-   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+   "expect": "REQUIRE_FALSE\\( missing\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "audio-open-project-fails-on-source",
@@ -461,7 +461,7 @@
    "replace": "    } else {\n        return Base::Err(std::move(opened).error());\n        message += \"Cannot open the source: \"",
    "target": "gyo_audio_editor_tests",
    "cases": "*[audio-ops-errors]*",
-   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+   "expect": "CHECK\\( reopened\\.OpenProject\\(Utf8\\(root / \"a\\.audio\\.json\"\\)\\)\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "audio-cli-command-swapped",
@@ -488,20 +488,6 @@
    "target": "gyo_audio_editor_tests",
    "cases": "Each dialog asks*",
    "expect": "TEST CASE:\\s+Each dialog asks"
-  },
-  {
-   "id": "audio-editor-failure-writes-status",
-   "what": "a failed export writes the Editor's message itself, so the caller's message is replaced (errors go back as Result only)",
-   "guards": [
-    "asset-builder-declaration 9 (rebuild-batch-plan 185 (3))",
-    "shell-declaration 5.2"
-   ],
-   "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "Result<ExportReport> Editor::Export() { return ExportSound(project_.request); }",
-   "replace": "Result<ExportReport> Editor::Export() {\n    auto exported = ExportSound(project_.request);\n    if (!exported) status_ = \"Export failed\";\n    return exported;\n}",
-   "target": "gyo_audio_editor_tests",
-   "cases": "*[audio-ops-errors]*",
-   "expect": "CHECK\\( editor\\.Status\\(\\) == \"before\" \\) is NOT correct"
   },
   {
    "id": "tools-audio-trim-out-of-range-kept",
@@ -531,17 +517,30 @@
   },
   {
    "id": "tools-audio-dither-seed-path",
-   "what": "the dither is seeded by the output's whole path, so one clip written to two folders differs",
+   "what": "the dither is seeded by the source's whole path, so the same source in another folder gives other noise",
    "guards": [
     "asset-builder-declaration AB-8",
     "asset-builder-declaration 10"
    ],
    "file": "tools/audio_editor/src/SoundExport.cpp",
-   "find": "return DitherSeed(FileName(outputPath));",
-   "replace": "return DitherSeed(outputPath);",
+   "find": "return DitherSeed(detail::FileName(sourcePath));",
+   "replace": "return DitherSeed(sourcePath);",
    "target": "gyo_audio_editor_tests",
-   "cases": "The dither follows the output's file name*",
-   "expect": "CHECK\\( OutputDitherSeed\\(\"a/b/reload\\.wav\"\\) == DitherSeed\\(\"reload\\.wav\"\\) \\) is NOT correct"
+   "cases": "The dither follows the source's file name*",
+   "expect": "CHECK\\( SourceDitherSeed\\(\"a/b/raw\\.wav\"\\) == DitherSeed\\(\"raw\\.wav\"\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-export-path-kept-on-failure",
+   "what": "audio.export with a path that fails leaves that path as the project's output",
+   "guards": [
+    "asset-builder-declaration 4.10"
+   ],
+   "file": "tools/audio_editor/src/Operations.cpp",
+   "find": "        if (previous) editor.SetOutput(std::move(*previous));\n",
+   "replace": "",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-errors]*",
+   "expect": "CHECK\\( editor\\.Project\\(\\)\\.request\\.outputPath\\.empty\\(\\) \\) is NOT correct"
   }
  ]
 }

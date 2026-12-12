@@ -79,18 +79,30 @@ TEST_CASE("ExportSound writes the clip, the audio Module reads it, and the sourc
     CHECK(ReadBytes(workspace.out / "reload.wav") == clip);
 }
 
-TEST_CASE("The dither follows the output's file name, not its folder") {
+TEST_CASE("The dither follows the source's file name, not the output or the source's folder") {
     const Workspace workspace = MakeWorkspace("dither", "stereo_22050_pcm24.wav");
     std::filesystem::create_directories(workspace.out / "other");
     REQUIRE(ExportSound(Request(workspace, workspace.out / "reload.wav")).has_value());
-    REQUIRE(ExportSound(Request(workspace, workspace.out / "other" / "reload.wav")).has_value());
-    REQUIRE(ExportSound(Request(workspace, workspace.out / "shot.wav")).has_value());
-    CHECK(OutputDitherSeed("a/b/reload.wav") == DitherSeed("reload.wav"));
-    CHECK(OutputDitherSeed("a\\b\\reload.wav") == DitherSeed("reload.wav"));
-    CHECK(OutputDitherSeed("reload.wav") == DitherSeed("reload.wav"));
+    REQUIRE(ExportSound(Request(workspace, workspace.out / "other" / "shot.wav")).has_value());
+    CHECK(SourceDitherSeed("a/b/raw.wav") == DitherSeed("raw.wav"));
+    CHECK(SourceDitherSeed("a\\b\\raw.wav") == DitherSeed("raw.wav"));
+    CHECK(SourceDitherSeed("raw.wav") == DitherSeed("raw.wav"));
     const auto clip = ReadBytes(workspace.out / "reload.wav");
-    CHECK(ReadBytes(workspace.out / "other" / "reload.wav") == clip);
-    CHECK(ReadBytes(workspace.out / "shot.wav") != clip); // a 24-bit source is dithered to 16 bits
+    CHECK(ReadBytes(workspace.out / "other" / "shot.wav") == clip);
+
+    // The same bytes in another folder under the same name: the same noise; under another name: other noise (a
+    // 24-bit source is dithered to 16 bits).
+    Workspace moved = workspace;
+    moved.source = workspace.root / "elsewhere" / "raw.wav";
+    std::filesystem::create_directories(moved.source.parent_path());
+    std::filesystem::copy_file(workspace.source, moved.source);
+    REQUIRE(ExportSound(Request(moved, workspace.out / "moved.wav")).has_value());
+    CHECK(ReadBytes(workspace.out / "moved.wav") == clip);
+    Workspace renamed = workspace;
+    renamed.source = workspace.root / "in" / "renamed.wav";
+    std::filesystem::copy_file(workspace.source, renamed.source);
+    REQUIRE(ExportSound(Request(renamed, workspace.out / "renamed.wav")).has_value());
+    CHECK(ReadBytes(workspace.out / "renamed.wav") != clip);
 }
 
 TEST_CASE("ExportSound refuses no output and its source as output, and writes nothing for a bad source") {

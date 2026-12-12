@@ -19,7 +19,7 @@ using OperationTable = GYO::Engine::Shell::OperationTable<Editor, Error>;
 
 // audio.info, audio.convert (the command line's commands, on files only), audio.open, audio.save_project,
 // audio.export, audio.set_trim, audio.set_gain and audio.inspect (on the Editor). Reply::text is what the command line
-// prints or the window shows as the Editor's Status(); Reply::data is a JSON object. A trim or a gain out of range is
+// prints or the window shows under it; Reply::data is a JSON object. A trim or a gain out of range is
 // refused, not kept within it.
 void AddOperations(OperationTable& table);
 

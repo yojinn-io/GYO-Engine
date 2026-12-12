@@ -46,12 +46,6 @@ Result<void> CheckFields(const Json::ObjectView object, const std::array<std::st
 
 } // namespace
 
-bool operator==(const AudioProject& left, const AudioProject& right) {
-    const ExportRequest& a = left.request;
-    const ExportRequest& b = right.request;
-    return a.sourcePath == b.sourcePath && a.outputPath == b.outputPath && a.settings == b.settings;
-}
-
 std::string ProjectText(const AudioProject& project) {
     const ExportRequest& request = project.request;
     std::string text;
@@ -94,7 +88,7 @@ Result<ProjectFile> ParseProject(const std::string_view text) {
     if (const auto value = field("version")) {
         if (const auto number = value->AsUint64()) version = *number;
     }
-    if (!version || (*version != kProjectVersion && *version != 2)) {
+    if (!version || (*version != kProjectVersion && *version != kVersion2)) {
         return Base::Err(Invalid("a project version this editor does not read"));
     }
 

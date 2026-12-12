@@ -18,11 +18,11 @@ add_library(gyo_audio_editor_core STATIC
 target_include_directories(gyo_audio_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_audio_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_audio_editor_core
-    PUBLIC GYO::Base GYO::Asset GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
-    PRIVATE GYO::IO GYO::OS
+    PUBLIC GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
+    PRIVATE GYO::Asset GYO::IO GYO::OS
 )
 # Reproducible conversion: no fused multiply-add, so a compiler may not round the filter differently from the plain
-# expression (the same source and id give the same bytes on every platform).
+# expression (the same source and settings give the same bytes on every platform).
 if(NOT MSVC)
     set_source_files_properties(src/Conversion.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

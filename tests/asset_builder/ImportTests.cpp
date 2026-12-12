@@ -58,15 +58,6 @@ struct Fixture final {
     }
 };
 
-const Asset::CatalogEntry* Entry(const Asset::Content& content, const std::string& id) {
-    for (const Asset::Catalog& catalog : content.catalogs) {
-        for (const Asset::CatalogEntry& entry : catalog.assets) {
-            if (entry.id.Text() == id) return &entry;
-        }
-    }
-    return nullptr;
-}
-
 ErrorCode Refusal(const Fixture& fixture, const ImportRequest& request) {
     const auto before = Snapshot(fixture.root);
     const auto imported = ImportAsset(request);
@@ -166,9 +157,9 @@ TEST_CASE("AB-2: a sound or a model the game would not read is refused and nothi
 TEST_CASE("AB-2: a file that would replace content.json, a catalog, the manifest or another asset is refused") {
     const Fixture fixture("kept");
     CHECK(Refusal(fixture, fixture.Request("notes.txt", "asset_catalog.json", "game.text.notes", "text")) ==
-          ErrorCode::InvalidImport);
+          ErrorCode::ReplacesKeptFile);
     CHECK(Refusal(fixture, fixture.Request("notes.txt", "asset_build.json", "game.text.notes", "text")) ==
-          ErrorCode::InvalidImport);
+          ErrorCode::ReplacesKeptFile);
     // content.json is no asset path at all, and a path of another id is the registration's refusal.
     CHECK(Refusal(fixture, fixture.Request("notes.txt", "content.json", "game.text.notes", "text")) ==
           ErrorCode::InvalidRegistration);
@@ -177,10 +168,12 @@ TEST_CASE("AB-2: a file that would replace content.json, a catalog, the manifest
     // Another asset's file reached by another spelling of its path.
     std::error_code error;
     fs::create_directory_symlink(fixture.root, fixture.root / "alias", error);
-    if (!error) {
-        CHECK(Refusal(fixture, fixture.Request("notes.txt", "alias/settings.json", "game.text.notes", "text")) ==
-              ErrorCode::InvalidImport);
+    if (error) {
+        MESSAGE("skipped: no symbolic link here (" << error.message() << ")");
+        return;
     }
+    CHECK(Refusal(fixture, fixture.Request("notes.txt", "alias/settings.json", "game.text.notes", "text")) ==
+          ErrorCode::ReplacesKeptFile);
 }
 
 TEST_CASE("AB-2: a file that cannot be read is ReadFailed") {

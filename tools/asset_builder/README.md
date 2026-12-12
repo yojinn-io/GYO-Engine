@@ -1,9 +1,13 @@
 # GYO AssetBuilder
 
 Brings authors' files into a game's content and builds game data from authors'
-documents. It reads and writes only files: `content.json`, its catalogs, and the
-files they list (`docs/architecture/target/v2/asset-builder.zh-Hant.md`). No
-game is linked; a game reads what it writes as it reads any content.
+documents. It reads and writes only files
+(`docs/architecture/target/v2/asset-builder.zh-Hant.md`): it reads
+`content.json`, its catalogs, the files they list, `asset_build.json`, the
+documents it lists, the files a converter's parameters name, and the file
+`import` is given (which may be outside the content root); it writes the
+imported files, the outputs and the catalogs. No game is linked; a game reads
+what it writes as it reads any content.
 
 ## Build
 
@@ -34,7 +38,7 @@ gyo_asset_builder import --content assets/<product> --file reload.wav \
   registered with another type, a path registered under another id, anything
   the catalog's rules refuse, and a path that is `content.json`,
   `asset_build.json`, a catalog or another asset's file (as the file system
-  resolves it).
+  resolves it: `ReplacesKeptFile`).
 
 ## build and check
 
@@ -68,15 +72,17 @@ gyo_asset_builder check --content assets/<product> [--source <content path>]
 - `build` makes every build first and writes only when all pass. An output with
   the same bytes is not written again. An output no catalog lists is
   registered as `text` in the first catalog; one listed elsewhere, or as
-  another type, is refused.
-- `check` says what `build` would change (`missing`, `differs`,
-  `unregistered`) and writes nothing.
+  another type, is refused. An output may not replace `content.json`,
+  `asset_build.json`, a catalog, a build's source or another asset's file.
+- `check` says what `build` would change and writes nothing. Its reply's data
+  is `{"up_to_date", "missing", "different", "unregistered"}`; a catalog entry
+  pointing elsewhere is refused as `build` refuses it.
 
 Converters:
 
 | source | outputs | params |
 |---|---|---|
-| `gyo.model_events` v1 | `anim_events` (`gyo.anim_events` v2), `event_sounds` (`gyo.event_sounds` v2) | `sound_settings`: the text file whose `groups` the sound groups must be in |
+| `gyo.model_events` v1 | `anim_events` (`gyo.anim_events` v2), `event_sounds` (`gyo.event_sounds` v2) | `sound_settings`: the text file (a content path) whose `groups` the sound groups must be in; with no `groups` any group passes, as the game then skips the event sounds |
 
 Exit status: 0 done (check: up to date), 2 usage, 3 a file could not be read or
 written, 4 refused (check: a build would change something).

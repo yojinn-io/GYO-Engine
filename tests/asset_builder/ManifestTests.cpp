@@ -7,6 +7,7 @@
 #include <string_view>
 
 using namespace asset_builder;
+using asset_builder_tests::Replaced;
 
 namespace {
 
@@ -32,13 +33,6 @@ constexpr std::string_view kManifest = R"({
   ]
 }
 )";
-
-std::string Replaced(std::string text, const std::string_view from, const std::string_view to) {
-    const std::size_t at = text.find(from);
-    REQUIRE(at != std::string::npos);
-    text.replace(at, from.size(), to);
-    return text;
-}
 
 // The refusal of the manifest with one change, and where it says the fault is.
 std::string Refused(const std::string_view from, const std::string_view to) {

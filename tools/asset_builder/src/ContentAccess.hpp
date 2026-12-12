@@ -3,7 +3,6 @@
 #include "asset_builder/Error.hpp"
 
 #include "engine/asset/Catalog.hpp"
-#include "engine/asset/LoadContext.hpp"
 
 #include <cstddef>
 #include <map>
@@ -13,7 +12,7 @@
 #include <vector>
 
 // What import and build share about a content root: reading it as asset content, the catalog text it was read from,
-// the files a write may not replace, and the index from paths to ids over what was read.
+// the files a write may not replace, and the index from paths to entries over what was read.
 namespace asset_builder::detail {
 
 // asset's ReadContent: ReadFailed when a file cannot be read, InvalidCatalog when asset refuses what it reads.
@@ -27,20 +26,35 @@ namespace asset_builder::detail {
 [[nodiscard]] Result<std::string> ReadCatalogText(const std::string& root, const GYO::Engine::Asset::Content& content,
                                                   std::size_t index);
 
-// The error with the code given when target is, as the file system resolves paths, content.json, a catalog, the build
-// manifest, or the file of a registered asset whose id is not one of ownIds.
-[[nodiscard]] Result<void> RefuseKeptFile(const std::string& root, const GYO::Engine::Asset::Content& content,
-                                          const std::string& target, std::span<const std::string> ownIds,
-                                          ErrorCode code);
-
-// The ids at each content path, over the catalogs read.
-class CatalogPathIndex final : public GYO::Engine::Asset::ContentPathIndex {
+// The files a write may not replace, resolved once as the file system resolves paths: content.json, the build manifest,
+// every catalog, every registered asset's file, and the content paths given (a build's sources).
+class KeptFiles final {
 public:
-    explicit CatalogPathIndex(const GYO::Engine::Asset::Content& content);
-    [[nodiscard]] std::span<const GYO::Engine::Asset::AssetId> IdsAt(std::string_view path) const override;
+    // ReadFailed when a path cannot be resolved.
+    [[nodiscard]] static Result<KeptFiles> Of(const std::string& root, const GYO::Engine::Asset::Content& content,
+                                              std::span<const std::string> contentPaths);
+
+    // ReplacesKeptFile when target resolves to one of the kept files, other than the file of an asset whose id is in
+    // ownIds; ReadFailed when target cannot be resolved.
+    [[nodiscard]] Result<void> Refuse(const std::string& target, std::span<const std::string> ownIds) const;
 
 private:
-    std::map<std::string, std::vector<GYO::Engine::Asset::AssetId>, std::less<>> ids_;
+    struct Kept final {
+        std::string resolved;
+        std::string path; // as given, for the error
+        std::string id;   // the asset's whose file it is; empty for the others
+    };
+    std::vector<Kept> kept_;
+};
+
+// The catalog entries at each content path, over the catalogs read (two when two entries name one file).
+class CatalogIndex final {
+public:
+    explicit CatalogIndex(const GYO::Engine::Asset::Content& content);
+    [[nodiscard]] std::span<const GYO::Engine::Asset::CatalogEntry* const> At(std::string_view path) const;
+
+private:
+    std::map<std::string, std::vector<const GYO::Engine::Asset::CatalogEntry*>, std::less<>> entries_;
 };
 
 // The entry with that id in any catalog, or null.

@@ -14,14 +14,15 @@ enum class ErrorCode : std::uint8_t {
     WriteFailed,         // a file could not be written or replaced, or did not read back as written
     InvalidCatalog,      // the content root's content.json or a catalog breaks the catalog's rules
     InvalidRegistration, // the id, type, path, settings or catalog cannot be registered in that content
-    InvalidImport,       // the file is not what its type's loader reads, or would replace a file it may not
+    InvalidImport,       // the file is not what its type's loader reads
+    ReplacesKeptFile,    // a write would replace content.json, a catalog, the build manifest, a build's source or
+                         // another asset's file
     InvalidManifest,     // asset_build.json is not a build manifest this version reads
     InvalidDocument,     // a build's source document is not one its converter reads
     NoConverter,         // no converter takes that source's schema and version with those outputs
     InvalidReference,    // a path in a source names no registered asset of the type it needs
     GameRule,            // a value the output's format does not take
     CatalogMismatch,     // the manifest and the catalog say different things about an output
-    OutOfDate,           // check: the outputs or the catalog are not what a build would make
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
@@ -31,13 +32,13 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::InvalidCatalog: return "InvalidCatalog";
     case ErrorCode::InvalidRegistration: return "InvalidRegistration";
     case ErrorCode::InvalidImport: return "InvalidImport";
+    case ErrorCode::ReplacesKeptFile: return "ReplacesKeptFile";
     case ErrorCode::InvalidManifest: return "InvalidManifest";
     case ErrorCode::InvalidDocument: return "InvalidDocument";
     case ErrorCode::NoConverter: return "NoConverter";
     case ErrorCode::InvalidReference: return "InvalidReference";
     case ErrorCode::GameRule: return "GameRule";
     case ErrorCode::CatalogMismatch: return "CatalogMismatch";
-    case ErrorCode::OutOfDate: return "OutOfDate";
     }
     return "Unknown";
 }

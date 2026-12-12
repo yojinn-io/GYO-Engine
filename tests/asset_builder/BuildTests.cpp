@@ -106,13 +106,6 @@ constexpr std::string_view kExpectedEventSounds =
     "    \"magazine_in\": { \"sound_asset_id\": \"game.audio.a\", \"sync_seconds\": 0.33, \"gain\": 0.8, \"group\": \"effects\" },\n"
     "    \"shoot\": { \"sound_asset_id\": \"game.audio.b\", \"gain\": 1.0, \"group\": \"ui\" }\n  }\n}\n";
 
-std::string Replaced(std::string text, const std::string_view from, const std::string_view to) {
-    const std::size_t at = text.find(from);
-    REQUIRE(at != std::string::npos);
-    text.replace(at, from.size(), to);
-    return text;
-}
-
 struct Fixture final {
     fs::path root;
     std::string clip;
@@ -141,15 +134,6 @@ struct Fixture final {
         return std::move(content).value();
     }
 };
-
-const Asset::CatalogEntry* Entry(const Asset::Content& content, const std::string& id) {
-    for (const Asset::Catalog& catalog : content.catalogs) {
-        for (const Asset::CatalogEntry& entry : catalog.assets) {
-            if (entry.id.Text() == id) return &entry;
-        }
-    }
-    return nullptr;
-}
 
 // The refusal of a build, which writes nothing; check refuses the same way.
 Error Refusal(const Fixture& fixture) {
@@ -305,6 +289,9 @@ TEST_CASE("AB-5: a parameter the converter does not take, or one it needs, is th
     const Fixture fixture("parameters");
     SUBCASE("missing") { fixture.Edit("asset_build.json", "\"sound_settings\": \"audio/sfx.json\"", ""); }
     SUBCASE("unknown") { fixture.Edit("asset_build.json", "\"sound_settings\": \"audio/sfx.json\"", "\"sound_settings\": \"audio/sfx.json\", \"x\": \"y\""); }
+    SUBCASE("sound settings outside the content root") {
+        fixture.Edit("asset_build.json", "\"sound_settings\": \"audio/sfx.json\"", "\"sound_settings\": \"../sfx.json\"");
+    }
     CHECK(Refusal(fixture).code == ErrorCode::InvalidManifest);
 }
 
@@ -336,11 +323,20 @@ TEST_CASE("AB-5: an event sound the game does not take is refused, with no value
     SUBCASE("a gain above 4") { fixture.Edit(path, "\"gain\": 0.8", "\"gain\": 4.5"); }
     SUBCASE("no group") { fixture.Edit(path, ", \"group\": \"ui\"", ""); }
     SUBCASE("a group the sound settings do not have") { fixture.Edit(path, "\"group\": \"ui\"", "\"group\": \"music\""); }
-    SUBCASE("sound settings without groups") { WriteText(fixture.root / "audio/sfx.json", R"({"version": 7})"); }
     SUBCASE("sync seconds no float holds") { fixture.Edit(path, "\"sync_seconds\": 0.33", "\"sync_seconds\": 1e300"); }
     const Error error = Refusal(fixture);
     CHECK(error.code == ErrorCode::GameRule);
     CHECK(error.detail.find("weapons/w/w.model_events.json: sounds.") == 0);
+}
+
+TEST_CASE("AB-5: sound settings without groups take any group, as the game reads none of the event sounds then") {
+    const Fixture fixture("no-groups");
+    WriteText(fixture.root / "audio/sfx.json", R"({"version": 7})");
+    fixture.Edit("weapons/w/w.model_events.json", "\"group\": \"ui\"", "\"group\": \"music\"");
+    REQUIRE(Build(fixture.Request()).has_value());
+    // A group is still required: the format has one, and the game reads it once the settings have groups.
+    fixture.Edit("weapons/w/w.model_events.json", ", \"group\": \"music\"", "");
+    CHECK(Refusal(fixture).code == ErrorCode::GameRule);
 }
 
 TEST_CASE("AB-5: a gain of 4 is the game's and is kept as written") {
@@ -369,16 +365,30 @@ TEST_CASE("AB-5: the manifest and the catalog disagreeing is refused and the cat
     CHECK(error.detail.find("game.anim_events") != std::string::npos);
 }
 
-TEST_CASE("AB-5: an output that would replace a catalog or another asset's file is refused") {
+TEST_CASE("AB-5: an output that would replace a catalog, a build's source or another asset's file is refused") {
     const Fixture fixture("kept");
-    SUBCASE("a catalog") { fixture.Edit("asset_build.json", "\"weapons/w/w.anim_events.json\"", "\"asset_catalog.json\""); }
+    std::string output = "asset_catalog.json";
+    SUBCASE("a catalog") {}
     SUBCASE("another asset's file by another spelling") {
         std::error_code error;
         fs::create_directory_symlink(fixture.root / "audio", fixture.root / "sounds", error);
-        if (error) return;
-        fixture.Edit("asset_build.json", "\"weapons/w/w.anim_events.json\"", "\"sounds/a.wav\"");
+        if (error) {
+            MESSAGE("skipped: no symbolic link here (" << error.message() << ")");
+            return;
+        }
+        output = "sounds/a.wav";
     }
-    CHECK(Refusal(fixture).code == ErrorCode::InvalidImport);
+    SUBCASE("a build's source by another spelling") {
+        std::error_code error;
+        fs::create_directory_symlink(fixture.root / "weapons/w", fixture.root / "alias", error);
+        if (error) {
+            MESSAGE("skipped: no symbolic link here (" << error.message() << ")");
+            return;
+        }
+        output = "alias/w.model_events.json";
+    }
+    fixture.Edit("asset_build.json", "\"weapons/w/w.anim_events.json\"", "\"" + output + "\"");
+    CHECK(Refusal(fixture).code == ErrorCode::ReplacesKeptFile);
 }
 
 TEST_CASE("AB-5: one build refused writes no other build's outputs") {
@@ -445,7 +455,10 @@ TEST_CASE("AB-6: check is up to date after a build and names every difference af
 
 #ifndef _WIN32
 TEST_CASE("AB-DI3: a write that fails part way names what it wrote, and building again completes it") {
-    if (geteuid() == 0) return; // permissions do not stop the superuser
+    if (geteuid() == 0) {
+        MESSAGE("skipped: permissions do not stop the superuser");
+        return;
+    }
     const Fixture fixture("io");
     // The outputs' folder can be written, the content root (the catalog's folder) cannot.
     fs::create_directories(fixture.root / "weapons/w");

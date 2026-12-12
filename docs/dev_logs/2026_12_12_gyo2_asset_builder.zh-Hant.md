@@ -65,4 +65,64 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 
 - 本機（macOS arm64）：`cmake --preset dev -B build/target/_build/ab9 -DGYO_GAMES= -DGYO_TOOLS=asset_builder -DBUILD_TESTING=ON`，建置成功（警告只有第三方 dxc 的連結器重複庫），`ctest -R asset_builder` 2／2 過（`gyo_asset_builder_tests`、`.cli`），`ctest -N -R alignment` 0 個，`build.ninja` 裡沒有 `object_fps_pvp`。證據 `ab9-no-game.log`。
 
-（以下待補：設計審查、純淨 Code Review、L1。）
+## 第 8 步：設計審查與純淨 Code Review
+
+- 設計審查：Opus／high，唯讀，範圍 `4fd9d66de..4878ffe20`，結論 blocker 0、should 2、nit 12（證據 `design-review-step8.md`）。
+- 純淨 Code Review：Fable／high（機制級別：新工具的內容寫入與遊戲規則），只給範圍，16 項（證據 `pure-code-review-step8.md`）。
+- 兩份重疊的合併處理；下面以設計審查的 S／N、純淨審查的 P（編號照報告）標。
+
+### 採用（已改）
+
+- **S1／P4 引用直接解析**：`ConvertInput::Reference` 不再借 `LoadContext`（原本為了它的模板參數在工具裡特化 Engine 的型別名、拿路徑當 id）；改成 `ResolveReferencePath` 加一次建好的路徑索引（`CatalogIndex`，所有 build 共用），找恰好一個項目再查型別。
+- **P1（部分）／N3 轉換器的輸出**：輸出以角色回傳（`ConvertedOutput{role, text}`），不靠陣列順序；登記的型別放進 `OutputFormat`（轉換器的知識），`Reconcile` 從選到的轉換器讀；`ModelEventsConverter` 的宣告移到 `converters/ModelEvents.hpp`。
+- **S2／P2-B 遊戲規則**：(1) 聲音設定沒有 `groups` 時，改照遊戲：不查鍵（見〈改判定〉）。(2) 對齊測試 (b) 擴成四條規則的表：增益 4.5、`sync_seconds` 1e300、沒有 `group`、不認得的 `group`，每條 AssetBuilder 回 `GameRule`、遊戲讀不出；邊界增益 4 兩邊都收。訊息的上限由常數 `kGameMaxGain` 組，不另寫字面值。
+- **P3 寫入共用**：`Import` 與 `Build` 各寫一遍的「計畫登記 → 讀 catalog → 編輯 → 預期內容」與「寫檔 → 寫 catalog → 讀回」收成 `ContentWrite.{hpp,cpp}` 的 `PlanCatalogEdits`、`WriteContent`；N4（`plan.catalog` 在迴圈裡覆寫）隨之消失：每個 catalog 一份編輯。
+- **P5／N7 `check` 的不一致是資料**：`asset.check` 一律回覆，資料 `{"up_to_date", "missing", "different", "unregistered"}`；CLI 看資料，不一致時回 4（同 voxel 的 `verify_map`）。錯誤碼 `OutOfDate` 拿掉。
+- **P6／N5／N8 不可覆寫的檔**：`KeptFiles::Of` 一次算出受保護的檔（`content.json`、`asset_build.json`、catalog、清單的所有 `source`、已登記的檔），每個輸出只比對；新的錯誤碼 `ReplacesKeptFile`（原本 build 借 `InvalidImport`）。清單的 `source` 原本沒保護，現在有（突變 `tools-ab-source-not-kept`）。
+- **N6**：`params.sound_settings` 必須是內容路徑，否則 `InvalidManifest`（突變 `tools-ab-sound-settings-outside`）。
+- **P9（部分）**：輸出的 role／format／version／type 放成常數，各處引用同一個。
+- **P10**：`FileCache` 只存位元組；模型的快取移進 model_events 轉換器（只有它讀模型）。
+- **P11**：`Editor::status_` 移到視窗（`EditorWindowState::status`）；`Editor` 沒有訊息了，失敗只經 `Result`。突變 `audio-editor-failure-writes-status` 隨之撤除（性質變成結構上不可能）。
+- **P12**：副檔名判斷收成 `detail::Extension`（`ClassifyPath`、輸出的檢查共用）；輸出接受 `WavLoader::kFormats` 裡的任何一種（原本只認 `front()`），對話框的篩選取自同一常數。`\` 在所有平台都當分隔符，照舊（作者可能把 Windows 路徑貼進專案檔）。
+- **P13 dither 種子**：改成來源的檔名（見〈改判定〉）。沒有照建議做成明確欄位：欄位要進專案檔與 CLI，而唯一的需求是「預覽＝匯出、同一來源到哪都一樣」，檔名已滿足。
+- **P14（部分）**：`audio.export` 帶 path 而失敗時，專案的輸出還原（突變 `tools-audio-export-path-kept-on-failure`）；輸出沒選時「Export again」停用；`kVersion2` 常數；`operator==` 改 `= default`（`ExportRequest`、`AudioProject`）。
+- **P16（部分）**：`Entry`、`Replaced` 收進 `TestSupport.hpp`；symlink 建不起來、以 root 執行的略過改成 `MESSAGE` 說明（不再無聲 return）。
+- **Loaders**：格式錯誤的訊息列出 `kFormats` 的全部。
+- **N12d**：audio_editor 對 `GYO::Asset` 改 PRIVATE（公開標頭已不用它）。
+- **N1、N12a～c 突變目錄**：`tools-ab-unregistered-ref-accepted` 的 `what` 寫明影響面（共用索引，AB-4 的正常建置也失敗）；`audio-open-*` 兩個的 `expect` 指到守那個決定的斷言；`partial-write`、`catalog-before-outputs` 的 `guards` 加 `asset-builder AB-DI3`，`manifest-catalog-mismatch-updated` 加 `AB-DI6`。
+
+### 不採用（交使用者在合併前核准頁看）
+
+- **P2-A 規則做成資料**（遊戲出一份規則檔，工具與遊戲都讀）：推翻 Q-AB-1／AB-DI2 的選擇，不在這張卡判。
+- **P7 Registration 的手寫 JSON 掃描**、**P9 的 Writer 公開原文數字**：要改 Engine 的 json，另案。
+- **P8 兩個工具共用 CLI 骨架與檔案存取**：跨工具的 shell 模組，另一張卡。
+- **P1 非 JSON 的來源與二進位輸出**：宣告的範圍外（AB-core 只有 model_events）。
+- **P15 其他命名與字面值**（format 三義、exit code 字面值、`OperationForCommand` 兩份清單等）、**Loaders 的錯誤碼參數**、**`Quoted` 的重複**（兩處的錯誤碼不同）：不改，理由同上或收益太小。
+- **P14 視窗先夾再丟掉結果**（`EditorWindow.cpp` 的拖曳）：夾過的值一定在範圍內，`SetTrim`／`SetGain` 不會失敗，丟掉結果是對的。
+- **P16 對齊測試寫死出貨的 id 與路徑**：對齊測試本來就對出貨內容比對，換內容就該改測試。
+
+### 寫進紀錄的項目
+
+- **N9（卡片判 7）**：宣告第 4.5 節說 `check` 列出 catalog「缺或指錯」；實作裡「指錯」（id 指別的路徑、型別不是 `text`）和 `build` 一樣是 `CatalogMismatch` 錯誤，不在 `check` 的清單。理由：指錯要人決定改清單還是改 catalog（AB-DI6），不是「重跑 build 會好」的那種不一致。CLI 的結束碼一樣是 4。
+- **N11**：所有 build 對照開始時讀到的 catalog；某一筆的來源引用另一筆的輸出時要跑兩次。AB-core 的 model_events 只引用 FBX／WAV，不會發生；AB-items 的子宣告判要不要 build 之間的順序或依賴（Bevy `process_dependencies`、Godot 的匯入順序）。
+- **N2**：上面〈突變〉的「修正後重跑相關的 10 個」裡，`tools-audio-project-version` 的重跑沒留 log；設計審查把它套到當時的程式實跑重現 killed（`ProjectTests.cpp:104`），這一輪的 audio 全量重跑也包含它（下面）。
+
+## 改判定（第 8 步）
+
+1. **沒有 `groups` 的聲音設定**：`BuildTests` 的子案例由「拒絕（`GameRule`）」改成「建置成功；缺 `group` 仍是 `GameRule`」，案例名改成「sound settings without groups take any group…」。守的性質：AssetBuilder 接受的，遊戲也接受（不比遊戲嚴、也不比遊戲鬆）。緩的面：不再在建置時抓「忘了寫 groups」；遊戲那時跳過所有事件聲音並警告（`ClientWorld.cpp` 的讀法），作者在遊戲的 log 看得到。締的面：無。緩掉的性質沒有別的判定守（遊戲自己的警告不是測試），這是刻意的：比遊戲嚴會讓工具拒絕遊戲能跑的內容。突變 `tools-ab-no-groups-refused` 守新判定。
+2. **`check` 的不一致由錯誤改成資料**：`OperationsTests` `[ab-ops-check]` 由「回 `OutOfDate`、detail 有清單」改成「回覆的資料有三個清單、`up_to_date` false，文字逐行列出」；CLI 的結束碼 4 不變（`gyo_asset_builder.cli`）。守的性質（`check` 說出哪裡不一致、不寫檔、CLI 回 4）不變。
+3. **dither 種子由輸出的檔名改成來源的檔名**（推翻卡片判 1）：`ExportTests` 的案例改成「同一來源寫到兩個不同名字的輸出位元組相同；來源換資料夾相同、換名字不同」；`PreviewTests` 的預覽改用 `SourceDitherSeed`。守的性質：同樣的輸入到哪裡都是同樣的位元組，預覽等於匯出（原本輸出沒選時預覽用空字串的種子，和之後的匯出不同）。緩的面：同一來源匯出成兩個名字，位元組相同（原本不同；沒有需求依賴它）。突變 `tools-audio-dither-seed-path` 改指來源。
+4. **`OperationsTests` `[audio-ops-errors]`**：拿掉「失敗不改 `Status()`」（`Editor` 沒有 `Status()` 了），加「帶 path 的匯出失敗時，專案的輸出不變」。
+5. **audio_editor 的輸出副檔名**（卡片判 5 的放寬）：由「`.wav`」改成「`WavLoader::kFormats` 的任一個」；現在 `kFormats` 只有 `wav`，判定實際不變。
+
+## 突變（第 8 步）
+
+- 兩份目錄全量重跑（程式大幅改寫，`find` 多數換了位置）：asset_builder 30／33、audio_editor 38／38 killed（證據 `mutations-round3-*.log`）。
+- 沒殺的三個，都是目錄的問題，判定不變：
+  - `tools-ab-overwrite-catalog` wrong_failure：共用的 `WriteContent` 寫完讀回，所以把 catalog 從受保護的檔拿掉後，匯入仍被擋下（`WriteFailed`），但檔已寫了。被破壞的性質是「拒絕時什麼都不寫」，`expect` 改指 `Snapshot` 那條斷言，`what` 寫明。
+  - `tools-ab-manifest-catalog-mismatch-updated` build_failed：`replace` 裡的 `kOutputType` 已改成轉換器給的型別，跟著改。
+  - `tools-ab-source-not-kept` no_case：案例名含逗號，被執行器當成兩個模式；`cases` 改成逗號之前的前綴。
+- 修正後重跑這三個：3／3 killed（`mutations-round4-asset_builder.log`）。
+- 本機（macOS arm64）：`gyo_asset_builder_tests` 50 案例 2782 斷言、`gyo_audio_editor_tests` 35 案例 9582 斷言全過；`ctest -R "audio_editor|asset_builder"` 5／5；`-DGYO_GAMES=object_fps_pvp` 的 `gyo_asset_builder.alignment` 過。
+
+（以下待補：L1。）

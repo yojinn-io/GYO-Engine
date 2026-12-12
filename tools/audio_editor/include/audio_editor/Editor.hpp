@@ -39,8 +39,8 @@ enum class DialogPurpose : std::uint8_t {
 
 // The editor's state behind its window, without Dear ImGui: the project, the source it names, the preview, what each
 // file dialog asks for, and whether something is unsaved. The window draws it and calls these; a test calls them
-// directly. What can fail returns its error and changes no message: Status() is the message the caller last set
-// (the window sets each operation's reply or error).
+// directly. What can fail returns its error; telling the operator is the caller's (the window shows each operation's
+// reply or error).
 class Editor final {
 public:
     explicit Editor(PreviewPlayer player);
@@ -104,8 +104,6 @@ public:
     [[nodiscard]] std::size_t PlayedFrames() const noexcept { return playedFrames_; }
     [[nodiscard]] const std::optional<std::size_t>& LastSaturated() const noexcept { return lastSaturated_; }
     // The message for the operator, as the caller last set it.
-    [[nodiscard]] const std::string& Status() const noexcept { return status_; }
-    void SetStatus(std::string status) { status_ = std::move(status); }
 
 private:
     void Saved();
@@ -124,7 +122,6 @@ private:
     std::size_t playedFrames_{};
     std::optional<std::size_t> lastSaturated_;
 
-    std::string status_ = "Open a WAV or a project from the File menu.";
 };
 
 } // namespace audio_editor

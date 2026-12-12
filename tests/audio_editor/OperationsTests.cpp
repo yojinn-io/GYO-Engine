@@ -146,7 +146,6 @@ TEST_CASE("[audio-ops-errors] the Editor's failures are its errors, passed on by
     WriteText(root / "bad.wav", "not a wav");
     const OperationTable table = MakeOperationTable();
     Editor editor = Silent();
-    editor.SetStatus("before");
 
     const auto unknown = editor.Open("notes.txt");
     REQUIRE_FALSE(unknown.has_value());
@@ -174,8 +173,9 @@ TEST_CASE("[audio-ops-errors] the Editor's failures are its errors, passed on by
     REQUIRE_FALSE(exported.has_value());
     CHECK(exported.error().code == ErrorCode::InvalidOutput); // no output chosen
     CHECK(HandlerError(table, editor, "audio.export", "{}").code == ErrorCode::InvalidOutput);
-    // A failure is the caller's to tell: the Editor's message stays as the caller set it.
-    CHECK(editor.Status() == "before");
+    // An export to a path that fails keeps the project's output as it was.
+    CHECK(HandlerError(table, editor, "audio.export", R"({"path":"clip.ogg"})").code == ErrorCode::InvalidOutput);
+    CHECK(editor.Project().request.outputPath.empty());
 
     // Trimming needs a source and a trim within it; the shell refuses a gain outside the Editor's range before the
     // handler runs.

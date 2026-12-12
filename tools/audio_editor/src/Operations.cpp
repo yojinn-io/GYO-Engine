@@ -139,9 +139,17 @@ Reply SaveProject(Editor& editor, const Shell::Arguments& arguments) {
 }
 
 Reply Export(Editor& editor, const Shell::Arguments& arguments) {
-    if (arguments.Has("path")) editor.SetOutput(std::string(arguments.String("path")));
+    // A path given becomes the project's output once the clip is written there; a failed export keeps the old one.
+    std::optional<std::string> previous;
+    if (arguments.Has("path")) {
+        previous = editor.Project().request.outputPath;
+        editor.SetOutput(std::string(arguments.String("path")));
+    }
     auto exported = editor.Export();
-    if (!exported) return Base::Err(std::move(exported).error());
+    if (!exported) {
+        if (previous) editor.SetOutput(std::move(*previous));
+        return Base::Err(std::move(exported).error());
+    }
     const ExportReport& report = *exported;
     return Answer("Wrote " + report.outputPath + ": " + std::to_string(report.frames) + " frames, saturated " +
                       std::to_string(report.saturated) + ". AssetBuilder's import brings it into a game's content.",

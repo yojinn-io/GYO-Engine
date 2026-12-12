@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/asset/Catalog.hpp"
+
 #include "doctest/doctest.h"
 
 #include <cstddef>
@@ -9,6 +11,7 @@
 #include <iterator>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -56,6 +59,24 @@ inline std::filesystem::path WorkDirectory(const std::string& name) {
     std::filesystem::remove_all(path);
     std::filesystem::create_directories(path);
     return path;
+}
+
+// The text with the first `from` replaced by `to`; `from` must be there.
+inline std::string Replaced(std::string text, const std::string_view from, const std::string_view to) {
+    const std::size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), to);
+    return text;
+}
+
+// The entry with that id in any catalog, or null.
+inline const GYO::Engine::Asset::CatalogEntry* Entry(const GYO::Engine::Asset::Content& content, const std::string& id) {
+    for (const GYO::Engine::Asset::Catalog& catalog : content.catalogs) {
+        for (const GYO::Engine::Asset::CatalogEntry& entry : catalog.assets) {
+            if (entry.id.Text() == id) return &entry;
+        }
+    }
+    return nullptr;
 }
 
 // A content root: content.json listing the catalogs in order, each written as given.

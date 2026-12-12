@@ -8,6 +8,7 @@
 add_library(gyo_asset_builder_core STATIC
     src/Build.cpp
     src/ContentAccess.cpp
+    src/ContentWrite.cpp
     src/Converter.cpp
     src/converters/ModelEvents.cpp
     src/FileAccess.cpp

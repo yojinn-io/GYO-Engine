@@ -18,30 +18,24 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 
-// The last name of a path, either separator.
-std::string_view FileName(const std::string_view path) noexcept {
-    const std::size_t slash = path.find_last_of("/\\");
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
+namespace Audio = GYO::Engine::Audio;
 
-// The name ends in ".wav", in any case: what the sound loader takes (WavLoader::kFormats).
-bool IsWavName(const std::string_view name) {
-    const std::size_t dot = name.rfind('.');
-    if (dot == std::string_view::npos) return false;
-    std::string extension(name.substr(dot + 1));
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return extension == GYO::Engine::Audio::WavLoader::kFormats.front();
+// The path's extension is one the sound loader takes (WavLoader::kFormats), in any case.
+bool IsSoundName(const std::string_view path) {
+    const std::string extension = detail::Extension(path);
+    return std::find(Audio::WavLoader::kFormats.begin(), Audio::WavLoader::kFormats.end(), extension) !=
+           Audio::WavLoader::kFormats.end();
 }
 
 } // namespace
 
-std::uint64_t OutputDitherSeed(const std::string_view outputPath) noexcept { return DitherSeed(FileName(outputPath)); }
+std::uint64_t SourceDitherSeed(const std::string_view sourcePath) noexcept { return DitherSeed(detail::FileName(sourcePath)); }
 
 Result<ExportReport> ExportSound(const ExportRequest& request) {
     if (request.outputPath.empty()) return Base::Err(Error::Make(ErrorCode::InvalidOutput, "no output file is chosen"));
-    if (!IsWavName(FileName(request.outputPath))) {
-        return Base::Err(Error::Make(ErrorCode::InvalidOutput, "the clip's file does not end in .wav", request.outputPath));
+    if (!IsSoundName(request.outputPath)) {
+        return Base::Err(Error::Make(ErrorCode::InvalidOutput, "the clip's file is not named as the sound loader reads it",
+                                     request.outputPath));
     }
     auto output = detail::Resolved(request.outputPath);
     if (!output) return Base::Err(std::move(output).error());
@@ -59,7 +53,7 @@ Result<ExportReport> ExportSound(const ExportRequest& request) {
         error.detail = request.sourcePath;
         return Base::Err(std::move(error));
     }
-    auto rendered = RenderClip(*decoded, request.settings, OutputDitherSeed(request.outputPath));
+    auto rendered = RenderClip(*decoded, request.settings, SourceDitherSeed(request.sourcePath));
     if (!rendered) return Base::Err(std::move(rendered).error());
     const ConvertedClip& clip = *rendered;
 

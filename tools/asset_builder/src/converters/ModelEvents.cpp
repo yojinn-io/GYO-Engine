@@ -2,12 +2,14 @@
 // gyo.event_sounds version 2. The document's own rules are the model viewer's, read again here; the outputs' members
 // and the values the game takes are the game's (its event sounds reader and the clip it plays), kept here and held
 // equal to the game's by the alignment test.
-#include "Converter.hpp"
+#include "ModelEvents.hpp"
 
 #include "Loaders.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Clip.hpp"
+#include "engine/asset/ContentPath.hpp"
+#include "engine/asset/TextLoader.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/model/ModelData.hpp"
 
@@ -15,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -31,12 +34,16 @@ namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 namespace Model = GYO::Engine::Model;
 
-constexpr std::array<OutputFormat, 2> kOutputs{{{"anim_events", "gyo.anim_events", 2}, {"event_sounds", "gyo.event_sounds", 2}}};
-// The game's sound settings: the file whose groups an event sound's group must be one of.
-constexpr std::array<std::string_view, 1> kParameters{"sound_settings"};
+// The game reads both outputs as text.
+constexpr OutputFormat kAnimEvents{"anim_events", "gyo.anim_events", 2, Asset::TextLoader::kTypeName};
+constexpr OutputFormat kEventSounds{"event_sounds", "gyo.event_sounds", 2, Asset::TextLoader::kTypeName};
+constexpr std::array<OutputFormat, 2> kOutputs{kAnimEvents, kEventSounds};
+// The game's sound settings (a content path): the file whose groups an event sound's group must be one of.
+constexpr std::string_view kSoundSettings = "sound_settings";
+constexpr std::array<std::string_view, 1> kParameters{kSoundSettings};
 
-// The highest gain the game's event sounds take (its reader's range).
-constexpr float kGameMaxGain = 4.0F;
+// The highest gain the game's event sounds take (its reader's range [0, 4]).
+constexpr int kGameMaxGain = 4;
 
 // A number with the text it was written as: the outputs carry the text, the checks use the value.
 struct Number final {
@@ -240,37 +247,43 @@ Result<Document> ReadDocument(const Json::Value root) {
 
 // ---- The game's rules ----
 
-// The group names of the game's sound settings: the keys of its "groups" (none written: no group).
-Result<std::set<std::string, std::less<>>> GroupsOf(ConvertInput& input) {
-    const std::string& path = *input.build.Parameter("sound_settings");
+using Groups = std::set<std::string, std::less<>>;
+
+// The group names of the game's sound settings: the keys of its "groups"; none when it has no groups section (the game
+// then sounds none of a weapon's event sounds and reads none of them, so their groups are not checked).
+Result<std::optional<Groups>> GroupsOf(ConvertInput& input) {
+    const std::string& path = *input.build.Parameter(kSoundSettings);
+    const std::string where = "params." + std::string(kSoundSettings) + ": " + path;
+    if (!Asset::IsRelativeContentPath(path)) {
+        return Base::Err(Error::Make(ErrorCode::InvalidManifest, "not a relative content path", where));
+    }
     auto bytes = input.files.Read(path);
     if (!bytes) return Base::Err(std::move(bytes).error());
     auto document = Json::Parse(AsText(*bytes));
-    const std::string where = "params.sound_settings: " + path;
     if (!document) return Base::Err(Invalid("the sound settings are not JSON", where));
     const auto root = document->Root().AsObject();
     if (!root) return Base::Err(Invalid("the sound settings are not an object", where));
-    std::set<std::string, std::less<>> groups;
-    if (const std::optional<Json::Value> value = root->Find("groups")) {
-        const auto object = value->AsObject();
-        if (!object) return Base::Err(Invalid("the sound settings' groups are not an object", where));
-        for (const Json::Member member : *object) groups.emplace(member.key);
-    }
-    return groups;
+    const std::optional<Json::Value> value = root->Find("groups");
+    if (!value) return std::optional<Groups>();
+    const auto object = value->AsObject();
+    if (!object) return Base::Err(Invalid("the sound settings' groups are not an object", where));
+    Groups groups;
+    for (const Json::Member member : *object) groups.emplace(member.key);
+    return std::optional<Groups>(std::move(groups));
 }
 
 // The checks of an event sound the game's reader makes, on the values as it reads them (float).
-Result<void> CheckGameSound(const EventSound& sound, const std::set<std::string, std::less<>>& groups,
-                            const std::string& where) {
+Result<void> CheckGameSound(const EventSound& sound, const std::optional<Groups>& groups, const std::string& where) {
     const auto gain = static_cast<float>(sound.gain.value);
-    if (!(gain >= 0.0F && gain <= kGameMaxGain)) {
-        return Base::Err(Refused("the game takes gains in [0, 4]", At(where, "gain") + ": " + sound.gain.text));
+    if (!(gain >= 0.0F && gain <= static_cast<float>(kGameMaxGain))) {
+        return Base::Err(Refused("the game takes gains in [0, " + std::to_string(kGameMaxGain) + "]",
+                                 At(where, "gain") + ": " + sound.gain.text));
     }
     if (sound.syncSeconds && !std::isfinite(static_cast<float>(sound.syncSeconds->value))) {
         return Base::Err(Refused("the game reads sync seconds as a finite float", At(where, "sync_seconds")));
     }
     if (!sound.group) return Base::Err(Refused("the game needs a group", At(where, "group")));
-    if (!groups.contains(*sound.group)) {
+    if (groups && !groups->contains(*sound.group)) {
         return Base::Err(Refused("not a group of the sound settings", At(where, "group") + ": " + *sound.group));
     }
     return {};
@@ -284,6 +297,11 @@ Result<std::string> Quoted(const std::string_view text) {
     writer.String(text);
     if (auto done = writer.Finish(); !done) return Base::Err(Invalid("cannot be written as JSON", std::string(text)));
     return out;
+}
+
+// The first members of an output: its schema and version (both names plain JSON strings).
+std::string Head(const OutputFormat& format) {
+    return "{\n  \"schema\": \"" + std::string(format.format) + "\",\n  \"version\": " + std::to_string(format.version);
 }
 
 struct Line final {
@@ -300,7 +318,7 @@ struct Line final {
 };
 
 Result<std::string> AnimEventsText(const Document& document, const std::vector<std::string>& modelIds) {
-    std::string text = "{\n  \"schema\": \"gyo.anim_events\",\n  \"version\": 2,\n  \"clips\": [";
+    std::string text = Head(kAnimEvents) + ",\n  \"clips\": [";
     for (std::size_t c = 0; c < document.clips.size(); ++c) {
         const ClipEvents& clip = document.clips[c];
         auto id = Quoted(modelIds[c]);
@@ -325,8 +343,7 @@ Result<std::string> EventSoundsText(const Document& document, const std::vector<
                                     const std::string& animationEventsId) {
     auto animationEvents = Quoted(animationEventsId);
     if (!animationEvents) return Base::Err(std::move(animationEvents).error());
-    std::string text = "{\n  \"schema\": \"gyo.event_sounds\",\n  \"version\": 2,\n  \"animation_events_asset_id\": " +
-                       *animationEvents + ",\n  \"events\": {";
+    std::string text = Head(kEventSounds) + ",\n  \"animation_events_asset_id\": " + *animationEvents + ",\n  \"events\": {";
     for (std::size_t s = 0; s < document.sounds.size(); ++s) {
         const EventSound& sound = document.sounds[s];
         auto event = Quoted(sound.event);
@@ -346,9 +363,10 @@ Result<std::string> EventSoundsText(const Document& document, const std::vector<
     return text;
 }
 
-Result<std::vector<std::string>> Convert(ConvertInput& input) {
+Result<std::vector<ConvertedOutput>> Convert(ConvertInput& input) {
     auto document = ReadDocument(input.source.Root());
     if (!document) return Base::Err(std::move(document).error());
+    std::map<std::string, Model::ModelData, std::less<>> models; // by content path: a model several clips name, loaded once
 
     // Every clip's model: registered as a model, loading under its settings, with the clip, the events in its length.
     std::vector<std::string> modelIds;
@@ -357,11 +375,18 @@ Result<std::vector<std::string>> Convert(ConvertInput& input) {
         const std::string where = At("clips", c);
         auto entry = input.Reference<Model::ModelData>(clip.model, At(where, "model"));
         if (!entry) return Base::Err(std::move(entry).error());
-        auto model = input.files.Model(**entry);
-        if (!model) return Base::Err(std::move(model).error());
-        const std::optional<std::uint32_t> index = (*model)->FindClip(clip.clip);
+        auto found = models.find((*entry)->path);
+        if (found == models.end()) {
+            auto bytes = input.files.Read((*entry)->path);
+            if (!bytes) return Base::Err(std::move(bytes).error());
+            auto model = LoadModel(**entry, *bytes, ErrorCode::InvalidReference);
+            if (!model) return Base::Err(std::move(model).error());
+            found = models.emplace((*entry)->path, std::move(model).value()).first;
+        }
+        const Model::ModelData& model = found->second;
+        const std::optional<std::uint32_t> index = model.FindClip(clip.clip);
         if (!index) return Base::Err(Invalid("the model has no such clip", At(where, "clip") + ": " + clip.clip));
-        const double duration = (*model)->clips[*index].duration;
+        const double duration = model.clips[*index].duration;
         for (std::size_t e = 0; e < clip.events.size(); ++e) {
             if (clip.events[e].seconds.value > duration) {
                 return Base::Err(Invalid("after the clip's end (" + std::to_string(duration) + " s)",
@@ -390,9 +415,12 @@ Result<std::vector<std::string>> Convert(ConvertInput& input) {
 
     auto animEvents = AnimEventsText(*document, modelIds);
     if (!animEvents) return Base::Err(std::move(animEvents).error());
-    auto eventSounds = EventSoundsText(*document, soundIds, input.build.Output("anim_events")->id);
+    auto eventSounds = EventSoundsText(*document, soundIds, input.build.Output(kAnimEvents.role)->id);
     if (!eventSounds) return Base::Err(std::move(eventSounds).error());
-    return std::vector<std::string>{std::move(animEvents).value(), std::move(eventSounds).value()};
+    std::vector<ConvertedOutput> outputs;
+    outputs.push_back({kAnimEvents.role, std::move(animEvents).value()});
+    outputs.push_back({kEventSounds.role, std::move(eventSounds).value()});
+    return outputs;
 }
 
 } // namespace

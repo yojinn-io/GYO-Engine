@@ -1,5 +1,5 @@
 // AssetBuilder's operations (tools/asset_builder/include/asset_builder/Operations.hpp): a call through the table does
-// what the function does, its failures are the function's errors, check out of date is OutOfDate, and every
+// what the function does, its failures are the function's errors, check out of date is data, and every
 // operation's arguments have a JSON Schema.
 #include "TestSupport.hpp"
 
@@ -76,14 +76,15 @@ TEST_CASE("[ab-ops-import] asset.import imports, and says what it did as text an
     CHECK(refused.error().code == ErrorCode::InvalidRegistration);
 }
 
-TEST_CASE("[ab-ops-check] asset.check is up to date, or OutOfDate naming what a build would change") {
+TEST_CASE("[ab-ops-check] asset.check answers up to date, or what a build would change") {
     const auto root = Content("check");
     const std::string arguments = "{\"content\":" + Quoted(Utf8(root)) + "}";
     const auto stale = Call("asset.check", arguments);
-    REQUIRE_FALSE(stale.has_value());
-    CHECK(stale.error().code == ErrorCode::OutOfDate);
-    CHECK(stale.error().detail == "missing e.anim_events.json\nmissing e.event_sounds.json\n"
-                                  "unregistered game.anim_events.e\nunregistered game.event_sounds.e");
+    REQUIRE(stale.has_value());
+    CHECK(stale->text == "missing e.anim_events.json\nmissing e.event_sounds.json\n"
+                         "unregistered game.anim_events.e\nunregistered game.event_sounds.e\n");
+    CHECK(stale->data == R"({"up_to_date":false,"missing":["e.anim_events.json","e.event_sounds.json"],"different":[],)"
+                         R"("unregistered":["game.anim_events.e","game.event_sounds.e"]})");
     const auto built = Call("asset.build", arguments);
     REQUIRE(built.has_value());
     CHECK(built->text == "wrote e.anim_events.json\nwrote e.event_sounds.json\nwrote asset_catalog.json\n"
@@ -91,6 +92,7 @@ TEST_CASE("[ab-ops-check] asset.check is up to date, or OutOfDate naming what a 
     const auto clean = Call("asset.check", arguments);
     REQUIRE(clean.has_value());
     CHECK(clean->text == "up to date\n");
+    CHECK(clean->data == R"({"up_to_date":true,"missing":[],"different":[],"unregistered":[]})");
 
     const auto missing = Call("asset.check", "{\"content\":" + Quoted(Utf8(root / "nothing")) + "}");
     REQUIRE_FALSE(missing.has_value());

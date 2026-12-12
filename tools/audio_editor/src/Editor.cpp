@@ -6,6 +6,7 @@
 
 #include "FileAccess.hpp"
 
+#include "engine/audio/WavLoader.hpp"
 #include "engine/base/Error.hpp"
 
 #include <algorithm>
@@ -18,17 +19,13 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace Time = GYO::Engine::Time;
+namespace Audio = GYO::Engine::Audio;
 namespace Window = GYO::Engine::Window;
 
 } // namespace
 
 PathKind ClassifyPath(const std::string_view path) {
-    const std::size_t dot = path.rfind('.');
-    if (dot == std::string_view::npos) return PathKind::Unknown;
-    std::string extension(path.substr(dot + 1));
-    for (char& c : extension) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
+    const std::string extension = detail::Extension(path);
     if (extension == "json") return PathKind::Project;
     if (extension == "wav" || extension == "wave") return PathKind::Source;
     return PathKind::Unknown;
@@ -129,7 +126,7 @@ Window::ShowFileDialog Editor::DialogFor(const DialogPurpose purpose) const {
         break;
     case DialogPurpose::Output:
         request.kind = Window::FileDialogKind::SaveFile;
-        request.filters = {{"WAV", {"wav"}}};
+        request.filters = {{"WAV", {Audio::WavLoader::kFormats.begin(), Audio::WavLoader::kFormats.end()}}};
         request.defaultLocation = project_.request.outputPath;
         break;
     }
@@ -185,7 +182,7 @@ std::uint64_t Editor::TrimEnd() const noexcept {
 
 Result<void> Editor::Play(const Time::TimePoint at) {
     if (!source_) return {};
-    auto clip = RenderClip(*source_, project_.request.settings, OutputDitherSeed(project_.request.outputPath));
+    auto clip = RenderClip(*source_, project_.request.settings, SourceDitherSeed(project_.request.sourcePath));
     if (!clip) return Base::Err(std::move(clip).error());
     lastSaturated_ = clip->saturated;
     playedTrimStart_ = project_.request.settings.trimStart;

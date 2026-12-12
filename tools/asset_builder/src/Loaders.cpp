@@ -22,8 +22,9 @@ template <class Loader>
 Result<void> CheckFormat(const Asset::CatalogEntry& entry, const ErrorCode code) {
     const std::string format = Asset::EffectiveFormat(entry);
     if (std::find(Loader::kFormats.begin(), Loader::kFormats.end(), format) == Loader::kFormats.end()) {
-        return Base::Err(Error::Make(code, "a " + std::string(Loader::kTypeName) + " is ." + std::string(Loader::kFormats.front()),
-                                     entry.path));
+        std::string formats;
+        for (const std::string_view each : Loader::kFormats) formats += (formats.empty() ? "." : " or .") + std::string(each);
+        return Base::Err(Error::Make(code, "a " + std::string(Loader::kTypeName) + " is " + formats, entry.path));
     }
     return {};
 }

@@ -72,13 +72,6 @@ ErrorCode Refusal(const std::string_view text, const RegistrationRequest& reques
     return Refusal(ContentOf({{"catalog.json", std::string(text)}}), request);
 }
 
-std::string Replaced(std::string text, const std::string_view from, const std::string_view to) {
-    const std::size_t at = text.find(from);
-    REQUIRE(at != std::string::npos);
-    text.replace(at, from.size(), to);
-    return text;
-}
-
 } // namespace
 
 TEST_CASE("C2: a new entry follows the last one and every other byte stays") {

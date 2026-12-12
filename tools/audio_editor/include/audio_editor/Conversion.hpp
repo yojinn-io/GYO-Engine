@@ -28,7 +28,7 @@ struct QuantizedSamples final {
 // so the sequence does not depend on the platform.
 [[nodiscard]] QuantizedSamples Quantize(const std::vector<std::vector<double>>& planes, std::uint64_t seed);
 
-// The dither seed of a name (an output's file name, OutputDitherSeed): one name always gets the same noise.
+// The dither seed of a name (a source's file name, SourceDitherSeed): one name always gets the same noise.
 [[nodiscard]] std::uint64_t DitherSeed(std::string_view name) noexcept;
 
 // A clip in the format the audio Module plays (engine/audio/Clip.hpp): GYO::Engine::Audio::kSampleRate, PCM16.

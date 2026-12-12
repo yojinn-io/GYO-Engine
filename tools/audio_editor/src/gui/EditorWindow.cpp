@@ -65,6 +65,8 @@ struct EditorWindowState final {
     OperationTable operations = MakeOperationTable();
     TW::DialogBook<DialogPurpose> dialogs;
     float volume = 0.8F;
+    // What the operator reads under the window: what the last call did, or its error.
+    std::string status = "Open a WAV or a project from the File menu.";
 };
 
 std::string Format(const char* format, const double value) {
@@ -79,21 +81,18 @@ void LogRefused(const std::string_view name, const Shell::ShellFailure& failure)
 }
 
 // The menu's, the buttons' and the dialogs' calls. The operator reads what the operation did, or its error, in the
-// Editor's Status(), which the window sets; arguments the window cannot write, or a call the shell refuses, are the
-// window's mistake, logged.
-void Run(const OperationTable& table, Editor& editor, const std::string_view name,
-         const Shell::ShellResult<std::string>& arguments) {
+// window's status; arguments the window cannot write, or a call the shell refuses, are the window's mistake, logged.
+void Run(EditorWindowState& state, const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
     if (!arguments) return LogRefused(name, arguments.error());
-    const auto called = table.CallText(editor, name, *arguments);
+    const auto called = state.operations.CallText(*state.editor, name, *arguments);
     if (!called) return LogRefused(name, called.error());
-    if (!*called) return editor.SetStatus(std::string(name) + " failed: " + Base::Describe(called->error()));
-    editor.SetStatus((*called)->text);
+    state.status = *called ? (*called)->text : std::string(name) + " failed: " + Base::Describe(called->error());
 }
 
 // The preview: a render that fails is told.
-void Play(Editor& editor) {
-    if (auto played = editor.Play(Time::Now()); !played) {
-        editor.SetStatus("Cannot render: " + Base::Describe(played.error()));
+void Play(EditorWindowState& state) {
+    if (auto played = state.editor->Play(Time::Now()); !played) {
+        state.status = "Cannot render: " + Base::Describe(played.error());
     }
 }
 
@@ -126,13 +125,13 @@ public:
             DrawExport();
             ImGui::Separator();
             TW::DrawDialogWaiting(state_.dialogs);
-            ImGui::TextWrapped("%s", editor_.Status().c_str());
+            ImGui::TextWrapped("%s", state_.status.c_str());
         }
         ImGui::End();
         // Space plays from the start, unless a text field takes the typing or a popup (the close prompt) is open.
         if (!ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
             ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-            Play(editor_);
+            Play(state_);
         }
     }
 
@@ -145,7 +144,7 @@ private:
             if (ImGui::MenuItem("Open WAV...")) Ask(DialogPurpose::OpenSource);
             if (ImGui::MenuItem("Open Project...")) Ask(DialogPurpose::OpenProject);
             if (ImGui::MenuItem("Save Project", nullptr, false, !editor_.ProjectPath().empty())) {
-                Run(state_.operations, editor_, "audio.save_project", PathArgument(editor_.ProjectPath()));
+                Run(state_, "audio.save_project", PathArgument(editor_.ProjectPath()));
             }
             if (ImGui::MenuItem("Save Project As...")) Ask(DialogPurpose::SaveProject);
             ImGui::Separator();
@@ -273,7 +272,7 @@ private:
             static_cast<void>(editor_.SetTrim(start, end));
         }
         if (ImGui::Button("Whole source")) {
-            Run(state_.operations, editor_, "audio.set_trim", Shell::ObjectText([&](Json::Writer& writer) {
+            Run(state_, "audio.set_trim", Shell::ObjectText([&](Json::Writer& writer) {
                     writer.Key("start");
                     writer.Uint(0);
                     writer.Key("end");
@@ -288,7 +287,7 @@ private:
             static_cast<void>(editor_.SetGain(std::clamp(gain, minDb, maxDb)));
         }
         ImGui::SameLine();
-        if (ImGui::Button("0 dB")) Run(state_.operations, editor_, "audio.set_gain", std::string(R"({"gain_db":0})"));
+        if (ImGui::Button("0 dB")) Run(state_, "audio.set_gain", std::string(R"({"gain_db":0})"));
         if (editor_.LastSaturated()) {
             ImGui::Text("Last render: %zu samples clamped at full scale", *editor_.LastSaturated());
         }
@@ -297,7 +296,7 @@ private:
     void DrawPreview() {
         ImGui::SeparatorText("Preview");
         ImGui::BeginDisabled(!editor_.Source());
-        if (ImGui::Button("Play")) Play(editor_);
+        if (ImGui::Button("Play")) Play(state_);
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Stop")) editor_.Stop(Time::Now());
@@ -328,9 +327,9 @@ private:
         ImGui::BeginDisabled(!editor_.Source());
         if (ImGui::Button("Export...")) Ask(DialogPurpose::Output);
         ImGui::SameLine();
-        if (ImGui::Button("Export again") && !output.empty()) {
-            Run(state_.operations, editor_, "audio.export", std::string("{}"));
-        }
+        ImGui::BeginDisabled(output.empty());
+        if (ImGui::Button("Export again")) Run(state_, "audio.export", std::string("{}"));
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::TextDisabled("Writes the clip; the source is only read. AssetBuilder's import brings it into a game.");
@@ -352,10 +351,10 @@ K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W:
         const auto answer = s.dialogs.Take(*result);
         if (!answer) continue;
         if (answer->outcome == W::FileDialogOutcome::Failed) {
-            editor.SetStatus("The system dialog failed" + (answer->error.empty() ? std::string() : ": " + answer->error));
+            s.status = "The system dialog failed" + (answer->error.empty() ? std::string() : ": " + answer->error);
         }
         if (answer->outcome == W::FileDialogOutcome::Chosen) {
-            Run(s.operations, editor, OperationForDialog(answer->purpose), PathArgument(answer->path));
+            Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path));
         }
     }
     editor.Update(Time::Now());
@@ -421,7 +420,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             EditorWindowState state;
             state.editor = std::make_unique<Editor>(PreviewPlayer(std::move(submitter), mixer));
             state.editor->SetVolume(state.volume);
-            if (!file.empty()) Run(state.operations, *state.editor, "audio.open", PathArgument(file));
+            if (!file.empty()) Run(state, "audio.open", PathArgument(file));
             w.SetResource(std::move(state));
             return {};
         });

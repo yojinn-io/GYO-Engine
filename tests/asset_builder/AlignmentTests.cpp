@@ -13,6 +13,7 @@
 
 #include <array>
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -91,10 +92,7 @@ struct Fixture final {
     }
     void EditExample(const std::string_view from, const std::string_view to) const {
         const fs::path path = root / (std::string(kViewmodel) + "viewmodel.model_events.json");
-        std::string text = ReadText(path);
-        const std::size_t at = text.find(from);
-        REQUIRE(at != std::string::npos);
-        WriteText(path, text.replace(at, from.size(), to));
+        WriteText(path, Replaced(ReadText(path), from, to));
     }
 };
 
@@ -125,10 +123,7 @@ std::optional<Game::EventSound> Read(const std::string& text, const std::string_
 
 // The shipped event sounds with one value of one event replaced.
 std::string ShippedWith(const std::string_view from, const std::string_view to) {
-    std::string text = Shipped("viewmodel.event_sounds.json");
-    const std::size_t at = text.find(from);
-    REQUIRE(at != std::string::npos);
-    return text.replace(at, from.size(), to);
+    return Replaced(Shipped("viewmodel.event_sounds.json"), from, to);
 }
 
 } // namespace
@@ -153,7 +148,8 @@ TEST_CASE("AB-7 (a): the example's outputs read as the shipped files do") {
     CHECK(Compact(ours_text) == Compact(shipped));
 }
 
-TEST_CASE("AB-7 (b): a game rule AssetBuilder refuses, the game refuses as well") {
+TEST_CASE("AB-7 (b): every game rule AssetBuilder refuses, the game refuses as well") {
+    // One value of magazine_in, as the example writes it and as the shipped file does.
     struct Rule final {
         const char* name;
         std::string_view inExample;
@@ -161,10 +157,16 @@ TEST_CASE("AB-7 (b): a game rule AssetBuilder refuses, the game refuses as well"
         std::string_view inShipped;
         std::string_view inShippedAs;
     };
-    for (const Rule& rule :
-         {Rule{"a gain above 4", "\"gain\": 0.8", "\"gain\": 4.5", "\"gain\": 0.8", "\"gain\": 4.5"},
-          Rule{"a group the settings do not have", "\"group\": \"effects\"\n    },\n    \"shoot\"",
-               "\"group\": \"no_such_group\"\n    },\n    \"shoot\"", "\"group\": \"effects\" },", "\"group\": \"no_such_group\" },"}}) {
+    const std::initializer_list<Rule> rules{
+        {"a gain above 4", "\"gain\": 0.8", "\"gain\": 4.5", "\"gain\": 0.8", "\"gain\": 4.5"},
+        {"sync seconds no float holds", "\"sync_seconds\": 0.33", "\"sync_seconds\": 1e300", "\"sync_seconds\": 0.33",
+         "\"sync_seconds\": 1e300"},
+        {"no group", "\"gain\": 0.8,\n      \"group\": \"effects\"", "\"gain\": 0.8", "\"gain\": 0.8, \"group\": \"effects\" },",
+         "\"gain\": 0.8 },"},
+        {"a group the settings do not have", "\"group\": \"effects\"\n    },\n    \"shoot\"",
+         "\"group\": \"no_such_group\"\n    },\n    \"shoot\"", "\"group\": \"effects\" },", "\"group\": \"no_such_group\" },"},
+    };
+    for (const Rule& rule : rules) {
         CAPTURE(rule.name);
         const Fixture fixture("refused");
         fixture.EditExample(rule.inExample, rule.inExampleAs);

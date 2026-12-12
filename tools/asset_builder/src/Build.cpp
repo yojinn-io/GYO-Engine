@@ -5,11 +5,12 @@
 
 #include "ContentAccess.hpp"
 #include "Converter.hpp"
+#include "ContentWrite.hpp"
 #include "FileAccess.hpp"
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/ContentPath.hpp"
-#include "engine/asset/TextLoader.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/json/Document.hpp"
 
 #include <algorithm>
@@ -25,9 +26,6 @@ namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
-// The type an output is registered as: the game reads these files as text.
-constexpr std::string_view kOutputType = Asset::TextLoader::kTypeName;
-
 struct PlannedOutput final {
     std::string path; // the output's content path (the manifest it came from does not outlive the plan's making)
     std::string text;
@@ -37,20 +35,11 @@ struct Plan final {
     Asset::Content content;
     std::vector<PlannedOutput> outputs;
     std::vector<RegistrationRequest> registrations;
-    std::size_t catalog{};   // the catalog the registrations go to
-    std::string catalogText; // its text, and the text after the registrations (when there are any)
-    std::string editedCatalogText;
-    Asset::Content planned;
+    detail::CatalogPlan catalogs;
 };
 
 Error Mismatch(std::string message, std::string detail) {
     return Error::Make(ErrorCode::CatalogMismatch, std::move(message), std::move(detail));
-}
-
-std::string Join(const std::vector<std::string>& paths) {
-    std::string text;
-    for (const std::string& path : paths) text += (text.empty() ? "" : ", ") + path;
-    return text.empty() ? "nothing" : text;
 }
 
 std::string Describe(const BuildEntry& build) {
@@ -94,10 +83,21 @@ Result<void> CheckParameters(const detail::Converter& converter, const BuildEntr
     return {};
 }
 
+struct Converted final {
+    const detail::Converter* converter{};
+    std::vector<detail::ConvertedOutput> outputs;
+
+    // The text of the output of that role: a converter makes each of its outputs once.
+    [[nodiscard]] std::string Take(const std::string_view role) {
+        const auto found = std::find_if(outputs.begin(), outputs.end(),
+                                        [&](const detail::ConvertedOutput& output) { return output.role == role; });
+        GYO_ASSERT(found != outputs.end());
+        return std::move(found->text);
+    }
+};
+
 // The source document, its converter run on it.
-Result<std::vector<std::string>> Convert(const BuildEntry& build, const Asset::Content& content,
-                                         const detail::CatalogPathIndex& paths, detail::FileCache& files,
-                                         const detail::Converter*& chosen) {
+Result<Converted> Convert(const BuildEntry& build, const detail::CatalogIndex& index, detail::FileCache& files) {
     auto bytes = files.Read(build.source);
     if (!bytes) return Base::Err(std::move(bytes).error());
     auto document = Json::Parse(detail::AsText(*bytes));
@@ -120,39 +120,38 @@ Result<std::vector<std::string>> Convert(const BuildEntry& build, const Asset::C
     auto converter = ConverterFor(*schema, *version, build);
     if (!converter) return Base::Err(std::move(converter).error());
     if (auto checked = CheckParameters(**converter, build); !checked) return Base::Err(std::move(checked).error());
-    chosen = *converter;
-    detail::ConvertInput input{content, paths, build, *document, files};
-    auto texts = (*converter)->convert(input);
-    if (!texts) {
-        Error error = std::move(texts).error();
+    detail::ConvertInput input{index, build, *document, files};
+    auto outputs = (*converter)->convert(input);
+    if (!outputs) {
+        Error error = std::move(outputs).error();
         error.detail = build.source + ": " + error.detail;
         return Base::Err(std::move(error));
     }
-    return texts;
+    return Converted{*converter, std::move(outputs).value()};
 }
 
 // The output against the catalogs: nothing to do, a registration to make, or a refusal.
-Result<std::optional<RegistrationRequest>> Reconcile(const BuildOutput& output, const Asset::Content& content,
-                                                     const detail::CatalogPathIndex& paths) {
-    for (const Asset::AssetId& id : paths.IdsAt(output.path)) {
-        if (id.Text() != output.id) {
+Result<std::optional<RegistrationRequest>> Reconcile(const BuildOutput& output, const std::string_view type,
+                                                     const Asset::Content& content, const detail::CatalogIndex& index) {
+    for (const Asset::CatalogEntry* entry : index.At(output.path)) {
+        if (entry->id.Text() != output.id) {
             return Base::Err(Mismatch("the manifest and the catalog disagree: the path is registered under another id",
-                                      "manifest: " + output.id + " at " + output.path + "; catalog: " + id.Text() +
+                                      "manifest: " + output.id + " at " + output.path + "; catalog: " + entry->id.Text() +
                                           " at " + output.path));
         }
     }
     const Asset::CatalogEntry* entry = detail::FindEntry(content, output.id);
     if (entry == nullptr) {
-        return std::optional<RegistrationRequest>(RegistrationRequest{output.id, std::string(kOutputType), output.path});
+        return std::optional<RegistrationRequest>(RegistrationRequest{output.id, std::string(type), output.path});
     }
     if (entry->path != output.path) {
         return Base::Err(Mismatch("the manifest and the catalog disagree: the id is registered at another path",
                                   "manifest: " + output.id + " at " + output.path + "; catalog: " + output.id + " at " +
                                       entry->path));
     }
-    if (entry->type != kOutputType) {
+    if (entry->type != type) {
         return Base::Err(Mismatch("the manifest and the catalog disagree: the id is registered as another type",
-                                  "catalog: " + output.id + " is " + entry->type + ", an output is " + std::string(kOutputType)));
+                                  "catalog: " + output.id + " is " + entry->type + ", the output is " + std::string(type)));
     }
     return std::optional<RegistrationRequest>();
 }
@@ -178,43 +177,32 @@ Result<Plan> MakePlan(const BuildRequest& request) {
 
     Plan plan;
     plan.content = std::move(content).value();
-    const detail::CatalogPathIndex paths(plan.content);
+    const detail::CatalogIndex index(plan.content);
+    // Every build's source is kept, the ones not built this time too.
+    std::vector<std::string> sources;
+    for (const BuildEntry& build : manifest->builds) sources.push_back(build.source);
+    auto kept = detail::KeptFiles::Of(request.contentRoot, plan.content, sources);
+    if (!kept) return Base::Err(std::move(kept).error());
     detail::FileCache files(request.contentRoot);
     for (const BuildEntry* build : builds) {
-        const detail::Converter* converter = nullptr;
-        auto texts = Convert(*build, plan.content, paths, files, converter);
-        if (!texts) return Base::Err(std::move(texts).error());
-        for (std::size_t index = 0; index < converter->outputs.size(); ++index) {
-            const BuildOutput* output = build->Output(converter->outputs[index].role);
-            auto registration = Reconcile(*output, plan.content, paths);
+        auto converted = Convert(*build, index, files);
+        if (!converted) return Base::Err(std::move(converted).error());
+        for (const detail::OutputFormat& format : converted->converter->outputs) {
+            const BuildOutput* output = build->Output(format.role);
+            auto registration = Reconcile(*output, format.type, plan.content, index);
             if (!registration) return Base::Err(std::move(registration).error());
             if (*registration) plan.registrations.push_back(std::move(**registration));
             const std::array<std::string, 1> own{output->id};
-            if (auto kept = detail::RefuseKeptFile(request.contentRoot, plan.content,
-                                                   Asset::JoinContentRoot(request.contentRoot, output->path), own,
-                                                   ErrorCode::InvalidImport);
-                !kept) {
-                return Base::Err(std::move(kept).error());
+            if (auto refused = kept->Refuse(Asset::JoinContentRoot(request.contentRoot, output->path), own); !refused) {
+                return Base::Err(std::move(refused).error());
             }
-            plan.outputs.push_back({output->path, std::move((*texts)[index])});
+            plan.outputs.push_back({output->path, converted->Take(format.role)});
         }
     }
 
-    plan.planned = plan.content;
-    if (!plan.registrations.empty()) {
-        for (const RegistrationRequest& registration : plan.registrations) {
-            auto planned = PlanRegistration(plan.content, registration);
-            if (!planned) return Base::Err(std::move(planned).error());
-            plan.catalog = planned->catalog;
-        }
-        auto text = detail::ReadCatalogText(request.contentRoot, plan.content, plan.catalog);
-        if (!text) return Base::Err(std::move(text).error());
-        plan.catalogText = std::move(text).value();
-        auto edited = EditCatalogText(plan.catalogText, plan.registrations);
-        if (!edited) return Base::Err(std::move(edited).error());
-        plan.editedCatalogText = std::move(edited).value();
-        plan.planned.catalogs[plan.catalog] = PlannedCatalog(plan.content.catalogs[plan.catalog], plan.registrations);
-    }
+    auto catalogs = detail::PlanCatalogEdits(request.contentRoot, plan.content, plan.registrations);
+    if (!catalogs) return Base::Err(std::move(catalogs).error());
+    plan.catalogs = std::move(catalogs).value();
     return plan;
 }
 
@@ -239,46 +227,21 @@ Result<BuildReport> Build(const BuildRequest& request) {
     if (!plan) return Base::Err(std::move(plan).error());
 
     BuildReport report;
-    const auto failed = [&](Error error) {
-        error.detail += "; written before it: " + Join(report.written);
-        return Base::Err(std::move(error));
-    };
+    std::vector<detail::FileWrite> files;
     for (const PlannedOutput& planned : plan->outputs) {
-        const std::string path = Asset::JoinContentRoot(request.contentRoot, planned.path);
-        auto existing = Existing(path);
-        if (!existing) return failed(std::move(existing).error());
+        auto existing = Existing(Asset::JoinContentRoot(request.contentRoot, planned.path));
+        if (!existing) return Base::Err(std::move(existing).error());
         if (Same(*existing, planned.text)) {
             report.unchanged.push_back(planned.path);
-            continue;
-        }
-        if (auto written = detail::WriteFileReplacing(path, detail::AsBytes(planned.text)); !written) {
-            return failed(std::move(written).error());
-        }
-        report.written.push_back(planned.path);
-    }
-    if (!plan->registrations.empty()) {
-        const std::string& name = plan->content.manifest.catalogs[plan->catalog];
-        if (auto written = detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, name),
-                                                      detail::AsBytes(plan->editedCatalogText));
-            !written) {
-            return failed(std::move(written).error());
-        }
-        report.written.push_back(name);
-        for (const RegistrationRequest& registration : plan->registrations) report.registered.push_back(registration.id);
-    }
-
-    // What was written must read back as planned.
-    auto reread = detail::ReadContentRoot(request.contentRoot);
-    if (!reread || *reread != plan->planned) {
-        return Base::Err(Error::Make(ErrorCode::WriteFailed, "the content root does not read back as written",
-                                     "written: " + Join(report.written)));
-    }
-    for (const PlannedOutput& planned : plan->outputs) {
-        auto bytes = detail::ReadFile(Asset::JoinContentRoot(request.contentRoot, planned.path));
-        if (!bytes || detail::AsText(*bytes) != planned.text) {
-            return Base::Err(Error::Make(ErrorCode::WriteFailed, "an output does not read back as written", planned.path));
+        } else {
+            files.push_back({planned.path, detail::AsBytes(planned.text)});
         }
     }
+    auto written = detail::WriteContent(request.contentRoot, plan->content, files, plan->catalogs.edits,
+                                        plan->catalogs.planned);
+    if (!written) return Base::Err(std::move(written).error());
+    report.written = std::move(written).value();
+    for (const RegistrationRequest& registration : plan->registrations) report.registered.push_back(registration.id);
     return report;
 }
 

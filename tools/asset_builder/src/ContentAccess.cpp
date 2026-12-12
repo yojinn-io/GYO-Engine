@@ -48,40 +48,53 @@ Result<std::string> ReadCatalogText(const std::string& root, const Asset::Conten
     return text;
 }
 
-Result<void> RefuseKeptFile(const std::string& root, const Asset::Content& content, const std::string& target,
-                            const std::span<const std::string> ownIds, const ErrorCode code) {
-    std::vector<std::string> kept{Asset::JoinContentRoot(root, Asset::kContentManifestName),
-                                  Asset::JoinContentRoot(root, kManifestName)};
-    for (const std::string& name : content.manifest.catalogs) kept.push_back(Asset::JoinContentRoot(root, name));
-    for (const Asset::Catalog& catalog : content.catalogs) {
-        for (const Asset::CatalogEntry& entry : catalog.assets) {
-            if (std::find(ownIds.begin(), ownIds.end(), entry.id.Text()) == ownIds.end()) {
-                kept.push_back(Asset::JoinContentRoot(root, entry.path));
-            }
-        }
-    }
-    auto resolvedTarget = Resolved(target);
-    if (!resolvedTarget) return Base::Err(std::move(resolvedTarget).error());
-    for (const std::string& path : kept) {
+Result<KeptFiles> KeptFiles::Of(const std::string& root, const Asset::Content& content,
+                                const std::span<const std::string> contentPaths) {
+    KeptFiles files;
+    const auto keep = [&](const std::string_view contentPath, std::string id) -> Result<void> {
+        std::string path = Asset::JoinContentRoot(root, contentPath);
         auto resolved = Resolved(path);
         if (!resolved) return Base::Err(std::move(resolved).error());
-        if (*resolved == *resolvedTarget) {
-            return Base::Err(Error::Make(code, "would replace content.json, a catalog, the build manifest or another asset's file",
-                                         target + " is " + path));
+        files.kept_.push_back({std::move(resolved).value(), std::move(path), std::move(id)});
+        return {};
+    };
+    std::vector<std::string_view> named{Asset::kContentManifestName, kManifestName};
+    named.insert(named.end(), content.manifest.catalogs.begin(), content.manifest.catalogs.end());
+    named.insert(named.end(), contentPaths.begin(), contentPaths.end());
+    for (const std::string_view path : named) {
+        if (auto kept = keep(path, {}); !kept) return Base::Err(std::move(kept).error());
+    }
+    for (const Asset::Catalog& catalog : content.catalogs) {
+        for (const Asset::CatalogEntry& entry : catalog.assets) {
+            if (auto kept = keep(entry.path, entry.id.Text()); !kept) return Base::Err(std::move(kept).error());
         }
+    }
+    return files;
+}
+
+Result<void> KeptFiles::Refuse(const std::string& target, const std::span<const std::string> ownIds) const {
+    auto resolved = Resolved(target);
+    if (!resolved) return Base::Err(std::move(resolved).error());
+    for (const Kept& kept : kept_) {
+        if (kept.resolved != *resolved) continue;
+        if (!kept.id.empty() && std::find(ownIds.begin(), ownIds.end(), kept.id) != ownIds.end()) continue;
+        return Base::Err(Error::Make(ErrorCode::ReplacesKeptFile,
+                                     "would replace content.json, a catalog, the build manifest, a build's source or "
+                                     "another asset's file",
+                                     target + " is " + kept.path));
     }
     return {};
 }
 
-CatalogPathIndex::CatalogPathIndex(const Asset::Content& content) {
+CatalogIndex::CatalogIndex(const Asset::Content& content) {
     for (const Asset::Catalog& catalog : content.catalogs) {
-        for (const Asset::CatalogEntry& entry : catalog.assets) ids_[entry.path].push_back(entry.id);
+        for (const Asset::CatalogEntry& entry : catalog.assets) entries_[entry.path].push_back(&entry);
     }
 }
 
-std::span<const Asset::AssetId> CatalogPathIndex::IdsAt(const std::string_view path) const {
-    const auto found = ids_.find(path);
-    if (found == ids_.end()) return {};
+std::span<const Asset::CatalogEntry* const> CatalogIndex::At(const std::string_view path) const {
+    const auto found = entries_.find(path);
+    if (found == entries_.end()) return {};
     return found->second;
 }
 

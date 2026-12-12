@@ -15,7 +15,8 @@ struct Session final {};
 using OperationTable = GYO::Engine::Shell::OperationTable<Session, Error>;
 
 // asset.import, asset.build and asset.check. Reply::text is what the command line prints; Reply::data is a JSON
-// object. asset.check answers OutOfDate, naming what differs, when a build would change anything.
+// object. asset.check answers whether a build would change anything: up_to_date, and the outputs missing, the outputs
+// different and the ids unregistered.
 void AddOperations(OperationTable& table);
 
 // The table with every operation.

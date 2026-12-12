@@ -111,15 +111,15 @@ Reply CheckContent(Session&, const Shell::Arguments& arguments) {
     auto checked = Check(BuildRequestOf(arguments));
     if (!checked) return Base::Err(std::move(checked).error());
     const CheckReport& report = *checked;
-    if (!report.UpToDate()) {
-        std::string detail = Lines("missing", report.missing) + Lines("differs", report.different) +
-                             Lines("unregistered", report.unregistered);
-        detail.pop_back(); // the last line's end
-        return Base::Err(Error::Make(ErrorCode::OutOfDate, "a build would change the content", std::move(detail)));
-    }
-    return Answer("up to date\n", [&](Json::Writer& writer) {
+    std::string text = report.UpToDate() ? "up to date\n"
+                                         : Lines("missing", report.missing) + Lines("differs", report.different) +
+                                               Lines("unregistered", report.unregistered);
+    return Answer(std::move(text), [&](Json::Writer& writer) {
         writer.Key("up_to_date");
-        writer.Bool(true);
+        writer.Bool(report.UpToDate());
+        Strings(writer, "missing", report.missing);
+        Strings(writer, "different", report.different);
+        Strings(writer, "unregistered", report.unregistered);
     });
 }
 

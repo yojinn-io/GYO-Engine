@@ -1,5 +1,6 @@
 #include "asset_builder/Operations.hpp"
 
+#include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
 #include "engine/shell/CommandLine.hpp"
 
@@ -50,8 +51,18 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
+// Whether asset.check's data says up_to_date false (a build would change something).
+bool OutOfDate(const std::string& data) {
+    const auto document = GYO::Engine::Json::Parse(data);
+    if (!document) return false;
+    const auto object = document->Root().AsObject();
+    if (!object) return false;
+    const auto upToDate = object->Find("up_to_date");
+    return upToDate && upToDate->AsBool() && !*upToDate->AsBool();
+}
+
 // A command: its words through the operation's parameters, then the call. Usage (2) when the words do not fit; the
-// operation's own error by ExitCode; its text on stdout.
+// operation's own error by ExitCode; its text on stdout, or check's out-of-date content on stderr with 4.
 int Command(const std::string_view operation, const std::span<const std::string> words) {
     const OperationTable table = MakeOperationTable();
     const GYO::Engine::Shell::OperationInfo* info = table.Find(operation);
@@ -61,7 +72,12 @@ int Command(const std::string_view operation, const std::span<const std::string>
     auto called = table.CallText(session, operation, *arguments);
     if (!called) return Usage(Base::Describe(called.error()));
     if (!*called) return Fail(called->error());
-    std::cout << (*called)->text;
+    const auto& reply = **called;
+    if (operation == "asset.check" && OutOfDate(reply.data)) {
+        std::cerr << reply.text;
+        return 4;
+    }
+    std::cout << reply.text;
     return 0;
 }
 

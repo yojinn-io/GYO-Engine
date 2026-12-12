@@ -83,7 +83,7 @@ TEST_CASE("The preview plays the bytes export writes") {
 
         auto source = DecodeWav(ReadBytes(kReference / (std::string(name) + ".wav")));
         REQUIRE(source.has_value());
-        auto clip = RenderClip(*source, request.settings, OutputDitherSeed(request.outputPath));
+        auto clip = RenderClip(*source, request.settings, SourceDitherSeed(request.sourcePath));
         REQUIRE(clip.has_value());
         CHECK(clip->samples == written);
 
