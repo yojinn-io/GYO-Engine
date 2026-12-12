@@ -198,3 +198,14 @@ Q2～Q5 改了 P1 的語意，前一輪的審查沒看過，所以再審一次�
 本機全建置沒有警告，`ctest -L cpu` **293／293 通過**（`ctest-cpu-3.txt`）。
 
 Linux 主機的完整重跑（`fe5ab5607`，83 條）在這些修正之前開始，目錄已過時，中途停掉並清掉容器與 volume，改在新的 HEAD 重跑。
+
+### Linux 主機的完整重跑（`b3b1db06a`）
+
+`container_run.py`（`docker --context gyo-linux`，g++-14、6 段）`plan --scope changed-files --base b2bb05446`，89 條（P1 49、World 端 31、其他目錄 9）：**VALID，88/89 killed**，survived 0、wrong_failure 0、stale 0。唯一的 build_failed 是已知的 `ei-not-default`（base 就如此，〈後續小事〉第 216 列，#462 的後續）。證據 `build/evidence/v8-arch-gyo2-picking-p2/p2-review2/summary.txt`；跑完已 `clean`。
+
+## L1 第四次（`b3b1db06a`，run 48936698262）
+
+- 第一次（attempt 1）：windows-x64、macos-arm64 綠；linux-x64 紅，`ctest` 319 個中只有 `object_fps_pvp.client.4` 失敗：`ClientTests.cpp:7670` `[pvp-depart-shot-plays]`，120 幀內離場過場沒有開始播。object_fps_pvp 沒有用 `picking`／`world_picking`，本分支（merge-base `b2bb05446`）也沒有改 `games/`、`tests/object_fps_pvp`、ECS；同一個 base 的第三次 L1 三平台綠。本機 `core` preset 不含 object_fps_pvp，本機沒跑。log 存在 `build/evidence/v8-arch-gyo2-picking-p2/l1-48936698262-linux-attempt1.log`。
+- 只重跑失敗的 job（attempt 2）：**linux-x64 綠，CI gate success**。三平台綠。
+- 這條測試在 Linux 偶發失敗，原因沒追（不在本卡）；交主會話判斷要不要記。
+- 前一個 run 48934065291（`fe5ab5607`）在審查修正後已被取代，取消。
