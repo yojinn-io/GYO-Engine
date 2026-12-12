@@ -280,9 +280,9 @@
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
 └─ 更後面
-   ├─ 待開卡：AssetBuilder｜資產的導入、二進制化 build、catalog 登記；接手 audio_editor 的寫 catalog（搬過去或拿掉）。工具中唯一碰 catalog 的（`-1212-t3-tools-no-catalog-d1`，使用者 2026-12-12）；觸發：`v8-arch-gyo2-asset-processing`（批次表〈後續小事〉asset 處理那一列）開卡時一起看，或使用者說開
+   ├─ 待開卡：AssetBuilder｜資產的導入、二進制化 build、catalog 登記；解析各工具的中間文件、轉成遊戲用的資料（id 化、遊戲格式；`-1212-t3-model-viewer-intermediate-doc`）；接手 audio_editor 的寫 catalog（搬過去或拿掉）。工具中唯一碰 catalog 的（`-1212-t3-tools-no-catalog-d1`，使用者 2026-12-12）；觸發：`v8-arch-gyo2-asset-processing`（批次表〈後續小事〉asset 處理那一列）開卡時一起看，或使用者說開
    ├─ 場景編輯器｜使用者 2026-12-11「工具上再加一個場景編輯器。」；範圍、和 voxel_map_editor／ui_editor 的分界、排在哪裡都未定，未開卡（`-1211-scene-editor-added`）
-   └─ 物品資料庫（item.json 整份紀錄）的編輯器｜**2026-12-12 動工前核准**（「任務卡」物品編輯器 local_0f541509，PR #502，`-1212-502-item-editor-scope-and-start`；先做 S1、S1′、S2〔不靠 shell〕，#497 沒合併就停）；原構想：改物品名等顯示資料（`item.json`），經資料契約交接；前置：卡 1 #473 的物品資訊資料化完成（`-1210-473-item-names-and-item-editor`）
+   └─ 物品資料庫的編輯器｜**2026-12-12 改方向**：輸出自己的中間文件、匯入交 AssetBuilder（`-1212-502-item-editor-intermediate-doc`，推翻同日核准的「直接編 item.json」，卡片停下修訂宣告）；先前：**2026-12-12 動工前核准**（「任務卡」物品編輯器 local_0f541509，PR #502，`-1212-502-item-editor-scope-and-start`；先做 S1、S1′、S2〔不靠 shell〕，#497 沒合併就停）；原構想：改物品名等顯示資料（`item.json`），經資料契約交接；前置：卡 1 #473 的物品資訊資料化完成（`-1210-473-item-names-and-item-editor`）
 ```
 
 依據：
