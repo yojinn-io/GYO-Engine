@@ -3,6 +3,7 @@
 #include "engine/base/Result.hpp"
 #include "engine/kernel/Access.hpp"
 #include "engine/kernel/KernelError.hpp"
+#include "engine/kernel/ParamPacks.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/TypeList.hpp"
 
@@ -20,12 +21,14 @@
 // a parameter without ParamTraits, a signature that reads and writes one key
 // or writes it twice, ExclusiveWorld beside other parameters, more than 16
 // parameters. A run condition returns bool and has read-only parameters (S-5).
+// A parameter may be a pack of parameters (ParamPacks.hpp): S-3 sees through
+// it, S-10 counts its leaves, and the limit of 16 counts the outer list only.
 
 namespace GYO::Kernel {
 
 using SystemResult = Engine::Base::Result<void, KernelError>;
 
-// Spec B.4 point 5, B.6 risk 3.
+// Spec B.4 point 5, B.6 risk 3. Counts the parameters of the signature; a pack's members are not counted.
 inline constexpr std::size_t kMaxParameters = 16;
 
 enum class Rejection : unsigned char {
@@ -105,15 +108,6 @@ struct ParamFacts<TypeList<P...>> {
     static constexpr std::size_t count = sizeof...(P);
 };
 
-template <class... P>
-    requires((ParamTraits<P>::valid && ...))
-struct ValidParamFacts {
-    using Contribution = Concat<typename ParamTraits<P>::Contribution...>;
-    static constexpr bool readOnly = (ParamTraits<P>::readOnly && ...);
-    static constexpr std::size_t soleCount = (std::size_t{0} + ... + (ParamTraits<P>::sole ? 1U : 0U));
-    static constexpr bool extractOnly = (ParamTraits<P>::extractOnly || ...);
-};
-
 // Spec S-3: one key written twice, or both read and written, by one signature.
 // Reads may repeat (two queries reading the same column are fine).
 template <class Entries>
@@ -139,6 +133,42 @@ struct SelfConflictT<TypeList<E...>> {
     static constexpr bool value = (One<E>::value || ...);
 };
 
+// A self-conflict a pack's Contribution does not show. A pack that lists its
+// Members as overlapping (a ParamSet) collapses its Contribution: a component
+// or resource write covers a read of the same key, so S-3 on the signature
+// cannot see a conflict inside one member. S-3 is applied to each such member
+// alone. A pack that does not overlap hides nothing of its own (its
+// Contribution is its members' concatenated), but a member may.
+template <class P>
+struct HiddenConflictT : std::false_type {};
+
+template <bool Overlapping, class Members>
+struct MembersConflictT;
+
+template <bool Overlapping, class... M>
+struct MembersConflictT<Overlapping, TypeList<M...>>
+    : std::bool_constant<((HiddenConflictT<M>::value ||
+                           (Overlapping && SelfConflictT<typename ParamTraits<M>::Contribution>::value)) ||
+                          ...)> {};
+
+template <ParamPack P>
+struct HiddenConflictT<P> : MembersConflictT<ParamTraits<P>::overlapping, typename ParamTraits<P>::Members> {};
+
+template <class... P>
+    requires((ParamTraits<P>::valid && ...))
+struct ValidParamFacts {
+    using Contribution = Concat<typename ParamTraits<P>::Contribution...>;
+    static constexpr bool readOnly = (ParamTraits<P>::readOnly && ...);
+    static constexpr bool extractOnly = (ParamTraits<P>::extractOnly || ...);
+    // S-3 inside a pack (HiddenConflictT).
+    static constexpr bool hiddenConflict = (HiddenConflictT<P>::value || ...);
+    // S-10 on the leaves: a pack holding ExclusiveWorld and nothing else is ExclusiveWorld alone.
+    using Leaves = LeavesOf<P...>;
+    static constexpr std::size_t soleCount = []<class... L>(TypeList<L...>) {
+        return (std::size_t{0} + ... + (ParamTraits<L>::sole ? 1U : 0U));
+    }(Leaves{});
+};
+
 template <class ParamList>
 constexpr Rejection CheckParams() {
     using Facts = ParamFacts<ParamList>;
@@ -149,9 +179,9 @@ constexpr Rejection CheckParams() {
     } else {
         return []<class... P>(TypeList<P...>) {
             using Valid = ValidParamFacts<P...>;
-            if constexpr (SelfConflictT<typename Valid::Contribution>::value) {
+            if constexpr (SelfConflictT<typename Valid::Contribution>::value || Valid::hiddenConflict) {
                 return Rejection::SelfConflict;
-            } else if constexpr (Valid::soleCount > 0 && sizeof...(P) != 1) {
+            } else if constexpr (Valid::soleCount > 0 && Valid::Leaves::size != 1) {
                 return Rejection::ExclusiveWorldNotAlone;
             } else {
                 return Rejection::None;
@@ -292,8 +322,11 @@ constexpr void RequireAccepted() {
                   "GYO_KERNEL_REJECT_RETURN: a System returns Result<void, KernelError> (DI-KS 2, spec S-2)");
     static_assert(R != Rejection::Parameter,
                   "GYO_KERNEL_REJECT_PARAMETER: every System parameter is a kernel handle with ParamTraits, "
-                  "taken by value; not World&, T&, a pointer or int (spec S-2)");
-    static_assert(R != Rejection::TooManyParameters, "GYO_KERNEL_REJECT_TOO_MANY: at most 16 parameters (spec B.4)");
+                  "taken by value; not World&, T&, a pointer or int (spec S-2); a pack whose members are all "
+                  "parameters, and a named struct whose ParamFields lists its fields in order, by value");
+    static_assert(R != Rejection::TooManyParameters,
+                  "GYO_KERNEL_REJECT_TOO_MANY: at most 16 parameters (spec B.4); group parameters into a "
+                  "ParamTuple, a named struct with ParamFields, or a ParamSet");
     static_assert(R != Rejection::SelfConflict,
                   "GYO_KERNEL_REJECT_SELF_CONFLICT: a signature may not write a key twice or both read and "
                   "write it (spec S-3)");
@@ -306,6 +339,9 @@ constexpr void RequireAccepted() {
                   "GYO_KERNEL_REJECT_CONDITION_VALUE: a condition with a value takes it as its first parameter, "
                   "const V& (DI-KS 1)");
 }
+
+// The checks below read the leaves of the parameter list (LeavesOfList,
+// ParamPacks.hpp), so a pack does not hide what it holds.
 
 // A hook holds no MessageReader: a hook is not a reader and has no cursor
 // (event cursor declaration 3.2; the hook gets HookCtx and writes only through
@@ -321,9 +357,9 @@ constexpr bool HookHoldsMessageReader() {
     if constexpr (!Sig::function) {
         return false;
     } else {
-        return []<class... P>(TypeList<P...>) {
-            return (kIsMessageReader<std::remove_cvref_t<P>> || ...);
-        }(typename Sig::Params{});
+        return []<class... L>(TypeList<L...>) {
+            return (kIsMessageReader<std::remove_cvref_t<L>> || ...);
+        }(LeavesOfList<typename Sig::Params>{});
     }
 }
 
@@ -347,9 +383,9 @@ constexpr bool ObserverHoldsExclusiveWorld() {
     if constexpr (!Sig::function) {
         return false;
     } else {
-        return []<class... P>(TypeList<P...>) {
-            return (kIsExclusiveWorld<std::remove_cvref_t<P>> || ...);
-        }(typename Sig::Params{});
+        return []<class... L>(TypeList<L...>) {
+            return (kIsExclusiveWorld<std::remove_cvref_t<L>> || ...);
+        }(LeavesOfList<typename Sig::Params>{});
     }
 }
 
@@ -360,11 +396,11 @@ constexpr bool ObserverTakesOwnEvent() {
     if constexpr (!Sig::function) {
         return true;  // rejected as a System already
     } else {
-        return []<class... P>(TypeList<P...>) {
-            constexpr std::size_t any = (std::size_t{0} + ... + (kIsOn<std::remove_cvref_t<P>> ? 1U : 0U));
-            constexpr std::size_t own = (std::size_t{0} + ... + (std::is_same_v<std::remove_cvref_t<P>, On<E>> ? 1U : 0U));
+        return []<class... L>(TypeList<L...>) {
+            constexpr std::size_t any = (std::size_t{0} + ... + (kIsOn<std::remove_cvref_t<L>> ? 1U : 0U));
+            constexpr std::size_t own = (std::size_t{0} + ... + (std::is_same_v<std::remove_cvref_t<L>, On<E>> ? 1U : 0U));
             return any == 1 && own == 1;
-        }(typename Sig::Params{});
+        }(LeavesOfList<typename Sig::Params>{});
     }
 }
 
