@@ -76,16 +76,14 @@ TEST_CASE("The preview plays the bytes export writes") {
     for (const char* name : {"stereo_22050_pcm24", "mono_44100_pcm16"}) {
         CAPTURE(name);
         const auto root = WorkDirectory(std::string("preview_") + name);
-        WriteContent(root / "content", {{"asset_catalog.json", "{\n  \"version\": 1,\n  \"assets\": []\n}\n"}});
-        ExportRequest request{Utf8(kReference / (std::string(name) + ".wav")), Utf8(root / "content"),
-                              "game.audio.preview", "audio/preview.wav", std::nullopt,
+        ExportRequest request{Utf8(kReference / (std::string(name) + ".wav")), Utf8(root / "preview.wav"),
                               {.trimStart = 20, .trimEnd = 250, .gainDb = 3.0}};
         REQUIRE(ExportSound(request).has_value());
-        const std::vector<std::int16_t> written = DataChunk(ReadBytes(root / "content" / "audio" / "preview.wav"));
+        const std::vector<std::int16_t> written = DataChunk(ReadBytes(root / "preview.wav"));
 
         auto source = DecodeWav(ReadBytes(kReference / (std::string(name) + ".wav")));
         REQUIRE(source.has_value());
-        auto clip = RenderClip(*source, request.settings, DitherSeed(request.id));
+        auto clip = RenderClip(*source, request.settings, SourceDitherSeed(request.sourcePath));
         REQUIRE(clip.has_value());
         CHECK(clip->samples == written);
 

@@ -1,0 +1,169 @@
+# 2026-12-12 AssetBuilder：AB-core（`v8-arch-gyo2-asset-builder`）
+
+Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）。分支 `claude/gyo2-asset-builder-bbceb9`（draft PR #508，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[asset-builder-declaration.zh-Hant.md](../architecture/target/v2/asset-builder-declaration.zh-Hant.md)（修訂 1）。架構頁：[asset-builder.zh-Hant.md](../architecture/target/v2/asset-builder.zh-Hant.md)（新）。
+
+## 前提
+
+1. 使用者 12-12 在主會話：「AssetBuilder 照推薦，核准 AB-core 動工」（HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`）。Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D；範圍＝宣告修訂 1＋第 13 節的回覆；估時 26～34 h，超過 45 h 停；實作與設計審查 Opus／high，純淨 Code Review Fable／high。
+2. 基底：`origin/gyo2` `f7be99ae7`（merge `4fd9d66de`）。
+
+## 做了什麼
+
+照宣告第 7 節的步驟。
+
+- 第 1 步，骨架：`tools/asset_builder/`（核心靜態庫 `gyo_asset_builder_core`、執行檔 `gyo_asset_builder`、`project.json` 只有 `cli`、`config/tools.csv` 一列 `default=true`、`release=true`），打包的 check `build/acceptance/asset_builder/`（`--help` 與對空內容根的 `check`）。
+- 第 2 步，登記搬家：`Registration.{hpp,cpp}`、`RegistrationTests.cpp` 從 audio_editor `git mv` 過來。加：`settings` 的寫入與替換（`CompactSettings`，只收 compact 形）、一次編輯多個項目（`span` 版，最後整份讀回要等於 `PlannedCatalog`）。
+- 第 3 步，`import`（`Import.cpp`）：複製與登記；`sound`、`model` 照遊戲的讀法查（`Loaders.cpp`：先查格式，再 `ParseSettings`、`Load`）；不覆寫 `content.json`、`asset_build.json`、catalog、別的資產的檔（`RefuseKeptFile`，照 `ResolvedPath` 比）。
+- 第 4 步，建置清單（`Manifest.cpp`）：`gyo.asset_build` v1，錯誤帶位置（例 `builds[1].outputs.anim_events.id`）。
+- 第 5 步，`build`／`check`（`Build.cpp`）與 model_events 轉換器（`converters/ModelEvents.cpp`）：先全部算完再寫；輸出位元組相同就跳過；寫完讀回；寫入中途失敗時 detail 帶「written before it: …」。
+- 第 6 步，audio_editor 拿掉登記：`convert <src> --output <檔>`；專案檔 v3（讀 v2）；視窗的「Export...」以對話框選輸出檔；`Editor` 的失敗只經 `Result`，`Status()` 由視窗寫；`SetTrim`、`SetGain` 超界拒收（〈後續小事〉185 列 (3)(4)）。
+- 順序調整：第 2 步與第 6 步放在同一個 commit（`dff97b785`），讓每個 commit 都建得起來（只搬 `Registration` 而 audio_editor 還在用它，中間那個 commit 會建不起來）。
+
+## 卡片判（可推翻）
+
+1. **dither 的種子改用輸出的檔名**（宣告第 4.10 節沒寫）：audio_editor v3 沒有 id 了，原本以 asset id 為種子。檔名（不含資料夾）讓同一個輸出寫到哪裡都是同樣的位元組；`OutputDitherSeed` 只取最後一段（`/`、`\` 都算）。
+2. **`sync_seconds` 照 float 讀要有限**（宣告第 4.7 節只列增益與 group）：遊戲的 `ParseEventSound` 以 float 讀，`1e300` 在 double 是有限、在 float 是 inf；照遊戲的讀法查（`GameRule`），和增益的 float 判斷同一種。
+3. **import 的「覆寫來源」併進「已在那個路徑就不複製」**（宣告 AB-2 列了「覆寫來源 → 拒絕」）：來源就是輸出時，`import` 只登記不複製（AB-2 的另一條），沒有什麼會被覆寫；兩條是同一件事。
+4. **新增打包驗收 `build/acceptance/asset_builder/`**：`release=true` 的工具，`cmake.ProductPackaging` 要求 quick 與 release 兩種 check。
+5. **audio_editor 的輸出要以 `.wav` 結尾**（任何大小寫），否則 `InvalidOutput`：宣告第 6 節把 `tools-audio-not-wav-accepted` 留在 audio_editor「改寫後重跑」，但第一版實作沒有這個檢查。寫成別的副檔名，`import` 時 `WavLoader` 不收，早一步告訴作者。
+6. **錯誤碼 `InvalidOutput`** 取代 audio_editor 的 `InvalidCatalog`、`InvalidRegistration`（兩者的情況都不存在了）。
+
+## 改判定
+
+- **AB-8（宣告第 6 節已列）**：audio_editor 的「寫進內容根並登記」→「只寫輸出檔」。守的性質（工具寫的檔讀得回、別的檔不被碰）不變；緩掉的「遊戲載得到」由 `import` 接手（`WavLoader` 的格式查驗 AB-2、登記 AB-3）。`ExportTests`、`EditorTests`、`OperationsTests`、`ProjectTests`、`PreviewTests`、`CliTests.cmake` 照此改寫；轉檔、剪裁、增益的判定（`ConversionTests`、`EditTests`）不動。
+- **〈後續小事〉185 列 (3)(4)**：`OperationsTests` 的「失敗時 `Status()` 以某字開頭」改成「失敗不改 `Status()`」；`set_trim` 超界由「夾回」改成「拒收」，`EditorTests` 原本驗夾回的那段改成驗拒收。
+- 搬家前後的對照：`RegistrationTests` 搬到 `tests/asset_builder/` 後，原有案例的期待值一字未改，全過（另加三個案例：多項目、settings、`CompactSettings`）。
+
+## 驗證
+
+- 本機（macOS arm64，`cmake --preset dev -DGYO_GAMES= "-DGYO_TOOLS=audio_editor;asset_builder"`）：`gyo_asset_builder_tests`、`gyo_asset_builder.cli`、`gyo_audio_editor_tests`、`gyo_audio_editor.cli`、`gyo_audio_editor.gui`、`cmake.ToolRegistry`、`cmake.ProjectComposition`、`cmake.ProductPackaging` 全過。
+- 本機抓到的缺陷：`Build` 的計畫存了指向清單（`MakePlan` 的區域變數）的指標，`build` 寫檔時讀到已釋放的記憶體（路徑變成空字串）；測試全數失敗後改成存路徑字串。`ImportTests` 有兩處拿暫時物件裡的指標，同樣改掉。
+
+## 突變
+
+- `tests/asset_builder/mutations.json`（新，30 個）：從 audio_editor 搬來 11 個登記的突變，改名 `tools-ab-…`（期待值不變；`catalog-reformat` 的 `find` 隨程式改，覆寫類兩個改指 `ContentAccess.cpp` 的 `RefuseKeptFile`）；新 19 個守 AB-1～AB-6、AB-DI3（清單、引用、遊戲規則、全部先算再寫、`check`）與修訂 2 的路徑寫法。
+- `tests/audio_editor/mutations.json`（38 個）：搬走 11 個；撤 `tools-audio-project-in-content`、`audio-content-root-unread-succeeds`（內容根沒了）；7 個隨 v3 與 185 列改寫；新 4 個（`audio-editor-failure-writes-status`、trim／gain 超界、dither 種子看資料夾）。
+- 跑的範圍（D184 範圍 A）：asset_builder 全部（新檔）、audio_editor 15 個（新的、改寫的、`find` 在改過的檔上的）。第一輪 asset 28／29、audio 14／15：
+  - `tools-ab-unregistered-ref-accepted` wrong_failure：突變讓沒登記的檔「猜」成某個 id，猜的結果在後面的輸出路徑檢查才被拒，錯誤碼不是期待的那個。判定照舊（被拒），改 `expect` 指到 `InvalidReference` 的斷言、`what` 寫明。
+  - `tools-audio-project-version` 存活：測試只拿 v3 的欄位配別的版本，突變後 `CheckFields` 照版本挑欄位表仍會拒。加「v2 的欄位配版本 1、4」，突變被殺。這是測試的缺口（判定加嚴），不是改判定。
+- 修正後重跑相關的 10 個：全殺。證據：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/``mutations-round1-*.log`、`mutations-round2-asset_builder.log`。
+
+## 修訂 2：對齊 T3 修訂 4
+
+主會話轉來 T3 修訂 4（HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`）。逐條比對（宣告第 15 節）後只有路徑寫法是第一版沒查的：asset 的 `ResolveReferencePath` 會把 `a//b`、`./a`、`a/../b` 正規化後照樣解析。加 `IsDocumentPath`（`model`、`sound`、`preview_mesh`），不合 → `InvalidDocument`；`\` 原本就由 asset 的解析拒絕（`InvalidReference`，既有案例守），不重複查。
+
+## 第 7 步：對齊測試（AB-7）
+
+- `tests/asset_builder/AlignmentTests.cpp`，ctest `gyo_asset_builder.alignment`，只在 `object_fps_pvp` 在 `GYO_ACTIVE_GAMES` 時建，連 `object_fps_pvp_logic`（照 #502 `tests/item_editor/CMakeLists.txt` 的寫法）。
+- 輸入：model_viewer 的 nailer_v2 改寫例（PR #501 `tests/model_viewer/fixtures/nailer_v2.model_events.json`，`b80d6bdff`，複製到 `tests/asset_builder/fixtures/`）＋出貨的 catalog 項目與檔（reload 的 FBX、兩個 WAV、`audio/sfx.json`），測試在工作目錄組一個內容根、跑 `Build`。
+- (a) 正向：每個事件用遊戲的 `ParseEventSound` 讀，產物與出貨檔讀出的 `EventSound` 相等；`anim_events` 遊戲沒有公開的讀法（`ClientWorld.cpp` 內嵌讀），比 JSON 的資料（去排版、數字照原文）。
+- (b) 反向：增益 4.5、不在 `sfx.json` 的 group，AssetBuilder 回 `GameRule`，同一個值寫進出貨檔遊戲也讀不出；邊界增益 4 兩邊都收。
+- 一次就過，所以另外驗它會抓錯：把三個轉換器突變（`gain-range`、`group-unknown-accepted`、`anim-id-not-from-manifest`）改指對齊 target 臨時跑，3／3 killed（證據 `mutations-alignment-adhoc.log`）。這三個不進 `mutations.json`：目錄裡的突變要在不選遊戲的建置也跑得起來，同樣的決定已由單元測試守。
+- 本機（macOS arm64，`-DGYO_GAMES=object_fps_pvp -DGYO_TOOLS=asset_builder`）：2 案例、114 斷言全過。
+
+## AB-9：不選遊戲
+
+- 本機（macOS arm64）：`cmake --preset dev -B build/target/_build/ab9 -DGYO_GAMES= -DGYO_TOOLS=asset_builder -DBUILD_TESTING=ON`，建置成功（警告只有第三方 dxc 的連結器重複庫），`ctest -R asset_builder` 2／2 過（`gyo_asset_builder_tests`、`.cli`），`ctest -N -R alignment` 0 個，`build.ninja` 裡沒有 `object_fps_pvp`。證據 `ab9-no-game.log`。
+
+## 第 8 步：設計審查與純淨 Code Review
+
+- 設計審查：Opus／high，唯讀，範圍 `4fd9d66de..4878ffe20`，結論 blocker 0、should 2、nit 12（證據 `design-review-step8.md`）。
+- 純淨 Code Review：Fable／high（機制級別：新工具的內容寫入與遊戲規則），只給範圍，16 項（證據 `pure-code-review-step8.md`）。
+- 兩份重疊的合併處理；下面以設計審查的 S／N、純淨審查的 P（編號照報告）標。
+
+### 採用（已改）
+
+- **S1／P4 引用直接解析**：`ConvertInput::Reference` 不再借 `LoadContext`（原本為了它的模板參數在工具裡特化 Engine 的型別名、拿路徑當 id）；改成 `ResolveReferencePath` 加一次建好的路徑索引（`CatalogIndex`，所有 build 共用），找恰好一個項目再查型別。
+- **P1（部分）／N3 轉換器的輸出**：輸出以角色回傳（`ConvertedOutput{role, text}`），不靠陣列順序；登記的型別放進 `OutputFormat`（轉換器的知識），`Reconcile` 從選到的轉換器讀；`ModelEventsConverter` 的宣告移到 `converters/ModelEvents.hpp`。
+- **S2／P2-B 遊戲規則**：(1) 聲音設定沒有 `groups` 時，改照遊戲：不查鍵（見〈改判定〉）。(2) 對齊測試 (b) 擴成四條規則的表：增益 4.5、`sync_seconds` 1e300、沒有 `group`、不認得的 `group`，每條 AssetBuilder 回 `GameRule`、遊戲讀不出；邊界增益 4 兩邊都收。訊息的上限由常數 `kGameMaxGain` 組，不另寫字面值。
+- **P3 寫入共用**：`Import` 與 `Build` 各寫一遍的「計畫登記 → 讀 catalog → 編輯 → 預期內容」與「寫檔 → 寫 catalog → 讀回」收成 `ContentWrite.{hpp,cpp}` 的 `PlanCatalogEdits`、`WriteContent`；N4（`plan.catalog` 在迴圈裡覆寫）隨之消失：每個 catalog 一份編輯。
+- **P5／N7 `check` 的不一致是資料**：`asset.check` 一律回覆，資料 `{"up_to_date", "missing", "different", "unregistered"}`；CLI 看資料，不一致時回 4（同 voxel 的 `verify_map`）。錯誤碼 `OutOfDate` 拿掉。
+- **P6／N5／N8 不可覆寫的檔**：`KeptFiles::Of` 一次算出受保護的檔（`content.json`、`asset_build.json`、catalog、清單的所有 `source`、已登記的檔），每個輸出只比對；新的錯誤碼 `ReplacesKeptFile`（原本 build 借 `InvalidImport`）。清單的 `source` 原本沒保護，現在有（突變 `tools-ab-source-not-kept`）。
+- **N6**：`params.sound_settings` 必須是內容路徑，否則 `InvalidManifest`（突變 `tools-ab-sound-settings-outside`）。
+- **P9（部分）**：輸出的 role／format／version／type 放成常數，各處引用同一個。
+- **P10**：`FileCache` 只存位元組；模型的快取移進 model_events 轉換器（只有它讀模型）。
+- **P11**：`Editor::status_` 移到視窗（`EditorWindowState::status`）；`Editor` 沒有訊息了，失敗只經 `Result`。突變 `audio-editor-failure-writes-status` 隨之撤除（性質變成結構上不可能）。
+- **P12**：副檔名判斷收成 `detail::Extension`（`ClassifyPath`、輸出的檢查共用）；輸出接受 `WavLoader::kFormats` 裡的任何一種（原本只認 `front()`），對話框的篩選取自同一常數。`\` 在所有平台都當分隔符，照舊（作者可能把 Windows 路徑貼進專案檔）。
+- **P13 dither 種子**：改成來源的檔名（見〈改判定〉）。沒有照建議做成明確欄位：欄位要進專案檔與 CLI，而唯一的需求是「預覽＝匯出、同一來源到哪都一樣」，檔名已滿足。
+- **P14（部分）**：`audio.export` 帶 path 而失敗時，專案的輸出還原（突變 `tools-audio-export-path-kept-on-failure`）；輸出沒選時「Export again」停用；`kVersion2` 常數；`operator==` 改 `= default`（`ExportRequest`、`AudioProject`）。
+- **P16（部分）**：`Entry`、`Replaced` 收進 `TestSupport.hpp`；symlink 建不起來、以 root 執行的略過改成 `MESSAGE` 說明（不再無聲 return）。
+- **Loaders**：格式錯誤的訊息列出 `kFormats` 的全部。
+- **N12d**：audio_editor 對 `GYO::Asset` 改 PRIVATE（公開標頭已不用它）。
+- **N1、N12a～c 突變目錄**：`tools-ab-unregistered-ref-accepted` 的 `what` 寫明影響面（共用索引，AB-4 的正常建置也失敗）；`audio-open-*` 兩個的 `expect` 指到守那個決定的斷言；`partial-write`、`catalog-before-outputs` 的 `guards` 加 `asset-builder AB-DI3`，`manifest-catalog-mismatch-updated` 加 `AB-DI6`。
+
+### 不採用（交使用者在合併前核准頁看）
+
+- **P2-A 規則做成資料**（遊戲出一份規則檔，工具與遊戲都讀）：推翻 Q-AB-1／AB-DI2 的選擇，不在這張卡判。
+- **P7 Registration 的手寫 JSON 掃描**、**P9 的 Writer 公開原文數字**：要改 Engine 的 json，另案。
+- **P8 兩個工具共用 CLI 骨架與檔案存取**：跨工具的 shell 模組，另一張卡。
+- **P1 非 JSON 的來源與二進位輸出**：宣告的範圍外（AB-core 只有 model_events）。
+- **P15 其他命名與字面值**（format 三義、exit code 字面值、`OperationForCommand` 兩份清單等）、**Loaders 的錯誤碼參數**、**`Quoted` 的重複**（兩處的錯誤碼不同）：不改，理由同上或收益太小。
+- **P14 視窗先夾再丟掉結果**（`EditorWindow.cpp` 的拖曳）：夾過的值一定在範圍內，`SetTrim`／`SetGain` 不會失敗，丟掉結果是對的。
+- **P16 對齊測試寫死出貨的 id 與路徑**：對齊測試本來就對出貨內容比對，換內容就該改測試。
+
+### 寫進紀錄的項目
+
+- **N9（卡片判 7）**：宣告第 4.5 節說 `check` 列出 catalog「缺或指錯」；實作裡「指錯」（id 指別的路徑、型別不是 `text`）和 `build` 一樣是 `CatalogMismatch` 錯誤，不在 `check` 的清單。理由：指錯要人決定改清單還是改 catalog（AB-DI6），不是「重跑 build 會好」的那種不一致。CLI 的結束碼一樣是 4。
+- **N11**：所有 build 對照開始時讀到的 catalog；某一筆的來源引用另一筆的輸出時要跑兩次。AB-core 的 model_events 只引用 FBX／WAV，不會發生；AB-items 的子宣告判要不要 build 之間的順序或依賴（Bevy `process_dependencies`、Godot 的匯入順序）。
+- **N2**：上面〈突變〉的「修正後重跑相關的 10 個」裡，`tools-audio-project-version` 的重跑沒留 log；設計審查把它套到當時的程式實跑重現 killed（`ProjectTests.cpp:104`），這一輪的 audio 全量重跑也包含它（下面）。
+
+## 改判定（第 8 步）
+
+1. **沒有 `groups` 的聲音設定**：`BuildTests` 的子案例由「拒絕（`GameRule`）」改成「建置成功；缺 `group` 仍是 `GameRule`」，案例名改成「sound settings without groups take any group…」。守的性質：AssetBuilder 接受的，遊戲也接受（不比遊戲嚴、也不比遊戲鬆）。緩的面：不再在建置時抓「忘了寫 groups」；遊戲那時跳過所有事件聲音並警告（`ClientWorld.cpp` 的讀法），作者在遊戲的 log 看得到。締的面：無。緩掉的性質沒有別的判定守（遊戲自己的警告不是測試），這是刻意的：比遊戲嚴會讓工具拒絕遊戲能跑的內容。突變 `tools-ab-no-groups-refused` 守新判定。
+2. **`check` 的不一致由錯誤改成資料**：`OperationsTests` `[ab-ops-check]` 由「回 `OutOfDate`、detail 有清單」改成「回覆的資料有三個清單、`up_to_date` false，文字逐行列出」；CLI 的結束碼 4 不變（`gyo_asset_builder.cli`）。守的性質（`check` 說出哪裡不一致、不寫檔、CLI 回 4）不變。
+3. **dither 種子由輸出的檔名改成來源的檔名**（推翻卡片判 1）：`ExportTests` 的案例改成「同一來源寫到兩個不同名字的輸出位元組相同；來源換資料夾相同、換名字不同」；`PreviewTests` 的預覽改用 `SourceDitherSeed`。守的性質：同樣的輸入到哪裡都是同樣的位元組，預覽等於匯出（原本輸出沒選時預覽用空字串的種子，和之後的匯出不同）。緩的面：同一來源匯出成兩個名字，位元組相同（原本不同；沒有需求依賴它）。突變 `tools-audio-dither-seed-path` 改指來源。
+4. **`OperationsTests` `[audio-ops-errors]`**：拿掉「失敗不改 `Status()`」（`Editor` 沒有 `Status()` 了），加「帶 path 的匯出失敗時，專案的輸出不變」。
+5. **audio_editor 的輸出副檔名**（卡片判 5 的放寬）：由「`.wav`」改成「`WavLoader::kFormats` 的任一個」；現在 `kFormats` 只有 `wav`，判定實際不變。
+
+## 突變（第 8 步）
+
+- 兩份目錄全量重跑（程式大幅改寫，`find` 多數換了位置）：asset_builder 30／33、audio_editor 38／38 killed（證據 `mutations-round3-*.log`）。
+- 沒殺的三個，都是目錄的問題，判定不變：
+  - `tools-ab-overwrite-catalog` wrong_failure：共用的 `WriteContent` 寫完讀回，所以把 catalog 從受保護的檔拿掉後，匯入仍被擋下（`WriteFailed`），但檔已寫了。被破壞的性質是「拒絕時什麼都不寫」，`expect` 改指 `Snapshot` 那條斷言，`what` 寫明。
+  - `tools-ab-manifest-catalog-mismatch-updated` build_failed：`replace` 裡的 `kOutputType` 已改成轉換器給的型別，跟著改。
+  - `tools-ab-source-not-kept` no_case：案例名含逗號，被執行器當成兩個模式；`cases` 改成逗號之前的前綴。
+- 修正後重跑這三個：3／3 killed（`mutations-round4-asset_builder.log`）。
+- 本機（macOS arm64）：`gyo_asset_builder_tests` 50 案例 2782 斷言、`gyo_audio_editor_tests` 35 案例 9582 斷言全過；`ctest -R "audio_editor|asset_builder"` 5／5；`-DGYO_GAMES=object_fps_pvp` 的 `gyo_asset_builder.alignment` 過。
+
+## L1
+
+- 第一次（`261aad56d`，[run 48978285473](https://github.com/yojinn-io/GYO-Engine/actions/runs/48978285473)，手動 dispatch）：三平台都失敗。
+  - `os.boundary_guard`（三平台）：`BuildTests.cpp` 為了「superuser 不受權限限制」而 include `unistd.h`、用 `_WIN32` 與 `geteuid`（第 1 版就有，draft 期間 L1 沒跑過，所以這時才抓到）。測試也不可以直接碰平台。改成看結果：拿掉內容根的寫入權限後試寫一個檔，寫得進去（Windows 的唯讀資料夾、superuser）就用 `MESSAGE` 略過。這個案例在 Windows 上也會建、會跑到略過那一步，原本是整段不建。
+  - `gyo_asset_builder.alignment`（只有 Windows）：runner 的 Git `core.autocrlf=true`，出貨檔與 fixture checkout 成 CRLF，(b) 表的置換字串含 `\n`，找不到（`TestSupport.hpp:67`）。測試要改寫的文字先轉成 LF（`Lf`；JSON 的意思不變）。本機把四個檔暫時轉成 CRLF 跑過，過了，檔已還原。
+  - 兩處都只改測試，判定不變。
+- 第二次（`a248cf5c3`，[run 48987269175](https://github.com/yojinn-io/GYO-Engine/actions/runs/48987269175)）：三平台全過，CI gate success。
+- 第三次（`5c839d913`，修訂 3 之後，[run 48994795601](https://github.com/yojinn-io/GYO-Engine/actions/runs/48994795601)）：跑到一半時修訂 4 推上去、重新 dispatch，同一個 ref 的手動 run 互相取代，這次被取消，沒有結果。
+- 第四次（最後的 HEAD `d6abd6e54`，修訂 4 之後，[run 48998942229](https://github.com/yojinn-io/GYO-Engine/actions/runs/48998942229)）：三平台全過，CI gate success。
+
+## Linux 完整重跑（D184）
+
+- 範圍：`container_run.py plan --scope changed-files`（對 `origin/gyo2` 的 merge base），61 條：asset_builder 33、audio_editor 27、`r0b3_mutations.json` 1（`ci-broken-release-selection`，因為 `config/tools.csv` 在 diff 裡）。
+- 經包裝程式 `limited_container_run.py`（證據目錄 `asset-builder/`）：`start` 依 `docker info` 的 CPU 與記憶體決定 seed 的並行數與一段的資源，沒有參數能壓低；主機同時在跑 #498 的 505 條（5 段、每段 2 CPU／4 GiB），主會話的條件是讓 `docker info` 回 4 CPU／8 GiB，於是 seed 並行 2、一段 2 CPU／4 GiB。送進容器的 `container_run.py` 是 repo 的原檔。`classify` 也經包裝程式。
+- 第一次開跑（`261aad56d`）在 seed 階段被我停掉並 `clean`：L1 的兩個失敗要改測試，HEAD 會變，舊 HEAD 的結果不能當合併前的重跑。
+- 第二次（`a248cf5c3`，同樣 61 條）：1 段、2 CPU／4 GiB，段起來後確認容器裡 `run_mutations.py` 在跑。`collect` 判 **VALID**，**61／61 killed**（asset_builder 33／33、audio_editor 27／27、r0b3 1／1），survived、wrong_failure、stale 都是 0，所以不需要 `classify`。跑完 `clean`，容器與 volume 都沒有殘留；主機上別的容器沒有碰。證據：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/asset-builder/`（`plan.json`、`run.json`、`summary.txt`、`seg0/`、`limited_container_run.py`；停掉那次的是 `plan-261aad56d.json`、`start-261aad56d-stopped.log`）。
+
+- 第三次（最後的 HEAD `d6abd6e54`，63 條：asset_builder 35、audio_editor 27、r0b3 1；和 #483 的 5 段並行，主會話排定）：條件同上（包裝程式 4 CPU／8 GiB，seed 2 個 job）。`a248cf5c3` 那次的檔移到 `asset-builder/a248cf5c3/`。
+  - **容器名的違規**：seed 容器沒有名字，主機上顯示成 Docker 自動取的 `vigilant_matsumoto`（主會話發現；我以 `docker inspect` 確認是我的：volume `gyo-mut-asset-builder-0`、label `gyo.mutation.name=asset-builder`、指令 `container_run.py seed`）。原因在 `container_run.py:392`：seed 以 `docker run --rm --label …` 起，沒有 `--name`（也沒有 `--cpus`、`--memory`；網路是 bridge，因為要 clone）；第 395 行量磁碟的短命容器同樣沒有名字。只有第 417 行的段有 `--name gyo-mut-<name>-<i>` 與 `--network none`。包裝程式只改 `docker info` 的回答，不是它漏的；物品編輯器那次的 seed 也一樣。違反「容器名一律 `gyo-` 開頭」，這次不中斷；轉主會話記進〈後續小事〉container_run 那一列。
+  - 段的實際資源（`docker inspect`）：2 CPU、4 GiB、`--network none`（只有一段，`start` 照「CPU − 2、記憶體 − 4 GiB」給，不是整個上限）。容器裡 `run_mutations.py` 確認在跑。
+  - 結果：`collect` 判 **VALID**，**63／63 killed**（asset_builder 35／35、audio_editor 27／27、r0b3 1／1），survived、wrong_failure、stale 都是 0，不需要 `classify`。`wait` 有 3 小時的整體上限，沒碰到。跑完 `clean`，容器與 volume 都沒有殘留；主機上 #483 的 `gyo-mut-ifr-*` 等別的容器沒有碰。證據：`asset-builder/`（`plan.json`、`run.json`、`summary.txt`、`seg0/`）。
+
+## 修訂 3：路徑只照 `ContentPath`（2026-12-13）
+
+- 主會話轉來：使用者推翻 T3 修訂 4 (c) 的路徑規則，工具的引用路徑一律交給 Engine 的 `ContentPath`（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`，gyo2 `1d609f306`；第一次查時還沒 fetch 到，照主會話的轉述做，之後對過原文一致）。要我查 AssetBuilder 有沒有另寫規則。
+- 查到 `ModelEvents.cpp` 的 `IsDocumentPath`（修訂 2 加的），拿掉；`model`、`sound` 只經 `ResolveReferencePath`。`preview_mesh` 原本只查寫法，改成經同一個解析（新的 `ConvertInput::Path`，`Reference` 也改用它），解析不了 → `InvalidReference`。查過的其他地方列在合併前核准頁第 2 節。
+- 改判定（宣告第 16 節）：
+  - `AB-5` 文件那組拿掉 6 個寫法子案例（原本期待 `InvalidDocument`）。守的性質「一個檔只有一種寫法」整條撤掉，是使用者的決定。`ContentPath` 仍拒的寫法（空段、絕對路徑、`:`、`\`、超出根）改由引用解析拒，碼由 `InvalidDocument` 變成 `InvalidReference`；`./a`、`a/../b` 現在照 `ContentPath` 收，由 T3 卡定。
+  - 引用那組加 2 個接線子案例：`/` 開頭的 `model`、超出內容根的 `preview_mesh`，期待 `InvalidReference`。`preview_mesh` 這條是收緊（原本 `../../../x` 只要寫法合就過）。
+  - 突變 `tools-ab-document-path-form` 撤除，加 `tools-ab-preview-mesh-unresolved`。
+- 本機：`ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過。突變：本機重跑 `find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp` 的 15 個（含新的），15／15 killed（`mutations-round5-content-path.log`）。
+- 同日主會話再轉來 T3 修訂 5（待核准）：`(model, clip)` 不重複要比解析後的路徑（`ModelEvents.cpp:206-207` 比的是寫出的字串）。照指示先不改程式，記在合併前核准頁第 6 節，等核准。
+- Linux 完整重跑：`a248cf5c3` 那次已被修訂 3（與之後的修訂 5）取代，不當合併的依據；主會話定在修訂 5 改完後的最後 HEAD 再跑一次，開跑前先問主會話排主機。
+
+## 修訂 4：對齊 T3 修訂 5（2026-12-13）
+
+- 主會話先通知 T3 修訂 5 已核准、隨即撤回（主會話自行核准，判錯，要由使用者定）；那時程式已改、突變在跑，照指示停下、不 commit 不 push。使用者核准後恢復（HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`，gyo2 `c938a6cda`；使用者在 side chat `local_803dafa4` 說「可以。」），動工。
+- `(model, clip)` 不重複的判定由 `ReadDocument` 移到 `Convert`：`model` 經 `ConvertInput::Path` 解析後比，`clip` 比寫出的字串（宣告第 17 節）。
+- 改判定：`AB-5` 文件那組加子案例「同一個模型換一種寫法、同一個 clip」（收緊：原本收、現在拒）。既有的「同一字串列兩次」子案例不變（碼仍是 `InvalidDocument`，拒的位置由讀文件移到轉換）。
+- 突變：加 `tools-ab-clip-listed-twice`、`tools-ab-clip-listed-by-spelling`。本機重跑 `ModelEvents.cpp` 上的 12 個（含新的 2 個）：12／12 killed（`mutations-round6-rev5.log`）。
+- 本機：`ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過。
+

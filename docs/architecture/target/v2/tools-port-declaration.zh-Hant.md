@@ -341,6 +341,8 @@ v8-arch-gyo2-tools-port
 
 ### 7.3 T1a：master 測試的分類與實作時的偏離（卡片判，可推翻）
 
+> **後註（2026-12-12，AssetBuilder AB-core，`v8-arch-gyo2-asset-builder`）**：本節記的是 T1a 當時的行為。之後 audio_editor 不再寫內容根與 catalog（使用者 12-12 D1「工具只管自己的輸入輸出」；`asset-builder-declaration.zh-Hant.md` 第 4.10 節）：`convert <src> --output <檔>` 只寫剪好的 WAV；不是 `.wav` 的輸出與覆寫來源仍拒絕（`InvalidOutput`）；dither 的種子改用輸出的檔名。登記（`Registration.cpp`、`RegistrationTests.cpp`，C2～C7、E1～E4 與 content 層級的案例）與「不覆寫 `content.json`、catalog、別的資產的檔」搬到 AssetBuilder 的 `import`，突變改名 `tools-ab-…` 移到 `tests/asset_builder/mutations.json`。下表與偏離第 3～8、11～15 點描述的登記行為，現在是 AssetBuilder 的。
+
 第 7.2 節的表，T1a 份（設計審查的輸入）。master 出處：`M:tests/audio_editor/`、`M:tests/framework/CatalogStructureTests.cpp`。gyo2 的測試在 `tests/audio_editor/`（`ConversionTests.cpp`、`EditTests.cpp`、`RegistrationTests.cpp`、`ExportTests.cpp`、`CliTests.cmake`）。
 
 | master 的測試 | 分類 | 理由／gyo2 的做法 |
@@ -416,6 +418,8 @@ v8-arch-gyo2-tools-port
 | 純粹：測試缺口（來源位元組、`WriteText` 吞錯、`FindAssets` 的對抗案例） | 採納 |
 
 ### 7.4 T1b：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+> **後註（2026-12-12，AssetBuilder AB-core，`v8-arch-gyo2-asset-builder`）**：專案檔升 v3（`source`、`output`、trim、gain）；讀到 v2 時 `output`＝`content` 接 `path`，丟掉 `catalog`、`id`，開檔時說一次、標為未存，存時寫 v3。視窗的「Export and register」與內容根、catalog、id、路徑的欄位拿掉，改成「Export...」以檔案對話框選輸出檔。〈後續小事〉185 列 (3)(4)：`Editor` 的失敗只經 `Result` 回，`Status()` 由呼叫端（視窗）寫；`SetTrim`、`SetGain` 超界拒收（滑桿自己夾）。v2 的「專案檔不可存進內容根」（`tools-audio-project-in-content`）隨內容根拿掉而撤。
 
 第 7.2 節的表，T1b 份。master 出處：`M:tests/audio_editor/AudioEditorEditTests.cpp:223-420`、`M:tools/audio_editor/src/AudioEditorWindow.cpp`。gyo2 的測試在 `tests/audio_editor/`（`PreviewTests.cpp`、`ProjectTests.cpp`、`EditorTests.cpp`、`GuiTests.cpp`）。
 

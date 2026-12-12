@@ -14,8 +14,7 @@ enum class ErrorCode : std::uint8_t {
     WriteFailed,         // a file could not be written or replaced
     InvalidWav,          // the source is not a RIFF/WAVE file the editor can decode
     UnsupportedFormat,   // a WAV, but a sample format or channel count the editor does not convert
-    InvalidCatalog,      // the content root's content.json or a catalog breaks the catalog's rules
-    InvalidRegistration, // the id, path or catalog cannot be registered in that content
+    InvalidOutput,       // no output file is chosen, or the output would replace the source
     InvalidSettings,     // a trim or gain the editor does not apply
     InvalidProject,      // a project file this editor does not read, or a place it may not be saved
     UnknownFileKind,     // a path that is neither a project nor a source WAV by its extension
@@ -27,8 +26,7 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::WriteFailed: return "WriteFailed";
     case ErrorCode::InvalidWav: return "InvalidWav";
     case ErrorCode::UnsupportedFormat: return "UnsupportedFormat";
-    case ErrorCode::InvalidCatalog: return "InvalidCatalog";
-    case ErrorCode::InvalidRegistration: return "InvalidRegistration";
+    case ErrorCode::InvalidOutput: return "InvalidOutput";
     case ErrorCode::InvalidSettings: return "InvalidSettings";
     case ErrorCode::InvalidProject: return "InvalidProject";
     case ErrorCode::UnknownFileKind: return "UnknownFileKind";

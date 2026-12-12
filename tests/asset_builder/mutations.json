@@ -1,0 +1,497 @@
+{
+ "version": 1,
+ "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); EditCatalogText's comparison of the edited text with the planned catalog (as the audio editor's catalog said: an equivalent mutant). tools-ab-document-path-form was retired with the document's own path form (revision 4 (c) overturned, HANDOFF v8-arch-gyo2-1213-tools-use-content-path): a written path is held to asset's ContentPath only.",
+ "mutants": [
+  {
+   "id": "tools-ab-catalog-reformat",
+   "what": "the catalog is written anew by asset's writer instead of edited (moved from tools-audio-catalog-reformat with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "    }\n    return edited;\n}",
+   "replace": "    }\n    return std::string(Asset::WriteCatalog(*reread).value());\n}",
+   "target": "gyo_asset_builder_tests",
+   "cases": "C2*",
+   "expect": "CHECK\\( added\\.text == Replaced"
+  },
+  {
+   "id": "tools-ab-dup-id-accepted",
+   "what": "an id registered in another catalog than the one chosen is added again (moved from tools-audio-dup-id-accepted with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "if (existing.id.Text() == request.id) {",
+   "replace": "if (existing.id.Text() == request.id && catalog == plan.catalog) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "A registered id stays in its catalog*",
+   "expect": "CHECK\\( kept->catalog == 1 \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-update-drops-fields",
+   "what": "an update writes the whole entry anew and drops its other members (moved from tools-audio-update-drops-fields with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "edited.replace(value->first, value->second - value->first, *path);",
+   "replace": "edited.replace(begin, end - begin, \"{\\\"id\\\": \\\"\" + request.id + \"\\\", \\\"type\\\": \\\"\" + request.type + \"\\\", \\\"path\\\": \" + *path + \"}\");",
+   "target": "gyo_asset_builder_tests",
+   "cases": "E1*",
+   "expect": "REQUIRE\\( edited\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-new-in-wrong-catalog",
+   "what": "a new id goes to the first catalog whatever --catalog names (moved from tools-audio-new-in-wrong-catalog with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "RegistrationPlan plan{named.value_or(0), false, std::nullopt};",
+   "replace": "RegistrationPlan plan{0, false, std::nullopt};",
+   "target": "gyo_asset_builder_tests",
+   "cases": "A new id goes to the catalog named*",
+   "expect": "CHECK\\( named->catalog == 1 \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-type-change-accepted",
+   "what": "an id registered with another type is updated (moved from tools-audio-type-change-accepted with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "if (existing.type != request.type) {",
+   "replace": "if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "C5*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-shared-path-accepted",
+   "what": "a path registered under another id is registered again (moved from tools-audio-shared-path-accepted with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "} else if (existing.path == request.path) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "C5*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-other-catalog-accepted",
+   "what": "--catalog naming another catalog than the id's is ignored (moved from tools-audio-other-catalog-accepted with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "if (named && *named != catalog) {",
+   "replace": "if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "A registered id stays in its catalog*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-id-form",
+   "what": "an id outside asset's form is registered (moved from tools-audio-id-form with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "if (!Asset::IsValidAssetId(request.id)) {",
+   "replace": "if (request.id.empty()) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "C6*",
+   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-crlf-ignored",
+   "what": "a new line ends in LF in a CRLF catalog (moved from tools-audio-crlf-ignored with Registration.cpp, asset-builder-declaration 4.10)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-3"
+   ],
+   "file": "tools/asset_builder/src/Registration.cpp",
+   "find": "return end != std::string_view::npos && end > 0 && text[end - 1] == '\\r' ? \"\\r\\n\" : \"\\n\";",
+   "replace": "return \"\\n\";",
+   "target": "gyo_asset_builder_tests",
+   "cases": "A new line follows*",
+   "expect": "CHECK\\( crlf\\.text =="
+  },
+  {
+   "id": "tools-ab-overwrite-catalog",
+   "what": "an imported file may replace a catalog (moved from tools-audio-overwrite-catalog, ExportSound to import) (the shared write's read-back still refuses it, as WriteFailed, but only after the file and the catalog are written: what breaks is \"refused, nothing written\")",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-2"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "    named.insert(named.end(), content.manifest.catalogs.begin(), content.manifest.catalogs.end());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-2: a file that would replace content.json*",
+   "expect": "CHECK\\( Snapshot\\(fixture\\.root\\) == before \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-overwrite-other-asset",
+   "what": "an imported file may replace another registered asset's file reached by another spelling of its path (moved from tools-audio-overwrite-other-asset, ExportSound to import)",
+   "guards": [
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-2"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "            if (auto kept = keep(entry.path, entry.id.Text()); !kept) return Base::Err(std::move(kept).error());",
+   "replace": "            static_cast<void>(entry);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-2: a file that would replace content.json*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-manifest-version",
+   "what": "a manifest of another version is read",
+   "guards": [
+    "asset-builder-declaration AB-1",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Manifest.cpp",
+   "find": "    if (*version != kManifestVersion) {",
+   "replace": "    if (*version == 0) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-1: the schema and version are this one*",
+   "expect": "REQUIRE_FALSE\\( manifest\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-manifest-unknown-field-kept",
+   "what": "a member the manifest version does not have is read past",
+   "guards": [
+    "asset-builder-declaration AB-1",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Manifest.cpp",
+   "find": "            return Base::Err(Invalid(\"a member this version does not have\", At(where, member.key)));",
+   "replace": "            continue;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-1: a member this version does not have*",
+   "expect": "REQUIRE_FALSE\\( manifest\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-output-collides",
+   "what": "two outputs with one path are read (one would overwrite the other)",
+   "guards": [
+    "asset-builder-declaration AB-1",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Manifest.cpp",
+   "find": "            if (!paths.insert(output.path).second) return",
+   "replace": "            if (false) return",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-1: sources\\, output paths and ids each name one thing",
+   "expect": "REQUIRE_FALSE\\( manifest\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-unregistered-ref-accepted",
+   "what": "a file no catalog entry has is mapped to an entry anyway (a guess) instead of UnlistedReference (the index is shared: the guess also reaches the outputs' paths, so AB-4's plain build fails too, and the refused reference comes back as CatalogMismatch)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "    if (found == entries_.end()) return {};",
+   "replace": "    if (found == entries_.end()) return entries_.begin()->second;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a path that names no registered file*",
+   "expect": "CHECK\\( Refusal\\(fixture\\)\\.code == ErrorCode::InvalidReference \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-ref-wrong-type",
+   "what": "a reference registered as another type is taken (a valid WAV registered as text is taken as a sound)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/Converter.cpp",
+   "find": "    if (entry->type != typeName) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a path that names no registered file*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-index-not-from-catalog",
+   "what": "the index references are mapped through is not the catalogs read (it is empty), so no registered file resolves; asset's resolution rules are only wired, not rewritten",
+   "guards": [
+    "asset-builder-declaration AB-4",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "for (const Asset::CatalogEntry& entry : catalog.assets) entries_[entry.path].push_back(&entry);",
+   "replace": "for (const Asset::CatalogEntry& entry : catalog.assets) static_cast<void>(entry);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-4: a build writes both outputs*",
+   "expect": "REQUIRE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-manifest-catalog-mismatch-updated",
+   "what": "an id the catalog has at another path is re-registered at the manifest's path instead of refused",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.4",
+    "asset-builder AB-DI6"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    if (entry->path != output.path) {",
+   "replace": "    if (entry->path != output.path) {\n        return std::optional<RegistrationRequest>(RegistrationRequest{output.id, std::string(type), output.path});\n    }\n    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: the manifest and the catalog disagreeing*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-import-format-unchecked",
+   "what": "import registers a sound or a model without loading it as the game does",
+   "guards": [
+    "asset-builder-declaration AB-2"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "if (auto checked = detail::CheckAsLoaded(*entry, *bytes, ErrorCode::InvalidImport); !checked)",
+   "replace": "if (auto checked = Result<void>{}; !checked)",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-2: a sound or a model the game would not read*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-clip-missing-accepted",
+   "what": "a clip the model does not have is accepted",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        if (!index) return Base::Err(Invalid(\"the model has no such clip\", At(where, \"clip\") + \": \" + clip.clip));\n        const double duration = model.clips[*index].duration;",
+   "replace": "        const double duration = index ? model.clips[*index].duration : 1e9;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a document its converter does not read*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-event-past-clip",
+   "what": "an event after the clip's end is accepted",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "            if (clip.events[e].seconds.value > duration) {",
+   "replace": "            if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a document its converter does not read*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-sound-format-unchecked",
+   "what": "an event sound's file is not loaded as the game loads it (a 44100 Hz WAV is taken)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "if (auto loaded = CheckAsLoaded(**entry, *bytes, ErrorCode::InvalidReference); !loaded) {",
+   "replace": "if (auto loaded = Result<void>{}; !loaded) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a path that names no registered file*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-gain-range",
+   "what": "a gain above the game's 4 is taken",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "    if (!(gain >= 0.0F && gain <= static_cast<float>(kGameMaxGain))) {",
+   "replace": "    if (!(gain >= 0.0F)) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: an event sound the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-group-missing-filled",
+   "what": "an event sound without a group gets one filled in instead of being refused",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        sound.group = std::move(group).value();\n    }",
+   "replace": "        sound.group = std::move(group).value();\n    } else {\n        sound.group = \"effects\";\n    }",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: an event sound the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-group-unknown-accepted",
+   "what": "a group the sound settings do not have is taken",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "    if (groups && !groups->contains(*sound.group)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: an event sound the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-anim-id-not-from-manifest",
+   "what": "event_sounds' animation_events_asset_id is not the manifest's anim_events id",
+   "guards": [
+    "asset-builder-declaration AB-4",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "input.build.Output(kAnimEvents.role)->id",
+   "replace": "input.build.Output(kEventSounds.role)->id",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-4: a build writes both outputs*",
+   "expect": "CHECK\\( ReadText\\(fixture\\.root / \"weapons/w/w\\.event_sounds\\.json\"\\) == kExpectedEventSounds \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-partial-write",
+   "what": "a build writes its outputs while it is still checking, so a later refused build leaves an earlier one written",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.5",
+    "asset-builder AB-DI3"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "            plan.outputs.push_back({output->path, converted->Take(format.role)});",
+   "replace": "            std::string text = converted->Take(format.role);\n            static_cast<void>(detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, output->path), detail::AsBytes(text)));\n            plan.outputs.push_back({output->path, std::move(text)});",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: one build refused writes no other build*",
+   "expect": "CHECK\\( Snapshot\\(fixture\\.root\\) == before \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-catalog-before-outputs",
+   "what": "the catalog is written before the outputs, so a failure part way leaves entries naming files not written (guarded through the order of the report's written list: the direct case, AB-DI3's part-way failure, is skipped as the superuser, which a container's full run is)",
+   "guards": [
+    "asset-builder-declaration AB-4",
+    "asset-builder-declaration 4.5",
+    "asset-builder AB-DI3"
+   ],
+   "file": "tools/asset_builder/src/ContentWrite.cpp",
+   "find": "    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n",
+   "replace": "    for (const CatalogEdit& edit : edits) {\n        if (auto done = write(content.manifest.catalogs[edit.catalog], AsBytes(edit.text)); !done) {\n            return Base::Err(std::move(done).error());\n        }\n    }\n    for (const FileWrite& file : files) {\n        if (auto done = write(file.contentPath, file.bytes); !done) return Base::Err(std::move(done).error());\n    }\n",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-4: a build writes both outputs*",
+   "expect": "CHECK\\( built->written == std::vector<std::string>\\{\"weapons/w/w\\.anim_events\\.json\""
+  },
+  {
+   "id": "tools-ab-check-stale-passes",
+   "what": "check calls an output that differs from what a build would write up to date",
+   "guards": [
+    "asset-builder-declaration AB-6"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        } else if (!Same(*existing, planned.text)) {",
+   "replace": "        } else if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-6: check is up to date*",
+   "expect": "CHECK\\( checked->different == std::vector<std::string>\\{\"weapons/w/w\\.event_sounds\\.json\"\\} \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-source-not-kept",
+   "what": "an output may replace a build's source reached by another spelling of its path",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    for (const BuildEntry& build : manifest->builds) sources.push_back(build.source);\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: an output that would replace a catalog*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-no-groups-refused",
+   "what": "sound settings without groups refuse every group, though the game then reads none of the event sounds (stricter than the game)",
+   "guards": [
+    "asset-builder-declaration 4.7",
+    "asset-builder AB-DI2"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "    if (!value) return std::optional<Groups>();",
+   "replace": "    if (!value) return std::optional<Groups>(Groups{});",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: sound settings without groups*",
+   "expect": "REQUIRE\\( Build\\(fixture\\.Request\\(\\)\\)\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-sound-settings-outside",
+   "what": "the sound settings parameter is read wherever it points, outside the content root too",
+   "guards": [
+    "asset-builder-declaration 4.4",
+    "asset-builder-declaration 4.7"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "    if (!Asset::IsRelativeContentPath(path)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a parameter the converter does not take*",
+   "expect": "CHECK\\( Refusal\\(fixture\\)\\.code == ErrorCode::InvalidManifest \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-preview-mesh-unresolved",
+   "what": "the preview mesh's path is not resolved, so a path that names no content file passes (the one path of the document no reference resolves)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "tools-port-declaration 7.7.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        if (auto mesh = input.Path(*document->previewMesh, \"preview_mesh\"); !mesh) return Base::Err(std::move(mesh).error());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a path that names no registered file*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-clip-listed-by-spelling",
+   "what": "a model and clip are told apart by the model's path as written, so one file under two spellings is listed twice (T3 revision 5)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "tools-port-declaration 7.7.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        if (!listed.emplace(std::move(*file), clip.clip).second) {",
+   "replace": "        if (!listed.emplace(clip.model, clip.clip).second) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a document its converter does not read*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-clip-listed-twice",
+   "what": "a model and clip listed twice are both read (the later clip's events added to the same clip of the output)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "tools-port-declaration 7.7.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        if (!listed.emplace(std::move(*file), clip.clip).second) {",
+   "replace": "        if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a document its converter does not read*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  }
+ ]
+}

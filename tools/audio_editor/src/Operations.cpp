@@ -47,20 +47,9 @@ Reply Answer(std::string text, Write&& write) {
     return Shell::Reply{.text = std::move(text), .data = std::move(data).value()};
 }
 
-void OptionalString(Json::Writer& writer, const std::string_view key, const std::optional<std::string>& value) {
-    writer.Key(key);
-    if (value) {
-        writer.String(*value);
-    } else {
-        writer.Null();
-    }
-}
-
 void WriteReport(Json::Writer& writer, const ExportReport& report) {
     writer.Key("output_path");
     writer.String(report.outputPath);
-    writer.Key("catalog");
-    writer.String(report.catalog);
     writer.Key("source_rate");
     writer.Uint(report.sourceRate);
     writer.Key("source_bits");
@@ -73,9 +62,6 @@ void WriteReport(Json::Writer& writer, const ExportReport& report) {
     writer.Uint(report.frames);
     writer.Key("saturated");
     writer.Uint(report.saturated);
-    writer.Key("added");
-    writer.Bool(report.added);
-    OptionalString(writer, "previous_path", report.previousPath);
 }
 
 } // namespace
@@ -124,10 +110,7 @@ Reply Info(Editor&, const Shell::Arguments& arguments) {
 Reply Convert(Editor&, const Shell::Arguments& arguments) {
     ExportRequest request;
     request.sourcePath = arguments.String("source");
-    request.contentRoot = arguments.String("content");
-    request.id = arguments.String("id");
-    request.path = arguments.String("path");
-    if (arguments.Has("catalog")) request.catalog = std::string(arguments.String("catalog"));
+    request.outputPath = arguments.String("output");
     auto exported = ExportSound(request);
     if (!exported) return Base::Err(std::move(exported).error());
     const ExportReport& report = *exported;
@@ -135,74 +118,45 @@ Reply Convert(Editor&, const Shell::Arguments& arguments) {
                        " Hz " + std::to_string(report.sourceBits) + "-bit " + std::to_string(report.channels) +
                        " ch -> " + std::to_string(report.outputRate) + " Hz 16-bit, " + std::to_string(report.frames) +
                        " frames, saturated " + std::to_string(report.saturated) + "\n";
-    text += std::string(report.added ? "added " : "updated ") + request.id + " in " + report.catalog + "\n";
-    if (report.previousPath) {
-        text += "warning: " + *report.previousPath + " is no longer registered; remove it if nothing else uses it\n";
-    }
     return Answer(std::move(text), [&](Json::Writer& writer) { WriteReport(writer, report); });
 }
 
 // ---- the editor
 
 Reply Open(Editor& editor, const Shell::Arguments& arguments) {
-    if (auto opened = editor.Open(std::string(arguments.String("path"))); !opened) {
-        return Base::Err(std::move(opened).error());
-    }
-    return Answer(editor.Status(), [&](Json::Writer& writer) {
+    auto opened = editor.Open(std::string(arguments.String("path")));
+    if (!opened) return Base::Err(std::move(opened).error());
+    return Answer(std::move(opened).value(), [&](Json::Writer& writer) {
         writer.Key("source_open");
         writer.Bool(editor.Source().has_value());
     });
 }
 
 Reply SaveProject(Editor& editor, const Shell::Arguments& arguments) {
-    if (auto saved = editor.SaveProjectTo(std::string(arguments.String("path"))); !saved) {
-        return Base::Err(std::move(saved).error());
-    }
-    return Answer(editor.Status(), [](Json::Writer&) {});
-}
-
-Reply Export(Editor& editor, const Shell::Arguments&) {
-    auto exported = editor.Export();
-    if (!exported) return Base::Err(std::move(exported).error());
-    return Answer(editor.Status(), [&](Json::Writer& writer) { WriteReport(writer, *exported); });
-}
-
-Reply SetContentRoot(Editor& editor, const Shell::Arguments& arguments) {
     const std::string path(arguments.String("path"));
-    const bool named = editor.Project().request.catalog.has_value();
-    if (auto set = editor.SetContentRoot(path); !set) return Base::Err(std::move(set).error());
-    // The catalog named was dropped: the Editor's Status() says why.
-    const bool dropped = named && !editor.Project().request.catalog;
-    return Answer("Content root " + path + (dropped ? ". " + editor.Status() : ""), [&](Json::Writer& writer) {
-        writer.Key("catalogs");
-        writer.BeginArray();
-        for (const std::string& catalog : editor.Catalogs()) writer.String(catalog);
-        writer.EndArray();
-        writer.Key("catalog_dropped");
-        writer.Bool(dropped);
-    });
+    if (auto saved = editor.SaveProjectTo(path); !saved) return Base::Err(std::move(saved).error());
+    return Answer("Saved project " + path, [](Json::Writer&) {});
 }
 
-Reply SetCatalog(Editor& editor, const Shell::Arguments& arguments) {
-    std::optional<std::string> catalog;
-    if (arguments.Has("catalog")) catalog = std::string(arguments.String("catalog"));
-    editor.SetCatalog(catalog);
-    return Answer(catalog ? "Catalog " + *catalog : std::string("Catalog: the first content.json lists"),
-                  [](Json::Writer&) {});
-}
-
-Reply SetId(Editor& editor, const Shell::Arguments& arguments) {
-    editor.SetId(std::string(arguments.String("id")));
-    return Answer("Id " + editor.Project().request.id, [](Json::Writer&) {});
-}
-
-Reply SetPath(Editor& editor, const Shell::Arguments& arguments) {
-    editor.SetPath(std::string(arguments.String("path")));
-    return Answer("Path " + editor.Project().request.path, [](Json::Writer&) {});
+Reply Export(Editor& editor, const Shell::Arguments& arguments) {
+    // A path given becomes the project's output once the clip is written there; a failed export keeps the old one.
+    std::optional<std::string> previous;
+    if (arguments.Has("path")) {
+        previous = editor.Project().request.outputPath;
+        editor.SetOutput(std::string(arguments.String("path")));
+    }
+    auto exported = editor.Export();
+    if (!exported) {
+        if (previous) editor.SetOutput(std::move(*previous));
+        return Base::Err(std::move(exported).error());
+    }
+    const ExportReport& report = *exported;
+    return Answer("Wrote " + report.outputPath + ": " + std::to_string(report.frames) + " frames, saturated " +
+                      std::to_string(report.saturated) + ". AssetBuilder's import brings it into a game's content.",
+                  [&](Json::Writer& writer) { WriteReport(writer, report); });
 }
 
 Reply SetTrim(Editor& editor, const Shell::Arguments& arguments) {
-    // Kept within the source (the window's sliders do the same): the reply says what applies.
     if (auto trimmed = editor.SetTrim(static_cast<std::uint64_t>(arguments.Integer("start")),
                                       static_cast<std::uint64_t>(arguments.Integer("end")));
         !trimmed) {
@@ -218,7 +172,7 @@ Reply SetTrim(Editor& editor, const Shell::Arguments& arguments) {
 }
 
 Reply SetGain(Editor& editor, const Shell::Arguments& arguments) {
-    editor.SetGain(arguments.Number("gain_db"));
+    if (auto set = editor.SetGain(arguments.Number("gain_db")); !set) return Base::Err(std::move(set).error());
     const double gain = editor.Project().request.settings.gainDb;
     return Answer("Gain " + Fixed3(gain) + " dB", [&](Json::Writer& writer) {
         writer.Key("gain_db");
@@ -242,17 +196,8 @@ Reply Inspect(Editor& editor, const Shell::Arguments&) {
         writer.Bool(source.has_value());
         writer.Key("frames");
         writer.Uint(source ? source->Frames() : 0);
-        writer.Key("content_root");
-        writer.String(request.contentRoot);
-        OptionalString(writer, "catalog", request.catalog);
-        writer.Key("catalogs");
-        writer.BeginArray();
-        for (const std::string& catalog : editor.Catalogs()) writer.String(catalog);
-        writer.EndArray();
-        writer.Key("id");
-        writer.String(request.id);
-        writer.Key("path");
-        writer.String(request.path);
+        writer.Key("output_path");
+        writer.String(request.outputPath);
         writer.Key("trim_start");
         writer.Uint(editor.TrimStart());
         writer.Key("trim_end");
@@ -274,14 +219,9 @@ void AddOperations(OperationTable& table) {
                .effect = Effect::ReadOnly},
               &handlers::Info);
     table.Add({.name = "audio.convert",
-               .description = "Write a WAV as a clip the audio Module plays (48000 Hz PCM16) into a content root and "
-                              "add or update its sound entry.",
+               .description = "Write a WAV as a clip the audio Module plays (48000 Hz PCM16) to a file.",
                .parameters = {Positional("source", "The WAV to convert; only read"),
-                              Required("content", ValueShape::String(), "The content root (the folder of content.json)"),
-                              Required("id", ValueShape::String(), "The asset id (a-z, 0-9, '.', '_', '-')"),
-                              Required("path", ValueShape::String(), "The clip's path in the content root, ending in .wav"),
-                              Optional("catalog", ValueShape::String(),
-                                       "The catalog a new id goes to (default: the first content.json lists)")},
+                              Required("output", ValueShape::String(), "The clip's file")},
                .effect = Effect::WritesOutside},
               &handlers::Convert);
     table.Add({.name = "audio.open",
@@ -295,33 +235,12 @@ void AddOperations(OperationTable& table) {
                .effect = Effect::WritesOutside},
               &handlers::SaveProject);
     table.Add({.name = "audio.export",
-               .description = "Write the project's clip into its content root and register it.",
-               .parameters = {},
+               .description = "Write the project's clip to its output file.",
+               .parameters = {Optional("path", ValueShape::String(), "The output file (default: the project's)")},
                .effect = Effect::WritesOutside},
               &handlers::Export);
-    table.Add({.name = "audio.set_content_root",
-               .description = "Set the content root the clip goes into.",
-               .parameters = {Required("path", ValueShape::String(), "The folder of content.json")},
-               .effect = Effect::ChangesState},
-              &handlers::SetContentRoot);
-    table.Add({.name = "audio.set_catalog",
-               .description = "Set the catalog a new id goes to.",
-               .parameters = {Optional("catalog", ValueShape::String(),
-                                       "A catalog content.json lists (default: the first one)")},
-               .effect = Effect::ChangesState},
-              &handlers::SetCatalog);
-    table.Add({.name = "audio.set_id",
-               .description = "Set the asset id the clip is registered as.",
-               .parameters = {Required("id", ValueShape::String(), "The asset id")},
-               .effect = Effect::ChangesState},
-              &handlers::SetId);
-    table.Add({.name = "audio.set_path",
-               .description = "Set the clip's path in the content root.",
-               .parameters = {Required("path", ValueShape::String(), "The path, ending in .wav")},
-               .effect = Effect::ChangesState},
-              &handlers::SetPath);
     table.Add({.name = "audio.set_trim",
-               .description = "Keep the source's frames from start to end (kept within the source).",
+               .description = "Keep the source's frames from start to end (end at most the source's frames).",
                .parameters = {Required("start", ValueShape::Integer(0), "The first frame kept"),
                               Required("end", ValueShape::Integer(0), "One past the last frame kept")},
                .effect = Effect::ChangesState},
@@ -332,7 +251,7 @@ void AddOperations(OperationTable& table) {
                .effect = Effect::ChangesState},
               &handlers::SetGain);
     table.Add({.name = "audio.inspect",
-               .description = "The project: source, content root, registration, trim, gain and whether it is unsaved.",
+               .description = "The project: source, output, trim, gain and whether it is unsaved.",
                .parameters = {},
                .effect = Effect::ReadOnly},
               &handlers::Inspect);
@@ -349,7 +268,7 @@ std::string_view OperationForDialog(const DialogPurpose purpose) {
     case DialogPurpose::OpenSource:
     case DialogPurpose::OpenProject: return "audio.open";
     case DialogPurpose::SaveProject: return "audio.save_project";
-    case DialogPurpose::ContentRoot: return "audio.set_content_root";
+    case DialogPurpose::Output: return "audio.export";
     }
     return "audio.open";
 }

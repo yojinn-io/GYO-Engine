@@ -1,9 +1,10 @@
 # GYO Audio Editor
 
-Turns a WAV from anywhere into a clip the audio Module plays, writes it into a
-product's content root and registers it as a `sound` in one of that root's
-catalogs, so the game loads it by id. One executable has the window (trim,
-gain, preview, export) and the command line (`info`, `convert`).
+Turns a WAV from anywhere into a clip the audio Module plays and writes it to a
+file. One executable has the window (trim, gain, preview, export) and the
+command line (`info`, `convert`). Bringing the clip into a game's content
+(copying it to its path and registering it as a `sound`) is AssetBuilder's
+`import` (`tools/asset_builder/README.md`).
 
 ## Build
 
@@ -33,20 +34,22 @@ gyo_audio_editor shot.audio.json       # a project (a path ending in .json)
   full scale. Left click sets the trim start, right click the trim end; outside
   the trim is dimmed. The white line is the preview's playhead.
 - **Edit**: trim start and end in frames, "Whole source"; gain from -60 to +24
-  dB, "0 dB".
+  dB, "0 dB". A trim or gain outside these is refused (the sliders stay within
+  them).
 - **Preview**: Play (or Space, unless a text field has the typing) plays the
   trimmed clip with the gain, exactly the bytes Export writes. Stop. The
   preview volume changes only what you hear. Without an audio device the editor
   runs and says the preview is silent.
-- **Export**: the content root (Browse...), the catalog a new id goes to (the
-  catalogs `content.json` lists), the id and the clip's path. "Export and
-  register" is `convert` with the trim and gain (the rules below).
+- **Export**: "Export..." chooses the clip's file in the system's dialog and
+  writes it; "Export again" writes the same file. It is `convert` with the trim
+  and gain (the rules below).
 - **Closing** with changes not saved to the project file asks first.
 
-A project file (`.json`, version 2) keeps the source path, the content root,
-the catalog, the id, the clip path, the trim and the gain; paths as you chose
-them. It is not saved inside the content root, which holds only what the game
-loads.
+A project file (`.json`, version 3) keeps the source path, the output file,
+the trim and the gain; paths as you chose them. A version 2 file (a content
+root, a catalog, an id and a path) opens with its output where version 2 wrote
+the clip (the content root joined with the path); its catalog and id are
+dropped, the editor says so once, and saving writes version 3.
 
 ### First open (unsigned builds)
 
@@ -67,35 +70,20 @@ The toolchain package is not signed.
 
 ```sh
 gyo_audio_editor info source.wav
-gyo_audio_editor convert source.wav --content assets/<product> \
-    --id <product>.audio.reload --path audio/reload.wav [--catalog <catalog>]
+gyo_audio_editor convert source.wav --output clip.wav
 ```
 
-- `--content` is the folder that holds `content.json`. `--path` is the clip's
-  path under it, `/` separated and ending in `.wav`. `--catalog` is a catalog as
-  `content.json` lists it (for example `asset_catalog.json`).
 - Input: RIFF/WAVE, integer PCM of 8, 16, 24 or 32 bits or 32-bit float, 1 or 2
   channels, any sample rate.
 - Output: the audio Module's clip format (48000 Hz, PCM16), the source's
   channel count. Resampling is that of
   `docs/architecture/plans/audio/scripts/convert_wav.py`; the dither is seeded
-  by the asset id, so one source and id always give the same bytes.
-- Registration:
-  - An id not registered yet gets a new line after the last entry of the
-    catalog `--catalog` names, or of the first catalog `content.json` lists.
-  - An id already registered keeps its catalog: only the value of its `path`
-    changes, and its other members and every other byte stay. Naming another
-    catalog for it is refused.
-  - Refused: an id outside `a-z`, `0-9`, `.`, `_`, `-` (1 to 128 characters),
-    an id registered with another type, a path registered under another id in
-    any catalog, and anything the catalog's rules refuse across the whole
-    content root. Nothing is written when a registration is refused.
-  - When an entry's path changes, the old file is reported, not deleted.
-- The new line keeps the catalog's line ending (CRLF or LF) and indentation.
-- The source is only read. A clip path that is the source, `content.json`, a
-  catalog or another registered asset's file (as the file system resolves it, so
-  `Audio/Shot.wav` is `audio/shot.wav` on macOS and Windows) is refused. Keep
-  sources outside the content root.
+  by the output's file name, so one source and file name always give the same
+  bytes, wherever the file is written.
+- The source is only read. An output not ending in `.wav`, or that is the
+  source (as the file system resolves it), is refused.
+- To use the clip in a game:
+  `gyo_asset_builder import --content assets/<product> --file clip.wav --path audio/reload.wav --id <product>.audio.reload --type sound`.
 
 Exit status: 0 done, 2 usage, 3 a file could not be read or written, 4 an
-invalid WAV, content root or registration.
+invalid WAV or output.

@@ -1,4 +1,4 @@
-#include "audio_editor/Registration.hpp"
+#include "asset_builder/Registration.hpp"
 
 #include "engine/asset/AssetId.hpp"
 #include "engine/asset/ContentPath.hpp"
@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace audio_editor {
+namespace asset_builder {
 namespace {
 
 namespace Asset = GYO::Engine::Asset;
@@ -93,8 +93,30 @@ std::optional<std::string> KeyName(const std::string_view token) {
     return std::string(*name);
 }
 
-// The [begin, end) of the string value of a member of the object at [objectBegin, objectEnd); a member of a nested
-// object with the same name does not count.
+// The end of the value that starts at `at` in a text that already read as JSON: a string, an object or array with
+// its nesting, or a literal or number up to what follows it.
+std::size_t ValueEnd(const std::string_view text, std::size_t at) {
+    if (text[at] == '"') return StringEnd(text, at) + 1;
+    if (text[at] == '{' || text[at] == '[') {
+        int depth = 0;
+        for (; at < text.size(); ++at) {
+            const char c = text[at];
+            if (c == '"') {
+                at = StringEnd(text, at);
+            } else if (c == '{' || c == '[') {
+                ++depth;
+            } else if ((c == '}' || c == ']') && --depth == 0) {
+                return at + 1;
+            }
+        }
+        return at;
+    }
+    while (at < text.size() && text[at] != ',' && text[at] != '}' && text[at] != ']' && !IsSpace(text[at])) ++at;
+    return at;
+}
+
+// The [begin, end) of the value of a member of the object at [objectBegin, objectEnd); a member of a nested object
+// with the same name does not count.
 std::optional<std::pair<std::size_t, std::size_t>> MemberValue(const std::string_view text, const std::size_t objectBegin,
                                                                const std::size_t objectEnd, const std::string_view key) {
     int depth = 0;
@@ -110,9 +132,7 @@ std::optional<std::pair<std::size_t, std::size_t>> MemberValue(const std::string
             const std::optional<std::string> name = KeyName(text.substr(begin, at + 1 - begin));
             ++next;
             while (next < objectEnd && IsSpace(text[next])) ++next;
-            if (name == key && next < objectEnd && text[next] == '"') {
-                return std::pair{next, StringEnd(text, next) + 1};
-            }
+            if (name == key && next < objectEnd) return std::pair{next, ValueEnd(text, next)};
             at = next - 1; // scan the value as usual
             continue;
         }
@@ -194,6 +214,11 @@ Result<RegistrationPlan> PlanRegistration(const Asset::Content& content, const R
     }
     if (request.type.empty()) return Base::Err(Refused("the asset type is empty", request.id));
     if (!IsAssetPath(request.path)) return Base::Err(Refused("not a relative content path", request.path));
+    if (request.settings) {
+        auto compact = CompactSettings(*request.settings);
+        if (!compact) return Base::Err(std::move(compact).error());
+        if (*compact != *request.settings) return Base::Err(Refused("the settings are not compact JSON", *request.settings));
+    }
     const std::vector<std::string>& names = content.manifest.catalogs;
     if (names.empty()) return Base::Err(Refused("content.json lists no catalog"));
 
@@ -231,21 +256,48 @@ Result<RegistrationPlan> PlanRegistration(const Asset::Content& content, const R
     return plan;
 }
 
-Asset::Catalog PlannedCatalog(const Asset::Catalog& catalog, const RegistrationRequest& request) {
+Result<std::string> CompactSettings(const std::string_view json) {
+    auto document = Json::Parse(json);
+    if (!document || document->Root().GetKind() != Json::Kind::Object) {
+        return Base::Err(Refused("the settings are not a JSON object", std::string(json)));
+    }
+    std::string out;
+    Json::Writer writer(out);
+    Json::WriteValue(writer, document->Root());
+    if (auto done = writer.Finish(); !done) {
+        return Base::Err(Refused("the settings cannot be written as JSON", Base::CauseDetail(done.error(), json)));
+    }
+    return out;
+}
+
+Asset::Catalog PlannedCatalog(const Asset::Catalog& catalog, const std::span<const RegistrationRequest> requests) {
     Asset::Catalog planned = catalog;
-    if (const std::optional<std::size_t> entry = EntryOf(planned, request.id)) {
-        planned.assets[*entry].path = request.path;
-    } else {
-        planned.assets.push_back(Asset::CatalogEntry{Asset::AssetId(request.id), request.type, request.path, {}, {}, {}});
+    for (const RegistrationRequest& request : requests) {
+        if (const std::optional<std::size_t> entry = EntryOf(planned, request.id)) {
+            planned.assets[*entry].path = request.path;
+            if (request.settings) planned.assets[*entry].settings = request.settings;
+        } else {
+            planned.assets.push_back(
+                Asset::CatalogEntry{Asset::AssetId(request.id), request.type, request.path, {}, request.settings, {}});
+        }
     }
     return planned;
 }
 
-Result<std::string> EditCatalogText(const std::string_view text, const RegistrationRequest& request) {
+Asset::Catalog PlannedCatalog(const Asset::Catalog& catalog, const RegistrationRequest& request) {
+    return PlannedCatalog(catalog, std::span(&request, 1));
+}
+
+namespace {
+
+// The text after one request. The text reads as a catalog; the whole edit is compared as data afterwards.
+Result<std::string> EditOne(const std::string_view text, const RegistrationRequest& request) {
     auto catalog = Asset::ParseCatalog(text);
     if (!catalog) return Base::Err(InvalidCatalog("not a catalog", Base::Describe(catalog.error())));
     const std::optional<std::size_t> entry = EntryOf(*catalog, request.id);
-    if (entry && catalog->assets[*entry].path == request.path) return std::string(text);
+    const bool samePath = entry && catalog->assets[*entry].path == request.path;
+    const bool sameSettings = !request.settings || (entry && catalog->assets[*entry].settings == request.settings);
+    if (samePath && sameSettings) return std::string(text);
     const std::optional<AssetsLayout> layout = FindAssets(text);
     if (!layout || layout->elements.size() != catalog->assets.size()) {
         return Base::Err(InvalidCatalog("the assets array could not be located in the text"));
@@ -255,17 +307,33 @@ Result<std::string> EditCatalogText(const std::string_view text, const Registrat
 
     std::string edited(text);
     if (entry) {
-        const auto [begin, end] = layout->elements[*entry];
-        const auto value = MemberValue(edited, begin, end, "path");
-        if (!value) return Base::Err(InvalidCatalog("the entry's path could not be located in the text", request.id));
-        edited.replace(value->first, value->second - value->first, *path);
+        const std::size_t begin = layout->elements[*entry].first;
+        std::size_t end = layout->elements[*entry].second;
+        if (!sameSettings) {
+            const std::size_t before = edited.size();
+            if (const auto value = MemberValue(edited, begin, end, "settings")) {
+                edited.replace(value->first, value->second - value->first, *request.settings);
+            } else {
+                std::size_t last = end - 1; // the entry's closing brace
+                while (last > begin && IsSpace(edited[last - 1])) --last;
+                edited.insert(last, ", \"settings\": " + *request.settings);
+            }
+            end = end + edited.size() - before; // the entry's end moved with its settings
+        }
+        if (!samePath) {
+            const auto value = MemberValue(edited, begin, end, "path");
+            if (!value) return Base::Err(InvalidCatalog("the entry's path could not be located in the text", request.id));
+            edited.replace(value->first, value->second - value->first, *path);
+        }
     } else {
         auto id = Quoted(request.id);
         if (!id) return Base::Err(std::move(id).error());
         auto type = Quoted(request.type);
         if (!type) return Base::Err(std::move(type).error());
         // The form content.json's catalogs are written in (assets/<product>/asset_catalog.json).
-        const std::string line = "{\"id\": " + *id + ", \"type\": " + *type + ", \"path\": " + *path + "}";
+        std::string line = "{\"id\": " + *id + ", \"type\": " + *type + ", \"path\": " + *path;
+        if (request.settings) line += ", \"settings\": " + *request.settings;
+        line += "}";
         const std::string_view newline = LineEnding(text);
         if (layout->elements.empty()) {
             std::size_t close = layout->arrayOpen + 1;
@@ -279,12 +347,31 @@ Result<std::string> EditCatalogText(const std::string_view text, const Registrat
         }
     }
 
-    // The edit must change exactly that entry: compare the result as data.
+    return edited;
+}
+
+} // namespace
+
+Result<std::string> EditCatalogText(const std::string_view text, const std::span<const RegistrationRequest> requests) {
+    auto catalog = Asset::ParseCatalog(text);
+    if (!catalog) return Base::Err(InvalidCatalog("not a catalog", Base::Describe(catalog.error())));
+    std::string edited(text);
+    for (const RegistrationRequest& request : requests) {
+        auto next = EditOne(edited, request);
+        if (!next) return Base::Err(std::move(next).error());
+        edited = std::move(next).value();
+    }
+    // The edit must change exactly those entries: compare the result as data.
     auto reread = Asset::ParseCatalog(edited);
-    if (!reread || *reread != PlannedCatalog(*catalog, request)) {
-        return Base::Err(InvalidCatalog("editing the catalog text changed more than the entry", request.id));
+    if (!reread || *reread != PlannedCatalog(*catalog, requests)) {
+        return Base::Err(InvalidCatalog("editing the catalog text changed more than the entries",
+                                        requests.empty() ? std::string() : requests.front().id));
     }
     return edited;
 }
 
-} // namespace audio_editor
+Result<std::string> EditCatalogText(const std::string_view text, const RegistrationRequest& request) {
+    return EditCatalogText(text, std::span(&request, 1));
+}
+
+} // namespace asset_builder
