@@ -1,0 +1,1143 @@
+// Changes inside one replicated component (net-sync-diff declaration, section 6.1): a server writes a Diffable
+// component Trail through Net::ApplyDiff (and now and then directly), a client follows it over a MemoryLink that loses,
+// duplicates and reorders. Each client frame, every Trail the client World has must be the server's Trail at the tick
+// the client last wrote it (DI-1; the server keeps its Trails by tick for this). Synthetic data only.
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <map>
+#include <tuple>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "GameTestSupport.hpp"
+#include "NetTestSupport.hpp"
+#include "OrderName.hpp"
+#include "engine/base/Fnv1a.hpp"
+#include "engine/net/Diff.hpp"
+#include "engine/net/MemoryLink.hpp"
+#include "engine/rollback/Inbox.hpp"
+#include "engine/rollback/Registrations.hpp"
+#include "engine/rollback/StateRollbackStrategy.hpp"
+
+using GYO::Test::OrderName;
+namespace N = GYO::Engine::Net;
+namespace R = GYO::Engine::Rollback;
+using namespace GYO::Test::Net;
+
+namespace {
+
+// ---- The test type: a list of numbers with four operations (append, take from the front, write in place, empty).
+
+struct Trail {
+    std::vector<std::int32_t> items;
+    struct Diff {
+        enum class Op : std::uint8_t { Push, PopFront, Set, Clear };
+        Op op = Op::Push;
+        std::int32_t a = 0;
+        std::int32_t b = 0;
+    };
+    static bool ApplyDiff(Trail& trail, const Diff& diff);
+    static constexpr std::uint16_t kHistoryLength = 8;
+    friend bool operator==(const Trail&, const Trail&) = default;
+};
+inline void HashValue(K::Hasher& h, const Trail& v) {
+    HashValue(h, static_cast<std::uint64_t>(v.items.size()));
+    for (const std::int32_t item : v.items) HashValue(h, item);
+}
+
+// Another replicated component, put on and taken off (T19).
+struct Mark {
+    std::int32_t value = 0;
+};
+inline void HashValue(K::Hasher& h, const Mark& v) { HashValue(h, v.value); }
+
+// The client's ApplyDiff refuses this many operations (T20: a client that cannot apply what the server sends).
+int& ClientRefusals() {
+    static int refusals = 0;
+    return refusals;
+}
+
+bool Trail::ApplyDiff(Trail& trail, const Diff& diff) {
+    switch (diff.op) {
+    case Diff::Op::Push:
+        trail.items.push_back(diff.a);
+        return true;
+    case Diff::Op::PopFront:
+        if (diff.a < 0 || static_cast<std::size_t>(diff.a) > trail.items.size()) return false;
+        trail.items.erase(trail.items.begin(), trail.items.begin() + diff.a);
+        return true;
+    case Diff::Op::Set:
+        if (diff.a < 0 || static_cast<std::size_t>(diff.a) >= trail.items.size()) return false;
+        trail.items[static_cast<std::size_t>(diff.a)] = diff.b;
+        return true;
+    case Diff::Op::Clear:
+        trail.items.clear();
+        return true;
+    }
+    return false;
+}
+
+N::Codec<Trail> TrailCodec() {
+    return {[](N::NetWriter& w, const Trail& v) {
+                w.Value(static_cast<std::uint32_t>(v.items.size()));
+                for (const std::int32_t item : v.items) w.Value(item);
+            },
+            [](N::NetReader& r, Trail& v) {
+                std::uint32_t count = 0;
+                if (!r.Value(count) || count > r.Remaining() / 4) return false;
+                v.items.resize(count);
+                for (std::int32_t& item : v.items) {
+                    if (!r.Value(item)) return false;
+                }
+                return true;
+            },
+            1};
+}
+N::Codec<Trail::Diff> TrailDiffCodec() {
+    return {[](N::NetWriter& w, const Trail::Diff& d) {
+                w.Value(static_cast<std::uint8_t>(d.op));
+                w.Value(d.a);
+                w.Value(d.b);
+            },
+            [](N::NetReader& r, Trail::Diff& d) {
+                std::uint8_t op = 0;
+                if (!r.Value(op) || op > static_cast<std::uint8_t>(Trail::Diff::Op::Clear) || !r.Value(d.a) || !r.Value(d.b)) return false;
+                d.op = static_cast<Trail::Diff::Op>(op);
+                if (d.op == Trail::Diff::Op::Set && ClientRefusals() > 0) {
+                    // Decoded at the client only (the server never decodes an operation): the refusal is the client's.
+                    --ClientRefusals();
+                    d.a = -1;
+                }
+                return true;
+            },
+            1};
+}
+
+// ---- The server's script, by tick
+
+struct Script {
+    // The server writes from tick 1 through lastTick, then stops (the client catches up).
+    std::uint64_t lastTick = 150;
+    // Ticks with a direct write (no ApplyDiff) in a System before the one that records (T5; with T6 the recording
+    // System writes through ApplyDiff in the same tick).
+    std::set<std::uint64_t> direct;
+    // Ticks the recording System writes nothing (T5: only the direct write between two sends).
+    std::set<std::uint64_t> quiet;
+    // Ticks the recording System pushes this many items onto each Trail instead (the window's edge).
+    std::map<std::uint64_t, int> burst;
+    // Ticks with a direct write followed by an operation ApplyDiff refuses (T21).
+    std::set<std::uint64_t> refusedAfterDirect;
+    // T19: the first Trail is taken off and put back in one tick; taken off at one tick and put back at the next.
+    std::set<std::uint64_t> removeAndAdd;
+    std::set<std::uint64_t> removeOnly;
+    std::set<std::uint64_t> addOnly;
+    // T19: every Trail gets a Mark (a structure change that carries the Trail whole) and loses it; the last Trail ends.
+    std::uint64_t markAt = 0;
+    std::uint64_t unmarkAt = 0;
+    std::uint64_t despawnLastAt = 0;
+    // T9: the first Trail (or the Placed one) is hidden from every Peer in [hideFrom, hideTo).
+    std::uint64_t hideFrom = 0;
+    std::uint64_t hideTo = 0;
+    bool hidePlaced = false;
+};
+Script& Scripted() {
+    static Script script;
+    return script;
+}
+
+// The server's Trails by tick (filled by RecordTrails), and the ticks' entities, for DI-1.
+std::map<std::uint64_t, std::map<K::EntityId, Trail>>& ServerTrails() {
+    static std::map<std::uint64_t, std::map<K::EntityId, Trail>> trails;
+    return trails;
+}
+
+// A Trail both ends put in (net Placed): outside the clients' id ranges.
+constexpr K::EntityId kPlacedTrail = 900'101;
+
+bool Writing(const W::Tick& tick) { return tick.value >= 1 && tick.value <= Scripted().lastTick; }
+
+K::SystemResult SpawnTrails(K::Res<W::Tick> tick, K::Spawn<K::Bundle<Trail>> spawn) {
+    if (tick->value != 1) return {};
+    for (int i = 0; i < 3; ++i) {
+        if (auto id = spawn.New(Trail{}); !id) return GYO::Engine::Base::Err(std::move(id).error());
+    }
+    return {};
+}
+
+K::SystemResult DirectWrites(K::Res<W::Tick> tick, K::Query<K::Write<Trail>> trails) {
+    const Script& script = Scripted();
+    const bool direct = script.direct.count(tick->value) != 0 || script.refusedAfterDirect.count(tick->value) != 0;
+    if (!Writing(*tick) || !direct) return {};
+    trails.ForEach([&](K::EntityId, K::Mut<Trail> trail) { trail->items = {static_cast<std::int32_t>(tick->value), 7, 7}; });
+    return {};
+}
+
+K::SystemResult WriteTrails(K::Res<W::Tick> tick, K::Query<K::Write<Trail>> trails, K::Query<K::Write<N::DiffHistory<Trail>>> histories) {
+    const Script& script = Scripted();
+    const std::uint64_t t = tick->value;
+    if (!Writing(*tick) || script.quiet.count(t) != 0) return {};
+    if (const auto burst = script.burst.find(t); burst != script.burst.end()) {
+        for (const K::EntityId id : trails.Entities()) {
+            for (int i = 0; i < burst->second; ++i) {
+                (void)N::ApplyDiff(trails.GetMut<Trail>(id), histories.GetMut<N::DiffHistory<Trail>>(id),
+                                   Trail::Diff{Trail::Diff::Op::Push, static_cast<std::int32_t>(t * 100) + i});
+            }
+        }
+        return {};
+    }
+    std::int32_t index = 0;
+    for (const K::EntityId id : trails.Entities()) {
+        auto apply = [&](const Trail::Diff diff) { return N::ApplyDiff(trails.GetMut<Trail>(id), histories.GetMut<N::DiffHistory<Trail>>(id), diff); };
+        if (script.refusedAfterDirect.count(t) != 0) {
+            CHECK_FALSE(apply(Trail::Diff{Trail::Diff::Op::PopFront, 100}));
+            continue;
+        }
+        (void)apply(Trail::Diff{Trail::Diff::Op::Push, static_cast<std::int32_t>(t * 10) + index});
+        if (t % 10 == 0) (void)apply(Trail::Diff{Trail::Diff::Op::PopFront, 2});
+        if (t % 7 == 0) (void)apply(Trail::Diff{Trail::Diff::Op::Set, 0, -static_cast<std::int32_t>(t)});
+        if (t % 45 == 0) (void)apply(Trail::Diff{Trail::Diff::Op::Clear});
+        ++index;
+    }
+    return {};
+}
+
+K::SystemResult ReshapeTrails(K::Res<W::Tick> tick, K::Query<K::Read<Trail>> trails,
+                              K::CommandsFor<K::Inserts<Trail, Mark>, K::Removes<Trail, Mark>> commands, K::Despawn despawn) {
+    const Script& script = Scripted();
+    const std::uint64_t t = tick->value;
+    const auto ids = trails.Entities();
+    if (ids.empty()) return {};
+    const K::EntityId first = ids.front();
+    for (const K::EntityId id : ids) {
+        if (t == script.markAt) commands.Insert(id, Mark{static_cast<std::int32_t>(t)});
+        if (t == script.unmarkAt) commands.Remove<Mark>(id);
+    }
+    if (t == script.despawnLastAt) despawn.Entity(ids.back());
+    if (script.removeAndAdd.count(t) != 0) {
+        commands.Remove<Trail>(first);
+        commands.Insert(first, Trail{{static_cast<std::int32_t>(t), 19}});
+    }
+    if (script.removeOnly.count(t) != 0) commands.Remove<Trail>(first);
+    return {};
+}
+// The Trail taken off at removeOnly goes back on at addOnly (the entity no longer matches a Trail query).
+K::SystemResult PutTrailBack(K::Res<W::Tick> tick, K::Query<K::Read<N::DiffHistory<Trail>>, K::Without<Trail>> bare,
+                             K::CommandsFor<K::Inserts<Trail>, K::Removes<>> commands) {
+    if (Scripted().addOnly.count(tick->value) == 0) return {};
+    for (const K::EntityId id : bare.Entities()) commands.Insert(id, Trail{{static_cast<std::int32_t>(tick->value), 23}});
+    return {};
+}
+
+// T9: the server's Peers see every Trail but the first one in [hideFrom, hideTo).
+K::SystemResult HideFirstTrail(K::ExclusiveWorld<> world) {
+    const Script& script = Scripted();
+    if (script.hideTo == 0) return {};
+    const std::uint64_t t = world.Read<W::Tick>([](const W::Tick& tick) { return tick.value; })->value_or(0);
+    const bool hide = t >= script.hideFrom && t < script.hideTo;
+    std::vector<K::EntityId> trails;
+    world.ReadColumn<Trail>([&](K::EntityId id, K::ChangeStamp, K::ChangeStamp, const Trail&) { trails.push_back(id); });
+    for (const K::EntityId peer : world.Entities()) {
+        auto isPeer = world.Read<N::Peer>(peer, [](const N::Peer&) { return true; });
+        if (!isPeer || !isPeer->has_value()) continue;
+        N::PeerVisibility visibility;
+        visibility.everything = !hide;
+        if (hide) {
+            for (std::size_t i = 0; i < trails.size(); ++i) {
+                const bool hidden = script.hidePlaced ? trails[i] == kPlacedTrail : i == 0;
+                if (!hidden) visibility.Show(trails[i]);
+            }
+        }
+        if (auto inserted = world.Insert(peer, std::move(visibility)); !inserted) return GYO::Engine::Base::Err(std::move(inserted).error());
+    }
+    return {};
+}
+
+// The client's FixedUpdate steps, re-run ones (a rollback's) included.
+std::uint64_t& ClientSteps() {
+    static std::uint64_t steps = 0;
+    return steps;
+}
+K::SystemResult CountClientSteps(K::Res<W::Tick>) {
+    ++ClientSteps();
+    return {};
+}
+
+K::SystemResult RecordTrails(K::Res<W::Tick> tick, K::Query<K::Read<Trail>> trails) {
+    auto& at = ServerTrails()[tick->value];
+    at.clear();
+    trails.ForEach([&](K::EntityId id, const Trail& trail) { at[id] = trail; });
+    return {};
+}
+
+K::SystemOptions FixedAt(std::string name, std::vector<K::OrderTarget> after, const bool onServer = true) {
+    K::SystemOptions options;
+    options.name = std::move(name);
+    K::Mount mount;
+    mount.schedule = "FixedUpdate";
+    mount.stage = "Update";
+    mount.after = std::move(after);
+    if (onServer) mount.conditions.push_back(N::OnServer());
+    options.mounts.push_back(std::move(mount));
+    return options;
+}
+
+enum class Replicated { Diff, Whole };
+
+struct Options {
+    Replicated replicated = Replicated::Diff;
+    // K3: the client rolls back (Trail is the authority's, so it goes to the inbox).
+    bool rollsBack = false;
+    // The server's value bytes per tick and Peer (0: no limit).
+    std::uint32_t valueBudget = 0;
+    // T9: a Placed Trail at both ends, with this rule when hidden.
+    std::optional<N::HiddenRule> placed = std::nullopt;
+};
+
+// The server's end of the memory link, counting the bytes it sends (T15).
+class CountingLink final : public N::Link {
+public:
+    CountingLink(std::shared_ptr<N::Link> inner, std::shared_ptr<std::uint64_t> bytes) : inner_(std::move(inner)), bytes_(std::move(bytes)) {}
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
+        *bytes_ += datagram.size();
+        return inner_->Send(to, datagram);
+    }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return inner_->Receive(buffer); }
+
+private:
+    std::shared_ptr<N::Link> inner_;
+    std::shared_ptr<std::uint64_t> bytes_;
+};
+
+void RegisterTrails(O::WorldSetup& s, const Options options) {
+    auto& r = s.Registrar();
+    if (options.rollsBack) {
+        GYO::Engine::Authority::AuthorityEntry authority(s);
+        authority.Component<Trail>("Trail");
+    } else {
+        r.Component<Trail>({.name = "Trail"});
+    }
+    r.Component<Mark>({.name = "Mark"});
+    N::NetEntry net(s);
+    net.Replicate<Mark>("Mark", {[](N::NetWriter& w, const Mark& v) { w.Value(v.value); }, [](N::NetReader& r, Mark& v) { return r.Value(v.value); }, 1});
+    if (options.replicated == Replicated::Diff) {
+        net.ReplicateDiff<Trail>("Trail", TrailCodec(), TrailDiffCodec());
+    } else {
+        net.Replicate<Trail>("Trail", TrailCodec());
+        N::RegisterDiffHistory<Trail>(r, "Trail");
+    }
+    net.ValueBytesPerTick(options.valueBudget);
+    if (options.rollsBack) R::RollbackEntry(s).StepSchedule();
+    r.AddSystem<&SpawnTrails>(FixedAt("SpawnTrails", {}));
+    r.AddSystem<&DirectWrites>(FixedAt("DirectWrites", {OrderName<"SpawnTrails">{}}));
+    r.AddSystem<&WriteTrails>(FixedAt("WriteTrails", {OrderName<"DirectWrites">{}}));
+    r.AddSystem<&ReshapeTrails>(FixedAt("ReshapeTrails", {OrderName<"WriteTrails">{}}));
+    r.AddSystem<&PutTrailBack>(FixedAt("PutTrailBack", {OrderName<"ReshapeTrails">{}}));
+    r.AddSystem<&HideFirstTrail>(FixedAt("HideFirstTrail", {OrderName<"PutTrailBack">{}}));
+    K::SystemOptions count;
+    count.name = "CountClientSteps";
+    K::Mount counted;
+    counted.schedule = "FixedUpdate";
+    counted.stage = "Update";
+    counted.conditions.push_back(N::OnClient());
+    count.mounts.push_back(std::move(counted));
+    r.AddSystem<&CountClientSteps>(std::move(count));
+    // After the sync point that applies ReshapeTrails' commands: the stage after Update.
+    K::SystemOptions record;
+    record.name = "RecordTrails";
+    K::Mount mount;
+    mount.schedule = "FixedUpdate";
+    mount.stage = "PostUpdate";
+    mount.conditions.push_back(N::OnServer());
+    record.mounts.push_back(std::move(mount));
+    r.AddSystem<&RecordTrails>(std::move(record));
+    s.Prepare([options](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        world.SetResource(W::TimeSampling{15'625'000, W::SamplingMode::ManualDelta});
+        if (options.placed) {
+            world.Insert(kPlacedTrail, N::Placed{});
+            world.Insert(kPlacedTrail, Trail{});
+            world.Insert(kPlacedTrail, N::WhenHidden{*options.placed});
+        }
+        return {};
+    });
+}
+
+// The server's end of several memory links: client i is reached at Endpoint{100 + i}; one link is reached directly.
+class HubLink final : public N::Link {
+public:
+    explicit HubLink(std::vector<N::MemoryLink> ends) : ends_(std::move(ends)) {}
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
+        if (ends_.size() == 1) return ends_[0].Send(to, datagram);
+        const std::size_t index = static_cast<std::size_t>(to.value - 100);
+        if (to.value < 100 || index >= ends_.size()) {
+            return GYO::Engine::Base::Err(N::NetFailure::Make(N::NetFailureCode::LinkFailed, "no such client"));
+        }
+        return ends_[index].Send(ends_[index].Remote(), datagram);
+    }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override {
+        if (ends_.size() == 1) return ends_[0].Receive(buffer);
+        for (std::size_t i = 0; i < ends_.size(); ++i) {
+            auto received = ends_[i].Receive(buffer);
+            if (!received) return received;
+            if (received->has_value()) return std::optional<N::ReceivedDatagram>{N::ReceivedDatagram{(*received)->size, N::Endpoint{100 + i}}};
+        }
+        return std::optional<N::ReceivedDatagram>{};
+    }
+
+private:
+    std::vector<N::MemoryLink> ends_;
+};
+
+// DI-1's tally over a run.
+struct Tally {
+    std::uint64_t checks = 0;
+    std::uint64_t failures = 0;
+    std::string firstFailure;
+    void Fail(const std::string& what) {
+        ++failures;
+        if (firstFailure.empty()) firstFailure = what;
+    }
+};
+
+std::string Text(const Trail& t) {
+    std::string out = "[";
+    for (const std::int32_t i : t.items) out += std::to_string(i) + " ";
+    return out + "]";
+}
+
+std::uint16_t TrailWire(K::World& world) {
+    const auto& registry = *world.Resource<N::NetWorldLink>()->registry;
+    for (const auto& entry : registry.components) {
+        if (entry->key == K::KeyOf<Trail>()) return entry->wire;
+    }
+    return 0;
+}
+
+// DI-1: every Trail a client World has is the server's at the tick the client last wrote it.
+void CheckWritten(K::World& world, Tally& tally) {
+    const N::NetReplicaState& replica = *world.Resource<N::NetReplicaState>();
+    const std::uint16_t wire = TrailWire(world);
+    for (const K::EntityId id : world.Entities()) {
+        const Trail* trail = world.Get<Trail>(id);
+        if (trail == nullptr) continue;
+        const auto written = replica.written.find({id, wire});
+        if (written == replica.written.end()) continue;
+        ++tally.checks;
+        const auto at = ServerTrails().find(written->second);
+        if (at == ServerTrails().end() || at->second.count(id) == 0) {
+            tally.Fail("no server Trail of " + std::to_string(id) + " at tick " + std::to_string(written->second));
+            continue;
+        }
+        if (!(at->second.at(id) == *trail)) {
+            tally.Fail("Trail of " + std::to_string(id) + " differs at tick " + std::to_string(written->second) + ": server " +
+                       Text(at->second.at(id)) + " client " + Text(*trail));
+        }
+    }
+}
+
+// K3 (DI-1 for the inbox): every (tick, value) the inbox took is the server's Trail at that tick. The inbox gives the last
+// value at or before a tick, so a tick where it differs from the tick before is one it took a value at (the server
+// writes every Trail every tick, so two ticks' values differ); a tick it took nothing at (lost, sent again later) is
+// not checked.
+void CheckInbox(K::World& world, Tally& tally) {
+    const auto* inbox = world.Resource<R::RollbackInbox>();
+    if (inbox == nullptr || inbox->Values<Trail>() == nullptr) return;
+    const auto& column = *inbox->Values<Trail>();
+    for (const auto& [tick, trails] : ServerTrails()) {
+        for (const auto& [id, trail] : trails) {
+            const auto value = column.At(id, tick);
+            if (!value || !value->has_value()) continue;
+            const auto before = column.At(id, tick - 1);
+            if (before && *before == *value) continue;
+            ++tally.checks;
+            if (!(**value == trail)) {
+                tally.Fail("inbox Trail of " + std::to_string(id) + " differs at tick " + std::to_string(tick) + ": server " + Text(trail) +
+                           " inbox " + Text(**value));
+            }
+        }
+    }
+}
+
+struct Trails {
+    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
+    std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
+    End server;
+    std::vector<End> clients;
+    std::unique_ptr<O::Product> serverProduct;
+    std::vector<std::unique_ptr<O::Product>> clientProducts;
+    bool rollsBack = false;
+    std::shared_ptr<std::uint64_t> serverBytes = std::make_shared<std::uint64_t>(0);
+    // DI-1 over every client, and each client's own.
+    std::uint64_t checks = 0;
+    std::uint64_t failures = 0;
+    std::string firstFailure;
+    std::vector<Tally> tallies;
+    // The server's Trail bytes by history index, each frame (one step a frame), and the indexes found naming two values.
+    std::map<K::EntityId, std::map<std::uint32_t, std::vector<std::byte>>> indexed;
+    std::uint64_t indexesReused = 0;
+    std::uint64_t basesChecked = 0;
+    // Each Peer's cursors (by Peer, entity, wire) the frame before, and the times one went back (confirmations take the
+    // newest: a later confirmation of an older part leaves the cursor where it is).
+    std::map<std::tuple<K::EntityId, K::EntityId, std::uint16_t>, std::uint32_t> cursors;
+    std::uint64_t cursorsBack = 0;
+    // DI-1 is not checked while paused (T10: the client World still has the old server World's Trails).
+    bool paused = false;
+
+    // One client per link setting.
+    explicit Trails(const N::MemoryLinkSettings& link = {}, const Options options = {}, const Script script = {},
+                    const std::vector<N::MemoryLinkSettings>& more = {})
+        : rollsBack(options.rollsBack) {
+        Scripted() = script;
+        ServerTrails().clear();
+        ClientRefusals() = 0;
+        ClientSteps() = 0;
+        std::vector<N::MemoryLinkSettings> settings{link};
+        settings.insert(settings.end(), more.begin(), more.end());
+        std::vector<N::MemoryLink> serverEnds;
+        for (const N::MemoryLinkSettings& one : settings) {
+            links.push_back(N::MemoryLink::Pair(one));
+            serverEnds.push_back(links.back().first);
+        }
+        tallies.resize(settings.size());
+        auto reader = [now = clock] { return *now; };
+        server = GameEnd(N::NetRole::Server, {});
+        server.build = [options](O::WorldSetup& s) { RegisterTrails(s, options); };
+        if (options.rollsBack) server.authority = std::make_shared<GYO::Engine::Authority::ServerAuthorityStrategy>();
+        server.net.link = std::make_shared<CountingLink>(std::make_shared<HubLink>(std::move(serverEnds)), serverBytes);
+        server.net.clock = reader;
+        server.net.seed = 17;
+        auto s = O::Product::Build(Describe(server), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(s), Reported(s));
+        serverProduct = std::move(*s);
+        for (std::size_t i = 0; i < settings.size(); ++i) {
+            End client = GameEnd(N::NetRole::Client, {});
+            client.build = [options](O::WorldSetup& setup) { RegisterTrails(setup, options); };
+            if (options.rollsBack) client.authority = std::make_shared<GYO::Engine::Authority::ServerAuthorityStrategy>();
+            client.range = E::EntityIdsOptions{static_cast<K::EntityId>(200'001 + i * 100'000), static_cast<K::EntityId>(300'000 + i * 100'000)};
+            client.net.link = std::make_shared<N::MemoryLink>(links[i].second);
+            client.target.server = N::MemoryLink::EndpointA();
+            client.target.userId = 3 + i;
+            client.net.clock = reader;
+            auto description = Describe(client);
+            if (options.rollsBack) description.worlds[0].options.Set(R::RollbackOptions{std::make_shared<R::StateRollbackStrategy>()});
+            auto c = O::Product::Build(std::move(description), Units(true));
+            REQUIRE_MESSAGE(static_cast<bool>(c), Reported(c));
+            clients.push_back(std::move(client));
+            clientProducts.push_back(std::move(*c));
+        }
+    }
+    O::Product& ClientProduct(const std::size_t i = 0) { return *clientProducts[i]; }
+    K::World& ServerWorld() { return serverProduct->World("Net").GetWorld(); }
+    std::uint64_t ServerTick() { return ServerWorld().Resource<W::Tick>()->value; }
+    K::World& ClientWorld(const std::size_t i = 0) { return clientProducts[i]->World("Net").GetWorld(); }
+    const N::NetReplicaState& Replica(const std::size_t i = 0) { return *ClientWorld(i).Resource<N::NetReplicaState>(); }
+    N::NetService& ServerService() { return *serverProduct->Buffer().Find<N::NetService>(); }
+    N::NetService& ClientService(const std::size_t i = 0) { return *clientProducts[i]->Buffer().Find<N::NetService>(); }
+    // The server's ledgers, by the Peer's userId order (one per client).
+    std::vector<N::PeerLedger> Ledgers() {
+        std::map<std::uint64_t, N::PeerLedger> byUser;
+        for (const K::EntityId id : ServerWorld().Entities()) {
+            const auto* ledger = ServerWorld().Get<N::PeerLedger>(id);
+            const auto* peer = ServerWorld().Get<N::Peer>(id);
+            if (ledger != nullptr && peer != nullptr) byUser[peer->userId] = *ledger;
+        }
+        std::vector<N::PeerLedger> out;
+        for (auto& [user, ledger] : byUser) out.push_back(std::move(ledger));
+        return out;
+    }
+    N::PeerLedger Ledger() {
+        auto all = Ledgers();
+        return all.empty() ? N::PeerLedger{} : all.front();
+    }
+    std::uint16_t TrailWire() { return ::TrailWire(ClientWorld()); }
+    void ServerFrame() {
+        REQUIRE(static_cast<bool>(serverProduct->RunFrame()));
+        K::World& world = ServerWorld();
+        for (const K::EntityId id : world.Entities()) {
+            const Trail* trail = world.Get<Trail>(id);
+            const auto* history = world.Get<N::DiffHistory<Trail>>(id);
+            if (trail == nullptr || history == nullptr || !history->lastStamp) continue;
+            std::vector<std::byte> bytes;
+            N::NetWriter writer(bytes);
+            TrailCodec().encode(writer, *trail);
+            auto [at, added] = indexed[id].emplace(history->index, bytes);
+            if (!added && at->second != bytes) ++indexesReused;
+        }
+        for (const K::EntityId peer : world.Entities()) {
+            const auto* ledger = world.Get<N::PeerLedger>(peer);
+            if (ledger == nullptr) continue;
+            for (const auto& [entity, known] : ledger->entities) {
+                for (const N::DiffCursor& cursor : known.cursors) {
+                    auto [at, added] = cursors.emplace(std::tuple{peer, entity, cursor.wire}, cursor.index);
+                    if (added) continue;
+                    if (cursor.index < at->second) ++cursorsBack;
+                    at->second = cursor.index;
+                }
+            }
+        }
+    }
+    // The server's World was replaced: its Trails and indexes start again.
+    void ServerReplaced() {
+        ServerTrails().clear();
+        indexed.clear();
+        cursors.clear();
+    }
+    // DI-1 on the client's value of each Trail: its bytes are the server's at its index, byte for byte.
+    void CheckBases(const std::size_t i, Tally& tally) {
+        const std::uint16_t wire = ::TrailWire(ClientWorld(i));
+        for (const auto& [key, base] : Replica(i).diffBases) {
+            if (key.second != wire) continue;
+            const auto entity = indexed.find(key.first);
+            if (entity == indexed.end()) continue;
+            const auto at = entity->second.find(base.index);
+            if (at == entity->second.end()) continue;
+            ++basesChecked;
+            ++tally.checks;
+            if (at->second != base.bytes) tally.Fail("the base of " + std::to_string(key.first) + " at index " + std::to_string(base.index) + " differs");
+        }
+    }
+    void ClientFrame() {
+        for (auto& product : clientProducts) REQUIRE(static_cast<bool>(product->RunFrame()));
+        for (auto& pair : links) pair.first.Advance();
+        *clock += Ms(16);
+        Check();
+    }
+    void Frames(const int count) {
+        for (int i = 0; i < count; ++i) {
+            ServerFrame();
+            ClientFrame();
+        }
+    }
+    void Check() {
+        if (paused) return;
+        for (std::size_t i = 0; i < clientProducts.size(); ++i) {
+            Tally& tally = tallies[i];
+            const std::uint64_t before = tally.failures;
+            const std::uint64_t checked = tally.checks;
+            if (rollsBack) {
+                CheckInbox(ClientWorld(i), tally);
+            } else {
+                CheckWritten(ClientWorld(i), tally);
+            }
+            CheckBases(i, tally);
+            checks += tally.checks - checked;
+            failures += tally.failures - before;
+            if (firstFailure.empty() && !tally.firstFailure.empty()) firstFailure = "client " + std::to_string(i) + ": " + tally.firstFailure;
+        }
+    }
+    std::map<K::EntityId, Trail> TrailsOf(K::World& world) {
+        std::map<K::EntityId, Trail> out;
+        for (const K::EntityId id : world.Entities()) {
+            if (const Trail* t = world.Get<Trail>(id)) out[id] = *t;
+        }
+        return out;
+    }
+    std::string Ends() {
+        std::string out = "server:";
+        for (const auto& [id, t] : TrailsOf(ServerWorld())) out += " " + std::to_string(id) + "=" + Text(t);
+        for (std::size_t i = 0; i < clientProducts.size(); ++i) {
+            out += " client " + std::to_string(i) + ":";
+            for (const auto& [id, t] : TrailsOf(ClientWorld(i))) out += " " + std::to_string(id) + "=" + Text(t);
+        }
+        return out;
+    }
+    // Every client's Trails against the server's now (after the server stopped writing and the clients caught up).
+    bool Converged() {
+        const auto serverTrails = TrailsOf(ServerWorld());
+        if (serverTrails.empty()) return false;
+        for (std::size_t i = 0; i < clientProducts.size(); ++i) {
+            if (TrailsOf(ClientWorld(i)) != serverTrails) return false;
+        }
+        return true;
+    }
+};
+
+N::MemoryLinkSettings Impaired(const std::uint32_t loss, const std::uint32_t duplicate, const std::uint32_t delay) {
+    N::MemoryLinkSettings settings;
+    settings.seed = 0x5EED0D1Fu;
+    settings.aToB = {loss, duplicate, delay, 4, 0};
+    settings.bToA = {loss, duplicate, delay, 4, 0};
+    return settings;
+}
+
+std::uint64_t Whole(const N::PeerLedger& ledger, const N::DiffWhole reason) { return ledger.diffWholes[static_cast<std::size_t>(reason)]; }
+std::uint64_t Dropped(const N::NetReplicaState& replica, const N::ReplicaDrop reason) { return replica.drops[static_cast<std::size_t>(reason)]; }
+
+// The end of a run: DI-1 held at every check, no gap, and the client ends with the server's Trails.
+void CheckEnd(Trails& run) {
+    CHECK_MESSAGE(run.checks > 0, "DI-1 was checked");
+    CHECK_MESSAGE(run.basesChecked > 0, "the client's values were checked byte for byte");
+    CHECK_MESSAGE(run.indexesReused == 0, "an index of the server's history names one value");
+    CHECK_MESSAGE(run.cursorsBack == 0, "[sd-cursor-forward] a Peer's cursor does not go back");
+    CHECK_MESSAGE(run.failures == 0, "DI-1: " << run.firstFailure << " (" << run.failures << " of " << run.checks << ")");
+    for (std::size_t i = 0; i < run.clientProducts.size(); ++i) {
+        CHECK_MESSAGE(run.Replica(i).diffGaps == 0, "DI-4: no operations start after client " << i << "'s value");
+        // The client keeps a value (and K3 kept values) only of a Trail it has.
+        for (const auto& [key, base] : run.Replica(i).diffBases) {
+            CHECK_MESSAGE(run.ClientWorld(i).Get<Trail>(key.first) != nullptr, "a client value of " << key.first << " without its Trail");
+        }
+        for (const auto& [key, kept] : run.Replica(i).diffKept) {
+            CHECK_MESSAGE(run.Replica(i).diffBases.count(key) == 1, "a kept value of " << key.first << " without its value");
+        }
+    }
+    CHECK_MESSAGE(run.Converged(), "the clients end with the server's Trails: " << run.Ends());
+}
+
+} // namespace
+
+TEST_CASE("diff: T1 without losses the Trails go as operations, whole only with the structure") {
+    Trails run;
+    run.Frames(170);
+    CheckEnd(run);
+    const N::PeerLedger ledger = run.Ledger();
+    CHECK(ledger.diffMessages > 0);
+    CHECK(ledger.diffOps >= ledger.diffMessages);
+    CHECK_MESSAGE(Whole(ledger, N::DiffWhole::Structure) == 3, "each Trail went whole once, with its spawn");
+    CHECK(Whole(ledger, N::DiffWhole::NoCursor) == 0);
+    CHECK(Whole(ledger, N::DiffWhole::AfterDirectWrite) == 0);
+    CHECK(Whole(ledger, N::DiffWhole::OutOfWindow) == 0);
+    CHECK(run.Replica().diffMessagesApplied > 0);
+    CHECK(run.Replica().diffResetsSent == 0);
+}
+
+TEST_CASE("diff: T2 T3 losses, duplicates and reordering keep DI-1 and make no gap") {
+    Trails run(Impaired(3000, 1500, 3000));
+    run.Frames(260);
+    CheckEnd(run);
+    CHECK_MESSAGE(Dropped(run.Replica(), N::ReplicaDrop::StaleValue) > 0, "late values are dropped as stale");
+    CHECK(run.Replica().diffResetsSent == 0);
+}
+
+TEST_CASE("diff: T4 a client that confirms nothing for longer than the history gets the Trail whole") {
+    Trails run;
+    run.Frames(30);
+    for (int i = 0; i < 12; ++i) run.ServerFrame();  // the client does not run: nothing confirmed
+    run.Frames(160);
+    CheckEnd(run);
+    CHECK(Whole(run.Ledger(), N::DiffWhole::OutOfWindow) >= 1);
+}
+
+TEST_CASE("diff: T4 exactly as many operations as the history holds still go as operations; one more goes whole") {
+    Script script;
+    // Quiet before each burst (the cursor reaches the index) and after it (nothing else is added before it is confirmed).
+    for (std::uint64_t t = 30; t < 50; ++t) script.quiet.insert(t);
+    for (std::uint64_t t = 60; t < 80; ++t) script.quiet.insert(t);
+    script.quiet.erase(40);
+    script.quiet.erase(70);
+    script.burst = {{40, static_cast<int>(Trail::kHistoryLength)}};
+    Trails run({}, {}, script);
+    while (run.ServerTick() < 60) run.Frames(1);
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::OutOfWindow) == 0, "[sd-window-edge] as many as held go as operations");
+    Scripted().burst = {{70, static_cast<int>(Trail::kHistoryLength) + 1}};
+    run.Frames(120);
+    CheckEnd(run);
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::OutOfWindow) == 3, "one more than held goes whole, once a Trail");
+}
+
+TEST_CASE("diff: T5 a direct write between two sends sends the Trail whole once") {
+    Script script;
+    script.direct = {40};
+    script.quiet = {40};
+    Trails run({}, {}, script);
+    run.Frames(170);
+    CheckEnd(run);
+    CHECK(Whole(run.Ledger(), N::DiffWhole::AfterDirectWrite) == 3);
+    const K::EntityId first = run.ServerWorld().Entities().empty() ? 0 : [&] {
+        for (const K::EntityId id : run.ServerWorld().Entities()) {
+            if (run.ServerWorld().Get<Trail>(id) != nullptr) return id;
+        }
+        return K::EntityId{0};
+    }();
+    REQUIRE(first != 0);
+    CHECK(run.ServerWorld().Get<N::DiffHistory<Trail>>(first)->directWrites == 1);
+}
+
+TEST_CASE("diff: T6 a direct write and then ApplyDiff in one tick is found when recording") {
+    Script script;
+    script.direct = {40, 80};
+    Trails run({}, {}, script);
+    run.Frames(170);
+    CheckEnd(run);
+    CHECK(Whole(run.Ledger(), N::DiffWhole::AfterDirectWrite) == 6);
+}
+
+TEST_CASE("diff: T7 two Peers, one over a lossy link: each keeps DI-1, both from one history per Trail") {
+    Trails run({}, {}, {}, {Impaired(3000, 1000, 3000)});
+    run.Frames(260);
+    CheckEnd(run);
+    CHECK_MESSAGE(run.tallies[0].checks > 0, "client 0 was checked");
+    CHECK_MESSAGE(run.tallies[1].checks > 0, "client 1 was checked");
+    const auto ledgers = run.Ledgers();
+    REQUIRE(ledgers.size() == 2);
+    CHECK(ledgers[0].diffMessages > 0);
+    CHECK(ledgers[1].diffMessages > 0);
+    CHECK_MESSAGE(Dropped(run.Replica(1), N::ReplicaDrop::StaleValue) > 0, "the lossy client takes late values");
+    std::size_t histories = 0;
+    for (const K::EntityId id : run.ServerWorld().Entities()) histories += run.ServerWorld().Get<N::DiffHistory<Trail>>(id) != nullptr ? 1 : 0;
+    CHECK_MESSAGE(histories == 3, "one history per Trail, whatever the number of Peers");
+}
+
+TEST_CASE("diff: T21 a direct write and then an operation ApplyDiff refuses is still found") {
+    Script script;
+    script.refusedAfterDirect = {40};
+    Trails run({}, {}, script);
+    run.Frames(170);
+    CheckEnd(run);
+    CHECK(Whole(run.Ledger(), N::DiffWhole::AfterDirectWrite) == 3);
+}
+
+TEST_CASE("diff: T8 a replaced client World (resync) and a reconnect get the Trails again") {
+    Script script;
+    script.lastTick = 220;
+    Trails run(Impaired(1000, 500, 1000), {}, script);
+    run.Frames(50);
+    REQUIRE(static_cast<bool>(run.ClientProduct().ReplaceWorld("Net", {})));
+    run.Frames(60);
+    // The client closes; the product replaces its World at once and connects again (a new connection, a new ledger).
+    run.ClientService().Close();
+    REQUIRE(static_cast<bool>(run.ClientProduct().ReplaceWorld("Net", {})));
+    run.Frames(200);
+    CheckEnd(run);
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::Structure) == 3, "the new connection's Peer got each Trail whole with its structure");
+    CHECK(run.Ledger().diffMessages > 0);
+}
+
+TEST_CASE("diff: T9 a Trail hidden and seen again comes whole; values after the hiding are not gaps") {
+    Script script;
+    script.hideFrom = 40;
+    script.hideTo = 60;
+    Trails run(Impaired(1000, 1000, 3000), {}, script);
+    run.Frames(200);
+    CheckEnd(run);
+    CHECK(Whole(run.Ledger(), N::DiffWhole::Structure) >= 4);
+}
+
+TEST_CASE("diff: T9 operations that arrive after the Trail was hidden are MissingTarget, not a gap") {
+    Script script;
+    script.hideFrom = 40;
+    script.hideTo = 60;
+    Trails run({}, {}, script);
+    while (run.ServerTick() < 38) run.Frames(1);
+    // The datagram of tick 39 is held back past the hiding at 40.
+    run.links[0].first.SetOutgoingImpairment({0, 0, 0, 0, 6});
+    run.Frames(1);
+    run.links[0].first.SetOutgoingImpairment({});
+    run.Frames(160);
+    CheckEnd(run);
+    CHECK_MESSAGE(Dropped(run.Replica(), N::ReplicaDrop::MissingTarget) > 0, "the late operations are MissingTarget");
+}
+
+TEST_CASE("diff: K1 a whole Trail older than the client's value is not taken") {
+    Script script;
+    script.direct = {40};
+    script.quiet = {40};
+    Trails run({}, {}, script);
+    while (run.ServerTick() < 39) run.Frames(1);
+    // The whole Trails of tick 40 (after the direct write) arrive after those of tick 41, which the client confirms.
+    run.links[0].first.SetOutgoingImpairment({0, 0, 0, 0, 6});
+    run.Frames(1);
+    run.links[0].first.SetOutgoingImpairment({});
+    run.Frames(130);
+    CheckEnd(run);
+    CHECK_MESSAGE(Dropped(run.Replica(), N::ReplicaDrop::StaleValue) > 0, "the late whole Trails are stale");
+}
+
+TEST_CASE("diff: a Trail taken off for good leaves no client value; a whole of it that comes late is not taken") {
+    Script script;
+    script.markAt = 50;  // the entity keeps a Mark: it stays at the client without its Trail
+    script.direct = {69};
+    script.quiet = {69};
+    script.removeOnly = {70};
+    Trails run({}, {}, script);
+    while (run.ServerTick() < 68) run.Frames(1);
+    // The whole Trails of tick 69 (after the direct write) arrive after the Trail was taken off at 70.
+    run.links[0].first.SetOutgoingImpairment({0, 0, 0, 0, 6});
+    run.Frames(1);
+    run.links[0].first.SetOutgoingImpairment({});
+    run.Frames(130);
+    CheckEnd(run);
+    CHECK_MESSAGE(Dropped(run.Replica(), N::ReplicaDrop::MissingTarget) > 0, "the late whole of the Trail taken off is MissingTarget");
+    std::size_t marked = 0;
+    for (const K::EntityId id : run.ClientWorld().Entities()) {
+        if (run.ClientWorld().Get<Mark>(id) != nullptr && run.ClientWorld().Get<Trail>(id) == nullptr) ++marked;
+    }
+    CHECK_MESSAGE(marked == 1, "[sd-removed] one entity is at the client without its Trail");
+}
+
+TEST_CASE("diff: T9 a Placed Trail hidden and seen again (Detach, Retain) keeps DI-1") {
+    for (const N::HiddenRule rule : {N::HiddenRule::Detach, N::HiddenRule::Retain}) {
+        CAPTURE(static_cast<int>(rule));
+        Script script;
+        script.hideFrom = 40;
+        script.hideTo = 60;
+        script.hidePlaced = true;
+        Trails run(Impaired(1000, 1000, 3000), {.placed = rule}, script);
+        run.Frames(200);
+        CheckEnd(run);
+        CHECK_MESSAGE(run.TrailsOf(run.ClientWorld()).count(kPlacedTrail) == 1, "the Placed Trail is at the client");
+    }
+}
+
+TEST_CASE("diff: T10 a replaced server World starts the indexes again; the client uses no value of the old one") {
+    Trails run;
+    run.Frames(40);
+    REQUIRE(static_cast<bool>(run.serverProduct->ReplaceWorld("Net", {})));
+    run.ServerReplaced();
+    // The client keeps its World (the product decides what to do on being told): the old World's Trails stay there
+    // until the new World's structure comes, so DI-1 is checked from a few frames on.
+    run.paused = true;
+    run.Frames(5);
+    run.paused = false;
+    run.Frames(200);
+    CHECK(run.checks > 0);
+    CHECK_MESSAGE(run.failures == 0, "DI-1: " << run.firstFailure);
+    CHECK(run.Replica().diffGaps == 0);
+    // The new World's entities reuse ids the old one had: their Trails are the new World's (no old value is used).
+    std::size_t same = 0;
+    for (const K::EntityId id : run.ServerWorld().Entities()) {
+        const Trail* server = run.ServerWorld().Get<Trail>(id);
+        if (server == nullptr) continue;
+        const Trail* client = run.ClientWorld().Get<Trail>(id);
+        CHECK_MESSAGE((client != nullptr && *client == *server), "entity " << id << ": " << run.Ends());
+        ++same;
+    }
+    CHECK(same == 3);
+    // The client's values are the new World's only.
+    for (const auto& [key, base] : run.Replica().diffBases) {
+        CHECK_MESSAGE(run.ServerWorld().Get<Trail>(key.first) != nullptr, "[sd-generation] a client value of " << key.first << " of the old World");
+    }
+}
+
+TEST_CASE("diff: T11 K3 the inbox takes the server's Trail at each tick, late older ticks made from a kept value") {
+    Trails run(Impaired(1000, 1000, 4000), {.rollsBack = true});
+    run.Frames(260);
+    CHECK_MESSAGE(run.checks > 0, "the inbox's values were checked");
+    CHECK_MESSAGE(run.failures == 0, "DI-1 (inbox): " << run.firstFailure << " (" << run.failures << " of " << run.checks << ")");
+    CHECK(run.Replica().diffGaps == 0);
+    CHECK_MESSAGE(run.Replica().diffHistoryRebuilt > 0, "a late older tick was made from a kept value");
+    CHECK(run.basesChecked > 0);
+    CHECK(run.indexesReused == 0);
+    CHECK_MESSAGE(run.Converged(), "the client ends with the server's Trails");
+}
+
+TEST_CASE("diff: T11 K3 replicating Trail as a Diffable makes no more client steps (rollbacks) than replicating it whole") {
+    std::uint64_t steps[2] = {0, 0};
+    for (int i = 0; i < 2; ++i) {
+        Trails run(Impaired(1000, 1000, 4000), {.replicated = i == 0 ? Replicated::Whole : Replicated::Diff, .rollsBack = true});
+        run.Frames(260);
+        CHECK(run.failures == 0);
+        CHECK(run.Converged());
+        steps[i] = ClientSteps();
+    }
+    CHECK_MESSAGE(steps[1] <= steps[0], "client steps: whole " << steps[0] << ", Diffable " << steps[1]);
+    MESSAGE("T11 client steps: whole " << steps[0] << ", Diffable " << steps[1]);
+}
+
+TEST_CASE("diff: T12 a Trail the value budget defers goes from the same cursor later") {
+    Trails run(Impaired(1000, 0, 0), {.valueBudget = 40});
+    run.Frames(200);
+    CheckEnd(run);
+    CHECK_MESSAGE(run.Ledger().valuesDeferred > 0, "the budget deferred Trails");
+    CHECK(run.Ledger().diffMessages > 0);
+}
+
+TEST_CASE("diff: T13 the protocol hash: without a Diffable component it is unchanged; Diffable and whole do not connect") {
+    // The hash of a registry without a Diffable component is fixed (a new field must not change it).
+    N::NetRegistry plain;
+    auto entry = std::make_shared<N::ComponentEntry>();
+    entry->name = "Trail";
+    entry->version = 1;
+    plain.components.push_back(entry);
+    const std::uint64_t before = plain.Hash();
+    CHECK(before == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:1;"));
+    auto diffEntry = std::make_shared<N::ComponentEntry>(*entry);
+    diffEntry->diff.emplace();
+    diffEntry->diff->version = 1;
+    N::NetRegistry diffed;
+    diffed.components.push_back(diffEntry);
+    CHECK(diffed.Hash() == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:1:diff=1;"));
+    diffEntry->diff->version = 2;
+    CHECK(diffed.Hash() != GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:1:diff=1;"));
+}
+
+TEST_CASE("diff: T13 a server that replicates Trail whole and a client that replicates it as a Diffable do not connect") {
+    auto clock = std::make_shared<N::NetTime>(0);
+    auto reader = [clock] { return *clock; };
+    auto links = N::MemoryLink::Pair({});
+    End server = GameEnd(N::NetRole::Server, {});
+    End client = GameEnd(N::NetRole::Client, {});
+    server.build = [](O::WorldSetup& s) { RegisterTrails(s, {.replicated = Replicated::Whole}); };
+    client.build = [](O::WorldSetup& s) { RegisterTrails(s, {}); };
+    server.net.link = std::make_shared<N::MemoryLink>(links.first);
+    server.net.clock = reader;
+    client.net.link = std::make_shared<N::MemoryLink>(links.second);
+    client.net.clock = reader;
+    client.target.server = N::MemoryLink::EndpointA();
+    auto s = O::Product::Build(Describe(server), Units(true));
+    REQUIRE(static_cast<bool>(s));
+    auto c = O::Product::Build(Describe(client), Units(true));
+    REQUIRE(static_cast<bool>(c));
+    for (int i = 0; i < 40; ++i) {
+        REQUIRE(static_cast<bool>((*s)->RunFrame()));
+        REQUIRE(static_cast<bool>((*c)->RunFrame()));
+        links.first.Advance();
+        *clock += Ms(16);
+    }
+    const Seen& seen = SeenIn((*c)->World("Net").GetWorld());
+    REQUIRE(!seen.disconnected.empty());
+    CHECK(seen.disconnected[0].reason == N::DisconnectReason::ProtocolMismatch);
+}
+
+TEST_CASE("diff: T14 T17 the entry: an empty history only applies; a refused operation changes nothing and is not recorded") {
+    // The cells a System's Mut would point at.
+    K::Detail::Cell<Trail> trail{1, 0, 0, Trail{}};
+    K::Detail::Cell<N::DiffHistory<Trail>> history{1, 0, 0, N::DiffHistory<Trail>{}};
+    const Trail::Diff push{Trail::Diff::Op::Push, 4};
+    Trail viaType;
+    CHECK(Trail::ApplyDiff(viaType, push));
+    // No history (a World without the net Module, a client): Net::ApplyDiff is T::ApplyDiff.
+    CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 5), K::Mut<N::DiffHistory<Trail>>(), push));
+    CHECK(trail.value == viaType);
+    // With a history that saw the cell last: a refused operation leaves the value and the history as they were.
+    history.value.lastStamp = trail.changed;
+    CHECK_FALSE(N::ApplyDiff(K::Mut<Trail>(&trail, 6), K::Mut<N::DiffHistory<Trail>>(&history, 6), Trail::Diff{Trail::Diff::Op::PopFront, 9}));
+    CHECK(trail.value == viaType);
+    CHECK(history.value.index == 0);
+    CHECK(history.value.Held() == 0);
+    CHECK(history.value.directWrites == 0);
+    // An applied one is recorded.
+    CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 7), K::Mut<N::DiffHistory<Trail>>(&history, 7), push));
+    CHECK(history.value.index == 1);
+    CHECK(history.value.Held() == 1);
+    // The cell written by someone else since: found, the history cleared, the operation not recorded.
+    trail.changed = 8;
+    CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 9), K::Mut<N::DiffHistory<Trail>>(&history, 9), push));
+    CHECK(history.value.index == 3);
+    CHECK(history.value.base == 3);
+    CHECK(history.value.Held() == 0);
+    CHECK(history.value.directWrites == 1);
+    // The history keeps the newest kHistoryLength operations, the oldest first.
+    for (std::int32_t i = 0; i < 10; ++i) {
+        CHECK(N::ApplyDiff(K::Mut<Trail>(&trail, 9), K::Mut<N::DiffHistory<Trail>>(&history, 9), Trail::Diff{Trail::Diff::Op::Push, 100 + i}));
+    }
+    REQUIRE(history.value.Held() == Trail::kHistoryLength);
+    CHECK(history.value.At(0).a == 102);
+    CHECK(history.value.At(Trail::kHistoryLength - 1).a == 109);
+}
+
+TEST_CASE("diff: T15 the same run replicated whole and as a Diffable ends equal, the Diffable in fewer bytes") {
+    std::map<K::EntityId, Trail> ends[2];
+    std::uint64_t bytes[2] = {0, 0};
+    for (int i = 0; i < 2; ++i) {
+        Trails run({}, {.replicated = i == 0 ? Replicated::Whole : Replicated::Diff});
+        run.Frames(170);
+        for (const K::EntityId id : run.ClientWorld().Entities()) {
+            if (const Trail* t = run.ClientWorld().Get<Trail>(id)) ends[i][id] = *t;
+        }
+        bytes[i] = *run.serverBytes;
+        CHECK(run.failures == 0);
+    }
+    CHECK(ends[0] == ends[1]);
+    CHECK_MESSAGE(bytes[1] < bytes[0], "whole " << bytes[0] << " bytes, Diffable " << bytes[1] << " bytes");
+    MESSAGE("T15 server bytes sent: whole " << bytes[0] << ", Diffable " << bytes[1]);
+}
+
+TEST_CASE("diff: T16 a value part is applied and confirmed only when it can be read whole") {
+    Trails run;
+    const N::NetRegistry& registry = *run.ClientWorld().Resource<N::NetWorldLink>()->registry;
+    const std::uint16_t wire = run.TrailWire();
+    // A part with one entity whose Trail is given as operations (or whole), then extra bytes when trailing > 0.
+    auto part = [&](const std::uint8_t form, const std::uint16_t count, const std::uint16_t partWire, const int trailing) {
+        std::vector<std::byte> value;
+        N::NetWriter v(value);
+        v.Value(form);
+        v.Value(std::uint32_t{5});
+        if (form == 1) {
+            v.Value(count);
+            for (std::uint16_t i = 0; i < count; ++i) TrailDiffCodec().encode(v, Trail::Diff{Trail::Diff::Op::Push, 1});
+        } else {
+            TrailCodec().encode(v, Trail{{1, 2}});
+        }
+        std::vector<std::byte> entries;
+        N::NetWriter w(entries);
+        w.Value(std::uint8_t{0});   // no Resources
+        w.Value(std::uint16_t{0});  // none deferred
+        w.Value(std::uint32_t{1});  // one entity
+        w.Value(K::EntityId{1});
+        w.Value(std::uint8_t{1});
+        w.Value(partWire);
+        w.Value(static_cast<std::uint32_t>(value.size()));
+        w.Bytes(value);
+        for (int i = 0; i < trailing; ++i) w.Value(std::uint8_t{0});
+        return entries;
+    };
+    CHECK(N::Detail::ReadableValuePart(registry, part(0, 0, wire, 0)));
+    CHECK(N::Detail::ReadableValuePart(registry, part(1, 2, wire, 0)));
+    CHECK_FALSE_MESSAGE(N::Detail::ReadableValuePart(registry, part(1, 0, wire, 0)), "operations with a count of 0");
+    CHECK_FALSE_MESSAGE(N::Detail::ReadableValuePart(registry, part(2, 0, wire, 0)), "an unknown form");
+    CHECK_FALSE_MESSAGE(N::Detail::ReadableValuePart(registry, part(0, 0, 63, 0)), "a wire this registry does not have");
+    CHECK_FALSE_MESSAGE(N::Detail::ReadableValuePart(registry, part(0, 0, wire, 1)), "bytes after the entities");
+    std::vector<std::byte> cut = part(1, 2, wire, 0);
+    cut.pop_back();
+    CHECK_FALSE_MESSAGE(N::Detail::ReadableValuePart(registry, cut), "a value cut short");
+
+    // Over the connection: such a part is dropped Malformed and not confirmed; the run goes on and DI-1 holds.
+    run.Frames(30);
+    auto* host = run.ServerService().Server();
+    REQUIRE(host != nullptr);
+    const auto ids = host->ConnectionIds();
+    REQUIRE(ids.size() == 1);
+    const std::uint32_t tick = 5000;
+    std::vector<std::byte> message;
+    N::NetWriter m(message);
+    m.Value(std::uint8_t{5});  // a value part
+    m.Value(run.ServerService().Generation());
+    m.Value(run.Ledger().epoch);
+    m.Value(tick);
+    m.Value(std::uint32_t{0});  // no structure needed
+    m.Value(std::uint16_t{0});  // part 0
+    m.Value(std::uint16_t{1});  // of 1
+    m.Bytes(part(2, 0, wire, 0));
+    const auto malformed = Dropped(run.Replica(), N::ReplicaDrop::Malformed);
+    const auto processed = run.Replica().valuePartsProcessed;
+    REQUIRE(host->Find(ids.front())->Send(N::kValuesChannel, message).has_value());
+    run.Frames(3);
+    CHECK(Dropped(run.Replica(), N::ReplicaDrop::Malformed) == malformed + 1);
+    CHECK_MESSAGE(run.Replica().latestConfirmed < std::optional<std::uint32_t>{tick}, "the part's tick is not confirmed");
+    CHECK(run.Replica().valuePartsProcessed > processed);
+    run.Frames(150);
+    CheckEnd(run);
+}
+
+TEST_CASE("diff: T19 a Trail taken off and put back in one tick, or over two ticks, keeps going") {
+    Script script;
+    script.removeAndAdd = {40};
+    script.removeOnly = {70};
+    script.addOnly = {71};
+    script.markAt = 90;
+    script.unmarkAt = 110;
+    script.despawnLastAt = 130;
+    Trails run(Impaired(1000, 1000, 2000), {}, script);
+    run.Frames(200);
+    CheckEnd(run);
+    CHECK(Whole(run.Ledger(), N::DiffWhole::AfterDirectWrite) >= 1);
+}
+
+TEST_CASE("diff: T20 a client that cannot apply the operations asks for the Trail whole, once") {
+    // The server writes its last operations at 35 (a Set): the Trail the client asks for does not change after.
+    Script script;
+    script.lastTick = 35;
+    Trails run({}, {}, script);
+    run.Frames(30);
+    ClientRefusals() = 1;
+    for (int i = 0; i < 20 && ClientRefusals() > 0; ++i) run.Frames(1);
+    REQUIRE(ClientRefusals() == 0);
+    run.Frames(60);
+    CheckEnd(run);
+    CHECK(run.Replica().diffResetsSent == 1);
+    CHECK(run.Ledger().diffResetsReceived == 1);
+    CHECK(Whole(run.Ledger(), N::DiffWhole::ClientAsked) == 1);
+}

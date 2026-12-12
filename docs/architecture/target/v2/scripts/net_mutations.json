@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message. The replication of relationships (docs/architecture/target/v2/net-relationship-declaration.zh-Hant.md, section 8.2; ids nr-). The client's messages (save-loadout declaration 5.2): ids nc-. The hidden state of PeerVisibility and the spawn budget (docs/architecture/target/v2/i4-net-declaration.zh-Hant.md, section 8.3; ids nr-hide-, nr-show-, ns-).",
+ "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message. The replication of relationships (docs/architecture/target/v2/net-relationship-declaration.zh-Hant.md, section 8.2; ids nr-). The client's messages (save-loadout declaration 5.2): ids nc-. The hidden state of PeerVisibility and the spawn budget (docs/architecture/target/v2/i4-net-declaration.zh-Hant.md, section 8.3; ids nr-hide-, nr-show-, ns-). Changes inside a replicated component (docs/architecture/target/v2/net-sync-diff-declaration.zh-Hant.md, section 7; ids sd-). Not added (with the reason): the history kept when T is taken off: no code removes it, so a mutant would add code (guarded by indexesReused == 0 and T19); the client's value updated before the written/K3 checks: equivalent in every reachable state (a late part past the rollback depth whose index is newer than the client's value cannot come: the server sends a changed value every tick until it is confirmed, so a newer value of that entity comes first); the user judged it equivalent (v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent), and the declaration (revision 2) drops it. Rewritten for the new code (find only): nt-ledger-at-send, nt-first-message-epoch-unchecked, nr-relationship-stamp-unset.",
  "mutants": [
   {
    "id": "nt-ackbits-31",
@@ -396,7 +396,7 @@
     "net-module-declaration 判定 G-5"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                ledger.pending[(std::uint64_t{tick} << 16) | index] = PendingPart{now, std::move(partEntities[index])};",
+   "find": "                ledger.pending[(std::uint64_t{tick} << 16) | index] = PendingPart{now, std::move(partEntities[index]), {}, std::move(partDiffs[index])};",
    "replace": "                for (const Kernel::EntityId sent : partEntities[index]) ledger.entities[sent].confirmedStamp = now;",
    "target": "gyo_net_tests",
    "cases": "replication: G-5*",
@@ -782,8 +782,8 @@
     "net 8"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        state.maxAppliedTick = 0;\n        state.latestConfirmed.reset();\n    }\n    if (epoch < state.epoch) {\n",
-   "replace": "        state.maxAppliedTick = 0;\n        state.latestConfirmed.reset();\n        return true;\n    }\n    if (epoch < state.epoch) {\n",
+   "find": "        state.maxAppliedTick = 0;\n        state.latestConfirmed.reset();\n        state.diffBases.clear();\n        state.diffKept.clear();\n        state.diffAsked.clear();\n        state.diffResets.clear();\n    }\n    if (epoch < state.epoch) {\n",
+   "replace": "        state.maxAppliedTick = 0;\n        state.latestConfirmed.reset();\n        state.diffBases.clear();\n        state.diffKept.clear();\n        state.diffAsked.clear();\n        state.diffResets.clear();\n        return true;\n    }\n    if (epoch < state.epoch) {\n",
    "target": "gyo_net_tests",
    "cases": "replication:*",
    "expect": "B1:\\ the\\ messages\\ of\\ the\\ client's\\ old\\ epoch\\ are\\ dropped\\ and\\ counted"
@@ -1915,8 +1915,8 @@
     "net-relationship-declaration 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                restructuredAs.push_back(LedgerEntity{mask, now, now});",
-   "replace": "                restructuredAs.push_back(LedgerEntity{mask, now, 0});",
+   "find": "                restructuredAs.push_back(LedgerEntity{mask, now, now, CursorsOf(world, *registry, entity, mask)});",
+   "replace": "                restructuredAs.push_back(LedgerEntity{mask, now, 0, CursorsOf(world, *registry, entity, mask)});",
    "target": "gyo_net_tests",
    "cases": "relationship: a tick where no relationship*",
    "expect": "\\[nr\\-no\\-resend\\-unchanged\\]"
@@ -2510,6 +2510,292 @@
    "target": "gyo_net_tests",
    "cases": "spawn_budget: a new target an entity at the client keeps*",
    "expect": "\\[ns\\-exception\\-holding\\-only\\]"
+  },
+  {
+   "id": "sd-record-direct-write",
+   "what": "the entry does not compare the cell's stamp with the one it recorded last: a direct write before ApplyDiff in one tick is taken as recorded (Q2 A)",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/Diff.hpp",
+   "find": "    if (kept.lastStamp != before) {\n        kept.Reset(2);",
+   "replace": "    if (false) {\n        kept.Reset(2);",
+   "target": "gyo_net_tests",
+   "cases": "diff: T6 *",
+   "expect": "DI\\-1|DI\\-4|clients end with|AfterDirectWrite"
+  },
+  {
+   "id": "sd-entry-refused-first",
+   "what": "the entry compares the stamps only when the operation applied: a direct write followed by a refused operation is missed (adversarial check B1)",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/Diff.hpp",
+   "find": "    if (kept.lastStamp != before) {\n        kept.Reset(2);\n    } else if (applied) {",
+   "replace": "    if (!applied) {\n    } else if (kept.lastStamp != before) {\n        kept.Reset(2);\n    } else {",
+   "target": "gyo_net_tests",
+   "cases": "diff: T21 *",
+   "expect": "DI\\-1|DI\\-4|clients end with|AfterDirectWrite"
+  },
+  {
+   "id": "sd-check-direct-write",
+   "what": "the check before sending does not compare the cell's stamp: a direct write between two sends is not found",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "                    if (**seen == changed) continue;",
+   "replace": "                    continue;",
+   "target": "gyo_net_tests",
+   "cases": "diff: T5 *",
+   "expect": "DI\\-1|DI\\-4|clients end with|AfterDirectWrite|directWrites|an index of the server"
+  },
+  {
+   "id": "sd-window-boundary",
+   "what": "the window leaves out its edge (<= to <): operations exactly as many as held go whole",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "state->index - cursor->index <= state->held",
+   "replace": "state->index - cursor->index < state->held",
+   "target": "gyo_net_tests",
+   "cases": "diff: T4 exactly as many*",
+   "expect": "sd\\-window\\-edge"
+  },
+  {
+   "id": "sd-reason-direct-write",
+   "what": "a cursor before the history's base is not classed as after a direct write",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "cursor->index < state->base ? DiffWhole::AfterDirectWrite",
+   "replace": "cursor->index > state->base ? DiffWhole::AfterDirectWrite",
+   "target": "gyo_net_tests",
+   "cases": "diff: T5 *",
+   "expect": "AfterDirectWrite"
+  },
+  {
+   "id": "sd-confirm-max",
+   "what": "a confirmation sets the cursor to its index, also an older one (no max)",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "cursor->index = std::max(cursor->index, sent.index);",
+   "replace": "cursor->index = sent.index;",
+   "target": "gyo_net_tests",
+   "cases": "diff: T2 T3 *,diff: K1 *",
+   "expect": "sd\\-cursor\\-forward"
+  },
+  {
+   "id": "sd-structure-sets-cursor",
+   "what": "a structure that carries the Trail whole does not make a cursor",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "restructuredAs.push_back(LedgerEntity{mask, now, now, CursorsOf(world, *registry, entity, mask)});",
+   "replace": "restructuredAs.push_back(LedgerEntity{mask, now, now, {}});",
+   "target": "gyo_net_tests",
+   "cases": "diff: T1 *",
+   "expect": "NoCursor"
+  },
+  {
+   "id": "sd-diffs-take-newest",
+   "what": "the operations sent are the oldest held, not the newest",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "for (std::uint32_t n = history.Held() - count; n < history.Held(); ++n)",
+   "replace": "for (std::uint32_t n = 0; n < count; ++n)",
+   "target": "gyo_net_tests",
+   "cases": "diff: T1 *",
+   "expect": "DI\\-1|DI\\-4|clients end with"
+  },
+  {
+   "id": "sd-client-older-whole",
+   "what": "the client takes a whole value older than its own as its value (K1, K2)",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (read.index <= base->second.index) {\n            // Older than the value here",
+   "replace": "        if (false) {\n            // Older than the value here",
+   "target": "gyo_net_tests",
+   "cases": "diff: K1 *",
+   "expect": "DI\\-1|DI\\-4|clients end with|stale"
+  },
+  {
+   "id": "sd-client-skip",
+   "what": "the client applies the operations it already has again (no skip)",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    const std::uint32_t skip = base->second.index - from;",
+   "replace": "    const std::uint32_t skip = 0;",
+   "target": "gyo_net_tests",
+   "cases": "diff: T1 *,diff: T2 T3 *",
+   "expect": "DI\\-1|DI\\-4|clients end with"
+  },
+  {
+   "id": "sd-structure-overwrite",
+   "what": "a structure's whole Trail does not overwrite a value the client has",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            SetDiff(state, key, index, set->second, tick, rolling);\n            ++state.diffWholesApplied;",
+   "replace": "            if (state.diffBases.count(key) == 0) SetDiff(state, key, index, set->second, tick, rolling);\n            ++state.diffWholesApplied;",
+   "target": "gyo_net_tests",
+   "cases": "diff: T19 *",
+   "expect": "DI\\-1|DI\\-4|clients end with"
+  },
+  {
+   "id": "sd-whole-without-base",
+   "what": "a whole value of a Trail the client has no value of is taken though it did not ask for it",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (read.form != DiffForm::Whole || asked == state.diffAsked.end()) {\n            Drop(state, ReplicaDrop::MissingTarget);\n            return false;\n        }\n        state.diffAsked.erase(asked);",
+   "replace": "        if (read.form != DiffForm::Whole) {\n            Drop(state, ReplicaDrop::MissingTarget);\n            return false;\n        }\n        if (asked != state.diffAsked.end()) state.diffAsked.erase(asked);",
+   "target": "gyo_net_tests",
+   "cases": "diff: a Trail taken off for good*",
+   "expect": "without its Trail|DI\\-1|DI\\-4|clients end with|MissingTarget|sd\\-removed"
+  },
+  {
+   "id": "sd-end-keeps-base",
+   "what": "an entity that ends, is hidden or is sent whole keeps the client's values of it",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (parsed.op != StructureOp::Change) ForgetDiffs(state, parsed.entity);\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "diff: T19 *,diff: T9 *",
+   "expect": "without its Trail|DI\\-1|DI\\-4|clients end with"
+  },
+  {
+   "id": "sd-removed-keeps-base",
+   "what": "a component taken off keeps the client's value of it",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        for (const std::uint16_t wire : parsed.removed) ForgetDiff(state, {parsed.entity, wire});\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "diff: a Trail taken off for good*",
+   "expect": "without its Trail|DI\\-1|DI\\-4|clients end with|MissingTarget|sd\\-removed"
+  },
+  {
+   "id": "sd-generation-keeps-base",
+   "what": "a new server World keeps the client's values of the old one",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        state.diffBases.clear();\n        state.diffKept.clear();\n        state.diffAsked.clear();",
+   "replace": "        state.diffKept.clear();\n        state.diffAsked.clear();",
+   "target": "gyo_net_tests",
+   "cases": "diff: T10 *",
+   "expect": "DI\\-1|entity|without its Trail|sd\\-generation"
+  },
+  {
+   "id": "sd-unreadable-confirmed",
+   "what": "a value part that cannot be read whole is applied as far as it reads and confirmed",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (!ReadableValuePart(*registry, part.entries)) {",
+   "replace": "        if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "diff: T16 *",
+   "expect": "not confirmed|Malformed"
+  },
+  {
+   "id": "sd-kept-pruned-all",
+   "what": "K3: the kept values are all pruned, the newest too",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        while (drop + 1 < kept.size() && kept[drop + 1].tick <= cutoff) ++drop;",
+   "replace": "        drop = kept.size();",
+   "target": "gyo_net_tests",
+   "cases": "diff: T11 K3 the inbox*",
+   "expect": "kept value|DI\\-1"
+  },
+  {
+   "id": "sd-kept-rebuild-skip",
+   "what": "K3: a late tick is made from a kept value without skipping the operations the kept value has",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "entry.diff->applyOperations(start->bytes, operations, read.count, start->index - from, out)",
+   "replace": "entry.diff->applyOperations(start->bytes, operations, read.count, 0, out)",
+   "target": "gyo_net_tests",
+   "cases": "diff: T11 K3 the inbox*",
+   "expect": "DI\\-1"
+  },
+  {
+   "id": "sd-gap-no-reset",
+   "what": "a client that cannot apply operations does not ask for the value whole",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    state.diffResets.push_back(key);\n}",
+   "replace": "}",
+   "target": "gyo_net_tests",
+   "cases": "diff: T20 *",
+   "expect": "diffResets|ClientAsked|DI\\-1|DI\\-4|clients end with"
+  },
+  {
+   "id": "sd-reset-keeps-cursor",
+   "what": "the server keeps the cursor on a DiffReset",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                std::erase_if(known->second.cursors, [wire](const DiffCursor& cursor) { return cursor.wire == wire; });\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "diff: T20 *",
+   "expect": "ClientAsked|DI\\-1|DI\\-4|clients end with"
+  },
+  {
+   "id": "sd-reset-keeps-confirmed",
+   "what": "the server keeps the entity's confirmed stamp on a DiffReset: an unchanged Trail is not sent again",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                known->second.confirmedStamp = 0;\n            }\n            continue;",
+   "replace": "            }\n            continue;",
+   "target": "gyo_net_tests",
+   "cases": "diff: T20 *",
+   "expect": "ClientAsked|DI\\-1|DI\\-4|clients end with"
+  },
+  {
+   "id": "sd-hash-no-diff",
+   "what": "the protocol hash leaves the Diffable form out",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (entry->diff) text += \":diff=\" + std::to_string(entry->diff->version);\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "diff: T13 *",
+   "expect": "diff=1|ProtocolMismatch|Hash"
   }
  ]
 }

@@ -259,7 +259,7 @@ struct RemoteSample final {
     std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
-    std::optional<PW::HitRecord> hits;
+    std::optional<PW::HitLog> hits;
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PickupRecord> pickup;
 };
@@ -555,19 +555,23 @@ R::Shape2d Crosshair() {
     return shape;
 }
 
-// The arc of dots around the crosshair toward the attacker (bearing 0 straight up, positive to the right).
-R::Shape2d HitDirection(const present::HitFeedbackSettings::Direction& direction, const std::optional<float> bearing, const float alpha) {
+// An arc of dots around the crosshair toward each attacker (bearing 0 straight up, positive to the right).
+R::Shape2d HitDirection(const present::HitFeedbackSettings::Direction& direction,
+                        const std::vector<present::HitFeedbackSample::Direction>& shown) {
     R::Shape2d shape;
-    if (!bearing || alpha <= 0.0F || direction.dots == 0) return shape;
+    if (direction.dots == 0) return shape;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    const R::Color8 color{byte(direction.color[0]), byte(direction.color[1]), byte(direction.color[2]), byte(alpha)};
     const float half = direction.dotPixels / 2;
-    for (std::uint32_t i = 0; i < direction.dots; ++i) {
-        const float t = direction.dots == 1 ? 0.5F : static_cast<float>(i) / static_cast<float>(direction.dots - 1);
-        const float angle = *bearing + (t - 0.5F) * direction.arcRadians;
-        const float x = direction.radiusPixels * std::sin(angle);
-        const float y = direction.radiusPixels * std::cos(angle);
-        Rect(shape.vertices, shape.indices, x - half, y - half, x + half, y + half, color);
+    for (const present::HitFeedbackSample::Direction& one : shown) {
+        if (one.alpha <= 0.0F) continue;
+        const R::Color8 color{byte(direction.color[0]), byte(direction.color[1]), byte(direction.color[2]), byte(one.alpha)};
+        for (std::uint32_t i = 0; i < direction.dots; ++i) {
+            const float t = direction.dots == 1 ? 0.5F : static_cast<float>(i) / static_cast<float>(direction.dots - 1);
+            const float angle = one.radians + (t - 0.5F) * direction.arcRadians;
+            const float x = direction.radiusPixels * std::sin(angle);
+            const float y = direction.radiusPixels * std::cos(angle);
+            Rect(shape.vertices, shape.indices, x - half, y - half, x + half, y + half, color);
+        }
     }
     return shape;
 }
@@ -964,7 +968,7 @@ PW::HeldReload ReloadOf(const HeldView* held) {
 // included: the camera is on it); its parts go with it (inventory-i4-death declaration 4.7).
 K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<DeparturePhase> departure,
                                K::Res<RemoteView> remote,
-                               K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
+                               K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
                                K::Query<K::Read<PW::Corpse>> corpses,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
                                K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
@@ -998,7 +1002,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         bodies[id] = Placed{input.feet, input.yaw};
     };
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
-                        const PW::HitRecord& hits) {
+                        const PW::HitLog& hits) {
         if (combat.life == sim::LifeState::Dead) deadSince[owner.userId] = combat.lifeTick;
         if (owner.userId == user->userId && !departure->cutsceneShows) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
@@ -1123,7 +1127,7 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
 // projection that weapon's, and the reload's sound at the clip's magazine_in.
 K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<WT::RealTime> real,
                               K::Res<ClientScreen> screen, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientSound> sound,
-                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
+                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> players,
                               K::Query<K::Read<HeldView>> helds,
                               K::Query<K::Read<ViewmodelPart>, K::Write<R::SkinPose>, K::Write<R::RenderLayers>, K::Write<T::Transform>> parts,
                               K::Query<K::Write<C::Projection>> projections, K::ResMut<ClientCharacters> characters) {
@@ -1135,7 +1139,7 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
         });
     };
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
-                        const PW::HitRecord& hits) {
+                        const PW::HitLog& hits) {
         if (owner.userId != user->userId) return;
         const HeldView* held = helds.Get<HeldView>(id);
         if (held == nullptr || held->weapon >= viewmodels.size()) {
@@ -1283,9 +1287,9 @@ std::string AmmoText(const HeldView* held) {
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip,
-                        K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>,
+                        K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>,
                                  K::Read<PW::ShotRecord>> players,
-                        K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> victims,
+                        K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> victims,
                         K::Query<K::Read<PW::TargetState>> targets, K::Query<K::Write<R::Sprite>> sprites,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
@@ -1299,14 +1303,13 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     // The own player's state.
     const PW::PlayerBody* body = nullptr;
     const PW::PlayerCombat* combat = nullptr;
-    const PW::HitRecord* hits = nullptr;
+    const PW::HitLog* hits = nullptr;
     const PW::ShotRecord* shot = nullptr;
     const HeldView* held = nullptr;
     K::EntityId ownId = 0;
-    std::optional<Math::Vec3> attacker;
     std::map<K::EntityId, Math::Vec3> feet;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& b, const PW::PlayerCombat& c,
-                        const PW::HitRecord& r, const PW::ShotRecord& s) {
+                        const PW::HitLog& r, const PW::ShotRecord& s) {
         feet[id] = b.feet;
         if (owner.userId != user->userId) return;
         ownId = id;
@@ -1319,8 +1322,14 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     const double now = static_cast<double>(time->elapsed) / 1e9;
     present::HitFeedbackSample feedback;
     if (body != nullptr) {
-        if (hits->attacker != 0 && feet.count(hits->attacker) != 0) attacker = feet[hits->attacker];
-        (void)h.feedback.Observe(present::LifeHitRecord{combat->lives, hits->hits}, combat->life, body->feet, attacker, now);
+        // Each hit of this life with its attacker's place in this state (none: the attacker is not in it).
+        present::LifeHitRecord own{combat->lives, {}};
+        own.attackers.reserve(hits->hits.size());
+        for (const PW::Hit& hit : hits->hits) {
+            const auto at = feet.find(hit.attacker);
+            own.attackers.push_back(at != feet.end() ? std::optional<Math::Vec3>(at->second) : std::nullopt);
+        }
+        (void)h.feedback.Observe(own, combat->life, body->feet, now);
         feedback = h.feedback.Sample(now, controls->controls.Yaw(), screen->presentation->hitFeedback);
     }
     h.sample = feedback;
@@ -1332,7 +1341,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     // No hit marker part: no marker (nor its kill).
     const auto& markerSettings = screen->presentation->hitFeedback.hitMarker;
     if (markerSettings && h.marked &&
-        KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitRecord>(h.marked->target),
+        KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitLog>(h.marked->target),
                  targets.Get<PW::TargetState>(h.marked->target))) {
         h.marker.ConfirmKill(h.marked->tick, now, *markerSettings);
     }
@@ -1345,7 +1354,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     }
     if (auto arc = shapes.GetMut<R::Shape2d>(kHitDirection)) {
         const auto& settings = screen->presentation->hitFeedback.direction;
-        arc.Get() = settings ? HitDirection(*settings, feedback.directionRadians, feedback.directionAlpha) : R::Shape2d{};
+        arc.Get() = settings ? HitDirection(*settings, feedback.directions) : R::Shape2d{};
     }
     // The texts.
     std::string hpText;
@@ -1436,7 +1445,7 @@ K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> scree
 K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view,
                            K::Res<ClientScreen> screen, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
                            K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::ShotRecord>,
-                                    K::Read<PW::HitRecord>> players,
+                                    K::Read<PW::HitLog>> players,
                            K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
                            K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
@@ -1464,7 +1473,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     const PW::PlayerBody* own = nullptr;
     std::map<K::EntityId, const PW::PlayerBody*> bodies;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat&,
-                        const PW::ShotRecord&, const PW::HitRecord&) {
+                        const PW::ShotRecord&, const PW::HitLog&) {
         bodies[id] = &body;
         if (owner.userId == user->userId) own = &body;
     });
@@ -1504,7 +1513,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
-                        const PW::ShotRecord& shot, const PW::HitRecord& hits) {
+                        const PW::ShotRecord& shot, const PW::HitLog& hits) {
         seen.insert(id);
         const bool mine = owner.userId == user->userId;
         auto heard = s.shotsHeard.find(id);
@@ -1554,8 +1563,9 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                     }
                 }
             }
-            const present::HitFeedbackObservation taken =
-                s.hits.Observe(present::LifeHitRecord{combat.lives, hits.hits}, combat.life, body.feet, std::nullopt, now);
+            // The sound needs the count only: no attacker's place.
+            const present::LifeHitRecord own{combat.lives, std::vector<std::optional<Math::Vec3>>(hits.hits.size())};
+            const present::HitFeedbackObservation taken = s.hits.Observe(own, combat.life, body.feet, now);
             if (present::HitTakenSounds(taken.outcome)) {
                 centred(present::SoundCue::HitTaken);
             }
@@ -3321,10 +3331,10 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
 // estimate the newest state is shown.
 K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> real, K::ResMut<RemoteView> remote,
                                    K::Query<K::Write<PW::PlayerBody>> bodies, K::Query<K::Write<PW::PlayerCombat>> combats,
-                                   K::Query<K::Write<PW::HitRecord>> hits, K::Query<K::Write<PW::ShotRecord>> shots,
+                                   K::Query<K::Write<PW::HitLog>> hits, K::Query<K::Write<PW::ShotRecord>> shots,
                                    K::Query<K::Write<PW::PickupRecord>> pickups, K::Query<K::Write<HeldView>> helds,
-                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, PW::PickupRecord, HeldView>,
-                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, PW::PickupRecord, HeldView>> commands,
+                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitLog, PW::ShotRecord, PW::PickupRecord, HeldView>,
+                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitLog, PW::ShotRecord, PW::PickupRecord, HeldView>> commands,
                                    K::Despawn despawn) {
     RemoteView& view = remote.Get();
     const auto step = static_cast<double>(sim->stepNanoseconds);
@@ -3488,7 +3498,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<PW::Owner>({.name = "Owner"});
     r.Component<PW::PlayerBody>({.name = "PlayerBody"});
     r.Component<PW::PlayerCombat>({.name = "PlayerCombat"});
-    r.Component<PW::HitRecord>({.name = "HitRecord"});
+    r.Component<PW::HitLog>({.name = "HitLog"});
     r.Component<PW::ShotRecord>({.name = "ShotRecord"});
     r.Component<PW::PickupRecord>({.name = "PickupRecord"});
     r.Component<PW::PlayerName>({.name = "PlayerName"});

@@ -1,6 +1,6 @@
 # 網路 Module（`engine/modules/net`）
 
-更新：2026-11-22（新頁，`v8-arch-gyo2-net-module` 第 1 步前半 1a：傳輸層）；2026-11-23（第 3 步後半 3b：對時、W-8；新增第 10 節，第 9 節拿掉 3a 的暫時做法，NT-1、NT-4 補 3b）；2026-11-23（第 3 步前半 3a：輸入、重連、CCR-8；新增第 9 節，第 3、7、8 節補，NT-1、NT-3、NT-10 補 3a）；2026-11-23（第 2 步：元件的複製、伺服器訊息、`OnServer()`／`OnClient()`、World 世代；新增第 8 節，第 7 節補登記的東西，NT-1、NT-3、NT-8、NT-9、NT-10 補第 2 步）；2026-11-22（第 1 步後半 1b：握手、存活、登記單位、Peer 實體、套用點；第 1、2 節改寫，第 3 節補握手的種類與 payload，新增第 6、7 節，NT-1、NT-6、NT-7、NT-8、NT-10 補 1b）。由來：[事前宣告](net-module-declaration.zh-Hant.md)（修訂 2，2026-11-22 動工前核准「照建議，全部核准」）D-2、D-3、D-12、第 8 節 G-2、第 12 節。**Design Invariants 與 Replacement Criteria 是草稿，最終文字在合併前核准定稿。**本頁照 1a、1b、第 2 步、3a、3b 的實作寫。；2026-11-23（PR-1 合併前設計審查的修正：B1、B2、S1～S4、小事 1～7，dev_log review_fixes）；2026-11-30（`v8-arch-gyo2-net-relationship`：關係的複製與一則＝一次 commit，新增第 15 節，NT-1、NT-8、NT-9 補句、NT-11 新增，RC-NT10～13；[事前宣告](net-relationship-declaration.zh-Hant.md)修訂 8，使用者 2026-11-30 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-02（`v8-arch-gyo2-save-loadout` 第 1 步：遊戲登記的 Client 訊息，第 8 節加「Client 訊息」，第 3 節的網路協議版本改 6，第 7 節補通道與登記，NT-1、NT-3、NT-6 補句，RC-NT14；[存檔批宣告](save-loadout-declaration.zh-Hant.md)第 5、16 節，使用者 2026-12-01 動工前核准 `v8-arch-gyo2-save-loadout-approved`；**實作，最終文字在合併前核准定稿**）；2026-12-03（`v8-arch-gyo2-i4-net` 第 1 步：`PeerVisibility` 三態、跟隨中的實體也能藏，第 14、15 節、NT-1、NT-11 (2) 補；第 2 步：新實體的上限 `SpawnBytesPerTick`，第 14 節、NT-1 補；[事前宣告](i4-net-declaration.zh-Hant.md)修訂 1，使用者 2026-12-02 動工前核准；**實作，最終文字在合併前核准定稿**）
+更新：2026-11-22（新頁，`v8-arch-gyo2-net-module` 第 1 步前半 1a：傳輸層）；2026-11-23（第 3 步後半 3b：對時、W-8；新增第 10 節，第 9 節拿掉 3a 的暫時做法，NT-1、NT-4 補 3b）；2026-11-23（第 3 步前半 3a：輸入、重連、CCR-8；新增第 9 節，第 3、7、8 節補，NT-1、NT-3、NT-10 補 3a）；2026-11-23（第 2 步：元件的複製、伺服器訊息、`OnServer()`／`OnClient()`、World 世代；新增第 8 節，第 7 節補登記的東西，NT-1、NT-3、NT-8、NT-9、NT-10 補第 2 步）；2026-11-22（第 1 步後半 1b：握手、存活、登記單位、Peer 實體、套用點；第 1、2 節改寫，第 3 節補握手的種類與 payload，新增第 6、7 節，NT-1、NT-6、NT-7、NT-8、NT-10 補 1b）。由來：[事前宣告](net-module-declaration.zh-Hant.md)（修訂 2，2026-11-22 動工前核准「照建議，全部核准」）D-2、D-3、D-12、第 8 節 G-2、第 12 節。**Design Invariants 與 Replacement Criteria 是草稿，最終文字在合併前核准定稿。**本頁照 1a、1b、第 2 步、3a、3b 的實作寫。；2026-11-23（PR-1 合併前設計審查的修正：B1、B2、S1～S4、小事 1～7，dev_log review_fixes）；2026-11-30（`v8-arch-gyo2-net-relationship`：關係的複製與一則＝一次 commit，新增第 15 節，NT-1、NT-8、NT-9 補句、NT-11 新增，RC-NT10～13；[事前宣告](net-relationship-declaration.zh-Hant.md)修訂 8，使用者 2026-11-30 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-02（`v8-arch-gyo2-save-loadout` 第 1 步：遊戲登記的 Client 訊息，第 8 節加「Client 訊息」，第 3 節的網路協議版本改 6，第 7 節補通道與登記，NT-1、NT-3、NT-6 補句，RC-NT14；[存檔批宣告](save-loadout-declaration.zh-Hant.md)第 5、16 節，使用者 2026-12-01 動工前核准 `v8-arch-gyo2-save-loadout-approved`；**實作，最終文字在合併前核准定稿**）；2026-12-03（`v8-arch-gyo2-i4-net` 第 1 步：`PeerVisibility` 三態、跟隨中的實體也能藏，第 14、15 節、NT-1、NT-11 (2) 補；第 2 步：新實體的上限 `SpawnBytesPerTick`，第 14 節、NT-1 補；[事前宣告](i4-net-declaration.zh-Hant.md)修訂 1，使用者 2026-12-02 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-12（`v8-arch-gyo2-sync-diff`：元件內差分，第 8 節加〈元件內差分〉，RC-NT15～19；[事前宣告](net-sync-diff-declaration.zh-Hant.md)修訂 1，使用者 2026-12-12 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-13（RC-NT15 從限界改成缺陷：使用者合併前核准時判定是機制的缺口，PR #499 是缺陷版，修正卡 `v8-arch-gyo2-diff-write-detection`，HANDOFF `v8-arch-gyo2-1213-diff-write-detection-card`）
 
 Owner：架構。程式：`engine/modules/net/`（`GYO::Engine::Net`，target `GYO::Net`，登記單位 `NetModule`）。行為測試：`tests/common/net/`（ctest `net.header`、`net.connection`、`net.transport`、`net.link`、`net.handshake`、`net.liveness`、`net.module`、`net.replication`、`net.scenario`、`net.input`、`net.reconnect`、`net.clock`、`net.relationship`，標籤 `cpu`；負向編譯樣本 `net.relationship_compile_fail`，configure 時）；突變清單 [`scripts/net_mutations.json`](scripts/net_mutations.json)（`nt-`、`nr-`、`nc-`）。Client 訊息的案例（`ClientMessageTests.cpp`，`client message:`、`[nc-…]`）在 `gyo_net_tests` 裡，但 ctest 的 group 清單（`tests/common/net/CMakeLists.txt:19-20`）沒有 `client message`，所以沒有 ctest 跑它們（2026-12-02 查到，待補）。
 
@@ -296,6 +296,35 @@ net.ClientMessage<HandInCarried>("HandInCarried", HandInCarriedCodec());   // �
 - **換 World**：Client 訊息綁伺服器 World 的世代；伺服器換 World 時，舊世代的訊息被丟掉並計數，Client 也不會再收到 `PeerConnected`，所以產品不能只在連線建立時送一次（存檔批的上繳每條連線、每次比對通過都送）。
 - 守衛：`ClientMessageTests.cpp` 的 `[nc-arrives]`、`[nc-two-clients]`、`[nc-two-types]`、`[nc-large]`、`[nc-unsent]`、`[nc-rejected]`、`[nc-dropped]`、`[nc-hash]`、`[nc-mismatch]`（ctest 未登記，見開頭）；突變 `nc-` 16 件（`net_mutations.json`）。
 
+### 元件內差分（`v8-arch-gyo2-sync-diff`）
+
+一個複製元件裡只改了一小部分時（清單加一筆、清空），送「改了什麼」而不是整份。照 bevy_replicon 的 `Diffable`：作者定義操作，改值經入口記錄，不比新舊值。由來：[事前宣告](net-sync-diff-declaration.zh-Hant.md)修訂 1，使用者 2026-12-12 動工前核准（Q1＝A、Q2＝A）。**實作，最終文字在合併前核准定稿。**
+
+```cpp
+struct HitLog final {
+    std::vector<Hit> hits;
+    struct Diff final { enum class Op : std::uint8_t { Add, Clear } op; Hit hit; };
+    static bool ApplyDiff(HitLog& log, const Diff& diff);   // false：套不上（值不動）
+    static constexpr std::uint16_t kHistoryLength = 64;     // 可選，預設 64
+};
+net.ReplicateDiff<HitLog>("HitLog", HitLogCodec(), HitLogDiffCodec());   // 兩端；單機 World：Net::RegisterDiffHistory<HitLog>(registrar, "HitLog")
+Net::ApplyDiff(players.GetMut<HitLog>(e), histories.GetMut<Net::DiffHistory<HitLog>>(e), diff);   // 寫入的入口
+```
+
+- **作者介面**（`Diff.hpp`）：概念 `Diffable<T>`；`DiffHistory<T>`（伺服器掛在實體上，`kInSummary = false`，不回滾、不進 digest）；入口 `Net::ApplyDiff`：歷史是空的（單機、Client、還沒補上）就只呼叫 `T::ApplyDiff`；否則先比格子的戳記（`Mut<T>::LastChanged()`）和歷史記的，不同就是之前有直接寫，清歷史、索引 +2、這一筆不記；相同且套上了，索引 +1、記這一筆。先比戳記再看結果：回 false 時也比。
+- **直接寫**：不經入口直接寫是正規的路徑，值照樣對：送出前的驗證（`ReplicateOut` 取快照之後）比格子的戳記，不同就清歷史、索引 +1，下一次送整份（計數「直接寫之後」）。同一次 System 呼叫裡、入口之後的直接寫偵測不到，Client 會無聲地少那次改動（RC-NT15，缺陷，修正卡 `v8-arch-gyo2-diff-write-detection`）。
+- **伺服器選形式**（每個 Peer、每個實體、每個 diff 型 wire）：帳本的游標＝索引 → 這個 wire 不送；游標在歷史的窗內 → 送操作（`[1][to u32][count u16][操作…]`）；其他 → 整份（`[0][index u32][T]`），原因五種：結構、沒有游標、直接寫之後、超窗、Client 要求（各自計數）。結構更新裡 diff 型一律整份，送出成功就設游標。
+- **確認**：游標＝`max(游標, 那則的索引)`；沒有游標時只有整份的確認建立游標（`DiffReset` 之後在途的操作被 Client 丟掉，那則照常確認，不能讓它建游標）。
+- **Client**：每個（實體, wire）一個基準（`NetReplicaState::diffBases`：索引與 `T` 的 bytes）。整份：索引比基準新才換；操作：從基準套上「基準之後的那幾筆」，整段套完才寫一次 World。結構的整份一律覆蓋基準；實體結束、藏起、元件拿掉時清基準；新世代清全部。基準先更新，再走既有的路（`written` 比較、K3 inbox、等待、套用）。
+- **一則讀不完就不確認**：值的 part 先整則讀一遍（長度、wire、diff 的形式），讀不完就計 `Malformed`、不套、不確認（伺服器會再送）。
+- **K3**：inbox 收完整的 `T`。比基準舊的整份照收（MC-1）；比基準舊的操作，從確認值歷史（`diffKept`，修剪到回滾深度，留最新的一份）找起點重建那一 tick 的值（`diffHistoryRebuilt`）。
+- **斷層**：操作的起點比基準新（照設計不會出現，`diffGaps`）或套不上 → Client 丟掉基準、送 `DiffReset`（`Kind = 8`，可靠）；伺服器拿掉游標、記「Client 要求」、把那個實體的確認點歸 0，下一次送整份。
+- **協議 hash**：diff 型那一段寫 `c:name:version:diff=<diffCodec.version>;`；沒有 diff 型元件的登記，hash 不變（測試釘住）。一端整份、一端 diff → `ProtocolMismatch`。網路協議版本不變。
+- **不變式**（宣告 4.9）：DI-1 Client 基準的 bytes＝伺服器在那個索引時的 `T`；K3 inbox 的每個 `(tick, 值)`＝伺服器那 tick 的 `T`。DI-2 `T` 只因入口或直接寫而變。DI-3 索引只往前、一個索引對一個值。DI-4 游標不超過 Client 的基準（`diffGaps == 0`）。DI-5 一則裡同一個（實體, wire）只有一段，套完才寫一次。
+- **量**（`DiffReplicationTests.cpp` T15：3 個清單、每 tick 一兩個操作、無損、170 幀）：伺服器送出的 bytes，整份 48,321，Diffable 24,693。
+- 第一個使用者：`object_fps_pvp` 的 `HitLog`（一命裡被打的每一次；`JudgeShots` 加一筆、`RespawnPlayers` 清空，都經入口）。
+- 守衛：`DiffReplicationTests.cpp`（`net.diff`）；突變 `net_mutations.json` 的 `sd-*`。
+
 ## 9. 輸入與重連（宣告 D-11、C-IN1～3、D-8；3a）
 
 **登記**（兩端一樣）：
@@ -533,3 +562,11 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 - **RC-NT12**：每 tick 換目標的關係讓結構更新的大小或可靠佇列成了問題。
 - **RC-NT13**：有點名的產品需要一般實體同號換一份時 Client 也換一份（要 Kernel 給實體「這一份」的身分）。
 - **RC-NT14**（`v8-arch-gyo2-save-loadout`，實作，合併前核准定稿）：有點名的產品需要 Client 訊息和某個 tick 綁定、或要 Client 預測它的結果（那它應該是輸入，不是訊息）；或 Client 訊息和輸入的先後成了判定的前提。
+- **RC-NT15**（`v8-arch-gyo2-sync-diff`；**缺陷**，使用者 2026-12-13 判定是機制的缺口、不是可接受的限界，修正卡 `v8-arch-gyo2-diff-write-detection`）：同一次 System 呼叫裡，先經 `Net::ApplyDiff`、再直接寫同一個元件時，兩次寫入拿到同一個戳記（戳記每次呼叫一個），伺服器偵測不到那次直接寫。
+  - 伺服器只送那筆操作，Client 的值就少了那次直接寫的改動（`HitLog` 的話是少一筆），而且沒有錯誤、也沒有計數。
+  - 之後經入口的操作也補不回來，因為它們會套在 Client 少了改動的值上。只有因為別的原因送整份時才補上：之後在另一次呼叫裡直接寫、超窗、結構更新、`DiffReset`。如果這些都沒發生，Client 就一直少這次改動。
+  - 現況：遊戲寫 `HitLog` 的只有 `JudgeShots`、`RespawnPlayers` 兩處，都經 `N::ApplyDiff`，沒有直接寫，所以現在的遊戲不會遇到。
+- **RC-NT16**：只有元件的差分；Resource 的差分（replicon `apply_resource_diff`）等有點名的 Resource。
+- **RC-NT17**：不壓縮操作；操作比整份大也送操作（replicon 同）。有點名的情境量到再看。
+- **RC-NT18**：歷史的索引 u32、不回繞（同 tick 的限界）。一個實體在一個 World 裡 2^32 次操作不在範圍內。
+- **RC-NT19**：斷層（DI-4 說它不會出現）靠 `DiffReset` 一次來回修好；在那之前 Client 的 World 保留斷層前的值。
