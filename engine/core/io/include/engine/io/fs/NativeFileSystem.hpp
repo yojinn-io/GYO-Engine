@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "engine/io/fs/IFileSystem.hpp"
@@ -46,5 +47,12 @@ namespace GYO::Engine::IO::FS {
     /// path; it is not a sandbox: a link named inside root counts as inside, wherever it leads. An empty path is
     /// false; a path that is not UTF-8, or that has a Win32 namespace prefix ("//?/", "//./"), is InvalidPath.
     IOResult<bool> IsNativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
+
+    /// The names of a native path below root, joined with '/': the candidate's components after root, both resolved
+    /// and compared as IsNativePathWithin resolves and compares them, so it has a value exactly when
+    /// IsNativePathWithin is true and the candidate is not root itself. The names are the candidate's as resolved
+    /// (a host's names, not checked as anything else). InvalidPath as IsNativePathWithin, and for a name with no
+    /// UTF-8 form.
+    IOResult<std::optional<std::string>> NativePathBelow(std::string_view utf8Candidate, std::string_view utf8Root);
 
 } // namespace GYO::Engine::IO::FS
