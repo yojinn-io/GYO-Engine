@@ -152,9 +152,8 @@ bool Editor::CatalogListed() const {
 
 // ---- file dialogs
 
-Window::ShowFileDialog Editor::Ask(const DialogPurpose purpose) {
+Window::ShowFileDialog Editor::DialogFor(const DialogPurpose purpose) const {
     Window::ShowFileDialog request;
-    request.tag = ++lastTag_;
     const Window::FileDialogFilter project{"Audio editor project", {"json"}};
     switch (purpose) {
     case DialogPurpose::OpenSource:
@@ -177,42 +176,25 @@ Window::ShowFileDialog Editor::Ask(const DialogPurpose purpose) {
         request.defaultLocation = project_.request.contentRoot;
         break;
     }
-    dialog_ = purpose;
     return request;
 }
 
-void Editor::Answer(const Window::FileDialogResult& result) {
-    if (!dialog_ || result.tag != lastTag_) return;
-    if (result.outcome == Window::FileDialogOutcome::Failed) {
-        status_ = "The system dialog failed" + (result.error.empty() ? std::string() : ": " + result.error);
-        return;
-    }
-    const DialogPurpose purpose = *dialog_;
-    dialog_.reset();
-    if (result.outcome != Window::FileDialogOutcome::Chosen) return;
+void Editor::Chose(const DialogPurpose purpose, const std::string& path) {
     switch (purpose) {
-    case DialogPurpose::OpenSource: OpenSource(result.path, true); break;
-    case DialogPurpose::OpenProject: OpenProject(result.path); break;
-    case DialogPurpose::SaveProject: SaveProjectTo(result.path); break;
-    case DialogPurpose::ContentRoot: SetContentRoot(result.path); break;
+    case DialogPurpose::OpenSource: OpenSource(path, true); break;
+    case DialogPurpose::OpenProject: OpenProject(path); break;
+    case DialogPurpose::SaveProject: SaveProjectTo(path); break;
+    case DialogPurpose::ContentRoot: SetContentRoot(path); break;
     }
+}
+
+void Editor::DialogFailed(const std::string& error) {
+    status_ = "The system dialog failed" + (error.empty() ? std::string() : ": " + error);
 }
 
 // ---- closing
 
 bool Editor::Unsaved() const { return !(project_ == saved_); }
-
-bool Editor::RequestClose() {
-    if (!Unsaved()) return true;
-    closePending_ = true;
-    return false;
-}
-
-bool Editor::AnswerClose(const bool discard) {
-    if (!closePending_) return false;
-    closePending_ = false;
-    return discard;
-}
 
 void Editor::Saved() { saved_ = project_; }
 

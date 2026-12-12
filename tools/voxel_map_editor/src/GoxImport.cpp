@@ -128,10 +128,6 @@ Check DecodeBlock(const std::span<const std::byte> data, const std::size_t block
 // The voxels so far, by gyo chunk: 0 is empty, otherwise 1 + 0xRRGGBB.
 using ColourChunk = std::array<std::uint32_t, kChunkCells>;
 
-std::int32_t FloorDiv(const std::int32_t value, const std::int32_t divisor) {
-    return value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
-}
-
 Check Paint(const Layer& layer, const std::vector<Image::ImageData>& blocks, std::map<Vec3i, ColourChunk>& voxels,
             GoxLayerReport& report) {
     for (const auto& block : layer.blocks) {
@@ -151,7 +147,7 @@ Check Paint(const Layer& layer, const std::vector<Image::ImageData>& blocks, std
                                       std::to_string(goxel[1]) + ", " + std::to_string(goxel[2]));
             const Vec3i at{static_cast<std::int32_t>(cell[0]), static_cast<std::int32_t>(cell[1]),
                            static_cast<std::int32_t>(cell[2])};
-            const Vec3i key{FloorDiv(at[0], kChunkSize), FloorDiv(at[1], kChunkSize), FloorDiv(at[2], kChunkSize)};
+            const Vec3i key = ChunkOf(at);
             auto found = voxels.find(key);
             if (found == voxels.end()) found = voxels.emplace(key, ColourChunk{}).first;
             const auto colour = (std::uint32_t{rgba[0]} << 16) | (std::uint32_t{rgba[1]} << 8) | rgba[2];

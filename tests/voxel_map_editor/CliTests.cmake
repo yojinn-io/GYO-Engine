@@ -1,6 +1,6 @@
 # The command line's success and failure paths, run with cmake -P: master's CLI cases for the commands carried
 # (tests/voxel_map_editor/VoxelMapCliTests.cmake), the Goxel import end to end and the synthetic maps.
-# Inputs: EDITOR (the executable), WORK (a scratch folder), FIXTURES.
+# Inputs: EDITOR (the executable), WORK (a scratch folder), FIXTURES, GUI (true for the gui variant's executable).
 
 # Relative paths are taken from the current directory (cmake -P sets the source directory to it).
 get_filename_component(FIXTURES "${FIXTURES}" ABSOLUTE)
@@ -28,7 +28,13 @@ macro(expect_missing name path)
 endmacro()
 
 check(0 help --help)
-check(2 no_command)
+if(NOT GUI)
+    # The gui variant opens its window without a command; the cli variant has no window.
+    check(2 no_command)
+    check(2 edit_without_window edit "${FIXTURES}/sample.voxel_grid.json" "${WORK}/edit_map")
+    expect_output(edit_without_window "this build has no window")
+endif()
+check(2 edit_arguments edit "${FIXTURES}/sample.voxel_grid.json")
 check(2 unknown nonsense)
 # Single-file v1 (build, verify) is not carried.
 check(2 build_v1 build "${FIXTURES}/sample.voxel_grid.json" "${WORK}/sample.voxel_mesh.json")

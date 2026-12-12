@@ -99,11 +99,14 @@
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/client/Merchants.hpp"
+#include "object_fps_pvp/client/NamedKey.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
+#include "object_fps_pvp/present/FocusCard.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
+#include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -252,23 +255,29 @@ private:
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);
 
 // What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
-// settings, the controls' settings and every weapon's first- and third-person definitions.
+// settings, the controls' settings, the interface's texts and the focus card's settings, every weapon's first- and
+// third-person definitions and every item's look.
 struct PresentationContent final {
     present::SoundSettings sound;
     present::ControlsSettings controls;
     present::HitFeedbackSettings hitFeedback;
     present::DoorPictureSettings doors;
     present::OverheadSettings overhead;
+    present::UiLines lines;
+    present::FocusCardSettings focusCard;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
     std::vector<ViewmodelDefinition> viewmodels;
+    // Every item's look (items/items.json's files), found by the item's id.
+    std::vector<sim::ItemLook> itemLooks;
     // What the files do not write and so does not show, one line each naming the file (a file not there, a part a
     // file does not have: the settings' LeftOut); the one who loads tells them.
     std::vector<std::string> leftOut;
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
-// controls/controls.json, and for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel
-// and world, relative to its folder, through the catalog); nullopt with error naming the file. A presentation file
+// ui/lines.json, ui/focus_card.json, controls/controls.json, for each weapon of weapons/weapons.json the definitions its
+// weapon.json names: viewmodel and world, relative to its folder, through the catalog, and each item file's look);
+// nullopt with error naming the file. A presentation file
 // that is not there, or a part of one it does not have, is no error: what it gives does not show
 // (PresentationContent::leftOut). The controls are not presentation: controls/controls.json not there is an error.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
@@ -401,12 +410,23 @@ struct InteractionFocus final {
     std::optional<GYO::Kernel::EntityId> target;
 };
 
-// What the player can do with the focus, in their words (empty: nothing): the focus's kind writes it, the HUD shows it
-// (a Resource of the Frame World). Another target clears it.
-struct InteractionPrompt final {
+// The interaction key, and its name as the focus card says it ({key} of a prompt line).
+inline constexpr NamedKey kInteractKey{GYO::Engine::Input::KeyCode::E, "E"};
+
+// The interface's texts (ui/lines.json) for the Frame World's Systems that say things (a Resource of the Frame World).
+struct InterfaceLines final {
+    static constexpr bool kInSummary = false;
+    present::UiLines lines;
+};
+
+// The focus card (focus-card declaration 3.4; a Resource of the Frame World): the focus, what the interaction key does to
+// it now (action; empty: nothing) and up to present::kFocusCardInfoLines lines about it, in the player's words. The
+// focus's kind writes it (the line its state calls for), the HUD shows it. Another target clears it whole.
+struct FocusCard final {
     static constexpr bool kInSummary = false;
     std::optional<GYO::Kernel::EntityId> target;
-    std::string text;
+    std::string action;
+    std::vector<std::string> info;
 };
 
 // What the Client shows, for its program and its tests.

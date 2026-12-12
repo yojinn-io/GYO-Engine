@@ -1,6 +1,6 @@
 // The editor's window on world_imgui: playback, waveform, trim, gain, the project file and export (master's
-// AudioEditorWindow.cpp, its panels as they were; the shell, the dialogs and the output now the Engine's: window's
-// ShowFileDialog and FileDialogResult, the Product's mixer, the close request).
+// AudioEditorWindow.cpp, its panels as they were; the window, the dialogs and the output now shared: imgui_tool_window's
+// Product, dialog books and close prompt over window's ShowFileDialog and FileDialogResult, the Product's mixer).
 #include "audio_editor/Gui.hpp"
 
 #include "audio_editor/Edit.hpp"
@@ -11,13 +11,15 @@
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
-#include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/time/MonotonicClock.hpp"
-#include "engine/transform/Transform.hpp"
 #include "engine/window/Window.hpp"
-#include "plugins/world_imgui/WorldImguiPlugin.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/DialogWidgets.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
+#include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 
 #include <imgui.h>
 
@@ -37,14 +39,11 @@ namespace {
 
 namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
-namespace C = GYO::Engine::Camera;
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
-namespace T = GYO::Engine::Transform;
 namespace Time = GYO::Engine::Time;
+namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
-
-constexpr K::EntityId kUiCamera = 1;
 
 // The preview's submitter, made in the Product's Configure from the Product's mixer (sdl_audio's); taken once by the
 // document World's editor.
@@ -57,6 +56,7 @@ struct PreviewPort final {
 struct EditorWindowState final {
     static constexpr bool kInSummary = false;
     std::unique_ptr<Editor> editor;
+    TW::DialogBook<DialogPurpose> dialogs;
     float volume = 0.8F;
 };
 
@@ -83,10 +83,11 @@ bool InputString(const char* label, std::string& text) {
 
 class Window final {
 public:
-    Window(Editor& editor, EditorWindowState& state, K::MessageWriter<W::ShowFileDialog>& dialogs)
-        : editor_(editor), state_(state), dialogs_(dialogs) {}
+    Window(Editor& editor, EditorWindowState& state, TW::DialogTags& tags, K::MessageWriter<W::ShowFileDialog>& dialogs,
+           K::MessageWriter<W::WindowCloseRequested>& closes)
+        : editor_(editor), state_(state), tags_(tags), dialogs_(dialogs), closes_(closes) {}
 
-    void Draw(W::WindowRequest& request) {
+    void Draw() {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->WorkPos);
         ImGui::SetNextWindowSize(viewport->WorkSize);
@@ -94,20 +95,15 @@ public:
                                             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar |
                                             ImGuiWindowFlags_NoBringToFrontOnFocus;
         if (ImGui::Begin("Audio Editor", nullptr, kFlags)) {
-            DrawMenu(request);
+            DrawMenu();
             DrawSource();
             DrawWaveform();
             DrawEdit();
             DrawPreview();
             DrawExport();
             ImGui::Separator();
-            if (editor_.Waiting()) {
-                ImGui::TextUnformatted("Waiting for the system dialog.");
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Stop waiting")) editor_.StopWaiting();
-            }
+            TW::DrawDialogWaiting(state_.dialogs);
             ImGui::TextWrapped("%s", editor_.Status().c_str());
-            DrawClosePrompt(request);
         }
         ImGui::End();
         // Space plays from the start, unless a text field takes the typing or a popup (the close prompt) is open.
@@ -117,15 +113,10 @@ public:
         }
     }
 
-    // Somebody asked to close (the window's close button, the OS, File > Quit).
-    void CloseRequested(W::WindowRequest& request) {
-        if (editor_.RequestClose()) request.close = true;
-    }
-
 private:
-    void Ask(const DialogPurpose purpose) { dialogs_.Send(editor_.Ask(purpose)); }
+    void Ask(const DialogPurpose purpose) { dialogs_.Send(state_.dialogs.Ask(tags_, purpose, editor_.DialogFor(purpose))); }
 
-    void DrawMenu(W::WindowRequest& request) {
+    void DrawMenu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
             if (ImGui::MenuItem("Open WAV...")) Ask(DialogPurpose::OpenSource);
@@ -135,27 +126,11 @@ private:
             }
             if (ImGui::MenuItem("Save Project As...")) Ask(DialogPurpose::SaveProject);
             ImGui::Separator();
-            if (ImGui::MenuItem("Quit")) CloseRequested(request);
+            // As the window's close button: imgui_tool_window asks first when something is unsaved.
+            if (ImGui::MenuItem("Quit")) closes_.Send(W::WindowCloseRequested{});
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
-    }
-
-    void DrawClosePrompt(W::WindowRequest& request) {
-        constexpr const char* kPrompt = "Unsaved changes";
-        if (editor_.ClosePending() && !ImGui::IsPopupOpen(kPrompt)) ImGui::OpenPopup(kPrompt);
-        if (!ImGui::BeginPopupModal(kPrompt, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
-        ImGui::TextUnformatted("The project has changes that are not saved.");
-        if (ImGui::Button("Discard and close")) {
-            request.close = editor_.AnswerClose(true);
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Keep editing")) {
-            (void)editor_.AnswerClose(false);
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
     }
 
     void DrawSource() {
@@ -341,19 +316,25 @@ private:
 
     Editor& editor_;
     EditorWindowState& state_;
+    TW::DialogTags& tags_;
     K::MessageWriter<W::ShowFileDialog>& dialogs_;
+    K::MessageWriter<W::WindowCloseRequested>& closes_;
 };
 
 K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W::FileDialogResult> answers,
-                         K::MessageReader<W::WindowCloseRequested> closes, K::MessageWriter<W::ShowFileDialog> dialogs,
-                         K::ResMut<W::WindowRequest> request) {
+                         K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
+                         K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
     EditorWindowState& s = state.Get();
     Editor& editor = *s.editor;
-    for (const W::FileDialogResult* answer : answers.Read()) editor.Answer(*answer);
+    for (const W::FileDialogResult* result : answers.Read()) {
+        const auto answer = s.dialogs.Take(*result);
+        if (!answer) continue;
+        if (answer->outcome == W::FileDialogOutcome::Failed) editor.DialogFailed(answer->error);
+        if (answer->outcome == W::FileDialogOutcome::Chosen) editor.Chose(answer->purpose, answer->path);
+    }
     editor.Update(Time::Now());
-    Window window(editor, s, dialogs);
-    for ([[maybe_unused]] const W::WindowCloseRequested* close : closes.Read()) window.CloseRequested(request.Get());
-    window.Draw(request.Get());
+    Window(editor, s, tags.Get(), dialogs, closes).Draw();
+    guard.Get().SetUnsaved(editor.Unsaved());
     return {};
 }
 
@@ -363,6 +344,8 @@ K::SystemOptions InUpdate(std::string name) {
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
+    // The close prompt sees this frame's unsaved state.
+    mount.before = {TW::ClosePromptSystem{}};
     options.mounts.push_back(std::move(mount));
     return options;
 }
@@ -386,15 +369,17 @@ void ConfigurePreview(O::ProductSetup& setup) {
 } // namespace
 
 O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
-    O::WorldDescription document;
-    document.name = "Document";
-    document.units = {"entity_ids", "world_time", "transform", "camera", "input", "window", "window_camera",
-                      "world_render", "world_imgui"};
-    if (windowed) document.units.emplace_back("sdl_window");
-    GYO::Plugins::WorldImgui::WorldImguiOptions imgui;
-    imgui.settingsApplication = "audio_editor";
-    document.options.Set(std::move(imgui));
-    document.build = [file](O::WorldSetup& setup) {
+    TW::ToolProductOptions toolWindow;
+    toolWindow.name = "audio_editor";
+    toolWindow.title = "GYO Audio Editor";
+    toolWindow.size = {1200, 820};
+    toolWindow.settingsApplication = "audio_editor";
+    toolWindow.closeMessage = "The project has changes that are not saved.";
+    if (windowed) {
+        toolWindow.documentBackend = {"sdl_window"};
+        toolWindow.renderBackend = {"sdl_gpu"};
+    }
+    toolWindow.documentBuild = [file](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Resource<EditorWindowState>({.name = "audio_editor.EditorWindowState"});
         r.AddSystem<&EditorUi>(InUpdate("audio_editor.EditorUi"));
@@ -412,36 +397,11 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             state.editor->SetVolume(state.volume);
             if (!file.empty()) state.editor->Open(file);
             w.SetResource(std::move(state));
-            // The camera Dear ImGui is drawn over: 2D, on the window.
-            w.Insert(kUiCamera, C::Camera{});
-            w.Insert(kUiCamera, C::Camera2d{});
-            w.Insert(kUiCamera, C::kMainTarget);
-            w.Insert(kUiCamera, C::Projection{C::OrthographicProjection::Default2d()});
-            w.Insert(kUiCamera, C::ComputedCamera{});
-            w.Insert(kUiCamera, C::CameraView{});
-            const T::Transform at;
-            w.Insert(kUiCamera, at);
-            w.Insert(kUiCamera, T::GlobalTransform{T::ToMatrix(at)});
             return {};
         });
     };
-    O::WorldDescription render;
-    render.name = "Render";
-    render.extractFrom = "Document";
-    render.units = {"entity_ids", "render_world", "camera_render", "imgui_render"};
-    if (windowed) render.units.emplace_back("sdl_gpu");
-
-    O::ProductDescription description;
-    description.name = "audio_editor";
+    O::ProductDescription description = TW::DescribeToolProduct(toolWindow);
     description.configure = [](O::ProductSetup& setup) { ConfigurePreview(setup); };
-    W::WindowSettings settings;
-    settings.title = "GYO Audio Editor";
-    settings.size = {1200, 820};
-    // The editor asks before a window with unsaved changes closes.
-    settings.closeWhenRequested = false;
-    description.options.Set(settings);
-    description.worlds.push_back(std::move(document));
-    description.worlds.push_back(std::move(render));
     return description;
 }
 

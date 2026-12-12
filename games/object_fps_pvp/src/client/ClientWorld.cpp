@@ -370,6 +370,8 @@ struct ClientHud final {
     // until its marker goes, though newer shots come).
     present::HitMarker marker;
     std::optional<PW::ShotRecord> marked;
+    // Whether the focus card may show (ShowHud: an own player and no status in the way; ShowFocusCard reads it).
+    bool cardShows = false;
 };
 
 // How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match): in the
@@ -473,12 +475,16 @@ std::shared_ptr<const IM::ImageData> PaletteOf(const data::ArenaMap& map) {
     return std::make_shared<const IM::ImageData>(image.width, image.height, IM::ColorSpace::Srgb, image.pixels);
 }
 
-// A text as a white picture with the glyphs' coverage in alpha (tinted by the sprite's colour).
-std::shared_ptr<const IM::ImageData> TextPicture(ClientHud& hud, const std::string& utf8, const float pixelSize) {
+// A text as a white picture with the glyphs' coverage in alpha (tinted by the sprite's colour); a line wider than
+// maxWidth goes on in the next line (none: only at a line break).
+std::shared_ptr<const IM::ImageData> TextPicture(ClientHud& hud, const std::string& utf8, const float pixelSize,
+                                                 const std::optional<float> maxWidth = std::nullopt) {
     const TX::FontId fonts[] = {*hud.font};
     const TX::TextSpan spans[] = {{0, static_cast<std::uint32_t>(utf8.size()), {fonts, pixelSize, TX::LineHeight::Relative(1.2F)}}};
     const TX::ShapedText shaped = hud.text.Shape(utf8, spans, {});
-    const TX::TextLayout layout = hud.text.Layout(shaped, {});
+    TX::LayoutOptions options;
+    options.maxWidth = maxWidth;
+    const TX::TextLayout layout = hud.text.Layout(shaped, options);
     const TX::RasterResult raster = hud.text.Rasterize(layout, hud.atlas);
     const auto width = static_cast<std::uint32_t>(std::ceil(layout.width)) + 4;
     const auto height = static_cast<std::uint32_t>(std::ceil(layout.height)) + 4;
@@ -505,6 +511,28 @@ std::shared_ptr<const IM::ImageData> TextPicture(ClientHud& hud, const std::stri
         }
     }
     return std::make_shared<const IM::ImageData>(width, height, IM::ColorSpace::Srgb, std::move(pixels));
+}
+
+// The picture a HUD text's entity shows for text: none when it is what the entity shows already (nothing to do), else
+// the new one (nullptr: the text is empty, or the font is not open yet, and then it is asked for again next time).
+std::optional<std::shared_ptr<const IM::ImageData>> HudImage(ClientHud& hud, const K::EntityId id, const std::string& text,
+                                                             const float pixelSize, const std::optional<float> maxWidth = std::nullopt) {
+    HudText& cached = hud.texts[id];
+    if (cached.text == text && (cached.image || text.empty())) return std::nullopt;
+    cached.text = text;
+    cached.image = text.empty() || !hud.font ? nullptr : TextPicture(hud, text, pixelSize, maxWidth);
+    return cached.image;
+}
+
+// A sprite shows the picture tinted colour (nullptr: nothing).
+void PutPicture(R::Sprite& sprite, const std::shared_ptr<const IM::ImageData>& image, const R::Color8 color) {
+    if (image) {
+        sprite.image = image;
+        sprite.color = color;
+    } else {
+        sprite.image = std::monostate{};
+        sprite.color = R::Color8{0, 0, 0, 0};
+    }
 }
 
 void Rect(std::vector<R::Vertex2D>& vertices, std::vector<std::uint32_t>& indices, const float x0, const float y0, const float x1,
@@ -666,7 +694,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     if (const bool asked = keys->JustPressed(kCutsceneSkipKey.key); skip.Read().asked != asked) skip->asked = asked;
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
-    frame.interact = keys->JustPressed(I::KeyCode::E);
+    frame.interact = keys->JustPressed(kInteractKey.key);
     frame.drop = keys->JustPressed(I::KeyCode::G);
     // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
     for (std::uint8_t n = 1; n <= 9; ++n) {
@@ -1258,7 +1286,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>,
                                  K::Read<PW::ShotRecord>> players,
                         K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> victims,
-                        K::Query<K::Read<PW::TargetState>> targets, K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites,
+                        K::Query<K::Read<PW::TargetState>> targets, K::Query<K::Write<R::Sprite>> sprites,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
@@ -1339,25 +1367,17 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     const auto setText = [&](const K::EntityId id, const std::string& text, const float size) {
         auto sprite = sprites.GetMut<R::Sprite>(id);
         if (!sprite) return;
-        HudText& cached = h.texts[id];
-        if (cached.text == text && (cached.image || text.empty())) return;
-        cached.text = text;
-        cached.image = text.empty() || !h.font ? nullptr : TextPicture(h, text, size);
+        const auto image = HudImage(h, id, text, size);
+        if (!image) return;
         R::Sprite s = sprite.Read();
-        if (cached.image) {
-            s.image = cached.image;
-            s.color = R::Color8{255, 255, 255, 255};
-        } else {
-            s.image = std::monostate{};
-            s.color = R::Color8{0, 0, 0, 0};
-        }
+        PutPicture(s, *image, R::Color8{255, 255, 255, 255});
         sprite.Get() = s;
     };
     setText(kHpText, hpText, 36.0F);
     setText(kAmmoText, ammoText, 36.0F);
     setText(kStatusText, status, 28.0F);
     // What the player looks at can be used: only while playing (no status in the way).
-    setText(kPromptText, body != nullptr && status.empty() ? prompt->text : std::string(), 28.0F);
+    h.cardShows = body != nullptr && status.empty();
     setText(kSkipText, skip->offered ? CutsceneSkipPrompt() : std::string(), 28.0F);
     // A fresh hit turns the HP red for a while.
     if (auto sprite = sprites.GetMut<R::Sprite>(kHpText); sprite && h.texts[kHpText].image) {
@@ -1367,6 +1387,48 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
                                     ? R::Color8{byte(highlight->color[0]), byte(highlight->color[1]), byte(highlight->color[2]), 255}
                                     : R::Color8{255, 255, 255, 255};
         if (sprite.Read().color.r != color.r || sprite.Read().color.g != color.g || sprite.Read().color.b != color.b) sprite->color = color;
+    }
+    return {};
+}
+
+// The focus card under the crosshair (focus-card declaration 3.4): its action line, then its info lines, each a picture
+// of its text in its kind's size and colour, stacked down from the settings' distance under the crosshair with their gap
+// between (a line with no text takes no room); an info line wider than the settings' width goes on in the next line.
+// Nothing while ShowHud has a status in the way (or no own player), nor without the settings (ui/focus_card.json not
+// there). Transform and GlobalTransform are written together (no parent).
+K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::ResMut<ClientHud> hud,
+                              K::Query<K::Write<R::Sprite>, K::Write<T::Transform>, K::Write<T::GlobalTransform>> pieces) {
+    ClientHud& h = hud.Get();
+    const std::optional<present::FocusCardSettings::Layout>& layout = screen->presentation->focusCard.layout;
+    const bool shows = layout && h.cardShows;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    static_assert(kCardLines.size() == 1 + present::kFocusCardInfoLines, "a HUD line for the action and each info line");
+    const auto& kLines = kCardLines;
+    float top = shows ? -layout->belowCrosshairPixels : 0.0F;
+    for (std::size_t i = 0; i < kLines.size(); ++i) {
+        const bool action = i == 0;
+        std::string text;
+        if (shows) text = action ? card->action : i - 1 < card->info.size() ? card->info[i - 1] : std::string();
+        // The sprite first: the cached picture is the one its sprite shows.
+        auto sprite = pieces.GetMut<R::Sprite>(kLines[i]);
+        if (!sprite) continue;
+        const present::FocusCardSettings::Text* look = shows ? (action ? &layout->action : &layout->info) : nullptr;
+        const auto image = HudImage(h, kLines[i], text, look != nullptr ? look->textPixels : 0.0F,
+                                    action || !shows ? std::nullopt : std::optional<float>(layout->maxWidthPixels));
+        if (image) {
+            R::Sprite s = sprite.Read();
+            PutPicture(s, *image, look != nullptr ? R::Color8{byte(look->color[0]), byte(look->color[1]), byte(look->color[2]), 255} : R::Color8{});
+            sprite.Get() = s;
+        }
+        const std::shared_ptr<const IM::ImageData>& shown = h.texts[kLines[i]].image;
+        if (!shown) continue;
+        T::Transform at;
+        at.translation = Math::Vec3{0.0F, top, 2.0F};
+        if (auto transform = pieces.GetMut<T::Transform>(kLines[i]); transform && !(transform.Read() == at)) {
+            transform.Get() = at;
+            if (auto global = pieces.GetMut<T::GlobalTransform>(kLines[i])) global.Get() = T::GlobalTransform{T::ToMatrix(at)};
+        }
+        top -= static_cast<float>(shown->Height()) + (shows ? layout->lineGapPixels : 0.0F);
     }
     return {};
 }
@@ -2240,13 +2302,12 @@ Ui::UiList OfferRows(const Merchant* merchant, const std::size_t picked) {
 }
 
 // Where what was given went: each item, its count (a stack's) and the slots it went to.
-std::string GivenText(const PW::GameRules& rules, const MerchantOffer& offer, const GiveResult& given) {
+std::string GivenText(const PW::GameRules& rules, const present::UiLines& lines, const MerchantOffer& offer, const GiveResult& given) {
     std::string text;
     for (std::size_t i = 0; i < offer.items.size() && i < given.given.size(); ++i) {
         const PW::PickupContent& item = offer.items[i];
         if (!text.empty()) text += "、";
-        text += rules.items[item.definition].id;
-        if (item.count != 0) text += " " + std::to_string(item.count);
+        text += present::ItemLabel(lines, rules.items[item.definition].name.text, 0, item.count);
         text += " →";
         for (std::size_t s = 0; s < given.given[i].slots.size(); ++s) text += (s == 0 ? " " : ", ") + given.given[i].slots[s];
     }
@@ -2254,17 +2315,17 @@ std::string GivenText(const PW::GameRules& rules, const MerchantOffer& offer, co
 }
 
 // The fixture of the kind E was pressed at this frame (the picture's focus), or nullptr.
-const ShownFixture* PressedAt(const ClientControls& controls, const InteractionPrompt& prompt, K::Query<K::Read<ShownFixture>>& fixtures,
+const ShownFixture* PressedAt(const ClientControls& controls, const FocusCard& card, K::Query<K::Read<ShownFixture>>& fixtures,
                               const FixtureKind kind) {
-    if (!controls.interactPressed || !prompt.target) return nullptr;
-    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt.target);
+    if (!controls.interactPressed || !card.target) return nullptr;
+    const ShownFixture* found = fixtures.Get<ShownFixture>(*card.target);
     return found != nullptr && found->fixture.kind == kind ? found : nullptr;
 }
 
 // Playing: E at a merchant (the picture's focus) opens its talk.
-K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<InteractionPrompt> prompt, K::Query<K::Read<ShownFixture>> fixtures,
+K::SystemResult OpenTalk(K::Res<ClientControls> controls, K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures,
                          K::ResMut<MerchantVisit> visit, K::ResMut<GamePageRequest> page) {
-    const ShownFixture* found = PressedAt(*controls, *prompt, fixtures, FixtureKind::Merchant);
+    const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);
     if (found == nullptr) return {};
     visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};
     page->Request(GamePage::Talk);
@@ -2309,18 +2370,18 @@ K::SystemResult EnterShop(K::Res<OverlayDocument> overlay, K::Res<MerchantShop> 
 
 // What 受け取る says: where the offer went; the merchant's no_room when it does not fit (nothing written); why the save
 // was not read or written.
-std::string OfferText(const PW::GameRules& rules, const Merchant& merchant, const MerchantOffer& offer,
+std::string OfferText(const PW::GameRules& rules, const present::UiLines& lines, const Merchant& merchant, const MerchantOffer& offer,
                       const Base::Result<GiveResult, SaveFailure>& given) {
     if (!given) return SaveText(given.error());
     if (given->refused) return merchant.noRoom.text;
-    return GivenText(rules, offer, *given);
+    return GivenText(rules, lines, offer, *given);
 }
 
 // Shop: ▲ / ▼ pick an offer; 受け取る gives the picked one to the save (GiveOfferToSave: all of it or none); 戻る goes back
 // to the talk; Esc to the game. A game whose stage takes the carried items writes them back when it ends (GameOrigin::
 // takesCarried): there a merchant gives nothing and says so (a merchant there is RC-MC2's, through the Match).
 K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<MerchantShop> shop, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
+                            K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines, K::ResMut<MerchantVisit> visit, K::Res<ClientControls> controls,
                             K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (controls->escapePressed) {
         page->Request(GamePage::Playing);
@@ -2346,7 +2407,7 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
             const MerchantOffer& offer = merchant->offers[v.picked];
             const auto given = GiveOfferToSave(origin->savePath, *rules, offer);
             if (!given) LogSaveFailure("a merchant's offer", given.error());
-            v.result = OfferText(*rules, *merchant, offer, given);
+            v.result = OfferText(*rules, lines->lines, *merchant, offer, given);
         } else {
             continue;
         }
@@ -2376,11 +2437,10 @@ struct StashVisit final {
     std::string result;
 };
 
-// An item as a row says it: its id, a stack's count, a weapon's rounds.
-std::string ItemText(const std::string& item, const std::uint32_t rounds, const std::uint32_t count) {
-    if (count != 0) return item + " ×" + std::to_string(count);
-    if (rounds != 0) return item + "（" + std::to_string(rounds) + "）";
-    return item;
+// An item of a save as a row says it: the name it reads as, with a stack's count or a weapon's rounds.
+std::string ItemText(const PW::GameRules& rules, const present::UiLines& lines, const std::string& item, const std::uint32_t rounds,
+                     const std::uint32_t count) {
+    return present::ItemLabel(lines, present::ItemName(rules.items, item), rounds, count);
 }
 
 // A list's rows: at most kStashRows of them, the picked one among them and marked.
@@ -2411,11 +2471,13 @@ std::string ReadStashVisit(const std::string& path, StashVisit& visit) {
 }
 
 // The page's bindings: its lists and the result.
-void BindStash(Ui::UiBindings& bindings, const StashVisit& visit) {
+void BindStash(Ui::UiBindings& bindings, const StashVisit& visit, const PW::GameRules& rules, const present::UiLines& lines) {
     std::vector<std::string> carried;
-    for (const PW::CarriedItem& item : visit.save.carried) carried.push_back(item.slot + ": " + ItemText(item.item, item.rounds, item.count));
+    for (const PW::CarriedItem& item : visit.save.carried) {
+        carried.push_back(item.slot + ": " + ItemText(rules, lines, item.item, item.rounds, item.count));
+    }
     std::vector<std::string> stashed;
-    for (const StashedItem& item : visit.save.stash) stashed.push_back(ItemText(item.item, item.rounds, item.count));
+    for (const StashedItem& item : visit.save.stash) stashed.push_back(ItemText(rules, lines, item.item, item.rounds, item.count));
     bindings.Set("carried", StashRows(carried, visit.carried));
     bindings.Set("stash", StashRows(stashed, visit.stashed));
     bindings.Set("result", visit.result);
@@ -2434,9 +2496,9 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
 }
 
 // What a move says: where the item went (a taken-out stack: how much, and how much stayed), or why nothing moved.
-std::string StashMoveText(const StashMove& moved, const bool out) {
+std::string StashMoveText(const StashMove& moved, const bool out, const PW::GameRules& rules, const present::UiLines& lines) {
     if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item);
-    const std::string item = ItemText(moved.item.item, moved.item.rounds, moved.item.count);
+    const std::string item = ItemText(rules, lines, moved.item.item, moved.item.rounds, moved.item.count);
     if (!out) return item + " → 倉庫";
     std::string text = item + " →";
     for (std::size_t s = 0; s < moved.slots.size(); ++s) text += (s == 0 ? " " : ", ") + moved.slots[s];
@@ -2445,18 +2507,19 @@ std::string StashMoveText(const StashMove& moved, const bool out) {
 }
 
 // Playing: E at a stash chest (the picture's focus) opens the stash page.
-K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<InteractionPrompt> prompt, K::Query<K::Read<ShownFixture>> fixtures,
+K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures,
                           K::ResMut<GamePageRequest> page) {
-    if (PressedAt(*controls, *prompt, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);
+    if (PressedAt(*controls, *card, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);
     return {};
 }
 
 // GamePage.Enter.Stash: the save's lists, their first rows picked, no result yet.
-K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::ResMut<StashVisit> visit, OverlayRoots roots) {
+K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines,
+                           K::ResMut<StashVisit> visit, OverlayRoots roots) {
     visit.Get() = StashVisit{};
     visit->result = ReadStashVisit(origin->savePath, visit.Get());
     Ui::UiBindings bindings;
-    BindStash(bindings, visit.Read());
+    BindStash(bindings, visit.Read(), *rules, lines->lines);
     PutOverlay(roots, *overlay, "stash", std::move(bindings));
     return {};
 }
@@ -2464,8 +2527,8 @@ K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> o
 // Stash: ▲ / ▼ pick in a list; 預ける and 取り出す move the picked item (each move one read and, when it moved, one
 // write) and the lists become the save the move left; 戻る and Esc go back to the game.
 K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
-                             K::ResMut<StashVisit> visit, K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page,
-                             K::Query<K::Write<Ui::UiBindings>> roots) {
+                             K::Res<InterfaceLines> lines, K::ResMut<StashVisit> visit, K::Res<ClientControls> controls,
+                             K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
     if (controls->escapePressed) {
         page->Request(GamePage::Playing);
         return {};
@@ -2491,7 +2554,7 @@ K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<Game
             const bool out = id == "pvp.take_out";
             const auto moved = out ? TakeOutOfSave(origin->savePath, *rules, v.stashed) : PutAwayInSave(origin->savePath, v.carried);
             if (moved) {
-                v.result = StashMoveText(*moved, out);
+                v.result = StashMoveText(*moved, out, *rules, lines->lines);
                 ShowStashOf(moved->save, v);
             } else {
                 // Not read or not written: the lists as the file is now, the result why.
@@ -2502,7 +2565,7 @@ K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<Game
         } else {
             continue;
         }
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) BindStash(bindings.Get(), v);
+        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) BindStash(bindings.Get(), v, *rules, lines->lines);
     }
     return {};
 }
@@ -3230,7 +3293,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     std::vector<PlacedCue> heard;
     ApplyDoors(world, *snapshot, sound != nullptr ? sound->cues : heard);
     ApplyTargets(world, *snapshot);
-    ApplyGroundItems(world, *snapshot);
+    ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
     // The corpses, each on the entity of its id (one gone from the picture goes).
     std::set<K::EntityId> corpses;
@@ -3520,8 +3583,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     BuildGroundView(setup);
     BuildFixtureView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
-    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName),
-                                   {PromptDoorsSystem{}, PromptPickupsSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}, RunCutsceneSystem{}}));
+    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
+    // After the focus's kinds wrote the card and ShowHud said whether it may show.
+    r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, PromptDoorsSystem{}, PromptPickupsSystem{},
+                                                                          PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
@@ -3638,7 +3703,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(ClientScreen{options.content->presentation});
         world.SetResource(ClientHud{});
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
-        world.SetResource(InteractionPrompt{});
+        world.SetResource(FocusCard{});
+        world.SetResource(InterfaceLines{options.content->presentation->lines});
         world.SetResource(MerchantShop{options.content->merchants});
         world.SetResource(MerchantVisit{});
         world.SetResource(StashVisit{});
@@ -3734,8 +3800,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         text(kHpText, {-kHudWidth / 2 + 24, -kHudHeight / 2 + 20, 2}, {-0.5F, -0.5F});
         text(kAmmoText, {kHudWidth / 2 - 24, -kHudHeight / 2 + 20, 2}, {0.5F, -0.5F});
         text(kStatusText, {0, kHudHeight / 2 - 80, 2}, {0.0F, 0.5F});
-        text(kPromptText, {0, -60, 2}, {0.0F, 0.5F});
-        // The cutscene's skip, where the prompt is, on the HUD camera's layer while a cutscene shows.
+        // The focus card's lines (ShowFocusCard places them under the crosshair).
+        for (const K::EntityId line : kCardLines) text(line, {0, -60, 2}, {0.0F, 0.5F});
+        // The cutscene's skip, where the focus card's action is, on the HUD camera's layer while a cutscene shows.
         text(kSkipText, {0, -60, 2}, {0.0F, 0.5F});
         world.Insert(kSkipText, R::RenderLayers{1U << kCutsceneHudLayer});
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
@@ -4186,6 +4253,8 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/doors.json", "the doors' swings", present::ParseDoorPictureSettings, leftOut, content.doors);
         load("ui/hit_feedback.json", "the hit feedbacks", present::ParseHitFeedbackSettings, leftOut, content.hitFeedback);
         load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
+        load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
+        load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";
@@ -4207,6 +4276,14 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             const std::optional<std::string> held = weapon->world ? std::optional<std::string>(files.IdOf(folder + *weapon->world)) : std::nullopt;
             content.viewmodels.push_back(LoadViewmodel(files, files.IdOf(folder + weapon->viewmodel), held, content.sound));
             content.viewmodels.back().weapon = path;
+        }
+        // Every item's look (the picture's part of its file; its definition is the game content's).
+        auto items = sim::ParseItemList(files.TextAt("items/items.json"), error);
+        if (!items) throw std::runtime_error(root + "/items/items.json: " + error);
+        for (const std::string& path : *items) {
+            auto look = sim::ParseItemLook(files.TextAt("items/" + path), error);
+            if (!look) throw std::runtime_error(root + "/items/" + path + ": " + error);
+            content.itemLooks.push_back(std::move(*look));
         }
     } catch (const std::exception& exception) {
         error = exception.what();
