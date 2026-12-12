@@ -798,6 +798,11 @@ const UiEvaluatedElement* HitTestUiLayout(
     return selected;
 }
 
+Math::Vec2 ToViewportPixels(const UiRootState& state, const Math::Vec2 logicalPixels) noexcept {
+    return {logicalPixels.x * state.scaleFactor - state.viewportPosition.x,
+            logicalPixels.y * state.scaleFactor - state.viewportPosition.y};
+}
+
 const UiCanvas* FindCanvas(const UiDocument& document, const std::string_view id) noexcept {
     for (const UiCanvas& canvas : document.canvases) {
         if (canvas.id == id) return &canvas;

@@ -1,6 +1,6 @@
 # 指標交互（picking）Module（`engine/modules/picking`）
 
-更新：2026-12-10（`v8-arch-gyo2-picking-p1`：新建；照 [picking P1 的事前宣告](picking-p1-declaration.zh-Hant.md)，使用者 2026-12-10 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`〕；上層是 picking 研究 #479 修訂 9）；2026-12-11（`v8-arch-gyo2-picking-p2`：事件改繼承 `PointerEventHead`、加 `PickingMessage`、加第 4 節 World 端與 PK-7～PK-10、PK-4 改寫；照 [picking P2 的事前宣告](picking-p2-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-11 動工前核准〔HANDOFF `v8-arch-gyo2-1211-picking-p2-start`〕）；2026-12-12（`v8-arch-gyo2-picking-p2`：P1 加 `CancelDrag`、`Leave`、`PickingState::LocationOf`、`CancelPointers`，拿掉 `IsDragging`；World 端加 `PickingSwitch`、`PickingPostInputSet`、`UpdatePickingRun`，`defaultInputMapping` 改成掛載選項、資料檔只留調校值，停用與重新開啟的那一幀收尾與補位置；使用者定 Q2～Q5＝B〔HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`〕，宣告第 12 節）。**P2 部分的最終文字在合併前核准時定**。
+更新：2026-12-12（`v8-arch-gyo2-picking-p3`：第 1 節與第 4 節的 backend 寫上 `world_ui` 的 `PickUiNodes`，PK 系列不改；照 [picking P3 的事前宣告](picking-p3-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-12 動工前核准〔HANDOFF `v8-arch-gyo2-1212-approve-507-start`〕；UI 那一側的契約在 [UI 頁](ui.zh-Hant.md)第 4.6 節、UI-12、UI-13）；2026-12-10（`v8-arch-gyo2-picking-p1`：新建；照 [picking P1 的事前宣告](picking-p1-declaration.zh-Hant.md)，使用者 2026-12-10 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`〕；上層是 picking 研究 #479 修訂 9）；2026-12-11（`v8-arch-gyo2-picking-p2`：事件改繼承 `PointerEventHead`、加 `PickingMessage`、加第 4 節 World 端與 PK-7～PK-10、PK-4 改寫；照 [picking P2 的事前宣告](picking-p2-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-11 動工前核准〔HANDOFF `v8-arch-gyo2-1211-picking-p2-start`〕）；2026-12-12（`v8-arch-gyo2-picking-p2`：P1 加 `CancelDrag`、`Leave`、`PickingState::LocationOf`、`CancelPointers`，拿掉 `IsDragging`；World 端加 `PickingSwitch`、`PickingPostInputSet`、`UpdatePickingRun`，`defaultInputMapping` 改成掛載選項、資料檔只留調校值，停用與重新開啟的那一幀收尾與補位置；使用者定 Q2～Q5＝B〔HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`〕，宣告第 12 節）。**P2 部分的最終文字在合併前核准時定**。
 
 ## 一個例子
 
@@ -21,7 +21,7 @@ bool active = state.IsPressed(button) && state.IsDirectlyHovered(button);   // �
 
 ## 1. 位置與依賴
 
-- `engine/modules/picking/`，`GYO::Picking`，`library_only`（不在任何 World 裡）。World 端是 `world_picking`（第 4 節）；backend 是 `world_ui` 內的 UI backend（P3）、`sprite_picking`（P5）、`physics_picking`（P6）。
+- `engine/modules/picking/`，`GYO::Picking`，`library_only`（不在任何 World 裡）。World 端是 `world_picking`（第 4 節）；backend 是 `world_ui` 內的 UI backend `PickUiNodes`（P3，[UI 頁](ui.zh-Hant.md)第 4.6 節；`world_ui` 依賴 `world_picking`，方向是 `world_ui → world_picking`）、`sprite_picking`（P5）、`physics_picking`（P6）。
 - 依賴：`GYO::Base`、`GYO::Math`、`GYO::Kernel`（`EntityId`、`ChildOf`）、`GYO::Time`；登記的 Module 依賴 `input`（`KeyModifiers`）、`camera`（`CameraTarget`）。不依賴 `ui`、`render`、`physics_3d`、任何 `world_*`（PK-6，連結由 `tests/common/picking/CMakeLists.txt` 的 `gyo_expect_links` 查）。
 - 主參考：Bevy `bevy_picking`（`6a911653f`）。偏離與理由在宣告第 4.7 節（D1～D12）。
 
@@ -100,7 +100,7 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 | `UpdatePickingRun` | `PickingInputSet` 之前 | 這一幀 picking 跑不跑（`ready` 且 `PickingSwitch::enabled`）、是不是開始或停下的那一幀，寫進私有的 `PickingRun`；這一幀其他 System 都讀這一份 |
 | `MapPointerInput` | `PickingInputSet`；只在 `PickingOptions::defaultInputMapping`（預設 true）時掛 | `input` 的滑鼠 Message 依 `time` 合併（同時間：位置 → 按鍵 → 鍵盤 → 離開 → 失焦 → 丟事件），寫成滑鼠（`PointerId{Mouse, 0}`、`kMainTarget`）的 `PointerInput` |
 | `UpdatePointerLocations` | `PickingPostInputSet` | 照順序把每則 `PointerInput` 的位置寫進 `PointerLocations`（含作者寫的指標）；`Leave` 拿掉那個指標的位置；picking 不跑時讀掉不寫，位置停在 picking 記著的 |
-| （backend） | `PickingBackendSet` | 讀 `PointerLocations`，寫 `PointerHits`（P3、P5、P6） |
+| （backend） | `PickingBackendSet` | 讀 `PointerLocations`，寫 `PointerHits`（P3：`world_ui` 的 `PickUiNodes`；P5、P6） |
 | `StepPickingEvents` | `PickingHoverSet` | 呼叫 `Picking::StepPicking`；每則事件先 Trigger、再寫 `PickingMessage`，同一個順序（PK-9） |
 | `UpdatePickingInteraction` | `PickingHoverSet`，`StepPickingEvents` 之後 | 只寫作者掛了 `PickingInteraction` 的實體，值變了才寫 |
 
