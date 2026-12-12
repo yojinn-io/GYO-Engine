@@ -40,6 +40,7 @@
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 
 #include <imgui.h>
+#include <imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>
@@ -109,21 +110,6 @@ Shell::ShellResult<std::string> BlockArguments(const std::optional<std::uint16_t
         for (const std::uint8_t channel : block.color) writer.Uint(channel);
         writer.EndArray();
     });
-}
-
-// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
-int ResizeString(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* text = static_cast<std::string*>(data->UserData);
-        text->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = text->data();
-    }
-    return 0;
-}
-
-bool InputString(const char* label, std::string& text) {
-    return ImGui::InputText(label, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, &ResizeString,
-                            &text);
 }
 
 ImU32 ColorOf(const std::array<std::uint8_t, 4>& rgba) { return IM_COL32(rgba[0], rgba[1], rgba[2], rgba[3]); }
@@ -670,7 +656,7 @@ private:
                 writer.Uint(block_);
             })));
         }
-        InputString("name##block", blockDraft_.name);
+        ImGui::InputText("name##block", &blockDraft_.name);
         ImGui::ColorEdit4("color", blockColor_.data(), ImGuiColorEditFlags_Uint8);
         const char* shapeName =
             blockDraft_.shape < document.shapes.size() ? document.shapes[blockDraft_.shape].name.c_str() : "?";

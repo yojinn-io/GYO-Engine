@@ -1,0 +1,250 @@
+{
+ "version": 1,
+ "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration sections 16.6 (revision 2) and 17.4 (revision 3: paths are the Engine's, so the tool keeps no mutant of the path rules; item-op-* are the operations', where a file of this machine becomes a content path). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window and the command line have no mutant here: they call the operations and the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "mutants": [
+  {
+   "id": "item-db-version",
+   "what": "the document's version 2 is read as version 1",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "!number || *number != kVersion)",
+   "replace": "!number || *number < kVersion)",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := \\{\"schema\": \"gyo\\.item_db\", \"version\": 2,"
+  },
+  {
+   "id": "item-db-unknown-field-kept",
+   "what": "a record's member the format does not have is skipped instead of refused",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "if (info == nullptr) return Base::Err(Invalid(\"a member this version does not have\", At(index, member.key)));",
+   "replace": "if (info == nullptr) continue;",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weight\": 2"
+  },
+  {
+   "id": "item-db-id-duplicate",
+   "what": "a second record with an id already used is taken",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "if (!ids.insert(fields.id).second)",
+   "replace": "if (!ids.insert(fields.id).second && fields.id.empty())",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"id\": \"rock\"[^\\n]*\"id\": \"rock\""
+  },
+  {
+   "id": "item-db-color-range",
+   "what": "a colour channel up to 2 is taken (the document's range is 0 to 1)",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/ItemRecord.cpp",
+   "find": "channel >= 0.0 && channel <= 1.0",
+   "replace": "channel >= 0.0 && channel <= 2.0",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"color\": \\[2, 0, 0\\]"
+  },
+  {
+   "id": "item-db-weapon-read-from-root",
+   "what": "a document's weapon reference is read from the content root, not from the document's content path",
+   "guards": [
+    "item-editor-declaration IE-1′",
+    "item-editor-declaration 17.4"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    auto held = ResolvedWeapons(std::move(items).value(), database.path_);",
+   "replace": "    auto held = ResolvedWeapons(std::move(items).value(), \"x\");",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference is read from the document's content path\\, and refused above the content root",
+   "expect": "REQUIRE\\( opened\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-missing-not-refreshed",
+   "what": "the files not found are not looked at again after a change",
+   "guards": [
+    "item-editor-declaration IE-3′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    ++done_;\n    Refresh();\n}\n\nvoid ItemDatabase::Refresh",
+   "replace": "    ++done_;\n}\n\nvoid ItemDatabase::Refresh",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon is held as its content path\\, with or without a file",
+   "expect": "CHECK\\( database\\.MissingFiles\\(\\)\\.empty\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-roundtrip-layout-accepted",
+   "what": "roundtrip is done when the text written again differs from the file",
+   "guards": [
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "if (*written != *text) {",
+   "replace": "if (false) {",
+   "target": "gyo_item_editor_tests",
+   "cases": "info and roundtrip only read the document",
+   "expect": "REQUIRE_FALSE\\( called->has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: name := item\\.roundtrip"
+  },
+  {
+   "id": "item-db-missing-weapon-refused",
+   "what": "saving is refused while a weapon file is not there (the editor tells, it does not refuse)",
+   "guards": [
+    "item-editor-declaration IE-3′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    auto text = TextAt(path);\n",
+   "replace": "    if (!MissingFiles().empty()) return Base::Err(Error::Make(ErrorCode::InvalidReference, \"a weapon file is not there\", path));\n    auto text = TextAt(path);\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon file that is not there is shown\\, and saving goes on",
+   "expect": "REQUIRE\\( saved\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-undo-short",
+   "what": "a change drops the history before it: only the last change can be undone",
+   "guards": [
+    "item-editor-declaration IE-4"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    states_.resize(done_ + 1);\n",
+   "replace": "    states_.erase(states_.begin(), states_.begin() + static_cast<std::ptrdiff_t>(done_));\n    done_ = 0;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "each change is one step: undo takes it back*",
+   "expect": "CHECK\\( database\\.Undo\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-write-other-file",
+   "what": "saving also writes a copy next to the document",
+   "guards": [
+    "item-editor-declaration IE-5′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (auto written = detail::WriteTextReplacing(file, *text); !written)",
+   "replace": "    static_cast<void>(detail::WriteTextReplacing(file + \".bak\", *text));\n    if (auto written = detail::WriteTextReplacing(file, *text); !written)",
+   "target": "gyo_item_editor_tests",
+   "cases": "saving writes the document byte for byte as it was when nothing changed\\, and only the document",
+   "expect": "CHECK\\( Files\\(folder\\) == before \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-outside-root-accepted",
+   "what": "a file outside the content root is taken, named as this machine names it",
+   "guards": [
+    "item-editor-declaration IE-7″",
+    "item-editor-declaration 17.4"
+   ],
+   "file": "tools/item_editor/src/References.cpp",
+   "find": "    if (!names) {\n",
+   "replace": "    if (!names && names.error().code == Io::IOErrorCode::PathEscapesRoot) return std::string(file);\n    if (!names) {\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a file is named by its content path under the content root\\, and refused when it has none",
+   "expect": "REQUIRE_FALSE\\( named\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-host-name-accepted",
+   "what": "a file's names under the content root are taken without being a content path (a ':')",
+   "guards": [
+    "item-editor-declaration IE-7″",
+    "item-editor-declaration 17.4"
+   ],
+   "file": "tools/item_editor/src/References.cpp",
+   "find": "    if (!GYO::Engine::Asset::IsRelativeContentPath(*names)) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a file is named by its content path under the content root\\, and refused when it has none",
+   "expect": "REQUIRE_FALSE\\( named\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-weapon-written-from-root",
+   "what": "a weapon is written as its content path, not as a reference from the document",
+   "guards": [
+    "item-editor-declaration IE-1′",
+    "item-editor-declaration 17.4"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "        if (fields.weapon) fields.weapon = ReferenceFrom(documentPath, *fields.weapon);\n",
+   "replace": "        static_cast<void>(documentPath);\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "saved to another folder\\, a weapon is written relative to the new file",
+   "expect": "CHECK\\( written\\[0\\]\\.weapon == \"\\.\\./\\.\\./weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-missing-not-joined",
+   "what": "whether a weapon file is there is looked at by its content path alone, not under the content root",
+   "guards": [
+    "item-editor-declaration IE-3′",
+    "item-editor-declaration 17.4"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "detail::Exists(Asset::JoinContentRoot(root_, *fields.weapon))",
+   "replace": "detail::Exists(*fields.weapon)",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon file that is not there is shown\\, and saving goes on",
+   "expect": "REQUIRE\\( missing\\.size\\(\\) == 1 \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-weapon-held-as-given",
+   "what": "item.set holds a weapon as the file of this machine it is given, not as its content path",
+   "guards": [
+    "item-editor-declaration 17.7 (3)",
+    "item-editor-declaration 17.4"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    if (info == nullptr || info->field != Field::Weapon || !file) return value;\n",
+   "replace": "    return value;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "files of this machine are named by content paths at the operations; new and the same root keep it",
+   "expect": "CHECK\\( database\\.Find\\(\"patchwood_ak\"\\)->weapon == \"weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-new-drops-root",
+   "what": "item.new lets the content root go: the new database cannot be saved anywhere",
+   "guards": [
+    "item-editor-declaration 17.2"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    database = ItemDatabase(database.ContentRoot());\n",
+   "replace": "    database = ItemDatabase();\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "files of this machine are named by content paths at the operations; new and the same root keep it",
+   "expect": "CHECK\\( database\\.ContentRoot\\(\\) == Utf8\\(folder\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-save-as-own-unchecked",
+   "what": "saving as its own file writes over what changed on disk since it was opened",
+   "guards": [
+    "item-editor-declaration IE-5′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (path == path_) return Save();\n",
+   "replace": "",
+   "target": "gyo_item_editor_tests",
+   "cases": "a file changed on disk since it was opened is not saved over",
+   "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-same-root-cleared",
+   "what": "choosing the content root it already works under lets the database and its changes go",
+   "guards": [
+    "item-editor-declaration 17.8"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    if (IsContentRoot(database.ContentRoot(), arguments.String(key::kContent))) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "files of this machine are named by content paths at the operations; new and the same root keep it",
+   "expect": "CHECK\\( database\\.Path\\(\\) == \"items/new\\.item_db\\.json\" \\) is NOT correct!"
+  }
+ ]
+}

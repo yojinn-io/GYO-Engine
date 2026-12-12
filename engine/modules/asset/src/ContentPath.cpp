@@ -86,4 +86,21 @@ std::optional<std::string> ResolveReferencePath(const std::string_view parentPat
     return path;
 }
 
+std::optional<std::string> ReferencePathTo(const std::string_view parentPath, const std::string_view targetPath) {
+    if (!IsRelativeContentPath(parentPath) || !IsRelativeContentPath(targetPath)) return std::nullopt;
+    std::vector<std::string_view> folders = Segments(parentPath);
+    folders.pop_back(); // the parent's own file name
+    const std::vector<std::string_view> target = Segments(targetPath);
+    // The folders both start with; the target keeps at least its last name.
+    std::size_t shared = 0;
+    while (shared < folders.size() && shared + 1 < target.size() && folders[shared] == target[shared]) ++shared;
+    std::string reference;
+    for (std::size_t index = shared; index < folders.size(); ++index) reference += "../";
+    for (std::size_t index = shared; index < target.size(); ++index) {
+        if (index != shared) reference += '/';
+        reference += target[index];
+    }
+    return reference;
+}
+
 } // namespace GYO::Engine::Asset

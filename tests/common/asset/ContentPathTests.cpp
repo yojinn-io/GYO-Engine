@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include <string>
+#include <optional>
 #include <ostream>
 #include <unordered_set>
 
@@ -90,4 +91,58 @@ TEST_CASE("path: a referenced path resolves against the parent's directory") {
     }
     CHECK(Asset::ResolveReferencePath("top.fbx", "a.png") == std::optional<std::string>("a.png"));
     CHECK_FALSE(Asset::ResolveReferencePath("top.fbx", "../a.png").has_value());
+}
+
+TEST_CASE("path: the reference a file writes to another is the shortest that resolves back") {
+    const std::string parent = "models/hero/hero.fbx";
+    struct Row {
+        const char* name;
+        const char* target;
+        const char* expected;
+    };
+    const Row rows[] = {
+        {"same-folder", "models/hero/skin.png", "skin.png"},
+        {"sub-folder", "models/hero/tex/a.png", "tex/a.png"},
+        {"cousin", "models/shared/a.png", "../shared/a.png"},
+        {"at-the-root", "top.png", "../../top.png"},
+        {"other-tree", "audio/sfx/a.wav", "../../audio/sfx/a.wav"},
+        {"a-folder-of-the-parent", "models", "../../models"},
+        {"itself", "models/hero/hero.fbx", "hero.fbx"},
+        {"case-differs", "Models/hero/a.png", "../../Models/hero/a.png"},
+    };
+    for (const Row& row : rows) {
+        const std::string name = row.name;
+        CAPTURE(name);
+        const auto reference = Asset::ReferencePathTo(parent, row.target);
+        CHECK(reference == std::optional<std::string>(row.expected));
+        CHECK(Asset::ResolveReferencePath(parent, row.expected) == std::optional<std::string>(row.target));
+    }
+    CHECK(Asset::ReferencePathTo("top.fbx", "a.png") == std::optional<std::string>("a.png"));
+    CHECK(Asset::ReferencePathTo("top.fbx", "x/a.png") == std::optional<std::string>("x/a.png"));
+}
+
+TEST_CASE("path: no reference between paths that are not relative content paths") {
+    for (const char* bad : {"", "/a.png", "a/../b.png", "./a.png", "a//b.png", "a\\b.png", "C:/a.png", "a/"}) {
+        const std::string text = bad;
+        CAPTURE(text);
+        CHECK_FALSE(Asset::ReferencePathTo(text, "a.png").has_value());
+        CHECK_FALSE(Asset::ReferencePathTo("a.png", text).has_value());
+    }
+}
+
+TEST_CASE("path: every reference and the shortest one name the same file") {
+    const char* const paths[] = {"a.png", "x/a.png", "x/y/a.png", "x/z/b.png", "w/a.png", "x", "x/y"};
+    for (const char* parent : paths) {
+        for (const char* target : paths) {
+            const std::string pair = std::string(parent) + " -> " + target;
+            CAPTURE(pair);
+            const auto reference = Asset::ReferencePathTo(parent, target);
+            REQUIRE(reference);
+            CHECK(Asset::ResolveReferencePath(parent, *reference) == std::optional<std::string>(target));
+            // A longer way to the same file comes back to the shortest.
+            const auto detour = Asset::ResolveReferencePath(parent, "./" + *reference);
+            REQUIRE(detour);
+            CHECK(Asset::ReferencePathTo(parent, *detour) == reference);
+        }
+    }
 }
