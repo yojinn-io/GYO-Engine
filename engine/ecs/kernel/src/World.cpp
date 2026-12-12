@@ -898,21 +898,22 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             std::uint32_t recSeq;
             const Record* record;
         };
+        // A target cell as it was when this phase first touched it, with its changed stamp and write number: one
+        // that ends the phase as it began keeps both (DI-KS 30: the stamp moves only when the list changes; W-11:
+        // the number goes back with it).
+        struct TargetBefore {
+            ChangeStamp changed;
+            std::uint64_t written;
+            Detail::SourceList list;
+        };
         struct Kind {
             const Detail::RelationshipRecord* row = nullptr;
             // A restore that names its target puts the target back as given: no upkeep (DI-KS 33).
             bool keep = true;
             // The targets whose list became empty in this phase (removed at step 5b if still empty: the net change).
             std::vector<EntityId> emptied;
-            // Each target cell this phase touches, as it was when first touched, with its changed stamp and write
-            // number: one that ends the phase as it began keeps both (DI-KS 30: the stamp moves only when the list
-            // changes; W-11: the number goes back with it).
-            struct Before {
-                ChangeStamp changed;
-                std::uint64_t written;
-                Detail::SourceList list;
-            };
-            std::map<EntityId, Before> before;
+            // Each target cell this phase touches, as it was when first touched.
+            std::map<EntityId, TargetBefore> before;
             // The source cells this phase added or gave a new target, attached at step 5b in (planPos, recSeq)
             // order (the user's Q1 (A')).
             std::map<EntityId, Attach> attaches;
@@ -934,7 +935,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         auto touch = [&](Kind& kind, EntityId target) {
             if (kind.before.contains(target)) return;
             if (const Detail::TargetCell cell = kind.row->ops.cellOf(*columns_[kind.row->target], target); cell.list != nullptr) {
-                kind.before.emplace(target, Kind::Before{*cell.changed, *cell.written, *cell.list});
+                kind.before.emplace(target, TargetBefore{*cell.changed, *cell.written, *cell.list});
             }
         };
         auto detach = [&](Kind& kind, EntityId source, EntityId target) {
