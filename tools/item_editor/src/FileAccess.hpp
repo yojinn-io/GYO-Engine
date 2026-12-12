@@ -15,4 +15,10 @@ namespace item_editor::detail {
 // when it cannot.
 [[nodiscard]] Result<void> WriteTextReplacing(const std::string& path, std::string_view text);
 
+// Removes a file. WriteFailed when it cannot (a missing file included).
+[[nodiscard]] Result<void> RemoveFile(const std::string& path);
+
+// Whether something is at the path. ReadFailed when that cannot be told.
+[[nodiscard]] Result<bool> Exists(const std::string& path);
+
 } // namespace item_editor::detail

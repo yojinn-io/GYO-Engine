@@ -41,3 +41,31 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - `cmake.*` 13 條、`naming.guard`、`plugin_boundary.guard`、`json.adapter_guard`、`os.boundary_guard`（含 selftest）共 22 條全過。
 - 中途：一條測試期望寫錯（以為 `Writer::Double` 把 1 寫成 `1`，實際是 `1.0`），改的是期望值，不是程式。
 - 突變、L1：還沒跑（S2 之後一起）。
+
+## S1′ 新增／刪除紀錄（catalog 以外）
+
+### 做了什麼
+
+- `ItemDatabase::AddItem(id, from)`：新紀錄放在 `items.json` 的最後，檔案是 `<id>/item.json`。
+  - 給 `from` 時複製那一筆，名稱與說明的 line id 換成新 id 的（`item.<id>.name`、`item.<id>.description`）。
+  - 不給時是最小的一筆：名稱＝id、槽＝角色的第一個種類、地上大小 0.2 m。
+  - 拒絕：id 不是 1～64 位元組的資料夾名（含 `/`、`\`、`:`，或是 `.`、`..`）、id 已有人用、`items.json` 已列那個路徑、磁碟上那個路徑已有檔。
+- `ItemDatabase::RemoveItem(id)`：從 `items.json` 拿掉；存檔時刪檔。
+- 存檔的順序：先寫改過或新的物品檔，再寫 `items.json`，最後刪檔。每一刻 `items.json` 列的檔都在。
+- 開不了的物品檔留在 `items.json` 裡，不會因為改寫表而被丟掉。
+- undo 從「每步存一個欄位的前後值」改成「每步存整個狀態」（memento：表＋全部紀錄）。新增、刪除才能一起退。紀錄數是幾十筆的量，整份複製的成本可以接受。
+- 清單欄位的操作改名成 `InsertElement`／`RemoveElement`／`MoveElement`，和紀錄的 `AddItem`／`RemoveItem` 分開。
+
+### 卡片判
+
+- **刪除不列引用者**（宣告第 15 節 F-7）。
+  - 先查了宣告要求的「存檔裡留著被刪的 id」：遊戲已處理。倉庫取出時拒絕（`client/Stash.cpp:71-72`）；隨身物品的計畫拒絕那一項（`world/Carried.cpp:85-88`）。
+  - 另外查到：場景的拾取點（`scenes/pvp_arena.json`）和商人的貨單（`merchants/outfitter/merchant.json`）也引用物品 id。場景拾取點的 id 不存在時，那個場景讀不進（`world/Pickups.cpp:96-97`）。
+  - Godot 的做法：刪除前列出依賴它的資源，讓作者選「仍然刪除」（`editor/file_system/dependency_editor.cpp:783`、`:795`）。
+  - 要列出引用者，得在 OS 層加列目錄（改 Engine），或讓工具讀場景與商人的格式（超出範圍）。所以這次只照 Godot 允許刪除，不列引用者；在視窗與 CLI 寫明後果（S3、S4）。
+- 同一個 id 刪了還沒存又想加回來：磁碟上的檔還在，所以拒絕；要的話用 undo。
+
+### 驗證
+
+- 本機（同 S1 的設定）：doctest 31 案、496 條全過。
+- catalog 部分沒做（等 Q-T3）。

@@ -45,4 +45,23 @@ Result<void> WriteTextReplacing(const std::string& path, const std::string_view 
     return {};
 }
 
+Result<void> RemoveFile(const std::string& path) {
+    Io::FS::NativeFileSystem files;
+    auto uri = Io::FS::NativeFileUri(path);
+    if (!uri) return Base::Err(FileError(ErrorCode::WriteFailed, "cannot remove", uri.error(), path));
+    if (auto removed = files.Remove(uri.value()); !removed) {
+        return Base::Err(FileError(ErrorCode::WriteFailed, "cannot remove", removed.error(), path));
+    }
+    return {};
+}
+
+Result<bool> Exists(const std::string& path) {
+    Io::FS::NativeFileSystem files;
+    auto uri = Io::FS::NativeFileUri(path);
+    if (!uri) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot look at", uri.error(), path));
+    auto exists = files.Exists(uri.value());
+    if (!exists) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot look at", exists.error(), path));
+    return exists.value();
+}
+
 } // namespace item_editor::detail

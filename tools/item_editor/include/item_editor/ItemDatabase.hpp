@@ -6,6 +6,8 @@
 #include "engine/json/Document.hpp"
 
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,14 +26,14 @@ inline constexpr std::string_view kItemFolder = "items/";
 inline constexpr std::string_view kWeaponTable = "weapons/weapons.json";
 inline constexpr std::string_view kCharacterFile = "characters/player/character.json";
 
-// A record: its file as items.json names it (relative to items/), the file as last read or saved, and its fields now.
+// A record: its file as items.json names it (relative to items/) and its fields now.
 struct ItemEntry final {
     std::string path;
-    ItemFile saved;
     ItemFields fields;
+    friend bool operator==(const ItemEntry&, const ItemEntry&) = default;
 };
 
-// An item file items.json lists that did not open.
+// An item file items.json lists that did not open. It stays in items.json; it is not edited.
 struct ItemFailure final {
     std::string path;
     Error error;
@@ -45,12 +47,12 @@ public:
     [[nodiscard]] static Result<ItemDatabase> Open(std::string root);
 
     [[nodiscard]] const std::string& Root() const noexcept { return root_; }
-    // In items.json's order.
-    [[nodiscard]] std::span<const ItemEntry> Items() const noexcept { return items_; }
+    // In items.json's order, those that did not open left out.
+    [[nodiscard]] std::span<const ItemEntry> Items() const noexcept { return Now().items; }
     [[nodiscard]] std::span<const ItemFailure> Failures() const noexcept { return failures_; }
     // The weapon table's entries, in its order: what an item's weapon may name.
     [[nodiscard]] std::span<const std::string> Weapons() const noexcept { return weapons_; }
-    // The kinds of the character's equipment slots.
+    // The kinds of the character's equipment slots, each once, in its order.
     [[nodiscard]] std::span<const std::string> CharacterKinds() const noexcept { return characterKinds_; }
 
     [[nodiscard]] const ItemEntry* Find(std::string_view id) const noexcept;
@@ -63,18 +65,29 @@ public:
     // end), the element at index removed, or the element at from moved to stand at to. One step, as Set; InvalidValue
     // when the field is not a list or an index is out of it, or the list that results is not one the field takes (a
     // last slot removed: an empty list; a container is removed by setting it to null).
-    [[nodiscard]] Result<bool> Insert(std::string_view id, std::string_view field, std::size_t index,
-                                      GYO::Engine::Json::Value element);
-    [[nodiscard]] Result<bool> Remove(std::string_view id, std::string_view field, std::size_t index);
-    [[nodiscard]] Result<bool> Move(std::string_view id, std::string_view field, std::size_t from, std::size_t to);
+    [[nodiscard]] Result<bool> InsertElement(std::string_view id, std::string_view field, std::size_t index,
+                                             GYO::Engine::Json::Value element);
+    [[nodiscard]] Result<bool> RemoveElement(std::string_view id, std::string_view field, std::size_t index);
+    [[nodiscard]] Result<bool> MoveElement(std::string_view id, std::string_view field, std::size_t from, std::size_t to);
+
+    // A new record of that id, at the end of items.json, in the file <id>/item.json: a copy of the record of id from
+    // (the line ids of its name and description made the new id's), or else named by its id, of the character's first
+    // slot kind and a ground box of 0.2 m. One step. InvalidValue when the id is not 1 to 64 bytes that make a folder
+    // name (no '/', '\', ':', not '.' or '..'), another record has it, or a file is at its path or items.json names
+    // it; UnknownItem when from names none.
+    [[nodiscard]] Result<void> AddItem(std::string_view id, std::optional<std::string_view> from = std::nullopt);
+
+    // Takes the record of that id out of items.json; saving removes its file. One step. UnknownItem. What else names
+    // the id (a scene's pickup, a merchant's offer, a save) is not looked at: the game's loading of those says it.
+    [[nodiscard]] Result<void> RemoveItem(std::string_view id);
 
     [[nodiscard]] bool CanUndo() const noexcept { return done_ > 0; }
-    [[nodiscard]] bool CanRedo() const noexcept { return done_ < steps_.size(); }
+    [[nodiscard]] bool CanRedo() const noexcept { return done_ + 1 < states_.size(); }
     // Takes back the last step, or does again the last one taken back; false when there is none.
     bool Undo();
     bool Redo();
 
-    // Whether a record differs from its file.
+    // Whether a record differs from its file, or the table from items.json.
     [[nodiscard]] bool Unsaved() const noexcept;
 
     // The rules the game checks that the records break now: each record's (CheckRecord), and those between records
@@ -82,33 +95,41 @@ public:
     // (the character's or inside a container).
     [[nodiscard]] std::vector<Problem> Check() const;
 
-    // Writes the records that differ from their files, and only those; their paths relative to the root, in order.
-    // InvalidContent when Check finds a problem (the detail lists them), nothing written; WriteFailed when a file
-    // cannot be written (those before it are written and saved).
+    // Writes what differs from the files, and only that; the paths written or removed, relative to the root: first each
+    // record's file that changed or is new, then items.json when its list changed, then the removed records' files (so
+    // that at each point the table names files that are there). InvalidContent when Check finds a problem (the detail
+    // lists them), nothing written; WriteFailed when a file cannot be written or removed (what came before it is done
+    // and saved).
     [[nodiscard]] Result<std::vector<std::string>> Save();
 
 private:
-    struct Step final {
-        std::size_t item;
-        ItemFields before;
-        ItemFields after;
+    // What the steps change: items.json's list (the entries that did not open included) and the records.
+    struct State final {
+        std::vector<std::string> table;
+        std::vector<ItemEntry> items;
+        friend bool operator==(const State&, const State&) = default;
     };
 
-    // The list field's elements as compact JSON, for Insert, Remove and Move. Also UnknownItem, UnknownField.
+    explicit ItemDatabase(std::string root) : root_(std::move(root)) {}
+    [[nodiscard]] const State& Now() const noexcept { return states_[done_]; }
+    // A new step: the state after it (the steps taken back are dropped).
+    void Step(State state);
+    // The list field's elements as compact JSON, for InsertElement, RemoveElement, MoveElement. Also UnknownItem,
+    // UnknownField.
     [[nodiscard]] Result<std::vector<std::string>> ListOf(std::string_view id, std::string_view field) const;
-    // Set with the list of those elements.
+    // Set with a list of those elements.
     [[nodiscard]] Result<bool> SetList(std::string_view id, std::string_view field, const std::vector<std::string>& elements);
 
-    explicit ItemDatabase(std::string root) : root_(std::move(root)) {}
-    [[nodiscard]] std::string PathOf(const ItemEntry& entry) const;
-
     std::string root_;
-    std::vector<ItemEntry> items_;
     std::vector<ItemFailure> failures_;
     std::vector<std::string> weapons_;
     std::vector<std::string> characterKinds_;
-    std::vector<Step> steps_;
-    std::size_t done_ = 0; // steps_[0, done_) are applied
+    // On disk: items.json's list and each record's file, by path, as last read or saved.
+    std::vector<std::string> savedTable_;
+    std::map<std::string, ItemFile, std::less<>> savedFiles_;
+    // The state after each step, the first as opened (a memento a step): states_[done_] is now.
+    std::vector<State> states_;
+    std::size_t done_ = 0;
 };
 
 } // namespace item_editor

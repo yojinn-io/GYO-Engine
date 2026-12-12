@@ -101,6 +101,27 @@ std::string Describe(const std::vector<Problem>& problems) {
     return text;
 }
 
+// A record's id names its folder: a part of a path inside the content.
+bool FolderName(const std::string_view id) {
+    return !id.empty() && id.size() <= kMaxIdBytes && id != "." && id != ".." && id.find_first_of("/\\:") == std::string_view::npos;
+}
+
+// items.json as the editor writes it: one line, as the shipped one.
+std::string WriteTable(const std::vector<std::string>& paths) {
+    std::string text;
+    Json::Writer writer(text);
+    writer.BeginArray();
+    for (const std::string& path : paths) writer.String(path);
+    writer.EndArray();
+    const auto done = writer.Finish();
+    GYO_ASSERT(done.has_value()); // paths read from JSON or checked ids
+    return "{ \"version\": 1, \"items\": " + text + " }\n";
+}
+
+Error NoItem(const std::string_view id) {
+    return Error::Make(ErrorCode::UnknownItem, "no item of that id", std::string(id));
+}
+
 } // namespace
 
 Result<ItemDatabase> ItemDatabase::Open(std::string root) {
@@ -122,47 +143,57 @@ Result<ItemDatabase> ItemDatabase::Open(std::string root) {
     database.weapons_ = std::move(*weapons);
     database.characterKinds_ = std::move(*kinds);
 
-    for (std::string& path : *itemPaths) {
+    State opened;
+    opened.table = *itemPaths;
+    for (const std::string& path : *itemPaths) {
         auto text = detail::ReadText(Join(database.root_, std::string(kItemFolder) + path));
         if (!text) {
-            database.failures_.push_back(ItemFailure{std::move(path), std::move(text).error()});
+            database.failures_.push_back(ItemFailure{path, std::move(text).error()});
             continue;
         }
         auto file = ReadItem(*text);
         if (!file) {
-            database.failures_.push_back(ItemFailure{std::move(path), std::move(file).error()});
+            database.failures_.push_back(ItemFailure{path, std::move(file).error()});
             continue;
         }
-        ItemFields fields = file->fields;
-        database.items_.push_back(ItemEntry{std::move(path), std::move(*file), std::move(fields)});
+        opened.items.push_back(ItemEntry{path, file->fields});
+        database.savedFiles_.emplace(path, std::move(*file));
     }
+    database.savedTable_ = std::move(*itemPaths);
+    database.states_.push_back(std::move(opened));
     return database;
 }
 
 const ItemEntry* ItemDatabase::Find(const std::string_view id) const noexcept {
-    const auto found = std::find_if(items_.begin(), items_.end(), [&](const ItemEntry& entry) { return entry.fields.id == id; });
-    return found == items_.end() ? nullptr : &*found;
+    const std::vector<ItemEntry>& items = Now().items;
+    const auto found = std::find_if(items.begin(), items.end(), [&](const ItemEntry& entry) { return entry.fields.id == id; });
+    return found == items.end() ? nullptr : &*found;
+}
+
+void ItemDatabase::Step(State state) {
+    states_.resize(done_ + 1);
+    states_.push_back(std::move(state));
+    ++done_;
 }
 
 Result<bool> ItemDatabase::Set(const std::string_view id, const std::string_view field, const Json::Value value) {
     const ItemEntry* entry = Find(id);
-    if (entry == nullptr) return Base::Err(Error::Make(ErrorCode::UnknownItem, "no item of that id", std::string(id)));
+    if (entry == nullptr) return Base::Err(NoItem(id));
     const FieldInfo* info = FindField(field);
     if (info == nullptr) return Base::Err(Error::Make(ErrorCode::UnknownField, "no field of that name", std::string(field)));
     ItemFields after = entry->fields;
     if (auto set = SetField(after, info->field, value); !set) return Base::Err(std::move(set).error());
     if (after == entry->fields) return false;
-    const auto index = static_cast<std::size_t>(entry - items_.data());
-    steps_.resize(done_);
-    steps_.push_back(Step{index, entry->fields, after});
-    items_[index].fields = std::move(after);
-    ++done_;
+    const auto index = static_cast<std::size_t>(entry - Now().items.data());
+    State next = Now();
+    next.items[index].fields = std::move(after);
+    Step(std::move(next));
     return true;
 }
 
 Result<std::vector<std::string>> ItemDatabase::ListOf(const std::string_view id, const std::string_view field) const {
     const ItemEntry* entry = Find(id);
-    if (entry == nullptr) return Base::Err(Error::Make(ErrorCode::UnknownItem, "no item of that id", std::string(id)));
+    if (entry == nullptr) return Base::Err(NoItem(id));
     const FieldInfo* info = FindField(field);
     if (info == nullptr) return Base::Err(Error::Make(ErrorCode::UnknownField, "no field of that name", std::string(field)));
     if (info->field != Field::Slots && info->field != Field::Container) {
@@ -197,8 +228,8 @@ Result<bool> ItemDatabase::SetList(const std::string_view id, const std::string_
     return Set(id, field, document->Root());
 }
 
-Result<bool> ItemDatabase::Insert(const std::string_view id, const std::string_view field, const std::size_t index,
-                                  const Json::Value element) {
+Result<bool> ItemDatabase::InsertElement(const std::string_view id, const std::string_view field, const std::size_t index,
+                                         const Json::Value element) {
     auto elements = ListOf(id, field);
     if (!elements) return Base::Err(std::move(elements).error());
     if (index > elements->size()) return Base::Err(Error::Make(ErrorCode::InvalidValue, "the index is out of the list", std::string(field)));
@@ -212,7 +243,7 @@ Result<bool> ItemDatabase::Insert(const std::string_view id, const std::string_v
     return SetList(id, field, *elements);
 }
 
-Result<bool> ItemDatabase::Remove(const std::string_view id, const std::string_view field, const std::size_t index) {
+Result<bool> ItemDatabase::RemoveElement(const std::string_view id, const std::string_view field, const std::size_t index) {
     auto elements = ListOf(id, field);
     if (!elements) return Base::Err(std::move(elements).error());
     if (index >= elements->size()) return Base::Err(Error::Make(ErrorCode::InvalidValue, "the index is out of the list", std::string(field)));
@@ -220,7 +251,8 @@ Result<bool> ItemDatabase::Remove(const std::string_view id, const std::string_v
     return SetList(id, field, *elements);
 }
 
-Result<bool> ItemDatabase::Move(const std::string_view id, const std::string_view field, const std::size_t from, const std::size_t to) {
+Result<bool> ItemDatabase::MoveElement(const std::string_view id, const std::string_view field, const std::size_t from,
+                                       const std::size_t to) {
     auto elements = ListOf(id, field);
     if (!elements) return Base::Err(std::move(elements).error());
     if (from >= elements->size() || to >= elements->size()) {
@@ -232,37 +264,86 @@ Result<bool> ItemDatabase::Move(const std::string_view id, const std::string_vie
     return SetList(id, field, *elements);
 }
 
+Result<void> ItemDatabase::AddItem(const std::string_view id, const std::optional<std::string_view> from) {
+    const auto refuse = [&](std::string why) {
+        return Base::Err(Error::Make(ErrorCode::InvalidValue, "the item cannot be added", std::string(id) + " " + std::move(why)));
+    };
+    if (!FolderName(id)) return refuse("is not 1 to 64 bytes that make a folder name");
+    if (Find(id) != nullptr) return refuse("is another item's id");
+    const std::string path = std::string(id) + "/item.json";
+    const State& now = Now();
+    if (std::find(now.table.begin(), now.table.end(), path) != now.table.end()) return refuse("has a file items.json names");
+    // A file items.json does not name, or one removed but not yet saved, is still on the disk.
+    auto there = detail::Exists(Join(root_, std::string(kItemFolder) + path));
+    if (!there) return Base::Err(std::move(there).error());
+    if (*there) return refuse("has a file at " + std::string(kItemFolder) + path);
+
+    ItemFields fields;
+    if (from) {
+        const ItemEntry* source = Find(*from);
+        if (source == nullptr) return Base::Err(NoItem(*from));
+        fields = source->fields;
+        if (fields.description) fields.description->line = "item." + std::string(id) + ".description";
+    } else {
+        fields.name.text = std::string(id);
+        if (!characterKinds_.empty()) fields.slots.push_back(characterKinds_.front());
+        fields.groundSize = Triple{0.2, 0.2, 0.2};
+    }
+    fields.id = std::string(id);
+    fields.name.line = "item." + std::string(id) + ".name";
+    State next = now;
+    next.table.push_back(path);
+    next.items.push_back(ItemEntry{path, std::move(fields)});
+    Step(std::move(next));
+    return {};
+}
+
+Result<void> ItemDatabase::RemoveItem(const std::string_view id) {
+    const ItemEntry* entry = Find(id);
+    if (entry == nullptr) return Base::Err(NoItem(id));
+    State next = Now();
+    const std::string path = entry->path;
+    next.table.erase(std::find(next.table.begin(), next.table.end(), path));
+    next.items.erase(next.items.begin() + (entry - Now().items.data()));
+    Step(std::move(next));
+    return {};
+}
+
 bool ItemDatabase::Undo() {
     if (!CanUndo()) return false;
     --done_;
-    items_[steps_[done_].item].fields = steps_[done_].before;
     return true;
 }
 
 bool ItemDatabase::Redo() {
     if (!CanRedo()) return false;
-    items_[steps_[done_].item].fields = steps_[done_].after;
     ++done_;
     return true;
 }
 
 bool ItemDatabase::Unsaved() const noexcept {
-    return std::any_of(items_.begin(), items_.end(), [](const ItemEntry& entry) { return entry.fields != entry.saved.fields; });
+    const State& now = Now();
+    if (now.table != savedTable_) return true;
+    return std::any_of(now.items.begin(), now.items.end(), [&](const ItemEntry& entry) {
+        const auto saved = savedFiles_.find(entry.path);
+        return saved == savedFiles_.end() || saved->second.fields != entry.fields;
+    });
 }
 
 std::vector<Problem> ItemDatabase::Check() const {
+    const std::vector<ItemEntry>& items = Now().items;
     std::vector<Problem> problems;
     std::set<std::string> ids;
     std::map<std::string, std::string> lineTexts;
     std::set<std::string> kinds(characterKinds_.begin(), characterKinds_.end());
-    for (const ItemEntry& entry : items_) {
+    for (const ItemEntry& entry : items) {
         for (const ContainerSlot& slot : entry.fields.container) kinds.insert(slot.kind);
     }
     const auto lineTaken = [&](const Line& line) {
         const auto [found, fresh] = lineTexts.try_emplace(line.line, line.text);
         return !fresh && found->second != line.text;
     };
-    for (const ItemEntry& entry : items_) {
+    for (const ItemEntry& entry : items) {
         const ItemFields& fields = entry.fields;
         std::vector<Problem> own = CheckRecord(fields);
         problems.insert(problems.end(), own.begin(), own.end());
@@ -287,28 +368,40 @@ std::vector<Problem> ItemDatabase::Check() const {
     return problems;
 }
 
-std::string ItemDatabase::PathOf(const ItemEntry& entry) const {
-    return std::string(kItemFolder) + entry.path;
-}
-
 Result<std::vector<std::string>> ItemDatabase::Save() {
     if (const std::vector<Problem> problems = Check(); !problems.empty()) {
         return Base::Err(Error::Make(ErrorCode::InvalidContent, "the items break a rule the game checks", Describe(problems)));
     }
-    std::vector<std::string> written;
-    for (ItemEntry& entry : items_) {
-        if (entry.fields == entry.saved.fields) continue;
-        auto text = WriteItem(entry.fields, entry.saved);
+    const State& now = Now();
+    std::vector<std::string> done;
+    for (const ItemEntry& entry : now.items) {
+        const auto saved = savedFiles_.find(entry.path);
+        if (saved != savedFiles_.end() && saved->second.fields == entry.fields) continue;
+        auto text = WriteItem(entry.fields, saved != savedFiles_.end() ? saved->second : ItemFile{});
         if (!text) return Base::Err(std::move(text).error());
-        const std::string path = PathOf(entry);
-        if (auto done = detail::WriteTextReplacing(Join(root_, path), *text); !done) return Base::Err(std::move(done).error());
-        // What is on disk now: its members as written.
-        auto saved = ReadItem(*text);
-        GYO_ASSERT(saved.has_value() && saved->fields == entry.fields);
-        entry.saved = std::move(*saved);
-        written.push_back(path);
+        const std::string path = std::string(kItemFolder) + entry.path;
+        if (auto written = detail::WriteTextReplacing(Join(root_, path), *text); !written) return Base::Err(std::move(written).error());
+        // What is on the disk now: its members as written.
+        auto file = ReadItem(*text);
+        GYO_ASSERT(file.has_value() && file->fields == entry.fields);
+        savedFiles_.insert_or_assign(entry.path, std::move(*file));
+        done.push_back(path);
     }
-    return written;
+    if (now.table != savedTable_) {
+        if (auto written = detail::WriteTextReplacing(Join(root_, kItemTable), WriteTable(now.table)); !written) {
+            return Base::Err(std::move(written).error());
+        }
+        const std::vector<std::string> before = std::exchange(savedTable_, now.table);
+        done.emplace_back(kItemTable);
+        for (const std::string& path : before) {
+            if (std::find(now.table.begin(), now.table.end(), path) != now.table.end()) continue;
+            const std::string file = std::string(kItemFolder) + path;
+            if (auto removed = detail::RemoveFile(Join(root_, file)); !removed) return Base::Err(std::move(removed).error());
+            savedFiles_.erase(path);
+            done.push_back(file);
+        }
+    }
+    return done;
 }
 
 } // namespace item_editor
