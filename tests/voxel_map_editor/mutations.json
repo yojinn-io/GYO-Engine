@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the voxel map editor's headless part (tools/voxel_map_editor: gyo.voxel_grid, the chunked bake, the box and Goxel imports, the synthetic maps, the command line); big-map declaration section 4.1 (d1), (c) and (d2). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/voxel_map_editor/mutations.json. The vme-cli- mutants find the executable at <build>/../../_tools/voxel_map_editor/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build) and run on macOS and Linux only. Not added (with the reason): WriteMap's comparison of the read-back chunks with the baked ones (the writer and the reader agree, so no test can make them differ: an equivalent mutant); the order of SaveMap's steps (regions, index, stale removal: a test would need a failure in the middle of a save; each step is tested on its own); the per-rule mutants of the voxel_map Module itself (tests/common/voxel_map/mutations.json).",
+ "description": "Mutants of the voxel map editor (tools/voxel_map_editor: gyo.voxel_grid, the chunked bake, the box and Goxel imports, the synthetic maps, the command line; big-map declaration section 4.1 (d1), (c) and (d2); the editing model and the window: tools-port declaration section 7.2, the tools-map- mutants). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/voxel_map_editor/mutations.json. The vme-cli- mutants find the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and run on macOS and Linux only. Not added (with the reason): WriteMap's comparison of the read-back chunks with the baked ones (the writer and the reader agree, so no test can make them differ: an equivalent mutant); the order of SaveMap's steps (regions, index, stale removal: a test would need a failure in the middle of a save; each step is tested on its own); the per-rule mutants of the voxel_map Module itself (tests/common/voxel_map/mutations.json).",
  "mutants": [
   {
    "id": "vme-grid-schema",
@@ -706,9 +706,10 @@
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -731,9 +732,10 @@
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -756,9 +758,10 @@
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -768,6 +771,58 @@
    ],
    "expect": "import_gox: the output does not match",
    "timeout": 300
+  },
+  {
+   "id": "tools-map-rebake-all",
+   "what": "a cell edit rebakes and redraws every chunk, not only the chunks it touched",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "if (changes.whole || !map_) {",
+   "replace": "if (true) {",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W7 preview: a cell edit redraws only*",
+   "expect": "TEST CASE:\\s+W7 preview: a cell edit redraws only"
+  },
+  {
+   "id": "tools-map-undo-stroke-split",
+   "what": "each cell of a drag is an undo step of its own",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "    if (before == value) return {};\n    const bool ownStroke = !stroke_;",
+   "replace": "    if (before == value) return {};\n    const bool ownStroke = true;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W2 undo: a drag is one step*",
+   "expect": "TEST CASE:\\s+W2 undo: a drag is one step"
+  },
+  {
+   "id": "tools-map-save-grid-only",
+   "what": "a save writes the grid and not its map",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "    const auto previous = ListedRegionFiles(files.mapDirectory);",
+   "replace": "    if (files.grid.known) return {};\n    const auto previous = ListedRegionFiles(files.mapDirectory);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W5 save: the grid*",
+   "expect": "TEST CASE:\\s+W5 save: the grid, then"
+  },
+  {
+   "id": "tools-map-key-swapped",
+   "what": "T, Goxel's add mode, chooses sub",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/gui/Shortcuts.cpp",
+   "find": "Shortcut{ImGuiKey_T, false, kEither, ModeAdd, false},",
+   "replace": "Shortcut{ImGuiKey_T, false, kEither, ModeSub, false},",
+   "target": "gyo_voxel_map_editor_gui_tests",
+   "cases": "The window's keys are Goxel's",
+   "expect": "TEST CASE:\\s+The window's keys are Goxel's"
   }
  ]
 }

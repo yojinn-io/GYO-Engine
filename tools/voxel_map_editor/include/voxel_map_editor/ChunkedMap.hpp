@@ -5,7 +5,9 @@
 #include "engine/voxel_map/VoxelMap.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,6 +29,10 @@ struct BakedMap final {
     // Every chunk with a filled cell, by chunk coordinate; each was accepted by the Module's ValidateVoxelChunk
     // against index.
     std::map<Vec3i, GYO::Engine::VoxelMap::VoxelChunkDocument> chunks;
+    // The shape library and each block's shape the chunks were baked with: a change of either changes every chunk
+    // using it, so RebakeChunks then bakes everything.
+    std::vector<Shape> shapes;
+    std::vector<std::uint32_t> blockShapes;
 };
 
 // Bakes every chunk: faces culled per box side against the neighbouring cell's whole side (cullface, reading
@@ -34,6 +40,16 @@ struct BakedMap final {
 // scan; collision boxes merged per chunk (MergeBoxes). The palette is every block of the grid in grid order. EmptyMap
 // for a grid without filled cells; BuildRefused when the Module does not accept the index or a chunk.
 [[nodiscard]] Result<BakedMap> BakeMap(const GridDocument& grid);
+
+// Bakes the listed chunks again (a chunk left empty is dropped) and updates the index for the chunks there are after.
+// When the grid's palette, shape library, blocks' shapes, origin or cell size differ from the map's, it bakes
+// everything (BakeMap): only cell edits are rebaked chunk by chunk. EmptyMap when no chunk is left. On an error the
+// map is left as it was.
+[[nodiscard]] Result<void> RebakeChunks(const GridDocument& grid, BakedMap& map, std::span<const Vec3i> chunks);
+
+// The chunks a change of these cells (relative to origin) can change: each cell's own chunk and, for a cell on a
+// chunk's side, the chunk across that side (whose faces it may hide or uncover).
+[[nodiscard]] std::set<Vec3i> ChunksTouchedBy(std::span<const Vec3i> cells);
 
 struct MapRegionText final {
     std::string file; // relative to the map directory, as the index lists it

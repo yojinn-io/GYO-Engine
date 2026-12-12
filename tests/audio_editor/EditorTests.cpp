@@ -1,6 +1,5 @@
-// The editor's state behind its window: opening, the file dialogs it waits for (only the latest one's answer counts)
-// and asking before a window with unsaved changes closes (tools-port declaration section 4.2, point 8: written here,
-// moved to a shared plugin by T2).
+// The editor's state behind its window: opening, what each file dialog asks for and does with its path, and whether
+// something is unsaved (the dialogs' bookkeeping and the close prompt are imgui_tool_window's, tested in its own tests).
 #include "TestSupport.hpp"
 
 #include "audio_editor/Editor.hpp"
@@ -12,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace audio_editor;
 using namespace audio_editor_tests;
@@ -21,15 +21,6 @@ namespace {
 namespace Window = GYO::Engine::Window;
 
 Editor Silent() { return Editor(PreviewPlayer(std::nullopt, nullptr)); }
-
-Window::FileDialogResult Answer(const std::uint64_t tag, const Window::FileDialogOutcome outcome,
-                                const std::string& path = {}) {
-    Window::FileDialogResult result;
-    result.tag = tag;
-    result.outcome = outcome;
-    result.path = path;
-    return result;
-}
 
 const std::string kSource = Utf8(kReference / "mono_44100_pcm16.wav");
 
@@ -45,61 +36,42 @@ std::string WithNumber(std::string text, const std::string& key, const std::stri
 
 } // namespace
 
-TEST_CASE("Only the latest dialog's answer counts; a failure keeps waiting, stop waiting drops what still comes") {
+TEST_CASE("Each dialog asks for its purpose's file, and the path chosen does what it was asked for") {
     Editor editor = Silent();
-    const Window::ShowFileDialog first = editor.Ask(DialogPurpose::OpenSource);
-    CHECK(first.kind == Window::FileDialogKind::OpenFile);
-    REQUIRE(first.filters.size() == 1);
-    CHECK(first.filters[0].extensions == std::vector<std::string>{"wav", "wave"});
-    const Window::ShowFileDialog second = editor.Ask(DialogPurpose::OpenSource);
-    CHECK(second.tag != first.tag);
+    const Window::ShowFileDialog source = editor.DialogFor(DialogPurpose::OpenSource);
+    CHECK(source.kind == Window::FileDialogKind::OpenFile);
+    REQUIRE(source.filters.size() == 1);
+    CHECK(source.filters[0].extensions == std::vector<std::string>{"wav", "wave"});
+    CHECK(editor.DialogFor(DialogPurpose::OpenProject).kind == Window::FileDialogKind::OpenFile);
+    CHECK(editor.DialogFor(DialogPurpose::SaveProject).kind == Window::FileDialogKind::SaveFile);
+    CHECK(editor.DialogFor(DialogPurpose::ContentRoot).kind == Window::FileDialogKind::OpenFolder);
 
-    editor.Answer(Answer(first.tag, Window::FileDialogOutcome::Chosen, kSource));
-    CHECK_FALSE(editor.Source().has_value());
-    CHECK(editor.Waiting());
-
-    editor.Answer(Answer(second.tag, Window::FileDialogOutcome::Failed));
-    CHECK(editor.Waiting());
-    editor.Answer(Answer(second.tag, Window::FileDialogOutcome::Chosen, kSource));
-    CHECK_FALSE(editor.Waiting());
+    editor.Chose(DialogPurpose::OpenSource, kSource);
     REQUIRE(editor.Source().has_value());
     CHECK(editor.Project().request.sourcePath == kSource);
+    // The next dialog starts where the last file was.
+    CHECK(editor.DialogFor(DialogPurpose::OpenSource).defaultLocation == kSource);
 
-    const Window::ShowFileDialog folder = editor.Ask(DialogPurpose::ContentRoot);
-    CHECK(folder.kind == Window::FileDialogKind::OpenFolder);
-    editor.StopWaiting();
-    editor.Answer(Answer(folder.tag, Window::FileDialogOutcome::Chosen, "/nowhere"));
-    CHECK(editor.Project().request.contentRoot.empty());
+    const auto root = WorkDirectory("editor_dialogs");
+    const std::string project = Utf8(root / "a.audio.json");
+    editor.Chose(DialogPurpose::SaveProject, project);
+    CHECK(editor.ProjectPath() == project);
+    CHECK(editor.DialogFor(DialogPurpose::SaveProject).defaultLocation == project);
 
-    const Window::ShowFileDialog cancelled = editor.Ask(DialogPurpose::SaveProject);
-    CHECK(cancelled.kind == Window::FileDialogKind::SaveFile);
-    editor.Answer(Answer(cancelled.tag, Window::FileDialogOutcome::Cancelled));
-    CHECK_FALSE(editor.Waiting());
-    CHECK(editor.ProjectPath().empty());
+    editor.DialogFailed("no portal");
+    CHECK(editor.Status().find("no portal") != std::string::npos);
 }
 
-TEST_CASE("A window with unsaved changes asks before it closes; a saved or untouched one closes") {
+TEST_CASE("Unsaved follows the project: an untouched or saved one is not, a change is") {
     Editor editor = Silent();
-    CHECK(editor.RequestClose());
-
+    CHECK_FALSE(editor.Unsaved());
     editor.OpenSource(kSource, true);
-    REQUIRE(editor.Unsaved());
-    CHECK_FALSE(editor.RequestClose());
-    CHECK(editor.ClosePending());
-    CHECK_FALSE(editor.AnswerClose(false));
-    CHECK_FALSE(editor.ClosePending());
-    CHECK_FALSE(editor.RequestClose());
-    CHECK(editor.AnswerClose(true));
-    // An answer nobody asked for closes nothing.
-    CHECK_FALSE(editor.AnswerClose(true));
-
+    CHECK(editor.Unsaved());
     const auto root = WorkDirectory("editor_close");
     editor.SaveProjectTo(Utf8(root / "a.audio.json"));
     CHECK_FALSE(editor.Unsaved());
-    CHECK(editor.RequestClose());
     editor.SetGain(-3.0);
     CHECK(editor.Unsaved());
-    CHECK_FALSE(editor.RequestClose());
 }
 
 TEST_CASE("The editor opens a project by its extension, keeps its settings and exports to the catalog named") {

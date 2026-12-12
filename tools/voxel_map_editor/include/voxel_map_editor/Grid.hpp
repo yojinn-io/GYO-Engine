@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,6 +26,7 @@ enum class ErrorCode : std::uint8_t {
     EmptyMap,        // a grid without filled cells has no chunked map
     ReadFailed,
     WriteFailed,
+    FileChanged,     // a file the editor opened changed on disk since it was opened or saved
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
@@ -36,6 +38,7 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::EmptyMap: return "EmptyMap";
     case ErrorCode::ReadFailed: return "ReadFailed";
     case ErrorCode::WriteFailed: return "WriteFailed";
+    case ErrorCode::FileChanged: return "FileChanged";
     }
     return "Unknown";
 }
@@ -96,6 +99,9 @@ using ChunkCellsArray = std::array<Cell, kChunkCells>;
     return static_cast<std::size_t>(x + z * kChunkSize + y * kChunkSize * kChunkSize);
 }
 
+// The chunk a cell (relative to origin) lies in: floor(cell / 16) on every axis.
+[[nodiscard]] Vec3i ChunkOf(const Vec3i& cell) noexcept;
+
 struct GridDocument final {
     Vec3i origin{}; // in cells; y is 0
     float cellSize{1.0F};
@@ -140,6 +146,9 @@ using Matrix3i = std::array<std::array<std::int32_t, 3>, 3>;
 
 // Files through engine/io. ReadFailed / WriteFailed.
 [[nodiscard]] Result<std::vector<std::byte>> ReadFile(const std::string& path, std::size_t maxBytes);
+// The file's bytes, or nullopt when it does not exist.
+[[nodiscard]] Result<std::optional<std::vector<std::byte>>> ReadFileIfPresent(const std::string& path,
+                                                                              std::size_t maxBytes);
 // Writes beside the target, then renames over it (creating the missing directories): a reader sees the old file or
 // the new one.
 [[nodiscard]] Result<void> WriteFileReplacing(const std::string& path, std::string_view text);

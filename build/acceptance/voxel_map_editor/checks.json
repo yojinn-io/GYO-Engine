@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "name": "help",
+      "command": ["@EXECUTABLE:main@", "--help"],
+      "environment": [],
+      "profiles": ["quick", "release"],
+      "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
+      "gpu": false,
+      "timeout": 60
+    },
+    {
+      "name": "inspect",
+      "command": ["@EXECUTABLE:main@", "inspect", "@CHECK_ROOT@/sample.voxel_grid.json"],
+      "environment": [],
+      "profiles": ["quick", "release"],
+      "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
+      "gpu": false,
+      "timeout": 60
+    }
+  ]
+}
