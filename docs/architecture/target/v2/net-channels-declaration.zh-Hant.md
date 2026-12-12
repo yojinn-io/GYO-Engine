@@ -1,6 +1,6 @@
 # 事前宣告：net 的通道登記機制（`v8-arch-gyo2-net-channels`）
 
-2026-12-13 新建（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的「任務卡」net 通道登記機制）。**狀態：待動工前核准；核准後先不動工（見下）。** 作者 Opus 5.5／high。上段：改 wire、協議 hash、net 的公開介面。
+2026-12-13 新建（修訂 1：敵對式檢查的意見；修訂 2：Q3 的先後依賴調查）。Owner：net Module（GYO2 主會話開出的「任務卡」net 通道登記機制）。**狀態：待動工前核准；核准後先不動工（見下）。** 作者 Opus 5.5／high。上段：改 wire、協議 hash、net 的公開介面。
 
 - 開卡：HANDOFF `v8-arch-gyo2-1213-net-channels-card`（使用者 2026-12-13 side chat 決定，主會話「開 net 通道卡」）。
 - 研究頁：`research/net-channels-research.zh-Hant.md`（`7908c080e` 起）。本份照它第 5 節的推薦寫；Q1〜Q3 未定前照推薦寫，選別的時的刪減寫在第 10 節。
@@ -20,6 +20,7 @@
   - S3 換世代時 `heldMessages` 靜默清掉 → 計數（4.10、C11）。S4 Client World 替換後第一幀，和 `Resync` 同時到的 Client 訊息被當成 `StaleEpoch` 丟掉（既有缺陷；拆通道後兩者本來就沒有先後）→ 比 ledger 新的 epoch 先保留（4.5、C10）。S5 送方也要改 → 4.2 列出。S6 加 C2b（產品通道互不擋）。S7 C6 改成確定性的。S8 第 8 節補檔。S9 mtu、`maxMessageBytes`、`reliableWindow` 不一致時錯而不報 → 進協議 hash（4.6）。S10 遊戲的拆法 → 列 Q3。S11 每條通道各自的重送設定 → 本卡做（4.2）。
   - nit：行號、可靠無序的先後寫法、沒用的半邊不計數的寫法、NT-E8 連帶 NT-E1、replicon 的描述與「通道名必填」的理由、C1 反方向也丟包、`nch-seq-reliable-not-acked` 改寫、C2 的篩選編號、既有突變列出 id、交出時間沒有上限的語意。
   - 估時 38 h → 50 h（Q2＝A、Q3＝B）。
+- 修訂 2（同日）：主會話轉來「Q3 選 B 的代價只寫了一種，查遊戲程式還有沒有其他依賴先後的地方」。查了兩端 7 個訊息的收送與 System 順序，結論：除了 `LeaveMatch` 那一處沒有別的；那一處的「沒有玩家」今天同幀到時就會出現，B 不增加新結果。逐處寫在第 10 節 Q3 的表，4.8 改引用它。估時不變。
 
 ---
 
@@ -214,7 +215,7 @@ void ClientMessage(std::string name, std::string channel, Codec<M> codec);
 
 - `object_fps_pvp`：新增 `world/NetChannels.hpp`（兩端共用的通道表）。Q3＝B 時兩條 `Both`、`OrderedReliable`、優先度 0 的通道：
   - 撤離與比賽流程：`HandInCarried`、`CarriedReceived`、`CarriedOut`、`LeaveMatch`、`LeftMatch`（保住 `HandInCarried` 在 `LeaveMatch` 前的先後；拆開的話 `LeaveMatch` 可能先到，玩家先被移走，上繳就失敗）。
-  - 物品請求：`ItemRequest`、`ItemRequestResult`。和上一條之間不再有先後：`LeaveMatch` 可能比之前送的 `ItemRequest` 先到，那則請求得到現有的「沒有玩家」回覆。
+  - 物品請求：`ItemRequest`、`ItemRequestResult`。和上一條之間不再有先後：`LeaveMatch` 可能比之前送的 `ItemRequest` 先到，那則請求得到現有的「沒有玩家」回覆（今天兩者同幀到時已是這個結果）。其他跨業務的先後查過，沒有依賴：逐處見第 10 節 Q3 的表。
   - 名字實作時定。
 - 設定 `NetProductOptions` 的地方都加 `channels`（第 8 節逐檔列）。
 - Engine 測試：三個舊常數換成新常數或 `ChannelIndex`（第 8 節逐檔列）。
@@ -435,7 +436,19 @@ Q1＝B 減約 3 h，Q1＝A 減約 7 h；Q2＝B 減 2 h；Q3＝A 減 1 h。**停�
 **Q3：`object_fps_pvp` 的 7 個訊息怎麼放？**
 - A：一條通道，同方向的先後和現在完全一樣。
 - **B：按業務兩條〔推薦〕**：撤離與比賽流程一條（`HandInCarried`、`CarriedReceived`、`CarriedOut`、`LeaveMatch`、`LeftMatch`），物品請求一條（`ItemRequest`、`ItemRequestResult`）。
-- 取捨：A 是在遊戲層重現「一條路承擔不同業務」；B 讓物品請求和上繳互不擋，代價是 `LeaveMatch` 可能比之前送的 `ItemRequest` 先到，那則請求得到現有的「沒有玩家」回覆（4.8）。
+- 取捨：A 是在遊戲層重現「一條路承擔不同業務」；B 讓物品請求和上繳互不擋，代價是 `LeaveMatch` 可能比之前送的 `ItemRequest` 先到，那則請求得到現有的「沒有玩家」回覆（4.8）。這個結果今天就會出現（下表 1），B 只讓它多一種到法。
+- **兩條業務之間的先後依賴**（修訂 2，主會話要求查；讀 `gyo2` `d5f2019de`）。結論：**除了 1，查過，沒有**；1 也不產生今天沒有的結果。
+
+  | # | 先後 | 現在怎麼保證 | 拆開（B）後 |
+  |---|---|---|---|
+  | 1 | Client 先送 `ItemRequest`、後送 `LeaveMatch` | 同一條有序通道：`ItemRequest` 比 `LeaveMatch` 早到或同幀到。同幀時並不保證請求被執行：`AskItemRequests` 只把請求放進 inbox（`world/ItemRequests.cpp:51-68`），真正執行的 `MoveItems` 在 Fixed 的 PostUpdate（`world/GroundItems.cpp:608-611`），Frame 的 `fixedMainLoop` 排在 `update` 前（`engine/orchestration/src/Product.cpp:56-57`），所以是下一幀才執行；而 `LeaveOnRequest` 在同一幀的 update 讓玩家 `LeaveAsDead`、指令在 stage 結束時套用（`world/PvpWorld.cpp:1072-1100`、`:1420-1427`、`:2268-2281`），下一幀 `MoveItems` 找不到玩家 → `NoPlayer`（`GroundItems.cpp:568-569`）。 | `ItemRequest` 可能晚一幀以上才到，`AskItemRequests` 依 user 找不到玩家，當場回 `NoPlayer`。結果和今天同幀時一樣（請求沒執行、`NoPlayer` 不記進 ledger），只是多一種到法。存檔不受影響：Client 送 `LeaveMatch` 前已寫好存檔（`AbandonEntry`，`LeaveByMenu`，`client/ClientWorld.cpp:2726-2746`）。 |
+  | 2 | 新進場：`HandInCarried` 與之後的 `ItemRequest` | 不靠通道。Client 要看到自己的玩家才送 `ItemRequest`（`client/ItemRequestsSent.cpp:53-60`）；伺服器要收下上繳才生出玩家（`TakeHandIns` → `SeatPlayers`／`SeatHandedIn`，`world/PvpWorld.cpp:1112-1153`、`:1190`、`:1298`、順序 `:2271-2277`），玩家經結構通道才到 Client。因果經過伺服器，不經 2 號通道的先後。 | 不變。 |
+  | 3 | 重連：`HandInCarried` 與補送的 `ItemRequest`（前一個 Sim World 留下的，`ItemRequestsSent.cpp:61-69`） | **今天就沒有保證**：補送只等自己的玩家（空位上的）與 `matchId` 複製到；上繳要等 Frame World 的內容檢查通過、經 exchange 再交給 Sim World（`ClientWorld.cpp:2797-2848`、`:3429-3436`），通常比補送晚送出，同一條通道也是請求先到。伺服器依連線的 user 找玩家（`Owner.userId`，不看 `PeerControls`／`byPeer`，`ItemRequests.cpp:51-68`；ledger 也依 user，`ItemRequests.cpp:16-29`），所以接管前後執行結果相同；上繳被拒（另一個 request：玩家 `LeaveAsDead`）時，請求在玩家離開前執行，今天也會。 | 不變。 |
+  | 4 | Client 端套用 `CarriedReceived`／`CarriedOut`／`LeftMatch` 與 `ItemRequestResult` | 兩邊寫不同的資源：前者寫 `SimHandIn`（`ClientWorld.cpp:1901-1907`），存檔只從 receipt 與 outcome 寫（`WriteReceipt`、`WriteOutcome`，`:2867-2905`）；後者只改 `ClientItemRequests` 的 `pending`／`recent`（`ItemRequestsSent.cpp:45-49`、`:81-85`），`recent` 沒有其他讀者（`git grep ClientItemRequests` 只剩 `ClientWorld.cpp:739-796` 的 `dropAsked`）。`CarriedOut` 的物品是伺服器結算時算的（`SettleRounds`，`PvpWorld.cpp:1464`），不從 Client 的請求結果算。 | 不變。`CarriedOut` 比某則結果先到時 Client 離開，未回覆的請求經 exchange 帶走（`ItemRequestsSent.cpp:119-122`），下一場是別的 match 就丟掉（`:62-69`）；同一場再連上時，ledger 回已記的結果。今天連線一關、結果沒收到也是這樣。 |
+  | 5 | `EndRound`（撤離、結束）與 `ItemRequest` | `EndRound` 由 `EndLeg` 從 `PlayerInput` 判斷（`PvpWorld.cpp:1370-1379`），輸入走輸入通道，今天就和 2 號通道沒有先後。 | 不變。 |
+
+  查的範圍：兩端 7 個訊息的寫入與讀取（`git grep` `HandInCarried\|CarriedReceived\|CarriedOut\|LeaveMatch\|LeftMatch\|ItemRequest\|ItemRequestResult` 於 `games/object_fps_pvp/src`）、伺服器 Frame 與 Fixed 的 System 順序（`PvpWorld.cpp:2266-2292`、`ItemRequests.cpp:118-135`、`GroundItems.cpp:599-611`）、Client 的送出契機（`HandIn`、`SendHandIn`、`SendLeave`、`SendItemRequests`）與存檔寫入。沒查：Gateway 端（不經這 7 個訊息）。
+  - 因此 6.2 不加新的遊戲測試：B 沒有產生今天沒有的結果；既有測試照常通過即可。
 
 其餘照研究頁第 4 節與修訂 1 自己判了（層、入口、同步通道四條單向、方向、hash 的內容、每條通道的重送設定、所需結構的規則、epoch 保留）；要推翻請在核准時指出。
 
