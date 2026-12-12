@@ -6,10 +6,6 @@ endif()
 file(REMOVE_RECURSE "${WORK}")
 file(COPY "${FIXTURES}/shipped/" DESTINATION "${WORK}")
 set(document "${WORK}/items/items.item_db.json")
-# The document with the line ends the editor writes (a checkout may have made them CRLF; file(WRITE) would on Windows).
-file(READ "${document}" shipped_text)
-string(REPLACE "\r\n" "\n" shipped_text "${shipped_text}")
-file(CONFIGURE OUTPUT "${document}" CONTENT "${shipped_text}" @ONLY NEWLINE_STYLE LF)
 function(check expected label)
     execute_process(COMMAND "${EDITOR}" ${ARGN}
         WORKING_DIRECTORY "${WORK}" RESULT_VARIABLE actual
@@ -39,6 +35,10 @@ check(0 roundtrip roundtrip "${document}")
 if(NOT last_output MATCHES "byte for byte the same")
     message(FATAL_ERROR "roundtrip: the layout did not come back\n${last_output}")
 endif()
+# Another layout of the same document is read and refused: its text does not come back.
+file(CONFIGURE OUTPUT "${WORK}/other.item_db.json"
+    CONTENT "{\"schema\": \"gyo.item_db\", \"version\": 1, \"items\": []}\n" @ONLY NEWLINE_STYLE LF)
+check(4 roundtrip_other_layout roundtrip "${WORK}/other.item_db.json")
 file(READ "${document}" after_reading)
 if(NOT after_reading STREQUAL shipped)
     message(FATAL_ERROR "info or roundtrip wrote the document")
@@ -67,7 +67,7 @@ endif()
 # Nothing but the document was written.
 file(GLOB_RECURSE files RELATIVE "${WORK}" "${WORK}/*")
 list(SORT files)
-set(expected_files "bad.item_db.json;items/items.item_db.json;weapons/nailer_v2/weapon.json")
+set(expected_files "bad.item_db.json;items/items.item_db.json;other.item_db.json;weapons/nailer_v2/weapon.json")
 if(NOT files STREQUAL expected_files)
     message(FATAL_ERROR "files written besides the document: ${files}")
 endif()

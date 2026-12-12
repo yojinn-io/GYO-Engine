@@ -421,7 +421,7 @@ P8（`item.json` 的格式 owner 是遊戲）不變；改的是：物品編輯�
 | `items[].name` | 字串，必填 | `name: { "line": "item.<id>.name", "text": <name> }` |
 | `items[].description` | 可省略；有寫就是字串 | `description: { "line": "item.<id>.description", "text": … }`；省略就省略 |
 | `items[].slots` | 字串陣列，可空 | `slots` 原樣 |
-| `items[].weapon` | 可省略；路徑（規則同 T3：相對於這份文件的資料夾、分隔符 `/`） | 換成相對於 `weapons/` 的路徑（例 `nailer_v2/weapon.json`），要列在 `weapons/weapons.json` |
+| `items[].weapon` | 可省略；路徑（規則同 T3：相對於這份文件的資料夾、分隔符 `/`；一個檔只有一種寫法：不收空名或 `.`、名字後面的 `..`、超過根的 `..`——S6 對齊 T3 修訂 4 (c)） | 換成相對於 `weapons/` 的路徑（例 `nailer_v2/weapon.json`），要列在 `weapons/weapons.json` |
 | `items[].stack` | 可省略；非負整數 | `stack` 原樣 |
 | `items[].caliber` | 可省略；字串 | `ammo: { "caliber": … }` |
 | `items[].container` | 可省略；陣列，每格 `{ "name": 字串, "kind": 字串 }`，只有這兩個成員 | `container` 原樣 |
@@ -463,7 +463,7 @@ P8（`item.json` 的格式 owner 是遊戲）不變；改的是：物品編輯�
 | `id` 非空、文件內不重複 | ✔（id 是清單與操作的鍵） | ✔ | `PvpWorld.cpp:1859-1861` |
 | `color` 三個、各在 [0, 1] | ✔（色塊與取色器要用） | ✔（照 float 判） | `ItemDefinition.cpp:129-131` |
 | `stack` 是非負整數、`ground_size` 是三個數 | ✔（型別） | — | — |
-| `weapon` 是相對路徑、用 `/` | ✔（存檔時） | — | — |
+| `weapon` 是相對路徑、用 `/`、一種寫法（第 16.2 節） | ✔（開檔與存檔時） | — | — |
 | `weapon` 指的檔存在 | 只標出，不拒絕 | ✔ 拒絕；還要列在 `weapons/weapons.json` | `PvpWorld.cpp:1862-1866` |
 | `id` 1～64 位元組、能當資料夾名 | — | ✔ | `ItemDefinition.cpp:28` |
 | 名稱 1～128、說明 1～1024、槽與口徑 1～32 位元組；`slots` 至少一個 | — | ✔ | `ItemDefinition.cpp:77-83`、`:96` |
@@ -513,7 +513,8 @@ P8（`item.json` 的格式 owner 是遊戲）不變；改的是：物品編輯�
 | IE-6′ | 出貨 5 筆改寫成的中間文件 fixture，照第 16.3 節對應回去，遊戲的 `ParseItem`／`ParseItemLook` 讀出的值和出貨檔相同 | **一次性證據**（不進 repo 的測試；`build/evidence/v8-arch-gyo2-item-editor/`），證明對應表寫得出出貨的資料；AssetBuilder 開卡時接手成測試 |
 
 - 突變（D184 範圍 A）：`item-db-version`、`item-db-unknown-field-kept`、`item-db-id-duplicate`、`item-db-color-range`、`item-db-path-absolute`、`item-db-path-backslash`、`item-db-missing-weapon-refused`（「不在就拒存」的突變要被殺）、`item-db-undo-short`、`item-db-write-other-file`。
-- 沒有改既有判定，沒有「改判定的檢證」。
+- S6 審查後加（`tests/item_editor/mutations.json`，共 16 個）：`item-db-path-dot-kept`、`item-db-path-inner-up-kept`、`item-db-path-above-root`、`item-db-path-not-normal`、`item-db-weapon-relative-to-cwd`、`item-db-missing-not-refreshed`、`item-db-roundtrip-layout-accepted`。
+- S6 改了一個既有突變 `item-db-path-absolute`，「改判定的檢證」在 dev_log 的「S6 審查與修正」節。
 
 ### 16.7 拆步與重估（取代第 7 節的表）
 
@@ -568,4 +569,4 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 
 | # | 另開卡的項目 | 觸發條件 | 備註 |
 |---|---|---|---|
-| F-10 | 工具共用的相對路徑函式庫：`tools/item_editor/src/References.cpp` 是從 T3 `tools/model_viewer/src/References.cpp`（#501）照搬的（`CheckReference`、`ReferenceTo`、`ResolveReference`），兩份相同 | #501 與 #502 都合併後；或 AssetBuilder 也要同一套解析時（它的宣告寫用 Engine 的 `ResolveReferencePath`，要不要讓兩個工具也改用它一起判） | 兩張卡並行、都沒合併，現在抽出來會讓兩個 PR 互相依賴；先各一份，F-10 收 |
+| F-10 | 工具共用的相對路徑函式庫：`tools/item_editor/src/References.cpp` 是從 T3 `tools/model_viewer/src/References.cpp`（#501）照搬的（`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`），兩份相同（T3 多 `ModelEvents` 專用的兩個函式）。同樣兩份的還有 `FileAccess`（讀寫、原子替換、stamp）與視窗的 `InputString`（S6 純淨 Code Review 第 11 點） | #501 與 #502 都合併後；或 AssetBuilder 也要同一套解析時（它的宣告寫用 Engine 的 `ResolveReferencePath`，要不要讓兩個工具也改用它一起判） | 兩張卡並行、都沒合併，現在抽出來會讓兩個 PR 互相依賴；先各一份，F-10 收。**已漂移過一次**：T3 修訂 4 (c)（`aa9b240ce`）加了三條段規則與 `NormalPath`，本卡 S6 才跟上；`a:b.json` 被當成磁碟代號也是同一份規則，一起歸 F-10 |

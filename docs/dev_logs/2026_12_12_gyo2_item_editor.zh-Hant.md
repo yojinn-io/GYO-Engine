@@ -150,3 +150,50 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - `build/acceptance/item_editor/`：`checks.json`（`--help`、`info`、`roundtrip`，不開視窗，三平台＋macos-x64）與 `sample.item_db.json`（1 筆，編輯器的排版）。本機執行檔對它跑 `info`、`roundtrip` 都是 0、逐位元組相同。
 - `tools/item_editor/README.md`：照 T3 的 README 的節（建置、視窗、文件、命令列、退出碼）。範例文件取出來跑 `roundtrip` 逐位元組相同。
 - 驗證：本機 `GYO_ENABLE_PACKAGING=ON` 重跑 configure 通過。打包本身還沒驗：要在 PR 貼 `package` label 跑一次。
+
+## S6：突變、審查與修正（12-12）
+
+- 突變（`fb456c535`）：宣告第 16.6 節的 9 個，本機 9/9 killed。`DocumentTests` 的 `Refused` 失敗時用 `CAPTURE` 記下文件，讓 `expect` 指得出是哪份文件被拒（判定沒變）。
+- 兩份審查（Opus／high，證據 `build/evidence/v8-arch-gyo2-item-editor/s6/`）：
+  - 純淨 Code Review（`pure-code-review.md`）：只給檔案範圍。**和實作者同模型（Opus）**：照 2b 的核准，這張卡的純淨 Code Review 用 Opus。
+  - 設計審查（`design-review.md`）：對照 T3 最新版（`31943ab4b` 審查修正、`aa9b240ce` 修訂 4 (c)）。
+
+### 處理
+
+| 出處 | 發現 | 處理 |
+|---|---|---|
+| 設計 F1（blocker） | 路徑規則落後 T3 修訂 4 (c)：沒擋空名或 `.`、名字後的 `..`、超過根的 `..`；沒有 `NormalPath` | 照修：`References` 換成 T3 現在的版本（拿掉 `ModelEvents` 專用的兩個函式）；第 16.7 節寫明 T3 的中間格式寫法改了就照改，屬本卡範圍 |
+| 設計 F2 | `roundtrip` 寫回不同時仍是退出碼 0（T3 回 `InvalidDocument`、退出碼 4） | 照修：回 `InvalidDocument`；CLI 測試加另一種排版的文件、退出碼 4 |
+| 設計 F3／純淨 4 | 缺檔清單每次都查磁碟，回 `"id: path"` 字串，視窗再拆字串 | 照修：`MissingFile{id, path}`，`Refresh()` 在開檔、每步、undo、redo 後重算一次 |
+| 設計 F4、F6／純淨 1、2、3 | 清單操作把元素轉成 JSON 文字再拼回去；值的檢查靠寫出再讀回；欄位的寫出有兩份 | 照修：`ItemRecord` 加型別化的 `InsertElement`／`RemoveElement`／`MoveElement`、`CheckField`；`SetField`＝套用＋`CheckField`；`WriteField`、`FieldText`、`HasField` 公開，`FieldWriting.hpp` 拿掉 |
+| 設計 F5／純淨 7、設計 F8 | 選檔對話框的預設位置自己拆資料夾；新 slot 預設寫死 `"pocket"`；刪除說明列了產品的詞（scene、merchant、save） | 照修：`defaultLocation` 直接給檔案路徑（目前的 weapon 或資料庫的檔）；新 slot、容器格的 kind 預設空字串；說明改成中性 |
+| 設計 F7 | 操作名、參數名散在各處；`Main` 沒查 `Find`；`ExitCode` 用 default；GUI 測不到「未存時關窗不關」 | 照修：`op::`／`key::`；`Find` 找不到回用法錯；`ExitCode` 逐一列出；`src/gui/EditorAccess.hpp` 的 `DatabaseOf`，GUI 測試加這一案 |
+| 純淨 5 | weapon 的相對路徑以工作資料夾為基準 | 照修：相對路徑照文件的檔解析（`ResolveReference`）；資料庫還沒有檔時回 `InvalidReference`；絕對路徑走 `NormalPath`（同一個檔不同寫法不算改） |
+| 純淨 9 | `SaveAs` 寫入成功但讀 stamp 失敗時，狀態沒更新 | 照修：寫入成功就換成新檔、清未存，再回報 stamp 的錯 |
+| 純淨 12 | `Main` 沒檢查 `Find` | 同設計 F7 |
+| 純淨 6 | `file_*` 三個操作重複開檔、存檔 | 不改：設計審查判為給命令列的薄包裝，T3 同形 |
+| 純淨 8 | 錯誤碼 `InvalidDocument`／`ReadFailed` 的分法 | 不改：和 T3 一致，改要兩個工具一起改 |
+| 純淨 10 | undo 用整份紀錄的快照 | 不改：紀錄數小，宣告 IE-4 沿用；量到壓力再換 |
+| 純淨 11 | 跨工具重複（`References`、`FileAccess`、`InputString`） | 併進 F-10（宣告第 16.10 節，並記「已漂移過一次」） |
+| 純淨（附帶） | `a:b.json` 被當成磁碟代號 | 和 T3 同一份規則，歸 F-10 |
+| 設計 F9 | 欄位的 switch 分在幾處 | 不改：每處做的事不同（讀、寫、查），合成一張表要函式指標或 variant，沒有比較短 |
+
+- Windows 的換行：受測與驗收的文件改用 `.gitattributes` 的 `-text`（`tests/item_editor/fixtures/`、`build/acceptance/item_editor/`，照 `tests/voxel_map_editor/fixtures/` 的前例），取出時不轉 CRLF。S3 加在測試裡的 LF 轉換（`WithLineFeeds`、`CliTests.cmake` 的改寫）是補丁，拿掉。`roundtrip` 改成不同就失敗後，驗收的 `roundtrip` 也靠這一條。
+- README：路徑規則、`roundtrip` 的退出碼、拿掉產品詞。
+
+### 突變
+
+- 新加 7 個：`item-db-path-dot-kept`、`item-db-path-inner-up-kept`、`item-db-path-above-root`（find／replace 照 T3 的同名突變）、`item-db-path-not-normal`、`item-db-weapon-relative-to-cwd`、`item-db-missing-not-refreshed`、`item-db-roundtrip-layout-accepted`。`OperationsTests` 的 `HandlerError` 加 `CAPTURE(name)`，讓 `roundtrip` 的 `expect` 指得出是哪個操作（判定沒變）。
+- 改 1 個：`item-db-path-absolute`。改判定的檢證：
+  1. 守的性質：`weapon` 寫成絕對路徑（從根 `/…` 或磁碟代號 `C:…`）時拒絕。
+  2. 放鬆的面：`expect` 從 `/weapons/w.json` 那筆改指 `C:/weapons/w.json` 那筆。
+  3. 收緊的面：`replace` 從 `if (drive)`（只放過 `/…`）改成 `if (false && (…))`（兩種都放過，同 T3 的 `tools-model-path-absolute`）。
+  4. 放鬆的性質是否仍被守：`/…` 現在也被「空名」那條拒絕（`/` 開頭切出空的第一段）。舊突變在新規則下實際跑過：存活（76 條全過），所以已經量不到東西；`/…` 的拒絕仍由 `Refused` 的那一行與 `item-db-path-dot-kept` 所在的段規則守著。
+  5. 證據：舊突變在新規則下的輸出（`build/evidence/v8-arch-gyo2-item-editor/s6/old-path-absolute.log`）；新目錄 16/16 killed（`build/evidence/v8-arch-gyo2-item-editor/s6/mutations-16.log`）。
+- 本機（Intel macOS，`build/target/_build/item-editor`）跑完整目錄 16/16 killed。
+
+### 驗證
+
+- 本機 gui 變體：`gyo_item_editor_tests` 26 案 768 條、`gyo_item_editor.cli`、`gyo_item_editor.gui` 4 案 62 條全過；item_editor 自己的檔案零警告。cli 變體交給 L1。
+- 驗收的 `sample.item_db.json` 跑 `roundtrip` 退出碼 0。
+- Linux 的完整突變重跑、打包（`package` label）還沒做。

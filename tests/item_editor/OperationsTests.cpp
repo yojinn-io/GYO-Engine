@@ -44,6 +44,7 @@ Shell::Reply Called(const OperationTable& table, ItemDatabase& database, const s
 
 Error HandlerError(const OperationTable& table, ItemDatabase& database, const std::string_view name,
                    const std::string_view arguments) {
+    CAPTURE(name);
     auto called = table.CallText(database, name, arguments);
     REQUIRE_MESSAGE(called.has_value(), (called ? "" : Base::Describe(called.error())));
     REQUIRE_FALSE(called->has_value());
@@ -154,10 +155,11 @@ TEST_CASE("info and roundtrip only read the document") {
     CHECK(info.text.find("5 records") != std::string::npos);
     CHECK(info.text.find("not found: patchwood_ak: ") != std::string::npos);
     const Shell::Reply same = Called(table, unused, "item.roundtrip", "{\"document\":" + Quoted(DocumentOf(folder)) + "}");
-    CHECK(same.data == "{\"same\":true}");
+    CHECK(same.text.find("byte for byte the same") != std::string::npos);
+    // Another layout of the same records is read, and refused: the text does not come back.
     WriteText(DocumentOf(folder), R"j({"schema": "gyo.item_db", "version": 1, "items": []})j");
-    const Shell::Reply differs = Called(table, unused, "item.roundtrip", "{\"document\":" + Quoted(DocumentOf(folder)) + "}");
-    CHECK(differs.data == "{\"same\":false}");
+    const Error differs = HandlerError(table, unused, "item.roundtrip", "{\"document\":" + Quoted(DocumentOf(folder)) + "}");
+    CHECK(differs.code == ErrorCode::InvalidDocument);
     CHECK(ReadText(DocumentOf(folder)) == R"j({"schema": "gyo.item_db", "version": 1, "items": []})j");
     CHECK(before != ReadText(DocumentOf(folder)));
 }

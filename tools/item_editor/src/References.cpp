@@ -48,8 +48,9 @@ void Append(std::vector<std::string>& names, const std::vector<std::string>& mor
 
 AbsolutePath Split(const std::string_view path) {
     AbsolutePath split;
-    const std::vector<std::string> parts = Names(path);
-    std::size_t rootSize = path.starts_with("//") ? 4 : 1; // a share: "", "", server, share; else "" or "C:"
+    std::vector<std::string> parts = Names(path);
+    std::size_t rootSize = 1; // "/x": "" ; "C:/x": "C:"
+    if (path.starts_with("//")) rootSize = 4; // "", "", server, share
     rootSize = std::min(rootSize, parts.size());
     split.root.assign(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(rootSize));
     Append(split.names, {parts.begin() + static_cast<std::ptrdiff_t>(rootSize), parts.end()});
@@ -72,21 +73,15 @@ bool SameName(const std::string& left, const std::string& right) {
 }
 
 Result<AbsolutePath> MadeAbsolute(const std::string_view path) {
-    auto absolute = Absolute(path);
-    if (!absolute) return Base::Err(std::move(absolute).error());
-    return Split(*absolute);
-}
-
-} // namespace
-
-Result<std::string> Absolute(const std::string_view path) {
     auto absolute = Files::MakeAbsolute(path);
     if (!absolute) {
         return Base::Err(Error::Make(ErrorCode::ReadFailed, "cannot make the path absolute",
                                      Base::CauseDetail(absolute.error(), path)));
     }
-    return std::move(absolute).value();
+    return Split(*absolute);
 }
+
+} // namespace
 
 Result<void> CheckReference(const std::string_view reference) {
     if (reference.empty()) return Base::Err(BadReference("an empty path", reference));
@@ -94,7 +89,23 @@ Result<void> CheckReference(const std::string_view reference) {
     // Absolute on any platform: the document is read on all of them.
     const bool drive = reference.size() >= 2 && reference[1] == ':';
     if (reference.front() == '/' || drive) return Base::Err(BadReference("an absolute path", reference));
+    // One way to write each file: no empty or "." name, and ".." only as the leading names.
+    bool leading = true;
+    for (const std::string& name : Names(reference)) {
+        if (name.empty() || name == ".") return Base::Err(BadReference("an empty or '.' name in the path", reference));
+        if (name != "..") {
+            leading = false;
+        } else if (!leading) {
+            return Base::Err(BadReference("'..' after a name in the path", reference));
+        }
+    }
     return {};
+}
+
+Result<std::string> NormalPath(const std::string_view path) {
+    auto absolute = MadeAbsolute(path);
+    if (!absolute) return Base::Err(std::move(absolute).error());
+    return Join(*absolute);
 }
 
 Result<std::string> ReferenceTo(const std::string_view document, const std::string_view file) {
@@ -107,7 +118,8 @@ Result<std::string> ReferenceTo(const std::string_view document, const std::stri
     if (!sameRoot) return Base::Err(BadReference("not on the document's drive or share", file));
     if (!from->names.empty()) from->names.pop_back(); // the document's folder
     std::size_t common = 0;
-    while (common < from->names.size() && common < to->names.size() && SameName(from->names[common], to->names[common])) {
+    while (common < from->names.size() && common < to->names.size() &&
+           SameName(from->names[common], to->names[common])) {
         ++common;
     }
     std::string relative;
@@ -121,8 +133,11 @@ Result<std::string> ResolveReference(const std::string_view document, const std:
     if (auto checked = CheckReference(reference); !checked) return Base::Err(std::move(checked).error());
     auto path = MadeAbsolute(document);
     if (!path) return Base::Err(std::move(path).error());
-    if (!path->names.empty()) path->names.pop_back();
-    Append(path->names, Names(reference));
+    if (!path->names.empty()) path->names.pop_back(); // the document's folder
+    const std::vector<std::string> names = Names(reference);
+    const auto up = static_cast<std::size_t>(std::count(names.begin(), names.end(), std::string("..")));
+    if (up > path->names.size()) return Base::Err(BadReference("above the root of the document's drive", reference));
+    Append(path->names, names);
     return Join(*path);
 }
 

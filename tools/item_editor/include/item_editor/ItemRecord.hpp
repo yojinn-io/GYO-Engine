@@ -3,8 +3,10 @@
 #include "item_editor/Error.hpp"
 
 #include "engine/json/Document.hpp"
+#include "engine/json/Writer.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -55,12 +57,31 @@ struct FieldInfo final {
 [[nodiscard]] const FieldInfo* FindField(std::string_view name) noexcept;
 
 // The field set to value, a JSON value of the field's form (null removes an optional one): name, description,
-// caliber a string; slots an array of strings; weapon a string not empty; stack a whole number not negative;
-// container an array of { "name": string, "kind": string }; ground_size three finite numbers; color three numbers in
-// [0, 1]. InvalidValue, with the field's name in the detail, for another value; fields is then unchanged.
+// caliber a string; slots an array of strings; weapon a string; stack a whole number not negative; container an array
+// of { "name": string, "kind": string }; ground_size three numbers; color three numbers. The value is then checked by
+// CheckField. InvalidValue, with the field's name in the detail, for another value; fields is then unchanged.
 [[nodiscard]] Result<void> SetField(ItemFields& fields, Field field, GYO::Engine::Json::Value value);
 
-// The field's value as compact JSON (null for a missing optional one).
+// The record's own rules on the field's value, whatever made it: a weapon not an empty path, ground_size finite,
+// color finite and in [0, 1]. InvalidValue, with the field's name in the detail.
+[[nodiscard]] Result<void> CheckField(const ItemFields& fields, Field field);
+
+// A list field (slots, container) changed by one element: element (a string for slots, { "name", "kind" } for a
+// container slot) inserted before index (index == the size: at the end); the element at index removed; the element at
+// from moved to stand at to. Inserting into a container the record has not makes it. UnknownField when the field is
+// not a list; InvalidValue when an index is out of the list or the element is not one the field takes. fields is
+// unchanged on failure.
+[[nodiscard]] Result<void> InsertElement(ItemFields& fields, Field field, std::size_t index, GYO::Engine::Json::Value element);
+[[nodiscard]] Result<void> RemoveElement(ItemFields& fields, Field field, std::size_t index);
+[[nodiscard]] Result<void> MoveElement(ItemFields& fields, Field field, std::size_t from, std::size_t to);
+
+// The field's value as JSON (null for a missing optional one).
+void WriteField(GYO::Engine::Json::Writer& writer, const ItemFields& fields, Field field);
+
+// The field's value as compact JSON (null for a missing optional one): the value an edit of it takes.
 [[nodiscard]] std::string FieldText(const ItemFields& fields, Field field);
+
+// Whether the record has the field (the required ones always).
+[[nodiscard]] bool HasField(const ItemFields& fields, Field field) noexcept;
 
 } // namespace item_editor

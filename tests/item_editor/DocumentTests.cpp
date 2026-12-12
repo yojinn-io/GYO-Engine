@@ -188,6 +188,11 @@ TEST_CASE("a document is refused for what it must keep on its own, naming where"
     Refused(PlainWith(R"j("weapon": "/weapons/w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
     Refused(PlainWith(R"j("weapon": "C:/weapons/w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
     Refused(PlainWith(R"j("weapon": "..\\weapons\\w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
+    // One way to write each file (the model viewer's gyo.model_events, the same rules).
+    Refused(PlainWith(R"j("weapon": "./weapons/w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
+    Refused(PlainWith(R"j("weapon": "weapons//w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
+    Refused(PlainWith(R"j("weapon": "weapons/../w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
+    CHECK(ParseItemDocument(PlainWith(R"j("weapon": "../../weapons/w.json")j")).has_value());
 }
 
 TEST_CASE("records the document cannot keep are not written") {

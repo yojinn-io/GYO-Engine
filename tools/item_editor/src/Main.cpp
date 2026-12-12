@@ -37,20 +37,27 @@ constexpr std::string_view kHelp =
     "It names the weapon file by a path relative to itself. Making a game's data from it\n"
     "is AssetBuilder's; the editor writes nothing else.\n"
     "info lists the records and the files the document names that are not there.\n"
-    "roundtrip reads a document and writes it again in memory, and says whether the\n"
-    "text comes back byte for byte (the file is only read).\n"
+    "roundtrip reads a document and writes it again in memory: done when the text\n"
+    "comes back byte for byte (the file is only read).\n"
     "set, add and remove open the document, make the one change and save it. A value\n"
     "is JSON: 90, '\"Nails\"' (a string in quotes), '[0.2, 0.1, 0.1]', null to remove.\n"
-    "remove does not change what else names the id (a scene, a merchant, a save).\n"
+    "remove does not change what else names the id.\n"
     "Exit status: 0 done, 2 usage, 3 a file could not be read or written,\n"
-    "4 an invalid document, value or path, or the file changed on disk.\n";
+    "4 an invalid document, value or path, a document roundtrip does not write back\n"
+    "byte for byte, or the file changed on disk.\n";
 
 int ExitCode(const Error& error) {
     switch (error.code) {
     case ErrorCode::ReadFailed:
     case ErrorCode::WriteFailed: return 3;
-    default: return 4;
+    case ErrorCode::InvalidDocument:
+    case ErrorCode::InvalidReference:
+    case ErrorCode::ChangedOnDisk:
+    case ErrorCode::UnknownItem:
+    case ErrorCode::UnknownField:
+    case ErrorCode::InvalidValue: return 4;
     }
+    return 4;
 }
 
 int Fail(const Error& error) {
@@ -68,6 +75,7 @@ int Usage(const std::string_view message) {
 int Command(const std::string_view operation, const std::span<const std::string> words) {
     const OperationTable table = MakeOperationTable();
     const GYO::Engine::Shell::OperationInfo* info = table.Find(operation);
+    if (info == nullptr) return Usage("no such command");
     auto arguments = GYO::Engine::Shell::ArgumentsFromCommandLine(*info, words);
     if (!arguments) return Usage(Base::Describe(arguments.error()));
     // The commands work on files: the database they are given is not used.

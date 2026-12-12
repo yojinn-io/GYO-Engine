@@ -29,8 +29,7 @@ using Reply = Result<Shell::Reply>;
 
 // What a removal does not do, said wherever a record is removed.
 constexpr std::string_view kRemovalNote =
-    "; what else names its id (a scene, a merchant, a save) is not changed: making the game's data without it is "
-    "where that shows";
+    "; what else names its id is not changed: making the game's data without it is where that shows";
 
 template <class Write>
 Reply Answer(std::string text, Write&& write) {
@@ -44,8 +43,8 @@ Reply Answer(std::string text, Write&& write) {
 std::string Describe(const ItemDatabase& database) {
     std::string text = std::to_string(database.Items().size()) + " records";
     if (database.Unsaved()) text += ", unsaved";
-    const std::vector<std::string> missing = database.MissingFiles();
-    if (!missing.empty()) text += ", " + std::to_string(missing.size()) + " files not found";
+    const std::size_t missing = database.MissingFiles().size();
+    if (missing > 0) text += ", " + std::to_string(missing) + " files not found";
     return text;
 }
 
@@ -67,6 +66,15 @@ Reply Changed(const ItemDatabase& database, Result<bool> changed, const std::str
     });
 }
 
+// Undo and redo: whether there was a step to take.
+Reply Stepped(const ItemDatabase& database, const bool stepped, const std::string& what) {
+    return Changed(database, Result<bool>(stepped), what);
+}
+
+std::string Text(const Shell::Arguments& arguments, const std::string_view name) {
+    return std::string(arguments.String(name));
+}
+
 // The JSON text of a value argument, read.
 Result<Json::Document> ValueOf(const Shell::Arguments& arguments, const std::string_view name) {
     const std::string_view text = arguments.String(name);
@@ -83,17 +91,46 @@ std::size_t IndexOf(const Shell::Arguments& arguments, const std::string_view na
 }
 
 std::optional<std::string_view> FromOf(const Shell::Arguments& arguments) {
-    if (!arguments.Has("from")) return std::nullopt;
-    return arguments.String("from");
+    if (!arguments.Has(key::kFrom)) return std::nullopt;
+    return arguments.String(key::kFrom);
+}
+
+std::string Where(const Shell::Arguments& arguments) {
+    return Text(arguments, key::kId) + "." + Text(arguments, key::kField);
+}
+
+// The database's records (id and name each) and the files they name that are not there: what info and inspect list.
+std::string Listing(const ItemDatabase& database) {
+    std::string text;
+    for (const ItemFields& fields : database.Items()) text += "  " + fields.id + "  " + fields.name + "\n";
+    for (const MissingFile& file : database.MissingFiles()) text += "  not found: " + file.id + ": " + file.path + "\n";
+    return text;
+}
+
+void WriteListing(Json::Writer& writer, const ItemDatabase& database) {
+    writer.Key("ids");
+    writer.BeginArray();
+    for (const ItemFields& fields : database.Items()) writer.String(fields.id);
+    writer.EndArray();
+    writer.Key("missing_files");
+    writer.BeginArray();
+    for (const MissingFile& file : database.MissingFiles()) {
+        writer.BeginObject();
+        writer.Key("id");
+        writer.String(file.id);
+        writer.Key("path");
+        writer.String(file.path);
+        writer.EndObject();
+    }
+    writer.EndArray();
 }
 
 // A record as text: each field that it has, one a line.
 std::string RecordText(const ItemFields& fields) {
     std::string text = fields.id + "\n";
     for (const FieldInfo& info : Fields()) {
-        const std::string value = FieldText(fields, info.field);
-        if (value == "null") continue;
-        text += "  " + std::string(info.name) + ": " + value + "\n";
+        if (!HasField(fields, info.field)) continue;
+        text += "  " + std::string(info.name) + ": " + FieldText(fields, info.field) + "\n";
     }
     return text;
 }
@@ -101,30 +138,19 @@ std::string RecordText(const ItemFields& fields) {
 // ---- on files
 
 Result<ItemDatabase> OpenFile(const Shell::Arguments& arguments) {
-    return ItemDatabase::Open(std::string(arguments.String("document")));
+    return ItemDatabase::Open(Text(arguments, key::kDocument));
 }
 
 Reply Info(ItemDatabase&, const Shell::Arguments& arguments) {
     auto database = OpenFile(arguments);
     if (!database) return Base::Err(std::move(database).error());
-    std::string text = std::string(arguments.String("document")) + ": " + std::to_string(database->Items().size()) + " records\n";
-    for (const ItemFields& fields : database->Items()) text += "  " + fields.id + "  " + fields.name + "\n";
-    const std::vector<std::string> missing = database->MissingFiles();
-    for (const std::string& file : missing) text += "  not found: " + file + "\n";
-    return Answer(std::move(text), [&](Json::Writer& writer) {
-        writer.Key("ids");
-        writer.BeginArray();
-        for (const ItemFields& fields : database->Items()) writer.String(fields.id);
-        writer.EndArray();
-        writer.Key("missing_files");
-        writer.BeginArray();
-        for (const std::string& file : missing) writer.String(file);
-        writer.EndArray();
-    });
+    std::string text = Text(arguments, key::kDocument) + ": " + std::to_string(database->Items().size()) + " records\n" +
+                       Listing(*database);
+    return Answer(std::move(text), [&](Json::Writer& writer) { WriteListing(writer, *database); });
 }
 
 Reply Roundtrip(ItemDatabase&, const Shell::Arguments& arguments) {
-    const std::string path(arguments.String("document"));
+    const std::string path = Text(arguments, key::kDocument);
     auto text = detail::ReadText(path);
     if (!text) return Base::Err(std::move(text).error());
     auto items = ParseItemDocument(*text);
@@ -135,13 +161,11 @@ Reply Roundtrip(ItemDatabase&, const Shell::Arguments& arguments) {
     }
     auto written = ItemDocumentText(*items);
     if (!written) return Base::Err(std::move(written).error());
-    const bool same = *written == *text;
-    return Answer(path + (same ? ": written again byte for byte the same\n"
-                               : ": read and written again; the text differs from this editor's layout\n"),
-                  [&](Json::Writer& writer) {
-                      writer.Key("same");
-                      writer.Bool(same);
-                  });
+    if (*written != *text) {
+        return Base::Err(Error::Make(ErrorCode::InvalidDocument, "written again, the text differs from this editor's layout",
+                                     path));
+    }
+    return Answer(path + ": written again byte for byte the same\n", [](Json::Writer&) {});
 }
 
 // Opens the document, makes one change with change, saves it.
@@ -152,38 +176,41 @@ Reply EditFile(const Shell::Arguments& arguments, Change&& change) {
     auto changed = change(*database);
     if (!changed) return Base::Err(std::move(changed).error());
     if (auto saved = database->Save(); !saved) return Base::Err(std::move(saved).error());
-    return Answer(std::string(arguments.String("document")) + ": " + *changed + "\n", [](Json::Writer&) {});
+    return Answer(Text(arguments, key::kDocument) + ": " + *changed + "\n", [](Json::Writer&) {});
 }
 
 Reply FileSet(ItemDatabase&, const Shell::Arguments& arguments) {
     return EditFile(arguments, [&](ItemDatabase& database) -> Result<std::string> {
-        auto value = ValueOf(arguments, "value");
+        auto value = ValueOf(arguments, key::kValue);
         if (!value) return Base::Err(std::move(value).error());
-        auto set = database.Set(arguments.String("id"), arguments.String("field"), value->Root());
+        auto set = database.Set(arguments.String(key::kId), arguments.String(key::kField), value->Root());
         if (!set) return Base::Err(std::move(set).error());
-        const std::string what = std::string(arguments.String("id")) + "." + std::string(arguments.String("field"));
-        return *set ? "set " + what : what + " was already so";
+        return *set ? "set " + Where(arguments) : Where(arguments) + " was already so";
     });
 }
 
 Reply FileAdd(ItemDatabase&, const Shell::Arguments& arguments) {
     return EditFile(arguments, [&](ItemDatabase& database) -> Result<std::string> {
-        if (auto added = database.AddItem(arguments.String("id"), FromOf(arguments)); !added) return Base::Err(std::move(added).error());
-        return "added " + std::string(arguments.String("id"));
+        if (auto added = database.AddItem(arguments.String(key::kId), FromOf(arguments)); !added) {
+            return Base::Err(std::move(added).error());
+        }
+        return "added " + Text(arguments, key::kId);
     });
 }
 
 Reply FileRemove(ItemDatabase&, const Shell::Arguments& arguments) {
     return EditFile(arguments, [&](ItemDatabase& database) -> Result<std::string> {
-        if (auto removed = database.RemoveItem(arguments.String("id")); !removed) return Base::Err(std::move(removed).error());
-        return "removed " + std::string(arguments.String("id")) + std::string(kRemovalNote);
+        if (auto removed = database.RemoveItem(arguments.String(key::kId)); !removed) {
+            return Base::Err(std::move(removed).error());
+        }
+        return "removed " + Text(arguments, key::kId) + std::string(kRemovalNote);
     });
 }
 
 // ---- on the database
 
 Reply Open(ItemDatabase& database, const Shell::Arguments& arguments) {
-    const std::string path(arguments.String("path"));
+    const std::string path = Text(arguments, key::kPath);
     auto opened = ItemDatabase::Open(path);
     if (!opened) return Base::Err(std::move(opened).error());
     database = std::move(opened).value();
@@ -196,100 +223,91 @@ Reply New(ItemDatabase& database, const Shell::Arguments&) {
 }
 
 Reply Save(ItemDatabase& database, const Shell::Arguments& arguments) {
-    auto saved = arguments.Has("path") ? database.SaveAs(std::string(arguments.String("path"))) : database.Save();
+    auto saved = arguments.Has(key::kPath) ? database.SaveAs(Text(arguments, key::kPath)) : database.Save();
     if (!saved) return Base::Err(std::move(saved).error());
     return Done(database, "Saved " + database.Path());
 }
 
 Reply Add(ItemDatabase& database, const Shell::Arguments& arguments) {
-    if (auto added = database.AddItem(arguments.String("id"), FromOf(arguments)); !added) return Base::Err(std::move(added).error());
-    return Done(database, "Added " + std::string(arguments.String("id")));
+    if (auto added = database.AddItem(arguments.String(key::kId), FromOf(arguments)); !added) {
+        return Base::Err(std::move(added).error());
+    }
+    return Done(database, "Added " + Text(arguments, key::kId));
 }
 
 Reply Remove(ItemDatabase& database, const Shell::Arguments& arguments) {
-    if (auto removed = database.RemoveItem(arguments.String("id")); !removed) return Base::Err(std::move(removed).error());
-    return Done(database, "Removed " + std::string(arguments.String("id")) + std::string(kRemovalNote));
+    if (auto removed = database.RemoveItem(arguments.String(key::kId)); !removed) {
+        return Base::Err(std::move(removed).error());
+    }
+    return Done(database, "Removed " + Text(arguments, key::kId) + std::string(kRemovalNote));
 }
 
 Reply Move(ItemDatabase& database, const Shell::Arguments& arguments) {
-    return Changed(database, database.MoveItem(arguments.String("id"), IndexOf(arguments, "index")),
-                   "Moved " + std::string(arguments.String("id")));
+    return Changed(database, database.MoveItem(arguments.String(key::kId), IndexOf(arguments, key::kIndex)),
+                   "Moved " + Text(arguments, key::kId));
 }
 
 Reply Set(ItemDatabase& database, const Shell::Arguments& arguments) {
-    auto value = ValueOf(arguments, "value");
+    auto value = ValueOf(arguments, key::kValue);
     if (!value) return Base::Err(std::move(value).error());
-    return Changed(database, database.Set(arguments.String("id"), arguments.String("field"), value->Root()),
-                   "Set " + std::string(arguments.String("id")) + "." + std::string(arguments.String("field")));
+    return Changed(database, database.Set(arguments.String(key::kId), arguments.String(key::kField), value->Root()),
+                   "Set " + Where(arguments));
 }
 
-Reply InsertElement(ItemDatabase& database, const Shell::Arguments& arguments) {
-    auto element = ValueOf(arguments, "element");
+Reply InsertInto(ItemDatabase& database, const Shell::Arguments& arguments) {
+    auto element = ValueOf(arguments, key::kElement);
     if (!element) return Base::Err(std::move(element).error());
     return Changed(database,
-                   database.InsertElement(arguments.String("id"), arguments.String("field"), IndexOf(arguments, "index"),
-                                          element->Root()),
-                   "Inserted into " + std::string(arguments.String("id")) + "." + std::string(arguments.String("field")));
+                   database.InsertElement(arguments.String(key::kId), arguments.String(key::kField),
+                                          IndexOf(arguments, key::kIndex), element->Root()),
+                   "Inserted into " + Where(arguments));
 }
 
-Reply RemoveElement(ItemDatabase& database, const Shell::Arguments& arguments) {
-    return Changed(database, database.RemoveElement(arguments.String("id"), arguments.String("field"), IndexOf(arguments, "index")),
-                   "Removed from " + std::string(arguments.String("id")) + "." + std::string(arguments.String("field")));
-}
-
-Reply MoveElement(ItemDatabase& database, const Shell::Arguments& arguments) {
+Reply RemoveFrom(ItemDatabase& database, const Shell::Arguments& arguments) {
     return Changed(database,
-                   database.MoveElement(arguments.String("id"), arguments.String("field"), IndexOf(arguments, "from"),
-                                        IndexOf(arguments, "to")),
-                   "Moved in " + std::string(arguments.String("id")) + "." + std::string(arguments.String("field")));
+                   database.RemoveElement(arguments.String(key::kId), arguments.String(key::kField),
+                                          IndexOf(arguments, key::kIndex)),
+                   "Removed from " + Where(arguments));
+}
+
+Reply MoveWithin(ItemDatabase& database, const Shell::Arguments& arguments) {
+    return Changed(database,
+                   database.MoveElement(arguments.String(key::kId), arguments.String(key::kField),
+                                        IndexOf(arguments, key::kFrom), IndexOf(arguments, key::kTo)),
+                   "Moved in " + Where(arguments));
 }
 
 Reply Undo(ItemDatabase& database, const Shell::Arguments&) {
     const bool undone = database.Undo();
-    return Changed(database, Result<bool>(undone), "Undone");
+    return Stepped(database, undone, "Undone");
 }
 
 Reply Redo(ItemDatabase& database, const Shell::Arguments&) {
     const bool redone = database.Redo();
-    return Changed(database, Result<bool>(redone), "Redone");
+    return Stepped(database, redone, "Redone");
 }
 
 Reply Inspect(ItemDatabase& database, const Shell::Arguments& arguments) {
-    if (arguments.Has("id")) {
-        const ItemFields* fields = database.Find(arguments.String("id"));
+    if (arguments.Has(key::kId)) {
+        const ItemFields* fields = database.Find(arguments.String(key::kId));
         if (fields == nullptr) {
-            return Base::Err(Error::Make(ErrorCode::UnknownItem, "no record of that id", std::string(arguments.String("id"))));
+            return Base::Err(Error::Make(ErrorCode::UnknownItem, "no record of that id", Text(arguments, key::kId)));
         }
         return Answer(RecordText(*fields), [&](Json::Writer& writer) {
-            writer.Key("id");
+            writer.Key(key::kId);
             writer.String(fields->id);
             for (const FieldInfo& info : Fields()) {
                 writer.Key(info.name);
-                const auto value = Json::Parse(FieldText(*fields, info.field));
-                if (value) {
-                    Json::WriteValue(writer, value->Root());
-                } else {
-                    writer.Null();
-                }
+                WriteField(writer, *fields, info.field);
             }
         });
     }
     std::string text = "Database " + (database.Path().empty() ? std::string("(not saved)") : database.Path()) + "; " +
-                       Describe(database) + "\n";
-    for (const ItemFields& fields : database.Items()) text += "  " + fields.id + "  " + fields.name + "\n";
-    const std::vector<std::string> missing = database.MissingFiles();
-    for (const std::string& file : missing) text += "  not found: " + file + "\n";
+                       Describe(database) + "\n" + Listing(database);
     return Answer(std::move(text), [&](Json::Writer& writer) {
-        writer.Key("path");
+        writer.Key(key::kPath);
         writer.String(database.Path());
-        writer.Key("ids");
-        writer.BeginArray();
-        for (const ItemFields& fields : database.Items()) writer.String(fields.id);
-        writer.EndArray();
-        writer.Key("missing_files");
-        writer.BeginArray();
-        for (const std::string& file : missing) writer.String(file);
-        writer.EndArray();
+        WriteListing(writer, database);
         writer.Key("unsaved");
         writer.Bool(database.Unsaved());
         writer.Key("can_undo");
@@ -306,11 +324,11 @@ std::string FieldNames() {
 }
 
 constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kCommands{{
-    {"info", "item.info"},
-    {"roundtrip", "item.roundtrip"},
-    {"set", "item.file_set"},
-    {"add", "item.file_add"},
-    {"remove", "item.file_remove"},
+    {"info", op::kInfo},
+    {"roundtrip", op::kRoundtrip},
+    {"set", op::kFileSet},
+    {"add", op::kFileAdd},
+    {"remove", op::kFileRemove},
 }};
 
 } // namespace
@@ -318,111 +336,116 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kCommands
 void AddOperations(OperationTable& table) {
     const std::string fields = "The field: " + FieldNames();
     const std::string value = "The value as JSON: 90, \"text\" (in quotes), [0.2, 0.1, 0.1], null to remove";
-    table.Add({.name = "item.info",
+    const auto document = [](const std::string_view how) {
+        return Positional(std::string(key::kDocument), "The document (.item_db.json)" + std::string(how));
+    };
+    const auto lists = ValueShape::Choice({"slots", "container"});
+    table.Add({.name = std::string(op::kInfo),
                .description = "List a document's records and the files it names that are not there.",
-               .parameters = {Positional("document", "The document (.item_db.json); only read")},
+               .parameters = {document("; only read")},
                .effect = Effect::ReadOnly},
               &Info);
-    table.Add({.name = "item.roundtrip",
-               .description = "Read a document and write it again in memory: whether the text comes back byte for byte.",
-               .parameters = {Positional("document", "The document (.item_db.json); only read")},
+    table.Add({.name = std::string(op::kRoundtrip),
+               .description = "Read a document and write it again in memory: refused when the text does not come back "
+                              "byte for byte.",
+               .parameters = {document("; only read")},
                .effect = Effect::ReadOnly},
               &Roundtrip);
-    table.Add({.name = "item.file_set",
+    table.Add({.name = std::string(op::kFileSet),
                .description = "Open a document, set a field of a record, save it.",
-               .parameters = {Positional("document", "The document (.item_db.json)"), Positional("id", "The record's id"),
-                              Positional("field", fields), Positional("value", value)},
+               .parameters = {document(""), Positional(std::string(key::kId), "The record's id"), Positional(std::string(key::kField), fields),
+                              Positional(std::string(key::kValue), value)},
                .effect = Effect::WritesOutside},
               &FileSet);
-    table.Add({.name = "item.file_add",
+    table.Add({.name = std::string(op::kFileAdd),
                .description = "Open a document, add a record at the end (a copy of another, or a plain one), save it.",
-               .parameters = {Positional("document", "The document (.item_db.json)"), Positional("id", "The new record's id"),
-                              Optional("from", ValueShape::String(), "The record to copy (default: a plain one)")},
+               .parameters = {document(""), Positional(std::string(key::kId), "The new record's id"),
+                              Optional(std::string(key::kFrom), ValueShape::String(), "The record to copy (default: a plain one)")},
                .effect = Effect::WritesOutside},
               &FileAdd);
-    table.Add({.name = "item.file_remove",
+    table.Add({.name = std::string(op::kFileRemove),
                .description = "Open a document, remove a record, save it. What else names its id is not changed.",
-               .parameters = {Positional("document", "The document (.item_db.json)"), Positional("id", "The record's id")},
+               .parameters = {document(""), Positional(std::string(key::kId), "The record's id")},
                .effect = Effect::WritesOutside},
               &FileRemove);
-    table.Add({.name = "item.open",
+    table.Add({.name = std::string(op::kOpen),
                .description = "Open a document.",
-               .parameters = {Required("path", ValueShape::String(), "The document (.item_db.json)")},
+               .parameters = {Required(std::string(key::kPath), ValueShape::String(), "The document (.item_db.json)")},
                .effect = Effect::ChangesState},
               &Open);
-    table.Add({.name = "item.new",
+    table.Add({.name = std::string(op::kNew),
                .description = "An empty database, not saved anywhere.",
                .parameters = {},
                .effect = Effect::ChangesState},
               &New);
-    table.Add({.name = "item.save",
+    table.Add({.name = std::string(op::kSave),
                .description = "Save the database: to its own file (refused when the file changed since it was opened or "
                               "saved), or to path, which is then its file.",
-               .parameters = {Optional("path", ValueShape::String(), "Where to save (default: the database's file)")},
+               .parameters = {Optional(std::string(key::kPath), ValueShape::String(), "Where to save (default: the database's file)")},
                .effect = Effect::WritesOutside},
               &Save);
-    table.Add({.name = "item.add",
+    table.Add({.name = std::string(op::kAdd),
                .description = "Add a record at the end: a copy of another, or a plain one.",
-               .parameters = {Required("id", ValueShape::String(), "The new record's id"),
-                              Optional("from", ValueShape::String(), "The record to copy (default: a plain one)")},
+               .parameters = {Required(std::string(key::kId), ValueShape::String(), "The new record's id"),
+                              Optional(std::string(key::kFrom), ValueShape::String(), "The record to copy (default: a plain one)")},
                .effect = Effect::ChangesState},
               &Add);
-    table.Add({.name = "item.remove",
+    table.Add({.name = std::string(op::kRemove),
                .description = "Remove a record. What else names its id is not changed.",
-               .parameters = {Required("id", ValueShape::String(), "The record's id")},
+               .parameters = {Required(std::string(key::kId), ValueShape::String(), "The record's id")},
                .effect = Effect::ChangesState},
               &Remove);
-    table.Add({.name = "item.move",
+    table.Add({.name = std::string(op::kMove),
                .description = "Move a record to another place in the order.",
-               .parameters = {Required("id", ValueShape::String(), "The record's id"),
-                              Required("index", ValueShape::Integer(0), "Its new place, from 0")},
+               .parameters = {Required(std::string(key::kId), ValueShape::String(), "The record's id"),
+                              Required(std::string(key::kIndex), ValueShape::Integer(0), "Its new place, from 0")},
                .effect = Effect::ChangesState},
               &Move);
-    table.Add({.name = "item.set",
-               .description = "Set a field of a record.",
-               .parameters = {Required("id", ValueShape::String(), "The record's id"),
-                              Required("field", ValueShape::String(), fields),
-                              Required("value", ValueShape::String(), value)},
+    table.Add({.name = std::string(op::kSet),
+               .description = "Set a field of a record. A weapon path is absolute, or relative to the database's file.",
+               .parameters = {Required(std::string(key::kId), ValueShape::String(), "The record's id"),
+                              Required(std::string(key::kField), ValueShape::String(), fields),
+                              Required(std::string(key::kValue), ValueShape::String(), value)},
                .effect = Effect::ChangesState},
               &Set);
-    table.Add({.name = "item.insert_element",
+    table.Add({.name = std::string(op::kInsertElement),
                .description = "Insert an element into a list field (slots, container) of a record.",
-               .parameters = {Required("id", ValueShape::String(), "The record's id"),
-                              Required("field", ValueShape::Choice({"slots", "container"}), "The list field"),
-                              Required("index", ValueShape::Integer(0), "Where, from 0 (the list's size: at the end)"),
-                              Required("element", ValueShape::String(),
-                                       "The element as JSON: \"pocket\", {\"name\": \"a\", \"kind\": \"pocket\"}")},
+               .parameters = {Required(std::string(key::kId), ValueShape::String(), "The record's id"),
+                              Required(std::string(key::kField), lists, "The list field"),
+                              Required(std::string(key::kIndex), ValueShape::Integer(0), "Where, from 0 (the list's size: at the end)"),
+                              Required(std::string(key::kElement), ValueShape::String(),
+                                       "The element as JSON: \"a kind\", {\"name\": \"a\", \"kind\": \"b\"}")},
                .effect = Effect::ChangesState},
-              &InsertElement);
-    table.Add({.name = "item.remove_element",
+              &InsertInto);
+    table.Add({.name = std::string(op::kRemoveElement),
                .description = "Remove an element of a list field (slots, container) of a record.",
-               .parameters = {Required("id", ValueShape::String(), "The record's id"),
-                              Required("field", ValueShape::Choice({"slots", "container"}), "The list field"),
-                              Required("index", ValueShape::Integer(0), "The element, from 0")},
+               .parameters = {Required(std::string(key::kId), ValueShape::String(), "The record's id"),
+                              Required(std::string(key::kField), lists, "The list field"),
+                              Required(std::string(key::kIndex), ValueShape::Integer(0), "The element, from 0")},
                .effect = Effect::ChangesState},
-              &RemoveElement);
-    table.Add({.name = "item.move_element",
+              &RemoveFrom);
+    table.Add({.name = std::string(op::kMoveElement),
                .description = "Move an element of a list field (slots, container) of a record.",
-               .parameters = {Required("id", ValueShape::String(), "The record's id"),
-                              Required("field", ValueShape::Choice({"slots", "container"}), "The list field"),
-                              Required("from", ValueShape::Integer(0), "The element, from 0"),
-                              Required("to", ValueShape::Integer(0), "Its new place, from 0")},
+               .parameters = {Required(std::string(key::kId), ValueShape::String(), "The record's id"),
+                              Required(std::string(key::kField), lists, "The list field"),
+                              Required(std::string(key::kFrom), ValueShape::Integer(0), "The element, from 0"),
+                              Required(std::string(key::kTo), ValueShape::Integer(0), "Its new place, from 0")},
                .effect = Effect::ChangesState},
-              &MoveElement);
-    table.Add({.name = "item.undo",
+              &MoveWithin);
+    table.Add({.name = std::string(op::kUndo),
                .description = "Undo the last change to the database.",
                .parameters = {},
                .effect = Effect::ChangesState},
               &Undo);
-    table.Add({.name = "item.redo",
+    table.Add({.name = std::string(op::kRedo),
                .description = "Redo the last change undone.",
                .parameters = {},
                .effect = Effect::ChangesState},
               &Redo);
-    table.Add({.name = "item.inspect",
+    table.Add({.name = std::string(op::kInspect),
                .description = "The database (its file, records, files not found, whether it is unsaved), or one record's "
                               "fields.",
-               .parameters = {Optional("id", ValueShape::String(), "A record's id (default: the whole database)")},
+               .parameters = {Optional(std::string(key::kId), ValueShape::String(), "A record's id (default: the whole database)")},
                .effect = Effect::ReadOnly},
               &Inspect);
 }

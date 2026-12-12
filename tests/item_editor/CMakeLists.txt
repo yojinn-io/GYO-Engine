@@ -33,6 +33,8 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         gyo_test_support doctest::doctest)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_item_editor_gui_tests)
+    # The window's state, as the window's operations change it (src/gui/EditorAccess.hpp).
+    target_include_directories(gyo_item_editor_gui_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tools/item_editor/src")
     target_compile_definitions(gyo_item_editor_gui_tests PRIVATE
         GYO_ITEM_EDITOR_FIXTURES="${_gyo_item_editor_fixtures}"
         GYO_ITEM_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/gui-work")

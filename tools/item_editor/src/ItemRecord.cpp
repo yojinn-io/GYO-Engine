@@ -1,8 +1,5 @@
 #include "item_editor/ItemRecord.hpp"
 
-#include "FieldWriting.hpp"
-
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -39,66 +36,73 @@ Base::Err<Error> Bad(const std::string_view field, std::string why) {
     return Base::Err(Error::Make(ErrorCode::InvalidValue, std::move(why), std::string(field)));
 }
 
-template <class T>
-using Read = Result<T>;
+std::string_view NameOf(const Field field) noexcept {
+    return kFields[static_cast<std::size_t>(field)].name; // kFields is in Field's order
+}
 
-Read<std::string> StringOf(const Json::Value value, const std::string_view field) {
+Result<std::string> StringOf(const Json::Value value, const std::string_view field) {
     const auto text = value.AsString();
     if (!text) return Bad(field, "is not a string");
     return std::string(*text);
 }
 
-Read<std::vector<std::string>> StringsOf(const Json::Value value, const std::string_view field) {
-    const auto array = value.AsArray();
-    if (!array) return Bad(field, "is not an array");
-    std::vector<std::string> strings;
-    for (const Json::Value element : *array) {
-        const auto text = element.AsString();
-        if (!text) return Bad(field, "has an element that is not a string");
-        strings.emplace_back(*text);
-    }
-    return strings;
+Result<std::string> SlotKindOf(const Json::Value value, const std::string_view field) {
+    const auto text = value.AsString();
+    if (!text) return Bad(field, "has an element that is not a string");
+    return std::string(*text);
 }
 
-Read<std::vector<ContainerSlot>> ContainerOf(const Json::Value value, const std::string_view field) {
-    const auto array = value.AsArray();
-    if (!array) return Bad(field, "is not an array");
-    std::vector<ContainerSlot> slots;
-    for (const Json::Value element : *array) {
-        const auto object = element.AsObject();
-        if (!object) return Bad(field, "has a slot that is not an object");
-        ContainerSlot slot;
-        bool hasName = false;
-        bool hasKind = false;
-        for (const Json::Member member : *object) {
-            const auto text = member.value.AsString();
-            if (member.key == "name" && text) {
-                slot.name = std::string(*text);
-                hasName = true;
-            } else if (member.key == "kind" && text) {
-                slot.kind = std::string(*text);
-                hasKind = true;
-            } else {
-                return Bad(field, "has a slot that is not { \"name\": string, \"kind\": string }");
-            }
+Result<ContainerSlot> ContainerSlotOf(const Json::Value value, const std::string_view field) {
+    const auto object = value.AsObject();
+    if (!object) return Bad(field, "has a slot that is not an object");
+    ContainerSlot slot;
+    bool hasName = false;
+    bool hasKind = false;
+    for (const Json::Member member : *object) {
+        const auto text = member.value.AsString();
+        if (member.key == "name" && text) {
+            slot.name = std::string(*text);
+            hasName = true;
+        } else if (member.key == "kind" && text) {
+            slot.kind = std::string(*text);
+            hasKind = true;
+        } else {
+            return Bad(field, "has a slot that is not { \"name\": string, \"kind\": string }");
         }
-        if (!hasName || !hasKind) return Bad(field, "has a slot that is not { \"name\": string, \"kind\": string }");
-        slots.push_back(std::move(slot));
     }
-    return slots;
+    if (!hasName || !hasKind) return Bad(field, "has a slot that is not { \"name\": string, \"kind\": string }");
+    return slot;
 }
 
-Read<Triple> TripleOf(const Json::Value value, const std::string_view field) {
+// The elements of an array, each read by read.
+template <class T, class ReadElement>
+Result<std::vector<T>> ArrayOf(const Json::Value value, const std::string_view field, ReadElement&& read) {
+    const auto array = value.AsArray();
+    if (!array) return Bad(field, "is not an array");
+    std::vector<T> elements;
+    for (const Json::Value element : *array) {
+        auto got = read(element, field);
+        if (!got) return Base::Err(std::move(got).error());
+        elements.push_back(std::move(got).value());
+    }
+    return elements;
+}
+
+Result<Triple> TripleOf(const Json::Value value, const std::string_view field) {
     const auto array = value.AsArray();
     if (!array || array->Size() != 3) return Bad(field, "is not three numbers");
     Triple triple{};
     std::size_t index = 0;
     for (const Json::Value element : *array) {
         const auto number = element.AsDouble();
-        if (!number || !std::isfinite(*number)) return Bad(field, "is not three finite numbers");
+        if (!number) return Bad(field, "is not three numbers");
         triple[index++] = *number;
     }
     return triple;
+}
+
+bool Finite(const Triple& triple) noexcept {
+    return std::all_of(triple.begin(), triple.end(), [](const double number) { return std::isfinite(number); });
 }
 
 bool IsNull(const Json::Value value) noexcept {
@@ -118,9 +122,10 @@ Result<void> SetOptional(std::optional<T>& member, const Json::Value value, Read
     return {};
 }
 
-// Applies value to the field. On failure fields may be partly changed: SetField works on a copy.
+// Applies value to the field's member, reading its type only (CheckField checks the value). On failure fields may be
+// partly changed: SetField works on a copy.
 Result<void> Apply(ItemFields& fields, const Field field, const Json::Value value) {
-    const std::string_view name = kFields[static_cast<std::size_t>(field)].name; // kFields is in Field's order
+    const std::string_view name = NameOf(field);
     switch (field) {
     case Field::Name: {
         auto text = StringOf(value, name);
@@ -131,19 +136,15 @@ Result<void> Apply(ItemFields& fields, const Field field, const Json::Value valu
     case Field::Description:
         return SetOptional(fields.description, value, [&](const Json::Value v) { return StringOf(v, name); });
     case Field::Slots: {
-        auto slots = StringsOf(value, name);
+        auto slots = ArrayOf<std::string>(value, name, &SlotKindOf);
         if (!slots) return Base::Err(std::move(slots).error());
         fields.slots = std::move(slots).value();
         return {};
     }
     case Field::Weapon:
-        return SetOptional(fields.weapon, value, [&](const Json::Value v) -> Read<std::string> {
-            auto path = StringOf(v, name);
-            if (path && path->empty()) return Bad(name, "is an empty path");
-            return path;
-        });
+        return SetOptional(fields.weapon, value, [&](const Json::Value v) { return StringOf(v, name); });
     case Field::Stack:
-        return SetOptional(fields.stack, value, [&](const Json::Value v) -> Read<std::uint64_t> {
+        return SetOptional(fields.stack, value, [&](const Json::Value v) -> Result<std::uint64_t> {
             const auto number = v.AsUint64();
             if (!number) return Bad(name, "is not a whole number from 0");
             return *number;
@@ -151,24 +152,40 @@ Result<void> Apply(ItemFields& fields, const Field field, const Json::Value valu
     case Field::Caliber:
         return SetOptional(fields.caliber, value, [&](const Json::Value v) { return StringOf(v, name); });
     case Field::Container:
-        return SetOptional(fields.container, value, [&](const Json::Value v) { return ContainerOf(v, name); });
+        return SetOptional(fields.container, value,
+                           [&](const Json::Value v) { return ArrayOf<ContainerSlot>(v, name, &ContainerSlotOf); });
     case Field::GroundSize: {
         auto size = TripleOf(value, name);
         if (!size) return Base::Err(std::move(size).error());
         fields.groundSize = *size;
         return {};
     }
-    case Field::Color:
-        return SetOptional(fields.color, value, [&](const Json::Value v) -> Read<Triple> {
-            auto color = TripleOf(v, name);
-            if (!color) return color;
-            for (const double channel : *color) {
-                if (!(channel >= 0.0 && channel <= 1.0)) return Bad(name, "has a channel not from 0 to 1");
-            }
-            return color;
-        });
+    case Field::Color: return SetOptional(fields.color, value, [&](const Json::Value v) { return TripleOf(v, name); });
     }
     return Bad(name, "is not a field");
+}
+
+// One element changed in a list: change(list, read) with the field's list and how its elements are read.
+template <class Change>
+Result<void> ChangeList(ItemFields& fields, const Field field, Change&& change) {
+    ItemFields changed = fields;
+    Result<void> done;
+    switch (field) {
+    case Field::Slots: done = change(changed.slots, &SlotKindOf); break;
+    case Field::Container:
+        if (!changed.container) changed.container.emplace();
+        done = change(*changed.container, &ContainerSlotOf);
+        break;
+    default:
+        return Base::Err(Error::Make(ErrorCode::UnknownField, "not a list field", std::string(NameOf(field))));
+    }
+    if (!done) return done;
+    fields = std::move(changed);
+    return {};
+}
+
+Base::Err<Error> OutOfList(const Field field) {
+    return Bad(NameOf(field), "has no element at that index");
 }
 
 void WriteTriple(Json::Writer& writer, const Triple& triple) {
@@ -199,11 +216,63 @@ const FieldInfo* FindField(const std::string_view name) noexcept {
 Result<void> SetField(ItemFields& fields, const Field field, const Json::Value value) {
     ItemFields changed = fields;
     if (auto applied = Apply(changed, field, value); !applied) return Base::Err(std::move(applied).error());
+    if (auto checked = CheckField(changed, field); !checked) return checked;
     fields = std::move(changed);
     return {};
 }
 
-namespace detail {
+Result<void> CheckField(const ItemFields& fields, const Field field) {
+    const std::string_view name = NameOf(field);
+    switch (field) {
+    case Field::Weapon:
+        if (fields.weapon && fields.weapon->empty()) return Bad(name, "is an empty path");
+        return {};
+    case Field::GroundSize:
+        if (!Finite(fields.groundSize)) return Bad(name, "is not three finite numbers");
+        return {};
+    case Field::Color:
+        if (!fields.color) return {};
+        for (const double channel : *fields.color) {
+            if (!(channel >= 0.0 && channel <= 1.0)) return Bad(name, "has a channel not from 0 to 1");
+        }
+        return {};
+    case Field::Name:
+    case Field::Description:
+    case Field::Slots:
+    case Field::Stack:
+    case Field::Caliber:
+    case Field::Container: return {};
+    }
+    return {};
+}
+
+Result<void> InsertElement(ItemFields& fields, const Field field, const std::size_t index, const Json::Value element) {
+    return ChangeList(fields, field, [&](auto& list, auto read) -> Result<void> {
+        if (index > list.size()) return OutOfList(field);
+        auto got = read(element, NameOf(field));
+        if (!got) return Base::Err(std::move(got).error());
+        list.insert(list.begin() + static_cast<std::ptrdiff_t>(index), std::move(got).value());
+        return {};
+    });
+}
+
+Result<void> RemoveElement(ItemFields& fields, const Field field, const std::size_t index) {
+    return ChangeList(fields, field, [&](auto& list, auto) -> Result<void> {
+        if (index >= list.size()) return OutOfList(field);
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
+        return {};
+    });
+}
+
+Result<void> MoveElement(ItemFields& fields, const Field field, const std::size_t from, const std::size_t to) {
+    return ChangeList(fields, field, [&](auto& list, auto) -> Result<void> {
+        if (from >= list.size() || to >= list.size()) return OutOfList(field);
+        auto moved = std::move(list[from]);
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(from));
+        list.insert(list.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
+        return {};
+    });
+}
 
 void WriteField(Json::Writer& writer, const ItemFields& fields, const Field field) {
     switch (field) {
@@ -265,13 +334,11 @@ bool HasField(const ItemFields& fields, const Field field) noexcept {
     return true;
 }
 
-} // namespace detail
-
 std::string FieldText(const ItemFields& fields, const Field field) {
     std::string text;
     Json::Writer writer(text);
-    detail::WriteField(writer, fields, field);
-    // Only invalid UTF-8 can fail here (the numbers are finite by SetField); it is shown as null.
+    WriteField(writer, fields, field);
+    // Only invalid UTF-8 or a number that is not finite can fail here; it is shown as null.
     if (!writer.Finish()) return "null";
     return text;
 }

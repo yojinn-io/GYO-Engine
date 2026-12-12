@@ -220,10 +220,10 @@ TEST_CASE("records are added, copied, moved and removed in the document, each on
 TEST_CASE("a weapon file that is not there is shown, and saving goes on") {
     const auto folder = CopyOfShipped("missing");
     ItemDatabase database = Open(DocumentOf(folder));
-    const std::vector<std::string> missing = database.MissingFiles();
+    const std::vector<MissingFile> missing = database.MissingFiles();
     REQUIRE(missing.size() == 1);
-    CHECK(missing[0].starts_with("patchwood_ak: "));
-    CHECK(missing[0].ends_with("weapons/patchwood_ak/weapon.json"));
+    CHECK(missing[0].id == "patchwood_ak");
+    CHECK(missing[0].path.ends_with("weapons/patchwood_ak/weapon.json"));
 
     // Pointed at a file that is there: nothing missing; the document holds it relative to itself.
     CHECK(Set(database, "patchwood_ak", "weapon", "\"" + Utf8(folder / "weapons" / "nailer_v2" / "weapon.json") + "\""));
@@ -279,6 +279,46 @@ TEST_CASE("a new database has no file until it is saved to one") {
     REQUIRE(database.SaveAs(path).has_value());
     CHECK_FALSE(database.Unsaved());
     CHECK(Ids(Open(path)) == std::vector<std::string>{"rock"});
+}
+
+TEST_CASE("a weapon is one path however it is named: relative to the database's file, or absolute with . and ..") {
+    const auto folder = CopyOfShipped("weapon-paths");
+    ItemDatabase database = Open(DocumentOf(folder));
+    const std::string held = database.Find("nailer_v2")->weapon.value();
+    // The document's own way of naming it, and an absolute path that walks there: the same file, no change.
+    CHECK_FALSE(Set(database, "nailer_v2", "weapon", R"j("../weapons/nailer_v2/weapon.json")j"));
+    const std::string walked = Utf8(folder / "items" / "." / ".." / "weapons" / "nailer_v2" / "weapon.json");
+    CHECK_FALSE(Set(database, "nailer_v2", "weapon", "\"" + walked + "\""));
+    CHECK(database.Find("nailer_v2")->weapon == held);
+    CHECK_FALSE(database.CanUndo());
+    // A relative path is the document's: it does not depend on the working folder.
+    CHECK(Set(database, "patchwood_ak", "weapon", R"j("../weapons/nailer_v2/weapon.json")j"));
+    CHECK(database.Find("patchwood_ak")->weapon == held);
+    CHECK(database.MissingFiles().empty());
+
+    // A database with no file has nothing a relative path is relative to.
+    ItemDatabase fresh;
+    REQUIRE(fresh.AddItem("rock").has_value());
+    const JsonValue path(R"j("weapons/w.json")j");
+    const auto relative = fresh.Set("rock", "weapon", path.Get());
+    REQUIRE_FALSE(relative.has_value());
+    CHECK(relative.error().code == ErrorCode::InvalidReference);
+    CHECK_FALSE(fresh.Find("rock")->weapon.has_value());
+}
+
+TEST_CASE("a document whose weapon goes above the root of its drive is refused") {
+    const auto folder = WorkFolder("above-root");
+    std::string up;
+    for (const auto& part : folder / "items") {
+        static_cast<void>(part);
+        up += "../";
+    }
+    WriteText(folder / "items" / "high.item_db.json",
+              R"j({"schema": "gyo.item_db", "version": 1, "items": [{"id": "rock", "name": "Rock", "slots": [], "weapon": ")j" +
+                  up + "../w.json" + R"j(", "ground_size": [1, 1, 1]}]})j");
+    const auto opened = ItemDatabase::Open(Utf8(folder / "items" / "high.item_db.json"));
+    REQUIRE_FALSE(opened.has_value());
+    CHECK(opened.error().code == ErrorCode::InvalidReference);
 }
 
 } // namespace item_editor_tests

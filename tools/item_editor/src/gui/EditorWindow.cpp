@@ -3,6 +3,7 @@
 // the file dialogs and the close prompt.
 #include "item_editor/Gui.hpp"
 
+#include "gui/EditorAccess.hpp"
 #include "item_editor/ItemDatabase.hpp"
 #include "item_editor/Operations.hpp"
 #include "item_editor/References.hpp"
@@ -25,9 +26,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <filesystem>
 #include <optional>
-#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -66,8 +66,8 @@ struct EditorState final {
     std::string status = "No document: File > Open, or edit a new one and Save as.";
     std::string selected;     // the id of the record shown
     std::string weaponFor;    // the record a weapon dialog was asked for
-    std::string newId = "new_item";
-    std::string newSlot = "pocket";
+    std::string newId;
+    std::string newSlot;
     Draft draft;
 };
 
@@ -106,49 +106,12 @@ Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
     });
 }
 
-// A value as the JSON text item.set takes.
-template <class Write>
-std::string ValueText(Write&& write) {
-    std::string out;
-    Json::Writer writer(out);
-    write(writer);
-    if (!writer.Finish()) return {};
-    return out;
-}
-
-std::string StringValue(const std::string_view text) {
-    return ValueText([&](Json::Writer& writer) { writer.String(text); });
-}
-
-std::string TripleValue(const std::array<double, 3>& triple) {
-    return ValueText([&](Json::Writer& writer) {
-        writer.BeginArray();
-        for (const double number : triple) writer.Double(number);
-        writer.EndArray();
-    });
-}
-
-std::string SlotsValue(const std::vector<std::string>& slots) {
-    return ValueText([&](Json::Writer& writer) {
-        writer.BeginArray();
-        for (const std::string& slot : slots) writer.String(slot);
-        writer.EndArray();
-    });
-}
-
-std::string ContainerValue(const std::vector<ContainerSlot>& container) {
-    return ValueText([&](Json::Writer& writer) {
-        writer.BeginArray();
-        for (const ContainerSlot& slot : container) {
-            writer.BeginObject();
-            writer.Key("name");
-            writer.String(slot.name);
-            writer.Key("kind");
-            writer.String(slot.kind);
-            writer.EndObject();
-        }
-        writer.EndArray();
-    });
+// The value item.set takes for field: the record's own, after edit changed a copy of it.
+template <class Edit>
+std::string EditedValue(const ItemFields& item, const Field field, Edit&& edit) {
+    ItemFields copy = item;
+    edit(copy);
+    return FieldText(copy, field);
 }
 
 class Window final {
@@ -199,9 +162,14 @@ public:
         }
         if (answer.outcome != W::FileDialogOutcome::Chosen) return;
         switch (answer.purpose) {
-        case DialogPurpose::Open: Call("item.open", PathArgument(answer.path)); break;
-        case DialogPurpose::SaveAs: Call("item.save", PathArgument(answer.path)); break;
-        case DialogPurpose::Weapon: Set(s_.weaponFor, "weapon", StringValue(answer.path)); break;
+        case DialogPurpose::Open: Call(op::kOpen, PathArgument(answer.path)); break;
+        case DialogPurpose::SaveAs: Call(op::kSave, PathArgument(answer.path)); break;
+        case DialogPurpose::Weapon: {
+            const ItemFields* item = s_.database.Find(s_.weaponFor);
+            if (item == nullptr) break;
+            Set(*item, Field::Weapon, [&](ItemFields& copy) { copy.weapon = answer.path; });
+            break;
+        }
         }
     }
 
@@ -212,50 +180,49 @@ private:
         return false;
     }
 
-    bool Set(const std::string_view id, const std::string_view field, const std::string& value) {
-        return Call("item.set", ArgumentsOf([&](Json::Writer& writer) {
-                        writer.Key("id");
-                        writer.String(id);
-                        writer.Key("field");
-                        writer.String(field);
-                        writer.Key("value");
+    // item.set with the field's value after edit changed a copy of the record.
+    template <class Edit>
+    bool Set(const ItemFields& item, const Field field, Edit&& edit) {
+        const std::string value = EditedValue(item, field, std::forward<Edit>(edit));
+        return Call(op::kSet, ArgumentsOf([&](Json::Writer& writer) {
+                        writer.Key(key::kId);
+                        writer.String(item.id);
+                        writer.Key(key::kField);
+                        writer.String(Fields()[static_cast<std::size_t>(field)].name);
+                        writer.Key(key::kValue);
                         writer.String(value);
                     }));
     }
 
     bool OnRecord(const std::string_view name, const std::string_view id) {
         return Call(name, ArgumentsOf([&](Json::Writer& writer) {
-                        writer.Key("id");
+                        writer.Key(key::kId);
                         writer.String(id);
                     }));
     }
 
     bool Move(const std::string_view id, const std::size_t index) {
-        return Call("item.move", ArgumentsOf([&](Json::Writer& writer) {
-                        writer.Key("id");
+        return Call(op::kMove, ArgumentsOf([&](Json::Writer& writer) {
+                        writer.Key(key::kId);
                         writer.String(id);
-                        writer.Key("index");
+                        writer.Key(key::kIndex);
                         writer.Uint(index);
                     }));
     }
 
+    // Removes the element at index of a list field, or moves it to stand at to.
     bool Element(const std::string_view name, const std::string_view id, const std::string_view field,
-                 const std::size_t index, const std::optional<std::size_t> to = std::nullopt,
-                 const std::optional<std::string> element = std::nullopt) {
+                 const std::size_t index, const std::optional<std::size_t> to = std::nullopt) {
         return Call(name, ArgumentsOf([&](Json::Writer& writer) {
-                        writer.Key("id");
+                        writer.Key(key::kId);
                         writer.String(id);
-                        writer.Key("field");
+                        writer.Key(key::kField);
                         writer.String(field);
-                        writer.Key(to ? "from" : "index");
+                        writer.Key(to ? key::kFrom : key::kIndex);
                         writer.Uint(index);
                         if (to) {
-                            writer.Key("to");
+                            writer.Key(key::kTo);
                             writer.Uint(*to);
-                        }
-                        if (element) {
-                            writer.Key("element");
-                            writer.String(*element);
                         }
                     }));
     }
@@ -265,9 +232,9 @@ private:
         request.kind = purpose == DialogPurpose::SaveAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
         request.filters = {purpose == DialogPurpose::Weapon ? W::FileDialogFilter{"Weapon", {"json"}}
                                                             : W::FileDialogFilter{"Item database", {"json"}}};
-        if (!s_.database.Path().empty()) {
-            request.defaultLocation = std::filesystem::path(s_.database.Path()).parent_path().generic_string();
-        }
+        // Where the dialog opens: the weapon chosen before, else the database's file.
+        const ItemFields* item = purpose == DialogPurpose::Weapon ? s_.database.Find(s_.weaponFor) : nullptr;
+        request.defaultLocation = item != nullptr && item->weapon ? *item->weapon : s_.database.Path();
         dialogs_.Send(s_.dialogs.Ask(tags_, purpose, std::move(request)));
     }
 
@@ -276,13 +243,13 @@ private:
             Ask(DialogPurpose::SaveAs);
             return;
         }
-        Call("item.save", NoArguments());
+        Call(op::kSave, NoArguments());
     }
 
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New database")) Call("item.new", NoArguments());
+            if (ImGui::MenuItem("New database")) Call(op::kNew, NoArguments());
             if (ImGui::MenuItem("Open...", "Ctrl+O")) Ask(DialogPurpose::Open);
             ImGui::Separator();
             if (ImGui::MenuItem("Save", "Ctrl+S")) Save();
@@ -293,8 +260,8 @@ private:
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit")) {
-            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, s_.database.CanUndo())) Call("item.undo", NoArguments());
-            if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, s_.database.CanRedo())) Call("item.redo", NoArguments());
+            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, s_.database.CanUndo())) Call(op::kUndo, NoArguments());
+            if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, s_.database.CanRedo())) Call(op::kRedo, NoArguments());
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
@@ -307,25 +274,23 @@ private:
         if (!command) return;
         if (ImGui::IsKeyPressed(ImGuiKey_S, false)) Save();
         if (ImGui::IsKeyPressed(ImGuiKey_O, false)) Ask(DialogPurpose::Open);
-        if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) Call(io.KeyShift ? "item.redo" : "item.undo", NoArguments());
+        if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) Call(io.KeyShift ? op::kRedo : op::kUndo, NoArguments());
     }
 
-    // The ids whose weapon file is not there ("id: path" in MissingFiles).
-    std::set<std::string> Missing() const {
-        std::set<std::string> ids;
-        for (const std::string& line : s_.database.MissingFiles()) ids.insert(line.substr(0, line.find(": ")));
-        return ids;
+    // Whether the record's weapon file is not there.
+    bool Missing(const std::string_view id) const {
+        const std::vector<MissingFile>& missing = s_.database.MissingFiles();
+        return std::any_of(missing.begin(), missing.end(), [&](const MissingFile& file) { return file.id == id; });
     }
 
     void Records() {
         const std::span<const ItemFields> items = s_.database.Items();
-        const std::set<std::string> missing = Missing();
         ImGui::Text("%zu records", items.size());
         ImGui::Separator();
         for (std::size_t i = 0; i < items.size(); ++i) {
             const ItemFields& item = items[i];
             ImGui::PushID(item.id.c_str());
-            const std::string label = item.id + "  " + item.name + (missing.contains(item.id) ? "  (file not found)" : "");
+            const std::string label = item.id + "  " + item.name + (Missing(item.id) ? "  (file not found)" : "");
             if (ImGui::Selectable(label.c_str(), s_.selected == item.id)) s_.selected = item.id;
             ImGui::PopID();
         }
@@ -333,17 +298,17 @@ private:
         ImGui::SetNextItemWidth(-1.0F);
         InputString("##new id", s_.newId);
         if (ImGui::Button("Add")) {
-            if (OnRecord("item.add", s_.newId)) s_.selected = s_.newId;
+            if (OnRecord(op::kAdd, s_.newId)) s_.selected = s_.newId;
         }
         const ItemFields* selected = s_.database.Find(s_.selected);
         ImGui::BeginDisabled(selected == nullptr);
         ImGui::SameLine();
         if (ImGui::Button("Copy selected")) {
             const std::string from = s_.selected;
-            if (Call("item.add", ArgumentsOf([&](Json::Writer& writer) {
-                         writer.Key("id");
+            if (Call(op::kAdd, ArgumentsOf([&](Json::Writer& writer) {
+                         writer.Key(key::kId);
                          writer.String(s_.newId);
-                         writer.Key("from");
+                         writer.Key(key::kFrom);
                          writer.String(from);
                      }))) {
                 s_.selected = s_.newId;
@@ -357,10 +322,10 @@ private:
         ImGui::EndDisabled();
         if (ImGui::BeginPopupModal("remove", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::Text("Remove %s?", s_.selected.c_str());
-            ImGui::TextUnformatted("What else names its id (a scene, a merchant, a save) is not changed:");
+            ImGui::TextUnformatted("What else names its id is not changed:");
             ImGui::TextUnformatted("making the game's data without it is where that shows.");
             if (ImGui::Button("Remove")) {
-                OnRecord("item.remove", s_.selected);
+                OnRecord(op::kRemove, s_.selected);
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
@@ -395,16 +360,33 @@ private:
         return done;
     }
 
-    void TextField(const ItemFields& item, const char* name, const std::string& current, const bool multiline = false) {
-        const std::string label = item.id + "." + name;
-        Draft draft = DraftFor(label, current);
+    // A string field (name, description, caliber): applied when it lets go.
+    void TextField(const ItemFields& item, const Field field, std::string ItemFields::*text, const bool multiline = false) {
+        const std::string label = item.id + "." + std::string(Fields()[static_cast<std::size_t>(field)].name);
+        Draft draft = DraftFor(label, item.*text);
         ImGui::SetNextItemWidth(-1.0F);
         InputString(("##" + label).c_str(), draft.text, multiline);
-        if (Finished(draft)) Set(item.id, name, StringValue(draft.text));
+        if (Finished(draft)) Set(item, field, [&](ItemFields& copy) { copy.*text = draft.text; });
     }
 
-    void TripleField(const ItemFields& item, const char* name, const std::array<double, 3>& current, const bool color) {
-        const std::string label = item.id + "." + name;
+    void OptionalTextField(const ItemFields& item, const Field field, std::optional<std::string> ItemFields::*text,
+                           const bool multiline = false) {
+        const std::string label = item.id + "." + std::string(Fields()[static_cast<std::size_t>(field)].name);
+        if (bool has = (item.*text).has_value(); ImGui::Checkbox(("##has " + label).c_str(), &has)) {
+            Set(item, field, [&](ItemFields& copy) { copy.*text = has ? std::optional<std::string>("") : std::nullopt; });
+        }
+        if (!(item.*text)) return;
+        ImGui::SameLine();
+        Draft draft = DraftFor(label, *(item.*text));
+        ImGui::SetNextItemWidth(-1.0F);
+        InputString(("##" + label).c_str(), draft.text, multiline);
+        if (Finished(draft)) Set(item, field, [&](ItemFields& copy) { copy.*text = draft.text; });
+    }
+
+    // Three numbers (ground_size, color) edited as one value. Any number the document takes can be typed: the drag
+    // has no range of its own.
+    void TripleField(const ItemFields& item, const Field field, const Triple& current, const bool color) {
+        const std::string label = item.id + "." + std::string(Fields()[static_cast<std::size_t>(field)].name);
         Draft draft = DraftFor(label, {}, current);
         std::array<double, 3>& numbers = draft.numbers;
         if (color) {
@@ -414,12 +396,18 @@ private:
                 numbers = {rgb[0], rgb[1], rgb[2]};
             }
         } else {
-            constexpr double kLow = 0.0;
-            constexpr double kHigh = 100.0;
-            ImGui::DragScalarN(("##" + label).c_str(), ImGuiDataType_Double, numbers.data(), 3, 0.01F, &kLow, &kHigh,
+            ImGui::DragScalarN(("##" + label).c_str(), ImGuiDataType_Double, numbers.data(), 3, 0.01F, nullptr, nullptr,
                                "%.3f");
         }
-        if (Finished(draft)) Set(item.id, name, TripleValue(numbers));
+        if (Finished(draft)) {
+            Set(item, field, [&](ItemFields& copy) {
+                if (color) {
+                    copy.color = numbers;
+                } else {
+                    copy.groundSize = numbers;
+                }
+            });
+        }
     }
 
     void Record() {
@@ -433,32 +421,28 @@ private:
         ImGui::Text("%s", item.id.c_str());
         ImGui::SeparatorText("Text");
         ImGui::TextUnformatted("Name");
-        TextField(item, "name", item.name);
+        TextField(item, Field::Name, &ItemFields::name);
         ImGui::TextUnformatted("Description");
-        if (bool has = item.description.has_value(); ImGui::Checkbox("##has description", &has)) {
-            Set(item.id, "description", has ? StringValue("") : "null");
-        }
-        if (item.description) {
-            ImGui::SameLine();
-            TextField(item, "description", *item.description, true);
-        }
+        OptionalTextField(item, Field::Description, &ItemFields::description, true);
 
         ImGui::SeparatorText("Look");
         ImGui::TextUnformatted("Ground size (m)");
-        TripleField(item, "ground_size", item.groundSize, false);
+        TripleField(item, Field::GroundSize, item.groundSize, false);
         ImGui::TextUnformatted("Color");
         if (bool has = item.color.has_value(); ImGui::Checkbox("##has color", &has)) {
-            Set(item.id, "color", has ? TripleValue({1.0, 1.0, 1.0}) : "null");
+            Set(item, Field::Color, [&](ItemFields& copy) { copy.color = has ? std::optional<Triple>(Triple{1.0, 1.0, 1.0}) : std::nullopt; });
         }
         if (item.color) {
             ImGui::SameLine();
-            TripleField(item, "color", *item.color, true);
+            TripleField(item, Field::Color, *item.color, true);
         }
         Weapon(item);
 
         ImGui::SeparatorText("Numbers");
         ImGui::TextUnformatted("Stack");
-        if (bool has = item.stack.has_value(); ImGui::Checkbox("##has stack", &has)) Set(item.id, "stack", has ? "1" : "null");
+        if (bool has = item.stack.has_value(); ImGui::Checkbox("##has stack", &has)) {
+            Set(item, Field::Stack, [&](ItemFields& copy) { copy.stack = has ? std::optional<std::uint64_t>(1) : std::nullopt; });
+        }
         if (item.stack) {
             ImGui::SameLine();
             const std::string label = item.id + ".stack";
@@ -466,16 +450,19 @@ private:
             ImGui::SetNextItemWidth(160.0F);
             InputString(("##" + label).c_str(), draft.text);
             // The text is the value's JSON: what is not a whole number is refused by item.set.
-            if (Finished(draft)) Set(item.id, "stack", draft.text);
+            if (Finished(draft)) {
+                Call(op::kSet, ArgumentsOf([&](Json::Writer& writer) {
+                         writer.Key(key::kId);
+                         writer.String(item.id);
+                         writer.Key(key::kField);
+                         writer.String(Fields()[static_cast<std::size_t>(Field::Stack)].name);
+                         writer.Key(key::kValue);
+                         writer.String(draft.text);
+                     }));
+            }
         }
         ImGui::TextUnformatted("Caliber");
-        if (bool has = item.caliber.has_value(); ImGui::Checkbox("##has caliber", &has)) {
-            Set(item.id, "caliber", has ? StringValue("") : "null");
-        }
-        if (item.caliber) {
-            ImGui::SameLine();
-            TextField(item, "caliber", *item.caliber);
-        }
+        OptionalTextField(item, Field::Caliber, &ItemFields::caliber);
 
         Slots(item);
         Container(item);
@@ -491,7 +478,7 @@ private:
             if (!s_.database.Path().empty()) {
                 if (auto relative = ReferenceTo(s_.database.Path(), *item.weapon)) shown = *relative;
             }
-            if (Missing().contains(item.id)) {
+            if (Missing(item.id)) {
                 ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "%s (not found)", shown.c_str());
             } else {
                 ImGui::TextUnformatted(shown.c_str());
@@ -503,7 +490,7 @@ private:
         }
         if (item.weapon) {
             ImGui::SameLine();
-            if (ImGui::Button("No weapon")) Set(item.id, "weapon", "null");
+            if (ImGui::Button("No weapon")) Set(item, Field::Weapon, [](ItemFields& copy) { copy.weapon.reset(); });
         }
     }
 
@@ -515,26 +502,22 @@ private:
             Draft draft = DraftFor(label, item.slots[i]);
             ImGui::SetNextItemWidth(200.0F);
             InputString("##slot", draft.text);
-            if (Finished(draft)) {
-                std::vector<std::string> slots = item.slots;
-                slots[i] = draft.text;
-                Set(item.id, "slots", SlotsValue(slots));
-            }
+            if (Finished(draft)) Set(item, Field::Slots, [&](ItemFields& copy) { copy.slots[i] = draft.text; });
             ListButtons(item.id, "slots", i, item.slots.size());
             ImGui::PopID();
         }
         ImGui::SetNextItemWidth(200.0F);
         InputString("##new slot", s_.newSlot);
         ImGui::SameLine();
-        if (ImGui::Button("Add slot")) {
-            Element("item.insert_element", item.id, "slots", item.slots.size(), std::nullopt, StringValue(s_.newSlot));
-        }
+        if (ImGui::Button("Add slot")) Set(item, Field::Slots, [&](ItemFields& copy) { copy.slots.push_back(s_.newSlot); });
     }
 
     void Container(const ItemFields& item) {
         ImGui::SeparatorText("Container");
         if (bool has = item.container.has_value(); ImGui::Checkbox("It holds other items", &has)) {
-            Set(item.id, "container", has ? "[]" : "null");
+            Set(item, Field::Container, [&](ItemFields& copy) {
+                copy.container = has ? std::optional<std::vector<ContainerSlot>>(std::in_place) : std::nullopt;
+            });
         }
         if (!item.container) return;
         const std::vector<ContainerSlot>& container = *item.container;
@@ -546,9 +529,10 @@ private:
                 ImGui::SetNextItemWidth(160.0F);
                 InputString(kind ? "##kind" : "##name", draft.text);
                 if (Finished(draft)) {
-                    std::vector<ContainerSlot> changed = container;
-                    (kind ? changed[i].kind : changed[i].name) = draft.text;
-                    Set(item.id, "container", ContainerValue(changed));
+                    Set(item, Field::Container, [&](ItemFields& copy) {
+                        ContainerSlot& slot = (*copy.container)[i];
+                        (kind ? slot.kind : slot.name) = draft.text;
+                    });
                 }
                 ImGui::SameLine();
             }
@@ -556,10 +540,9 @@ private:
             ImGui::PopID();
         }
         if (ImGui::Button("Add container slot")) {
-            const std::string element = ContainerValue({ContainerSlot{"slot_" + std::to_string(container.size() + 1), "pocket"}});
-            // The one element of the array written above.
-            Element("item.insert_element", item.id, "container", container.size(), std::nullopt,
-                    element.substr(1, element.size() - 2));
+            Set(item, Field::Container, [&](ItemFields& copy) {
+                copy.container->push_back(ContainerSlot{"slot_" + std::to_string(container.size() + 1), {}});
+            });
         }
     }
 
@@ -567,14 +550,14 @@ private:
     void ListButtons(const std::string& id, const std::string_view field, const std::size_t index, const std::size_t size) {
         ImGui::SameLine();
         ImGui::BeginDisabled(index == 0);
-        if (ImGui::ArrowButton("##up", ImGuiDir_Up)) Element("item.move_element", id, field, index, index - 1);
+        if (ImGui::ArrowButton("##up", ImGuiDir_Up)) Element(op::kMoveElement, id, field, index, index - 1);
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(index + 1 >= size);
-        if (ImGui::ArrowButton("##down", ImGuiDir_Down)) Element("item.move_element", id, field, index, index + 1);
+        if (ImGui::ArrowButton("##down", ImGuiDir_Down)) Element(op::kMoveElement, id, field, index, index + 1);
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::SmallButton("x")) Element("item.remove_element", id, field, index);
+        if (ImGui::SmallButton("x")) Element(op::kRemoveElement, id, field, index);
     }
 
     EditorState& s_;
@@ -610,6 +593,11 @@ K::SystemOptions InUpdate(std::string name) {
 
 } // namespace
 
+ItemDatabase* gui::DatabaseOf(K::World& world) {
+    EditorState* state = world.ResourceMut<EditorState>();
+    return state != nullptr ? &state->database : nullptr;
+}
+
 O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
     TW::ToolProductOptions toolWindow;
     toolWindow.name = "item_editor";
@@ -629,7 +617,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             EditorState state;
             if (!file.empty()) {
                 if (const auto arguments = PathArgument(file); arguments) {
-                    auto opened = state.operations.CallText(state.database, "item.open", *arguments);
+                    auto opened = state.operations.CallText(state.database, op::kOpen, *arguments);
                     if (!opened) {
                         state.status = "Refused: " + Base::Describe(opened.error());
                     } else if (!*opened) {

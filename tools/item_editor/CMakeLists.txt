@@ -28,6 +28,8 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # the render World. The library has no backend; the executable carries sdl_window and sdl_gpu, the GUI test none
     # (tests/item_editor).
     add_library(gyo_item_editor_gui STATIC src/gui/EditorWindow.cpp)
+    # src/gui/EditorAccess.hpp, which the GUI test includes too.
+    target_include_directories(gyo_item_editor_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(gyo_item_editor_gui
         PUBLIC gyo_item_editor_core GYO::Orchestration
         PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel GYO::Window)

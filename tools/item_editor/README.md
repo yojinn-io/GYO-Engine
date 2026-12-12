@@ -31,8 +31,8 @@ gyo_item_editor items.item_db.json     # a document (a path ending in .json)
 - **Records** (left): each record's id and name; a record whose weapon file is
   not there is marked. Add a record (a plain one, or a copy of the one
   selected), move it up or down, or remove it. Removing asks first: what else
-  names its id (a scene, a merchant, a save) is not changed, and making the
-  game's data without it is where that shows.
+  names its id is not changed, and making the game's data without it is where
+  that shows.
 - **Record** (right): name and description; ground size, color and the weapon
   file (chosen in a dialog, shown relative to the document); stack and
   caliber; the slots it fits; whether it holds other items, and its container
@@ -83,8 +83,10 @@ gyo_item_editor items.item_db.json     # a document (a path ending in .json)
 - `id`, `name`, `slots` and `ground_size` are required; the others are not.
   Ids are not empty and appear once.
 - `weapon` is relative to the document's folder, with `/`; a folder moved with
-  its files still opens. Absolute paths and `\` are refused. A weapon file that
-  is not there is told, not refused.
+  its files still opens. Each file has one way to be written: absolute paths,
+  `\`, empty or `.` names, and `..` after a name are refused, and so are `..`
+  that go above the root. These are the model viewer's rules for its
+  documents. A weapon file that is not there is told, not refused.
 - `color` is three numbers from 0 to 1; `ground_size` three finite numbers;
   `stack` a whole number not below 0. `container` may be empty (the item holds
   things, none fit yet).
@@ -105,11 +107,13 @@ gyo_item_editor remove items.item_db.json rifle_ammo
 ```
 
 - `info` lists the records and the files the document names that are not
-  there; `roundtrip` reads the document, writes it again in memory and says
-  whether the text comes back byte for byte. Both only read.
+  there; `roundtrip` reads the document and writes it again in memory: done
+  when the text comes back byte for byte, exit status 4 when it does not.
+  Both only read.
 - `set`, `add` and `remove` open the document, make the one change and save
   it. A value is JSON: `90`, `'"Nails"'` (a string in quotes),
   `'[0.2, 0.1, 0.1]'`, `null` to remove a field that is not required.
 
 Exit status: 0 done, 2 usage, 3 a file could not be read or written, 4 an
-invalid document, value or path, or the file changed on disk.
+invalid document, value or path, a document `roundtrip` does not write back
+byte for byte, or the file changed on disk.

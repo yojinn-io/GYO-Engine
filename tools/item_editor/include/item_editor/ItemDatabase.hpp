@@ -18,6 +18,13 @@
 // relative to itself (References.hpp).
 namespace item_editor {
 
+// A file a record names that is not there (or whose being there cannot be told).
+struct MissingFile final {
+    std::string id;   // the record
+    std::string path; // absolute
+    friend bool operator==(const MissingFile&, const MissingFile&) = default;
+};
+
 class ItemDatabase final {
 public:
     // A database with no record and no file yet.
@@ -34,14 +41,14 @@ public:
     [[nodiscard]] const ItemFields* Find(std::string_view id) const noexcept;
 
     // Sets a field of the record of that id (Fields names them): one step to undo when the value changes; false when
-    // it was already that. A weapon's path is made absolute (relative to the working folder). UnknownItem,
-    // UnknownField, or SetField's InvalidValue; nothing changes then.
+    // it was already that. A weapon's path is held as NormalPath gives it: an absolute one as it names the file, a
+    // relative one as the document's file names it (ResolveReference; InvalidReference when the database has no file
+    // yet, or as ResolveReference refuses it). UnknownItem, UnknownField, or SetField's InvalidValue; nothing changes
+    // then.
     [[nodiscard]] Result<bool> Set(std::string_view id, std::string_view field, GYO::Engine::Json::Value value);
 
-    // A list field (slots, container) changed by one element: element inserted before index (index == the size: at
-    // the end), the element at index removed, or the element at from moved to stand at to. One step, as Set;
-    // UnknownField when the field is not a list, InvalidValue when an index is out of it or the element is not one the
-    // field takes. Inserting into a container the record has not makes it.
+    // A list field (slots, container) of the record of that id changed by one element (ItemRecord.hpp's
+    // InsertElement, RemoveElement, MoveElement). One step, as Set; UnknownItem, UnknownField, or their errors.
     [[nodiscard]] Result<bool> InsertElement(std::string_view id, std::string_view field, std::size_t index,
                                              GYO::Engine::Json::Value element);
     [[nodiscard]] Result<bool> RemoveElement(std::string_view id, std::string_view field, std::size_t index);
@@ -52,8 +59,8 @@ public:
     // from names none.
     [[nodiscard]] Result<void> AddItem(std::string_view id, std::optional<std::string_view> from = std::nullopt);
 
-    // Takes the record of that id out. One step. UnknownItem. What else names the id (a scene, a merchant, a save) is
-    // not looked at: it is not in the document.
+    // Takes the record of that id out. One step. UnknownItem. What else names the id is not looked at: it is not in
+    // the document.
     [[nodiscard]] Result<void> RemoveItem(std::string_view id);
 
     // Moves the record of that id to stand at index. One step when it moves; false when it is there already.
@@ -69,16 +76,18 @@ public:
     // Whether the records differ from the file (a database never saved: whether it has any).
     [[nodiscard]] bool Unsaved() const noexcept;
 
-    // The files the records name that are not there, as "<id>: <path>" (absolute). They do not stop saving: a file
-    // may come later; making the game's data from the document refuses them.
-    [[nodiscard]] std::vector<std::string> MissingFiles() const;
+    // The files the records name that are not there, in the records' order, as they were looked at after the last
+    // change (open, edit, undo, redo). They do not stop saving: a file may come later; making the game's data from
+    // the document refuses them.
+    [[nodiscard]] const std::vector<MissingFile>& MissingFiles() const noexcept { return missing_; }
 
     // Writes the document to its file. InvalidDocument when it has none yet; ChangedOnDisk when the file is no longer
     // what was opened or last saved (nothing written); else as SaveAs.
     [[nodiscard]] Result<void> Save();
     // Writes the document to path, which is then its file: each weapon written relative to it. InvalidReference when a
     // weapon has no relative path from there (another drive); InvalidDocument when ItemDocumentText refuses the
-    // records; ReadFailed, WriteFailed. Nothing changes on failure.
+    // records; ReadFailed, WriteFailed; nothing changes then. ReadFailed when the file was written but its stamp could
+    // not be read: path is its file and nothing is unsaved, but the next Save is refused as ChangedOnDisk.
     [[nodiscard]] Result<void> SaveAs(const std::string& path);
 
 private:
@@ -88,9 +97,11 @@ private:
     // A new step: the records after it (the steps taken back are dropped).
     void Step(Records records);
     [[nodiscard]] Result<bool> SetFields(std::size_t index, ItemFields fields);
-    // The list field's elements as compact JSON; UnknownItem, UnknownField.
-    [[nodiscard]] Result<std::vector<std::string>> ListOf(std::string_view id, std::string_view field) const;
-    [[nodiscard]] Result<bool> SetList(std::string_view id, std::string_view field, const std::vector<std::string>& elements);
+    // The record of id changed by change(ItemFields&, Field): one step when it changes. UnknownItem, UnknownField.
+    template <class Change>
+    [[nodiscard]] Result<bool> ChangeRecord(std::string_view id, std::string_view field, Change&& change);
+    // What follows from the records after each change: the files not found.
+    void Refresh();
 
     std::string path_;
     GYO::Engine::IO::Helpers::FileStamp stamp_{};
@@ -98,6 +109,7 @@ private:
     // The records after each step, the first as opened (a memento a step): states_[done_] is now.
     std::vector<Records> states_{Records{}};
     std::size_t done_ = 0;
+    std::vector<MissingFile> missing_;
 };
 
 } // namespace item_editor

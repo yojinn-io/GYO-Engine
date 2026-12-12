@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration section 16.6 (revision 2). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window, the operation table's wiring and the command line have no mutant here: they call the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration section 16.6 (revision 2). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window and the command line have no mutant here: they call the operations and the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
  "mutants": [
   {
    "id": "item-db-version",
@@ -60,17 +60,17 @@
   },
   {
    "id": "item-db-path-absolute",
-   "what": "a weapon path from the root (/…) is taken; only a drive letter is refused",
+   "what": "a weapon path written absolute (from the root, or with a drive) is taken",
    "guards": [
     "item-editor-declaration IE-2′",
     "item-editor-declaration 16.4"
    ],
    "file": "tools/item_editor/src/References.cpp",
    "find": "if (reference.front() == '/' || drive)",
-   "replace": "if (drive)",
+   "replace": "if (false && (reference.front() == '/' || drive))",
    "target": "gyo_item_editor_tests",
    "cases": "a document is refused for what it must keep on its own*",
-   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weapon\": \"/weapons/w\\.json\""
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weapon\": \"C:/weapons/w\\.json\""
   },
   {
    "id": "item-db-path-backslash",
@@ -85,6 +85,102 @@
    "target": "gyo_item_editor_tests",
    "cases": "a document is refused for what it must keep on its own*",
    "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weapon\": \"\\.\\.\\\\\\\\weapons"
+  },
+  {
+   "id": "item-db-path-dot-kept",
+   "what": "a weapon path with a '.' name (./weapons/w.json) is taken: one file, two ways to write it",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/References.cpp",
+   "find": "if (name.empty() || name == \".\") return",
+   "replace": "if (false) return",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weapon\": \"\\./weapons/w\\.json\""
+  },
+  {
+   "id": "item-db-path-inner-up-kept",
+   "what": "a weapon path with '..' after a name (weapons/../w.json) is taken",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/References.cpp",
+   "find": "} else if (!leading) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weapon\": \"weapons/\\.\\./w\\.json\""
+  },
+  {
+   "id": "item-db-path-above-root",
+   "what": "a weapon path whose '..' go above the root of the drive is opened",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/References.cpp",
+   "find": "if (up > path->names.size()) return",
+   "replace": "if (false) return",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document whose weapon goes above the root of its drive is refused",
+   "expect": "REQUIRE_FALSE\\( opened\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-path-not-normal",
+   "what": "an absolute weapon path is held as given, with its . and ..: the same file set again is a change",
+   "guards": [
+    "item-editor-declaration IE-3′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "held = NormalPath(*after.weapon);",
+   "replace": "held = *after.weapon;",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon is one path however it is named: relative to the database's file\\, or absolute with . and ..",
+   "expect": "CHECK_FALSE\\( Set\\(database, \"nailer_v2\", \"weapon\", \"\\\\\"\" \\+ walked \\+ \"\\\\\"\"\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-weapon-relative-to-cwd",
+   "what": "a relative weapon path is taken relative to the working folder, not the document",
+   "guards": [
+    "item-editor-declaration IE-3′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "held = ResolveReference(path_, *after.weapon);",
+   "replace": "held = NormalPath(*after.weapon);",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon is one path however it is named: relative to the database's file\\, or absolute with . and ..",
+   "expect": "CHECK\\( database\\.Find\\(\"patchwood_ak\"\\)->weapon == held \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-missing-not-refreshed",
+   "what": "the files not found are not looked at again after a change",
+   "guards": [
+    "item-editor-declaration IE-3′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    ++done_;\n    Refresh();\n}\n\nvoid ItemDatabase::Refresh",
+   "replace": "    ++done_;\n}\n\nvoid ItemDatabase::Refresh",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon is one path however it is named: relative to the database's file\\, or absolute with . and ..",
+   "expect": "CHECK\\( database\\.MissingFiles\\(\\)\\.empty\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-roundtrip-layout-accepted",
+   "what": "roundtrip is done when the text written again differs from the file",
+   "guards": [
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "if (*written != *text) {",
+   "replace": "if (false) {",
+   "target": "gyo_item_editor_tests",
+   "cases": "info and roundtrip only read the document",
+   "expect": "REQUIRE_FALSE\\( called->has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: name := item\\.roundtrip"
   },
   {
    "id": "item-db-missing-weapon-refused",

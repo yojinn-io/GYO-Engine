@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "AssertTestSupport.hpp"
+#include "gui/EditorAccess.hpp"
 #include "item_editor/Gui.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -149,6 +150,25 @@ TEST_CASE("A close request closes the window when nothing is unsaved") {
         Frames(*product, 1);
         CHECK(Closing(*product));
     }
+}
+
+TEST_CASE("A close request with changes not saved asks instead of closing") {
+    auto product = Make(kDocument);
+    Frames(*product, 2);
+    item_editor::ItemDatabase* database = item_editor::gui::DatabaseOf(product->World("Document").GetWorld());
+    REQUIRE(database != nullptr);
+    REQUIRE(database->AddItem("rock").has_value());
+    const std::size_t before = uiVertices;
+    closesToSend = 1;
+    Frames(*product, 2);
+    CHECK_FALSE(Closing(*product));
+    // The prompt is drawn over the window.
+    CHECK(uiVertices > before);
+    // Undone, nothing is unsaved: the next request closes.
+    CHECK(database->Undo());
+    closesToSend = 1;
+    Frames(*product, 2);
+    CHECK(Closing(*product));
 }
 
 TEST_CASE("A document that does not open is drawn without a Programmer Error") {

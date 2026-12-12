@@ -2,8 +2,6 @@
 
 #include "item_editor/References.hpp"
 
-#include "FieldWriting.hpp"
-
 #include "engine/json/Writer.hpp"
 
 #include <algorithm>
@@ -32,24 +30,6 @@ std::string At(const std::size_t index, const std::string_view member) {
 Error PlacedWeapon(Error error, const std::size_t index) {
     error.detail = At(index, "weapon") + ": " + error.detail;
     return error;
-}
-
-// The record's value of field written as JSON and read back by SetField: the record's own rules on its values.
-Result<void> CheckValue(const ItemFields& fields, const Field field) {
-    std::string text;
-    Json::Writer writer(text);
-    detail::WriteField(writer, fields, field);
-    if (auto done = writer.Finish(); !done) {
-        return Base::Err(Error::Make(ErrorCode::InvalidValue, "cannot be written as JSON",
-                                     Base::CauseDetail(done.error(), Fields()[static_cast<std::size_t>(field)].name)));
-    }
-    const auto document = Json::Parse(text);
-    if (!document) {
-        return Base::Err(Error::Make(ErrorCode::InvalidValue, "does not read back",
-                                     std::string(Fields()[static_cast<std::size_t>(field)].name)));
-    }
-    ItemFields copy = fields;
-    return SetField(copy, field, document->Root());
 }
 
 Result<ItemFields> ReadRecord(const Json::Value value, const std::size_t index) {
@@ -89,8 +69,8 @@ Result<void> CheckItemDocument(const std::span<const ItemFields> items) {
         if (fields.id.empty()) return Base::Err(Invalid("an empty id", At(index, "id")));
         if (!ids.insert(fields.id).second) return Base::Err(Invalid("another record has the id '" + fields.id + "'", At(index, "id")));
         for (const FieldInfo& info : Fields()) {
-            if (!detail::HasField(fields, info.field)) continue;
-            if (auto checked = CheckValue(fields, info.field); !checked) {
+            if (!HasField(fields, info.field)) continue;
+            if (auto checked = CheckField(fields, info.field); !checked) {
                 return Base::Err(Invalid(checked.error().message, At(index, checked.error().detail)));
             }
         }
@@ -117,9 +97,9 @@ Result<std::string> ItemDocumentText(const std::span<const ItemFields> items) {
         writer.Key("id");
         writer.String(fields.id);
         for (const FieldInfo& info : Fields()) {
-            if (!detail::HasField(fields, info.field)) continue;
+            if (!HasField(fields, info.field)) continue;
             writer.Key(info.name);
-            detail::WriteField(writer, fields, info.field);
+            WriteField(writer, fields, info.field);
         }
         writer.EndObject();
     }

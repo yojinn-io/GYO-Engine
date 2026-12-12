@@ -5,8 +5,6 @@
 
 #include "FileAccess.hpp"
 
-#include "engine/base/Assert.hpp"
-#include "engine/json/Writer.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -26,10 +24,6 @@ Error NoField(const std::string_view field) {
     return Error::Make(ErrorCode::UnknownField, "no field of that name", std::string(field));
 }
 
-Error OutOfList(const std::string_view field) {
-    return Error::Make(ErrorCode::InvalidValue, "the index is out of the list", std::string(field));
-}
-
 // Every weapon through convert; the first error stops it.
 template <class Convert>
 Result<std::vector<ItemFields>> WithWeapons(std::vector<ItemFields> items, Convert&& convert) {
@@ -42,13 +36,11 @@ Result<std::vector<ItemFields>> WithWeapons(std::vector<ItemFields> items, Conve
     return items;
 }
 
-std::string Compact(const Json::Value value) {
-    std::string text;
-    Json::Writer writer(text);
-    Json::WriteValue(writer, value);
-    const auto done = writer.Finish();
-    GYO_ASSERT(done.has_value()); // a value of a parsed document
-    return text;
+// Whether the path names a file of this machine as it stands (a root, a drive or a share), not one relative to a
+// document.
+bool IsAbsolute(const std::string_view path) noexcept {
+    const bool drive = path.size() >= 2 && path[1] == ':';
+    return drive || path.starts_with('/') || path.starts_with('\\');
 }
 
 } // namespace
@@ -72,6 +64,7 @@ Result<ItemDatabase> ItemDatabase::Open(const std::string& path) {
     database.stamp_ = *stamp;
     database.saved_ = *absolute;
     database.states_ = {std::move(absolute).value()};
+    database.Refresh();
     return database;
 }
 
@@ -85,6 +78,16 @@ void ItemDatabase::Step(Records records) {
     states_.resize(done_ + 1);
     states_.push_back(std::move(records));
     ++done_;
+    Refresh();
+}
+
+void ItemDatabase::Refresh() {
+    missing_.clear();
+    for (const ItemFields& fields : Now()) {
+        if (!fields.weapon) continue;
+        const auto there = detail::Exists(*fields.weapon);
+        if (!there || !*there) missing_.push_back(MissingFile{fields.id, *fields.weapon});
+    }
 }
 
 Result<bool> ItemDatabase::SetFields(const std::size_t index, ItemFields fields) {
@@ -103,70 +106,48 @@ Result<bool> ItemDatabase::Set(const std::string_view id, const std::string_view
     ItemFields after = *current;
     if (auto set = SetField(after, info->field, value); !set) return Base::Err(std::move(set).error());
     if (info->field == Field::Weapon && after.weapon) {
-        auto absolute = Absolute(*after.weapon);
-        if (!absolute) return Base::Err(std::move(absolute).error());
-        after.weapon = std::move(absolute).value();
+        Result<std::string> held = Base::Err(Error::Make(ErrorCode::InvalidReference,
+                                                         "a relative path names a file only once the database has a file",
+                                                         *after.weapon));
+        if (IsAbsolute(*after.weapon)) {
+            held = NormalPath(*after.weapon);
+        } else if (!path_.empty()) {
+            held = ResolveReference(path_, *after.weapon);
+        }
+        if (!held) return Base::Err(std::move(held).error());
+        after.weapon = std::move(held).value();
     }
     return SetFields(static_cast<std::size_t>(current - Now().data()), std::move(after));
 }
 
-Result<std::vector<std::string>> ItemDatabase::ListOf(const std::string_view id, const std::string_view field) const {
-    const ItemFields* fields = Find(id);
-    if (fields == nullptr) return Base::Err(NoItem(id));
+template <class Change>
+Result<bool> ItemDatabase::ChangeRecord(const std::string_view id, const std::string_view field, Change&& change) {
+    const ItemFields* current = Find(id);
+    if (current == nullptr) return Base::Err(NoItem(id));
     const FieldInfo* info = FindField(field);
-    if (info == nullptr || (info->field != Field::Slots && info->field != Field::Container)) return Base::Err(NoField(field));
-    const auto document = Json::Parse(FieldText(*fields, info->field));
-    GYO_ASSERT(document.has_value()); // FieldText writes JSON
-    std::vector<std::string> elements;
-    const auto array = document->Root().AsArray();
-    if (!array) return elements; // null: no container yet
-    for (const Json::Value element : *array) elements.push_back(Compact(element));
-    return elements;
-}
-
-Result<bool> ItemDatabase::SetList(const std::string_view id, const std::string_view field,
-                                   const std::vector<std::string>& elements) {
-    std::string text = "[";
-    for (std::size_t index = 0; index < elements.size(); ++index) text += (index > 0 ? "," : "") + elements[index];
-    text += "]";
-    const auto document = Json::Parse(text);
-    GYO_ASSERT(document.has_value()); // compact JSON values joined
-    return Set(id, field, document->Root());
+    if (info == nullptr) return Base::Err(NoField(field));
+    ItemFields after = *current;
+    if (auto changed = change(after, info->field); !changed) return Base::Err(std::move(changed).error());
+    return SetFields(static_cast<std::size_t>(current - Now().data()), std::move(after));
 }
 
 Result<bool> ItemDatabase::InsertElement(const std::string_view id, const std::string_view field, const std::size_t index,
                                          const Json::Value element) {
-    auto elements = ListOf(id, field);
-    if (!elements) return Base::Err(std::move(elements).error());
-    if (index > elements->size()) return Base::Err(OutOfList(field));
-    std::string compact;
-    Json::Writer writer(compact);
-    Json::WriteValue(writer, element);
-    if (auto done = writer.Finish(); !done) {
-        return Base::Err(Error::Make(ErrorCode::InvalidValue, "the element cannot be written as JSON",
-                                     Base::CauseDetail(done.error(), field)));
-    }
-    elements->insert(elements->begin() + static_cast<std::ptrdiff_t>(index), std::move(compact));
-    return SetList(id, field, *elements);
+    return ChangeRecord(id, field, [&](ItemFields& fields, const Field which) {
+        return item_editor::InsertElement(fields, which, index, element);
+    });
 }
 
 Result<bool> ItemDatabase::RemoveElement(const std::string_view id, const std::string_view field, const std::size_t index) {
-    auto elements = ListOf(id, field);
-    if (!elements) return Base::Err(std::move(elements).error());
-    if (index >= elements->size()) return Base::Err(OutOfList(field));
-    elements->erase(elements->begin() + static_cast<std::ptrdiff_t>(index));
-    return SetList(id, field, *elements);
+    return ChangeRecord(id, field,
+                        [&](ItemFields& fields, const Field which) { return item_editor::RemoveElement(fields, which, index); });
 }
 
 Result<bool> ItemDatabase::MoveElement(const std::string_view id, const std::string_view field, const std::size_t from,
                                        const std::size_t to) {
-    auto elements = ListOf(id, field);
-    if (!elements) return Base::Err(std::move(elements).error());
-    if (from >= elements->size() || to >= elements->size()) return Base::Err(OutOfList(field));
-    std::string moved = std::move((*elements)[from]);
-    elements->erase(elements->begin() + static_cast<std::ptrdiff_t>(from));
-    elements->insert(elements->begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
-    return SetList(id, field, *elements);
+    return ChangeRecord(id, field, [&](ItemFields& fields, const Field which) {
+        return item_editor::MoveElement(fields, which, from, to);
+    });
 }
 
 Result<void> ItemDatabase::AddItem(const std::string_view id, const std::optional<std::string_view> from) {
@@ -217,27 +198,19 @@ Result<bool> ItemDatabase::MoveItem(const std::string_view id, const std::size_t
 bool ItemDatabase::Undo() {
     if (!CanUndo()) return false;
     --done_;
+    Refresh();
     return true;
 }
 
 bool ItemDatabase::Redo() {
     if (!CanRedo()) return false;
     ++done_;
+    Refresh();
     return true;
 }
 
 bool ItemDatabase::Unsaved() const noexcept {
     return Now() != saved_;
-}
-
-std::vector<std::string> ItemDatabase::MissingFiles() const {
-    std::vector<std::string> missing;
-    for (const ItemFields& fields : Now()) {
-        if (!fields.weapon) continue;
-        const auto there = detail::Exists(*fields.weapon);
-        if (!there || !*there) missing.push_back(fields.id + ": " + *fields.weapon);
-    }
-    return missing;
 }
 
 Result<void> ItemDatabase::Save() {
@@ -258,11 +231,12 @@ Result<void> ItemDatabase::SaveAs(const std::string& path) {
     auto text = ItemDocumentText(*relative);
     if (!text) return Base::Err(std::move(text).error());
     if (auto written = detail::WriteTextReplacing(path, *text); !written) return Base::Err(std::move(written).error());
+    // The file is written: it is the database's file from here, whether its stamp reads or not.
+    path_ = path;
+    saved_ = Now();
     auto stamp = detail::StampOf(path);
     if (!stamp) return Base::Err(std::move(stamp).error());
-    path_ = path;
     stamp_ = *stamp;
-    saved_ = Now();
     return {};
 }
 
