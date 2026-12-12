@@ -1,11 +1,12 @@
 # The audio editor's command line: WAV reading, resampling and quantizing (conversion), trim and gain (edit), the
 # registration in a content root (registration, export) and the commands. The converted clip is read back by the audio
-# Module's sound loader, the catalogs by asset's ReadContent.
+# Module's sound loader, the catalogs by asset's ReadContent. The operations (shell) are called as the window and
+# the command line call them.
 set(_gyo_audio_editor_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 add_executable(gyo_audio_editor_tests
-    ConversionTests.cpp EditTests.cpp EditorTests.cpp ExportTests.cpp PreviewTests.cpp ProjectTests.cpp
-    RegistrationTests.cpp TestMain.cpp)
+    ConversionTests.cpp EditTests.cpp EditorTests.cpp ExportTests.cpp OperationsTests.cpp PreviewTests.cpp
+    ProjectTests.cpp RegistrationTests.cpp TestMain.cpp)
 target_link_libraries(gyo_audio_editor_tests PRIVATE
     gyo_audio_editor_core GYO::Audio GYO::Asset GYO::Json GYO::Window doctest::doctest)
 target_compile_definitions(gyo_audio_editor_tests PRIVATE

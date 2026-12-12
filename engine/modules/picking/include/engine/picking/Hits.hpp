@@ -26,6 +26,7 @@ struct HitData final {
 
 // How an entity takes part (Bevy's Pickable, lib.rs:199). An entity without it is hoverable and blocks (PK-3).
 struct Pickable final {
+    static constexpr bool kInSummary = false;
     bool blocksLower = true;
     bool hoverable = true;
 };
