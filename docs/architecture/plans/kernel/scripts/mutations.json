@@ -9455,6 +9455,20 @@
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-write\\-number\\]"
+    },
+    {
+      "id": "we-seq-per-stamp",
+      "what": "W-11: a cell takes a new write number only when its stamp moves (one per System call, as the stamp): a second write in the same call keeps the number (v8-arch-gyo2-diff-write-detection)",
+      "guards": [
+        "kernel spec W-11",
+        "kernel DI-KS 39"
+      ],
+      "file": "engine/ecs/kernel/include/engine/kernel/detail/Storage.hpp",
+      "find": "    changed = stamp;\n    written = ++column.writeSeq;",
+      "replace": "    if (changed != stamp) written = ++column.writeSeq;\n    changed = stamp;",
+      "target": "gyo_kernel_tests",
+      "cases": "W-11:*",
+      "expect": "\\[we\\-seq\\-mut\\]"
     }
   ]
 }

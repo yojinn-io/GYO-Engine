@@ -131,6 +131,12 @@ struct Script {
     std::map<std::uint64_t, int> burst;
     // Ticks with a direct write followed by an operation ApplyDiff refuses (T21).
     std::set<std::uint64_t> refusedAfterDirect;
+    // T22 (v8-arch-gyo2-diff-write-detection): ticks the recording System writes a Trail without ApplyDiff in the
+    // same call as ApplyDiff, by SameCall form.
+    std::map<std::uint64_t, int> sameCall;
+    // T22e: the tick the first Trail is taken off and put back at one sync point, its Remove observer recording
+    // through ApplyDiff and its Add observer writing directly.
+    std::uint64_t swapWithObserversAt = 0;
     // T19: the first Trail is taken off and put back in one tick; taken off at one tick and put back at the next.
     std::set<std::uint64_t> removeAndAdd;
     std::set<std::uint64_t> removeOnly;
@@ -159,6 +165,26 @@ std::map<std::uint64_t, std::map<K::EntityId, Trail>>& ServerTrails() {
 constexpr K::EntityId kPlacedTrail = 900'101;
 
 bool Writing(const W::Tick& tick) { return tick.value >= 1 && tick.value <= Scripted().lastTick; }
+
+// T22: the ways the recording System writes a Trail without ApplyDiff in the same call.
+enum SameCall : int {
+    AfterEntry = 1,          // T22a: ApplyDiff, then a direct write
+    BetweenEntries = 2,      // T22b: ApplyDiff, a direct write, ApplyDiff
+    RefBetweenEntries = 3,   // T22c: ApplyDiff, a reference taken, ApplyDiff, a write through the reference
+    RefBeforeEntry = 4,      // T22d: a reference taken, ApplyDiff, a write through the reference
+    MutableReadAfterEntry = 6,  // T22f: ApplyDiff, then a read through the non-const -> (taking it for writing)
+};
+
+// T22e: set by the server's ReshapeTrails for the sync point its commands are applied at, so the observers act at
+// the server only (an observer has no run condition).
+struct ObserverSwap {
+    bool remove = false;
+    bool add = false;
+};
+ObserverSwap& Swap() {
+    static ObserverSwap swap;
+    return swap;
+}
 
 K::SystemResult SpawnTrails(K::Res<W::Tick> tick, K::Spawn<K::Bundle<Trail>> spawn) {
     if (tick->value != 1) return {};
@@ -196,6 +222,42 @@ K::SystemResult WriteTrails(K::Res<W::Tick> tick, K::Query<K::Write<Trail>> trai
             CHECK_FALSE(apply(Trail::Diff{Trail::Diff::Op::PopFront, 100}));
             continue;
         }
+        if (const auto same = script.sameCall.find(t); same != script.sameCall.end()) {
+            const Trail::Diff push{Trail::Diff::Op::Push, static_cast<std::int32_t>(t * 10) + index};
+            switch (same->second) {
+            case AfterEntry:
+                (void)apply(push);
+                trails.GetMut<Trail>(id)->items.push_back(-555);
+                break;
+            case BetweenEntries:
+                (void)apply(push);
+                trails.GetMut<Trail>(id)->items.push_back(-555);
+                (void)apply(Trail::Diff{Trail::Diff::Op::Push, 4242});
+                break;
+            case RefBetweenEntries: {
+                (void)apply(push);
+                Trail& held = *trails.GetMut<Trail>(id);
+                (void)apply(Trail::Diff{Trail::Diff::Op::Push, 4242});
+                held.items.push_back(-555);
+                break;
+            }
+            case RefBeforeEntry: {
+                Trail& held = *trails.GetMut<Trail>(id);
+                (void)apply(push);
+                held.items.push_back(-555);
+                break;
+            }
+            case MutableReadAfterEntry: {
+                (void)apply(push);
+                K::Mut<Trail> trail = trails.GetMut<Trail>(id);
+                CHECK(!trail->items.empty());  // a read, through the non-const ->
+                break;
+            }
+            default: FAIL("unknown SameCall form " << same->second);
+            }
+            ++index;
+            continue;
+        }
         (void)apply(Trail::Diff{Trail::Diff::Op::Push, static_cast<std::int32_t>(t * 10) + index});
         if (t % 10 == 0) (void)apply(Trail::Diff{Trail::Diff::Op::PopFront, 2});
         if (t % 7 == 0) (void)apply(Trail::Diff{Trail::Diff::Op::Set, 0, -static_cast<std::int32_t>(t)});
@@ -222,6 +284,27 @@ K::SystemResult ReshapeTrails(K::Res<W::Tick> tick, K::Query<K::Read<Trail>> tra
         commands.Insert(first, Trail{{static_cast<std::int32_t>(t), 19}});
     }
     if (script.removeOnly.count(t) != 0) commands.Remove<Trail>(first);
+    if (t == script.swapWithObserversAt) {
+        Swap() = ObserverSwap{true, true};
+        commands.Remove<Trail>(first);
+        commands.Insert(first, Trail{{static_cast<std::int32_t>(t), 22}});
+    }
+    return {};
+}
+
+// T22e: the Trail about to go records one operation through ApplyDiff; the one put back is then written directly.
+K::SystemResult RecordOnRemove(K::On<K::Remove<Trail>> on, K::Query<K::Write<Trail>> trails,
+                               K::Query<K::Write<N::DiffHistory<Trail>>> histories) {
+    if (!Swap().remove) return {};
+    Swap().remove = false;
+    const K::EntityId id = *on.Target();
+    (void)N::ApplyDiff(trails.GetMut<Trail>(id), histories.GetMut<N::DiffHistory<Trail>>(id), Trail::Diff{Trail::Diff::Op::Push, 2201});
+    return {};
+}
+K::SystemResult WriteOnAdd(K::On<K::Add<Trail>> on, K::Query<K::Write<Trail>> trails) {
+    if (!Swap().add) return {};
+    Swap().add = false;
+    trails.GetMut<Trail>(*on.Target())->items.push_back(-2202);
     return {};
 }
 // The Trail taken off at removeOnly goes back on at addOnly (the entity no longer matches a Trail query).
@@ -337,6 +420,8 @@ void RegisterTrails(O::WorldSetup& s, const Options options) {
     r.AddSystem<&ReshapeTrails>(FixedAt("ReshapeTrails", {OrderName<"WriteTrails">{}}));
     r.AddSystem<&PutTrailBack>(FixedAt("PutTrailBack", {OrderName<"ReshapeTrails">{}}));
     r.AddSystem<&HideFirstTrail>(FixedAt("HideFirstTrail", {OrderName<"PutTrailBack">{}}));
+    r.Observer<K::Remove<Trail>, &RecordOnRemove>({.name = "RecordOnRemove"});
+    r.Observer<K::Add<Trail>, &WriteOnAdd>({.name = "WriteOnAdd"});
     K::SystemOptions count;
     count.name = "CountClientSteps";
     K::Mount counted;
@@ -559,7 +644,7 @@ struct Trails {
         for (const K::EntityId id : world.Entities()) {
             const Trail* trail = world.Get<Trail>(id);
             const auto* history = world.Get<N::DiffHistory<Trail>>(id);
-            if (trail == nullptr || history == nullptr || !history->lastStamp) continue;
+            if (trail == nullptr || history == nullptr || !history->lastWrite) continue;
             std::vector<std::byte> bytes;
             N::NetWriter writer(bytes);
             TrailCodec().encode(writer, *trail);
@@ -1008,7 +1093,7 @@ TEST_CASE("diff: T14 T17 the entry: an empty history only applies; a refused ope
     CHECK(N::ApplyDiff(value(5), K::Mut<N::DiffHistory<Trail>>(), push));
     CHECK(trail.value == viaType);
     // With a history that saw the cell last: a refused operation leaves the value and the history as they were.
-    history.value.lastStamp = trail.changed;
+    history.value.lastWrite = trail.written;
     CHECK_FALSE(N::ApplyDiff(value(6), kept(6), Trail::Diff{Trail::Diff::Op::PopFront, 9}));
     CHECK(trail.value == viaType);
     CHECK(history.value.index == 0);
@@ -1025,6 +1110,16 @@ TEST_CASE("diff: T14 T17 the entry: an empty history only applies; a refused ope
     CHECK(history.value.base == 3);
     CHECK(history.value.Held() == 0);
     CHECK(history.value.directWrites == 1);
+    // Written by someone else in the same call, with the same stamp: only the write number tells (DI-6).
+    CHECK(N::ApplyDiff(value(9), kept(9), push));
+    CHECK(history.value.index == 4);
+    static_cast<void>(value(9).Get());
+    CHECK(trail.changed == 9);
+    CHECK(N::ApplyDiff(value(9), kept(9), push));
+    CHECK(history.value.index == 6);
+    CHECK(history.value.base == 6);
+    CHECK(history.value.Held() == 0);
+    CHECK(history.value.directWrites == 2);
     // The history keeps the newest kHistoryLength operations, the oldest first.
     for (std::int32_t i = 0; i < 10; ++i) {
         CHECK(N::ApplyDiff(value(9), kept(9), Trail::Diff{Trail::Diff::Op::Push, 100 + i}));
@@ -1146,4 +1241,52 @@ TEST_CASE("diff: T20 a client that cannot apply the operations asks for the Trai
     CHECK(run.Replica().diffResetsSent == 1);
     CHECK(run.Ledger().diffResetsReceived == 1);
     CHECK(Whole(run.Ledger(), N::DiffWhole::ClientAsked) == 1);
+}
+
+// ---- T22 a write without ApplyDiff in the same System call as ApplyDiff (v8-arch-gyo2-diff-write-detection,
+// declaration section 5; DI-6). Each is found and sends every Trail whole once.
+
+namespace {
+
+// The server's Trails' directWrites, in EntityId order.
+std::vector<std::uint64_t> DirectWritesOf(Trails& run) {
+    std::vector<std::uint64_t> counts;
+    for (const K::EntityId id : run.ServerWorld().Entities()) {
+        if (const auto* history = run.ServerWorld().Get<N::DiffHistory<Trail>>(id)) counts.push_back(history->directWrites);
+    }
+    return counts;
+}
+
+void SameCallRun(const int form) {
+    Script script;
+    script.sameCall = {{40, form}};
+    Trails run({}, {}, script);
+    run.Frames(170);
+    CheckEnd(run);
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::AfterDirectWrite) == 3, "each Trail went whole once, after the write");
+    CHECK(DirectWritesOf(run) == std::vector<std::uint64_t>{1, 1, 1});
+}
+
+} // namespace
+
+TEST_CASE("diff: T22a a direct write after ApplyDiff in one call is found [sd-write-after-entry]") { SameCallRun(AfterEntry); }
+TEST_CASE("diff: T22b a direct write between two ApplyDiff in one call is found [sd-write-between-entries]") { SameCallRun(BetweenEntries); }
+TEST_CASE("diff: T22c a write through a reference taken between two ApplyDiff in one call is found [sd-ref-between-entries]") {
+    SameCallRun(RefBetweenEntries);
+}
+TEST_CASE("diff: T22d a write through a reference taken before ApplyDiff is found [sd-ref-before-entry]") { SameCallRun(RefBeforeEntry); }
+TEST_CASE("diff: T22f a read through the non-const -> after ApplyDiff counts as a write [sd-mutable-read-after-entry]") {
+    SameCallRun(MutableReadAfterEntry);
+}
+
+TEST_CASE("diff: T22e a Trail taken off and put back at one sync point, recorded on its way out and written on its way in, is found [sd-swap-with-observers]") {
+    Swap() = {};
+    Script script;
+    script.swapWithObserversAt = 40;
+    Trails run({}, {}, script);
+    run.Frames(170);
+    CHECK_MESSAGE(!Swap().remove, "the Remove observer ran at the server");
+    CHECK_MESSAGE(!Swap().add, "the Add observer ran at the server");
+    CheckEnd(run);
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::AfterDirectWrite) == 1, "the swapped Trail went whole once, after the write");
 }

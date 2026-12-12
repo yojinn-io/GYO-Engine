@@ -9,8 +9,9 @@
 //   RegisterDiffHistory<Trail>(setup.Registrar(), "Trail");                 // a World without the net Module
 //   Net::ApplyDiff(trails.GetMut<Trail>(e), histories.GetMut<Net::DiffHistory<Trail>>(e), Trail::Diff{...});
 //
-// A write that does not go through ApplyDiff is allowed: the server sees it (by the cell's changed stamp) and sends
-// the whole value to every Peer once.
+// A write that does not go through ApplyDiff is allowed: the server sees it (by the cell's write number, kernel W-11:
+// every write takes a new one, in the same System call too) and sends the whole value to every Peer once. Taking T for
+// writing is a write: after ApplyDiff, read T through Mut::Read(), not the non-const ->.
 
 #include <concepts>
 #include <cstdint>
@@ -57,8 +58,8 @@ struct DiffHistory final {
     std::uint32_t index = 0;
     // The index when the operations were last cleared: a cursor before it needs the whole value.
     std::uint32_t base = 0;
-    // T's changed stamp after the last write through ApplyDiff, or as the server's check last saw it.
-    std::optional<Kernel::ChangeStamp> lastStamp;
+    // T's write number (kernel W-11) after the last write through ApplyDiff, or as the server's check last saw it.
+    std::optional<std::uint64_t> lastWrite;
     // The operations up to index, the oldest first; at most HistoryLengthOf<T>().
     std::vector<typename T::Diff> ring;
     // Where the oldest operation is in ring once it is full.
@@ -95,18 +96,18 @@ template <Diffable T>
 bool ApplyDiff(Kernel::Mut<T> value, Kernel::Mut<DiffHistory<T>> history, const typename T::Diff& diff) {
     if (!history) return T::ApplyDiff(value.Get(), diff);
     GYO_ASSERT(history.Entity() == value.Entity() && "Net::ApplyDiff: the value and the history are of one entity");
-    const Kernel::ChangeStamp before = value.LastChanged();
+    const std::uint64_t before = value.LastWrite();
     const bool applied = T::ApplyDiff(value.Get(), diff);
-    const Kernel::ChangeStamp after = value.LastChanged();
+    const std::uint64_t after = value.LastWrite();
     DiffHistory<T>& kept = history.Get();
     // A write since the last one recorded (compared before the result: a refused operation still has to see it).
-    if (kept.lastStamp != before) {
+    if (kept.lastWrite != before) {
         kept.Reset(2);
     } else if (applied) {
         ++kept.index;
         kept.Push(diff);
     }
-    kept.lastStamp = after;
+    kept.lastWrite = after;
     return applied;
 }
 

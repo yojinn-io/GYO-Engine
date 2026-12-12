@@ -1040,23 +1040,23 @@ public:
         ComponentEntry::Diff diff;
         diff.version = diffCodec.version;
         diff.check = [](ReplicaWorld& world) {
-            std::vector<std::pair<Kernel::EntityId, Kernel::ChangeStamp>> cells;
-            world.template ReadColumn<T>(
-                [&](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp changed, const T&) { cells.emplace_back(id, changed); });
-            for (const auto& [id, changed] : cells) {
-                const auto seen = world.template Read<DiffHistory<T>>(id, [](const DiffHistory<T>& history) { return history.lastStamp; });
+            std::vector<Kernel::EntityId> ids;
+            world.template ReadColumn<T>([&](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp, const T&) { ids.push_back(id); });
+            for (const Kernel::EntityId id : ids) {
+                const std::uint64_t written = *world.template LastWrite<T>(id);
+                const auto seen = world.template Read<DiffHistory<T>>(id, [](const DiffHistory<T>& history) { return history.lastWrite; });
                 if (seen && seen->has_value()) {
-                    if (**seen == changed) continue;
-                    // Written without ApplyDiff (or T taken off and put back) since the history last saw it.
-                    (void)world.template Modify<DiffHistory<T>>(id, [changed](DiffHistory<T>& history) {
+                    if (**seen == written) continue;
+                    // Written without ApplyDiff (or T taken off and put back) since the history last saw it (DI-6).
+                    (void)world.template Modify<DiffHistory<T>>(id, [written](DiffHistory<T>& history) {
                         history.Reset(1);
-                        history.lastStamp = changed;
+                        history.lastWrite = written;
                     });
                     continue;
                 }
                 // No Peer was sent T before this: the history starts here.
                 DiffHistory<T> history;
-                history.lastStamp = changed;
+                history.lastWrite = written;
                 (void)world.Insert(id, std::move(history));
             }
         };

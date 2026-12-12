@@ -2513,12 +2513,12 @@
   },
   {
    "id": "sd-record-direct-write",
-   "what": "the entry does not compare the cell's stamp with the one it recorded last: a direct write before ApplyDiff in one tick is taken as recorded (Q2 A)",
+   "what": "the entry does not compare the cell's stamp with the one it recorded last: a direct write before ApplyDiff in one tick is taken as recorded (Q2 A) (find rewritten by v8-arch-gyo2-diff-write-detection N1: the entry and the check compare the write number, kernel W-11)",
    "guards": [
     "net-sync-diff-declaration 7"
    ],
    "file": "engine/modules/net/include/engine/net/Diff.hpp",
-   "find": "    if (kept.lastStamp != before) {\n        kept.Reset(2);",
+   "find": "    if (kept.lastWrite != before) {\n        kept.Reset(2);",
    "replace": "    if (false) {\n        kept.Reset(2);",
    "target": "gyo_net_tests",
    "cases": "diff: T6 *",
@@ -2526,25 +2526,25 @@
   },
   {
    "id": "sd-entry-refused-first",
-   "what": "the entry compares the stamps only when the operation applied: a direct write followed by a refused operation is missed (adversarial check B1)",
+   "what": "the entry compares the stamps only when the operation applied: a direct write followed by a refused operation is missed (adversarial check B1) (find rewritten by v8-arch-gyo2-diff-write-detection N1: the entry and the check compare the write number, kernel W-11)",
    "guards": [
     "net-sync-diff-declaration 7"
    ],
    "file": "engine/modules/net/include/engine/net/Diff.hpp",
-   "find": "    if (kept.lastStamp != before) {\n        kept.Reset(2);\n    } else if (applied) {",
-   "replace": "    if (!applied) {\n    } else if (kept.lastStamp != before) {\n        kept.Reset(2);\n    } else {",
+   "find": "    if (kept.lastWrite != before) {\n        kept.Reset(2);\n    } else if (applied) {",
+   "replace": "    if (!applied) {\n    } else if (kept.lastWrite != before) {\n        kept.Reset(2);\n    } else {",
    "target": "gyo_net_tests",
    "cases": "diff: T21 *",
    "expect": "DI\\-1|DI\\-4|clients end with|AfterDirectWrite"
   },
   {
    "id": "sd-check-direct-write",
-   "what": "the check before sending does not compare the cell's stamp: a direct write between two sends is not found",
+   "what": "the check before sending does not compare the cell's stamp: a direct write between two sends is not found (find rewritten by v8-arch-gyo2-diff-write-detection N1: the entry and the check compare the write number, kernel W-11)",
    "guards": [
     "net-sync-diff-declaration 7"
    ],
    "file": "engine/modules/net/include/engine/net/Replication.hpp",
-   "find": "                    if (**seen == changed) continue;",
+   "find": "                    if (**seen == written) continue;",
    "replace": "                    continue;",
    "target": "gyo_net_tests",
    "cases": "diff: T5 *",
@@ -2796,6 +2796,34 @@
    "target": "gyo_net_tests",
    "cases": "diff: T13 *",
    "expect": "diff=1|ProtocolMismatch|Hash"
+  },
+  {
+   "id": "sd-entry-after-before-get",
+   "what": "the entry reads the write number it compares after its own Get: every ApplyDiff looks like a direct write (v8-arch-gyo2-diff-write-detection declaration section 6)",
+   "guards": [
+    "net DI-6",
+    "kernel spec W-11"
+   ],
+   "file": "engine/modules/net/include/engine/net/Diff.hpp",
+   "find": "    const std::uint64_t before = value.LastWrite();\n    const bool applied = T::ApplyDiff(value.Get(), diff);",
+   "replace": "    T& target = value.Get();\n    const std::uint64_t before = value.LastWrite();\n    const bool applied = T::ApplyDiff(target, diff);",
+   "target": "gyo_net_tests",
+   "cases": "diff: T1 *",
+   "expect": "AfterDirectWrite"
+  },
+  {
+   "id": "sd-same-call-write-missed",
+   "what": "the kernel gives a cell a new write number only when its stamp moves (the granularity of the stamp, one per System call): a write in the same call as ApplyDiff, or a Trail taken off and put back at the stamp ApplyDiff recorded at, is not found. The same change as the kernel mutant we-seq-per-stamp, killed here by the net cases (v8-arch-gyo2-diff-write-detection declaration section 6, in place of sd-entry-stamp-only and sd-check-stamp-only: the entry and the check are in two files, and a mutant of one of them alone makes them compare two different numbers, which T1 kills before any T22 case runs)",
+   "guards": [
+    "net DI-6",
+    "kernel spec W-11"
+   ],
+   "file": "engine/ecs/kernel/include/engine/kernel/detail/Storage.hpp",
+   "find": "    changed = stamp;\n    written = ++column.writeSeq;",
+   "replace": "    if (changed != stamp) written = ++column.writeSeq;\n    changed = stamp;",
+   "target": "gyo_net_tests",
+   "cases": "diff: T22*",
+   "expect": "DI\\-1|DI\\-4|clients end with|AfterDirectWrite|directWrites"
   }
  ]
 }

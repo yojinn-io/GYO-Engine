@@ -1,6 +1,6 @@
 # 事前宣告：同步差分（作者定義的操作記錄）與第一個使用者 HitLog（`v8-arch-gyo2-sync-diff`）
 
-更新：2026-12-12（修訂 2：第 7 節拿掉「基準先更新」的順序，使用者核定等價 `v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent`）；2026-12-12（動工前核准：Q1＝A、Q2＝A）；2026-12-11（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的任務卡 local_2a57d7a5）。**狀態：動工前已核准（修訂 1 `e6c9b6bb5`），實作中；最終文字在合併前核准定稿**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的 wire、Kernel 的公開介面一處）。
+更新：2026-12-13（4.3 末段的限界由 `v8-arch-gyo2-diff-write-detection` 修正：Kernel 的寫入序號（W-11），入口與送出前的驗證改比序號；本頁內文不改，見 `net.zh-Hant.md` DI-6、RC-NT15）；2026-12-12（修訂 2：第 7 節拿掉「基準先更新」的順序，使用者核定等價 `v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent`）；2026-12-12（動工前核准：Q1＝A、Q2＝A）；2026-12-11（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的任務卡 local_2a57d7a5）。**狀態：動工前已核准（修訂 1 `e6c9b6bb5`），實作中；最終文字在合併前核准定稿**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的 wire、Kernel 的公開介面一處）。
 
 - 開卡：使用者 2026-12-11「開 shell 和同步差分兩張卡」（HANDOFF `v8-arch-gyo2-1211-shell-sync-diff-cards-opened`）。
 - 已定的決定（本份不重開）：HANDOFF `v8-arch-gyo2-1211-sync-diff-q1b-q2a`——Q1＝B 照 bevy_replicon `Diffable`；Q2＝A 第一個使用者 `HitRecord` → `HitLog`；合計約 38 h、停止門檻 57 h。研究頁 `research/net-sync-diff-research.zh-Hant.md`（#493，`1f5dad7ca`，含修訂 1）。
