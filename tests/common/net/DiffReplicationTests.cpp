@@ -1271,10 +1271,10 @@ void SameCallRun(const int form) {
 
 TEST_CASE("diff: T22a a direct write after ApplyDiff in one call is found [sd-write-after-entry]") { SameCallRun(AfterEntry); }
 TEST_CASE("diff: T22b a direct write between two ApplyDiff in one call is found [sd-write-between-entries]") { SameCallRun(BetweenEntries); }
-TEST_CASE("diff: T22c a write through a reference taken between two ApplyDiff in one call is found [sd-ref-between-entries]") {
+TEST_CASE("diff: T22c taking a reference between two ApplyDiff in one call is a write, found [sd-ref-between-entries]") {
     SameCallRun(RefBetweenEntries);
 }
-TEST_CASE("diff: T22d a write through a reference taken before ApplyDiff is found [sd-ref-before-entry]") { SameCallRun(RefBeforeEntry); }
+TEST_CASE("diff: T22d taking a reference before ApplyDiff is a write, found [sd-ref-before-entry]") { SameCallRun(RefBeforeEntry); }
 TEST_CASE("diff: T22f a read through the non-const -> after ApplyDiff counts as a write [sd-mutable-read-after-entry]") {
     SameCallRun(MutableReadAfterEntry);
 }

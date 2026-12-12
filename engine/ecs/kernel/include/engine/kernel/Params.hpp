@@ -115,14 +115,16 @@ template <class T> struct TermOf<Added<T>> { using Type = T; static constexpr Te
 // becomes the step's stamp and the cell takes its column's next write number;
 // reading through Read() is not. LastChanged() reads that stamp (as Bevy's
 // DetectChanges::last_changed): before a Get it tells whether someone else
-// wrote the cell since a stamp the caller kept. LastWrite() reads the write
-// number: equal to a number the caller kept means no write since, in this same
-// call too. Empty when the cell is absent.
+// wrote the cell since an earlier call's stamp the caller kept; two writes in
+// one call have the same stamp. LastWrite() reads the write number: equal to a
+// number the caller kept means no write was taken since, in this same call too
+// (a T& taken before the number was kept and written through after it is not
+// seen). Empty when the cell is absent.
 template <class T>
 class Mut {
 public:
     Mut() = default;
-    Mut(Detail::ColumnBase& column, Detail::Cell<T>* cell, ChangeStamp stamp) noexcept
+    Mut(Detail::Column<T>& column, Detail::Cell<T>* cell, ChangeStamp stamp) noexcept
         : column_(&column), cell_(cell), stamp_(stamp) {}
 
     explicit operator bool() const noexcept { return cell_ != nullptr; }
@@ -140,7 +142,7 @@ public:
     const T* operator->() const { return &Read(); }
 
 private:
-    Detail::ColumnBase* column_ = nullptr;
+    Detail::Column<T>* column_ = nullptr;
     Detail::Cell<T>* cell_ = nullptr;
     ChangeStamp stamp_ = 0;
 };
@@ -1276,7 +1278,8 @@ public:
     [[nodiscard]] ChangeStamp Stamp() const noexcept { return stamp_; }
 
     // Entity's T's write number (spec W-11; Mut::LastWrite); nothing when the
-    // entity has no T. A number kept before and equal now means no write since.
+    // entity has no T. A number kept before and equal now means no write was
+    // taken since (a T& taken before and written through after is not seen).
     template <class T>
     [[nodiscard]] std::optional<std::uint64_t> LastWrite(EntityId entity) {
         Check("ExclusiveWorld");

@@ -49,7 +49,7 @@ r.AddSystem<&ApplyHits>({.name = "ApplyHits", .mounts = {At("Tick", "Simulate", 
 
 | 參數 | 用來做什麼 | 算什麼存取 |
 |---|---|---|
-| `Query<Read<T>, Write<U>, With<V>, Without<W>, Changed<X>, Added<Y>>` | 依 id 由小到大走過符合的實體；`Read` 拿到 `const T&`，`Write` 拿到 `Mut<U>`（`Get()`／`->`／`*` 寫入並把格的戳記設成這次呼叫的；`Read()` 不動戳記；`LastChanged()` 讀格現在的戳記，Bevy `last_changed` 同名，用來在寫之前看「上次之後有沒有別人寫過」；`LastWrite()` 讀格的寫入序號——每次寫都取欄的下一號，同一次呼叫裡的寫也分得出來，例：net 的 `Net::ApplyDiff`。取得可寫存取就算寫，只讀用 `Read()`） | 讀 T、寫 U；其餘是篩選 |
+| `Query<Read<T>, Write<U>, With<V>, Without<W>, Changed<X>, Added<Y>>` | 依 id 由小到大走過符合的實體；`Read` 拿到 `const T&`，`Write` 拿到 `Mut<U>`（`Get()`／`->`／`*` 寫入並把格的戳記設成這次呼叫的；`Read()` 不動戳記；`LastChanged()` 讀格現在的戳記，Bevy `last_changed` 同名，用來在寫之前看「上一次呼叫之後有沒有別人寫過」，同一次呼叫裡的兩次寫戳記相同、分不出來；`LastWrite()` 讀格的寫入序號——每次取得可寫存取都取欄的下一號，同一次呼叫裡的寫也分得出來，例：net 的 `Net::ApplyDiff`；記下號碼之前就取得的 `T&`、之後才經它寫的，看不到。取得可寫存取就算寫，只讀用 `Read()`） | 讀 T、寫 U；其餘是篩選 |
 | `Res<T>`、`ResMut<T>` | 讀、寫一個 Resource；`Changed()`：這個掛載上次跑之後被寫過（第 18 節） | 讀、寫 T |
 | `MessageReader<M>`、`MessageWriter<M>` | 讀（照這個讀者自己的游標，上次之後寫的全部）、送保留式訊息 | 讀、寫 M |
 | `Spawn<Bundle<A, B…>>` | 生成實體，當場拿到 id；下一個同步點才看得到 | 寫配發器；延後寫 A、B… |

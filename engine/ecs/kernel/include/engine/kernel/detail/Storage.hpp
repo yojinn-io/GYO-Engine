@@ -106,7 +106,11 @@ inline void MarkWritten(ColumnBase& column, ChangeStamp& changed, std::uint64_t&
     written = ++column.writeSeq;
 }
 template <class T>
-void MarkWritten(ColumnBase& column, Cell<T>& cell, ChangeStamp stamp) noexcept {
+class Column;
+// The same for a cell of a typed column: the column the cell lives in (the untyped one above is for a cell reached
+// without its type, a relationship target).
+template <class T>
+void MarkWritten(Column<T>& column, Cell<T>& cell, ChangeStamp stamp) noexcept {
     MarkWritten(column, cell.changed, cell.written, stamp);
 }
 

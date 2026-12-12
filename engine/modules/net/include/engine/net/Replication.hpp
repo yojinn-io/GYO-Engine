@@ -1043,7 +1043,10 @@ public:
             std::vector<Kernel::EntityId> ids;
             world.template ReadColumn<T>([&](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp, const T&) { ids.push_back(id); });
             for (const Kernel::EntityId id : ids) {
-                const std::uint64_t written = *world.template LastWrite<T>(id);
+                // An earlier id's Insert below runs hooks and observers, which may take T off a later id.
+                const auto lastWrite = world.template LastWrite<T>(id);
+                if (!lastWrite) continue;
+                const std::uint64_t written = *lastWrite;
                 const auto seen = world.template Read<DiffHistory<T>>(id, [](const DiffHistory<T>& history) { return history.lastWrite; });
                 if (seen && seen->has_value()) {
                     if (**seen == written) continue;

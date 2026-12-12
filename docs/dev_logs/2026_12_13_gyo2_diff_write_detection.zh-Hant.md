@@ -76,7 +76,52 @@ Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39b
   - HANDOFF、批次表、研究頁不改，留給主會話。
 - **突變**（D184 範圍 A；`build/evidence/v8-arch-gyo2-diff-write-detection/n1-mutations/`）：6/6 killed（Mac）。
   - find 對不上的 3 條改寫（判定不變）：`sd-record-direct-write`、`sd-entry-refused-first`、`sd-check-direct-write`。
-  - 新增 `sd-entry-after-before-get`（入口在自己的 `Get()` 之後才讀 `before`：每一筆都被當成直接寫，T1 殺）。
+  - 新增 `sd-entry-before-after-get`（入口在自己的 `Get()` 之後才讀 `before`：每一筆都被當成直接寫，T1 殺）。宣告列的是另一半（`after` 在 `Get()` 之前讀，暫名 `sd-entry-after-before-get`），同樣由 T1 殺；R 的設計審查指出 id 和改法不一致，改名成現在這個。
   - **和宣告第 6 節不同**：宣告列的 `sd-entry-stamp-only`、`sd-check-stamp-only` 沒有照做。入口在 `Diff.hpp`、驗證在 `Replication.hpp`，只改一邊就變成兩邊比不同的號碼，T1 在任何 T22 案例之前就殺掉，證明不了 T22 抓得到同一次呼叫裡的寫。換成 `sd-same-call-write-missed`：讓 Kernel 只在戳記變時才給新號（序號退化成戳記的粒度，等於兩邊都比戳記），只跑 T22，被殺。Kernel 端同一個改法另列 `we-seq-per-stamp`（W-11 案例殺）。
   - 同時掃了所有突變清單的 find：除了上面 3 條，另有 render 的 4 條（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）在 `origin/gyo2` 上就對不上，不在本卡範圍，回報主會話。
 - **規則對照**：宣告的突變表該抓到「單邊改比戳記會被 T1 先殺」——沒抓到，實作時跑之前讀程式發現。
+
+## R 審查
+
+兩個審查並行，範圍都是 `e7eef6f5a..87ce539df`：
+- 設計審查：general-purpose，Opus／high。給宣告、dev_log、規格、Bevy 與 bevy_replicon 的原始碼。
+- 純淨 Code Review：`pure-code-reviewer`，**Fable 停用，以 Opus 執行**（Opus／high）。只給範圍。
+
+### 設計審查：blocker 0、should 0、nit 5
+
+- 逐一列了 Kernel 裡設 `changed` 的每一處：元件格全部經 `MarkWritten`，還原的地方兩者一起還原，沒取號的都是 Resource。
+- net 的比較沒有 off-by-one；同一次呼叫裡的洞都封住，剩跨呼叫保留參考（DI-6 末句）。
+- 和 Bevy 的偏離成立：bevy_replicon 的 `apply_diff` 有同樣的盲點，更簡單的替代（每欄一個計數器、切細 stamp、dirty bit）都不成立。
+- 五個 nit 全修：
+  1. `sd-entry-after-before-get` 的 id 和改法不一致：改名，記在 N1 段。
+  2. `sd-same-call-write-missed` 的說明多寫了「拿掉又加回也抓不到」：新格走 `Put` 的 `++writeSeq`，不經 `MarkWritten`，這個突變下仍拿新號，T22e 照樣過。刪掉那半句。net 端沒有只有 T22e 殺得了的突變，T22e 的證據是 N1 的紅燈（DI-1 失敗 10 次）。
+  3. `Replication.hpp` 的驗證直接解參考 `LastWrite<T>(id)`：前面 id 的 `Insert` 會跑 hook／observer，可能拿掉後面 id 的 `T`。改成沒有就跳過。
+  4. `LastChanged()`／`LastWrite()` 的註解與 System 契約頁第 3 節：寫明 `LastChanged` 分不出同一次呼叫裡的兩次寫；`LastWrite` 看不到「記號碼之前取得、之後才經它寫」的 `T&`。
+  5. `kernel.zh-Hant.md` 的 DI-KS 39 補錨點。
+
+### 純淨 Code Review：8 條，沒有錯誤
+
+本卡修的：
+- 7：`Mut` 收 `ColumnBase&`，和 cell 是否同一欄只靠呼叫端。改成收 `Column<T>&`；有型別的 `MarkWritten` 也改收 `Column<T>&`（沒型別的那個留給關係目標）。
+- 8 的一部分：T22c、T22d 的名字改成「取得參考就是寫」。偵測到的是取參考時的 `GetMut`，不是之後經參考的寫。
+
+不在本卡修，交主會話：
+- 1：非 const 的 `->`／`*` 一律算寫。Bevy 靠 Rust 的 auto-deref 只在要 `&mut` 時才走 `DerefMut`；C++ 依物件的 const 選多載，`ForEach` 裡的 `trail->items.size()` 也算寫，序號讓這件事變成每次送整份。宣告第 2.3 節已選「算寫、要讀用 `Read()`」，W-11 原本也是這個行為。要改成 `->`／`*` 只給 const 就是改 Kernel 的公開介面，超出宣告，所以不自己改。
+- 2：格的 `added／changed／written` 是散開的欄位，`MarkWritten`、`TargetCell`、`Before` 都要逐欄傳。可比照 Bevy 的 `ComponentTicks` 收成一個型別。這會動整個 Kernel 的儲存，列後續。
+- 3：每格固定多 8 bytes，可以只對 diff 型元件開。使用者選 Q1＝A 時已知道這個取捨（宣告第 2 節），不改。
+- 4：關係目標看淨結果（沒變就還原號碼），元件格看操作，兩者語意不同。這是宣告定的（還原跟著 `changed`），列後續觀察。
+- 5：序號是裸 `std::uint64_t`、四種叫法。加型別名要動公開介面，列後續。
+- 6：驗證走兩遍（`ReadColumn` 收 id，再逐個 `LastWrite`），因為 `ReadColumn` 的回呼不給序號。改它是公開介面，列後續。
+- 8 的其餘：T14 直接建 `Detail::Column`；`SameCall` 的值跳過 5（T22e 是另一條劇本）；T22e 用全域旗標讓 observer 只在伺服器動作。都是測試的寫法，不改。
+
+### 修完的驗證
+
+- `core` preset 的 cpu／shader ctest 297/297（Mac Intel；`r-ctest-core.log`）。
+- 受影響的突變重跑：`we-w11-mut-no-mark`、`we-seq-get`（find 含 `Mut` 的改動處）、`sd-check-direct-write`（驗證那段改了）、`sd-entry-before-after-get`（改名）：4/4 killed（`r-mut-kernel.log`、`r-mut-net.log`）。
+- 主會話判純淨審查 1：本卡不改，照宣告第 2.3 節（使用者選 Q1＝A 時拿到的說明已寫明這個副作用）；Bevy 的對照與觸發條件寫進核准頁第 5 節 F-1。其他列後續的照分類寫進核准頁。
+- 核准頁：`docs/architecture/target/v2/diff-write-detection-merge-approval.zh-Hant.md`。
+
+### 規則對照
+
+- 設計審查的 nit 3（hook 拿掉後面 id 的 `T`），實作時該由「不靠隱含前提解參考」抓到：沒抓到，審查抓到。
+- 純淨審查的 1 是宣告就選好的行為，審查從 Bevy 的對照提出代價：這正是純淨審查要的（不讀文件，只看程式）。

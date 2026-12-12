@@ -2798,8 +2798,8 @@
    "expect": "diff=1|ProtocolMismatch|Hash"
   },
   {
-   "id": "sd-entry-after-before-get",
-   "what": "the entry reads the write number it compares after its own Get: every ApplyDiff looks like a direct write (v8-arch-gyo2-diff-write-detection declaration section 6)",
+   "id": "sd-entry-before-after-get",
+   "what": "the entry reads the number it compares (before) after its own Get, not before it: every ApplyDiff looks like a direct write (v8-arch-gyo2-diff-write-detection declaration section 6); the declaration named the other half (after read before Get), killed by T1 the same way",
    "guards": [
     "net DI-6",
     "kernel spec W-11"
@@ -2813,7 +2813,7 @@
   },
   {
    "id": "sd-same-call-write-missed",
-   "what": "the kernel gives a cell a new write number only when its stamp moves (the granularity of the stamp, one per System call): a write in the same call as ApplyDiff, or a Trail taken off and put back at the stamp ApplyDiff recorded at, is not found. The same change as the kernel mutant we-seq-per-stamp, killed here by the net cases (v8-arch-gyo2-diff-write-detection declaration section 6, in place of sd-entry-stamp-only and sd-check-stamp-only: the entry and the check are in two files, and a mutant of one of them alone makes them compare two different numbers, which T1 kills before any T22 case runs)",
+   "what": "the kernel gives a cell a new write number only when its stamp moves (the granularity of the stamp, one per System call): a write in the same call as ApplyDiff is not found. The same change as the kernel mutant we-seq-per-stamp, killed here by the net cases (v8-arch-gyo2-diff-write-detection declaration section 6, in place of sd-entry-stamp-only and sd-check-stamp-only: the entry and the check are in two files, and a mutant of one of them alone makes them compare two different numbers, which T1 kills before any T22 case runs)",
    "guards": [
     "net DI-6",
     "kernel spec W-11"
