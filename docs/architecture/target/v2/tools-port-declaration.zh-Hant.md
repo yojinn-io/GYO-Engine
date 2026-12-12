@@ -664,6 +664,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 - **不認得的欄位**：拒絕（版本 1 只有上表的欄位；要加欄位就升版本）。
 - **排版**（12-12 實作）：存檔用 `Json::Writer` 縮排 2、每個物件與陣列都展開（`tests/model_viewer/fixtures/nailer_v2.model_events.json` 是同一份資料的實際排版）；上例為了短，把事件與聲音壓成一行。讀的一方不依賴排版；「逐位元組寫回」只對照這個工具寫出的排版。
 - **放在哪裡**（回應物品編輯器 #502 的 F-9，12-12）：**model_viewer 不定位置**——文件存在作者在對話框選的地方，路徑都相對於文件，放哪都開得了；工具不掃資料夾、不認得 `assets/`。repo 裡的慣例位置是 AssetBuilder 的輸入規則（它要從哪裡找中間文件），**由 AssetBuilder 開卡時在它的宣告裡定、交使用者核准**（和 #502 的 `.item_db.json` 一起定）。T3 本身不需要這個決定：T3 不在 `assets/` 寫任何檔，nailer_v2 的改寫例只放在 `tests/model_viewer/fixtures/`。卡片的建議（給 AssetBuilder 開卡時參考）：放在它要產生的遊戲資料旁邊（例 `assets/object_fps_pvp/weapons/nailer_v2/viewmodel/viewmodel.model_events.json`），引用的 FBX 與 wav 本來就在那附近、相對路徑短；打包只部署 catalog 列出的檔（`build/assemble_runtime.py:86-111`），沒登記的中間文件不會進包。另一個做法是另開一棵來源樹（例 `assets-src/<遊戲>/`），來源與產物分開，代價是引用要跨樹（`../../..`）。
+  - **已定（12-12）**：AssetBuilder 的 Q-AB-2 使用者選 A（HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`）：中間文件放在它產生的遊戲資料旁，即 `assets/<遊戲>/` 之下；部署時由組裝排除。這是 AssetBuilder 的輸入規則；model_viewer 本身仍不限定存放位置（存在作者選的地方，路徑相對於文件）。
 - **格式的 owner 是 model_viewer**（P6）：AssetBuilder 是讀者。版本與對應表以本節為準；AssetBuilder 開卡時從這裡抄去它的宣告，之後改中間格式的卡同一變更更新對應表。
 
 #### 7.7.4 檢查的分工（M-2）
