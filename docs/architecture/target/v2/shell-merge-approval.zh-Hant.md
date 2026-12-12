@@ -86,6 +86,7 @@ SH-1、SH-5、SH-6 照草稿。SH-2 的另一半（Python `jsonschema` 用同一
 - **L1**：
   - `eee751276`：linux-x64 的警告閘出現 5 條新的 GCC `-Wmissing-field-initializers`，已在 `0ef1288be` 修掉。
   - `0ef1288be`：run 48942005775，三平台都成功，CI gate 成功。
+  - `3bc46fec2`（R8 與跟上 gyo2 之後）：run 48947945127，三平台都成功，CI gate 成功。
 - **R8**：見第 5 節。
 - **審查報告**（主 checkout `build/evidence/v8-arch-gyo2-shell/`）：
   - `design-review-step8.md`：Opus 5.5／high。

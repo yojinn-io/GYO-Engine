@@ -65,6 +65,7 @@ Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開
 - 結果：draft 2020-12、draft-07 各 40 案（接受 15、拒收 25）都和 `Call` 一致，結束碼 0。證據在主 checkout `build/evidence/v8-arch-gyo2-shell/r8-jsonschema-linux.log`。
 - `check_schema_cases.py` 讀版本號原本用 `jsonschema.__version__`，跑的時候出現棄用警告，改成 `importlib.metadata.version`，改完重跑一次。
 - 合併前核准頁的第 4 節照 gyo2 `9aacfaa95` 改成「待開卡清單」，觸發條件寫成 PR 號碼或檔名。
+- 跟上 gyo2（merge `3bc46fec2`）後，L1 dispatch run 48947945127：三平台都成功，CI gate 成功。
 
 ## 剩下的
 
