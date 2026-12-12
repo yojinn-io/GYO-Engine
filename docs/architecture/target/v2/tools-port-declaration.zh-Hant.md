@@ -610,7 +610,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | M-4 | 登記照第 5.3 節的「新增或更新」（Q4＝A，語意同第 5.1 節）；master 的「已登記就拒絕」（`M:tools/model_viewer/src/EventFiles.cpp:90-94`）改判定 | 已核准的第 5.3 節；〈後續小事〉第 327 列 |
 | M-5 | 預覽：開一個模型看它的 clip（同 master）；**另外可選一個「顯示用的網格模型」**，用 `BindByName`＋`Retarget` 把選中的 clip 套上去（第 1 節的例子「選武器的模型、播 Reload」用 gyo2 的資料非這樣不可）。骨架開關畫細方塊 | 前提 4、5 |
 | M-6 | 時間用 Engine 的 float 與 `Model::CrossedEvents`；事件的秒數在檔裡照編輯的 double 寫（最短表示），不捨入到幀 | 前提 6；突變 `tools-model-time-rounded` |
-| M-7 | **T3 不接 shell 的操作表**：`shell` 還沒合併，接了要等 #497 而且和它的第 5、6 步搶 audio_editor 的檔。核心照 #497 的形寫（文件型別＋回傳 `Result` 的操作函式，GUI 與 CLI 都呼叫它們），#497 合併後接表是機械的；登記〈後續小事〉「model_viewer 的操作表（#497 合併後）」 | 前提 9；主會話 12-12 要求在子批宣告寫明 |
+| M-7 | **T3 不接 shell 的操作表**：`shell` 還沒合併，接了要等 #497 而且和它的第 5、6 步搶 audio_editor 的檔。核心照 #497 的形寫（文件型別＋回傳 `Result` 的操作函式，GUI 與 CLI 都呼叫它們），#497 合併後接表是機械的；列進第 7.7.8 節的待開卡清單 | 前提 9；主會話 12-12 要求在子批宣告寫明 |
 | M-8 | `cli` 變體的 `window` 照 T2 回 2（master 是 3）；`measure-preview` 不帶 | 第 7.6 節第 6 點；第 5.3 節 |
 
 #### 7.7.3 待使用者定
@@ -678,6 +678,16 @@ T3 model_viewer
 #### 7.7.7 〈後續小事〉第 327 列
 
 這次做：model_viewer 的事件檔與事件聲音檔登記照新契約（格式歸 asset，讀回用 `ParseCatalog`／`ValidateContent`；Q4＝A 只插入那一行；新增或更新，M-4）。登記程式放哪照 Q-T3。ui_editor（讀 catalog）是 T4 的事。
+
+#### 7.7.8 待開卡清單
+
+照批次表〈後續的觸發與開卡〉第 1 項（2026-12-12 起）：T3 留給另一張卡的項目列在這裡，核准時由主會話寫進 `feature-lines.zh-Hant.md` 的「待開卡」。
+
+| 項目 | 觸發條件 | 範圍 | 出處 |
+|---|---|---|---|
+| model_viewer 接 shell 的操作表（GUI 與 CLI 改經 `shell` 的操作表呼叫第 1、2 步寫好的操作函式） | #497 與 #501 都合併後（後合併的那個合併時觸發） | `tools/model_viewer/`；照 #497 第 5、6 步接 audio_editor 與 voxel_map_editor 的做法 | M-7 |
+
+其他留到後面的事不另開卡：ui_editor 讀 catalog 是 T4（第 5.4 節，已排）；M-2 不帶的名字長度與字元集，要加時由主會話決定，不是待辦。
 
 ## 8. 停止條件
 
