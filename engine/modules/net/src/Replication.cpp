@@ -1465,9 +1465,11 @@ void PruneKept(NetReplicaState& state, const RollingBack& rolling) {
     }
 }
 
-// Whether a value part can be read whole (net-sync-diff declaration 4.7): every length, wire id and Diffable form. A
-// part that cannot is not applied and not confirmed (the server sends its values again).
-bool ReadablePart(const NetRegistry& registry, std::span<const std::byte> entries) {
+} // namespace
+
+// Declared in Replication.hpp (Net::Detail): whether a value part can be read whole; a part that cannot is not applied and
+// not confirmed (the server sends its values again).
+bool ReadableValuePart(const NetRegistry& registry, std::span<const std::byte> entries) {
     NetReader reader(entries);
     const auto skipValue = [&](const std::size_t wires) {
         std::uint16_t wire = 0;
@@ -1503,6 +1505,9 @@ bool ReadablePart(const NetRegistry& registry, std::span<const std::byte> entrie
     }
     return reader.Remaining() == 0;
 }
+
+namespace {
+
 
 bool IsPlaced(ReplicaWorld& world, const Kernel::EntityId entity) {
     const auto placed = world.Read<Placed>(entity, [](const Placed&) {});
@@ -2341,7 +2346,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
             continue;
         }
         // A part that cannot be read whole is not applied and not confirmed: the server sends its values again.
-        if (!ReadablePart(*registry, part.entries)) {
+        if (!ReadableValuePart(*registry, part.entries)) {
             Drop(state, ReplicaDrop::Malformed);
             continue;
         }

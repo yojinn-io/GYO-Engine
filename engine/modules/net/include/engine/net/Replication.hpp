@@ -940,6 +940,9 @@ void MarkOneEnd(Orchestration::WorldSetup& setup, const std::string& system, con
 
 bool IsServer(Kernel::Res<NetWorldRole> role);
 bool IsClient(Kernel::Res<NetWorldRole> role);
+// Whether a value part's entries can be read whole: every length, wire id and Diffable form (net-sync-diff declaration
+// 4.7). The client applies and confirms only a part that can.
+bool ReadableValuePart(const NetRegistry& registry, std::span<const std::byte> entries);
 
 inline constexpr std::string_view kApplyInputPrefix = "ApplyInput:";
 inline constexpr std::string_view kPeerInputPrefix = "PeerInput:";
