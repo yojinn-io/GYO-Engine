@@ -229,6 +229,7 @@ Engine（先寫、先過，commit `5a431c907`、`497fc559a`）：
 | 8 | `ModelCache` 的空根預設值；`Exists` 兩份；Engine 錯誤丟掉路徑；`ResolveReferences` 也做驗證 | 前三項改（拿掉預設值、`FileExists`、帶上 `utf8Candidate`）。第四項不改：解析後的形態才判得出同一個模型，標頭已寫明 |
 
 修正後本機（macOS）：`ctest -L "cpu|shader"` 298/300，`gyo_os_tests` 與 `os.wake_fallback` 逾時。這兩條的程式（engine/os）這次沒改、前一輪 300/300 時通過；當時機器 load average 約 95–125（別的會話在編譯），判為負載造成，未確認，以 L1 為準。
+L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux-x64 的測試全過（325、12、29、280），但「和基準比編譯警告」失敗：GCC 的 `-Wmissing-field-initializers` 指出 `Commands.cpp` 的 `ReadDocument{.contentRoot = …}` 只給一個成員。改成先宣告再逐欄賦值。
 工具突變重跑 21/21 killed（`mutations-rev5-review.log`；`tools-model-root-keeps-document` 因重置抽成 `ResetDocument` 改了 `find`／`replace`，守的性質不變）。第 2、6 點與對話框回傳的路徑會不會解析連結（SDL 不解析，AppKit 未確認）已轉主會話，等使用者定。
 
 ## 改判定的檢證：修訂 5 改掉的路徑判定

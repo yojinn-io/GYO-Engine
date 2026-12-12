@@ -27,9 +27,10 @@ struct ReadDocument final {
 
 // The document at file, under contentRoot.
 Result<ReadDocument> Read(const std::string& file, const std::string& contentRoot) {
-    ReadDocument document{.contentRoot = contentRoot};
     auto path = ContentPathOf(contentRoot, file);
     if (!path) return Base::Err(std::move(path).error());
+    ReadDocument document;
+    document.contentRoot = contentRoot;
     document.path = std::move(path).value();
     auto bytes = detail::ReadFile(FileOf(contentRoot, document.path));
     if (!bytes) return Base::Err(std::move(bytes).error());
