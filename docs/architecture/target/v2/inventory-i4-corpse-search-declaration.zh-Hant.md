@@ -6,6 +6,8 @@
 
 修訂 0（2026-12-12）：初稿。讀的現況：gyo2 `ce40457c0`（含 #475 I4-search、#476 I4-death、#473 焦點卡）；#483 重構卡的分支 `claude/gyo2-item-funnel-refactor-28935b` head `2abe9bfa0`（B0～B4；只讀不改）。
 
+修訂 1（2026-12-12）：照主會話轉來的 brief 追加（使用者核准，gyo2 `9aacfaa95`；批次表〈後續的觸發與開卡〉第 1、3 項），加第 11.4 節「待開卡清單」，每項寫觸發條件（PR 號碼或檔名）。第 0、10 節原本寫「請主會話登記」的，改成指向那一節。內容沒有改。
+
 ---
 
 ## 0. 結論先講
@@ -19,7 +21,7 @@
 5. **可見性不改**：`ShowPlayers` 已經把屍體當成「最外層 holder 不是玩家」，只給 `Revealed` 有它的連線（`PvpWorld.cpp:1553-1597`，I4-death 修訂 9）。
 6. **wire 與 protocol hash 不變**：不加複製的 component，`Corpse` 的形狀與複製不改，不加規則種類，`rulesDigest` 不變。所以是下段。World 的 summary digest 從第一次留下屍體那一步起會不同（屍體多了推導出來的 component），第 6 節寫比對法。
 7. **要你決定的一題（Q1，第 11 節）**：`MoveItems` 要讀 `Corpse`，但 #483 之後它已經是 16 個參數（Kernel 上限，`SystemTraits.hpp:296`）。推薦 **A：另開 Kernel 卡做「參數組合」**（照 Bevy 的巢狀 SystemParam）。
-8. **〈後續小事〉**（第 10 節）：第 166 行做（開工先縮 `cases`）；第 172 行做（屍體的 Client 可見性測試順便補）；第 216 行不做、不擋路；第 244 行已由 #473 做完，建議主會話結掉，只剩屍體的資訊行（新列）。
+8. **〈後續小事〉**（第 10 節）：第 166 行做（開工先縮 `cases`）；第 172 行做（屍體的 Client 可見性測試順便補）；第 216 行不做、不擋路；第 244 行已由 #473 做完，建議主會話結掉，只剩屍體的資訊行（列在第 11.4 節的待開卡清單）。
 
 下段：遊戲層功能，wire／protocol hash 與屍體的複製形狀都不變。Q1 選 A 時，Kernel 那一件是另一張上段的卡，不在本卡。模型／檔位：實作 Opus／high、設計審查 Opus／high、純淨 Code Review **Opus／high**（普通功能，照 2026-12-09 試行的分法，不用 Fable；實作者也是 Opus，同模型寫進報告）。估時 **11.5 h**（停止門檻 17 h）。
 
@@ -119,7 +121,7 @@
 
 - `CorpseSnapshot` 加 `bool searching`（自己的 `Searching.holder` 是這具屍體），在 `ClientWorld.cpp` 做 snapshot 的地方填（`:3164-3166`，照 `GroundItemsOf` 填 `search` 的做法）。畫面 World 放屍體時一起放 `ShownCorpse{searching}`。
 - 新 System `PromptCorpses`（新檔 `src/client/CorpseView.{hpp,cpp}`，畫面 World，Main/Update，排在 `PromptPickups` 之後、`ShowHud` 之前）：焦點是屍體時寫焦點卡。動作行：沒在搜 → `prompt.search`（`{key}`）；在搜 → `prompt.searching`（沒有佔位符）。焦點卡第 3.4 節的結構：「各種類的 System 只在焦點是自己的種類時寫」。
-- **資訊行本批不寫**：焦點卡第 3.8 節的表把屍體的資訊行留給 I4-death 定，I4-death 沒有定。可以寫的候選有死者的顯示名稱（`display-name` 宣告的名字）或固定字「死体」，但這是新的介面文字，不在本卡的交出範圍。本卡不寫，記成〈後續小事〉的新列（第 10 節）。
+- **資訊行本批不寫**：焦點卡第 3.8 節的表把屍體的資訊行留給 I4-death 定，I4-death 沒有定。可以寫的候選有死者的顯示名稱（`display-name` 宣告的名字）或固定字「死体」，但這是新的介面文字，不在本卡的交出範圍。本卡不寫，列在第 11.4 節的待開卡清單。
 - `prompt.searching`：`UiLine::Searching`（放在 `Search` 之後），表的一列 `{"prompt.searching", {}, 0}`，`lines.json` 加 `{ "line": "prompt.searching", "text": "調べている" }`。`lines.json` 不進 digest（焦點卡第 3.3 節）。
 - 地上的容器搜中照舊顯示「[E] 拾う」（Q1 C）；本批不改。
 
@@ -241,7 +243,7 @@ B2 之後一次（批次表〈每批的設計審查〉）：只給程式與本�
 | 172 | I4-search 的測試缺口（Client 層看自己放進去的件、拿走後的可見性） | **做**：屍體的可見性測試本來就要 Match＋兩個 Client，同一個情境加這兩項，約多 0.5 h（已算進 B2）。屍體和地上的容器在 `ShowPlayers` 走同一條判斷，所以補的是同一個缺口 |
 | 216 | 選項 D「移動就停」 | **不做**。確認不擋路：D 只在 `SearchItems` 的停止條件加一條、`search` 表加一個鍵；屍體與地上的容器走同一個停止條件，本卡不改那一段 |
 | 244 | 互動提示的顯示名稱與文字資料化 | **已由 #473 做完**：門、撿起、商人、倉庫、出發門的提示都在 `ui/lines.json`，物品名在 `item.json` 的 `name`（`GroundView.cpp:39-56` 用 `ItemLabel`）。建議主會話把這一列結掉。剩下的只有屍體的資訊行（下一列，新） |
-| 新 | 屍體的資訊行（死者的名字或「死体」） | **不做**，請主會話登記：焦點卡第 3.8 節留給 I4-death，I4-death 沒定；要哪一種是介面文字的決定，放到 UI 的批 |
+| 新 | 屍體的資訊行（死者的名字或「死体」） | **不做**，列在第 11.4 節的待開卡清單（觸發條件在那裡）：焦點卡第 3.8 節留給 I4-death，I4-death 沒定；要哪一種是介面文字的決定 |
 | 163 (2)(3) | 焦點卡的註冊與 `WriteCard` 搬家、`{{ }}` 跳脫 | 不做：本卡只加一個寫焦點卡的 System，不動組字 |
 | 164 | `departure cutscene: multiplayer: seen late` 偶發 | 不做（不相關）。L1 出現時照那一列的紀錄判讀、只重跑失敗的 job |
 | 174 | Kernel 同步點的套用順序 | 不受影響：屍體不會被撿起，沒有「同一步撿起又丟下」 |
@@ -272,6 +274,17 @@ B2 之後一次（批次表〈每批的設計審查〉）：只給程式與本�
 - **#483**：Q1 的結果。選 B 時，請它讓出一個參數。選 A 時，告訴它 Kernel 卡之後 `MoveItems` 的參數寫法可能改成組合。
 - **I4-ui**：`CorpseSlots` 由誰定義（第 9 節，看先後）；本卡加 `UiLine::Searching`，它加的 line 照同一張表接上。
 - **player bundle 卡**：本卡不碰玩家的生成與 `CorpseMatch`。
+
+### 11.4 待開卡清單
+
+本卡要「另開卡」的項目。觸發條件照批次表〈後續的觸發與開卡〉第 3 項，寫 PR 號碼或檔名，主會話合併時可以用號碼搜到。
+
+| # | 要開的卡 | 觸發條件 | 範圍與出處 |
+|---|---|---|---|
+| T1 | 「任務卡」Kernel：System 參數的組合（上段） | **#504 動工前核准時 Q1 選 A** → 立刻開；本卡 B1 等它合併。選 B 或 C 時不開 | 讓一組參數算成一個（照 Bevy 的 tuple 巢狀與 `#[derive(SystemParam)]`，`bevy_ecs/src/system/system_param.rs:2314-2320`、`:60-70`）；範圍在 `engine/ecs/kernel/`（`Params.hpp`、`SystemTraits.hpp`）。純淨 Code Review 用 Fable。第 11.1 節 Q1 |
+| T2 | 屍體的焦點卡資訊行（死者的名字或固定字「死体」，先由使用者選） | **#504 與 #474 都合併後**（屍體搜得到、屍體的格畫在背包畫面上，資訊行要寫什麼才看得出來）；或在那之前，下一次動 `assets/object_fps_pvp/ui/lines.json` 或 `src/client/CorpseView.cpp` 的批 | 範圍：`PromptCorpses` 的資訊行、`ui/lines.json` 一行；用名字時要讀 `display-name` 宣告的名字來源。第 4.5 節、第 10 節「新」列 |
+
+不在清單裡的：Q1 選 B 時要 #483 讓出參數，是 #483 那張卡的修訂，不是新卡；第 244 行建議結掉，也不是新卡。
 
 ---
 
