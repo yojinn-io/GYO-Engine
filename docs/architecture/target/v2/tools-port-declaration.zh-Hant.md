@@ -598,7 +598,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
     - `(model, clip)` 不重複：照寫出的字串比，大小寫不同算不同。
     - `seconds`、`sync_seconds` 寫 `-0` 視為 0，通過「≥ 0」，原樣寫回。
   - 不改格式、卡片自己判的修正（`OpenModel` 不選 clip、路徑統一成絕對、試聽的提前聲音、`roundtrip` 不一致時回 4 等）記在 dev_log。估時：審查後的修正約 4～5 h，算在第 5 步；牆鐘時間從核准（18:43）起算，離停止線 37.5 h 還很遠。
-- **修訂 5（12-13，路徑全交 Engine；待核准，第二版）**：使用者推翻修訂 4 (c) 的**路徑部分**（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`；原話「可以就照這樣做。」）。第一版只把「寫法合不合法」交給 Engine，宿主路徑的演算法仍留在工具，被退回（使用者原話「路徑問題Engine都能處理的，tool也是用的Engine的文件載入過程為何會不一致？tool雖然是獨立的，但是基礎功能也是Engine提供的。Engine有就用呀。」）。第二版：**工具不留自己的路徑演算法**；Engine 缺的兩個函式補進 Engine（下面 (E1)(E2)，公開介面的新增，交使用者一起核准）。修訂 4 的 (a)(b) 與 (c) 的其他三項（`clips`／`sounds` 必填可空、`-0`）不變。
+- **修訂 5（12-13，路徑全交 Engine；第二版，已核准，HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`；使用者在 side chat 判「這裡不用所有都參考，看看那一個做法適合我們」後回「可以。」；E2 照使用者的判定改成下面的形狀）**：使用者推翻修訂 4 (c) 的**路徑部分**（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`；原話「可以就照這樣做。」）。第一版只把「寫法合不合法」交給 Engine，宿主路徑的演算法仍留在工具，被退回（使用者原話「路徑問題Engine都能處理的，tool也是用的Engine的文件載入過程為何會不一致？tool雖然是獨立的，但是基礎功能也是Engine提供的。Engine有就用呀。」）。第二版：**工具不留自己的路徑演算法**；Engine 缺的兩個函式補進 Engine（下面 (E1)(E2)，公開介面的新增，交使用者一起核准）。修訂 4 的 (a)(b) 與 (c) 的其他三項（`clips`／`sounds` 必填可空、`-0`）不變。
   - **工具只在內容路徑裡運作**：文件與它引用的檔，在工具裡都是「內容根＋內容路徑」（`engine/modules/asset/include/engine/asset/ContentPath.hpp` 的內容路徑：相對、`/` 分隔、逐位元組比）。宿主路徑只在一處進來：作者在對話框或命令列給的檔，由 (E2) 換成內容根下的內容路徑，再由 `IsRelativeContentPath` 確認。之後解析引用用 `ResolveReferencePath`、寫出引用用 (E1)、讀寫檔用 `JoinContentRoot`，比對兩個檔是不是同一個就是比內容路徑。
   - **內容根怎麼來**：照 Engine 與現有的產品——內容根**由外面明確給**，Engine 不找。遊戲以 `--content` 或執行檔的資料夾加 `GYO_GAME_ASSETS` 給（`games/object_fps_pvp/src/client_main.cpp:403-410`、`:692`、`:718`），Engine 收進 `AssetStoreOptions::contentRoot`、建 store 時轉成絕對路徑（`engine/modules/asset/include/engine/asset/AssetStore.hpp:51-53`、`src/AssetStore.cpp:288-296`）；audio_editor 命令列 `--content`、視窗用資料夾對話框選（`tools/audio_editor/src/Operations.cpp:127`、`src/Editor.cpp:130`、`:190-191`）；AssetBuilder 命令列 `--content`。model_viewer 照 audio_editor：命令列 `--content <內容根>`（`info`、`roundtrip` 開中間文件時必填；`info <模型>` 只讀一個檔、沒有引用，不需要），視窗有「選內容根」（資料夾對話框，啟動時也收 `--content`）。上一版的「往上找 `content.json`」拿掉：那是 Engine 沒有的新規則，而內容根本來就是給的。
     - 沒有內容根、或檔不在內容根下：開文件、選模型或聲音、存檔都拒絕並說明（`InvalidReference`）。只看模型預覽也要在內容根下（預覽的模型就是之後要引用的檔）。
@@ -616,19 +616,17 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
     - 契約：輸入兩個內容路徑（`IsRelativeContentPath`），輸出不含 `.`、只在開頭有 `..`；往返成立：`ResolveReferencePath(p, *ReferencePathTo(p, t)) == t`；對任何 `ResolveReferencePath(p, r)` 有值的 `r`，`ReferencePathTo(p, *ResolveReferencePath(p, r))` 是同一個檔的最短寫法。純文字運算，不碰檔案系統（和 `ResolveReferencePath` 一樣）。
     - 測試（Engine 層，`tests/common/asset/ContentPathTests.cpp`）：逐列的例子（同資料夾、子資料夾、往上、根下的檔、目標是 parent 的上層資料夾名）、不是內容路徑時為空、往返性質對一組路徑全部成立。
     - 別家：Godot 把它放在核心的 `String`：`path_to`、`path_to_file`（`~/Code/GitHome/godot` `94fc09c`，`core/string/ustring.cpp:4854`、`:4866`），存檔帶 `FLAG_RELATIVE_PATHS` 時用它寫相對引用（`scene/resources/resource_format_text.cpp:1614`、`:1963`；`core/io/resource_format_binary.cpp:2248`），讀時接回（text `:1073`、binary `:1384`）。Godot 另有 `ResourceUID`：`ext_resource` 同時寫 uid 與路徑，讀時 uid 認得就用 uid 的路徑（text `:1053-1058`）；GYO 的中間文件照使用者的 Q-T3′ 只寫路徑，id 是 AssetBuilder 的事，不採用。Bevy 的 `AssetPath` 只有 `resolve`／`resolve_embed`，沒有相對化（`~/Code/GitHome/bevy` `6a911653f`，`crates/bevy_asset/src/path.rs:360-460`）。照 Godot，放在 Engine 的路徑函式旁邊，和解析成對。
-  - **(E2) 補進 IO 層：宿主路徑在根下的那一段**（Engine 公開介面，新增；`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`，`IsNativePathWithin` 旁）：
+  - **(E2) IO 層：`IsNativePathWithin` 的解析抽成一個函式，回傳根下的名字**（Engine 公開介面，新增；`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`）。不另開一條平行的解析：`IsNativePathWithin` 改成呼叫它、看成不成功，對外行為與既有測試、突變照舊。
     ```cpp
-    /// The names of a native path below root, joined with '/': what follows root
-    /// when the candidate is resolved and compared as IsNativePathWithin resolves
-    /// and compares them (its parent by the OS, its last name as written, names
-    /// with OS::Files::SamePathComponent), the names written as the candidate has
-    /// them. Empty when the candidate is not below root or is root itself;
-    /// InvalidPath as IsNativePathWithin.
-    IOResult<std::optional<std::string>> NativePathBelow(std::string_view utf8Candidate,
-                                                         std::string_view utf8Root);
+    /// The names of a native path within root, joined with '/' (empty for root itself): what IsNativePathWithin
+    /// decides, resolved and compared the same way (the candidate's parent and the root by the OS, links before '..';
+    /// the names with OS::Files::SamePathComponent; as written where the OS cannot resolve them), the names as the
+    /// candidate resolves to (a host's names, not checked as anything else). PathEscapesRoot when the candidate is not
+    /// within root; InvalidPath for an empty path, a namespace prefix, or a path or name with no UTF-8 form.
+    IOResult<std::string> NativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
     ```
-    - 為什麼要它：`IsNativePathWithin` 只答「在不在」，工具要的是「在根下叫什麼」；自己算就又是一套宿主路徑的規則（連結、`..`、Windows 的大小寫）。放在 `IsNativePathWithin` 旁、用同一套解析與比較，兩者永遠一致（`IsNativePathWithin(c, r)` 為真且 `c` 不是 `r` ⇔ `NativePathBelow(c, r)` 有值）。結果是宿主的名字，不一定是內容路徑（可能含 `:` 等），由呼叫的一方再過 `IsRelativeContentPath`。
-    - 測試（Engine 層，`IsNativePathWithin` 的測試 `tests/common/core/io/UserFilesTests.cpp` 旁）：根下的檔、根本身、根外、`..` 走出根、Windows 上大小寫不同的根、連結（照 `IsNativePathWithin` 的既有案例）、和 `IsNativePathWithin` 一致。
+    - 為什麼要它：`IsNativePathWithin` 只答「在不在」，工具要的是「在根下叫什麼」；自己算就又是一套宿主路徑的規則（連結、`..`、Windows 的大小寫）。同一個函式答兩件事，兩者永遠一致：`IsNativePathWithin(c, r)` ⇔ `NativePathWithin(c, r)` 成功（兩邊都不空時；空字串 `IsNativePathWithin` 照舊答 false）。不在根下用 `IOErrorCode::PathEscapesRoot`（既有的碼）回報，其他錯誤照 `IsNativePathWithin` 原本的 `InvalidPath`。結果是宿主的名字，不一定是內容路徑（可能含 `:` 等），由呼叫的一方再過 `IsRelativeContentPath`；根本身是空字串，也過不了。
+    - 測試（Engine 層，`tests/common/core/io/UserFilesTests.cpp`，`IsNativePathWithin` 的測試旁）：根下的檔、根本身、根外、`..` 走出根、大小寫不同的根、和 `IsNativePathWithin` 一致、不是路徑的輸入。`IsNativePathWithin` 原有的測試不改。
   - **別家**（`a/../b` 收還是拒，第一版查的，結論不變）：Bevy 的 `AssetPath::resolve` 正規化 `.`、`..`（`crates/bevy_asset/src/path.rs:366`、`:381`、`normalize_path` `:699`；測試 `test_resolve_canonicalize` `:967`），超過根判 unapproved（`is_unapproved` `:577-592`）。Godot 引用以所在資料夾 `path_join` 後 `simplify_path()`（`scene/resources/resource_format_text.cpp:1063`、`core/io/resource_format_binary.cpp:1371`；`core/string/ustring.cpp:4164`、`:4220-4236`；測試 `tests/core/string/test_string.cpp:1879`），超過 `res://` 保留但標 FIXME（`:4218`）。**Engine 現在的 `ResolveReferencePath`（收、正規化、超過根拒）不改。**
   - **`References` 刪掉什麼、留下什麼**：刪 `CheckReference`、`NormalPath`、`ReferenceTo`、`ResolveReference`，以及 `Split`、`Append`、`Join`、`SameName`、`MadeAbsolute`——全部由 `ResolveReferencePath`、(E1)、(E2)、`JoinContentRoot`、`IsRelativeContentPath` 取代。留下的兩個，都不是路徑演算法：
     - `ResolveReferences(events, documentPath)`、`ReferencesTo(events, documentPath)`：把文件裡**每個路徑欄位**（`ForEachPath`：`preview_mesh`、`clips[].model`、`sounds.*.sound`）各交給 `ResolveReferencePath`／(E1)，錯誤加上欄位位置。哪些欄位是路徑是中間文件格式的知識，格式的 owner 是 model_viewer（P6），不能放 Engine。
@@ -641,7 +639,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
     - 工具寫出的形式不變（開頭的 `..` 加名字，現在由 (E1) 算）。存檔拒絕的：內容根外的檔（修訂 4 時照寫）；名字含 `:`、`\`、控制字元的檔（不是內容路徑；macOS、Linux 上存在得了）。
   - **`(model, clip)` 不重複改成比解析後的內容路徑**：同一個檔現在可以有幾種寫法，比寫出的字串會漏（`a.fbx` 與 `./a.fbx`）。工具開檔解析後比內容路徑；AssetBuilder 要改成比 `ResolveReferencePath` 的結果（現在是比寫出的字串，`tools/asset_builder/src/converters/ModelEvents.cpp:232`；主會話已轉 AssetBuilder 卡）。比法照 Engine：逐位元組、大小寫不同算不同（Windows 上大小寫不同的寫法仍算兩個；〈後續〉T3-1 改成「內容路徑的大小寫」由 Engine 定，不在工具）。
   - **名字的限制只在內容根以內**：文件本身或它到內容根之間的資料夾，名字不是內容路徑（含 `:`、`\`、控制字元）時，(E2) 的結果過不了 `IsRelativeContentPath`，開檔拒絕。這種文件本來就當不了 AssetBuilder 的 `source`（`tools/asset_builder/src/Manifest.cpp` 的 `PathAt` 要求 `IsRelativeContentPath`）。內容根以上叫什麼都不影響。
-  - **物品編輯器**：用同一組 Engine 函式（內容根由外面給；(E2)＋`IsRelativeContentPath` 進來；`ResolveReferencePath` 讀；(E1) 寫；`JoinContentRoot` 開檔）。#502 合併前核准頁的 F-10（工具共用的路徑函式庫）不再需要。
+  - **物品編輯器**：用同一組 Engine 函式（內容根由外面給；(E2) `NativePathWithin`＋`IsRelativeContentPath` 進來；`ResolveReferencePath` 讀；(E1) 寫；`JoinContentRoot` 開檔）。#502 合併前核准頁的 F-10（工具共用的路徑函式庫）不再需要。
   - **順序與範圍**：(E1)(E2) 和工具的改寫在同一個 PR（#501），Engine 的兩個函式與它們的測試先寫、先過。停止條件照第 8 節：(E1)(E2) 以外要改 Engine 的公開介面 → 停、回報。估時約 +5～7 h（Engine 兩個函式與測試約 2 h；工具改成內容路徑、視窗的內容根、測試與 fixture 改放在內容根下約 3～5 h），仍在停止線 37.5 h 內。
   - 測試與 fixture：開檔、存檔的測試在工作資料夾放一個內容根；`nailer_v2.model_events.json`（引用 `../../../audio/…`）放在內容根下三層再開；CLI 測試加 `--content`。只解析文字的測試不受影響。
   - 第 7.7.3 節的表與「路徑的寫法」、第 7.7.4 節的兩列照改。中間文件的 `version` 不升：修訂 4 (c) 的路徑規則還沒有出貨的文件（#501、AssetBuilder 都未合併）。

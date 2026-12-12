@@ -8,7 +8,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "engine/io/path/Uri.hpp"
 #include "engine/os/Files.hpp"
@@ -293,54 +292,43 @@ namespace GYO::Engine::IO::FS {
 
     } // namespace
 
-    namespace {
-
-        // The candidate's components after root, both resolved as IsNativePathWithin resolves them; nullopt when the
-        // candidate is not within root. Empty when it is root itself.
-        IOResult<std::optional<std::vector<std::filesystem::path>>> ComponentsBelow(const std::string_view utf8Candidate,
-                                                                                    const std::string_view utf8Root) {
-            using Below = std::optional<std::vector<std::filesystem::path>>;
-            if (utf8Candidate.empty() || utf8Root.empty()) return Below();
-            for (const std::string_view text : {utf8Candidate, utf8Root}) {
-                if (HasNamespacePrefix(text)) {
-                    return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: a namespace prefix is not a path",
-                                                   std::string(text)));
-                }
+    IOResult<std::string> NativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
+        for (const std::string_view text : {utf8Candidate, utf8Root}) {
+            if (text.empty()) return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: an empty path", {}));
+            if (HasNamespacePrefix(text)) {
+                return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: a namespace prefix is not a path",
+                                               std::string(text)));
             }
-            auto candidatePath = OS::Files::PathFromUtf8(utf8Candidate);
-            if (!candidatePath) return Base::Err(FromOS(candidatePath.error(), {}, IOErrorCode::InvalidPath));
-            auto rootPath = OS::Files::PathFromUtf8(utf8Root);
-            if (!rootPath) return Base::Err(FromOS(rootPath.error(), {}, IOErrorCode::InvalidPath));
-            const std::filesystem::path candidate = CandidatePath(candidatePath.value());
-            const std::filesystem::path root = RootPath(rootPath.value());
-            auto candidatePart = candidate.begin();
-            for (auto rootPart = root.begin(); rootPart != root.end(); ++rootPart, ++candidatePart) {
-                if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) return Below();
-            }
-            return Below(std::vector<std::filesystem::path>(candidatePart, candidate.end()));
         }
-
-    } // namespace
-
-    IOResult<bool> IsNativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
-        auto below = ComponentsBelow(utf8Candidate, utf8Root);
-        if (!below) return Base::Err(std::move(below.error()));
-        return below.value().has_value();
-    }
-
-    IOResult<std::optional<std::string>> NativePathBelow(const std::string_view utf8Candidate,
-                                                         const std::string_view utf8Root) {
-        auto below = ComponentsBelow(utf8Candidate, utf8Root);
-        if (!below) return Base::Err(std::move(below.error()));
-        if (!below.value() || below.value()->empty()) return std::optional<std::string>();
+        auto candidatePath = OS::Files::PathFromUtf8(utf8Candidate);
+        if (!candidatePath) return Base::Err(FromOS(candidatePath.error(), {}, IOErrorCode::InvalidPath));
+        auto rootPath = OS::Files::PathFromUtf8(utf8Root);
+        if (!rootPath) return Base::Err(FromOS(rootPath.error(), {}, IOErrorCode::InvalidPath));
+        const std::filesystem::path candidate = CandidatePath(candidatePath.value());
+        const std::filesystem::path root = RootPath(rootPath.value());
+        auto candidatePart = candidate.begin();
+        for (auto rootPart = root.begin(); rootPart != root.end(); ++rootPart, ++candidatePart) {
+            if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) {
+                return Base::Err(IOError::Make(IOErrorCode::PathEscapesRoot, "NativeFS: not within the root",
+                                               std::string(utf8Candidate)));
+            }
+        }
         std::string names;
-        for (const std::filesystem::path& component : *below.value()) {
-            auto name = OS::Files::PathToUtf8(component);
+        for (; candidatePart != candidate.end(); ++candidatePart) {
+            auto name = OS::Files::PathToUtf8(*candidatePart);
             if (!name) return Base::Err(FromOS(name.error(), {}, IOErrorCode::InvalidPath));
             if (!names.empty()) names += '/';
             names += name.value();
         }
-        return std::optional<std::string>(std::move(names));
+        return names;
+    }
+
+    IOResult<bool> IsNativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
+        if (utf8Candidate.empty() || utf8Root.empty()) return false;
+        auto within = NativePathWithin(utf8Candidate, utf8Root);
+        if (within) return true;
+        if (within.error().code == IOErrorCode::PathEscapesRoot) return false;
+        return Base::Err(std::move(within.error()));
     }
 
     IOResult<Path::Uri> NativeFileUri(const std::string_view utf8Path) {

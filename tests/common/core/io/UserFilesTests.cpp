@@ -299,15 +299,19 @@ TEST_CASE("IsNativePathWithin refuses a path that is not UTF-8") {
 
 namespace {
 
+// The names within root, or nullopt when NativePathWithin answers PathEscapesRoot.
 std::optional<std::string> Below(const std::string& candidate, const std::string& root) {
-    auto below = FS::NativePathBelow(candidate, root);
-    REQUIRE(below);
-    return below.value();
+    auto within = FS::NativePathWithin(candidate, root);
+    if (!within) {
+        CHECK(within.error().code == IOErrorCode::PathEscapesRoot);
+        return std::nullopt;
+    }
+    return within.value();
 }
 
 } // namespace
 
-TEST_CASE("NativePathBelow names a path by what follows the root") {
+TEST_CASE("NativePathWithin names a path by what follows the root") {
     const UserTree tree;
     tree.Write("root/inside/doc.json", "");
     tree.Write("rootx/doc.json", "");
@@ -316,15 +320,14 @@ TEST_CASE("NativePathBelow names a path by what follows the root") {
     CHECK(Below(tree.Native("root/./inside/../inside/doc.json"), tree.Native("root")) ==
           std::optional<std::string>("inside/doc.json"));
     CHECK(Below(tree.Native("root/inside/doc.json"), tree.Native("root") + "/") == std::optional<std::string>("inside/doc.json"));
-    CHECK_FALSE(Below(tree.Native("root"), tree.Native("root")));
-    CHECK_FALSE(Below(tree.Native("root") + "/", tree.Native("root")));
+    CHECK(Below(tree.Native("root"), tree.Native("root")) == std::optional<std::string>(""));
+    CHECK(Below(tree.Native("root") + "/", tree.Native("root")) == std::optional<std::string>(""));
     CHECK_FALSE(Below(tree.Native("rootx/doc.json"), tree.Native("root")));
     CHECK_FALSE(Below(tree.Native("root/../rootx/doc.json"), tree.Native("root")));
-    CHECK_FALSE(Below("", tree.Native("root")));
-    CHECK_FALSE(Below(tree.Native("root/doc.json"), ""));
+    CHECK_FALSE(Below(tree.Native("root"), tree.Native("root/inside")));
 }
 
-TEST_CASE("NativePathBelow has a value exactly where IsNativePathWithin holds below the root") {
+TEST_CASE("NativePathWithin succeeds exactly where IsNativePathWithin holds") {
     const UserTree tree;
     tree.Write("Root/ui/doc.json", "");
     tree.Write("other/doc.json", "");
@@ -334,19 +337,17 @@ TEST_CASE("NativePathBelow has a value exactly where IsNativePathWithin holds be
         {"Root/ui", "Root/ui/doc.json"},
     };
     for (const auto& [candidate, root] : cases) {
-        const std::string pair = std::string(candidate) + " below " + root;
+        const std::string pair = std::string(candidate) + " within " + root;
         CAPTURE(pair);
-        const bool within = Within(tree.Native(candidate), tree.Native(root));
-        const bool isRoot = within && Within(tree.Native(root), tree.Native(candidate));
-        CHECK(Below(tree.Native(candidate), tree.Native(root)).has_value() == (within && !isRoot));
+        CHECK(Below(tree.Native(candidate), tree.Native(root)).has_value() == Within(tree.Native(candidate), tree.Native(root)));
     }
 }
 
-TEST_CASE("NativePathBelow refuses what IsNativePathWithin refuses") {
-    auto prefixed = FS::NativePathBelow("//?/C:/x/doc.json", "//?/C:/x");
-    REQUIRE_FALSE(prefixed);
-    CHECK(prefixed.error().code == IOErrorCode::InvalidPath);
-    auto invalid = FS::NativePathBelow("bad\xff/name", "/");
-    REQUIRE_FALSE(invalid);
-    CHECK(invalid.error().code == IOErrorCode::InvalidPath);
+TEST_CASE("NativePathWithin refuses what is not a path") {
+    for (const auto& [candidate, root] : {std::pair<std::string, std::string>{"", "/"}, {"/", ""},
+                                          {"//?/C:/x/doc.json", "//?/C:/x"}, {"bad\xff/name", "/"}}) {
+        auto within = FS::NativePathWithin(candidate, root);
+        REQUIRE_FALSE(within);
+        CHECK(within.error().code == IOErrorCode::InvalidPath);
+    }
 }

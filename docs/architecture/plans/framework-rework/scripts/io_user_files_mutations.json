@@ -6,10 +6,10 @@
       "id": "io-within-any-name",
       "what": "Containment ignores the names it compares, so a sibling with a longer name counts as inside",
       "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
-      "find": "                if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) return Below();",
-      "replace": "                if (candidatePart == candidate.end()) return Below();",
+      "find": "            if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) {",
+      "replace": "            if (candidatePart == candidate.end()) {",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -19,7 +19,7 @@
       "find": "            auto same = OS::Files::SamePathComponent(leftText.value(), rightText.value());\n            return same && same.value();",
       "replace": "            return leftText.value() == rightText.value();",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct",
       "platforms": [
         "win32"
@@ -32,7 +32,7 @@
       "find": "            if (info.error().code == IOErrorCode::NotFound) return FileStamp{};\n",
       "replace": "",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -42,7 +42,7 @@
       "find": "        stamp.contentHash =\n            Base::Fnv1a64(std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));",
       "replace": "        stamp.contentHash = 0;",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -52,7 +52,7 @@
       "find": "        auto bytes = ReadAllBytes(fs, uri, read);",
       "replace": "        auto bytes = ReadAllBytes(fs, uri);",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -62,7 +62,7 @@
       "find": "        if (options.createParentDirectories) {",
       "replace": "        if (false) {",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically creates*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -72,7 +72,7 @@
       "find": "        std::filesystem::path Resolved(const std::filesystem::path& absolute) {\n",
       "replace": "        std::filesystem::path Resolved(const std::filesystem::path& absolute) {\n            return absolute.lexically_normal();\n",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -82,7 +82,7 @@
       "find": "            return WithoutTrailingSeparator(Resolved(WithoutTrailingSeparator(Absolute(given))));",
       "replace": "            return CandidatePath(given);",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -92,7 +92,7 @@
       "find": "            const std::filesystem::path absolute = WithoutTrailingSeparator(Absolute(given));",
       "replace": "            const std::filesystem::path absolute = WithoutTrailingSeparator(Absolute(given).lexically_normal());",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct",
       "platforms": [
         "darwin",
@@ -106,7 +106,7 @@
       "find": "            if (!path.has_filename() && path.has_relative_path()) path = path.parent_path();",
       "replace": "",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -116,7 +116,7 @@
       "find": "        std::filesystem::path Absolute(const std::filesystem::path& given) {\n",
       "replace": "        std::filesystem::path Absolute(const std::filesystem::path& given) {\n            return given;\n",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -126,17 +126,17 @@
       "find": "            return utf8.starts_with(\"//?/\") || utf8.starts_with(\"//./\") || utf8.starts_with(\"\\\\\\\\?\\\\\") ||\n                   utf8.starts_with(\"\\\\\\\\.\\\\\");",
       "replace": "            return false;",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
       "id": "io-within-root-not-utf8",
       "what": "A root that is not UTF-8 is answered false instead of refused",
       "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
-      "find": "            if (!rootPath) return Base::Err(FromOS(rootPath.error(), {}, IOErrorCode::InvalidPath));",
-      "replace": "            if (!rootPath) return Below();",
+      "find": "        if (!rootPath) return Base::Err(FromOS(rootPath.error(), {}, IOErrorCode::InvalidPath));",
+      "replace": "        if (!rootPath) return Base::Err(IOError::Make(IOErrorCode::PathEscapesRoot, \"\", {}));",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -146,7 +146,7 @@
       "find": "        stamp.mtimeNs = info.value().mtimeNs;",
       "replace": "        stamp.mtimeNs = 0;",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
@@ -156,27 +156,27 @@
       "find": "            if (parentText.empty() || (parentText.size() == 2 && parentText[1] == ':')) {",
       "replace": "            if (false) {",
       "target": "gyo_io_tests",
-      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     },
     {
-      "id": "io-below-root-itself",
-      "what": "NativePathBelow names the root itself with an empty path instead of nothing",
-      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
-      "find": "if (!below.value() || below.value()->empty()) return std::optional<std::string>();",
-      "replace": "if (!below.value()) return std::optional<std::string>();",
-      "target": "gyo_io_tests",
-      "cases": "*IsNativePathWithin*,*NativePathBelow*",
-      "expect": "is NOT correct"
-    },
-    {
-      "id": "io-below-separator",
-      "what": "NativePathBelow joins the names with something other than '/'",
+      "id": "io-within-names-separator",
+      "what": "NativePathWithin joins the names with something other than '/'",
       "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
       "find": "            if (!names.empty()) names += '/';",
       "replace": "            if (!names.empty()) names += ':';",
       "target": "gyo_io_tests",
-      "cases": "*IsNativePathWithin*,*NativePathBelow*",
+      "cases": "*IsNativePathWithin*,*NativePathWithin*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-within-escape-code",
+      "what": "A path outside the root is reported as an invalid path, so IsNativePathWithin fails instead of answering false",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "return Base::Err(IOError::Make(IOErrorCode::PathEscapesRoot, \"NativeFS: not within the root\",",
+      "replace": "return Base::Err(IOError::Make(IOErrorCode::InvalidPath, \"NativeFS: not within the root\",",
+      "target": "gyo_io_tests",
+      "cases": "*IsNativePathWithin*,*NativePathWithin*",
       "expect": "is NOT correct"
     }
   ]

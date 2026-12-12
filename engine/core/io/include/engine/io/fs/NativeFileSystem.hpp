@@ -1,7 +1,6 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <string>
 
 #include "engine/io/fs/IFileSystem.hpp"
@@ -48,11 +47,11 @@ namespace GYO::Engine::IO::FS {
     /// false; a path that is not UTF-8, or that has a Win32 namespace prefix ("//?/", "//./"), is InvalidPath.
     IOResult<bool> IsNativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
 
-    /// The names of a native path below root, joined with '/': the candidate's components after root, both resolved
-    /// and compared as IsNativePathWithin resolves and compares them, so it has a value exactly when
-    /// IsNativePathWithin is true and the candidate is not root itself. The names are the candidate's as resolved
-    /// (a host's names, not checked as anything else). InvalidPath as IsNativePathWithin, and for a name with no
-    /// UTF-8 form.
-    IOResult<std::optional<std::string>> NativePathBelow(std::string_view utf8Candidate, std::string_view utf8Root);
+    /// The names of a native path within root, joined with '/' (empty for root itself): what IsNativePathWithin
+    /// decides, resolved and compared the same way (the candidate's parent and the root by the OS, links before '..';
+    /// the names with OS::Files::SamePathComponent; as written where the OS cannot resolve them), the names as the
+    /// candidate resolves to (a host's names, not checked as anything else). PathEscapesRoot when the candidate is not
+    /// within root; InvalidPath for an empty path, a namespace prefix, or a path or name with no UTF-8 form.
+    IOResult<std::string> NativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
 
 } // namespace GYO::Engine::IO::FS
