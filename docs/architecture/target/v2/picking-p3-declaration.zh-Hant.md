@@ -1,6 +1,6 @@
 # 事前宣告：picking P3——UI backend（`v8-arch-gyo2-picking-p3`）
 
-更新：2026-12-12（修訂 0，新頁）。
+更新：2026-12-12（修訂 0，新頁）；2026-12-12（修訂 1：敵對式檢查的處置，第 15 節）。
 
 屬上段：`gyo.ui` 的資料契約升版（v5 加 `pickable`），新增公開函式（指標換算），`world_ui` 新增對 `world_picking` 的依賴。所以先交宣告，動工前核准後才寫程式。
 
@@ -22,15 +22,15 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
   - `picking`：`PointerHits{pointer, order, picks}`、`PickOrder{camera, layer, within}`、`HitData{camera, depth, position, normal}`；backend 不排序、不擋、不看 `Pickable`（`Hits.hpp`）。
   - 依賴：`config/modules.csv` 第 43 行 `world_ui` 依賴 `ui;input;window;camera;world_asset`；`default=no` 的 Module 由產品列出，World 缺依賴是 O-E3（`orchestration.zh-Hant.md` O-6）。
 - Bevy：`crates/bevy_ui/src/picking_backend.rs`（全檔 297 行，下面第 3 節逐點對照）。
-- **估時**：宣告約 2.5 h（本頁＋讀碼）；實作 **7.5 h**（研究估 5 h；加 v5 golden 與契約測試 +0.5 h、`world_ui` 依賴 `world_picking` 後產品與測試 World 補單位 +0.5 h、設計審查與純淨 Code Review 及處置 +1.5 h）。停止線 **11.25 h**（1.5 倍）。
+- **估時**：宣告約 3 h（本頁＋讀碼＋敵對式檢查的處置）；實作 **8 h**（研究估 5 h；加 v5 golden 與契約測試 +0.5 h、`world_ui` 依賴 `world_picking` 後產品與測試 World 補單位 +0.5 h、清單長出來的列也照 `pickable` 與它的測試 +0.5 h、設計審查與純淨 Code Review 及處置 +1.5 h）。停止線 **12 h**（1.5 倍）。
 
 ## 1. 先用遊戲講
 
-背包打開，游標在口袋第 2 格上（P2 的例子，現在 backend 是真的）。
+背包打開，游標在口袋第 2 格（第 2 列，`UiListRow::index == 1`）上（P2 的例子，現在 backend 是真的）。
 
 1. 上一幀 PostUpdate：`LayoutUi` 把每個元素實體的版面寫進 `UiComputedNode`，畫的順序寫進 `UiRootState::stack`；`ComposeUi` 畫出來。
 2. 這一幀 PreUpdate：`world_picking` 把滑鼠寫成 `PointerInput`、記下 `PointerLocations`（視窗的邏輯像素）。
-3. **P3 的 backend `PickUiNodes`**（`PickingBackendSet`）：滑鼠在主視窗上 → 找畫在主視窗的 UI 根 → 換成那台相機視區的實體像素 → 從畫在最上面的元素往下，看指標在不在元素的框與裁切框裡。命中：口袋第 2 格的字（`text`）、格子（`panel`，第 1 列的列實體底下）、清單、面板。寫一份 `PointerHits{order=(相機 order, 1, 根的 order)}`，字的 depth 0、格子 1、清單 2……
+3. **P3 的 backend `PickUiNodes`**（`PickingBackendSet`）：滑鼠在主視窗上 → 找畫在主視窗的 UI 根 → 換成那台相機視區的實體像素 → 從畫在最上面的元素往下，看指標在不在元素的框與裁切框裡。命中：口袋第 2 格的字（`text`）、格子（`panel`，第 2 列的列實體底下）、清單、面板。寫一份 `PointerHits{order=(相機 order, 1, 根的 order)}`，字的 depth 0、格子 1、清單 2……
 4. 拖著的框畫在最上面，它在 `gyo.ui` 寫了 `"pickable": false`：生成時它和它的子元素都掛 `Pickable{blocksLower=false, hoverable=false}`。backend 照樣報它（backend 不看 `Pickable`），`StepPicking` 跳過它、往下找到格子。
 5. `StepPicking`：字沒寫 `pickable`，所以它是 hover 的目標、而且擋住下面（照 Bevy）。事件的 `target` 是字、`path` 是格子 → 列實體 → 清單的列容器 → 清單 → 面板 → 根。背包的 observer 掛在格子上就收得到（沿 `ChildOf` 傳播）；讀 Message 的 System 從 `path` 找 `UiListRow` 得到「第幾格」。
 6. 按鈕、滑桿、文字框照舊走 `UpdateUi` 自己的命中（P4 才改）。
@@ -56,10 +56,10 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 
 | 點 | Bevy `ui_picking`（主參考） | Godot | uGUI〔研究頁第 3 節，GitHub main〕 | 本份 |
 |---|---|---|---|---|
-| 指標 → 視區 | 位置 × `target_scaling_factor`，不在 `physical_viewport_rect` 裡就跳過，減視區原點（`picking_backend.rs:114-145`） | `Viewport` 的 final transform | `ScreenPointToLocalPointInRectangle`（公開函式） | 同 Bevy；換算做成公開函式（uGUI 有公開的；Bevy 寫在 System 裡） |
+| 指標 → 視區 | 位置 × `target_scaling_factor`，不在 `physical_viewport_rect` 裡就跳過，減視區原點（`picking_backend.rs:114-145`） | `Viewport` 的 final transform | `ScreenPointToLocalPointInRectangle`（公開函式） | 同 Bevy（視區的邊界半開，E7）；換算做成公開函式（uGUI 有公開的；Bevy 寫在 System 裡） |
 | 哪個指標配哪台相機 | 指標的 render target ＝相機的 target（`:121-129`） | 每個 Viewport 自己的輸入 | 每個 Canvas 的 event camera | 同 Bevy：`PointerLocation::target` ＝根的相機的 `CameraTarget` |
 | 走的順序 | `UiStack` 由上往下，每台相機一段（`:156-177`） | 子節點由後往前遞迴（`viewport.cpp:1863-1888`） | 依 depth 排序 | `UiRootState::stack`（Bevy `UiStack` 的對應）由上往下 |
-| 跳過 | 大小為 0、`InheritedVisibility` 不是真（`:182-194`） | `is_visible()` 假、`clip_contents` 外（`:1864-1876`） | 不 active | `UiComputedNode::shown` 假（隱藏、被略過、根沒排）；根的 `shown` 假（沒畫出來） |
+| 跳過 | 大小為 0、`InheritedVisibility` 不是真（`:182-194`） | `is_visible()` 假、`clip_contents` 外（`:1864-1876`） | 不 active | 不在 `UiRootState::stack` 裡（隱藏、被略過、根沒排）；根的 `shown` 假（沒畫出來或失敗，E5b） |
 | 框與裁切 | `contains_point` 且在 `CalculatedClip` 裡（`:205-208`） | `has_point`，`clip_contents` 的父擋住子 | `RectangleContainsScreenPoint`＋`RectMask2D` | `ContainsUiPoint(bounds)` 且 `ContainsUiPoint(clip)`（和 `HitTestUiLayout` 同一個半開規則） |
 | 擋住 | backend 在第一個擋住的就停（`:243-266`） | `MOUSE_FILTER_STOP` | `blocksRaycasts` | **偏離**：報全部，`StepPicking` 擋（`Hits.hpp` 的契約：backend 不看 `Pickable`）。結果相同；Message 多幾筆（指標下通常 < 10 個元素） |
 | depth | 0 起每個 +0.00001（`:247-265`） | — | depth | 由上往下的名次 0、1、2…（float 精確到 2^24） |
@@ -78,9 +78,13 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 - `config/modules.csv`：`world_ui` 的 `depends` 加 `picking;world_picking`。`world_picking` 不依賴 `ui`（PK-10 不變），方向是 `world_ui → world_picking`。`ui` 不動依賴（UI-1）。
 - **帶 `world_ui` 的 World 都要列 `world_picking`**（O-6：缺依賴是 O-E3）。要改的地方：
   - 產品：`games/object_fps_pvp/src/client/ClientWorld.cpp:4391`（`ClientFrameWorld`）與 `games/object_fps_pvp/CMakeLists.txt:153-154`（`gyo_product_units` 的 MODULES）。
+  - Client 的測試執行檔：`tests/object_fps_pvp/CMakeLists.txt:109-110`（`gyo_product_units`；不補的話 configure 時 FATAL「depends on 'world_picking', which the product does not carry」，`build/cmake/GyoUnitRegistry.cmake:266-275`）。
   - 測試：`tests/common/ui/UiWorldSupport.hpp:318-323`、`tests/common/ui/WorldUiTests.cpp:163-194`、`tests/common/ui/UiNodeTests.cpp:80-85`、`tests/common/performance_overlay/PerformanceOverlayTests.cpp:110-171`。
   - 行為：`world_picking` 進 Client 的 Frame World 之後，滑鼠也寫成 `PointerInput`、每幀跑 `StepPicking`；沒有人掛 observer、讀 Message，`UpdateUi` 與遊戲照舊。Esc 照舊給 `world_ui`（拖時的 Esc 是 P4）。
-- 排程：掛在 `PickingOptions::schedule`／`stage`（`world_ui` 從 `setup.Options<WorldPicking::PickingOptions>()` 讀，沒給是 Main／PreUpdate），在 `PickingBackendSet` 裡。和 `world_ui` 的輸入在同一個 schedule、stage 時，排在 `SyncUiNodes` 之後（這一幀重生的元素不會被報成已經不在的實體）。不在同一個 stage 時不加先後：被 despawn 的實體在 Query 裡找不到，跳過。
+- 排程：掛在 `PickingOptions::schedule`／`stage`（`world_ui` 從 `setup.Options<WorldPicking::PickingOptions>()` 讀，沒給是 Main／PreUpdate），在 `PickingBackendSet` 裡。目標：讀到的版面、畫的順序、相機與視區都是**同一次** `LayoutUi` 寫的（上一次畫出來的那一份）。和 `world_ui` 的 stage 的先後：
+  - 和輸入的 stage（`UiOptions::inputSchedule`／`inputStage`）相同時（預設）：排在 `SyncUiNodes` 之後（這一幀重生的元素不會被報成已經不在的實體）、`UpdateUi` 之前（`UpdateUi` 每幀用這一幀的相機重寫 `UiRootState` 的 `camera`、`viewportPosition`、`viewport`、`scaleFactor`，找不到相機時清掉 `camera`，`WorldUiModule.cpp:307-312`；兩者都碰 `UiRootState`，沒有先後時 Kernel 照登記順序排）。三個 stage 都相同時也照這一條（`UpdateUi` 在 `LayoutUi` 之前，還沒排這一幀）。
+  - 只和繪製的 stage（`composeSchedule`／`composeStage`）相同時：排在 `ComposeUi` 之後（讀剛畫出來的這一份）。
+  - 都不同時不加先後：不同 stage 之間的先後由 stage 的順序決定；被 despawn 的實體在 Query 裡找不到，跳過。
 - 依賴的連結守衛：`tests/common/ui/CMakeLists.txt:55` 的 `gyo_expect_links(gyo_world_ui …)` 加 `GYO::Picking GYO::WorldPicking`。
 
 ### 4.2 資料契約 `gyo.ui` v5：`pickable`
@@ -88,7 +92,8 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 - **欄位**：每種元素都可以寫 `"pickable": false`。它和它所有的子孫（含清單的列容器、列、樣板展開的元素）都不被 picking 命中，也不擋住下面的東西。寫 `true` 等於沒寫；寫在 `false` 的子孫上不會讓它恢復（只做 IGNORE 一種，研究第 6.2 節；要 Godot 的 `MOUSE_BEHAVIOR_ENABLED` 那種「子孫再打開」時，把欄位換成字串列舉，舊的布林照讀）。
 - **C++**：`UiElement::pickable` 是 `std::optional<bool>`（沒寫＝空；寫了就寫回，同 `text_overflow`、`line_break` 的先例）。
 - **版本**：`kUiSchemaVersion` 4 → 5。v1～v4 文件寫了 `pickable`（不論值）→ `UnsupportedVersion`，指到 `/…/pickable`；不是布林 → 型別錯誤（JSON reader 既有的那一種）。`kUiSchemaMinimumVersion` 不動。合法的 v1～v4 文件讀出的值、畫出的結果不變。
-- **生成**：`SyncUiNodes` 的 `Spawner` 走元素時帶一個「祖先寫了 false」的旗標；這個元素寫了 `false` 或祖先寫了，就在同一次 `Spawn` 帶 `Picking::Pickable{.blocksLower = false, .hoverable = false}`。其他元素不掛（沒有 `Pickable`＝收、擋，PK-3）。
+- **生成**：`SyncUiNodes` 的 `Spawner` 走元素時帶一個「祖先寫了 false」的旗標；這個元素寫了 `false` 或祖先寫了，就在同一次 `Spawn` 帶 `Picking::Pickable{.blocksLower = false, .hoverable = false}`。其他元素不掛（沒有 `Pickable`＝收、擋，PK-3）。只掛在元素實體上：清單的列容器（`UiListItems`）與列（`UiListRow`）不是 `gyo.ui` 的元素、沒有 `UiComputedNode`，backend 不會報它們，不掛。
+- **之後長出來的列**：binding 變長時，`SyncRows` 只拿得到清單自己的元素（`WorldUiModule.cpp:595-610`），不知道祖先寫了什麼。所以生成清單時把旗標記在它的列容器上：`UiListItems` 加一個欄位 `pickable`（清單或它的祖先寫了 `false` 時為假），`SyncRows` 長列時照它掛。這是 `ui` 的公開元件（`UiNode.hpp`）多一個欄位，只由 `world_ui` 寫。
 - **作者在執行時改**：作者可以自己 insert／remove `Pickable`（Bevy 的寫法）。文件重載或換畫布時元素重生，作者掛的不保留（UI-9 的結構部分，既有）。
 - **P4 要加的 `activate_on`、`hovered`、`hover_moves_focus` 不在 v5**：v5 合併之後就是一個已發出的版本，照研究第 6.2 節與 v2～v4 的先例，P4 的欄位是 v6（卡片判，第 11 節第 4 項）。
 
@@ -96,10 +101,10 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 
 每幀，每個有位置的指標（`PointerLocations::All()`）：
 
-1. 找所有「這一幀可以收指標」的根：`UiRoot::acceptsInput` 為真、`UiRootState::shown` 為真（上一幀畫出來、沒有失敗）、`UiRootState::camera` 有值、那台相機的 `CameraTarget` 等於指標的 `location.target`（相機沒掛 `CameraTarget`＝目標 0，同 `world_ui` 的 `CameraOf`）。
-2. 指標的位置換成那個根的視區實體像素：`Ui::ToViewportPixels(state, location.position)`（第 4.4 節）。不在 `[0, viewport.width) × [0, viewport.height)` 裡就跳過這個根（Bevy `:133-139`）。
-3. 從 `UiRootState::stack` 的最後一個（畫在最上面）往前走：元素實體有 `UiComputedNode` 且 `shown`，`ContainsUiPoint(boundsPixels, p) && ContainsUiPoint(clipPixels, p)` → 命中。找不到元件的（這一幀被 despawn 的）跳過。
-4. 同一台相機、同一個 `UiRoot::order` 的根合成一組：照畫的順序（`(order, entity)` 大的在上，UI 頁第 4.6 節）由上往下排，depth 從 0 起、每個命中 +1，跨根接著數。每組寫一份 `PointerHits{pointer, order = {camera.order, 1, root.order}, picks}`。這樣同 `order` 的兩個根，上面那個的元素全部在下面那個之前；`PickOrder::within` 裝不下 entity，所以用 depth 表達。
+1. 找所有「這一幀可以收指標」的根：`UiRoot::acceptsInput` 為真、`UiRootState::shown` 為真（上一次畫出來、而且沒有失敗）、`UiRootState::camera` 有值且那個實體還有 `Camera` 元件（沒有就跳過這個根：相機被 despawn 了）、那台相機的 `CameraTarget` 等於指標的 `location.target`（相機沒掛 `CameraTarget`＝目標 0，同 `world_ui` 的 `CameraOf`）。
+2. 指標的位置換成那個根的視區實體像素：`Ui::ToViewportPixels(state, location.position)`（第 4.4 節）。不在 `[0, viewport.width) × [0, viewport.height)` 裡就跳過這個根（Bevy `:133-139`；Bevy 的 `Rect::contains` 含右緣、下緣，本份照 UI 的半開規則，E7）。元素超出視區時（設計畫布外的位置），視區外的那一塊不收指標。
+3. 從 `UiRootState::stack` 的最後一個（畫在最上面）往前走：`ContainsUiPoint(boundsPixels, p) && ContainsUiPoint(clipPixels, p)` → 命中。找不到 `UiComputedNode` 的（這一幀被 despawn 的）跳過。不另查 `UiComputedNode::shown`：`stack` 與 `shown` 由 `LayoutUi` 在同一處寫，`stack` 裡的都排到了（`WorldUiModule.cpp:488-491`；`visible` 為假的元素不進 `stack`），另查是對作者改寫衍生元件的守衛（不加）。
+4. 同一台相機、同一個 `UiRoot::order` 的根合成一組：照畫的順序（`(order, entity)` 大的在上，UI 頁第 4.6 節；`ui_render` 也這樣畫）由上往下排，depth 從 0 起、每個命中 +1，跨根接著數。每組寫一份 `PointerHits{pointer, order = {camera.order, 1, root.order}, picks}`。這樣同 `order` 的兩個根，上面那個的元素全部在下面那個之前；`PickOrder::within` 裝不下 entity，所以用 depth 表達。同一個 target 上兩台 `order` 相同的相機，兩組的 `PickOrder` 相同、元素會交錯：這是作者的歧義，照 Bevy 不處理。
 5. `HitData`：`camera`＝根的相機實體；`depth` 如上；`position`＝相對元素框的正規化座標，左上 (-0.5, -0.5)、右下 (0.5, 0.5)、z 0（Bevy）；`normal` 沒有。
 
 讀的是**上一幀**的 `UiComputedNode` 與 `stack`（PostUpdate 寫的；本幀的 PreUpdate 還沒改）。理由：玩家點的是畫面上看到的東西，看到的就是上一幀畫的（研究第 5 節第 5 點；Bevy `:97-100` 讀 `UiStack` 與 `ComputedNode`，也是上一幀 PostUpdate 的）。binding 在這一幀改了位置或 `visible`，這一幀的命中照舊、下一幀才跟上——#491 B3 的互動選這一幀，是為了不改既有測試的判定；P4 把互動接到 picking 時再定互動用哪一幀（#482 宣告第 10 節），P3 不動 `UpdateUi`。
@@ -129,8 +134,10 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 | E2 | depth 用名次（0、1、2…），不用 +0.00001 | float 的整數在 2^24 內精確；只在同一組內比 | 0 |
 | E3 | `PickOrder` 三個整數、同 `order` 的根合成一組 | P1 D2；`within` 裝不下 entity | 第 4.3 節第 4 點 |
 | E4 | `pickable: false` 連子孫 | 研究第 6.2 節（拖的框、tooltip 有子元素，逐個寫容易漏）；Godot、uGUI、CSS 都有連子孫的寫法 | 生成時的一個旗標 |
-| E5 | 只報 `acceptsInput` 的根、根要 `shown` | GYO 的根有 `acceptsInput`；`shown` 對應 Bevy 的 `InheritedVisibility` | 0 |
+| E5 | 只報 `acceptsInput` 的根 | GYO 的根有 `acceptsInput`，Bevy 沒有 | 0 |
+| E5b | 根的 `shown` 為假（上一次沒畫出來、或有失敗，例：字型不能用）時整個根不收指標 | 玩家看不到的不收；Bevy 沒有「根失敗」這個狀態（元素那一層的 `InheritedVisibility` 對應的是 `stack`，第 4.3 節第 3 點） | 0 |
 | E6 | 不做文字分段、`require_markers` | 沒有 span；沒有點名需求 | 0 |
+| E7 | 視區的邊界是半開區間 | 和元素的命中（`ContainsUiPoint`）同一條規則 | 0 |
 
 ## 5. Design Invariants（草稿；定稿在合併前核准時，寫進 `ui.zh-Hant.md`／`picking.zh-Hant.md`）
 
@@ -154,23 +161,23 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 
 ## 7. 測試清單
 
-新檔 `tests/common/ui/UiPickingTests.cpp`（`gyo_ui_tests`，標籤 `cpu`），經小 World（`world_ui`＋`world_picking`，`defaultInputMapping` 關掉、測試寫 `PointerInput`），讀 `PointerHits` 與 `PickingMessage`：
+新檔 `tests/common/ui/UiPickingTests.cpp`（`gyo_ui_tests`，標籤 `cpu`），經小 World（`world_ui`＋`world_picking`；`PickingOptions::defaultInputMapping` 關掉、測試寫 `PointerInput`；`UiOptions` 照預設），讀 `PointerHits` 與 `PickingMessage`：
 
 | 標籤 | 判定 |
 |---|---|
 | `[ui-viewport-pixels]` | `ToViewportPixels`：`scaleFactor` 2、視區原點 (100, 50) 時 (60, 40) → (20, 30)；不夾在視區裡 |
 | `[ui-pick-hit]` | 指標在按鈕上：一份 `PointerHits`，`order == {相機 order, 1, 根 order}`，picks 由上往下、depth 0、1、2…，`camera`＝根的相機，`position` 是正規化座標（框的中心 (0, 0)、左上 (-0.5, -0.5)） |
 | `[ui-pick-scale]` | `scaleFactor` 2 與視區有原點時，邏輯像素的指標命中對的元素（換算錯就命中旁邊那個） |
-| `[ui-pick-viewport]` | 指標在 render target 上、但在視區外：沒有 `PointerHits` |
+| `[ui-pick-viewport]` | 文件有一個超出視區的元素（位置在設計畫布外）；指標在 render target 上、在這個元素的框裡、但在視區外：沒有 `PointerHits`（沒有視區檢查就會命中它） |
 | `[ui-pick-target]` | 指標在另一個 `CameraTarget`：沒有 `PointerHits` |
 | `[ui-pick-clip]` | 在框裡、在裁切框外（清單捲出去的部分、右緣與下緣）：不命中 |
-| `[ui-pick-shown]` | `visible` 為假的元素不命中；根沒有相機、外觀沒讀好、有 `failure`（根的 `shown` 為假）：沒有 `PointerHits` |
+| `[ui-pick-shown]` | `visible` 為假的元素不命中；根沒有相機、外觀沒讀好：沒有 `PointerHits`；版面排好之後才失敗的根（字型不能用：`AddFonts` 寫 `FontUnusable` 後仍排版，`WorldUiModule.cpp:476-479`；根的 `shown` 為假、`stack` 不空）：沒有 `PointerHits`；根的相機被 despawn：沒有 `PointerHits` |
 | `[ui-pick-accepts-input]` | `acceptsInput` 為假的根：沒有 `PointerHits`；上面的根不擋，下面的根照常 |
 | `[ui-pick-roots]` | 兩個根疊著：`order` 0、1 各一組，hover 是 `order` 1 那個根的元素；`order` 相同時合成一組，entity 大的根的元素 depth 小，hover 是它的 |
 | `[ui-pick-list-rows]` | 清單三列：指標在第 2 列的格上 → `PointerEntered` 的 target 是第 2 列樣板展開的格（`UiNode::listItem == 1`），`path` 含第 2 列的列實體（`UiListRow::index == 1`）；從第 1 列拖到第 3 列放開 → `DragStarted` 的 target 是第 1 列的格、`Dropped` 的 target 是第 3 列的格、`dropped` 是第 1 列的格 |
-| `[ui-pick-pickable]` | v5 文件：`pickable: false` 的框（有子元素）疊在格上 → 框和子元素都掛 `Pickable{false, false}`、其他元素沒有；backend 照樣報它們；hover 是下面的格 |
-| `[ui-pick-last-frame]` | binding 在 `Update` 把元素移走：這一幀的命中還在舊位置，下一幀在新位置（第 4.3 節的「上一幀」） |
-| `[ui-pick-respawn]` | 同一幀換了文件（重生）：不報已經被 despawn 的實體，沒有事件的 target 是不在的實體 |
+| `[ui-pick-pickable]` | v5 文件：`pickable: false` 的框（有子元素）疊在格上 → 框和子元素都掛 `Pickable{false, false}`、其他元素沒有；backend 照樣報它們；hover 是下面的格。祖先寫了 `false` 的清單：binding 由 1 變 3 之後長出來的第 2、3 列的元素也掛 `Pickable{false, false}`；列容器與列不掛 |
+| `[ui-pick-last-frame]` | 兩幀之間（backend 跑之前）改 binding 把元素移走：這一幀的命中還在舊位置（上一次畫出來的），下一幀在新位置（第 4.3 節的「上一幀」；backend 若自己用當下的 binding 重新排版，這一幀就會在新位置） |
+| `[ui-pick-respawn]` | 同一幀換了文件（重生）：這一幀的 `PointerHits` 不含已經被 despawn 的實體；Over／Enter／Press 等新事件的 target 都存在。上一幀 hover 的舊實體照樣收到 `PointerWentOut`／`PointerLeft`（`StepPicking.cpp:241-260` 不查存不存在；照 Bevy `events.rs:846-933`） |
 | `[ui-v5-pickable]`（`UiContractTests.cpp`） | `golden_v5.json` 讀出寫回、再讀出相同（`pickable` 寫了才寫回）；v4 文件寫 `pickable` → `UnsupportedVersion` 指到 `/canvases/0/children/…/pickable`；`"pickable": 1` → 型別錯誤 |
 
 既有測試：
@@ -180,21 +187,22 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 
 ## 8. 突變、改判定的檢證、停止條件
 
-**突變**（`docs/architecture/target/v2/scripts/ui_mutations.json`，D184 範圍 A）：新增約 14 條，每條只在預期失敗時算 killed：
-- `ui-pick-no-scale`、`ui-pick-no-offset`（換算）；`ui-pick-no-viewport-check`；`ui-pick-any-target`（不比 render target）；`ui-pick-no-clip`；`ui-pick-ignores-shown`；`ui-pick-ignores-root-shown`；`ui-pick-ignores-accepts-input`；`ui-pick-depth-reversed`；`ui-pick-within-zero`（`within` 不寫根的 order）；`ui-pick-same-order-entity`（同 order 不照 entity）；`ui-pick-layer-zero`；`ui-pickable-not-inherited`（子孫不掛）；`ui-pickable-v4-accepted`（版本門檻拿掉）；`ui-pickable-not-written`（寫回漏掉）。
+**突變**（`docs/architecture/target/v2/scripts/ui_mutations.json`，D184 範圍 A）：新增約 15 條，每條只在預期失敗時算 killed：
+- `ui-pick-not-converted`（backend 的呼叫點傳沒換算的位置；換算本身由搬過去的 `ui-pointer-not-scaled` 與新的 `ui-viewport-no-offset` 殺）；`ui-pick-no-viewport-check`；`ui-pick-any-target`（不比 render target）；`ui-pick-no-clip`；`ui-pick-ignores-root-shown`；`ui-pick-dead-camera`（不查相機還在）；`ui-pick-ignores-accepts-input`；`ui-pick-depth-reversed`；`ui-pick-within-zero`（`within` 不寫根的 order）；`ui-pick-same-order-entity`（同 order 不照 entity）；`ui-pick-layer-zero`；`ui-pickable-not-inherited`（子孫不掛）；`ui-pickable-not-on-grown-rows`（長出來的列不掛）；`ui-pickable-v4-accepted`（版本門檻拿掉）；`ui-pickable-not-written`（寫回漏掉）。
 - 既有的 `ui-pointer-not-scaled` 的 `find` 改到 `ToViewportPixels`。
+- 不設「不查 `UiComputedNode::shown`」那條：第 4.3 節第 3 點不查它（等價突變）。
 - 每批重跑：新增的、`find` 在改動範圍裡的、殺它的測試被改的（`UiContractTests.cpp` 的版本那幾條）。
 - 合併前完整重跑 `ui_mutations.json` 與 `world_picking` 的目錄：在 Linux 主機（`docker --context gyo-linux`）。主機在排隊，要用時先問主會話。
 
-**改判定的檢證**（`UiContractTests.cpp:200`）：
-1. 守的性質：reader 拒絕比最新還新的版本。
+**改判定的檢證**（`UiContractTests.cpp:199-209`：註解「Versions 2 to 4」、拒絕的 `"version": 5`、接受的那一段）：
+1. 守的性質：reader 拒絕比最新還新的版本、讀得進支援的版本。
 2. 緩的面：「5 是不支援的版本」不再成立（5 變成最新）。
-3. 緊的面：「6 是不支援的版本」。
+3. 緊的面：「6 是不支援的版本」；接受的那一段加「5 讀得進來」；註解改成「Versions 2 to 5」。
 4. 之後由誰守：同一案（0、6、-1）；`UiValidationRuleTests.cpp:95` 用 `kUiSchemaVersion + 1`，跟著常數走。
 5. 根據：本宣告第 4.2 節；v3 → v4（#472）時同一個測試的先例。
 
 **停止條件**（碰到就停下回報主會話）：
-1. 實作超過 11.25 h，或單一問題超過 2 h。
+1. 實作超過 12 h，或單一問題超過 2 h。
 2. 要改 Kernel、`picking`（P1）、`world_picking`、`input`、`camera` 的公開介面。
 3. 要改 `ui_render`。
 4. `world_picking` 進 Client 的 Frame World 之後，`object_fps_pvp` 的測試行為變了（判定要改）。
@@ -207,8 +215,8 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 | 步 | 內容 | 模型／檔位 | 估時 |
 |---|---|---|---|
 | 1 | `gyo.ui` v5 `pickable`：`UiDocument.hpp`、codec、writer、驗證、`golden_v5*.json`、契約測試、改判定一處 | 實作 Opus／high（本卡） | 1.5 h |
-| 2 | `ToViewportPixels`；`UpdateUi` 改用；`modules.csv` 與連結守衛；產品與測試 World 補 `world_picking` | 同上 | 1 h |
-| 3 | `Spawner` 掛 `Pickable`；`PickUiNodes` 與排程 | 同上 | 1 h |
+| 2 | `ToViewportPixels`；`UpdateUi` 改用；`modules.csv` 與連結守衛；產品、Client 測試執行檔與測試 World 補 `world_picking` | 同上 | 1 h |
+| 3 | `Spawner` 掛 `Pickable`（含 `UiListItems::pickable` 與長出來的列）；`PickUiNodes` 與排程 | 同上 | 1.5 h |
 | 4 | 第 7 節的 World 測試 | 同上 | 1.5 h |
 | 5 | 突變（本機，`find` 在範圍的與新增的）；`ui.zh-Hant.md` 第 4.1、4.3、4.6 節與 UI-1、UI-12、UI-13，`picking.zh-Hant.md` 第 1 節，`WorldUiModule.hpp` 的說明，`modules.csv` 的描述；dev_log | 同上 | 1 h |
 | 6 | 設計審查；純淨 Code Review；處置；合併前核准頁 | 設計審查 Opus／high（唯讀，只給 git 範圍與本宣告）；純淨 Code Review Fable／high（機制級，`.claude/agents/pure-code-reviewer.md`，只給 git 範圍） | 1.5 h |
@@ -232,7 +240,7 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 4. P4 的欄位進 v6，不併進 v5（第 4.2 節）。比過：P3 和 P4 同一個 PR 一次升版——P4 估 12 h，I4-ui 第二段要等它，不採。
 5. `world_ui` 在 P3 就依賴 `world_picking`（研究的方向；P4 本來就要）。比過：P3 只在 World 帶了 `world_picking` 時才掛 backend——那是兩種 World 形狀，P4 又要拿掉，不採。
 6. backend 報全部命中（E1）；depth 用名次（E2）；同 order 的根合成一組（E3）。
-7. 和 `world_ui` 同 stage 時排在 `SyncUiNodes` 之後（第 4.1 節）。
+7. 排程的三種情況（第 4.1 節）；`UiListItems` 加 `pickable` 欄位（第 4.2 節）。
 8. `pickable: true` 寫在 `false` 的子孫上不恢復（第 4.2 節）。
 
 ## 12. 〈後續小事〉裡等這張卡的列（`rebuild-batch-plan.zh-Hant.md`，gyo2 `f76de99c0`）
@@ -261,6 +269,24 @@ Q1～Q7、Q4-補已由使用者定，本頁不重開。開卡：使用者在主�
 
 沒有新的題目。核准動工即可；第 11 節的卡片判可以推翻。
 
+## 15. 敵對式檢查與處置（修訂 1）
+
+Opus／high，`general-purpose`，只給本宣告（`ea28c1d45`）與使用者原話「P3 開卡」；讀了源碼、Bevy、Godot，沒有建置。報告：blocker 1、should 6、nit 8。行號抽查都和程式一致。全部採納：
+
+| # | 等級 | 發現 | 處置 |
+|---|---|---|---|
+| 1 | blocker | `pickable: false` 只在第一次生成時傳給子孫；binding 變長後 `SyncRows` 長出來的列拿不到祖先的旗標（`WorldUiModule.cpp:567-575`、`:595-610`） | 第 4.2 節：旗標記在 `UiListItems::pickable`；測試與突變 `ui-pickable-not-on-grown-rows` |
+| 2 | should | 沒寫和 `UpdateUi` 的先後；`UpdateUi` 同一幀重寫視區欄位、清掉 `camera`；相機被 despawn；和繪製同 stage 時無序 | 第 4.1 節的三種情況；第 4.3 節第 1 點查 `Camera` 元件；突變 `ui-pick-dead-camera` |
+| 3 | should | 漏了 `tests/object_fps_pvp/CMakeLists.txt:109-110`（不補會 configure FATAL） | 第 4.1 節加上 |
+| 4 | should | `[ui-pick-respawn]` 的判定照寫一定失敗：Out／Left 照 Bevy 送給舊實體 | 判定縮成「hits 不含不在的實體、新事件的 target 都存在」，寫明 Out／Left 照 Bevy |
+| 5 | should | `[ui-pick-last-frame]` 分不出「讀上一幀」與「自己重排」 | 改成兩幀之間、backend 之前改 binding |
+| 6 | should | `stack` 與 `shown` 同處寫，`ui-pick-ignores-shown` 是等價突變；根的 `shown` 只在「排好後才失敗」時分得出 | 第 4.3 節第 3 點不查 `shown`；拿掉那條突變；`[ui-pick-shown]` 指定字型不能用的情境 |
+| 7 | should | 一般文件被 fit 進視區，視區檢查的突變殺不到 | `[ui-pick-viewport]` 放一個超出視區的元素 |
+| 8～15 | nit | 視區邊界半開（偏離 Bevy 的閉區間）；同 order 的兩台相機；列號說法；換算的突變重疊；改判定沒寫齊；`defaultInputMapping` 是哪個；E5 拆兩句；列容器與列掛不掛 | E7；第 4.3 節第 4 點；第 1 節統一成「第 2 列（index 1）」；`ui-pick-not-converted`＋`ui-viewport-no-offset`；第 8 節改判定寫齊；第 7 節寫明；E5／E5b；第 4.2 節寫明不掛 |
+
+估時 7.5 h → 8 h（第 1 點 +0.5 h），停止線 12 h。
+
 ## 修訂紀錄
 
 - 修訂 0（2026-12-12）：新頁。
+- 修訂 1（2026-12-12）：敵對式檢查的處置（第 15 節）。第 4.1、4.2、4.3、4.5、7、8、9、11 節照改；估時 8 h。
