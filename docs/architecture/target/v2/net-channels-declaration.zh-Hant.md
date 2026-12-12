@@ -1,6 +1,6 @@
 # 事前宣告：net 的通道登記機制（`v8-arch-gyo2-net-channels`）
 
-2026-12-13 新建（修訂 1：敵對式檢查的意見；修訂 2：Q3 的先後依賴調查）。Owner：net Module（GYO2 主會話開出的「任務卡」net 通道登記機制）。**狀態：待動工前核准；核准後先不動工（見下）。** 作者 Opus 5.5／high。上段：改 wire、協議 hash、net 的公開介面。
+2026-12-13 新建（修訂 1：敵對式檢查的意見；修訂 2：Q3 的先後依賴調查；核准後補記：純淨 Code Review 改 Opus）。Owner：net Module（GYO2 主會話開出的「任務卡」net 通道登記機制）。**狀態：待動工前核准；核准後先不動工（見下）。** 作者 Opus 5.5／high。上段：改 wire、協議 hash、net 的公開介面。
 
 - 開卡：HANDOFF `v8-arch-gyo2-1213-net-channels-card`（使用者 2026-12-13 side chat 決定，主會話「開 net 通道卡」）。
 - 研究頁：`research/net-channels-research.zh-Hant.md`（`7908c080e` 起）。本份照它第 5 節的推薦寫；Q1〜Q3 未定前照推薦寫，選別的時的刪減寫在第 10 節。
@@ -398,7 +398,7 @@ void ClientMessage(std::string name, std::string channel, Codec<M> codec);
 | 實作者 | Opus／high（上段：wire、協議 hash、公開介面） |
 | 敵對式檢查（本宣告） | Opus／high，只給本宣告與使用者原話（已做，修訂 1） |
 | 設計審查 | Opus／high |
-| 純淨 Code Review | Fable／high（機制級），`.claude/agents/pure-code-reviewer.md` |
+| 純淨 Code Review | **Fable 停用，以 Opus 執行**：Opus／high，`.claude/agents/pure-code-reviewer.md`，啟動時明確指定 model＝opus（使用者 2026-12-13「token量不足，fable先停用。」，主會話轉達；原為 Fable／high（機制級）。之後除非主會話另行通知，任何角色都不用 Fable） |
 | 改判定的檢證（有的話） | Opus／high |
 
 估時（Q1＝C、Q2＝A、Q3＝B）：
