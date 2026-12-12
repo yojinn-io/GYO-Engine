@@ -4346,7 +4346,7 @@
     "interact-door-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    frame.interact = keys->JustPressed(I::KeyCode::E);\n",
+   "find": "    frame.interact = keys->JustPressed(kInteractKey.key);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E reaches*",
@@ -5137,8 +5137,8 @@
     "interact-door-declaration 8, 9.5"
    ],
    "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "    const std::string text = !door.state || !door.receiving ? std::string() : door.state->open != 0 ? \"[E] 閉める\" : \"[E] 開ける\";",
-   "replace": "    const std::string text = !door.state || !door.receiving ? std::string() : door.state->open != 0 ? \"[E] 開ける\" : \"[E] 閉める\";",
+   "find": "door.state->open != 0 ? present::UiLine::DoorClose : present::UiLine::DoorOpen",
+   "replace": "door.state->open != 0 ? present::UiLine::DoorOpen : present::UiLine::DoorClose",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt"
@@ -5150,8 +5150,8 @@
     "interact-door-declaration 8, 9.5"
    ],
    "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "    const std::string text = !door.state || !door.receiving ? std::string() :",
-   "replace": "    const std::string text = !door.state ? std::string() :",
+   "find": "    if (door.state && door.receiving) {\n        action = present::Say(lines->lines, door.state->open",
+   "replace": "    if (door.state) {\n        action = present::Say(lines->lines, door.state->open",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt-receiving"
@@ -5254,8 +5254,8 @@
     "interact-door-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "        prompt.text.clear();\n",
-   "replace": "",
+   "find": "    if (card.target != snapshot.focus) card = FocusCard{snapshot.focus, {}, {}};\n",
+   "replace": "    if (card.target != snapshot.focus) card.target = snapshot.focus;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt-first-hit"
@@ -6149,7 +6149,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "    for (const sim::ItemDefinition& item : items) HashValue(h, item);\n",
+   "find": "    for (const sim::ItemDefinition& item : items) HashValue(h, ItemDigest(item));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
@@ -11055,8 +11055,8 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "found->fixture.deploy ? DeployPrompt(*found->fixture.deploy, rules->tables.departure) : std::string()",
-   "replace": "found->fixture.deploy ? std::string(\"[E] 出発する\") : std::string()",
+   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure) : std::nullopt",
+   "replace": "found->fixture.deploy ? std::optional<std::string>(\"[E] 出発する\") : std::nullopt",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
    "expect": "pvp-safe-prompt-count"
@@ -11224,7 +11224,7 @@
     "cutscene product-deploy-shot declaration U7 A"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    if (!departure.together) return \"[E] 出発する\";\n",
+   "find": "    if (!departure.together) return present::Say(lines, present::UiLine::Deploy, {{\"key\", key}});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: each*",
@@ -11258,13 +11258,13 @@
   },
   {
    "id": "pvp-i4d-ground-color-default",
-   "what": "an item without a colour is drawn black, not mid grey",
+   "what": "an item without a look colour is drawn black, not mid grey",
    "file": "games/object_fps_pvp/include/object_fps_pvp/sim/ItemDefinition.hpp",
    "find": "    GYO::Engine::Math::Vec3 color{0.5F, 0.5F, 0.5F};",
    "replace": "    GYO::Engine::Math::Vec3 color{};",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP items: each thing an item file may not say*",
-   "expect": "pvp\\-item\\-ground\\-color\\-default",
+   "cases": "PvP items: an item file's look*",
+   "expect": "pvp\\-item\\-look\\-color\\-default",
    "guards": [
     "inventory-i4-data-declaration 7.3"
    ]
@@ -11666,8 +11666,8 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const ShownFixture* found = PressedAt(*controls, *prompt, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) return {};\n",
-   "replace": "    const ShownFixture* found = PressedAt(*controls, *prompt, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) {\n        if (controls->interactPressed) page->Request(GamePage::Talk);\n        return {};\n    }\n",
+   "find": "    const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) return {};\n",
+   "replace": "    const ShownFixture* found = PressedAt(*controls, *card, fixtures, FixtureKind::Merchant);\n    if (found == nullptr) {\n        if (controls->interactPressed) page->Request(GamePage::Talk);\n        return {};\n    }\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-talk-solo"
@@ -11731,8 +11731,8 @@
     "merchant declaration 4.1, 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    if (!prompt.Read().target) return;\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
-   "replace": "    if (!prompt.Read().target) {\n        prompt->text = std::string(text);\n        return;\n    }\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
+   "find": "    if (!card.Read().target) return;\n    const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
+   "replace": "    if (!card.Read().target) {\n        WriteCard(card, present::Say(lines.lines, line, {{\"key\", std::string(kInteractKey.name)}}).value_or(std::string()), {});\n        return;\n    }\n    const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);\n    if (found == nullptr || found->fixture.kind != kind) return;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchant: a single player*",
    "expect": "mc-focus-prompt"
@@ -12430,7 +12430,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "    PromptAt(shown, prompt, FixtureKind::Stash, kStashPrompt);\n",
+   "find": "    PromptAt(shown, *lines, card, FixtureKind::Stash, present::UiLine::Stash);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
@@ -12443,7 +12443,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (PressedAt(*controls, *prompt, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);",
+   "find": "    if (PressedAt(*controls, *card, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);",
    "replace": "    if (controls->interactPressed) page->Request(GamePage::Stash);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
@@ -13884,6 +13884,422 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: the leg that takes the carried items*",
    "expect": "pvp-legs-hand-in"
+  },
+  {
+   "id": "fc-item-name-not-read",
+   "what": "an item file's name is not read",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "item.name = ReadLine(data::Member(json, \"name\"), \"name\", kMaxItemNameBytes);",
+   "replace": "(void)ReadLine(data::Member(json, \"name\"), \"name\", kMaxItemNameBytes);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: the shipped item table*",
+   "expect": "pvp-item-name-read"
+  },
+  {
+   "id": "fc-item-description-not-read",
+   "what": "an item file's description is not read",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "if (data::HasMember(json, \"description\")) item.description = ReadLine(",
+   "replace": "if (data::HasMember(json, \"description\")) (void)ReadLine(",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing*",
+   "expect": "pvp-item-description-read"
+  },
+  {
+   "id": "fc-item-line-unbounded",
+   "what": "a line id of any length reads",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "ReadBounded(object, \"line\", what + \".line\", kMaxLineBytes)",
+   "replace": "ReadBounded(object, \"line\", what + \".line\", 4096)",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing*",
+   "expect": "pvp-item-refused"
+  },
+  {
+   "id": "fc-item-old-version-read",
+   "what": "an item file of version 2 or 3 reads",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "if (data::Integer(data::Member(json, \"version\"), \"version\") != kItemVersion) throw",
+   "replace": "if (data::Integer(data::Member(json, \"version\"), \"version\") < 2) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing*",
+   "expect": "pvp-item-refused"
+  },
+  {
+   "id": "fc-item-look-color-ignored",
+   "what": "the look's colour is not read: every item mid grey",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "if (data::HasMember(object, \"color\")) look.color = data::Vector3(",
+   "replace": "if (data::HasMember(object, \"color\")) (void)data::Vector3(",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: an item file's look*",
+   "expect": "pvp-item-look-color-read"
+  },
+  {
+   "id": "fc-item-look-channel-unchecked",
+   "what": "a look colour channel outside 0 to 1 reads",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "if (!(channel >= 0.0F && channel <= 1.0F)) throw std::runtime_error(\"a look.color channel is not 0 to 1\");",
+   "replace": "(void)channel;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: an item file's look*",
+   "expect": "pvp-item-look-refused"
+  },
+  {
+   "id": "fc-item-line-same-text-conflicts",
+   "what": "one line with one text in two places is taken as two texts",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "return !fresh && found->second != line.text;",
+   "replace": "return !fresh;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: a line id*",
+   "expect": "pvp-item-line-once"
+  },
+  {
+   "id": "fc-item-line-description-unchecked",
+   "what": "a description's line is not checked against the others",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "        if (item.description && conflicts(*item.description)) return item.description->line;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: a line id*",
+   "expect": "pvp-item-line-twice"
+  },
+  {
+   "id": "fc-content-item-line-unchecked",
+   "what": "content whose line has two texts loads",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (const auto line = sim::LineWithTwoTexts(content.items)) return fail(path, \"the line '\" + *line + \"' has another text in another place\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: content whose item names*",
+   "expect": "pvp-content-item-line-twice"
+  },
+  {
+   "id": "fc-item-digest-no-name",
+   "what": "the item's digest does not take its name",
+   "guards": [
+    "focus-card-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.id);\n    HashValue(h, v.name);\n",
+   "replace": "    HashValue(h, v.id);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp-rules-digest-item-name"
+  },
+  {
+   "id": "fc-item-digest-no-line",
+   "what": "a text's digest does not take its line id",
+   "guards": [
+    "focus-card-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.line);\n    HashValue(h, v.text);\n",
+   "replace": "    HashValue(h, v.text);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp-rules-digest-item-name"
+  },
+  {
+   "id": "fc-item-digest-no-description",
+   "what": "the item's digest does not take its description's text",
+   "guards": [
+    "focus-card-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    if (v.description) HashValue(h, *v.description);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp-rules-digest-item-description"
+  },
+  {
+   "id": "fc-ui-lines-unknown-read",
+   "what": "a line the game does not know is skipped, not refused",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "if (known == Kinds().end()) throw std::runtime_error(at + \": the line '\" + id + \"' is not one the game knows\");",
+   "replace": "if (known == Kinds().end()) continue;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "UI lines: what a lines*",
+   "expect": "pvp-ui-lines-refused"
+  },
+  {
+   "id": "fc-ui-lines-twice-read",
+   "what": "a line written twice reads (the last wins)",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "if (slot) throw std::runtime_error(at + \": the line '\" + id + \"' is written twice\");",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "UI lines: what a lines*",
+   "expect": "pvp-ui-lines-refused"
+  },
+  {
+   "id": "fc-ui-lines-placeholder-unchecked",
+   "what": "a placeholder the line does not have reads",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "                if (!known->Has(name)) {",
+   "replace": "                if (name.empty() && name.size() == 1) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "UI lines: what a lines*",
+   "expect": "pvp-ui-lines-refused"
+  },
+  {
+   "id": "fc-ui-lines-say-unfilled",
+   "what": "a placeholder is dropped, not filled",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "        said += value->value;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "UI lines: the shipped*",
+   "expect": "pvp-ui-lines-say"
+  },
+  {
+   "id": "fc-ui-lines-left-out-silent",
+   "what": "a line left out is not named",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "if (!lines.texts[i]) left.push_back(",
+   "replace": "if (lines.texts[i] && !lines.texts[i]) left.push_back(",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "UI lines: a line left out*",
+   "expect": "pvp-ui-lines-left-out"
+  },
+  {
+   "id": "fc-item-label-no-rounds",
+   "what": "a weapon's rounds are not said",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "} else if (rounds != 0) {",
+   "replace": "} else if (rounds == 0 && count != 0) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "UI lines: a line left out*",
+   "expect": "pvp-item-label"
+  },
+  {
+   "id": "fc-item-name-is-id",
+   "what": "an item reads as its id",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "return found != items.end() ? found->name.text : std::string(id);",
+   "replace": "return found != items.end() ? found->id : std::string(id);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "UI lines: an item's name*",
+   "expect": "pvp-item-name-shown"
+  },
+  {
+   "id": "fc-focus-card-left-out-silent",
+   "what": "without the card's settings nothing is named",
+   "guards": [
+    "focus-card-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/present/FocusCard.cpp",
+   "find": "return {\"the card (no focus card shows)\"};",
+   "replace": "return {};",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Focus card settings:*",
+   "expect": "pvp-focus-card-left-out"
+  },
+  {
+   "id": "fc-focus-card-color-unchecked",
+   "what": "a card colour component outside 0 to 1 reads",
+   "guards": [
+    "focus-card-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/present/FocusCard.cpp",
+   "find": "if (!std::isfinite(text.color[i]) || text.color[i] < 0 || text.color[i] > 1) throw",
+   "replace": "if (!std::isfinite(text.color[i])) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Focus card settings:*",
+   "expect": "pvp-focus-card-refused"
+  },
+  {
+   "id": "fc-pickup-no-info",
+   "what": "the pickup card says no item under its action",
+   "guards": [
+    "focus-card-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "    WriteCard(card, *action, {present::ItemLabel(lines->lines, item->name, 0, item->count.value_or(0))});",
+   "replace": "    WriteCard(card, *action, {});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pvp-focus-card-pickup-info"
+  },
+  {
+   "id": "fc-ground-name-is-id",
+   "what": "an item on the ground reads as its id",
+   "guards": [
+    "focus-card-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "        shown.name = definition.name.text;\n",
+   "replace": "        shown.name = definition.id;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pvp-focus-card-pickup-info"
+  },
+  {
+   "id": "fc-ground-look-ignored",
+   "what": "an item on the ground is mid grey whatever its look",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "return found != looks.end() ? found->color : sim::ItemLook{}.color;",
+   "replace": "return found != looks.end() ? sim::ItemLook{}.color : sim::ItemLook{}.color;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pvp-item-look-drawn"
+  },
+  {
+   "id": "fc-card-kept-on-other-target",
+   "what": "the card's info stays when the focus moves",
+   "guards": [
+    "focus-card-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "    if (card.target != snapshot.focus) card = FocusCard{snapshot.focus, {}, {}};\n",
+   "replace": "    if (card.target != snapshot.focus) {\n        card.target = snapshot.focus;\n        card.action.clear();\n    }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pvp-focus-card-clear"
+  },
+  {
+   "id": "fc-card-not-drawn",
+   "what": "the focus card is not drawn on the HUD",
+   "guards": [
+    "focus-card-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const bool shows = layout && h.cardShows;\n",
+   "replace": "    const bool shows = layout && h.cardShows && false;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pvp-focus-card-drawn"
+  },
+  {
+   "id": "fc-stash-row-is-id",
+   "what": "a stash row reads an item by its id",
+   "guards": [
+    "focus-card-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    return present::ItemLabel(lines, present::ItemName(rules.items, item), rounds, count);",
+   "replace": "    return present::ItemLabel(lines, rules.items.empty() ? item : item, rounds, count);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player*",
+   "expect": "st-page-open"
+  },
+  {
+   "id": "fc-presentation-no-lines",
+   "what": "the presentation does not read the interface's texts",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        load(\"ui/lines.json\", \"the interface's texts\", present::ParseUiLines, leftOut, content.lines);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the presentation reads the interface*",
+   "expect": "pvp-presentation-lines"
+  },
+  {
+   "id": "fc-presentation-no-item-looks",
+   "what": "the presentation reads no item's look",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            content.itemLooks.push_back(std::move(*look));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the presentation reads the interface*",
+   "expect": "pvp-presentation-item-looks"
+  },
+  {
+   "id": "fc-pickup-info-without-action",
+   "what": "without the pickup's line the card still says the item",
+   "guards": [
+    "focus-card-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "    if (!action) {\n        WriteCard(card, {}, {});\n        return {};\n    }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: without the interface*",
+   "expect": "pvp-focus-card-no-lines"
+  },
+  {
+   "id": "fc-search-prompt-not-chosen",
+   "what": "a holder to search is prompted as a pickup: the card asks to pick up what E would search",
+   "guards": [
+    "focus-card-declaration 3.8"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "item->search ? present::Say(lines->lines, present::UiLine::Search, {{\"key\", key}})",
+   "replace": "false ? present::Say(lines->lines, present::UiLine::Search, {{\"key\", key}})",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a pack on the ground*",
+   "expect": "pvp-i4s-prompt"
+  },
+  {
+   "id": "fc-item-root-unknown-read",
+   "what": "a member no item file has (misspelt) reads",
+   "guards": [
+    "focus-card-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "    data::OnlyMembers(json, {\"version\", \"id\", \"name\", \"description\", \"slots\", \"weapon\", \"stack\", \"ammo\", \"container\", \"ground\", \"look\"}, \"the item\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing*",
+   "expect": "pvp-item-unknown-member"
   },
   {
    "id": "pvp-i4death-leave-deletes",
