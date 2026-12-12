@@ -1,6 +1,6 @@
 # 事前宣告：picking P4——一般 `gyo.ui` 的指標互動改走 picking（`v8-arch-gyo2-picking-p4`）
 
-更新：2026-12-12（修訂 1：敵對式檢查的處置）。
+更新：2026-12-13（修訂 2：canvas 合一時按下不藏焦點框，主會話判）；2026-12-12（修訂 1：敵對式檢查的處置）。
 
 屬上段：`gyo.ui` 的資料契約升版（v6）、UI 的互動機制（指標改收 picking、按鈕觸發時點、hover 與焦點分開）、UI-RC3 的判定（根之間遮擋）；第 0 步另動 `world_asset` 的公開介面與 `world_picking`、`world_ui` 的設定狀態型別。所以先交宣告，動工前核准後才寫程式。
 
@@ -141,7 +141,7 @@ PostUpdate：SyncUiNodesForLayout ─► LayoutUi ─► ComposeUi（讀 Picking
 
 | 事件（`Primary`） | 找誰（沿 `target`＋`path` 的第一個互動元素，而且這一幀排進版面） | 做什麼 |
 |---|---|---|
-| `PointerPressed` | 有：X | 焦點給 X、`focusVisible = false`（Bevy `click_to_focus`）；正在編輯別的欄位 → 結束編輯。X 是 button 且 `activate_on == press` → `UiAction`。X 是 text_field → 開始編輯（還沒在編）、游標放在按下的字之間（照現在）。X 是 slider → 值照指標的 x（上一次畫的框）跳過去；**這一幀的 picking 跑完後 X 仍被按著**（`IsPressed`；同一幀內按下又放開時已經不是）才 `PickingState::Capture(指標, X)` |
+| `PointerPressed` | 有：X | 焦點給 X、`focusVisible = false`（Bevy `click_to_focus`）；canvas 合一（`hover_moves_focus`）時不藏，`focusVisible = true`（修訂 2）；正在編輯別的欄位 → 結束編輯。X 是 button 且 `activate_on == press` → `UiAction`。X 是 text_field → 開始編輯（還沒在編）、游標放在按下的字之間（照現在）。X 是 slider → 值照指標的 x（上一次畫的框）跳過去；**這一幀的 picking 跑完後 X 仍被按著**（`IsPressed`；同一幀內按下又放開時已經不是）才 `PickingState::Capture(指標, X)` |
 | `PointerPressed` | 沒有（按在面板、文字上） | 焦點不動（E3）；正在編輯 → 結束編輯 |
 | 這一幀有 `PointerInput{Press, Primary}`，但沒有落在這個根的任何元素上 | — | 正在編輯 → 結束編輯（「在別處按下結束編輯」照現在；按在畫布空白處沒有元素可命中，要讀原始的按下） |
 | `PointerClicked` | button X、`activate_on == release` | `UiAction`（picking 只在按下與放開在同一個實體、而且沒成為拖時發 click，Q5；`button.rs:62-78` 的「要有 `Pressed`」由這條保證，不另記） |
@@ -455,3 +455,4 @@ Opus／high，`general-purpose`（唯讀），只給本宣告與使用者原話�
 
 - 修訂 0（2026-12-12）：新頁。
 - 修訂 1（2026-12-12）：敵對式檢查的處置（第 15 節）：拿掉 `held` 改讀 `IsPressed`、滑桿同一幀按放不留抓住、改判定的檢證加 (5)(6)、同一根內遮擋、跳過時讀掉事件、測試對應改正。
+- 修訂 1→2（2026-12-13）：主會話判，照 Godot `PopupMenu`。第 4.4 節表的 `PointerPressed`：canvas 合一時按下不藏焦點框。原因：設計審查 S2 指出「按下藏焦點框」（本節）與「合一的 canvas 不畫 hover、只亮焦點」（第 4.5 節）合起來，按下放開後指標下的選項什麼都不亮；Godot `PopupMenu` 按下後游標下的項目照樣亮。測試 `[ui-hover-moves-focus-press]`、突變 `ui-hover-moves-focus-press-hides`。

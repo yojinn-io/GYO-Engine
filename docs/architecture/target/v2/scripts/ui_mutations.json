@@ -1816,8 +1816,8 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "            state.focused = event.node;\n            state.focusVisible = false;",
-      "replace": "            state.focusVisible = false;",
+      "find": "            state.focused = event.node;\n            state.focusVisible = hoverMovesFocus;",
+      "replace": "            state.focusVisible = hoverMovesFocus;",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-press\\-focus\\]"
@@ -1829,7 +1829,7 @@
         "picking-p4-declaration 8"
       ],
       "file": "engine/modules/ui/src/UiInteract.cpp",
-      "find": "            state.focusVisible = false;\n",
+      "find": "            state.focusVisible = hoverMovesFocus;\n",
       "replace": "",
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
@@ -1899,6 +1899,19 @@
       "target": "gyo_ui_tests",
       "cases": "ui_pointer:*",
       "expect": "\\[ui\\-hover\\-moves\\-focus\\]"
+    },
+    {
+      "id": "ui-hover-moves-focus-press-hides",
+      "what": "a press on a canvas whose focus follows the pointer hides the focus (nothing under the pointer is lit)",
+      "guards": [
+        "picking-p4-declaration 4.4"
+      ],
+      "file": "engine/modules/ui/src/UiInteract.cpp",
+      "find": "            state.focusVisible = hoverMovesFocus;\n",
+      "replace": "            state.focusVisible = false;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_pointer:*",
+      "expect": "\\[ui\\-hover\\-moves\\-focus\\-press\\]"
     },
     {
       "id": "ui-path-not-walked",

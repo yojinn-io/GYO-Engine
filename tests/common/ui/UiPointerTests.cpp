@@ -317,6 +317,11 @@ TEST_CASE("ui_pointer: a canvas whose focus follows the pointer moves it on a mo
     CHECK_MESSAGE(ui.Focused() == "m1", "[ui-hover-moves-focus]");
     CHECK_MESSAGE(ui.FocusVisible(), "[ui-hover-moves-focus]");
     CHECK_MESSAGE(FillOf(ui, "m1") == ColorNamed("f"), "[ui-hover-moves-focus] focused, not hovered");
+    // A press there keeps the focus shown: the item under the pointer stays lit (Godot's PopupMenu).
+    REQUIRE(ui.Click(5.0F, 5.0F, Values{}.Table()));
+    CHECK_MESSAGE(ui.Focused() == "m1", "[ui-hover-moves-focus-press]");
+    CHECK_MESSAGE(ui.FocusVisible(), "[ui-hover-moves-focus-press] the focus stays shown");
+    CHECK_MESSAGE(FillOf(ui, "m1") == ColorNamed("f"), "[ui-hover-moves-focus-press] still lit");
 
     // m2 placed under the still pointer: the focus stays.
     Values moved;

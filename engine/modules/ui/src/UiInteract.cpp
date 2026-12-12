@@ -308,7 +308,8 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
     }
 
     // The pointer's events in order (UI-14): a press focuses the element and hides the focus (Bevy's click_to_focus,
-    // bevy_input_focus/src/pointer_focus.rs) and acts on it; a button acts on its click unless it acts on the press;
+    // bevy_input_focus/src/pointer_focus.rs), save on a canvas whose focus follows the pointer, where the focus is what
+    // is drawn under it (Godot's PopupMenu keeps the item under the pointer lit), and acts on it; a button acts on its click unless it acts on the press;
     // a slider follows its pointer while it is held; a canvas whose focus follows the pointer moves it on a move only
     // (not when the layout moves an element under a still pointer), never while a field is edited.
     const auto endEdit = [&] {
@@ -325,7 +326,7 @@ UiResult<std::vector<UiAction>> InteractUiNodes(const UiNodeQueries& queries, co
         case UiPointerEventKind::Pressed:
             if (edit && editField != event.node) endEdit();
             state.focused = event.node;
-            state.focusVisible = false;
+            state.focusVisible = hoverMovesFocus;
             if (element->type == UiElementType::Button) {
                 if (activateOn(*element) == UiActivateOn::Press) events.push_back(act(*element, event.node, std::monostate{}));
             } else if (element->type == UiElementType::TextField) {

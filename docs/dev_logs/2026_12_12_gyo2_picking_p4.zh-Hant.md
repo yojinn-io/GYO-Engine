@@ -11,6 +11,7 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 ## 使用者的決定
 
 - **動工前核准**（主會話轉，HANDOFF `v8-arch-gyo2-1212-approve-509-start`，`ead531522`）：原話「核准 P4 動工，第 0 步放在 P4」。範圍＝宣告修訂 1 全部（含第 11 節卡片自判）；停止條件照宣告第 8 節；合併前的 Linux 完整重跑先問主會話排隊。
+- **合併前核准頁的處置**（主會話判，2026-12-13）：核准頁 ★1（設計 S2）採「合一的畫布按下不藏焦點框」（照 Godot `PopupMenu`，屬照別家能定的細節，不交使用者），宣告修訂 1→2；★A（拆出 `CollectUiPointer`）可以，後續加「#506（SystemParam 打包）合併後，看 `CollectUiPointer`＋`UiPointerFrames` 能不能收回 `UpdateUi`」；審查沒修的另三件（Patch 泛型、picking 關掉時的「按在別處」、跨 stage 的 Esc）列後續、不在本 PR；Linux 完整重跑的範圍照卡片預定、object_fps_pvp 照 P3 排除，主機空出後由主會話通知開跑。
 
 ## 實作
 
@@ -67,6 +68,7 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 ### 修了
 
 - 設計 S1：放開那一幀的最後一段拖動，滑桿收不到。原因是同一幀有 Release 時，picking 先放掉抓住，放開前的移動送到指標下的別的元素；P4 前在放開那一幀會更新。`UiPointerFrames` 記住上一幀被按著的滑桿，這一幀主鍵的 `PointerReleased` 落在它上面時，當成最後一次移動（值是放開的位置）。沒用 picking 的 `Dragged`，因為它要超過 `drag_threshold` 才開始，小幅拖動會不跟（Bevy 沒有門檻）。加案 `[ui-slider-release-move]`，突變兩條。
+- 設計 S2：合一的畫布（`hover_moves_focus: true`）按下放開後，指標下的選項畫成 `normal`：按下藏焦點框（宣告第 4.4 節，Bevy `click_to_focus`）與合一的畫布不畫 hover（第 4.5 節）合起來沒被檢查。先寫進核准頁交上去，**主會話判**（照別家能定的細節，不必交使用者）：採「合一的畫布按下不藏焦點框」，同 Godot `PopupMenu`（按下後游標下的項目照樣亮）。宣告修訂 1→2（第 4.4 節的表與修訂紀錄）。加判定 `[ui-hover-moves-focus-press]`、突變 `ui-hover-moves-focus-press-hides`；`ui-press-no-focus`、`ui-press-focus-visible-kept` 的 `find` 跟著改。
 - 設計 S3：「B 編輯中、點 A 的按鈕，B 結束編輯」加兩根的案 `[ui-world-press-other-root]`（`WorldUiTests.cpp`，新的 `Bar` 根），`ui-event-other-root` 放回目錄。
 - 設計 S4：同一案先按 Tab，兩個收輸入的根的焦點都移動（`[ui-world-keys-every-root]`）。
 - 設計 S5、N1：`ui.zh-Hant.md` 第 6.2 節的突變段與 dev_log 第 7 點照目錄改。
@@ -84,6 +86,7 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 - 相關的突變（D184 範圍 A，以 `7026d9b59` 為基準：新的 3 條、`find` 在改動處的 12 條、`AuthorOverlayTests` 接線改了的 `author-overlay-*` 6 條）。改動後 `find` 過時的 7 條（`usable` 旗標、`UiPointerFrame` 的兩個欄位）先照新程式改寫，四個目錄都沒有過時的 `find`。
 - 第一次：ui 14/15、world_asset 6/6（`mutations-review-ui.log`、`mutations-review-asset.log`）。`ui-slider-release-move-not-held` 是 `wrong_failure`：被「同一幀按下放開」那段殺，新寫的「沒按著的滑桿放開不動」反而通過。原因是測試的放開位置 x = 25 換算成 0.5，正好是 binding 的值，值沒變就不送動作。同樣的空判定還有兩處（「放開後就停」用的也是 x = 25），一起改成 x = 40（0.8）。
 - 改測試後滑桿相關的 5 條 5/5（`mutations-review-ui-2.log`）。
+- 設計 S2 的修正（宣告修訂 2）：新的 1 條、`find` 改了的 2 條、殺它的測試改了的 4 條（`[ui-hover-moves-focus]` 那一案），7/7（`mutations-s2.log`）。`gyo_ui_tests` 109/109。
 
 ### 修正後的驗證
 
@@ -94,7 +97,6 @@ Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/
 
 ### 不修，有理由（合併前核准頁列出）
 
-- **設計 S2（交使用者定）**：合一的畫布（`hover_moves_focus: true`）按下放開後，指標下的選項畫成 `normal`。原因是按下藏焦點框（宣告第 4.4 節，Bevy `click_to_focus`），而合一的畫布不畫 hover（第 4.5 節），兩條合起來沒被檢查；Godot `PopupMenu` 按下後照樣亮。改法有兩個：合一的畫布按下不藏焦點框；或焦點框藏著時改畫 hover。這要改宣告第 4.4 節的表，交使用者定。現在沒有遊戲檔寫 `true`。
 - 純淨 M1、L1：三個 Patch 型別同形（欄位表、`Apply`、`Complete`、`Copy`、Loader）；建議做成欄位表驅動的泛型 partial record。要動 `world_picking` 的公開型別 `PickingSettingsPatch`，並把三個 Module 的讀檔重寫一次，記為後續。觸發：第四份「作者可覆蓋的資料」出現時。L1 的成員指標併在同一件。
 - 純淨 L3：`HeldElements` 在 `CollectUiPointer`（picking 跑完）與 `ComposeUi`（繪製時）各算一次，兩次讀的是不同時點的 `PickingState`，不能共用。`InteractiveOf` 的 set 每個事件配一次；一幀事件最多 5 則（上面的量測），不改。
 - 純淨 L5：滑鼠的 `PointerId{Mouse, 0}` 由 picking 公開是動 picking 的公開介面（宣告停止條件 2），記為後續。
