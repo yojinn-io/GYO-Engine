@@ -48,15 +48,4 @@ inline std::filesystem::path WorkDirectory(const std::string& name) {
     return path;
 }
 
-// A content root: content.json listing the catalogs in order, each written as given.
-inline void WriteContent(const std::filesystem::path& root,
-                         const std::vector<std::pair<std::string, std::string>>& catalogs) {
-    std::string list;
-    for (const auto& [name, text] : catalogs) {
-        list += (list.empty() ? "\"" : ", \"") + name + "\"";
-        WriteText(root / name, text);
-    }
-    WriteText(root / "content.json", "{\n  \"version\": 1,\n  \"catalogs\": [" + list + "]\n}\n");
-}
-
 } // namespace audio_editor_tests

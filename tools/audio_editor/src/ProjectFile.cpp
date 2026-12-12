@@ -2,7 +2,7 @@
 
 #include "FileAccess.hpp"
 
-#include "engine/io/fs/NativeFileSystem.hpp"
+#include "engine/asset/ContentPath.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 
@@ -18,8 +18,9 @@ namespace {
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
-// Every field of version 2, in the order the file has them.
-constexpr std::array<std::string_view, 10> kFields{
+// Every field of each version read, in the order the file has them.
+constexpr std::array<std::string_view, 7> kFields{"format", "version", "source", "output", "trim_start", "trim_end", "gain_db"};
+constexpr std::array<std::string_view, 10> kVersion2Fields{
     "format", "version", "source", "content", "catalog", "id", "path", "trim_start", "trim_end", "gain_db"};
 
 Error Invalid(std::string message) { return Error::Make(ErrorCode::InvalidProject, std::move(message)); }
@@ -32,13 +33,23 @@ std::optional<std::string> TextOf(const Json::Value value) {
 
 bool IsNull(const Json::Value value) { return value.GetKind() == Json::Kind::Null; }
 
+template <std::size_t N>
+Result<void> CheckFields(const Json::ObjectView object, const std::array<std::string_view, N>& fields,
+                         const std::uint64_t version) {
+    const std::string name = "the fields of version " + std::to_string(version);
+    if (object.Size() != fields.size()) return Base::Err(Invalid("not " + name));
+    for (const std::string_view field : fields) {
+        if (!object.Find(field)) return Base::Err(Invalid("no field " + std::string(field) + " of " + name));
+    }
+    return {};
+}
+
 } // namespace
 
 bool operator==(const AudioProject& left, const AudioProject& right) {
     const ExportRequest& a = left.request;
     const ExportRequest& b = right.request;
-    return a.sourcePath == b.sourcePath && a.contentRoot == b.contentRoot && a.catalog == b.catalog && a.id == b.id &&
-           a.path == b.path && a.settings == b.settings;
+    return a.sourcePath == b.sourcePath && a.outputPath == b.outputPath && a.settings == b.settings;
 }
 
 std::string ProjectText(const AudioProject& project) {
@@ -52,18 +63,8 @@ std::string ProjectText(const AudioProject& project) {
     writer.Uint(kProjectVersion);
     writer.Key("source");
     writer.String(request.sourcePath);
-    writer.Key("content");
-    writer.String(request.contentRoot);
-    writer.Key("catalog");
-    if (request.catalog) {
-        writer.String(*request.catalog);
-    } else {
-        writer.Null();
-    }
-    writer.Key("id");
-    writer.String(request.id);
-    writer.Key("path");
-    writer.String(request.path);
+    writer.Key("output");
+    writer.String(request.outputPath);
     writer.Key("trim_start");
     writer.Uint(request.settings.trimStart);
     writer.Key("trim_end");
@@ -80,7 +81,7 @@ std::string ProjectText(const AudioProject& project) {
     return text + "\n";
 }
 
-Result<AudioProject> ParseProject(const std::string_view text) {
+Result<ProjectFile> ParseProject(const std::string_view text) {
     const auto document = Json::Parse(text);
     if (!document) return Base::Err(Invalid("not JSON"));
     const auto object = document->Root().AsObject();
@@ -89,30 +90,39 @@ Result<AudioProject> ParseProject(const std::string_view text) {
     if (const auto format = field("format"); !format || TextOf(*format) != std::string(kProjectFormat)) {
         return Base::Err(Invalid("not an audio editor project"));
     }
-    if (const auto version = field("version"); !version || !version->AsUint64() || *version->AsUint64() != kProjectVersion) {
+    std::optional<std::uint64_t> version;
+    if (const auto value = field("version")) {
+        if (const auto number = value->AsUint64()) version = *number;
+    }
+    if (!version || (*version != kProjectVersion && *version != 2)) {
         return Base::Err(Invalid("a project version this editor does not read"));
     }
-    if (object->Size() != kFields.size()) return Base::Err(Invalid("not the fields of version 2"));
-    for (const std::string_view name : kFields) {
-        if (!field(name)) return Base::Err(Invalid("no field " + std::string(name)));
-    }
 
-    AudioProject project;
-    ExportRequest& request = project.request;
-    const auto source = TextOf(*field("source"));
-    const auto content = TextOf(*field("content"));
-    const auto id = TextOf(*field("id"));
-    const auto path = TextOf(*field("path"));
-    const Json::Value catalog = *field("catalog");
-    const auto catalogText = TextOf(catalog);
-    if (!source || !content || !id || !path || (!catalogText && !IsNull(catalog))) {
-        return Base::Err(Invalid("a path, the catalog or the id is not a string"));
+    ProjectFile file;
+    file.version = *version;
+    ExportRequest& request = file.project.request;
+    if (file.version == kProjectVersion) {
+        if (auto checked = CheckFields(*object, kFields, file.version); !checked) return Base::Err(std::move(checked).error());
+        const auto output = TextOf(*field("output"));
+        if (!output) return Base::Err(Invalid("the output is not a string"));
+        request.outputPath = *output;
+    } else {
+        if (auto checked = CheckFields(*object, kVersion2Fields, file.version); !checked) {
+            return Base::Err(std::move(checked).error());
+        }
+        const auto content = TextOf(*field("content"));
+        const auto id = TextOf(*field("id"));
+        const auto path = TextOf(*field("path"));
+        const Json::Value catalog = *field("catalog");
+        if (!content || !id || !path || (!TextOf(catalog) && !IsNull(catalog))) {
+            return Base::Err(Invalid("a path, the catalog or the id is not a string"));
+        }
+        // Where version 2 put the clip; the registration it named is AssetBuilder's now.
+        if (!content->empty() && !path->empty()) request.outputPath = GYO::Engine::Asset::JoinContentRoot(*content, *path);
     }
+    const auto source = TextOf(*field("source"));
+    if (!source) return Base::Err(Invalid("the source is not a string"));
     request.sourcePath = *source;
-    request.contentRoot = *content;
-    request.catalog = catalogText;
-    request.id = *id;
-    request.path = *path;
 
     const auto start = field("trim_start")->AsUint64();
     const Json::Value end = *field("trim_end");
@@ -124,28 +134,16 @@ Result<AudioProject> ParseProject(const std::string_view text) {
     request.settings.trimStart = static_cast<std::size_t>(*start);
     if (endValue) request.settings.trimEnd = static_cast<std::size_t>(*endValue);
     request.settings.gainDb = *gain;
-    return project;
+    return file;
 }
 
 Result<void> SaveProject(const std::string& path, const AudioProject& project) {
-    if (!project.request.contentRoot.empty()) {
-        const auto within = GYO::Engine::IO::FS::IsNativePathWithin(path, project.request.contentRoot);
-        if (!within) {
-            return Base::Err(Error::Make(ErrorCode::WriteFailed, "cannot compare the project with the content root",
-                                         Base::CauseDetail(within.error(), path)));
-        }
-        if (*within) {
-            return Base::Err(Error::Make(ErrorCode::InvalidProject,
-                                         "the project file may not be inside the content root, which the game reads",
-                                         path));
-        }
-    }
     const std::string text = ProjectText(project);
     if (text.empty()) return Base::Err(Invalid("the gain is not a finite number, or a text is not UTF-8"));
     return detail::WriteFileReplacing(path, std::as_bytes(std::span(text.data(), text.size())));
 }
 
-Result<AudioProject> LoadProject(const std::string& path) {
+Result<ProjectFile> LoadProject(const std::string& path) {
     auto bytes = detail::ReadFile(path);
     if (!bytes) return Base::Err(std::move(bytes).error());
     auto project = ParseProject(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));

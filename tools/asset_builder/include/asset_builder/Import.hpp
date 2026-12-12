@@ -1,0 +1,44 @@
+#pragma once
+
+#include "asset_builder/Error.hpp"
+
+#include <optional>
+#include <string>
+
+// Importing a file into a content root: the file copied to a content path and registered under an id.
+namespace asset_builder {
+
+// UTF-8 paths.
+struct ImportRequest final {
+    std::string contentRoot; // the folder holding content.json
+    std::string file;        // the file to import; only read
+    std::string path;        // its relative content path
+    std::string id;          // the catalog id
+    std::string type;        // the catalog type; given, never guessed from the file
+    std::optional<std::string> catalog{};  // as RegistrationRequest::catalog
+    std::optional<std::string> settings{}; // a JSON object: the entry's settings (RegistrationRequest::settings)
+};
+
+struct ImportReport final {
+    std::string outputPath; // contentRoot joined with path
+    std::string catalog;    // the catalog written, as content.json lists it
+    bool copied{};          // false: the file already was at that path
+    bool added{};           // false: an entry with the id was updated
+    std::optional<std::string> previousPath{};
+};
+
+// Registers the file (PlanRegistration, EditCatalogText) and copies it into the content root. A type a loader of the
+// builder reads is checked as the game reads it: "sound" with the audio Module's WavLoader (48000 Hz PCM16), "model"
+// with the model Module's FbxLoader under the entry's settings; the path's format must be the loader's. Other types
+// are registered by the catalog's rules only. Nothing is written until all of that passes; then the file (unless it
+// already is the file at that path) and the catalog are written by atomic replace, the file first, and the content
+// root is read again with asset's ReadContent, which must give what was planned. The file may not replace (as the
+// file system resolves paths) content.json, a catalog, the build manifest or another registered asset's file.
+// ReadFailed for a file that cannot be read; WriteFailed for one that cannot be written (the detail names the file
+// when only the catalog failed) and for a content root that does not read back as written; InvalidCatalog for a
+// content root asset refuses or a catalog that changed between two reads; InvalidRegistration for what
+// PlanRegistration refuses; InvalidImport for a file its loader refuses, a path not of the loader's format and a file
+// that would replace one it may not.
+[[nodiscard]] Result<ImportReport> ImportAsset(const ImportRequest& request);
+
+} // namespace asset_builder

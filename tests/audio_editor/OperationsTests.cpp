@@ -81,16 +81,15 @@ Json::Document Data(const Shell::Reply& reply) {
 
 TEST_CASE("[audio-ops-same] a call through the table leaves the editor as the Editor's own call does") {
     const auto root = WorkDirectory("ops_same");
-    WriteContent(root / "content", {{"first.json", R"({"version": 1, "assets": []})"},
-                                    {"audio_catalog.json", R"({"version": 1, "assets": []})"}});
     const OperationTable table = MakeOperationTable();
     Editor direct = Silent();
     Editor called = Silent();
 
-    static_cast<void>(direct.Open(kSource));
-    Called(table, called, "audio.open", PathArgument(kSource));
+    const auto opened = direct.Open(kSource);
+    REQUIRE(opened.has_value());
+    const Shell::Reply open = Called(table, called, "audio.open", PathArgument(kSource));
     CHECK(called.Project() == direct.Project());
-    CHECK(called.Status() == direct.Status());
+    CHECK(open.text == *opened);
 
     REQUIRE(direct.SetTrim(10, 200).has_value());
     const Shell::Reply trim = Called(table, called, "audio.set_trim", R"({"start":10,"end":200})");
@@ -98,45 +97,48 @@ TEST_CASE("[audio-ops-same] a call through the table leaves the editor as the Ed
     CHECK(Integer(Data(trim), "start") == 10);
     CHECK(Integer(Data(trim), "end") == 200);
 
-    direct.SetGain(-2.5);
+    REQUIRE(direct.SetGain(-2.5).has_value());
     Called(table, called, "audio.set_gain", R"({"gain_db":-2.5})");
     CHECK(called.Project() == direct.Project());
 
-    const std::string content = Utf8(root / "content");
-    static_cast<void>(direct.SetContentRoot(content));
-    Called(table, called, "audio.set_content_root", PathArgument(content));
-    CHECK(called.Project() == direct.Project());
-    CHECK(called.Catalogs() == direct.Catalogs());
-
-    direct.SetCatalog("audio_catalog.json");
-    Called(table, called, "audio.set_catalog", R"({"catalog":"audio_catalog.json"})");
-    direct.SetId("game.audio.shot");
-    Called(table, called, "audio.set_id", R"({"id":"game.audio.shot"})");
-    direct.SetPath("audio/shot.wav");
-    Called(table, called, "audio.set_path", R"({"path":"audio/shot.wav"})");
-    CHECK(called.Project() == direct.Project());
-
-    // Saving and exporting write files: the call does it in a content root of its own, and says what the Editor says.
+    // Saving and exporting write files, and say what they wrote.
     const std::string project = Utf8(root / "shot.audio.json");
     const Shell::Reply saved = Called(table, called, "audio.save_project", PathArgument(project));
     CHECK(saved.text == "Saved project " + project);
     CHECK_FALSE(called.Unsaved());
     CHECK(called.ProjectPath() == project);
 
-    const Shell::Reply exported = Called(table, called, "audio.export", "{}");
-    CHECK(exported.text == called.Status());
-    CHECK(exported.text.rfind("Added game.audio.shot in audio_catalog.json", 0) == 0);
+    const std::string output = Utf8(root / "shot.wav");
+    const Shell::Reply exported = Called(table, called, "audio.export", PathArgument(output));
+    CHECK(exported.text.rfind("Wrote " + output + ": 206 frames", 0) == 0);
     CHECK(Integer(Data(exported), "output_rate") == 48000);
-    CHECK(std::filesystem::exists(root / "content" / "audio" / "shot.wav"));
+    CHECK(called.Project().request.outputPath == output);
+    CHECK(called.Unsaved()); // the output is the project's
+    CHECK(std::filesystem::exists(root / "shot.wav"));
+    // Without a path: the project's output again.
+    std::filesystem::remove(root / "shot.wav");
+    Called(table, called, "audio.export", "{}");
+    CHECK(std::filesystem::exists(root / "shot.wav"));
 
     const Shell::Reply inspected = Called(table, called, "audio.inspect", "{}");
     const Json::Document data = Data(inspected);
     CHECK(Integer(data, "trim_start") == 10);
     CHECK(Integer(data, "trim_end") == 200);
+    CHECK(*data.Root().AsObject()->Find("output_path")->AsString() == output);
+}
 
-    // No catalog given: the first content.json lists.
-    Called(table, called, "audio.set_catalog", "{}");
-    CHECK_FALSE(called.Project().request.catalog.has_value());
+TEST_CASE("[audio-ops-convert] audio.convert writes the clip to its output and says what it wrote") {
+    const auto root = WorkDirectory("ops_convert");
+    const OperationTable table = MakeOperationTable();
+    Editor editor = Silent();
+    const std::string output = Utf8(root / "clip.wav");
+    const Shell::Reply reply =
+        Called(table, editor, "audio.convert", "{\"source\":" + Quoted(kSource) + ",\"output\":" + Quoted(output) + "}");
+    CHECK(reply.text.rfind(kSource + " -> " + output + ": 44100 Hz 16-bit 1 ch -> 48000 Hz 16-bit, ", 0) == 0);
+    CHECK(*Data(reply).Root().AsObject()->Find("output_path")->AsString() == output);
+    CHECK(std::filesystem::exists(root / "clip.wav"));
+    CHECK(HandlerError(table, editor, "audio.convert", "{\"source\":" + Quoted(kSource) + ",\"output\":" + Quoted(kSource) + "}")
+              .code == ErrorCode::InvalidOutput);
 }
 
 TEST_CASE("[audio-ops-errors] the Editor's failures are its errors, passed on by the operations untouched") {
@@ -144,6 +146,7 @@ TEST_CASE("[audio-ops-errors] the Editor's failures are its errors, passed on by
     WriteText(root / "bad.wav", "not a wav");
     const OperationTable table = MakeOperationTable();
     Editor editor = Silent();
+    editor.SetStatus("before");
 
     const auto unknown = editor.Open("notes.txt");
     REQUIRE_FALSE(unknown.has_value());
@@ -167,20 +170,21 @@ TEST_CASE("[audio-ops-errors] the Editor's failures are its errors, passed on by
     REQUIRE_FALSE(project.has_value());
     CHECK(project.error().code == ErrorCode::ReadFailed);
 
-    const auto contentRoot = editor.SetContentRoot(Utf8(root / "nowhere"));
-    REQUIRE_FALSE(contentRoot.has_value());
-    CHECK(contentRoot.error().code == ErrorCode::ReadFailed);
-    // Kept, as the window's field shows it.
-    CHECK(editor.Project().request.contentRoot == Utf8(root / "nowhere"));
-    CHECK(editor.Status().find("The content root does not read") == 0);
-
     const auto exported = editor.Export();
     REQUIRE_FALSE(exported.has_value());
-    CHECK(editor.Status().find("Export failed") == 0);
+    CHECK(exported.error().code == ErrorCode::InvalidOutput); // no output chosen
+    CHECK(HandlerError(table, editor, "audio.export", "{}").code == ErrorCode::InvalidOutput);
+    // A failure is the caller's to tell: the Editor's message stays as the caller set it.
+    CHECK(editor.Status() == "before");
 
-    // Trimming needs a source; the shell refuses a gain outside the Editor's range before the handler runs.
+    // Trimming needs a source and a trim within it; the shell refuses a gain outside the Editor's range before the
+    // handler runs.
     Editor empty = Silent();
     CHECK(HandlerError(table, empty, "audio.set_trim", R"({"start":0,"end":1})").code == ErrorCode::InvalidSettings);
+    REQUIRE(empty.OpenSource(kSource, true).has_value());
+    CHECK(HandlerError(table, empty, "audio.set_trim", R"({"start":0,"end":999999999})").code ==
+          ErrorCode::InvalidSettings);
+    CHECK(HandlerError(table, empty, "audio.set_trim", R"({"start":5,"end":5})").code == ErrorCode::InvalidSettings);
     const auto loud = table.CallText(empty, "audio.set_gain", R"({"gain_db":99})");
     REQUIRE_FALSE(loud.has_value());
     CHECK(loud.error().code == Shell::ShellFailureCode::InvalidArguments);
@@ -229,7 +233,7 @@ TEST_CASE("[audio-ops-schema] every operation's arguments have a JSON Schema tha
     CHECK(OperationForCommand("convert") == "audio.convert");
     CHECK(OperationForCommand("play").empty());
     for (const DialogPurpose purpose :
-         {DialogPurpose::OpenSource, DialogPurpose::OpenProject, DialogPurpose::SaveProject, DialogPurpose::ContentRoot}) {
+         {DialogPurpose::OpenSource, DialogPurpose::OpenProject, DialogPurpose::SaveProject, DialogPurpose::Output}) {
         REQUIRE(table.Find(OperationForDialog(purpose)) != nullptr);
     }
     REQUIRE(table.Find(OperationForCommand("info")) != nullptr);

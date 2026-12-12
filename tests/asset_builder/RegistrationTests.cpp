@@ -3,7 +3,7 @@
 // tests/framework/CatalogStructureTests.cpp; the content-level cases are new (a content root lists several catalogs).
 #include "TestSupport.hpp"
 
-#include "audio_editor/Registration.hpp"
+#include "asset_builder/Registration.hpp"
 
 #include "engine/asset/Catalog.hpp"
 
@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-using namespace audio_editor;
-using namespace audio_editor_tests;
+using namespace asset_builder;
+using namespace asset_builder_tests;
 namespace Asset = GYO::Engine::Asset;
 
 namespace {
@@ -248,4 +248,67 @@ TEST_CASE("Another type and a taken path are refused across every catalog of the
     CHECK(Refusal(content, Request("n", "sound", "b.wav")) == ErrorCode::InvalidRegistration);
     CHECK(Refusal(content, Request("n", "sound", "b.wav", "base.json")) == ErrorCode::InvalidRegistration);
     CHECK(Refusal(ContentOf({}), Request("n", "sound", "n.wav")) == ErrorCode::InvalidRegistration);
+}
+
+TEST_CASE("Several entries in one edit: each as alone, in order, every other byte as it was") {
+    const std::vector<RegistrationRequest> requests{Request("game.text.a", "text", "a.json"),
+                                                    Request("game.audio.shot", "sound", "audio/shot_v2.wav"),
+                                                    Request("game.text.b", "text", "b.json")};
+    auto edited = EditCatalogText(kCatalog, requests);
+    REQUIRE(edited.has_value());
+    std::string expected = Replaced(kCatalog, "\"audio/shot.wav\"", "\"audio/shot_v2.wav\"");
+    expected = Replaced(expected, "\"fonts/ui.ttf\" }",
+                        "\"fonts/ui.ttf\" },\n    {\"id\": \"game.text.a\", \"type\": \"text\", \"path\": \"a.json\"},\n"
+                        "    {\"id\": \"game.text.b\", \"type\": \"text\", \"path\": \"b.json\"}");
+    CHECK(*edited == expected);
+    auto catalog = Asset::ParseCatalog(kCatalog);
+    REQUIRE(catalog.has_value());
+    auto reread = Asset::ParseCatalog(*edited);
+    REQUIRE(reread.has_value());
+    CHECK(*reread == PlannedCatalog(*catalog, requests));
+    CHECK(reread->assets.size() == 5);
+}
+
+TEST_CASE("Settings: a new entry is written with them, a registered one gets them in place of its own") {
+    RegistrationRequest added = Request("game.model.gun", "model", "models/gun.fbx");
+    added.settings = R"({"meshes":false})";
+    const Registered withSettings = Register(kCatalog, added);
+    CHECK(withSettings.text == Replaced(kCatalog, "\"fonts/ui.ttf\" }",
+                                        "\"fonts/ui.ttf\" },\n    {\"id\": \"game.model.gun\", \"type\": \"model\", "
+                                        "\"path\": \"models/gun.fbx\", \"settings\": {\"meshes\":false}}"));
+
+    constexpr std::string_view kWithSettings = R"({"version": 1, "assets": [
+  {"id": "m", "type": "model", "path": "m.fbx", "settings": {"meshes": false, "textures": false}},
+  {"id": "n", "type": "model", "path": "n.fbx"}
+]}
+)";
+    RegistrationRequest replaced = Request("m", "model", "m.fbx");
+    replaced.settings = R"({"tangents":false})";
+    const Registered changed = Register(kWithSettings, replaced);
+    CHECK(changed.text == Replaced(std::string(kWithSettings), R"({"meshes": false, "textures": false})", R"({"tangents":false})"));
+
+    RegistrationRequest given = Request("n", "model", "n2.fbx");
+    given.settings = R"({"meshes":false})";
+    const Registered inserted = Register(kWithSettings, given);
+    CHECK(inserted.text == Replaced(std::string(kWithSettings), R"("path": "n.fbx")",
+                                    R"("path": "n2.fbx", "settings": {"meshes":false})"));
+
+    // Settings equal to the entry's own leave the text as it is.
+    RegistrationRequest same = Request("m", "model", "m.fbx");
+    same.settings = R"({"meshes":false,"textures":false})";
+    CHECK(Register(kWithSettings, same).text == kWithSettings);
+}
+
+TEST_CASE("Settings that are not a compact JSON object are refused") {
+    const auto compact = CompactSettings(R"({ "meshes" : false })");
+    REQUIRE(compact.has_value());
+    CHECK(*compact == R"({"meshes":false})");
+    const auto number = CompactSettings(R"({"gain": 1.50})");
+    REQUIRE(number.has_value());
+    CHECK(*number == R"({"gain":1.50})"); // numbers as written
+    CHECK(CompactSettings("[]").error().code == ErrorCode::InvalidRegistration);
+    CHECK(CompactSettings("{").error().code == ErrorCode::InvalidRegistration);
+    RegistrationRequest spaced = Request("game.model.gun", "model", "gun.fbx");
+    spaced.settings = R"({ "meshes": false })";
+    CHECK(Refusal(kCatalog, spaced) == ErrorCode::InvalidRegistration);
 }

@@ -74,25 +74,27 @@ std::string Format(const char* format, const double value) {
 }
 
 // A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
-int ResizeString(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* text = static_cast<std::string*>(data->UserData);
-        text->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = text->data();
-    }
-    return 0;
-}
-
 void LogRefused(const std::string_view name, const Shell::ShellFailure& failure) {
     Base::Log(Base::LogLevel::Error, "audio_editor", std::string(name) + ": " + Base::Describe(failure));
 }
 
-// The menu's, the buttons' and the dialogs' calls. The operator reads what the operation did in the Editor's
-// Status(); arguments the window cannot write, or a call the shell refuses, are the window's mistake, logged.
+// The menu's, the buttons' and the dialogs' calls. The operator reads what the operation did, or its error, in the
+// Editor's Status(), which the window sets; arguments the window cannot write, or a call the shell refuses, are the
+// window's mistake, logged.
 void Run(const OperationTable& table, Editor& editor, const std::string_view name,
          const Shell::ShellResult<std::string>& arguments) {
     if (!arguments) return LogRefused(name, arguments.error());
-    if (const auto called = table.CallText(editor, name, *arguments); !called) LogRefused(name, called.error());
+    const auto called = table.CallText(editor, name, *arguments);
+    if (!called) return LogRefused(name, called.error());
+    if (!*called) return editor.SetStatus(std::string(name) + " failed: " + Base::Describe(called->error()));
+    editor.SetStatus((*called)->text);
+}
+
+// The preview: a render that fails is told.
+void Play(Editor& editor) {
+    if (auto played = editor.Play(Time::Now()); !played) {
+        editor.SetStatus("Cannot render: " + Base::Describe(played.error()));
+    }
 }
 
 Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
@@ -100,11 +102,6 @@ Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
         writer.Key("path");
         writer.String(path);
     });
-}
-
-bool InputString(const char* label, std::string& text) {
-    return ImGui::InputText(label, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, &ResizeString,
-                            &text);
 }
 
 class Window final {
@@ -135,7 +132,7 @@ public:
         // Space plays from the start, unless a text field takes the typing or a popup (the close prompt) is open.
         if (!ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
             ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-            editor_.Play(Time::Now());
+            Play(editor_);
         }
     }
 
@@ -268,8 +265,13 @@ private:
         const bool endMoved = ImGui::SliderScalar("Trim end (frames)", ImGuiDataType_U64, &end, &firstEnd, &frames);
         ImGui::SameLine();
         ImGui::Text("%s s", Format("%.3f", static_cast<double>(end) / rate).c_str());
-        // A drag sets the trim frame by frame, directly; it only runs while there is a source.
-        if (startMoved || endMoved) static_cast<void>(editor_.SetTrim(start, end));
+        // A drag sets the trim frame by frame, directly; it only runs while there is a source. The sliders keep the
+        // values within the source (a typed value may leave the slider's range), which the Editor requires.
+        if (startMoved || endMoved) {
+            end = std::clamp<std::uint64_t>(end, 1, frames);
+            start = std::min(start, end - 1);
+            static_cast<void>(editor_.SetTrim(start, end));
+        }
         if (ImGui::Button("Whole source")) {
             Run(state_.operations, editor_, "audio.set_trim", Shell::ObjectText([&](Json::Writer& writer) {
                     writer.Key("start");
@@ -283,7 +285,7 @@ private:
         const double maxDb = kMaxGainDb;
         ImGui::SetNextItemWidth(360.0F);
         if (ImGui::SliderScalar("Gain (dB)", ImGuiDataType_Double, &gain, &minDb, &maxDb, "%.2f dB")) {
-            editor_.SetGain(gain);
+            static_cast<void>(editor_.SetGain(std::clamp(gain, minDb, maxDb)));
         }
         ImGui::SameLine();
         if (ImGui::Button("0 dB")) Run(state_.operations, editor_, "audio.set_gain", std::string(R"({"gain_db":0})"));
@@ -295,7 +297,7 @@ private:
     void DrawPreview() {
         ImGui::SeparatorText("Preview");
         ImGui::BeginDisabled(!editor_.Source());
-        if (ImGui::Button("Play")) editor_.Play(Time::Now());
+        if (ImGui::Button("Play")) Play(editor_);
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Stop")) editor_.Stop(Time::Now());
@@ -321,42 +323,17 @@ private:
 
     void DrawExport() {
         ImGui::SeparatorText("Export");
-        const ExportRequest& request = editor_.Project().request;
-        ImGui::SetNextItemWidth(520.0F);
-        ImGui::BeginDisabled();
-        std::string root = request.contentRoot.empty() ? std::string("(none)") : request.contentRoot;
-        InputString("Content root", root);
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button("Browse...##root")) Ask(DialogPurpose::ContentRoot);
-        // The catalog a new id goes to; an id already registered stays in its own.
-        ImGui::SetNextItemWidth(520.0F);
-        const std::string shown = request.catalog.value_or("(the first content.json lists)");
-        if (ImGui::BeginCombo("Catalog", shown.c_str())) {
-            if (ImGui::Selectable("(the first content.json lists)", !request.catalog)) {
-                Run(state_.operations, editor_, "audio.set_catalog", std::string("{}"));
-            }
-            for (const std::string& name : editor_.Catalogs()) {
-                if (ImGui::Selectable(name.c_str(), request.catalog == name)) {
-                    Run(state_.operations, editor_, "audio.set_catalog", Shell::ObjectText([&](Json::Writer& writer) {
-                            writer.Key("catalog");
-                            writer.String(name);
-                        }));
-                }
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::SetNextItemWidth(520.0F);
-        if (std::string id = request.id; InputString("Id", id)) editor_.SetId(std::move(id));
-        ImGui::SetNextItemWidth(520.0F);
-        if (std::string path = request.path; InputString("Path in the content root", path)) {
-            editor_.SetPath(std::move(path));
-        }
+        const std::string& output = editor_.Project().request.outputPath;
+        ImGui::TextUnformatted(output.empty() ? "Output: (none)" : ("Output: " + output).c_str());
         ImGui::BeginDisabled(!editor_.Source());
-        if (ImGui::Button("Export and register")) Run(state_.operations, editor_, "audio.export", std::string("{}"));
+        if (ImGui::Button("Export...")) Ask(DialogPurpose::Output);
+        ImGui::SameLine();
+        if (ImGui::Button("Export again") && !output.empty()) {
+            Run(state_.operations, editor_, "audio.export", std::string("{}"));
+        }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::TextDisabled("Writes the clip and its sound entry; the source is only read.");
+        ImGui::TextDisabled("Writes the clip; the source is only read. AssetBuilder's import brings it into a game.");
     }
 
     Editor& editor_;
@@ -374,7 +351,9 @@ K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W:
     for (const W::FileDialogResult* result : answers.Read()) {
         const auto answer = s.dialogs.Take(*result);
         if (!answer) continue;
-        if (answer->outcome == W::FileDialogOutcome::Failed) editor.DialogFailed(answer->error);
+        if (answer->outcome == W::FileDialogOutcome::Failed) {
+            editor.SetStatus("The system dialog failed" + (answer->error.empty() ? std::string() : ": " + answer->error));
+        }
         if (answer->outcome == W::FileDialogOutcome::Chosen) {
             Run(s.operations, editor, OperationForDialog(answer->purpose), PathArgument(answer->path));
         }

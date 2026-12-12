@@ -1,0 +1,51 @@
+#pragma once
+
+#include "engine/base/Error.hpp"
+#include "engine/base/Result.hpp"
+
+#include <cstdint>
+
+// AssetBuilder's Runtime Error. Codes exist only for distinctions a caller branches on or a test asserts; the cause
+// from an engine module is kept in the detail (Base::CauseDetail).
+namespace asset_builder {
+
+enum class ErrorCode : std::uint8_t {
+    ReadFailed = 1,      // a file could not be read
+    WriteFailed,         // a file could not be written or replaced, or did not read back as written
+    InvalidCatalog,      // the content root's content.json or a catalog breaks the catalog's rules
+    InvalidRegistration, // the id, type, path, settings or catalog cannot be registered in that content
+    InvalidImport,       // the file is not what its type's loader reads, or would replace a file it may not
+    InvalidManifest,     // asset_build.json is not a build manifest this version reads
+    InvalidDocument,     // a build's source document is not one its converter reads
+    NoConverter,         // no converter takes that source's schema and version with those outputs
+    InvalidReference,    // a path in a source names no registered asset of the type it needs
+    GameRule,            // a value the output's format does not take
+    CatalogMismatch,     // the manifest and the catalog say different things about an output
+    OutOfDate,           // check: the outputs or the catalog are not what a build would make
+};
+
+[[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
+    switch (code) {
+    case ErrorCode::ReadFailed: return "ReadFailed";
+    case ErrorCode::WriteFailed: return "WriteFailed";
+    case ErrorCode::InvalidCatalog: return "InvalidCatalog";
+    case ErrorCode::InvalidRegistration: return "InvalidRegistration";
+    case ErrorCode::InvalidImport: return "InvalidImport";
+    case ErrorCode::InvalidManifest: return "InvalidManifest";
+    case ErrorCode::InvalidDocument: return "InvalidDocument";
+    case ErrorCode::NoConverter: return "NoConverter";
+    case ErrorCode::InvalidReference: return "InvalidReference";
+    case ErrorCode::GameRule: return "GameRule";
+    case ErrorCode::CatalogMismatch: return "CatalogMismatch";
+    case ErrorCode::OutOfDate: return "OutOfDate";
+    }
+    return "Unknown";
+}
+
+using Error = GYO::Engine::Base::Error<ErrorCode>;
+static_assert(GYO::Engine::Base::CodedError<Error>);
+
+template <class T>
+using Result = GYO::Engine::Base::Result<T, Error>;
+
+} // namespace asset_builder
