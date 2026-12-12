@@ -16,14 +16,16 @@
 //   a named struct     an aggregate whose fields are parameters, listed in order by
 //                      `using ParamFields = TypeList<...>;`. Its access is the fields'; it may have member
 //                      functions. A field is taken by value (spec S-2): a reference field is not a parameter.
-//   ParamSet<P...>     members that may overlap each other (two queries writing one component): S-3 is not
-//                      applied between members, except one member reading message M while another writes M
-//                      (a write invalidates what MessageReader::Read handed out). Its access is the members'
-//                      union with a write covering a read of the same key, so a scheduler sees the widest use.
+//   ParamSet<P...>     members that may overlap each other (two queries writing one component): S-3 is applied
+//                      to each member alone. Its access is the members' union with a component or resource
+//                      write covering a read of the same key, so a scheduler sees the widest use. A message
+//                      read is not covered: one member reading message M while another writes M is a
+//                      self-conflict (a write invalidates what MessageReader::Read handed out).
 //
-// Each is a parameter of its own (it has ParamTraits), so packs nest. Every check made on a parameter (S-10,
-// a hook's MessageReader, an observer's ExclusiveWorld and On<E>) is made on the leaves: the parameters left
-// when every pack is opened. Like every handle, a pack is neither copied nor moved: Fetch returns a prvalue
+// Each is a parameter of its own (it has ParamTraits), so packs nest. A pack's ParamTraits lists its Members;
+// that is the one place a pack is told from a handle. Every check made on a parameter (S-10, a hook's
+// MessageReader, an observer's ExclusiveWorld and On<E>) is made on the leaves: the parameters left when every
+// pack is opened. Like every handle, a pack is neither copied nor moved: Fetch returns a prvalue
 // that initializes the System's parameter directly, and each member is initialized the same way.
 
 namespace GYO::Kernel {
@@ -36,11 +38,6 @@ struct PackSlot {
     P value;
 };
 
-template <class Indices, class... P>
-struct PackSlots;
-template <std::size_t... I, class... P>
-struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>... {};
-
 // The member at index I: P is deduced from the one base PackSlot<I, P>.
 template <std::size_t I, class P>
 P& SlotValue(PackSlot<I, P>& slot) noexcept {
@@ -51,19 +48,24 @@ const P& SlotValue(const PackSlot<I, P>& slot) noexcept {
     return slot.value;
 }
 
+template <class Indices, class... P>
+struct PackSlots;
+template <std::size_t... I, class... P>
+struct PackSlots<std::index_sequence<I...>, P...> : PackSlot<I, P>... {
+    template <std::size_t K>
+    [[nodiscard]] auto& Get() noexcept {
+        return SlotValue<K>(*this);
+    }
+    template <std::size_t K>
+    [[nodiscard]] const auto& Get() const noexcept {
+        return SlotValue<K>(*this);
+    }
+};
+
 } // namespace Detail
 
 template <class... P>
-struct ParamTuple : Detail::PackSlots<std::index_sequence_for<P...>, P...> {
-    template <std::size_t I>
-    [[nodiscard]] auto& Get() noexcept {
-        return Detail::SlotValue<I>(*this);
-    }
-    template <std::size_t I>
-    [[nodiscard]] const auto& Get() const noexcept {
-        return Detail::SlotValue<I>(*this);
-    }
-};
+struct ParamTuple : Detail::PackSlots<std::index_sequence_for<P...>, P...> {};
 
 // The tuple protocol of structured bindings (auto& [a, b] = pack;), found by argument-dependent lookup.
 template <std::size_t I, class... P>
@@ -78,15 +80,6 @@ template <std::size_t I, class... P>
 template <class... P>
 struct ParamSet : Detail::PackSlots<std::index_sequence_for<P...>, P...> {
     static_assert(sizeof...(P) > 0, "a ParamSet holds at least one parameter");
-
-    template <std::size_t I>
-    [[nodiscard]] auto& Get() noexcept {
-        return Detail::SlotValue<I>(*this);
-    }
-    template <std::size_t I>
-    [[nodiscard]] const auto& Get() const noexcept {
-        return Detail::SlotValue<I>(*this);
-    }
 };
 
 namespace Detail {
@@ -94,33 +87,33 @@ namespace Detail {
 template <class T>
 concept NamedParamPack = requires { typename T::ParamFields; };
 
+// A pack: its ParamTraits lists the Members (a valid ParamTuple, named struct or ParamSet). A handle, and a
+// pack that is no parameter, is a leaf.
+template <class P>
+concept ParamPack = requires { typename ParamTraits<P>::Members; };
+
 // ---- Leaves: the parameters left when every pack is opened.
 
 template <class P>
-struct PackLeavesT {
+struct LeavesT {
     using type = TypeList<P>;
 };
 template <class List>
-struct ListLeavesT {
-    // ParamFields that is not a TypeList: the struct is no parameter (rejected as such), and has no leaves.
-    using type = TypeList<>;
-};
+struct ListLeavesT;
 template <class... P>
 struct ListLeavesT<TypeList<P...>> {
-    using type = Concat<typename PackLeavesT<P>::type...>;
+    using type = Concat<typename LeavesT<P>::type...>;
 };
-template <class... P>
-struct PackLeavesT<ParamTuple<P...>> : ListLeavesT<TypeList<P...>> {};
-template <class... P>
-struct PackLeavesT<ParamSet<P...>> : ListLeavesT<TypeList<P...>> {};
-template <class T>
-    requires NamedParamPack<T>
-struct PackLeavesT<T> : ListLeavesT<typename T::ParamFields> {};
+template <ParamPack P>
+struct LeavesT<P> : ListLeavesT<typename ParamTraits<P>::Members> {};
 
 template <class... P>
-using LeavesOf = Concat<typename PackLeavesT<P>::type...>;
+using LeavesOf = Concat<typename LeavesT<P>::type...>;
+template <class List>
+using LeavesOfList = typename ListLeavesT<List>::type;
 
-// ---- A ParamSet's Contribution: each entry once, and a read dropped where the same key is written.
+// ---- A ParamSet's Contribution: each entry once, and a component or resource read dropped where the same key
+// is written. A message read stays: a write of the same message conflicts with it (S-3).
 
 template <class Out, class... Rest>
 struct UniqueT {
@@ -141,8 +134,6 @@ struct CollapseT<TypeList<E...>> {
     struct Covered<Access::ComponentRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ComponentWrite<T>>> {};
     template <class T>
     struct Covered<Access::ResourceRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ResourceWrite<T>>> {};
-    template <class T>
-    struct Covered<Access::MessageRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::MessageWrite<T>>> {};
     using Kept = Concat<std::conditional_t<Covered<E>::value, TypeList<>, TypeList<E>>...>;
 };
 template <class Entries>
@@ -159,18 +150,20 @@ struct InvalidPack {
     static constexpr bool valid = false;
 };
 
-// The facts of a pack whose members are all parameters; P are the members.
-template <class... P>
+// The facts of a pack whose members are all parameters; P are the members. A pack has no `sole`: S-10 is
+// checked on the leaves (SystemTraits.hpp).
+template <bool Overlapping, class... P>
 struct PackFacts {
     static constexpr bool valid = true;
+    using Members = TypeList<P...>;
+    // Members may overlap each other: S-3 is applied to each member alone (SystemTraits.hpp).
+    static constexpr bool overlapping = Overlapping;
     static constexpr bool readOnly = (ParamTraits<P>::readOnly && ...);
-    // S-10 is checked on the leaves (SystemTraits.hpp), so a pack is never sole itself.
-    static constexpr bool sole = false;
     static constexpr bool extractOnly = (ParamTraits<P>::extractOnly || ...);
 };
 
 template <class... P>
-struct TupleTraits : PackFacts<P...> {
+struct TupleTraits : PackFacts<false, P...> {
     using Contribution = Concat<typename ParamTraits<P>::Contribution...>;
 
     static ParamTuple<P...> Fetch([[maybe_unused]] SystemContext& call) {
@@ -179,7 +172,7 @@ struct TupleTraits : PackFacts<P...> {
 };
 
 template <class... P>
-struct SetTraits : PackFacts<P...> {
+struct SetTraits : PackFacts<true, P...> {
     using Contribution = Collapse<Concat<typename ParamTraits<P>::Contribution...>>;
 
     // Every member at once: Fetch has no side effect, so fetching one before another changes nothing.
@@ -228,10 +221,9 @@ constexpr bool NamedFieldsMatch() {
     }
 }
 
+// A named struct is a ParamTuple of its fields under another name, fetched as T.
 template <class T, class... F>
-struct NamedTraitsOf : PackFacts<F...> {
-    using Contribution = Concat<typename ParamTraits<F>::Contribution...>;
-
+struct NamedTraitsOf : TupleTraits<F...> {
     static T Fetch([[maybe_unused]] SystemContext& call) { return T{ParamTraits<F>::Fetch(call)...}; }
 };
 

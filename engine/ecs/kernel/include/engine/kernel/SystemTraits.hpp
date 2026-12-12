@@ -133,46 +133,26 @@ struct SelfConflictT<TypeList<E...>> {
     static constexpr bool value = (One<E>::value || ...);
 };
 
-// A self-conflict a pack's Contribution does not show. A ParamSet's Contribution
-// is collapsed (a write covers a read of its key), so S-3 on the signature
-// cannot see a conflict inside one member, nor one member reading message M
-// while another writes it (MessageWriter::Send can reallocate the buffer the
-// reader's records point into). A ParamTuple or named struct hides nothing of
-// its own: its Contribution is its members' concatenated.
-template <class Entries>
-struct MessageReadAndWriteT;
-
-template <class... E>
-struct MessageReadAndWriteT<TypeList<E...>> {
-    template <class X>
-    struct ReadAlsoWritten : std::false_type {};
-    template <class M>
-    struct ReadAlsoWritten<Access::MessageRead<M>>
-        : std::bool_constant<Contains<TypeList<E...>, Access::MessageWrite<M>>> {};
-    static constexpr bool value = (ReadAlsoWritten<E>::value || ...);
-};
-
+// A self-conflict a pack's Contribution does not show. A pack that lists its
+// Members as overlapping (a ParamSet) collapses its Contribution: a component
+// or resource write covers a read of the same key, so S-3 on the signature
+// cannot see a conflict inside one member. S-3 is applied to each such member
+// alone. A pack that does not overlap hides nothing of its own (its
+// Contribution is its members' concatenated), but a member may.
 template <class P>
 struct HiddenConflictT : std::false_type {};
 
-template <class List>
-struct AnyHiddenConflictT;
+template <bool Overlapping, class Members>
+struct MembersConflictT;
 
-template <class... P>
-struct AnyHiddenConflictT<TypeList<P...>> : std::bool_constant<(HiddenConflictT<P>::value || ...)> {};
+template <bool Overlapping, class... M>
+struct MembersConflictT<Overlapping, TypeList<M...>>
+    : std::bool_constant<((HiddenConflictT<M>::value ||
+                           (Overlapping && SelfConflictT<typename ParamTraits<M>::Contribution>::value)) ||
+                          ...)> {};
 
-template <class... P>
-struct HiddenConflictT<ParamTuple<P...>> : AnyHiddenConflictT<TypeList<P...>> {};
-
-template <class T>
-    requires NamedParamPack<T>
-struct HiddenConflictT<T> : AnyHiddenConflictT<typename T::ParamFields> {};
-
-template <class... P>
-struct HiddenConflictT<ParamSet<P...>>
-    : std::bool_constant<((HiddenConflictT<P>::value || SelfConflictT<typename ParamTraits<P>::Contribution>::value) ||
-                          ...) ||
-                         MessageReadAndWriteT<Concat<typename ParamTraits<P>::Contribution...>>::value> {};
+template <ParamPack P>
+struct HiddenConflictT<P> : MembersConflictT<ParamTraits<P>::overlapping, typename ParamTraits<P>::Members> {};
 
 template <class... P>
     requires((ParamTraits<P>::valid && ...))
@@ -359,16 +339,8 @@ constexpr void RequireAccepted() {
                   "const V& (DI-KS 1)");
 }
 
-// The checks below read the leaves of the parameter list (ParamPacks.hpp), so a
-// pack does not hide what it holds.
-template <class List>
-struct LeavesOfListT;
-template <class... P>
-struct LeavesOfListT<TypeList<P...>> {
-    using type = LeavesOf<P...>;
-};
-template <class List>
-using LeavesOfList = typename LeavesOfListT<List>::type;
+// The checks below read the leaves of the parameter list (LeavesOfList,
+// ParamPacks.hpp), so a pack does not hide what it holds.
 
 // A hook holds no MessageReader: a hook is not a reader and has no cursor
 // (event cursor declaration 3.2; the hook gets HookCtx and writes only through

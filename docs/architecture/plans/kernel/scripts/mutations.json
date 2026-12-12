@@ -9342,71 +9342,81 @@
       "id": "pk-pack-read-only",
       "what": "PK-T2, T8: a pack is read-only whatever its members write",
       "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
-      "find": "    static constexpr bool readOnly = (ParamTraits<P>::readOnly && ...);\n    // S-10 is checked on the leaves",
-      "replace": "    static constexpr bool readOnly = true;\n    // S-10 is checked on the leaves",
+      "find": "    static constexpr bool readOnly = (ParamTraits<P>::readOnly && ...);\n    static constexpr bool extractOnly",
+      "replace": "    static constexpr bool readOnly = true;\n    static constexpr bool extractOnly",
       "target": "gyo_kernel_tests",
       "cases": "PK-T*",
       "expect": "\\[pk-t(2|8)\\]"
     },
     {
       "id": "pk-set-no-dedupe",
-      "what": "PK-T5: a ParamSet hands out each member's write, so two members writing one key conflict",
+      "what": "PK-T5, T11: a ParamSet hands out each member's write, so two members writing one key conflict (a System the tests register is rejected at compile time)",
       "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
       "find": "using Collapse = typename UniqueOfT<typename CollapseT<Entries>::Kept>::type;",
       "replace": "using Collapse = typename CollapseT<Entries>::Kept;",
       "target": "gyo_kernel_tests",
-      "cases": "PK-T*",
-      "expect": "\\[pk-t5\\]"
+      "expect": "GYO_KERNEL_REJECT_SELF_CONFLICT",
+      "expect_build_failure": true
     },
     {
       "id": "pk-set-read-not-covered",
-      "what": "PK-T5, T18: a ParamSet keeps a resource read beside the write of the same key",
+      "what": "PK-T5, T18: a ParamSet keeps a resource read beside the write of the same key (a System the tests register is rejected at compile time)",
       "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
       "find": "    template <class T>\n    struct Covered<Access::ResourceRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ResourceWrite<T>>> {};\n",
       "replace": "",
       "target": "gyo_kernel_tests",
-      "cases": "PK-T*",
-      "expect": "\\[pk-t(5|18)\\]"
+      "expect": "GYO_KERNEL_REJECT_SELF_CONFLICT",
+      "expect_build_failure": true
     },
     {
       "id": "pk-set-members-judged",
-      "what": "PK-T5: S-3 is applied between a ParamSet's members",
-      "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
-      "find": "                         MessageReadAndWriteT<Concat<typename ParamTraits<P>::Contribution...>>::value> {};",
-      "replace": "                         SelfConflictT<Concat<typename ParamTraits<P>::Contribution...>>::value> {};",
+      "what": "PK-T5, T11: S-3 is applied between a ParamSet's members (its Contribution is not collapsed; a System the tests register is rejected at compile time)",
+      "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
+      "find": "    using Contribution = Collapse<Concat<typename ParamTraits<P>::Contribution...>>;",
+      "replace": "    using Contribution = Concat<typename ParamTraits<P>::Contribution...>;",
       "target": "gyo_kernel_tests",
-      "cases": "PK-T*",
-      "expect": "\\[pk-t5\\]"
+      "expect": "GYO_KERNEL_REJECT_SELF_CONFLICT",
+      "expect_build_failure": true
     },
     {
       "id": "pk-set-member-unjudged",
-      "what": "PK-T5: a ParamSet member that conflicts with itself is accepted",
+      "what": "PK-T5: a ParamSet member that conflicts with itself is accepted (S-3 is not applied to each member alone)",
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
-      "find": "    : std::bool_constant<((HiddenConflictT<P>::value || SelfConflictT<typename ParamTraits<P>::Contribution>::value) ||",
-      "replace": "    : std::bool_constant<((HiddenConflictT<P>::value || false) ||",
+      "find": "                           (Overlapping && SelfConflictT<typename ParamTraits<M>::Contribution>::value)) ||",
+      "replace": "                           false) ||",
       "target": "gyo_kernel_tests",
       "cases": "PK-T*",
       "expect": "\\[pk-t5\\]"
     },
     {
       "id": "pk-set-message-unjudged",
-      "what": "PK-T16: a ParamSet member reading message M beside another writing M is accepted",
-      "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
-      "find": "                         MessageReadAndWriteT<Concat<typename ParamTraits<P>::Contribution...>>::value> {};",
-      "replace": "                         false> {};",
+      "what": "PK-T16: a ParamSet's collapse covers a message read with a write of the same message, so one member reading M beside another writing M is accepted",
+      "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
+      "find": "    struct Covered<Access::ResourceRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ResourceWrite<T>>> {};\n",
+      "replace": "    struct Covered<Access::ResourceRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::ResourceWrite<T>>> {};\n    template <class T>\n    struct Covered<Access::MessageRead<T>> : std::bool_constant<Contains<TypeList<E...>, Access::MessageWrite<T>>> {};\n",
       "target": "gyo_kernel_tests",
       "cases": "PK-T*",
       "expect": "\\[pk-t16\\]"
     },
     {
-      "id": "pk-tuple-leaves-closed",
-      "what": "PK-T3, T6, T7: a ParamTuple is a leaf itself (not opened)",
-      "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
-      "find": "struct PackLeavesT<ParamTuple<P...>> : ListLeavesT<TypeList<P...>> {};",
-      "replace": "struct PackLeavesT<ParamTuple<P...>> { using type = TypeList<ParamTuple<P...>>; };",
+      "id": "pk-hidden-not-recursed",
+      "what": "PK-T5, T17: a conflict hidden in a ParamSet nested in another pack is not seen (members' own hidden conflicts are not followed)",
+      "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
+      "find": "    : std::bool_constant<((HiddenConflictT<M>::value ||\n",
+      "replace": "    : std::bool_constant<((false ||\n",
       "target": "gyo_kernel_tests",
       "cases": "PK-T*",
-      "expect": "\\[pk-t(3|6|7)\\]"
+      "expect": "\\[pk-t(5|17)\\]"
+    },
+    {
+      "id": "pk-tuple-leaves-closed",
+      "what": "PK-T3, T6, T7: a pack is a leaf itself (not opened); S-10 then reads `sole` of a pack, which has none, so the build fails",
+      "file": "engine/ecs/kernel/include/engine/kernel/ParamPacks.hpp",
+      "find": "struct LeavesT<P> : ListLeavesT<typename ParamTraits<P>::Members> {};",
+      "replace": "struct LeavesT<P> { using type = TypeList<P>; };",
+      "target": "gyo_kernel_tests",
+      "expect": "sole",
+      "expect_build_failure": true
     },
     {
       "id": "pk-s10-counts-outer",

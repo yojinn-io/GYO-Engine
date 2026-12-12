@@ -169,7 +169,6 @@ TEST_CASE("PK-T1: a ParamTuple derives its members' access; Get and structured b
                           Query<Write<TestPos>>&>));
     CHECK(std::tuple_size_v<ParamTuple<Res<TestRes>, Res<TestOtherRes>>> == 2);
     CHECK((std::is_same_v<std::tuple_element_t<1, ParamTuple<Res<TestRes>, Res<TestOtherRes>>>, Res<TestOtherRes>>));
-    CHECK_FALSE(ParamTraits<ParamTuple<Res<TestRes>>>::sole);
     static_assert(!std::is_copy_constructible_v<ParamTuple<Res<TestRes>>>);
     static_assert(!std::is_move_constructible_v<ParamTuple<Res<TestRes>>>);
     static_assert(!std::is_move_constructible_v<ParamSet<Res<TestRes>>>);
