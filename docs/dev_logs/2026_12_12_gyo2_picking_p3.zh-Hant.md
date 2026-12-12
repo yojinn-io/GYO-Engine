@@ -95,3 +95,19 @@ Owner：「任務卡」picking P3（GYO2 主會話開的卡）。分支 `claude/
 ### 修正後的突變（D184）
 
 P3 的 17 條全跑（程式改寫過，`find` 改了 5 條：`ui-pickable-not-inherited`、`ui-pick-same-order-entity`、`ui-pick-within-zero`、`ui-pick-layer-zero`、`ui-pick-any-target`；新加 `ui-pick-ignores-root-shown`、`ui-pick-after-update-ui`）：**17/17 killed**（`mutations-local-3.txt`）。改寫後逐條確認 `find` 只出現一次。
+
+### 合併前的完整重跑（Linux 主機）
+
+主會話同意用 1 段（2 CPU／4 GB，容器 `gyo-mut-picking-p3-full-0`，和 #499 並行），超過 8 h 先停下回報。範圍照宣告第 8 節：`ui_mutations.json`（139）、`tests/common/world_picking/mutations.json`（31），加上 `changed-files` 選到的其他目錄 7 條（`find` 落在改動檔），共 177 條（`container_run.py plan --scope all --only-file`，清單在 `full-only.txt`）。
+
+排除 object_fps_pvp 的 192 條：`changed-files` 因 `games/object_fps_pvp/src/client/ClientWorld.cpp` 選到它們，但這個檔只在 Frame World 的單位清單加了 `"world_picking"`，不在宣告範圍；Client 測試 4/4 通過（`ctest-client-1.txt`）。主會話同意排除。
+
+踩到的（主機資源）：`container_run.py start` 不收 CPU、記憶體的參數，照主機放得下幾段來分配（`asked 1, fit 5`）。seed 的建置沒設上限、14 路並行（約 25 min），segment 以 `--cpus 14 --memory 26g` 跑了約 3 min，超出主會話給的 2 CPU／4 GB。發現後先 `docker update` 收緊，再停掉這一段：SIGTERM 不跑 runner 的 `finally`，`config/modules.csv` 留在突變狀態，用 `git checkout` 還原後，以 `--cpus 2 --memory 4g`、`CMAKE_BUILD_PARALLEL_LEVEL=2` 照原命令重啟同一段。已回報主會話（它通知了 #499 卡：11:13～11:42 UTC 主機被搶，那段的 timeout 要多看）。還原後容器內的 checkout `git status` 乾淨（只有 `modules.csv` 一個殘留）；本機工作樹沒有受影響。
+
+規則對照：該抓到的是「用工具前先讀它做什麼」（AGENTS §2.3 現況看程式，不憑印象）與主會話給的資源條件；實際上沒有人事前抓到，是 start 的輸出印出 `--cpus 14` 後卡片自己發現。之後用 `container_run.py` 前先讀它怎麼分配資源。
+
+結果（`0b17ba37c`，`collect` 判 VALID，`container-summary.txt`；`run.json` 的 `per_segment` 仍記 start 時的 14 CPU／26 GB，實際跑在 2 CPU／4 GB）：**177 條，176 killed**，survived 0、wrong_failure 0；ui 139／139、world_picking 31／31、其他 7 條中 6 條 killed。約 67 min（11:42～12:49 UTC）。
+
+剩 1 條 `build_failed`：`ei-not-default`（`config/modules.csv` 的 entity_ids 改成不預設帶）。這是既有的，不是 P3 造成的：批次表〈後續小事〉已記為「在 gyo2 上就是 build_failed」（#497 的 shell 線也遇到）。沒有用 `classify`（它會照主機分配再 seed 兩次，又超出 2 CPU／4 GB），改在本機單獨跑（`ei-not-default-head-local.txt`：build_failed），手動重現後看到失敗擋在 **configure**：`GyoUnitRegistry.cmake:192`，「`net` is carried by default but depends on `entity_ids`」。base `8beece528` 的 entity_ids 與 net 兩列和 head 一字不差，P3 沒有改這兩列。這補上了〈後續小事〉寫的「擋在 configure 還是 build 未確認」，已轉主會話。
+
+L1（手動 dispatch，run 48967404617，`0b17ba37c`）：linux-x64、windows-x64、macos-arm64 **都通過**。
