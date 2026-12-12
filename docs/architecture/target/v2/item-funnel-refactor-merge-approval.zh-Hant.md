@@ -4,8 +4,8 @@
 
 **請你核准的**（兩段式的第二段）：
 
-- 第 3 節：和宣告不同的地方。其中第 3、4、7 列是實作中自己定的。
-- 第 5 節：純淨 Code Review「記下、不改」的各項。請決定要不要開卡。
+- 第 3 節：和宣告不同的地方。其中第 3、4、7 列是實作中自己定的。**已確認**（HANDOFF `v8-arch-gyo2-1212-483-merge-approval-3-5`）。
+- 第 5 節：純淨 Code Review「記下、不改」的各項。**已決定開待開卡**（同上）。
 
 第 2、4 節已由你決定過，這裡只列出來。核准後你說「合併」才合併。
 
@@ -30,6 +30,7 @@
 | `Revealed` 的 pair 換成具名 struct `RevealedItem{holder, item}`（wire 不變） | `v8-arch-gyo2-1212-483-revealed-named` |
 | 帳本仍是一個 Resource，內分 `record`／`inbox`／`outbox`；拆成三個 Resource 等 Kernel SystemParam 卡合併後（宣告第 10.4 節） | `v8-arch-gyo2-1212-483-b5-a-and-systemparam-card` |
 | 同一步換同型槍跳過拔槍時間：不修，記成已知差別 | `v8-arch-gyo2-1212-483-swap-same-step-known` |
+| 第 3 節第 3、4、7 列確認；第 5 節開待開卡「物品套用 executor 重構」；第 4 節第 2 列補前提。原話「3 件都確認，開重構待開卡，第 4 節補前提」 | `v8-arch-gyo2-1212-483-merge-approval-3-5` |
 
 改判定只有宣告第 7.2 節 (1) `[pvp-i4m-s6-draw]`，在動工前核准範圍內。(2)(3) `[ws-pickup-ak]`、`[ws-pickup-change]` 結果不用改（dev_log B4）。
 
@@ -39,11 +40,11 @@
 |---|---|---|---|
 | 1 | 4.5：帳本拆成三個 Resource，各 System 只宣告自己碰的 | 一個 Resource 內分三部分 | Kernel 的參數上限 16（`SystemTraits.hpp:296`）；你已決定（第 2 節） |
 | 2 | 4.3 草圖：`WeaponTaken{actor, slot, tick}` | `{actor, item, tick}`。在不在自己的格、在哪一格，由 `SwitchWeapons` 從 `ItemIn` 讀 | 原本 `MoveItems` 和 `SwitchWeapons` 各判斷一次同一件事（等價突變 `pvp-i4m-wield-in-pack` 存活） |
-| 3 | 4.4：Local 的入列 System 在 Main/Update | Main/PostUpdate；`SendItemResults` 不再排在 `AskItemRequests` 之後 | Client 在 Main/Update 送出，入列排在它之後，時間和以前相同（`[pvp-i4m-drop-solo]` 不變）。原本的排序只是為了讓 `NoPlayer` 在同一幀回覆，已經沒用。**實作中自己定的，請確認** |
-| 4 | 4.4 沒提 | 已記下的編號、玩家不在時再送一次：兩條路都先回記下的結果（以前 Match 先回 `NoPlayer`） | 入列不查玩家之後兩條路合一；既有判定與核心 PvP 不變。**實作中自己定的，請確認** |
+| 3 | 4.4：Local 的入列 System 在 Main/Update | Main/PostUpdate；`SendItemResults` 不再排在 `AskItemRequests` 之後 | Client 在 Main/Update 送出，入列排在它之後，時間和以前相同（`[pvp-i4m-drop-solo]` 不變）。原本的排序只是為了讓 `NoPlayer` 在同一幀回覆，已經沒用。實作中自己定的，**使用者已確認**（`v8-arch-gyo2-1212-483-merge-approval-3-5`） |
+| 4 | 4.4 沒提 | 已記下的編號、玩家不在時再送一次：兩條路都先回記下的結果（以前 Match 先回 `NoPlayer`） | 入列不查玩家之後兩條路合一；既有判定與核心 PvP 不變。實作中自己定的，**使用者已確認**（`v8-arch-gyo2-1212-483-merge-approval-3-5`） |
 | 5 | 7.3：`NoPlayer` 的 Local 一例 | 做不出來，改測「經 `ItemRequest` 入列、記在本地 user 名下」 | Local World 在處理第一個請求前就生成本地玩家 |
 | 6 | 7.1：`--report` 預告三項差別 | 都沒有出現 | report 不列帳本、不列存取，核心 PvP 也沒有 Local 的入列 |
-| 7 | 4.2：`ItemTree::Of` 公開，呼叫端傳根深度 | `Of` 改成私有，對外只有 `OfPlayer`（根 0）與 `OfGround`（根 1）；截斷改用絕對深度 | 純淨 Code Review #3、設計審查 2：根深度的慣例原本在六個呼叫端各寫一次，截斷也和 `Places`／`CheckPlace` 不一致。差別只在地上容器底下第 8 層，照放入規則做不出來。**實作中自己定的，請確認** |
+| 7 | 4.2：`ItemTree::Of` 公開，呼叫端傳根深度 | `Of` 改成私有，對外只有 `OfPlayer`（根 0）與 `OfGround`（根 1）；截斷改用絕對深度 | 純淨 Code Review #3、設計審查 2：根深度的慣例原本在六個呼叫端各寫一次，截斷也和 `Places`／`CheckPlace` 不一致。差別只在地上容器底下第 8 層，照放入規則做不出來。實作中自己定的，**使用者已確認**（`v8-arch-gyo2-1212-483-merge-approval-3-5`） |
 | 8 | 4.1：`GroundView` 算出的高度「就是 1」 | 搜出來的件 Client 看得到，所以高度可能大於 1，和權威端相同 | 描述不精確，行為比原本的預設值更接近權威端 |
 
 ## 4. 已知差別（核心 PvP 不受影響）
@@ -53,10 +54,11 @@
    - 誰能觸發：正常操作與出貨的 Client 都做不到，只有改過的 Client 從 wire 送 Move 才行。
    - 後續：批次表〈後續小事〉的「防作弊」一列；重現測試沒有提交。
 2. **撿起武器的自動拔出改在下一步判斷**：
+   - 前提：自動拔出只在空手時發生，也就是 `ActiveItem` 在 slot 0、而且不在換武器中（`PvpWorld.cpp:599-603`、`MoveItems.cpp:250-253`）。所以這項差別只出現在「空手撿起，又在同一步移動」的情況；手上已經有武器時，以前和現在都不會自動拔出。
    - 同一步撿起又移進容器：以前會有一小段「換武器中」，現在沒有。
    - 同一步撿起又移到自己的另一格：現在從新的那一格拔出。
 
-## 5. 純淨 Code Review「記下、不改」（請決定要不要開卡）
+## 5. 純淨 Code Review「記下、不改」（已決定開待開卡）
 
 本卡的範圍是宣告第 4.1 節的「規則與套用分開」。下面這些要重寫套用的架構，或在範圍外：
 
@@ -74,7 +76,13 @@
 
 我的建議：#2、#4、#5 是同一件事（套用收成一個 executor，數量只留一份），合成一張重構卡，等 Kernel SystemParam 卡（宣告第 10.4 節）之後做，那時 `MoveItems` 的簽名也要整理。其餘小項放進那張卡的範圍。
 
+**決定**（HANDOFF `v8-arch-gyo2-1212-483-merge-approval-3-5`）：照建議開待開卡「物品套用 executor 重構」，登記在 feature-lines.zh-Hant.md 背包線的「待開卡：物品套用 executor 重構」一列，本頁只引用。
+
+- 範圍：#2、#4、#5，併入小項 #7、#9、#10、#13、#14、#15。#8 不加 Assert；`HeldPlace` 的 nit 只記錄。
+- 觸發：#506（Kernel SystemParam 打包）合併後，而且本卡已合併。
+- #5 的修法等研究卡 local_83da49c2 的結論。
+
 ## 6. 沒做、交出去的事
 
 - **交 I4-ui #474**：宣告第 10.3 節的三件介面。樹的讀法現在是 `ItemTree::OfPlayer`／`OfGround`（不是 `Of`），I4-ui 宣告第 4 節那一句要跟著改。
-- **待開卡**（宣告第 10.4 節）：帳本拆成三個 Resource、`MoveItems` 簽名整理，觸發條件是 Kernel SystemParam 卡合併後；防作弊那一列在〈後續小事〉。
+- **待開卡**（宣告第 10.4 節）：帳本拆成三個 Resource、`MoveItems` 簽名整理，觸發條件是 Kernel SystemParam 卡合併後；防作弊那一列在〈後續小事〉；物品套用 executor 重構那一列在 feature-lines 背包線（第 5 節）。
