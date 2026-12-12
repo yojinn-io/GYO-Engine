@@ -625,6 +625,8 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | B 放進 `asset` Module | `asset` 加「保留排版的新增或更新一條」；哪一份 catalog、拒絕規則留在工具 | 成熟引擎常把資產寫入放在引擎（Godot `ResourceSaver`、Unity `AssetDatabase`）；但推翻 Q4＝A 的「不動 Engine」，Engine 多一份工具才用的知識 |
 | C model_viewer 複製一份 | 不動 audio_editor | 不碰 #497 的檔；但兩份會各自走樣，違反 P13（兩個以上產品同樣做法先共用） |
 
+**第三個使用者（12-12 物品編輯器卡 #502 告知）**：物品編輯器新增、刪除物品紀錄時，也要在 catalog 插入或拿掉一條 type `"text"` 的條目，是同一份機制。選 A 時它是第三個使用者；「拿掉一條」由該卡在搬移合併後加進共用庫（附測試），T3 的搬移照舊只做機械式。該卡在搬移合併前不碰 `tools/audio_editor` 與共用庫。
+
 不列「model_viewer 連 audio_editor 的函式庫」：刪掉 audio_editor 會弄壞 model_viewer（AGENTS §1.8）。
 
 **和 #497 的重疊（主會話要求先回報）**：選 A 或 B，T3 都要改 `tools/audio_editor` 的 `CMakeLists.txt`、`Registration.*`（搬走或改呼叫）、`SoundExport.cpp`／`Editor.cpp`／`Main.cpp` 的 include 與呼叫；#497 第 5 步也改 `Editor`、`Main.cpp`、CMake。卡片建議：T3 把搬移放在**最後一個 commit**、只做機械式的搬移與改名，哪邊先合併另一邊就 merge `gyo2` 解衝突（各自的測試照跑）；要排先後由主會話定。
