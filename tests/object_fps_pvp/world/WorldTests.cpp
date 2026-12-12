@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include <map>
+#include <set>
 
 #include "WorldTestSupport.hpp"
 
@@ -52,7 +53,7 @@ struct LoneMatch {
         World().Insert(id, body);
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
+        World().Insert(id, PW::HitLog{});
         World().Insert(id, PW::PickupRecord{});
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
@@ -229,10 +230,11 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     CHECK(shot.distance > 4.5F);
     CHECK(shot.distance < 5.0F);
     CHECK(match.Combat(b).hp == MaximumHp() - 25'000);
-    const PW::HitRecord& hits = *match.World().Get<PW::HitRecord>(b);
-    CHECK(hits.hits == 1);
-    CHECK(hits.attacker == a);
-    CHECK(hits.tick == firstShot);
+    const PW::HitLog& hits = *match.World().Get<PW::HitLog>(b);
+    CHECK(hits.Count() == 1);
+    REQUIRE(hits.Last() != nullptr);
+    CHECK(hits.Last()->attacker == a);
+    CHECK(hits.Last()->tick == firstShot);
     // A press in the cooldown (11 steps at 64 Hz) fires nothing.
     match.Run(1);
     CHECK(match.Rounds(a) == Capacity() - 1);
@@ -249,7 +251,8 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     CHECK(match.Combat(b).life == sim::LifeState::Dead);
     const std::uint64_t respawnTick = match.Combat(b).respawnTick;
     // Three seconds after the fourth hit (192 steps).
-    CHECK(respawnTick == match.World().Get<PW::HitRecord>(b)->tick + 192);
+    REQUIRE(match.World().Get<PW::HitLog>(b)->Last() != nullptr);
+    CHECK(respawnTick == match.World().Get<PW::HitLog>(b)->Last()->tick + 192);
     // A dead player is not hit.
     match.Steer(a, fire);
     match.Run(1);
@@ -259,7 +262,7 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     CHECK(match.Combat(b).life == sim::LifeState::Alive);
     CHECK(match.Combat(b).hp == MaximumHp());
     CHECK(match.Combat(b).lives == 2);
-    CHECK(match.World().Get<PW::HitRecord>(b)->hits == 0);
+    CHECK(match.World().Get<PW::HitLog>(b)->Count() == 0);
     // The spawn farthest from A (at (5, 0, 3)): (5, 0, 12).
     CHECK(match.Body(b).feet.z == 12.0F);
     CHECK(match.Body(b).feet.x == 5.0F);
@@ -395,8 +398,9 @@ TEST_CASE("world: a Client shoots the other; the Match judges and both Clients s
         CAPTURE(i);
         K::World& client = session.Client(i);
         CHECK(client.Get<PW::PlayerCombat>(two)->hp == MaximumHp() - 25'000);
-        CHECK(client.Get<PW::HitRecord>(two)->hits == 1);
-        CHECK(client.Get<PW::HitRecord>(two)->attacker == one);
+        CHECK(client.Get<PW::HitLog>(two)->Count() == 1);
+        REQUIRE(client.Get<PW::HitLog>(two)->Last() != nullptr);
+        CHECK(client.Get<PW::HitLog>(two)->Last()->attacker == one);
         CHECK(client.Get<PW::ShotRecord>(one)->kind == sim::ShotHitKind::Player);
         // One's magazine is private: its own Client has it, the other sees the weapon without it (inventory-i1 3.3).
         if (i == 0) {
@@ -406,6 +410,105 @@ TEST_CASE("world: a Client shoots the other; the Match judges and both Clients s
             REQUIRE(weapon != 0);
             CHECK(client.Get<PW::Magazine>(weapon) == nullptr);
         }
+    }
+}
+
+namespace {
+
+// The input that aims shooter's eye at target's chest, from the Match's bodies (pressing fire when fire).
+PW::PlayerInput AimAt(Session& session, const K::EntityId shooter, const K::EntityId target, const bool fire = false) {
+    const Math::Vec3 from = session.Match().Get<PW::PlayerBody>(shooter)->feet;
+    const Math::Vec3 to = session.Match().Get<PW::PlayerBody>(target)->feet;
+    const Math::Vec3 aim = to + Math::Vec3{0, 1.2F, 0} - (from + Math::Vec3{0, 1.6F, 0});
+    PW::PlayerInput input = Input(0, 0, std::atan2(aim.x, aim.z), -std::atan2(aim.y, std::sqrt(aim.x * aim.x + aim.z * aim.z)));
+    if (fire) input.Press(PW::kPressFire, true);
+    return input;
+}
+
+} // namespace
+
+TEST_CASE("world: each hit of a life is added to the HitLog through Net::ApplyDiff, the respawn empties it; the Clients follow") {
+    Session session(2, 4);
+    session.Frames(90);
+    const K::EntityId one = PlayerOf(session.Match(), 1);
+    const K::EntityId two = PlayerOf(session.Match(), 2);
+    REQUIRE(one != 0);
+    REQUIRE(two != 0);
+    const PW::PlayerInput aim = AimAt(session, one, two);
+    session.Frames(10, {aim});
+    // Four body hits, past the cooldown each: the fourth kills.
+    for (int shot = 0; shot < 4; ++shot) {
+        session.Frame({AimAt(session, one, two, true)});
+        session.Frames(14, {aim});
+    }
+    REQUIRE(session.Match().Get<PW::PlayerCombat>(two)->life == sim::LifeState::Dead);
+    const PW::HitLog& log = *session.Match().Get<PW::HitLog>(two);
+    REQUIRE_MESSAGE(log.Count() == 4, "[pvp-hitlog-add] one entry a hit");
+    for (std::size_t i = 0; i < log.hits.size(); ++i) {
+        CAPTURE(i);
+        CHECK(log.hits[i].attacker == one);
+        CHECK(log.hits[i].part != sim::HitPart::None);
+        if (i > 0) CHECK(log.hits[i].tick > log.hits[i - 1].tick);
+    }
+    // Written through the entry only: the history saw no direct write.
+    const auto* history = session.Match().Get<N::DiffHistory<PW::HitLog>>(two);
+    REQUIRE(history != nullptr);
+    CHECK_MESSAGE(history->directWrites == 0, "[pvp-hitlog-entry] JudgeShots writes through Net::ApplyDiff");
+    session.Frames(20, {aim});
+    for (std::size_t i = 0; i < 2; ++i) {
+        CAPTURE(i);
+        CHECK_MESSAGE(*session.Client(i).Get<PW::HitLog>(two) == log, "[pvp-hitlog-client] each Client has the Match's list");
+    }
+    // The respawn, three seconds on: a new life with no hits, at the Match and at each Client.
+    session.Frames(64 * 3 + 40, {Input(0, 0, 0)});
+    REQUIRE(session.Match().Get<PW::PlayerCombat>(two)->lives == 2);
+    CHECK_MESSAGE(session.Match().Get<PW::HitLog>(two)->Count() == 0, "[pvp-hitlog-clear] the respawn empties it");
+    CHECK_MESSAGE(session.Match().Get<N::DiffHistory<PW::HitLog>>(two)->directWrites == 0, "RespawnPlayers writes through the entry");
+    for (std::size_t i = 0; i < 2; ++i) CHECK(session.Client(i).Get<PW::HitLog>(two)->Count() == 0);
+}
+
+TEST_CASE("world: two shooters hit one player in the same step: its HitLog has both, at the Match and at each Client") {
+    Session session(3, 4);
+    session.Frames(90);
+    std::vector<K::EntityId> players;
+    for (std::uint64_t user = 1; user <= 3; ++user) {
+        players.push_back(PlayerOf(session.Match(), user));
+        REQUIRE(players.back() != 0);
+    }
+    // The target is the player nearest the other two (between them when they stand in a line): neither shot passes
+    // through the other shooter.
+    auto feet = [&](const K::EntityId id) { return session.Match().Get<PW::PlayerBody>(id)->feet; };
+    std::size_t target = 0;
+    float nearest = 0;
+    for (std::size_t i = 0; i < 3; ++i) {
+        float sum = 0;
+        for (std::size_t j = 0; j < 3; ++j) sum += Math::Length(feet(players[j]) - feet(players[i]));
+        if (i == 0 || sum < nearest) {
+            nearest = sum;
+            target = i;
+        }
+    }
+    const K::EntityId struck = players[target];
+    auto inputs = [&](const bool fire) {
+        std::vector<std::optional<PW::PlayerInput>> each(3);
+        for (std::size_t i = 0; i < 3; ++i) each[i] = i == target ? Input(0, 0, 0) : AimAt(session, players[i], struck, fire);
+        return each;
+    };
+    session.Frames(10, inputs(false));
+    session.Frame(inputs(true));
+    session.Frames(30, inputs(false));
+    const PW::HitLog& log = *session.Match().Get<PW::HitLog>(struck);
+    REQUIRE_MESSAGE(log.Count() == 2, "[pvp-hitlog-two] both shots hit");
+    CHECK(log.hits[0].tick == log.hits[1].tick);
+    std::set<K::EntityId> attackers{log.hits[0].attacker, log.hits[1].attacker};
+    std::set<K::EntityId> shooters;
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (i != target) shooters.insert(players[i]);
+    }
+    CHECK(attackers == shooters);
+    for (std::size_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        CHECK_MESSAGE(*session.Client(i).Get<PW::HitLog>(struck) == log, "[pvp-hitlog-two-client] each Client has both hits");
     }
 }
 

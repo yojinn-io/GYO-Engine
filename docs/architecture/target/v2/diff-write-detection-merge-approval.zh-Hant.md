@@ -1,0 +1,77 @@
+# 合併前核准：同步差分的直接寫偵測（`v8-arch-gyo2-diff-write-detection`）
+
+更新：2026-12-13。**狀態：K1、N1、R 完成（審查、修正一輪）；L1 與 Linux 範圍 A 的完整重跑還沒跑（主機排隊中）。合併要使用者另外說「合併」。本卡含 #499：#499 與本卡一起重看、一起合併。**
+
+宣告：[diff-write-detection-declaration.zh-Hant.md](diff-write-detection-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13 選 Q1＝A，原話「照建議」，HANDOFF `v8-arch-gyo2-1213-diff-write-q1-a`）。dev_log：[2026_12_13_gyo2_diff_write_detection.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_diff_write_detection.zh-Hant.md)。PR：yojinn-io/GYO-Engine#510（draft，base `gyo2`，含 #499 的分支 `fd4d2518c`）。
+
+要你定的兩件：
+
+1. **第 1 節**：條文的最終文字（宣告第 4 節的草稿，已寫進各檔）。
+2. **第 2 節**：和宣告的偏差。
+
+---
+
+## 1. 條文的最終文字
+
+- `docs/architecture/plans/kernel/spec.zh-Hant.md`：A.1 的欄多 `writeSeq`、格多 `written`；W-11 那一列加寫入序號的規則（元件格每一次被寫、或建新格，取欄的下一號；還原 `changed` 時一起還原；Resource 沒有號碼）。
+- `docs/architecture/target/kernel.zh-Hant.md`：新增 **DI-KS 39**（元件格的寫入序號）。
+- `docs/architecture/target/v2/system-contract-page.zh-Hant.md` 第 3 節：`Mut` 那一列加 `LastWrite()`，並寫明 `LastChanged()` 分不出同一次呼叫裡的兩次寫、`LastWrite()` 看不到「記號碼之前取得、之後才經它寫」的 `T&`；`ExclusiveWorld` 那一列加 `LastWrite<T>`。
+- `docs/architecture/target/v2/net.zh-Hant.md`：第 8 節「作者介面」「直接寫」改成比寫入序號，寫明「入口之後經非 const 的 `Mut` 讀也算寫，要讀用 `Read()`」；DI-5 後新增 **DI-6**（文字照宣告第 4 節）；**RC-NT15** 從「缺陷」改成「已修正」，寫明剩下的範圍外（跨 System 呼叫保留參考）。
+- `docs/architecture/target/v2/net-sync-diff-declaration.zh-Hant.md`（#499 的宣告）：只在更新列加一句「4.3 末段的限界由本卡修正」，內文不改。
+
+---
+
+## 2. 和宣告的偏差
+
+| # | 宣告 | 實作 | 理由 |
+|---|---|---|---|
+| D-1 | 第 2 節：計數器放在 `Column<T>` | 放在 `ColumnBase` | 關係目標的路徑（`TargetCell`）沒有型別，要從 `ColumnBase&` 取號 |
+| D-2 | 第 6 節：Kernel 突變 `we-seq-relation-set` 一條 | 拆成 `we-seq-relation-attach`、`we-seq-relation-detach` | 程式裡是兩處（`AttachSource`、`DetachSource`），一條突變只能改一處 |
+| D-3 | 第 6 節：net 突變 `sd-entry-stamp-only`、`sd-check-stamp-only` | 不立；改立 `sd-same-call-write-missed`（Kernel 只在戳記變時給新號，等於兩邊都退回比戳記；只跑 T22，被殺）。Kernel 端同一改法另列 `we-seq-per-stamp` | 入口在 `Diff.hpp`、驗證在 `Replication.hpp`；只改一邊就變成兩邊比不同的號碼，T1 在任何 T22 案例之前就殺掉，證明不了 T22 抓得到同一次呼叫裡的寫。設計審查判理由成立 |
+| D-4 | 第 6 節：`sd-entry-after-before-get`（`after` 在 `Get()` 之前讀） | `sd-entry-before-after-get`（`before` 在 `Get()` 之後讀） | 兩半都由 T1 殺，強度相同。設計審查 nit 1 指出 id 和改法不一致，改名對齊 |
+| D-5 | 第 5 節：T14 直接建 `Cell` 的兩處改指定初始化 | 改成「每個值一欄、從欄建 `Mut`」，別人寫用 `Detail::MarkWritten` 模擬；N1 加「同一個戳記裡別人寫、只有比序號看得出」一段 | `Mut` 的建構子要一欄（取號用），只改 `Cell` 的初始化編不過 |
+| D-6 | 第 7 節／Q2：`we-j12-fetch-side-effect` 由本卡處理 | 本卡不改，等 #498 合併後 merge 進來 | #498 在 `34b12ae0d` 做了同一件事（expect 收 J-12 的兩半，gcc 由右往左建構參數），寫法和本卡的一字不差。主會話轉來後撤回，避免衝突 |
+
+---
+
+## 3. 判定的變更
+
+既有測試的判定都沒有改。
+
+- T14：K1 只改建 `Mut` 的寫法，原本的斷言不變；N1 在後面加一段新斷言。
+- 既有突變 find 對不上而改寫的：Kernel 5 個（`we-w11-mut-no-mark`、`ns-modify-no-changed`、`kr-after-initial`、`kr-after-onadd`、`kr-net-stamp-not-restored`）、net 3 個（`sd-record-direct-write`、`sd-entry-refused-first`、`sd-check-direct-write`）。replace 的意思、`cases`、`expect` 都不變。屬 `tests/common/mutation/README.md`「尋ねずに行い、事後に報告するもの」。
+
+---
+
+## 4. 審查與驗證
+
+- **設計審查**（Opus／high，唯讀 general-purpose）：blocker 0、should 0、nit 5，全修。
+  - 列舉了 Kernel 裡設 `changed` 的每一處：元件格全部經 `MarkWritten`，還原的地方兩者一起還原，沒取號的都是 Resource。
+  - 和 Bevy 的偏離成立：bevy_replicon 的 `apply_diff` 也用 `last_changed` 前後比，有同樣的盲點；更簡單的替代（每欄一個計數器、切細戳記、dirty bit）都不成立。
+  - nit：突變 id 改名（D-4）；`sd-same-call-write-missed` 的說明刪掉不成立的半句；驗證不再直接解參考 `LastWrite<T>(id)`（前面 id 的 `Insert` 會跑 hook，可能拿掉後面 id 的 `T`）；`LastChanged()`／`LastWrite()` 的註解與 System 契約頁補限制；DI-KS 39 補錨點。
+- **純淨 Code Review**（`pure-code-reviewer`，**Fable 停用，以 Opus 執行**，Opus／high）：8 條，沒有錯誤。
+  - 本卡修：7（`Mut` 改收 `Column<T>&`，不再收沒型別的 `ColumnBase&`）；8 的一部分（T22c、T22d 改名成「取得參考就是寫」）。
+  - 1（非 const 的 `->`／`*` 只讀也算寫）：主會話判本卡不改，照宣告第 2.3 節——使用者選 Q1＝A 時拿到的說明已寫明這個副作用。列第 5 節 F-1。
+  - 2、4、5、6：列第 5 節。3（每格固定 8 bytes）：使用者選 Q1＝A 時已知這個取捨（宣告第 2 節），不列。
+  - 8 的其餘（T14 用 `Detail` 的型別、`SameCall` 的值跳號、T22e 的全域旗標）：測試的寫法，不改。
+- **本機**（Mac Intel）：
+  - K1 後、N1 後、R 修正後各跑一次 `core` preset 的 cpu／shader ctest：297/297。
+  - `net.diff` 31/31。T22a～f 先在 K1 的程式上跑：6 案 5 敗，只有對照組 T22d 過。
+  - 突變：Kernel 14＋1、net 5，全 killed；R 修正後受影響的 4 條重跑，4/4 killed。
+- **L1**：還沒跑（draft）。
+- **Linux 範圍 A 的完整重跑**：還沒跑，主機排隊中（主會話安排）。
+
+---
+
+## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）
+
+| # | 內容 | 出處 | 觸發條件（搜得到的形式） |
+|---|---|---|---|
+| F-1 | `Mut<T>` 的非 const `->`／`*` 一律算寫：Bevy 的 `Mut<T>` 用 `Deref` 讀不算寫、用 `DerefMut` 才標 changed（`bevy/crates/bevy_ecs/src/change_detection/traits.rs:497-503`）；C++ 的 `->` 依物件的 const 選多載，分不出讀和寫。有了寫入序號，入口之後的這種「讀」每次都會送一次整份 | 純淨 Code Review 1（主會話判本卡不改） | 實測出現多送整份造成的頻寬問題，或下一次改 `engine/ecs/kernel/include/engine/kernel/Params.hpp` 的 `Mut` 介面 |
+| F-2 | 格的 `added`／`changed`／`written` 收成一個型別（比照 Bevy `ComponentTicks`，`bevy/crates/bevy_ecs/src/change_detection/tick.rs:199`），`MarkWritten`、`TargetCell`、同步點的 `Before` 不再逐欄傳 | 純淨 Code Review 2 | 下一次在元件格加欄位，或改 `engine/ecs/kernel/include/engine/kernel/detail/Storage.hpp` 的 `Cell` |
+| F-3 | 關係目標的號碼看淨結果（階段結束時沒變就還原），元件格看操作（拿掉又放回同值也換號）；兩種語意 | 純淨 Code Review 4 | 第一個 Diffable 的關係目標元件，或下一次改 `World.cpp` 的關係目標還原 |
+| F-4 | 寫入序號是裸 `std::uint64_t`，四種叫法（`written`、`writeSeq`、`LastWrite`、`lastWrite`）；加型別名或 strong type | 純淨 Code Review 5 | 下一次改 `LastWrite` 的公開介面 |
+| F-5 | net 的驗證走兩遍（`ReadColumn` 收 id，再逐個 `LastWrite<T>`），因為 `ReadColumn` 的回呼不給序號 | 純淨 Code Review 6 | 下一次改 `ExclusiveWorld::ReadColumn` 的回呼，或量到驗證的成本 |
+| F-6 | 將來 System 內平行疊代（`par_iter` 類）時，欄的 `writeSeq` 是共用的可變狀態，要 atomic 或分塊 | 設計審查第 4 點 | 實作 `Declarations.hpp` 的 Parallel |
+
+範圍外、已回報主會話：render 突變 4 條的 find 在 `origin/gyo2` 上就對不上（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）；突變清單說明的 `python3 -I -B` 跑不起來（`-I` 讓同目錄的 `find_replace` 匯入失敗）。

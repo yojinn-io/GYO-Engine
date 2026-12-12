@@ -7,7 +7,8 @@
 // A column is a std::vector<Cell<T>> kept by engine/entity_store's algorithms
 // (InsertEntity, EraseEntity, FindEntity, StrictlyAscending): strictly
 // ascending EntityId, no duplicates (DI-KS 3). The cell is the kernel's type:
-// its key, its two change stamps and the value. entity_store sees the cell as
+// its key, its two change stamps, the value and its write number (W-11; the
+// column keeps the counter it takes from). entity_store sees the cell as
 // an opaque element with a member `id`; it never reads or decides on a stamp
 // (target/world section 6). Every stamp read and write is in engine/kernel.
 //
@@ -53,6 +54,9 @@ struct Cell {
     ChangeStamp added;
     ChangeStamp changed;
     T value;
+    // Spec W-11: the column's write number taken by the cell's last write (or when it was put in). Last, so a cell
+    // made by position never puts its value here.
+    std::uint64_t written = 0;
 };
 
 // The storage contract of a component type (spec W-8, plus what the Cell
@@ -88,10 +92,27 @@ public:
 
     // +1 at every membership change (spec A.1 epoch; kept when verification is off).
     std::uint64_t epoch = 0;
+    // Spec W-11: the last write number a cell of this column took; only grows (MarkWritten).
+    std::uint64_t writeSeq = 0;
 
 protected:
     ColumnBase() = default;
 };
+
+// Spec W-11: one write to a component cell of column. Its changed stamp becomes stamp, and it takes the column's next
+// write number: a number kept before the write is never seen again, whether the write has a new stamp or not.
+inline void MarkWritten(ColumnBase& column, ChangeStamp& changed, std::uint64_t& written, ChangeStamp stamp) noexcept {
+    changed = stamp;
+    written = ++column.writeSeq;
+}
+template <class T>
+class Column;
+// The same for a cell of a typed column: the column the cell lives in (the untyped one above is for a cell reached
+// without its type, a relationship target).
+template <class T>
+void MarkWritten(Column<T>& column, Cell<T>& cell, ChangeStamp stamp) noexcept {
+    MarkWritten(column, cell.changed, cell.written, stamp);
+}
 
 template <class T>
 class Column final : public ColumnBase {
@@ -133,14 +154,16 @@ public:
     [[nodiscard]] const Cell<T>* Find(EntityId id) const noexcept { return Engine::EntityStore::FindEntity(cells, id); }
 
     // Inserts a new cell (added = changed = stamp) or overwrites an existing one
-    // (changed = stamp). Returns true when the cell is new.
+    // (changed = stamp); either takes the next write number. Returns true when
+    // the cell is new.
     bool Put(EntityId id, T&& value, ChangeStamp stamp) {
         if (Cell<T>* cell = Find(id)) {
             cell->value = std::move(value);
-            cell->changed = stamp;
+            MarkWritten(*this, *cell, stamp);
             return false;
         }
-        Engine::EntityStore::InsertEntity(cells, Cell<T>{id, stamp, stamp, std::move(value)});
+        Engine::EntityStore::InsertEntity(
+            cells, Cell<T>{.id = id, .added = stamp, .changed = stamp, .value = std::move(value), .written = ++writeSeq});
         ++epoch;
         return true;
     }
