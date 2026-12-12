@@ -91,14 +91,42 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 新增 6 條突變，每條守一項上面的修正：`tools-model-open-model-no-clip`、`-path-not-normal`、`-leading-sound-dropped`、`-model-not-reread`、`-edit-past-end`、`-roundtrip-layout-accepted`。
 
-## 驗證
+## 修訂 4 (c) 的實作
+
+使用者核准修訂 4 的 (a)(b)(c)（HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`，主會話轉達）。(a)(b) 在核准前已經是實作的樣子；這次做 (c)：
+
+- `clips`、`sounds` 必填、可以是空的：讀檔本來就要求兩個都在。這次補上測試〈clips and sounds must be there and may be empty〉。
+- 路徑每一段不可空、不可是 `.`，`..` 只能連續放在開頭：在 `CheckReference` 加上，開檔與存檔都經過它。
+- `..` 超過根：`ResolveReference` 原本默默停在根，改成拒絕（`InvalidReference`）。
+- `(model, clip)` 照寫出的字串比、大小寫不同算不同：`FindClip` 本來就是字串相等。這次補上測試。
+- `-0` 視為 0、原樣寫回：`Seconds()` 用 `>= 0`，本來就通過。這次補上 `sync_seconds` 的 `-0` 與檢查的測試。
+- 宣告：第 7.7.3 節的表與「路徑的寫法」、第 7.7.4 節的兩列照改，修訂 4 標成已核准。
+- 新增 4 條突變：`tools-model-path-dot-kept`、`-path-inner-up-kept`、`-path-above-root`、`-negative-zero-refused`。
+
+## 改判定的檢證：`tools-model-path-absolute` 的 `expect`
+
+加了路徑段的規則之後，這條突變判成 `wrong_failure`。突變的內容是「絕對路徑不拒絕」，測試還是失敗了，只是不在 `expect` 寫的那一句。看過結果才改，所以算改判定。
+
+改法：測試〈A path is refused when it is absolute…〉裡，磁碟代號的情形原本是 `CHECK_FALSE(CheckModelEvents(events))`，改成 `auto drive = …; REQUIRE_FALSE(drive); CHECK(code == InvalidReference)`。`expect` 從 `REQUIRE_FALSE\( checked \) is NOT correct` 改成 `REQUIRE_FALSE\( drive \) is NOT correct`。`cases` 跟著測試改名，從 `*absolute or has a backslash*` 改成 `*A path is refused when it is absolute*`；doctest 用逗號切 filter，所以不能寫成新名字裡帶逗號的那一段。
+
+1. 原本守的性質：以 `/` 開頭的路徑會被拒絕。
+2. 放寬了什麼：`/assets/a.fbx` 現在有兩條規則會拒絕：絕對路徑，以及第一段是空的。拿掉其中一條，另一條還擋得住，所以絕對路徑規則對 `/` 開頭的情形不再是唯一的守門。
+3. 收緊了什麼：磁碟代號（`C:/…`）只有絕對路徑規則會拒絕，`C:` 這一段本身合法。原本這一行是 `CHECK_FALSE`，現在改成有名字的 `REQUIRE_FALSE(drive)`，加上錯誤碼。突變現在指到這一行。
+4. 原本的斷言是否仍有別的判定守住：`/assets/a.fbx` 的斷言（`REQUIRE_FALSE(checked)`、錯誤碼、位置）還在測試裡，現在由「段不可空」守住。拿掉絕對路徑規則時，`/` 開頭的路徑仍被拒絕，只是錯誤訊息從「an absolute path」變成「an empty or '.' name」。訊息的文字沒有測試，這是缺口，但訊息只是說明，不是格式規則。
+5. 根據與證據：改後的 6 條相關突變紀錄在主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/mutations-rev4c.log`（6/6 killed）。改前那一輪的紀錄被這份覆蓋了，執行器也只印判定。所以另外手動套上同一個突變、跑這個測試，輸出存在 `path-absolute-mutant-output.log`（同一個資料夾）：4 個斷言裡 3 個通過（`/` 開頭的那三個），只有 `REQUIRE_FALSE( drive )` 失敗。第 2、4 點因此有輸出可查。程式在 `tools/model_viewer/src/References.cpp` 的 `CheckReference`。
+
 
 審查修正後（修訂 4 (c) 之前），本機 macOS arm64：
 
 - `ctest -R "gyo_model_viewer|naming"`：gui 變體 5/5、cli 變體 4/4 通過。doctest：`gyo_model_viewer_tests` 46 個 case、471 個斷言；`gyo_model_viewer_gui_tests` 4 個 case、57 個斷言。
 - 突變（`build/target/_build/model-cli`）：18/18 killed。證據：主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/mutations-review-fixes.log`。`tools-model-roundtrip-layout-accepted` 跑 CLI 測試腳本，要用 cli 變體的建置目錄；只在 darwin／linux 跑。
 
-（修訂 4 (c) 與 L1 之後補）
+修訂 4 (c) 之後，本機 macOS arm64：
+
+- `ctest -R "gyo_model_viewer|naming"`：gui 變體 5/5、cli 變體 4/4 通過。`gyo_model_viewer_tests` 48 個 case、511 個斷言。
+- 突變：22/22 killed（`mutations-all-22.log`）。
+
+L1：（push 之後補）
 
 ## 改判定的檢證：兩條突變的 `expect`
 

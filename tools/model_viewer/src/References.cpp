@@ -102,6 +102,16 @@ Result<void> CheckReference(const std::string_view reference) {
     // Absolute on any platform: the document is read on all of them.
     const bool drive = reference.size() >= 2 && reference[1] == ':';
     if (reference.front() == '/' || drive) return Base::Err(BadReference("an absolute path", reference));
+    // One way to write each file: no empty or "." name, and ".." only as the leading names.
+    bool leading = true;
+    for (const std::string& name : Names(reference)) {
+        if (name.empty() || name == ".") return Base::Err(BadReference("an empty or '.' name in the path", reference));
+        if (name != "..") {
+            leading = false;
+        } else if (!leading) {
+            return Base::Err(BadReference("'..' after a name in the path", reference));
+        }
+    }
     return {};
 }
 
@@ -136,8 +146,11 @@ Result<std::string> ResolveReference(const std::string_view document, const std:
     if (auto checked = CheckReference(reference); !checked) return Base::Err(std::move(checked).error());
     auto path = MadeAbsolute(document);
     if (!path) return Base::Err(std::move(path).error());
-    if (!path->names.empty()) path->names.pop_back();
-    Append(path->names, Names(reference));
+    if (!path->names.empty()) path->names.pop_back(); // the document's folder
+    const std::vector<std::string> names = Names(reference);
+    const auto up = static_cast<std::size_t>(std::count(names.begin(), names.end(), std::string("..")));
+    if (up > path->names.size()) return Base::Err(BadReference("above the root of the document's drive", reference));
+    Append(path->names, names);
     return Join(*path);
 }
 

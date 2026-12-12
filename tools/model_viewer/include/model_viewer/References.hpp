@@ -10,7 +10,8 @@
 // files it names can move together. Paths are UTF-8; the resolving is the OS layer's (OS::Files), the rest is text.
 namespace model_viewer {
 
-// InvalidReference for an empty path, an absolute one, or one with a '\'.
+// InvalidReference for an empty path, an absolute one, one with a '\', an empty or "." name, or a ".." after a
+// name: a file has one way to be written.
 [[nodiscard]] Result<void> CheckReference(std::string_view reference);
 
 // The path as the viewer holds a file it edits: absolute, with '/', '.' and '..' taken out (the form ResolveReference
@@ -22,7 +23,8 @@ namespace model_viewer {
 // share on Windows); ReadFailed when a path cannot be made absolute.
 [[nodiscard]] Result<std::string> ReferenceTo(std::string_view document, std::string_view file);
 
-// The absolute path a reference written in document names. ReadFailed when document cannot be made absolute.
+// The absolute path a reference written in document names. InvalidReference when its ".." go above the root;
+// ReadFailed when document cannot be made absolute.
 [[nodiscard]] Result<std::string> ResolveReference(std::string_view document, std::string_view reference);
 
 // Every path of the document resolved against document (ResolveReference): the form the Viewer edits.

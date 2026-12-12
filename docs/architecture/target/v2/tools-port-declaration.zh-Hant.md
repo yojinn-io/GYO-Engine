@@ -589,7 +589,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 - **修訂 1（12-12，D1）**：使用者定 Q-T3＝D1（HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`，gyo2 `49e8de8dc`）：工具不寫 catalog，只有 AssetBuilder（未開卡）碰 catalog；model_viewer 不做共用的登記程式；audio_editor 現有的寫 catalog 這次不動。原本的 Q-T3（A 工具側共用庫／B 放進 `asset`／C 複製）、共用登記的搬移、登記的判定與突變都拿掉。
 - **修訂 2（12-12，中間文件）**：使用者定 Q-T3′（HANDOFF `v8-arch-gyo2-1212-t3-model-viewer-intermediate-doc`，gyo2 `e3cdc5c32`；原話「不讀，讓model_viewer，自己生成一個中間文檔。給AssetsBuilder自己解析成遊戲用的資料」）：model_viewer **不讀也不寫 catalog**，輸出自己的中間文件；模型、聲音由作者選檔、寫成路徑。中間文件轉成遊戲的 `gyo.anim_events`／`gyo.event_sounds` v2（id 化等）是 AssetBuilder 的事。修訂 1 的 Q-T3′（R1 只讀／R2 不讀）、M-1「寫 v2、fixture 從出貨檔複製」、M-2「檢查照遊戲的讀法」都由本修訂取代。ui_editor 走不走中間文件，T4 開工前另問。
 - **修訂 3（12-12，接 shell）**：使用者定「T3 選 A，直接接 shell」（HANDOFF `v8-arch-gyo2-1212-t3-shell-a`）。#497 已合併，M-7 的前提（`shell` 還沒合併）不再成立：T3 直接接 shell 的操作表，CLI、GUI 的選單與按鈕、對話框的回答都經操作表呼叫（照 audio_editor 的 `Operations.hpp`）。M-7 改寫；第 7.7.9 節的「接 shell 操作表」那一列拿掉。估時約 +2 h，仍在 18～25 h 內，停止線 37.5 h 不變。〈後續小事〉#497 那一列的 (1) `CallCommandLine` 不受影響，觸發照舊是「#497 與 #501 都合併後」。
-- **修訂 4（12-12，審查後；待核准）**：設計審查（Opus／high）與純粹 Code Review（Fable／high）指出中間文件的規則寫得不夠細，而且有兩條是實作時改的、沒標修訂。上段的格式變更，交主會話核准；核准前不實作 (c)。
+- **修訂 4（12-12，審查後；已核准，HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`，(a)(b)(c) 全部）**：設計審查（Opus／high）與純粹 Code Review（Fable／high）指出中間文件的規則寫得不夠細，而且有兩條是實作時改的、沒標修訂。上段的格式變更，交主會話核准後才實作 (c)。之後改到中間格式時，一律先停下、交核准，再寫程式。
   - (a) **追認**實作 commit `bdd9e824e` 改的兩條（當時應標修訂、沒標）：檔裡 `events` 是空的 clip 拒絕（原寫「整條拿掉」）；路徑規則在開檔時也查（原寫「存檔時」）。
   - (b) **開檔時和模型對不上只標出**：格式與路徑的規則，開檔時拒絕；clip 不在那個模型、事件超過 clip 長度，開檔時只標出、不拒絕（模型可能在文件之外被改短，作者要開得了才能修）；存檔時照舊拒絕。第 7.7.4 節第 4 列照改。
   - (c) **規則寫細**（第 7.7.3 節的表），讓 AssetBuilder 照表就做得出同樣的判斷：
@@ -657,18 +657,18 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 |---|---|---|
 | `schema`、`version` | `"gyo.model_events"`、整數 1；別的拒絕 | 輸出 `gyo.anim_events` v2 與 `gyo.event_sounds` v2 各一份 |
 | `preview_mesh` | 可省略；路徑（規則同下）。只給預覽用（M-5） | **不對應**，AssetBuilder 忽略 |
-| `clips[]` | 陣列，可空；同一組 `(model, clip)` 只出現一次 | `anim_events.clips[]`，順序照原樣 |
+| `clips[]` | 陣列，必填，可空；同一組 `(model, clip)` 只出現一次，照寫出的字串比（大小寫不同算不同；修訂 4） | `anim_events.clips[]`，順序照原樣 |
 | `clips[].model` | 路徑，必填 | 路徑 → catalog 的模型 id（`model_asset_id`）；登記或查既有條目、`settings`（只有骨架的動畫模型要 `meshes: false`）由 AssetBuilder 決定 |
 | `clips[].clip` | 字串，非空 | `clip` 原樣 |
-| `clips[].events[]` | 陣列，不可空；`seconds` 有限、≥ 0；`event` 非空字串；照 `seconds` 排（同秒保持編輯的順序）。編輯時 clip 的最後一個事件刪掉，整條 clip 就拿掉，所以檔裡 `events` 是空的 clip 拒絕 | `events[]` 原樣；`seconds` 照 double 寫（遊戲讀成 float） |
-| `sounds` | 物件，可空；鍵是事件名（非空）；不要求鍵在 `clips` 的事件裡（遊戲也不要求，前提 1 的 `shoot`） | `event_sounds.events`，鍵原樣 |
+| `clips[].events[]` | 陣列，不可空；`seconds` 有限、≥ 0（`-0` 視為 0、原樣寫回；修訂 4）；`event` 非空字串；照 `seconds` 排（同秒保持編輯的順序）。編輯時 clip 的最後一個事件刪掉，整條 clip 就拿掉，所以檔裡 `events` 是空的 clip 拒絕 | `events[]` 原樣；`seconds` 照 double 寫（遊戲讀成 float） |
+| `sounds` | 物件，必填，可空；鍵是事件名（非空）；不要求鍵在 `clips` 的事件裡（遊戲也不要求，前提 1 的 `shoot`） | `event_sounds.events`，鍵原樣 |
 | `sounds.*.sound` | 路徑，必填 | 路徑 → catalog 的聲音 id（`sound_asset_id`）；檔要是遊戲的聲音格式由 AssetBuilder 查 |
-| `sounds.*.sync_seconds` | 可省略；有限、≥ 0 | 原樣；省略就省略 |
+| `sounds.*.sync_seconds` | 可省略；有限、≥ 0（`-0` 同 `seconds`） | 原樣；省略就省略 |
 | `sounds.*.gain` | 必填；有限、在 [0, 8]（Engine 的 `kMaxGain`，試聽要用，前提 6） | 原樣；遊戲的 [0, 4] 由 AssetBuilder 查 |
 | `sounds.*.group` | 可省略；有寫就是非空字串 | 原樣；遊戲要求必填，省略時由 AssetBuilder 拒絕或補（AssetBuilder 的決定） |
 | （無） | — | `event_sounds.animation_events_asset_id`、兩份輸出的 id 與路徑：AssetBuilder 產生 |
 
-- **路徑的寫法**：相對於這份文件所在的資料夾、分隔符一律 `/`；作者選的檔和文件不在同一個磁碟（Windows）時寫不成相對路徑 → 拒絕存檔並說明。這樣整個資料夾搬家或換電腦都還能開；AssetBuilder 也照同一條規則解析。
+- **路徑的寫法**：相對於這份文件所在的資料夾、分隔符一律 `/`；不可含 `\`；以 `/` 開頭、或第二個字元是 `:` 的算絕對路徑，拒絕。每一段不可空、不可是 `.`；`..` 只能連續放在開頭（修訂 4：一個檔只有一種寫法，工具寫出的就是這種）。解析：從文件所在的資料夾起，每個 `..` 往上一層，超過根就拒絕。作者選的檔和文件不在同一個磁碟（Windows）時寫不成相對路徑 → 拒絕存檔並說明。這樣整個資料夾搬家或換電腦都還能開；AssetBuilder 也照同一條規則解析。
 - **引用的檔不在**：照樣開文件，在介面標出哪幾個找不到（模型、聲音、網格模型），可以重選；存檔不因此拒絕（檔可能還沒放好）。找不到是 AssetBuilder 拒絕的理由。
 - **不認得的欄位**：拒絕（版本 1 只有上表的欄位；要加欄位就升版本）。
 - **排版**（12-12 實作）：存檔用 `Json::Writer` 縮排 2、每個物件與陣列都展開（`tests/model_viewer/fixtures/nailer_v2.model_events.json` 是同一份資料的實際排版）；上例為了短，把事件與聲音壓成一行。讀的一方不依賴排版；「逐位元組寫回」只對照這個工具寫出的排版。
@@ -683,8 +683,8 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | `schema`、`version`、型別、不認得的欄位 | ✔ | 讀中間文件時同樣查 |
 | 秒數、`sync_seconds` 有限且 ≥ 0；`gain` 有限且在 [0, 8] | ✔（試聽與時間軸要用） | — |
 | 事件名、clip 名非空；同 clip 內照秒數排；`(model, clip)` 不重複 | ✔ | — |
-| 事件在 clip 長度內、clip 存在於那個模型 | ✔（模型開得了時；開不了就標出、不拒絕） | ✔（建置時模型一定要開得了） |
-| 路徑是相對、用 `/` | ✔（開檔與存檔時） | — |
+| 事件在 clip 長度內、clip 存在於那個模型 | 開檔時只標出；存檔時拒絕（模型開得了時；開不了就標出、不拒絕；修訂 4 (b)） | ✔（建置時模型一定要開得了） |
+| 路徑是相對、用 `/`、只有一種寫法、`..` 不超過根 | ✔（開檔與存檔時；修訂 4 (c)） | 同一條規則解析 |
 | 引用的檔存在 | 只標出，不拒絕 | ✔ 拒絕 |
 | `gain` 在 [0, 4]、`group` 必填 | — | ✔（遊戲的規則） |
 | `group` 是不是遊戲 `sfx.json` 的 group | — | 由 AssetBuilder 的宣告決定（M-3） |

@@ -28,6 +28,22 @@ TEST_CASE("A reference resolves against the document's folder and back") {
     CHECK_FALSE(ResolveReference(document, "/audio/a.wav"));
 }
 
+TEST_CASE("A reference whose '..' go above the root is refused") {
+    const std::string root = Utf8(WorkDirectory("references"));
+    const std::string document = root + "/a.model_events.json";
+    std::string up;
+    for (const char name : root) {
+        if (name == '/') up += "../";
+    }
+    // As many '..' as root has names reaches the root; one more goes above it.
+    auto top = ResolveReference(document, up + "a.wav");
+    REQUIRE(top);
+    CHECK(top->ends_with("/a.wav"));
+    auto above = ResolveReference(document, up + "../a.wav");
+    REQUIRE_FALSE(above);
+    CHECK(above.error().code == ErrorCode::InvalidReference);
+}
+
 TEST_CASE("A document's paths go relative to where it is saved") {
     const std::string root = Utf8(WorkDirectory("references"));
     ModelEvents events;

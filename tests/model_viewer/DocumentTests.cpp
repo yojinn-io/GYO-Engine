@@ -72,12 +72,15 @@ TEST_CASE("The fixture in the viewer's layout comes back byte for byte") {
     CHECK(*parsed == Sample());
 }
 
-TEST_CASE("-0.0 keeps its sign; a number JSON has no text for is not written") {
+TEST_CASE("-0.0 is 0 and keeps its sign; a number JSON has no text for is not written") {
     ModelEvents events = Sample();
     events.clips[0].events[0].seconds = -0.0;
+    events.sounds[0].sound.syncSeconds = -0.0;
+    CHECK(CheckModelEvents(events)); // at or after 0
     auto parsed = ParseModelEvents(*ModelEventsText(events));
     REQUIRE(parsed);
     CHECK(std::signbit(parsed->clips[0].events[0].seconds));
+    CHECK(std::signbit(*parsed->sounds[0].sound.syncSeconds));
     events.clips[0].events[0].seconds = std::numeric_limits<double>::quiet_NaN();
     auto written = ModelEventsText(events);
     REQUIRE_FALSE(written);
@@ -94,6 +97,16 @@ TEST_CASE("Another format, version or member is refused") {
           "sounds.magazine_in.author");
     CHECK(DetailOf(SampleWith("\"event\": \"magazine_in\"", "\"name\": \"magazine_in\"")) ==
           "clips[0].events[0].name");
+}
+
+TEST_CASE("clips and sounds must be there and may be empty") {
+    const std::string empty = "{\"schema\": \"gyo.model_events\", \"version\": 1, \"clips\": [], \"sounds\": {}}";
+    auto parsed = ParseModelEvents(empty);
+    REQUIRE(parsed);
+    CHECK(parsed->clips.empty());
+    CHECK(parsed->sounds.empty());
+    CHECK(CodeOf("{\"schema\": \"gyo.model_events\", \"version\": 1, \"sounds\": {}}") == ErrorCode::InvalidDocument);
+    CHECK(CodeOf("{\"schema\": \"gyo.model_events\", \"version\": 1, \"clips\": []}") == ErrorCode::InvalidDocument);
 }
 
 TEST_CASE("A value of the wrong kind names where it is") {
@@ -131,6 +144,9 @@ TEST_CASE("The rules of a document on its own") {
     events = Sample();
     events.clips.push_back(events.clips[0]);
     CHECK(refused(events) == "clips[1]");
+    // The pair is compared as written: another case is another clip.
+    events.clips[1].clip = "armature|reload";
+    CHECK(CheckModelEvents(events));
 
     events = Sample();
     events.sounds[0].sound.gain = kMaxGain + 0.5;
@@ -158,17 +174,31 @@ TEST_CASE("A sound's event need not be an event of a clip") {
     CHECK(CheckModelEvents(events));
 }
 
-TEST_CASE("A path is refused when it is absolute or has a backslash") {
+TEST_CASE("A path is refused when it is absolute, has a backslash, or is not the one way to write it") {
     ModelEvents events = Sample();
     events.clips[0].model = "/assets/a.fbx";
     auto checked = CheckModelEvents(events);
     REQUIRE_FALSE(checked);
     CHECK(checked.error().code == ErrorCode::InvalidReference);
     CHECK(checked.error().detail.starts_with("clips[0].model"));
+    // A drive is absolute only by the absolute rule; "/" also starts with an empty name.
     events.clips[0].model = "C:/assets/a.fbx";
-    CHECK_FALSE(CheckModelEvents(events));
+    auto drive = CheckModelEvents(events);
+    REQUIRE_FALSE(drive);
+    CHECK(drive.error().code == ErrorCode::InvalidReference);
     events.clips[0].model = "animations\\a.fbx";
     CHECK_FALSE(CheckModelEvents(events));
     events.clips[0].model = "../shared/a.fbx";
     CHECK(CheckModelEvents(events));
+    events.clips[0].model = "../../a.fbx";
+    CHECK(CheckModelEvents(events));
+    // An empty or "." name, or ".." after a name: the same file has a shorter way to be written.
+    for (const char* other : {"animations//a.fbx", "./a.fbx", "animations/./a.fbx", "animations/", "animations/../a.fbx",
+                              "../x/../a.fbx", "a.fbx/.."}) {
+        CAPTURE(other);
+        events.clips[0].model = other;
+        auto refused = CheckModelEvents(events);
+        REQUIRE_FALSE(refused);
+        CHECK(refused.error().code == ErrorCode::InvalidReference);
+    }
 }

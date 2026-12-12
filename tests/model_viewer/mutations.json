@@ -77,8 +77,8 @@
    "find": "if (reference.front() == '/' || drive)",
    "replace": "if (false && (reference.front() == '/' || drive))",
    "target": "gyo_model_viewer_tests",
-   "cases": "*absolute or has a backslash*",
-   "expect": "REQUIRE_FALSE\\( checked \\) is NOT correct"
+   "cases": "*A path is refused when it is absolute*",
+   "expect": "REQUIRE_FALSE\\( drive \\) is NOT correct"
   },
   {
    "id": "tools-model-path-backslash",
@@ -90,7 +90,7 @@
    "find": "if (reference.find('\\\\') != std::string_view::npos)",
    "replace": "if (false)",
    "target": "gyo_model_viewer_tests",
-   "cases": "*absolute or has a backslash*",
+   "cases": "*A path is refused when it is absolute*",
    "expect": "CHECK_FALSE\\( CheckModelEvents\\(events\\) \\) is NOT correct"
   },
   {
@@ -248,6 +248,58 @@
     "darwin",
     "linux"
    ]
+  },
+  {
+   "id": "tools-model-path-dot-kept",
+   "what": "an empty or \".\" name is kept in a path",
+   "guards": [
+    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "if (name.empty() || name == \".\") return",
+   "replace": "if (false) return",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*one way to write it*",
+   "expect": "REQUIRE_FALSE\\( refused \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-path-inner-up-kept",
+   "what": "\"..\" after a name is kept in a path",
+   "guards": [
+    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "} else if (!leading) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*one way to write it*",
+   "expect": "REQUIRE_FALSE\\( refused \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-path-above-root",
+   "what": "\"..\" above the root stays at the root",
+   "guards": [
+    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "if (up > path->names.size()) return",
+   "replace": "if (false) return",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*above the root*",
+   "expect": "REQUIRE_FALSE\\( above \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-negative-zero-refused",
+   "what": "-0 is refused as below 0",
+   "guards": [
+    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "return std::isfinite(value) && value >= 0.0;",
+   "replace": "return std::isfinite(value) && !std::signbit(value);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*-0.0 is 0*",
+   "expect": "CHECK\\( CheckModelEvents\\(events\\) \\) is NOT correct"
   }
  ]
 }
