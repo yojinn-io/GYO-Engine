@@ -171,9 +171,12 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 | 純淨 5 | weapon 的相對路徑以工作資料夾為基準 | 照修：相對路徑照文件的檔解析（`ResolveReference`）；資料庫還沒有檔時回 `InvalidReference`；絕對路徑走 `NormalPath`（同一個檔不同寫法不算改） |
 | 純淨 9 | `SaveAs` 寫入成功但讀 stamp 失敗時，狀態沒更新 | 照修：寫入成功就換成新檔、清未存，再回報 stamp 的錯 |
 | 純淨 12 | `Main` 沒檢查 `Find` | 同設計 F7 |
-| 純淨 6 | `file_*` 三個操作重複開檔、存檔 | 不改：設計審查判為給命令列的薄包裝，T3 同形 |
-| 純淨 8 | 錯誤碼 `InvalidDocument`／`ReadFailed` 的分法 | 不改：和 T3 一致，改要兩個工具一起改 |
-| 純淨 10 | undo 用整份紀錄的快照 | 不改：紀錄數小，宣告 IE-4 沿用；量到壓力再換 |
+| 純淨 6 | 一張表混放兩種操作（`info`、`roundtrip`、`file_*` 不用資料庫）；`file_*` 重寫開檔＋改＋存；`Info` 與 `Inspect` 相近 | 不改：一張表是 #497 合併前核准第 3.1 項「照舊」的決定（`-1212-merge-497`）；`file_*` 共用 `EditFile`，T3 同形；`Info`／`Inspect` 已共用 `Listing`／`WriteListing` |
+| 純淨 7（其餘） | 預設值 `slot_N`、stack 1、顏色白 | 不改：這些是新加一格時的起始值，作者接著改；不限制作者能填什麼（拖拉範圍與 `"pocket"` 已拿掉） |
+| 純淨 8 | 錯誤碼：沒有檔就存回 `InvalidDocument`、路徑轉絕對失敗回 `ReadFailed`、回覆序列化失敗回 `WriteFailed` | 不改：和 T3 一致，改要兩個工具一起改（F-10） |
+| 純淨 10 | undo 用整份紀錄的快照、歷史無上限 | 不改：紀錄數小，宣告 IE-4 沿用；量到壓力再換 |
+| 純淨 12（其餘） | `Prepare` 的錯誤格式重複、`.ends_with(".json")`、`Read<T>` 別名、`Result<bool>` | 不改：和 T3 同形（`.json` 的判斷是 T3 的 gui 變體規則）；`Main` 的 `Find` 已修 |
+| 純淨 13 | GUI 測試用全域可變狀態、頂點數門檻、沒涵蓋編輯路徑 | 部分修：加「未存時關窗不關」一案（經 `DatabaseOf` 改資料）；全域狀態與頂點門檻是 T3 的 GUI 測試同一寫法（沒有 backend 的視窗只能這樣觀察），不改；編輯的邏輯在操作表與資料庫的測試 |
 | 純淨 11 | 跨工具重複（`References`、`FileAccess`、`InputString`） | 併進 F-10（宣告第 16.10 節，並記「已漂移過一次」） |
 | 純淨（附帶） | `a:b.json` 被當成磁碟代號 | 和 T3 同一份規則，歸 F-10 |
 | 設計 F9 | 欄位的 switch 分在幾處 | 不改：每處做的事不同（讀、寫、查），合成一張表要函式指標或 variant，沒有比較短 |
@@ -201,3 +204,18 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 ### L1（S3、S4 的 head `c1639c676`，run 48971678986）
 
 - macos-arm64、linux-x64 綠（linux 沒有 item_editor 的警告）；windows-x64 的測試全過，只因 `tests/item_editor/GuiTests.cpp` 的 `fopen`（MSVC C4996，警告當錯誤）紅。照 T3 `bf5902e51` 改成 `std::ofstream`（binary）。
+
+### Linux 完整重跑突變（D184，合併前）
+
+- 範圍：`container_run.py plan --scope changed-files`，head `ffad9330d`、base＝和 `origin/gyo2` 的 merge-base `a5a8c9cf5`，17 條：`tests/item_editor/mutations.json` 16 條、`tests/common/ci/r0b3_mutations.json` 1 條（S5 改了 `config/tools.csv`）。
+- 資源（主會話 12-12 定）：1 段，和 #499 並行。`container_run.py start` 沒有 CPU、記憶體的參數，照 `docker info` 回報的主機大小分配（seed 的並行數＝CPU − 2、一段拿 CPU − 2 與記憶體 − 4 GB），照預設會吃掉整台主機（P3 踩過）。所以用一支 scratchpad 的包裝程式 `limited_container_run.py`：import `container_run`，只把 `docker info` 的回答換成 6 CPU／12 GiB；送進容器的 `container_run.py` 是 repo 原檔（`tool_sha256` 照記）。結果 seed 4 路並行、那一段 `--cpus 4.0 --memory 8g --network none`（`docker inspect` 確認過）。`start` 沒有上限參數由主會話登記成後續。
+- 只經 `docker --context gyo-linux`、named volume，不 bind mount；seed 那一步的容器是工具的 `docker run --rm`，名字是 docker 隨機給的，帶 `gyo.mutation.name=item-editor-full` 的 label；那一段是 `gyo-mut-item-editor-full-0`。
+- 時間：seed 13:01～13:38 UTC（4 路並行建置約 33 min），突變每條約 3 s（第一條連基準約 40 s）。
+- 結果：`collect` 判 **VALID**，**17 條全 killed**（survived 0、wrong_failure 0、stale 0）。
+- 跑完 `clean`，容器與 volume 都清掉。證據：主 checkout `build/evidence/item-editor-full/`（`summary.txt`、`run.json`、包裝程式與 start 的紀錄）。
+
+### L1 與打包（head `ffad9330d`）
+
+- L1：run 48977056280（手動 dispatch），三平台成功，CI gate 成功。第一次 `gh run watch` 因網路逾時（`read: operation timed out`）結束，不是 CI 失敗，重新 watch 同一個 run。
+- 打包：PR 貼 `package` label，run 48977131065 全部 job 成功。toolchain 三平台（linux-x64、windows-x64、macos-arm64）的包都裝了 `gyo_item_editor`，驗收 `item_editor.help`／`info`／`roundtrip` 退出碼 0，`roundtrip` 逐位元組相同（Windows 也是：`.gitattributes` 讓取出不轉 CRLF）。
+- 合併前核准頁：`docs/architecture/target/v2/item-editor-merge-approval.zh-Hant.md`。
