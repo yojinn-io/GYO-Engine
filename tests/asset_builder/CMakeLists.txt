@@ -23,3 +23,26 @@ add_test(NAME gyo_asset_builder.cli
     COMMAND ${CMAKE_COMMAND} "-DBUILDER=$<TARGET_FILE:gyo_asset_builder>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-work"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/CliTests.cmake")
 set_tests_properties(gyo_asset_builder.cli PROPERTIES LABELS "cpu" TIMEOUT 120)
+
+# AssetBuilder against object_fps_pvp's reading of what it writes (asset-builder-declaration 4.11): only with that game
+# in the build (AGENTS.md 1.8: without the game, AssetBuilder and its other tests stand). The test links the game's
+# logic library; AssetBuilder does not (1.7). The content is the game's shipped files the example names.
+if("object_fps_pvp" IN_LIST GYO_ACTIVE_GAMES)
+    gyo_get_game_target(object_fps_pvp logic _gyo_asset_builder_game_logic)
+    add_executable(gyo_asset_builder_alignment_tests AlignmentTests.cpp TestMain.cpp)
+    target_link_libraries(gyo_asset_builder_alignment_tests PRIVATE
+        gyo_asset_builder_core ${_gyo_asset_builder_game_logic} GYO::Asset GYO::Json doctest::doctest)
+    target_compile_definitions(gyo_asset_builder_alignment_tests PRIVATE
+        GYO_ASSET_BUILDER_MODEL="${GYO_REPOSITORY_ROOT}/tests/common/model/contract/skinned_bar.fbx"
+        GYO_ASSET_BUILDER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+        GYO_ASSET_BUILDER_GAME_CONTENT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
+        GYO_ASSET_BUILDER_WORK="${CMAKE_CURRENT_BINARY_DIR}/alignment-work")
+    if(MSVC)
+        target_compile_options(gyo_asset_builder_alignment_tests PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(gyo_asset_builder_alignment_tests PRIVATE NOMINMAX)
+    else()
+        target_compile_options(gyo_asset_builder_alignment_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME gyo_asset_builder.alignment COMMAND gyo_asset_builder_alignment_tests)
+    set_tests_properties(gyo_asset_builder.alignment PROPERTIES LABELS "cpu" TIMEOUT 120)
+endif()

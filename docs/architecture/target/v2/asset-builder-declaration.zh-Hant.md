@@ -17,7 +17,7 @@
 | 步 | 狀態 | 備註 |
 |---|---|---|
 | 宣告 | **2026-12-12 動工前核准**（使用者本人在主會話：「AssetBuilder 照推薦，核准 AB-core 動工」，HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`，gyo2 `f7be99ae7`；核准的版本 `b0526e977`） | 初版 `9e0f33f13`；修訂 1 `c4f2b2869`（敵對式檢查 12 項，第 14 節）；Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D（第 11 節）；AB-core 估時 26～34 h，超過 45 h 停 |
-| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4。下一步：第 7 步對齊測試、第 8 步審查 |
+| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4（主會話 12-12 核過，合併前核准時一起確認）。第 7 步對齊測試（本機 2 案例過，臨時突變 3／3）與 AB-9（不選遊戲，本機過）完成。下一步：第 8 步設計審查與純淨 Code Review |
 
 ---
 

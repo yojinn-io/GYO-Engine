@@ -52,4 +52,17 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 
 主會話轉來 T3 修訂 4（HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`）。逐條比對（宣告第 15 節）後只有路徑寫法是第一版沒查的：asset 的 `ResolveReferencePath` 會把 `a//b`、`./a`、`a/../b` 正規化後照樣解析。加 `IsDocumentPath`（`model`、`sound`、`preview_mesh`），不合 → `InvalidDocument`；`\` 原本就由 asset 的解析拒絕（`InvalidReference`，既有案例守），不重複查。
 
-（以下待補：第 7 步對齊、AB-9、設計審查、純淨 Code Review、L1。）
+## 第 7 步：對齊測試（AB-7）
+
+- `tests/asset_builder/AlignmentTests.cpp`，ctest `gyo_asset_builder.alignment`，只在 `object_fps_pvp` 在 `GYO_ACTIVE_GAMES` 時建，連 `object_fps_pvp_logic`（照 #502 `tests/item_editor/CMakeLists.txt` 的寫法）。
+- 輸入：model_viewer 的 nailer_v2 改寫例（PR #501 `tests/model_viewer/fixtures/nailer_v2.model_events.json`，`b80d6bdff`，複製到 `tests/asset_builder/fixtures/`）＋出貨的 catalog 項目與檔（reload 的 FBX、兩個 WAV、`audio/sfx.json`），測試在工作目錄組一個內容根、跑 `Build`。
+- (a) 正向：每個事件用遊戲的 `ParseEventSound` 讀，產物與出貨檔讀出的 `EventSound` 相等；`anim_events` 遊戲沒有公開的讀法（`ClientWorld.cpp` 內嵌讀），比 JSON 的資料（去排版、數字照原文）。
+- (b) 反向：增益 4.5、不在 `sfx.json` 的 group，AssetBuilder 回 `GameRule`，同一個值寫進出貨檔遊戲也讀不出；邊界增益 4 兩邊都收。
+- 一次就過，所以另外驗它會抓錯：把三個轉換器突變（`gain-range`、`group-unknown-accepted`、`anim-id-not-from-manifest`）改指對齊 target 臨時跑，3／3 killed（證據 `mutations-alignment-adhoc.log`）。這三個不進 `mutations.json`：目錄裡的突變要在不選遊戲的建置也跑得起來，同樣的決定已由單元測試守。
+- 本機（macOS arm64，`-DGYO_GAMES=object_fps_pvp -DGYO_TOOLS=asset_builder`）：2 案例、114 斷言全過。
+
+## AB-9：不選遊戲
+
+- 本機（macOS arm64）：`cmake --preset dev -B build/target/_build/ab9 -DGYO_GAMES= -DGYO_TOOLS=asset_builder -DBUILD_TESTING=ON`，建置成功（警告只有第三方 dxc 的連結器重複庫），`ctest -R asset_builder` 2／2 過（`gyo_asset_builder_tests`、`.cli`），`ctest -N -R alignment` 0 個，`build.ninja` 裡沒有 `object_fps_pvp`。證據 `ab9-no-game.log`。
+
+（以下待補：設計審查、純淨 Code Review、L1。）
