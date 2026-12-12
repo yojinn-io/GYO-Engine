@@ -1157,16 +1157,38 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         std::vector<EntityId> despawns;
         // The user's Q3: a source whose relationship this phase removes or replaces is left alone by its target's
         // despawn (not despawned with it, not detached); its cell stays until that record is applied (a
-        // replacement is then an overwrite).
+        // replacement is then an overwrite). Read on the net result of the source's cell (DI-KS 9), not record by
+        // record: a new target and back again is the same target.
+        struct Touch {
+            Kind* kind;
+            const Record* record;
+        };
+        std::vector<Touch> touches;
         for (const Record& r : records) {
             if (r.kind == RecordKind::Despawn) despawns.push_back(r.entity);
             if (r.kind != RecordKind::Remove && r.kind != RecordKind::Insert) continue;
-            if (Kind* kind = kindOf(r.id)) {
-                // The same target again is no detach (R-1, the user 2026-11-23): the source goes as its target does.
-                const std::optional<EntityId> now = kind->row->ops.targetOf(*columns_[r.id], r.entity);
-                const bool sameTarget = r.kind == RecordKind::Insert && now && kind->row->ops.targetIn(*r.value) == *now;
-                if (!sameTarget) kind->rewired.push_back(r.entity);
+            if (Kind* kind = kindOf(r.id)) touches.push_back(Touch{kind, &r});
+        }
+        auto cellKey = [](const Touch& t) {
+            return std::make_tuple(t.kind->row->source, t.record->entity, t.record->planPos, t.record->recSeq);
+        };
+        std::sort(touches.begin(), touches.end(), [&](const Touch& a, const Touch& b) { return cellKey(a) < cellKey(b); });
+        for (std::size_t first = 0; first < touches.size();) {
+            std::size_t end = first;
+            // A remove anywhere in the cell's records makes its net a removal or a replacement.
+            bool removed = false;
+            while (end < touches.size() && touches[end].kind == touches[first].kind &&
+                   touches[end].record->entity == touches[first].record->entity) {
+                removed = removed || touches[end].record->kind == RecordKind::Remove;
+                ++end;
             }
+            Kind& kind = *touches[first].kind;
+            const Record& last = *touches[end - 1].record;
+            // The same target again is no detach (R-1, the user 2026-11-23): the source goes as its target does.
+            const std::optional<EntityId> now = kind.row->ops.targetOf(*columns_[last.id], last.entity);
+            const bool sameTarget = !removed && now && kind.row->ops.targetIn(*last.value) == *now;
+            if (!sameTarget) kind.rewired.push_back(last.entity);
+            first = end;
         }
         std::sort(despawns.begin(), despawns.end());
         despawns.erase(std::unique(despawns.begin(), despawns.end()), despawns.end());

@@ -103,3 +103,27 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 - 都 `clean` 過；主機上這張卡沒有留下容器或 volume。
 - 證據（主 checkout `build/evidence/v8-arch-gyo2-kernel-net-result/`）：`k5-design-review-opus.md`、`k5-pure-code-review-fable.md`（兩份審查的原文）、`k5-linux-full-summary.txt`、`k5-linux-two-summary.txt`、`k5-j12-gcc-repro.txt`、`k5-review-mutants.txt`。
 - 最後：merge `origin/gyo2`（#507 picking P3 等，不碰 Kernel 的檔，沒有衝突），`9576d20a6` 的 L1 三平台綠（run 48989621222）；新進的 picking／UI Module 在淨結果下也通過。
+
+## F-1：第 2 步的 rewired 改讀淨結果（2026-12-13）
+
+### 經過
+
+- 純淨 Code Review 第 1 條（第 2 步的 `rewired` 逐筆讀原始紀錄）原本列為後續（停止條件 1）。主會話要求先確認它會不會產生錯的狀態（機制有缺口時，依賴它的 PR 不合併），只重現、不改程式。
+- 臨時測試（不提交，`f1-repro-temp-test.diff`）跑 ChildOf（Despawn 型）與 ItemIn（Detach 型）各種紀錄先後，整理在證據 `f1-repro.zh-Hant.md`：
+  - **錯的一種**：先 `Insert(ChildOf→Q)` 再 `Insert(ChildOf→P)`、同一窗 P 被刪 → C 活著、ChildOf 被拿掉、記 1 筆 `RejectedRelationship`。淨結果相同的「只有 `Insert(ChildOf→P)`」→ C 跟著刪、0 筆。原因：`→Q` 那筆的目標不是現在的 P，C 進了 `rewired`；後面 `→P` 的 `sameTarget` 拿不掉它。
+  - 主會話前提裡的「先 Remove 再 Insert→P＝關係沒變」不成立：它的淨結果是替換（說明頁第 5 點），同一個 System 裡做也一樣，結果和淨結果之前相同，不算錯。
+  - 沒有任何情形留下懸空的關係。Detach 型的最終狀態與紀錄在各變形都和基準相同。
+- 主會話判在本卡照 B 修（HANDOFF `v8-arch-gyo2-1213-498-f1-fix-in-card`），核准頁 D-7。
+
+### 做了什麼
+
+- `World.cpp` 第 2 步：關係元件的 Remove／Insert 先收成 `touches`，依 (來源元件, entity, planPos, recSeq) 排序、每一格折一次：鏈裡出現過 Remove（拿掉或替換），或最後一筆指著別的目標 → `rewired`；只有插入且最後一筆指著現在的目標 → 再插入同一個目標（R-1）。不呼叫 `NetOf`（它讀第 2 步之後的存活，會循環）。`despawns` 與篩選 Remove／Insert 那兩行沒動，`ks-s8-sync-despawn-vs-zone-c-insert-dropped`、`kr-detach-ignored`、`kr-reparent-ignored` 照舊。
+- 測試（`RelationshipTests.cpp` 末尾）：`[kr-net-back-then-despawn]`（換到 Q 再換回 P，與只有 →P 對照）、`[kr-net-replace-then-despawn]`（兩個 System 與一個 System 的先拿掉再掛回）、`[kr-net-last-decides]`（→P 再拿掉、→P 再 →Q）、`[krg-net-detach-records]`（Detach 型五種）。
+- 突變：`kr-same-parent-rewired` 的 find 跟著改寫；新增 `kr-net-rewired-first-record`（讀第一筆）、`kr-net-replace-as-same`（忽略中間的 Remove）。
+- 條文：DI-KS 32（Q3 那一句改成看淨結果）、spec F.2 第 2 步加一句、說明頁「刪父連帶刪子」補換回來與替換兩例。核准頁：D-7、第 3 節第 7 點、第 4 節純淨審查第 1 條、第 5 節 F-1 移到已修正。
+
+### 驗證
+
+- 修正前：新 4 案只有 `[kr-net-back-then-despawn]` 失敗（`f1-fix-red.txt`：C 活著、拒絕 1）。修正後 5/5（含名字相近的 `[kr-net-diff]`），`ctest -L cpu` 322/322（`f1-fix-green.txt`）。
+- D2（Detach 型先換到 Q 再換回 P）的拒絕紀錄數修正前後都是 1：沒有改判定。
+- 突變（find 在第 2 步的 34 條＋新的 2 條，本機 clang）：第一次 35/36，`kr-net-replace-as-same` wrong_failure——它讓 `removed` 恆為 false，只有 Remove 的格子去讀空的 `last.value`，在 `[kr-detach]` 先 SIGSEGV。改成突變 `sameTarget` 那一行（只看最後一筆，即不採用的 A），重跑 3/3 killed（`f1-fix-mutants.txt`）。

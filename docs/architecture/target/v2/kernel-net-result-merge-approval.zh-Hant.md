@@ -36,6 +36,7 @@
 | D-5 | 第 9.1 節第 266 列：照 KR 的 `relationshipsAfterChange`（`std::uint64_t*`）取值 | 把那個參數換成一個 struct `AfterChange`（關係的拒絕數與這次變更自己的 `RejectedSpawn` 理由），兩者都在變更本身套完、hook 輪之前填 | 兩個值同一個時點取，一個出口；`relationshipsAfterChange` 只有 `ImmediateFrom` 一個呼叫者 |
 
 | D-6 | 第 7.3 節的 `net-` 清單 | 設計審查後拿掉 `net-ghost-notified`（和 `net-ghost-spawned` 效果相同），加 `net-cell-before-always`、`net-dropped-missing-not-counted`（N-2）與 `ks-s5-reject-read-after-rounds`（第 266 列的時點，S-2） | 設計審查 N-1、N-2、S-2 |
+| D-7 | 第 5.5 節「第 2 步不動」、停止條件 1 | 第 2 步收 `rewired`（使用者 Q3）改讀每一格關係的淨結果：同一格的 Remove／Insert 依 (planPos, recSeq) 合起來，淨結果是拿掉、替換或覆寫成別的目標才算改過；只有插入且最後一筆指著現在的目標＝再插入同一個目標（R-1）。連帶刪除的規則本身（Q3、R-1、DI-KS 32）不變 | 純淨 Code Review 第 1 條（F-1）。主會話要求先重現：先 `Insert(ChildOf→Q)` 再 `Insert(ChildOf→P)`、同一窗 P 被刪時，C 活下來並記一筆 `RejectedRelationship`；淨結果相同的「只有 `Insert(ChildOf→P)`」C 跟著刪、0 筆——結果被已作廢的中間紀錄改變，違反 DI-KS 9（證據 `f1-repro.zh-Hant.md`、`f1-repro-output.txt`）。碰到停止條件 1，主會話判在本卡照 B 修（HANDOFF `v8-arch-gyo2-1213-498-f1-fix-in-card`）：只是讓第 2 步照已核准的 DI-KS 9 與 Q3 運作。只看最後一筆的 A 會把「先拿掉再掛回」也變成不連帶，推翻替換語意，不採 |
 
 ---
 
@@ -47,6 +48,7 @@
 4. **改了 `expect` 或 `cases` 的既有突變**：`sr-dropped-made-alive` 少了 J-55 range-insert 那半邊（新程式碰不到），交新增的 `net-dropped-spawn-begins-identity`；`ks-s8-sync-despawn-vs-zone-c-insert-dropped` 同一案、斷言從 `CPos` 換成 `Tag`。五點在證據 `k3-retired-and-changed.md`。
 5. **改寫的突變**：kernel 目錄 40 個、orchestration 目錄 2 個的 find 跟著新程式改寫，`expect` 命中原本的案例；其中 `we-j32-drop-recseq`、`sr-key-id-only`、`sr-allotter-collision-asserts` 三個的 `expect` 改成新的斷言字面（斷言的式子變了，命中的案例不變）。屬 `tests/common/mutation/README.md`「尋ねずに行い、事後に報告するもの」的範圍，列在 dev_log。
 6. **K5 的 Linux 完整重跑後改 `expect` 的 2 條**：`hf-recseq-constant`（斷言從第 3～5 步的 `insertKey` 搬到 `NetOf` 的 `key(walk[i - 1]) != key(walk[i])`，守的都是 F.1 鍵唯一；find／replace 不動）；`we-j12-fetch-side-effect`（第 3 點）。兩條在本機 clang killed，前者在 Linux gcc 經 run_mutations killed，後者在 gcc 容器的重現輸出比對到新的 expect（沒有再經 run_mutations 跑）。
+7. **F-1 的修正（D-7）**：新增的 4 案（`[kr-net-back-then-despawn]`、`[kr-net-replace-then-despawn]`、`[kr-net-last-decides]`、`[krg-net-detach-records]`）在修正前只有第一案失敗（先換到 Q 再換回 P：C 活著、拒絕 1，應為 C 被刪、拒絕 0；證據 `f1-fix-red.txt`），其餘三案在修正前後都通過，釘住現在的結果。Detach 型「先換到 Q 再換回 P」（D2）的拒絕紀錄數修正前後都是 1，和「只有再插入同一個 holder」相同（holder 的 despawn 拆開關係，之後那筆 Insert 遇到死掉的 holder 被拒）——沒有改判定。既有測試的判定都沒變。突變 `kr-same-parent-rewired` 的 find 跟著新程式改寫（replace 的意思不變）。
 
 ---
 
@@ -60,7 +62,7 @@
   - N-1、N-2：採（D-6）。N-3：E-8 的標記改成 `[net-e8-step0-ghost-then-window-spawn]`（它守的是「第 0 步的幽靈不擋這一窗的生成」，不宣稱守 `spawnedHere`）。N-4：E-3 開著 observer 跑。N-5：spec 第 2 步改「第 0 步之後活著」；說明頁第 5 點補格的「替換」。N-6：不改（未量效能，列第 5 節）。
   - 宣告外的延伸一處：被連帶刪除的子 C，同一個記錄者先 `Insert(C)` 再 `SpawnWithId(C)` → Insert 丟棄並計數（E1 例外＋第 5.7 節），dev_log 記下。
 - **純淨 Code Review**：Fable／high（`pure-code-reviewer`，機制級）。沒有阻擋級；中 4、中低 1、低 3。
-  - 1（第 2 步的 `rewired` 讀原始紀錄，被淨結果作廢的 Insert 仍決定來源跟不跟著刪）：要改連帶刪除的規則（宣告第 5.5 節「第 2 步不動」、停止條件 1），本卡不改，列第 5 節。
+  - 1（第 2 步的 `rewired` 讀原始紀錄，被淨結果作廢的 Insert 仍決定來源跟不跟著刪）：一度列為後續（停止條件 1）；主會話要求重現，確認「先換到別的目標再換回來」會留下該被連帶刪的子實體，判在本卡修（D-7、第 3 節第 7 點）。
   - 2（當場改的結果靠計數差與讀回診斷的最後一筆）：本卡不改；要 `ApplySync` 回傳它丟掉的東西，是 `ApplySync` 介面的變更。時點由 `[ks-s5-spawn-outcome-own-change]` 與新突變守。列第 5 節。
   - 3、5、6（`NetWorld` 是 `std::function` 的袋子、`NetOf` 一個迴圈做三件事、`Net` 前綴會讀成網路）：本卡不改。理由：改形狀或改名會讓 40 多個剛改寫的突變再改一次；行為與測試不變。列第 5 節。
   - 4（多個記錄者全丟 vs LIM-10 看登記順序，兩種立場）：兩者都是使用者的決定（N3＝A、查證一第二層＝A），不改；第 5 節記下這個不一致。
@@ -73,10 +75,11 @@
 
 | # | 內容 | 出處 | 觸發條件（搜得到的形式） |
 |---|---|---|---|
-| F-1 | 第 2 步的 `rewired`（`World.cpp` 第 2 步收 `kind->rewired` 的迴圈）照每格的最後一筆判，和淨結果一致 | 純淨 Code Review 1 | 下一次改 `engine/ecs/kernel/src/World.cpp` 第 2 步，或 N4 的「跟著消失」卡動工時一起看 |
 | F-2 | `ApplySync` 回傳它這次丟掉的生成與關係，`ApplyImmediateRecords` 不再讀計數差與診斷的最後一筆 | 純淨 Code Review 2 | 下一次在 `ApplySync` 加會記拒絕的一步，或改 `engine/ecs/kernel/src/Executor.cpp` 的 `ApplyImmediateRecords` |
 | F-3 | `NetOf` 的形狀：`NetWorld` 改成純資料或模板、迴圈拆三段、`Net` 前綴改名；同步點成本的量測 | 純淨 Code Review 3、5、6；設計審查 N-6 | 第一次量同步點成本，或下一次改 `World.cpp` 的 `NetOf` |
 | F-4 | 「多個記錄者全丟」與「LIM-10 看登記順序」兩種立場 | 純淨 Code Review 4 | LIM-10 解除（Despawn 加衝突邊）時 |
 | F-5 | `Restore` 的發出順序（Despawn、Spawn、欄位差分）是走法的前提 | 純淨 Code Review 7 | 改 `engine/ecs/kernel/include/engine/kernel/Params.hpp` 的 `Restore` 發出紀錄的地方 |
+
+已在本卡修正：F-1（第 2 步的 `rewired` 讀原始紀錄）→ D-7、第 3 節第 7 點。
 
 已在〈後續小事〉的：N4「跟著消失」（已開卡）、5a 補回目標格、先 Insert 後 Spawn、第 267 列。
