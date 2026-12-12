@@ -18,3 +18,19 @@ Owner：任務卡「同步差分」（主會話開，local_2a57d7a5）。分支 
   - 這對入口的偵測沒有影響：入口比的是「`before` 和自己上次記的 `lastStamp`」，主機寫的戳記不等於上次呼叫的戳記，照樣偵測到（宣告 4.4 第 3 點）。
 - 突變（D184）：`sd-last-changed-returns-call-stamp`（回這次呼叫的戳記而不是格的戳記），登記在 Kernel 的清單；1/1 killed（改測試後）。
 - Kernel 的 ctest（`kernel.*`，57 個）全過（Mac Intel，`test` preset）。
+
+## S2・S3 net 的送出與接收
+
+S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），一個 commit。
+
+- **作者介面**（新檔 `engine/modules/net/include/engine/net/Diff.hpp`）：概念 `Diffable<T>`（`T::Diff` 可預設建構、可複製；`static bool T::ApplyDiff(T&, const T::Diff&)`；可選 `kHistoryLength`，預設 64）、`DiffHistory<T>`（`index`、`base`、`lastStamp`、環形的 `ring`＋`start`、`directWrites`；`kInSummary = false`）、入口 `Net::ApplyDiff(Mut<T>, Mut<DiffHistory<T>>, diff)`（宣告 4.4 的順序：先比戳記再看結果）、`RegisterDiffHistory<T>(registrar, name)`。
+  - `RegisterDiffHistory` 多一個 `name` 參數（宣告 4.1 的寫法沒有）：Kernel 的元件要有名字，登記成 `DiffHistory:<name>`。
+  - `ring` 用 `std::vector`＋起點，不用 `std::deque`：元件要能 nothrow move（W-8），MSVC 的 `deque` 移動建構不是 `noexcept`。
+- **登記**：`NetEntry::ReplicateDiff<T>(name, codec, diffCodec, options)`。`Replicate<T>` 的本體抽成 `MakeComponentEntry<T>`，兩者共用；`ReplicateDiff` 換掉 `encode`（寫 `[form 0][index][T]`），加上 `ComponentEntry::Diff`（`check`、`state`、`encodeNewest`、`applyOperations`）。
+- **伺服器**（`ReplicateOut`）：取快照前每個 diff 型元件跑 `check`（補歷史；`lastStamp` ≠ 格的戳記 → 清歷史、索引 +1）。結構送出時 `LedgerEntity` 帶上游標（現在的索引）；值的 part 逐 Peer 選形式（宣告 4.4）：游標＝索引 → 這個 wire 不送；窗內 → 送操作；其他 → 整份並記原因。`Components` 多收「這個 Peer 的選擇」，結構那條路給空的（同一個函式，不另寫一份）。`PendingPart` 帶 `DiffSent`，確認時推進游標。
+- **確認的規則**（實作時補，宣告 4.5）：沒有游標時，只有整份的確認會建立游標，操作的確認不建。理由：`DiffReset` 之後在途的操作在 Client 因沒有基準被丟、那則照常確認；讓它建游標的話，伺服器會以為 Client 有那個索引，之後一直送套不上的操作。
+- **`DiffReset`（`Kind = 8`）**：伺服器收到 → 拿掉那個游標、`askedWhole` 記一位、實體的 `confirmedStamp = 0`（整個實體的值重送，diff 型送整份，原因「Client 要求」）。
+- **Client**：`NetReplicaState` 加 `diffBases`、`diffKept`（K3 的確認值歷史）、`diffAsked`、`diffResets` 與計數。結構裡的整份：生成、附上、替換、刪除、藏起先清那個實體的基準，拿掉的 wire 清它的基準，帶來的每個 diff 型 wire 設成基準。值裡的：`ResolveDiff` 照宣告 4.7 的表；有基準時先更新基準，再走既有的路（K3 inbox、`written` 比較、等待、apply）。沒有基準時，只有 Client 要過整份（`diffAsked`）的那個會收下值裡的整份（實作時補，宣告 4.7），其餘計 `MissingTarget`。
+- **一則讀不完就不確認**：`ReadablePart` 先讀過一遍（長度、wire、diff 的形式），讀不完 → 計 `Malformed`、不套、不確認。
+- **K3 確認值歷史的修剪**：每幀結尾，比 `latestConfirmed − depth` 舊的丟掉，但留其中最新的一份（之後晚到的、tick 在深度內的那則可能從它開始）。
+- 驗證：`gyo_net_tests` 建置通過（本專案警告 0）；net 既有 22 個 ctest 全過（Mac Intel）。宣告第 8 節「net 既有測試裡讀不完的 part 也確認的斷言」：`git grep` 沒有這種斷言，該列不適用。
