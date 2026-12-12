@@ -661,6 +661,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 - **路徑的寫法**：相對於這份文件所在的資料夾、分隔符一律 `/`；作者選的檔和文件不在同一個磁碟（Windows）時寫不成相對路徑 → 拒絕存檔並說明。這樣整個資料夾搬家或換電腦都還能開；AssetBuilder 也照同一條規則解析。
 - **引用的檔不在**：照樣開文件，在介面標出哪幾個找不到（模型、聲音、網格模型），可以重選；存檔不因此拒絕（檔可能還沒放好）。找不到是 AssetBuilder 拒絕的理由。
 - **不認得的欄位**：拒絕（版本 1 只有上表的欄位；要加欄位就升版本）。
+- **放在哪裡**（回應物品編輯器 #502 的 F-9，12-12）：**model_viewer 不定位置**——文件存在作者在對話框選的地方，路徑都相對於文件，放哪都開得了；工具不掃資料夾、不認得 `assets/`。repo 裡的慣例位置是 AssetBuilder 的輸入規則（它要從哪裡找中間文件），**由 AssetBuilder 開卡時在它的宣告裡定、交使用者核准**（和 #502 的 `.item_db.json` 一起定）。T3 本身不需要這個決定：T3 不在 `assets/` 寫任何檔，nailer_v2 的改寫例只放在 `tests/model_viewer/fixtures/`。卡片的建議（給 AssetBuilder 開卡時參考）：放在它要產生的遊戲資料旁邊（例 `assets/object_fps_pvp/weapons/nailer_v2/viewmodel/viewmodel.model_events.json`），引用的 FBX 與 wav 本來就在那附近、相對路徑短；打包只部署 catalog 列出的檔（`build/assemble_runtime.py:86-111`），沒登記的中間文件不會進包。另一個做法是另開一棵來源樹（例 `assets-src/<遊戲>/`），來源與產物分開，代價是引用要跨樹（`../../..`）。
 - **格式的 owner 是 model_viewer**（P6）：AssetBuilder 是讀者。版本與對應表以本節為準；AssetBuilder 開卡時從這裡抄去它的宣告，之後改中間格式的卡同一變更更新對應表。
 
 #### 7.7.4 檢查的分工（M-2）
