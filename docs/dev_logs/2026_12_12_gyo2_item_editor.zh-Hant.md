@@ -197,3 +197,7 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 本機 gui 變體：`gyo_item_editor_tests` 26 案 768 條、`gyo_item_editor.cli`、`gyo_item_editor.gui` 4 案 62 條全過；item_editor 自己的檔案零警告。cli 變體交給 L1。
 - 驗收的 `sample.item_db.json` 跑 `roundtrip` 退出碼 0。
 - Linux 的完整突變重跑、打包（`package` label）還沒做。
+
+### L1（S3、S4 的 head `c1639c676`，run 48971678986）
+
+- macos-arm64、linux-x64 綠（linux 沒有 item_editor 的警告）；windows-x64 的測試全過，只因 `tests/item_editor/GuiTests.cpp` 的 `fopen`（MSVC C4996，警告當錯誤）紅。照 T3 `bf5902e51` 改成 `std::ofstream`（binary）。

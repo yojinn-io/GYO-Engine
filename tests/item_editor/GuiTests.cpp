@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -176,10 +177,9 @@ TEST_CASE("A document that does not open is drawn without a Programmer Error") {
     std::filesystem::create_directories(work);
     const std::string bad = (work / "bad.item_db.json").string();
     {
-        std::FILE* file = std::fopen(bad.c_str(), "wb");
-        REQUIRE(file != nullptr);
-        std::fputs("{\"schema\": \"gyo.item_db\", \"version\": 2, \"items\": []}", file);
-        std::fclose(file);
+        std::ofstream file(work / "bad.item_db.json", std::ios::binary);
+        file << "{\"schema\": \"gyo.item_db\", \"version\": 2, \"items\": []}";
+        REQUIRE(file.good());
     }
     for (const std::string& file : {bad, (work / "none.item_db.json").string()}) {
         CAPTURE(file);
