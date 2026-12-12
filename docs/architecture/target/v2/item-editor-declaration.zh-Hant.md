@@ -25,7 +25,9 @@
 | S1′ | catalog 以外完成（12-12） | `AddItem`（複製一筆或最小的一筆）、`RemoveItem`、存檔時寫新檔與 `items.json`、刪檔；undo 改成整個狀態的快照（memento）。catalog 部分不做，等使用者回覆：12-12 Q-T3 定 D1「工具不寫 catalog，只有 AssetBuilder 碰」（HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`），和本卡 Q1′＝A 的 catalog 一行衝突，主會話已交使用者確認本卡是否照 D1。刪除不列引用者（卡片判，F-7） |
 | S2 | 完成（12-12） | 讀回測試 `gyo_item_editor.alignment`（只在選了 `object_fps_pvp` 時建，連 `object_fps_pvp_logic`）6 案；5 個出貨檔用工具重排一次，遊戲的 `ParseItem`／`ParseItemLook` 前後 `==`（證據 `build/evidence/v8-arch-gyo2-item-editor/reformat.log`） |
 | S3 | 等的 #497 已合併（主會話 12-12 通知） | 12-12 S2 做完時 #497 仍是 draft（OPEN），照第 9 節停下過 |
-| 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
+| 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 |
+| S1″ | 完成（12-12） | 中間文件 `gyo.item_db` 的讀寫與檢查（`ItemDocument`）、欄位表改寫（`ItemRecord`）、相對路徑（`References`，照 T3）、`ItemDatabase` 改成一份文件（undo 沿用、新增複製移動刪除紀錄、引用不在的標示、存檔前比對磁碟、另存）；v4 的讀寫、多檔存檔、讀遊戲的表全部拿掉。L1 第二次的兩個警告照修法寫進新程式（不再有遮住參數的變數、範圍 for 不接暫時物件） |
+| S2″ | 完成（12-12） | 測試 19 案、550 條（`DocumentTests`、`DatabaseTests`）；fixture 換成出貨 5 筆改寫的中間文件；對齊 target 與複製的遊戲資料拿掉；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組；IE-6′ 證據 `build/evidence/v8-arch-gyo2-item-editor/ie6/`（5 筆 `ParseItem`／`ParseItemLook` 與 `ParseItemList` 都 `==`） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
 ---
 
@@ -344,7 +346,7 @@ v8-arch-gyo2-item-editor（一個 PR）
 | F-5 | 編輯器跟上 `item.json` 的新欄位（重量、價值、標籤、效果、稀有度、圖示；研究 #471 第 4.1、4.5 節） | 讓 `item.json` 升版的那張卡（修正值那一批、技能線；尚無批次代號）合併後；或那張卡在同一變更裡一起改編輯器（照工具宣告第 5.3 節的分工） | Q2＝A 時，遊戲升版會讓讀回測試紅，自然觸發 |
 | F-2 | 武器編輯（`weapons/<w>/weapon.json` v2 的數值） | 等使用者提出（沒有已開的卡或批次可掛）；最早在 #502 合併後 | 可沿用本卡的核心（欄位表、原樣寫回）；格式 owner 是遊戲的 `WeaponRules` |
 | F-3 | 通用的 schema 驅動資料編輯器（遊戲發布 JSON Schema、工具照它畫欄位；上段，新的資料契約） | 場景編輯器開卡時一起判（`v8-arch-gyo2-1211-scene-editor-added`） | 第 5 節取捨第 1 點；那時會有第二、第三種要編的資料檔，才值得判 |
-| F-4 | 存檔前比對磁碟內容是否被別人改過 | 等使用者提出多人同時編同一份資料（沒有可掛的 PR／批次） | 第 11 節 |
+| F-4 | ~~存檔前比對磁碟內容是否被別人改過~~ **S1″ 已做**（照 T3 的 `ChangedOnDisk`：開檔或存檔時記下檔案的 stamp，存前比對，不同就不寫；卡片判，和 T3 走同一條路，約 20 行） | 等使用者提出多人同時編同一份資料（沒有可掛的 PR／批次） | 第 11 節 |
 | F-7 | 刪除物品前列出引用它的檔（場景的拾取點、商人的貨單；照 Godot 的 `DependencyRemoveDialog`，`editor/file_system/dependency_editor.cpp:783`、`:795`：列出後讓作者選「仍然刪除」） | 場景編輯器開卡時和 F-3 一起判（`v8-arch-gyo2-1211-scene-editor-added`）；或使用者提出 | 要找引用者，得在 OS 層加列目錄（改 Engine），或讓物品編輯器讀場景與商人的格式（超出本卡範圍）。本卡的刪除照 Godot 允許刪除，但不列引用者；介面寫明「場景、商人若引用這個 id，遊戲載入那個場景或商人時會失敗」。存檔裡的未知 id 遊戲已處理：倉庫取出時拒絕（`client/Stash.cpp:71-72`）、隨身物品的計畫拒絕那一項（`world/Carried.cpp:85-88`）；場景拾取點的未知 id 會讓那個場景讀不進（`world/Pickups.cpp:96-97`） |
 | F-6 | 判「工具的對齊測試連結遊戲函式庫」要不要登記到 `docs/cross-component-rules.md` | #502 合併後：圖書管理員判 | 主會話 2026-12-12 判不違反 AGENTS §1.7，條款寫進 `tools-port-declaration.zh-Hant.md` 的 P6；合併前核准頁的待開卡清單也列這一項 |
 
@@ -430,7 +432,7 @@ P8（`item.json` 的格式 owner 是遊戲）不變；改的是：物品編輯�
 - **攤平**（卡片判 IR-2）：遊戲把 `caliber`、`size`、`color` 包在 `ammo`、`ground`、`look` 裡，中間文件寫成一層，欄位名就是作者在檢視器看到的那一格（第 3.1 節的欄位表）。包法是遊戲的結構，留在對應表；遊戲改包法時只改對應表。
 - **line id 不寫進中間文件**（卡片判 IR-3）：出貨資料全照 `item.<id>.name` 的慣例（L-2），AssetBuilder 照 id 產生。因為 id 不重複，產生的 line id 不會撞，遊戲的 `LineWithTwoTexts`（`ItemDefinition.cpp:140`）自然成立。代價：兩個物品共用一條文字（同一 line id）寫不出來——現在沒有這種資料；要時升版加欄位。
 - **路徑、引用的檔不在、不認得的欄位**：照 T3 第 7.7.3 節同樣三條（相對路徑、`/`；檔不在照樣開、標出、不拒存；不認得的欄位拒絕，要加欄位就升版本）。物品只有 `weapon` 一個路徑。
-- **排版**（工具的知識）：頂層一行一個成員，每筆紀錄一個物件、一個欄位一行，陣列與 `container` 的每格寫在一行。手寫成這個排版的檔，讀了再寫逐位元組相同（第 16.6 節 IE-1′）。
+- **排版**（工具的知識）：`json` Module `Writer` 的兩格縮排（`Layout{.indent = 2}`，和 T3 的 `ModelEventsText` 同一寫法），紀錄的成員照 `id` 再照欄位表的順序，沒有的選用欄位不寫，數字寫成讀回同一個 double 的最短形。手寫成這個排版的檔，讀了再寫逐位元組相同（第 16.6 節 IE-1′）。（S1″ 實作時改：原本寫「陣列寫在一行」，那要工具自己排版；照 T3 用 `Writer` 的縮排，少一套排版程式。）
 - **格式的 owner 是物品編輯器**（P11）：版本與對應表以本節與第 16.3 節為準；AssetBuilder 開卡時從這裡抄去它的宣告，之後改中間格式的卡同一變更更新對應表。
 
 **IR-1 一份文件放整個資料庫，還是一筆一份**：
@@ -561,3 +563,9 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 3. **2b**：純淨 Code Review **Opus／high**，不用 Fable（維持 brief）。報告寫明和實作者同模型。理由（使用者）：資料類型與格式是通用的 JSON，判準是「格式本身是不是通用的」，不是「有沒有新定一份格式」。第 16.7 節「提 Fable／high」那一點作廢。
 
 照第 16.7 節的先後做 S1″～S6；動工前已 fetch 並 merge `origin/gyo2`（`aa058502b`）。S3 等的 #497 已合併。
+
+### 16.10 實作時加的待開卡（S1″）
+
+| # | 另開卡的項目 | 觸發條件 | 備註 |
+|---|---|---|---|
+| F-10 | 工具共用的相對路徑函式庫：`tools/item_editor/src/References.cpp` 是從 T3 `tools/model_viewer/src/References.cpp`（#501）照搬的（`CheckReference`、`ReferenceTo`、`ResolveReference`），兩份相同 | #501 與 #502 都合併後；或 AssetBuilder 也要同一套解析時（它的宣告寫用 Engine 的 `ResolveReferencePath`，要不要讓兩個工具也改用它一起判） | 兩張卡並行、都沒合併，現在抽出來會讓兩個 PR 互相依賴；先各一份，F-10 收 |

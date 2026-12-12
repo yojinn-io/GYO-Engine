@@ -1,18 +1,19 @@
-# The item editor: the editor of the game's item database (object_fps_pvp's items/<i>/item.json records and the table
-# items/items.json). The core is headless: the record's fields and their limits, the rules the game checks between
-# records, reading and writing the files (a member left alone keeps its text), the steps to undo. The tool keeps its
-# own knowledge of the format and links no game (AGENTS.md 1.7); tests/item_editor reads what it writes back with the
-# game's reading when the game is in the build. Files go through engine/io, JSON through the json Module.
+# The item editor: the editor of an item database, its own document gyo.item_db (the records of what each item is, its
+# text, look and numbers). It reads and writes nothing a game reads and no catalog: turning the document into a game's
+# data is AssetBuilder's. The core is headless: the document's format, its records edited a step at a time with undo,
+# the paths it names, saving. Files go through engine/io, paths through the OS layer, JSON through the json Module.
 add_library(gyo_item_editor_core STATIC
     src/FileAccess.cpp
     src/ItemDatabase.cpp
+    src/ItemDocument.cpp
     src/ItemRecord.cpp
+    src/References.cpp
 )
 target_include_directories(gyo_item_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_item_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_item_editor_core
-    PUBLIC GYO::Base GYO::Json
-    PRIVATE GYO::IO
+    PUBLIC GYO::Base GYO::Json GYO::IO
+    PRIVATE GYO::OS
 )
 set(_gyo_item_editor_targets gyo_item_editor_core)
 

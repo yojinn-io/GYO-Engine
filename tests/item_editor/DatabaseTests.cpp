@@ -1,11 +1,11 @@
-// The database: a content root's items opened together, edited a step at a time, checked against each other and the
-// tables, and saved to the files that changed.
+// The database: a document opened, its records edited a step at a time with undo, the files it names looked at, and
+// saved to its file and nowhere else.
 
 #include "TestSupport.hpp"
 
 #include "item_editor/ItemDatabase.hpp"
+#include "item_editor/ItemDocument.hpp"
 
-#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -15,8 +15,12 @@ namespace {
 
 using namespace item_editor;
 
-ItemDatabase Open(const std::filesystem::path& root) {
-    auto database = ItemDatabase::Open(Utf8(root));
+std::string DocumentOf(const std::filesystem::path& folder) {
+    return Utf8(folder / "items" / "items.item_db.json");
+}
+
+ItemDatabase Open(const std::string& path) {
+    auto database = ItemDatabase::Open(path);
     REQUIRE_MESSAGE(database.has_value(), (database.has_value() ? "" : database.error().detail));
     return std::move(database).value();
 }
@@ -28,409 +32,253 @@ bool Set(ItemDatabase& database, const std::string_view id, const std::string_vi
     return set.value();
 }
 
-std::map<std::string, std::string> ItemTexts(const std::filesystem::path& root) {
+void Saved(ItemDatabase& database) {
+    const auto saved = database.Save();
+    REQUIRE_MESSAGE(saved.has_value(), (saved.has_value() ? "" : saved.error().detail));
+}
+
+// Every file under folder, by its path relative to it.
+std::map<std::string, std::string> Files(const std::filesystem::path& folder) {
     std::map<std::string, std::string> texts;
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(root / "items")) {
-        if (entry.is_regular_file()) texts[Utf8(std::filesystem::relative(entry.path(), root))] = ReadText(entry.path());
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(folder)) {
+        if (entry.is_regular_file()) texts[Utf8(std::filesystem::relative(entry.path(), folder))] = ReadText(entry.path());
     }
     return texts;
 }
 
-bool HasProblem(const std::vector<Problem>& problems, const std::string_view item, const std::string_view field) {
-    return std::any_of(problems.begin(), problems.end(),
-                       [&](const Problem& problem) { return problem.item == item && problem.field == field; });
+std::vector<std::string> Ids(const ItemDatabase& database) {
+    std::vector<std::string> ids;
+    for (const ItemFields& fields : database.Items()) ids.push_back(fields.id);
+    return ids;
 }
 
 } // namespace
 
-TEST_CASE("a content root opens with its items in the table's order and what they are checked against") {
-    const ItemDatabase database = Open(kContent);
-    REQUIRE(database.Items().size() == 5);
-    CHECK(database.Items()[0].fields.id == "nailer_v2");
-    CHECK(database.Items()[0].path == "nailer_v2/item.json");
-    CHECK(database.Items()[4].fields.id == "pack_basic");
-    CHECK(database.Failures().empty());
-    CHECK(database.Weapons().size() == 3);
-    CHECK(std::find(database.Weapons().begin(), database.Weapons().end(), "patchwood_ak/weapon.json") != database.Weapons().end());
-    CHECK(std::vector<std::string>(database.CharacterKinds().begin(), database.CharacterKinds().end()) ==
-          std::vector<std::string>{"primary", "secondary", "pocket", "backpack"});
-    CHECK(database.Check().empty());
-    CHECK_FALSE(database.Unsaved());
-    CHECK(database.Find("rifle_ammo") != nullptr);
+TEST_CASE("a document opens with its records in order, its weapons as absolute paths, and nothing unsaved") {
+    const auto folder = CopyOfShipped("open");
+    const ItemDatabase database = Open(DocumentOf(folder));
+    CHECK(database.Path() == DocumentOf(folder));
+    CHECK(Ids(database) == std::vector<std::string>{"nailer_v2", "nail_ammo", "patchwood_ak", "rifle_ammo", "pack_basic"});
+    REQUIRE(database.Find("nailer_v2") != nullptr);
+    const std::string weapon = *database.Find("nailer_v2")->weapon;
+    CHECK(std::filesystem::path(weapon).is_absolute());
+    CHECK(std::filesystem::equivalent(std::filesystem::path(weapon), folder / "weapons" / "nailer_v2" / "weapon.json"));
     CHECK(database.Find("nothing") == nullptr);
+    CHECK_FALSE(database.Unsaved());
+    CHECK_FALSE(database.CanUndo());
 }
 
-TEST_CASE("saving writes only the records that changed") {
-    const auto root = CopyOfContent("save-changed");
-    const auto before = ItemTexts(root);
-    ItemDatabase database = Open(root);
+TEST_CASE("a document that does not read is refused with its path") {
+    const auto folder = WorkFolder("refused");
+    const auto missing = ItemDatabase::Open(Utf8(folder / "none.item_db.json"));
+    REQUIRE_FALSE(missing.has_value());
+    CHECK(missing.error().code == ErrorCode::ReadFailed);
+    WriteText(folder / "bad.item_db.json", R"j({"schema": "gyo.item_db", "version": 2, "items": []})j");
+    const auto bad = ItemDatabase::Open(Utf8(folder / "bad.item_db.json"));
+    REQUIRE_FALSE(bad.has_value());
+    CHECK(bad.error().code == ErrorCode::InvalidDocument);
+    CHECK(bad.error().detail.starts_with(Utf8(folder / "bad.item_db.json")));
+}
+
+TEST_CASE("saving writes the document byte for byte as it was when nothing changed, and only the document") {
+    const auto folder = CopyOfShipped("save-same");
+    const auto before = Files(folder);
+    ItemDatabase database = Open(DocumentOf(folder));
+    Saved(database);
+    CHECK(Files(folder) == before);
+
     CHECK(Set(database, "rifle_ammo", "stack", "90"));
     CHECK(Set(database, "rifle_ammo", "name", R"j("ライフル弾 (箱)")j"));
     CHECK(database.Unsaved());
-
-    const auto written = database.Save();
-    REQUIRE(written.has_value());
-    CHECK(written.value() == std::vector<std::string>{"items/rifle_ammo/item.json"});
+    Saved(database);
     CHECK_FALSE(database.Unsaved());
-
-    const auto after = ItemTexts(root);
+    const auto after = Files(folder);
+    REQUIRE(after.size() == before.size());
     for (const auto& [path, text] : before) {
-        if (path == "items/rifle_ammo/item.json") {
+        CAPTURE(path);
+        if (path == "items/items.item_db.json") {
             CHECK(after.at(path) != text);
         } else {
-            CHECK_MESSAGE(after.at(path) == text, path);
+            CHECK(after.at(path) == text);
         }
     }
-    const ItemDatabase reopened = Open(root);
-    CHECK(reopened.Find("rifle_ammo")->fields.stack == 90U);
-    CHECK(reopened.Find("rifle_ammo")->fields.name.text == "ライフル弾 (箱)");
-    CHECK(reopened.Find("rifle_ammo")->fields == database.Find("rifle_ammo")->fields);
-
-    // Nothing changed since: saving again writes nothing.
-    const auto again = database.Save();
-    REQUIRE(again.has_value());
-    CHECK(again.value().empty());
+    const ItemDatabase read = Open(DocumentOf(folder));
+    CHECK(read.Find("rifle_ammo")->stack == 90U);
+    CHECK(read.Find("rifle_ammo")->name == "ライフル弾 (箱)");
+    CHECK(read.Find("nail_ammo")->stack == 60U);
 }
 
-TEST_CASE("each change is a step to undo and redo; setting what is there is no step") {
-    ItemDatabase database = Open(kContent);
-    CHECK_FALSE(database.CanUndo());
-    CHECK_FALSE(Set(database, "nail_ammo", "stack", "60"));
-    CHECK_FALSE(database.CanUndo());
-
-    CHECK(Set(database, "nail_ammo", "stack", "30"));
-    CHECK(Set(database, "nailer_v2", "look.color", "[1, 1, 1]"));
+TEST_CASE("each change is one step: undo takes it back, redo does it again, a new change drops what was undone") {
+    const auto folder = CopyOfShipped("undo");
+    ItemDatabase database = Open(DocumentOf(folder));
+    CHECK(Set(database, "nail_ammo", "stack", "90"));
+    CHECK(Set(database, "nail_ammo", "color", "null"));
+    CHECK_FALSE(Set(database, "nail_ammo", "color", "null")); // already that: no step
     CHECK(database.Undo());
-    CHECK(database.Find("nailer_v2")->fields.color == Triple{0.35, 0.35, 0.4});
-    CHECK(database.Find("nail_ammo")->fields.stack == 30U);
+    CHECK(database.Find("nail_ammo")->color == Triple{0.75, 0.6, 0.2});
+    CHECK(database.Find("nail_ammo")->stack == 90U);
     CHECK(database.Undo());
-    CHECK(database.Find("nail_ammo")->fields.stack == 60U);
+    CHECK(database.Find("nail_ammo")->stack == 60U);
     CHECK_FALSE(database.Unsaved());
     CHECK_FALSE(database.Undo());
-
     CHECK(database.Redo());
-    CHECK(database.Find("nail_ammo")->fields.stack == 30U);
+    CHECK(database.Find("nail_ammo")->stack == 90U);
     CHECK(database.Unsaved());
-
-    // A new step drops what was taken back.
-    CHECK(Set(database, "nail_ammo", "stack", "20"));
+    CHECK(Set(database, "nail_ammo", "caliber", R"j("rivet")j"));
     CHECK_FALSE(database.CanRedo());
     CHECK_FALSE(database.Redo());
 }
 
-TEST_CASE("undoing past a save leaves the records unsaved") {
-    const auto root = CopyOfContent("undo-past-save");
-    ItemDatabase database = Open(root);
-    CHECK(Set(database, "nail_ammo", "stack", "30"));
-    REQUIRE(database.Save().has_value());
-    CHECK(database.Undo());
-    CHECK(database.Unsaved());
-    const auto written = database.Save();
-    REQUIRE(written.has_value());
-    CHECK(Open(root).Find("nail_ammo")->fields.stack == 60U);
-}
-
-TEST_CASE("an edit naming no item or no field, or a value the field does not take, changes nothing") {
-    ItemDatabase database = Open(kContent);
-    const JsonValue value("5");
-    const auto noItem = database.Set("nothing", "stack", value.Get());
-    REQUIRE_FALSE(noItem.has_value());
-    CHECK(noItem.error().code == ErrorCode::UnknownItem);
-    const auto noField = database.Set("nail_ammo", "id", value.Get());
-    REQUIRE_FALSE(noField.has_value());
-    CHECK(noField.error().code == ErrorCode::UnknownField);
-    const JsonValue zero("0");
-    const auto badValue = database.Set("nail_ammo", "stack", zero.Get());
+TEST_CASE("a refused change changes nothing and is no step") {
+    const auto folder = CopyOfShipped("refused-change");
+    ItemDatabase database = Open(DocumentOf(folder));
+    const auto unknownItem = database.Set("nothing", "name", JsonValue(R"j("x")j").Get());
+    REQUIRE_FALSE(unknownItem.has_value());
+    CHECK(unknownItem.error().code == ErrorCode::UnknownItem);
+    const auto unknownField = database.Set("nail_ammo", "ammo.caliber", JsonValue(R"j("x")j").Get());
+    REQUIRE_FALSE(unknownField.has_value());
+    CHECK(unknownField.error().code == ErrorCode::UnknownField);
+    const auto badValue = database.Set("nail_ammo", "color", JsonValue("[2, 0, 0]").Get());
     REQUIRE_FALSE(badValue.has_value());
     CHECK(badValue.error().code == ErrorCode::InvalidValue);
     CHECK_FALSE(database.CanUndo());
     CHECK_FALSE(database.Unsaved());
 }
 
-TEST_CASE("the rules between records and the tables") {
-    SUBCASE("a weapon not in the weapon table") {
-        ItemDatabase database = Open(kContent);
-        Set(database, "nailer_v2", "weapon", R"("nailer_v3/weapon.json")");
-        CHECK(HasProblem(database.Check(), "nailer_v2", "weapon"));
-    }
-    SUBCASE("a kind no slot takes") {
-        ItemDatabase database = Open(kContent);
-        Set(database, "nail_ammo", "slots", R"(["pocket", "belt"])");
-        CHECK(HasProblem(database.Check(), "nail_ammo", "slots"));
-        Set(database, "pack_basic", "container", R"([{"name": "belt_1", "kind": "belt"}])");
-        CHECK_FALSE(HasProblem(database.Check(), "nail_ammo", "slots"));
-    }
-    SUBCASE("a kind only a container took, the container gone") {
-        ItemDatabase database = Open(kContent);
-        Set(database, "pack_basic", "container", "null");
-        const auto problems = database.Check();
-        CHECK(HasProblem(problems, "nail_ammo", "slots"));
-        CHECK(HasProblem(problems, "nailer_v2", "slots"));
-    }
-    SUBCASE("a rule of one record") {
-        ItemDatabase database = Open(kContent);
-        Set(database, "rifle_ammo", "stack", "null");
-        CHECK(HasProblem(database.Check(), "rifle_ammo", "stack"));
-    }
-    SUBCASE("two items of one id, and one line id with two texts") {
-        const auto root = CopyOfContent("two-of-one");
-        WriteText(root / "items" / "nail_ammo_copy" / "item.json",
-                  R"({ "version": 4, "id": "nail_ammo", "name": { "line": "item.rifle_ammo.name", "text": "other" },)"
-                  R"( "slots": ["pocket"], "ground": { "size": [1, 1, 1] } })");
-        WriteText(root / "items" / "items.json",
-                  R"({ "version": 1, "items": ["nail_ammo/item.json", "rifle_ammo/item.json", "nail_ammo_copy/item.json"] })");
-        const ItemDatabase database = Open(root);
-        const auto problems = database.Check();
-        CHECK(HasProblem(problems, "nail_ammo", ""));
-        CHECK(HasProblem(problems, "nail_ammo", "name"));
-    }
-}
+TEST_CASE("a list field changes an element at a time, each one step") {
+    const auto folder = CopyOfShipped("lists");
+    ItemDatabase database = Open(DocumentOf(folder));
+    REQUIRE(database.InsertElement("nail_ammo", "slots", 0, JsonValue(R"j("backpack")j").Get()).value());
+    CHECK(database.Find("nail_ammo")->slots == std::vector<std::string>{"backpack", "pocket", "pack"});
+    REQUIRE(database.MoveElement("nail_ammo", "slots", 0, 2).value());
+    CHECK(database.Find("nail_ammo")->slots == std::vector<std::string>{"pocket", "pack", "backpack"});
+    REQUIRE(database.RemoveElement("nail_ammo", "slots", 1).value());
+    CHECK(database.Find("nail_ammo")->slots == std::vector<std::string>{"pocket", "backpack"});
+    REQUIRE(database.RemoveElement("nail_ammo", "slots", 1).value());
+    REQUIRE(database.RemoveElement("nail_ammo", "slots", 0).value());
+    CHECK(database.Find("nail_ammo")->slots.empty()); // the document holds an empty list
 
-TEST_CASE("saving is refused while a rule is broken, and writes nothing") {
-    const auto root = CopyOfContent("save-refused");
-    const auto before = ItemTexts(root);
-    ItemDatabase database = Open(root);
-    Set(database, "nail_ammo", "stack", "30");
-    Set(database, "nailer_v2", "weapon", R"("nailer_v3/weapon.json")");
-    const auto saved = database.Save();
-    REQUIRE_FALSE(saved.has_value());
-    CHECK(saved.error().code == ErrorCode::InvalidContent);
-    CHECK(saved.error().detail.find("nailer_v2.weapon") != std::string::npos);
-    CHECK(ItemTexts(root) == before);
-    CHECK(database.Unsaved());
-}
+    // A container is made by its first slot.
+    CHECK_FALSE(database.Find("rifle_ammo")->container.has_value());
+    REQUIRE(database.InsertElement("rifle_ammo", "container", 0, JsonValue(R"j({"name": "a", "kind": "pocket"})j").Get()).value());
+    REQUIRE(database.Find("rifle_ammo")->container.has_value());
+    CHECK(*database.Find("rifle_ammo")->container == std::vector<ContainerSlot>{{"a", "pocket"}});
 
-TEST_CASE("an item file that does not open is a failure; the others open") {
-    const auto root = CopyOfContent("one-broken");
-    WriteText(root / "items" / "nail_ammo" / "item.json", R"({ "version": 3 })");
-    std::filesystem::remove(root / "items" / "rifle_ammo" / "item.json");
-    const ItemDatabase database = Open(root);
-    CHECK(database.Items().size() == 3);
-    REQUIRE(database.Failures().size() == 2);
-    CHECK(database.Failures()[0].path == "nail_ammo/item.json");
-    CHECK(database.Failures()[0].error.code == ErrorCode::InvalidItem);
-    CHECK(database.Failures()[1].path == "rifle_ammo/item.json");
-    CHECK(database.Failures()[1].error.code == ErrorCode::ReadFailed);
-}
-
-TEST_CASE("a content root without the tables the game reads does not open") {
-    const auto refused = [](const std::filesystem::path& root, const ErrorCode code) {
-        const auto database = ItemDatabase::Open(Utf8(root));
-        return !database.has_value() && database.error().code == code;
-    };
-    {
-        const auto root = CopyOfContent("no-item-table");
-        std::filesystem::remove(root / "items" / "items.json");
-        CHECK(refused(root, ErrorCode::ReadFailed));
-    }
-    {
-        const auto root = CopyOfContent("bad-item-table");
-        WriteText(root / "items" / "items.json", R"({ "version": 2, "items": ["nail_ammo/item.json"] })");
-        CHECK(refused(root, ErrorCode::InvalidTable));
-        WriteText(root / "items" / "items.json", R"({ "version": 1, "items": [] })");
-        CHECK(refused(root, ErrorCode::InvalidTable));
-        WriteText(root / "items" / "items.json", R"({ "version": 1, "items": ["a/item.json", "a/item.json"] })");
-        CHECK(refused(root, ErrorCode::InvalidTable));
-    }
-    {
-        const auto root = CopyOfContent("bad-weapon-table");
-        WriteText(root / "weapons" / "weapons.json", R"({ "version": 1 })");
-        CHECK(refused(root, ErrorCode::InvalidTable));
-    }
-    {
-        const auto root = CopyOfContent("bad-character");
-        WriteText(root / "characters" / "player" / "character.json", R"({ "equipment_slots": [{ "name": "a" }] })");
-        CHECK(refused(root, ErrorCode::InvalidTable));
-    }
-}
-
-} // namespace item_editor_tests
-
-namespace item_editor_tests {
-namespace {
-
-using namespace item_editor;
-
-std::vector<std::string> SlotsOf(const ItemDatabase& database, const std::string_view id) {
-    return database.Find(id)->fields.slots;
-}
-
-} // namespace
-
-TEST_CASE("a list field changes by one element: insert, remove, move, each a step") {
-    ItemDatabase database = Open(kContent);
-    const JsonValue belt(R"("backpack")");
-    const auto inserted = database.InsertElement("nail_ammo", "slots", 1, belt.Get());
-    REQUIRE(inserted.has_value());
-    CHECK(SlotsOf(database, "nail_ammo") == std::vector<std::string>{"pocket", "backpack", "pack"});
-    const auto atEnd = database.InsertElement("nail_ammo", "slots", 3, belt.Get());
-    REQUIRE(atEnd.has_value());
-    CHECK(SlotsOf(database, "nail_ammo") == std::vector<std::string>{"pocket", "backpack", "pack", "backpack"});
-    REQUIRE(database.RemoveElement("nail_ammo", "slots", 3).has_value());
-    REQUIRE(database.MoveElement("nail_ammo", "slots", 0, 2).has_value());
-    CHECK(SlotsOf(database, "nail_ammo") == std::vector<std::string>{"backpack", "pack", "pocket"});
-
-    CHECK(database.Undo());
-    CHECK(database.Undo());
-    CHECK(database.Undo());
-    CHECK(SlotsOf(database, "nail_ammo") == std::vector<std::string>{"pocket", "backpack", "pack"});
-    CHECK(database.Undo());
+    for (int step = 0; step < 6; ++step) CHECK(database.Undo());
     CHECK_FALSE(database.Unsaved());
 
-    // A container's slot, and a container where there was none.
-    const JsonValue slot(R"({"name": "pack_7", "kind": "pack"})");
-    REQUIRE(database.InsertElement("pack_basic", "container", 6, slot.Get()).has_value());
-    CHECK(database.Find("pack_basic")->fields.container.back() == ContainerSlot{"pack_7", "pack"});
-    REQUIRE(database.InsertElement("nailer_v2", "container", 0, slot.Get()).has_value());
-    CHECK(database.Find("nailer_v2")->fields.container.size() == 1);
+    const auto out = database.RemoveElement("nail_ammo", "slots", 2);
+    REQUIRE_FALSE(out.has_value());
+    CHECK(out.error().code == ErrorCode::InvalidValue);
+    const auto notList = database.InsertElement("nail_ammo", "name", 0, JsonValue(R"j("x")j").Get());
+    REQUIRE_FALSE(notList.has_value());
+    CHECK(notList.error().code == ErrorCode::UnknownField);
+    const auto badSlot = database.InsertElement("pack_basic", "container", 0, JsonValue(R"j({"name": "a"})j").Get());
+    REQUIRE_FALSE(badSlot.has_value());
+    CHECK(badSlot.error().code == ErrorCode::InvalidValue);
+    CHECK_FALSE(database.CanUndo()); // nothing refused was a step
 }
 
-TEST_CASE("a list change the field does not take changes nothing") {
-    ItemDatabase database = Open(kContent);
-    const auto code = [](const Result<bool>& result) { return result.has_value() ? ErrorCode{} : result.error().code; };
-    const JsonValue kind(R"("pocket")");
-    CHECK(code(database.InsertElement("nail_ammo", "slots", 3, kind.Get())) == ErrorCode::InvalidValue);
-    CHECK(code(database.InsertElement("nail_ammo", "stack", 0, kind.Get())) == ErrorCode::InvalidValue);
-    CHECK(code(database.InsertElement("nail_ammo", "id", 0, kind.Get())) == ErrorCode::UnknownField);
-    CHECK(code(database.InsertElement("nothing", "slots", 0, kind.Get())) == ErrorCode::UnknownItem);
-    const JsonValue number("3");
-    CHECK(code(database.InsertElement("nail_ammo", "slots", 0, number.Get())) == ErrorCode::InvalidValue);
-    const JsonValue sameName(R"({"name": "pack_1", "kind": "pack"})");
-    CHECK(code(database.InsertElement("pack_basic", "container", 0, sameName.Get())) == ErrorCode::InvalidValue);
-    CHECK(code(database.RemoveElement("nail_ammo", "slots", 2)) == ErrorCode::InvalidValue);
-    CHECK(code(database.MoveElement("nail_ammo", "slots", 0, 2)) == ErrorCode::InvalidValue);
-    REQUIRE(database.RemoveElement("rifle_ammo", "slots", 0).has_value());
-    CHECK(code(database.RemoveElement("rifle_ammo", "slots", 0)) == ErrorCode::InvalidValue); // the last kind
-    CHECK(SlotsOf(database, "rifle_ammo") == std::vector<std::string>{"pack"});
-    CHECK(SlotsOf(database, "nail_ammo") == std::vector<std::string>{"pocket", "pack"});
-}
-
-} // namespace item_editor_tests
-
-namespace item_editor_tests {
-namespace {
-
-using namespace item_editor;
-
-std::vector<std::string> TableOf(const std::filesystem::path& root) {
-    const std::string text = ReadText(root / "items" / "items.json");
-    const auto document = GYO::Engine::Json::Parse(text);
-    REQUIRE(document.has_value());
-    std::vector<std::string> paths;
-    for (const auto entry : document->Root().AsObject()->Find("items")->AsArray().value()) paths.emplace_back(entry.AsString().value());
-    return paths;
-}
-
-} // namespace
-
-TEST_CASE("a record is added at the end of the table, a copy of another or a plain one, and saved to its own file") {
-    const auto root = CopyOfContent("add");
-    ItemDatabase database = Open(root);
+TEST_CASE("records are added, copied, moved and removed in the document, each one step") {
+    const auto folder = CopyOfShipped("records");
+    ItemDatabase database = Open(DocumentOf(folder));
     REQUIRE(database.AddItem("bolt_ammo", "nail_ammo").has_value());
     REQUIRE(database.AddItem("rock").has_value());
-    const ItemEntry* bolt = database.Find("bolt_ammo");
-    REQUIRE(bolt != nullptr);
-    CHECK(bolt->path == "bolt_ammo/item.json");
-    CHECK(bolt->fields.name == Line{"item.bolt_ammo.name", "釘"});
-    CHECK(bolt->fields.stack == 60U);
-    const ItemEntry* rock = database.Find("rock");
-    CHECK(rock->fields.name == Line{"item.rock.name", "rock"});
-    CHECK(rock->fields.slots == std::vector<std::string>{"primary"});
-    CHECK(rock->fields.groundSize == Triple{0.2, 0.2, 0.2});
-    CHECK(database.Items().back().fields.id == "rock");
-    CHECK(database.Check().empty());
+    const ItemFields& bolt = *database.Find("bolt_ammo");
+    CHECK(bolt.name == "釘");
+    CHECK(bolt.stack == 60U);
+    const ItemFields& rock = *database.Find("rock");
+    CHECK(rock.name == "rock");
+    CHECK(rock.slots.empty());
+    CHECK(rock.groundSize == Triple{0.2, 0.2, 0.2});
+    CHECK_FALSE(rock.color.has_value());
+    REQUIRE(database.MoveItem("rock", 0).value());
+    CHECK_FALSE(database.MoveItem("rock", 0).value());
+    REQUIRE(database.RemoveItem("patchwood_ak").has_value());
+    CHECK(Ids(database) == std::vector<std::string>{"rock", "nailer_v2", "nail_ammo", "rifle_ammo", "pack_basic", "bolt_ammo"});
 
-    const auto written = database.Save();
-    REQUIRE(written.has_value());
-    CHECK(written.value() == std::vector<std::string>{"items/bolt_ammo/item.json", "items/rock/item.json", "items/items.json"});
-    CHECK(TableOf(root).size() == 7);
-    CHECK(TableOf(root).back() == "rock/item.json");
-    CHECK(ReadText(root / "items" / "rock" / "item.json") ==
-          "{\n"
-          "  \"version\": 4,\n"
-          "  \"id\": \"rock\",\n"
-          "  \"name\": {\"line\":\"item.rock.name\",\"text\":\"rock\"},\n"
-          "  \"slots\": [\"primary\"],\n"
-          "  \"ground\": {\"size\":[0.2,0.2,0.2]}\n"
-          "}\n");
-    const ItemDatabase reopened = Open(root);
-    CHECK(reopened.Find("bolt_ammo")->fields == database.Find("bolt_ammo")->fields);
-    CHECK_FALSE(database.Unsaved());
-}
+    Saved(database);
+    CHECK(Ids(Open(DocumentOf(folder))) == Ids(database));
+    CHECK(Files(folder).size() == Files(kShipped).size()); // no file made or removed for a record
 
-TEST_CASE("a copied description gets the new id's line id") {
-    const auto root = CopyOfContent("add-description");
-    ItemDatabase database = Open(root);
-    Set(database, "nail_ammo", "description", R"("Nails.")");
-    REQUIRE(database.AddItem("bolt_ammo", "nail_ammo").has_value());
-    CHECK(database.Find("bolt_ammo")->fields.description == Line{"item.bolt_ammo.description", "Nails."});
-    CHECK(database.Check().empty());
-}
-
-TEST_CASE("an id that cannot be added changes nothing") {
-    const auto root = CopyOfContent("add-refused");
-    WriteText(root / "items" / "stray" / "item.json", "{}");
-    ItemDatabase database = Open(root);
-    const auto code = [&](const std::string_view id, const std::optional<std::string_view> from = std::nullopt) {
-        const auto added = database.AddItem(id, from);
-        return added.has_value() ? ErrorCode{} : added.error().code;
-    };
-    CHECK(code("") == ErrorCode::InvalidValue);
-    CHECK(code(std::string(65, 'i')) == ErrorCode::InvalidValue);
-    CHECK(code("a/b") == ErrorCode::InvalidValue);
-    CHECK(code("a\\b") == ErrorCode::InvalidValue);
-    CHECK(code("c:") == ErrorCode::InvalidValue);
-    CHECK(code("..") == ErrorCode::InvalidValue);
-    CHECK(code("nail_ammo") == ErrorCode::InvalidValue);
-    CHECK(code("stray") == ErrorCode::InvalidValue);
-    CHECK(code("fresh", "nothing") == ErrorCode::UnknownItem);
-    CHECK(code(std::string(64, 'i')) == ErrorCode{});
-    REQUIRE(database.Undo());
-    CHECK_FALSE(database.CanUndo());
-    CHECK(database.Items().size() == 5);
-}
-
-TEST_CASE("a removed record leaves the table, and its file goes when saving") {
-    const auto root = CopyOfContent("remove");
-    ItemDatabase database = Open(root);
-    REQUIRE(database.RemoveItem("rifle_ammo").has_value());
-    CHECK(database.Find("rifle_ammo") == nullptr);
+    for (int step = 0; step < 4; ++step) CHECK(database.Undo());
+    CHECK(Ids(database) == std::vector<std::string>{"nailer_v2", "nail_ammo", "patchwood_ak", "rifle_ammo", "pack_basic"});
     CHECK(database.Unsaved());
-    CHECK(std::filesystem::exists(root / "items" / "rifle_ammo" / "item.json"));
-    const auto noItem = database.RemoveItem("rifle_ammo");
-    REQUIRE_FALSE(noItem.has_value());
-    CHECK(noItem.error().code == ErrorCode::UnknownItem);
 
-    const auto written = database.Save();
-    REQUIRE(written.has_value());
-    CHECK(written.value() == std::vector<std::string>{"items/items.json", "items/rifle_ammo/item.json"});
-    CHECK_FALSE(std::filesystem::exists(root / "items" / "rifle_ammo" / "item.json"));
-    CHECK(TableOf(root) == std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json",
-                                                    "pack_basic/item.json"});
-    CHECK(Open(root).Items().size() == 4);
-
-    // Undone and saved, it comes back where it was.
-    CHECK(database.Undo());
-    REQUIRE(database.Save().has_value());
-    CHECK(TableOf(root).at(3) == "rifle_ammo/item.json");
-    CHECK(Open(root).Find("rifle_ammo")->fields == ReadItem(ReadText(kContent / "items" / "rifle_ammo" / "item.json"))->fields);
+    const auto taken = database.AddItem("nail_ammo");
+    REQUIRE_FALSE(taken.has_value());
+    CHECK(taken.error().code == ErrorCode::InvalidValue);
+    CHECK_FALSE(database.AddItem("").has_value());
+    const auto noSource = database.AddItem("x", "nothing");
+    REQUIRE_FALSE(noSource.has_value());
+    CHECK(noSource.error().code == ErrorCode::UnknownItem);
+    CHECK(database.RemoveItem("nothing").error().code == ErrorCode::UnknownItem);
+    CHECK(database.MoveItem("rock", 0).error().code == ErrorCode::UnknownItem);
+    CHECK(database.MoveItem("nail_ammo", 5).error().code == ErrorCode::InvalidValue);
 }
 
-TEST_CASE("removing the container that gave a kind its slot is a problem saving finds") {
-    ItemDatabase database = Open(kContent);
-    REQUIRE(database.RemoveItem("pack_basic").has_value());
-    CHECK(HasProblem(database.Check(), "nail_ammo", "slots"));
+TEST_CASE("a weapon file that is not there is shown, and saving goes on") {
+    const auto folder = CopyOfShipped("missing");
+    ItemDatabase database = Open(DocumentOf(folder));
+    const std::vector<std::string> missing = database.MissingFiles();
+    REQUIRE(missing.size() == 1);
+    CHECK(missing[0].starts_with("patchwood_ak: "));
+    CHECK(missing[0].ends_with("weapons/patchwood_ak/weapon.json"));
+
+    // Pointed at a file that is there: nothing missing; the document holds it relative to itself.
+    CHECK(Set(database, "patchwood_ak", "weapon", "\"" + Utf8(folder / "weapons" / "nailer_v2" / "weapon.json") + "\""));
+    CHECK(database.MissingFiles().empty());
+    Saved(database);
+    const std::vector<ItemFields> written = ParseItemDocument(ReadText(DocumentOf(folder))).value();
+    CHECK(written[2].weapon == "../weapons/nailer_v2/weapon.json");
+
+    // A file not there yet is held and saved all the same.
+    CHECK(Set(database, "patchwood_ak", "weapon", "\"" + Utf8(folder / "weapons" / "later" / "weapon.json") + "\""));
+    CHECK(database.MissingFiles().size() == 1);
+    Saved(database);
+    CHECK(ParseItemDocument(ReadText(DocumentOf(folder))).value()[2].weapon == "../weapons/later/weapon.json");
 }
 
-TEST_CASE("an entry that did not open stays in the table when it is written") {
-    const auto root = CopyOfContent("keep-failure");
-    WriteText(root / "items" / "nail_ammo" / "item.json", R"({ "version": 3 })");
-    ItemDatabase database = Open(root);
-    REQUIRE(database.RemoveItem("rifle_ammo").has_value());
-    REQUIRE(database.Save().has_value());
-    CHECK(TableOf(root) == std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json",
-                                                    "pack_basic/item.json"});
-    CHECK(ReadText(root / "items" / "nail_ammo" / "item.json") == R"({ "version": 3 })");
+TEST_CASE("saved to another folder, a weapon is written relative to the new file") {
+    const auto folder = CopyOfShipped("save-as");
+    ItemDatabase database = Open(DocumentOf(folder));
+    const std::string elsewhere = Utf8(folder / "elsewhere" / "deeper" / "copy.item_db.json");
+    REQUIRE(database.SaveAs(elsewhere).has_value());
+    CHECK(database.Path() == elsewhere);
+    CHECK_FALSE(database.Unsaved());
+    const std::vector<ItemFields> written = ParseItemDocument(ReadText(elsewhere)).value();
+    CHECK(written[0].weapon == "../../weapons/nailer_v2/weapon.json");
+    CHECK(Open(elsewhere).Find("nailer_v2")->weapon == database.Find("nailer_v2")->weapon);
+}
+
+TEST_CASE("a file changed on disk since it was opened is not saved over") {
+    const auto folder = CopyOfShipped("changed");
+    ItemDatabase database = Open(DocumentOf(folder));
+    CHECK(Set(database, "nail_ammo", "stack", "90"));
+    const std::string theirs = R"j({"schema": "gyo.item_db", "version": 1, "items": []})j";
+    WriteText(DocumentOf(folder), theirs);
+    const auto saved = database.Save();
+    REQUIRE_FALSE(saved.has_value());
+    CHECK(saved.error().code == ErrorCode::ChangedOnDisk);
+    CHECK(ReadText(DocumentOf(folder)) == theirs);
+    CHECK(database.Unsaved());
+}
+
+TEST_CASE("a new database has no file until it is saved to one") {
+    const auto folder = WorkFolder("new");
+    ItemDatabase database;
+    CHECK(database.Items().empty());
+    CHECK(database.Path().empty());
+    CHECK_FALSE(database.Unsaved());
+    REQUIRE(database.AddItem("rock").has_value());
+    CHECK(database.Unsaved());
+    const auto noFile = database.Save();
+    REQUIRE_FALSE(noFile.has_value());
+    CHECK(noFile.error().code == ErrorCode::InvalidDocument);
+    const std::string path = Utf8(folder / "items" / "new.item_db.json");
+    REQUIRE(database.SaveAs(path).has_value());
+    CHECK_FALSE(database.Unsaved());
+    CHECK(Ids(Open(path)) == std::vector<std::string>{"rock"});
 }
 
 } // namespace item_editor_tests

@@ -13,12 +13,18 @@ namespace {
 namespace Io = GYO::Engine::IO;
 namespace Base = GYO::Engine::Base;
 
-// Content files are small JSON texts; a larger one is not an item file.
-constexpr std::size_t kMaxReadBytes = std::size_t{4} * 1024U * 1024U;
+// A document is a JSON text of records; a larger file is not one.
+constexpr std::size_t kMaxReadBytes = std::size_t{16} * 1024U * 1024U;
 
 template <class E>
 Error FileError(const ErrorCode code, std::string message, const E& cause, const std::string_view path) {
     return Error::Make(code, std::move(message), Base::CauseDetail(cause, path));
+}
+
+Io::Helpers::ReadAllOptions ReadLimit() {
+    Io::Helpers::ReadAllOptions read;
+    read.maxBytes = kMaxReadBytes;
+    return read;
 }
 
 } // namespace
@@ -27,9 +33,7 @@ Result<std::string> ReadText(const std::string& path) {
     Io::FS::NativeFileSystem files;
     auto uri = Io::FS::NativeFileUri(path);
     if (!uri) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot open", uri.error(), path));
-    Io::Helpers::ReadAllOptions read;
-    read.maxBytes = kMaxReadBytes;
-    auto bytes = Io::Helpers::ReadAllBytes(files, uri.value(), read);
+    auto bytes = Io::Helpers::ReadAllBytes(files, uri.value(), ReadLimit());
     if (!bytes) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot read", bytes.error(), path));
     return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
 }
@@ -45,14 +49,13 @@ Result<void> WriteTextReplacing(const std::string& path, const std::string_view 
     return {};
 }
 
-Result<void> RemoveFile(const std::string& path) {
+Result<FileStamp> StampOf(const std::string& path) {
     Io::FS::NativeFileSystem files;
     auto uri = Io::FS::NativeFileUri(path);
-    if (!uri) return Base::Err(FileError(ErrorCode::WriteFailed, "cannot remove", uri.error(), path));
-    if (auto removed = files.Remove(uri.value()); !removed) {
-        return Base::Err(FileError(ErrorCode::WriteFailed, "cannot remove", removed.error(), path));
-    }
-    return {};
+    if (!uri) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot open", uri.error(), path));
+    auto stamp = Io::Helpers::ProbeFileStamp(files, uri.value(), ReadLimit());
+    if (!stamp) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot read", stamp.error(), path));
+    return *stamp;
 }
 
 Result<bool> Exists(const std::string& path) {

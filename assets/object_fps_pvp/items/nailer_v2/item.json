@@ -1,9 +1,3 @@
-{
-  "version": 4,
-  "id": "nailer_v2",
-  "name": {"line":"item.nailer_v2.name","text":"ネイラー"},
-  "slots": ["primary","pack"],
-  "weapon": "nailer_v2/weapon.json",
-  "ground": {"size":[0.5,0.12,0.2]},
-  "look": {"color":[0.35,0.35,0.4]}
-}
+{ "version": 4, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
+  "slots": ["primary", "pack"], "weapon": "nailer_v2/weapon.json",
+  "ground": { "size": [0.5, 0.12, 0.2] }, "look": { "color": [0.35, 0.35, 0.4] } }

@@ -12,7 +12,8 @@
 
 namespace item_editor_tests {
 
-inline const std::filesystem::path kContent = std::filesystem::path(GYO_ITEM_EDITOR_FIXTURES) / "content";
+inline const std::filesystem::path kShipped = std::filesystem::path(GYO_ITEM_EDITOR_FIXTURES) / "shipped";
+inline const std::filesystem::path kShippedDocument = kShipped / "items" / "items.item_db.json";
 
 inline std::string ReadText(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -32,12 +33,18 @@ inline std::string Utf8(const std::filesystem::path& path) {
     return {reinterpret_cast<const char*>(text.data()), text.size()};
 }
 
-// A copy of the fixture content root under the build tree, fresh.
-inline std::filesystem::path CopyOfContent(const std::string& name) {
+// A fresh, empty folder under the build tree.
+inline std::filesystem::path WorkFolder(const std::string& name) {
     const auto path = std::filesystem::path(GYO_ITEM_EDITOR_WORK) / name;
     std::filesystem::remove_all(path);
     std::filesystem::create_directories(path);
-    std::filesystem::copy(kContent, path, std::filesystem::copy_options::recursive);
+    return path;
+}
+
+// A copy of the shipped fixture folder under the build tree, fresh.
+inline std::filesystem::path CopyOfShipped(const std::string& name) {
+    const auto path = WorkFolder(name);
+    std::filesystem::copy(kShipped, path, std::filesystem::copy_options::recursive);
     return path;
 }
 

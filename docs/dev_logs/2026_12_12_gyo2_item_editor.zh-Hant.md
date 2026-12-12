@@ -108,3 +108,18 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 主會話指示停下 S1、S2、不再提交程式。當時 L1 第二次（run 48950857043，`eda3cbb8e`）剛跑完：macos-arm64 綠；linux-x64、windows-x64 的測試全過（linux 322、12、29、278 案），紅在警告門檻各一個新警告——`ItemRecord.cpp:178` C4457（變數 `value` 遮住參數）、`DatabaseTests.cpp:320` `-Wdangling-reference`（範圍 for 接在暫時的 `optional` 上）。已在本機改好但沒提交，照指示還原；兩處都在要丟或改寫的程式裡，S1″ 照同樣的修法寫。
 - 宣告加第 16 節（修訂 2）：中間格式 `gyo.item_db` v1（一份文件放整個資料庫、欄位攤平、line id 由 AssetBuilder 照 id 產生、`weapon` 用相對路徑；寫法對齊 T3 的 `gyo.model_events`）、到 `item.json`／`items.json` 的對應、檢查的分工（遊戲規則全歸 AssetBuilder）、S1／S2 程式的留與丟、重估（計 26～34 h，含已用約 2 h；停在 45 h）、上段。
 - 工具宣告 P6 的「對齊測試可以連結遊戲函式庫」條款照主會話指示拿掉（回到原文）。
+
+## S1″、S2″：改成中間文件（12-12）
+
+- 動工前核准：使用者 12-12「核准動工，2a 一份，2b Opus/high…」（HANDOFF `v8-arch-gyo2-1212-approve-502-rev2-start`）；fetch＋merge `origin/gyo2`（`aa058502b`）後開始。#497 已合併。
+- 先讀 T3（`claude/gyo2-tools-model-viewer` `bdd9e824e`，#501）的實作：`ModelEvents`（`Writer` 兩格縮排、只收版本 1 的成員）、`References`（相對路徑）、`Viewer` 的存檔（stamp 比對、`ChangedOnDisk`）、`Operations`（shell 操作表）、`Main`（命令經操作表）。照它的形寫，讓兩個工具長得一樣。
+- 核心：
+  - `ItemRecord`：欄位改成中間文件的（`caliber`、`ground_size`、`color` 攤平；`name`、`description` 只有文字；`container` 可以是空陣列）；`SetField` 只查型別與 `color` 在 [0, 1]，遊戲的上限與跨欄位條件都拿掉。
+  - `ItemDocument`：`ParseItemDocument`（只收 `schema`、`version`、`items`，紀錄只收 `id` 與欄位表的成員、必填 `id`／`name`／`slots`／`ground_size`）、`CheckItemDocument`（id 非空不重複、每個值照 `SetField`、`weapon` 是相對路徑）、`ItemDocumentText`。
+  - `References`：照搬 T3（F-10）。
+  - `ItemDatabase`：一份文件；編輯時 `weapon` 是絕對路徑，存檔時寫成相對；`AddItem`、`RemoveItem`、新加 `MoveItem`；`MissingFiles`；`Save` 比對 stamp、`SaveAs`；新資料庫（沒有檔）。undo 仍是整份紀錄的快照。
+  - L1 第二次的兩個警告：新程式裡沒有那兩種寫法（`ItemRecord.cpp` 不再有遮住參數的 `value`；測試的範圍 for 不接暫時物件）。
+- 測試：`DocumentTests`（出貨 5 筆的文件讀了再寫逐位元組相同、每欄改後讀回、null 拿掉、空容器保留、拒絕的值與文件、遊戲會拒但文件收的值）、`DatabaseTests`（開、存只寫文件本身、undo／redo、拒絕不成步、清單欄位、新增複製移動刪除、引用不在、另存、磁碟被改過不覆寫、新資料庫）。19 案、550 條全過（本機 Intel macOS，`build/target/_build/item-editor`）。
+- 拿掉：`AlignmentTests.cpp` 與條件式 target、`RecordTests.cpp`、`fixtures/content/`（遊戲資料的複製）；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組。
+- IE-6′（一次性證據，`build/evidence/v8-arch-gyo2-item-editor/ie6/`）：`map.py` 照宣告第 16.3 節把 fixture 轉回 `items.json` 與 5 個 `item.json`；`ie6.cpp`（暫時加進建置、跑完拿掉）用遊戲的 `ParseItemList`、`ParseItem`、`ParseItemLook` 讀轉出來的與出貨的，全部 `==`（`ie6.log`）。
+- 宣告改的：第 16.2 節排版改成 `Writer` 的兩格縮排（照 T3）；F-4 由 S1″ 做掉；加 F-10（相對路徑兩份）。

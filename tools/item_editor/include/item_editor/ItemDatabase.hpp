@@ -3,83 +3,62 @@
 #include "item_editor/Error.hpp"
 #include "item_editor/ItemRecord.hpp"
 
+#include "engine/io/helpers/UserFiles.hpp"
 #include "engine/json/Document.hpp"
 
 #include <cstddef>
-#include <functional>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-// The game's item database in a content root: the records items/items.json lists, with what the game checks them
-// against (the weapon table and the character's equipment slots), edited a step at a time and saved back to the files
-// that changed.
+// An item database being edited: a gyo.item_db document (ItemDocument.hpp), its records changed a step at a time with
+// undo, and saved to its file. While it is edited a weapon is held as an absolute path; the document's file holds it
+// relative to itself (References.hpp).
 namespace item_editor {
-
-// The files the editor reads, relative to the content root (the game's: PvpWorld.cpp LoadItems, LoadWeapons,
-// character::LoadCharacterRig).
-inline constexpr std::string_view kItemTable = "items/items.json";
-inline constexpr std::string_view kItemFolder = "items/";
-inline constexpr std::string_view kWeaponTable = "weapons/weapons.json";
-inline constexpr std::string_view kCharacterFile = "characters/player/character.json";
-
-// A record: its file as items.json names it (relative to items/) and its fields now.
-struct ItemEntry final {
-    std::string path;
-    ItemFields fields;
-    friend bool operator==(const ItemEntry&, const ItemEntry&) = default;
-};
-
-// An item file items.json lists that did not open. It stays in items.json; it is not edited.
-struct ItemFailure final {
-    std::string path;
-    Error error;
-};
 
 class ItemDatabase final {
 public:
-    // Reads the content root. InvalidTable when items/items.json, weapons/weapons.json or the character's file does
-    // not read or is not of the form the game reads (the detail names the file); ReadFailed when one is missing. An
-    // item file that does not read is a failure (Failures), the others open.
-    [[nodiscard]] static Result<ItemDatabase> Open(std::string root);
+    // A database with no record and no file yet.
+    ItemDatabase() = default;
 
-    [[nodiscard]] const std::string& Root() const noexcept { return root_; }
-    // In items.json's order, those that did not open left out.
-    [[nodiscard]] std::span<const ItemEntry> Items() const noexcept { return Now().items; }
-    [[nodiscard]] std::span<const ItemFailure> Failures() const noexcept { return failures_; }
-    // The weapon table's entries, in its order: what an item's weapon may name.
-    [[nodiscard]] std::span<const std::string> Weapons() const noexcept { return weapons_; }
-    // The kinds of the character's equipment slots, each once, in its order.
-    [[nodiscard]] std::span<const std::string> CharacterKinds() const noexcept { return characterKinds_; }
+    // Reads a document. ReadFailed when it cannot be read; InvalidDocument or InvalidReference when ParseItemDocument
+    // refuses it (the detail starts with the path).
+    [[nodiscard]] static Result<ItemDatabase> Open(const std::string& path);
 
-    [[nodiscard]] const ItemEntry* Find(std::string_view id) const noexcept;
+    // The document's file; empty until it is opened or saved.
+    [[nodiscard]] const std::string& Path() const noexcept { return path_; }
+    // In the document's order.
+    [[nodiscard]] std::span<const ItemFields> Items() const noexcept { return Now(); }
+    [[nodiscard]] const ItemFields* Find(std::string_view id) const noexcept;
 
-    // Sets a field of the item of that id (Fields names them): one step to undo when the value changes; false when
-    // it was already that. UnknownItem, UnknownField, or SetField's InvalidValue; nothing changes then.
+    // Sets a field of the record of that id (Fields names them): one step to undo when the value changes; false when
+    // it was already that. A weapon's path is made absolute (relative to the working folder). UnknownItem,
+    // UnknownField, or SetField's InvalidValue; nothing changes then.
     [[nodiscard]] Result<bool> Set(std::string_view id, std::string_view field, GYO::Engine::Json::Value value);
 
-    // A list field (slots, container) changed by one element: element inserted before index (index == the size: at the
-    // end), the element at index removed, or the element at from moved to stand at to. One step, as Set; InvalidValue
-    // when the field is not a list or an index is out of it, or the list that results is not one the field takes (a
-    // last slot removed: an empty list; a container is removed by setting it to null).
+    // A list field (slots, container) changed by one element: element inserted before index (index == the size: at
+    // the end), the element at index removed, or the element at from moved to stand at to. One step, as Set;
+    // UnknownField when the field is not a list, InvalidValue when an index is out of it or the element is not one the
+    // field takes. Inserting into a container the record has not makes it.
     [[nodiscard]] Result<bool> InsertElement(std::string_view id, std::string_view field, std::size_t index,
                                              GYO::Engine::Json::Value element);
     [[nodiscard]] Result<bool> RemoveElement(std::string_view id, std::string_view field, std::size_t index);
     [[nodiscard]] Result<bool> MoveElement(std::string_view id, std::string_view field, std::size_t from, std::size_t to);
 
-    // A new record of that id, at the end of items.json, in the file <id>/item.json: a copy of the record of id from
-    // (the line ids of its name and description made the new id's), or else named by its id, of the character's first
-    // slot kind and a ground box of 0.2 m. One step. InvalidValue when the id is not 1 to 64 bytes that make a folder
-    // name (no '/', '\', ':', not '.' or '..'), another record has it, or a file is at its path or items.json names
-    // it; UnknownItem when from names none.
+    // A new record of that id at the end: a copy of the record of id from, or else named by its id, in no slot, with
+    // a ground box of 0.2 m. One step. InvalidValue when the id is empty or another record has it; UnknownItem when
+    // from names none.
     [[nodiscard]] Result<void> AddItem(std::string_view id, std::optional<std::string_view> from = std::nullopt);
 
-    // Takes the record of that id out of items.json; saving removes its file. One step. UnknownItem. What else names
-    // the id (a scene's pickup, a merchant's offer, a save) is not looked at: the game's loading of those says it.
+    // Takes the record of that id out. One step. UnknownItem. What else names the id (a scene, a merchant, a save) is
+    // not looked at: it is not in the document.
     [[nodiscard]] Result<void> RemoveItem(std::string_view id);
+
+    // Moves the record of that id to stand at index. One step when it moves; false when it is there already.
+    // UnknownItem; InvalidValue when index is out of the records.
+    [[nodiscard]] Result<bool> MoveItem(std::string_view id, std::size_t index);
 
     [[nodiscard]] bool CanUndo() const noexcept { return done_ > 0; }
     [[nodiscard]] bool CanRedo() const noexcept { return done_ + 1 < states_.size(); }
@@ -87,48 +66,37 @@ public:
     bool Undo();
     bool Redo();
 
-    // Whether a record differs from its file, or the table from items.json.
+    // Whether the records differ from the file (a database never saved: whether it has any).
     [[nodiscard]] bool Unsaved() const noexcept;
 
-    // The rules the game checks that the records break now: each record's (CheckRecord), and those between records
-    // and the tables: ids apart, a weapon in the weapon table, one text a line id, a slot of each kind an item names
-    // (the character's or inside a container).
-    [[nodiscard]] std::vector<Problem> Check() const;
+    // The files the records name that are not there, as "<id>: <path>" (absolute). They do not stop saving: a file
+    // may come later; making the game's data from the document refuses them.
+    [[nodiscard]] std::vector<std::string> MissingFiles() const;
 
-    // Writes what differs from the files, and only that; the paths written or removed, relative to the root: first each
-    // record's file that changed or is new, then items.json when its list changed, then the removed records' files (so
-    // that at each point the table names files that are there). InvalidContent when Check finds a problem (the detail
-    // lists them), nothing written; WriteFailed when a file cannot be written or removed (what came before it is done
-    // and saved).
-    [[nodiscard]] Result<std::vector<std::string>> Save();
+    // Writes the document to its file. InvalidDocument when it has none yet; ChangedOnDisk when the file is no longer
+    // what was opened or last saved (nothing written); else as SaveAs.
+    [[nodiscard]] Result<void> Save();
+    // Writes the document to path, which is then its file: each weapon written relative to it. InvalidReference when a
+    // weapon has no relative path from there (another drive); InvalidDocument when ItemDocumentText refuses the
+    // records; ReadFailed, WriteFailed. Nothing changes on failure.
+    [[nodiscard]] Result<void> SaveAs(const std::string& path);
 
 private:
-    // What the steps change: items.json's list (the entries that did not open included) and the records.
-    struct State final {
-        std::vector<std::string> table;
-        std::vector<ItemEntry> items;
-        friend bool operator==(const State&, const State&) = default;
-    };
+    using Records = std::vector<ItemFields>;
 
-    explicit ItemDatabase(std::string root) : root_(std::move(root)) {}
-    [[nodiscard]] const State& Now() const noexcept { return states_[done_]; }
-    // A new step: the state after it (the steps taken back are dropped).
-    void Step(State state);
-    // The list field's elements as compact JSON, for InsertElement, RemoveElement, MoveElement. Also UnknownItem,
-    // UnknownField.
+    [[nodiscard]] const Records& Now() const noexcept { return states_[done_]; }
+    // A new step: the records after it (the steps taken back are dropped).
+    void Step(Records records);
+    [[nodiscard]] Result<bool> SetFields(std::size_t index, ItemFields fields);
+    // The list field's elements as compact JSON; UnknownItem, UnknownField.
     [[nodiscard]] Result<std::vector<std::string>> ListOf(std::string_view id, std::string_view field) const;
-    // Set with a list of those elements.
     [[nodiscard]] Result<bool> SetList(std::string_view id, std::string_view field, const std::vector<std::string>& elements);
 
-    std::string root_;
-    std::vector<ItemFailure> failures_;
-    std::vector<std::string> weapons_;
-    std::vector<std::string> characterKinds_;
-    // On disk: items.json's list and each record's file, by path, as last read or saved.
-    std::vector<std::string> savedTable_;
-    std::map<std::string, ItemFile, std::less<>> savedFiles_;
-    // The state after each step, the first as opened (a memento a step): states_[done_] is now.
-    std::vector<State> states_;
+    std::string path_;
+    GYO::Engine::IO::Helpers::FileStamp stamp_{};
+    Records saved_;
+    // The records after each step, the first as opened (a memento a step): states_[done_] is now.
+    std::vector<Records> states_{Records{}};
     std::size_t done_ = 0;
 };
 

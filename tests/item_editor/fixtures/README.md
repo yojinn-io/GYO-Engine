@@ -1,9 +1,13 @@
 # Fixtures of the item editor's tests
 
-`content/` is a content root as the item editor reads one.
+`shipped/` is a folder as an author keeps an item database in a game's assets (`assets/<game>/`).
 
-- `items/` and `weapons/weapons.json` are copied unchanged from `assets/object_fps_pvp/` at commit 4f2596fcd.
-- `characters/player/character.json` keeps only `equipment_slots` of `assets/object_fps_pvp/characters/player/character.json`
-  at that commit: the editor reads nothing else of it.
+- `items/items.item_db.json` is the editor's document (gyo.item_db, version 1) with the five items of
+  `assets/object_fps_pvp/items/` at commit 4f2596fcd written as its records, in the order of their `items.json`. It is
+  in the layout the editor writes, so reading and writing it gives back the same bytes. AssetBuilder can take it as the
+  example of the document against the game's files.
+- `weapons/nailer_v2/weapon.json` stands in for the weapon file the first record names: the editor only looks whether
+  it is there. The second weapon (`patchwood_ak`) is left out on purpose, to be a file the document names that is not
+  there.
 
-The tests copy `content/` into the build tree before they change anything.
+The tests copy `shipped/` into the build tree before they change anything.

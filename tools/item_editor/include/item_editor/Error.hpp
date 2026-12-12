@@ -10,26 +10,26 @@
 namespace item_editor {
 
 enum class ErrorCode : std::uint8_t {
-    ReadFailed = 1, // a file could not be read
-    WriteFailed,    // a file could not be written or replaced
-    InvalidTable,   // items/items.json, weapons/weapons.json or the character's file is not what the game reads
-    InvalidItem,    // an item file is not an item.json of version 4
-    UnknownItem,    // no item of that id
-    UnknownField,   // no field of that name, or one that cannot be changed
-    InvalidValue,   // a value the field does not take
-    InvalidContent, // saving refused: the items break a rule the game checks (the detail lists them)
+    ReadFailed = 1,   // a file could not be read
+    WriteFailed,      // a file could not be written or replaced
+    InvalidDocument,  // text that is not a gyo.item_db document this editor reads, or records it does not save
+    InvalidReference, // a path the document cannot hold (not relative to the document, another drive)
+    ChangedOnDisk,    // the document's file is no longer what was opened or last saved
+    UnknownItem,      // no record of that id
+    UnknownField,     // no field of that name, or one that is not a list where a list is needed
+    InvalidValue,     // a value the field, or the database, does not take
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
     switch (code) {
     case ErrorCode::ReadFailed: return "ReadFailed";
     case ErrorCode::WriteFailed: return "WriteFailed";
-    case ErrorCode::InvalidTable: return "InvalidTable";
-    case ErrorCode::InvalidItem: return "InvalidItem";
+    case ErrorCode::InvalidDocument: return "InvalidDocument";
+    case ErrorCode::InvalidReference: return "InvalidReference";
+    case ErrorCode::ChangedOnDisk: return "ChangedOnDisk";
     case ErrorCode::UnknownItem: return "UnknownItem";
     case ErrorCode::UnknownField: return "UnknownField";
     case ErrorCode::InvalidValue: return "InvalidValue";
-    case ErrorCode::InvalidContent: return "InvalidContent";
     }
     return "Unknown";
 }
