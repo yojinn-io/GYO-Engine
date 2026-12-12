@@ -25,10 +25,8 @@ TEST_CASE("a file is named by its content path under the content root, and refus
     refused(root, folder / "weapons" / "nailer_v2" / "weapon.json"); // not under it
     CHECK(refused(root, folder / "items").message.find("content root itself") != std::string::npos);
     refused("", folder / "items" / "items.item_db.json"); // no content root
-#if !defined(_WIN32)
-    // A name no content path has: the detail keeps the names it came to.
-    CHECK(refused(root, folder / "items" / "a:b.json").detail.ends_with("-> a:b.json"));
-#endif
+    // A name no content path has (a ':'): refused, whatever this machine makes of it.
+    refused(root, folder / "items" / "a:b.json");
 }
 
 } // namespace item_editor_tests

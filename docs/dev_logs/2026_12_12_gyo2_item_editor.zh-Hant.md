@@ -295,3 +295,8 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   1. E2 的大小寫轉 T3。本卡等 T3 的新 commit 再 merge，把那個錯誤換成 `InvalidReference` 並補測試。
   2. 未存變更時的提問不加。這件和 model_viewer 一起做，由主會話記在〈後續小事〉。「相同的根也清空」這次修：`item.content_root` 給目前的根（寫法不同也算，由 E2 判）時，資料庫不動。為此加了 `IsContentRoot`、測試，以及突變 `item-op-same-root-cleared`（計 18 條，本機 18／18 killed，`build/evidence/v8-arch-gyo2-item-editor/s8/mutations-same-root.log`）。
   3. Linux 重跑在排隊。
+- **L1 run 49006170756（head `aa6283d86`）三平台失敗**：
+  - 原因是 `os.boundary_guard` 擋下 `tests/item_editor/ReferenceTests.cpp:28` 的 `#if !defined(_WIN32)`（R2：平台巨集只在 OS 層）。
+  - 這個巨集是 S8 寫進 DatabaseTests、S9 跟著搬過去的。S8 那次的 L1 被我取消，當時沒抓到。
+  - 修法：拿掉巨集，`:` 那一例在各平台都只檢查「拒絕、`InvalidReference`」。
+  - 教訓：推送前本機只跑了工具自己的測試。改成推送前跑完整的 `ctest -L "cpu|shader"`（這次本機 308 個全過）。
