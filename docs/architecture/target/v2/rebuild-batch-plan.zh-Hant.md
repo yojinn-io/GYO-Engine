@@ -78,6 +78,7 @@ Engine 機制
 ├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；兩層：TimelineLoader 宣告「過場 → 片段素材」、場景／關卡的 loader 宣告「場景 → 過場 timeline」，讓「下一個場景」的 Ready 群組遞迴含它的過場素材；照 Bevy `LoadContext::load`＋`is_loaded_with_dependencies`；#416 7b A、`-cutscene-assets-follow-scene`）··· 未開卡：型別怎麼知道、關卡格式的形狀由該批與產品批宣告定
 ├─ 指標交互 picking Module（Pointer 抽象、多 backend〔UI／3D 射線／2D sprite〕、hover／pressed、事件冒泡、拖放、和焦點分工；主參考 bevy_picking）··· 研究卡 #479（2026-12-11 合併 `c34eb5a8e`；P1 #485 同日合併 `ad13ecc90`，P2～P6 見 feature-lines；Q2＝C 兩種都發〔`-1210-479-q2-c-and-kernel-propagation`〕、Q3＝A、Q4＝A、Q5＝A（預設值放在資料）、Q6＝A、Q7＝A、Q1＝B〔UI 節點模型 #482 選 B：每個 UI 元素一個實體，`-1210-482-ui-node-model-b`；實作宣告 local_f00dade8〕；`-1210-picking-module-research`，local_450edea3；含一般 gyo.ui 與 focus 分工）；I4-ui 拖放的前置
 ├─ high｜Kernel：推送式事件沿 `ChildOf` 傳播（照 Bevy `Traversal`＋`propagate`／`auto_propagate`，比 flecs 等；Kernel 公開介面、上段；picking 的 observer 那一路、受傷事件從部位到角色都會用）··· 已定（`-1210-479-q2-c-and-kernel-propagation`），研究 #481 定 Q1 D／Q2 不可（逐層計算交給 System）／Q3 承諾〔`-1210-481-propagation-d-noedit-order`〕，約 15 h；local_1513837d 寫事前宣告
+├─ high｜Kernel：SystemParam 打包（照 Bevy 三種：tuple、具名 struct〔`derive(SystemParam)`〕、`ParamSet`；Kernel 公開介面、上段）··· 2026-12-12 開卡（`-1212-483-b5-a-and-systemparam-card`）；觸發：#483 `MoveItems`、`client_main` `WatchFrame` 撞 16 個參數上限
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
@@ -190,7 +191,7 @@ Engine 機制
 | **Kernel 事件傳播卡建議的兩件**：(1) 三種 Kernel 診斷紀錄重複帶「從哪裡發出」的同一組欄位；(2) observer 查找每一跳都掃全部 observer | #481 合併前核准頁（2026-12-11） | (1) 下次動 Kernel 診斷；(2) 量到傳播成本時 |
 | **picking 沒有拿掉指標的方法**（P1 宣告 D8）：觸控加進 `input` 時要補一個動作或清除函式，估約 1 h | picking P1 卡最後回報（2026-12-11） | 觸控輸入加進 `input` 的那張卡 |
 | **picking D5 只是讀碼推論**（Bevy `hover.rs:231-244`、`events.rs:1294-1311`）：本機沒有 Rust 工具鏈，沒跑 Bevy 最小程式確認；可做可不做 | picking P1 卡最後回報（2026-12-11） | 有 Rust 工具鏈時順手；P2 若行為和推論不符再升級 |
-| **Kernel 沒有 SystemParam 打包**：產品 System 會碰到 16 個參數的上限（`client_main` 的 `WatchFrame` 已碰到）。Bevy 用 `#[derive(SystemParam)]` 把多個參數包成一個結構（`bevy_ecs/macros`） | UI 節點 B 卡 PR-1 審查（2026-12-11） | 開 Kernel 研究卡時（和「stage 內同步點」那列一起看）；在那之前產品 System 自己拆 |
+| **Kernel 沒有 SystemParam 打包**：產品 System 會碰到 16 個參數的上限（`client_main` 的 `WatchFrame` 已碰到）。Bevy 用 `#[derive(SystemParam)]` 把多個參數包成一個結構（`bevy_ecs/macros`） | UI 節點 B 卡 PR-1 審查（2026-12-11） | **2026-12-12 開卡**「任務卡」Kernel SystemParam 打包（`-1212-483-b5-a-and-systemparam-card`；第二個撞到的是 #483 `MoveItems`）；卡合併後：#483 帳本拆三個 Resource、`WatchFrame` 簽名整理（觸發「Kernel SystemParam 卡合併後」） |
 | **render 突變目錄的三條基點問題**：`sm-linear-tonemapped`（lighting，基點就 stale，find 在 `standard_linear.frag.hlsl`）；~~`tm-colour-space-encoded`（hdr，基點就 stale，C3 已列）~~（D3 #480 已解）；`rv-array-plane-bound` 在 Metal 是 wrong_failure（驗證層先 abort），要不要加 `platforms` 屬改判定 | 渲染 C2 #484 合併前核准頁（2026-12-11） | 和「突變 runner 收斂」列同一次做，或下次動 render 突變目錄的卡；`platforms` 那條要附改判定的檢證 |
 | **素材授權不進包**：`assets/<遊戲>/LICENSES/`（字型以外的美術、音效素材授權）不在 T1b 的授權告示機制內，遊戲包裡沒有素材的授權告示 | 工具移植卡 T1b 宣告第 7.5 節第 5 點（2026-12-11） | 遊戲第一次做 release 包時；可沿用 T1b 的告示格式，由 asset 登記帶授權檔 |
 | **`voxel_map_editor` 的突變 expect 只指到測試案例名，沒指到守那個決定的斷言** | 工具移植卡 T1a 設計審查（只在 T1a dev_log）；2026-12-11 卡片殘留核對轉來 | 下次動 `voxel_map_editor` 測試或其突變表的卡 |
