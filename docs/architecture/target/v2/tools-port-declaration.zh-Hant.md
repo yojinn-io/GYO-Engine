@@ -49,7 +49,7 @@
 | P4 | ImGui 拆兩半：widget 那半是文件 World 的 System，繪製那半是渲染 World 的 System，draw list 經 Extract 過去；沒有影像回到文件 World | 使用者 11-11（runtime-composition §3b；SDL 宣告 P23） | 第 4.2 節 |
 | P4b | 預覽的合成：渲染 World **先畫場景到 render target，再畫 UI draw list；預覽視窗是 draw list 裡引用那個 render target 的貼圖 id**，由渲染 World 解析；不讀回 | 使用者 11-11（runtime-composition §3b，`runtime-composition.zh-Hant.md:41`） | 第 4.2 節第 7 點、T2、T3、T4 的預覽（修訂 1：撤回原 L-2「整窗」） |
 | P5 | 不帶 master 的 `ToolFrameworkImGui`、`RenderBackendSDL`（SDL_Renderer）、`ToolFrameworkPreview` 的離屏＋讀回 | P4 的後果（SDL 宣告第 3.2 節 `RenderBackendSDL` 列） | 第 5 節每個工具的預覽 |
-| P6 | Engine 不承擔工具職能；工具經資料契約交接，自己持有知識＋對齊測試，可隨時更換 | 使用者（AGENTS §1.7；記憶 `engine-not-tool-duties`） | 目錄歸屬、格式擁有者（第 5 節） |
+| P6 | Engine 不承擔工具職能；工具經資料契約交接，自己持有知識＋對齊測試，可隨時更換。**對齊測試可以連結格式 owner（遊戲）的函式庫**，用遊戲的讀法讀回工具寫出的檔：依賴方向是「工具的對齊測試 → 遊戲」，Game 仍不依賴 Tool，工具本體仍只經資料交接；這種測試只在建置選了那個遊戲時才建（刪掉遊戲，工具與它的其他測試照樣成立，AGENTS §1.8） | 使用者（AGENTS §1.7；記憶 `engine-not-tool-duties`）；連結遊戲的對齊測試：主會話 2026-12-12 判（物品編輯器 Q2＝A，`v8-arch-gyo2-1212-502-item-editor-scope-and-start`） | 目錄歸屬、格式擁有者（第 5 節）；物品編輯器的讀回測試（`item-editor-declaration.zh-Hant.md` 第 3.2 節） |
 | P7 | 頂層 `tools/<工具>/`；資產 `assets/<產品>/` | 使用者 11-23（`-top-dirs-games-assets-tools`） | 第 6 節 |
 | P8 | `config/tools.csv`：登記了 release 工具時才要求每個平台都有；`voxel_map_editor` 已登記、進 CI | 使用者 11-26（`-decisions-2026-11-26-night` (3)，#354 已合併） | 批次表「待使用者定：`voxel_map_editor`…」那一題**已定**，不再問；Q3 |
 | P9 | 地圖編輯器的操作與互動照 Goxel（GPL-3.0，只讀設計不抄碼） | 使用者（記憶 `goxel-reference`） | T2 |
