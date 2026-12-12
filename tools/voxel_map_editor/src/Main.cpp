@@ -1,23 +1,18 @@
-#include "voxel_map_editor/ChunkedMap.hpp"
-#include "voxel_map_editor/GoxImport.hpp"
-#include "voxel_map_editor/Grid.hpp"
-#include "voxel_map_editor/Synthetic.hpp"
+#include "voxel_map_editor/Document.hpp"
+#include "voxel_map_editor/Operations.hpp"
 
 #if GYO_VOXEL_MAP_EDITOR_GUI
 #include "voxel_map_editor/Gui.hpp"
 #endif
 
-#include "engine/base/Sha256.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
+#include "engine/shell/CommandLine.hpp"
 
-#include <charconv>
-#include <chrono>
 #include <iostream>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace {
 
@@ -66,14 +61,13 @@ constexpr std::string_view kHelp =
     "Exit status: 0 done, 1 an input the formats refuse, 2 usage, 3 a file could\n"
     "not be read or written, 4 verify-map found a different map.\n";
 
-// Larger than the formats allow, so their parsers are the ones that refuse a too-large file.
-constexpr std::size_t kMaxRead = 64U * 1024U * 1024U;
-
 int Fail(const Error& error) {
     std::cerr << "error: " << Base::Describe(error) << '\n';
     switch (error.code) {
     case ErrorCode::ReadFailed:
     case ErrorCode::WriteFailed: return 3;
+    // A value the command's options take in form but not in fact (a --block that is not <RRGGBB>=<shape>).
+    case ErrorCode::InvalidOption: return 2;
     default: return 1;
     }
 }
@@ -83,231 +77,34 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
-double MillisecondsSince(const std::chrono::steady_clock::time_point start) {
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+// Whether voxel.verify_map's data says same false (it found a different map).
+bool Different(const std::string& data) {
+    const auto document = GYO::Engine::Json::Parse(data);
+    if (!document) return false;
+    const auto object = document->Root().AsObject();
+    if (!object) return false;
+    const auto same = object->Find("same");
+    return same && same->AsBool() && !*same->AsBool();
 }
 
-struct BakedFiles final {
-    std::size_t chunks{};
-    std::size_t quads{};
-    std::size_t colliders{};
-    std::size_t bytes{};
-    MapText text;
-};
-
-Result<BakedFiles> Bake(const GridDocument& grid, const std::span<const std::byte> sourceBytes) {
-    auto map = BakeMap(grid);
-    if (!map) return Base::Err(std::move(map).error());
-    auto text = WriteMap(*map, sourceBytes);
-    if (!text) return Base::Err(std::move(text).error());
-    BakedFiles files{map->chunks.size(), 0, 0, text->index.size(), std::move(text).value()};
-    for (const auto& [at, chunk] : map->chunks) {
-        files.quads += chunk.quads.size();
-        files.colliders += chunk.colliders.size();
-    }
-    for (const auto& region : files.text.regions) files.bytes += region.text.size();
-    return files;
-}
-
-Result<BakedFiles> BakeFrom(const std::string& gridPath) {
-    auto bytes = ReadFile(gridPath, kMaxRead);
-    if (!bytes) return Base::Err(std::move(bytes).error());
-    auto grid = ParseGrid(AsText(*bytes));
-    if (!grid) return Base::Err(std::move(grid).error());
-    return Bake(*grid, *bytes);
-}
-
-void PrintBaked(const std::string& directory, const BakedFiles& baked) {
-    std::cout << "built " << directory << ": " << baked.text.regions.size() << " regions, " << baked.chunks
-              << " chunks, " << baked.quads << " quads, " << baked.colliders << " colliders, " << baked.bytes
-              << " bytes\n";
-}
-
-int BuildMap(const std::string& gridPath, const std::string& directory) {
-    auto baked = BakeFrom(gridPath);
-    if (!baked) return Fail(baked.error());
-    if (auto saved = SaveMap(directory, baked->text); !saved) return Fail(saved.error());
-    PrintBaked(directory, *baked);
-    return 0;
-}
-
-int VerifyMap(const std::string& gridPath, const std::string& directory) {
-    auto baked = BakeFrom(gridPath);
-    if (!baked) return Fail(baked.error());
-    const auto same = [](const std::string& path, const std::string& expected) -> Result<bool> {
-        auto bytes = ReadFile(path, kMaxRead);
-        if (!bytes) return Base::Err(std::move(bytes).error());
-        return AsText(*bytes) == expected;
-    };
-    auto index = same(directory + "/" + std::string(kMapIndexFile), baked->text.index);
-    if (!index) return Fail(index.error());
-    bool all = *index;
-    for (const auto& region : baked->text.regions) {
-        if (!all) break;
-        auto file = same(directory + "/" + region.file, region.text);
-        if (!file) return Fail(file.error());
-        all = *file;
-    }
-    if (!all) {
-        std::cerr << "different: " << directory << " is not what " << gridPath << " builds\n";
+// A command: its words through the operation's parameters, then the call. Usage (2) when the words do not fit; the
+// operation's own error by Fail; its text on stdout, or verify-map's different map on stderr with 4.
+int Command(const std::string_view operation, const std::span<const std::string> words) {
+    const OperationTable table = MakeOperationTable();
+    const GYO::Engine::Shell::OperationInfo* info = table.Find(operation);
+    auto arguments = GYO::Engine::Shell::ArgumentsFromCommandLine(*info, words);
+    if (!arguments) return Usage(Base::Describe(arguments.error()));
+    // The commands work on files only: the document they are given stays closed.
+    VoxelDocument document;
+    auto called = table.CallText(document, operation, *arguments);
+    if (!called) return Usage(Base::Describe(called.error()));
+    if (!*called) return Fail(called->error());
+    const auto& reply = **called;
+    if (operation == "voxel.verify_map" && Different(reply.data)) {
+        std::cerr << reply.text;
         return 4;
     }
-    std::cout << "same: " << directory << '\n';
-    return 0;
-}
-
-int Inspect(const std::string& path) {
-    auto bytes = ReadFile(path, kMaxRead);
-    if (!bytes) return Fail(bytes.error());
-    auto grid = ParseGrid(AsText(*bytes));
-    if (!grid) return Fail(grid.error());
-    std::size_t cells = 0;
-    for (const auto& [at, chunk] : grid->chunks)
-        for (const auto& cell : chunk) cells += cell.block != 0 ? 1 : 0;
-    std::cout << "gyo.voxel_grid: " << grid->shapes.size() << " shapes, " << grid->blocks.size() << " blocks, "
-              << grid->chunks.size() << " chunks, " << cells << " cells\nsha256: " << Base::Sha256(*bytes) << '\n';
-    return 0;
-}
-
-int InspectMap(const std::string& directory) {
-    auto summary = ReadMapSummary(directory);
-    if (!summary) return Fail(summary.error());
-    std::cout << "gyo.voxel_map: " << summary->index.palette.size() << " palette entries, "
-              << summary->index.regions.size() << " regions, " << summary->chunks << " chunks, " << summary->quads
-              << " quads, " << summary->colliders << " colliders, " << summary->bytes << " bytes\n"
-              << "source_sha256: " << summary->index.sourceSha256 << "\nbuild_version: " << summary->index.buildVersion
-              << '\n';
-    return 0;
-}
-
-bool CatalogName(const std::string& text, const bool slash) {
-    if (text.empty()) return false;
-    for (const char c : text) {
-        const bool plain = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
-        if (!plain && !(slash && c == '/')) return false;
-    }
-    return true;
-}
-
-int Catalog(const std::string& directory, const std::string& id, const std::string& path) {
-    if (!CatalogName(id, false) || !CatalogName(path, true)) return Usage("catalog takes an <id> and a <path> of a-z, 0-9, _, ., - (and / in the path)");
-    auto summary = ReadMapSummary(directory);
-    if (!summary) return Fail(summary.error());
-    const auto entry = [](const std::string& entryId, const char* type, const std::string& entryPath) {
-        return "  {\"id\": \"" + entryId + "\", \"type\": \"" + type + "\", \"path\": \"" + entryPath + "\"}";
-    };
-    std::cout << "[\n" << entry(id, "voxel_map", path + "/map.json");
-    for (const auto& region : summary->index.regions) {
-        std::cout << ",\n"
-                  << entry(id + ".r_" + std::to_string(region.at.x) + "_" + std::to_string(region.at.z), "voxel_region",
-                           path + "/" + region.file);
-    }
-    std::cout << "\n]\n";
-    return 0;
-}
-
-int ImportBoxesCommand(const std::string& jsonPath, const std::string& pointer, const std::string& gridPath) {
-    auto bytes = ReadFile(jsonPath, kMaxRead);
-    if (!bytes) return Fail(bytes.error());
-    auto grid = ImportBoxes(AsText(*bytes), pointer, {128, 128, 128, 255});
-    if (!grid) return Fail(grid.error());
-    if (auto written = WriteFileReplacing(gridPath, WriteGrid(*grid)); !written) return Fail(written.error());
-    std::cout << "imported " << gridPath << '\n';
-    return 0;
-}
-
-// A positive number, the whole text in JSON's number syntax (read by the json Module, the same on every platform
-// and in every locale).
-bool ParseNumber(const std::string& text, double& out) {
-    const auto document = GYO::Engine::Json::Parse(text);
-    if (!document || document->Root().GetKind() != GYO::Engine::Json::Kind::Number) return false;
-    const auto number = document->Root().AsDouble();
-    if (!number || !(*number > 0)) return false;
-    out = *number;
-    return true;
-}
-
-bool ParseWhole(const std::string& text, std::int32_t& out) {
-    const auto* end = text.data() + text.size();
-    const auto [stop, error] = std::from_chars(text.data(), end, out);
-    return error == std::errc{} && stop == end && !text.empty() && text.front() != '-';
-}
-
-int ImportGoxCommand(const std::span<const std::string> arguments) {
-    if (arguments.size() < 4) return Usage("import-gox takes <file.gox> <grid> [options]");
-    GoxImportOptions options;
-    for (std::size_t i = 4; i < arguments.size(); ++i) {
-        const std::string& option = arguments[i];
-        if (i + 1 >= arguments.size()) return Usage(option + " needs a value");
-        const std::string& value = arguments[++i];
-        if (option == "--exclude-layer") {
-            options.excludeLayers.push_back(value);
-        } else if (option == "--block") {
-            const auto equals = value.find('=');
-            const auto colour = ParseRgb(std::string_view(value).substr(0, equals));
-            if (equals == std::string::npos || !colour) return Usage("--block takes <RRGGBB>=<shape>");
-            if (!options.blockShapes.emplace(*colour, value.substr(equals + 1)).second)
-                return Usage("--block names the colour " + value.substr(0, equals) + " twice");
-        } else if (option == "--cell-size") {
-            double size = 0;
-            if (!ParseNumber(value, size)) return Usage("--cell-size takes a positive number of metres");
-            options.cellSize = static_cast<float>(size);
-            if (!(options.cellSize >= kMinCellSize && options.cellSize <= kMaxCellSize))
-                return Usage("--cell-size is within [2^-16, 2^16]");
-        } else {
-            return Usage("unknown option " + option);
-        }
-    }
-    const auto start = std::chrono::steady_clock::now();
-    auto bytes = ReadFile(arguments[2], kMaxRead);
-    if (!bytes) return Fail(bytes.error());
-    auto imported = ImportGox(*bytes, options);
-    if (!imported) return Fail(imported.error());
-    const auto text = WriteGrid(imported->grid);
-    if (auto written = WriteFileReplacing(arguments[3], text); !written) return Fail(written.error());
-    for (const auto& layer : imported->layers)
-        std::cout << "layer \"" << layer.name << "\": " << ToString(layer.use) << ", " << layer.voxels << " voxels\n";
-    for (const auto& colour : imported->unusedShapeColours)
-        std::cout << "note: no geometry voxel has the colour of --block " << ColourBlockName(colour).substr(2) << '\n';
-    std::cout << "imported " << arguments[3] << ": " << imported->grid.blocks.size() << " blocks, "
-              << imported->grid.chunks.size() << " chunks, " << imported->cells << " cells, " << text.size()
-              << " bytes, " << static_cast<long long>(MillisecondsSince(start)) << " ms\n";
-    return 0;
-}
-
-int Synthesize(const std::span<const std::string> arguments) {
-    if (arguments.size() < 4) return Usage("synthesize takes <name> <map-dir> [--size <cells>] [--grid <grid>]");
-    std::int32_t size = kKm2Cells;
-    std::string gridPath;
-    for (std::size_t i = 4; i < arguments.size(); ++i) {
-        const std::string& option = arguments[i];
-        if (i + 1 >= arguments.size()) return Usage(option + " needs a value");
-        const std::string& value = arguments[++i];
-        if (option == "--size") {
-            if (!ParseWhole(value, size)) return Usage("--size takes a whole number of cells");
-        } else if (option == "--grid") {
-            gridPath = value;
-        } else {
-            return Usage("unknown option " + option);
-        }
-    }
-    const auto start = std::chrono::steady_clock::now();
-    auto grid = SyntheticByName(arguments[2], size);
-    if (!grid)
-        return Usage("synthesize takes building, km2-ground or km2-building, and a --size of whole chunks from 16 to " +
-                     std::to_string(kMaxSyntheticCells) + " cells");
-    const auto made = MillisecondsSince(start);
-    const auto text = WriteGrid(*grid);
-    if (!gridPath.empty())
-        if (auto written = WriteFileReplacing(gridPath, text); !written) return Fail(written.error());
-    const auto bakeStart = std::chrono::steady_clock::now();
-    auto baked = Bake(*grid, AsBytes(text));
-    if (!baked) return Fail(baked.error());
-    const auto bake = MillisecondsSince(bakeStart);
-    if (auto saved = SaveMap(arguments[3], baked->text); !saved) return Fail(saved.error());
-    PrintBaked(arguments[3], *baked);
-    std::cout << "grid text: " << text.size() << " bytes; made in " << static_cast<long long>(made)
-              << " ms, baked and read back in " << static_cast<long long>(bake) << " ms\n";
+    std::cout << reply.text;
     return 0;
 }
 
@@ -331,28 +128,9 @@ int Run(const std::span<const std::string> arguments) {
         return Usage("this build has no window (the cli variant): edit needs the gui variant");
 #endif
     }
-    if (command == "build-map" || command == "verify-map") {
-        if (arguments.size() != 4) return Usage(command + " takes <grid> <map-dir>");
-        return command == "build-map" ? BuildMap(arguments[2], arguments[3]) : VerifyMap(arguments[2], arguments[3]);
+    if (const std::string_view operation = OperationForCommand(command); !operation.empty()) {
+        return Command(operation, arguments.subspan(2));
     }
-    if (command == "inspect") {
-        if (arguments.size() != 3) return Usage("inspect takes <grid>");
-        return Inspect(arguments[2]);
-    }
-    if (command == "inspect-map") {
-        if (arguments.size() != 3) return Usage("inspect-map takes <map-dir>");
-        return InspectMap(arguments[2]);
-    }
-    if (command == "catalog") {
-        if (arguments.size() != 5) return Usage("catalog takes <map-dir> <id> <path>");
-        return Catalog(arguments[2], arguments[3], arguments[4]);
-    }
-    if (command == "import-boxes") {
-        if (arguments.size() != 5) return Usage("import-boxes takes <json> <pointer> <grid>");
-        return ImportBoxesCommand(arguments[2], arguments[3], arguments[4]);
-    }
-    if (command == "import-gox") return ImportGoxCommand(arguments);
-    if (command == "synthesize") return Synthesize(arguments);
     return Usage("unknown command " + command);
 }
 

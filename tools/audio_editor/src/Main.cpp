@@ -1,24 +1,17 @@
-#include "audio_editor/SoundExport.hpp"
 #if GYO_AUDIO_EDITOR_GUI
-#include "audio_editor/Editor.hpp"
 #include "audio_editor/Gui.hpp"
 #endif
-#include "audio_editor/Wav.hpp"
-
-#include "FileAccess.hpp"
+#include "audio_editor/Editor.hpp"
+#include "audio_editor/Operations.hpp"
 
 #include "engine/os/Console.hpp"
+#include "engine/shell/CommandLine.hpp"
 
-#include <algorithm>
-#include <array>
-#include <cstdio>
 #include <iostream>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace {
 
@@ -68,64 +61,19 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
-int Info(const std::string& path) {
-    const auto bytes = detail::ReadFile(path);
-    if (!bytes) return Fail(bytes.error());
-    const auto decoded = DecodeWav(*bytes);
-    if (!decoded) {
-        std::cerr << path << ": ";
-        return Fail(decoded.error());
-    }
-    const double peak = Peak(*decoded);
-    std::array<char, 64> seconds{};
-    std::snprintf(seconds.data(), seconds.size(), "%.3f", static_cast<double>(decoded->Frames()) / decoded->sampleRate);
-    std::array<char, 32> peakText{};
-    std::snprintf(peakText.data(), peakText.size(), "%.3f", peak);
-    std::cout << path << ": " << decoded->sampleRate << " Hz, " << decoded->bits << "-bit "
-              << (decoded->format == SampleFormat::Float ? "float" : "integer") << ", " << decoded->planes.size() << " ch, "
-              << decoded->Frames() << " frames (" << seconds.data() << " s), peak " << peakText.data() << '\n';
-    return 0;
-}
-
-// The arguments after "convert".
-int Convert(const std::span<const std::string> arguments) {
-    std::optional<std::string> source;
-    std::map<std::string, std::optional<std::string>, std::less<>> options{
-        {"--content", {}}, {"--id", {}}, {"--path", {}}, {"--catalog", {}}};
-    for (std::size_t index = 0; index < arguments.size(); ++index) {
-        const std::string& argument = arguments[index];
-        const auto option = options.find(argument);
-        if (option != options.end()) {
-            if (index + 1 >= arguments.size() || option->second || arguments[index + 1].starts_with("--")) {
-                return Usage(argument + " needs one value");
-            }
-            option->second = arguments[++index];
-        } else if (!source && !argument.starts_with("--")) {
-            source = argument;
-        } else {
-            return Usage("unexpected argument " + argument);
-        }
-    }
-    if (!source) return Usage("convert needs a source WAV");
-    for (const std::string_view required : {"--content", "--id", "--path"}) {
-        if (!options.find(required)->second) return Usage("convert needs " + std::string(required));
-    }
-    ExportRequest request;
-    request.sourcePath = *source;
-    request.contentRoot = *options["--content"];
-    request.id = *options["--id"];
-    request.path = *options["--path"];
-    request.catalog = options["--catalog"];
-    const auto exported = ExportSound(request);
-    if (!exported) return Fail(exported.error());
-    std::cout << request.sourcePath << " -> " << exported->outputPath << ": " << exported->sourceRate << " Hz "
-              << exported->sourceBits << "-bit " << exported->channels << " ch -> " << exported->outputRate
-              << " Hz 16-bit, " << exported->frames << " frames, saturated " << exported->saturated << '\n';
-    std::cout << (exported->added ? "added " : "updated ") << request.id << " in " << exported->catalog << '\n';
-    if (exported->previousPath) {
-        std::cout << "warning: " << *exported->previousPath
-                  << " is no longer registered; remove it if nothing else uses it\n";
-    }
+// A command: its words through the operation's parameters, then the call. Usage (2) when the words do not fit; the
+// operation's own error by ExitCode; its text on stdout.
+int Command(const std::string_view operation, const std::span<const std::string> words) {
+    const OperationTable table = MakeOperationTable();
+    const GYO::Engine::Shell::OperationInfo* info = table.Find(operation);
+    auto arguments = GYO::Engine::Shell::ArgumentsFromCommandLine(*info, words);
+    if (!arguments) return Usage(Base::Describe(arguments.error()));
+    // The commands read and write files only: the editor they are given is never shown.
+    Editor editor(PreviewPlayer(std::nullopt, nullptr));
+    auto called = table.CallText(editor, operation, *arguments);
+    if (!called) return Usage(Base::Describe(called.error()));
+    if (!*called) return Fail(called->error());
+    std::cout << (*called)->text;
     return 0;
 }
 
@@ -142,11 +90,9 @@ int Run(const std::span<const std::string> arguments) {
         std::cout << kHelp;
         return 0;
     }
-    if (command == "info") {
-        if (arguments.size() != 3) return Usage("info needs one source WAV");
-        return Info(arguments[2]);
+    if (const std::string_view operation = OperationForCommand(command); !operation.empty()) {
+        return Command(operation, arguments.subspan(2));
     }
-    if (command == "convert") return Convert(arguments.subspan(2));
     return Usage("unknown command " + std::string(command));
 }
 
