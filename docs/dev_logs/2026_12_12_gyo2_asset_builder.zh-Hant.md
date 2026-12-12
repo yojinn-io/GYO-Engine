@@ -133,7 +133,7 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - 兩處都只改測試，判定不變。
 - 第二次（`a248cf5c3`，[run 48987269175](https://github.com/yojinn-io/GYO-Engine/actions/runs/48987269175)）：三平台全過，CI gate success。
 - 第三次（`5c839d913`，修訂 3 之後，[run 48994795601](https://github.com/yojinn-io/GYO-Engine/actions/runs/48994795601)）：跑到一半時修訂 4 推上去、重新 dispatch，同一個 ref 的手動 run 互相取代，這次被取消，沒有結果。
-- 第四次（修訂 4 之後）：（待補）
+- 第四次（最後的 HEAD `d6abd6e54`，修訂 4 之後，[run 48998942229](https://github.com/yojinn-io/GYO-Engine/actions/runs/48998942229)）：三平台全過，CI gate success。
 
 ## Linux 完整重跑（D184）
 
@@ -141,6 +141,11 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - 經包裝程式 `limited_container_run.py`（證據目錄 `asset-builder/`）：`start` 依 `docker info` 的 CPU 與記憶體決定 seed 的並行數與一段的資源，沒有參數能壓低；主機同時在跑 #498 的 505 條（5 段、每段 2 CPU／4 GiB），主會話的條件是讓 `docker info` 回 4 CPU／8 GiB，於是 seed 並行 2、一段 2 CPU／4 GiB。送進容器的 `container_run.py` 是 repo 的原檔。`classify` 也經包裝程式。
 - 第一次開跑（`261aad56d`）在 seed 階段被我停掉並 `clean`：L1 的兩個失敗要改測試，HEAD 會變，舊 HEAD 的結果不能當合併前的重跑。
 - 第二次（`a248cf5c3`，同樣 61 條）：1 段、2 CPU／4 GiB，段起來後確認容器裡 `run_mutations.py` 在跑。`collect` 判 **VALID**，**61／61 killed**（asset_builder 33／33、audio_editor 27／27、r0b3 1／1），survived、wrong_failure、stale 都是 0，所以不需要 `classify`。跑完 `clean`，容器與 volume 都沒有殘留；主機上別的容器沒有碰。證據：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/asset-builder/`（`plan.json`、`run.json`、`summary.txt`、`seg0/`、`limited_container_run.py`；停掉那次的是 `plan-261aad56d.json`、`start-261aad56d-stopped.log`）。
+
+- 第三次（最後的 HEAD `d6abd6e54`，63 條：asset_builder 35、audio_editor 27、r0b3 1；和 #483 的 5 段並行，主會話排定）：條件同上（包裝程式 4 CPU／8 GiB，seed 2 個 job）。`a248cf5c3` 那次的檔移到 `asset-builder/a248cf5c3/`。
+  - **容器名的違規**：seed 容器沒有名字，主機上顯示成 Docker 自動取的 `vigilant_matsumoto`（主會話發現；我以 `docker inspect` 確認是我的：volume `gyo-mut-asset-builder-0`、label `gyo.mutation.name=asset-builder`、指令 `container_run.py seed`）。原因在 `container_run.py:392`：seed 以 `docker run --rm --label …` 起，沒有 `--name`（也沒有 `--cpus`、`--memory`；網路是 bridge，因為要 clone）；第 395 行量磁碟的短命容器同樣沒有名字。只有第 417 行的段有 `--name gyo-mut-<name>-<i>` 與 `--network none`。包裝程式只改 `docker info` 的回答，不是它漏的；物品編輯器那次的 seed 也一樣。違反「容器名一律 `gyo-` 開頭」，這次不中斷；轉主會話記進〈後續小事〉container_run 那一列。
+  - 段的實際資源（`docker inspect`）：2 CPU、4 GiB、`--network none`（只有一段，`start` 照「CPU − 2、記憶體 − 4 GiB」給，不是整個上限）。容器裡 `run_mutations.py` 確認在跑。
+  - 結果：`collect` 判 **VALID**，**63／63 killed**（asset_builder 35／35、audio_editor 27／27、r0b3 1／1），survived、wrong_failure、stale 都是 0，不需要 `classify`。`wait` 有 3 小時的整體上限，沒碰到。跑完 `clean`，容器與 volume 都沒有殘留；主機上 #483 的 `gyo-mut-ifr-*` 等別的容器沒有碰。證據：`asset-builder/`（`plan.json`、`run.json`、`summary.txt`、`seg0/`）。
 
 ## 修訂 3：路徑只照 `ContentPath`（2026-12-13）
 

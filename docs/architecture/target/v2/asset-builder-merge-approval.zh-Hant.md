@@ -1,6 +1,6 @@
 # 合併前核准：AssetBuilder AB-core（`v8-arch-gyo2-asset-builder`）
 
-更新：2026-12-12。**狀態：等使用者合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
+更新：2026-12-13。**狀態：等使用者合併前核准（最後的 HEAD `d6abd6e54`：L1 三平台過、Linux 完整重跑 63／63）。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
 
 要你看的有六件。
 
@@ -68,11 +68,11 @@
 
 `tests/common/mutation/README.md` 第 8 點的門檻：改的 Design Invariants 條數 × 5＝6 × 5＝30。
 
-- `tests/asset_builder/mutations.json` 33 個：從 audio_editor 搬來 11 個（判定不變），新增 22 個（第 1～7 步 19 個、審查後 3 個：`source-not-kept`、`no-groups-refused`、`sound-settings-outside`）。新增的在門檻內。
+- `tests/asset_builder/mutations.json` 35 個：從 audio_editor 搬來 11 個（判定不變），新增 25 個、撤 1 個。新增的是第 1～7 步 19 個、審查後 3 個（`source-not-kept`、`no-groups-refused`、`sound-settings-outside`）、修訂 3 的 1 個（`preview-mesh-unresolved`）、修訂 4 的 2 個（`clip-listed-twice`、`clip-listed-by-spelling`）；撤的是修訂 3 的 `document-path-form`。新增 25 個在門檻 30 內。
 - `tests/audio_editor/mutations.json` 38 個：審查後撤 1 個（`audio-editor-failure-writes-status`：`Editor` 沒有訊息了），加 1 個（`export-path-kept-on-failure`）。
-- 結果：全量重跑 asset_builder 30／33、audio_editor 38／38；沒殺的三個是目錄的寫法（期待的斷言、`replace` 跟著改名、案例名的逗號），改後 3／3 killed。判定都沒動（dev_log〈突變（第 8 步）〉）。
-- ~~Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。~~ **已被修訂 3、修訂 5 取代，不當合併的依據。** 修訂 5 改完後在最後的 HEAD 再跑一次（開跑前先問主會話排主機）：（待補）
-- 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）。修訂 3、修訂 4 之後的 Linux 完整重跑在最後的 HEAD 跑（下一行）。
+- 第 8 步的本機結果：全量重跑 asset_builder 30／33、audio_editor 38／38；沒殺的三個是目錄的寫法（期待的斷言、`replace` 跟著改名、案例名的逗號），改後 3／3 killed。判定都沒動（dev_log〈突變（第 8 步）〉）。
+- ~~Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。~~ **已被修訂 3、修訂 5 取代，不當合併的依據。** 最後的 HEAD `d6abd6e54` 再跑一次（主會話排主機，和 #483 並行）：63 條（asset_builder 35、audio_editor 27、r0b3 1），**VALID，63／63 killed**。
+- 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）；修訂 4 的見第 6 節。合併的依據是上面那條最後的 HEAD 的 Linux 完整重跑。
 
 ## 6. 修訂 4：對齊 T3 修訂 5（宣告第 17 節）
 
@@ -92,4 +92,4 @@ T3 修訂 5 已核准（HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`，gyo2 `c938a6
 
 - 本機 macOS arm64：`-DGYO_GAMES= "-DGYO_TOOLS=audio_editor;asset_builder"` 的 `ctest -R "audio_editor|asset_builder"` 5／5；`-DGYO_GAMES=object_fps_pvp -DGYO_TOOLS=asset_builder` 的 `gyo_asset_builder.alignment` 過；不選遊戲（AB-9）建置與測試過。
 - 設計審查 Opus／high、純淨 Code Review Fable／high：報告在主 checkout `build/evidence/v8-arch-gyo2-asset-builder/`。
-- L1 三平台：（待補）
+- L1 三平台：最後的 HEAD `d6abd6e54` 全過（[run 48998942229](https://github.com/yojinn-io/GYO-Engine/actions/runs/48998942229)）。第一次（`261aad56d`）的兩個失敗（測試碰平台、Windows 的 CRLF）已修，見 dev_log〈L1〉。
