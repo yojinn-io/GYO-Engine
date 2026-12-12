@@ -1,6 +1,6 @@
 # 事前宣告：Kernel SystemParam 打包（`v8-arch-gyo2-kernel-systemparam`）
 
-**修訂 1**（2026-12-12；修訂 0 的敵對式檢查的處理在第 13 節）。Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_cb825af5` 開出，回報主會話）。分支 `claude/gyo2-kernel-systemparam-cd60d5`，draft PR 開向 `gyo2`；宣告與之後的實作同一條功能線、同一張 PR。
+**修訂 1**（2026-12-12；修訂 0 的敵對式檢查的處理在第 13 節）。**2026-12-12 動工前核准**：Q1～Q4 全選 A，範圍就是修訂 1（`9025d942a`），估時 19 h（16～23）。純淨 Code Review 用 Fable／high（HANDOFF `v8-arch-gyo2-1212-approve-506-start`；決定寫在第 11 節）。Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_cb825af5` 開出，回報主會話）。分支 `claude/gyo2-kernel-systemparam-cd60d5`，draft PR 開向 `gyo2`；宣告與之後的實作同一條功能線、同一張 PR。
 
 **上段**（`agents/navigator.md`）：加 Kernel 的公開介面（System 參數的三種新形狀），碰 Design Invariants（DI-KS 1）與規格條文（spec S-2、S-3、B.4 第 5 點）。
 
@@ -297,6 +297,7 @@ Q2 選 A 或 B：**沒有既有判定被改**。`GYO_KERNEL_REJECT_TOO_MANY` 的
 | F-5 | `Query` 的 `With`／`Without` 不相交時不算衝突（Bevy 有，第 4.4 節） | 給使用者知悉、不排。要的話是 S-3 的另一次放寬，另開宣告 |
 | F-6 | `Local<T>` 依型別共用（spec B-12），Bevy 每個參數各一份；打包讓「重用的具名 struct 裡的 `Local<int>` 和頂層的 `Local<int>`」撞在一起更容易發生（T13 讓它看得見） | 第一次有產品 System 因此出錯時，開 Kernel 研究：要不要改成每個參數一份 |
 | F-7 | C++26 反射（P2996）可讓具名 struct 不必寫 `ParamFields`（Q1 選 A 時） | 專案的編譯器基線支援 P2996 時 |
+| F-8 | 重看 Q4 B：改 `MessageReader::Read` 的回傳型別，讓同一個 `ParamSet` 能讀寫同一種訊息。主會話已登記在〈後續小事〉「Kernel `ParamSet` 不能同時讀寫同一種訊息」（`rebuild-batch-plan.zh-Hant.md` 那一列，`gyo2` `b5d5085b7`），本卡不另寫 | 第一個需要在同一個 System 讀寫同一種訊息的產品出現時；或下次改 `Params.hpp` 的 `MessageReader` 時 |
 
 ---
 
@@ -315,6 +316,15 @@ Q2 選 A 或 B：**沒有既有判定被改**。`GYO_KERNEL_REJECT_TOO_MANY` 的
 ---
 
 ## 11. 要使用者定的（動工前核准時一起看）
+
+**決定（2026-12-12，HANDOFF `v8-arch-gyo2-1212-approve-506-start`）**：使用者原話是「Q1～Q4 全選 A，核准動工，下一件（這個地方的 code review 才是真的需要用 fable 的地方）」。
+
+- Q1＝A：aggregate＋`ParamFields`。
+- Q2＝A：頂層保留 16，打包內不另設上限。
+- Q3＝A：和 #498、#505 並行。
+- Q4＝A：`ParamSet` 的成員之間，不能一個讀 `M`、另一個寫 `M`。Q4 B 的重看登記在〈後續小事〉（F-8）。
+
+純淨 Code Review 依使用者強調用 Fable／high（第 12 節）。下面的表保留核准時的樣子。
 
 **Q1 具名 struct 怎麼宣告成員**（C++ 沒有 derive）
 
@@ -412,3 +422,4 @@ Q2 選 A 或 B：**沒有既有判定被改**。`GYO_KERNEL_REJECT_TOO_MANY` 的
 
 - 修訂 0（2026-12-12）：初稿。
 - 修訂 1（2026-12-12）：處理敵對式檢查（第 13 節）。加 P9、Q4、T14～T19；改 P5、P6、第 4.4、5.1～5.4、7.2、7.3、9.3、10、11、12 節；估時 18 h → 19 h。
+- 動工前核准（2026-12-12，`v8-arch-gyo2-1212-approve-506-start`）：Q1～Q4＝A；記錄在開頭、第 11 節，並在第 9.3 節加 F-8。內容不改。
