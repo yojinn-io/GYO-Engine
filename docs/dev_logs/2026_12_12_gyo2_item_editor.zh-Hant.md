@@ -300,3 +300,12 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - 這個巨集是 S8 寫進 DatabaseTests、S9 跟著搬過去的。S8 那次的 L1 被我取消，當時沒抓到。
   - 修法：拿掉巨集，`:` 那一例在各平台都只檢查「拒絕、`InvalidReference`」。
   - 教訓：推送前本機只跑了工具自己的測試。改成推送前跑完整的 `ctest -L "cpu|shader"`（這次本機 308 個全過）。
+- **L1 run 49013624294（head `18428935e`）**：
+  - 第一次跑，Linux、macOS 通過，Windows 失敗在 `ui.appearance`。
+  - 失敗的是 `AppearanceTests.cpp:408` 的 `author.Until(...)`：作者的外觀檔被改寫後，測試在時限內等不到重新載入被套用。
+  - 本卡沒有改 `engine/ui` 和檔案監看。最近 25 個失敗的 CI run 裡，只有這次掛在這個測試上。
+  - 只重跑 Windows 那個失敗的 job 就通過，CI gate success。判為偶發，已轉主會話。
+- **打包驗收 run 49013629738（head `18428935e`）**：toolchain、object_fps_pvp、object_connect 三平台的 job 全部 success（item_editor 的 `build/acceptance/item_editor/checks.json` 在 toolchain 的 job 裡跑）。
+- **還沒做**：
+  - Linux 完整重跑：主會話判等 E2 定案、T3 改完並 merge 之後再排。
+  - 合併前核准頁重寫：等 E2 那次 merge 之後，連最後的程式一起看。
