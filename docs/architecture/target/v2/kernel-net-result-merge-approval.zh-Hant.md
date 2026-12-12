@@ -43,9 +43,10 @@
 
 1. **`SkeletonTests.cpp` 的 `RecordsBothOrders` 那一案**：宣告第 7.2 節，動工前已同意。前後兩半一次改；新舊判定的 diff 在證據 `k2-changed-judgements.diff`。
 2. **`SpawnRejectTests.cpp` 的「despawn and spawn of one id」**：判定不改，只改案名（LIM-10 的實例），突變 `ks-s8-sync-despawn-vs-zone-c-insert-dropped` 的 `cases` 跟著改。
-3. **第 173 列的 5 條**：兩條 `td-adv-onremove-*` 的 `expect` 改成現在的值（`1/4`、`1/5`、`1/9`，基點就是，已重現）；`obs-unregistered-silent` 改 replace（不讀空指標）；`ks-diks15-code-without-text` 的 `expect` 兩種引號都收；`we-j12-fetch-side-effect` 不改（macOS 殺得到，gcc 在 Linux 完整重跑看）。
+3. **第 173 列的 5 條**：兩條 `td-adv-onremove-*` 的 `expect` 改成現在的值（`1/4`、`1/5`、`1/9`，基點就是，已重現）；`obs-unregistered-silent` 改 replace（不讀空指標）；`ks-diks15-code-without-text` 的 `expect` 兩種引號都收；`we-j12-fetch-side-effect` 的 `expect` 收 J-12 案例對稱的兩半（K5 在 gcc 容器重現：參數由右到左建構，停在 `Stamps<Mode>(1)->second == 3`；clang 由左到右，停在 Tag 那一半；守的都是「參數順序不改 stamp」）。
 4. **改了 `expect` 或 `cases` 的既有突變**：`sr-dropped-made-alive` 少了 J-55 range-insert 那半邊（新程式碰不到），交新增的 `net-dropped-spawn-begins-identity`；`ks-s8-sync-despawn-vs-zone-c-insert-dropped` 同一案、斷言從 `CPos` 換成 `Tag`。五點在證據 `k3-retired-and-changed.md`。
 5. **改寫的突變**：kernel 目錄 40 個、orchestration 目錄 2 個的 find 跟著新程式改寫，`expect` 命中原本的案例；其中 `we-j32-drop-recseq`、`sr-key-id-only`、`sr-allotter-collision-asserts` 三個的 `expect` 改成新的斷言字面（斷言的式子變了，命中的案例不變）。屬 `tests/common/mutation/README.md`「尋ねずに行い、事後に報告するもの」的範圍，列在 dev_log。
+6. **K5 的 Linux 完整重跑後改 `expect` 的 2 條**：`hf-recseq-constant`（斷言從第 3～5 步的 `insertKey` 搬到 `NetOf` 的 `key(walk[i - 1]) != key(walk[i])`，守的都是 F.1 鍵唯一；find／replace 不動）；`we-j12-fetch-side-effect`（第 3 點）。兩條在本機 clang killed，前者在 Linux gcc 經 run_mutations killed，後者在 gcc 容器的重現輸出比對到新的 expect（沒有再經 run_mutations 跑）。
 
 ---
 
@@ -66,7 +67,7 @@
   - 7（Restore 的發出順序）：`[net-e16-restore]` 守，列第 5 節。
   - 8（測試整潔）：標記編號的一處隨 N-3 改；其餘不改。
 - **L1**：K1＋K2 `43ef230b6` 三平台綠（run 48933720589）；審查修正後 `abe397c0c` 三平台綠（run 48946063213）。
-- **突變**：本機 kernel 76/76、審查後 4/4、orchestration 6/6、rollback 1/1。Linux 完整重跑（505 個）未跑：主機被別張卡佔著，排在後面。
+- **突變**：本機 kernel 76/76、審查後 4/4、orchestration 6/6、rollback 1/1。Linux 完整重跑（gcc 14，`7c0420ba3`，5 段，經 12 CPU／24 GiB 的包裝程式）：505 個裡 504 killed、survived 0、wrong_failure 1（`hf-recseq-constant`：K1 把鍵唯一的斷言搬進 `NetOf`，expect 還寫 `insertKey`，K3 改寫時漏了；改 expect）。`ddf1dc1c3` 在 Linux 再跑這條與第 173 列的 `we-j12-fetch-side-effect`：前者 killed，後者 wrong_failure 並已重現原因、改 expect（見第 3 節第 3 點）。第 173 列的另外 3 條與 `ks-diks15` 在 gcc 上都 killed。
 
 ## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）
 

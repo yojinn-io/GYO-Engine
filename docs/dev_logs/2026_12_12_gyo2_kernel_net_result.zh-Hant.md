@@ -90,4 +90,15 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 
 - 本機 macOS（arm64）：全部重建 0 error；ctest `-L cpu -R '^(kernel|authority|rollback|net|object_fps_pvp)\.'` 99/99；審查後的突變 4/4（`ks-s5-reject-read-after-rounds`、`net-cell-before-always`、`net-dropped-missing-not-counted`、`net-ghost-spawned`，證據 `k5-review-mutants.txt`）。
 - L1：`abe397c0c` 三平台綠（run 48946063213）。`22fb99b3a` 的 run 48943402441 被這一次取代（cancelled）。
-- Linux 完整重跑（D184 範圍 A）：`container_run.py plan --scope changed-files`，`b91ce04eb..abe397c0c` 505 個（kernel 417、authority 70、orchestration 6、rollback 1、trace 11）。**未跑**：主機上別張卡的容器在跑（先是 pr488，之後是同步差分卡的 6 段），排在它們之後。
+- Linux 完整重跑（D184 範圍 A）：主會話排在同步差分卡 #499 之後。`container_run.py plan --scope changed-files` 在 merge gyo2 後的 `7c0420ba3` 重做（base `65bcbc291`），505 個（kernel 417、authority 70、orchestration 6、rollback 1、trace 11），5 段、每段 2 CPU／4 GiB，seed 並行 10，seed 16 分鐘、段約 25 分鐘。結果 VALID：504 killed、survived 0、wrong_failure 1（`hf-recseq-constant`），證據主 checkout `build/evidence/kernel-net-result-full/`。
+
+### Linux 完整重跑
+
+- **包裝程式**：`container_run.py start` 照 `docker info` 把整台主機分給這次（主機 16 CPU、30.6 GiB），沒有資源上限的參數。主機同時有 AssetBuilder 卡在跑，主會話要求上限 12 CPU／24 GiB。照物品編輯器卡的做法，在 scratchpad 寫包裝程式 `capped_run.py`：import `container_run`，把 `docker info` 回的值換成 min(實際, 12 CPU／24 GiB)，`wait` 加整體 4 h 上限（逾時就 `docker stop` 全部段）。repo 的工具不改。plan、start、wait、collect、clean 都經它跑。
+- **開跑後的確認**：開跑 4 分鐘時逐段看：5 段都有 `run_mutations.py` 與建置程序，`/work/out` 在寫 log；第 0 段 4 分鐘做了 21 條、全殺。
+- **`hf-recseq-constant`（wrong_failure）**：本機重現，失敗在 `GYO_ASSERT failed: key(walk[i - 1]) != key(walk[i])`。K1 把第 3～5 步的 `insertKey` 唯一斷言換成 `NetOf` 的鍵唯一斷言，K3 改寫時只看了 find 在第 3～5 步的突變，這條的 find 在 hook 紀錄的 `recSeq`，漏了。expect 改成新斷言（守的都是 F.1），本機 killed。
+- **第 173 列在 gcc**：`ks-diks15-code-without-text`、`obs-unregistered-silent`、兩條 `td-adv-onremove-*` 都 killed。`we-j12-fetch-side-effect` 的 find 在 `Params.hpp`，不在這次的選取範圍，另外跑。
+- **單段再跑**：`ddf1dc1c3` 用 `--scope all --only-file` 跑 `hf-recseq-constant` 與 `we-j12-fetch-side-effect`：前者 killed，後者 wrong_failure。注意：只有 1 段時 `container_run` 把整個上限（10 CPU／20 GiB）給那一段，比主會話設想的大；當時 AssetBuilder 一段同時在跑。之後的單段跑要給 `--segments` 以外的上限，或包裝程式依段數另外壓。
+- **`we-j12-fetch-side-effect` 的原因**：run_mutations 不留輸出，在 gcc 容器（2 CPU／4 GiB，只建 `gyo_kernel_tests`）手動重現：J-12 案例停在 `world.Stamps<Mode>(1)->second == 3`（值 4）。突變讓 `ResMut` 建構時多加一次 stamp；這個案例兩個 System 的參數順序相反，gcc 由右到左建構參數，壞在 `QueryThenRes` 的 Mode，clang 由左到右，壞在 `ResThenQuery` 的 Tag。兩個 CHECK 是案例對稱的兩半，expect 改成兩半都收。本機 clang killed；gcc 拿重現輸出比對新的 expect 命中，沒有再經 run_mutations 跑。證據 `k5-j12-gcc-repro.txt`。
+- 都 `clean` 過；主機上這張卡沒有留下容器或 volume。
+- 證據（主 checkout `build/evidence/v8-arch-gyo2-kernel-net-result/`）：`k5-design-review-opus.md`、`k5-pure-code-review-fable.md`（兩份審查的原文）、`k5-linux-full-summary.txt`、`k5-linux-two-summary.txt`、`k5-j12-gcc-repro.txt`、`k5-review-mutants.txt`。
