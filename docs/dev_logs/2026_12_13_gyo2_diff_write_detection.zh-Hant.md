@@ -125,3 +125,15 @@ Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39b
 
 - 設計審查的 nit 3（hook 拿掉後面 id 的 `T`），實作時該由「不靠隱含前提解參考」抓到：沒抓到，審查抓到。
 - 純淨審查的 1 是宣告就選好的行為，審查從 Bevy 的對照提出代價：這正是純淨審查要的（不讀文件，只看程式）。
+
+## L1 第一輪與修正
+
+- `22aba45a3` 手動觸發 L1（run 49014522590）：macos-arm64 綠；兩個失敗都是 K1 造成的。
+- **windows-x64**：MSVC 編不過 `World.cpp` 的 `kind.before.emplace(target, Kind::Before{...})`（lambda 裡用區域類別的巢狀型別，C2760／C3878）。`Before` 移到 `Kind` 外，改名 `TargetBefore`，行為不變（`d30ec04f8`）。
+- **linux-x64**：測試全過，警告閘擋下新的 GCC 14 `-Wmaybe-uninitialized`（`engine/modules/ui/include/engine/ui/UiTypes.hpp:58`，基準 0）。同一次建置裡基準上原有的三條（`shared_ptr_base.h`、`stl_vector.h`、`RenderCommands.hpp`）都是 0。
+  - 主會話判用 Linux 主機重現（容器 `gyo-dwd-gcc-probe`，`--rm`、2 CPU／4 GiB、L1 的 toolchain 映像、git archive＋docker cp、不 bind mount；只建 `WorldUiModule.cpp.o`；用完已刪）。
+  - 結果（證據 `gcc-maybe-uninit-probe.md`）：K1 前的樹 0 條；K1 後 1 條。GCC 指的是 `Column<T>::Put` 建新格的暫存 `Cell<UiRootState>`，讀的是它 `optional<UiFailure>` 的搬移。改 `Cell` 的欄位順序、拿掉預設值、建完再設號、先建具名格：都還是 1 條。不建暫存格、在 vector 裡就地建構：0 條。
+  - 主會話判（選項 1 的變形）：給 `EntityStore::InsertEntity` 加就地建構的 overload，不另取名，契約不改。實作：`InsertEntity(column, id, args...)` 用 `id` 找位置、留唯一性 assert、`emplace`、再 assert 鍵等於 `id`；收 `T value` 的版本委派給它；`Put` 用 `InsertEntity(cells, id, id, stamp, stamp, std::move(value), ++writeSeq)`（聚合以括號就地建構）。
+  - 測試：`EntityStoreTests.cpp` 加一案（就地建構的位置與鍵、重複的鍵 assert、鍵不符 assert）。
+  - 突變：`es-row2-insert-appends`、`we-seq-put-new-zero` 的 find 改寫；新增 `es-row7-insert-in-place-key-unchecked`。GCC_FIX_RESULT
+- 規則對照：L1 該抓到、也抓到了。本機只有 Clang，GCC 的警告與 MSVC 的語法只有 L1 看得到；K1 之後到 R 都沒觸發 L1（draft 推送不跑），所以晚了三個 commit 才發現。下次動 Kernel 的批，第一個 commit 就手動觸發 L1。

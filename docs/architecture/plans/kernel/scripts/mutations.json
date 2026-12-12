@@ -9399,14 +9399,14 @@
     },
     {
       "id": "we-seq-put-new-zero",
-      "what": "W-11: a new cell starts at write number 0 instead of the column's next: a cell taken off and put back shows a number kept before (v8-arch-gyo2-diff-write-detection declaration section 6; the second adversarial check B1)",
+      "what": "W-11: a new cell starts at write number 0 instead of the column's next: a cell taken off and put back shows a number kept before (v8-arch-gyo2-diff-write-detection declaration section 6; the second adversarial check B1) (find rewritten when Put moved to the in-place InsertEntity, L1 GCC warning)",
       "guards": [
         "kernel spec W-11",
         "kernel DI-KS 39"
       ],
       "file": "engine/ecs/kernel/include/engine/kernel/detail/Storage.hpp",
-      "find": ".written = ++writeSeq});",
-      "replace": ".written = 0});",
+      "find": "std::move(value), ++writeSeq);",
+      "replace": "std::move(value), 0);",
       "target": "gyo_kernel_tests",
       "cases": "W-11:*",
       "expect": "\\[we\\-seq\\-put\\]"

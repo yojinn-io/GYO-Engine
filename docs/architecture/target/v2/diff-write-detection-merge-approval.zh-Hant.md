@@ -1,6 +1,6 @@
 # 合併前核准：同步差分的直接寫偵測（`v8-arch-gyo2-diff-write-detection`）
 
-更新：2026-12-13。**狀態：K1、N1、R 完成（審查、修正一輪）；L1 與 Linux 範圍 A 的完整重跑還沒跑（主機排隊中）。合併要使用者另外說「合併」。本卡含 #499：#499 與本卡一起重看、一起合併。**
+更新：2026-12-13。**狀態：K1、N1、R 完成（審查、修正一輪）；等 #499 重看（P1、P2）。Linux 範圍 A 的完整重跑排在 #499 重看與其修正之後。合併要使用者另外說「合併」。本卡含 #499：#499 與本卡一起重看、一起合併。**
 
 宣告：[diff-write-detection-declaration.zh-Hant.md](diff-write-detection-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13 選 Q1＝A，原話「照建議」，HANDOFF `v8-arch-gyo2-1213-diff-write-q1-a`）。dev_log：[2026_12_13_gyo2_diff_write_detection.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_diff_write_detection.zh-Hant.md)。PR：yojinn-io/GYO-Engine#510（draft，base `gyo2`，含 #499 的分支 `fd4d2518c`）。
 
@@ -30,15 +30,18 @@
 | D-3 | 第 6 節：net 突變 `sd-entry-stamp-only`、`sd-check-stamp-only` | 不立；改立 `sd-same-call-write-missed`（Kernel 只在戳記變時給新號，等於兩邊都退回比戳記；只跑 T22，被殺）。Kernel 端同一改法另列 `we-seq-per-stamp` | 入口在 `Diff.hpp`、驗證在 `Replication.hpp`；只改一邊就變成兩邊比不同的號碼，T1 在任何 T22 案例之前就殺掉，證明不了 T22 抓得到同一次呼叫裡的寫。設計審查判理由成立 |
 | D-4 | 第 6 節：`sd-entry-after-before-get`（`after` 在 `Get()` 之前讀） | `sd-entry-before-after-get`（`before` 在 `Get()` 之後讀） | 兩半都由 T1 殺，強度相同。設計審查 nit 1 指出 id 和改法不一致，改名對齊 |
 | D-5 | 第 5 節：T14 直接建 `Cell` 的兩處改指定初始化 | 改成「每個值一欄、從欄建 `Mut`」，別人寫用 `Detail::MarkWritten` 模擬；N1 加「同一個戳記裡別人寫、只有比序號看得出」一段 | `Mut` 的建構子要一欄（取號用），只改 `Cell` 的初始化編不過 |
+| D-7 | （宣告沒有碰 EntityStore） | `EntityStore::InsertEntity` 加一個就地建構的 overload（`InsertEntity(column, id, args...)`：用 `id` 找位置、唯一性 assert 照舊、`emplace` 之後 assert 鍵等於 `id`），原本收 `T value` 的版本委派給它；`Column<T>::Put` 建新格改用它 | L1（run 49014522590）linux-x64 的警告閘：K1 之後 GCC 14 在 `UiTypes.hpp:58` 報 `-Wmaybe-uninitialized`（`Put` 的暫存 `Cell<UiRootState>` 搬移時讀 `optional<UiFailure>`），判讀是誤報。Linux 主機 gcc-14 的最小對照：K1 前 0 條、K1 後 1 條；改 `Cell` 欄位順序、先建具名格等 4 種寫法仍 1 條；不建暫存格、就地建構 0 條（證據 `build/evidence/v8-arch-gyo2-diff-write-detection/gcc-maybe-uninit-probe.md`）。**主會話判**：從程式端避開，做成 `InsertEntity` 的 overload，入口不變，`EntityColumns.hpp` 頭與 `entity-store.md` 的契約（成員只經 `InsertEntity`、`EraseEntity` 變動）不改；EntityStore 是 Kernel 底下的儲存細節，不是作者面的公開介面。附帶：每個新格少搬一次 `T` |
+| D-8 | — | `World.cpp` 關係目標的原值從 `Kind::Before` 移到 `Kind` 外的 `TargetBefore` | L1 windows-x64：MSVC 把 lambda 裡的 `Kind::Before{...}`（區域類別的巢狀型別）判成語法錯誤。只改型別的位置，行為不變 |
 | D-6 | 第 7 節／Q2：`we-j12-fetch-side-effect` 由本卡處理 | 本卡不改，等 #498 合併後 merge 進來 | #498 在 `34b12ae0d` 做了同一件事（expect 收 J-12 的兩半，gcc 由右往左建構參數），寫法和本卡的一字不差。主會話轉來後撤回，避免衝突 |
 
 ---
 
 ## 3. 判定的變更
 
-既有測試的判定都沒有改。
+既有測試的判定都沒有改。EntityStore 的測試加一案（就地建構：位置、鍵、重複的鍵與鍵不符都 assert），既有的不動。
 
 - T14：K1 只改建 `Mut` 的寫法，原本的斷言不變；N1 在後面加一段新斷言。
+- L1 修正（D-7）後 find 對不上而改寫的：`es-row2-insert-appends`（插入搬到就地建構的 overload；`expect` 加上新案例的名字）、`we-seq-put-new-zero`；新增 `es-row7-insert-in-place-key-unchecked`。
 - 既有突變 find 對不上而改寫的：Kernel 5 個（`we-w11-mut-no-mark`、`ns-modify-no-changed`、`kr-after-initial`、`kr-after-onadd`、`kr-net-stamp-not-restored`）、net 3 個（`sd-record-direct-write`、`sd-entry-refused-first`、`sd-check-direct-write`）。replace 的意思、`cases`、`expect` 都不變。屬 `tests/common/mutation/README.md`「尋ねずに行い、事後に報告するもの」。
 
 ---
@@ -58,8 +61,11 @@
   - K1 後、N1 後、R 修正後各跑一次 `core` preset 的 cpu／shader ctest：297/297。
   - `net.diff` 31/31。T22a～f 先在 K1 的程式上跑：6 案 5 敗，只有對照組 T22d 過。
   - 突變：Kernel 14＋1、net 5，全 killed；R 修正後受影響的 4 條重跑，4/4 killed。
-- **L1**：還沒跑（draft）。
-- **Linux 範圍 A 的完整重跑**：還沒跑，主機排隊中（主會話安排）。
+- **L1**：`22aba45a3`（run 49014522590）macos-arm64 綠；linux-x64 測試全過但警告閘擋（D-7）；windows-x64 編譯失敗（D-8）。修正後重跑 L1_NEXT。
+- **Linux 範圍 A 的完整重跑**：還沒跑。
+  - 範圍：changed-files，base＝merge-base `bac19181a`（gyo2）、head `22aba45a3`，含 #499 的改動：935 條（Kernel 348、net 160、orchestration 14、object_fps_pvp 412、performance_overlay 1；plan 在證據 `dwd-full-plan/`）。
+  - 主會話判全跑、不重用 #499（`8ddc70d3d`）那次的結果：可重用的只有 object_fps_pvp 220 條，K1 改的是 Kernel 寫入的語意，「file 沒改」證明不了測試結果不變。估時 6 段約 11.8 h（以 #499 那次為樣本）。
+  - 開跑時機：#499 重看（P1 codec 對 `ApplyDiff` 透明、P2 `ApplyDiff` 兩端算出相同結果）→ 需要的修正 → L1 → 才跑。P1、P2 若做成機制會再改 `Diff.hpp`／`Replication.hpp`。
 
 ---
 

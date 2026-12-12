@@ -162,8 +162,8 @@ public:
             MarkWritten(*this, *cell, stamp);
             return false;
         }
-        Engine::EntityStore::InsertEntity(
-            cells, Cell<T>{.id = id, .added = stamp, .changed = stamp, .value = std::move(value), .written = ++writeSeq});
+        // Made in place (Cell's members in order): no Cell is made and then moved in.
+        Engine::EntityStore::InsertEntity(cells, id, id, stamp, stamp, std::move(value), ++writeSeq);
         ++epoch;
         return true;
     }
