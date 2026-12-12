@@ -1,6 +1,6 @@
 # 事前宣告：同步差分的直接寫偵測（補 RC-NT15）（`v8-arch-gyo2-diff-write-detection`）
 
-更新：2026-12-13（主會話判定 Q2 與實作基礎，Q1 等使用者：`v8-arch-gyo2-1213-main-judged-order`）；2026-12-13（修訂 2：每格寫入數改成每欄單調的寫入序號）；2026-12-13（修訂 1：推薦從 C 改成 B′）；2026-12-13（初版）。Owner：net Module 與 Kernel（GYO2 主會話開出的任務卡 local_39bc50d4）。**狀態：等使用者定 Q1（動工前核准）。Q2 與實作基礎已由主會話判定（第 10 節）。Q1 定之前不動程式。**作者 Opus 5.5／high（上段：Kernel 的變更偵測與資料模型、net 的公開介面、同步差分的保證）。
+更新：2026-12-13（使用者定 Q1＝A，動工前核准：`v8-arch-gyo2-1213-diff-write-q1-a`）；2026-12-13（主會話判定 Q2 與實作基礎：`v8-arch-gyo2-1213-main-judged-order`）；2026-12-13（修訂 2：每格寫入數改成每欄單調的寫入序號）；2026-12-13（修訂 1：推薦從 C 改成 B′）；2026-12-13（初版）。Owner：net Module 與 Kernel（GYO2 主會話開出的任務卡 local_39bc50d4）。**狀態：動工前核准（2026-12-13）。Q1＝A（使用者 side chat「照建議」，`v8-arch-gyo2-1213-diff-write-q1-a`）；Q2 與實作基礎由主會話判定（第 10 節）。實作中：K1 → N1 → R。**作者 Opus 5.5／high（上段：Kernel 的變更偵測與資料模型、net 的公開介面、同步差分的保證）。
 
 - 開卡：使用者 2026-12-13 side chat「開卡」、主會話「開偵測卡」（HANDOFF `v8-arch-gyo2-1213-diff-write-detection-card`）；brief 更正（主會話同日轉：#499 暫不合併、宣告核准後不動工；Fable 停用）。
 - 研究頁：`docs/architecture/target/v2/research/diff-write-detection-research.zh-Hant.md`（同一個 PR）。本份引用寫「研究 §N」。
@@ -238,7 +238,7 @@ net 照 replicon 的 `record`／`diffs_after`（`src/shared/replication/diff.rs:
 
 ## 10. 要使用者決定的事
 
-**Q1 做法**（研究 §4、§6）——**等使用者定**
+**Q1 做法**（研究 §4、§6）——**使用者定 A：B′ 寫入序號**（2026-12-13 side chat「照建議」，`-1213-diff-write-q1-a`）
 - **B′ 寫入序號**：Kernel 每欄一個 u64 計數器、每格記最後一次寫的號碼，所有元件。偵測準確、拿掉又加回也對、無回繞；所有元件每格多 8 bytes；入口之後經非 const `Mut` 讀算寫（第 2.3 節）。**推薦。**
 - **B′ 每格寫入數**（修訂 1 的寫法）：每格一個從 0 起的 u32。元件拿掉又加回、同戳記時會撞上（修訂 2 的 B1），要另寫限界。**不推薦。**
 - **B′-選**：寫入序號只對宣告的元件開。成本只在 diff 型；作者每個 diff 型元件多寫一行，Kernel 依型別換版面。約多 2 h。
