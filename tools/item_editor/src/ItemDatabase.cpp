@@ -5,6 +5,7 @@
 
 #include "FileAccess.hpp"
 
+#include "engine/asset/ContentPath.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -13,6 +14,7 @@
 namespace item_editor {
 namespace {
 
+namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
@@ -24,48 +26,68 @@ Error NoField(const std::string_view field) {
     return Error::Make(ErrorCode::UnknownField, "no field of that name", std::string(field));
 }
 
-// Every weapon through convert; the first error stops it.
+// Every weapon (the one field that names a file) through convert, which gives the other form of the path or nothing;
+// the first it cannot convert is InvalidReference, named by the record.
 template <class Convert>
 Result<std::vector<ItemFields>> WithWeapons(std::vector<ItemFields> items, Convert&& convert) {
     for (ItemFields& fields : items) {
         if (!fields.weapon) continue;
-        auto converted = convert(*fields.weapon);
-        if (!converted) return Base::Err(std::move(converted).error());
+        std::optional<std::string> converted = convert(*fields.weapon);
+        if (!converted) {
+            return Base::Err(Error::Make(ErrorCode::InvalidReference, "the weapon names no file under the content root",
+                                         fields.id + ".weapon: " + *fields.weapon));
+        }
         fields.weapon = std::move(converted).value();
     }
     return items;
 }
 
-// Whether the path names a file of this machine as it stands (a root, a drive or a share), not one relative to a
-// document.
-bool IsAbsolute(const std::string_view path) noexcept {
-    const bool drive = path.size() >= 2 && path[1] == ':';
-    return drive || path.starts_with('/') || path.starts_with('\\');
-}
-
 } // namespace
 
-Result<ItemDatabase> ItemDatabase::Open(const std::string& path) {
+Result<ItemDatabase> ItemDatabase::Open(std::string contentRoot, const std::string_view file) {
+    auto path = ContentPathOf(contentRoot, file);
+    if (!path) return Base::Err(std::move(path).error());
+    ItemDatabase database(std::move(contentRoot));
+    database.path_ = std::move(path).value();
     const auto placed = [&](Error error) {
-        error.detail = path + ": " + error.detail;
+        error.detail = database.path_ + ": " + error.detail;
         return Base::Err(std::move(error));
     };
-    auto stamp = detail::StampOf(path);
+    const std::string opened = database.File();
+    auto stamp = detail::StampOf(opened);
     if (!stamp) return Base::Err(std::move(stamp).error());
-    auto text = detail::ReadText(path);
+    auto text = detail::ReadText(opened);
     if (!text) return Base::Err(std::move(text).error());
     auto items = ParseItemDocument(*text);
     if (!items) return placed(std::move(items).error());
-    auto absolute = WithWeapons(std::move(items).value(),
-                                [&](const std::string& reference) { return ResolveReference(path, reference); });
-    if (!absolute) return placed(std::move(absolute).error());
-    ItemDatabase database;
-    database.path_ = path;
+    auto held = WithWeapons(std::move(items).value(), [&](const std::string& reference) {
+        return Asset::ResolveReferencePath(database.path_, reference);
+    });
+    if (!held) return placed(std::move(held).error());
     database.stamp_ = *stamp;
-    database.saved_ = *absolute;
-    database.states_ = {std::move(absolute).value()};
+    database.saved_ = *held;
+    database.states_ = {std::move(held).value()};
     database.Refresh();
     return database;
+}
+
+std::string ItemDatabase::File() const {
+    return path_.empty() ? std::string() : Asset::JoinContentRoot(root_, path_);
+}
+
+Result<std::string> ItemDatabase::Text() const {
+    if (path_.empty()) {
+        return Base::Err(Error::Make(ErrorCode::InvalidDocument, "the database has no file yet", "save it to a path"));
+    }
+    return TextAt(path_);
+}
+
+Result<std::string> ItemDatabase::TextAt(const std::string_view documentPath) const {
+    auto references = WithWeapons(Now(), [&](const std::string& weapon) {
+        return Asset::ReferencePathTo(documentPath, weapon);
+    });
+    if (!references) return Base::Err(std::move(references).error());
+    return ItemDocumentText(*references);
 }
 
 const ItemFields* ItemDatabase::Find(const std::string_view id) const noexcept {
@@ -85,7 +107,7 @@ void ItemDatabase::Refresh() {
     missing_.clear();
     for (const ItemFields& fields : Now()) {
         if (!fields.weapon) continue;
-        const auto there = detail::Exists(*fields.weapon);
+        const auto there = detail::Exists(Asset::JoinContentRoot(root_, *fields.weapon));
         if (!there || !*there) missing_.push_back(MissingFile{fields.id, *fields.weapon});
     }
 }
@@ -106,14 +128,7 @@ Result<bool> ItemDatabase::Set(const std::string_view id, const std::string_view
     ItemFields after = *current;
     if (auto set = SetField(after, info->field, value); !set) return Base::Err(std::move(set).error());
     if (info->field == Field::Weapon && after.weapon) {
-        Result<std::string> held = Base::Err(Error::Make(ErrorCode::InvalidReference,
-                                                         "a relative path names a file only once the database has a file",
-                                                         *after.weapon));
-        if (IsAbsolute(*after.weapon)) {
-            held = NormalPath(*after.weapon);
-        } else if (!path_.empty()) {
-            held = ResolveReference(path_, *after.weapon);
-        }
+        auto held = ContentPathOf(root_, *after.weapon);
         if (!held) return Base::Err(std::move(held).error());
         after.weapon = std::move(held).value();
     }
@@ -217,24 +232,29 @@ Result<void> ItemDatabase::Save() {
     if (path_.empty()) {
         return Base::Err(Error::Make(ErrorCode::InvalidDocument, "the database has no file yet", "save it to a path"));
     }
-    auto now = detail::StampOf(path_);
+    auto now = detail::StampOf(File());
     if (!now) return Base::Err(std::move(now).error());
     if (*now != stamp_) {
         return Base::Err(Error::Make(ErrorCode::ChangedOnDisk, "the file changed since it was opened or saved", path_));
     }
-    return SaveAs(path_);
+    return Write(path_);
 }
 
-Result<void> ItemDatabase::SaveAs(const std::string& path) {
-    auto relative = WithWeapons(Now(), [&](const std::string& file) { return ReferenceTo(path, file); });
-    if (!relative) return Base::Err(std::move(relative).error());
-    auto text = ItemDocumentText(*relative);
+Result<void> ItemDatabase::SaveAs(const std::string_view file) {
+    auto path = ContentPathOf(root_, file);
+    if (!path) return Base::Err(std::move(path).error());
+    return Write(*path);
+}
+
+Result<void> ItemDatabase::Write(const std::string& path) {
+    auto text = TextAt(path);
     if (!text) return Base::Err(std::move(text).error());
-    if (auto written = detail::WriteTextReplacing(path, *text); !written) return Base::Err(std::move(written).error());
+    const std::string file = Asset::JoinContentRoot(root_, path);
+    if (auto written = detail::WriteTextReplacing(file, *text); !written) return Base::Err(std::move(written).error());
     // The file is written: it is the database's file from here, whether its stamp reads or not.
     path_ = path;
     saved_ = Now();
-    auto stamp = detail::StampOf(path);
+    auto stamp = detail::StampOf(file);
     if (!stamp) return Base::Err(std::move(stamp).error());
     stamp_ = *stamp;
     return {};

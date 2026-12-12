@@ -21,6 +21,7 @@ inline constexpr std::string_view kRoundtrip = "item.roundtrip";
 inline constexpr std::string_view kFileSet = "item.file_set";
 inline constexpr std::string_view kFileAdd = "item.file_add";
 inline constexpr std::string_view kFileRemove = "item.file_remove";
+inline constexpr std::string_view kContentRoot = "item.content_root";
 inline constexpr std::string_view kOpen = "item.open";
 inline constexpr std::string_view kNew = "item.new";
 inline constexpr std::string_view kSave = "item.save";
@@ -37,6 +38,7 @@ inline constexpr std::string_view kInspect = "item.inspect";
 } // namespace op
 namespace key {
 inline constexpr std::string_view kDocument = "document";
+inline constexpr std::string_view kContent = "content";
 inline constexpr std::string_view kPath = "path";
 inline constexpr std::string_view kId = "id";
 inline constexpr std::string_view kFrom = "from";
@@ -48,11 +50,12 @@ inline constexpr std::string_view kElement = "element";
 } // namespace key
 
 // On files, for the command line: item.info, item.roundtrip (only read), item.file_set, item.file_add,
-// item.file_remove (open a document, make one change, save it). On the database: item.open, item.new, item.save,
-// item.add, item.remove, item.move, item.set, item.insert_element, item.remove_element, item.move_element, item.undo,
-// item.redo, item.inspect. A value is given as JSON text ("90", "\"釘\"", "[0.2, 0.1, 0.1]", "null"). item.roundtrip
-// is refused as InvalidDocument when the text does not come back. Reply::text is for people; Reply::data a JSON
-// object.
+// item.file_remove (open a document, make one change, save it), each given the content root. On the database:
+// item.content_root, item.open, item.new, item.save, item.add, item.remove, item.move, item.set, item.insert_element,
+// item.remove_element, item.move_element, item.undo, item.redo, item.inspect. A value is given as JSON text ("90",
+// "\"釘\"", "[0.2, 0.1, 0.1]", "null"). Paths given to an operation are paths of this machine under the content root.
+// item.roundtrip is refused as InvalidDocument when the text does not come back (a weapon is written back as
+// Asset::ReferencePathTo writes it). Reply::text is for people; Reply::data a JSON object.
 void AddOperations(OperationTable& table);
 
 // The table with every operation.

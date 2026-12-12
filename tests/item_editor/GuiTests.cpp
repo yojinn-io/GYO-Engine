@@ -39,7 +39,8 @@ namespace R = GYO::Engine::Render;
 namespace RW = GYO::Engine::RenderWorld;
 namespace W = GYO::Engine::Window;
 
-const std::string kDocument = std::string(GYO_ITEM_EDITOR_FIXTURES) + "/shipped/items/items.item_db.json";
+const std::string kContentRoot = std::string(GYO_ITEM_EDITOR_FIXTURES) + "/shipped";
+const std::string kDocument = kContentRoot + "/items/items.item_db.json";
 
 int closesToSend = 0;
 std::size_t uiVertices = 0; // the last frame's vertices drawn with Dear ImGui's atlas
@@ -77,9 +78,9 @@ K::SystemOptions At(std::string name, const std::string_view stage, std::vector<
     return options;
 }
 
-std::unique_ptr<O::Product> Make(const std::string& file) {
+std::unique_ptr<O::Product> Make(const std::string& contentRoot, const std::string& file) {
     closesToSend = 0;
-    O::ProductDescription description = item_editor::DescribeEditor(file, false);
+    O::ProductDescription description = item_editor::DescribeEditor(contentRoot, file, false);
     REQUIRE(description.worlds.size() == 2);
     O::WorldDescription& document = description.worlds[0];
     REQUIRE(document.name == GYO::Plugins::ImguiToolWindow::kDocumentWorld);
@@ -130,11 +131,11 @@ bool Closing(O::Product& product) { return product.World("Document").GetWorld().
 } // namespace
 
 TEST_CASE("The editor's window draws a document's records on its 2D camera") {
-    auto empty = Make({});
+    auto empty = Make({}, {});
     Frames(*empty, 3);
     REQUIRE(uiPasses == 1);
     const std::size_t nothing = uiVertices;
-    auto product = Make(kDocument);
+    auto product = Make(kContentRoot, kDocument);
     Frames(*product, 3);
     CHECK(uiPasses == 1);
     // The five records' list and the first record's fields are drawn over the empty window.
@@ -145,7 +146,7 @@ TEST_CASE("The editor's window draws a document's records on its 2D camera") {
 TEST_CASE("A close request closes the window when nothing is unsaved") {
     for (const std::string& file : {std::string(), kDocument}) {
         CAPTURE(file);
-        auto product = Make(file);
+        auto product = Make(kContentRoot, file);
         Frames(*product, 2);
         closesToSend = 1;
         Frames(*product, 1);
@@ -154,7 +155,7 @@ TEST_CASE("A close request closes the window when nothing is unsaved") {
 }
 
 TEST_CASE("A close request with changes not saved asks instead of closing") {
-    auto product = Make(kDocument);
+    auto product = Make(kContentRoot, kDocument);
     Frames(*product, 2);
     item_editor::ItemDatabase* database = item_editor::gui::DatabaseOf(product->World("Document").GetWorld());
     REQUIRE(database != nullptr);
@@ -181,9 +182,11 @@ TEST_CASE("A document that does not open is drawn without a Programmer Error") {
         file << "{\"schema\": \"gyo.item_db\", \"version\": 2, \"items\": []}";
         REQUIRE(file.good());
     }
-    for (const std::string& file : {bad, (work / "none.item_db.json").string()}) {
+    // Refused as a document, as no file, and as a file outside the content root.
+    for (const auto& [root, file] : {std::pair{work.string(), bad}, std::pair{work.string(), (work / "none.item_db.json").string()},
+                                     std::pair{kContentRoot, bad}}) {
         CAPTURE(file);
-        auto product = Make(file);
+        auto product = Make(root, file);
         Frames(*product, 3);
         CHECK(uiPasses == 1);
         CHECK_FALSE(Closing(*product));

@@ -13,10 +13,10 @@
 
 namespace item_editor {
 
-int RunEditorWindow(const std::string& file) {
+int RunEditorWindow(const std::string& contentRoot, const std::string& file) {
     namespace Base = GYO::Engine::Base;
     namespace O = GYO::Engine::Orchestration;
-    auto built = O::Product::Build(DescribeEditor(file, true), O::MakeRegisteredUnits());
+    auto built = O::Product::Build(DescribeEditor(contentRoot, file, true), O::MakeRegisteredUnits());
     if (!built) {
         const O::ProductStartupReport& report = built.error();
         std::string text = "the editor did not start: " + report.message + (report.detail.empty() ? "" : "\n" + report.detail);

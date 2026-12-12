@@ -35,8 +35,8 @@ inline constexpr std::string_view kFormat = "gyo.item_db";
 inline constexpr std::uint64_t kVersion = 1;
 
 // The rules a document keeps on its own (no file is opened): every id not empty and one record each, every value of
-// its field's form (SetField), the weapon a relative reference (CheckReference). InvalidDocument naming the first value
-// that breaks one, as items[2].color, or InvalidReference for a path.
+// its field's form (SetField). InvalidDocument naming the first value that breaks one, as items[2].color. A weapon's
+// reference is the database's to resolve: it means a file only against the document's content path (ItemDatabase).
 [[nodiscard]] Result<void> CheckItemDocument(std::span<const ItemFields> items);
 
 // The text of version 1: Json::Writer's two-space indentation, a record's members in the order of Fields() after its

@@ -1,7 +1,5 @@
 #include "item_editor/ItemDocument.hpp"
 
-#include "item_editor/References.hpp"
-
 #include "engine/json/Writer.hpp"
 
 #include <algorithm>
@@ -24,12 +22,6 @@ std::string At(const std::size_t index) {
 
 std::string At(const std::size_t index, const std::string_view member) {
     return At(index) + "." + std::string(member);
-}
-
-// A record's weapon refused by CheckReference, with where it is in the document put before its detail (the path).
-Error PlacedWeapon(Error error, const std::size_t index) {
-    error.detail = At(index, "weapon") + ": " + error.detail;
-    return error;
 }
 
 Result<ItemFields> ReadRecord(const Json::Value value, const std::size_t index) {
@@ -73,9 +65,6 @@ Result<void> CheckItemDocument(const std::span<const ItemFields> items) {
             if (auto checked = CheckField(fields, info.field); !checked) {
                 return Base::Err(Invalid(checked.error().message, At(index, checked.error().detail)));
             }
-        }
-        if (fields.weapon) {
-            if (auto checked = CheckReference(*fields.weapon); !checked) return Base::Err(PlacedWeapon(std::move(checked).error(), index));
         }
     }
     return {};

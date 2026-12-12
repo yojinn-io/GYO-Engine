@@ -220,8 +220,58 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 打包：PR 貼 `package` label，run 48977131065 全部 job 成功。toolchain 三平台（linux-x64、windows-x64、macos-arm64）的包都裝了 `gyo_item_editor`，驗收 `item_editor.help`／`info`／`roundtrip` 退出碼 0，`roundtrip` 逐位元組相同（Windows 也是：`.gitattributes` 讓取出不轉 CRLF）。
 - 合併前核准頁：`docs/architecture/target/v2/item-editor-merge-approval.zh-Hant.md`。
 
-## 修訂 3：路徑全交 Engine（12-13，宣告第 17 節，待動工前核准）
+## 修訂 3：路徑全交 Engine（12-13，宣告第 17 節）
 
 - 12-13 使用者推翻 T3 修訂 4 (c) 的路徑規則（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`），再定工具不留自己的路徑演算法（`-1213-tools-paths-engine-only`）與 Engine 新介面 E1、E2 的形（`-1213-t3-rev5-e1-e2`）。主會話轉來對齊規格，本卡照 T3 修訂 5 寫宣告修訂 3。
 - 合併前核准頁先標暫停（`a0d341386`）；這次改成 F-10 不做、指向修訂 3。
 - 只改文件；程式等動工前核准與 T3 的 E1／E2 commit。
+- 12-13 主會話判修訂 3 可以，並判宣告第 17.7 節的三件（`InputString` 這次換成 Dear ImGui 的 `imgui_stdlib`；`FileAccess` 逐一檢查；`item.set` 的 `weapon` 收宿主路徑）。
+
+## S7-base、S7、S8：接 E1／E2，路徑改用 Engine（12-13）
+
+### 做了什麼
+
+- **S7-base**：一般 merge T3 的 `497fc559a`（E1 `Asset::ReferencePathTo`、E2 `IO::FS::NativePathWithin`），merge commit `196a16271`。只有 `config/tools.csv` 衝突（`item_editor` 與 `model_viewer` 各加一行），兩行都留。這個 commit 帶著 T3 的 model_viewer 全部程式，#501 合併前 PR 的 diff 會連 T3 一起顯示；審查與突變只算 `196a16271` 之後。
+- **S7**：
+  - `References`：自寫的路徑運算（`Split`、`Append`、`Join`、`SameName`、`MadeAbsolute`、`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`）全刪，只留 `ContentPathOf(contentRoot, file)`：E2＋`IsRelativeContentPath`，三種失敗換成 `InvalidReference`，原因留在 `detail`。`ItemDatabase.cpp` 的 `IsAbsolute` 刪掉。
+  - `ItemDatabase`：持有內容根；文件與武器都是內容路徑。開檔 `ResolveReferencePath`（`parentPath`＝文件的內容路徑），存檔 `ReferencePathTo`，讀寫與查檔在不在 `JoinContentRoot`。新增 `ContentRoot()`、`File()`、`Text()`。
+  - `ItemDocument`：不再查 `weapon` 的寫法（只有對文件的內容路徑才判得了，交 `ItemDatabase`）。
+  - 操作表：加 `item.content_root`（共 19 個）；`item.file_*`、`info`、`roundtrip` 加必填的 `content`；`roundtrip` 改成開檔後比「資料庫會寫的文字」（武器照 E1 寫回）。CLI 與視窗的 `--content`。
+  - 視窗：「Content root...」（資料夾對話框）；武器顯示改用 E1；對話框的起點改用 `JoinContentRoot`。
+  - `InputString`：`plugins/imgui/CMakeLists.txt` 的 `gyo_imgui` 加 `misc/cpp/imgui_stdlib.cpp`、公開 `misc/cpp`（Dear ImGui 的檔照樣關警告）。item_editor 與 audio_editor 的 `InputString`、`ResizeString` 刪掉，改用 `ImGui::InputText(label, &text)`／`InputTextMultiline`。
+  - `gyo_item_editor_core`、`gyo_item_editor_gui` 連 `GYO::Asset`。
+- **S8**：測試與 fixture 改成在內容根下（`fixtures/shipped/` 本來就是內容根的形）；`DocumentTests` 拿掉路徑寫法的逐例（屬 Engine）；`DatabaseTests` 加「內容路徑與根外拒絕」「武器以宿主路徑給、存成內容路徑」「引用照文件的內容路徑讀、各種寫法」；CLI 測試加 `--content`、根外、武器的宿主路徑；GUI 測試加根外的文件；打包驗收 `checks.json` 加 `--content`。README 改寫路徑與命令列。
+
+### 卡片判
+
+- 換內容根照 `item.open`、`item.new` 直接換掉資料庫，不另加未存提問（宣告第 17.2 節；三者一起加提問交主會話，第 17.7 節第 4 點）。
+- `voxel_map_editor` 也有同一份 `InputString`，不在主會話的指示內，沒有改，回報主會話。
+
+### 突變（本機，範圍 A）
+
+- `tests/item_editor/mutations.json` 從 16 個改成 14 個；本機 14／14 killed（證據：主 checkout `build/evidence/v8-arch-gyo2-item-editor/s8/mutations.log`）。
+- **拿掉 6 個**：`item-db-path-absolute`、`-path-backslash`、`-path-dot-kept`、`-path-inner-up-kept`、`-path-above-root`、`-path-not-normal`。
+- **改寫 1 個並改名**：`item-db-weapon-relative-to-cwd` → `item-db-weapon-read-from-root`，判斷是「解析時的 `parentPath` 用錯」。
+- **find 換位置、判斷不變的 3 個**：`-missing-not-refreshed`（殺它的案例換成新測試）、`-missing-weapon-refused`、`-write-other-file`。
+- **新加 4 個**：`item-db-outside-root-accepted`、`-host-name-accepted`、`-weapon-written-from-root`、`-missing-not-joined`。
+
+**改判定的檢證**（拿掉 6 個路徑突變，並拿掉 `DocumentTests` 的路徑寫法逐例）：
+
+1. **守著的性質**：工具自己判斷 `weapon` 的寫法（絕對、`\`、`.`、名字後面的 `..`、超過磁碟根的 `..`），以及開檔時把路徑統一成一種寫法。
+2. **放寬的地方**：`./x`、`a/../b` 這類寫法現在收（Engine 的 `ResolveReferencePath` 會把它們正規化）。工具不再自己判斷寫法。
+3. **收緊的地方**：含 `:` 或控制字元的寫法拒絕；`..` 超過內容根也拒絕（原本只查到磁碟根）。
+4. **放寬的性質由誰繼續守**：寫法的判斷由 Engine 的 `ContentPath` 守，有測試 `tests/common/asset/ContentPathTests.cpp`，也有突變 `tests/common/asset/mutations.json`：
+   - `as-path-dotdot`、`as-path-backslash`
+   - `ar-ref-above-root`、`ar-ref-absolute`、`ar-ref-parent-directory`、`ar-ref-dotdot`
+   - E1 的 `ar-refto-*`
+
+   工具這邊守的是「有沒有呼叫、`parentPath` 有沒有給對」：`-weapon-read-from-root`、`-weapon-written-from-root`、`-outside-root-accepted`、`-host-name-accepted`。
+5. **證據**：本機 14／14 killed（上面的 log）。Engine 的突變屬 #501（T3），本卡不重跑。
+
+### 驗證（本機，Intel macOS，`build/target/_build/item-editor`，gui 變體，`GYO_TOOLS=item_editor;audio_editor`）
+
+- `gyo_item_editor_tests`：27 案 809 條。
+- `gyo_item_editor.cli`、`gyo_item_editor.gui`（4 案 70 條）。
+- audio_editor 的 `gyo_audio_editor_tests`、`.cli`、`.gui`。
+- 以上全部通過。item_editor、audio_editor、plugins/imgui 自己的檔案零警告。
+- 第一次跑時，`Open` 的錯誤訊息拿了已經 move 掉的路徑，`detail` 前面變成空的，被測試「a document that does not read is refused with its path」抓到；已修正。

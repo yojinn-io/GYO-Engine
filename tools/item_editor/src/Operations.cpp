@@ -138,7 +138,7 @@ std::string RecordText(const ItemFields& fields) {
 // ---- on files
 
 Result<ItemDatabase> OpenFile(const Shell::Arguments& arguments) {
-    return ItemDatabase::Open(Text(arguments, key::kDocument));
+    return ItemDatabase::Open(Text(arguments, key::kContent), Text(arguments, key::kDocument));
 }
 
 Reply Info(ItemDatabase&, const Shell::Arguments& arguments) {
@@ -151,15 +151,11 @@ Reply Info(ItemDatabase&, const Shell::Arguments& arguments) {
 
 Reply Roundtrip(ItemDatabase&, const Shell::Arguments& arguments) {
     const std::string path = Text(arguments, key::kDocument);
-    auto text = detail::ReadText(path);
+    auto database = OpenFile(arguments);
+    if (!database) return Base::Err(std::move(database).error());
+    auto text = detail::ReadText(database->File());
     if (!text) return Base::Err(std::move(text).error());
-    auto items = ParseItemDocument(*text);
-    if (!items) {
-        Error error = std::move(items).error();
-        error.detail = path + ": " + error.detail;
-        return Base::Err(std::move(error));
-    }
-    auto written = ItemDocumentText(*items);
+    auto written = database->Text();
     if (!written) return Base::Err(std::move(written).error());
     if (*written != *text) {
         return Base::Err(Error::Make(ErrorCode::InvalidDocument, "written again, the text differs from this editor's layout",
@@ -209,16 +205,20 @@ Reply FileRemove(ItemDatabase&, const Shell::Arguments& arguments) {
 
 // ---- on the database
 
+Reply ContentRoot(ItemDatabase& database, const Shell::Arguments& arguments) {
+    database = ItemDatabase(Text(arguments, key::kPath));
+    return Done(database, "Content root " + database.ContentRoot() + "; a new database");
+}
+
 Reply Open(ItemDatabase& database, const Shell::Arguments& arguments) {
-    const std::string path = Text(arguments, key::kPath);
-    auto opened = ItemDatabase::Open(path);
+    auto opened = ItemDatabase::Open(database.ContentRoot(), Text(arguments, key::kPath));
     if (!opened) return Base::Err(std::move(opened).error());
     database = std::move(opened).value();
-    return Done(database, "Opened " + path);
+    return Done(database, "Opened " + database.Path());
 }
 
 Reply New(ItemDatabase& database, const Shell::Arguments&) {
-    database = ItemDatabase();
+    database = ItemDatabase(database.ContentRoot());
     return Done(database, "New database");
 }
 
@@ -305,6 +305,8 @@ Reply Inspect(ItemDatabase& database, const Shell::Arguments& arguments) {
     std::string text = "Database " + (database.Path().empty() ? std::string("(not saved)") : database.Path()) + "; " +
                        Describe(database) + "\n" + Listing(database);
     return Answer(std::move(text), [&](Json::Writer& writer) {
+        writer.Key(key::kContent);
+        writer.String(database.ContentRoot());
         writer.Key(key::kPath);
         writer.String(database.Path());
         WriteListing(writer, database);
@@ -337,51 +339,59 @@ void AddOperations(OperationTable& table) {
     const std::string fields = "The field: " + FieldNames();
     const std::string value = "The value as JSON: 90, \"text\" (in quotes), [0.2, 0.1, 0.1], null to remove";
     const auto document = [](const std::string_view how) {
-        return Positional(std::string(key::kDocument), "The document (.item_db.json)" + std::string(how));
+        return Positional(std::string(key::kDocument), "The document (.item_db.json) under the content root" + std::string(how));
     };
+    const auto content = Required(std::string(key::kContent), ValueShape::String(),
+                                  "The content root the document and its files are under (AssetBuilder's --content)");
     const auto lists = ValueShape::Choice({"slots", "container"});
     table.Add({.name = std::string(op::kInfo),
                .description = "List a document's records and the files it names that are not there.",
-               .parameters = {document("; only read")},
+               .parameters = {document("; only read"), content},
                .effect = Effect::ReadOnly},
               &Info);
     table.Add({.name = std::string(op::kRoundtrip),
                .description = "Read a document and write it again in memory: refused when the text does not come back "
                               "byte for byte.",
-               .parameters = {document("; only read")},
+               .parameters = {document("; only read"), content},
                .effect = Effect::ReadOnly},
               &Roundtrip);
     table.Add({.name = std::string(op::kFileSet),
                .description = "Open a document, set a field of a record, save it.",
                .parameters = {document(""), Positional(std::string(key::kId), "The record's id"), Positional(std::string(key::kField), fields),
-                              Positional(std::string(key::kValue), value)},
+                              Positional(std::string(key::kValue), value), content},
                .effect = Effect::WritesOutside},
               &FileSet);
     table.Add({.name = std::string(op::kFileAdd),
                .description = "Open a document, add a record at the end (a copy of another, or a plain one), save it.",
                .parameters = {document(""), Positional(std::string(key::kId), "The new record's id"),
-                              Optional(std::string(key::kFrom), ValueShape::String(), "The record to copy (default: a plain one)")},
+                              Optional(std::string(key::kFrom), ValueShape::String(), "The record to copy (default: a plain one)"),
+                              content},
                .effect = Effect::WritesOutside},
               &FileAdd);
     table.Add({.name = std::string(op::kFileRemove),
                .description = "Open a document, remove a record, save it. What else names its id is not changed.",
-               .parameters = {document(""), Positional(std::string(key::kId), "The record's id")},
+               .parameters = {document(""), Positional(std::string(key::kId), "The record's id"), content},
                .effect = Effect::WritesOutside},
               &FileRemove);
+    table.Add({.name = std::string(op::kContentRoot),
+               .description = "Work under a content root: a new database there (the one open is let go, as item.new does).",
+               .parameters = {Required(std::string(key::kPath), ValueShape::String(), "The content root (a folder)")},
+               .effect = Effect::ChangesState},
+              &ContentRoot);
     table.Add({.name = std::string(op::kOpen),
                .description = "Open a document.",
-               .parameters = {Required(std::string(key::kPath), ValueShape::String(), "The document (.item_db.json)")},
+               .parameters = {Required(std::string(key::kPath), ValueShape::String(), "The document (.item_db.json) under the content root")},
                .effect = Effect::ChangesState},
               &Open);
     table.Add({.name = std::string(op::kNew),
-               .description = "An empty database, not saved anywhere.",
+               .description = "An empty database under the content root, not saved anywhere.",
                .parameters = {},
                .effect = Effect::ChangesState},
               &New);
     table.Add({.name = std::string(op::kSave),
                .description = "Save the database: to its own file (refused when the file changed since it was opened or "
                               "saved), or to path, which is then its file.",
-               .parameters = {Optional(std::string(key::kPath), ValueShape::String(), "Where to save (default: the database's file)")},
+               .parameters = {Optional(std::string(key::kPath), ValueShape::String(), "Where to save, under the content root (default: the database's file)")},
                .effect = Effect::WritesOutside},
               &Save);
     table.Add({.name = std::string(op::kAdd),
@@ -402,7 +412,7 @@ void AddOperations(OperationTable& table) {
                .effect = Effect::ChangesState},
               &Move);
     table.Add({.name = std::string(op::kSet),
-               .description = "Set a field of a record. A weapon path is absolute, or relative to the database's file.",
+               .description = "Set a field of a record. A weapon is a file of this machine under the content root.",
                .parameters = {Required(std::string(key::kId), ValueShape::String(), "The record's id"),
                               Required(std::string(key::kField), ValueShape::String(), fields),
                               Required(std::string(key::kValue), ValueShape::String(), value)},
@@ -443,8 +453,8 @@ void AddOperations(OperationTable& table) {
                .effect = Effect::ChangesState},
               &Redo);
     table.Add({.name = std::string(op::kInspect),
-               .description = "The database (its file, records, files not found, whether it is unsaved), or one record's "
-                              "fields.",
+               .description = "The database (its content root, its file's content path, records, files not found, "
+                              "whether it is unsaved), or one record's fields.",
                .parameters = {Optional(std::string(key::kId), ValueShape::String(), "A record's id (default: the whole database)")},
                .effect = Effect::ReadOnly},
               &Inspect);

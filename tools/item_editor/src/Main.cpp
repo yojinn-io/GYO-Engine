@@ -19,28 +19,31 @@ namespace Base = GYO::Engine::Base;
 constexpr std::string_view kHelp =
     "Usage:\n"
 #if GYO_ITEM_EDITOR_GUI
-    "  gyo_item_editor [<document.json>]\n"
+    "  gyo_item_editor [--content <content root> [<document.json>]]\n"
 #endif
-    "  gyo_item_editor info <document>\n"
-    "  gyo_item_editor roundtrip <document>\n"
-    "  gyo_item_editor set <document> <id> <field> <value>\n"
-    "  gyo_item_editor add <document> <id> [--from <id>]\n"
-    "  gyo_item_editor remove <document> <id>\n"
+    "  gyo_item_editor info <document> --content <content root>\n"
+    "  gyo_item_editor roundtrip <document> --content <content root>\n"
+    "  gyo_item_editor set <document> <id> <field> <value> --content <content root>\n"
+    "  gyo_item_editor add <document> <id> [--from <id>] --content <content root>\n"
+    "  gyo_item_editor remove <document> <id> --content <content root>\n"
     "  gyo_item_editor --help\n"
     "\n"
 #if GYO_ITEM_EDITOR_GUI
-    "Without a command the editor opens its window, with the document given.\n"
-    "The commands below need no window.\n"
+    "Without a command the editor opens its window, under the content root and with\n"
+    "the document given. The commands below need no window.\n"
 #endif
     "A document (gyo.item_db) is an item database: one record per item, its name,\n"
     "description, slots, weapon file, stack, caliber, container, ground size and color.\n"
-    "It names the weapon file by a path relative to itself. Making a game's data from it\n"
-    "is AssetBuilder's; the editor writes nothing else.\n"
+    "The document and the files it names are under a content root (the folder\n"
+    "AssetBuilder's --content names); it names the weapon file by a path relative to\n"
+    "itself. Making a game's data from it is AssetBuilder's; the editor writes nothing else.\n"
     "info lists the records and the files the document names that are not there.\n"
     "roundtrip reads a document and writes it again in memory: done when the text\n"
     "comes back byte for byte (the file is only read).\n"
     "set, add and remove open the document, make the one change and save it. A value\n"
-    "is JSON: 90, '\"Nails\"' (a string in quotes), '[0.2, 0.1, 0.1]', null to remove.\n"
+    "is JSON: 90, '\"Nails\"' (a string in quotes), '[0.2, 0.1, 0.1]', null to remove;\n"
+    "a weapon is a file under the content root, named as on this machine (absolute, or\n"
+    "relative to the working folder), as '\"content/weapons/a/weapon.json\"'.\n"
     "remove does not change what else names the id.\n"
     "Exit status: 0 done, 2 usage, 3 a file could not be read or written,\n"
     "4 an invalid document, value or path, a document roundtrip does not write back\n"
@@ -89,10 +92,12 @@ int Command(const std::string_view operation, const std::span<const std::string>
 
 int Run(const std::span<const std::string> arguments) {
 #if GYO_ITEM_EDITOR_GUI
-    // No command, or one document (a .json file): the window. The commands are dispatched before anything touches a window or a
-    // device, so they run where there is no display.
-    if (arguments.size() < 2) return RunEditorWindow({});
-    if (arguments.size() == 2 && arguments[1].ends_with(".json")) return RunEditorWindow(arguments[1]);
+    // No command, or a content root and a document (a .json file): the window. The commands are dispatched before anything
+    // touches a window or a device, so they run where there is no display.
+    if (arguments.size() < 2) return RunEditorWindow({}, {});
+    if (arguments[1] == "--content" && (arguments.size() == 3 || (arguments.size() == 4 && arguments[3].ends_with(".json")))) {
+        return RunEditorWindow(arguments[2], arguments.size() == 4 ? arguments[3] : std::string());
+    }
 #endif
     if (arguments.size() < 2) return Usage("no command");
     const std::string_view command = arguments[1];

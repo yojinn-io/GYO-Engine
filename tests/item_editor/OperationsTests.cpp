@@ -34,6 +34,12 @@ std::string DocumentOf(const std::filesystem::path& folder) {
     return Utf8(folder / "items" / "items.item_db.json");
 }
 
+// A file command's arguments: the document under the content root folder, then the rest of the object.
+std::string OnFile(const std::filesystem::path& folder, const std::string_view rest = "}") {
+    return "{\"content\":" + Quoted(Utf8(folder)) + ",\"document\":" + Quoted(DocumentOf(folder)) +
+           (rest == "}" ? std::string("}") : "," + std::string(rest));
+}
+
 Shell::Reply Called(const OperationTable& table, ItemDatabase& database, const std::string_view name,
                     const std::string_view arguments) {
     auto called = table.CallText(database, name, arguments);
@@ -57,8 +63,14 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
     const auto folder = CopyOfShipped("operations");
     const OperationTable table = MakeOperationTable();
     ItemDatabase database;
+    // No content root yet: nothing can be opened.
+    CHECK(HandlerError(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}").code ==
+          ErrorCode::InvalidReference);
+    Called(table, database, "item.content_root", "{\"path\":" + Quoted(Utf8(folder)) + "}");
+    CHECK(database.ContentRoot() == Utf8(folder));
     Called(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}");
     CHECK(database.Items().size() == 5);
+    CHECK(database.Path() == "items/items.item_db.json");
 
     Called(table, database, "item.set", R"j({"id": "nail_ammo", "field": "stack", "value": "90"})j");
     CHECK(database.Find("nail_ammo")->stack == 90U);
@@ -84,6 +96,7 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
 
     const Shell::Reply inspected = Called(table, database, "item.inspect", "{}");
     CHECK(inspected.data.find("\"unsaved\":true") != std::string::npos);
+    CHECK(inspected.data.find("\"path\":\"items/items.item_db.json\"") != std::string::npos);
     const Shell::Reply record = Called(table, database, "item.inspect", R"j({"id": "nail_ammo"})j");
     CHECK(record.text.find("stack: 90") != std::string::npos);
     CHECK(record.data.find("\"color\":[0.75,0.6,0.2]") != std::string::npos);
@@ -96,7 +109,7 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
 TEST_CASE("an operation's failure is the database's error, and nothing changes") {
     const auto folder = CopyOfShipped("operations-failing");
     const OperationTable table = MakeOperationTable();
-    ItemDatabase database = ItemDatabase::Open(DocumentOf(folder)).value();
+    ItemDatabase database = ItemDatabase::Open(Utf8(folder), DocumentOf(folder)).value();
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "none", "field": "stack", "value": "1"})j").code == ErrorCode::UnknownItem);
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "weight", "value": "1"})j").code == ErrorCode::UnknownField);
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "color", "value": "[2, 0, 0]"})j").code == ErrorCode::InvalidValue);
@@ -104,7 +117,12 @@ TEST_CASE("an operation's failure is the database's error, and nothing changes")
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "name", "value": "釘弾"})j").code == ErrorCode::InvalidValue);
     CHECK(HandlerError(table, database, "item.add", R"j({"id": "nail_ammo"})j").code == ErrorCode::InvalidValue);
     CHECK(HandlerError(table, database, "item.inspect", R"j({"id": "none"})j").code == ErrorCode::UnknownItem);
-    CHECK(HandlerError(table, database, "item.open", R"j({"path": "none.item_db.json"})j").code == ErrorCode::ReadFailed);
+    CHECK(HandlerError(table, database, "item.open", "{\"path\":" + Quoted(Utf8(folder / "none.item_db.json")) + "}").code ==
+          ErrorCode::ReadFailed);
+    CHECK(HandlerError(table, database, "item.set",
+                       "{\"id\": \"nail_ammo\", \"field\": \"weapon\", \"value\":" +
+                           Quoted(Quoted(Utf8(WorkFolder("operations-outside") / "w.json"))) + "}")
+              .code == ErrorCode::InvalidReference);
     CHECK(database.Items().size() == 5); // a failed open keeps the database
     CHECK_FALSE(database.Unsaved());
     CHECK_FALSE(database.CanUndo());
@@ -121,16 +139,13 @@ TEST_CASE("a file command is the database's edit saved: the same bytes as the op
     const auto byOperations = CopyOfShipped("file-operations");
     const OperationTable table = MakeOperationTable();
     ItemDatabase unused;
-    Called(table, unused, "item.file_set",
-           "{\"document\":" + Quoted(DocumentOf(byCommand)) + R"j(,"id": "nail_ammo", "field": "stack", "value": "90"})j");
-    Called(table, unused, "item.file_add",
-           "{\"document\":" + Quoted(DocumentOf(byCommand)) + R"j(,"id": "bolt_ammo", "from": "nail_ammo"})j");
-    const Shell::Reply removed =
-        Called(table, unused, "item.file_remove", "{\"document\":" + Quoted(DocumentOf(byCommand)) + R"j(,"id": "rifle_ammo"})j");
+    Called(table, unused, "item.file_set", OnFile(byCommand, R"j("id": "nail_ammo", "field": "stack", "value": "90"})j"));
+    Called(table, unused, "item.file_add", OnFile(byCommand, R"j("id": "bolt_ammo", "from": "nail_ammo"})j"));
+    const Shell::Reply removed = Called(table, unused, "item.file_remove", OnFile(byCommand, R"j("id": "rifle_ammo"})j"));
     CHECK(removed.text.find("is not changed") != std::string::npos);
     CHECK(unused.Items().empty());
 
-    ItemDatabase database;
+    ItemDatabase database(Utf8(byOperations));
     Called(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(byOperations)) + "}");
     Called(table, database, "item.set", R"j({"id": "nail_ammo", "field": "stack", "value": "90"})j");
     Called(table, database, "item.add", R"j({"id": "bolt_ammo", "from": "nail_ammo"})j");
@@ -140,8 +155,7 @@ TEST_CASE("a file command is the database's edit saved: the same bytes as the op
 
     // A refused file command writes nothing.
     const std::string before = ReadText(DocumentOf(byCommand));
-    CHECK(HandlerError(table, unused, "item.file_set",
-                       "{\"document\":" + Quoted(DocumentOf(byCommand)) + R"j(,"id": "nail_ammo", "field": "color", "value": "[2, 0, 0]"})j")
+    CHECK(HandlerError(table, unused, "item.file_set", OnFile(byCommand, R"j("id": "nail_ammo", "field": "color", "value": "[2, 0, 0]"})j"))
               .code == ErrorCode::InvalidValue);
     CHECK(ReadText(DocumentOf(byCommand)) == before);
 }
@@ -151,14 +165,14 @@ TEST_CASE("info and roundtrip only read the document") {
     const std::string before = ReadText(DocumentOf(folder));
     const OperationTable table = MakeOperationTable();
     ItemDatabase unused;
-    const Shell::Reply info = Called(table, unused, "item.info", "{\"document\":" + Quoted(DocumentOf(folder)) + "}");
+    const Shell::Reply info = Called(table, unused, "item.info", OnFile(folder));
     CHECK(info.text.find("5 records") != std::string::npos);
-    CHECK(info.text.find("not found: patchwood_ak: ") != std::string::npos);
-    const Shell::Reply same = Called(table, unused, "item.roundtrip", "{\"document\":" + Quoted(DocumentOf(folder)) + "}");
+    CHECK(info.text.find("not found: patchwood_ak: weapons/patchwood_ak/weapon.json") != std::string::npos);
+    const Shell::Reply same = Called(table, unused, "item.roundtrip", OnFile(folder));
     CHECK(same.text.find("byte for byte the same") != std::string::npos);
     // Another layout of the same records is read, and refused: the text does not come back.
     WriteText(DocumentOf(folder), R"j({"schema": "gyo.item_db", "version": 1, "items": []})j");
-    const Error differs = HandlerError(table, unused, "item.roundtrip", "{\"document\":" + Quoted(DocumentOf(folder)) + "}");
+    const Error differs = HandlerError(table, unused, "item.roundtrip", OnFile(folder));
     CHECK(differs.code == ErrorCode::InvalidDocument);
     CHECK(ReadText(DocumentOf(folder)) == R"j({"schema": "gyo.item_db", "version": 1, "items": []})j");
     CHECK(before != ReadText(DocumentOf(folder)));
@@ -166,7 +180,7 @@ TEST_CASE("info and roundtrip only read the document") {
 
 TEST_CASE("every operation has a JSON Schema and the command line's commands name operations of the table") {
     const OperationTable table = MakeOperationTable();
-    CHECK(table.Infos().size() == 18);
+    CHECK(table.Infos().size() == 19);
     for (const Shell::OperationInfo& info : table.Infos()) {
         CAPTURE(info.name);
         CHECK(info.name.starts_with("item."));

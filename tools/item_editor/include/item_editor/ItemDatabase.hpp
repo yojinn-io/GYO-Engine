@@ -11,40 +11,49 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-// An item database being edited: a gyo.item_db document (ItemDocument.hpp), its records changed a step at a time with
-// undo, and saved to its file. While it is edited a weapon is held as an absolute path; the document's file holds it
-// relative to itself (References.hpp).
+// An item database being edited: a gyo.item_db document (ItemDocument.hpp) under a content root, its records changed a
+// step at a time with undo, and saved to its file. Files are content paths under that root (References.hpp): while it
+// is edited a weapon is held as its content path; the document's file holds it as a reference from the document
+// (Asset::ResolveReferencePath reads it, Asset::ReferencePathTo writes it).
 namespace item_editor {
 
 // A file a record names that is not there (or whose being there cannot be told).
 struct MissingFile final {
     std::string id;   // the record
-    std::string path; // absolute
+    std::string path; // its content path
     friend bool operator==(const MissingFile&, const MissingFile&) = default;
 };
 
 class ItemDatabase final {
 public:
-    // A database with no record and no file yet.
-    ItemDatabase() = default;
+    // A database with no record and no file yet, under contentRoot (a path of this machine; empty: none yet, and no
+    // file can be named).
+    explicit ItemDatabase(std::string contentRoot = {}) : root_(std::move(contentRoot)) {}
 
-    // Reads a document. ReadFailed when it cannot be read; InvalidDocument or InvalidReference when ParseItemDocument
-    // refuses it (the detail starts with the path).
-    [[nodiscard]] static Result<ItemDatabase> Open(const std::string& path);
+    // Reads the document file (a path of this machine) under contentRoot. InvalidReference when ContentPathOf refuses
+    // the file, or a weapon is no reference from it (Asset::ResolveReferencePath); ReadFailed when it cannot be read;
+    // InvalidDocument when ParseItemDocument refuses it. The detail starts with the document's content path.
+    [[nodiscard]] static Result<ItemDatabase> Open(std::string contentRoot, std::string_view file);
 
-    // The document's file; empty until it is opened or saved.
+    // The content root the database's files are under, as it was given.
+    [[nodiscard]] const std::string& ContentRoot() const noexcept { return root_; }
+    // The document's content path; empty until it is opened or saved.
     [[nodiscard]] const std::string& Path() const noexcept { return path_; }
+    // The document's file on this machine (Asset::JoinContentRoot); empty until it is opened or saved.
+    [[nodiscard]] std::string File() const;
+    // The text the document's file holds for its records, each weapon a reference from the document: what Save writes.
+    // InvalidDocument when it has no file yet, or ItemDocumentText refuses the records.
+    [[nodiscard]] Result<std::string> Text() const;
     // In the document's order.
     [[nodiscard]] std::span<const ItemFields> Items() const noexcept { return Now(); }
     [[nodiscard]] const ItemFields* Find(std::string_view id) const noexcept;
 
     // Sets a field of the record of that id (Fields names them): one step to undo when the value changes; false when
-    // it was already that. A weapon's path is held as NormalPath gives it: an absolute one as it names the file, a
-    // relative one as the document's file names it (ResolveReference; InvalidReference when the database has no file
-    // yet, or as ResolveReference refuses it). UnknownItem, UnknownField, or SetField's InvalidValue; nothing changes
-    // then.
+    // it was already that. A weapon is given as a path of this machine and held as its content path (ContentPathOf's
+    // InvalidReference). UnknownItem, UnknownField, or SetField's InvalidValue; nothing changes then.
     [[nodiscard]] Result<bool> Set(std::string_view id, std::string_view field, GYO::Engine::Json::Value value);
 
     // A list field (slots, container) of the record of that id changed by one element (ItemRecord.hpp's
@@ -84,11 +93,11 @@ public:
     // Writes the document to its file. InvalidDocument when it has none yet; ChangedOnDisk when the file is no longer
     // what was opened or last saved (nothing written); else as SaveAs.
     [[nodiscard]] Result<void> Save();
-    // Writes the document to path, which is then its file: each weapon written relative to it. InvalidReference when a
-    // weapon has no relative path from there (another drive); InvalidDocument when ItemDocumentText refuses the
+    // Writes the document to file (a path of this machine), which is then its file: each weapon written as a reference
+    // from it. InvalidReference when ContentPathOf refuses the file; InvalidDocument when ItemDocumentText refuses the
     // records; ReadFailed, WriteFailed; nothing changes then. ReadFailed when the file was written but its stamp could
-    // not be read: path is its file and nothing is unsaved, but the next Save is refused as ChangedOnDisk.
-    [[nodiscard]] Result<void> SaveAs(const std::string& path);
+    // not be read: file is its file and nothing is unsaved, but the next Save is refused as ChangedOnDisk.
+    [[nodiscard]] Result<void> SaveAs(std::string_view file);
 
 private:
     using Records = std::vector<ItemFields>;
@@ -102,7 +111,12 @@ private:
     [[nodiscard]] Result<bool> ChangeRecord(std::string_view id, std::string_view field, Change&& change);
     // What follows from the records after each change: the files not found.
     void Refresh();
+    // The text for records written as a document at documentPath (a content path) holds them.
+    [[nodiscard]] Result<std::string> TextAt(std::string_view documentPath) const;
+    // Writes the document to its content path path, which is then its file (SaveAs, after the path is known).
+    [[nodiscard]] Result<void> Write(const std::string& path);
 
+    std::string root_;
     std::string path_;
     GYO::Engine::IO::Helpers::FileStamp stamp_{};
     Records saved_;

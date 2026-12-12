@@ -25,6 +25,7 @@
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 
 #include <imgui.h>
+#include <imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>
@@ -73,16 +74,6 @@ std::string Format(const char* format, const double value) {
     return text.data();
 }
 
-// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
-int ResizeString(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* text = static_cast<std::string*>(data->UserData);
-        text->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = text->data();
-    }
-    return 0;
-}
-
 void LogRefused(const std::string_view name, const Shell::ShellFailure& failure) {
     Base::Log(Base::LogLevel::Error, "audio_editor", std::string(name) + ": " + Base::Describe(failure));
 }
@@ -100,11 +91,6 @@ Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
         writer.Key("path");
         writer.String(path);
     });
-}
-
-bool InputString(const char* label, std::string& text) {
-    return ImGui::InputText(label, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, &ResizeString,
-                            &text);
 }
 
 class Window final {
@@ -325,7 +311,7 @@ private:
         ImGui::SetNextItemWidth(520.0F);
         ImGui::BeginDisabled();
         std::string root = request.contentRoot.empty() ? std::string("(none)") : request.contentRoot;
-        InputString("Content root", root);
+        ImGui::InputText("Content root", &root);
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Browse...##root")) Ask(DialogPurpose::ContentRoot);
@@ -347,9 +333,9 @@ private:
             ImGui::EndCombo();
         }
         ImGui::SetNextItemWidth(520.0F);
-        if (std::string id = request.id; InputString("Id", id)) editor_.SetId(std::move(id));
+        if (std::string id = request.id; ImGui::InputText("Id", &id)) editor_.SetId(std::move(id));
         ImGui::SetNextItemWidth(520.0F);
-        if (std::string path = request.path; InputString("Path in the content root", path)) {
+        if (std::string path = request.path; ImGui::InputText("Path in the content root", &path)) {
             editor_.SetPath(std::move(path));
         }
         ImGui::BeginDisabled(!editor_.Source());

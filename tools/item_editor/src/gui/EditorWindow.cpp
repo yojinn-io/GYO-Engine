@@ -6,8 +6,8 @@
 #include "gui/EditorAccess.hpp"
 #include "item_editor/ItemDatabase.hpp"
 #include "item_editor/Operations.hpp"
-#include "item_editor/References.hpp"
 
+#include "engine/asset/ContentPath.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/json/Writer.hpp"
@@ -22,6 +22,7 @@
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <imgui.h>
+#include <imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>
@@ -45,7 +46,8 @@ namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
 
 enum class DialogPurpose : std::uint8_t {
-    Open = 1,
+    ContentRoot = 1,
+    Open,
     SaveAs,
     Weapon,
 };
@@ -63,32 +65,13 @@ struct EditorState final {
     ItemDatabase database;
     OperationTable operations = MakeOperationTable();
     TW::DialogBook<DialogPurpose> dialogs;
-    std::string status = "No document: File > Open, or edit a new one and Save as.";
+    std::string status = "No document: File > Content root, then Open, or edit a new one and Save as.";
     std::string selected;     // the id of the record shown
     std::string weaponFor;    // the record a weapon dialog was asked for
     std::string newId;
     std::string newSlot;
     Draft draft;
 };
-
-// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
-int ResizeString(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* text = static_cast<std::string*>(data->UserData);
-        text->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = text->data();
-    }
-    return 0;
-}
-
-bool InputString(const char* label, std::string& text, const bool multiline = false) {
-    if (multiline) {
-        return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, ImVec2(-1.0F, 80.0F),
-                                         ImGuiInputTextFlags_CallbackResize, ResizeString, &text);
-    }
-    return ImGui::InputText(label, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, ResizeString,
-                            &text);
-}
 
 template <class Write>
 Shell::ShellResult<std::string> ArgumentsOf(Write&& write) {
@@ -142,8 +125,10 @@ public:
         Menu();
         Shortcuts();
         static_cast<void>(TW::DrawDialogWaiting(s_.dialogs));
+        const std::string& root = s_.database.ContentRoot();
         const std::string& path = s_.database.Path();
-        ImGui::Text("%s%s", path.empty() ? "(not saved)" : path.c_str(), s_.database.Unsaved() ? " *" : "");
+        ImGui::Text("%s  |  %s%s", root.empty() ? "(no content root)" : root.c_str(), path.empty() ? "(not saved)" : path.c_str(),
+                    s_.database.Unsaved() ? " *" : "");
         ImGui::TextWrapped("%s", s_.status.c_str());
         ImGui::BeginChild("records", ImVec2(300.0F, 0.0F), ImGuiChildFlags_Borders);
         Records();
@@ -162,6 +147,7 @@ public:
         }
         if (answer.outcome != W::FileDialogOutcome::Chosen) return;
         switch (answer.purpose) {
+        case DialogPurpose::ContentRoot: Call(op::kContentRoot, PathArgument(answer.path)); break;
         case DialogPurpose::Open: Call(op::kOpen, PathArgument(answer.path)); break;
         case DialogPurpose::SaveAs: Call(op::kSave, PathArgument(answer.path)); break;
         case DialogPurpose::Weapon: {
@@ -229,12 +215,22 @@ private:
 
     void Ask(const DialogPurpose purpose) {
         W::ShowFileDialog request;
-        request.kind = purpose == DialogPurpose::SaveAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
-        request.filters = {purpose == DialogPurpose::Weapon ? W::FileDialogFilter{"Weapon", {"json"}}
-                                                            : W::FileDialogFilter{"Item database", {"json"}}};
-        // Where the dialog opens: the weapon chosen before, else the database's file.
-        const ItemFields* item = purpose == DialogPurpose::Weapon ? s_.database.Find(s_.weaponFor) : nullptr;
-        request.defaultLocation = item != nullptr && item->weapon ? *item->weapon : s_.database.Path();
+        const std::string& root = s_.database.ContentRoot();
+        if (purpose == DialogPurpose::ContentRoot) {
+            request.kind = W::FileDialogKind::OpenFolder;
+            request.defaultLocation = root;
+        } else {
+            request.kind = purpose == DialogPurpose::SaveAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
+            request.filters = {purpose == DialogPurpose::Weapon ? W::FileDialogFilter{"Weapon", {"json"}}
+                                                                : W::FileDialogFilter{"Item database", {"json"}}};
+            // Where the dialog opens: the weapon chosen before, else the database's file, else the content root.
+            const ItemFields* item = purpose == DialogPurpose::Weapon ? s_.database.Find(s_.weaponFor) : nullptr;
+            if (item != nullptr && item->weapon) {
+                request.defaultLocation = GYO::Engine::Asset::JoinContentRoot(root, *item->weapon);
+            } else {
+                request.defaultLocation = s_.database.Path().empty() ? root : s_.database.File();
+            }
+        }
         dialogs_.Send(s_.dialogs.Ask(tags_, purpose, std::move(request)));
     }
 
@@ -249,6 +245,7 @@ private:
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
+            if (ImGui::MenuItem("Content root...")) Ask(DialogPurpose::ContentRoot);
             if (ImGui::MenuItem("New database")) Call(op::kNew, NoArguments());
             if (ImGui::MenuItem("Open...", "Ctrl+O")) Ask(DialogPurpose::Open);
             ImGui::Separator();
@@ -296,7 +293,7 @@ private:
         }
         ImGui::Separator();
         ImGui::SetNextItemWidth(-1.0F);
-        InputString("##new id", s_.newId);
+        ImGui::InputText("##new id", &s_.newId);
         if (ImGui::Button("Add")) {
             if (OnRecord(op::kAdd, s_.newId)) s_.selected = s_.newId;
         }
@@ -365,7 +362,11 @@ private:
         const std::string label = item.id + "." + std::string(Fields()[static_cast<std::size_t>(field)].name);
         Draft draft = DraftFor(label, item.*text);
         ImGui::SetNextItemWidth(-1.0F);
-        InputString(("##" + label).c_str(), draft.text, multiline);
+        if (multiline) {
+            ImGui::InputTextMultiline(("##" + label).c_str(), &draft.text, ImVec2(-1.0F, 80.0F));
+        } else {
+            ImGui::InputText(("##" + label).c_str(), &draft.text);
+        }
         if (Finished(draft)) Set(item, field, [&](ItemFields& copy) { copy.*text = draft.text; });
     }
 
@@ -379,7 +380,11 @@ private:
         ImGui::SameLine();
         Draft draft = DraftFor(label, *(item.*text));
         ImGui::SetNextItemWidth(-1.0F);
-        InputString(("##" + label).c_str(), draft.text, multiline);
+        if (multiline) {
+            ImGui::InputTextMultiline(("##" + label).c_str(), &draft.text, ImVec2(-1.0F, 80.0F));
+        } else {
+            ImGui::InputText(("##" + label).c_str(), &draft.text);
+        }
         if (Finished(draft)) Set(item, field, [&](ItemFields& copy) { copy.*text = draft.text; });
     }
 
@@ -448,7 +453,7 @@ private:
             const std::string label = item.id + ".stack";
             Draft draft = DraftFor(label, std::to_string(*item.stack));
             ImGui::SetNextItemWidth(160.0F);
-            InputString(("##" + label).c_str(), draft.text);
+            ImGui::InputText(("##" + label).c_str(), &draft.text);
             // The text is the value's JSON: what is not a whole number is refused by item.set.
             if (Finished(draft)) {
                 Call(op::kSet, ArgumentsOf([&](Json::Writer& writer) {
@@ -473,10 +478,10 @@ private:
         if (!item.weapon) {
             ImGui::TextDisabled("(none)");
         } else {
-            // Shown as the document will write it when it has a file; the absolute path otherwise.
+            // Shown as the document writes it when it has a file (a reference from it); its content path otherwise.
             std::string shown = *item.weapon;
             if (!s_.database.Path().empty()) {
-                if (auto relative = ReferenceTo(s_.database.Path(), *item.weapon)) shown = *relative;
+                if (auto reference = GYO::Engine::Asset::ReferencePathTo(s_.database.Path(), *item.weapon)) shown = *reference;
             }
             if (Missing(item.id)) {
                 ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "%s (not found)", shown.c_str());
@@ -501,13 +506,13 @@ private:
             const std::string label = item.id + ".slots." + std::to_string(i);
             Draft draft = DraftFor(label, item.slots[i]);
             ImGui::SetNextItemWidth(200.0F);
-            InputString("##slot", draft.text);
+            ImGui::InputText("##slot", &draft.text);
             if (Finished(draft)) Set(item, Field::Slots, [&](ItemFields& copy) { copy.slots[i] = draft.text; });
             ListButtons(item.id, "slots", i, item.slots.size());
             ImGui::PopID();
         }
         ImGui::SetNextItemWidth(200.0F);
-        InputString("##new slot", s_.newSlot);
+        ImGui::InputText("##new slot", &s_.newSlot);
         ImGui::SameLine();
         if (ImGui::Button("Add slot")) Set(item, Field::Slots, [&](ItemFields& copy) { copy.slots.push_back(s_.newSlot); });
     }
@@ -527,7 +532,7 @@ private:
                 const std::string label = item.id + ".container." + std::to_string(i) + (kind ? ".kind" : ".name");
                 Draft draft = DraftFor(label, kind ? container[i].kind : container[i].name);
                 ImGui::SetNextItemWidth(160.0F);
-                InputString(kind ? "##kind" : "##name", draft.text);
+                ImGui::InputText(kind ? "##kind" : "##name", &draft.text);
                 if (Finished(draft)) {
                     Set(item, Field::Container, [&](ItemFields& copy) {
                         ContainerSlot& slot = (*copy.container)[i];
@@ -598,7 +603,7 @@ ItemDatabase* gui::DatabaseOf(K::World& world) {
     return state != nullptr ? &state->database : nullptr;
 }
 
-O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
+O::ProductDescription DescribeEditor(const std::string& contentRoot, const std::string& file, const bool windowed) {
     TW::ToolProductOptions toolWindow;
     toolWindow.name = "item_editor";
     toolWindow.title = "GYO Item Editor";
@@ -609,12 +614,13 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
         toolWindow.documentBackend = {"sdl_window"};
         toolWindow.renderBackend = {"sdl_gpu"};
     }
-    toolWindow.documentBuild = [file](O::WorldSetup& setup) {
+    toolWindow.documentBuild = [contentRoot, file](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Resource<EditorState>({.name = "item_editor.EditorState"});
         r.AddSystem<&EditorUi>(InUpdate("item_editor.EditorUi"));
-        setup.Prepare([file](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        setup.Prepare([contentRoot, file](K::World& w) -> Base::Result<void, O::OrchestrationError> {
             EditorState state;
+            state.database = ItemDatabase(contentRoot);
             if (!file.empty()) {
                 if (const auto arguments = PathArgument(file); arguments) {
                     auto opened = state.operations.CallText(state.database, op::kOpen, *arguments);

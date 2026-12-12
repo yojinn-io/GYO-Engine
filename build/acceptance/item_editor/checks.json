@@ -12,7 +12,7 @@
     },
     {
       "name": "info",
-      "command": ["@EXECUTABLE:main@", "info", "@CHECK_ROOT@/sample.item_db.json"],
+      "command": ["@EXECUTABLE:main@", "info", "@CHECK_ROOT@/sample.item_db.json", "--content", "@CHECK_ROOT@"],
       "environment": [],
       "profiles": ["quick", "release"],
       "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
@@ -21,7 +21,7 @@
     },
     {
       "name": "roundtrip",
-      "command": ["@EXECUTABLE:main@", "roundtrip", "@CHECK_ROOT@/sample.item_db.json"],
+      "command": ["@EXECUTABLE:main@", "roundtrip", "@CHECK_ROOT@/sample.item_db.json", "--content", "@CHECK_ROOT@"],
       "environment": [],
       "profiles": ["quick", "release"],
       "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],

@@ -185,13 +185,8 @@ TEST_CASE("a document is refused for what it must keep on its own, naming where"
     Refused(OneRecord(R"j({"id": "rock", "name": "Rock", "ground_size": [1, 1, 1]})j"), ErrorCode::InvalidDocument, "items[0].slots");
     Refused(OneRecord(R"j({"id": "rock", "name": "Rock", "slots": []})j"), ErrorCode::InvalidDocument, "items[0].ground_size");
     Refused(OneRecord(std::string(kPlain) + ", " + std::string(kPlain)), ErrorCode::InvalidDocument, "items[1].id");
-    Refused(PlainWith(R"j("weapon": "/weapons/w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
-    Refused(PlainWith(R"j("weapon": "C:/weapons/w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
-    Refused(PlainWith(R"j("weapon": "..\\weapons\\w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
-    // One way to write each file (the model viewer's gyo.model_events, the same rules).
-    Refused(PlainWith(R"j("weapon": "./weapons/w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
-    Refused(PlainWith(R"j("weapon": "weapons//w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
-    Refused(PlainWith(R"j("weapon": "weapons/../w.json")j"), ErrorCode::InvalidReference, "items[0].weapon");
+    // A weapon's reference is read against the document's content path (the database's: DatabaseTests), so the text
+    // alone takes any that is not empty.
     CHECK(ParseItemDocument(PlainWith(R"j("weapon": "../../weapons/w.json")j")).has_value());
 }
 
@@ -202,11 +197,6 @@ TEST_CASE("records the document cannot keep are not written") {
     items[2].id = "";
     CHECK_FALSE(ItemDocumentText(items).has_value());
     items[2].id = "patchwood_ak";
-    items[2].weapon = "/absolute/weapon.json";
-    const auto text = ItemDocumentText(items);
-    REQUIRE_FALSE(text.has_value());
-    CHECK(text.error().code == ErrorCode::InvalidReference);
-    items[2].weapon.reset();
     items[2].color = Triple{0.0, 2.0, 0.0};
     CHECK_FALSE(ItemDocumentText(items).has_value());
 }
