@@ -1,0 +1,28 @@
+#pragma once
+
+#include "model_viewer/Error.hpp"
+
+#include "engine/io/helpers/UserFiles.hpp"
+
+#include <cstddef>
+#include <span>
+#include <string>
+#include <vector>
+
+// The viewer's file access through engine/io (the tool has no file system code of its own). Paths are UTF-8.
+namespace model_viewer::detail {
+
+// Larger files are refused rather than read whole (the FBX loader's own limit).
+inline constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
+
+// ReadFailed when the file cannot be opened or read, or is larger than kMaxReadBytes.
+[[nodiscard]] Result<std::vector<std::byte>> ReadFile(const std::string& path);
+
+// engine/io writes beside the target, then renames over it: a reader sees the old file or the new one. Missing
+// folders above the target are created. WriteFailed when it cannot.
+[[nodiscard]] Result<void> WriteFileReplacing(const std::string& path, std::span<const std::byte> bytes);
+
+// What the file is now (exists false when there is none); ReadFailed when it cannot be read.
+[[nodiscard]] Result<GYO::Engine::IO::Helpers::FileStamp> StampOf(const std::string& path);
+
+} // namespace model_viewer::detail

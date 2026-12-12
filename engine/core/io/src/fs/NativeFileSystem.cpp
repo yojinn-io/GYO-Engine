@@ -292,9 +292,9 @@ namespace GYO::Engine::IO::FS {
 
     } // namespace
 
-    IOResult<bool> IsNativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
-        if (utf8Candidate.empty() || utf8Root.empty()) return false;
+    IOResult<std::string> NativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
         for (const std::string_view text : {utf8Candidate, utf8Root}) {
+            if (text.empty()) return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: an empty path", {}));
             if (HasNamespacePrefix(text)) {
                 return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: a namespace prefix is not a path",
                                                std::string(text)));
@@ -308,9 +308,27 @@ namespace GYO::Engine::IO::FS {
         const std::filesystem::path root = RootPath(rootPath.value());
         auto candidatePart = candidate.begin();
         for (auto rootPart = root.begin(); rootPart != root.end(); ++rootPart, ++candidatePart) {
-            if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) return false;
+            if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) {
+                return Base::Err(IOError::Make(IOErrorCode::PathEscapesRoot, "NativeFS: not within the root",
+                                               std::string(utf8Candidate)));
+            }
         }
-        return true;
+        std::string names;
+        for (; candidatePart != candidate.end(); ++candidatePart) {
+            auto name = OS::Files::PathToUtf8(*candidatePart);
+            if (!name) return Base::Err(FromOS(name.error(), utf8Candidate, IOErrorCode::InvalidPath));
+            if (!names.empty()) names += '/';
+            names += name.value();
+        }
+        return names;
+    }
+
+    IOResult<bool> IsNativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
+        if (utf8Candidate.empty() || utf8Root.empty()) return false;
+        auto within = NativePathWithin(utf8Candidate, utf8Root);
+        if (within) return true;
+        if (within.error().code == IOErrorCode::PathEscapesRoot) return false;
+        return Base::Err(std::move(within.error()));
     }
 
     IOResult<Path::Uri> NativeFileUri(const std::string_view utf8Path) {

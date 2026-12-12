@@ -1,0 +1,292 @@
+{
+ "version": 1,
+ "description": "Mutants of the model viewer (tools/model_viewer: its document gyo.model_events, the document's paths, the checks against the models, playback, the sounds' timing and saving); tools-port declaration section 7.7.6 (T3). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/model_viewer/mutations.json. The window's dialogs and close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "mutants": [
+  {
+   "id": "tools-model-doc-version",
+   "what": "the document's version becomes 2",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3 (7.2's tools-model-events-version, now the document's)"
+   ],
+   "file": "tools/model_viewer/include/model_viewer/ModelEvents.hpp",
+   "find": "inline constexpr std::uint64_t kVersion = 1;",
+   "replace": "inline constexpr std::uint64_t kVersion = 2;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*byte for byte*",
+   "expect": "REQUIRE\\( parsed \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-time-rounded",
+   "what": "an event's seconds are written rounded to the millisecond",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3 (7.2's mutant, the judgment carried)"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "writer.Double(event.seconds);",
+   "replace": "writer.Double(std::round(event.seconds * 1000.0) / 1000.0);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*bit for bit*",
+   "expect": "CHECK\\( \\*parsed == events \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-events-unsorted-kept",
+   "what": "events out of order are kept",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "if (e > 0 && event.seconds < clip.events[e - 1].seconds) {",
+   "replace": "if (false) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*rules of a document on its own*",
+   "expect": "CHECK\\( refused\\(events\\) == \"clips\\[0\\]\\.events\\[1\\]\\.seconds\" \\) THREW"
+  },
+  {
+   "id": "tools-model-gain-range",
+   "what": "the gain may go to twice the mixer's limit",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "sound.gain < 0.0 || sound.gain > kMaxGain)",
+   "replace": "sound.gain < 0.0 || sound.gain > kMaxGain * 2.0)",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*rules of a document on its own*",
+   "expect": "CHECK\\( refused\\(events\\) == \"sounds\\.magazine_in\\.gain\" \\) THREW"
+  },
+  {
+   "id": "tools-model-unknown-field-kept",
+   "what": "a member the format does not have is passed over",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "if (!known) return",
+   "replace": "if (false && !known) return",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*member is refused*",
+   "expect": "CHECK\\( DetailOf\\(SampleWith\\(\"\\\\\"clips\\\\\": \\[\""
+  },
+  {
+   "id": "tools-model-missing-file-refused",
+   "what": "a model that does not load refuses the save",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Models.cpp",
+   "find": "if (!entry.model) continue;",
+   "replace": "if (!entry.model) return Base::Err(InvalidDocument(\"no model\", clip.model));",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*not there does not stop a save*",
+   "expect": "REQUIRE\\( viewer\\.SaveDocumentAs\\("
+  },
+  {
+   "id": "tools-model-sound-start",
+   "what": "a sound starts its sync seconds after the event, not before",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Sounds.cpp",
+   "find": "durationSeconds - sync;",
+   "replace": "durationSeconds + sync;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*where the game starts it*",
+   "expect": "CHECK\\( Bits\\(schedule\\[0\\]\\.offsetSeconds\\) =="
+  },
+  {
+   "id": "tools-model-crossed-edge",
+   "what": "an event at the clip's end is left out of crossing",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Playback.cpp",
+   "find": "if (seconds > duration) break;",
+   "replace": "if (seconds >= duration) break;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*crosses the events in*",
+   "expect": "CHECK\\( CrossedEvents\\(Events\\(\\{2\\.0\\}\\)"
+  },
+  {
+   "id": "tools-model-retarget-unbound",
+   "what": "the last node's binding is dropped before the clip is moved",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Playback.cpp",
+   "find": "clip, binding->bindings);",
+   "replace": "clip, std::span(binding->bindings).first(binding->bindings.size() - 1));",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*moved onto a mesh model*",
+   "expect": "CHECK\\( target\\[2\\]\\.translation\\.y == doctest::Approx\\(source\\[1\\]\\.translation\\.y\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-save-stale-accepted",
+   "what": "a file changed on disk is saved over",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "if (*now != stamp_) {",
+   "replace": "if (false && *now != stamp_) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*changed by someone else*",
+   "expect": "REQUIRE_FALSE\\( saved \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-open-model-no-clip",
+   "what": "a model opened alone has its first clip marked without its duration and schedule",
+   "guards": [
+    "tools-port-declaration 7.7 revision-4 fixes (design review: OpenModel)"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "SelectClip(model_ && !model_->clips.empty() ? std::optional<std::size_t>(0) : std::nullopt);",
+   "replace": "clip_ = model_ && !model_->clips.empty() ? std::optional<std::size_t>(0) : std::nullopt;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*opened alone*",
+   "expect": "CHECK\\( viewer\\.Clock\\(\\)\\.durationSeconds == viewer\\.Clip\\(\\)->duration \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-leading-sound-dropped",
+   "what": "a sound that starts before the round it plays in is not joined (the game's StartOf joins it)",
+   "guards": [
+    "tools-port-declaration 7.7.2 M-9"
+   ],
+   "file": "tools/model_viewer/src/Sounds.cpp",
+   "find": "const double first = std::max(offset, 0.0);",
+   "replace": "const double first = offset;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*starts before the clip*",
+   "expect": "REQUIRE\\( sink\\.plays\\.size\\(\\) == 1 \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-model-not-reread",
+   "what": "a model opened again is taken from what was read before",
+   "guards": [
+    "tools-port-declaration 7.7 revision-4 fixes (pure review: the cache)"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "ModelCache::Entry entry = models_.Reload(modelPath_);",
+   "replace": "ModelCache::Entry entry = models_.Get(modelPath_);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*put right*",
+   "expect": "CHECK_FALSE\\( viewer\\.OpenModel\\(Utf8\\(bad\\)\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-edit-past-end",
+   "what": "an event may be added or moved past the clip's end",
+   "guards": [
+    "tools-port-declaration 7.7 revision-4 fixes (pure review: when values are checked)"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "if (seconds > Clip()->duration) return",
+   "replace": "if (seconds > Clip()->duration * 100.0) return",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*could not hold it*",
+   "expect": "REQUIRE_FALSE\\( added \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-roundtrip-layout-accepted",
+   "what": "roundtrip succeeds when the text written differs (the gui variant, the default: its executable is in the toolchain output)",
+   "guards": [
+    "tools-port-declaration 7.7.5 (CLI roundtrip byte for byte)"
+   ],
+   "file": "tools/model_viewer/src/Commands.cpp",
+   "find": "if (*written != document->text) {",
+   "replace": "if (false) {",
+   "target": "gyo_model_viewer",
+   "command": [
+    "{cmake}",
+    "-DVIEWER={build}/../../toolchain/bin/gyo_model_viewer",
+    "-DWORK={build}/model-mutation-cli",
+    "-DFIXTURES=tests/model_viewer/fixtures",
+    "-DGUI=true",
+    "-P",
+    "tests/model_viewer/CliTests.cmake"
+   ],
+   "expect": "roundtrip_other_layout: expected 4, got 0",
+   "timeout": 300,
+   "platforms": [
+    "darwin",
+    "linux"
+   ]
+  },
+  {
+   "id": "tools-model-negative-zero-refused",
+   "what": "-0 is refused as below 0",
+   "guards": [
+    "tools-port-declaration 7.7 revision 4 (c) (v8-arch-gyo2-1212-t3-rev4-approved)"
+   ],
+   "file": "tools/model_viewer/src/ModelEvents.cpp",
+   "find": "return std::isfinite(value) && value >= 0.0;",
+   "replace": "return std::isfinite(value) && !std::signbit(value);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*-0.0 is 0*",
+   "expect": "CHECK\\( CheckModelEvents\\(events\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-root-itself-taken",
+   "what": "a file given is taken as named by whatever follows the content root, the root itself and names that are not a content path too",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "    if (!Asset::IsRelativeContentPath(*within)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*named by its content path*",
+   "expect": "REQUIRE_FALSE\\(\\ refused\\ \\)\\ is\\ NOT\\ correct"
+  },
+  {
+   "id": "tools-model-resolved-unchecked",
+   "what": "a document is not checked once its paths are resolved, so one model written two ways has two entries",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "    if (auto checked = CheckModelEvents(*resolved); !checked) return Base::Err(std::move(checked).error());\n    return resolved;",
+   "replace": "    return resolved;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*written two ways*",
+   "expect": "REQUIRE_FALSE\\(\\ resolved\\ \\)\\ is\\ NOT\\ correct"
+  },
+  {
+   "id": "tools-model-model-outside-root",
+   "what": "a model given is held by the path given, under the content root or not",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "    auto path = ContentPath(given);\n    if (!path) return Base::Err(std::move(path).error());\n    return ShowModel(std::move(path).value());",
+   "replace": "    return ShowModel(given);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*outside the content root*",
+   "expect": "CHECK\\(\\ model\\.error\\(\\)\\.code\\ ==\\ ErrorCode::InvalidReference\\ \\)\\ is\\ NOT\\ correct"
+  },
+  {
+   "id": "tools-model-stamp-not-under-root",
+   "what": "a save checks the document's content path as a file of its own, not its file under the content root, so it is always taken as changed",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "    auto now = detail::StampOf(File(documentPath_));",
+   "replace": "    auto now = detail::StampOf(documentPath_);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*one path however*",
+   "expect": "CHECK\\( viewer\\.SaveDocument\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-root-keeps-document",
+   "what": "a new content root keeps the document and the model of the root before",
+   "guards": [
+    "tools-port-declaration 7.7 revision 5"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "    ResetDocument(EventHistory(), {}, {});\n    modelPath_.clear();\n    model_.reset();\n    clip_.reset();",
+   "replace": "    models_ = ModelCache(contentRoot_);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*new content root*",
+   "expect": "is NOT correct"
+  }
+ ]
+}

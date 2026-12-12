@@ -40,4 +40,11 @@ inline constexpr std::string_view kContentManifestName = "content.json";
 [[nodiscard]] std::optional<std::string> ResolveReferencePath(std::string_view parentPath,
                                                               std::string_view reference);
 
+// The reference a file at parentPath writes to name targetPath, both relative
+// content paths: one ".." for each folder of parentPath's that targetPath does
+// not start with (folders compared byte for byte), then the rest of
+// targetPath. It is the shortest such text, and ResolveReferencePath(parentPath,
+// result) is targetPath. Empty when either is not a relative content path.
+[[nodiscard]] std::optional<std::string> ReferencePathTo(std::string_view parentPath, std::string_view targetPath);
+
 } // namespace GYO::Engine::Asset
