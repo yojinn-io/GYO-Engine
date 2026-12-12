@@ -28,3 +28,43 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 
 - 本機 macOS（arm64，`test` preset）：`gyo_kernel_tests` 545 案全綠、`gyo_kernel_skeleton_tests` 8 案全綠；ctest `-L cpu -R '^(kernel|authority|rollback|net|object_fps_pvp)\.'` 99 項全綠。輸出在主 checkout `build/evidence/v8-arch-gyo2-kernel-net-result/`（`k1-*`）。
 - L1、突變、審查：未跑（K3、K5）。
+
+## K3：突變（2026-12-12）
+
+### 做了什麼
+
+- **重數**：以改動前的 `World.cpp`、find 第一次出現的行落在 `:1047`～`:1232` 的是 64 個（相異 find 40；宣告的 70／65 含之後被別的批改到範圍外的）。20 個 find 仍在、語意相同，留；其餘對不上的連同範圍外的共 47 個：`we-j32-spawn-before-despawn`（find 從第 2 步跨到第 3、4 步）、`Executor.cpp` 的 2 個（第 266 列）、44 個範圍內的。orchestration 目錄另有 2 個（`re-hook-spawn-lost`、`re-insert-before-spawn`）。
+- **改寫**：kernel 目錄 40 個、orchestration 2 個的 find 改到淨化（`NetOf`）與第 3～5 步的新寫法；`what` 加「find rewritten by v8-arch-gyo2-kernel-net-result: 理由」。
+- **退役（併入）7 個**：新程式裡兩個改動變成同一處、同一個替換的，併進一個，`cases` 與 `expect` 合起兩邊（清單在證據 `k3-retired-and-changed.md`，目錄的 description 也寫了）。
+- **新增 `net-` 10 個**：宣告第 7.3 節列的 10 件裡 8 件（「走法用窗開始時的活著」「兩個記錄者照位置」就是改寫後的 `sr-alive-before-despawn`、`sr-two-emitters-keep-first`，不重複立），另加 `net-taken-written`（bundle 的格最後是 Remove 照樣寫）與 `net-dropped-spawn-begins-identity`（見下）。
+- **第 173 列的 5 條**：兩條 `td-adv-onremove-*` 先重現（實值 `1/4`、`1/5`、`1/9`，基點就是），`expect` 跟著改；`obs-unregistered-silent` 的 replace 改成不讀空指標（原本 SIGSEGV）；`ks-diks15-code-without-text` 的 `expect` 兩種引號都收（推斷 gcc 在 UTF-8 locale 寫 ‘DE5’）；`we-j12-fetch-side-effect` 在 macOS clang 殺得到。後兩條的 gcc 在 K5 的 Linux 完整重跑看，沒有加 `platforms`。
+
+### 發現
+
+- 第一次本機跑 kernel 75 個：69 殺、6 個 wrong_failure。兩條 `td-adv` 與 `obs-unregistered-silent` 是第 173 列本來的；另外三個是改寫造成的：
+  - `we-j32-spawn-before-despawn`：我原本拿掉走法 Despawn 的 `who = Who::Nobody`，留下「身分是生成的、`spawn` 是空」的狀態，跑出 W-1 而不是原本的案例。改成「每個實體的 Despawn 排在它其他紀錄之後走」，就是舊突變「生成先於刪除」的意思。
+  - `sr-dropped-made-alive`：被丟的那一筆 `MakeAlive`，在新程式裡碰不到「對被丟的 id 的 Insert」——走法在第 4 步之前就判了那筆 Insert 沒有身分。這半邊（J-55 range-insert）交給新的 `net-dropped-spawn-begins-identity`（被丟的生成在走法裡開始身分），原突變留另外三個訊息。改判定五點寫在證據。
+  - `ks-s8-sync-despawn-vs-zone-c-insert-dropped`：同一案仍殺，失敗的斷言從 `CPos` 換成 `Tag`（走法照紀錄在 Despawn 結束舊的 60，跳過的第 2 步留下舊格），`expect` 跟著改。
+- 修完 8 個再跑：8/8。
+
+### 驗證
+
+- 本機 macOS（arm64）：kernel 76/76（第一次 69/75，修後 8/8，含新增的 1 個）、orchestration 6/6、rollback 1/1。證據 `k3-*`。
+- ctest 的 guard、`mutation.runner`、naming、entity_store 24 項全綠（`gyo_entity_store_tests` 第一次 Not Run 是沒建，建後通過）。
+- Linux 完整重跑：未跑（K5）。
+
+## K4：條文與文件（2026-12-12）
+
+### 做了什麼
+
+照宣告第 6 節的草稿寫進各檔（最終文字在合併前核准時定）：
+
+- `kernel.zh-Hant.md` DI-KS 9：加「每一次套用先取淨結果」一句；生成拒絕那一句改成「走到那一筆時 id 還活著」，「同一個記錄者留第一筆」限定在最後一筆 Despawn 之後；`:48` 改「對走到那一筆時不存在的 id」；守衛補 `NetResultTests.cpp` 與 `net-`。
+- `spec.zh-Hant.md`：F.2 開頭、第 2 步之後的「淨化」一段、第 3～5 步、「結果」段；F-13；K.3 第 4 項後半與第 12 項劃線加註。
+- `entity-store.md` DI 4（英文）：淨結果的說法與一行 amendment。
+- `world.zh-Hant.md`、`system-contract-page.zh-Hant.md` 第 5 點、`limits.zh-Hant.md` LIM-10。
+- 合併前核准頁 `kernel-net-result-merge-approval.zh-Hant.md`（草稿；審查結果 K5 之後補）。
+
+### 發現
+
+- `git grep` 舊說法（「生成勝出」「窗開始時不存在」）：剩下的在 kernel 的 HANDOFF、`rebuild-diagram-review.zh-Hant.md`、宣告本身與研究頁，都是當時的紀錄，不改。
