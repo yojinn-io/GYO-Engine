@@ -35,7 +35,8 @@ public:
     // ---- files
     // The folder the files are under (a native path, UTF-8): the document, the model and the sound shown before go.
     // InvalidReference for an empty path.
-    [[nodiscard]] Result<void> SetContentRoot(std::string root);
+    // Held absolute (OS::Files::MakeAbsolute), so a later current directory does not change it.
+    [[nodiscard]] Result<void> SetContentRoot(const std::string& root);
     // A document or a model by ClassifyPath; UnknownFileKind for another path. UTF-8.
     [[nodiscard]] Result<void> Open(const std::string& path);
     // The document is opened once its file reads and parses (ReadFailed, InvalidDocument or InvalidReference
@@ -122,6 +123,10 @@ private:
     void Refresh();
     // OpenModel by content path.
     [[nodiscard]] Result<void> ShowModel(std::string path);
+    // SaveDocumentAs by content path.
+    [[nodiscard]] Result<void> WriteDocument(std::string path);
+    // The document replaced: playback and sounds stopped and let go, its models to be read anew.
+    void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp);
     [[nodiscard]] Result<std::string> ContentPath(std::string_view file) const;
     [[nodiscard]] bool Exists(std::string_view contentPath) const;
     void ShowClip();
@@ -137,7 +142,7 @@ private:
     EventHistory history_;
     std::string documentPath_;
     GYO::Engine::IO::Helpers::FileStamp stamp_; // what the document's file was when opened or last saved
-    ModelCache models_;
+    ModelCache models_{std::string()}; // under contentRoot_ once it is set
 
     std::string modelPath_;
     std::shared_ptr<const GYO::Engine::Model::ModelData> model_;

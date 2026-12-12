@@ -7,8 +7,6 @@
 
 #include "FileAccess.hpp"
 
-#include "engine/os/Files.hpp"
-
 #include <string_view>
 #include <utility>
 
@@ -24,10 +22,7 @@ struct ReadDocument final {
     ModelEvents events;   // as written
     ModelEvents resolved; // the references resolved: content paths
 
-    [[nodiscard]] bool Exists(const std::string& contentPath) const {
-        const auto exists = GYO::Engine::OS::Files::Exists(FileOf(contentRoot, contentPath));
-        return exists && *exists;
-    }
+    [[nodiscard]] bool Exists(const std::string& contentPath) const { return FileExists(contentRoot, contentPath); }
 };
 
 // The document at file, under contentRoot.
@@ -111,7 +106,10 @@ Result<std::string> RoundtripText(const std::string& path, const std::string& co
     if (auto checked = CheckAgainstModels(document->resolved, models); !checked) {
         return Base::Err(At(path, std::move(checked).error()));
     }
-    auto written = ModelEventsText(document->events);
+    // What the viewer writes for it: its paths resolved, then written from where it is (the shortest form).
+    auto references = ReferencesTo(document->resolved, document->path);
+    if (!references) return Base::Err(At(path, std::move(references).error()));
+    auto written = ModelEventsText(*references);
     if (!written) return Base::Err(At(path, std::move(written).error()));
     if (*written != document->text) {
         return Base::Err(Error::Make(ErrorCode::InvalidDocument, "written again, the text differs from this viewer's layout",

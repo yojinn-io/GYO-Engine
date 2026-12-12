@@ -12,8 +12,8 @@ namespace model_viewer {
 // there. UnknownFileKind for another path. A model needs no content root.
 [[nodiscard]] Result<std::string> InfoText(const std::string& path, const std::string& contentRoot);
 
-// Reads the document and writes it again in memory; succeeds when the text comes back byte for byte (the layout this
-// viewer writes). The file is only read. InvalidDocument when the document, or one of its clips against its model, is
+// Reads the document and writes it again in memory as the viewer saves it (its paths in the shortest form,
+// ReferencesTo); succeeds when the text comes back byte for byte (the layout this viewer writes). The file is only read. InvalidDocument when the document, or one of its clips against its model, is
 // refused, or when the text written differs.
 // The document is under contentRoot (InvalidReference otherwise).
 [[nodiscard]] Result<std::string> RoundtripText(const std::string& path, const std::string& contentRoot);

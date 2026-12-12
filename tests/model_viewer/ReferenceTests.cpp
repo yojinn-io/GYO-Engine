@@ -19,7 +19,8 @@ TEST_CASE("A file the author gives is named by its content path under the conten
     CHECK(*ContentPathOf(content, Utf8(root / "assets" / "weapons" / "a.fbx")) == "weapons/a.fbx");
     CHECK(*ContentPathOf(content, Utf8(root / "assets" / "weapons" / "." / ".." / "b.wav")) == "b.wav");
     CHECK(FileOf(content, "weapons/a.fbx") == content + "/weapons/a.fbx");
-    for (const std::string& file : {Utf8(root / "outside" / "a.fbx"), Utf8(root / "assets"), Utf8(root / "assets" / "a:b.wav")}) {
+    for (const std::string& file : {Utf8(root / "outside" / "a.fbx"), Utf8(root / "assets"), Utf8(root / "assets" / "a:b.wav"),
+                                    std::string("//?/C:/assets/a.fbx"), std::string()}) {
         CAPTURE(file);
         auto refused = ContentPathOf(content, file);
         REQUIRE_FALSE(refused);

@@ -352,4 +352,7 @@ TEST_CASE("A new content root lets the document and the model shown go") {
     CHECK(viewer.Model() == nullptr);
     CHECK(viewer.ModelPath().empty());
     CHECK_FALSE(viewer.Unsaved());
+    // Held absolute: a later current directory does not move it.
+    REQUIRE(viewer.SetContentRoot("."));
+    CHECK(std::filesystem::path(viewer.ContentRoot()).is_absolute());
 }

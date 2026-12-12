@@ -282,8 +282,8 @@
     "tools-port-declaration 7.7 revision 5"
    ],
    "file": "tools/model_viewer/src/Viewer.cpp",
-   "find": "    contentRoot_ = std::move(root);\n    history_ = EventHistory();\n    documentPath_.clear();\n    stamp_ = {};\n    models_ = ModelCache(contentRoot_);\n    modelPath_.clear();\n    model_.reset();\n    clip_.reset();",
-   "replace": "    contentRoot_ = std::move(root);\n    models_ = ModelCache(contentRoot_);",
+   "find": "    ResetDocument(EventHistory(), {}, {});\n    modelPath_.clear();\n    model_.reset();\n    clip_.reset();",
+   "replace": "    models_ = ModelCache(contentRoot_);",
    "target": "gyo_model_viewer_tests",
    "cases": "*new content root*",
    "expect": "is NOT correct"

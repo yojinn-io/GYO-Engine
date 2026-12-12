@@ -213,6 +213,24 @@ Engine（先寫、先過，commit `5a431c907`、`497fc559a`）：
 - CLI：`info <文件> --content <根>`（模型不必給）、`roundtrip <文件> --content <根>`（必填）。視窗：`--content`、File > Content root（資料夾對話框）、操作 `model.set_content_root`。
 - 測試：都放在內容根下；新增「根外的檔拒絕、不寫」「換內容根丟掉文件與模型」「同一個模型兩種寫法」「作者給的檔換成內容路徑」；CLI 測試加 `--content`、根外的文件、缺 `--content`。
 
+## 修訂 5 的純淨審查
+
+`pure-code-reviewer`，Opus／high（Fable 全停，照規則改用 Opus），範圍 `09b97c42b..5173ced2b` 的程式與測試。8 項，處理如下：
+
+| # | 指出 | 處理 |
+|---|---|---|
+| 1 | 宿主路徑與內容路徑都是 `std::string`；`EventSound::sound` 一欄兩用；`SaveDocument` 繞回宿主路徑再解析一次 | `SaveDocument` 改成直接寫內容路徑（`WriteDocument`）。強型別是跨 Engine 的設計（Engine 的內容路徑也是字串），列〈後續〉 |
+| 2 | 判定用 OS 解析後的路徑（`NativePathWithin`），存取用字面接（`JoinContentRoot`）；根內指向根外的連結選不到、根內的連結會被寫成解析後的名字 | 不改：E2 的形狀是使用者剛定的（解析父目錄、連結先於 `..`）。轉主會話 |
+| 3 | 視窗收「有檔、沒有 `--content`」這個注定失敗的組合；`--content` 只能放第一個；兩套解析器 | 改：視窗的字也交給 `Shell::ArgumentsFromCommandLine`（`key::kContent`），有檔沒有 `--content` → 用法錯誤（2）。不採「往上找 `content.json`」（修訂 5 已拿掉） |
+| 4 | `roundtrip` 比的是照原樣寫回，不是存檔真正寫出的（`./a.fbx` 會說相同，存檔卻變 `a.fbx`） | 改：比 `ReferencesTo(resolved, path)` 寫出的文字。CLI 測試加 `./models/t.fbx` 的文件：`roundtrip` 4、`info` 0 |
+| 5 | 換內容根不問就丟掉沒存的改動；重置在三處各寫一份；根不轉絕對；聲音草稿留著舊根的檔 | 重置抽成 `ResetDocument`；根用 `OS::Files::MakeAbsolute` 存；換根時清掉聲音草稿。不問就丟掉：和 New／Open 同一件事，已在〈後續〉 |
+| 6 | `IsNativePathWithin` 經錯誤碼判斷；名字像述詞；根下的名字沒有 UTF-8 形式時行為變成 `InvalidPath` | 不改：使用者定的形狀（`IsNativePathWithin` 呼叫它、看成不成功）。UTF-8 那點轉主會話 |
+| 7 | `ContentPathOf` 把 `InvalidPath` 歸成 `ReadFailed` | 改：歸成 `InvalidReference`；測試加命名空間前綴與空字串 |
+| 8 | `ModelCache` 的空根預設值；`Exists` 兩份；Engine 錯誤丟掉路徑；`ResolveReferences` 也做驗證 | 前三項改（拿掉預設值、`FileExists`、帶上 `utf8Candidate`）。第四項不改：解析後的形態才判得出同一個模型，標頭已寫明 |
+
+修正後本機（macOS）：`ctest -L "cpu|shader"` 298/300，`gyo_os_tests` 與 `os.wake_fallback` 逾時。這兩條的程式（engine/os）這次沒改、前一輪 300/300 時通過；當時機器 load average 約 95–125（別的會話在編譯），判為負載造成，未確認，以 L1 為準。
+工具突變重跑 21/21 killed（`mutations-rev5-review.log`；`tools-model-root-keeps-document` 因重置抽成 `ResetDocument` 改了 `find`／`replace`，守的性質不變）。第 2、6 點與對話框回傳的路徑會不會解析連結（SDL 不解析，AppKit 未確認）已轉主會話，等使用者定。
+
 ## 改判定的檢證：修訂 5 改掉的路徑判定
 
 `tests/model_viewer/DocumentTests.cpp` 的〈A path is refused when it is absolute, …〉改成〈A path is resolved by engine/asset …〉；突變 `tools-model-path-absolute`、`-path-backslash`、`-path-not-normal`、`-path-dot-kept`、`-path-inner-up-kept`、`-path-above-root` 拿掉，換成守工具接線的 5 條。
@@ -242,5 +260,6 @@ Engine（先寫、先過，commit `5a431c907`、`497fc559a`）：
   - 路徑的文法放進 Engine（純 12）：修訂 5 已做（路徑全交 Engine）。
   - Windows 上大小寫不同的路徑仍算兩個（設 2）：內容路徑照 Engine 逐位元組比；要不要改由 Engine 定（〈後續〉T3-1）。
   - `ViewerWindow.cpp` 太長，可拆面板（純 8）。
+  - 內容路徑的強型別（修訂 5 純淨審查第 1 點）：Engine 的內容路徑也是字串，要一起改。
   - New／Open 不問就丟掉沒存的改動：和 audio_editor 一起，在 `imgui_tool_window` 層處理比較一致。
   - 聲音時間的預期值是照遊戲的算式寫在測試裡（純 15）：遊戲的算式改了，測試不會自動跟著改；這是兩邊各自持有知識、以測試對齊的做法（工具與遊戲只以資料交接）。

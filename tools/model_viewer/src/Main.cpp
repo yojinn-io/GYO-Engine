@@ -5,6 +5,7 @@
 #include "model_viewer/Operations.hpp"
 #include "model_viewer/Viewer.hpp"
 
+#include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
 #include "engine/shell/CommandLine.hpp"
 
@@ -86,35 +87,40 @@ int Command(const std::string_view operation, const std::span<const std::string>
 }
 
 #if GYO_MODEL_VIEWER_GUI
-struct WindowArguments final {
-    std::string contentRoot;
-    std::string file;
-};
-
-// The window's words, "[--content <root>] [<document or model>]"; nullopt for anything else (a command).
-std::optional<WindowArguments> WindowWords(std::span<const std::string> words) {
-    WindowArguments window;
-    if (words.size() >= 2 && words[0] == "--content") {
-        window.contentRoot = words[1];
-        words = words.subspan(2);
-    }
-    if (words.size() > 1) return std::nullopt;
-    if (words.size() == 1) {
-        if (ClassifyPath(words[0]) == PathKind::Unknown) return std::nullopt;
-        window.file = words[0];
-    }
-    return window;
+// The window's words, read as an operation's (the commands' parser): a document or model, and --content, the content
+// root it is under. Usage (2) when they do not fit; a file needs its content root.
+int Window(const std::span<const std::string> words) {
+    namespace Shell = GYO::Engine::Shell;
+    namespace Json = GYO::Engine::Json;
+    Shell::Parameter file = Shell::Positional(std::string(key::kFile), "The document or model to open");
+    file.required = false;
+    const Shell::OperationInfo info{
+        .name = "window",
+        .description = "The viewer's window.",
+        .parameters = {std::move(file), Shell::Optional(std::string(key::kContent), Shell::ValueShape::String(),
+                                                        "The content root the files are under")}};
+    auto text = Shell::ArgumentsFromCommandLine(info, words);
+    if (!text) return Usage(Base::Describe(text.error()));
+    const auto document = Json::Parse(*text);
+    if (!document) return Usage(Base::Describe(document.error()));
+    const auto member = [&](const std::string_view name) -> std::string {
+        const auto object = document->Root().AsObject();
+        if (!object) return {};
+        const auto value = object->Find(name);
+        if (!value) return {};
+        const auto string = value->AsString();
+        return string ? std::string(*string) : std::string();
+    };
+    const std::string path = member(key::kFile);
+    const std::string contentRoot = member(key::kContent);
+    if (!path.empty() && ClassifyPath(path) == PathKind::Unknown) return Usage("unknown command or file " + path);
+    if (!path.empty() && contentRoot.empty()) return Usage("a document or model is opened under --content <content root>");
+    return RunViewerWindow(contentRoot, path);
 }
 #endif
 
 int Run(const std::span<const std::string> arguments) {
-#if GYO_MODEL_VIEWER_GUI
-    // No command: the window, with "--content <root>" and one document or model when given. The commands are
-    // dispatched before anything touches a window or a device, so they run where there is no display.
-    if (const auto window = WindowWords(arguments.subspan(1))) return RunViewerWindow(window->contentRoot, window->file);
-#endif
-    if (arguments.size() < 2) return Usage("no command");
-    const std::string_view command = arguments[1];
+    const std::string_view command = arguments.size() < 2 ? std::string_view() : std::string_view(arguments[1]);
     if (command == "--help") {
         std::cout << kHelp;
         return 0;
@@ -122,7 +128,14 @@ int Run(const std::span<const std::string> arguments) {
     if (const std::string_view operation = OperationForCommand(command); !operation.empty()) {
         return Command(operation, arguments.subspan(2));
     }
+#if GYO_MODEL_VIEWER_GUI
+    // No command: the window. The commands are dispatched before anything touches a window or a device, so they run
+    // where there is no display.
+    return Window(arguments.subspan(1));
+#else
+    if (command.empty()) return Usage("no command");
     return Usage("unknown command " + std::string(command));
+#endif
 }
 
 } // namespace

@@ -45,15 +45,16 @@ Viewer::Viewer(PreviewSounds sounds) : sounds_(std::move(sounds)) {}
 
 // ---- files
 
-Result<void> Viewer::SetContentRoot(std::string root) {
+Result<void> Viewer::SetContentRoot(const std::string& root) {
     if (root.empty()) return Base::Err(Error::Make(ErrorCode::InvalidReference, "an empty content root"));
-    soundPlayback_.Stop(sounds_, lastUpdate_);
-    sounds_.Clear(lastUpdate_);
-    contentRoot_ = std::move(root);
-    history_ = EventHistory();
-    documentPath_.clear();
-    stamp_ = {};
-    models_ = ModelCache(contentRoot_);
+    // Absolute, so a file under it is the same file whatever the current directory is later.
+    auto absolute = GYO::Engine::OS::Files::MakeAbsolute(root);
+    if (!absolute) {
+        return Base::Err(Error::Make(ErrorCode::InvalidReference, "the content root is not a path",
+                                     Base::CauseDetail(absolute.error(), root)));
+    }
+    contentRoot_ = std::move(absolute).value();
+    ResetDocument(EventHistory(), {}, {});
     modelPath_.clear();
     model_.reset();
     clip_.reset();
@@ -65,9 +66,15 @@ std::string Viewer::File(const std::string_view contentPath) const { return File
 
 Result<std::string> Viewer::ContentPath(const std::string_view file) const { return ContentPathOf(contentRoot_, file); }
 
-bool Viewer::Exists(const std::string_view contentPath) const {
-    const auto exists = GYO::Engine::OS::Files::Exists(File(contentPath));
-    return exists && *exists;
+bool Viewer::Exists(const std::string_view contentPath) const { return FileExists(contentRoot_, contentPath); }
+
+void Viewer::ResetDocument(EventHistory history, std::string path, const GYO::Engine::IO::Helpers::FileStamp stamp) {
+    soundPlayback_.Stop(sounds_, lastUpdate_);
+    sounds_.Clear(lastUpdate_);
+    history_ = std::move(history);
+    documentPath_ = std::move(path);
+    stamp_ = stamp;
+    models_ = ModelCache(contentRoot_); // the document's models are read anew
 }
 
 Result<void> Viewer::Open(const std::string& path) {
@@ -92,12 +99,7 @@ Result<void> Viewer::OpenDocument(const std::string& given) {
     auto resolved = ResolveReferences(std::move(parsed).value(), *path);
     if (!resolved) return Base::Err(At(*path, std::move(resolved).error()));
 
-    soundPlayback_.Stop(sounds_, lastUpdate_);
-    sounds_.Clear(lastUpdate_);
-    history_ = EventHistory(std::move(resolved).value(), true);
-    documentPath_ = std::move(path).value();
-    stamp_ = *stamp;
-    models_ = ModelCache(contentRoot_); // its models are read anew
+    ResetDocument(EventHistory(std::move(resolved).value(), true), std::move(path).value(), *stamp);
     if (!Events().clips.empty()) {
         const ClipEvents& first = Events().clips.front();
         if (ShowModel(first.model) && model_) {
@@ -125,10 +127,7 @@ Result<void> Viewer::ShowModel(std::string path) {
 }
 
 void Viewer::NewDocument() {
-    soundPlayback_.Stop(sounds_, lastUpdate_);
-    history_ = EventHistory();
-    documentPath_.clear();
-    stamp_ = {};
+    ResetDocument(EventHistory(), {}, {});
     Refresh();
 }
 
@@ -140,7 +139,7 @@ Result<void> Viewer::SaveDocument() {
         return Base::Err(Error::Make(ErrorCode::ChangedOnDisk, "the file changed since it was opened or saved",
                                      documentPath_));
     }
-    return SaveDocumentAs(File(documentPath_));
+    return WriteDocument(documentPath_);
 }
 
 Result<void> Viewer::SaveDocumentAs(const std::string& given) {
@@ -149,19 +148,23 @@ Result<void> Viewer::SaveDocumentAs(const std::string& given) {
     }
     auto path = ContentPath(given);
     if (!path) return Base::Err(std::move(path).error());
+    return WriteDocument(std::move(path).value());
+}
+
+Result<void> Viewer::WriteDocument(std::string path) {
     if (auto checked = CheckAgainstModels(Events(), models_); !checked) return Base::Err(std::move(checked).error());
-    auto relative = ReferencesTo(Events(), *path);
+    auto relative = ReferencesTo(Events(), path);
     if (!relative) return Base::Err(std::move(relative).error());
     if (auto checked = CheckModelEvents(*relative); !checked) return Base::Err(std::move(checked).error());
     auto text = ModelEventsText(*relative);
     if (!text) return Base::Err(std::move(text).error());
-    const std::string file = File(*path);
+    const std::string file = File(path);
     if (auto written = detail::WriteFileReplacing(file, std::as_bytes(std::span(text->data(), text->size()))); !written) {
         return Base::Err(std::move(written).error());
     }
     auto stamp = detail::StampOf(file);
     if (!stamp) return Base::Err(std::move(stamp).error());
-    documentPath_ = std::move(path).value();
+    documentPath_ = std::move(path);
     stamp_ = *stamp;
     history_.MarkSaved();
     Refresh();

@@ -2,6 +2,7 @@
 
 #include "engine/asset/ContentPath.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
+#include "engine/os/Files.hpp"
 
 #include <utility>
 
@@ -37,7 +38,7 @@ Result<std::string> ContentPathOf(const std::string_view contentRoot, const std:
         if (within.error().code == GYO::Engine::IO::IOErrorCode::PathEscapesRoot) {
             return Base::Err(BadReference("not a file under the content root " + std::string(contentRoot), file));
         }
-        return Base::Err(Error::Make(ErrorCode::ReadFailed, "cannot read the path", Base::CauseDetail(within.error(), file)));
+        return Base::Err(BadReference("not a path", Base::CauseDetail(within.error(), file)));
     }
     // The root itself (empty) is not a file either.
     if (!Asset::IsRelativeContentPath(*within)) {
@@ -48,6 +49,11 @@ Result<std::string> ContentPathOf(const std::string_view contentRoot, const std:
 
 std::string FileOf(const std::string_view contentRoot, const std::string_view contentPath) {
     return Asset::JoinContentRoot(contentRoot, contentPath);
+}
+
+bool FileExists(const std::string_view contentRoot, const std::string_view contentPath) {
+    const auto exists = GYO::Engine::OS::Files::Exists(FileOf(contentRoot, contentPath));
+    return exists && *exists;
 }
 
 Result<ModelEvents> ResolveReferences(ModelEvents events, const std::string_view documentPath) {

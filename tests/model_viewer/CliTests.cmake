@@ -24,12 +24,17 @@ file(CONFIGURE OUTPUT "${CONTENT}/late.model_events.json" CONTENT "${late_text}"
 # The same document in another layout: it reads, but does not come back byte for byte.
 string(REPLACE "\n" "" compact_text "${document_text}")
 file(CONFIGURE OUTPUT "${CONTENT}/compact.model_events.json" CONTENT "${compact_text}\n" @ONLY NEWLINE_STYLE LF)
+# A path the viewer would write shorter: it reads, but does not come back byte for byte.
+string(REPLACE "\"models/t.fbx\"" "\"./models/t.fbx\"" dotted_text "${document_text}")
+file(CONFIGURE OUTPUT "${CONTENT}/dotted.model_events.json" CONTENT "${dotted_text}" @ONLY NEWLINE_STYLE LF)
 file(CONFIGURE OUTPUT "${WORK}/outside.model_events.json" CONTENT "${document_text}" @ONLY NEWLINE_STYLE LF)
 file(GLOB before RELATIVE "${WORK}" "${WORK}/*" "${CONTENT}/*" "${CONTENT}/models/*")
 
 check(0 help --help)
 if(GUI)
-    # The gui variant opens its window without a command; that is not run here (no display).
+    # The gui variant opens its window without a command; that is not run here (no display). A file without the
+    # content root it is under is refused before any window.
+    check(2 window_file_without_content "${CONTENT}/models/t.fbx")
 else()
     check(2 no_command)
 endif()
@@ -64,6 +69,8 @@ if(NOT last_output MATCHES "byte for byte the same")
 endif()
 check(4 roundtrip_late roundtrip "${CONTENT}/late.model_events.json" --content "${CONTENT}")
 check(4 roundtrip_other_layout roundtrip "${CONTENT}/compact.model_events.json" --content "${CONTENT}")
+check(4 roundtrip_longer_path roundtrip "${CONTENT}/dotted.model_events.json" --content "${CONTENT}")
+check(0 info_longer_path info "${CONTENT}/dotted.model_events.json" --content "${CONTENT}")
 check(0 info_other_layout info "${CONTENT}/compact.model_events.json" --content "${CONTENT}")
 check(4 roundtrip_not_a_document roundtrip "${CONTENT}/models/t.fbx" --content "${CONTENT}")
 # Nothing the viewer did wrote a file.

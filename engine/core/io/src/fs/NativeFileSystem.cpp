@@ -316,7 +316,7 @@ namespace GYO::Engine::IO::FS {
         std::string names;
         for (; candidatePart != candidate.end(); ++candidatePart) {
             auto name = OS::Files::PathToUtf8(*candidatePart);
-            if (!name) return Base::Err(FromOS(name.error(), {}, IOErrorCode::InvalidPath));
+            if (!name) return Base::Err(FromOS(name.error(), utf8Candidate, IOErrorCode::InvalidPath));
             if (!names.empty()) names += '/';
             names += name.value();
         }

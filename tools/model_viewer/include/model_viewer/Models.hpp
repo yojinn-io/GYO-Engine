@@ -19,7 +19,7 @@ namespace model_viewer {
 // failure is never stale.
 class ModelCache final {
 public:
-    explicit ModelCache(std::string contentRoot = {}) : contentRoot_(std::move(contentRoot)) {}
+    explicit ModelCache(std::string contentRoot) : contentRoot_(std::move(contentRoot)) {}
 
     struct Entry final {
         std::shared_ptr<const GYO::Engine::Model::ModelData> model; // null when it did not load

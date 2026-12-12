@@ -789,6 +789,8 @@ public:
             return;
         }
         const std::string_view operation = OperationForDialog(answer.purpose);
+        // A sound being edited names a file under the content root before.
+        if (answer.purpose == DialogPurpose::ContentRoot) s_.sound = SoundDraft{};
         if (answer.purpose == DialogPurpose::SaveDocumentAs) {
             Call(operation, PathArgument(answer.path));
         } else {
