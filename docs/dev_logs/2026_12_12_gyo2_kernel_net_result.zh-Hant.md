@@ -85,3 +85,9 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 
 - 設計審查推演出一處宣告規則的延伸、宣告沒寫成實例：被連帶刪除的子 C，同一個記錄者先 `Insert(C)` 再 `SpawnWithId(C)` → Insert 丟棄並計數（今天會落在新的 C 上）。是 E1 例外＋第 5.7 節的直接結果，不另外處理。
 - 純淨 Code Review 1：第 2 步的 `rewired` 讀原始紀錄，被淨結果作廢的 `Insert ChildOf` 仍讓子實體不跟著父被刪。要改連帶刪除的規則（停止條件 1），本卡不改，列待開卡 F-1。
+
+### 驗證
+
+- 本機 macOS（arm64）：全部重建 0 error；ctest `-L cpu -R '^(kernel|authority|rollback|net|object_fps_pvp)\.'` 99/99；審查後的突變 4/4（`ks-s5-reject-read-after-rounds`、`net-cell-before-always`、`net-dropped-missing-not-counted`、`net-ghost-spawned`，證據 `k5-review-mutants.txt`）。
+- L1：`abe397c0c` 三平台綠（run 48946063213）。`22fb99b3a` 的 run 48943402441 被這一次取代（cancelled）。
+- Linux 完整重跑（D184 範圍 A）：`container_run.py plan --scope changed-files`，`b91ce04eb..abe397c0c` 505 個（kernel 417、authority 70、orchestration 6、rollback 1、trace 11）。**未跑**：主機上別張卡的容器在跑（先是 pr488，之後是同步差分卡的 6 段），排在它們之後。
