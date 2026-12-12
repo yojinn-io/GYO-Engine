@@ -1,6 +1,6 @@
 # 事前宣告：同步差分的直接寫偵測（補 RC-NT15）（`v8-arch-gyo2-diff-write-detection`）
 
-更新：2026-12-13（修訂 2：每格寫入數改成每欄單調的寫入序號）；2026-12-13（修訂 1：推薦從 C 改成 B′）；2026-12-13（初版）。Owner：net Module 與 Kernel（GYO2 主會話開出的任務卡 local_39bc50d4）。**狀態：等動工前核准。核准後不動工，實作基礎由主會話看本卡與通道卡的結論後定（`v8-arch-gyo2-1213-499-hold`）。**作者 Opus 5.5／high（上段：Kernel 的變更偵測與資料模型、net 的公開介面、同步差分的保證）。
+更新：2026-12-13（主會話判定 Q2 與實作基礎，Q1 等使用者：`v8-arch-gyo2-1213-main-judged-order`）；2026-12-13（修訂 2：每格寫入數改成每欄單調的寫入序號）；2026-12-13（修訂 1：推薦從 C 改成 B′）；2026-12-13（初版）。Owner：net Module 與 Kernel（GYO2 主會話開出的任務卡 local_39bc50d4）。**狀態：等使用者定 Q1（動工前核准）。Q2 與實作基礎已由主會話判定（第 10 節）。Q1 定之前不動程式。**作者 Opus 5.5／high（上段：Kernel 的變更偵測與資料模型、net 的公開介面、同步差分的保證）。
 
 - 開卡：使用者 2026-12-13 side chat「開卡」、主會話「開偵測卡」（HANDOFF `v8-arch-gyo2-1213-diff-write-detection-card`）；brief 更正（主會話同日轉：#499 暫不合併、宣告核准後不動工；Fable 停用）。
 - 研究頁：`docs/architecture/target/v2/research/diff-write-detection-research.zh-Hant.md`（同一個 PR）。本份引用寫「研究 §N」。
@@ -22,6 +22,7 @@
   - S4：「同步差分的結構整理」與 `we-j12-fetch-side-effect` 兩個觸發條件，不由本卡自判，列給使用者（第 7、10 節）。
   - S5：每欄序號列進 Q1 的選項（第 10 節）。
   - nit：寫入點 7 處＋`World.cpp:930` 的記錄；欄位放最後；成本改成每格 +8 bytes；名字不用 `Writes`（和宣告註記 `Kernel::Writes<...>` 撞）；W-11 只講元件格；Kernel 案例與突變補齊。
+- 主會話判定（同日，`v8-arch-gyo2-1213-main-judged-order`）：Q2 照建議；實作基礎＝疊在 #499 分支 `fd4d2518c` 上，#499 和本卡一起重看、一起合併。Q1 是別家都沒解、有取捨的選擇（所有元件每格 +8 bytes，和 Bevy 不同），由使用者定。主會話先前一併核准 Q1 的訊息已撤回。
 - 純淨 Code Review：**Fable 停用，以 Opus 執行**（使用者「token量不足，fable先停用。」，主會話 2026-12-13 轉）。
 
 ---
@@ -195,9 +196,9 @@ net 照 replicon 的 `record`／`diffs_after`（`src/shared/replication/diff.rs:
 
 ## 7. 〈後續小事〉與 #499 的待開卡裡碰到本卡範圍的
 
-兩條都是 #499 的待開卡（#499 核准頁第 6 節），觸發條件被本卡碰到。**本卡不自己判**（第 2 次敵對式檢查 S4），列給使用者（第 10 節 Q2）：
+兩條都是 #499 的待開卡（#499 核准頁第 6 節），觸發條件被本卡碰到。本卡不自己判（第 2 次敵對式檢查 S4），交給主會話；**主會話已判定照建議**（第 10 節 Q2）：
 
-| 項目 | 觸發條件 | 本卡的建議 |
+| 項目 | 觸發條件 | 判定（主會話，照本卡建議） |
 |---|---|---|
 | `we-j12-fetch-side-effect` 的 wrong_failure | 「#499 合併後，或下一次動 `docs/architecture/plans/kernel/scripts/mutations.json` 的批（例 #498）」 | 做（約 1 h，另列估時）：本卡本來就要重寫這個檔的 find；若 #506 先合併且已處理，就照它的結果 |
 | 同步差分的結構整理（純淨審查 S1、S2、S3、S7、S8） | 「#499 合併後，下一次動 `Diff.hpp` 或 `Replication.cpp` 值路徑的批」 | 不做，觸發條件改寫成「本卡（`v8-arch-gyo2-diff-write-detection`）之後、下一次動 `Diff.hpp` 的批」：它是結構重排，和本卡的保證無關，併進來會讓改動混在一起 |
@@ -210,7 +211,7 @@ net 照 replicon 的 `record`／`diffs_after`（`src/shared/replication/diff.rs:
 
 - **#499**（研究 §8.0）：差分模型的前提「直接寫是正規路徑、伺服器負責偵測」不變。改的是 #499 第 1 件（Kernel 多 `LastWrite()`，`LastChanged()` 留著）與第 2 件的 `DiffHistory<T>` 一個欄位；DI-1～5 本文不變、加 DI-6；RC-NT15 改寫。★A、★B、確認、游標、wire、hash、Client 路徑不碰。
 - **#499 本身的兩個前提**（研究 §8.3，第 1 次敵對式檢查查出）：P1 codec 對 `ApplyDiff` 透明、P2 `ApplyDiff` 兩端決定。和直接寫無關，本卡不解決，轉 #499 重看（第 10 節 Q3、Q4）。
-- **實作基礎**：照 `-1213-499-hold`，核准後不動工，由主會話定。本卡收到指定後 fetch＋merge 那個基礎再開始。
+- **實作基礎**（主會話判定，`-1213-main-judged-order`）：疊在 #499 分支 `claude/gyo2-sync-diff-51bbdc` 的 `fd4d2518c` 上做。本卡分支 fetch＋merge 它之後做 K1、N1、R。PR #510 的 base 仍是 `gyo2`。**#499 和本卡一起重看、一起合併**，主線不會出現帶缺陷的版本。
 - **net 通道卡**（`local_f05e7d2e`）：它動通道表與送／收的通道選擇。可能同檔不同段：`Replication.hpp`、`DiffReplicationTests.cpp`、`net.zh-Hant.md`。fetch＋merge 合流。
 - **Kernel SystemParam**（#506）：它動 `ParamPacks.hpp`、`SystemTraits.hpp`、`system-contract-page`、Kernel spec、Kernel 突變清單。本卡也動後三者與 `Params.hpp`（相鄰）。先合的那邊讓另一邊 merge。
 
@@ -228,7 +229,7 @@ net 照 replicon 的 `record`／`diffs_after`（`src/shared/replication/diff.rs:
 | （Q2 若做） | `we-j12-fetch-side-effect` 的調查與修正 | Opus／high | 1 h |
 
 - 合計約 **14.5 h**（Q2 做 `we-j12` 時 15.5 h），**停止門檻 21.75 h**（Q2 做時 23.25 h；1.5 倍）。單一問題超過 2 h 停下回報。不含 Linux 完整重跑的機器時間。
-- 時間從主會話指定實作基礎、本卡開始 K1 起算。
+- 時間從 Q1 定案、本卡開始 K1 起算。
 - **改判定的檢證**：T14 改的是直接建 `Cell` 的寫法（版面變了），守的性質不變；既有突變的 find 重寫不改判定；Kernel 既有測試若因版面或序號改了斷言，照五點寫進 dev_log，檢證者 Opus／high。
 - **宣告的敵對式檢查**：做了兩次（修訂紀錄）。修訂 2 照第 2 次的意見改，沒有再做第 3 次（blocker 的修正方向是檢查者自己提的，修正後我照它的反例逐步推過：新格取欄的下一號，`(S_p, 0)` 不再出現，OnAdd 的直接寫讓號碼和入口記的不同）。
 - **驗證**：L1 三平台綠；network 測試只在本機；證據放主 checkout `build/evidence/v8-arch-gyo2-diff-write-detection/`。
@@ -237,17 +238,17 @@ net 照 replicon 的 `record`／`diffs_after`（`src/shared/replication/diff.rs:
 
 ## 10. 要使用者決定的事
 
-**Q1 做法**（研究 §4、§6）
+**Q1 做法**（研究 §4、§6）——**等使用者定**
 - **B′ 寫入序號**：Kernel 每欄一個 u64 計數器、每格記最後一次寫的號碼，所有元件。偵測準確、拿掉又加回也對、無回繞；所有元件每格多 8 bytes；入口之後經非 const `Mut` 讀算寫（第 2.3 節）。**推薦。**
 - **B′ 每格寫入數**（修訂 1 的寫法）：每格一個從 0 起的 u32。元件拿掉又加回、同戳記時會撞上（修訂 2 的 B1），要另寫限界。**不推薦。**
 - **B′-選**：寫入序號只對宣告的元件開。成本只在 diff 型；作者每個 diff 型元件多寫一行，Kernel 依型別換版面。約多 2 h。
 - **C**：net 的值核對（影子），Kernel 不動。成本只在 diff 型、伺服器（O(|T|)）；偵測依賴 codec 的前提；要另守 4 個細的不變式；沒有先例（研究 §4.3）。
 
-**Q2 兩條被本卡觸發的 #499 待開卡**（第 7 節）
-- `we-j12-fetch-side-effect`：建議本卡做（+1 h）。
-- 同步差分的結構整理：建議不做，觸發條件改寫成本卡之後的下一次動 `Diff.hpp`。
+**Q2 兩條被本卡觸發的 #499 待開卡**（第 7 節）——**主會話已判定照建議**（`-1213-main-judged-order`）
+- `we-j12-fetch-side-effect`：本卡做（+1 h）。
+- 同步差分的結構整理：不做，觸發條件改成「本卡之後，下一次動 `Diff.hpp` 的批」。
 
-**Q3、Q4 #499 本身的兩個前提**（研究 §8.3；不是本卡造成，也不是本卡要做的）
+**Q3、Q4 #499 本身的兩個前提**——主會話：交給 #499 重看時處理，本卡不解（研究 §8.3；不是本卡造成，也不是本卡要做的）
 - **P1 codec 對 `ApplyDiff` 透明**：Client 每收一則訊息經 codec 來回一次，伺服器不經。codec 有損或 `ApplyDiff` 用到 codec 不寫的狀態時，Client 無聲錯值、每個 Peer 錯得不同（看分批）。#499 現在就是這樣。
 - **P2 `ApplyDiff` 兩端決定**：兩端算出不同結果（平台的浮點、hash 種子）時，Client 無聲錯值，伺服器看不到。
 - 每一件的選項：約定＋限界／另做機制（P1：兩端逐筆來回 codec；P2：Client 回報基準的 digest）。
@@ -266,7 +267,7 @@ net 照 replicon 的 `record`／`diffs_after`（`src/shared/replication/diff.rs:
 |---|---|---|
 | #499 的前提 P1（codec 對 `ApplyDiff` 透明）若選「機制」 | #499 重看時（`v8-arch-gyo2-1213-499-hold` 的結論） | 動 #499 的 Client 路徑 `applyOperations` |
 | #499 的前提 P2（`ApplyDiff` 兩端決定）若選「機制」 | 同上 | 可能動 wire（Client 回報 digest） |
-| 同步差分的結構整理（Q2 照建議時） | `v8-arch-gyo2-diff-write-detection` 合併後、下一次動 `engine/modules/net/include/engine/net/Diff.hpp` 的批 | #499 待開卡的改寫 |
+| 同步差分的結構整理（Q2 已判定照建議） | `v8-arch-gyo2-diff-write-detection` 合併後、下一次動 `engine/modules/net/include/engine/net/Diff.hpp` 的批 | #499 待開卡的改寫 |
 
 ---
 
