@@ -1,0 +1,650 @@
+// The editor's window on world_imgui: the records on the left, the record selected on the right, every change through
+// the operation table (the window's calls are the command line's and the tests'). imgui_tool_window gives the Product,
+// the file dialogs and the close prompt.
+#include "item_editor/Gui.hpp"
+
+#include "item_editor/ItemDatabase.hpp"
+#include "item_editor/Operations.hpp"
+#include "item_editor/References.hpp"
+
+#include "engine/base/Error.hpp"
+#include "engine/base/Log.hpp"
+#include "engine/json/Writer.hpp"
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+#include "engine/shell/ObjectText.hpp"
+#include "engine/window/Window.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
+#include "plugins/imgui_tool_window/DialogWidgets.hpp"
+#include "plugins/imgui_tool_window/Dialogs.hpp"
+#include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
+#include "plugins/imgui_tool_window/ToolProduct.hpp"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace item_editor {
+namespace {
+
+namespace Base = GYO::Engine::Base;
+namespace Json = GYO::Engine::Json;
+namespace K = GYO::Kernel;
+namespace O = GYO::Engine::Orchestration;
+namespace Shell = GYO::Engine::Shell;
+namespace TW = GYO::Plugins::ImguiToolWindow;
+namespace W = GYO::Engine::Window;
+
+enum class DialogPurpose : std::uint8_t {
+    Open = 1,
+    SaveAs,
+    Weapon,
+};
+
+// The value of the one field being edited, kept between frames until the field lets go (one change, one undo step).
+struct Draft final {
+    std::string label;
+    std::string text;
+    std::array<double, 3> numbers{};
+};
+
+// The document World's Resource: the database and what only the window keeps.
+struct EditorState final {
+    static constexpr bool kInSummary = false;
+    ItemDatabase database;
+    OperationTable operations = MakeOperationTable();
+    TW::DialogBook<DialogPurpose> dialogs;
+    std::string status = "No document: File > Open, or edit a new one and Save as.";
+    std::string selected;     // the id of the record shown
+    std::string weaponFor;    // the record a weapon dialog was asked for
+    std::string newId = "new_item";
+    std::string newSlot = "pocket";
+    Draft draft;
+};
+
+// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
+int ResizeString(ImGuiInputTextCallbackData* data) {
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        auto* text = static_cast<std::string*>(data->UserData);
+        text->resize(static_cast<std::size_t>(data->BufTextLen));
+        data->Buf = text->data();
+    }
+    return 0;
+}
+
+bool InputString(const char* label, std::string& text, const bool multiline = false) {
+    if (multiline) {
+        return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, ImVec2(-1.0F, 80.0F),
+                                         ImGuiInputTextFlags_CallbackResize, ResizeString, &text);
+    }
+    return ImGui::InputText(label, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, ResizeString,
+                            &text);
+}
+
+template <class Write>
+Shell::ShellResult<std::string> ArgumentsOf(Write&& write) {
+    return Shell::ObjectText(std::forward<Write>(write));
+}
+
+Shell::ShellResult<std::string> NoArguments() {
+    return ArgumentsOf([](Json::Writer&) {});
+}
+
+Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
+    return ArgumentsOf([&](Json::Writer& writer) {
+        writer.Key("path");
+        writer.String(path);
+    });
+}
+
+// A value as the JSON text item.set takes.
+template <class Write>
+std::string ValueText(Write&& write) {
+    std::string out;
+    Json::Writer writer(out);
+    write(writer);
+    if (!writer.Finish()) return {};
+    return out;
+}
+
+std::string StringValue(const std::string_view text) {
+    return ValueText([&](Json::Writer& writer) { writer.String(text); });
+}
+
+std::string TripleValue(const std::array<double, 3>& triple) {
+    return ValueText([&](Json::Writer& writer) {
+        writer.BeginArray();
+        for (const double number : triple) writer.Double(number);
+        writer.EndArray();
+    });
+}
+
+std::string SlotsValue(const std::vector<std::string>& slots) {
+    return ValueText([&](Json::Writer& writer) {
+        writer.BeginArray();
+        for (const std::string& slot : slots) writer.String(slot);
+        writer.EndArray();
+    });
+}
+
+std::string ContainerValue(const std::vector<ContainerSlot>& container) {
+    return ValueText([&](Json::Writer& writer) {
+        writer.BeginArray();
+        for (const ContainerSlot& slot : container) {
+            writer.BeginObject();
+            writer.Key("name");
+            writer.String(slot.name);
+            writer.Key("kind");
+            writer.String(slot.kind);
+            writer.EndObject();
+        }
+        writer.EndArray();
+    });
+}
+
+class Window final {
+public:
+    Window(EditorState& state, TW::DialogTags& tags, K::MessageWriter<W::ShowFileDialog>& dialogs,
+           K::MessageWriter<W::WindowCloseRequested>& closes)
+        : s_(state), tags_(tags), dialogs_(dialogs), closes_(closes) {}
+
+    // An operation on the database; what it said, or why it was refused, is the status line.
+    bool Call(const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
+        if (!arguments) return Refused(name, Base::Describe(arguments.error()));
+        auto called = s_.operations.CallText(s_.database, name, *arguments);
+        if (!called) return Refused(name, Base::Describe(called.error()));
+        if (!*called) return Refused(name, Base::Describe(called->error()));
+        s_.status = (*called)->text;
+        while (!s_.status.empty() && s_.status.back() == '\n') s_.status.pop_back();
+        return true;
+    }
+
+    void Draw() {
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+        constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar |
+                                            ImGuiWindowFlags_NoBringToFrontOnFocus;
+        ImGui::Begin("GYO Item Editor", nullptr, kFlags);
+        Menu();
+        Shortcuts();
+        static_cast<void>(TW::DrawDialogWaiting(s_.dialogs));
+        const std::string& path = s_.database.Path();
+        ImGui::Text("%s%s", path.empty() ? "(not saved)" : path.c_str(), s_.database.Unsaved() ? " *" : "");
+        ImGui::TextWrapped("%s", s_.status.c_str());
+        ImGui::BeginChild("records", ImVec2(300.0F, 0.0F), ImGuiChildFlags_Borders);
+        Records();
+        ImGui::EndChild();
+        ImGui::SameLine();
+        ImGui::BeginChild("record", ImVec2(0.0F, 0.0F), ImGuiChildFlags_Borders);
+        Record();
+        ImGui::EndChild();
+        ImGui::End();
+    }
+
+    // An answer to one of this window's dialogs.
+    void Answer(const TW::DialogAnswer<DialogPurpose>& answer) {
+        if (answer.outcome == W::FileDialogOutcome::Failed) {
+            s_.status = "The file dialog could not be shown" + (answer.error.empty() ? std::string() : ": " + answer.error);
+        }
+        if (answer.outcome != W::FileDialogOutcome::Chosen) return;
+        switch (answer.purpose) {
+        case DialogPurpose::Open: Call("item.open", PathArgument(answer.path)); break;
+        case DialogPurpose::SaveAs: Call("item.save", PathArgument(answer.path)); break;
+        case DialogPurpose::Weapon: Set(s_.weaponFor, "weapon", StringValue(answer.path)); break;
+        }
+    }
+
+private:
+    bool Refused(const std::string_view name, const std::string& why) {
+        s_.status = "Refused: " + why;
+        Base::Log(Base::LogLevel::Warning, "item_editor", std::string(name) + " refused: " + why);
+        return false;
+    }
+
+    bool Set(const std::string_view id, const std::string_view field, const std::string& value) {
+        return Call("item.set", ArgumentsOf([&](Json::Writer& writer) {
+                        writer.Key("id");
+                        writer.String(id);
+                        writer.Key("field");
+                        writer.String(field);
+                        writer.Key("value");
+                        writer.String(value);
+                    }));
+    }
+
+    bool OnRecord(const std::string_view name, const std::string_view id) {
+        return Call(name, ArgumentsOf([&](Json::Writer& writer) {
+                        writer.Key("id");
+                        writer.String(id);
+                    }));
+    }
+
+    bool Move(const std::string_view id, const std::size_t index) {
+        return Call("item.move", ArgumentsOf([&](Json::Writer& writer) {
+                        writer.Key("id");
+                        writer.String(id);
+                        writer.Key("index");
+                        writer.Uint(index);
+                    }));
+    }
+
+    bool Element(const std::string_view name, const std::string_view id, const std::string_view field,
+                 const std::size_t index, const std::optional<std::size_t> to = std::nullopt,
+                 const std::optional<std::string> element = std::nullopt) {
+        return Call(name, ArgumentsOf([&](Json::Writer& writer) {
+                        writer.Key("id");
+                        writer.String(id);
+                        writer.Key("field");
+                        writer.String(field);
+                        writer.Key(to ? "from" : "index");
+                        writer.Uint(index);
+                        if (to) {
+                            writer.Key("to");
+                            writer.Uint(*to);
+                        }
+                        if (element) {
+                            writer.Key("element");
+                            writer.String(*element);
+                        }
+                    }));
+    }
+
+    void Ask(const DialogPurpose purpose) {
+        W::ShowFileDialog request;
+        request.kind = purpose == DialogPurpose::SaveAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
+        request.filters = {purpose == DialogPurpose::Weapon ? W::FileDialogFilter{"Weapon", {"json"}}
+                                                            : W::FileDialogFilter{"Item database", {"json"}}};
+        if (!s_.database.Path().empty()) {
+            request.defaultLocation = std::filesystem::path(s_.database.Path()).parent_path().generic_string();
+        }
+        dialogs_.Send(s_.dialogs.Ask(tags_, purpose, std::move(request)));
+    }
+
+    void Save() {
+        if (s_.database.Path().empty()) {
+            Ask(DialogPurpose::SaveAs);
+            return;
+        }
+        Call("item.save", NoArguments());
+    }
+
+    void Menu() {
+        if (!ImGui::BeginMenuBar()) return;
+        if (ImGui::BeginMenu("File")) {
+            if (ImGui::MenuItem("New database")) Call("item.new", NoArguments());
+            if (ImGui::MenuItem("Open...", "Ctrl+O")) Ask(DialogPurpose::Open);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Save", "Ctrl+S")) Save();
+            if (ImGui::MenuItem("Save as...")) Ask(DialogPurpose::SaveAs);
+            ImGui::Separator();
+            // As the window's close button: imgui_tool_window asks first when something is unsaved.
+            if (ImGui::MenuItem("Quit")) closes_.Send(W::WindowCloseRequested{});
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Edit")) {
+            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, s_.database.CanUndo())) Call("item.undo", NoArguments());
+            if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z", false, s_.database.CanRedo())) Call("item.redo", NoArguments());
+            ImGui::EndMenu();
+        }
+        ImGui::EndMenuBar();
+    }
+
+    void Shortcuts() {
+        const ImGuiIO& io = ImGui::GetIO();
+        if (io.WantTextInput || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) return;
+        const bool command = io.KeyCtrl || io.KeySuper;
+        if (!command) return;
+        if (ImGui::IsKeyPressed(ImGuiKey_S, false)) Save();
+        if (ImGui::IsKeyPressed(ImGuiKey_O, false)) Ask(DialogPurpose::Open);
+        if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) Call(io.KeyShift ? "item.redo" : "item.undo", NoArguments());
+    }
+
+    // The ids whose weapon file is not there ("id: path" in MissingFiles).
+    std::set<std::string> Missing() const {
+        std::set<std::string> ids;
+        for (const std::string& line : s_.database.MissingFiles()) ids.insert(line.substr(0, line.find(": ")));
+        return ids;
+    }
+
+    void Records() {
+        const std::span<const ItemFields> items = s_.database.Items();
+        const std::set<std::string> missing = Missing();
+        ImGui::Text("%zu records", items.size());
+        ImGui::Separator();
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const ItemFields& item = items[i];
+            ImGui::PushID(item.id.c_str());
+            const std::string label = item.id + "  " + item.name + (missing.contains(item.id) ? "  (file not found)" : "");
+            if (ImGui::Selectable(label.c_str(), s_.selected == item.id)) s_.selected = item.id;
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        ImGui::SetNextItemWidth(-1.0F);
+        InputString("##new id", s_.newId);
+        if (ImGui::Button("Add")) {
+            if (OnRecord("item.add", s_.newId)) s_.selected = s_.newId;
+        }
+        const ItemFields* selected = s_.database.Find(s_.selected);
+        ImGui::BeginDisabled(selected == nullptr);
+        ImGui::SameLine();
+        if (ImGui::Button("Copy selected")) {
+            const std::string from = s_.selected;
+            if (Call("item.add", ArgumentsOf([&](Json::Writer& writer) {
+                         writer.Key("id");
+                         writer.String(s_.newId);
+                         writer.Key("from");
+                         writer.String(from);
+                     }))) {
+                s_.selected = s_.newId;
+            }
+        }
+        if (ImGui::Button("Up") && selected != nullptr) MoveBy(-1);
+        ImGui::SameLine();
+        if (ImGui::Button("Down") && selected != nullptr) MoveBy(1);
+        ImGui::SameLine();
+        if (ImGui::Button("Remove...")) ImGui::OpenPopup("remove");
+        ImGui::EndDisabled();
+        if (ImGui::BeginPopupModal("remove", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text("Remove %s?", s_.selected.c_str());
+            ImGui::TextUnformatted("What else names its id (a scene, a merchant, a save) is not changed:");
+            ImGui::TextUnformatted("making the game's data without it is where that shows.");
+            if (ImGui::Button("Remove")) {
+                OnRecord("item.remove", s_.selected);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
+
+    void MoveBy(const int step) {
+        const std::span<const ItemFields> items = s_.database.Items();
+        const auto at = std::find_if(items.begin(), items.end(), [&](const ItemFields& f) { return f.id == s_.selected; });
+        if (at == items.end()) return;
+        const auto index = static_cast<std::size_t>(at - items.begin());
+        if ((step < 0 && index == 0) || (step > 0 && index + 1 >= items.size())) return;
+        Move(s_.selected, step < 0 ? index - 1 : index + 1);
+    }
+
+    // The value a field's widget edits: the kept draft while that field is being edited, the record's otherwise.
+    Draft DraftFor(const std::string& label, const std::string& text, const std::array<double, 3>& numbers = {}) const {
+        return s_.draft.label == label ? s_.draft : Draft{label, text, numbers};
+    }
+
+    // After the field's widget: keeps the draft while the field is edited, drops it after; true when the field let go
+    // with an edit (the draft is to be applied).
+    bool Finished(const Draft& draft) {
+        const bool done = ImGui::IsItemDeactivatedAfterEdit();
+        if (ImGui::IsItemActive()) {
+            s_.draft = draft;
+        } else if (s_.draft.label == draft.label) {
+            s_.draft = Draft{};
+        }
+        return done;
+    }
+
+    void TextField(const ItemFields& item, const char* name, const std::string& current, const bool multiline = false) {
+        const std::string label = item.id + "." + name;
+        Draft draft = DraftFor(label, current);
+        ImGui::SetNextItemWidth(-1.0F);
+        InputString(("##" + label).c_str(), draft.text, multiline);
+        if (Finished(draft)) Set(item.id, name, StringValue(draft.text));
+    }
+
+    void TripleField(const ItemFields& item, const char* name, const std::array<double, 3>& current, const bool color) {
+        const std::string label = item.id + "." + name;
+        Draft draft = DraftFor(label, {}, current);
+        std::array<double, 3>& numbers = draft.numbers;
+        if (color) {
+            std::array<float, 3> rgb{static_cast<float>(numbers[0]), static_cast<float>(numbers[1]),
+                                     static_cast<float>(numbers[2])};
+            if (ImGui::ColorEdit3(("##" + label).c_str(), rgb.data(), ImGuiColorEditFlags_Float)) {
+                numbers = {rgb[0], rgb[1], rgb[2]};
+            }
+        } else {
+            constexpr double kLow = 0.0;
+            constexpr double kHigh = 100.0;
+            ImGui::DragScalarN(("##" + label).c_str(), ImGuiDataType_Double, numbers.data(), 3, 0.01F, &kLow, &kHigh,
+                               "%.3f");
+        }
+        if (Finished(draft)) Set(item.id, name, TripleValue(numbers));
+    }
+
+    void Record() {
+        const ItemFields* found = s_.database.Find(s_.selected);
+        if (found == nullptr) {
+            ImGui::TextDisabled("Select a record.");
+            return;
+        }
+        // Each call below may change the database: the record is copied first.
+        const ItemFields item = *found;
+        ImGui::Text("%s", item.id.c_str());
+        ImGui::SeparatorText("Text");
+        ImGui::TextUnformatted("Name");
+        TextField(item, "name", item.name);
+        ImGui::TextUnformatted("Description");
+        if (bool has = item.description.has_value(); ImGui::Checkbox("##has description", &has)) {
+            Set(item.id, "description", has ? StringValue("") : "null");
+        }
+        if (item.description) {
+            ImGui::SameLine();
+            TextField(item, "description", *item.description, true);
+        }
+
+        ImGui::SeparatorText("Look");
+        ImGui::TextUnformatted("Ground size (m)");
+        TripleField(item, "ground_size", item.groundSize, false);
+        ImGui::TextUnformatted("Color");
+        if (bool has = item.color.has_value(); ImGui::Checkbox("##has color", &has)) {
+            Set(item.id, "color", has ? TripleValue({1.0, 1.0, 1.0}) : "null");
+        }
+        if (item.color) {
+            ImGui::SameLine();
+            TripleField(item, "color", *item.color, true);
+        }
+        Weapon(item);
+
+        ImGui::SeparatorText("Numbers");
+        ImGui::TextUnformatted("Stack");
+        if (bool has = item.stack.has_value(); ImGui::Checkbox("##has stack", &has)) Set(item.id, "stack", has ? "1" : "null");
+        if (item.stack) {
+            ImGui::SameLine();
+            const std::string label = item.id + ".stack";
+            Draft draft = DraftFor(label, std::to_string(*item.stack));
+            ImGui::SetNextItemWidth(160.0F);
+            InputString(("##" + label).c_str(), draft.text);
+            // The text is the value's JSON: what is not a whole number is refused by item.set.
+            if (Finished(draft)) Set(item.id, "stack", draft.text);
+        }
+        ImGui::TextUnformatted("Caliber");
+        if (bool has = item.caliber.has_value(); ImGui::Checkbox("##has caliber", &has)) {
+            Set(item.id, "caliber", has ? StringValue("") : "null");
+        }
+        if (item.caliber) {
+            ImGui::SameLine();
+            TextField(item, "caliber", *item.caliber);
+        }
+
+        Slots(item);
+        Container(item);
+    }
+
+    void Weapon(const ItemFields& item) {
+        ImGui::TextUnformatted("Weapon file");
+        if (!item.weapon) {
+            ImGui::TextDisabled("(none)");
+        } else {
+            // Shown as the document will write it when it has a file; the absolute path otherwise.
+            std::string shown = *item.weapon;
+            if (!s_.database.Path().empty()) {
+                if (auto relative = ReferenceTo(s_.database.Path(), *item.weapon)) shown = *relative;
+            }
+            if (Missing().contains(item.id)) {
+                ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "%s (not found)", shown.c_str());
+            } else {
+                ImGui::TextUnformatted(shown.c_str());
+            }
+        }
+        if (ImGui::Button("Choose...")) {
+            s_.weaponFor = item.id;
+            Ask(DialogPurpose::Weapon);
+        }
+        if (item.weapon) {
+            ImGui::SameLine();
+            if (ImGui::Button("No weapon")) Set(item.id, "weapon", "null");
+        }
+    }
+
+    void Slots(const ItemFields& item) {
+        ImGui::SeparatorText("Slots it fits");
+        for (std::size_t i = 0; i < item.slots.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            const std::string label = item.id + ".slots." + std::to_string(i);
+            Draft draft = DraftFor(label, item.slots[i]);
+            ImGui::SetNextItemWidth(200.0F);
+            InputString("##slot", draft.text);
+            if (Finished(draft)) {
+                std::vector<std::string> slots = item.slots;
+                slots[i] = draft.text;
+                Set(item.id, "slots", SlotsValue(slots));
+            }
+            ListButtons(item.id, "slots", i, item.slots.size());
+            ImGui::PopID();
+        }
+        ImGui::SetNextItemWidth(200.0F);
+        InputString("##new slot", s_.newSlot);
+        ImGui::SameLine();
+        if (ImGui::Button("Add slot")) {
+            Element("item.insert_element", item.id, "slots", item.slots.size(), std::nullopt, StringValue(s_.newSlot));
+        }
+    }
+
+    void Container(const ItemFields& item) {
+        ImGui::SeparatorText("Container");
+        if (bool has = item.container.has_value(); ImGui::Checkbox("It holds other items", &has)) {
+            Set(item.id, "container", has ? "[]" : "null");
+        }
+        if (!item.container) return;
+        const std::vector<ContainerSlot>& container = *item.container;
+        for (std::size_t i = 0; i < container.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            for (const bool kind : {false, true}) {
+                const std::string label = item.id + ".container." + std::to_string(i) + (kind ? ".kind" : ".name");
+                Draft draft = DraftFor(label, kind ? container[i].kind : container[i].name);
+                ImGui::SetNextItemWidth(160.0F);
+                InputString(kind ? "##kind" : "##name", draft.text);
+                if (Finished(draft)) {
+                    std::vector<ContainerSlot> changed = container;
+                    (kind ? changed[i].kind : changed[i].name) = draft.text;
+                    Set(item.id, "container", ContainerValue(changed));
+                }
+                ImGui::SameLine();
+            }
+            ListButtons(item.id, "container", i, container.size());
+            ImGui::PopID();
+        }
+        if (ImGui::Button("Add container slot")) {
+            const std::string element = ContainerValue({ContainerSlot{"slot_" + std::to_string(container.size() + 1), "pocket"}});
+            // The one element of the array written above.
+            Element("item.insert_element", item.id, "container", container.size(), std::nullopt,
+                    element.substr(1, element.size() - 2));
+        }
+    }
+
+    // Up, down and remove for element index of a list field of size elements.
+    void ListButtons(const std::string& id, const std::string_view field, const std::size_t index, const std::size_t size) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(index == 0);
+        if (ImGui::ArrowButton("##up", ImGuiDir_Up)) Element("item.move_element", id, field, index, index - 1);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(index + 1 >= size);
+        if (ImGui::ArrowButton("##down", ImGuiDir_Down)) Element("item.move_element", id, field, index, index + 1);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("x")) Element("item.remove_element", id, field, index);
+    }
+
+    EditorState& s_;
+    TW::DialogTags& tags_;
+    K::MessageWriter<W::ShowFileDialog>& dialogs_;
+    K::MessageWriter<W::WindowCloseRequested>& closes_;
+};
+
+K::SystemResult EditorUi(K::ResMut<EditorState> state, K::MessageReader<W::FileDialogResult> answers,
+                         K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
+                         K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
+    EditorState& s = state.Get();
+    Window window(s, tags.Get(), dialogs, closes);
+    for (const W::FileDialogResult* result : answers.Read()) {
+        if (const auto answer = s.dialogs.Take(*result)) window.Answer(*answer);
+    }
+    window.Draw();
+    guard.Get().SetUnsaved(s.database.Unsaved());
+    return {};
+}
+
+K::SystemOptions InUpdate(std::string name) {
+    K::SystemOptions options;
+    options.name = std::move(name);
+    K::Mount mount;
+    mount.schedule = std::string(O::DefaultSchedules::frame);
+    mount.stage = std::string(O::DefaultSchedules::update);
+    // The close prompt sees this frame's unsaved state.
+    mount.before = {TW::ClosePromptSystem{}};
+    options.mounts.push_back(std::move(mount));
+    return options;
+}
+
+} // namespace
+
+O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
+    TW::ToolProductOptions toolWindow;
+    toolWindow.name = "item_editor";
+    toolWindow.title = "GYO Item Editor";
+    toolWindow.size = {1200, 820};
+    toolWindow.settingsApplication = "item_editor";
+    toolWindow.closeMessage = "The item database has changes that are not saved.";
+    if (windowed) {
+        toolWindow.documentBackend = {"sdl_window"};
+        toolWindow.renderBackend = {"sdl_gpu"};
+    }
+    toolWindow.documentBuild = [file](O::WorldSetup& setup) {
+        K::Registrar& r = setup.Registrar();
+        r.Resource<EditorState>({.name = "item_editor.EditorState"});
+        r.AddSystem<&EditorUi>(InUpdate("item_editor.EditorUi"));
+        setup.Prepare([file](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+            EditorState state;
+            if (!file.empty()) {
+                if (const auto arguments = PathArgument(file); arguments) {
+                    auto opened = state.operations.CallText(state.database, "item.open", *arguments);
+                    if (!opened) {
+                        state.status = "Refused: " + Base::Describe(opened.error());
+                    } else if (!*opened) {
+                        state.status = "Refused: " + Base::Describe(opened->error());
+                    } else {
+                        state.status = (*opened)->text;
+                    }
+                }
+                if (!state.database.Items().empty()) state.selected = state.database.Items().front().id;
+            }
+            w.SetResource(std::move(state));
+            return {};
+        });
+    };
+    return TW::DescribeToolProduct(toolWindow);
+}
+
+} // namespace item_editor

@@ -123,3 +123,22 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 拿掉：`AlignmentTests.cpp` 與條件式 target、`RecordTests.cpp`、`fixtures/content/`（遊戲資料的複製）；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組。
 - IE-6′（一次性證據，`build/evidence/v8-arch-gyo2-item-editor/ie6/`）：`map.py` 照宣告第 16.3 節把 fixture 轉回 `items.json` 與 5 個 `item.json`；`ie6.cpp`（暫時加進建置、跑完拿掉）用遊戲的 `ParseItemList`、`ParseItem`、`ParseItemLook` 讀轉出來的與出貨的，全部 `==`（`ie6.log`）。
 - 宣告改的：第 16.2 節排版改成 `Writer` 的兩格縮排（照 T3）；F-4 由 S1″ 做掉；加 F-10（相對路徑兩份）。
+
+## S3、S4：操作表、命令列、視窗（12-12）
+
+- 照 T3 的 `Operations`／`Main`／`ViewerWindow` 寫，兩個工具同一個形。
+- S3 操作表（`Operations.hpp/.cpp`，18 個操作，`item.` 開頭）：
+  - 對檔案（給命令列）：`item.info`、`item.roundtrip`（只讀）、`item.file_set`、`item.file_add`、`item.file_remove`（開檔、改一處、存檔）。
+  - 對資料庫：`item.open`、`item.new`、`item.save [path]`、`item.add id [from]`、`item.remove`、`item.move`、`item.set id field value`、`item.insert_element`／`remove_element`／`move_element`、`item.undo`／`redo`、`item.inspect [id]`。
+  - 值一律用 JSON 文字給（`90`、`"\"釘\""`、`[0.2, 0.1, 0.1]`、`null` 拿掉）；不是 JSON 的回 `InvalidValue`。
+  - 刪除的回覆與說明寫明「別處用這個 id 的不會改，做遊戲資料時才會看到」（F-7）。
+- 命令列（`Main.cpp`，執行檔 `gyo_item_editor`）：`info`、`roundtrip`、`set`、`add [--from]`、`remove`；退出碼 0／2 用法／3 讀寫／4 文件、值、路徑無效或磁碟被改過。gui 變體沒有命令或只給一個 `.json` 時開視窗（照 T3 用副檔名判斷；第一版把任何單一參數都當文件，CLI 測試的 `play` 因此開了視窗、逾時，改掉）。
+- S4 視窗（`src/gui/EditorWindow.cpp`、`RunEditor.cpp`，`imgui_tool_window`）：左邊紀錄清單（引用不在的標「file not found」）、新增／複製／上下移／刪除（刪除前確認，寫明後果）；右邊選中紀錄的文字、外觀（地面尺寸、顏色、武器檔用選檔對話框，存檔時寫相對路徑）、數值（stack、caliber）、slots、container。所有修改都經操作表；欄位在放開時才套用，一次編輯一步 undo。關窗時未存檔會問（`CloseGuard`）。gui 變體連 `sdl_window`、`sdl_gpu`。
+- fixture 的換行：Windows 取出可能變 CRLF，逐位元組比較前測試先換成 LF（`TestSupport.hpp` 的 `ShippedText`、`CliTests.cmake`）。
+- 測試：
+  - `OperationsTests`（5 案）：經表開、改、undo、存；失敗是資料庫的錯誤、什麼都不變；檔案命令和開檔後操作寫出相同位元組；`info`／`roundtrip` 只讀；每個操作都有 JSON Schema。
+  - `CliTests.cmake`：每個命令的退出碼、只寫文件本身、改完仍是編輯器的排版。
+  - `GuiTests`（3 案，gui 變體，沒有 backend）：文件畫得出來、沒有未存時關窗會關、開不了的文件畫起來沒有 Programmer Error。第一版門檻（比空視窗多 4000 頂點）是我估錯，實際空視窗 552、5 筆 2812，改成多 1000。
+  - 未存時關窗會問的那條路徑沒有在本卡測（測試碰不到視窗的狀態去造出未存）；`CloseGuard` 本身由 imgui_tool_window 測。
+- 驗證（本機 Intel macOS，`build/target/_build/item-editor`，`GYO_TOOLS=item_editor`、gui 變體）：`gyo_item_editor_tests` 24 案 764 條、`gyo_item_editor.cli`、`gyo_item_editor.gui` 3 案 47 條全過；item_editor 自己的檔案零警告。cli 變體只把 `Main.cpp` 去掉 `GYO_ITEM_EDITOR_GUI` 單獨編過，沒有整個 cli 建置（交給 L1）。
+- 中途：第一次建置沒指定目標，整個 repo（含 DXC 與全部測試）重編，跑了一段後停掉，改成只建 item_editor 的三個目標。

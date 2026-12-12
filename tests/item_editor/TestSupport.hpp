@@ -41,10 +41,22 @@ inline std::filesystem::path WorkFolder(const std::string& name) {
     return path;
 }
 
-// A copy of the shipped fixture folder under the build tree, fresh.
+// The text with its line ends as the editor writes them ("\n"): a checkout may have made them "\r\n".
+inline std::string WithLineFeeds(std::string text) {
+    std::erase(text, '\r');
+    return text;
+}
+
+// The shipped document's text, with the editor's line ends.
+inline std::string ShippedText() {
+    return WithLineFeeds(ReadText(kShippedDocument));
+}
+
+// A copy of the shipped fixture folder under the build tree, fresh, its document with the editor's line ends.
 inline std::filesystem::path CopyOfShipped(const std::string& name) {
     const auto path = WorkFolder(name);
     std::filesystem::copy(kShipped, path, std::filesystem::copy_options::recursive);
+    WriteText(path / "items" / "items.item_db.json", ShippedText());
     return path;
 }
 

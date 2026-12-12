@@ -50,7 +50,7 @@ void Refused(const std::string& text, const ErrorCode code, const std::string_vi
 } // namespace
 
 TEST_CASE("the shipped items as a document read as their records and write back byte for byte") {
-    const std::string text = ReadText(kShippedDocument);
+    const std::string text = ShippedText();
     const std::vector<ItemFields> items = Parse(text);
     REQUIRE(items.size() == 5);
     CHECK(items[0].id == "nailer_v2");
@@ -69,7 +69,7 @@ TEST_CASE("the shipped items as a document read as their records and write back 
 }
 
 TEST_CASE("each field set writes a document that reads back with that value and the rest unchanged") {
-    const std::vector<ItemFields> shipped = Parse(ReadText(kShippedDocument));
+    const std::vector<ItemFields> shipped = Parse(ShippedText());
     const std::vector<std::pair<std::string_view, std::string_view>> edits{
         {"name", R"j("釘弾")j"},
         {"description", R"j("A box of nails.")j"},
@@ -99,7 +99,7 @@ TEST_CASE("each field set writes a document that reads back with that value and 
 }
 
 TEST_CASE("an optional field set to null is left out of the text, and an empty container stays one") {
-    std::vector<ItemFields> items = Parse(ReadText(kShippedDocument));
+    std::vector<ItemFields> items = Parse(ShippedText());
     for (const std::string_view name : {"weapon", "color"}) {
         REQUIRE(SetField(items[0], FindField(name)->field, JsonValue("null").Get()).has_value());
     }
@@ -114,7 +114,7 @@ TEST_CASE("an optional field set to null is left out of the text, and an empty c
 }
 
 TEST_CASE("a value the field does not take is refused and the record is unchanged") {
-    ItemFields fields = Parse(ReadText(kShippedDocument))[1];
+    ItemFields fields = Parse(ShippedText())[1];
     const ItemFields before = fields;
     const std::vector<std::pair<std::string_view, std::string_view>> refused{
         {"name", "7"},
@@ -190,7 +190,7 @@ TEST_CASE("a document is refused for what it must keep on its own, naming where"
 }
 
 TEST_CASE("records the document cannot keep are not written") {
-    std::vector<ItemFields> items = Parse(ReadText(kShippedDocument));
+    std::vector<ItemFields> items = Parse(ShippedText());
     items[2].id = items[0].id;
     CHECK_FALSE(ItemDocumentText(items).has_value());
     items[2].id = "";
