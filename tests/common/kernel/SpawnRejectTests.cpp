@@ -767,9 +767,12 @@ TEST_CASE("J-55: the records, the count and the World's states") {
     }
 }
 
-// Z5 went with the run-time interception (v8-arch-gyo2-no-runtime-interception):
-// the despawn (step 2) applies before the spawn (step 4), so 60 comes back new.
-TEST_CASE("J-55: a despawn and a spawn of one id: the despawn applies first, then the spawn") {
+// Z5 went with the run-time interception (v8-arch-gyo2-no-runtime-interception).
+// The two Systems do not conflict (a Despawn makes no conflict edge), so their
+// records are in registration order (LIM-10): the despawn is recorded first and
+// applies, then the spawn, so 60 comes back new. Registered the other way, the
+// spawn would find 60 alive (NetResultTests, the LIM-10 case).
+TEST_CASE("J-55: a despawn and a spawn of one id: recorded first by registration order, the despawn applies, then the spawn") {
     auto rig = MakeRig([](Registrar& r) {
         Base(r);
         r.AddSystem<&ZoneBDespawnsE>(In("ZoneBDespawnsE", "A"));

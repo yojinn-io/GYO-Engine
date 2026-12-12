@@ -638,26 +638,19 @@ Engine::Base::Result<Detail::ImmediateOutcome, KernelError> WorldExecutor::Immed
     record.emitterKey = call.access;
 
     // The change itself, with the handle's stamp: one phase of the sync point's steps 2 to 7.
-    const std::uint64_t rejectedBefore = world.rejectedSpawns_;
     // DI-KS 31: an insert of a relationship's source that does not hold reports false, like an entity that is not alive.
     const bool insertsSource = record.kind == Detail::RecordKind::Insert &&
                                Detail::RelationshipOfSource(*world.data_, record.id) != nullptr;
     const std::uint64_t relationshipsBefore = world.rejectedRelationships_;
-    std::uint64_t relationshipsAfter = relationshipsBefore;
+    AfterChange after;
     std::vector<Detail::Record> change;
     change.push_back(std::move(record));
     Engine::Base::Result<void, KernelError> applied =
         ApplyImmediateRecords(Detail::Derive::InitialValues, Detail::Relationships{}, call, std::move(change), stamp, who,
-                              where, &relationshipsAfter);
+                              where, &after);
     if (!applied) return Engine::Base::Err(std::move(applied).error());
-    if (insertsSource && relationshipsAfter > relationshipsBefore) outcome.changed = false;
-    if (world.rejectedSpawns_ > rejectedBefore) {
-        // Spec F-13: recorded in one place (World::RecordRejectedSpawn); read back from there.
-        const auto* buffer = static_cast<const Detail::DiagnosticsBuffer<RejectedSpawn>*>(
-            Detail::FindDiagnostics(world, KeyOf<RejectedSpawn>()));
-        GYO_ASSERT(buffer != nullptr && !buffer->entries.empty());
-        outcome.rejected = buffer->entries.back().record.reason;
-    }
+    if (insertsSource && after.rejectedRelationships > relationshipsBefore) outcome.changed = false;
+    outcome.rejected = after.rejectedSpawn;
     return outcome;
 }
 
@@ -754,7 +747,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Det
                                                                              std::vector<Detail::Record> change,
                                                                              ChangeStamp stamp, const std::string& who,
                                                                              const std::string& where,
-                                                                             std::uint64_t* relationshipsAfterChange) {
+                                                                             AfterChange* afterChange) {
     using Outcome = Engine::Base::Result<void, KernelError>;
     World& world = world_;
     const Detail::RegistryData& data = *world.data_;
@@ -811,9 +804,19 @@ Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Det
     };
 
     // The records themselves; the hook rounds below are changes (they derive).
+    const std::uint64_t spawnsBefore = world.rejectedSpawns_;
     Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);
     if (!applied) return failed(std::move(applied), "Executor: immediate change by " + where);
-    if (relationshipsAfterChange != nullptr) *relationshipsAfterChange = world.rejectedRelationships_;
+    if (afterChange != nullptr) {
+        afterChange->rejectedRelationships = world.rejectedRelationships_;
+        if (world.rejectedSpawns_ > spawnsBefore) {
+            // Spec F-13: recorded in one place (World::RecordRejectedSpawn); read back from there.
+            const auto* buffer = static_cast<const Detail::DiagnosticsBuffer<RejectedSpawn>*>(
+                Detail::FindDiagnostics(world, KeyOf<RejectedSpawn>()));
+            GYO_ASSERT(buffer != nullptr && !buffer->entries.empty());
+            afterChange->rejectedSpawn = buffer->entries.back().record.reason;
+        }
+    }
 
     // Spec F-12 for this change only (declaration section 12 item 2, (a)): round
     // after round, each a whole application with its own stamp and sync epoch

@@ -5143,7 +5143,7 @@
       "find": "            if (r.kind == RecordKind::Despawn) despawns.push_back(r.entity);",
       "replace": "            if (r.kind != RecordKind::Despawn) continue;\n            bool insertToo = false;\n            for (const Record& other : records) {\n                if (other.entity == r.entity && (other.kind == RecordKind::Insert || (other.kind == RecordKind::Spawn && other.withId))) insertToo = true;\n            }\n            if (insertToo) continue;\n            despawns.push_back(r.entity);",
       "target": "gyo_kernel_tests",
-      "cases": "J-55: a despawn and a spawn of one id: the despawn applies first*",
+      "cases": "J-55: a despawn and a spawn of one id: recorded first by registration order*",
       "expect": "rig->world\\(\\)\\.Get<CPos>\\(60\\) != nullptr"
     },
     {
