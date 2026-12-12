@@ -84,7 +84,7 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
   - 宣告列了、沒做成突變的兩個（理由也寫進 `net_mutations.json` 的 description）：
     - 「拿掉 `T` 時歷史留著」：沒有任何程式會刪歷史，做成突變得「加程式」。守它的是 `CheckEnd` 的 `indexesReused == 0`：歷史若重來，同一個索引會對到兩個值。T19 走到這條路。
     - 「基準先更新的順序」：要讓這個順序有影響，必須有一則超出回滾深度（或 `written` 較新）、但索引比基準新的值晚到。伺服器對沒確認的改變每個 tick 重送（`changedMask` 看 `confirmedStamp`），所以同一個實體較新的值一定先到，基準已經前進，晚到的那則是舊值。
-      - 這是推論，沒有用突變確認。是否當作等價，**交使用者核定**。
+      - 這是推論，沒有用突變確認。使用者核定等價：「做不出還留著測試幹什麼？」（HANDOFF `v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent`）；宣告修訂 2 把它從第 7 節拿掉。
       - 若真的出現，抓它的是 DI-4 的 `diffGaps == 0`（下一則操作從舊基準之後開始），不是 DI-1 的基準 bytes（基準沒前進時，bytes 仍等於伺服器在那個索引的值）。
       - 起初寫「不是一處 find／replace 改得出來」不對：執行器支援多行的插入。
   - 本批的改動讓 3 個既有突變的 find 對不上（`nt-ledger-at-send`、`nt-first-message-epoch-unchecked`、`nr-relationship-stamp-unset`：帳本與 `LedgerEntity` 多了游標、世代換時多清 diff 狀態）。find 改成現在的程式，replace 的意思不變，3/3 killed。
@@ -172,7 +172,7 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
 ### 改判定的檢證的指摘與處置
 
 - `sd-confirm-max`：見 S4 節。**改成殺掉它**（`[sd-cursor-forward]`），不判等價。
-- 「基準先更新的順序」：守護者寫錯（應是 DI-4 的 `diffGaps`），「改不出 find／replace」的理由不對。S4 節已改寫；當作等價的推論**交使用者核定**。
+- 「基準先更新的順序」：守護者寫錯（應是 DI-4 的 `diffGaps`），「改不出 find／replace」的理由不對。S4 節已改寫。當作等價的推論交使用者，使用者核定等價（`v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent`），宣告修訂 2。
 - 「拿掉 `T` 時歷史留著」：守護者補上 `indexesReused == 0`。
 - `[pvp-kill-last-hit]` 沒有專屬突變：加 `pvp-kill-not-last`。
 - 受擊回饋從「換掉」改成「累積」：S5 表補一句。
