@@ -29,13 +29,13 @@
 
 | # | 宣告 | 實作 | 理由 |
 |---|---|---|---|
-| D-1 | 第 5.8 節、第 10 節第 6 點：`kConsistencyVersion` 照 F-12 的前例從 1 加到 2 | 不加 | 查 git，`ServerAuthorityStrategy.cpp:255` 的 `kConsistencyVersion` 與策略的 `Version()` 自建立（`cf6947d6a`）以來沒改過，「F-12 的前例」不存在；`Fingerprint::version` 是編碼的版本（`Plan.hpp:20`～`:22`），Kernel 套用語意不是編碼。兩端 Kernel 版本不同由誰發現是另一件事。主會話 2026-12-12 收到回報 |
+| D-1 | 第 5.8 節、第 10 節第 6 點：`kConsistencyVersion` 從 1 加到 2 | **照宣告加了**（1→2，`ServerAuthorityStrategy.cpp:255`，附一行註解） | K1＋K2 時一度判「不加」並回報主會話：理由是「F-12 的前例不存在」「`Fingerprint::version` 是編碼的版本」。設計審查 B-1 指出這是錯的：使用者 2026-11-15 定「規則變了就把指紋的版本號加一」（HANDOFF `v8-arch-gyo2-hook-flush-not-in-plan-bump-versions`，F-13 那一批照做：`v8-arch-gyo2-spawn-reject`），2026-12-01 這個機制隨 Plan 指紋退場時寫明「兩端比對已搬到權威」（`-registry-fingerprint-approved`）。我只用 `git log -S` 查常數，漏了慣例本身。撤回，照已核准的宣告做，所以不再是偏差 |
 | D-2 | 第 7.3 節：find 落在範圍的既有突變 70 個（相異 find 65） | 實數：以改動前的檔案、find 第一次出現的行落在 `:1047`～`:1232` 的 64 個（相異 find 40）；其中 20 個 find 仍在、語意相同，留；44 個改寫或併掉。範圍外另有 3 個對不上：`we-j32-spawn-before-despawn`（find 從第 2 步開頭跨到第 3、4 步）、`ks-s5-reject-not-read` 與 `kr-immediate-counts-rounds`（`Executor.cpp`，第 266 列的修正）；orchestration 目錄 2 個（`re-hook-spawn-lost`、`re-insert-before-spawn`） | 宣告的數法包含之後被別的批改到範圍外的突變；照宣告「實作時以改完後 find 的實際落點重數一次」 |
 | D-3 | 第 7.3 節：退役清單 | 7 個併進另一個（兩個改動在新程式裡變成同一處、同一個替換）：`sr-key-no-recseq`→`we-j32-drop-recseq`、`sr-key-recseq-first`→`we-adv-insert-key-recseq-first`、`sr-same-emitter-cells-added`／`sr-two-emitters-cells-added`／`sr-range-cells-added`／`sr-cross-phase-cells-added`→`sr-dropped-cells-added`、`sr-both-applied`→`sr-keep-last`。併入的那一個的 `cases` 與 `expect` 合起兩邊的案例 | 舊程式在五條路各有一行，新程式只有一行（被丟的紀錄都經過同一處） |
 | D-4 | 第 7.3 節：新增約 10 個 `net-` | 新增 10 個（其中 `net-taken-written`、`net-dropped-spawn-begins-identity` 是宣告沒列的）；宣告列的「走法用窗開始時的活著」「兩個記錄者改成照位置」兩件，分別是改寫後的 `sr-alive-before-despawn`、`sr-two-emitters-keep-first`（同一處、同一個替換），不重複立 | 不立重複的突變 |
 | D-5 | 第 9.1 節第 266 列：照 KR 的 `relationshipsAfterChange`（`std::uint64_t*`）取值 | 把那個參數換成一個 struct `AfterChange`（關係的拒絕數與這次變更自己的 `RejectedSpawn` 理由），兩者都在變更本身套完、hook 輪之前填 | 兩個值同一個時點取，一個出口；`relationshipsAfterChange` 只有 `ImmediateFrom` 一個呼叫者 |
 
-（K5 的審查之後補。）
+| D-6 | 第 7.3 節的 `net-` 清單 | 設計審查後拿掉 `net-ghost-notified`（和 `net-ghost-spawned` 效果相同），加 `net-cell-before-always`、`net-dropped-missing-not-counted`（N-2）與 `ks-s5-reject-read-after-rounds`（第 266 列的時點，S-2） | 設計審查 N-1、N-2、S-2 |
 
 ---
 
@@ -51,4 +51,31 @@
 
 ## 4. 審查與驗證
 
-（K5 之後補。）
+- **設計審查**（批次表〈每批的設計審查〉）：Opus／high，唯讀 general-purpose。blocker 1、should 3、nit 6。核心（`NetOf`、第 3～5 步、`AfterChange`）照宣告，推演沒找到邏輯錯。
+  - B-1（D-1 的前提錯）：採，照宣告加一（第 2 節 D-1）。
+  - S-1（條文還寫「結果不依 System 之間的記錄順序」）：採，DI-KS 9、spec F.2 開頭與兩張 Bevy 對照表改成「不依執行時的時序，依 (planPos, recSeq)；不衝突的 System 之間見 LIM-10」。
+  - S-2（第 266 列的修正沒有突變）：採，`ks-s5-reject-read-after-rounds`。
+  - S-3（待開卡清單）：採，第 5 節。〈後續小事〉`rebuild-batch-plan.zh-Hant.md:171` 的觸發條件寫法是主會話的檔，轉主會話。
+  - N-1、N-2：採（D-6）。N-3：E-8 的標記改成 `[net-e8-step0-ghost-then-window-spawn]`（它守的是「第 0 步的幽靈不擋這一窗的生成」，不宣稱守 `spawnedHere`）。N-4：E-3 開著 observer 跑。N-5：spec 第 2 步改「第 0 步之後活著」；說明頁第 5 點補格的「替換」。N-6：不改（未量效能，列第 5 節）。
+  - 宣告外的延伸一處：被連帶刪除的子 C，同一個記錄者先 `Insert(C)` 再 `SpawnWithId(C)` → Insert 丟棄並計數（E1 例外＋第 5.7 節），dev_log 記下。
+- **純淨 Code Review**：Fable／high（`pure-code-reviewer`，機制級）。沒有阻擋級；中 4、中低 1、低 3。
+  - 1（第 2 步的 `rewired` 讀原始紀錄，被淨結果作廢的 Insert 仍決定來源跟不跟著刪）：要改連帶刪除的規則（宣告第 5.5 節「第 2 步不動」、停止條件 1），本卡不改，列第 5 節。
+  - 2（當場改的結果靠計數差與讀回診斷的最後一筆）：本卡不改；要 `ApplySync` 回傳它丟掉的東西，是 `ApplySync` 介面的變更。時點由 `[ks-s5-spawn-outcome-own-change]` 與新突變守。列第 5 節。
+  - 3、5、6（`NetWorld` 是 `std::function` 的袋子、`NetOf` 一個迴圈做三件事、`Net` 前綴會讀成網路）：本卡不改。理由：改形狀或改名會讓 40 多個剛改寫的突變再改一次；行為與測試不變。列第 5 節。
+  - 4（多個記錄者全丟 vs LIM-10 看登記順序，兩種立場）：兩者都是使用者的決定（N3＝A、查證一第二層＝A），不改；第 5 節記下這個不一致。
+  - 7（Restore 的發出順序）：`[net-e16-restore]` 守，列第 5 節。
+  - 8（測試整潔）：標記編號的一處隨 N-3 改；其餘不改。
+- **L1**：K1＋K2 `43ef230b6` 三平台綠（run 48933720589）；K3＋K4 `22fb99b3a`（run 48943402441）、審查修正後的 head：見 dev_log。
+- **突變**：本機 kernel 76/76＋審查後 3 個、orchestration 6/6、rollback 1/1；Linux 完整重跑見 dev_log。
+
+## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）
+
+| # | 內容 | 出處 | 觸發條件（搜得到的形式） |
+|---|---|---|---|
+| F-1 | 第 2 步的 `rewired`（`World.cpp` 第 2 步收 `kind->rewired` 的迴圈）照每格的最後一筆判，和淨結果一致 | 純淨 Code Review 1 | 下一次改 `engine/ecs/kernel/src/World.cpp` 第 2 步，或 N4 的「跟著消失」卡動工時一起看 |
+| F-2 | `ApplySync` 回傳它這次丟掉的生成與關係，`ApplyImmediateRecords` 不再讀計數差與診斷的最後一筆 | 純淨 Code Review 2 | 下一次在 `ApplySync` 加會記拒絕的一步，或改 `engine/ecs/kernel/src/Executor.cpp` 的 `ApplyImmediateRecords` |
+| F-3 | `NetOf` 的形狀：`NetWorld` 改成純資料或模板、迴圈拆三段、`Net` 前綴改名；同步點成本的量測 | 純淨 Code Review 3、5、6；設計審查 N-6 | 第一次量同步點成本，或下一次改 `World.cpp` 的 `NetOf` |
+| F-4 | 「多個記錄者全丟」與「LIM-10 看登記順序」兩種立場 | 純淨 Code Review 4 | LIM-10 解除（Despawn 加衝突邊）時 |
+| F-5 | `Restore` 的發出順序（Despawn、Spawn、欄位差分）是走法的前提 | 純淨 Code Review 7 | 改 `engine/ecs/kernel/include/engine/kernel/Params.hpp` 的 `Restore` 發出紀錄的地方 |
+
+已在〈後續小事〉的：N4「跟著消失」（已開卡）、5a 補回目標格、先 Insert 後 Spawn、第 267 列。

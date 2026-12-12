@@ -21,7 +21,7 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 
 - **觀察者與 hook 的先後**：新案例第一次跑有三案失敗，都是我寫的期待字串把先後寫反（Remove 時 observer 在 OnRemove hook 之前，Add 時 hook 在 observer 之前）。這是 Kernel 既有的順序（DI-KS 9），不是本批的改動；改期待值。
 - **沒有預期外的改判定**（停止條件 3）：`kernel.*`、`authority.*`、`rollback.*`、`net.*`、`object_fps_pvp.*` 的 cpu 標籤 99 項全綠（第一次 5 項 Not Run／Failed 是執行檔沒建，補建後重跑通過）。既有案例沒有一個因為淨結果而改判定，只有宣告列的 `SkeletonTests` 那一案。
-- **`kConsistencyVersion` 不加**（宣告第 5.8 節與第 10 節第 6 點寫「照 F-12 的前例加一」）：查 git，`ServerAuthorityStrategy.cpp:255` 的 `kConsistencyVersion` 與策略的 `Version()` 自建立（`cf6947d6a`）以來都沒改過，「F-12 的前例」不存在（決策頁 `:388` 的說法沒有出處）。而且 `Fingerprint::version` 是**編碼**的版本（`Plan.hpp:20`～`:22`：「a change of encoding never passes for a change of content」），Kernel 套用語意不是指紋的編碼也不是策略的版本；拿它標會把兩件事混在一起。兩端跑不同 Kernel 版本由誰發現，是另一個問題，不在本卡。照「現在正確的做法」不加，回報主會話。
+- ~~**`kConsistencyVersion` 不加**~~（K5 撤回，見 K5 一節）：當時以 git 查不到常數改過、`Fingerprint::version` 是編碼的版本為由不加。
 - 改動之後 `find` 對不上的突變 47 個（K3 處理）。
 
 ### 驗證
@@ -68,3 +68,20 @@ Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，
 ### 發現
 
 - `git grep` 舊說法（「生成勝出」「窗開始時不存在」）：剩下的在 kernel 的 HANDOFF、`rebuild-diagram-review.zh-Hant.md`、宣告本身與研究頁，都是當時的紀錄，不改。
+
+## K5：審查與修正（2026-12-12）
+
+### 做了什麼
+
+- 跟上 gyo2（fetch＋merge `origin/gyo2`，`eb7626a69`；沒有碰到 Kernel 的檔）。
+- 設計審查（Opus／high）與純淨 Code Review（Fable／high，`pure-code-reviewer`）並行，處理對照在核准頁第 4 節。
+- **撤回 K1 的 D-1**：`kConsistencyVersion` 照宣告 1→2。設計審查 B-1 指出 11-15 的慣例（HANDOFF `v8-arch-gyo2-hook-flush-not-in-plan-bump-versions`）與 12-01 的「兩端比對已搬到權威」；我只查了常數的 git 歷史，沒查慣例本身，前提是錯的。
+- 條文：S-1（「結果不依 System 之間的記錄順序」那句舊話）、N-5。
+- 突變：加 `ks-s5-reject-read-after-rounds`（S-2）、`net-cell-before-always`、`net-dropped-missing-not-counted`（N-2）；拿掉 `net-ghost-notified`（N-1）。
+- 測試：E-8 的標記改名（N-3）；E-3 開著 observer（N-4）。
+- 核准頁補待開卡清單（第 5 節，F-1～F-5）。
+
+### 發現
+
+- 設計審查推演出一處宣告規則的延伸、宣告沒寫成實例：被連帶刪除的子 C，同一個記錄者先 `Insert(C)` 再 `SpawnWithId(C)` → Insert 丟棄並計數（今天會落在新的 C 上）。是 E1 例外＋第 5.7 節的直接結果，不另外處理。
+- 純淨 Code Review 1：第 2 步的 `rewired` 讀原始紀錄，被淨結果作廢的 `Insert ChildOf` 仍讓子實體不跟著父被刪。要改連帶刪除的規則（停止條件 1），本卡不改，列待開卡 F-1。

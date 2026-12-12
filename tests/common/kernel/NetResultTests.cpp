@@ -394,7 +394,8 @@ TEST_CASE("net entities: the four orders of one emitter's spawn and despawn of o
         CHECK_MESSAGE(rejected[0].emitter == "Play0", "[net-e7-old-spawn-despawn-id-alive]");
     }
     SUBCASE("a new id, spawn then despawn: never exists, nothing notified, nothing recorded") {
-        auto rig = Start({{Do::Spawn, 20, 2}, {Do::Despawn, 20}}, {}, options);
+        Options observed;  // the observers on too: none runs for it
+        auto rig = Start({{Do::Spawn, 20, 2}, {Do::Despawn, 20}}, {}, observed);
         REQUIRE(rig->executor);
         Log().clear();
         KERNEL_REQUIRE_RUN_OK(rig->Run());
@@ -460,9 +461,9 @@ TEST_CASE("net entities: an id step 0 spawned and despawned never existed: the w
     REQUIRE(rig->executor);
     rig->world().Insert(1, Label{1});
     KERNEL_REQUIRE_RUN_OK(rig->Run());
-    CHECK_MESSAGE(HpOf(rig->world(), 30) == 31, "[net-e8-step0-ghost-not-spawned-here] Hp " << HpOf(rig->world(), 30));
+    CHECK_MESSAGE(HpOf(rig->world(), 30) == 31, "[net-e8-step0-ghost-then-window-spawn] Hp " << HpOf(rig->world(), 30));
     CHECK_MESSAGE(rig->world().RejectedSpawns() == 0,
-                  "[net-e8-step0-ghost-not-spawned-here] " << rig->world().RejectedSpawns());
+                  "[net-e8-step0-ghost-then-window-spawn] " << rig->world().RejectedSpawns());
 }
 
 TEST_CASE("net entities: an insert before a despawn does not land on the entity spawned after it with the same id") {

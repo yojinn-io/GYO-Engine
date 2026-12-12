@@ -639,7 +639,7 @@ Executor 狀態（每個 Runtime 一份）：`hasRun`（第一次 Run 進入 Run
 |---|---|---|---|
 | multi_threaded feature → 預設 MultiThreaded；完成順序非決定性 | bevy_core:22 | 預設 Serial；(c) 的 Parallel 要守衛 | mechanism §3.3、主張 B；PR #177 的證據：序列化只是必要條件 |
 | Main、FixedMain、RunFixedMainLoop 強制 SingleThreaded，但 FixedUpdate 等內層用預設 Executor | bevy_core:17 | 每個 schedule 顯式宣告；含 (c) 的預設 Serial | Bevy 的內層預設正是決定性的洞 |
-| 延後佇列依拓撲序 index 套用、佇列內 FIFO | bevy_core:34 | 依 F.2 的「階段＋id」 | 結果不依記錄順序 |
+| 延後佇列依拓撲序 index 套用、佇列內 FIFO | bevy_core:34 | 依 F.2 的「階段＋id」，同鍵先取淨結果 | 結果不依執行時的時序，依 (planPos, recSeq)（`v8-arch-gyo2-kernel-net-result`；不衝突的 System 之間見 LIM-10） |
 | set 條件只求一次 | bevy_core.md **未查證** | 每個成員各求一次 | E.4 |
 | 在 Executor 記 change tick、每個 System 前遞增並記 last_run | bevy_core:50 | stamp 是依 Plan 順序推進的全域計數；World 持有；「上次執行」以掛點為單位 | X-5、X-7 |
 | run condition 求值時機、存取併入 | bevy_core.md **未查證** | X-4、S-4 | — |
@@ -672,11 +672,11 @@ resourceOps : vector<{ResourceId, insert|remove, bytes, planPos, recSeq}>
 
 ### F.2 同步點的套用（Applying），逐階段
 
-每一步的排序鍵寫死；結果不依**各 System 之間**記錄的先後；同鍵的多筆紀錄，不論來自哪個 System，都依 (planPos, recSeq) 取淨結果（recSeq 就是函式體的程式順序，Serial 下決定；`v8-arch-gyo2-kernel-net-result`，原為「同一 System 內的多筆同鍵紀錄依該 System 的記錄序」）。階段順序（修訂：S4——Despawn 與 Remove 移到 Spawn 之前，讓同窗「刪 X 再以同 id 生成 X」成立；原稿的 spawn 先、despawn 後會把新實體刪掉）：
+每一步的排序鍵寫死；結果不依執行時的時序，只依 (planPos, recSeq)（沒寫先後、不衝突的 System 之間見限制頁 LIM-10）；同鍵的多筆紀錄，不論來自哪個 System，都依 (planPos, recSeq) 取淨結果（recSeq 就是函式體的程式順序，Serial 下決定；`v8-arch-gyo2-kernel-net-result`，原為「同一 System 內的多筆同鍵紀錄依該 System 的記錄序」）。階段順序（修訂：S4——Despawn 與 Remove 移到 Spawn 之前，讓同窗「刪 X 再以同 id 生成 X」成立；原稿的 spawn 先、despawn 後會把新實體刪掉）：
 
 0. **hook 佇列先套用**：上一個同步窗的 hook 記錄的變更，planPos 為該同步點的 Plan 位置、recSeq 依 hook 佇列計數（F.1）。它們觸發的 hook 同樣記到下一窗（最後一個同步點觸發的，記到接下來的清空輪，F-12）。其中的 despawn 在套用前做與第 2 步相同的 **Z5 一次性查核**（(b) hook 記錄時目標沒有 (c) 欄、記錄後同窗被插入 (c) 欄的情況；K-S10）。
 1. **收集**：同步窗內各 System 的佇列。
-2. **Despawn**：依 EntityId 升冪，只對**窗開始時活著**的實體；對不存在的 id 無作用、不計數。**Z5 複核**（B-11／N7）：在套用**任何** despawn 之前，對全部 (b) 發出者的 despawn 目標一次查完——目標**目前**（第 0 步之後）帶 zone=C 欄，或本窗有 (c) 發出者的待套用 insert／`SpawnWithId`——任一命中由 Executor 以 Kernel 層級的 Err 記錄並 Interrupted，本步一筆都不套用；反方向（(c) 先記 Remove 掉最後一個 (c) 欄、(b) 再 despawn）在記錄當下已判違規，是保守的誤判，接受並寫明。對該實體的每個元件依 ComponentId 升冪執行 OnRemove，再移除並 `destroy`，最後從 `entities` 移除。同一 id 記錄兩次只處理一次（冪等）。(b) 發出者對帶 zone=C 欄的實體的 despawn 已在記錄當下回 Err（Z5），不會到這裡。淨結果不改這一步：Despawn 作用在第 2 步之前活著的實體；對同一次套用裡生成的實體，由下面的淨化處理（生成又刪除＝不存在）。
+2. **Despawn**：依 EntityId 升冪，只對**第 0 步之後活著**的實體；對不存在的 id 無作用、不計數。**Z5 複核**（B-11／N7）：在套用**任何** despawn 之前，對全部 (b) 發出者的 despawn 目標一次查完——目標**目前**（第 0 步之後）帶 zone=C 欄，或本窗有 (c) 發出者的待套用 insert／`SpawnWithId`——任一命中由 Executor 以 Kernel 層級的 Err 記錄並 Interrupted，本步一筆都不套用；反方向（(c) 先記 Remove 掉最後一個 (c) 欄、(b) 再 despawn）在記錄當下已判違規，是保守的誤判，接受並寫明。對該實體的每個元件依 ComponentId 升冪執行 OnRemove，再移除並 `destroy`，最後從 `entities` 移除。同一 id 記錄兩次只處理一次（冪等）。(b) 發出者對帶 zone=C 欄的實體的 despawn 已在記錄當下回 Err（Z5），不會到這裡。淨結果不改這一步：Despawn 作用在第 2 步之前活著的實體；對同一次套用裡生成的實體，由下面的淨化處理（生成又刪除＝不存在）。
    **淨化**（第 2 步之後，`v8-arch-gyo2-kernel-net-result`）：照 (EntityId, planPos, recSeq) 走這次套用的 Spawn／Despawn／Insert／Remove。每個實體的起點是第 2 步之前活著的那一個（只被別的實體的 `OnTargetDespawn::Despawn` 關係在第 2 步連帶刪除、自己沒有 Despawn 的，起點是不存在）。Despawn 結束目前的身分，它之前還沒套用的格紀錄跟著作廢；Spawn 在沒有身分時開始新身分（否則照 F-13 丟掉）；Insert、Remove 落在走到時的身分上，沒有身分的 Insert 丟棄並計入 `deferredDroppedMissingEntity`。每一格只留最後一筆：最後是 Remove → 原本有的拿掉；最後是 Insert → 原本沒有＝加上、原本有且中間沒有 Remove＝覆寫、原本有且中間有 Remove＝替換（OnRemove 後 OnAdd）；生成的 bundle 的格最後是 Remove → 不寫。生成又刪除的身分不生成、不跑 hook 與 observer、不補初始值、不留 `RejectedSpawn`。第 3～5 步只套用淨化留下的。
 3. **Remove**：淨化留下的拿掉與替換，依 (EntityId 升冪, ComponentId 升冪)。先執行 OnRemove hook（此時格子還讀得到），再移除。移除不存在的格子（含第 2 步已 despawn 的）無作用、不觸發 hook。
 4. **Spawn**：淨化留下的生成，依 EntityId 升冪；淨化依 (EntityId, planPos, recSeq) 排序，排序後斷言相鄰鍵不相等（F.6）。加入 `entities`，插入 bundle 的元件（最後一筆是 Remove 的格不寫）；`added` 與 `changed` 設為這個同步點的 stamp。**不能生成的那一筆丟掉並留紀錄**（F-13；2026-11-15 修訂，原本是兩條 GYO_ASSERT）：每筆依「`SpawnWithId` 的 id 落在本 World 配發器的範圍 → 同一次套用裡兩個以上的記錄者（同一個 System 或同一個 hook 算一個）生成這個 id：全部丟掉（結果不隨互不衝突的 System 的登記順序變，D-9；理由看第 2 步之後的狀態） → 淨化走到那一筆時 id 還活著：活著的是這次套用剛生成的（同一個記錄者在這個 id 最後一筆 Despawn 之後第二次生成，留第一筆）或第 0 步生成過的＝這個同步點生成了兩次，否則＝id 還活著」取第一個成立的理由（`v8-arch-gyo2-kernel-net-result`，原為「同一個記錄者留第一筆」不分 Despawn 前後、「id 還活著」看窗開始時）。被丟掉的那一筆不生成、不寫 bundle、不進第 5a 步、不觸發 OnAdd、不取 stamp。
@@ -744,7 +744,7 @@ resourceOps : vector<{ResourceId, insert|remove, bytes, planPos, recSeq}>
 | Bevy | 證據 | GYO | 理由 |
 |---|---|---|---|
 | Commands 在 spawn 當下配 Entity、結構變更延後 | bevy_core:32 | 相同（配發器是 Resource，由衝突序列化） | — |
-| 套用依拓撲序 index、佇列內 FIFO | bevy_core:34 | F.2 的「階段＋id」，不用 FIFO | 結果不依記錄順序（entity-store DI 4、E-12）；換 plugin 順序不會靜默改結果 |
+| 套用依拓撲序 index、佇列內 FIFO | bevy_core:34 | F.2 的「階段＋id」，同鍵先取淨結果，不用 FIFO | 結果不依執行時的時序，依 (planPos, recSeq)（entity-store DI 4、E-12）；換 plugin 順序不會靜默改結果，例外是 Despawn 與不衝突的 System 對同一個 id 的紀錄（LIM-10，`v8-arch-gyo2-kernel-net-result`） |
 | 自動插入 ApplyDeferred；schedule 末 apply_final_deferred | bevy_core:33 | stage 末＋宣告的同步點 | 明寫（2026-11-15 修訂，使用者：hook 佇列例外——執行器在最後一個同步點之後套用到空；不寫進計畫，以執行計畫與 C 指紋的版本號表示，`v8-arch-gyo2-hook-flush-not-in-plan-bump-versions`） |
 | Messages 雙緩衝，一則最多存活兩次 update | bevy_core:37 | 兩 tick 緩衝、以 writerPos 定讀取 | 效果同（T＋1 末尾），但本 tick 排在寫者之後就讀得到 |
 | message_update 在 First；Fixed 側用 signal | bevy_core:38 | 每個 domain 各自的 eventTrim 寫在 ScheduleDef；跨 domain 禁止 | 寫明，不靠 signal |
