@@ -21,7 +21,7 @@
 │  └─ 安全屋 S4 倉庫頁 #448｜▲▼ 與按鈕，不是拖放（I4-ui 改成同一套拖放，`-1210-474-i4-ui-q2-a-stash-drag`）
 ├─ 進行中（2026-12-09 使用者「全部開」）
 │  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，2026-12-10 動工前核准，宣告修訂 4 `f3e1aa54e`；**2026-12-11 合併** `5306448d2`〔`-1211-merge-476-495-491`〕；交出去的三件見批次表〈後續小事〉）
-│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`；**2026-12-11 合併** `58fa26f0a`；剩屍體一案：I4-death 已合併、本卡已封存，**待開卡**〔〈後續小事〉「I4-death 交出去的三件」(1)〕）
+│  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`；**2026-12-11 合併** `58fa26f0a`；剩屍體一案：I4-death 已合併、本卡已封存，**2026-12-12 開卡**「任務卡」翻找認屍體〔`-1212-open-four-followup-cards`〕）
 │  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip〔自動大小＋上限，用卡 2 的機制〕（local_83d2c4ed，2026-12-10 動工前核准，宣告修訂 9 `0223fbe29`＋格名翻譯〔`-1210-approve-474-start`〕，PR 選 A 兩段同一個 PR；實作等 #450 重構卡、卡 1、卡 2、I4-search；第二段（拖放與「游標下是哪一格」）等 Kernel 傳播卡 → picking Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
 │  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643；**2026-12-11 合併** `5c2293bbd`〔`-1211-merge-473-spirv-b`〕；整理候選見批次表〈後續小事〉「焦點卡（#473）的三件」）
 │  └─ 卡 2 gyo.ui #472（2026-12-10 合併，`d9be46bd9`）｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（`-1210-merge-472`）
@@ -271,17 +271,17 @@
 │  ├─ T0 #434（2026-12-08）｜Dear ImGui 三列、相機綁定、預覽、檔案對話框、嵌入字型
 │  ├─ 三個原始碼掃描 #461（2026-12-09）｜T0 合併觸發的 SDL 與層界掃描
 │  ├─ T1a audio_editor CLI #477（2026-12-10，`84d6d2667`）｜info、convert
-│  └─ T1b audio_editor GUI＋第一個 release 工具的打包 #487（2026-12-11，`6b677411f`）
+│  ├─ T1b audio_editor GUI＋第一個 release 工具的打包 #487（2026-12-11，`6b677411f`）
+│  └─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）（工具卡 local_b805c545，2026-12-11「開始 T2」）；PR #490 L1 已過，**2026-12-11 使用者選先不合併**，等「研究卡」工具的操作層與 MCP 定形狀（`-1211-490-hold-tool-ops-research`）；形狀已定（`-1211-imgui-tool-window`），共用 plugin 改名 `imgui_tool_window`（`plugins/imgui_tool_window/`，`8a640b043`），改名後 L1 run 48743975953 三平台綠；**2026-12-12 合併** `4ca33b1f6`（`-1212-merge-490`）；工具卡 12-12 最後回報 T2 完成，審查留下 5 件已搬進批次表〈後續小事〉
 ├─ 進行中
-│  └─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）（工具卡 local_b805c545，2026-12-11「開始 T2」）；PR #490 L1 已過，**2026-12-11 使用者選先不合併**，等「研究卡」工具的操作層與 MCP 定形狀（`-1211-490-hold-tool-ops-research`）；形狀已定（`-1211-imgui-tool-window`），共用 plugin 改名 `imgui_tool_window`（`plugins/imgui_tool_window/`，`8a640b043`），改名後 L1 run 48743975953 三平台綠，**等使用者說「合併」**；合併後通知 shell 卡 #497 做第 5～8 步
+│  └─ T3 model_viewer｜預覽、播放、事件與事件聲音（工具卡 local_b805c545，2026-12-12「開始 T3」〔`-1212-tools-t3-start`〕）
 ├─ 排隊（已核准，依序）
-│  ├─ T3 model_viewer｜預覽、播放、事件與事件聲音
 │  ├─ T4 ui_editor｜先寫子批宣告（編輯模型、預覽畫到 render target、preview 要不要搬出 Engine）
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
 └─ 更後面
    ├─ 場景編輯器｜使用者 2026-12-11「工具上再加一個場景編輯器。」；範圍、和 voxel_map_editor／ui_editor 的分界、排在哪裡都未定，未開卡（`-1211-scene-editor-added`）
-   └─ 物品編輯器｜使用者構想、未開卡；改物品名等顯示資料（`item.json`），經資料契約交接；前置：卡 1 #473 的物品資訊資料化完成（`-1210-473-item-names-and-item-editor`）
+   └─ 物品編輯器｜**2026-12-12 開卡**「任務卡」物品編輯器（先寫宣告，`-1212-open-four-followup-cards`）；改物品名等顯示資料（`item.json`），經資料契約交接；前置：卡 1 #473 的物品資訊資料化完成（`-1210-473-item-names-and-item-editor`）
 ```
 
 依據：

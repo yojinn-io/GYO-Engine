@@ -32,10 +32,10 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window without a backend: the editor's Product with world_imgui and imgui_render and no sdl_* unit.
     add_executable(gyo_audio_editor_gui_tests GuiTests.cpp TestMain.cpp)
     target_link_libraries(gyo_audio_editor_gui_tests PRIVATE
-        gyo_audio_editor_gui GYO::Camera GYO::Window GYO::Render GYO::RenderWorld GYO::WorldImgui GYO::ImguiRender
+        gyo_audio_editor_gui GYO::ImguiToolWindow GYO::Camera GYO::Window GYO::Render GYO::RenderWorld GYO::WorldImgui GYO::ImguiRender
         gyo_test_support doctest::doctest)
-    gyo_product_units(gyo_audio_editor_gui_tests MODULES render_world world_render camera_render
-                      PLUGINS world_imgui imgui_render)
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
+    gyo_tool_product_units(gyo_audio_editor_gui_tests)
     target_compile_definitions(gyo_audio_editor_gui_tests PRIVATE
         GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}"
         GYO_AUDIO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/gui-work")
