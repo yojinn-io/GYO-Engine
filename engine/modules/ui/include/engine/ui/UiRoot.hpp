@@ -166,6 +166,11 @@ struct UiAction final {
 [[nodiscard]] UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, std::span<const UiLaidOutElement> elements,
                                                const UiAppearance& appearance, UiText& text);
 
+// A position in logical pixels of the root's camera's render target (input's CursorPosition, picking's
+// PointerLocation) in physical pixels of its viewport, the space of UiComputedNode and UiInput: multiplied by
+// state.scaleFactor, then state.viewportPosition taken off. Not clamped to the viewport.
+[[nodiscard]] Math::Vec2 ToViewportPixels(const UiRootState& state, Math::Vec2 logicalPixels) noexcept;
+
 // The canvas of document with this id; null when it has none.
 [[nodiscard]] const UiCanvas* FindCanvas(const UiDocument& document, std::string_view id) noexcept;
 
