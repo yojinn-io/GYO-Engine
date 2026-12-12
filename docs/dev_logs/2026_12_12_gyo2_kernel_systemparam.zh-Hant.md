@@ -95,3 +95,10 @@ Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_c
 - 修正前在 Linux 主機的 Docker（`docker --context gyo-linux`，映像 `gyo-linux-toolchain:df-78d82e7e3e43`，`g++-14` 14.2.0；檔案用 tar 從 stdin 送入，不 bind mount，`--rm`）用真的標頭編一個實例化 `TupleTraits`／`SetTraits` 的 `Fetch` 的翻譯單元：舊寫法 2 條 `-Wmissing-field-initializers`（和 CI 一致），新寫法 0 條。另一個只模仿形狀的最小探針，舊寫法也不警告，重現不了，所以不當證據。
 - 修正後 `pk-empty-pack-moves` 原本的改法（拿掉 `Pinned` 底層）會因多出的 `{}` 成為別的編譯錯誤，改成「`Pinned` 可移動」（同樣讓空打包可移動），連同 `find` 在 `Fetch` 旁的 `pk-tuple-no-access` 單獨重跑：2／2 killed；其他 `pk-`／`SystemTraits.hpp` 突變的 `find` 逐條確認仍唯一。
 - `557921019`（run 49012431447）：三平台成功，CI gate 成功。
+
+## Linux 完整重跑（D184）
+
+- `container_run.py`（changed-files，`cb2cec071..0dc1a10ac`）：27 條，1 段（`docker info` 經替身回報 4 CPU／8 GiB → segment 2 CPU／4g、`--network none`）。**VALID，27／27 killed**。證據：主 checkout `build/evidence/v8-arch-gyo2-kernel-systemparam/full-0dc1a10ac/`。
+- 和主會話條件不一樣的地方：seed 容器由工具以 `docker run --rm` 建立，沒有名稱、有網路（要 clone），跑完即刪。`clean` 後以 label 查過容器與 volume 都已刪除。
+- 規則對照：前一張卡（picking P3 的 dev_log）記過「`start` 照主機大小分配資源」；這次先讀 `start` 的分配程式（`docker info` 的 NCPU／MemTotal）再用替身限制，分配結果在跑之前用 `docker inspect` 確認過。
+
