@@ -442,8 +442,8 @@
     "tools-port-declaration 7.2 T1 (T1b)"
    ],
    "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "    Saved();\n    std::string root = ReadCatalogs();",
-   "replace": "    Saved();\n    SetContentRoot(project_.request.contentRoot);\n    std::string root = ReadCatalogs();",
+   "find": "    Saved();\n    std::string root;\n",
+   "replace": "    Saved();\n    static_cast<void>(SetContentRoot(project_.request.contentRoot));\n    std::string root;\n",
    "target": "gyo_audio_editor_tests",
    "cases": "Opening a project tells*",
    "expect": "CHECK_FALSE\\( opened\\.Unsaved\\(\\) \\) is NOT correct"
@@ -563,6 +563,97 @@
    ],
    "expect": "\\[license-notice-text\\]",
    "timeout": 300
+  },
+  {
+   "id": "audio-ops-trim-without-source",
+   "what": "SetTrim without a source succeeds and does nothing",
+   "guards": [
+    "shell-declaration 5.2"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    if (!source_ || source_->Frames() == 0) return Base::Err(Error::Make(ErrorCode::InvalidSettings, \"no source to trim\"));",
+   "replace": "    if (!source_ || source_->Frames() == 0) return {};",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-errors]*",
+   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+  },
+  {
+   "id": "audio-ops-gain-unbounded",
+   "what": "audio.set_gain's parameter takes any number, so the Editor clamps what the schema should refuse",
+   "guards": [
+    "shell-declaration 5.2"
+   ],
+   "file": "tools/audio_editor/src/Operations.cpp",
+   "find": "ValueShape::Number(kMinGainDb, kMaxGainDb)",
+   "replace": "ValueShape::Number()",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-errors]*",
+   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+  },
+  {
+   "id": "audio-open-source-unread-succeeds",
+   "what": "OpenSource reports a source it cannot read in Status() only, not as an error",
+   "guards": [
+    "shell-declaration 5.2"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "        status_ = \"Cannot read the source: \" + Base::Describe(bytes.error());\n        return Base::Err(std::move(bytes).error());",
+   "replace": "        status_ = \"Cannot read the source: \" + Base::Describe(bytes.error());\n        return {};",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-errors]*",
+   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+  },
+  {
+   "id": "audio-open-project-fails-on-source",
+   "what": "a project whose source does not open is refused, though it was opened",
+   "guards": [
+    "shell-declaration 5.2"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    static_cast<void>(OpenSource(project_.request.sourcePath, false));",
+   "replace": "    if (auto source = OpenSource(project_.request.sourcePath, false); !source) return source;",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-errors]*",
+   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+  },
+  {
+   "id": "audio-content-root-unread-succeeds",
+   "what": "SetContentRoot reports a root it cannot read in Status() only, not as an error",
+   "guards": [
+    "shell-declaration 5.2"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "        status_ = \"The content root does not read: \" + read.error().detail;\n        return read;",
+   "replace": "        status_ = \"The content root does not read: \" + read.error().detail;\n        return {};",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-errors]*",
+   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+  },
+  {
+   "id": "audio-cli-command-swapped",
+   "what": "the command info runs audio.convert",
+   "guards": [
+    "shell-declaration 5.2"
+   ],
+   "file": "tools/audio_editor/src/Operations.cpp",
+   "find": "    if (command == \"info\") return \"audio.info\";",
+   "replace": "    if (command == \"info\") return \"audio.convert\";",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-schema]*",
+   "expect": "TEST CASE:\\s+\\[audio-ops-schema\\]"
+  },
+  {
+   "id": "audio-dialog-save-opens",
+   "what": "the save dialog's answer opens the path instead of saving the project there",
+   "guards": [
+    "shell-declaration 5.2"
+   ],
+   "file": "tools/audio_editor/src/Operations.cpp",
+   "find": "    case DialogPurpose::SaveProject: return \"audio.save_project\";",
+   "replace": "    case DialogPurpose::SaveProject: return \"audio.open\";",
+   "target": "gyo_audio_editor_tests",
+   "cases": "Each dialog asks*",
+   "expect": "TEST CASE:\\s+Each dialog asks"
   }
  ]
 }

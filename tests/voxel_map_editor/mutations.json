@@ -727,8 +727,8 @@
     "big-map-declaration 4.1 (d1)"
    ],
    "file": "tools/voxel_map_editor/src/Main.cpp",
-   "find": "        return 4;\n    }\n    std::cout << \"same: \"",
-   "replace": "        return 0;\n    }\n    std::cout << \"same: \"",
+   "find": "    if (operation == \"voxel.verify_map\" && Different(reply.data)) {\n        std::cerr << reply.text;\n        return 4;",
+   "replace": "    if (operation == \"voxel.verify_map\" && Different(reply.data)) {\n        std::cerr << reply.text;\n        return 0;",
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
@@ -752,8 +752,8 @@
    "guards": [
     "big-map-declaration 4.1 (d1)"
    ],
-   "file": "tools/voxel_map_editor/src/Main.cpp",
-   "find": "options.excludeLayers.push_back(value);",
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "            options.excludeLayers.emplace_back(*pattern.AsString());",
    "replace": "",
    "target": "gyo_voxel_map_editor",
    "command": [
@@ -823,6 +823,110 @@
    "target": "gyo_voxel_map_editor_gui_tests",
    "cases": "The window's keys are Goxel's",
    "expect": "TEST CASE:\\s+The window's keys are Goxel's"
+  },
+  {
+   "id": "vme-ops-undo-redoes",
+   "what": "voxel.undo redoes",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "Reply Undo(VoxelDocument& document, const Shell::Arguments&) { return Step(document, true); }",
+   "replace": "Reply Undo(VoxelDocument& document, const Shell::Arguments&) { return Step(document, false); }",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-undo]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-undo\\]"
+  },
+  {
+   "id": "vme-ops-stroke-steps",
+   "what": "an operation's cell sets are each a step of their own, so a brush stroke is several undo steps",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "    session.BeginStroke();\n    std::size_t count = 0;",
+   "replace": "    std::size_t count = 0;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-undo]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-undo\\]"
+  },
+  {
+   "id": "vme-ops-overwrite-ignored",
+   "what": "voxel.save ignores overwrite and stops on a changed file even so",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "overwrite ? SaveMode::Overwrite : SaveMode::Checked",
+   "replace": "SaveMode::Checked",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-save]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-save\\]"
+  },
+  {
+   "id": "vme-ops-closed-says-open",
+   "what": "voxel.inspect says a grid is open when none is",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "        return Answer(\"nothing open\", [](Json::Writer& writer) {\n            writer.Key(\"open\");\n            writer.Bool(false);",
+   "replace": "        return Answer(\"nothing open\", [](Json::Writer& writer) {\n            writer.Key(\"open\");\n            writer.Bool(true);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-closed]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-closed\\]"
+  },
+  {
+   "id": "vme-ops-box-unbounded",
+   "what": "a box with more cells than one edit may change is applied as no cells instead of refused",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "    if (cells.empty()) {\n        return Base::Err(InvalidOption(",
+   "replace": "    if (false) {\n        return Base::Err(InvalidOption(",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-options]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-options\\]"
+  },
+  {
+   "id": "vme-ops-block-twice",
+   "what": "--block may name one colour twice (the last shape wins)",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "            if (!options.blockShapes.emplace(*colour, value.substr(equals + 1)).second) {",
+   "replace": "            if (!options.blockShapes.insert_or_assign(*colour, value.substr(equals + 1)).second && false) {",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-options]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-options\\]"
+  },
+  {
+   "id": "vme-doc-save-unsynced",
+   "what": "saving writes the preview without the session's latest changes",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Document.cpp",
+   "find": "    if (auto synced = SyncPreview(); !synced) return Base::Err(std::move(synced).error());\n",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-save]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-save\\]"
+  },
+  {
+   "id": "vme-ops-block-number-as-index",
+   "what": "a block's number is taken for its index in the list, one block off",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "return static_cast<std::size_t>(arguments.Integer(\"block\")) - 1; }",
+   "replace": "return static_cast<std::size_t>(arguments.Integer(\"block\")); }",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-blocks]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-blocks\\]"
   }
  ]
 }
