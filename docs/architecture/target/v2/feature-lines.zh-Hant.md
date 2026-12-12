@@ -23,7 +23,7 @@
 │  ├─ I4-death #476｜屍體、死亡與離場的場地規則、Depart 遞迴（local_78be620d，2026-12-10 動工前核准，宣告修訂 4 `f3e1aa54e`；**2026-12-11 合併** `5306448d2`〔`-1211-merge-476-495-491`〕；交出去的三件見批次表〈後續小事〉）
 │  ├─ I4-search #475｜翻找、N2 上限、N 人翻找量測（local_513e0a4d，2026-12-10 動工前核准，宣告修訂 7 `1abc6c321`；**2026-12-11 合併** `58fa26f0a`；剩屍體一案：I4-death 已合併、本卡已封存，**待開卡**〔〈後續小事〉「I4-death 交出去的三件」(1)〕）
 │  ├─ I4-ui #474｜背包畫面、拖放、hover tooltip〔自動大小＋上限，用卡 2 的機制〕（local_83d2c4ed，2026-12-10 動工前核准，宣告修訂 9 `0223fbe29`＋格名翻譯〔`-1210-approve-474-start`〕，PR 選 A 兩段同一個 PR；實作等 #450 重構卡、卡 1、卡 2、I4-search；第二段（拖放與「游標下是哪一格」）等 Kernel 傳播卡 → picking Module，Q1 `-1210-474-i4-ui-q1-picking-module`）
-│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643，2026-12-10 動工前核准〔`-1210-approve-473-start`〕；實作等 #450 重構卡與 E2）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash（local_47be3643；**2026-12-11 合併** `5c2293bbd`〔`-1211-merge-473-spirv-b`〕；整理候選見批次表〈後續小事〉「焦點卡（#473）的三件」）
 │  └─ 卡 2 gyo.ui #472（2026-12-10 合併，`d9be46bd9`）｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（`-1210-merge-472`）
 ├─ 排隊
 │  ├─ #450 重構卡｜純淨 Code Review #1–8、#11（local_cc1f257c；宣告 PR #483 動工前核准、Q1 A／Q2 A（`-1210-approve-483-start`）；19 h；實作排在 I4-death、I4-search 合併之後；卡 1 不等它〔`-1210-card1-before-refactor`〕）
@@ -273,7 +273,7 @@
 │  ├─ T1a audio_editor CLI #477（2026-12-10，`84d6d2667`）｜info、convert
 │  └─ T1b audio_editor GUI＋第一個 release 工具的打包 #487（2026-12-11，`6b677411f`）
 ├─ 進行中
-│  └─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）（工具卡 local_b805c545，2026-12-11「開始 T2」）；PR #490 L1 已過，**2026-12-11 使用者選先不合併**，等「研究卡」工具的操作層與 MCP 定 `tool_shell` 形狀（`-1211-490-hold-tool-ops-research`）
+│  └─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）（工具卡 local_b805c545，2026-12-11「開始 T2」）；PR #490 L1 已過，**2026-12-11 使用者選先不合併**，等「研究卡」工具的操作層與 MCP 定形狀（`-1211-490-hold-tool-ops-research`）；形狀已定（`-1211-imgui-tool-window`），共用 plugin 改名 `imgui_tool_window`（`plugins/imgui_tool_window/`，`8a640b043`），改名後 L1 run 48743975953 三平台綠，**等使用者說「合併」**；合併後通知 shell 卡 #497 做第 5～8 步
 ├─ 排隊（已核准，依序）
 │  ├─ T3 model_viewer｜預覽、播放、事件與事件聲音
 │  ├─ T4 ui_editor｜先寫子批宣告（編輯模型、預覽畫到 render target、preview 要不要搬出 Engine）
@@ -305,7 +305,7 @@
 │  ├─ 文字過長省略號 #454（2026-12-08）｜gyo.ui 的 text_overflow（Engine）
 │  └─ 研究 #471（2026-12-10，`0ca7d14ac`）｜提示、地上物品資訊、背包 tooltip 怎麼判定、放哪、哪一層（Q1～Q5 已定）
 ├─ 進行中
-│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643，draft，2026-12-10 動工前核准，實作等 #450 重構卡與 E2）
+│  ├─ 卡 1 焦點卡 #473｜提示 line ID、item.json 加顯示欄位、每種物品 hash、焦點卡（local_47be3643；**2026-12-11 合併** `5c2293bbd`）
 │  ├─ 卡 2 gyo.ui #472（2026-12-10 合併，`d9be46bd9`）｜文字換行、binding 決定顯示與位置、框依內容自動大小＋上限（pointer 那一半交 picking 研究）
 │  └─ I4-ui 的 hover tooltip（見背包線）
 ├─ 排隊
