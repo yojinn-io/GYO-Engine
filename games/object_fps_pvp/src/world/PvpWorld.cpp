@@ -269,13 +269,15 @@ N::Codec<ShotRecord> ShotCodec() {
             // 2: a World hit names the Shootable it met in target (overhead-ui declaration 3.5); the bytes are as in 1.
             2};
 }
+// The bytes WriteHit writes: tick, attacker, part.
+constexpr std::size_t kHitBytes = sizeof(Hit::tick) + sizeof(Hit::attacker) + sizeof(Hit::part);
 void WriteHit(N::NetWriter& w, const Hit& hit) {
     w.Value(hit.tick);
     w.Value(hit.attacker);
     w.Value(hit.part);
 }
 bool ReadHit(N::NetReader& r, Hit& hit) { return r.Value(hit.tick) && r.Value(hit.attacker) && r.Value(hit.part); }
-// The whole list: its count, then each hit (17 bytes).
+// The whole list: its count, then each hit (kHitBytes).
 N::Codec<HitLog> HitLogCodec() {
     return {[](N::NetWriter& w, const HitLog& v) {
                 w.Value(v.Count());
@@ -283,7 +285,7 @@ N::Codec<HitLog> HitLogCodec() {
             },
             [](N::NetReader& r, HitLog& v) {
                 std::uint32_t count = 0;
-                if (!r.Value(count) || count > r.Remaining() / 17) return false;
+                if (!r.Value(count) || count > r.Remaining() / kHitBytes) return false;
                 v.hits.resize(count);
                 for (Hit& hit : v.hits) {
                     if (!ReadHit(r, hit)) return false;

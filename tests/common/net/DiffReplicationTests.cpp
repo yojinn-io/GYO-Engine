@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <map>
+#include <tuple>
 #include <memory>
 #include <optional>
 #include <set>
@@ -478,6 +479,10 @@ struct Trails {
     std::map<K::EntityId, std::map<std::uint32_t, std::vector<std::byte>>> indexed;
     std::uint64_t indexesReused = 0;
     std::uint64_t basesChecked = 0;
+    // Each Peer's cursors (by Peer, entity, wire) the frame before, and the times one went back (confirmations take the
+    // newest: a later confirmation of an older part leaves the cursor where it is).
+    std::map<std::tuple<K::EntityId, K::EntityId, std::uint16_t>, std::uint32_t> cursors;
+    std::uint64_t cursorsBack = 0;
     // DI-1 is not checked while paused (T10: the client World still has the old server World's Trails).
     bool paused = false;
 
@@ -561,11 +566,24 @@ struct Trails {
             auto [at, added] = indexed[id].emplace(history->index, bytes);
             if (!added && at->second != bytes) ++indexesReused;
         }
+        for (const K::EntityId peer : world.Entities()) {
+            const auto* ledger = world.Get<N::PeerLedger>(peer);
+            if (ledger == nullptr) continue;
+            for (const auto& [entity, known] : ledger->entities) {
+                for (const N::DiffCursor& cursor : known.cursors) {
+                    auto [at, added] = cursors.emplace(std::tuple{peer, entity, cursor.wire}, cursor.index);
+                    if (added) continue;
+                    if (cursor.index < at->second) ++cursorsBack;
+                    at->second = cursor.index;
+                }
+            }
+        }
     }
     // The server's World was replaced: its Trails and indexes start again.
     void ServerReplaced() {
         ServerTrails().clear();
         indexed.clear();
+        cursors.clear();
     }
     // DI-1 on the client's value of each Trail: its bytes are the server's at its index, byte for byte.
     void CheckBases(const std::size_t i, Tally& tally) {
@@ -653,6 +671,7 @@ void CheckEnd(Trails& run) {
     CHECK_MESSAGE(run.checks > 0, "DI-1 was checked");
     CHECK_MESSAGE(run.basesChecked > 0, "the client's values were checked byte for byte");
     CHECK_MESSAGE(run.indexesReused == 0, "an index of the server's history names one value");
+    CHECK_MESSAGE(run.cursorsBack == 0, "[sd-cursor-forward] a Peer's cursor does not go back");
     CHECK_MESSAGE(run.failures == 0, "DI-1: " << run.firstFailure << " (" << run.failures << " of " << run.checks << ")");
     for (std::size_t i = 0; i < run.clientProducts.size(); ++i) {
         CHECK_MESSAGE(run.Replica(i).diffGaps == 0, "DI-4: no operations start after client " << i << "'s value");

@@ -33,13 +33,16 @@ concept Diffable = std::default_initializable<T> && std::default_initializable<t
                        { T::ApplyDiff(value, diff) } -> std::same_as<bool>;
                    };
 
+// The operations a history holds when T does not say (T::kHistoryLength).
+inline constexpr std::uint16_t kDefaultHistoryLength = 64;
+
 template <Diffable T>
 [[nodiscard]] constexpr std::uint16_t HistoryLengthOf() {
     if constexpr (requires { T::kHistoryLength; }) {
-        static_assert(T::kHistoryLength >= 1, "Diffable: kHistoryLength is 1 to 65535");
+        static_assert(T::kHistoryLength >= 1 && T::kHistoryLength <= 65535, "Diffable: kHistoryLength is 1 to 65535");
         return static_cast<std::uint16_t>(T::kHistoryLength);
     } else {
-        return 64;
+        return kDefaultHistoryLength;
     }
 }
 

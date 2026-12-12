@@ -74,20 +74,26 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
   - `sd-check-direct-write`（wrong_failure）：被 DI-3 的檢查（`indexesReused`，一個索引兩個值）抓到，訊息不在 expect 裡。把那句加進 expect。
   - `sd-window-boundary`、`sd-client-older-whole`、`sd-whole-without-base`、`sd-removed-keeps-base`、`sd-generation-keeps-base`：原本的情境走不到（T1 沒有剛好等於窗的差距；晚到的舊整份與拿掉之後才到的整份沒有確定性的情境；T19 的拿掉之後又加回、結構的整份蓋掉基準；T10 的新 World 重用了舊的編號）。補上面的測試，改 cases／expect。
   - `sd-client-skip`：T1 無延遲，伺服器的游標每次都等於 Client 的基準，跳過的那幾筆是 0。cases 加 T2 T3（有延遲，游標落後於基準）。
-  - **`sd-confirm-max` 判為等價，從目錄拿掉**。確認不取 max 時，游標可能往回走。往回走之後：
-    - 伺服器從較舊的游標送操作，Client 跳過已有的那幾筆，值照樣對；
-    - 舊到超出窗或早於直接寫的，送整份，Client 只收比基準新的整份，值照樣對；
-    - `DiffReset` 之後游標已拿掉，舊的確認不建游標。
-    差別只在多送的 bytes，沒有穩定可斷言的量。
+  - `sd-confirm-max`（確認不取 max，游標可能往回走）：第一輪的 cases 是 T2 T3 與 T7，存活。
+    - 起初判為等價、從目錄拿掉，理由是值照樣對、只多送 bytes。
+    - 改判定的檢證者指出兩點：
+      - 這不是嚴格的等價。`diffOps`、`StaleValue`、`diffHistoryRebuilt`、整份的計數都會變。
+      - 宣告第 7 節列了它，實作者不能自己判等價。
+    - 所以改成殺掉它：測試台每幀記每個 Peer 每個（實體, wire）的游標，往回走就計數，`CheckEnd` 要求 0（`[sd-cursor-forward]`）。突變放回目錄，cases 是 T2 T3 與 K1，結果見下面〈審查後的修正〉。
   - 第二輪：上面 7 個 7/7 killed。
-  - 宣告列了、沒做成突變的兩個：「拿掉 `T` 時歷史留著」沒有對應的程式行（歷史跟著實體，拿掉 `T` 時由下一次驗證的戳記比較處理），行為由 T19 與上面「taken off for good」守；「基準先更新的順序」不是一處 find／replace 改得出來的，由 DI-1 的基準 bytes 檢查守。
+  - 宣告列了、沒做成突變的兩個（理由也寫進 `net_mutations.json` 的 description）：
+    - 「拿掉 `T` 時歷史留著」：沒有任何程式會刪歷史，做成突變得「加程式」。守它的是 `CheckEnd` 的 `indexesReused == 0`：歷史若重來，同一個索引會對到兩個值。T19 走到這條路。
+    - 「基準先更新的順序」：要讓這個順序有影響，必須有一則超出回滾深度（或 `written` 較新）、但索引比基準新的值晚到。伺服器對沒確認的改變每個 tick 重送（`changedMask` 看 `confirmedStamp`），所以同一個實體較新的值一定先到，基準已經前進，晚到的那則是舊值。
+      - 這是推論，沒有用突變確認。是否當作等價，**交使用者核定**。
+      - 若真的出現，抓它的是 DI-4 的 `diffGaps == 0`（下一則操作從舊基準之後開始），不是 DI-1 的基準 bytes（基準沒前進時，bytes 仍等於伺服器在那個索引的值）。
+      - 起初寫「不是一處 find／replace 改得出來」不對：執行器支援多行的插入。
   - 本批的改動讓 3 個既有突變的 find 對不上（`nt-ledger-at-send`、`nt-first-message-epoch-unchecked`、`nr-relationship-stamp-unset`：帳本與 `LedgerEntity` 多了游標、世代換時多清 diff 狀態）。find 改成現在的程式，replace 的意思不變，3/3 killed。
 - 驗證：`gyo_net_tests` 的 diff 群組 25 個測試案例全過；`ctest -R '^net\.'` 23 個群組全過（Mac Intel）。
 
 ## S5 遊戲：`HitRecord` → `HitLog`
 
 - **型別**（`world/Components.hpp`）：`Hit{tick, attacker, part}`；`HitLog{vector<Hit> hits}`，操作 `Diff{Add, Clear}`，`ApplyDiff` 兩種都回 true；`Count()`、`Last()`（沒有命中時 `nullptr`）。歷史長度用預設 64（一命的命中數遠少於 64，超窗只在 Client 很久沒確認時出現，退整份）。
-- **codec**（`PvpWorld.cpp`）：整份＝`u32 筆數`＋每筆 17 bytes（tick u32、attacker u64、part u8）；讀之前比剩下的長度，筆數不合就 false。操作＝`u8 op`＋一筆（`Clear` 也帶一筆、內容不用，讓長度固定）。版本都是 1。
+- **codec**（`PvpWorld.cpp`）：整份＝`u32 筆數`＋每筆 `kHitBytes`＝17 bytes（tick u64、attacker u64、part u8）；讀之前比剩下的長度，筆數不合就 false。操作＝`u8 op`＋一筆（`Clear` 也帶一筆、內容不用，讓長度固定）。版本都是 1。
 - **寫入**：`JudgeShots` 每次命中 `Net::ApplyDiff(…, Add)`；`RespawnPlayers` 新一命 `Net::ApplyDiff(…, Clear)`。兩個 System 各多一個 `Query<Write<DiffHistory<HitLog>>>`。生成時 `HitLog{}`。
 - **登記**：authority 照舊登記 `HitLog`（進 digest）；有網路的 World `ReplicateDiff<HitLog>("HitLog", …)`，沒有網路的（Local World）`RegisterDiffHistory<HitLog>`（入口在歷史是空的時只套用）。
 - **讀的地方**：
@@ -116,8 +122,8 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
 
 | 項目 | 守的性質 | 緩的面 | 緊的面 | 誰接著守 | 證據 |
 |---|---|---|---|---|---|
-| `HitMarkTests.cpp` 的 `HitBy` | 擊殺標記看「最後一次命中」的 tick 與攻擊者（照舊） | 無 | 造 3 筆，只有最後一筆是擊殺的那一擊（原本只能造一筆） | 原斷言＋`[pvp-kill-last-hit]`；突變 `pvp-kill-any-attacker`（find 改成 `last->…`） | 本節突變結果 |
-| `HitFeedbackTests.cpp`（24 處 `Observe`） | 新的命中開始一次效果、新一命不重播、死了不播、重複或晚到的狀態不重播（斷言照舊，輸入改成清單） | 無：`Observe` 不再收「一個攻擊者」，改從每一筆讀；舊的方向斷言改讀 `directions[0]`，值不變 | 每一筆新的命中各一個方向（`[pvp-hit-direction-each]`） | 原斷言；突變 `pvp-hit-direction-last-only`、`pvp-hit-direction-not-drawn` | 本節突變結果 |
+| `HitMarkTests.cpp` 的 `HitBy` | 擊殺標記看「最後一次命中」的 tick 與攻擊者（照舊） | 無 | 造 3 筆，只有最後一筆是擊殺的那一擊（原本只能造一筆） | 原斷言＋`[pvp-kill-last-hit]`。突變 `pvp-kill-any-attacker`（find 改成 `last->…`）守的是「攻擊者」這個條件；「最後一筆」由審查後加的 `pvp-kill-not-last`（改讀第一筆）守 | 本節突變結果、〈審查後的修正〉 |
+| `HitFeedbackTests.cpp`（24 處 `Observe`） | 新的命中開始一次效果、新一命不重播、死了不播、重複或晚到的狀態不重播（斷言照舊，輸入改成清單） | 無：`Observe` 不再收「一個攻擊者」，改從每一筆讀；舊的方向斷言改讀 `directions[0]`，值不變 | 每一筆新的命中各一個方向（`[pvp-hit-direction-each]`） | 原斷言；突變 `pvp-hit-direction-last-only`、`pvp-hit-direction-not-drawn`。行為上的改變：以前新的命中會換掉舊的方向（`attackerBearing_.reset()`），現在各方向累積、各自從自己的時間淡出。舊測試沒有斷言「換掉」，所以不算放鬆；新的行為由 `[pvp-hit-direction-each]` 的 `alpha` 斷言守。另外 `Observe` 拿掉 `noexcept`（要配置記憶體） | 本節突變結果 |
 | `ClientTests.cpp` 的兩處 Match 寫入、Client `Count() == 1` | Match 的命中到得了 Client（照舊） | **和宣告不同**：宣告寫「改經入口加一筆」，實作是測試從 System 外直接 `push_back`（World 的 `GetMut` 不是 `Mut<T>`，沒有入口可用）。直接寫是核准的路徑（Q2），伺服器偵測後送整份，所以這兩個測試改成守「直接寫的值到得了 Client」；「經入口」由 `[pvp-hitlog-entry]` 守 | 無 | `[pvp-hitlog-client]`（經入口的那條）；net 的 T5、T6（直接寫） | 測試名與標籤 |
 | 機械改名（`CorePvpScript`、`Corpse`、`Inventory`、`Pickup`、`Safehouse`、`Switch`、`WorldTestSupport`、`WorldTests`） | 判定不變：`hits` 計數→`Count()`，`tick`／`attacker`→`Last()->…`（先 `REQUIRE(Last())`） | 無 | 多了 `REQUIRE(Last() != nullptr)` | 原斷言 | git diff |
 
@@ -141,6 +147,45 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
   - 照宣告第 4.11a 節：「net 結構更新帶全部複製元件」寫回查證結果，觸發條件寫成檔名；「網路複製的外來編號」標已完成（net D-4）。
   - 「`Handshake.cpp:95` 自己轉 hex」那一列不碰（本批不動）。
 
+## 審查
+
+範圍 `b91ce04eb..ea70efde0`（merge gyo2 之後的本卡改動）。純淨 Code Review 用 Fable 5.2／high（機制級；只給 git 範圍）；改判定的檢證者 Opus／high。
+
+### 純淨 Code Review 的指摘與處置
+
+| 指摘 | 處置 |
+|---|---|
+| B1 同一次 System 呼叫裡、入口之後的直接寫偵測不到（戳記每次呼叫一個） | **不改**：使用者在 Q2 核准的限界 RC-NT15，宣告與 net 頁寫明。審查者不讀文件，所以當 blocker 報。它提的替代（A 只准經操作改；B 每格寫入計數）會推翻 Q2＝A 或改 Kernel |
+| S1 Client 的 diff 狀態在 side map；`ForgetDiff`／`ForgetDiffs` 不清 `diffAsked` | 漏清的那一處**修了**。side map 的設計照宣告 4.7，不改；改成 component 列入下面的候選 |
+| S2 `ReadableValuePart` 和 `ApplyValues` 各讀一次 part | 不改：宣告 4.7「讀不完不確認」的做法。改成「先 parse 成結構再套用」列入候選 |
+| S3 `DiffHistory` 出現在遊戲 System 的簽名 | 不改：宣告 4.1，照 replicon（歷史是 component、入口要兩個存取）。包成一個 SystemParam 列入候選 |
+| S4 `kHistoryLength` 只檢查 `>= 1`，65536 被截成 0 | **修了**：`static_assert` 加上限 65535；預設值有名字 `kDefaultHistoryLength` |
+| S5 不比操作與整份的大小 | 不改：RC-NT17（replicon 同） |
+| S6 `DiffReset` 把整個實體的確認點歸 0，不驗 wire | 不改：宣告 4.8。`askedWhole` 只用來標原因，不會讓伺服器多送；確認點歸 0 的效果和一則確認丟失相同，Client 不確認本來就會讓伺服器重送 |
+| S7 `DiffHistory` 欄位全公開，`Reset(1／2)` 的意思在呼叫端 | 不改：宣告 4.4 的形。收成有名字的方法列入候選 |
+| S8 選形式的邏輯長在 `ReplicateOut` 裡；`DiffChoice::whole` 存兩份 | 不改，列入候選（抽成純函式） |
+| S9 驗證每幀對每個歷史都 `Modify`（每幀都蓋戳記） | **修了**：先 `Read` 比戳記，不同才 `Modify` |
+| S10 `HitLog` 的 17 bytes 沒有名字；無上限；`Clear` 帶空的一筆 | 17 **修了**（`kHitBytes`，由欄位大小算）。一命的命中數由傷害規則限制；`Clear` 帶固定長度是 codec 的選擇。都不改 |
+| S11 `LifeHitRecord` 的音效路徑每幀造全是 `nullopt` 的清單；淡完的方向不刪 | 不改：一命的命中只有幾筆，量不到成本 |
+| nit 若干 | 不改 |
+
+### 改判定的檢證的指摘與處置
+
+- `sd-confirm-max`：見 S4 節。**改成殺掉它**（`[sd-cursor-forward]`），不判等價。
+- 「基準先更新的順序」：守護者寫錯（應是 DI-4 的 `diffGaps`），「改不出 find／replace」的理由不對。S4 節已改寫；當作等價的推論**交使用者核定**。
+- 「拿掉 `T` 時歷史留著」：守護者補上 `indexesReused == 0`。
+- `[pvp-kill-last-hit]` 沒有專屬突變：加 `pvp-kill-not-last`。
+- 受擊回饋從「換掉」改成「累積」：S5 表補一句。
+- `net_mutations.json` 的 description 補「沒加入的與理由」「為新程式改寫 find 的」。
+- 其他項目檢證成立（`HitBy`、`HitFeedback` 24 處、`ClientTests` 的直接寫、機械改名、讀不完不確認、協議 hash）。
+
+### 審查後的修正
+
+- 程式：`Diff.hpp`（`kHistoryLength` 上限、`kDefaultHistoryLength`）；`Replication.hpp`（驗證先讀再寫）；`Replication.cpp`（`ForgetDiff`／`ForgetDiffs` 清 `diffAsked`）；`PvpWorld.cpp`（`kHitBytes`）。
+- 測試：`DiffReplicationTests.cpp` 的測試台記游標、`CheckEnd` 要求 `cursorsBack == 0`。
+- 突變：`sd-confirm-max` 放回；`sd-check-direct-write` 的 find 改成新的驗證；加 `pvp-kill-not-last`。結果：`sd-confirm-max`、`sd-check-direct-write` 2/2 killed；`pvp-kill-not-last`、`pvp-kill-any-attacker` 2/2 killed（證據 `review-*-mutations.txt`）。
+- 驗證：建置無警告；`ctest -R '^net\.|object_fps_pvp|pvp'` 42 個群組全過（Mac Intel）。
+
 ## 待開卡清單
 
 （批次表〈後續的觸發與開卡〉第 1 項，2026-12-12 起）
@@ -148,6 +193,7 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
 | 項目 | 觸發條件 | 備註 |
 |---|---|---|
 | 伺服器換 World 而 Client 不換時：(1) 舊 World 的實體留在 Client；(2) 換代那一幀有 1～2 個實體「`written` 記新世代的 tick，World 裡還是舊值」（S4 的「觀察到的既有行為」；整份複製也一樣，不是本批造成） | #499 合併後 | 可能併入「World 世代接收端閘門」卡（主會話 2026-12-12 回覆 S4 時指出），主會話核准時對照那張卡的 brief 判斷。程式在 `engine/modules/net/src/Replication.cpp` 的世代處理 |
+| 同步差分的結構整理（純淨 Code Review S1、S2、S3、S7、S8）：Client 的 diff 狀態改成 component、值的 part 先 parse 成結構再套用、入口包成一個 SystemParam、`DiffHistory` 收成有名字的方法、選形式抽成純函式 | #499 合併後，下一次動 `engine/modules/net/include/engine/net/Diff.hpp` 或 `engine/modules/net/src/Replication.cpp` 值路徑的批 | 審查者提的整理，不是缺陷；要不要開卡由主會話判斷 |
 
 ## 收尾
 

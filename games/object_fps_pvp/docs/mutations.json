@@ -14677,6 +14677,19 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit direction: each new hit*",
    "expect": "pvp\\-hit\\-direction\\-each"
+  },
+  {
+   "id": "pvp-kill-not-last",
+   "what": "the kill is read from the first hit of the victim's life, not the last",
+   "guards": [
+    "net-sync-diff-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
+   "find": "victimHits != nullptr ? victimHits->Last() : nullptr;",
+   "replace": "victimHits != nullptr && !victimHits->hits.empty() ? &victimHits->hits.front() : nullptr;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hit marks: a player that died*",
+   "expect": "pvp\\-kill"
   }
  ]
 }

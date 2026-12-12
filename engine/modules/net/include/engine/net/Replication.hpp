@@ -1044,14 +1044,16 @@ public:
             world.template ReadColumn<T>(
                 [&](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp changed, const T&) { cells.emplace_back(id, changed); });
             for (const auto& [id, changed] : cells) {
-                const auto found = world.template Modify<DiffHistory<T>>(id, [changed](DiffHistory<T>& history) {
+                const auto seen = world.template Read<DiffHistory<T>>(id, [](const DiffHistory<T>& history) { return history.lastStamp; });
+                if (seen && seen->has_value()) {
+                    if (**seen == changed) continue;
                     // Written without ApplyDiff (or T taken off and put back) since the history last saw it.
-                    if (history.lastStamp != changed) {
+                    (void)world.template Modify<DiffHistory<T>>(id, [changed](DiffHistory<T>& history) {
                         history.Reset(1);
                         history.lastStamp = changed;
-                    }
-                });
-                if (found.has_value() && *found) continue;
+                    });
+                    continue;
+                }
                 // No Peer was sent T before this: the history starts here.
                 DiffHistory<T> history;
                 history.lastStamp = changed;

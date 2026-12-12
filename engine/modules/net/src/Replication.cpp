@@ -1321,6 +1321,7 @@ using DiffKey = std::pair<Kernel::EntityId, std::uint16_t>;
 void ForgetDiff(NetReplicaState& state, const DiffKey key) {
     state.diffBases.erase(key);
     state.diffKept.erase(key);
+    std::erase(state.diffAsked, key);
 }
 void ForgetDiffs(NetReplicaState& state, const Kernel::EntityId entity) {
     for (auto it = state.diffBases.lower_bound({entity, std::uint16_t{0}}); it != state.diffBases.end() && it->first.first == entity;) {
@@ -1329,6 +1330,7 @@ void ForgetDiffs(NetReplicaState& state, const Kernel::EntityId entity) {
     for (auto it = state.diffKept.lower_bound({entity, std::uint16_t{0}}); it != state.diffKept.end() && it->first.first == entity;) {
         it = state.diffKept.erase(it);
     }
+    std::erase_if(state.diffAsked, [entity](const DiffKey& key) { return key.first == entity; });
 }
 
 // The client's value of key is now (index, bytes), at tick.
