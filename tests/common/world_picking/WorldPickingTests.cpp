@@ -255,10 +255,13 @@ struct AuthorFile final {
 };
 
 // A Game World with world_asset, input and world_picking and the test's Systems; each Frame runs one frame.
+// Whether the World mounts the default input mapping (PickingOptions::defaultInputMapping).
+enum class Mapping : std::uint8_t { Default, AuthorOnly };
+
 class PickWorld final {
 public:
     // What a case left queued (one that stopped on a REQUIRE) does not reach the next case's World.
-    explicit PickWorld(AuthorFile* author = nullptr, const bool mapping = true)
+    explicit PickWorld(AuthorFile* author = nullptr, const Mapping mapping = Mapping::Default)
         : author_(author), product_(Make(author, mapping)) {
         pending = {};
     }
@@ -294,7 +297,7 @@ public:
     }
 
 private:
-    static std::unique_ptr<O::Product> Make(AuthorFile* author, const bool mapping) {
+    static std::unique_ptr<O::Product> Make(AuthorFile* author, const Mapping mapping) {
         pending = Pending{};
         O::RegisteredUnits units;
         units.rows.push_back(ModuleRow("world_asset"));
@@ -309,7 +312,7 @@ private:
         game.name = "Game";
         game.units = {"world_asset", "input", "world_picking"};
         WP::PickingOptions options;
-        options.defaultInputMapping = mapping;
+        options.defaultInputMapping = mapping == Mapping::Default;
         if (author != nullptr) {
             options.settings = std::string(kAuthor);
             description.options.Set(author->options);
@@ -364,11 +367,22 @@ void Key(const I::KeyCode key, const int ms, const bool repeat = false, const I:
 
 using Action = P::PointerInput::Action;
 
+const char* Name(const Action action) {
+    switch (action) {
+    case Action::Press: return "Press";
+    case Action::Release: return "Release";
+    case Action::Move: return "Move";
+    case Action::Cancel: return "Cancel";
+    case Action::CancelDrag: return "CancelDrag";
+    case Action::Leave: return "Leave";
+    }
+    return "?";
+}
+
 std::string Text(const std::vector<P::PointerInput>& inputs) {
     std::ostringstream out;
     for (const P::PointerInput& input : inputs) {
-        const char* names[] = {"Press", "Release", "Move", "Cancel", "CancelDrag", "Leave"};
-        out << names[static_cast<int>(input.action)] << "(" << input.location.position.x << "," << input.location.position.y
+        out << Name(input.action) << "(" << input.location.position.x << "," << input.location.position.y
             << ") ";
     }
     return out.str();
@@ -393,6 +407,18 @@ std::string EngineFile() {
     std::ifstream in(GYO_WORLD_PICKING_SETTINGS, std::ios::binary);
     REQUIRE(in.good());
     return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+// An input of an author's pointer (PointerId Custom 7), written in PickingInputSet the next frame.
+constexpr P::PointerId kCustom{P::PointerId::Kind::Custom, 7};
+void Author(const Action action, const float x, const float y, const int ms) {
+    pending.author.push_back({.pointer = kCustom,
+                              .location = {GYO::Engine::Camera::kMainTarget, {x, y}},
+                              .action = action,
+                              .button = P::PointerButton::Primary,
+                              .delta = {},
+                              .modifiers = {},
+                              .time = At(ms)});
 }
 
 // A box from (0,0) to (100,100) on entity 10; the mouse put at (50,50) and read once.
@@ -485,6 +511,8 @@ TEST_CASE("world_picking: picking waits for the author's file; one that does not
     CHECK_MESSAGE(world.Record().messages.empty(), "[wpk-wait-for-author] no event before the file is read");
     world.Load();
     REQUIRE(world.State().ready);
+    // The frame it is read picking starts, told where the mouse is (the move it did not run for).
+    CHECK_MESSAGE(world.Picking().IsDirectlyHovered(10), "[wpk-ready-resync]");
     Move(60, 60, 2);
     world.Frame();
     CHECK_FALSE(world.Record().messages.empty());
@@ -687,7 +715,7 @@ TEST_CASE("world_picking: the modifiers are those of the last key event") {
 }
 
 TEST_CASE("world_picking: with the default mapping off only the author's pointers move") {
-    PickWorld world(nullptr, false);
+    PickWorld world(nullptr, Mapping::AuthorOnly);
     world.Record().boxes = {{10, 0, 0, 100, 100, 1}};
     Move(50, 50, 1);
     world.Frame();
@@ -831,17 +859,14 @@ TEST_CASE("world_picking: PickingInteraction on the entities that carry it, writ
 TEST_CASE("world_picking: inputs while picking is off are not sent when it is on again") {
     PickWorld world;
     OverBox(world);
+    // The author's pointer over the box before picking goes off, so a press of it would reach the box.
+    Author(Action::Move, 50, 50, 1);
+    world.Frame();
+    REQUIRE(world.Picking().IsDirectlyHovered(10));
     world.Switch().enabled = false;
     world.Frame();
     // While off the default mapping writes nothing; an author's pointer still writes, and that input is dropped.
-    const P::PointerId custom{P::PointerId::Kind::Custom, 7};
-    pending.author.push_back({.pointer = custom,
-                              .location = {GYO::Engine::Camera::kMainTarget, {50, 50}},
-                              .action = Action::Press,
-                              .button = P::PointerButton::Primary,
-                              .delta = {},
-                              .modifiers = {},
-                              .time = At(2)});
+    Author(Action::Press, 50, 50, 2);
     Press(50, 50, 2);
     world.Frame();
     CHECK(world.Record().messages.empty());
@@ -856,6 +881,9 @@ TEST_CASE("world_picking: the frame picking goes off cancels every pointer; noth
     PickWorld world;
     world.World().Insert(10, WP::PickingInteraction{});
     OverBox(world);
+    Author(Action::Move, 20, 20, 1);
+    world.Frame();
+    REQUIRE(world.Picking().LocationOf(kCustom).has_value());
     Press(50, 50, 2);
     Move(80, 50, 3);
     world.Frame();
@@ -864,8 +892,9 @@ TEST_CASE("world_picking: the frame picking goes off cancels every pointer; noth
     world.Frame();
     const std::vector<P::PickingEvent>& messages = world.Record().messages;
     CHECK_MESSAGE(All<P::DragEnded>(messages).size() == 1, "[wpk-off-cancels]");
-    CHECK_MESSAGE(All<P::PointerCancelled>(messages).size() == 1, "[wpk-off-cancels]");
-    CHECK_MESSAGE(All<P::PointerWentOut>(messages).size() == 1, "[wpk-off-cancels]");
+    // The mouse and the author's pointer, each over the box.
+    CHECK_MESSAGE(All<P::PointerCancelled>(messages).size() == 2, "[wpk-off-cancels]");
+    CHECK_MESSAGE(All<P::PointerWentOut>(messages).size() == 2, "[wpk-off-cancels]");
     CHECK_FALSE(world.Picking().IsPressed(10));
     CHECK_FALSE(world.Picking().IsDirectlyHovered(10));
     CHECK_MESSAGE(world.World().Get<WP::PickingInteraction>(10)->state == State::None, "[wpk-off-cancels]");
@@ -902,7 +931,26 @@ TEST_CASE("world_picking: the frame picking is on again it is told where the mou
     REQUIRE_MESSAGE(world.Record().inputs.size() == 1, "[wpk-on-left-meanwhile] " << Text(world.Record().inputs));
     CHECK(world.Record().inputs[0].action == Action::Leave);
     CHECK_MESSAGE(!world.Record().backendSawMouse.has_value(), "[wpk-on-left-meanwhile]");
-    CHECK(world.Picking().Pointers().empty());
+    CHECK_FALSE(world.Picking().LocationOf(kMouse).has_value());
+}
+
+TEST_CASE("world_picking: while picking is off the pointers' places stay those picking holds") {
+    PickWorld world;
+    OverBox(world);
+    Author(Action::Move, 20, 20, 1);
+    world.Frame();
+    world.Switch().enabled = false;
+    world.Frame();
+    // While off: the author's pointer leaves, and moves are written; neither reaches the places nor picking.
+    Author(Action::Leave, 20, 20, 2);
+    world.Frame();
+    const WP::PointerLocations& places = *world.World().Resource<WP::PointerLocations>();
+    CHECK_MESSAGE(places.Of(kCustom).has_value(), "[wpk-off-places-kept] a Leave while off");
+    CHECK(world.Picking().LocationOf(kCustom).has_value());
+    Author(Action::Move, 70, 70, 3);
+    world.Frame();
+    REQUIRE(places.Of(kCustom).has_value());
+    CHECK_MESSAGE(Same(places.Of(kCustom)->position, Vec2{20, 20}), "[wpk-off-places-kept] a Move while off");
 }
 
 TEST_CASE("world_picking: an author's System before PickingHoverSet captures the pointer") {

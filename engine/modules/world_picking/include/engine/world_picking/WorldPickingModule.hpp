@@ -10,6 +10,9 @@
 //   over the engine's into PickingSettings once it is loaded and again each time it is reloaded; why it did not load,
 //   or why a reload failed (the settings read before are kept), into PickingSettingsState. Until it is read picking
 //   does not run (no falling back to the engine's, PK-7).
+// - UpdatePickingRun (before PickingInputSet, after LoadPickingSettings): whether picking runs this frame (settings
+//   read and PickingSwitch on), and whether it starts or stops on it, taken once for every System of the frame; a
+//   PickingSwitch changed later in the frame counts from the next.
 // - MapPointerInput (PickingInputSet; mounted only with PickingOptions::defaultInputMapping): input's mouse Messages of
 //   the frame, merged by the time they happened, as the mouse's PointerInput (PointerId Mouse 0, kMainTarget).
 //   CursorLeft is a Leave; KeyboardFocusLost and InputEventsDropped cancel the mouse; the cancel key is a CancelDrag.
@@ -17,12 +20,13 @@
 //   again, first where the mouse is now (a Move by nothing), or a Leave when it left meanwhile. An author's
 //   PointerInput writers are in this set too.
 // - UpdatePointerLocations (PickingPostInputSet): where each pointer is after this frame's PointerInput, for the
-//   backends; a pointer has none after a Leave.
+//   backends; a pointer has none after a Leave. While picking does not run the inputs are dropped here too.
 // - StepPickingEvents (PickingHoverSet): Picking::StepPicking on the frame's PointerInput and PointerHits, each event
 //   triggered at its target (going up ChildOf where its type declares it), then written as a PickingMessage, both in
 //   the order StepPicking returned them. While picking does not run (not ready, or PickingSwitch off) the inputs and
 //   hits are read and dropped: nothing is sent later. The frame it stops, each pointer that is somewhere is cancelled
-//   (its drags end, its presses are forgotten, its hover is left), so nothing stays pressed or hovered meanwhile.
+//   (Picking::CancelPointers: its drags end, its presses are forgotten, its hover is left), so nothing stays pressed
+//   or hovered meanwhile.
 // - UpdatePickingInteraction (PickingHoverSet, after StepPickingEvents): PickingInteraction on the entities that
 //   carry it, written only when its value changes.
 //

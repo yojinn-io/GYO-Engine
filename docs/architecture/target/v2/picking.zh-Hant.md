@@ -1,6 +1,6 @@
 # 指標交互（picking）Module（`engine/modules/picking`）
 
-更新：2026-12-10（`v8-arch-gyo2-picking-p1`：新建；照 [picking P1 的事前宣告](picking-p1-declaration.zh-Hant.md)，使用者 2026-12-10 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`〕；上層是 picking 研究 #479 修訂 9）；2026-12-11（`v8-arch-gyo2-picking-p2`：事件改繼承 `PointerEventHead`、加 `PickingMessage`、加第 4 節 World 端與 PK-7～PK-10、PK-4 改寫；照 [picking P2 的事前宣告](picking-p2-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-11 動工前核准〔HANDOFF `v8-arch-gyo2-1211-picking-p2-start`〕）；2026-12-12（`v8-arch-gyo2-picking-p2`：P1 加 `CancelDrag`、`Leave`、`PickingState::Pointers`，拿掉 `IsDragging`；World 端加 `PickingSwitch`、`PickingPostInputSet`，`defaultInputMapping` 改成掛載選項、資料檔只留調校值，停用與重新開啟的那一幀收尾與補位置；使用者定 Q2～Q5＝B〔HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`〕，宣告第 12 節）。**P2 部分的最終文字在合併前核准時定**。
+更新：2026-12-10（`v8-arch-gyo2-picking-p1`：新建；照 [picking P1 的事前宣告](picking-p1-declaration.zh-Hant.md)，使用者 2026-12-10 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`〕；上層是 picking 研究 #479 修訂 9）；2026-12-11（`v8-arch-gyo2-picking-p2`：事件改繼承 `PointerEventHead`、加 `PickingMessage`、加第 4 節 World 端與 PK-7～PK-10、PK-4 改寫；照 [picking P2 的事前宣告](picking-p2-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-11 動工前核准〔HANDOFF `v8-arch-gyo2-1211-picking-p2-start`〕）；2026-12-12（`v8-arch-gyo2-picking-p2`：P1 加 `CancelDrag`、`Leave`、`PickingState::LocationOf`、`CancelPointers`，拿掉 `IsDragging`；World 端加 `PickingSwitch`、`PickingPostInputSet`、`UpdatePickingRun`，`defaultInputMapping` 改成掛載選項、資料檔只留調校值，停用與重新開啟的那一幀收尾與補位置；使用者定 Q2～Q5＝B〔HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`〕，宣告第 12 節）。**P2 部分的最終文字在合併前核准時定**。
 
 ## 一個例子
 
@@ -35,7 +35,7 @@ bool active = state.IsPressed(button) && state.IsDirectlyHovered(button);   // �
 - `PointerInput{pointer, location（動作之後；Leave 是離開的地方）, action: Press | Release | Move | Cancel | CancelDrag | Leave, button, delta, modifiers, time}`，照發生的順序。時間來自輸入（backend 的時間戳），`StepPicking` 不讀時鐘。
   - `Cancel`：整個指標取消（Bevy `PointerAction::Cancel`）。
   - `CancelDrag`：只取消拖（Godot `ui_cancel`，`viewport.cpp:2310-2314`）；hover 不動。
-  - `Leave`：指標不在任何地方了（游標離開視窗、觸控結束；Bevy 的 `PointerLocation` 為 `None`，`pointer.rs:184-189`；觸控指標被移除，`input.rs:285-303`）。不送 `PointerCancelled`：要的話，寫的人在它前面送 `Cancel`（或 `Release`），和 Bevy 觸控結束時先送 Release／Cancel 一樣。所有指標一視同仁。
+  - `Leave`：指標不在任何地方了（游標離開視窗、觸控結束；Bevy 的 `PointerLocation` 為 `None`，`pointer.rs:184-189`；觸控指標被移除，`input.rs:285-303`）。不送 `PointerCancelled`：要的話，寫的人在它前面送 `Cancel`（或 `Release`），和 Bevy 觸控結束時先送 Release／Cancel 一樣。所有指標一視同仁。這一幀最後一則是 `Leave` 的指標，幀末被忘掉（和從沒見過一樣，連擊的紀錄也沒了；Bevy 移除觸控指標）。
 
 ### 2.2 命中（`Hits.hpp`）
 
@@ -56,8 +56,8 @@ bool active = state.IsPressed(button) && state.IsDirectlyHovered(button);   // �
 
 `StepPicking(state, {inputs, hits, lookup, settings}) → 有序的事件`。一幀：
 
-1. 每個指標的位置＝這一幀它最後一則輸入的位置；從沒收過輸入的指標沒有位置，不建 hover，也沒有 hover 事件（先抓住也一樣）。這一幀最後一則輸入是 `Leave` 的指標，這一幀還在離開的地方（送得出 Out 段的事件），幀末就沒有位置，直到下一則輸入。
-2. hover：這一幀有 `Release`／`Cancel`／`Leave` 的指標放掉抓住；有 `Cancel`、或最後一則是 `Leave` 的指標，命中全部不算；其餘命中依 `PickOrder` 大的先、`depth` 小的先、同深度照回報的先後；`hoverable` 的進 hover，`blocksLower` 就停；抓住中的指標只 hover 抓住的那一個。記下 hover 實體的祖先兩份：給 Entered／Left 的（上一幀記過的沿用）、給 `IsHovered` 的（照這一幀的 `ChildOf`）。
+1. 每個指標的位置＝這一幀它最後一則輸入的位置；從沒收過輸入的指標沒有位置，不建 hover，也沒有 hover 事件（先抓住也一樣）。這一幀最後一則輸入是 `Leave` 的指標，這一幀還在離開的地方（送得出 Out 段的事件），幀末被忘掉，直到下一則輸入。每個指標這一幀的輸入在這一步讀一次（有沒有 `Cancel`／`Leave`、放開了哪些鍵、最後一則是不是 `Leave`），後面各步只讀這份摘要。
+2. hover：這一幀有 `Release`／`Cancel`／`Leave` 的指標放掉抓住；這一幀任何位置有 `Cancel` 或 `Leave` 的指標，命中全部不算（`Leave` 之後又移動也一樣，下一幀才照命中重建，和 `Cancel` 相同）；其餘命中依 `PickOrder` 大的先、`depth` 小的先、同深度照回報的先後；`hoverable` 的進 hover，`blocksLower` 就停；抓住中的指標只 hover 抓住的那一個。記下 hover 實體的祖先兩份：給 Entered／Left 的（上一幀記過的沿用）、給 `IsHovered` 的（照這一幀的 `ChildOf`）。
 3. hover 事件：所有指標先跑完 Out 段，再一起跑 Over 段（Bevy `events.rs:768-770`）；段內指標依 `PointerId`。Out 段，上一幀 hover、這一幀不 hover 的：`PointerWentOut` → 不再被 hover 的它與祖先各一則 `PointerLeft`（用上一幀記下的祖先，由內往外）→ 拖過它的各一則 `DragLeft`。Over 段，這一幀 hover 的：拖著東西時，新拖過的各一則 `DragEntered`，已拖過的換成這一幀的 hit；上一幀沒 hover 的：新進的它與祖先各一則 `PointerEntered`（由外往內）→ `PointerWentOver`。共同的祖先不收 Entered／Left。這一幀拖要結束的鍵（它的 `Release`，或指標的 `Cancel`、`CancelDrag`、`Leave`）在這一步不動「拖過」：結束時的 `Dropped`／`DragLeft` 送給上一幀的目標，和 `Release`／`PointerClicked` 用上一幀 hover 一致（宣告 D9）。
 4. 輸入事件（照輸入順序）：
    - `Press`：hover 的每個實體 `PointerPressed{count}`（連擊間隔內 +1），記下「從它開始按」與這個 `count`。
@@ -80,7 +80,8 @@ bool active = state.IsPressed(button) && state.IsDirectlyHovered(button);   // �
 - `IsDirectlyHovered(e)`：某個指標 hover `e` 本身（Bevy `DirectlyHovered`；Bevy 只看滑鼠，這裡彙總所有指標，宣告 D11）。
 - `IsHovered(e)`：`e` 或它的子孫被 hover，祖先照這一幀的 `ChildOf`（CSS `:hover`，Bevy `Hovered`）。
 - `IsPressed(e)`：某個指標的某個鍵從 `e` 開始按、還按著，移出去也算（CSS `:active`，研究 Q3＝A）。
-- `Pointers()`：每個有位置的指標（依 `PointerId`）與它的位置；`Leave` 之後的指標不在裡面（Bevy 有 `PointerLocation` 的指標）。
+- `LocationOf(pointer)`：指標在哪；從沒見過、或 `Leave` 之後被忘掉的指標沒有（Bevy 的 `PointerLocation`）。
+- `CancelPointers(state, lookup)`（`StepPicking.hpp`）：每個有位置的指標依 `PointerId` 取消，等於一幀每個指標一則 `Cancel`、沒有命中：拖照常收尾、按下清掉、hover 離開、`PointerCancelled` 送給它 hover 的實體。`world_picking` 停用的那一幀用它。
 - `Capture(pointer, e, hit)`／`ReleaseCapture(pointer)`：抓住期間只 hover `e`；`Release`、`Cancel`、`Leave` 自動放（Bevy `PointerCaptureMap`）。
 
 ## 3. 不在本 Module
@@ -95,19 +96,20 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 
 | System | 位置 | 做什麼 |
 |---|---|---|
-| `LoadPickingSettings` | `PickingInputSet` 之前；只在有 `PickingOptions::settings` 時掛 | 作者的檔讀完後逐欄蓋在 Engine 的上面；重載再套；重載失敗留舊值、`PickingSettingsState::failure` 寫原因；沒讀到時 `ready` 維持 false（PK-7） |
+| `LoadPickingSettings` | `PickingInputSet`、`UpdatePickingRun` 之前；只在有 `PickingOptions::settings` 時掛 | 作者的檔讀完後逐欄蓋在 Engine 的上面；重載再套；重載失敗留舊值、`PickingSettingsState::failure` 寫原因；沒讀到時 `ready` 維持 false（PK-7） |
+| `UpdatePickingRun` | `PickingInputSet` 之前 | 這一幀 picking 跑不跑（`ready` 且 `PickingSwitch::enabled`）、是不是開始或停下的那一幀，寫進私有的 `PickingRun`；這一幀其他 System 都讀這一份 |
 | `MapPointerInput` | `PickingInputSet`；只在 `PickingOptions::defaultInputMapping`（預設 true）時掛 | `input` 的滑鼠 Message 依 `time` 合併（同時間：位置 → 按鍵 → 鍵盤 → 離開 → 失焦 → 丟事件），寫成滑鼠（`PointerId{Mouse, 0}`、`kMainTarget`）的 `PointerInput` |
-| `UpdatePointerLocations` | `PickingPostInputSet` | 照順序把每則 `PointerInput` 的位置寫進 `PointerLocations`（含作者寫的指標）；`Leave` 拿掉那個指標的位置 |
+| `UpdatePointerLocations` | `PickingPostInputSet` | 照順序把每則 `PointerInput` 的位置寫進 `PointerLocations`（含作者寫的指標）；`Leave` 拿掉那個指標的位置；picking 不跑時讀掉不寫，位置停在 picking 記著的 |
 | （backend） | `PickingBackendSet` | 讀 `PointerLocations`，寫 `PointerHits`（P3、P5、P6） |
 | `StepPickingEvents` | `PickingHoverSet` | 呼叫 `Picking::StepPicking`；每則事件先 Trigger、再寫 `PickingMessage`，同一個順序（PK-9） |
 | `UpdatePickingInteraction` | `PickingHoverSet`，`StepPickingEvents` 之後 | 只寫作者掛了 `PickingInteraction` 的實體，值變了才寫 |
 
 - **輸入的對應**：`CursorMoved` → `Move`（第一次、或離開後第一次，delta 為 0）；`MouseButtonInput` 左、右、中 → `Press`／`Release` 的 Primary、Secondary、Middle，`Back`／`Forward` 略過（同 Bevy）；`CursorLeft` → `Leave`；`KeyboardFocusLost`、`InputEventsDropped` → `Cancel`；`PickingSettings::cancelDragKey` 的按下（不是 repeat）→ `CancelDrag`（有沒有在拖由 `StepPicking` 照輸入順序判斷）。滑鼠不在視窗上時（還沒進來、或離開了）`Cancel`、`CancelDrag` 都不寫：它的 `Leave` 已收掉拖與按下，沒有可取消的，也就沒有假的位置。修飾鍵照最近一則 `KeyboardInput`，失焦與丟事件時清掉。滑鼠的位置、修飾鍵是 `MapPointerInput` 自己的 `Local`，不是 Resource。
 - **作者寫的指標**：在 `PickingInputSet` 寫 `PointerInput`（`Custom`、`Touch` 指標）。`PickingOptions::defaultInputMapping` 為 false 時不掛 `MapPointerInput`，指標全由作者寫（和 `world_ui` 的 `UiOptions::defaultInputMapping` 一致）。要讀這一幀位置的作者 System 排在 `PickingPostInputSet` 之後。
-- **停用與等待**：`PickingSettingsState::ready` 為 false（作者的檔還沒讀到）或 `PickingSwitch::enabled` 為 false 時，`StepPicking` 讀掉這一幀的輸入與命中、不處理、狀態停在原地；重新開啟後不補送。`PickingSwitch` 是執行時的 Resource，沒有檔寫它，重載設定不會把它改回去（Bevy `PickingSettings::is_enabled`，`lib.rs:308-351`）。
-  - **停用的那一幀**：`StepPickingEvents` 不處理這一幀的輸入，改為每個有位置的指標（`PickingState::Pointers`）送一則 `Cancel`：拖照常收尾、按下清掉、hover 離開。停用期間不會有東西卡在按下或 hover。
-  - **重新開啟的那一幀**：`MapPointerInput` 先補一則滑鼠現在位置的 `Move`（delta 0），hover 照現在的位置重建；停用期間游標離開了視窗、而 picking 還記著滑鼠的位置時，改補一則 `Leave`。作者的指標由作者自己補。
-  - `MapPointerInput` 每幀都讀，只在 picking 執行時寫。這些判斷寫在 System 裡，不用 run condition：讀掉才不會在重新開啟時讀到關掉期間留下的 Message（Kernel 的 Message 留到讀了為止）。
+- **停用與等待**：`PickingSettingsState::ready` 為 false（作者的檔還沒讀到）或 `PickingSwitch::enabled` 為 false 時，`StepPicking`、`UpdatePointerLocations` 讀掉這一幀的輸入與命中、不處理、狀態停在原地；重新開啟後不補送。跑不跑由 `UpdatePickingRun` 在 `PickingInputSet` 之前判一次，這一幀所有 System 看到的一樣；在那之後才改的 `PickingSwitch` 從下一幀算。`PickingSwitch` 是執行時的 Resource，沒有檔寫它，重載設定不會把它改回去（Bevy `PickingSettings::is_enabled`，`lib.rs:308-351`）。
+  - **停用的那一幀**：`StepPickingEvents` 不處理這一幀的輸入，改為呼叫 `Picking::CancelPointers`，每個有位置的指標都取消：拖照常收尾、按下清掉、hover 離開。停用期間不會有東西卡在按下或 hover。
+  - **重新開啟的那一幀**：`MapPointerInput` 先補一則滑鼠現在位置的 `Move`（delta 0），hover 照現在的位置重建；停用期間游標離開了視窗、而 picking 還記著滑鼠的位置時，改補一則 `Leave`（在 picking 記著的位置）。補的這一則帶最後一則 Message 的時間（picking 不讀時鐘）。作者的檔第一次讀到的那一幀也算開始，一樣補。作者的指標由作者自己補。
+  - `MapPointerInput` 每幀都讀，只在 picking 執行時寫。這些判斷寫在 System 裡，不用 run condition（Kernel 沒有 run condition）：讀掉才不會在重新開啟時讀到關掉期間留下的 Message（Kernel 的 Message 留到讀了為止）。
 - **`path` 與傳播**：`path` 是 `StepPicking` 那一刻的 `ChildOf`；傳播走同步點套用完的 `ChildOf`。同一個 stage 裡有人在 `StepPicking` 之前用 Commands 改了父子，兩者才會不同。
 - **`PickingInteraction`**：`Pressed`＝`IsPressed(e)`（從它開始按、還按著，移出去也算）；否則 `Hovered`＝`IsDirectlyHovered(e)`；否則 `None`。不自動插到被 hover 的實體上（Bevy 會插），只寫作者掛了的。是包著列舉的 struct：列舉不能宣告 `kInSummary`。
 

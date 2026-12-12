@@ -1,13 +1,12 @@
 #pragma once
 
 // What StepPicking keeps between frames, and what the rest reads of it (docs/architecture/target/v2/picking.zh-Hant.md;
-// Bevy's HoverMap, PreviousHoverMap, PointerCaptureMap and PointerState). Only StepPicking, Capture and ReleaseCapture
-// change it.
+// Bevy's HoverMap, PreviousHoverMap, PointerCaptureMap and PointerState). Only StepPicking, CancelPointers, Capture and
+// ReleaseCapture change it.
 
 #include <array>
 #include <optional>
 #include <span>
-#include <utility>
 #include <vector>
 
 #include "engine/picking/Hits.hpp"
@@ -53,7 +52,7 @@ struct Ancestry final {
 
 struct PointerState final {
     PointerId id;
-    std::optional<PointerLocation> location; // none until the pointer's first input, and after a Leave
+    std::optional<PointerLocation> location; // none until the pointer's first input
     std::vector<Hover> hovered;              // this frame's, topmost first
     std::vector<Hover> previousHovered;
     std::vector<Ancestry> ancestry;          // of this frame's hovered entities
@@ -82,11 +81,11 @@ public:
     // CSS :active: a button of some pointer was pressed on e and is still held, wherever the pointer is now.
     [[nodiscard]] bool IsPressed(Kernel::EntityId e) const;
 
-    // Each pointer that is somewhere, by id, with where it is (Bevy's pointers with a PointerLocation).
-    [[nodiscard]] std::vector<std::pair<PointerId, PointerLocation>> Pointers() const;
+    // Where the pointer is; none for a pointer never seen, or forgotten after its Leave.
+    [[nodiscard]] std::optional<PointerLocation> LocationOf(PointerId pointer) const;
 
-    // Bevy's PointerCaptureMap (hover.rs:85-110): while captured the pointer hovers e alone; a Release or a Cancel
-    // of the pointer ends it.
+    // Bevy's PointerCaptureMap (hover.rs:85-110): while captured the pointer hovers e alone; a Release, a Cancel or a
+    // Leave of the pointer ends it (a CancelDrag does not: it leaves the hover as it is).
     void Capture(PointerId pointer, Kernel::EntityId e, const HitData& hit);
     std::optional<Hover> ReleaseCapture(PointerId pointer);
 

@@ -1,6 +1,7 @@
 #include "engine/picking/StepPicking.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -72,10 +73,34 @@ template <class E, class Fill>
 
 namespace detail {
 
+// What one pointer's inputs of the frame say, read once in step 1.
+struct FrameOf final {
+    bool cancelled = false;   // a Cancel or a Leave: no hover this frame, its hits do not count
+    bool endsCapture = false; // a Release, a Cancel or a Leave
+    bool endsDrags = false;   // a Cancel, a CancelDrag or a Leave: every button's drags end this frame
+    std::array<bool, kPointerButtonCount> released{}; // the button's Release: its drags end this frame
+    bool gone = false;        // the last input is a Leave
+};
+
 // One call of StepPicking. A class only so that the steps share the input, the state and the events written.
 class StepRun final {
 public:
     StepRun(PickingState& state, const StepInput& input) : state_(state), input_(input) {}
+
+    // CancelPointers: a frame of one Cancel at each located pointer's place, and no hits.
+    static std::vector<PickingEvent> CancelAll(PickingState& state, const EntityLookup& lookup) {
+        std::vector<PointerInput> cancels;
+        for (const PointerState& pointer : state.pointers_) {
+            if (pointer.location.has_value()) {
+                // A Cancel's time is not read.
+                cancels.push_back(PointerInput{
+                    .pointer = pointer.id, .location = *pointer.location, .action = PointerInput::Action::Cancel});
+            }
+        }
+        // A frame of Cancels alone reads no gesture setting.
+        const GestureSettings unread{.dragThreshold = 0.0F, .multiClickInterval = {}};
+        return StepRun(state, {.inputs = cancels, .hits = {}, .lookup = lookup, .settings = unread}).Run();
+    }
 
     std::vector<PickingEvent> Run() {
         TakeLocations();
@@ -92,34 +117,47 @@ public:
         for (const PointerInput& input : input_.inputs) {
             InputEvents(state_.Get(input.pointer), input);
         }
-        for (PointerState& pointer : state_.pointers_) {
-            if (Gone(pointer)) {
-                pointer.location.reset();
-            }
-        }
+        ForgetGone();
         return std::move(events_);
     }
 
 private:
-    // Step 1: a pointer is where its last input of this frame put it (a Leave: where it left, until the frame ends).
-    // Adds every pointer first, so the pointers do not move in memory afterwards.
+    // Step 1: a pointer is where its last input of this frame put it (a Leave: where it left, until the frame ends),
+    // and what its inputs say is read once. Adds every pointer first, so the pointers do not move in memory until
+    // ForgetGone.
     void TakeLocations() {
         for (const PointerInput& input : input_.inputs) {
             state_.Get(input.pointer).location = input.location;
         }
+        frames_.assign(state_.pointers_.size(), FrameOf{});
+        for (const PointerInput& input : input_.inputs) {
+            FrameOf& frame = frames_[IndexOf(state_.Get(input.pointer))];
+            const bool cancel = input.action == PointerInput::Action::Cancel;
+            const bool leave = input.action == PointerInput::Action::Leave;
+            const bool release = input.action == PointerInput::Action::Release;
+            frame.cancelled = frame.cancelled || cancel || leave;
+            frame.endsCapture = frame.endsCapture || cancel || leave || release;
+            frame.endsDrags = frame.endsDrags || cancel || leave || input.action == PointerInput::Action::CancelDrag;
+            if (release) {
+                frame.released[static_cast<std::size_t>(input.button)] = true;
+            }
+            frame.gone = leave;
+        }
     }
 
-    // The pointer's last input of this frame is a Leave: it hovers nothing, and is nowhere once the frame ends.
-    [[nodiscard]] bool Gone(const PointerState& pointer) const {
-        const auto last = std::ranges::find_if(input_.inputs.rbegin(), input_.inputs.rend(),
-            [&](const PointerInput& input) { return input.pointer == pointer.id; });
-        return last != input_.inputs.rend() && last->action == PointerInput::Action::Leave;
+    [[nodiscard]] std::size_t IndexOf(const PointerState& pointer) const {
+        return static_cast<std::size_t>(&pointer - state_.pointers_.data());
     }
+    [[nodiscard]] const FrameOf& Frame(const PointerState& pointer) const { return frames_[IndexOf(pointer)]; }
 
-    [[nodiscard]] bool Did(const PointerState& pointer, PointerInput::Action action) const {
-        return std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {
-            return input.pointer == pointer.id && input.action == action;
-        });
+    // Last step: a pointer whose last input of the frame is a Leave is forgotten (Bevy despawns a touch pointer that
+    // ended, input.rs:285-303), as one never seen.
+    void ForgetGone() {
+        for (std::size_t i = state_.pointers_.size(); i-- > 0;) {
+            if (frames_[i].gone) {
+                state_.pointers_.erase(state_.pointers_.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
     }
 
     // Step 2 (Bevy generate_hovermap, hover.rs:141-299). A pointer hovers from its first input on (Bevy needs its
@@ -134,13 +172,11 @@ private:
             return;
         }
 
-        // A capture ends with a Release, a Cancel or a Leave; a Cancel, or a Leave that is the last input, empties
-        // the hover of the frame.
-        if (Did(pointer, PointerInput::Action::Release) || Did(pointer, PointerInput::Action::Cancel) ||
-            Did(pointer, PointerInput::Action::Leave)) {
+        const FrameOf& frame = Frame(pointer);
+        if (frame.endsCapture) {
             pointer.captured.reset();
         }
-        if (!Did(pointer, PointerInput::Action::Cancel) && !Gone(pointer)) {
+        if (!frame.cancelled) {
             HoverFromHits(pointer);
         }
         if (pointer.captured.has_value()) {
@@ -197,23 +233,8 @@ private:
     // stay as they were last frame, so that the end sends the Drop and the DragLeave to them, as Release and Click go
     // to last frame's hover.
     [[nodiscard]] bool DragEnds(const PointerState& pointer, std::size_t button) const {
-        return std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {
-            if (input.pointer != pointer.id) {
-                return false;
-            }
-            switch (input.action) {
-            case PointerInput::Action::Cancel:
-            case PointerInput::Action::CancelDrag:
-            case PointerInput::Action::Leave:
-                return true;
-            case PointerInput::Action::Release:
-                return static_cast<std::size_t>(input.button) == button;
-            case PointerInput::Action::Press:
-            case PointerInput::Action::Move:
-                return false;
-            }
-            return false;
-        });
+        const FrameOf& frame = Frame(pointer);
+        return frame.endsDrags || frame.released[button];
     }
 
     // Step 3, Out (Bevy pointer_events, events.rs:846-933).
@@ -516,29 +537,28 @@ private:
         }
     }
 
-    // Each button's drags end cancelled and its presses are forgotten (a Cancel, a Leave).
+    // The button's drags end cancelled and its presses are forgotten, so its release makes no click.
+    void EndButton(PointerState& pointer, const PointerInput& input, std::size_t b) {
+        ButtonState& button = pointer.buttons[b];
+        for (const Drag& drag : button.dragging) {
+            EndDrag(pointer, input, ButtonAt(b), drag, true);
+        }
+        ClearGesture(button);
+    }
+
+    // Every button ended (a Cancel, a Leave).
     void EndGestures(PointerState& pointer, const PointerInput& input) {
         for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
-            ButtonState& button = pointer.buttons[b];
-            for (const Drag& drag : button.dragging) {
-                EndDrag(pointer, input, ButtonAt(b), drag, true);
-            }
-            ClearGesture(button);
+            EndButton(pointer, input, b);
         }
     }
 
-    // The drags going at this input end cancelled; a button that drags forgets its presses, so its release makes no
-    // click. A button that does not drag, and the hover, are left as they are.
+    // The buttons that drag at this input ended; a button that does not drag, and the hover, are left as they are.
     void CancelDrag(PointerState& pointer, const PointerInput& input) {
         for (std::size_t b = 0; b < pointer.buttons.size(); ++b) {
-            ButtonState& button = pointer.buttons[b];
-            if (button.dragging.empty()) {
-                continue;
+            if (!pointer.buttons[b].dragging.empty()) {
+                EndButton(pointer, input, b);
             }
-            for (const Drag& drag : button.dragging) {
-                EndDrag(pointer, input, ButtonAt(b), drag, true);
-            }
-            ClearGesture(button);
         }
     }
 
@@ -586,6 +606,7 @@ private:
 
     PickingState& state_;
     const StepInput& input_;
+    std::vector<FrameOf> frames_; // one per pointer of state_, in its order
     std::vector<PickingEvent> events_;
 };
 
@@ -593,6 +614,10 @@ private:
 
 std::vector<PickingEvent> StepPicking(PickingState& state, const StepInput& input) {
     return detail::StepRun(state, input).Run();
+}
+
+std::vector<PickingEvent> CancelPointers(PickingState& state, const EntityLookup& lookup) {
+    return detail::StepRun::CancelAll(state, lookup);
 }
 
 } // namespace GYO::Engine::Picking

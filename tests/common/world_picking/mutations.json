@@ -127,8 +127,8 @@
         "picking PK-7"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "return state.ready && on.enabled;",
-      "replace": "return on.enabled;",
+      "find": "    const bool runs = settingsState->ready && on->enabled;\n",
+      "replace": "    const bool runs = on->enabled;\n",
       "target": "gyo_world_picking_tests",
       "cases": "*waits for the author*",
       "expect": "\\[wpk-wait-for-author\\]"
@@ -219,7 +219,7 @@
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
       "find": "    std::vector<PointerInput> inputs;\n    for (const PointerInput* input : inputReader.Read())",
-      "replace": "    if (!Runs(*on, *settingsState)) return {};\n    std::vector<PointerInput> inputs;\n    for (const PointerInput* input : inputReader.Read())",
+      "replace": "    if (!run->runs) return {};\n    std::vector<PointerInput> inputs;\n    for (const PointerInput* input : inputReader.Read())",
       "target": "gyo_world_picking_tests",
       "cases": "*picking is off*",
       "expect": "\\[wpk-off-drops\\]"
@@ -335,8 +335,8 @@
         "picking-p2-declaration 第 12 節 Q4"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "return state.ready && on.enabled;",
-      "replace": "return state.ready;",
+      "find": "    const bool runs = settingsState->ready && on->enabled;\n",
+      "replace": "    const bool runs = settingsState->ready;\n",
       "target": "gyo_world_picking_tests",
       "cases": "*goes off cancels*",
       "expect": "\\[wpk-off-cancels\\]"
@@ -348,8 +348,8 @@
         "picking-p2-declaration 第 12 節 Q5"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "    const bool stops = step.ran && !runs;",
-      "replace": "    const bool stops = false;",
+      "find": ".stopped = !runs && ran}",
+      "replace": ".stopped = false}",
       "target": "gyo_world_picking_tests",
       "cases": "*goes off cancels*",
       "expect": "\\[wpk-off-cancels\\]"
@@ -361,8 +361,8 @@
         "picking-p2-declaration 第 12 節 Q5"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "    if (write && !mouse.ran) {",
-      "replace": "    if (false) {",
+      "find": "    if (run->started) {\n",
+      "replace": "    if (false) {\n",
       "target": "gyo_world_picking_tests",
       "cases": "*on again it is told*",
       "expect": "\\[wpk-on-resync\\]"
@@ -374,11 +374,37 @@
         "picking-p2-declaration 第 12 節 Q5"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "            if (held != pointers.end()) send(PointerInput::Action::Leave, held->second.position, mouse.time);\n",
+      "find": "            sendAt(PointerInput::Action::Leave, *held, mouse.time);\n",
       "replace": "",
       "target": "gyo_world_picking_tests",
       "cases": "*on again it is told*",
       "expect": "\\[wpk-on-left-meanwhile\\]"
+    },
+    {
+      "id": "wpk-off-places-moved",
+      "what": "while picking is off the inputs move the pointers' places",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q5"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "        if (!run->runs) continue;\n",
+      "replace": "",
+      "target": "gyo_world_picking_tests",
+      "cases": "*pointers' places stay*",
+      "expect": "\\[wpk-off-places-kept\\]"
+    },
+    {
+      "id": "wpk-ready-no-resync",
+      "what": "the frame the settings are read picking is not told where the mouse is",
+      "guards": [
+        "picking-p2-declaration 第 12 節 Q5"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "    if (run->started) {\n",
+      "replace": "    if (false) {\n",
+      "target": "gyo_world_picking_tests",
+      "cases": "*waits for the author*",
+      "expect": "\\[wpk-ready-resync\\]"
     }
   ]
 }

@@ -158,3 +158,43 @@ linux-x64、macos-arm64、windows-x64 全部通過，CI gate success。Q2～Q5 �
 修好後這三條重跑 **3／3 killed**（`mutations-pk-4.txt`、`mutations-wpk-6.txt`）。目錄共 P1 45 條、World 端 29 條。`guards` 指向宣告第 12 節。
 
 本機 `ctest -L cpu`：**293／293 通過**（`ctest-cpu-2.txt`）。
+
+## Q2～Q5 的第二次審查與修正（2026-12-12）
+
+Q2～Q5 改了 P1 的語意，前一輪的審查沒看過，所以再審一次。兩份都只讀碼（範圍 `0537d865a..fe5ab5607`），子 agent 不能寫檔，由卡片照原文的結論存入：
+
+- 設計審查：Opus／high；blocker 0、should 4、nit 5。報告 `build/evidence/v8-arch-gyo2-picking-p2/design-review-2.md`。
+- 純粹 Code Review：`pure-code-reviewer`，Fable／high（改了 P1 的機制）；blocker 0、中 4、低 7。報告 `pure-code-review-2.md`。
+
+### 修了
+
+- **兩份「指標在哪」在停用期間分家**（設計 S1、純粹 6）：`UpdatePointerLocations` 沒看開關，停用時作者的 `Leave`／`Move` 改了 `PointerLocations`，`PickingState` 卻沒動，重新開啟後留下幽靈指標。改成 picking 不跑時它也讀掉不寫。測試 `[wpk-off-places-kept]`。
+- **跑不跑由兩個 System 各記一份**（純粹 1、設計 nit）：`MouseMemory::ran` 與 `StepMemory::ran` 在幀內不同時點求值，兩個 Set 之間改 `PickingSwitch` 會看到不同的邊緣。改成新的 `UpdatePickingRun`（`PickingInputSet` 之前、`LoadPickingSettings` 之後）每幀判一次，寫進私有 Resource `PickingRun{runs, started, stopped}`，三個 System 都讀它。沒人讀的 `StepMemory::time` 一起拿掉。Kernel 沒有 run condition 與 State，這是在現有 Kernel 上的做法（Bevy 會用 `States`／run condition）。
+- **停用那一幀由 World 端捏造 `Cancel` 輸入**（純粹 1）：改成 P1 的 `CancelPointers(state, lookup)`，等於一幀每個有位置的指標一則 `Cancel`、沒有命中。測試 `[pk-cancel-pointers]`。
+- **`StepRun` 反覆掃輸入、`Leave` 的語意散在三處**（純粹 2）：第 1 步 `TakeLocations` 同一趟算每個指標的幀摘要 `FrameOf{cancelled, endsCapture, endsDrags, released[], gone}`，`BuildHover`、`DragEnds` 只讀它；幀末那步取名 `ForgetGone`。
+- **`Cancel` 與 `Leave` 對 hover 的量詞不同**（純粹 2、設計 nit）：原本 `Cancel` 在幀內任何位置都清 hover，`Leave` 只有是最後一則才清。統一成「任何位置有 `Cancel` 或 `Leave`，這一幀命中都不算」（`[Leave, Move]` 和 `[Cancel, Move]` 一樣，下一幀才照命中重建）。測試 `[pk-leave-then-back]` 改期望、加 `[pk-cancel-then-move]`。這是卡片判的，寫在合併前核准頁。
+- **`Leave` 不讓指標退場**（純粹 3）：最後一則是 `Leave` 的指標，幀末從 `PickingState` 移除（同 Bevy 移除觸控指標，`input.rs:285-303`），連擊紀錄也一起沒了。
+- **`Pointers()` 的介面**（純粹 5、設計 nit）：改成 `LocationOf(pointer)`；重新開啟時補的 `Leave` 用 picking 記著的整個位置（含 target），不再改寫成 `kMainTarget`。
+- **`CancelDrag` 與 `EndGestures` 只差一行**（純粹 8）：抽出每個鍵的 `EndButton`。
+- **測試的洞**（設計 S2～S4、純粹 11）：加 `[pk-leave-drag-targets]`（`DragEnds` 的 `Leave`）、`[pk-leave-not-last]`（不是最後一則的 `Leave` 仍收掉按下）、`[wpk-off-cancels]` 加作者的指標（停用那幀取消每個指標，不只滑鼠）、`[wpk-ready-resync]`（作者的檔讀到那幀補位置）。`names[]` 改 `switch`；`PickWorld(nullptr, false)` 改成 `Mapping::AuthorOnly`。
+- 註解：抓住的放掉加上 `Leave`、寫明 `CancelDrag` 不放；`Pointer.hpp` 寫明 `Cancel`／`Leave` 對 hover 的規則。
+
+### 不修，有理由
+
+- 純粹 4 `Make<E, Fill>` 的 lambda：繼承是使用者 Q1 定的，designated initializer 寫不到 base；整潔度，不影響行為。
+- 純粹 7 `Leave` 把「不在」和「取消 gesture」綁在一起：是 Q3＝B 定的語意（收掉拖與按下），改成正交要再問使用者；記在合併前核准頁。
+- 純粹 9 格式縮小但 `kVersion` 仍是 1：`gyo.picking_settings` 是本 PR 新加的格式，還沒合併過，沒有外部檔。
+- 純粹 10 補的輸入帶舊時間：picking 不讀時鐘，`StepPicking` 不讀它；改成寫明在註解。
+- 純粹 11 重載測試 7→7.5 依賴 world_asset 的偵測細節：Windows L1 踩過才改的（同大小＋同 mtime 刻度），保留。
+- 設計 nit 幀內改開關：`PickingRun` 之後，在 `UpdatePickingRun` 之後才改的從下一幀算，寫在標頭。
+
+### 修正後的突變（D184）
+
+本機 `core` preset 兩份目錄全跑：P1 **49／49 killed**（`mutations-pk-5.txt`），World 端第一次 30／31（`mutations-wpk-7.txt`）。
+- `wpk-off-not-drained` survived：停用期間 `UpdatePointerLocations` 也不寫了，測試裡作者的指標只在停用時才出現，沒有位置、沒有命中，就算重新開啟時讀到留下的 `Press` 也送不出 `PointerPressed`，看不出差別。測試的問題：改成停用前先讓作者的指標停在盒子上。改完 **2／2 killed**（連同新的 `wpk-off-places-moved`，`mutations-wpk-8.txt`）。
+
+目錄：P1 49 條（新加 `pk-leave-drag-targets-now`、`pk-leave-ends-nothing`、`pk-cancelled-last-only`、`pk-cancel-pointers-mouse-only`；`pk-pointers-nowhere` 改成 `pk-location-of-unseen`；11 條 `find` 改寫到新程式），World 端 31 條（新加 `wpk-off-places-moved`、`wpk-ready-no-resync`；5 條 `find` 改寫）。改寫後逐條確認 `find` 只出現一次、落在要打的函式。
+
+本機全建置沒有警告，`ctest -L cpu` **293／293 通過**（`ctest-cpu-3.txt`）。
+
+Linux 主機的完整重跑（`fe5ab5607`，83 條）在這些修正之前開始，目錄已過時，中途停掉並清掉容器與 volume，改在新的 HEAD 重跑。

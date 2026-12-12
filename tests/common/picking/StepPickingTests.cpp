@@ -669,34 +669,81 @@ TEST_CASE("[pk-leave] Leave: the hover ends and the drag ends cancelled, no Poin
     rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {2});
     CHECK(rig.Frame({rig.Leave()}, {2}) == W{"Out(1)", "Leave(1)", "DragEnd(1 cancel)"});
     CHECK_FALSE(rig.state.IsPressed(1));
-    CHECK(rig.state.Pointers().empty());
-    // Nowhere: its hits do not count, its capture is gone.
+    CHECK_FALSE(rig.state.LocationOf(kMouse).has_value());
+    // Forgotten: its hits do not count, its capture is gone.
     CHECK(rig.Frame({}, {2}).empty());
     CHECK(rig.state.Hovered(kMouse).empty());
     // Its next input puts it back, hovering from the hits.
     CHECK(rig.Frame({rig.Place()}, {2}) == W{"Enter(2)", "Over(2)"});
-    REQUIRE(rig.state.Pointers().size() == 1);
+    CHECK(rig.state.LocationOf(kMouse).has_value());
 }
 
-TEST_CASE("[pk-leave-then-back] A Leave then another input in one frame: the pointer is back, hovering from the hits") {
+TEST_CASE("[pk-leave-drag-targets] The drag that a Leave ends leaves last frame's targets, after its DragEnd") {
+    // As CancelDrag ([pk-cancel-drag-targets]): no DragLeave of the Out step before the DragEnd.
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {1, 2});
+    CHECK(rig.Frame({rig.Leave()}, {1, 2}) ==
+          W{"Out(1)", "Leave(1)", "Out(2)", "Leave(2)", "DragEnd(1 cancel)", "DragLeave(2<1)"});
+}
+
+TEST_CASE("[pk-leave-not-last] A Leave that is not the frame's last input still ends the presses") {
     Rig rig;
     rig.Frame({rig.Place()}, {1});
-    CHECK(rig.Frame({rig.Leave(), rig.Place()}, {1}).empty());
-    CHECK(rig.state.IsDirectlyHovered(1));
-    CHECK(rig.state.Pointers().size() == 1);
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.Leave(), rig.Place()}, {1});
+    CHECK_FALSE(rig.state.IsPressed(1));
+    rig.Frame({rig.Place()}, {1});
+    CHECK(rig.Frame({rig.Release()}, {1}) == W{"Release(1)"});
 }
 
-TEST_CASE("[pk-pointers] Pointers: each pointer that is somewhere, by id, with where it is") {
+TEST_CASE("[pk-leave-then-back] A Leave then another input in one frame: no hover that frame, as a Cancel; then back") {
+    // A Cancel or a Leave anywhere in the frame empties the hover for it ([pk-cancel-then-move]).
     Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    CHECK(rig.Frame({rig.Leave(), rig.Place()}, {1}) == W{"Out(1)", "Leave(1)"});
+    CHECK(rig.state.LocationOf(kMouse).has_value());
+    CHECK(rig.Frame({rig.Place()}, {1}) == W{"Enter(1)", "Over(1)"});
+}
+
+TEST_CASE("[pk-cancel-then-move] A Cancel then a Move in one frame: no hover that frame; the next frame hovers again") {
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    CHECK(rig.Frame({rig.Cancel(), rig.Place()}, {1}) == W{"Out(1)", "Leave(1)", "Cancel(1)"});
+    CHECK(rig.Frame({rig.Place()}, {1}) == W{"Enter(1)", "Over(1)"});
+}
+
+TEST_CASE("[pk-location-of] LocationOf: where the pointer is; none for one never seen or forgotten after its Leave") {
+    Rig rig;
+    CHECK_FALSE(rig.state.LocationOf(kTouch).has_value());
     rig.position = {5.0F, 6.0F};
     rig.Frame({rig.Place(kTouch), rig.Place()}, {});
-    const auto pointers = rig.state.Pointers();
-    REQUIRE(pointers.size() == 2);
-    CHECK(pointers[0].first == kMouse);
-    CHECK(pointers[1].first == kTouch);
-    CHECK(pointers[1].second.position.x == 5.0F);
-    CHECK(pointers[1].second.position.y == 6.0F);
+    const std::optional<PointerLocation> touch = rig.state.LocationOf(kTouch);
+    REQUIRE(touch.has_value());
+    CHECK(touch->position.x == 5.0F);
+    CHECK(touch->position.y == 6.0F);
     rig.Frame({rig.Leave()}, {});
-    REQUIRE(rig.state.Pointers().size() == 1);
-    CHECK(rig.state.Pointers()[0].first == kTouch);
+    CHECK_FALSE(rig.state.LocationOf(kMouse).has_value());
+    CHECK(rig.state.LocationOf(kTouch).has_value());
+}
+
+TEST_CASE("[pk-cancel-pointers] CancelPointers: every pointer that is somewhere, as a frame of one Cancel each") {
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    const std::vector<PointerHits> hits{Rig::HitsOf(kMouse, {}, {1}), Rig::HitsOf(kTouch, {}, {2})};
+    rig.Step({rig.Place(), rig.Place(kTouch)}, hits);
+    rig.Step({rig.Press()}, hits);
+    rig.Step({rig.MoveTo({30.0F, 0.0F})}, hits);
+    const std::vector<PickingEvent> events = CancelPointers(rig.state, rig.lookup);
+    CHECK(Words(events) ==
+          W{"Out(1)", "Leave(1)", "Out(2)", "Leave(2)", "DragEnd(1 cancel)", "Cancel(1)", "Cancel(2)"});
+    CHECK_FALSE(rig.state.IsPressed(1));
+    CHECK(rig.state.Hovered(kMouse).empty());
+    CHECK(rig.state.Hovered(kTouch).empty());
+    CHECK(rig.state.LocationOf(kTouch).has_value());
+    // A pointer never seen is not cancelled.
+    Rig quiet;
+    CHECK(CancelPointers(quiet.state, quiet.lookup).empty());
 }

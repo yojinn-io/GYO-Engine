@@ -54,12 +54,9 @@ bool PickingState::IsPressed(Kernel::EntityId e) const {
     });
 }
 
-std::vector<std::pair<PointerId, PointerLocation>> PickingState::Pointers() const {
-    std::vector<std::pair<PointerId, PointerLocation>> located;
-    for (const detail::PointerState& p : pointers_) {
-        if (p.location.has_value()) located.emplace_back(p.id, *p.location);
-    }
-    return located;
+std::optional<PointerLocation> PickingState::LocationOf(const PointerId pointer) const {
+    const detail::PointerState* state = Find(pointer);
+    return state != nullptr ? state->location : std::nullopt;
 }
 
 void PickingState::Capture(PointerId pointer, Kernel::EntityId e, const HitData& hit) {

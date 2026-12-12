@@ -63,6 +63,9 @@ struct MapPointerInputSystem final {
 struct UpdatePointerLocationsSystem final {
     static constexpr std::string_view kName = "UpdatePointerLocations";
 };
+struct UpdatePickingRunSystem final {
+    static constexpr std::string_view kName = "UpdatePickingRun";
+};
 struct StepPickingEventsSystem final {
     static constexpr std::string_view kName = "StepPickingEvents";
 };
@@ -94,17 +97,27 @@ struct MouseMemory final {
     std::optional<Math::Vec2> position; // where the cursor is; none: never on the window, or it left
     Input::KeyModifiers modifiers{};    // of the last key event
     Time::TimePoint time{};             // of the last Message read
-    bool ran = false;                   // picking ran last frame
 };
 
-// StepPickingEvents' memory (a Local).
-struct StepMemory final {
-    Time::TimePoint time{}; // of the latest PointerInput read
-    bool ran = false;       // picking ran last frame
+// Whether picking runs this frame, and whether it starts or stops on it: taken once, before PickingInputSet, so that
+// every System of the frame sees the same (a PickingSwitch changed later in the frame counts from the next frame).
+struct PickingRun final {
+    static constexpr bool kInSummary = false;
+    bool runs = false;
+    bool started = false; // runs, and did not last frame
+    bool stopped = false; // does not run, and did last frame
 };
 
-// Picking runs this frame: its settings are read and it is switched on.
-bool Runs(const PickingSwitch& on, const PickingSettingsState& state) { return state.ready && on.enabled; }
+// ---- UpdatePickingRun
+
+// Picking runs this frame when its settings are read and it is switched on.
+SystemResult UpdatePickingRun(Kernel::Res<PickingSwitch> on, Kernel::Res<PickingSettingsState> settingsState,
+                              Kernel::ResMut<PickingRun> run) {
+    const bool runs = settingsState->ready && on->enabled;
+    const bool ran = run.Read().runs;
+    run.Get() = PickingRun{.runs = runs, .started = runs && !ran, .stopped = !runs && ran};
+    return {};
+}
 
 // ---- LoadPickingSettings
 
@@ -192,8 +205,7 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
                              Kernel::MessageReader<Input::CursorLeft> lefts,
                              Kernel::MessageReader<Input::KeyboardFocusLost> focusLosses,
                              Kernel::MessageReader<Input::InputEventsDropped> drops,
-                             Kernel::Res<PickingSettings> settings, Kernel::Res<PickingSwitch> on,
-                             Kernel::Res<PickingSettingsState> settingsState,
+                             Kernel::Res<PickingSettings> settings, Kernel::Res<PickingRun> run,
                              Kernel::Res<Picking::PickingState> picking, Kernel::Local<MouseMemory> memory,
                              Kernel::MessageWriter<PointerInput> out) {
     std::vector<TimedInput> events;
@@ -209,18 +221,22 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
     });
 
     MouseMemory& mouse = *memory;
-    const bool write = Runs(*on, *settingsState);
-    const auto send = [&](const PointerInput::Action action, const Math::Vec2 position, const Time::TimePoint time,
-                          const Math::Vec2 delta = {},
-                          const Picking::PointerButton button = Picking::PointerButton::Primary) {
-        if (!write) return;
+    const auto sendAt = [&](const PointerInput::Action action, const Picking::PointerLocation& location,
+                            const Time::TimePoint time, const Math::Vec2 delta = {},
+                            const Picking::PointerButton button = Picking::PointerButton::Primary) {
+        if (!run->runs) return;
         out.Send(PointerInput{.pointer = kMouse,
-                              .location = {.target = Camera::kMainTarget, .position = position},
+                              .location = location,
                               .action = action,
                               .button = button,
                               .delta = delta,
                               .modifiers = mouse.modifiers,
                               .time = time});
+    };
+    const auto send = [&](const PointerInput::Action action, const Math::Vec2 position, const Time::TimePoint time,
+                          const Math::Vec2 delta = {},
+                          const Picking::PointerButton button = Picking::PointerButton::Primary) {
+        sendAt(action, {.target = Camera::kMainTarget, .position = position}, time, delta, button);
     };
     // An action of a mouse on the window, where it is; none for a mouse that is nowhere.
     const auto sendHere = [&](const PointerInput::Action action, const Time::TimePoint time) {
@@ -232,17 +248,15 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
         sendHere(PointerInput::Action::Cancel, time);
     };
 
-    // Picking runs again: it is told where the mouse is now, or that it left while picking did not run.
-    if (write && !mouse.ran) {
+    // Picking starts: it is told where the mouse is now, or that it left while picking did not run (at the place
+    // picking holds). The time is the last Message's: picking reads no clock.
+    if (run->started) {
         if (mouse.position) {
             send(PointerInput::Action::Move, *mouse.position, mouse.time);
-        } else {
-            const auto pointers = picking->Pointers();
-            const auto held = std::ranges::find(pointers, kMouse, &std::pair<Picking::PointerId, Picking::PointerLocation>::first);
-            if (held != pointers.end()) send(PointerInput::Action::Leave, held->second.position, mouse.time);
+        } else if (const std::optional<Picking::PointerLocation> held = picking->LocationOf(kMouse)) {
+            sendAt(PointerInput::Action::Leave, *held, mouse.time);
         }
     }
-    mouse.ran = write;
 
     for (const TimedInput& event : events) {
         mouse.time = event.time;
@@ -283,10 +297,13 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
 // ---- UpdatePointerLocations
 
 // Each pointer's place after the frame's PointerInput (an author's among them), in their order: a Leave takes it away.
-SystemResult UpdatePointerLocations(Kernel::MessageReader<PointerInput> inputs,
+// While picking does not run, the inputs are read and dropped, as StepPickingEvents drops them, so the places stay
+// those picking holds.
+SystemResult UpdatePointerLocations(Kernel::MessageReader<PointerInput> inputs, Kernel::Res<PickingRun> run,
                                     Kernel::ResMut<PointerLocations> locations) {
     PointerLocations& places = locations.Get();
     for (const PointerInput* input : inputs.Read()) {
+        if (!run->runs) continue;
         if (input->action == PointerInput::Action::Leave) {
             places.Remove(input->pointer);
         } else {
@@ -300,38 +317,20 @@ SystemResult UpdatePointerLocations(Kernel::MessageReader<PointerInput> inputs,
 
 // One frame of picking: each event triggered at its target (up ChildOf where its type declares it), then written as
 // a PickingMessage, in StepPicking's order (PK-9). While picking does not run, the inputs and hits are read and
-// dropped (nothing is sent later) and the state stays as it was; the frame it stops, a Cancel of each pointer that is
-// somewhere is stepped in their place, so that no drag, press or hover outlives it.
+// dropped (nothing is sent later) and the state stays as it was; the frame it stops, every pointer that is somewhere
+// is cancelled instead (Picking::CancelPointers), so that no drag, press or hover outlives it.
 SystemResult StepPickingEvents(Kernel::MessageReader<PointerInput> inputReader,
                                Kernel::MessageReader<Picking::PointerHits> hitReader,
                                Kernel::Query<Kernel::Read<Kernel::ChildOf>> parents,
                                Kernel::Query<Kernel::Read<Picking::Pickable>> pickables,
-                               Kernel::Res<PickingSettings> settings, Kernel::Res<PickingSwitch> on,
-                               Kernel::Res<PickingSettingsState> settingsState, Kernel::Local<StepMemory> memory,
+                               Kernel::Res<PickingSettings> settings, Kernel::Res<PickingRun> run,
                                Kernel::ResMut<Picking::PickingState> state, Kernel::Commands commands,
                                Kernel::MessageWriter<Picking::PickingMessage> out) {
-    StepMemory& step = *memory;
     std::vector<PointerInput> inputs;
-    for (const PointerInput* input : inputReader.Read()) {
-        inputs.push_back(*input);
-        step.time = std::max(step.time, input->time);
-    }
+    for (const PointerInput* input : inputReader.Read()) inputs.push_back(*input);
     std::vector<Picking::PointerHits> hits;
     for (const Picking::PointerHits* hit : hitReader.Read()) hits.push_back(*hit);
-    const bool runs = Runs(*on, *settingsState);
-    const bool stops = step.ran && !runs;
-    step.ran = runs;
-    if (!runs && !stops) return {};
-    if (stops) {
-        inputs.clear();
-        hits.clear();
-        for (const auto& [pointer, location] : state->Pointers()) {
-            inputs.push_back(PointerInput{.pointer = pointer,
-                                          .location = location,
-                                          .action = PointerInput::Action::Cancel,
-                                          .time = step.time});
-        }
-    }
+    if (!run->runs && !run->stopped) return {};
 
     const Picking::EntityLookup lookup{
         .parentOf = [&parents](const Kernel::EntityId e) -> std::optional<Kernel::EntityId> {
@@ -346,7 +345,11 @@ SystemResult StepPickingEvents(Kernel::MessageReader<PointerInput> inputReader,
         },
     };
     const std::vector<Picking::PickingEvent> events =
-        Picking::StepPicking(state.Get(), {.inputs = inputs, .hits = hits, .lookup = lookup, .settings = settings->gestures});
+        run->stopped ? Picking::CancelPointers(state.Get(), lookup)
+                     : Picking::StepPicking(state.Get(), {.inputs = inputs,
+                                                          .hits = hits,
+                                                          .lookup = lookup,
+                                                          .settings = settings->gestures});
     for (const Picking::PickingEvent& event : events) {
         std::visit([&commands](const auto& e) { commands.Trigger(e, e.target); }, event);
         out.Send(Picking::PickingMessage{event});
@@ -414,6 +417,7 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<PickingSettings>({.name = "PickingSettings"});
     r.Resource<PickingSettingsState>({.name = "PickingSettingsState"});
     r.Resource<PickingSwitch>({.name = "PickingSwitch"});
+    r.Resource<PickingRun>({.name = "PickingRun"});
     r.Resource<PointerLocations>({.name = "PointerLocations"});
     r.Component<Picking::Pickable>({.name = "Pickable"});
     r.Component<PickingInteraction>({.name = "PickingInteraction"});
@@ -435,8 +439,10 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
 
     if (!options.settings.empty()) {
         r.Resource<SettingsSource>({.name = "PickingSettingsSource"});
-        r.AddSystem<&LoadPickingSettings>(At(LoadPickingSettingsSystem::kName, options, {.before = {PickingInputSet{}}}));
+        r.AddSystem<&LoadPickingSettings>(At(LoadPickingSettingsSystem::kName, options,
+                                             {.before = {PickingInputSet{}, UpdatePickingRunSystem{}}}));
     }
+    r.AddSystem<&UpdatePickingRun>(At(UpdatePickingRunSystem::kName, options, {.before = {PickingInputSet{}}}));
     if (options.defaultInputMapping) {
         r.AddSystem<&MapPointerInput>(At(MapPointerInputSystem::kName, options, {.sets = {PickingInputSet{}}}));
     }
@@ -451,6 +457,7 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
         PutIfAbsent(world, Picking::PickingState{});
         PutIfAbsent(world, PointerLocations{});
         PutIfAbsent(world, PickingSwitch{});
+        world.SetResource(PickingRun{});
         // Without an author's file the engine's settings run from the first frame (ones the author put before stay);
         // the state and the source follow the options.
         PutIfAbsent(world, settings);

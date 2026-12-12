@@ -41,8 +41,11 @@ struct PointerLocation final {
 //   makes no click when released; the hover stays.
 // - Leave: the pointer is no longer anywhere (a cursor left the window, a touch ended; Bevy's PointerLocation of
 //   None, pointer.rs:184-189, and its touch pointer despawned, input.rs:285-303). Its drags end cancelled, its presses
-//   are forgotten, and from this frame it hovers nothing until its next input; no PointerCancelled: a writer that
-//   means one sends Cancel (or Release) before it.
+//   are forgotten, it hovers nothing this frame; no PointerCancelled: a writer that means one sends Cancel (or
+//   Release) before it. When it is the pointer's last input of the frame, the pointer is forgotten at the frame's end
+//   (as one never seen); another input after it in the frame brings it back.
+//
+// A Cancel or a Leave anywhere in the frame empties the pointer's hover for that frame: its hits do not count.
 struct PointerInput final {
     static constexpr bool kInSummary = false; // a local device's input, as input's Messages (IN-5)
     enum class Action : std::uint8_t { Press, Release, Move, Cancel, CancelDrag, Leave };
