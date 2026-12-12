@@ -1649,8 +1649,8 @@
         "picking-p3-declaration 4.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "if (picked[i].target == location.target) PickRoot(",
-      "replace": "if (picked[i].target == picked[i].target) PickRoot(",
+      "find": "if (group.target != location.target) continue;",
+      "replace": "if (false) continue;",
       "target": "gyo_ui_tests",
       "cases": "ui_picking:*",
       "expect": "\\[ui\\-pick\\-target\\]"
@@ -1714,8 +1714,8 @@
         "picking-p3-declaration 4.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "Picking::PickOrder{picked[first].cameraOrder, 1, picked[first].order}",
-      "replace": "Picking::PickOrder{picked[first].cameraOrder, 1, 0}",
+      "find": "Picking::PickOrder{head.cameraOrder, kUiLayer, head.order}",
+      "replace": "Picking::PickOrder{head.cameraOrder, kUiLayer, 0}",
       "target": "gyo_ui_tests",
       "cases": "ui_picking:*",
       "expect": "\\[ui\\-pick\\-within\\-zero\\]"
@@ -1727,8 +1727,8 @@
         "picking-p3-declaration 4.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "Picking::PickOrder{picked[first].cameraOrder, 1, picked[first].order}",
-      "replace": "Picking::PickOrder{picked[first].cameraOrder, 0, picked[first].order}",
+      "find": "Picking::PickOrder{head.cameraOrder, kUiLayer, head.order}",
+      "replace": "Picking::PickOrder{head.cameraOrder, 0, head.order}",
       "target": "gyo_ui_tests",
       "cases": "ui_picking:*",
       "expect": "\\[ui\\-pick\\-layer\\-zero\\]"
@@ -1740,8 +1740,8 @@
         "picking-p3-declaration 4.3"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "return a.entity > b.entity;\n    });\n    return picked;",
-      "replace": "return a.entity < b.entity;\n    });\n    return picked;",
+      "find": "return a.entity > b.entity;\n    });\n    return candidates;",
+      "replace": "return a.entity < b.entity;\n    });\n    return candidates;",
       "target": "gyo_ui_tests",
       "cases": "ui_picking:*",
       "expect": "\\[ui\\-pick\\-same\\-order\\-entity\\]"
@@ -1753,8 +1753,8 @@
         "picking-p3-declaration 4.2"
       ],
       "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "const bool kept = pickable && element.pickable.value_or(true);",
-      "replace": "const bool kept = element.pickable.value_or(true);",
+      "find": "const bool pickable = pickableAbove && element.pickable.value_or(true);",
+      "replace": "const bool pickable = element.pickable.value_or(true);",
       "target": "gyo_ui_tests",
       "cases": "ui_picking:*",
       "expect": "\\[ui\\-pickable\\-not\\-inherited\\]"
@@ -1797,6 +1797,32 @@
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract:*",
       "expect": "\\[ui\\-v5\\-pickable\\]"
+    },
+    {
+      "id": "ui-pick-ignores-root-shown",
+      "what": "the UI backend hits a root that was laid out but not drawn (a failure after the layout)",
+      "guards": [
+        "picking-p3-declaration 4.3"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "if (!root.acceptsInput || !state.shown || !state.camera) return;",
+      "replace": "if (!root.acceptsInput || !state.camera) return;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_picking:*",
+      "expect": "\\[ui\\-pick\\-shown\\]"
+    },
+    {
+      "id": "ui-pick-after-update-ui",
+      "what": "the UI backend not ordered before UpdateUi: it reads the camera UpdateUi wrote this frame, not the one last drawn on",
+      "guards": [
+        "picking-p3-declaration 4.1"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "pickMount.before.push_back(UpdateUiSystem{});",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_picking:*",
+      "expect": "\\[ui\\-pick\\-last\\-frame\\]"
     }
   ]
 }

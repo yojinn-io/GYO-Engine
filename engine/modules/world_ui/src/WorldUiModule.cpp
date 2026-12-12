@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -538,36 +539,40 @@ std::optional<std::size_t> RowCount(const Ui::UiElement& list, const Ui::UiDocum
 // Spawns the elements of one root, now: each spawn is applied before the next, so a parent is alive before its
 // children name it and Children follows the spawn order, which is document order (the kernel's Children keeps the
 // attach order and is not reordered, kernel RC 27).
+// Picking's Pickable of an element that wrote "pickable": false, and of what is under it: neither hovered nor blocking
+// (Bevy's Pickable::IGNORE).
+constexpr Picking::Pickable kIgnoredByPointer{.blocksLower = false, .hoverable = false};
+
 struct Spawner final {
     Exclusive& world;
     Kernel::EntityId root;
     const Ui::UiDocument& document;
     const Ui::UiBindingTable& bindings;
 
-    // element and what is below it under parent; its id into nodes unless null (a list's rows). pickable: false when
-    // an element above it wrote "pickable": false; such an element, and one that writes it, is kept out of the
-    // pointer's hits (picking's Pickable that neither hovers nor blocks).
+    // element and what is below it under parent; its id into nodes unless null (a list's rows). pickableAbove: false
+    // when an element above it wrote "pickable": false; such an element, and one that writes it, is kept out of the
+    // pointer's hits (kIgnoredByPointer).
     SystemResult Element(const Kernel::EntityId parent, const Ui::UiElement& element,
-                         const std::optional<std::size_t> row, NodeTable* nodes, const bool pickable) {
-        const bool kept = pickable && element.pickable.value_or(true);
-        auto spawned = kept ? world.Spawn(Ui::UiNode{root, Ui::NodeElementOf(element), row}, Ui::UiNodeReads{},
-                                          Ui::UiComputedNode{}, Kernel::ChildOf{parent})
-                            : world.Spawn(Ui::UiNode{root, Ui::NodeElementOf(element), row}, Ui::UiNodeReads{},
-                                          Ui::UiComputedNode{}, Kernel::ChildOf{parent},
-                                          Picking::Pickable{.blocksLower = false, .hoverable = false});
+                         const std::optional<std::size_t> row, NodeTable* nodes, const bool pickableAbove) {
+        const bool pickable = pickableAbove && element.pickable.value_or(true);
+        Ui::UiNode node{root, Ui::NodeElementOf(element), row};
+        auto spawned = pickable ? world.Spawn(std::move(node), Ui::UiNodeReads{}, Ui::UiComputedNode{},
+                                              Kernel::ChildOf{parent})
+                                : world.Spawn(std::move(node), Ui::UiNodeReads{}, Ui::UiComputedNode{},
+                                              Kernel::ChildOf{parent}, kIgnoredByPointer);
         if (!spawned) return Base::Err(std::move(spawned).error());
         const Kernel::EntityId id = *spawned;
         if (nodes != nullptr) nodes->emplace_back(element.id, id);
         if (element.type == Ui::UiElementType::FixedStepList) {
             // The rows' container first, so the rows come before the list's own children.
-            auto container = world.Spawn(Ui::UiListItems{.pickable = kept}, Kernel::ChildOf{id});
+            auto container = world.Spawn(Ui::UiListItems{.pickable = pickable}, Kernel::ChildOf{id});
             if (!container) return Base::Err(std::move(container).error());
             if (const std::optional<std::size_t> count = RowCount(element, document, bindings)) {
-                if (auto grown = Rows(*container, element, 0, *count, kept); !grown) return grown;
+                if (auto grown = Rows(*container, element, 0, *count, pickable); !grown) return grown;
             }
         }
         for (const Ui::UiElement& child : element.children) {
-            if (auto done = Element(id, child, row, nodes, kept); !done) return done;
+            if (auto done = Element(id, child, row, nodes, pickable); !done) return done;
         }
         return {};
     }
@@ -870,7 +875,7 @@ SystemResult LoadUiAppearance(Kernel::Res<AppearanceSource> source, Kernel::Res<
 // ---- PickUiNodes: the UI backend of picking (Bevy's ui_picking, bevy_ui/src/picking_backend.rs)
 
 // A root the pointers may be on this frame: it takes input and was drawn, on a camera that is still there.
-struct PickedRoot final {
+struct RootCandidate final {
     Kernel::EntityId entity{};
     const Ui::UiRootState* state = nullptr;
     std::int32_t order = 0;
@@ -879,35 +884,62 @@ struct PickedRoot final {
     Camera::CameraTarget target{};
 };
 
+// Roots of one camera and one order: one sorting group of picking, its roots in draw order reversed.
+struct RootGroup final {
+    std::span<const RootCandidate> roots;
+    Picking::PickOrder order;
+    Camera::CameraTarget target{};
+};
+
 using PickRootsQuery = Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Read<Ui::UiRootState>>;
 using PickCamerasQuery = Kernel::Query<Kernel::Read<Camera::Camera>>;
 using ComputedQuery = Kernel::Query<Kernel::Read<Ui::UiComputedNode>>;
 
+// The roots drawn over a camera's world are one layer above it (PickOrder::layer).
+constexpr std::int32_t kUiLayer = 1;
+
 // The roots in draw order reversed: by camera, then the one drawn on top first ((order, entity) larger, as ui_render
 // draws them).
-std::vector<PickedRoot> PickedRoots(PickRootsQuery& roots, PickCamerasQuery& cameras, TargetQuery& targets) {
-    std::vector<PickedRoot> picked;
+std::vector<RootCandidate> RootCandidates(PickRootsQuery& roots, PickCamerasQuery& cameras, TargetQuery& targets) {
+    std::vector<RootCandidate> candidates;
     roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot& root, const Ui::UiRootState& state) {
         if (!root.acceptsInput || !state.shown || !state.camera) return;
         const Camera::Camera* camera = cameras.Get<Camera::Camera>(*state.camera);
         if (camera == nullptr) return;
         const Camera::CameraTarget* target = targets.Get<Camera::CameraTarget>(*state.camera);
-        picked.push_back({id, &state, root.order, *state.camera, camera->order,
-                          target != nullptr ? *target : Camera::CameraTarget{}});
+        candidates.push_back({id, &state, root.order, *state.camera, camera->order,
+                              target != nullptr ? *target : Camera::kMainTarget});
     });
-    std::sort(picked.begin(), picked.end(), [](const PickedRoot& a, const PickedRoot& b) {
+    std::sort(candidates.begin(), candidates.end(), [](const RootCandidate& a, const RootCandidate& b) {
         if (a.camera != b.camera) return a.camera < b.camera;
         if (a.order != b.order) return a.order > b.order;
         return a.entity > b.entity;
     });
-    return picked;
+    return candidates;
+}
+
+// The candidates (sorted) cut into their groups.
+std::vector<RootGroup> GroupsOf(const std::vector<RootCandidate>& candidates) {
+    std::vector<RootGroup> groups;
+    for (std::size_t first = 0; first < candidates.size();) {
+        std::size_t end = first + 1;
+        while (end < candidates.size() && candidates[end].camera == candidates[first].camera &&
+               candidates[end].order == candidates[first].order) {
+            ++end;
+        }
+        const RootCandidate& head = candidates[first];
+        groups.push_back({std::span(candidates).subspan(first, end - first),
+                          Picking::PickOrder{head.cameraOrder, kUiLayer, head.order}, head.target});
+        first = end;
+    }
+    return groups;
 }
 
 // The elements of root under the pointer at position (logical pixels of the root's camera's target), the one on top
 // first, each with the next depth: those of the last layout (the frame the player saw) whose bounds and clip hold the
-// point. A clip is in the design canvas, which the layout fits in the viewport: a point outside the viewport is in
-// none.
-void PickRoot(const PickedRoot& root, const Math::Vec2 position, ComputedQuery& computed, float& depth,
+// point. A clip is in the design canvas, which the layout fits in the viewport (scale_mode fit): a point outside the
+// viewport is in none.
+void PickRoot(const RootCandidate& root, const Math::Vec2 position, ComputedQuery& computed, float& depth,
               std::vector<std::pair<Kernel::EntityId, Picking::HitData>>& picks) {
     const Ui::UiRootState& state = *root.state;
     const Math::Vec2 point = Ui::ToViewportPixels(state, position);
@@ -927,30 +959,21 @@ void PickRoot(const PickedRoot& root, const Math::Vec2 position, ComputedQuery& 
     }
 }
 
-// Each pointer's hits on the roots: one PointerHits per camera and root order, the roots of one order in it in draw
-// order (PickOrder cannot tell them apart, the depth does).
+// Each pointer's hits on the roots: one PointerHits per group, the roots of one order in it in draw order (PickOrder
+// cannot tell them apart, the depth does).
 SystemResult PickUiNodes(Kernel::Res<WorldPicking::PointerLocations> pointers, PickRootsQuery roots,
                          PickCamerasQuery cameras, TargetQuery targets, ComputedQuery computed,
                          Kernel::MessageWriter<Picking::PointerHits> hits) {
     if (pointers->All().empty()) return {};
-    const std::vector<PickedRoot> picked = PickedRoots(roots, cameras, targets);
+    const std::vector<RootCandidate> candidates = RootCandidates(roots, cameras, targets);
+    const std::vector<RootGroup> groups = GroupsOf(candidates);
     for (const auto& [pointer, location] : pointers->All()) {
-        for (std::size_t first = 0; first < picked.size();) {
-            std::size_t end = first;
-            while (end < picked.size() && picked[end].camera == picked[first].camera &&
-                   picked[end].order == picked[first].order) {
-                ++end;
-            }
+        for (const RootGroup& group : groups) {
+            if (group.target != location.target) continue;
             std::vector<std::pair<Kernel::EntityId, Picking::HitData>> picks;
             float depth = 0.0F;
-            for (std::size_t i = first; i < end; ++i) {
-                if (picked[i].target == location.target) PickRoot(picked[i], location.position, computed, depth, picks);
-            }
-            if (!picks.empty()) {
-                hits.Send(Picking::PointerHits{
-                    pointer, Picking::PickOrder{picked[first].cameraOrder, 1, picked[first].order}, std::move(picks)});
-            }
-            first = end;
+            for (const RootCandidate& root : group.roots) PickRoot(root, location.position, computed, depth, picks);
+            if (!picks.empty()) hits.Send(Picking::PointerHits{pointer, group.order, std::move(picks)});
         }
     }
     return {};

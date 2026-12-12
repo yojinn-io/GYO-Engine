@@ -61,7 +61,8 @@ constexpr P::PointerId kOther{P::PointerId::Kind::Custom, 1};
 //   end, its second cell's top and its third cell are outside it;
 // - lid: a container at (170, 40), 20 x 40, "pickable": false, with a panel over all of it (cover), over a panel
 //   at (170, 40), 20 x 40 (under_lid);
-// - sealed: a list at (170, 85) of "pickable": false, 20 x 10, of the binding "sealed" (cells 20 x 5).
+// - sealed: a list at (170, 85) of "pickable": false, 20 x 10, of the binding "sealed" (cells 20 x 5);
+// - outside: a panel at (-50, 10), 40 x 20, left of the design canvas (wholly clipped).
 constexpr std::string_view kBoard = R"json({
   "schema": "gyo.ui", "version": 5,
   "design_canvas": {"size": [200, 100], "scale_mode": "fit"},
@@ -94,6 +95,8 @@ constexpr std::string_view kBoard = R"json({
       {"type": "container", "id": "lid", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [170, 40], "size_delta": [20, 40]},
        "pickable": false,
        "children": [{"type": "panel", "id": "cover", "pickable": true, "color": {"color": "n"}}]},
+      {"type": "panel", "id": "outside", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [-50, 10], "size_delta": [40, 20]},
+       "color": {"color": "n"}},
       {"type": "container", "id": "sealed_box", "rect": {"anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0], "position": [170, 85], "size_delta": [20, 15]},
        "pickable": false,
        "children": [{"type": "fixed_step_list", "id": "sealed", "binding": "sealed", "max_items": 3, "item_step": [0, 5],
@@ -196,8 +199,9 @@ K::SystemOptions Mounted(std::string name, std::string stage, std::vector<K::Set
 // mappings, which the test writes); the cameras and roots are the case's.
 class PickWorld final {
 public:
-    explicit PickWorld(const GYO::Test::UiSupport::UiWorldAppearance* appearance = nullptr)
-        : product_(Make(appearance)) {
+    // composeStage: picking in world_ui's compose stage (Main / PostUpdate) instead of its input stage.
+    explicit PickWorld(const GYO::Test::UiSupport::UiWorldAppearance* appearance = nullptr, const bool composeStage = false)
+        : product_(Make(appearance, composeStage)) {
         World().SetResource(GYO::Test::UiSupport::TextWithFont());
         World().SetResource(PointerQueue{});
         World().SetResource(Record{});
@@ -311,7 +315,8 @@ private:
         World().ResourceMut<PointerQueue>()->inputs.push_back(input);
     }
 
-    static std::unique_ptr<O::Product> Make(const GYO::Test::UiSupport::UiWorldAppearance* appearance) {
+    static std::unique_ptr<O::Product> Make(const GYO::Test::UiSupport::UiWorldAppearance* appearance,
+                                            const bool composeStage) {
         O::RegisteredUnits units;
         O::RegisterRow ui;
         ui.name = "ui";
@@ -342,14 +347,14 @@ private:
         game.options.Set(std::move(uiOptions));
         WP::PickingOptions picking;
         picking.defaultInputMapping = false;
-        game.options.Set(std::move(picking));
-        game.build = [](O::WorldSetup& setup) {
+        if (composeStage) picking.stage = std::string(O::DefaultSchedules::postUpdate);
+        game.options.Set(picking);
+        game.build = [stage = picking.stage](O::WorldSetup& setup) {
             K::Registrar& r = setup.Registrar();
             r.Resource<PointerQueue>({.name = "TestPointerQueue"});
             r.Resource<Record>({.name = "TestRecord"});
-            r.AddSystem<&WritePointers>(
-                Mounted("TestWritePointers", std::string(O::DefaultSchedules::preUpdate), {WP::PickingInputSet{}}));
-            r.AddSystem<&RecordFrame>(Mounted("TestRecordFrame", std::string(O::DefaultSchedules::update)));
+            r.AddSystem<&WritePointers>(Mounted("TestWritePointers", stage, {WP::PickingInputSet{}}));
+            r.AddSystem<&RecordFrame>(Mounted("TestRecordFrame", std::string(O::DefaultSchedules::last)));
         };
         description.worlds.push_back(std::move(game));
         auto built = O::Product::Build(std::move(description), std::move(units));
@@ -478,6 +483,10 @@ TEST_CASE("ui_picking: a pointer's logical pixels are taken to the viewport's ph
     // On the target, left of and above the camera's viewport: nothing of the root.
     world.Move(kMouse, 60.0F, 30.0F);
     CHECK_MESSAGE(world.Frame().hits.empty(), "[ui-pick-viewport]");
+    // In the bounds of outside (design (-50, 10) to (-10, 30): (70, 60) to (90, 70) in logical pixels), left of the
+    // viewport: its clip is in the design canvas, so not it.
+    world.Move(kMouse, 80.0F, 70.0F);
+    CHECK_MESSAGE(world.Frame().hits.empty(), "[ui-pick-viewport]");
 }
 
 TEST_CASE("ui_picking: a pointer on another render target hits nothing of the roots on target 0") {
@@ -520,6 +529,18 @@ TEST_CASE("ui_picking: what was not drawn is not hit") {
         const std::vector<K::EntityId> hit = MouseHits(world.Frame());
         CHECK_MESSAGE(!Has(hit, there), "[ui-pick-shown]");
         CHECK(Has(hit, world.Node(kRoot, "back")));
+    }
+    SUBCASE("a root laid out but not drawn") {
+        // What a failure after the layout leaves (a font not added): the elements in stack, the root not shown.
+        PickWorld world;
+        Board(world);
+        world.Move(kMouse, 30.0F, 20.0F);
+        REQUIRE(world.Frame().hits.size() == 1);
+        Ui::UiRootState* state = world.World().GetMut<Ui::UiRootState>(kRoot);
+        REQUIRE(state != nullptr);
+        REQUIRE(!state->stack.empty());
+        state->shown = false;
+        CHECK_MESSAGE(world.Frame().hits.empty(), "[ui-pick-shown]");
     }
     SUBCASE("a root whose camera is not a camera") {
         PickWorld world;
@@ -650,7 +671,7 @@ TEST_CASE("ui_picking: \"pickable\": false keeps an element and what is under it
     const K::EntityId underLid = world.Node(kRoot, "under_lid");
 
     // The container and its child (which writes true) neither hover nor block; nothing else carries Pickable.
-    for (const K::EntityId e : {lid, cover}) {
+    for (const K::EntityId e : {lid, cover, world.Node(kRoot, "sealed_box"), world.Node(kRoot, "sealed")}) {
         const P::Pickable* pickable = world.World().Get<P::Pickable>(e);
         REQUIRE_MESSAGE(pickable != nullptr, "[ui-pickable-not-inherited]");
         CHECK(!pickable->blocksLower);
@@ -754,4 +775,37 @@ TEST_CASE("ui_picking: the frame a root's elements are spawned again, no hit nam
     const K::EntityId now = world.Node(kRoot, "ok");
     CHECK(now != old);
     CHECK_MESSAGE(WentOver(after) == now, "[ui-pick-respawn]");
+}
+
+TEST_CASE("ui_picking: the camera of the hits is the one the layout was drawn on") {
+    PickWorld world;
+    Board(world);
+    world.AddCamera(K::EntityId{3}, 7);
+    (void)world.Frame();
+    world.Move(kMouse, 30.0F, 20.0F);
+    REQUIRE(world.Frame().hits.size() == 1);
+
+    // Before the next frame the root moves to the other camera: UpdateUi takes it this frame, the layout draws on it.
+    world.RootOf(kRoot).camera = K::EntityId{3};
+    const Record& now = world.Frame();
+    REQUIRE_MESSAGE(now.hits.size() == 1, "[ui-pick-last-frame]");
+    CHECK_MESSAGE(now.hits[0].order.camera == 3, "[ui-pick-last-frame]");
+    REQUIRE(!now.hits[0].picks.empty());
+    CHECK_MESSAGE(now.hits[0].picks[0].second.camera == kCamera, "[ui-pick-last-frame]");
+    const Record& next = world.Frame();
+    REQUIRE(next.hits.size() == 1);
+    CHECK_MESSAGE(next.hits[0].order.camera == 7, "[ui-pick-last-frame]");
+    CHECK_MESSAGE(next.hits[0].picks[0].second.camera == K::EntityId{3}, "[ui-pick-last-frame]");
+}
+
+TEST_CASE("ui_picking: with picking in the compose stage, the hits are those of the layout drawn in the frame") {
+    PickWorld world(nullptr, true);
+    Board(world);
+    const K::EntityId there = world.Node(kRoot, "there");
+    world.Move(kMouse, 100.0F, 20.0F);  // on there (not drawn)
+    CHECK(!Has(MouseHits(world.Frame()), there));
+
+    // there shown before the frame: drawn in it, and hit after it is drawn.
+    world.World().Insert(kRoot, BoardBindings(false, true));
+    CHECK_MESSAGE(Has(MouseHits(world.Frame()), there), "[ui-pick-compose-stage]");
 }

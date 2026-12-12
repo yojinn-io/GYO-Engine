@@ -716,6 +716,7 @@ TEST_CASE("ui_contract: pickable is written back only when written, needs versio
     auto number = UiDocumentCodec::Parse(Replace(ReadContractFile("golden_v5.json"), R"("pickable": false)",
                                                  R"("pickable": 0)"), "number");
     REQUIRE_FALSE(number);
+    CHECK(number.error().code == UiFailureCode::ValidationFailed);
     CHECK(number.error().jsonPointer == "/canvases/0/children/1/pickable");
 }
 
