@@ -4,7 +4,7 @@
 
 要你看的有兩件：第 2 節審查提出、我建議不改的四項；第 3 節的待開卡清單。
 
-> **2026-12-13 暫停**（`v8-arch-gyo2-1213-tools-use-content-path`）：第 1 節的「路徑規則對齊 T3 修訂 4 (c)」已被推翻：工具的引用路徑改交 Engine 的 `engine/modules/asset/include/engine/asset/ContentPath.hpp`（`ResolveReferencePath`、`IsRelativeContentPath`）判斷，本工具 `References.hpp` 的 `CheckReference`、`NormalPath` 規則要拿掉。第 2、3 節等路徑修正之後，連同改好的程式一起重看；第 4 節的打包與 Linux 突變到時重跑。T3 卡先查別家、定 `a/../b` 收或拒與工具怎麼接 `ContentPath`，結論轉來後才改程式。
+> **2026-12-13 暫停**（`v8-arch-gyo2-1213-tools-use-content-path`）：第 1 節的「路徑規則對齊 T3 修訂 4 (c)」已被推翻：工具的引用路徑改交 Engine 的 `engine/modules/asset/include/engine/asset/ContentPath.hpp`（`ResolveReferencePath`、`IsRelativeContentPath`）判斷，本工具 `References.hpp` 的 `CheckReference`、`NormalPath` 規則要拿掉。第 2、3 節等路徑修正之後，連同改好的程式一起重看；第 4 節的打包與 Linux 突變到時重跑。T3 卡先查別家、定 `a/../b` 收或拒與工具怎麼接 `ContentPath`，結論轉來後才改程式。**12-13 T3 修訂 5 定案**（`v8-arch-gyo2-1213-t3-rev5-e1-e2`）：本卡照同一方向寫宣告修訂 3（[宣告](item-editor-declaration.zh-Hant.md)第 17 節），待動工前核准；#502 在 #501 之後合併。
 
 ## 1. 做了什麼、和宣告的出入
 
@@ -36,7 +36,7 @@
 
 | # | 項目 | 觸發條件 |
 |---|---|---|
-| F-10 | **觸發條件已成立，在本卡這次的路徑修正一起做（2026-12-13）。** 工具共用的路徑與檔案函式庫：`References`（`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`）、`FileAccess`（讀寫、原子替換、stamp）、視窗的 `InputString` 在 T3 與本工具各一份。**已漂移過一次**（T3 修訂 4 (c) 後本卡 S6 才跟上）。`a:b.json` 被當成磁碟代號也一起判 | #501 與 #502 都合併後；或 AssetBuilder 要同一套解析時 |
+| F-10 | **不做了（2026-12-13，宣告修訂 3 第 17.6 節）**：工具不留自己的路徑演算法，改用 Engine 的 `ContentPath`、E1、E2，沒有共用路徑函式庫要抽；`FileAccess`／`InputString` 的重複交主會話判（宣告第 17.7 節）。~~觸發條件已成立，在本卡這次的路徑修正一起做。~~ 工具共用的路徑與檔案函式庫：`References`（`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`）、`FileAccess`（讀寫、原子替換、stamp）、視窗的 `InputString` 在 T3 與本工具各一份。**已漂移過一次**（T3 修訂 4 (c) 後本卡 S6 才跟上）。`a:b.json` 被當成磁碟代號也一起判 | #501 與 #502 都合併後；或 AssetBuilder 要同一套解析時 |
 | F-8 | AssetBuilder 開卡時把宣告第 16.2～16.4 節（格式、對應表、檢查右欄、IE-6′ 對照例）抄進它的宣告 | AssetBuilder 開卡 |
 | F-5 | 跟上 `item.json` 的新欄位（重量、價值、標籤、效果、稀有度、圖示）：先改第 16.3 節的對應表與 AssetBuilder；中間文件要不要升版那時判 | 讓 `item.json` 升版的卡合併後 |
 | F-7 | 刪除紀錄前列出引用它的檔（照 Godot `DependencyRemoveDialog`）；現在只寫明「別處用這個 id 的不會改」 | 場景編輯器開卡時和 F-3 一起判（`v8-arch-gyo2-1211-scene-editor-added`）；或使用者提出 |

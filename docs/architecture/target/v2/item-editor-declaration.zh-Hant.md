@@ -2,6 +2,8 @@
 
 任務卡（物品編輯器，工具線）2026-12-12。作者 Opus 5.5／high。只寫宣告；**動工前核准**由使用者在主會話說，核准前不實作。
 
+**修訂 3（2026-12-13，上段；待動工前核准）**：路徑全交 Engine，工具不留自己的路徑演算法（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`、`-1213-tools-paths-engine-only`、`-1213-t3-rev5-e1-e2`；第 17 節）。內容根由外面給（`--content`、資料夾對話框），讀用 `ResolveReferencePath`、寫用 E1、開檔用 `JoinContentRoot`、宿主路徑只經 E2＋`IsRelativeContentPath` 進來。**第 17 節取代**第 16.2、16.4、16.6 節的路徑部分與第 16.10 節 F-10。基礎 E1、E2 在 #501，#502 在 #501 之後合併。
+
 **修訂 2（2026-12-12，上段）**：使用者定「和model_viewer的實現一樣。讓這個編輯器自己做一個中間文檔，匯入交給AssetsBuilder」（HANDOFF `v8-arch-gyo2-1212-502-item-editor-intermediate-doc`）。編輯器不讀寫遊戲的 `item.json`／`items.json`、不碰 catalog，只輸出自己的中間文件 `gyo.item_db`；轉成遊戲資料由 AssetBuilder（未開卡）做。**第 16 節取代**第 3.2、4、7～9 節與第 13 節 Q1′ 的 catalog、Q2、第 15 節 F-6；其他節照舊。動工前核准失效，修訂 2 再交核准。
 
 **使用者原話**（2026-12-10，HANDOFF `v8-arch-gyo2-1210-473-item-names-and-item-editor`）：「照提案用（先這樣，後續我會加一個物品編輯器來改（要等物品資訊資料化完成））」。開卡：2026-12-12「4張卡開了」（`-1212-open-four-followup-cards` (4)）。
@@ -26,6 +28,8 @@
 | S2 | 完成（12-12） | 讀回測試 `gyo_item_editor.alignment`（只在選了 `object_fps_pvp` 時建，連 `object_fps_pvp_logic`）6 案；5 個出貨檔用工具重排一次，遊戲的 `ParseItem`／`ParseItemLook` 前後 `==`（證據 `build/evidence/v8-arch-gyo2-item-editor/reformat.log`） |
 | S3 | 等的 #497 已合併（主會話 12-12 通知） | 12-12 S2 做完時 #497 仍是 draft（OPEN），照第 9 節停下過 |
 | 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 |
+| S3～S6 | 完成（12-12） | 合併前核准頁 `item-editor-merge-approval.zh-Hant.md`；L1、打包、Linux 完整重跑都過 |
+| 修訂 3 | **待動工前核准**（12-13，第 17 節）；程式不動 | 12-13 使用者推翻 T3 修訂 4 (c) 的路徑規則，#502 先不合併；S7-base 等主會話轉 T3 的 E1／E2 commit hash |
 | S1″ | 完成（12-12） | 中間文件 `gyo.item_db` 的讀寫與檢查（`ItemDocument`）、欄位表改寫（`ItemRecord`）、相對路徑（`References`，照 T3）、`ItemDatabase` 改成一份文件（undo 沿用、新增複製移動刪除紀錄、引用不在的標示、存檔前比對磁碟、另存）；v4 的讀寫、多檔存檔、讀遊戲的表全部拿掉。L1 第二次的兩個警告照修法寫進新程式（不再有遮住參數的變數、範圍 for 不接暫時物件） |
 | S2″ | 完成（12-12） | 測試 19 案、550 條（`DocumentTests`、`DatabaseTests`）；fixture 換成出貨 5 筆改寫的中間文件；對齊 target 與複製的遊戲資料拿掉；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組；IE-6′ 證據 `build/evidence/v8-arch-gyo2-item-editor/ie6/`（5 筆 `ParseItem`／`ParseItemLook` 與 `ParseItemList` 都 `==`） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
@@ -569,4 +573,101 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 
 | # | 另開卡的項目 | 觸發條件 | 備註 |
 |---|---|---|---|
-| F-10 | 工具共用的相對路徑函式庫：`tools/item_editor/src/References.cpp` 是從 T3 `tools/model_viewer/src/References.cpp`（#501）照搬的（`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`），兩份相同（T3 多 `ModelEvents` 專用的兩個函式）。同樣兩份的還有 `FileAccess`（讀寫、原子替換、stamp）與視窗的 `InputString`（S6 純淨 Code Review 第 11 點） | #501 與 #502 都合併後；或 AssetBuilder 也要同一套解析時（它的宣告寫用 Engine 的 `ResolveReferencePath`，要不要讓兩個工具也改用它一起判） | 兩張卡並行、都沒合併，現在抽出來會讓兩個 PR 互相依賴；先各一份，F-10 收。**已漂移過一次**：T3 修訂 4 (c)（`aa9b240ce`）加了三條段規則與 `NormalPath`，本卡 S6 才跟上；`a:b.json` 被當成磁碟代號也是同一份規則，一起歸 F-10 |
+| F-10 | **修訂 3 起不做（第 17.6 節）。** 工具共用的相對路徑函式庫：`tools/item_editor/src/References.cpp` 是從 T3 `tools/model_viewer/src/References.cpp`（#501）照搬的（`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`），兩份相同（T3 多 `ModelEvents` 專用的兩個函式）。同樣兩份的還有 `FileAccess`（讀寫、原子替換、stamp）與視窗的 `InputString`（S6 純淨 Code Review 第 11 點） | #501 與 #502 都合併後；或 AssetBuilder 也要同一套解析時（它的宣告寫用 Engine 的 `ResolveReferencePath`，要不要讓兩個工具也改用它一起判） | 兩張卡並行、都沒合併，現在抽出來會讓兩個 PR 互相依賴；先各一份，F-10 收。**已漂移過一次**：T3 修訂 4 (c)（`aa9b240ce`）加了三條段規則與 `NormalPath`，本卡 S6 才跟上；`a:b.json` 被當成磁碟代號也是同一份規則，一起歸 F-10 |
+
+## 17. 修訂 3：路徑全交 Engine（2026-12-13；**上段：資料形式的判定改變**；待動工前核准）
+
+**使用者原話**（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`、`-1213-tools-paths-engine-only`、`-1213-t3-rev5-e1-e2`）：「可以就照這樣做。」；「媽的，路徑問題Engine都能處理的，tool也是用的Engine的文件載入過程為何會不一致？tool雖然是獨立的，但是基礎功能也是Engine提供的。Engine有就用呀。」；E1、E2 的形：「這裡不用所有都參考，看看那一個做法適合我們」→「可以。」。主會話 12-13 轉來對齊規格：照 T3 修訂 5（工具宣告 `tools-port-declaration.zh-Hant.md` 第 7.7 節修訂 5，T3 分支 `claude/gyo2-tools-model-viewer`），**工具裡不留自己的路徑演算法**。
+
+**這一節取代的**：第 16.2 節表中 `weapon` 列的路徑規則與「路徑、引用的檔不在、不認得的欄位」一點的路徑部分、第 16.4 節「`weapon` 是相對路徑、用 `/`、一種寫法」一列、第 16.6 節突變清單裡的路徑突變、第 16.10 節 F-10。S6 對齊 T3 修訂 4 (c) 的路徑規則（合併前核准頁第 1 節的第一項出入）作廢。**不變的**：中間文件的其他欄位與排版、`roundtrip` 寫回不同時報錯（退出碼 4）、引用的檔不在照樣開與存、`.gitattributes`、操作表的形。動工前核准（第 16.9 節）的範圍改變，修訂 3 再交核准；**核准前不動程式**。
+
+### 17.1 工具只在內容路徑裡運作
+
+資料庫文件與 `weapon` 指的檔，在工具裡都是「內容根＋內容路徑」（`engine/modules/asset/include/engine/asset/ContentPath.hpp` 的內容路徑：相對、`/` 分隔、逐位元組比）。
+
+| 用到路徑的地方 | 用的 Engine 函式 | 現在的程式（拿掉） |
+|---|---|---|
+| **宿主路徑進來（唯一一處）**：開檔、另存、選武器檔時作者給的檔（對話框或命令列） | **E2**（`IsNativePathWithin` 抽出的共用解析，回傳根下的相對名字；`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`，形以 T3 push 的為準），再過 `IsRelativeContentPath` | `NormalPath`、`ItemDatabase.cpp` 的 `IsAbsolute` |
+| 讀：文件裡的 `weapon` 換成內容路徑（`parentPath`＝文件的內容路徑） | `ResolveReferencePath` | `ResolveReference`、`CheckReference`（`ItemDocument.cpp:78` 的呼叫也拿掉） |
+| 寫：內容路徑換成文件裡的 `weapon` | **E1** `ReferencePathTo` | `ReferenceTo` |
+| 讀寫檔、查檔在不在（`MissingFile`） | `JoinContentRoot` | 直接用宿主路徑 |
+| 判斷是不是同一個檔（未存標記、undo 的比較） | 比內容路徑（逐位元組） | 比 `NormalPath` 的結果 |
+
+- **`References` 留下的**只有格式知識與內容根的取得，不是路徑演算法：`WithWeapons`（把每筆紀錄的 `weapon` 交給 `ResolveReferencePath`／E1，錯誤加上紀錄 id 與欄位名；「哪些欄位是路徑」是中間文件格式的知識，owner 是本工具，P11）；把作者給的宿主路徑交 E2＋`IsRelativeContentPath`、失敗時說明的一個入口函式（只組合 Engine 的兩個呼叫）。`Split`、`Append`、`Join`、`SameName`、`MadeAbsolute`、`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath` 全刪。
+- `gyo_item_editor_core` 連 Engine 的 asset 與 io 函式庫（AssetBuilder 已這樣用；工具依賴 Engine 不違反層方向，AGENTS §1.3）。
+
+### 17.2 內容根由外面給
+
+照 audio_editor（`tools/audio_editor/src/Operations.cpp:127`、`src/Editor.cpp:130`、`:190-191`）與 T3 修訂 5：**不往上找 `content.json`**。
+
+- **CLI**：`info`、`roundtrip`、`set`、`add`、`remove`（`item.file_*`）加必填參數 `--content <內容根>`；和 AssetBuilder 的 `--content` 是同一個資料夾。
+- **視窗**：「File」選單加「Content root...」（資料夾對話框）；啟動時也收 `--content`。換內容根等於關掉目前的資料庫（未存時先問，同關窗；卡片判 IR-4：內容路徑只在同一個根下有意義，留著舊資料庫換根會讓 `weapon` 指到別處）。
+- 操作表加 `item.content_root`（GUI 與測試用，`path` 必填）；`item.open`、`item.save`（給 `path` 時）、`item.set` 的 `weapon` 在沒有內容根時拒絕。
+- **沒有內容根，或檔不在內容根底下：開檔、選武器檔、存檔都拒絕並說明**（`InvalidReference`）。名字不是內容路徑的（含 `:`、`\`、控制字元；macOS、Linux 上存在得了）也拒絕。
+- **`item.set` 的 `weapon` 值改成宿主路徑**（對話框給的、或命令列相對於工作資料夾的檔），照 T3 `model.set_sound` 的 `sound` 參數。原本相對路徑當「相對於文件」、絕對路徑當宿主路徑，要靠 `IsAbsolute` 分辨，那是工具自寫的路徑規則；改成只收宿主路徑，進來的地方只剩一處。新資料庫還沒有檔時也能選武器（內容路徑只要有根）。
+- 視窗顯示 `weapon`：有檔時顯示 E1 寫出的引用（文件裡的樣子），沒有檔時顯示內容路徑。
+
+### 17.3 格式的變更（`gyo.item_db` 的 `weapon`）
+
+左：修訂 2／S6（T3 修訂 4 (c)）；右：修訂 3（Engine `ResolveReferencePath`）。`version` 不升：S6 的規則沒有出貨的文件（#502、AssetBuilder 都未合併）。
+
+| 變化 | 寫法的例子（文件在 `items/items.item_db.json`） |
+|---|---|
+| **拒 → 收** | `./x.json`、`../weapons/./a.json`（`.` 去掉）；`../weapons/x/../a.json`、`../x/../weapons/a.json`（`..` 退一段） |
+| **收 → 拒** | 含 `:` 的：`../weapons/a:b.json`（S6 只把第二個字元是 `:` 的當磁碟代號；F-10 記的那件）；含控制字元（0x00–0x1F）的；`..` 超過**內容根**的：`../../outside.json`（S6 只查到磁碟的根） |
+| **收 → 拒** | 解析成內容根本身的：`..`（S6 收、解析成內容根資料夾，之後當「檔不在」標出；Engine 解析成空，拒） |
+| **不變（都拒）** | 空字串、以 `/` 開頭、含 `\`、有空段（`a//b`、結尾 `/`）、`C:/…` |
+| **寫出的形式不變** | 開頭的 `..` 加名字（現在由 E1 算），例 `../weapons/nailer_v2/weapon.json` |
+| **存檔新拒絕的** | 文件或武器檔在內容根外；名字不是內容路徑的檔 |
+
+- 同一個檔現在可以有幾種寫法（`../weapons/a.json` 與 `../weapons/./a.json`）。工具開檔時就解析成內容路徑，存檔一律寫 E1 的最短形，所以 `roundtrip` 對非最短形的手寫檔報「寫回不同」（退出碼 4），這是預期的（照第 16.2 節排版手寫的檔仍逐位元組相同）。
+- 第 16.4 節表的路徑一列改成：「`weapon` 由 `ResolveReferencePath` 解析（`parentPath`＝文件的內容路徑）｜✔（開檔與存檔時）｜✔（同一個函式、同一個 `parentPath`；內容根＝`--content`）」。AssetBuilder 讀中間文件時用同一個函式（F-8 抄過去時一起帶）。
+
+### 17.4 判定、測試、突變
+
+- **判定**：IE-1′～IE-5′ 不變，fixture 與測試放在一個內容根底下；加 **IE-7″**：開檔、另存、選武器檔，檔在內容根外或名字不是內容路徑時拒絕，檔案位元組不變；文件放在內容根下不同層，`weapon` 都照文件的內容路徑解析與寫出。
+- **測試**：`tests/item_editor/fixtures/shipped/` 已是內容根的形（`items/`、`weapons/`），當內容根用；CLI 測試、打包驗收 `build/acceptance/item_editor/checks.json` 加 `--content`；GUI 測試先設內容根。只解析文字的 `DocumentTests` 不受影響。路徑寫法本身的逐例測試在 Engine（`ContentPath`、E1、E2 的測試屬 T3／#501），工具不重測。
+- **突變**（`tests/item_editor/mutations.json`，D184 範圍 A）：
+  - **拿掉 6 個**（判斷搬到 Engine、程式刪掉）：`item-db-path-absolute`、`item-db-path-backslash`、`item-db-path-dot-kept`、`item-db-path-inner-up-kept`、`item-db-path-above-root`、`item-db-path-not-normal`。
+  - **改寫 2 個**（find 換到新程式）：`item-db-weapon-relative-to-cwd` → 解析時 `parentPath` 用錯（給內容根而不是文件的內容路徑）；`item-db-missing-not-refreshed` 照舊判斷、find 換位置。
+  - **新加 4 個**（工具自己的判斷）：`item-db-outside-root-accepted`（入口不擋根外的檔）、`item-db-host-name-accepted`（入口不過 `IsRelativeContentPath`）、`item-db-weapon-written-from-root`（存檔寫內容路徑而不是 E1）、`item-db-missing-not-joined`（查檔在不在時不接內容根）。
+  - **不變 8 個**：`item-db-version`、`-unknown-field-kept`、`-id-duplicate`、`-color-range`、`-roundtrip-layout-accepted`、`-missing-weapon-refused`、`-undo-short`、`-write-other-file`（測試換成內容根下的 fixture，find 不變也重跑）。
+  - 計 14 個，本機全跑。拿掉的 6 個與改寫的 2 個照「改判定的檢證」五點寫進 dev_log。
+  - **Linux 完整重跑**（合併前）：照 `run_mutations.py` 的範圍判斷；merge T3 的 E1／E2 後，Engine 的 `ContentPath`、`NativeFileSystem` 若有突變的 find 落在 diff 內也會選入，條數到時算出，**開跑前先問主會話**（條數、段數、資源）。
+- **重跑**：L1、打包（`package` label）、Linux 完整重跑都在修正後重跑；合併前核准頁第 2、3 節連改好的程式重看。審查：設計審查與純淨 Code Review（Opus／high，同 2b）只看修訂 3 的 diff。
+
+### 17.5 拆步、估時、停止條件
+
+```text
+v8-arch-gyo2-item-editor 修訂 3（同一個 PR，#502；在 #501 之後合併）
+├─ S7-base 接基礎 ······ fetch＋merge T3 的 E1／E2 commit（主會話轉 hash）＋origin/gyo2 ············ Opus／high
+├─ S7 路徑改寫 ········· 內容根、入口、讀寫改用 Engine、References 刪路徑演算法、CLI／操作表／視窗 ··· Opus／high
+├─ S8 測試與突變 ······· fixture 當內容根、CLI 與 GUI 測試、打包驗收、突變 6 刪 2 改 4 加 ············ Opus／high
+└─ S9 審查與重驗 ······· 兩份審查（diff）、L1、打包、Linux 完整重跑、合併前核准頁重寫 ················ Opus／high
+```
+
+| 步 | 估時 |
+|---|---|
+| S7-base | 0.5 h |
+| S7 | 3～4 h |
+| S8 | 2～3 h |
+| S9 | 3～4 h（含等 CI 與 Linux） |
+| **修訂 3 計** | **8.5～11.5 h** |
+| **卡片總計** | 修訂 2 的 26～34 h ＋ 修訂 3 ＝ **34.5～45.5 h**（中間值 40 h）；實際牆鐘至今約 10 h（12-12 15:06～12-13 01:00，含等 CI） |
+
+- **停止條件**：卡片總計超過 **60 h**（中間值的 1.5 倍）或單一問題超過 2 小時；E1／E2 以外還要改 Engine 的公開介面 → 停、回報（同 T3 第 8 節）；T3 調整後的 E2 形狀讓第 17.1 節的入口不成立（例如不回傳根下的名字）→ 停、回報；merge T3 的 commit 有衝突且不在 item_editor 的檔案 → 停、回報。
+- **上段／下段：上段**。根據：資料形式（中間文件 `weapon` 收與拒的寫法改變）、用到 Engine 新公開介面。
+- **模型／檔位**：實作者、設計審查、純淨 Code Review 都是 Opus／high（2b）；純淨 Code Review 報告寫明和實作者同模型。
+- **先後**：基礎（E1、E2）在 #501；T3 改好 E2、push 後，主會話轉 commit hash，S7-base 才開始。**#502 在 #501 之後合併。**
+
+### 17.6 待開卡清單的變動
+
+| # | 變動 |
+|---|---|
+| F-10 | **不做了**（修訂 3）：路徑由 Engine 提供，兩個工具都不留自己的路徑演算法，沒有「工具共用路徑函式庫」要抽。原本一起列的 `FileAccess`（讀寫、原子替換、stamp）與視窗的 `InputString` 兩份重複，不在這次的指示內；是否另立一項交主會話判（第 17.7 節） |
+| F-8 | 補：AssetBuilder 讀中間文件的 `weapon` 用 `ResolveReferencePath`，`parentPath`＝文件的內容路徑（第 17.3 節） |
+
+### 17.7 交主會話判的
+
+1. **`FileAccess` 與 `InputString` 的重複**：原 F-10 的後半，不是路徑演算法。留在兩個工具各一份（等第三個工具再抽），或另開一項待開卡？卡片推薦：另立一列待開卡，觸發「第三個工具要用時」，不在本卡做。
+2. **`item.set` 的 `weapon` 改收宿主路徑**（第 17.2 節）：CLI 的寫法變了（原本相對路徑相對於文件）。照 T3 `model.set_sound` 對齊；若要保留「相對於文件」的寫法，進來的地方會變兩處。

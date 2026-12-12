@@ -219,3 +219,9 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - L1：run 48977056280（手動 dispatch），三平台成功，CI gate 成功。第一次 `gh run watch` 因網路逾時（`read: operation timed out`）結束，不是 CI 失敗，重新 watch 同一個 run。
 - 打包：PR 貼 `package` label，run 48977131065 全部 job 成功。toolchain 三平台（linux-x64、windows-x64、macos-arm64）的包都裝了 `gyo_item_editor`，驗收 `item_editor.help`／`info`／`roundtrip` 退出碼 0，`roundtrip` 逐位元組相同（Windows 也是：`.gitattributes` 讓取出不轉 CRLF）。
 - 合併前核准頁：`docs/architecture/target/v2/item-editor-merge-approval.zh-Hant.md`。
+
+## 修訂 3：路徑全交 Engine（12-13，宣告第 17 節，待動工前核准）
+
+- 12-13 使用者推翻 T3 修訂 4 (c) 的路徑規則（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`），再定工具不留自己的路徑演算法（`-1213-tools-paths-engine-only`）與 Engine 新介面 E1、E2 的形（`-1213-t3-rev5-e1-e2`）。主會話轉來對齊規格，本卡照 T3 修訂 5 寫宣告修訂 3。
+- 合併前核准頁先標暫停（`a0d341386`）；這次改成 F-10 不做、指向修訂 3。
+- 只改文件；程式等動工前核准與 T3 的 E1／E2 commit。
