@@ -128,3 +128,33 @@ S2 與 S3 改的是同一組檔案（`Replication.hpp`、`Replication.cpp`），
   - 本批改動讓 2 個既有突變的 find 對不上，find 改成現在的程式，replace 的意思不變：`pvp-hit-direction-not-drawn`（`HitDirection` 改收方向的清單）、`pvp-kill-any-attacker`（改讀 `Last()`）。
 - `Clear` 的操作補上 `Hit{}`（`-Wmissing-field-initializers` 警告）。
 - 驗證：全建置無警告；`ctest -R 'object_fps_pvp|pvp'` 19 個群組全過（Mac Intel）。
+
+## S6 文件
+
+- `net.zh-Hant.md`：
+  - 第 8 節加〈元件內差分〉小節：作者介面、直接寫、選形式、確認、Client、讀不完不確認、K3、斷層、協議 hash、不變式、量、第一個使用者、守衛。
+  - RC 表加 RC-NT15～19。Q2＝A，所以沒有 RC-NT20。
+  - 頁首的更新紀錄加一筆。
+  - 都標「實作，最終文字在合併前核准定稿」。
+- `rebuild-batch-plan.zh-Hant.md`：
+  - 機制樹的同步差分那一行、〈後續小事〉的「Engine 的同步差分機制」那一列：寫上核准與 PR #499。
+  - 照宣告第 4.11a 節：「net 結構更新帶全部複製元件」寫回查證結果，觸發條件寫成檔名；「網路複製的外來編號」標已完成（net D-4）。
+  - 「`Handshake.cpp:95` 自己轉 hex」那一列不碰（本批不動）。
+
+## 待開卡清單
+
+（批次表〈後續的觸發與開卡〉第 1 項，2026-12-12 起）
+
+| 項目 | 觸發條件 | 備註 |
+|---|---|---|
+| 伺服器換 World 而 Client 不換時：(1) 舊 World 的實體留在 Client；(2) 換代那一幀有 1～2 個實體「`written` 記新世代的 tick，World 裡還是舊值」（S4 的「觀察到的既有行為」；整份複製也一樣，不是本批造成） | #499 合併後 | 可能併入「World 世代接收端閘門」卡（主會話 2026-12-12 回覆 S4 時指出），主會話核准時對照那張卡的 brief 判斷。程式在 `engine/modules/net/src/Replication.cpp` 的世代處理 |
+
+## 收尾
+
+- 估時 44 h，到 S6 為止在估時內；未碰停止條件。
+- 還沒做：
+  - L1 三平台（draft PR 要手動 dispatch）；
+  - 純淨 Code Review（Fable／high，只給 git 範圍）；
+  - 改判定的檢證者（Opus／high）；
+  - Linux 主機上突變的完整重跑（`docker --context gyo-linux`）；
+  - 更新 PR 本文。
