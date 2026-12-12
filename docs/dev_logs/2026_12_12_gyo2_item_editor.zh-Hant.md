@@ -69,3 +69,33 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 
 - 本機（同 S1 的設定）：doctest 31 案、496 條全過。
 - catalog 部分沒做（等 Q-T3）。
+
+## S2 讀回測試與重排出貨檔
+
+### 做了什麼
+
+- `tests/item_editor/AlignmentTests.cpp`（target `gyo_item_editor_alignment_tests`，ctest `gyo_item_editor.alignment`）：
+  - 只在 `object_fps_pvp` 在 `GYO_ACTIVE_GAMES` 時建；連 `object_fps_pvp_logic`（`ParseItem`、`ParseItemLook`、`ParseItemList`、`LineWithTwoTexts`）。工具本體不連遊戲。
+  - 出貨 5 檔：工具讀出的欄位＝遊戲讀出的；工具寫回後遊戲讀到的和原檔 `==`。
+  - 逐欄改（IE-7 (a)）：5 檔 × 9 欄，加上一次拿掉全部選用欄位；遊戲讀到的就是工具的值（數字以 float 比）。違反紀錄內條件的組合跳過，由下一案檢查。
+  - 收／拒一致（IE-7 (b)）：72 個記錄（每欄的邊界兩側與格式錯誤），工具「讀得進且 `CheckRecord` 沒問題」⇔ 遊戲「`ParseItem` 與 `ParseItemLook` 都收」；收 13、拒 59 也寫成判定，避免整組只剩一邊。跨欄位條件 7 組（收 3）。
+  - line id 兩種文字：工具的 `Check` 與遊戲的 `LineWithTwoTexts` 一致（同文字不算、不同文字算）。
+  - 工具寫的 `items.json`：遊戲的 `ParseItemList` 讀得進、順序就是工具的；每一筆遊戲都讀得進。
+- 重排出貨檔（宣告第 4 節、IE-6）：
+  - 用暫存的小程式（連 `gyo_item_editor_core` 與遊戲的 logic）把 `assets/object_fps_pvp/items/*/item.json` 5 檔用 `WriteItem` 寫一次；每檔寫之前比對遊戲的讀法前後 `==`。程式與輸出在 `build/evidence/v8-arch-gyo2-item-editor/`（`reformat.cpp`、`reformat.log`）。
+  - 規則 digest 對讀出的值算（`world/ContentHash.cpp:74`、`:269-273`），重排不改 digest；沒有突變以出貨檔的文字當目標。
+  - `tests/item_editor/fixtures` 保留舊排版（`4f2596fcd` 的複製），測的正好是「讀舊排版」。
+
+### 驗證
+
+- 本機（Intel macOS，`-DGYO_TOOLS=item_editor -DGYO_TOOL_VARIANT=cli -DGYO_GAMES=object_fps_pvp -DGYO_TEST_PROFILE=core -DBUILD_TESTING=ON`）：
+  - `gyo_item_editor_alignment_tests` 6 案、1194 條全過；`gyo_item_editor_tests` 31 案、496 條全過。
+  - 重排後遊戲的 `gyo_object_fps_pvp_logic_tests` 129 案全過；`naming.guard`、`plugin_boundary.guard`、`cmake.ToolRegistry`、`cmake.ProjectComposition` 過。
+  - 對齊測試抓得到不一致（手動暫時改，跑完還原）：名稱上限改成 127 → 1 處紅；`ground.size` 允許 0 → 2 處紅。
+- 中途：收／拒的計數判定第一版寫成收 22、拒 52，是我數錯；逐條數過是收 13、拒 59，改成正確的數。
+
+## 停下（S2 之後）
+
+- 12-12 S2 做完時 #497（shell 命令層）仍是 draft（OPEN）。照宣告第 9 節停下，回報主會話。
+- 已做：S1、S1′（catalog 以外）、S2。等的：#497 合併（S3 起）、Q-T3 定案與搬移合併（S1′ 的 catalog）。
+- 突變、L1 還沒跑。

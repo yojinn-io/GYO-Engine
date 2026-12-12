@@ -1,11 +1,16 @@
-{ "version": 4, "id": "pack_basic", "name": { "line": "item.pack_basic.name", "text": "バックパック" },
+{
+  "version": 4,
+  "id": "pack_basic",
+  "name": {"line":"item.pack_basic.name","text":"バックパック"},
   "slots": ["backpack"],
   "container": [
-    { "name": "pack_1", "kind": "pack" },
-    { "name": "pack_2", "kind": "pack" },
-    { "name": "pack_3", "kind": "pack" },
-    { "name": "pack_4", "kind": "pack" },
-    { "name": "pack_5", "kind": "pack" },
-    { "name": "pack_6", "kind": "pack" }
+    {"name":"pack_1","kind":"pack"},
+    {"name":"pack_2","kind":"pack"},
+    {"name":"pack_3","kind":"pack"},
+    {"name":"pack_4","kind":"pack"},
+    {"name":"pack_5","kind":"pack"},
+    {"name":"pack_6","kind":"pack"}
   ],
-  "ground": { "size": [0.4, 0.5, 0.25] }, "look": { "color": [0.3, 0.35, 0.25] } }
+  "ground": {"size":[0.4,0.5,0.25]},
+  "look": {"color":[0.3,0.35,0.25]}
+}

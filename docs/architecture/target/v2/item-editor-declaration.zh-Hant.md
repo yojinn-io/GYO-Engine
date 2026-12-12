@@ -21,8 +21,8 @@
 | 宣告 | 修訂 1，等動工前核准 | 12-12 照主會話追加的 brief 加第 15 節「待開卡清單」；12-12 使用者定範圍＝整份物品紀錄（修訂 1，第 3 節）；12-12 使用者定 Q1′＝A（能新增、刪除紀錄）、Q2＝A（對齊測試連遊戲的讀法）；沒有待定的題（估 35～47 h，超過 62 h 停）。**2026-12-12 動工前核准**（使用者本人，本卡會話，原話「核准動工」；基底 `f1472aded` 之後的 `075adcbdc`） |
 | S1 | 完成（12-12） | `ItemRecord`（欄位表、限制、讀寫）、`ItemDatabase`（開、改、清單加刪排序、undo、整批檢查、只寫改過的檔）；單元測試 25 案；dev_log `2026_12_12_gyo2_item_editor` |
 | S1′ | catalog 以外完成（12-12） | `AddItem`（複製一筆或最小的一筆）、`RemoveItem`、存檔時寫新檔與 `items.json`、刪檔；undo 改成整個狀態的快照（memento）。catalog 部分等 Q-T3 定案、搬移合併（主會話已併進 Q-T3）。刪除不列引用者（卡片判，F-7） |
-| S2 | 待做 | 讀回測試（Q2＝A）；重排 5 個出貨檔 |
-| S3 | 等 #497 合併 | S2 做完時 #497 還沒合併就停下回報 |
+| S2 | 完成（12-12） | 讀回測試 `gyo_item_editor.alignment`（只在選了 `object_fps_pvp` 時建，連 `object_fps_pvp_logic`）6 案；5 個出貨檔用工具重排一次，遊戲的 `ParseItem`／`ParseItemLook` 前後 `==`（證據 `build/evidence/v8-arch-gyo2-item-editor/reformat.log`） |
+| S3 | **停：等 #497 合併** | 12-12 S2 做完時 #497 仍是 draft（OPEN）。照第 9 節停下，回報主會話 |
 
 ---
 
