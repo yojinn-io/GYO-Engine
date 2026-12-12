@@ -416,6 +416,18 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude
 - 第 5 節：開待開卡「物品套用 executor 重構」（#2、#4、#5，併入 #7、#9、#10、#13、#14、#15），觸發是 #506 合併後；#5 等研究卡 local_83da49c2。登記在 feature-lines.zh-Hant.md 背包線的「待開卡：物品套用 executor 重構」一列，宣告第 10.4 節引用。
 - 第 4 節第 2 列補前提：自動拔出只在空手（slot 0、不在換武器中）時發生；本 dev_log B4 那段、宣告第 7.1 節修訂 3 也一起補。
 
+### 完整突變（範圍 A，2026-12-13）
+
+- plan 在新的 HEAD 重做：`ifr-bfacb9ff5`，`ffed5c8c2..bfacb9ff5` 的 508 條（`bfacb9ff5` 只多了文件，條數和 `ifr-2f94a7c1b` 相同；舊的 plan 沒有跑）。
+- **用了包裝程式**：`container_run.py start` 沒有資源上限的參數，照 `docker info` 吃滿整台主機（16 CPU／30.6 GiB）。主會話要留餘裕給並行的卡（這次 AssetBuilder 卡 4 CPU／8 GiB 一起跑），所以照 #498 的做法寫了包裝程式：import `container_run`，把 `docker info` 的回答換成最多 12 CPU／24 GiB，`wait` 加 `GYO_WAIT_HOURS` 上限（6 h，超過就停掉所有段）。送進容器的工具是 repo 原本的檔案。`classify` 也經它跑。包裝程式的副本在證據目錄 `limited_container_run.py`。
+- 資源：seed 建置 10 個 job；5 段，每段 `--cpus 2.0 --memory 4g`，`--network none`。seed 後磁碟剩 87.9 GiB。
+- 時間：01:17 開跑，04:12 全部結束（約 2.9 h）。每 10 分鐘完成 21～43 條，沒有 OOM，並行時也沒有明顯變慢。
+- 結果：VALID，507 killed、1 `wrong_failure`（`fc-pickup-info-without-action`，焦點卡的突變，目標 `GroundView.cpp`）。
+  - classify：單獨在 head 重跑是 `wrong_failure`，單獨在 base `ffed5c8c2` 重跑也是 `wrong_failure` → 類別 `base`，gyo2 上原本就這樣，不是本卡帶進的。
+  - Mac 本機重現（套用突變、只跑 `client: without the interface*`）：兩個 CHECK 失敗，輸出含 `[pvp-focus-card-no-lines]`，照 `run_mutations` 的判法會算 killed（`fc_pickup_mac_repro.log`）。Linux 上的輸出沒有留下，為什麼對不上 `expect` 未確認。
+- `clean` 後主機上沒有 `gyo-mut-ifr-` 的容器與 volume；兩個已停的容器（`gyo-perf-hud-restyle`、`ollama`）沒有碰。
+- 證據：主 checkout `build/evidence/ifr-bfacb9ff5/`。
+
 ## 下一步
 
-主會話通知輪到本卡時，`container_run.py start` → `wait` → `collect`（有沒 killed 的再 `classify`）→ `clean`，結果填進核准頁第 1 節，再交主會話。
+等使用者核准並說「合併」，由主會話合併。`fc-pickup-info-without-action` 在 Linux 上的 `wrong_failure` 是 gyo2 原本就有的，交主會話決定由誰查。

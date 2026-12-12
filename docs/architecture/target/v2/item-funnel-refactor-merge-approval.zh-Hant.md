@@ -16,7 +16,7 @@
 | 核心 PvP 改前改後（宣告第 7.1 節） | B1～B6 每批結束時，一般輸出都和 B0 逐位元組相同。`--report --check`：B1～B3 和 B0 相同；B4 多了 `message WeaponTaken` 一行（已接受，第 2 節）；B4 之後都和 `core_b4_report_accepted.txt` 相同。protocol hash 全程不變（`9b164f167dd51f9c`） | 主 checkout `build/evidence/gyo2-item-funnel-refactor/core_b*.txt` |
 | 本機全量 ctest（macOS x86_64，`-L "cpu\|shader" -j4`） | 每批 318/318（B6 修正後 318/318） | 同上 `b*_ctest.log` |
 | 相關突變（D184，本機） | B1 41/41、B2 69/69、B3 48/48、B4 42/42、B5 23/23、B6 12/12 killed（B2、B4 的第一輪各有 2 條沒 killed，處理見 dev_log） | 同上 `b*_mutations.log` |
-| 完整突變重跑（範圍 A，Linux 主機 `docker --context gyo-linux`） | `ffed5c8c2..2f94a7c1b` 的 508 條，plan 已做（`ifr-2f94a7c1b`）。主機排隊中（#499 → #498 → 本卡），輪到時再跑（待填） | 主 checkout `build/evidence/ifr-2f94a7c1b/` |
+| 完整突變重跑（範圍 A，Linux 主機 `docker --context gyo-linux`） | `ifr-bfacb9ff5`（`ffed5c8c2..bfacb9ff5`，508 條，5 段），VALID：507 killed、1 `wrong_failure`。那 1 條是 `fc-pickup-info-without-action`（焦點卡的突變），classify 判為 `base`：在 gyo2 的 base 單獨跑也是 `wrong_failure`，不是本卡帶進的。Mac 本機重現時 `[pvp-focus-card-no-lines]` 有出現（會算 killed），Linux 上為什麼對不上未確認 | 主 checkout `build/evidence/ifr-bfacb9ff5/`（`summary.txt`、`classification.txt`、`fc_pickup_mac_repro.log`） |
 | L1 三平台 | run 48959141176（`2f94a7c1b`，手動 dispatch）：linux-x64、windows-x64、macos-arm64 與 CI gate 全部通過 | GitHub Actions |
 | 設計審查 1（B3 後）、2（B5 後），Opus／high | 沒有 blocker。設計審查 2 的 should 是第 4 節第 1 列 | dev_log B3、B5 |
 | 純淨 Code Review（Opus 5.5／high，`pure-code-reviewer`，只給 git 範圍，**和實作者同模型**，宣告第 9.3 節核准） | 沒有正確性錯誤。16 項中本批照改 #1、#3、#6、#11、#16（部分）；#12 查過不成立；其他見第 5 節 | dev_log B6 |
