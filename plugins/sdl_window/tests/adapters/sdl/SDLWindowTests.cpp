@@ -260,18 +260,12 @@ TEST_CASE("sdl_window: MouseMotion in the device's units or in logical pixels") 
 
 TEST_CASE("sdl_window: the input method's positions become bytes of the composition") {
     using Adapter::EditingByteOffset;
-    using Adapter::EditingUnit;
-    // が is 3 bytes, a 1, U+1F600 4 (two UTF-16 units).
+    // が is 3 bytes, a 1, U+1F600 4: one code point each.
     const std::string_view text = "\xE3\x81\x8C" "a" "\xF0\x9F\x98\x80" "b";
-    CHECK_MESSAGE(EditingByteOffset(text, 2, EditingUnit::CodePoint) == 4, "[sw-ime-codepoints]");
-    CHECK(EditingByteOffset(text, 3, EditingUnit::CodePoint) == 8);
-    CHECK_MESSAGE(EditingByteOffset(text, 4, EditingUnit::Utf16) == 8, "[sw-ime-utf16]");
-    CHECK_MESSAGE(EditingByteOffset(text, 3, EditingUnit::Utf16) == 4, "[sw-ime-utf16-inside] inside a pair: rounds down");
-    CHECK(EditingByteOffset(text, 99, EditingUnit::CodePoint) == static_cast<std::int32_t>(text.size()));
-    CHECK_MESSAGE(EditingByteOffset(text, -1, EditingUnit::CodePoint) == -1, "[sw-ime-not-given]");
-    CHECK_MESSAGE(Adapter::EditingUnitOf("windows") == EditingUnit::Utf16, "[sw-ime-unit-windows]");
-    CHECK(Adapter::EditingUnitOf("cocoa") == EditingUnit::CodePoint);
-    CHECK(Adapter::EditingUnitOf(nullptr) == EditingUnit::CodePoint);
+    CHECK_MESSAGE(EditingByteOffset(text, 2) == 4, "[sw-ime-codepoints]");
+    CHECK_MESSAGE(EditingByteOffset(text, 3) == 8, "[sw-ime-codepoints] U+1F600 is one code point");
+    CHECK(EditingByteOffset(text, 99) == static_cast<std::int32_t>(text.size()));
+    CHECK_MESSAGE(EditingByteOffset(text, -1) == -1, "[sw-ime-not-given]");
 }
 
 TEST_CASE("sdl_window: a text editing event becomes a TextComposition in bytes") {
@@ -466,17 +460,29 @@ TEST_CASE("sdl_window: the requests reach SDL a frame later, only when they chan
     Frame(*p);
     ResMut<I::TextInputRequest>(*p).enabled = true;
     ResMut<W::WindowRequest>(*p).title = std::string("renamed");
-    ResMut<W::WindowRequest>(*p).resizable = false;
     Frame(*p);
     SDL_Window* window = WindowOf(*p);
     CHECK_MESSAGE(SDL_TextInputActive(window), "[sw-request-text-input] the text input request starts SDL's text input");
     CHECK_MESSAGE(std::string(SDL_GetWindowTitle(window)) == "renamed", "[sw-request-title] the title request");
-    // SDL's dummy driver has no SetWindowResizable (SDL_video.c:3126 keeps the flag): the resizable request cannot be
-    // seen here; the window made not resizable is checked below.
+    // No resizable request here: SDL's dummy driver has no SetWindowResizable, and SDL refuses the call as unsupported
+    // (SDL_video.c:3137-3143); the window made not resizable is checked below.
     ResMut<I::TextInputRequest>(*p).enabled = false;
     Frame(*p);
     CHECK_MESSAGE(!SDL_TextInputActive(window), "[sw-request-text-input-off] and stops it");
-    CHECK_MESSAGE(PumpOf(*p).RefusedRequests() == 0, "[sw-request-none-refused] SDL refused nothing");
+    CHECK_MESSAGE(PumpOf(*p).RefusedRequests() == 0, "[sw-request-none-refused] SDL refused nothing; the last: " << PumpOf(*p).LastRefusal());
+}
+
+TEST_CASE("sdl_window: a request SDL refuses is counted and told, and tried again the next frame") {
+    // SDL's dummy driver has no SetWindowResizable: SDL refuses the call as unsupported (SDL_video.c:3137-3143).
+    auto p = Make();
+    Frame(*p);
+    REQUIRE(PumpOf(*p).RefusedRequests() == 0);
+    ResMut<W::WindowRequest>(*p).resizable = false;
+    Frame(*p);
+    CHECK_MESSAGE(PumpOf(*p).RefusedRequests() == 1, "[sw-request-refused-counted] " << PumpOf(*p).RefusedRequests());
+    CHECK_MESSAGE(!PumpOf(*p).LastRefusal().empty(), "[sw-request-refused-told] SDL's text is kept");
+    Frame(*p);
+    CHECK_MESSAGE(PumpOf(*p).RefusedRequests() == 2, "[sw-request-refused-retried] nothing was applied, so it is asked again");
 }
 
 TEST_CASE("sdl_window: a window that cannot be made is the startup error SDL-E1") {
