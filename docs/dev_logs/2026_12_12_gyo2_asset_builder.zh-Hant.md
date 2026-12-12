@@ -132,7 +132,8 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - `gyo_asset_builder.alignment`（只有 Windows）：runner 的 Git `core.autocrlf=true`，出貨檔與 fixture checkout 成 CRLF，(b) 表的置換字串含 `\n`，找不到（`TestSupport.hpp:67`）。測試要改寫的文字先轉成 LF（`Lf`；JSON 的意思不變）。本機把四個檔暫時轉成 CRLF 跑過，過了，檔已還原。
   - 兩處都只改測試，判定不變。
 - 第二次（`a248cf5c3`，[run 48987269175](https://github.com/yojinn-io/GYO-Engine/actions/runs/48987269175)）：三平台全過，CI gate success。
-- 第三次（修訂 3 之後）：（待補）
+- 第三次（`5c839d913`，修訂 3 之後，[run 48994795601](https://github.com/yojinn-io/GYO-Engine/actions/runs/48994795601)）：跑到一半時修訂 4 推上去、重新 dispatch，同一個 ref 的手動 run 互相取代，這次被取消，沒有結果。
+- 第四次（修訂 4 之後）：（待補）
 
 ## Linux 完整重跑（D184）
 
@@ -152,4 +153,12 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - 本機：`ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過。突變：本機重跑 `find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp` 的 15 個（含新的），15／15 killed（`mutations-round5-content-path.log`）。
 - 同日主會話再轉來 T3 修訂 5（待核准）：`(model, clip)` 不重複要比解析後的路徑（`ModelEvents.cpp:206-207` 比的是寫出的字串）。照指示先不改程式，記在合併前核准頁第 6 節，等核准。
 - Linux 完整重跑：`a248cf5c3` 那次已被修訂 3（與之後的修訂 5）取代，不當合併的依據；主會話定在修訂 5 改完後的最後 HEAD 再跑一次，開跑前先問主會話排主機。
+
+## 修訂 4：對齊 T3 修訂 5（2026-12-13）
+
+- 主會話先通知 T3 修訂 5 已核准、隨即撤回（主會話自行核准，判錯，要由使用者定）；那時程式已改、突變在跑，照指示停下、不 commit 不 push。使用者核准後恢復（HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`，gyo2 `c938a6cda`；使用者在 side chat `local_803dafa4` 說「可以。」），動工。
+- `(model, clip)` 不重複的判定由 `ReadDocument` 移到 `Convert`：`model` 經 `ConvertInput::Path` 解析後比，`clip` 比寫出的字串（宣告第 17 節）。
+- 改判定：`AB-5` 文件那組加子案例「同一個模型換一種寫法、同一個 clip」（收緊：原本收、現在拒）。既有的「同一字串列兩次」子案例不變（碼仍是 `InvalidDocument`，拒的位置由讀文件移到轉換）。
+- 突變：加 `tools-ab-clip-listed-twice`、`tools-ab-clip-listed-by-spelling`。本機重跑 `ModelEvents.cpp` 上的 12 個（含新的 2 個）：12／12 killed（`mutations-round6-rev5.log`）。
+- 本機：`ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過。
 

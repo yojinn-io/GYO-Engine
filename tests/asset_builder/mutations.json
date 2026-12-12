@@ -464,6 +464,34 @@
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: a path that names no registered file*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-clip-listed-by-spelling",
+   "what": "a model and clip are told apart by the model's path as written, so one file under two spellings is listed twice (T3 revision 5)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "tools-port-declaration 7.7.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        if (!listed.emplace(std::move(*file), clip.clip).second) {",
+   "replace": "        if (!listed.emplace(clip.model, clip.clip).second) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a document its converter does not read*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-clip-listed-twice",
+   "what": "a model and clip listed twice are both read (the later clip's events added to the same clip of the output)",
+   "guards": [
+    "asset-builder-declaration AB-5",
+    "tools-port-declaration 7.7.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "find": "        if (!listed.emplace(std::move(*file), clip.clip).second) {",
+   "replace": "        if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-5: a document its converter does not read*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
   }
  ]
 }

@@ -45,6 +45,7 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 
 - 中間文件的規則是 model_viewer 的（T3 `tools-port-declaration` 第 7.7.3、7.7.4 節），AssetBuilder 讀時同樣查，不符回 `InvalidDocument`。
 - 文件裡的路徑相對於文件，經 asset 的 `ResolveReferencePath` 解析，再到以讀到的 catalog 建的路徑索引（一次建好、所有 build 共用）找恰好一個項目；沒登記、兩個 id 都有這個檔、解析不了、型別不對（模型要 `model`、聲音要 `sound`）都回 `InvalidReference`，不猜。路徑合不合法只由 asset 的 `ContentPath` 判斷（宣告修訂 3），AssetBuilder 不另寫路徑規則；`preview_mesh` 也經同一個解析（不讀檔）。
+- 同一份文件裡 `(model, clip)` 只列一次：`model` 比解析後的內容路徑（同一個檔的不同寫法算同一個），`clip` 比寫出的字串；重複回 `InvalidDocument`（宣告修訂 4，對齊 T3 修訂 5）。
 - 模型照 catalog 項目的 `settings` 用 `FbxLoader` 讀；clip 要在模型裡，事件的秒數不可超過 clip 長度。聲音用 `WavLoader` 查格式。
 - 遊戲的規則（`GameRule`）：增益照 float 讀在 [0, 4]；`group` 必填，不補預設；`params.sound_settings` 那個檔有 `groups` 時，`group` 必須是它的鍵之一；沒有 `groups` 時不查鍵（遊戲那時跳過所有事件聲音並警告，不拒絕，`ClientWorld.cpp` 的讀法）；`sync_seconds` 照 float 讀要有限。`sound_settings` 必須是內容路徑。
 - 輸出的排版照出貨檔：頂層一個成員一行，一個事件、一個聲音一行；數字照中間文件的原文寫；空的寫成 `"clips": []`、`"events": {}`；`event_sounds` 的 `animation_events_asset_id` 是清單 `anim_events` 那個輸出的 id。

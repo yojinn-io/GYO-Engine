@@ -255,6 +255,12 @@ TEST_CASE("AB-5: a document its converter does not read is refused and nothing i
                      ",\n    { \"model\": \"../../models/bar.fbx\", \"clip\": \"" + fixture.clip +
                          "\", \"events\": [{ \"seconds\": 0.1, \"event\": \"x\" }] }\n  ],\n  \"sounds\"");
     }
+    SUBCASE("a model and clip listed twice, the model under another spelling") {
+        // Another spelling of models/bar.fbx as asset resolves it (ContentPath): one file, so one listing.
+        fixture.Edit(path, "\n  ],\n  \"sounds\"",
+                     ",\n    { \"model\": \"./../../models/bar.fbx\", \"clip\": \"" + fixture.clip +
+                         "\", \"events\": [{ \"seconds\": 0.1, \"event\": \"x\" }] }\n  ],\n  \"sounds\"");
+    }
     SUBCASE("a clip the model does not have") { fixture.Edit(path, "\"clip\": \"" + fixture.clip, "\"clip\": \"Run"); }
     SUBCASE("an event after the clip's end") { fixture.Edit(path, "\"seconds\": 0.50", "\"seconds\": 1.5"); }
     CHECK(Refusal(fixture).code == ErrorCode::InvalidDocument);

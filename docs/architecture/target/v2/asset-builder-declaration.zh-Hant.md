@@ -17,7 +17,7 @@
 | 步 | 狀態 | 備註 |
 |---|---|---|
 | 宣告 | **2026-12-12 動工前核准**（使用者本人在主會話：「AssetBuilder 照推薦，核准 AB-core 動工」，HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`，gyo2 `f7be99ae7`；核准的版本 `b0526e977`） | 初版 `9e0f33f13`；修訂 1 `c4f2b2869`（敵對式檢查 12 項，第 14 節）；Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D（第 11 節）；AB-core 估時 26～34 h，超過 45 h 停 |
-| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4（主會話 12-12 核過，合併前核准時一起確認）。第 7 步對齊測試（本機 2 案例過，臨時突變 3／3）與 AB-9（不選遊戲，本機過）完成。第 8 步設計審查（Opus／high，blocker 0）與純淨 Code Review（Fable／high，16 項）的處理完成（dev_log〈第 8 步〉；改判定 5 處；突變重跑 asset 33／33、audio 38／38 killed）。L1 第二次（`a248cf5c3`）三平台過。12-13 修訂 3（第 16 節：路徑只照 `ContentPath`）完成，相關突變 15／15。**停在這裡：等 T3 修訂 5 核准**（`(model, clip)` 改比解析後的路徑，[核准頁](asset-builder-merge-approval.zh-Hant.md)第 6 節）；之後改程式、在最後的 HEAD 跑 Linux 完整重跑（先問主會話排主機）與 L1，再交合併前核准 |
+| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4（主會話 12-12 核過，合併前核准時一起確認）。第 7 步對齊測試（本機 2 案例過，臨時突變 3／3）與 AB-9（不選遊戲，本機過）完成。第 8 步設計審查（Opus／high，blocker 0）與純淨 Code Review（Fable／high，16 項）的處理完成（dev_log〈第 8 步〉；改判定 5 處；突變重跑 asset 33／33、audio 38／38 killed）。L1 第二次（`a248cf5c3`）三平台過。12-13 修訂 3（第 16 節：路徑只照 `ContentPath`）完成，相關突變 15／15。12-13 T3 修訂 5 核准後做修訂 4（第 17 節：`(model, clip)` 比解析後的路徑）。下一步：L1、在最後的 HEAD 跑 Linux 完整重跑（先問主會話排主機），再交合併前核准（[核准頁](asset-builder-merge-approval.zh-Hant.md)） |
 
 ---
 
@@ -516,4 +516,16 @@ T3 宣告修訂 4 使用者核准（HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`
 | 突變 `tools-ab-document-path-form` | 撤除；加 `tools-ab-preview-mesh-unresolved` |
 
 查過的地方與結果寫在合併前核准頁第 2 節。
+
+## 17. 修訂 4：對齊 T3 修訂 5（2026-12-13）
+
+T3 修訂 5 使用者核准（主會話 2026-12-13 轉來，HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`，gyo2 `c938a6cda`；使用者在 side chat `local_803dafa4` 說「可以。」）。和 AssetBuilder 有關的只有一條：`clips[]` 的 `(model, clip)` 不重複，`model` 改比解析後的內容路徑，`clip` 照舊比寫出的字串。理由：修訂 3 之後路徑由 `ContentPath` 正規化，同一個檔可能有好幾種寫法，只比字串會漏掉。T3 新加的 E1、E2 和這裡無關（AssetBuilder 本來就只用 `ResolveReferencePath`）。
+
+| 之前 | 修訂 4 |
+|---|---|
+| `ReadDocument`（只有 JSON）比 `model` 寫出的字串 | 移到 `Convert`：`model` 經 `ConvertInput::Path` 解析後再比，重複 → `InvalidDocument`（碼不變）；在查登記之前比，所以沒登記的模型重複也是 `InvalidDocument` |
+| 守的測試只有同一字串的子案例 | `AB-5` 加子案例：同一個模型換一種寫法（`./../../models/bar.fbx`）、同一個 clip |
+| 沒有突變守這條 | 加 `tools-ab-clip-listed-twice`（重複照收）、`tools-ab-clip-listed-by-spelling`（退回比寫出的字串） |
+
+新子案例用 `./` 這種寫法，是因為 `ContentPath` 現在收它；T3 卡若改成拒絕 `./`，這個子案例要換一種 `ContentPath` 仍收的寫法（若沒有任何別的寫法，這條判定就只剩字串相同的情況）。
 

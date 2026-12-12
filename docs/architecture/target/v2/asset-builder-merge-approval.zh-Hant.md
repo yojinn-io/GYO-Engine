@@ -2,7 +2,7 @@
 
 更新：2026-12-12。**狀態：等使用者合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
 
-要你看的有五件，另有一件等 T3 修訂 5 核准（第 6 節）。
+要你看的有六件。
 
 ## 1. Design Invariants 與 Replacement Criteria 的最終文字（架構頁第 3、6 節）
 
@@ -72,18 +72,15 @@
 - `tests/audio_editor/mutations.json` 38 個：審查後撤 1 個（`audio-editor-failure-writes-status`：`Editor` 沒有訊息了），加 1 個（`export-path-kept-on-failure`）。
 - 結果：全量重跑 asset_builder 30／33、audio_editor 38／38；沒殺的三個是目錄的寫法（期待的斷言、`replace` 跟著改名、案例名的逗號），改後 3／3 killed。判定都沒動（dev_log〈突變（第 8 步）〉）。
 - ~~Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。~~ **已被修訂 3、修訂 5 取代，不當合併的依據。** 修訂 5 改完後在最後的 HEAD 再跑一次（開跑前先問主會話排主機）：（待補）
-- 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）。修訂 3 之後的 Linux 完整重跑，主會話定在修訂 5 改完後一起跑。
+- 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）。修訂 3、修訂 4 之後的 Linux 完整重跑在最後的 HEAD 跑（下一行）。
 
-## 6. 等 T3 修訂 5 核准：`(model, clip)` 不重複的判定改比解析後的路徑
+## 6. 修訂 4：對齊 T3 修訂 5（宣告第 17 節）
 
-**狀態：等 T3 修訂 5 核准，程式還沒改。**
+T3 修訂 5 已核准（HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`，gyo2 `c938a6cda`；使用者在 side chat `local_803dafa4` 說「可以。」），主會話 12-13 通知動工。
 
-- 現況：`tools/asset_builder/src/converters/ModelEvents.cpp:206-207`（`ReadDocument` 裡），同一份文件 `clips[]` 的 `(model, clip)` 不可重複，`model` 比的是文件裡寫的字串。
-- 問題：修訂 3 之後路徑由 `ContentPath` 正規化，同一個檔可能有好幾種寫法（例 `x/../a.fbx` 與 `a.fbx`），只比字串會漏掉。
-- 修訂 5 核准後要做：
-  - 判定改成比 `ConvertInput::Path` 解析後的內容路徑。比較要移到能拿到來源路徑的地方（`Convert`；`ReadDocument` 只有 JSON），`clip` 照舊比寫出的字串。
-  - 補 `AB-5` 子案例（兩種寫法指同一個模型、同一個 clip → `InvalidDocument`）與一個突變。
-  - 宣告加修訂 4、dev_log 記改判定，再交主會話。
+- 改了：`clips[]` 的 `(model, clip)` 不重複，原本在 `ReadDocument` 比 `model` 寫出的字串（`ModelEvents.cpp:206-207`）；現在移到 `Convert`，`model` 經 `ConvertInput::Path` 解析後再比，`clip` 照舊比字串。重複仍是 `InvalidDocument`。
+- 測試：`AB-5` 加「同一個模型換一種寫法（`./../../models/bar.fbx`）、同一個 clip」。這個子案例靠 `ContentPath` 現在收 `./`；T3 卡若改成拒絕，要換一種仍收的寫法（宣告第 17 節）。
+- 突變：加 `tools-ab-clip-listed-twice`、`tools-ab-clip-listed-by-spelling`（這條原本沒有突變守）。本機重跑 `ModelEvents.cpp` 上的 12 個（含新的 2 個）：12／12 killed（`mutations-round6-rev5.log`）。
 
 ## 不需要你核准、事後報告的
 

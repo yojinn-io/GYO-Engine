@@ -202,11 +202,6 @@ Result<Document> ReadDocument(const Json::Value root) {
         const std::string where = At("clips", index++);
         auto clip = ReadClip(value, where);
         if (!clip) return Base::Err(std::move(clip).error());
-        for (const ClipEvents& other : document.clips) {
-            if (other.model == clip->model && other.clip == clip->clip) {
-                return Base::Err(Invalid("this model and clip are already listed", where));
-            }
-        }
         document.clips.push_back(std::move(clip).value());
     }
     const auto sounds = object->Find("sounds")->AsObject();
@@ -347,10 +342,18 @@ Result<std::vector<ConvertedOutput>> Convert(ConvertInput& input) {
     std::map<std::string, Model::ModelData, std::less<>> models; // by content path: a model several clips name, loaded once
 
     // Every clip's model: registered as a model, loading under its settings, with the clip, the events in its length.
+    // A model and clip are listed once: the model as the file its path names (one file has several spellings), the
+    // clip as written.
     std::vector<std::string> modelIds;
+    std::set<std::pair<std::string, std::string>, std::less<>> listed;
     for (std::size_t c = 0; c < document->clips.size(); ++c) {
         const ClipEvents& clip = document->clips[c];
         const std::string where = At("clips", c);
+        auto file = input.Path(clip.model, At(where, "model"));
+        if (!file) return Base::Err(std::move(file).error());
+        if (!listed.emplace(std::move(*file), clip.clip).second) {
+            return Base::Err(Invalid("this model and clip are already listed", where));
+        }
         auto entry = input.Reference<Model::ModelData>(clip.model, At(where, "model"));
         if (!entry) return Base::Err(std::move(entry).error());
         auto found = models.find((*entry)->path);
