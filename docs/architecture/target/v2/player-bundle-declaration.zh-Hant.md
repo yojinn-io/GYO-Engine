@@ -199,7 +199,7 @@ using PlayerBundle = /* PlayerParts 的 tuple 型別換成 K::Bundle<…> */;
 再搜一次〈後續小事〉補漏：
 
 - 「I4-search 的測試缺口」（Client 層看自己放進去的件）：不動 Client 可見性，**不做**。
-- I4-search 純淨 Code Review 第 10、13 點的「測試的 `Session` 參數過多、`SearchBudget` 的情境分支」：dev_log 寫「測試結構另記」，但**〈後續小事〉當時沒有這一列**（只在 dev_log 第 111 行；主會話 2026-12-12 已登記，gyo2 `db41337d7`）。本卡不碰 `Session`、`SearchBudget`，**不做**；轉主會話判斷要不要登記（第 10.3 節）。
+- I4-search 純淨 Code Review 第 10、13 點的「測試的 `Session` 參數過多、`SearchBudget` 的情境分支」：dev_log 寫「測試結構另記」，但**〈後續小事〉當時沒有這一列**（只在 dev_log 第 111 行；主會話 2026-12-12 已登記，gyo2 `db41337d7`）。本卡不碰 `Session`、`SearchBudget`，**不做**（第 10.3 節）。
 - 其他列都和玩家生成、測試 fixture 無關。
 
 ---
