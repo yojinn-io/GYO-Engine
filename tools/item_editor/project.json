@@ -5,7 +5,7 @@
   "variants": {
     "gui": {
       "components": [],
-      "packageable": true
+      "packageable": false
     },
     "cli": {
       "components": [],

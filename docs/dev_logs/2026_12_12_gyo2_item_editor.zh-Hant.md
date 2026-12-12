@@ -98,4 +98,6 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 
 - 12-12 S2 做完時 #497（shell 命令層）仍是 draft（OPEN）。照宣告第 9 節停下，回報主會話。
 - 已做：S1、S1′（catalog 以外）、S2。等的：#497 合併（S3 起）、Q-T3 定案與搬移合併（S1′ 的 catalog）。
-- 突變、L1 還沒跑。
+- 突變還沒跑。
+- L1 第一次（run 48948266713，`c1e7d0981`）三平台 configure 失敗：`project.json` 的 gui 變體寫了 `packageable: true`，CI 開打包時要求工具登記執行檔（`GyoPackaging.cmake:59`），但執行檔要到 S3／S4 才有。本機建置沒開打包，所以沒抓到。改成兩個變體都 `packageable: false`，打包在 S5 再開；本機用 `-DGYO_ENABLE_PACKAGING=ON` 重跑 configure 通過。
+- 12-12 主會話通知 Q-T3 定 D1（工具不寫 catalog，只有 AssetBuilder 碰），和本卡 Q1′＝A 的 catalog 一行衝突；主會話交使用者確認，回覆前 S1′ 的 catalog 部分不做。
