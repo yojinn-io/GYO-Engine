@@ -211,7 +211,12 @@ TEST_CASE("fieldcodec: the wire is each field as NetWriter writes it, in order, 
 TEST_CASE("fieldcodec: bytes that are not a T are refused, never read past the end") {
     // A vector's count more than the bytes left can hold (each Hit at least 17 bytes).
     CHECK(Refused<Log>(Bytes({2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1})));
-    CHECK(Refused<Log>(Bytes({0xFF, 0xFF, 0xFF, 0xFF})));
+    // The largest count, of elements of 64 KiB each: refused before anything is allocated (2^48 bytes would be more
+    // than any platform's address space, so allocating first throws instead of being refused).
+    struct Pages {
+        std::vector<std::array<std::uint64_t, 8192>> pages;
+    };
+    CHECK(Refused<Pages>(Bytes({0xFF, 0xFF, 0xFF, 0xFF})));
     // A string longer than what is left.
     struct Text {
         std::string text;

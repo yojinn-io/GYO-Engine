@@ -2512,6 +2512,176 @@
    "expect": "\\[ns\\-exception\\-holding\\-only\\]"
   },
   {
+   "id": "fc-vector-count-bound",
+   "what": "a vector count is not bounded by the bytes left (a huge count allocates before it fails)",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        if (!reader.Value(count) || count > reader.Remaining() / MinSize<E>()) return false;",
+   "replace": "        if (!reader.Value(count)) return false;",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "Refused|exception|THREW"
+  },
+  {
+   "id": "fc-optional-flag",
+   "what": "an optional's flag other than 0 or 1 is taken as present",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        if (!reader.Value(present) || present > 1) return false;",
+   "replace": "        if (!reader.Value(present)) return false;",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "Refused"
+  },
+  {
+   "id": "fc-string-length",
+   "what": "a string longer than the bytes left is taken as empty",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        if (!reader.Value(size) || !reader.Bytes(size, bytes)) return false;",
+   "replace": "        if (!reader.Value(size)) return false;\n        (void)reader.Bytes(size, bytes);",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "Refused"
+  },
+  {
+   "id": "fc-float-arithmetic",
+   "what": "a floating-point value goes through an addition before it is written (-0.0 becomes +0.0)",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "    if constexpr (WireValue<T>) {\n        writer.Value(value);",
+   "replace": "    if constexpr (std::is_floating_point_v<T>) {\n        writer.Value(value + T{0});\n    } else if constexpr (WireValue<T>) {\n        writer.Value(value);",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "bit_cast"
+  },
+  {
+   "id": "fc-aggregate-ignores-failure",
+   "what": "an aggregate is decoded even when one of its fields is not",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        return ApplyFields<FieldCount<T>()>(value, [&reader](auto&... field) { return (Decode(reader, field) && ...); });",
+   "replace": "        return ApplyFields<FieldCount<T>()>(value, [&reader](auto&... field) { return ((void)Decode(reader, field), ..., true); });",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "Refused|cut at"
+  },
+  {
+   "id": "fc-signature-no-fields",
+   "what": "an aggregate's signature leaves its fields out",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "            ((text += (first ? \"\" : \",\"), text += Signature<std::remove_cvref_t<F>>(), first = false), ...);",
+   "replace": "            ((first = false, (void)std::type_identity<F>{}), ...);",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "FieldSignature"
+  },
+  {
+   "id": "fc-signature-no-container",
+   "what": "a vector's signature is its element's",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        return \"vec<\" + Signature<typename T::value_type>() + \">\";",
+   "replace": "        return Signature<typename T::value_type>();",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "FieldSignature"
+  },
+  {
+   "id": "fc-signature-enum-u8",
+   "what": "an enum's signature is u8 whatever its underlying type",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        return IntegerSignature<std::underlying_type_t<T>>();",
+   "replace": "        return \"u8\";",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "FieldSignature"
+  },
+  {
+   "id": "fc-netversion-not-hashed",
+   "what": "the author's kNetVersion is left out of the hash text",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "    return FieldSignature<T>() + \":v=\" + std::to_string(NetVersionOf<T>());",
+   "replace": "    return FieldSignature<T>();",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "FieldHashText|version"
+  },
+  {
+   "id": "fc-fixed-scale-not-signed",
+   "what": "a Fixed's scale is left out of its signature",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        return \"fx<\" + IntegerSignature<I>() + \">/\" + std::to_string(T::kScale);",
+   "replace": "        return \"fx<\" + IntegerSignature<I>() + \">\";",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "FieldSignature"
+  },
+  {
+   "id": "fc-fixed-truncates",
+   "what": "Fixed::From truncates instead of rounding half away from zero",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "        const double scaled = std::round(static_cast<double>(value) * static_cast<double>(Scale));",
+   "replace": "        const double scaled = std::trunc(static_cast<double>(value) * static_cast<double>(Scale));",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "raw"
+  },
+  {
+   "id": "fc-default-no-aggregate",
+   "what": "DefaultCodec gives an aggregate no codec",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "    } else if constexpr (std::is_class_v<T> && std::is_aggregate_v<T> && FieldEncodable<T>) {\n        return FieldCodec<T>();",
+   "replace": "    } else if constexpr (false) {\n        return FieldCodec<T>();",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect": "aggregate|encode"
+  },
+  {
+   "id": "fc-zero-size-element",
+   "what": "a vector of elements of no bytes has a codec (its count unbounded)",
+   "guards": [
+    "net-sync-diff-eb-declaration 7"
+   ],
+   "file": "engine/modules/net/include/engine/net/FieldCodec.hpp",
+   "find": "            return MinSize<E>() >= 1;",
+   "replace": "            return true;",
+   "target": "gyo_net_tests",
+   "cases": "fieldcodec: *",
+   "expect_build_failure": true,
+   "expect": "FieldEncodable"
+  },
+  {
    "id": "sd-record-direct-write",
    "what": "the entry does not compare the cell's stamp with the one it recorded last: a direct write before ApplyDiff in one tick is taken as recorded (Q2 A) (find rewritten by v8-arch-gyo2-diff-write-detection N1: the entry and the check compare the write number, kernel W-11)",
    "guards": [
