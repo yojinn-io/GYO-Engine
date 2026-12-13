@@ -34,6 +34,7 @@ Opus 5.5／high。19:32～22:05，約 2.5 h（估 10～13 h）。
   - `Fixed<I, Scale>`：`From(float)` 四捨五入（遠離 0）、飽和到 `I`、NaN 給 0；`Value()` 回 float。
   - `FieldCodec<T>()`：`version` 是 `FieldHashText` 的 FNV-1a 摺成 32 位元。
 - 和宣告不同的一點：宣告 3.3 只寫「簽名進 hash 文字」，沒寫 `Replicate<T>` 的路徑。`Replicate` 的 hash 只取 codec 的 `version`（`Replication.cpp`），所以生成的 codec 若 `version` 固定是 1，改欄位形狀時 hash 不變。因此把 `FieldHashText` 的 hash 放進 `version`。`Codec` 不加欄位：試過加 `signature`，既有的 `{enc, dec, 1}` 在 clang 和 GCC 的 `-Wextra` 都會報 `-Wmissing-field-initializers`。
+- 和宣告不同的第二點：`Fixed` 的簽名，宣告 3.3 寫 `fx32/1000`，實作寫 `fx<i32>/1000`。`fx32` 分不出 `int32_t` 和 `uint32_t`，兩者 wire 長度相同、意義不同。
 - `Codec.hpp`：`DefaultCodec` 搬進 `FieldCodec.hpp`（要用到上面的型別）。數與 enum 照舊（`version` 1）；`FieldEncodable` 的 aggregate 給 `FieldCodec`；其他給空函式，照舊由作者給。`Codec.hpp` 最後 include `FieldCodec.hpp`，原本的使用者不用改 include。
 - `Replication.hpp`：`Replicate` 與 `ResourceOptions` 的註解改成「數、enum 或 `FieldEncodable` 的 aggregate」。
 
@@ -66,4 +67,62 @@ Opus 5.5／high。19:32～22:05，約 2.5 h（估 10～13 h）。
 - dispatch run `49103199591`（`aa71b1f5f`）：linux-x64、macos-arm64 成功；windows-x64 的測試 331 條全過，但警告閘失敗：新增 8 個 C4189。
   - 位置：`FieldTypesOf` 的結構化綁定只出現在 `decltype` 裡，MSVC 當成沒用到。
   - 修正：各分支加上 `(void)fN`。不用 `[[maybe_unused]]`，避免它套在結構化綁定上時各編譯器的差異。
-- 修正後的 L1：（待填）
+- 修正後的 L1：dispatch run `49112879620`（`166bf71a0`），三平台成功，警告閘通過。
+
+## EB2 `diff_uses_field_codec`
+
+Opus 5.5／high。22:05 起。
+
+### 實作（`786eeb565`）
+
+- `Diff.hpp`：
+  - `Diffable` 多要三件：`FieldEncodable<T>`、`FieldEncodable<T::Diff>`、`T` 可複製（原本寫在 `ReplicateDiff` 的 `requires`，搬進概念）。
+  - 開頭的註解改成宣告 3.5：codec 是生成的、不能換；精度放在型別（`Fixed`）；`kNetVersion`；三條約定（只做結構性修改、不做浮點運算、不依賴實作定義的順序）。E-a 的「codec 無損」那條拿掉，因為已經由生成保證。
+- `Replication.hpp`：
+  - `ReplicateDiff<T>(name, options)`：不收 codec，內部用 `FieldCodec<T>()`、`FieldCodec<T::Diff>()`。
+  - `ComponentEntry::Diff` 的 `version` 換成 `hashText`（`gen=<T 的簽名>:v=<kNetVersion>:diff=<T::Diff 的簽名>`）。
+  - Client 存 `T` 的部分照 E-a 的 WIP（`a96fe2a6d`）套上來，`git apply` 沒有衝突：`decode`／`applyOperations`／`encode` 三個函式，`DiffBase`、`DiffKept` 存 `std::any`。
+- `Replication.cpp`：
+  - 協議 hash：差分型寫 `c:name:` 加上 `hashText`，取代原本的 `version:diff=…`。沒有差分型的登記，hash 文字不變（T13 釘住）。
+  - Client 存 `T` 的部分同 E-a：`KeepDiff`；`SetDiff` 解碼失敗時計 `Malformed`、`AskWhole`；操作就地套在基準的 `T` 上，再編碼一次給 World 與 inbox。
+- 遊戲：`HitLogCodec`、`HitLogDiffCodec`、`WriteHit`、`ReadHit`、`kHitBytes` 刪掉，註冊改成 `ReplicateDiff<HitLog>("HitLog")`。宣告把這件放在 EB3，但 EB2 拿掉 codec 參數之後，舊的呼叫編不過、留下的函式也會有未使用的警告，所以和 EB2 放在同一個 commit。`HitLog::ApplyDiff` 不改（宣告 3.2：未知的 op 本來就回 false）。
+
+### 測試（宣告 6.2）
+
+- `Trail`：`TrailCodec()`／`TrailDiffCodec()` 改成回傳 `FieldCodec`。生成的 bytes 和原本手寫的相同（`Trail` 是 u32 筆數加每筆 i32；`Trail::Diff` 是 u8、i32、i32），所以 `Replicate<Trail>`（整份的對照組）和 T16 手組的封包都不用改。
+- **T20 改寫**：拒絕從 `TrailDiffCodec` 的 decode 搬到 `Trail::ApplyDiff`。測試台 `Trails::ClientFrame` 在 Client 的幀前後開關 `AtClient()`，旗標開著而且 `ClientRefusals() > 0` 時，`Set` 回 false。腳本的 System 都有 `OnServer` 條件，所以 Client 端的 `ApplyDiff` 只來自 net。
+- **T13**：hash 的單元例改成新的文字；另加一例，從實際的登記讀 `Trail` 的 `hashText`，等於 `gen={vec<i32>}:v=1:diff={u8,i32,i32}`。
+- **T23**：改成模板，兩個型別：
+  - `Gauge`（float，操作加 0.004）：兩個 Client（無損、丟一半）的基準與 World 都和伺服器逐位元相同。
+  - `FixedGauge`（`Fixed<int32_t, 1000>`，操作加 `raw`）：三端同一個整數。
+  - E-a 版的 T23 用的是會捨入的手寫 codec；在 A 之下寫不出來，所以拿掉。
+- 本機：`diff:` 34 例全過。全量建置沒有警告；`ctest -L cpu` 324 條中 323 過。`object_fps_pvp.client.4`（過場與換腿的兩例，`ClientTests.cpp:7664` 的 `FramesUntil`）在 `-j 8` 下失敗，單獨跑通過（119 秒）。和差分無關，原因沒有查。
+
+### 突變
+
+- 改 find：`sd-structure-overwrite`、`sd-kept-rebuild-skip`（照 E-a）；`sd-hash-no-diff`（hash 的寫法改了）。
+- 新增 `sd-hash-no-op-shape`：`hashText` 漏掉 `T::Diff` 的簽名。
+- `sd-client-value-is-t` 不加（宣告第 7 節：在 A 之下是等價突變）。
+
+### 改判定的檢證用的資料（宣告第 8 節；檢證者還沒啟動）
+
+- 做法：每條 `sd-` 突變套上後建置，跑全部 `diff:` case，列出失敗的 case。腳本 `killers.py` 不在 repo（scratchpad）。
+  - 換之前：`166bf71a0`（EB1 完成），另開一個 detached worktree 建置。
+  - 換之後：`786eeb565`（EB2 的程式）。
+- 第一輪的判讀有錯：T11 的「no more client steps」和 T15 會印 `MESSAGE`，沒失敗也會出現 `TEST CASE:` 行，被算成失敗。改成只算含 `ERROR`／`FATAL ERROR`／`THREW`／`CRASHED` 的區塊後兩邊重跑。第一輪的結果另存成 `*.parse1.json`，不採用。
+- 結果（證據 `build/evidence/v8-arch-gyo2-sync-diff/eb2/killers_before.json`、`killers_after.json`，原始輸出在同名資料夾）：
+  - 換之前被殺的 24 條，換之後**全部仍被殺**，沒有一條變成存活。
+  - 殺手的數目：22 條相同；`sd-client-skip` 9→11、`sd-entry-before-after-get` 19→21（多出來的是 T13 的新例或 T23）。
+  - 換之前由 T20 殺的 5 條（`sd-diffs-take-newest`、`sd-entry-before-after-get`、`sd-gap-no-reset`、`sd-reset-keeps-confirmed`、`sd-reset-keeps-cursor`），換之後仍由改寫後的 T20 殺。
+  - 新增的 `sd-hash-no-op-shape`：被 1 個 case 殺。
+- 還沒做：
+  - 檢證者（Opus／high）核對以上資料，並比對生成的 `Trail` codec 與原本手寫 codec 的 bytes（第 8 節第二項）。
+  - `run_mutations.py` 照目錄的 `cases` 與 `expect` 判定 25 條 `sd-`（上面的資料只看有沒有失敗，不看 expect）。
+
+### 停在這裡（2026-12-14 00:4x，電腦休眠）
+
+- 主會話轉來：使用者要讓電腦休眠，killers 跑完記下來，檢證者等醒來再開，不開新的長工作。
+- 已提交：EB1 全部；EB2 的程式與測試（`786eeb565`）；本段。
+- 沒提交（本機工作樹）：EB3 的遊戲測試（`WorldTests.cpp`，未知的 op 被拒絕）與遊戲突變 `pvp-hitlog-unknown-op`，**還沒建置、沒跑**。
+  - 和宣告 6.3 不同：宣告寫的是端到端（Client 計 `Malformed`、送 `DiffReset`）。這裡照 memory「每層只測自己的」，遊戲層只測 `HitLog::ApplyDiff` 對未知的 op 回 false、值不變；拒絕之後 Engine 怎麼處理由 T20 測。
+- 已用時：19:32～00:45，約 5.2 h（估 23 h，停止門檻 35 h）。
