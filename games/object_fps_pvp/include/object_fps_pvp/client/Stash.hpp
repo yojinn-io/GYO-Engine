@@ -1,7 +1,7 @@
 #pragma once
 
 // The stash page's moves (safehouse phase 1 declaration section 4): an item between the save's carried list and its
-// stash, the player's own doing. Put away, a carried item goes whole, its state and what is inside it with it, to the
+// stash, or from one carried slot to another, the player's own doing. Put away, a carried item goes whole, its state and what is inside it with it, to the
 // end of the stash (the stash has no slots and no stacks). Taken out, a stashed item goes into the carried list by the
 // pickup's rule (CarriedPlacer), a container with what is inside it (not checked here: the entry checks it): what fits
 // goes, the rest of a stack stays in the stash; or into a slot the player chose, whole (inventory-i4-ui declaration
@@ -47,6 +47,13 @@ struct StashMove final {
 
 // The carried list's item at index put away into the stash.
 [[nodiscard]] StashMove PutAway(const PlayerSave& save, std::size_t index);
+// The carried item at item (the indices that reach it in the carried list, a container's contents too) put away.
+[[nodiscard]] StashMove PutAway(const PlayerSave& save, std::span<const std::size_t> item);
+
+// The carried item at item moved whole, what is inside it with it, into the slot named slot of the carried holder at
+// holder (as TakeOutTo's; the indices as the list is before the move). Into itself or what is inside it: no such slot.
+[[nodiscard]] StashMove MoveCarried(const world::GameRules& rules, const PlayerSave& save, std::span<const std::size_t> item,
+                                    std::span<const std::size_t> holder, std::string_view slot);
 
 // The stash's item at index taken out into the carried list, by the rules' items and the character's slots.
 [[nodiscard]] StashMove TakeOut(const world::GameRules& rules, const PlayerSave& save, std::size_t index);
@@ -59,6 +66,10 @@ struct StashMove final {
 // The move done to the save at path: read, moved, and written once when something moved. Refused: not written. A save
 // that does not read is not written (its failure); a write that fails, its failure.
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::size_t index);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::span<const std::size_t> item);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> MoveCarriedInSave(const std::string& path, const world::GameRules& rules,
+                                                                                  std::span<const std::size_t> item,
+                                                                                  std::span<const std::size_t> holder, std::string_view slot);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutOfSave(const std::string& path, const world::GameRules& rules,
                                                                               std::size_t index);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutToSave(const std::string& path, const world::GameRules& rules,

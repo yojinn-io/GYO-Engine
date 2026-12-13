@@ -216,12 +216,24 @@ public:
         return std::exchange(itemRequests_, {});
     }
 
+    // The item ops the inventory page asks (inventory-i4-ui declaration 4.3, 4.8): the Frame World's out adds them, the
+    // Sim (or Solo) World's in takes them all, in the order asked, and sends each as a request.
+    void AskItemOps(const std::vector<world::ItemOp>& ops) {
+        if (ops.empty()) return;
+        const std::lock_guard<std::mutex> lock(itemOpsLock_);
+        itemOps_.insert(itemOps_.end(), ops.begin(), ops.end());
+    }
+    [[nodiscard]] std::vector<world::ItemOp> TakeItemOps() {
+        const std::lock_guard<std::mutex> lock(itemOpsLock_);
+        return std::exchange(itemOps_, {});
+    }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
 
     // A screen change (both Worlds are being replaced): neither the picture nor the controls of the World that goes
-    // reach the next one.
+    // reach the next one, nor the item ops it asked.
     void Reset() {
         {
             const std::lock_guard<std::mutex> lock(snapshotLock_);
@@ -235,6 +247,10 @@ public:
             paused_.store(false, std::memory_order_relaxed);
         }
         leaveSends_.store(0, std::memory_order_relaxed);
+        {
+            const std::lock_guard<std::mutex> lock(itemOpsLock_);
+            itemOps_.clear();
+        }
         const std::lock_guard<std::mutex> lock(handInLock_);
         handIn_ = {};
         handInSends_ = 0;
@@ -255,6 +271,8 @@ private:
     std::atomic<std::uint64_t> leaveSends_{0};
     std::mutex itemRequestsLock_;
     ItemRequestsInFlight itemRequests_;
+    std::mutex itemOpsLock_;
+    std::vector<world::ItemOp> itemOps_;
 };
 
 } // namespace object_fps_pvp::client

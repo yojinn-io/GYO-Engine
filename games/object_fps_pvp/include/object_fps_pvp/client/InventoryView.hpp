@@ -11,6 +11,7 @@
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/kernel/Kernel.hpp"
+#include "engine/math/linear/Vec2.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui/UiTypes.hpp"
 
@@ -18,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -82,6 +84,59 @@ struct InventoryColumn final {
     GYO::Engine::Ui::UiList list;
 };
 [[nodiscard]] InventoryColumn ColumnOf(std::span<const InventoryRegionSnapshot> regions, const present::UiLines& lines);
+
+// The page's lists (canvas "inventory"), by their binding: inv_own (the own player's slots), inv_worn (the containers it
+// wears), inv_search (the holder it searches). None: not one of the page's.
+enum class InventoryList : std::uint8_t { Own, Worn, Search };
+[[nodiscard]] std::optional<InventoryList> InventoryListOf(std::string_view binding) noexcept;
+// The regions a list shows (its rows: ColumnOf of them).
+[[nodiscard]] std::span<const InventoryRegionSnapshot> RegionsIn(const InventorySnapshot& inventory, InventoryList list) noexcept;
+
+// What a drag of an item released asks (inventory-i4-ui declaration 4.3): nothing; a request to send (op); or, a stack
+// split, the count to ask first (op: the Split without its count).
+enum class InventoryDropKind : std::uint8_t { Nothing, Send, AskCount };
+struct InventoryDrop final {
+    InventoryDropKind kind = InventoryDropKind::Nothing;
+    world::ItemOp op;
+    friend bool operator==(const InventoryDrop&, const InventoryDrop&) = default;
+};
+// from: the row the drag began at; to: the row it was released on (none: no row); onList: released on one of the page's
+// lists (on a row or between them); split: Shift held as the drag began. Onto another slot: Move there (a stack of two or
+// more with split: the count asked, then Split); off every list: Drop; back onto its own slot, onto a region's head, or
+// between rows: nothing. Whether it may move is the authority's (a refusal comes back as the result).
+[[nodiscard]] InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, bool onList, bool split);
+
+// What a drag released on the stash page asks (inventory-i4-ui declaration 4.7), its right list (inv_search) the
+// stash, whose rows' holder is stash and slot the stashed item's place in it plus one: a carried item onto the stash
+// list (a row of it or between them): put away; a stashed item onto a carried slot: taken out into it; a carried item
+// onto another carried slot: moved there. Anything else (a head, its own slot, off every list): nothing. Whether it
+// may move is the save's (the move's refusal says why not).
+enum class StashDropKind : std::uint8_t { Nothing, PutAway, TakeOut, Move };
+struct StashDrop final {
+    StashDropKind kind = StashDropKind::Nothing;
+    InventoryRow from;
+    InventoryRow to;
+    friend bool operator==(const StashDrop&, const StashDrop&) = default;
+};
+[[nodiscard]] StashDrop StashDropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, std::optional<InventoryList> list,
+                                   GYO::Kernel::EntityId stash);
+
+// The count box of a split (a slider from 0 to 1): from 1 to maximum (the stack less one, so a part stays), at initial
+// (half) as it opens. None: the stack does not split (no count, or fewer than two).
+struct SplitCount final {
+    std::uint32_t maximum = 1;
+    std::uint32_t initial = 1;
+    friend bool operator==(const SplitCount&, const SplitCount&) = default;
+};
+[[nodiscard]] std::optional<SplitCount> SplitCountOf(const std::optional<std::uint32_t>& count) noexcept;
+// The count at a slider's place (0 to 1, the nearest count), and the place of a count.
+[[nodiscard]] std::uint32_t CountAt(const SplitCount& split, double fraction) noexcept;
+[[nodiscard]] double FractionOf(const SplitCount& split, std::uint32_t count) noexcept;
+
+// A point of the window (logical pixels, the pointer's) on a root's design canvas of designSize, as its layout fits it
+// into the root's viewport.
+[[nodiscard]] GYO::Engine::Math::Vec2 CanvasPoint(const GYO::Engine::Ui::UiRootState& state, GYO::Engine::Math::Vec2 designSize,
+                                                  GYO::Engine::Math::Vec2 logical) noexcept;
 
 // How far a search has come toward its next item at tick t, 0 to 1 (the first item's too): from next - per to next.
 // None: not searching, or nothing left to reveal (next 0).

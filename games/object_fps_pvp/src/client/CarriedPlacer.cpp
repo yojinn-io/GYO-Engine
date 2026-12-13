@@ -44,6 +44,11 @@ void CarriedPlacer::Index() {
     tree_ = PW::ItemTree(rules_, kRoot, rules_.slots, 0, std::move(held));
 }
 
+std::span<const std::size_t> CarriedPlacer::PathOf(const GYO::Kernel::EntityId id) const noexcept {
+    if (id == 0 || id > paths_.size()) return {};
+    return paths_[id - 1];
+}
+
 PW::CarriedItem& CarriedPlacer::At(const std::size_t id) {
     const std::vector<std::size_t>& path = paths_[id - 1];
     PW::CarriedItem* item = &carried_[path.front()];

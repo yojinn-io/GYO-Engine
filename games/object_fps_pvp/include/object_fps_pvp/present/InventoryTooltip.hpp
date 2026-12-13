@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace object_fps_pvp::present {
 
@@ -25,6 +26,15 @@ struct TooltipSettings final {
     // From the pointer to the box's near corner, right and down (flipped to the other side when it does not fit).
     std::array<float, 2> offsetPixels{16.0F, 16.0F};
 };
+
+// The inventory page's presentation file (ui/inventory.json): the tooltip's settings (none: no tooltip shows).
+struct InventorySettings final {
+    std::optional<TooltipSettings> tooltip;
+};
+// Reads it (version 1: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative); none, with error.
+[[nodiscard]] std::optional<InventorySettings> ParseInventorySettings(const std::string& text, std::string& error);
+// What it does not write, one line each.
+[[nodiscard]] std::vector<std::string> LeftOut(const InventorySettings& settings);
 
 // What the pointer is over: an item's place (its holder and slot) and where the pointer is, in the page's pixels.
 struct TooltipHover final {

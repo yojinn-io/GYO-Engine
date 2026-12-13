@@ -12326,8 +12326,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    move.save.carried.erase(move.save.carried.begin() + static_cast<std::ptrdiff_t>(index));\n",
-   "replace": "",
+   "find": "    PW::CarriedItem taken = std::move((*list)[path.back()]);\n    list->erase(list->begin() + static_cast<std::ptrdiff_t>(path.back()));\n",
+   "replace": "    PW::CarriedItem taken = (*list)[path.back()];\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: putting away*",
    "expect": "st-put"
@@ -12442,9 +12442,9 @@
    "guards": [
     "safehouse-phase1-declaration 4.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                ShowStashOf(moved->save, v);\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        shown = StashOf(*rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines));\n",
+   "replace": "        shown.result = StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
@@ -12455,25 +12455,12 @@
    "guards": [
     "safehouse-phase1-declaration 4.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        } else if ((id == \"pvp.put_away\" || id == \"pvp.take_out\") && origin->takesCarried) {",
-   "replace": "        } else if ((id == \"pvp.put_away\" || id == \"pvp.take_out\") && false) {",
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (place->save.takesCarried) {",
+   "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: where the stage takes*",
    "expect": "st-page-carried-stage"
-  },
-  {
-   "id": "pvp-stash-pick-ignored",
-   "what": "▲ / ▼ do not move the pick: the first row is always the one moved",
-   "guards": [
-    "safehouse-phase1-declaration 4.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\") {",
-   "replace": "        if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\" || id == \"pvp.stashed_prev\" || id == \"pvp.stashed_next\") {\n        } else if (id == \"pvp.carried_prev\" || id == \"pvp.carried_next\") {",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: stash: ▲ and ▼*",
-   "expect": "st-page-pick"
   },
   {
    "id": "pvp-stash-moved-whole",
@@ -14218,9 +14205,9 @@
    "guards": [
     "focus-card-declaration 3.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    return present::ItemLabel(lines, present::ItemName(rules.items, item), rounds, count);",
-   "replace": "    return present::ItemLabel(lines, rules.items.empty() ? item : item, rounds, count);",
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        item.name = present::ItemName(rules.items, id);",
+   "replace": "        item.name = id;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-open"
@@ -14884,8 +14871,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
-   "replace": "    if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
+   "find": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
+   "replace": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: Tab opens it*",
    "expect": "pvp-i4u-no-return"
@@ -14898,8 +14885,8 @@
     "inventory-i4-ui-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {",
-   "replace": "    if (controls->tabPressed || controls->escapePressed) {",
+   "find": "    } else if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {",
+   "replace": "    } else if (controls->tabPressed || controls->escapePressed) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the own player's death*",
    "expect": "pvp-i4u-death-closes"
@@ -15014,6 +15001,136 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: taken out into a chosen slot*",
    "expect": "i4u-stash-slot-contents"
+  },
+  {
+   "id": "pvp-i4u-move-slot-off",
+   "what": "a drag onto a slot moves the item to the slot after it",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "    return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = item, .holder = to->holder, .slot = to->slot}};",
+   "replace": "    return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = item, .holder = to->holder, .slot = to->slot + 1}};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a drag released*",
+   "expect": "pvp-i4u-move"
+  },
+  {
+   "id": "pvp-i4u-split-whole",
+   "what": "a split's count box goes up to the whole stack",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "    return SplitCount{*count - 1, *count / 2};",
+   "replace": "    return SplitCount{*count, *count / 2};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a split's count*",
+   "expect": "pvp-i4u-split-whole"
+  },
+  {
+   "id": "pvp-i4u-drop-inside",
+   "what": "a drag released off the lists asks no Drop",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "        return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = item}};",
+   "replace": "        return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a drag released*",
+   "expect": "pvp-i4u-drop"
+  },
+  {
+   "id": "pvp-i4u-predict",
+   "what": "an item a request waits for leaves its slot on the page before the authority answers",
+   "guards": [
+    "inventory-i4-ui-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    const auto all = [](const PW::HeldEntry&) { return true; };\n    const PW::ItemTree tree = PW::ItemTree::OfPlayer(",
+   "replace": "    const auto all = [&waiting](const PW::HeldEntry& entry) { return !waiting.contains(entry.id); };\n    const PW::ItemTree tree = PW::ItemTree::OfPlayer(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging*",
+   "expect": "pvp-i4u-predict"
+  },
+  {
+   "id": "pvp-i4u-split-count-ignored",
+   "what": "確定 splits the count the box opened at, not the one chosen",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "            op.count = g.asking->chosen;",
+   "replace": "            op.count = g.asking->count.initial;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging*",
+   "expect": "pvp-i4u-split-chosen"
+  },
+  {
+   "id": "pvp-i4u-stash-drop-away",
+   "what": "a carried item released on the stash's list is not put away",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "    if (list == InventoryList::Search) return {StashDropKind::PutAway, from, to.value_or(InventoryRow{})};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash page: a drag released*",
+   "expect": "pvp-i4u-stash-drop"
+  },
+  {
+   "id": "pvp-i4u-stash-move-index",
+   "what": "moving a carried item into a holder after it in the list misses the holder (its index not shifted)",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "        into[depth] > item[depth]) {\n        --into[depth];\n",
+   "replace": "        into[depth] > item[depth]) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a carried item moved*",
+   "expect": "i4u-stash-move"
+  },
+  {
+   "id": "pvp-i4u-stash-move-into-itself",
+   "what": "a carried item may be moved into what is inside it",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    if (holder.size() >= item.size() && std::equal(item.begin(), item.end(), holder.begin())) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a carried item moved*",
+   "expect": "st-take-refused"
+  },
+  {
+   "id": "pvp-i4u-stash-path-top",
+   "what": "the stash page puts away the top-level item a carried item is inside, not the item",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, pathOf(item));",
+   "replace": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, pathOf(item).first(1));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a carried item dragged*",
+   "expect": "st-page-carried-move"
+  },
+  {
+   "id": "pvp-i4u-stash-takeout-anywhere",
+   "what": "a stashed item released on a slot is taken out by the pickup's rule, not into that slot",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, pathOf(drop.to.holder), slotOf(drop.to));",
+   "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, *rules, drop.from.slot - 1);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a single player*",
+   "expect": "st-page-move"
   }
  ]
 }

@@ -51,13 +51,17 @@ public:
 
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 
+    // The list as an item tree: each entry's id is its pre-order number plus one, the character (the root) kRoot; and
+    // the indices that reach the entry of an id in the list (the root's: none).
+    static constexpr GYO::Kernel::EntityId kRoot = std::numeric_limits<GYO::Kernel::EntityId>::max();
+    [[nodiscard]] const world::ItemTree& Tree() const noexcept { return tree_; }
+    [[nodiscard]] std::span<const std::size_t> PathOf(GYO::Kernel::EntityId id) const noexcept;
+
 private:
-    // The tree as PlanPickup reads it again (after a change): each entry's id is its pre-order number plus one, its
-    // path the indices that reach it; the character (the root) is kRoot.
+    // The tree read again (after a change).
     void Index();
     [[nodiscard]] world::CarriedItem& At(std::size_t id);
 
-    static constexpr GYO::Kernel::EntityId kRoot = std::numeric_limits<GYO::Kernel::EntityId>::max();
 
     const world::GameRules& rules_;
     std::vector<world::CarriedItem> carried_;

@@ -82,3 +82,21 @@ TEST_CASE("inventory tooltip: the item's label and description, the swatch its l
     const sim::ItemLook fallback;
     CHECK_MESSAGE((weapon.swatch == std::array<float, 3>{fallback.color.x, fallback.color.y, fallback.color.z}), "[pvp-i4u-tip-content] no look: the default");
 }
+
+TEST_CASE("inventory settings: ui/inventory.json gives the tooltip's delay, re-arm and offset; without a tooltip none shows; a wrong file is an error") {
+    std::string error;
+    const auto read = ParseInventorySettings(R"({"version": 1, "tooltip": {"delay_seconds": 0.8, "rearm_pixels": 3, "offset_pixels": [10, 12]}})", error);
+    REQUIRE_MESSAGE(read.has_value(), error);
+    REQUIRE(read->tooltip.has_value());
+    CHECK(read->tooltip->delaySeconds == doctest::Approx(0.8));
+    CHECK(read->tooltip->rearmPixels == doctest::Approx(3.0));
+    CHECK(read->tooltip->offsetPixels == std::array<float, 2>{10.0F, 12.0F});
+    CHECK(LeftOut(*read).empty());
+    const auto none = ParseInventorySettings(R"({"version": 1})", error);
+    REQUIRE_MESSAGE(none.has_value(), error);
+    CHECK_MESSAGE(LeftOut(*none) == std::vector<std::string>{"the tooltip (no tooltip shows)"}, "[pvp-i4u-tip-left-out]");
+    CHECK(!ParseInventorySettings(R"({"version": 2})", error));
+    CHECK(!ParseInventorySettings(R"({"version": 1, "tooltip": {"delay_seconds": -1, "rearm_pixels": 3, "offset_pixels": [10, 12]}})", error));
+    CHECK(!ParseInventorySettings(R"({"version": 1, "tooltip": {"delay_seconds": 1, "rearm_pixels": 3, "offset_pixels": [10]}})", error));
+    CHECK(!ParseInventorySettings(R"({"version": 1, "extra": 1})", error));
+}

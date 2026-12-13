@@ -3,6 +3,8 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 
+#include "engine/ui/UiLayout.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -86,12 +88,9 @@ std::string ResultText(const std::optional<PW::ItemRequestResult>& result, const
 Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const present::UiLines& lines, const std::uint64_t stepNanoseconds,
                                  const double searchSeconds, const double t) {
     Ui::UiBindings bindings;
-    const auto regions = [](const std::optional<InventoryRegionSnapshot>& region) {
-        return region ? std::span<const InventoryRegionSnapshot>(&*region, 1) : std::span<const InventoryRegionSnapshot>();
-    };
-    bindings.Set("inv_own", ColumnOf(regions(inventory.own), lines).list);
-    bindings.Set("inv_worn", ColumnOf(inventory.worn, lines).list);
-    bindings.Set("inv_search", ColumnOf(inventory.searched, lines).list);
+    bindings.Set("inv_own", ColumnOf(RegionsIn(inventory, InventoryList::Own), lines).list);
+    bindings.Set("inv_worn", ColumnOf(RegionsIn(inventory, InventoryList::Worn), lines).list);
+    bindings.Set("inv_search", ColumnOf(RegionsIn(inventory, InventoryList::Search), lines).list);
     bindings.Set("inv_no_pack", inventory.own.has_value() && inventory.worn.empty());
     bindings.Set("inv_searching", !inventory.searched.empty());
     const std::uint64_t per = sim::TicksFor(searchSeconds, stepNanoseconds);
@@ -100,6 +99,76 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const prese
     bindings.Set("inv_search_percent", static_cast<std::int64_t>(std::floor(progress.value_or(0.0) * 100.0)));
     bindings.Set("inv_result", ResultText(inventory.last, lines));
     return bindings;
+}
+
+std::optional<InventoryList> InventoryListOf(const std::string_view binding) noexcept {
+    if (binding == "inv_own") return InventoryList::Own;
+    if (binding == "inv_worn") return InventoryList::Worn;
+    if (binding == "inv_search") return InventoryList::Search;
+    return std::nullopt;
+}
+
+std::span<const InventoryRegionSnapshot> RegionsIn(const InventorySnapshot& inventory, const InventoryList list) noexcept {
+    switch (list) {
+    case InventoryList::Own:
+        return inventory.own ? std::span<const InventoryRegionSnapshot>(&*inventory.own, 1) : std::span<const InventoryRegionSnapshot>();
+    case InventoryList::Worn: return inventory.worn;
+    case InventoryList::Search: return inventory.searched;
+    }
+    return {};
+}
+
+InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const bool onList, const bool split) {
+    if (!from.item || from.slot == 0) return {};
+    const GYO::Kernel::EntityId item = from.item->id;
+    if (!to) {
+        if (onList) return {};
+        return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = item}};
+    }
+    if (to->slot == 0 || (to->holder == from.holder && to->slot == from.slot)) return {};
+    if (split && SplitCountOf(from.item->count)) {
+        return {InventoryDropKind::AskCount, PW::ItemOp{.kind = PW::ItemOpKind::Split, .item = item, .holder = to->holder, .slot = to->slot}};
+    }
+    return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = item, .holder = to->holder, .slot = to->slot}};
+}
+
+StashDrop StashDropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const std::optional<InventoryList> list,
+                      const GYO::Kernel::EntityId stash) {
+    if (!from.item || from.slot == 0) return {};
+    const bool toCarriedSlot = to && to->holder != stash && to->slot != 0;
+    if (from.holder == stash) {
+        if (toCarriedSlot) return {StashDropKind::TakeOut, from, *to};
+        return {};
+    }
+    if (list == InventoryList::Search) return {StashDropKind::PutAway, from, to.value_or(InventoryRow{})};
+    if (toCarriedSlot && !(to->holder == from.holder && to->slot == from.slot)) return {StashDropKind::Move, from, *to};
+    return {};
+}
+
+std::optional<SplitCount> SplitCountOf(const std::optional<std::uint32_t>& count) noexcept {
+    if (!count || *count < 2) return std::nullopt;
+    return SplitCount{*count - 1, *count / 2};
+}
+
+std::uint32_t CountAt(const SplitCount& split, const double fraction) noexcept {
+    if (split.maximum <= 1 || !std::isfinite(fraction)) return 1;
+    const double place = std::clamp(fraction, 0.0, 1.0) * static_cast<double>(split.maximum - 1);
+    return 1 + static_cast<std::uint32_t>(std::lround(place));
+}
+
+double FractionOf(const SplitCount& split, const std::uint32_t count) noexcept {
+    if (split.maximum <= 1) return 0.0;
+    const std::uint32_t within = std::clamp<std::uint32_t>(count, 1, split.maximum);
+    return static_cast<double>(within - 1) / static_cast<double>(split.maximum - 1);
+}
+
+GYO::Engine::Math::Vec2 CanvasPoint(const Ui::UiRootState& state, const GYO::Engine::Math::Vec2 designSize,
+                                    const GYO::Engine::Math::Vec2 logical) noexcept {
+    const Ui::UiCanvasFit fit = Ui::FitDesignCanvas(designSize, state.viewport);
+    const float pixelX = logical.x * state.scaleFactor - state.viewportPosition.x;
+    const float pixelY = logical.y * state.scaleFactor - state.viewportPosition.y;
+    const float scale = fit.scale > 0.0F ? fit.scale : 1.0F;
+    return {(pixelX - fit.offset.x) / scale, (pixelY - fit.offset.y) / scale};
 }
 
 } // namespace object_fps_pvp::client

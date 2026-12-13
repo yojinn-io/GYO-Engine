@@ -48,7 +48,7 @@ void Note(ClientItemRequests& requests, const PW::ItemRequestResult& result) {
     if (requests.recent.size() > kRecentItemResults) requests.recent.erase(requests.recent.begin());
 }
 
-// Main/Update: once the own player is here, a drop asked for; and (a Sim World) what the Sim World before left waiting
+// Main/Update: once the own player is here, a drop asked for and the page's ops (none here: dropped, as the drop key's); and (a Sim World) what the Sim World before left waiting
 // is sent again once this World knows its match: the same match's (a match without an id is never known to be the same:
 // its requests wait), another's dropped. Each request sent waits for its result.
 K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<PW::MatchInfo> info, K::Res<PW::LocalUser> user, Players players,
@@ -56,6 +56,7 @@ K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<
     const K::EntityId player = OwnPlayer(players, user->userId);
     if (player == 0) {
         if (requests.Read().dropAsked) requests->dropAsked = false;
+        if (!requests.Read().asked.empty()) requests->asked.clear();
         return {};
     }
     ClientItemRequests& state = requests.Get();
@@ -69,11 +70,13 @@ K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<
         }
         state.carried.reset();
     }
-    if (const auto drop = TakeDrop(state, players, held, items, *info, player)) {
-        const PW::ItemRequest request{state.next++, *drop};
+    const auto send = [&](const PW::ItemOp& op) {
+        const PW::ItemRequest request{state.next++, op};
         messages.Send(request);
         state.pending.push_back(request);
-    }
+    };
+    if (const auto drop = TakeDrop(state, players, held, items, *info, player)) send(*drop);
+    for (const PW::ItemOp& op : std::exchange(state.asked, {})) send(op);
     return {};
 }
 

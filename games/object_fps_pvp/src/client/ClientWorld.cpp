@@ -2223,11 +2223,6 @@ K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions,
     return {};
 }
 
-// A write of the save that failed, in the game's log: what was being written and why it failed.
-void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
-    Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the save was not written (" + std::string(what) + "): " + SaveText(failure));
-}
-
 // ---- A merchant's pages (merchant declaration 4.1; canvases "talk" and "shop"): E at a merchant opens its talk, the
 // talk's 取引する its shop, whose 戻る goes back to the talk; さようなら and Esc go back to the game, which takes the pointer
 // (as 続ける). The world goes on meanwhile (a single player's too: only the pause holds the Solo World). Neither page goes
@@ -2383,158 +2378,13 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
     return {};
 }
 
-// ---- The stash page (safehouse phase 1 declaration section 4; canvas "stash"): E at a stash chest opens it. Its two
-// lists are the save's carried list and its stash (after a move, the save it left); ▲ / ▼ pick in each, 預ける puts the
-// picked carried item away, 取り出す takes the picked stashed one out (what fits: client/Stash.hpp); 戻る and Esc go back
-// to the game. Like a merchant's pages it goes through no Match and the world goes on; a stage that takes the carried
-// items (written back when the game ends) moves nothing.
-
-// The rows each list of the page shows (the canvas's max_items): the picked row and the ones before it.
-constexpr std::size_t kStashRows = 5;
-
-// The page's lists as last read, the rows picked in them and the last move's result.
-struct StashVisit final {
-    static constexpr bool kInSummary = false;
-    PlayerSave save;
-    std::size_t carried = 0;
-    std::size_t stashed = 0;
-    std::string result;
-};
-
-// An item of a save as a row says it: the name it reads as, with a stack's count or a weapon's rounds.
-std::string ItemText(const PW::GameRules& rules, const present::UiLines& lines, const std::string& item, const std::uint32_t rounds,
-                     const std::uint32_t count) {
-    return present::ItemLabel(lines, present::ItemName(rules.items, item), rounds, count);
-}
-
-// A list's rows: at most kStashRows of them, the picked one among them and marked.
-Ui::UiList StashRows(const std::vector<std::string>& lines, const std::size_t picked) {
-    Ui::UiList list;
-    const std::size_t first = picked >= kStashRows ? picked - kStashRows + 1 : 0;
-    for (std::size_t i = first; i < lines.size() && i < first + kStashRows; ++i) {
-        Ui::UiListItem item;
-        item.fields["line"] = std::string(i == picked ? "▶ " : "　 ") + lines[i];
-        list.items.push_back(std::move(item));
-    }
-    return list;
-}
-
-// The page's lists made the save's, each pick kept in its list.
-void ShowStashOf(PlayerSave save, StashVisit& visit) {
-    visit.save = std::move(save);
-    const auto keep = [](std::size_t& picked, const std::size_t size) { picked = size == 0 ? 0 : std::min(picked, size - 1); };
-    keep(visit.carried, visit.save.carried.size());
-    keep(visit.stashed, visit.save.stash.size());
-}
-
-// The save read into the page; one that does not read: empty lists, and what it says.
-std::string ReadStashVisit(const std::string& path, StashVisit& visit) {
-    auto save = ReadSave(path);
-    ShowStashOf(save ? std::move(*save) : PlayerSave{}, visit);
-    return save ? std::string{} : SaveText(save.error());
-}
-
-// The page's bindings: its lists and the result.
-void BindStash(Ui::UiBindings& bindings, const StashVisit& visit, const PW::GameRules& rules, const present::UiLines& lines) {
-    std::vector<std::string> carried;
-    for (const PW::CarriedItem& item : visit.save.carried) {
-        carried.push_back(item.slot + ": " + ItemText(rules, lines, item.item, item.rounds, item.count));
-    }
-    std::vector<std::string> stashed;
-    for (const StashedItem& item : visit.save.stash) stashed.push_back(ItemText(rules, lines, item.item, item.rounds, item.count));
-    bindings.Set("carried", StashRows(carried, visit.carried));
-    bindings.Set("stash", StashRows(stashed, visit.stashed));
-    bindings.Set("result", visit.result);
-}
-
-// What a refused move of item says.
-std::string StashRefusalText(const StashRefusal& refusal, const std::string& item) {
-    switch (refusal.code) {
-    case StashRefusalCode::NoEntry: return "選んだ物がありません";
-    case StashRefusalCode::UnknownItem: return "「" + item + "」はこのゲームの物ではありません";
-    case StashRefusalCode::BadState: return "「" + item + "」の状態が合いません（" + refusal.detail + "）";
-    case StashRefusalCode::NoSlot: return "空いている枠がありません";
-    case StashRefusalCode::NoRoom: return "入る場所がありません";
-    case StashRefusalCode::NoSuchSlot: return "その枠はありません";
-    case StashRefusalCode::WrongKind: return "「" + item + "」はその枠に入りません";
-    case StashRefusalCode::TooDeep: return "これ以上深く入れられません";
-    case StashRefusalCode::SlotTaken: return "その枠は埋まっています";
-    }
-    return "動かせません";
-}
-
-// What a move says: where the item went (a taken-out stack: how much, and how much stayed), or why nothing moved.
-std::string StashMoveText(const StashMove& moved, const bool out, const PW::GameRules& rules, const present::UiLines& lines) {
-    if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item);
-    const std::string item = ItemText(rules, lines, moved.item.item, moved.item.rounds, moved.item.count);
-    if (!out) return item + " → 倉庫";
-    std::string text = item + " →";
-    for (std::size_t s = 0; s < moved.slots.size(); ++s) text += (s == 0 ? " " : ", ") + moved.slots[s];
-    if (moved.left != 0) text += "（倉庫に " + std::to_string(moved.left) + " 残り）";
-    return text;
-}
+// ---- The stash page (safehouse phase 1 declaration section 4; inventory-i4-ui declaration 4.7): E at a stash chest
+// opens it; the page is the inventory's screen over the save (client/InventoryScreen.hpp).
 
 // Playing: E at a stash chest (the picture's focus) opens the stash page.
 K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures,
                           K::ResMut<GamePageRequest> page) {
     if (PressedAt(*controls, *card, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);
-    return {};
-}
-
-// GamePage.Enter.Stash: the save's lists, their first rows picked, no result yet.
-K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines,
-                           K::ResMut<StashVisit> visit, OverlayRoots roots) {
-    visit.Get() = StashVisit{};
-    visit->result = ReadStashVisit(origin->savePath, visit.Get());
-    Ui::UiBindings bindings;
-    BindStash(bindings, visit.Read(), *rules, lines->lines);
-    PutOverlay(roots, *overlay, "stash", std::move(bindings));
-    return {};
-}
-
-// Stash: ▲ / ▼ pick in a list; 預ける and 取り出す move the picked item (each move one read and, when it moved, one
-// write) and the lists become the save the move left; 戻る and Esc go back to the game.
-K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
-                             K::Res<InterfaceLines> lines, K::ResMut<StashVisit> visit, K::Res<ClientControls> controls,
-                             K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
-    if (controls->escapePressed) {
-        page->Request(GamePage::Playing);
-        return {};
-    }
-    for (const Ui::UiAction* action : actions.Read()) {
-        const std::string& id = action->action;
-        StashVisit& v = visit.Get();
-        // One row on (forward) or back, around the list's end.
-        const auto step = [](std::size_t& picked, const std::size_t size, const bool forward) {
-            if (size != 0) picked = forward ? (picked + 1) % size : (picked + size - 1) % size;
-        };
-        if (id == "pvp.stash_back") {
-            page->Request(GamePage::Playing);
-            continue;
-        }
-        if (id == "pvp.carried_prev" || id == "pvp.carried_next") {
-            step(v.carried, v.save.carried.size(), id == "pvp.carried_next");
-        } else if (id == "pvp.stashed_prev" || id == "pvp.stashed_next") {
-            step(v.stashed, v.save.stash.size(), id == "pvp.stashed_next");
-        } else if ((id == "pvp.put_away" || id == "pvp.take_out") && origin->takesCarried) {
-            v.result = "ここでは使えません";
-        } else if (id == "pvp.put_away" || id == "pvp.take_out") {
-            const bool out = id == "pvp.take_out";
-            const auto moved = out ? TakeOutOfSave(origin->savePath, *rules, v.stashed) : PutAwayInSave(origin->savePath, v.carried);
-            if (moved) {
-                v.result = StashMoveText(*moved, out, *rules, lines->lines);
-                ShowStashOf(moved->save, v);
-            } else {
-                // Not read or not written: the lists as the file is now, the result why.
-                LogSaveFailure("a stash move", moved.error());
-                ReadStashVisit(origin->savePath, v);
-                v.result = SaveText(moved.error());
-            }
-        } else {
-            continue;
-        }
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) BindStash(bindings.Get(), v, *rules, lines->lines);
-    }
     return {};
 }
 
@@ -3079,6 +2929,14 @@ void TakeControls(ClientExchange& exchange, K::World& world) {
     state.stale = !state.lastArrival || now - *state.lastArrival > StaleLimit(state);
 }
 
+// The inventory page's ops, after those not sent yet (ClientItemRequests::asked).
+void TakeItemOps(ClientExchange& exchange, K::World& world) {
+    std::vector<PW::ItemOp> ops = exchange.TakeItemOps();
+    if (ops.empty()) return;
+    std::vector<PW::ItemOp>& asked = world.ResourceMut<ClientItemRequests>()->asked;
+    asked.insert(asked.end(), ops.begin(), ops.end());
+}
+
 // T's value in the World, or null (also when the World does not register T: a Solo World has no net).
 template <class T>
 const T* Find(const K::World& world) {
@@ -3398,6 +3256,7 @@ void BuildSim(O::WorldSetup& setup) {
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
+        TakeItemOps(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
             SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
@@ -3438,6 +3297,7 @@ void BuildSolo(O::WorldSetup& setup) {
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
+        TakeItemOps(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
         const std::uint8_t paused = exchange->Paused() ? 1 : 0;
@@ -3608,13 +3468,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&EnterShop>(OnState("object_fps_pvp.EnterShop", SM::EnterScheduleName(GamePage::Shop)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
-    r.Resource<StashVisit>({.name = "object_fps_pvp.StashVisit"});
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
-    BuildInventoryScreen(setup);
-    r.AddSystem<&EnterStash>(OnState("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
-    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
-    r.AddSystem<&StashActions>(inPage("object_fps_pvp.StashActions", {SM::InState<GamePage, GamePage::Stash>()}));
+    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
+    BuildInventoryScreen(setup, options.content->presentation, StashSave{SavePath(dataDirectory), tables.entry.carried});
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));
@@ -3638,7 +3495,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
@@ -3680,7 +3536,6 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(ShownInventory{});
         world.SetResource(MerchantShop{options.content->merchants});
         world.SetResource(MerchantVisit{});
-        world.SetResource(StashVisit{});
         world.SetResource(ClientCharacters{});
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;
@@ -3800,6 +3655,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
+        exchange->AskItemOps(TakeInventoryOps(world));
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
@@ -4228,6 +4084,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
+        load("ui/inventory.json", "the inventory's tooltip settings", present::ParseInventorySettings, leftOut, content.inventory);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";

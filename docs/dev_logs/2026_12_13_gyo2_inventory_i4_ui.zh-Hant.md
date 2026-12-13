@@ -10,6 +10,8 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
 
 - merge `origin/gyo2`（`7d10420df`）後動工。
 - 第一段（不依賴 picking）：步驟 1、2、4a、5、6a 一起做完再編譯（頁、binding、純函式互相引用）。commit `1fdbacbde`。
+- 第二段（依賴 picking）：步驟 3（拖放、Shift 數量框、拖出去丟、拖著的框）、4b（tooltip 接上 hover）、6b（倉庫頁換成同一個元件）。
+- 12-13 主會話轉使用者決定（HANDOFF `v8-arch-gyo2-1213-ui-runtime-color-a`）：tooltip 的小色塊選 A，等「gyo.ui 執行期顏色」卡合併後接上；本卡先不畫，宣告第 4.5 節那一列已註明。
 
 ## 做了什麼（第一段）
 
@@ -50,6 +52,50 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
 5. **突變 `i4q-revealed-item-first` 退役**：它守的是 wire 的排序（先 holder 後 item），codec 刪掉後這個性質不存在了。
 6. **`ClientStatus::cardAction`**：為了在 headless 測試看到焦點卡是否顯示，`StatusOf` 多帶出焦點卡動作行的文字（和 `hudStatus` 同一種做法）。
 
+## 做了什麼（第二段）
+
+### 步驟 3 拖放
+
+- 手勢來自 picking 的事件（`PickingMessage`）：`DragStarted` 在有件的格上開始一次拖（帶 Shift 就記成要拆），`Dropped` 記下放開處的列與清單，`DragEnded` 依 `DropOf` 決定請求。列與清單由 UI 實體沿 `ChildOf` 往上找（`UiNode::listItem` 與 `fixed_step_list` 的 binding）。
+- `DropOf`（純函式）：放到另一格＝`Move`；Shift 拖、疊數 ≥ 2＝先開數量框，確定後 `Split`；放到所有清單外＝`Drop`；放回原格、標題列、列與列之間＝什麼都不做。能不能動照權威的回覆（拒絕的 line 顯示在結果文字）。
+- 數量框：slider 0～1，`CountAt`／`FractionOf` 換到 1～（疊數 − 1），開框時一半。Esc 或「取消」只關框；確定把 op 送出。
+- op 從 Frame World 經 `ClientExchange::AskItemOps` 交到 Sim（或 Solo）World 的 `ClientItemRequests::asked`，`SendItemRequests` 和 I4-move 的丟棄同一條路送出。不預測：等結果的件留在原格、標成等待。
+- 拖著的件跟著指標（`inv_drag`，不可點選）；指標座標經 `CanvasPoint` 換到 design canvas。
+
+### 步驟 4b tooltip 接上 hover
+
+- `PointerWentOver`／`PointerWentOut` 追蹤指標下的列；`FollowHover` 用真實時間計時（暫停不停）。顯示時用 `TooltipOf` 組字（名字一行、說明下一行），`PlaceTooltip` 用 `inv_tip` 排版後的大小翻邊。
+- 設定放新檔 `ui/inventory.json`（version 1：`delay_seconds`、`rearm_pixels`、`offset_pixels`，都不可為負）。檔案沒有或讀不進來時不顯示 tooltip，Client 記一行警告。
+
+### 步驟 6b 倉庫頁
+
+- 倉庫頁改用背包的 canvas `inventory`：左、中欄是存檔「身上」的樹（`CarriedPlacer` 的編號：先序 + 1），右欄是倉庫（一區，每件一列）。標題用 `inv_stash` 的 `select` 切換（「持ち物／自分／調べている物」↔「倉庫／身に着けている物／倉庫」），字仍在 UI 文件裡。canvas `stash`、▲▼、預ける／取り出す／戻る的 7 個 action 與 `carried`、`stash` 兩個 binding 刪掉。
+- 放開時的意思由純函式 `StashDropOf` 決定：身上的件放到倉庫欄（列上或列之間）＝收起；倉庫的件放到身上的格＝放到指定格（`TakeOutTo`）；身上的件放到身上另一格＝存檔裡搬。其餘什麼都不做（安全屋沒有地面可丟）。
+- 存檔操作加兩個：`PutAway` 照路徑收起（容器裡的件也能收）、`MoveCarried`（取出後用 `CarriedPlacer::PlaceIn` 放進去；holder 的索引照搬動前的清單，取出後同一層排在它後面的要減一；放進自己或自己裡面的件拒絕）。各有 `…InSave` 版本，寫一次存檔。
+- 倉庫頁的程式從 `ClientWorld.cpp` 搬到 `InventoryScreen.cpp`，`ClientWorld.cpp` 只留「E 開倉庫」。存檔路徑與「這場拿走身上的件」由 `BuildInventoryScreen` 的參數 `StashSave` 帶進來。`LogSaveFailure` 搬到 `client/Save`（兩邊都用）。
+- 拖放的 System 用模板 `DragOnPage<Shown>` 兩頁共用；放開的結果留在手勢裡，由各頁的 System 解讀（背包頁 `AskItemOps`、倉庫頁 `MoveInStash`）。
+
+## 和宣告不同的地方（第二段）
+
+7. **`pvp_game.json` 升到 version 5**：`pickable` 要 v5（拖著的框、tooltip 不能擋住下面的格）。
+8. **數量框的 slider 用 0～1 再換算**：gyo.ui 的 slider 範圍寫死在文件裡，數量的上限每次不同，所以由 `CountAt`／`FractionOf` 換。
+9. **`DropOf` 的細節**（宣告第 4.3 節沒寫到的）：放到標題列、列與列之間不動；只有放到所有清單外才丟。
+10. **tooltip 的內容合成一個 text**（名字＋換行＋說明），沒有分兩個元素；字色與名字的分開等色塊一起做。
+11. **色塊等「gyo.ui 執行期顏色」卡**（使用者決定 A，見「經過」）。
+12. **測試的 Shift**：headless 的鍵盤事件要帶 modifiers 才像真的平台（SDL 在 Shift 本身的按下事件上也帶 Shift 位元）；`DragFromTo` 照這樣送。
+13. **倉庫頁的操作**：
+    - 關頁只有 Esc（原本的「戻る」按鈕跟著畫面拿掉；Tab 不關，和原本一樣）。
+    - 倉庫 → 身上只有「放到指定格」，原本按鈕的「照撿取規則自動放」（`TakeOut`）不再從頁面觸發（存檔操作留著）。
+    - 倉庫頁沒有數量框（存檔的搬動是整件）。
+    - 拒絕的文字照原本的 `StashRefusalText`（用物品 id，例如「「nail_ammo」はその枠に入りません」），沒改成名字。
+14. **倉庫頁測試改判定**（宣告第 6 節「▲▼ 的 action 拿掉，若有測 action id 的案例照五點寫」）：`ClientTests` 的倉庫頁案例從按鈕改成拖放。
+    - (1) 原本守的性質：頁面讀存檔、每次搬動寫一次、拒絕不寫、讀不進來的存檔不寫、拿走身上的場地不動、多人時只改自己的存檔、搬動照檔案現況。
+    - (2) 緩的面：▲▼ 選列（`[st-page-pick]`）沒有了；「取り出す」照規則自動放（填滿 pocket_1 再放 pocket_2）改成放到指定格；「戻る」按鈕沒有了。
+    - (3) 緊的面：拖到指定格、身上的件在格之間搬、背包裡的件照路徑收起（新案例 `[st-page-carried-move]`），拖到清單外不動。
+    - (4) 其餘性質由同名 tag 的案例繼續守（`[st-page-open]`、`[st-page-move]`、`[st-page-refused]`、`[st-page-close]`、`[st-page-unreadable]`、`[st-page-behind]`、`[st-page-carried-stage]`、`[st-page-multi]`）；自動放的規則由 `StashTests` 的 `TakeOut` 案例守。
+    - (5) 證據：Q2 定案 A（HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q2-a-stash-drag`）、宣告第 4.7 節。
+15. **突變 `pvp-stash-pick-ignored` 退役**：它守 ▲▼ 選列，▲▼ 拿掉後性質不存在。
+
 ## 驗證（第一段）
 
 - 本機 macOS x86_64，`test` preset：logic 133／133、world 325／325（1 skip）、client 224／224。
@@ -59,3 +105,13 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - `pvp-i4u-stash-slot` 第一次 wrong_failure：`CheckRefused` 把 `const char*` 的說明直接串進 doctest 的 `_MESSAGE`，印成「1」；helper 先轉 `std::string`。既有突變只比對 tag，不受影響。
   - 新增 `pvp-i4u-stash-slot-drops-contents`（放到指定格時容器內的件留下），測試補「背包放進 backpack 格、內容跟著」。
 - 協議 hash 的改前改後值：待核心 PvP 改前改後一起量（第 7 步）。
+
+## 驗證（第二段）
+
+- 本機 macOS x86_64，`test` preset：logic 134／134、world 325／325（1 skip）、client 232／232。
+- 相關突變（D184：新加的、find 在改動範圍、殺它的案例改過）54／54 killed。
+  - 新增 10 條：`pvp-i4u-move-slot-off`、`-split-whole`、`-drop-inside`、`-predict`、`-split-count-ignored`、`-stash-drop-away`、`-stash-move-index`、`-stash-move-into-itself`、`-stash-path-top`、`-stash-takeout-anywhere`。
+  - find 跟著程式改的 6 條：`pvp-stash-put-keeps-carried`、`pvp-stash-list-stale`、`pvp-stash-takes-carried-edits`、`fc-stash-row-is-id`（後三條從 `ClientWorld.cpp` 搬到 `InventoryScreen.cpp`）、`pvp-i4u-no-return`、`pvp-i4u-death-stays`（數量框開著時 Esc 只關框，條件多了一個分支）。
+  - `-stash-move-into-itself` 要一個「放進自己後，旁邊剛好有能收它的容器」的情形才殺得到，`StashTests` 補了「背包裡兩個小袋，把第一個放進自己」。
+- 第一段的 L1（dispatch run 49121769465）：linux-x64、windows-x64、macos-arm64 都通過。
+- 還沒做：核心 PvP 改前改後（含協議 hash）、設計審查、純淨 Code Review、第二段的 L1、合併前背景完整突變。

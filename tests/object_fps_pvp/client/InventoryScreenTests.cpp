@@ -148,3 +148,108 @@ TEST_CASE("client: inventory: the shipped lines name every slot of the game; a s
     CHECK_MESSAGE(left.size() == 13U, "[pvp-i4u-slot-left-out] the character's 7 and the backpack's 6, each once: " << left.size());
     CHECK_MESSAGE(left.front() == "the line slot.primary (the slot's name does not show)", "[pvp-i4u-slot-left-out] " << left.front());
 }
+
+TEST_CASE("client: inventory: a drag released asks what DropOf says: another slot a Move to it, Shift on a stack its count first, off the lists a Drop, else nothing") {
+    const PC::InventoryRow box{1, 3, Item(41, "釘", 60U)};
+    const PC::InventoryRow free{1, 4, std::nullopt};
+    const PC::InventoryRow packSlot{77, 2, std::nullopt};
+    const PC::InventoryRow head{77, 0, Item(77, "バックパック", std::nullopt)};
+    // Onto another slot, the player's or a container's: a Move to that holder's slot.
+    CHECK_MESSAGE((PC::DropOf(box, free, true, false) ==
+                   PC::InventoryDrop{PC::InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = 41, .holder = 1, .slot = 4}}),
+                  "[pvp-i4u-move] the slot released on");
+    CHECK_MESSAGE((PC::DropOf(box, packSlot, true, false).op == PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = 41, .holder = 77, .slot = 2}),
+                  "[pvp-i4u-move] a container's slot");
+    // With Shift a stack asks its count first; one that does not split moves whole.
+    CHECK_MESSAGE((PC::DropOf(box, free, true, true) ==
+                   PC::InventoryDrop{PC::InventoryDropKind::AskCount, PW::ItemOp{.kind = PW::ItemOpKind::Split, .item = 41, .holder = 1, .slot = 4}}),
+                  "[pvp-i4u-split] Shift on a stack");
+    const PC::InventoryRow weapon{1, 1, Item(40, "ネイラー", std::nullopt, 12)};
+    CHECK_MESSAGE(PC::DropOf(weapon, free, true, true).kind == PC::InventoryDropKind::Send, "[pvp-i4u-split] no stack: moved whole");
+    const PC::InventoryRow single{1, 3, Item(41, "釘", 1U)};
+    CHECK_MESSAGE(PC::DropOf(single, free, true, true).op.kind == PW::ItemOpKind::Move, "[pvp-i4u-split] a stack of one: moved whole");
+    // Off every list: a Drop of it (a container with what is in it: the authority's).
+    CHECK_MESSAGE((PC::DropOf(box, std::nullopt, false, false) ==
+                   PC::InventoryDrop{PC::InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = 41}}),
+                  "[pvp-i4u-drop] off the lists");
+    // On a list but no slot (between rows, a region's head), back onto its own slot, or from no item: nothing.
+    CHECK_MESSAGE(PC::DropOf(box, std::nullopt, true, false).kind == PC::InventoryDropKind::Nothing, "[pvp-i4u-drop-inside] between rows");
+    CHECK_MESSAGE(PC::DropOf(box, head, true, false).kind == PC::InventoryDropKind::Nothing, "[pvp-i4u-drop-inside] a region's head");
+    CHECK_MESSAGE(PC::DropOf(box, box, true, false).kind == PC::InventoryDropKind::Nothing, "[pvp-i4u-same-slot]");
+    CHECK_MESSAGE(PC::DropOf(free, box, true, false).kind == PC::InventoryDropKind::Nothing, "a free slot drags nothing");
+}
+
+TEST_CASE("client: stash page: a drag released asks what StashDropOf says: onto the stash put away, a stashed item onto a carried slot taken out, a carried one moved") {
+    constexpr GYO::Kernel::EntityId stash = 999;
+    const PC::InventoryRow box{1, 3, Item(4, "釘", 60U)};
+    const PC::InventoryRow free{1, 4, std::nullopt};
+    const PC::InventoryRow packSlot{7, 2, std::nullopt};
+    const PC::InventoryRow head{7, 0, Item(7, "バックパック", std::nullopt)};
+    const PC::InventoryRow stashed{stash, 2, Item(0, "ネイラー", std::nullopt, 12)};
+    const auto kind = [&](const PC::InventoryRow& from, const std::optional<PC::InventoryRow>& to, const std::optional<PC::InventoryList> list) {
+        return PC::StashDropOf(from, to, list, stash).kind;
+    };
+    // A carried item onto the stash list, a row of it or between them: put away.
+    CHECK_MESSAGE((PC::StashDropOf(box, stashed, PC::InventoryList::Search, stash) == PC::StashDrop{PC::StashDropKind::PutAway, box, stashed}),
+                  "[pvp-i4u-stash-drop] onto a stashed row");
+    CHECK_MESSAGE(kind(box, std::nullopt, PC::InventoryList::Search) == PC::StashDropKind::PutAway, "[pvp-i4u-stash-drop] between the stash's rows");
+    CHECK_MESSAGE(kind(head, std::nullopt, PC::InventoryList::Search) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] a head drags nothing");
+    // A stashed item onto a carried slot (the character's, a container's, free or not: the save says): taken out into it.
+    CHECK_MESSAGE((PC::StashDropOf(stashed, free, PC::InventoryList::Own, stash) == PC::StashDrop{PC::StashDropKind::TakeOut, stashed, free}),
+                  "[pvp-i4u-stash-drop] a stashed item onto a free slot");
+    CHECK_MESSAGE(kind(stashed, packSlot, PC::InventoryList::Worn) == PC::StashDropKind::TakeOut, "[pvp-i4u-stash-drop] into the pack");
+    CHECK_MESSAGE(kind(stashed, box, PC::InventoryList::Own) == PC::StashDropKind::TakeOut, "[pvp-i4u-stash-drop] a taken slot: the save refuses it");
+    CHECK_MESSAGE(kind(stashed, head, PC::InventoryList::Worn) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] a head is no slot");
+    CHECK_MESSAGE(kind(stashed, stashed, PC::InventoryList::Search) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] back onto the stash");
+    CHECK_MESSAGE(kind(stashed, std::nullopt, PC::InventoryList::Own) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] between rows");
+    // A carried item onto another carried slot: moved there; its own slot, a head, between rows or off the lists: nothing.
+    CHECK_MESSAGE((PC::StashDropOf(box, packSlot, PC::InventoryList::Worn, stash) == PC::StashDrop{PC::StashDropKind::Move, box, packSlot}),
+                  "[pvp-i4u-stash-drop] moved into the pack");
+    CHECK_MESSAGE(kind(box, free, PC::InventoryList::Own) == PC::StashDropKind::Move, "[pvp-i4u-stash-drop] to a pocket");
+    CHECK_MESSAGE(kind(box, box, PC::InventoryList::Own) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] its own slot");
+    CHECK_MESSAGE(kind(box, head, PC::InventoryList::Worn) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] a head");
+    CHECK_MESSAGE(kind(box, std::nullopt, PC::InventoryList::Own) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] between rows");
+    CHECK_MESSAGE(kind(box, std::nullopt, std::nullopt) == PC::StashDropKind::Nothing, "[pvp-i4u-stash-drop] off the lists: no ground here");
+    CHECK_MESSAGE(kind(free, packSlot, PC::InventoryList::Worn) == PC::StashDropKind::Nothing, "a free slot drags nothing");
+}
+
+TEST_CASE("client: inventory: a split's count is 1 to the stack less one, half as the box opens; the slider's place maps to it and back") {
+    CHECK_MESSAGE(!PC::SplitCountOf(std::nullopt), "[pvp-i4u-split-whole] no stack");
+    CHECK_MESSAGE(!PC::SplitCountOf(1U), "[pvp-i4u-split-whole] one does not split");
+    CHECK_MESSAGE((PC::SplitCountOf(2U) == PC::SplitCount{1, 1}), "[pvp-i4u-split-whole] two: one of them");
+    const std::optional<PC::SplitCount> sixty = PC::SplitCountOf(60U);
+    REQUIRE(sixty);
+    CHECK_MESSAGE(sixty->maximum == 59U, "[pvp-i4u-split-whole] a part stays: " << sixty->maximum);
+    CHECK_MESSAGE(sixty->initial == 30U, "[pvp-i4u-split-whole] half");
+    CHECK_MESSAGE(PC::CountAt(*sixty, 0.0) == 1U, "[pvp-i4u-split-count] the left end");
+    CHECK_MESSAGE(PC::CountAt(*sixty, 1.0) == 59U, "[pvp-i4u-split-count] the right end");
+    CHECK_MESSAGE(PC::CountAt(*sixty, 2.0) == 59U, "[pvp-i4u-split-count] past it");
+    for (std::uint32_t count = 1; count <= 59; ++count) {
+        CHECK_MESSAGE(PC::CountAt(*sixty, PC::FractionOf(*sixty, count)) == count, "[pvp-i4u-split-count] round trip " << count);
+    }
+    CHECK_MESSAGE(PC::CountAt(PC::SplitCount{1, 1}, 0.7) == 1U, "[pvp-i4u-split-count] one choice");
+}
+
+TEST_CASE("client: inventory: the page's lists by their binding; a window point on the design canvas, as the layout fits it") {
+    CHECK(PC::InventoryListOf("inv_own") == PC::InventoryList::Own);
+    CHECK(PC::InventoryListOf("inv_worn") == PC::InventoryList::Worn);
+    CHECK(PC::InventoryListOf("inv_search") == PC::InventoryList::Search);
+    CHECK(!PC::InventoryListOf("carried"));
+    PC::InventorySnapshot inventory;
+    inventory.own = PC::InventoryRegionSnapshot{1, std::nullopt, {}};
+    inventory.worn = {PC::InventoryRegionSnapshot{77, std::nullopt, {}}, PC::InventoryRegionSnapshot{78, std::nullopt, {}}};
+    CHECK(PC::RegionsIn(inventory, PC::InventoryList::Own).size() == 1U);
+    CHECK(PC::RegionsIn(inventory, PC::InventoryList::Worn).size() == 2U);
+    CHECK(PC::RegionsIn(inventory, PC::InventoryList::Search).empty());
+    CHECK(PC::RegionsIn(PC::InventorySnapshot{}, PC::InventoryList::Own).empty());
+    // A 2560 x 1080 viewport (twice the logical pixels) shows the 1280 x 720 canvas at 1.5, 320 pixels in from the left.
+    GYO::Engine::Ui::UiRootState state;
+    state.viewport = {2560.0F, 1080.0F};
+    state.scaleFactor = 2.0F;
+    const GYO::Engine::Math::Vec2 corner = PC::CanvasPoint(state, {1280.0F, 720.0F}, {160.0F, 0.0F});
+    CHECK_MESSAGE(corner.x == doctest::Approx(0.0), "[pvp-i4u-canvas-point] " << corner.x);
+    CHECK_MESSAGE(corner.y == doctest::Approx(0.0), "[pvp-i4u-canvas-point] " << corner.y);
+    const GYO::Engine::Math::Vec2 middle = PC::CanvasPoint(state, {1280.0F, 720.0F}, {640.0F, 270.0F});
+    CHECK_MESSAGE(middle.x == doctest::Approx(640.0), "[pvp-i4u-canvas-point] " << middle.x);
+    CHECK_MESSAGE(middle.y == doctest::Approx(360.0), "[pvp-i4u-canvas-point] " << middle.y);
+}

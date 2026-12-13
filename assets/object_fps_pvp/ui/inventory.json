@@ -1,0 +1,2 @@
+{ "version": 1,
+  "tooltip": { "delay_seconds": 0.5, "rearm_pixels": 5, "offset_pixels": [16, 16] } }

@@ -170,7 +170,7 @@ G 鍵照 I4-move（丟手上那件）；背包開著時不讀 G（4.1）。
 | 位置 | 游標＋偏移；超出右或下邊就翻到另一側，還不行就貼邊（翻邊用的框大小是 `gyo.ui` 自動大小算出的實際大小，不是常數） | Godot `viewport.cpp:1714-1750`；Bevy `bevy_ui_widgets/src/popover.rs:64-92`、`:228-238`（研究 3.1） |
 | 內容 | 名字：`GameRules.items[Item.definition].name.text`（必填）；疊數或彈數：用 `present/UiLines` 的 `ItemText`（`item.count`「{name} ×{count}」、`item.rounds`「{name}（{rounds}）」，和倉庫頁、焦點卡共用）；說明：`description.text`（選填，沒有就不顯示那行；卡 2 的換行）；重量、價值、效果數值的行：資料沒有就不顯示（I5、修正值批來了接上） | 研究 Q4 A、第 4.5 節；卡 1（#473 第 3.7 節） |
 | 大小 | 框依內容自動決定大小（卡 2 #472 的自動大小），寬、高的上限（與下限）放呈現檔；超過上限才由卡 2 用「…」截斷。不用固定框、不在遊戲算字寬。欄位名以卡 2 修訂後的宣告為準 | 卡 2（HANDOFF `v8-arch-gyo2-1210-472-content-size-a`，參考 Bevy `min_height`／`max_width`／`max_height` 與 `ContentSize`） |
-| 顏色 | 字色放本批的呈現檔；名字前一個小色塊用 `PresentationContent` 的 `ItemLook.color`（用物品 id 找；沒寫是卡 1 定的中灰）。它是地上模型的顏色，不當字色 | 卡 1 的建議；第 9.2 節第 15 條 |
+| 顏色 | 字色放本批的呈現檔；名字前一個小色塊用 `PresentationContent` 的 `ItemLook.color`（用物品 id 找；沒寫是卡 1 定的中灰）。它是地上模型的顏色，不當字色。**色塊等「gyo.ui 執行期顏色」卡合併後接上**（`gyo.ui` 只有具名色與 `Select`，執行期給不了 RGB；使用者 2026-12-13 選 A，HANDOFF `v8-arch-gyo2-1213-ui-runtime-color-a`）；本卡先不畫，`TooltipOf` 已算好顏色 | 卡 1 的建議；第 9.2 節第 15 條 |
 | 拖的時候 | 不顯示 | 拖的框跟著游標，擋住 tooltip 的位置 |
 
 延遲計時、重新計時、翻邊、內容的組字是純函式（`present/` 的新檔，同 `Controls`），在第一段寫好、單元測試直接測；第二段只把 picking 的 hover 結果接進來。
