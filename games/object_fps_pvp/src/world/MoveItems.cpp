@@ -20,6 +20,7 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -225,28 +226,35 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     const ItemTree inside = searchedTree != step.searched.end()
                                 ? searchedTree->second
                                 : ItemTree::OfGround(step.rules, step.held, step.items, step.stacks, target, item.definition);
-    const PickupPlan plan = PlanPickup(tree, item, count, inside.HeightOf(target));
+    const PickupPlan plan = PlanPickup(tree, target, item, count, inside.HeightOf(target));
     if (plan.refused) return;
     std::uint32_t merged = 0;
-    for (const auto& [into, added] : plan.merges) {
-        const std::uint32_t now = *tree.Find(into)->count + added;
-        tree.SetCount(into, now);
-        step.changes.Count(into, now);
-        merged += added;
+    std::optional<PlaceItem> placed;
+    for (const MoveEffect& effect : plan.effects) {
+        std::visit(EachEffect{[&](const MoveCount& added) {
+                                  const std::uint32_t now = *tree.Find(added.onto)->count + added.count;
+                                  tree.SetCount(added.onto, now);
+                                  step.changes.Count(added.onto, now);
+                                  merged += added.count;
+                              },
+                              [&](const PlaceItem& whole) { placed = whole; },
+                              // A pickup makes no other effect.
+                              [](const auto&) {}},
+                   effect);
     }
     if (merged != 0) step.changes.Count(target, *count - merged);
-    if (merged != 0 || plan.slot != 0) {
+    if (!plan.effects.empty()) {
         if (auto record = step.players.GetMut<PickupRecord>(used.actor); record && record.Read().tick != used.tick) record->tick = used.tick;
     }
-    if (plan.slot != 0) {
+    if (placed) {
         step.commands.Remove<OnGround>(target);
         TakeGroundDerived(step.commands, target);
-        step.commands.Insert(target, ItemIn{plan.into, plan.slot});
+        step.commands.Insert(target, ItemIn{placed->holder, placed->slot});
         if (step.timings.Get<WeaponTiming>(target) != nullptr) step.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
         // The item and what is inside it join the tree.
-        std::vector<HeldEntry> subtree{HeldEntry{target, plan.slot, item, merged != 0 ? std::optional{*count - merged} : count, plan.into}};
+        std::vector<HeldEntry> subtree{HeldEntry{target, placed->slot, item, merged != 0 ? std::optional{*count - merged} : count, placed->holder}};
         subtree.insert(subtree.end(), inside.Entries().begin(), inside.Entries().end());
-        tree.Graft(std::move(subtree), plan.into, plan.slot);
+        tree.Graft(std::move(subtree), placed->holder, placed->slot);
         // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
         // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).
         if (BaseWeaponRules(step.rules, item) != nullptr) {

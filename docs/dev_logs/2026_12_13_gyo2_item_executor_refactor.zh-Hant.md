@@ -59,3 +59,20 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
 - 核心 PvP：一般輸出與 `--report --check` 都和 B0 **逐位元組相同**（`core_b2.txt`、`core_b2_report.txt`）。
 - ctest（`-L "cpu|shader" -j4`）：328/328（`b2_ctest.log`）。
 - 相關突變（D184）：`find` 落在 `ItemTree.*`、`ItemPlans.cpp`、`Wielding.hpp`、`Search.cpp` 的全部，`MoveItems.cpp`、`PvpWorld.cpp`、`ItemRequestsSent.cpp` 落在改動行的，加上 4 條新的，共 44 條：**44/44 killed**（`b2_mutations.log`）。
+
+## B3（2026-12-13）：PlanPickup 回效果序列（#2）
+
+模型／檔位 Opus 5.5／high。
+
+- **`PickupPlan{refused, effects, left}`**（宣告第 4.2 節）：併進已有的疊各是一個 `MoveCount{from = 撿的件, onto, count}`（照格序），整件放進空格是一個 `PlaceItem{item, holder, slot}`，排在最後。`merges`／`into`／`slot` 三個欄位與「`slot == 0` 表示沒放進去」的哨兵拿掉。`PickupPlan` 的宣告移到 `MoveEffect` 之後。
+  - **和宣告不同（補一個參數）**：效果要寫出「撿的是哪一件」，`PlanPickup` 多一個 `id` 參數（`PlanPickup(tree, id, item, count, height)`）。權威端與 Client 的提示傳地上那件的 entity；`CarriedPlacer` 給的件還不在任何清單裡，傳一個樹裡沒有的號碼（`paths_.size() + 1`，它的效果不讀這個號碼）。
+- **讀效果的三處**都用 `std::visit(EachEffect{...})`：`MoveItems.cpp` 的 `PickUp`（`MoveCount` → 那一疊加數，`PlaceItem` → 記下放到哪裡；撿起不會有別種效果，其餘一個空的泛型分支）、`CarriedPlacer::Place`（原本的合併迴圈拿掉）、`GroundView` 只讀 `refused`（只補 `id`）。`PickupRecord` 的條件從「`merged != 0 || slot != 0`」改成「效果不是空的」：併疊的數量一定大於 0，兩者相同。
+- **測試**：`tests/object_fps_pvp/world/PickupPlanSupport.hpp` 的 `Spread(plan)` 把效果攤成「併了哪些、放到哪裡（slot 0：沒放）」。`PickupTests.cpp` 的 17 處呼叫補 `kLying`（地上的件，不在任何樹裡），讀 `merges`／`slot`／`into` 的地方改讀 `Spread(plan)`；`ItemPlanTests.cpp` 的 `[check-place]` 一處同樣。判定的值不變。新增一條判定 `[pu-plan-effects]`：先併、後放，每個效果都寫著撿的那一件。
+- **突變**：
+  - `find` 改寫（守的性質不變）：`pu-prompt-fits-ignored`、`mc-give-unseen-stacks`（補 `id` 參數）、`pvp-pickup-record-merge-silent`（`find` 改成「效果不是空的」、`replace` 改成「有放進格子」）。
+  - 新增 2 條（由 `[pu-plan-effects]` 殺）：`pu-plan-merge-unnamed`、`pu-plan-place-unnamed`。
+
+驗證：
+- 核心 PvP：一般輸出與 `--report --check` 都和 B0 **逐位元組相同**（`core_b3.txt`、`core_b3_report.txt`）。
+- ctest（`-L "cpu|shader" -j4`）：328/328（`b3_ctest.log`）。
+- 相關突變（D184）：`find` 落在 `PlanPickup`、`PickUp`、`CarriedPlacer.cpp`、`GroundView.cpp` 改的那一行，或殺它的測試是撿起計畫／`[check-place]` 的，加上 2 條新的，共 22 條：**22/22 killed**（`b3_mutations.log`）。

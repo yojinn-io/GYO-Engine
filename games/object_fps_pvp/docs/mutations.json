@@ -6839,7 +6839,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "            shown.fits = !PW::PlanPickup(tree, *item, shown.count, lying.HeightOf(id)).refused;",
+   "find": "            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;",
    "replace": "            shown.fits = true;\n            (void)tree;\n            (void)lying;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
@@ -9161,8 +9161,8 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (merged != 0 || plan.slot != 0) {",
-   "replace": "    if (plan.slot != 0) {",
+   "find": "    if (!plan.effects.empty()) {",
+   "replace": "    if (placed) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup that moves*",
    "expect": "pickup-record-merge"
@@ -11536,8 +11536,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "PW::PlanPickup(tree_, PW::Item{item.definition}",
-   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.slots, 0, {}), PW::Item{item.definition}",
+   "find": "PW::PlanPickup(tree_, given, PW::Item{item.definition}",
+   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.slots, 0, {}), given, PW::Item{item.definition}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a box fills the stacks*",
    "expect": "mc-give-merge"
@@ -13338,6 +13338,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item tree: after its changes*",
    "expect": "tree\\-index"
+  },
+  {
+   "id": "pu-plan-merge-unnamed",
+   "what": "a pickup's merges do not name the item picked up",
+   "guards": [
+    "item-executor-refactor-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "MoveCount{id, entry->id, added}",
+   "replace": "MoveCount{0, entry->id, added}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup puts a weapon*",
+   "expect": "pu\\-plan\\-effects"
+  },
+  {
+   "id": "pu-plan-place-unnamed",
+   "what": "a pickup's place does not name the item picked up",
+   "guards": [
+    "item-executor-refactor-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "PlaceItem{id, place.holder, place.slot}",
+   "replace": "PlaceItem{0, place.holder, place.slot}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup puts a weapon*",
+   "expect": "pu\\-plan\\-effects"
   },
   {
    "id": "pvp-i4m-plan-flat",

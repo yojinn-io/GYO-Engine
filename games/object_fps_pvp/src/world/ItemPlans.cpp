@@ -24,17 +24,15 @@ std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what
     return std::nullopt;
 }
 
-PickupPlan PlanPickup(const ItemTree& tree, const Item& item, const std::optional<std::uint32_t> count, const std::uint32_t height) {
+PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& item, const std::optional<std::uint32_t> count,
+                      const std::uint32_t height) {
     PickupPlan plan;
     // An item picked up is one the rules know (it lies on the ground, or a merchant or the stash found it by its id).
     const sim::ItemDefinition& definition = *tree.DefinitionOf(item);
     const std::vector<HeldPlace> places = tree.Places();
     const Placing what{item, std::nullopt, height};
     const auto free = [&](const HeldPlace& place) { return !CheckPlace(tree, what, place.holder, place.slot); };
-    const auto putInto = [&](const HeldPlace& place) {
-        plan.into = place.holder;
-        plan.slot = place.slot;
-    };
+    const auto putInto = [&](const HeldPlace& place) { plan.effects.emplace_back(PlaceItem{id, place.holder, place.slot}); };
     // An item that stacks has its count (every stackable item is made with a Stack): a caller without one is wrong.
     GYO_ASSERT(!definition.stack || count.has_value());
     if (!definition.stack) {
@@ -57,7 +55,7 @@ PickupPlan PlanPickup(const ItemTree& tree, const Item& item, const std::optiona
             const HeldEntry* entry = tree.In(holder, place->slot);
             if (entry == nullptr || entry->item.definition != item.definition || !entry->count || *entry->count >= *definition.stack) continue;
             const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);
-            plan.merges.emplace_back(entry->id, added);
+            plan.effects.emplace_back(MoveCount{id, entry->id, added});
             rest -= added;
         }
         if (rest != 0) {
@@ -69,7 +67,7 @@ PickupPlan PlanPickup(const ItemTree& tree, const Item& item, const std::optiona
         group = end;
     }
     if (rest == 0) return plan;
-    if (plan.merges.empty()) {
+    if (plan.effects.empty()) {
         plan.refused = PickupRefusal::NoRoom;
         return plan;
     }

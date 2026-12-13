@@ -40,30 +40,6 @@ enum class PlaceProblem : std::uint8_t { NoSuchSlot, WrongKind, Cycle, TooDeep, 
 // The one check of a place: the first problem in the order above (none: the item goes there).
 [[nodiscard]] std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, K::EntityId holder, std::uint32_t slot);
 
-// Why an item stays on the ground: a weapon (an item that does not stack) has no free slot of its kinds; a stack fits
-// in no stack of its own kind and no free slot.
-enum class PickupRefusal : std::uint8_t { NoSlot = 0, NoRoom = 1 };
-
-// What picking an item up does (the one rule: the authority's pickup, the Client's prompt, a merchant's and the stash's
-// placing into a save; inventory-i2 declaration 4.5, inventory-i4-move declaration 4.4), through the places in their
-// order (ItemTree::Places):
-//   - an item that does not stack goes whole into the first free place of a kind it goes in;
-//   - a stack adds its rounds to the holder's stacks of the same item, in the places' order, each up to the item's
-//     stack; what is left goes whole into the first free place of its kinds; what is left after that stays where it
-//     was (the same entity, its count the rest).
-// height: how deep the item's own tree goes (1: nothing inside it; ItemTree::HeightOf). A place is free for the item when
-// CheckPlace finds no problem there. refused: nothing moves. Otherwise: merges, the count each held stack
-// gains; into and slot, the holder and slot the item itself goes into (slot 0: it does not); left, the count that
-// stays (0: none stays, or it moved whole).
-struct PickupPlan final {
-    std::optional<PickupRefusal> refused;
-    std::vector<std::pair<K::EntityId, std::uint32_t>> merges;
-    std::uint32_t slot = 0;
-    std::uint32_t left = 0;
-    K::EntityId into = 0;
-};
-[[nodiscard]] PickupPlan PlanPickup(const ItemTree& tree, const Item& item, std::optional<std::uint32_t> count, std::uint32_t height);
-
 // The trees a player's request reaches: its own and (inventory-i4-search) the tree of the holder it searches, with what
 // has been revealed to it.
 struct SearchedReach final {
@@ -111,6 +87,30 @@ struct EachEffect final : Each... {
 };
 template <class... Each>
 EachEffect(Each...) -> EachEffect<Each...>;
+
+// Why an item stays on the ground: a weapon (an item that does not stack) has no free slot of its kinds; a stack fits
+// in no stack of its own kind and no free slot.
+enum class PickupRefusal : std::uint8_t { NoSlot = 0, NoRoom = 1 };
+
+// What picking an item up does (the one rule: the authority's pickup, the Client's prompt, a merchant's and the stash's
+// placing into a save; inventory-i2 declaration 4.5, inventory-i4-move declaration 4.4), through the places in their
+// order (ItemTree::Places):
+//   - an item that does not stack goes whole into the first free place of a kind it goes in;
+//   - a stack adds its rounds to the holder's stacks of the same item, in the places' order, each up to the item's
+//     stack; what is left goes whole into the first free place of its kinds; what is left after that stays where it
+//     was (the same entity, its count the rest).
+// id: the item's own id (it is in none of the tree's holders; the effects name it by it). height: how deep the item's own
+// tree goes (1: nothing inside it; ItemTree::HeightOf). A place is free for the item when CheckPlace finds no problem
+// there. refused: nothing moves. Otherwise effects, in order: a MoveCount from the item onto each held stack it adds to,
+// then a PlaceItem of the item into its place when it goes in whole; left, the count that stays (0: none stays, or it
+// moved whole).
+struct PickupPlan final {
+    std::optional<PickupRefusal> refused;
+    std::vector<MoveEffect> effects;
+    std::uint32_t left = 0;
+};
+[[nodiscard]] PickupPlan PlanPickup(const ItemTree& tree, K::EntityId id, const Item& item, std::optional<std::uint32_t> count,
+                                    std::uint32_t height);
 
 // What a request does: its effect, the trees the item comes from and goes into, and left (a merge: the count that did
 // not go).
