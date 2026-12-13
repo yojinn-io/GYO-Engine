@@ -453,6 +453,70 @@ TEST_CASE("AB-6: check is up to date after a build and names every difference af
     }
 }
 
+TEST_CASE("AB-case: build refuses a file it reads that is stored under another spelling, writing nothing") {
+    const Fixture fixture("case-read");
+    Respell(fixture.root / "models" / "bar.fbx", fixture.root / "models" / "Bar.fbx");
+    if (IgnoresCase(fixture.root)) {
+        const Error error = Refusal(fixture);
+        CHECK(error.code == ErrorCode::CaseMismatch);
+        CHECK(error.detail == "weapons/w/w.model_events.json: models/bar.fbx is stored as models/Bar.fbx");
+    } else {
+        CHECK_FALSE(Build(fixture.Request()).has_value()); // models/bar.fbx is not there to read
+    }
+}
+
+TEST_CASE("AB-case: a build manifest stored under another spelling is refused") {
+    const Fixture fixture("case-manifest");
+    Respell(fixture.root / "asset_build.json", fixture.root / "Asset_Build.json");
+    if (IgnoresCase(fixture.root)) {
+        const Error error = Refusal(fixture);
+        CHECK(error.code == ErrorCode::CaseMismatch);
+        CHECK(error.detail == "asset_build.json is stored as Asset_Build.json");
+    } else {
+        CHECK_FALSE(Build(fixture.Request()).has_value());
+    }
+}
+
+TEST_CASE("AB-case: build refuses to write an output stored under another spelling") {
+    const Fixture fixture("case-output");
+    REQUIRE(Build(fixture.Request()).has_value());
+    Respell(fixture.root / "weapons" / "w" / "w.anim_events.json", fixture.root / "weapons" / "w" / "W.anim_events.json");
+    if (IgnoresCase(fixture.root)) {
+        const Error error = Refusal(fixture);
+        CHECK(error.code == ErrorCode::CaseMismatch);
+        CHECK(error.detail == "weapons/w/w.anim_events.json is stored as weapons/w/W.anim_events.json");
+    } else {
+        CHECK(Build(fixture.Request()).has_value()); // a file of another name: the output is written anew
+    }
+}
+
+TEST_CASE("AB-case: build reads only what it needs; check names every registered file and source misspelled") {
+    const Fixture fixture("case-check");
+    REQUIRE(Build(fixture.Request()).has_value());
+    Respell(fixture.root / "audio" / "slow.wav", fixture.root / "audio" / "Slow.wav");
+    Respell(fixture.root / "notes.fbx", fixture.root / "Notes.fbx");
+    Respell(fixture.root / "weapons", fixture.root / "Weapons");
+    if (IgnoresCase(fixture.root)) {
+        const auto before = Snapshot(fixture.root);
+        const auto checked = Check(fixture.Request());
+        REQUIRE_FALSE(checked.has_value());
+        CHECK(checked.error().code == ErrorCode::CaseMismatch);
+        CHECK(checked.error().detail == "weapons/w/w.model_events.json is stored as Weapons/w/w.model_events.json\n"
+                                        "audio/slow.wav is stored as audio/Slow.wav\n"
+                                        "notes.fbx is stored as Notes.fbx\n"
+                                        "weapons/w/w.anim_events.json is stored as Weapons/w/w.anim_events.json\n"
+                                        "weapons/w/w.event_sounds.json is stored as Weapons/w/w.event_sounds.json");
+        // build checks the files it writes, then stops at the first file it reads.
+        const auto built = Build(fixture.Request());
+        REQUIRE_FALSE(built.has_value());
+        CHECK(built.error().detail == "weapons/w/w.anim_events.json is stored as Weapons/w/w.anim_events.json\n"
+                                      "weapons/w/w.event_sounds.json is stored as Weapons/w/w.event_sounds.json");
+        CHECK(Snapshot(fixture.root) == before);
+    } else {
+        CHECK_FALSE(Check(fixture.Request()).has_value()); // the source is not there to read
+    }
+}
+
 TEST_CASE("AB-DI3: a write that fails part way names what it wrote, and building again completes it") {
     const Fixture fixture("io");
     // The outputs' folder can be written, the content root (the catalog's folder) cannot.

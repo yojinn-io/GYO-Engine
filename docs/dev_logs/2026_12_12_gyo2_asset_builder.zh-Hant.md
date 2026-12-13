@@ -185,3 +185,45 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - L1 第五次（`4751678f6`，[run 49060530794](https://github.com/yojinn-io/GYO-Engine/actions/runs/49060530794)）：三平台全過。
 - Linux 相關突變（D184，`plan --scope changed-files`，`e301ee4cc..4751678f6`，主會話排主機；包裝程式 `limited_container_run_8x16.py` 讓 `docker info` 回 8 CPU／16 GiB，3 段各 2 CPU／4 GiB、`--network none`，seed 6 個 job）：137 條（asset_builder 34、audio_editor 27、asset 19、json 56、r0b3 1），`collect` 判 VALID，**127 killed、survived 0、build_failed 10**。10 條都是 json 的 `jw-oom-escapes*`：`replace` 用 `std::logic_error`，`Writer.cpp` 的 include 在 libstdc++（g++-14）看不到它（clang／libc++ 經 `<string>` 看得到，本機一直 killed；json 的完整突變過去只在本機跑過）。改用 `<new>` 的 `std::bad_array_new_length`（同樣接不到 `bad_alloc`，判定不變；同樣寫法的 `js-` 2 條一起改，`9fd7d797d`），本機 12／12、Linux 在同一個段的 volume 重跑 10／10 killed（`rerun-oom-linux.log`）。合計 **137／137 killed**。跑完 `clean`，無殘留。 和主會話條件的差：主會話說 seed 用 4 個 job，`container_run` 的 seed 平行度固定是「CPU − 2」，回 8 CPU 就是 6，已照實回報。重跑那 10 條時用 `docker run` 掛 `gyo-mut-asset-builder-1` 的 volume（容器 `gyo-mut-asset-builder-oom`、`--network none`、2 CPU／4 GiB），只把修好的目錄送進去，跑完還原；不是 `container_run` 的流程。
 
+
+## AB-case-voxel（2026-12-13）
+
+- 起因：使用者選工具交互模式 A（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`）。主會話把屬於 AssetBuilder 的四件事交給這張卡；子宣告 [`asset-builder-case-voxel-declaration.zh-Hant.md`](../architecture/target/v2/asset-builder-case-voxel-declaration.zh-Hant.md)，主會話核對後放行（第 6 節五點同意）。分支 `claude/gyo2-ab-case-voxel`（從 gyo2 `7ec182f42`），PR #513。
+- S1 `PathAsStored`（`68051a6b1`）：
+  - 共用的逐段走訪放 `src/common/PathAsStored.hpp`，每個 OS 只給「讀一段存的名字」：Windows `FindFirstFileExW`（`FindExInfoBasic`）的 `cFileName`、macOS `getattrlist(ATTR_CMN_NAME, FSOPT_NOFOLLOW)`、Linux 照寫的。
+  - macOS 本機實驗（暫存區的小程式，非 repo）：libc 的 `realpath(3)` 回磁碟上的大小寫，但 Python 的 `os.path.realpath` 不回（照字面）；`getattrlist` 以錯的大小寫查連結回連結自己的名字，以 NFC 查 NFD 存的檔回 NFD。所以選 `getattrlist`：不跟隨連結、名字就是目錄存的。
+  - 測試的期待值看卷實際分不分大小寫（先用 `Exists` 測），所以在分大小寫的卷上也成立。macOS 的 `AccessDenied` 案例用 `std::filesystem::status` 另外確認權限真的生效（root 或 ACL 下不生效時跳過）；第一版用 `if (stored) return` 跳過，`os-stored-error-as-missing` 會存活，改成獨立確認後 `REQUIRE_FALSE`。
+  - 本機 macOS arm64：`gyo_os_tests` 93 案例過；突變 5／5 killed（`case-voxel/mutations-s1-os.log`，5 個都只在 darwin 跑）。Windows、Linux 的新程式本機沒編，靠 L1。
+- S2 `CaseMismatch`（`652fba0b5`）：
+  - 比的是磁碟上存的路徑的最後 N 段（N＝內容路徑的段數），逐位元組；內容根本身的拼法不比。一次列出全部不合的。
+  - 查的位置：`ReadContentRoot`（`content.json` 與列出的 catalog，`import`／`build`／`check` 共用）、`build` 讀清單與轉換器讀的檔前、`check` 另外查全部 `source` 與 catalog 條目的路徑、`import` 查 `--path` 與引用的路徑。
+  - 偏離子宣告第 4 節：「比較的純函式」沒有單獨的測試。它在 `ContentAccess.cpp` 的匿名命名空間，測試只經公開 API；比較在不分大小寫的卷（macOS 本機、L1 的 Windows 與 macOS）上被 `import`／`build`／`check` 的案例走到，Linux 上那些案例斷言不誤報。
+  - 突變 7／7 killed（`mutations-s2-asset_builder.log`，都只在 darwin 跑：Linux 卷分大小寫，拼錯的名字根本開不了，突變改不了結果）。
+- S3 引用一起 `import`（`d31e9a668`）：
+  - loader 表加 `VoxelMapLoader`、`VoxelRegionLoader`；`CheckAsLoaded` 回宣告的引用。`asset_builder_core` 私下連 `GYO::VoxelMap`。
+  - 走訪：廣度優先、用內容路徑去重；每個引用先查目的地條目（同型別沿用、別的型別拒絕），沒有就做 id、查撞名、讀來源、用它自己的 loader 讀一次。
+  - 匯入檔本身就在內容根時（`copied` 為 false）仍要過 `ReplacesKeptFile` 的檢查：登記它就是可能換掉別人的那一步。引用則是位元組相同就不複製、不檢查。
+  - 測試（`ImportTests.cpp` 的 `AB-refs` 6 案例、`OperationsTests.cpp` 的 `[ab-ops-import-refs]`）：repo 的 `biome` 地圖（1 個 region）一起複製並登記、已登記的路徑沿用 id（同位元組不複製；不同位元組拒絕）、別的型別或 id 被佔用時拒絕、缺檔進 `unresolved`、region 讀不開時拒絕、`skinned_bar.fbx` 的 `textures/paint.png` 以 `image` 登記（`textures` 關掉時不帶）。
+  - 偏離子宣告第 4 節：`BadReference` 進 `unresolved`、遞迴去重沒有測試與突變。Engine 的 loader 從現有 fixture 宣告不出那種引用（voxel 地圖契約拒絕重複或往上走的 region 檔名；模型 fixture 只有一張資料夾內的貼圖），寫在 `tests/asset_builder/mutations.json` 的說明裡。
+  - 突變 11／11 killed（`mutations-s3-asset_builder.log`）；`find` 被這次改寫的既有 2 個（`tools-ab-import-format-unchecked`、`tools-ab-case-import-unchecked`）改 `find` 後重跑 2／2 killed（`mutations-s3-stale-rerun.log`）。
+- S4 拿掉 `voxel.catalog`：操作表那一列、`Catalog`、`CatalogName`、CLI 的 `catalog` 命令與說明、它的測試。CLI 測試改成 `catalog` 回 2（不是命令）；操作測試確認表裡沒有 `voxel.catalog`。`voxel_map_editor` 的突變目錄沒有守 `Catalog` 的條目。`shell-declaration.zh-Hant.md` 那一列改成註明已拿掉。
+- S5 文件：`asset.zh-Hant.md` 四處（「工具寫 catalog」→ AssetBuilder）、`os.md`（`PathAsStored`）、`asset-builder.zh-Hant.md` 第 2.1、2.3 節、總宣告第 0、5 節。
+- 純淨 Code Review（`pure-code-reviewer`，**Opus／high**：12-13 起 Fable 全停；範圍只給 `9e4e36e96..HEAD` 的程式，報告在 `case-voxel/` 外的子代理紀錄）13 項，處理：
+  - 改（1）推出的 id 不是一對一（`regions/a.json` 與 `regions/a.bin` 都是 `….regions.a`），同一次匯入裡撞名時只登記一筆、另一個檔成孤兒：走訪記下已推出的 id，撞名是 `InvalidRegistration`。測試用 `sample_map`（兩個 region）改檔名重現。
+  - 改（2）`build` 不查輸出的拼法：資料夾拼法不同時寫進別的拼法、catalog 登記的卻是另一個。輸出路徑在轉換前一起查（`check` 的清單照舊一次列全部，`CheckSpelling` 去重）。新測試「輸出被改拼法」。
+  - 改（3）推不出 id 的兩種原因（在資料夾外、id 不合規則）原本都說「在資料夾外」：分開說。沒有 fixture 能造出後者（voxel 的檔名規則只收小寫；模型 fixture 的貼圖名固定），沒有測試。
+  - 改（4a）已登記的引用在匯入來源旁邊找不到時，改讀內容根裡的那個檔（原本列進 `unresolved`）。（4b）已登記的引用用那個條目本身（含 `settings`）去讀。4b 沒有 fixture（被引用又有設定的型別目前沒有），沒有測試。
+  - 改（10）匯入檔與引用分成兩個變數，`Follow` 回結果結構，不再用指標比較。
+  - 改（12）引用失敗的理由照 `ReferenceFailureCode` 分別寫。
+  - 改（13）Windows 萬用字元改成在走訪前對根之後的整條路徑查（原本不存在的段之後不查），測試加 `missing/a*.txt`、`a*/ab.txt`；macOS `getattrlist` 的回答加界限檢查、緩衝大小改成具名常數。
+  - 不改（5）把拼法檢查收成一個內容根存取閘道：`ReadContentRoot`、清單、轉換器讀檔、匯入的寫入目的地是四種不同的進入點，收成一個要把 `FileCache` 改成內容根唯一入口，超出這份子宣告；`content.json` 或 catalog 拼錯時 `check` 先停，是因為讀不到 catalog 就列不出條目。
+  - 不改（6）`PathAsStored(base, relative)`：和同一組的 `MakeAbsolute`、`ResolvedPath` 一樣收整條路徑；段數不變寫在契約裡並有測試。逐段查根的成本沒有量到問題。
+  - 不改（7）Windows 拒絕 `\\?\`：`os.md` Design Invariant 5（結果不含 namespace 形式）。
+  - 不改（8）Windows 上 `Platform::StoredName` 的空殼：`Platform.hpp` 開頭已寫明 Windows 的步驟留空、只實作 `UserDataBase`，照既有慣例。
+  - 不改（9）Linux 照字面：主會話的指示「Linux 照字面」（子宣告第 1 節）。ext4 casefold 等卷上查不到拼法差，記在這裡。
+  - 不改（11）用 Engine 的 `AssetLoaderRegistry` 取代型別分派：它是 store 的註冊介面，沒有「不經 store 讀一段位元組」的函式；工具這邊只是 Engine loader 的對照表。
+  - 突變：加 `tools-ab-refs-made-id-twice`、`tools-ab-refs-kept-sought-in-inbox`、`tools-ab-case-outputs-unchecked`（darwin）；改寫造成 `find` 失效的 5 個改 `find`；2 個的 `expect` 改指真正抓到它的斷言。相關 22／22 killed（`mutations-review-fixes.log` 19 個＋`mutations-review-fixes-rerun.log` 3 個），os 的 5 個重跑 5／5（`mutations-review-fixes-os.log`）。Windows 萬用字元與 macOS 界限檢查沒有加突變：前者本機跑不到，後者正常的回答走不到。
+- S6 驗證（HEAD `4438bfa21`）：
+  - 本機全量 `cmake --preset test`、`ctest --preset test -L "cpu|shader"`：328／328，建置 0 個警告（`case-voxel/ctest.log`、`build.log`）。第一次全量跑到一半時，我在同一個建置目錄重建了修正後的測試，那一次停掉作廢，修正後重跑。
+  - L1 第二次（[run 49078623632](https://github.com/yojinn-io/GYO-Engine/actions/runs/49078623632)）三平台全過；第一次（49077397448，`2c23b4d6e`）被新的 dispatch 取消。Windows 的 `tests.xml`：`gyo_os_tests` 92 案例、`gyo_asset_builder_tests` 65 案例、`gyo_voxel_map_editor_tests` 105 案例全過；Windows 卷不分大小寫，所以 `CaseMismatch` 那幾個案例在那裡實際比到。
+  - Linux 相關突變（D184，`plan --scope changed-files`，`9e4e36e96..4438bfa21`，主會話排主機；包裝程式 `limited_container_run_8x16.py`，3 段各 2 CPU／4 GiB、`--network none`）：選出 102 條，Linux 上跑 60 條，`collect` 判 **VALID**，**60／60 killed**（os 27、asset_builder 23、voxel_map_editor 10），survived、wrong_failure、stale 都是 0；42 條是 darwin／Windows 專屬而 skipped（darwin 的在本機跑過）。跑完 `clean`，以 label 確認容器與 volume 都沒有殘留；主機上別的容器沒有碰（`case-voxel/linux/`）。

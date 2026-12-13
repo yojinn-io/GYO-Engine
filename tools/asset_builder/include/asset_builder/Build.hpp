@@ -44,11 +44,14 @@ struct CheckReport final {
 // refuses, a source no build has, a parameter the converter does not take or one it needs that is missing;
 // NoConverter for a source document of a schema and version, or outputs, no converter takes; InvalidDocument,
 // InvalidReference and GameRule from the converter; CatalogMismatch as above; ReplacesKeptFile for an output that
-// would replace content.json, a catalog, the manifest, a build's source or another asset's file.
+// would replace content.json, a catalog, the manifest, a build's source or another asset's file; CaseMismatch for a
+// file it reads (content.json, a catalog, the manifest, a source, a file a converter reads) that is stored under
+// another spelling than its content path.
 [[nodiscard]] Result<BuildReport> Build(const BuildRequest& request);
 
 // As Build, writing nothing: which outputs and catalog entries are not what a build would make. The same errors as
-// Build for what Build refuses.
+// Build for what Build refuses; CaseMismatch also for any registered file or build source stored under another
+// spelling, every one of them named in its detail.
 [[nodiscard]] Result<CheckReport> Check(const BuildRequest& request);
 
 } // namespace asset_builder

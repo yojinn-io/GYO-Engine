@@ -23,6 +23,8 @@ enum class ErrorCode : std::uint8_t {
     InvalidReference,    // a path in a source names no registered asset of the type it needs
     GameRule,            // a value the output's format does not take
     CatalogMismatch,     // the manifest and the catalog say different things about an output
+    CaseMismatch,        // a content path's file is stored under another spelling (case, Unicode normalization),
+                         // which a platform whose names compare byte for byte does not find
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
@@ -39,6 +41,7 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::InvalidReference: return "InvalidReference";
     case ErrorCode::GameRule: return "GameRule";
     case ErrorCode::CatalogMismatch: return "CatalogMismatch";
+    case ErrorCode::CaseMismatch: return "CaseMismatch";
     }
     return "Unknown";
 }

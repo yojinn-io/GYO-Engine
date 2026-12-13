@@ -15,8 +15,18 @@
 // and the index from paths to entries over what was read.
 namespace asset_builder::detail {
 
-// asset's ReadContent: ReadFailed when a file cannot be read, InvalidCatalog when asset refuses what it reads.
+// asset's ReadContent: ReadFailed when a file cannot be read, InvalidCatalog when asset refuses what it reads,
+// CaseMismatch when content.json or a catalog it lists is stored under another spelling (CheckSpelling).
 [[nodiscard]] Result<GYO::Engine::Asset::Content> ReadContentRoot(const std::string& root);
+
+// The content path's part of a path as PathAsStored spells it: as many trailing components of stored as contentPath
+// has. The root's own spelling is not the content's: the game names files by their content paths only.
+[[nodiscard]] std::string_view StoredContentPath(std::string_view stored, std::string_view contentPath) noexcept;
+
+// CaseMismatch naming every content path whose existing names are stored under another spelling than written
+// (one per line, "<written> is stored as <stored>"); ReadFailed when the OS cannot say. A name that does not exist is
+// not compared. Nothing is corrected.
+[[nodiscard]] Result<void> CheckSpelling(const std::string& root, std::span<const std::string> contentPaths);
 
 [[nodiscard]] std::string_view AsText(std::span<const std::byte> bytes) noexcept;
 [[nodiscard]] std::span<const std::byte> AsBytes(std::string_view text) noexcept;
