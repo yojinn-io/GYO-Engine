@@ -117,29 +117,20 @@ void OrderTimes(Translated& translated, std::optional<Engine::Time::TimePoint>& 
     for (WindowItem& item : translated.window) std::visit([time](auto& m) { m.time = time; }, item);
 }
 
-EditingUnit EditingUnitOf(const char* videoDriver) noexcept {
-    return videoDriver != nullptr && std::string_view(videoDriver) == "windows" ? EditingUnit::Utf16 : EditingUnit::CodePoint;
-}
-
-std::int32_t EditingByteOffset(const std::string_view utf8, const std::int32_t units, const EditingUnit unit) noexcept {
-    if (units < 0) return -1;
-    std::int32_t left = units;
+std::int32_t EditingByteOffset(const std::string_view utf8, const std::int32_t codePoints) noexcept {
+    if (codePoints < 0) return -1;
+    std::int32_t left = codePoints;
     std::size_t offset = 0;
     while (left > 0 && offset < utf8.size()) {
-        std::size_t next = offset + 1;
-        while (next < utf8.size() && (static_cast<unsigned char>(utf8[next]) & 0xC0U) == 0x80U) ++next;
-        // Four bytes of UTF-8 are a code point outside the Basic Multilingual Plane: two UTF-16 units.
-        const std::int32_t width = unit == EditingUnit::Utf16 && next - offset == 4 ? 2 : 1;
-        if (width > left) break;
-        left -= width;
-        offset = next;
+        ++offset;
+        while (offset < utf8.size() && (static_cast<unsigned char>(utf8[offset]) & 0xC0U) == 0x80U) ++offset;
+        --left;
     }
     return static_cast<std::int32_t>(offset);
 }
 
 Translated Translate(const SDL_Event& event, const SDL::ClockPair& pair, const Engine::Time::TimePoint ceiling,
-                     SDL_Window* window, const std::size_t clipboardLimit, const EditingUnit editingUnit,
-                     const MotionUnit motionUnit) {
+                     SDL_Window* window, const std::size_t clipboardLimit, const MotionUnit motionUnit) {
     Translated out;
     const Engine::Time::TimePoint time = SDL::ConvertSDLTime(event.common.timestamp, pair, ceiling);
     const auto logical = [window](const float x, const float y) {
@@ -165,12 +156,12 @@ Translated Translate(const SDL_Event& event, const SDL::ClockPair& pair, const E
         // input's unit is bytes of the text (TextComposition): SDL's units are converted here, at the edge.
         In::TextComposition m;
         m.text = event.edit.text != nullptr ? event.edit.text : "";
-        m.cursorByte = EditingByteOffset(m.text, event.edit.start, editingUnit);
+        m.cursorByte = EditingByteOffset(m.text, event.edit.start);
         // Each of start and length may be -1 (not given; IBus and Fcitx send a cursor without a length): a length
         // without its start is not given either. The sum is taken in 64 bits (the values come from the OS) and clamped.
         if (event.edit.start >= 0 && event.edit.length >= 0) {
             const std::int64_t end = std::min<std::int64_t>(std::int64_t{event.edit.start} + event.edit.length, INT32_MAX);
-            m.selectionBytes = EditingByteOffset(m.text, static_cast<std::int32_t>(end), editingUnit) - m.cursorByte;
+            m.selectionBytes = EditingByteOffset(m.text, static_cast<std::int32_t>(end)) - m.cursorByte;
         }
         m.time = time;
         out.input.emplace_back(std::move(m));
@@ -299,8 +290,6 @@ SDL_SystemCursor SystemCursorOf(const Win::CursorIcon icon) noexcept {
 struct WindowBackend::State {
     SDL_Window* window = nullptr;
     std::size_t clipboardLimit = 0;
-    // The unit of the input method's positions, of the video driver SDL runs (it does not change while the window is).
-    Adapter::EditingUnit editingUnit = Adapter::EditingUnit::CodePoint;
     // MouseMotion's unit; Logical holds SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE set while the window lives.
     Adapter::MotionUnit motionUnit = Adapter::MotionUnit::Device;
     std::array<SDL_Cursor*, 12> cursors{};
@@ -390,7 +379,6 @@ Engine::Base::Result<std::unique_ptr<WindowBackend>, BackendFailure> WindowBacke
     }
     state->window = window;
     state->clipboardLimit = settings.clipboardLimit;
-    state->editingUnit = Adapter::EditingUnitOf(SDL_GetCurrentVideoDriver());
     state->motionUnit = settings.logicalMotion ? Adapter::MotionUnit::Logical : Adapter::MotionUnit::Device;
     return std::unique_ptr<WindowBackend>(new WindowBackend(std::move(state)));
 }
@@ -427,7 +415,7 @@ void WindowBackend::Pump(EventQueue& queue) {
             state_->fullscreenPending = false;
         }
         Translated translated = Adapter::Translate(event, pair, Engine::Time::Now(), state_->window, state_->clipboardLimit,
-                                                   state_->editingUnit, state_->motionUnit);
+                                                   state_->motionUnit);
         Adapter::OrderTimes(translated, last);
         static_cast<void>(queue.Accept(std::move(translated)));
     }
