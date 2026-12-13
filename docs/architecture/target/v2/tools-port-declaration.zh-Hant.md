@@ -670,6 +670,8 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 
 ### Q4　會寫 catalog 的工具（audio_editor、model_viewer）怎麼寫？——**已定：A**
 
+> **2026-12-13 已被推翻**：使用者改選 B 的方向——Engine 的 `WriteCatalog` 加排版選項、工具整份寫回、刪掉工具手寫的 JSON 掃描（gyo2 HANDOFF `v8-arch-gyo2-1213-508-catalog-write-a`，#508 實作）。哪些工具該寫 catalog 另見 `v8-arch-gyo2-1213-tools-interaction-research` 與研究文件 `tools-interaction-research.zh-Hant.md`（#511）。下面是當時的紀錄，不改。
+
 **決定**（2026-12-04）：使用者選 A（工具只插入那一行，照 master；寫完用 `ParseCatalog`／`ValidateCatalog` 讀回當對齊）。原話「照建議」（回答 side chat 問的 Q4）。比過的：B 改 asset 的 `WriteCatalog`，固定一行一個條目；C 工具不寫入，只印出條目讓人自己貼。理由（side chat 轉述）：不動 Engine、diff 只有一行；排版是工具的知識（P6），格式對錯由 asset 判；格式改了對齊測試會先紅。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-port-q4-insert-line`（`dffe17130`）。這不是整份宣告的動工前核准。
 
 以下是當時交使用者的選項，原樣保留。
