@@ -1577,7 +1577,7 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // player). While the tree lies on the ground, or is a corpse's, an item inside it is seen only by the connections whose
 // player it has been revealed to under that outermost holder (Revealed; inventory-i4-search declaration 4.6), with its
 // stack's count. A connection sees the private data (Magazine, Stack) of every item of its player's tree, before the
-// start and after, and its player's search (Searching, Revealed).
+// start and after, and its player's search (Searching; not Revealed: inventory-i4-ui Q4).
 // Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
                             K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, ItemQuery items,
@@ -1625,7 +1625,6 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         }
         if (player != 0) {
             own.ShowPrivate<Searching>(player);
-            own.ShowPrivate<Revealed>(player);
             std::vector<K::EntityId> mine;
             for (std::vector<K::EntityId> level{player}; !level.empty();) {
                 std::vector<K::EntityId> inner;

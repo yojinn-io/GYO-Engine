@@ -1,7 +1,8 @@
-// The Client's controls (present/Controls.hpp): the click or Tab that takes the pointer is not a shot; Tab, Escape
-// or losing the focus gives it back; the keys make the step's input only while captured; a press waits until a step
-// takes it, and goes to that one step only; the holster key held long enough is a press, once a hold; the game's request
-// for the pointer waits for the focus and for no dialog.
+// The Client's controls (present/Controls.hpp): the click that takes the pointer is not a shot; Escape or losing the
+// focus gives it back (Tab is not the controls': it opens the inventory, inventory-i4-ui declaration 4.1); the keys
+// make the step's input only while captured; a press waits until a step takes it, and goes to that one step only; the
+// holster key held long enough is a press, once a hold; the game's request for the pointer waits for the focus and for
+// no dialog.
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/present/Controls.hpp"
@@ -26,6 +27,20 @@ ControlsFrame Focused() {
     frame.insideWindow = true;
     return frame;
 }
+
+// A click inside the window: it takes the pointer when the game does not have it (and is then no shot).
+ControlsFrame Click() {
+    ControlsFrame frame = Focused();
+    frame.click = true;
+    return frame;
+}
+
+// The window without the focus: the pointer is given back, a request for it kept.
+ControlsFrame Away() {
+    ControlsFrame frame = Focused();
+    frame.focused = false;
+    return frame;
+}
 } // namespace
 
 TEST_CASE("PvP controls: the click that takes the pointer is not a shot; the next one is") {
@@ -39,23 +54,17 @@ TEST_CASE("PvP controls: the click that takes the pointer is not a shot; the nex
     CHECK(controls.Take().fire);
 }
 
-TEST_CASE("PvP controls: Tab takes and gives back the pointer; Escape and losing the focus give it back") {
+TEST_CASE("PvP controls: Escape and losing the focus give the pointer back") {
     Controls controls{Settings()};
-    ControlsFrame tab = Focused();
-    tab.tab = true;
-    controls.Apply(tab);
+    controls.Apply(Click());
     CHECK(controls.Captured());
-    controls.Apply(tab);
-    CHECK_FALSE(controls.Captured());
-    controls.Apply(tab);
     ControlsFrame escape = Focused();
     escape.escape = true;
     controls.Apply(escape);
     CHECK_FALSE(controls.Captured());
-    controls.Apply(tab);
-    ControlsFrame away = Focused();
-    away.focused = false;
-    controls.Apply(away);
+    controls.Apply(Click());
+    REQUIRE(controls.Captured());
+    controls.Apply(Away());
     CHECK_FALSE(controls.Captured());
     // A click outside the window does not take it.
     ControlsFrame outside = Focused();
@@ -65,7 +74,7 @@ TEST_CASE("PvP controls: Tab takes and gives back the pointer; Escape and losing
     CHECK_FALSE(controls.Captured());
 }
 
-TEST_CASE("PvP controls: a screen whose UI takes the input gives the pointer back, and its clicks and Tab do not take it") {
+TEST_CASE("PvP controls: a screen whose UI takes the input gives the pointer back, and its clicks do not take it") {
     Controls controls{Settings()};
     ControlsFrame click = Focused();
     click.click = true;
@@ -82,14 +91,9 @@ TEST_CASE("PvP controls: a screen whose UI takes the input gives the pointer bac
     CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] the dialog has the pointer");
     CHECK_MESSAGE(controls.Yaw() == yaw, "[controls-ui-pointer] the view did not turn under the dialog");
     CHECK_FALSE(controls.Take().fire);
-    // While it is up, a click or Tab is the dialog's.
+    // While it is up, a click is the dialog's.
     controls.Apply(dialog);
     CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] a click under the dialog");
-    ControlsFrame tab = Focused();
-    tab.uiHasPointer = true;
-    tab.tab = true;
-    controls.Apply(tab);
-    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] Tab under the dialog");
     // Gone: a click takes the pointer again.
     controls.Apply(click);
     CHECK(controls.Captured());
@@ -131,14 +135,13 @@ TEST_CASE("PvP controls: a request for the pointer ends with Escape, with its ca
     controls.CancelPointerRequest();
     controls.Apply(Focused());
     CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-cancel] a cancelled request is not taken");
-    // Asked while the game has the pointer: spent, not taken again after Tab gives the pointer back.
-    ControlsFrame tab = Focused();
-    tab.tab = true;
-    controls.Apply(tab);
+    // Asked while the game has the pointer: spent, not taken again after the pointer is given back (the focus lost,
+    // which keeps a request that is there).
+    controls.Apply(Click());
     REQUIRE(controls.Captured());
     controls.RequestPointer();
     controls.Apply(Focused());
-    controls.Apply(tab);
+    controls.Apply(Away());
     REQUIRE_FALSE(controls.Captured());
     controls.Apply(Focused());
     CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take-spent] the pointer held, the request is spent");
@@ -158,9 +161,7 @@ TEST_CASE("PvP controls: keys move and the mouse turns only while captured") {
     CHECK(input.forward == 0.0F);
     CHECK(input.yaw == 1.0F);
     CHECK_FALSE(input.crouch);
-    ControlsFrame tab = Focused();
-    tab.tab = true;
-    controls.Apply(tab);
+    controls.Apply(Click());
     controls.Apply(keys);
     input = controls.Take();
     CHECK(input.forward == 1.0F);
@@ -183,9 +184,7 @@ TEST_CASE("PvP controls: the jump key held is carried with every step while capt
     // Not captured: not the player's.
     controls.Apply(held);
     CHECK_FALSE(controls.Take().jumpHeld);
-    ControlsFrame tab = Focused();
-    tab.tab = true;
-    controls.Apply(tab);
+    controls.Apply(Click());
     controls.Apply(held);
     // Held: every step gets it, however many steps a frame runs.
     CHECK(controls.Take().jumpHeld);
@@ -196,9 +195,7 @@ TEST_CASE("PvP controls: the jump key held is carried with every step while capt
 
 TEST_CASE("PvP controls: a press waits for a step and goes to that one step only") {
     Controls controls{Settings()};
-    ControlsFrame tab = Focused();
-    tab.tab = true;
-    controls.Apply(tab);
+    controls.Apply(Click());
     ControlsFrame jump = Focused();
     jump.jump = true;
     jump.reload = true;
@@ -217,9 +214,7 @@ TEST_CASE("PvP controls: a press waits for a step and goes to that one step only
 
 TEST_CASE("PvP controls: a number key asks for its slot in the next step only; the latest one before a step counts") {
     Controls controls{Settings()};
-    ControlsFrame tab = Focused();
-    tab.tab = true;
-    controls.Apply(tab);
+    controls.Apply(Click());
     ControlsFrame two = Focused();
     two.select = 2;
     controls.Apply(two);
@@ -232,7 +227,7 @@ TEST_CASE("PvP controls: a number key asks for its slot in the next step only; t
     controls.Apply(three);
     CHECK_MESSAGE(controls.Take().select == 3U, "[ws-controls-select] the latest");
     // Not while the pointer is given back.
-    controls.Apply(tab);
+    controls.Apply(Away());
     controls.Apply(two);
     CHECK(controls.Take().select == 0U);
 }
@@ -278,9 +273,7 @@ std::string ShippedControlsText() {
 // Captured controls with the given settings.
 Controls Captured(const ControlsSettings& settings) {
     Controls controls{settings};
-    ControlsFrame tab = Focused();
-    tab.tab = true;
-    controls.Apply(tab);
+    controls.Apply(Click());
     REQUIRE(controls.Captured());
     return controls;
 }
@@ -359,9 +352,9 @@ TEST_CASE("PvP controls: the holster key held is nothing without the pointer, an
     controls.Apply(At(1.0, true));
     controls.Apply(At(2.0, true));
     // The pointer is taken with the key still held, and no step is taken between: the hold made no press to keep.
-    ControlsFrame tab = At(2.1, true);
-    tab.tab = true;
-    controls.Apply(tab);
+    ControlsFrame take = At(2.1, true);
+    take.click = true;
+    controls.Apply(take);
     controls.Apply(At(2.2, true));
     REQUIRE(controls.Captured());
     CHECK_MESSAGE(!controls.Take().holster, "[pvp-holster-captured] not the player's while the pointer is not taken");

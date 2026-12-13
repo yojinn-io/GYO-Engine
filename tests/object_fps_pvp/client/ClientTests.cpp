@@ -4445,7 +4445,7 @@ void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
 
 } // namespace
 
-TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives the pointer back; its box keeps the pointer until 続ける") {
+TEST_CASE("client: the pause comes when the window loses its focus; its box keeps the pointer until 続ける, then Tab opens the inventory") {
     Setup setup;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
     setup.Frames(3);  // the loading page leaves (a request, applied next frame)
@@ -4472,14 +4472,100 @@ TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives
     setup.Frames(2);
     CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] Tab under the pause's box is the box's");
     CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-box-pointer] " << canvas());
-    // 続ける: the game again, and the pointer the game's once the box is gone; Tab gives it back: the pause.
+    // 続ける: the game again, and the pointer the game's once the box is gone; Tab opens the inventory, not the pause
+    // (inventory-i4-ui declaration 4.1), and Tab again closes it.
     ClickAt(setup, ElementCentre(setup, "resume"));
     setup.Frames(2);
     CHECK_MESSAGE(canvas().empty(), "[pvp-pause-resume] " << canvas());
     REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-resume] 続ける gives the game the pointer");
     setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
     setup.Frames(2);
-    CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-tab] " << canvas());
+    CHECK_MESSAGE(canvas() == "inventory", "[pvp-pause-tab] " << canvas());
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    REQUIRE(FramesUntil(setup, [&] { return canvas().empty() && PC::StatusOf(setup.Client()).captured; }, 20));
+}
+
+namespace {
+
+// Tab pressed and let go.
+void TapTab(Setup& setup) {
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup.Frames(2);
+}
+
+// The page's canvas (empty: none).
+std::string PageOf(Setup& setup) {
+    const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    return root != nullptr ? root->canvas : std::string();
+}
+
+// A list binding of the page's root (none: not there, or not a list).
+const GYO::Engine::Ui::UiList* ListBinding(Setup& setup, const std::string_view id) {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    const auto* value = bindings != nullptr ? bindings->Find(id) : nullptr;
+    return value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
+}
+
+std::string ItemField(const GYO::Engine::Ui::UiListItem& item, const std::string_view name) {
+    const auto found = item.fields.find(name);
+    const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
+    return text != nullptr ? *text : std::string();
+}
+
+} // namespace
+
+TEST_CASE("client: inventory: Tab opens it over the game going on, Tab or Esc closes it and the game takes the pointer; it shows the own tree; no focus card meanwhile") {
+    Setup setup;
+    setup.Shown();
+    LookAtGroundBox(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !PC::StatusOf(setup.Client()).cardAction.empty(); }), "the box's card shows");
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-i4u-tab-opens] " << PageOf(setup));
+    CHECK_MESSAGE(!PC::StatusOf(setup.Client()).captured, "[pvp-i4u-box-pointer] the page's box has the pointer");
+    // The game goes on (no pause): the Sim World's steps are pictured on.
+    const std::uint64_t opened = setup.Client().Resource<PC::ClientView>()->tick;
+    setup.Frames(10);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientView>()->tick > opened, "[pvp-i4u-no-pause]");
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-i4u-no-pause] " << PageOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).cardAction.empty(); }), "[pvp-i4u-card-hidden] the card hides while it is open");
+    // The own column: the character's 7 slots by their lines, the Nailer and the four pockets' boxes in them.
+    const GYO::Engine::Ui::UiList* own = ListBinding(setup, "inv_own");
+    REQUIRE_MESSAGE(own != nullptr, "[pvp-i4u-binding-tree] inv_own");
+    REQUIRE_MESSAGE(own->items.size() == 7U, "[pvp-i4u-binding-tree] " << own->items.size());
+    CHECK_MESSAGE(ItemField(own->items[0], "label") == "メイン武器", "[pvp-i4u-slot-line] " << ItemField(own->items[0], "label"));
+    CHECK_MESSAGE(ItemField(own->items[2], "label") == "ポケット 1", "[pvp-i4u-slot-line] " << ItemField(own->items[2], "label"));
+    CHECK_MESSAGE(ItemField(own->items[2], "item") == "釘 ×60", "[pvp-i4u-binding-tree] " << ItemField(own->items[2], "item"));
+    // Tab again: closed, the pointer the game's and the card back.
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-i4u-no-return] " << PageOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !PC::StatusOf(setup.Client()).cardAction.empty(); }), "[pvp-i4u-card-hidden] back once closed");
+    // Esc closes it too (not the pause).
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Press(I::KeyCode::Escape);
+    setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-i4u-esc-closes] " << PageOf(setup));
+}
+
+TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does not open it") {
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    auto* combat = match.GetMut<PW::PlayerCombat>(own);
+    combat->hp = 0;
+    combat->life = sim::LifeState::Dead;
+    combat->lifeTick = match.Resource<WT::Tick>()->value;
+    combat->respawnTick = combat->lifeTick + 100'000;  // no respawn while this case looks
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }), "[pvp-i4u-death-closes]");
+    TapTab(setup);
+    setup.Frames(5);
+    CHECK_MESSAGE(PageOf(setup) != "inventory", "[pvp-i4u-death-closes] dead, Tab opens nothing");
 }
 
 namespace {
@@ -8303,6 +8389,25 @@ TEST_CASE("client: departure cutscene: the stash page open as the own player set
     TapE(*setup);
     setup->Frames(5);
     CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-depart-no-stash] E at the stash chest opens nothing once set off: " << Canvas(*setup));
+}
+
+// The inventory as the talk and the stash page (inventory-i4-ui declaration 4.1): the departure closes it, and Tab
+// opens none after it.
+TEST_CASE("client: departure cutscene: the inventory open as the own player sets off closes; Tab then opens none") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SetOffWithPageOpen(directory, cutscene, [](Setup& at, K::World&, K::EntityId) {
+        at.Press(I::KeyCode::Tab);
+        at.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+        REQUIRE(FramesUntil(at, [&] { return CanvasShown(at, "inventory"); }, 400));
+    });
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5),
+                  "[pvp-i4u-depart-closes] the inventory closes as it sets off: " << Canvas(*setup));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 20), "the game takes the pointer back as the page closes");
+    setup->Press(I::KeyCode::Tab);
+    setup->Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup->Frames(5);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-i4u-depart-closes] Tab opens nothing once set off: " << Canvas(*setup));
 }
 
 TEST_CASE("client: stash: a single player opens it at the stash chest, puts away and takes out; each move written, the rest of the save as it was") {

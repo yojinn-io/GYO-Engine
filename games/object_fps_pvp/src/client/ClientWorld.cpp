@@ -1,12 +1,15 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "client/ClientExchange.hpp"
+#include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
+#include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
+#include "client/Overlay.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -176,21 +179,7 @@ struct ClientAssets final {
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
 };
 
-struct ClientControls final {
-    static constexpr bool kInSummary = false;
-    present::Controls controls;
-    // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
-    // pointer Esc was pressed or the window lost its focus.
-    bool pauseAsked = false;
-    // This frame's E while the game had the pointer (an interaction: the Match is sent it too), and its Esc.
-    bool interactPressed = false;
-    bool escapePressed = false;
-    bool focused = true;  // the window had the focus last frame
-    // The life the view was turned to (a new life faces its spawn's yaw).
-    std::uint32_t facedLife = 0;
-    K::EntityId facedPlayer = 0;
-};
-
+// The controls' state of the Frame World: client/ControlsState.hpp.
 // Whether the cameras were given their layers back (RevealUnderCover).
 struct CoverState final {
     static constexpr bool kInSummary = false;
@@ -674,7 +663,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
         }
     });
     // A box over the game (a UI root of this World that takes the input and is shown: the loading screen, the pause,
-    // the leave's confirmation) has the pointer, whichever way it came up: its clicks and Tab are its own. Derived
+    // the leave's confirmation, the inventory) has the pointer, whichever way it came up: its clicks are its own. Derived
     // every frame from the roots. A root whose document is not shown (loading, or failed) is no box: the game keeps
     // its clicks (PlayOnCapture).
     bool boxShown = false;
@@ -686,7 +675,6 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
     frame.uiHasPointer = boxShown;
-    frame.tab = keys->JustPressed(I::KeyCode::Tab);
     frame.escape = keys->JustPressed(I::KeyCode::Escape);
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
@@ -716,6 +704,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;
     c.interactPressed = frame.interact && before && c.controls.Captured();
     c.escapePressed = frame.escape;
+    c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
     // The pointer: hidden and held while the game has it (window's Locked: relative motion).
     const bool captured = c.controls.Captured();
     if (request.Read().cursorVisible == captured || (request.Read().cursorGrab == W::CursorGrab::Locked) != captured) {
@@ -1394,13 +1383,14 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
 // The focus card under the crosshair (focus-card declaration 3.4): its action line, then its info lines, each a picture
 // of its text in its kind's size and colour, stacked down from the settings' distance under the crosshair with their gap
 // between (a line with no text takes no room); an info line wider than the settings' width goes on in the next line.
-// Nothing while ShowHud has a status in the way (or no own player), nor without the settings (ui/focus_card.json not
-// there). Transform and GlobalTransform are written together (no parent).
-K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::ResMut<ClientHud> hud,
+// Nothing while ShowHud has a status in the way (or no own player), while the inventory is open (the interaction key is
+// not the game's then: inventory-i4-ui declaration 9.2 (17)), nor without the settings (ui/focus_card.json not there).
+// Transform and GlobalTransform are written together (no parent).
+K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::Res<GamePageState> page, K::ResMut<ClientHud> hud,
                               K::Query<K::Write<R::Sprite>, K::Write<T::Transform>, K::Write<T::GlobalTransform>> pieces) {
     ClientHud& h = hud.Get();
     const std::optional<present::FocusCardSettings::Layout>& layout = screen->presentation->focusCard.layout;
-    const bool shows = layout && h.cardShows;
+    const bool shows = layout && h.cardShows && page->Current() != GamePage::Inventory;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
     static_assert(kCardLines.size() == 1 + present::kFocusCardInfoLines, "a HUD line for the action and each info line");
     const auto& kLines = kCardLines;
@@ -2124,33 +2114,7 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
 // while the pointer is the player's. Entering a page puts its root on kOverlay (the HUD camera's), leaving takes it.
 
-// The overlay's document, held for the screen (each page's root finds it loaded), the pause's title and the words of its
-// way out (single player: the evacuation; multiplayer: the leave).
-struct OverlayDocument final {
-    static constexpr bool kInSummary = false;
-    A::Handle<Ui::UiAsset> document;
-    std::string title;
-    std::string evacuate;
-};
-
-using OverlayRoots = K::CommandsFor<K::Inserts<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>, K::Removes<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>>;
-
-void PutOverlay(OverlayRoots& roots, const OverlayDocument& overlay, std::string canvas, Ui::UiBindings bindings) {
-    Ui::UiRoot root;
-    root.document = overlay.document;
-    root.canvas = std::move(canvas);
-    root.camera = kHudCamera;
-    roots.Insert(kOverlay, std::move(root));
-    roots.Insert(kOverlay, Ui::UiRootState{});
-    roots.Insert(kOverlay, std::move(bindings));
-}
-
-K::SystemResult TakeOverlay(OverlayRoots roots) {
-    roots.Remove<Ui::UiRoot>(kOverlay);
-    roots.Remove<Ui::UiRootState>(kOverlay);
-    roots.Remove<Ui::UiBindings>(kOverlay);
-    return {};
-}
+// The overlay's document and its root's put and take: client/Overlay.hpp.
 
 // The loading screen's words and bar as it is put.
 Ui::UiBindings LoadingBindings() {
@@ -2215,10 +2179,10 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
 // 続ける, back from the merchant or the stash); the controls take it in the first frame with the focus and no box over
 // the game (ReadControls): a window behind another holds no pointer, and the click that brings it to the front is the
 // platform's, not the game's.
-// Playing -> Paused when the pointer is given back (Tab, Esc, the focus lost) or Esc is pressed: a change, not a pointer
+// Playing -> Paused when the pointer is given back (Esc, the focus lost) or Esc is pressed: a change, not a pointer
 // the game does not have yet (taking it is no pause). The pause drops a request not yet taken (asked in the frame the
 // page was entered, it would take the pointer under the pause's box before the box shows). Paused -> Playing by 続ける
-// (Resume): the pause's box has the pointer, a click or Tab under it is the box's (ReadControls). PlayOnCapture: a pause
+// (Resume): the pause's box has the pointer, a click under it is the box's (ReadControls). PlayOnCapture: a pause
 // whose box is not shown (its document failed) is left as the game takes the pointer.
 K::SystemResult EnterPlaying(K::ResMut<ClientControls> controls) {
     controls->controls.RequestPointer();
@@ -2491,6 +2455,10 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
     case StashRefusalCode::BadState: return "「" + item + "」の状態が合いません（" + refusal.detail + "）";
     case StashRefusalCode::NoSlot: return "空いている枠がありません";
     case StashRefusalCode::NoRoom: return "入る場所がありません";
+    case StashRefusalCode::NoSuchSlot: return "その枠はありません";
+    case StashRefusalCode::WrongKind: return "「" + item + "」はその枠に入りません";
+    case StashRefusalCode::TooDeep: return "これ以上深く入れられません";
+    case StashRefusalCode::SlotTaken: return "その枠は埋まっています";
     }
     return "動かせません";
 }
@@ -3161,6 +3129,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.targets = TargetsOf(world);
     snapshot.ground = GroundItemsOf(world);
     snapshot.fixtures = FixturesOf(world);
+    snapshot.inventory = InventoryOf(world);
     if (world.Types().ComponentIdOf<PW::Corpse>()) {
         for (const K::EntityId id : world.Keys<PW::Corpse>()) snapshot.corpses.push_back(CorpseSnapshot{id, *world.Get<PW::Corpse>(id)});
         std::sort(snapshot.corpses.begin(), snapshot.corpses.end(), [](const CorpseSnapshot& a, const CorpseSnapshot& b) { return a.id < b.id; });
@@ -3295,6 +3264,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
+    if (auto* shown = world.ResourceMut<ShownInventory>()) shown->inventory = snapshot->inventory;
     // The corpses, each on the entity of its id (one gone from the picture goes).
     std::set<K::EntityId> corpses;
     for (const CorpseSnapshot& corpse : snapshot->corpses) corpses.insert(corpse.id);
@@ -3509,6 +3479,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientScreen>({.name = "object_fps_pvp.ClientScreen"});
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDepartureViewTypes(setup);
+    RegisterInventoryTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
     RegisterFixtureViewTypes(setup);
@@ -3640,6 +3611,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.Resource<StashVisit>({.name = "object_fps_pvp.StashVisit"});
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
+    BuildInventoryScreen(setup);
     r.AddSystem<&EnterStash>(OnState("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
     r.AddSystem<&StashActions>(inPage("object_fps_pvp.StashActions", {SM::InState<GamePage, GamePage::Stash>()}));
@@ -3705,6 +3677,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
         world.SetResource(FocusCard{});
         world.SetResource(InterfaceLines{options.content->presentation->lines});
+        world.SetResource(ShownInventory{});
         world.SetResource(MerchantShop{options.content->merchants});
         world.SetResource(MerchantVisit{});
         world.SetResource(StashVisit{});
@@ -4484,6 +4457,7 @@ ClientStatus StatusOf(K::World& world) {
     if (world.Types().ResourceIdOf<ClientHud>()) {
         if (const auto* hud = world.Resource<ClientHud>()) {
             if (const auto text = hud->texts.find(kStatusText); text != hud->texts.end()) status.hudStatus = text->second.text;
+            if (const auto text = hud->texts.find(kCardAction); text != hud->texts.end()) status.cardAction = text->second.text;
         }
     }
     if (world.Types().ResourceIdOf<GameReadiness>()) {

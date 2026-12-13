@@ -57,27 +57,6 @@ N::Codec<Searching> SearchingCodec() {
             [](N::NetReader& r, Searching& v) { return r.Value(v.holder) && r.Value(v.next); }, 1};
 }
 
-N::Codec<Revealed> RevealedCodec() {
-    return {[](N::NetWriter& w, const Revealed& v) {
-                w.Value(static_cast<std::uint32_t>(v.items.size()));
-                for (const RevealedItem& entry : v.items) {
-                    w.Value(entry.holder);
-                    w.Value(entry.item);
-                }
-            },
-            [](N::NetReader& r, Revealed& v) {
-                std::uint32_t count = 0;
-                if (!r.Value(count) || r.Remaining() / (2 * sizeof(K::EntityId)) < count) return false;
-                v.items.assign(count, {});
-                for (RevealedItem& entry : v.items) {
-                    if (!r.Value(entry.holder) || !r.Value(entry.item)) return false;
-                }
-                return std::is_sorted(v.items.begin(), v.items.end()) &&
-                       std::adjacent_find(v.items.begin(), v.items.end()) == v.items.end();
-            },
-            1};
-}
-
 namespace {
 
 using Searchers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<Searching>, K::Write<Revealed>>;
@@ -183,10 +162,10 @@ void RegisterSearch(O::WorldSetup& setup) {
     authority.Component<Revealed>("Revealed", {.rollback = A::RollbackChoice::NoRollback});
     const bool networked = Networked(setup);
     if (networked) {
-        // Only the player's own connection is sent them (ShowPlayers): what a player has found is its own.
+        // Only the player's own connection is sent the search (ShowPlayers): what a player has found is its own. What
+        // was revealed is sent as the items (ShowPlayers shows them to that connection), not as a list.
         N::NetEntry net(setup);
         net.Replicate<Searching>("Searching", SearchingCodec(), {.privateComponent = true});
-        net.Replicate<Revealed>("Revealed", RevealedCodec(), {.privateComponent = true});
     }
     // As MoveItems: decision data that does not roll back, written by a System never resimulated (AU-E6). In the stage
     // after MoveItems' (whose commands the stage's end applies): what it put into a holder is in that holder's tree.

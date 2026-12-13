@@ -4,6 +4,7 @@
 // (ConfigureClient makes it), shared by every screen.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -124,6 +125,7 @@ struct WorldSnapshot final {
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
     std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest and deploy gate, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
+    InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;

@@ -43,6 +43,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/FocusCard.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
+    src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
@@ -128,6 +129,8 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/FixtureView.cpp
     src/client/GroundView.cpp
     src/client/InteractionView.cpp
+    src/client/InventoryScreen.cpp
+    src/client/InventoryView.cpp
     src/client/ItemRequestsSent.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp

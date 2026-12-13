@@ -4,7 +4,8 @@
 // stash, the player's own doing. Put away, a carried item goes whole, its state and what is inside it with it, to the
 // end of the stash (the stash has no slots and no stacks). Taken out, a stashed item goes into the carried list by the
 // pickup's rule (CarriedPlacer), a container with what is inside it (not checked here: the entry checks it): what fits
-// goes, the rest of a stack stays in the stash. Nothing else of the save changes.
+// goes, the rest of a stack stays in the stash; or into a slot the player chose, whole (inventory-i4-ui declaration
+// 4.7: the place checked as a move in the World is, world::CheckPlace). Nothing else of the save changes.
 
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
@@ -14,15 +15,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
 
 // Why nothing moved: no item at that place of its list; the rules know no such item; its state is not one of the
 // item's, or it holds items but is no container (the reason in detail); no free slot of its kinds; no free slot and no
-// stack of its kind with room.
-enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom };
+// stack of its kind with room. Into a chosen slot: no such slot (or no such holder); the slot's kind is none the item
+// goes in; the item's tree would go too deep there; another item is in the slot.
+enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, TooDeep, SlotTaken };
 [[nodiscard]] const char* ToString(StashRefusalCode code) noexcept;
 struct StashRefusal final {
     StashRefusalCode code = StashRefusalCode::NoEntry;
@@ -47,10 +51,18 @@ struct StashMove final {
 // The stash's item at index taken out into the carried list, by the rules' items and the character's slots.
 [[nodiscard]] StashMove TakeOut(const world::GameRules& rules, const PlayerSave& save, std::size_t index);
 
+// The stash's item at index taken out whole into the slot named slot of the carried holder at holder (the indices that
+// reach it in the carried list; none: the character).
+[[nodiscard]] StashMove TakeOutTo(const world::GameRules& rules, const PlayerSave& save, std::size_t index, std::span<const std::size_t> holder,
+                                  std::string_view slot);
+
 // The move done to the save at path: read, moved, and written once when something moved. Refused: not written. A save
 // that does not read is not written (its failure); a write that fails, its failure.
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::size_t index);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutOfSave(const std::string& path, const world::GameRules& rules,
                                                                               std::size_t index);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutToSave(const std::string& path, const world::GameRules& rules,
+                                                                              std::size_t index, std::span<const std::size_t> holder,
+                                                                              std::string_view slot);
 
 } // namespace object_fps_pvp::client

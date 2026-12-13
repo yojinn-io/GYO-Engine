@@ -270,8 +270,8 @@
     "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
    ],
    "file": "games/object_fps_pvp/src/present/Controls.cpp",
-   "find": "        Release();\n        pointerRequested_ = false;\n    } else if (frame.tab) {",
-   "replace": "        Release();\n    } else if (frame.tab) {",
+   "find": "        Release();\n        pointerRequested_ = false;\n    } else if (pointerRequested_",
+   "replace": "        Release();\n    } else if (pointerRequested_",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP controls: a request for the pointer ends*",
    "expect": "controls\\-take\\-escape"
@@ -14837,19 +14837,6 @@
    "expect": "i4q-step-queue"
   },
   {
-   "id": "i4q-revealed-item-first",
-   "what": "what was revealed is ordered by item, then holder (the wire's order is holder, then item)",
-   "guards": [
-    "item-funnel-refactor-declaration 3.1"
-   ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
-   "find": "    friend auto operator<=>(const RevealedItem&, const RevealedItem&) = default;",
-   "replace": "    friend auto operator<=>(const RevealedItem& a, const RevealedItem& b) { return a.item != b.item ? a.item <=> b.item : a.holder <=> b.holder; }\n    friend bool operator==(const RevealedItem&, const RevealedItem&) = default;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: the codecs read back*",
-   "expect": "pvp-i4s-wire-sorted"
-  },
-  {
    "id": "i4t-of-relative-depth",
    "what": "a tree is cut kMaxCarriedDepth below its root, not at kMaxCarriedDepth from depth 0",
    "guards": [
@@ -14887,6 +14874,146 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: the weapon in hand moved away or dropped*",
    "expect": "pvp-i4m-s6"
+  },
+  {
+   "id": "pvp-i4u-tab-pauses",
+   "what": "Tab while playing asks for the pause, not the inventory",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (controls->tabPressed && OwnAlive(*view, combats)) page->Request(GamePage::Inventory);",
+   "replace": "    if (controls->tabPressed && OwnAlive(*view, combats)) page->Request(GamePage::Paused);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: Tab opens it*",
+   "expect": "pvp-i4u-tab-opens"
+  },
+  {
+   "id": "pvp-i4u-no-return",
+   "what": "closing the inventory goes to the pause, the game not taking the pointer",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Playing);",
+   "replace": "    if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {\n        page->Request(GamePage::Paused);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: Tab opens it*",
+   "expect": "pvp-i4u-no-return"
+  },
+  {
+   "id": "pvp-i4u-death-stays",
+   "what": "the own player's death leaves the inventory open",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (controls->tabPressed || controls->escapePressed || !OwnAlive(*view, combats)) {",
+   "replace": "    if (controls->tabPressed || controls->escapePressed) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the own player's death*",
+   "expect": "pvp-i4u-death-closes"
+  },
+  {
+   "id": "pvp-i4u-card-shows",
+   "what": "the focus card shows while the inventory is open",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 9.2 (17)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const bool shows = layout && h.cardShows && page->Current() != GamePage::Inventory;",
+   "replace": "    const bool shows = layout && h.cardShows;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: Tab opens it*",
+   "expect": "pvp-i4u-card-hidden"
+  },
+  {
+   "id": "pvp-i4u-slot-raw-name",
+   "what": "a slot's label is its name, not its slot line",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "present::SlotLabel(lines, slot.name).value_or(std::string())",
+   "replace": "slot.name",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a column*",
+   "expect": "pvp-i4u-slot-line"
+  },
+  {
+   "id": "pvp-i4u-refusal-line",
+   "what": "a refusal's line id loses its underscore (slot_taken: slottaken)",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.4"
+   ],
+   "file": "games/object_fps_pvp/src/present/UiLines.cpp",
+   "find": "    {\"refusal.item.slot_taken\", {}, 0},",
+   "replace": "    {\"refusal.item.slottaken\", {}, 0},",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: each refusal*",
+   "expect": "pvp-i4u-refusal-line"
+  },
+  {
+   "id": "pvp-i4u-search-sim-tick",
+   "what": "the search's progress is read at the Sim World's tick at a Match",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "    return view.synced ? view.remoteTick - view.rttTicks / 2.0 : static_cast<double>(view.tick);",
+   "replace": "    return static_cast<double>(view.tick);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the search's progress*",
+   "expect": "pvp-i4u-search-tick"
+  },
+  {
+   "id": "pvp-i4u-tip-no-rearm",
+   "what": "a move past 5 px does not begin the tooltip's wait again",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
+   "find": "        std::hypot(hover->x - wait.began->x, hover->y - wait.began->y) <= settings.rearmPixels) {",
+   "replace": "        std::hypot(hover->x - wait.began->x, hover->y - wait.began->y) >= 0.0F) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "inventory tooltip: shown once*",
+   "expect": "pvp-i4u-tip-rearm"
+  },
+  {
+   "id": "pvp-i4u-tip-no-flip",
+   "what": "a tooltip past the right or bottom edge is not flipped",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
+   "find": "        } else if (before >= 0.0F) {",
+   "replace": "        } else if (false) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "inventory tooltip: right of*",
+   "expect": "pvp-i4u-tip-flip"
+  },
+  {
+   "id": "pvp-i4u-stash-slot",
+   "what": "a stashed item taken out into a chosen slot is not checked for the slot's kind",
+   "guards": [
+    "inventory-i4-ui-declaration 7.2",
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
+   "find": "    if (const std::optional<PW::PlaceProblem> problem = PW::CheckPlace(rules_, tree_, placing, into, number)) return problem;",
+   "replace": "    if (const std::optional<PW::PlaceProblem> problem = PW::CheckPlace(rules_, tree_, placing, into, number); problem && *problem != PW::PlaceProblem::WrongKind) return problem;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: taken out into a chosen slot*",
+   "expect": "a weapon into a pocket"
   }
  ]
 }

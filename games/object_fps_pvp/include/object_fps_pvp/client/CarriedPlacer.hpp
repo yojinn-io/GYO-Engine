@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -41,6 +42,12 @@ public:
     // Places what of the item fits (its definition is one of the rules' items, its state one PlanInstance makes), what
     // is inside it (a container's) going with it into the slot it takes. Refused: the list is as it was.
     PlacedItem Place(const world::PickupContent& item, std::span<const world::CarriedItem> contents = {});
+
+    // Places the item whole, what is inside it with it, into one slot: the slot named slot of the holder at holder (the
+    // indices that reach it from the top of the list; none: the character). The place's problem (world::CheckPlace, a
+    // holder not in the list being NoSuchSlot): the list is as it was.
+    std::optional<world::PlaceProblem> PlaceIn(const world::PickupContent& item, std::span<const world::CarriedItem> contents,
+                                               std::span<const std::size_t> holder, std::string_view slot);
 
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 

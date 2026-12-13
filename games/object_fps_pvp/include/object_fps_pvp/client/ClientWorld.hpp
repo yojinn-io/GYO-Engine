@@ -438,6 +438,7 @@ struct ClientStatus final {
     bool playing = false;  // its own player is there
     bool captured = false; // it has the pointer
     std::string hudStatus; // the HUD's status line (empty: none shown)
+    std::string cardAction; // the focus card's action line shown (empty: none)
     std::string mismatch;  // the content mismatch, if any
     bool ended = false;    // the connection ended (refused, timed out, closed by the Match)
     std::string endReason; // why, in the player's words
