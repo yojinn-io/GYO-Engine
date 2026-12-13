@@ -7,6 +7,7 @@
 #include "engine/asset/ContentPath.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,7 +48,9 @@ std::string_view StoredContentPath(const std::string_view stored, const std::str
 
 Result<void> CheckSpelling(const std::string& root, const std::span<const std::string> contentPaths) {
     std::string mismatches;
+    std::set<std::string_view, std::less<>> seen;
     for (const std::string& contentPath : contentPaths) {
+        if (!seen.insert(contentPath).second) continue;
         auto stored = PathAsStored(Asset::JoinContentRoot(root, contentPath));
         if (!stored) return Base::Err(std::move(stored).error());
         const std::string_view spelled = StoredContentPath(*stored, contentPath);

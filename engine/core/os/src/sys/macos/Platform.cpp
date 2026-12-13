@@ -3,6 +3,7 @@
 #include "../../common/Paths.hpp"
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -41,16 +42,24 @@ public:
     // getattrlist's ATTR_CMN_NAME without following a link: the name as the
     // directory stores it (case and Unicode normalization as created).
     int StoredName(const std::string& path, std::string_view, std::string& stored) const override {
+        // A name is at most NAME_MAX UTF-16 units on HFS+, each up to 3 bytes of UTF-8, and its NUL.
+        constexpr std::size_t kMaxNameBytes = (NAME_MAX * 3) + 1;
         struct NameAttributes {
             std::uint32_t length;
             attrreference_t name;
-            char bytes[(NAME_MAX + 1) * 3];
+            char bytes[kMaxNameBytes];
         } __attribute__((aligned(4), packed));
         attrlist request{};
         request.bitmapcount = ATTR_BIT_MAP_COUNT;
         request.commonattr = ATTR_CMN_NAME;
         NameAttributes answer{};
         if (::getattrlist(path.c_str(), &request, &answer, sizeof(answer), FSOPT_NOFOLLOW) != 0) return errno;
+        // The name's bytes start attr_dataoffset bytes after the reference itself and must lie in the answer.
+        const std::size_t room = sizeof(answer) - offsetof(NameAttributes, name);
+        if (answer.name.attr_dataoffset < 0 || static_cast<std::size_t>(answer.name.attr_dataoffset) > room ||
+            answer.name.attr_length > room - static_cast<std::size_t>(answer.name.attr_dataoffset)) {
+            return EOVERFLOW;
+        }
         const char* name = reinterpret_cast<const char*>(&answer.name) + answer.name.attr_dataoffset;
         // attr_length counts the terminating NUL.
         stored.assign(name, answer.name.attr_length > 0 ? answer.name.attr_length - 1 : 0);

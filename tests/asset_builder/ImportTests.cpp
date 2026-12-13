@@ -300,6 +300,15 @@ TEST_CASE("AB-refs: a region already registered at its path keeps its id, and th
         CHECK_FALSE(imported->references.front().copied);
         CHECK(Entry(fixture.Content(), "game.map.biome.regions.r_0_0_bbd760b6722afc04") == nullptr);
     }
+    SUBCASE("not in the folder imported from: the content root's file is the one read") {
+        fs::remove(fixture.inbox / "biome" / kRegion);
+        const auto imported = ImportAsset(BiomeRequest(fixture));
+        REQUIRE(imported.has_value());
+        CHECK(imported->unresolved.empty());
+        REQUIRE(imported->references.size() == 1);
+        CHECK(imported->references.front().id == "game.map.biome.r_0_0");
+        CHECK_FALSE(imported->references.front().copied);
+    }
     SUBCASE("other bytes: that entry's file is not replaced") {
         WriteText(fixture.root / path, "{}\n");
         const auto before = Snapshot(fixture.root);
@@ -375,4 +384,23 @@ TEST_CASE("AB-refs: a model's textures come with it unless its settings turn the
         CHECK(imported->unresolved.empty());
         CHECK_FALSE(fs::exists(fixture.root / "models/textures/paint.png"));
     }
+}
+
+TEST_CASE("AB-refs: two referenced files that make the same id are refused, and nothing is written") {
+    // The ids drop the last extension: regions/a.json and regions/a.bin both make game.map.two.regions.a.
+    const Fixture fixture("refs-same-id");
+    const fs::path from = GYO_ASSET_BUILDER_TWO_REGION_MAP;
+    std::string map = ReadText(from / "map.json");
+    map = Replaced(map, "regions/r_-1_0_96e1b233dc9068b6.json", "regions/a.json");
+    map = Replaced(map, "regions/r_0_0_184a3a63ff437fba.json", "regions/a.bin");
+    WriteText(fixture.inbox / "two" / "map.json", map);
+    WriteBytes(fixture.inbox / "two" / "regions" / "a.json", ReadBytes(from / "regions/r_-1_0_96e1b233dc9068b6.json"));
+    WriteBytes(fixture.inbox / "two" / "regions" / "a.bin", ReadBytes(from / "regions/r_0_0_184a3a63ff437fba.json"));
+    const auto before = Snapshot(fixture.root);
+    const auto imported =
+        ImportAsset(fixture.Request("two/map.json", "maps/two/map.json", "game.map.two", "voxel_map"));
+    REQUIRE_FALSE(imported.has_value());
+    CHECK(imported.error().code == ErrorCode::InvalidRegistration);
+    CHECK(imported.error().detail.find("game.map.two.regions.a") != std::string::npos);
+    CHECK(Snapshot(fixture.root) == before);
 }

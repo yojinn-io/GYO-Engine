@@ -644,15 +644,16 @@ Base::Result<std::string, OSError> PathAsStored(const std::string_view utf8Path)
         return Base::Err(Detail::RefusedArgument(OSErrorCode::InvalidPath, "a Win32 namespace path has no stored names",
                                                  utf8Path.size()));
     }
+    // FindFirstFileExW reads these as wildcards and would answer another entry's name; refused anywhere after the
+    // root, so that a name refused while it exists is not taken once it does not.
+    const std::size_t root = RootLength(path);
+    if (path.find_first_of("*?<>\"", root) != std::string::npos) {
+        return Base::Err(
+            Detail::RefusedArgument(OSErrorCode::InvalidPath, "a wildcard character names no one entry", utf8Path.size()));
+    }
     return Detail::WalkPathAsStored(
-        path, RootLength(path),
-        [&](const std::string& entry, const std::string_view written)
-            -> Base::Result<std::optional<std::string>, OSError> {
-            // FindFirstFileExW reads these as wildcards and would answer another entry's name.
-            if (written.find_first_of("*?<>\"") != std::string_view::npos) {
-                return Base::Err(Detail::RefusedArgument(OSErrorCode::InvalidPath,
-                                                         "a wildcard character names no one entry", utf8Path.size()));
-            }
+        path, root,
+        [&](const std::string& entry, const std::string_view) -> Base::Result<std::optional<std::string>, OSError> {
             auto native = OSCallPath(entry);
             if (!native) return Base::Err(std::move(native.error()));
             // cFileName is the name the directory stores (Godot's file_access_windows.cpp reads it the same way).

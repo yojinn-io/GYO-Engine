@@ -157,8 +157,8 @@ Result<std::optional<RegistrationRequest>> Reconcile(const BuildOutput& output, 
     return std::optional<RegistrationRequest>();
 }
 
-// Whose spelling a plan checks before converting: the files it reads (FileCache does), or also every registered file
-// and every build's source, so that check names every file to rename at once.
+// Whose spelling a plan checks before converting, besides the outputs it writes: the files it reads (FileCache does),
+// or also every registered file and every build's source and outputs, so that check names every file to rename at once.
 enum class Spelling : std::uint8_t { FilesRead = 1, EveryFile };
 
 Result<Plan> MakePlan(const BuildRequest& request, const Spelling spelling) {
@@ -190,14 +190,19 @@ Result<Plan> MakePlan(const BuildRequest& request, const Spelling spelling) {
     // Every build's source is kept, the ones not built this time too.
     std::vector<std::string> sources;
     for (const BuildEntry& build : manifest->builds) sources.push_back(build.source);
+    std::vector<std::string> paths;
     if (spelling == Spelling::EveryFile) {
-        std::vector<std::string> paths = sources;
+        paths = sources;
         for (const Asset::Catalog& catalog : plan.content.catalogs) {
             for (const Asset::CatalogEntry& entry : catalog.assets) paths.push_back(entry.path);
         }
-        if (auto spelled = detail::CheckSpelling(request.contentRoot, paths); !spelled) {
-            return Base::Err(std::move(spelled).error());
-        }
+    }
+    for (const BuildEntry& build : manifest->builds) {
+        if (spelling == Spelling::FilesRead && std::find(builds.begin(), builds.end(), &build) == builds.end()) continue;
+        for (const BuildOutput& output : build.outputs) paths.push_back(output.path);
+    }
+    if (auto spelled = detail::CheckSpelling(request.contentRoot, paths); !spelled) {
+        return Base::Err(std::move(spelled).error());
     }
     auto kept = detail::KeptFiles::Of(request.contentRoot, plan.content, sources);
     if (!kept) return Base::Err(std::move(kept).error());

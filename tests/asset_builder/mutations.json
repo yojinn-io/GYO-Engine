@@ -598,7 +598,7 @@
     "asset-builder-case-voxel-declaration 3.3"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "        pending.emplace_back(0, std::move(first));\n",
+   "find": "        pending.emplace_back(root_.source, std::move(first));\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-refs: a voxel map comes with*",
@@ -611,8 +611,8 @@
     "asset-builder-case-voxel-declaration 3.3"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "        if (file.copied) files.push_back({file.path, file.bytes});",
-   "replace": "        if (file.copied && &file == &incoming.front()) files.push_back({file.path, file.bytes});",
+   "find": "    for (const Incoming& file : references) {\n        if (file.copied) files.push_back({file.path, file.bytes});\n    }\n",
+   "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-refs: a voxel map comes with*",
    "expect": "REQUIRE\\( imported\\.has_value\\(\\) \\) is NOT correct|ReadBytes"
@@ -628,7 +628,7 @@
    "replace": "        if (false) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-refs: a region already registered*",
-   "expect": "REQUIRE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+   "expect": "CHECK\\( imported->references\\.front\\(\\)\\.id == \"game\\.map\\.biome\\.r_0_0\" \\)"
   },
   {
    "id": "tools-ab-refs-missing-refused",
@@ -650,7 +650,7 @@
     "asset-builder-case-voxel-declaration 3.3"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "        auto declared = detail::CheckAsLoaded(entry, file.bytes, ErrorCode::InvalidImport);\n        if (!declared) return Base::Err(std::move(declared).error());\n        return Taken(std::pair(std::move(file), std::move(declared).value()));",
+   "find": "        auto declared = detail::CheckAsLoaded(**entry, file.bytes, ErrorCode::InvalidImport);\n        if (!declared) return Base::Err(std::move(declared).error());\n        return Taken(std::pair(std::move(file), std::move(declared).value()));",
    "replace": "        return Taken(std::pair(std::move(file), std::vector<Asset::DeclaredReference>{}));",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-refs: a region its loader refuses*",
@@ -676,7 +676,7 @@
     "asset-builder-case-voxel-declaration 3.3"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "            if (entries.front()->type != file.type) {",
+   "find": "            if (entries.front()->type != reference.typeName) {",
    "replace": "            if (false) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-refs: a referenced path registered as another type*",
@@ -689,8 +689,8 @@
     "asset-builder-case-voxel-declaration 3.3"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "            if (const Asset::CatalogEntry* taken = detail::FindEntry(content_, *id)) {",
-   "replace": "            if (const Asset::CatalogEntry* taken = nullptr) {",
+   "find": "        if (const Asset::CatalogEntry* taken = detail::FindEntry(content_, id)) {",
+   "replace": "        if (const Asset::CatalogEntry* taken = nullptr) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-refs: a referenced path registered as another type*",
    "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
@@ -733,6 +733,48 @@
    "target": "gyo_asset_builder_tests",
    "cases": "*ab-ops-import-refs*",
    "expect": "not imported: textures/paint\\.png"
+  },
+  {
+   "id": "tools-ab-refs-made-id-twice",
+   "what": "two referenced files that make the same id are both registered under it",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "        if (const auto [at, fresh] = made.emplace(id, reference.path); !fresh) {",
+   "replace": "        if (const auto [at, fresh] = made.emplace(id, reference.path); false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: two referenced files that make the same id*",
+   "expect": "CHECK\\( imported\\.error\\(\\)\\.code == ErrorCode::InvalidRegistration \\)"
+  },
+  {
+   "id": "tools-ab-refs-kept-sought-in-inbox",
+   "what": "a referenced file the content root already registers is sought only next to the imported file",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "        if (!*exists && !file.added) {",
+   "replace": "        if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a region already registered*",
+   "expect": "CHECK\\( imported->unresolved\\.empty\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-case-outputs-unchecked",
+   "what": "build writes an output without its spelling checked",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        for (const BuildOutput& output : build.outputs) paths.push_back(output.path);",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: build refuses to write an output*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
   }
  ]
 }

@@ -478,7 +478,8 @@ TEST_CASE("OS files report a name they cannot read the stored spelling of") {
 TEST_CASE("OS files refuse a stored spelling for a wildcard or a Win32 namespace path") {
     const TempDirectory temp("gyo-os-stored");
     temp.Write("ab.txt", "x");
-    for (const char* name : {"a*.txt", "a?.txt", "a<.txt", "a>.txt", "a\".txt"}) {
+    for (const char* name : {"a*.txt", "a?.txt", "a<.txt", "a>.txt", "a\".txt", "missing/a*.txt", "a*/ab.txt"}) {
+        CAPTURE(name);
         const auto stored = PathAsStored(Utf8(temp.Path()) + "/" + name);
         REQUIRE_FALSE(stored);
         CHECK(stored.error().code == OSErrorCode::InvalidPath);

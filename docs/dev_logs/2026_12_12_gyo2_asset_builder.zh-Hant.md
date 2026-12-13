@@ -208,3 +208,18 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - 突變 11／11 killed（`mutations-s3-asset_builder.log`）；`find` 被這次改寫的既有 2 個（`tools-ab-import-format-unchecked`、`tools-ab-case-import-unchecked`）改 `find` 後重跑 2／2 killed（`mutations-s3-stale-rerun.log`）。
 - S4 拿掉 `voxel.catalog`：操作表那一列、`Catalog`、`CatalogName`、CLI 的 `catalog` 命令與說明、它的測試。CLI 測試改成 `catalog` 回 2（不是命令）；操作測試確認表裡沒有 `voxel.catalog`。`voxel_map_editor` 的突變目錄沒有守 `Catalog` 的條目。`shell-declaration.zh-Hant.md` 那一列改成註明已拿掉。
 - S5 文件：`asset.zh-Hant.md` 四處（「工具寫 catalog」→ AssetBuilder）、`os.md`（`PathAsStored`）、`asset-builder.zh-Hant.md` 第 2.1、2.3 節、總宣告第 0、5 節。
+- 純淨 Code Review（`pure-code-reviewer`，**Opus／high**：12-13 起 Fable 全停；範圍只給 `9e4e36e96..HEAD` 的程式，報告在 `case-voxel/` 外的子代理紀錄）13 項，處理：
+  - 改（1）推出的 id 不是一對一（`regions/a.json` 與 `regions/a.bin` 都是 `….regions.a`），同一次匯入裡撞名時只登記一筆、另一個檔成孤兒：走訪記下已推出的 id，撞名是 `InvalidRegistration`。測試用 `sample_map`（兩個 region）改檔名重現。
+  - 改（2）`build` 不查輸出的拼法：資料夾拼法不同時寫進別的拼法、catalog 登記的卻是另一個。輸出路徑在轉換前一起查（`check` 的清單照舊一次列全部，`CheckSpelling` 去重）。新測試「輸出被改拼法」。
+  - 改（3）推不出 id 的兩種原因（在資料夾外、id 不合規則）原本都說「在資料夾外」：分開說。沒有 fixture 能造出後者（voxel 的檔名規則只收小寫；模型 fixture 的貼圖名固定），沒有測試。
+  - 改（4a）已登記的引用在匯入來源旁邊找不到時，改讀內容根裡的那個檔（原本列進 `unresolved`）。（4b）已登記的引用用那個條目本身（含 `settings`）去讀。4b 沒有 fixture（被引用又有設定的型別目前沒有），沒有測試。
+  - 改（10）匯入檔與引用分成兩個變數，`Follow` 回結果結構，不再用指標比較。
+  - 改（12）引用失敗的理由照 `ReferenceFailureCode` 分別寫。
+  - 改（13）Windows 萬用字元改成在走訪前對根之後的整條路徑查（原本不存在的段之後不查），測試加 `missing/a*.txt`、`a*/ab.txt`；macOS `getattrlist` 的回答加界限檢查、緩衝大小改成具名常數。
+  - 不改（5）把拼法檢查收成一個內容根存取閘道：`ReadContentRoot`、清單、轉換器讀檔、匯入的寫入目的地是四種不同的進入點，收成一個要把 `FileCache` 改成內容根唯一入口，超出這份子宣告；`content.json` 或 catalog 拼錯時 `check` 先停，是因為讀不到 catalog 就列不出條目。
+  - 不改（6）`PathAsStored(base, relative)`：和同一組的 `MakeAbsolute`、`ResolvedPath` 一樣收整條路徑；段數不變寫在契約裡並有測試。逐段查根的成本沒有量到問題。
+  - 不改（7）Windows 拒絕 `\\?\`：`os.md` Design Invariant 5（結果不含 namespace 形式）。
+  - 不改（8）Windows 上 `Platform::StoredName` 的空殼：`Platform.hpp` 開頭已寫明 Windows 的步驟留空、只實作 `UserDataBase`，照既有慣例。
+  - 不改（9）Linux 照字面：主會話的指示「Linux 照字面」（子宣告第 1 節）。ext4 casefold 等卷上查不到拼法差，記在這裡。
+  - 不改（11）用 Engine 的 `AssetLoaderRegistry` 取代型別分派：它是 store 的註冊介面，沒有「不經 store 讀一段位元組」的函式；工具這邊只是 Engine loader 的對照表。
+  - 突變：加 `tools-ab-refs-made-id-twice`、`tools-ab-refs-kept-sought-in-inbox`、`tools-ab-case-outputs-unchecked`（darwin）；改寫造成 `find` 失效的 5 個改 `find`；2 個的 `expect` 改指真正抓到它的斷言。相關 22／22 killed（`mutations-review-fixes.log` 19 個＋`mutations-review-fixes-rerun.log` 3 個），os 的 5 個重跑 5／5（`mutations-review-fixes-os.log`）。Windows 萬用字元與 macOS 界限檢查沒有加突變：前者本機跑不到，後者正常的回答走不到。
