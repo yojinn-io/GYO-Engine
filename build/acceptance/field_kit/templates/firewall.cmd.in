@@ -1,0 +1,7 @@
+@echo off
+rem @KIT@ machine @MACHINE@: @ACTION@ for the server's programs in this folder (asks for administrator rights).
+setlocal
+cd /d "%~dp0"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0kit.ps1" -Action @ACTION@
+echo.
+pause

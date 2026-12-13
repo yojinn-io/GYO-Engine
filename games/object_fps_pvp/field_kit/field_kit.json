@@ -1,0 +1,42 @@
+{
+ "version": 1,
+ "product": "object_fps_pvp",
+ "package": {
+  "folder": "gyo-object_fps_pvp",
+  "marker": "bin/portable"
+ },
+ "server": {
+  "package_folder": "gyo-object_fps_pvp-services",
+  "program": "{kit}/gyo-object_fps_pvp-services/bin/gyo_object_fps_pvp-services{exe}",
+  "arguments": ["all", "--gateway", "0.0.0.0:7700", "--advertise", "{advertise}", "--capacity", "3", "--data", "{data}",
+   "--match", "{kit}/gyo-object_fps_pvp/bin/gyo_object_fps_pvp-match{exe}",
+   "--content", "{kit}/gyo-object_fps_pvp/bin/assets/object_fps_pvp"],
+  "children": ["gyo_object_fps_pvp-match"],
+  "ready": {"port": 7700, "path": "/v1/rooms", "status": 401},
+  "firewall": [
+   {"name": "services", "program": "{kit}/gyo-object_fps_pvp-services/bin/gyo_object_fps_pvp-services{exe}", "protocol": "TCP", "ports": "7700"},
+   {"name": "match", "program": "{kit}/gyo-object_fps_pvp/bin/gyo_object_fps_pvp-match{exe}", "protocol": "UDP", "ports": "7800-7899"}
+  ],
+  "smoke": {
+   "windows": {"program": "{kit}/smoke.ps1", "arguments": ["{advertise}", "pvp_training_v1"]},
+   "posix": {"program": "{kit}/smoke.py", "arguments": ["{advertise}", "pvp_training_v1"]}
+  },
+  "facts": [
+   "maps=kiriyu_extraction_250m (L3, F1-F3, F7, F8); kiriyu_town_graybox (F3, F5); pvp_corners_v1 (L6-L8, U); safehouse_team (X)",
+   "capacity=3; team_rules=survival; match_load_threads=default (the services pass none)"
+  ],
+  "files": {"windows": ["smoke.ps1"], "posix": ["smoke.py"]}
+ },
+ "client": {
+  "program": "{kit}/gyo-object_fps_pvp/bin/gyo_object_fps_pvp{exe}",
+  "arguments": ["--gateway", "{server}:7700", "--profile", "{profile}", "--verbose"],
+  "ready": {"port": 7700, "path": "/v1/rooms", "status": 401},
+  "profiles": {"start": "default", "start-extra": "extra"},
+  "data": "{kit}/gyo-object_fps_pvp/bin",
+  "collect": ["settings.json", "{profile}"]
+ },
+ "summary": {
+  "interesting": "heartbeat:|slow frame|window:|mouse: pressed|ui: pvp\\.|gateway:|portable mode|data directory|warning|error|disconnect|closed|timed? ?out|refused|connect|scene|joined|left \\(|the map is ready|the match (plays|moves on|stopped)|match (started|ended)|no player for",
+  "module": "summary_ready.py"
+ }
+}

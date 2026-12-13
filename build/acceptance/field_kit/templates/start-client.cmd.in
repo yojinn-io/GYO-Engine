@@ -1,0 +1,10 @@
+@echo off
+rem @KIT@ machine @MACHINE@: one player (profile @PROFILE@). Double-click this file.
+setlocal
+cd /d "%~dp0"
+echo === @KIT@ @MACHINE@: player, profile @PROFILE@ ===
+set /p SERVER=Server address (shown in the server's window): 
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0kit.ps1" -Action client -Server "%SERVER%" -PlayerProfile @PROFILE@
+echo.
+echo Done. Hand back every zip in this folder.
+pause

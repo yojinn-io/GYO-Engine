@@ -1,0 +1,4 @@
+@KIT@: machine @MACHINE@ (@PLATFORM@, roles: @ROLES@)
+@PRODUCT@ at commit @REVISION@. The steps of the session: the manual (the person running the session has it).
+
+Every run writes a folder and, at the end, a zip beside these files: hand back every zip in this folder.

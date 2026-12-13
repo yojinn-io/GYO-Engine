@@ -1,0 +1,6 @@
+
+  ./kit.py server [--ip ADDRESS]           the server (keys: m = mark, c = check, k = smoke, q = stop at the very end)
+  ./kit.py client --server ADDRESS [--profile P]   one player
+
+The server needs other machines to reach it: on macOS allow its programs in the firewall (System Settings ->
+Network -> Firewall), on Linux open TCP and UDP as the manual says.

@@ -1,0 +1,9 @@
+
+THE SERVER (this machine runs it)
+S1. Once, before the session (needs an administrator account; Windows asks with a UAC prompt):
+    double-click firewall-allow.cmd. It lets other machines reach the server's programs in this folder
+    (after it, do not move this folder). After the session: firewall-remove.cmd.
+S2. On the day: double-click start-server.cmd. Choose this machine's LAN address (Enter takes the first one).
+    It prints "The server answers ..." and, in a box, the address every player types.
+    Keys in that window: m = mark (type what happened, with the time), c = check, k = smoke check,
+    q = stop. Press q only at the very end, after every player has left and the games have ended.

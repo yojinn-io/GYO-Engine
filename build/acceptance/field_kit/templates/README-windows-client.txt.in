@@ -1,0 +1,8 @@
+
+A PLAYER (this machine runs one)
+P1. Double-click start.cmd and type the server's address (the box in the server's window).
+    It prints the commit and "Server answers: HTTP ..." and then the game opens.
+    If it says the server does not answer, nothing was started: check the address and the network.
+P2. Only when the manual asks: start-extra.cmd = a second player on this machine (profile "extra");
+    start.cmd a second time = the same player twice.
+P3. At the end close the game with its Quit (or the window's X). The black window prints "Collected: ...zip".
