@@ -12,16 +12,19 @@
 // was before it, and the document is unsaved whenever it is not the state last saved. Every edit keeps the events of a
 // clip in order of their seconds (equal seconds: the order they were added); a clip that loses its last event goes.
 // What a value may be (CheckModelEvents) is checked when the document is saved, not here. A clip, an event index or a
-// sound that is not in the document is a Programmer Error.
+// sound that is not in the document is a Programmer Error. Which members hold a broken reference (Broken()) is part of
+// each state, so Undo gives it back: setting a sound or the preview mesh clears its mark (the author set it, whatever
+// its text), as ChooseModel does for the clips of a model; a member that goes takes its mark with it.
 namespace model_viewer {
 
 class EventHistory final {
 public:
     // saved: the events are what a file holds (an opened file, or the empty document, which has nothing to lose);
     // false: events no file holds (unsaved in every state, the first one too).
-    explicit EventHistory(ModelEvents events = {}, bool saved = true);
+    explicit EventHistory(ModelEvents events = {}, bool saved = true, BrokenFields broken = {});
 
-    [[nodiscard]] const ModelEvents& Events() const noexcept { return states_[current_]; }
+    [[nodiscard]] const ModelEvents& Events() const noexcept { return states_[current_].events; }
+    [[nodiscard]] const BrokenFields& Broken() const noexcept { return states_[current_].broken; }
 
     // Adds the event to the model's clip (the clip's entry is made with its first event); returns its index.
     std::size_t AddEvent(std::string_view model, std::string_view clip, Event event);
@@ -35,6 +38,9 @@ public:
     void RemoveSound(std::string_view event);
     // No step when it does not change.
     void SetPreviewMesh(std::optional<std::string> path);
+    // The author chose the file of model (a path, as the clips name it): its clips no longer hold a broken reference.
+    // No step when none did.
+    void ChooseModel(std::string_view model);
 
     [[nodiscard]] bool CanUndo() const noexcept { return current_ > 0; }
     [[nodiscard]] bool CanRedo() const noexcept { return current_ + 1 < states_.size(); }
@@ -46,12 +52,17 @@ public:
     [[nodiscard]] bool Unsaved() const noexcept { return saved_ != current_; }
 
 private:
+    struct State final {
+        ModelEvents events;
+        BrokenFields broken;
+        [[nodiscard]] bool operator==(const State&) const = default;
+    };
     // A copy of the current state to change; becomes the next step when Commit keeps it.
-    [[nodiscard]] ModelEvents Draft() const { return Events(); }
+    [[nodiscard]] State Draft() const { return states_[current_]; }
     // Keeps the draft as the next step (dropping the redo steps) unless it equals the current state.
-    void Commit(ModelEvents draft);
+    void Commit(State draft);
 
-    std::vector<ModelEvents> states_;
+    std::vector<State> states_;
     std::size_t current_ = 0;
     // The state the file holds; none once that state is no longer in the history.
     std::optional<std::size_t> saved_;

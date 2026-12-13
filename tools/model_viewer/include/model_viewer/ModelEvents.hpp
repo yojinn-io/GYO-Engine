@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // gyo.model_events, the model viewer's own document (README, "The document"): the events of animation clips and the
@@ -63,23 +64,69 @@ struct ModelEvents final {
 // Field by field; seconds, sync seconds and gains bit for bit.
 [[nodiscard]] bool operator==(const ModelEvents& left, const ModelEvents& right) noexcept;
 
+// A path member of a document by what it belongs to, not by where it is (a clip's index changes as clips come and
+// go): the preview mesh, the model of the clip (model, clip), the sound of an event.
+struct PathField final {
+    enum class Kind : std::uint8_t { PreviewMesh, ClipModel, Sound };
+    Kind kind = Kind::PreviewMesh;
+    std::string model; // ClipModel: the clip's model, as the document holds it
+    std::string clip;  // ClipModel
+    std::string event; // Sound
+    [[nodiscard]] static PathField OfPreviewMesh() { return {}; }
+    [[nodiscard]] static PathField OfClip(std::string model, std::string clip) {
+        return {.kind = Kind::ClipModel, .model = std::move(model), .clip = std::move(clip), .event = {}};
+    }
+    [[nodiscard]] static PathField OfSound(std::string event) {
+        return {.kind = Kind::Sound, .model = {}, .clip = {}, .event = std::move(event)};
+    }
+    [[nodiscard]] bool operator==(const PathField&) const = default;
+};
+
 // Every path the document names, in the order written, with where it is (preview_mesh, clips[0].model,
-// sounds.magazine_in.sound): visit(path, where) returns Result<void>, and the first error stops the walk and is
-// returned. The one list of the document's paths; a new path member is added here.
+// sounds.magazine_in.sound) and its PathField (taken before visit, which may change the path): visit(path, where,
+// field) returns Result<void>, and the first error stops the walk and is returned. The one list of the document's
+// paths; a new path member is added here.
 template <class Events, class Visit>
     requires std::same_as<std::remove_const_t<Events>, ModelEvents>
-Result<void> ForEachPath(Events& events, Visit&& visit) {
+Result<void> ForEachPathField(Events& events, Visit&& visit) {
     if (events.previewMesh) {
-        if (auto done = visit(*events.previewMesh, std::string("preview_mesh")); !done) return done;
+        if (auto done = visit(*events.previewMesh, std::string("preview_mesh"), PathField::OfPreviewMesh()); !done) {
+            return done;
+        }
     }
     for (std::size_t c = 0; c < events.clips.size(); ++c) {
-        if (auto done = visit(events.clips[c].model, "clips[" + std::to_string(c) + "].model"); !done) return done;
+        const PathField field = PathField::OfClip(events.clips[c].model, events.clips[c].clip);
+        if (auto done = visit(events.clips[c].model, "clips[" + std::to_string(c) + "].model", field); !done) return done;
     }
     for (auto& named : events.sounds) {
-        if (auto done = visit(named.sound.sound, "sounds." + named.event + ".sound"); !done) return done;
+        const PathField field = PathField::OfSound(named.event);
+        if (auto done = visit(named.sound.sound, "sounds." + named.event + ".sound", field); !done) return done;
     }
     return {};
 }
+
+// ForEachPathField without the field: visit(path, where).
+template <class Events, class Visit>
+    requires std::same_as<std::remove_const_t<Events>, ModelEvents>
+Result<void> ForEachPath(Events& events, Visit&& visit) {
+    return ForEachPathField(events, [&](auto& path, const std::string& where, const PathField&) { return visit(path, where); });
+}
+
+// The path members of a document that hold a reference kept as written because it names no file from the document's
+// folder (References.hpp), each with why: by member, so another member naming the same text is not one.
+class BrokenFields final {
+public:
+    void Add(PathField field, std::string problem);
+    // Its problem; null when the member holds no broken reference.
+    [[nodiscard]] const std::string* ProblemOf(const PathField& field) const noexcept;
+    // The member holds what the author set: no longer a broken reference, whatever its text.
+    void Clear(const PathField& field);
+    [[nodiscard]] bool Empty() const noexcept { return fields_.empty(); }
+    [[nodiscard]] bool operator==(const BrokenFields&) const = default;
+
+private:
+    std::vector<std::pair<PathField, std::string>> fields_;
+};
 
 // The rules of one event: seconds finite and not negative, a name not empty. InvalidDocument at where.seconds or
 // where.event.

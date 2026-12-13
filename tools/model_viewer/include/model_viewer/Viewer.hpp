@@ -109,7 +109,7 @@ public:
     [[nodiscard]] const std::vector<std::string>& MissingFiles() const noexcept { return missing_; }
     // The references of the document opened that name no file, as long as the document still has them (chosen again,
     // a path is no longer one): kept as written, written back as written, and not read.
-    [[nodiscard]] const std::vector<BrokenReference>& BrokenReferences() const noexcept { return brokenShown_; }
+    [[nodiscard]] std::vector<BrokenReference> BrokenReferences() const;
     // What does not fit, one line each: a clip against its model (CheckAgainstModels), a model or sound that is there
     // but does not load, a preview mesh the clip cannot move onto.
     [[nodiscard]] const std::vector<std::string>& Problems() const noexcept { return problems_; }
@@ -123,10 +123,9 @@ private:
     // SaveDocumentAs by AbsolutePath.
     [[nodiscard]] Result<void> WriteDocument(std::string path);
     // The document replaced: playback and sounds stopped and let go, its models to be read anew.
-    void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp,
-                       std::vector<BrokenReference> broken);
-    // Whether path is a broken reference of the document (not to be read).
-    [[nodiscard]] bool Broken(const std::string& path) const;
+    void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp);
+    // Whether the member holds a broken reference of the document (not to be read).
+    [[nodiscard]] bool Broken(const PathField& field) const;
     void ShowClip();
     void LoadSounds();
     void FindMissing();
@@ -154,8 +153,6 @@ private:
     SoundSchedule schedule_;
     GYO::Engine::Time::TimePoint lastUpdate_{}; // the time of the last Update; sounds are stopped at it
 
-    std::vector<BrokenReference> broken_;      // as the document opened had them
-    std::vector<BrokenReference> brokenShown_; // those the document still has
     std::vector<std::string> missing_;
     std::vector<std::string> previewProblems_; // ShowClip's and LoadSounds'
     std::vector<std::string> problems_;

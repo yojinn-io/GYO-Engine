@@ -29,15 +29,6 @@ Error InvalidDocument(std::string message, std::string where = {}) {
     return Error::Make(ErrorCode::InvalidDocument, std::move(message), std::move(where));
 }
 
-// The document's paths, each once, in the order written.
-std::vector<std::string> PathsOf(const ModelEvents& events) {
-    std::vector<std::string> paths;
-    static_cast<void>(ForEachPath(events, [&](const std::string& path, const std::string&) -> Result<void> {
-        if (std::find(paths.begin(), paths.end(), path) == paths.end()) paths.push_back(path);
-        return {};
-    }));
-    return paths;
-}
 
 } // namespace
 
@@ -46,14 +37,12 @@ Viewer::Viewer(PreviewSounds sounds) : sounds_(std::move(sounds)) {}
 // ---- files
 
 
-void Viewer::ResetDocument(EventHistory history, std::string path, const GYO::Engine::IO::Helpers::FileStamp stamp,
-                           std::vector<BrokenReference> broken) {
+void Viewer::ResetDocument(EventHistory history, std::string path, const GYO::Engine::IO::Helpers::FileStamp stamp) {
     soundPlayback_.Stop(sounds_, lastUpdate_);
     sounds_.Clear(lastUpdate_);
     history_ = std::move(history);
     documentPath_ = std::move(path);
     stamp_ = stamp;
-    broken_ = std::move(broken);
     models_ = ModelCache(); // the document's models are read anew
 }
 
@@ -79,11 +68,16 @@ Result<void> Viewer::OpenDocument(const std::string& given) {
     auto resolved = ResolveReferences(std::move(parsed).value(), *path);
     if (!resolved) return Base::Err(At(*path, std::move(resolved).error()));
 
-    ResetDocument(EventHistory(std::move(resolved->events), true), std::move(path).value(), *stamp,
-                  std::move(resolved->broken));
+    ResetDocument(EventHistory(std::move(resolved->events), true, std::move(resolved->broken)), std::move(path).value(),
+                  *stamp);
     if (!Events().clips.empty()) {
         const ClipEvents& first = Events().clips.front();
-        if (!Broken(first.model) && ShowModel(first.model) && model_) {
+        if (Broken(PathField::OfClip(first.model, first.clip))) {
+            // Not read: no model shown, not the one before either.
+            modelPath_ = first.model;
+            model_.reset();
+            SelectClip(std::nullopt);
+        } else if (ShowModel(first.model) && model_) {
             if (const auto index = model_->FindClip(first.clip)) SelectClip(*index);
         }
     }
@@ -94,6 +88,7 @@ Result<void> Viewer::OpenDocument(const std::string& given) {
 Result<void> Viewer::OpenModel(const std::string& given) {
     auto path = AbsolutePath(given);
     if (!path) return Base::Err(std::move(path).error());
+    history_.ChooseModel(*path);
     return ShowModel(std::move(path).value());
 }
 
@@ -108,7 +103,7 @@ Result<void> Viewer::ShowModel(std::string path) {
 }
 
 void Viewer::NewDocument() {
-    ResetDocument(EventHistory(), {}, {}, {});
+    ResetDocument(EventHistory(), {}, {});
     Refresh();
 }
 
@@ -140,10 +135,10 @@ Result<void> Viewer::SaveDocumentAs(const std::string& given) {
 }
 
 Result<void> Viewer::WriteDocument(std::string path) {
-    std::vector<std::string> unread;
-    for (const BrokenReference& broken : broken_) unread.push_back(broken.reference);
-    if (auto checked = CheckAgainstModels(Events(), models_, unread); !checked) return Base::Err(std::move(checked).error());
-    auto relative = ReferencesTo(Events(), path, broken_);
+    if (auto checked = CheckAgainstModels(Events(), models_, history_.Broken()); !checked) {
+        return Base::Err(std::move(checked).error());
+    }
+    auto relative = ReferencesTo(Events(), path, history_.Broken());
     if (!relative) return Base::Err(std::move(relative).error());
     if (auto checked = CheckModelEvents(*relative); !checked) return Base::Err(std::move(checked).error());
     auto text = ModelEventsText(*relative);
@@ -198,7 +193,7 @@ void Viewer::ShowClip() {
     mesh_.reset();
     movedClip_.reset();
     const auto& previewMesh = Events().previewMesh;
-    if (!previewMesh || !model_ || Broken(*previewMesh)) return;
+    if (!previewMesh || !model_ || Broken(PathField::OfPreviewMesh())) return;
     const ModelCache::Entry entry = models_.Get(*previewMesh);
     if (!entry.model) {
         if (detail::FileExists(*previewMesh)) previewProblems_.push_back("preview mesh " + *previewMesh + ": " + entry.problem);
@@ -219,7 +214,7 @@ void Viewer::ShowClip() {
 void Viewer::LoadSounds() {
     for (const NamedSound& named : Events().sounds) {
         const std::string& path = named.sound.sound;
-        if (Broken(path) || sounds_.Loaded(path) || !detail::FileExists(path)) continue;
+        if (Broken(PathField::OfSound(named.event)) || sounds_.Loaded(path) || !detail::FileExists(path)) continue;
         if (auto loaded = sounds_.Load(path); !loaded) {
             previewProblems_.push_back("sound " + path + ": " + Base::Describe(loaded.error()));
         }
@@ -228,28 +223,23 @@ void Viewer::LoadSounds() {
 
 void Viewer::FindMissing() {
     missing_.clear();
-    brokenShown_.clear();
-    ModelEvents events = Events();
-    static_cast<void>(ForEachPath(events, [&](std::string& path, const std::string& where) -> Result<void> {
-        if (!Broken(path)) {
-            if (!detail::FileExists(path)) missing_.push_back(path);
-            return {};
-        }
-        const auto broken = std::find_if(broken_.begin(), broken_.end(),
-                                         [&](const BrokenReference& b) { return b.reference == path; });
-        brokenShown_.push_back({where, path, broken->problem});
+    static_cast<void>(ForEachPathField(Events(), [&](const std::string& path, const std::string&,
+                                                     const PathField& field) -> Result<void> {
+        if (!Broken(field) && !detail::FileExists(path)) missing_.push_back(path);
         return {};
     }));
 }
 
-bool Viewer::Broken(const std::string& path) const { return IsBroken(broken_, path); }
+bool Viewer::Broken(const PathField& field) const { return history_.Broken().ProblemOf(field) != nullptr; }
+
+std::vector<BrokenReference> Viewer::BrokenReferences() const { return BrokenReferencesOf(Events(), history_.Broken()); }
 
 void Viewer::CheckModels() {
     problems_ = previewProblems_;
     std::vector<std::string> told;
     for (std::size_t c = 0; c < Events().clips.size(); ++c) {
         const ClipEvents& clip = Events().clips[c];
-        if (Broken(clip.model)) continue;
+        if (Broken(PathField::OfClip(clip.model, clip.clip))) continue;
         const ModelCache::Entry entry = models_.Get(clip.model);
         const std::string where = "clips[" + std::to_string(c) + "]";
         if (!entry.model) {

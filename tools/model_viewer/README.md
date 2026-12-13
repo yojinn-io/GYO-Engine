@@ -85,10 +85,11 @@ gyo_model_viewer viewmodel.model_events.json  # a document (a path ending in .js
   them with engine/io's `NativeReferenceTo` and reads them with
   `ResolveNativeReference`. A folder moved with its files still opens. A file
   on another drive has no such path, and the document is not saved there.
-- A path that starts with `/`, `\` or a drive (`C:`), on any system, or whose
-  `..` go above the file system's root, names no file: the document still
-  opens, the path is shown as a broken reference, is not read, and is written
-  back as it was until the file is chosen again.
+- A path that starts with `/` or a drive (`C:`), or has a `\` anywhere, on
+  any system, or whose `..` go above the file system's root, names no file:
+  the document still opens, the path is shown as a broken reference, is not
+  read, and is written back as it was until that sound, preview mesh or model
+  is chosen again (the same file as written too). Undo brings the mark back.
 - Whether a path is content the game can load (under the content root, no
   `\` or `:`, the file there, its case right on a case-sensitive system) is
   AssetBuilder's to check when it builds, not the viewer's.

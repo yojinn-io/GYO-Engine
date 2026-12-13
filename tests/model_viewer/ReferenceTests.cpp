@@ -43,7 +43,7 @@ TEST_CASE("A reference resolves against the document's folder and back") {
     const std::string document = root + "/weapons/nailer/viewmodel/viewmodel.model_events.json";
     auto resolved = ResolveReferences(Naming("./models/../a.fbx", "../../../audio/gun_reload.wav"), document);
     REQUIRE(resolved);
-    CHECK(resolved->broken.empty());
+    CHECK(resolved->broken.Empty());
     CHECK(resolved->events.clips[0].model == root + "/weapons/nailer/viewmodel/a.fbx");
     CHECK(resolved->events.sounds[0].sound.sound == root + "/audio/gun_reload.wav");
     auto back = ReferencesTo(resolved->events, document);
@@ -62,20 +62,39 @@ TEST_CASE("A reference that is absolute on some platform or above the root is ke
     // As many '..' as root has names reaches the file system's root; one more goes above it.
     auto top = ResolveReferences(Naming("a.fbx", up + "a.wav"), document);
     REQUIRE(top);
-    CHECK(top->broken.empty());
+    CHECK(top->broken.Empty());
     CHECK(top->events.sounds[0].sound.sound.ends_with("/a.wav"));
-    // Absolute on every platform alike: "C:/" on POSIX too, "/" on Windows too.
+    // Absolute on every platform alike: "C:/" on POSIX too, "/" on Windows too; a '\\' is a separator on Windows only.
     for (const std::string& reference : {up + "../a.wav", root + "/a.wav", std::string("/a.wav"), std::string("\\a.wav"),
-                                         std::string("C:/a.wav"), std::string("c:a.wav")}) {
+                                         std::string("C:/a.wav"), std::string("c:a.wav"), std::string("audio\\a.wav")}) {
         auto resolved = ResolveReferences(Naming("a.fbx", reference), document);
         REQUIRE_MESSAGE(resolved, reference);
-        REQUIRE(resolved->broken.size() == 1);
-        CHECK(resolved->broken[0].where == "sounds.e.sound");
-        CHECK(resolved->broken[0].reference == reference);
-        CHECK_FALSE(resolved->broken[0].problem.empty());
+        const auto broken = BrokenReferencesOf(resolved->events, resolved->broken);
+        REQUIRE(broken.size() == 1);
+        CHECK(broken[0].where == "sounds.e.sound");
+        CHECK(broken[0].reference == reference);
+        CHECK_FALSE(broken[0].problem.empty());
         CHECK(resolved->events.sounds[0].sound.sound == reference); // kept as written
         CHECK(resolved->events.clips[0].model == root + "/a.fbx");   // the others resolved
     }
+}
+
+TEST_CASE("A path another member resolves to is not broken there") {
+    // The sound written absolute is broken; the preview mesh resolves to the very same text and is not.
+    const std::string root = Utf8(WorkDirectory("references"));
+    const std::string document = root + "/a.model_events.json";
+    ModelEvents written = Naming("a.fbx", root + "/e.wav");
+    written.previewMesh = "e.wav";
+    auto resolved = ResolveReferences(written, document);
+    REQUIRE(resolved);
+    CHECK(*resolved->events.previewMesh == root + "/e.wav");
+    const auto broken = BrokenReferencesOf(resolved->events, resolved->broken);
+    REQUIRE(broken.size() == 1);
+    CHECK(broken[0].where == "sounds.e.sound");
+    auto back = ReferencesTo(resolved->events, document, resolved->broken);
+    REQUIRE(back);
+    CHECK(*back->previewMesh == "e.wav");                 // written from the folder
+    CHECK(back->sounds[0].sound.sound == root + "/e.wav"); // as it was
 }
 
 TEST_CASE("A broken reference is written back as it was") {
@@ -84,7 +103,7 @@ TEST_CASE("A broken reference is written back as it was") {
     const ModelEvents written = Naming("C:/a.fbx", "../audio/e.wav");
     auto resolved = ResolveReferences(written, document);
     REQUIRE(resolved);
-    REQUIRE(resolved->broken.size() == 1);
+    REQUIRE(BrokenReferencesOf(resolved->events, resolved->broken).size() == 1);
     auto back = ReferencesTo(resolved->events, document, resolved->broken);
     REQUIRE(back);
     CHECK(*back == written);

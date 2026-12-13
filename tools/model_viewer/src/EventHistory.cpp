@@ -29,12 +29,13 @@ std::size_t Insert(std::vector<Event>& events, Event event) {
 
 } // namespace
 
-EventHistory::EventHistory(ModelEvents events, const bool saved) : states_{std::move(events)} {
+EventHistory::EventHistory(ModelEvents events, const bool saved, BrokenFields broken)
+    : states_{State{.events = std::move(events), .broken = std::move(broken)}} {
     if (saved) saved_ = 0;
 }
 
-void EventHistory::Commit(ModelEvents draft) {
-    if (draft == Events()) return;
+void EventHistory::Commit(State draft) {
+    if (draft == states_[current_]) return;
     states_.resize(current_ + 1);
     if (saved_ && *saved_ > current_) saved_.reset();
     states_.push_back(std::move(draft));
@@ -42,16 +43,18 @@ void EventHistory::Commit(ModelEvents draft) {
 }
 
 std::size_t EventHistory::AddEvent(const std::string_view model, const std::string_view clip, Event event) {
-    ModelEvents draft = Draft();
+    State state = Draft();
+    ModelEvents& draft = state.events;
     if (!draft.FindClip(model, clip)) draft.clips.push_back({.model = std::string(model), .clip = std::string(clip)});
     const std::size_t index = Insert(ClipOf(draft, model, clip).events, std::move(event));
-    Commit(std::move(draft));
+    Commit(std::move(state));
     return index;
 }
 
 std::size_t EventHistory::MoveEvent(const std::string_view model, const std::string_view clip, const std::size_t index,
                                     const double seconds) {
-    ModelEvents draft = Draft();
+    State state = Draft();
+    ModelEvents& draft = state.events;
     std::vector<Event>& events = ClipOf(draft, model, clip).events;
     GYO_ASSERT(index < events.size());
     // The same seconds would only move the event behind others at that time: no step.
@@ -60,21 +63,23 @@ std::size_t EventHistory::MoveEvent(const std::string_view model, const std::str
     events.erase(events.begin() + static_cast<std::ptrdiff_t>(index));
     event.seconds = seconds;
     const std::size_t moved = Insert(events, std::move(event));
-    Commit(std::move(draft));
+    Commit(std::move(state));
     return moved;
 }
 
 void EventHistory::RenameEvent(const std::string_view model, const std::string_view clip, const std::size_t index,
                                std::string name) {
-    ModelEvents draft = Draft();
+    State state = Draft();
+    ModelEvents& draft = state.events;
     std::vector<Event>& events = ClipOf(draft, model, clip).events;
     GYO_ASSERT(index < events.size());
     events[index].name = std::move(name);
-    Commit(std::move(draft));
+    Commit(std::move(state));
 }
 
 void EventHistory::RemoveEvent(const std::string_view model, const std::string_view clip, const std::size_t index) {
-    ModelEvents draft = Draft();
+    State state = Draft();
+    ModelEvents& draft = state.events;
     std::vector<Event>& events = ClipOf(draft, model, clip).events;
     GYO_ASSERT(index < events.size());
     events.erase(events.begin() + static_cast<std::ptrdiff_t>(index));
@@ -84,12 +89,15 @@ void EventHistory::RemoveEvent(const std::string_view model, const std::string_v
         const std::string emptiedClip(clip);
         std::erase_if(draft.clips,
                       [&](const ClipEvents& each) { return each.model == emptiedModel && each.clip == emptiedClip; });
+        state.broken.Clear(PathField::OfClip(emptiedModel, emptiedClip));
     }
-    Commit(std::move(draft));
+    Commit(std::move(state));
 }
 
 void EventHistory::SetSound(const std::string_view event, EventSound sound) {
-    ModelEvents draft = Draft();
+    State state = Draft();
+    ModelEvents& draft = state.events;
+    state.broken.Clear(PathField::OfSound(std::string(event)));
     const auto found = std::find_if(draft.sounds.begin(), draft.sounds.end(),
                                     [&](const NamedSound& each) { return each.event == event; });
     if (found == draft.sounds.end()) {
@@ -97,21 +105,33 @@ void EventHistory::SetSound(const std::string_view event, EventSound sound) {
     } else {
         found->sound = std::move(sound);
     }
-    Commit(std::move(draft));
+    Commit(std::move(state));
 }
 
 void EventHistory::RemoveSound(const std::string_view event) {
-    ModelEvents draft = Draft();
+    State state = Draft();
+    ModelEvents& draft = state.events;
+    state.broken.Clear(PathField::OfSound(std::string(event)));
     const std::string removed(event);
     const auto erased = std::erase_if(draft.sounds, [&](const NamedSound& each) { return each.event == removed; });
     GYO_ASSERT(erased == 1);
-    Commit(std::move(draft));
+    Commit(std::move(state));
 }
 
 void EventHistory::SetPreviewMesh(std::optional<std::string> path) {
-    ModelEvents draft = Draft();
+    State state = Draft();
+    ModelEvents& draft = state.events;
+    state.broken.Clear(PathField::OfPreviewMesh());
     draft.previewMesh = std::move(path);
-    Commit(std::move(draft));
+    Commit(std::move(state));
+}
+
+void EventHistory::ChooseModel(const std::string_view model) {
+    State state = Draft();
+    for (const ClipEvents& clip : state.events.clips) {
+        if (clip.model == model) state.broken.Clear(PathField::OfClip(clip.model, clip.clip));
+    }
+    Commit(std::move(state));
 }
 
 bool EventHistory::Undo() {
