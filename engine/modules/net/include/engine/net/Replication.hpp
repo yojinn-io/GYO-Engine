@@ -1335,9 +1335,12 @@ template <class T>
 //   |error| > 1 three times in a row with one sign: speed 1.05 (behind) or 1 / 1.05 (ahead);
 //   |error| <= 1: speed 1.
 // Nothing is estimated before the connection has handshakeSamples RTT samples (lightyear's handshake_pings,
-// sync.rs:85). A frame whose time no fixed step took (the World generating, or its own fixed-step condition) leaves
-// the sync (synced false, Tick not moved); the first frame that steps again jumps to the target, as the first sync
-// does. lightyear has no World that stops stepping while connected: this is GYO's own.
+// sync.rs:85). A frame whose time no fixed step took (WorldTime::FixedStepSkipped: the World generating, or its own
+// fixed-step condition) leaves the sync (synced false, Tick not moved); the first frame that steps again jumps to
+// the target, as the first sync does. This is GYO's own: lightyear stops its clock while connected only when the
+// sync itself asks for it (PredictionWindowWait, sync.rs:375-401, keeping synced); a World held from outside, which
+// loses its lead, it does not handle. It reads FixedTime after the fixed-step stage (Main/Last follows
+// Main/FixedMainLoop in the default skeleton). A paused World's frame hands no time and counts as stepped.
 struct ClockSyncSettings final {
     // The RTT samples the connection has before the first estimate.
     std::uint8_t handshakeSamples = 3;
@@ -1366,7 +1369,8 @@ struct ClockSync final {
     // jitter in ticks. A product times what it shows of the Match with them: the newest state it can have is about
     // remoteTick - rttTicks / 2 (an interpolation timeline; lightyear's InterpolationTimeline follows
     // RemoteTimeline::current_estimate(), crates/replication/interpolation/src/timeline.rs:189-215, and does not take
-    // the RTT off). Valid while synced; the last values stay after a disconnect.
+    // the RTT off). Updated once the handshake is done, also while the World does not step; synced says whether Tick
+    // follows them. The last values stay after a disconnect.
     double remoteTick = 0.0;
     double rttTicks = 0.0;
     double jitterTicks = 0.0;

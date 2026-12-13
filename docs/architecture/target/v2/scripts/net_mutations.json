@@ -646,7 +646,7 @@
     "depart-shot-flaky-declaration A"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (!driven) {",
+   "find": "        if (WorldTime::FixedStepSkipped(fixed)) {",
    "replace": "        if (false) {",
    "target": "gyo_net_tests",
    "cases": "clock: a client whose fixed steps stopped*",
@@ -660,8 +660,8 @@
     "depart-shot-flaky-declaration B"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    } else if (client->Transport()->RttSamples() < sync.settings.handshakeSamples) {",
-   "replace": "    } else if (false) {",
+   "find": "    if (connection == nullptr || connection->RttSamples() < sync.settings.handshakeSamples) {",
+   "replace": "    if (connection == nullptr) {",
    "target": "gyo_net_tests",
    "cases": "clock: the first sync waits for the RTT*",
    "expect": "the\\ first\\ sync\\ knows\\ the\\ RTT"

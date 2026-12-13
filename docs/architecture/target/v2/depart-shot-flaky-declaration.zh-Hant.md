@@ -63,3 +63,12 @@
   2. B 讓 3 個以上既有測試的判定要改，或影響 Match 端／其他產品的同步行為 → 停下回報。
   3. 超過估時 1.5 倍（9 h）→ 停下回報。
 - 不用 Linux 主機。
+
+## 6. 實作紀錄（偏離、審查處置）
+
+- **偏離宣告一處：A 不讀 `TimeDiscarded`，改讀 `FixedTime::pending`。** `TimeDiscarded(NotDriven)` 要到下一幀的 `AdvanceTime` 才發，恢復 step 的第一幀 `SyncClock` 會讀到上一幀的 NotDriven、再解除同步一次，晚一幀才 jump；那一幀的輸入照舊會遲到。`pending` 在同一幀的固定步那一段之後就知道。world_time 出具名判斷 `FixedStepSkipped(const FixedTime&)`（`TimeTypes.hpp`），`AdvanceTime` 記 `NotDriven` 與 `SyncClock` 共用同一個定義（設計審查審 1）。依賴「Main/Last 在 FixedMainLoop 之後」，寫在 `world-time.zh-Hant.md` 第 2 節的函式表（審 2）。
+- **B**：`Connection::HasRtt()` 換成 `RttSamples()`（repo 內沒有其他使用者）；`ClockSyncSettings::handshakeSamples = 3`（lightyear `sync.rs:85`、預設 `:215`）。
+- **測試**：net 三案（`[nt-clock-handshake]`、`[nt-clock-resume]`、生成中連線）、client 一案（`[pvp-interact-after-walls]`，`HeldJobs` 確定性重現）都先在修正前看到失敗。原本的 `[pvp-depart-shot-plays]`、120 幀都不改。
+- **改判定**：沒有。`ClockTests.cpp` 第一案「等到第一次 jump」迴圈的上限 20→40 是等待上限、不是判定（判定的 7 項不變）；原因是 B 讓第一次同步多等 3 個 RTT 樣本（實測第 24 幀）。停止條件 2（3 個以上既有判定要改）沒有觸發。
+- **設計審查**（Opus／high，`build/evidence/v8-arch-gyo2-depart-shot-flaky/design-review.md`）：設計合理、沒有 blocker。本批採用：具名判斷（原列記後續，改動小，本批做）、world-time 文件補讀者與 stage 先後、`Replication.hpp` 的 lightyear 措辭（`PredictionWindowWait` 保留 synced）與 `remoteTick` 的註解。記後續與交使用者定的，見合併前核准頁。
+- **純淨 Code Review**（Opus／high；Fable 暫停中，`pure-code-review.md`）6 項：1（讀別的 Module 的交接欄位、stage 依賴）→ 具名判斷＋文件寫明 stage 先後（作者把固定步移到 Last 之後是 stage 契約，不加守衛）；2（handshake 分支沒清 `haveOffset`）→ 兩個「沒有估計」的分支合成一個重置；3（`FixedTime` 讀三次）→ 讀一次；4（飽和計數過度）→ 不改（計數做為機制、門檻由設定決定，飽和只有一行）；5（`std::optional<bool>` 三態參數）→ 改 `enum class ClientSteps`；6（client 案的前提沒有斷言）→ 迴圈後 `REQUIRE` 前提（Sim World 還在生成、RTT 已量到 ≥16 tick），和走哪條路徑無關；`Setup` 的位置參數是既有 helper，不在本批改。

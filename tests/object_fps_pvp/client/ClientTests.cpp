@@ -1478,7 +1478,10 @@ TEST_CASE("client: walls built while the clock syncs, latency eight frames: E pr
         return clock != nullptr && clock->lastError >= 8.0 && clock->lastError <= 9.5;
     };
     for (int i = 0; i < 150 && !behind(); ++i) setup.Frame();
+    // The case's premise: the walls come after the connection could sync (its RTT measured), the Sim World not stepping.
     REQUIRE(setup.client->Generating("Sim"));
+    REQUIRE_MESSAGE(setup.Sim().Resource<N::ClockSync>()->rttTicks >= 16.0,
+                    "the clock has its RTT (eight frames each way) before the walls: " << setup.Sim().Resource<N::ClockSync>()->rttTicks);
     REQUIRE(FramesUntil(setup, [&] {
         while (jobs.RunOne()) {
         }

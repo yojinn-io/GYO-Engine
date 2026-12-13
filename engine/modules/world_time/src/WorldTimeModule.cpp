@@ -31,7 +31,7 @@ SystemResult Advance(RealTime& real, VirtualTime& virt, FixedTime& fixed, Active
     TimeControl control = product;
     control.scale = product.scale * sync.scale;
     SampleRealTime(real, sampling);
-    if (fixed.pending > 0) {
+    if (FixedStepSkipped(fixed)) {
         // The fixed step did not take the last frame's time (RunFixedSteps did not run): discarded, not carried.
         virt.discarded += fixed.pending;
         discarded.Send(TimeDiscarded{fixed.pending, real.delta, DiscardCause::NotDriven});

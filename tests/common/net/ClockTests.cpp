@@ -5,8 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 
 #include "GameTestSupport.hpp"
@@ -24,14 +24,15 @@ struct StepsHeld {
     bool held = false;
 };
 bool StepsGo(K::Res<StepsHeld> steps) { return !steps->held; }
+// The client's fixed steps: as the time Module runs them, or under StepsHeld (stepping or held at the start).
+enum class ClientSteps : std::uint8_t { Always, HeldLater, HeldFromStart };
 
 struct ClockGame {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
     std::pair<N::MemoryLink, N::MemoryLink> links;
     std::unique_ptr<O::Product> server, client;
 
-    // heldSteps: the client's fixed steps run only while StepsHeld says so (held from the start when true).
-    explicit ClockGame(const N::MemoryLinkSettings& link, const std::optional<bool> heldSteps = std::nullopt)
+    explicit ClockGame(const N::MemoryLinkSettings& link, const ClientSteps steps = ClientSteps::Always)
         : links(N::MemoryLink::Pair(link)) {
         auto reader = [now = clock] { return *now; };
         End s = GameEnd(N::NetRole::Server, GameRules{1, false});
@@ -50,9 +51,9 @@ struct ClockGame {
         c.net.link = std::make_shared<N::MemoryLink>(links.second);
         c.target.server = N::MemoryLink::EndpointA();
         c.net.clock = reader;
-        if (heldSteps) {
+        if (steps != ClientSteps::Always) {
             c.time.fixedStepConditions.push_back(K::Condition<&StepsGo>("test.StepsGo"));
-            c.build = [inner = std::move(c.build), held = *heldSteps](O::WorldSetup& setup) {
+            c.build = [inner = std::move(c.build), held = steps == ClientSteps::HeldFromStart](O::WorldSetup& setup) {
                 inner(setup);
                 setup.Registrar().Resource<StepsHeld>({.name = "test.StepsHeld"});
                 setup.Prepare([held](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -166,7 +167,7 @@ TEST_CASE("clock: the first sync waits for the RTT: right after it the remote es
 // follow the time the clock sync measures: once it steps again it jumps back to its target, rather than catching
 // up a few ticks at 1.05 for a hundred steps while its inputs come late.
 TEST_CASE("clock: a client whose fixed steps stopped for a while jumps back to its target when they run again") {
-    ClockGame game(Latency(3), false);
+    ClockGame game(Latency(3), ClientSteps::HeldLater);
     for (int i = 0; i < 300; ++i) game.Frame();
     REQUIRE(game.Sync().synced);
     REQUIRE(std::abs(game.Sync().lastError) <= 2.0);
@@ -188,7 +189,7 @@ TEST_CASE("clock: a client whose fixed steps stopped for a while jumps back to i
 // Held from the start (a client World that is still generating when it connects): no sync while it does not step,
 // and its first step starts from its target.
 TEST_CASE("clock: a client that does not step yet when it connects syncs once it steps") {
-    ClockGame game(Latency(3), true);
+    ClockGame game(Latency(3), ClientSteps::HeldFromStart);
     for (int i = 0; i < 60; ++i) game.Frame();
     CHECK_MESSAGE(!game.Sync().synced, "[nt-clock-resume] connected but not stepping: not in sync");
     CHECK_MESSAGE(game.Sync().jumps == 0, "[nt-clock-resume] and its Tick is not moved");

@@ -89,6 +89,11 @@ struct FixedTime final {
     Nanoseconds pending = 0;
 };
 
+// Whether the fixed step left untaken the time AdvanceTime handed it this frame: RunFixedSteps did not run (the World
+// is generating, or a condition of its own held it). The next AdvanceTime discards that time (NotDriven). Meaningful
+// after the fixed-step stage of the frame (the default skeleton's Main/FixedMainLoop) and before the next AdvanceTime.
+[[nodiscard]] constexpr bool FixedStepSkipped(const FixedTime& time) noexcept { return time.pending > 0; }
+
 // The time a System reads: the frame's virtual time, or inside a fixed step (step length, FixedTime::elapsed).
 struct ActiveTime final {
     Nanoseconds delta = 0;
